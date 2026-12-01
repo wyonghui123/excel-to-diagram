@@ -760,23 +760,20 @@ class ProductionReportingService:
 
     def _ensure_serial(self, ref: Any, item_id, org_id, batch_id,
                        location_id) -> Any:
-        serial_no = ref.get('serial_no') if isinstance(ref, dict) else ref
-        serial_no = str(serial_no or '').strip()
+        from meta.services.serial_number_service import (
+            SerialNumberService, normalize_serial_no)
+        serial_no = normalize_serial_no(
+            ref.get('serial_no') if isinstance(ref, dict) else ref)
         if not serial_no:
             raise InventoryError('PRODUCTION_SERIAL_INVALID',
                                  '序列号不能为空',
                                  {'item_id': item_id})
-        rows = self.ds.query(
-            'SELECT id FROM serial_numbers WHERE item_id = ? AND org_id = ? '
-            'AND serial_no = ?', [item_id, org_id, serial_no])
-        if rows:
-            return rows[0]['id']
-        now = _now()
-        return self.ds.insert('serial_numbers', {
-            'serial_no': serial_no, 'item_id': item_id, 'org_id': org_id,
+        row = SerialNumberService(self.ds).create_or_get({
+            'item_id': item_id, 'org_id': org_id, 'serial_no': serial_no,
             'batch_id': batch_id, 'current_location_id': location_id,
-            'usage_status': 'in_stores', 'quality_status': 'unrestricted',
-            'source_type': 'produced', 'created_at': now, 'updated_at': now})
+            'source_type': 'produced', 'usage_status': 'in_stores',
+            'write_create_event': False})
+        return row.get('id')
 
     # ------------------------------------------------------------------
     # 批次（J5）

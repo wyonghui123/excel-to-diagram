@@ -59,6 +59,12 @@ PARAM_WMS_MIXING_TRACE_ENABLED = 'asset.wms.mixing_trace_enabled'
 PARAM_WMS_DG_SEGREGATION_MODE = 'asset.wms.dg_segregation_mode'
 PARAM_WMS_STORAGE_CONDITION_MODE = 'asset.wms.storage_condition_mode'
 
+# ---- 序列号域（2026-12-01 spec-serial-domain §5.3 / M1）----
+PARAM_SERIAL_BLANK_ISSUE_MODE = 'asset.serial.blank_issue_mode'
+PARAM_SERIAL_STRICT_LOCATION = 'asset.serial.strict_location'
+PARAM_SERIAL_ALLOW_ISSUED_OUTBOUND = 'asset.serial.allow_issued_outbound'
+PARAM_SERIAL_RETURN_VALIDATE_MODE = 'asset.serial.return_validate_mode'
+
 #: 支持维度分档的参数（2026-11-28 M3-1 接线）：按工单组织 org_id 解析；
 #: 备件预留另支持 item_group_id。其余参数只读全局值，传 dims 也不会误命中。
 #:   asset.release.min_operations / allow_permit_bypass / require_spare_reservation
@@ -141,6 +147,14 @@ PARAMETERS = (
      'off', 'off/warn/block；同库位不同 segregation_group 混放的判定档位'),
     (PARAM_WMS_STORAGE_CONDITION_MODE, '库位温区校验模式', 'tolerance', 'string',
      'off', 'off/warn/block；物料温区与目标库位 class 温区不一致的判定档位'),
+    (PARAM_SERIAL_BLANK_ISSUE_MODE, '零号发运门禁模式', 'tolerance', 'string',
+     'block', 'off/warn/block；序列化物料发运行未录足序列号时的处理档位'),
+    (PARAM_SERIAL_STRICT_LOCATION, '发运序列库位强校验', 'platform', 'bool',
+     'false', 'true 时序列号库位与出库库位不一致直接拒绝'),
+    (PARAM_SERIAL_ALLOW_ISSUED_OUTBOUND, '已领用序列号允许发运', 'platform', 'bool',
+     'false', 'true 时 issued 状态序列号可再次发运（默认仅 in_stores 可发）'),
+    (PARAM_SERIAL_RETURN_VALIDATE_MODE, '退货序列校验模式', 'tolerance', 'string',
+     'warn', 'off/warn/block；按原发运序列校验销售退货，命中/未命中均写 trace'),
 )
 
 #: 已废弃参数：v388 建立后确认无消费方，迁移时清理

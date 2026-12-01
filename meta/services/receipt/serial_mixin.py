@@ -19,14 +19,20 @@ class ReceiptSerialMixin:
     # ------------------------------------------------------------ 质量建检
     def _resolve_serial_id(self, org_id: Any, item_id: Any,
                            serial_no: Any) -> Optional[int]:
-        """收货行 serial_no → 序列 id（无匹配返回 None，不阻断过账）。"""
+        """收货行 serial_no → 序列 id（走 SSOT 幂等建号；失败返回 None，不阻断过账）。"""
+        from meta.services.serial_number_service import (
+            SerialNumberError, SerialNumberService, normalize_serial_no,
+        )
+        serial_no = normalize_serial_no(serial_no)
         if _blank(serial_no) or _blank(item_id):
             return None
-        rows = self._scoped_query(
-            'serial_numbers',
-            'SELECT id FROM serial_numbers WHERE item_id = ? AND serial_no = ?',
-            [item_id, serial_no])
-        return rows[0]['id'] if rows else None
+        try:
+            row = SerialNumberService(self.ds).create_or_get({
+                'item_id': item_id, 'org_id': org_id,
+                'serial_no': serial_no, 'source_type': 'received'})
+        except SerialNumberError:
+            return None
+        return row.get('id') if row else None
 
     def _resolve_batch_id(self, org_id: Any, item_id: Any,
                           lot_no: Any, qty: Any = None,

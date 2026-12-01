@@ -12,6 +12,7 @@
 """
 
 import logging
+import sqlite3
 from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import is_blank, now_str
@@ -195,6 +196,14 @@ def _as_float(value: Any) -> float:
         return 0.0
 
 
+def normalize_serial_no(value: Any) -> str:
+    """序列号规范化（GAP-15）：全角/不换行空格转半角，去首尾空白，大小写敏感。"""
+    text = str(value if value is not None else '')
+    for source in ('\u3000', '\u00a0', '\t', '\r', '\n'):
+        text = text.replace(source, ' ')
+    return text.strip()
+
+
 class SerialNumberService:
     """序列号主档 / 事件账 / 单据关系的唯一写入口。"""
 
@@ -206,10 +215,51 @@ class SerialNumberService:
     # ------------------------------------------------------------------
     def create_serial(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """手工建档：初始 usage_status=defined，并写 create 事件。"""
+        data = self._validate_create_payload(payload)
+        self._require_row(_org_table(), data['org_id'], '库存组织',
+                          'SERIAL_ORG_NOT_FOUND')
+        return self._insert_serial(data, STATUS_DEFINED, True)
+
+    def create_or_get(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """幂等建号唯一入口：已存在返回既有主档，否则建号。
+
+        并发同号由 v419 唯一索引兜底：INSERT 冲突后回读既有行返回。
+        `usage_status` / `write_create_event` 供"接收即入库"路径（生产完工）使用。
+        """
         data = dict(payload or {})
         item_id = data.get('item_id')
         org_id = data.get('org_id')
-        serial_no = str(data.get('serial_no') or '').strip()
+        serial_no = normalize_serial_no(data.get('serial_no'))
+        data['serial_no'] = serial_no
+        existing = None
+        if not _blank(item_id) and not _blank(org_id) and serial_no:
+            existing = self._find_serial(item_id, org_id, serial_no)
+        if existing:
+            return existing
+        data = self._validate_create_payload(data)
+        usage_status = str(data.get('usage_status') or STATUS_DEFINED)
+        if usage_status not in USAGE_STATUSES:
+            raise SerialNumberError('未知序列状态：%s' % usage_status,
+                                    field_name='usage_status',
+                                    rule='SERIAL_STATUS_INVALID')
+        try:
+            return self._insert_serial(
+                data, usage_status, bool(data.get('write_create_event', True)))
+        except SerialNumberError as error:
+            if error.rule != 'SERIAL_DUPLICATE':
+                raise
+            existing = self._find_serial(
+                data.get('item_id'), data.get('org_id'),
+                normalize_serial_no(data.get('serial_no')))
+            if existing:
+                return existing
+            raise
+
+    def _validate_create_payload(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        data = dict(payload or {})
+        item_id = data.get('item_id')
+        org_id = data.get('org_id')
+        serial_no = normalize_serial_no(data.get('serial_no'))
         if _blank(item_id):
             raise SerialNumberError('物料不能为空', field_name='item_id',
                                     rule='SERIAL_ITEM_REQUIRED')
@@ -228,7 +278,6 @@ class SerialNumberService:
             raise SerialNumberError('该物料未启用序列号管理',
                                     field_name='item_id',
                                     rule='SERIAL_ITEM_NOT_TRACKED')
-        self._require_row(_org_table(), org_id, '库存组织', 'SERIAL_ORG_NOT_FOUND')
         source_type = str(data.get('source_type') or 'received')
         self._assert_source_type(source_type)
         quality_status = str(data.get('quality_status') or 'unrestricted')
@@ -237,36 +286,54 @@ class SerialNumberService:
             raise SerialNumberError(
                 '同一物料同一组织下序列号已存在',
                 field_name='serial_no', rule='SERIAL_DUPLICATE')
+        data.update(item_id=item_id, org_id=org_id, serial_no=serial_no,
+                    source_type=source_type, quality_status=quality_status)
+        return data
 
+    def _insert_serial(self, data: Dict[str, Any], usage_status: str,
+                       write_create_event: bool) -> Dict[str, Any]:
         now = _now()
         with self.ds.transaction():
-            cursor = self.ds.execute(
-                'INSERT INTO %s (item_id, org_id, serial_no, uii, batch_id, '
-                ' revision, usage_status, quality_status, current_location_id, '
-                ' parent_serial_id, relation_type, parent_item_id, source_type, '
-                ' source_doc_type, source_doc_id, received_at, produced_at, '
-                ' remark, created_at, updated_at) '
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                % _serial_table(),
-                [item_id, org_id, serial_no, data.get('uii'),
-                 data.get('batch_id'), data.get('revision'), STATUS_DEFINED,
-                 quality_status, data.get('current_location_id'),
-                 data.get('parent_serial_id'), data.get('relation_type'),
-                 data.get('parent_item_id'), source_type,
-                 data.get('source_doc_type'), data.get('source_doc_id'),
-                 data.get('received_at'), data.get('produced_at'),
-                 data.get('remark'), now, now])
+            try:
+                cursor = self.ds.execute(
+                    'INSERT INTO %s (item_id, org_id, serial_no, uii, batch_id, '
+                    ' revision, usage_status, quality_status, current_location_id, '
+                    ' parent_serial_id, relation_type, parent_item_id, source_type, '
+                    ' source_doc_type, source_doc_id, received_at, produced_at, '
+                    ' remark, created_at, updated_at) '
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                    % _serial_table(),
+                    [data.get('item_id'), data.get('org_id'),
+                     data.get('serial_no'), data.get('uii'),
+                     data.get('batch_id'), data.get('revision'), usage_status,
+                     data.get('quality_status'), data.get('current_location_id'),
+                     data.get('parent_serial_id'), data.get('relation_type'),
+                     data.get('parent_item_id'), data.get('source_type'),
+                     data.get('source_doc_type'), data.get('source_doc_id'),
+                     data.get('received_at'), data.get('produced_at'),
+                     data.get('remark'), now, now])
+            except sqlite3.IntegrityError as exc:
+                raise SerialNumberError(
+                    '同一物料同一组织下序列号已存在',
+                    field_name='serial_no',
+                    rule='SERIAL_DUPLICATE') from exc
             serial_id = cursor.lastrowid
-            self._insert_txn(
-                serial_id, TXN_CREATE, now, org_to_id=org_id,
-                usage_to=STATUS_DEFINED, quality_to=quality_status,
-                doc_type=data.get('source_doc_type'),
-                doc_id=data.get('source_doc_id'),
-                remark=data.get('remark') or '建档')
+            if write_create_event:
+                self._insert_txn(
+                    serial_id, TXN_CREATE, now,
+                    org_to_id=data.get('org_id'),
+                    usage_to=usage_status,
+                    quality_to=data.get('quality_status'),
+                    doc_type=data.get('source_doc_type'),
+                    doc_id=data.get('source_doc_id'),
+                    remark=data.get('remark') or '建档')
         logger.info('[serial] created id=%s no=%s item=%s org=%s',
-                    serial_id, serial_no, item_id, org_id)
-        return {'id': serial_id, 'item_id': item_id, 'org_id': org_id,
-                'serial_no': serial_no, 'usage_status': STATUS_DEFINED}
+                    serial_id, data.get('serial_no'), data.get('item_id'),
+                    data.get('org_id'))
+        return {'id': serial_id, 'item_id': data.get('item_id'),
+                'org_id': data.get('org_id'),
+                'serial_no': data.get('serial_no'),
+                'usage_status': usage_status}
 
     # ------------------------------------------------------------------
     # 行级录号校验
@@ -414,7 +481,7 @@ class SerialNumberService:
         if qty <= 0:
             return
         item = self._require_item(line.get('item_id'))
-        line_serial = str(line.get('serial_no') or '').strip()
+        line_serial = normalize_serial_no(line.get('serial_no'))
         if not bool(item.get('serial_tracked')):
             if line_serial:
                 raise SerialNumberError(
@@ -479,7 +546,7 @@ class SerialNumberService:
         if net <= 0:
             return 0
         item = self._require_item(line.get('item_id'))
-        line_serial = str(line.get('serial_no') or '').strip()
+        line_serial = normalize_serial_no(line.get('serial_no'))
         if not bool(item.get('serial_tracked')):
             if line_serial:
                 raise SerialNumberError(
@@ -588,7 +655,7 @@ class SerialNumberService:
         if net <= 0:
             return 0
         item = self._require_item(line.get('item_id'))
-        line_serial = str(line.get('serial_no') or '').strip()
+        line_serial = normalize_serial_no(line.get('serial_no'))
         if not bool(item.get('serial_tracked')):
             if line_serial:
                 raise SerialNumberError(
@@ -709,7 +776,7 @@ class SerialNumberService:
         if qty <= 0:
             return 0
         item = self._require_item(line.get('item_id'))
-        line_serial = str(line.get('serial_no') or '').strip()
+        line_serial = normalize_serial_no(line.get('serial_no'))
         if not bool(item.get('serial_tracked')):
             if line_serial:
                 raise SerialNumberError(
@@ -849,7 +916,7 @@ class SerialNumberService:
         if float(line.get('qty') or 0) <= 0:
             return 0
         item = self._require_item(line.get('item_id'))
-        line_serial = str(line.get('serial_no') or '').strip()
+        line_serial = normalize_serial_no(line.get('serial_no'))
         if not bool(item.get('serial_tracked')):
             if line_serial:
                 raise SerialNumberError(
@@ -1097,7 +1164,7 @@ class SerialNumberService:
     def trace_serial(self, serial_no: Any,
                      org_id: Optional[Any] = None) -> Dict[str, Any]:
         """按号查历史：主档 + 事件时间线 + 关联单据；跨组织按 org 分组。"""
-        serial_no = str(serial_no or '').strip()
+        serial_no = normalize_serial_no(serial_no)
         if not serial_no:
             raise SerialNumberError('序列号不能为空', field_name='serial_no',
                                     rule='SERIAL_NO_REQUIRED')
@@ -1249,6 +1316,162 @@ class SerialNumberService:
                 [STATUS_IN_STORES, location_id, batch_id, now, now, serial_id])
         return {'id': serial_id, 'from_status': origin,
                 'to_status': STATUS_IN_STORES}
+
+    def restore_to_stores(self, serial_ids: List[Any], location_id: Any = None,
+                          doc: Optional[Dict[str, Any]] = None,
+                          remark: Optional[str] = None) -> Dict[str, Any]:
+        """容器反冲还原在库（shipped → in_stores），写 adjust 事件，幂等。"""
+        doc = dict(doc or {})
+        restored = 0
+        for ref in serial_ids or []:
+            serial_id = ref.get('serial_id') if isinstance(ref, dict) else ref
+            if _blank(serial_id):
+                continue
+            with self.ds.transaction():
+                serial = self._require_row(_serial_table(), serial_id, '序列号',
+                                           'SERIAL_NOT_FOUND')
+                if serial.get('usage_status') != STATUS_SHIPPED:
+                    continue
+                self._insert_txn(
+                    serial_id, TXN_ADJUST, _now(),
+                    org_from_id=serial.get('org_id'),
+                    org_to_id=serial.get('org_id'),
+                    location_from_id=serial.get('current_location_id'),
+                    location_to_id=location_id,
+                    usage_from=STATUS_SHIPPED, usage_to=STATUS_IN_STORES,
+                    doc_type=doc.get('doc_type'), doc_id=doc.get('doc_id'),
+                    line_id=doc.get('line_id'),
+                    remark=remark or '容器反冲还原在库')
+                self._apply_status(serial_id, STATUS_IN_STORES,
+                                   location_id=location_id,
+                                   batch_id=serial.get('batch_id'))
+                restored += 1
+        return {'restored': restored}
+
+    def _apply_status(self, serial_id: Any, usage_status: str,
+                      location_id: Any = None,
+                      batch_id: Any = None) -> None:
+        """统一状态 / 库位 / 批次投影写入；None 表示清空。新增代码必须走此方法。"""
+        if usage_status not in USAGE_STATUSES:
+            raise SerialNumberError('未知序列状态：%s' % usage_status,
+                                    field_name='usage_status',
+                                    rule='SERIAL_STATUS_INVALID')
+        self._require_row(_serial_table(), serial_id, '序列号', 'SERIAL_NOT_FOUND')
+        now = _now()
+        columns = self._serial_columns()
+        assigns = ['usage_status = ?', 'current_location_id = ?', 'batch_id = ?']
+        params: List[Any] = [usage_status, location_id, batch_id]
+        if 'shipped_at' in columns:
+            assigns.append(
+                'shipped_at = CASE WHEN ? = ? THEN COALESCE(shipped_at, ?) '
+                'WHEN usage_status = ? THEN NULL ELSE shipped_at END')
+            params += [usage_status, STATUS_SHIPPED, now, STATUS_SHIPPED]
+        if 'scrapped_at' in columns:
+            assigns.append(
+                'scrapped_at = CASE WHEN ? = ? THEN COALESCE(scrapped_at, ?) '
+                'ELSE scrapped_at END')
+            params += [usage_status, STATUS_SCRAPPED, now]
+        if 'updated_at' in columns:
+            assigns.append('updated_at = ?')
+            params.append(now)
+        params.append(serial_id)
+        self.ds.execute(
+            'UPDATE %s SET %s WHERE id = ?'
+            % (_serial_table(), ', '.join(assigns)), params)
+
+    def _serial_columns(self) -> set:
+        """serial_numbers 实际列集合（轻量替身库可能缺时间戳列）。"""
+        cached = getattr(self, '_serial_cols_cache', None)
+        if cached is None:
+            try:
+                rows = self.ds.query('PRAGMA table_info(%s)' % _serial_table())
+                cached = {row.get('name') for row in rows}
+            except Exception:  # noqa: BLE001 - 精简夹具无该表
+                cached = set()
+            self._serial_cols_cache = cached
+        return cached
+
+    def _replay_state(self, serial_id: Any) -> Optional[Dict[str, Any]]:
+        """按事件账重放单个序列号的当前态；无事件返回 None。"""
+        rows = self.ds.query(
+            'SELECT txn_type, usage_to, location_to_id, batch_to_id FROM %s '
+            'WHERE serial_id = ? ORDER BY id' % _serial_tx_table(),
+            [serial_id])
+        if not rows:
+            return None
+        state = {'usage_status': STATUS_DEFINED,
+                 'current_location_id': None, 'batch_id': None}
+        for row in rows:
+            usage_to = row.get('usage_to')
+            if usage_to:
+                state['usage_status'] = usage_to
+            if row.get('location_to_id') is not None:
+                state['current_location_id'] = row.get('location_to_id')
+            elif usage_to in (STATUS_DEFINED, STATUS_SHIPPED):
+                state['current_location_id'] = None
+            elif row.get('txn_type') == 'issue':
+                state['current_location_id'] = None
+            if row.get('batch_to_id') is not None:
+                state['batch_id'] = row.get('batch_to_id')
+            elif usage_to == STATUS_DEFINED:
+                state['batch_id'] = None
+        return state
+
+    def rebuild_projection(self, serial_id: Any = None) -> int:
+        """按 serial_transactions 重放修复投影；返回修复行数。"""
+        if serial_id is None:
+            rows = self.ds.query(
+                'SELECT DISTINCT serial_id FROM %s' % _serial_tx_table())
+            serial_ids = [row.get('serial_id') for row in rows]
+        else:
+            serial_ids = [serial_id]
+        fixed = 0
+        for sid in serial_ids:
+            expected = self._replay_state(sid)
+            if expected is None:
+                continue
+            serial = self._require_row(_serial_table(), sid, '序列号',
+                                       'SERIAL_NOT_FOUND')
+            if (serial.get('usage_status') == expected['usage_status']
+                    and serial.get('current_location_id')
+                    == expected['current_location_id']
+                    and serial.get('batch_id') == expected['batch_id']):
+                continue
+            self._apply_status(sid, expected['usage_status'],
+                               expected['current_location_id'],
+                               expected['batch_id'])
+            fixed += 1
+        return fixed
+
+    def verify_projection(self, doc_type: Any,
+                          doc_id: Any) -> List[Dict[str, Any]]:
+        """只读对账：按单据事件重放，返回投影不一致行（空列表 = 一致）。"""
+        rows = self.ds.query(
+            'SELECT DISTINCT serial_id FROM %s WHERE doc_type = ? AND doc_id = ?'
+            % _serial_tx_table(), [doc_type, doc_id])
+        issues: List[Dict[str, Any]] = []
+        for row in rows:
+            sid = row.get('serial_id')
+            expected = self._replay_state(sid)
+            if expected is None:
+                continue
+            serial = self.ds.query(
+                'SELECT id, serial_no, usage_status, current_location_id, '
+                'batch_id FROM %s WHERE id = ?' % _serial_table(), [sid])
+            if not serial:
+                issues.append({'serial_id': sid, 'serial_no': None,
+                               'diff': ['missing'], 'expected': expected,
+                               'actual': None})
+                continue
+            actual = {key: serial[0].get(key) for key in
+                      ('usage_status', 'current_location_id', 'batch_id')}
+            diff = [key for key in actual if expected.get(key) != actual.get(key)]
+            if diff:
+                issues.append({'serial_id': sid,
+                               'serial_no': serial[0].get('serial_no'),
+                               'diff': diff, 'expected': expected,
+                               'actual': actual})
+        return issues
 
     def link_serials(self, doc_type: str, doc_id: Any, line_id: Any,
                      serials: List[Any], direction: str) -> Dict[str, Any]:
@@ -2211,29 +2434,18 @@ class SerialNumberService:
                        header: Dict[str, Any], line: Dict[str, Any],
                        source_type: str, quality_status: str = 'unrestricted',
                        source_doc_type: Optional[str] = None) -> Dict[str, Any]:
+        serial_no = normalize_serial_no(serial_no)
         row = self._find_serial(item.get('id'), org_id, serial_no)
         if row:
             return row
-        self._assert_quality_status(quality_status)
-        now = _now()
-        cursor = self.ds.execute(
-            'INSERT INTO %s (item_id, org_id, serial_no, usage_status, '
-            ' quality_status, source_type, source_doc_type, source_doc_id, '
-            ' received_at, created_at, updated_at) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-            % _serial_table(),
-            [item.get('id'), org_id, serial_no, STATUS_DEFINED, quality_status,
-             source_type,
-             source_doc_type or ('receipt' if header.get('receipt_no')
-                                 else 'shipment'),
-             header.get('id'), now, now, now])
-        serial_id = cursor.lastrowid
-        self._insert_txn(
-            serial_id, TXN_CREATE, now, org_to_id=org_id,
-            usage_to=STATUS_DEFINED, quality_to=quality_status,
-            remark='过账快捷录入建档')
-        return self._require_row(_serial_table(), serial_id, '序列号',
-                                 'SERIAL_NOT_FOUND')
+        return self.create_or_get({
+            'item_id': item.get('id'), 'org_id': org_id,
+            'serial_no': serial_no, 'source_type': source_type,
+            'quality_status': quality_status,
+            'source_doc_type': source_doc_type or (
+                'receipt' if header.get('receipt_no') else 'shipment'),
+            'source_doc_id': header.get('id'), 'received_at': _now(),
+            'remark': '过账快捷录入建档'})
 
     def _line_serials(self, line: Dict[str, Any], doc_type: str, qty: Any,
                       direction: str, org_id: Any, item: Dict[str, Any],
@@ -2297,7 +2509,7 @@ class SerialNumberService:
     def _line_serial_no(self, doc_type: str, line: Dict[str, Any]) -> str:
         """读取行 `serial_no`；行字典缺列时按行 id 回查，旧替身无列返回空。"""
         if 'serial_no' in line:
-            return str(line.get('serial_no') or '').strip()
+            return normalize_serial_no(line.get('serial_no'))
         table = LINE_TABLE_BY_DOC.get(doc_type)
         if not table or _blank(line.get('id')):
             return ''
@@ -2305,7 +2517,7 @@ class SerialNumberService:
             rows = self.ds.query(
                 'SELECT serial_no FROM %s WHERE id = ?' % table,
                 [line.get('id')])
-            return str(rows[0].get('serial_no') or '').strip() if rows else ''
+            return normalize_serial_no(rows[0].get('serial_no')) if rows else ''
         except Exception:  # noqa: BLE001 - 旧库 / 旧替身无该列
             return ''
 
@@ -2381,16 +2593,35 @@ class SerialNumberService:
             values.append(fields.get(key))
         columns.append('created_at')
         values.append(_now())
-        cursor = self.ds.execute(
-            'INSERT INTO %s (%s) VALUES (%s)' % (
-                _serial_tx_table(), ', '.join(columns),
-                ', '.join(['?'] * len(columns))), values)
-        return cursor.lastrowid
+        try:
+            cursor = self.ds.execute(
+                'INSERT INTO %s (%s) VALUES (%s)' % (
+                    _serial_tx_table(), ', '.join(columns),
+                    ', '.join(['?'] * len(columns))), values)
+            return cursor.lastrowid
+        except sqlite3.IntegrityError:
+            existing = self._find_txn_id(serial_id, txn_type, fields)
+            if existing is not None:
+                return existing
+            raise
+
+    def _find_txn_id(self, serial_id: Any, txn_type: str,
+                     fields: Dict[str, Any]) -> Optional[int]:
+        """按 (serial_id, txn_type, doc_type, doc_id, line_id) 反查既有事件。"""
+        if fields.get('doc_id') is None or fields.get('line_id') is None:
+            return None
+        rows = self.ds.query(
+            'SELECT id FROM %s WHERE serial_id = ? AND txn_type = ? '
+            'AND doc_type IS ? AND doc_id = ? AND line_id = ?'
+            % _serial_tx_table(),
+            [serial_id, txn_type, fields.get('doc_type'),
+             fields.get('doc_id'), fields.get('line_id')])
+        return rows[0].get('id') if rows else None
 
     def _serial_ref(self, ref: Any) -> str:
         if isinstance(ref, dict):
-            return str(ref.get('serial_no') or ref.get('id') or '').strip()
-        return str(ref or '').strip()
+            return normalize_serial_no(ref.get('serial_no') or ref.get('id'))
+        return normalize_serial_no(ref)
 
     def _assert_org(self, serial: Dict[str, Any], org_id: Any) -> None:
         if not _blank(org_id) and serial.get('org_id') != org_id:

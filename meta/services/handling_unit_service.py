@@ -1113,24 +1113,12 @@ class HandlingUnitService:
                     '容器状态已变化，无法冲销发运', field_name='status',
                     rule='HU_SHIP_STATUS_INVALID') from error
         location = hu.get('location_id') or txn.get('from_location_id')
-        for serial_id in self._leaf_serial_ids(hu['id']):
-            serial = self._require_row(_serial_table(), serial_id, '序列号',
-                                       'HU_NOT_FOUND')
-            if serial.get('usage_status') != 'shipped':
-                continue
-            self.ds.execute(
-                'INSERT INTO %s (serial_id, txn_type, txn_date, org_from_id, '
-                ' org_to_id, location_from_id, location_to_id, usage_from, '
-                ' usage_to, doc_type, doc_id, line_id, remark, created_at) '
-                "VALUES (?, 'adjust', ?, ?, ?, NULL, ?, 'shipped', 'in_stores', "
-                " ?, ?, ?, ?, ?)" % _serial_tx_table(),
-                [serial_id, now, serial.get('org_id'), serial.get('org_id'),
-                 location, txn.get('doc_type'), txn.get('doc_id'),
-                 txn.get('line_id'), '容器反冲还原在库', now])
-            self.ds.execute(
-                'UPDATE %s SET usage_status = ?, current_location_id = ?, '
-                'shipped_at = NULL, updated_at = ? WHERE id = ?' % _serial_table(),
-                ['in_stores', location, now, serial_id])
+        from meta.services.serial_number_service import SerialNumberService
+        SerialNumberService(self.ds).restore_to_stores(
+            self._leaf_serial_ids(hu['id']), location,
+            doc={'doc_type': txn.get('doc_type'), 'doc_id': txn.get('doc_id'),
+                 'line_id': txn.get('line_id')},
+            remark='容器反冲还原在库')
 
     def _undo_pack(self, txn: Dict[str, Any], hu: Dict[str, Any],
                    now: str) -> None:
