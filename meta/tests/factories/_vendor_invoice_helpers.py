@@ -137,6 +137,7 @@ SUPPORT_DDL = (
         returned_qty NUMERIC(18,4) DEFAULT 0,
         promised_date DATE,
         status VARCHAR(20) DEFAULT 'planned',
+        tenant_id INTEGER NOT NULL DEFAULT 1,
         created_at DATETIME,
         updated_at DATETIME
     )
@@ -153,6 +154,7 @@ SUPPORT_DDL = (
         qty_rejected NUMERIC(18,4) DEFAULT 0,
         rejection_disposition VARCHAR(30),
         status VARCHAR(20) DEFAULT 'posted',
+        tenant_id INTEGER NOT NULL DEFAULT 1,
         created_at DATETIME,
         updated_at DATETIME
     )
@@ -324,7 +326,8 @@ SUPPORT_DDL = (
         item_id INTEGER,
         uom_id INTEGER,
         qty NUMERIC(18,4) DEFAULT 0,
-        status VARCHAR(20) DEFAULT 'shipped'
+        status VARCHAR(20) DEFAULT 'shipped',
+        tenant_id INTEGER NOT NULL DEFAULT 1
     )
     """,
     """
@@ -341,7 +344,8 @@ SUPPORT_DDL = (
     CREATE TABLE IF NOT EXISTS consignment_settlement_lines (
         id INTEGER PRIMARY KEY,
         settlement_id INTEGER,
-        consumption_line_id INTEGER
+        consumption_line_id INTEGER,
+        tenant_id INTEGER NOT NULL DEFAULT 1
     )
     """,
     """

@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""v416：待开票台账分析口径视图（Spec analytics §5.3 / M2）。
+"""v417：待开票台账分析口径视图（Spec analytics §5.3 / M2 / M4-T0）。
 
 覆盖:
-  · 视图列清单（29 基础列 + bucket/aging_days/aging_bucket）；
+  · 视图列清单（28 基础列 + org_id + tenant_id + bucket/aging_days/aging_bucket）；
+  · ``org_id`` 取基视图（组织语义），``tenant_id`` 取源单据真实租户；
   · 零余量行在分析视图被过滤，基视图仍保留（actions 依赖 0 行语义）；
   · bucket（F6）与 aging（F14）取值与旧服务口径一致；
   · YAML ``view_definition`` 与迁移 ``VIEW_SQL`` 同源；
@@ -24,8 +25,11 @@ from meta.migrations import v405__supplier_uninvoiced_view as v405
 from meta.migrations import (
     v412__supplier_uninvoiced_view_shipment_date as v412,
 )
-from meta.migrations import v416__supplier_uninvoiced_open_line as v416
+from meta.migrations import (
+    v417__supplier_uninvoiced_open_line_tenant_org as v417,
+)
 from meta.tests.factories._vendor_invoice_helpers import (
+    ORG_ID,
     SUPPLIER_ACCOUNT_ID,
     SUPPLIER_PARTY_ID,
     SCHEDULE_ID,
@@ -36,8 +40,8 @@ from meta.tests.factories._vendor_invoice_helpers import (
     seed_vendor_account,
 )
 
-VIEW = v416.VIEW
-BASE_VIEW = v416.LEDGER_VIEW
+VIEW = v417.VIEW
+BASE_VIEW = v417.LEDGER_VIEW
 YAML_PATH = (Path(__file__).resolve().parents[3] / 'meta' / 'schemas'
              / 'supplier_uninvoiced_open_line.yaml')
 
@@ -54,7 +58,7 @@ def env(tmp_path):
     ds.db_path = tmp_path / 'vendor_invoice_match.db'
     assert v405.migrate(ds.db_path) is True
     assert v412.migrate(ds.db_path) is True
-    assert v416.migrate(ds.db_path) is True
+    assert v417.migrate(ds.db_path) is True
     return ds
 
 
@@ -74,11 +78,24 @@ def _set_promised_date(ds, day):
 def test_view_columns_match_contract(env):
     columns = tuple(row['name'] for row in env.query(
         'PRAGMA table_info(%s)' % VIEW))
-    assert columns == v416.EXPECTED_COLUMNS
-    assert len(columns) == 32
-    assert set(v416.DERIVED_COLUMNS) <= set(columns)
+    assert columns == v417.EXPECTED_COLUMNS
+    assert len(columns) == 33
+    assert 'org_id' in columns and 'tenant_id' in columns
+    assert set(v417.DERIVED_COLUMNS) <= set(columns)
     # M0-T7 收尾：分析事实表必须在租户域内，否则引擎不会注入租户谓词
     assert is_tenant_scoped(VIEW) is True
+
+
+def test_org_id_and_tenant_id_are_separate_dimensions(env):
+    """M4-T0：org_id 取基视图（组织语义），tenant_id 取源单据真实租户。"""
+    seed_purchase_order(env, promised_qty=10.0)
+    env.execute('UPDATE purchase_order_schedules SET tenant_id = 3 '
+                'WHERE id = ?', [SCHEDULE_ID])
+    env.commit()
+
+    row = _rows(env)[0]
+    assert row['org_id'] == ORG_ID
+    assert row['tenant_id'] == 3
 
 
 def test_zero_open_qty_filtered_from_view_but_kept_in_base(env):
@@ -140,7 +157,7 @@ def test_yaml_definition_matches_migration_and_declaration_is_clean(env):
     definition = yaml.safe_load(YAML_PATH.read_text(encoding='utf-8'))
 
     assert ' '.join(definition['view_definition'].split()) == \
-        ' '.join(v416.VIEW_SQL.split())
+        ' '.join(v417.VIEW_SQL.split())
     assert 'tenant_id' in definition['view_definition']
 
     errors = [issue for issue in validate_declaration(
@@ -152,8 +169,8 @@ def test_aging_edges_and_zero_eps_in_sync_with_service():
     """R7 漂移护栏：视图 SQL 的边界/阈值必须与服务的唯一常量一致。"""
     from meta.services import supplier_uninvoiced_service as ledger
 
-    assert v416.ZERO_EPS == ledger.ZERO_EPS
-    sql = ' '.join(v416.VIEW_SQL.split())
+    assert v417.ZERO_EPS == ledger.ZERO_EPS
+    sql = ' '.join(v417.VIEW_SQL.split())
     assert 'ABS(l.open_qty) > 0.000001' in sql
     for edge in ledger.AGING_EDGES:
         assert '<= %d THEN' % edge in sql
@@ -164,15 +181,17 @@ def test_aging_edges_and_zero_eps_in_sync_with_service():
 def test_migrate_idempotent_verify_and_rollback(env):
     seed_purchase_order(env, promised_qty=10.0)
 
-    assert v416.migrate(env.db_path) is True
-    assert v416.verify(env.db_path) is True
+    assert v417.migrate(env.db_path) is True
+    assert v417.verify(env.db_path) is True
 
-    assert v416.rollback(env.db_path) is True
-    assert env.query(
-        "SELECT name FROM sqlite_master WHERE type = 'view' AND name = ?",
-        [VIEW]) == []
-    assert v416.verify(env.db_path) is False
+    assert v417.rollback(env.db_path) is True
+    # 回滚到 v416 定义：视图仍在，但 org_id 列消失、列数回到 32
+    rollback_columns = [row['name'] for row in env.query(
+        'PRAGMA table_info(%s)' % VIEW)]
+    assert 'org_id' not in rollback_columns
+    assert len(rollback_columns) == 32
+    assert v417.verify(env.db_path) is False
 
-    assert v416.migrate(env.db_path) is True
-    assert v416.verify(env.db_path) is True
+    assert v417.migrate(env.db_path) is True
+    assert v417.verify(env.db_path) is True
     assert len(_rows(env)) == 1

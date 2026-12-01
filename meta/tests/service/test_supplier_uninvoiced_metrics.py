@@ -14,7 +14,7 @@ import pytest
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 from meta.core.analytical_engine import AnalyticalEngine
-from meta.migrations.v416__supplier_uninvoiced_open_line import VIEW_DDL
+from meta.migrations.v417__supplier_uninvoiced_open_line_tenant_org import VIEW_DDL
 from meta.services.supplier_uninvoiced_service import (
     AGING_UNASSIGNED,
     BUCKET_ORDERED_UNRECEIVED,
@@ -43,6 +43,8 @@ from meta.tests.factories._vendor_invoice_helpers import (
 DATE_FROM = '2026-11-01'
 DATE_TO = '2026-11-30'
 AS_OF = '2026-11-30'
+#: 夹具单据的真实租户（v417 后分析视图的 tenant_id 不再等于 org_id）
+TENANT_ID = 1
 
 
 def _make_env(tmp_path, *, mode=None):
@@ -278,19 +280,19 @@ TOTAL_MEASURES = ['line_count', 'open_qty', 'open_amount', 'amount_missing_count
 
 
 def _make_analytics_env(tmp_path, **kwargs):
-    """在原夹具基础上补建 M2 的分析口径视图（v416）。"""
+    """在原夹具基础上补建分析口径视图（v417：org_id / tenant_id 分离）。"""
     ds = _make_env(tmp_path, **kwargs)
     ds.execute(VIEW_DDL)
     ds.commit()
     return ds
 
 
-def _olap_rows(ds, dimensions, measures, filters):
-    # 分析视图在租户域内（tenant_tables_generated），API 侧会把用户租户下推为
-    # ``f.tenant_id = ?``；测试数据同属 ORG_ID，显式传入以对齐生产语义。
+def _olap_rows(ds, dimensions, measures, filters, tenant_id=TENANT_ID):
+    # 分析视图在租户域内（tenant_tables_generated），API 侧会把登录用户的真实
+    # 租户下推为 ``f.tenant_id = ?``；组织由 filters['org_id'] 单独过滤。
     return AnalyticalEngine(ds).execute_olap_query(
         ANALYTICS_OBJECT, dimensions, measures, filters=filters,
-        limit=5000, tenant_id=ORG_ID, use_cache=False)
+        limit=5000, tenant_id=tenant_id, use_cache=False)
 
 
 def _olap_filters(result, *, bucket=None, aging=None, keyword=None,
@@ -432,3 +434,37 @@ def test_olap_matches_service_active_basis_only(tmp_path):
     assert filters['basis'] == 'po'
     _assert_metrics_match(ds, result, filters)
     _assert_totals_match(ds, result, filters)
+
+
+def test_olap_scopes_by_real_tenant_not_org(tmp_path):
+    """M4-T0：租户隔离走真实 tenant_id，org_id 只是维度过滤。
+
+    回归「租户 = 组织」错位：把第二行迁到租户 2 / 组织 20 后，
+    tenant=1 + org_id=10 只能看到第一行；tenant=2 + org_id=20 只看到第二行。
+    """
+    ds = _make_analytics_env(tmp_path)
+    _seed_po(ds, seq=1)
+    _seed_po(ds, seq=2, promised_date='2026-11-20')
+
+    ds.execute('UPDATE purchase_orders SET org_id = 20 WHERE id = 7002')
+    ds.execute('UPDATE purchase_order_schedules SET tenant_id = 2 WHERE id = 7202')
+    ds.commit()
+
+    dimensions = ['supplier_account_id', 'currency_code']
+    base_filters = {
+        'supplier_account_id': SUPPLIER_ACCOUNT_ID,
+        'ledger_date': {'gte': DATE_FROM, 'lte': DATE_TO},
+    }
+
+    own = _olap_rows(ds, dimensions, TOTAL_MEASURES,
+                     dict(base_filters, org_id=ORG_ID))
+    assert own[0]['line_count'] == 1
+
+    other = _olap_rows(ds, dimensions, TOTAL_MEASURES,
+                       dict(base_filters, org_id=20), tenant_id=2)
+    assert other[0]['line_count'] == 1
+
+    # 租户 1 用组织 20 过滤时二者矛盾，必须为空（而不是静默返回组织 20 的数据）
+    crossed = _olap_rows(ds, dimensions, TOTAL_MEASURES,
+                         dict(base_filters, org_id=20))
+    assert crossed == []

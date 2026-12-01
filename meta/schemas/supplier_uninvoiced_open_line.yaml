@@ -56,7 +56,9 @@ view_definition: |
       l.open_amount                                 AS open_amount,
       l.anchor_status                               AS anchor_status,
       l.promised_date                               AS promised_date,
-      l.tenant_id                                   AS tenant_id,
+      l.tenant_id                                   AS org_id,
+      COALESCE(po_s.tenant_id, rl.tenant_id, sl.tenant_id,
+               csl.tenant_id)                       AS tenant_id,
       CASE
           WHEN l.open_qty < -0.000001 THEN 'invoiced_unreceived'
           WHEN l.basis = 'po' THEN 'ordered_unreceived'
@@ -80,6 +82,18 @@ view_definition: |
           ELSE '90+'
       END                                           AS aging_bucket
   FROM v_supplier_uninvoiced_line l
+  LEFT JOIN purchase_order_schedules po_s
+         ON l.source_object = 'purchase_order_schedule'
+        AND po_s.id = l.source_line_id
+  LEFT JOIN receipt_lines rl
+         ON l.source_object = 'receipt_line'
+        AND rl.id = l.source_line_id
+  LEFT JOIN shipment_lines sl
+         ON l.source_object = 'shipment_line'
+        AND sl.id = l.source_line_id
+  LEFT JOIN consignment_settlement_lines csl
+         ON l.source_object = 'consignment_settlement_line'
+        AND csl.id = l.source_line_id
   WHERE ABS(l.open_qty) > 0.000001
 
 # 只读面：不声明写动作；auto_crud / 导入导出均关闭
@@ -302,7 +316,7 @@ fields:
     name: 租户ID
     type: integer
     db_column: tenant_id
-    description: 订单 / 收货 / 结算所属组织
+    description: 源单据真实租户（隔离列；组织请用 org_id）
 
   - id: bucket
     name: 台账桶
@@ -402,7 +416,7 @@ analytical_model:
       display_name: 币种
       filter_ops: [eq, in]
     - id: org_id
-      field: f.tenant_id
+      field: f.org_id
       display_name: 组织
       filter_ops: [eq, in]
     - id: ledger_date
