@@ -1,7 +1,10 @@
 # -*- coding: utf-8 -*-
-"""HU 单一事实源加固回归（Phase 2，spec FR-001/002/003）。
+"""HU 单一事实源加固回归（Phase 2，spec FR-001~FR-012）。
 
 开关 ENABLE_HU_SSOT_HARDENING 默认关闭，本文件显式打开后验证新行为。
+
+ALLOW_RAW_SQL: 需直接核对 hu_transactions 事件账与 handling_unit_items 投影，
+以及调拨单夹具；仅豁免本文件。
 """
 
 import pytest
@@ -153,6 +156,32 @@ def test_fr008_move_rejects_sealed_and_syncs_serial_location():
         'SELECT current_location_id FROM serial_numbers WHERE id = ?',
         [serial_id])
     assert int(row[0]['current_location_id']) == 8
+
+
+def test_fr007_cross_org_transfer_marks_source_shipped_not_in_transit():
+    conn = build_db()
+    add_item(conn)
+    svc = service(conn)
+    serial_id = add_serial(conn, 'SN-X', org_id=1, location_id=7)
+    hu = svc.create_hu({'hu_no': 'HU-X', 'org_id': 1, 'location_id': 7})
+    svc.pack(hu['id'], [{'content_type': 'material', 'serial_id': serial_id}])
+    svc.seal(hu['id'])
+    conn.execute(
+        'INSERT INTO transfer_orders (id, from_org_id, to_org_id, '
+        'from_location_id, to_location_id, status) '
+        "VALUES (1, 1, 2, 7, 9, 'released')")
+    conn.execute(
+        'INSERT INTO transfer_order_lines (id, transfer_order_id, item_id, qty, '
+        "hu_no, status) VALUES (1, 1, 900, 1, 'HU-X', 'open')")
+
+    assert svc.ship_transfer(1)['shipped'] == 1
+
+    row = ds(conn).query(
+        'SELECT status, location_id, shipped_at FROM handling_units '
+        'WHERE id = ?', [hu['id']])[0]
+    assert row['status'] == 'shipped'
+    assert row['location_id'] is None
+    assert row['shipped_at'] is not None
 
 
 def test_fr009_consolidate_and_split_reject_sealed_source():
