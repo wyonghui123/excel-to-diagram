@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| 状态 | 实施中（M0 ✅ `2aef5b41` / M1 ✅ `1b31862d` / M2 ✅ `72c90745` / M3 ✅ `d2af1bda` + `5f9763f8`；M4 待启动，已重定义：P0 租户/组织口径 + 文档回填 + 前端纯函数单测 + 门禁） |
+| 状态 | 实施中（M0 ✅ `2aef5b41` / M1 ✅ `1b31862d` / M2 ✅ `72c90745` / M3 ✅ `d2af1bda` + `5f9763f8`；M4-T0 ✅ `8245e53e`，剩 M4-T1/T2/T3/T4） |
 | 日期 | 2026-11-30 |
 | 关联 | `spec-supplier-uninvoiced-ledger-2026-11-29.md`（M0–M5 已完成） |
 | 竞品研究 | `docs/research/head-products-analytics-board-2026-11-30.md`（SAP Fiori ALP / Odoo pivot / Salesforce Report / Power BI Embedded） |
@@ -472,6 +472,16 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 
 `sync_schema --check`（新 YAML）、`declaration_gate`、`schema_lint`；台账既有 API 测试全绿（含本轮 `/export` 3 例）。
 
+### 9.4 执行记录（M3 / M4-T0，2026-12-01）
+
+| 项 | 结果 |
+|---|---|
+| M3-T3 对账 | `meta/tests/service/test_supplier_uninvoiced_metrics.py` 新增 5 例 OLAP 对账：默认 `as_of`、历史 `as_of`（90+ 漂移）、桶 + 关键字、账龄过滤、`include_inactive=false`（`basis=active_basis`）；`metrics` / `totals` 逐字段差值 = 0。另保留 KPI 分组、草稿行/合计组数 2 例 |
+| M4-T0 口径 | v417 拆分 `org_id`（基视图组织语义）与 `tenant_id`（源单据真实租户）；引擎租户谓词命中真实租户列，组织筛选仍由 `filters.org_id` 下推，两者不再互相覆盖 |
+| M4-T0 回归 | `test_olap_scopes_by_real_tenant_not_org`：tenant=1/org=10 与 tenant=2/org=20 各返回 1 行，交叉 tenant=1/org=20 为 `[]`；迁移测试 9 例（33 列含 `org_id`、YAML↔v417 同源、org/tenant 分离、零余量过滤、bucket/aging、幂等/verify/rollback）全绿；metrics 15 例全绿 |
+| 门禁 | `sync_schema --check --against snapshot` exit 0；`gen_tenant_tables --check` exit 0（分析视图仍在租户域）；`declaration_gate` / `migration_registry` 失败项均为其他会话对象，与本变更无关 |
+| 提交 | `8245e53e`（v417 + YAML + 夹具 + 两个测试文件） |
+
 ---
 
 ## 10. 里程碑
@@ -581,7 +591,7 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 |---|---|---|
 | M4-T0 **[P0]**（新增：租户/组织口径） | 先定口径再改。现状：分析视图把组织当租户（`po.org_id AS tenant_id`，v405/v416），引擎注入 `f.tenant_id = users.tenant_id`（`TENANT_ENFORCE_ENABLED` 默认开），前端又下推 `org_id` 到同一列 → 用户租户 ≠ 所选组织时 KPI/合计静默为空，而 `/list` 正常。验证：`tenant_id=1` 用户选 `org_id≠1` 的组织，同参数对比 `/list` 与 `/stats/olap/supplier_uninvoiced_open_line`。修复按结论三选一：A 组织即租户（用所选 `org_id` 作 `tenant_id` + org 访问校验）；B 视图改用基表真实 `tenant_id` 作隔离列、`org_id` 独立维度（v417 + 漂移测试）；C 该模型豁免通用租户谓词 + API 层单点校验（不推荐） | 新增回归：同筛选下 OLAP 非空 ⟺ `/list` 非空；口径与 §14 R5 对齐（`g.current_user.org_id` vs `users.tenant_id` 二选一定稿） |
 | M4-T1 | **取消删除**：`/list` 的 `totals`/`metrics` 保留，作为 API 契约与 M3-T3 对账 oracle（前端已无消费 ≠ 死代码），在 `supplier_uninvoiced_service` 注明保留原因 | 无删除改动；既有对账 14 例继续绿 |
-| M4-T2 | 文档回填：台账 spec §7.8/§7.9 补 M3 OLAP 接入记录；本 spec §9 补 M3 对账结果 | 文档与代码路径一致 |
+| M4-T2 | 文档回填：台账 spec 新增 §7.10（M3 OLAP 接入 + M4-T0 租户/组织口径记录）；本 spec §9.4 补 M3 对账与 M4-T0 执行结果 | 文档与代码路径一致 |
 | M4-T3 | 浏览器 E2E **降级**：`toKpiRow` / `toTotalRow` / `analyticsFilters` 抽为可导出纯函数 + Vitest；浏览器仅保留 1 次手工冒烟（KPI/合计与 `/list` 一致、导出 CSV 行数 = 表体 + 表头） | Vitest 全绿；冒烟记录入 §9 |
 | M4-T4 | 门禁全跑：`sync_schema --check`、`gen_tenant_tables --check`、`declaration_gate`、`schema_lint`、`migration_registry` | 全绿 |
 
