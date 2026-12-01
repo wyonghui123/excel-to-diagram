@@ -38,7 +38,6 @@ _LEGACY_WRITES = {
     'org_party_mirror_service.py': 1,
     'production_reporting_service.py': 2,
     'purchase_order_guard_service.py': 1,
-    'quality_inspection_service.py': 3,
     'receipt/cancel_reverse_mixin.py': 3,
     'receipt/inventory_posting_mixin.py': 2,
     'receipt/posting_mixin.py': 1,

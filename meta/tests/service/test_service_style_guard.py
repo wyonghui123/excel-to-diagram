@@ -185,7 +185,6 @@ _RAW_SQL_BASELINE = {
 # 允许直接写父状态（投影框架 + 既有合法写入口）的文件
 _PARENT_STATUS_ALLOW = {
     'operation_status_projection.py',
-    'quality_rollup.py',
     'quality_inspection_service.py',
     'status_reducers.py',
 }

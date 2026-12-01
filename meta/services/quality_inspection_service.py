@@ -925,6 +925,22 @@ class QualityInspectionService:
     # 计划状态（approve / hold / obsolete）
     # ──────────────────────────────────────────────────────────────
 
+    def _apply_plan_transition(self, action: str, plan: Mapping, *,
+                               extra_sets: Optional[dict] = None) -> None:
+        """[U-H5] 计划状态写入统一走 apply_state（读状态 → guard → CAS）。
+
+        inspection_plans 无 updated_at 列，故关闭时间戳写入；CAS 冲突转成
+        领域错误，避免 API 层把并发冲突当成 500。
+        """
+        apply_state(
+            self.conn, 'inspection_plan', 'inspection_plans', action, plan['id'],
+            extra_fields=extra_sets,
+            updated_at_column=None,
+            record=plan,
+            error_factory=lambda error: QualityError(
+                'QUALITY_STATE_INVALID', '状态已被并发修改，请刷新后重试',
+                'status'))
+
     def approve_plan(self, plan_id, user_id=None) -> dict:
         plan = _dict(_row(self.conn,
                           'SELECT %s FROM inspection_plans WHERE id=?'
@@ -953,11 +969,11 @@ class QualityInspectionService:
         if plan['status'] == 'on_hold':
             version += 1
         try:
-            _exec(
-                self.conn,
-                "UPDATE inspection_plans SET status='approved', approved_scope_key=?, "
-                'approved_at=?, approved_by=?, version=? WHERE id=?',
-                (scope_key, _now(), user_id, version, plan_id))
+            self._apply_plan_transition(
+                'approve', plan,
+                extra_sets={'approved_scope_key': scope_key,
+                            'approved_at': _now(), 'approved_by': user_id,
+                            'version': version})
         except sqlite3.IntegrityError:
             raise QualityError(
                 'QUALITY_PLAN_SCOPE_CONFLICT',
@@ -974,9 +990,8 @@ class QualityInspectionService:
         if plan['status'] != 'approved':
             raise QualityError('QUALITY_STATE_INVALID',
                                '只有已批准计划可挂起，当前 {0}'.format(plan['status']))
-        _exec(self.conn,
-              "UPDATE inspection_plans SET status='on_hold', approved_scope_key=NULL "
-              'WHERE id=?', (plan_id,))
+        self._apply_plan_transition(
+            'approve', plan, extra_sets={'approved_scope_key': None})
         return {'status': 'on_hold'}
 
     def obsolete_plan(self, plan_id, user_id=None) -> dict:
@@ -994,9 +1009,8 @@ class QualityInspectionService:
             raise QualityError(
                 'QUALITY_PLAN_IMMUTABLE',
                 '存在未完结检验单 {0}，不能作废计划'.format(active[0]), 'plan_id')
-        _exec(self.conn,
-              "UPDATE inspection_plans SET status='obsolete', approved_scope_key=NULL "
-              'WHERE id=?', (plan_id,))
+        self._apply_plan_transition(
+            'manage', plan, extra_sets={'approved_scope_key': None})
         return {'status': 'obsolete'}
 
     # ──────────────────────────────────────────────────────────────

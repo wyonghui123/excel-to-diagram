@@ -18,7 +18,6 @@ from typing import Any, Optional, Sequence
 logger = logging.getLogger(__name__)
 
 QUALITY_STATUSES = ('unrestricted', 'inspection', 'blocked')
-OPEN_STATUSES = ('pending', 'in_progress')
 
 
 def _exec(conn: Any, sql: str, params: Sequence = ()) -> Any:
@@ -37,31 +36,18 @@ def _row(conn: Any, sql: str, params: Sequence = ()) -> Optional[Any]:
     return rows[0] if rows else None
 
 
-def batch_has_open_inspection(conn: Any, batch_id) -> bool:
-    """批次自身是否有未完结的批次级检验（serial_id 为空）。"""
-    return _row(
-        conn,
-        'SELECT 1 FROM inspections WHERE batch_id=? AND serial_id IS NULL '
-        'AND status IN (?, ?) LIMIT 1',
-        (batch_id,) + OPEN_STATUSES) is not None
-
-
 def recompute_batch_quality(conn: Any, batch_id) -> Optional[str]:
     """按批内序列质量状态汇总批次状态；无可汇总序列时维持原值。"""
     if batch_id in (None, ''):
         return None
-    serials = _rows(conn, 'SELECT quality_status FROM serial_numbers WHERE batch_id=?',
-                    (batch_id,))
-    if not serials:
+    if _row(conn, 'SELECT 1 FROM serial_numbers WHERE batch_id=? LIMIT 1',
+            (batch_id,)) is None:
         return None
-    import meta.services.status_reducers  # noqa: F401 - 触发 quality_status reducer 注册
-    from meta.core.status_projection import reduce_statuses
-    status = reduce_statuses(
-        [str(row[0] or 'unrestricted') for row in serials], 'quality_status')
-    if batch_has_open_inspection(conn, batch_id):
-        return status
-    _exec(conn, 'UPDATE batches SET quality_status=? WHERE id=?', (status, batch_id))
-    return status
+    import meta.services.status_reducers  # noqa: F401 - 触发 quality_status 投影注册
+    from meta.core.status_projection import apply_projection
+    key = int(batch_id) if str(batch_id).strip().isdigit() else batch_id
+    # 投影内置 guard：批次自身有未完结批次级检验时只归约、不覆盖父状态。
+    return apply_projection(conn, 'batch_quality_status', [batch_id]).get(key)
 
 
 def set_batch_serials_status(conn: Any, batch_id, status: str) -> None:

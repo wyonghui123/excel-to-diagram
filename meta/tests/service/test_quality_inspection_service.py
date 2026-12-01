@@ -21,9 +21,11 @@ from meta.services.quality_inspection_service import QualityInspectionService
 from meta.tests.shared.quality_fixtures import (
     QUALITY_TABLES,
     batch_quality_status,
+    insert_inspection,
     manual_payload,
     receipt_line,
     seed_quality_fixture,
+    set_batch_quality_status,
 )
 from meta.tests.shared.schema_subset import create_tables
 
@@ -65,6 +67,21 @@ def test_resolve_plan_returns_none_for_other_item(conn):
     service = QualityInspectionService(conn)
     assert service.resolve_plan(org_id=1, item_id=999,
                                inspection_type='receiving') is None
+
+
+def test_plan_hold_approve_obsolete_cycle(conn):
+    """计划状态写入走 apply_state：approved → on_hold → approved → obsolete。"""
+    service = QualityInspectionService(conn)
+    assert service.hold_plan(1)['status'] == 'on_hold'
+    assert service.approve_plan(1, user_id=7) == {
+        'status': 'approved', 'version': 2,
+        'approved_scope_key': '1|1|*|*|*|receiving'}
+    assert service.obsolete_plan(1)['status'] == 'obsolete'
+    row = conn.execute(
+        'SELECT status, approved_scope_key FROM inspection_plans WHERE id=1'
+    ).fetchone()
+    assert row[0] == 'obsolete'
+    assert row[1] is None
 
 
 def test_no_plan_policy_default_block(conn):
@@ -179,6 +196,18 @@ def test_serial_inspection_rolls_up_batch_status(conn):
     verdict = service.complete(inspection_id, 'rework', '尺寸超差返工')
     assert verdict['status'] == 'rejected'
     assert _serial_status(conn) == 'blocked'
+    assert _batch_status(conn) == 'blocked'
+
+
+def test_batch_open_inspection_guard_skips_rollup(conn):
+    """批次自身有未完结批次级检验时，序列汇总只算不覆盖批次状态。"""
+    from meta.services.quality_rollup import recompute_batch_quality
+
+    set_batch_quality_status(conn, 'blocked')
+    insert_inspection(conn, inspection_no='QIN-202611-900099',
+                      status='in_progress', batch_id=1, serial_id=None)
+    computed = recompute_batch_quality(conn, 1)
+    assert computed == 'unrestricted'
     assert _batch_status(conn) == 'blocked'
 
 
