@@ -33,7 +33,15 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.change_event_types import EVENT_TYPE_LABELS, normalize
-from meta.core.notification_contract import normalize_channel
+from meta.core.outbound_pipeline import (
+    MAX_DELIVERY_ATTEMPTS,
+    RETRY_MAX_AGE_HOURS,
+    channel_of,
+    is_retryable_http_status,
+    recipient_key_for,
+    retry_delay_seconds as _core_retry_delay_seconds,
+    target_type_for,
+)
 from meta.core.outbound_validation import (
     EXEMPT_EVENT_TYPES,
     validate_outbound,
@@ -61,21 +69,13 @@ STATUS_REASON_ALL_SKIPPED = 'all_skipped'
 #: 出站校验不通过（MDM-P1 FR-5）
 STATUS_REASON_OUTBOUND_VALIDATION = 'outbound_validation_failed'
 
-#: 自动重试退避：1m / 5m / 15m / 1h / 6h
-RETRY_BACKOFF_SECONDS = (60, 300, 900, 3600, 21600)
-#: 自动重试上限；到达后终态 dead
-MAX_DELIVERY_ATTEMPTS = 5
-#: 可自动重试的 HTTP 状态：408 / 429 / 5xx；其余 4xx 视为永久错误直接进终态 dead
-RETRYABLE_HTTP_STATUSES = frozenset({408, 429})
-#: 投递自创建起的最长自动重试时限（小时），超龄直接终态 dead
-RETRY_MAX_AGE_HOURS = 24
+# 重试策略（退避 / 上限 / 超龄 / HTTP 可重试判定）的唯一真源在
+# meta.core.outbound_pipeline；本模块只单向引用，禁止在此复制常量。
 #: last_error 截断长度（脱敏由调用方保证）
 LAST_ERROR_LIMIT = 500
 
 #: 集成连接（spec FR-2/FR-3）：订阅可改引用连接，投递落库带 connection_id
 CONNECTIONS_TABLE = 'integration_connection'
-#: 面向人的渠道 ⇒ target_type='human'，其余（系统对接）⇒ 'system'
-HUMAN_CHANNELS = ('in_app', 'email', 'sms', 'im')
 #: 连接 retry_max 硬上限（与 integration_connection_service.RETRY_MAX_LIMIT 对齐）
 RETRY_MAX_CAP = 10
 
@@ -749,22 +749,16 @@ class ChangeEventDispatcher:
 
     @staticmethod
     def _recipient_key(sub: Dict[str, Any], channel: str) -> Optional[str]:
-        """投递幂等键：规则收件人 user:<id> / 集成目标 rule:<key>，订阅行 sub:<id>。"""
-        key = sub.get('recipient_key')
-        if key:
-            return str(key)
-        subscription_id = sub.get('id')
-        if subscription_id is not None:
-            return 'sub:%s' % subscription_id
-        user_id = sub.get('user_id')
-        if user_id is not None:
-            return 'user:%s' % user_id
-        return None
+        """投递幂等键：规则收件人 user:<id> / 集成目标 rule:<key>，订阅行 sub:<id>。
+
+        派生规则唯一真源：``meta.core.outbound_pipeline.recipient_key_for``。
+        """
+        return recipient_key_for(sub, channel)
 
     @staticmethod
     def _channel(sub: Dict[str, Any]) -> str:
         """订阅 channel 归一为 notification_deliveries 允许值。"""
-        return normalize_channel(sub.get('channel'))
+        return channel_of(sub)
 
     def _find_delivery(
         self, event_id: int, sub: Dict[str, Any], channel: str
@@ -964,7 +958,7 @@ class ChangeEventDispatcher:
         if self._delivery_columns_ok():
             payload.update({
                 'connection_id': (connection or {}).get('id'),
-                'target_type': 'human' if channel in HUMAN_CHANNELS else 'system',
+                'target_type': target_type_for(channel),
                 'direction': direction,
             })
         # [M2-02] 模板回链（可空；旧库无 template_id 列时跳过）
@@ -1035,12 +1029,11 @@ class ChangeEventDispatcher:
 
     @staticmethod
     def is_retryable_status(status_code: Optional[int]) -> bool:
-        """HTTP 状态是否值得自动重试：408 / 429 / 5xx；无状态码按可重试处理。"""
-        if status_code is None:
-            return True
-        if status_code in RETRYABLE_HTTP_STATUSES:
-            return True
-        return status_code >= 500
+        """HTTP 状态是否值得自动重试：408 / 429 / 5xx；无状态码按可重试处理。
+
+        判定唯一真源：``meta.core.outbound_pipeline.is_retryable_http_status``。
+        """
+        return is_retryable_http_status(status_code)
 
     def _retry_expired(self, delivery, now: Optional[datetime] = None) -> bool:
         """投递自创建起是否已超过 RETRY_MAX_AGE_HOURS（超龄不再自动重试）。"""
@@ -1081,10 +1074,11 @@ class ChangeEventDispatcher:
 
     @staticmethod
     def retry_delay_seconds(attempts: int) -> Optional[int]:
-        """第 attempts 次失败后的退避秒数；None 表示不自动重试。"""
-        if attempts < 1 or attempts >= MAX_DELIVERY_ATTEMPTS:
-            return None
-        return RETRY_BACKOFF_SECONDS[attempts - 1]
+        """第 attempts 次失败后的退避秒数；None 表示不自动重试。
+
+        退避表与上限的唯一真源：``meta.core.outbound_pipeline.retry_delay_seconds``。
+        """
+        return _core_retry_delay_seconds(attempts)
 
     @staticmethod
     def _parse_time(value: Any) -> Optional[datetime]:

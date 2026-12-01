@@ -1232,6 +1232,25 @@ def ensure_task(ds, *, key: dict, factory: Callable[[], dict],
 5. 影子对账口径：`notification_reconcile.reconcile` 校验「事件投影 vs 投递集合」的内部一致性；新旧路径等价性需在影子模式产出可逐条 diff 的幂等记录（复用同表 + run 维度或旁路重算），不新增业务表。
 6. 下线门禁：连续 N 次 `reconcile.ok` 且影子 diff 为空，方可下线旧路径。
 
+**影子产物可比记录（2026-12-01 口径落地）**
+
+影子期不落库、不新增表：由 `core/outbound_pipeline.build_plan(event, targets)` 旁路只读重算「应有投递记录」，再与 `notification_deliveries` 实际行逐条 diff（`diff_plan`）。
+
+| 字段 | 取值 | 用途 |
+|---|---|---|
+| `key` | `event:<event_id>\|recipient:<recipient_key>\|channel:<channel>` | 行键（对应 UNIQUE(source_type, source_id, recipient_key, channel)） |
+| `source_type` / `source_id` | `event` / `event_id` | 来源 |
+| `recipient_key` | `sub:<id>` / `user:<id>` / `rule:<key>` | 幂等键（唯一派生：`recipient_key_for`） |
+| `channel` | `normalize_channel(target.channel)` | 渠道 |
+| `subscription_id` / `rule_id` | 目标来源 | 归因 |
+| `target_type` | `human`（in_app/email/sms/im）/ `system` | 投递类型 |
+
+不参与等价比较：`status / attempts / next_retry_at / delivered_at / last_error`（影子期由旧路径独占写入）。实际行缺失的列（未迁移旧库）跳过该字段比较。
+
+差异类型：`plan_missing_delivery`（漏建行）/ `unexpected_delivery`（多投或幽灵行）/ `duplicate_delivery`（同键多行）/ `delivery_field_mismatch`（`channel|subscription_id|rule_id|target_type` 不一致）。diff 为空即视为新旧路径等价。
+
+门禁：连续 10 次「`reconcile.ok` 且 `diff_plan` 为空」方可进入下线评审；任一次非空即计数清零。`enqueue` / `dispatch` 在评审通过前调用即抛 `PipelineNotMigrated`（显式拒绝，避免影子期误切流）。
+
 ### 18.13 CAP-39 单据字段搬运
 
 现状：`sales_quotation_conversion_service.py:38-58`（`HEADER_FIELD_MAP`/`LINE_FIELD_MAP`）+ `:524-542`、`:591-620`；`customer_invoice/lookup_mixin.py:339-355 _header_snapshot_from_order`；`customer_invoice/line_build_mixin.py:35-98 _build_line_from_shipment_line`。两套手写映射，派生字段（置零、`price_source` 标记）各自处理。
