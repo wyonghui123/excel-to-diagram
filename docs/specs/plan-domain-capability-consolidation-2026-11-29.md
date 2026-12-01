@@ -1253,6 +1253,14 @@ def ensure_task(ds, *, key: dict, factory: Callable[[], dict],
 
 跑批取证：`MaintenanceScheduler` 每小时 `30 * * * *` 执行 `notification_shadow_reconcile`（只读，扫描最新 200 个事件）；每次运行把 `{ok, events, deliveries, skipped, issue_counts}` 追加到 `.runtime/notification_shadow/runs.jsonl`（保留最近 50 次），`gate_status()` 从最新一次倒序累计连续 `ok`，任一次非空即清零，满 10 次 `passed=True`。`enqueue` / `dispatch` 在评审通过前调用即抛 `PipelineNotMigrated`（显式拒绝，避免影子期误切流）。
 
+**迁移评审材料（待 PM 批准，2026-12-01）**
+
+- 结论建议：复用 `notification_deliveries` 单表，不双写；`enqueue`/`dispatch` 切流为一次代码切换，旧路径代码保留一个版本用于回滚。
+- 回滚：影子期只读、不写新表，回滚只需回退代码版本；无数据迁移与数据回滚。
+- 切流前置（全部满足）：① `gate_status().passed=True`（连续 10 次跑批无差异）；② 至少一个具备订阅的真实租户/库产生过投递行且影子 diff 为零（正样本等价，而非空集等价）；③ 全量回归通过。
+- 当前证据缺口：开发库全量 9731 个事件、默认租户可见投递行 0、`skipped=0`、diff 为空（21.5s）。空集等价不构成正样本证明，需在带订阅的数据环境补证。
+- 切流后观察 24h：`reconcile` 零差异、`dead` 投递率、平均尝试次数、webhook 限速等待时长；任一异常回退代码版本。
+
 ### 18.13 CAP-39 单据字段搬运
 
 现状：`sales_quotation_conversion_service.py:38-58`（`HEADER_FIELD_MAP`/`LINE_FIELD_MAP`）+ `:524-542`、`:591-620`；`customer_invoice/lookup_mixin.py:339-355 _header_snapshot_from_order`；`customer_invoice/line_build_mixin.py:35-98 _build_line_from_shipment_line`。两套手写映射，派生字段（置零、`price_source` 标记）各自处理。
