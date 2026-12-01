@@ -94,3 +94,13 @@ repos:
         pass_filenames: false
         files: ^docs/specs/.*\.md$
         stages: [pre-commit]
+
+      # 10. 在途归属提示（非阻断）：staged 里混入会话基线内的他人改动时提示
+      #     基线由 `python scripts/dirty_baseline.py save` 建立；无基线则静默跳过
+      - id: dirty-baseline
+        name: Dirty baseline (advisory)
+        entry: python scripts/dirty_baseline.py check --staged
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]

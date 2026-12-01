@@ -7,7 +7,8 @@
 默认检查（高信号，误报低）：
 - syntax-error        文件无法被 AST 解析（该文件在 pytest 收集期会被跳过）
 - duplicate-file      两个文件归一化后内容一致（v3.6 的整文件副本）
-- duplicate-test-def  同名 test 函数出现在 >=2 个文件（P2-2）
+- duplicate-test-def  同名 test 函数跨文件出现（low 提示：迁移/模板测试常依赖模块级常量，
+                       函数体一致也可能是对不同模块的同类验证，禁止自动合并）
 - inline-sql          测试内直接用 execute("INSERT/UPDATE/...")，未走
                       factories/_raw_sql_bridge，会绕过 raw-SQL 守卫（P1-8）
 - sleep               非注释的 time.sleep 忙等（P1-7，应改用轮询 helper）
@@ -58,7 +59,7 @@ CHECKS = {
     "duplicate-file": ("high", "整文件与另一文件内容重复，覆盖等价"),
     "class-not-test": ("high", "含 test_* 方法但类名不以 Test 开头（且非 TestCase），pytest 永不收集"),
     "weak-status-assert": ("high", "断言接受 >=500 状态码，服务端错误会被判通过"),
-    "duplicate-test-def": ("medium", "同名 test 函数跨文件重复定义"),
+    "duplicate-test-def": ("low", "同名 test 函数跨文件出现；函数体一致也需先确认模块级依赖是否相同"),
     "inline-sql": ("high", "内联 DML 绕过 raw-SQL 守卫，DB 隔离会静默失效"),
     "inline-ddl": ("info", "内联 DDL 建临时表（raw-SQL 守卫不拦，仅提示）"),
     "sleep": ("medium", "sleep 忙等，慢机器上会假失败"),
@@ -274,7 +275,13 @@ def scan(files, strict=False):
         for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) \
                     and node.name.startswith("test"):
-                test_defs[node.name].append((rel, node.lineno))
+                body = list(node.body)
+                if body and isinstance(body[0], ast.Expr) \
+                        and isinstance(getattr(body[0], "value", None), ast.Constant) \
+                        and isinstance(body[0].value.value, str):
+                    body = body[1:]  # 忽略 docstring
+                sig = ast.dump(ast.Module(body=body, type_ignores=[]))
+                test_defs[node.name].append((rel, node.lineno, sig))
         if strict:
             helpers = _asserting_helpers(tree)
             for node in all_test_defs:
@@ -390,12 +397,16 @@ def scan(files, strict=False):
 
     for name, locations in test_defs.items():
         files_with_name = {loc[0] for loc in locations}
-        if len(files_with_name) >= 2:
-            for rel, lineno in locations:
-                others = sorted(f for f in files_with_name if f != rel)
-                findings.append(Finding(
-                    rel, lineno, "duplicate-test-def",
-                    f"{name} 也定义在 {', '.join(others[:2])}"))
+        if len(files_with_name) < 2:
+            continue
+        identical = len({loc[2] for loc in locations}) == 1
+        hint = "函数体一致" if identical else "函数体不同"
+        for rel, lineno, _sig in locations:
+            others = sorted(f for f in files_with_name if f != rel)
+            findings.append(Finding(
+                rel, lineno, "duplicate-test-def",
+                f"{name} 同名（{hint}），另见 {', '.join(others[:2])}；"
+                "迁移/模板测试可能依赖模块级常量，确认前不要合并"))
     return findings, len(files), total_test_defs
 
 

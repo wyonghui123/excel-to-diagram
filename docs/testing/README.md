@@ -43,7 +43,8 @@
 |---|---|---|
 | `meta/core/declaration_guard.py` | 统一守卫工具包：确定性哈希、版本+内容双因子、存在性前提、失败降级、全量成功后才落守卫、`GUARD_FORCE=1` 逃生 | `python -m meta.core.declaration_guard --db <db> --status` |
 | `meta/tests/shared/env_flags.py` | 测试态环境开关注册表（**单一声明源**），conftest 只调用 `apply_early_flags()` / `apply_test_flags()` | `python meta/tests/shared/env_flags.py --json` |
-| `scripts/lint_tests.py` | 9 项可执行 lint（syntax/duplicate-file/duplicate-test-def/inline-sql/sleep/missing-marker/no-assert/direct-create-app/hardcoded-version-id） | `python scripts/lint_tests.py --max-detail 5 [--fail-on high]` |
+| `scripts/lint_tests.py` | 9 项可执行 lint（syntax/duplicate-file/duplicate-test-def/inline-sql/sleep/missing-marker/no-assert/direct-create-app/hardcoded-version-id）；`duplicate-test-def` 为 **low 提示**（同名 test 常绑定各自模块级常量，见 spec v5.33，禁止自动合并） | `python scripts/lint_tests.py --max-detail 5 [--fail-on high]` |
+| `scripts/dirty_baseline.py` | 主工作树多会话「在途改动归属基线」：`save` 记录本会话 dirty 文件，`check --staged` 在 pre-commit 阶段提示 staged 是否混入基线内文件（advisory，不阻断） | `python scripts/dirty_baseline.py save` / `status` |
 | `scripts/debug/verify/startup_breakdown.py` | `create_app()` 分段计时探针，输出 first/warm 两轮基线 | `python scripts/debug/verify/startup_breakdown.py --skip-preflight --json docs/testing/startup-baseline.json` |
 
 约束提醒：
