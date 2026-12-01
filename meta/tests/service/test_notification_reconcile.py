@@ -9,6 +9,7 @@
 - pending 超龄 → delivery_pending_over_age
 """
 
+import json
 import os
 import sys
 import tempfile
@@ -20,7 +21,13 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
 sys.path.insert(0, _PROJECT_ROOT)
 
 from meta.core.sql_adapters import SQLiteAdapter
-from meta.services.notification_reconcile import reconcile, summarize
+from meta.services.change_event_dispatcher import ChangeEventDispatcher
+from meta.services.notification_reconcile import (
+    reconcile,
+    shadow_diff,
+    summarize,
+    summarize_shadow,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -29,6 +36,10 @@ _NOW = datetime(2026, 12, 1, 12, 0, 0)
 _EVENTS_DDL = """
     CREATE TABLE IF NOT EXISTS change_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        object_type TEXT,
+        object_id TEXT,
+        event_type TEXT,
+        payload TEXT,
         status TEXT NOT NULL DEFAULT 'pending',
         status_reason TEXT,
         retry_count INTEGER DEFAULT 0,
@@ -41,11 +52,32 @@ _DELIVERIES_DDL = """
     CREATE TABLE IF NOT EXISTS notification_deliveries (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         event_id INTEGER,
+        source_type TEXT,
+        source_id INTEGER,
+        recipient_key TEXT,
+        channel TEXT,
+        subscription_id INTEGER,
+        rule_id TEXT,
+        target_type TEXT,
         status TEXT NOT NULL DEFAULT 'pending',
         attempts INTEGER NOT NULL DEFAULT 0,
         created_at TEXT,
         delivered_at TEXT,
         next_retry_at TEXT
+    )
+"""
+
+_SUBSCRIPTIONS_DDL = """
+    CREATE TABLE IF NOT EXISTS change_subscriptions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        object_type TEXT,
+        event_types TEXT,
+        enabled INTEGER DEFAULT 1,
+        filter_condition TEXT,
+        channel TEXT,
+        recipient_key TEXT,
+        user_id INTEGER,
+        rule_id TEXT
     )
 """
 
@@ -57,6 +89,7 @@ def _make_ds():
     adapter.connect(path=db_file.name)
     adapter.execute(_EVENTS_DDL)
     adapter.execute(_DELIVERIES_DDL)
+    adapter.execute(_SUBSCRIPTIONS_DDL)
     return adapter, db_file.name
 
 
@@ -204,3 +237,173 @@ def test_summarize():
         'issues': [{'type': 'event_status_mismatch'}],
     }
     assert '差异' in summarize(bad_report)
+
+
+# ---------------------------------------------------------------- 影子对账
+def _shadow_event(ds, event_id=1, event_type='sales_order.updated'):
+    ds.insert('change_events', {
+        'id': event_id,
+        'object_type': 'sales_order',
+        'object_id': 'SO-1',
+        'event_type': event_type,
+        'status': 'delivered',
+        'retry_count': 0,
+        'created_at': '2026-12-01T10:00:00',
+    })
+
+
+def _subscription(ds, sub_id=11, channel='in_app',
+                  event_type='sales_order.updated', enabled=1):
+    ds.insert('change_subscriptions', {
+        'id': sub_id,
+        'object_type': 'sales_order',
+        'event_types': json.dumps([event_type]),
+        'enabled': enabled,
+        'channel': channel,
+    })
+
+
+def _shadow_delivery(ds, delivery_id=500, event_id=1, sub_id=11,
+                     recipient_key='sub:11', channel='in_app',
+                     target_type='human'):
+    ds.insert('notification_deliveries', {
+        'id': delivery_id,
+        'event_id': event_id,
+        'source_type': 'event',
+        'source_id': event_id,
+        'recipient_key': recipient_key,
+        'channel': channel,
+        'subscription_id': sub_id,
+        'target_type': target_type,
+        'status': 'delivered',
+        'attempts': 1,
+        'created_at': '2026-12-01T10:00:00',
+        'delivered_at': '2026-12-01T10:00:01',
+    })
+
+
+def test_shadow_plan_matches_actual(monkeypatch):
+    monkeypatch.setattr(ChangeEventDispatcher, 'outbound_validation_ok',
+                        lambda self, event: True)
+    ds, path = _make_ds()
+    try:
+        _shadow_event(ds)
+        _subscription(ds)
+        _shadow_delivery(ds)
+        report = shadow_diff(ds, now=_NOW)
+        assert report['ok'] is True
+        assert report['issue_counts'] == {}
+        assert report['scanned_events'] == 1
+        assert report['scanned_deliveries'] == 1
+    finally:
+        _cleanup(ds, path)
+
+
+def test_shadow_missing_delivery(monkeypatch):
+    monkeypatch.setattr(ChangeEventDispatcher, 'outbound_validation_ok',
+                        lambda self, event: True)
+    ds, path = _make_ds()
+    try:
+        _shadow_event(ds)
+        _subscription(ds)
+        report = shadow_diff(ds, now=_NOW)
+        assert report['issue_counts'] == {'plan_missing_delivery': 1}
+        issue = report['issues'][0]
+        assert issue['event_id'] == 1
+        assert issue['key'] == 'event:1|recipient:sub:11|channel:in_app'
+    finally:
+        _cleanup(ds, path)
+
+
+def test_shadow_unexpected_delivery(monkeypatch):
+    monkeypatch.setattr(ChangeEventDispatcher, 'outbound_validation_ok',
+                        lambda self, event: True)
+    ds, path = _make_ds()
+    try:
+        _shadow_event(ds)  # 无匹配订阅 → 期望为空
+        _shadow_delivery(ds, sub_id=99, recipient_key='sub:99')
+        report = shadow_diff(ds, now=_NOW)
+        assert report['issue_counts'] == {'unexpected_delivery': 1}
+        assert report['issues'][0]['key'] == (
+            'event:1|recipient:sub:99|channel:in_app')
+    finally:
+        _cleanup(ds, path)
+
+
+def test_shadow_field_mismatch(monkeypatch):
+    monkeypatch.setattr(ChangeEventDispatcher, 'outbound_validation_ok',
+                        lambda self, event: True)
+    ds, path = _make_ds()
+    try:
+        _shadow_event(ds)
+        _subscription(ds)
+        _shadow_delivery(ds, target_type='system')
+        report = shadow_diff(ds, now=_NOW)
+        assert report['issue_counts'] == {'delivery_field_mismatch': 1}
+        assert report['issues'][0]['fields'] == {
+            'target_type': {'expected': 'human', 'actual': 'system'}}
+    finally:
+        _cleanup(ds, path)
+
+
+def test_shadow_uncomparable_row_counted_not_misjudged(monkeypatch):
+    monkeypatch.setattr(ChangeEventDispatcher, 'outbound_validation_ok',
+                        lambda self, event: True)
+    ds, path = _make_ds()
+    try:
+        _shadow_event(ds)  # 无订阅 → 期望为空
+        ds.insert('notification_deliveries', {
+            'id': 501, 'event_id': 1, 'status': 'delivered', 'attempts': 1,
+            'created_at': '2026-12-01T10:00:00',
+        })
+        report = shadow_diff(ds, now=_NOW)
+        assert report['ok'] is True
+        assert report['skipped_deliveries'] == 1
+    finally:
+        _cleanup(ds, path)
+
+
+def test_shadow_outbound_gate_blocks_plan(monkeypatch):
+    monkeypatch.setattr(ChangeEventDispatcher, 'outbound_validation_ok',
+                        lambda self, event: False)
+    ds, path = _make_ds()
+    try:
+        _shadow_event(ds)
+        _subscription(ds)  # 有订阅，但校验不通过 → 旧路径零投递
+        report = shadow_diff(ds, now=_NOW)
+        assert report['ok'] is True
+    finally:
+        _cleanup(ds, path)
+
+
+def test_shadow_plan_error_isolated(monkeypatch):
+    monkeypatch.setattr(ChangeEventDispatcher, 'outbound_validation_ok',
+                        lambda self, event: True)
+
+    def _boom(self, event):
+        raise RuntimeError('plan failed')
+
+    monkeypatch.setattr(ChangeEventDispatcher, 'plan_targets', _boom)
+    ds, path = _make_ds()
+    try:
+        _shadow_event(ds)
+        report = shadow_diff(ds, now=_NOW)
+        assert report['issue_counts'] == {'plan_error': 1}
+        assert report['issues'][0]['event_id'] == 1
+    finally:
+        _cleanup(ds, path)
+
+
+def test_summarize_shadow():
+    ok_report = {
+        'ok': True, 'scanned_events': 2,
+        'scanned_deliveries': 3, 'skipped_deliveries': 0,
+    }
+    assert '无差异' in summarize_shadow(ok_report)
+    bad_report = {
+        'ok': False, 'scanned_events': 1, 'scanned_deliveries': 1,
+        'skipped_deliveries': 0,
+        'issue_counts': {'plan_missing_delivery': 1},
+        'issues': [{'type': 'plan_missing_delivery'}],
+    }
+    assert '差异' in summarize_shadow(bad_report)

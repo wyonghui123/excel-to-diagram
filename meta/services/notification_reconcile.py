@@ -23,6 +23,11 @@ import logging
 from datetime import datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from meta.core.outbound_pipeline import (
+    actual_delivery_key,
+    build_plan,
+    diff_plan,
+)
 from meta.services.change_event_dispatcher import (
     DELIVERIES_TABLE,
     EVENTS_TABLE,
@@ -31,6 +36,7 @@ from meta.services.change_event_dispatcher import (
     STATUS_FAILED,
     STATUS_PENDING,
     STATUS_SENDING,
+    ChangeEventDispatcher,
     aggregate_event_status,
 )
 
@@ -202,6 +208,88 @@ def _check_delivery(
             })
 
 
+def shadow_diff(
+    data_source,
+    now: Optional[datetime] = None,
+    limit: Optional[int] = None,
+    max_issues: int = 200,
+) -> Dict[str, Any]:
+    """影子对账：旁路重算「应有投递记录」并与实际投递行逐条 diff（只读）。
+
+    与 ``reconcile`` 的分工：
+        reconcile    校验已有数据的内部一致性（事件投影 vs 投递集合）
+        shadow_diff  重算派发计划（订阅 + 通知规则 + 集成路由），验证新旧管道等价
+
+    口径见 spec §18.12「影子产物可比记录」：只比较幂等键及
+    channel / subscription_id / rule_id / target_type；状态类字段由旧路径独占。
+    """
+    now = now or datetime.now()
+    dispatcher = ChangeEventDispatcher(data_source)
+    issues: List[Dict[str, Any]] = []
+    counts: Dict[str, int] = {}
+    scanned_events = 0
+    scanned_deliveries = 0
+    skipped_deliveries = 0
+
+    def _record(issue: Dict[str, Any]) -> None:
+        kind = issue['type']
+        counts[kind] = counts.get(kind, 0) + 1
+        if len(issues) < max_issues:
+            issues.append(issue)
+
+    event_rows = data_source.find(
+        EVENTS_TABLE, order_by='id ASC', limit=limit
+    ) or []
+
+    for event in event_rows:
+        event_id = event.get('id')
+        if not event_id:
+            continue
+        event_id = int(event_id)
+        scanned_events += 1
+
+        deliveries = _scan_deliveries(data_source, event_id)
+        scanned_deliveries += len(deliveries)
+        comparable: List[Dict[str, Any]] = []
+        for row in deliveries:
+            if actual_delivery_key(row) is None:
+                # 旧库缺 recipient_key/source_id 的行无法映射，单列计数不误判
+                skipped_deliveries += 1
+            else:
+                comparable.append(row)
+
+        try:
+            if dispatcher.outbound_validation_ok(event):
+                plan = build_plan(event, dispatcher.plan_targets(event))
+            else:
+                # 出站校验不通过 → 旧路径零投递行，期望计划同样为空
+                plan = []
+        except Exception as exc:  # noqa: BLE001 - 单事件失败不阻断整体对账
+            _record({
+                'type': 'plan_error',
+                'event_id': event_id,
+                'error': str(exc)[:200],
+            })
+            continue
+
+        for diff in diff_plan(plan, comparable):
+            item = dict(diff)
+            item['event_id'] = event_id
+            _record(item)
+
+    total = sum(counts.values())
+    return {
+        'generated_at': now.isoformat(),
+        'scanned_events': scanned_events,
+        'scanned_deliveries': scanned_deliveries,
+        'skipped_deliveries': skipped_deliveries,
+        'issue_counts': counts,
+        'issues': issues,
+        'issues_truncated': total > len(issues),
+        'ok': not counts,
+    }
+
+
 def summarize(report: Dict[str, Any]) -> str:
     """把对账报告压缩成一行摘要（用于日志/CLI 输出）。"""
     if report.get('ok'):
@@ -218,3 +306,65 @@ def summarize(report: Dict[str, Any]) -> str:
             report.get('issues'),
         )
     )
+
+
+def summarize_shadow(report: Dict[str, Any]) -> str:
+    """影子对账一行摘要（用于日志/CLI 输出）。"""
+    if report.get('ok'):
+        return (
+            "影子对账无差异：events=%s deliveries=%s skipped=%s"
+            % (
+                report.get('scanned_events'),
+                report.get('scanned_deliveries'),
+                report.get('skipped_deliveries'),
+            )
+        )
+    return (
+        "影子对账发现差异：events=%s deliveries=%s skipped=%s issues=%s 明细=%s"
+        % (
+            report.get('scanned_events'),
+            report.get('scanned_deliveries'),
+            report.get('skipped_deliveries'),
+            report.get('issue_counts'),
+            report.get('issues'),
+        )
+    )
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    """只读对账 CLI：
+
+        python -m meta.services.notification_reconcile --shadow [--limit N]
+
+    退出码：0 = 无差异；1 = 有差异（便于接入定时任务告警）。
+    """
+    import argparse
+    import json
+
+    from meta.core.datasource import get_platform_data_source
+
+    parser = argparse.ArgumentParser(description='通知投递对账（只读）')
+    parser.add_argument('--shadow', action='store_true',
+                        help='旁路重算派发计划并与实际投递逐条 diff')
+    parser.add_argument('--limit', type=int, default=None,
+                        help='最多扫描的事件条数（按 id 升序）')
+    parser.add_argument('--max-issues', type=int, default=200,
+                        help='明细最多输出条数（计数不受限）')
+    args = parser.parse_args(argv)
+
+    data_source = get_platform_data_source()
+    if args.shadow:
+        report = shadow_diff(data_source, limit=args.limit,
+                             max_issues=args.max_issues)
+        print(summarize_shadow(report))
+    else:
+        report = reconcile(data_source, limit=args.limit)
+        print(summarize(report))
+    if not report.get('ok'):
+        print(json.dumps(report.get('issues'), ensure_ascii=False, indent=2))
+        return 1
+    return 0
+
+
+if __name__ == '__main__':  # pragma: no cover - CLI 入口
+    raise SystemExit(main())

@@ -1249,7 +1249,7 @@ def ensure_task(ds, *, key: dict, factory: Callable[[], dict],
 
 差异类型：`plan_missing_delivery`（漏建行）/ `unexpected_delivery`（多投或幽灵行）/ `duplicate_delivery`（同键多行）/ `delivery_field_mismatch`（`channel|subscription_id|rule_id|target_type` 不一致）。diff 为空即视为新旧路径等价。
 
-门禁：连续 10 次「`reconcile.ok` 且 `diff_plan` 为空」方可进入下线评审；任一次非空即计数清零。`enqueue` / `dispatch` 在评审通过前调用即抛 `PipelineNotMigrated`（显式拒绝，避免影子期误切流）。
+门禁：连续 10 次「`reconcile.ok` 且 `diff_plan` 为空」方可进入下线评审；任一次非空即计数清零。跑批入口 `python -m meta.services.notification_reconcile --shadow`（只读，退出码 0=无差异 / 1=有差异）。`enqueue` / `dispatch` 在评审通过前调用即抛 `PipelineNotMigrated`（显式拒绝，避免影子期误切流）。
 
 ### 18.13 CAP-39 单据字段搬运
 

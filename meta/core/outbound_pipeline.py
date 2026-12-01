@@ -187,7 +187,7 @@ def diff_plan(
 
     seen: Dict[str, List[Dict[str, Any]]] = {}
     for row in actual or []:
-        key = _actual_key(row)
+        key = actual_delivery_key(row)
         if key is None:
             continue
         seen.setdefault(key, []).append(row)
@@ -222,7 +222,7 @@ def diff_plan(
     return diffs
 
 
-def _actual_key(row: Dict[str, Any]) -> Optional[str]:
+def actual_delivery_key(row: Dict[str, Any]) -> Optional[str]:
     """实际投递行的稳定键；非事件来源或缺少幂等键时返回 None（不可比）。"""
     source_type = row.get('source_type')
     if source_type not in (None, '', SOURCE_TYPE_EVENT):

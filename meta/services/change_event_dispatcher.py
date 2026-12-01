@@ -254,10 +254,53 @@ class ChangeEventDispatcher:
         if not self._outbound_gate(event_id, event):
             return stats
         try:
-            subscriptions = self._match(event)
+            targets = self.plan_targets(event)
         except Exception as e:
             logger.warning("[change_event] match subscriptions failed: %s", e)
             return stats
+
+        stats['matched'] = len(targets)
+
+        for sub in targets:
+            channel = self._channel(sub)
+            existing = self._find_delivery(event_id, sub, channel)
+            if existing is not None and existing.get('status') != STATUS_PENDING:
+                # 已终态（含重复派发）：按原状态计入，不再新增尝试
+                status = existing.get('status')
+                if status == STATUS_DELIVERED:
+                    stats['delivered'] += 1
+                elif status == STATUS_FAILED:
+                    stats['failed'] += 1
+                else:
+                    stats['skipped'] += 1
+                continue
+
+            if existing is None:
+                delivery_id = self._create_delivery(sub, event, channel)
+                attempts = 0
+            else:
+                delivery_id = existing.get('id')
+                attempts = int(existing.get('attempts') or 0)
+
+            outcome = self._run_attempt(delivery_id, attempts, sub, event)
+            stats['delivered' if outcome == 'delivered'
+                  else 'failed' if outcome == 'failed' else 'skipped'] += 1
+
+        self._refresh_event_status(event_id)
+
+        logger.info(
+            "[change_event] dispatched: event_id=%s object_type=%s event_type=%s stats=%s",
+            event_id, event.get('object_type'), event.get('event_type'), stats,
+        )
+        return stats
+
+    def plan_targets(self, event: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """只读求值派发目标（dispatch 与影子对账共用同一规则，禁止各自复制）。
+
+        顺序与 dispatch 完全一致：订阅 → 规则合成目标 → 集成路由合成目标。
+        ``_match`` 读库异常向上抛出，由调用方决定降级；规则/路由异常各自降级。
+        """
+        subscriptions = self._match(event)
 
         # [notification M8-3 2026-11-16] 规则优先、订阅补充（spec §13.6）：
         # 无 notification 规则时 rule_matched=False，订阅列表保持原样。
@@ -294,59 +337,32 @@ class ChangeEventDispatcher:
             logger.warning(
                 "[change_event] integration route plan failed: %s", exc)
 
-        targets = subscriptions + rule_targets + route_targets
-        stats['matched'] = len(targets)
-
-        for sub in targets:
-            channel = self._channel(sub)
-            existing = self._find_delivery(event_id, sub, channel)
-            if existing is not None and existing.get('status') != STATUS_PENDING:
-                # 已终态（含重复派发）：按原状态计入，不再新增尝试
-                status = existing.get('status')
-                if status == STATUS_DELIVERED:
-                    stats['delivered'] += 1
-                elif status == STATUS_FAILED:
-                    stats['failed'] += 1
-                else:
-                    stats['skipped'] += 1
-                continue
-
-            if existing is None:
-                delivery_id = self._create_delivery(sub, event, channel)
-                attempts = 0
-            else:
-                delivery_id = existing.get('id')
-                attempts = int(existing.get('attempts') or 0)
-
-            outcome = self._run_attempt(delivery_id, attempts, sub, event)
-            stats['delivered' if outcome == 'delivered'
-                  else 'failed' if outcome == 'failed' else 'skipped'] += 1
-
-        self._refresh_event_status(event_id)
-
-        logger.info(
-            "[change_event] dispatched: event_id=%s object_type=%s event_type=%s stats=%s",
-            event_id, event.get('object_type'), event.get('event_type'), stats,
-        )
-        return stats
+        return subscriptions + rule_targets + route_targets
 
     # -------------------------------------------------- outbound validation
+    def _validate_event(self, event: Dict[str, Any]):
+        """出站校验：返回不通过结果；None 表示放行（豁免 / 校验器异常 / 无数据源）。"""
+        if self.ds is None:
+            return None
+        if str((event or {}).get('event_type') or '') in EXEMPT_EVENT_TYPES:
+            return None
+        try:
+            result = validate_outbound(self.ds, event)
+        except Exception as exc:  # noqa: BLE001 - 校验器异常不得阻断存量派发
+            logger.warning('[change_event] 出站校验异常，放行: err=%s', exc)
+            return None
+        return None if result.ok else result
+
+    def outbound_validation_ok(self, event: Dict[str, Any]) -> bool:
+        """只读出站校验判定（不写争议证据）；dispatch 与影子对账共用。"""
+        return self._validate_event(event) is None
     def _outbound_gate(self, event_id: int, event: Dict[str, Any]) -> bool:
         """校验先于分发（MDM-P1 FR-5 / AC-MDM-15）。
 
         基础设施异常 fail-open；校验结论 fail-closed（无绕过入口）。
         """
-        if self.ds is None:
-            return True
-        if str((event or {}).get('event_type') or '') in EXEMPT_EVENT_TYPES:
-            return True
-        try:
-            result = validate_outbound(self.ds, event)
-        except Exception as exc:  # noqa: BLE001 - 校验器异常不得阻断存量派发
-            logger.warning(
-                '[change_event] 出站校验异常，放行: event_id=%s err=%s', event_id, exc)
-            return True
-        if result.ok:
+        result = self._validate_event(event)
+        if result is None:
             return True
 
         try:
