@@ -35,7 +35,8 @@ from typing import Any, List, Set, Tuple
 logger = logging.getLogger(__name__)
 
 # 生成语义版本：SchemaGenerator / SchemaMigrator 行为变化时必须递增
-_DECLARATION_VERSION = 1
+# v2: 生成器不再为指向视图的目标生成外键（v426）
+_DECLARATION_VERSION = 2
 
 _GUARD_TABLE = "schema_sync_guard"
 

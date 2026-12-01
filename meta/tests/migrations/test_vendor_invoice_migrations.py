@@ -4,7 +4,7 @@
 覆盖：
   v252 表 / 列 / 禁止列 / 索引
   v253 4 类型 + 反转链 / 4 序列 / 6 控制参数
-  v254 3 条流转规则（含 target_qty_field）+ 金额视图（既有数量视图 5 列不被改写）
+  v254 3 条流转规则（含 target_qty_field）+ 金额视图（既有数量视图语义列不被改写）
   v255 17 权限 + 菜单挂载 + 旧自动菜单退役 + 无孤儿授权行
   v258 红冲字段 / 类型反指针回填 / 死权限清理（幂等）
   v259 调整单三列 / 调整单类型（reversal_type_id 为空）/ VIA 序列 / 幂等 / 回滚
@@ -144,7 +144,7 @@ def test_v254_rules_and_amount_view(db_path):
         assert view is not None
         qty_cols = [row[1] for row in conn.execute(
             'PRAGMA table_info(v_doc_flow_consumed_qty)')]
-        assert len(qty_cols) == 5
+        assert set(v254.QTY_VIEW_LEGACY_COLUMNS) <= set(qty_cols)
     finally:
         conn.close()
 

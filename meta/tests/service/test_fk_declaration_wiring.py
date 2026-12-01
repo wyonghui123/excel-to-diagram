@@ -39,7 +39,12 @@ def _load_objects():
 
 
 def _declared_fk_columns(obj):
-    """复刻落库器口径：返回该对象「应当落成 FK」的列集合。"""
+    """复刻落库器口径：返回该对象「应当落成 FK」的列集合。
+
+    目标 BO 为视图时不落 FK（SQLite FK 父表必须是实表，否则 DML /
+    foreign_key_check 抛 "foreign key mismatch"）—— 见 v426。
+    """
+    from meta.core.models import ObjectType, registry
     from meta.core.yaml_loader import RelationType
     cols = set()
     for r in obj.relations:
@@ -49,6 +54,9 @@ def _declared_fk_columns(obj):
         if r.relation_type == RelationType.REFERENCE and not r.source_field:
             continue
         if r.cardinality not in ('N:1', '1:1'):
+            continue
+        target = registry.get(r.target_object)
+        if target is not None and target.object_type == ObjectType.VIEW:
             continue
         cols.add(r.source_field or f'{r.target_object}_id')
     return cols

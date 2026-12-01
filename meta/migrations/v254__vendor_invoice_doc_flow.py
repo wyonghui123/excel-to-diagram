@@ -54,6 +54,12 @@ RULES = (
 
 RULE_IDS = tuple(rule[0] for rule in RULES)
 
+#: v254 之前既有的 v_doc_flow_consumed_qty 列；后续版本可追加列（tenant_id），
+#: 但这些语义列不得被改写或删除。
+QTY_VIEW_LEGACY_COLUMNS = (
+    'source_bo', 'source_id', 'source_item', 'pool', 'consumed_qty',
+)
+
 AMOUNT_VIEW = 'v_doc_flow_consumed_amount'
 AMOUNT_VIEW_SQL = """
 CREATE VIEW IF NOT EXISTS v_doc_flow_consumed_amount AS
@@ -173,9 +179,10 @@ def verify(db_path: Path) -> bool:
         elif _view_exists(conn, 'v_doc_flow_consumed_qty'):
             cols = [row[1] for row in
                     conn.execute('PRAGMA table_info(v_doc_flow_consumed_qty)')]
-            if len(cols) != 5:
-                problems.append('既有视图 v_doc_flow_consumed_qty 列数变更为 %d'
-                                % len(cols))
+            missing = [c for c in QTY_VIEW_LEGACY_COLUMNS if c not in cols]
+            if missing:
+                problems.append('既有视图 v_doc_flow_consumed_qty 缺少列 %r'
+                                % missing)
     finally:
         conn.close()
 

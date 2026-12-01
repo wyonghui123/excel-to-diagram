@@ -21,7 +21,8 @@ logger = logging.getLogger(__name__)
 from typing import Any, List, Dict, Tuple, Optional
 from meta.core.models import (
     MetaObject, MetaField, MetaRelation, FieldType, RelationType,
-    ObjectType, FieldStorage, ViewConfig, IndexType, IndexSource, MetaIndex
+    ObjectType, FieldStorage, ViewConfig, IndexType, IndexSource, MetaIndex,
+    registry,
 )
 from meta.core.datasource import DataSource, DataSourceType, get_data_source
 from meta.core.sql_adapters import SQLDataSource
@@ -698,8 +699,11 @@ class SchemaGenerator:
         #   source_field）。此前 source_field 被完全忽略，导致
         #   "adjustments.original_result_id → calc_result" 只能推出 calc_result_id 的错误列。
         fk_column = relation.source_field or "{0}_id".format(relation.target_object)
-        from meta.core.models import registry
         target_obj = registry.get(relation.target_object)
+        # SQLite 的 FK 父表必须是实表；指向视图会让任何 DML / foreign_key_check
+        # 直接抛 "foreign key mismatch"（见 v426）。视图型目标仅保留逻辑关系。
+        if target_obj is not None and target_obj.object_type == ObjectType.VIEW:
+            return None
         ref_table = target_obj.table_name if target_obj and target_obj.table_name else relation.target_object
         ref_column = "id"
         
@@ -1081,6 +1085,10 @@ class SchemaMigrator:
                 relation.target_object)
             if fk_column in actual:
                 continue
+            target_obj = registry.get(relation.target_object)
+            if target_obj is not None and target_obj.object_type == ObjectType.VIEW:
+                # 视图不能作为 SQLite FK 父表；仅保留逻辑关系（v426）
+                continue
             ref_table = table_map.get(relation.target_object,
                                       relation.target_object)
             clauses.append('FOREIGN KEY ({0}) REFERENCES {1}(id)'.format(
@@ -1090,8 +1098,16 @@ class SchemaMigrator:
         if not clauses:
             return []
 
-        violations = self.ds.execute(
-            'PRAGMA foreign_key_check("{0}")'.format(obj.table_name)).fetchall()
+        try:
+            violations = self.ds.execute(
+                'PRAGMA foreign_key_check("{0}")'.format(
+                    obj.table_name)).fetchall()
+        except Exception as e:
+            # 存量库可能还有指向视图的历史 FK，foreign_key_check 会直接抛
+            # "foreign key mismatch"；此时跳过本表，不让整轮同步失败。
+            print("[SKIP-FK] {0}: 外键检查失败，跳过重建 ({1})".format(
+                obj.table_name, e))
+            return []
         if violations:
             print("[SKIP-FK] {0}: 存在 {1} 条外键违规，跳过重建以免丢数据".format(
                 obj.table_name, len(violations)))
@@ -1106,6 +1122,9 @@ class SchemaMigrator:
         # 引用校验。注意 SQLite 的 PRAGMA foreign_keys 在事务内是 no-op，故必须在
         # 无事务状态下设置（写队列连接为 autocommit）。
         self.ds.execute('PRAGMA foreign_keys=OFF')
+        # 新版 SQLite 的 RENAME 会重解析全库视图；存量库若存在依赖缺失对象的
+        # 历史视图，会以 "error in view ..." 打断重建。legacy 模式下只改名不重解析。
+        self.ds.execute('PRAGMA legacy_alter_table=ON')
         # 视图会阻止 DROP/RENAME（schema 重解析报 no such table），重建前后摘挂
         for name, _ in views:
             self.ds.execute('DROP VIEW IF EXISTS "{0}"'.format(name))
@@ -1117,6 +1136,7 @@ class SchemaMigrator:
             for _, view_sql in views:
                 if view_sql:
                     self.ds.execute(view_sql)
+            self.ds.execute('PRAGMA legacy_alter_table=OFF')
             self.ds.execute('PRAGMA foreign_keys=ON')
             self.ds.commit()
         print("[REBUILD] {0}: ADD FK {1}".format(obj.table_name, missing))

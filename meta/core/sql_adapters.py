@@ -773,7 +773,7 @@ _WRITE_PREFIXES = ('INSERT', 'UPDATE', 'DELETE', 'CREATE', 'DROP',
                    'ALTER', 'REPLACE')
 _WRITE_PRAGMA_KEYWORDS = ('JOURNAL_MODE', 'WAL_CHECKPOINT',
                           'SYNCHRONOUS', 'CACHE_SIZE', 'FOREIGN_KEYS',
-                          'WAL_AUTO_CHECKPOINT')
+                          'LEGACY_ALTER_TABLE', 'WAL_AUTO_CHECKPOINT')
 
 
 def _classify_operation(sql: str) -> str:

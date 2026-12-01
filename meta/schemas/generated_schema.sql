@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-01 15:41:21.788872
+-- 生成时间: 2026-12-01 23:18:26.065849
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -133,8 +133,7 @@ CREATE TABLE IF NOT EXISTS asset_financial_links (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    FOREIGN KEY (equipment_id) REFERENCES equipment(id),
-    FOREIGN KEY (legal_entity_org_id) REFERENCES org_legal_entity(id)
+    FOREIGN KEY (equipment_id) REFERENCES equipment(id)
 )
 
 -- 资产作业任务: 资产作业（移动/安装/拆卸/保管人变更/退役）的任务事实（1:1 扩展 task）
@@ -1393,7 +1392,6 @@ CREATE TABLE IF NOT EXISTS customer_invoice_lines (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (invoice_id) REFERENCES customer_invoices(id),
-    FOREIGN KEY (shipment_line_id) REFERENCES shipment_lines(id),
     FOREIGN KEY (schedule_id) REFERENCES sales_order_schedules(id),
     FOREIGN KEY (order_line_id) REFERENCES sales_order_lines(id)
 )
@@ -7045,7 +7043,6 @@ CREATE TABLE IF NOT EXISTS vendor_invoice_lines (
     FOREIGN KEY (schedule_id) REFERENCES purchase_order_schedules(id),
     FOREIGN KEY (contract_line_id) REFERENCES purchase_contract_lines(id),
     FOREIGN KEY (contract_schedule_id) REFERENCES purchase_contract_schedules(id),
-    FOREIGN KEY (receipt_line_id) REFERENCES receipt_lines(id),
     FOREIGN KEY (invoice_line_id) REFERENCES vendor_invoice_lines(id)
 )
 
