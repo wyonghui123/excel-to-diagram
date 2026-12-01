@@ -29,11 +29,43 @@ from meta.services.customer_invoice.common import (
 
 logger = logging.getLogger('meta.services.customer_invoice_service')
 
+#: CAP-40 销售待开票台账视图（v420 迁移创建）
+SALES_LEDGER_VIEW = 'v_sales_uninvoiced_line'
+
 
 class InvoiceCreditMixin:
     """红字配额/可开票数量与退货红字行。"""
 
+    def _sales_ledger_ready(self) -> bool:
+        """CAP-40：视图可用则走视图，否则回退旧 SQL。
+
+        最小 schema 测试库（如 service 层夹具）不含 v420 视图，探测失败时
+        记 WARNING 并回退，保证存量环境未跑迁移也能开票（规格要求保留兜底）。
+        结果按实例缓存，避免每次行级校验都探测一次。
+        """
+        cached = getattr(self, '_sales_ledger_ready_cache', None)
+        if cached is not None:
+            return cached
+        try:
+            self.ds.query('SELECT 1 FROM %s LIMIT 1' % SALES_LEDGER_VIEW)
+            ready = True
+        except Exception:  # noqa: BLE001 - 视图缺失/上游表缺失统一回退
+            ready = False
+            logger.warning('销售待开票视图 %s 不可用，回退旧 SQL（CAP-40 迁移未应用）',
+                           SALES_LEDGER_VIEW)
+        self._sales_ledger_ready_cache = ready
+        return ready
+
     def _returned_qty_for_order_line(self, order_line_id: Any) -> Decimal:
+        if self._sales_ledger_ready():
+            # basis 过滤保持旧口径：计划/寄售行 order_line_id 为 NULL，
+            # 旧 SQL 从不按订单行统计它们（见 v420 头注释）。
+            rows = self.ds.query(
+                'SELECT COALESCE(SUM(returned_qty), 0) AS qty FROM %s '
+                "WHERE order_line_id = ? AND basis IN ('order', 'shipment')"
+                % SALES_LEDGER_VIEW,
+                [order_line_id])
+            return _to_decimal(rows[0]['qty'] if rows else 0)
         rows = self.ds.query(
             'SELECT COALESCE(SUM(ABS(l.qty)), 0) AS qty FROM %s l '
             'JOIN %s h ON h.id = l.invoice_id '
@@ -173,6 +205,14 @@ class InvoiceCreditMixin:
         唯一实现（原 posted-only 版本为被覆盖的死代码，已删除）。posted-only
         口径仅用于红字可冲销候选，见 `_load_creditable_invoice_lines`。
         """
+        if self._sales_ledger_ready():
+            # consumed(posted) + draft(draft/submitted) = 旧的「含 draft 已开票量」
+            rows = self.ds.query(
+                'SELECT COALESCE(SUM(consumed_qty + draft_qty), 0) AS qty '
+                'FROM %s WHERE order_line_id = ? '
+                "AND basis IN ('order', 'shipment')" % SALES_LEDGER_VIEW,
+                [order_line_id])
+            return _to_decimal(rows[0].get('qty')) if rows else Decimal('0')
         rows = self.ds.query(
             'SELECT COALESCE(SUM(l.qty), 0) AS qty '
             'FROM %s l '
