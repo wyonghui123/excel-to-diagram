@@ -122,3 +122,84 @@ def test_detector_self_test():
         "ds.query('SELECT * FROM tasks WHERE id = ?', [task_id])"))
     assert not _kinds(ast.parse(
         "ds.insert('warehouse_tasks', {'task_id': 1})"))
+
+
+# ---------- FR-004：禁止新增任务类表 ----------
+
+#: FR-004 白名单：已归位的任务表（新增任务类表名必须先改 Spec）
+_TASK_TABLE_WHITELIST = {
+    'tasks',
+    'task_groups',
+    'warehouse_tasks',
+    'production_tasks',
+    'asset_tasks',
+    'task_exceptions',
+    # Spec 白名单未列但属存量（只减不增）：计划 WBS / 异步作业队列
+    'project_tasks',
+    'background_tasks',
+}
+
+#: 写语句里的表名（INSERT/UPDATE/DELETE），不含 SELECT 读面
+_TASK_WRITE_RE = re.compile(
+    r'\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+([A-Za-z_][A-Za-z0-9_]*)',
+    re.IGNORECASE)
+
+
+def _is_task_class_table(name):
+    """任务类表：`tasks` 或 `*_tasks`（task_groups/task_exceptions 属白名单，不在此判定）。"""
+    lowered = name.lower()
+    return lowered == 'tasks' or lowered.endswith('_tasks')
+
+
+def _task_table_writes():
+    """扫描 `meta/services` 写语句中的任务类表名 → {文件名: 表名集合}。"""
+    result = {}
+    for name in sorted(os.listdir(_SERVICES_DIR)):
+        if not name.endswith('.py'):
+            continue
+        path = os.path.join(_SERVICES_DIR, name)
+        try:
+            with open(path, 'r', encoding='utf-8') as handle:
+                tree = ast.parse(handle.read())
+        except (OSError, SyntaxError):
+            continue
+        tables = set()
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            attr = func.attr if isinstance(func, ast.Attribute) else None
+            if attr == 'insert' and node.args:
+                first = node.args[0]
+                if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                    tables.add(first.value)
+                continue
+            if attr not in ('execute', 'executemany') or not node.args:
+                continue
+            sql = _literal_sql(node.args[0])
+            if not sql:
+                continue
+            tables.update(m.group(1) for m in _TASK_WRITE_RE.finditer(sql))
+        hits = {t.lower() for t in tables if _is_task_class_table(t)}
+        if hits:
+            result[name] = hits
+    return result
+
+
+def test_no_new_task_class_table_outside_whitelist():
+    """FR-004：服务层不得出现白名单外的任务类表名（禁止再造第三套任务表）。"""
+    offenders = {
+        name: sorted(tables - _TASK_TABLE_WHITELIST)
+        for name, tables in _task_table_writes().items()
+        if tables - _TASK_TABLE_WHITELIST
+    }
+    assert not offenders, (
+        '服务层出现 Spec 白名单外的任务类表名（先走 FR-004 Spec 变更）：%s'
+        % offenders)
+
+
+def test_task_table_detector_self_test():
+    assert _is_task_class_table('tasks')
+    assert _is_task_class_table('warehouse_tasks')
+    assert not _is_task_class_table('task_events')
+    assert not _is_task_class_table('task_kind_profiles')
