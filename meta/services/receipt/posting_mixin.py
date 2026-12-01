@@ -186,6 +186,9 @@ class ReceiptPostingMixin:
         self._write_receipt_inbound_edges(
             checked, txns, rule_id=(contract.get('edge') or {}).get('rule')
             or INBOUND_EDGE_RULE)
+        # [M3 T-18] 退货入库：按来源行锚点登记序列 shipped→returned
+        if contract.get('txn_type') == 'RETURN_IN':
+            self._register_sales_return_serials(header, checked, txns)
 
         self._mark_lines_posted(header['id'], now)
         self._mark_header_posted(header['id'], actual_arrival_date, now)
@@ -224,6 +227,9 @@ class ReceiptPostingMixin:
             rule_id=(contract.get('edge') or {}).get('rule') or INBOUND_EDGE_RULE)
         if direction == 'out':
             self._register_receipt_return_serials(header, txns)
+        elif direction == 'in' and contract.get('txn_type') == 'RETURN_IN':
+            # [M3 T-18] 销售退货收货：按来源行锚点登记序列 shipped→returned
+            self._register_sales_return_serials(header, checked, txns)
 
         now = _now()
         self._mark_lines_posted(header['id'], now)

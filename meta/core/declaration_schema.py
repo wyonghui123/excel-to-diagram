@@ -68,6 +68,8 @@ _BO_KEYS = frozenset({
     "milestones", "transitions",
     "revision_policy", "document", "doc_effect",
     "field_policies", "conditional_required_examples", "metrics",
+    # [CAP-32 2026-12-01] 状态×字段冻结声明（field_freeze 消费）
+    "field_freezes",
     # 组织口径 / 取号 / 审批 / 来源策略 / 任务运行
     "org_scope", "numbering", "approval", "line_source_policy",
     "generic_api_mode", "module", "extra_entity_tables", "tenancy",

@@ -402,10 +402,13 @@ class ShipmentService:
             # P6a §5 register_shipment：校验在库、写 ship 事件与 link、置 shipped。
             # 顺序在 HU 之后：ship_hu 要求成员号 in_stores，register_shipment 再推进到 shipped
             # （同单据已由 ship_hu 置 shipped 的号按幂等跳过，见 §11.15 P1-2）。
-            self._register_shipment_serials(lines, delivery_id)
+            self._register_shipment_serials(lines, delivery_id, issue_txns)
 
             # INV-2：发运核销需求预留并写 shipment → SO 行 trace（未建表时空操作）。
             self._fulfill_reservations(lines, delivery_id, header.get('order_id'))
+        else:
+            # [M3 T-17] 退货发运：序列号由 shipped 退回（receipt 模式交收货侧）。
+            self._register_return_serials(delivery_id, lines, issue_txns)
 
         order_line_ids = sorted({int(line['order_line_id']) for line in lines})
         logger.info('[shipment] ship_confirm id=%s schedules=%s', delivery_id,
@@ -1299,7 +1302,8 @@ class ShipmentService:
                                 rule=error.rule or 'SERIAL_ISSUE_COUNT_MISMATCH')
 
     def _register_shipment_serials(self, lines: List[Dict[str, Any]],
-                                   delivery_id: Any) -> None:
+                                   delivery_id: Any,
+                                   txns: Optional[Dict[int, Any]] = None) -> None:
         from meta.services.serial_number_service import serial_schema_ready
         if not serial_schema_ready(self.ds):
             return
@@ -1313,11 +1317,36 @@ class ShipmentService:
             SerialNumberError, SerialNumberService,
         )
         try:
-            SerialNumberService(self.ds).register_shipment(delivery_id)
+            SerialNumberService(self.ds).register_shipment(delivery_id, txns)
         except SerialNumberError as error:
             raise ShipmentError(str(error),
                                 field_name=error.field_name or 'serial_no',
                                 rule=error.rule or 'SERIAL_SHIPMENT_REGISTER_FAILED')
+
+    def _register_return_serials(self, delivery_id: Any,
+                                 lines: List[Dict[str, Any]],
+                                 txns: Optional[Dict[int, Any]] = None) -> None:
+        """[M3 T-17] 退货发运：序列号 shipped→returned；receipt 模式交收货侧。"""
+        if self._sales_return_receipt_mode() == REVERSE_MODE_RECEIPT:
+            return
+        from meta.services.serial_number_service import serial_schema_ready
+        if not serial_schema_ready(self.ds):
+            return
+        tracked = any(
+            self._item_serial_flags(line.get('item_id')).get('serial_tracked')
+            for line in lines or []
+            if line.get('status') != STATUS_CANCELLED)
+        if not tracked:
+            return
+        from meta.services.serial_number_service import (
+            SerialNumberError, SerialNumberService,
+        )
+        try:
+            SerialNumberService(self.ds).register_sales_return(delivery_id, txns)
+        except SerialNumberError as error:
+            raise ShipmentError(str(error),
+                                field_name=error.field_name or 'serial_no',
+                                rule=error.rule or 'SERIAL_RETURN_REGISTER_FAILED')
 
     def _ship_hus(self, delivery_id: Any) -> None:
         """P6a-2 §11.5：整箱发运；容器必须已密封且成员号在库。"""

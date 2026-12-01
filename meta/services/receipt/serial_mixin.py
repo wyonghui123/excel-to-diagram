@@ -4,6 +4,7 @@
 from typing import (
     Any,
     Dict,
+    List,
     Optional,
 )
 
@@ -221,3 +222,34 @@ class ReceiptSerialMixin:
             return
         from meta.services.serial_number_service import SerialNumberService
         SerialNumberService(self.ds).register_receipt_return(header['id'], txns)
+
+    def _register_sales_return_serials(self, header: Dict[str, Any],
+                                       checked: List[Dict[str, Any]],
+                                       txns: Dict[int, Any]) -> None:
+        """[M3 T-18] 销售退货（receipt 模式）：按来源行锚点登记序列退回。
+
+        退货交货行的序列号在发运确认时未登记（mode=receipt），此处用收货
+        库存事务（`receipt:<id>:post`）作锚点，交给序列服务统一校验/落账。
+        """
+        if not self._serial_ready():
+            return
+        source_doc_id = header.get('source_doc_id')
+        if _blank(source_doc_id):
+            return
+        mapping: Dict[int, Any] = {}
+        for item in checked or []:
+            line = item.get('line') or {}
+            source_line_id = line.get('source_line_id')
+            txn_id = txns.get(line.get('id'))
+            if not _blank(source_line_id) and not _blank(txn_id):
+                mapping[int(source_line_id)] = txn_id
+        from meta.services.serial_number_service import (
+            SerialNumberError, SerialNumberService,
+        )
+        try:
+            SerialNumberService(self.ds).register_sales_return(
+                int(source_doc_id), mapping)
+        except SerialNumberError as error:
+            raise ReceiptError(
+                str(error), field_name=error.field_name or 'serial_no',
+                rule=error.rule or 'SERIAL_RETURN_REGISTER_FAILED')

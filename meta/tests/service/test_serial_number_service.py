@@ -375,7 +375,7 @@ def test_return_serial_moves_issued_to_returned_then_in_stores():
         'return', 'return']
 
 
-def test_issue_created_shipment_creates_serials_on_register():
+def test_issue_created_shipment_creates_serials_on_register(monkeypatch):
     conn = _db()
     _add_item(conn, tracked=1, receipt=0, issue=1)
     conn.execute(
@@ -387,7 +387,9 @@ def test_issue_created_shipment_creates_serials_on_register():
         "status) VALUES (10, 1, 900, 2, NULL, 'open')")
     service = _svc(conn)
 
-    service.precheck_shipment(1)  # 仅发货管理模式允许未录号
+    # D1 默认 block 阻断零号发运；仅发货建档链路需显式放行到 warn 才可走
+    monkeypatch.setattr(service, '_param', lambda code, org_id: 'warn')
+    service.precheck_shipment(1)
     result = service.register_shipment(1)
 
     rows = MemDS(conn).query(

@@ -668,7 +668,7 @@ rules:
     type: state_transition
     action_ref: serial_number:in_stores
     state_field: usage_status
-    from_states: [defined, returned, in_transit]
+    from_states: [defined, returned, in_transit, shipped]
     to_state: in_stores
     enabled: false
     ui_hints:
@@ -728,7 +728,7 @@ rules:
     type: state_transition
     action_ref: serial_number:returned
     state_field: usage_status
-    from_states: [issued]
+    from_states: [issued, shipped]
     to_state: returned
     enabled: false
     ui_hints:

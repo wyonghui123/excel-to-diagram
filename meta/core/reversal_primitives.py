@@ -124,23 +124,36 @@ def inventory_reverse_by_txn(ds, args, ctx) -> Dict[str, Any]:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def serial_reverse_by_txn(ds, args, ctx) -> Dict[str, Any]:
-    """按库存事务回退序列号使用状态；未启用序列号台账时为空操作。"""
+    """按库存事务回退序列号使用状态；未启用序列号台账时为空操作。
+
+    M0/FR-01（GAP-12）：不再逐条吞异常。单条缺锚点先继续回退其余事务，
+    最终若有失败项则统一抛 ``SERIAL_REVERSE_TXN_MISSING``（fail-fast）。
+    M4/T-20：序列被后续单据占用等阻断类错误立即上抛（不降级为缺锚点）。
+    """
     from meta.services.serial_number_service import (
-        SerialNumberService, serial_schema_ready,
+        SerialNumberError, SerialNumberService, serial_schema_ready,
     )
 
     if not serial_schema_ready(ds):
         return {"count": 0, "errors": []}
     service = SerialNumberService(ds)
     count = 0
-    errors: List[str] = []
+    failed: List[Any] = []
     for txn_id in (args.get("txn_ids") or []):
         try:
             count += int(service.reverse_serial_event(txn_id).get("reversed") or 0)
-        except Exception as exc:  # noqa: BLE001 - 单事务失败不阻断其余写面（对齐既有实现）
-            logger.warning("[reversal] 序列号回退跳过 tx=%s: %s", txn_id, exc)
-            errors.append(str(exc))
-    return {"count": count, "errors": errors}
+        except SerialNumberError as exc:
+            if getattr(exc, "rule", None) != "SERIAL_REVERSE_TXN_MISSING":
+                raise
+            logger.warning("[reversal] 序列号回退失败 tx=%s: %s", txn_id, exc)
+            failed.append(txn_id)
+    if failed:
+        raise SerialNumberError(
+            "序列号冲销缺少库存事务锚点：%s"
+            % ", ".join(str(item) for item in failed),
+            field_name="inventory_transaction_id",
+            rule="SERIAL_REVERSE_TXN_MISSING")
+    return {"count": count, "errors": []}
 
 
 def serial_reverse_completion(ds, args, ctx) -> Dict[str, Any]:

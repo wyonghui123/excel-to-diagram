@@ -12,6 +12,7 @@
   AC-28 冲销后不可再签收 / 再发运
 """
 
+import importlib
 import os
 import sqlite3
 
@@ -31,6 +32,8 @@ _ORDER_ID = 10
 _ORDER_LINE_ID = 100
 _SCHEDULE_ID = 1
 _RETURN_TYPE_ID = 2
+_SERIAL_MIGRATION = importlib.import_module(
+    'meta.migrations.v202__serial_number_model')
 
 _SHIPMENT_DDL = """
 CREATE TABLE sales_orders (
@@ -296,6 +299,73 @@ def test_reverse_shipped_restores_stock_edges_and_schedule():
     assert len(_edges(conn)) == 2
 
 
+# ------------------------------------------------------------ 序列号锚点
+
+def _enable_serial(conn):
+    for _table, ddl in _SERIAL_MIGRATION.TABLES:
+        conn.executescript(ddl)
+    for column in ('serial_tracked', 'require_on_receipt', 'require_on_issue'):
+        conn.execute('ALTER TABLE items ADD COLUMN %s INTEGER DEFAULT 0'
+                     % column)
+    conn.execute('UPDATE items SET serial_tracked = 1 WHERE id = ?',
+                 [inv.ITEM_ID])
+    conn.commit()
+
+
+def _seed_serial_link(conn, delivery_id, serial_no='SN-REV-1'):
+    line_id = conn.execute(
+        'SELECT id FROM shipment_lines WHERE delivery_id = ?',
+        [delivery_id]).fetchone()[0]
+    conn.execute(
+        'INSERT INTO serial_numbers (item_id, org_id, serial_no, usage_status, '
+        'quality_status, source_type, current_location_id) '
+        "VALUES (?, ?, ?, 'in_stores', 'unrestricted', 'received', ?)",
+        [inv.ITEM_ID, inv.ORG_ID, serial_no, inv.LOCATION_ID])
+    serial_id = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
+    conn.execute(
+        'INSERT INTO document_serial_links (doc_type, doc_id, line_id, '
+        "serial_id, direction) VALUES ('shipment', ?, ?, ?, 'out')",
+        [delivery_id, line_id, serial_id])
+    conn.commit()
+    return serial_id
+
+
+def test_reverse_shipment_restores_serial_anchor_and_status():
+    """M0：发运 ship 事件落库存事务锚点，冲销后序列回到 in_stores 且库位恢复。"""
+    conn = _db()
+    inv.enable_posting(conn, True)
+    _seed_balance(conn, 100.0)
+    _enable_serial(conn)
+    ds = _ShipDS(conn)
+    svc = ShipmentService(ds, platform_data_source=ds)
+    _add_order(conn)
+    _add_order_line(conn)
+    _add_schedule(conn)
+    created = svc.create_shipment(
+        {'order_id': _ORDER_ID}, [{'schedule_id': _SCHEDULE_ID, 'qty': 10}])
+    svc.release(created['id'])
+    svc.stage(created['id'])
+    serial_id = _seed_serial_link(conn, created['id'])
+    svc.ship_confirm(created['id'])
+
+    ship = conn.execute(
+        "SELECT inventory_transaction_id FROM serial_transactions "
+        "WHERE serial_id = ? AND txn_type = 'ship'", [serial_id]).fetchone()
+    assert ship is not None and ship[0] is not None
+
+    svc.reverse(created['id'], reason='数据错误')
+
+    serial = conn.execute(
+        'SELECT usage_status, current_location_id FROM serial_numbers '
+        'WHERE id = ?', [serial_id]).fetchone()
+    assert serial[0] == 'in_stores'
+    assert serial[1] == inv.LOCATION_ID
+    adjust = conn.execute(
+        "SELECT inventory_transaction_id FROM serial_transactions "
+        "WHERE serial_id = ? AND txn_type = 'adjust'", [serial_id]).fetchone()
+    assert adjust is not None
+
+
 # ------------------------------------------------------------ 退货交货冲销
 
 def test_reverse_return_shipment_reds_return_in_and_keeps_schedule():
@@ -400,3 +470,70 @@ def test_reverse_goes_through_reversal_orchestrator(monkeypatch):
     svc.reverse(created['id'], reason='数据错误')
 
     assert seen == [('shipment', {'direction': 'standard', 'line_ids': [1]})]
+
+
+# ------------------------------------------------------------ 退货序列登记（M3）
+
+def _seed_shipped_serial(conn, delivery_id, serial_no='SN-RET-1'):
+    """已由原发运（虚构交货 9001）发出的序列，挂在退货交货行上。"""
+    line_id = conn.execute(
+        'SELECT id FROM shipment_lines WHERE delivery_id = ?',
+        [delivery_id]).fetchone()[0]
+    conn.execute(
+        'INSERT INTO serial_numbers (item_id, org_id, serial_no, usage_status, '
+        'quality_status, source_type, current_location_id) '
+        "VALUES (?, ?, ?, 'shipped', 'unrestricted', 'received', NULL)",
+        [inv.ITEM_ID, inv.ORG_ID, serial_no])
+    serial_id = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
+    conn.execute(
+        'INSERT INTO document_serial_links (doc_type, doc_id, line_id, '
+        "serial_id, direction) VALUES ('shipment', 9001, 9001, ?, 'out')",
+        [serial_id])
+    conn.execute(
+        'INSERT INTO document_serial_links (doc_type, doc_id, line_id, '
+        "serial_id, direction) VALUES ('shipment', ?, ?, ?, 'out')",
+        [delivery_id, line_id, serial_id])
+    conn.execute(
+        'INSERT INTO serial_transactions (serial_id, txn_type, txn_date, '
+        "doc_type, doc_id, line_id, usage_to, created_at) VALUES (?, 'ship', "
+        "'2026-10-30 10:00:00', 'shipment', 9001, 9001, 'shipped', "
+        "'2026-10-30 10:00:00')", [serial_id])
+    conn.commit()
+    return serial_id
+
+
+def test_return_shipment_registers_serial_returned():
+    """M3 T-17：退货发运把序列 shipped→returned，并锚定 RETURN_IN 事务。"""
+    conn = _db()
+    inv.enable_posting(conn, True)
+    _seed_balance(conn, 100.0)
+    _seed_return_type(conn)
+    _enable_serial(conn)
+    ds = _ShipDS(conn)
+    svc = ShipmentService(ds, platform_data_source=ds)
+    _add_order(conn)
+    _add_order_line(conn)
+    _add_schedule(conn)
+    created = svc.create_shipment(
+        {'order_id': _ORDER_ID, 'document_type_id': _RETURN_TYPE_ID},
+        [{'schedule_id': _SCHEDULE_ID, 'qty': 10}])
+    svc.release(created['id'])
+    svc.stage(created['id'])
+    serial_id = _seed_shipped_serial(conn, created['id'])
+
+    svc.ship_confirm(created['id'])
+
+    serial = conn.execute(
+        'SELECT usage_status, current_location_id FROM serial_numbers '
+        'WHERE id = ?', [serial_id]).fetchone()
+    assert serial[0] == 'returned'
+    assert serial[1] == inv.LOCATION_ID
+    event = conn.execute(
+        "SELECT inventory_transaction_id, doc_id, usage_from, usage_to "
+        "FROM serial_transactions WHERE serial_id = ? AND txn_type = 'return'",
+        [serial_id]).fetchone()
+    assert event is not None
+    assert event[0] is not None
+    assert event[1] == created['id']
+    assert event[2] == 'shipped' and event[3] == 'returned'
+

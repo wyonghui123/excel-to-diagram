@@ -773,6 +773,13 @@ doc_effect:
         transaction_date: "{reversal.doc.transaction_date}"
         remark: "收货单 {receipt_no} 红冲"
       on_missing: skip
+    # [M4 T-19] 收货红冲：按被冲销的入库事务回退序列号（receive → defined）
+    - id: serial
+      primitive: serial_reverse_by_txn
+      args:
+        txn_ids: "{inventory.source_txn_ids}"
+      enabled_when: "source_doc_type != 'work_order'"
+      on_missing: skip
     # [T13b] 内部调拨在途段：到货时已从在途库位转出，红冲需先冲销该侧
     - id: inventory_transit
       primitive: inventory_reverse_by_event

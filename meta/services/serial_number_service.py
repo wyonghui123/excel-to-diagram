@@ -15,6 +15,14 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import is_blank, now_str
+from meta.core.asset_rule_params import (
+    PARAM_SERIAL_ALLOW_ISSUED_OUTBOUND,
+    PARAM_SERIAL_BLANK_ISSUE_MODE,
+    PARAM_SERIAL_STRICT_LOCATION,
+    PARAM_SERIAL_RETURN_VALIDATE_MODE,
+    typed_default,
+)
+from meta.core.parameter_reader import read_parameter
 from meta.core.repository_support import require_row
 from meta.core.state_machine_loader import get_state_machine
 
@@ -129,6 +137,18 @@ def _usage_machine() -> Any:
 
 #: 可发运 / 可领用的在库状态（§5 validate_line_serials）
 OUTBOUND_ALLOWED = (STATUS_IN_STORES, STATUS_ISSUED)
+
+#: 默认发运可用状态（issued 需参数 `asset.serial.allow_issued_outbound` 放行）
+SHIP_ALLOWED = (STATUS_IN_STORES,)
+
+
+def _truthy(value: Any) -> bool:
+    return str(value).strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def _mode(value: Any, default: str) -> str:
+    text = str(value if value is not None else default).strip().lower()
+    return text if text in ('off', 'warn', 'block') else default
 
 
 def serial_schema_ready(ds: Any) -> bool:
@@ -315,15 +335,67 @@ class SerialNumberService:
             self._precheck_line(line, net, DOC_RECEIPT, 'require_on_receipt',
                                 'SERIAL_RECEIPT_COUNT_MISMATCH')
 
+    def _param(self, code: str, org_id: Any) -> Any:
+        """读取序列域控制参数（默认值取自 asset_rule_params 单一真源）。"""
+        return read_parameter(self.ds, code, typed_default(code),
+                              dims={'org_id': org_id})
+
+    def _ship_allowed_statuses(self, org_id: Any) -> tuple:
+        """R4：发运可用状态；issued 仅在参数放行时允许。"""
+        if _truthy(self._param(PARAM_SERIAL_ALLOW_ISSUED_OUTBOUND, org_id)):
+            return OUTBOUND_ALLOWED
+        return SHIP_ALLOWED
+
+    def _load_inv_txn(self, inv_tx_id: Any) -> Dict[str, Any]:
+        """按 id 读库存事务行；无锚点 / 行不存在时返回空字典。"""
+        if _blank(inv_tx_id):
+            return {}
+        rows = self.ds.query(
+            'SELECT * FROM %s WHERE id = ?' % _inv_tx_table(), [inv_tx_id])
+        return rows[0] if rows else {}
+
+    def _validate_ship_placement(self, serial: Dict[str, Any],
+                                 txn: Dict[str, Any],
+                                 strict_location: bool) -> None:
+        """R2/R3：发运库位与批次一致性。
+
+        库位仅在 `asset.serial.strict_location` 开启时阻断，否则告警；
+        批次不一致一律阻断（D4）。
+        """
+        location_id = txn.get('location_id')
+        actual_location = serial.get('current_location_id')
+        if not _blank(location_id) and not _blank(actual_location) \
+                and str(actual_location) != str(location_id):
+            if strict_location:
+                raise SerialNumberError(
+                    '序列号 %s 库位 %s 与出库库位 %s 不一致' % (
+                        serial.get('serial_no'), actual_location, location_id),
+                    field_name='serial_no', rule='SERIAL_LOCATION_MISMATCH')
+            logger.warning('[serial] 发运库位不一致（未开启强校验）serial=%s '
+                           'actual=%s expect=%s', serial.get('serial_no'),
+                           actual_location, location_id)
+        batch_id = txn.get('batch_id')
+        actual_batch = serial.get('batch_id')
+        if not _blank(batch_id) and not _blank(actual_batch) \
+                and str(actual_batch) != str(batch_id):
+            raise SerialNumberError(
+                '序列号 %s 批次 %s 与出库批次 %s 不一致' % (
+                    serial.get('serial_no'), actual_batch, batch_id),
+                field_name='serial_no', rule='SERIAL_BATCH_MISMATCH')
+
     def precheck_shipment(self, shipment_id: Any) -> None:
-        """发运过账前置：逐行校验快捷录入与 require_on_issue 数量。"""
+        """发运过账前置：零号门禁（R1）+ 逐行快捷录入与 require_on_issue 数量。"""
+        header = self._require_row(_shipment_table(), shipment_id, '交货单',
+                                   'SERIAL_SHIPMENT_NOT_FOUND')
+        org_id = self._shipment_org_id(header)
         lines = self.ds.query(
             'SELECT * FROM %s WHERE delivery_id = ? AND status <> ?'
             % _shipment_line_table(), [shipment_id, 'cancelled'])
         for line in lines:
             self._precheck_line(line, _as_float(line.get('qty')), DOC_SHIPMENT,
                                 'require_on_issue',
-                                'SERIAL_ISSUE_COUNT_MISMATCH')
+                                'SERIAL_ISSUE_COUNT_MISMATCH',
+                                org_id=org_id)
 
     def precheck_receipt_return(self, receipt_id: Any) -> None:
         """采购退货出库前置：逐行校验 require_on_issue 序列号数量。"""
@@ -338,7 +410,7 @@ class SerialNumberService:
 
     def _precheck_line(self, line: Dict[str, Any], qty: float,
                        doc_type: str, require_field: str,
-                       count_rule: str) -> None:
+                       count_rule: str, org_id: Any = None) -> None:
         if qty <= 0:
             return
         item = self._require_item(line.get('item_id'))
@@ -359,8 +431,21 @@ class SerialNumberService:
             expected = int(round(qty))
             actual = links if links else (1 if line_serial else 0)
             # 仅发货管理模式：发货登记时按数量自动建档，前置未录号时放行（D6）
-            if actual == 0 and doc_type == DOC_SHIPMENT \
-                    and not bool(item.get('require_on_receipt')):
+            legacy_blank = (actual == 0 and doc_type == DOC_SHIPMENT
+                            and not bool(item.get('require_on_receipt')))
+            if legacy_blank:
+                # R1：零号发运门禁 —— block 直接拒绝；warn 记录后放行；off 放行。
+                mode = _mode(self._param(PARAM_SERIAL_BLANK_ISSUE_MODE, org_id),
+                             'block')
+                if mode == 'block':
+                    raise SerialNumberError(
+                        '序列化物料发运行必须已录序列号（零号发运已阻断）',
+                        field_name='serial_no',
+                        rule='SERIAL_BLANK_ISSUE_BLOCKED')
+                if mode == 'warn':
+                    logger.warning(
+                        '[serial] 零号发运放行 line=%s qty=%s',
+                        line.get('id'), qty)
                 return
             if actual != expected:
                 raise SerialNumberError(
@@ -571,8 +656,13 @@ class SerialNumberService:
             count += 1
         return count
 
-    def register_shipment(self, shipment_id: Any) -> Dict[str, Any]:
-        """发运过账后登记：校验在库、写 ship 事件与 link、置 shipped。"""
+    def register_shipment(self, shipment_id: Any,
+                          txns: Optional[Dict[Any, Any]] = None) -> Dict[str, Any]:
+        """发运过账后登记：校验在库、写 ship 事件与 link、置 shipped。
+
+        `txns` 为发运库存过账结果 ``{行 id: 库存事务 id}``，用于给 ship 事件
+        写入真实锚点（M0/FR-01）；为 `None` 时按事件键兜底补锚（直调路径）。
+        """
         header = self._require_row(_shipment_table(), shipment_id, '交货单',
                                    'SERIAL_SHIPMENT_NOT_FOUND')
         org_id = self._shipment_org_id(header)
@@ -580,10 +670,17 @@ class SerialNumberService:
         lines = self.ds.query(
             'SELECT * FROM %s WHERE delivery_id = ? AND status <> ?'
             % _shipment_line_table(), [shipment_id, 'cancelled'])
+        txn_map: Dict[int, Any] = {}
+        for key, value in (txns or {}).items():
+            try:
+                txn_map[int(key)] = value
+            except (TypeError, ValueError):
+                continue
         registered = 0
         for line in lines:
             registered += self._register_shipment_line(
-                header, line, org_id, location_id)
+                header, line, org_id, location_id,
+                inv_tx_id=txn_map.get(int(line.get('id') or 0)))
         logger.info('[serial] shipment=%s registered=%s', shipment_id, registered)
         return {'shipment_id': shipment_id, 'registered': registered}
 
@@ -606,7 +703,8 @@ class SerialNumberService:
 
     def _register_shipment_line(self, header: Dict[str, Any],
                                 line: Dict[str, Any], org_id: Any,
-                                location_id: Any) -> int:
+                                location_id: Any,
+                                inv_tx_id: Any = None) -> int:
         qty = _as_float(line.get('qty'))
         if qty <= 0:
             return 0
@@ -647,11 +745,25 @@ class SerialNumberService:
                 field_name='serial_no', rule='SERIAL_ISSUE_COUNT_MISMATCH')
 
         txn_date = header.get('actual_ship_date') or _now()
+        # M0/FR-01：ship 事件必须落库存事务锚点，否则冲销按 txn 反查 0 行。
+        # 调用方未传（直调 / 脚本）时按事件键兜底补锚（标准出库 / 在途发出）。
+        if _blank(inv_tx_id):
+            inv_tx_id = self._find_inv_tx(
+                'shipment:%s:ship' % header.get('id'), line.get('id'))
+            if _blank(inv_tx_id):
+                inv_tx_id = self._find_inv_tx(
+                    'shipment:%s:transit:ship' % header.get('id'),
+                    line.get('id'))
+        txn_row = self._load_inv_txn(inv_tx_id)
+        strict_location = _truthy(
+            self._param(PARAM_SERIAL_STRICT_LOCATION, org_id))
+        ship_allowed = self._ship_allowed_statuses(org_id)
         count = 0
         for link in links:
             serial = self._require_row(
                 _serial_table(), link.get('serial_id'), '序列号', 'SERIAL_NOT_FOUND')
             self._assert_org(serial, org_id)
+            self._validate_ship_placement(serial, txn_row, strict_location)
             # 整箱发运先于录号执行：同单据已由 ship_hu 置 shipped 的号不再校验在库（§11.15 P1-2）
             shipped_by_doc = self.ds.query(
                 'SELECT id FROM %s WHERE serial_id = ? AND doc_type = ? '
@@ -659,7 +771,7 @@ class SerialNumberService:
                 % _serial_tx_table(),
                 [serial['id'], DOC_SHIPMENT, header.get('id'), STATUS_SHIPPED])
             if not shipped_by_doc \
-                    and serial.get('usage_status') not in OUTBOUND_ALLOWED \
+                    and serial.get('usage_status') not in ship_allowed \
                     and not (serial.get('source_type') == 'issue_created'
                              and serial.get('usage_status') == STATUS_DEFINED):
                 raise SerialNumberError(
@@ -676,7 +788,7 @@ class SerialNumberService:
             if not existing and not shipped_by_doc:
                 self._insert_txn(
                     serial['id'], TXN_SHIP, txn_date or now,
-                    inventory_transaction_id=None, org_from_id=org_id,
+                    inventory_transaction_id=inv_tx_id, org_from_id=org_id,
                     location_from_id=serial.get('current_location_id'),
                     batch_from_id=serial.get('batch_id'),
                     usage_from=serial.get('usage_status'),
@@ -689,6 +801,143 @@ class SerialNumberService:
                 % _serial_table(), [STATUS_SHIPPED, now, now, serial['id']])
             count += 1
         return count
+
+    # ------------------------------------------------------------------
+    # 销售退货（M3 / spec-serial-domain §4.5）
+    # ------------------------------------------------------------------
+    def register_sales_return(self, delivery_id: Any,
+                              txns: Optional[Dict[Any, Any]] = None
+                              ) -> Dict[str, Any]:
+        """销售退货入库登记：写 `return` 事件并置 `returned`（幂等）。
+
+        · 序列来源 = 退货交货行的 link（或 qty=1 行内 serial_no 快捷录入）。
+        · 校验：序列必须存在于原发运（其他交货单）的 out link 或 ship 事件；
+          模式取 `asset.serial.return_validate_mode`（warn 放行 / block 阻断）。
+        · `txns` 为 {退货交货行 id: 入库库存事务 id}，缺省按
+          `shipment:<id>:return` 事件键回查。
+        """
+        header = self._require_row(
+            _shipment_table(), delivery_id, '退货交货单',
+            'SERIAL_SHIPMENT_NOT_FOUND')
+        org_id = self._shipment_org_id(header)
+        location_id = header.get('ship_from_location_id')
+        lines = self.ds.query(
+            'SELECT * FROM %s WHERE delivery_id = ? AND status <> ?'
+            % _shipment_line_table(), [delivery_id, 'cancelled'])
+        txn_map: Dict[int, Any] = {}
+        for key, value in (txns or {}).items():
+            try:
+                txn_map[int(key)] = value
+            except (TypeError, ValueError):
+                continue
+        mode = _mode(self._param(PARAM_SERIAL_RETURN_VALIDATE_MODE, org_id),
+                     'warn')
+        registered = 0
+        with self.ds.transaction():
+            for line in lines:
+                registered += self._register_return_line(
+                    header, line, org_id, location_id, txn_map, mode)
+        logger.info('[serial] sales_return delivery=%s registered=%s',
+                    delivery_id, registered)
+        return {'delivery_id': delivery_id, 'registered': registered}
+
+    def _register_return_line(self, header: Dict[str, Any],
+                              line: Dict[str, Any], org_id: Any,
+                              location_id: Any, txn_map: Dict[Any, Any],
+                              mode: str) -> int:
+        line_id = line.get('id')
+        if float(line.get('qty') or 0) <= 0:
+            return 0
+        item = self._require_item(line.get('item_id'))
+        line_serial = str(line.get('serial_no') or '').strip()
+        if not bool(item.get('serial_tracked')):
+            if line_serial:
+                raise SerialNumberError(
+                    '物料未启用序列号管理，行内不能填写序列号',
+                    field_name='serial_no', rule='SERIAL_ITEM_NOT_TRACKED')
+            return 0
+        links = self._links(DOC_SHIPMENT, line_id)
+        if not links and line_serial:
+            if float(line.get('qty') or 0) > 1:
+                raise SerialNumberError(
+                    '数量大于 1 时不能用单值序列号快捷录入，请走序列号子表',
+                    field_name='serial_no',
+                    rule='SERIAL_SINGLE_VALUE_WITH_MULTI_QTY')
+            serial = self._find_serial(item.get('id'), org_id, line_serial)
+            if serial is None:
+                raise SerialNumberError('序列号不存在：%s' % line_serial,
+                                        field_name='serial_no',
+                                        rule='SERIAL_NOT_FOUND')
+            self._ensure_link(DOC_SHIPMENT, header.get('id'), line_id,
+                              serial['id'], 'out')
+            links = self._links(DOC_SHIPMENT, line_id)
+        inv_tx_id = txn_map.get(line_id)
+        if _blank(inv_tx_id):
+            inv_tx_id = self._find_inv_tx(
+                'shipment:%s:return' % header.get('id'), line_id)
+        txn_date = (header.get('actual_arrival_date')
+                    or header.get('actual_ship_date') or _now())
+        count = 0
+        for link in links:
+            serial = self._require_row(_serial_table(), link.get('serial_id'),
+                                       '序列号', 'SERIAL_NOT_FOUND')
+            self._assert_org(serial, org_id)
+            repeated = self.ds.query(
+                'SELECT id FROM %s WHERE serial_id = ? AND txn_type = ? '
+                'AND doc_type = ? AND doc_id = ? AND line_id = ?'
+                % _serial_tx_table(),
+                [serial['id'], 'return', DOC_SHIPMENT, header.get('id'),
+                 line_id])
+            if repeated:
+                continue
+            if serial.get('usage_status') != STATUS_SHIPPED:
+                raise SerialNumberError(
+                    '序列号 %s 当前状态 %s 不可退货' % (
+                        serial.get('serial_no'), serial.get('usage_status')),
+                    field_name='serial_no', rule='SERIAL_NOT_AVAILABLE')
+            self._assert_return_origin(serial, header.get('id'), mode)
+            now = _now()
+            self._insert_txn(
+                serial['id'], 'return', txn_date or now,
+                inventory_transaction_id=inv_tx_id,
+                org_from_id=serial.get('org_id'), org_to_id=org_id,
+                location_from_id=serial.get('current_location_id'),
+                location_to_id=location_id,
+                usage_from=STATUS_SHIPPED, usage_to=STATUS_RETURNED,
+                doc_type=DOC_SHIPMENT, doc_id=header.get('id'),
+                line_id=line_id,
+                remark='退货交货 %s' % (header.get('delivery_no') or ''))
+            self.ds.execute(
+                'UPDATE %s SET usage_status = ?, current_location_id = ?, '
+                'updated_at = ? WHERE id = ?' % _serial_table(),
+                [STATUS_RETURNED, location_id, now, serial['id']])
+            count += 1
+        return count
+
+    def _assert_return_origin(self, serial: Dict[str, Any], delivery_id: Any,
+                              mode: str) -> None:
+        """退货序列必须能追溯到原发运；warn 仅告警，block 抛错（D5）。"""
+        serial_id = serial.get('id')
+        links = self.ds.query(
+            'SELECT doc_id FROM %s WHERE doc_type = ? AND direction = ? '
+            'AND serial_id = ?' % _link_table(),
+            [DOC_SHIPMENT, 'out', serial_id])
+        found = any(str(row.get('doc_id')) != str(delivery_id) for row in links)
+        if not found:
+            events = self.ds.query(
+                'SELECT doc_id FROM %s WHERE serial_id = ? AND txn_type = ? '
+                'AND doc_type = ?' % _serial_tx_table(),
+                [serial_id, TXN_SHIP, DOC_SHIPMENT])
+            found = any(str(row.get('doc_id')) != str(delivery_id)
+                        for row in events)
+        if found:
+            return
+        message = '序列号 %s 不在原发运记录中' % serial.get('serial_no')
+        if mode == 'block':
+            raise SerialNumberError(message, field_name='serial_no',
+                                    rule='SERIAL_RETURN_MISMATCH')
+        logger.warning('[serial] %s（delivery=%s，%s 模式放行）',
+                       message, delivery_id, mode)
 
     # ------------------------------------------------------------------
     # 状态流转 / 反冲 / 追溯
@@ -747,10 +996,23 @@ class SerialNumberService:
         return {'id': serial_id, 'from_status': current, 'to_status': to_status}
 
     def reverse_serial_event(self, inventory_transaction_id: Any) -> Dict[str, Any]:
-        """库存反冲：写反向事件并回退主档状态，不删除原 link（D13）。"""
+        """库存反冲：写反向事件并回退主档状态，不删除原 link（D13）。
+
+        M0/FR-01：缺锚点 fail-fast —— 该库存事务对应的单据行存在未挂锚点的
+        序列事件时抛 `SERIAL_REVERSE_TXN_MISSING`，不再静默返回 0 行。
+        非序列化物料的库存事务没有任何序列事件，保持空操作。
+        """
+        if _blank(inventory_transaction_id):
+            raise SerialNumberError(
+                '序列号冲销缺少库存事务 id', field_name='inventory_transaction_id',
+                rule='SERIAL_REVERSE_TXN_MISSING')
         rows = self.ds.query(
             'SELECT * FROM %s WHERE inventory_transaction_id = ? ORDER BY id'
             % _serial_tx_table(), [inventory_transaction_id])
+        if not rows:
+            self._assert_no_unlinked_serial_event(inventory_transaction_id)
+            return {'inventory_transaction_id': inventory_transaction_id,
+                    'reversed': 0}
         now = _now()
         reversed_count = 0
         with self.ds.transaction():
@@ -760,9 +1022,20 @@ class SerialNumberService:
                 serial = self._require_row(
                     _serial_table(), row.get('serial_id'), '序列号',
                     'SERIAL_NOT_FOUND')
+                is_receive = row.get('txn_type') == TXN_RECEIVE
                 if serial.get('usage_status') != row.get('usage_to'):
+                    if is_receive:
+                        # [M4 T-20] 收货红冲：序列已被后续单据占用，整单阻断
+                        raise SerialNumberError(
+                            '序列号 %s 已被后续单据占用（当前状态 %s），'
+                            '不能红冲收货'
+                            % (serial.get('serial_no') or serial.get('id'),
+                               serial.get('usage_status')),
+                            field_name='serial_no',
+                            rule='SERIAL_NOT_AVAILABLE')
                     continue
-                back = row.get('usage_from')
+                # [M4 T-20] 收货红冲一律回到 defined（D13）
+                back = STATUS_DEFINED if is_receive else row.get('usage_from')
                 self._insert_txn(
                     row.get('serial_id'), TXN_ADJUST, now,
                     inventory_transaction_id=inventory_transaction_id,
@@ -783,6 +1056,9 @@ class SerialNumberService:
                     params.append(row.get('location_from_id'))
                 if back == STATUS_DEFINED:
                     updates.append('current_location_id = NULL')
+                if is_receive:
+                    # 收货红冲回到 defined：库位 / 批次均清空（D13）
+                    updates.append('batch_id = NULL')
                 if row.get('usage_to') == STATUS_SHIPPED:
                     updates.append('shipped_at = NULL')
                 params.append(row.get('serial_id'))
@@ -792,6 +1068,31 @@ class SerialNumberService:
                 reversed_count += 1
         return {'inventory_transaction_id': inventory_transaction_id,
                 'reversed': reversed_count}
+
+    def _assert_no_unlinked_serial_event(self, inventory_transaction_id: Any) -> None:
+        """缺锚点检测：按库存事务反查单据行，存在未挂 `inventory_transaction_id`
+        的序列事件即视为冲销断层（P0-1），抛 `SERIAL_REVERSE_TXN_MISSING`。"""
+        txns = self.ds.query(
+            'SELECT * FROM %s WHERE id = ?' % _inv_tx_table(),
+            [inventory_transaction_id])
+        if not txns:
+            return
+        txn = txns[0]
+        doc_type = txn.get('source_doc_type')
+        doc_id = txn.get('source_doc_id')
+        line_id = txn.get('source_line_id')
+        if _blank(doc_type) or _blank(doc_id):
+            return
+        orphans = self.ds.query(
+            'SELECT id FROM %s WHERE inventory_transaction_id IS NULL '
+            'AND doc_type = ? AND doc_id = ? AND line_id = ?'
+            % _serial_tx_table(), [doc_type, doc_id, line_id])
+        if orphans:
+            raise SerialNumberError(
+                '序列号事件未绑定库存事务锚点，禁止冲销：tx=%s doc=%s/%s line=%s'
+                % (inventory_transaction_id, doc_type, doc_id, line_id),
+                field_name='inventory_transaction_id',
+                rule='SERIAL_REVERSE_TXN_MISSING')
 
     def trace_serial(self, serial_no: Any,
                      org_id: Optional[Any] = None) -> Dict[str, Any]:
@@ -889,11 +1190,11 @@ class SerialNumberService:
                       batch_id: Any = None, to_stores: bool = False,
                       reason: str = '',
                       doc: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        """退货预留：`issued→returned`；`to_stores=True` 再落库 `returned→in_stores`。"""
+        """退货预留：`issued/shipped→returned`；`to_stores=True` 再落库 `returned→in_stores`。"""
         serial = self._require_row(_serial_table(), serial_id, '序列号',
                                    'SERIAL_NOT_FOUND')
         current = serial.get('usage_status')
-        if current not in (STATUS_ISSUED, STATUS_RETURNED):
+        if current not in (STATUS_ISSUED, STATUS_SHIPPED, STATUS_RETURNED):
             raise SerialNumberError(
                 '序列号 %s 当前状态 %s 不可退回' % (
                     serial.get('serial_no'), current),
@@ -903,9 +1204,10 @@ class SerialNumberService:
         now = _now()
         origin = current
         with self.ds.transaction():
-            if current == STATUS_ISSUED:
+            if current in (STATUS_ISSUED, STATUS_SHIPPED):
                 self._insert_txn(
                     serial_id, 'return', now,
+                    inventory_transaction_id=doc.get('inventory_transaction_id'),
                     org_from_id=serial.get('org_id'),
                     org_to_id=serial.get('org_id'),
                     location_from_id=serial.get('current_location_id'),
@@ -931,6 +1233,7 @@ class SerialNumberService:
                     rule='SERIAL_STATUS_TRANSITION_INVALID')
             self._insert_txn(
                 serial_id, 'return', now,
+                inventory_transaction_id=doc.get('inventory_transaction_id'),
                 org_from_id=serial.get('org_id'),
                 org_to_id=serial.get('org_id'),
                 location_from_id=serial.get('current_location_id'),

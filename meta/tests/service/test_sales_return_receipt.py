@@ -5,6 +5,7 @@ R-RV-7 过账写 RETURN_IN、T7 已入库禁止重复收货、T8 发运确认分
 T11 退货原因必填。
 """
 
+import importlib
 import os
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
@@ -127,6 +128,40 @@ def _seeded(mode='receipt', ship_status='posted'):
 
 def _svc(conn):
     return ReceiptService(rt.MemDS(conn))
+
+
+_SERIAL_MIGRATION = importlib.import_module('meta.migrations.v202__serial_number_model')
+
+
+def _enable_serial(conn, serial_no='SN-RET-2'):
+    """序列化退货：已由原发运（虚构交货 9001）发出，挂在退货交货行上。"""
+    for _table, ddl in _SERIAL_MIGRATION.TABLES:
+        conn.executescript(ddl)
+    for column in ('serial_tracked', 'require_on_receipt', 'require_on_issue'):
+        conn.execute('ALTER TABLE items ADD COLUMN %s INTEGER DEFAULT 0'
+                     % column)
+    conn.execute('UPDATE items SET serial_tracked = 1 WHERE id = ?', [ITEM_ID])
+    conn.execute(
+        'INSERT INTO serial_numbers (item_id, org_id, serial_no, usage_status, '
+        'quality_status, source_type, current_location_id) '
+        "VALUES (?, ?, ?, 'shipped', 'unrestricted', 'received', NULL)",
+        [ITEM_ID, INVENTORY_ORG_ID, serial_no])
+    serial_id = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
+    conn.execute(
+        'INSERT INTO document_serial_links (doc_type, doc_id, line_id, '
+        "serial_id, direction) VALUES ('shipment', 9001, 9001, ?, 'out')",
+        [serial_id])
+    conn.execute(
+        'INSERT INTO document_serial_links (doc_type, doc_id, line_id, '
+        "serial_id, direction) VALUES ('shipment', ?, ?, ?, 'out')",
+        [SHIPMENT_ID, SHIPMENT_LINE_ID, serial_id])
+    conn.execute(
+        'INSERT INTO serial_transactions (serial_id, txn_type, txn_date, '
+        "doc_type, doc_id, line_id, usage_to, created_at) VALUES (?, 'ship', "
+        "'2026-10-30 10:00:00', 'shipment', 9001, 9001, 'shipped', "
+        "'2026-10-30 10:00:00')", [serial_id])
+    conn.commit()
+    return serial_id
 
 
 def _header(**over):
@@ -266,6 +301,27 @@ def test_reverse_receipt_post_writes_return_in():
     header = rt.MemDS(conn).query(
         'SELECT * FROM receipts WHERE id = ?', [created['id']])[0]
     assert header['status'] == 'posted'
+
+
+def test_receipt_mode_registers_serial_returned():
+    """M3 T-18：receipt 模式退货收货过账后，序列 shipped→returned 且锚定事务。"""
+    conn = _seeded(mode='receipt')
+    serial_id = _enable_serial(conn)
+    svc = _svc(conn)
+    created = svc.create_receipt(_header(), [_line(qty_received=10.0)])
+    svc.post(created['id'])
+
+    serial = rt.MemDS(conn).query(
+        'SELECT * FROM serial_numbers WHERE id = ?', [serial_id])[0]
+    assert serial['usage_status'] == 'returned'
+    assert serial['current_location_id'] == LOCATION_ID
+    event = rt.MemDS(conn).query(
+        "SELECT * FROM serial_transactions WHERE serial_id = ? "
+        "AND txn_type = 'return'", [serial_id])[0]
+    assert event['doc_id'] == SHIPMENT_ID
+    assert event['usage_from'] == 'shipped'
+    assert event['usage_to'] == 'returned'
+    assert event['inventory_transaction_id'] is not None
 
 
 # ---------------------------------------------------------------- 发运分流
