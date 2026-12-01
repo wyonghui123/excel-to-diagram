@@ -1139,35 +1139,156 @@ class HandlingUnitService:
         hu = self._get_hu(txn['hu_id'])
         now = _now()
         reversed_kind = txn.get('txn_type')
-        if reversed_kind == TXN_MOVE:
-            # move 自带事务，放在外层避免事务嵌套
-            if not _blank(txn.get('from_location_id')):
-                self.move(hu['id'], txn.get('from_location_id'),
-                          {'doc_type': txn.get('doc_type'),
-                           'doc_id': txn.get('doc_id'),
-                           'line_id': txn.get('line_id')})
-        with self.ds.transaction():
-            if reversed_kind == TXN_SHIP and hu.get('status') == STATUS_SHIPPED:
-                self._restore_shipped_tree(hu, now, txn)
-            elif reversed_kind == TXN_PACK:
-                self._undo_pack(txn, hu, now)
-            rev_id = self._insert_txn(
-                hu['id'], TXN_REVERSE, now,
-                serial_id=txn.get('serial_id'),
-                child_hu_id=txn.get('child_hu_id'),
-                from_hu_id=txn.get('to_hu_id'),
-                to_hu_id=txn.get('from_hu_id'),
-                doc_type=txn.get('doc_type'),
-                doc_id=txn.get('doc_id'),
-                line_id=txn.get('line_id'),
-                remark='反冲事件 #%s (%s)' % (hu_txn_id, reversed_kind))
-            # P0-T9：冲销事件回指原事件（一原事件仅一条冲销）
-            self.ds.execute(
-                'UPDATE %s SET reversal_of_hu_transaction_id = ? '
-                'WHERE id = ? AND reversal_of_hu_transaction_id IS NULL'
-                % _tx_table(), [txn['id'], rev_id])
+        if not _hardening_enabled():
+            if reversed_kind == TXN_MOVE:
+                # move 自带事务，放在外层避免事务嵌套
+                if not _blank(txn.get('from_location_id')):
+                    self.move(hu['id'], txn.get('from_location_id'),
+                              {'doc_type': txn.get('doc_type'),
+                               'doc_id': txn.get('doc_id'),
+                               'line_id': txn.get('line_id')})
+            with self.ds.transaction():
+                if reversed_kind == TXN_SHIP and hu.get('status') == STATUS_SHIPPED:
+                    self._restore_shipped_tree(hu, now, txn)
+                elif reversed_kind == TXN_PACK:
+                    self._undo_pack(txn, hu, now)
+                rev_id = self._insert_txn(
+                    hu['id'], TXN_REVERSE, now,
+                    serial_id=txn.get('serial_id'),
+                    child_hu_id=txn.get('child_hu_id'),
+                    from_hu_id=txn.get('to_hu_id'),
+                    to_hu_id=txn.get('from_hu_id'),
+                    doc_type=txn.get('doc_type'),
+                    doc_id=txn.get('doc_id'),
+                    line_id=txn.get('line_id'),
+                    remark='反冲事件 #%s (%s)' % (hu_txn_id, reversed_kind))
+                # P0-T9：冲销事件回指原事件（一原事件仅一条冲销）
+                self.ds.execute(
+                    'UPDATE %s SET reversal_of_hu_transaction_id = ? '
+                    'WHERE id = ? AND reversal_of_hu_transaction_id IS NULL'
+                    % _tx_table(), [txn['id'], rev_id])
+            return {'hu_txn_id': hu_txn_id, 'reversed': reversed_kind,
+                    'reversal_txn_id': rev_id}
+        # FR-014~FR-017：flag-on 下整个冲销原子化；嵌套时用保存点隔离单事件，
+        # 保证 reverse_document 收集异常继续处理时不留下半成品（-1 占位残留）。
+        nested = bool(getattr(self.ds, 'in_transaction', False))
+        savepoint = None
+        if nested and hasattr(self.ds, 'set_savepoint'):
+            savepoint = self.ds.set_savepoint()
+        try:
+            with self.ds.transaction():
+                # CAS 占位：-1 表示「冲销中」；已被冲销/正在冲销则拒绝重复。
+                cursor = self.ds.execute(
+                    'UPDATE %s SET reversal_of_hu_transaction_id = -1 '
+                    'WHERE id = ? AND reversal_of_hu_transaction_id IS NULL'
+                    % _tx_table(), [txn['id']])
+                if getattr(cursor, 'rowcount', -1) == 0:
+                    raise HandlingUnitError(
+                        '容器事件 #%s 已冲销，不能重复冲销' % txn['id'],
+                        field_name='id', rule='HU_ALREADY_REVERSED')
+                self._apply_reversal(txn, hu, now)
+                rev_id = self._insert_txn(
+                    hu['id'], TXN_REVERSE, now,
+                    serial_id=txn.get('serial_id'),
+                    child_hu_id=txn.get('child_hu_id'),
+                    from_hu_id=txn.get('to_hu_id'),
+                    to_hu_id=txn.get('from_hu_id'),
+                    doc_type=txn.get('doc_type'),
+                    doc_id=txn.get('doc_id'),
+                    line_id=txn.get('line_id'),
+                    remark='反冲事件 #%s (%s)' % (hu_txn_id, reversed_kind),
+                    key_suffix='src:%s' % txn['id'])
+                # 冲销事件 id 回写源事件（替换 -1 占位）
+                self.ds.execute(
+                    'UPDATE %s SET reversal_of_hu_transaction_id = ? '
+                    'WHERE id = ?' % _tx_table(), [rev_id, txn['id']])
+        except Exception:
+            if savepoint:
+                self.ds.rollback_to(savepoint)
+                self.ds.release_savepoint(savepoint)
+            raise
+        if savepoint:
+            self.ds.release_savepoint(savepoint)
         return {'hu_txn_id': hu_txn_id, 'reversed': reversed_kind,
                 'reversal_txn_id': rev_id}
+
+    def _apply_reversal(self, txn: Dict[str, Any], hu: Dict[str, Any],
+                        now: str) -> None:
+        """按事件类型回退业务状态（flag-on；调用方已持有事务与 CAS 占位）。"""
+        kind = txn.get('txn_type')
+        doc = {'doc_type': txn.get('doc_type'), 'doc_id': txn.get('doc_id'),
+               'line_id': txn.get('line_id')}
+        if kind == TXN_MOVE:
+            if not _blank(txn.get('from_location_id')):
+                self.move(hu['id'], txn.get('from_location_id'), doc)
+        elif kind == TXN_SHIP:
+            status = hu.get('status')
+            if status == STATUS_SHIPPED:
+                self._restore_shipped_tree(hu, now, txn)
+            elif status == STATUS_IN_TRANSIT:
+                self._restore_in_transit_tree(hu, now, txn)
+            else:
+                raise HandlingUnitError(
+                    '容器当前状态为 %s，无法冲销发运' % status,
+                    field_name='status', rule='HU_SHIP_STATUS_INVALID')
+        elif kind == TXN_PACK:
+            self._ensure_open(hu, '冲销装箱')
+            self._undo_pack(txn, hu, now)
+        elif kind == TXN_SEAL:
+            self.unseal(hu['id'])
+        elif kind == TXN_UNSEAL:
+            check = self.seal_check(hu['id'])
+            if check['blockers']:
+                first = check['blockers'][0]
+                raise HandlingUnitError(
+                    '无法冲销开封：%s' % first['message'],
+                    field_name=first['field_name'],
+                    rule='HU_REVERSE_NOT_SUPPORTED')
+            self.seal(hu['id'])
+        elif kind == TXN_CREATE:
+            self._undo_create(hu)
+        else:
+            raise HandlingUnitError(
+                '事件类型 %s 不支持冲销' % kind, field_name='txn_type',
+                rule='HU_REVERSE_NOT_SUPPORTED')
+
+    def _ensure_open(self, hu: Dict[str, Any], action: str) -> None:
+        if hu.get('status') != STATUS_OPEN:
+            raise HandlingUnitError(
+                '容器当前状态为 %s，不能%s' % (hu.get('status'), action),
+                field_name='status', rule='HU_STATUS_INVALID')
+
+    def _undo_create(self, hu: Dict[str, Any]) -> None:
+        """冲销建箱：仅内容为空时软作废（保留审计，不物理删除）。"""
+        if self._contents(hu['id']):
+            raise HandlingUnitError('容器已有内容，不能冲销建箱',
+                                    field_name='status',
+                                    rule='HU_REVERSE_NOT_SUPPORTED')
+        self.void_hu(hu['id'], reason='冲销建箱')
+
+    def _restore_in_transit_tree(self, hu: Dict[str, Any], now: str,
+                                 txn: Dict[str, Any]) -> None:
+        """冲销在途发运：in_transit → sealed，序列还原在库（FR-015）。"""
+        location = txn.get('from_location_id')
+        for hu_item in self._descendant_ids(hu['id']):
+            node = self._get_hu(hu_item)
+            if node.get('status') != STATUS_IN_TRANSIT:
+                continue
+            # 状态机未声明 in_transit → sealed（receive 去 shipped），故走 CAS。
+            cursor = self.ds.execute(
+                'UPDATE %s SET status = ?, location_id = ?, shipped_at = NULL, '
+                'updated_at = ? WHERE id = ? AND status = ?' % _hu_table(),
+                [STATUS_SEALED, location, now, hu_item, STATUS_IN_TRANSIT])
+            if getattr(cursor, 'rowcount', -1) == 0:
+                raise HandlingUnitError(
+                    '容器状态已变化，无法冲销在途发运', field_name='status',
+                    rule='HU_SHIP_STATUS_INVALID')
+        from meta.services.serial_number_service import SerialNumberService
+        SerialNumberService(self.ds).restore_to_stores(
+            self._leaf_serial_ids(hu['id']), location,
+            doc={'doc_type': txn.get('doc_type'), 'doc_id': txn.get('doc_id'),
+                 'line_id': txn.get('line_id')},
+            remark='容器反冲还原在库（在途）')
 
     def _restore_shipped_tree(self, hu: Dict[str, Any], now: str,
                               txn: Dict[str, Any]) -> None:
@@ -1209,32 +1330,86 @@ class HandlingUnitService:
                 'updated_at = ? WHERE id = ?' % _hu_table(),
                 [now, txn['child_hu_id']])
             self._recalc_root(txn['child_hu_id'], txn['child_hu_id'])
+        elif not txn.get('serial_id') and _hardening_enabled():
+            # FR-019：qty 型装箱事件不携带物料信息，按「同箱 + 无序列/无子箱」
+            # 取最新一条 material/packaging 行配对（reverse_document 按 id DESC）。
+            rows = self.ds.query(
+                'SELECT id FROM %s WHERE hu_id = ? AND serial_id IS NULL '
+                'AND child_hu_id IS NULL AND content_type IN (?, ?) '
+                'ORDER BY id DESC LIMIT 1' % ITEM_TABLE,
+                [hu['id'], CONTENT_MATERIAL, CONTENT_PACKAGING])
+            if rows:
+                self.ds.execute(
+                    'DELETE FROM %s WHERE id = ?' % ITEM_TABLE, [rows[0]['id']])
 
-    def reverse_document(self, doc_type: str, doc_id: Any) -> Dict[str, Any]:
-        """按单据反冲：倒序回退该单据产生的容器事件（红冲接线用）。"""
-        rows = self.ds.query(
-            'SELECT id FROM %s WHERE doc_type = ? AND doc_id = ? '
-            'AND txn_type IN (?, ?, ?, ?) ORDER BY id DESC' % _tx_table(),
-            [doc_type, doc_id, TXN_PACK, TXN_SHIP, TXN_MOVE, TXN_CREATE])
+    def reverse_document(self, doc_type: str, doc_id: Any,
+                         org_id: Any = None) -> Dict[str, Any]:
+        """按单据反冲：倒序回退该单据产生的容器事件（红冲接线用）。
+
+        flag-off 保留旧语义：命中即冲，异常入队后上抛。
+        flag-on（FR-014~FR-022）：追加 SEAL/UNSEAL、跳过已冲销事件、
+        可按 org_id 限定作用域，单条失败入队后继续。
+        """
+        if not _hardening_enabled():
+            rows = self.ds.query(
+                'SELECT id FROM %s WHERE doc_type = ? AND doc_id = ? '
+                'AND txn_type IN (?, ?, ?, ?) ORDER BY id DESC' % _tx_table(),
+                [doc_type, doc_id, TXN_PACK, TXN_SHIP, TXN_MOVE, TXN_CREATE])
+            reversed_count = 0
+            for row in rows:
+                try:
+                    self.reverse_hu_transaction(row['id'])
+                except Exception as exc:
+                    # 入队为最佳努力：失败仍按原语义向上抛出，不掩盖原始异常
+                    try:
+                        HuExceptionService(self.ds).enqueue(
+                            stage='reverse_document', error_code='HU_REVERSE_FAILED',
+                            error_message=str(exc), hu_txn_id=row['id'],
+                            payload={'doc_type': doc_type, 'doc_id': doc_id})
+                    except Exception:
+                        pass
+                    raise
+                reversed_count += 1
+            # 关系行只回退不删除（审计优先，D13 口径）：shipped → packed → planned
+            self._rollback_links(doc_type, doc_id)
+            return {'doc_type': doc_type, 'doc_id': doc_id,
+                    'reversed': reversed_count}
+        sql = ('SELECT t.id FROM %s t JOIN %s h ON h.id = t.hu_id '
+               'WHERE t.doc_type = ? AND t.doc_id = ? '
+               'AND t.txn_type IN (?, ?, ?, ?, ?, ?) '
+               'AND t.reversal_of_hu_transaction_id IS NULL'
+               % (_tx_table(), _hu_table()))
+        params: List[Any] = [doc_type, doc_id, TXN_PACK, TXN_SHIP, TXN_MOVE,
+                             TXN_CREATE, TXN_SEAL, TXN_UNSEAL]
+        if not _blank(org_id):
+            sql += ' AND h.org_id = ?'
+            params.append(org_id)
+        rows = self.ds.query(sql + ' ORDER BY t.id DESC', params)
         reversed_count = 0
+        exceptions: List[Dict[str, Any]] = []
         for row in rows:
             try:
                 self.reverse_hu_transaction(row['id'])
             except Exception as exc:
-                # 入队为最佳努力：失败仍按原语义向上抛出，不掩盖原始异常
+                # FR-022：单事件失败不阻断整单，入队 + 返回明细供调用方决策。
                 try:
                     HuExceptionService(self.ds).enqueue(
                         stage='reverse_document', error_code='HU_REVERSE_FAILED',
                         error_message=str(exc), hu_txn_id=row['id'],
-                        payload={'doc_type': doc_type, 'doc_id': doc_id})
+                        payload={'doc_type': doc_type, 'doc_id': doc_id,
+                                 'org_id': org_id})
                 except Exception:
                     pass
-                raise
+                exceptions.append({
+                    'hu_txn_id': row['id'],
+                    'message': str(exc),
+                    'rule': getattr(exc, 'rule', '')})
+                continue
             reversed_count += 1
         # 关系行只回退不删除（审计优先，D13 口径）：shipped → packed → planned
-        self._rollback_links(doc_type, doc_id)
+        self._rollback_links(doc_type, doc_id, org_id)
         return {'doc_type': doc_type, 'doc_id': doc_id,
-                'reversed': reversed_count}
+                'reversed': reversed_count, 'exceptions': exceptions}
 
     # ------------------------------------------------------------------
     # 查询口径（§11.13）
@@ -1704,13 +1879,18 @@ class HandlingUnitService:
             'SELECT * FROM %s WHERE tentative = 1 AND org_id = ? ORDER BY id'
             % DOC_HU_LINK_TABLE, [org_id])
 
-    def _rollback_links(self, doc_type: Any, doc_id: Any) -> None:
+    def _rollback_links(self, doc_type: Any, doc_id: Any,
+                        org_id: Any = None) -> None:
         """反冲：关系状态后退一级，不删行（审计优先）。"""
         if not document_links_ready(self.ds):
             return
-        rows = self.ds.query(
-            'SELECT id, link_type FROM %s WHERE doc_type = ? AND doc_id = ?'
-            % DOC_HU_LINK_TABLE, [doc_type, doc_id])
+        sql = 'SELECT id, link_type FROM %s WHERE doc_type = ? AND doc_id = ?' \
+              % DOC_HU_LINK_TABLE
+        params: List[Any] = [doc_type, doc_id]
+        if not _blank(org_id):
+            sql += ' AND org_id = ?'
+            params.append(org_id)
+        rows = self.ds.query(sql, params)
         now = _now()
         for row in rows:
             current = row.get('link_type')

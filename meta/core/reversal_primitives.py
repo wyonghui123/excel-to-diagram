@@ -189,7 +189,10 @@ def hu_reverse_document(ds, args, ctx) -> Dict[str, Any]:
     doc_id = args.get("doc_id", ctx.doc_id)
     if doc_id in (None, ""):
         return {"count": 0}
-    HandlingUnitService(ds).reverse_document(doc_type, doc_id)
+    # FR-022：单据已带库存组织时限定 HU 反冲作用域（跨组织只回退本组织容器）。
+    row = ctx.row or {}
+    org_id = args.get("org_id") or row.get("inventory_org_id") or row.get("org_id")
+    HandlingUnitService(ds).reverse_document(doc_type, doc_id, org_id=org_id)
     return {"count": 1}
 
 

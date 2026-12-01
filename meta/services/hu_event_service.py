@@ -42,12 +42,15 @@ def _hu_table() -> str:
 
 def event_key(hu_id: Any, txn_type: str, doc_type: Any = None,
               doc_id: Any = None, line_id: Any = None,
-              serial_id: Any = None, child_hu_id: Any = None) -> str:
-    """规范事件键（与 v421 迁移同算法）。"""
+              serial_id: Any = None, child_hu_id: Any = None,
+              suffix: Any = None) -> str:
+    """规范事件键（与 v421 迁移同算法；suffix 仅冲销事件追加原事件 id）。"""
     parts = []
     for value in (hu_id, txn_type, doc_type, doc_id,
                   line_id, serial_id, child_hu_id):
         parts.append('' if value is None else str(value))
+    if suffix is not None:
+        parts.append(str(suffix))
     return hashlib.sha1('|'.join(parts).encode('utf-8')).hexdigest()
 
 
@@ -95,13 +98,16 @@ class HuEventService:
         line_id = payload.get('line_id')
         serial_id = payload.get('serial_id')
         child_hu_id = payload.get('child_hu_id')
+        # 冲销事件按「原事件 id」区分：同箱 seal / unseal 冲销的七个规范字段
+        # 完全相同，若不追加后缀会被误判为幂等命中而丢失审计事件。
+        key_suffix = payload.pop('key_suffix', None)
         if not txn_at:
             txn_at = now_str()
 
         columns = self.tx_columns()
         has_event_key = 'event_key' in columns
         key = event_key(hu_id, txn_type, doc_type, doc_id,
-                        line_id, serial_id, child_hu_id)
+                        line_id, serial_id, child_hu_id, key_suffix)
 
         if has_event_key:
             existing = self.ds.query(
