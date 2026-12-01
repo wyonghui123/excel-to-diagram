@@ -1348,6 +1348,44 @@ class SerialNumberService:
                 restored += 1
         return {'restored': restored}
 
+    def relocate(self, serial_ids: List[Any], location_id: Any,
+                 doc: Optional[Dict[str, Any]] = None,
+                 remark: Optional[str] = None) -> Dict[str, Any]:
+        """仅变更在库序列的当前库位（usage_status 不变），写 adjust 事件。
+
+        供 HU 整树移库同步叶子序列库位（spec FR-008 / FR-023）。
+        """
+        doc = dict(doc or {})
+        moved = 0
+        for ref in serial_ids or []:
+            serial_id = ref.get('serial_id') if isinstance(ref, dict) else ref
+            if _blank(serial_id):
+                continue
+            with self.ds.transaction():
+                serial = self._require_row(_serial_table(), serial_id, '序列号',
+                                           'SERIAL_NOT_FOUND')
+                if serial.get('usage_status') != STATUS_IN_STORES:
+                    continue
+                old_location = serial.get('current_location_id')
+                if not _blank(old_location) and not _blank(location_id) \
+                        and int(old_location) == int(location_id):
+                    continue
+                self._insert_txn(
+                    serial_id, TXN_ADJUST, _now(),
+                    org_from_id=serial.get('org_id'),
+                    org_to_id=serial.get('org_id'),
+                    location_from_id=old_location,
+                    location_to_id=location_id,
+                    usage_from=STATUS_IN_STORES, usage_to=STATUS_IN_STORES,
+                    doc_type=doc.get('doc_type'), doc_id=doc.get('doc_id'),
+                    line_id=doc.get('line_id'),
+                    remark=remark or '容器移库同步序列库位')
+                self._apply_status(serial_id, STATUS_IN_STORES,
+                                   location_id=location_id,
+                                   batch_id=serial.get('batch_id'))
+                moved += 1
+        return {'moved': moved}
+
     def _apply_status(self, serial_id: Any, usage_status: str,
                       location_id: Any = None,
                       batch_id: Any = None) -> None:

@@ -803,12 +803,32 @@ class HandlingUnitService:
         if rows:
             raise HandlingUnitError('容器仍有内容，请先拆箱', field_name='status',
                                     rule='HU_NOT_EMPTY')
+        # FR-004：仍有已发运单据关系时拒绝作废，不做静默删除。
+        if _hardening_enabled() and document_links_ready(self.ds):
+            shipped = self.ds.query(
+                'SELECT id FROM %s WHERE hu_id = ? AND link_type = ? LIMIT 1'
+                % DOC_HU_LINK_TABLE, [hu['id'], LINK_TYPE_SHIPPED])
+            if shipped:
+                raise HandlingUnitError('容器仍有已发运单据关系，不能作废',
+                                        field_name='status',
+                                        rule='HU_STATUS_INVALID')
         now = _now()
         with self.ds.transaction():
             if not _blank(hu.get('parent_hu_id')):
+                # FR-004：解除嵌套必须写 unpack 事件，并回填父/子关系。
+                self._insert_txn(hu['parent_hu_id'], TXN_UNPACK, now,
+                                 child_hu_id=hu['id'],
+                                 from_hu_id=hu['parent_hu_id'],
+                                 to_hu_id=None, remark='作废解除嵌套')
                 self.ds.execute(
                     'DELETE FROM %s WHERE child_hu_id = ?' % ITEM_TABLE,
                     [hu['id']])
+            # FR-004：清理本容器在单据桥表中的 planned / packed 行（shipped 已前置拒绝）。
+            if _hardening_enabled() and document_links_ready(self.ds):
+                self.ds.execute(
+                    'DELETE FROM %s WHERE hu_id = ? AND link_type IN (?, ?)'
+                    % DOC_HU_LINK_TABLE,
+                    [hu['id'], LINK_TYPE_PLANNED, LINK_TYPE_PACKED])
             try:
                 # [P3-2b] 作废走 CAS（已发运/已作废由前置校验拦截）
                 TransitionService(self.ds, 'handling_unit', _hu_table(),
@@ -831,8 +851,12 @@ class HandlingUnitService:
     def move(self, hu_id: Any, to_location_id: Any,
              doc: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         hu = self._get_hu(hu_id)
-        if hu.get('status') in (STATUS_SHIPPED, STATUS_VOID):
-            raise HandlingUnitError('已发运 / 已作废的容器不能移库',
+        blocked = (STATUS_SHIPPED, STATUS_VOID)
+        if _hardening_enabled():
+            # FR-008：密封容器需先拆封，在途容器禁止移库。
+            blocked = blocked + (STATUS_SEALED, STATUS_IN_TRANSIT)
+        if hu.get('status') in blocked:
+            raise HandlingUnitError('已发运 / 已作废 / 已密封 / 在途的容器不能移库',
                                     field_name='status', rule='HU_STATUS_INVALID')
         if _blank(to_location_id):
             raise HandlingUnitError('目标库位不能为空', field_name='location_id',
@@ -854,6 +878,12 @@ class HandlingUnitService:
                                  from_location_id=from_location,
                                  to_location_id=to_location_id,
                                  **self._doc_keys(doc or {}))
+            # FR-008：整树移库后同步叶子序列库位（序列 owner = SerialNumberService）。
+            if _hardening_enabled():
+                from meta.services.serial_number_service import SerialNumberService
+                SerialNumberService(self.ds).relocate(
+                    self._leaf_serial_ids(hu['id']), to_location_id,
+                    doc=doc or {}, remark='容器移库同步')
         return {'hu_id': hu['id'], 'moved': len(moved),
                 'location_id': to_location_id}
 
@@ -875,9 +905,12 @@ class HandlingUnitService:
                     raise HandlingUnitError('来源容器不能是目标容器本身',
                                             field_name='source_hu_ids',
                                             rule='HU_PARENT_SELF')
-                if source.get('status') in (STATUS_SHIPPED, STATUS_VOID):
+                blocked = (STATUS_SHIPPED, STATUS_VOID)
+                if _hardening_enabled():
+                    blocked = blocked + (STATUS_SEALED, STATUS_IN_TRANSIT)
+                if source.get('status') in blocked:
                     raise HandlingUnitError(
-                        '已发运 / 已作废的容器不能合并',
+                        '已发运 / 已作废 / 已密封 / 在途的容器不能合并',
                         field_name='status', rule='HU_STATUS_INVALID')
                 if int(source['org_id']) != int(target['org_id']):
                     raise HandlingUnitError('来源与目标容器必须属于同一组织',
@@ -939,8 +972,11 @@ class HandlingUnitService:
               doc: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         source = self._get_hu(hu_id)
         target = self._get_hu(target_hu_id)
-        if source.get('status') in (STATUS_SHIPPED, STATUS_VOID):
-            raise HandlingUnitError('已发运 / 已作废的容器不能拆分',
+        blocked = (STATUS_SHIPPED, STATUS_VOID)
+        if _hardening_enabled():
+            blocked = blocked + (STATUS_SEALED, STATUS_IN_TRANSIT)
+        if source.get('status') in blocked:
+            raise HandlingUnitError('已发运 / 已作废 / 已密封 / 在途的容器不能拆分',
                                     field_name='status', rule='HU_STATUS_INVALID')
         if target.get('status') != STATUS_OPEN:
             raise HandlingUnitError('目标容器必须为打开状态',

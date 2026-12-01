@@ -110,3 +110,61 @@ def test_fr003_shell_box_still_empty():
     with pytest.raises(HandlingUnitError) as exc:
         svc.seal(shell['id'])
     assert exc.value.rule == 'HU_CONTENT_EMPTY'
+
+
+def test_fr004_void_child_writes_unpack_event():
+    conn = build_db()
+    svc = service(conn)
+    parent = svc.create_hu({'hu_no': 'HU-P', 'org_id': 1, 'location_id': 7})
+    child = svc.create_hu({'hu_no': 'HU-C', 'org_id': 1, 'location_id': 7,
+                           'parent_hu_id': parent['id']})
+    result = svc.void_hu(child['id'])
+    assert result['status'] == 'void'
+    events = ds(conn).query(
+        "SELECT COUNT(*) AS n FROM hu_transactions WHERE hu_id = ? "
+        "AND txn_type = 'unpack' AND child_hu_id = ?",
+        [parent['id'], child['id']])
+    assert events[0]['n'] == 1
+    left = ds(conn).query(
+        'SELECT COUNT(*) AS n FROM handling_unit_items WHERE child_hu_id = ?',
+        [child['id']])
+    assert left[0]['n'] == 0
+    row = ds(conn).query(
+        'SELECT parent_hu_id FROM handling_units WHERE id = ?', [child['id']])
+    assert row[0]['parent_hu_id'] is None
+
+
+def test_fr008_move_rejects_sealed_and_syncs_serial_location():
+    conn = build_db()
+    add_item(conn)
+    svc = service(conn)
+    carton = _sealed_carton(conn, svc, 'HU-C')
+    with pytest.raises(HandlingUnitError) as exc:
+        svc.move(carton['id'], 8)
+    assert exc.value.rule == 'HU_STATUS_INVALID'
+
+    add_serial(conn, serial_no='SN-OPEN')
+    serial_id = ds(conn).query(
+        'SELECT id FROM serial_numbers WHERE serial_no = ?', ['SN-OPEN'])[0]['id']
+    box = svc.create_hu({'hu_no': 'HU-O', 'org_id': 1, 'location_id': 7})
+    svc.pack(box['id'], [{'serial_id': serial_id}])
+    svc.move(box['id'], 8)
+    row = ds(conn).query(
+        'SELECT current_location_id FROM serial_numbers WHERE id = ?',
+        [serial_id])
+    assert int(row[0]['current_location_id']) == 8
+
+
+def test_fr009_consolidate_and_split_reject_sealed_source():
+    conn = build_db()
+    add_item(conn)
+    svc = service(conn)
+    carton = _sealed_carton(conn, svc, 'HU-C')
+    target = svc.create_hu({'hu_no': 'HU-T', 'org_id': 1, 'location_id': 7})
+    with pytest.raises(HandlingUnitError) as exc:
+        svc.consolidate(source_hu_ids=[carton['id']],
+                        target_hu_id=target['id'])
+    assert exc.value.rule == 'HU_STATUS_INVALID'
+    with pytest.raises(HandlingUnitError) as exc:
+        svc.split(carton['id'], [], target['id'])
+    assert exc.value.rule == 'HU_STATUS_INVALID'
