@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """HU 冲销回归（Phase 2，spec FR-014~FR-022）。
 
-开关 ENABLE_HU_SSOT_HARDENING 默认关闭，本文件显式打开后验证新行为。
+开关 ENABLE_HU_SSOT_HARDENING 默认开启，本文件显式设置后验证新行为。
 
 ALLOW_RAW_SQL: 需直接核对 hu_transactions 事件账、handling_unit_items 投影
 与调拨单夹具；仅豁免本文件。
@@ -11,7 +11,7 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-from meta.core.feature_flags import set_flag  # noqa: E402
+from meta.core.feature_flags import clear_cache, set_flag  # noqa: E402
 from meta.services.handling_unit_service import HandlingUnitError  # noqa: E402
 from meta.tests.hu_test_doubles import (  # noqa: E402
     add_item,
@@ -26,7 +26,7 @@ from meta.tests.hu_test_doubles import (  # noqa: E402
 def _enable_hardening():
     set_flag('ENABLE_HU_SSOT_HARDENING', True)
     yield
-    set_flag('ENABLE_HU_SSOT_HARDENING', False)
+    clear_cache()
 
 
 def test_fr019_reverse_document_removes_qty_pack_row():

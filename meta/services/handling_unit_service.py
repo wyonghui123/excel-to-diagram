@@ -699,7 +699,8 @@ class HandlingUnitService:
                              'message': '容器无库位，不能密封'})
         return {'hu': hu, 'location_id': location, 'blockers': blockers}
 
-    def seal(self, hu_id: Any) -> Dict[str, Any]:
+    def seal(self, hu_id: Any,
+             doc: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         check = self.seal_check(hu_id)
         if check['blockers']:
             first = check['blockers'][0]
@@ -724,7 +725,8 @@ class HandlingUnitService:
                     rule='HU_STATUS_INVALID') from error
             self._event_service().append_event(hu['id'], TXN_SEAL, now,
                              from_location_id=hu.get('location_id'),
-                             to_location_id=location, remark='密封')
+                             to_location_id=location, remark='密封',
+                             **self._doc_keys(doc))
         return {'hu_id': hu['id'], 'status': STATUS_SEALED,
                 'location_id': location}
 
@@ -836,11 +838,13 @@ class HandlingUnitService:
     # 移库 / 合并 / 拆分
     # ------------------------------------------------------------------
     def move(self, hu_id: Any, to_location_id: Any,
-             doc: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+             doc: Optional[Dict[str, Any]] = None,
+             allow_sealed: bool = False) -> Dict[str, Any]:
         hu = self._get_hu(hu_id)
         blocked = (STATUS_SHIPPED, STATUS_VOID)
-        if _hardening_enabled():
+        if _hardening_enabled() and not allow_sealed:
             # FR-008：密封容器需先拆封，在途容器禁止移库。
+            # allow_sealed 仅供同组织调拨整箱移库（系统驱动）放行。
             blocked = blocked + (STATUS_SEALED, STATUS_IN_TRANSIT)
         if hu.get('status') in blocked:
             raise HandlingUnitError('已发运 / 已作废 / 已密封 / 在途的容器不能移库',
@@ -1560,9 +1564,10 @@ class HandlingUnitService:
                 # 同组织调拨：容器整体 move 到收货库位，不在收货侧重装
                 target_location = line.get('putaway_location_id') or location_id
                 if hu.get('location_id') != target_location:
+                    # 同组织调拨：密封容器随箱移库（系统驱动，放行 sealed）。
                     self.move(hu['id'], target_location,
                               {'doc_type': DOC_RECEIPT, 'doc_id': receipt_id,
-                               'line_id': line.get('id')})
+                               'line_id': line.get('id')}, allow_sealed=True)
                 self._write_link(DOC_RECEIPT, receipt_id, line.get('id'), hu['id'],
                                  DIRECTION_IN, LINK_TYPE_PACKED, qty=line_qty,
                                  org_id=org_id)
@@ -1606,7 +1611,8 @@ class HandlingUnitService:
         # §11.15 缺口 #5：收货装箱完成后封箱（同箱多行的行全部装完再封）
         for hu_id in seal_candidates:
             if self._get_hu(hu_id).get('status') == STATUS_OPEN:
-                self.seal(hu_id)
+                # 封箱是收货装箱的组成动作：携带单据关联，供红冲按单据回退。
+                self.seal(hu_id, {'doc_type': DOC_RECEIPT, 'doc_id': receipt_id})
         return {'receipt_id': receipt_id, 'packed': packed}
 
     def _complete_transit(self, source: Dict[str, Any], receipt_id: Any,
@@ -1743,7 +1749,8 @@ class HandlingUnitService:
                     skipped_lines += len(rows)
                     continue
                 if hu.get('location_id') != to_location:
-                    self.move(hu['id'], to_location, doc)
+                    # 同组织整箱移库：密封容器随箱移动（系统驱动，放行 sealed）。
+                    self.move(hu['id'], to_location, doc, allow_sealed=True)
                 self._write_link(DOC_TRANSFER, transfer_order_id,
                                  primary.get('id'), hu['id'], DIRECTION_OUT,
                                  LINK_TYPE_SHIPPED, org_id=from_org)

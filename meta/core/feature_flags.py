@@ -58,9 +58,10 @@ DEFAULT_FLAGS = {
     # [A9/M6 2026-11-25] 作业层（WMS work execution）总开关。
     # 默认 false：未启用的仓/环境不得创建或确认 task_kind 非空任务。
     'ENABLE_WMS_WORK_EXECUTION': False,
-    # [HU 加固 2026-12-01] HU 作业层单一事实源加固总开关（spec §9.5 Phase 2）。
-    # 默认 false：关闭时完全保留旧行为；打开后启用建箱原子性/单父/冲销补齐等修复。
-    'ENABLE_HU_SSOT_HARDENING': False,
+    # [HU 加固 2026-12-01] HU 作业层单一事实源加固总开关（spec §9.5 Phase 2/3）。
+    # 默认 true：启用建箱原子性/单父/冲销补齐/停写 in_transit 等修复与 v423 唯一索引约束。
+    # 回滚：ENABLE_HU_SSOT_HARDENING=false 恢复到旧行为。
+    'ENABLE_HU_SSOT_HARDENING': True,
 }
 
 
