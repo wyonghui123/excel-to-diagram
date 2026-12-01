@@ -641,6 +641,10 @@ def create_app(db_path=None):
     #   与 app_builder.with_interceptors() 同位补齐 —— 缺任一启动路径都会静默失效。
     from meta.core.interceptors.sales_contract_guard_interceptor import SalesContractGuardInterceptor
     bo_framework.register_interceptor(SalesContractGuardInterceptor())
+    # [CPQ T3 2026-12-02] 设备守卫（P50）：service_end 必须晚于 service_start。
+    #   与 app_builder.with_interceptors() 同位补齐 —— 缺任一启动路径都会静默失效。
+    from meta.core.interceptors.equipment_guard_interceptor import EquipmentGuardInterceptor
+    bo_framework.register_interceptor(EquipmentGuardInterceptor())
     # [PURCHASE_CONTRACT 2026-11-16] 采购合同守卫（P48）：合同头 C-PC-*、合同行
     #   C-PC-7~15、订单侧 G-PC-1~14 合同释放；after 补建审批待办与释放边。
     #   与 app_builder.with_interceptors() 同位补齐 —— 缺任一启动路径都会静默失效。

@@ -189,6 +189,11 @@ class SalesOrderAmountService:
 
         qty = _dec(line.get('qty'))
         unit_price = _dec(line.get('unit_price'))
+        # [CPQ T6] 行折扣：按 discount_percent 派生 discount_amount（只读列），
+        # 从行金额中直接扣减，不进入 unit_price，保证报价→订单金额一致。
+        discount_percent = _dec(line.get('discount_percent'))
+        line_discount = _round(
+            qty * unit_price * discount_percent / Decimal('100'), decimals)
 
         tax_rate_percent: Optional[Decimal] = None
         tax_rounding: Optional[str] = None
@@ -209,9 +214,11 @@ class SalesOrderAmountService:
             price_includes_tax=line.get('price_includes_tax'),
             tax_rate_percent=tax_rate_percent, tax_rounding=tax_rounding,
             decimals=decimals, sign=sign,
-            # 抬头折扣/附加费分摊额由分摊服务写回，这里只叠加，不改 unit_price
+            # 抬头折扣/附加费分摊额由分摊服务写回，这里只叠加，不改 unit_price；
+            # [CPQ T6] 行折扣按单据方向扣减（退货 sign=-1 时减少退货绝对值）
             net_adjustment=(_dec(line.get('header_discount_amount'))
-                            + _dec(line.get('header_surcharge_amount'))),
+                            + _dec(line.get('header_surcharge_amount'))
+                            - line_discount * sign),
             # 直录税额扩展（Spec §22.2 / R-VI-30）：SO/PO 加载钩子不返回这两项，
             # 默认实现忽略；VI 子类通过 _load_line / _load_order 提供后启用校验。
             tax_mode=line.get('tax_mode') or order.get('tax_mode'),
@@ -221,6 +228,8 @@ class SalesOrderAmountService:
         return {
             **amounts,
             'tax_rate_percent': tax_rate_percent,
+            # [CPQ T6] 派生折扣额（落库只读列）
+            'discount_amount': line_discount,
         }
 
     # ---------------- 抬头 ----------------
@@ -310,6 +319,7 @@ class SalesOrderAmountService:
         return LineItems(self.ds, 'sales_order').load_one(
             line_id,
             columns=('id, order_id, qty, unit_price, tax_code_id, '
+                     'discount_percent, '
                      'header_discount_amount, header_surcharge_amount'))
 
     def _load_order(self, order_id: Any) -> Optional[Dict[str, Any]]:
@@ -390,10 +400,11 @@ class SalesOrderAmountService:
         sql, params = apply_tenant_scope(
             "UPDATE sales_order_lines SET net_amount = ?, tax_base_amount = ?, "
             "tax_rate_percent = ?, tax_amount = ?, gross_amount = ?, "
-            "updated_at = datetime('now') WHERE id = ?",
+            "discount_amount = ?, updated_at = datetime('now') WHERE id = ?",
             [_as_float(values['net_amount']), _as_float(values['tax_base_amount']),
              _as_float(values['tax_rate_percent']), _as_float(values['tax_amount']),
-             _as_float(values['gross_amount']), line_id],
+             _as_float(values['gross_amount']),
+             _as_float(values.get('discount_amount') or _ZERO), line_id],
             'sales_order_lines', data_source=self.ds)
         self.ds.execute(sql, params)
 

@@ -23,7 +23,7 @@
 
 import json
 import logging
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.line_items import LineItems
@@ -178,7 +178,20 @@ class SalesOrderPricingService:
             exchange_rate_date=exchange_rate_date,
         )
 
-        values: Dict[str, Any] = {'price_trace': result['trace']}
+        # [CPQ T1] 行级取价快照：把取价轨迹与取价时点/币种一并冻结，
+        # 供报价转订单时直接复制，避免事后重新解析导致价格漂移。
+        price_snapshot: Dict[str, Any] = {
+            'trace': result['trace'],
+            'price_date': price_date,
+            'currency': order_currency or currency,
+            'price_currency': table_currency or order_currency or currency,
+            'unit_price': result.get('unit_price'),
+            'captured_at': datetime.now().isoformat(timespec='seconds'),
+        }
+        values: Dict[str, Any] = {
+            'price_trace': result['trace'],
+            'price_snapshot': price_snapshot,
+        }
         if result['pricing_status'] == STATUS_DETERMINED:
             values['unit_price'] = result['unit_price']
             values['price_source'] = SOURCE_RATE_TABLE
@@ -192,6 +205,7 @@ class SalesOrderPricingService:
             'unit_price': values.get('unit_price', line.get('unit_price')),
             'price_source': values.get('price_source', line.get('price_source')),
             'price_trace': result['trace'],
+            'price_snapshot': price_snapshot,
         }
 
     def mark_manual(self, line_id: Any) -> None:
@@ -416,6 +430,12 @@ class SalesOrderPricingService:
             trace = values['price_trace']
             params.append(trace if isinstance(trace, str)
                           else json.dumps(trace, ensure_ascii=False))
+        # [CPQ T1] 行级取价快照（json）
+        if 'price_snapshot' in values:
+            sets.append('price_snapshot = ?')
+            snapshot = values['price_snapshot']
+            params.append(snapshot if isinstance(snapshot, str)
+                          else json.dumps(snapshot, ensure_ascii=False))
         if not sets:
             return
         sets.append("updated_at = datetime('now')")

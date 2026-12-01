@@ -1,0 +1,116 @@
+# -*- coding: utf-8 -*-
+"""CPQ T3 / T6 守卫单测
+
+· T3 EquipmentGuardInterceptor: service_end > service_start
+· T6 行折扣闸门: 超阈值或存在改价行 → 合成审批快照
+"""
+
+from types import SimpleNamespace
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+from meta.core.exceptions import ValidationFailedError
+from meta.core.interceptors.equipment_guard_interceptor import (
+    EquipmentGuardInterceptor,
+)
+from meta.core.interceptors.sales_quotation_guard_interceptor import (
+    SalesQuotationGuardInterceptor,
+)
+
+
+def _equipment_context(action='crud_create', params=None, old_data=None):
+    return SimpleNamespace(
+        meta_object=SimpleNamespace(id='equipment'),
+        action=action,
+        params=params or {},
+        old_data=old_data or {},
+    )
+
+
+class TestEquipmentGuard:
+    def test_should_execute_only_for_equipment_writes(self):
+        guard = EquipmentGuardInterceptor()
+        assert guard.should_execute(_equipment_context()) is True
+        assert guard.should_execute(
+            _equipment_context(action='crud_delete')) is False
+        context = _equipment_context()
+        context.meta_object = SimpleNamespace(id='item')
+        assert guard.should_execute(context) is False
+
+    def test_valid_service_period_passes(self):
+        EquipmentGuardInterceptor().before_action(_equipment_context(
+            params={'service_start': '2026-01-01',
+                    'service_end': '2027-01-01'}))
+
+    @pytest.mark.parametrize('start, end', [
+        ('2026-01-01', '2026-01-01'),
+        ('2026-01-01', '2025-12-31'),
+    ])
+    def test_invalid_service_period_raises(self, start, end):
+        with pytest.raises(ValidationFailedError) as error:
+            EquipmentGuardInterceptor().before_action(_equipment_context(
+                params={'service_start': start, 'service_end': end}))
+        assert '服务结束日期' in str(error.value)
+
+    def test_update_merges_old_data(self):
+        guard = EquipmentGuardInterceptor()
+        # 旧 start + 新 end 组合非法
+        with pytest.raises(ValidationFailedError):
+            guard.before_action(_equipment_context(
+                action='crud_update',
+                params={'service_end': '2025-12-31'},
+                old_data={'service_start': '2026-01-01'}))
+        # 只改无关字段不触发
+        guard.before_action(_equipment_context(
+            action='crud_update',
+            params={'name': 'X'},
+            old_data={'service_start': '2026-01-01',
+                      'service_end': '2027-01-01'}))
+
+
+class _FakeDataSource:
+    def __init__(self, rows=None, error=None):
+        self._rows = rows or []
+        self._error = error
+
+    def query(self, _sql, _params=None):
+        if self._error:
+            raise self._error
+        return self._rows
+
+
+def _gate(interceptor, rows=None, error=None, old_data=None):
+    context = SimpleNamespace(
+        data_source=_FakeDataSource(rows, error),
+        old_data=old_data or {},
+    )
+    interceptor._discount_threshold = lambda _ctx, _data: 5.0
+    return interceptor._line_discount_gate(context, 1, {'status': 'draft'})
+
+
+def test_discount_gate_ignores_lines_within_threshold():
+    assert _gate(SalesQuotationGuardInterceptor(),
+                 rows=[{'max_discount': 5, 'override_count': 0}]) is None
+
+
+def test_discount_gate_triggers_on_excess_discount():
+    snapshot = _gate(SalesQuotationGuardInterceptor(),
+                     rows=[{'max_discount': 8, 'override_count': 0}])
+    assert snapshot['policy_code'] == 'SQ_LINE_DISCOUNT'
+    assert snapshot['max_discount_percent'] == 8
+    assert snapshot['threshold_percent'] == 5
+    assert snapshot['steps'] == []
+
+
+def test_discount_gate_triggers_on_price_override():
+    snapshot = _gate(SalesQuotationGuardInterceptor(),
+                     rows=[{'max_discount': 0, 'override_count': 2}])
+    assert snapshot['override_count'] == 2
+    assert snapshot['trigger'] == 'line_discount'
+
+
+def test_discount_gate_query_failure_does_not_block():
+    assert _gate(SalesQuotationGuardInterceptor(),
+                 error=RuntimeError('db down')) is None

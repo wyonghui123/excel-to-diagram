@@ -63,6 +63,8 @@ audit:
       - gross_amount
       - header_discount_amount
       - header_surcharge_amount
+      # [CPQ T6] 行折扣额派生自 discount_percent，不重复记账
+      - discount_amount
       # [P4-6] B7 确认动作系统回填的地址文本快照（派生自抬头，逐行冻结）
       - ship_to_address_text
       - bill_to_address_text
@@ -1064,6 +1066,91 @@ fields:
     ui:
       widget: textarea
       editable: false
+
+  # ===== CPQ T1/T6（2026-12-02）：行折扣与快照随报价行复制 =====
+  - id: discount_percent
+    name: 行折扣率
+    type: number
+    db_column: discount_percent
+    nullable: true
+    description: 行级折扣百分比（由报价行复制；0-100）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 100
+        decimal_places: 4
+    semantics:
+      meaning: 行级折扣率（%）
+      # 派生来源：随报价行复制，订单侧不可编辑、不进导入模板
+      import_visible: false
+    ui:
+      widget: input
+      editable: false
+      readonly: true
+
+  - id: discount_amount
+    name: 行折扣额
+    type: number
+    db_column: discount_amount
+    nullable: true
+    description: 行折扣金额（派生：qty × unit_price × discount_percent / 100）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 行折扣金额（派生）
+      import_visible: false
+    ui:
+      widget: input
+      editable: false
+      readonly: true
+
+  - id: config_snapshot
+    name: 配置快照
+    type: json
+    db_column: config_snapshot
+    nullable: true
+    description: 报价行冻结的配置快照（原样复制，不在订单侧重新解析）
+    semantics:
+      meaning: 配置快照
+      import_visible: false
+    ui:
+      widget: textarea
+      editable: false
+      readonly: true
+      hidden: true
+
+  - id: config_snapshot_version
+    name: 配置快照版本
+    type: string
+    db_column: config_snapshot_version
+    nullable: true
+    max_length: 32
+    description: 配置快照结构版本（当前 v1）
+    semantics:
+      meaning: 配置快照结构版本
+      import_visible: false
+    ui:
+      widget: input
+      editable: false
+      readonly: true
+      hidden: true
+
+  - id: price_snapshot
+    name: 价格快照
+    type: json
+    db_column: price_snapshot
+    nullable: true
+    description: 报价行冻结的取价快照（命中率表/记录、价格日期、币种与结果）
+    semantics:
+      meaning: 报价时点的价格快照
+      import_visible: false
+    ui:
+      widget: textarea
+      editable: false
+      readonly: true
+      hidden: true
 
   - id: status
     name: 行状态

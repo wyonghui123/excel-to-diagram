@@ -9,6 +9,9 @@
     price_source 计算（pending/determined/manual；无 trace 不产生 failed）。
 """
 
+import json
+import logging
+
 from meta.core.line_items import LineItems
 from meta.services.sales_order_pricing_service import SalesOrderPricingService
 
@@ -16,8 +19,28 @@ from meta.services.sales_quotation_amount_service import (
     SalesQuotationAmountService,
 )
 
+logger = logging.getLogger(__name__)
+
 QUOTE_TABLE = 'sales_quotations'
 LINE_TABLE = 'sales_quotation_lines'
+
+#: [CPQ T1/T2] 配置快照结构版本（快照自身格式版本，非配置 revision）
+CONFIG_SNAPSHOT_VERSION = 'v1'
+#: 配置来源合法取值（优先读 context_json.source，缺失时按 structure_id 推断）
+CONFIG_SOURCES = ('constraint', 'bom', 'external')
+
+
+def _json_obj(raw):
+    """JSON 字符串 / dict → dict；非法值一律返回空 dict。"""
+    if isinstance(raw, dict):
+        return raw
+    if not raw:
+        return {}
+    try:
+        loaded = json.loads(raw)
+    except (TypeError, ValueError):
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
 
 STATUS_PENDING = 'pending'
 STATUS_DETERMINED = 'determined'
@@ -42,11 +65,80 @@ class SalesQuotationPricingService(SalesOrderPricingService):
     # ------------------------------------------------------------------
     # 查询钩子
     # ------------------------------------------------------------------
+    def price_line(self, line_id, *, force=False, order=None, resolved=None):
+        """取价后同步冻结配置快照（T1/T2）；配置变更时随重取价刷新。"""
+        result = super().price_line(
+            line_id, force=force, order=order, resolved=resolved)
+        self._snapshot_configuration(line_id)
+        return result
+
+    def _snapshot_configuration(self, line_id):
+        """按行上的 configuration_id 冻结一次配置快照（失败只告警不阻断）。"""
+        try:
+            line = self._load_line(line_id)
+        except Exception as e:  # noqa: BLE001 - 快照失败不应影响取价
+            logger.warning(
+                '[sales_quotation_pricing] 读取报价行失败，跳过配置快照: %s', e)
+            return
+        if not line:
+            return
+        configuration_id = line.get('configuration_id')
+        if configuration_id in (None, ''):
+            return
+        try:
+            snapshot = self._build_config_snapshot(configuration_id)
+        except Exception as e:  # noqa: BLE001 - 快照失败不应影响取价
+            logger.warning(
+                '[sales_quotation_pricing] 构建配置快照失败: %s', e)
+            return
+        if not snapshot:
+            return
+        try:
+            self._write_line(line_id, {
+                'config_snapshot': snapshot,
+                'config_snapshot_version': CONFIG_SNAPSHOT_VERSION,
+            })
+        except Exception as e:  # noqa: BLE001 - 快照失败不应影响取价
+            logger.warning(
+                '[sales_quotation_pricing] 写入配置快照失败: %s', e)
+
+    def _build_config_snapshot(self, configuration_id):
+        """读取配置实例，产出可跨单据复制的自包含快照。"""
+        rows = self.ds.query(
+            'SELECT id, model_item_id, structure_id, revision, config_hash, '
+            'source_level, match_policy_used, solved_at, frozen_at, status, '
+            'context_json, validation_result_json '
+            'FROM configurations WHERE id = ?', [configuration_id])
+        if not rows:
+            return None
+        row = rows[0]
+        context = _json_obj(row.get('context_json'))
+        source = context.get('source')
+        if source not in CONFIG_SOURCES:
+            source = 'bom' if row.get('structure_id') else 'constraint'
+        return {
+            'configuration_id': row.get('id'),
+            'source': source,
+            'model_ref': {
+                'item_id': row.get('model_item_id'),
+                'structure_id': row.get('structure_id'),
+                'revision': row.get('revision'),
+            },
+            'config_hash': row.get('config_hash'),
+            'source_level': row.get('source_level'),
+            'match_policy_used': row.get('match_policy_used'),
+            'solved_at': row.get('solved_at'),
+            'frozen_at': row.get('frozen_at'),
+            'status': row.get('status'),
+            'validation_result': _json_obj(row.get('validation_result_json')),
+        }
+
     def _load_line(self, line_id):
         line = LineItems(self.ds, 'sales_quotation').load_one(
             line_id,
             columns=('id, quote_id, line_no, item_id, qty, unit_price, '
-                     'price_source, line_type_id, status'))
+                     'price_source, line_type_id, configuration_id, '
+                     'discount_percent, status'))
         if line:
             line['order_id'] = line.get('quote_id')
         return line
@@ -80,6 +172,21 @@ class SalesQuotationPricingService(SalesOrderPricingService):
         if 'price_source' in values:
             sets.append('price_source = ?')
             params.append(values['price_source'])
+        # [CPQ T1] 行级取价快照（json）：报价行无 price_trace 列，快照即回放源
+        if 'price_snapshot' in values:
+            sets.append('price_snapshot = ?')
+            snapshot = values['price_snapshot']
+            params.append(snapshot if isinstance(snapshot, str)
+                          else json.dumps(snapshot, ensure_ascii=False))
+        # [CPQ T1/T2] 配置快照与结构版本
+        if 'config_snapshot' in values:
+            sets.append('config_snapshot = ?')
+            config_snapshot = values['config_snapshot']
+            params.append(config_snapshot if isinstance(config_snapshot, str)
+                          else json.dumps(config_snapshot, ensure_ascii=False))
+        if 'config_snapshot_version' in values:
+            sets.append('config_snapshot_version = ?')
+            params.append(values['config_snapshot_version'])
         # price_trace 不落库：回放唯一事实源是 calc_result / calc_detail
         if not sets:
             return

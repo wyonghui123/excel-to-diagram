@@ -49,6 +49,9 @@ LINE_FIELD_MAP = (
     'item_id', 'description', 'qty', 'uom_id', 'unit_price', 'price_source',
     'tax_code_id', 'plant_location_id', 'requested_date', 'service_start_date',
     'service_end_date', 'configuration_id', 'price_includes_tax',
+    # [CPQ T1/T2/T6] 报价行折扣与快照随行原样复制，订单侧不再重新解析
+    'discount_percent', 'config_snapshot', 'config_snapshot_version',
+    'price_snapshot',
 )
 
 PRICE_MODES = ('carry', 'recompute_amount', 'repricing')
@@ -650,6 +653,10 @@ class SalesQuotationConversionService:
                     'unit_price', 'price_source', 'tax_code_id',
                     'plant_location_id', 'requested_date', 'service_start_date',
                     'service_end_date', 'configuration_id', 'price_includes_tax',
+                    # [CPQ T1/T2/T6] 修订复制时折扣/配置/取价快照与来源设备一并保留
+                    'discount_percent', 'config_snapshot',
+                    'config_snapshot_version', 'price_snapshot',
+                    'source_equipment_id',
                     'price_transfer_mode', 'probable_win_percent', 'remark')}
                 line_data.update({
                     'quote_id': new_id,

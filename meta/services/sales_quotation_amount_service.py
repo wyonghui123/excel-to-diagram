@@ -25,7 +25,8 @@ class SalesQuotationAmountService(SalesOrderAmountService):
     def _load_line(self, line_id):
         line = LineItems(self.ds, 'sales_quotation').load_one(
             line_id,
-            columns='id, quote_id, qty, unit_price, tax_code_id')
+            columns=('id, quote_id, qty, unit_price, tax_code_id, '
+                     'discount_percent'))
         if line:
             # 基类按 order_id 读取（报价单父键在 YAML 中为 quote_id）
             line['order_id'] = line.get('quote_id')
@@ -45,10 +46,12 @@ class SalesQuotationAmountService(SalesOrderAmountService):
         self.ds.execute(
             'UPDATE %s SET net_amount = ?, tax_base_amount = ?, '
             'tax_rate_percent = ?, tax_amount = ?, gross_amount = ?, '
+            'discount_amount = ?, '
             "updated_at = datetime('now') WHERE id = ?" % LINE_TABLE,
             [_as_float(values['net_amount']), _as_float(values['tax_base_amount']),
              _as_float(values['tax_rate_percent']), _as_float(values['tax_amount']),
-             _as_float(values['gross_amount']), line_id])
+             _as_float(values['gross_amount']),
+             _as_float(values.get('discount_amount') or 0), line_id])
 
     def _write_order(self, order_id, values):
         self.ds.execute(

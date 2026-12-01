@@ -39,6 +39,8 @@ audit:
       - id
       - created_at
       - updated_at
+      # T6：派生折扣额不重复记账（事实源是 discount_percent）
+      - discount_amount
   delete:
     enabled: true
     fields: business_only
@@ -618,6 +620,151 @@ fields:
       widget: select
       editable: false
 
+  # ===== CPQ T6/T1/T2/T7（2026-12-02）=====
+  # T6 行级折扣与改价留痕：discount_percent 用户录入，discount_amount 派生，改价越权进审批
+  - id: discount_percent
+    name: 行折扣率
+    type: number
+    db_column: discount_percent
+    nullable: true
+    description: 行级折扣百分比（0-100，用户录入；与抬头折扣叠加）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 100
+        decimal_places: 4
+    semantics:
+      meaning: 行级折扣率（%）
+    ui:
+      widget: input
+
+  - id: discount_amount
+    name: 行折扣额
+    type: number
+    db_column: discount_amount
+    nullable: true
+    description: 行折扣金额（派生：qty × unit_price × discount_percent / 100，随重新计价刷新）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 行折扣金额（派生）
+      # 派生字段：不进导入模板，由金额服务回写
+      import_visible: false
+    ui:
+      widget: input
+      editable: false
+      readonly: true
+
+  - id: is_price_override
+    name: 改价标记
+    type: boolean
+    db_column: is_price_override
+    nullable: true
+    default: false
+    description: 手工改价标记（price_source=manual 时置真；提交时强制进入审批）
+    semantics:
+      meaning: 越权改价标记
+      # 系统派生：不进导入模板，由守卫拦截器置位
+      import_visible: false
+    ui:
+      widget: switch
+      editable: false
+      readonly: true
+      hidden: true
+
+  # T1/T2 行级快照：配置快照带 source + model_ref，价格快照记录取价命中与结果
+  - id: config_snapshot
+    name: 配置快照
+    type: json
+    db_column: config_snapshot
+    nullable: true
+    description: 行级配置快照（source ∈ constraint/bom/external + model_ref；报价转订单原样复制）
+    semantics:
+      meaning: 配置快照
+      # 派生字段：不进导入模板，由定价服务冻结
+      import_visible: false
+    ui:
+      widget: textarea
+      editable: false
+      readonly: true
+      hidden: true
+
+  - id: config_snapshot_version
+    name: 配置快照版本
+    type: string
+    db_column: config_snapshot_version
+    nullable: true
+    max_length: 32
+    description: 配置快照结构版本（当前 v1）
+    semantics:
+      meaning: 配置快照结构版本
+      import_visible: false
+    ui:
+      widget: input
+      editable: false
+      readonly: true
+      hidden: true
+
+  - id: price_snapshot
+    name: 价格快照
+    type: json
+    db_column: price_snapshot
+    nullable: true
+    description: 取价快照（命中率表/记录、价格日期、币种与结果；报价转订单原样复制）
+    semantics:
+      meaning: 报价时点的价格快照
+      import_visible: false
+    ui:
+      widget: textarea
+      editable: false
+      readonly: true
+      hidden: true
+
+  # T7 续约 / 变更类报价行的来源设备
+  - id: source_equipment_id
+    name: 来源设备
+    type: integer
+    db_column: source_equipment_id
+    nullable: true
+    description: 续约 / 变更类报价行的来源设备（可空；引用 equipment）
+    semantics:
+      meaning: 报价行来源设备
+      display:
+        type: association
+        target_type: equipment
+        display_field: name
+        placeholder: "非续约/变更"
+    value_help:
+      source:
+        type: bo
+        target_bo: equipment
+        value_field: id
+        display_field: name
+        code_field: equipment_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{equipment_no} {name}"
+        columns:
+          - field: equipment_no
+            label: 设备编号
+            width: 180
+          - field: name
+            label: 设备名称
+            width: 200
+    ui:
+      widget: select
+      relation: equipment
+      multiple: false
+      clearable: true
+
   - id: order_probability
     name: 赢单概率
     type: integer
@@ -747,6 +894,8 @@ indexes:
     name: idx_sales_quotation_line_parent
   - fields: [configuration_id]
     name: idx_sales_quotation_line_configuration
+  - fields: [source_equipment_id]
+    name: idx_sales_quotation_line_source_equipment
   - fields: [line_type_id]
     name: idx_sales_quotation_line_type
 
@@ -799,6 +948,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 父报价行引用（可空）
+  - id: sales_quotation_line_to_source_equipment
+    name: 来源设备
+    type: reference
+    target: equipment
+    source_field: source_equipment_id
+    target_field: id
+    cardinality: N:1
+    description: 续约 / 变更类报价行的来源设备引用（可空）
 
 ui_view_config:
   # 作为报价头详情页的子表，不单独成菜单
@@ -823,6 +980,8 @@ ui_view_config:
         width: 90
       - field: unit_price
         width: 110
+      - field: discount_percent
+        width: 100
       - field: price_source
         width: 110
         filterable: true
@@ -861,6 +1020,7 @@ ui_view_config:
       - title: 价格与金额
         columns:
           - fields: [unit_price, price_source]
+          - fields: [discount_percent, discount_amount]
           - fields: [net_amount]
           - fields: [tax_code_id, tax_rate_percent]
           - fields: [tax_base_amount, tax_amount]
@@ -869,6 +1029,7 @@ ui_view_config:
       - title: 服务信息
         columns:
           - fields: [service_start_date, service_end_date]
+          - fields: [source_equipment_id]
       - title: 交期与其他
         columns:
           - fields: [requested_date, plant_location_id]

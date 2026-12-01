@@ -607,6 +607,8 @@ class ItemStructureRuleEngine:
         terms = self.terms.get(rule.get('id'), {'if': [], 'then': []})
         return {
             'rule_id': rule.get('id'),
+            # [CPQ T5] 回执带规则编码，便于前端/日志按 code 定位规则
+            'rule_code': rule.get('code'),
             'rule_type': rule.get('rule_type'),
             'priority': rule.get('priority'),
             'severity': rule.get('severity'),
@@ -618,6 +620,8 @@ class ItemStructureRuleEngine:
     @staticmethod
     def _term_evidence(term: Dict[str, Any]) -> Dict[str, Any]:
         return {
+            # [CPQ T5] 条件项序号，便于与 config_rule_terms.seq 对齐取证
+            'seq': term.get('seq'),
             'clause': term.get('clause'),
             'target_type': term.get('target_type'),
             'target_line_id': term.get('target_line_id'),

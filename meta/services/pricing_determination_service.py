@@ -22,6 +22,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
 
 from meta.core.calc_procedure_executor import CalculationError
+from meta.core.lookup_sequence_validator import normalize_steps
 from meta.core.lookup_resolver import ResolutionError
 from meta.services.pricing_service import PricingError, PricingService
 
@@ -438,7 +439,11 @@ class PricingDeterminationService:
             return fallback
         row = self._one(
             'SELECT steps FROM lookup_sequences WHERE code = ?', [sequence_code])
-        steps = self._json_list((row or {}).get('steps'))
+        # [CPQ T4] steps 结构校验：坏步骤丢弃并告警，正常数据行为不变
+        steps, step_errors, step_warnings = normalize_steps(
+            (row or {}).get('steps'), source='lookup_sequence:%s' % sequence_code)
+        for message in step_warnings + step_errors:
+            logger.warning('[pricing_determination] %s', message)
         if not steps:
             return fallback
 

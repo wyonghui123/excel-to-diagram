@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-01 23:18:26.065849
+-- 生成时间: 2026-12-02 07:31:47.504119
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -2143,6 +2143,8 @@ CREATE TABLE IF NOT EXISTS equipment (
     commission_date DATETIME,
     warranty_start DATETIME,
     warranty_end DATETIME,
+    service_start DATETIME,
+    service_end DATETIME,
     retirement_date DATETIME,
     retirement_reason VARCHAR(200),
     note TEXT,
@@ -5331,6 +5333,11 @@ CREATE TABLE IF NOT EXISTS sales_order_lines (
     pricing_mode VARCHAR(30) NOT NULL DEFAULT 'standalone' CHECK (pricing_mode IN ('standalone', 'bundle_price', 'component_price', 'base_plus_option')),
     price_source VARCHAR(20) CHECK (price_source IN ('rate_table', 'manual', 'internal_po')),
     price_trace TEXT,
+    discount_percent REAL,
+    discount_amount REAL,
+    config_snapshot TEXT,
+    config_snapshot_version VARCHAR(32),
+    price_snapshot TEXT,
     status VARCHAR(200) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed', 'cancelled')),
     created_at DATETIME,
     updated_at DATETIME,
@@ -5496,6 +5503,13 @@ CREATE TABLE IF NOT EXISTS sales_quotation_lines (
     parent_line_id INTEGER,
     price_transfer_mode VARCHAR(200) DEFAULT 'carry' CHECK (price_transfer_mode IN ('carry', 'recompute_amount', 'repricing')),
     price_source VARCHAR(200) CHECK (price_source IN ('rate_table', 'manual')),
+    discount_percent REAL,
+    discount_amount REAL,
+    is_price_override INTEGER DEFAULT 0,
+    config_snapshot TEXT,
+    config_snapshot_version VARCHAR(32),
+    price_snapshot TEXT,
+    source_equipment_id INTEGER,
     order_probability INTEGER,
     status VARCHAR(200) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed', 'cancelled')),
     reject_reason TEXT,
@@ -5507,7 +5521,8 @@ CREATE TABLE IF NOT EXISTS sales_quotation_lines (
     FOREIGN KEY (item_id) REFERENCES items(id),
     FOREIGN KEY (uom_id) REFERENCES uoms(id),
     FOREIGN KEY (tax_code_id) REFERENCES tax_codes(id),
-    FOREIGN KEY (parent_line_id) REFERENCES sales_quotation_lines(id)
+    FOREIGN KEY (parent_line_id) REFERENCES sales_quotation_lines(id),
+    FOREIGN KEY (source_equipment_id) REFERENCES equipment(id)
 )
 
 -- 序列号: 序列号主档——按号识别的最小库存单位，当前状态是事件账的投影
@@ -9347,6 +9362,7 @@ CREATE INDEX IF NOT EXISTS idx_sales_quotation_line_item ON sales_quotation_line
 CREATE INDEX IF NOT EXISTS idx_sales_quotation_line_quote_status ON sales_quotation_lines(quote_id, status)
 CREATE INDEX IF NOT EXISTS idx_sales_quotation_line_parent ON sales_quotation_lines(parent_line_id)
 CREATE INDEX IF NOT EXISTS idx_sales_quotation_line_configuration ON sales_quotation_lines(configuration_id)
+CREATE INDEX IF NOT EXISTS idx_sales_quotation_line_source_equipment ON sales_quotation_lines(source_equipment_id)
 CREATE INDEX IF NOT EXISTS idx_sales_quotation_line_type ON sales_quotation_lines(line_type_id)
 CREATE INDEX IF NOT EXISTS idx_sales_quotation_lines_tenant ON sales_quotation_lines(tenant_id)
 

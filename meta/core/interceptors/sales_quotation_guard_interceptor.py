@@ -25,7 +25,9 @@ from typing import TYPE_CHECKING
 
 from meta.core.exceptions import ValidationFailedError
 from meta.core.interceptors.base import Interceptor
+from meta.core.rule_keys import DIMENSION_FIELDS
 from meta.services.approval_task_service import ApprovalTaskService
+from meta.services.control_parameter_service import ControlParameterResolver
 from meta.services.document_approval_service import DocumentApprovalResolver
 from meta.services.sales_order_amount_service import SalesOrderAmountError
 from meta.services.sales_quotation_amount_service import (
@@ -55,6 +57,11 @@ _STATUS_ACCEPTED = 'accepted'
 _APPROVAL_NOT_REQUIRED = 'not_required'
 _APPROVAL_PENDING = 'pending'
 _APPROVAL_APPROVED = 'approved'
+
+#: [CPQ T6] 行折扣/改价审批控制参数与默认阈值
+_DISCOUNT_THRESHOLD_CODE = 'sq_line_discount_threshold'
+_DEFAULT_DISCOUNT_THRESHOLD = 0.0
+_LINE_DISCOUNT_POLICY_CODE = 'SQ_LINE_DISCOUNT'
 
 #: 抬头变更触发重取价的维度（§6.2：「草稿保存行」；抬头维度变化时整单重取）
 _PRICE_HEADER_FIELDS = ('price_date', 'currency_id', 'sales_org_id',
@@ -173,11 +180,20 @@ class SalesQuotationGuardInterceptor(Interceptor):
                 and not data.get('price_source'):
             data['price_source'] = 'manual'
 
+        # [CPQ T6] 改价标记：用户显式提交 unit_price 或声明手工价 → 置标记
+        #   取价服务直写 unit_price 不走本拦截器，故参数里出现 unit_price 即人工改价
+        if ('unit_price' in dict(context.params or {})
+                and dict(context.params or {}).get('unit_price') not in (None, '')):
+            data['is_price_override'] = True
+        if data.get('price_source') == 'manual':
+            data['is_price_override'] = True
+
         guard.validate_line_write(data, old=old_data)
         self._sync_params(context, {
             key: data[key] for key in
             ('line_no', 'line_type_id', 'price_source', 'status',
-             'price_transfer_mode', 'net_amount', 'tax_amount', 'gross_amount')
+             'price_transfer_mode', 'is_price_override',
+             'net_amount', 'tax_amount', 'gross_amount')
             if key in data
         })
 
@@ -266,6 +282,24 @@ class SalesQuotationGuardInterceptor(Interceptor):
         if record_id in (None, ''):
             data['approval_status'] = _APPROVAL_NOT_REQUIRED
             return
+
+        # [CPQ T6] 行折扣/改价闸门优先于策略解析：命中即待审批
+        gate = self._line_discount_gate(context, record_id, data, old_data)
+        if gate:
+            data['approval_status'] = _APPROVAL_PENDING
+            extra = getattr(context, 'extra', None)
+            if extra is not None:
+                extra[_APPROVAL_FLAG] = {
+                    'record_id': record_id,
+                    'policy_snapshot': gate,
+                }
+            logger.info(
+                '[SalesQuotation] id=%s 行折扣/改价触发审批 '
+                '(max=%.4f%%, override=%s), approval_status=pending',
+                record_id, gate['max_discount_percent'],
+                gate['override_count'])
+            return
+
         try:
             decision = DocumentApprovalResolver(context.data_source).resolve(
                 QUOTE_OBJECT, record_id)
@@ -286,6 +320,60 @@ class SalesQuotationGuardInterceptor(Interceptor):
             }
         logger.info('[SalesQuotation] id=%s 命中审批策略 %s, approval_status=pending',
                     record_id, decision.get('policy_code'))
+
+    def _line_discount_gate(self, context, quote_id, data, old_data=None):
+        """[CPQ T6] 行折扣/改价闸门：超阈值或存在改价行 → 提交转待审批。
+
+        返回合成的 policy_snapshot；未触发返回 None。
+        """
+        try:
+            rows = context.data_source.query(
+                'SELECT MAX(discount_percent) AS max_discount, '
+                'COALESCE(SUM(CASE WHEN is_price_override = 1 '
+                "OR price_source = 'manual' THEN 1 ELSE 0 END), 0) "
+                'AS override_count '
+                "FROM sales_quotation_lines "
+                "WHERE quote_id = ? AND status = 'open'",
+                [quote_id]) or []
+        except Exception as error:  # noqa: BLE001 - 闸门查询失败不阻断提交
+            logger.warning('[SalesQuotation] 行折扣闸门查询失败，跳过: %s', error)
+            return None
+        row = rows[0] if rows else {}
+        max_discount = float(row.get('max_discount') or 0)
+        override_count = int(row.get('override_count') or 0)
+        try:
+            # 提交动作的参数通常不含组织维度，合并旧数据后再解析阈值
+            merged = dict(old_data or {})
+            merged.update(data)
+            threshold = self._discount_threshold(context, merged)
+        except Exception as error:  # noqa: BLE001 - 解析失败按最严阈值
+            logger.warning('[SalesQuotation] 折扣阈值解析失败，按 0 处理: %s',
+                           error)
+            threshold = _DEFAULT_DISCOUNT_THRESHOLD
+        if override_count <= 0 and max_discount <= threshold:
+            return None
+        return {
+            'policy_code': _LINE_DISCOUNT_POLICY_CODE,
+            'policy_name': '报价行折扣/改价审批',
+            'trigger': 'line_discount',
+            'quote_id': quote_id,
+            'max_discount_percent': max_discount,
+            'threshold_percent': threshold,
+            'override_count': override_count,
+            'steps': [],
+        }
+
+    def _discount_threshold(self, context, data) -> float:
+        """解析行折扣审批阈值（百分比，未配置时取定义默认 0）。"""
+        dims = {
+            key: data.get(key) for key in DIMENSION_FIELDS
+            if data.get(key) not in (None, '')
+        }
+        value = ControlParameterResolver(context.data_source).resolve(
+            _DISCOUNT_THRESHOLD_CODE, dims)
+        if value in (None, ''):
+            return _DEFAULT_DISCOUNT_THRESHOLD
+        return float(value)
 
     def _create_approval_task(self, context) -> None:
         extra = getattr(context, 'extra', None) or {}

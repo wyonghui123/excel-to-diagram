@@ -1583,6 +1583,8 @@ seeds:
     - {code: quote_default_validity_days, name: 报价默认有效期天数}
     - {code: quote_allow_multiple_conversion, name: 报价允许多次转化}
     - {code: quote_conversion_qty_tolerance, name: 报价累计转化数量容差}
+    # [CPQ T6] 行折扣审批阈值（百分比；超过或存在改价行时提交转待审批）
+    - {code: sq_line_discount_threshold, name: 报价行折扣审批阈值}
   doc_flow: []
 
 ui_view_config:

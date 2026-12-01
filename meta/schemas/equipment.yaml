@@ -1019,6 +1019,33 @@ fields:
       fieldGroup: 投运与保修
       fieldGroupPosition: 30
 
+  # [CPQ T3 2026-12-02] 服务期（ABO / 订阅原语）：只落起止两个日期，不做暂停区间表
+  - id: service_start
+    name: 服务开始
+    type: date
+    db_column: service_start
+    nullable: true
+    description: 服务期开始日期（续约 / 订阅计费起点；与保修期并存不冲突）
+    semantics:
+      meaning: 服务期开始
+    ui:
+      widget: date
+      fieldGroup: 投运与保修
+      fieldGroupPosition: 40
+
+  - id: service_end
+    name: 服务结束
+    type: date
+    db_column: service_end
+    nullable: true
+    description: 服务期结束日期（须晚于 service_start）
+    semantics:
+      meaning: 服务期结束
+    ui:
+      widget: date
+      fieldGroup: 投运与保修
+      fieldGroupPosition: 50
+
   - id: retirement_date
     name: 退役日期
     type: date

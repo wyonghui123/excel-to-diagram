@@ -36,6 +36,7 @@ from meta.core.lookup_resolver import (
     lookup,
     RESOLUTION_PRECEDENCE,
 )
+from meta.core.lookup_sequence_validator import normalize_steps
 from meta.core.calc_procedure_executor import (
     CalculationError,
     execute,
@@ -468,7 +469,11 @@ class PricingService:
             lk_seq = self.get_sequence(sequence_code)
             if not lk_seq:
                 raise PricingError(f"查找序列不存在：{sequence_code}")
-            slots = _loads(lk_seq.get("steps"), [])
+            # [CPQ T4] steps 结构校验：坏步骤丢弃并告警，正常数据行为不变
+            slots, slot_errors, slot_warnings = normalize_steps(
+                lk_seq.get("steps"), source="lookup_sequence:%s" % sequence_code)
+            for message in slot_warnings + slot_errors:
+                logger.warning("[pricing] %s", message)
             if not slots:
                 raise PricingError(f"查找序列未定义槽位：{sequence_code}")
             # 【W2-C】主查表只装**价格类**候选：同表内的折扣/附加费记录

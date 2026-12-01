@@ -66,7 +66,15 @@ CREATE TABLE sales_quotation_lines (
     tax_amount REAL,
     gross_amount REAL,
     status TEXT,
-    updated_at TEXT
+    updated_at TEXT,
+    -- [CPQ T1/T2/T6] 行折扣与快照列（与服务/迁移同步）
+    discount_percent REAL,
+    discount_amount REAL,
+    is_price_override INTEGER DEFAULT 0,
+    configuration_id INTEGER,
+    config_snapshot TEXT,
+    config_snapshot_version TEXT,
+    price_snapshot TEXT
 );
 CREATE TABLE currencies (
     id INTEGER PRIMARY KEY,
