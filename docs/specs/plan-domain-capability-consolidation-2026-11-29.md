@@ -1328,6 +1328,7 @@ def transform(src: dict, mapping: dict, *, defaults=None, overrides=None,
 | 2026-12-01 | U-H4 CAP-35 子任务派生幂等 | `79272101`→`f58b1bd2` | test_child_task 15；工单执行桥接 16 / 工单服务 43 / 整改任务 6 全绿 | `latest`（审批含终态）与 `non_terminal`（整改五态排除）显式分离；报工 `task_events` 去重只加边界注释不迁移 |
 | 2026-12-01 | U-H5 CAP-36 状态投影扩面 | `0ccc5b2f`→`4f92225c` | test_quality_inspection_service 21；状态写入边界 3 / style guard 6 / 质量决策 / schema 契约 / 质检 API / 资产生命周期 / 工序状态投影全绿 | 批次质量投影内置 guard（只算不写）；计划状态改走 `apply_state`；`quality_status` 源写入与资产 `_transition` 属非投影写入，记录 deviation 不迁移 |
 | 2026-12-01 | U-H5 后续守卫（防漂移） | `1059ac37` | 状态写入边界 3 / style guard 9 / 任务派生守卫 2 全绿 | 状态写扫描 AST 化（补跨行盲区，补录 5 处存量）；父状态表清单化并与投影注册对齐；`apply_projection` 字面量名与 reducer 注册校验；新增派生任务入口守卫（4 文件存量只减不增） |
+| 2026-12-01 | U-H6 CAP-37 批次可用量 | 无生产代码改动（基线 `8e4ab247`） | test_batch_eligibility_ssot 8 / batch_selection 23 / wave_allocation 23 / stock_availability 5 全绿 | 三入口候选集一致性已由 S1/T02–T04 先行落地：`eligible_batches` 已具备 `filters/sort_spec/min_remaining_shelf_life_days/allow_blocked/limit/include_expired/include_zero_qty`；`batch_selection._candidate_rows` 已委托；wave 为「库位×批次」粒度（需 `location_id`、`first_received_date`、库位 class 可拣过滤与策略排序），在保持语义前提下无法改调批次级 API，其过滤已全部复用 `pickable_balance_predicate` + `quality_clause` + `expiry_clause` 共享纯函数，并由 SSOT 用例锁定；T05 的字面委托归 `spec-batch-domain-2026-12-01.md`（待批准）跟踪，不在本单元重复改造以避免与在途批次域会话冲突 |
 
 ---
 
