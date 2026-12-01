@@ -76,9 +76,9 @@ def test_ship_transfer_cross_org_ships_source_tree():
     hu_row = ds(conn).query(
         'SELECT status, location_id, shipped_at FROM handling_units WHERE id = ?',
         [hu['id']])[0]
-    assert hu_row['status'] == 'in_transit'
+    assert hu_row['status'] == 'shipped'
     assert hu_row['location_id'] is None
-    assert hu_row['shipped_at'] is None
+    assert hu_row['shipped_at'] is not None
     serial_row = ds(conn).query(
         'SELECT usage_status FROM serial_numbers WHERE id = ?', [serial_id])[0]
     assert serial_row['usage_status'] == 'shipped'

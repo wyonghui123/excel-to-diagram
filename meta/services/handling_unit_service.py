@@ -1767,11 +1767,11 @@ class HandlingUnitService:
                     logger.info('[handling_unit] 容器 %s 已发运/在途，跳过 %s 行',
                                 hu_no, len(rows))
                     continue
-                # FR-007：加固开启后跨组织只标记源容器 shipped，不再产生新 in_transit；
+                # FR-007 / Phase 3：跨组织只标记源容器 shipped，不再产生新 in_transit；
                 # 在途由库存域的在途库位承载（HU 不改写库存余额）。
                 self.ship_hu(hu['id'], None, doc,
                              line_ids=[row.get('id') for row in rows],
-                             in_transit=not _hardening_enabled())
+                             in_transit=False)
                 shipped += 1
         return {'transfer_order_id': transfer_order_id,
                 'moved': moved, 'shipped': shipped,
