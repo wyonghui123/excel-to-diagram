@@ -26,6 +26,12 @@ from meta.services.hu_exception_service import HuExceptionService
 logger = logging.getLogger(__name__)
 
 
+def _hardening_enabled() -> bool:
+    """HU 单一事实源加固开关（默认关，关闭时保留旧行为）。"""
+    from meta.core.feature_flags import is_enabled
+    return is_enabled('ENABLE_HU_SSOT_HARDENING')
+
+
 def _table_name(entity: str, fallback: str) -> str:
     """表名走元模型 SSOT；未声明时回退字面量。"""
     from meta.core.metadata_resolver import MetadataResolver
@@ -404,6 +410,24 @@ class HandlingUnitService:
                              doc_type=data.get('source_doc_type'),
                              doc_id=data.get('source_doc_id'),
                              remark=data.get('remark') or '建箱')
+            # FR-001 建箱原子性：带 parent 时必须同时写父箱嵌套行 + pack 事件，
+            # 避免产生「父箱看不到子箱」的壳箱（三者同事务）。
+            if _hardening_enabled() and not _blank(root_id):
+                existing = self.ds.query(
+                    'SELECT id FROM %s WHERE hu_id = ? AND content_type = ? '
+                    'AND child_hu_id = ?' % ITEM_TABLE,
+                    [parent_id, CONTENT_HU, hu_id])
+                if not existing:
+                    self.ds.execute(
+                        'INSERT INTO %s (hu_id, content_type, child_hu_id, qty, '
+                        'created_at) VALUES (?, ?, ?, 0, ?)' % ITEM_TABLE,
+                        [parent_id, CONTENT_HU, hu_id, now])
+                self._insert_txn(parent_id, TXN_PACK, now,
+                                 child_hu_id=hu_id, from_hu_id=hu_id,
+                                 to_hu_id=parent_id,
+                                 doc_type=data.get('source_doc_type'),
+                                 doc_id=data.get('source_doc_id'),
+                                 remark='建箱自动装箱')
         logger.info('[hu] created id=%s no=%s org=%s', hu_id, hu_no, org_id)
         return {'id': hu_id, 'hu_no': hu_no, 'org_id': org_id,
                 'status': STATUS_OPEN, 'root_hu_id': hu_id}
@@ -493,6 +517,13 @@ class HandlingUnitService:
             raise HandlingUnitError('父子关系不能成环',
                                     field_name='child_hu_id',
                                     rule='HU_PARENT_CYCLE')
+        # FR-002 单父硬约束：子容器已有其他父箱时拒绝（DB 唯一索引在 Phase 3 兜底）。
+        if _hardening_enabled():
+            current_parent = child.get('parent_hu_id')
+            if not _blank(current_parent) and int(current_parent) != int(hu['id']):
+                raise HandlingUnitError(
+                    '子容器已属于其他上层容器：%s' % current_parent,
+                    field_name='child_hu_id', rule='HU_CHILD_HAS_PARENT')
         existing = self.ds.query(
             'SELECT id FROM %s WHERE hu_id = ? AND child_hu_id = ?' % ITEM_TABLE,
             [hu['id'], child_id])
@@ -645,7 +676,9 @@ class HandlingUnitService:
             return {'hu': hu, 'location_id': hu.get('location_id'),
                     'blockers': blockers}
         rows = self._contents(hu['id'])
-        if not rows:
+        # FR-003：无任何 material / packaging / hu 行的容器（空箱 / 壳箱）直接判空。
+        has_content = any(row.get('content_type') in CONTENT_TYPES for row in rows)
+        if not rows or (_hardening_enabled() and not has_content):
             blockers.append({'rule': 'HU_CONTENT_EMPTY', 'field_name': 'status',
                              'message': '容器无内容，不能密封'})
             return {'hu': hu, 'location_id': hu.get('location_id'),
