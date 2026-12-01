@@ -62,6 +62,10 @@ DEFAULT_FLAGS = {
     # 默认 true：启用建箱原子性/单父/冲销补齐/停写 in_transit 等修复与 v423 唯一索引约束。
     # 回滚：ENABLE_HU_SSOT_HARDENING=false 恢复到旧行为。
     'ENABLE_HU_SSOT_HARDENING': True,
+    # [批次-序列-容器 2026-12-01] 三者一致性加固总开关（spec batch-serial-hu-alignment §6）。
+    # 默认 false：装箱/收货/发运保持现行为；验收后按 FR 顺序灰度切 true。
+    # 回滚：ENABLE_BATCH_SERIAL_HU_ALIGNMENT=false。
+    'ENABLE_BATCH_SERIAL_HU_ALIGNMENT': False,
 }
 
 

@@ -32,6 +32,42 @@ def _hardening_enabled() -> bool:
     return is_enabled('ENABLE_HU_SSOT_HARDENING')
 
 
+def _alignment_enabled() -> bool:
+    """批次-序列-容器一致性加固总开关（默认关，关闭时保持旧行为）。"""
+    from meta.core.feature_flags import is_enabled
+    return is_enabled('ENABLE_BATCH_SERIAL_HU_ALIGNMENT')
+
+
+#: 抛错码 → (队列码, 阶段, 参数)；唯一注册表（spec §13.3.2）。
+#: 队列码为 None 的码只能抛错，无 warn 语义。
+ALIGNMENT_CODES = {
+    'HU_BATCH_ORG_MISMATCH': (None, 'pack', 'hu.pack.batch_missing_mode'),
+    'HU_BATCH_ITEM_MISMATCH': (None, 'pack', 'hu.pack.batch_missing_mode'),
+    'HU_SERIAL_BATCH_MISMATCH': (None, 'pack', None),
+    'SERIAL_BATCH_UNRESOLVED': ('SERIAL_BATCH_UNRESOLVED', 'pack', None),
+    'HU_BATCH_NOT_FOUND': ('BATCH_UNRESOLVED', 'pack',
+                           'hu.pack.batch_missing_mode'),
+    'HU_MIXED_BATCH_FORBIDDEN': ('MIXED_BATCH', 'pack',
+                                 'hu.pack.mixed_batch_mode'),
+    'HU_PACK_CONTENT_INCOMPLETE': ('CONTENT_INCOMPLETE', 'pack',
+                                   'hu.pack.under_pack_mode'),
+    'HU_PACK_QTY_EXCEEDED': (None, 'pack', None),
+    'HU_SHIP_CONTENT_MISMATCH': ('SHIP_CONTENT_MISMATCH', 'ship',
+                                 'hu.ship.content_match_mode'),
+    'HU_SHIP_BATCH_MISMATCH': ('SHIP_CONTENT_MISMATCH', 'ship',
+                               'hu.ship.content_match_mode'),
+    'HU_SHIP_QTY_MISMATCH': ('SHIP_CONTENT_MISMATCH', 'ship',
+                             'hu.ship.content_match_mode'),
+    'HU_BATCH_QUALITY_BLOCKED': ('BATCH_QUALITY_BLOCKED', 'seal',
+                                 'hu.batch.quality_mode'),
+    'HU_BATCH_EXPIRED': ('BATCH_EXPIRED', 'ship', 'hu.batch.expiry_mode'),
+    'HU_BATCH_TERMINAL': ('BATCH_TERMINAL', 'seal', 'hu.batch.status_mode'),
+    'HU_SERIAL_QUALITY_BLOCKED': ('SERIAL_QUALITY_BLOCKED', 'seal',
+                                  'hu.serial.quality_mode'),
+    'HU_UOM_CONVERSION_MISSING': (None, 'ship', None),
+}
+
+
 def _table_name(entity: str, fallback: str) -> str:
     """表名走元模型 SSOT；未声明时回退字面量。"""
     from meta.core.metadata_resolver import MetadataResolver
@@ -187,6 +223,26 @@ def _as_float(value: Any) -> float:
         return 0.0
 
 
+#: 收货装箱可跳过（记 skipped_lines）的批次绑定错误（FR-001）。
+SKIPPABLE_BINDING_RULES = (
+    'HU_BATCH_NOT_FOUND', 'HU_BATCH_ORG_MISMATCH',
+    'HU_BATCH_ITEM_MISMATCH', 'HU_SERIAL_BATCH_MISMATCH')
+
+#: 批次终态：封箱/发运时只告警不拦截（FR-004 第三行）。
+BATCH_TERMINAL_STATUSES = ('closed',)
+
+
+def _contents_qty(contents: List[Dict[str, Any]]) -> float:
+    """内容行实装量：序列行按 1 计，其余读 qty。"""
+    total = 0.0
+    for item in contents or []:
+        if not _blank(item.get('serial_id')):
+            total += 1.0
+        else:
+            total += _as_float(item.get('qty'))
+    return total
+
+
 def _sscc_valid(hu_no: str) -> bool:
     """18 位纯数字时校验 GS1 mod-10 校验位；其他格式放行（H6）。"""
     if len(hu_no) != 18 or not hu_no.isdigit():
@@ -320,6 +376,347 @@ class HandlingUnitService:
         return svc
 
     # ------------------------------------------------------------------
+    # 批次-序列-容器一致性（spec batch-serial-hu-alignment）
+    # ------------------------------------------------------------------
+    def _param(self, code: str, default: Any, org_id: Any = None) -> Any:
+        """读控制参数；缺失 / 未登记时回退调用方给出的字面默认值。
+
+        hu.pack.* 等码尚未登记在 asset_rule_params，不能走 typed_default
+        （未登记码会抛 KeyError），默认值由调用方按 spec §6 传入。
+        """
+        from meta.core.parameter_reader import read_parameter
+        return read_parameter(self.ds, code, default, org_id=org_id)
+
+    def _enqueue_once(self, code: str, hu_id: Any = None,
+                      org_id: Any = None,
+                      payload: Optional[Dict[str, Any]] = None,
+                      error_message: Optional[str] = None) -> Optional[int]:
+        """按 ALIGNMENT_CODES 把「已放行但有问题」的事实写入异常队列。"""
+        queue_code, stage, _param_code = ALIGNMENT_CODES.get(
+            code, (None, None, None))
+        if not queue_code:
+            return None
+        body = dict(payload or {})
+        body.setdefault('raise_code', code)
+        try:
+            return HuExceptionService(self.ds).enqueue(
+                stage or 'pack', queue_code,
+                error_message=error_message, org_id=org_id, hu_id=hu_id,
+                payload=body)
+        except Exception:  # noqa: BLE001 - 入队失败不阻断主流程
+            logger.warning('[hu] alignment enqueue failed code=%s', code,
+                           exc_info=True)
+            return None
+
+    def count_exceptions(self, error_code: Optional[str] = None,
+                         status: str = 'pending') -> int:
+        """异常队列只读计数（FR-009.3）。"""
+        return HuExceptionService(self.ds).count(error_code=error_code,
+                                                 status=status)
+
+    def _validate_batch_binding(self, hu: Dict[str, Any],
+                                line: Dict[str, Any],
+                                serial: Optional[Dict[str, Any]] = None) -> Any:
+        """校验内容行批次与序列批次归属（INV-1 / INV-2），返回生效批次。"""
+        batch_id = line.get('batch_id')
+        serial_batch_id = (serial or {}).get('batch_id')
+        if not _blank(serial_batch_id) and not _blank(batch_id) \
+                and int(serial_batch_id) != int(batch_id):
+            raise HandlingUnitError('内容行批次与序列号批次不一致',
+                                    field_name='batch_id',
+                                    rule='HU_SERIAL_BATCH_MISMATCH')
+        if serial is not None and _blank(serial_batch_id) \
+                and not _blank(batch_id):
+            # Phase A 不回写序列主档：批次 owner 仍是 serial_numbers.batch_id。
+            self._enqueue_once('SERIAL_BATCH_UNRESOLVED', hu_id=hu['id'],
+                               org_id=hu.get('org_id'),
+                               payload={'serial_id': serial.get('id'),
+                                        'line_batch_id': batch_id})
+        effective = serial_batch_id or batch_id
+        if not _blank(effective):
+            batch = self._require_row(_batch_table(), effective, '批次',
+                                      'HU_BATCH_NOT_FOUND')
+            if int(batch['org_id']) != int(hu['org_id']):
+                raise HandlingUnitError('批次与容器不属于同一组织',
+                                        field_name='batch_id',
+                                        rule='HU_BATCH_ORG_MISMATCH')
+            item_id = (serial or {}).get('item_id') or line.get('item_id')
+            if not _blank(item_id) and int(batch['item_id']) != int(item_id):
+                raise HandlingUnitError('批次不属于该物料',
+                                        field_name='batch_id',
+                                        rule='HU_BATCH_ITEM_MISMATCH')
+        return effective
+
+    def _check_mixed_batch(self, hu: Dict[str, Any],
+                           lines: List[Dict[str, Any]]) -> None:
+        """混批预检（只读）：同一物料在箱内出现多个批次时按参数处理。"""
+        org_id = hu.get('org_id')
+        mode = str(self._param('hu.pack.mixed_batch_mode', 'allow',
+                               org_id=org_id) or 'allow').strip().lower()
+        if mode == 'allow':
+            return
+        existing = self.ds.query(
+            'SELECT item_id, batch_id FROM %s WHERE hu_id = ? '
+            'AND content_type = ? AND batch_id IS NOT NULL' % ITEM_TABLE,
+            [hu['id'], CONTENT_MATERIAL])
+        combos = {(row.get('item_id'), row.get('batch_id')) for row in existing}
+        for raw in lines or []:
+            line = dict(raw or {})
+            content_type = str(line.get('content_type') or '').strip()
+            if not content_type:
+                content_type = (CONTENT_HU
+                                if not _blank(line.get('child_hu_id'))
+                                else CONTENT_MATERIAL)
+            if content_type != CONTENT_MATERIAL:
+                continue
+            if _blank(line.get('item_id')) or _blank(line.get('batch_id')):
+                continue
+            combos.add((line.get('item_id'), line.get('batch_id')))
+        by_item: Dict[Any, set] = {}
+        for item_id, batch_id in combos:
+            by_item.setdefault(item_id, set()).add(batch_id)
+        mixed = {k: v for k, v in by_item.items() if len(v) > 1}
+        if not mixed:
+            return
+        if mode == 'block':
+            raise HandlingUnitError('同一容器内同一物料出现多个批次',
+                                    field_name='batch_id',
+                                    rule='HU_MIXED_BATCH_FORBIDDEN')
+        self._enqueue_once('HU_MIXED_BATCH_FORBIDDEN', hu_id=hu['id'],
+                           org_id=org_id,
+                           payload={'items': {str(k): sorted(
+                               str(b) for b in v)
+                               for k, v in mixed.items()}})
+
+    # ------------------------------------------------------------------
+    # 发运内容匹配（FR-003 / T8）
+    # ------------------------------------------------------------------
+    def _ship_line_context(self, line: Dict[str, Any],
+                           org_id: Any) -> Dict[str, Any]:
+        """单据行 → 校验上下文；批次优先取行字段，其次按 lot_no 解析。"""
+        batch_id = line.get('batch_id')
+        if _blank(batch_id) and not _blank(line.get('lot_no')):
+            rows = self.ds.query(
+                'SELECT id FROM %s WHERE item_id = ? AND org_id = ? '
+                'AND batch_no = ?' % _batch_table(),
+                [line.get('item_id'), org_id,
+                 str(line.get('lot_no')).strip()])
+            batch_id = rows[0]['id'] if rows else None
+        return {'line_id': line.get('id'), 'item_id': line.get('item_id'),
+                'batch_id': batch_id, 'qty': line.get('qty'),
+                'uom_id': line.get('uom_id')}
+
+    def _subtree_material(self, hu_id: Any) -> List[Dict[str, Any]]:
+        """子树叶子 material 行按 (item_id, batch_id) 聚合（FR-003）。"""
+        sql = (
+            'WITH RECURSIVE tree(id) AS ('
+            'SELECT ? UNION ALL '
+            'SELECT i.child_hu_id FROM %s i JOIN tree t ON i.hu_id = t.id '
+            "WHERE i.content_type = 'hu' AND i.child_hu_id IS NOT NULL) "
+            'SELECT i.item_id, i.batch_id, SUM(i.qty) AS qty FROM %s i '
+            'JOIN tree t ON i.hu_id = t.id '
+            "WHERE i.content_type = 'material' "
+            'GROUP BY i.item_id, i.batch_id'
+            % (ITEM_TABLE, ITEM_TABLE))
+        return self.ds.query(sql, [hu_id])
+
+    def _rows_by_id(self, table: str,
+                    ids: List[int]) -> Dict[int, Dict[str, Any]]:
+        ids = sorted({int(row_id) for row_id in ids if not _blank(row_id)})
+        if not ids:
+            return {}
+        placeholders = ','.join('?' * len(ids))
+        rows = self.ds.query(
+            'SELECT * FROM %s WHERE id IN (%s)' % (table, placeholders), ids)
+        return {int(row['id']): row for row in rows}
+
+    def _ship_tolerance(self, line_qty: Any, org_id: Any) -> float:
+        absolute = _as_float(self._param('hu.ship.qty_tolerance', 0,
+                                         org_id=org_id))
+        pct = _as_float(self._param('hu.ship.qty_tolerance_pct', 0,
+                                    org_id=org_id))
+        return max(absolute, _as_float(line_qty) * pct / 100.0)
+
+    def _ship_mismatch(self, code: str, hu: Dict[str, Any],
+                       context: Optional[Dict[str, Any]],
+                       content: List[Dict[str, Any]], message: str) -> None:
+        """内容不符：block 抛错；warn 入队 SHIP_CONTENT_MISMATCH 并继续。"""
+        payload = {
+            'hu_no': hu.get('hu_no'),
+            'line': None if context is None else {
+                key: context.get(key)
+                for key in ('line_id', 'item_id', 'batch_id', 'qty')},
+            'content': [{'item_id': row.get('item_id'),
+                         'batch_id': row.get('batch_id'),
+                         'qty': _as_float(row.get('qty'))} for row in content],
+            'reason': message,
+        }
+        mode = str(self._param('hu.ship.content_match_mode', 'block',
+                               org_id=hu.get('org_id')) or 'block')
+        if mode.strip().lower() != 'warn':
+            logger.warning('[hu] ship content gate blocked code=%s hu=%s',
+                           code, hu.get('hu_no'))
+            raise HandlingUnitError('%s（容器 %s）' % (message, hu.get('hu_no')),
+                                    field_name='hu_no', rule=code)
+        self._enqueue_once(code, hu_id=hu['id'], org_id=hu.get('org_id'),
+                           payload=payload, error_message=message)
+
+    def _validate_ship_content(
+            self, hu: Dict[str, Any],
+            contexts: Optional[List[Dict[str, Any]]]) -> None:
+        """容器内容与交货行比对：item / batch / qty / 行外物料（FR-003）。"""
+        if not _alignment_enabled():
+            return
+        lines = [ctx for ctx in (contexts or [])
+                 if not _blank(ctx.get('item_id'))]
+        if not lines:
+            return
+        content = self._subtree_material(hu['id'])
+        groups: Dict[Any, Dict[Any, float]] = {}
+        for row in content:
+            item_groups = groups.setdefault(row.get('item_id'), {})
+            batch_id = row.get('batch_id')
+            item_groups[batch_id] = (item_groups.get(batch_id, 0.0)
+                                     + _as_float(row.get('qty')))
+        expected: Dict[Any, Dict[str, Any]] = {}
+        for ctx in lines:
+            batch_id = ctx.get('batch_id')
+            key = (ctx.get('item_id'),
+                   None if _blank(batch_id) else batch_id)
+            slot = expected.setdefault(
+                key, {'qty': 0.0, 'has_qty': False, 'context': ctx})
+            if not _blank(ctx.get('qty')):
+                slot['qty'] += _as_float(ctx.get('qty'))
+                slot['has_qty'] = True
+        covered: Dict[Any, set] = {}
+        for (item_id, batch_id), slot in expected.items():
+            ctx = slot['context']
+            item_groups = groups.get(item_id) or {}
+            if not item_groups:
+                self._ship_mismatch('HU_SHIP_CONTENT_MISMATCH', hu, ctx,
+                                    content, '物料 %s 不在容器内' % item_id)
+                continue
+            if batch_id is not None:
+                if batch_id not in item_groups:
+                    self._ship_mismatch(
+                        'HU_SHIP_BATCH_MISMATCH', hu, ctx, content,
+                        '批次 %s 与容器内容不符（物料 %s）'
+                        % (batch_id, item_id))
+                    continue
+                packed_qty = item_groups[batch_id]
+                covered.setdefault(item_id, set()).add(batch_id)
+            else:
+                packed_qty = sum(item_groups.values())
+                covered[item_id] = set(item_groups)
+                self._enqueue_once(
+                    'HU_SHIP_BATCH_MISMATCH', hu_id=hu['id'],
+                    org_id=hu.get('org_id'),
+                    payload={'reason': 'BATCH_BASELINE_MISSING',
+                             'line_id': ctx.get('line_id'),
+                             'item_id': item_id})
+            if not slot['has_qty']:
+                continue
+            tolerance = self._ship_tolerance(slot['qty'], hu.get('org_id'))
+            if abs(packed_qty - slot['qty']) > tolerance:
+                self._ship_mismatch(
+                    'HU_SHIP_QTY_MISMATCH', hu, ctx, content,
+                    '数量不符（行 %s / 箱 %s）' % (slot['qty'], packed_qty))
+        uncovered = [
+            (item_id, batch_id) for item_id, item_groups in groups.items()
+            for batch_id, qty in item_groups.items()
+            if batch_id not in covered.get(item_id, set())
+            and _as_float(qty) > 0]
+        if uncovered:
+            self._ship_mismatch('HU_SHIP_CONTENT_MISMATCH', hu, None, content,
+                                '容器存在行外物料批次：%s' % uncovered)
+
+    # ------------------------------------------------------------------
+    # 质量与效期门槛（FR-004 / T9）
+    # ------------------------------------------------------------------
+    def _quality_outcome(self, code: str, field_name: str,
+                         payload: Dict[str, Any], org_id: Any, hu_id: Any,
+                         bypass: bool, mode: Optional[str], default: str,
+                         param: Optional[str], message: str) -> None:
+        """block 抛错；warn 入队；replay 降级为静默放行。"""
+        if bypass:
+            logger.info('[hu] quality gate replay bypass code=%s', code)
+            return
+        if mode is None:
+            mode = str(self._param(param, default, org_id=org_id)
+                       or default)
+        if mode.strip().lower() == 'block':
+            logger.warning('[hu] quality gate blocked code=%s payload=%s',
+                           code, payload)
+            raise HandlingUnitError(message, field_name=field_name, rule=code)
+        self._enqueue_once(code, hu_id=hu_id, org_id=org_id,
+                           payload=payload, error_message=message)
+
+    def _check_quality_gate(self, hu_ids: Any, stage: str,
+                            replay: bool = False) -> None:
+        """按阶段矩阵校验批次质量 / 效期 / 终态与序列质量（FR-004）。"""
+        if not _alignment_enabled():
+            return
+        roots = (hu_ids if isinstance(hu_ids, (list, tuple, set))
+                 else [hu_ids])
+        root_ids = [int(hu_id) for hu_id in roots if not _blank(hu_id)]
+        if not root_ids:
+            return
+        org_id = self._get_hu(root_ids[0]).get('org_id')
+        material: List[Dict[str, Any]] = []
+        serial_ids: List[int] = []
+        for root_id in root_ids:
+            material.extend(self._subtree_material(root_id))
+            serial_ids.extend(self._leaf_serial_ids(root_id))
+        batch_ids = [row.get('batch_id') for row in material
+                     if not _blank(row.get('batch_id'))]
+        batches = self._rows_by_id(_batch_table(), batch_ids)
+        serials = self._rows_by_id(_serial_table(), serial_ids)
+        bypass = replay and bool(self._param('hu.gate.replay_bypass', True,
+                                             org_id=org_id))
+        today = _now()[:10]
+        for batch_id in sorted(batches):
+            batch = batches[batch_id]
+            payload = {'stage': stage, 'batch_id': batch_id,
+                       'batch_no': batch.get('batch_no')}
+            quality = str(batch.get('quality_status') or '').strip().lower()
+            if quality == 'blocked':
+                self._quality_outcome(
+                    'HU_BATCH_QUALITY_BLOCKED', 'batch_id', payload, org_id,
+                    root_ids[0], bypass,
+                    'warn' if stage == 'pack' else None, 'block',
+                    'hu.batch.quality_mode',
+                    '批次 %s 已冻结' % batch.get('batch_no'))
+            expiry = str(batch.get('expiry_date') or '')[:10]
+            if expiry and expiry < today:
+                self._quality_outcome(
+                    'HU_BATCH_EXPIRED', 'batch_id', dict(payload, expiry=expiry),
+                    org_id, root_ids[0], bypass,
+                    'block' if stage == 'ship' else None, 'warn',
+                    'hu.batch.expiry_mode',
+                    '批次 %s 已过期（%s）' % (batch.get('batch_no'), expiry))
+            status = str(batch.get('status') or '').strip().lower()
+            if status in BATCH_TERMINAL_STATUSES and stage != 'pack':
+                self._quality_outcome(
+                    'HU_BATCH_TERMINAL', 'batch_id',
+                    dict(payload, status=status), org_id, root_ids[0],
+                    bypass, 'warn', 'warn', 'hu.batch.status_mode',
+                    '批次 %s 已关闭' % batch.get('batch_no'))
+        for serial_id in sorted(serials):
+            serial = serials[serial_id]
+            quality = str(serial.get('quality_status') or '').strip().lower()
+            if quality and quality != 'unrestricted':
+                payload = {'stage': stage, 'serial_id': serial_id,
+                           'serial_no': serial.get('serial_no'),
+                           'quality_status': quality}
+                self._quality_outcome(
+                    'HU_SERIAL_QUALITY_BLOCKED', 'serial_id', payload, org_id,
+                    root_ids[0], bypass,
+                    'warn' if stage == 'pack' else None, 'block',
+                    'hu.serial.quality_mode',
+                    '序列号 %s 质量状态为 %s'
+                    % (serial.get('serial_no'), quality))
+
+    # ------------------------------------------------------------------
     # 建箱
     # ------------------------------------------------------------------
     def create_hu(self, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -430,6 +827,8 @@ class HandlingUnitService:
                                     % hu.get('status'), field_name='status',
                                     rule='HU_STATUS_INVALID')
         doc = dict(doc or {})
+        if _alignment_enabled():
+            self._check_mixed_batch(hu, lines)
         packed = 0
         location = hu.get('location_id')
         with self.ds.transaction():
@@ -450,6 +849,9 @@ class HandlingUnitService:
                 self.ds.execute(
                     'UPDATE %s SET location_id = ?, updated_at = ? WHERE id = ?'
                     % _hu_table(), [location, _now(), hu['id']])
+            # FR-004：pack 阶段质量/效期只告警，入队放在主写入之后。
+            if _alignment_enabled():
+                self._check_quality_gate(hu['id'], 'pack')
         logger.info('[hu] pack id=%s lines=%s', hu['id'], packed)
         return {'hu_id': hu['id'], 'packed': packed,
                 'location_id': location}
@@ -586,13 +988,17 @@ class HandlingUnitService:
             serial_batch_id = serial.get('batch_id')
             qty = 1.0
         else:
+            serial = None
             serial_id = None
             item_id = line.get('item_id')
             qty = _as_float(line.get('qty'))
             if qty <= 0:
                 qty = 1.0
 
-        batch_id = line.get('batch_id') or serial_batch_id
+        if _alignment_enabled():
+            batch_id = self._validate_batch_binding(hu, line, serial)
+        else:
+            batch_id = line.get('batch_id') or serial_batch_id
         self.ds.execute(
             'INSERT INTO %s (hu_id, content_type, item_id, batch_id, serial_id, '
             ' qty, uom_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
@@ -700,7 +1106,8 @@ class HandlingUnitService:
         return {'hu': hu, 'location_id': location, 'blockers': blockers}
 
     def seal(self, hu_id: Any,
-             doc: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+             doc: Optional[Dict[str, Any]] = None,
+             replay: bool = False) -> Dict[str, Any]:
         check = self.seal_check(hu_id)
         if check['blockers']:
             first = check['blockers'][0]
@@ -709,6 +1116,8 @@ class HandlingUnitService:
                                     rule=first['rule'])
         hu = check['hu']
         location = check['location_id']
+        # FR-004：封箱前校验批次/序列质量，失败时状态与事件均不变。
+        self._check_quality_gate(hu['id'], 'seal', replay=replay)
         now = _now()
         with self.ds.transaction():
             try:
@@ -1017,7 +1426,9 @@ class HandlingUnitService:
     def ship_hu(self, hu_id: Any, shipment_id: Any = None,
                 doc: Optional[Dict[str, Any]] = None,
                 line_ids: Optional[List[Any]] = None,
-                in_transit: bool = False) -> Dict[str, Any]:
+                in_transit: bool = False,
+                line_contexts: Optional[List[Dict[str, Any]]] = None,
+                replay: bool = False) -> Dict[str, Any]:
         hu = self._get_hu(hu_id)
         if hu.get('status') != STATUS_SEALED:
             raise HandlingUnitError('仅已密封的容器可整箱发运，当前 %s'
@@ -1027,6 +1438,10 @@ class HandlingUnitService:
             raise HandlingUnitError('容器无库位，不能发运',
                                     field_name='location_id',
                                     rule='HU_SHIP_STATUS_INVALID')
+        # FR-003 / FR-004：写主事件与关系前完成质量与内容 gate。
+        if _alignment_enabled():
+            self._check_quality_gate(hu['id'], 'ship', replay=replay)
+            self._validate_ship_content(hu, line_contexts)
         doc = dict(doc or {})
         doc_type = doc.get('doc_type') or (DOC_SHIPMENT if not _blank(shipment_id) else None)
         doc_id = doc.get('doc_id') if not _blank(doc.get('doc_id')) else shipment_id
@@ -1536,6 +1951,76 @@ class HandlingUnitService:
     # ------------------------------------------------------------------
     # 单据接线（§11.5）：门控调用，表缺失时 no-op
     # ------------------------------------------------------------------
+    def _hu_content_qty(self, hu_id: Any, item_id: Any) -> float:
+        """子树内该物料实装量合计（序列行按 1 计，取叶子 material 行）。"""
+        sql = (
+            'WITH RECURSIVE tree(id) AS ('
+            'SELECT ? UNION ALL '
+            'SELECT i.child_hu_id FROM %s i JOIN tree t ON i.hu_id = t.id '
+            "WHERE i.content_type = 'hu' AND i.child_hu_id IS NOT NULL) "
+            'SELECT COALESCE(SUM(i.qty), 0) AS qty FROM %s i '
+            'JOIN tree t ON i.hu_id = t.id '
+            "WHERE i.content_type = 'material' AND i.item_id = ?"
+            % (ITEM_TABLE, ITEM_TABLE))
+        rows = self.ds.query(sql, [hu_id, item_id])
+        return _as_float(rows[0].get('qty')) if rows else 0.0
+
+    def _assert_packed_qty(self, hu_id: Any, org_id: Any,
+                           line: Dict[str, Any], real_qty: Any,
+                           line_qty: Any) -> None:
+        """实装量与单据行数量差异处理（FR-002.4）。"""
+        diff = _as_float(real_qty) - _as_float(line_qty)
+        if abs(diff) <= 1e-9:
+            return
+        mode = str(self._param('hu.pack.under_pack_mode', 'warn',
+                               org_id=org_id) or 'warn').strip().lower()
+        if mode == 'block':
+            raise HandlingUnitError(
+                '实装量与单据行数量不一致（实装 %s / 行 %s）'
+                % (real_qty, line_qty), field_name='qty',
+                rule='HU_PACK_CONTENT_INCOMPLETE')
+        self._enqueue_once('HU_PACK_CONTENT_INCOMPLETE', hu_id=hu_id,
+                           org_id=org_id,
+                           payload={'doc_type': DOC_RECEIPT,
+                                    'doc_id': line.get('receipt_id'),
+                                    'line_id': line.get('id'),
+                                    'packed_qty': _as_float(real_qty),
+                                    'line_qty': _as_float(line_qty),
+                                    'diff': diff})
+
+    def _write_receipt_link(self, receipt_id: Any, line: Dict[str, Any],
+                            hu_id: Any, line_qty: Any, org_id: Any,
+                            contents: Optional[List[Dict[str, Any]]] = None
+                            ) -> None:
+        """收货写 link：加固开启时 qty=实装量，并校验与净收量的差异。"""
+        if not _alignment_enabled():
+            self._write_link(DOC_RECEIPT, receipt_id, line.get('id'), hu_id,
+                             DIRECTION_IN, LINK_TYPE_PACKED, qty=line_qty,
+                             org_id=org_id)
+            return
+        if contents is not None:
+            real_qty = _contents_qty(contents)
+        else:
+            real_qty = self._hu_content_qty(hu_id, line.get('item_id'))
+        self._assert_packed_qty(hu_id, org_id, line, real_qty, line_qty)
+        links_ready = document_links_ready(self.ds)
+        existing: List[Dict[str, Any]] = []
+        if links_ready:
+            existing = self.ds.query(
+                'SELECT id FROM %s WHERE doc_type = ? AND doc_id = ? '
+                'AND COALESCE(line_id, 0) = ? AND direction = ? LIMIT 1'
+                % DOC_HU_LINK_TABLE,
+                [DOC_RECEIPT, receipt_id, line.get('id') or 0, DIRECTION_IN])
+        if links_ready and not existing:
+            # 首次分配统一走 pack_line：超分配校验与拣选侧同源（FR-002.2）。
+            self.pack_line(DOC_RECEIPT, receipt_id, line.get('id'), hu_id,
+                           qty=real_qty, direction=DIRECTION_IN,
+                           org_id=org_id, line_qty=line_qty)
+        else:
+            self._write_link(DOC_RECEIPT, receipt_id, line.get('id'), hu_id,
+                             DIRECTION_IN, LINK_TYPE_PACKED, qty=real_qty,
+                             org_id=org_id)
+
     def pack_receipt(self, receipt_id: Any) -> Dict[str, Any]:
         """收货 / 完工过账后按行 hu_no 建箱并装箱；完工只装成品行。"""
         if not hu_schema_ready(self.ds):
@@ -1548,14 +2033,26 @@ class HandlingUnitService:
             'SELECT * FROM %s WHERE receipt_id = ? AND status <> ?'
             % _receipt_line_table(), [receipt_id, 'cancelled'])
         packed = 0
+        skipped_lines: List[Dict[str, Any]] = []
         seal_candidates: List[int] = []
         for line in lines:
             hu_no = str(line.get('hu_no') or '').strip()
             if not hu_no:
                 continue
-            contents = self._receipt_contents(line, org_id)
+            try:
+                contents = self._receipt_contents(line, org_id)
+            except HandlingUnitError as error:
+                if _alignment_enabled() and error.rule in SKIPPABLE_BINDING_RULES:
+                    skipped_lines.append({'line_id': line.get('id'),
+                                          'reason': error.rule,
+                                          'hu_no': hu_no})
+                    continue
+                raise
             # §11.5：仅当装箱数量 = 行净收数量；不满足则本行不装箱
             if not contents:
+                skipped_lines.append({'line_id': line.get('id'),
+                                      'reason': 'CONTENT_INCOMPLETE',
+                                      'hu_no': hu_no})
                 continue
             line_qty = _as_float(line.get('qty_received')) \
                 - _as_float(line.get('qty_rejected'))
@@ -1568,12 +2065,14 @@ class HandlingUnitService:
                     self.move(hu['id'], target_location,
                               {'doc_type': DOC_RECEIPT, 'doc_id': receipt_id,
                                'line_id': line.get('id')}, allow_sealed=True)
-                self._write_link(DOC_RECEIPT, receipt_id, line.get('id'), hu['id'],
-                                 DIRECTION_IN, LINK_TYPE_PACKED, qty=line_qty,
-                                 org_id=org_id)
+                self._write_receipt_link(receipt_id, line, hu['id'],
+                                         line_qty, org_id)
                 packed += 1
                 continue
             if hu is not None and hu.get('status') != STATUS_OPEN:
+                skipped_lines.append({'line_id': line.get('id'),
+                                      'reason': 'HU_STATUS_INVALID',
+                                      'hu_no': hu_no})
                 continue
             if hu is None:
                 # 跨组织调拨：源组织同号容器已发运 → 复制整棵子树到目标组织
@@ -1587,9 +2086,8 @@ class HandlingUnitService:
                          'line_id': line.get('id')})
                     if source.get('status') == STATUS_IN_TRANSIT:
                         self._complete_transit(source, receipt_id, line.get('id'))
-                    self._write_link(DOC_RECEIPT, receipt_id, line.get('id'),
-                                     target_id, DIRECTION_IN, LINK_TYPE_PACKED,
-                                     qty=line_qty, org_id=org_id)
+                    self._write_receipt_link(receipt_id, line, target_id,
+                                             line_qty, org_id)
                     packed += 1
                     continue
                 hu = self.create_hu({
@@ -1600,20 +2098,28 @@ class HandlingUnitService:
                     'source_doc_type': DOC_RECEIPT,
                     'source_doc_id': receipt_id,
                 })
-            self.pack(hu['id'], contents,
-                      {'doc_type': DOC_RECEIPT, 'doc_id': receipt_id,
-                       'line_id': line.get('id')})
+            try:
+                self.pack(hu['id'], contents,
+                          {'doc_type': DOC_RECEIPT, 'doc_id': receipt_id,
+                           'line_id': line.get('id')})
+            except HandlingUnitError as error:
+                if _alignment_enabled() and error.rule in SKIPPABLE_BINDING_RULES:
+                    skipped_lines.append({'line_id': line.get('id'),
+                                          'reason': error.rule,
+                                          'hu_no': hu_no})
+                    continue
+                raise
             seal_candidates.append(int(hu['id']))
-            self._write_link(DOC_RECEIPT, receipt_id, line.get('id'), hu['id'],
-                             DIRECTION_IN, LINK_TYPE_PACKED, qty=line_qty,
-                             org_id=org_id)
+            self._write_receipt_link(receipt_id, line, hu['id'], line_qty,
+                                     org_id, contents=contents)
             packed += 1
         # §11.15 缺口 #5：收货装箱完成后封箱（同箱多行的行全部装完再封）
         for hu_id in seal_candidates:
             if self._get_hu(hu_id).get('status') == STATUS_OPEN:
                 # 封箱是收货装箱的组成动作：携带单据关联，供红冲按单据回退。
                 self.seal(hu_id, {'doc_type': DOC_RECEIPT, 'doc_id': receipt_id})
-        return {'receipt_id': receipt_id, 'packed': packed}
+        return {'receipt_id': receipt_id, 'packed': packed,
+                'skipped_lines': skipped_lines}
 
     def _complete_transit(self, source: Dict[str, Any], receipt_id: Any,
                           line_id: Any) -> int:
@@ -1667,7 +2173,22 @@ class HandlingUnitService:
         rows = self.ds.query(
             'SELECT id FROM %s WHERE item_id = ? AND org_id = ? AND batch_no = ?'
             % _batch_table(), [item_id, org_id, str(lot_no).strip()])
-        return rows[0]['id'] if rows else None
+        if rows:
+            return rows[0]['id']
+        if not _alignment_enabled():
+            return None
+        # 开关打开后不再静默：block 抛错、warn 入队并留空（不自动建批次）。
+        mode = str(self._param('hu.pack.batch_missing_mode', 'block',
+                               org_id=org_id) or 'block').strip().lower()
+        if mode == 'warn':
+            self._enqueue_once('HU_BATCH_NOT_FOUND', org_id=org_id,
+                               payload={'item_id': item_id,
+                                        'lot_no': str(lot_no).strip()},
+                               error_message='批次未建档：%s' % lot_no)
+            return None
+        raise HandlingUnitError('批次未建档：%s' % lot_no,
+                                field_name='batch_id',
+                                rule='HU_BATCH_NOT_FOUND')
 
     def ship_shipment(self, shipment_id: Any) -> Dict[str, Any]:
         """发运确认后按行 hu_no 整箱发运（级联成员号）。
@@ -1704,7 +2225,9 @@ class HandlingUnitService:
             self.ship_hu(hu['id'], shipment_id,
                          {'doc_type': DOC_SHIPMENT, 'doc_id': shipment_id,
                           'line_id': primary.get('id')},
-                         line_ids=[row.get('id') for row in rows])
+                         line_ids=[row.get('id') for row in rows],
+                         line_contexts=[self._ship_line_context(
+                             row, hu.get('org_id')) for row in rows])
             shipped += 1
         return {'shipment_id': shipment_id, 'shipped': shipped,
                 'skipped_lines': skipped_lines}
@@ -1748,6 +2271,10 @@ class HandlingUnitService:
                 if _blank(to_location):
                     skipped_lines += len(rows)
                     continue
+                # FR-003：同组织移库前同样校验容器内容与调拨行。
+                self._validate_ship_content(
+                    hu, [self._ship_line_context(row, from_org)
+                         for row in rows])
                 if hu.get('location_id') != to_location:
                     # 同组织整箱移库：密封容器随箱移动（系统驱动，放行 sealed）。
                     self.move(hu['id'], to_location, doc, allow_sealed=True)
@@ -1765,7 +2292,9 @@ class HandlingUnitService:
                 # 在途由库存域的在途库位承载（HU 不改写库存余额）。
                 self.ship_hu(hu['id'], None, doc,
                              line_ids=[row.get('id') for row in rows],
-                             in_transit=False)
+                             in_transit=False,
+                             line_contexts=[self._ship_line_context(
+                                 row, from_org) for row in rows])
                 shipped += 1
         return {'transfer_order_id': transfer_order_id,
                 'moved': moved, 'shipped': shipped,
@@ -1790,11 +2319,13 @@ class HandlingUnitService:
 
     def pack_line(self, doc_type: str, doc_id: Any, line_id: Any, hu_id: Any,
                   qty: Any = None, direction: Optional[str] = None,
-                  org_id: Any = None, tentative: int = 0) -> Dict[str, Any]:
+                  org_id: Any = None, tentative: int = 0,
+                  line_qty: Any = None) -> Dict[str, Any]:
         """把单据行的一个数量段装进指定容器（一行多箱的写入口）。
 
         qty 为空仅在「该行第一次装箱」时允许（视为整行全量）；同一行出现第二个
         容器时必须显式 qty，且 SUM(qty) 不得超过行数量。
+        line_qty 用于行数量口径与 line.qty 不同的单据（收货行写净收量）。
         """
         line_tables = {
             DOC_RECEIPT: _receipt_line_table(),
@@ -1812,7 +2343,8 @@ class HandlingUnitService:
         self._require_row(_hu_table(), hu_id, '包装容器', 'HU_NOT_FOUND')
         line = self._require_row(line_tables[doc_type], line_id, '单据行',
                                  'HU_LINE_NOT_FOUND')
-        total = _as_float(line.get('qty'))
+        total = _as_float(line_qty if line_qty is not None
+                          else line.get('qty'))
         allocated_rows = self.ds.query(
             'SELECT qty FROM %s WHERE doc_type = ? AND COALESCE(line_id, 0) = ? '
             'AND direction = ?' % DOC_HU_LINK_TABLE,

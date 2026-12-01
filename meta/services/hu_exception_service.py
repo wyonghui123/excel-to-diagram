@@ -77,6 +77,22 @@ class HuExceptionService:
     # ------------------------------------------------------------------
     # 读取
     # ------------------------------------------------------------------
+    def count(self, error_code: Optional[str] = None,
+              status: str = 'pending') -> int:
+        """只读计数（FR-009）：巡检与告警只用一条 SQL，不加载明细。"""
+        if not self._table_exists():
+            return 0
+        sql = 'SELECT COUNT(*) AS total FROM hu_exceptions WHERE 1 = 1'
+        params: List[Any] = []
+        if status:
+            sql += ' AND status = ?'
+            params.append(status)
+        if error_code:
+            sql += ' AND error_code = ?'
+            params.append(error_code)
+        rows = self.ds.query(sql, params)
+        return int(rows[0]['total']) if rows else 0
+
     def list(self, status: Optional[str] = None,
              error_code: Optional[str] = None,
              limit: int = 100) -> List[Dict[str, Any]]:
