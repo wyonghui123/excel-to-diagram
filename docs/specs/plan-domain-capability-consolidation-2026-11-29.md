@@ -1327,6 +1327,7 @@ def transform(src: dict, mapping: dict, *, defaults=None, overrides=None,
 | 2026-12-01 | U-H3 CAP-34 合同守卫基类 | `341fcb7c`→`0d864ab3` | 销售合同守卫 39 / 采购合同守卫 54 全绿（3 步每步复跑） | 仅上移 6 个确定同构方法；金额型 measure 折算等非同构部分留子类；错误类 / 错误码 / 消息逐字不变 |
 | 2026-12-01 | U-H4 CAP-35 子任务派生幂等 | `79272101`→`f58b1bd2` | test_child_task 15；工单执行桥接 16 / 工单服务 43 / 整改任务 6 全绿 | `latest`（审批含终态）与 `non_terminal`（整改五态排除）显式分离；报工 `task_events` 去重只加边界注释不迁移 |
 | 2026-12-01 | U-H5 CAP-36 状态投影扩面 | `0ccc5b2f`→`4f92225c` | test_quality_inspection_service 21；状态写入边界 3 / style guard 6 / 质量决策 / schema 契约 / 质检 API / 资产生命周期 / 工序状态投影全绿 | 批次质量投影内置 guard（只算不写）；计划状态改走 `apply_state`；`quality_status` 源写入与资产 `_transition` 属非投影写入，记录 deviation 不迁移 |
+| 2026-12-01 | U-H5 后续守卫（防漂移） | `1059ac37` | 状态写入边界 3 / style guard 9 / 任务派生守卫 2 全绿 | 状态写扫描 AST 化（补跨行盲区，补录 5 处存量）；父状态表清单化并与投影注册对齐；`apply_projection` 字面量名与 reducer 注册校验；新增派生任务入口守卫（4 文件存量只减不增） |
 
 ---
 
@@ -1562,6 +1563,21 @@ DoD：`test_child_task` 15 passed；`test_work_order_execution_bridge` 16 / `tes
 DoD：`test_quality_inspection_service` 21 passed（新增 guard 与计划生命周期用例）；`test_status_write_boundary` 3 / `test_service_style_guard` 6 / `test_quality_decision` / `test_quality_schema_contract` / `test_quality_inspection_api` / `test_asset_lifecycle_service` / 工序状态投影用例全绿。
 
 提交：`0ccc5b2f`（内核）→ `4f92225c`（调用点迁移 + 白名单收紧）。
+
+---
+
+### 20.13 U-H5 后续守卫：泛化能力的防漂移机械化
+
+U-H5 分析结论是「两次通用化可采纳，但『后续 Agent 不漂移』此前不是系统保证」。本节把三个缺口固化为测试守卫（无生产代码改动）：
+
+1. **跨行裸写**：`test_status_write_boundary._scan` 从逐行正则改为 AST 字符串常量扫描（单条 SQL 内允许跨行，`;` 截止）。AST 化后暴露 5 处此前因隐式字符串拼接换行而漏检的存量，已按原值补录基线并注明（非新增写入口）；存量计数只减不增。
+2. **父状态表清单化**：`test_service_style_guard._PARENT_STATUS_TABLES = ('work_order_operations', 'batches')` 替代正则内硬编码，新增 `test_parent_status_tables_cover_all_projections` 断言「所有已注册投影的 `parent_table` 都在清单内」——新增父表未登记即失败。
+3. **投影注册自洽**：新增 `test_projection_reducers_are_registered`（投影引用的 reducer 必须已注册）与 `test_apply_projection_literal_names_are_registered`（服务层字面量投影名必须已注册，封堵拼错后静默返回 `{}` 的假成功）。
+4. **派生任务入口**：新增 `meta/tests/architecture/test_task_derivation_guard.py`，AST 扫描 `meta/services` 三类违规——字面量 `INSERT INTO tasks`、`ds.insert('tasks', ...)`、字面量 SQL 同时含 `origin_key` 与 `FROM/INSERT`（自行按业务键判重）；存量豁免 `approval_task_service` / `wave_allocation_service` / `work_execution_service` / `transport_execution_service`，按「文件 → 违规类别」只减不增，新增文件默认 0。附检测器自检用例。
+
+DoD：`test_status_write_boundary` 3 passed；`test_service_style_guard` 9 passed；`test_task_derivation_guard` 2 passed。
+
+提交：`1059ac37`（三个守卫文件）。
 
 ---
 
