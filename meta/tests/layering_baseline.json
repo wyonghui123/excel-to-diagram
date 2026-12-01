@@ -22,6 +22,243 @@
     "customer_invoice": 4,
     "customer_invoices": 2
   },
+  "layers": {
+    "order": [
+      "L5",
+      "L4",
+      "L3",
+      "L1",
+      "L2",
+      "L0"
+    ],
+    "definitions": {
+      "L0": {
+        "name": "技术平台",
+        "owner_paths": [
+          "meta/core",
+          "meta/api",
+          "meta/tools",
+          "src/components",
+          "src/composables"
+        ],
+        "module_patterns": [
+          "^permission",
+          "^auth_",
+          "^user_",
+          "^token_",
+          "^menu_",
+          "^integration_",
+          "^webhook",
+          "^websocket",
+          "^i18n_",
+          "^audit_",
+          "^document_number",
+          "^document_profile",
+          "^enum_",
+          "^control_parameter",
+          "^config_",
+          "^filter_service",
+          "^query_",
+          "^list_service",
+          "^view_config",
+          "^import_export",
+          "^import_staging",
+          "^async_import",
+          "^excel_",
+          "^print_",
+          "^structured_logger",
+          "^cache_monitor",
+          "^rate_limiter",
+          "^subflow_"
+        ],
+        "may_import": [
+          "L0"
+        ]
+      },
+      "L1": {
+        "name": "业务平台",
+        "owner_paths": [
+          "org_*",
+          "party_scope_service",
+          "project*",
+          "approval*",
+          "message*",
+          "notification*",
+          "case_*",
+          "change_*",
+          "rule_*"
+        ],
+        "module_patterns": [
+          "^org_(service|function|scope|admin_scope|context|party_mirror)",
+          "^party_scope_service",
+          "^project_",
+          "^approval_",
+          "^document_approval",
+          "^message",
+          "^notification",
+          "^event_",
+          "^change_",
+          "^case_",
+          "^automation_task",
+          "^rule_",
+          "^employee_service"
+        ],
+        "may_import": [
+          "L0",
+          "L1"
+        ]
+      },
+      "L2": {
+        "name": "主数据",
+        "owner_paths": [
+          "party*",
+          "item*",
+          "work_definition*",
+          "location*",
+          "uom*",
+          "hu_*",
+          "batch_*",
+          "serial_*",
+          "attribute_*",
+          "master_data_merge*"
+        ],
+        "module_patterns": [
+          "^party_",
+          "^customer_account",
+          "^vendor_account",
+          "^item_structure",
+          "^variant_item",
+          "^work_definition",
+          "^process_instruction",
+          "^uom_",
+          "^batch_",
+          "^serial_number",
+          "^handling_unit",
+          "^hu_",
+          "^location",
+          "^tax_guard",
+          "^address_derive",
+          "^attribute_",
+          "^master_data_merge"
+        ],
+        "may_import": [
+          "L0",
+          "L1",
+          "L2"
+        ]
+      },
+      "L3": {
+        "name": "作业执行",
+        "owner_paths": [
+          "work_execution*",
+          "work_order*",
+          "task_*",
+          "production_*",
+          "asset_task*",
+          "equipment_*",
+          "device_*"
+        ],
+        "module_patterns": [
+          "^work_execution",
+          "^work_order",
+          "^task_group",
+          "^task_dependency",
+          "^task_participation",
+          "^task_stage",
+          "^production_reporting",
+          "^asset_task",
+          "^equipment_",
+          "^device_",
+          "^labor_service",
+          "^bo_pick_service"
+        ],
+        "may_import": [
+          "L0",
+          "L1",
+          "L2",
+          "L3",
+          "L5"
+        ]
+      },
+      "L4": {
+        "name": "商务履约",
+        "owner_paths": [
+          "sales_*",
+          "purchase_*",
+          "inventory_*",
+          "shipment*",
+          "receipt*",
+          "transfer_*",
+          "delivery_*",
+          "fulfillment_*",
+          "subcontract_*",
+          "*_invoice*",
+          "consignment_*",
+          "transport_*"
+        ],
+        "module_patterns": [
+          "^sales_",
+          "^purchase_",
+          "^supplier_",
+          "^inventory_",
+          "^shipment",
+          "^receipt",
+          "^transfer_",
+          "^delivery_",
+          "^fulfillment_",
+          "^subcontract_",
+          "^customer_invoice",
+          "^vendor_invoice",
+          "^consignment_",
+          "^customer_consignment_",
+          "^transport_",
+          "^grir_",
+          "^billing_plan",
+          "^payment_term",
+          "^requisition_",
+          "^sourcing_",
+          "^allocation_",
+          "^stock_",
+          "^wave_",
+          "^demand_",
+          "pricing"
+        ],
+        "may_import": [
+          "L0",
+          "L1",
+          "L2",
+          "L4",
+          "L5"
+        ]
+      },
+      "L5": {
+        "name": "横切",
+        "owner_paths": [
+          "pricing_service",
+          "pricing_determination_service",
+          "quality_*"
+        ],
+        "module_patterns": [
+          "^pricing_service$",
+          "^pricing_determination_service$",
+          "^quality_"
+        ],
+        "may_import": [
+          "L0",
+          "L1",
+          "L2",
+          "L5"
+        ]
+      }
+    },
+    "cross_layer_exceptions": {
+      "L3->L4": [
+        "inventory_posting_service"
+      ]
+    }
+  },
+  "layer_violations": {},
+  "write_boundary_violations": {},
   "updated_at": "auto",
-  "note": "只降不升：测试在实测值更小时自动写回基线，绝不自动放宽。"
+  "note": "只降不升：测试在实测值更小时自动写回基线，绝不自动放宽。layers 段为层归属唯一声明；未命中 module_patterns 的模块暂不参与方向断言（增量扩展）。"
 }

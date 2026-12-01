@@ -6,6 +6,12 @@
   2. meta/core 不得新增对业务域服务的依赖（现有 6 个冻结）；
   3. meta/core 内业务对象字面量只减不增（防通用层被业务污染）。
 
+依据 docs/specs/spec-platform-layering-execution-kernel-2026-12-01.md FR-001：
+  4. L0–L5 六层依赖方向（上层可依赖下层，下层不得 import 上层）；
+     L3→L4 仅允许唯一过账端口 inventory_posting_service；
+  5. L2–L4 业务服务不得手写 `org_id IN`（组织过滤统一由拦截器 +
+     BO `org_scope` 声明注入；权限/组织域内部实现不计入）。
+
 棘轮语义与 ArchUnit FreezingArchRule 一致：实测值小于基线时自动收缩，
 绝不自动放宽。基线文件：meta/tests/layering_baseline.json。
 """
@@ -19,6 +25,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 CORE_DIR = Path(__file__).resolve().parents[1] / 'core'
+SERVICES_DIR = Path(__file__).resolve().parents[1] / 'services'
 BASELINE_PATH = Path(__file__).resolve().parent / 'layering_baseline.json'
 
 IMPORT_RE = re.compile(r'^\s*(?:from|import)\s+meta\.services')
@@ -138,3 +145,172 @@ def test_object_literals_ratchet():
         '通用层不应出现具体业务对象名。'.format(grown))
     if counters != limit:
         _shrink('object_literals', counters)
+
+
+# ---------------------------------------------------------------------------
+# FR-001 六层依赖方向
+# ---------------------------------------------------------------------------
+def _match_layer(rel, layers):
+    """按 layers.order 的先后与 module_patterns 判定模块所属层；未命中返回 None。"""
+    for code in layers['order']:
+        for pattern in layers['definitions'][code]['module_patterns']:
+            if re.search(pattern, rel):
+                return code
+    return None
+
+
+def _module_name(path):
+    rel = path.relative_to(SERVICES_DIR.parent).with_suffix('')
+    parts = list(rel.parts)
+    if parts[-1] == '__init__':
+        parts = parts[:-1]
+    return '.'.join(parts)
+
+
+def _resolve_relative(pkg, level, module):
+    parts = pkg.split('.') if pkg else []
+    drop = level - 1
+    if drop:
+        parts = parts[:-drop] if drop <= len(parts) else []
+    base = '.'.join(parts)
+    return base + ('.' + module if module else '')
+
+
+def _import_targets(tree, pkg):
+    """产出 import 目标模块名（相对 import 已解析为绝对名）。"""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                yield alias.name
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ''
+            if node.level:
+                base = _resolve_relative(pkg, node.level, base)
+            if not base:
+                continue
+            if base == 'meta.services':
+                for alias in node.names:
+                    if alias.name != '*':
+                        yield base + '.' + alias.name
+            else:
+                yield base
+
+
+def _target_layer(target, layers):
+    """返回 (目标层, 目标相对模块名)；无法归类时层为 None。"""
+    if target.startswith('meta.services.'):
+        rel = target[len('meta.services.'):]
+        return _match_layer(rel, layers), rel
+    if target.startswith(('meta.core', 'meta.api', 'meta.tools')):
+        return 'L0', ''
+    return None, ''
+
+
+def _is_allowed(src_layer, tgt_layer, target_rel, layers):
+    """层依赖是否放行：may_import 白名单 + 显式跨层例外（L3->L4 过账端口）。"""
+    if tgt_layer in layers['definitions'][src_layer]['may_import']:
+        return True
+    exceptions = layers.get('cross_layer_exceptions', {}).get(
+        src_layer + '->' + tgt_layer, [])
+    root = target_rel.split('.')[0] if target_rel else ''
+    return root in exceptions
+
+
+def _scan_layer_edges(layers):
+    """统计 meta/services 内跨层 import 违例，按 'Lx->Ly' 聚合。"""
+    counts = {}
+    for path in SERVICES_DIR.rglob('*.py'):
+        if '__pycache__' in path.parts:
+            continue
+        module = _module_name(path)
+        rel = (module[len('meta.services.'):]
+               if module.startswith('meta.services.') else module)
+        src_layer = _match_layer(rel, layers)
+        if not src_layer:
+            continue
+        try:
+            tree = ast.parse(path.read_text(encoding='utf-8'))
+        except SyntaxError:
+            continue
+        pkg = module.rsplit('.', 1)[0]
+        for target in _import_targets(tree, pkg):
+            tgt_layer, target_rel = _target_layer(target, layers)
+            if not tgt_layer or _is_allowed(src_layer, tgt_layer,
+                                            target_rel, layers):
+                continue
+            key = '{0}->{1}'.format(src_layer, tgt_layer)
+            counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def test_layer_direction_ratchet():
+    baseline = _load_baseline()
+    layers = baseline['layers']
+    actual = _scan_layer_edges(layers)
+    limit = baseline.get('layer_violations', {})
+    grown = {key: (count, limit.get(key, 0))
+             for key, count in actual.items()
+             if count > limit.get(key, 0)}
+    assert not grown, (
+        'meta/services 新增了跨层依赖（边: 实测 > 基线）：{0}。'
+        '上层不得 import 下层之外的服务；L3->L4 仅允许 inventory_posting_service。'
+        .format(grown))
+    if actual != limit:
+        _shrink('layer_violations', actual)
+
+
+def test_layer_direction_negative_cases():
+    """负向用例：典型越界必须被判违例（不需要改动运行时文件）。"""
+    layers = _load_baseline()['layers']
+    assert not _is_allowed('L4', 'L3', 'work_execution_service', layers)
+    assert not _is_allowed('L2', 'L4', 'inventory_adjustment_service', layers)
+    assert not _is_allowed('L5', 'L4', 'sales_order_service', layers)
+    assert not _is_allowed('L0', 'L1', 'org_service', layers)
+    assert not _is_allowed('L3', 'L4', 'inventory_guard_service', layers)
+    assert _is_allowed('L3', 'L4', 'inventory_posting_service', layers)
+    assert _is_allowed('L4', 'L5', 'pricing_service', layers)
+    assert _is_allowed('L2', 'L1', 'org_service', layers)
+
+
+# ---------------------------------------------------------------------------
+# FR-007 业务层不得手写组织谓词
+# ---------------------------------------------------------------------------
+ORG_PREDICATE_RE = re.compile(r'\borg_id\s+IN\b', re.IGNORECASE)
+
+
+def _scan_business_org_predicates(layers):
+    """统计 L2–L4 服务中的裸 `org_id IN`（文件 -> 次数）。"""
+    counts = {}
+    for path in SERVICES_DIR.rglob('*.py'):
+        if '__pycache__' in path.parts:
+            continue
+        module = _module_name(path)
+        rel = (module[len('meta.services.'):]
+               if module.startswith('meta.services.') else module)
+        if _match_layer(rel, layers) not in ('L2', 'L3', 'L4'):
+            continue
+        try:
+            tree = ast.parse(path.read_text(encoding='utf-8'))
+        except SyntaxError:
+            continue
+        hits = 0
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                hits += len(ORG_PREDICATE_RE.findall(node.value))
+        if hits:
+            counts[path.relative_to(SERVICES_DIR).as_posix()] = hits
+    return counts
+
+
+def test_business_layers_no_bare_org_predicate():
+    layers = _load_baseline()['layers']
+    actual = _scan_business_org_predicates(layers)
+    assert not actual, (
+        'L2–L4 业务服务不得手写组织谓词，请改用 '
+        'OrgScopeService.build_read_conditions()：{0}'.format(actual))
+
+
+def test_org_predicate_pattern_self_test():
+    assert ORG_PREDICATE_RE.search('WHERE org_id IN (?, ?)')
+    assert ORG_PREDICATE_RE.search('WHERE org_id\n  IN (?)')
+    assert not ORG_PREDICATE_RE.search('WHERE org_ids IN (?)')

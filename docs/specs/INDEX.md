@@ -1,17 +1,19 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 441 篇 / 41 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 443 篇 / 41 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (317)
+## （根目录） (319)
 
 - [待开票台账（Supplier Uninvoiced Ledger）实施方案 v2 — 单一事实审视版](spec-supplier-uninvoiced-ledger-2026-11-29.md) — M0 · 891 行 · 2026-12-01
 - [序列号域实现规格（Serial Number Domain Spec）](spec-serial-domain-2026-12-01.md) — 范围已确认（2026-1 · 567 行 · 2026-12-01
+- [平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）](spec-platform-layering-execution-kernel-2026-12-01.md) · 617 行 · 2026-12-01
+- [元模型 7 对象设计规范（CPQ 式细化：对象 / 属性 / 关系 / 规则 / 生命周期 / 上下游）](spec-meta-hierarchy-7objects-2026-12-01.md) · 437 行 · 2026-12-01
 - [设备集成层（P2）实现规格：共享内核 + 接入契约](spec-device-integration-p2-2026-11-30.md) · 552 行 · 2026-12-01
 - [批次域实现规格（Batch / Lot Domain Spec）](spec-batch-domain-2026-12-01.md) — 待批准（批准后按 · 443 行 · 2026-12-01
 - [Spec：元数据驱动分析看板（view BO + 通用 AnalyticsBoard）](spec-analytics-view-bo-ui-2026-11-30.md) · 640 行 · 2026-12-01
-- [领域层通用能力收敛 — 实施规范](plan-domain-capability-consolidation-2026-11-29.md) · 1631 行 · 2026-12-01
+- [领域层通用能力收敛 — 实施规范](plan-domain-capability-consolidation-2026-11-29.md) · 1672 行 · 2026-12-01
 - [作业层实现规格：任务 / 派工包 / 波次 / 物理移动](spec-wms-work-execution-impl-2026-11-23.md) · 1231 行 · 2026-11-30
 - [设备运行时切片（P1）实现规格：停机台账 + 运行状态机](spec-device-runtime-p1-2026-11-30.md) · 574 行 · 2026-11-30
 - [批次 F 平台基座（CAP-24~27）实施规范 — 草案](spec-batch-f-platform-foundation-2026-11-29.md) — 草案 · 427 行 · 2026-11-30

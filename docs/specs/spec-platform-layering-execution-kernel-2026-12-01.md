@@ -1,0 +1,617 @@
+# 平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）
+
+> **状态: 草案（待确认，未开工）**
+> 日期: 2026-12-01
+> 修订: 2026-12-01 二次核验——TBD-1~TBD-10 全部按数据库/schema/服务/前端实测复核，Spec 由「拟建方案」修正为「现状已具备 + 剩余缺口」。
+> 性质: 架构收敛 Spec（不是新功能开发）；P0 只加守卫与契约，不搬目录、不拆微服务、不改表结构。
+>
+> 来源：两轮分层研究分析（代码量实测 + 头部产品对标 + WM/MES 拆分判断）与用户已采纳的 4 项调整。
+> 强制基线（不推翻）：[平台分层落地 Spec v2.0](file:///d:/filework/excel-to-diagram/docs/specs/spec-platform-layering-2026-11-22.md) — core→services ≤105 行、只降不升、不搬目录、不建 `meta/domains`。
+> 复用而非重写：[作业层实现规格](file:///d:/filework/excel-to-diagram/docs/specs/spec-wms-work-execution-impl-2026-11-23.md)（1231 行，字段/事务/校验以此为准）、[作业层统一对象模型](file:///d:/filework/excel-to-diagram/docs/specs/spec-wms-work-execution-unified-model-2026-11-23.md)、[缺口收敛](file:///d:/filework/excel-to-diagram/docs/specs/spec-wms-work-execution-gap-closure-2026-11-27.md)、[设备集成 P2](file:///d:/filework/excel-to-diagram/docs/specs/spec-device-integration-p2-2026-11-30.md)、[设备运行时 P1](file:///d:/filework/excel-to-diagram/docs/specs/spec-device-runtime-p1-2026-11-30.md)、[MES 主数据](file:///d:/filework/excel-to-diagram/docs/specs/spec-mes-masterdata-2026-11-24.md)、[线边仓/VAS 研究](file:///d:/filework/excel-to-diagram/docs/specs/research-wms-lineside-vas-2026-11-23.md)、[领域能力收敛计划](file:///d:/filework/excel-to-diagram/docs/specs/plan-domain-capability-consolidation-2026-11-29.md)。
+> 架构上游：[16 分层与域划分](file:///d:/filework/excel-to-diagram/docs/architecture/16-platform-layering-and-domain-partition.md)、[17 平台编排与集成声明](file:///d:/filework/excel-to-diagram/docs/architecture/17-platform-orchestration-integration-declaration.md)、[架构原则](file:///d:/filework/excel-to-diagram/docs/ARCHITECTURE_PRINCIPLES.md)。
+
+> **一句话结论**：分成 6 层（L0 技术平台 / L1 业务平台 / L2 主数据 / L3 作业执行 / L4 商务履约 / L5 横切），依赖只允许上层依赖下层；作业层用「**一个内核 + 一个位置模型 + 五个场景包 + 一套设备接入**」同时承载仓储与生产，**不按仓库/工厂切域**；作业层**只产出移动/消耗事实，不持有库存余额**。
+
+---
+
+## 1. 背景与目标
+
+### 1.1 背景
+
+前两轮只读研究得出三个事实：
+
+1. **平台层已经很重**：后端 ≈31.0 万行（不含迁移/schema），其中技术平台相关（BO 平台 + UI 组件 + 通用能力 + 集成 + 租户/枚举/部署）后端 ≈15.1 万行（36.5%），前端 ≈12.3 万行（75.2%）。前端主要成本在平台，不是业务页面。
+2. **作业层是短板**：作业相关后端 24,458 行，但前端仅 410 行，说明作业层「有模型、缺执行端」，不是缺域。
+3. **主数据/项目不是没做，而是口径没对齐**：Party 统一（party + party_relation + customer_account/vendor_account）已于 2026-10 落地；项目 PS 已开发（≈8.8k 行，含 4 个 schema、6 个测试、guard interceptor、迁移 v172–v210），但被当成「业务域」散放在 L4/L5，导致权限、报表、任务轴三处口径分裂。
+
+### 1.2 两轮研究的 5 条结论（本 Spec 的需求来源）
+
+| # | 结论 | 本 Spec 落点 |
+|---|---|---|
+| C1 | 分层必须按「依赖方向」而不是「菜单/团队」划分，否则平台层会继续被业务反向依赖 | FR-001 / FR-002 |
+| C2 | 定价是横切能力，不能散在销售/采购/分包/开票四处 | FR-003 |
+| C3 | 项目与任务是一根轴（计划任务 ↔ 执行任务），应放 L1，不是独立业务域 | FR-004 |
+| C4 | 主数据要「一个身份锚 + 角色档案 + 治理」，客商不能再各建一套 | FR-005 / FR-006 |
+| C5 | 作业层按「内核 + 场景包 + 统一位置」组织，WM/MES 不切域；作业层不持库存余额 | FR-008 ~ FR-013 |
+
+### 1.3 目标
+
+- **G1**：把 6 层依赖契约写成可执行断言（CI 守卫），存量不恶化、新增不越界。
+- **G2**：把 4 项横切调整（定价上移、项目并轴、Party 角色化、组织数据范围显式化）收敛为单一入口，调用方不再各算一套。
+- **G3**：把作业层定为「内核 + 位置 + 场景包 + 设备」，使工厂内仓储、仓库内加工、配送交付作业三类交叉场景有明确归属。
+- **G4**：给出部署演进三阶段（模块化单体 → 集成/事件/报表独立 → 作业边缘），本期只落地阶段一。
+
+### 1.4 非目标（明确不做）
+
+- ❌ 不搬目录、不建 `meta/domains/`、不做五域 facade（沿用 v2.0 的 YAGNI 门槛）。
+- ❌ 不拆微服务、不引入消息中间件（Kafka/RabbitMQ）、不引入新第三方依赖。
+- ❌ 本期不改 `work_order*` / `inventory_*` / `party*` 表结构（表结构变更只走 TBD-4 决策）。
+- ❌ 不做前端大重构（只加「views 不直连 HTTP」守卫）。
+- ❌ 不在本期实现挣值（EVM）；多级 WBS 已由 `project_task.parent_id` 支持（见 TBD-3）。
+
+### 1.5 成功判据
+
+1. `python d:\filework\test.py --file meta/tests/architecture/...` 全绿，且新增 1 条违例能被守卫抓到（负向验证）。
+2. `core → services` 引用行数 ≤ 105 且不增长；`meta/core` 中业务对象字面量保持 0。
+3. 4 个计价调用方（采购/销售/分包/开票）不再出现独立价格计算公式，全部走 `PricingDeterminationService`。
+4. 作业层新增代码中无 `inventory_balance` 直写（守卫可证）；仓储/生产/交付三类场景共用同一 `task` 内核。
+5. 现有 `meta/tests/test_project_*.py`（6 个，2,573 行）在项目归属调整后全绿。
+
+---
+
+## 2. 需求类型概览
+
+| 类型 | 编号范围 | 数量 | 优先级分布 |
+|---|---|---|---|
+| 功能需求 FR | FR-001 ~ FR-014 | 14 | P0×4、P1×7、P2×3 |
+| 非功能需求 NFR | NFR-001 ~ NFR-008 | 8 | P0×4、P1×4 |
+| 接口需求 IF | IF-001 ~ IF-010 | 10 | P0×3、P1×6、P2×1 |
+| 技术需求 TR | TR-001 ~ TR-008 | 8 | P0×3、P1×4、P2×1 |
+
+---
+
+## 3. 功能需求（FR）
+
+### FR-001 六层依赖契约固化（P0）
+
+**现状**：v2.0 只守了「core 不依赖 services」一条线（105 行棘轮 + 黑名单 + 对象名字面量），层与层之间没有机器可读的声明。
+
+**要求**：
+1. 在 [layering_baseline.json](file:///d:/filework/excel-to-diagram/meta/tests/layering_baseline.json) 增加 `layers` 段：`order`（匹配优先级）、`definitions`（每层 `name`/`owner_paths`/`module_patterns`/`may_import`）、`cross_layer_exceptions`（仅 L3→L4 `inventory_posting_service`）。未命中 `module_patterns` 的模块暂不参与方向断言，增量扩展。
+2. 六层定义与归属：
+
+| 层 | 名称 | 现有代码落点（逻辑归属，物理不动） | 可依赖 |
+|---|---|---|---|
+| L0 | 技术平台 | `meta/core`（BO 引擎/动作执行/规则内核/权限内核）、`meta/api` 框架、`src/components` 通用组件、`src/composables` 通用组合、集成平台 `meta/services/integration*`、迁移/部署/租户/枚举 | 仅 L0 |
+| L1 | 业务平台 | 组织与数据范围（`org_*`、`party_scope_service`）、规则下发、**任务/项目轴**（`project*` 服务与拦截器）、审批、消息、事件到处置 | L0 |
+| L2 | 主数据 | `party*`、`customer_account`/`vendor_account`、`item`/`bom`/`work_definition`、`location`/`address`、`uom`/`currency`/`tax`、HU/批次/序列号 | L0–L1 |
+| L3 | 作业执行 | `work_execution_service`、`work_order*`、`warehouse_task`/`task_group`/`task_exception`、设备接入适配器 | L0–L2、L3、L5（横切被调用方）；L3→L4 唯一过账口 `inventory_posting_service` |
+| L4 | 商务履约 | 销售/采购/库存/发运/发票匹配 | L0–L2、L5（横切） |
+| L5 | 横切 | 计价内核（`pricing*`）、质量（`inspection*`）、财务接口（`*_invoice*` 适配） | L0–L2；**不得依赖 L3/L4** |
+
+3. 依赖方向铁律：
+   - 上层可依赖下层；下层**不得** import 上层（例：`meta/services/inventory_*` 不得 import `work_execution_service`）。
+   - L3 与 L4 之间只允许两种接触：① L4 消费 L3 产出的**事实**（事务/事件/DTO）；② L3 经**唯一过账端口** `inventory_posting_service` 写事实（现状 `work_execution_service.py:58` 已如此）。除该端口外，L3 不得 import 任何 L4 service。
+   - L5 是「被调用方」，不允许 L5 import L3/L4（避免定价依赖订单）。
+
+**验收**：
+- `meta/tests/test_layering_contract.py` 增加 `test_layer_direction`：解析上表生成断言，扫 `meta/services/*.py` 的顶层 import。
+- 负向验证：`test_layer_direction_negative_cases` 断言 `L4→L3`、`L2→L4`、`L5→L4`、`L3→L4(非过账端口)` 均判违例，无需临时改动运行时文件；另以「边计数棘轮」冻结存量（`layer_violations`），新增越层即红。
+- 未改任何运行时文件。
+
+---
+
+### FR-002 写入边界三条硬规则（P0）
+
+**现状**：已有 3 个守卫测试：[test_status_write_boundary.py](file:///d:/filework/excel-to-diagram/meta/tests/architecture/test_status_write_boundary.py)、[test_task_derivation_guard.py](file:///d:/filework/excel-to-diagram/meta/tests/architecture/test_task_derivation_guard.py)、[test_numbering_boundary.py](file:///d:/filework/excel-to-diagram/meta/tests/architecture/test_numbering_boundary.py)，覆盖「状态写入」「单号写入」「任务派生」，但缺「跨域写表」与「作业层写余额」。
+
+**要求**：新增 `meta/tests/architecture/test_layer_write_boundaries.py`，断言：
+1. **状态**：新增代码不得裸 `UPDATE ... SET status=`（现有守卫覆盖，沿用）。
+2. **单号**：新增代码不得自行拼 `xxx_no`（现有守卫覆盖，沿用）。
+3. **跨域**：L2/L3 的 service 不得 `INSERT/UPDATE/DELETE` L4 的表（`inventory_balance`、`sales_order*`、`purchase_order*`、`*_invoice*`、`shipment*`）。
+4. **余额只读**：L3 代码中 `inventory_balance` 只允许 `SELECT`；写入必须经 `inventory_posting_service`（L4）的公开方法。
+
+**验收**：负向用例各 1 条；存量违例以基线 JSON 冻结（只减不增，复用 v2.0 的 FreezingArchRule 模式）。
+
+---
+
+### FR-003 计价内核上移为 L5 横切（P1）
+
+**现状（2026-12-01 复核）**：已有 `pricing_service.py`、`pricing_determination_service.py`、`purchase_pricing_service.py`、`sales_order_pricing_service.py`、`sales_quotation_pricing_service.py`、`subcontract_pricing_service.py`、`invoice_pricing_adapter.py`、`pricing_determination.yaml`、`pricing_period.yaml`、`rate_table.yaml`。实际收敛程度不均：
+- **销售/报价已共用内核**：`sales_order_pricing_service` 委托 `PricingDeterminationService`（L33–34、L98–101），`sales_quotation_pricing_service` 继承销售订单服务；
+- **采购仍是第二套引擎**：`purchase_pricing_service` 自建价目/协议/阶梯匹配（仅复用 `meta/core/rate_record_match`），未走 determination；
+- **分包**仍为域内实现；`invoice_pricing_adapter` 只做映射（符合要求）；`configuration_price_service` 是配置价表（策略源，不是引擎）。
+因此 M1 的真实改造对象是**采购 + 分包**，不是「4 个域」；销售/报价只需守卫防回退。
+
+**要求**：
+1. 唯一计价入口 = `PricingDeterminationService.resolve()` / `determine_line()`；域适配只做三件事：取数、字段映射、结果回填，**不得含折扣/税率/汇率计算**。
+2. 显式化三个边界（写入 Spec 与配置，不靠约定）：
+   - **税**：价内/价外由 `pricing_determination` 配置声明，缺省价外；金额字段命名区分 `net_amount` / `tax_amount` / `gross_amount`。
+   - **币**：跨币一律经 `rate_table` 取汇率并落 `exchange_rate` 快照，禁止在域内写死换算。
+   - **折扣**：统一表达为 `adjustment` 步骤（已有 `_adjustment_amounts`），域内不得再有「打折公式」。
+3. 归属调整：计价相关服务与 schema 在分层清单中标记为 **L5**，禁止 L4 以外的层直接 import 计价服务（订单/报价通过服务调用，不绕过）。
+4. 采购/分包先加算术守卫（禁止新增第三套折扣/税率/汇率字面量），是否并入 `PricingDeterminationService` 见 TBD-11。
+
+**验收**：
+- 新增 `meta/tests/test_pricing_kernel_contract.py`：采购/分包适配文件内不得出现 `* rate` / `* 0.13` / `tax_rate *` 一类算术字面量；销售/报价保持委托内核（无算术回退）。
+- 现有定价测试全绿（`python d:\filework\test.py --file meta/tests/test_pricing*.py`）。
+
+---
+
+### FR-004 项目与任务体系合并到 L1「任务/项目轴」（P1）
+
+**现状（2026-12-01 复核）**：项目轴已实现，且 `project_task` 本身就是 WBS 节点：
+- `project_task.yaml` 头部明确「计划层 WBS 节点（阶段/工作包/活动）」，字段含 `parent_id`（多级）、`percent_complete`、计划/实际起止，另有依赖边 `project_task_dependency`；
+- **硬规则（schema 注释 §8.2）**：`project_task` 不生成 `tasks`、不挂 `work_order_operation`；需求入口只走 `source_demand_type='project_task' + source_demand_id` 落在单据头/行；工时只记在 `tasks/worklogs`，回聚靠派生视图（D11 待 G7）；
+- 执行侧 `tasks` 经 `doc_ref_type` / `doc_ref_id` 关联来源单据（`task.yaml` L201–210），**不是**直接外键挂 `project_task`；
+- 其余事实：4 个 schema 合计 1,825 行、6 个测试 2,573 行、迁移 v172/v174–v179/v183/v206–v210/v284、权限码 `project:*` 已注册、`projectTree` 已在前端。
+
+**要求**：
+1. **定位改为 L1 平台轴**：链路固定为 `project`（计划容器）→ `project_task`（WBS/交付节点）→ **需求单据**（`source_demand_type='project_task'`）→ `task`（`doc_ref_type/doc_ref_id`）。禁止把 `project_task` 直接当执行任务，也禁止再造第三套任务表。
+2. 多级 WBS 已具备（`parent_id` + 依赖边），本期只做归属声明与文档，不改表、不改 API 路径、不改权限码。
+3. 在分层清单中把 `project*` 标为 L1，并把「项目业务校验」（如 ETO 守卫 G1–G10）保留在 L1 规则层，不下沉到 L3。
+4. 挣值（EVM）本期不做（见 TBD-3）；任务来源校验统一由 `task_kind_profile.allowed_doc_ref_types` 声明（字段已存在但服务端未校验，见 FR-008）。
+
+**验收**：
+- 6 个 `test_project_*.py` 全绿；
+- 新增守卫：`meta/services/` 下不得出现新任务类表名（白名单：`tasks`、`task_groups`、`warehouse_tasks`、`production_tasks`、`asset_tasks`、`task_exceptions`）；
+- `docs/architecture/16-...` 增补一页「project_task 只产需求、不产任务」的链路图并链接本 Spec。
+
+---
+
+### FR-005 主数据 Party 角色化收口（P2，已完成约 80%）
+
+**现状（重要修正）**：Party 统一**不是待建项**，已落地：
+- `party.yaml` 为唯一写锚；读面为 `party_archive`（对外，排除 `source='org'`）与 `party_internal`（内部治理，含 org 维度）；
+- 角色层 `party_relation`（`role=customer/vendor`，唯一键含 `le_org_id`）承载「一法人一档案」；
+- 角色档案 `customer_account` / `vendor_account` 1:1 挂 `party_relation`，无独立客户/供应商主表；
+- 已有 `org_party_mirror_service`、`party_address_service`、`party_relation_guard_service`。
+
+**遗留表核实（2026-12-01，只读实测）**：业务库 `meta/architecture.db` 共 364 张表，`customers` / `suppliers` / `customer_master` / `supplier_master` **均不存在**；`code`、`generated_schema.sql`、`meta/migrations` 中也没有建表或 SQL 引用。**客商本身就是关系表模型**：`parties`（身份锚）+ `party_relations`（单表 + `role=customer/vendor`，一实例一角色，双角色两条记录）+ `customer_accounts` / `vendor_accounts`（1:1 角色档案）。因此不存在「历史客商表清理」这件事。
+
+**剩余要求**：
+1. 关闭 schema 注释缺口：TBD-15 基本关闭；TBD-16 `customer_accounts/vendor_accounts.relation_id` 无 DB 级 FK、无跨表守卫 → 本期加「应用层存在性校验 + 定时孤儿检测」，**不加 DB FK**（SQLite 迁移风险）。
+2. **合并已实现，不重复建**：`master_data.merge.preview / .approve / .reject` + `meta/core/master_data_merge.py:preview_merge/execute_merge` + `collab_identity_alias` 反查（MDM-P1 FR-7，`party.yaml` L313–342）。本期只补两件事：① 合并计划必须覆盖 `customer_accounts`、`vendor_accounts`、`party_addresses`、`party_tax_registrations` 的引用迁移；② 合并后跑一致性校验（关系唯一键、租户列、审计）。
+3. 不做自动匹配/模糊去重（见 TBD-6）。
+4. **无迁移/无兼容视图**：客商已是关系表模型，`customer_accounts` / `vendor_accounts` 只挂 `relation_id`，没有旧表需要映射或清理。
+
+**验收**：`meta/tests/test_party*.py` 与合并相关测试全绿；preview 与 approve 结果差异可解释；孤儿检测用例（手工删除 relation 后能报出）。
+
+---
+
+### FR-006 主数据治理子域补齐（P2）
+
+**现状（复核）**：治理链路已实现一半：
+- 合并审批已落地：`master_data.merge.preview/approve/reject`（`meta/services/master_data_merge_actions.py`）+ `execute_merge`（`meta/core/master_data_merge.py`）+ 权限码 `master_data:merge_approve/merge_reject`；
+- **未落地**：`masterdata.changed` 事件（全库无引用）、按 `org` 的「待分发清单」。
+
+**要求**：
+1. **变更事件**：主数据关键字段变更发布 `masterdata.changed.v1`（复用既有事件到处置通道，不引 MQ）。
+2. **分发清单**：按 `org` 生成「待分发」游标（键 `entity:id:version`），供阶段三边缘节点拉取。
+3. **审批复用**：合并/停用继续走既有审批中心，不自建审批流。
+
+**验收**：事件 payload 含 `{entity, id, version, changed_fields, org_id}`；分发清单可重放（幂等键 `entity:id:version`）；既有合并链路零改动。
+
+---
+
+### FR-007 组织与数据范围显式化（P1）
+
+**现状（复核，2026-12-01）**：
+- **已有专门求值器**：`OrgScopeService`（`meta/services/org_scope_service.py`）— `visible_org_ids()`、`visible_org_ids_for_function()`、`expand_subtree()`、`build_read_conditions()`、`record_org_ids()`、`is_writable()`；单一真源是 BO YAML 的 `org_scope` 声明；控制参数 `org_scope_enforce` 三态 `off|compat|enforce`（迁移 v228），当前默认 `off`。
+- `org_data_permissions` 已迁移到角色模型（`org_service.migrate_org_data_permissions_to_roles`，`is_deprecated`）。
+- `DataPermissionService` 是**资源级 ACL**（按对象授权），与组织范围互补，不重复建设。
+- `org_scope_exemptions` 目前仅被 `party_scope_service` 使用，其 intra_trade 仍为桩。
+- 实测裸 `org_id IN` **24 处 / 8 文件**，全部位于权限/组织/规则平台实现内部（L0：`data_permission_service` 7、`menu_permission_service` 3、`auth_provider` 2、`condition_permission_service` 2、`permission_service` 2；L1：`org_service` 4、`org_scope_service` 3；规则引擎 `computation_service` 1）；**L2–L4 业务域实测 0 处**——组织过滤统一由拦截器 + BO `org_scope` 声明注入，不存在「业务查询手写谓词」的存量。
+
+**要求**：
+1. **不新建 `DataScopeResolver`**，统一收口到 `OrgScopeService`：L1–L4 查询的组织谓词只能来自 `build_read_conditions()` / `visible_org_ids()`。
+2. 分阶段打开 `org_scope_enforce`：先 `compat`（只记录差异）→ 按域切 `enforce`（顺序见 TBD-9）；L2–L4 裸谓词基线为 **0**（守卫，只减不增），权限域内部 24 处作为存量冻结、不强制搬动。
+3. 完成 `party_scope_service` 的 intra_trade 放行解析（功能码 × 组织域可见性），复用 `visible_org_ids_for_function()`。
+4. 租户/组织谓词由平台注入（`project_overview` 修复先例 `34997bea`），新增查询不得例外。
+
+**验收**：
+- `OrgScopeService` 单测覆盖三态与子树展开；
+- intra_trade 三用例（缺功能码 / 域不可见 / 两者具备）；
+- 守卫：L2–L4 新增裸 `org_id IN` 即红（基线 0）；L0/L1 权限与规则域内部存量 24 处冻结（只减不增）。
+
+---
+
+### FR-008 作业内核统一（P1，复用既有实现规格）
+
+**现状（复核）**：内核与配置化均已落地大半：
+- 表齐备：`tasks`、`warehouse_tasks`、`task_groups`、`task_exceptions`、`task_kind_profiles` 在业务库中全部存在；
+- `work_execution_service.py` 已消费 `task_kind_profile`：`is_warehouse_task_required`（L264/269）、`transaction_profile`（L278/314，经 `PROFILE_POSTING` 过账）；
+- `allowed_doc_ref_types` 已在 `task_kind_profile.yaml` 定义并在 v371/v378 种下数据，但**服务端无消费点**（全库检索仅 schema/种子/测试）→ 这是唯一实质缺口。
+
+**要求**（只补不改）：
+1. 内核能力 7 项固定：作业单生成、步骤依赖、资源/产能占用、执行确认、取证、异常与返工、离线幂等（离线队列见 FR-012）。
+2. `work_execution_service` 保持**唯一确认入口**；场景包不得绕过它直接写事务（FR-011 守卫）。
+3. **只补缺口**：① 建任务时校验 `doc_ref_type ∈ allowed_doc_ref_types`（非法值返回明确错误码）；② 审计现有 `kind_code` 覆盖并补种子（复用 v371/v378 机制）；不新建配置框架。
+
+**验收**：新增 `kind_code` 零 Python 改动；非法 `doc_ref_type` 建任务被拒；现有作业测试全绿。
+
+---
+
+### FR-009 统一位置与资源模型（P1）
+
+**现状（2026-12-01 复核，位置模型已统一，不需要重构）**：
+- 位置轴是**一张自引用树**：`locations.parent_id`，`location_type ∈ {site, warehouse, zone, bin}`（[location.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/location.yaml#L1-L10)）。层级合法性：`site` 可作根、也可嵌套（园区→工厂）；`warehouse` 只能挂 `site`；`zone` 是可选中间层；`bin` 挂 `warehouse`。
+- 「仓内作业区」是独立对象 `work_areas`（`warehouse_id` + `area_type`，**不承载库存结构**），由 `work_area_locations` 绑定库位（[work_area.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/work_area.yaml#L15-L16)）。因此「线边库/收货区/暂存区」用 `work_area.area_type` 表达，**不新增 location_type，也不新增「线边仓库」记录**。
+- 工作中心已统一为 `resource_group_id`（`production_task.yaml` 无 `work_center_id`）；车辆、设备、人员班组都是**资源**，不是位置。
+- 缺口：无统一解析入口，各调用方自行判断「我拿到的 id 是哪个层级」。
+
+**要求**（不重构，只加一个薄解析口）：
+1. 在 L2 主数据新增 `resolve_location(value, kind=None) -> {site_id, warehouse_id, zone_id, bin_id, work_area_id, resource_group_id}`：输入任意层级 id/编码，沿 `parent_id` 向上补齐祖先，**只读**，不改表；`work_area_id` 由 `work_area_locations` 反查，`resource_group_id` 由资源绑定得出（可为空）。
+2. 作业层（L3）只允许通过该解析口取位置上下文，禁止各 service 自行 `SELECT locations WHERE id=` 后再猜层级。
+3. 三类交叉场景的固定映射（写进文档，防止再造域）：
+
+| 场景 | 位置表达 | 资源表达 |
+|---|---|---|
+| 工厂内仓储 | `site(plant)` → `warehouse(厂内仓)` → `bin`；线边用 `work_area.area_type=lineside` | 叉车/AGV = 资源 |
+| 仓库内加工 | `warehouse` → `work_area.area_type=vas/加工` → `bin`/工位 | 加工设备/班组 = 资源（`resource_group_id`） |
+| 配送交付 | 客户现场 = `location_type=site`；车不建 location | 车辆 = 资源；司机/班组 = 资源 |
+
+4. 复用既有 `locations` / `work_areas` / `work_area_locations` / `location_class`；不新增平行表、不新增 `location_type` 枚举值。
+
+**验收**：`resolve_location` 对上面三类场景返回同一结构；守卫：`location_type` 枚举值集合冻结为 `{site, warehouse, zone, bin}`，新增即红；线边库不出现独立 `warehouse` 记录（负向用例）。
+
+---
+
+### FR-010 作业场景包（P1/P2）
+
+**要求**：场景包 = 配置 + 编排 + 界面，**不改内核**。五个包：
+
+| 场景包 | 覆盖 | 关键差异（配置项） | 优先级 |
+|---|---|---|---|
+| WMS 包 | 收货/上架/拣货/补货/盘点/发运 | 库位策略、波次、HU 规则 | P1 |
+| MES 包 | 工单/工序报工/领料/线边配送/在制 | 工序依赖、工时、良废品 | P1 |
+| 厂内物流包 | 线边补料、工序间搬运、空箱回收 | 看板/双箱、触发源 | P2 |
+| VAS 包 | 组装/组套/贴标/包装/质检 | 规格、BOM 替代、工位 | P2 |
+| 交付包 | 配送、安装、POD、签收差异 | 车辆/客户现场、离线 | P2 |
+
+判定「是否需要新场景包」的四条判据（写入文档，避免再造域）：
+1. 是否共享 `task` 作业对象？→ 共享则同内核；
+2. 是否共享位置/资源模型？→ 共享则同层；
+3. 差异是否只在「终端节奏/界面」？→ 只拆部署单元，不拆域；
+4. 是否需要离线/边缘？→ 拆进程，不拆内核。
+
+**验收**：每个场景包只允许新增 `task_kind_profile` 配置、`work_order` 类型枚举、前端视图；出现新内核分支即评审拒绝。
+
+---
+
+### FR-011 作业层不持有库存余额（P0 硬规则）
+
+**现状（2026-12-01 复核，已按此实现）**：`work_execution_service.py` 顶部只 `import InventoryPostingService`（[L58](file:///d:/filework/excel-to-diagram/meta/services/work_execution_service.py#L58)），作业确认后的过账经 `PROFILE_POSTING` 映射调用 `inventory_posting_service`，**没有直接写 `inventory_balance`**。因此本需求是在已有正确实现上加「防退化守卫」，不是改造。
+
+**要求**：
+1. L3 只产出**事实**：`inventory_transaction`（追加式移动/消耗）、HU 位置事件、工时/测量记录；
+2. 余额 `inventory_balance` 由 L4 库存域唯一维护（投影）；
+3. 禁止出现「WMS 库存」与「MES 库存」两套账；线边库余额同样归 L4，`location/work_area` 只是维度；
+4. 守卫见 FR-002 第 4 条；若将来需要新增过账场景，只能扩 `inventory_posting_service` 的公开方法或 `task_kind_profile` 的过账映射，不得在 L3 内直写余额。
+
+**验收**：守卫可证 L3 代码中 `inventory_balance` 只出现 `SELECT`；E2E 用例：一次领料在 `inventory_transaction` 只有 1 条事实、`inventory_balance` 只有 1 次投影更新。
+
+---
+
+### FR-012 设备接入与离线队列（P1/P2，复用既有 Spec）
+
+**现状（2026-12-01 复核）**：设备接入与运行时已按既有 Spec 落地（设备注册、心跳、`OFFLINE` 状态、指令下发）；**离线队列尚未实现**——当前 `OFFLINE` 只是设备状态，边缘节点没有本地暂存与重放机制，断网期间的作业事实会丢失。这是本需求唯一真实待建项（见 TBD-5）。
+
+**要求**：
+1. 设备接入按 [设备运行时 P1](file:///d:/filework/excel-to-diagram/docs/specs/spec-device-runtime-p1-2026-11-30.md) / [设备集成 P2](file:///d:/filework/excel-to-diagram/docs/specs/spec-device-integration-p2-2026-11-30.md) 执行，本 Spec 只固定两条架构约束：
+   - 设备适配器属于 L3 的**基础设施边**，不得含业务规则；
+   - 扫码/RFID/称重/AGV/PLC(OPC UA) 统一产出「作业事实」事件，由内核消费。
+2. 离线队列（**待建**）：边缘节点本地队列（SQLite/文件），幂等键 `task_id + client_token`（`work_execution_service` 已有 `_event_posted` 幂等先例）；联网后按序重放，冲突走异常单。
+
+**验收**：断网确认 → 恢复后重放不重复记账（幂等用例）。
+
+---
+
+### FR-013 部署单元边界（P2）
+
+**要求**：允许三个**可选**部署单元，共享同一 `meta` 包与同一数据库：
+
+| 单元 | 职责 | 启动方式 |
+|---|---|---|
+| `wms-exec` | 仓储作业终端/扫描枪/RF 服务 | 独立进程，复用 `service_manager` 槽位 |
+| `mes-exec` | 车间终端/报工/设备采集 | 独立进程 |
+| `delivery-exec` | 配送/安装/离线交付 | 边缘节点，可离线 |
+
+本期只定义边界与配置项（端口、DB 连接、队列路径），**不实际拆分**；拆分触发条件：单场景并发终端 > 200 或需离线部署。端口必须取 `scripts/ports.json` 真源，不得硬编码。
+
+---
+
+### FR-014 迁移与兼容（P1）
+
+**要求**：
+1. 本 Spec 的 P0/P1 阶段**零迁移**（只加测试与声明）。
+2. 后续若需 Party 档案补列、作业表补列等变更，迁移号从 `meta/migrations` 当前最高版本 +1 起，且在 Spec 内登记；作业 7 张表已存在，无建表迁移。
+3. 兼容策略：
+   - 定价：域适配保留旧方法签名，内部转调内核（一个版本后删除）；
+   - 项目：API 路径与权限码不变；
+   - Party：无遗留表，无需视图；`customer_accounts`/`vendor_accounts` 继续挂 `relation_id`；
+   - 作业：`work_order*` 表字段只增不删。
+
+**验收**：升级脚本在空库与存量库各跑一次；旧 API 回归用例全绿。
+
+---
+
+## 4. 非功能需求（NFR）
+
+| 编号 | 需求 | 指标 / 约束 | 优先级 |
+|---|---|---|---|
+| NFR-001 | 依赖棘轮 | `core→services` ≤105 行，只降不升；层间违例基线只减不增 | P0 |
+| NFR-002 | 零新依赖 | 不新增第三方包；不引 MQ/服务网格 | P0 |
+| NFR-003 | 守卫性能 | 架构测试单次 < 10s，可在 `test.py` 全量中运行 | P1 |
+| NFR-004 | 数据一致性 | 事实真源 = `inventory_transactions`（只 INSERT，纠错走 REVERSAL）；`inventory_balances` 为可重建投影（UPSERT 唯一入口 `inventory_posting_service`，空投影行仅经 `inventory_reservation_service → stock_segment_service.prune_empty_balances` 清理） | P0 |
+| NFR-005 | 可部署性 | 作业单元可独立进程启动，配置外置，端口取自 `ports.json` | P2 |
+| NFR-006 | 离线可用 | 边缘断网可继续作业，恢复后幂等重放 | P2 |
+| NFR-007 | 可观测 | 作业确认/异常/冲销均发事件并可追溯（复用现有 trace） | P1 |
+| NFR-008 | 兼容性 | 存量 API/权限码/表字段在一个大版本内保持兼容 | P1 |
+
+---
+
+## 5. 接口需求（IF）
+
+| 编号 | 接口 | 形态 | 说明 | 优先级 |
+|---|---|---|---|---|
+| IF-001 | 分层清单 | `meta/tests/layering_baseline.json` 的 `layers` 段 | 机器可读，守卫唯一真源 | P0 |
+| IF-002 | 作业确认入口 | `WorkExecutionService.confirm_task(task_id, payload, client_token)` | 唯一确认路径，幂等 | P0 |
+| IF-003 | 作业冲销 | `WorkExecutionService.reverse_task(task_id, ...)` | 追加冲销事实，不删原记录 | P0 |
+| IF-004 | 位置解析 | `resolve_location(value, kind=None) -> {site_id, warehouse_id, zone_id, bin_id, work_area_id, resource_group_id}` | 三类交叉场景统一返回，只读 | P1 |
+| IF-005 | 移动事实 | 事件 `stock.move.fact.v1`（或既有 `inventory_transaction` 载荷） | L3 → L4 唯一数据出口 | P0 |
+| IF-006 | 计价入口 | `PricingDeterminationService.determine_line(...)` / `resolve(...)` | 域适配只取数映射 | P1 |
+| IF-007 | 数据范围 | `OrgScopeService.visible_org_ids / build_read_conditions / is_writable` | 现有三态求值器，替代手写 `org_id IN` | P1 |
+| IF-008 | 任务来源 | `task_kind_profile`（`kind`, `is_warehouse_task_required`, `transaction_profile`, `allowed_doc_ref_types`） | 配置驱动新增场景 | P1 |
+| IF-009 | 主数据变更 | `masterdata.changed.v1` `{entity,id,version,changed_fields,org_id}` | 分发/边缘拉取 | P2 |
+| IF-010 | 部署单元配置 | `wms-exec` / `mes-exec` / `delivery-exec` 的端口/DB/队列路径 | 环境变量 + `ports.json` | P2 |
+
+---
+
+## 6. 技术需求（TR）
+
+| 编号 | 需求 | 落点 | 优先级 |
+|---|---|---|---|
+| TR-001 | 逻辑分层、物理不动 | 守卫 + 声明文件；不搬目录（沿用 v2.0） | P0 |
+| TR-002 | 守卫落点 | `meta/tests/test_layering_contract.py` + `meta/tests/architecture/` | P0 |
+| TR-003 | 写入边界 | 复用 status/numbering/task-derivation 守卫，新增 layer-write 守卫 | P0 |
+| TR-004 | 事实与投影分离 | `inventory_transaction`（事实）→ `inventory_balance`（投影）单向 | P0 |
+| TR-005 | 配置驱动场景 | `task_kind_profile` + `work_order.type` 枚举，不写 if-else 域分支 | P1 |
+| TR-006 | 前端分层 | 实测基线：`views` 直连 axios 仅 1 个文件（`SystemManagement/components/OrgFunctionPanel.vue`，3 处调用）；`src/components` import `views` 共 8 个文件 / 11 处。守卫冻结这 9 个文件，新增即红（存量见 TBD-7） | P1 |
+| TR-007 | 迁移纪律 | 只增不删字段；迁移号连续；升级脚本双库验证 | P1 |
+| TR-008 | 边缘进程 | 复用 `service_manager` / `launch_detached.ps1`，端口取 `ports.json` | P2 |
+
+---
+
+## 7. 约束与假设
+
+### 7.1 与既有规范的关系（防冲突）
+
+| 既有文档 | 关系 | 处理 |
+|---|---|---|
+| [spec-platform-layering-2026-11-22.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-platform-layering-2026-11-22.md) v2.0 | 是 P0 守卫基线 | **不推翻**，只在其基线上扩展 `layers` 段与新守卫 |
+| [16 分层与域划分](file:///d:/filework/excel-to-diagram/docs/architecture/16-platform-layering-and-domain-partition.md) | 架构叙述 | 本 Spec 作为其「可执行版本」，完成后回链 |
+| 作业层 6 篇既有 Spec | 字段/事务/验收真源 | **引用不复制**；本 Spec 只管分层与边界 |
+| [plan-domain-capability-consolidation](file:///d:/filework/excel-to-diagram/docs/specs/plan-domain-capability-consolidation-2026-11-29.md) | 领域能力收敛 | 若冲突，以本 Spec 的层归属为准，能力清单以其为准 |
+
+### 7.2 实测基线（2026-12-01，行数按关键词分桶，存在重叠，不可相加）
+
+后端（不含 schema/迁移）≈309.6k：`meta/services` 134,171（355 文件）、`meta/core` 127,494（472）、`meta/api` 39,295（107）、`meta/tools` 7,618（24）、`server` 973（2）；迁移 95,343 行（431 文件，迁移体 92,061）；schema 164,274 行（347 文件）。
+
+前端 ≈166.5k：`components` 69,602（221）、`views` 45,608（80）、`composables` 24,865（115）、`services` 17,678（87）。
+
+关键桶（后端/前端）：BO 平台 48,485/50,212；通用 34,825/22,069；集成 19,629/5,624；事件到处置 23,902/5,605；权限 18,788/6,520；主数据 17,631/2,884（**其中主数据本体 ≈8~9k**，其余为采购/销售交易服务）；规则 14,058/8,586；仓储 11,571/0；任务 11,023/4,331；销售 10,530/363；HU/Batch/SN 8,484/745；库存 7,007/0；用户 7,702/1,779；生产 6,052/0；定价 6,139/2,802；采购 5,075/36；消息 4,361/1,778；运输 3,950/0；审批 3,213/142；资产 2,885/410；项目 881/112。
+
+> 口径：按文件名/模块名关键词分桶，仅用于判断「重心在哪」，不作为财务口径。
+
+### 7.3 假设
+
+1. 单库、多租户、模块化单体仍是本期主形态（阶段一）。
+2. 作业层前端（当前仅 410 行）的补齐属于既有作业 Spec 范围，本 Spec 不重复设计 UI。
+3. `meta/migrations` 当前最高为 `v423__hu_ssot_constraints.py`，新迁移从 v424 起（本期 P0/P1 零迁移）。
+4. 现有 6 个 `test_project_*.py` 可代表项目轴回归基线。
+5. 头部产品（SAP EWM+PP、Oracle WMS+Manufacturing、Dynamics 365 warehouse work、Odoo stock/mrp）结论：**同一套作业框架服务仓储与生产是主流做法**。
+
+---
+
+## 8. 优先级与里程碑
+
+| 里程碑 | 内容 | 交付物 | 门禁 |
+|---|---|---|---|
+| **M0 守卫**（P0） | FR-001/002/011 + NFR-001/003 | `layering_baseline.json` 的 `layers` 段、`test_layering_contract.py` 扩展、`test_layer_write_boundaries.py` | 负向用例红→绿；存量零改动 |
+| **M1 横切收敛**（P1） | FR-003/004/007 | 计价守卫、项目归属声明、组织范围守卫 | 销售/报价回退守卫绿；采购/分包按 TBD-11；L2–L4 裸谓词为 0；6 个项目测试绿 |
+| **M2 作业内核**（P1） | FR-008/009/010（WMS/MES 两包） | 补 `allowed_doc_ref_types` 校验、`resolve_location`、场景包配置 | 新增场景零内核改动 |
+| **M3 主数据治理**（P2） | FR-005/006 | Party 缺口关闭、合并动作、变更事件 | 合并 dry-run + 回滚可用 |
+| **M4 设备与边缘**（P2） | FR-012/013/014 | 离线队列、部署单元配置、迁移登记 | 断网重放幂等；独立进程可启动 |
+
+> 阶段划分依据：M0 不改变运行时，风险最低；M1 只改调用方；M2 复用既有作业实现；M3/M4 依赖前序稳定。
+
+---
+
+## 9. RFC
+
+### 9.1 As-Is（事实与证据，2026-12-01 复核）
+
+| 问题 | 证据 |
+|---|---|
+| 平台层被业务反向依赖 | `meta/core` → `meta/services` 105 行（v2.0 实测，88% 为函数内延迟 import），集中 `reversal_primitives`(26)、`action_executor`(12)、`app_builder`(11)、`app_registry`(5) |
+| 定价半收敛 | 销售/报价已接 `PricingDeterminationService`（报价继承销售订单服务）；采购 `purchase_pricing_service`、分包 `subcontract_pricing_service` 仍是独立引擎；`invoice_pricing_adapter` 只映射；`sales_order` 已有 `tax_included_pricing` 控制参数 + `net/tax/gross` 金额 + `exchange_rate` 快照 |
+| 项目定位摇摆 | 4 个 schema + 6 个测试 + guard interceptor，但归属未声明；`project_task` 已是 WBS 节点（`parent_id` 多级 + 依赖边），只产需求不产任务 |
+| 主数据已统一但治理未闭环 | `party` + `party_relation` + `customer_account`/`vendor_account` 已存在；**合并已实现**（`master_data.merge.preview/approve/reject` + `execute_merge` + `collab_identity_alias`）；缺口是 `masterdata.changed` 事件与 `relation_id` 无 DB FK |
+| 数据范围已有求值器，业务侧无裸谓词 | `OrgScopeService` 已提供 `visible_org_ids`/`build_read_conditions`/`is_writable`，三态 `org_scope_enforce`（默认 off，v228）；裸 `org_id IN` 实测 24 处 / 8 文件，全部在权限/组织/规则平台内部（L2–L4 为 0）；`org_data_permissions` 已迁角色模型 |
+| 作业层有模型缺执行端 | 作业后端 24,458 行，前端仅 410 行；7 张作业表（`tasks`/`warehouse_tasks`/`task_groups`/`task_exceptions`/`task_kind_profiles`/`production_tasks`/`asset_tasks`）均已建 |
+| 两套库存风险 | 现状正确：`work_execution_service.py:58` 只 import `InventoryPostingService`，经 `PROFILE_POSTING` 过账；风险是退化，靠守卫防 |
+| 前端越层有限 | 实测仅 1 个 view 直连 axios（3 处调用）、8 个 components import views（11 处），可立即冻结基线 |
+
+### 9.2 目标态
+
+```
+L5 横切      计价内核 | 质量 | 财务接口               （被调用，不反向依赖）
+                 ↑
+L4 商务履约  销售 | 采购 | 库存(余额真源) | 发运/结算
+                 ↑ 消费事实（stock.move.fact.v1）
+L3 作业执行  作业内核(task/task_group) + 位置/资源 + 场景包(WMS/MES/厂内物流/VAS/交付) + 设备接入
+                 ↑
+L2 主数据    Party(身份锚+角色) | 物料/BOM/工艺 | 位置 | UoM/币/税 | HU/批次/SN
+                 ↑
+L1 业务平台  组织与数据范围 | 规则 | 任务/项目轴(project→project_task→task) | 审批 | 消息 | 事件到处置
+                 ↑
+L0 技术平台  BO 引擎/元数据 | 动作执行 | 权限内核 | UI 组件 | 集成平台 | 迁移/部署/租户/枚举
+```
+
+依赖规则：**箭头单向**；同层内允许横向调用，但跨域必须走服务/Facade；L3↔L4 只通过事实与接口 DTO。
+
+### 9.3 详细设计
+
+#### 9.3.1 L0 技术平台
+- 保持现有 `meta/core` + `meta/api` 框架 + `src/components` 通用组件不变。
+- 唯一新增：`layering_baseline.json` 的 `layers` 段（声明式，不写代码逻辑）。
+- `meta/core` 中业务对象字面量保持 0；core→services 棘轮维持 105。
+
+#### 9.3.2 L1 组织与数据范围 + 任务/项目轴
+- **不新建 `DataScopeResolver`**：复用现有 `OrgScopeService`（[org_scope_service.py](file:///d:/filework/excel-to-diagram/meta/services/org_scope_service.py)），它已是三态求值器（`off|compat|enforce`，控制参数 `org_scope_enforce`，v228 默认 off）：
+  ```
+  visible_org_ids(user_id, is_admin)                  # 可见组织集（None=全量）
+  visible_org_ids_for_function(user_id, function_type) # 组织参照按职能过滤
+  build_read_conditions(...) / is_writable(...)        # 读过滤 + 写校验
+  ```
+  本期只做「守卫 + 验证」：权限域内部 24 处实现不搬动；L2–L4 新增裸 `org_id IN` 即红（基线 0），用 `project_overview` 验证拦截器注入链路，再按 TBD-9 灰度提升 enforce 模式（先主数据/项目，后库存/财务）。
+- 任务/项目轴关系（**project_task 只产需求，不产任务**）：
+  ```
+  project → project_task（WBS，parent_id 多级 + 依赖边）
+                └→ 需求单据（source_demand_type='project_task', source_demand_id）
+                       └→ task（doc_ref_type / doc_ref_id 弱引用来源单据）
+  work_order_operation → task
+  delivery_line → task
+  ```
+- `project_task_guard_interceptor` 保留在 L1，规则不下沉。
+
+#### 9.3.3 L2 主数据
+- Party：写锚 `party`，读面 `party_archive`/`party_internal`，角色 `party_relation`，档案 `customer_account`/`vendor_account`。
+- 合并**已实现**（复用不重建）：`master_data.merge.preview/approve/reject` → `meta/core/master_data_merge.py:preview_merge/execute_merge` → 引用迁移 + 软删 + 审计 + `collab_identity_alias` 反查；本期只补「合并计划覆盖 4 张子表」与「合并后一致性校验」。
+- 位置轴：`locations` 自引用树（`site → warehouse → zone(可选) → bin`）+ `work_areas`（`warehouse_id`/`area_type`，不承载库存结构）+ `work_area_locations`；新增只读 `resolve_location` 补齐祖先，不新增 `location_type`。
+- 物料/BOM/工艺：复用 `item`/`bom`/`work_definition`；不新建 MES 专属物料表。
+- HU/批次/SN：复用既有对象；HU 是库存载体，不是作业对象。
+
+#### 9.3.4 L3 作业执行（核心）
+四层结构：
+
+```
+3.0 作业内核     task / task_group / task_exception / task_kind_profile
+                 ├ 状态机：created → released → claimed → in_progress → confirmed → closed
+                 ├ 能力：步骤依赖、资源产能、执行确认、取证、异常返工、离线幂等
+                 └ 唯一确认入口：WorkExecutionService.confirm_task()
+3.1 位置与资源    locations 自引用树(site/warehouse/zone/bin) + work_areas + 资源；resolve_location 统一解析
+3.2 场景包        WMS | MES | 厂内物流 | VAS | 交付（配置 + 编排 + 视图）
+3.3 设备接入      扫码/RFID/AGV/称重/PLC(OPC UA) → 作业事实事件
+```
+
+**三类交叉场景裁决（用户明确要求）**：
+
+| 场景 | 归属 | 理由 | 数据落点 |
+|---|---|---|---|
+| 工厂内也有仓储（线边库/原料库） | WMS 场景包 + `site(plant) → warehouse → bin`；线边用 `work_area.area_type=lineside` | 作业对象仍是移动/上下架；位置树统一 | `warehouse_task` + `inventory_transaction` |
+| 仓库内也有加工作业（组装/贴标/包装/质检） | VAS 场景包 + `work_area.area_type=vas/加工` | 有 BOM/规格/工序，但仍在仓内；不另建产线 | `work_order(type=vas)` + `task` + 工时/测量 |
+| 配送交付中也有作业（装车/配送/安装/POD） | 交付场景包 + 客户现场 `location_type=site`；车辆为资源 | 需离线与客户现场取证；内核同一套 | `task` + `delivery` + POD 取证 |
+
+**WM/MES 是否分开的结论**：**不按仓库/工厂切域**。四个判据（见 FR-010）全部指向「同内核、同层、只拆部署单元」。对标：SAP 用 EWM 与 PP/MES 两个产品靠 PSA/看板桥接（成本高、线边库存两套）；Dynamics 365 用同一套 warehouse work 框架同时服务生产领料与出库（最接近本方案）；Odoo `stock`/`mrp` 共享 `stock.move`。因此本项目选择「**共享内核 + 场景包**」，用部署单元解决终端差异。
+
+#### 9.3.5 L4 商务履约与库存真源
+- `inventory_transaction` 追加式事实（唯一真源，只 INSERT）；`inventory_balance` 可重建投影（UPSERT 由 `inventory_posting_service` 独占，空行清理只经 `stock_segment_service.prune_empty_balances`）；`inventory_reservation` 分配/锁。
+- 作业层只写事实，L4 负责过账/余额/成本。
+- 销售/采购/发运/发票匹配保持现状，只把计价调用改为内核入口。
+
+#### 9.3.6 L5 横切
+- 计价：`PricingDeterminationService` 为销售/报价唯一入口（已实现）；采购/分包先冻结为 L4 域内策略并加算术守卫，并入内核见 TBD-11；税/币/折扣边界显式化（见 FR-003）。
+- 质量：`inspection*` 被 L3 执行调用，不合格升级 `case`（事件到处置）。
+- 财务接口：`customer_invoice`/`vendor_invoice` 适配只做映射，不含计价规则。
+
+#### 9.3.7 前端分层
+```
+views（领域页面） → services（HTTP 封装） → 后端 API
+       ↓
+components（通用/领域组件） ← composables（状态/逻辑）
+```
+守卫：`views` 不出现 `axios`/`fetch`；`components` 不 import `views`；平台组件（L0）不 import 领域 store。
+
+### 9.4 备选方案
+
+| 方案 | 描述 | 结论 | 理由 |
+|---|---|---|---|
+| A. 按 WMS/MES 切两个域 | 各自建任务、库存、位置 | ❌ 否决 | 工厂内仓储/仓内加工/配送作业三类交叉会导致两套任务、两套库存；头部仅有 SAP 采用且代价是 PSA 桥接 |
+| B. 先拆微服务 | 作业/库存/计价独立服务 | ❌ 否决（本期） | 当前单体 31 万行、团队与运维不支撑；先分层再按需拆进程 |
+| C. 物理搬目录到 `meta/domains` | 按层建目录 | ❌ 否决 | v2.0 已论证：搬目录收益低、冲突高；逻辑分层 + 守卫足够 |
+| D. 保持现状只写文档 | 不加守卫 | ❌ 否决 | 平台层会继续被反向依赖，105 行只是当前快照 |
+| **E. 逻辑分层 + 守卫 + 场景包（本方案）** | 声明式层清单 + CI 断言 + 配置驱动场景 | ✅ 采纳 | 零运行时风险，可增量落地，与既有 Spec 不冲突 |
+
+### 9.5 实施与迁移
+
+**M0（不改运行时）**
+1. 扩展 `meta/tests/layering_baseline.json`：加 `layers` 段（L0–L5 的 `owner_paths`/`may_import`）。
+2. 扩展 `meta/tests/test_layering_contract.py`：`test_layer_direction` + 负向用例。
+3. 新增 `meta/tests/architecture/test_layer_write_boundaries.py`：跨域写表 + 余额只读。
+4. 只 `git add` 上述 3 个文件。
+
+**M1（改调用方，不改表）**
+1. 计价：销售/报价已接内核，只加算术守卫防回退；采购/分包按 TBD-11 决定是否并入，本期不迁移算法。
+2. 项目：在 `docs/architecture/16-...` 增补任务/项目轴定义；代码零改动（仅归属声明）。
+3. 数据范围：不动权限域内部 24 处存量；用 `project_overview` 验证拦截器注入链路，新增守卫禁止 L2–L4 出现裸 `org_id IN`（基线 0），最后按 TBD-9 提升 `org_scope_enforce` 模式。
+
+**M2（作业配置化）**
+1. `task_kind_profile` 已落库并部分被消费；本期只补 `allowed_doc_ref_types` 服务端校验，并确认 `wms_pick`/`wms_putaway`/`mes_report`/`vas_build`/`delivery_pod` 五类 `kind_code` 有配置；
+2. 位置解析统一 `resolve_location`；
+3. 场景包只加配置与视图。
+
+**M3/M4**：Party 缺口与合并、变更事件、离线队列、部署单元配置（按 TBD 决策推进）。
+
+**兼容/回滚**：M0 回滚=删测试与 `layers` 段；M1 回滚=恢复旧适配方法（保留一个版本）；M2 回滚=配置开关 `execution.kernel.v2=false`。
+
+### 9.6 测试策略
+
+| 层级 | 用例 | 入口 |
+|---|---|---|
+| 架构守卫 | 层方向、写入边界、余额只读、前端分层 | `python d:\filework\test.py --file meta/tests/architecture/...` |
+| 契约 | 计价内核、Party 合并、数据范围解析 | 新增 `meta/tests/test_*_contract.py` |
+| 回归 | 项目 6 个测试、作业既有测试 | `python d:\filework\test.py --file ...` |
+| E2E | 领料一次只记 1 条事实 + 1 次投影；断网重放幂等 | Playwright / 既有 E2E |
+
+> 测试唯一入口为 `python d:\filework\test.py`（禁 pytest，L1）；`--all` 有并发假失败，需再跑 `--failed` 确认。
+
+### 9.7 回滚
+
+- 架构守卫文件中任一测试可独立删除，不影响运行时。
+- `layers` 段被守卫读取；删除后守卫退化为 v2.0 三条断言。
+- 所有调用方改造均保留旧方法一版，回滚只需恢复调用。
+
+---
+
+## 10. TBD 列表
+
+| 编号 | 待决问题 | 影响 | 默认建议 | 决策人 |
+|---|---|---|---|---|
+| TBD-1 | ~~历史客商表是否物理清理~~ **已核实关闭（2026-12-01）**：库中 364 张表无 `customers`/`suppliers`，客商 = `party_relations`(role) + `customer_accounts`/`vendor_accounts` | 无 | 不需要视图或清理；实质遗留改为 `relation_id` 缺 DB 级 FK（schema 注释 TBD-16，独立编号） | 架构 |
+| TBD-2 | 计价税/币口径默认值 | 金额一致性 | **已核实**：`sales_order` 已有 `tax_included_pricing` 控制参数、`net/tax/gross` 金额、`tax_rate_percent`、`exchange_rate` 快照；pricing 已支持多币换算。默认价外，无需新决策；剩余动作=在 `pricing_determination.yaml` 补税口径声明（当前该文件无税字段） | 财务 + 架构 |
+| TBD-3 | 项目轴本期是否含多级 WBS/EVM | 范围膨胀风险 | **已核实**：多级 WBS 已由 `project_task.parent_id` + 依赖边支持；本期**不做 EVM**，仅确认范围边界 | 产品 |
+| TBD-4 | 作业表结构变更边界 | 存量数据风险 | **已核实**：7 张作业表全部已建（`tasks`/`warehouse_tasks`/`task_groups`/`task_exceptions`/`task_kind_profiles`/`production_tasks`/`asset_tasks`），无缺表；决策降级为「只增不删列」 | 架构 + DBA |
+| TBD-5 | 离线队列目标场景与优先级 | 决定 M4 是否启动 | **已核实**：离线队列未实现（设备 `OFFLINE` 只是状态，边缘无本地暂存/重放，断网事实会丢）；仍为真实待决，建议先交付包（配送/安装）试点 | 产品 |
+| TBD-6 | 主数据是否做自动匹配去重 | 工作量 | **已核实**：合并预览/审批/执行已完成（`master_data.merge.*` + `execute_merge` + `collab_identity_alias`）；仅剩是否做自动匹配，建议**不做**，保持人工发起 + 审批 | 产品 |
+| TBD-7 | 前端是否本期强制 `views→services` 守卫 | 改造成本 | **已核实**：越层仅 9 个文件（1 个 view 直连 axios 3 处 + 8 个 components import views 11 处）；建议立即启用守卫并**冻结这 9 个文件**，新增即红，存量后续随重构消减 | 前端负责人 |
+| TBD-8 | 场景包配置化 vs 代码分支 | 可维护性 | **已核实**：`task_kind_profile` 已配置化并被 `work_execution_service` 消费（`is_warehouse_task_required` L264/269、`transaction_profile` L278/314）；`allowed_doc_ref_types` 已建列并种数据（v371/v378）但服务端未校验。建议只补该字段校验与 `kind_code` 覆盖，**不允许代码分支** | 架构 |
+| TBD-9 | `org_scope_enforce` 是否一次性切 enforce | 越权/漏数风险 | **建议灰度**：先主数据/项目（读多写少）→ 再库存/财务（写敏感）；每模块先 `compat` 观察再 `enforce`；用 `OrgScopeService` 缓存 TTL 300s，切档后清缓存 | 架构 + 安全 |
+| TBD-10 | 是否扩展 `location_type`/`zone` 表达车辆/客户现场 | 模型污染 | **建议不扩展**：客户现场用 `location_type=site`；车辆/设备/班组走资源（`resource_group_id`）；`zone` 仅作仓内可选层级。扩展枚举会破坏现有层级校验与守卫 | 架构 |
+| TBD-11 | 采购/分包定价是否并入 `PricingDeterminationService` | 双引擎长期维护成本 | **建议本期不迁**：先加算术守卫（禁止新增折扣/税率/汇率字面量），采购域声明为 L4 策略；下一大版本评估把价目/协议匹配抽成 L5 策略提供者 | 架构 + 采购 |
+
+---
+
+## 附录：与既有文档的引用关系
+
+| 主题 | 权威文档 | 本 Spec 的定位 |
+|---|---|---|
+| 分层守卫实现细节 | `spec-platform-layering-2026-11-22.md` | 扩展，不替代 |
+| 作业字段/事务/校验 | `spec-wms-work-execution-impl-2026-11-23.md` | 引用 |
+| 作业对象模型 | `spec-wms-work-execution-unified-model-2026-11-23.md` | 引用 |
+| 作业缺口 | `spec-wms-work-execution-gap-closure-2026-11-27.md` | 引用 |
+| 设备接入 | `spec-device-runtime-p1` / `spec-device-integration-p2` | 引用 |
+| MES 主数据 | `spec-mes-masterdata-2026-11-24.md` | 引用 |
+| 线边仓/VAS | `research-wms-lineside-vas-2026-11-23.md` | 引用 |
+| 领域能力收敛 | `plan-domain-capability-consolidation-2026-11-29.md` | 边界由本 Spec 定，能力清单以其为准 |

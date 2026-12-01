@@ -230,6 +230,30 @@ L0 技术基座      datasource、transaction、tenant、审计存储、日志�
 
 ---
 
+## 9. 项目与任务轴：`project_task` 只产需求、不产任务（2026-12-01 增补）
+
+> 归属声明，不改变运行时行为。依据：`docs/specs/spec-platform-layering-execution-kernel-2026-12-01.md` FR-004。
+
+链路固定为：
+
+```mermaid
+flowchart LR
+  P[project<br/>计划容器] --> PT[project_task<br/>WBS/交付节点]
+  PT -->|source_demand_type=project_task| D[需求单据<br/>销售/采购/生产需求]
+  D --> T[task<br/>doc_ref_type/doc_ref_id]
+  T --> W[work_execution<br/>worklog]
+```
+
+约束：
+
+1. `project*` 归 **L1**（计划与规则层），禁止下沉到 L3 执行层；ETO 守卫 G1–G10 保留在 L1。
+2. `project_task` 是 WBS 节点：不生成 `tasks`、不挂 `work_order_operation`；需求入口只走 `source_demand_type='project_task' + source_demand_id`。
+3. `tasks` 通过 `doc_ref_type` / `doc_ref_id` 关联来源单据，不直接外键挂 `project_task`；工时只记在 `tasks/worklogs`。
+4. 不新建第三套任务表（白名单：`tasks`、`task_groups`、`warehouse_tasks`、`production_tasks`、`asset_tasks`、`task_exceptions`）；来源白名单由 `task_kind_profile.allowed_doc_ref_types` 声明（服务端校验见 FR-008）。
+5. 挣值（EVM）本期不做（TBD-3）。
+
+---
+
 ## 附录 A：现有模块 → 层映射（首批）
 
 | 模块 | 层/横切 | 备注 |
