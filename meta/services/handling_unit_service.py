@@ -72,6 +72,8 @@ ALIGNMENT_CODES = {
                             'hu.pack.reservation_mode'),
     # FR-006（Phase B）：余额-容器巡检
     'HU_BALANCE_DRIFT': ('BALANCE_HU_DRIFT', 'patrol', None),
+    # FR-010（Phase B）：at_ship 模式下序列未补齐
+    'HU_SERIAL_PENDING': (None, 'ship', None),
 }
 
 
@@ -1255,6 +1257,145 @@ class HandlingUnitService:
                          **self._doc_keys(doc))
         return location
 
+    # ------------------------------------------------------------------
+    # FR-010（Phase B）：延后录序列 at_ship
+    #   pending 为派生态（序列管控物料 + serial_id 为空 + qty>0），不落库，
+    #   以避免 schema 生成链改动；仅在总开关开启且 capture_mode=at_ship 生效。
+    # ------------------------------------------------------------------
+    def _capture_mode(self, org_id: Any) -> str:
+        value = self._param('hu.serial.capture_mode', 'at_pack',
+                            org_id=org_id)
+        return str(value or 'at_pack').strip().lower()
+
+    def _item_serial_tracked(self, item_id: Any) -> bool:
+        if _blank(item_id):
+            return False
+        try:
+            rows = self.ds.query(
+                'SELECT serial_tracked FROM %s WHERE id = ?'
+                % _table_name('item', 'items'), [item_id])
+        except Exception:
+            return False
+        return bool(rows and int(rows[0].get('serial_tracked') or 0))
+
+    def _pending_serial_rows(self, hu: Dict[str, Any],
+                             subtree: bool = True) -> List[Dict[str, Any]]:
+        """返回待补录序列的 material 行（派生，不落库）。"""
+        if not _alignment_enabled() \
+                or self._capture_mode(hu.get('org_id')) != 'at_ship':
+            return []
+        if subtree:
+            rows = self._exploded(hu)
+        else:
+            rows = [row for row in self._contents(hu['id'])
+                    if row.get('content_type') == CONTENT_MATERIAL]
+        return [row for row in rows
+                if _blank(row.get('serial_id'))
+                and _as_float(row.get('qty')) > 0
+                and self._item_serial_tracked(row.get('item_id'))]
+
+    def _assert_no_serial_pending(self, hu: Dict[str, Any]) -> None:
+        pending = self._pending_serial_rows(hu)
+        if not pending:
+            return
+        total = sum(_as_float(row.get('qty')) for row in pending)
+        raise HandlingUnitError(
+            '容器 %s 仍有 %g 件序列待补录，不能发运'
+            % (hu.get('hu_no'), total),
+            field_name='serial_id', rule='HU_SERIAL_PENDING')
+
+    def assign_serials(self, hu_id: Any, lines: Optional[List[Any]] = None,
+                       doc: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """为 at_ship 待补录行绑定具体序列（逐件落成 qty=1 的 material 行）。"""
+        hu = self._get_hu(hu_id)
+        if hu.get('status') not in (STATUS_OPEN, STATUS_SEALED):
+            raise HandlingUnitError(
+                '仅打开或已密封的容器可补录序列', field_name='status',
+                rule='HU_STATUS_INVALID')
+        doc = dict(doc or {})
+        assigned = 0
+        with self.ds.transaction():
+            for raw in (lines or []):
+                line = dict(raw or {})
+                serial_id, serial = self._resolve_assign_serial(hu, line)
+                self._consume_pending_row(hu, serial)
+                self.ds.execute(
+                    'INSERT INTO %s (hu_id, content_type, item_id, batch_id, '
+                    ' serial_id, qty, uom_id, created_at) '
+                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?)' % ITEM_TABLE,
+                    [hu['id'], CONTENT_MATERIAL, serial.get('item_id'),
+                     serial.get('batch_id'), serial_id, 1.0,
+                     line.get('uom_id'), _now()])
+                self._event_service().append_event(
+                    hu['id'], TXN_PACK, serial_id=serial_id,
+                    from_hu_id=None, to_hu_id=hu['id'], **self._doc_keys(doc))
+                assigned += 1
+        remaining = sum(_as_float(row.get('qty'))
+                        for row in self._pending_serial_rows(hu))
+        return {'hu_id': hu['id'], 'assigned': assigned,
+                'pending': remaining}
+
+    def _resolve_assign_serial(self, hu: Dict[str, Any],
+                               line: Dict[str, Any]):
+        serial_id = line.get('serial_id')
+        if _blank(serial_id) and not _blank(line.get('serial_no')):
+            rows = self.ds.query(
+                'SELECT * FROM %s WHERE item_id = ? AND org_id = ? '
+                'AND serial_no = ?' % _serial_table(),
+                [line.get('item_id'), hu.get('org_id'),
+                 line.get('serial_no')])
+            if not rows:
+                raise HandlingUnitError(
+                    '序列不存在：%s' % line.get('serial_no'),
+                    field_name='serial_no', rule='HU_NOT_FOUND')
+            serial_id = rows[0]['id']
+        if _blank(serial_id):
+            raise HandlingUnitError(
+                '补录序列缺少 serial_id 或 serial_no',
+                field_name='serial_no', rule='HU_NOT_FOUND')
+        serial = self._require_row(_serial_table(), serial_id, '序列号',
+                                   'HU_NOT_FOUND')
+        if not _blank(serial.get('org_id')) and not _blank(hu.get('org_id')) \
+                and int(serial['org_id']) != int(hu['org_id']):
+            raise HandlingUnitError(
+                '序列与容器不属于同一组织', field_name='serial_id',
+                rule='HU_BATCH_ORG_MISMATCH')
+        if str(serial.get('usage_status') or '') != 'in_stores':
+            raise HandlingUnitError(
+                '序列不处于在库状态，不能补录', field_name='serial_id',
+                rule='HU_SERIAL_NOT_IN_STORES')
+        existing = self.ds.query(
+            'SELECT hu_id FROM %s WHERE serial_id = ? AND content_type = ?'
+            % ITEM_TABLE, [serial_id, CONTENT_MATERIAL])
+        if existing and int(existing[0].get('hu_id') or 0) != int(hu['id']):
+            raise HandlingUnitError(
+                '序列已被其他容器占用', field_name='serial_id',
+                rule='HU_SERIAL_ALREADY_PACKED')
+        return serial_id, serial
+
+    def _consume_pending_row(self, hu: Dict[str, Any],
+                             serial: Dict[str, Any]) -> None:
+        pending = self._pending_serial_rows(hu, subtree=False)
+        matched = [row for row in pending
+                   if int(row.get('item_id') or -1)
+                   == int(serial.get('item_id') or -2)
+                   and (_blank(row.get('batch_id'))
+                        or int(row['batch_id'])
+                        == int(serial.get('batch_id') or -1))]
+        if not matched:
+            raise HandlingUnitError(
+                '该序列在容器内没有对应的待补录数量',
+                field_name='serial_id', rule='HU_SERIAL_PENDING')
+        row = matched[0]
+        left = _as_float(row.get('qty')) - 1.0
+        if left > 0:
+            self.ds.execute(
+                'UPDATE %s SET qty = ? WHERE id = ?' % ITEM_TABLE,
+                [left, row['id']])
+        else:
+            self.ds.execute('DELETE FROM %s WHERE id = ?' % ITEM_TABLE,
+                            [row['id']])
+
     def unpack(self, hu_id: Any, lines: Optional[List[Any]] = None,
                doc: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         hu = self._get_hu(hu_id)
@@ -1348,7 +1489,10 @@ class HandlingUnitService:
             blockers.append({'rule': 'HU_CONTENT_LOCATION_MISMATCH',
                              'field_name': 'location_id',
                              'message': '容器无库位，不能密封'})
-        return {'hu': hu, 'location_id': location, 'blockers': blockers}
+        pending_total = sum(_as_float(row.get('qty'))
+                            for row in self._pending_serial_rows(hu))
+        return {'hu': hu, 'location_id': location, 'blockers': blockers,
+                'serial_pending': pending_total}
 
     def seal(self, hu_id: Any,
              doc: Optional[Dict[str, Any]] = None,
@@ -1705,6 +1849,9 @@ class HandlingUnitService:
                     '容器 %s 未密封，不能整箱发运' % node.get('hu_no'),
                     field_name='status', rule='HU_SHIP_STATUS_INVALID')
         serial_ids = self._leaf_serial_ids(hu['id'])
+        # FR-010：at_ship 模式下发运前必须补齐序列，缺失则阻断（无 warn）。
+        if _alignment_enabled():
+            self._assert_no_serial_pending(hu)
         now = _now()
         # FR-010：发运接受的序列状态。加固开启后兼容跨组织在途序列；
         # 已发运序列仍拒绝重复置位。
@@ -2684,8 +2831,9 @@ class HandlingUnitService:
         """跨组织调拨收货：把源容器子树复制到目标组织。
 
         容器号按 (org_id, hu_no) 唯一，跨组织允许同号；物料行保留 item / qty /
-        batch_no（按目标组织重建批次关联），**不复制 serial_id**——序列号主档
-        按组织隔离，由目标组织收货录号重新建号。已存在同号容器时直接复用（幂等）。
+        batch_no（按目标组织重建批次关联）。序列号主档按组织隔离：总开关开启
+        （FR-011）时按同 `serial_no` 在目标组织建号并回链源序列（transfer），
+        关闭时保持旧行为不复制序列。已存在同号容器时直接复用（幂等）。
         """
         hu_no = str(source.get('hu_no') or '').strip()
         existing = self._find_hu(hu_no, org_id)
@@ -2736,11 +2884,56 @@ class HandlingUnitService:
                 batch_no = src_batch[0].get('batch_no') if src_batch else None
                 batch_id = self._resolve_batch(org_id, row.get('item_id'), batch_no)
             self.ds.execute(
-                'INSERT INTO %s (hu_id, content_type, item_id, batch_id, qty, '
-                ' uom_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)' % ITEM_TABLE,
+                'INSERT INTO %s (hu_id, content_type, item_id, batch_id, serial_id, qty, '
+                ' uom_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)' % ITEM_TABLE,
                 [target_id, row.get('content_type') or CONTENT_MATERIAL,
-                 row.get('item_id'), batch_id, _as_float(row.get('qty')),
+                 row.get('item_id'), batch_id,
+                 self._clone_serial(row.get('serial_id'), org_id,
+                                    row.get('item_id'), batch_id, doc),
+                 _as_float(row.get('qty')),
                  row.get('uom_id'), now])
+        return target_id
+
+    def _clone_serial(self, source_serial_id: Any, org_id: Any, item_id: Any,
+                      batch_id: Any,
+                      doc: Optional[Dict[str, Any]] = None) -> Optional[int]:
+        """跨组织调拨：按同 serial_no 在目标组织建号并回链源序列（FR-011）。
+
+        总开关关闭或源序列不存在时返回 None（保持旧行为：不复制序列）。
+        已存在同号目标序列直接复用；仅在其尚无父号时补齐 transfer 关系，幂等。
+        """
+        if not _alignment_enabled() or _blank(source_serial_id):
+            return None
+        rows = self.ds.query(
+            'SELECT * FROM %s WHERE id = ?' % _serial_table(),
+            [source_serial_id])
+        if not rows:
+            return None
+        source = rows[0]
+        serial_no = str(source.get('serial_no') or '').strip()
+        if not serial_no:
+            return None
+        from meta.services.serial_number_service import (
+            STATUS_IN_STORES, SerialNumberService)
+        target = SerialNumberService(self.ds).create_or_get({
+            'item_id': item_id, 'org_id': org_id, 'serial_no': serial_no,
+            'batch_id': batch_id,
+            'quality_status': source.get('quality_status') or 'unrestricted',
+            'usage_status': STATUS_IN_STORES,
+            'parent_serial_id': source_serial_id,
+            'relation_type': 'transfer',
+            'source_type': 'received',
+            'source_doc_type': (doc or {}).get('doc_type'),
+            'source_doc_id': (doc or {}).get('doc_id'),
+            'remark': '跨组织调拨接收',
+        })
+        target_id = int(target['id'])
+        if target_id != int(source_serial_id) \
+                and _blank(target.get('parent_serial_id')):
+            self.ds.execute(
+                'UPDATE %s SET parent_serial_id = ?, relation_type = ?, '
+                ' updated_at = ? WHERE id = ?' % _serial_table(),
+                [source_serial_id, 'transfer', _now(), target_id])
         return target_id
 
     # ------------------------------------------------------------------

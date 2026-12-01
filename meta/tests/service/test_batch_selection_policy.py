@@ -94,6 +94,9 @@ class MemDS:
         cols = [d[0] for d in cur.description]
         return [dict(zip(cols, row)) for row in cur.fetchall()]
 
+    def execute(self, sql, params=None):
+        return self.conn.execute(sql, list(params or []))
+
 
 class FakeAudit:
     def __init__(self):
@@ -568,3 +571,86 @@ def test_allocate_shortage_raises():
         _selection(conn).allocate(1, 1, 8)
     assert exc.value.reason == 'shortage'
     assert exc.value.allocated == []
+
+
+# ---------------------------------------------------------------------------
+# FR-012：MRSL 接入批次选择
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def alignment_on():
+    from meta.core import feature_flags
+    feature_flags.set_flag('ENABLE_BATCH_SERIAL_HU_ALIGNMENT', True)
+    yield
+    feature_flags.set_flag('ENABLE_BATCH_SERIAL_HU_ALIGNMENT', False)
+
+
+def _exc_table(conn):
+    from meta.migrations import v421__hu_ssot_hardening as v421
+    conn.executescript(v421.EXC_DDL)
+
+
+def _mrsl_param(monkeypatch, days):
+    import meta.core.parameter_reader as reader
+    original = reader.read_parameter
+    monkeypatch.setattr(
+        reader, 'read_parameter',
+        lambda ds, code, default=None, **kw:
+        days if code == 'hu.batch.min_remaining_shelf_life_days' else original(
+            ds, code, default, **kw))
+
+
+def test_mrsl_warn_keeps_near_expiry_and_enqueues(alignment_on, monkeypatch):
+    conn = _build_db(seed_batches=True)
+    _exc_table(conn)
+    _add_batch(conn, 1, 'B-NEAR', qty=5, expiry='2026-12-15')
+    _add_batch(conn, 2, 'B-FAR', qty=5, expiry='2027-03-01')
+    _add_policy(conn, 'P', 'item', 'ITEM1', {'version': 1, 'limit': 10})
+    _mrsl_param(monkeypatch, 30)
+
+    allocations = _selection(conn).allocate(
+        1, 1, 4, required_date='2026-12-01')
+    assert allocations == [{'batch_id': 1, 'qty': 4}]
+    rows = conn.execute(
+        "SELECT error_code, hu_id FROM hu_exceptions "
+        "WHERE error_code = 'BATCH_MRSL_SHORT'").fetchall()
+    assert len(rows) == 1
+    assert rows[0][1] is None
+
+
+def test_mrsl_block_excludes_near_expiry(alignment_on):
+    conn = _build_db(seed_batches=True)
+    _add_batch(conn, 1, 'B-NEAR', qty=5, expiry='2026-12-15')
+    _add_batch(conn, 2, 'B-FAR', qty=5, expiry='2027-03-01')
+    _add_policy(conn, 'SL', 'item', 'ITEM1', {
+        'version': 1, 'limit': 10, 'shelf_life_days': 30})
+    allocations = _selection(conn).allocate(
+        1, 1, 4, required_date='2026-12-01')
+    assert allocations == [{'batch_id': 2, 'qty': 4}]
+
+
+def test_mrsl_off_when_threshold_zero(alignment_on, monkeypatch):
+    conn = _build_db(seed_batches=True)
+    _exc_table(conn)
+    _add_batch(conn, 1, 'B-NEAR', qty=5, expiry='2026-12-15')
+    _add_policy(conn, 'P', 'item', 'ITEM1', {'version': 1, 'limit': 10})
+    _mrsl_param(monkeypatch, 0)
+    allocations = _selection(conn).allocate(
+        1, 1, 4, required_date='2026-12-01')
+    assert allocations == [{'batch_id': 1, 'qty': 4}]
+    assert conn.execute(
+        "SELECT COUNT(*) FROM hu_exceptions").fetchone()[0] == 0
+
+
+def test_mrsl_ignored_when_flag_off(monkeypatch):
+    from meta.core import feature_flags
+    feature_flags.set_flag('ENABLE_BATCH_SERIAL_HU_ALIGNMENT', False)
+    conn = _build_db(seed_batches=True)
+    _exc_table(conn)
+    _add_batch(conn, 1, 'B-NEAR', qty=5, expiry='2026-12-15')
+    _add_policy(conn, 'P', 'item', 'ITEM1', {'version': 1, 'limit': 10})
+    _mrsl_param(monkeypatch, 30)
+    allocations = _selection(conn).allocate(
+        1, 1, 4, required_date='2026-12-01')
+    assert allocations == [{'batch_id': 1, 'qty': 4}]
+    assert conn.execute(
+        "SELECT COUNT(*) FROM hu_exceptions").fetchone()[0] == 0

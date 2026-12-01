@@ -35,10 +35,14 @@ CREATE TABLE batches (
 );
 CREATE TABLE serial_numbers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    item_id INTEGER, org_id INTEGER, serial_no TEXT, batch_id INTEGER,
+    item_id INTEGER, org_id INTEGER, serial_no TEXT, uii TEXT, revision TEXT,
+    batch_id INTEGER,
     usage_status TEXT DEFAULT 'defined',
     quality_status TEXT DEFAULT 'unrestricted',
     current_location_id INTEGER, shipped_at TEXT,
+    parent_serial_id INTEGER, relation_type TEXT, parent_item_id INTEGER,
+    source_type TEXT, source_doc_type TEXT, source_doc_id INTEGER,
+    received_at TEXT, produced_at TEXT, remark TEXT,
     created_at TEXT, updated_at TEXT,
     UNIQUE (item_id, org_id, serial_no)
 );

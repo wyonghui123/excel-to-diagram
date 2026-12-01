@@ -447,7 +447,7 @@ fields:
     db_column: relation_type
     nullable: true
     max_length: 20
-    description: 谱系关系（装配 / 包装）；P6a 不做服务与 UI
+    description: 谱系关系（装配 / 包装 / 调拨）；P6a 不做服务与 UI
     enum_values:
       - value: assembly
         label: 装配
@@ -455,6 +455,9 @@ fields:
       - value: packaging
         label: 包装
         color: info
+      - value: transfer
+        label: 调拨
+        color: warning
     value_help:
       source:
         type: enum

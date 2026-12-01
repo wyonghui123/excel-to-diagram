@@ -257,14 +257,82 @@
 
 ---
 
+### FR-010 延后录序列（`at_ship` + `serial_pending`，P2）
+
+> 落地 TBD-1：`at_pack` 为默认，`at_ship` 为可选模式，仅总开关开启时生效。
+
+**规则**：
+
+1. 参数 `hu.serial.capture_mode`：`at_pack`（默认）/ `at_ship`。
+2. `at_ship` 下，序列管控物料（`items.serial_tracked=1`）允许在 `pack` 仅给 `item_id + qty (+batch_id)`：material 行 `serial_id` 置空、`serial_pending=1`，`qty` 记待补序列数；也仍允许逐件给 `serial_id`（`serial_pending=0`）。
+3. 补齐入口 `assign_serials(hu_id, lines)`：为待补行绑定具体序列（校验：同组织、同物料、`in_stores`、未被其他容器占用、库位与容器一致）；按条拆成每条序列一行 `qty=1, serial_pending=0`，并扣减原待补行 qty；补不满保留剩余待补。
+4. `ship_hu` 前置：子树内存在 `serial_pending=1` 的行 → 抛 `HU_SERIAL_PENDING`（block，无 warn），不写事件、不改状态。
+5. `seal` 不阻断；`seal_check` 返回 `serial_pending` 计数供 UI 提示。
+6. 非序列管控物料、`at_pack` 模式、总开关关闭时，行为与 Phase A 完全一致。
+
+**数据**：不新增列；`serial_pending` 为派生态（序列管控物料的 material 行且 `serial_id` 为空、`qty>0`），读时计算，避免 schema 生成链改动。
+
+**验收**：
+
+- Given `at_ship` + 序列管控物料，When `pack` 只给 `item+qty=3`，Then 生成 1 行 `qty=3`、`serial_pending=1`、`serial_id` 为空。
+- Given 存在待补行，When `ship_hu`，Then 抛 `HU_SERIAL_PENDING`，状态保持 `sealed`、事件数不变。
+- Given `assign_serials` 补 3 个序列，Then 3 行 `qty=1`、`serial_pending=0`，`ship_hu` 放行且发运序列数为 3。
+- Given `at_pack`（默认）或总开关关闭，Then 行为与 Phase A 一致（回归用例保持绿）。
+
+---
+
+### FR-011 跨组织调拨序列重建与互链（P2）
+
+> 落地 TBD-3：不复制 `serial_id`，按同 `serial_no` 在目标组织重建，并写源/目标互链。
+
+**规则**：
+
+1. 跨组织调拨（`ship_transfer` 且 `from_org_id <> to_org_id`）在目标组织收货完成时，若源容器子树含序列：
+   - 目标组织按 `(item_id, 同 batch_no)` 解析/建档批次；
+   - 按 `serial_no` 在目标组织 `create_or_get` 序列，`usage_status='in_stores'`、`current_location_id=目标库位`；
+   - 目标序列写 `parent_serial_id = 源序列 id`、`relation_type='transfer'`（新增枚举值），形成源→目标指向。
+2. 源序列保持 `shipped` / `in_transit`，不复制主键、不改源组织。
+3. 目标容器 `handling_unit_items.serial_id` 指向重建后的目标序列（逐件映射）。
+4. `create_or_get` 幂等：目标组织已存在同 `serial_no` 时复用，不重复建档、不重复互链。
+5. 同组织调拨不重建、不写互链（沿用原序列）。
+
+**数据**：`serial_numbers.relation_type` 枚举新增 `transfer`（列已存在，不改表结构）。
+
+**验收**：
+
+- Given ORG1→ORG2 调拨 1 个 HU 含 2 个序列，When 目标收货完成，Then ORG2 存在 2 个同 `serial_no` 新序列，`parent_serial_id` 指向 ORG1 序列，`relation_type='transfer'`。
+- Given 目标已存在同 `serial_no`（重复收货），Then 复用目标序列，不新增行、不重复互链。
+- Given 同组织调拨，Then 不新建序列、不写互链。
+
+---
+
+### FR-012 MRSL 接入批次选择（P2）
+
+> 落地 TBD-5 第②层：MRSL 在分配/批次选择阶段生效，默认 warn、可按物料切 block。
+
+**规则**：
+
+1. 批次选择候选过滤增加最小剩余保质期（MRSL）判断：阈值取参数 `hu.batch.min_remaining_shelf_life_days`（0 = 关闭），可由物料级 `batch_selection_policy.rule_json.shelf_life_days` 覆盖。
+2. 剩余保质期 = `batches.expiry_date - 今日`（天）；`expiry_date` 为空视为不参与，保持原行为。
+3. `warn`（默认）：不排除批次，写日志并入队 `BATCH_MRSL_SHORT`（`hu_id` 为空）；可按物料切 `block`：从候选中剔除不足批次。
+4. 仅总开关开启时生效；不影响无 `expiry_date` 批次与现有选批结果。
+
+**验收**：
+
+- Given 阈值 30 天、批次剩余 10 天且 `warn`，Then 批次仍入选且入队 1 条 `BATCH_MRSL_SHORT`。
+- Given `block`，Then 该批次从候选剔除。
+- Given 阈值 0 或批次无 `expiry_date`，Then 不过滤、不入队。
+
+---
+
 ## 5. 数据与迁移
 
 | 项 | 内容 |
 |---|---|
 | 新增表 | 无 |
-| 新增列 | 无（`batch_id` / `serial_id` 已存在） |
+| 新增列 | 无（Phase A / Phase B 均不新增列；FR-010 的 `serial_pending` 为派生态，不落库） |
 | 索引 | 确认 `handling_unit_items(batch_id)`、`serial_numbers(batch_id)` 存在；缺失则由新迁移补普通索引 |
-| 迁移 | `v42x__batch_serial_hu_alignment.py`：只补索引 + 建异常码常量，不回填业务数据；不新增列、不扩展枚举（序列批次回写与拆箱序列事件均不在本版落地） |
+| 迁移 | Phase A `v42x__batch_serial_hu_alignment.py`：只补索引 + 建异常码常量，不回填业务数据；FR-010 无列变更；FR-011 仅新增 `relation_type` 枚举值 `transfer`，不改表结构 |
 | 历史数据 | 上线前运行一次 `check_hu_balance_consistency` 与 `_resolve_batch` 体检（dry-run），差异入队，不阻断 |
 
 ---
@@ -330,7 +398,8 @@
 | A2 | FR-002 + FR-003（装箱数量、发运内容匹配） | 收货/发运链路用例全绿，warn 模式可观测 |
 | A3 | FR-004 + FR-007（质量效期门槛、拆箱归属留痕） | 三阶段门槛用例全绿，拆箱可回溯且序列事件行数不变 |
 | A4 | 灰度切 block + 全量回归 | 异常队列误报清零，`--all` + `--failed` 通过 |
-| B | FR-005 / FR-006 / FR-008（预占、巡检、追溯 API） | 需另行确认后再排期 |
+| B | FR-005 / FR-006 / FR-008（预占、巡检、追溯 API） | 已实现并提交（FR-006 doctor 接线待 `service_manager.py` 落地） |
+| B2 | FR-010 / FR-011 / FR-012（at_ship、跨组织重建、MRSL） | 验收细节见 §4；逐项实现 + 用例全绿 |
 
 ---
 
@@ -344,7 +413,7 @@
 | TBD-4 | 发运数量容差是否按 UOM 换算 | SAP 库存与容差均以基本计量单位为准，超发/欠发容差按物料主数据百分比配置 | 统一换算到基本单位后比较；容差 = max(绝对值 `qty_tolerance`, 行数量 × `qty_tolerance_pct%`)。UOM 换算失败直接 `HU_UOM_CONVERSION_MISSING`，不做近似 |
 | TBD-5 | 过期批次 warn/block 分界与临期预警 | SAP EWM 在物料主数据维护"最小剩余保质期（MRSL）"，出库拣选只建议剩余保质期达标的批次；批次过期由批次状态直接阻断 | 两层：①硬过期（`expiry_date < 今日`）封箱 warn、发运 block；②MRSL（天/百分比）在**分配/批次选择**阶段生效，默认 warn、可按物料切 block。建议把 MRSL 接入 `batch_selection_policy_service`，而不是只在发运口拦截 |
 
-上述结论落地为 Phase B 的三项新增：FR-010（延后录序列 `at_ship` + `serial_pending`）、FR-011（跨组织按同 `serial_no` 重建并互链）、FR-012（MRSL 接入批次选择）。Phase A 的 FR-001~004/007/009 不受影响。确认后补写 FR-010~012 的验收细节。
+上述结论落地为 Phase B 的三项新增：FR-010（延后录序列 `at_ship` + `serial_pending`）、FR-011（跨组织按同 `serial_no` 重建并互链）、FR-012（MRSL 接入批次选择）。Phase A 的 FR-001~004/007/009 不受影响。验收细节已补写至 §4（FR-010 / FR-011 / FR-012）。
 
 ---
 

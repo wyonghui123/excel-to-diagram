@@ -5529,7 +5529,7 @@ CREATE TABLE IF NOT EXISTS serial_numbers (
     shipped_at DATETIME,
     scrapped_at DATETIME,
     parent_serial_id INTEGER,
-    relation_type VARCHAR(20) CHECK (relation_type IN ('assembly', 'packaging')),
+    relation_type VARCHAR(20) CHECK (relation_type IN ('assembly', 'packaging', 'transfer')),
     parent_item_id INTEGER,
     source_type VARCHAR(20) NOT NULL CHECK (source_type IN ('received', 'produced', 'opening', 'issue_created')),
     source_doc_type VARCHAR(50),

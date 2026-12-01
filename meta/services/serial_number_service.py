@@ -119,7 +119,7 @@ USAGE_STATUSES = (STATUS_DEFINED, STATUS_IN_STORES, STATUS_IN_TRANSIT,
                   STATUS_RETURNED, STATUS_SCRAPPED)
 QUALITY_STATUSES = ('unrestricted', 'inspection', 'blocked')
 SOURCE_TYPES = ('received', 'produced', 'opening', 'issue_created')
-RELATION_TYPES = ('assembly', 'packaging')
+RELATION_TYPES = ('assembly', 'packaging', 'transfer')
 
 TXN_CREATE = 'create'
 TXN_RECEIVE = 'receive'

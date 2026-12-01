@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core import stock_status_policy
+from meta.core.batch_eligibility import remaining_shelf_life_days
 from meta.services.audit_service import AuditService
 from meta.services.batch_selection_policy_service import (
     BatchSelectionPolicyError,
@@ -25,6 +26,21 @@ from meta.services.batch_selection_policy_service import (
 from meta.services.stock_availability_service import StockAvailabilityService
 
 logger = logging.getLogger(__name__)
+
+
+def _alignment_enabled() -> bool:
+    """批次-序列-容器一致性加固总开关（FR-012 仅在开启时生效）。"""
+    from meta.core.feature_flags import is_enabled
+    return is_enabled('ENABLE_BATCH_SERIAL_HU_ALIGNMENT')
+
+
+def _as_int(value: Any) -> Optional[int]:
+    if value is None or value == '':
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 BATCH_TABLE = 'batches'
 BAL_TABLE = 'inventory_balances'
@@ -182,6 +198,7 @@ class BatchSelectionService:
             raise InvalidSelectionRuleError(
                 f'策略 {code} 的规则无效：{error}', policy_code=code)
 
+        filter_days, warn_days = self._mrsl_threshold(rule, org_id)
         rows = StockAvailabilityService(self.ds).eligible_batches(
             org_id, item_id,
             stock_status=stock_status_policy.pickable_statuses(
@@ -191,14 +208,65 @@ class BatchSelectionService:
             as_of=required_date,
             filters=rule['filters'] or None,
             sort_spec=rule['sort'],
-            min_remaining_shelf_life_days=rule.get('shelf_life_days'),
+            min_remaining_shelf_life_days=filter_days,
             allow_blocked=bool(rule['allow_blocked']),
             include_expired=False,
             include_zero_qty=False,
             limit=rule['limit'])
+        if warn_days:
+            self._enqueue_mrsl_short(org_id, rows, warn_days, required_date)
         for row in rows:
             row['id'] = row.get('batch_id')
         return rows, rule
+
+    def _mrsl_threshold(self, rule: Dict[str, Any],
+                        org_id: Any) -> Tuple[Optional[int], Optional[int]]:
+        """解析 MRSL 阈值的两种作用方式（FR-012）。
+
+        返回 ``(filter_days, warn_days)``：
+          · ``filter_days`` → 传给 `eligible_batches` 从候选中剔除；
+          · ``warn_days`` → 不剔除，仅对不足批次入队 `BATCH_MRSL_SHORT`。
+
+        总开关关闭时保持旧行为：物料级 `shelf_life_days` 直接剔除。
+        开启后：物料级显式配置 `shelf_life_days` = block（剔除，0 表示关闭）；
+        否则读参数 `hu.batch.min_remaining_shelf_life_days`，>0 时仅 warn。
+        """
+        policy_days = rule.get('shelf_life_days')
+        if not _alignment_enabled():
+            return _as_int(policy_days), None
+        if policy_days is not None:
+            days = _as_int(policy_days) or 0
+            return (days, None) if days > 0 else (None, None)
+        from meta.core.parameter_reader import read_parameter
+        param_days = _as_int(read_parameter(
+            self.ds, 'hu.batch.min_remaining_shelf_life_days', 0,
+            org_id=org_id)) or 0
+        return (None, param_days) if param_days > 0 else (None, None)
+
+    def _enqueue_mrsl_short(self, org_id: Any, rows: List[Dict[str, Any]],
+                            threshold: int, as_of: Any = None) -> None:
+        """warn 模式：剩余保质期不足的候选入队，不影响入选结果。"""
+        from meta.services.hu_exception_service import HuExceptionService
+        service = HuExceptionService(self.ds)
+        for row in rows:
+            remaining = remaining_shelf_life_days(row.get('expiry_date'), as_of)
+            if remaining is None or remaining >= threshold:
+                continue
+            logger.warning(
+                '[batch_selection] MRSL 不足 batch=%s remaining=%s 阈值=%s',
+                row.get('batch_no'), remaining, threshold)
+            try:
+                service.enqueue(
+                    stage='select', error_code='BATCH_MRSL_SHORT',
+                    error_message='批次剩余保质期不足',
+                    org_id=org_id, hu_id=None,
+                    payload={'batch_id': row.get('batch_id'),
+                             'batch_no': row.get('batch_no'),
+                             'expiry_date': row.get('expiry_date'),
+                             'remaining_days': remaining,
+                             'threshold_days': threshold})
+            except Exception:  # noqa: BLE001 - 入队失败不阻断选批
+                logger.warning('[batch_selection] MRSL 入队失败', exc_info=True)
 
     def allocate(self, item_id: Any, org_id: Any, qty: Any,
                  required_date: Any = None,
