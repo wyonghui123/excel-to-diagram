@@ -85,6 +85,37 @@ RATE_LIMIT_MAX_PER_SECOND = 5
 RATE_LIMIT_WINDOW_SECONDS = 1.0
 
 
+def aggregate_event_status(
+    statuses: Iterable[Optional[str]],
+) -> tuple:
+    """按投递集合聚合事件状态（spec §8），返回 (status, reason)。
+
+    纯函数：派发器刷新与影子对账共用同一规则，避免规则漂移。
+    - 无投递 → delivered(no_subscriber)
+    - 任一 pending/sending → pending
+    - 全 delivered → delivered
+    - 全 skipped → delivered(all_skipped)
+    - 全 failed/dead → failed(all_failed)
+    - 任一 delivered → delivered(partial)
+    - 其他 → failed(all_failed)
+    """
+    items = list(statuses)
+    if not items:
+        return STATUS_DELIVERED, STATUS_REASON_NO_SUBSCRIBER
+    if any(s in (STATUS_PENDING, STATUS_SENDING) for s in items):
+        return STATUS_PENDING, None
+    if all(s == STATUS_DELIVERED for s in items):
+        return STATUS_DELIVERED, None
+    if all(s == STATUS_SKIPPED for s in items):
+        return STATUS_DELIVERED, STATUS_REASON_ALL_SKIPPED
+    if all(s in (STATUS_FAILED, STATUS_DEAD) for s in items):
+        return STATUS_FAILED, STATUS_REASON_ALL_FAILED
+    if any(s == STATUS_DELIVERED for s in items):
+        return STATUS_DELIVERED, STATUS_REASON_PARTIAL
+    # failed + skipped 混合且无成功：按失败处理，等待重试
+    return STATUS_FAILED, STATUS_REASON_ALL_FAILED
+
+
 def _message_action_required(occurrence: Dict[str, Any]) -> bool:
     """P1-g：消息是否需要接收人处理。
 
@@ -1492,21 +1523,8 @@ class ChangeEventDispatcher:
             return
 
         statuses = [row.get('status') for row in rows]
-        if not statuses:
-            self._mark(event_id, STATUS_DELIVERED, STATUS_REASON_NO_SUBSCRIBER)
-        elif any(s in (STATUS_PENDING, STATUS_SENDING) for s in statuses):
-            self._mark(event_id, STATUS_PENDING, None)
-        elif all(s == STATUS_DELIVERED for s in statuses):
-            self._mark(event_id, STATUS_DELIVERED, None)
-        elif all(s == STATUS_SKIPPED for s in statuses):
-            self._mark(event_id, STATUS_DELIVERED, STATUS_REASON_ALL_SKIPPED)
-        elif all(s in (STATUS_FAILED, STATUS_DEAD) for s in statuses):
-            self._mark(event_id, STATUS_FAILED, STATUS_REASON_ALL_FAILED)
-        elif any(s == STATUS_DELIVERED for s in statuses):
-            self._mark(event_id, STATUS_DELIVERED, STATUS_REASON_PARTIAL)
-        else:
-            # failed + skipped 混合且无成功：按失败处理，等待重试
-            self._mark(event_id, STATUS_FAILED, STATUS_REASON_ALL_FAILED)
+        status, reason = aggregate_event_status(statuses)
+        self._mark(event_id, status, reason)
 
     def _mark(self, event_id: int, status: str, reason: Optional[str] = None) -> None:
         """事件状态是投递集合的投影（FR-15）：不递增 retry_count，
