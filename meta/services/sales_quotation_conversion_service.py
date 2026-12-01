@@ -19,6 +19,7 @@ import logging
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
 from meta.core.action_kernel import inject_user_context
+from meta.core.doc_transform import transform
 from meta.core.line_items import LineItems
 
 logger = logging.getLogger(__name__)
@@ -523,23 +524,25 @@ class SalesQuotationConversionService:
 
     def _build_header(self, quote: Dict[str, Any], document_type_id: Any,
                       order_date: str, order_no: Optional[str]) -> Dict[str, Any]:
-        data = {field: quote.get(field) for field in HEADER_FIELD_MAP}
-        data.update({
+        overrides = {
             'document_type_id': document_type_id,
             'order_date': order_date,
             'quote_id': quote['id'],
             'status': STATUS_DRAFT,
             'approval_status': 'not_required',
-        })
+        }
         if order_no:
-            data['order_no'] = order_no
-        for required in ('customer_account_id', 'org_id', 'sales_org_id',
-                         'currency_id'):
-            if data.get(required) in (None, ''):
-                raise QuotationConversionError(
-                    '报价缺少 %s，无法生成订单' % required,
-                    'SQ_ERR_MAPPING_INCOMPLETE', quote.get('id'))
-        return {k: v for k, v in data.items() if v is not None}
+            overrides['order_no'] = order_no
+        return transform(
+            quote, HEADER_FIELD_MAP,
+            overrides=overrides,
+            required=('customer_account_id', 'org_id', 'sales_org_id',
+                      'currency_id'),
+            error_factory=lambda field: QuotationConversionError(
+                '报价缺少 %s，无法生成订单' % field,
+                'SQ_ERR_MAPPING_INCOMPLETE', quote.get('id')),
+            drop_none=True,
+        )
 
     def _build_line(self, order_id: Any, quote_id: Any, row: Dict[str, Any],
                     line_type_map: Dict[str, Any], price_mode: str) -> Dict[str, Any]:
@@ -549,22 +552,25 @@ class SalesQuotationConversionService:
             raise QuotationConversionError(
                 '订单缺少行类型 line_category=%s' % category,
                 'SQ_ERR_ORDER_LINE_TYPE_MISSING', quote_id)
-        data = {field: row.get(field) for field in LINE_FIELD_MAP}
-        data.update({
-            'order_id': order_id,
-            'quote_id': quote_id,
-            'quote_line_id': row['id'],
-            'line_no': row.get('line_no'),
-            'line_type_id': line_type_id,
-            'qty': row.get('convert_qty', row.get('qty')),
-            'status': 'open',
-            'net_amount': 0,
-            'tax_base_amount': 0,
-            'tax_amount': 0,
-            'gross_amount': 0,
-            'header_discount_amount': 0,
-            'header_surcharge_amount': 0,
-        })
+        data = transform(
+            row, LINE_FIELD_MAP,
+            derived={'qty': lambda src: src.get('convert_qty', src.get('qty'))},
+            overrides={
+                'order_id': order_id,
+                'quote_id': quote_id,
+                'quote_line_id': row['id'],
+                'line_no': row.get('line_no'),
+                'line_type_id': line_type_id,
+                'status': 'open',
+                'net_amount': 0,
+                'tax_base_amount': 0,
+                'tax_amount': 0,
+                'gross_amount': 0,
+                'header_discount_amount': 0,
+                'header_surcharge_amount': 0,
+            },
+            drop_none=True,
+        )
         if price_mode == 'repricing':
             # 交给订单取价引擎：不传单价与来源，避免与 W1-R2（手工价不覆盖）冲突
             data.pop('unit_price', None)
@@ -572,7 +578,7 @@ class SalesQuotationConversionService:
         else:
             # 搬运单价并把来源标为手工，保证订单侧不被自动取价覆盖
             data['price_source'] = data.get('price_source') or 'manual'
-        return {k: v for k, v in data.items() if v is not None}
+        return data
 
     def _line_category(self, row: Dict[str, Any]) -> str:
         category = str(row.get('line_category') or '')
@@ -599,23 +605,26 @@ class SalesQuotationConversionService:
         quote_no = self._allocate_no(
             QUOTE_OBJECT, document_type_id, quote_date, 'quote_date')
 
-        data = {field: quote.get(field) for field in HEADER_FIELD_MAP}
-        data.update({
-            'document_type_id': document_type_id,
-            'quote_no': quote_no,
-            'quote_date': quote_date,
-            'price_date': quote_date,
-            'valid_from': valid_from,
-            'valid_to': valid_to,
-            'revision_no': revision_no,
-            'revised_from_id': revised_from_id,
-            'status': STATUS_DRAFT,
-            'approval_status': 'not_required',
-            'pricing_status': 'pending',
-            'net_amount': 0,
-            'tax_amount': 0,
-            'gross_amount': 0,
-        })
+        data = transform(
+            quote, HEADER_FIELD_MAP,
+            overrides={
+                'document_type_id': document_type_id,
+                'quote_no': quote_no,
+                'quote_date': quote_date,
+                'price_date': quote_date,
+                'valid_from': valid_from,
+                'valid_to': valid_to,
+                'revision_no': revision_no,
+                'revised_from_id': revised_from_id,
+                'status': STATUS_DRAFT,
+                'approval_status': 'not_required',
+                'pricing_status': 'pending',
+                'net_amount': 0,
+                'tax_amount': 0,
+                'gross_amount': 0,
+            },
+            drop_none=True,
+        )
         data.update(header)
         data = {k: v for k, v in data.items() if v is not None}
 

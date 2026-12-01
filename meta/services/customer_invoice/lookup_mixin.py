@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from meta.core.billing_readiness import evaluate, first, state_check
+from meta.core.doc_transform import transform
 from meta.core.line_matcher import available as line_available
 from meta.services.internal_trade_policy import (
     ar_quantity_basis,
@@ -337,22 +338,22 @@ class InvoiceLookupMixin:
                               floor_zero=False)
 
     def _header_snapshot_from_order(self, order: Dict[str, Any]) -> Dict[str, Any]:
-        return {
-            'customer_account_id': order.get('customer_account_id'),
-            'bill_to_account_id': order.get('bill_to_account_id'),
-            'payer_account_id': order.get('payer_account_id'),
-            'bill_to_address_text': order.get('bill_to_address_text'),
-            'tax_registration_no': order.get('tax_registration_no'),
-            'currency_id': order.get('currency_id'),
-            'exchange_rate': order.get('exchange_rate'),
-            'exchange_rate_type': order.get('exchange_rate_type'),
-            'exchange_rate_date': order.get('exchange_rate_date'),
-            'payment_term_id': order.get('payment_term_id'),
-            'incoterm_code': order.get('incoterm_code'),
-            'org_id': order.get('org_id'),
-            'sales_org_id': order.get('sales_org_id'),
-            'project_id': order.get('project_id'),
-        }
+        return transform(order, (
+            'customer_account_id',
+            'bill_to_account_id',
+            'payer_account_id',
+            'bill_to_address_text',
+            'tax_registration_no',
+            'currency_id',
+            'exchange_rate',
+            'exchange_rate_type',
+            'exchange_rate_date',
+            'payment_term_id',
+            'incoterm_code',
+            'org_id',
+            'sales_org_id',
+            'project_id',
+        ))
 
     @staticmethod
     def _pick(row: Dict[str, Any], field: str, default: Any = None) -> Any:
