@@ -33,6 +33,21 @@ MERGED_STATUS = 'inactive'
 EFFECTIVE_RETIRED = 'retired'
 SOURCE_REQUIRED_STATUS = 'active'
 
+#: 合并 party 时必须迁移的角色档案引用（表缺失时自动跳过）。
+#: 历史单据行仍不改写 —— 这里只迁「主数据子集」（地址 / 税号 / 客商档案）。
+PARTY_REFERENCE_TABLES = (
+    ('party_addresses', 'party_id'),
+    ('party_tax_registrations', 'party_id'),
+    ('customer_accounts', 'relation_id'),
+    ('vendor_accounts', 'relation_id'),
+)
+
+#: relation_id 型表要求的 party_relation.role
+ACCOUNT_TABLE_ROLES = {
+    'customer_accounts': 'customer',
+    'vendor_accounts': 'vendor',
+}
+
 
 class MergeError(Exception):
     """合并校验/执行失败。"""
@@ -112,8 +127,12 @@ def validate_merge(object_type: str, source_id: Any, target_id: Any, *,
 def preview_merge(object_type: str, source_id: Any, target_id: Any, *,
                   data_source=None, meta_obj=None) -> Dict[str, Any]:
     """只读预览：返回计划 + 引用处理口径；零写入。"""
+    ds = data_source or _default_data_source()
     plan = validate_merge(object_type, source_id, target_id,
-                          data_source=data_source, meta_obj=meta_obj)
+                          data_source=ds, meta_obj=meta_obj)
+    migration = (_plan_party_references(ds, plan)
+                 if plan.get('object_type') == 'party'
+                 else _empty_reference_plan())
     return {
         'plan': plan,
         'references': {
@@ -122,6 +141,8 @@ def preview_merge(object_type: str, source_id: Any, target_id: Any, *,
             'rewritten_references': 0,
             'resolved_after_merge': plan['target_uid'],
             'note': 'historical rows keep original id/snapshot; reverse lookup via uid_alias',
+            # 主数据子集（地址 / 税号 / 客商档案）需要迁移到主记录（可解释的差异来源）。
+            'party_reference_migration': migration,
         },
     }
 
@@ -163,11 +184,19 @@ def execute_merge(plan: Dict[str, Any], actor: str = '',
         _update_status(ds, table, source_id, SOURCE_REQUIRED_STATUS)
         raise
 
+    # 别名就绪后再迁主数据子集：地址 / 税号 / 客商档案指向主记录；
+    # 唯一键冲突的行保留在源记录（不物理删除、不改历史单据）。
+    migration = (_migrate_party_references(ds, fresh)
+                 if fresh.get('object_type') == 'party'
+                 else _empty_reference_plan())
+
     _write_audit_merge(ds, fresh['object_type'], source_id, actor,
                        old_status=SOURCE_REQUIRED_STATUS,
                        new_status=EFFECTIVE_RETIRED,
                        source_uid=source_uid, target_uid=target_uid,
                        action='MERGE', reason=plan.get('reason') or '')
+
+    consistency = _verify_merge_consistency(ds, fresh, migration)
 
     return {
         'new_status': EFFECTIVE_RETIRED,
@@ -178,6 +207,8 @@ def execute_merge(plan: Dict[str, Any], actor: str = '',
         'target_id': fresh['target_id'],
         'target_uid': target_uid,
         'history_rewrite': False,
+        'reference_migration': migration,
+        'consistency': consistency,
     }
 
 
@@ -249,6 +280,244 @@ def record_rejection(plan: Dict[str, Any], actor: str = '',
     return {'new_status': 'rejected',
             'object_type': plan.get('object_type'),
             'source_id': plan.get('source_id')}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# party 主数据子集引用迁移 / 合并后一致性（FR-005）
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _empty_reference_plan() -> Dict[str, Any]:
+    return {'tables': {}, 'total_rows': 0, 'migrated_rows': 0,
+            'skipped_rows': 0, 'conflicts': [], 'target_id': None}
+
+
+def _try_query(ds, sql: str, params=None):
+    """表 / 列缺失时返回 ``None``（不同环境的迁移进度可能不一致）。"""
+    try:
+        return ds.query(sql, list(params or []))
+    except Exception:
+        return None
+
+
+def _target_relation_id(ds, source_relation: Dict[str, Any], target_id: Any):
+    """同角色 + 同法人域（le_org_id）的目标 party_relation id；不存在则 None。"""
+    rows = _try_query(
+        ds,
+        'SELECT id FROM party_relations WHERE party_id = ? AND role = ? '
+        'AND le_org_id IS ?',
+        [target_id, source_relation.get('role'),
+         source_relation.get('le_org_id')])
+    return rows[0]['id'] if rows else None
+
+
+def _detect_reference_conflict(ds, table: str, column: str, row: Dict[str, Any],
+                               source_id: Any, target_id: Any) -> str:
+    """返回冲突原因；空串表示可迁移。"""
+    if column == 'relation_id':
+        target_rel = _target_relation_id(ds, row, target_id)
+        if target_rel is None:
+            return 'target_relation_missing'
+        hit = _try_query(
+            ds, 'SELECT id FROM {0} WHERE relation_id = ?'.format(table),
+            [target_rel])
+        return 'target_account_exists' if hit else ''
+
+    if table == 'party_addresses':
+        hit = _try_query(
+            ds,
+            'SELECT id FROM party_addresses WHERE party_id = ? '
+            'AND address_id IS ? AND role IS ?',
+            [target_id, row.get('address_id'), row.get('role')])
+        if hit:
+            return 'duplicate_address_role'
+        is_default = str(row.get('is_default') or '').lower() in ('1', 'true')
+        if is_default and str(row.get('status') or 'active') == 'active':
+            hit = _try_query(
+                ds,
+                "SELECT id FROM party_addresses WHERE party_id = ? AND role IS ? "
+                "AND is_default = 1 AND status = 'active'",
+                [target_id, row.get('role')])
+            if hit:
+                return 'default_address_conflict'
+        return ''
+
+    if table == 'party_tax_registrations':
+        hit = _try_query(
+            ds,
+            'SELECT id FROM party_tax_registrations WHERE party_id = ? '
+            'AND country_id IS ? AND tax_type IS ? '
+            'AND registration_number IS ?',
+            [target_id, row.get('country_id'), row.get('tax_type'),
+             row.get('registration_number')])
+        return 'duplicate_tax_registration' if hit else ''
+
+    return ''
+
+
+def _plan_party_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
+    """只读计算迁移行数与冲突（preview 与 approve 差异可解释）。"""
+    result = _empty_reference_plan()
+    result['target_id'] = plan.get('target_id')
+    source_id = plan.get('source_id')
+    target_id = plan.get('target_id')
+
+    for table, column in PARTY_REFERENCE_TABLES:
+        if column == 'party_id':
+            rows = _try_query(
+                ds, 'SELECT * FROM {0} WHERE party_id = ?'.format(table),
+                [source_id])
+        else:
+            role = ACCOUNT_TABLE_ROLES[table]
+            rows = _try_query(
+                ds,
+                'SELECT a.id, a.relation_id, r.role, r.le_org_id '
+                'FROM {0} a JOIN party_relations r ON r.id = a.relation_id '
+                'WHERE r.party_id = ? AND r.role = ?'.format(table),
+                [source_id, role])
+        if rows is None:
+            result['tables'][table] = {'count': 0, 'disposition': 'not_present'}
+            continue
+
+        result['tables'][table] = {'count': len(rows),
+                                   'column': column,
+                                   'disposition': 'migrate_to_target'}
+        result['total_rows'] += len(rows)
+        for row in rows:
+            reason = _detect_reference_conflict(
+                ds, table, column, row, source_id, target_id)
+            if reason:
+                result['conflicts'].append(
+                    {'table': table, 'id': row.get('id'), 'reason': reason})
+    return result
+
+
+def _migrate_party_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
+    """迁移 party 主数据子集到主记录；冲突行保留在源记录并记账。"""
+    result = _empty_reference_plan()
+    result['target_id'] = plan.get('target_id')
+    source_id = plan.get('source_id')
+    target_id = plan.get('target_id')
+
+    for table, column in PARTY_REFERENCE_TABLES:
+        if column == 'party_id':
+            rows = _try_query(
+                ds, 'SELECT * FROM {0} WHERE party_id = ?'.format(table),
+                [source_id])
+        else:
+            role = ACCOUNT_TABLE_ROLES[table]
+            rows = _try_query(
+                ds,
+                'SELECT a.id, a.relation_id, r.role, r.le_org_id '
+                'FROM {0} a JOIN party_relations r ON r.id = a.relation_id '
+                'WHERE r.party_id = ? AND r.role = ?'.format(table),
+                [source_id, role])
+        if rows is None:
+            continue
+
+        result['tables'][table] = {'migrated': 0, 'skipped': 0,
+                                   'disposition': 'migrate_to_target'}
+        for row in rows:
+            reason = _detect_reference_conflict(
+                ds, table, column, row, source_id, target_id)
+            if not reason:
+                new_ref = (target_id if column == 'party_id'
+                           else _target_relation_id(ds, row, target_id))
+                if new_ref is None:
+                    reason = 'target_relation_missing'
+            if reason:
+                result['skipped_rows'] += 1
+                result['tables'][table]['skipped'] += 1
+                result['conflicts'].append(
+                    {'table': table, 'id': row.get('id'), 'reason': reason})
+                continue
+
+            sql, params = _scope(
+                'UPDATE {0} SET {1} = ? WHERE id = ?'.format(table, column),
+                [new_ref, row.get('id')], table, ds)
+            try:
+                ds.execute(sql, params)
+            except Exception as e:  # noqa: BLE001 - 单行失败不阻断整体合并
+                result['skipped_rows'] += 1
+                result['tables'][table]['skipped'] += 1
+                result['conflicts'].append(
+                    {'table': table, 'id': row.get('id'),
+                     'reason': 'update_failed: %s' % e})
+                continue
+            result['migrated_rows'] += 1
+            result['tables'][table]['migrated'] += 1
+    return result
+
+
+def _verify_merge_consistency(ds, plan: Dict[str, Any],
+                              migration: Dict[str, Any]) -> Dict[str, Any]:
+    """合并后校验：关系唯一键 / 租户列 / 审计留痕。"""
+    checks: Dict[str, Any] = {}
+    issues = []
+
+    duplicates = 0
+    relation_available = False
+    for table in ('customer_accounts', 'vendor_accounts'):
+        rows = _try_query(
+            ds,
+            'SELECT relation_id, COUNT(*) AS cnt FROM {0} '
+            'GROUP BY relation_id HAVING COUNT(*) > 1'.format(table))
+        if rows is None:
+            continue
+        relation_available = True
+        duplicates += len(rows)
+    checks['relation_unique'] = {'ok': duplicates == 0,
+                                 'duplicates': duplicates,
+                                 'available': relation_available}
+    if duplicates:
+        issues.append('relation_id 重复 %d 组' % duplicates)
+
+    target = (_load_row(ds, plan.get('table'), plan.get('target_id'))
+              if plan.get('table') else None)
+    tenant_id = (target or {}).get('tenant_id')
+    tenant_mismatch = 0
+    tenant_available = False
+    if tenant_id is not None:
+        for table, column in PARTY_REFERENCE_TABLES:
+            if column == 'party_id':
+                cond = 'party_id = ?'
+            else:
+                cond = ('relation_id IN (SELECT id FROM party_relations '
+                        'WHERE party_id = ?)')
+            if _try_query(ds, 'SELECT tenant_id FROM {0} LIMIT 1'.format(table)) is None:
+                continue  # 表缺失或没有 tenant_id 列
+            tenant_available = True
+            rows = _try_query(
+                ds,
+                'SELECT COUNT(*) AS cnt FROM {0} WHERE {1} '
+                'AND tenant_id != ?'.format(table, cond),
+                [plan.get('target_id'), tenant_id])
+            if rows:
+                tenant_mismatch += int(rows[0].get('cnt') or 0)
+    checks['tenant_consistent'] = {'ok': tenant_mismatch == 0,
+                                   'mismatch': tenant_mismatch,
+                                   'available': tenant_available}
+    if tenant_mismatch:
+        issues.append('迁移后跨租户引用 %d 行' % tenant_mismatch)
+
+    audit_rows = _try_query(
+        ds,
+        "SELECT COUNT(*) AS cnt FROM audit_logs WHERE action = 'MERGE' "
+        "AND object_type = ? AND object_id = ?",
+        [plan.get('object_type'), plan.get('source_id')])
+    if audit_rows is None:
+        checks['audit_trail'] = {'ok': True, 'available': False}
+    else:
+        audit_ok = int(audit_rows[0].get('cnt') or 0) > 0
+        checks['audit_trail'] = {'ok': audit_ok, 'available': True}
+        if not audit_ok:
+            issues.append('缺少合并审计记录')
+
+    ok = all((not c.get('available', True)) or c.get('ok')
+             for c in checks.values())
+    return {'ok': ok, 'checks': checks, 'issues': issues,
+            'target_id': plan.get('target_id'),
+            'migrated_rows': migration.get('migrated_rows', 0),
+            'skipped_rows': migration.get('skipped_rows', 0)}
 
 
 def _load_row(ds, table: str, row_id: Any) -> Optional[Dict[str, Any]]:

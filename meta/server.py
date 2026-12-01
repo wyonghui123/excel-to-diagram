@@ -179,6 +179,7 @@ from meta.handlers.collab_handlers import CollabHoldExpireHandler
 from meta.handlers.platform_handlers import PlatformTickHandler
 from meta.services.change_event_archive import ChangeEventArchiveHandler
 from meta.services.notification_reconcile import NotificationShadowReconcileHandler
+from meta.services.party_account_service import PartyAccountOrphanCheckHandler
 from meta.api.task_api import task_api_bp, set_scheduler as set_task_scheduler
 from meta.api.scheduler_api import (
     scheduler_bp, set_inprocess_schedulers,
@@ -792,6 +793,9 @@ def create_app(db_path=None):
     if is_module_enabled('party'):
         from meta.core.interceptors.party_relation_guard_interceptor import PartyRelationGuardInterceptor
         bo_framework.register_interceptor(PartyRelationGuardInterceptor())
+        # [FR-005 2026-12-01] 客商档案 relation_id 存在性 / 角色守卫（P44）。
+        from meta.core.interceptors.party_account_guard_interceptor import PartyAccountGuardInterceptor
+        bo_framework.register_interceptor(PartyAccountGuardInterceptor())
         # [internal_mark 派生 2026-10-22] 与 app_builder.with_interceptors() 同位登记；
         #   落 ComputedFieldHandler 以覆盖 manage_api / Excel 导入等绕过拦截器链的写路径。
         from meta.core.consistency_guard import ComputedFieldHandler
@@ -842,6 +846,9 @@ def create_app(db_path=None):
     #   与 app_builder.with_interceptors() 同位登记 —— 两条启动路径缺一会静默失效。
     from meta.core.interceptors.change_event_interceptor import ChangeEventInterceptor
     bo_framework.register_interceptor(ChangeEventInterceptor())
+    # [FR-006 2026-12-01] 主数据关键字段变更 → masterdata.changed.v1（P91）。
+    from meta.core.interceptors.master_data_change_interceptor import MasterDataChangeInterceptor
+    bo_framework.register_interceptor(MasterDataChangeInterceptor())
     bo_framework.register_interceptor(SecurityLogInterceptor())
     bo_framework.register_interceptor(OwnerAutoPermissionInterceptor())
     # [H13 2026-06-15] WriteScopeInterceptor 写权限数据范围检查
@@ -953,6 +960,7 @@ def create_app(db_path=None):
             'change_event_archive': ChangeEventArchiveHandler(),
             'notification_shadow_reconcile': NotificationShadowReconcileHandler(),
             'collab_hold_expire': CollabHoldExpireHandler(),
+            'party_account_orphan_check': PartyAccountOrphanCheckHandler(),
         }
 
         maintenance_scheduler = MaintenanceScheduler(

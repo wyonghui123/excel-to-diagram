@@ -30,7 +30,10 @@ from meta.services.master_data_merge_actions import (
     master_data_merge_reject_handler,
 )
 from meta.tests.factories.master_data_merge_fixture import (
+    delete_party_relation,
+    seed_account_for_relation,
     seed_parties,
+    seed_party_references,
     seed_sales_order,
     set_party_status,
 )
@@ -100,12 +103,48 @@ class MasterDataMergeTest(unittest.TestCase):
                 party_id INTEGER,
                 amount REAL
             );
+            CREATE TABLE party_relations (
+                id INTEGER PRIMARY KEY,
+                party_id INTEGER NOT NULL,
+                role VARCHAR(20) NOT NULL,
+                le_org_id INTEGER,
+                status VARCHAR(20) DEFAULT 'active',
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE customer_accounts (
+                id INTEGER PRIMARY KEY,
+                relation_id INTEGER NOT NULL UNIQUE,
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE vendor_accounts (
+                id INTEGER PRIMARY KEY,
+                relation_id INTEGER NOT NULL UNIQUE,
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE party_addresses (
+                id INTEGER PRIMARY KEY,
+                party_id INTEGER NOT NULL,
+                address_id INTEGER,
+                role VARCHAR(20),
+                is_default INTEGER DEFAULT 0,
+                status VARCHAR(20) DEFAULT 'active',
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE party_tax_registrations (
+                id INTEGER PRIMARY KEY,
+                party_id INTEGER NOT NULL,
+                country_id VARCHAR(10),
+                tax_type VARCHAR(20),
+                registration_number VARCHAR(50),
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
             """
         )
         self.ds = _DS(self.conn)
         self.meta = SimpleNamespace(table_name='parties', id='party')
         seed_parties(self.conn)
         seed_sales_order(self.conn, 1)
+        seed_party_references(self.conn)
 
     def tearDown(self):
         self.conn.close()
@@ -251,6 +290,70 @@ class MasterDataMergeTest(unittest.TestCase):
                                data_source=self.ds)
         self.assertEqual(out['new_status'], 'rejected')
         self.assertEqual(self._row('uid-A')['status'], 'active')
+
+    # ── FR-005：party 主数据子集引用迁移 ────────────────────────────────
+    def test_preview_reports_party_reference_migration(self):
+        result = preview_merge('party', 1, 2, data_source=self.ds,
+                               meta_obj=self.meta)
+        plan = result['references']['party_reference_migration']
+        self.assertEqual(plan['total_rows'], 4)
+        self.assertEqual(plan['conflicts'], [])
+        for table in ('customer_accounts', 'vendor_accounts',
+                      'party_addresses', 'party_tax_registrations'):
+            self.assertEqual(plan['tables'][table]['count'], 1)
+            self.assertEqual(plan['tables'][table]['disposition'],
+                             'migrate_to_target')
+
+    def test_merge_migrates_party_references(self):
+        result = execute_merge(self._plan(), actor='tester',
+                               data_source=self.ds, meta_obj=self.meta)
+
+        migration = result['reference_migration']
+        self.assertEqual(migration['migrated_rows'], 4)
+        self.assertEqual(migration['skipped_rows'], 0)
+        self.assertEqual(
+            self.ds.query('SELECT relation_id FROM customer_accounts '
+                          'WHERE id = 101')[0]['relation_id'], 21)
+        self.assertEqual(
+            self.ds.query('SELECT relation_id FROM vendor_accounts '
+                          'WHERE id = 102')[0]['relation_id'], 22)
+        self.assertEqual(
+            self.ds.query('SELECT party_id FROM party_addresses '
+                          'WHERE id = 201')[0]['party_id'], 2)
+        self.assertEqual(
+            self.ds.query('SELECT party_id FROM party_tax_registrations '
+                          'WHERE id = 301')[0]['party_id'], 2)
+
+        consistency = result['consistency']
+        self.assertTrue(consistency['ok'])
+        self.assertTrue(consistency['checks']['relation_unique']['ok'])
+        self.assertTrue(consistency['checks']['audit_trail']['ok'])
+
+    def test_merge_keeps_account_when_target_relation_taken(self):
+        seed_account_for_relation(self.conn, 'customer_accounts', 909, 21)
+
+        result = execute_merge(self._plan(), actor='tester',
+                               data_source=self.ds, meta_obj=self.meta)
+
+        migration = result['reference_migration']
+        self.assertEqual(migration['skipped_rows'], 1)
+        self.assertEqual(
+            self.ds.query('SELECT relation_id FROM customer_accounts '
+                          'WHERE id = 101')[0]['relation_id'], 11)
+        reasons = [c['reason'] for c in migration['conflicts']]
+        self.assertIn('target_account_exists', reasons)
+        # 源记录仍按合并语义退休
+        self.assertEqual(self._row('uid-A')['status'], 'inactive')
+
+    def test_preview_reports_missing_target_relation(self):
+        delete_party_relation(self.conn, 22)  # 目标 party 无 vendor 关系
+
+        result = preview_merge('party', 1, 2, data_source=self.ds,
+                               meta_obj=self.meta)
+        plan = result['references']['party_reference_migration']
+        conflicts = {(c['table'], c['reason']) for c in plan['conflicts']}
+        self.assertIn(('vendor_accounts', 'target_relation_missing'),
+                      conflicts)
 
 
 if __name__ == '__main__':

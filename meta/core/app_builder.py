@@ -468,6 +468,10 @@ class ApplicationBuilder:
         if is_module_enabled('party'):
             from meta.core.interceptors.party_relation_guard_interceptor import PartyRelationGuardInterceptor
             bo_framework.register_interceptor(PartyRelationGuardInterceptor())
+            # [FR-005 2026-12-01] 客商档案 relation_id 存在性 / 角色守卫（P44）：
+            #   customer_account / vendor_account 写入前校验目标 party_relation。
+            from meta.core.interceptors.party_account_guard_interceptor import PartyAccountGuardInterceptor
+            bo_framework.register_interceptor(PartyAccountGuardInterceptor())
             # [internal_mark 派生 2026-10-22] 按对手侧 party 来源派生内外标记。
             #   落 ComputedFieldHandler（_do_create/_do_update 的写前钩子）而非拦截器：
             #   拦截器链只覆盖 bo_api 路径，manage_api 与 Excel 导入绕过拦截器链，
@@ -513,6 +517,9 @@ class ApplicationBuilder:
         #   与 server.py 的 create_app() 同位登记 —— 两条启动路径缺一会静默失效。
         from meta.core.interceptors.change_event_interceptor import ChangeEventInterceptor
         bo_framework.register_interceptor(ChangeEventInterceptor())
+        # [FR-006 2026-12-01] 主数据关键字段变更 → masterdata.changed.v1（P91）。
+        from meta.core.interceptors.master_data_change_interceptor import MasterDataChangeInterceptor
+        bo_framework.register_interceptor(MasterDataChangeInterceptor())
         bo_framework.register_interceptor(OperationLogInterceptor())
 
         logger.info("[AppBuilder] All interceptors registered")

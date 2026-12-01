@@ -88,6 +88,10 @@ DEFAULT_JOBS: List[Dict] = [
     # ── 跨实例协作（S8）：入站暂存过期 ──
     {'code': 'collab_hold_expire', 'handler': 'collab_hold_expire',
      'schedule': '0 3 * * *', 'trigger_mode': 'cron', 'enabled': True},
+    # ── 主数据一致性（FR-005）：客商档案 relation_id 孤儿巡检 ──
+    {'code': 'party_account_orphan_check',
+     'handler': 'party_account_orphan_check',
+     'schedule': '20 4 * * *', 'trigger_mode': 'cron', 'enabled': True},
 ]
 
 #: 任务域专属作业 —— **不由本调度器管辖**。
