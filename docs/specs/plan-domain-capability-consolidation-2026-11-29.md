@@ -1326,6 +1326,7 @@ def transform(src: dict, mapping: dict, *, defaults=None, overrides=None,
 | 2026-12-01 | U-H2 CAP-33 业务日历 | `212636e6`→`6f0fda95` | test_work_calendar 16；员工 17 / 工单 43 / 排班查询全绿；资源匹配 22/24（2 例既有 fixture 缺列） | 三套窗口算法收敛为 `Window` + `advance_business_minutes`；`windows_for_day` 留在域内 resolver（§18.7 约束 2）；错误码经 `WorkCalendarError.code` 映射不变 |
 | 2026-12-01 | U-H3 CAP-34 合同守卫基类 | `341fcb7c`→`0d864ab3` | 销售合同守卫 39 / 采购合同守卫 54 全绿（3 步每步复跑） | 仅上移 6 个确定同构方法；金额型 measure 折算等非同构部分留子类；错误类 / 错误码 / 消息逐字不变 |
 | 2026-12-01 | U-H4 CAP-35 子任务派生幂等 | `79272101`→`f58b1bd2` | test_child_task 15；工单执行桥接 16 / 工单服务 43 / 整改任务 6 全绿 | `latest`（审批含终态）与 `non_terminal`（整改五态排除）显式分离；报工 `task_events` 去重只加边界注释不迁移 |
+| 2026-12-01 | U-H5 CAP-36 状态投影扩面 | `0ccc5b2f`→`4f92225c` | test_quality_inspection_service 21；状态写入边界 3 / style guard 6 / 质量决策 / schema 契约 / 质检 API / 资产生命周期 / 工序状态投影全绿 | 批次质量投影内置 guard（只算不写）；计划状态改走 `apply_state`；`quality_status` 源写入与资产 `_transition` 属非投影写入，记录 deviation 不迁移 |
 
 ---
 
@@ -1545,6 +1546,22 @@ def ensure_task(ds, *, key, factory=None,
 5. **删除**：`_existing_refs` / `_insert_task` / `_find_open_task` 与整改模块 `TASK_TERMINAL_STATUSES`（迁移后无引用）。
 
 DoD：`test_child_task` 15 passed；`test_work_order_execution_bridge` 16 / `test_work_order_service` 43 / `test_case_remediation_task` 6 全绿；执行链重放不新增任务、审批重提仍取最新（由内核用例锁定，原服务用例回归确认）。
+
+---
+
+### 20.12 U-H5 CAP-36 状态投影扩面（H 批）
+
+依据 §18.10。实施结果：
+
+1. **内核**：`core/status_projection.recompute` 增 `guard(conn, parent_id) -> bool`；为真时只归约、不写回，仍返回状态（调用方可取「应得状态」）。取行统一为 `_query`（优先适配器 `query`，回落 DB-API `execute`），使裸 sqlite3 连接（单测）也能跑投影。
+2. **批次质量**：`services/status_reducers.py` 为 `batch_quality_status` 注册 guard（`inspections.batch_id=? AND serial_id IS NULL AND status IN ('pending','in_progress')`）；`quality_rollup.recompute_batch_quality` 改调 `apply_projection`，保留「无可汇总序列 → None（不写）」与「批次自身有未完结批次级检验 → 不覆盖父状态」两条口径；仅内部使用的 `batch_has_open_inspection` 删除（guard 收敛到投影）。
+3. **计划状态**：`quality_inspection_service` 的 `approve_plan` / `hold_plan` / `obsolete_plan` 三处裸写改走 `apply_state('inspection_plan', ...)`（批准与挂起都用声明动作 `approve`——覆盖 draft→approved / approved→on_hold，作废用 `manage`）；`updated_at_column=None`，`version` 仍按原口径在挂起恢复时 +1；`approved_scope_key` 唯一约束仍映射 `QUALITY_PLAN_SCOPE_CONFLICT`。
+4. **白名单**：`test_status_write_boundary` 删除 `quality_inspection_service.py: 3`；`test_service_style_guard._PARENT_STATUS_ALLOW` 移除 `quality_rollup.py`。
+5. **不迁移（deviation）**：`quality_inspection_service.freeze_material / set_material_status` 是物料可用性的**源写入**而非投影副本，按「真源不动」保留；`asset_lifecycle_service._transition` 实为枚举校验、无裸 SQL，设备 `operational_status` 由停机事实经 `EquipmentStatusService` 守卫写入、不在父状态白名单内，故资产侧无投影可迁，不新增声明。
+
+DoD：`test_quality_inspection_service` 21 passed（新增 guard 与计划生命周期用例）；`test_status_write_boundary` 3 / `test_service_style_guard` 6 / `test_quality_decision` / `test_quality_schema_contract` / `test_quality_inspection_api` / `test_asset_lifecycle_service` / 工序状态投影用例全绿。
+
+提交：`0ccc5b2f`（内核）→ `4f92225c`（调用点迁移 + 白名单收紧）。
 
 ---
 
