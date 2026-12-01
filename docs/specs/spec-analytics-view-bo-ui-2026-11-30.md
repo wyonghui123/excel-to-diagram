@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| 状态 | 实施中（M0 ✅ `2aef5b41` / M1 ✅ `1b31862d` / M2 ✅ `72c90745` / M3 实施中：过滤契约 + KPI/合计接入 + 对账全绿，浏览器 E2E 待补） |
+| 状态 | 实施中（M0 ✅ `2aef5b41` / M1 ✅ `1b31862d` / M2 ✅ `72c90745` / M3 ✅ `d2af1bda` + `5f9763f8`；M4 待启动，已重定义：P0 租户/组织口径 + 文档回填 + 前端纯函数单测 + 门禁） |
 | 日期 | 2026-11-30 |
 | 关联 | `spec-supplier-uninvoiced-ledger-2026-11-29.md`（M0–M5 已完成） |
 | 竞品研究 | `docs/research/head-products-analytics-board-2026-11-30.md`（SAP Fiori ALP / Odoo pivot / Salesforce Report / Power BI Embedded） |
@@ -12,6 +12,7 @@
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-01 | **M4 重定义**（研究结论）：① 新增 M4-T0 **[P0] 租户/组织口径**——分析视图 `po.org_id AS tenant_id`（v405/v416）+ 引擎注入 `users.tenant_id` + 前端同列下推 `org_id`，三者叠加导致「用户租户 ≠ 所选组织」时 KPI/合计静默为空（明细正常）；M3-T3 必须显式传 `tenant_id=ORG_ID` 才非空即为直接证据；② 取消「删除服务端 totals」——`/list` 契约 + 对账 oracle，前端已无消费不构成死代码；③ 浏览器 E2E 降级为前端纯函数单测 + 1 次手工冒烟 |
 | 2026-11-30 | 初版：现状核对（含 3 个 P0 安全缺口）、YAML/API/组件三段契约、M0–M4 里程碑 |
 | 2026-12-01 | M3 实施偏差（2 处）：① **OLAP 过滤契约扩展**（方案 A）：维度声明 `filter_ops`（`eq/in/gte/lte/contains`）、模型级 `search_columns`（OR-LIKE）与 `runtime_params`（`@as_of` 占位 → 参数占位符），guard 按声明算子/长度/日期校验；② 台账页**未替换为 `AnalyticsBoard` 分组表**：仅 KPI 卡片与合计块改由 2 个 OLAP 查询（`supplier×currency` / `basis×bucket×currency`）驱动，明细列表与 `/export` 不动（`include_inactive=false` 用 `basis=active_basis` 下推）。对账（M3-T3）5 组用例差值 = 0，含历史 `as_of`；M3-T4 的「切维度 → 小计」E2E 因未引入分组表而不适用，改为服务级对账 + 既有 CSV 行数断言 |
 | 2026-11-30 | M2 实施偏差（3 处）：① 迁移号 **v414 → v416**（v414 已被 `equipment_runtime_p1` 占用，v415 为他人未提交修改）；② 分析事实表改为**新建分析口径视图** `v_supplier_uninvoiced_open_line`（`ABS(open_qty) > 1e-6` 过滤零余量行，保证 KPI/分组与列表页一致；基视图 `v_supplier_uninvoiced_line` 保持全量，因为 `supplier_uninvoiced_actions` 开票后仍需读到 0 行）；③ M2-T3 语义由「重建台账视图加列」改为「新建分析视图 + 不动基视图」，`bucket`/`aging_days`/`aging_bucket` 只存在于分析视图 |
@@ -463,8 +464,9 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 ### 9.2 前端
 
 - 组件单测（Vitest + MSW）：四态渲染、KPI 取合计、小计插入、请求数 = 维度数+1、CSV 导出内容含 BOM。
-- E2E（`tests/e2e/`）：台账页 → KPI / 合计与 `/list` 同筛选数值一致 → 导出 CSV 行数 = 表体行数 + 表头。
-  - **M3 范围裁剪**：本轮未在台账页引入 `AnalyticsTable` 维度切换，原「切维度 → 小计出现」用例不适用；数值一致性由服务级对账（§9.1 台账对账）覆盖，CSV 行数由既有导出用例断言。浏览器 E2E 留待 M4。
+- 台账页映射单测（M4 降级）：`toKpiRow` / `toTotalRow` / `analyticsFilters` 抽为可导出纯函数 + Vitest，覆盖后端对账覆盖不到的字段拼写与过滤下推。
+- 手工冒烟（M4，1 次）：台账页 KPI / 合计与 `/list` 同筛选数值一致 → 导出 CSV 行数 = 表体行数 + 表头。
+  - **M3 范围裁剪**：本轮未在台账页引入 `AnalyticsTable` 维度切换，原「切维度 → 小计出现」用例不适用；数值一致性由服务级对账（§9.1 台账对账）覆盖，CSV 行数由既有导出用例断言。全栈浏览器 E2E 不再作为验收项（`tests/e2e/` 仅 1 个无关用例、无台账种子，成本高于收益）。
 
 ### 9.3 门禁
 
@@ -480,7 +482,7 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 | **M1 组件** | `analyticsService.js` + `AnalyticsBoard.vue`（KPI/分组/小计/图表/导出/四态） | §9.2 组件单测绿；可挂任意已有 `analytical_model` 的对象 |
 | **M2 台账模型** | `supplier_uninvoiced_open_line.yaml`（view BO + 模型 + board 配置）；**v416 新建分析口径视图**（零余量过滤 + `bucket` / `aging_days` / `aging_bucket`，不动基视图） | `sync_schema --check` + lint 通过；`/stats/model/supplier_uninvoiced_open_line` 返回正确 measures/dimensions |
 | **M3 接入** | 扩展 OLAP 过滤契约（M3-T0）；台账页 KPI / 合计改由 OLAP 两查询驱动；明细与导出不动 | 页面数值与改造前逐项一致（M3-T3 对账 5 组差值 = 0，含历史 `as_of`）；导出行为不变 |
-| **M4 收口** | 文档回填、浏览器 E2E、旧手写聚合代码删除 | 无死代码；§9 全绿 |
+| **M4 收口** | P0 租户/组织口径验证与修复、文档回填、前端纯函数单测、门禁 | 口径回归绿（OLAP 非空 ⟺ `/list` 非空）；§9 全绿 |
 
 依赖顺序：M0 → M1 → M2 → M3 → M4（M1 可与 M0 并行开发，但联调需 M0 完成）。
 
@@ -577,9 +579,11 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 
 | 任务 | 改动 | 验证 |
 |---|---|---|
-| M4-T1 | 删除服务端只为页面服务的 totals/group 计算（`/export` 若依赖则保留并注明） | 无引用（grep）+ 测试绿 |
-| M4-T2 | 回填台账 spec §7.8/§7.9 与本 spec §9 执行记录 | — |
-| M4-T3 | 门禁全跑：`sync_schema --check`、`gen_tenant_tables --check`、`declaration_gate`、`schema_lint`、`migration_registry` | 全绿 |
+| M4-T0 **[P0]**（新增：租户/组织口径） | 先定口径再改。现状：分析视图把组织当租户（`po.org_id AS tenant_id`，v405/v416），引擎注入 `f.tenant_id = users.tenant_id`（`TENANT_ENFORCE_ENABLED` 默认开），前端又下推 `org_id` 到同一列 → 用户租户 ≠ 所选组织时 KPI/合计静默为空，而 `/list` 正常。验证：`tenant_id=1` 用户选 `org_id≠1` 的组织，同参数对比 `/list` 与 `/stats/olap/supplier_uninvoiced_open_line`。修复按结论三选一：A 组织即租户（用所选 `org_id` 作 `tenant_id` + org 访问校验）；B 视图改用基表真实 `tenant_id` 作隔离列、`org_id` 独立维度（v417 + 漂移测试）；C 该模型豁免通用租户谓词 + API 层单点校验（不推荐） | 新增回归：同筛选下 OLAP 非空 ⟺ `/list` 非空；口径与 §14 R5 对齐（`g.current_user.org_id` vs `users.tenant_id` 二选一定稿） |
+| M4-T1 | **取消删除**：`/list` 的 `totals`/`metrics` 保留，作为 API 契约与 M3-T3 对账 oracle（前端已无消费 ≠ 死代码），在 `supplier_uninvoiced_service` 注明保留原因 | 无删除改动；既有对账 14 例继续绿 |
+| M4-T2 | 文档回填：台账 spec §7.8/§7.9 补 M3 OLAP 接入记录；本 spec §9 补 M3 对账结果 | 文档与代码路径一致 |
+| M4-T3 | 浏览器 E2E **降级**：`toKpiRow` / `toTotalRow` / `analyticsFilters` 抽为可导出纯函数 + Vitest；浏览器仅保留 1 次手工冒烟（KPI/合计与 `/list` 一致、导出 CSV 行数 = 表体 + 表头） | Vitest 全绿；冒烟记录入 §9 |
+| M4-T4 | 门禁全跑：`sync_schema --check`、`gen_tenant_tables --check`、`declaration_gate`、`schema_lint`、`migration_registry` | 全绿 |
 
 ---
 
