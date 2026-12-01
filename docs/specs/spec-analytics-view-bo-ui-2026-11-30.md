@@ -465,7 +465,7 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 
 - 组件单测（Vitest + MSW）：四态渲染、KPI 取合计、小计插入、请求数 = 维度数+1、CSV 导出内容含 BOM。
 - 台账页映射单测（M4 降级）：`toKpiRow` / `toTotalRow` / `analyticsFilters` 抽为可导出纯函数 + Vitest，覆盖后端对账覆盖不到的字段拼写与过滤下推。
-- 手工冒烟（M4，1 次）：台账页 KPI / 合计与 `/list` 同筛选数值一致 → 导出 CSV 行数 = 表体行数 + 表头。
+- 手工冒烟（M4，1 次）：台账页 KPI / 合计与 `/list` 同筛选数值一致 → 导出 CSV 行数 = 表体行数 + 表头。（2026-12-01 已完成，结果见 §9.4）
   - **M3 范围裁剪**：本轮未在台账页引入 `AnalyticsTable` 维度切换，原「切维度 → 小计出现」用例不适用；数值一致性由服务级对账（§9.1 台账对账）覆盖，CSV 行数由既有导出用例断言。全栈浏览器 E2E 不再作为验收项（`tests/e2e/` 仅 1 个无关用例、无台账种子，成本高于收益）。
 
 ### 9.3 门禁
@@ -483,6 +483,8 @@ sql, params = apply_tenant_scope(sql, params, fact_table, tenant_id=tenant_id, d
 | M4-T1 | `supplier_uninvoiced_service.list()` 的 `metrics` / `totals` 保留为 API 契约与 M3-T3 对账 oracle，并在返回处注明保留原因；无删除改动，metrics 15 例继续绿 |
 | M4-T3 | 抽出 `src/views/Purchase/supplierUninvoicedLedgerModel.js`（`round6` / `activeBasisOf` / `analyticsFilters` / `toKpiRow` / `toTotalRow`），页面改为 import；`src/views/Purchase/__tests__/supplierUninvoicedLedgerModel.spec.js` 8 例全绿（过滤文法 / include_inactive / 空筛选 / KPI 与合计映射 / 数值归一） |
 | 台账 API | 依赖模块落地后补跑 `test_supplier_uninvoiced_api.py` **10 例全绿**（含 `/export` 3 例），关闭台账 spec §7.9 待补测项 |
+| M4-T3 冒烟 | 浏览器真实页面（PlaywrightCLI，headless）打开 `/purchase/supplier-uninvoiced-ledger`，UI 选组织「上海用友YonBIP有限公司」+ 供应商「突突突」+ 日期区间 2000-01-01~2030-12-31 → 查询：KPI `#4 CNY 6 行 / 未开票金额 3,000.00 / 可计提 0.00 / 90+ 6 行 / 3,000.00`，合计 `订单 · 已订购未开票（仅催票）· CNY 6 行 / 数量 30 / 金额 3,000.00`，表体 6 行；与同筛选 `/list`（metrics 6/3000、totals 6/30/3000）及 OLAP 两查询逐项一致；`/export` CSV 7 行 = 6 行 + 表头；无前端运行时错误 |
+| 冒烟环境 | 开发库 `meta/architecture.db` 落后 52 个待执行迁移（含 v405/v412/v416/v417），直接冒烟会因视图不存在失败；故复制为 `.runtime/smoke-417.db` 并在副本上执行待应用迁移，后端以 `SQLITE_DB_PATH` 指向副本启动，**共享开发库未改动**。另因非本域 `customer_invoice_line.yaml` / `sales_*` 的 `field_freezes` 4 条导致启动自检失败，临时用 `DECLARATION_GATE_ON_START=0` 应急开关（未修改他人文件） |
 | 提交 | `8245e53e`（v417 + YAML + 夹具 + 两个测试文件） |
 
 ---
