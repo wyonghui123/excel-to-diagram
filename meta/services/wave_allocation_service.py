@@ -15,9 +15,12 @@
   · 选货策略（研究 §2.3）：内建 `fefo / fifo / lifo`，不建策略表。
 """
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.batch_eligibility import (
+    QUALITY_UNRESTRICTED, expiry_clause, quality_clause, resolve_sort,
+)
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.inventory_reservation_service import (
     InventoryReservationService,
@@ -342,9 +345,9 @@ class WaveAllocationService:
                             ) -> List[Dict[str, Any]]:
         """按策略取可拣余额；只读，不写。
 
-        候选集过滤口径统一：质量状态 / 段 / 批次生命周期 / 批次归属走
-        `pickable_balance_predicate`（stock_status_policy 唯一入口）。
-        保质期窗口（P3-A）：`expiry_date` 早于 today+N 或为 NULL 的批次剔除。
+        候选集过滤口径统一：余额桶 / 段 / 批次归属走
+        `pickable_balance_predicate`；质量与效期走 `batch_eligibility`
+        纯谓词（与其他候选入口同一份事实，FR-01）。
         """
         select = ['b.location_id', 'b.batch_id', 'b.stock_status',
                   'b.qty_on_hand', 'b.qty_reserved']
@@ -354,6 +357,19 @@ class WaveAllocationService:
         where = ['b.org_id = ?', 'b.item_id = ?', predicate,
                  'b.qty_on_hand - b.qty_reserved > 0']
         params = [org_id, item_id] + predicate_params
+
+        # 质量：默认仅 unrestricted（与 eligible_batches 同一谓词）；
+        # 无批余额放行（P3-3：建 WT 时按策略补批）
+        quality = quality_clause(False, 'bt.', null_batch_ok=True)
+        if quality:
+            where.append(quality)
+            params.append(QUALITY_UNRESTRICTED)
+        # 效期：过期排除 + 剩余保质期下限（空效期 / 无批余额不约束）
+        expiry_where, expiry_params = expiry_clause(
+            None, False, min_shelf_life_days, 'bt.', null_batch_ok=True)
+        where.extend(expiry_where)
+        params.extend(expiry_params)
+
         has_received = self._has_column('inventory_balances',
                                         'first_received_date')
         if has_received:
@@ -367,12 +383,6 @@ class WaveAllocationService:
                          'ON lc.id = l.location_class_id')
             if self._has_column('location_classes', 'is_pickable'):
                 where.append('(lc.id IS NULL OR lc.is_pickable = 1)')
-
-        cutoff = self._shelf_life_cutoff(min_shelf_life_days)
-        if cutoff:
-            where.append('bt.expiry_date IS NOT NULL')
-            where.append('date(bt.expiry_date) >= date(?)')
-            params.append(cutoff)
 
         # 排序：物料级策略 sort 覆盖波次级默认（否则回退策略枚举）
         sort_spec = self._resolve_sort(item_id, org_id)
@@ -397,14 +407,8 @@ class WaveAllocationService:
 
     @staticmethod
     def _dsl_order(sort_spec: List[Dict[str, Any]]) -> str:
-        """物料级 DSL sort → SQL（batches 列，bt. 前缀；NULL 排最后）。"""
-        parts = []
-        for item in sort_spec:
-            column = 'bt.%s' % item['field']
-            direction = 'DESC' if item.get('dir') == 'desc' else 'ASC'
-            parts.append('(%s IS NULL) ASC' % column)
-            parts.append('%s %s' % (column, direction))
-        return ', '.join(parts)
+        """物料级 DSL sort → SQL（统一走 batch_eligibility.resolve_sort）。"""
+        return resolve_sort(sort_spec, 'bt.')
 
     @staticmethod
     def _order_clause(policy: str, has_received: bool,
@@ -451,14 +455,6 @@ class WaveAllocationService:
             elif clear_location:
                 modifier = ', (b.qty_on_hand - b.qty_reserved) ASC'
         return '%s%s, %s' % (primary, modifier, tail)
-
-    @staticmethod
-    def _shelf_life_cutoff(days: Any) -> Optional[str]:
-        """剩余保质期下限 → 到期日下界（YYYY-MM-DD）；0/空返回 None。"""
-        value = _to_int(days)
-        if value <= 0:
-            return None
-        return (date.today() + timedelta(days=value)).strftime('%Y-%m-%d')
 
     # ------------------------------------------------------------------
     # 读取 / 工具

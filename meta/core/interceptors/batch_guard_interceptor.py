@@ -10,7 +10,8 @@
   · 父批次单父、禁自指 / 成环（深度 ≤ 10）。
   · 更新时校验 `attribute_scopes(scope_ref='batch')` 必填特性是否已填。
 
-口径: 只做写前校验，不回填业务字段；唯一索引由迁移兜底。
+口径: 只做写前校验 + 回写 `validate_batch` 的归一化结果（FR-07）；
+      唯一索引由迁移兜底。
 """
 
 import logging
@@ -27,6 +28,9 @@ logger = logging.getLogger(__name__)
 
 OBJECT = 'batch'
 _WRITE_ACTIONS = ('crud_create', 'crud_update')
+#: validate_batch 归一化后回写 context.params 的字段（FR-07）
+_NORMALIZED_FIELDS = ('status', 'quality_status', 'source', 'qty',
+                      'qty_uom_id', 'expiry_date')
 
 
 class BatchGuardInterceptor(Interceptor):
@@ -45,7 +49,7 @@ class BatchGuardInterceptor(Interceptor):
         params = context.params if isinstance(context.params, dict) else {}
         old = dict(context.old_data or {})
         try:
-            service.validate_batch(params, old if old else None)
+            merged = service.validate_batch(params, old if old else None)
         except BatchError as error:
             raise ValidationFailedError(
                 message=str(error),
@@ -57,6 +61,11 @@ class BatchGuardInterceptor(Interceptor):
                     'params': {},
                 }],
             )
+        # FR-07：归一化结果回写，保证后续写入与校验使用同一份值
+        if isinstance(context.params, dict):
+            for field in _NORMALIZED_FIELDS:
+                if field in merged:
+                    context.params[field] = merged[field]
 
     def after_action(self, context: 'ActionContext') -> None:
         return None

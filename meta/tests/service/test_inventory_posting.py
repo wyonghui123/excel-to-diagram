@@ -384,3 +384,53 @@ def test_diff_report_flags_orphan_balance():
     assert report['diff_count'] == 1
     assert report['rows'][0]['orphan_balance'] is True
     assert report['rows'][0]['account_qty'] == 0.0
+
+
+# ---------------- 批次强制（spec-batch-domain FR-05 / T10） ----------------
+
+def _track_item(conn, tracked=1):
+    if 'batch_tracked' not in inv._columns(conn, 'items'):
+        conn.execute(
+            'ALTER TABLE items ADD COLUMN batch_tracked INTEGER DEFAULT 0')
+    conn.execute('UPDATE items SET batch_tracked = ? WHERE id = ?',
+                 [tracked, inv.ITEM_ID])
+    conn.commit()
+
+
+def test_batch_tracked_item_requires_batch():
+    conn = inv.seed()
+    _track_item(conn)
+
+    with pytest.raises(InventoryError) as error:
+        inv.posting_service(conn).post([_entry()], _source())
+
+    assert error.value.code == 'BATCH_REQUIRED'
+    assert _rows(conn, 'SELECT * FROM inventory_transactions') == []
+
+
+def test_batch_tracked_item_posts_with_batch():
+    conn = inv.seed()
+    _track_item(conn)
+
+    result = inv.posting_service(conn).post(
+        [_entry(batch_id=inv.BATCH_ID)], _source())
+
+    assert result['created'] == 1
+    balance = _rows(conn, 'SELECT * FROM inventory_balances')[0]
+    assert balance['batch_id'] == inv.BATCH_ID
+    tx = _rows(conn, 'SELECT * FROM inventory_transactions')[0]
+    assert tx['batch_id'] == inv.BATCH_ID
+
+
+def test_untracked_item_drops_batch_id():
+    """非批次物料即使行上带 batch_id，也不得落到余额 / 事务。"""
+    conn = inv.seed()
+
+    result = inv.posting_service(conn).post(
+        [_entry(batch_id=inv.BATCH_ID)], _source())
+
+    assert result['created'] == 1
+    balance = _rows(conn, 'SELECT * FROM inventory_balances')[0]
+    assert balance['batch_id'] == 0
+    tx = _rows(conn, 'SELECT * FROM inventory_transactions')[0]
+    assert not tx['batch_id']

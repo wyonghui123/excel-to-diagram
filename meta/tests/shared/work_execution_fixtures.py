@@ -373,10 +373,12 @@ def build_wave_allocation_db(requested=12.0, status='released'):
     """建库：波次 + 需求行 + 可拣/暂存/不可拣库位 + FEFO 批次库存。
 
     库存布局（物料 ITEM_ID / 组织 ORG_ID）：
-      · 库位10（拣货区）批次12 有效期 2025-12-01，5 件（最早到期）
-      · 库位7 （拣货区）批次11 有效期 2026-06-01，20 件
-      · 库位11（不可拣）批次13 有效期 2027-01-01，100 件（应被排除）
+      · 库位10（拣货区）批次12 有效期 today+10，5 件（最早到期）
+      · 库位7 （拣货区）批次11 有效期 today+30，20 件
+      · 库位11（不可拣）批次13 有效期 today+400，100 件（应被排除）
       · 库位9 （暂存区）无库存，作默认拣货目标位
+    有效期一律相对当天：过期批默认不可选（spec M5=Y），写死日期会随
+    运行时间推移整体过期，导致候选为空。
     """
     set_flag('ENABLE_WMS_WORK_EXECUTION', True)
     conn = build_db()
@@ -411,16 +413,16 @@ def build_wave_allocation_db(requested=12.0, status='released'):
         [NON_PICK_CLASS_ID, NON_PICK_LOCATION_ID])
 
     conn.execute(
-        "UPDATE batches SET expiry_date = '2026-06-01' WHERE id = ?",
-        [BATCH_ID])
-    conn.execute(
         'INSERT OR IGNORE INTO batches (id, batch_no, item_id, org_id, '
         "quality_status, expiry_date) VALUES (?, 'B012', ?, ?, "
-        "'unrestricted', '2025-12-01')", [BATCH_EARLY_ID, ITEM_ID, ORG_ID])
+        "'unrestricted', NULL)", [BATCH_EARLY_ID, ITEM_ID, ORG_ID])
     conn.execute(
         'INSERT OR IGNORE INTO batches (id, batch_no, item_id, org_id, '
         "quality_status, expiry_date) VALUES (?, 'B013', ?, ?, "
-        "'unrestricted', '2027-01-01')", [BATCH_NON_PICK_ID, ITEM_ID, ORG_ID])
+        "'unrestricted', NULL)", [BATCH_NON_PICK_ID, ITEM_ID, ORG_ID])
+    set_batch_expiry_days(conn, BATCH_ID, 30)
+    set_batch_expiry_days(conn, BATCH_EARLY_ID, 10)
+    set_batch_expiry_days(conn, BATCH_NON_PICK_ID, 400)
 
     conn.execute(
         'INSERT INTO inventory_balances (org_id, location_id, item_id, '

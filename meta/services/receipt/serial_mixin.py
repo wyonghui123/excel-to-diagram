@@ -28,15 +28,52 @@ class ReceiptSerialMixin:
         return rows[0]['id'] if rows else None
 
     def _resolve_batch_id(self, org_id: Any, item_id: Any,
-                          lot_no: Any) -> Optional[int]:
-        """收货行 lot_no → 批次 id（无匹配则返回 None，不阻断过账）。"""
-        if not lot_no or _blank(org_id) or _blank(item_id):
+                          lot_no: Any, qty: Any = None,
+                          produced_at: Any = None) -> Optional[int]:
+        """收货行 lot_no → 批次 id（唯一解析入口，必要时按采购来源建批）。
+
+        口径（spec-batch-domain FR-03 / FR-05）:
+          · 非批次物料：忽略 lot_no，强制 batch_id=0；
+          · 批次物料且 lot_no 为空 → BATCH_REQUIRED（阻断过账）；
+          · 批次物料且有 lot_no：解析失败时自动建批 source='purchase'。
+        """
+        if _blank(item_id):
             return None
-        rows = self._scoped_query(
-            'batches',
-            'SELECT id FROM batches WHERE item_id = ? AND org_id = ? '
-            'AND batch_no = ?', [item_id, org_id, lot_no])
-        return rows[0]['id'] if rows else None
+        if not self._item_batch_tracked(item_id):
+            return None
+        if _blank(lot_no):
+            raise ReceiptError(
+                '批次物料收货必须填写批号（lot_no）。',
+                field_name='lot_no', rule='BATCH_REQUIRED')
+        if _blank(org_id):
+            return None
+        from meta.services.batch_write_service import BatchWriteService
+        from meta.services.batch_service import BatchError
+        writer = BatchWriteService(self.ds)
+        batch = writer.resolve(item_id, org_id, lot_no)
+        if batch:
+            return batch.get('id')
+        try:
+            batch = writer.create_or_get({
+                'batch_no': lot_no, 'item_id': item_id, 'org_id': org_id,
+                'qty': qty, 'source': 'purchase', 'produced_at': produced_at})
+        except BatchError as error:
+            raise ReceiptError(str(error), field_name=error.field_name or 'lot_no',
+                               rule=error.rule or 'BATCH_CREATE_FAILED')
+        return batch.get('id')
+
+    def _item_batch_tracked(self, item_id: Any) -> bool:
+        if _blank(item_id):
+            return False
+        try:
+            rows = self._scoped_query(
+                'items',
+                'SELECT batch_tracked FROM items WHERE id = ?', [item_id])
+        except Exception:  # noqa: BLE001 - 精简夹具缺列
+            return False
+        if not rows:
+            return False
+        return bool(int(rows[0].get('batch_tracked') or 0))
 
     # ------------------------------------------------------------------ 序列号（P6a）
     def _item_serial_flags(self, item_id: Any) -> Dict[str, Any]:

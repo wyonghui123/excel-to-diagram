@@ -14,7 +14,6 @@
 
 import logging
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core import stock_status_policy
@@ -23,21 +22,12 @@ from meta.services.batch_selection_policy_service import (
     BatchSelectionPolicyError,
     BatchSelectionPolicyService,
 )
-from meta.services.stock_segment_service import DEFAULT_SEGMENT, SEGMENT_COLUMNS
+from meta.services.stock_availability_service import StockAvailabilityService
 
 logger = logging.getLogger(__name__)
 
 BATCH_TABLE = 'batches'
 BAL_TABLE = 'inventory_balances'
-
-
-def _to_int(value: Any) -> int:
-    if value is None or value == '':
-        return 0
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 0
 
 
 def _num(value: Any) -> float:
@@ -47,20 +37,6 @@ def _num(value: Any) -> float:
         return float(value)
     except (TypeError, ValueError):
         return 0.0
-
-
-def _parse_date(value: Any) -> Optional[date]:
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    text = str(value or '').strip()
-    if not text:
-        return None
-    try:
-        return datetime.strptime(text[:10], '%Y-%m-%d').date()
-    except ValueError:
-        return None
 
 
 def _policy_table() -> str:
@@ -198,7 +174,7 @@ class BatchSelectionService:
                         segment: Optional[Dict[str, Any]] = None,
                         location_id: Any = None
                         ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
-        """按策略取候选批（含每批可用量），顺序即 sort 顺序。"""
+        """按策略取候选批（委托候选批次唯一读 API，顺序即 sort 顺序）。"""
         code = policy.get('code') or ''
         try:
             rule = self.policy_service.validate_rule_json(policy.get('rule_json'))
@@ -206,62 +182,22 @@ class BatchSelectionService:
             raise InvalidSelectionRuleError(
                 f'策略 {code} 的规则无效：{error}', policy_code=code)
 
-        seg = dict(segment or DEFAULT_SEGMENT)
-        statuses = stock_status_policy.pickable_statuses(
-            bool(rule['allow_blocked']))
-        placeholders, status_params = stock_status_policy.in_clause(statuses)
-
-        seg_sql = ' AND ' + ' AND '.join(
-            'b.%s = ?' % column for column in SEGMENT_COLUMNS)
-        seg_params: List[Any] = [seg['stock_segment_type']]
-        seg_params.extend(_to_int(seg[column])
-                          for column in SEGMENT_COLUMNS[1:])
-
-        clauses = ['b.org_id = ?', 'b.item_id = ?',
-                   'bt.item_id = ?', 'bt.org_id = ?', 'bt.status != ?']
-        params: List[Any] = [org_id, item_id, item_id, org_id,
-                             stock_status_policy.CLOSED_LIFECYCLE]
-        if not rule['allow_blocked']:
-            clauses.append('bt.quality_status = ?')
-            params.append(stock_status_policy.UNRESTRICTED)
-        for item in rule['filters']:
-            clause = self._filter_clause(item, params, prefix='bt.')
-            if clause:
-                clauses.append(clause)
-
-        shelf_life_days = rule.get('shelf_life_days')
-        if shelf_life_days is not None:
-            base = _parse_date(required_date) or date.today()
-            threshold = (base + timedelta(
-                days=int(shelf_life_days))).isoformat()
-            clauses.append('bt.expiry_date IS NOT NULL')
-            clauses.append('date(bt.expiry_date) >= ?')
-            params.append(threshold)
-
-        if _to_int(location_id):
-            clauses.append('b.location_id = ?')
-            params.append(_to_int(location_id))
-
-        sql = (
-            'SELECT bt.id AS id, '
-            'COALESCE(SUM(b.qty_on_hand), 0) AS on_hand, '
-            'COALESCE(SUM(b.qty_reserved), 0) AS reserved, '
-            'COALESCE(SUM(b.qty_on_hand - b.qty_reserved), 0) AS available, '
-            'bt.expiry_date AS expiry_date '
-            'FROM %s bt JOIN %s b ON b.batch_id = bt.id '
-            'WHERE b.stock_status IN (%s)' % (BATCH_TABLE, BAL_TABLE,
-                                              placeholders)
-            + seg_sql + ' AND ' + ' AND '.join(clauses)
-            + ' GROUP BY bt.id '
-              'HAVING COALESCE(SUM(b.qty_on_hand - b.qty_reserved), 0) > 0'
-        )
-        order = self._order_clause(rule['sort'])
-        sql += ' ORDER BY %s' % order
-        sql += ' LIMIT ?'
-
-        bind: List[Any] = list(status_params) + seg_params + list(params)
-        bind.append(rule['limit'])
-        rows = self.ds.query(sql, bind) or []
+        rows = StockAvailabilityService(self.ds).eligible_batches(
+            org_id, item_id,
+            stock_status=stock_status_policy.pickable_statuses(
+                bool(rule['allow_blocked'])),
+            segment=segment,
+            location_id=location_id or 0,
+            as_of=required_date,
+            filters=rule['filters'] or None,
+            sort_spec=rule['sort'],
+            min_remaining_shelf_life_days=rule.get('shelf_life_days'),
+            allow_blocked=bool(rule['allow_blocked']),
+            include_expired=False,
+            include_zero_qty=False,
+            limit=rule['limit'])
+        for row in rows:
+            row['id'] = row.get('batch_id')
         return rows, rule
 
     def allocate(self, item_id: Any, org_id: Any, qty: Any,
@@ -351,53 +287,6 @@ class BatchSelectionService:
         if remaining > 1e-9:
             return None
         return allocations
-
-    @staticmethod
-    def _filter_clause(item: Dict[str, Any], params: List[Any],
-                       prefix: str = '') -> Optional[str]:
-        column = '%s%s' % (prefix, item['field'])
-        op = item['op']
-        if op == 'is_null':
-            return f'{column} IS NULL'
-        if op == 'is_not_null':
-            return f'{column} IS NOT NULL'
-        value = item.get('value')
-        if op == 'eq':
-            params.append(value)
-            return f'{column} = ?'
-        if op == 'ne':
-            params.append(value)
-            return f'{column} != ?'
-        if op == 'gt':
-            params.append(value)
-            return f'{column} > ?'
-        if op == 'gte':
-            params.append(value)
-            return f'{column} >= ?'
-        if op == 'lt':
-            params.append(value)
-            return f'{column} < ?'
-        if op == 'lte':
-            params.append(value)
-            return f'{column} <= ?'
-        if op == 'in':
-            params.extend(list(value))
-            return f'{column} IN ({", ".join("?" * len(value))})'
-        if op == 'between':
-            params.extend([value[0], value[1]])
-            return f'{column} BETWEEN ? AND ?'
-        return None
-
-    @staticmethod
-    def _order_clause(sort: List[Dict[str, Any]]) -> str:
-        parts = []
-        for item in sort:
-            column = 'bt.%s' % item['field']
-            direction = 'DESC' if item.get('dir') == 'desc' else 'ASC'
-            parts.append(f'({column} IS NULL) ASC')
-            parts.append(f'{column} {direction}')
-        parts.append('bt.id ASC')
-        return ', '.join(parts)
 
     # ------------------------------------------------------------------
     # 范围解析与策略读取

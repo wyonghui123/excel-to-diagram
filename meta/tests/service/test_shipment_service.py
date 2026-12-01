@@ -121,6 +121,20 @@ CREATE TABLE shipment_lines (
     created_at TEXT,
     updated_at TEXT
 );
+CREATE TABLE items (
+    id INTEGER PRIMARY KEY,
+    batch_tracked INTEGER DEFAULT 0
+);
+CREATE TABLE batches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_no TEXT NOT NULL,
+    item_id INTEGER NOT NULL,
+    org_id INTEGER NOT NULL,
+    status TEXT DEFAULT 'planned',
+    quality_status TEXT DEFAULT 'unrestricted',
+    expiry_date TEXT,
+    UNIQUE (item_id, org_id, batch_no)
+);
 """
 
 
@@ -693,3 +707,71 @@ def test_ledger_schedule_stays_not_started_without_delivery():
     _make_shipment(conn, qty=10)  # 仅建单，不发运
     assert SalesOrderFulfillmentService(_MemDS(conn)).recompute_order(
         _ORDER_ID) == FULFILL_NOT_STARTED
+
+
+# ---------------- 批次解析（spec-batch-domain FR-06 / T09） ----------------
+
+def _add_item(conn, iid=900, tracked=1):
+    conn.execute('INSERT INTO items (id, batch_tracked) VALUES (?, ?)',
+                 [iid, tracked])
+
+
+def _add_batch(conn, batch_no='B001', item_id=900, org_id=1):
+    conn.execute(
+        'INSERT INTO batches (batch_no, item_id, org_id) VALUES (?, ?, ?)',
+        [batch_no, item_id, org_id])
+    return _value(conn, 'SELECT MAX(id) FROM batches')
+
+
+def test_batch_resolution_requires_lot_no_for_tracked_item():
+    conn = _db()
+    _add_item(conn)
+
+    with pytest.raises(ShipmentError) as exc:
+        ShipmentService(_MemDS(conn))._resolve_batch_id({'item_id': 900}, 1)
+
+    assert exc.value.rule == 'BATCH_REQUIRED'
+    assert exc.value.field_name == 'lot_no'
+
+
+def test_batch_resolution_unknown_lot_raises_not_found():
+    conn = _db()
+    _add_item(conn)
+
+    with pytest.raises(ShipmentError) as exc:
+        ShipmentService(_MemDS(conn))._resolve_batch_id(
+            {'item_id': 900, 'lot_no': 'B-NONE'}, 1)
+
+    assert exc.value.rule == 'BATCH_NOT_FOUND'
+
+
+def test_batch_resolution_is_org_scoped():
+    """同批号跨组织不串批：组织 1 查不到组织 2 的批次。"""
+    conn = _db()
+    _add_item(conn)
+    batch_id = _add_batch(conn, org_id=2)
+    svc = ShipmentService(_MemDS(conn))
+
+    with pytest.raises(ShipmentError) as exc:
+        svc._resolve_batch_id({'item_id': 900, 'lot_no': 'B001'}, 1)
+
+    assert exc.value.rule == 'BATCH_NOT_FOUND'
+    assert svc._resolve_batch_id(
+        {'item_id': 900, 'lot_no': 'B001'}, 2) == batch_id
+
+
+def test_batch_resolution_untracked_item_returns_zero():
+    conn = _db()
+    _add_item(conn, tracked=0)
+
+    assert ShipmentService(_MemDS(conn))._resolve_batch_id(
+        {'item_id': 900, 'lot_no': 'B001'}, 1) == 0
+
+
+def test_batch_resolution_prefers_explicit_batch_id():
+    conn = _db()
+    _add_item(conn)
+    _add_batch(conn)
+
+    assert ShipmentService(_MemDS(conn))._resolve_batch_id(
+        {'item_id': 900, 'batch_id': 7, 'lot_no': 'B001'}, 1) == 7

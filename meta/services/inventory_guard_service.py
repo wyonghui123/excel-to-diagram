@@ -30,6 +30,8 @@ INV_LOCATION_REQUIRED = 'INV_LOCATION_REQUIRED'
 INV_LOCATION_INVALID = 'INV_LOCATION_INVALID'
 INV_LOCATION_ORG_MISMATCH = 'INV_LOCATION_ORG_MISMATCH'
 INV_BATCH_MISMATCH = 'INV_BATCH_MISMATCH'
+#: spec-batch-domain FR-05：批次管理物料过账缺批次
+BATCH_REQUIRED = 'BATCH_REQUIRED'
 INV_BATCH_BLOCKED = 'INV_BATCH_BLOCKED'
 INV_UOM_INVALID = 'INV_UOM_INVALID'
 INV_STATUS_INVALID = 'INV_STATUS_INVALID'
@@ -256,6 +258,19 @@ class InventoryGuardService:
                     {'batch_id': batch_id, 'quality_status': quality})
         return batch
 
+    def _item_batch_tracked(self, item_id: Any) -> bool:
+        """物料是否批次管理；精简夹具缺列时按非批次处理。"""
+        if _blank(item_id):
+            return False
+        try:
+            rows = self.ds.query(
+                'SELECT batch_tracked FROM items WHERE id = ?', [item_id])
+        except Exception:  # noqa: BLE001 - 精简夹具缺列
+            return False
+        if not rows:
+            return False
+        return bool(int(rows[0].get('batch_tracked') or 0))
+
     def resolve_type(self, code_or_id: Any) -> Dict[str, Any]:
         if _blank(code_or_id):
             raise InventoryError(INV_TYPE_INVALID, '库存移动类型不能为空')
@@ -352,6 +367,16 @@ class InventoryGuardService:
             entry.get('org_id'), direction, stock_status,
             allow_blocked=allow_blocked_batch,
             movement_type=txn_type.get('code'))
+        # FR-05：批次物料强制挂批；非批次物料强制 batch_id=0
+        if not self._item_batch_tracked(entry.get('item_id')):
+            batch = None
+        elif batch is None:
+            raise InventoryError(
+                BATCH_REQUIRED,
+                '批次管理物料 %s 过账缺少批次（batch_id）'
+                % entry.get('item_id'),
+                {'item_id': entry.get('item_id'),
+                 'source_line_id': entry.get('source_line_id')})
         base_qty = self.resolve_base_qty(entry.get('item_id'),
                                          entry.get('uom_id'), qty)
 

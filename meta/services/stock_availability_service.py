@@ -22,6 +22,8 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from meta.core.batch_eligibility import build_predicate, resolve_sort, \
+    remaining_shelf_life_days
 from meta.core import stock_status_policy
 from meta.services.stock_segment_service import DEFAULT_SEGMENT, SEGMENT_COLUMNS
 
@@ -109,6 +111,7 @@ class StockAvailabilityService:
 
     def __init__(self, data_source):
         self.ds = data_source
+        self._columns: Optional[set] = None
 
     # ------------------------------------------------------------------
     # 聚合可用量
@@ -174,14 +177,41 @@ class StockAvailabilityService:
     def eligible_batches(self, org_id: Any, item_id: Any,
                          stock_status: Any = None,
                          segment: Optional[Dict[str, Any]] = None,
-                         location_id: Any = 0) -> List[Dict[str, Any]]:
-        """按批聚合的可用量；0 可用 / 关批 / 状态不匹配一律排除。"""
+                         location_id: Any = 0, *,
+                         as_of: Any = None,
+                         filters: Any = None,
+                         sort_spec: Any = None,
+                         min_remaining_shelf_life_days: Any = None,
+                         allow_blocked: bool = False,
+                         include_expired: bool = False,
+                         include_zero_qty: bool = False,
+                         limit: Optional[int] = None
+                         ) -> List[Dict[str, Any]]:
+        """候选批次的唯一公开读 API（SSOT: S1）。
+
+        默认谓词：可用余额桶 + 未关批 + 质量 + 未过期 + 有可用量；
+        排序默认 FEFO。返回项固定含 `batch_id / batch_no / grade_code /
+        quality_status / expiry_date / qty_available / remaining_shelf_life_days`。
+        """
         statuses = _as_statuses(stock_status)
         placeholders, status_params = stock_status_policy.in_clause(statuses)
         seg = dict(segment or DEFAULT_SEGMENT)
-        clause, seg_params = self._segment_clause(seg, prefix='b.')
+        seg_clause, seg_params = self._segment_clause(seg, prefix='b.')
+        pred_sql, pred_params = build_predicate(
+            as_of=as_of, allow_blocked=allow_blocked,
+            include_expired=include_expired, include_zero_qty=True,
+            min_remaining_shelf_life_days=min_remaining_shelf_life_days,
+            filters=filters, batch_prefix='bt.', balance_prefix='b.')
+        columns = self._batch_columns()
+        extra_columns = ''
+        if 'batch_no' in columns:
+            extra_columns += 'bt.batch_no AS batch_no, '
+        if 'grade_code' in columns:
+            extra_columns += 'bt.grade_code AS grade_code, '
+        if 'quality_status' in columns:
+            extra_columns += 'bt.quality_status AS quality_status, '
         sql = (
-            'SELECT bt.id AS batch_id, '
+            'SELECT bt.id AS batch_id, ' + extra_columns +
             'COALESCE(SUM(b.qty_on_hand), 0) AS on_hand, '
             'COALESCE(SUM(b.qty_reserved), 0) AS reserved, '
             'COALESCE(SUM(b.qty_on_hand - b.qty_reserved), 0) AS available, '
@@ -190,18 +220,24 @@ class StockAvailabilityService:
             'WHERE b.org_id = ? AND b.item_id = ? '
             'AND b.stock_status IN (%s)' % (BATCH_TABLE, BAL_TABLE,
                                             placeholders)
-            + clause
-            + ' AND bt.item_id = ? AND bt.org_id = ? AND bt.status != ?'
+            + seg_clause
+            + ' AND ' + pred_sql
+            + ' AND bt.item_id = ? AND bt.org_id = ?'
         )
         params: List[Any] = ([_to_int(org_id), _to_int(item_id)]
-                             + status_params + seg_params
-                             + [_to_int(item_id), _to_int(org_id),
-                                stock_status_policy.CLOSED_LIFECYCLE])
+                             + status_params + seg_params + pred_params
+                             + [_to_int(item_id), _to_int(org_id)])
         if _to_int(location_id):
             sql += ' AND b.location_id = ?'
             params.append(_to_int(location_id))
-        sql += (' GROUP BY bt.id '
-                'HAVING COALESCE(SUM(b.qty_on_hand - b.qty_reserved), 0) > 0')
+        sql += ' GROUP BY bt.id'
+        if not include_zero_qty:
+            sql += (' HAVING COALESCE(SUM(b.qty_on_hand - b.qty_reserved), 0)'
+                    ' > 0')
+        sql += ' ORDER BY ' + resolve_sort(sort_spec, 'bt.')
+        if limit is not None and _to_int(limit) > 0:
+            sql += ' LIMIT ?'
+            params.append(_to_int(limit))
         try:
             rows = self.ds.query(sql, params) or []
         except Exception as exc:  # noqa: BLE001 - 表未建时无候选
@@ -209,12 +245,19 @@ class StockAvailabilityService:
             return []
         result = []
         for row in rows:
+            available = _num(row.get('available'))
             result.append({
                 'batch_id': row.get('batch_id'),
+                'batch_no': row.get('batch_no'),
+                'grade_code': row.get('grade_code'),
+                'quality_status': row.get('quality_status'),
+                'expiry_date': row.get('expiry_date'),
                 'on_hand': _num(row.get('on_hand')),
                 'reserved': _num(row.get('reserved')),
-                'available': _num(row.get('available')),
-                'expiry_date': row.get('expiry_date'),
+                'available': available,
+                'qty_available': available,
+                'remaining_shelf_life_days': remaining_shelf_life_days(
+                    row.get('expiry_date'), as_of),
             })
         return result
 
@@ -282,3 +325,13 @@ class StockAvailabilityService:
                 [table]))
         except Exception:  # noqa: BLE001
             return False
+
+    def _batch_columns(self) -> set:
+        """批次表实际列集合（精简夹具可能缺 grade_code 等可选列）。"""
+        if self._columns is None:
+            try:
+                rows = self.ds.query("PRAGMA table_info('%s')" % BATCH_TABLE)
+                self._columns = {row.get('name') for row in rows or []}
+            except Exception:  # noqa: BLE001 - PRAGMA 不可用时保守处理
+                self._columns = set()
+        return self._columns

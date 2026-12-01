@@ -75,6 +75,10 @@ CREATE TABLE batches (
     org_id INTEGER NOT NULL,
     status TEXT DEFAULT 'planned',
     quality_status TEXT DEFAULT 'unrestricted',
+    source TEXT,
+    qty REAL,
+    qty_uom_id INTEGER,
+    produced_at TEXT,
     production_date TEXT,
     expiry_date TEXT,
     created_at TEXT,
@@ -306,6 +310,7 @@ def install_inventory(conn, enable=True):
             'batch_no TEXT NOT NULL, item_id INTEGER NOT NULL, '
             'org_id INTEGER NOT NULL, '
             "quality_status TEXT DEFAULT 'unrestricted', "
+            'source TEXT, qty REAL, qty_uom_id INTEGER, produced_at TEXT, '
             'production_date TEXT, expiry_date TEXT, created_at TEXT, '
             'updated_at TEXT, UNIQUE (item_id, org_id, batch_no))')
     if 'default_inventory_location_id' not in _columns(conn, 'orgs'):

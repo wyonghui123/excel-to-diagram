@@ -517,7 +517,7 @@ class ShipmentService:
                 'stock_status': 'unrestricted',
                 'org_id': org_id,
                 'location_id': int(location_id),
-                'batch_id': self._resolve_batch_id(line) or None,
+                'batch_id': self._resolve_batch_id(line, org_id) or None,
                 'source_line_id': line.get('id'),
                 'remark': '交货单 %s %s' % (
                     header.get('delivery_no') or '', txn_label),
@@ -638,7 +638,7 @@ class ShipmentService:
                 'stock_status': 'unrestricted',
                 'org_id': org_id,
                 'location_id': int(location_id),
-                'batch_id': self._resolve_batch_id(line) or None,
+                'batch_id': self._resolve_batch_id(line, org_id) or None,
                 'source_line_id': line.get('id'),
                 'remark': '交货单 %s %s' % (
                     header.get('delivery_no') or '', label),
@@ -870,20 +870,50 @@ class ShipmentService:
         value = rows[0].get(column)
         return '' if _blank(value) else str(value)
 
-    def _resolve_batch_id(self, line) -> int:
-        """解析批次：行上有 batch_id 直接用；否则按 lot_no 反查 batches。"""
+    def _resolve_batch_id(self, line, org_id) -> int:
+        """解析批次（spec-batch-domain FR-06，唯一解析入口）。
+
+        · 行上已有 batch_id → 直接使用；
+        · 非批次物料 → 0（忽略 lot_no）；
+        · 批次物料缺 lot_no → BATCH_REQUIRED；
+        · 批次物料按 (item_id, org_id, batch_no) 解析，查无 → BATCH_NOT_FOUND；
+        · 解析异常不吞，由调用方整体回滚。
+        """
+        item_id = line.get('item_id')
         if not _blank(line.get('batch_id')):
             return int(line.get('batch_id'))
+        if _blank(item_id) or not self._item_batch_tracked(item_id):
+            return 0
         lot_no = line.get('lot_no')
         if _blank(lot_no):
-            return 0
+            raise ShipmentError(
+                '批次物料发运必须填写批号（lot_no）。',
+                field_name='lot_no', rule='BATCH_REQUIRED')
+        from meta.services.batch_write_service import BatchWriteService
+        from meta.services.batch_service import BatchError
+        try:
+            batch = BatchWriteService(self.ds).resolve(item_id, org_id, lot_no)
+        except BatchError as error:
+            raise ShipmentError(
+                str(error), field_name=error.field_name or 'lot_no',
+                rule=error.rule or 'BATCH_NOT_FOUND')
+        if not batch:
+            raise ShipmentError(
+                '批号 %s 在物料 %s 下不存在' % (lot_no, item_id),
+                field_name='lot_no', rule='BATCH_NOT_FOUND')
+        return int(batch.get('id') or 0)
+
+    def _item_batch_tracked(self, item_id) -> bool:
+        if _blank(item_id):
+            return False
         try:
             rows = self.ds.query(
-                'SELECT id FROM batches WHERE item_id = ? AND batch_no = ? '
-                'LIMIT 1', [line.get('item_id'), lot_no])
-        except Exception:
-            return 0
-        return int(rows[0]['id']) if rows else 0
+                'SELECT batch_tracked FROM items WHERE id = ?', [item_id])
+        except Exception:  # noqa: BLE001 - 精简夹具缺列按非批次处理
+            return False
+        if not rows:
+            return False
+        return bool(int(rows[0].get('batch_tracked') or 0))
 
     def _fulfill_reservations(self, lines, delivery_id, order_id) -> None:
         """发运核销：按 SO 行汇总数量核销预留，并链接 shipment → SO 行 trace。"""

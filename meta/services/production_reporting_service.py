@@ -44,6 +44,8 @@ from meta.core.parameter_reader import read_parameter
 from meta.core.rule_mode import read_mode
 from meta.core.rule_trace import trace_blocked, trace_code
 from meta.core.work_order_status import OPERATION_STATUS_COMPLETED
+from meta.services.batch_service import BatchError
+from meta.services.batch_write_service import BatchWriteService
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.inventory_posting_service import InventoryPostingService
 import meta.services.status_reducers  # noqa: F401 - 触发状态投影注册
@@ -370,7 +372,7 @@ class ProductionReportingService:
             item_id = definition_output.get('item_id') or line.get('item_id')
             batch_id = self._resolve_batch(
                 header, operation, line, definition_output, index, org_id,
-                payload)
+                payload, qty=qty_good + qty_rejected + qty_scrapped)
             output_id = self.ds.insert(OUTPUT_TABLE, {
                 'task_id': task_id, 'output_line_id': output_line_id,
                 'item_id': item_id, 'uom_id': uom_id, 'batch_id': batch_id,
@@ -527,7 +529,7 @@ class ProductionReportingService:
         if _blank(target_batch):
             target_batch = self._ensure_batch(
                 line.get('to_batch_no') or 'RW-%s-%s' % (task_id, output_line_id),
-                item_id, org_id)
+                item_id, org_id, qty)
         location_id = line.get('location_id')
         if _blank(location_id):
             raise InventoryError('PRODUCTION_LOCATION_REQUIRED',
@@ -780,7 +782,7 @@ class ProductionReportingService:
     # 批次（J5）
     # ------------------------------------------------------------------
     def _resolve_batch(self, header, operation, line, definition_output, index,
-                       org_id, payload) -> Any:
+                       org_id, payload, qty=None) -> Any:
         policy = str(header.get('batch_policy') or 'own_each')
         if policy == 'none':
             return None
@@ -801,7 +803,7 @@ class ProductionReportingService:
                 return rows[0]['batch_id']
             batch_id = self._ensure_batch(
                 line.get('batch_no') or '%s-PRIMARY' % header.get('task_id'),
-                definition_output.get('item_id'), org_id)
+                definition_output.get('item_id'), org_id, qty)
             payload['__primary_batch_id'] = batch_id
             return batch_id
         # own_each：每行独立批次
@@ -809,10 +811,10 @@ class ProductionReportingService:
             line.get('batch_no')
             or '%s-%s-%s' % (header.get('task_id'), definition_output.get('id'),
                              index),
-            definition_output.get('item_id'), org_id)
+            definition_output.get('item_id'), org_id, qty)
 
     def _ensure_batch(self, batch_no: Any, item_id: Any,
-                      org_id: Any) -> Any:
+                      org_id: Any, qty: Any = None) -> Any:
         if _blank(batch_no):
             raise InventoryError('PRODUCTION_BATCH_REQUIRED',
                                  '批次策略要求生成批次号',
@@ -824,16 +826,21 @@ class ProductionReportingService:
             raise InventoryError('PRODUCTION_ORG_REQUIRED',
                                  '生成批次需要 org_id',
                                  {'batch_no': batch_no})
-        rows = self.ds.query(
-            'SELECT id FROM batches WHERE item_id = ? AND org_id = ? '
-            'AND batch_no = ?', [item_id, org_id, batch_no])
-        if rows:
-            return rows[0]['id']
-        now = _now()
-        return self.ds.insert('batches', {
-            'batch_no': batch_no, 'item_id': item_id, 'org_id': org_id,
-            'quality_status': 'unrestricted', 'created_at': now,
-            'updated_at': now})
+        qty = _num(qty)
+        if qty <= 0:
+            raise InventoryError('PRODUCTION_BATCH_QTY_INVALID',
+                                 '生成批次需要正数报工数量',
+                                 {'batch_no': batch_no, 'qty': qty})
+        try:
+            batch = BatchWriteService(self.ds).create_or_get({
+                'batch_no': batch_no, 'item_id': item_id, 'org_id': org_id,
+                'qty': qty, 'source': 'production',
+                'status': 'planned', 'quality_status': 'unrestricted'})
+        except BatchError as error:
+            raise InventoryError('PRODUCTION_BATCH_INVALID', str(error),
+                                 {'batch_no': batch_no, 'item_id': item_id,
+                                  'rule': error.rule})
+        return batch.get('id')
 
     # ------------------------------------------------------------------
     # 规则门禁（P1-2 产出容差 / P1-3 工序顺序 / P1-4 倒冲超耗）

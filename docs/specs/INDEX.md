@@ -1,18 +1,19 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 439 篇 / 41 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 440 篇 / 41 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (315)
+## （根目录） (316)
 
+- [待开票台账（Supplier Uninvoiced Ledger）实施方案 v2 — 单一事实审视版](spec-supplier-uninvoiced-ledger-2026-11-29.md) — M0 · 891 行 · 2026-12-01
 - [设备集成层（P2）实现规格：共享内核 + 接入契约](spec-device-integration-p2-2026-11-30.md) · 552 行 · 2026-12-01
-- [领域层通用能力收敛 — 实施规范](plan-domain-capability-consolidation-2026-11-29.md) · 1557 行 · 2026-12-01
+- [批次域实现规格（Batch / Lot Domain Spec）](spec-batch-domain-2026-12-01.md) — 待批准（批准后按 · 443 行 · 2026-12-01
+- [Spec：元数据驱动分析看板（view BO + 通用 AnalyticsBoard）](spec-analytics-view-bo-ui-2026-11-30.md) · 638 行 · 2026-12-01
+- [领域层通用能力收敛 — 实施规范](plan-domain-capability-consolidation-2026-11-29.md) · 1615 行 · 2026-12-01
 - [作业层实现规格：任务 / 派工包 / 波次 / 物理移动](spec-wms-work-execution-impl-2026-11-23.md) · 1231 行 · 2026-11-30
-- [待开票台账（Supplier Uninvoiced Ledger）实施方案 v2 — 单一事实审视版](spec-supplier-uninvoiced-ledger-2026-11-29.md) — M0 · 877 行 · 2026-11-30
 - [设备运行时切片（P1）实现规格：停机台账 + 运行状态机](spec-device-runtime-p1-2026-11-30.md) · 574 行 · 2026-11-30
 - [批次 F 平台基座（CAP-24~27）实施规范 — 草案](spec-batch-f-platform-foundation-2026-11-29.md) — 草案 · 427 行 · 2026-11-30
-- [Spec：元数据驱动分析看板（view BO + 通用 AnalyticsBoard）](spec-analytics-view-bo-ui-2026-11-30.md) · 589 行 · 2026-11-30
 - [仓库自动化 / PLC 集成层：头部产品研究](research-warehouse-automation-integration-2026-11-30.md) · 461 行 · 2026-11-30
 - [设备层集成待办：头部产品对标研究](research-device-layer-integration-vendors-2026-11-30.md) · 289 行 · 2026-11-30
 - [批次 F 头部产品二次研究（2026-11-29）](research-batch-f-head-products-2026-11-29.md) · 242 行 · 2026-11-30

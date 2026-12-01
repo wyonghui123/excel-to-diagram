@@ -153,7 +153,9 @@ class ReceiptInventoryPostingMixin:
                 'uom_id': line.get('uom_id'),
                 'qty': net,
                 'batch_id': self._resolve_batch_id(
-                    org_id, line.get('item_id'), line.get('lot_no')),
+                    org_id, line.get('item_id'), line.get('lot_no'), qty=net,
+                    produced_at=line.get('production_date')
+                    or line.get('produced_at')),
                 'source_line_id': line.get('id'),
                 'segment': segment,
             })

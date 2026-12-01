@@ -90,7 +90,9 @@ class ReceiptQualityMixin:
             if not self._resolve_inspection_required(line.get('item_id'), header):
                 continue
             batch_id = self._resolve_batch_id(
-                org_id, line.get('item_id'), line.get('lot_no'))
+                org_id, line.get('item_id'), line.get('lot_no'), qty=net,
+                produced_at=line.get('production_date')
+                or line.get('produced_at'))
             serial_id = self._resolve_serial_id(
                 org_id, line.get('item_id'), line.get('serial_no'))
             if batch_id is None and serial_id is None and line.get('id') is None:
