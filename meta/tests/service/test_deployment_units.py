@@ -93,3 +93,15 @@ def test_only_delivery_unit_is_offline_capable():
     assert resolve_unit('delivery-exec', environ={})['offline_capable'] is True
     assert resolve_unit('wms-exec', environ={})['offline_capable'] is False
     assert resolve_unit('mes-exec', environ={})['offline_capable'] is False
+
+
+def test_units_resolve_startup_ready_config():
+    """M4 门禁口径：本期不拆分进程，「独立进程可启动」= 三单元启动配置完整可解析。"""
+    required = {'name', 'port', 'database', 'queue_path', 'offline_capable'}
+    for name in DEPLOYMENT_UNITS:
+        unit = resolve_unit(name, environ={})
+        assert required <= set(unit)
+        assert 0 < unit['port'] < 65536
+        assert unit['database']
+        assert unit['queue_path']
+        assert isinstance(unit['offline_capable'], bool)

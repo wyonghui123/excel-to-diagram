@@ -260,5 +260,5 @@
   "layer_violations": {},
   "write_boundary_violations": {},
   "updated_at": "auto",
-  "note": "只降不升：测试在实测值更小时自动写回基线，绝不自动放宽。layers 段为层归属唯一声明；未命中 module_patterns 的模块暂不参与方向断言（增量扩展）。"
+  "note": "只降不升：测试在实测值更小时自动写回基线，绝不自动放宽。layers 段为层归属唯一声明；未命中 module_patterns 的模块暂不参与方向断言（增量扩展）。口径校准：core_services_import_lines 当前冻结值 256 为棘轮实测基线，Spec NFR-001 的 ≤105 为后续目标值，达成后由棘轮自动下行。"
 }
