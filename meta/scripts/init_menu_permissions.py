@@ -57,6 +57,10 @@ MIGRATION_OWNED_MENUS = (
     'rebate-accruals',
     'rebate-settlements',
     'rebate-settlement-runs',
+    # [v433 2026-12-03] 返利三张报表（report 页型）
+    'rebate-volume-report',
+    'rebate-accrual-report',
+    'rebate-settlement-report',
 )
 
 

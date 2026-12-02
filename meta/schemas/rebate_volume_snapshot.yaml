@@ -419,3 +419,47 @@ ui_view_config:
         columns:
           - fields: [detail_json]
           - fields: [config_hash, computed_at]
+  report:
+    title: 返利业务量报表
+    description: 按商品汇总合同期间内的返利取数业务量，可下钻事实行
+    endpoint: /api/v2/rebate/volume-report
+    filters:
+      - field: contract_id
+        label: 返利合同
+        type: value_help
+        target_type: rebate_contract
+        required: true
+      - field: period_from
+        label: 开始日期
+        type: date
+        required: true
+      - field: period_to
+        label: 结束日期
+        type: date
+        required: true
+      - field: use_accrual_basis
+        label: 取数口径
+        type: select
+        default: ''
+        options:
+          - { value: '', label: 结算口径 }
+          - { value: 'true', label: 应计口径 }
+    kpis:
+      - { label: 业务量金额, field: total_value, format: number }
+      - { label: 业务量数量, field: total_qty, format: number }
+      - { label: 事实行数, field: fact_count, format: number }
+    chart:
+      type: bar
+      title: 各商品业务量金额
+      data_field: rows
+      category_field: item_id
+      value_field: value
+    table:
+      data_field: rows
+      page_size: 20
+      row_key: [item_id]
+      columns:
+        - { field: item_id, label: 商品, width: 140 }
+        - { field: qty, label: 数量, width: 120, align: right, format: number }
+        - { field: value, label: 金额, width: 140, align: right, format: number }
+        - { field: fact_count, label: 事实行数, width: 100, align: right, format: number }

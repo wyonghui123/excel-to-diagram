@@ -19,6 +19,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 const mocks = vi.hoisted(() => ({
   getViewConfig: vi.fn(),
   apiGet: vi.fn(),
+  apiGetV2: vi.fn(),
 }))
 
 vi.mock('@/services/metaService', () => ({
@@ -28,6 +29,12 @@ vi.mock('@/services/metaService', () => ({
 vi.mock('@/utils/httpClient', () => ({
   apiV1: {
     get: mocks.apiGet,
+    post: vi.fn(),
+    put: vi.fn(),
+    delete: vi.fn(),
+  },
+  apiV2: {
+    get: mocks.apiGetV2,
     post: vi.fn(),
     put: vi.fn(),
     delete: vi.fn(),
@@ -150,6 +157,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.getViewConfig.mockResolvedValue({ success: true, data: { report: REPORT_CONFIG } })
   mocks.apiGet.mockResolvedValue({ success: true, data: REPORT_DATA })
+  mocks.apiGetV2.mockResolvedValue({ success: true, data: REPORT_DATA })
 })
 
 afterEach(() => {
@@ -218,6 +226,25 @@ describe('MetaReportPage', () => {
       expect(mocks.apiGet).toHaveBeenCalledWith('/inventory-aging/report', {
         params: { group_by: 'balance' },
       })
+    })
+
+    it('endpoint 为 /api/v2 时改用 apiV2 并去 /api/v2 前缀', async () => {
+      mocks.getViewConfig.mockResolvedValue({
+        success: true,
+        data: {
+          report: {
+            ...REPORT_CONFIG,
+            endpoint: '/api/v2/rebate/volume-report',
+            filters: [],
+            drilldown: null,
+          },
+        },
+      })
+
+      await mountPage({ objectType: 'rebate_volume_snapshot' })
+
+      expect(mocks.apiGetV2).toHaveBeenCalledWith('/rebate/volume-report', { params: {} })
+      expect(mocks.apiGet).not.toHaveBeenCalled()
     })
   })
 

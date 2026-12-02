@@ -808,3 +808,42 @@ ui_view_config:
           - fields: [approved_by, approved_at]
           - fields: [posted_at]
           - fields: [remark]
+  report:
+    title: 返利结算报表
+    description: 按合同与状态查看结算单金额与执行状态
+    endpoint: /api/v2/rebate/settlement-report
+    filters:
+      - field: contract_id
+        label: 返利合同
+        type: value_help
+        target_type: rebate_contract
+      - field: status
+        label: 结算状态
+        type: select
+        default: ''
+        options:
+          - { value: '', label: 全部 }
+          - { value: draft, label: 草稿 }
+          - { value: calculated, label: 已计算 }
+          - { value: approved, label: 已审批 }
+          - { value: posted, label: 已过账 }
+          - { value: closed, label: 已关闭 }
+          - { value: reversed, label: 已冲回 }
+          - { value: cancelled, label: 已取消 }
+    kpis:
+      - { label: 结算单数, field: settlement_count, format: number }
+      - { label: 已过账净额, field: posted_net_total, format: number }
+    table:
+      data_field: rows
+      page_size: 20
+      row_key: [id]
+      columns:
+        - { field: code, label: 结算单号, width: 180 }
+        - { field: contract_id, label: 返利合同, width: 160 }
+        - { field: settlement_type, label: 结算类型, width: 110 }
+        - { field: period_from, label: 开始日期, width: 120, format: date }
+        - { field: period_to, label: 结束日期, width: 120, format: date }
+        - { field: status, label: 状态, width: 100 }
+        - { field: gross_amount, label: 结算金额, width: 130, align: right, format: number }
+        - { field: previously_settled, label: 已结算金额, width: 130, align: right, format: number }
+        - { field: net_amount, label: 净额, width: 130, align: right, format: number }

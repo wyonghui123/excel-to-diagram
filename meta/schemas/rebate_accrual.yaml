@@ -478,3 +478,34 @@ ui_view_config:
         columns:
           - fields: [manual_reason, manual_by]
           - fields: [remark]
+  report:
+    title: 返利应计报表
+    description: 按期间查看应计台账与滚动余额
+    endpoint: /api/v2/rebate/accrual-report
+    filters:
+      - field: contract_id
+        label: 返利合同
+        type: value_help
+        target_type: rebate_contract
+        required: true
+      - field: period_from
+        label: 开始日期
+        type: date
+      - field: period_to
+        label: 结束日期
+        type: date
+    kpis:
+      - { label: 已过账应计, field: posted_total, format: number }
+      - { label: 已冲回应计, field: reversed_total, format: number }
+      - { label: 应计余额, field: balance, format: number }
+    table:
+      data_field: rows
+      page_size: 20
+      row_key: [id]
+      columns:
+        - { field: period, label: 期间, width: 110 }
+        - { field: accrual_type, label: 应计类型, width: 110 }
+        - { field: amount, label: 应计金额, width: 130, align: right, format: number }
+        - { field: status, label: 状态, width: 100 }
+        - { field: contract_version, label: 合同版本, width: 100 }
+        - { field: running_balance, label: 滚动余额, width: 140, align: right, format: number }

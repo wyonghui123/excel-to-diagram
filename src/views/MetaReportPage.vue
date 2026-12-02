@@ -119,7 +119,7 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { apiV1 } from '@/utils/httpClient'
+import { apiV1, apiV2 } from '@/utils/httpClient'
 import metaService from '@/services/metaService'
 import FilterBar from '@/components/common/FilterBar/FilterBar.vue'
 import ReportBarChart from '@/components/common/MetaReportPage/ReportBarChart.vue'
@@ -160,8 +160,13 @@ const chartItems = computed(() => reportData.value?.[config.value?.chart?.data_f
 
 watch(pageSize, () => { currentPage.value = 1 })
 
-function normalizeEndpoint(endpoint) {
-  return String(endpoint || '').replace(/^\/api\/v1/, '')
+// 报表接口可能位于 /api/v1 或 /api/v2；按前缀选择 client 并剥离前缀
+function resolveApi(endpoint) {
+  const path = String(endpoint || '')
+  if (path.startsWith('/api/v2')) {
+    return { client: apiV2, path: path.slice('/api/v2'.length) }
+  }
+  return { client: apiV1, path: path.replace(/^\/api\/v1/, '') }
 }
 
 // FilterBar 以新对象回传，reactive 对象不能直接 v-model 赋值，需原地合并
@@ -239,7 +244,8 @@ async function fetchReport() {
   loading.value = true
   errorMessage.value = ''
   try {
-    const result = await apiV1.get(normalizeEndpoint(config.value.endpoint), { params: buildParams() })
+    const { client, path } = resolveApi(config.value.endpoint)
+    const result = await client.get(path, { params: buildParams() })
     if (!result?.success) {
       errorMessage.value = errorText(result)
       reportData.value = null
@@ -283,7 +289,8 @@ async function handleRowClick(row) {
         params[target] = value
       }
     }
-    const result = await apiV1.get(normalizeEndpoint(drilldown.endpoint), { params })
+    const { client, path } = resolveApi(drilldown.endpoint)
+    const result = await client.get(path, { params })
     detailData.value = result?.success ? result.data : null
     if (!result?.success) errorMessage.value = errorText(result)
   } catch (error) {
