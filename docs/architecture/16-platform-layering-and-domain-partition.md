@@ -4,6 +4,7 @@
 > 状态：提案（待评审）
 > 读者：平台内核维护者、领域服务开发者、架构评审
 > 关联：
+> - **分层声明唯一真源**：`meta/tests/layering_baseline.json` 的 `layers` 段（6 层 L0–L5，见 `docs/specs/spec-platform-layering-execution-kernel-2026-12-01.md` FR-001；与本文 v1.0 的 L0–L4 旧定义冲突时，以真源为准）
 > - `docs/ARCHITECTURE_PRINCIPLES.md`（元数据驱动 4 层旧定义，本文是其演进版）
 > - `docs/specs/research-platform-modeling-head-products-2026-11-21.md`（22 个平台建模能力横向研究）
 > - `docs/specs/spec-domain-platformization-2026-11-22.md`（声明式 defaults / validations / guards）
