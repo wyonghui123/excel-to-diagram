@@ -745,6 +745,7 @@
     "sales_contract_line.billing_method",
     "sales_contract_line.measure",
     "sales_contract_line.status",
+    "sales_order.approval_status",
     "sales_order.billing_status",
     "sales_order.exchange_rate_type",
     "sales_order.fulfillment_status",

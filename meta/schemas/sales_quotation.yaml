@@ -111,6 +111,16 @@ numbering:
 approval:
   table: sales_quotations
   amount_fields: [gross_amount, net_amount, total_amount, amount]
+  title_prefix: 报价审批
+  title_field: quote_no
+  id_key: quote_id
+  approve_permission: sales_quotation:update
+  context_object:
+    object_type: sales_quotation
+  # 审批决策必须落到审批动作，不能用业务动作 sales_quotation.reject（客户拒绝）
+  decision_actions:
+    approve: sales_quotation.approve
+    reject: sales_quotation.approval_reject
 
 # [R2 2026-11-21] 字段策略统一声明（原 state_field_policies + 角色映射已合并为列表语法）
 # 状态矩阵：条目必须是真实字段 id（禁止 readonly: [all]）。

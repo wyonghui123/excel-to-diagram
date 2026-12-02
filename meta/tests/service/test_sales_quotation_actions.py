@@ -254,10 +254,10 @@ def test_approval_task_wiring_for_sales_quotation():
     # M1 收敛：审批元数据统一走 YAML approval: 段（APPROVAL_TASK_SPECS 已删除）
     spec = get_approval_meta('sales_quotation')
     assert spec['table'] == 'sales_quotations'
-    assert spec['id_key'] == 'sales_quotation_id'
+    assert spec['id_key'] == 'quote_id'
     assert spec['decision_actions'] == {
         'approve': 'sales_quotation.approve',
-        'reject': 'sales_quotation.reject',
+        'reject': 'sales_quotation.approval_reject',
     }
 
 

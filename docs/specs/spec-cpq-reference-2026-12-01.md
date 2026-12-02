@@ -842,3 +842,36 @@ Quote ──转换──▶ Order ──履约──▶ Fulfillment ──交付
 
 - `python d:\filework\test.py --file` 通过：`test_sales_quotation_pricing.py`(10)、`test_sales_quotation_guard.py`(27)、`test_sales_quotation_conversion.py`(14)、`test_sales_order_amount.py`(19)、`test_lookup_sequence_validator.py`(11)、`test_cpq_guards.py`(9)。
 - 迁移未在任何本地/共享 DB 实际执行；本轮不提交，等待确认后再以显式 pathspec 提交。
+
+### 17.8 订单侧审批闭环（2026-12-02 追加）
+
+**动机**：报价行走「折扣/改价 → 提交 → 审批」闸门，订单行同样允许折扣与改价（T6 已复制折扣字段），但订单缺少审批模型，导致报价侧闸门在转单后被绕过。
+
+**迁移**
+
+- `meta/migrations/v429__sales_order_approval.py`
+  - `sales_orders`：`approval_status`（VARCHAR(20)，默认 `not_required`，CHECK 五态含 `withdrawn`）、`reject_reason`（TEXT）。
+  - 种子参数 `so_line_discount_threshold`（decimal，默认 `0` = 有折扣即需审批），与 `sq_line_discount_threshold` 同维度模型、按单据类型分开。
+  - `verify`：列存在 + 参数 `domain=sales` / `target_bo=sales_order` / `status=active`。
+  - 迁移链与 YAML 零漂移由 `test_schema_migration_drift.py` 验证通过。
+
+**Schema**
+
+- `sales_order.yaml`
+  - `approval:` 块（表名、金额字段、标题、`id_key`、审批权限、`decision_actions`）。
+  - `approval_status` / `reject_reason`：只读缓存，`semantics.import_visible: false` + `ui.readonly: true`；枚举五态（含 `withdrawn`，撤回后可回到 `draft`）。
+  - `so_line_discount_threshold` 参数种子；列表加审批状态列，表单加「审批信息（只读）」分区。
+  - `action_runtime` 新增 `sales_order.approve` / `sales_order.approval_reject`（`approval_only: true`，保持 `submitted`，只推进审批投影；驳回经 `copy_fields` 写入 `reject_reason`）。
+- `sales_quotation.yaml`：`approval:` 块显式声明 `decision_actions.reject = sales_quotation.approval_reject`，修正审批任务驳回被派生到业务动作 `sales_quotation.reject`（要求客户拒绝原因）的缺陷。
+
+**服务 / 拦截器**
+
+- 新增 `meta/services/document_approval_gate.py`：报价与订单共用的审批闸门（提交解析策略、行折扣闸门、审批任务创建），消除两处重复实现。
+- `sales_quotation_guard_interceptor` / `sales_order_guard_interceptor`：统一委托公共闸门；订单在 `draft → submitted` 时解析策略与行折扣，提交后创建审批任务。
+- `sales_order_guard_service.validate_order_write`：`submitted → confirmed` 要求 `approval_status ∈ {not_required, approved}`，否则 `ORDER_APPROVAL_REQUIRED`。
+- `meta/core/approval_flow.py`：`sales_order` 撤回转 `has_approval_status=True`，撤回后 `approval_status` 复位为 `withdrawn`，与 `purchase_order` 一致。
+
+**验证**
+
+- `test.py --file` 通过：`test_cpq_guards.py`(13)、`test_sales_order_guard.py`(全部通过)、`test_approval_flow.py`、`test_document_approval.py`(30)、`test_sales_quotation_actions.py`(13)、`test_sales_quotation_guard.py`(27)、`test_migrations_contracts.py`(24)、`test_schema_single_source.py`(26)、`test_schema_migration_drift.py`(4)。
+- `sync_schema --check --against snapshot`：`sales_orders` 新增列/枚举与快照一致；当前仅剩另一并行会话未完成的 `attachment_extraction` schema 差异（非本轮引入）。

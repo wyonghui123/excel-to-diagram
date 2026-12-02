@@ -5222,6 +5222,8 @@ CREATE TABLE IF NOT EXISTS sales_orders (
     quote_id INTEGER,
     source_purchase_order_id INTEGER,
     status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'confirmed', 'closed', 'cancelled')),
+    approval_status VARCHAR(20) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected', 'withdrawn')),
+    reject_reason TEXT,
     customer_account_id INTEGER NOT NULL,
     bill_to_account_id INTEGER,
     payer_account_id INTEGER,

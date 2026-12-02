@@ -378,6 +378,19 @@ class SalesOrderGuardService(ServiceGuard):
 
         old_status = old.get('status')
 
+        # 审批闸门：进入已确认前必须审批通过（未配置审批 = not_required 直接放行）。
+        # approval_status 只是缓存，事实源仍是 tasks(type=approval)；此处只做状态门槛。
+        if not is_create and str(data.get('status') or '') == CONFIRMED \
+                and str(old_status or '') != CONFIRMED:
+            approval = data.get('approval_status')
+            if approval in (None, ''):
+                approval = old.get('approval_status')
+            if str(approval or 'not_required') not in ('not_required', 'approved'):
+                raise SalesOrderGuardError(
+                    '订单审批未通过，不能确认；请先完成审批',
+                    field_name='approval_status',
+                    rule='ORDER_APPROVAL_REQUIRED')
+
         # §4.6 Close 前置：履约未完成的订单不得关闭（FR-013 的消费方）
         # 只拦「本次由非 closed 转为 closed」；已是 closed 的更新不重复判定。
         if not is_create and str(data.get('status') or '') == CLOSED \

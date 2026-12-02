@@ -124,6 +124,21 @@ numbering:
   date_field: order_date
   type_table: type_definitions
 
+# 审批对象注册（表名 + 金额取值优先级）；审批策略由 DB approval_policy 维护。
+# 事实源 = tasks(type=approval)；approval_status 只是单据上的只读缓存。
+approval:
+  table: sales_orders
+  amount_fields: [gross_amount, net_amount, total_amount, amount]
+  title_prefix: 销售订单审批
+  title_field: order_no
+  id_key: order_id
+  approve_permission: sales_order:update
+  context_object:
+    object_type: sales_order
+  decision_actions:
+    approve: sales_order.approve
+    reject: sales_order.approval_reject
+
 # [S7.2 2026-11-12] 角色 × 字段策略：when 中的角色名必须是 permission_sets.code（admin/editor/viewer）
 field_policies:
   exchange_rate:
@@ -414,6 +429,62 @@ fields:
       filter_scope: local
     ui:
       widget: select
+
+  # 审批状态（与订单状态 status 正交）：只由提交 / 审批动作写入，UI 只读。
+  - id: approval_status
+    name: 审批状态
+    type: string
+    db_column: approval_status
+    required: true
+    default: not_required
+    max_length: 20
+    description: 审批状态缓存（事实源 tasks(type=approval)）
+    enum_values:
+      - value: not_required
+        label: 免审批
+        color: info
+        category: active
+        is_initial: true
+      - value: pending
+        label: 审批中
+        color: warning
+        category: active
+      - value: approved
+        label: 审批通过
+        color: success
+        category: active
+      - value: rejected
+        label: 审批驳回
+        color: danger
+        category: inactive
+      - value: withdrawn
+        label: 已撤回
+        color: info
+        category: inactive
+    semantics:
+      meaning: 审批进度（与订单状态 status 正交）
+      filterable: true
+      filter_type: enum
+      filter_label: 审批状态
+      filter_scope: local
+      import_visible: false
+    ui:
+      readonly: true
+      editable: false
+
+  - id: reject_reason
+    name: 审批驳回原因
+    type: text
+    db_column: reject_reason
+    nullable: true
+    description: 审批驳回原因（只读缓存，由审批动作写入）
+    semantics:
+      meaning: 审批驳回原因
+      import_visible: false
+    ui:
+      widget: textarea
+      readonly: true
+      editable: false
 
   - id: customer_account_id
     name: 售达方
@@ -1909,6 +1980,8 @@ seeds:
     - {code: default_tax_code, name: 默认税码}
     - {code: tax_included_pricing, name: 价格含税}
     - {code: tax_date_basis, name: 税率取用基准日}
+    # 行折扣审批阈值（百分比；超过或存在改价行时提交转待审批）
+    - {code: so_line_discount_threshold, name: 订单行折扣审批阈值}
   doc_flow: []
 
 # [DP-03 2026-11-22] 默认值推导声明（meta/core/defaults_resolver.py 消费）
@@ -2003,6 +2076,10 @@ ui_view_config:
         width: 100
         filterable: true
         filter_type: select
+      - field: approval_status
+        width: 100
+        filterable: true
+        filter_type: select
     selection:
       enabled: true
       mode: multiple
@@ -2031,6 +2108,10 @@ ui_view_config:
           - fields: [order_no, document_type_id]
           - fields: [order_date, status]
           - fields: [contract_id]
+      # 审批结果只读展示；审批处理仍走任务收件箱，不在详情页重复造审批 UI
+      - title: 审批信息（只读）
+        columns:
+          - fields: [approval_status, reject_reason]
       - title: 客户与组织
         columns:
           - fields: [customer_account_id, ship_to_party_id]
@@ -2278,4 +2359,58 @@ action_runtime:
             order_id: {type: integer}
             created: {type: array, items: {type: integer}}
             skipped: {type: boolean}
+        message: {type: string}
+
+  # ---- 审批决策（approval_status 正交于 status）----
+  # 只推进审批投影，不改业务状态；确认动作由守卫校验「审批通过」后方可执行。
+  - action_ref: sales_order.approve
+    description: "订单审批通过（保持 submitted，approval_status=approved）"
+    permission: sales_order:update
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: true
+    approval_only: true
+    approval_status: approved
+    approval_from: pending
+    require_status: [submitted]
+    input_schema:
+      type: object
+      properties:
+        order_id: {type: integer}
+        id: {type: integer}
+        org_id: {type: integer}
+        comment: {type: string}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        message: {type: string}
+
+  - action_ref: sales_order.approval_reject
+    description: "订单审批驳回（保持 submitted，approval_status=rejected）"
+    permission: sales_order:update
+    governance: audit_scope
+    org_scope:
+      param_field: org_id
+    idempotent: true
+    approval_only: true
+    approval_status: rejected
+    approval_from: pending
+    require_status: [submitted]
+    copy_fields:
+      reject_reason: comment
+    input_schema:
+      type: object
+      properties:
+        order_id: {type: integer}
+        id: {type: integer}
+        org_id: {type: integer}
+        comment: {type: string}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
         message: {type: string}

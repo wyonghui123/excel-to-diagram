@@ -83,7 +83,7 @@ def bo_execute(monkeypatch):
     ('sales_quotation', True),
     ('customer_invoice', False),
     ('vendor_invoice', False),
-    ('sales_order', False),
+    ('sales_order', True),
 ])
 def test_withdraw_rolls_status_back_to_draft(object_type, has_approval, bo_execute):
     row = {'id': 1, 'status': 'submitted', 'approval_status': 'pending'}

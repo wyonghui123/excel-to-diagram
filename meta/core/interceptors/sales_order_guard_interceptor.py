@@ -22,6 +22,11 @@ import logging
 from typing import TYPE_CHECKING
 
 from meta.core.interceptors.base import Interceptor
+from meta.services.document_approval_gate import (
+    DocumentApprovalGate,
+    DocumentApprovalGateError,
+    create_approval_task,
+)
 from meta.services.sales_contract_guard_service import (
     SalesContractGuardError,
     SalesContractGuardService,
@@ -60,6 +65,16 @@ _PRICE_LINE_FIELDS = ('item_id', 'qty', 'uom_id')
 _ORDER_STATUS_CANCELLED = 'cancelled'
 # Wave C T38：抬头确认 → 自动生成 billing 开票计划期次
 _ORDER_STATUS_CONFIRMED = 'confirmed'
+
+#: 提交审批闸门（公共实现见 document_approval_gate）
+_SO_APPROVAL_FLAG = 'so_approval'
+_ORDER_GATE_KWARGS = {
+    'line_table': 'sales_order_lines',
+    'line_parent_field': 'order_id',
+    'threshold_code': 'so_line_discount_threshold',
+    'policy_code': 'SO_LINE_DISCOUNT',
+    'policy_name': '订单行折扣/改价审批',
+}
 
 
 class SalesOrderGuardInterceptor(Interceptor):
@@ -120,6 +135,8 @@ class SalesOrderGuardInterceptor(Interceptor):
                     data.update(contact_snapshot)
                     if isinstance(context.params, dict):
                         context.params.update(contact_snapshot)
+                # 提交审批：draft → submitted 时解析策略 / 行折扣闸门
+                self._resolve_submit_approval(context, data, old_data)
                 guard.validate_pair_lock(
                     data, old_data=old_data,
                     is_create=context.action == 'crud_create')
@@ -203,6 +220,7 @@ class SalesOrderGuardInterceptor(Interceptor):
             self._after_schedule_write(context)
             return
         if object_id == ORDER_OBJECT:
+            self._create_approval_task(context)
             self._after_order_write(context)
             self._after_order_cancel(context)
             self._after_order_confirm(context)
@@ -411,6 +429,49 @@ class SalesOrderGuardInterceptor(Interceptor):
             'tax_amount': summary.get('tax_amount'),
             'gross_amount': summary.get('gross_amount'),
         })
+
+    # ---------------- 审批接线 ----------------
+
+    def _resolve_submit_approval(self, context: 'ActionContext',
+                                 data: dict, old_data) -> None:
+        """draft → submitted 时解析审批：行折扣闸门优先，其次平台策略。"""
+        gate = DocumentApprovalGate(context.data_source, ORDER_OBJECT,
+                                    **_ORDER_GATE_KWARGS)
+        record_id = context.object_id or data.get('id')
+        try:
+            outcome = gate.resolve_submit(record_id, data, old_data)
+        except DocumentApprovalGateError as error:
+            self._raise_validation(SalesOrderGuardError(
+                str(error), field_name='approval_status',
+                rule='SO_ERR_APPROVAL_RESOLVE'))
+            return
+        if not outcome:
+            return
+        data['approval_status'] = outcome['approval_status']
+        if isinstance(context.params, dict):
+            context.params['approval_status'] = outcome['approval_status']
+        snapshot = outcome.get('policy_snapshot')
+        if snapshot:
+            extra = getattr(context, 'extra', None)
+            if extra is not None:
+                extra[_SO_APPROVAL_FLAG] = {
+                    'record_id': record_id,
+                    'policy_snapshot': snapshot,
+                }
+
+    def _create_approval_task(self, context: 'ActionContext') -> None:
+        extra = getattr(context, 'extra', None) or {}
+        info = extra.pop(_SO_APPROVAL_FLAG, None)
+        if not info:
+            return
+        result = getattr(context, 'result', None)
+        if result is not None and not getattr(result, 'success', True):
+            return
+        actor = str(getattr(context, 'user_id', '') or
+                    getattr(context, 'user_name', '') or '')
+        create_approval_task(context.data_source, ORDER_OBJECT,
+                             info['record_id'],
+                             info.get('policy_snapshot'), actor)
 
     # ---------------- 内部 ----------------
 

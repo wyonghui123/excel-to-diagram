@@ -121,6 +121,9 @@ class _FakeDS:
             return [row] if row else []
         if 'FROM org_functions' in sql:
             return [{'ok': 1}] if (p[0], p[1]) in self.org_functions else []
+        # 审批策略：测试桩默认无命中策略 → 免审批（提交不被审批闸门阻断）
+        if 'FROM approval_policies' in sql:
+            return []
         # R-INV-18b：订单行发票引用（order_line_id 或 schedule 所属行）
         if 'FROM customer_invoice_lines cil' in sql:
             return [{'hit': 1}] if str(p[0]) in self.invoice_ref_lines else []
@@ -265,6 +268,27 @@ class TestOrderWrite:
             lambda msg, *args: messages.append(msg % args if args else msg))
         self._close_order('none')
         assert any('尚未开票' in m for m in messages)
+
+    # 审批闸门：submitted → confirmed 要求 approval_status ∈ {not_required, approved}
+    def _confirm_order(self, approval_status):
+        data = {'id': 11, 'status': 'confirmed'}
+        if approval_status is not None:
+            data['approval_status'] = approval_status
+        old = dict(ORDERS[11])
+        old.setdefault('approval_status', 'not_required')
+        return SalesOrderGuardService(_ds()).validate_order_write(
+            data, old_data=old, is_create=False)
+
+    def test_confirm_requires_approval(self):
+        with pytest.raises(SalesOrderGuardError) as e:
+            self._confirm_order('pending')
+        assert e.value.rule == 'ORDER_APPROVAL_REQUIRED'
+
+    def test_confirm_allowed_after_approval(self):
+        assert self._confirm_order('approved') is None
+
+    def test_confirm_allowed_when_not_required(self):
+        assert self._confirm_order('not_required') is None
 
     def test_sales_org_requires_sales_function(self):
         with pytest.raises(SalesOrderGuardError) as e:

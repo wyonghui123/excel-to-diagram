@@ -206,8 +206,7 @@ WITHDRAW_HANDLERS: Dict[str, Callable[..., Dict[str, Any]]] = {
         'vendor_invoice', table_fallback='vendor_invoices',
         has_approval_status=False),
     'sales_order': make_status_withdraw_handler(
-        'sales_order', table_fallback='sales_orders',
-        has_approval_status=False),
+        'sales_order', table_fallback='sales_orders'),
     'sales_quotation': make_status_withdraw_handler(
         'sales_quotation', table_fallback='sales_quotations'),
     'transfer_order': withdraw_transfer_order,

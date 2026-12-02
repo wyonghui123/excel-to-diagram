@@ -16,8 +16,9 @@ from meta.core.interceptors.equipment_guard_interceptor import (
     EquipmentGuardInterceptor,
 )
 from meta.core.interceptors.sales_quotation_guard_interceptor import (
-    SalesQuotationGuardInterceptor,
+    _QUOTE_GATE_KWARGS,
 )
+from meta.services.document_approval_gate import DocumentApprovalGate
 
 
 def _equipment_context(action='crud_create', params=None, old_data=None):
@@ -81,23 +82,20 @@ class _FakeDataSource:
         return self._rows
 
 
-def _gate(interceptor, rows=None, error=None, old_data=None):
-    context = SimpleNamespace(
-        data_source=_FakeDataSource(rows, error),
-        old_data=old_data or {},
-    )
-    interceptor._discount_threshold = lambda _ctx, _data: 5.0
-    return interceptor._line_discount_gate(context, 1, {'status': 'draft'})
+def _gate(rows=None, error=None, old_data=None):
+    """闸门单测入口：直接构造公共实现，阈值固定 5%。"""
+    gate = DocumentApprovalGate(_FakeDataSource(rows, error), 'sales_quotation',
+                                **_QUOTE_GATE_KWARGS)
+    gate.discount_threshold = lambda _data: 5.0
+    return gate.line_gate(1, {'status': 'draft'}, old_data)
 
 
 def test_discount_gate_ignores_lines_within_threshold():
-    assert _gate(SalesQuotationGuardInterceptor(),
-                 rows=[{'max_discount': 5, 'override_count': 0}]) is None
+    assert _gate(rows=[{'max_discount': 5, 'override_count': 0}]) is None
 
 
 def test_discount_gate_triggers_on_excess_discount():
-    snapshot = _gate(SalesQuotationGuardInterceptor(),
-                     rows=[{'max_discount': 8, 'override_count': 0}])
+    snapshot = _gate(rows=[{'max_discount': 8, 'override_count': 0}])
     assert snapshot['policy_code'] == 'SQ_LINE_DISCOUNT'
     assert snapshot['max_discount_percent'] == 8
     assert snapshot['threshold_percent'] == 5
@@ -105,15 +103,30 @@ def test_discount_gate_triggers_on_excess_discount():
 
 
 def test_discount_gate_triggers_on_price_override():
-    snapshot = _gate(SalesQuotationGuardInterceptor(),
-                     rows=[{'max_discount': 0, 'override_count': 2}])
+    snapshot = _gate(rows=[{'max_discount': 0, 'override_count': 2}])
     assert snapshot['override_count'] == 2
     assert snapshot['trigger'] == 'line_discount'
 
 
 def test_discount_gate_query_failure_does_not_block():
-    assert _gate(SalesQuotationGuardInterceptor(),
-                 error=RuntimeError('db down')) is None
+    assert _gate(error=RuntimeError('db down')) is None
+
+
+def _order_gate(rows=None):
+    from meta.core.interceptors.sales_order_guard_interceptor import (
+        _ORDER_GATE_KWARGS,
+    )
+    gate = DocumentApprovalGate(_FakeDataSource(rows), 'sales_order',
+                                **_ORDER_GATE_KWARGS)
+    gate.discount_threshold = lambda _data: 5.0
+    return gate.line_gate(1, {'status': 'draft'})
+
+
+def test_order_discount_gate_uses_order_policy():
+    snapshot = _order_gate(rows=[{'max_discount': 9, 'override_count': 0}])
+    assert snapshot['policy_code'] == 'SO_LINE_DISCOUNT'
+    assert snapshot['order_id'] == 1
+    assert snapshot['threshold_percent'] == 5
 
 
 class TestDomainRules:
