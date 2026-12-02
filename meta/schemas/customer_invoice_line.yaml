@@ -768,6 +768,8 @@ indexes:
   - fields: [invoice_id, line_no]
     unique: true
     name: uq_customer_invoice_line_no
+  - fields: [invoice_id]
+    name: idx_customer_invoice_line_invoice
   - fields: [shipment_line_id]
     name: idx_customer_invoice_line_shipment
   - fields: [schedule_id]

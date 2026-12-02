@@ -32,6 +32,15 @@ INVOICE_TABLE = 'customer_invoices'
 INVOICE_LINE_TABLE = 'customer_invoice_lines'
 CURRENCY_TABLE = 'currencies'
 ITEM_TABLE = 'items'
+#: 采购侧事实源：收货（accrual 口径）与供应商发票（settlement 口径）。
+DELIVERY_TABLE = 'deliveries'
+DELIVERY_LINE_TABLE = 'delivery_lines'
+PO_TABLE = 'purchase_orders'
+PO_LINE_TABLE = 'purchase_order_lines'
+VENDOR_INVOICE_TABLE = 'vendor_invoices'
+VENDOR_INVOICE_LINE_TABLE = 'vendor_invoice_lines'
+PURCHASE_DOC_TYPES = ('purchase_delivery', 'purchase_return')
+PURCHASE_FACT_BASES = ('invoice_date', 'receipt_date')
 
 #: 只有 released 合同参与聚合（RB-06）。
 AGGREGATABLE_STATUSES = ('released',)
@@ -119,10 +128,19 @@ class RebateVolumeService:
             return line.get('item_id')
         if key in ('item_group_id', 'category_id'):
             return (item or {}).get('item_group_id')
-        if key in ('customer_id', 'customer_account_id', 'partner_id'):
+        if key in ('customer_id', 'customer_account_id'):
             return header.get('customer_account_id')
+        if key in ('supplier_id', 'supplier_party_id', 'supplier_account_id'):
+            return (header.get('supplier_party_id')
+                    or header.get('supplier_account_id'))
+        if key == 'partner_id':
+            return (header.get('customer_account_id')
+                    or header.get('supplier_party_id')
+                    or header.get('supplier_account_id'))
         if key in ('org_id', 'sales_org_id'):
             return header.get('sales_org_id') or header.get('org_id')
+        if key in ('purchase_org_id', 'inventory_org_id'):
+            return header.get(key) or header.get('org_id')
         if key == 'currency_id':
             return header.get('currency_id')
         mapped = line.get(key)
@@ -184,6 +202,78 @@ class RebateVolumeService:
             cache[item_id] = self.ds.find_by_id(ITEM_TABLE, item_id) if item_id else None
         return cache[item_id]
 
+    # ------------------------------------------------------------------ 事实源
+    def _customer_invoice_rows(self, period_from: Any,
+                               period_to: Any) -> List[Dict[str, Any]]:
+        rows = self.ds.query(
+            'SELECT l.id AS line_id, l.invoice_id AS fact_id, l.item_id, l.qty,'
+            ' l.net_amount, l.unit_price, i.invoice_no AS doc_no,'
+            ' i.customer_account_id, i.invoice_date AS fact_date, i.direction,'
+            ' i.currency_id, i.exchange_rate, i.sales_org_id, i.org_id'
+            ' FROM {0} l JOIN {1} i ON i.id = l.invoice_id'
+            ' WHERE i.status = ? AND i.invoice_date >= ? AND i.invoice_date <= ?'
+            .format(INVOICE_LINE_TABLE, INVOICE_TABLE),
+            ('posted', str(period_from), str(period_to)))
+        return [dict(r) for r in rows or []]
+
+    def _receipt_rows(self, period_from: Any,
+                      period_to: Any) -> List[Dict[str, Any]]:
+        """采购收货事实（accrual 口径）：到货数量 × 采购订单单价。"""
+        rows = self.ds.query(
+            'SELECT l.id AS line_id, l.delivery_id AS fact_id, l.item_id,'
+            ' COALESCE(l.arrived_qty, 0) AS qty,'
+            ' COALESCE(l.rejected_qty, 0) AS rejected_qty,'
+            ' pol.unit_price, d.delivery_no AS doc_no,'
+            ' d.planned_date AS fact_date, d.doc_type,'
+            ' d.from_party_id AS supplier_party_id, d.from_party_id'
+            ' AS supplier_account_id, d.org_id, d.purchase_org_id,'
+            ' po.currency_id, po.exchange_rate'
+            ' FROM {0} l JOIN {1} d ON d.id = l.delivery_id'
+            ' LEFT JOIN {2} pol ON pol.id = l.order_line_id'
+            ' LEFT JOIN {3} po ON po.id = d.order_id'
+            ' WHERE d.status = ?'
+            ' AND d.doc_type IN (?, ?)'
+            ' AND d.planned_date >= ? AND d.planned_date <= ?'
+            .format(DELIVERY_LINE_TABLE, DELIVERY_TABLE,
+                    PO_LINE_TABLE, PO_TABLE),
+            ('posted', PURCHASE_DOC_TYPES[0], PURCHASE_DOC_TYPES[1],
+             str(period_from), str(period_to)))
+        result = []
+        for r in rows or []:
+            row = dict(r)
+            qty = _dec(row.get('qty')) - _dec(row.get('rejected_qty'))
+            unit_price = _dec(row.get('unit_price'))
+            row['qty'] = str(qty)
+            row['net_amount'] = str(qty * unit_price)
+            row['unit_price'] = str(unit_price)
+            # 采购退货单据冲减业务量；采购收货正常累加。
+            row['direction'] = -1 if row.get('doc_type') == 'purchase_return' else 1
+            result.append(row)
+        return result
+
+    def _vendor_invoice_rows(self, period_from: Any,
+                             period_to: Any) -> List[Dict[str, Any]]:
+        """供应商发票事实（settlement 口径）；贷项通知单按 direction 冲减。"""
+        rows = self.ds.query(
+            'SELECT l.id AS line_id, l.invoice_id AS fact_id, l.item_id, l.qty,'
+            ' l.net_amount, l.unit_price, i.invoice_no AS doc_no,'
+            ' i.supplier_account_id, i.supplier_party_id,'
+            ' i.invoice_date AS fact_date, i.direction, i.currency_id,'
+            ' i.exchange_rate, i.purchase_org_id, i.org_id'
+            ' FROM {0} l JOIN {1} i ON i.id = l.invoice_id'
+            ' WHERE i.status = ? AND i.invoice_date >= ? AND i.invoice_date <= ?'
+            .format(VENDOR_INVOICE_LINE_TABLE, VENDOR_INVOICE_TABLE),
+            ('posted', str(period_from), str(period_to)))
+        return [dict(r) for r in rows or []]
+
+    def _fact_rows(self, contract: Dict[str, Any], period_from: Any,
+                   period_to: Any, date_basis: str) -> List[Dict[str, Any]]:
+        if (contract.get('direction') or 'customer') != 'supplier':
+            return self._customer_invoice_rows(period_from, period_to)
+        if date_basis == 'receipt_date':
+            return self._receipt_rows(period_from, period_to)
+        return self._vendor_invoice_rows(period_from, period_to)
+
     # ------------------------------------------------------------------ 聚合
     def aggregate(self, contract_id: Any, period_from: Any, period_to: Any,
                   date_basis: Optional[str] = None,
@@ -195,9 +285,13 @@ class RebateVolumeService:
         """
         contract = self.get_contract(contract_id)
         self._assert_aggregatable(contract)
+        direction = contract.get('direction') or 'customer'
         basis_label = 'accrual_basis' if use_accrual_basis else 'settlement_basis'
         date_basis = date_basis or contract.get(basis_label) or 'invoice_date'
-        if date_basis != 'invoice_date':
+        if direction == 'supplier':
+            if date_basis not in PURCHASE_FACT_BASES:
+                date_basis = 'invoice_date'
+        elif date_basis != 'invoice_date':
             # 销售侧事实仅携带开票日期；其他口径暂回退，不臆造装运/订单日期。
             date_basis = 'invoice_date'
 
@@ -215,14 +309,7 @@ class RebateVolumeService:
         item_cache: Dict[Any, Optional[Dict[str, Any]]] = {}
         currency_cache: Dict[Any, Optional[str]] = {}
 
-        rows = self.ds.query(
-            'SELECT l.id AS line_id, l.invoice_id, l.item_id, l.qty, l.net_amount,'
-            ' l.unit_price, i.invoice_no, i.customer_account_id, i.invoice_date,'
-            ' i.direction, i.currency_id, i.exchange_rate, i.sales_org_id, i.org_id'
-            ' FROM {0} l JOIN {1} i ON i.id = l.invoice_id'
-            ' WHERE i.status = ? AND i.invoice_date >= ? AND i.invoice_date <= ?'
-            .format(INVOICE_LINE_TABLE, INVOICE_TABLE),
-            ('posted', str(period_from), str(period_to)))
+        rows = self._fact_rows(contract, period_from, period_to, date_basis)
 
         total_value = Decimal('0')
         total_qty = Decimal('0')
@@ -233,17 +320,21 @@ class RebateVolumeService:
 
         for row in rows or []:
             header = {
-                'invoice_id': row.get('invoice_id'),
-                'invoice_no': row.get('invoice_no'),
+                'fact_id': row.get('fact_id'),
+                'invoice_id': row.get('fact_id'),
+                'invoice_no': row.get('doc_no'),
                 'customer_account_id': row.get('customer_account_id'),
-                'invoice_date': row.get('invoice_date'),
+                'supplier_account_id': row.get('supplier_account_id'),
+                'supplier_party_id': row.get('supplier_party_id'),
+                'invoice_date': row.get('fact_date'),
                 'direction': row.get('direction'),
                 'currency_id': row.get('currency_id'),
                 'exchange_rate': row.get('exchange_rate'),
                 'sales_org_id': row.get('sales_org_id'),
                 'org_id': row.get('org_id'),
+                'purchase_org_id': row.get('purchase_org_id'),
             }
-            if header['invoice_id'] in excluded_invoices:
+            if direction == 'customer' and header['invoice_id'] in excluded_invoices:
                 continue
             item = self._item(row.get('item_id'), item_cache)
             rule = self._pick_rule(includes, excludes, row, header, item)
@@ -296,11 +387,18 @@ class RebateVolumeService:
             item_id = row.get('item_id')
             bucket = details.setdefault(item_id or 0, {
                 'item_id': item_id, 'qty': Decimal('0'),
-                'value': Decimal('0'), 'fact_ids': [],
+                'value': Decimal('0'), 'fact_ids': [], 'facts': [],
             })
             bucket['qty'] += qty * sign
             bucket['value'] += value
             bucket['fact_ids'].append(row.get('line_id'))
+            bucket['facts'].append({
+                'line_id': row.get('line_id'),
+                'doc_no': row.get('doc_no'),
+                'fact_date': row.get('fact_date'),
+                'qty': str(qty * sign),
+                'value': str(value),
+            })
 
         exchange_rate = None
         if len(rates) == 1:
@@ -316,6 +414,7 @@ class RebateVolumeService:
             'date_basis': date_basis,
             'period_from': str(period_from),
             'period_to': str(period_to),
+            'rate_date': str(period_to),
             'exchange_rate': exchange_rate,
             'total_value': total_value,
             'total_qty': total_qty,
@@ -326,6 +425,7 @@ class RebateVolumeService:
                     'qty': str(d['qty']),
                     'value': str(d['value']),
                     'fact_ids': d['fact_ids'],
+                    'facts': d['facts'],
                 }
                 for d in sorted(details.values(), key=lambda x: x['item_id'] or 0)
             ],
@@ -371,6 +471,7 @@ class RebateVolumeService:
             'total_qty': str(result['total_qty']),
             'fact_count': result['fact_count'],
             'exchange_rate': result['exchange_rate'],
+            'rate_date': result.get('rate_date'),
             'detail_json': json.dumps(result['details'], ensure_ascii=False),
             'config_hash': self._config_hash(contract),
             'computed_at': now,

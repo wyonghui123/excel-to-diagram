@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-02 21:36:04.550038
+-- 生成时间: 2026-12-02 22:21:28.615995
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -8607,6 +8607,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_customer_invoices_uid ON customer_invoices(
 
 -- Indexes for 销售发票行
 CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_invoice_line_no ON customer_invoice_lines(tenant_id, invoice_id, line_no)
+CREATE INDEX IF NOT EXISTS idx_customer_invoice_line_invoice ON customer_invoice_lines(invoice_id)
 CREATE INDEX IF NOT EXISTS idx_customer_invoice_line_shipment ON customer_invoice_lines(shipment_line_id)
 CREATE INDEX IF NOT EXISTS idx_customer_invoice_line_schedule ON customer_invoice_lines(schedule_id)
 CREATE INDEX IF NOT EXISTS idx_customer_invoice_line_order ON customer_invoice_lines(order_line_id)

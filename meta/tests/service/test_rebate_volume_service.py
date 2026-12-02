@@ -26,6 +26,13 @@ TABLES = [
     'customer_invoice_lines',
     'currencies',
     'items',
+    # 采购侧事实源（RB-25 / T-12）
+    'purchase_orders',
+    'purchase_order_lines',
+    'deliveries',
+    'delivery_lines',
+    'vendor_invoices',
+    'vendor_invoice_lines',
 ]
 
 
@@ -150,6 +157,132 @@ def _line(ds, invoice_id, item_id, qty, net_amount, unit_price=10):
         'tax_code_id': 1,
         'tax_rate_percent': 0,
         'item_id': item_id,
+    })
+
+
+# --------------------------------------------------------- 采购侧事实（T-12）
+def _seed_purchase_contract(ds, **overrides):
+    type_id = ds.insert('rebate_contract_type', {
+        'code': 'RB_SUP',
+        'name': '标准采购返利',
+        'direction': 'supplier',
+        'default_settlement_basis': 'invoice_date',
+        'default_accrual_basis': 'receipt_date',
+        'default_accrual_frequency': 'month',
+        'default_tier_mode': 'whole_band',
+        'default_partial_mode': 'cumulative',
+        'default_settlement_method': 'credit_note',
+        'default_rounding_mode': 'half_up',
+        'default_rounding_scale': 2,
+        'allow_negative_rebate': 1,
+        'status': 'active',
+    })
+    data = {
+        'code': 'RB-P-2026-0001',
+        'contract_type_id': type_id,
+        'direction': 'supplier',
+        'name': '2026 采购返利',
+        'partner_id': 2001,
+        'currency': 'CNY',
+        'valid_from': '2026-01-01',
+        'valid_to': '2026-12-31',
+        'settlement_basis': 'invoice_date',
+        'accrual_basis': 'receipt_date',
+        'accrual_frequency': 'month',
+        'tier_mode': 'whole_band',
+        'achievement_mode': 'retrospective',
+        'partial_mode': 'cumulative',
+        'settlement_method': 'credit_note',
+        'rounding_mode': 'half_up',
+        'rounding_scale': 2,
+        'status': 'released',
+        'version': 1,
+    }
+    data.update(overrides)
+    return ds.insert('rebate_contract', data)
+
+
+def _purchase_order(ds, no='PO-1', currency_id=1, exchange_rate=1):
+    return ds.insert('purchase_orders', {
+        'order_no': no,
+        'order_date': '2026-01-01',
+        'status': 'confirmed',
+        'supplier_party_id': 2001,
+        'org_id': 1,
+        'purchase_org_id': 1,
+        'currency_id': currency_id,
+        'exchange_rate': exchange_rate,
+    })
+
+
+def _purchase_order_line(ds, order_id, item_id, unit_price, qty=10):
+    return ds.insert('purchase_order_lines', {
+        'order_id': order_id,
+        'line_no': '1',
+        'line_type_id': 1,
+        'item_id': item_id,
+        'qty': qty,
+        'uom_id': 1,
+        'unit_price': unit_price,
+        'net_amount': float(Decimal(str(qty)) * Decimal(str(unit_price))),
+    })
+
+
+def _delivery(ds, no, date, order_id, doc_type='purchase_delivery'):
+    return ds.insert('deliveries', {
+        'delivery_no': no,
+        'doc_type': doc_type,
+        'direction': 'outbound' if doc_type == 'purchase_return' else 'inbound',
+        'planned_date': date,
+        'status': 'posted',
+        'from_party_id': 2001,
+        'order_id': order_id,
+        'org_id': 1,
+        'purchase_org_id': 1,
+    })
+
+
+def _delivery_line(ds, delivery_id, item_id, arrived, order_line_id,
+                   rejected=0):
+    return ds.insert('delivery_lines', {
+        'delivery_id': delivery_id,
+        'line_no': 1,
+        'order_line_id': order_line_id,
+        'item_id': item_id,
+        'uom_id': 1,
+        'planned_qty': arrived,
+        'arrived_qty': arrived,
+        'rejected_qty': rejected,
+    })
+
+
+def _vendor_invoice(ds, no, invoice_date, direction=1, currency_id=1,
+                    exchange_rate=1):
+    return ds.insert('vendor_invoices', {
+        'invoice_no': no,
+        'document_type_id': 1,
+        'direction': direction,
+        'invoice_date': invoice_date,
+        'status': 'posted',
+        'supplier_account_id': 2001,
+        'supplier_party_id': 2001,
+        'currency_id': currency_id,
+        'exchange_rate': exchange_rate,
+        'org_id': 1,
+        'purchase_org_id': 1,
+    })
+
+
+def _vendor_line(ds, invoice_id, item_id, qty, unit_price, net_amount=None):
+    return ds.insert('vendor_invoice_lines', {
+        'invoice_id': invoice_id,
+        'line_no': 1,
+        'item_id': item_id,
+        'qty': qty,
+        'uom_id': 1,
+        'unit_price': unit_price,
+        'net_amount': net_amount if net_amount is not None
+        else float(Decimal(str(qty)) * Decimal(str(unit_price))),
     })
 
 
@@ -308,6 +441,72 @@ def test_aggregate_missing_eligibility(ds, service):
     with pytest.raises(RebateVolumeError) as exc:
         service.aggregate(contract_id, '2026-01-01', '2026-01-31')
     assert exc.value.code == 'ELIGIBILITY_MISSING'
+
+
+# --------------------------------------------------------- 采购两段口径（T-12）
+def test_purchase_accrual_uses_receipts_and_settlement_uses_invoices(ds,
+                                                                    service):
+    contract_id = _seed_purchase_contract(ds)
+    _eligibility(ds, contract_id)
+    _seed_item(ds, 1)
+    order_id = _purchase_order(ds)
+    order_line = _purchase_order_line(ds, order_id, item_id=1,
+                                     unit_price=100, qty=10)
+    delivery = _delivery(ds, 'GR-1', '2026-01-10', order_id)
+    _delivery_line(ds, delivery, 1, arrived=10, order_line_id=order_line,
+                   rejected=2)  # 合格到货 8
+    invoice = _vendor_invoice(ds, 'VI-1', '2026-02-05')
+    _vendor_line(ds, invoice, 1, qty=8, unit_price=100)
+
+    accrual = service.aggregate(contract_id, '2026-01-01', '2026-01-31',
+                                use_accrual_basis=True)
+    assert accrual['date_basis'] == 'receipt_date'
+    assert _d(accrual['total_value']) == Decimal('800')
+    assert _d(accrual['total_qty']) == Decimal('8')
+    # 二月没有收货，应计口径不再取到一月的收货事实。
+    feb = service.aggregate(contract_id, '2026-02-01', '2026-02-28',
+                            use_accrual_basis=True)
+    assert _d(feb['total_value']) == Decimal('0')
+
+    settlement = service.aggregate(contract_id, '2026-02-01', '2026-02-28',
+                                   use_accrual_basis=False)
+    assert settlement['date_basis'] == 'invoice_date'
+    assert _d(settlement['total_value']) == Decimal('800')
+    assert _d(settlement['total_qty']) == Decimal('8')
+
+    snapshot = service.create_snapshot(
+        contract_id, '2026-01-01', '2026-01-31', use_accrual_basis=True)
+    assert snapshot['accrual_basis'] == 'receipt_date'
+    assert snapshot['settlement_basis'] == 'invoice_date'
+    assert _d(snapshot['total_volume']) == Decimal('800')
+    assert snapshot['rate_date'] == '2026-01-31'
+
+
+def test_purchase_returns_and_vendor_credit_reduce(ds, service):
+    contract_id = _seed_purchase_contract(ds)
+    _eligibility(ds, contract_id)
+    _seed_item(ds, 1)
+    order_id = _purchase_order(ds)
+    order_line = _purchase_order_line(ds, order_id, item_id=1, unit_price=100)
+    receipt = _delivery(ds, 'GR-1', '2026-01-10', order_id)
+    _delivery_line(ds, receipt, 1, arrived=10, order_line_id=order_line)
+    purchase_return = _delivery(ds, 'PR-1', '2026-01-20', order_id,
+                                doc_type='purchase_return')
+    _delivery_line(ds, purchase_return, 1, arrived=2,
+                   order_line_id=order_line)
+
+    accrual = service.aggregate(contract_id, '2026-01-01', '2026-01-31',
+                                use_accrual_basis=True)
+    assert _d(accrual['total_value']) == Decimal('800')  # (10-2) * 100
+
+    invoice = _vendor_invoice(ds, 'VI-1', '2026-02-05')
+    _vendor_line(ds, invoice, 1, qty=10, unit_price=100)
+    credit = _vendor_invoice(ds, 'VCM-1', '2026-02-10', direction=-1)
+    _vendor_line(ds, credit, 1, qty=2, unit_price=100)
+
+    settlement = service.aggregate(contract_id, '2026-02-01', '2026-02-28',
+                                   use_accrual_basis=False)
+    assert _d(settlement['total_value']) == Decimal('800')  # 1000 - 200
 
 
 # ------------------------------------------------------------------ 快照冻结
