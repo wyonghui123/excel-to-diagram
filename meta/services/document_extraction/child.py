@@ -31,6 +31,13 @@ def run(payload: dict) -> dict:
                 'error_message': repr(exc)}
 
 
+def _emit(data: dict) -> None:
+    """字节级输出 UTF-8：Windows 下 stdout 管道默认 GBK，print 会把中文编坏。"""
+    sys.stdout.buffer.write(
+        json.dumps(data, ensure_ascii=False, default=str).encode('utf-8'))
+    sys.stdout.buffer.flush()
+
+
 def main() -> int:
     raw = sys.stdin.buffer.read(MAX_INPUT_BYTES + 1)
     if len(raw) > MAX_INPUT_BYTES:
@@ -39,13 +46,12 @@ def main() -> int:
         try:
             payload = json.loads(raw.decode('utf-8') or '{}')
         except ValueError:
-            print(json.dumps({'ok': False,
-                              'error_code': C.ERROR_ENGINE_CRASH,
-                              'error_message': 'invalid child payload'},
-                             ensure_ascii=False))
+            _emit({'ok': False,
+                   'error_code': C.ERROR_ENGINE_CRASH,
+                   'error_message': 'invalid child payload'})
             return 1
 
-    print(json.dumps(run(payload), ensure_ascii=False, default=str))
+    _emit(run(payload))
     return 0
 
 

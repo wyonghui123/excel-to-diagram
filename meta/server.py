@@ -1232,8 +1232,11 @@ def create_app(db_path=None):
     from meta.api.attachment_api import attachment_bp
     # [打印平台 M4 2026-11-15] /api/print/*（两处启动路径同址登记）。
     from meta.api.print_api import print_bp
+    # [文档抽取 M5 2026-12-02] /api/v1/attachments/<id>/extractions + /api/v1/extractions/*
+    from meta.api.extraction_api import extraction_bp
     app.register_blueprint(attachment_bp)
     app.register_blueprint(print_bp)
+    app.register_blueprint(extraction_bp)
     app.register_blueprint(special_bp)
     app.register_blueprint(manage_bp)
     app.register_blueprint(meta_bp)
@@ -1564,6 +1567,9 @@ def create_app(db_path=None):
         # [质量检验 P0 2026-11-22] 质量检验是独立 Blueprint 的域内命令端点
         # （建单/开始/录结果/判定/取消），非 BO CRUD；缺白名单会被误判为 410。
         'quality',           # /api/v1/quality/inspections/*
+        # [文档抽取 M5 2026-12-02] 抽取是独立 Blueprint（多态旁挂对象，非 BO CRUD），
+        # 缺白名单会被本中间件误判为 410（实测 GET /api/v1/extractions/metrics → 410）。
+        'extractions',       # /api/v1/extractions/<id>、/extractions/metrics 等
     }
 
     # v1.4 P8 Sunset (2026-06-05): 应当 sunset 到 v2 的主表 CRUD 资源

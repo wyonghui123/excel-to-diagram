@@ -85,7 +85,8 @@ def _storage_path(storage_key: Optional[str]) -> Optional[str]:
     try:
         from meta.services.attachment_storage import get_storage
 
-        return get_storage().local_path(storage_key)
+        # local_path 可能返回 WindowsPath；子进程 payload 走 json.dumps，必须转 str
+        return str(get_storage().local_path(storage_key))
     except Exception:
         logger.warning('[extraction_worker] 无法定位附件文件: %s', storage_key,
                        exc_info=True)
@@ -104,7 +105,7 @@ def run_child(path: str, file_name: str = '',
         'path': path,
         'file_name': file_name or '',
         'ocr_enabled': ocr_enabled,
-    }, ensure_ascii=False).encode('utf-8')
+    }, ensure_ascii=False, default=str).encode('utf-8')
 
     try:
         proc = subprocess.Popen(
@@ -144,6 +145,8 @@ def run_child(path: str, file_name: str = '',
     try:
         result = json.loads(out.decode('utf-8') or '{}')
     except ValueError:
+        logger.warning('[extraction_worker] child stdout 非 JSON: rc=%s head=%r',
+                       proc.returncode, out[:300])
         return {'ok': False, 'error_code': C.ERROR_ENGINE_CRASH,
                 'error_message': '子进程 stdout 不是合法 JSON'}
     if not isinstance(result, dict):
