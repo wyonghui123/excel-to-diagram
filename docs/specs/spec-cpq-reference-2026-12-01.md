@@ -875,3 +875,26 @@ Quote ──转换──▶ Order ──履约──▶ Fulfillment ──交付
 
 - `test.py --file` 通过：`test_cpq_guards.py`(13)、`test_sales_order_guard.py`(全部通过)、`test_approval_flow.py`、`test_document_approval.py`(30)、`test_sales_quotation_actions.py`(13)、`test_sales_quotation_guard.py`(27)、`test_migrations_contracts.py`(24)、`test_schema_single_source.py`(26)、`test_schema_migration_drift.py`(4)。
 - `sync_schema --check --against snapshot`：`sales_orders` 新增列/枚举与快照一致；当前仅剩另一并行会话未完成的 `attachment_extraction` schema 差异（非本轮引入）。
+
+### 17.9 单一事实收尾（2026-12-02 追加）
+
+**动机**：① 撤回门面按 D-SU-18 写 `withdrawn`，但报价 `approval_status` 只有四态，撤回会被 CHECK 拒绝；② 审批状态字面量在 10+ 模块各自定义，口径可漂移；③ 订单「确认需审批通过」闸门只在 bo_api 拦截器链，manage / Excel 导入路径可绕过。
+
+**迁移**
+
+- `v431__quotation_approval_withdrawn.py`：重建 `sales_quotations`，`approval_status` CHECK 四态 → 五态（含 `withdrawn`），保留数据 / 索引 / 触发器；已含 `withdrawn` 时幂等跳过。回滚仅在无 `withdrawn` 数据时回退四态，避免历史数据反噬。
+
+**单一来源**
+
+- 新增 `meta/core/approval_status.py`：`APPROVAL_*` 五态 + `STATUS_SUBMITTED` + `APPROVAL_ACTIVE_ALLOWED`，仅字面量与放行集合。
+- 报价 / 采购 / 合同的拦截器与守卫、`approval_flow`、`document_approval_gate`、`transfer_order_service` 改为从该模块导入（变量名不变），私有常量定义清零。
+
+**跨通道闸门**
+
+- `domain_rules.sales_order_approval_errors`：`非 confirmed → confirmed` 要求 `approval_status ∈ APPROVAL_ACTIVE_ALLOWED`，`rule=ORDER_APPROVAL_REQUIRED`；创建即 `confirmed` 与「已是 confirmed 的更新」不拦。由 `manage_service` 的 create/update 调用，覆盖 Excel / 批量写入。
+- `sales_order_guard_service` 同一判据改用 `APPROVAL_ACTIVE_ALLOWED`，两条路径共享一个集合。
+
+**验证**
+
+- `test.py --file` 通过：`test_cpq_guards.py`(16，新增订单确认闸门 3 例)、`test_sales_order_guard.py`(116)、`test_approval_flow.py`、`test_document_approval.py`、`test_sales_quotation_actions.py`、`test_sales_quotation_guard.py`(27)、`test_migrations_contracts.py`(26，新增 v431 迁移/回滚 2 例)、`test_schema_single_source.py`(26)、`test_schema_migration_drift.py`(4)、`test_sales_contract_guard.py`(39)、`test_purchase_contract_guard.py`(54)、`test_purchase_order_guard.py`(37)、`test_transfer_order_service.py`。
+- v427 / v428 / v429 / v431 仍未在任何本地 / 共享 DB 实际执行；待确认后按迁移 CLI 执行，远端推送另行确认。

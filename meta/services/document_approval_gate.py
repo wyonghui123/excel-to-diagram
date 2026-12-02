@@ -15,6 +15,12 @@
 import logging
 from typing import Any, Dict, Optional
 
+from meta.core.approval_status import (
+    APPROVAL_APPROVED,
+    APPROVAL_NOT_REQUIRED,
+    APPROVAL_PENDING,
+    STATUS_SUBMITTED,
+)
 from meta.core.rule_keys import DIMENSION_FIELDS
 from meta.services.approval_task_service import ApprovalTaskService
 from meta.services.control_parameter_service import ControlParameterResolver
@@ -22,10 +28,6 @@ from meta.services.document_approval_service import DocumentApprovalResolver
 
 logger = logging.getLogger(__name__)
 
-APPROVAL_NOT_REQUIRED = 'not_required'
-APPROVAL_PENDING = 'pending'
-APPROVAL_APPROVED = 'approved'
-STATUS_SUBMITTED = 'submitted'
 DEFAULT_DISCOUNT_THRESHOLD = 0.0
 
 

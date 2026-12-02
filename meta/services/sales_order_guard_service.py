@@ -132,6 +132,7 @@ import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, Optional
 
+from meta.core.approval_status import APPROVAL_ACTIVE_ALLOWED
 from meta.core.coercion import as_float, is_blank
 from meta.core.field_freeze import assert_unlocked, policies_for
 from meta.core.line_items import LineItems
@@ -385,7 +386,7 @@ class SalesOrderGuardService(ServiceGuard):
             approval = data.get('approval_status')
             if approval in (None, ''):
                 approval = old.get('approval_status')
-            if str(approval or 'not_required') not in ('not_required', 'approved'):
+            if str(approval or 'not_required') not in APPROVAL_ACTIVE_ALLOWED:
                 raise SalesOrderGuardError(
                     '订单审批未通过，不能确认；请先完成审批',
                     field_name='approval_status',

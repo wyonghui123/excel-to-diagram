@@ -16,6 +16,10 @@ import logging
 from typing import Any, Dict, List
 
 from meta.core.action_kernel import inject_user_context
+from meta.core.approval_status import (
+    APPROVAL_APPROVED,
+    APPROVAL_NOT_REQUIRED,
+)
 from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
@@ -30,9 +34,6 @@ STATUS_SUBMITTED = 'submitted'
 STATUS_ACCEPTED = 'accepted'
 STATUS_REJECTED = 'rejected'
 STATUS_CANCELLED = 'cancelled'
-
-APPROVAL_NOT_REQUIRED = 'not_required'
-APPROVAL_APPROVED = 'approved'
 
 TERMINAL_TASK_STATUSES = ('done', 'failed', 'cancelled', 'skipped', 'dead')
 

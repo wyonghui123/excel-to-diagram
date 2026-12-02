@@ -378,6 +378,11 @@ fields:
         label: 已驳回
         color: danger
         category: inactive
+      # [D-SU-18] 提交人撤回：区别于 not_required（本就免审批），保住"曾进入审批"的事实
+      - value: withdrawn
+        label: 已撤回
+        color: default
+        category: inactive
     semantics:
       meaning: 报价审批状态
       filterable: true

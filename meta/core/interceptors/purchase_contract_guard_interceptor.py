@@ -22,6 +22,11 @@
 import logging
 from typing import TYPE_CHECKING
 
+from meta.core.approval_status import (
+    APPROVAL_APPROVED as _APPROVAL_APPROVED,
+    APPROVAL_NOT_REQUIRED as _APPROVAL_NOT_REQUIRED,
+    APPROVAL_PENDING as _APPROVAL_PENDING,
+)
 from meta.core.exceptions import ValidationFailedError
 from meta.core.interceptors.base import Interceptor
 from meta.services.approval_task_service import ApprovalTaskService
@@ -48,9 +53,6 @@ _WRITE_ACTIONS = ('crud_create', 'crud_update', 'crud_delete')
 
 #: 提交审批解析结果（after 侧据此建待办）
 _APPROVAL_FLAG = 'pc_approval'
-_APPROVAL_NOT_REQUIRED = 'not_required'
-_APPROVAL_PENDING = 'pending'
-_APPROVAL_APPROVED = 'approved'
 
 
 class PurchaseContractGuardInterceptor(Interceptor):

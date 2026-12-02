@@ -7,14 +7,21 @@
 
 口径:
   与通道无关的业务不变量收敛到本模块，由拦截器与 manage_service 共同调用，
-  保证 UI / API / 导入判定一致。当前仅设备服务期一条。
+  保证 UI / API / 导入判定一致。当前有设备服务期、订单确认审批门槛两条。
 """
 
 from typing import Any, Dict, List, Mapping, Optional
 
+from meta.core.approval_status import APPROVAL_ACTIVE_ALLOWED
+
 EQUIPMENT_OBJECT = 'equipment'
 SERVICE_PERIOD_RULE = 'EQ_ERR_SERVICE_PERIOD'
 SERVICE_PERIOD_MESSAGE = '服务结束日期必须晚于服务开始日期'
+
+SALES_ORDER_OBJECT = 'sales_order'
+ORDER_APPROVAL_RULE = 'ORDER_APPROVAL_REQUIRED'
+ORDER_APPROVAL_MESSAGE = '订单审批未通过，不能确认；请先完成审批'
+_ORDER_STATUS_CONFIRMED = 'confirmed'
 
 
 def equipment_service_period_errors(
@@ -45,9 +52,41 @@ def equipment_service_period_errors(
     }]
 
 
+def sales_order_approval_errors(
+        data: Optional[Mapping[str, Any]],
+        old_data: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
+    """确认跃迁门槛：submitted/其他 → confirmed 需审批已通过或免审批。
+
+    与拦截器链（sales_order_guard_service）同一判据，覆盖 manage_service
+    （Excel 导入 / 批量写入）不经过拦截器的路径。创建即 confirmed 不拦。
+    """
+    old: Dict[str, Any] = dict(old_data or {})
+    if not old:
+        return []
+    merged: Dict[str, Any] = dict(old)
+    merged.update(dict(data or {}))
+    if str(merged.get('status') or '') != _ORDER_STATUS_CONFIRMED:
+        return []
+    if str(old.get('status') or '') == _ORDER_STATUS_CONFIRMED:
+        return []
+    approval = (data or {}).get('approval_status')
+    if approval in (None, ''):
+        approval = old.get('approval_status')
+    if str(approval or 'not_required') in APPROVAL_ACTIVE_ALLOWED:
+        return []
+    return [{
+        'field_name': 'approval_status',
+        'rule': ORDER_APPROVAL_RULE,
+        'message': ORDER_APPROVAL_MESSAGE,
+        'i18n_key': '',
+        'params': {'approval_status': str(approval or '')},
+    }]
+
+
 #: object_type -> 校验函数(data, old_data) -> 错误明细列表
 _DOMAIN_VALIDATORS = {
     EQUIPMENT_OBJECT: equipment_service_period_errors,
+    SALES_ORDER_OBJECT: sales_order_approval_errors,
 }
 
 

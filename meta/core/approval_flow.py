@@ -19,16 +19,17 @@
 import logging
 from typing import Any, Callable, Dict, Optional, Tuple
 
+from meta.core.approval_status import (
+    APPROVAL_NOT_REQUIRED as _APPROVAL_NOT_REQUIRED,
+    APPROVAL_PENDING as _APPROVAL_PENDING,
+    APPROVAL_WITHDRAWN as _APPROVAL_WITHDRAWN,
+    STATUS_SUBMITTED as _STATUS_SUBMITTED,
+)
 from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
 
-_STATUS_SUBMITTED = 'submitted'
 _STATUS_DRAFT = 'draft'
-_APPROVAL_PENDING = 'pending'
-_APPROVAL_NOT_REQUIRED = 'not_required'
-# [D-SU-18] 提交人撤回：区别于 not_required（本就免审批），保住"曾进入审批"的事实
-_APPROVAL_WITHDRAWN = 'withdrawn'
 
 
 class ApprovalFlowUnsupported(Exception):

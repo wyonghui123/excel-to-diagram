@@ -5406,7 +5406,7 @@ CREATE TABLE IF NOT EXISTS sales_quotations (
     valid_from DATETIME,
     valid_to DATETIME NOT NULL,
     status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'accepted', 'rejected', 'expired', 'revised', 'cancelled')),
-    approval_status VARCHAR(200) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected')),
+    approval_status VARCHAR(200) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected', 'withdrawn')),
     reject_reason TEXT,
     order_probability INTEGER,
     customer_account_id INTEGER NOT NULL,

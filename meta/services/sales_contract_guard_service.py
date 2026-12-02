@@ -46,6 +46,13 @@ import logging
 import uuid
 from typing import Any, Dict, Optional
 
+from meta.core.approval_status import (
+    APPROVAL_ACTIVE_ALLOWED,
+    APPROVAL_APPROVED,
+    APPROVAL_NOT_REQUIRED,
+    APPROVAL_PENDING,
+    APPROVAL_REJECTED,
+)
 from meta.core.contract_guard import ContractGuardBase
 from meta.core.doc_flow_schema import POOL_SALES_CONTRACT
 from meta.core.field_freeze import assert_unlocked, policies_for
@@ -73,14 +80,6 @@ STATUS_DRAFT = 'draft'
 STATUS_TERMINATED = 'terminated'
 LINE_STATUS_OPEN = 'open'
 LINE_STATUS_CANCELLED = 'cancelled'
-
-#: D5 审批状态（与 status 正交；事实源 tasks(type=approval)）
-APPROVAL_NOT_REQUIRED = 'not_required'
-APPROVAL_PENDING = 'pending'
-APPROVAL_APPROVED = 'approved'
-APPROVAL_REJECTED = 'rejected'
-#: 允许合同生效的审批状态
-APPROVAL_ACTIVE_ALLOWED = (APPROVAL_NOT_REQUIRED, APPROVAL_APPROVED)
 
 #: 控制参数（v280 种子，domain=sales）：超量释放处置 / 激活免审金额阈值
 PARAM_OVER_RELEASE_MODE = 'sc_over_release_mode'

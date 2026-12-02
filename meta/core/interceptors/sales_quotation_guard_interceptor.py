@@ -23,6 +23,11 @@
 import logging
 from typing import TYPE_CHECKING
 
+from meta.core.approval_status import (
+    APPROVAL_APPROVED as _APPROVAL_APPROVED,
+    APPROVAL_NOT_REQUIRED as _APPROVAL_NOT_REQUIRED,
+    STATUS_SUBMITTED as _STATUS_SUBMITTED,
+)
 from meta.core.exceptions import ValidationFailedError
 from meta.core.interceptors.base import Interceptor
 from meta.services.document_approval_gate import (
@@ -53,10 +58,7 @@ _WRITE_ACTIONS = ('crud_create', 'crud_update', 'crud_delete')
 
 _APPROVAL_FLAG = 'sq_approval'
 _STATUS_DRAFT = 'draft'
-_STATUS_SUBMITTED = 'submitted'
 _STATUS_ACCEPTED = 'accepted'
-_APPROVAL_NOT_REQUIRED = 'not_required'
-_APPROVAL_APPROVED = 'approved'
 
 #: [CPQ T6] 行折扣/改价审批闸门（公共实现见 document_approval_gate）
 _QUOTE_GATE_KWARGS = {

@@ -19,6 +19,11 @@
 import logging
 from typing import TYPE_CHECKING
 
+from meta.core.approval_status import (
+    APPROVAL_NOT_REQUIRED as _APPROVAL_NOT_REQUIRED,
+    APPROVAL_PENDING as _APPROVAL_PENDING,
+    STATUS_SUBMITTED as _STATUS_SUBMITTED,
+)
 from meta.core.interceptors.base import Interceptor
 from meta.services.approval_task_service import ApprovalTaskService
 from meta.services.document_approval_service import DocumentApprovalResolver
@@ -47,9 +52,6 @@ _ORDER_ID_KEY = 'po_parent_order_id'
 #: 提交审批解析结果（after 侧据此建待办，spec §6.3 / §6.4）
 _APPROVAL_FLAG = 'po_approval'
 _STATUS_DRAFT = 'draft'
-_STATUS_SUBMITTED = 'submitted'
-_APPROVAL_NOT_REQUIRED = 'not_required'
-_APPROVAL_PENDING = 'pending'
 #: 抬头变更触发重取价的维度（spec §4.3 取价触发时点）
 _PRICE_HEADER_FIELDS = ('price_date', 'currency_id', 'purchase_org_id',
                         'document_type_id', 'supplier_party_id')

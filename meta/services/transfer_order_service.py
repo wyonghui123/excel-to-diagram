@@ -22,6 +22,12 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
+from meta.core.approval_status import (
+    APPROVAL_APPROVED,
+    APPROVAL_NOT_REQUIRED,
+    APPROVAL_PENDING,
+    APPROVAL_REJECTED,
+)
 from meta.core.doc_flow_reversal import release_target_edges
 from meta.core.line_items import LineItems
 from meta.core.meta_repository import MetaRepository
@@ -52,12 +58,6 @@ FULFILL_PARTIALLY_SHIPPED = 'partially_shipped'
 FULFILL_SHIPPED = 'shipped'
 FULFILL_PARTIALLY_RECEIVED = 'partially_received'
 FULFILL_RECEIVED = 'received'
-
-#: 审批状态（与业务状态 status 正交；事实源 tasks(type=approval)）
-APPROVAL_NOT_REQUIRED = 'not_required'
-APPROVAL_PENDING = 'pending'
-APPROVAL_APPROVED = 'approved'
-APPROVAL_REJECTED = 'rejected'
 
 #: 终态：禁止 ship / receive / update（R-TO-13）
 TERMINAL_STATUSES = (STATUS_CLOSED, STATUS_CANCELLED, STATUS_REVERSED)

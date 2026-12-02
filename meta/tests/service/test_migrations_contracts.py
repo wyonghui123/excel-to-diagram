@@ -419,6 +419,90 @@ def test_rollback_drops_index_only(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# [v431 2026-12-02] 报价单 approval_status 补 withdrawn（四态 → 五态）
+# ---------------------------------------------------------------------------
+# 口径: CAP-07 撤回门面写 withdrawn，存量库 CHECK 只有四态；本迁移重建表并
+#       保留数据 / 索引。回滚仅在无 withdrawn 数据时执行。
+# ALLOW_RAW_SQL: 迁移测试必须在临时库重放 DDL 并写入撤回态数据，无 Factory 可用
+
+from meta.migrations.v431__quotation_approval_withdrawn import (  # noqa: E402
+    migrate as migrate_v431,
+    rollback as rollback_v431,
+    verify as verify_v431,
+)
+
+QUOTATION_DDL = """
+CREATE TABLE sales_quotations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    quote_no TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft',
+    approval_status VARCHAR(200) NOT NULL DEFAULT 'not_required'
+        CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected'))
+)
+"""
+
+
+def _quotation_db(tmp_path: Path) -> Path:
+    path = tmp_path / 'quotation_v431.db'
+    conn = sqlite3.connect(str(path))
+    try:
+        conn.execute(QUOTATION_DDL)
+        conn.execute('CREATE INDEX idx_sq_quote_no ON sales_quotations(quote_no)')
+        conn.execute(
+            "INSERT INTO sales_quotations (quote_no, status, approval_status) "
+            "VALUES ('SQ-1', 'submitted', 'pending')")
+        conn.commit()
+    finally:
+        conn.close()
+    return path
+
+
+def _set_approval(path: Path, value: str) -> None:
+    conn = sqlite3.connect(str(path))
+    try:
+        conn.execute(
+            "UPDATE sales_quotations SET approval_status=? WHERE quote_no='SQ-1'",
+            (value,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_v431_adds_withdrawn_keeps_data_and_index(tmp_path):
+    db = _quotation_db(tmp_path)
+    assert verify_v431(db) is False
+
+    assert migrate_v431(db) is True
+    assert verify_v431(db) is True
+    _set_approval(db, 'withdrawn')
+
+    conn = sqlite3.connect(str(db))
+    try:
+        assert conn.execute(
+            "SELECT approval_status FROM sales_quotations WHERE quote_no='SQ-1'"
+        ).fetchone()[0] == 'withdrawn'
+        assert conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='index' "
+            "AND name='idx_sq_quote_no'").fetchone()
+    finally:
+        conn.close()
+    assert migrate_v431(db) is True  # 幂等
+
+
+def test_v431_rollback_keeps_five_states_when_data_exists(tmp_path):
+    db = _quotation_db(tmp_path)
+    assert migrate_v431(db) is True
+    _set_approval(db, 'withdrawn')
+
+    assert rollback_v431(db) is True
+    assert verify_v431(db) is True
+
+    _set_approval(db, 'pending')
+    assert rollback_v431(db) is True
+    assert verify_v431(db) is False
+
+
+# ---------------------------------------------------------------------------
 # [S3 / TP-16 2026-11-21] 单一发布单元骨架：manifest + 依赖闭包 dry-run
 # ---------------------------------------------------------------------------
 

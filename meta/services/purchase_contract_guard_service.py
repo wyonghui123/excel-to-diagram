@@ -22,6 +22,13 @@ import uuid
 from decimal import Decimal
 from typing import Any, Dict, Optional
 
+from meta.core.approval_status import (
+    APPROVAL_ACTIVE_ALLOWED,
+    APPROVAL_APPROVED,
+    APPROVAL_NOT_REQUIRED,
+    APPROVAL_PENDING,
+    APPROVAL_REJECTED,
+)
 from meta.core.contract_guard import ContractGuardBase
 from meta.core.doc_flow_schema import POOL_PURCHASE_CONTRACT
 from meta.core.service_guard_base import DomainGuardError, ServiceGuard
@@ -54,13 +61,6 @@ STATUS_TERMINATED = 'terminated'
 LINE_STATUS_OPEN = 'open'
 LINE_STATUS_CLOSED = 'closed'
 LINE_STATUS_CANCELLED = 'cancelled'
-
-#: 审批状态
-APPROVAL_NOT_REQUIRED = 'not_required'
-APPROVAL_PENDING = 'pending'
-APPROVAL_APPROVED = 'approved'
-APPROVAL_REJECTED = 'rejected'
-APPROVAL_ACTIVE_ALLOWED = (APPROVAL_NOT_REQUIRED, APPROVAL_APPROVED)
 
 #: 额度口径
 MEASURE_QUANTITY = 'quantity'

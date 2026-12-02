@@ -151,3 +151,32 @@ class TestDomainRules:
             'service_start': '2026-01-01', 'service_end': '2027-01-01'}) == []
         assert validate_domain_record('equipment', {'service_end': '2027-01-01'}) == []
         assert validate_domain_record('item', {'service_start': 'x'}) == []
+
+    def test_order_confirm_requires_approval(self):
+        """C：确认跃迁的审批门槛在 manage/导入路径同样生效。"""
+        from meta.core.domain_rules import validate_domain_record
+        errors = validate_domain_record(
+            'sales_order', {'status': 'confirmed'},
+            {'status': 'submitted', 'approval_status': 'pending'})
+        assert errors and errors[0]['rule'] == 'ORDER_APPROVAL_REQUIRED'
+        assert errors[0]['field_name'] == 'approval_status'
+
+    def test_order_confirm_allows_approved_or_not_required(self):
+        from meta.core.domain_rules import validate_domain_record
+        for approval in ('approved', 'not_required'):
+            assert validate_domain_record(
+                'sales_order', {'status': 'confirmed'},
+                {'status': 'submitted', 'approval_status': approval}) == []
+
+    def test_order_confirm_gate_skips_create_and_noop(self):
+        from meta.core.domain_rules import validate_domain_record
+        # 创建即 confirmed：与拦截器链一致，不在创建时拦
+        assert validate_domain_record('sales_order', {'status': 'confirmed'}) == []
+        # 已是 confirmed 的更新不重复判定
+        assert validate_domain_record(
+            'sales_order', {'status': 'confirmed'},
+            {'status': 'confirmed', 'approval_status': 'pending'}) == []
+        # 非确认跃迁不判定
+        assert validate_domain_record(
+            'sales_order', {'status': 'closed'},
+            {'status': 'confirmed', 'approval_status': 'pending'}) == []
