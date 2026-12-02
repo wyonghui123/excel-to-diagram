@@ -26,6 +26,7 @@ PLATFORM_TABLES = frozenset({
     # 全局标准字典：所有租户共享同一份，平台初始化脚本维护，不参与行级租户过滤
     "incoterms",  # Incoterms 2020 封闭标准集
     "regions",  # ISO 3166-1 + GB/T 2260 行政区划
+    "reason_codes",  # 原因码全局字典（设备/质量/仓储等共享，无 tenant_id）
     "key_schemas",
     "menu_permissions",
     "menus",
@@ -68,6 +69,8 @@ LEGACY_TENANT_TABLES = frozenset({
     "allocation_rules",
     "annotations",
     "app_deployments",
+    "attachment_extraction_fields",
+    "attachment_extractions",
     "attachment_links",
     "attachments",
     "audit_logs",
