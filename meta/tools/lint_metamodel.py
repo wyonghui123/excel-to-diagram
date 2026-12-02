@@ -158,6 +158,9 @@ R21_LEGACY_BASELINE = _load_r21_baseline()
 #: 闸 2-2 反向闭包白名单：声明 reversal: true 但只走 ReversalOrchestrator
 #: 声明驱动路径（不经档位分派）的对象，须在此显式登记理由。
 ORCHESTRATOR_ONLY_REVERSAL = {
+    'grir_accrual_run':
+        '冲销由 schema doc_effect.reversal 声明驱动（order: declared + '
+        'create_document 原语 grir_accrual_reversal_run），不参与档位分派',
 }
 #: R21：SET 子句中的数量列特征
 R21_QUANTITY_RE = re.compile(r"\b(?:quantity|qty[A-Za-z0-9_]*|[A-Za-z0-9_]+_qty)\b",

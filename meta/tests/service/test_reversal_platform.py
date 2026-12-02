@@ -400,13 +400,14 @@ def test_declaration_unresolved_placeholder_rejected():
 # ─────────────────────────────────────────────────────────────────────────────
 
 def test_doc_creators_registry_complete():
-    """五个红字创建器全部在册且可调用（新增逆向对象不得漏注册）。"""
+    """六个红字/逆向创建器全部在册且可调用（新增逆向对象不得漏注册）。"""
     assert set(DOC_CREATORS) == {
         'inventory_adjustment_red_letter',
         'receipt_red_letter',
         'customer_invoice_red_letter',
         'vendor_invoice_red_letter',
         'inventory_issue_red_letter',
+        'grir_accrual_reversal_run',
     }
     for name, creator in DOC_CREATORS.items():
         assert callable(creator), name

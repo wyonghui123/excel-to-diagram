@@ -78,6 +78,7 @@ def test_lint_doc_flow_passes_on_real_schemas():
     assert scanned >= 14
     assert set(declared) == {
         'customer_invoice.yaml',
+        'grir_accrual_run.yaml',
         'inventory_adjustment.yaml',
         'inventory_issue.yaml',
         'receipt.yaml',
