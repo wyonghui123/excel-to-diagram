@@ -232,6 +232,43 @@ def ap_accrual(ctx: PostingContext) -> List[Dict[str, Any]]:
     return entries
 
 
+def _rebate_settlement_entry(ctx: PostingContext,
+                             direction: str) -> List[Dict[str, Any]]:
+    params = ctx.params or {}
+    amount_key = str(params.get('amount') or 'amount')
+    partner_key = str(params.get('partner') or 'partner_id')
+    entries: List[Dict[str, Any]] = []
+    for line in ctx.lines or ():
+        amount = abs(_to_float(line.get(amount_key)))
+        if amount == 0:
+            continue
+        entries.append({
+            'transaction_type': 'REBATE_SETTLEMENT',
+            'direction': direction,
+            'settlement_date': _first(line, 'settlement_date')
+            or params.get('settlement_date') or params.get('transaction_date'),
+            'partner_id': _first(line, partner_key)
+            or params.get('partner_id'),
+            'amount': amount,
+            'currency': _first(line, 'currency') or params.get('currency') or 'CNY',
+            'source_line_id': line.get('source_line_id', line.get('id')),
+            'remark': _first(line, 'remark') or params.get('remark') or '',
+        })
+    return entries
+
+
+@register('rebate_settlement_credit_note')
+def rebate_settlement_credit_note(ctx: PostingContext) -> List[Dict[str, Any]]:
+    """返利结算贷项分录（客户返利净额 ≥ 0）。"""
+    return _rebate_settlement_entry(ctx, 'credit')
+
+
+@register('rebate_settlement_debit_note')
+def rebate_settlement_debit_note(ctx: PostingContext) -> List[Dict[str, Any]]:
+    """返利结算借项分录（负净额 clawback，方向 debit）。"""
+    return _rebate_settlement_entry(ctx, 'debit')
+
+
 @register('ap_accrual_debit')
 def ap_accrual_debit(ctx: PostingContext) -> List[Dict[str, Any]]:
     """生成应付暂估的借方分录（GR/IR 期间暂估我方成本侧）。

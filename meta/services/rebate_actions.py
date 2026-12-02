@@ -5,8 +5,8 @@
 
 对应 `meta/schemas/rebate_contract.yaml` / `rebate_accrual.yaml` /
 `rebate_settlement.yaml` 的 `action_runtime` 声明。合同动作（审批/放行/锁版/
-关闭/取消/追溯）已在 W1 接入 `RebateContractService`；应计与结算动作按执行方案
-W2-W3 逐步填充，当前返回「未实现」信封。
+关闭/取消/追溯）接入 `RebateContractService`；应计动作接入 `RebateAccrualService`；
+结算动作接入 `RebateSettlementService`。
 
 处理器约定：`(params, context) -> {'success', 'data', 'message'}`。
 """
@@ -21,14 +21,10 @@ from meta.services.rebate_contract_service import (
     RebateContractError,
     RebateContractService,
 )
-
-
-def _pending(label: str) -> Dict[str, Any]:
-    return {
-        'success': False,
-        'data': None,
-        'message': '{0} 尚未实现（W0 元数据骨架）'.format(label),
-    }
+from meta.services.rebate_settlement_service import (
+    RebateSettlementError,
+    RebateSettlementService,
+)
 
 
 def _ok(data: Any, message: str) -> Dict[str, Any]:
@@ -158,25 +154,97 @@ def accrual_cancel_handler(params: Dict[str, Any], context: Dict[str, Any]) -> D
 
 # ---- rebate_settlement：结算单 ----
 
+def _settlement_service() -> RebateSettlementService:
+    return RebateSettlementService()
+
+
+def _settlement_id(params: Dict[str, Any]) -> Any:
+    return params.get('settlement_id') or params.get('id')
+
+
 def settlement_calculate_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
-    return _pending('结算计算')
+    inject_user_context()
+    settlement_id = _settlement_id(params)
+    if settlement_id in (None, ''):
+        return _fail('缺少 settlement_id', 'INVALID_ARGUMENT')
+    try:
+        row = _settlement_service().calculate(
+            settlement_id, actor=params.get('actor'))
+    except RebateSettlementError as error:
+        return _fail(error.message, error.code)
+    return _ok(row, '结算已计算：净额 {0}'.format(row.get('net_amount')))
 
 
 def settlement_approve_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
-    return _pending('结算审批')
+    inject_user_context()
+    settlement_id = _settlement_id(params)
+    if settlement_id in (None, ''):
+        return _fail('缺少 settlement_id', 'INVALID_ARGUMENT')
+    approved_by = params.get('approved_by') or params.get('actor')
+    if not approved_by:
+        return _fail('缺少 approved_by', 'INVALID_ARGUMENT')
+    try:
+        row = _settlement_service().approve(
+            settlement_id, approved_by, actor=params.get('actor'))
+    except RebateSettlementError as error:
+        return _fail(error.message, error.code)
+    return _ok(row, '结算已审批：{0}'.format(row.get('status')))
 
 
 def settlement_post_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
-    return _pending('结算过账')
+    inject_user_context()
+    settlement_id = _settlement_id(params)
+    if settlement_id in (None, ''):
+        return _fail('缺少 settlement_id', 'INVALID_ARGUMENT')
+    try:
+        result = _settlement_service().post(
+            settlement_id, actor=params.get('actor'))
+    except RebateSettlementError as error:
+        return _fail(error.message, error.code)
+    settlement = result.get('settlement') or {}
+    if result.get('credit_error'):
+        message = '已过账，兑现失败可重试：{0}'.format(
+            result['credit_error'].get('message'))
+    else:
+        message = '结算已过账：{0}'.format(settlement.get('status'))
+    return _ok(result, message)
 
 
 def settlement_reverse_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
-    return _pending('结算冲回')
+    inject_user_context()
+    settlement_id = _settlement_id(params)
+    if settlement_id in (None, ''):
+        return _fail('缺少 settlement_id', 'INVALID_ARGUMENT')
+    try:
+        result = _settlement_service().reverse(
+            settlement_id, actor=params.get('actor'))
+    except RebateSettlementError as error:
+        return _fail(error.message, error.code)
+    return _ok(result, '结算已冲回：{0}'.format(
+        (result.get('settlement') or {}).get('status')))
 
 
 def settlement_close_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
-    return _pending('结算关闭')
+    inject_user_context()
+    settlement_id = _settlement_id(params)
+    if settlement_id in (None, ''):
+        return _fail('缺少 settlement_id', 'INVALID_ARGUMENT')
+    try:
+        row = _settlement_service().close(
+            settlement_id, actor=params.get('actor'))
+    except RebateSettlementError as error:
+        return _fail(error.message, error.code)
+    return _ok(row, '结算已关闭：{0}'.format(row.get('status')))
 
 
 def settlement_cancel_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
-    return _pending('结算取消')
+    inject_user_context()
+    settlement_id = _settlement_id(params)
+    if settlement_id in (None, ''):
+        return _fail('缺少 settlement_id', 'INVALID_ARGUMENT')
+    try:
+        row = _settlement_service().cancel(
+            settlement_id, actor=params.get('actor'))
+    except RebateSettlementError as error:
+        return _fail(error.message, error.code)
+    return _ok(row, '结算已取消：{0}'.format(row.get('status')))

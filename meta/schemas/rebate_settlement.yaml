@@ -340,6 +340,22 @@ fields:
       widget: input
       readonly: true
 
+  - id: reference_settlement_id
+    name: 引用结算单
+    type: integer
+    db_column: reference_settlement_id
+    nullable: true
+    description: 差额结算引用的已完成 final/delta 结算单
+    semantics:
+      meaning: 差额结算引用
+      display:
+        type: association
+        target_type: rebate_settlement
+        display_field: code
+    ui:
+      widget: input
+      readonly: true
+
   - id: credit_invoice_id
     name: 兑现贷项
     type: integer
@@ -695,6 +711,11 @@ relations:
     description: 结算 → 贷项（doc_flow 边）
 
 doc_effect:
+  posting:
+    event_key: "rebate_settlement:{id}:post"
+    primitives:
+      - name: rebate_settlement_credit_note
+      - name: rebate_settlement_debit_note
   reversal:
     from_states: [posted]
     to_state: reversed

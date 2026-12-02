@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-02 20:44:15.731611
+-- 生成时间: 2026-12-02 21:36:04.550038
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -4909,6 +4909,7 @@ CREATE TABLE IF NOT EXISTS rebate_settlement (
     currency VARCHAR(8) NOT NULL,
     snapshot_id INTEGER,
     calc_result_id INTEGER,
+    reference_settlement_id INTEGER,
     credit_invoice_id INTEGER,
     attempt INTEGER DEFAULT 1,
     approved_by VARCHAR(64),

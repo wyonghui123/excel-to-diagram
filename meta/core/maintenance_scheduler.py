@@ -97,6 +97,9 @@ DEFAULT_JOBS: List[Dict] = [
      'schedule': '40 1 * * *', 'trigger_mode': 'cron', 'enabled': True},
     {'code': 'rebate_expiry', 'handler': 'rebate_expiry',
      'schedule': '50 1 * * *', 'trigger_mode': 'cron', 'enabled': True},
+    # ── 返利域（W3）：结算批量生成 ──
+    {'code': 'rebate_settlement', 'handler': 'rebate_settlement',
+     'schedule': '10 2 * * *', 'trigger_mode': 'cron', 'enabled': True},
 ]
 
 #: 任务域专属作业 —— **不由本调度器管辖**。

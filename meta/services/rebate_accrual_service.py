@@ -174,14 +174,15 @@ class RebateAccrualService:
             contract.get('rounding_mode') or 'half_up', 'round')
         return round_amount(amount, decimals, mode)
 
-    def _condition_rate(self, contract: Dict[str, Any]) -> Dict[str, Any]:
+    def _condition_rate(self, contract: Dict[str, Any],
+                        role: str = 'accrual') -> Dict[str, Any]:
         rows = self.ds.find(
-            CONDITION_TABLE, {'contract_id': contract['id'], 'role': 'accrual'}) or []
+            CONDITION_TABLE, {'contract_id': contract['id'], 'role': role}) or []
         actives = [r for r in rows if (r.get('status') or 'active') == 'active']
         if not actives:
             raise RebateAccrualError(
-                'ACCRUAL_CONDITION_MISSING', '合同缺少应计条件: {0}'.format(
-                    contract['id']))
+                'ACCRUAL_CONDITION_MISSING', '合同缺少{0}条件: {1}'.format(
+                    role, contract['id']))
         condition = sorted(actives, key=lambda r: r.get('id') or 0)[0]
         rate_record = self.ds.find_by_id(
             RATE_RECORD_TABLE, condition.get('rate_record_id'))
@@ -239,8 +240,9 @@ class RebateAccrualService:
         rate = self._tier_rate(chosen, calc_type)
         return volume * rate / Decimal('100') if calc_type == 'percent' else volume * rate
 
-    def entitled_amount(self, contract: Dict[str, Any], volume: Decimal) -> Decimal:
-        rate = self._condition_rate(contract)
+    def entitled_amount(self, contract: Dict[str, Any], volume: Decimal,
+                        role: str = 'accrual') -> Decimal:
+        rate = self._condition_rate(contract, role)
         calc_type = rate['calc_type']
         if rate['scale']:
             amount = self._scale_amount(

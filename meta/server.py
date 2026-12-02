@@ -181,7 +181,7 @@ from meta.services.change_event_archive import ChangeEventArchiveHandler
 from meta.services.notification_reconcile import NotificationShadowReconcileHandler
 from meta.services.party_account_service import PartyAccountOrphanCheckHandler
 from meta.handlers.rebate_handlers import (
-    RebateAccrualHandler, RebateExpiryHandler
+    RebateAccrualHandler, RebateExpiryHandler, RebateSettlementHandler
 )
 from meta.api.task_api import task_api_bp, set_scheduler as set_task_scheduler
 from meta.api.scheduler_api import (
@@ -970,6 +970,7 @@ def create_app(db_path=None):
             'party_account_orphan_check': PartyAccountOrphanCheckHandler(),
             'rebate_accrual': RebateAccrualHandler(),
             'rebate_expiry': RebateExpiryHandler(),
+            'rebate_settlement': RebateSettlementHandler(),
         }
 
         maintenance_scheduler = MaintenanceScheduler(
