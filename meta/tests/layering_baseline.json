@@ -1,5 +1,5 @@
 {
-  "core_services_import_lines": 256,
+  "core_services_import_lines": 255,
   "present_blacklisted_modules": [
     "customer_invoice_service",
     "inventory_posting_service",
@@ -69,7 +69,63 @@
           "^structured_logger",
           "^cache_monitor",
           "^rate_limiter",
-          "^subflow_"
+          "^subflow_",
+          "^bo_pick_service",
+          "^action_(policy|audit|handlers)$",
+          "^activity_timeline_service$",
+          "^assoc_query_service$",
+          "^association_service$",
+          "^async_audit_writer$",
+          "^attachment_",
+          "^business_key_service$",
+          "^cascade_service$",
+          "^chain_owner_resolver$",
+          "^compliance_reporter$",
+          "^condition_evaluator$",
+          "^condition_permission_service$",
+          "^confirmation_token_service$",
+          "^consistency_service$",
+          "^data_permission_",
+          "^date_format_service$",
+          "^deletion_service$",
+          "^dimension_scope_engine$",
+          "^dim_scope_relationship_includer$",
+          "^display_name_service$",
+          "^doc_flow_",
+          "^document_extraction",
+          "^document_invariants$",
+          "^document_type_guard_service$",
+          "^draft_batch_save$",
+          "^field_",
+          "^function_",
+          "^hierarchy_",
+          "^index_generator$",
+          "^log_filter_service$",
+          "^manage_service$",
+          "^management_dimension_engine$",
+          "^meta_impact_service$",
+          "^object_identity_service$",
+          "^object_ref_resolver$",
+          "^object_relations_service$",
+          "^operation_status_projection$",
+          "^preview_service$",
+          "^query\\.",
+          "^resource_inheritance_engine$",
+          "^row_action_availability$",
+          "^row_markers_service$",
+          "^stage_indicator_service$",
+          "^status_reducers$",
+          "^subscription_create$",
+          "^subscription_filter_service$",
+          "^trace_graph_service$",
+          "^trace_link_service$",
+          "^trace_service$",
+          "^type_definition_guard_service$",
+          "^ui_action_availability$",
+          "^visibility_condition_mapper$",
+          "^write_scope_(auditor|mode)$",
+          "^computation_service$",
+          "^business_object_names$"
         ],
         "may_import": [
           "L0"
@@ -101,7 +157,14 @@
           "^case_",
           "^automation_task",
           "^rule_",
-          "^employee_service"
+          "^employee_service",
+          "^line_type_service$",
+          "^master_data_change_service$",
+          "^resource_matching_service$",
+          "^reverse_policy_service$",
+          "^revision_service$",
+          "^state_rule_meta$",
+          "^revision_guard$"
         ],
         "may_import": [
           "L0",
@@ -139,7 +202,16 @@
           "^tax_guard",
           "^address_derive",
           "^attribute_",
-          "^master_data_merge"
+          "^master_data_merge",
+          "^configuration_guard_service$",
+          "^customer_sales_org_",
+          "^default_resolvers$",
+          "^engineering_change_service$",
+          "^owner_transfer_service$",
+          "^salesperson_service$",
+          "^territory_guard_service$",
+          "^vendor_payment_term_service$",
+          "^configuration_match_service$"
         ],
         "may_import": [
           "L0",
@@ -170,7 +242,9 @@
           "^equipment_",
           "^device_",
           "^labor_service",
-          "^bo_pick_service"
+          "^asset_lifecycle_",
+          "^related_tasks_service$",
+          "^asset_card_handlers$"
         ],
         "may_import": [
           "L0",
@@ -221,7 +295,15 @@
           "^stock_",
           "^wave_",
           "^demand_",
-          "pricing"
+          "^invoice_pricing_adapter$",
+          "^amount_recalc_service$",
+          "^amount_trace_service$",
+          "^bo_action_registrations$",
+          "^commitment_",
+          "^internal_iso_",
+          "^internal_trade_policy$",
+          "^reverse_consumption$",
+          "^reversal_primitives$"
         ],
         "may_import": [
           "L0",
@@ -236,11 +318,16 @@
         "owner_paths": [
           "pricing_service",
           "pricing_determination_service",
+          "configuration_price_service",
+          "currency_rate_guard_service",
+          "external_rate_source_stub",
           "quality_*"
         ],
         "module_patterns": [
-          "^pricing_service$",
-          "^pricing_determination_service$",
+          "^pricing_",
+          "^configuration_price_service$",
+          "^currency_rate_guard_service$",
+          "^external_rate_source",
           "^quality_"
         ],
         "may_import": [
@@ -257,8 +344,21 @@
       ]
     }
   },
-  "layer_violations": {},
+  "layer_violations": {
+    "L0->L1": 9,
+    "L0->L2": 1,
+    "L0->L4": 1,
+    "L1->L2": 1,
+    "L1->L3": 2,
+    "L1->L4": 1,
+    "L1->L5": 1,
+    "L2->L4": 2,
+    "L2->L5": 2,
+    "L3->L4": 13,
+    "L4->L3": 4,
+    "L5->L4": 1
+  },
   "write_boundary_violations": {},
   "updated_at": "auto",
-  "note": "只降不升：测试在实测值更小时自动写回基线，绝不自动放宽。layers 段为层归属唯一声明；未命中 module_patterns 的模块暂不参与方向断言（增量扩展）。口径校准：core_services_import_lines 当前冻结值 256 为棘轮实测基线，Spec NFR-001 的 ≤105 为后续目标值，达成后由棘轮自动下行。"
+  "note": "只降不升：测试在实测值更小时自动写回基线，绝不自动放宽。layers 段为层归属唯一声明；2026-12-02 已把 meta/services 全部模块登记完毕（未命中 module_patterns 即未归类，方向断言不覆盖）。2026-12-02 两个超标棘轮已修复：core_services_import_lines 279→255（reversal_primitives 移入 meta/services，core 侧引用改指新位置）；object_literals 全部回落基线（审批提交/撤回注册表移入 meta/services/approval_handlers，shipment/sales_order 改用 meta/services/business_object_names 常量）。Spec NFR-001 的 ≤105 为后续目标值。"
 }

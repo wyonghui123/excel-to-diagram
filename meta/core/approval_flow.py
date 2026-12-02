@@ -4,8 +4,8 @@
 职责边界：
   - `submit`  / `decide` 只做**委托**，不复制任何单据的提交 / 判定逻辑：
     提交走各单据已声明的 BO 动作；判定走 `core.decision_effect`（唯一决策执行器）。
-  - `withdraw` 按 `WITHDRAW_HANDLERS` 注册表分派；未注册类型 fail-closed，
-    抛 `ApprovalWithdrawUnsupported`（不静默 no-op、不回落草稿）。
+  - `withdraw` 按业务层注册表（`meta.services.approval_handlers`）分派；
+    未注册类型 fail-closed，抛 `ApprovalWithdrawUnsupported`（不静默 no-op、不回落草稿）。
 
 [SSOT 裁决 2026-11-29]（见 `docs/specs/plan-domain-capability-consolidation-2026-11-29.md` §12.3）
   1. 撤回回退沿用各单据 submit 的写路径：5 类状态型单据走 BO `crud_update`
@@ -197,29 +197,18 @@ def withdraw_transfer_order(ds, record_id: Any, *, actor: str = '',
                     _APPROVAL_NOT_REQUIRED)
 
 
-WITHDRAW_HANDLERS: Dict[str, Callable[..., Dict[str, Any]]] = {
-    'purchase_order': make_status_withdraw_handler(
-        'purchase_order', table_fallback='purchase_orders'),
-    'customer_invoice': make_status_withdraw_handler(
-        'customer_invoice', table_fallback='customer_invoices',
-        has_approval_status=False),
-    'vendor_invoice': make_status_withdraw_handler(
-        'vendor_invoice', table_fallback='vendor_invoices',
-        has_approval_status=False),
-    'sales_order': make_status_withdraw_handler(
-        'sales_order', table_fallback='sales_orders'),
-    'sales_quotation': make_status_withdraw_handler(
-        'sales_quotation', table_fallback='sales_quotations'),
-    'transfer_order': withdraw_transfer_order,
-}
+def _load_handlers():
+    """处理器注册表由业务层维护（core 只做委托）；延迟导入避免循环依赖。"""
+    from meta.services.approval_handlers import SUBMIT_HANDLERS, WITHDRAW_HANDLERS
+    return SUBMIT_HANDLERS, WITHDRAW_HANDLERS
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 提交 / 判定：只做委托
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _submit_via_bo(object_type: str, action: str,
-                   extra: Optional[Dict[str, Any]] = None) -> Callable[..., Dict[str, Any]]:
+def submit_via_bo(object_type: str, action: str,
+                  extra: Optional[Dict[str, Any]] = None) -> Callable[..., Dict[str, Any]]:
     """构造提交处理器：委托 BO 动作（与前端 / 动作声明同一入口）。"""
 
     def handler(ds, record_id: Any, *, actor: str = '', reason: str = '',
@@ -242,19 +231,6 @@ def _submit_via_bo(object_type: str, action: str,
     return handler
 
 
-SUBMIT_HANDLERS: Dict[str, Callable[..., Dict[str, Any]]] = {
-    # 采购订单 / 销售订单无独立 submit 动作，提交即状态推进
-    'purchase_order': _submit_via_bo(
-        'purchase_order', 'crud_update', {'status': _STATUS_SUBMITTED}),
-    'sales_order': _submit_via_bo(
-        'sales_order', 'crud_update', {'status': _STATUS_SUBMITTED}),
-    'customer_invoice': _submit_via_bo('customer_invoice', 'submit'),
-    'vendor_invoice': _submit_via_bo('vendor_invoice', 'submit'),
-    'sales_quotation': _submit_via_bo('sales_quotation', 'submit'),
-    'transfer_order': _submit_via_bo('transfer_order', 'submit'),
-}
-
-
 class ApprovalFlow:
     """审批编排门面：submit / decide / withdraw 三条路径的唯一入口。"""
 
@@ -263,7 +239,8 @@ class ApprovalFlow:
 
     def submit(self, object_type: str, record_id: Any, *, actor: str = '',
                reason: str = '') -> Dict[str, Any]:
-        handler = SUBMIT_HANDLERS.get(str(object_type or ''))
+        submit_handlers, _ = _load_handlers()
+        handler = submit_handlers.get(str(object_type or ''))
         if handler is None:
             raise ApprovalFlowUnsupported(
                 '单据类型 {0} 未注册提交处理器'.format(object_type))
@@ -278,7 +255,8 @@ class ApprovalFlow:
 
     def withdraw(self, object_type: str, record_id: Any, *, actor: str = '',
                  reason: str = '') -> Dict[str, Any]:
-        handler = WITHDRAW_HANDLERS.get(str(object_type or ''))
+        _, withdraw_handlers = _load_handlers()
+        handler = withdraw_handlers.get(str(object_type or ''))
         if handler is None:
             raise ApprovalWithdrawUnsupported(
                 '单据类型 {0} 未提供撤回回退处理器'.format(object_type))

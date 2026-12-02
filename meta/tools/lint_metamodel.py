@@ -124,12 +124,12 @@ R21_SCAN_ROOT = ROOT / "meta"
 #: 只有这些文件里的数量列 UPDATE 会判为阻断违规；其余 meta/ 命中降级为报告。
 #: 采用显式常量而非档位反查：REVERSAL_PROFILES 只登记边规则，不含 handler 路径。
 R21_REVERSAL_IMPL_FILES = frozenset({
-    "meta/core/reversal_primitives.py",
+    "meta/services/reversal_primitives.py",
     "meta/core/reversal_orchestrator.py",
 })
 #: R21 白名单：(相对路径, 表名) -> 理由（补偿/逆向原语，不改原单业务数量）
 R21_ALLOWLIST = {
-    ("meta/core/reversal_primitives.py", "transfer_order_lines"):
+    ("meta/services/reversal_primitives.py", "transfer_order_lines"):
         "补偿原语：调拨行发货事实归零供履约投影重算（不改 cancelled 行）",
 }
 #: R21 存量冻结基线文件（只减不增）；entries 覆盖规则引入前的 6 处非冲销命中。
@@ -492,7 +492,7 @@ def lint_permissions(declarations, rule_codes=None) -> list:
 
 def _reversal_constants():
     """R-MM-05 静态真源：档位表 + 创建器注册表（不读 DB）。"""
-    from meta.core.reversal_primitives import DOC_CREATORS
+    from meta.services.reversal_primitives import DOC_CREATORS
     from meta.core.reversal_profiles import (
         REVERSAL_PROFILES,
         VALID_COMMITMENTS,

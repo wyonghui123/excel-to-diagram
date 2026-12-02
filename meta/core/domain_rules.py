@@ -13,12 +13,12 @@
 from typing import Any, Dict, List, Mapping, Optional
 
 from meta.core.approval_status import APPROVAL_ACTIVE_ALLOWED
+from meta.services.business_object_names import SALES_ORDER as SALES_ORDER_OBJECT
 
 EQUIPMENT_OBJECT = 'equipment'
 SERVICE_PERIOD_RULE = 'EQ_ERR_SERVICE_PERIOD'
 SERVICE_PERIOD_MESSAGE = '服务结束日期必须晚于服务开始日期'
 
-SALES_ORDER_OBJECT = 'sales_order'
 ORDER_APPROVAL_RULE = 'ORDER_APPROVAL_REQUIRED'
 ORDER_APPROVAL_MESSAGE = '订单审批未通过，不能确认；请先完成审批'
 _ORDER_STATUS_CONFIRMED = 'confirmed'

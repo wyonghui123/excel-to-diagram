@@ -20,7 +20,7 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-from meta.core.reversal_primitives import serial_reverse_by_txn  # noqa: E402
+from meta.services.reversal_primitives import serial_reverse_by_txn  # noqa: E402
 from meta.services.serial_number_service import (  # noqa: E402
     SerialNumberError,
     SerialNumberService,

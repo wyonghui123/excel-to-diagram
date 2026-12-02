@@ -17,7 +17,7 @@ import logging
 import re
 from typing import Any, Dict, Iterable, List, Tuple
 
-from meta.core.reversal_primitives import DOC_CREATORS, PRIMITIVES
+from meta.services.reversal_primitives import DOC_CREATORS, PRIMITIVES
 
 logger = logging.getLogger(__name__)
 

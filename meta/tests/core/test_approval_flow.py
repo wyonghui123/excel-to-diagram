@@ -195,7 +195,8 @@ def test_unregistered_type_raises():
 
 
 def test_registry_covers_six_document_types():
-    assert set(approval_flow.WITHDRAW_HANDLERS) == {
+    from meta.services.approval_handlers import WITHDRAW_HANDLERS
+    assert set(WITHDRAW_HANDLERS) == {
         'purchase_order', 'customer_invoice', 'vendor_invoice',
         'sales_order', 'sales_quotation', 'transfer_order',
     }

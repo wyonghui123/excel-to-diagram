@@ -14,7 +14,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.core import reversal_orchestrator, reversal_profiles
-from meta.core.reversal_primitives import DOC_CREATORS, PRIMITIVES
+from meta.services.reversal_primitives import DOC_CREATORS, PRIMITIVES
 from meta.services.bo_action_registrations import register_all_bo_actions
 from meta.services.vendor_invoice_match_service import (
     VendorInvoiceError,

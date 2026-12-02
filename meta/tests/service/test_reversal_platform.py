@@ -16,7 +16,7 @@ from meta.core.doc_effect_validator import (
     validate_object,
 )
 from meta.core.reversal_orchestrator import ReversalError, execute, supports
-from meta.core.reversal_primitives import (
+from meta.services.reversal_primitives import (
     DOC_CREATORS,
     PRIMITIVES,
     get_doc_creator,

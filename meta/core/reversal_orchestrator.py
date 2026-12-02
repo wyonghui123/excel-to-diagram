@@ -27,7 +27,7 @@ from meta.core.doc_effect_validator import (
     validate_object,
 )
 from meta.core.doc_flow_reversal import counter_edge, red_ink_edge, reverse_edge
-from meta.core.reversal_primitives import (
+from meta.services.reversal_primitives import (
     ReversalContext,
     get_doc_creator,
     get_primitive,

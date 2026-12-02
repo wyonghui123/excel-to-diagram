@@ -49,6 +49,7 @@ from meta.core.rule_keys import (
     sourcing_key,
     state_machine_key,
 )
+from meta.services.business_object_names import SHIPMENT
 
 #: 故障码字典类型（enum_types.code / enum_values.parent_code 层级）
 FAILURE_CODE_ENUM_TYPE = 'FAILURE_CODE'
@@ -315,7 +316,7 @@ RULES = {
         'rule_key': state_machine_key('transport_handover'),
         'severity': 'block', 'message': '交接序号非法'},
     TM_SHIPMENT_STATE_INVALID: {
-        'rule_key': state_machine_key('shipment'),
+        'rule_key': state_machine_key(SHIPMENT),
         'severity': 'block', 'message': '发运单当前状态不允许该动作'},
     TM_TRANSFER_STATE_INVALID: {
         'rule_key': state_machine_key('transfer_shipment'),
@@ -357,7 +358,7 @@ RULES = {
             PARAM_TM_INCOMPATIBILITY_ENFORCED),
         'severity': 'block', 'message': '同一载具存在不相容货类'},
     TM_TEMP_CONTROL_MISMATCH: {
-        'rule_key': bo_yaml_key('shipment', 'temp_control_mismatch'),
+        'rule_key': bo_yaml_key(SHIPMENT, 'temp_control_mismatch'),
         'severity': 'block', 'message': '温控要求与载具能力不匹配'},
     # G5 寻源 / 配额
     TM_CARRIER_NOT_ELIGIBLE: {
@@ -396,7 +397,7 @@ RULES = {
         'severity': 'block', 'message': '无适用费率记录'},
     # G9 单证合规
     TM_DOC_NOT_PRINTABLE: {
-        'rule_key': bo_yaml_key('shipment', 'doc_printable'),
+        'rule_key': bo_yaml_key(SHIPMENT, 'doc_printable'),
         'severity': 'block', 'message': '单证合规校验未通过，禁止打印'},
     # G10 主数据单点校验
     TM_CARRIER_PARTY_INVALID: {

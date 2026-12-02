@@ -388,7 +388,7 @@ def test_r21_allowlist_only_in_reversal_face():
     """白名单只允许登记冲销实现集内的补偿原语。"""
     for rel, _table in lint.R21_ALLOWLIST:
         assert rel in lint.R21_REVERSAL_IMPL_FILES
-    assert (lint.ROOT / 'meta' / 'core' / 'reversal_primitives.py').exists()
+    assert (lint.ROOT / 'meta' / 'services' / 'reversal_primitives.py').exists()
 
 
 def test_r21_legacy_baseline_frozen_and_justified():

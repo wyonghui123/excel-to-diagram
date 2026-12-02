@@ -143,7 +143,7 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
         'meta.core.declaration_refs.validate_local',
     ),
     'doc_effect.faces_item': (
-        'meta.core.reversal_primitives.PRIMITIVES',
+        'meta.services.reversal_primitives.PRIMITIVES',
         'meta.core.reversal_orchestrator',
     ),
     'doc_effect.reversal': (

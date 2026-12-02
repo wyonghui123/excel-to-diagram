@@ -3,6 +3,7 @@
 > **状态: 草案（待确认，未开工）**
 > 日期: 2026-12-01
 > 修订: 2026-12-01 二次核验——TBD-1~TBD-10 全部按数据库/schema/服务/前端实测复核，Spec 由「拟建方案」修正为「现状已具备 + 剩余缺口」。
+> 修订: 2026-12-02 按横切能力口径纠正 L5 范围——`pricing_*` 内核族/配置价/汇率/外部价源→L5，域适配逐个显式登记→L4，删除 L4 裸 `pricing` 模式（见 FR-003-3）。
 > 性质: 架构收敛 Spec（不是新功能开发）；P0 只加守卫与契约，不搬目录、不拆微服务、不改表结构。
 >
 > 来源：两轮分层研究分析（代码量实测 + 头部产品对标 + WM/MES 拆分判断）与用户已采纳的 4 项调整。
@@ -77,7 +78,7 @@
 **现状**：v2.0 只守了「core 不依赖 services」一条线（105 行棘轮 + 黑名单 + 对象名字面量），层与层之间没有机器可读的声明。
 
 **要求**：
-1. 在 [layering_baseline.json](file:///d:/filework/excel-to-diagram/meta/tests/layering_baseline.json) 增加 `layers` 段：`order`（匹配优先级）、`definitions`（每层 `name`/`owner_paths`/`module_patterns`/`may_import`）、`cross_layer_exceptions`（仅 L3→L4 `inventory_posting_service`）。未命中 `module_patterns` 的模块暂不参与方向断言，增量扩展。
+1. 在 [layering_baseline.json](file:///d:/filework/excel-to-diagram/meta/tests/layering_baseline.json) 增加 `layers` 段：`order`（匹配优先级）、`definitions`（每层 `name`/`owner_paths`/`module_patterns`/`may_import`）、`cross_layer_exceptions`（仅 L3→L4 `inventory_posting_service`）。未命中 `module_patterns` 的模块暂不参与方向断言，增量扩展（2026-12-02 已补齐：`meta/services` 全部模块登记完毕）。
 2. 六层定义与归属：
 
 | 层 | 名称 | 现有代码落点（逻辑归属，物理不动） | 可依赖 |
@@ -98,6 +99,14 @@
 - `meta/tests/test_layering_contract.py` 增加 `test_layer_direction`：解析上表生成断言，扫 `meta/services/*.py` 的顶层 import。
 - 负向验证：`test_layer_direction_negative_cases` 断言 `L4→L3`、`L2→L4`、`L5→L4`、`L3→L4(非过账端口)` 均判违例，无需临时改动运行时文件；另以「边计数棘轮」冻结存量（`layer_violations`），新增越层即红。
 - 未改任何运行时文件。
+
+**落地记录（2026-12-02）**：
+- 守卫修复：`_module_name` 原用 `SERVICES_DIR.parent` 生成 `services.x`，导致 `module_patterns` 全部匹配失败、方向断言空转；改为生成 `meta.services.x`，并新增 `test_module_name_resolves_under_meta_services` 防回归。
+- 归属补齐：`meta/services` 已无未归类模块（`__init__` 除外）；新增模式按「被谁调用 + 对外依赖」登记，未改动已归类模块的归属。
+- 存量冻结：修复后实测跨层边 38 条，全部写入 `layer_violations`（L0→L1 9、L0→L2 1、L0→L4 1、L1→L2 1、L1→L3 2、L1→L4 1、L1→L5 1、L2→L4 2、L2→L5 2、L3→L4 13、L4→L3 4、L5→L4 1），新增即红。
+- 两个 core 棘轮已修复（2026-12-02）：
+  - `core_services_import_lines` 279 → 255（≤256）：`meta/core/reversal_primitives.py` 整体移入 `meta/services/reversal_primitives.py`（30 行域实现离开 core），core 侧引用（`declaration_refs` / `doc_effect_validator` / `reversal_orchestrator` / `declaration_consumers` 字符串）与 lint R21 文件清单、相关测试同步改指新位置；baseline 新增 `^reversal_primitives$` → L4。
+  - `object_literals` 全部回落基线：`SUBMIT_HANDLERS` / `WITHDRAW_HANDLERS` 移入 `meta/services/approval_handlers.py`，`meta/core/approval_flow.py` 仅保留延迟导入的查表委托；`shipment` / `sales_order` 剩余字面量改用 `meta/services/business_object_names.py` 常量。baseline 新增 `^business_object_names$` → L0。
 
 ---
 
@@ -129,7 +138,11 @@
    - **税**：价内/价外由 `pricing_determination` 配置声明，缺省价外；金额字段命名区分 `net_amount` / `tax_amount` / `gross_amount`。
    - **币**：跨币一律经 `rate_table` 取汇率并落 `exchange_rate` 快照，禁止在域内写死换算。
    - **折扣**：统一表达为 `adjustment` 步骤（已有 `_adjustment_amounts`），域内不得再有「打折公式」。
-3. 归属调整：计价相关服务与 schema 在分层清单中标记为 **L5**，禁止 L4 以外的层直接 import 计价服务（订单/报价通过服务调用，不绕过）。
+3. 归属调整（2026-12-02 按横切能力口径纠正）：
+   - **L5 横切 = 计算内核族，不以业务域命名**：`pricing_*`（`pricing_service` / `pricing_determination_service` 及后续内核模块）、配置价 `configuration_price_service`、汇率校验 `currency_rate_guard_service`、外部价源 `external_rate_source_*`、质量 `quality_*`。判据是「被多个层调用、且不依赖 L3/L4」，不是「文件名里有 pricing」。
+   - **L4 只保留显式域适配**：`sales_order_pricing_service` / `sales_quotation_pricing_service` / `purchase_pricing_service` / `subcontract_pricing_service` / `invoice_pricing_adapter`，以及跨单据金额重算/追溯（`amount_recalc_service` / `amount_trace_service`）。**删除 L4 的裸 `pricing` 子串模式**，改为逐个显式登记——否则新增的 `pricing_*` 内核会被默认吞进商务履约，横切定位失效。
+   - 金额重算/追溯现状直接 import L4 单据服务（销售/采购/发票金额服务），故暂留 L4；若后续上提 L5，须先解除对 L4 单据的依赖，改为取数端口。
+   - 守护：`test_layering_contract.py::test_pricing_capability_split` 冻结「内核→L5、适配→L4」的归属，防止模式回退。
 4. 采购/分包先加算术守卫（禁止新增第三套折扣/税率/汇率字面量），是否并入 `PricingDeterminationService` 见 TBD-11。
 
 **验收**：

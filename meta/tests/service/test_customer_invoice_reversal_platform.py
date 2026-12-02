@@ -16,7 +16,7 @@ pytestmark = pytest.mark.unit
 
 from meta.core import reversal_orchestrator, reversal_profiles  # noqa: E402
 from meta.core.reversal_orchestrator import ReversalError  # noqa: E402
-from meta.core.reversal_primitives import (  # noqa: E402
+from meta.services.reversal_primitives import (  # noqa: E402
     DOC_CREATORS,
     get_doc_creator,
     get_primitive,

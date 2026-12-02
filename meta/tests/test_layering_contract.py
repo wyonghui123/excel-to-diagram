@@ -160,11 +160,11 @@ def _match_layer(rel, layers):
 
 
 def _module_name(path):
-    rel = path.relative_to(SERVICES_DIR.parent).with_suffix('')
+    rel = path.relative_to(SERVICES_DIR).with_suffix('')
     parts = list(rel.parts)
     if parts[-1] == '__init__':
         parts = parts[:-1]
-    return '.'.join(parts)
+    return '.'.join(['meta', 'services'] + parts)
 
 
 def _resolve_relative(pkg, level, module):
@@ -270,6 +270,30 @@ def test_layer_direction_negative_cases():
     assert _is_allowed('L3', 'L4', 'inventory_posting_service', layers)
     assert _is_allowed('L4', 'L5', 'pricing_service', layers)
     assert _is_allowed('L2', 'L1', 'org_service', layers)
+
+
+def test_module_name_resolves_under_meta_services():
+    """守护：_module_name 必须产出 meta.services.* 前缀，否则层归属全部空转。"""
+    assert _module_name(SERVICES_DIR / 'org_service.py') == 'meta.services.org_service'
+    assert _match_layer('org_service', _load_baseline()['layers']) == 'L1'
+
+
+def test_pricing_capability_split():
+    """横切能力口径：定价内核/配置价/汇率/外部价源 → L5；域适配与跨单据金额 → L4。
+
+    冻结「L4 不得用裸 `pricing` 模式把内核默认吞回域层」这一口径，
+    避免新增 `pricing_*` 内核模块被误判为商务履约。
+    """
+    layers = _load_baseline()['layers']
+    for kernel in ('pricing_service', 'pricing_determination_service',
+                   'configuration_price_service', 'currency_rate_guard_service',
+                   'external_rate_source_stub'):
+        assert _match_layer(kernel, layers) == 'L5', kernel
+    for adapter in ('sales_order_pricing_service', 'sales_quotation_pricing_service',
+                    'purchase_pricing_service', 'subcontract_pricing_service',
+                    'invoice_pricing_adapter', 'amount_recalc_service',
+                    'amount_trace_service'):
+        assert _match_layer(adapter, layers) == 'L4', adapter
 
 
 # ---------------------------------------------------------------------------
