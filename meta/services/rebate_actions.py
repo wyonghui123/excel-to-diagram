@@ -13,6 +13,10 @@ W2-W3 逐步填充，当前返回「未实现」信封。
 from typing import Any, Dict
 
 from meta.core.action_kernel import inject_user_context
+from meta.services.rebate_accrual_service import (
+    RebateAccrualError,
+    RebateAccrualService,
+)
 from meta.services.rebate_contract_service import (
     RebateContractError,
     RebateContractService,
@@ -99,18 +103,57 @@ def contract_backdate_handler(params: Dict[str, Any], context: Dict[str, Any]) -
         result.get('from_date'), result.get('to_date')))
 
 
+def _accrual_service() -> RebateAccrualService:
+    return RebateAccrualService()
+
+
 # ---- rebate_accrual：应计台账 ----
 
 def accrual_post_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
-    return _pending('应计过账')
+    inject_user_context()
+    contract_id = _contract_id(params)
+    if contract_id in (None, ''):
+        return _fail('缺少 contract_id', 'INVALID_ARGUMENT')
+    try:
+        row = _accrual_service().accrue(
+            contract_id,
+            period=params.get('period'),
+            as_of=params.get('as_of'),
+            actor=params.get('actor'))
+    except RebateAccrualError as error:
+        return _fail(str(error), error.code)
+    return _ok(row, '应计已过账：{0} {1}'.format(
+        row.get('period'), row.get('amount')))
 
 
 def accrual_reverse_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
-    return _pending('应计冲回')
+    inject_user_context()
+    contract_id = _contract_id(params)
+    if contract_id in (None, ''):
+        return _fail('缺少 contract_id', 'INVALID_ARGUMENT')
+    try:
+        rows = _accrual_service().reverse(
+            contract_id,
+            period=params.get('period'),
+            actor=params.get('actor'))
+    except RebateAccrualError as error:
+        return _fail(str(error), error.code)
+    return _ok(rows, '已冲回应计 {0} 条'.format(len(rows)))
 
 
 def accrual_cancel_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
-    return _pending('应计取消')
+    inject_user_context()
+    contract_id = _contract_id(params)
+    if contract_id in (None, ''):
+        return _fail('缺少 contract_id', 'INVALID_ARGUMENT')
+    try:
+        rows = _accrual_service().cancel(
+            contract_id,
+            period=params.get('period'),
+            actor=params.get('actor'))
+    except RebateAccrualError as error:
+        return _fail(str(error), error.code)
+    return _ok(rows, '已取消待过账应计 {0} 条'.format(len(rows)))
 
 
 # ---- rebate_settlement：结算单 ----

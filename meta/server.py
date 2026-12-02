@@ -180,6 +180,9 @@ from meta.handlers.platform_handlers import PlatformTickHandler
 from meta.services.change_event_archive import ChangeEventArchiveHandler
 from meta.services.notification_reconcile import NotificationShadowReconcileHandler
 from meta.services.party_account_service import PartyAccountOrphanCheckHandler
+from meta.handlers.rebate_handlers import (
+    RebateAccrualHandler, RebateExpiryHandler
+)
 from meta.api.task_api import task_api_bp, set_scheduler as set_task_scheduler
 from meta.api.scheduler_api import (
     scheduler_bp, set_inprocess_schedulers,
@@ -965,6 +968,8 @@ def create_app(db_path=None):
             'notification_shadow_reconcile': NotificationShadowReconcileHandler(),
             'collab_hold_expire': CollabHoldExpireHandler(),
             'party_account_orphan_check': PartyAccountOrphanCheckHandler(),
+            'rebate_accrual': RebateAccrualHandler(),
+            'rebate_expiry': RebateExpiryHandler(),
         }
 
         maintenance_scheduler = MaintenanceScheduler(

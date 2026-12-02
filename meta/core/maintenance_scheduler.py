@@ -92,6 +92,11 @@ DEFAULT_JOBS: List[Dict] = [
     {'code': 'party_account_orphan_check',
      'handler': 'party_account_orphan_check',
      'schedule': '20 4 * * *', 'trigger_mode': 'cron', 'enabled': True},
+    # ── 返利域（W2）：当期计提 / 合同到期 ──
+    {'code': 'rebate_accrual', 'handler': 'rebate_accrual',
+     'schedule': '40 1 * * *', 'trigger_mode': 'cron', 'enabled': True},
+    {'code': 'rebate_expiry', 'handler': 'rebate_expiry',
+     'schedule': '50 1 * * *', 'trigger_mode': 'cron', 'enabled': True},
 ]
 
 #: 任务域专属作业 —— **不由本调度器管辖**。
