@@ -36,6 +36,23 @@ class _StubReportService:
         self.calls.append(('volume_drilldown', snapshot_id, item_id))
         return [{'line_id': 1, 'qty': 2.0}]
 
+    def accrual_report(self, contract_id=None, period_from=None,
+                       period_to=None):
+        self.calls.append(('accrual_report', contract_id))
+        return {'contract_id': contract_id, 'balance': 10.0, 'entries': []}
+
+    def settlement_report(self, contract_id=None, status=None):
+        self.calls.append(('settlement_report', contract_id, status))
+        return {'total_net': 10.0, 'settlements': []}
+
+    def settlement_drilldown(self, settlement_id):
+        self.calls.append(('settlement_drilldown', settlement_id))
+        return {'settlement_id': settlement_id, 'lines': [], 'replay': None}
+
+    def replay_settlement(self, settlement_id):
+        self.calls.append(('replay_settlement', settlement_id))
+        return {'settlement_id': settlement_id, 'matches': True}
+
 
 @pytest.fixture
 def stub_service():
@@ -83,3 +100,38 @@ def test_volume_drilldown_returns_rows(api_client, admin_headers, stub_service):
     assert data['total'] == 1
     assert data['rows'][0]['line_id'] == 1
     assert stub_service.calls[0] == ('volume_drilldown', 7, 3)
+
+
+def test_accrual_report_returns_balance(api_client, admin_headers,
+                                        stub_service):
+    resp = api_client.get(
+        '/api/v2/rebate/accrual-report?contract_id=2&period_from=2026-01-01'
+        '&period_to=2026-01-31', headers=admin_headers)
+
+    assert resp.status_code == 200
+    assert resp.get_json()['data']['balance'] == 10.0
+    assert stub_service.calls[0] == ('accrual_report', 2)
+
+
+def test_settlement_report_lists_settlements(api_client, admin_headers,
+                                             stub_service):
+    resp = api_client.get('/api/v2/rebate/settlement-report?contract_id=2&status=posted',
+                          headers=admin_headers)
+
+    assert resp.status_code == 200
+    assert resp.get_json()['data']['total_net'] == 10.0
+    assert stub_service.calls[0] == ('settlement_report', 2, 'posted')
+
+
+def test_settlement_detail_and_replay(api_client, admin_headers,
+                                      stub_service):
+    detail = api_client.get('/api/v2/rebate/settlements/5', headers=admin_headers)
+    replay = api_client.get('/api/v2/rebate/settlements/5/replay',
+                            headers=admin_headers)
+
+    assert detail.status_code == 200
+    assert detail.get_json()['data']['settlement_id'] == 5
+    assert replay.status_code == 200
+    assert replay.get_json()['data']['matches'] is True
+    assert stub_service.calls == [('settlement_drilldown', 5),
+                                  ('replay_settlement', 5)]

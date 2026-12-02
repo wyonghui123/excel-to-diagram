@@ -239,3 +239,19 @@ Grep "v_doc_flow_consumed_qty" in meta/migrations
 | 2026-06-09 | v1.0.4 dimension scope 修复 | 详见变更记录 |
 | 2026-06-09 | /api/v1/relationships 兼容性修复 | special_routes_api.py L89-117 |
 | 2026-06-09 | 全面 API 权限排查 | 确认所有高风险点 |
+
+---
+
+## P2 - 返利域财务待办（2026-12-03）
+
+> 来源：`docs/superpowers/specs/2026-12-02-rebate-domain-spec.md` TBD 表。
+> 首期口径已确认并落地，以下为 P2 演进项，需财务/业务拍板后实施。
+
+| # | 事项 | 当前实现 | 目标 | 依赖 |
+|---|------|---------|------|------|
+| F-1 | 应计过账总账（TBD-12） | 余额台账不过账；沿用 GR/IR 暂估原语，预留 `gl_batch_id` | 应计批次生成总账分录（次期负数冲回） | 财务定科目/凭证规则 |
+| F-2 | 兑现形态扩展（TBD-13） | 仅 `CREDIT_NOTE` | 增 `AP_OFFSET / CASH / FREE_GOODS`，结算单加 `settlement_method` | 财务/业务定形态优先级 |
+| F-3 | 多级审批矩阵（TBD-5） | 单级 `approval_threshold`（类型下沉/合同覆盖） | 接平台多级审批矩阵，不自建引擎 | 财务定阈值与层级 |
+| F-4 | 多币种折算时点配置（TBD-2） | 按事实行日期汇率；贷项默认合同币种 | 合同级 `conversion_date_type` | 财务确认折算政策 |
+| F-5 | 含税口径（TBD-9） | `tax_inclusive` 仅 `false`；结算为不含税净额 | 支持含税合同与税额回算 | 财务与税务 |
+| F-6 | 应计/结算频率解耦（TBD-11） | 合同 `accrual_frequency` 默认月，复用结算日历 | P2 独立应计日历 | 业务/财务 |
