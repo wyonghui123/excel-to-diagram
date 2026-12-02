@@ -619,6 +619,8 @@ class ApplicationBuilder:
         from meta.api.supplier_uninvoiced_api import supplier_uninvoiced_bp
         # [待开票台账 M5 2026-11-30] GR/IR 期间暂估批次只读 + 勾稽。
         from meta.api.grir_accrual_api import grir_accrual_bp
+        # [返利域 W4 2026-12-02] 返利三张报表只读（业务量/应计/结算回放）。
+        from meta.api.rebate_api import rebate_bp
         # [设备运行时 P1 2026-11-30] 只读看板 / KPI（停机台账聚合）。
         from meta.api.equipment_runtime_api import equipment_runtime_bp
         # [设备集成 P2 2026-11-30] 设备事件入站（连接级 HMAC + 幂等回执）。
@@ -728,6 +730,8 @@ class ApplicationBuilder:
         app.register_blueprint(supplier_uninvoiced_bp)
         # [待开票台账 M5 2026-11-30] /api/v2/grir-accrual/*（批次只读 + 视图勾稽）。
         app.register_blueprint(grir_accrual_bp)
+        # [返利域 W4 2026-12-02] /api/v2/rebate/*（三张报表只读 + 结算回放）。
+        app.register_blueprint(rebate_bp)
         # [设备运行时 P1 2026-11-30] /api/v2/equipment-runtime/*（只读看板 + KPI）。
         app.register_blueprint(equipment_runtime_bp)
         # [设备集成 P2 2026-11-30] /api/v2/device/events（入站事件）。
