@@ -54,6 +54,7 @@ from meta.core.schedule_generator import plan_periods
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.control_parameter_service import ControlParameterResolver
+from meta.services.document_text_normalize import normalize_supplier_invoice_no
 from meta.services.sales_order_amount_service import (
     SalesOrderAmountError,
     _round_tax,
@@ -430,29 +431,6 @@ def parse_reasons(value: Any) -> List[str]:
         if isinstance(parsed, list):
             return [_s(item) for item in parsed if _s(item)]
     return [text]
-
-
-def normalize_supplier_invoice_no(value: Any) -> str:
-    """供应商发票号归一化（R-VI-14）。
-
-    全角→半角、去除首尾与内部空白、去除连字符、统一大写；不含金额。
-    """
-    if value is None:
-        return ''
-    text = str(value)
-    chars = []
-    for ch in text:
-        code = ord(ch)
-        if code == 0x3000:
-            chars.append(' ')
-        elif 0xFF01 <= code <= 0xFF5E:
-            chars.append(chr(code - 0xFEE0))
-        else:
-            chars.append(ch)
-    text = ''.join(chars)
-    text = text.replace('-', '').replace('－', '')
-    text = ''.join(text.split())
-    return text.upper()
 
 
 def qty_invoiceable(receipt_row: Dict[str, Any]) -> float:
