@@ -1180,6 +1180,7 @@ ui_view_config:
       - title: 投运与退役
         columns:
           - fields: [commission_date, warranty_start, warranty_end]
+          - fields: [service_start, service_end]
           - fields: [retirement_date, retirement_reason]
           - fields: [note]
   detail:
@@ -1197,7 +1198,7 @@ ui_view_config:
       - id: lifecycle
         label: 投运与退役
         type: fields
-        fields: [commission_date, warranty_start, warranty_end, retirement_date, retirement_reason, note]
+        fields: [commission_date, warranty_start, warranty_end, service_start, service_end, retirement_date, retirement_reason, note]
     # 生命周期按钮组（P0-8a T12）：`action` 指向 action_runtime 的动作引用，
     #   点击后派发 POST /api/v2/action/{action}；入参由 input_fields 弹窗收集，
     #   记录 id 由前端自动附带（handler 按 equipment_id / id 取值）。

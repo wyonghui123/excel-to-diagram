@@ -982,6 +982,8 @@ ui_view_config:
         width: 110
       - field: discount_percent
         width: 100
+      - field: discount_amount
+        width: 110
       - field: price_source
         width: 110
         filterable: true

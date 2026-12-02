@@ -1604,6 +1604,10 @@ ui_view_config:
         width: 90
       - field: unit_price
         width: 110
+      - field: discount_percent
+        width: 100
+      - field: discount_amount
+        width: 110
       - field: price_source
         width: 110
         filterable: true
@@ -1640,6 +1644,7 @@ ui_view_config:
       - title: 价格与金额
         columns:
           - fields: [unit_price, price_source]
+          - fields: [discount_percent, discount_amount]
           - fields: [net_amount]
           - fields: [tax_code_id, tax_rate_percent]
           - fields: [tax_base_amount, tax_amount]
