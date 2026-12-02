@@ -1,0 +1,425 @@
+# 附件抽取记录（附件详情抽屉的派生数据，无菜单、无通用 CRUD）
+# 依据: docs/specs/spec-platform-document-extraction-2026-12-02.md v1.2
+#       docs/specs/plan-document-extraction-impl-2026-12-02.md M0
+#
+# 口径（已定，勿重复讨论）:
+#   ① 派生数据，无菜单、无通用 API；9 个端点由 extraction_bp 提供。
+#   ② 权限随附件链接目标（D-AT-05）；本对象不产生独立授权矩阵行。
+#   ③ YAML 是唯一真源；tenant_id / created_by / updated_by 由生成器产出。
+#   ④ 状态写入走 ds.insert / ds.update（禁裸 SQL，platform_check raw_sql）。
+
+id: attachment_extraction
+name: 附件抽取记录
+table_name: attachment_extractions
+description: 附件内容抽取结果（1 行 = 1 次抽取；派生数据，仅服务附件详情抽屉）
+
+tenancy: tenant
+
+resource:
+  type: independent
+  # 矩阵行真源 = meta/schemas/resource_types.yaml，本对象不在其中（D-AT-05）
+  inherit_owner: false
+
+# 派生数据：不注册通用 CRUD 路由（/api/v1/attachment_extractions/*），只走 extraction_bp
+skip_generic_api: true
+
+semantics:
+  meaning: 附件抽取记录
+  category: auxiliary
+  aliases: [附件抽取, extraction]
+
+aspects: [audit_aspect]
+
+audit:
+  enabled: true
+  create: {enabled: true, fields: all}
+  update: {enabled: true, fields: changed_only, exclude: [id, created_at, updated_at, created_by, updated_by]}
+  delete: {enabled: true, fields: business_only, exclude: [id, created_at, updated_at, created_by, updated_by]}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+
+  - id: attachment_id
+    name: 附件
+    type: integer
+    db_column: attachment_id
+    required: true
+    description: 附件 ID（attachments.id）
+    ui: {widget: number, fieldGroup: 文件, fieldGroupPosition: 10}
+
+  - id: attachment_sha256
+    name: 附件指纹
+    type: string
+    db_column: attachment_sha256
+    required: true
+    max_length: 64
+    description: 入队时附件 SHA-256（去重键）
+    ui: {widget: input, fieldGroup: 文件, fieldGroupPosition: 20}
+
+  - id: doc_type
+    name: 文档类型
+    type: string
+    db_column: doc_type
+    required: true
+    default: vendor_invoice
+    max_length: 40
+    description: 抽取类型；P1 仅 vendor_invoice
+    # 内联枚举：不新增 enum_types 码表（plan §10.6 / spec §4.2）
+    ui: {widget: select, options: [{value: vendor_invoice, label: 供应商发票}], fieldGroup: 文件, fieldGroupPosition: 30}
+
+  - id: engine
+    name: 引擎
+    type: string
+    db_column: engine
+    required: true
+    max_length: 40
+    description: 抽取引擎标识（入队时由 engine.py 决定，无默认）
+    ui: {widget: input, fieldGroup: 文件, fieldGroupPosition: 40}
+
+  - id: engine_version
+    name: 引擎版本
+    type: string
+    db_column: engine_version
+    required: true
+    max_length: 80
+    description: 引擎版本（force 重抽取必须换版本）
+    ui: {widget: input, fieldGroup: 文件, fieldGroupPosition: 50}
+
+  - id: channel
+    name: 解析通道
+    type: string
+    db_column: channel
+    required: true
+    max_length: 20
+    description: 实际使用的解析通道
+    ui:
+      widget: select
+      options:
+        - {value: xml, label: 电子 XML}
+        - {value: ofd, label: OFD}
+        - {value: pdf_text, label: PDF 文本层}
+        - {value: ocr, label: OCR}
+      fieldGroup: 文件
+      fieldGroupPosition: 60
+
+  - id: doc_subtype
+    name: 票种子类
+    type: string
+    db_column: doc_subtype
+    max_length: 40
+    description: 细分子类（如机动车发票）
+    ui: {widget: input, fieldGroup: 文件, fieldGroupPosition: 70}
+
+  - id: jurisdiction
+    name: 票面属地
+    type: string
+    db_column: jurisdiction
+    required: true
+    default: CN
+    max_length: 20
+    description: 票面属地；P1 仅 CN
+    ui: {widget: input, fieldGroup: 文件, fieldGroupPosition: 80}
+
+  - id: document_standard
+    name: 票据标准
+    type: string
+    db_column: document_standard
+    max_length: 40
+    description: 票据版式标准标识
+    ui: {widget: input, fieldGroup: 文件, fieldGroupPosition: 90}
+
+  - id: invoice_identity
+    name: 发票身份键
+    type: string
+    db_column: invoice_identity
+    max_length: 80
+    description: 归一化发票唯一键（verify fan-out 依据）
+    ui: {widget: input, fieldGroup: 票面, fieldGroupPosition: 100}
+
+  - id: status
+    name: 抽取状态
+    type: string
+    db_column: status
+    required: true
+    default: queued
+    max_length: 20
+    description: 抽取任务状态
+    ui:
+      widget: select
+      options:
+        - {value: queued, label: 排队中}
+        - {value: running, label: 解析中}
+        - {value: succeeded, label: 成功}
+        - {value: failed, label: 失败}
+        - {value: cancelled, label: 已取消}
+        - {value: skipped, label: 跳过}
+      fieldGroup: 结果
+      fieldGroupPosition: 110
+
+  - id: disposition
+    name: 处置
+    type: string
+    db_column: disposition
+    required: true
+    default: pending
+    max_length: 20
+    description: 抽取后的业务处置
+    ui:
+      widget: select
+      options:
+        - {value: pending, label: 待处理}
+        - {value: ap_draft, label: 已建 AP 草稿}
+        - {value: expense, label: 费用}
+        - {value: excluded, label: 不适用}
+        - {value: unsupported, label: 不支持}
+      fieldGroup: 结果
+      fieldGroupPosition: 120
+
+  - id: disposition_reason
+    name: 处置原因
+    type: string
+    db_column: disposition_reason
+    max_length: 60
+    description: 不可用/排除原因码（见 constants）
+    ui: {widget: input, fieldGroup: 结果, fieldGroupPosition: 130}
+
+  - id: buyer_org_id
+    name: 购买方组织
+    type: integer
+    db_column: buyer_org_id
+    description: 解析到的购买方组织 ID
+    ui: {widget: number, fieldGroup: 结果, fieldGroupPosition: 140}
+
+  - id: verify_status
+    name: 查验状态
+    type: string
+    db_column: verify_status
+    required: true
+    default: unverified
+    max_length: 20
+    description: 发票查验状态
+    ui:
+      widget: select
+      options:
+        - {value: unverified, label: 未查验}
+        - {value: verified, label: 已查验}
+        - {value: mismatch, label: 查验不一致}
+        - {value: voided, label: 已作废}
+        - {value: error, label: 查验异常}
+      fieldGroup: 查验
+      fieldGroupPosition: 150
+
+  - id: verify_result_json
+    name: 查验结果
+    type: json
+    db_column: verify_result_json
+    description: 查验原始返回（JSON）
+    ui: {widget: textarea, fieldGroup: 查验, fieldGroupPosition: 160}
+
+  - id: verified_at
+    name: 查验时间
+    type: datetime
+    db_column: verified_at
+    description: 最近一次查验时间
+    ui: {widget: datetime, fieldGroup: 查验, fieldGroupPosition: 170}
+
+  - id: verify_channel
+    name: 查验渠道
+    type: string
+    db_column: verify_channel
+    max_length: 20
+    description: 查验来源
+    ui:
+      widget: select
+      options:
+        - {value: manual, label: 人工登记}
+        - {value: import, label: 批量导入}
+        - {value: api, label: 接口查验}
+      fieldGroup: 查验
+      fieldGroupPosition: 180
+
+  - id: deduction_status
+    name: 抵扣状态
+    type: string
+    db_column: deduction_status
+    required: true
+    default: none
+    max_length: 20
+    description: 增值税抵扣状态
+    ui:
+      widget: select
+      options:
+        - {value: none, label: 未标记}
+        - {value: pre_selected, label: 勾选待抵扣}
+        - {value: selected, label: 已抵扣}
+        - {value: not_deductible, label: 不可抵扣}
+      fieldGroup: 结果
+      fieldGroupPosition: 190
+
+  - id: used_by_type
+    name: 使用方类型
+    type: string
+    db_column: used_by_type
+    max_length: 40
+    description: 非 AP 域使用方类型（P1 不写）
+    ui: {widget: input, fieldGroup: 结果, fieldGroupPosition: 200}
+
+  - id: used_by_id
+    name: 使用方 ID
+    type: integer
+    db_column: used_by_id
+    description: 非 AP 域使用方 ID（P1 不写）
+    ui: {widget: number, fieldGroup: 结果, fieldGroupPosition: 210}
+
+  - id: page_count
+    name: 页数
+    type: integer
+    db_column: page_count
+    description: 文档页数
+    ui: {widget: number, fieldGroup: 文件, fieldGroupPosition: 220}
+
+  - id: confidence_avg
+    name: 平均置信度
+    type: float
+    db_column: confidence_avg
+    description: 字段级置信度均值（0–1）
+    ui: {widget: number, fieldGroup: 结果, fieldGroupPosition: 230}
+
+  - id: warnings_json
+    name: 解析告警
+    type: json
+    db_column: warnings_json
+    description: 解析期告警（JSON 数组）
+    ui: {widget: textarea, fieldGroup: 结果, fieldGroupPosition: 240}
+
+  - id: raw_json
+    name: 原始结果
+    type: json
+    db_column: raw_json
+    description: 解析器原始输出（JSON；截断上限见 constants）
+    ui: {widget: textarea, fieldGroup: 结果, fieldGroupPosition: 250}
+
+  - id: error_code
+    name: 错误码
+    type: string
+    db_column: error_code
+    max_length: 60
+    description: 失败原因码
+    ui: {widget: input, fieldGroup: 结果, fieldGroupPosition: 260}
+
+  - id: error_msg
+    name: 错误信息
+    type: text
+    db_column: error_msg
+    description: 失败摘要
+    ui: {widget: textarea, fieldGroup: 结果, fieldGroupPosition: 270}
+
+  - id: attempts
+    name: 尝试次数
+    type: integer
+    db_column: attempts
+    required: true
+    default: 0
+    description: 已尝试次数（上限 3）
+    ui: {widget: number, fieldGroup: 结果, fieldGroupPosition: 280}
+
+  - id: duration_ms
+    name: 耗时
+    type: integer
+    db_column: duration_ms
+    description: 解析耗时（毫秒）
+    ui: {widget: number, fieldGroup: 结果, fieldGroupPosition: 290}
+
+  - id: draft_target_type
+    name: 草稿目标类型
+    type: string
+    db_column: draft_target_type
+    max_length: 40
+    description: 目标单据类型（P1 仅 vendor_invoice）
+    ui: {widget: input, fieldGroup: 草稿, fieldGroupPosition: 300}
+
+  - id: draft_target_id
+    name: 草稿目标 ID
+    type: integer
+    db_column: draft_target_id
+    description: 已建草稿 ID（AP 占用唯一依据）
+    ui: {widget: number, fieldGroup: 草稿, fieldGroupPosition: 310}
+
+  - id: draft_created_at
+    name: 草稿创建时间
+    type: datetime
+    db_column: draft_created_at
+    description: 草稿创建时间
+    ui: {widget: datetime, fieldGroup: 草稿, fieldGroupPosition: 320}
+
+  - id: requested_by
+    name: 请求人
+    type: string
+    db_column: requested_by
+    max_length: 200
+    description: 触发抽取的用户
+    ui: {widget: input, fieldGroup: 结果, fieldGroupPosition: 330}
+
+  - id: started_at
+    name: 开始时间
+    type: datetime
+    db_column: started_at
+    description: worker 认领时间
+    ui: {widget: datetime, fieldGroup: 结果, fieldGroupPosition: 340}
+
+  - id: finished_at
+    name: 完成时间
+    type: datetime
+    db_column: finished_at
+    description: 进入终态时间
+    ui: {widget: datetime, fieldGroup: 结果, fieldGroupPosition: 350}
+
+indexes:
+  - fields: [attachment_sha256, doc_type, engine, engine_version]
+    unique: true
+    type: partial
+    name: uq_extraction_dedup
+    condition: "status IN ('queued','running','succeeded')"
+    description: 同附件同引擎版本的在途/成功抽取唯一
+  - {fields: [attachment_id, created_at], name: ix_extraction_attachment}
+  - {fields: [status, created_at], name: ix_extraction_queue}
+  - {fields: [invoice_identity], name: ix_extraction_identity}
+  - {fields: [disposition, created_at], name: ix_extraction_disposition}
+
+actions:
+  - {id: extraction_enqueue, type: custom, method: POST, path: "/api/v1/attachments/{attachment_id}/extractions"}
+  - {id: extraction_list, type: custom, method: GET, path: "/api/v1/attachments/{attachment_id}/extractions"}
+  - {id: extraction_get, type: custom, method: GET, path: "/api/v1/extractions/{id}"}
+  - {id: extraction_fields, type: custom, method: GET, path: "/api/v1/extractions/{id}/fields"}
+  - {id: extraction_field_update, type: custom, method: PATCH, path: "/api/v1/extractions/{id}/fields/{field_id}"}
+  - {id: extraction_cancel, type: custom, method: POST, path: "/api/v1/extractions/{id}/cancel"}
+  - {id: extraction_verify, type: custom, method: POST, path: "/api/v1/extractions/{id}/verification"}
+  - {id: extraction_verify_import, type: custom, method: POST, path: "/api/v1/extractions/verification/import"}
+  - {id: extraction_draft, type: custom, method: POST, path: "/api/v1/extractions/{id}/draft"}
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    pageSize: 20
+    columns:
+      - {key: attachment_id, title: 附件, width: 100, position: 1}
+      - {key: status, title: 状态, width: 100, position: 2}
+      - {key: disposition, title: 处置, width: 110, position: 3}
+      - {key: created_at, title: 创建时间, width: 160, position: 4}
+  detail:
+    facets:
+      - {title: 文件, type: fieldGroup, fields: [attachment_id, attachment_sha256, channel, engine, engine_version, page_count]}
+      - {title: 票面, type: fieldGroup, fields: [doc_type, doc_subtype, jurisdiction, invoice_identity]}
+      - {title: 结果, type: fieldGroup, fields: [status, disposition, disposition_reason, confidence_avg, error_code, error_msg]}
+      - {title: 查验, type: fieldGroup, fields: [verify_status, verified_at, verify_channel, deduction_status]}
+      - {title: 草稿, type: fieldGroup, fields: [draft_target_type, draft_target_id, draft_created_at]}
+  form:
+    layout: vertical
+    sections:
+      - {title: 基本信息, fields: [attachment_id, status, disposition, disposition_reason]}

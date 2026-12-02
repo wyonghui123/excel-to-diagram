@@ -156,6 +156,26 @@ FLAGS: Tuple[EnvFlag, ...] = (
         owner="meta/core/event_outbox.py",
         evidence="spec-platform-common-capabilities §8 R8：退避参数可配置，测试固定为 0",
     ),
+    EnvFlag(
+        name="EXTRACTION_WORKER_ENABLED",
+        value="0",
+        phase="configure",
+        mode="setdefault",
+        purpose="关闭文档抽取后台 worker（队列轮询），测试直接同步调用解析/抽取",
+        owner="meta/services/document_extraction/worker.py",
+        evidence="spec-platform-document-extraction §9：worker 默认关闭，"
+                 "避免后台线程抢任务与用例事务争 SQLite 锁",
+    ),
+    EnvFlag(
+        name="EXTRACTION_OCR_ENABLED",
+        value="0",
+        phase="configure",
+        mode="setdefault",
+        purpose="关闭 OCR 通道，测试只走 xml / pdf_text 离线夹具",
+        owner="meta/services/document_extraction/parsers/ocr_cn.py",
+        evidence="spec-platform-document-extraction §4.2：测试不加载 OCR 模型，"
+                 "避免首次下载模型与长耗时导致超时",
+    ),
 )
 
 # 只做观测、不由本模块设置的开关（供基线/诊断输出展示真实运行态）。

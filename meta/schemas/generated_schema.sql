@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-02 08:50:33.778644
+-- 生成时间: 2026-12-02 10:43:09.275609
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -171,6 +171,74 @@ CREATE TABLE IF NOT EXISTS attachments (
     uploaded_by VARCHAR(200) NOT NULL,
     uploaded_at DATETIME NOT NULL,
     description TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 附件抽取记录: 附件内容抽取结果（1 行 = 1 次抽取；派生数据，仅服务附件详情抽屉）
+CREATE TABLE IF NOT EXISTS attachment_extractions (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    attachment_id INTEGER NOT NULL,
+    attachment_sha256 VARCHAR(64) NOT NULL,
+    doc_type VARCHAR(40) NOT NULL DEFAULT 'vendor_invoice',
+    engine VARCHAR(40) NOT NULL,
+    engine_version VARCHAR(80) NOT NULL,
+    channel VARCHAR(20) NOT NULL,
+    doc_subtype VARCHAR(40),
+    jurisdiction VARCHAR(20) NOT NULL DEFAULT 'CN',
+    document_standard VARCHAR(40),
+    invoice_identity VARCHAR(80),
+    status VARCHAR(20) NOT NULL DEFAULT 'queued',
+    disposition VARCHAR(20) NOT NULL DEFAULT 'pending',
+    disposition_reason VARCHAR(60),
+    buyer_org_id INTEGER,
+    verify_status VARCHAR(20) NOT NULL DEFAULT 'unverified',
+    verify_result_json TEXT,
+    verified_at DATETIME,
+    verify_channel VARCHAR(20),
+    deduction_status VARCHAR(20) NOT NULL DEFAULT 'none',
+    used_by_type VARCHAR(40),
+    used_by_id INTEGER,
+    page_count INTEGER,
+    confidence_avg REAL,
+    warnings_json TEXT,
+    raw_json TEXT,
+    error_code VARCHAR(60),
+    error_msg TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER,
+    draft_target_type VARCHAR(40),
+    draft_target_id INTEGER,
+    draft_created_at DATETIME,
+    requested_by VARCHAR(200),
+    started_at DATETIME,
+    finished_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 附件抽取字段: 附件抽取字段级结果（含行项目、置信度、歧义标记与人工修正留痕）
+CREATE TABLE IF NOT EXISTS attachment_extraction_fields (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    extraction_id INTEGER NOT NULL,
+    field_key VARCHAR(80) NOT NULL,
+    line_no INTEGER NOT NULL DEFAULT 0,
+    field_value TEXT,
+    value_type VARCHAR(20),
+    confidence REAL,
+    is_inferred INTEGER NOT NULL DEFAULT 0,
+    is_ambiguous INTEGER NOT NULL DEFAULT 0,
+    page_no INTEGER,
+    bbox_x REAL,
+    bbox_y REAL,
+    bbox_w REAL,
+    bbox_h REAL,
+    corrected_by VARCHAR(200),
+    corrected_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
@@ -7865,6 +7933,19 @@ CREATE INDEX IF NOT EXISTS idx_asset_tasks_tenant ON asset_tasks(tenant_id)
 
 -- Indexes for 附件
 CREATE INDEX IF NOT EXISTS idx_attachments_tenant ON attachments(tenant_id)
+
+-- Indexes for 附件抽取记录
+CREATE UNIQUE INDEX IF NOT EXISTS uq_extraction_dedup ON attachment_extractions(tenant_id, attachment_sha256, doc_type, engine, engine_version) WHERE status IN ('queued','running','succeeded')
+CREATE INDEX IF NOT EXISTS ix_extraction_attachment ON attachment_extractions(attachment_id, created_at)
+CREATE INDEX IF NOT EXISTS ix_extraction_queue ON attachment_extractions(status, created_at)
+CREATE INDEX IF NOT EXISTS ix_extraction_identity ON attachment_extractions(invoice_identity)
+CREATE INDEX IF NOT EXISTS ix_extraction_disposition ON attachment_extractions(disposition, created_at)
+CREATE INDEX IF NOT EXISTS idx_attachment_extractions_tenant ON attachment_extractions(tenant_id)
+
+-- Indexes for 附件抽取字段
+CREATE UNIQUE INDEX IF NOT EXISTS uq_extraction_field ON attachment_extraction_fields(tenant_id, extraction_id, field_key, line_no)
+CREATE INDEX IF NOT EXISTS ix_extraction_field_key ON attachment_extraction_fields(field_key)
+CREATE INDEX IF NOT EXISTS idx_attachment_extraction_fields_tenant ON attachment_extraction_fields(tenant_id)
 
 -- Indexes for 附件关联
 CREATE INDEX IF NOT EXISTS idx_attachment_links_target_type ON attachment_links(target_type)

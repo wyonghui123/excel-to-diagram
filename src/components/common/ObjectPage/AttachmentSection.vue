@@ -103,10 +103,17 @@
           <span>{{ formatTime(row.uploaded_at) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="180" fixed="right">
+      <el-table-column label="操作" width="250" fixed="right">
         <template #default="{ row }">
           <div class="op-attachment-actions">
             <el-button link type="primary" size="small" @click="handleDownload(row)">下载</el-button>
+            <el-button
+              v-if="row.category === INVOICE_CATEGORY"
+              link
+              type="primary"
+              size="small"
+              @click="openExtraction(row)"
+            >识别结果</el-button>
             <el-button
               v-if="!readonly"
               link
@@ -146,12 +153,21 @@
         </div>
       </div>
     </el-dialog>
+
+    <AttachmentExtractionDrawer
+      v-model="extractionVisible"
+      :attachment="extractionItem"
+      :object-type="objectType"
+      :object-id="objectId"
+      :readonly="readonly"
+    />
   </div>
 </template>
 
 <script setup>
 import { ref, reactive, computed, watch, onBeforeUnmount } from 'vue'
 import AppIcon from '../AppIcon/AppIcon.vue'
+import AttachmentExtractionDrawer from './AttachmentExtractionDrawer.vue'
 import { useMessage } from '@/composables/useMessage'
 import {
   getAttachmentCategories,
@@ -205,6 +221,15 @@ const unlinkingId = ref(null)
 const includeHidden = ref(false)
 const filterCategory = ref(null)
 const uploadCategory = ref('other')
+
+const INVOICE_CATEGORY = 'invoice_image'
+const extractionVisible = ref(false)
+const extractionItem = ref(null)
+
+function openExtraction(row) {
+  extractionItem.value = row
+  extractionVisible.value = true
+}
 
 const maxFileMb = computed(() => {
   const cfg = props.section?.props?.maxFileSizeMb

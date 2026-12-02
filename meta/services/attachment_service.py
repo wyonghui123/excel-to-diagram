@@ -8,6 +8,7 @@
 - 字节操作只走 attachment_storage，本模块不读环境变量。
 """
 
+import logging
 import mimetypes
 import os
 import sqlite3
@@ -25,6 +26,7 @@ from meta.services.attachment_storage import (
     max_file_bytes,
     max_per_target,
 )
+from meta.services.document_extraction import gate as extraction_gate
 
 ATTACHMENT_TABLE = 'attachments'
 LINK_TABLE = 'attachment_links'
@@ -71,6 +73,8 @@ MAGIC_PREFIXES = {
 }
 
 _data_source = None
+
+logger = logging.getLogger(__name__)
 
 
 # ----------------------------------------------------------------- exceptions
@@ -285,6 +289,53 @@ def _assert_permission(user: Dict[str, Any], target_type: str,
                               '没有 %s:%s 权限' % (target_type, action), 403)
 
 
+def assert_attachment_access(attachment_id: int, action: str = 'read',
+                             user: Optional[Dict[str, Any]] = None,
+                             tenant_id: Optional[int] = None) -> Dict[str, Any]:
+    """按附件链接目标鉴权（plan §5.5）。
+
+    - 任一 active link 的目标上有 ``action`` 权限即放行；
+    - 无链接（孤儿）仅 ``uploaded_by`` 本人可读写；
+    - 不新增权限码，复用目标资源的统一权限校验。
+    """
+    action = 'update' if action == 'update' else 'read'
+    attachment = _get_attachment(int(attachment_id), tenant_id)
+    if not attachment or attachment.get('status') != 'active':
+        raise AttachmentError(ErrorCode.ATTACHMENT_NOT_FOUND, '附件不存在', 404)
+
+    user = user or {}
+    if user.get('is_admin'):
+        return attachment
+    user_name = user.get('user_name')
+    if not user_name:
+        raise AttachmentError(ErrorCode.UNAUTHORIZED, '未登录', 401)
+
+    cond, params = _tcond(LINK_TABLE, tenant_id)
+    sql = ("SELECT target_type, target_id FROM %s WHERE attachment_id = ? "
+           "AND status = 'active'" % LINK_TABLE)
+    if cond:
+        sql += ' AND ' + cond
+    links = _rows(_ds().execute(sql, (int(attachment_id), *params)))
+
+    if not links:
+        if attachment.get('uploaded_by') != user_name:
+            raise AttachmentError(ErrorCode.FORBIDDEN, '无权访问该附件', 403)
+        return attachment
+
+    for link in links:
+        try:
+            _assert_permission(user, link['target_type'],
+                               int(link['target_id']), action)
+            return attachment
+        except AttachmentError as exc:
+            if exc.status == 403:
+                continue
+            raise
+    raise AttachmentError(
+        ErrorCode.FORBIDDEN,
+        '无权%s该附件' % ('修改' if action == 'update' else '访问'), 403)
+
+
 def _assert_quota(target_type: str, target_id: int,
                   tenant_id: Optional[int] = None) -> None:
     limit = max_per_target()
@@ -295,18 +346,23 @@ def _assert_quota(target_type: str, target_id: int,
                               '单目标附件数已达上限 %d' % limit, 400)
 
 
-def _assert_extension(file_name: str) -> str:
+def _assert_extension(file_name: str, category: str = 'other') -> str:
     ext = os.path.splitext(file_name or '')[1].lower().lstrip('.')
     if not ext:
         raise AttachmentError(ErrorCode.ATTACHMENT_INVALID_MIME,
                               '文件缺少扩展名', 400)
+    # 发票分类对 .xml/.ofd/.zip 的例外（抽取候选件）；其他分类沿用黑名单
+    if extraction_gate.allows_extension(ext, category):
+        return ext
     if ext in BLOCKED_EXTENSIONS:
         raise AttachmentError(ErrorCode.ATTACHMENT_INVALID_MIME,
                               '不允许的文件类型: .%s' % ext, 400)
     return ext
 
 
-def _guess_mime(file_name: str, ext: str) -> str:
+def _guess_mime(file_name: str, ext: str, category: str = 'other') -> str:
+    if extraction_gate.allows_extension(ext, category):
+        return extraction_gate.mime_for(ext)
     guessed = mimetypes.guess_type(file_name or '')[0]
     if guessed and guessed in BLOCKED_MIMES:
         raise AttachmentError(ErrorCode.ATTACHMENT_INVALID_MIME,
@@ -314,7 +370,15 @@ def _guess_mime(file_name: str, ext: str) -> str:
     return guessed or 'application/octet-stream'
 
 
-def _assert_magic(head: bytes, ext: str) -> None:
+def _assert_magic(head: bytes, ext: str, category: str = 'other') -> None:
+    if (extraction_gate.is_extraction_category(category)
+            and ext in extraction_gate.INVOICE_EXTENSIONS):
+        try:
+            extraction_gate.assert_content(head, ext, category)
+        except extraction_gate.GateError as exc:
+            raise AttachmentError(ErrorCode.ATTACHMENT_INVALID_MIME,
+                                  exc.message, 400) from exc
+        return
     prefixes = MAGIC_PREFIXES.get(ext)
     if not prefixes:
         return
@@ -461,8 +525,8 @@ def upload_and_link(file_storage, target_type: str, target_id,
     _assert_target_exists(target_type, target_id, tenant_id)
     _assert_permission(user, target_type, target_id, 'update')
     _assert_quota(target_type, target_id, tenant_id)
-    ext = _assert_extension(original)
-    mime_type = _guess_mime(original, ext)
+    ext = _assert_extension(original, category)
+    mime_type = _guess_mime(original, ext, category)
     _dedupe_check(None, target_type, target_id, link_role, bool(is_primary),
                   tenant_id)
 
@@ -479,7 +543,7 @@ def upload_and_link(file_storage, target_type: str, target_id,
                               '文件写入失败', 500)
 
     try:
-        _assert_magic(stored.head, ext)
+        _assert_magic(stored.head, ext, category)
     except AttachmentError:
         _cleanup_blob(storage, stored)
         raise
@@ -541,8 +605,22 @@ def upload_and_link(file_storage, target_type: str, target_id,
     _audit('attachment_link', link_id, 'link', user,
            {'attachment_id': attachment_id, 'target_type': target_type,
             'target_id': target_id, 'link_role': link_role})
+    _enqueue_extraction(attachment, user_name, tenant_id)
     return {'attachment': _attachment_dict(attachment),
             'link': _link_dict(link)}
+
+
+def _enqueue_extraction(attachment: Dict[str, Any], user_name: str,
+                        tenant_id: int) -> None:
+    """上传后旁挂入队（M2 T2-5）：异常吞掉，绝不影响上传响应。"""
+    try:
+        from meta.services.document_extraction import queue as extraction_queue
+
+        extraction_queue.enqueue_for_attachment(
+            _ds(), attachment, requested_by=user_name, tenant_id=tenant_id)
+    except Exception as exc:  # noqa: BLE001 - 抽取失败不影响上传
+        logger.warning('[attachment] extraction enqueue failed: attachment=%s err=%s',
+                       attachment.get('id'), exc)
 
 
 def _integrity_error(exc) -> AttachmentError:

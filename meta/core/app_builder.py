@@ -578,6 +578,8 @@ class ApplicationBuilder:
         from meta.api.annotation_routes_api import annotation_bp
         # [附件平台 v269 2026-11-13] 平台级附件（内容 + 多态链接）。
         from meta.api.attachment_api import attachment_bp
+        # [文档抽取 v430 2026-12-02] /api/v1/attachments/*/extractions + /api/v1/extractions/*。
+        from meta.api.extraction_api import extraction_bp
         # [打印平台 M4 2026-11-15] /api/print/*（与 server.py 同址）。
         from meta.api.print_api import print_bp
         from meta.api.audit_management_api import audit_mgmt_bp
@@ -678,6 +680,7 @@ class ApplicationBuilder:
         app.register_blueprint(annotation_bp)
         # [附件平台 v269 2026-11-13] /api/v1/attachments/* + /api/v1/attachment-links/*
         app.register_blueprint(attachment_bp)
+        app.register_blueprint(extraction_bp)
         # [打印平台 M4 2026-11-15] /api/print/*
         app.register_blueprint(print_bp)
         app.register_blueprint(audit_mgmt_bp)

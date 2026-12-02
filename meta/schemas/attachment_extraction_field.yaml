@@ -1,0 +1,190 @@
+# 附件抽取字段级结果（一行 = 一个字段 / 一个行项目字段）
+# 依据: docs/specs/spec-platform-document-extraction-2026-12-02.md v1.2 §4.1
+#       docs/specs/plan-document-extraction-impl-2026-12-02.md M0
+#
+# 口径：行号 0 = 头字段，1..N = 行项目；唯一索引 (extraction_id, field_key, line_no)。
+
+id: attachment_extraction_field
+name: 附件抽取字段
+table_name: attachment_extraction_fields
+description: 附件抽取字段级结果（含行项目、置信度、歧义标记与人工修正留痕）
+
+tenancy: tenant
+
+resource:
+  type: independent
+  inherit_owner: false
+
+# 派生数据：不注册通用 CRUD 路由，只随主记录经 extraction_bp 读写
+skip_generic_api: true
+
+semantics:
+  meaning: 附件抽取字段
+  category: auxiliary
+  aliases: [抽取字段, extraction field]
+
+aspects: [audit_aspect]
+
+audit:
+  enabled: true
+  create: {enabled: true, fields: all}
+  update: {enabled: true, fields: changed_only, exclude: [id, created_at, updated_at, created_by, updated_by]}
+  delete: {enabled: true, fields: business_only, exclude: [id, created_at, updated_at, created_by, updated_by]}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+
+  - id: extraction_id
+    name: 抽取记录
+    type: integer
+    db_column: extraction_id
+    required: true
+    description: 所属抽取记录（attachment_extractions.id）
+    ui: {widget: number, fieldGroup: 基本信息, fieldGroupPosition: 10}
+
+  - id: field_key
+    name: 字段键
+    type: string
+    db_column: field_key
+    required: true
+    max_length: 80
+    description: 字段标识（见 Spec §4.4）
+    ui: {widget: input, fieldGroup: 基本信息, fieldGroupPosition: 20}
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+    default: 0
+    description: 头字段 0；行项目 1..N
+    ui: {widget: number, fieldGroup: 基本信息, fieldGroupPosition: 30}
+
+  - id: field_value
+    name: 字段值
+    type: text
+    db_column: field_value
+    description: 解析值（原文；结构化值由调用方按 field_key 解释）
+    ui: {widget: textarea, fieldGroup: 基本信息, fieldGroupPosition: 40}
+
+  - id: value_type
+    name: 值类型
+    type: string
+    db_column: value_type
+    max_length: 20
+    description: 值类型
+    ui:
+      widget: select
+      options:
+        - {value: string, label: 文本}
+        - {value: number, label: 数值}
+        - {value: date, label: 日期}
+        - {value: code, label: 编码}
+      fieldGroup: 基本信息
+      fieldGroupPosition: 50
+
+  - id: confidence
+    name: 置信度
+    type: float
+    db_column: confidence
+    description: 字段置信度（0–1）
+    ui: {widget: number, fieldGroup: 基本信息, fieldGroupPosition: 60}
+
+  - id: is_inferred
+    name: 推断值
+    type: integer
+    db_column: is_inferred
+    required: true
+    default: 0
+    description: 1 = 推断值（非票面直读）
+    ui: {widget: switch, fieldGroup: 标记, fieldGroupPosition: 70}
+
+  - id: is_ambiguous
+    name: 歧义
+    type: integer
+    db_column: is_ambiguous
+    required: true
+    default: 0
+    description: 1 = 解析歧义；人工修正后置 0
+    ui: {widget: switch, fieldGroup: 标记, fieldGroupPosition: 80}
+
+  - id: page_no
+    name: 页码
+    type: integer
+    db_column: page_no
+    description: 所在页码
+    ui: {widget: number, fieldGroup: 定位, fieldGroupPosition: 90}
+
+  - id: bbox_x
+    name: 位置 X
+    type: float
+    db_column: bbox_x
+    description: 归一化左边界（0–1）
+    ui: {widget: number, fieldGroup: 定位, fieldGroupPosition: 100}
+
+  - id: bbox_y
+    name: 位置 Y
+    type: float
+    db_column: bbox_y
+    description: 归一化上边界（0–1）
+    ui: {widget: number, fieldGroup: 定位, fieldGroupPosition: 110}
+
+  - id: bbox_w
+    name: 宽度
+    type: float
+    db_column: bbox_w
+    description: 归一化宽度（0–1）
+    ui: {widget: number, fieldGroup: 定位, fieldGroupPosition: 120}
+
+  - id: bbox_h
+    name: 高度
+    type: float
+    db_column: bbox_h
+    description: 归一化高度（0–1）
+    ui: {widget: number, fieldGroup: 定位, fieldGroupPosition: 130}
+
+  - id: corrected_by
+    name: 修正人
+    type: string
+    db_column: corrected_by
+    max_length: 200
+    description: 人工修正人
+    ui: {widget: input, fieldGroup: 修正, fieldGroupPosition: 140}
+
+  - id: corrected_at
+    name: 修正时间
+    type: datetime
+    db_column: corrected_at
+    description: 人工修正时间
+    ui: {widget: datetime, fieldGroup: 修正, fieldGroupPosition: 150}
+
+indexes:
+  - {fields: [extraction_id, field_key, line_no], unique: true, name: uq_extraction_field}
+  - {fields: [field_key], name: ix_extraction_field_key}
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    pageSize: 50
+    columns:
+      - {key: field_key, title: 字段, width: 160, position: 1}
+      - {key: line_no, title: 行号, width: 70, position: 2}
+      - {key: field_value, title: 值, width: 240, position: 3}
+      - {key: confidence, title: 置信度, width: 90, position: 4}
+      - {key: is_ambiguous, title: 歧义, width: 70, position: 5}
+  detail:
+    facets:
+      - {title: 基本信息, type: fieldGroup, fields: [extraction_id, field_key, line_no, field_value, value_type, confidence]}
+      - {title: 标记, type: fieldGroup, fields: [is_inferred, is_ambiguous]}
+      - {title: 定位, type: fieldGroup, fields: [page_no, bbox_x, bbox_y, bbox_w, bbox_h]}
+      - {title: 修正, type: fieldGroup, fields: [corrected_by, corrected_at]}
+  form:
+    layout: vertical
+    sections:
+      - {title: 基本信息, fields: [field_key, line_no, field_value, value_type, confidence]}

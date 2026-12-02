@@ -1034,6 +1034,25 @@ def create_app(db_path=None):
         logging.getLogger(__name__).warning(
             "[P1-d] change event worker not started: %s", e)
 
+    # [文档抽取 v430 2026-12-02] 抽取队列 worker：轮询 claim → 子进程解析 →
+    #   回写 succeeded/failed；EXTRACTION_WORKER_ENABLED=0 可关闭。
+    try:
+        from meta.services.document_extraction.worker import (
+            is_worker_enabled as extraction_worker_enabled,
+            start_extraction_worker,
+            stop_extraction_worker,
+        )
+        if extraction_worker_enabled():
+            start_extraction_worker(data_source)
+            atexit.register(stop_extraction_worker)
+        else:
+            logging.getLogger(__name__).info(
+                "[文档抽取] extraction worker disabled "
+                "(EXTRACTION_WORKER_ENABLED=0)")
+    except Exception as e:
+        logging.getLogger(__name__).warning(
+            "[文档抽取] extraction worker not started: %s", e)
+
     # [P3 2026-11-10] 后台作业 dispatcher 通电（spec §6.6 / §10.1 第 1-3 项）。
     #   顺序固定：先 build registry 再打开开关；JOB_DISPATCH_ENABLED 默认 0，
     #   handler 白名单与参数校验在 dispatcher 内生效（§7.2）。
