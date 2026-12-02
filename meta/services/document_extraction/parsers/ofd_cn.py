@@ -13,6 +13,7 @@ import zipfile
 from typing import List, Optional, Tuple
 
 from meta.services.document_extraction import constants as C
+from meta.services.document_extraction import gate
 from meta.services.document_extraction.parsers import base
 from meta.services.document_extraction.types import ParseResult
 
@@ -132,8 +133,13 @@ def parse(path: Optional[str] = None, *, data: Optional[bytes] = None) -> ParseR
             page_codes = []
             page_sizes = []
             for name in pages:
+                payload = zf.read(name)
                 try:
-                    root = ET.fromstring(zf.read(name))
+                    gate.assert_xml_safe(payload)
+                except gate.GateError as exc:
+                    raise base.ParseError(C.ERROR_BAD_XML, exc.message) from exc
+                try:
+                    root = ET.fromstring(payload)
                 except ET.ParseError as exc:
                     raise base.ParseError(C.ERROR_BAD_XML,
                                           'OFD 页面 XML 解析失败: %s' % exc) from exc

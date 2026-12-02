@@ -206,3 +206,22 @@ def test_draft_stub_requires_verification(env):
                        headers=AUTH, json={})
     assert resp.status_code == 409
     assert resp.get_json()['code'] == C.ERROR_NOT_READY
+
+
+def test_deleted_attachment_extractions_are_inaccessible(env):
+    """FR-DE-012：附件删除后，其抽取记录不可再通过 API 访问。"""
+    app, ds, _ = env
+    attachment_id = _attach(ds, uploaded_by='tester')
+    client = app.test_client()
+    created = client.post('/api/v1/attachments/%d/extractions' % attachment_id,
+                          headers=AUTH, json={})
+    assert created.status_code == 202
+    extraction_id = created.get_json()['data']['id']
+
+    ds.update('attachments', attachment_id, {'status': 'deleted'})
+
+    listed = client.get('/api/v1/attachments/%d/extractions' % attachment_id,
+                        headers=AUTH)
+    assert listed.status_code == 404
+    detail = client.get('/api/v1/extractions/%d' % extraction_id, headers=AUTH)
+    assert detail.status_code == 404

@@ -44,6 +44,13 @@ def test_xml_required_missing_warning():
     assert 'fields_missing:gross_amount' in result.warnings
 
 
+def test_ofd_rejects_doctype():
+    payload = fx.zip_bytes({'Doc_0/Pages/Page_0/Content.xml': fx.DOCTYPE_XML})
+    with pytest.raises(base.ParseError) as exc:
+        ofd_cn.parse(data=payload)
+    assert exc.value.error_code == C.ERROR_BAD_XML
+
+
 def test_ofd_header_and_bbox():
     result = ofd_cn.parse(data=fx.ofd_bytes())
     fields = _fields(result)

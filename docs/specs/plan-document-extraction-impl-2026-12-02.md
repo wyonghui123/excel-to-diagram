@@ -209,7 +209,7 @@ attachment_extraction_fields.is_ambiguous -- INTEGER NOT NULL DEFAULT 0
 | `EXTRACTION_TIMEOUT_SEC` | `120` | 子进程硬超时 |
 | `EXTRACTION_MAX_ATTEMPTS` | `3` | 重试上限 |
 | `EXTRACTION_OCR_ENABLED` | `1` | 关掉后扫描件走 `no_text → failed` |
-| `AUTO_CREATE_DRAFT_THRESHOLD` | `null`（关） | 非空时仅对 `confidence_avg >= 阈值` 且全门禁通过者自动建草稿 |
+| `AUTO_CREATE_DRAFT_THRESHOLD` | `null`（关） | 非空时仅对 `confidence_avg >= 阈值` 且全门禁通过者自动建草稿（P1 未实现，P2 落地） |
 | `EXTRACTION_MAX_PAGES` | `20` | 超限 → `page_limit` |
 
 ### 5.5 权限模型
