@@ -251,6 +251,26 @@ def test_second_cumulative_partial_nets_previous(ds, service):
     assert ds.find('rebate_settlement_line', {'settlement_id': second['id']}) == []
 
 
+def test_separate_partial_does_not_net_previous(ds, service):
+    contract_id = _ready_contract(ds, partial_mode='separate')
+    _seed_invoice(ds, 'INV-1', '2026-01-10', 500)
+    _seed_invoice(ds, 'INV-2', '2026-02-10', 500)
+
+    first = service.create_settlement(
+        contract_id, 'partial', '2026-01-01', '2026-01-31')
+    service.calculate(first['id'])
+    service.post(first['id'], actor='tester')
+
+    second = service.create_settlement(
+        contract_id, 'partial', '2026-02-01', '2026-02-28')
+    row = service.calculate(second['id'])
+
+    # 单独式：本期区间 500 → 应得 5，不扣减前期已结。
+    assert _d(row['gross_amount']) == Decimal('5')
+    assert _d(row['previously_settled']) == Decimal('0')
+    assert _d(row['net_amount']) == Decimal('5')
+
+
 # ------------------------------------------------------------------ 最终 / 差额
 def test_final_settlement_nets_previous_and_reverses_accrual(ds, service):
     contract_id = _ready_contract(ds)
