@@ -1073,7 +1073,7 @@ fields:
     type: number
     db_column: discount_percent
     nullable: true
-    description: 行级折扣百分比（由报价行复制；0-100）
+    description: 行级折扣百分比（可录入；报价转订单时原样带入；0-100）
     constraints:
       - type: numeric_range
         gte: 0
@@ -1081,12 +1081,10 @@ fields:
         decimal_places: 4
     semantics:
       meaning: 行级折扣率（%）
-      # 派生来源：随报价行复制，订单侧不可编辑、不进导入模板
-      import_visible: false
+      hint: 订单行可录入；留痕走 audit 的 discount_percent 变更
     ui:
       widget: input
-      editable: false
-      readonly: true
+      clearable: true
 
   - id: discount_amount
     name: 行折扣额
@@ -1119,7 +1117,6 @@ fields:
       widget: textarea
       editable: false
       readonly: true
-      hidden: true
 
   - id: config_snapshot_version
     name: 配置快照版本
@@ -1135,7 +1132,6 @@ fields:
       widget: input
       editable: false
       readonly: true
-      hidden: true
 
   - id: price_snapshot
     name: 价格快照
@@ -1150,7 +1146,6 @@ fields:
       widget: textarea
       editable: false
       readonly: true
-      hidden: true
 
   - id: status
     name: 行状态
@@ -1650,6 +1645,12 @@ ui_view_config:
           - fields: [tax_base_amount, tax_amount]
           - fields: [gross_amount]
           - fields: [price_trace]
+      # [CPQ P2 2026-12-02] 追溯信息：只读展示定价/配置冻结结果，原始 JSON 仅供追溯
+      - title: 追溯信息（只读）
+        columns:
+          - fields: [config_snapshot_version]
+          - fields: [price_snapshot]
+          - fields: [config_snapshot]
       # 服务行属性：仅服务物料行可填，默认值由物料带出
       - title: 服务信息
         columns:

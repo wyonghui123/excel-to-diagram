@@ -8,12 +8,16 @@
 优先级 50：与销售链路无耦合，只短路处理 equipment 对象，
 其余对象与动作零开销。
 
-已知边界：只覆盖 bo_api 写路径；manage_api / Excel 导入绕过本守卫。
+跨通道口径：校验逻辑收敛在 meta.core.domain_rules，manage_service
+（含 Excel 导入）调用同一函数，避免同一实体两套规则。
 """
 
 import logging
 from typing import TYPE_CHECKING
 
+from meta.core.domain_rules import (EQUIPMENT_OBJECT,
+                                    domain_error_messages,
+                                    validate_domain_record)
 from meta.core.exceptions import ValidationFailedError
 from meta.core.interceptors.base import Interceptor
 
@@ -22,7 +26,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-EQUIPMENT_OBJECT = 'equipment'
 _WRITE_ACTIONS = ('crud_create', 'crud_update')
 
 
@@ -38,25 +41,12 @@ class EquipmentGuardInterceptor(Interceptor):
                 and context.action in _WRITE_ACTIONS)
 
     def before_action(self, context: 'ActionContext') -> None:
-        data = self._effective_data(context)
-        service_start = data.get('service_start')
-        service_end = data.get('service_end')
-        if service_start in (None, '') or service_end in (None, ''):
+        errors = validate_domain_record(EQUIPMENT_OBJECT,
+                                        self._effective_data(context))
+        if not errors:
             return
-        if str(service_end) <= str(service_start):
-            raise ValidationFailedError(
-                message='服务结束日期必须晚于服务开始日期',
-                details=[{
-                    'field_name': 'service_end',
-                    'rule': 'EQ_ERR_SERVICE_PERIOD',
-                    'message': 'service_end 必须 > service_start',
-                    'i18n_key': '',
-                    'params': {
-                        'service_start': str(service_start),
-                        'service_end': str(service_end),
-                    },
-                }],
-            )
+        messages = domain_error_messages(errors)
+        raise ValidationFailedError(message=messages[0], details=errors)
 
     @staticmethod
     def _effective_data(context) -> dict:

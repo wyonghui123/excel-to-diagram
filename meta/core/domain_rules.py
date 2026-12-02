@@ -1,0 +1,67 @@
+# -*- coding: utf-8 -*-
+"""[CPQ P0 2026-12-02] 商品域跨通道不变量校验。
+
+背景:
+  拦截器链只覆盖 bo_api 写路径；manage_service（Excel 导入 / 批量写入）
+  不在拦截器链上。同一实体在两条路径上规则不一致，导入可写入非法数据。
+
+口径:
+  与通道无关的业务不变量收敛到本模块，由拦截器与 manage_service 共同调用，
+  保证 UI / API / 导入判定一致。当前仅设备服务期一条。
+"""
+
+from typing import Any, Dict, List, Mapping, Optional
+
+EQUIPMENT_OBJECT = 'equipment'
+SERVICE_PERIOD_RULE = 'EQ_ERR_SERVICE_PERIOD'
+SERVICE_PERIOD_MESSAGE = '服务结束日期必须晚于服务开始日期'
+
+
+def equipment_service_period_errors(
+        data: Optional[Mapping[str, Any]],
+        old_data: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
+    """校验设备服务期：service_end 必须严格晚于 service_start。
+
+    更新场景传入 old_data，按"旧值 + 本次提交"合并后的结果判定，
+    避免只提交 service_end 时漏校验。
+    """
+    merged: Dict[str, Any] = dict(old_data or {})
+    merged.update(dict(data or {}))
+    service_start = merged.get('service_start')
+    service_end = merged.get('service_end')
+    if service_start in (None, '') or service_end in (None, ''):
+        return []
+    if str(service_end) > str(service_start):
+        return []
+    return [{
+        'field_name': 'service_end',
+        'rule': SERVICE_PERIOD_RULE,
+        'message': SERVICE_PERIOD_MESSAGE,
+        'i18n_key': '',
+        'params': {
+            'service_start': str(service_start),
+            'service_end': str(service_end),
+        },
+    }]
+
+
+#: object_type -> 校验函数(data, old_data) -> 错误明细列表
+_DOMAIN_VALIDATORS = {
+    EQUIPMENT_OBJECT: equipment_service_period_errors,
+}
+
+
+def validate_domain_record(object_type: str,
+                           data: Optional[Mapping[str, Any]],
+                           old_data: Optional[Mapping[str, Any]] = None
+                           ) -> List[Dict[str, Any]]:
+    """执行对象级不变量校验；未注册对象返回空列表。"""
+    validator = _DOMAIN_VALIDATORS.get(object_type)
+    if validator is None:
+        return []
+    return validator(data, old_data) or []
+
+
+def domain_error_messages(errors: List[Dict[str, Any]]) -> List[str]:
+    """把错误明细压平为可直接返回的消息列表。"""
+    return [str(item.get('message') or '') for item in errors if item.get('message')]

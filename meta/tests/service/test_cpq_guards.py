@@ -114,3 +114,27 @@ def test_discount_gate_triggers_on_price_override():
 def test_discount_gate_query_failure_does_not_block():
     assert _gate(SalesQuotationGuardInterceptor(),
                  error=RuntimeError('db down')) is None
+
+
+class TestDomainRules:
+    """P0：manage_service（含 Excel 导入）与拦截器共用同一不变量。"""
+
+    def test_create_rejects_end_not_after_start(self):
+        from meta.core.domain_rules import validate_domain_record
+        errors = validate_domain_record('equipment', {
+            'service_start': '2026-01-01', 'service_end': '2026-01-01'})
+        assert errors and errors[0]['rule'] == 'EQ_ERR_SERVICE_PERIOD'
+
+    def test_update_merges_old_values(self):
+        from meta.core.domain_rules import validate_domain_record
+        errors = validate_domain_record(
+            'equipment', {'service_end': '2025-12-31'},
+            {'service_start': '2026-01-01', 'service_end': '2026-06-30'})
+        assert errors and errors[0]['field_name'] == 'service_end'
+
+    def test_valid_or_partial_data_passes(self):
+        from meta.core.domain_rules import validate_domain_record
+        assert validate_domain_record('equipment', {
+            'service_start': '2026-01-01', 'service_end': '2027-01-01'}) == []
+        assert validate_domain_record('equipment', {'service_end': '2027-01-01'}) == []
+        assert validate_domain_record('item', {'service_start': 'x'}) == []

@@ -689,7 +689,6 @@ fields:
       widget: textarea
       editable: false
       readonly: true
-      hidden: true
 
   - id: config_snapshot_version
     name: 配置快照版本
@@ -705,7 +704,6 @@ fields:
       widget: input
       editable: false
       readonly: true
-      hidden: true
 
   - id: price_snapshot
     name: 价格快照
@@ -720,7 +718,6 @@ fields:
       widget: textarea
       editable: false
       readonly: true
-      hidden: true
 
   # T7 续约 / 变更类报价行的来源设备
   - id: source_equipment_id
@@ -1028,6 +1025,12 @@ ui_view_config:
           - fields: [tax_base_amount, tax_amount]
           - fields: [gross_amount]
           - fields: [price_transfer_mode]
+      # [CPQ P2 2026-12-02] 追溯信息：只读展示定价/配置冻结结果，原始 JSON 仅供追溯
+      - title: 追溯信息（只读）
+        columns:
+          - fields: [config_snapshot_version]
+          - fields: [price_snapshot]
+          - fields: [config_snapshot]
       - title: 服务信息
         columns:
           - fields: [service_start_date, service_end_date]

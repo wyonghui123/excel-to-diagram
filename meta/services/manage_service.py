@@ -3,6 +3,7 @@ from typing import List, Dict, Any, Optional
 import logging
 
 from meta.core.action_executor import ActionExecutor, ActionResult
+from meta.core.domain_rules import domain_error_messages, validate_domain_record
 from meta.core.models import MetaObject, ObjectType, registry
 from meta.core.datasource import DataSource
 from meta.core.rule_executor import RuleEngine
@@ -344,6 +345,15 @@ class ManageService:
                 message="; ".join(validation_errors)
             )
 
+        # [CPQ P0 2026-12-02] 跨通道不变量：与拦截器共用同一校验，
+        # 覆盖 Excel 导入 / 批量写入等不经拦截器链的路径。
+        domain_errors = validate_domain_record(request.object_type, request.data)
+        if domain_errors:
+            return ActionResult.fail(
+                error="DOMAIN_VALIDATION_FAILED",
+                message="; ".join(domain_error_messages(domain_errors))
+            )
+
         if request.skip_audit:
             self.executor.enable_audit(False)
         skip_rules = request.skip_validation
@@ -392,6 +402,14 @@ class ManageService:
             old_data = self.data_source.find_by_id(meta_obj.table_name, request.id)
         except Exception:
             pass
+
+        # [CPQ P0 2026-12-02] 更新按"旧值 + 本次提交"合并校验，覆盖导入更新。
+        domain_errors = validate_domain_record(request.object_type, params, old_data)
+        if domain_errors:
+            return ActionResult.fail(
+                error="DOMAIN_VALIDATION_FAILED",
+                message="; ".join(domain_error_messages(domain_errors))
+            )
 
         # [G7 2026-11-02] 通用更新路径 status 迁移守卫（对象声明 requires_state_machine）
         if meta_obj.requires_state_machine() and isinstance(params, dict) and "status" in params:
