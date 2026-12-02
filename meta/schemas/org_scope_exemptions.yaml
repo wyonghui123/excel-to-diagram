@@ -53,3 +53,5 @@ exemptions:
     reason: 寻源规则分配，dest_org_id 为规则目标组织，属于配置数据
   - object: sourcing_rule_line
     reason: 寻源规则行，source_org_id 为来源组织，属于配置数据
+  - object: attachment_extraction
+    reason: 附件抽取记录为派生数据，buyer_org_id 是票面解析出的购买方组织（业务参考），行归属随附件挂接的业务对象
