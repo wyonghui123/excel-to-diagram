@@ -1,0 +1,421 @@
+id: rebate_volume_snapshot
+name: Rebate Volume Snapshot
+table_name: rebate_volume_snapshot
+description: 返利业务量快照（只读）：结算时冻结业务量与配置证据；结算单经 snapshot_id 单向引用，本表不反向持有结算单。
+display_name_field: id
+object_type: entity
+
+bo_category: analytical
+bo_sub_category: aggregate
+semantics:
+  category: business_object
+  sub_category: aggregate
+  meaning: 返利业务量快照
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: false
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+      readonly_always: true
+
+  - id: contract_id
+    name: 合同
+    type: integer
+    db_column: contract_id
+    required: true
+    description: 所属返利合同
+    semantics:
+      meaning: 所属合同
+      readonly_always: true
+      display:
+        type: association
+        target_type: rebate_contract
+        display_field: code
+      filterable: true
+      filter_type: relation
+      filter_label: 合同
+      filter_scope: local
+    ui:
+      widget: input
+      readonly: true
+
+  - id: contract_version
+    name: 合同版本
+    type: integer
+    db_column: contract_version
+    required: true
+    description: 快照依据的合同版本
+    semantics:
+      meaning: 合同版本
+      readonly_always: true
+      data_category: number
+    ui:
+      widget: number
+      readonly: true
+
+  - id: period_from
+    name: 区间起
+    type: date
+    db_column: period_from
+    required: true
+    description: 快照业务量区间起
+    semantics:
+      meaning: 快照区间起
+      readonly_always: true
+    ui:
+      widget: date
+      readonly: true
+
+  - id: period_to
+    name: 区间止
+    type: date
+    db_column: period_to
+    required: true
+    description: 快照业务量区间止
+    semantics:
+      meaning: 快照区间止
+      readonly_always: true
+    ui:
+      widget: date
+      readonly: true
+
+  - id: amount_basis
+    name: 业务量口径
+    type: string
+    db_column: amount_basis
+    required: true
+    max_length: 24
+    description: 业务量口径（net_value / list_value / quantity / weight / volume）
+    enum_values:
+      - {value: net_value, label: 净额}
+      - {value: list_value, label: 牌价金额}
+      - {value: quantity, label: 数量}
+      - {value: weight, label: 重量}
+      - {value: volume, label: 体积}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_amount_basis}
+    semantics:
+      meaning: 业务量口径
+      readonly_always: true
+    ui:
+      widget: select
+      readonly: true
+
+  - id: total_volume
+    name: 业务量总额
+    type: decimal
+    db_column: total_volume
+    required: true
+    description: 业务量聚合值
+    semantics:
+      meaning: 业务量总额
+      readonly_always: true
+      data_category: amount
+    ui:
+      widget: number
+      readonly: true
+
+  - id: total_qty
+    name: 业务量数量
+    type: decimal
+    db_column: total_qty
+    nullable: true
+    description: 业务量数量（按 uom）
+    semantics:
+      meaning: 业务量数量
+      readonly_always: true
+      data_category: quantity
+    ui:
+      widget: number
+      readonly: true
+
+  - id: currency
+    name: 币种
+    type: string
+    db_column: currency
+    required: true
+    max_length: 8
+    description: 快照币种
+    semantics:
+      meaning: 快照币种
+      readonly_always: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: uom
+    name: 计量单位
+    type: string
+    db_column: uom
+    nullable: true
+    max_length: 16
+    description: 业务量计量单位
+    semantics:
+      meaning: 计量单位
+      readonly_always: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: accrual_basis
+    name: 应计口径
+    type: string
+    db_column: accrual_basis
+    required: true
+    max_length: 24
+    description: 应计取数日期口径
+    enum_values:
+      - {value: invoice_date, label: 开票日期}
+      - {value: receipt_date, label: 收货日期}
+      - {value: actual_ship_date, label: 实际发货日期}
+      - {value: order_date, label: 订单日期}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_accrual_basis}
+    semantics:
+      meaning: 应计口径
+      readonly_always: true
+    ui:
+      widget: select
+      readonly: true
+
+  - id: settlement_basis
+    name: 结算口径
+    type: string
+    db_column: settlement_basis
+    required: true
+    max_length: 24
+    description: 结算取数日期口径
+    enum_values:
+      - {value: invoice_date, label: 开票日期}
+      - {value: actual_ship_date, label: 实际发货日期}
+      - {value: order_date, label: 订单日期}
+      - {value: requested_ship_date, label: 请求发货日期}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_settlement_basis}
+    semantics:
+      meaning: 结算口径
+      readonly_always: true
+    ui:
+      widget: select
+      readonly: true
+
+  - id: exchange_rate
+    name: 折算汇率
+    type: decimal
+    db_column: exchange_rate
+    nullable: true
+    description: 事实行折算汇率（同币种为空）
+    semantics:
+      meaning: 折算汇率
+      readonly_always: true
+      data_category: number
+    ui:
+      widget: number
+      readonly: true
+
+  - id: rate_date
+    name: 汇率日期
+    type: date
+    db_column: rate_date
+    nullable: true
+    description: 汇率取数日期
+    semantics:
+      meaning: 汇率日期
+      readonly_always: true
+    ui:
+      widget: date
+      readonly: true
+
+  - id: fact_count
+    name: 事实行数
+    type: integer
+    db_column: fact_count
+    nullable: true
+    description: 参与聚合的事实行数
+    semantics:
+      meaning: 事实行数
+      readonly_always: true
+      data_category: number
+    ui:
+      widget: number
+      readonly: true
+
+  - id: detail_json
+    name: 明细聚合
+    type: json
+    db_column: detail_json
+    nullable: true
+    description: 按商品/客户/档位的明细聚合（仅审计证据，不参与二次计算）
+    semantics:
+      meaning: 明细聚合证据
+      readonly_always: true
+    ui:
+      widget: textarea
+      readonly: true
+      hidden_in_list: true
+
+  - id: config_hash
+    name: 配置哈希
+    type: string
+    db_column: config_hash
+    nullable: true
+    max_length: 64
+    description: 资格/条件/阶梯配置哈希（回放证据）
+    semantics:
+      meaning: 配置哈希
+      readonly_always: true
+    ui:
+      widget: input
+      readonly: true
+      hidden_in_list: true
+
+  - id: computed_at
+    name: 计算时间
+    type: datetime
+    db_column: computed_at
+    required: true
+    description: 快照计算时间
+    semantics:
+      meaning: 快照计算时间
+      readonly_always: true
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+      readonly_always: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+      readonly_always: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+  - id: created_by
+    name: 创建人
+    type: string
+    db_column: created_by
+    nullable: true
+    max_length: 64
+    description: 创建人
+    semantics:
+      meaning: 创建人
+      audit_field: true
+      readonly_always: true
+    ui:
+      widget: input
+      hidden_in_form: true
+      readonly: true
+
+  - id: updated_by
+    name: 更新人
+    type: string
+    db_column: updated_by
+    nullable: true
+    max_length: 64
+    description: 更新人
+    semantics:
+      meaning: 更新人
+      audit_field: true
+      readonly_always: true
+    ui:
+      widget: input
+      hidden_in_form: true
+      readonly: true
+
+indexes:
+  - fields: [contract_id, contract_version, period_from, period_to]
+    name: idx_rebate_snapshot_contract_period
+  - fields: [computed_at]
+    name: idx_rebate_snapshot_computed_at
+
+relations:
+  - id: rebate_snapshot_to_contract
+    name: 合同
+    type: reference
+    target: rebate_contract
+    source_field: contract_id
+    target_field: id
+    cardinality: N:1
+    description: 快照属于合同
+
+ui_view_config:
+  list:
+    title: 返利业务量快照
+    description: 结算时冻结的业务量与配置证据（只读）
+    columns:
+      - {field: contract_id, width: 160}
+      - {field: contract_version, width: 100}
+      - {field: period_from, width: 120, format: date}
+      - {field: period_to, width: 120, format: date}
+      - {field: amount_basis, width: 110}
+      - {field: total_volume, width: 130}
+      - {field: currency, width: 80}
+      - {field: fact_count, width: 100}
+      - {field: computed_at, width: 160, format: datetime}
+    defaultSort:
+      field: computed_at
+      order: desc
+  form:
+    title: 返利业务量快照
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [contract_id, contract_version]
+          - fields: [period_from, period_to]
+          - fields: [amount_basis, currency]
+      - title: 业务量
+        columns:
+          - fields: [total_volume, total_qty]
+          - fields: [uom, fact_count]
+      - title: 取数与汇率
+        columns:
+          - fields: [accrual_basis, settlement_basis]
+          - fields: [exchange_rate, rate_date]
+      - title: 证据
+        columns:
+          - fields: [detail_json]
+          - fields: [config_hash, computed_at]

@@ -1,0 +1,410 @@
+id: rebate_settlement_calendar
+name: Rebate Settlement Calendar
+table_name: rebate_settlement_calendar
+description: 返利结算日历：按合同声明的结算节奏（部分/最终/差额）生成行；批处理按 execution_date 挑单。
+display_name_field: id
+object_type: entity
+
+bo_category: master_data
+semantics:
+  category: core_entity
+  meaning: 返利结算日历行
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: contract_id
+    name: 合同
+    type: integer
+    db_column: contract_id
+    required: true
+    description: 所属返利合同
+    semantics:
+      meaning: 所属合同
+      display:
+        type: association
+        target_type: rebate_contract
+        display_field: code
+      filterable: true
+      filter_type: relation
+      filter_label: 合同
+      filter_scope: local
+    ui:
+      widget: select
+      relation: rebate_contract
+
+  - id: seq
+    name: 序号
+    type: integer
+    db_column: seq
+    required: true
+    description: 合同内序号（唯一）
+    semantics:
+      meaning: 日历行序号
+      data_category: number
+    ui:
+      widget: number
+
+  - id: settlement_type
+    name: 结算类型
+    type: string
+    db_column: settlement_type
+    required: true
+    max_length: 16
+    description: 结算日期类型（delta_accrual / partial / final / delta）
+    enum_values:
+      - {value: delta_accrual, label: 差额计提}
+      - {value: partial, label: 部分结算}
+      - {value: final, label: 最终结算}
+      - {value: delta, label: 差额结算}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_calendar_settlement_type}
+    semantics:
+      meaning: 结算类型
+      filterable: true
+      filter_type: select
+      filter_label: 结算类型
+    ui:
+      widget: select
+
+  - id: period_from
+    name: 区间起
+    type: date
+    db_column: period_from
+    required: true
+    description: 业务量区间起
+    semantics:
+      meaning: 业务量区间起
+    ui:
+      widget: date
+
+  - id: period_to
+    name: 区间止
+    type: date
+    db_column: period_to
+    required: true
+    description: 业务量区间止
+    semantics:
+      meaning: 业务量区间止
+    ui:
+      widget: date
+
+  - id: reference_date_type
+    name: 引用基准类型
+    type: string
+    db_column: reference_date_type
+    required: true
+    max_length: 16
+    default: none
+    description: delta 类的引用基准（none / final / delta）
+    enum_values:
+      - {value: none, label: 无}
+      - {value: final, label: 最终结算}
+      - {value: delta, label: 差额结算}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_reference_date_type}
+    semantics:
+      meaning: 引用基准类型
+    ui:
+      widget: select
+
+  - id: reference_date
+    name: 引用结算日
+    type: date
+    db_column: reference_date
+    nullable: true
+    description: 被引用的结算日期（delta 类使用）
+    semantics:
+      meaning: 引用结算日
+    ui:
+      widget: date
+
+  - id: execution_date
+    name: 执行日期
+    type: date
+    db_column: execution_date
+    required: true
+    description: 批处理挑单日期
+    semantics:
+      meaning: 执行日期
+      filterable: true
+      filter_type: date
+      filter_label: 执行日期
+    ui:
+      widget: date
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: open
+    description: 日历行状态（open / settled / skipped / error）
+    enum_values:
+      - {value: open, label: 待结算}
+      - {value: settled, label: 已结算}
+      - {value: skipped, label: 已跳过}
+      - {value: error, label: 异常}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_calendar_status}
+    semantics:
+      meaning: 日历行状态
+      filterable: true
+      filter_type: select
+      filter_label: 状态
+    ui:
+      widget: select
+      readonly: true
+
+  - id: settlement_id
+    name: 结算单
+    type: integer
+    db_column: settlement_id
+    nullable: true
+    description: 成功后的结算单 id（结果回填索引，不作发起依据）
+    semantics:
+      meaning: 结算结果回填
+      display:
+        type: association
+        target_type: rebate_settlement
+        display_field: code
+    ui:
+      widget: input
+      readonly: true
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      hidden_in_list: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+  - id: created_by
+    name: 创建人
+    type: string
+    db_column: created_by
+    nullable: true
+    max_length: 64
+    description: 创建人
+    semantics:
+      meaning: 创建人
+      audit_field: true
+    ui:
+      widget: input
+      hidden_in_form: true
+      readonly: true
+
+  - id: updated_by
+    name: 更新人
+    type: string
+    db_column: updated_by
+    nullable: true
+    max_length: 64
+    description: 更新人
+    semantics:
+      meaning: 更新人
+      audit_field: true
+    ui:
+      widget: input
+      hidden_in_form: true
+      readonly: true
+
+states:
+  - code: open
+    label: 待结算
+    category: initial
+    seq: 1
+  - code: settled
+    label: 已结算
+    category: terminal
+    seq: 2
+  - code: skipped
+    label: 已跳过
+    category: terminal
+    seq: 3
+  - code: error
+    label: 异常
+    seq: 4
+
+transitions:
+  - action: settle
+    from: [open, error]
+    to: settled
+    permission: "rebate_settlement_calendar:settle"
+  - action: skip
+    from: [open]
+    to: skipped
+    permission: "rebate_settlement_calendar:skip"
+  - action: fail
+    from: [open]
+    to: error
+    permission: "rebate_settlement_calendar:fail"
+  - action: retry
+    from: [error]
+    to: open
+    permission: "rebate_settlement_calendar:retry"
+
+rules:
+  - id: settle_rebate_settlement_calendar
+    name: 标记日历行已结算
+    type: state_transition
+    action_ref: rebate_settlement_calendar:settle
+    state_field: status
+    from_states: [open, error]
+    to_state: settled
+    triggers: [before_update]
+    ui_hints:
+      label: 标记已结算
+      icon: check
+  - id: skip_rebate_settlement_calendar
+    name: 跳过日历行
+    type: state_transition
+    action_ref: rebate_settlement_calendar:skip
+    state_field: status
+    from_states: [open]
+    to_state: skipped
+    triggers: [before_update]
+    ui_hints:
+      label: 跳过
+      icon: close
+  - id: fail_rebate_settlement_calendar
+    name: 标记日历行异常
+    type: state_transition
+    action_ref: rebate_settlement_calendar:fail
+    state_field: status
+    from_states: [open]
+    to_state: error
+    triggers: [before_update]
+    ui_hints:
+      label: 标记异常
+      icon: warning
+  - id: retry_rebate_settlement_calendar
+    name: 重置日历行
+    type: state_transition
+    action_ref: rebate_settlement_calendar:retry
+    state_field: status
+    from_states: [error]
+    to_state: open
+    triggers: [before_update]
+    ui_hints:
+      label: 重试
+      icon: refresh
+
+indexes:
+  - fields: [contract_id, seq]
+    unique: true
+    name: uidx_rebate_calendar_contract_seq
+  - fields: [status, execution_date]
+    name: idx_rebate_calendar_status_exec
+  - fields: [settlement_id]
+    name: idx_rebate_calendar_settlement
+
+relations:
+  - id: rebate_calendar_to_contract
+    name: 合同
+    type: reference
+    target: rebate_contract
+    source_field: contract_id
+    target_field: id
+    cardinality: N:1
+    description: 日历行属于合同（composition 由合同侧声明）
+  - id: rebate_calendar_to_settlement
+    name: 结算单
+    type: reference
+    target: rebate_settlement
+    source_field: settlement_id
+    target_field: id
+    cardinality: N:1
+    description: 结果回填索引；发起方向以 rebate_settlement.calendar_id 为唯一真源
+
+ui_view_config:
+  list:
+    title: 返利结算日历
+    description: 结算节奏与执行状态
+    columns:
+      - {field: contract_id, width: 160}
+      - {field: seq, width: 80, sortable: true}
+      - {field: settlement_type, width: 120, filterable: true, filter_type: select}
+      - {field: period_from, width: 120, format: date}
+      - {field: period_to, width: 120, format: date}
+      - {field: execution_date, width: 130, format: date, sortable: true}
+      - {field: status, width: 110, filterable: true, filter_type: select}
+      - {field: settlement_id, width: 160}
+    defaultSort:
+      field: execution_date
+      order: asc
+  form:
+    title: 返利结算日历行
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [contract_id, seq]
+          - fields: [settlement_type, status]
+      - title: 区间与执行
+        columns:
+          - fields: [period_from, period_to]
+          - fields: [execution_date, settlement_id]
+      - title: 差额引用
+        columns:
+          - fields: [reference_date_type, reference_date]
+          - fields: [remark]

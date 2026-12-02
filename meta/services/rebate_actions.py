@@ -1,0 +1,139 @@
+# -*- coding: utf-8 -*-
+"""
+返利域动作 handler
+==================
+
+对应 `meta/schemas/rebate_contract.yaml` / `rebate_accrual.yaml` /
+`rebate_settlement.yaml` 的 `action_runtime` 声明。合同动作（审批/放行/锁版/
+关闭/取消/追溯）已在 W1 接入 `RebateContractService`；应计与结算动作按执行方案
+W2-W3 逐步填充，当前返回「未实现」信封。
+
+处理器约定：`(params, context) -> {'success', 'data', 'message'}`。
+"""
+from typing import Any, Dict
+
+from meta.core.action_kernel import inject_user_context
+from meta.services.rebate_contract_service import (
+    RebateContractError,
+    RebateContractService,
+)
+
+
+def _pending(label: str) -> Dict[str, Any]:
+    return {
+        'success': False,
+        'data': None,
+        'message': '{0} 尚未实现（W0 元数据骨架）'.format(label),
+    }
+
+
+def _ok(data: Any, message: str) -> Dict[str, Any]:
+    return {'success': True, 'data': data, 'message': message}
+
+
+def _fail(message: str, code: str) -> Dict[str, Any]:
+    return {'success': False, 'data': None, 'message': message, 'code': code}
+
+
+def _service() -> RebateContractService:
+    return RebateContractService()
+
+
+def _contract_id(params: Dict[str, Any]) -> Any:
+    return params.get('contract_id') or params.get('id')
+
+
+def _transition(params: Dict[str, Any], action: str, label: str) -> Dict[str, Any]:
+    inject_user_context()
+    contract_id = _contract_id(params)
+    if contract_id in (None, ''):
+        return _fail('缺少 contract_id', 'INVALID_ARGUMENT')
+    try:
+        contract = _service().transition(contract_id, action)
+    except RebateContractError as error:
+        return _fail(str(error), error.code)
+    return _ok(contract, '{0}成功：{1}'.format(label, contract.get('status')))
+
+
+# ---- rebate_contract：合同状态机 ----
+
+def contract_approve_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    return _transition(params, 'approve', '合同批准')
+
+
+def contract_release_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    return _transition(params, 'release', '合同发布')
+
+
+def contract_lock_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    return _transition(params, 'lock', '合同锁定')
+
+
+def contract_unlock_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    return _transition(params, 'unlock', '合同解锁')
+
+
+def contract_close_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    return _transition(params, 'close', '合同关闭')
+
+
+def contract_cancel_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    return _transition(params, 'cancel', '合同取消')
+
+
+def contract_backdate_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    """受控追溯：仅未结算期间可重算（RB-07）。"""
+    inject_user_context()
+    contract_id = _contract_id(params)
+    if contract_id in (None, ''):
+        return _fail('缺少 contract_id', 'INVALID_ARGUMENT')
+    try:
+        result = _service().backdate(
+            contract_id,
+            params.get('from_date'),
+            params.get('to_date'),
+            params.get('reason'))
+    except RebateContractError as error:
+        return _fail(str(error), error.code)
+    return _ok(result, '追溯区间已受理：{0} ~ {1}'.format(
+        result.get('from_date'), result.get('to_date')))
+
+
+# ---- rebate_accrual：应计台账 ----
+
+def accrual_post_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    return _pending('应计过账')
+
+
+def accrual_reverse_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    return _pending('应计冲回')
+
+
+def accrual_cancel_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    return _pending('应计取消')
+
+
+# ---- rebate_settlement：结算单 ----
+
+def settlement_calculate_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    return _pending('结算计算')
+
+
+def settlement_approve_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    return _pending('结算审批')
+
+
+def settlement_post_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    return _pending('结算过账')
+
+
+def settlement_reverse_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    return _pending('结算冲回')
+
+
+def settlement_close_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    return _pending('结算关闭')
+
+
+def settlement_cancel_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    return _pending('结算取消')

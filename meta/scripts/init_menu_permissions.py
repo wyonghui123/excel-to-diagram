@@ -50,6 +50,13 @@ MIGRATION_OWNED_MENUS = (
     # [v415 2026-11-30] 设备集成层 P2（object_list）
     'automation-task',
     'device-signal-mapping',
+    # [v432 2026-12-02] 返利域 W0（父菜单 + 五个 object_list 入口）
+    'rebate',
+    'rebate-contracts',
+    'rebate-calendars',
+    'rebate-accruals',
+    'rebate-settlements',
+    'rebate-settlement-runs',
 )
 
 

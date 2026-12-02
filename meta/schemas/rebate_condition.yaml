@@ -1,0 +1,317 @@
+id: rebate_condition
+name: Rebate Condition
+table_name: rebate_condition
+description: 返利条件：合同下的结算/应计条件，复用 rate_type 与 rate_record（含 scale[]），不重复声明计算类型与阶梯算法。
+display_name_field: id
+object_type: entity
+
+bo_category: master_data
+semantics:
+  category: core_entity
+  meaning: 返利条件
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: contract_id
+    name: 合同
+    type: integer
+    db_column: contract_id
+    required: true
+    description: 所属返利合同
+    semantics:
+      meaning: 所属合同
+      display:
+        type: association
+        target_type: rebate_contract
+        display_field: code
+      filterable: true
+      filter_type: relation
+      filter_label: 合同
+      filter_scope: local
+    ui:
+      widget: select
+      relation: rebate_contract
+
+  - id: role
+    name: 条件角色
+    type: string
+    db_column: role
+    required: true
+    max_length: 16
+    description: 条件角色（settlement 结算 / accrual 应计）
+    enum_values:
+      - {value: settlement, label: 结算条件}
+      - {value: accrual, label: 应计条件}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_condition_role}
+    semantics:
+      meaning: 条件角色
+      filterable: true
+      filter_type: select
+      filter_label: 条件角色
+    ui:
+      widget: select
+
+  - id: rate_type_id
+    name: 费率类型
+    type: integer
+    db_column: rate_type_id
+    required: true
+    description: 复用费率类型（计算类型唯一真源）
+    semantics:
+      meaning: 费率类型
+      display:
+        type: association
+        target_type: rate_type
+        display_field: name
+    ui:
+      widget: select
+      relation: rate_type
+
+  - id: rate_record_id
+    name: 费率记录
+    type: integer
+    db_column: rate_record_id
+    required: true
+    description: 复用费率记录（含 scale[] 阶梯）
+    semantics:
+      meaning: 费率记录
+      display:
+        type: association
+        target_type: rate_record
+        display_field: name
+    ui:
+      widget: select
+      relation: rate_record
+
+  - id: estimate_rate
+    name: 估算率
+    type: decimal
+    db_column: estimate_rate
+    nullable: true
+    description: 应计估算率（应计条件使用）
+    semantics:
+      meaning: 应计估算率
+      data_category: number
+    ui:
+      widget: number
+
+  - id: estimate_type
+    name: 估算类型
+    type: string
+    db_column: estimate_type
+    nullable: true
+    max_length: 16
+    description: 应计估算类型（percent / amount / none）
+    enum_values:
+      - {value: percent, label: 比例}
+      - {value: amount, label: 金额}
+      - {value: none, label: 不估算}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_estimate_type}
+    semantics:
+      meaning: 应计估算类型
+    ui:
+      widget: select
+
+  - id: is_tax_inclusive
+    name: 含税口径
+    type: boolean
+    db_column: tax_inclusive
+    required: true
+    default: false
+    description: 返利金额是否含税；首期仅支持 false（TBD-9）
+    semantics:
+      meaning: 含税口径
+    ui:
+      widget: switch
+
+  - id: valid_from
+    name: 生效日期
+    type: date
+    db_column: valid_from
+    nullable: true
+    description: 条件有效期起；为空继承合同
+    semantics:
+      meaning: 条件生效日期
+    ui:
+      widget: date
+
+  - id: valid_to
+    name: 失效日期
+    type: date
+    db_column: valid_to
+    nullable: true
+    description: 条件有效期止；为空继承合同
+    semantics:
+      meaning: 条件失效日期
+    ui:
+      widget: date
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: active
+    description: 状态（active / inactive）
+    enum_values:
+      - {value: active, label: 启用}
+      - {value: inactive, label: 停用}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_active_status}
+    semantics:
+      meaning: 条件状态
+      filterable: true
+      filter_type: select
+      filter_label: 状态
+    ui:
+      widget: select
+      readonly: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+  - id: created_by
+    name: 创建人
+    type: string
+    db_column: created_by
+    nullable: true
+    max_length: 64
+    description: 创建人
+    semantics:
+      meaning: 创建人
+      audit_field: true
+    ui:
+      widget: input
+      hidden_in_form: true
+      readonly: true
+
+  - id: updated_by
+    name: 更新人
+    type: string
+    db_column: updated_by
+    nullable: true
+    max_length: 64
+    description: 更新人
+    semantics:
+      meaning: 更新人
+      audit_field: true
+    ui:
+      widget: input
+      hidden_in_form: true
+      readonly: true
+
+indexes:
+  - fields: [contract_id, role]
+    name: idx_rebate_condition_contract_role
+  - fields: [rate_record_id]
+    name: idx_rebate_condition_rate_record
+  - fields: [status]
+    name: idx_rebate_condition_status
+
+relations:
+  - id: rebate_condition_to_contract
+    name: 合同
+    type: reference
+    target: rebate_contract
+    source_field: contract_id
+    target_field: id
+    cardinality: N:1
+    description: 条件属于合同（composition 由合同侧声明）
+  - id: rebate_condition_to_rate_type
+    name: 费率类型
+    type: reference
+    target: rate_type
+    source_field: rate_type_id
+    target_field: id
+    cardinality: N:1
+    description: 复用费率类型
+  - id: rebate_condition_to_rate_record
+    name: 费率记录
+    type: reference
+    target: rate_record
+    source_field: rate_record_id
+    target_field: id
+    cardinality: N:1
+    description: 复用费率记录（阶梯）
+
+ui_view_config:
+  list:
+    title: 返利条件
+    description: 合同下的结算/应计条件
+    columns:
+      - {field: contract_id, width: 160}
+      - {field: role, width: 110, filterable: true, filter_type: select}
+      - {field: rate_type_id, width: 140}
+      - {field: rate_record_id, width: 160}
+      - {field: estimate_rate, width: 110}
+      - {field: is_tax_inclusive, width: 100}
+      - {field: status, width: 100, filterable: true, filter_type: select}
+  form:
+    title: 返利条件
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [contract_id, role]
+          - fields: [rate_type_id, rate_record_id]
+      - title: 应计估算
+        columns:
+          - fields: [estimate_rate, estimate_type]
+          - fields: [is_tax_inclusive, status]
+      - title: 有效期
+        columns:
+          - fields: [valid_from, valid_to]

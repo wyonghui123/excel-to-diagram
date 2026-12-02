@@ -1,0 +1,462 @@
+id: rebate_contract_type
+name: Rebate Contract Type
+table_name: rebate_contract_type
+description: 返利合同类型（配置对象）：承载默认口径、默认算法、兑现方式与审批阈值；仅在创建合同时下沉，运行时不回读。
+display_name_field: name
+object_type: entity
+
+# 元数据分类：configuration / business_config（与 bo_category 配对）
+bo_category: configuration
+bo_sub_category: customizing
+semantics:
+  category: business_config
+  sub_category: customizing
+  meaning: 返利合同类型配置
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 类型编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 32
+    description: 类型编码（唯一）
+    semantics:
+      meaning: 返利类型编码
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: name
+    name: 类型名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 128
+    description: 类型名称
+    semantics:
+      meaning: 返利类型名称
+      searchable: true
+    ui:
+      widget: input
+
+  - id: description
+    name: 说明
+    type: text
+    db_column: description
+    nullable: true
+    description: 类型说明
+    semantics:
+      meaning: 类型说明
+    ui:
+      widget: textarea
+
+  - id: direction
+    name: 返利方向
+    type: string
+    db_column: direction
+    required: true
+    max_length: 16
+    description: 返利方向（customer / supplier）
+    enum_values:
+      - {value: customer, label: 客户返利}
+      - {value: supplier, label: 供应商返利}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_direction}
+    semantics:
+      meaning: 返利方向
+      filterable: true
+      filter_type: select
+      filter_label: 返利方向
+    ui:
+      widget: select
+
+  - id: default_settlement_basis
+    name: 默认结算口径
+    type: string
+    db_column: default_settlement_basis
+    required: true
+    max_length: 24
+    description: 默认结算业务量口径（invoice_date / actual_ship_date / order_date / requested_ship_date）
+    enum_values:
+      - {value: invoice_date, label: 开票日期}
+      - {value: actual_ship_date, label: 实际发货日期}
+      - {value: order_date, label: 订单日期}
+      - {value: requested_ship_date, label: 请求发货日期}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_settlement_basis}
+    semantics:
+      meaning: 默认结算口径
+    ui:
+      widget: select
+
+  - id: default_accrual_basis
+    name: 默认应计口径
+    type: string
+    db_column: default_accrual_basis
+    required: true
+    max_length: 24
+    description: 默认应计业务量口径（invoice_date / receipt_date / actual_ship_date / order_date）
+    enum_values:
+      - {value: invoice_date, label: 开票日期}
+      - {value: receipt_date, label: 收货日期}
+      - {value: actual_ship_date, label: 实际发货日期}
+      - {value: order_date, label: 订单日期}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_accrual_basis}
+    semantics:
+      meaning: 默认应计口径
+    ui:
+      widget: select
+
+  - id: default_accrual_frequency
+    name: 默认应计频率
+    type: string
+    db_column: default_accrual_frequency
+    required: true
+    max_length: 16
+    description: 默认应计频率（day / week / month / quarter / year）
+    enum_values:
+      - {value: day, label: 按日}
+      - {value: week, label: 按周}
+      - {value: month, label: 按月}
+      - {value: quarter, label: 按季}
+      - {value: year, label: 按年}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_accrual_frequency}
+    semantics:
+      meaning: 默认应计频率
+    ui:
+      widget: select
+
+  - id: default_tier_mode
+    name: 默认阶梯算法
+    type: string
+    db_column: default_tier_mode
+    required: true
+    max_length: 16
+    description: 默认阶梯算法（whole_band 整档 / progressive 分段累进）
+    enum_values:
+      - {value: whole_band, label: 整档命中}
+      - {value: progressive, label: 分段累进}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_tier_mode}
+    semantics:
+      meaning: 默认阶梯算法
+    ui:
+      widget: select
+
+  - id: default_partial_mode
+    name: 默认部分结算模式
+    type: string
+    db_column: default_partial_mode
+    required: true
+    max_length: 16
+    description: 默认部分结算模式（cumulative 累计式 / separate 单独式）
+    enum_values:
+      - {value: cumulative, label: 累计式}
+      - {value: separate, label: 单独式}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_partial_mode}
+    semantics:
+      meaning: 默认部分结算模式
+    ui:
+      widget: select
+
+  - id: default_settlement_method
+    name: 默认兑现方式
+    type: string
+    db_column: default_settlement_method
+    required: true
+    max_length: 16
+    description: 默认兑现方式（首期仅 credit_note）
+    enum_values:
+      - {value: credit_note, label: 贷项通知单}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_settlement_method}
+    semantics:
+      meaning: 默认兑现方式
+    ui:
+      widget: select
+
+  - id: default_rounding_mode
+    name: 默认取整模式
+    type: string
+    db_column: default_rounding_mode
+    required: true
+    max_length: 16
+    description: 默认取整模式（half_up / half_even / down）
+    enum_values:
+      - {value: half_up, label: 四舍五入}
+      - {value: half_even, label: 银行家舍入}
+      - {value: down, label: 向下取整}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_rounding_mode}
+    semantics:
+      meaning: 默认取整模式
+    ui:
+      widget: select
+
+  - id: default_rounding_scale
+    name: 默认取整位数
+    type: integer
+    db_column: default_rounding_scale
+    required: true
+    default: 2
+    description: 默认金额取整小数位
+    semantics:
+      meaning: 默认取整位数
+      data_category: number
+    ui:
+      widget: number
+
+  - id: is_allow_negative_rebate
+    name: 允许负数返利
+    type: boolean
+    db_column: allow_negative_rebate
+    required: true
+    default: true
+    description: 退货/贷项是否默认负数冲减业务量（TBD-3）
+    semantics:
+      meaning: 允许负数返利
+    ui:
+      widget: switch
+
+  - id: is_allow_clawback
+    name: 允许 clawback
+    type: boolean
+    db_column: allow_clawback
+    required: true
+    default: false
+    description: 差额为负时是否允许生成借项（TBD-8）
+    semantics:
+      meaning: 允许负向结算
+    ui:
+      widget: switch
+
+  - id: is_approval_required
+    name: 需要审批
+    type: boolean
+    db_column: approval_required
+    required: true
+    default: false
+    description: 结算过账前是否需要审批（TBD-5）
+    semantics:
+      meaning: 需要审批
+    ui:
+      widget: switch
+
+  - id: approval_threshold
+    name: 审批阈值
+    type: decimal
+    db_column: approval_threshold
+    nullable: true
+    description: 单级审批金额阈值；为空表示不按金额设阈值
+    semantics:
+      meaning: 审批金额阈值
+      data_category: amount
+    ui:
+      widget: number
+
+  - id: number_sequence_id
+    name: 编号序列
+    type: integer
+    db_column: number_sequence_id
+    nullable: true
+    description: 合同编号序列（number_sequences.id，供取号门面解析）
+    semantics:
+      meaning: 合同编号序列
+    ui:
+      widget: select
+
+  - id: calendar_template
+    name: 结算日历模板
+    type: json
+    db_column: calendar_template
+    nullable: true
+    description: 生成结算日历行的模板（仅生成器，生成后不回读）
+    semantics:
+      meaning: 结算日历模板
+    ui:
+      widget: textarea
+      hidden_in_list: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: draft
+    description: 类型状态（draft / active / inactive）
+    enum_values:
+      - {value: draft, label: 草稿}
+      - {value: active, label: 启用}
+      - {value: inactive, label: 停用}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_contract_type_status}
+    semantics:
+      meaning: 类型状态
+      filterable: true
+      filter_type: select
+      filter_label: 状态
+    ui:
+      widget: select
+      readonly: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+  - id: created_by
+    name: 创建人
+    type: string
+    db_column: created_by
+    nullable: true
+    max_length: 64
+    description: 创建人
+    semantics:
+      meaning: 创建人
+      audit_field: true
+    ui:
+      widget: input
+      hidden_in_form: true
+      readonly: true
+
+  - id: updated_by
+    name: 更新人
+    type: string
+    db_column: updated_by
+    nullable: true
+    max_length: 64
+    description: 更新人
+    semantics:
+      meaning: 更新人
+      audit_field: true
+    ui:
+      widget: input
+      hidden_in_form: true
+      readonly: true
+
+states:
+  - code: draft
+    label: 草稿
+    category: initial
+    seq: 1
+  - code: active
+    label: 启用
+    seq: 2
+  - code: inactive
+    label: 停用
+    category: terminal
+    seq: 3
+
+transitions:
+  - action: activate
+    from: [draft, inactive]
+    to: active
+    permission: "rebate_contract_type:activate"
+  - action: deactivate
+    from: [active]
+    to: inactive
+    permission: "rebate_contract_type:deactivate"
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: uidx_rebate_contract_type_code
+  - fields: [direction]
+    name: idx_rebate_contract_type_direction
+  - fields: [status]
+    name: idx_rebate_contract_type_status
+
+ui_view_config:
+  list:
+    title: 返利合同类型
+    description: 返利类型配置；默认值仅创建时下沉
+    columns:
+      - {field: code, width: 140, sortable: true}
+      - {field: name, width: 200, sortable: true}
+      - {field: direction, width: 120, filterable: true, filter_type: select}
+      - {field: default_settlement_basis, width: 140}
+      - {field: default_accrual_frequency, width: 120}
+      - {field: default_tier_mode, width: 120}
+      - {field: status, width: 100, filterable: true, filter_type: select}
+    defaultSort:
+      field: code
+      order: asc
+  form:
+    title: 返利合同类型
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [direction, status]
+          - fields: [description]
+      - title: 默认口径
+        columns:
+          - fields: [default_settlement_basis, default_accrual_basis]
+          - fields: [default_accrual_frequency, default_tier_mode]
+          - fields: [default_partial_mode, default_settlement_method]
+      - title: 取整与负数
+        columns:
+          - fields: [default_rounding_mode, default_rounding_scale]
+          - fields: [is_allow_negative_rebate, is_allow_clawback]
+      - title: 审批与编号
+        columns:
+          - fields: [is_approval_required, approval_threshold]
+          - fields: [number_sequence_id, calendar_template]

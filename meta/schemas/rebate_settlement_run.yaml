@@ -1,0 +1,441 @@
+id: rebate_settlement_run
+name: Rebate Settlement Run
+table_name: rebate_settlement_run
+description: 返利结算运行（过程对象）：按 execution_date 挑日历行、检查或正式运行、失败重试；异步执行由 action_runtime 声明。
+display_name_field: run_no
+object_type: entity
+
+bo_category: transactional
+bo_sub_category: process_instance
+semantics:
+  category: business_object
+  sub_category: process_instance
+  meaning: 返利结算运行
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: run_no
+    name: 运行编号
+    type: string
+    db_column: run_no
+    required: true
+    unique: true
+    max_length: 64
+    description: 运行编号（服务侧生成）
+    semantics:
+      meaning: 结算运行编号
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: execution_date
+    name: 执行日期
+    type: date
+    db_column: execution_date
+    required: true
+    description: 挑单日期（匹配日历行 execution_date）
+    semantics:
+      meaning: 执行日期
+      filterable: true
+      filter_type: date
+      filter_label: 执行日期
+    ui:
+      widget: date
+
+  - id: contract_id
+    name: 合同
+    type: integer
+    db_column: contract_id
+    nullable: true
+    description: 定点运行时的合同；为空表示按执行日期批量挑单
+    semantics:
+      meaning: 运行合同范围
+      display:
+        type: association
+        target_type: rebate_contract
+        display_field: code
+    ui:
+      widget: select
+      relation: rebate_contract
+
+  - id: settlement_type
+    name: 结算类型
+    type: string
+    db_column: settlement_type
+    nullable: true
+    max_length: 16
+    description: 运行限定的结算类型（partial / final / delta）
+    enum_values:
+      - {value: partial, label: 部分结算}
+      - {value: final, label: 最终结算}
+      - {value: delta, label: 差额结算}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_settlement_type}
+    semantics:
+      meaning: 运行结算类型
+    ui:
+      widget: select
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: created
+    description: 运行状态（created / posted / failed）
+    enum_values:
+      - {value: created, label: 已创建}
+      - {value: posted, label: 已完成}
+      - {value: failed, label: 失败}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_run_status}
+    semantics:
+      meaning: 运行状态
+      filterable: true
+      filter_type: select
+      filter_label: 状态
+    ui:
+      widget: select
+      readonly: true
+
+  - id: total_count
+    name: 总行数
+    type: integer
+    db_column: total_count
+    nullable: true
+    description: 挑中的日历行总数
+    semantics:
+      meaning: 总行数
+      data_category: number
+    ui:
+      widget: number
+      readonly: true
+
+  - id: success_count
+    name: 成功行数
+    type: integer
+    db_column: success_count
+    nullable: true
+    description: 成功生成结算单的行数
+    semantics:
+      meaning: 成功行数
+      data_category: number
+    ui:
+      widget: number
+      readonly: true
+
+  - id: skipped_count
+    name: 跳过行数
+    type: integer
+    db_column: skipped_count
+    nullable: true
+    description: 跳过行数
+    semantics:
+      meaning: 跳过行数
+      data_category: number
+    ui:
+      widget: number
+      readonly: true
+
+  - id: error_count
+    name: 失败行数
+    type: integer
+    db_column: error_count
+    nullable: true
+    description: 失败行数
+    semantics:
+      meaning: 失败行数
+      data_category: number
+    ui:
+      widget: number
+      readonly: true
+
+  - id: result_json
+    name: 运行结果
+    type: json
+    db_column: result_json
+    nullable: true
+    description: 逐行结果与错误信息
+    semantics:
+      meaning: 运行结果明细
+    ui:
+      widget: textarea
+      readonly: true
+      hidden_in_list: true
+
+  - id: attempt
+    name: 尝试次数
+    type: integer
+    db_column: attempt
+    required: true
+    default: 1
+    description: 运行尝试次数
+    semantics:
+      meaning: 尝试次数
+      data_category: number
+    ui:
+      widget: number
+      readonly: true
+
+  - id: started_at
+    name: 开始时间
+    type: datetime
+    db_column: started_at
+    nullable: true
+    description: 开始时间
+    semantics:
+      meaning: 开始时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: finished_at
+    name: 结束时间
+    type: datetime
+    db_column: finished_at
+    nullable: true
+    description: 结束时间
+    semantics:
+      meaning: 结束时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      hidden_in_list: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+  - id: created_by
+    name: 创建人
+    type: string
+    db_column: created_by
+    nullable: true
+    max_length: 64
+    description: 创建人
+    semantics:
+      meaning: 创建人
+      audit_field: true
+    ui:
+      widget: input
+      hidden_in_form: true
+      readonly: true
+
+  - id: updated_by
+    name: 更新人
+    type: string
+    db_column: updated_by
+    nullable: true
+    max_length: 64
+    description: 更新人
+    semantics:
+      meaning: 更新人
+      audit_field: true
+    ui:
+      widget: input
+      hidden_in_form: true
+      readonly: true
+
+states:
+  - code: created
+    label: 已创建
+    category: initial
+    seq: 1
+  - code: posted
+    label: 已完成
+    category: terminal
+    seq: 2
+  - code: failed
+    label: 失败
+    seq: 3
+
+transitions:
+  - action: post
+    from: [created]
+    to: posted
+    permission: "rebate_settlement_run:post"
+  - action: fail
+    from: [created]
+    to: failed
+    permission: "rebate_settlement_run:fail"
+  - action: retry
+    from: [failed]
+    to: created
+    permission: "rebate_settlement_run:retry"
+
+rules:
+  - id: post_rebate_settlement_run
+    name: 完成结算运行
+    type: state_transition
+    action_ref: rebate_settlement_run:post
+    state_field: status
+    from_states: [created]
+    to_state: posted
+    triggers: [before_update]
+    ui_hints:
+      label: 完成运行
+      icon: check
+  - id: fail_rebate_settlement_run
+    name: 标记运行失败
+    type: state_transition
+    action_ref: rebate_settlement_run:fail
+    state_field: status
+    from_states: [created]
+    to_state: failed
+    triggers: [before_update]
+    ui_hints:
+      label: 标记失败
+      icon: warning
+  - id: retry_rebate_settlement_run
+    name: 重试结算运行
+    type: state_transition
+    action_ref: rebate_settlement_run:retry
+    state_field: status
+    from_states: [failed]
+    to_state: created
+    triggers: [before_update]
+    ui_hints:
+      label: 重试
+      icon: refresh
+
+indexes:
+  - fields: [run_no]
+    unique: true
+    name: uidx_rebate_settlement_run_no
+  - fields: [execution_date, status]
+    name: idx_rebate_settlement_run_exec_status
+  - fields: [contract_id]
+    name: idx_rebate_settlement_run_contract
+
+relations:
+  - id: rebate_run_to_contract
+    name: 合同
+    type: reference
+    target: rebate_contract
+    source_field: contract_id
+    target_field: id
+    cardinality: N:1
+    description: 定点运行的合同（可空）
+
+action_runtime:
+  - action_ref: rebate_settlement_run.check
+    handler: meta.services.rebate_settlement_run_service:check_handler
+    description: "检查运行：只读挑单与试算，不写业务表"
+    permission: rebate_settlement_run:check
+    governance: audit_scope
+    idempotent: true
+    async_supported: true
+  - action_ref: rebate_settlement_run.post
+    handler: meta.services.rebate_settlement_run_service:post_handler
+    description: "正式运行：挑单、加锁、生成结算单（created → posted）"
+    permission: rebate_settlement_run:post
+    governance: audit
+    idempotent: true
+    async_supported: true
+  - action_ref: rebate_settlement_run.retry
+    handler: meta.services.rebate_settlement_run_service:retry_handler
+    description: "重试失败运行（failed → created）"
+    permission: rebate_settlement_run:retry
+    governance: audit
+    idempotent: true
+    async_supported: true
+
+ui_view_config:
+  list:
+    title: 返利结算运行
+    description: 结算批处理运行记录
+    columns:
+      - {field: run_no, width: 180, sortable: true}
+      - {field: execution_date, width: 130, format: date, sortable: true}
+      - {field: contract_id, width: 160}
+      - {field: settlement_type, width: 120}
+      - {field: status, width: 110, filterable: true, filter_type: select}
+      - {field: total_count, width: 90}
+      - {field: success_count, width: 100}
+      - {field: error_count, width: 90}
+      - {field: attempt, width: 80}
+    defaultSort:
+      field: execution_date
+      order: desc
+  form:
+    title: 返利结算运行
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [run_no, execution_date]
+          - fields: [contract_id, settlement_type]
+          - fields: [status, attempt]
+      - title: 结果统计
+        columns:
+          - fields: [total_count, success_count]
+          - fields: [skipped_count, error_count]
+          - fields: [started_at, finished_at]
+      - title: 明细
+        columns:
+          - fields: [result_json]
+          - fields: [remark]

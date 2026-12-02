@@ -1,0 +1,835 @@
+id: rebate_contract
+name: Rebate Contract
+table_name: rebate_contract
+description: 返利合同（计划对象 / 主数据）：承载返给谁、按什么量、按什么价、何时结；不挂 doc_flow、不参与单据链。
+display_name_field: name
+object_type: entity
+
+bo_category: master_data
+semantics:
+  category: core_entity
+  meaning: 返利合同（协议）
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+numbering:
+  no_field: code
+  date_field: valid_from
+  type_table: rebate_contract_type
+  type_field: contract_type_id
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 合同编号
+    type: string
+    db_column: code
+    required: true
+    max_length: 64
+    description: 合同编号（按 contract_type.number_sequence_id 生成；同编号可多版本）
+    semantics:
+      meaning: 合同编号
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: contract_type_id
+    name: 合同类型
+    type: integer
+    db_column: contract_type_id
+    required: true
+    description: 返利合同类型（默认值来源）
+    semantics:
+      meaning: 合同类型
+      display:
+        type: association
+        target_type: rebate_contract_type
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 合同类型
+      filter_scope: local
+    ui:
+      widget: select
+      relation: rebate_contract_type
+
+  - id: direction
+    name: 返利方向
+    type: string
+    db_column: direction
+    required: true
+    max_length: 16
+    description: 返利方向（customer / supplier）
+    enum_values:
+      - {value: customer, label: 客户返利}
+      - {value: supplier, label: 供应商返利}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_direction}
+    semantics:
+      meaning: 返利方向
+      filterable: true
+      filter_type: select
+      filter_label: 返利方向
+    ui:
+      widget: select
+
+  - id: name
+    name: 合同名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 200
+    description: 合同名称
+    semantics:
+      meaning: 合同名称
+      searchable: true
+    ui:
+      widget: input
+
+  - id: partner_id
+    name: 往来单位
+    type: integer
+    db_column: partner_id
+    required: true
+    description: 客户/供应商 id（类型由 direction 推导，不落 partner_type）
+    semantics:
+      meaning: 返利往来单位
+      display:
+        type: association
+        target_type: customer_account
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 往来单位
+      filter_scope: local
+    ui:
+      widget: select
+      relation: customer_account
+
+  - id: currency
+    name: 合同币种
+    type: string
+    db_column: currency
+    required: true
+    max_length: 8
+    description: 合同币种（结算与贷项以此为准）
+    semantics:
+      meaning: 合同币种
+      filterable: true
+      filter_type: text
+      filter_label: 币种
+    ui:
+      widget: input
+
+  - id: valid_from
+    name: 生效日期
+    type: date
+    db_column: valid_from
+    required: true
+    description: 合同有效期起
+    semantics:
+      meaning: 生效日期
+      filterable: true
+      filter_type: date
+      filter_label: 生效日期
+    ui:
+      widget: date
+
+  - id: valid_to
+    name: 失效日期
+    type: date
+    db_column: valid_to
+    required: true
+    description: 合同有效期止
+    semantics:
+      meaning: 失效日期
+      filterable: true
+      filter_type: date
+      filter_label: 失效日期
+    ui:
+      widget: date
+
+  - id: settlement_basis
+    name: 结算口径
+    type: string
+    db_column: settlement_basis
+    required: true
+    max_length: 24
+    description: 结算业务量口径（invoice_date / actual_ship_date / order_date / requested_ship_date）
+    enum_values:
+      - {value: invoice_date, label: 开票日期}
+      - {value: actual_ship_date, label: 实际发货日期}
+      - {value: order_date, label: 订单日期}
+      - {value: requested_ship_date, label: 请求发货日期}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_settlement_basis}
+    semantics:
+      meaning: 结算口径
+    ui:
+      widget: select
+
+  - id: accrual_basis
+    name: 应计口径
+    type: string
+    db_column: accrual_basis
+    required: true
+    max_length: 24
+    description: 应计业务量口径（销售侧默认 receipt_date）
+    enum_values:
+      - {value: invoice_date, label: 开票日期}
+      - {value: receipt_date, label: 收货日期}
+      - {value: actual_ship_date, label: 实际发货日期}
+      - {value: order_date, label: 订单日期}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_accrual_basis}
+    semantics:
+      meaning: 应计口径
+    ui:
+      widget: select
+
+  - id: accrual_frequency
+    name: 应计频率
+    type: string
+    db_column: accrual_frequency
+    required: true
+    max_length: 16
+    description: 应计频率，与结算日历解耦（TBD-11）
+    enum_values:
+      - {value: day, label: 按日}
+      - {value: week, label: 按周}
+      - {value: month, label: 按月}
+      - {value: quarter, label: 按季}
+      - {value: year, label: 按年}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_accrual_frequency}
+    semantics:
+      meaning: 应计频率
+      filterable: true
+      filter_type: select
+      filter_label: 应计频率
+    ui:
+      widget: select
+
+  - id: tier_mode
+    name: 阶梯算法
+    type: string
+    db_column: tier_mode
+    required: true
+    max_length: 16
+    description: 阶梯算法（整档 / 分段累进），唯一真源
+    enum_values:
+      - {value: whole_band, label: 整档命中}
+      - {value: progressive, label: 分段累进}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_tier_mode}
+    semantics:
+      meaning: 阶梯算法
+    ui:
+      widget: select
+
+  - id: achievement_mode
+    name: 达成方式
+    type: string
+    db_column: achievement_mode
+    required: true
+    max_length: 16
+    description: 达成方式（retrospective 全期追溯重置 / incremental 增量累加）
+    enum_values:
+      - {value: retrospective, label: 全期追溯}
+      - {value: incremental, label: 增量累加}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_achievement_mode}
+    semantics:
+      meaning: 达成方式
+    ui:
+      widget: select
+
+  - id: partial_mode
+    name: 部分结算模式
+    type: string
+    db_column: partial_mode
+    required: true
+    max_length: 16
+    description: 部分结算模式（cumulative 累计式 / separate 单独式）
+    enum_values:
+      - {value: cumulative, label: 累计式}
+      - {value: separate, label: 单独式}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_partial_mode}
+    semantics:
+      meaning: 部分结算模式
+    ui:
+      widget: select
+
+  - id: settlement_method
+    name: 兑现方式
+    type: string
+    db_column: settlement_method
+    required: true
+    max_length: 16
+    description: 兑现方式（首期仅 credit_note）
+    enum_values:
+      - {value: credit_note, label: 贷项通知单}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_settlement_method}
+    semantics:
+      meaning: 兑现方式
+    ui:
+      widget: select
+
+  - id: rounding_mode
+    name: 取整模式
+    type: string
+    db_column: rounding_mode
+    required: true
+    max_length: 16
+    description: 金额取整模式（复用 meta/core/rounding.py）
+    enum_values:
+      - {value: half_up, label: 四舍五入}
+      - {value: half_even, label: 银行家舍入}
+      - {value: down, label: 向下取整}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_rounding_mode}
+    semantics:
+      meaning: 取整模式
+    ui:
+      widget: select
+
+  - id: rounding_scale
+    name: 取整位数
+    type: integer
+    db_column: rounding_scale
+    required: true
+    default: 2
+    description: 金额取整小数位
+    semantics:
+      meaning: 取整位数
+      data_category: number
+    ui:
+      widget: number
+
+  - id: is_approval_required
+    name: 需要审批
+    type: boolean
+    db_column: approval_required
+    required: true
+    default: false
+    description: 结算过账前是否需要审批（创建时从类型下沉）
+    semantics:
+      meaning: 需要审批
+    ui:
+      widget: switch
+
+  - id: is_tax_inclusive
+    name: 含税口径
+    type: boolean
+    db_column: tax_inclusive
+    required: true
+    default: false
+    description: 业务量是否含税（TBD-9，默认不含税净额）
+    semantics:
+      meaning: 含税口径
+    ui:
+      widget: switch
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: draft
+    description: 合同状态（draft / approved / released / locked / closed / expired / cancelled）
+    enum_values:
+      - {value: draft, label: 草稿}
+      - {value: approved, label: 已审批}
+      - {value: released, label: 已发布}
+      - {value: locked, label: 已锁定}
+      - {value: closed, label: 已关闭}
+      - {value: expired, label: 已到期}
+      - {value: cancelled, label: 已取消}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_contract_status}
+    semantics:
+      meaning: 合同状态
+      filterable: true
+      filter_type: select
+      filter_label: 状态
+    ui:
+      widget: select
+      readonly: true
+
+  - id: version
+    name: 版本
+    type: integer
+    db_column: version
+    required: true
+    default: 1
+    description: 合同版本号；变更生成新版本，旧版本只读
+    semantics:
+      meaning: 合同版本
+      data_category: number
+    ui:
+      widget: number
+      readonly: true
+
+  - id: parent_version_id
+    name: 上版本
+    type: integer
+    db_column: parent_version_id
+    nullable: true
+    description: 上一版本合同 id（版本链）
+    semantics:
+      meaning: 上版本引用
+      display:
+        type: association
+        target_type: rebate_contract
+        display_field: code
+    ui:
+      widget: input
+      readonly: true
+
+  - id: approved_at
+    name: 审批时间
+    type: datetime
+    db_column: approved_at
+    nullable: true
+    description: 审批时间（approve 动作写入）
+    semantics:
+      meaning: 审批时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: released_at
+    name: 发布时间
+    type: datetime
+    db_column: released_at
+    nullable: true
+    description: 发布时间（release 动作写入）
+    semantics:
+      meaning: 发布时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: closed_at
+    name: 关闭时间
+    type: datetime
+    db_column: closed_at
+    nullable: true
+    description: 关闭时间（close 动作写入）
+    semantics:
+      meaning: 关闭时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      hidden_in_list: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+  - id: created_by
+    name: 创建人
+    type: string
+    db_column: created_by
+    nullable: true
+    max_length: 64
+    description: 创建人
+    semantics:
+      meaning: 创建人
+      audit_field: true
+    ui:
+      widget: input
+      hidden_in_form: true
+      readonly: true
+
+  - id: updated_by
+    name: 更新人
+    type: string
+    db_column: updated_by
+    nullable: true
+    max_length: 64
+    description: 更新人
+    semantics:
+      meaning: 更新人
+      audit_field: true
+    ui:
+      widget: input
+      hidden_in_form: true
+      readonly: true
+
+field_policies:
+  - id: rebate_contract_released_readonly
+    fields:
+      - contract_type_id
+      - direction
+      - partner_id
+      - currency
+      - valid_from
+      - valid_to
+      - settlement_basis
+      - accrual_basis
+      - accrual_frequency
+      - tier_mode
+      - achievement_mode
+      - partial_mode
+      - settlement_method
+      - rounding_mode
+      - rounding_scale
+      - is_tax_inclusive
+    when: {state: [released, locked, closed, expired, cancelled]}
+    effect: readonly
+  - id: rebate_contract_approved_approval_readonly
+    fields:
+      - is_approval_required
+    when: {state: [approved, released, locked, closed, expired, cancelled]}
+    effect: readonly
+
+states:
+  - code: draft
+    label: 草稿
+    category: initial
+    seq: 1
+  - code: approved
+    label: 已审批
+    seq: 2
+  - code: released
+    label: 已发布
+    seq: 3
+  - code: locked
+    label: 已锁定
+    seq: 4
+  - code: closed
+    label: 已关闭
+    category: terminal
+    seq: 5
+  - code: expired
+    label: 已到期
+    category: terminal
+    seq: 6
+  - code: cancelled
+    label: 已取消
+    category: terminal
+    seq: 7
+
+transitions:
+  - action: approve
+    from: [draft]
+    to: approved
+    permission: "rebate_contract:approve"
+  - action: release
+    from: [approved]
+    to: released
+    permission: "rebate_contract:release"
+  - action: lock
+    from: [released]
+    to: locked
+    permission: "rebate_contract:lock"
+  - action: unlock
+    from: [locked]
+    to: released
+    permission: "rebate_contract:unlock"
+  - action: close
+    from: [released, locked]
+    to: closed
+    permission: "rebate_contract:close"
+  - action: cancel
+    from: [draft, approved]
+    to: cancelled
+    permission: "rebate_contract:cancel"
+  - action: expire
+    from: [released, locked]
+    to: expired
+    permission: "rebate_contract:expire"
+
+rules:
+  - id: approve_rebate_contract
+    name: 审批返利合同
+    type: state_transition
+    action_ref: rebate_contract:approve
+    state_field: status
+    from_states: [draft]
+    to_state: approved
+    triggers: [before_update]
+    ui_hints:
+      label: 审批
+      icon: check
+      confirm_message: "审批后合同条款将锁定，确定审批？"
+  - id: release_rebate_contract
+    name: 发布返利合同
+    type: state_transition
+    action_ref: rebate_contract:release
+    state_field: status
+    from_states: [approved]
+    to_state: released
+    triggers: [before_update]
+    ui_hints:
+      label: 发布
+      icon: check
+  - id: lock_rebate_contract
+    name: 锁定返利合同
+    type: state_transition
+    action_ref: rebate_contract:lock
+    state_field: status
+    from_states: [released]
+    to_state: locked
+    triggers: [before_update]
+    ui_hints:
+      label: 锁定
+      icon: lock
+  - id: unlock_rebate_contract
+    name: 解锁返利合同
+    type: state_transition
+    action_ref: rebate_contract:unlock
+    state_field: status
+    from_states: [locked]
+    to_state: released
+    triggers: [before_update]
+    ui_hints:
+      label: 解锁
+      icon: unlock
+  - id: close_rebate_contract
+    name: 关闭返利合同
+    type: state_transition
+    action_ref: rebate_contract:close
+    state_field: status
+    from_states: [released, locked]
+    to_state: closed
+    triggers: [before_update]
+    ui_hints:
+      label: 关闭
+      icon: close
+      confirm_message: "关闭后合同不可再结算，确定关闭？"
+  - id: cancel_rebate_contract
+    name: 取消返利合同
+    type: state_transition
+    action_ref: rebate_contract:cancel
+    state_field: status
+    from_states: [draft, approved]
+    to_state: cancelled
+    triggers: [before_update]
+    ui_hints:
+      label: 取消
+      icon: close
+
+indexes:
+  - fields: [code, version]
+    unique: true
+    name: uidx_rebate_contract_code_version
+  - fields: [contract_type_id, status]
+    name: idx_rebate_contract_type_status
+  - fields: [partner_id, status]
+    name: idx_rebate_contract_partner_status
+  - fields: [valid_from, valid_to]
+    name: idx_rebate_contract_validity
+  - fields: [parent_version_id]
+    name: idx_rebate_contract_parent_version
+
+relations:
+  - id: rebate_contract_to_type
+    name: 合同类型
+    type: reference
+    target: rebate_contract_type
+    source_field: contract_type_id
+    target_field: id
+    cardinality: N:1
+    description: 返利合同引用类型
+  - id: rebate_contract_to_partner
+    name: 往来单位
+    type: reference
+    target: customer_account
+    source_field: partner_id
+    target_field: id
+    cardinality: N:1
+    description: direction=customer 时为客户账户；供应商侧同构引用（P2）
+  - id: rebate_contract_to_eligibility
+    name: 资格
+    type: composition
+    target: rebate_eligibility
+    source_field: id
+    target_field: contract_id
+    cardinality: 1:N
+    cascade_delete: true
+    ownership: true
+    description: 合同包含多条资格条件
+  - id: rebate_contract_to_condition
+    name: 条件
+    type: composition
+    target: rebate_condition
+    source_field: id
+    target_field: contract_id
+    cardinality: 1:N
+    cascade_delete: true
+    ownership: true
+    description: 合同包含多条返利条件
+  - id: rebate_contract_to_calendar
+    name: 结算日历
+    type: composition
+    target: rebate_settlement_calendar
+    source_field: id
+    target_field: contract_id
+    cardinality: 1:N
+    cascade_delete: true
+    ownership: true
+    description: 合同包含多个结算日历行
+
+action_runtime:
+  - action_ref: rebate_contract.approve
+    handler: meta.services.rebate_actions:contract_approve_handler
+    description: "审批合同（draft → approved）"
+    permission: rebate_contract:approve
+    governance: audit
+    idempotent: true
+  - action_ref: rebate_contract.release
+    handler: meta.services.rebate_actions:contract_release_handler
+    description: "发布合同（approved → released；发布后才可聚合）"
+    permission: rebate_contract:release
+    governance: audit
+    idempotent: true
+  - action_ref: rebate_contract.lock
+    handler: meta.services.rebate_actions:contract_lock_handler
+    description: "锁定合同（released → locked）"
+    permission: rebate_contract:lock
+    governance: audit
+    idempotent: true
+  - action_ref: rebate_contract.unlock
+    handler: meta.services.rebate_actions:contract_unlock_handler
+    description: "解锁合同（locked → released）"
+    permission: rebate_contract:unlock
+    governance: audit
+    idempotent: true
+  - action_ref: rebate_contract.close
+    handler: meta.services.rebate_actions:contract_close_handler
+    description: "关闭合同（released/locked → closed）"
+    permission: rebate_contract:close
+    governance: audit
+    idempotent: true
+  - action_ref: rebate_contract.cancel
+    handler: meta.services.rebate_actions:contract_cancel_handler
+    description: "取消合同（draft/approved → cancelled）"
+    permission: rebate_contract:cancel
+    governance: audit
+    idempotent: true
+  - action_ref: rebate_contract.backdate
+    handler: meta.services.rebate_actions:contract_backdate_handler
+    description: "受控追溯：仅未结算期间可重算（TBD-4）"
+    permission: rebate_contract:backdate
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required: [contract_id, from_date, to_date, reason]
+      properties:
+        contract_id: {type: integer}
+        from_date: {type: string}
+        to_date: {type: string}
+        reason: {type: string}
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    title: 返利合同
+    description: 返利协议（计划对象）；发布后才参与聚合
+    columns:
+      - {field: code, width: 160, sortable: true}
+      - {field: name, width: 220, sortable: true}
+      - {field: contract_type_id, width: 140}
+      - {field: direction, width: 110, filterable: true, filter_type: select}
+      - {field: partner_id, width: 180}
+      - {field: currency, width: 80}
+      - {field: valid_from, width: 120, format: date}
+      - {field: valid_to, width: 120, format: date}
+      - {field: status, width: 110, filterable: true, filter_type: select}
+      - {field: version, width: 80}
+    defaultSort:
+      field: code
+      order: asc
+  form:
+    title: 返利合同
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [contract_type_id, direction]
+          - fields: [partner_id, currency]
+          - fields: [valid_from, valid_to]
+      - title: 口径与算法
+        columns:
+          - fields: [settlement_basis, accrual_basis]
+          - fields: [accrual_frequency, tier_mode]
+          - fields: [achievement_mode, partial_mode]
+          - fields: [settlement_method, is_tax_inclusive]
+      - title: 取整与审批
+        columns:
+          - fields: [rounding_mode, rounding_scale]
+          - fields: [is_approval_required]
+      - title: 状态
+        columns:
+          - fields: [status, version]
+          - fields: [approved_at, released_at]
+          - fields: [parent_version_id, closed_at]
+          - fields: [remark]

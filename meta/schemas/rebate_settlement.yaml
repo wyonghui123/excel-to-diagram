@@ -1,0 +1,789 @@
+id: rebate_settlement
+name: Rebate Settlement
+table_name: rebate_settlement
+description: 返利结算单（单据）：独立成单、独立计算，不产出 pricing_result；过账经 doc_effect 生成贷项，不新建凭证表。
+display_name_field: code
+object_type: entity
+
+bo_category: transactional
+bo_sub_category: document
+semantics:
+  category: business_document
+  sub_category: document
+  meaning: 返利结算单
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+numbering:
+  no_field: code
+  date_field: period_to
+  fallback_sequence_code: REBATE_SETTLEMENT
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 结算单号
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 64
+    description: 结算单号（number_sequences 取号）
+    semantics:
+      meaning: 结算单号
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: contract_id
+    name: 合同
+    type: integer
+    db_column: contract_id
+    required: true
+    description: 返利合同
+    semantics:
+      meaning: 结算合同
+      display:
+        type: association
+        target_type: rebate_contract
+        display_field: code
+      filterable: true
+      filter_type: relation
+      filter_label: 合同
+      filter_scope: local
+    ui:
+      widget: select
+      relation: rebate_contract
+
+  - id: calendar_id
+    name: 日历行
+    type: integer
+    db_column: calendar_id
+    nullable: true
+    description: 结算日历行（结算↔日历唯一发起方向）
+    semantics:
+      meaning: 结算日历行
+      display:
+        type: association
+        target_type: rebate_settlement_calendar
+        display_field: id
+    ui:
+      widget: select
+      relation: rebate_settlement_calendar
+
+  - id: settlement_type
+    name: 结算类型
+    type: string
+    db_column: settlement_type
+    required: true
+    max_length: 16
+    description: 结算类型（partial / final / delta）
+    enum_values:
+      - {value: partial, label: 部分结算}
+      - {value: final, label: 最终结算}
+      - {value: delta, label: 差额结算}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_settlement_type}
+    semantics:
+      meaning: 结算类型
+      filterable: true
+      filter_type: select
+      filter_label: 结算类型
+    ui:
+      widget: select
+
+  - id: period_from
+    name: 结算区间起
+    type: date
+    db_column: period_from
+    required: true
+    description: 结算业务量区间起
+    semantics:
+      meaning: 结算区间起
+    ui:
+      widget: date
+
+  - id: period_to
+    name: 结算区间止
+    type: date
+    db_column: period_to
+    required: true
+    description: 结算业务量区间止
+    semantics:
+      meaning: 结算区间止
+    ui:
+      widget: date
+
+  - id: contract_version
+    name: 合同版本
+    type: integer
+    db_column: contract_version
+    required: true
+    description: 结算依据的合同版本（必填）
+    semantics:
+      meaning: 合同版本
+      data_category: number
+    ui:
+      widget: number
+      readonly: true
+
+  - id: settlement_method
+    name: 兑现方式
+    type: string
+    db_column: settlement_method
+    required: true
+    max_length: 16
+    default: credit_note
+    description: 执行快照：默认取合同，draft 可覆盖
+    enum_values:
+      - {value: credit_note, label: 贷项通知单}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_settlement_method}
+    semantics:
+      meaning: 兑现方式
+    ui:
+      widget: select
+
+  - id: is_approval_required
+    name: 需要审批
+    type: boolean
+    db_column: approval_required
+    required: true
+    default: false
+    description: 执行快照：true 时 calculated 后必须审批才能 posted
+    semantics:
+      meaning: 需要审批
+    ui:
+      widget: switch
+
+  - id: is_tax_inclusive
+    name: 含税口径
+    type: boolean
+    db_column: tax_inclusive
+    required: true
+    default: false
+    description: 执行快照：首期仅支持不含税
+    semantics:
+      meaning: 含税口径
+    ui:
+      widget: switch
+
+  - id: settlement_rate
+    name: 结算汇率
+    type: decimal
+    db_column: settlement_rate
+    nullable: true
+    description: 贷项币种 ≠ 合同币种时的结算日汇率；同币种为空
+    semantics:
+      meaning: 结算汇率
+      data_category: number
+    ui:
+      widget: number
+      readonly: true
+
+  - id: rate_date
+    name: 汇率日期
+    type: date
+    db_column: rate_date
+    nullable: true
+    description: 结算汇率取数日期
+    semantics:
+      meaning: 结算汇率日期
+    ui:
+      widget: date
+      readonly: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: draft
+    description: 状态（draft / calculated / approved / posted / closed / reversed / cancelled）
+    enum_values:
+      - {value: draft, label: 草稿}
+      - {value: calculated, label: 已计算}
+      - {value: approved, label: 已审批}
+      - {value: posted, label: 已过账}
+      - {value: closed, label: 已关闭}
+      - {value: reversed, label: 已冲回}
+      - {value: cancelled, label: 已取消}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_settlement_status}
+    semantics:
+      meaning: 结算单状态
+      filterable: true
+      filter_type: select
+      filter_label: 状态
+    ui:
+      widget: select
+      readonly: true
+
+  - id: gross_amount
+    name: 本期应得
+    type: decimal
+    db_column: gross_amount
+    nullable: true
+    description: 本期应得返利
+    semantics:
+      meaning: 本期应得
+      data_category: amount
+    ui:
+      widget: number
+      readonly: true
+
+  - id: previously_settled
+    name: 此前已结算
+    type: decimal
+    db_column: previously_settled
+    nullable: true
+    description: 此前已结算金额（派生值，不作独立真源）
+    semantics:
+      meaning: 此前已结算
+      data_category: amount
+    ui:
+      widget: number
+      readonly: true
+
+  - id: accrual_reversed
+    name: 本次冲回应计
+    type: decimal
+    db_column: accrual_reversed
+    nullable: true
+    description: 本次冲回的应计金额（派生值）
+    semantics:
+      meaning: 本次冲回应计
+      data_category: amount
+    ui:
+      widget: number
+      readonly: true
+
+  - id: net_amount
+    name: 本次应付
+    type: decimal
+    db_column: net_amount
+    nullable: true
+    description: 本次应付 = 应得 − 已结算（派生值）
+    semantics:
+      meaning: 本次应付
+      data_category: amount
+    ui:
+      widget: number
+      readonly: true
+
+  - id: currency
+    name: 币种
+    type: string
+    db_column: currency
+    required: true
+    max_length: 8
+    description: 结算币种
+    semantics:
+      meaning: 结算币种
+    ui:
+      widget: input
+
+  - id: snapshot_id
+    name: 业务量快照
+    type: integer
+    db_column: snapshot_id
+    nullable: true
+    description: 结算↔快照唯一关联入口
+    semantics:
+      meaning: 业务量快照
+      display:
+        type: association
+        target_type: rebate_volume_snapshot
+        display_field: id
+    ui:
+      widget: input
+      readonly: true
+
+  - id: calc_result_id
+    name: 计算明细
+    type: integer
+    db_column: calc_result_id
+    nullable: true
+    description: 可选：计算明细
+    semantics:
+      meaning: 计算明细引用
+    ui:
+      widget: input
+      readonly: true
+
+  - id: credit_invoice_id
+    name: 兑现贷项
+    type: integer
+    db_column: credit_invoice_id
+    nullable: true
+    description: 兑现贷项（customer_invoice）
+    semantics:
+      meaning: 兑现贷项
+      display:
+        type: association
+        target_type: customer_invoice
+        display_field: invoice_no
+    ui:
+      widget: input
+      readonly: true
+
+  - id: attempt
+    name: 运行尝试次数
+    type: integer
+    db_column: attempt
+    nullable: true
+    default: 1
+    description: 批处理运行尝试次数
+    semantics:
+      meaning: 运行尝试次数
+      data_category: number
+    ui:
+      widget: number
+      readonly: true
+
+  - id: approved_by
+    name: 审批人
+    type: string
+    db_column: approved_by
+    nullable: true
+    max_length: 64
+    description: 审批人
+    semantics:
+      meaning: 审批人
+    ui:
+      widget: input
+      readonly: true
+
+  - id: approved_at
+    name: 审批时间
+    type: datetime
+    db_column: approved_at
+    nullable: true
+    description: 审批时间
+    semantics:
+      meaning: 审批时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: posted_at
+    name: 过账时间
+    type: datetime
+    db_column: posted_at
+    nullable: true
+    description: 过账时间
+    semantics:
+      meaning: 过账时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      hidden_in_list: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+  - id: created_by
+    name: 创建人
+    type: string
+    db_column: created_by
+    nullable: true
+    max_length: 64
+    description: 创建人
+    semantics:
+      meaning: 创建人
+      audit_field: true
+    ui:
+      widget: input
+      hidden_in_form: true
+      readonly: true
+
+  - id: updated_by
+    name: 更新人
+    type: string
+    db_column: updated_by
+    nullable: true
+    max_length: 64
+    description: 更新人
+    semantics:
+      meaning: 更新人
+      audit_field: true
+    ui:
+      widget: input
+      hidden_in_form: true
+      readonly: true
+
+field_policies:
+  - id: rebate_settlement_calculated_readonly
+    fields:
+      - contract_id
+      - calendar_id
+      - settlement_type
+      - period_from
+      - period_to
+      - contract_version
+      - settlement_method
+      - is_tax_inclusive
+      - currency
+      - snapshot_id
+      - gross_amount
+      - previously_settled
+      - accrual_reversed
+      - net_amount
+    when: {state: [calculated, approved, posted, closed, reversed, cancelled]}
+    effect: readonly
+  - id: rebate_settlement_posted_readonly
+    fields:
+      - is_approval_required
+      - settlement_rate
+      - rate_date
+    when: {state: [posted, closed, reversed, cancelled]}
+    effect: readonly
+  # [RB-04] 金额字段角色受限：viewer 只读（与 customer_invoice 同口径）
+  - id: rebate_settlement_amount_viewer_readonly
+    fields:
+      - settlement_rate
+      - gross_amount
+      - previously_settled
+      - accrual_reversed
+      - net_amount
+    when: {role: [viewer]}
+    effect: readonly
+
+states:
+  - code: draft
+    label: 草稿
+    category: initial
+    seq: 1
+  - code: calculated
+    label: 已计算
+    seq: 2
+  - code: approved
+    label: 已审批
+    seq: 3
+  - code: posted
+    label: 已过账
+    seq: 4
+  - code: closed
+    label: 已关闭
+    category: terminal
+    seq: 5
+  - code: reversed
+    label: 已冲回
+    category: terminal
+    seq: 6
+  - code: cancelled
+    label: 已取消
+    category: terminal
+    seq: 7
+
+transitions:
+  - action: calculate
+    from: [draft]
+    to: calculated
+    permission: "rebate_settlement:calculate"
+  - action: approve
+    from: [calculated]
+    to: approved
+    permission: "rebate_settlement:approve"
+  - action: post
+    from: [calculated, approved]
+    to: posted
+    permission: "rebate_settlement:post"
+  - action: close
+    from: [posted]
+    to: closed
+    permission: "rebate_settlement:close"
+  - action: reverse
+    from: [posted]
+    to: reversed
+    permission: "rebate_settlement:reverse"
+  - action: cancel
+    from: [draft, calculated]
+    to: cancelled
+    permission: "rebate_settlement:cancel"
+
+rules:
+  - id: calculate_rebate_settlement
+    name: 计算返利结算单
+    type: state_transition
+    action_ref: rebate_settlement:calculate
+    state_field: status
+    from_states: [draft]
+    to_state: calculated
+    triggers: [before_update]
+    ui_hints:
+      label: 计算
+      icon: calculator
+  - id: approve_rebate_settlement
+    name: 审批返利结算单
+    type: state_transition
+    action_ref: rebate_settlement:approve
+    state_field: status
+    from_states: [calculated]
+    to_state: approved
+    triggers: [before_update]
+    ui_hints:
+      label: 审批
+      icon: check
+  - id: post_rebate_settlement
+    name: 过账返利结算单
+    type: state_transition
+    action_ref: rebate_settlement:post
+    state_field: status
+    from_states: [calculated, approved]
+    to_state: posted
+    triggers: [before_update]
+    ui_hints:
+      label: 过账
+      icon: check
+      confirm_message: "过账后将生成贷项且不可修改，确定过账？"
+  - id: close_rebate_settlement
+    name: 关闭返利结算单
+    type: state_transition
+    action_ref: rebate_settlement:close
+    state_field: status
+    from_states: [posted]
+    to_state: closed
+    triggers: [before_update]
+    ui_hints:
+      label: 关闭
+      icon: close
+  - id: reverse_rebate_settlement
+    name: 冲回返利结算单
+    type: state_transition
+    action_ref: rebate_settlement:reverse
+    state_field: status
+    from_states: [posted]
+    to_state: reversed
+    triggers: [before_update]
+    ui_hints:
+      label: 冲回
+      icon: close
+      confirm_message: "冲回将反向生成贷项分录，确定冲回？"
+  - id: cancel_rebate_settlement
+    name: 取消返利结算单
+    type: state_transition
+    action_ref: rebate_settlement:cancel
+    state_field: status
+    from_states: [draft, calculated]
+    to_state: cancelled
+    triggers: [before_update]
+    ui_hints:
+      label: 取消
+      icon: close
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: uidx_rebate_settlement_code
+  - fields: [contract_id, status]
+    name: idx_rebate_settlement_contract_status
+  - fields: [calendar_id]
+    name: idx_rebate_settlement_calendar
+  - fields: [snapshot_id]
+    name: idx_rebate_settlement_snapshot
+  - fields: [credit_invoice_id]
+    name: idx_rebate_settlement_credit_invoice
+
+relations:
+  - id: rebate_settlement_to_contract
+    name: 合同
+    type: reference
+    target: rebate_contract
+    source_field: contract_id
+    target_field: id
+    cardinality: N:1
+    description: 结算单引用合同
+  - id: rebate_settlement_to_calendar
+    name: 日历行
+    type: reference
+    target: rebate_settlement_calendar
+    source_field: calendar_id
+    target_field: id
+    cardinality: N:1
+    description: 结算↔日历唯一发起方向
+  - id: rebate_settlement_to_line
+    name: 结算行
+    type: composition
+    target: rebate_settlement_line
+    source_field: id
+    target_field: settlement_id
+    cardinality: 1:N
+    cascade_delete: true
+    ownership: true
+    description: 结算单包含多行明细（级联仅限 draft）
+  - id: rebate_settlement_to_snapshot
+    name: 业务量快照
+    type: composition
+    target: rebate_volume_snapshot
+    source_field: snapshot_id
+    target_field: id
+    cardinality: 1:1
+    cascade_delete: true
+    ownership: true
+    description: 结算单冻结一份业务量快照
+  - id: rebate_settlement_to_credit_invoice
+    name: 兑现贷项
+    type: reference
+    target: customer_invoice
+    source_field: credit_invoice_id
+    target_field: id
+    cardinality: N:1
+    description: 结算 → 贷项（doc_flow 边）
+
+doc_effect:
+  reversal:
+    from_states: [posted]
+    to_state: reversed
+    idempotent_states: [reversed]
+    order: declared
+    write_audit_fields:
+      updated_at: "{now}"
+
+action_runtime:
+  - action_ref: rebate_settlement.calculate
+    handler: meta.services.rebate_actions:settlement_calculate_handler
+    description: "计算结算单（draft → calculated；冻结快照、写入应得/已结算/应付）"
+    permission: rebate_settlement:calculate
+    governance: audit
+    idempotent: true
+  - action_ref: rebate_settlement.approve
+    handler: meta.services.rebate_actions:settlement_approve_handler
+    description: "审批结算单（calculated → approved）"
+    permission: rebate_settlement:approve
+    governance: audit
+    idempotent: true
+  - action_ref: rebate_settlement.post
+    handler: meta.services.rebate_actions:settlement_post_handler
+    description: "过账结算单（calculated/approved → posted；生成贷项分录原语）"
+    permission: rebate_settlement:post
+    governance: audit
+    idempotent: true
+  - action_ref: rebate_settlement.reverse
+    handler: meta.services.rebate_actions:settlement_reverse_handler
+    description: "冲回结算单（posted → reversed）"
+    permission: rebate_settlement:reverse
+    governance: audit
+    idempotent: true
+  - action_ref: rebate_settlement.close
+    handler: meta.services.rebate_actions:settlement_close_handler
+    description: "关闭结算单（posted → closed）"
+    permission: rebate_settlement:close
+    governance: audit
+    idempotent: true
+  - action_ref: rebate_settlement.cancel
+    handler: meta.services.rebate_actions:settlement_cancel_handler
+    description: "取消结算单（draft/calculated → cancelled）"
+    permission: rebate_settlement:cancel
+    governance: audit
+    idempotent: true
+
+ui_view_config:
+  showChangeHistory: true
+  list:
+    title: 返利结算单
+    description: 部分/最终/差额结算
+    columns:
+      - {field: code, width: 180, sortable: true}
+      - {field: contract_id, width: 160}
+      - {field: settlement_type, width: 110, filterable: true, filter_type: select}
+      - {field: period_from, width: 120, format: date}
+      - {field: period_to, width: 120, format: date}
+      - {field: gross_amount, width: 130}
+      - {field: net_amount, width: 130}
+      - {field: currency, width: 80}
+      - {field: status, width: 110, filterable: true, filter_type: select}
+    defaultSort:
+      field: code
+      order: desc
+  form:
+    title: 返利结算单
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, contract_id]
+          - fields: [calendar_id, settlement_type]
+          - fields: [period_from, period_to]
+          - fields: [contract_version, currency]
+      - title: 兑现与口径
+        columns:
+          - fields: [settlement_method, is_tax_inclusive]
+          - fields: [is_approval_required, status]
+      - title: 金额
+        columns:
+          - fields: [gross_amount, previously_settled]
+          - fields: [accrual_reversed, net_amount]
+      - title: 汇率与引用
+        columns:
+          - fields: [settlement_rate, rate_date]
+          - fields: [snapshot_id, calc_result_id]
+          - fields: [credit_invoice_id, attempt]
+      - title: 审批与过账
+        columns:
+          - fields: [approved_by, approved_at]
+          - fields: [posted_at]
+          - fields: [remark]

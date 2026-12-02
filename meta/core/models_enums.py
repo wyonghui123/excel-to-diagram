@@ -324,6 +324,141 @@ class EnumBindingStrength(Enum):
     DISPLAY_ONLY = "display_only"
 
 
+# ---------------------------------------------------------------------------
+# [返利域 2026-12-02] Rebate Domain 枚举（Spec v0.7 / 执行方案 W0 RB-01）
+# YAML 只引用枚举名与成员值，不写裸字符串；已有通用枚举（draft/active 等）不复造。
+# ---------------------------------------------------------------------------
+
+
+class RebateDirection(Enum):
+    """返利方向：决定伙伴类型与事实行来源。"""
+    CUSTOMER = "customer"
+    SUPPLIER = "supplier"
+
+
+class SettlementBasis(Enum):
+    """结算业务量口径（取事实行日期）。"""
+    INVOICE_DATE = "invoice_date"
+    ACTUAL_SHIP_DATE = "actual_ship_date"
+    ORDER_DATE = "order_date"
+    REQUESTED_SHIP_DATE = "requested_ship_date"
+
+
+class AccrualBasis(Enum):
+    """应计业务量口径（销售侧收货口径 = receipt_date）。"""
+    INVOICE_DATE = "invoice_date"
+    RECEIPT_DATE = "receipt_date"
+    ACTUAL_SHIP_DATE = "actual_ship_date"
+    ORDER_DATE = "order_date"
+
+
+class AccrualFrequency(Enum):
+    """应计频率：与结算节奏解耦（TBD-11）。"""
+    DAY = "day"
+    WEEK = "week"
+    MONTH = "month"
+    QUARTER = "quarter"
+    YEAR = "year"
+
+
+class TierMode(Enum):
+    """阶梯算法：整档命中或分段累进（唯一真源 = 合同 tier_mode）。"""
+    WHOLE_BAND = "whole_band"
+    PROGRESSIVE = "progressive"
+
+
+class AchievementMode(Enum):
+    """达成方式：全期追溯重置或增量累加。"""
+    RETROSPECTIVE = "retrospective"
+    INCREMENTAL = "incremental"
+
+
+class PartialMode(Enum):
+    """部分结算模式：累计式或单独式。"""
+    CUMULATIVE = "cumulative"
+    SEPARATE = "separate"
+
+
+class SettlementMethod(Enum):
+    """结算兑现方式：首期仅贷项（TBD-13）。"""
+    CREDIT_NOTE = "credit_note"
+
+
+class RoundingMode(Enum):
+    """取整模式（复用 meta/core/rounding.py 语义）。"""
+    HALF_UP = "half_up"
+    HALF_EVEN = "half_even"
+    DOWN = "down"
+
+
+class RebateContractStatus(Enum):
+    """返利合同状态。"""
+    DRAFT = "draft"
+    APPROVED = "approved"
+    RELEASED = "released"
+    LOCKED = "locked"
+    CLOSED = "closed"
+    EXPIRED = "expired"
+    CANCELLED = "cancelled"
+
+
+class RebateCalendarSettlementType(Enum):
+    """结算日历行的结算类型。"""
+    DELTA_ACCRUAL = "delta_accrual"
+    PARTIAL = "partial"
+    FINAL = "final"
+    DELTA = "delta"
+
+
+class RebateCalendarStatus(Enum):
+    """结算日历行状态。"""
+    OPEN = "open"
+    SETTLED = "settled"
+    SKIPPED = "skipped"
+    ERROR = "error"
+
+
+class RebateAccrualType(Enum):
+    """应计台账行类型：周期 / 差额 / 手工 / 期初。"""
+    PERIODIC = "periodic"
+    DELTA = "delta"
+    MANUAL = "manual"
+    INITIAL = "initial"
+
+
+class RebateAccrualStatus(Enum):
+    """应计台账状态；posted 仅表示计入余额台账，不代表总账过账。"""
+    PENDING = "pending"
+    POSTED = "posted"
+    REVERSED = "reversed"
+    CANCELLED = "cancelled"
+
+
+class RebateSettlementType(Enum):
+    """返利结算单类型：部分 / 最终 / 差额。"""
+    PARTIAL = "partial"
+    FINAL = "final"
+    DELTA = "delta"
+
+
+class RebateSettlementStatus(Enum):
+    """返利结算单状态。"""
+    DRAFT = "draft"
+    CALCULATED = "calculated"
+    APPROVED = "approved"
+    POSTED = "posted"
+    CLOSED = "closed"
+    REVERSED = "reversed"
+    CANCELLED = "cancelled"
+
+
+class RebateRunStatus(Enum):
+    """结算运行状态。"""
+    CREATED = "created"
+    POSTED = "posted"
+    FAILED = "failed"
+
+
 class AssociationKind(Enum):
     """关联语义类型（Spec R-MM-01 §3.2，五枚举，缺省 association）。
 

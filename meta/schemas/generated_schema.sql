@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-02 10:43:09.275609
+-- 生成时间: 2026-12-02 20:44:15.731611
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -4740,6 +4740,299 @@ CREATE TABLE IF NOT EXISTS reason_codes (
     updated_at DATETIME
 )
 
+-- Rebate Accrual: 返利应计台账：已发生未兑现的返利余额；posted 仅表示计入余额台账，不代表总账过账。
+CREATE TABLE IF NOT EXISTS rebate_accrual (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_id INTEGER NOT NULL,
+    contract_version INTEGER NOT NULL,
+    period VARCHAR(16) NOT NULL,
+    accrual_type VARCHAR(16) NOT NULL CHECK (accrual_type IN ('periodic', 'delta', 'manual', 'initial')),
+    amount REAL NOT NULL,
+    currency VARCHAR(8) NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'posted', 'reversed', 'cancelled')),
+    posted_at DATETIME,
+    reversed_at DATETIME,
+    gl_batch_id VARCHAR(64),
+    settlement_id INTEGER,
+    fact_hash VARCHAR(64) NOT NULL,
+    manual_reason TEXT,
+    manual_by VARCHAR(64),
+    remark TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    created_by VARCHAR(64),
+    updated_by VARCHAR(64),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (contract_id) REFERENCES rebate_contract(id),
+    FOREIGN KEY (settlement_id) REFERENCES rebate_settlement(id)
+)
+
+-- Rebate Condition: 返利条件：合同下的结算/应计条件，复用 rate_type 与 rate_record（含 scale[]），不重复声明计算类型与阶梯算法。
+CREATE TABLE IF NOT EXISTS rebate_condition (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_id INTEGER NOT NULL,
+    role VARCHAR(16) NOT NULL CHECK (role IN ('settlement', 'accrual')),
+    rate_type_id INTEGER NOT NULL,
+    rate_record_id INTEGER NOT NULL,
+    estimate_rate REAL,
+    estimate_type VARCHAR(16) CHECK (estimate_type IN ('percent', 'amount', 'none')),
+    tax_inclusive INTEGER NOT NULL DEFAULT 0,
+    valid_from DATETIME,
+    valid_to DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    created_by VARCHAR(64),
+    updated_by VARCHAR(64),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (contract_id) REFERENCES rebate_contract(id),
+    FOREIGN KEY (rate_type_id) REFERENCES rate_types(id),
+    FOREIGN KEY (rate_record_id) REFERENCES rate_records(id)
+)
+
+-- Rebate Contract: 返利合同（计划对象 / 主数据）：承载返给谁、按什么量、按什么价、何时结；不挂 doc_flow、不参与单据链。
+CREATE TABLE IF NOT EXISTS rebate_contract (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(64) NOT NULL,
+    contract_type_id INTEGER NOT NULL,
+    direction VARCHAR(16) NOT NULL CHECK (direction IN ('customer', 'supplier')),
+    name VARCHAR(200) NOT NULL,
+    partner_id INTEGER NOT NULL,
+    currency VARCHAR(8) NOT NULL,
+    valid_from DATETIME NOT NULL,
+    valid_to DATETIME NOT NULL,
+    settlement_basis VARCHAR(24) NOT NULL CHECK (settlement_basis IN ('invoice_date', 'actual_ship_date', 'order_date', 'requested_ship_date')),
+    accrual_basis VARCHAR(24) NOT NULL CHECK (accrual_basis IN ('invoice_date', 'receipt_date', 'actual_ship_date', 'order_date')),
+    accrual_frequency VARCHAR(16) NOT NULL CHECK (accrual_frequency IN ('day', 'week', 'month', 'quarter', 'year')),
+    tier_mode VARCHAR(16) NOT NULL CHECK (tier_mode IN ('whole_band', 'progressive')),
+    achievement_mode VARCHAR(16) NOT NULL CHECK (achievement_mode IN ('retrospective', 'incremental')),
+    partial_mode VARCHAR(16) NOT NULL CHECK (partial_mode IN ('cumulative', 'separate')),
+    settlement_method VARCHAR(16) NOT NULL CHECK (settlement_method IN ('credit_note')),
+    rounding_mode VARCHAR(16) NOT NULL CHECK (rounding_mode IN ('half_up', 'half_even', 'down')),
+    rounding_scale INTEGER NOT NULL DEFAULT 2,
+    approval_required INTEGER NOT NULL DEFAULT 0,
+    tax_inclusive INTEGER NOT NULL DEFAULT 0,
+    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved', 'released', 'locked', 'closed', 'expired', 'cancelled')),
+    version INTEGER NOT NULL DEFAULT 1,
+    parent_version_id INTEGER,
+    approved_at DATETIME,
+    released_at DATETIME,
+    closed_at DATETIME,
+    remark TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    created_by VARCHAR(64),
+    updated_by VARCHAR(64),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (contract_type_id) REFERENCES rebate_contract_type(id),
+    FOREIGN KEY (partner_id) REFERENCES customer_accounts(id)
+)
+
+-- Rebate Contract Type: 返利合同类型（配置对象）：承载默认口径、默认算法、兑现方式与审批阈值；仅在创建合同时下沉，运行时不回读。
+CREATE TABLE IF NOT EXISTS rebate_contract_type (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(32) NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    description TEXT,
+    direction VARCHAR(16) NOT NULL CHECK (direction IN ('customer', 'supplier')),
+    default_settlement_basis VARCHAR(24) NOT NULL CHECK (default_settlement_basis IN ('invoice_date', 'actual_ship_date', 'order_date', 'requested_ship_date')),
+    default_accrual_basis VARCHAR(24) NOT NULL CHECK (default_accrual_basis IN ('invoice_date', 'receipt_date', 'actual_ship_date', 'order_date')),
+    default_accrual_frequency VARCHAR(16) NOT NULL CHECK (default_accrual_frequency IN ('day', 'week', 'month', 'quarter', 'year')),
+    default_tier_mode VARCHAR(16) NOT NULL CHECK (default_tier_mode IN ('whole_band', 'progressive')),
+    default_partial_mode VARCHAR(16) NOT NULL CHECK (default_partial_mode IN ('cumulative', 'separate')),
+    default_settlement_method VARCHAR(16) NOT NULL CHECK (default_settlement_method IN ('credit_note')),
+    default_rounding_mode VARCHAR(16) NOT NULL CHECK (default_rounding_mode IN ('half_up', 'half_even', 'down')),
+    default_rounding_scale INTEGER NOT NULL DEFAULT 2,
+    allow_negative_rebate INTEGER NOT NULL DEFAULT 1,
+    allow_clawback INTEGER NOT NULL DEFAULT 0,
+    approval_required INTEGER NOT NULL DEFAULT 0,
+    approval_threshold REAL,
+    number_sequence_id INTEGER,
+    calendar_template TEXT,
+    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'inactive')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    created_by VARCHAR(64),
+    updated_by VARCHAR(64),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, code)
+)
+
+-- Rebate Eligibility: 返利资格：合同下的业务量匹配规则，按 key_schema 复用键表匹配伙伴/商品/区域等维度。
+CREATE TABLE IF NOT EXISTS rebate_eligibility (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_id INTEGER NOT NULL,
+    seq INTEGER NOT NULL,
+    match_level VARCHAR(16) NOT NULL CHECK (match_level IN ('item', 'category', 'all')),
+    key_schema_id INTEGER,
+    match_values TEXT,
+    include_exclude VARCHAR(16) NOT NULL DEFAULT 'include' CHECK (include_exclude IN ('include', 'exclude')),
+    amount_basis VARCHAR(24) NOT NULL CHECK (amount_basis IN ('net_value', 'list_value', 'quantity', 'weight', 'volume')),
+    uom VARCHAR(16),
+    uom_factor REAL,
+    date_basis_override VARCHAR(24) CHECK (date_basis_override IN ('invoice_date', 'receipt_date', 'actual_ship_date', 'order_date', 'requested_ship_date')),
+    priority INTEGER NOT NULL DEFAULT 0,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    created_by VARCHAR(64),
+    updated_by VARCHAR(64),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (contract_id) REFERENCES rebate_contract(id),
+    FOREIGN KEY (key_schema_id) REFERENCES key_schemas(id)
+)
+
+-- Rebate Settlement: 返利结算单（单据）：独立成单、独立计算，不产出 pricing_result；过账经 doc_effect 生成贷项，不新建凭证表。
+CREATE TABLE IF NOT EXISTS rebate_settlement (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(64) NOT NULL,
+    contract_id INTEGER NOT NULL,
+    calendar_id INTEGER,
+    settlement_type VARCHAR(16) NOT NULL CHECK (settlement_type IN ('partial', 'final', 'delta')),
+    period_from DATETIME NOT NULL,
+    period_to DATETIME NOT NULL,
+    contract_version INTEGER NOT NULL,
+    settlement_method VARCHAR(16) NOT NULL DEFAULT 'credit_note' CHECK (settlement_method IN ('credit_note')),
+    approval_required INTEGER NOT NULL DEFAULT 0,
+    tax_inclusive INTEGER NOT NULL DEFAULT 0,
+    settlement_rate REAL,
+    rate_date DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'calculated', 'approved', 'posted', 'closed', 'reversed', 'cancelled')),
+    gross_amount REAL,
+    previously_settled REAL,
+    accrual_reversed REAL,
+    net_amount REAL,
+    currency VARCHAR(8) NOT NULL,
+    snapshot_id INTEGER,
+    calc_result_id INTEGER,
+    credit_invoice_id INTEGER,
+    attempt INTEGER DEFAULT 1,
+    approved_by VARCHAR(64),
+    approved_at DATETIME,
+    posted_at DATETIME,
+    remark TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    created_by VARCHAR(64),
+    updated_by VARCHAR(64),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (contract_id) REFERENCES rebate_contract(id),
+    FOREIGN KEY (calendar_id) REFERENCES rebate_settlement_calendar(id),
+    FOREIGN KEY (credit_invoice_id) REFERENCES customer_invoices(id)
+)
+
+-- Rebate Settlement Calendar: 返利结算日历：按合同声明的结算节奏（部分/最终/差额）生成行；批处理按 execution_date 挑单。
+CREATE TABLE IF NOT EXISTS rebate_settlement_calendar (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_id INTEGER NOT NULL,
+    seq INTEGER NOT NULL,
+    settlement_type VARCHAR(16) NOT NULL CHECK (settlement_type IN ('delta_accrual', 'partial', 'final', 'delta')),
+    period_from DATETIME NOT NULL,
+    period_to DATETIME NOT NULL,
+    reference_date_type VARCHAR(16) NOT NULL DEFAULT 'none' CHECK (reference_date_type IN ('none', 'final', 'delta')),
+    reference_date DATETIME,
+    execution_date DATETIME NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'settled', 'skipped', 'error')),
+    settlement_id INTEGER,
+    remark TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    created_by VARCHAR(64),
+    updated_by VARCHAR(64),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (contract_id) REFERENCES rebate_contract(id),
+    FOREIGN KEY (settlement_id) REFERENCES rebate_settlement(id)
+)
+
+-- Rebate Settlement Line: 返利结算单行：按商品/档位拆分的金额明细；行金额为唯一真源，快照 detail_json 仅审计证据。
+CREATE TABLE IF NOT EXISTS rebate_settlement_line (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    settlement_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    item_id INTEGER,
+    category_id INTEGER,
+    rate_record_id INTEGER,
+    tier_from REAL,
+    tier_to REAL,
+    volume_amount REAL,
+    volume_qty REAL,
+    rate REAL,
+    amount REAL NOT NULL,
+    basis TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    created_by VARCHAR(64),
+    updated_by VARCHAR(64),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (settlement_id) REFERENCES rebate_settlement(id),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (category_id) REFERENCES item_groups(id),
+    FOREIGN KEY (rate_record_id) REFERENCES rate_records(id)
+)
+
+-- Rebate Settlement Run: 返利结算运行（过程对象）：按 execution_date 挑日历行、检查或正式运行、失败重试；异步执行由 action_runtime 声明。
+CREATE TABLE IF NOT EXISTS rebate_settlement_run (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_no VARCHAR(64) NOT NULL,
+    execution_date DATETIME NOT NULL,
+    contract_id INTEGER,
+    settlement_type VARCHAR(16) CHECK (settlement_type IN ('partial', 'final', 'delta')),
+    status VARCHAR(16) NOT NULL DEFAULT 'created' CHECK (status IN ('created', 'posted', 'failed')),
+    total_count INTEGER,
+    success_count INTEGER,
+    skipped_count INTEGER,
+    error_count INTEGER,
+    result_json TEXT,
+    attempt INTEGER NOT NULL DEFAULT 1,
+    started_at DATETIME,
+    finished_at DATETIME,
+    remark TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    created_by VARCHAR(64),
+    updated_by VARCHAR(64),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, run_no),
+    FOREIGN KEY (contract_id) REFERENCES rebate_contract(id)
+)
+
+-- Rebate Volume Snapshot: 返利业务量快照（只读）：结算时冻结业务量与配置证据；结算单经 snapshot_id 单向引用，本表不反向持有结算单。
+CREATE TABLE IF NOT EXISTS rebate_volume_snapshot (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_id INTEGER NOT NULL,
+    contract_version INTEGER NOT NULL,
+    period_from DATETIME NOT NULL,
+    period_to DATETIME NOT NULL,
+    amount_basis VARCHAR(24) NOT NULL CHECK (amount_basis IN ('net_value', 'list_value', 'quantity', 'weight', 'volume')),
+    total_volume REAL NOT NULL,
+    total_qty REAL,
+    currency VARCHAR(8) NOT NULL,
+    uom VARCHAR(16),
+    accrual_basis VARCHAR(24) NOT NULL CHECK (accrual_basis IN ('invoice_date', 'receipt_date', 'actual_ship_date', 'order_date')),
+    settlement_basis VARCHAR(24) NOT NULL CHECK (settlement_basis IN ('invoice_date', 'actual_ship_date', 'order_date', 'requested_ship_date')),
+    exchange_rate REAL,
+    rate_date DATETIME,
+    fact_count INTEGER,
+    detail_json TEXT,
+    config_hash VARCHAR(64),
+    computed_at DATETIME NOT NULL,
+    created_at DATETIME,
+    updated_at DATETIME,
+    created_by VARCHAR(64),
+    updated_by VARCHAR(64),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (contract_id) REFERENCES rebate_contract(id)
+)
+
 -- 收货单: 收货单头（收货行见 receipt_line）
 CREATE VIEW IF NOT EXISTS receipts AS SELECT d.id,
        d.delivery_no AS receipt_no,
@@ -9215,6 +9508,81 @@ CREATE UNIQUE INDEX IF NOT EXISTS uidx_reason_codes_scope_code ON reason_codes(s
 CREATE INDEX IF NOT EXISTS idx_reason_codes_scope_category ON reason_codes(scope, category, is_active)
 CREATE INDEX IF NOT EXISTS idx_reason_codes_name ON reason_codes(name)
 CREATE INDEX IF NOT EXISTS idx_reason_codes_sort_order ON reason_codes(sort_order)
+
+-- Indexes for Rebate Accrual
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_accrual_idempotent ON rebate_accrual(tenant_id, contract_id, period, accrual_type, contract_version)
+CREATE INDEX IF NOT EXISTS idx_rebate_accrual_contract_status ON rebate_accrual(contract_id, status)
+CREATE INDEX IF NOT EXISTS idx_rebate_accrual_settlement ON rebate_accrual(settlement_id)
+CREATE INDEX IF NOT EXISTS idx_rebate_accrual_fact_hash ON rebate_accrual(fact_hash)
+CREATE INDEX IF NOT EXISTS idx_rebate_accrual_tenant ON rebate_accrual(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_accrual_uid ON rebate_accrual(uid)
+
+-- Indexes for Rebate Condition
+CREATE INDEX IF NOT EXISTS idx_rebate_condition_rate_type_id ON rebate_condition(rate_type_id)
+CREATE INDEX IF NOT EXISTS idx_rebate_condition_contract_role ON rebate_condition(contract_id, role)
+CREATE INDEX IF NOT EXISTS idx_rebate_condition_rate_record ON rebate_condition(rate_record_id)
+CREATE INDEX IF NOT EXISTS idx_rebate_condition_status ON rebate_condition(status)
+CREATE INDEX IF NOT EXISTS idx_rebate_condition_tenant ON rebate_condition(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_condition_uid ON rebate_condition(uid)
+
+-- Indexes for Rebate Contract
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_contract_code_version ON rebate_contract(tenant_id, code, version)
+CREATE INDEX IF NOT EXISTS idx_rebate_contract_type_status ON rebate_contract(contract_type_id, status)
+CREATE INDEX IF NOT EXISTS idx_rebate_contract_partner_status ON rebate_contract(partner_id, status)
+CREATE INDEX IF NOT EXISTS idx_rebate_contract_validity ON rebate_contract(valid_from, valid_to)
+CREATE INDEX IF NOT EXISTS idx_rebate_contract_parent_version ON rebate_contract(parent_version_id)
+CREATE INDEX IF NOT EXISTS idx_rebate_contract_tenant ON rebate_contract(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_contract_uid ON rebate_contract(uid)
+
+-- Indexes for Rebate Contract Type
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_contract_type_code ON rebate_contract_type(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_rebate_contract_type_direction ON rebate_contract_type(direction)
+CREATE INDEX IF NOT EXISTS idx_rebate_contract_type_status ON rebate_contract_type(status)
+CREATE INDEX IF NOT EXISTS idx_rebate_contract_type_tenant ON rebate_contract_type(tenant_id)
+
+-- Indexes for Rebate Eligibility
+CREATE INDEX IF NOT EXISTS idx_rebate_eligibility_key_schema_id ON rebate_eligibility(key_schema_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_eligibility_contract_seq ON rebate_eligibility(tenant_id, contract_id, seq)
+CREATE INDEX IF NOT EXISTS idx_rebate_eligibility_contract_status ON rebate_eligibility(contract_id, status)
+CREATE INDEX IF NOT EXISTS idx_rebate_eligibility_match ON rebate_eligibility(match_level, key_schema_id)
+CREATE INDEX IF NOT EXISTS idx_rebate_eligibility_tenant ON rebate_eligibility(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_eligibility_uid ON rebate_eligibility(uid)
+
+-- Indexes for Rebate Settlement
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_settlement_code ON rebate_settlement(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_rebate_settlement_contract_status ON rebate_settlement(contract_id, status)
+CREATE INDEX IF NOT EXISTS idx_rebate_settlement_calendar ON rebate_settlement(calendar_id)
+CREATE INDEX IF NOT EXISTS idx_rebate_settlement_snapshot ON rebate_settlement(snapshot_id)
+CREATE INDEX IF NOT EXISTS idx_rebate_settlement_credit_invoice ON rebate_settlement(credit_invoice_id)
+CREATE INDEX IF NOT EXISTS idx_rebate_settlement_tenant ON rebate_settlement(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_settlement_uid ON rebate_settlement(uid)
+
+-- Indexes for Rebate Settlement Calendar
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_calendar_contract_seq ON rebate_settlement_calendar(tenant_id, contract_id, seq)
+CREATE INDEX IF NOT EXISTS idx_rebate_calendar_status_exec ON rebate_settlement_calendar(status, execution_date)
+CREATE INDEX IF NOT EXISTS idx_rebate_calendar_settlement ON rebate_settlement_calendar(settlement_id)
+CREATE INDEX IF NOT EXISTS idx_rebate_settlement_calendar_tenant ON rebate_settlement_calendar(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_settlement_calendar_uid ON rebate_settlement_calendar(uid)
+
+-- Indexes for Rebate Settlement Line
+CREATE INDEX IF NOT EXISTS idx_rebate_settlement_line_rate_record_id ON rebate_settlement_line(rate_record_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_settlement_line_no ON rebate_settlement_line(tenant_id, settlement_id, line_no)
+CREATE INDEX IF NOT EXISTS idx_rebate_settlement_line_item ON rebate_settlement_line(item_id)
+CREATE INDEX IF NOT EXISTS idx_rebate_settlement_line_category ON rebate_settlement_line(category_id)
+CREATE INDEX IF NOT EXISTS idx_rebate_settlement_line_tenant ON rebate_settlement_line(tenant_id)
+
+-- Indexes for Rebate Settlement Run
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_settlement_run_no ON rebate_settlement_run(tenant_id, run_no)
+CREATE INDEX IF NOT EXISTS idx_rebate_settlement_run_exec_status ON rebate_settlement_run(execution_date, status)
+CREATE INDEX IF NOT EXISTS idx_rebate_settlement_run_contract ON rebate_settlement_run(contract_id)
+CREATE INDEX IF NOT EXISTS idx_rebate_settlement_run_tenant ON rebate_settlement_run(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_settlement_run_uid ON rebate_settlement_run(uid)
+
+-- Indexes for Rebate Volume Snapshot
+CREATE INDEX IF NOT EXISTS idx_rebate_snapshot_contract_period ON rebate_volume_snapshot(contract_id, contract_version, period_from, period_to)
+CREATE INDEX IF NOT EXISTS idx_rebate_snapshot_computed_at ON rebate_volume_snapshot(computed_at)
+CREATE INDEX IF NOT EXISTS idx_rebate_volume_snapshot_tenant ON rebate_volume_snapshot(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_volume_snapshot_uid ON rebate_volume_snapshot(uid)
 
 -- Indexes for 行政区划
 CREATE UNIQUE INDEX IF NOT EXISTS idx_region_code ON regions(code)

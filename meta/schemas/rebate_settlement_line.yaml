@@ -1,0 +1,348 @@
+id: rebate_settlement_line
+name: Rebate Settlement Line
+table_name: rebate_settlement_line
+description: 返利结算单行：按商品/档位拆分的金额明细；行金额为唯一真源，快照 detail_json 仅审计证据。
+display_name_field: id
+object_type: entity
+
+bo_category: transactional
+bo_sub_category: document
+semantics:
+  category: business_document_line
+  sub_category: document
+  meaning: 返利结算单行
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: settlement_id
+    name: 结算单
+    type: integer
+    db_column: settlement_id
+    required: true
+    description: 所属返利结算单
+    semantics:
+      meaning: 所属结算单
+      display:
+        type: association
+        target_type: rebate_settlement
+        display_field: code
+      filterable: true
+      filter_type: relation
+      filter_label: 结算单
+      filter_scope: local
+    ui:
+      widget: select
+      relation: rebate_settlement
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+    description: 行号（结算单内唯一）
+    semantics:
+      meaning: 行号
+      data_category: number
+    ui:
+      widget: number
+
+  - id: item_id
+    name: 商品
+    type: integer
+    db_column: item_id
+    nullable: true
+    description: 商品 id
+    semantics:
+      meaning: 商品
+      display:
+        type: association
+        target_type: items
+        display_field: name
+    ui:
+      widget: select
+      relation: items
+
+  - id: category_id
+    name: 品类
+    type: integer
+    db_column: category_id
+    nullable: true
+    description: 品类 id（按品类结算时使用）
+    semantics:
+      meaning: 品类
+      display:
+        type: association
+        target_type: item_group
+        display_field: name
+    ui:
+      widget: select
+      relation: item_group
+
+  - id: rate_record_id
+    name: 费率记录
+    type: integer
+    db_column: rate_record_id
+    nullable: true
+    description: 命中的费率记录
+    semantics:
+      meaning: 命中费率记录
+      display:
+        type: association
+        target_type: rate_record
+        display_field: name
+    ui:
+      widget: select
+      relation: rate_record
+
+  - id: tier_from
+    name: 档位起
+    type: decimal
+    db_column: tier_from
+    nullable: true
+    description: 命中档位下界
+    semantics:
+      meaning: 命中档位下界
+      data_category: number
+    ui:
+      widget: number
+      readonly: true
+
+  - id: tier_to
+    name: 档位止
+    type: decimal
+    db_column: tier_to
+    nullable: true
+    description: 命中档位上界
+    semantics:
+      meaning: 命中档位上界
+      data_category: number
+    ui:
+      widget: number
+      readonly: true
+
+  - id: volume_amount
+    name: 本行业务量金额
+    type: decimal
+    db_column: volume_amount
+    nullable: true
+    description: 本行归集业务量金额
+    semantics:
+      meaning: 本行业务量金额
+      data_category: amount
+    ui:
+      widget: number
+      readonly: true
+
+  - id: volume_qty
+    name: 本行业务量数量
+    type: decimal
+    db_column: volume_qty
+    nullable: true
+    description: 本行归集业务量数量
+    semantics:
+      meaning: 本行业务量数量
+      data_category: quantity
+    ui:
+      widget: number
+      readonly: true
+
+  - id: rate
+    name: 费率
+    type: decimal
+    db_column: rate
+    nullable: true
+    description: 命中费率
+    semantics:
+      meaning: 命中费率
+      data_category: number
+    ui:
+      widget: number
+      readonly: true
+
+  - id: amount
+    name: 本行金额
+    type: decimal
+    db_column: amount
+    required: true
+    description: 本行返利金额（行金额唯一真源）
+    semantics:
+      meaning: 本行金额
+      data_category: amount
+    ui:
+      widget: number
+      readonly: true
+
+  - id: basis
+    name: 计算依据
+    type: json
+    db_column: basis
+    nullable: true
+    description: 计算依据（口径、汇率、单位换算）
+    semantics:
+      meaning: 计算依据
+    ui:
+      widget: textarea
+      readonly: true
+      hidden_in_list: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+  - id: created_by
+    name: 创建人
+    type: string
+    db_column: created_by
+    nullable: true
+    max_length: 64
+    description: 创建人
+    semantics:
+      meaning: 创建人
+      audit_field: true
+    ui:
+      widget: input
+      hidden_in_form: true
+      readonly: true
+
+  - id: updated_by
+    name: 更新人
+    type: string
+    db_column: updated_by
+    nullable: true
+    max_length: 64
+    description: 更新人
+    semantics:
+      meaning: 更新人
+      audit_field: true
+    ui:
+      widget: input
+      hidden_in_form: true
+      readonly: true
+
+indexes:
+  - fields: [settlement_id, line_no]
+    unique: true
+    name: uidx_rebate_settlement_line_no
+  - fields: [item_id]
+    name: idx_rebate_settlement_line_item
+  - fields: [category_id]
+    name: idx_rebate_settlement_line_category
+
+relations:
+  - id: rebate_settlement_line_to_settlement
+    name: 结算单
+    type: reference
+    target: rebate_settlement
+    source_field: settlement_id
+    target_field: id
+    cardinality: N:1
+    description: 行属于结算单（composition 由结算单侧声明）
+  - id: rebate_settlement_line_to_item
+    name: 商品
+    type: reference
+    target: items
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+    description: 商品引用
+  - id: rebate_settlement_line_to_category
+    name: 品类
+    type: reference
+    target: item_group
+    source_field: category_id
+    target_field: id
+    cardinality: N:1
+    description: 品类引用
+  - id: rebate_settlement_line_to_rate_record
+    name: 费率记录
+    type: reference
+    target: rate_record
+    source_field: rate_record_id
+    target_field: id
+    cardinality: N:1
+    description: 命中费率记录
+
+ui_view_config:
+  list:
+    title: 返利结算单行
+    description: 按商品/档位拆分的结算金额
+    columns:
+      - {field: settlement_id, width: 170}
+      - {field: line_no, width: 80, sortable: true}
+      - {field: item_id, width: 160}
+      - {field: category_id, width: 140}
+      - {field: tier_from, width: 100}
+      - {field: tier_to, width: 100}
+      - {field: volume_amount, width: 130}
+      - {field: rate, width: 100}
+      - {field: amount, width: 130}
+    defaultSort:
+      field: line_no
+      order: asc
+  form:
+    title: 返利结算单行
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [settlement_id, line_no]
+          - fields: [item_id, category_id]
+          - fields: [rate_record_id]
+      - title: 档位与业务量
+        columns:
+          - fields: [tier_from, tier_to]
+          - fields: [volume_amount, volume_qty]
+          - fields: [rate, amount]
+      - title: 计算依据
+        columns:
+          - fields: [basis]

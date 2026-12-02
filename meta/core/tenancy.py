@@ -10,7 +10,11 @@
 
 from __future__ import annotations
 
-from meta.core.tenant_tables_generated import SCHEMA_EXEMPT_TABLES, SCHEMA_TENANT_TABLES
+from meta.core.tenant_tables_generated import (
+    SCHEMA_EXEMPT_TABLES,
+    SCHEMA_SHARED_TABLES,
+    SCHEMA_TENANT_TABLES,
+)
 
 PLATFORM_TENANT_ID = 0
 DEFAULT_TENANT_ID = 1
@@ -272,13 +276,16 @@ TENANT_SCOPED_TABLES = (
     - PLATFORM_TABLES - EXEMPT_TABLES - PLATFORM_VIEWS
 )
 
-ALL_TABLES = PLATFORM_TABLES | EXEMPT_TABLES | PLATFORM_VIEWS | TENANT_SCOPED_TABLES
+ALL_TABLES = (
+    PLATFORM_TABLES | EXEMPT_TABLES | PLATFORM_VIEWS
+    | SCHEMA_SHARED_TABLES | TENANT_SCOPED_TABLES
+)
 
 
 def is_tenant_scoped(table: str) -> bool:
     """该表是否参与行级租户隔离（**反向默认**：未登记的表按租户表处理）。
 
-    平台层与 EXEMPT 表返回 False；其余一律 True，由调用方再用
+    平台层、EXEMPT 表与 schema 声明 ``tenancy: shared`` 的表返回 False；其余一律 True，由调用方再用
     ``has_tenant_column`` 探针确认表上确有 ``tenant_id`` 列。
     这样新 BO 即使忘了登记，也不会默认变成跨租户可见。
     """
@@ -288,6 +295,7 @@ def is_tenant_scoped(table: str) -> bool:
         table not in PLATFORM_TABLES
         and table not in EXEMPT_TABLES
         and table not in PLATFORM_VIEWS
+        and table not in SCHEMA_SHARED_TABLES
     )
 
 
