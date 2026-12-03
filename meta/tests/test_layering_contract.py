@@ -289,6 +289,16 @@ def test_layer_direction_ratchet():
         _shrink('layer_violations', actual)
 
 
+def test_l1_cross_layer_edges_zero():
+    """FR-003 验收：L1 不得再依赖 L2–L5（越层边必须全部清零）。"""
+    layers = _load_baseline()['layers']
+    actual = _scan_layer_edges(layers)
+    remaining = {key: actual.get(key, 0)
+                 for key in ('L1->L2', 'L1->L3', 'L1->L4', 'L1->L5')}
+    assert not any(remaining.values()), (
+        'L1 越层边未清零（FR-003）：{0}'.format(remaining))
+
+
 def test_layer_direction_negative_cases():
     """负向用例：典型越界必须被判违例（不需要改动运行时文件）。"""
     layers = _load_baseline()['layers']

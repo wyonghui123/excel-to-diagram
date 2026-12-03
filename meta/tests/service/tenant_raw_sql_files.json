@@ -961,7 +961,7 @@
    "dynamic": 0,
    "write": 2
   },
-  "meta/services/case_executors/task_exception.py": {
+  "meta/services/inventory_case_executor.py": {
    "literal": 3,
    "dynamic": 0,
    "write": 0
@@ -1526,7 +1526,7 @@
    "dynamic": 0,
    "write": 0
   },
-  "meta/services/project_structure_baseline_service.py": {
+  "meta/services/item_structure_baseline_service.py": {
    "literal": 1,
    "dynamic": 0,
    "write": 0

@@ -118,7 +118,7 @@ def register_all_bo_actions(registry=None):
     # W14 盘点更正动作：已迁至 inventory_count.yaml 的 action_runtime 声明（P2-M2-B5）
 
     # G15 ETO P2-2: 项目结构基线漂移检查 / 刷新
-    from meta.services.project_structure_baseline_service import (
+    from meta.services.item_structure_baseline_service import (
         check_drift_handler as project_structure_baseline_check_drift_handler,
         refresh_handler as project_structure_baseline_refresh_handler,
     )

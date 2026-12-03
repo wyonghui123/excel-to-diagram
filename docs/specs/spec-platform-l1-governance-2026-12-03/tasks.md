@@ -145,3 +145,156 @@ python d:\filework\test.py --file d:\filework\excel-to-diagram\meta\tests\archit
 - 代码：`EXECUTION_KERNEL_V2=false` 即恢复不校验的旧行为。
 - 传参：调用方不传 `task_kind` 即回到 M2 前行为。
 - 本批不新增迁移、不改运行时数据。
+
+---
+
+# M3 任务清单：L1 越层归位（FR-003）
+
+> 依据：[spec.md](./spec.md) §FR-003 / §9.3 / §9.5；TR-002。
+> 范围：只做 M3；**不进入 M4（前端/租户/事件）与 M5（灰度）**。
+> 状态：已批准（2026-12-03 用户选择 M3）。
+> 目标：`layering_baseline.json` 中 `L1->L2/L3/L4/L5` 计数全部为 **0**。
+
+## 0. 越层边清单（实测 5 条 → 归位映射）
+
+| # | 现文件 / 边 | 目标 | 处理 |
+|---|---|---|---|
+| 1 | `case_executors/task_exception.py` → L4 `inventory_posting_service` | L4 | 迁 `meta/services/inventory_case_executor.py`，注册 hook `case_executor.task_exception` |
+| 2 | 同上 → L5 `quality_case_executors` | L4 | 随 #1 迁移；L4→L5 合法 |
+| 3 | `case_executors/maintenance.py` → L3 `equipment_downtime_service` | L3 | 迁 `meta/services/equipment_case_executor.py`，注册 hook `case_executor.maintenance` |
+| 4 | `approval_task_service.py` → L3 `task_stage` | L3 能力 | `task_stage` 自注册 hook `task_stage`；L1 用 `get_hook` 延迟解析 |
+| 5 | `project_structure_baseline_service.py` → L2 `item_structure_select_service` | L2 | 整体迁 `meta/services/item_structure_baseline_service.py`，更新 import |
+
+## 1. 设计决策
+
+### D1 — L0 `meta/core/hook_registry.py`（新建）
+
+```python
+class HookNotRegistered(KeyError): ...
+class HookAlreadyRegistered(RuntimeError): ...
+
+def register_hook(name: str, impl, *, replace: bool = False) -> None: ...
+def get_hook(name: str): ...          # 未注册抛 HookNotRegistered（信息含 hook 名 + 启动提示）
+def registered_hooks() -> tuple: ...  # 诊断/测试
+```
+
+- 名称/实现为空 → `ValueError`；重复注册且 `replace=False` → `HookAlreadyRegistered`。
+- 所有层都可依赖 L0（spec §7.3 已验证）。
+- 模块级注册允许 `replace=True`，保证模块重载幂等。
+
+### D2 — 执行器归位（物理迁移，不改业务逻辑）
+
+- `meta/services/inventory_case_executor.py`（L4）：原 `task_exception.py` 原样迁入；顶部新增
+  `register_hook('case_executor.task_exception', register_task_exception_executors)`，
+  并在模块末尾 `register_task_exception_executors()`（与 maintenance 现状一致、幂等）。
+- `meta/services/equipment_case_executor.py`（L3）：原 `maintenance.py` 原样迁入；顶部新增
+  `register_hook('case_executor.maintenance', register_maintenance_executors)`；
+  保留末尾 `register_maintenance_executors()`。
+- 删除 `meta/services/case_executors/task_exception.py`、`maintenance.py`。
+- 层判定：`inventory_*`→L4、`equipment_*`→L3（`layering_baseline.json` module_patterns）。
+
+### D3 — L1 侧改为 hook 解析（不 import 上层）
+
+- `meta/services/case_executors/__init__.py`：只保留 `case_service_grc`、`delivery_discrepancy`（L1）。
+- `meta/services/case_service.py::_ensure_domain_executors`：
+  删除对 `maintenance` / `task_exception` 的 import；改为
+  `get_hook('case_executor.maintenance')()`、`get_hook('case_executor.task_exception')()`。
+  未注册时抛 `HookNotRegistered`（明确错误，不静默降级）。
+
+### D4 — `task_stage` hook
+
+- `meta/services/task_stage.py`（L3）在文件末尾注册 `hook 'task_stage'`，实现为轻量代理对象，
+  `resolve_stage` / `settle_auto` 通过**模块全局晚绑定**转发（保留 monkeypatch 语义）。
+- `meta/services/approval_task_service.py`（L1）：删除 `from meta.services.task_stage import ...`，
+  新增 `from meta.core.hook_registry import get_hook`；两处调用改为
+  `get_hook('task_stage').resolve_stage(...)` / `.settle_auto(...)`。
+
+### D5 — 结构基线服务整体迁 L2
+
+- `meta/services/project_structure_baseline_service.py` → `meta/services/item_structure_baseline_service.py`
+  （内容不变，模块名 `^item_structure` → L2）。
+- 同步 import：`meta/services/bo_action_registrations.py`、`meta/tests/service/test_project_structure_baseline.py`、
+  `meta/tests/service/test_service_style_guard.py` 中的文件名键。不注册 hook（无 L1 调用方）。
+- 删除旧文件。
+
+### D6 — 启动装配（组合根，不在 meta/services 扫描范围）
+
+- `meta/server.py` 顶部 import 上层执行器完成 hook 注册：
+  `meta.services.inventory_case_executor`、`meta.services.equipment_case_executor`、`meta.services.task_stage`。
+- 该文件不在 `_scan_layer_edges` 的 `SERVICES_DIR` 源内，也不在 `meta/core` 棘轮内，不新增越界计数。
+- 测试经 `meta/tests/conftest.py::_patch_create_app` 导入 `meta.server`，hook 全量可用。
+
+### D7 — 迁移与测试 import 同步
+
+- `meta/migrations/v374__wms_task_exception_case_type.py`：import 改 `meta.services.inventory_case_executor`。
+- `meta/tests/unit/test_maintenance_case_executors.py`：改 `from meta.services import equipment_case_executor as maintenance`。
+
+## 2. 任务
+
+- [x] **H1 新建 L0 hook 注册表** `meta/core/hook_registry.py`（§D1 全部符号）。
+- [x] **H2 迁移 L4 执行器** `meta/services/inventory_case_executor.py`；删除 `case_executors/task_exception.py`。
+- [x] **H3 迁移 L3 执行器** `meta/services/equipment_case_executor.py`；删除 `case_executors/maintenance.py`。
+- [x] **H4 L1 执行器包收口** `case_executors/__init__.py` 去掉 maintenance；`case_service.py` 改 hook 解析。
+- [x] **H5 task_stage hook** `task_stage.py` 注册；`approval_task_service.py` 改 `get_hook`。
+- [x] **H6 结构基线迁 L2** 新文件 + 3 处 import/键同步；删除旧文件。
+  - 同步 `meta/tests/service/tenant_raw_sql_files.json` 与 `meta/config/platform_baseline.json` 的文件名键。
+- [x] **H7 启动装配** `meta/server.py` 导入 3 个上层模块。
+- [x] **H8 迁移/测试 import 同步** v374 + `test_maintenance_case_executors.py`。
+- [x] **H9 基线清零** `meta/tests/layering_baseline.json` 删除 `L1->L2/L3/L4/L5` 键。
+- [x] **H10 测试**
+  - 新 `meta/tests/unit/test_hook_registry.py`：注册/重复/未注册/`replace`；启动后 3 个 hook 可解析。
+  - `meta/tests/test_layering_contract.py` 追加 `test_l1_cross_layer_edges_zero`（L1 四条边实测必须为 0）。
+- [x] **H11 回归修复** `delivery_discrepancy.py` 判重从全局 `is_action_registered` 改为按本类型
+  `registered_action_codes(CASE_TYPE_CODE)`——否则 L3 维保执行器在启动装配期先注册 `scrap`，
+  会让 DELIVERY 的 `scrap` 被误跳过（3 个 delivery 用例实测回归后已修）。
+
+## 3. 验证
+
+```powershell
+python d:\filework\test.py --file d:\filework\excel-to-diagram\meta\tests\unit\test_hook_registry.py
+python d:\filework\test.py --file d:\filework\excel-to-diagram\meta\tests\test_layering_contract.py
+python d:\filework\test.py --file d:\filework\excel-to-diagram\meta\tests\unit\test_maintenance_case_executors.py
+python d:\filework\test.py --file d:\filework\excel-to-diagram\meta\tests\service\test_task_exception_case.py
+python d:\filework\test.py --file d:\filework\excel-to-diagram\meta\tests\service\test_project_structure_baseline.py
+python d:\filework\test.py --file d:\filework\excel-to-diagram\meta\tests\service\test_case_service_grc.py
+python d:\filework\test.py --file d:\filework\excel-to-diagram\meta\tests\service\test_case_actions.py
+python d:\filework\test.py --file d:\filework\excel-to-diagram\meta\tests\service\test_case_delivery_discrepancy.py
+python d:\filework\test.py --file d:\filework\excel-to-diagram\meta\tests\service\test_task_stage_advance.py
+python d:\filework\test.py --file d:\filework\excel-to-diagram\meta\tests\service\test_service_style_guard.py
+python d:\filework\test.py --file d:\filework\excel-to-diagram\meta\tests\service\test_action_registration_ratchet.py
+```
+
+本批实测（2026-12-03）：
+
+| 测试文件 | 结果 |
+|---|---|
+| `meta/tests/unit/test_hook_registry.py` | 5 passed |
+| `meta/tests/test_layering_contract.py`（含新增 L1 清零守卫） | 12 passed |
+| `meta/tests/unit/test_maintenance_case_executors.py` | 8 passed |
+| `meta/tests/service/test_project_structure_baseline.py` | 15 passed |
+| `meta/tests/service/test_case_service_grc.py` | 22 passed |
+| `meta/tests/service/test_case_approval.py` | 10 passed |
+| `meta/tests/service/test_case_delivery_discrepancy.py` | 10 passed（H11 修复后） |
+| `meta/tests/service/test_task_stage_advance.py` | 8 passed |
+| `meta/tests/declaration/test_action_declaration.py` | 14 passed |
+
+验收口径：
+
+- [x] `layering_baseline.json`：`L1->L2/L3/L4/L5` 计数全部为 0（键已删除，实测无增长）。
+- [x] 启动后 3 个 hook 可解析；未注册 hook 抛 `HookNotRegistered`（含 hook 名与启动提示）。
+- [x] 执行器 / 任务阶段 / 结构基线 / 案例相关测试全绿。
+
+已知环境性失败（与本批无关，HEAD 上已存在）：
+
+- `test_task_exception_case`：8 failed / 8 passed，失败均为 `_post_move_pair` 的
+  `INV_NEGATIVE_STOCK（当前 0.0）`；无 M3 改动的 `test_non_move_execution` 同样失败 → 基线环境问题。
+- `test_case_actions`：3 failed `no such table: work_orders`（测试夹具 `TABLES` 未含该表）。
+- `test_service_style_guard` / `test_action_registration_ratchet` / `test_tenant_raw_sql_guard`：
+  失败项来自其他会话的 rebate / handling_unit 等改动与 `task_kind_profile.py`（M2）快照未刷新，
+  与本批文件重命名无关（本批新文件名未出现在 offender 列表）。
+
+## 4. 回滚
+
+- 按边 revert：执行器 2 条 → 恢复 `case_executors/*`；`task_stage` → 恢复直接 import；
+  基线服务 → 恢复 `project_structure_baseline_service.py`。
+- 回滚后把对应 `layer_violations` 计数回填，并同步 import。

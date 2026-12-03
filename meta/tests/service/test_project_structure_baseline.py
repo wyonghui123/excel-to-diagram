@@ -13,7 +13,7 @@ import pytest
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 from meta.migrations import v209__project_structure_baseline as v209
-from meta.services.project_structure_baseline_service import (
+from meta.services.item_structure_baseline_service import (
     ProjectStructureBaselineError,
     ProjectStructureBaselineService,
 )

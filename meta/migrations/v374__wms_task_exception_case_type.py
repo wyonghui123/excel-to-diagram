@@ -196,7 +196,7 @@ def _verify_lint(conn: sqlite3.Connection) -> bool:
 
     def action_exists(action_code):
         from meta.core.case_kernel.executors import registered_action_codes
-        from meta.services.case_executors.task_exception import (
+        from meta.services.inventory_case_executor import (
             register_task_exception_executors)
         register_task_exception_executors()
         return action_code in registered_action_codes(CASE_TYPE['code'])

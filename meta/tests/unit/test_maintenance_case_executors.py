@@ -23,7 +23,7 @@ from meta.core.case_kernel.executors import (  # noqa: E402
     get_case_executor,
     registered_action_codes,
 )
-from meta.services.case_executors import maintenance  # noqa: E402
+from meta.services import equipment_case_executor as maintenance  # noqa: E402
 
 CASE_TYPE_NOTIFICATION = maintenance.CASE_TYPE_NOTIFICATION
 CASE_TYPE_FAILURE = maintenance.CASE_TYPE_FAILURE

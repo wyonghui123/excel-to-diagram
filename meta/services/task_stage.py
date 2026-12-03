@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from meta.core import task_assignee_resolver as resolver
+from meta.core.hook_registry import register_hook
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.task_participation import (
     NOTIFY_ROLE,
@@ -457,5 +458,28 @@ def advance_stage(data_source, task: Dict[str, Any], *,
         return None
     reloaded = _reload_task(data_source, str(task.get('id') or '')) or task
     return _settle_from(data_source, reloaded, actor=actor, now=now) or result
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# FR-003：L1 经 L0 hook 延迟解析本 L3 能力（approval_task_service 不 import 本模块）
+# ─────────────────────────────────────────────────────────────────────────────
+
+class _TaskStageHooks:
+    """轻量代理：调用时按模块全局晚绑定，保留 monkeypatch 语义。"""
+
+    @staticmethod
+    def resolve_stage(*args, **kwargs):
+        return resolve_stage(*args, **kwargs)
+
+    @staticmethod
+    def settle_auto(*args, **kwargs):
+        return settle_auto(*args, **kwargs)
+
+    @staticmethod
+    def advance_stage(*args, **kwargs):
+        return advance_stage(*args, **kwargs)
+
+
+register_hook('task_stage', _TaskStageHooks(), replace=True)
 
 

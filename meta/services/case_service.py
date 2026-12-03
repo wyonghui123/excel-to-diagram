@@ -219,13 +219,16 @@ class CaseService:
     def _ensure_domain_executors(self) -> None:
         """幂等确保内置 + 领域执行器已登记（注册表被测试清空后仍可恢复）。"""
         from meta.core.case_kernel.executors import register_builtin_executors
+        from meta.core.hook_registry import get_hook
         from meta.services.case_executors import (
-            case_service_grc, delivery_discrepancy, maintenance, task_exception)
+            case_service_grc, delivery_discrepancy)
         register_builtin_executors()
         delivery_discrepancy.register_delivery_discrepancy_executors()
         case_service_grc.register_case_service_grc_executors()
-        maintenance.register_maintenance_executors()
-        task_exception.register_task_exception_executors()
+        # FR-003：L3 / L4 执行器经 L0 hook 延迟解析（L1 不得 import 上层）；
+        # 未完成启动装配时 get_hook 抛 HookNotRegistered，明确失败而非静默降级。
+        get_hook('case_executor.maintenance')()
+        get_hook('case_executor.task_exception')()
 
     def _load_action(self, action_id: Any) -> Optional[Dict[str, Any]]:
         rows = self._ds.query(

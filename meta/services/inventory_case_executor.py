@@ -1,11 +1,16 @@
 # -*- coding: utf-8 -*-
-"""[B4 2026-11-25] 作业异常升级案 —— 领域动作执行器。
+"""[B4 2026-11-25] 作业异常升级案 —— 领域动作执行器（L4 库存归属）。
 
 依据:
   docs/specs/spec-wms-task-exception-case-seam-2026-11-25.md §3.2
   docs/specs/spec-wms-work-execution-impl-2026-11-23.md §2.3 / EX-22 / AC-14
+  docs/specs/spec-platform-l1-governance-2026-12-03/spec.md §FR-003（L1→L4 归位）
 
 分层纪律:
+- 本模块由原 `meta/services/case_executors/task_exception.py` 迁入 L4，
+  使 `inventory_posting_service`（L4）/ `quality_case_executors`（L5）依赖合法。
+- 通过 L0 hook `case_executor.task_exception` 暴露给 L1 `CaseService` 延迟解析，
+  L1 不得直接 import 本模块。
 - 复用 `quality_case_executors` 的 no-op 处置动作（use_as_is / rework / scrap /
   return / pending_mrb），本模块只补一个过账动作 `adjust_qty`。
 - 执行器不改 cases / case_lines / case_actions 状态（状态由 CaseService 独占）。
@@ -25,6 +30,7 @@ from meta.core.case_kernel.executors import (
     CaseExecutionResult,
     register_case_executor,
 )
+from meta.core.hook_registry import register_hook
 from meta.services.inventory_posting_service import InventoryPostingService
 from meta.services.quality_case_executors import ensure_registered as \
     ensure_quality_registered
@@ -32,6 +38,8 @@ from meta.services.quality_case_executors import ensure_registered as \
 CASE_TYPE_CODE = 'WMS_TASK_EXCEPTION'
 SOURCE_OBJECT_TYPE = 'task_exception'
 ADJUST_ACTION = 'adjust_qty'
+
+HOOK_NAME = 'case_executor.task_exception'
 
 
 def _first_row(data_source: Any, sql: str,
@@ -170,3 +178,7 @@ def registered_actions() -> Any:
     """本类型已注册动作码（诊断 / 测试用）。"""
     from meta.core.case_kernel.executors import registered_action_codes
     return registered_action_codes(CASE_TYPE_CODE)
+
+
+# L1 通过 L0 hook 延迟解析该注册函数；模块被启动装配导入即完成登记。
+register_hook(HOOK_NAME, register_task_exception_executors, replace=True)

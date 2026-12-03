@@ -18,8 +18,8 @@ from meta.core.case_kernel.executors import (
     CaseActionDef,
     CaseExecutionError,
     CaseExecutionResult,
-    is_action_registered,
     register_case_executor,
+    registered_action_codes,
 )
 
 CASE_TYPE_CODE = 'DELIVERY_DISCREPANCY'
@@ -382,9 +382,14 @@ DEFINITIONS = (
 
 
 def register_delivery_discrepancy_executors() -> None:
-    """幂等登记 7 个 `DELIVERY_DISCREPANCY` 领域动作（导入即调用）。"""
+    """幂等登记 7 个 `DELIVERY_DISCREPANCY` 领域动作（导入即调用）。
+
+    按**本类型**已注册动作判重（不用全局 `is_action_registered`）：`scrap` 等
+    动作码在 MAINT / QUALITY 类型下也存在，全局判重会把本类型动作误跳过。
+    """
+    present = set(registered_action_codes(CASE_TYPE_CODE))
     for definition, executor in DEFINITIONS:
-        if is_action_registered(definition.code):
+        if definition.code in present:
             continue
         register_case_executor(executor, definition, CASE_TYPE_CODE)
 

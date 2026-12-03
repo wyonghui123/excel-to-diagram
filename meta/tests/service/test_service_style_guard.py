@@ -150,7 +150,7 @@ _RAW_SQL_BASELINE = {
     'permission_sync_service.py': 1,
     'print_repository.py': 3,
     'production_reporting_service.py': 5,
-    'project_structure_baseline_service.py': 3,
+    'item_structure_baseline_service.py': 3,
     'purchase_order_fulfillment_service.py': 3,
     'receipt_service.py': 11,
     'rule_config_publish_service.py': 1,

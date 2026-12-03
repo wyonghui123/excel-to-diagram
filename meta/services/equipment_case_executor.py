@@ -1,8 +1,13 @@
 # -*- coding: utf-8 -*-
-"""[P0-6b 2026-11-23] 维保 case 领域动作执行器（报修 / 故障）。
+"""[P0-6b 2026-11-23] 维保 case 领域动作执行器（报修 / 故障）—— L3 设备归属。
 
 依据: docs/specs/plan-asset-management-p0-implementation-2026-11-22.md §5 P0-6
+      docs/specs/spec-platform-l1-governance-2026-12-03/spec.md §FR-003（L1→L3 归位）
 分层纪律:
+- 本模块由原 `meta/services/case_executors/maintenance.py` 迁入 L3，使
+  `equipment_downtime_service`（L3）依赖合法。
+- 通过 L0 hook `case_executor.maintenance` 暴露给 L1 `CaseService` 延迟解析，
+  L1 不得直接 import 本模块。
 - 只登记 `MAINT_NOTIFICATION` / `MAINT_FAILURE` 的动作，满足 case_kernel L12
   「allowed_action_codes 必须已注册」；
 - 执行器**不改** cases / case_lines / case_actions 状态，状态由 `CaseService` 独占；
@@ -30,6 +35,7 @@ from meta.core.case_kernel.executors import (
     register_case_executor,
     registered_action_codes,
 )
+from meta.core.hook_registry import register_hook
 
 CASE_TYPE_NOTIFICATION = 'MAINT_NOTIFICATION'
 CASE_TYPE_FAILURE = 'MAINT_FAILURE'
@@ -42,6 +48,8 @@ SOURCE_EQUIPMENT = 'equipment'
 ORDER_TYPE_MAINTENANCE = 'maintenance'
 
 SEVERITY_VALUES = ('critical', 'high', 'medium', 'low')
+
+HOOK_NAME = 'case_executor.maintenance'
 
 
 def _now() -> str:
@@ -262,4 +270,5 @@ def register_maintenance_executors() -> None:
                 case_type_code=case_type_code)
 
 
+register_hook(HOOK_NAME, register_maintenance_executors, replace=True)
 register_maintenance_executors()

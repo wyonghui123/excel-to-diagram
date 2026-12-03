@@ -129,6 +129,11 @@ from meta.services.trace_service import (
     setup_trace_log_filter, get_or_create_trace_id, get_trace_id,
     TRACE_ID_HEADER
 )
+# [FR-003 2026-12-03] L1 越层归位：启动装配导入上层执行器 / 阶段能力，
+# 让它们向 L0 hook 注册；L1 只经 get_hook 延迟解析，不 import 这些模块。
+import meta.services.inventory_case_executor  # noqa: F401  (L4)
+import meta.services.equipment_case_executor  # noqa: F401  (L3)
+import meta.services.task_stage  # noqa: F401  (L3 hook)
 from meta.api.auth_api import auth_bp, init_auth_services, session_bp
 from meta.api.user_api import user_bp, init_user_services
 from meta.api.permission_set_api import permission_set_bp, init_permission_set_services

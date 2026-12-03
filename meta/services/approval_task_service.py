@@ -19,9 +19,9 @@ from typing import Any, Dict, Optional
 
 from meta.core import task_assignee_resolver as resolver
 from meta.core.approval_meta_loader import get_approval_meta
+from meta.core.hook_registry import get_hook
 from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import apply_tenant_scope
-from meta.services.task_stage import resolve_stage, settle_auto
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +82,7 @@ class ApprovalTaskService:
         # [M5-2/M5-4 2026-11-15] 候选池 = 取人器按当前阶段聚合解析（spec §9.5 / §9.4）：
         # 同阶段多步骤合并；auto 步骤自动通过、notify 步骤只读知会、approve 计入会签。
         stage_no = _stage_no(policy_snapshot)
-        stage = resolve_stage(
+        stage = get_hook('task_stage').resolve_stage(
             policy_snapshot or {}, stage_no,
             {'data_source': self._ds, 'task_type': _task_type_of(policy_snapshot),
              'object_type': object_type, 'record_id': record_id,
@@ -161,7 +161,7 @@ class ApprovalTaskService:
             _open_sla(self._ds, task_id, created_dt)
         # [M5-4] auto / 纯知会阶段不产生人工待办：建完即自动跨过（末阶段则走完）
         if stage['action'] in ('auto', 'notify'):
-            settle_auto(self._ds, task_id, actor='system',
+            get_hook('task_stage').settle_auto(self._ds, task_id, actor='system',
                         now=created_dt.isoformat(timespec='seconds'))
         logger.info('[ApprovalTask] %s id=%s 建审批任务 %s',
                     object_type, record_id, task_id)

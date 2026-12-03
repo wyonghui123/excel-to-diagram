@@ -1,17 +1,21 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 456 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 459 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (330)
+## （根目录） (333)
 
-- [战略合同层 Spec（Strategic Contract Layer）](spec-strategic-contract-2026-12-03.md) · 488 行 · 2026-12-03
+- [战略合同层 Spec（Strategic Contract Layer）](spec-strategic-contract-2026-12-03.md) · 828 行 · 2026-12-03
+- [设计稿：财务模块边界与过账架构 — 元数据驱动 + 单一事实架构](spec-project-g15-finance-boundary-2026-11-04.md) — 设计稿（仅研究 · 594 行 · 2026-12-03
 - [平台级电子签署 Spec（E-Signature）](spec-platform-e-signature-2026-12-03.md) · 659 行 · 2026-12-03
 - [平台级文档抽取 / OCR Spec（Document Extraction）](spec-platform-document-extraction-2026-12-02.md) · 736 行 · 2026-12-03
+- [Spec：财务域 Phase 0 —— 会计事件与过账契约（C 混合型）](spec-finance-phase0-2026-12-03.md) — 待确认（Spec · 382 行 · 2026-12-03
 - [SAP 合同管理（Contract Management）深度研究（2026-12-03）](research-sap-contracts-2026-12-03.md) · 567 行 · 2026-12-03
+- [采购/ERP 套件合同能力竞品调研（6 家）](research-procurement-suite-contracts-2026-12-03.md) · 361 行 · 2026-12-03
 - [Oracle Fusion 合同管理（Contracts）深度研究（2026-12-03）](research-fusion-contracts-2026-12-03.md) · 559 行 · 2026-12-03
 - [电子签署头部产品横向研究（2026-12-03）](research-e-signature-head-products-2026-12-03.md) · 255 行 · 2026-12-03
+- [CLM 专线竞品研究（战略合同层视角）](research-clm-specialists-2026-12-03.md) · 315 行 · 2026-12-03
 - [电子签署实现计划（P0）](plan-e-signature-impl-2026-12-03.md) · 143 行 · 2026-12-03
 - [平台级文档抽取 / OCR 实现方案与任务分解](plan-document-extraction-impl-2026-12-02.md) · 487 行 · 2026-12-03
 - [头部产品平台分层与治理对标（2026-12-03）](analysis-platform-l1-governance-competitive-2026-12-03.md) · 79 行 · 2026-12-03
@@ -208,7 +212,6 @@
 - [D5 任务清单：调拨发货侧红冲](spec-reversal-platform-d5-tasks-2026-11-06.md) · 47 行 · 2026-11-07
 - [研究：项目类型的四层对象模型（商务层 / 履约层 / 主数据层 / 结构配置层）](spec-project-type-object-model-research-2026-10-31.md) · 319 行 · 2026-11-07
 - [细化稿：G4 工程 BOM 消费方（工程变更单 + 差异应用）](spec-project-g4-engineering-bom-2026-11-03.md) — 已评审（2026-11- · 388 行 · 2026-11-07
-- [设计稿：财务模块边界与过账架构 — 元数据驱动 + 单一事实架构](spec-project-g15-finance-boundary-2026-11-04.md) — 设计稿（仅研究 · 594 行 · 2026-11-07
 - [实施方案：G15 ETO — Oracle 引用式 + SAP 任务轴](spec-project-g15-eto-solution-2026-11-04.md) — P1 · 475 行 · 2026-11-07
 - [研究稿：ETO（按单设计）头部产品研究 — SAP 专题](spec-project-g15-eto-sap-benchmark-2026-11-04.md) — 研究稿（仅研究 · 503 行 · 2026-11-07
 - [研究稿：ETO 双雄深度对比 — Oracle vs SAP](spec-project-g15-eto-oracle-vs-sap-2026-11-04.md) — 研究稿（仅研究 · 389 行 · 2026-11-07
@@ -511,7 +514,7 @@
 
 ## spec-platform-l1-governance-2026-12-03 (2)
 
-- [M2 任务清单：任务校验接线（FR-004 / FR-005）](spec-platform-l1-governance-2026-12-03/tasks.md) · 147 行 · 2026-12-03
+- [M2 任务清单：任务校验接线（FR-004 / FR-005）](spec-platform-l1-governance-2026-12-03/tasks.md) · 300 行 · 2026-12-03
 - [Spec：业务平台层（L1）治理规则与守卫细化（2026-12-03）](spec-platform-l1-governance-2026-12-03/spec.md) · 420 行 · 2026-12-03
 
 ## spec-print-fieldset-2026-11-20 (1)
