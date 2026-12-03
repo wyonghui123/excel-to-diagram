@@ -1,10 +1,11 @@
 # 平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）
 
-> **状态: 已实施（2026-12-03 复核；FR-001 ~ FR-014 均有落地记录与验收结果；NFR/IF/TR 全部复核通过，见 §4–§6）**
+> **状态: 已实施（2026-12-03 复核；FR-001 ~ FR-014 均有落地记录与验收结果；NFR/IF/TR 全部复核通过，见 §4–§6）；FR-015（前端分层）为 2026-12-04 新增研究稿，未实施**
 > 日期: 2026-12-01
 > 修订: 2026-12-01 二次核验——TBD-1~TBD-10 全部按数据库/schema/服务/前端实测复核，Spec 由「拟建方案」修正为「现状已具备 + 剩余缺口」。
 > 修订: 2026-12-02 按横切能力口径纠正 L5 范围——`pricing_*` 内核族/配置价/汇率/外部价源→L5，域适配逐个显式登记→L4，删除 L4 裸 `pricing` 模式（见 FR-003-3）。
 > 修订: 2026-12-03 增补 FR-003-5——L4 实测 61,375 行 / 171 文件，盘点出 10,085 行 / 38 文件（16.4%）可下沉（金额内核/财务横切/编排骨架/平台机制），并区分 38 个 interceptor 样板与 21 个域规则守卫；同日完成 12 文件 / 1,686 行的逻辑归属（未搬目录），契约测试全绿。
+> 修订: 2026-12-04 增补 FR-015 前端分层与 UI 下沉——对标 Salesforce / SAP / ServiceNow / Dynamics 365 / Oracle Redwood / Odoo，确立 FE-L0/L1/L2 三层与「common 零业务依赖」守卫；实测 111 views / 292 components / 180 composables，输出 A/B/C 三档下沉清单。
 > 性质: 架构收敛 Spec（不是新功能开发）；P0 只加守卫与契约，不搬目录、不拆微服务、不改表结构。
 >
 > 来源：两轮分层研究分析（代码量实测 + 头部产品对标 + WM/MES 拆分判断）与用户已采纳的 4 项调整。
@@ -590,6 +591,58 @@
 
 ---
 
+### FR-015 前端分层与 UI 下沉（P1/P2，研究稿 2026-12-04）
+
+**问题**：前端在分层基线中整体归 L0，没有自己的依赖守卫。实测 `views` 111 文件 / 51,859 行、`components` 292 / 88,053、`composables` 180 / 40,837；组件目录 `common` ≈221 个、`business` 仅 5 个。结果是：平台目录里混入 6 个直接依赖业务服务的「伪通用」组件；金额、批次/序列号、单位换算、组织/客商、单据行编辑等业务原语缺失或重复实现。
+
+**头部产品对标（2026-12-04，公开官方文档）**
+
+| 产品 | 基础层 | 通用业务原语 | 页面生成与扩展 |
+|---|---|---|---|
+| Salesforce | SLDS 令牌 + `lightning-*` 基础组件 | 记录表单、列表视图、审批、附件 | FlexiPage（区域 + 组件 + 属性）；基础命名空间不可改，扩展只能加新组件（[FlexiPage](https://developer.salesforce.com/docs/atlas.en-us.236.0.api_meta.meta/api_meta/meta_flexipage.htm)） |
+| SAP | SAPUI5 控件 + Fiori elements 页面模板（List Report / Object Page / Overview） | 值帮助、金额与计量单位注解、草稿、导出、附件 | OData 注解 + manifest 运行时生成；只用 extensionAPI 扩展（[Fiori](https://experience.sap.com/fiori-design-web/v1-44/floorplan-overview/)） |
+| ServiceNow | Horizon 设计系统 + Now Experience Web Components | 记录页模板、表单/列表、附件、playbook | 页面 / 变体 / preset；组件以 properties/events 通信，标准页用变体覆盖（[Horizon](https://horizon.servicenow.com/workspace/components)） |
+| Dynamics 365 / Power Apps | Fluent UI + Dataverse | 表单、视图、时间线、附件、货币/查找控件 | 表/列/关系自动生成 UI，表单与视图独立元数据，深度定制走 PCF（[模型驱动应用](https://learn.microsoft.com/en-us/training/modules/get-started-with-model-driven-apps-in-powerapps/2-building-blocks-of-model-driven-apps)） |
+| Oracle Redwood | Redwood 组件 / 复合组件 / 页面模式 | 概览页、工作列表、审批通知、附件预览 | Fusion 配置 + VB Studio 扩展点，不改标准应用（[Redwood](https://redwood.oracle.com/)） |
+| Odoo（开源参照） | base/web 的 form/list/search/kanban 视图与字段 widget | monetary 金额/币种、计量单位、附件、消息流 | XML 视图按 model+type 解析；`inherit_id` + xpath + priority 继承覆写（[视图继承](https://www.odoo.com/documentation/master/developer/reference/backend/views.html)） |
+
+**共性结论（4 条）**：① 三层固化——设计令牌/基础组件 → 页面模板 → 领域页面；② 实体 schema 与页面 schema 分离；③ 高频业务能力做成平台原语，领域层只配置与组合；④ 基础层禁止依赖业务，扩展走配置/继承/扩展点。
+
+**要求**：
+
+1. **三层与依赖方向**（与后端 L0/L1/L2 同构）：
+
+| 层 | 目录 | 允许依赖 | 禁止 |
+|---|---|---|---|
+| FE-L0 平台 UI | `src/components/common`、`src/components/ui`、`src/utils`、`src/styles` | Element Plus、FE-L0 | `src/services/*` 业务模块、域 store、`src/views` |
+| FE-L1 通用业务组件 | `src/components/business` | FE-L0、`src/services` 通用接口 | `src/views`、跨域业务规则 |
+| FE-L2 领域页面 | `src/views`、`src/router`、schema `ui_view_config` | FE-L0/L1、services 全域 | 直接 `axios` / `fetch` |
+
+2. **下沉清单**：
+   - **A 纯 UI 原语 → FE-L0**：金额/币种/税率（现状 16 文件 111 处、无统一 `formatCurrency`）、批次/序列号选择（无实现）、组织/客商选择（仅通用 `BoListSelector`/`BoCodeSelector`，无领域语义封装）、单位换算（79 个 schema 有 `uom`、无组件）、扫码（`ScanInput` 111 行与 `WorkScanStep` 99 行两套）。
+   - **B 通用业务组件 → FE-L1**：审批面板（`ApprovalFlowSteps` 110 + `TaskDetailDrawer` 758 + `ApprovalPolicyPanel` 730 三套）、附件/打印（`AttachmentSection` 574、`PrintPanel` 169、`PrintPlatform` 933）、导入导出（`ImportDialog` 1,986 / `ExportDialog` 623，已收在 MetaListPage/MetaTable）、报表页工厂（`SupplierUninvoicedLedger` 891 / `EquipmentRuntimeBoard` 367 / `HandlingUnitDocs` 266 同一骨架）、单据行编辑（`ObjectChildSection` 583 + 域内专属弹窗）。
+   - **C 薄页收敛 → FE-L2 配置化**：`ChangeHistory` 75、`TaskBoard` 138、`MobileTaskList` 52、`TaskCenter` 152、`PlatformOpsJobs` 163、`IntegrationImports` 316、`HandlingUnitDocs` 266、`SignatureRequestListPage` 321。正确样板：`IntegrationResourceView` 22 行直接挂 `MetaResourcePage`。
+   - **不做**：`ComponentComparison` 8,392、`AADiagramApp` 6,403、`LayoutControlPanel` 1,892 及图表/看板——产品核心，不是下沉对象。
+
+3. **伪通用组件归位**（FE-L0 → FE-L1）：`DetailPage` 2,212（`docFlowService`）、`AssociationSection` ≈2,195（`taskService`）、`SearchHelpDialog` 1,451（`permissionService`）、`ConditionRuleEditor` 1,013（`permissionService`）、`RuleTracePanel` 811（`ruleCenterService`）、`AmountBreakdownPanel` 358（`amountTraceService`）。`common` 必须回到零业务 API 依赖。
+
+4. **先去重再下沉**：合并两份 `MetaForm`（`common` 639 行 / `meta` 327 行），否则下沉会放大分裂。
+
+5. **守卫**：新增前端依赖扫描（Node/vitest 脚本即可，不强制引入新 lint 插件），产物 `frontend_layering_baseline.json` 只减不增；CI 阻断新增越界。
+
+**非目标**：微前端/模块联邦、组件市场、全量零代码生成、实时看板重构、重建设计令牌体系（沿用 Element Plus CSS 变量）。
+
+**验收**：
+- `components/common` 对 `services` 业务模块的 import = 0（存量基线归零）；
+- A 档每个原语只有一份实现，且被 ≥1 个 schema 页面直接复用；
+- B 档组件被 ≥2 个业务域引用；
+- C 档薄页减少 ≥6 个；
+- 前端分层守卫测试绿，基线只减不增。
+
+**实施顺序**：P0 合并 `MetaForm` → P1 金额原语 + 导入导出/附件/打印归位 → P2 审批面板 + 报表页工厂 + 薄页收敛 → P3 行编辑 / 批次序列号 / 组织客商 / 单位换算。
+
+---
+
 ## 4. 非功能需求（NFR）
 
 | 编号 | 需求 | 指标 / 约束 | 优先级 |
@@ -686,6 +739,8 @@
 
 前端 ≈166.5k：`components` 69,602（221）、`views` 45,608（80）、`composables` 24,865（115）、`services` 17,678（87）。
 
+> 前端复查（2026-12-04，口径 `*.vue/*.js/*.ts` 全量）：`components` 88,053（292）、`views` 51,859（111）、`composables` 40,837（180）；`services` 未重测。
+
 关键桶（后端/前端）：BO 平台 48,485/50,212；通用 34,825/22,069；集成 19,629/5,624；事件到处置 23,902/5,605；权限 18,788/6,520；主数据 17,631/2,884（**其中主数据本体 ≈8~9k**，其余为采购/销售交易服务）；规则 14,058/8,586；仓储 11,571/0；任务 11,023/4,331；销售 10,530/363；HU/Batch/SN 8,484/745；库存 7,007/0；用户 7,702/1,779；生产 6,052/0；定价 6,139/2,802；采购 5,075/36；消息 4,361/1,778；运输 3,950/0；审批 3,213/142；资产 2,885/410；项目 881/112。
 
 > 口径：按文件名/模块名关键词分桶，仅用于判断「重心在哪」，不作为财务口径。
@@ -709,6 +764,7 @@
 | **M2 作业内核**（P1） | FR-008/009/010（WMS/MES 两包） | 补 `allowed_doc_ref_types` 校验、`resolve_location`、场景包配置 | 新增场景零内核改动 |
 | **M3 主数据治理**（P2） | FR-005/006 | Party 缺口关闭、合并动作、变更事件 | 合并 dry-run + 回滚可用 |
 | **M4 设备与边缘**（P2） | FR-012/013/014 | 离线队列、部署单元配置、迁移登记 | 断网重放幂等；独立进程可启动 |
+| **M5 前端收敛**（P1/P2） | FR-015 | FE 三层守卫、金额原语、导入导出/附件/打印归位、薄页收敛 | `common` 业务 import=0；基线只减；薄页 ≥6 个收敛 |
 
 > 阶段划分依据：M0 不改变运行时，风险最低；M1 只改调用方；M2 复用既有作业实现；M3/M4 依赖前序稳定。
 
@@ -813,12 +869,18 @@ L0 技术平台  BO 引擎/元数据 | 动作执行 | 权限内核 | UI 组件 |
 - 财务接口：`customer_invoice`/`vendor_invoice` 适配只做映射，不含计价规则。
 
 #### 9.3.7 前端分层
-```
-views（领域页面） → services（HTTP 封装） → 后端 API
-       ↓
-components（通用/领域组件） ← composables（状态/逻辑）
-```
-守卫：`views` 不出现 `axios`/`fetch`；`components` 不 import `views`；平台组件（L0）不 import 领域 store。
+
+**三层落点**（详见 FR-015）：
+
+| 层 | 落点 | 职责 | 守卫 |
+|---|---|---|---|
+| FE-L0 平台 UI | `components/common`、`components/ui`、`utils`、`styles` | 设计令牌、基础控件、MetaTable/MetaForm/MetaListPage/DetailPage、格式化 | 禁止 import `services/*` 业务模块、域 store、`views` |
+| FE-L1 通用业务组件 | `components/business` | 审批、附件、打印、导入导出、行编辑、组织/客商、批次序列号、报表页工厂 | 禁止 import `views`；不得承载跨域规则 |
+| FE-L2 领域页面 | `views`、`router`、schema `ui_view_config` | 页面组合、域交互、custom_page | 禁止直接 `axios`/`fetch` |
+
+**现状**：列表/详情/表单已由 `dynamicRoutes` 5 个模板 + `MetaListPage`（2,933 行）/`DetailPage`（2,212）/`MetaTable`（1,371）驱动，366 个 schema 普遍带 `ui_view_config`；但 `common` ≈221 个 vs `business` 5 个，且 6 个 `common` 组件直接 import 业务服务。剩余下沉空间在原语与薄页，不在页面模板（清单见 FR-015）。
+
+**守卫实现**：Node/vitest 扫描 `import` 图 → `frontend_layering_baseline.json`（存量越界只减不增）；CI 对新增越界报红。与后端 `test_layering_contract.py` 同一思路，不引入新 lint 依赖。
 
 ### 9.4 备选方案
 
