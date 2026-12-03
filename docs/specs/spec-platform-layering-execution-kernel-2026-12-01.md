@@ -301,7 +301,7 @@
 
 ---
 
-### FR-007 组织与数据范围显式化（P1）
+### FR-007 组织与数据范围显式化（P1，已落地）
 
 **现状（复核，2026-12-01）**：
 - **已有专门求值器**：`OrgScopeService`（`meta/services/org_scope_service.py`）— `visible_org_ids()`、`visible_org_ids_for_function()`、`expand_subtree()`、`build_read_conditions()`、`record_org_ids()`、`is_writable()`；单一真源是 BO YAML 的 `org_scope` 声明；控制参数 `org_scope_enforce` 三态 `off|compat|enforce`（迁移 v228），当前默认 `off`。
@@ -320,6 +320,14 @@
 - `OrgScopeService` 单测覆盖三态与子树展开；
 - intra_trade 三用例（缺功能码 / 域不可见 / 两者具备）；
 - 守卫：L2–L4 新增裸 `org_id IN` 即红（基线 0）；L0/L1 权限与规则域内部存量 24 处冻结（只减不增）。
+
+**落地记录（2026-12-03 验收）**：
+- **单一求值入口**：`meta/services/org_scope_service.py::OrgScopeService` 提供 `visible_org_ids` / `visible_org_ids_for_function` / `expand_subtree` / `build_read_conditions` / `record_org_ids` / `is_writable` / `check_function`；BO YAML 的 `org_scope` 声明仍是唯一真源，未新建 `DataScopeResolver`。
+- **三态开关**：`org_scope_enforce`（`off|compat|enforce`，迁移 v228）默认 `off`；`compat` 只记录差异不拦截，`enforce` 由拦截器注入读过滤并拒绝越界写/移动。
+- **裸谓词守卫**：`meta/tests/test_layering_contract.py::test_business_layers_no_bare_org_predicate` 扫描 L1–L4（`ORG_PREDICATE_SCAN_LAYERS`），基线 `org_predicate_violations = {}`（业务层 0 处）；仅 6 个组织/权限域实现文件白名单豁免；另有 `test_org_predicate_pattern_self_test` 防正则失配。
+- **intra_trade 收口**：`meta/services/party_scope_service.py::resolve_party_for_intra_trade` 已由桩改为实实现——双门禁「功能码（`internal_trade:read` / `internal_invoice:read` 任一）× 单据上下文组织域可见性（复用 `visible_org_ids_for_function`）」缺一不放行；通过后按 `party_id` 直读 `source=org`（detail 粒度，不进 archive 列表）并写 `audit_logs(action='intra_trade_resolve')`；权限/组织查询异常一律 fail-closed。
+- **说明**：`FUNCTION_KEYS` 仍为占位功能码，待 F2+IV 实际权限码注册后校准（行为已固化，仅常量待对齐）。
+- **验收**：`test_org_scope_declarations.py`（子树/排除/管理员/三态/读条件/写校验/拦截器）+ `test_party_scope_intra_trade.py`（缺功能码 / 域不可见 / 两者具备）+ 分层守卫共 **56 项通过**。同批唯一红项为 `test_registry_declarations_are_valid` 报 13 个新增 schema（consignment/delivery/wave/type_definition 等）未声明 `org_scope`，属交付/发货模型在途变更，非本 FR 范围，未改动。
 
 ---
 
