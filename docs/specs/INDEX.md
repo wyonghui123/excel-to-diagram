@@ -1,18 +1,24 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 447 篇 / 41 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 454 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (323)
+## （根目录） (329)
 
+- [平台级电子签署 Spec（E-Signature）](spec-platform-e-signature-2026-12-03.md) · 659 行 · 2026-12-03
+- [平台级文档抽取 / OCR Spec（Document Extraction）](spec-platform-document-extraction-2026-12-02.md) · 736 行 · 2026-12-03
+- [SAP 合同管理（Contract Management）深度研究（2026-12-03）](research-sap-contracts-2026-12-03.md) · 567 行 · 2026-12-03
+- [Oracle Fusion 合同管理（Contracts）深度研究（2026-12-03）](research-fusion-contracts-2026-12-03.md) · 559 行 · 2026-12-03
+- [电子签署头部产品横向研究（2026-12-03）](research-e-signature-head-products-2026-12-03.md) · 255 行 · 2026-12-03
+- [电子签署实现计划（P0）](plan-e-signature-impl-2026-12-03.md) · 143 行 · 2026-12-03
+- [平台级文档抽取 / OCR 实现方案与任务分解](plan-document-extraction-impl-2026-12-02.md) · 487 行 · 2026-12-03
+- [头部产品平台分层与治理对标（2026-12-03）](analysis-platform-l1-governance-competitive-2026-12-03.md) · 79 行 · 2026-12-03
 - [平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）](spec-platform-layering-execution-kernel-2026-12-01.md) · 630 行 · 2026-12-02
-- [平台级文档抽取 / OCR Spec（Document Extraction）](spec-platform-document-extraction-2026-12-02.md) · 735 行 · 2026-12-02
 - [设备集成层（P2）实现规格：共享内核 + 接入契约](spec-device-integration-p2-2026-11-30.md) · 553 行 · 2026-12-02
 - [CPQ 参考规范（Oracle Fusion CPQ · Salesforce CPQ / Revenue Cloud Advanced · SAP CPQ）](spec-cpq-reference-2026-12-01.md) · 900 行 · 2026-12-02
 - [头部 ERP/CRM 返利能力横向研究（2026-12-02）](research-rebate-landscape-2026-12-02.md) · 458 行 · 2026-12-02
 - [Oracle Fusion 返利（Rebate）深度研究（2026-12-02）](research-fusion-rebate-2026-12-02.md) · 283 行 · 2026-12-02
-- [平台级文档抽取 / OCR 实现方案与任务分解](plan-document-extraction-impl-2026-12-02.md) · 487 行 · 2026-12-02
 - [待开票台账（Supplier Uninvoiced Ledger）实施方案 v2 — 单一事实审视版](spec-supplier-uninvoiced-ledger-2026-11-29.md) — M0 · 891 行 · 2026-12-01
 - [序列号域实现规格（Serial Number Domain Spec）](spec-serial-domain-2026-12-01.md) — 范围已确认（2026-1 · 567 行 · 2026-12-01
 - [批次域实现规格（Batch / Lot Domain Spec）](spec-batch-domain-2026-12-01.md) — 待批准（批准后按 · 443 行 · 2026-12-01
@@ -501,6 +507,10 @@
 - [Spec: 平台级 Case 内核（问题 / 风险 / 事件 → 责任方 → 处置 → 闭环）](spec-platform-case-2026-11-19/spec.md) · 881 行 · 2026-11-20
 - [K9 增补草案 — 服务案例与 GRC 案例（Service / GRC Case）](spec-platform-case-2026-11-19/spec-k9-service-case-draft.md) · 388 行 · 2026-11-20
 - [K10 — Case 内核 UI 方案 v2（头部产品对标 + 平台化审视）](spec-platform-case-2026-11-19/spec-k10-case-ui-draft.md) · 643 行 · 2026-11-20
+
+## spec-platform-l1-governance-2026-12-03 (1)
+
+- [Spec：业务平台层（L1）治理规则与守卫细化（2026-12-03）](spec-platform-l1-governance-2026-12-03/spec.md) · 420 行 · 2026-12-03
 
 ## spec-print-fieldset-2026-11-20 (1)
 

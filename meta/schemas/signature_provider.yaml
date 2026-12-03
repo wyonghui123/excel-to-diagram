@@ -1,0 +1,165 @@
+# 签署服务商配置（租户级）
+# 依据: docs/specs/spec-platform-e-signature-2026-12-03.md §2.2 / D-ES-13 / D-ES-15
+#
+# 口径（已定，勿重复讨论）:
+#   ① capabilities_json 只是「租户启用子集」，能力真源在 adapter.capabilities()。
+#   ② 超集必须在启动/配置写入时失败（signature/providers.validate_capabilities）。
+#   ③ credential_ref 只存密钥引用，禁止明文（D-ES-09）。
+#   ④ 本对象无菜单、无通用 CRUD，配置入口由 signature_bp 提供。
+
+id: signature_provider
+name: 签署服务商
+table_name: signature_providers
+description: 租户级电子签署服务商配置（1 行 = 1 个已启用厂商实例）
+
+tenancy: tenant
+
+resource:
+  type: independent
+  inherit_owner: false
+
+skip_generic_api: true
+
+semantics:
+  meaning: 签署服务商配置
+  category: auxiliary
+  aliases: [签署服务商, provider, e-sign provider]
+
+aspects: [audit_aspect]
+
+audit:
+  enabled: true
+  create: {enabled: true, fields: all}
+  update: {enabled: true, fields: changed_only, exclude: [id, created_at, updated_at, created_by, updated_by]}
+  delete: {enabled: true, fields: business_only, exclude: [id, created_at, updated_at, created_by, updated_by]}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics: {readonly_always: true}
+    ui: {visible: false, editable: false}
+
+  - id: code
+    name: 服务商编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 40
+    description: 租户内唯一编码，如 esign_cn / fadada / docusign
+    ui: {widget: input, fieldGroup: 基本信息, fieldGroupPosition: 10}
+
+  - id: name
+    name: 展示名
+    type: string
+    db_column: name
+    required: true
+    max_length: 100
+    description: 展示名称
+    ui: {widget: input, fieldGroup: 基本信息, fieldGroupPosition: 20}
+
+  - id: adapter
+    name: 适配器
+    type: string
+    db_column: adapter
+    required: true
+    max_length: 60
+    description: 适配器注册表键，必须已注册
+    ui: {widget: input, fieldGroup: 基本信息, fieldGroupPosition: 30}
+
+  - id: endpoint
+    name: API 基址
+    type: string
+    db_column: endpoint
+    max_length: 300
+    description: 厂商 API 基址
+    ui: {widget: input, fieldGroup: 连接, fieldGroupPosition: 40}
+
+  - id: credential_ref
+    name: 凭证引用
+    type: string
+    db_column: credential_ref
+    max_length: 200
+    description: 密钥管理引用，禁止明文
+    ui: {widget: input, fieldGroup: 连接, fieldGroupPosition: 50}
+
+  - id: capabilities_json
+    name: 启用能力
+    type: text
+    db_column: capabilities_json
+    description: 租户启用的能力子集（JSON 数组），必须 ⊆ adapter.capabilities()
+    ui: {widget: textarea, fieldGroup: 能力与合规, fieldGroupPosition: 60}
+
+  - id: compliance_json
+    name: 合规声明
+    type: text
+    db_column: compliance_json
+    description: 合规声明（JSON），如 cn_ca / gm_algorithm / onsite_evidence / private_deploy
+    ui: {widget: textarea, fieldGroup: 能力与合规, fieldGroupPosition: 70}
+
+  - id: region
+    name: 数据区域
+    type: string
+    db_column: region
+    required: true
+    default: CN
+    max_length: 20
+    description: 数据驻留区域，用于出境合规判断
+    ui:
+      widget: select
+      options:
+        - {value: CN, label: 中国大陆}
+        - {value: US, label: 美国}
+        - {value: EU, label: 欧盟}
+      fieldGroup: 能力与合规
+      fieldGroupPosition: 80
+
+  - id: deployment
+    name: 部署形态
+    type: string
+    db_column: deployment
+    required: true
+    default: cloud
+    max_length: 20
+    description: 部署形态，与场景约束匹配
+    ui:
+      widget: select
+      options:
+        - {value: cloud, label: SaaS}
+        - {value: private, label: 私有化}
+        - {value: hybrid, label: 混合}
+      fieldGroup: 能力与合规
+      fieldGroupPosition: 90
+
+  - id: is_active
+    name: 启用
+    type: integer
+    db_column: is_active
+    required: true
+    default: 1
+    description: 启停标记
+    ui: {widget: select, options: [{value: 1, label: 启用}, {value: 0, label: 停用}], fieldGroup: 能力与合规, fieldGroupPosition: 100}
+
+indexes:
+  - {fields: [tenant_id, code], unique: true, name: uq_signature_provider_code}
+  - {fields: [tenant_id, is_active], name: ix_signature_provider_active}
+
+actions:
+  - {id: signature_provider_create, type: custom, method: POST, path: /api/v1/signature/providers}
+  - {id: signature_provider_update, type: custom, method: PATCH, path: "/api/v1/signature/providers/{id}"}
+  - {id: signature_provider_list, type: custom, method: GET, path: /api/v1/signature/providers}
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    pageSize: 20
+    columns:
+      - {key: code, title: 编码, width: 120, position: 1}
+      - {key: name, title: 名称, width: 160, position: 2}
+      - {key: region, title: 区域, width: 100, position: 3}
+      - {key: deployment, title: 部署, width: 100, position: 4}
+      - {key: is_active, title: 启用, width: 80, position: 5}

@@ -580,6 +580,8 @@ class ApplicationBuilder:
         from meta.api.attachment_api import attachment_bp
         # [文档抽取 v430 2026-12-02] /api/v1/attachments/*/extractions + /api/v1/extractions/*。
         from meta.api.extraction_api import extraction_bp
+        # [电子签署 v437 2026-12-03] /api/v1/signature_requests/* + /api/v1/signature_callbacks/*。
+        from meta.api.signature_api import signature_bp
         # [打印平台 M4 2026-11-15] /api/print/*（与 server.py 同址）。
         from meta.api.print_api import print_bp
         from meta.api.audit_management_api import audit_mgmt_bp
@@ -683,6 +685,7 @@ class ApplicationBuilder:
         # [附件平台 v269 2026-11-13] /api/v1/attachments/* + /api/v1/attachment-links/*
         app.register_blueprint(attachment_bp)
         app.register_blueprint(extraction_bp)
+        app.register_blueprint(signature_bp)
         # [打印平台 M4 2026-11-15] /api/print/*
         app.register_blueprint(print_bp)
         app.register_blueprint(audit_mgmt_bp)

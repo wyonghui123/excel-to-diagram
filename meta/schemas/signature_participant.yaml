@@ -1,0 +1,152 @@
+# 签署参与方
+# 依据: docs/specs/spec-platform-e-signature-2026-12-03.md §2.4
+#
+# 口径:
+#   ① auth_level 不得低于请求的 auth_level_required（服务层校验）。
+#   ② 外部签署人不建账号，用一次性签名链接 token（N-ES-03）。
+#   ③ 同一请求下 (role, email) 唯一。
+
+id: signature_participant
+name: 签署参与方
+table_name: signature_participants
+description: 签署请求的参与方（谁签、什么角色、认证等级）
+
+tenancy: tenant
+
+resource:
+  type: independent
+  inherit_owner: false
+
+skip_generic_api: true
+
+semantics:
+  meaning: 签署参与方
+  category: auxiliary
+  aliases: [参与方, signer, participant]
+
+aspects: [audit_aspect]
+
+audit:
+  enabled: true
+  create: {enabled: true, fields: all}
+  update: {enabled: true, fields: changed_only, exclude: [id, created_at, updated_at, created_by, updated_by]}
+  delete: {enabled: true, fields: business_only, exclude: [id, created_at, updated_at, created_by, updated_by]}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics: {readonly_always: true}
+    ui: {visible: false, editable: false}
+
+  - id: request_id
+    name: 签署请求
+    type: integer
+    db_column: request_id
+    required: true
+    description: 所属请求
+    ui: {widget: number, fieldGroup: 基本信息, fieldGroupPosition: 10}
+
+  - id: role
+    name: 角色
+    type: string
+    db_column: role
+    required: true
+    max_length: 20
+    description: signer / approver / witness / cc
+    ui:
+      widget: select
+      options:
+        - {value: signer, label: 签署方}
+        - {value: approver, label: 审批方}
+        - {value: witness, label: 见证方}
+        - {value: cc, label: 抄送}
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: party_type
+    name: 参与方类型
+    type: string
+    db_column: party_type
+    required: true
+    max_length: 20
+    description: internal_user / supplier_contact / customer_contact / external_email
+    ui:
+      widget: select
+      options:
+        - {value: internal_user, label: 内部用户}
+        - {value: supplier_contact, label: 供应商联系人}
+        - {value: customer_contact, label: 客户联系人}
+        - {value: external_email, label: 外部邮箱}
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: party_ref_id
+    name: 参与方引用 ID
+    type: integer
+    db_column: party_ref_id
+    description: 内部用户或联系人 ID（external_email 可空）
+    ui: {widget: number, fieldGroup: 基本信息, fieldGroupPosition: 40}
+
+  - id: display_name
+    name: 展示名
+    type: string
+    db_column: display_name
+    required: true
+    max_length: 100
+    description: 展示名
+    ui: {widget: input, fieldGroup: 基本信息, fieldGroupPosition: 50}
+
+  - id: email
+    name: 邮箱
+    type: string
+    db_column: email
+    max_length: 200
+    description: 发送签署链接的邮箱
+    ui: {widget: input, fieldGroup: 联系, fieldGroupPosition: 60}
+
+  - id: mobile
+    name: 手机
+    type: string
+    db_column: mobile
+    max_length: 40
+    description: 短信/人脸认证手机
+    ui: {widget: input, fieldGroup: 联系, fieldGroupPosition: 70}
+
+  - id: auth_level
+    name: 认证等级
+    type: string
+    db_column: auth_level
+    required: true
+    default: none
+    max_length: 20
+    description: 本参与方要求等级，不得低于请求要求
+    ui:
+      widget: select
+      options:
+        - {value: none, label: 无}
+        - {value: sms, label: 短信}
+        - {value: password, label: 密码}
+        - {value: face, label: 人脸}
+        - {value: video, label: 视频双录}
+        - {value: ca_cert, label: CA 证书}
+      fieldGroup: 联系
+      fieldGroupPosition: 80
+
+  - id: order_no
+    name: 签署顺序
+    type: integer
+    db_column: order_no
+    required: true
+    default: 1
+    description: 签署顺序（并行填同一序号）
+    ui: {widget: number, fieldGroup: 联系, fieldGroupPosition: 90}
+
+indexes:
+  - {fields: [request_id, role, email], unique: true, name: uq_signature_participant_role_email}
+  - {fields: [request_id, order_no], name: ix_signature_participant_order}
+  - {fields: [tenant_id], name: idx_signature_participants_tenant}

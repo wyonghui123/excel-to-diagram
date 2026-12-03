@@ -1,0 +1,237 @@
+# 签署请求（头）
+# 依据: docs/specs/spec-platform-e-signature-2026-12-03.md §2.3 / §4.1 / D-ES-02 / D-ES-10
+#
+# 口径:
+#   ① status 是事件流的物化快照，不是真源；可用 rebuild_status 重放恢复。
+#   ② provider_id 在 submit 时固化，后续配置变更不追溯。
+#   ③ 同一文档不允许两个未终结请求（服务层 + 查询约束）。
+
+id: signature_request
+name: 签署请求
+table_name: signature_requests
+description: 业务单据的签署编排对象（1 行 = 1 次签署请求）
+
+tenancy: tenant
+
+resource:
+  type: independent
+  inherit_owner: false
+
+skip_generic_api: true
+
+semantics:
+  meaning: 电子签署请求
+  category: business
+  aliases: [签署请求, signature request, 电子签]
+
+aspects: [audit_aspect]
+
+audit:
+  enabled: true
+  create: {enabled: true, fields: all}
+  update: {enabled: true, fields: changed_only, exclude: [id, created_at, updated_at, created_by, updated_by]}
+  delete: {enabled: true, fields: business_only, exclude: [id, created_at, updated_at, created_by, updated_by]}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics: {readonly_always: true}
+    ui: {visible: false, editable: false}
+
+  - id: request_no
+    name: 签署编号
+    type: string
+    db_column: request_no
+    required: true
+    max_length: 32
+    description: 平台签署编号
+    ui: {widget: input, fieldGroup: 基本信息, fieldGroupPosition: 10}
+
+  - id: scene
+    name: 签署场景
+    type: string
+    db_column: scene
+    required: true
+    max_length: 60
+    description: profile 场景键
+    ui: {widget: input, fieldGroup: 基本信息, fieldGroupPosition: 20}
+
+  - id: origin
+    name: 来源
+    type: string
+    db_column: origin
+    required: true
+    default: platform
+    max_length: 20
+    description: platform=平台发起；external=ERP 托管，仅同步
+    ui:
+      widget: select
+      options:
+        - {value: platform, label: 平台发起}
+        - {value: external, label: 外部托管}
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: business_object_type
+    name: 业务对象类型
+    type: string
+    db_column: business_object_type
+    required: true
+    max_length: 60
+    description: 挂载 BO 类型，必须已登记
+    ui: {widget: input, fieldGroup: 挂载, fieldGroupPosition: 40}
+
+  - id: business_object_id
+    name: 业务对象 ID
+    type: integer
+    db_column: business_object_id
+    required: true
+    description: 挂载 BO 主键
+    ui: {widget: number, fieldGroup: 挂载, fieldGroupPosition: 50}
+
+  - id: provider_id
+    name: 服务商
+    type: integer
+    db_column: provider_id
+    description: 服务商 ID（submit 时固化）
+    ui: {widget: number, fieldGroup: 基本信息, fieldGroupPosition: 60}
+
+  - id: provider_request_id
+    name: 厂商请求 ID
+    type: string
+    db_column: provider_request_id
+    max_length: 128
+    description: 厂商侧请求 ID
+    ui: {widget: input, fieldGroup: 厂商, fieldGroupPosition: 70}
+
+  - id: subject
+    name: 签署主题
+    type: string
+    db_column: subject
+    required: true
+    max_length: 200
+    description: 签署主题
+    ui: {widget: input, fieldGroup: 基本信息, fieldGroupPosition: 80}
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+    description: 物化状态（事件流为真源）
+    ui:
+      widget: select
+      options:
+        - {value: draft, label: 草稿}
+        - {value: pending, label: 待发送}
+        - {value: in_progress, label: 签署中}
+        - {value: completed, label: 已完成}
+        - {value: declined, label: 已拒绝}
+        - {value: expired, label: 已过期}
+        - {value: cancelled, label: 已撤回}
+        - {value: failed, label: 失败}
+      fieldGroup: 状态
+      fieldGroupPosition: 90
+
+  - id: auth_level_required
+    name: 最低认证等级
+    type: string
+    db_column: auth_level_required
+    required: true
+    default: none
+    max_length: 20
+    description: 场景要求的最低认证等级
+    ui:
+      widget: select
+      options:
+        - {value: none, label: 无}
+        - {value: sms, label: 短信}
+        - {value: password, label: 密码}
+        - {value: face, label: 人脸}
+        - {value: video, label: 视频双录}
+        - {value: ca_cert, label: CA 证书}
+      fieldGroup: 状态
+      fieldGroupPosition: 100
+
+  - id: expires_at
+    name: 到期时间
+    type: datetime
+    db_column: expires_at
+    description: 签署请求到期时间
+    ui: {widget: datetime, fieldGroup: 状态, fieldGroupPosition: 110}
+
+  - id: submitted_at
+    name: 提交时间
+    type: datetime
+    db_column: submitted_at
+    description: 提交时间（文件哈希冻结点）
+    ui: {widget: datetime, fieldGroup: 状态, fieldGroupPosition: 120}
+
+  - id: completed_at
+    name: 完成时间
+    type: datetime
+    db_column: completed_at
+    description: 全部签署完成时间
+    ui: {widget: datetime, fieldGroup: 状态, fieldGroupPosition: 130}
+
+  - id: idempotency_key
+    name: 幂等键
+    type: string
+    db_column: idempotency_key
+    max_length: 64
+    description: 业务方幂等键
+    ui: {widget: input, fieldGroup: 基本信息, fieldGroupPosition: 140}
+
+  - id: requested_by
+    name: 发起人
+    type: string
+    db_column: requested_by
+    max_length: 80
+    description: 发起人
+    ui: {widget: input, fieldGroup: 基本信息, fieldGroupPosition: 150}
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    max_length: 500
+    description: 备注
+    ui: {widget: input, fieldGroup: 基本信息, fieldGroupPosition: 160}
+
+indexes:
+  - {fields: [tenant_id, request_no], unique: true, name: uq_signature_request_no}
+  - {fields: [provider_id, provider_request_id], unique: true, name: uq_signature_provider_request}
+  - {fields: [tenant_id, idempotency_key], unique: true, name: uq_signature_idempotency}
+  - {fields: [business_object_type, business_object_id], name: ix_signature_request_bo}
+  - {fields: [status, created_at], name: ix_signature_request_status}
+  - {fields: [tenant_id], name: idx_signature_requests_tenant}
+
+actions:
+  - {id: signature_request_create, type: custom, method: POST, path: /api/v1/signature_requests}
+  - {id: signature_request_update, type: custom, method: PATCH, path: "/api/v1/signature_requests/{id}"}
+  - {id: signature_request_submit, type: custom, method: POST, path: "/api/v1/signature_requests/{id}/submit"}
+  - {id: signature_request_cancel, type: custom, method: POST, path: "/api/v1/signature_requests/{id}/cancel"}
+  - {id: signature_request_remind, type: custom, method: POST, path: "/api/v1/signature_requests/{id}/remind"}
+  - {id: signature_request_get, type: custom, method: GET, path: "/api/v1/signature_requests/{id}"}
+  - {id: signature_request_list, type: custom, method: GET, path: /api/v1/signature_requests}
+  - {id: signature_request_evidence, type: custom, method: POST, path: "/api/v1/signature_requests/{id}/evidence"}
+  - {id: signature_request_import, type: custom, method: POST, path: /api/v1/signature_requests/import}
+  - {id: signature_callback, type: custom, method: POST, path: "/api/v1/signature_callbacks/{provider_code}"}
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    pageSize: 20
+    columns:
+      - {key: request_no, title: 签署编号, width: 160, position: 1}
+      - {key: subject, title: 主题, width: 220, position: 2}
+      - {key: status, title: 状态, width: 100, position: 3}
+      - {key: business_object_type, title: 业务类型, width: 120, position: 4}
+      - {key: created_at, title: 创建时间, width: 160, position: 5}

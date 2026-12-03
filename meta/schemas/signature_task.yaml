@@ -1,0 +1,195 @@
+# 签署任务（参与方 × 文件 × 动作）
+# 依据: docs/specs/spec-platform-e-signature-2026-12-03.md §2.5 / §4.2
+#
+# 口径:
+#   ① 状态只由事件驱动流转；本表不承载事实。
+#   ② access_token_hash 只存哈希，不落明文 token。
+#   ③ 签署 IP / UA 入证据包。
+
+id: signature_task
+name: 签署任务
+table_name: signature_tasks
+description: 签署任务（1 行 = 1 参与方对 1 个文件的一次动作）
+
+tenancy: tenant
+
+resource:
+  type: independent
+  inherit_owner: false
+
+skip_generic_api: true
+
+semantics:
+  meaning: 签署任务
+  category: auxiliary
+  aliases: [签署任务, signature task]
+
+aspects: [audit_aspect]
+
+audit:
+  enabled: true
+  create: {enabled: true, fields: all}
+  update: {enabled: true, fields: changed_only, exclude: [id, created_at, updated_at, created_by, updated_by]}
+  delete: {enabled: true, fields: business_only, exclude: [id, created_at, updated_at, created_by, updated_by]}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics: {readonly_always: true}
+    ui: {visible: false, editable: false}
+
+  - id: request_id
+    name: 签署请求
+    type: integer
+    db_column: request_id
+    required: true
+    description: 所属请求
+    ui: {widget: number, fieldGroup: 基本信息, fieldGroupPosition: 10}
+
+  - id: participant_id
+    name: 参与方
+    type: integer
+    db_column: participant_id
+    required: true
+    description: 参与方 ID
+    ui: {widget: number, fieldGroup: 基本信息, fieldGroupPosition: 20}
+
+  - id: document_id
+    name: 签署文件
+    type: integer
+    db_column: document_id
+    required: true
+    description: 目标文件 ID
+    ui: {widget: number, fieldGroup: 基本信息, fieldGroupPosition: 30}
+
+  - id: action
+    name: 动作
+    type: string
+    db_column: action
+    required: true
+    max_length: 20
+    description: sign / approve / view
+    ui:
+      widget: select
+      options:
+        - {value: sign, label: 签署}
+        - {value: approve, label: 审批}
+        - {value: view, label: 查看}
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: seq
+    name: 执行序号
+    type: integer
+    db_column: seq
+    required: true
+    default: 1
+    description: 执行序号（并行同序号）
+    ui: {widget: number, fieldGroup: 基本信息, fieldGroupPosition: 50}
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: pending
+    max_length: 20
+    description: 任务状态
+    ui:
+      widget: select
+      options:
+        - {value: pending, label: 待发送}
+        - {value: sent, label: 已发送}
+        - {value: viewed, label: 已查看}
+        - {value: signed, label: 已签署}
+        - {value: declined, label: 已拒绝}
+        - {value: expired, label: 已过期}
+        - {value: skipped, label: 已跳过}
+      fieldGroup: 状态
+      fieldGroupPosition: 60
+
+  - id: provider_task_id
+    name: 厂商任务 ID
+    type: string
+    db_column: provider_task_id
+    max_length: 128
+    description: 厂商侧任务 ID
+    ui: {widget: input, fieldGroup: 厂商, fieldGroupPosition: 70}
+
+  - id: access_token_hash
+    name: 链接 token 哈希
+    type: string
+    db_column: access_token_hash
+    max_length: 64
+    description: 外部签署链接 token 哈希
+    ui: {visible: false}
+
+  - id: token_expires_at
+    name: 链接过期时间
+    type: datetime
+    db_column: token_expires_at
+    description: 签署链接过期时间
+    ui: {widget: datetime, fieldGroup: 厂商, fieldGroupPosition: 80}
+
+  - id: sent_at
+    name: 发送时间
+    type: datetime
+    db_column: sent_at
+    description: 链接发送时间
+    ui: {widget: datetime, fieldGroup: 状态, fieldGroupPosition: 90}
+
+  - id: viewed_at
+    name: 查看时间
+    type: datetime
+    db_column: viewed_at
+    description: 查看时间
+    ui: {widget: datetime, fieldGroup: 状态, fieldGroupPosition: 100}
+
+  - id: signed_at
+    name: 签署时间
+    type: datetime
+    db_column: signed_at
+    description: 签署时间
+    ui: {widget: datetime, fieldGroup: 状态, fieldGroupPosition: 110}
+
+  - id: declined_at
+    name: 拒绝时间
+    type: datetime
+    db_column: declined_at
+    description: 拒绝时间
+    ui: {widget: datetime, fieldGroup: 状态, fieldGroupPosition: 120}
+
+  - id: decline_reason
+    name: 拒绝原因
+    type: string
+    db_column: decline_reason
+    max_length: 200
+    description: 拒绝原因
+    ui: {widget: input, fieldGroup: 状态, fieldGroupPosition: 130}
+
+  - id: sign_ip
+    name: 签署 IP
+    type: string
+    db_column: sign_ip
+    max_length: 64
+    description: 签署 IP（证据）
+    ui: {visible: false}
+
+  - id: sign_user_agent
+    name: 签署 UA
+    type: string
+    db_column: sign_user_agent
+    max_length: 300
+    description: 签署 UA（证据）
+    ui: {visible: false}
+
+indexes:
+  - {fields: [request_id, participant_id, document_id, action], unique: true, name: uq_signature_task}
+  - {fields: [request_id, seq], name: ix_signature_task_seq}
+  - {fields: [status, created_at], name: ix_signature_task_status}
+  - {fields: [tenant_id], name: idx_signature_tasks_tenant}

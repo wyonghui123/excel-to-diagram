@@ -1,0 +1,107 @@
+# 签署证据包
+# 依据: docs/specs/spec-platform-e-signature-2026-12-03.md §2.8 / D-ES-11
+#
+# 口径:
+#   ① 生成后只读，可重复下载，不重新生成（重生成=新行）。
+#   ② manifest 是派生快照，生成时必须从源文件复核哈希。
+#   ③ 证据包文件本身也是 attachments 行。
+
+id: signature_evidence_bundle
+name: 签署证据包
+table_name: signature_evidence_bundles
+description: 签署证据包（异步生成、独立存储、可离线校验）
+
+tenancy: tenant
+
+resource:
+  type: independent
+  inherit_owner: false
+
+skip_generic_api: true
+
+semantics:
+  meaning: 签署证据包
+  category: auxiliary
+  aliases: [证据包, evidence bundle, 存证]
+
+aspects: [audit_aspect]
+
+audit:
+  enabled: true
+  create: {enabled: true, fields: all}
+  update: {enabled: true, fields: changed_only, exclude: [id, created_at, updated_at, created_by, updated_by]}
+  delete: {enabled: true, fields: business_only, exclude: [id, created_at, updated_at, created_by, updated_by]}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics: {readonly_always: true}
+    ui: {visible: false, editable: false}
+
+  - id: request_id
+    name: 签署请求
+    type: integer
+    db_column: request_id
+    required: true
+    description: 所属请求
+    ui: {widget: number, fieldGroup: 基本信息, fieldGroupPosition: 10}
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: pending
+    max_length: 20
+    description: 证据包生成状态
+    ui:
+      widget: select
+      options:
+        - {value: pending, label: 待生成}
+        - {value: generating, label: 生成中}
+        - {value: ready, label: 就绪}
+        - {value: failed, label: 失败}
+      fieldGroup: 状态
+      fieldGroupPosition: 20
+
+  - id: attachment_id
+    name: 证据包文件
+    type: integer
+    db_column: attachment_id
+    description: 证据包 zip 的附件 ID
+    ui: {widget: number, fieldGroup: 文件, fieldGroupPosition: 30}
+
+  - id: manifest_json
+    name: 文件清单
+    type: text
+    db_column: manifest_json
+    description: 文件清单 + 每项 sha256 + 事件范围
+    ui: {widget: textarea, fieldGroup: 文件, fieldGroupPosition: 40}
+
+  - id: sha256
+    name: 整体哈希
+    type: string
+    db_column: sha256
+    max_length: 64
+    description: 证据包整体 SHA-256
+    ui: {visible: false}
+
+  - id: generated_at
+    name: 生成时间
+    type: datetime
+    db_column: generated_at
+    description: 生成完成时间
+    ui: {widget: datetime, fieldGroup: 状态, fieldGroupPosition: 50}
+
+indexes:
+  - {fields: [request_id, created_at], name: ix_signature_evidence_request}
+  - {fields: [status, created_at], name: ix_signature_evidence_status}
+  - {fields: [tenant_id], name: idx_signature_evidence_bundles_tenant}
+
+actions:
+  - {id: signature_evidence_download, type: custom, method: GET, path: "/api/v1/signature_evidence/{id}/download"}

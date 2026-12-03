@@ -6138,6 +6138,144 @@ WHERE l.delivery_id IN (
             AND COALESCE(source_doc_type, '') <> 'sales_return'))
 
 
+-- 签署文件: 签署文件版本与哈希（字节真源为 attachments）
+CREATE TABLE IF NOT EXISTS signature_documents (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id INTEGER NOT NULL,
+    version_no INTEGER NOT NULL DEFAULT 1,
+    source_attachment_id INTEGER NOT NULL,
+    file_name VARCHAR(300) NOT NULL,
+    mime_type VARCHAR(100),
+    sha256_before VARCHAR(64),
+    sha256_after VARCHAR(64),
+    signed_attachment_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    page_count INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 签署事件: 签署事件流（唯一事实源，append-only）
+CREATE TABLE IF NOT EXISTS signature_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id INTEGER NOT NULL,
+    task_id INTEGER,
+    provider_id INTEGER,
+    event_type VARCHAR(40) NOT NULL,
+    provider_event_id VARCHAR(128),
+    source VARCHAR(20) NOT NULL DEFAULT 'platform',
+    occurred_at DATETIME NOT NULL,
+    payload_json TEXT,
+    payload_hash VARCHAR(64),
+    prev_hash VARCHAR(64),
+    event_hash VARCHAR(64),
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 签署证据包: 签署证据包（异步生成、独立存储、可离线校验）
+CREATE TABLE IF NOT EXISTS signature_evidence_bundles (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id INTEGER NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    attachment_id INTEGER,
+    manifest_json TEXT,
+    sha256 VARCHAR(64),
+    generated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 签署参与方: 签署请求的参与方（谁签、什么角色、认证等级）
+CREATE TABLE IF NOT EXISTS signature_participants (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id INTEGER NOT NULL,
+    role VARCHAR(20) NOT NULL,
+    party_type VARCHAR(20) NOT NULL,
+    party_ref_id INTEGER,
+    display_name VARCHAR(100) NOT NULL,
+    email VARCHAR(200),
+    mobile VARCHAR(40),
+    auth_level VARCHAR(20) NOT NULL DEFAULT 'none',
+    order_no INTEGER NOT NULL DEFAULT 1,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 签署服务商: 租户级电子签署服务商配置（1 行 = 1 个已启用厂商实例）
+CREATE TABLE IF NOT EXISTS signature_providers (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    adapter VARCHAR(60) NOT NULL,
+    endpoint VARCHAR(300),
+    credential_ref VARCHAR(200),
+    capabilities_json TEXT,
+    compliance_json TEXT,
+    region VARCHAR(20) NOT NULL DEFAULT 'CN',
+    deployment VARCHAR(20) NOT NULL DEFAULT 'cloud',
+    is_active INTEGER NOT NULL DEFAULT 1,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 签署请求: 业务单据的签署编排对象（1 行 = 1 次签署请求）
+CREATE TABLE IF NOT EXISTS signature_requests (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_no VARCHAR(32) NOT NULL,
+    scene VARCHAR(60) NOT NULL,
+    origin VARCHAR(20) NOT NULL DEFAULT 'platform',
+    business_object_type VARCHAR(60) NOT NULL,
+    business_object_id INTEGER NOT NULL,
+    provider_id INTEGER,
+    provider_request_id VARCHAR(128),
+    subject VARCHAR(200) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft',
+    auth_level_required VARCHAR(20) NOT NULL DEFAULT 'none',
+    expires_at DATETIME,
+    submitted_at DATETIME,
+    completed_at DATETIME,
+    idempotency_key VARCHAR(64),
+    requested_by VARCHAR(80),
+    remark VARCHAR(500),
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 签署任务: 签署任务（1 行 = 1 参与方对 1 个文件的一次动作）
+CREATE TABLE IF NOT EXISTS signature_tasks (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id INTEGER NOT NULL,
+    participant_id INTEGER NOT NULL,
+    document_id INTEGER NOT NULL,
+    action VARCHAR(20) NOT NULL,
+    seq INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    provider_task_id VARCHAR(128),
+    access_token_hash VARCHAR(64),
+    token_expires_at DATETIME,
+    sent_at DATETIME,
+    viewed_at DATETIME,
+    signed_at DATETIME,
+    declined_at DATETIME,
+    decline_reason VARCHAR(200),
+    sign_ip VARCHAR(64),
+    sign_user_agent VARCHAR(300),
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
 -- 技能: 技能主数据——能力持有（resource_capability）与工序要求（required_skill_id）的共同字典
 CREATE TABLE IF NOT EXISTS skills (
     created_by VARCHAR(200),
@@ -9875,6 +10013,46 @@ CREATE INDEX IF NOT EXISTS idx_shift_validity ON shifts(valid_from)
 CREATE INDEX IF NOT EXISTS idx_shifts_name ON shifts(name)
 CREATE INDEX IF NOT EXISTS idx_shifts_tenant ON shifts(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_shifts_uid ON shifts(uid)
+
+-- Indexes for 签署文件
+CREATE UNIQUE INDEX IF NOT EXISTS uq_signature_document ON signature_documents(tenant_id, request_id, source_attachment_id, version_no)
+CREATE INDEX IF NOT EXISTS ix_signature_document_source ON signature_documents(source_attachment_id)
+CREATE INDEX IF NOT EXISTS idx_signature_documents_tenant ON signature_documents(tenant_id)
+
+-- Indexes for 签署事件
+CREATE UNIQUE INDEX IF NOT EXISTS uq_signature_event_provider ON signature_events(tenant_id, provider_id, provider_event_id)
+CREATE INDEX IF NOT EXISTS ix_signature_event_request ON signature_events(request_id, id)
+CREATE INDEX IF NOT EXISTS ix_signature_event_type ON signature_events(event_type, occurred_at)
+CREATE INDEX IF NOT EXISTS idx_signature_events_tenant ON signature_events(tenant_id)
+
+-- Indexes for 签署证据包
+CREATE INDEX IF NOT EXISTS ix_signature_evidence_request ON signature_evidence_bundles(request_id, created_at)
+CREATE INDEX IF NOT EXISTS ix_signature_evidence_status ON signature_evidence_bundles(status, created_at)
+CREATE INDEX IF NOT EXISTS idx_signature_evidence_bundles_tenant ON signature_evidence_bundles(tenant_id)
+
+-- Indexes for 签署参与方
+CREATE UNIQUE INDEX IF NOT EXISTS uq_signature_participant_role_email ON signature_participants(tenant_id, request_id, role, email)
+CREATE INDEX IF NOT EXISTS ix_signature_participant_order ON signature_participants(request_id, order_no)
+CREATE INDEX IF NOT EXISTS idx_signature_participants_tenant ON signature_participants(tenant_id)
+
+-- Indexes for 签署服务商
+CREATE UNIQUE INDEX IF NOT EXISTS uq_signature_provider_code ON signature_providers(tenant_id, code)
+CREATE INDEX IF NOT EXISTS ix_signature_provider_active ON signature_providers(is_active)
+CREATE INDEX IF NOT EXISTS idx_signature_providers_tenant ON signature_providers(tenant_id)
+
+-- Indexes for 签署请求
+CREATE UNIQUE INDEX IF NOT EXISTS uq_signature_request_no ON signature_requests(tenant_id, request_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_signature_provider_request ON signature_requests(tenant_id, provider_id, provider_request_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_signature_idempotency ON signature_requests(tenant_id, idempotency_key)
+CREATE INDEX IF NOT EXISTS ix_signature_request_bo ON signature_requests(business_object_type, business_object_id)
+CREATE INDEX IF NOT EXISTS ix_signature_request_status ON signature_requests(status, created_at)
+CREATE INDEX IF NOT EXISTS idx_signature_requests_tenant ON signature_requests(tenant_id)
+
+-- Indexes for 签署任务
+CREATE UNIQUE INDEX IF NOT EXISTS uq_signature_task ON signature_tasks(tenant_id, request_id, participant_id, document_id, action)
+CREATE INDEX IF NOT EXISTS ix_signature_task_seq ON signature_tasks(request_id, seq)
+CREATE INDEX IF NOT EXISTS ix_signature_task_status ON signature_tasks(status, created_at)
+CREATE INDEX IF NOT EXISTS idx_signature_tasks_tenant ON signature_tasks(tenant_id)
 
 -- Indexes for 技能
 CREATE UNIQUE INDEX IF NOT EXISTS uq_skill_code ON skills(tenant_id, code)

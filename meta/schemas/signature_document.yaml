@@ -1,0 +1,138 @@
+# 签署文件版本
+# 依据: docs/specs/spec-platform-e-signature-2026-12-03.md §2.6 / D-ES-03
+#
+# 口径:
+#   ① 只存元数据与哈希；字节真源在 attachments（不可变）。
+#   ② sha256_before 在 submit 时冻结；签署后新附件行记录 sha256_after。
+#   ③ 禁止覆盖原附件。
+
+id: signature_document
+name: 签署文件
+table_name: signature_documents
+description: 签署文件版本与哈希（字节真源为 attachments）
+
+tenancy: tenant
+
+resource:
+  type: independent
+  inherit_owner: false
+
+skip_generic_api: true
+
+semantics:
+  meaning: 签署文件版本
+  category: auxiliary
+  aliases: [签署文件, signature document]
+
+aspects: [audit_aspect]
+
+audit:
+  enabled: true
+  create: {enabled: true, fields: all}
+  update: {enabled: true, fields: changed_only, exclude: [id, created_at, updated_at, created_by, updated_by]}
+  delete: {enabled: true, fields: business_only, exclude: [id, created_at, updated_at, created_by, updated_by]}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics: {readonly_always: true}
+    ui: {visible: false, editable: false}
+
+  - id: request_id
+    name: 签署请求
+    type: integer
+    db_column: request_id
+    required: true
+    description: 所属请求
+    ui: {widget: number, fieldGroup: 基本信息, fieldGroupPosition: 10}
+
+  - id: version_no
+    name: 版本
+    type: integer
+    db_column: version_no
+    required: true
+    default: 1
+    description: 文件版本号
+    ui: {widget: number, fieldGroup: 基本信息, fieldGroupPosition: 20}
+
+  - id: source_attachment_id
+    name: 原始附件
+    type: integer
+    db_column: source_attachment_id
+    required: true
+    description: 待签原始附件 ID
+    ui: {widget: number, fieldGroup: 文件, fieldGroupPosition: 30}
+
+  - id: file_name
+    name: 文件名
+    type: string
+    db_column: file_name
+    required: true
+    max_length: 300
+    description: 文件名
+    ui: {widget: input, fieldGroup: 文件, fieldGroupPosition: 40}
+
+  - id: mime_type
+    name: MIME 类型
+    type: string
+    db_column: mime_type
+    max_length: 100
+    description: 文件类型
+    ui: {widget: input, fieldGroup: 文件, fieldGroupPosition: 50}
+
+  - id: sha256_before
+    name: 提交前哈希
+    type: string
+    db_column: sha256_before
+    max_length: 64
+    description: 提交时冻结的哈希
+    ui: {visible: false}
+
+  - id: sha256_after
+    name: 签署后哈希
+    type: string
+    db_column: sha256_after
+    max_length: 64
+    description: 签署后文件哈希
+    ui: {visible: false}
+
+  - id: signed_attachment_id
+    name: 签署件
+    type: integer
+    db_column: signed_attachment_id
+    description: 签署后新附件 ID
+    ui: {widget: number, fieldGroup: 文件, fieldGroupPosition: 60}
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: pending
+    max_length: 20
+    description: 文件状态
+    ui:
+      widget: select
+      options:
+        - {value: pending, label: 待签署}
+        - {value: signed, label: 已签署}
+        - {value: failed, label: 失败}
+      fieldGroup: 状态
+      fieldGroupPosition: 70
+
+  - id: page_count
+    name: 页数
+    type: integer
+    db_column: page_count
+    description: 页数
+    ui: {widget: number, fieldGroup: 文件, fieldGroupPosition: 80}
+
+indexes:
+  - {fields: [request_id, source_attachment_id, version_no], unique: true, name: uq_signature_document}
+  - {fields: [source_attachment_id], name: ix_signature_document_source}
+  - {fields: [tenant_id], name: idx_signature_documents_tenant}
