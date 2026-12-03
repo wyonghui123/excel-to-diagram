@@ -418,11 +418,9 @@ def get_schema_version():
     })
 
 
-#: 未配置实例名且 app 数不为 1 时的展示名。
-#: [去品牌兜底 2026-10-17] 由 'BIP应用架构管理' 改为空串 —— 品牌名只能来自部署层配置或
-#:   app 自带声明，后端不猜。与前端 useInstanceInfo.js 的 displayName 初始值（空串）保持一致，
-#:   两边同时改，避免出现「前端空、后端兜底名」的新闪烁路径。
-DEFAULT_DISPLAY_NAME = ''
+# [去品牌兜底 2026-10-17] 品牌名只能来自部署层配置或 app 自带声明，后端不猜。
+#   取值逻辑已收敛到 meta/core/instance_info.py（唯一事实），签署页等业务同样复用。
+from meta.core.instance_info import get_instance_display_name
 
 
 @meta_v2_bp.route('/instance', methods=['GET'])
@@ -439,14 +437,7 @@ def get_instance_info():
     from meta.core.app_registry import get_loaded_apps
 
     apps = get_loaded_apps()
-    env_name = (os.environ.get('PLATFORM_DISPLAY_NAME') or '').strip()
-
-    if env_name:
-        display_name, source = env_name, 'env'
-    elif len(apps) == 1:
-        display_name, source = apps[0]['name'], 'app'
-    else:
-        display_name, source = DEFAULT_DISPLAY_NAME, 'default'
+    display_name, source = get_instance_display_name()
 
     return ok({
         'display_name': display_name,

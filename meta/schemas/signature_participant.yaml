@@ -150,3 +150,14 @@ indexes:
   - {fields: [request_id, role, email], unique: true, name: uq_signature_participant_role_email}
   - {fields: [request_id, order_no], name: ix_signature_participant_order}
   - {fields: [tenant_id], name: idx_signature_participants_tenant}
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    pageSize: 20
+    columns:
+      - {key: role, title: 角色, width: 100, position: 1}
+      - {key: party_type, title: 类型, width: 130, position: 2}
+      - {key: display_name, title: 名称, width: 160, position: 3}
+      - {key: email, title: 邮箱, width: 220, position: 4}
+      - {key: order_no, title: 顺序, width: 70, position: 5}

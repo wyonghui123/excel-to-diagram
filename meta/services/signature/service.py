@@ -122,6 +122,24 @@ def _request_or_404(ds, request_id, tenant_id) -> Dict[str, Any]:
     return row
 
 
+def provider_capabilities(ds, provider_id, tenant_id=None) -> set:
+    """租户启用的能力子集（配置缺失/非法按「无能力」处理）。
+
+    能力真源仍是 ``adapter.capabilities()``；这里只读 DB 的启用子集。
+    """
+    if not provider_id:
+        return set()
+    row = ds.find_by_id(TABLE_PROVIDER, provider_id)
+    if not row or (tenant_id is not None and row.get('tenant_id') != tenant_id):
+        return set()
+    raw = row.get('capabilities_json') or '[]'
+    try:
+        caps = json.loads(raw) if isinstance(raw, str) else list(raw)
+    except (TypeError, ValueError):
+        return set()
+    return set(caps or [])
+
+
 def _get_provider_row(ds, provider_id, tenant_id) -> Dict[str, Any]:
     row = ds.find_by_id(TABLE_PROVIDER, provider_id)
     if not row or row.get('tenant_id') != tenant_id:
@@ -762,6 +780,33 @@ def get_sign_task(ds, token: str) -> Dict[str, Any]:
                 if task.get('document_id') else None)
     participant = (ds.find_by_id(TABLE_PARTICIPANT, task['participant_id'])
                    if task.get('participant_id') else None)
+
+    # 双形态：厂商具备 hosted_sign 且适配器能返回托管页地址 → hosted，否则平台内嵌。
+    caps = provider_capabilities(ds, request_row.get('provider_id'),
+                                 request_row.get('tenant_id'))
+    mode, sign_url = 'embedded', None
+    if 'hosted_sign' in caps and request_row.get('provider_id'):
+        provider_row = ds.find_by_id(TABLE_PROVIDER, request_row['provider_id'])
+        if provider_row:
+            # 适配器缺失/未注册时回退内嵌形态，不阻断签署页加载。
+            try:
+                adapter = provider_registry.get_provider(provider_row['adapter'])
+            except Exception:  # noqa: BLE001
+                adapter = None
+            resolver = getattr(adapter, 'sign_url', None)
+            if callable(resolver):
+                sign_url = resolver(request_row, task) or None
+                if sign_url:
+                    mode = 'hosted'
+
+    from meta.core.instance_info import get_instance_display_name
+    brand_name, _ = get_instance_display_name()
+    # 水印 = 固定前缀（品牌展示名）+ 签署人 + 日期，前端只做透传渲染。
+    watermark_text = ' '.join(
+        part for part in (brand_name or '电子签署',
+                          (participant or {}).get('display_name'),
+                          datetime.now().strftime('%Y-%m-%d')) if part)
+
     return {
         'request': {k: request_row.get(k) for k in (
             'id', 'request_no', 'subject', 'scene', 'status',
@@ -773,6 +818,14 @@ def get_sign_task(ds, token: str) -> Dict[str, Any]:
         if document else None,
         'participant': {k: participant.get(k) for k in (
             'display_name', 'role', 'party_type')} if participant else None,
+        'mode': mode,
+        'sign_url': sign_url,
+        'brand': {'name': brand_name, 'logo_url': None},
+        'watermark_text': watermark_text,
+        # token 已由调用方持有；预览地址仅做同源拼接，不再回显 token 哈希。
+        'document_preview_url': (
+            '/api/v1/signature/sign/%s/documents/%s' % (token, document['id']))
+        if document else None,
     }
 
 
@@ -1237,12 +1290,80 @@ def get_request_detail(ds, request_id: int, *, tenant_id: int) -> Dict[str, Any]
     }
 
 
+def get_document(ds, document_id: int, *, tenant_id: Optional[int] = None):
+    """签署文件 + 所属请求行。
+
+    登录态传 ``tenant_id`` 做租户校验；签署页 token 流程已由 token 完成归属
+    校验，传 ``None`` 只取文件与请求行本身。
+    """
+    row = ds.find_by_id(TABLE_DOCUMENT, document_id)
+    if not row or (tenant_id is not None and row.get('tenant_id') != tenant_id):
+        raise SignatureError('SIGNATURE_NOT_FOUND', '签署文件不存在', 404)
+    request_row = ds.find_by_id(TABLE_REQUEST, row['request_id'])
+    if not request_row:
+        raise SignatureError('SIGNATURE_NOT_FOUND', '签署请求不存在', 404)
+    return row, request_row
+
+
+def list_events(ds, request_id: int, *, tenant_id: int) -> List[Dict[str, Any]]:
+    """请求事件流（时间线）：事件溯源真源，按写入顺序升序。
+
+    ``payload_json`` 额外解析为 ``payload`` 供前端展示摘要；哈希链字段原样返回。
+    """
+    _request_or_404(ds, request_id, tenant_id)
+    rows = ds.find(TABLE_EVENT, {'request_id': request_id,
+                                 'tenant_id': tenant_id},
+                   order_by='id ASC')
+    for row in rows:
+        raw = row.get('payload_json')
+        payload = None
+        if raw:
+            try:
+                payload = json.loads(raw) if isinstance(raw, str) else raw
+            except (TypeError, ValueError):
+                payload = None
+        row['payload'] = payload
+        # 操作者不落独立列，统一从事件 payload 派生（回调/平台/签署动作同口径）
+        row['operator'] = ((payload or {}).get('operator')
+                           or (payload or {}).get('signed_by')
+                           or (payload or {}).get('requested_by'))
+    return rows
+
+
 def list_requests(ds, *, tenant_id: int, status: Optional[str] = None,
+                  statuses: Optional[List[str]] = None,
+                  scene: Optional[str] = None,
+                  origin: Optional[str] = None,
+                  q: Optional[str] = None,
                   business_object_type: Optional[str] = None,
-                  limit: int = 50) -> List[Dict[str, Any]]:
+                  limit: int = 50, offset: int = 0):
+    """分页列表（返回 ``(rows, total)``）。
+
+    过滤真源：多选状态走 ``status__in``，关键字只在 request_no / subject 上做
+    包含匹配（DSL 仅支持 AND，跨列 OR 用 Python 过滤；签署域数据量小）。
+    """
     filters: Dict[str, Any] = {'tenant_id': tenant_id}
-    if status:
-        filters['status'] = status
+    selected = [s for s in (statuses or []) if s] or ([status] if status else [])
+    if len(selected) == 1:
+        filters['status'] = selected[0]
+    elif selected:
+        filters['status__in'] = selected
+    if scene:
+        filters['scene'] = scene
+    if origin:
+        filters['origin'] = origin
     if business_object_type:
         filters['business_object_type'] = business_object_type
-    return ds.find(TABLE_REQUEST, filters, order_by='id DESC', limit=limit)
+
+    if q:
+        needle = q.lower()
+        rows = ds.find(TABLE_REQUEST, filters, order_by='id DESC')
+        rows = [row for row in rows
+                if needle in str(row.get('request_no') or '').lower()
+                or needle in str(row.get('subject') or '').lower()]
+        return rows[offset:offset + limit], len(rows)
+
+    total = ds.count(TABLE_REQUEST, filters)
+    rows = ds.find(TABLE_REQUEST, filters, order_by='id DESC',
+                   limit=limit, offset=offset)
+    return rows, total

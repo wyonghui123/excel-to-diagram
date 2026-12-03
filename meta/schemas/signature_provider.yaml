@@ -92,7 +92,17 @@ fields:
     type: text
     db_column: capabilities_json
     description: 租户启用的能力子集（JSON 数组），必须 ⊆ adapter.capabilities()
-    ui: {widget: textarea, fieldGroup: 能力与合规, fieldGroupPosition: 60}
+    ui:
+      widget: textarea
+      # 与 constants.PROVIDER_CAPABILITIES 保持 parity；仅作候选值提示，能力真源仍是 adapter.capabilities()
+      options:
+        - {value: evidence, label: 证据包}
+        - {value: batch, label: 批量签署}
+        - {value: remind, label: 催办}
+        - {value: embedded, label: 嵌入式签署}
+        - {value: hosted_sign, label: 托管签署页}
+      fieldGroup: 能力与合规
+      fieldGroupPosition: 60
 
   - id: compliance_json
     name: 合规声明

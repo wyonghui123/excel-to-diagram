@@ -103,13 +103,13 @@ fields:
     ui:
       widget: select
       options:
-        - {value: pending, label: 待发送}
-        - {value: sent, label: 已发送}
-        - {value: viewed, label: 已查看}
-        - {value: signed, label: 已签署}
-        - {value: declined, label: 已拒绝}
-        - {value: expired, label: 已过期}
-        - {value: skipped, label: 已跳过}
+        - {value: pending, label: 待发送, color: info}
+        - {value: sent, label: 已发送, color: primary}
+        - {value: viewed, label: 已查看, color: primary}
+        - {value: signed, label: 已签署, color: success}
+        - {value: declined, label: 已拒绝, color: danger}
+        - {value: expired, label: 已过期, color: danger}
+        - {value: skipped, label: 已跳过, color: info}
       fieldGroup: 状态
       fieldGroupPosition: 60
 
@@ -193,3 +193,16 @@ indexes:
   - {fields: [request_id, seq], name: ix_signature_task_seq}
   - {fields: [status, created_at], name: ix_signature_task_status}
   - {fields: [tenant_id], name: idx_signature_tasks_tenant}
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    pageSize: 20
+    columns:
+      - {key: seq, title: 序号, width: 70, position: 1}
+      - {key: action, title: 动作, width: 90, position: 2}
+      - {key: status, title: 状态, width: 100, position: 3}
+      - {key: participant_id, title: 参与方, width: 100, position: 4}
+      - {key: document_id, title: 文件, width: 100, position: 5}
+      - {key: token_expires_at, title: 链接过期, width: 160, position: 6}
+      - {key: signed_at, title: 签署时间, width: 160, position: 7}

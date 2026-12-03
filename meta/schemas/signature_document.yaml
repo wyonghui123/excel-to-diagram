@@ -119,9 +119,9 @@ fields:
     ui:
       widget: select
       options:
-        - {value: pending, label: 待签署}
-        - {value: signed, label: 已签署}
-        - {value: failed, label: 失败}
+        - {value: pending, label: 待签署, color: info}
+        - {value: signed, label: 已签署, color: success}
+        - {value: failed, label: 失败, color: danger}
       fieldGroup: 状态
       fieldGroupPosition: 70
 
@@ -136,3 +136,14 @@ indexes:
   - {fields: [request_id, source_attachment_id, version_no], unique: true, name: uq_signature_document}
   - {fields: [source_attachment_id], name: ix_signature_document_source}
   - {fields: [tenant_id], name: idx_signature_documents_tenant}
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    pageSize: 20
+    columns:
+      - {key: version_no, title: 版本, width: 70, position: 1}
+      - {key: file_name, title: 文件名, width: 260, position: 2}
+      - {key: mime_type, title: 类型, width: 140, position: 3}
+      - {key: status, title: 状态, width: 100, position: 4}
+      - {key: page_count, title: 页数, width: 80, position: 5}

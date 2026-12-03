@@ -156,3 +156,14 @@ indexes:
   - {fields: [request_id, id], name: ix_signature_event_request}
   - {fields: [event_type, occurred_at], name: ix_signature_event_type}
   - {fields: [tenant_id], name: idx_signature_events_tenant}
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    pageSize: 20
+    columns:
+      - {key: event_type, title: 事件, width: 160, position: 1}
+      - {key: source, title: 来源, width: 100, position: 2}
+      - {key: occurred_at, title: 发生时间, width: 160, position: 3}
+      - {key: task_id, title: 任务, width: 100, position: 4}
+      - {key: provider_id, title: 服务商, width: 100, position: 5}

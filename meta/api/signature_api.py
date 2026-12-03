@@ -33,8 +33,11 @@ from meta.services.attachment_service import AttachmentError
 from meta.services.attachment_storage import get_storage
 from meta.services.auth_middleware import get_current_user, login_required
 from meta.services.signature import evidence
+from meta.services.signature import profile as profile_registry
 from meta.services.signature import providers as provider_registry
 from meta.services.signature import service
+from meta.services.signature import ui as signature_ui
+from meta.services.signature.profile import ProfileError
 from meta.services.signature.providers.base import CallbackVerificationError, ProviderError
 from meta.services.signature.service import SignatureError
 
@@ -111,15 +114,26 @@ def create_signature_request():
 @signature_bp.route('/signature_requests', methods=['GET'])
 @login_required
 def list_signature_requests():
+    """列表：支持 offset / q / scene / origin / 多值 status，返回 total。"""
+    statuses = request.args.getlist('status')
+    if len(statuses) == 1 and ',' in statuses[0]:
+        statuses = [s.strip() for s in statuses[0].split(',') if s.strip()]
+    limit = min(int(request.args.get('limit') or 50), 200)
     try:
-        items = service.list_requests(
+        items, total = service.list_requests(
             _ds(), tenant_id=_tid(),
-            status=request.args.get('status') or None,
+            statuses=statuses or None,
+            scene=request.args.get('scene') or None,
+            origin=request.args.get('origin') or None,
+            q=(request.args.get('q') or '').strip() or None,
             business_object_type=request.args.get('business_object_type') or None,
-            limit=min(int(request.args.get('limit') or 50), 200))
+            offset=max(int(request.args.get('offset') or 0), 0),
+            limit=limit)
+        signature_ui.inject_actions(_ds(), items, tenant_id=_tid(),
+                                    is_admin=_user()['is_admin'])
     except SignatureError as exc:
         return _fail(exc)
-    return ok_list(items)
+    return ok_list(items, total=total, page_size=limit)
 
 
 @signature_bp.route('/signature_requests/import', methods=['POST'])
@@ -161,7 +175,22 @@ def update_signature_request(request_id):
 @login_required
 def get_signature_request(request_id):
     try:
-        return ok(service.get_request_detail(_ds(), request_id, tenant_id=_tid()))
+        detail = service.get_request_detail(_ds(), request_id, tenant_id=_tid())
+        detail['allowed_actions'] = signature_ui.allowed_actions(
+            _ds(), detail['request'], tenant_id=_tid(),
+            is_admin=_user()['is_admin'])
+        return ok(detail)
+    except SignatureError as exc:
+        return _fail(exc)
+
+
+@signature_bp.route('/signature_requests/<int:request_id>/events', methods=['GET'])
+@login_required
+def list_signature_request_events(request_id):
+    """事件时间线（哈希链顺序，payload 已解析）。"""
+    try:
+        events = service.list_events(_ds(), request_id, tenant_id=_tid())
+        return ok({'events': events})
     except SignatureError as exc:
         return _fail(exc)
 
@@ -265,15 +294,98 @@ def download_signature_evidence(bundle_id):
     return resp
 
 
-def _disposition(file_name: str) -> str:
+def _disposition(file_name: str, disposition: str = 'attachment') -> str:
     fallback = (file_name or 'download').encode('ascii', 'ignore').decode()
     fallback = fallback.replace('"', '').replace('\\', '') or 'download'
     encoded = quote(file_name or 'download', safe='')
-    return 'attachment; filename="%s"; filename*=UTF-8\'\'%s' % (
-        fallback, encoded)
+    return '%s; filename="%s"; filename*=UTF-8\'\'%s' % (
+        disposition, fallback, encoded)
+
+
+def _serve_document(document, request_row, *, user=None, inline=False):
+    """输出签署文件字节：登录态走附件读权限；签署页由 token 授权（user=None）。"""
+    attachment_id = (document.get('signed_attachment_id')
+                     or document.get('source_attachment_id'))
+    if not attachment_id:
+        return error_response('签署文件不可用', 'SIGNATURE_FILE_MISSING', 404)
+
+    file_name = document.get('file_name') or ('document-%s' % document['id'])
+    if user is not None:
+        meta, path = attachment_service.open_content(
+            attachment_id,
+            target_type=request_row['business_object_type'],
+            target_id=request_row['business_object_id'],
+            user=user)
+    else:
+        meta = attachment_service._get_attachment(int(attachment_id))
+        if not meta or meta.get('status') == 'deleted':
+            return error_response('签署文件不可用', 'SIGNATURE_FILE_MISSING', 404)
+        try:
+            path = get_storage().local_path(meta['storage_key'])
+        except Exception:  # noqa: BLE001 - 存储异常统一按文件缺失返回
+            path = None
+        if path is None:
+            return error_response('签署文件已缺失', 'SIGNATURE_FILE_MISSING', 410)
+
+    if meta['size_bytes'] <= 2 * 1024 * 1024:
+        data = b''.join(get_storage().iter_chunks(meta['storage_key']))
+        resp = Response(data, mimetype=meta['mime_type'])
+    else:
+        resp = send_file(path, mimetype=meta['mime_type'],
+                         as_attachment=not inline,
+                         download_name=file_name, conditional=True)
+    resp.headers['X-Content-Type-Options'] = 'nosniff'
+    resp.headers['Cache-Control'] = 'private, max-age=0'
+    resp.headers['Content-Disposition'] = _disposition(
+        file_name, 'inline' if inline else 'attachment')
+    return resp
+
+
+@signature_bp.route('/signature_documents/<int:document_id>/content', methods=['GET'])
+@login_required
+def download_signature_document(document_id):
+    """签署文件预览/下载（登录态，沿用挂接业务对象的读权限）。"""
+    try:
+        document, request_row = service.get_document(
+            _ds(), document_id, tenant_id=_tid())
+        return _serve_document(document, request_row, user=_user())
+    except (SignatureError, AttachmentError) as exc:
+        return _fail(exc)
 
 
 # ------------------------------------------------------------------ providers
+
+@signature_bp.route('/signature/scenes', methods=['GET'])
+@login_required
+def list_signature_scenes():
+    """场景下拉：由 profile 档案派生（新增场景只改 YAML，不改前端）。"""
+    try:
+        profiles = profile_registry.load_all()
+    except ProfileError as exc:
+        return error_response(str(exc), 'SIGNATURE_PROFILE_INVALID', 500)
+
+    items = []
+    for prof in profiles:
+        name = prof.scene
+        description = ''
+        try:
+            from meta.core.models import registry
+            obj = registry.get(prof.business_object)
+            if obj is not None:
+                name = getattr(obj, 'name', None) or name
+                description = getattr(obj, 'description', None) or ''
+        except Exception:  # noqa: BLE001 - 元数据不可用时回退场景编码
+            pass
+        items.append({
+            'code': prof.scene,
+            'name': name,
+            'description': description,
+            'default_auth_level': prof.auth_level,
+            'expires_days': prof.expiry_days,
+            'participant_roles': sorted({p.role for p in prof.participants}),
+        })
+    return ok_list(items)
+
 
 @signature_bp.route('/signature/providers', methods=['GET'])
 @login_required
@@ -346,6 +458,22 @@ def signature_sign_view(token):
     try:
         return ok(service.get_sign_task(_ds(), token))
     except SignatureError as exc:
+        return _fail(exc)
+
+
+@signature_bp.route('/signature/sign/<token>/documents/<int:document_id>',
+                    methods=['GET'])
+def signature_sign_document(token, document_id):
+    """签署页文件内联预览：token 即授权（任务未终结 + 文件归属同一请求）。"""
+    try:
+        task = service._task_by_token(_ds(), token)
+        document, request_row = service.get_document(
+            _ds(), document_id, tenant_id=task.get('tenant_id'))
+        if str(document.get('request_id')) != str(task.get('request_id')):
+            return error_response('文件不属于该签署请求',
+                                  'SIGNATURE_FORBIDDEN', 403)
+        return _serve_document(document, request_row, user=None, inline=True)
+    except (SignatureError, AttachmentError) as exc:
         return _fail(exc)
 
 

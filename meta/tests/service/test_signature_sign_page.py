@@ -8,6 +8,8 @@
 """
 
 import hashlib
+import json
+import re
 import sqlite3
 
 import pytest
@@ -25,13 +27,14 @@ def ds(tmp_path):
     return get_data_source('sqlite', database=str(path))
 
 
-def _seed_provider(ds, code='esign_cn'):
+def _seed_provider(ds, code='esign_cn', capabilities=None):
     return ds.insert(service.TABLE_PROVIDER, {
         'created_at': '2026-12-03 00:00:00',
         'code': code,
         'name': 'e签宝',
         'adapter': 'esign_cn',
-        'capabilities_json': '["evidence","remind"]',
+        'capabilities_json': json.dumps(
+            capabilities or ['evidence', 'remind']),
         'compliance_json': '["cn_ca"]',
         'region': 'CN',
         'deployment': 'cloud',
@@ -40,8 +43,8 @@ def _seed_provider(ds, code='esign_cn'):
     })
 
 
-def _submitted(ds):
-    provider_id = _seed_provider(ds)
+def _submitted(ds, capabilities=None):
+    provider_id = _seed_provider(ds, capabilities=capabilities)
     created = service.create_draft(
         ds,
         {
@@ -152,3 +155,33 @@ def test_token_reused_after_signed(ds):
         service.submit_sign_action(ds, link['token'], 'sign')
     assert exc.value.status == 410
     assert exc.value.code == 'SIGNATURE_TOKEN_USED'
+
+
+def test_sign_view_includes_ui_context(ds):
+    """S1：签署页上下文由后端一次下发（品牌/形态/水印/预览地址）。"""
+    link = _submitted(ds)['sign_links'][0]
+    view = service.get_sign_task(ds, link['token'])
+
+    assert view['mode'] == 'embedded'
+    assert view['sign_url'] is None
+    assert set(view['brand']) == {'name', 'logo_url'}
+    assert '供应商甲' in view['watermark_text']
+    assert re.search(r'\d{4}-\d{2}-\d{2}', view['watermark_text'])
+    assert view['document_preview_url'].endswith(
+        '/documents/%s' % view['document']['id'])
+
+
+def test_hosted_capability_without_resolver_falls_back(ds, monkeypatch):
+    """能力声明 hosted_sign 但适配器无 sign_url 时回退内嵌，不阻断签署。
+
+    当前 esign_cn 桩适配器未声明 hosted_sign，能力校验会拒绝该配置；
+    这里放开校验以模拟「真实适配器已声明托管能力、但当前未配置解析器」。
+    """
+    monkeypatch.setattr(
+        service.provider_registry, 'validate_capabilities',
+        lambda adapter_name, enabled: set(enabled or ()))
+    link = _submitted(
+        ds, capabilities=['evidence', 'remind', 'hosted_sign'])['sign_links'][0]
+    view = service.get_sign_task(ds, link['token'])
+    assert view['mode'] == 'embedded'
+    assert view['sign_url'] is None

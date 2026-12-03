@@ -72,8 +72,8 @@ fields:
     ui:
       widget: select
       options:
-        - {value: platform, label: 平台发起}
-        - {value: external, label: 外部托管}
+        - {value: platform, label: 平台发起, color: primary}
+        - {value: external, label: 外部托管, color: info}
       fieldGroup: 基本信息
       fieldGroupPosition: 30
 
@@ -129,14 +129,14 @@ fields:
     ui:
       widget: select
       options:
-        - {value: draft, label: 草稿}
-        - {value: pending, label: 待发送}
-        - {value: in_progress, label: 签署中}
-        - {value: completed, label: 已完成}
-        - {value: declined, label: 已拒绝}
-        - {value: expired, label: 已过期}
-        - {value: cancelled, label: 已撤回}
-        - {value: failed, label: 失败}
+        - {value: draft, label: 草稿, color: info}
+        - {value: pending, label: 待发送, color: primary}
+        - {value: in_progress, label: 签署中, color: warning}
+        - {value: completed, label: 已完成, color: success}
+        - {value: declined, label: 已拒绝, color: danger}
+        - {value: expired, label: 已过期, color: danger}
+        - {value: cancelled, label: 已撤回, color: info}
+        - {value: failed, label: 失败, color: danger}
       fieldGroup: 状态
       fieldGroupPosition: 90
 
@@ -232,6 +232,27 @@ ui_view_config:
     columns:
       - {key: request_no, title: 签署编号, width: 160, position: 1}
       - {key: subject, title: 主题, width: 220, position: 2}
-      - {key: status, title: 状态, width: 100, position: 3}
-      - {key: business_object_type, title: 业务类型, width: 120, position: 4}
-      - {key: created_at, title: 创建时间, width: 160, position: 5}
+      - {key: status, title: 状态, width: 100, position: 3, filter_type: select}
+      - {key: scene, title: 场景, width: 120, position: 4, filter_type: select}
+      - {key: origin, title: 来源, width: 100, position: 5, filter_type: select}
+      - {key: business_object_type, title: 业务类型, width: 120, position: 6}
+      - {key: business_object_id, title: 业务对象 ID, width: 110, position: 7}
+      - {key: requested_by, title: 发起人, width: 120, position: 8}
+      - {key: created_at, title: 创建时间, width: 160, position: 9}
+      - {key: completed_at, title: 完成时间, width: 160, position: 10}
+  detail:
+    layout: tabs
+    facets:
+      - id: basic
+        title: 基本信息
+        fields: [request_no, subject, scene, origin, status, requested_by, remark]
+      - id: links
+        title: 业务挂载
+        fields: [business_object_type, business_object_id, provider_id, provider_request_id, idempotency_key]
+      - id: timing
+        title: 时间
+        fields: [auth_level_required, expires_at, submitted_at, completed_at, created_at]
+    tabs:
+      - {key: basic, label: 基本信息, section_keys: [basic]}
+      - {key: links, label: 业务挂载, section_keys: [links]}
+      - {key: timing, label: 时间, section_keys: [timing]}

@@ -85,6 +85,13 @@ MIGRATION_OWNED_MENUS = (
     'quality-management',
     'org-permission',
     'platform-integration',
+    # [v441 2026-12-03] 战略合同域 W0（父菜单 + 五个 object_list 入口）
+    'contract-center',
+    'strategic-contracts',
+    'contract-templates',
+    'contract-clauses',
+    'contract-revisions',
+    'contract-obligations',
 )
 
 
@@ -3064,6 +3071,27 @@ def init_menu_permissions(db_path):
             ]),
             'description': '检验特性目录',
             'show_in_sidebar': 0,
+        },
+        {
+            # [SIGNATURE-UI 2026-12-03] 电子签署请求列表 —— signature_request 为
+            #   skip_generic_api 对象，通用 object_list 页不可用；本入口指向独立
+            #   前端页 /signature-requests（数据走 /api/v1/signature_requests）。
+            #   菜单分层（L1 平台集成）会自动把本项挂到 platform-integration 下。
+            'menu_code': 'signature-requests',
+            'menu_name': '电子签署',
+            'menu_path': '/signature-requests',
+            'icon': 'DocumentChecked',
+            'color': '#0ea5e9',
+            'sort_order': 200,
+            'parent_menu': 'platform-integration',
+            'page_type': 'custom_page',
+            'primary_object_type': '',
+            'object_types': json.dumps([]),
+            'bo_bindings': json.dumps([]),
+            'required_permissions': json.dumps(['signature_request:read']),
+            'description': '电子签署：签署请求列表与签署件预览',
+            'show_in_sidebar': 1,
+            'data_permission_hint': json.dumps({})
         },
     ]
 

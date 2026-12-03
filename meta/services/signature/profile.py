@@ -11,7 +11,7 @@
 
 import os
 from dataclasses import dataclass
-from typing import Dict, Iterator, Tuple
+from typing import Dict, Iterator, List, Tuple
 
 import yaml
 
@@ -250,6 +250,11 @@ def iter_profiles() -> Iterator[SignatureProfile]:
     _scan()
     for prof in _cache.values():
         yield prof
+
+
+def load_all() -> List[SignatureProfile]:
+    """全部场景档案（供 ``GET /api/v1/signature/scenes`` 派生下拉）。"""
+    return list(iter_profiles())
 
 
 def clear_cache() -> None:

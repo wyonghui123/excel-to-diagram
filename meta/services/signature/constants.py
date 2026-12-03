@@ -123,7 +123,7 @@ EVENT_TASK_STATUS = {
 # ------------------------------------------------------------------ 服务商
 
 #: 能力码（代码事实在 adapter.capabilities()；DB 只存租户启用子集，D-ES-13）
-PROVIDER_CAPABILITIES = ('evidence', 'batch', 'remind', 'embedded')
+PROVIDER_CAPABILITIES = ('evidence', 'batch', 'remind', 'embedded', 'hosted_sign')
 
 #: 合规声明（外购资质留痕）
 COMPLIANCE_FLAGS = ('cn_ca', 'gm_algorithm', 'onsite_evidence', 'private_deploy')
