@@ -9,7 +9,12 @@ L1–L4 不得通过相互 import 完成注册；统一在此导入上层模块�
   - 注册类/函数，调用方用 `get_hook(name)(...)` 延迟解析；
   - 未注册时 `get_hook` 抛 `HookNotRegistered`，不得静默降级。
 """
+import weakref
+
 from meta.core.hook_registry import register_hook
+
+#: 已装配过域守卫的 framework（防止重复调用把拦截器链翻倍）。
+_REGISTERED_FRAMEWORKS = weakref.WeakSet()
 
 
 def register_inventory_ports() -> None:
@@ -73,6 +78,9 @@ def register_domain_interceptors(bo_framework=None) -> None:
         from meta.core.bo_framework import bo_framework as _bf
         bo_framework = _bf
 
+    if bo_framework in _REGISTERED_FRAMEWORKS:
+        return
+
     from meta.core.platform_modules import is_module_enabled
 
     # [UOM 2026-10-24] 单位换算跨对象守卫（V2/V4/V5/V7/V8）。
@@ -124,10 +132,10 @@ def register_domain_interceptors(bo_framework=None) -> None:
     from meta.core.interceptors.equipment_guard_interceptor import EquipmentGuardInterceptor
     bo_framework.register_interceptor(EquipmentGuardInterceptor())
     # [PURCHASE_CONTRACT 2026-11-16] 采购合同守卫（P48）。
-    from meta.core.interceptors.purchase_contract_guard_interceptor import PurchaseContractGuardInterceptor
+    from meta.services.purchase_contract_guard_interceptor import PurchaseContractGuardInterceptor
     bo_framework.register_interceptor(PurchaseContractGuardInterceptor())
     # [SUPPLIER_SOURCING 2026-11-21] 询价单守卫（P47）。
-    from meta.core.interceptors.supplier_negotiation_guard_interceptor import (
+    from meta.services.supplier_negotiation_guard_interceptor import (
         SupplierNegotiationGuardInterceptor,
     )
     bo_framework.register_interceptor(SupplierNegotiationGuardInterceptor())
@@ -200,10 +208,10 @@ def register_domain_interceptors(bo_framework=None) -> None:
     from meta.core.interceptors.line_guard_interceptor import LineGuardInterceptor
     bo_framework.register_interceptor(LineGuardInterceptor())
     # [PURCHASE_ORDER 2026-11-01] 采购订单守卫（P50）。
-    from meta.core.interceptors.purchase_order_guard_interceptor import PurchaseOrderGuardInterceptor
+    from meta.services.purchase_order_guard_interceptor import PurchaseOrderGuardInterceptor
     bo_framework.register_interceptor(PurchaseOrderGuardInterceptor())
     # [CONSIGNMENT 2026-11-20] 供应商寄售守卫（P49，早于采购订单守卫）。
-    from meta.core.interceptors.consignment_guard_interceptor import ConsignmentGuardInterceptor
+    from meta.services.consignment_guard_interceptor import ConsignmentGuardInterceptor
     bo_framework.register_interceptor(ConsignmentGuardInterceptor())
     # [C5 2026-11-21] 声明式守卫（P48，早于供应商寄售）。
     from meta.core.interceptors.declarative_guard_interceptor import DeclarativeGuardInterceptor
@@ -235,6 +243,8 @@ def register_domain_interceptors(bo_framework=None) -> None:
     # [formatted_address 派生 2026-10-23] 地址全文拼接，同样落 ComputedFieldHandler。
     from meta.services.address_derive_service import derive_formatted_address_hook
     ComputedFieldHandler.register_hook('address', derive_formatted_address_hook)
+
+    _REGISTERED_FRAMEWORKS.add(bo_framework)
 
 
 register_inventory_ports()

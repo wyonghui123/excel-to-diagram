@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.supplier_negotiation_guard_interceptor import (
+from meta.services.supplier_negotiation_guard_interceptor import (
     SupplierNegotiationGuardInterceptor,
 )
 from meta.services.supplier_negotiation_service import (

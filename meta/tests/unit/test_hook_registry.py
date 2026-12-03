@@ -105,6 +105,24 @@ def test_p4_register_domain_interceptors_registers_guards():
     assert all(hasattr(item, 'priority') for item in fake.interceptors)
 
 
+def test_p4_register_domain_interceptors_is_idempotent():
+    """P4 护栏：同一 framework 重复装配不得把拦截器链翻倍。"""
+    from meta.api.wiring import register_domain_interceptors
+
+    class _FakeFramework:
+        def __init__(self):
+            self.interceptors = []
+
+        def register_interceptor(self, interceptor):
+            self.interceptors.append(interceptor)
+
+    fake = _FakeFramework()
+    register_domain_interceptors(fake)
+    first = len(fake.interceptors)
+    register_domain_interceptors(fake)
+    assert len(fake.interceptors) == first
+
+
 def test_p4_document_status_literals_reexported():
     """P4：状态字面量下沉 L0 后，receipt / shipment 仍可原路径导入。"""
     from meta.core.document_status import STATUS_POSTED, STATUS_SHIPPED

@@ -27,7 +27,7 @@ pytestmark = pytest.mark.unit
 
 from meta.core.doc_flow_rule_store import upsert_rules
 from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.purchase_contract_guard_interceptor import (
+from meta.services.purchase_contract_guard_interceptor import (
     PurchaseContractGuardInterceptor,
 )
 from meta.core.models import registry

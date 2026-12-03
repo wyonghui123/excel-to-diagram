@@ -24,7 +24,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.consignment_guard_interceptor import (
+from meta.services.consignment_guard_interceptor import (
     ConsignmentGuardInterceptor,
 )
 from meta.migrations.v323__consignment_core import INDEX_DDL, TABLE_DDL

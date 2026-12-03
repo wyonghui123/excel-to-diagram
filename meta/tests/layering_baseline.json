@@ -1,5 +1,5 @@
 {
-  "core_services_import_lines": 225,
+  "core_services_import_lines": 215,
   "present_blacklisted_modules": [
     "customer_invoice_service",
     "inventory_posting_service",
@@ -11,7 +11,7 @@
   "object_literals": {
     "sales_order": 2,
     "sales_orders": 2,
-    "purchase_order": 4,
+    "purchase_order": 2,
     "purchase_orders": 2,
     "receipt": 11,
     "receipts": 3,
