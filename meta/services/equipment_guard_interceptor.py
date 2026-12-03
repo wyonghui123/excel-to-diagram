@@ -13,50 +13,36 @@
 """
 
 import logging
-from typing import TYPE_CHECKING
 
 from meta.core.domain_rules import (EQUIPMENT_OBJECT,
                                     domain_error_messages,
                                     validate_domain_record)
 from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.base import Interceptor
-
-if TYPE_CHECKING:
-    from meta.core.action_context import ActionContext
+from meta.core.interceptors.service_guard_interceptor import (
+    ServiceGuardInterceptor,
+)
 
 logger = logging.getLogger(__name__)
 
 _WRITE_ACTIONS = ('crud_create', 'crud_update')
 
 
-class EquipmentGuardInterceptor(Interceptor):
+class EquipmentGuardInterceptor(ServiceGuardInterceptor):
     """设备服务期区间校验。"""
 
-    @property
-    def priority(self) -> int:
-        return 50
+    objects = (EQUIPMENT_OBJECT,)
+    actions = _WRITE_ACTIONS
+    guard_priority = 50
+    error_types = ()
 
-    def should_execute(self, context: 'ActionContext') -> bool:
-        return (getattr(context.meta_object, 'id', None) == EQUIPMENT_OBJECT
-                and context.action in _WRITE_ACTIONS)
-
-    def before_action(self, context: 'ActionContext') -> None:
-        errors = validate_domain_record(EQUIPMENT_OBJECT,
-                                        self._effective_data(context))
+    def _guard(self, context, params, old):
+        data = params
+        if context.action == 'crud_update':
+            merged = dict(old)
+            merged.update(params)
+            data = merged
+        errors = validate_domain_record(EQUIPMENT_OBJECT, data)
         if not errors:
             return
         messages = domain_error_messages(errors)
         raise ValidationFailedError(message=messages[0], details=errors)
-
-    @staticmethod
-    def _effective_data(context) -> dict:
-        params = dict(context.params or {})
-        if context.action != 'crud_update':
-            return params
-        merged = dict(context.old_data or {})
-        merged.update(params)
-        return merged
-
-    def after_action(self, context: 'ActionContext') -> None:
-        """无后置逻辑（基类抽象方法实现）。"""
-        return

@@ -9,17 +9,16 @@ FR-005：``relation_id`` 无 DB 外键，写入前在应用层校验目标 party
 """
 
 import logging
-from typing import TYPE_CHECKING
 
-from meta.core.interceptors.base import Interceptor
+from meta.core.exceptions import ValidationFailedError
+from meta.core.interceptors.service_guard_interceptor import (
+    ServiceGuardInterceptor,
+)
 from meta.services.party_account_service import (
     ACCOUNT_RELATION_ROLES,
     PartyAccountService,
     RelationReferenceError,
 )
-
-if TYPE_CHECKING:
-    from meta.core.action_context import ActionContext
 
 logger = logging.getLogger(__name__)
 
@@ -27,47 +26,37 @@ _GUARDED_OBJECTS = tuple(ACCOUNT_RELATION_ROLES)
 _GUARDED_ACTIONS = ('crud_create', 'crud_update')
 
 
-class PartyAccountGuardInterceptor(Interceptor):
+class PartyAccountGuardInterceptor(ServiceGuardInterceptor):
     """客商档案 relation_id 存在性 / 角色守卫（P44）。"""
 
-    @property
-    def priority(self) -> int:
-        return 44
+    objects = _GUARDED_OBJECTS
+    actions = _GUARDED_ACTIONS
+    guard_priority = 44
+    error_types = (RelationReferenceError,)
 
-    def should_execute(self, context: 'ActionContext') -> bool:
-        if getattr(context.meta_object, 'id', None) not in _GUARDED_OBJECTS:
-            return False
-        return context.action in _GUARDED_ACTIONS
+    def _validation_error(self, error):
+        message = str(error)
+        return ValidationFailedError(
+            message=message,
+            details=[{
+                'field_name': 'relation_id',
+                'rule': 'relation_exists',
+                'message': message,
+                'i18n_key': '',
+                'params': {},
+            }],
+        )
 
-    def before_action(self, context: 'ActionContext') -> None:
+    def _guard(self, context, params, old):
         object_id = context.meta_object.id
-        params = dict(context.params or {})
         if context.action == 'crud_update':
             # 更新可能只带部分字段：与旧行合并取「更新后的有效 relation_id」。
-            merged = dict(context.old_data or {})
+            merged = dict(old)
             merged.update(params)
             relation_id = merged.get('relation_id')
         else:
             relation_id = params.get('relation_id')
 
         service = PartyAccountService(context.data_source)
-        try:
-            service.assert_relation_role(
-                relation_id, ACCOUNT_RELATION_ROLES[object_id])
-        except RelationReferenceError as e:
-            from meta.core.exceptions import ValidationFailedError
-
-            message = str(e)
-            raise ValidationFailedError(
-                message=message,
-                details=[{
-                    'field_name': 'relation_id',
-                    'rule': 'relation_exists',
-                    'message': message,
-                    'i18n_key': '',
-                    'params': {},
-                }],
-            )
-
-    def after_action(self, context: 'ActionContext') -> None:
-        pass
+        service.assert_relation_role(
+            relation_id, ACCOUNT_RELATION_ROLES[object_id])

@@ -18,18 +18,15 @@ ReceiptGuardInterceptor(52) —— 后两者在 before_action 内直接调用
 """
 
 import logging
-from typing import TYPE_CHECKING
 
-from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.base import Interceptor
+from meta.core.document_status import STATUS_POSTED, STATUS_SHIPPED
+from meta.core.interceptors.service_guard_interceptor import (
+    ServiceGuardInterceptor,
+)
 from meta.services.serial_number_service import (
     SerialNumberError,
     SerialNumberService,
 )
-from meta.core.document_status import STATUS_POSTED, STATUS_SHIPPED
-
-if TYPE_CHECKING:
-    from meta.core.action_context import ActionContext
 
 logger = logging.getLogger(__name__)
 
@@ -38,20 +35,15 @@ OBJECT_SHIPMENT = 'shipment'
 OBJECTS = (OBJECT_RECEIPT, OBJECT_SHIPMENT)
 
 
-class SerialTrackingGuardInterceptor(Interceptor):
+class SerialTrackingGuardInterceptor(ServiceGuardInterceptor):
     """收货 / 发运过账的序列号前置守卫。"""
 
-    @property
-    def priority(self) -> int:
-        return 50
+    objects = OBJECTS
+    actions = ('crud_update',)
+    guard_priority = 50
+    error_types = (SerialNumberError,)
 
-    def should_execute(self, context: 'ActionContext') -> bool:
-        object_id = getattr(context.meta_object, 'id', None)
-        return object_id in OBJECTS and context.action == 'crud_update'
-
-    def before_action(self, context: 'ActionContext') -> None:
-        params = context.params if isinstance(context.params, dict) else {}
-        old = dict(context.old_data or {})
+    def _guard(self, context, params, old):
         target = params.get('status')
         if target is None or target == old.get('status'):
             return
@@ -60,22 +52,7 @@ class SerialTrackingGuardInterceptor(Interceptor):
             return
         object_id = getattr(context.meta_object, 'id', None)
         service = SerialNumberService(context.data_source)
-        try:
-            if object_id == OBJECT_RECEIPT and target == STATUS_POSTED:
-                service.precheck_receipt(document_id)
-            elif object_id == OBJECT_SHIPMENT and target == STATUS_SHIPPED:
-                service.precheck_shipment(document_id)
-        except SerialNumberError as error:
-            raise ValidationFailedError(
-                message=str(error),
-                details=[{
-                    'field_name': error.field_name,
-                    'rule': error.rule,
-                    'message': str(error),
-                    'i18n_key': '',
-                    'params': {},
-                }],
-            )
-
-    def after_action(self, context: 'ActionContext') -> None:
-        return None
+        if object_id == OBJECT_RECEIPT and target == STATUS_POSTED:
+            service.precheck_receipt(document_id)
+        elif object_id == OBJECT_SHIPMENT and target == STATUS_SHIPPED:
+            service.precheck_shipment(document_id)

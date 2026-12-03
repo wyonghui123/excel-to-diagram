@@ -275,6 +275,13 @@
 
 **收益**：42 份骨架 → 1 份 + 1 张表；批次 1+2 约 24 个文件 / 3,139 行重复骨架可删（域规则保留）。文件仍归 L3/L4，`layer_violations` 不变——定位是机制整合，不是层级下沉。
 
+**落地记录（2026-12-03，批次 1 已完成）**
+- 新增 `meta/core/interceptors/service_guard_interceptor.py`（50 行）：模板化 `should_execute`（对象白名单 + 动作）、`before_action`（params/old 归一 + `_guard()` + 域错误转 `ValidationFailedError`）、空 `after_action`；子类只声明 `objects / actions / guard_priority / error_types` 并实现 `_guard`。
+- 13 个 ≤81 行拦截器全部改为子类：934 → 648 行（净减 286，含基类后净减 236）；类名、模块路径、优先级、错误 details 结构不变，wiring 与测试零改动。
+- 覆盖基类钩子的 4 个：`equipment`（直接抛 `ValidationFailedError`，错误来自规则列表）、`party_account` / `party_relation`（details 的 field_name/rule 需按对象或异常类型分支）、`serial_tracking`（仅 `crud_update`）。
+- 验证：13 个模块导入与 priority 逐一核对通过；`test_batch_guard_interceptor` 3、`test_party_account_consistency` 14、`test_cpq_guards` 16、`test_payment_term_guard` 20、`test_currency_rate_guard` 23、`test_customer_sales_org` 32、`test_config_rule` 22、`test_party_relation_role_dict` 28 全绿；`test_layering_contract` 14 项全绿。`test_tax_wave0` 有 3 个既有漂移失败（boot 路径文本检查、菜单种子父级、测试库缺 `tax_classifications`），与本次改动无关，其拦截器用例全过。
+- 批次 2（11 个 / 2,205 行）与批次 3（9 个 / 3,436 行）保持待办。
+
 #### B. `asset_lifecycle` 拆分（维持 P2 观察，不建议排期）
 
 **现状证据**

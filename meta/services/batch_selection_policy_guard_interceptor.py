@@ -10,17 +10,14 @@
 """
 
 import logging
-from typing import TYPE_CHECKING
 
-from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.base import Interceptor
+from meta.core.interceptors.service_guard_interceptor import (
+    ServiceGuardInterceptor,
+)
 from meta.services.batch_selection_policy_service import (
     BatchSelectionPolicyError,
     BatchSelectionPolicyService,
 )
-
-if TYPE_CHECKING:
-    from meta.core.action_context import ActionContext
 
 logger = logging.getLogger(__name__)
 
@@ -28,34 +25,14 @@ OBJECT = 'batch_selection_policy'
 _WRITE_ACTIONS = ('crud_create', 'crud_update')
 
 
-class BatchSelectionPolicyGuardInterceptor(Interceptor):
+class BatchSelectionPolicyGuardInterceptor(ServiceGuardInterceptor):
     """批次选择策略守卫。"""
 
-    @property
-    def priority(self) -> int:
-        return 58
+    objects = (OBJECT,)
+    actions = _WRITE_ACTIONS
+    guard_priority = 58
+    error_types = (BatchSelectionPolicyError,)
 
-    def should_execute(self, context: 'ActionContext') -> bool:
-        object_id = getattr(context.meta_object, 'id', None)
-        return object_id == OBJECT and context.action in _WRITE_ACTIONS
-
-    def before_action(self, context: 'ActionContext') -> None:
+    def _guard(self, context, params, old):
         service = BatchSelectionPolicyService(context.data_source)
-        params = context.params if isinstance(context.params, dict) else {}
-        old = dict(context.old_data or {})
-        try:
-            service.validate_policy(params, old if old else None)
-        except BatchSelectionPolicyError as error:
-            raise ValidationFailedError(
-                message=str(error),
-                details=[{
-                    'field_name': error.field_name,
-                    'rule': error.rule,
-                    'message': str(error),
-                    'i18n_key': '',
-                    'params': {},
-                }],
-            )
-
-    def after_action(self, context: 'ActionContext') -> None:
-        return None
+        service.validate_policy(params, old if old else None)

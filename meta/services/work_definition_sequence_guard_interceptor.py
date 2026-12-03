@@ -10,17 +10,14 @@
 """
 
 import logging
-from typing import TYPE_CHECKING
 
-from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.base import Interceptor
+from meta.core.interceptors.service_guard_interceptor import (
+    ServiceGuardInterceptor,
+)
 from meta.services.work_definition_sequence_service import (
     WorkDefinitionSequenceError,
     WorkDefinitionSequenceService,
 )
-
-if TYPE_CHECKING:
-    from meta.core.action_context import ActionContext
 
 logger = logging.getLogger(__name__)
 
@@ -30,38 +27,18 @@ OBJECTS = (OBJECT_SEQUENCE, OBJECT_OPERATION)
 _WRITE_ACTIONS = ('crud_create', 'crud_update')
 
 
-class WorkDefinitionSequenceGuardInterceptor(Interceptor):
+class WorkDefinitionSequenceGuardInterceptor(ServiceGuardInterceptor):
     """作业定义序列 / 工序守卫。"""
 
-    @property
-    def priority(self) -> int:
-        return 57
+    objects = OBJECTS
+    actions = _WRITE_ACTIONS
+    guard_priority = 57
+    error_types = (WorkDefinitionSequenceError,)
 
-    def should_execute(self, context: 'ActionContext') -> bool:
-        object_id = getattr(context.meta_object, 'id', None)
-        return object_id in OBJECTS and context.action in _WRITE_ACTIONS
-
-    def before_action(self, context: 'ActionContext') -> None:
+    def _guard(self, context, params, old):
         service = WorkDefinitionSequenceService(context.data_source)
-        params = context.params if isinstance(context.params, dict) else {}
-        old = dict(context.old_data or {})
         object_id = getattr(context.meta_object, 'id', None)
-        try:
-            if object_id == OBJECT_SEQUENCE:
-                service.validate_sequence(params, old if old else None)
-            else:
-                service.validate_operation(params, old if old else None)
-        except WorkDefinitionSequenceError as error:
-            raise ValidationFailedError(
-                message=str(error),
-                details=[{
-                    'field_name': error.field_name,
-                    'rule': error.rule,
-                    'message': str(error),
-                    'i18n_key': '',
-                    'params': {},
-                }],
-            )
-
-    def after_action(self, context: 'ActionContext') -> None:
-        return None
+        if object_id == OBJECT_SEQUENCE:
+            service.validate_sequence(params, old if old else None)
+        else:
+            service.validate_operation(params, old if old else None)

@@ -15,14 +15,11 @@
 """
 
 import logging
-from typing import TYPE_CHECKING
 
-from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.base import Interceptor
+from meta.core.interceptors.service_guard_interceptor import (
+    ServiceGuardInterceptor,
+)
 from meta.services.batch_service import BatchError, BatchService
-
-if TYPE_CHECKING:
-    from meta.core.action_context import ActionContext
 
 logger = logging.getLogger(__name__)
 
@@ -33,39 +30,19 @@ _NORMALIZED_FIELDS = ('status', 'quality_status', 'source', 'qty',
                       'qty_uom_id', 'expiry_date')
 
 
-class BatchGuardInterceptor(Interceptor):
+class BatchGuardInterceptor(ServiceGuardInterceptor):
     """批次主数据守卫。"""
 
-    @property
-    def priority(self) -> int:
-        return 56
+    objects = (OBJECT,)
+    actions = _WRITE_ACTIONS
+    guard_priority = 56
+    error_types = (BatchError,)
 
-    def should_execute(self, context: 'ActionContext') -> bool:
-        object_id = getattr(context.meta_object, 'id', None)
-        return object_id == OBJECT and context.action in _WRITE_ACTIONS
-
-    def before_action(self, context: 'ActionContext') -> None:
+    def _guard(self, context, params, old):
         service = BatchService(context.data_source)
-        params = context.params if isinstance(context.params, dict) else {}
-        old = dict(context.old_data or {})
-        try:
-            merged = service.validate_batch(params, old if old else None)
-        except BatchError as error:
-            raise ValidationFailedError(
-                message=str(error),
-                details=[{
-                    'field_name': error.field_name,
-                    'rule': error.rule,
-                    'message': str(error),
-                    'i18n_key': '',
-                    'params': {},
-                }],
-            )
+        merged = service.validate_batch(params, old if old else None)
         # FR-07：归一化结果回写，保证后续写入与校验使用同一份值
         if isinstance(context.params, dict):
             for field in _NORMALIZED_FIELDS:
                 if field in merged:
                     context.params[field] = merged[field]
-
-    def after_action(self, context: 'ActionContext') -> None:
-        return None
