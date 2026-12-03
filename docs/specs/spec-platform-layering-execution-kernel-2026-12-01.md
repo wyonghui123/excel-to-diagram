@@ -386,7 +386,7 @@
 
 ---
 
-### FR-010 作业场景包（P1/P2）
+### FR-010 作业场景包（P1/P2，已落地）
 
 **要求**：场景包 = 配置 + 编排 + 界面，**不改内核**。五个包：
 
@@ -405,6 +405,13 @@
 4. 是否需要离线/边缘？→ 拆进程，不拆内核。
 
 **验收**：每个场景包只允许新增 `task_kind_profile` 配置、`work_order` 类型枚举、前端视图；出现新内核分支即评审拒绝。
+
+**落地记录（2026-12-03 验收）**：
+- **五包收敛为 5 个规范 kind_code**：`wms_pick` / `wms_putaway`（v371 已种），`mes_report` / `vas_build` / `delivery_pod`（`meta/migrations/v425__execution_scene_kind_seeds.py` 补齐），`CANONICAL_KINDS` 固化五场景。
+- **只加配置不改内核**：每个包的差异全部通过 `task_kind_profiles` 列表达——`transaction_profile`（如 `wo_pair` / `effect_driven` / `none`）、`stock_mode`、`allowed_doc_ref_types`、`allowed_group_types`、`result_profile`、`phase`；v425 仅 `INSERT` 三行 + 幂等 `UPDATE`，无 Python 分支改动。
+- **审计修正**：`wms_putaway.allowed_doc_ref_types` 追加 `delivery`（入库配送单卸货→上架链路），避免 FR-008 校验上线后误杀既有流程。
+- **守卫**：`test_task_kind_governance.py` 校验种子 profile 不得把 `project_task` 作为执行来源；`test_scene_kind_seeds_cover_five` 校验五 kind 齐全且 v425 可迁移/校验/回滚。
+- **现状口径**：P2 三包（厂内物流/VAS/交付）当前以 kind_code 配置 + 既有作业页/移动端承载，专属编排与界面按需增量；不拆域、不新增内核分支。
 
 ---
 
