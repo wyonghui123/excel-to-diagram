@@ -171,6 +171,31 @@ def test_sign_view_includes_ui_context(ds):
         '/documents/%s' % view['document']['id'])
 
 
+def test_sign_view_exposes_actions_from_backend(ds):
+    """S3 契约：签署页动作（文案/确认/样式）由后端下发，前端不复制。"""
+    link = _submitted(ds)['sign_links'][0]
+    view = service.get_sign_task(ds, link['token'])
+
+    assert [a['id'] for a in view['actions']] == ['sign', 'decline']
+    sign = view['actions'][0]
+    assert set(sign) == {'id', 'label', 'confirm', 'style'}
+    assert sign['label'] == '签署'
+    assert sign['confirm'] is True
+    assert sign['style'] == 'primary'
+    decline = view['actions'][1]
+    assert decline['label'] == '拒签'
+    assert decline['confirm'] is False
+    assert decline['style'] == 'danger'
+
+
+def test_sign_actions_empty_after_terminal():
+    """任务终结后不再下发动作（终态页只展示结果）。"""
+    from meta.services.signature.ui import sign_actions
+
+    assert sign_actions({}) == []
+    assert sign_actions({'status': 'signed', 'action': 'sign'}) == []
+
+
 def test_hosted_capability_without_resolver_falls_back(ds, monkeypatch):
     """能力声明 hosted_sign 但适配器无 sign_url 时回退内嵌，不阻断签署。
 
