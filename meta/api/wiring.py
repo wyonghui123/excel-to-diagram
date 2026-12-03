@@ -296,7 +296,38 @@ def register_master_data_change_interceptor(bo_framework=None) -> None:
     bo_framework.register_interceptor(MasterDataChangeInterceptor())
 
 
+def register_extension_ports() -> None:
+    """L0 → L1/L4 扩展端口（B5 2026-12-03）：通知/组织/修订等按需延迟解析。"""
+    from meta.services import (
+        change_notification_service,
+        change_request_service,
+        notification_template_service,
+        revision_service,
+    )
+    from meta.services import message_recorder as _message_recorder
+    from meta.services.notification_task_bridge import NotificationTaskBridge
+    from meta.services.org_scope_service import OrgScopeService
+    from meta.services.org_service import OrgService
+    from meta.services.revision_guard import RevisionGuard
+
+    register_hook('change.notification_service', change_notification_service,
+                  replace=True)
+    register_hook('notification.task_bridge', NotificationTaskBridge,
+                  replace=True)
+    register_hook('notification.template_service', notification_template_service,
+                  replace=True)
+    register_hook('message.recorder', _message_recorder.MessageRecorder,
+                  replace=True)
+    register_hook('org.service', OrgService, replace=True)
+    register_hook('org.scope_service', OrgScopeService, replace=True)
+    register_hook('revision.service', revision_service, replace=True)
+    register_hook('revision.guard', RevisionGuard, replace=True)
+    register_hook('change.request_service', change_request_service,
+                  replace=True)
+
+
 register_inventory_ports()
 register_work_asset_ports()
 register_event_subscriptions()
 register_orchestration_ports()
+register_extension_ports()

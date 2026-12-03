@@ -65,9 +65,8 @@ class ChangeEventInterceptor(Interceptor):
             )
 
     def _publish(self, context: ActionContext) -> None:
-        from meta.services.change_notification_service import (
-            ChangeEventRequest, ChangeNotificationService,
-        )
+        from meta.core.hook_registry import get_hook
+        _notif = get_hook('change.notification_service')
 
         event_type = _ACTION_TO_EVENT[context.action]
         object_id = context.object_id
@@ -87,8 +86,8 @@ class ChangeEventInterceptor(Interceptor):
         if object_id is None:
             return
 
-        ChangeNotificationService(context.data_source).publish_event(
-            ChangeEventRequest(
+        _notif.ChangeNotificationService(context.data_source).publish_event(
+            _notif.ChangeEventRequest(
                 object_type=context.object_type,
                 object_id=object_id,
                 event_type=event_type,

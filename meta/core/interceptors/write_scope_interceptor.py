@@ -2240,7 +2240,8 @@ class WriteScopeInterceptor(Interceptor):
             pass
 
         try:
-            from meta.services.org_service import OrgService
+            from meta.core.hook_registry import get_hook
+            OrgService = get_hook('org.service')
             org_ids = OrgService(context.data_source).get_user_effective_org_ids(user_id)
             if not org_ids:
                 return []
@@ -2866,7 +2867,8 @@ class WriteScopeInterceptor(Interceptor):
     def _get_user_role_ids_direct(self, user_id: int, data_source) -> Tuple[int, ...]:
         """获取用户的 role_ids (直接 data_source 版本, 用于 FK scope 校验; 含祖先组织继承)"""
         try:
-            from meta.services.org_service import OrgService
+            from meta.core.hook_registry import get_hook
+            OrgService = get_hook('org.service')
             org_ids = OrgService(data_source).get_user_effective_org_ids(user_id)
             if not org_ids:
                 return ()

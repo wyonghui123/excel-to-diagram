@@ -28,10 +28,9 @@ from meta.core.rule_executor import RuleEngine, RuleExecutionReport
 from meta.core.exceptions import ConcurrentModificationError
 from meta.services.hierarchy_validation_service import validate_update, validate_delete
 # [M2 文档版本] FR-003/004/005/006：版本记录（唯一写入口）+ 修订闸门
-# revision_service 不写目标表（D3），模块级无 meta.core 依赖，安全
-from meta.services import revision_service
-from meta.services.revision_guard import RevisionGuard
-from meta.services.revision_service import NON_CONTENT_FIELDS, RevisionError
+# [跨层收敛 B5 2026-12-03] revision_service / revision_guard 改由组合根注册的 hook 解析
+from meta.core.hook_registry import get_hook
+from meta.core.revision_errors import RevisionError
 from meta.core.metadata_driven_validator import MetadataDrivenValidator
 from meta.core.validation_messages import ValidationMessageRegistry
 # [FIX v1.2.20 2026-06-20] 写路径 dim scope 校验: 防止 ManageService 绕过 BOFramework 拦截器链
@@ -2011,6 +2010,10 @@ class ActionExecutor:
         except:
             pass
 
+        # [跨层收敛 B5] 修订端口延迟解析（实现由组合根注册）
+        revision_service = get_hook('revision.service')
+        RevisionGuard = get_hook('revision.guard')
+
         # [M4] 行写路径：行对象自身无 revision_policy 时，按父单据 policy 归属版本
         owner = None
         revision_policy = getattr(meta_object, 'revision_policy', None)
@@ -2273,9 +2276,8 @@ class ActionExecutor:
                     before_status = original_data.get('status')
                     after_status = data.get('status')
                     if before_status == 'draft' and after_status == 'submitted':
-                        from meta.services.change_request_service import (
-                            after_status_change,
-                        )
+                        _cr = get_hook('change.request_service')
+                        after_status_change = _cr.after_status_change
                         after_row = dict(original_data)
                         after_row.update(data)
                         after_status_change(

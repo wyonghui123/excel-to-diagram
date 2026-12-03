@@ -334,7 +334,8 @@ class BoValueHelpProvider(ValueHelpProvider):
         #   避免"列表看不到、参照能选"的越权路径。
         if self.target_bo == 'org' and user_context and not user_context.get('is_admin', False):
             try:
-                from meta.services.org_scope_service import OrgScopeService
+                from meta.core.hook_registry import get_hook
+                OrgScopeService = get_hook('org.scope_service')
                 scope_service = OrgScopeService(engine._ds)
                 if scope_service.mode() != 'off':
                     visible = scope_service.visible_org_ids_for_function(

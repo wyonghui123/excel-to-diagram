@@ -31,12 +31,6 @@ from meta.core.collaboration_port import (
 )
 from meta.core.tenant_context import tenant_scope
 from meta.core.uid import UidError, parse_uid, type_code_for_table
-from meta.services.change_notification_service import (
-    ChangeEventRequest,
-    ChangeNotificationService,
-    reset_inbound_origin,
-    set_inbound_origin,
-)
 from meta.services.manage_service import CreateRequest, ManageService, UpdateRequest
 
 logger = logging.getLogger(__name__)
@@ -157,7 +151,9 @@ class ServiceInboundReceiver:
                  context: InboundContext,
                  *, allow_hold: bool = True) -> SendResult:
         from meta import get_meta_object
+        from meta.core.hook_registry import get_hook
 
+        _notif = get_hook('change.notification_service')
         action = normalize(document.action) or document.action
         if action not in SUPPORTED_ACTIONS:
             return self._rejected('unsupported_action', str(document.action))
@@ -219,7 +215,7 @@ class ServiceInboundReceiver:
             return self._rejected(problem[0], problem[1])
 
         sender = context.sender_instance or instance_code
-        token = set_inbound_origin(sender)
+        token = _notif.set_inbound_origin(sender)
         try:
             with tenant_scope(tenant_id):
                 # [S8 2026-11-22] 策略 action=hold：行规则与字段白名单已校验，
@@ -250,7 +246,7 @@ class ServiceInboundReceiver:
                         document, profile, line_plan, header[0])
                 return result
         finally:
-            reset_inbound_origin(token)
+            _notif.reset_inbound_origin(token)
 
     def _resolve_policy(self, context: InboundContext,
                         object_type: str) -> Optional[Dict[str, Any]]:
@@ -527,7 +523,9 @@ class ServiceInboundReceiver:
     def _write_exception(self, document: OutboundDocument,
                          context: InboundContext, result: SendResult) -> None:
         from meta import get_meta_object
+        from meta.core.hook_registry import get_hook
 
+        _notif = get_hook('change.notification_service')
         reason = str(result.detail or '').split(':', 1)[0].strip() or 'unknown'
         sender = (context.sender_instance or context.peer_instance_code or '')
         sender = sender.strip()
@@ -563,13 +561,13 @@ class ServiceInboundReceiver:
             'doc_version': doc_version,
             'connection_id': int(getattr(context, 'connection_id', 0) or 0),
         }
-        service = ChangeNotificationService(self._ds)
+        service = _notif.ChangeNotificationService(self._ds)
         tenant_id = int(context.tenant_id or 0)
 
         def _publish() -> None:
-            token = set_inbound_origin(sender)
+            token = _notif.set_inbound_origin(sender)
             try:
-                service.publish_event(ChangeEventRequest(
+                service.publish_event(_notif.ChangeEventRequest(
                     object_type=object_type,
                     object_id=object_id,
                     event_type=EXCEPTION_EVENT_TYPE,
@@ -578,7 +576,7 @@ class ServiceInboundReceiver:
                     force=True,
                 ))
             finally:
-                reset_inbound_origin(token)
+                _notif.reset_inbound_origin(token)
 
         if tenant_id > 0:
             with tenant_scope(tenant_id):

@@ -382,7 +382,8 @@ class DataPermissionInterceptor(Interceptor):
     def _get_role_ids(self, context: 'ActionContext') -> List[int]:
         """从 context 获取当前用户的所有 permission_set_id（含祖先组织继承）"""
         try:
-            from meta.services.org_service import OrgService
+            from meta.core.hook_registry import get_hook
+            OrgService = get_hook('org.service')
             org_ids = OrgService(context.data_source).get_user_effective_org_ids(context.user_id)
             if not org_ids:
                 return []
@@ -426,7 +427,8 @@ class DataPermissionInterceptor(Interceptor):
 
         # 1. 查 user 的所有 permission_set_id (通过 group 链路，含祖先组织继承)
         try:
-            from meta.services.org_service import OrgService
+            from meta.core.hook_registry import get_hook
+            OrgService = get_hook('org.service')
             org_ids = OrgService(context.data_source).get_user_effective_org_ids(context.user_id)
             if not org_ids:
                 return False

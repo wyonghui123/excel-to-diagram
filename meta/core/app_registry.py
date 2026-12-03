@@ -1033,10 +1033,9 @@ def register_apps(
     # [M2-02 2026-11-16] 通知模板表与平台种子（平台库，幂等）
     if data_source is not None:
         try:
-            from meta.services.notification_template_service import (
-                ensure_notification_templates,
-            )
-            seeded = ensure_notification_templates(data_source)
+            from meta.core.hook_registry import get_hook
+            _tpl = get_hook('notification.template_service')
+            seeded = _tpl.ensure_notification_templates(data_source)
             if seeded:
                 logger.info("[AppRegistry] 通知模板种子新增 %s 条", seeded)
         except Exception as exc:  # noqa: BLE001 - 模板缺失不阻断应用注册

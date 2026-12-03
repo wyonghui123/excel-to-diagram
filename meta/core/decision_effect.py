@@ -368,7 +368,8 @@ class DecisionEffectProtocol:
 
         # P1-g：人工决策归位（done / failed / in_progress）回流消息中心
         try:
-            from meta.services.notification_task_bridge import NotificationTaskBridge
+            from meta.core.hook_registry import get_hook
+            NotificationTaskBridge = get_hook('notification.task_bridge')
             NotificationTaskBridge(data_source).publish_task_event(
                 task["id"], "state_changed",
                 payload={

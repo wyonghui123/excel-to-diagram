@@ -52,13 +52,8 @@ def ensure_table_names_registered() -> None:
     _TABLE_NAMES_REGISTERED = True
 
 
-class RevisionError(Exception):
-    """带业务错误码的版本异常（API 层据此映射 HTTP 状态码）"""
-
-    def __init__(self, code: str, message: str):
-        super().__init__(message)
-        self.code = code
-        self.message = message
+# [跨层收敛 B5 2026-12-03] 异常类型下沉 L0，此处保留同名再导出
+from meta.core.revision_errors import RevisionError
 
 
 def _now() -> str:

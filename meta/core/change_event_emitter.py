@@ -27,10 +27,9 @@ class ChangeEventEmitter:
              changes: Dict[str, Any]) -> bool:
         """changes: {字段: (旧值, 新值)}；返回是否发布成功（失败不抛出）。"""
         try:
-            from meta.services.change_notification_service import (
-                ChangeEventRequest, ChangeNotificationService,
-            )
-            ChangeNotificationService(self.ds).publish_event(ChangeEventRequest(
+            from meta.core.hook_registry import get_hook
+            _notif = get_hook('change.notification_service')
+            _notif.ChangeNotificationService(self.ds).publish_event(_notif.ChangeEventRequest(
                 object_type=self.object_type,
                 object_id=int(object_id),
                 event_type=event_type,

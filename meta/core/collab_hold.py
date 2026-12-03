@@ -271,10 +271,8 @@ def _write_expired_exception(ds, row: Mapping[str, Any]) -> bool:
     from meta.core.collab_receiver import (
         EXCEPTION_EVENT_TYPE, exception_exists,
     )
-    from meta.services.change_notification_service import (
-        ChangeEventRequest, ChangeNotificationService, reset_inbound_origin,
-        set_inbound_origin,
-    )
+    from meta.core.hook_registry import get_hook
+    _notif = get_hook('change.notification_service')
 
     uid = str(row.get('uid') or '')
     doc_version = int(row.get('doc_version') or 0)
@@ -303,13 +301,13 @@ def _write_expired_exception(ds, row: Mapping[str, Any]) -> bool:
         'connection_id': int(row.get('connection_id') or 0),
         'hold_id': row.get('id'),
     }
-    service = ChangeNotificationService(ds)
+    service = _notif.ChangeNotificationService(ds)
     tenant_id = int(row.get('tenant_id') or 0)
 
     def _publish() -> None:
-        token = set_inbound_origin(sender)
+        token = _notif.set_inbound_origin(sender)
         try:
-            service.publish_event(ChangeEventRequest(
+            service.publish_event(_notif.ChangeEventRequest(
                 object_type=object_type,
                 object_id=object_id,
                 event_type=EXCEPTION_EVENT_TYPE,
@@ -318,7 +316,7 @@ def _write_expired_exception(ds, row: Mapping[str, Any]) -> bool:
                 force=True,
             ))
         finally:
-            reset_inbound_origin(token)
+            _notif.reset_inbound_origin(token)
 
     if tenant_id > 0:
         with tenant_scope(tenant_id):

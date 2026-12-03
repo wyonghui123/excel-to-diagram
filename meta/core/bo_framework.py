@@ -378,7 +378,9 @@ class BOFramework:
             messages = [m for m in (_error_to_message(err) for err in errors) if m]
             if not messages:
                 return
-            from meta.services.message_recorder import MessageRecorder
+            from meta.core.hook_registry import get_hook
+
+            MessageRecorder = get_hook('message.recorder')
 
             ds = getattr(context, 'data_source', None) or self._ds()
             if ds is None:

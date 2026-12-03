@@ -165,7 +165,9 @@ def _publish_task_events(data_source, escalations: List[Dict[str, Any]],
     只发布事件，不改任务与 SLA 状态；幂等键保证同一梯级只发一次。
     失败由 ``NotificationTaskBridge`` 内部降级，不阻塞心跳。
     """
-    from meta.services.notification_task_bridge import NotificationTaskBridge
+    from meta.core.hook_registry import get_hook
+
+    NotificationTaskBridge = get_hook('notification.task_bridge')
 
     bridge = NotificationTaskBridge(data_source)
     for item in escalations or []:

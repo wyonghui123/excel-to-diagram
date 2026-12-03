@@ -84,7 +84,8 @@ def _check_org_scope(meta: 'BusinessActionMeta', params: Dict[str, Any],
             logger.warning('[BoActionRegistry] 组织范围校验缺少数据源，跳过 %s', meta.action_id)
             return None
 
-        from meta.services.org_scope_service import OrgScopeService
+        from meta.core.hook_registry import get_hook
+        OrgScopeService = get_hook('org.scope_service')
         visible = OrgScopeService(data_source).visible_org_ids(int(user_id), is_admin=is_admin)
         if visible is None:
             return None  # None = 管理员豁免

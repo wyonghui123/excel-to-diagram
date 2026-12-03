@@ -237,10 +237,8 @@ class AlertService:
         if ds is None:
             return
         try:
-            from meta.services.change_notification_service import (
-                ChangeEventRequest,
-                ChangeNotificationService,
-            )
+            from meta.core.hook_registry import get_hook
+            _notif = get_hook('change.notification_service')
             state = {
                 'fingerprint': group.fingerprint,
                 'error_code': group.error_code,
@@ -251,7 +249,7 @@ class AlertService:
                 'count': group.count,
                 'message': group.last_message,
             }
-            result = ChangeNotificationService(ds).publish_event(ChangeEventRequest(
+            result = _notif.ChangeNotificationService(ds).publish_event(_notif.ChangeEventRequest(
                 object_type='system_alert',
                 object_id=0,
                 event_type='state_changed',
