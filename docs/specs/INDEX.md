@@ -12,7 +12,7 @@
 - [平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）](spec-platform-layering-execution-kernel-2026-12-01.md) · 699 行 · 2026-12-03
 - [平台级电子签署 Spec（E-Signature）](spec-platform-e-signature-2026-12-03.md) · 659 行 · 2026-12-03
 - [平台级文档抽取 / OCR Spec（Document Extraction）](spec-platform-document-extraction-2026-12-02.md) · 736 行 · 2026-12-03
-- [跨层收敛细化方案：L3↔L4 与 L0→领域服务（2026-12-03）](spec-platform-cross-layer-convergence-2026-12-03.md) · 224 行 · 2026-12-03
+- [跨层收敛细化方案：L3↔L4 与 L0→领域服务（2026-12-03）](spec-platform-cross-layer-convergence-2026-12-03.md) · 232 行 · 2026-12-03
 - [Spec：财务域 Phase 0 —— 会计事件与过账契约（C 混合型）](spec-finance-phase0-2026-12-03.md) — 待确认（Spec · 382 行 · 2026-12-03
 - [SAP 合同管理（Contract Management）深度研究（2026-12-03）](research-sap-contracts-2026-12-03.md) · 567 行 · 2026-12-03
 - [采购/ERP 套件合同能力竞品调研（6 家）](research-procurement-suite-contracts-2026-12-03.md) · 361 行 · 2026-12-03
