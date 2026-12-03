@@ -250,9 +250,10 @@ Grep "v_doc_flow_consumed_qty" in meta/migrations
 | # | 事项 | 当前实现 | 目标 | 依赖 |
 |---|------|---------|------|------|
 | F-1 | 应计过账总账（TBD-12） | 已实现（v442）：开关 `finance_rebate_posting_enabled` 默认关；科目参数缺失记 `REBATE_GL_ACCOUNT_MISSING` 告警不阻断台账；`gl_batch_id=REB-ACC-<id>`；开启后次期自动生成负数冲回（`accrual_type=reversal`） | 应计批次生成总账分录（次期负数冲回） | 已完成 |
-| F-2 | 兑现形态扩展（TBD-13） | 已实现 `AP_OFFSET / CASH` 枚举与单据类型映射（v436）；默认适配器仅 `credit_note`（客户 AR / 供应商 `SupplierCreditMemoIssuer` → `VENDOR_CREDIT_MEMO`），`ap_offset / cash` 需注入 issuer，否则报 `FULFILLMENT_ADAPTER_MISSING`；`FREE_GOODS` 留作后续 | 增 `AP_OFFSET / CASH / FREE_GOODS`，结算单加 `settlement_method` | 财务/业务定形态优先级 |
+| F-2 | 兑现形态扩展（TBD-13） | 已实现 `AP_OFFSET / CASH` 枚举与单据类型映射（v436）；v445 已停用两项（`is_active=0`，保留编码以解析历史单据）；默认适配器仅 `credit_note`（客户 AR / 供应商 `SupplierCreditMemoIssuer` → `VENDOR_CREDIT_MEMO`），`ap_offset / cash` 需注入 issuer，否则报 `FULFILLMENT_ADAPTER_MISSING`；`FREE_GOODS` 留作后续 | 增 `AP_OFFSET / CASH / FREE_GOODS`，结算单加 `settlement_method` | 财务/业务定形态优先级 |
 | F-3 | 多级审批矩阵（TBD-5） | 已实现两级审批矩阵（v435，`approval_policies` 唯一真源） | 接平台多级审批矩阵，不自建引擎 | 财务定阈值与层级 |
 | F-4 | 多币种折算时点配置（TBD-2） | 已实现 `conversion_date_type / fixed_rate`（v436） | 合同级 `conversion_date_type` | 财务确认折算政策 |
 | F-5 | 含税口径（TBD-9） | 已实现 net/tax/gross 三元组 + `tax_source`（v436） | 支持含税合同与税额回算 | 财务与税务 |
 | F-6 | 应计/结算频率解耦（TBD-11） | 已实现（v442）：独立日历 `rebate_accrual_calendars`（唯一 `contract_id+period_code`）；合同 `released` 自动生成、handler 按 `execution_date≤as_of` 驱动计提；`backdate` 仅重开 `accrued` 行 | P2 独立应计日历 | 已完成 |
 | F-7 | 供应商应付冲抵适配器（AP_OFFSET） | 未实现：仅完成 `AP_OFFSET` 枚举与单据类型映射（v436），`build_default_fulfillment()` 只注册 `credit_note`；选中该形态且未注入 issuer 时报 `FULFILLMENT_ADAPTER_MISSING` | 实现 `SupplierAPOffsetIssuer`：结算净额冲抵供应商应付（`vendor_invoice` direction=-1，单据类型 `AP_OFFSET`），幂等键与贷项形态保持一致 | 财务确认对冲路径与目标单据类型 |
+| F-8 | 统一单据血缘视图 | 未实现：数量型 `doc_flow` 仅覆盖行级数量流转；结算→贷项引用走 `fulfillment_doc_type/id` + `credit_invoice_id`（见 spec FR-013） | 跨数量流与财务引用的统一血缘查询（`relation_kind='financial_ref'` 新边类型，不动存量数量边） | 出现跨域血缘查询需求 |

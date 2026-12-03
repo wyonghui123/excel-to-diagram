@@ -87,8 +87,8 @@ round(x)   = ROUND(x, rounding_scale, rounding_mode)   # 复用 meta/core/roundi
 | 资产 | 接入方式 |
 |---|---|
 | `rate_type / rate_record / key_schema` | 只存 id；条件行不复制率与阶梯 |
-| `customer_invoice` | 结算 → 贷项建 `doc_flow` 边；税规则完全继承 |
-| `doc_flow` | 仅 `rebate_settlement → customer_invoice` |
+| `customer_invoice` | 结算 → 贷项以 `fulfillment_doc_type/id` + `credit_invoice_id` 引用；税规则完全继承 |
+| `doc_flow` | 不承载财务引用（数量流边界不变）；结算→贷项引用见上 |
 | `adjustment` | 不参与主链路，仅历史/手工会计入口 |
 | `grir_accrual_run` | 复用 `doc_effect` 与次期负数冲回模式，不新建凭证表 |
 | 平台审批 | 首期字段级开关+阈值；P2 接审批矩阵 |
@@ -232,7 +232,7 @@ round(x)   = ROUND(x, rounding_scale, rounding_mode)   # 复用 meta/core/roundi
 | RB-20 | 取整与行分摊 | 同上 | RB-18 | 行合计=单头；复用 `rounding.py`；无尾差 |
 | RB-21 | 审批阈值 | 结算动作 + YAML | RB-19 | 超阈值未审批不能 `post`；借项强制审批 |
 | RB-22 | 过账/冲回 `doc_effect` | `rebate_actions.py` | RB-19 | 无凭证表；冲回走次期负数批次 |
-| RB-23 | 贷项兑现与 `doc_flow` | 结算服务 + 开票域 | RB-22 | 净额=贷项金额；`closed` 正确；失败可重试 |
+| RB-23 | 贷项兑现与引用字段 | 结算服务 + 开票域 | RB-22 | 净额=贷项金额；`closed` 正确；`fulfillment_doc_type/id` + `credit_invoice_id` 非空（on-account 允许无来源单据）；失败可重试 |
 | RB-24 | 结算任务与重试 | `meta/handlers/rebate_handlers.py`（`rebate_settlement`） | RB-17 | 按 `execution_date` 挑单；已结不重复；handler 在 `server.py` 已注册 |
 
 ### W4 采购侧与报表（M3）

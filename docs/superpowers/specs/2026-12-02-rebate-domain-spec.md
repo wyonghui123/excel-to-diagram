@@ -750,16 +750,18 @@ delta = R(V_corrected) − R(V_original)
 
 ### FR-013 兑现为贷项
 
-- **Description**：系统 MUST 把结算单净额兑现为开票域贷项，并通过 `doc_flow` 建立单据链。
+- **Description**：系统 MUST 把结算单净额兑现为开票域贷项，并以引用字段记录结算单与贷项的单据链。
 - **Acceptance Criteria**：
   - **首期仅支持 `settlement_method = credit_note`**；非贷项方式（`AP_OFFSET / CASH / FREE_GOODS`）为 P2，未实现前不得出现在可选项；
   - 复用 `customer_invoice` 贷项，支持 `on-account / on-invoice`；
   - 贷项金额 = 结算单 `net_amount`，币种一致；结算净额为**不含税**金额，税额由贷项按开票域税规则计算；
   - 贷项币种 ≠ 合同币种时，按结算日汇率换算并记录 `settlement_rate / rate_date`；同币种为空；
-  - 建立 `rebate_settlement → customer_invoice` 的 `doc_flow` 边；
+  - 以 `fulfillment_doc_type / fulfillment_doc_id` + `credit_invoice_id` 记录 `rebate_settlement → customer_invoice` 的引用事实（on-account 贷项允许无来源单据），不写入数量型 `doc_flow` 边；
   - 兑现失败可重试，结算单保持 `posted` 待兑现；
   - 兑现成功后结算单置 `closed`；
   - 不新建第二种贷项单据，不改开票域规则。
+
+> 单据链口径：数量型 `doc_flow` 仅承载行级数量流转（对齐 SAP `VBFA` + `RFMNG`）；财务引用对齐 SAP `BKPF.AWTYP/AWKEY`、NetSuite 事务链接、Oracle claim → credit memo 的参考键模式。跨数量流与财务引用的统一血缘视图为后续演进项，不在 P2 范围。
 - **Priority**：Must（P2）
 - **Type Mapping**：Solution / Functional
 - **Source**：Fusion AutoInvoice 贷项；平台 `customer_invoice` S8 Wave C
