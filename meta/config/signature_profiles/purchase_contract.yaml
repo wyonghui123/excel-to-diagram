@@ -1,0 +1,40 @@
+# 签署场景档案（SignatureProfile）——采购合同
+# 依据: docs/specs/spec-platform-e-signature-2026-12-03.md §5.1
+#
+# 口径:
+#   ① 本文件是场景（参与方 / 文件 / 认证下限 / 辖区 / 部署约束）的唯一真源；
+#      profile.py 加载时 fail-fast 校验，值必须 ⊆ constants 对应枚举。
+#   ② auth_level 是场景最低要求，参与方只能高于或等于它（唯一继承规则）。
+#   ③ 新增签署场景 = 新增一份 profile，不改代码。
+
+version: 1
+scene: purchase_contract
+
+# 必须已登记 BO 注册表，且 meta/services/signature/targets 中存在同名适配器
+business_object: purchase_contract
+
+# 辖区与部署约束（决定 §5.4 的厂商路由硬门槛）
+jurisdiction: CN
+deployment: any
+
+# 发起前需审批通过（对应 BO 的 approval_status）
+require_approved: true
+
+# 场景默认认证等级；参与方可声明更高等级
+auth_level: face
+expiry_days: 15
+evidence: required
+
+participants:
+  - role: signer
+    party_type: internal_user
+    order_no: 1
+    auth_level: face
+  - role: signer
+    party_type: supplier_contact
+    order_no: 2
+    auth_level: ca_cert
+
+documents:
+  - source: bo_attachment
+    attachment_role: contract

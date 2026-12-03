@@ -58,7 +58,7 @@ def _draft(ds, provider_id=None, origin='platform', idem=None):
             'business_object_type': 'purchase_contract',
             'business_object_id': 1001,
             'subject': '测试采购合同签署',
-            'auth_level_required': 'sms',
+            'auth_level_required': 'face',
             'idempotency_key': idem,
             'provider_id': provider_id,
             'requested_by': 'tester',
@@ -69,7 +69,7 @@ def _draft(ds, provider_id=None, origin='platform', idem=None):
             'display_name': '供应商甲',
             'email': 'a@example.com',
             'mobile': '13800000000',
-            'auth_level': 'sms',
+            'auth_level': 'face',
             'order_no': 1,
         }],
         [{

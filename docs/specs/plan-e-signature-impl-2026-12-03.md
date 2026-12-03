@@ -3,7 +3,7 @@
 > 依据：[spec-platform-e-signature-2026-12-03.md](./spec-platform-e-signature-2026-12-03.md) v1.1
 > 同构参照：`e188ac01`（文档抽取 profile + targets + 表名元数据解析）
 > 测试唯一入口：`python d:\filework\test.py --file <path>`（L1，禁 pytest）
-> 状态：P0 执行中
+> 状态：P0 已交付（`3bce9d98`）；P1 进行中（profile + targets 骨架已落地）
 
 ---
 

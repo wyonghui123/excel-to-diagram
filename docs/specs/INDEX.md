@@ -1,7 +1,7 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 454 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 455 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
 ## （根目录） (329)
@@ -508,8 +508,9 @@
 - [K9 增补草案 — 服务案例与 GRC 案例（Service / GRC Case）](spec-platform-case-2026-11-19/spec-k9-service-case-draft.md) · 388 行 · 2026-11-20
 - [K10 — Case 内核 UI 方案 v2（头部产品对标 + 平台化审视）](spec-platform-case-2026-11-19/spec-k10-case-ui-draft.md) · 643 行 · 2026-11-20
 
-## spec-platform-l1-governance-2026-12-03 (1)
+## spec-platform-l1-governance-2026-12-03 (2)
 
+- [M2 任务清单：任务校验接线（FR-004 / FR-005）](spec-platform-l1-governance-2026-12-03/tasks.md) · 135 行 · 2026-12-03
 - [Spec：业务平台层（L1）治理规则与守卫细化（2026-12-03）](spec-platform-l1-governance-2026-12-03/spec.md) · 420 行 · 2026-12-03
 
 ## spec-print-fieldset-2026-11-20 (1)

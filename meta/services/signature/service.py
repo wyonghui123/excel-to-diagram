@@ -10,15 +10,20 @@
 
 import hashlib
 import json
+import logging
 import uuid
 from contextlib import contextmanager, nullcontext
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.meta_repository import MetaRepository
 from meta.services.signature import constants as C
+from meta.services.signature import profile as profile_registry
 from meta.services.signature import providers as provider_registry
+from meta.services.signature import targets
+
+log = logging.getLogger(__name__)
 
 
 TABLE_PROVIDER = MetadataResolver.table_name('signature_provider', 'signature_providers')
@@ -132,6 +137,46 @@ def _provider_request_no(existing: Optional[str] = None) -> str:
     return 'ES%s%s' % (datetime.now().strftime('%Y%m%d'), uuid.uuid4().hex[:6].upper())
 
 
+def _scene_profile(scene):
+    """场景档案是唯一真源：未注册场景直接拒绝。"""
+    try:
+        return profile_registry.get_profile(scene)
+    except profile_registry.ProfileError as exc:
+        raise SignatureError('SIGNATURE_UNKNOWN_SCENE',
+                             '未注册的签署场景: %r（%s）' % (scene, exc)) from exc
+
+
+def _default_expires(days: int):
+    if not days:
+        return None
+    return (datetime.now() + timedelta(days=days)).strftime('%Y-%m-%d %H:%M:%S')
+
+
+def _assert_bo_can_start(ds, request, tenant_id) -> None:
+    """发起前由 target 预检 BO 是否允许签署（spec §4.6）。"""
+    target = targets.find_target(request['business_object_type'])
+    if target is None:
+        return
+    if not target.can_start(ds, request['business_object_id'], tenant_id=tenant_id):
+        raise SignatureError(
+            'SIGNATURE_BO_NOT_SIGNABLE',
+            '业务单据当前状态不允许签署: %s#%s'
+            % (request['business_object_type'], request['business_object_id']))
+
+
+def _notify_target(ds, request, hook: str, tenant_id) -> None:
+    """终态回写；事件已落库，回写失败只记日志（后续补偿重试，契约幂等）。"""
+    target = targets.find_target(request['business_object_type'])
+    if target is None:
+        return
+    try:
+        getattr(target, hook)(ds, request['business_object_id'], request,
+                              tenant_id=tenant_id)
+    except Exception:  # noqa: BLE001 - 回写失败不得回滚已落库的事件
+        log.exception('签署 target 回写失败: %s.%s request=%s',
+                      request['business_object_type'], hook, request.get('id'))
+
+
 # ------------------------------------------------------------------ 创建草稿
 
 def create_draft(ds, payload: Dict[str, Any],
@@ -154,8 +199,21 @@ def create_draft(ds, payload: Dict[str, Any],
         raise SignatureError('SIGNATURE_UNKNOWN_BO',
                              '未登记的业务对象: %s' % payload['business_object_type'])
 
+    prof = _scene_profile(payload['scene'])
+    if prof.business_object != payload['business_object_type']:
+        raise SignatureError(
+            'SIGNATURE_SCENE_MISMATCH',
+            '场景 %s 绑定的业务对象是 %s，与传入的 %s 不一致'
+            % (prof.scene, prof.business_object, payload['business_object_type']))
+
     auth_required = _validate_auth_level(
-        payload.get('auth_level_required') or 'none', 'auth_level_required')
+        payload.get('auth_level_required') or prof.auth_level,
+        'auth_level_required')
+    if not C.auth_level_at_least(auth_required, prof.auth_level):
+        raise SignatureError(
+            'SIGNATURE_AUTH_TOO_LOW',
+            '场景 %s 要求认证等级不低于 %s，实际 %s'
+            % (prof.scene, prof.auth_level, auth_required))
 
     idem = payload.get('idempotency_key')
     if idem:
@@ -196,7 +254,7 @@ def create_draft(ds, payload: Dict[str, Any],
             'subject': payload['subject'],
             'status': 'draft',
             'auth_level_required': auth_required,
-            'expires_at': payload.get('expires_at'),
+            'expires_at': payload.get('expires_at') or _default_expires(prof.expiry_days),
             'idempotency_key': idem,
             'requested_by': payload.get('requested_by'),
             'remark': payload.get('remark'),
@@ -306,6 +364,7 @@ def submit_request(ds, request_id: int, *, tenant_id: int,
     documents = ds.find(TABLE_DOCUMENT, {'request_id': request_id,
                                          'tenant_id': tenant_id})
 
+    _assert_bo_can_start(ds, request, tenant_id)
     _assert_no_parallel(ds, request, documents, tenant_id)
 
     with _unit(ds):
@@ -375,6 +434,8 @@ def cancel_request(ds, request_id: int, *, tenant_id: int,
         record_event(ds, request_id, 'request.cancelled', source='platform',
                      provider_id=request.get('provider_id'), tenant_id=tenant_id,
                      payload={'reason': reason})
+    _notify_target(ds, _request_or_404(ds, request_id, tenant_id),
+                   'on_cancelled', tenant_id)
     return get_request_detail(ds, request_id, tenant_id=tenant_id)
 
 
@@ -506,6 +567,8 @@ def _maybe_complete(ds, request, tenant_id) -> None:
         record_event(ds, request['id'], 'request.completed', source='platform',
                      provider_id=request.get('provider_id'), tenant_id=tenant_id,
                      payload={'gating_tasks': len(gating)})
+        _notify_target(ds, _request_or_404(ds, request['id'], tenant_id),
+                       'on_completed', tenant_id)
 
 
 # ------------------------------------------------------------------ 回调
