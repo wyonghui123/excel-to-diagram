@@ -5,7 +5,7 @@
 > 修订: 2026-12-01 二次核验——TBD-1~TBD-10 全部按数据库/schema/服务/前端实测复核，Spec 由「拟建方案」修正为「现状已具备 + 剩余缺口」。
 > 修订: 2026-12-02 按横切能力口径纠正 L5 范围——`pricing_*` 内核族/配置价/汇率/外部价源→L5，域适配逐个显式登记→L4，删除 L4 裸 `pricing` 模式（见 FR-003-3）。
 > 修订: 2026-12-03 增补 FR-003-5——L4 实测 61,375 行 / 171 文件，盘点出 10,085 行 / 38 文件（16.4%）可下沉（金额内核/财务横切/编排骨架/平台机制），并区分 38 个 interceptor 样板与 21 个域规则守卫；同日完成 12 文件 / 1,686 行的逻辑归属（未搬目录），契约测试全绿。
-> 修订: 2026-12-04 增补 FR-015 前端分层与 UI 下沉——对标 Salesforce / SAP / ServiceNow / Dynamics 365 / Oracle Redwood / Odoo，确立 FE-L0/L1/L2 三层与「common 零业务依赖」守卫；实测 111 views / 292 components / 180 composables，输出 A/B/C 三档下沉清单。
+> 修订: 2026-12-04 增补 FR-015 前端分层与 UI 下沉——对标 Salesforce / SAP / ServiceNow / Dynamics 365 / Oracle Redwood / Odoo，确立 FE-L0/L1/L2 三层与「common 零业务依赖」守卫；实测 111 views / 292 components / 180 composables，输出 A/B/C 三档下沉清单；同轮完成单一事实审视（7 组分叉）与 T0–T10 任务分解。
 > 性质: 架构收敛 Spec（不是新功能开发）；P0 只加守卫与契约，不搬目录、不拆微服务、不改表结构。
 >
 > 来源：两轮分层研究分析（代码量实测 + 头部产品对标 + WM/MES 拆分判断）与用户已采纳的 4 项调整。
@@ -641,6 +641,49 @@
 
 **实施顺序**：P0 合并 `MetaForm` → P1 金额原语 + 导入导出/附件/打印归位 → P2 审批面板 + 报表页工厂 + 薄页收敛 → P3 行编辑 / 批次序列号 / 组织客商 / 单位换算。
 
+**SSOT 审视（2026-12-04）**
+
+以「同一事实是否被维护 ≥2 处」为标准审计前端，发现 7 组分叉：
+
+| # | 事实 | 位置 A | 位置 B（及更多） | 结论 |
+|---|---|---|---|---|
+| 1 | 字段类型 → 控件 | `common/MetaForm.vue` L25-121 | `meta/MetaForm.vue` L122-130、`MetaTable.vue` L135-160、`MetaListPage.vue` L1748-1759、`EnumTag` L26-32 | 4 份映射，控件漂移 |
+| 2 | 表单渲染引擎 | `common/MetaForm.vue` 639 行（有校验 + fieldPolicy） | `meta/MetaForm.vue` 327 行（无校验、无 fieldPolicy） | 生产零引用，仅测试自引用 |
+| 3 | 列表渲染 | `MetaListPage.vue` 3,225 行（90 处引用） | `MetaListV2.vue` 162 行（仅测试，导出未用）、`MetaTable.vue` 1,371 行（5 个页面在用） | 主干唯一，V2 为未接线实验件 |
+| 4 | 枚举颜色 | `enum_type.yaml` 的 `enum_values[].color`（L283-289） | `badge_colors`（L124-126）、`ui_badge.color_map`（L455-464） | 三处定义且值冲突（default/primary vs 全 info） |
+| 5 | 视图配置出口 | `meta_api.py` v1 `/view-config`（L241） | `bo_api.py` v2 `/view-config`（L3713） | 双实现；前端仅缓存 `schema_version`，无校验 |
+| 6 | `page_type` 判断 | `dynamicRoutes.js` L12-18 | `useMenuPermissions`、`GenericTabContainer`、`routeTemplate` | 4 处判断，新增类型易漏 |
+| 7 | 只读 / 必填 | `useFieldPolicy` 读 `semantics.readonly_always` | schema `readonly_always`（88 处）+ `ui.editable` + 后端 `FieldPolicyEngine` | 判定链三源，易不一致 |
+
+**目标态：三层真源 + 三个注册表**
+
+- 真源（只定义一次）：实体 schema（字段/类型/枚举/关系/只读）、页面 schema（`ui_view_config`）、权限与动作（`FieldPolicyEngine` + action policy）。
+- 前端派生（只读、集中注册）：`fieldWidgetMap.js`（类型 → 控件，唯一）、`target_bo → selector`（值帮助唯一表）、`PAGE_TYPE_COMPONENTS`（page_type → 页面，唯一）、格式化按字段类型自动选 money/qty/uom/date、枚举 label/color 只取 `/api/v2/meta/enums/batch`。
+- 禁止：前端硬编码字段列表、枚举色、只读规则；新增控件类型或页面类型只允许改一个文件。
+
+**任务分解（T0–T10）**
+
+| 任务 | 优先级 | 改动面 | 内容 | 验收 |
+|---|---|---|---|---|
+| T0 清理零引用 | P0 | S | 删 `meta/MetaForm.vue` + 其 spec（先比对能力并入 common 版）；`MetaListV2` 二选一（删除或接入大列表）；`MetaTable` 保留（5 个页面在用） | `rg` 零引用；build/test 绿 |
+| T1 控件注册表 | P0 | M | 新建 `fieldWidgetMap.js`，收敛 4 处 type→组件与 2 处 TAG_TYPE_MAP；未知类型 dev 告警 + text 兜底 | 全库仅 1 份映射；新增类型只改 1 个文件 |
+| T2 枚举单源 | P1 | M | `enum_values[].color` 为唯一色源；下线 `badge_colors` / `ui_badge.color_map`；`EnumTag` 只渲染 | 改 YAML 一处，列表/详情/表单同步；新增硬编码 = 0 |
+| T3 view-config 单出口 | P1 | S | 保留 v2，下线 `meta_api` v1；`schema_version` 不匹配时回退并告警 | 仅 1 个 endpoint；契约测试覆盖 5 类视图 |
+| T4 只读/必填单源 | P1 | M | 后端 `FieldPolicyEngine` 唯一判定；前端删本地回退；明确 `readonly_always` 与 `ui.editable` 优先级 | 抽 10 个对象，表单/表格/API 三处一致 |
+| T5 值帮助注册表 | P2 | S | `target_bo` → selector 单表；`ValueHelpField` 只消费；未知 target_bo dev 报错 | 页面不再自选 3 个 selector |
+| T6 page_type 单点 | P1 | S | 新增 `PAGE_TYPE_COMPONENTS`，4 处共用；未知类型 warn | 新增 page_type 只改 1 处 |
+| T7 页面 schema 校验 | P2 | M | `ui_view_config` JSON Schema + CI 校验 366 YAML；字段引用须存在于实体 schema | 未知字段 / 非法 widget 被 CI 拦截 |
+| T8 前端分层守卫 | P0 | S | import 图扫描 + `frontend_layering_baseline.json` 只减；`common` 业务 import 6 → 0 | 新增越界 CI 红 |
+| T9 原语下沉 | P2 | L | 金额/币种/税率、批次序列号、组织/客商、单位换算、扫码；依赖 T1 的格式化分派 | A 档每项唯一实现，schema 页面直接复用 |
+| T10 页面收敛 | P2 | L | 报表页工厂 + 8 个薄页；6 个伪通用组件归位 `business` | 薄页 ≥6 个收敛；`common` 业务依赖 0 |
+
+**里程碑**
+
+- **M5.1 止损**（T0/T1/T8）：去死代码、控件单源、守卫上线。
+- **M5.2 元数据出口统一**（T2/T3/T4/T6）：枚举 / 视图 / 权限 / 页面类型各一源。
+- **M5.3 治理与契约**（T5/T7）：值帮助注册表、页面 schema 校验。
+- **M5.4 下沉与收敛**（T9/T10）：原语下沉、薄页与报表工厂。
+
 ---
 
 ## 4. 非功能需求（NFR）
@@ -764,7 +807,7 @@
 | **M2 作业内核**（P1） | FR-008/009/010（WMS/MES 两包） | 补 `allowed_doc_ref_types` 校验、`resolve_location`、场景包配置 | 新增场景零内核改动 |
 | **M3 主数据治理**（P2） | FR-005/006 | Party 缺口关闭、合并动作、变更事件 | 合并 dry-run + 回滚可用 |
 | **M4 设备与边缘**（P2） | FR-012/013/014 | 离线队列、部署单元配置、迁移登记 | 断网重放幂等；独立进程可启动 |
-| **M5 前端收敛**（P1/P2） | FR-015 | FE 三层守卫、金额原语、导入导出/附件/打印归位、薄页收敛 | `common` 业务 import=0；基线只减；薄页 ≥6 个收敛 |
+| **M5 前端收敛**（P1/P2） | FR-015 | FE 三层守卫、金额原语、导入导出/附件/打印归位、薄页收敛（M5.1–M5.4，T0–T10 见 FR-015） | `common` 业务 import=0；基线只减；薄页 ≥6 个收敛 |
 
 > 阶段划分依据：M0 不改变运行时，风险最低；M1 只改调用方；M2 复用既有作业实现；M3/M4 依赖前序稳定。
 
