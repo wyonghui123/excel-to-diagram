@@ -903,18 +903,18 @@ delta = R(V_corrected) − R(V_original)
 | ID | 问题 | 已确认口径 / 当前默认 | 需谁拍板 |
 |---|---|---|---|
 | TBD-1 | 同一事实行命中多个合同：叠加 / 取优 / 互斥（原 TBD-14 并入） | 首期 `EXCLUSIVE` + 重叠告警；P2 支持 `STACK / BEST_DEAL`，合同加 `rebate_group_code / calc_strategy / priority` | 业务 |
-| TBD-2 | 多币种折算时点 | 已确认：业务量/应计按事实行日期汇率，快照存 `exchange_rate / rate_date`；贷项默认合同币种不二次换算，跨币种按结算日汇率并记录 `settlement_rate / rate_date`；P2 支持合同级 `conversion_date_type` | 财务 |
+| TBD-2 | 多币种折算时点 | 已确认：业务量/应计按事实行日期汇率，快照存 `exchange_rate / rate_date`；贷项默认合同币种不二次换算，跨币种按结算日汇率并记录 `settlement_rate / rate_date`；P2 合同级 `conversion_date_type`（document/posting/settlement/fixed）已细化，见执行计划 §9.2 | 财务 |
 | TBD-3 | 退货/贷项是否冲减业务量 | 已确认：负数冲减，`rebate_contract_type.allow_negative_rebate` 默认 `true` | 业务 |
 | TBD-4 | 合同追溯变更影响范围 | 已确认：默认只进下一次结算；新增 `backdate` 动作仅重算未结算期间，需审批与审计，已结期间只能 delta | 业务 |
-| TBD-5 | 审批阈值与层级 | 已确认：`approval_required` + 单级 `approval_threshold`（类型下沉、合同可覆盖）；P2 接平台多级审批矩阵，不自建引擎 | 财务 |
+| TBD-5 | 审批阈值与层级 | 已确认：`approval_required` + 单级 `approval_threshold`（类型下沉、合同可覆盖）；P2 接平台多级审批矩阵（`approval_policies` 唯一真源，默认业务负责人→财务，金额三档），已细化见执行计划 §9.1 | 财务 |
 | TBD-6 | 性能目标量化 | 已确认：单合同 10 万事实行 P95 ≤ 5s；批量结算 ≥ 1,000 合同/小时；超限自动转异步 | 技术 |
 | TBD-7 | 结算计算用内置公式还是 `calc_procedure` | 已确认：首期配置化内置（`rate_type + tier_mode + rounding_*`），不新增 `calc_method`；P3 切 `calc_procedure`，输出契约不变 | 技术 |
 | TBD-8 | 负结算（clawback）是否允许 | 已确认：允许，`allow_clawback` 默认 `true`，`delta < 0` 生成借项且需审批 | 财务 |
-| TBD-9 | 返利贷项的税处理 | 已确认：结算为不含税净额，税码/税额继承开票域贷项；返利域不建税引擎；`tax_inclusive` 首期仅 `false` | 财务 |
+| TBD-9 | 返利贷项的税处理 | 已确认：结算恒输出 `net/tax/gross` 三元组并落 `tax_amount`；`is_tax_inclusive` 只决定业务量基数（净额/含税额）；税码优先原发票行→合同默认→手工并记录 `tax_source`；贷项继承原发票税率、价税分离；已细化见执行计划 §9.3 | 财务 |
 | TBD-10 | 采购侧事实源：收货 vs 供应商发票 | 已确认：应计用收货（`receipt_date`）、结算用供应商发票（`invoice_date`），快照双 basis；首期客户侧，采购侧 M3 | 业务 |
 | TBD-11 | 应计频率与结算频率是否解耦（D365 provision/claim、Salesforce Accrual/Payout） | 已确认：合同加 `accrual_frequency`（默认月），复用同一结算日历；P2 独立应计日历 | 业务 / 财务 |
 | TBD-12 | 应计是否过账总账（D365/NetSuite/PeopleSoft 过账 vs 本 spec 余额台账） | 已确认：不过账；沿用 GR/IR 暂估模式（分录原语不落表、次期负数批次冲回），预留 `gl_batch_id` | 财务 |
-| TBD-13 | 兑现形态是否只做贷项（D365 物料、金蝶冲抵/现金/赠品） | 已确认：首期仅 `CREDIT_NOTE`；P2 增 `AP_OFFSET / CASH / FREE_GOODS`，结算单加 `settlement_method` | 业务 |
+| TBD-13 | 兑现形态是否只做贷项（D365 物料、金蝶冲抵/现金/赠品） | 已确认：首期仅 `CREDIT_NOTE`；P2 扩 `AP_OFFSET / CASH`（按 `direction` 约束组合，`fulfillment_doc_type/id` 通用引用），`FREE_GOODS` 列为后续实物兑现扩展点；已细化见执行计划 §9.4 | 业务 |
 
 > TBD-1 与 TBD-14 语义重复，已合并为 TBD-1；四个 TBD 的竞品取证与建议见[研究稿 §12](../../specs/research-rebate-landscape-2026-12-02.md)。
 > TBD-2 ~ TBD-10 的竞品取证与建议见[研究稿 §13](../../specs/research-rebate-landscape-2026-12-02.md)；已按建议采纳并落字段（v0.7）。

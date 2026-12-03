@@ -293,3 +293,73 @@ W0(RB-01~04) → W1(RB-05~08) → W2(RB-09~15) → CP1 应计验收
 | 返利贷项逆流业务量 | 金额虚高 | 聚合强制排除返利生成单据（红 line 7），T-07 覆盖 |
 
 回退策略：按里程碑开关（`rebate_enabled` 配置）整体停用；已生成结算单不回滚，走 `reverse` + delta。
+
+---
+
+## 9. W5 实现方案（P2：审批矩阵 / 多币种折算 / 含税口径 / 兑现形态）
+
+> 依据：头部产品对标默认值（D365 / Salesforce / NetSuite / PeopleSoft / 金蝶）+ spec §10 已确认口径。
+> 执行顺序：**F-3 审批 → F-4 折算 → F-5 含税 → F-2 兑现**（后两项复用结算单字段与分摊逻辑，先稳定审批与金额口径）。
+
+### 9.1 F-3 多级审批矩阵（TBD-5）
+
+| 项 | 实现 |
+|---|---|
+| 唯一规则源 | `approval_policies / approval_policy_conditions / approval_policy_steps`；`rebate_settlement.yaml` 增 `approval:` 顶层声明（table=`rebate_settlements`、amount_fields=`[gross_amount, net_amount]`、decision_actions=`rebate_settlement.approve/reject`） |
+| 迁移种子 | `v433`：`RB_SETTLEMENT_APPROVAL` 策略（scope_bo=`rebate_settlement`，trigger=`submit`），两步：`role:sales_manager`（any）→ `role:finance_manager`（any）；金额分三档（≥0 / ≥50,000 / ≥500,000）；审批权限码 `rebate_settlement:approve/reject` |
+| 结算单字段 | 新增 `approval_status`（not_required/pending/approved/rejected）、`approval_policy_code`、`approval_snapshot`（JSON 文本） |
+| 计算时 | `calculate()` 调 `DocumentApprovalResolver.resolve('rebate_settlement', id)`；命中策略 → `approval_status='pending'`；未命中 → `not_required`；写入策略码与快照 |
+| 过账守卫 | `post()` 校验：`approval_status in (approved, not_required)`；旧数据沿用 `approval_required` 兜底 |
+| 直通 | 提交人具备策略首步审批角色时（`approval_policies` 命中角色），计算即置 `approved`（沿用平台 `resolve` 结果，不新增引擎） |
+| 驳回 | 新增 `rebate_settlement.reject` 动作：置 `rejected`，允许修改后重新 `calculate`（保留任务审计） |
+| 类型字段 | `rebate_contract_type.approval_required/approval_threshold` 降级为**未配置策略时**的兼容兜底，不再作为首选真源 |
+
+验收：配置策略后超 5 万触发两级；审批通过前 post 被拒；驳回后可重提；未配置策略时行为与现状一致。
+
+### 9.2 F-4 多币种折算时点（TBD-2）
+
+| 项 | 实现 |
+|---|---|
+| 枚举 | `RebateConversionDateType`：`document_date`（默认）/`posting_date`/`settlement_date`/`fixed` |
+| 字段 | `rebate_contract` / `rebate_contract_type` 增 `conversion_date_type`、`fixed_rate`；合同创建时从类型下沉 |
+| 取数 | 聚合时按合同时点取事实行 `exchange_rate`（document/posting），`settlement_date` 取结算日 `currency_rate`（corporate→spot→最近前一日），`fixed` 用 `fixed_rate`；全部缺失 → `MISSING_EXCHANGE_RATE` |
+| 落库 | 快照写 `exchange_rate / rate_date / rate_source`；结算单写 `settlement_rate / rate_date`（结算币种≠合同币种时必填） |
+| 不变量 | 绝不默认 1；贷项金额用结算币种，GL 口径用合同币种；汇率+日期+来源进快照 |
+
+验收：外币合同按三种时点分别取到不同汇率；缺汇率报错不静默按 1；跨币种结算单落 `settlement_rate`。
+
+### 9.3 F-5 含税口径（TBD-9）
+
+| 项 | 实现 |
+|---|---|
+| 事实查询 | 聚合 SQL 增 `tax_amount`、`tax_rate_percent`、`tax_code_id`（行级），快照 `detail_json` 保留税信息 |
+| 基数 | `is_tax_inclusive=true` 用 `gross_amount`，否则 `net_amount`（现状）；逐行判定，不跨行混用 |
+| 结算单 | 恒输出 `net_amount / tax_amount / gross_amount` 三元组；新增 `tax_amount` 列；行级 `half_up` 拆分，尾差落最后一行 |
+| 税码 | 优先级：原发票行 `tax_code_id` → 合同默认 → 手工；结算行写 `tax_code_id/tax_rate_percent/tax_source` |
+| 红冲 | 按原分摊负数对称，税额随行取负 |
+
+验收：含税合同结算出 net=100/tax=13/gross=113；尾差归零；贷项沿用原发票税率。
+
+### 9.4 F-2 兑现形态扩展（TBD-13）
+
+| 项 | 实现 |
+|---|---|
+| 枚举 | `SettlementMethod` 扩为 `credit_note / ap_offset / cash`；`free_goods` 不进 P2 |
+| 方向约束 | 客户：credit_note / ap_offset / cash；供应商：credit_note / ap_offset / cash（冲应付/收款），校验 `direction` |
+| 适配器 | `meta/services/rebate_fulfillment.py`：按 method 注册 `issue(settlement_row) -> {doc_type, doc_id}`；credit_note 复用开票域，ap_offset 生成冲应付引用，cash 生成付款引用（引用即可，不重复造单据） |
+| 字段 | 结算单增 `fulfillment_doc_type / fulfillment_doc_id`；保留 `credit_invoice_id` 兼容 |
+| 接线 | `rebate_actions._settlement_service()` 注入真实 credit issuer；生产默认 credit_note，其余按结算方式选择适配器；失败可重试、不回滚已过账分录 |
+
+验收：三种方式各生成正确引用；供应商方向不允许退款类组合；credit issuer 在生产构造中真正注入（`credit_invoice_id` 非空）。
+
+### 9.5 迁移与测试
+
+| 迁移 | 内容 |
+|---|---|
+| `v435` | 结算单审批字段 + `approval` 元数据种子 + 审批策略/步骤/权限码 |
+| `v436` | 合同/类型 `conversion_date_type`、`fixed_rate`、`tax_code_id`；业务量快照 `rate_source`；结算单 `tax_amount/fulfillment_*`；结算行 `tax_amount/tax_code_id/tax_rate_percent/tax_source`；枚举种子 |
+
+测试（新增/扩展）：
+- `test_rebate_settlement_service.py`：审批命中/直通/驳回重提、含税三元组、跨币种 settlement_rate、三种兑现方式。
+- `test_rebate_volume_service.py`：三种折算时点、缺汇率报错、含税基数。
+- 运行：`python d:\filework\test.py --file meta/tests/service/test_rebate_settlement_service.py`（其余同法）。

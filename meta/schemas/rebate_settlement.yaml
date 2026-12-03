@@ -165,6 +165,8 @@ fields:
     description: 执行快照：默认取合同，draft 可覆盖
     enum_values:
       - {value: credit_note, label: 贷项通知单}
+      - {value: ap_offset, label: 冲抵应付}
+      - {value: cash, label: 现金/付款}
     value_help:
       source: {type: enum, enum_type_id: rebate_settlement_method}
     semantics:
@@ -183,6 +185,111 @@ fields:
       meaning: 需要审批
     ui:
       widget: switch
+
+  - id: approval_status
+    name: 审批状态
+    type: string
+    db_column: approval_status
+    required: true
+    max_length: 16
+    default: not_required
+    description: 审批状态（not_required / pending / approved / rejected）
+    enum_values:
+      - {value: not_required, label: 免审批}
+      - {value: pending, label: 待审批}
+      - {value: approved, label: 已审批}
+      - {value: rejected, label: 已驳回}
+    semantics:
+      meaning: 审批状态
+      filterable: true
+      filter_type: select
+      filter_label: 审批状态
+    ui:
+      widget: select
+      readonly: true
+
+  - id: approval_policy_code
+    name: 审批策略
+    type: string
+    db_column: approval_policy_code
+    nullable: true
+    max_length: 64
+    description: 命中的平台审批策略编码（快照）
+    semantics:
+      meaning: 审批策略编码
+    ui:
+      widget: input
+      readonly: true
+
+  - id: approval_snapshot
+    name: 审批策略快照
+    type: text
+    db_column: approval_snapshot
+    nullable: true
+    description: 策略与步骤快照 JSON，策略变更不回溯在途单据
+    semantics:
+      meaning: 审批策略快照
+    ui:
+      widget: textarea
+      hidden_in_list: true
+      readonly: true
+
+  - id: rejected_by
+    name: 驳回人
+    type: string
+    db_column: rejected_by
+    nullable: true
+    max_length: 64
+    description: 驳回操作人
+    ui:
+      widget: input
+      readonly: true
+
+  - id: fulfillment_doc_type
+    name: 兑现单据类型
+    type: string
+    db_column: fulfillment_doc_type
+    nullable: true
+    max_length: 40
+    description: 通用兑现单据类型（customer_invoice / ap_offset / payment）
+    semantics:
+      meaning: 兑现单据类型
+    ui:
+      widget: input
+      readonly: true
+
+  - id: fulfillment_doc_id
+    name: 兑现单据
+    type: integer
+    db_column: fulfillment_doc_id
+    nullable: true
+    description: 通用兑现单据 id
+    semantics:
+      meaning: 兑现单据
+    ui:
+      widget: input
+      readonly: true
+
+  - id: rejected_at
+    name: 驳回时间
+    type: datetime
+    db_column: rejected_at
+    nullable: true
+    description: 驳回时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: reject_reason
+    name: 驳回原因
+    type: string
+    db_column: reject_reason
+    nullable: true
+    max_length: 500
+    description: 驳回原因
+    ui:
+      widget: textarea
+      hidden_in_list: true
 
   - id: is_tax_inclusive
     name: 含税口径
@@ -295,6 +402,19 @@ fields:
     description: 本次应付 = 应得 − 已结算（派生值）
     semantics:
       meaning: 本次应付
+      data_category: amount
+    ui:
+      widget: number
+      readonly: true
+
+  - id: tax_amount
+    name: 税额
+    type: decimal
+    db_column: tax_amount
+    nullable: true
+    description: 本次税额（net/tax/gross 三元组，价税分离）
+    semantics:
+      meaning: 本次税额
       data_category: amount
     ui:
       widget: number
@@ -491,6 +611,16 @@ fields:
       hidden_in_form: true
       readonly: true
 
+approval:
+  table: rebate_settlement
+  amount_fields: [net_amount, gross_amount]
+  title_prefix: 返利结算单审批
+  title_field: code
+  id_key: rebate_settlement_id
+  decision_actions:
+    approve: rebate_settlement.approve
+    reject: rebate_settlement.reject
+
 field_policies:
   - id: rebate_settlement_calculated_readonly
     fields:
@@ -564,6 +694,10 @@ transitions:
     from: [calculated]
     to: approved
     permission: "rebate_settlement:approve"
+  - action: reject
+    from: [calculated]
+    to: draft
+    permission: "rebate_settlement:reject"
   - action: post
     from: [calculated, approved]
     to: posted
@@ -604,6 +738,18 @@ rules:
     ui_hints:
       label: 审批
       icon: check
+  - id: reject_rebate_settlement
+    name: 驳回返利结算单
+    type: state_transition
+    action_ref: rebate_settlement:reject
+    state_field: status
+    from_states: [calculated]
+    to_state: draft
+    triggers: [before_update]
+    ui_hints:
+      label: 驳回
+      icon: close
+      confirm_message: "驳回后可修改并重新计算，确定驳回？"
   - id: post_rebate_settlement
     name: 过账返利结算单
     type: state_transition
@@ -737,6 +883,8 @@ action_runtime:
     permission: rebate_settlement:approve
     governance: audit
     idempotent: true
+  - action_ref: rebate_settlement.reject
+    handler: meta.services.rebate_actions:settlement_reject_handler
   - action_ref: rebate_settlement.post
     handler: meta.services.rebate_actions:settlement_post_handler
     description: "过账结算单（calculated/approved → posted；生成贷项分录原语）"

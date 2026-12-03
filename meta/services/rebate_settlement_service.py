@@ -18,9 +18,10 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 from datetime import date, datetime
-from decimal import Decimal, ROUND_DOWN
+from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 from typing import Any, Callable, Dict, List, Optional
 
 from meta.core.datasource import get_data_source
@@ -38,6 +39,8 @@ SETTLEMENT_TYPES = ('partial', 'final', 'delta')
 PARTIAL_MODES = ('cumulative', 'separate')
 SETTLEABLE_CONTRACT_STATUSES = ('released',)
 SETTLED_STATUSES = ('posted', 'closed')
+
+logger = logging.getLogger(__name__)
 
 
 class RebateSettlementError(ValueError):
@@ -71,9 +74,11 @@ class RebateSettlementService:
     """返利结算单业务服务（无状态，可单测）。"""
 
     def __init__(self, data_source: Any = None,
-                 credit_issuer: Optional[Callable[[Dict[str, Any]], Any]] = None):
+                 credit_issuer: Optional[Callable[[Dict[str, Any]], Any]] = None,
+                 fulfillment_service: Any = None):
         self._ds = data_source
         self.credit_issuer = credit_issuer
+        self.fulfillment_service = fulfillment_service
         self._locks: Dict[Any, threading.Lock] = {}
         self._locks_guard = threading.Lock()
 
@@ -140,6 +145,7 @@ class RebateSettlementService:
                           calendar_id: Any = None,
                           reference_settlement_id: Any = None,
                           snapshot_id: Any = None,
+                          currency: Any = None,
                           actor: Optional[str] = None) -> Dict[str, Any]:
         """创建结算单（draft），并冻结业务量快照。"""
         if settlement_type not in SETTLEMENT_TYPES:
@@ -203,7 +209,7 @@ class RebateSettlementService:
             'settlement_method': contract.get('settlement_method') or 'credit_note',
             'approval_required': 1 if contract.get('approval_required') else 0,
             'tax_inclusive': 1 if contract.get('tax_inclusive') else 0,
-            'currency': contract.get('currency') or 'CNY',
+            'currency': currency or contract.get('currency') or 'CNY',
             'snapshot_id': snapshot.get('id'),
             'reference_settlement_id': ref.get('id') if ref else None,
             'status': 'draft',
@@ -221,7 +227,8 @@ class RebateSettlementService:
 
     # ------------------------------------------------------------ 计算
     def calculate(self, settlement_id: Any,
-                  actor: Optional[str] = None) -> Dict[str, Any]:
+                  actor: Optional[str] = None,
+                  approver_roles: Optional[Any] = None) -> Dict[str, Any]:
         """计算结算金额、审批标记与结算行（RB-18 ~ RB-21）。"""
         settlement = self.get_settlement(settlement_id)
         if settlement.get('status') in ('calculated', 'approved', 'posted',
@@ -245,7 +252,17 @@ class RebateSettlementService:
         if settlement.get('settlement_type') == 'final':
             accrual_reversed = accrual.balance(settlement['contract_id'])
 
-        net = accrual._round(contract, gross - previously)
+        # F-5：含税合同先把应得（含税）还原为不含税应付额；税码来源 原发票行→合同默认。
+        tax_inclusive = bool(settlement.get('tax_inclusive'))
+        on_date = settlement.get('period_to') or settlement.get('period_from')
+        tax_defaults = self._tax_defaults(contract, on_date)
+        gross_net = gross
+        if tax_inclusive:
+            rate = self._effective_tax_rate(snapshot, tax_defaults)
+            if rate > 0:
+                gross_net = accrual._round(
+                    contract, gross / (Decimal('1') + rate / Decimal('100')))
+        net = accrual._round(contract, gross_net - previously)
 
         if net < 0:
             if not self._clawback_allowed(ctype):
@@ -254,21 +271,64 @@ class RebateSettlementService:
                     '合同类型不允许负向结算（clawback）')
 
         approval_required = self._approval_required(contract, ctype, net)
-        lines = self._allocate_lines(contract, net, snapshot)
+        settlement_rate, rate_date = self._settlement_rate(
+            contract, settlement, snapshot)
+        target_tax = (accrual._round(contract, gross - gross_net)
+                      if tax_inclusive else None)
+        lines = self._allocate_lines(
+            contract, net, snapshot, tax_inclusive=tax_inclusive,
+            target_tax=target_tax, tax_defaults=tax_defaults)
+        tax_amount = sum((_dec(line.get('tax_amount')) for line in lines),
+                         Decimal('0'))
 
         self._replace_lines(settlement_id, lines, actor)
         now = datetime.now().isoformat(timespec='seconds')
+        # 先落金额，策略条件（金额分段）求值时才能读到本次计算值
         self.ds.update(SETTLEMENT_TABLE, settlement_id, {
             'gross_amount': str(gross),
             'previously_settled': str(previously),
             'accrual_reversed': str(accrual_reversed) if accrual_reversed is not None else None,
             'net_amount': str(net),
-            'approval_required': 1 if approval_required else 0,
+            'tax_amount': str(tax_amount),
+            'settlement_rate': str(settlement_rate),
+            'rate_date': rate_date,
+            'updated_at': now,
+            'updated_by': actor,
+        })
+        approval = self._resolve_approval(
+            settlement_id, net, approver_roles, fallback=approval_required)
+        self.ds.update(SETTLEMENT_TABLE, settlement_id, {
+            'approval_required': 1 if approval['required'] else 0,
+            'approval_status': approval['status'],
+            'approval_policy_code': approval.get('policy_code'),
+            'approval_snapshot': approval.get('snapshot'),
             'status': 'calculated',
             'updated_at': now,
             'updated_by': actor,
         })
         return self.get_settlement(settlement_id)
+
+    def _settlement_rate(self, contract: Dict[str, Any],
+                         settlement: Dict[str, Any],
+                         snapshot: Dict[str, Any]):
+        """F-4：结算币种≠合同币种时按结算日汇率换算；同币种记 1。
+
+        金额仍以合同币种计算（GL 口径），结算汇率供兑现/换算使用。
+        """
+        contract_currency = contract.get('currency') or 'CNY'
+        settlement_currency = settlement.get('currency') or contract_currency
+        if settlement_currency == contract_currency:
+            return (Decimal('1'),
+                    snapshot.get('rate_date') or str(settlement.get('period_to') or ''))
+        rate, rate_date, _source = self._volume()._rate_on(
+            contract_currency, settlement_currency,
+            settlement.get('period_to') or settlement.get('period_from'))
+        if rate is None:
+            raise RebateSettlementError(
+                'MISSING_EXCHANGE_RATE',
+                '结算日缺少 {0}->{1} 汇率'.format(
+                    contract_currency, settlement_currency))
+        return rate, rate_date
 
     # ------------------------------------------------------------ 审批
     def approve(self, settlement_id: Any, approved_by: str,
@@ -283,10 +343,34 @@ class RebateSettlementService:
         now = datetime.now().isoformat(timespec='seconds')
         self.ds.update(SETTLEMENT_TABLE, settlement_id, {
             'status': 'approved',
+            'approval_status': 'approved',
             'approved_by': approved_by,
             'approved_at': now,
             'updated_at': now,
             'updated_by': actor or approved_by,
+        })
+        return self.get_settlement(settlement_id)
+
+    def reject(self, settlement_id: Any, rejected_by: str,
+               reason: Optional[str] = None,
+               actor: Optional[str] = None) -> Dict[str, Any]:
+        """驳回结算单：回到 draft，允许修改后重新计算（保留审批任务审计）。"""
+        settlement = self.get_settlement(settlement_id)
+        if settlement.get('status') == 'draft':
+            return settlement
+        if settlement.get('status') != 'calculated':
+            raise RebateSettlementError(
+                'INVALID_SETTLEMENT_STATUS',
+                '仅已计算的结算单可驳回，当前: {0}'.format(settlement.get('status')))
+        now = datetime.now().isoformat(timespec='seconds')
+        self.ds.update(SETTLEMENT_TABLE, settlement_id, {
+            'status': 'draft',
+            'approval_status': 'rejected',
+            'rejected_by': rejected_by,
+            'rejected_at': now,
+            'reject_reason': reason,
+            'updated_at': now,
+            'updated_by': actor or rejected_by,
         })
         return self.get_settlement(settlement_id)
 
@@ -297,10 +381,13 @@ class RebateSettlementService:
         """过账并尝试兑现；返回 {'settlement', 'doc_effect', 'credit_error'}。"""
         settlement = self.get_settlement(settlement_id)
         issuer = credit_issuer or self.credit_issuer
+        can_fulfill = self.fulfillment_service is not None or issuer is not None
 
         if settlement.get('status') in ('posted', 'closed'):
             # 已过账但未兑现时允许重试兑现（FR-013）。
-            if settlement.get('status') == 'posted' and not settlement.get('credit_invoice_id') and issuer:
+            if (settlement.get('status') == 'posted' and can_fulfill
+                    and not settlement.get('fulfillment_doc_id')
+                    and not settlement.get('credit_invoice_id')):
                 return self._issue_credit(settlement, issuer, actor)
             return {'settlement': settlement, 'doc_effect': None,
                     'credit_error': None}
@@ -316,7 +403,9 @@ class RebateSettlementService:
         if net < 0 and not self._clawback_allowed(ctype):
             raise RebateSettlementError(
                 'CLAWBACK_NOT_ALLOWED', '合同类型不允许负向结算（clawback）')
-        if settlement.get('approval_required') and settlement.get('status') != 'approved':
+        if (settlement.get('approval_required')
+                and settlement.get('status') != 'approved'
+                and settlement.get('approval_status') != 'approved'):
             raise RebateSettlementError(
                 'APPROVAL_REQUIRED', '金额超阈值或负向结算，需审批后才能过账')
 
@@ -337,7 +426,7 @@ class RebateSettlementService:
         posted = self.get_settlement(settlement_id)
         doc_effect = self._posting_effect(posted)
 
-        if issuer:
+        if can_fulfill:
             result = self._issue_credit(posted, issuer, actor)
             result['doc_effect'] = doc_effect
             return result
@@ -454,6 +543,49 @@ class RebateSettlementService:
             return True
         return False
 
+    def _resolve_approval(self, settlement_id: Any, net: Decimal,
+                          approver_roles: Optional[Any] = None,
+                          fallback: bool = False) -> Dict[str, Any]:
+        """平台审批策略为唯一真源；策略不可用时回退阈值规则（F-3 / TBD-5）。"""
+        requirement = None
+        try:
+            from meta.services.document_approval_service import (
+                DocumentApprovalResolver,
+            )
+            requirement = DocumentApprovalResolver(self.ds).resolve(
+                'rebate_settlement', settlement_id)
+        except Exception as exc:  # 策略表未就绪时保持旧行为
+            logger.warning('[rebate] 审批策略解析失败，回退阈值规则: %s', exc)
+
+        if requirement is None:
+            return {
+                'required': fallback,
+                'status': 'pending' if fallback else 'not_required',
+                'policy_code': None,
+                'snapshot': None,
+            }
+
+        required = bool(requirement.get('required')) or net < 0 or fallback
+        if not required:
+            return {
+                'required': False, 'status': 'not_required',
+                'policy_code': None, 'snapshot': None,
+            }
+
+        steps = requirement.get('steps') or []
+        roles = set(approver_roles or ())
+        direct = bool(roles) and any(
+            str(step.get('approver_type') or '').lower() == 'role'
+            and step.get('approver_ref') in roles
+            for step in steps)
+        snapshot = requirement.get('snapshot')
+        return {
+            'required': True,
+            'status': 'approved' if direct else 'pending',
+            'policy_code': requirement.get('policy_code'),
+            'snapshot': json.dumps(snapshot, ensure_ascii=False) if snapshot else None,
+        }
+
     # ------------------------------------------------------------ 内部：金额
     def _previously_settled(self, settlement: Dict[str, Any]) -> Decimal:
         settlement_type = settlement.get('settlement_type')
@@ -485,9 +617,66 @@ class RebateSettlementService:
             mode = self.get_contract_type(contract).get('default_partial_mode')
         return mode or 'cumulative'
 
+    # ------------------------------------------------------------ 内部：税
+    def _tax_defaults(self, contract: Dict[str, Any],
+                      on_date: Any) -> Dict[str, Any]:
+        """合同默认税码与税率（原发票行无税码时兜底）。"""
+        tax_code_id = contract.get('tax_code_id')
+        if not tax_code_id:
+            return {'tax_code_id': None, 'rate_percent': Decimal('0')}
+        rows = self.ds.query(
+            'SELECT rate_percent FROM tax_rates WHERE tax_code_id = ?'
+            ' AND effective_from <= ? ORDER BY effective_from DESC LIMIT 1',
+            (tax_code_id, str(on_date)))
+        rate = _dec(rows[0]['rate_percent']) if rows else Decimal('0')
+        return {'tax_code_id': tax_code_id, 'rate_percent': rate}
+
+    def _effective_tax_rate(self, snapshot: Dict[str, Any],
+                            tax_defaults: Dict[str, Any]) -> Decimal:
+        try:
+            details = json.loads(snapshot.get('detail_json') or '[]')
+        except (TypeError, ValueError):
+            details = []
+        total = Decimal('0')
+        weighted = Decimal('0')
+        for detail in details or []:
+            value = abs(_dec(detail.get('value')))
+            rate = self._detail_tax_rate(detail, tax_defaults)
+            weighted += value * rate
+            total += value
+        if total <= 0:
+            return tax_defaults.get('rate_percent') or Decimal('0')
+        return weighted / total
+
+    @staticmethod
+    def _detail_tax_rate(detail: Dict[str, Any],
+                         tax_defaults: Dict[str, Any]) -> Decimal:
+        rate = detail.get('tax_rate_percent')
+        if rate is not None and rate != '':
+            return _dec(rate)
+        return tax_defaults.get('rate_percent') or Decimal('0')
+
+    @staticmethod
+    def _detail_tax_source(detail: Dict[str, Any],
+                           tax_defaults: Dict[str, Any]) -> str:
+        rate = detail.get('tax_rate_percent')
+        if rate is not None and rate != '':
+            return 'invoice_line'
+        if tax_defaults.get('tax_code_id') is not None:
+            return 'contract'
+        return 'manual'
+
     def _allocate_lines(self, contract: Dict[str, Any], net: Decimal,
-                        snapshot: Dict[str, Any]) -> List[Dict[str, Any]]:
-        """最大余数法把单头净额分摊到明细行，保证合计等于单头（RB-20）。"""
+                        snapshot: Dict[str, Any],
+                        tax_inclusive: bool = False,
+                        target_tax: Optional[Decimal] = None,
+                        tax_defaults: Optional[Dict[str, Any]] = None
+                        ) -> List[Dict[str, Any]]:
+        """最大余数法把单头净额分摊到明细行，保证合计等于单头（RB-20）。
+
+        F-5：逐行按税率拆分税额（half_up），尾差落最后一行；红冲自然取负。
+        """
+        tax_defaults = tax_defaults or {}
         scale = contract.get('rounding_scale')
         decimals = int(scale) if scale is not None else 2
         quantum = Decimal(1).scaleb(-decimals)
@@ -506,6 +695,15 @@ class RebateSettlementService:
                      'volume_amount': str(_dec(snapshot.get('total_volume'))),
                      'volume_qty': str(_dec(snapshot.get('total_qty'))),
                      'rate': None, 'amount': str(net),
+                     'tax_amount': str(target_tax if target_tax is not None
+                                       else Decimal('0')),
+                     'tax_code_id': tax_defaults.get('tax_code_id'),
+                     'tax_rate_percent': (str(tax_defaults.get('rate_percent'))
+                                          if tax_defaults.get('rate_percent')
+                                          is not None else None),
+                     'tax_source': ('contract'
+                                    if tax_defaults.get('tax_code_id') is not None
+                                    else 'manual'),
                      'basis': _json({'method': 'single_line'})}]
 
         weights = [abs(_dec(d.get('value'))) for d in details]
@@ -530,21 +728,48 @@ class RebateSettlementService:
             index += 1
 
         lines = []
+        raw_taxes = []
         for detail, weight, amount in zip(details, weights, floors):
+            rate = self._detail_tax_rate(detail, tax_defaults)
+            source = self._detail_tax_source(detail, tax_defaults)
+            signed_amount = amount * sign
+            if tax_inclusive and rate:
+                tax = signed_amount * rate / (Decimal('100') + rate)
+            else:
+                tax = signed_amount * rate / Decimal('100')
+            raw_taxes.append(tax)
             lines.append({
                 'item_id': detail.get('item_id'),
                 'category_id': detail.get('category_id'),
                 'volume_amount': str(_dec(detail.get('value'))),
                 'volume_qty': str(_dec(detail.get('qty'))),
                 'rate': None,
-                'amount': str(amount * sign),
+                'amount': str(signed_amount),
+                'tax_amount': str(tax.quantize(quantum, rounding=ROUND_HALF_UP)),
+                'tax_code_id': (detail.get('tax_code_id')
+                                if source == 'invoice_line'
+                                else tax_defaults.get('tax_code_id')),
+                'tax_rate_percent': str(rate),
+                'tax_source': source,
                 'basis': _json({
                     'method': 'largest_remainder',
                     'weight': 'value',
                     'weight_value': str(weight),
                     'net_amount': str(net),
+                    'tax_inclusive': tax_inclusive,
                 }),
             })
+
+        # 尾差归零：差额落在最后一行，保证行税额合计 = 单头税额。
+        if lines:
+            if target_tax is None:
+                target_tax = sum(raw_taxes, Decimal('0')).quantize(
+                    quantum, rounding=ROUND_HALF_UP)
+            diff = target_tax - sum(
+                (_dec(line['tax_amount']) for line in lines), Decimal('0'))
+            if diff:
+                lines[-1]['tax_amount'] = str(
+                    _dec(lines[-1]['tax_amount']) + diff)
         return lines
 
     def _replace_lines(self, settlement_id: Any, lines: List[Dict[str, Any]],
@@ -566,6 +791,10 @@ class RebateSettlementService:
                 'volume_qty': line.get('volume_qty'),
                 'rate': line.get('rate'),
                 'amount': line['amount'],
+                'tax_amount': line.get('tax_amount'),
+                'tax_code_id': line.get('tax_code_id'),
+                'tax_rate_percent': line.get('tax_rate_percent'),
+                'tax_source': line.get('tax_source'),
                 'basis': line.get('basis'),
                 'created_at': now,
                 'created_by': actor,
@@ -587,23 +816,42 @@ class RebateSettlementService:
         }
 
     def _issue_credit(self, settlement: Dict[str, Any],
-                      issuer: Callable[[Dict[str, Any]], Any],
+                      issuer: Optional[Callable[[Dict[str, Any]], Any]],
                       actor: Optional[str]) -> Dict[str, Any]:
         """调用兑现入口；失败不撤销过账（FR-013 可重试）。"""
         try:
-            invoice_id = issuer(settlement)
+            method = (settlement.get('settlement_method')
+                      or 'credit_note').lower()
+            if self.fulfillment_service is not None:
+                contract = self.get_contract(settlement['contract_id'])
+                fulfilled = self.fulfillment_service.issue(
+                    settlement, direction=contract.get('direction'))
+                doc_type = fulfilled['doc_type']
+                doc_id = fulfilled['doc_id']
+            else:
+                from meta.services.rebate_fulfillment import resolve_doc_type
+                contract = self.get_contract(settlement['contract_id'])
+                doc_type = resolve_doc_type(
+                    contract.get('direction'), method)
+                doc_id = issuer(settlement)
+                if isinstance(doc_id, dict):
+                    doc_id = doc_id.get('doc_id')
         except Exception as exc:  # noqa: BLE001 - 边界：兑现外部入口失败可重试
             return {'settlement': self.get_settlement(settlement['id']),
                     'doc_effect': None,
                     'credit_error': {'code': 'CREDIT_ISSUE_FAILED',
                                      'message': str(exc)}}
         now = datetime.now().isoformat(timespec='seconds')
-        self.ds.update(SETTLEMENT_TABLE, settlement['id'], {
-            'credit_invoice_id': invoice_id,
+        updates = {
+            'fulfillment_doc_type': doc_type,
+            'fulfillment_doc_id': doc_id,
             'status': 'closed',
             'updated_at': now,
             'updated_by': actor,
-        })
+        }
+        if method == 'credit_note':
+            updates['credit_invoice_id'] = doc_id
+        self.ds.update(SETTLEMENT_TABLE, settlement['id'], updates)
         return {'settlement': self.get_settlement(settlement['id']),
                 'doc_effect': None, 'credit_error': None}
 

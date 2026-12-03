@@ -40,6 +40,7 @@ RELEASED_READONLY_FIELDS = (
     'valid_from', 'valid_to', 'settlement_basis', 'accrual_basis',
     'accrual_frequency', 'tier_mode', 'achievement_mode', 'partial_mode',
     'settlement_method', 'rounding_mode', 'rounding_scale', 'tax_inclusive',
+    'tax_code_id', 'conversion_date_type', 'fixed_rate',
 )
 APPROVED_READONLY_FIELDS = ('approval_required',)
 
@@ -54,6 +55,9 @@ TYPE_DEFAULT_MAP = (
     ('settlement_method', 'default_settlement_method'),
     ('rounding_mode', 'default_rounding_mode'),
     ('rounding_scale', 'default_rounding_scale'),
+    ('conversion_date_type', 'default_conversion_date_type'),
+    ('fixed_rate', 'default_fixed_rate'),
+    ('tax_code_id', 'default_tax_code_id'),
     ('approval_required', 'approval_required'),
 )
 
@@ -67,7 +71,9 @@ CONTRACT_COPY_FIELDS = (
     'valid_from', 'valid_to', 'settlement_basis', 'accrual_basis',
     'accrual_frequency', 'tier_mode', 'achievement_mode', 'partial_mode',
     'settlement_method', 'rounding_mode', 'rounding_scale',
-    'approval_required', 'tax_inclusive', 'remark',
+    'approval_required', 'tax_inclusive', 'tax_code_id',
+    'conversion_date_type', 'fixed_rate',
+    'remark',
 )
 
 # 状态迁移表：action → (允许的起始状态, 目标状态, 回写时间戳字段)

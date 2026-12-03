@@ -236,6 +236,20 @@ fields:
       widget: number
       readonly: true
 
+  - id: rate_source
+    name: 汇率来源
+    type: string
+    db_column: rate_source
+    nullable: true
+    max_length: 40
+    description: 汇率来源（same_currency / fixed_rate / corporate / spot / fact_document）
+    semantics:
+      meaning: 汇率来源
+      readonly_always: true
+    ui:
+      widget: input
+      readonly: true
+
   - id: rate_date
     name: 汇率日期
     type: date

@@ -9,6 +9,10 @@ import pytest
 
 from meta.handlers.rebate_handlers import RebateSettlementHandler
 from meta.services.rebate_accrual_service import RebateAccrualService
+from meta.services.rebate_fulfillment import (
+    RebateFulfillmentError,
+    RebateFulfillmentService,
+)
 from meta.services.rebate_settlement_run_service import RebateSettlementRunService
 from meta.services.rebate_settlement_service import (
     RebateSettlementError,
@@ -34,8 +38,45 @@ TABLES = [
     'customer_invoices',
     'customer_invoice_lines',
     'currencies',
+    'currency_rates',
+    'tax_codes',
+    'tax_rates',
     'items',
+    'control_parameter_defs',
+    'control_parameter_values',
 ]
+
+#: 审批策略三表不在 generated_schema.sql，DDL 与 v178/v278 保持一致
+APPROVAL_TABLES_DDL = (
+    'CREATE TABLE IF NOT EXISTS approval_policies ('
+    'created_by VARCHAR(200), updated_by VARCHAR(200), '
+    'id INTEGER PRIMARY KEY AUTOINCREMENT, code VARCHAR(200) UNIQUE NOT NULL, '
+    'name VARCHAR(200) NOT NULL, scope_bo VARCHAR(200) NOT NULL, '
+    "trigger_action VARCHAR(200) NOT NULL DEFAULT 'submit', "
+    'priority INTEGER NOT NULL DEFAULT 100, '
+    "task_type VARCHAR(200) NOT NULL DEFAULT 'approval', "
+    'effective_from DATETIME, effective_to DATETIME, '
+    "status VARCHAR(200) NOT NULL DEFAULT 'active', description TEXT, "
+    'created_at DATETIME, updated_at DATETIME)',
+    'CREATE TABLE IF NOT EXISTS approval_policy_conditions ('
+    'created_by VARCHAR(200), updated_by VARCHAR(200), '
+    'id INTEGER PRIMARY KEY AUTOINCREMENT, policy_id INTEGER NOT NULL, '
+    'group_no INTEGER NOT NULL DEFAULT 1, '
+    "logic VARCHAR(200) NOT NULL DEFAULT 'and', "
+    'field_id VARCHAR(200) NOT NULL, '
+    "operator VARCHAR(200) NOT NULL DEFAULT '=', "
+    'value_text VARCHAR(200), value_number REAL, value_json TEXT, '
+    'created_at DATETIME, updated_at DATETIME)',
+    'CREATE TABLE IF NOT EXISTS approval_policy_steps ('
+    'created_by VARCHAR(200), updated_by VARCHAR(200), '
+    'id INTEGER PRIMARY KEY AUTOINCREMENT, policy_id INTEGER NOT NULL, '
+    'step_no INTEGER NOT NULL DEFAULT 1, stage_no INTEGER NOT NULL DEFAULT 1, '
+    "action_type VARCHAR(200) NOT NULL DEFAULT 'approve', routing_json TEXT, "
+    "approver_type VARCHAR(200) NOT NULL DEFAULT 'role', "
+    'approver_ref VARCHAR(200), min_amount REAL, max_amount REAL, '
+    "approve_mode VARCHAR(200) NOT NULL DEFAULT 'any', sla_hours INTEGER, "
+    'created_at DATETIME, updated_at DATETIME)',
+)
 
 STANDARD_SCALE = [{'from': 0, 'rate': 1}]
 
@@ -52,6 +93,8 @@ def ds():
     conn = sqlite3.connect(':memory:', isolation_level=None)
     conn.row_factory = sqlite3.Row
     create_tables(conn, TABLES)
+    for ddl in APPROVAL_TABLES_DDL:
+        conn.execute(ddl)
     yield MemDataSource(conn)
     conn.close()
 
@@ -168,7 +211,8 @@ def _seed_item(ds, item_id=1):
     })
 
 
-def _seed_invoice(ds, no, invoice_date, amount, item_id=1):
+def _seed_invoice(ds, no, invoice_date, amount, item_id=1,
+                  tax_code_id=1, tax_rate_percent=0, tax_amount=None):
     inv = ds.insert('customer_invoices', {
         'invoice_no': no,
         'document_type_id': 1,
@@ -191,8 +235,10 @@ def _seed_invoice(ds, no, invoice_date, amount, item_id=1):
         'qty': 1,
         'unit_price': amount,
         'net_amount': amount,
-        'tax_code_id': 1,
-        'tax_rate_percent': 0,
+        'tax_code_id': tax_code_id,
+        'tax_rate_percent': tax_rate_percent,
+        'tax_amount': (tax_amount if tax_amount is not None
+                       else amount * (tax_rate_percent or 0) / 100),
         'item_id': item_id,
     })
     return inv
@@ -213,7 +259,136 @@ def _line_total(ds, settlement_id):
     return sum(_d(row['amount']) for row in rows)
 
 
+def _seed_approval_policy(ds):
+    """F-3：两级审批策略（业务负责人 → 财务），金额分段。"""
+    policy_id = ds.insert('approval_policies', {
+        'code': 'RB_SETTLEMENT_APPROVAL',
+        'name': '返利结算单审批（默认两级）',
+        'scope_bo': 'rebate_settlement',
+        'trigger_action': 'submit',
+        'priority': 100,
+        'status': 'active',
+    })
+    ds.insert('approval_policy_conditions', {
+        'policy_id': policy_id,
+        'group_no': 1,
+        'logic': 'and',
+        'field_id': 'gross_amount',
+        'operator': '>=',
+        'value_number': 0,
+    })
+    for stage_no, step_no, ref, min_amount, max_amount in (
+            (1, 1, 'sales_manager', 0, 50000),
+            (1, 2, 'sales_director', 50000, None),
+            (2, 3, 'finance_manager', 0, 500000),
+            (2, 4, 'finance_director', 500000, None)):
+        ds.insert('approval_policy_steps', {
+            'policy_id': policy_id,
+            'step_no': step_no,
+            'stage_no': stage_no,
+            'approver_type': 'role',
+            'approver_ref': ref,
+            'approve_mode': 'any',
+            'min_amount': min_amount,
+            'max_amount': max_amount,
+        })
+    return policy_id
+
+
+# ------------------------------------------------------------------ F-3 审批矩阵
+def test_approval_policy_requires_two_stage_and_blocks_post(ds, service):
+    _seed_approval_policy(ds)
+    contract_id = _ready_contract(ds)
+    _seed_invoice(ds, 'INV-1', '2026-01-10', 100000)
+
+    settlement = service.create_settlement(
+        contract_id, 'partial', '2026-01-01', '2026-01-31')
+    row = service.calculate(settlement['id'])
+
+    assert row['approval_required'] == 1
+    assert row['approval_status'] == 'pending'
+    assert row['approval_policy_code'] == 'RB_SETTLEMENT_APPROVAL'
+    assert json.loads(row['approval_snapshot'])['steps']
+
+    with pytest.raises(RebateSettlementError) as exc:
+        service.post(settlement['id'], actor='tester')
+    assert exc.value.code == 'APPROVAL_REQUIRED'
+
+
+def test_approval_direct_pass_for_approver_role(ds, service):
+    _seed_approval_policy(ds)
+    contract_id = _ready_contract(ds)
+    _seed_invoice(ds, 'INV-1', '2026-01-10', 100000)
+
+    settlement = service.create_settlement(
+        contract_id, 'partial', '2026-01-01', '2026-01-31')
+    row = service.calculate(
+        settlement['id'], approver_roles=['sales_manager'])
+
+    assert row['approval_required'] == 1
+    assert row['approval_status'] == 'approved'
+    posted = service.post(settlement['id'], actor='tester')
+    assert posted['settlement']['status'] == 'posted'
+
+
+def test_reject_returns_to_draft_and_allows_recalculate(ds, service):
+    _seed_approval_policy(ds)
+    contract_id = _ready_contract(ds)
+    _seed_invoice(ds, 'INV-1', '2026-01-10', 100000)
+
+    settlement = service.create_settlement(
+        contract_id, 'partial', '2026-01-01', '2026-01-31')
+    service.calculate(settlement['id'])
+    rejected = service.reject(
+        settlement['id'], 'finance_manager', reason='金额口径有误')
+
+    assert rejected['status'] == 'draft'
+    assert rejected['approval_status'] == 'rejected'
+    assert rejected['reject_reason'] == '金额口径有误'
+
+    again = service.calculate(settlement['id'])
+    assert again['status'] == 'calculated'
+    assert again['approval_status'] == 'pending'
+
+
 # ------------------------------------------------------------------ 部分结算
+def _seed_fx_currencies(ds):
+    ds.insert('currencies', {'id': 1, 'code': 'CNY', 'name': 'CNY'})
+    ds.insert('currencies', {'id': 2, 'code': 'USD', 'name': 'USD'})
+
+
+def test_settlement_rate_uses_settlement_date_fx(ds, service):
+    """F-4：结算币种≠合同币种时按结算日取汇率并落库。"""
+    contract_id = _ready_contract(ds)
+    _seed_invoice(ds, 'INV-1', '2026-01-10', 1000)
+    _seed_fx_currencies(ds)
+    ds.insert('currency_rates', {
+        'currency_id': 1, 'to_currency_id': 2, 'rate_type': 'corporate',
+        'valid_from': '2026-01-01', 'rate': 0.14,
+    })
+
+    settlement = service.create_settlement(
+        contract_id, 'partial', '2026-01-01', '2026-01-31', currency='USD')
+    row = service.calculate(settlement['id'])
+
+    assert _d(row['settlement_rate']) == Decimal('0.14')
+    assert str(row['rate_date'])[:10] == '2026-01-01'
+    # 金额仍以合同币种计算（GL 口径）
+    assert _d(row['net_amount']) == Decimal('10')
+
+
+def test_settlement_rate_missing_fx_raises(ds, service):
+    contract_id = _ready_contract(ds)
+    _seed_invoice(ds, 'INV-1', '2026-01-10', 1000)
+    _seed_fx_currencies(ds)
+
+    settlement = service.create_settlement(
+        contract_id, 'partial', '2026-01-01', '2026-01-31', currency='USD')
+    with pytest.raises(RebateSettlementError) as exc:
+        service.calculate(settlement['id'])
+    assert exc.value.code == 'MISSING_EXCHANGE_RATE'
+
+
 def test_partial_settlement_calculates_and_allocates(ds, service):
     contract_id = _ready_contract(ds)
     _seed_invoice(ds, 'INV-1', '2026-01-10', 1000)
@@ -407,6 +582,99 @@ def test_credit_failure_keeps_posted_then_retry(ds):
     assert retry['settlement']['credit_invoice_id'] == 999
 
 
+# ------------------------------------------------------------------ 兑现形态（F-2）
+def test_fulfillment_credit_note_records_doc_reference(ds):
+    contract_id = _ready_contract(ds)
+    _seed_invoice(ds, 'INV-1', '2026-01-10', 1000)
+    service = RebateSettlementService(ds, fulfillment_service=RebateFulfillmentService({
+        'credit_note': lambda row: 888,
+    }))
+    settlement = service.create_settlement(
+        contract_id, 'partial', '2026-01-01', '2026-01-31')
+    service.calculate(settlement['id'])
+
+    result = service.post(settlement['id'])
+    row = result['settlement']
+    assert result['credit_error'] is None
+    assert row['status'] == 'closed'
+    assert row['fulfillment_doc_type'] == 'customer_invoice'
+    assert row['fulfillment_doc_id'] == 888
+    assert row['credit_invoice_id'] == 888
+
+
+def test_fulfillment_ap_offset_records_offset_reference(ds):
+    contract_id = _ready_contract(ds, settlement_method='ap_offset')
+    _seed_invoice(ds, 'INV-1', '2026-01-10', 1000)
+    service = RebateSettlementService(ds, fulfillment_service=RebateFulfillmentService({
+        'ap_offset': lambda row: 3001,
+    }))
+    settlement = service.create_settlement(
+        contract_id, 'partial', '2026-01-01', '2026-01-31')
+    service.calculate(settlement['id'])
+
+    row = service.post(settlement['id'])['settlement']
+    assert row['settlement_method'] == 'ap_offset'
+    assert row['fulfillment_doc_type'] == 'ap_offset'
+    assert row['fulfillment_doc_id'] == 3001
+    assert row['credit_invoice_id'] is None
+
+
+def test_fulfillment_supplier_direction_uses_payable_reference():
+    service = RebateFulfillmentService({
+        'credit_note': lambda row: 7001,
+    })
+    result = service.issue({'id': 1, 'settlement_method': 'credit_note'},
+                           direction='supplier')
+    assert result['doc_type'] == 'supplier_invoice'
+    assert result['doc_id'] == 7001
+
+
+def test_fulfillment_missing_adapter_keeps_posted_and_retry(ds):
+    contract_id = _ready_contract(ds, settlement_method='cash')
+    _seed_invoice(ds, 'INV-1', '2026-01-10', 1000)
+    fulfillment = RebateFulfillmentService()
+    service = RebateSettlementService(ds, fulfillment_service=fulfillment)
+    settlement = service.create_settlement(
+        contract_id, 'partial', '2026-01-01', '2026-01-31')
+    service.calculate(settlement['id'])
+
+    first = service.post(settlement['id'])
+    assert first['credit_error']['code'] == 'CREDIT_ISSUE_FAILED'
+    assert first['settlement']['status'] == 'posted'
+    assert first['settlement']['fulfillment_doc_id'] is None
+
+    fulfillment.register('cash', lambda row: 5001)
+    retry = service.post(settlement['id'])
+    assert retry['credit_error'] is None
+    assert retry['settlement']['status'] == 'closed'
+    assert retry['settlement']['fulfillment_doc_type'] == 'payment'
+    assert retry['settlement']['fulfillment_doc_id'] == 5001
+
+
+def test_fulfillment_direction_matrix_validation():
+    service = RebateFulfillmentService()
+    assert service.resolve_doc_type('customer', 'credit_note') == 'customer_invoice'
+    assert service.resolve_doc_type('supplier', 'ap_offset') == 'ap_offset'
+    with pytest.raises(RebateFulfillmentError) as error:
+        service.resolve_doc_type('customer', 'barter')
+    assert error.value.code == 'FULFILLMENT_METHOD_INVALID'
+    with pytest.raises(RebateFulfillmentError) as error:
+        service.resolve_doc_type('unknown', 'cash')
+    assert error.value.code == 'FULFILLMENT_DIRECTION_INVALID'
+
+
+def test_default_credit_issuer_rejects_supplier_direction():
+    from meta.services.rebate_fulfillment import CustomerCreditNoteIssuer
+
+    class _StubDS:
+        def find_by_id(self, table, key):
+            return {'direction': 'supplier'}
+
+    with pytest.raises(RebateFulfillmentError) as error:
+        CustomerCreditNoteIssuer(_StubDS())({'id': 1, 'contract_id': 1})
+    assert error.value.code == 'FULFILLMENT_ADAPTER_MISSING'
+
+
 def test_reverse_posted_settlement_returns_negative_effect(ds, service):
     contract_id = _ready_contract(ds)
     _seed_invoice(ds, 'INV-1', '2026-01-10', 1000)
@@ -483,3 +751,67 @@ def test_settlement_handler_runs_batch(ds):
     assert result.success is True
     assert result.data['status'] == 'posted'
     assert result.data['success'] == 1
+
+
+# ------------------------------------------------------------------ 含税口径 F-5
+def test_tax_inclusive_contract_splits_net_tax_gross(ds, service):
+    contract_id = _ready_contract(ds, tax_inclusive=1)
+    _seed_invoice(ds, 'INV-1', '2026-01-10', 1000,
+                  tax_rate_percent=13, tax_amount=130)
+
+    settlement = service.create_settlement(
+        contract_id, 'partial', '2026-01-01', '2026-01-31')
+    row = service.calculate(settlement['id'])
+
+    # 业务量基数含税 1130（标准费率 1%）→ 应得 11.3；净额 10，税额 1.3。
+    assert _d(row['gross_amount']) == Decimal('11.3')
+    assert _d(row['net_amount']) == Decimal('10')
+    assert _d(row['tax_amount']) == Decimal('1.3')
+
+    line = ds.find('rebate_settlement_line',
+                   {'settlement_id': settlement['id']})[0]
+    assert _d(line['amount']) == Decimal('10')
+    assert _d(line['tax_amount']) == Decimal('1.3')
+    assert line['tax_rate_percent'] in (13, '13')
+    assert line['tax_source'] == 'invoice_line'
+
+
+def test_tax_exclusive_contract_tax_is_added_on_top(ds, service):
+    contract_id = _ready_contract(ds, tax_inclusive=0)
+    _seed_invoice(ds, 'INV-1', '2026-01-10', 1000,
+                  tax_rate_percent=13, tax_amount=130)
+
+    settlement = service.create_settlement(
+        contract_id, 'partial', '2026-01-01', '2026-01-31')
+    row = service.calculate(settlement['id'])
+
+    # 业务量基数不含税 1000 → 应得 10；税额 1.3 仅供贷项价税分离。
+    assert _d(row['gross_amount']) == Decimal('10')
+    assert _d(row['net_amount']) == Decimal('10')
+    assert _d(row['tax_amount']) == Decimal('1.3')
+
+
+def test_contract_default_tax_rate_fallback(service):
+    """明细行无税率（如收货事实）时回退合同默认税码与税率。"""
+    defaults = {'tax_code_id': 5, 'rate_percent': Decimal('9')}
+    detail = {'tax_code_id': 1, 'tax_rate_percent': None}
+
+    assert service._detail_tax_rate(detail, defaults) == Decimal('9')
+    assert service._detail_tax_source(detail, defaults) == 'contract'
+
+
+def test_tax_split_residual_lands_on_last_line(ds, service):
+    contract_id = _ready_contract(ds, tax_inclusive=0)
+    _seed_invoice(ds, 'INV-1', '2026-01-10', 1000, tax_rate_percent=13,
+                  item_id=1)
+    _seed_invoice(ds, 'INV-2', '2026-01-10', 1000, tax_rate_percent=13,
+                  item_id=2)
+
+    settlement = service.create_settlement(
+        contract_id, 'partial', '2026-01-01', '2026-01-31')
+    row = service.calculate(settlement['id'])
+
+    lines = ds.find('rebate_settlement_line',
+                    {'settlement_id': settlement['id']})
+    assert len(lines) == 2
+    assert _d(row['tax_amount']) == sum(_d(l['tax_amount']) for l in lines)

@@ -29,6 +29,7 @@ TABLES = [
     'customer_invoices',
     'customer_invoice_lines',
     'currencies',
+    'currency_rates',
     'items',
     # 采购侧事实源（RB-25 / T-12）
     'purchase_orders',
@@ -147,7 +148,8 @@ def _invoice(ds, no, invoice_date, *, currency_id=1, direction=1,
     })
 
 
-def _line(ds, invoice_id, item_id, qty, net_amount, unit_price=10):
+def _line(ds, invoice_id, item_id, qty, net_amount, unit_price=10,
+          tax_code_id=1, tax_rate_percent=0, tax_amount=None):
     return ds.insert('customer_invoice_lines', {
         'invoice_id': invoice_id,
         'line_no': 1,
@@ -158,8 +160,10 @@ def _line(ds, invoice_id, item_id, qty, net_amount, unit_price=10):
         'qty': qty,
         'unit_price': unit_price,
         'net_amount': net_amount,
-        'tax_code_id': 1,
-        'tax_rate_percent': 0,
+        'tax_code_id': tax_code_id,
+        'tax_rate_percent': tax_rate_percent,
+        'tax_amount': (tax_amount if tax_amount is not None
+                       else net_amount * (tax_rate_percent or 0) / 100),
         'item_id': item_id,
     })
 
@@ -708,3 +712,136 @@ def test_scope_pushdown_null_value_falls_back(ds, service):
 
     result = _assert_equivalent(service, contract_id)
     assert result['fact_count'] == 1
+
+
+# ------------------------------------------------- 折算时点（F-4 / TBD-2）
+def _seed_rate_table(ds, rate_type, currency_id, to_currency_id, rate,
+                     valid_from):
+    ds.insert('currency_rates', {
+        'currency_id': currency_id,
+        'to_currency_id': to_currency_id,
+        'rate_type': rate_type,
+        'valid_from': valid_from,
+        'rate': rate,
+    })
+
+
+def test_fixed_conversion_uses_contract_rate(ds, service):
+    contract_id = _seed_contract(ds, currency='CNY',
+                                 conversion_date_type='fixed',
+                                 fixed_rate=7.5)
+    _eligibility(ds, contract_id)
+    _seed_currency(ds, 'CNY', 1)
+    _seed_currency(ds, 'EUR', 2)
+    _seed_item(ds, 1)
+    inv = _invoice(ds, 'INV-EUR', '2026-01-10', currency_id=2,
+                   exchange_rate=7.8)
+    _line(ds, inv, 1, 1, 100)
+
+    result = service.aggregate(contract_id, '2026-01-01', '2026-01-31')
+
+    assert _d(result['total_value']) == Decimal('750')
+    assert result['rate_source'] == 'fixed_rate'
+
+    snapshot = service.create_snapshot(
+        contract_id, '2026-01-01', '2026-01-31')
+    assert snapshot['rate_source'] == 'fixed_rate'
+
+
+def test_fixed_conversion_missing_rate_raises(ds, service):
+    contract_id = _seed_contract(ds, currency='CNY',
+                                 conversion_date_type='fixed',
+                                 fixed_rate=0)
+    _eligibility(ds, contract_id)
+    _seed_currency(ds, 'CNY', 1)
+    _seed_currency(ds, 'EUR', 2)
+    _seed_item(ds, 1)
+    inv = _invoice(ds, 'INV-EUR', '2026-01-10', currency_id=2,
+                   exchange_rate=7.8)
+    _line(ds, inv, 1, 1, 100)
+
+    with pytest.raises(RebateVolumeError) as exc:
+        service.aggregate(contract_id, '2026-01-01', '2026-01-31')
+    assert exc.value.code == 'MISSING_EXCHANGE_RATE'
+
+
+def test_settlement_date_conversion_uses_currency_rates(ds, service):
+    contract_id = _seed_contract(ds, currency='CNY',
+                                 conversion_date_type='settlement_date')
+    _eligibility(ds, contract_id)
+    _seed_currency(ds, 'CNY', 1)
+    _seed_currency(ds, 'EUR', 2)
+    _seed_rate_table(ds, 'corporate', 2, 1, 8.5, '2026-01-01')
+    _seed_item(ds, 1)
+    inv = _invoice(ds, 'INV-EUR', '2026-01-10', currency_id=2,
+                   exchange_rate=0)
+    _line(ds, inv, 1, 1, 100)
+
+    result = service.aggregate(contract_id, '2026-01-01', '2026-01-31')
+
+    assert _d(result['total_value']) == Decimal('850')
+    assert result['rate_source'] == 'corporate'
+    assert result['rate_date'] == '2026-01-01'
+
+
+def test_settlement_date_conversion_missing_rate_raises(ds, service):
+    contract_id = _seed_contract(ds, currency='CNY',
+                                 conversion_date_type='settlement_date')
+    _eligibility(ds, contract_id)
+    _seed_currency(ds, 'CNY', 1)
+    _seed_currency(ds, 'EUR', 2)
+    _seed_item(ds, 1)
+    inv = _invoice(ds, 'INV-EUR', '2026-01-10', currency_id=2,
+                   exchange_rate=0)
+    _line(ds, inv, 1, 1, 100)
+
+    with pytest.raises(RebateVolumeError) as exc:
+        service.aggregate(contract_id, '2026-01-01', '2026-01-31')
+    assert exc.value.code == 'MISSING_EXCHANGE_RATE'
+
+
+def test_document_date_conversion_keeps_fact_rate(ds, service):
+    contract_id = _seed_contract(ds, currency='CNY')
+    _eligibility(ds, contract_id)
+    _seed_currency(ds, 'CNY', 1)
+    _seed_currency(ds, 'EUR', 2)
+    _seed_item(ds, 1)
+    inv = _invoice(ds, 'INV-EUR', '2026-01-10', currency_id=2,
+                   exchange_rate=7.8)
+    _line(ds, inv, 1, 1, 100)
+
+    result = service.aggregate(contract_id, '2026-01-01', '2026-01-31')
+
+    assert result['rate_source'] == 'fact_document_date'
+    assert result['rate_date'] == '2026-01-10'
+
+
+# ------------------------------------------------- 含税口径（F-5 / TBD-9）
+def test_tax_inclusive_volume_uses_gross_base(ds, service):
+    contract_id = _seed_contract(ds, tax_inclusive=1)
+    _eligibility(ds, contract_id)
+    _seed_currency(ds, 'CNY', 1)
+    _seed_item(ds, 1)
+    inv = _invoice(ds, 'INV-T', '2026-01-10')
+    _line(ds, inv, 1, 1, 100, tax_rate_percent=13, tax_amount=13)
+
+    result = service.aggregate(contract_id, '2026-01-01', '2026-01-31')
+
+    assert _d(result['total_value']) == Decimal('113')
+    detail = result['details'][0]
+    assert detail['tax_source'] == 'invoice_line'
+    assert _d(detail['tax_rate_percent']) == Decimal('13')
+    assert _d(detail['tax_amount']) == Decimal('13')
+
+
+def test_tax_exclusive_volume_uses_net_base(ds, service):
+    contract_id = _seed_contract(ds, tax_inclusive=0)
+    _eligibility(ds, contract_id)
+    _seed_currency(ds, 'CNY', 1)
+    _seed_item(ds, 1)
+    inv = _invoice(ds, 'INV-T', '2026-01-10')
+    _line(ds, inv, 1, 1, 100, tax_rate_percent=13, tax_amount=13)
+
+    result = service.aggregate(contract_id, '2026-01-01', '2026-01-31')
+
+    assert _d(result['total_value']) == Decimal('100')

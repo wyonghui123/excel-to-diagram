@@ -200,6 +200,61 @@ fields:
       widget: number
       readonly: true
 
+  - id: tax_amount
+    name: 本行税额
+    type: decimal
+    db_column: tax_amount
+    nullable: true
+    description: 本行税额（价税分离后）
+    semantics:
+      meaning: 本行税额
+      data_category: amount
+    ui:
+      widget: number
+      readonly: true
+
+  - id: tax_code_id
+    name: 税码
+    type: integer
+    db_column: tax_code_id
+    nullable: true
+    description: 税码（原发票行优先，其次合同默认）
+    semantics:
+      meaning: 税码
+    ui:
+      widget: select
+      relation: tax_codes
+
+  - id: tax_rate_percent
+    name: 税率(%)
+    type: decimal
+    db_column: tax_rate_percent
+    nullable: true
+    description: 税率百分比
+    semantics:
+      meaning: 税率
+      data_category: number
+    ui:
+      widget: number
+      readonly: true
+
+  - id: tax_source
+    name: 税码来源
+    type: string
+    db_column: tax_source
+    nullable: true
+    max_length: 24
+    description: 税码来源（invoice_line / contract / manual）
+    enum_values:
+      - {value: invoice_line, label: 原发票行}
+      - {value: contract, label: 合同默认}
+      - {value: manual, label: 手工}
+    semantics:
+      meaning: 税码来源
+    ui:
+      widget: select
+      readonly: true
+
   - id: basis
     name: 计算依据
     type: json

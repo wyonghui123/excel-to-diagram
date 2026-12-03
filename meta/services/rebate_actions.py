@@ -155,7 +155,10 @@ def accrual_cancel_handler(params: Dict[str, Any], context: Dict[str, Any]) -> D
 # ---- rebate_settlement：结算单 ----
 
 def _settlement_service() -> RebateSettlementService:
-    return RebateSettlementService()
+    """生产装配：贷项通知单走开票域，冲抵/现金由外部适配器注入。"""
+    from meta.services.rebate_fulfillment import build_default_fulfillment
+    return RebateSettlementService(
+        fulfillment_service=build_default_fulfillment())
 
 
 def _settlement_id(params: Dict[str, Any]) -> Any:
@@ -169,7 +172,8 @@ def settlement_calculate_handler(params: Dict[str, Any], context: Dict[str, Any]
         return _fail('缺少 settlement_id', 'INVALID_ARGUMENT')
     try:
         row = _settlement_service().calculate(
-            settlement_id, actor=params.get('actor'))
+            settlement_id, actor=params.get('actor'),
+            approver_roles=params.get('approver_roles'))
     except RebateSettlementError as error:
         return _fail(error.message, error.code)
     return _ok(row, '结算已计算：净额 {0}'.format(row.get('net_amount')))
@@ -189,6 +193,23 @@ def settlement_approve_handler(params: Dict[str, Any], context: Dict[str, Any]) 
     except RebateSettlementError as error:
         return _fail(error.message, error.code)
     return _ok(row, '结算已审批：{0}'.format(row.get('status')))
+
+
+def settlement_reject_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    inject_user_context()
+    settlement_id = _settlement_id(params)
+    if settlement_id in (None, ''):
+        return _fail('缺少 settlement_id', 'INVALID_ARGUMENT')
+    rejected_by = params.get('rejected_by') or params.get('actor')
+    if not rejected_by:
+        return _fail('缺少 rejected_by', 'INVALID_ARGUMENT')
+    try:
+        row = _settlement_service().reject(
+            settlement_id, rejected_by,
+            reason=params.get('reason'), actor=params.get('actor'))
+    except RebateSettlementError as error:
+        return _fail(error.message, error.code)
+    return _ok(row, '结算已驳回：{0}'.format(row.get('status')))
 
 
 def settlement_post_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:

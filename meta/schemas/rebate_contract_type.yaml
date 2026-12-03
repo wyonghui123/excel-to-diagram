@@ -102,6 +102,55 @@ fields:
     ui:
       widget: select
 
+  - id: default_conversion_date_type
+    name: 默认折算日期口径
+    type: string
+    db_column: default_conversion_date_type
+    required: true
+    max_length: 24
+    default: document_date
+    description: 创建合同时下沉的折算日期口径（document_date / posting_date / settlement_date / fixed）
+    enum_values:
+      - {value: document_date, label: 单据日期}
+      - {value: posting_date, label: 过账日期}
+      - {value: settlement_date, label: 结算日期}
+      - {value: fixed, label: 固定汇率}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_conversion_date_type}
+    semantics:
+      meaning: 默认折算日期口径
+    ui:
+      widget: select
+
+  - id: default_fixed_rate
+    name: 默认固定汇率
+    type: decimal
+    db_column: default_fixed_rate
+    nullable: true
+    precision: 18
+    scale: 8
+    description: 类型级固定汇率，创建合同时下沉
+    semantics:
+      meaning: 默认固定汇率
+    ui:
+      widget: number
+
+  - id: default_tax_code_id
+    name: 默认税码
+    type: integer
+    db_column: default_tax_code_id
+    nullable: true
+    description: 类型级默认税码，创建合同时下沉（TBD-9）
+    semantics:
+      meaning: 默认税码
+      display:
+        type: association
+        target_type: tax_codes
+        display_field: code
+    ui:
+      widget: select
+      relation: tax_codes
+
   - id: default_settlement_basis
     name: 默认结算口径
     type: string
@@ -203,6 +252,8 @@ fields:
     description: 默认兑现方式（首期仅 credit_note）
     enum_values:
       - {value: credit_note, label: 贷项通知单}
+      - {value: ap_offset, label: 冲抵应付}
+      - {value: cash, label: 现金/付款}
     value_help:
       source: {type: enum, enum_type_id: rebate_settlement_method}
     semantics:

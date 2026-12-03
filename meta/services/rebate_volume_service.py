@@ -129,6 +129,14 @@ def _dec(value: Any, default: str = '0') -> Decimal:
             'INVALID_NUMBER', '无法解析数值: {0!r}'.format(value))
 
 
+def _fact_tax(row: Dict[str, Any]) -> Decimal:
+    """事实行税额：优先显式 tax_amount，缺失时按 net×税率 推导（F-5）。"""
+    if row.get('tax_amount') is not None:
+        return _dec(row.get('tax_amount'))
+    rate = _dec(row.get('tax_rate_percent'))
+    return _dec(row.get('net_amount')) * rate / Decimal('100')
+
+
 def _json(value: Any, default: Any) -> Any:
     if value is None or value == '':
         return default
@@ -264,6 +272,54 @@ class RebateVolumeService:
         row = self.ds.find_by_id(CURRENCY_TABLE, currency_id)
         return (row or {}).get('code')
 
+    def _currency_id_by_code(self, code: Any) -> Optional[Any]:
+        if not code:
+            return None
+        cache = getattr(self, '_currency_id_cache', None)
+        if cache is None:
+            cache = {}
+            self._currency_id_cache = cache
+        if code not in cache:
+            rows = self.ds.query(
+                'SELECT id FROM currencies WHERE code = ? LIMIT 1', (code,))
+            cache[code] = rows[0]['id'] if rows else None
+        return cache[code]
+
+    def _rate_on(self, from_code: Any, to_code: Any, on_date: Any):
+        """按结算日取汇率：corporate → spot → 最近前一日；支持反向币对取倒数。
+
+        返回 (rate, rate_date, rate_source)；全部缺失时 rate=None，由调用方报
+        MISSING_EXCHANGE_RATE，绝不默认 1。
+        """
+        if not from_code or not to_code:
+            return None, str(on_date), None
+        if from_code == to_code:
+            return Decimal('1'), str(on_date), 'same_currency'
+        from_id = self._currency_id_by_code(from_code)
+        to_id = self._currency_id_by_code(to_code)
+        if from_id is None or to_id is None:
+            return None, str(on_date), None
+        on_day = str(on_date)[:10]
+        for rate_type in ('corporate', 'spot'):
+            row = self.ds.query(
+                'SELECT rate, valid_from FROM currency_rates '
+                'WHERE rate_type = ? AND currency_id = ? AND to_currency_id = ? '
+                'AND valid_from <= ? ORDER BY valid_from DESC LIMIT 1',
+                (rate_type, from_id, to_id, on_day))
+            if row and _dec(row[0]['rate']) > 0:
+                return (_dec(row[0]['rate']),
+                        str(row[0]['valid_from'])[:10], rate_type)
+        for rate_type in ('corporate', 'spot'):
+            row = self.ds.query(
+                'SELECT rate, valid_from FROM currency_rates '
+                'WHERE rate_type = ? AND currency_id = ? AND to_currency_id = ? '
+                'AND valid_from <= ? ORDER BY valid_from DESC LIMIT 1',
+                (rate_type, to_id, from_id, on_day))
+            if row and _dec(row[0]['rate']) > 0:
+                return (Decimal('1') / _dec(row[0]['rate']),
+                        str(row[0]['valid_from'])[:10], rate_type + '_inverse')
+        return None, str(on_date), None
+
     def _item(self, item_id: Any, cache: Dict[Any, Optional[Dict[str, Any]]]):
         if item_id not in cache:
             cache[item_id] = self.ds.find_by_id(ITEM_TABLE, item_id) if item_id else None
@@ -278,7 +334,9 @@ class RebateVolumeService:
         fact_scope = fact_scope or {}
         sql = (
             'SELECT l.id AS line_id, l.invoice_id AS fact_id, l.item_id, l.qty,'
-            ' l.net_amount, l.unit_price, i.invoice_no AS doc_no,'
+            ' l.net_amount, l.unit_price,'
+            ' l.tax_amount, l.tax_rate_percent, l.tax_code_id,'
+            ' i.invoice_no AS doc_no,'
             ' i.customer_account_id, i.invoice_date AS fact_date, i.direction,'
             ' i.currency_id, i.exchange_rate, i.sales_org_id, i.org_id'
             ' FROM {0} l JOIN {1} i ON i.id = l.invoice_id')
@@ -355,7 +413,9 @@ class RebateVolumeService:
         fact_scope = fact_scope or {}
         sql = (
             'SELECT l.id AS line_id, l.invoice_id AS fact_id, l.item_id, l.qty,'
-            ' l.net_amount, l.unit_price, i.invoice_no AS doc_no,'
+            ' l.net_amount, l.unit_price,'
+            ' l.tax_amount, l.tax_rate_percent, l.tax_code_id,'
+            ' i.invoice_no AS doc_no,'
             ' i.supplier_account_id, i.supplier_party_id,'
             ' i.invoice_date AS fact_date, i.direction, i.currency_id,'
             ' i.exchange_rate, i.purchase_org_id, i.org_id'
@@ -522,6 +582,12 @@ class RebateVolumeService:
 
         excluded_invoices = self._rebate_credit_invoice_ids()
         contract_currency = contract.get('currency') or 'CNY'
+        # F-5：含税口径只决定业务量基数（net_value 取含税额），逐行判定。
+        tax_inclusive = bool(contract.get('tax_inclusive'))
+        # F-4：折算时点由合同唯一声明；类型仅创建时下沉。
+        conversion_type = contract.get('conversion_date_type') or 'document_date'
+        rate_date_out = str(period_to)
+        rate_source = 'same_currency'
         # 是否允许负数返利（退货冲减）由合同类型下沉；合同本身不重复声明。
         contract_type = self.ds.find_by_id(
             CONTRACT_TYPE_TABLE, contract.get('contract_type_id')) or {}
@@ -576,6 +642,23 @@ class RebateVolumeService:
             fact_currency = currency_cache[header['currency_id']] or contract_currency
             if fact_currency == contract_currency:
                 fx = Decimal('1')
+            elif conversion_type == 'fixed':
+                fixed_rate = contract.get('fixed_rate')
+                if _dec(fixed_rate) <= 0:
+                    raise RebateVolumeError(
+                        'MISSING_EXCHANGE_RATE',
+                        '合同固定汇率为空或非法: {0}'.format(fixed_rate))
+                fx = _dec(fixed_rate)
+                rate_source = 'fixed_rate'
+                rate_date_out = str(contract.get('valid_from') or period_to)
+            elif conversion_type == 'settlement_date':
+                fx, rate_date_out, rate_source = self._rate_on(
+                    fact_currency, contract_currency, period_to)
+                if fx is None:
+                    raise RebateVolumeError(
+                        'MISSING_EXCHANGE_RATE',
+                        '结算日 {0} 缺少 {1}->{2} 汇率'.format(
+                            period_to, fact_currency, contract_currency))
             else:
                 fx = _dec(header.get('exchange_rate'))
                 if fx <= 0:
@@ -583,6 +666,8 @@ class RebateVolumeService:
                         'MISSING_EXCHANGE_RATE',
                         '发票 {0} 缺少 {1}->{2} 汇率'.format(
                             header.get('invoice_no'), fact_currency, contract_currency))
+                rate_source = 'fact_{0}'.format(conversion_type)
+                rate_date_out = str(row.get('fact_date') or period_to)
             rates.add(fx)
 
             amount_basis = rule.get('amount_basis') or 'net_value'
@@ -597,6 +682,8 @@ class RebateVolumeService:
                 raw = qty
             elif amount_basis == 'net_value':
                 raw = _dec(row.get('net_amount'))
+                if tax_inclusive:
+                    raw += _fact_tax(row)
             elif amount_basis == 'list_value':
                 raw = _dec(row.get('unit_price')) * qty
             elif amount_basis == 'weight':
@@ -613,9 +700,17 @@ class RebateVolumeService:
             bucket = details.setdefault(item_id or 0, {
                 'item_id': item_id, 'qty': Decimal('0'),
                 'value': Decimal('0'), 'fact_ids': [], 'facts': [],
+                'tax_code_id': None, 'tax_rate_percent': None,
+                'tax_amount': Decimal('0'),
             })
             bucket['qty'] += qty * sign
             bucket['value'] += value
+            bucket['tax_amount'] += _fact_tax(row) * sign * fx
+            if bucket['tax_code_id'] is None and row.get('tax_code_id') is not None:
+                bucket['tax_code_id'] = row.get('tax_code_id')
+            if (bucket['tax_rate_percent'] is None
+                    and row.get('tax_rate_percent') is not None):
+                bucket['tax_rate_percent'] = _dec(row.get('tax_rate_percent'))
             bucket['fact_ids'].append(row.get('line_id'))
             bucket['facts'].append({
                 'line_id': row.get('line_id'),
@@ -639,7 +734,8 @@ class RebateVolumeService:
             'date_basis': date_basis,
             'period_from': str(period_from),
             'period_to': str(period_to),
-            'rate_date': str(period_to),
+            'rate_date': rate_date_out,
+            'rate_source': rate_source,
             'exchange_rate': exchange_rate,
             'total_value': total_value,
             'total_qty': total_qty,
@@ -649,6 +745,13 @@ class RebateVolumeService:
                     'item_id': d['item_id'],
                     'qty': str(d['qty']),
                     'value': str(d['value']),
+                    'tax_amount': str(d['tax_amount']),
+                    'tax_code_id': d['tax_code_id'],
+                    'tax_rate_percent': (str(d['tax_rate_percent'])
+                                         if d['tax_rate_percent'] is not None
+                                         else None),
+                    'tax_source': ('invoice_line'
+                                   if d['tax_code_id'] is not None else None),
                     'fact_ids': d['fact_ids'],
                     'facts': d['facts'],
                 }
@@ -697,6 +800,7 @@ class RebateVolumeService:
             'fact_count': result['fact_count'],
             'exchange_rate': result['exchange_rate'],
             'rate_date': result.get('rate_date'),
+            'rate_source': result.get('rate_source'),
             'detail_json': json.dumps(result['details'], ensure_ascii=False),
             'config_hash': self._config_hash(contract),
             'computed_at': now,
