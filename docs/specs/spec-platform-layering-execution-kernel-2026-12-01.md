@@ -345,6 +345,13 @@
 
 **验收**：新增 `kind_code` 零 Python 改动；非法 `doc_ref_type` 建任务被拒；现有作业测试全绿。
 
+**落地记录（2026-12-03 验收）**：
+- **内核入口**：`meta/core/task_kind_profile.py::assert_doc_ref_allowed`（L0，配置驱动）在建任务时消费 `task_kind_profile.allowed_doc_ref_types`；调用点 `meta/services/work_execution_service.py::_assert_doc_ref_allowed`。缺口已补，非新增框架。
+- **失败语义**：`TaskKindProfileError` 三个错误码——`TASK_KIND_UNKNOWN`（类型未登记）、`TASK_KIND_DISABLED`（类型停用）、`DOC_REF_TYPE_NOT_ALLOWED`（来源单据不在允许集合，`details.allowed` 排序返回）；`project_task` 只能作需求来源，对执行类任务一律拒绝（`reason=project_task_requires_demand_kind`），该判定先于「空 allowed 放行」。
+- **兼容策略**：缺 `task_kind_profiles` 表、`task_kind`/`doc_ref_type` 为空、或该类型未声明 allowed 列表时放行（无法校验不误杀）；`EXECUTION_KERNEL_V2` 关闭时整体绕过（回滚开关）。
+- **验收**：`test_task_kind_profile.py` + `test_task_kind_governance.py` + `test_location_resolver.py` 共 **27 项全绿**（含未知/停用/不在白名单/`project_task` 特例/回滚开关）。
+- **无关红项（未处理）**：`test_work_execution_service.py` / `test_work_execution_d_series.py` 53 项报 `INV_NEGATIVE_STOCK`——`on_hand` 按 `stock_segment_type='owned'` 过滤，而 `work_execution_fixtures.add_balance` 未写该列（库存段 v205 遗留夹具问题），与 FR-008 的 `doc_ref_type` 校验无关。
+
 ---
 
 ### FR-009 统一位置与资源模型（P1）
