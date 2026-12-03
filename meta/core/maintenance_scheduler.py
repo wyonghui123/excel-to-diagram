@@ -100,6 +100,10 @@ DEFAULT_JOBS: List[Dict] = [
     # ── 返利域（W3）：结算批量生成 ──
     {'code': 'rebate_settlement', 'handler': 'rebate_settlement',
      'schedule': '10 2 * * *', 'trigger_mode': 'cron', 'enabled': True},
+    # ── 电子签署：外部厂商状态兜底轮询（D-ES-12）──
+    {'code': 'signature_status_poll', 'handler': 'signature_status_poll',
+     'schedule': '*/10 * * * *', 'trigger_mode': 'cron', 'enabled': True,
+     'handler_config': {'limit': 50}},
 ]
 
 #: 任务域专属作业 —— **不由本调度器管辖**。

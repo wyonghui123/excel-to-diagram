@@ -189,6 +189,7 @@ from meta.services.party_account_service import PartyAccountOrphanCheckHandler
 from meta.handlers.rebate_handlers import (
     RebateAccrualHandler, RebateExpiryHandler, RebateSettlementHandler
 )
+from meta.handlers.signature_handlers import SignatureStatusPollHandler
 from meta.api.task_api import task_api_bp, set_scheduler as set_task_scheduler
 from meta.api.scheduler_api import (
     scheduler_bp, set_inprocess_schedulers,
@@ -977,6 +978,7 @@ def create_app(db_path=None):
             'rebate_accrual': RebateAccrualHandler(),
             'rebate_expiry': RebateExpiryHandler(),
             'rebate_settlement': RebateSettlementHandler(),
+            'signature_status_poll': SignatureStatusPollHandler(),
         }
 
         maintenance_scheduler = MaintenanceScheduler(

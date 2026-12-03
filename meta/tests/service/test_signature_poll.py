@@ -236,3 +236,24 @@ def test_external_import_not_polled(ds):
 
     batch = service.poll_pending(ds, tenant_id=1, stale_minutes=0)
     assert batch['scanned'] == 0
+
+
+# ------------------------------------------------------------------ 调度作业
+
+def test_handler_polls_pending(ds):
+    from meta.handlers.signature_handlers import SignatureStatusPollHandler
+
+    _submitted(ds)
+    result = SignatureStatusPollHandler().execute(
+        {'limit': 10, 'tenant_id': 1}, {'data_source': ds})
+    assert result.success is True
+    assert result.data['tenant_id'] == 1
+    assert result.data['scanned'] == 1
+
+
+def test_handler_requires_data_source():
+    from meta.handlers.signature_handlers import SignatureStatusPollHandler
+
+    result = SignatureStatusPollHandler().execute({}, {})
+    assert result.success is False
+    assert 'data_source' in result.error

@@ -215,3 +215,26 @@ def test_api_import_and_patch(ds, monkeypatch):
                                   json={'request': {'subject': '新主题'}}):
         resp = api.update_signature_request.__wrapped__(platform_id)
     assert resp.get_json()['data']['request']['subject'] == '新主题'
+
+
+def test_api_rebuild_admin_only(ds, monkeypatch):
+    from flask import Flask
+
+    api = _api_module(monkeypatch, ds)
+    app = Flask(__name__)
+    request_id = _draft(ds)['request']['id']
+
+    # 管理员：以事件流（仅 request.created）覆盖被破坏的物化状态
+    ds.update(service.TABLE_REQUEST, request_id, {'status': 'completed'})
+    with app.test_request_context(
+            '/api/v1/signature_requests/%s/rebuild' % request_id):
+        resp = api.rebuild_signature_request.__wrapped__(request_id)
+    assert resp.get_json()['data']['status'] == 'draft'
+
+    monkeypatch.setattr(api, '_user', lambda: {
+        'user_id': 'u', 'user_name': 'u', 'is_admin': False})
+    with app.test_request_context(
+            '/api/v1/signature_requests/%s/rebuild' % request_id):
+        resp, status = api.rebuild_signature_request.__wrapped__(request_id)
+    assert status == 403
+    assert resp.get_json()['code'] == 'SIGNATURE_FORBIDDEN'

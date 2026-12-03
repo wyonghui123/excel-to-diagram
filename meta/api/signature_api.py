@@ -201,6 +201,19 @@ def remind_signature_request(request_id):
     return ok(result)
 
 
+@signature_bp.route('/signature_requests/<int:request_id>/rebuild', methods=['POST'])
+@login_required
+def rebuild_signature_request(request_id):
+    """管理员重建：以事件流为真源覆盖物化状态（spec §6）。"""
+    if not _user()['is_admin']:
+        return error_response('仅管理员可重建签署状态', 'SIGNATURE_FORBIDDEN', 403)
+    try:
+        result = service.rebuild_status(_ds(), request_id, tenant_id=_tid())
+    except SignatureError as exc:
+        return _fail(exc)
+    return ok(result)
+
+
 # ------------------------------------------------------------------ evidence
 
 @signature_bp.route('/signature_requests/<int:request_id>/evidence', methods=['POST'])
