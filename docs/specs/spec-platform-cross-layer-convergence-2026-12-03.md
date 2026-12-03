@@ -17,6 +17,7 @@
 | P5c-1 单据守卫下沉 | ✅ 2026-12-03 | `receipt/shipment/transfer_order_guard_interceptor` 迁至 `meta/services`（L4）；wiring 与 `test_shipment_guard_interceptor` import 同步；`core_services_import_lines` 215→209；layering 13、shipment_guard 19 全绿 |
 | P5c-2 发票/库存/需求守卫下沉 | ✅ 2026-12-03 | `customer_invoice/vendor_invoice/internal_iso/demand_entry/inventory_adjustment/inventory_count/inventory_reservation_guard_interceptor` 迁至 `meta/services`（L4）；wiring 与 7 个测试 import 同步；`core_services_import_lines` 209→199；layering 13 全绿（customer_invoice 17 个失败为既有 `contract.yaml[0]: 未知键 label` 环境阻塞，注册路径用例已通过） |
 | P5c-3 主数据守卫下沉 | ✅ 2026-12-03 | `party_relation/party_account/attribute/serial_number/batch/batch_selection_policy/work_definition/work_definition_sequence/uom_conversion/tax_guard_interceptor` 迁至 `meta/services`（L2）；wiring 与 9 个测试 import 同步；`core_services_import_lines` 199→185；layering 13、batch_guard 3 全绿 |
+| P5c-4 配置/结构/设备守卫下沉 | ✅ 2026-12-03 | `sourcing/payment_term/item_structure/process_instruction/config_rule/configuration/type_definition/equipment_guard_interceptor` 迁至 `meta/services`（按前缀落 L4/L2/L0/未归类）；wiring 与 7 个测试 import 同步；`core_services_import_lines` 185→176；layering 13、hook/interceptor 契约 10、本批 7 文件 357 全绿 |
 
 > `test_inventory_reservation_service` 有 1 个既有失败（`INV_HARD_PEG_CONFLICT` 未触发，
 > 日志显示 `on_hand<=0`），与本次仅移动异常类无关；同一库存余额不可见问题也出现在
