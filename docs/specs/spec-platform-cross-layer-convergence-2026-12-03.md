@@ -18,6 +18,7 @@
 | P5c-2 发票/库存/需求守卫下沉 | ✅ 2026-12-03 | `customer_invoice/vendor_invoice/internal_iso/demand_entry/inventory_adjustment/inventory_count/inventory_reservation_guard_interceptor` 迁至 `meta/services`（L4）；wiring 与 7 个测试 import 同步；`core_services_import_lines` 209→199；layering 13 全绿（customer_invoice 17 个失败为既有 `contract.yaml[0]: 未知键 label` 环境阻塞，注册路径用例已通过） |
 | P5c-3 主数据守卫下沉 | ✅ 2026-12-03 | `party_relation/party_account/attribute/serial_number/batch/batch_selection_policy/work_definition/work_definition_sequence/uom_conversion/tax_guard_interceptor` 迁至 `meta/services`（L2）；wiring 与 9 个测试 import 同步；`core_services_import_lines` 199→185；layering 13、batch_guard 3 全绿 |
 | P5c-4 配置/结构/设备守卫下沉 | ✅ 2026-12-03 | `sourcing/payment_term/item_structure/process_instruction/config_rule/configuration/type_definition/equipment_guard_interceptor` 迁至 `meta/services`（按前缀落 L4/L2/L0/未归类）；wiring 与 7 个测试 import 同步；`core_services_import_lines` 185→176；layering 13、hook/interceptor 契约 10、本批 7 文件 357 全绿 |
+| P5c-5 序列号/汇率守卫下沉 | ✅ 2026-12-03 | `serial_tracking_guard_interceptor`（L4）、`currency_rate_guard_interceptor`（L5）迁至 `meta/services`，并在 `layers` 声明补充两条 module_patterns；wiring 与 `test_currency_rate_guard` import 同步；`core_services_import_lines` 176→174；layering 13、currency_rate_guard 23、hook/interceptor 契约 10 全绿 |
 
 > `test_inventory_reservation_service` 有 1 个既有失败（`INV_HARD_PEG_CONFLICT` 未触发，
 > 日志显示 `on_hand<=0`），与本次仅移动异常类无关；同一库存余额不可见问题也出现在
@@ -129,6 +130,10 @@ L3 调用点替换（`get_hook('...')` 延迟解析）：
 4. `meta/api/wiring.py` 负责 import 并 `bo_framework.register_interceptor(...)`；
    `server.create_app` 与 `app_builder.with_interceptors` 都调用它。
 5. 每迁一个域：删除 `core_services_import_lines` 对应行，跑该域守卫测试。
+6. 例外：`project_task_guard_interceptor` 同时直调 `WorkOrderService`（L3）、
+   `InventoryReservationService`（L4）并捕获其异常类型；迁 L1 会造出
+   L1→L3/L4 边，与零容忍测试冲突。暂留 `meta/core`，待 P6 把这两处改为
+   hook 解析（`work.order_service` / `inventory.reservation`）后再迁 L1。
 
 ### B2 常量上移（零行为）
 
