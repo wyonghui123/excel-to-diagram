@@ -150,6 +150,13 @@
 - 新增 `meta/tests/test_pricing_kernel_contract.py`：采购/分包适配文件内不得出现 `* rate` / `* 0.13` / `tax_rate *` 一类算术字面量；销售/报价保持委托内核（无算术回退）。
 - 现有定价测试全绿（`python d:\filework\test.py --file meta/tests/test_pricing*.py`）。
 
+**落地记录（2026-12-03，采纳 TBD-11「本期不迁」）**：
+- **实现范围**：采购/分包保持 L4 域内策略，**不并入** `PricingDeterminationService`；本期只落守卫与归属冻结（`d6f955a8`）。
+- **算术守卫**：`meta/tests/test_pricing_kernel_contract.py`（3 项绿）——采购/分包文件中「数字常量乘法 / `rate` 族乘法」基线 0，新增即红；`rate / rate_qty` 单价换算允许；并断言销售/报价仍委托内核。
+- **归属冻结**：`test_layering_contract.py::test_pricing_capability_split` 断言内核族（`pricing_service` / `pricing_determination_service` / `configuration_price_service` / `currency_rate_guard_service` / `external_rate_source_stub`）→ L5，域适配与跨单据金额（`sales_*_pricing_service` / `purchase_pricing_service` / `subcontract_pricing_service` / `invoice_pricing_adapter` / `amount_recalc_service` / `amount_trace_service`）→ L4。
+- **baseline 口径**：L5 `^pricing_` 置于 L4 之前首匹配；L4 已删除裸 `pricing` 子串模式，新增 `pricing_*` 内核不会被误吞进商务履约。`test_layering_contract.py` 13 项全绿，`layer_violations` 未增长。
+- **验证**：定价域 220 项中 219 项通过；唯一失败 `test_pricing_service.py::TestErrorHandling::test_unregistered_operator_raises` 为**预存红**——`af447375` 把 `calc_procedure_steps.element_type` 收为枚举 CHECK 后，旧测试仍插入 `no_such_op`，与本次分层改动无关，留待定价 schema 会话修复。
+
 #### FR-003-5 商务履约层（L4）其余可下沉能力（P1/P2）
 
 **现状（2026-12-03 实测）**：L4 商务履约层共 **61,375 行 / 171 文件**，其中约 **10,085 行 / 38 文件（16.4%）** 属于「被多层调用、且不依赖具体单据」的通用能力，却归属 L4。扣除 FR-003 已覆盖的定价 1,479 行后，**其余新增可下沉 ≈ 8,606 行**。
