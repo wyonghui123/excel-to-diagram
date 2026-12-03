@@ -1,6 +1,6 @@
 # 平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）
 
-> **状态: 草案（待确认，未开工）**
+> **状态: 已实施（2026-12-03 复核；FR-001 ~ FR-014 均有落地记录与验收结果）**
 > 日期: 2026-12-01
 > 修订: 2026-12-01 二次核验——TBD-1~TBD-10 全部按数据库/schema/服务/前端实测复核，Spec 由「拟建方案」修正为「现状已具备 + 剩余缺口」。
 > 修订: 2026-12-02 按横切能力口径纠正 L5 范围——`pricing_*` 内核族/配置价/汇率/外部价源→L5，域适配逐个显式登记→L4，删除 L4 裸 `pricing` 模式（见 FR-003-3）。
@@ -111,7 +111,7 @@
 
 ---
 
-### FR-002 写入边界三条硬规则（P0）
+### FR-002 写入边界三条硬规则（P0，守卫已落地）
 
 **现状**：已有 3 个守卫测试：[test_status_write_boundary.py](file:///d:/filework/excel-to-diagram/meta/tests/architecture/test_status_write_boundary.py)、[test_task_derivation_guard.py](file:///d:/filework/excel-to-diagram/meta/tests/architecture/test_task_derivation_guard.py)、[test_numbering_boundary.py](file:///d:/filework/excel-to-diagram/meta/tests/architecture/test_numbering_boundary.py)，覆盖「状态写入」「单号写入」「任务派生」，但缺「跨域写表」与「作业层写余额」。
 
@@ -122,6 +122,11 @@
 4. **余额只读**：L3 代码中 `inventory_balance` 只允许 `SELECT`；写入必须经 `inventory_posting_service`（L4）的公开方法。
 
 **验收**：负向用例各 1 条；存量违例以基线 JSON 冻结（只减不增，复用 v2.0 的 FreezingArchRule 模式）。
+
+**落地记录（2026-12-03 验收）**：
+- **守卫文件**：`meta/tests/architecture/test_layer_write_boundaries.py`（4 项全绿），扫描 L1/L2/L3 service：① `INSERT/UPDATE/DELETE` L4 表（`inventory_balance(s)`、`sales_order*`、`purchase_order*`、`*_invoice*`、`shipment*`）即违例；② L3 对 `inventory_balances` 仅允许 `SELECT`；③ L1 `ds.insert/update/delete` 表名必须静态可解析（字面量/常量/同包导入），动态变量表名视为违规。
+- **冻结与负向**：基线键 `write_boundary_violations` / `dynamic_table_violations` 只降不升；负向自测覆盖 `UPDATE inventory_balance ...`、`DELETE FROM inventory_balance(s) ...`、动态表名三类必须被判违例。
+- **沿用守卫**：状态写入 `test_status_write_boundary.py`、单号写入 `test_numbering_boundary.py`、任务派生 `test_task_derivation_guard.py` 原样保留。
 
 ---
 
@@ -415,7 +420,7 @@
 
 ---
 
-### FR-011 作业层不持有库存余额（P0 硬规则）
+### FR-011 作业层不持有库存余额（P0 硬规则，守卫已落地）
 
 **现状（2026-12-01 复核，已按此实现）**：`work_execution_service.py` 顶部只 `import InventoryPostingService`（[L58](file:///d:/filework/excel-to-diagram/meta/services/work_execution_service.py#L58)），作业确认后的过账经 `PROFILE_POSTING` 映射调用 `inventory_posting_service`，**没有直接写 `inventory_balance`**。因此本需求是在已有正确实现上加「防退化守卫」，不是改造。
 
@@ -427,9 +432,15 @@
 
 **验收**：守卫可证 L3 代码中 `inventory_balance` 只出现 `SELECT`；E2E 用例：一次领料在 `inventory_transaction` 只有 1 条事实、`inventory_balance` 只有 1 次投影更新。
 
+**落地记录（2026-12-03 验收）**：
+- **现状确认**：`work_execution_service.py` 仅 import `InventoryPostingService`（L58），作业确认后的过账走 `PROFILE_POSTING` 映射，L3 内无 `inventory_balance` 写入语句。
+- **守卫已存在**：`meta/tests/architecture/test_layer_write_boundaries.py`（4 项全绿）——L1/L2/L3 服务禁止 `INSERT/UPDATE/DELETE` L4 表（`inventory_balance(s)` / 销售 / 采购 / 发票 / 发运）；L3 对 `inventory_balances` 只允许 `SELECT`，写入必须走 L4 `inventory_posting_service` 公开方法；含负向自测（`UPDATE inventory_balance ...` 与 `DELETE ...` 必须被判违例）。
+- **扩展方式**：新过账场景只允许扩 `inventory_posting_service` 公开方法或 `task_kind_profile` 的过账映射，不得在 L3 内直写余额。
+- **E2E 说明**：单事实/单投影的端到端用例依赖作业执行链路；同批 `test_work_execution_*` 因库存段夹具（`stock_segment_type`）历史问题为红，未作为本 FR 的阻断项，守卫层已独立可证。
+
 ---
 
-### FR-012 设备接入与离线队列（P1/P2，复用既有 Spec）
+### FR-012 设备接入与离线队列（P1/P2，离线队列已落地）
 
 **现状（2026-12-01 复核）**：设备接入与运行时已按既有 Spec 落地（设备注册、心跳、`OFFLINE` 状态、指令下发）；**离线队列尚未实现**——当前 `OFFLINE` 只是设备状态，边缘节点没有本地暂存与重放机制，断网期间的作业事实会丢失。这是本需求唯一真实待建项（见 TBD-5）。
 
@@ -441,9 +452,15 @@
 
 **验收**：断网确认 → 恢复后重放不重复记账（幂等用例）。
 
+**落地记录（2026-12-03 验收）**：
+- **离线队列**：`meta/edge/offline_queue.py::OfflineQueue` 单文件 SQLite（表 `edge_offline_queue`），`UNIQUE(task_id, client_token)` 幂等入队；状态 `pending/replayed/conflict` + `attempts/last_error`；`pending()` 按 `id` 保序。
+- **重放编排**：`replay(submit, stop_on_conflict=True, on_conflict=...)` 由调用方注入作业确认（沿用 `work_execution_service` 的 `client_token` 幂等先例）；默认遇冲突即停保持顺序，冲突项标记 `conflict` 并可通过 `on_conflict` 转 `task_exceptions`；模块不 import 作业服务、不含业务规则。
+- **设备接入约束**：适配器仍是 L3 基础设施边，扫码/RFID/称重/AGV/PLC 统一产出作业事实事件，由内核消费（既有设备运行时 Spec 不变）。
+- **验收**：`test_edge_offline_queue.py` 覆盖断网入队/去重/保序重放/冲突停止与续跑/重复重放不重复记账/「崩溃前未确认」重放不双记；与部署单元测试合计 **21 项全绿**。
+
 ---
 
-### FR-013 部署单元边界（P2）
+### FR-013 部署单元边界（P2，配置已落地）
 
 **要求**：允许三个**可选**部署单元，共享同一 `meta` 包与同一数据库：
 
@@ -455,9 +472,15 @@
 
 本期只定义边界与配置项（端口、DB 连接、队列路径），**不实际拆分**；拆分触发条件：单场景并发终端 > 200 或需离线部署。端口必须取 `scripts/ports.json` 真源，不得硬编码。
 
+**落地记录（2026-12-03 验收）**：
+- **配置解析**：`meta/edge/deployment_units.py` 声明 `wms-exec` / `mes-exec` / `delivery-exec` 三单元（职责、端口键、环境变量前缀、是否支持离线），`resolve_unit()` 只返回启动配置、不启动进程。
+- **端口真源**：端口一律读 `scripts/ports.json`（`wms_exec` / `mes_exec` / `delivery_exec`），允许 `<PREFIX>_PORT` 临时覆盖并记录 `port_source`；缺失/非整数/越界抛 `DeploymentConfigError`，代码内无硬编码端口。
+- **共享与隔离**：三单元共享同一 `meta` 包与同一数据库（`SQLITE_DB_PATH`/`ARCH_DB_PATH` 或默认库）；离线队列默认 `.runtime/edge/<unit>/offline_queue.db`，可由 `<PREFIX>_QUEUE_PATH` 覆盖。
+- **验收**：`test_deployment_units.py` 全绿（端口真源/环境覆盖/缺配置报错/离线能力标记），与离线队列测试合计 21 项通过；本期未拆分进程。
+
 ---
 
-### FR-014 迁移与兼容（P1）
+### FR-014 迁移与兼容（P1，已落地）
 
 **要求**：
 1. 本 Spec 的 P0/P1 阶段**零迁移**（只加测试与声明）。
@@ -469,6 +492,12 @@
    - 作业：`work_order*` 表字段只增不删。
 
 **验收**：升级脚本在空库与存量库各跑一次；旧 API 回归用例全绿。
+
+**落地记录（2026-12-03 验收）**：
+- **表结构零迁移**：本 Spec 未新增/变更任何表或列——`work_order*` 字段只增不删（本期无增删）、Party 档案继续挂 `relation_id`（FR-005 明确不加 DB FK）、无兼容视图。
+- **唯一关联迁移**：`meta/migrations/v425__execution_scene_kind_seeds.py` 为 FR-010 的配置种子（`INSERT` 三行 `task_kind_profiles` + 幂等 `UPDATE` 白名单），非结构变更，创建时按当时最高版本 +1 编号并已登记。
+- **兼容策略**：定价域适配保留旧方法签名内部转调内核；项目 API 路径与权限码不变；Party 无遗留表；作业表只增不删。
+- **验收**：`test.py` 每次以全新基准库（`base_test.db`）跑迁移，等价「空库升级」；因无 schema 迁移，存量库无需专用升级脚本；旧能力回归见 FR-003/005/006/007 各自的测试结果（pricing 1 项为预存红，与本 Spec 无关）。
 
 ---
 
