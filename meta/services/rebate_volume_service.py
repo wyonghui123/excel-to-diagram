@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.datasource import get_data_source
+from meta.core.tenant_sql_guard import tenant_condition
 
 CONTRACT_TABLE = 'rebate_contract'
 ELIGIBILITY_TABLE = 'rebate_eligibility'
@@ -45,6 +47,68 @@ PURCHASE_FACT_BASES = ('invoice_date', 'receipt_date')
 #: 只有 released 合同参与聚合（RB-06）。
 AGGREGATABLE_STATUSES = ('released',)
 SUPPORTED_AMOUNT_BASES = ('net_value', 'list_value', 'quantity', 'weight', 'volume')
+
+#: 合同范围下推（TBD-6 / B1）：把资格条件编译进事实查询的 WHERE。
+#: 只做"超集"过滤，Python 侧 _pick_rule 保留，用于保证结果等价；置 0 可整体关闭。
+FACT_SCOPE_PUSHDOWN_ENV = 'REBATE_FACT_SCOPE_PUSHDOWN'
+FACT_SOURCE_CUSTOMER_INVOICE = 'customer_invoice'
+FACT_SOURCE_RECEIPT = 'receipt'
+FACT_SOURCE_VENDOR_INVOICE = 'vendor_invoice'
+
+_ITEM_JOIN = 'LEFT JOIN {0} sub ON sub.id = l.item_id'.format(ITEM_TABLE)
+
+#: 资格键 → 各事实源的 SQL 表达式。
+#: 键缺失 = 该事实源不携带此列，Python 侧 _fact_value 会返回 None，规则必然不命中。
+_SCOPE_COLUMNS = {
+    FACT_SOURCE_CUSTOMER_INVOICE: {
+        'item_id': 'l.item_id',
+        'item_group_id': 'sub.item_group_id',
+        'category_id': 'sub.item_group_id',
+        'customer_id': 'i.customer_account_id',
+        'customer_account_id': 'i.customer_account_id',
+        'partner_id': 'i.customer_account_id',
+        'currency_id': 'i.currency_id',
+        'org_id': 'COALESCE(i.sales_org_id, i.org_id)',
+        'sales_org_id': 'COALESCE(i.sales_org_id, i.org_id)',
+        'purchase_org_id': 'i.org_id',
+        'inventory_org_id': 'i.org_id',
+    },
+    FACT_SOURCE_RECEIPT: {
+        'item_id': 'l.item_id',
+        'item_group_id': 'sub.item_group_id',
+        'category_id': 'sub.item_group_id',
+        'supplier_id': 'd.from_party_id',
+        'supplier_party_id': 'd.from_party_id',
+        'supplier_account_id': 'd.from_party_id',
+        'partner_id': 'd.from_party_id',
+        'currency_id': 'po.currency_id',
+        'org_id': 'd.org_id',
+        'sales_org_id': 'd.org_id',
+        'purchase_org_id': 'COALESCE(d.purchase_org_id, d.org_id)',
+        'inventory_org_id': 'd.org_id',
+    },
+    FACT_SOURCE_VENDOR_INVOICE: {
+        'item_id': 'l.item_id',
+        'item_group_id': 'sub.item_group_id',
+        'category_id': 'sub.item_group_id',
+        'supplier_id': 'COALESCE(i.supplier_party_id, i.supplier_account_id)',
+        'supplier_party_id': 'COALESCE(i.supplier_party_id, i.supplier_account_id)',
+        'supplier_account_id': 'COALESCE(i.supplier_party_id, i.supplier_account_id)',
+        'partner_id': 'COALESCE(i.supplier_party_id, i.supplier_account_id)',
+        'currency_id': 'i.currency_id',
+        'org_id': 'i.org_id',
+        'sales_org_id': 'i.org_id',
+        'purchase_org_id': 'COALESCE(i.purchase_org_id, i.org_id)',
+        'inventory_org_id': 'i.org_id',
+    },
+}
+
+
+def _pushdown_enabled() -> bool:
+    raw = os.environ.get(FACT_SCOPE_PUSHDOWN_ENV)
+    if raw is None:
+        return True
+    return raw.strip().lower() not in ('0', 'false', 'off', 'no')
 
 
 class RebateVolumeError(ValueError):
@@ -186,9 +250,12 @@ class RebateVolumeService:
         return None
 
     def _rebate_credit_invoice_ids(self) -> set:
-        rows = self.ds.query(
-            'SELECT credit_invoice_id FROM {0} WHERE credit_invoice_id IS NOT NULL'
-            .format(SETTLEMENT_TABLE))
+        scope, scope_params = tenant_condition(SETTLEMENT_TABLE, self.ds)
+        sql = ('SELECT credit_invoice_id FROM {0} WHERE credit_invoice_id IS NOT NULL'
+               .format(SETTLEMENT_TABLE))
+        if scope:
+            sql += ' AND ' + scope
+        rows = self.ds.query(sql, tuple(scope_params))
         return {r.get('credit_invoice_id') for r in rows or []}
 
     def _currency_code(self, currency_id: Any) -> Optional[str]:
@@ -203,23 +270,41 @@ class RebateVolumeService:
         return cache[item_id]
 
     # ------------------------------------------------------------------ 事实源
-    def _customer_invoice_rows(self, period_from: Any,
-                               period_to: Any) -> List[Dict[str, Any]]:
-        rows = self.ds.query(
+    def _customer_invoice_rows(self, period_from: Any, period_to: Any,
+                               fact_scope: Optional[Dict[str, Any]] = None
+                               ) -> List[Dict[str, Any]]:
+        scope, scope_params = tenant_condition(
+            INVOICE_TABLE, self.ds, column_prefix='i.')
+        fact_scope = fact_scope or {}
+        sql = (
             'SELECT l.id AS line_id, l.invoice_id AS fact_id, l.item_id, l.qty,'
             ' l.net_amount, l.unit_price, i.invoice_no AS doc_no,'
             ' i.customer_account_id, i.invoice_date AS fact_date, i.direction,'
             ' i.currency_id, i.exchange_rate, i.sales_org_id, i.org_id'
-            ' FROM {0} l JOIN {1} i ON i.id = l.invoice_id'
-            ' WHERE i.status = ? AND i.invoice_date >= ? AND i.invoice_date <= ?'
-            .format(INVOICE_LINE_TABLE, INVOICE_TABLE),
-            ('posted', str(period_from), str(period_to)))
+            ' FROM {0} l JOIN {1} i ON i.id = l.invoice_id')
+        if fact_scope.get('joins'):
+            sql += ' ' + fact_scope['joins']
+        sql += (' WHERE i.status = ? AND i.invoice_date >= ?'
+                ' AND i.invoice_date <= ?')
+        params: List[Any] = ['posted', str(period_from), str(period_to)]
+        if fact_scope.get('where'):
+            sql += ' AND ' + fact_scope['where']
+            params.extend(fact_scope.get('params') or [])
+        if scope:
+            sql += ' AND ' + scope
+        params.extend(scope_params)
+        rows = self.ds.query(
+            sql.format(INVOICE_LINE_TABLE, INVOICE_TABLE), tuple(params))
         return [dict(r) for r in rows or []]
 
-    def _receipt_rows(self, period_from: Any,
-                      period_to: Any) -> List[Dict[str, Any]]:
+    def _receipt_rows(self, period_from: Any, period_to: Any,
+                      fact_scope: Optional[Dict[str, Any]] = None
+                      ) -> List[Dict[str, Any]]:
         """采购收货事实（accrual 口径）：到货数量 × 采购订单单价。"""
-        rows = self.ds.query(
+        scope, scope_params = tenant_condition(
+            DELIVERY_TABLE, self.ds, column_prefix='d.')
+        fact_scope = fact_scope or {}
+        sql = (
             'SELECT l.id AS line_id, l.delivery_id AS fact_id, l.item_id,'
             ' COALESCE(l.arrived_qty, 0) AS qty,'
             ' COALESCE(l.rejected_qty, 0) AS rejected_qty,'
@@ -230,14 +315,24 @@ class RebateVolumeService:
             ' po.currency_id, po.exchange_rate'
             ' FROM {0} l JOIN {1} d ON d.id = l.delivery_id'
             ' LEFT JOIN {2} pol ON pol.id = l.order_line_id'
-            ' LEFT JOIN {3} po ON po.id = d.order_id'
-            ' WHERE d.status = ?'
-            ' AND d.doc_type IN (?, ?)'
-            ' AND d.planned_date >= ? AND d.planned_date <= ?'
-            .format(DELIVERY_LINE_TABLE, DELIVERY_TABLE,
-                    PO_LINE_TABLE, PO_TABLE),
-            ('posted', PURCHASE_DOC_TYPES[0], PURCHASE_DOC_TYPES[1],
-             str(period_from), str(period_to)))
+            ' LEFT JOIN {3} po ON po.id = d.order_id')
+        if fact_scope.get('joins'):
+            sql += ' ' + fact_scope['joins']
+        sql += (' WHERE d.status = ?'
+                ' AND d.doc_type IN (?, ?)'
+                ' AND d.planned_date >= ? AND d.planned_date <= ?')
+        params: List[Any] = ['posted', PURCHASE_DOC_TYPES[0],
+                             PURCHASE_DOC_TYPES[1],
+                             str(period_from), str(period_to)]
+        if fact_scope.get('where'):
+            sql += ' AND ' + fact_scope['where']
+            params.extend(fact_scope.get('params') or [])
+        if scope:
+            sql += ' AND ' + scope
+        params.extend(scope_params)
+        rows = self.ds.query(
+            sql.format(DELIVERY_LINE_TABLE, DELIVERY_TABLE,
+                       PO_LINE_TABLE, PO_TABLE), tuple(params))
         result = []
         for r in rows or []:
             row = dict(r)
@@ -251,28 +346,153 @@ class RebateVolumeService:
             result.append(row)
         return result
 
-    def _vendor_invoice_rows(self, period_from: Any,
-                             period_to: Any) -> List[Dict[str, Any]]:
+    def _vendor_invoice_rows(self, period_from: Any, period_to: Any,
+                             fact_scope: Optional[Dict[str, Any]] = None
+                             ) -> List[Dict[str, Any]]:
         """供应商发票事实（settlement 口径）；贷项通知单按 direction 冲减。"""
-        rows = self.ds.query(
+        scope, scope_params = tenant_condition(
+            VENDOR_INVOICE_TABLE, self.ds, column_prefix='i.')
+        fact_scope = fact_scope or {}
+        sql = (
             'SELECT l.id AS line_id, l.invoice_id AS fact_id, l.item_id, l.qty,'
             ' l.net_amount, l.unit_price, i.invoice_no AS doc_no,'
             ' i.supplier_account_id, i.supplier_party_id,'
             ' i.invoice_date AS fact_date, i.direction, i.currency_id,'
             ' i.exchange_rate, i.purchase_org_id, i.org_id'
-            ' FROM {0} l JOIN {1} i ON i.id = l.invoice_id'
-            ' WHERE i.status = ? AND i.invoice_date >= ? AND i.invoice_date <= ?'
-            .format(VENDOR_INVOICE_LINE_TABLE, VENDOR_INVOICE_TABLE),
-            ('posted', str(period_from), str(period_to)))
+            ' FROM {0} l JOIN {1} i ON i.id = l.invoice_id')
+        if fact_scope.get('joins'):
+            sql += ' ' + fact_scope['joins']
+        sql += (' WHERE i.status = ? AND i.invoice_date >= ?'
+                ' AND i.invoice_date <= ?')
+        params: List[Any] = ['posted', str(period_from), str(period_to)]
+        if fact_scope.get('where'):
+            sql += ' AND ' + fact_scope['where']
+            params.extend(fact_scope.get('params') or [])
+        if scope:
+            sql += ' AND ' + scope
+        params.extend(scope_params)
+        rows = self.ds.query(
+            sql.format(VENDOR_INVOICE_LINE_TABLE, VENDOR_INVOICE_TABLE),
+            tuple(params))
         return [dict(r) for r in rows or []]
 
-    def _fact_rows(self, contract: Dict[str, Any], period_from: Any,
-                   period_to: Any, date_basis: str) -> List[Dict[str, Any]]:
+    def _fact_source(self, contract: Dict[str, Any], date_basis: str) -> str:
+        """事实源选择：与 _fact_rows 的分支保持一致。"""
         if (contract.get('direction') or 'customer') != 'supplier':
-            return self._customer_invoice_rows(period_from, period_to)
+            return FACT_SOURCE_CUSTOMER_INVOICE
         if date_basis == 'receipt_date':
-            return self._receipt_rows(period_from, period_to)
-        return self._vendor_invoice_rows(period_from, period_to)
+            return FACT_SOURCE_RECEIPT
+        return FACT_SOURCE_VENDOR_INVOICE
+
+    def _scope_rule(self, rule: Dict[str, Any],
+                    columns: Dict[str, str]) -> Tuple[Optional[str], List[Any], bool]:
+        """把单条资格规则编译为 SQL；返回 (片段, 参数, 是否可安全下推)。
+
+        片段为 ``None`` 表示无法保证等价（如匹配值含 NULL），调用方必须放弃下推。
+        ``0=1`` 表示该规则在 SQL 语义下永不命中（与 Python 侧一致）。
+        """
+        if (rule.get('match_level') or 'all') == 'all':
+            return '1=1', [], True
+        values = _json(rule.get('match_values'), None)
+        if values is None:
+            return '1=1', [], True
+        keys = self._key_fields(rule.get('key_schema_id'))
+        if not keys:
+            keys = (['item_id'] if rule.get('match_level') == 'item'
+                    else ['item_group_id'])
+        if isinstance(values, list):
+            values = {keys[0]: values}
+        if not isinstance(values, dict):
+            return '0=1', [], True
+        parts: List[str] = []
+        params: List[Any] = []
+        for key in keys:
+            expected = values.get(key)
+            if expected is None:
+                return '0=1', [], True
+            expr = columns.get(key)
+            if expr is None:
+                # 该事实源不携带此列：Python 侧 _fact_value 返回 None，规则不命中。
+                return '0=1', [], True
+            if isinstance(expected, (list, tuple)):
+                candidate = list(expected)
+                if not candidate or any(v is None for v in candidate):
+                    return None, [], False
+                parts.append('{0} IN ({1})'.format(
+                    expr, ','.join('?' * len(candidate))))
+                params.extend(candidate)
+            else:
+                parts.append('{0} = ?'.format(expr))
+                params.append(expected)
+        return ' AND '.join(parts), params, True
+
+    def build_fact_scope(self, contract: Dict[str, Any], source: str,
+                         includes: Optional[List[Dict[str, Any]]] = None,
+                         excludes: Optional[List[Dict[str, Any]]] = None
+                         ) -> Dict[str, Any]:
+        """将合同资格条件编译为事实查询的 WHERE 片段（宽松超集）。
+
+        返回 ``{where, params, joins, complete}``；``complete=False`` 时调用方
+        不应使用该片段（回退到 Python 过滤）。结果正确性由 Python 侧兜底，
+        该片段只负责在 SQL 层裁剪行数。
+        """
+        unsupported = {'where': None, 'params': [], 'joins': '', 'complete': False}
+        if not _pushdown_enabled():
+            return unsupported
+        columns = _SCOPE_COLUMNS.get(source)
+        if not columns:
+            return unsupported
+        if includes is None or excludes is None:
+            includes, excludes = self._eligibility_rows(contract['id'])
+
+        include_parts: List[str] = []
+        include_params: List[Any] = []
+        for rule in includes or []:
+            fragment, params, ok = self._scope_rule(rule, columns)
+            if not ok:
+                return unsupported
+            if fragment and fragment != '0=1':
+                include_parts.append('({0})'.format(fragment))
+                include_params.extend(params)
+
+        exclude_parts: List[str] = []
+        exclude_params: List[Any] = []
+        for rule in excludes or []:
+            fragment, params, ok = self._scope_rule(rule, columns)
+            if not ok:
+                return unsupported
+            if fragment and fragment != '0=1':
+                exclude_parts.append('({0})'.format(fragment))
+                exclude_params.extend(params)
+
+        where_parts: List[str] = []
+        if includes:
+            # 有 include 规则但全部不命中 → 无任何事实可通过。
+            where_parts.append(
+                '({0})'.format(' OR '.join(include_parts))
+                if include_parts else '0=1')
+        if exclude_parts:
+            where_parts.append('NOT ({0})'.format(' OR '.join(exclude_parts)))
+        if not where_parts:
+            return {'where': None, 'params': [], 'joins': '',
+                    'complete': True}
+
+        where = ' AND '.join(where_parts)
+        joins = _ITEM_JOIN if 'sub.' in where else ''
+        return {'where': where,
+                'params': include_params + exclude_params,
+                'joins': joins,
+                'complete': True}
+
+    def _fact_rows(self, contract: Dict[str, Any], period_from: Any,
+                   period_to: Any, date_basis: str,
+                   fact_scope: Optional[Dict[str, Any]] = None
+                   ) -> List[Dict[str, Any]]:
+        if (contract.get('direction') or 'customer') != 'supplier':
+            return self._customer_invoice_rows(period_from, period_to, fact_scope)
+        if date_basis == 'receipt_date':
+            return self._receipt_rows(period_from, period_to, fact_scope)
+        return self._vendor_invoice_rows(period_from, period_to, fact_scope)
 
     # ------------------------------------------------------------------ 聚合
     def aggregate(self, contract_id: Any, period_from: Any, period_to: Any,
@@ -309,7 +529,12 @@ class RebateVolumeService:
         item_cache: Dict[Any, Optional[Dict[str, Any]]] = {}
         currency_cache: Dict[Any, Optional[str]] = {}
 
-        rows = self._fact_rows(contract, period_from, period_to, date_basis)
+        fact_scope = self.build_fact_scope(
+            contract, self._fact_source(contract, date_basis),
+            includes, excludes)
+        rows = self._fact_rows(
+            contract, period_from, period_to, date_basis,
+            fact_scope if fact_scope.get('complete') else None)
 
         total_value = Decimal('0')
         total_qty = Decimal('0')

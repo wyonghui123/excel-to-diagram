@@ -1,11 +1,15 @@
 # -*- coding: utf-8 -*-
 """返利业务量聚合 / 快照冻结测试（W2：RB-09 ~ RB-12）。"""
+import json
+import os
 import sqlite3
 from decimal import Decimal
 
 import pytest
 
 from meta.services.rebate_volume_service import (
+    FACT_SCOPE_PUSHDOWN_ENV,
+    FACT_SOURCE_CUSTOMER_INVOICE,
     RebateVolumeError,
     RebateVolumeService,
 )
@@ -541,3 +545,166 @@ def test_ensure_snapshot_requires_existing(ds, service):
     with pytest.raises(RebateVolumeError) as exc:
         service.ensure_snapshot(999999)
     assert exc.value.code == 'SNAPSHOT_NOT_FOUND'
+
+
+# ------------------------------------------- 合同范围下推（TBD-6 / B1）
+def _key_schema(ds, code, fields):
+    return ds.insert('key_schemas', {
+        'code': code,
+        'name': code,
+        'key_fields': json.dumps(fields),
+    })
+
+
+def _aggregate_with_pushdown(service, contract_id, period_from, period_to,
+                             enabled, **kwargs):
+    previous = os.environ.get(FACT_SCOPE_PUSHDOWN_ENV)
+    os.environ[FACT_SCOPE_PUSHDOWN_ENV] = '1' if enabled else '0'
+    try:
+        return service.aggregate(contract_id, period_from, period_to, **kwargs)
+    finally:
+        if previous is None:
+            os.environ.pop(FACT_SCOPE_PUSHDOWN_ENV, None)
+        else:
+            os.environ[FACT_SCOPE_PUSHDOWN_ENV] = previous
+
+
+def _assert_equivalent(service, contract_id, period_from='2026-01-01',
+                       period_to='2026-01-31', **kwargs):
+    """oracle：下推开关两态必须给出完全一致的结果。"""
+    pushed = _aggregate_with_pushdown(
+        service, contract_id, period_from, period_to, True, **kwargs)
+    plain = _aggregate_with_pushdown(
+        service, contract_id, period_from, period_to, False, **kwargs)
+    assert pushed['fact_count'] == plain['fact_count']
+    assert _d(pushed['total_value']) == _d(plain['total_value'])
+    assert _d(pushed['total_qty']) == _d(plain['total_qty'])
+    assert pushed['details'] == plain['details']
+    return pushed
+
+
+def test_scope_pushdown_include_item_matches_python(ds, service):
+    contract_id = _seed_contract(ds)
+    _eligibility(ds, contract_id, match_level='item',
+                 match_values='{"item_id": [1, 2]}')
+    for item_id in (1, 2, 3):
+        _seed_item(ds, item_id, group_id=7)
+    inv = _invoice(ds, 'INV-1', '2026-01-10')
+    for item_id in (1, 2, 3):
+        _line(ds, inv, item_id, 1, 100)
+
+    result = _assert_equivalent(service, contract_id)
+
+    assert result['fact_count'] == 2
+
+
+def test_scope_pushdown_item_group_uses_item_join(ds, service):
+    contract_id = _seed_contract(ds)
+    _eligibility(ds, contract_id, match_level='category',
+                 match_values='{"item_group_id": [7]}')
+    _seed_item(ds, 1, group_id=7)
+    _seed_item(ds, 2, group_id=8)
+    inv = _invoice(ds, 'INV-1', '2026-01-10')
+    _line(ds, inv, 1, 1, 100)
+    _line(ds, inv, 2, 1, 200)
+
+    scope = service.build_fact_scope(
+        service.get_contract(contract_id), FACT_SOURCE_CUSTOMER_INVOICE)
+    assert scope['complete'] is True
+    assert scope['joins'] == 'LEFT JOIN items sub ON sub.id = l.item_id'
+    assert 'sub.item_group_id' in scope['where']
+
+    result = _assert_equivalent(service, contract_id)
+
+    assert result['fact_count'] == 1
+
+
+def test_scope_pushdown_exclude_matches_python(ds, service):
+    contract_id = _seed_contract(ds)
+    _eligibility(ds, contract_id, seq=1)
+    _eligibility(ds, contract_id, seq=2, include_exclude='exclude',
+                 match_level='item', match_values='{"item_id": 1}')
+    _seed_item(ds, 1)
+    _seed_item(ds, 2)
+    inv = _invoice(ds, 'INV-1', '2026-01-10')
+    _line(ds, inv, 1, 1, 100)
+    _line(ds, inv, 2, 1, 400)
+
+    result = _assert_equivalent(service, contract_id)
+
+    assert result['fact_count'] == 1
+    assert _d(result['total_value']) == Decimal('400')
+
+
+def test_scope_pushdown_receipt_matches_python(ds, service):
+    contract_id = _seed_purchase_contract(ds)
+    key_id = _key_schema(ds, 'SUP', ['supplier_party_id'])
+    _eligibility(ds, contract_id, match_level='category',
+                 key_schema_id=key_id,
+                 match_values='{"supplier_party_id": [2001]}')
+    _seed_item(ds, 1)
+    order_id = _purchase_order(ds)
+    order_line = _purchase_order_line(ds, order_id, 1, 10, qty=1)
+    delivery = _delivery(ds, 'GR-1', '2026-01-10', order_id)
+    _delivery_line(ds, delivery, 1, 1, order_line)
+
+    result = _assert_equivalent(service, contract_id, use_accrual_basis=True)
+
+    assert result['fact_count'] == 1
+
+
+def test_scope_pushdown_vendor_invoice_matches_python(ds, service):
+    contract_id = _seed_purchase_contract(ds)
+    key_id = _key_schema(ds, 'SUP', ['supplier_party_id'])
+    _eligibility(ds, contract_id, seq=1, match_level='category',
+                 key_schema_id=key_id,
+                 match_values='{"supplier_party_id": [2001]}')
+    _eligibility(ds, contract_id, seq=2, include_exclude='exclude',
+                 match_level='item', match_values='{"item_id": 2}')
+    _seed_item(ds, 1)
+    _seed_item(ds, 2)
+    inv = _vendor_invoice(ds, 'VI-1', '2026-02-05')
+    _vendor_line(ds, inv, 1, 1, 100)
+    _vendor_line(ds, inv, 2, 1, 200)
+
+    result = _assert_equivalent(
+        service, contract_id, period_to='2026-02-28')
+
+    assert result['fact_count'] == 1
+
+
+def test_build_fact_scope_disabled_returns_incomplete(ds, service):
+    contract_id = _seed_contract(ds)
+    _eligibility(ds, contract_id, match_level='item',
+                 match_values='{"item_id": [1]}')
+    contract = service.get_contract(contract_id)
+
+    previous = os.environ.get(FACT_SCOPE_PUSHDOWN_ENV)
+    os.environ[FACT_SCOPE_PUSHDOWN_ENV] = '0'
+    try:
+        scope = service.build_fact_scope(
+            contract, FACT_SOURCE_CUSTOMER_INVOICE)
+    finally:
+        if previous is None:
+            os.environ.pop(FACT_SCOPE_PUSHDOWN_ENV, None)
+        else:
+            os.environ[FACT_SCOPE_PUSHDOWN_ENV] = previous
+
+    assert scope['complete'] is False
+    assert scope['where'] is None
+
+
+def test_scope_pushdown_null_value_falls_back(ds, service):
+    contract_id = _seed_contract(ds)
+    _eligibility(ds, contract_id, match_level='item',
+                 match_values='{"item_id": [1, null]}')
+    _seed_item(ds, 1)
+    inv = _invoice(ds, 'INV-1', '2026-01-10')
+    _line(ds, inv, 1, 1, 100)
+
+    scope = service.build_fact_scope(
+        service.get_contract(contract_id), FACT_SOURCE_CUSTOMER_INVOICE)
+    assert scope['complete'] is False
+
+    result = _assert_equivalent(service, contract_id)
+    assert result['fact_count'] == 1
