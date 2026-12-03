@@ -6,7 +6,7 @@
 
 ## （根目录） (336)
 
-- [战略合同层 Spec（Strategic Contract Layer）](spec-strategic-contract-2026-12-03.md) · 959 行 · 2026-12-03
+- [战略合同层 Spec（Strategic Contract Layer）](spec-strategic-contract-2026-12-03.md) · 978 行 · 2026-12-03
 - [电子签署前端 UI 需求（P1）](spec-signature-ui-2026-12-03.md) · 338 行 · 2026-12-03
 - [设计稿：财务模块边界与过账架构 — 元数据驱动 + 单一事实架构](spec-project-g15-finance-boundary-2026-11-04.md) — 设计稿（仅研究 · 594 行 · 2026-12-03
 - [平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）](spec-platform-layering-execution-kernel-2026-12-01.md) · 692 行 · 2026-12-03

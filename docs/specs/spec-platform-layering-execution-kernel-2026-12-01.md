@@ -162,16 +162,16 @@
 |---|---|---|---|---|
 | L5 横切 | 金额内核 | `amount_trace_service` / `amount_recalc_service` / `sales_order_amount_service` / `vendor_invoice_amount_service` / `sales_order_header_discount_service(_apply)` / `sales_quotation_amount_service` | 1,835 / 7 | P1 |
 | L5 横切 | 定价/取价 | 见 FR-003（`purchase_pricing_service` / `sales_order_pricing_service` / `sales_quotation_pricing_service` / `subcontract_pricing_service` / `invoice_pricing_adapter` / `purchase_contract_price_action`） | 1,479 / 6 | P1（已立项） |
-| L5 横切 | 财务暂估/开票计划/待开票台账 | `grir_accrual_*` / `billing_plan_*` / `supplier_uninvoiced_*` | 1,860 / 6 | P2 |
-| L5/L1 | 付款条件推算 | `payment_term_schedule_service` / `payment_term_guard_service` / `payment_term_guard_interceptor` | 271 / 3 | P2 |
-| L1 业务平台 | 编排骨架（路由/模板/承诺策略） | `fulfillment_routing_service` / `fulfillment_templates` / `fulfillment_action_registrations` / `commitment_service` / `commitment_policies` / `commitment_handlers` | 828 / 6 | P1 |
-| L1 业务平台 | 逆向原语注册表 | `reversal_primitives`（12-02 为压 core 行数移出 core，正确归属是业务平台而非 L4） | 598 / 1 | P2 |
+| L5 横切 | 财务暂估/开票计划/待开票台账 | 已落 L5：`grir_accrual_*`（580 / 2）；待解：`billing_plan_*` / `supplier_uninvoiced_*`（1,280 / 4，分别依赖 `sales_order_guard` / `vendor_invoice_match`） | 1,860 / 6 | P2 |
+| L5/L1 | 付款条件推算 | 已落：`payment_term_schedule_service` / `payment_term_guard_service` / `payment_term_guard_interceptor` | 271 / 3（已落） | — |
+| L1 业务平台 | 编排骨架（路由/模板/承诺策略） | 已落 L1：`fulfillment_routing_service` / `fulfillment_templates` / `commitment_policies`（291 / 3）；`fulfillment_action_registrations` / `commitment_service` / `commitment_handlers` 经组合根 hook/事件注册解耦后留 L4 | 828 / 6 | P1 |
+| L1 业务平台 | 逆向原语注册表 | `reversal_primitives`：已由 `meta/core/hook_registry.py` 的 `reversal.primitives` 端口解耦（core 无静态 import），按域原语实现留 L4 | 598 / 1 | 已解耦 |
 | L1 业务平台 | 规则下发 | 已归属 L1：`sales_config_guard_service` + `sales_config_guard_interceptor`；`config_rule_guard_service` 原已在 L0、`project_task_guard` 原已在 L1 | 426 / 2（已落） | — |
 | L2 主数据 | 物料结构守卫（已正确归属） | `item_structure_guard_service` 核验已在 L2，不在 L4 待下沉范围 | 668 / 1（不计入） | — |
 | L2 主数据 | 序列号追踪 | 已归属 L2：`serial_tracking_guard_interceptor` | 66 / 1（已落） | — |
 | L0 技术平台 | 单据取号 | 已归属 L0：`inventory_document_sequence`（错误类改引 `meta.core.inventory_errors`，解除对 `inventory_guard_service` 的依赖） | 52 / 1（已落） | — |
 | L0 技术平台 | 导入能力 | `supplier_sourcing_import_service`（复用既有 `import_export`） | 252 / 1 | P2 |
-| L0 技术平台 | Action 声明式注册 | `bo_action_registrations` / `fulfillment_action_registrations` | 1,175 / 2 | P1 |
+| L0 技术平台 | Action 声明式注册 | `bo_action_registrations` / `fulfillment_action_registrations`：已改由 `meta/api/wiring.py` 组合根装配（core/L3 无静态 import），注册内容为域 handler，留 L4 | 1,175 / 2 | 已解耦 |
 | **合计（初盘）** | | | **10,085 / 38（16.4%）**；扣除已在正确层的 1,338 行（`config_rule_guard_service` 370 / `project_task_guard` 300 / `item_structure_guard_service` 668），**L4 内真实可下沉 8,747 行** | |
 
 **必须保留在 L4（域不变量，不得随校验框架一起搬走）**：
@@ -195,7 +195,7 @@
 3. **最后收敛实现**：采购/分包并入 `PricingDeterminationService`，补算术字面量负向用例（与 FR-003 验收复用）。
 4. **守卫别搬只收**：38 个 interceptor 用 L0 声明式配置替代，不逐个迁移。
 
-**风险**：L5 不得依赖 L4、L0 不得依赖 L4。当前两条真实倒挂（`amount_*` → L4 单据；`reversal_primitives` 曾被外移以压 core 行数）必须先解，否则「下沉」只是把违规换个位置。
+**风险**：L5 不得依赖 L4、L0 不得依赖 L4。`reversal_primitives` 与两个 action 注册表已由 hook 端口 + 组合根解耦；当前唯一真实倒挂是 `amount_*` → L4 单据服务，必须先抽取数端口再上提，否则「下沉」只是把违规换个位置。
 
 **验收**：
 - `layering_baseline.json` 中上述模块归属目标层，且 `layer_violations` 只减不增；
@@ -209,7 +209,7 @@
   - 第二批 3 文件 / 487 行：`sales_config_guard_service`+`sales_config_guard_interceptor`→L1（426）、`grir_accrual_actions`→L5（61）。
   - 第三批 1 文件 / 52 行：`inventory_document_sequence`→L0（错误类改引 `meta.core.inventory_errors`，不再 import `inventory_guard_service`）。
 - **实现要点**：L4 的 `^fulfillment_` / `^commitment_` / `^sales_` 改为负向前瞻排除已迁移模块（`^fulfillment_(?!routing_service$|templates$)`、`^commitment_(?!policies$)`、`^sales_(?!config_guard_service$|config_guard_interceptor$)`）；`^payment_term` 整体从 L4 移入 L5；`serial_tracking_guard_interceptor` 从 L4 显式项移入 L2；L4 的 `^inventory_` 改为 `^inventory_(?!document_sequence$)`。`python d:\filework\test.py --file meta/tests/test_layering_contract.py` 13 项全绿，`layer_violations` 计数未增长。
-- **剩余 7,061 行 = 定价 1,479（FR-003 已立项）+ 待解倒挂 5,582**。待解明细：金额内核 1,835（L5→L4：`amount_*` 直连单据服务，且 `test_pricing_capability_split` 显式冻结为 L4）；财务 1,341（`billing_plan_*` 依赖 `sales_order_guard`、`supplier_uninvoiced_*` 依赖 `vendor_invoice_match`）；编排 537（`fulfillment_action_registrations` 依赖 `shipment_service`、`commitment_service`/`_handlers` 依赖 `inventory_reservation`）；`reversal_primitives` 598（依赖 10+ L4 单据）；`bo_action_registrations` 695（直连多域 handler）；`supplier_sourcing_import_service` 252（依赖 `supplier_negotiation`）。
+- **剩余 7,061 行 = 定价 1,479（FR-003 已立项）+ 待解 5,582**。其中 2,310 行经 P6 hook 端口解耦后**确认留 L4、不再下沉**：`bo_action_registrations` 695、`reversal_primitives` 598、`commitment_service`/`_handlers` 537、`fulfillment_action_registrations` 480——core 与 L3 已无静态 import，改由 `meta/core/hook_registry.py` + `meta/api/wiring.py` 组合根装配，注册表内容本身是域 handler，按「机制下沉、域规则留层」判据不动。真正待解：金额内核 1,835（`amount_*` 直连 L4 单据服务，须先抽取数端口，且 `test_pricing_capability_split` 显式冻结为 L4）、财务 1,341（`billing_plan_*` 依赖 `sales_order_guard`、`supplier_uninvoiced_*` 依赖 `vendor_invoice_match`）、`supplier_sourcing_import_service` 252（依赖 `supplier_negotiation`，倾向留 L4）。
 
 ---
 
