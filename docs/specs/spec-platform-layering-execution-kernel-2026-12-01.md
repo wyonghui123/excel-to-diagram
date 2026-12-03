@@ -223,6 +223,30 @@
 - **实现要点**：L4 的 `^fulfillment_` / `^commitment_` / `^sales_` 改为负向前瞻排除已迁移模块（`^fulfillment_(?!routing_service$|templates$)`、`^commitment_(?!policies$)`、`^sales_(?!config_guard_service$|config_guard_interceptor$)`）；`^payment_term` 整体从 L4 移入 L5；`serial_tracking_guard_interceptor` 从 L4 显式项移入 L2；L4 的 `^inventory_` 改为 `^inventory_(?!document_sequence$)`。`python d:\filework\test.py --file meta/tests/test_layering_contract.py` 13 项全绿，`layer_violations` 计数未增长。
 - **剩余 7,061 行 = 定价 1,479（FR-003 已立项）+ 确认留层 5,582**。其中 2,310 行注册表类经 P6 hook 端口解耦后**确认留 L4、不再下沉**：`bo_action_registrations` 695、`reversal_primitives` 598、`commitment_service`/`_handlers` 537、`fulfillment_action_registrations` 480——core 与 L3 已无静态 import，改由 `meta/core/hook_registry.py` + `meta/api/wiring.py` 组合根装配；金额内核 1,835 按 FR-003-3 与冻结测试留 L4（`amount_recalc`/`amount_trace` 是 L4 编排，其余读写各单据行表）；财务 1,341（`billing_plan_*` 依赖 `sales_order_guard`、`supplier_uninvoiced_*` 依赖 `vendor_invoice_match`）与采购导入 252（依赖 `supplier_negotiation`）均为域规则/域实现，判据「机制下沉、域规则留层」→ 留 L4。**结论：L4 可安全下沉的机制已收敛完毕（12 文件 / 1,686 行），其余待 FR-003 定价立项推进。**
 
+**复核记录（2026-12-03，L3/L4 第二轮下沉盘点）**：
+
+按 `layering_baseline.json` 的首匹配顺序（L5→L4→L3→L1→L2→L0）重新实测，结论为**无需改动任何归属**，`layer_violations` 计数不变，`python d:\filework\test.py --file meta/tests/test_layering_contract.py` 14 项全绿。
+
+**L3 作业执行层（24 个顶层文件 / 12,830 行）：无可整体下沉的干净域模块。**
+
+| 分类 | 文件 / 行数 | 结论 |
+|---|---|---|
+| 作业执行本体 | `work_execution_service` 2,926、`work_order_service` 2,733、`production_reporting_service` 1,438、`asset_lifecycle_service` 1,034、`task_stage` 485、`task_participation` 423、`labor_service` 378、`work_order_closure_service` 356、`equipment_downtime_service` 312、`equipment_case_executor` 274、`equipment_group_runtime_service` 274、`task_group_service` 264、`asset_lifecycle_actions` 256、`asset_task_service` 211、`related_tasks_service` 202、`work_order_execution_service` 181、`task_dependency_service` 151、`equipment_status_service` 138、`equipment_downtime_actions` 99、`asset_card_handlers` 57（合计 22 文件 / 12,706 行） | 留 L3：任务内核、工单、报工、设备运行时、工时与分组成员是作业执行唯一事实源 |
+| 机制级候选 | `equipment_guard_interceptor` 62、`work_order_dims` 42 | 不构成层级下沉，见下 |
+
+- **`equipment_guard_interceptor`（62）**：纯注册/委托样板，基类已在 `meta/core`，按 §「守卫文件拆分」归入 **L0 声明式配置改造（机制整合）**，不单独改归属。
+- **`work_order_dims`（42）**：与 L4 `transport_dims` 同构的组织维度解析机制，因需读域表做链式只读解析，不宜上移 L1；随维度解析机制统一收敛，不单独下沉。
+- **`asset_lifecycle_service`（1,034）+ `asset_lifecycle_actions`（256）**：职责为设备建卡/生命周期投影/安装记录/财务资产映射，静态依赖仅 L0（`control_parameter_service`、`event_outbox`、`number_sequence_engine`、`asset_errors`），技术上可归 L2；但安装/投运/资本化/退役属业务事实，且 baseline 已将 `^equipment_` / `^asset_lifecycle_` 冻结在 L3，整体下沉会与资产 P0 规范冲突。**仅列为 P2「拆分」选项**（设备主数据进 L2、生命周期事实留 L3），本期不做。
+- 其余文件（`device_event_ingest_service` 364、`device_signal_mapping_service` 170、`equipment_status_service` 138、`equipment_guard_interceptor` 以外的设备族）均写入 `equipment` / 设备事件域表，属 L3 运行时，不满足「多域共用 + 无具体单据依赖」判据。
+
+**L4 商务履约层：无新增干净整体下沉项（模块计数与首轮一致）。**
+
+- FR-003-5 已完成的 12 文件 / 1,686 行逻辑归属仍然成立；本轮新增的 `allocation_*`、`consignment_*`、`customer_consignment_*`、`delivery_*`、`demand_entry_*`、`requisition_*`、`sourcing_*`、`wave_*`、`transport_*`、`stock_*` 等均为域实现（唯一写入口或单据级规则），留 L4。
+- 逐个核对后的留层理由：`internal_trade_policy`（206）= ISO 内部购销策略纯函数，属商务规则而非 L1 平台规则或 L5 横切；`supplier_sourcing_import_service`（293）依赖 L4 `supplier_negotiation_service`，泛化前不能上移 L0；`inventory_aging_service`（433）、`stock_availability_service`（337）、`demand_trace_service`（454）读取 L4 库存/需求事实，按「L5 不得依赖 L4」规则留 L4；`transport_dims`（180）与 L3 `work_order_dims` 同属维度解析机制，随机制收敛处理。
+- **interceptor 口径更新**：由首轮 38 个 / 5,397 行增至 **42 个 / 7,505 行**（新增 `sourcing_guard_interceptor` 434、`consignment_guard_interceptor` 327、`demand_entry_guard_interceptor` 214、`internal_iso_guard_interceptor` 108 等）；新增者含域规则，不能按样板统一下沉。纯样板仍集中在 <100 行的小型 interceptor（`batch_selection_policy` 61、`equipment` 62、`process_instruction` 62、`work_definition_sequence` 67、`batch` 71、`party_account` 73、`customer_sales_org` 76、`tax` 78、`party_relation` 79、`config_rule` 79），统一归 **L0 声明式配置改造**，不做逐个层级迁移。
+
+**结论**：L4 维持「可安全下沉的机制已收敛完毕」；L3 无整体下沉项，仅保留两个后续选项——①纯样板 interceptor 收敛为 L0 声明式配置；②按 P2 拆分 `asset_lifecycle`（主数据 vs 生命周期事实）。两者均不改 baseline 归属，故本轮无代码/配置改动。
+
 ---
 
 ### FR-004 项目与任务体系合并到 L1「任务/项目轴」（P1）
