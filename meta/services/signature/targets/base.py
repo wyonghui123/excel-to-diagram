@@ -24,3 +24,17 @@ class SignatureTarget:
     def on_cancelled(self, ds, bo_id: int, request: Dict[str, Any], *,
                      tenant_id: int) -> None:
         raise NotImplementedError
+
+    # 以下为逆向终态钩子：默认空实现。D-ES-08 要求不写 BO 主表业务状态，
+    # 域侧如需清缓存/关待办/发通知，可覆盖；回写失败不得影响已落库事件。
+    def on_declined(self, ds, bo_id: int, request: Dict[str, Any], *,
+                    tenant_id: int) -> None:
+        return None
+
+    def on_expired(self, ds, bo_id: int, request: Dict[str, Any], *,
+                   tenant_id: int) -> None:
+        return None
+
+    def on_failed(self, ds, bo_id: int, request: Dict[str, Any], *,
+                  tenant_id: int) -> None:
+        return None

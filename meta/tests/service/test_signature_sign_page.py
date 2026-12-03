@@ -367,3 +367,153 @@ def test_hosted_capability_without_resolver_falls_back(ds, monkeypatch):
     view = service.get_sign_task(ds, link['token'])
     assert view['mode'] == 'embedded'
     assert view['sign_url'] is None
+
+
+# ---------------------------------------------------------------- 提交哈希冻结
+
+ATTACHMENT_DDL = (
+    'CREATE TABLE IF NOT EXISTS attachments ('
+    'id INTEGER PRIMARY KEY, tenant_id INTEGER, '
+    'original_file_name TEXT, sha256 TEXT)'
+)
+
+
+def _drafted(ds, *, source_attachment_id=9001, sha256_before='b' * 64):
+    existing = ds.find(service.TABLE_PROVIDER,
+                       {'tenant_id': 1, 'code': 'esign_cn'}, limit=1)
+    provider_id = existing[0]['id'] if existing else _seed_provider(ds)
+    return service.create_draft(
+        ds,
+        {
+            'scene': 'purchase_contract',
+            'business_object_type': 'purchase_contract',
+            'business_object_id': 1001,
+            'subject': '测试采购合同签署',
+            'auth_level_required': 'face',
+            'provider_id': provider_id,
+            'requested_by': 'tester',
+        },
+        [{
+            'role': 'signer',
+            'party_type': 'supplier_contact',
+            'display_name': '供应商甲',
+            'email': 'a@example.com',
+            'auth_level': 'face',
+            'order_no': 1,
+        }],
+        [{
+            'source_attachment_id': source_attachment_id,
+            'file_name': 'contract.pdf',
+            'mime_type': 'application/pdf',
+            'sha256_before': sha256_before,
+        }],
+        tenant_id=1)
+
+
+def _attach(ds, attachment_id=9001, *, tenant_id=1, sha256='a' * 64):
+    ds.execute(ATTACHMENT_DDL)
+    ds.insert(service.TABLE_ATTACHMENT, {
+        'id': attachment_id,
+        'tenant_id': tenant_id,
+        'original_file_name': 'contract.pdf',
+        'sha256': sha256,
+    })
+    ds.commit()
+
+
+def _document(ds, request_id):
+    return ds.find(service.TABLE_DOCUMENT, {'request_id': request_id})[0]
+
+
+def test_submit_freezes_attachment_hash(ds):
+    """D-ES-03：声明哈希与附件一致时提交通过，指纹以附件为准。"""
+    created = _drafted(ds, sha256_before='a' * 64)
+    _attach(ds, sha256='a' * 64)
+    service.submit_request(ds, created['request']['id'], tenant_id=1)
+    assert _document(ds, created['request']['id'])['sha256_before'] == 'a' * 64
+
+
+def test_submit_backfills_hash_from_attachment(ds):
+    """D-ES-03：调用方未声明哈希时，以 attachments.sha256 回写冻结值。"""
+    created = _drafted(ds, sha256_before=None)
+    _attach(ds, sha256='a' * 64)
+    service.submit_request(ds, created['request']['id'], tenant_id=1)
+    assert _document(ds, created['request']['id'])['sha256_before'] == 'a' * 64
+
+
+def test_submit_rejects_hash_mismatch(ds):
+    created = _drafted(ds, sha256_before='b' * 64)
+    _attach(ds, sha256='a' * 64)
+    with pytest.raises(service.SignatureError) as exc:
+        service.submit_request(ds, created['request']['id'], tenant_id=1)
+    assert exc.value.status == 409
+    assert ds.find_by_id(service.TABLE_REQUEST,
+                         created['request']['id'])['status'] == 'draft'
+
+
+def test_submit_rejects_missing_or_cross_tenant_attachment(ds):
+    created = _drafted(ds)
+    _attach(ds, attachment_id=9002)
+    with pytest.raises(service.SignatureError) as exc:
+        service.submit_request(ds, created['request']['id'], tenant_id=1)
+    assert exc.value.status == 409
+
+    created = _drafted(ds)
+    _attach(ds, attachment_id=9001, tenant_id=2)
+    with pytest.raises(service.SignatureError) as exc:
+        service.submit_request(ds, created['request']['id'], tenant_id=1)
+    assert exc.value.status == 409
+
+
+# ---------------------------------------------------------------- 失败收敛与钩子
+
+def test_fail_request_cascades_skip(ds):
+    """request.failed 是唯一落点：请求 failed、剩余任务级联跳过、重放不回退。"""
+    submitted = _submitted_pair(ds)
+    request_id = submitted['request']['id']
+
+    detail = service.fail_request(ds, request_id, tenant_id=1, reason='provider down')
+    assert detail['request']['status'] == 'failed'
+    assert all(task['status'] == 'skipped' for task in detail['tasks'])
+
+    events = service.list_events(ds, request_id, tenant_id=1)
+    assert any(e['event_type'] == 'request.failed' for e in events)
+
+    with pytest.raises(service.SignatureError) as exc:
+        service.fail_request(ds, request_id, tenant_id=1)
+    assert exc.value.status == 409
+    assert exc.value.code == 'SIGNATURE_CONFLICT'
+
+    assert service.rebuild_status(
+        ds, request_id, tenant_id=1)['status'] == 'failed'
+
+
+def _capture_hooks(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        service, '_notify_target',
+        lambda ds_, request, hook, tenant_id: calls.append(hook))
+    return calls
+
+
+def test_decline_notifies_target_hook(ds, monkeypatch):
+    calls = _capture_hooks(monkeypatch)
+    link = _submitted(ds)['sign_links'][0]
+    service.submit_sign_action(ds, link['token'], 'decline', reason='条款不符')
+    assert calls == ['on_declined']
+
+
+def test_fail_notifies_target_hook(ds, monkeypatch):
+    calls = _capture_hooks(monkeypatch)
+    submitted = _submitted_pair(ds)
+    service.fail_request(ds, submitted['request']['id'], tenant_id=1)
+    assert calls == ['on_failed']
+
+
+def test_expire_notifies_target_hook(ds, monkeypatch):
+    calls = _capture_hooks(monkeypatch)
+    submitted = _submitted_pair(ds)
+    ds.update(service.TABLE_REQUEST, submitted['request']['id'],
+              {'expires_at': '2000-01-01 00:00:00'})
+    service.expire_due_requests(ds, tenant_id=1)
+    assert calls == ['on_expired']

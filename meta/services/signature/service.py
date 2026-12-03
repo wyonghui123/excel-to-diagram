@@ -32,6 +32,7 @@ TABLE_REQUEST = MetadataResolver.table_name('signature_request', 'signature_requ
 TABLE_PARTICIPANT = MetadataResolver.table_name('signature_participant', 'signature_participants')
 TABLE_TASK = MetadataResolver.table_name('signature_task', 'signature_tasks')
 TABLE_DOCUMENT = MetadataResolver.table_name('signature_document', 'signature_documents')
+TABLE_ATTACHMENT = MetadataResolver.table_name('attachment', 'attachments')
 TABLE_EVENT = MetadataResolver.table_name('signature_event', 'signature_events')
 TABLE_EVIDENCE = MetadataResolver.table_name('signature_evidence_bundle', 'signature_evidence_bundles')
 
@@ -649,6 +650,38 @@ def _normalize_document(raw: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _freeze_document_hashes(ds, documents, tenant_id) -> None:
+    """D-ES-03：提交时以 ``attachments.sha256`` 为唯一真源冻结文件指纹。
+
+    ``sha256_before`` 不接受调用方自证：附件缺失/跨租户/与声明值不一致
+    一律拒绝，一致时以附件指纹回写。
+    """
+    if not ds.table_exists(TABLE_ATTACHMENT):
+        return
+    from meta.core.tenant_sql_guard import has_tenant_column
+
+    scoped = has_tenant_column(ds, TABLE_ATTACHMENT)
+    for doc in documents:
+        attachment = ds.find_by_id(TABLE_ATTACHMENT,
+                                   doc['source_attachment_id'])
+        if not attachment:
+            raise Conflict('签署文件附件不存在: %s'
+                           % doc['source_attachment_id'])
+        if scoped and attachment.get('tenant_id') != tenant_id:
+            raise Conflict('签署文件附件不属于当前租户: %s'
+                           % doc['source_attachment_id'])
+        actual = attachment.get('sha256')
+        if not actual:
+            raise Conflict('附件缺少内容指纹，无法冻结签署文件: %s'
+                           % doc['source_attachment_id'])
+        declared = doc.get('sha256_before')
+        if declared and declared != actual:
+            raise Conflict('签署文件哈希与附件内容不一致: %s'
+                           % doc.get('file_name'))
+        if declared != actual:
+            ds.update(TABLE_DOCUMENT, doc['id'], {'sha256_before': actual})
+
+
 # ------------------------------------------------------------------ 提交
 
 def submit_request(ds, request_id: int, *, tenant_id: int,
@@ -677,6 +710,7 @@ def submit_request(ds, request_id: int, *, tenant_id: int,
     _assert_no_parallel(ds, request, documents, tenant_id)
 
     with _unit(ds):
+        _freeze_document_hashes(ds, documents, tenant_id)
         provider_request_id = adapter.create_request(
             ds, request, participants, documents, tenant_id=tenant_id)
         submitted_at = _now()
@@ -936,6 +970,25 @@ def cancel_request(ds, request_id: int, *, tenant_id: int,
     return get_request_detail(ds, request_id, tenant_id=tenant_id)
 
 
+def fail_request(ds, request_id: int, *, tenant_id: int,
+                 reason: Optional[str] = None) -> Dict[str, Any]:
+    """将进行中的请求收敛为 ``failed``（provider 不可恢复错误/人工判定）。
+
+    事件 ``request.failed`` 是唯一落点：请求状态由事件物化，任务级联跳过，
+    并通知 target 的 ``on_failed`` 钩子（默认空实现）。
+    """
+    request = _request_or_404(ds, request_id, tenant_id)
+    if request['status'] not in C.ACTIVE_REQUEST_STATUSES:
+        raise Conflict('仅进行中的请求可置失败，当前: %s' % request['status'])
+
+    with _unit(ds):
+        record_event(ds, request_id, 'request.failed', source='manual',
+                     provider_id=request.get('provider_id'),
+                     payload={'reason': reason} if reason else None,
+                     tenant_id=tenant_id)
+    return get_request_detail(ds, request_id, tenant_id=tenant_id)
+
+
 # ------------------------------------------------------------------ 催办
 
 def remind_request(ds, request_id: int, *, tenant_id: int) -> Dict[str, Any]:
@@ -1060,6 +1113,14 @@ def _apply_event(ds, request, event_type, *, task_id, occurred_at,
                               exclude_task_id=task_id)
     elif event_type == 'request.cancelled':
         _skip_remaining_tasks(ds, current['id'], tenant_id)
+    elif event_type == 'request.failed':
+        _skip_remaining_tasks(ds, current['id'], tenant_id)
+
+    # 逆向终态钩子：域侧副作用（清缓存/关待办/通知），BO 主表状态仍不写。
+    if event_type == 'task.declined':
+        _notify_target(ds, current, 'on_declined', tenant_id)
+    elif event_type == 'request.failed':
+        _notify_target(ds, current, 'on_failed', tenant_id)
 
     if event_type == 'task.signed':
         _maybe_complete(ds, current, tenant_id)
@@ -1157,6 +1218,9 @@ def _expire_request(ds, request_row, tenant_id) -> bool:
         latest = ds.find_by_id(TABLE_REQUEST, request_row['id'])
         if latest and latest.get('status') in C.ACTIVE_REQUEST_STATUSES:
             ds.update(TABLE_REQUEST, request_row['id'], {'status': 'expired'})
+    latest = ds.find_by_id(TABLE_REQUEST, request_row['id'])
+    if latest and latest.get('status') == 'expired':
+        _notify_target(ds, latest, 'on_expired', tenant_id)
     return True
 
 
@@ -1270,6 +1334,8 @@ def rebuild_status(ds, request_id: int, *, tenant_id: int) -> Dict[str, Any]:
         elif et == 'request.completed':
             request_status = saw_terminal = 'completed'
             completed_at = event.get('occurred_at')
+        elif et == 'request.failed':
+            request_status = saw_terminal = 'failed'
         elif et == 'request.cancelled':
             request_status = saw_terminal = 'cancelled'
 

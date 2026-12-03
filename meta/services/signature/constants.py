@@ -91,6 +91,7 @@ EVENT_TYPES = (
     'task.declined',
     'task.expired',
     'request.completed',
+    'request.failed',
     'request.cancelled',
     'evidence.ready',
     'evidence.failed',
@@ -108,6 +109,7 @@ EVENT_REQUEST_STATUS = {
     'task.declined': 'declined',
     'task.expired': 'in_progress',
     'request.completed': 'completed',
+    'request.failed': 'failed',
     'request.cancelled': 'cancelled',
 }
 

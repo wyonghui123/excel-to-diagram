@@ -131,8 +131,32 @@ def _seed_provider(ds, adapter='fake'):
     })
 
 
+def _ensure_source_attachment(ds, attachment_id, sha256_before):
+    """提交前附件必须真实存在（D-ES-03 提交时以附件指纹为真源）。"""
+    if ds.find_by_id('attachments', attachment_id):
+        return
+    ds.insert('attachments', {
+        'id': attachment_id,
+        'created_at': '2026-12-03 00:00:00',
+        'created_by': 'tester',
+        'original_file_name': 'contract.pdf',
+        'display_name': 'contract',
+        'mime_type': 'application/pdf',
+        'size_bytes': 1,
+        'sha256': sha256_before,
+        'storage_backend': 'fs',
+        'storage_key': 'test/%s.pdf' % attachment_id,
+        'category': 'contract',
+        'status': 'active',
+        'scan_status': 'unchecked',
+        'uploaded_by': 'tester',
+        'uploaded_at': '2026-12-03 00:00:00',
+    })
+
+
 def _submitted(ds, adapter='fake', source_attachment_id=9001,
                sha256_before='b' * 64):
+    _ensure_source_attachment(ds, source_attachment_id, sha256_before)
     provider_id = _seed_provider(ds, adapter=adapter)
     created = service.create_draft(
         ds,
@@ -211,7 +235,8 @@ def test_writeback_is_idempotent(ds):
     # 重复回调（同一事件）不新增事件，也不重复回写
     _sign(ds, submitted, occurred='2026-12-03 10:00:00')
 
-    assert len(ds.find('attachments', {'status': 'active'})) == 1
+    signed_id = _documents(ds)[0]['signed_attachment_id']
+    assert len(ds.find('attachments', {'id': signed_id})) == 1
     assert len(ds.find('attachment_links', {
         'target_type': 'purchase_contract', 'target_id': BO_ID,
         'link_role': 'signed', 'status': 'active'})) == 1
@@ -220,12 +245,13 @@ def test_writeback_is_idempotent(ds):
 def test_not_supported_skips_without_fake_attachment(ds):
     # esign_cn 为 P0 桩：download_signed 抛 NotSupported，不得伪造附件
     submitted = _submitted(ds, adapter='esign_cn')
+    before = len(ds.find('attachments', {}))
     _sign(ds, submitted)
 
     doc = _documents(ds)[0]
     assert not doc['signed_attachment_id']
     assert not doc['sha256_after']
-    assert len(ds.find('attachments', {'status': 'active'})) == 0
+    assert len(ds.find('attachments', {})) == before
     assert len(ds.find('attachment_links', {'target_type': 'purchase_contract'})) == 0
 
 

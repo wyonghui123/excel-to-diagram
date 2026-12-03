@@ -79,6 +79,7 @@ fields:
         - {value: task.declined, label: 任务被拒绝}
         - {value: task.expired, label: 任务已过期}
         - {value: request.completed, label: 请求完成}
+        - {value: request.failed, label: 请求失败}
         - {value: request.cancelled, label: 请求撤回}
         - {value: evidence.ready, label: 证据包就绪}
         - {value: evidence.failed, label: 证据包失败}
