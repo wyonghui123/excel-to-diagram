@@ -164,7 +164,9 @@
           "^fulfillment_templates$",
           "^commitment_policies$",
           "^sales_config_guard_service$",
-          "^sales_config_guard_interceptor$"
+          "^sales_config_guard_interceptor$",
+          "^org_admin_guard",
+          "^type_definition_guard_interceptor$"
         ],
         "may_import": [
           "L0",
@@ -210,6 +212,7 @@
           "^owner_transfer_service$",
           "^salesperson_service$",
           "^territory_guard_service$",
+          "^territory_guard_interceptor$",
           "^vendor_payment_term_service$",
           "^configuration_match_service$",
           "^configuration_guard_interceptor$",
