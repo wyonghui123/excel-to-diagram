@@ -13,6 +13,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.core.child_task import ensure_task
+from meta.core.task_kind_profile import TaskKindProfileError
 from meta.tests.shared.mocks import MemDataSource
 
 _DDL = (
@@ -186,4 +187,51 @@ def test_不提交事务():
     with ds.transaction():
         ensure_task(ds, key=_KEY, factory=_factory(), reuse='non_terminal')
         assert ds.in_transaction is True
+    assert _count(ds) == 1
+
+
+# ----------------------------------------------------------------------
+# FR-004：可选 task_kind 在插入前校验 doc_ref_type
+# ----------------------------------------------------------------------
+_PROFILE_DDL = (
+    'CREATE TABLE task_kind_profiles ('
+    ' id INTEGER PRIMARY KEY, tenant_id INTEGER, kind TEXT,'
+    ' is_enabled INTEGER, allowed_doc_ref_types TEXT,'
+    ' is_warehouse_task_required INTEGER, transaction_profile TEXT)'
+)
+
+
+def _ds_with_profile():
+    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn.executescript(_DDL + ';\n' + _PROFILE_DDL)
+    ds = MemDataSource(conn)
+    ds.insert('task_kind_profiles', {
+        'tenant_id': 1, 'kind': 'wms_putaway', 'is_enabled': 1,
+        'allowed_doc_ref_types': 'receipt_line',
+        'is_warehouse_task_required': 0, 'transaction_profile': 'none'})
+    return ds
+
+
+def _doc_ref_factory(ref_type):
+    return lambda: {'title': '来源校验', 'type': 'story', 'status': 'pending',
+                    'doc_ref_type': ref_type,
+                    'created_at': '2026-12-03 12:00:00'}
+
+
+def test_task_kind_校验拦截非法来源():
+    ds = _ds_with_profile()
+    key = {'type': 'story', 'doc_ref_type': 'sales_order', 'doc_ref_id': '9'}
+    with pytest.raises(TaskKindProfileError) as exc:
+        ensure_task(ds, key=key, factory=_doc_ref_factory('sales_order'),
+                    task_kind='wms_putaway')
+    assert exc.value.code == 'DOC_REF_TYPE_NOT_ALLOWED'
+    assert _count(ds) == 0
+
+
+def test_不传_task_kind_保持存量行为():
+    ds = _ds_with_profile()
+    key = {'type': 'story', 'doc_ref_type': 'sales_order', 'doc_ref_id': '9'}
+    task_id, created = ensure_task(ds, key=key,
+                                   factory=_doc_ref_factory('sales_order'))
+    assert created is True and task_id
     assert _count(ds) == 1

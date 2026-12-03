@@ -26,6 +26,8 @@ import json
 from typing import Any, Callable, Dict, Iterable, Optional, Tuple
 from uuid import uuid4
 
+from meta.core.task_kind_profile import assert_doc_ref_allowed
+
 TASK_TABLE = 'tasks'
 
 #: 语义上已终结、但不在调用方 state_filter 里的失败/跳过状态（non_terminal 额外排除）
@@ -105,7 +107,8 @@ def ensure_task(ds, *, key: Dict[str, Any],
                 factory: Optional[Callable[[], Dict[str, Any]]] = None,
                 state_filter: Iterable[str] = ('done', 'cancelled'),
                 reuse: str = 'latest',
-                line_key: Optional[str] = None) -> Tuple[str, bool]:
+                line_key: Optional[str] = None,
+                task_kind: Optional[str] = None) -> Tuple[str, bool]:
     """按业务键复用或新建一条 `tasks`，返回 `(task_id, created)`。
 
     Args:
@@ -120,6 +123,9 @@ def ensure_task(ds, *, key: Dict[str, Any],
         reuse: `'latest'`（任意状态取最新）| `'non_terminal'`（只复用未到终态）。
         line_key: 值为 JSON 数组的列（如 `line_refs`）；匹配方式为「集合相交」，
             不使用 SQL 等值比较。该列的待匹配值取自 `key[line_key]`。
+        task_kind: 可选作业类型；传入时在插入前按 ``task_kind_profiles``
+            校验待插入行的 ``doc_ref_type``（FR-004）。``None`` = 不校验，
+            存量调用行为不变。
 
     Raises:
         ValueError: `reuse` 非法 / `key` 为空 / `line_key` 不在 `key` 中。
@@ -147,5 +153,7 @@ def ensure_task(ds, *, key: Dict[str, Any],
     if not task_id:
         task_id = uuid4().hex
         row['id'] = task_id
+    if task_kind is not None:
+        assert_doc_ref_allowed(ds, task_kind, row.get('doc_ref_type'))
     ds.insert(TASK_TABLE, row)
     return task_id, True

@@ -1,11 +1,12 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 455 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 456 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (329)
+## （根目录） (330)
 
+- [战略合同层 Spec（Strategic Contract Layer）](spec-strategic-contract-2026-12-03.md) · 488 行 · 2026-12-03
 - [平台级电子签署 Spec（E-Signature）](spec-platform-e-signature-2026-12-03.md) · 659 行 · 2026-12-03
 - [平台级文档抽取 / OCR Spec（Document Extraction）](spec-platform-document-extraction-2026-12-02.md) · 736 行 · 2026-12-03
 - [SAP 合同管理（Contract Management）深度研究（2026-12-03）](research-sap-contracts-2026-12-03.md) · 567 行 · 2026-12-03
@@ -510,7 +511,7 @@
 
 ## spec-platform-l1-governance-2026-12-03 (2)
 
-- [M2 任务清单：任务校验接线（FR-004 / FR-005）](spec-platform-l1-governance-2026-12-03/tasks.md) · 135 行 · 2026-12-03
+- [M2 任务清单：任务校验接线（FR-004 / FR-005）](spec-platform-l1-governance-2026-12-03/tasks.md) · 147 行 · 2026-12-03
 - [Spec：业务平台层（L1）治理规则与守卫细化（2026-12-03）](spec-platform-l1-governance-2026-12-03/spec.md) · 420 行 · 2026-12-03
 
 ## spec-print-fieldset-2026-11-20 (1)
