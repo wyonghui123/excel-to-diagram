@@ -255,3 +255,4 @@ Grep "v_doc_flow_consumed_qty" in meta/migrations
 | F-4 | 多币种折算时点配置（TBD-2） | 已实现 `conversion_date_type / fixed_rate`（v436） | 合同级 `conversion_date_type` | 财务确认折算政策 |
 | F-5 | 含税口径（TBD-9） | 已实现 net/tax/gross 三元组 + `tax_source`（v436） | 支持含税合同与税额回算 | 财务与税务 |
 | F-6 | 应计/结算频率解耦（TBD-11） | 已实现（v442）：独立日历 `rebate_accrual_calendars`（唯一 `contract_id+period_code`）；合同 `released` 自动生成、handler 按 `execution_date≤as_of` 驱动计提；`backdate` 仅重开 `accrued` 行 | P2 独立应计日历 | 已完成 |
+| F-7 | 供应商应付冲抵适配器（AP_OFFSET） | 未实现：仅完成 `AP_OFFSET` 枚举与单据类型映射（v436），`build_default_fulfillment()` 只注册 `credit_note`；选中该形态且未注入 issuer 时报 `FULFILLMENT_ADAPTER_MISSING` | 实现 `SupplierAPOffsetIssuer`：结算净额冲抵供应商应付（`vendor_invoice` direction=-1，单据类型 `AP_OFFSET`），幂等键与贷项形态保持一致 | 财务确认对冲路径与目标单据类型 |
