@@ -20,6 +20,7 @@
 | P5c-4 配置/结构/设备守卫下沉 | ✅ 2026-12-03 | `sourcing/payment_term/item_structure/process_instruction/config_rule/configuration/type_definition/equipment_guard_interceptor` 迁至 `meta/services`（按前缀落 L4/L2/L0/未归类）；wiring 与 7 个测试 import 同步；`core_services_import_lines` 185→176；layering 13、hook/interceptor 契约 10、本批 7 文件 357 全绿 |
 | P5c-5 序列号/汇率守卫下沉 | ✅ 2026-12-03 | `serial_tracking_guard_interceptor`（L4）、`currency_rate_guard_interceptor`（L5）迁至 `meta/services`，并在 `layers` 声明补充两条 module_patterns；wiring 与 `test_currency_rate_guard` import 同步；`core_services_import_lines` 176→174；layering 13、currency_rate_guard 23、hook/interceptor 契约 10 全绿 |
 | P6 编排端口 | ✅ 2026-12-03 | `meta/api/wiring.py` 新增 `register_orchestration_ports`（`sourcing.service` / `vendor_invoice.consumed_qty` / `reversal.primitives` / `posting.ledger`），并与库存/工作资产端口一同在模块导入时装配；`rule_trace_service`、`rule_atoms`、`reversal_orchestrator`、`doc_effect_validator`、`declaration_refs`、`posting_stage`、`document_lifecycle` 改为 `get_hook` 延迟解析；`core_services_import_lines` 174→166，`present_blacklisted_modules` 6→0；单元测试经 `meta/tests/conftest.py` 显式导入组合根；layering 13 与 posting/reversal/rule 相关 167 项中 149 通过（18 项为既有 `contract.yaml[0]: 未知键 label` 环境阻塞） |
+| P6b 任务守卫下沉 | ✅ 2026-12-03 | `project_task_guard_interceptor` 迁至 `meta/services`（L1），对 L3 工单/L4 预留改用 hook（新增 `work.order_errors` 模块端口）；wiring、任务链治理测试与 2 个服务测试 import 同步；`core_services_import_lines` 166→161；layering 13、task_kind 治理、work_order_mts、sales_order_line_project_task 共 43 全绿 |
 
 > `test_inventory_reservation_service` 有 1 个既有失败（`INV_HARD_PEG_CONFLICT` 未触发，
 > 日志显示 `on_hand<=0`），与本次仅移动异常类无关；同一库存余额不可见问题也出现在
@@ -131,10 +132,10 @@ L3 调用点替换（`get_hook('...')` 延迟解析）：
 4. `meta/api/wiring.py` 负责 import 并 `bo_framework.register_interceptor(...)`；
    `server.create_app` 与 `app_builder.with_interceptors` 都调用它。
 5. 每迁一个域：删除 `core_services_import_lines` 对应行，跑该域守卫测试。
-6. 例外：`project_task_guard_interceptor` 同时直调 `WorkOrderService`（L3）、
-   `InventoryReservationService`（L4）并捕获其异常类型；迁 L1 会造出
-   L1→L3/L4 边，与零容忍测试冲突。暂留 `meta/core`，待 P6 把这两处改为
-   hook 解析（`work.order_service` / `inventory.reservation`）后再迁 L1。
+6. ~~例外：`project_task_guard_interceptor` 暂留 `meta/core`。~~
+   ✅ 已随 P6b 完成：改为 `get_hook('work.order_service')` /
+   `get_hook('inventory.reservation')` / 新增 `work.order_errors`（模块，
+   提供 `WorkOrderError` 与 `STATUS_CLOSED`），文件迁至 `meta/services`（L1）。
 
 ### B2 常量上移（零行为）
 
