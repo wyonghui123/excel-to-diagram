@@ -247,7 +247,7 @@
 
 ---
 
-### FR-005 主数据 Party 角色化收口（P2，已完成约 80%）
+### FR-005 主数据 Party 角色化收口（P2，已落地）
 
 **现状（重要修正）**：Party 统一**不是待建项**，已落地：
 - `party.yaml` 为唯一写锚；读面为 `party_archive`（对外，排除 `source='org'`）与 `party_internal`（内部治理，含 org 维度）；
@@ -264,6 +264,17 @@
 4. **无迁移/无兼容视图**：客商已是关系表模型，`customer_accounts` / `vendor_accounts` 只挂 `relation_id`，没有旧表需要映射或清理。
 
 **验收**：`meta/tests/test_party*.py` 与合并相关测试全绿；preview 与 approve 结果差异可解释；孤儿检测用例（手工删除 relation 后能报出）。
+
+**落地记录（2026-12-03，功能已于 `aebdb0aa` 提交，本次补充验收与记录）**：
+- **TBD-16 收口（不加 DB FK）**：
+  - 写入前存在性校验：`meta/services/party_account_guard_interceptor.py::PartyAccountGuardInterceptor`（P44，仅 `customer_account`/`vendor_account` 的 `crud_create`/`crud_update` 生效），委托 `meta/services/party_account_service.py::PartyAccountService.assert_relation_role`，校验 `relation_id` 存在且角色匹配（customer→customer、vendor→vendor）；update 场景与 `old_data` 合并取有效值，避免部分字段更新误判；失败转 `ValidationFailedError(field=relation_id)`。
+  - 定时孤儿检测：`PartyAccountOrphanCheckHandler` + `PartyAccountService.find_orphans`（`relation_id IS NULL` / LEFT JOIN 失配 → `missing`，角色不符 → `role_mismatch`）；已登记 `meta/core/maintenance_scheduler.py` 作业 `party_account_orphan_check`（每日 04:20），处理器绑定见 `meta/server.py`。
+  - **未加 DB 外键**，表结构零变更。
+- **合并引用覆盖（4 张表）**：`meta/core/master_data_merge.py::PARTY_REFERENCE_TABLES` 已含 `party_addresses`/`party_tax_registrations`（按 `party_id`）与 `customer_accounts`/`vendor_accounts`（按 `relation_id`）。角色档案迁移按「同角色 + 同 `le_org_id`」解析目标 `party_relation` 后改指主记录；地址/税号按业务键去重。
+- **preview 与 approve 差异可解释**：preview 走只读 `_plan_party_references`，approve 走 `_migrate_party_references`，两者复用同一 `_detect_reference_conflict`。可解释冲突原因：`target_relation_missing`、`target_account_exists`、`duplicate_address_role`、`default_address_conflict`、`duplicate_tax_registration`、`update_failed`；冲突行**留在源记录**并计入 `skipped_rows`，不物理删除、不改历史单据。
+- **合并后一致性校验**：`_verify_merge_consistency` 检查三项——`relation_unique`（客商档案 `relation_id` 无重复）、`tenant_consistent`（迁移后无跨租户引用）、`audit_trail`（存在 `action='MERGE'` 审计），结果随 `execute_merge` 返回。
+- 不做自动匹配/模糊去重（TBD-6 结论不变）；无迁移脚本、无兼容视图（客商本就是关系表模型）。
+- **验收**：16 个 party/合并测试文件共 **317 项全绿**（含 `test_party_account_consistency.py` 孤儿用例「删除 relation 后报 missing」、`test_master_data_merge.py` 的 4 表迁移/冲突/一致性用例）。
 
 ---
 
