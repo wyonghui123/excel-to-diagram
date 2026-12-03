@@ -1,5 +1,5 @@
 {
-  "core_services_import_lines": 176,
+  "core_services_import_lines": 174,
   "present_blacklisted_modules": [
     "customer_invoice_service",
     "inventory_posting_service",
@@ -13,9 +13,9 @@
     "sales_orders": 2,
     "purchase_order": 2,
     "purchase_orders": 2,
-    "receipt": 10,
+    "receipt": 9,
     "receipts": 3,
-    "shipment": 7,
+    "shipment": 6,
     "shipments": 3,
     "vendor_invoice": 3,
     "vendor_invoices": 2,
@@ -305,7 +305,8 @@
           "^internal_iso_",
           "^internal_trade_policy$",
           "^reverse_consumption$",
-          "^reversal_primitives$"
+          "^reversal_primitives$",
+          "^serial_tracking_guard_interceptor$"
         ],
         "may_import": [
           "L0",
@@ -329,6 +330,7 @@
           "^pricing_",
           "^configuration_price_service$",
           "^currency_rate_guard_service$",
+          "^currency_rate_guard_interceptor$",
           "^external_rate_source",
           "^quality_"
         ],

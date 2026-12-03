@@ -93,7 +93,7 @@ def register_domain_interceptors(bo_framework=None) -> None:
     from meta.core.interceptors.collab_ref_guard_interceptor import CollabRefGuardInterceptor
     bo_framework.register_interceptor(CollabRefGuardInterceptor())
     # [CURRENCY 2026-10-24] 汇率单向存储守卫（R1/R2/R3）。
-    from meta.core.interceptors.currency_rate_guard_interceptor import CurrencyRateGuardInterceptor
+    from meta.services.currency_rate_guard_interceptor import CurrencyRateGuardInterceptor
     bo_framework.register_interceptor(CurrencyRateGuardInterceptor())
     # [PAYMENT_TERM 2026-10-25] 付款条件分期守卫（G1 上限 / G3 / G4）。
     from meta.services.payment_term_guard_interceptor import PaymentTermGuardInterceptor
@@ -188,7 +188,7 @@ def register_domain_interceptors(bo_framework=None) -> None:
     bo_framework.register_interceptor(SerialNumberGuardInterceptor())
     # [SERIAL P6a 2026-11-03] 单据序列号守卫（P60）：priority=50，
     #   必须早于 shipment_guard(51) / receipt_guard(52)。
-    from meta.core.interceptors.serial_tracking_guard_interceptor import (
+    from meta.services.serial_tracking_guard_interceptor import (
         SerialTrackingGuardInterceptor,
     )
     bo_framework.register_interceptor(SerialTrackingGuardInterceptor())
