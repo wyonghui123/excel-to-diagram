@@ -140,7 +140,7 @@ def register_domain_interceptors(bo_framework=None) -> None:
     )
     bo_framework.register_interceptor(SupplierNegotiationGuardInterceptor())
     # [SHIPMENT 2026-10-30] 交货单守卫（P51）。
-    from meta.core.interceptors.shipment_guard_interceptor import ShipmentGuardInterceptor
+    from meta.services.shipment_guard_interceptor import ShipmentGuardInterceptor
     bo_framework.register_interceptor(ShipmentGuardInterceptor())
     # [BILLING S8-A 2026-11-09] 销售发票守卫（P51）。
     from meta.core.interceptors.customer_invoice_guard_interceptor import CustomerInvoiceGuardInterceptor
@@ -152,10 +152,10 @@ def register_domain_interceptors(bo_framework=None) -> None:
     from meta.core.interceptors.internal_iso_guard_interceptor import InternalIsoGuardInterceptor
     bo_framework.register_interceptor(InternalIsoGuardInterceptor())
     # [RECEIPT 2026-11-01] 收货单守卫（P52）。
-    from meta.core.interceptors.receipt_guard_interceptor import ReceiptGuardInterceptor
+    from meta.services.receipt_guard_interceptor import ReceiptGuardInterceptor
     bo_framework.register_interceptor(ReceiptGuardInterceptor())
     # [TRANSFER_ORDER 2026-11-02] 调拨单守卫（P53）。
-    from meta.core.interceptors.transfer_order_guard_interceptor import TransferOrderGuardInterceptor
+    from meta.services.transfer_order_guard_interceptor import TransferOrderGuardInterceptor
     bo_framework.register_interceptor(TransferOrderGuardInterceptor())
     # [WO-CLOSURE 2026-11-28] 工单生命周期入口守卫（P53）。
     from meta.core.interceptors.work_order_lifecycle_guard_interceptor import (

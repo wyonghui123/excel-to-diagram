@@ -17,9 +17,9 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-import meta.core.interceptors.shipment_guard_interceptor as guard_module
+import meta.services.shipment_guard_interceptor as guard_module
 from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.shipment_guard_interceptor import ShipmentGuardInterceptor
+from meta.services.shipment_guard_interceptor import ShipmentGuardInterceptor
 from meta.services.shipment_service import ShipmentError
 
 _LINE_COLUMNS = ('schedule_id', 'order_line_id', 'item_id', 'uom_id', 'qty')
