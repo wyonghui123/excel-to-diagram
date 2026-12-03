@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS rebate_accrual_calendars (
     updated_at DATETIME,
     created_by VARCHAR(64),
     updated_by VARCHAR(64),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
     FOREIGN KEY (contract_id) REFERENCES rebate_contract(id),
     FOREIGN KEY (accrual_id) REFERENCES rebate_accrual(id)
 )
@@ -53,11 +55,15 @@ CREATE TABLE IF NOT EXISTS rebate_accrual_calendars (
 
 CALENDAR_INDEXES = (
     'CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_accrual_calendar_contract_period '
-    'ON rebate_accrual_calendars(contract_id, period_code)',
+    'ON rebate_accrual_calendars(tenant_id, contract_id, period_code)',
     'CREATE INDEX IF NOT EXISTS idx_rebate_accrual_calendar_status_exec '
     'ON rebate_accrual_calendars(status, execution_date)',
     'CREATE INDEX IF NOT EXISTS idx_rebate_accrual_calendar_accrual '
     'ON rebate_accrual_calendars(accrual_id)',
+    'CREATE INDEX IF NOT EXISTS idx_rebate_accrual_calendars_tenant '
+    'ON rebate_accrual_calendars(tenant_id)',
+    'CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_accrual_calendars_uid '
+    'ON rebate_accrual_calendars(uid)',
 )
 
 # 重建目标：与 generated_schema.sql 中 rebate_accrual 完全一致
@@ -168,9 +174,24 @@ def _table_sql(conn: sqlite3.Connection, table: str) -> str:
 def _do_calendar(conn: sqlite3.Connection) -> None:
     if _table_exists(conn, CALENDAR_TABLE):
         print('  - [SKIP] 表 {0} 已存在'.format(CALENDAR_TABLE))
+        # 兼容早期版本建出的表：缺 tenant_id 会让租户过滤查询直接报 no such column
+        columns = set(_columns(conn, CALENDAR_TABLE))
+        for column, ddl in (('tenant_id', 'INTEGER NOT NULL DEFAULT 1'),
+                            ('uid', 'TEXT(40)')):
+            if column not in columns:
+                conn.execute('ALTER TABLE {0} ADD COLUMN {1} {2}'.format(
+                    CALENDAR_TABLE, column, ddl))
+                print('  - [ALTER] {0} 补列 {1}'.format(CALENDAR_TABLE, column))
     else:
         conn.execute(CALENDAR_DDL)
         print('  - [CREATE] 表 {0}'.format(CALENDAR_TABLE))
+    # 早期版本建出的唯一索引不含 tenant_id；同名 IF NOT EXISTS 不会更新定义
+    legacy = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='index' AND name=?",
+        ('uidx_rebate_accrual_calendar_contract_period',)).fetchone()
+    if legacy and 'tenant_id' not in (legacy[0] or ''):
+        conn.execute('DROP INDEX uidx_rebate_accrual_calendar_contract_period')
+        print('  - [REBUILD] 唯一索引补 tenant_id')
     for sql in CALENDAR_INDEXES:
         conn.execute(sql)
 
@@ -316,16 +337,19 @@ def verify(db_path: Path) -> bool:
             columns = set(_columns(conn, CALENDAR_TABLE))
             for column in ('contract_id', 'contract_version', 'period_code',
                            'period_start', 'period_end', 'execution_date',
-                           'status', 'accrual_id'):
+                           'status', 'accrual_id', 'tenant_id', 'uid'):
                 if column not in columns:
                     print('[v442 verify] FAIL: {0} 缺列 {1}'.format(
                         CALENDAR_TABLE, column))
                     ok = False
-            if not conn.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?",
-                    ('uidx_rebate_accrual_calendar_contract_period',)).fetchone():
-                print('[v442 verify] FAIL: 缺唯一索引（contract_id, period_code）')
-                ok = False
+            for index in ('uidx_rebate_accrual_calendar_contract_period',
+                          'idx_rebate_accrual_calendars_tenant',
+                          'ux_rebate_accrual_calendars_uid'):
+                if not conn.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?",
+                        (index,)).fetchone():
+                    print('[v442 verify] FAIL: 缺索引 {0}'.format(index))
+                    ok = False
 
         if 'reversal_of_accrual_id' not in _columns(conn, 'rebate_accrual'):
             print('[v442 verify] FAIL: rebate_accrual 缺列 reversal_of_accrual_id')
