@@ -14,8 +14,7 @@
 import logging
 from typing import TYPE_CHECKING
 
-from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.base import Interceptor
+from meta.core.interceptors.service_guard_interceptor import ServiceGuardInterceptor
 from meta.services.serial_number_service import (
     QUALITY_STATUSES,
     SOURCE_TYPES,
@@ -37,41 +36,21 @@ OBJECTS = (OBJECT_SERIAL_NUMBER, OBJECT_ITEM)
 _WRITE_ACTIONS = ('crud_create', 'crud_update')
 
 
-class SerialNumberGuardInterceptor(Interceptor):
+class SerialNumberGuardInterceptor(ServiceGuardInterceptor):
     """序列号主档 / 物料序列号开关守卫。"""
 
-    @property
-    def priority(self) -> int:
-        return 59
+    objects = OBJECTS
+    actions = _WRITE_ACTIONS
+    guard_priority = 59
+    error_types = (SerialNumberError,)
 
-    def should_execute(self, context: 'ActionContext') -> bool:
+    def _guard(self, context: 'ActionContext', params: dict, old: dict) -> None:
         object_id = getattr(context.meta_object, 'id', None)
-        return object_id in OBJECTS and context.action in _WRITE_ACTIONS
-
-    def before_action(self, context: 'ActionContext') -> None:
-        params = context.params if isinstance(context.params, dict) else {}
-        old = dict(context.old_data or {})
-        object_id = getattr(context.meta_object, 'id', None)
-        service = SerialNumberService(context.data_source)
-        try:
-            if object_id == OBJECT_ITEM:
-                service.validate_item_switches(params, old if old else None)
-            else:
-                self._guard_serial_number(context, params, old if old else None)
-        except SerialNumberError as error:
-            raise ValidationFailedError(
-                message=str(error),
-                details=[{
-                    'field_name': error.field_name,
-                    'rule': error.rule,
-                    'message': str(error),
-                    'i18n_key': '',
-                    'params': {},
-                }],
-            )
-
-    def after_action(self, context: 'ActionContext') -> None:
-        return None
+        if object_id == OBJECT_ITEM:
+            SerialNumberService(context.data_source).validate_item_switches(
+                params, old if old else None)
+        else:
+            self._guard_serial_number(context, params, old if old else None)
 
     # ------------------------------------------------------------------
     def _guard_serial_number(self, context: 'ActionContext',

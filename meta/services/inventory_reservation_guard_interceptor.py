@@ -9,10 +9,10 @@
 """
 
 import logging
-from typing import Any, Dict, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.base import Interceptor
+from meta.core.interceptors.service_guard_interceptor import ServiceGuardInterceptor
 from meta.core.inventory_errors import InventoryError
 from meta.services.inventory_reservation_service import (
     STATUS_CANCELLED,
@@ -46,39 +46,34 @@ def _object_id(context) -> Any:
     return getattr(context, 'object_id', None) or (context.params or {}).get('id')
 
 
-class InventoryReservationGuardInterceptor(Interceptor):
+class InventoryReservationGuardInterceptor(ServiceGuardInterceptor):
     """库存预留的写入守卫与状态迁移接线。"""
 
-    @property
-    def priority(self) -> int:
-        return 60
+    objects = (OBJECT,)
+    actions = _WRITE_ACTIONS
+    guard_priority = 60
+    error_types = (InventoryError,)
 
-    def should_execute(self, context: 'ActionContext') -> bool:
-        return (getattr(context.meta_object, 'id', None) == OBJECT
-                and context.action in _WRITE_ACTIONS)
+    def _guard(self, context: 'ActionContext', params: dict, old: dict) -> None:
+        if context.action == 'crud_create':
+            self._create(context)
+        elif context.action == 'crud_update':
+            self._update(context)
+        else:
+            self._delete(context)
 
-    def before_action(self, context: 'ActionContext') -> None:
-        try:
-            if context.action == 'crud_create':
-                self._create(context)
-            elif context.action == 'crud_update':
-                self._update(context)
-            else:
-                self._delete(context)
-        except InventoryError as error:
-            raise ValidationFailedError(
-                message=str(error),
-                details=[{
-                    'field_name': error.code,
-                    'rule': error.code,
-                    'message': str(error),
-                    'i18n_key': '',
-                    'params': error.details,
-                }],
-            )
-
-    def after_action(self, context: 'ActionContext') -> None:
-        return None
+    def _validation_error(self, error: InventoryError) -> ValidationFailedError:
+        """库存错误以 code 充当字段 / 规则名，明细透传服务层 details。"""
+        return ValidationFailedError(
+            message=str(error),
+            details=[{
+                'field_name': error.code,
+                'rule': error.code,
+                'message': str(error),
+                'i18n_key': '',
+                'params': error.details,
+            }],
+        )
 
     # ------------------------------------------------------------------
     def _create(self, context: 'ActionContext') -> None:

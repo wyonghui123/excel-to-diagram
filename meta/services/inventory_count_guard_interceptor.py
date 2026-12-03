@@ -22,7 +22,7 @@ import logging
 from typing import Any, Dict, TYPE_CHECKING
 
 from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.base import Interceptor
+from meta.core.interceptors.service_guard_interceptor import ServiceGuardInterceptor
 from meta.core.inventory_errors import InventoryError
 
 if TYPE_CHECKING:
@@ -70,41 +70,33 @@ def _blank(value: Any) -> bool:
     return value is None or value == ''
 
 
-class InventoryCountGuardInterceptor(Interceptor):
+class InventoryCountGuardInterceptor(ServiceGuardInterceptor):
     """库存盘点单头 / 行的守卫与状态迁移接线。"""
 
-    @property
-    def priority(self) -> int:
-        return 59
+    objects = (HEADER_OBJECT, LINE_OBJECT)
+    actions = _WRITE_ACTIONS
+    guard_priority = 59
+    error_types = (InventoryError,)
 
-    def should_execute(self, context: 'ActionContext') -> bool:
+    def _guard(self, context: 'ActionContext', params: dict, old: dict) -> None:
         object_id = getattr(context.meta_object, 'id', None)
-        if object_id not in (HEADER_OBJECT, LINE_OBJECT):
-            return False
-        return context.action in _WRITE_ACTIONS
+        if object_id == HEADER_OBJECT:
+            self._guard_header(context)
+        elif object_id == LINE_OBJECT:
+            self._guard_line(context)
 
-    def before_action(self, context: 'ActionContext') -> None:
-        object_id = getattr(context.meta_object, 'id', None)
-        try:
-            if object_id == HEADER_OBJECT:
-                self._guard_header(context)
-            elif object_id == LINE_OBJECT:
-                self._guard_line(context)
-        except InventoryError as error:
-            raise ValidationFailedError(
-                message=str(error),
-                details=[{
-                    'field_name': error.code,
-                    'rule': error.code,
-                    'message': str(error),
-                    'i18n_key': '',
-                    'params': error.details,
-                }],
-            )
-
-    def after_action(self, context: 'ActionContext') -> None:
-        # 状态与差异调整单已由服务层落库，无需在 after 侧回写
-        return None
+    def _validation_error(self, error: InventoryError) -> ValidationFailedError:
+        """库存错误以 code 充当字段 / 规则名，明细透传服务层 details。"""
+        return ValidationFailedError(
+            message=str(error),
+            details=[{
+                'field_name': error.code,
+                'rule': error.code,
+                'message': str(error),
+                'i18n_key': '',
+                'params': error.details,
+            }],
+        )
 
     # ------------------------------------------------------------------ 抬头
 

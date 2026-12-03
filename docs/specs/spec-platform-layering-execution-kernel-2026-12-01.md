@@ -265,22 +265,27 @@
 | 批次 | 范围 | 行数 | 适配点 |
 |---|---|---|---|
 | 1 | ≤81 行 13 个（`batch_selection_policy` 61 … `serial_tracking` 81） | 934 | 单/多对象 → 方法映射即可；`party_account` 用 `arg_builder` 传角色 |
-| 2 | 108–192 行 11 个 | 2,205 | 先核对是否含跨对象 / 后置逻辑，逐项确认 |
-| 3 | 202–517 行 9 个 | 3,436 | 规则本体复杂，仅登记不迁移 |
+| 2 | 108–224 行 12 个 | 迁 5 个：684 → 627；另 7 个跳过 | 已迁移 5 个（`inventory_reservation` / `transfer_order` / `serial_number` / `inventory_adjustment` / `inventory_count`）；跳过 7 个含复杂 `after_action` / 多服务 / 内联 SQL |
+| 3 | 剩余 24 个 | 5,887 | 含批次 2 跳过的 7 个；规则本体复杂或后置逻辑重，仅登记不迁移 |
 - 不适用：`uom_conversion`（V2/V4/V5/V8 跨对象换算）、`org_admin`（行级写范围委托）、`line_guard`（通用行语义）、`work_order_lifecycle`（路由 L3 生命周期）——非「单对象 → 单服务方法」形态。
 
 **步骤**：适配器 + 单测（分派 / old_data 合并 / 错误映射 / 优先级 / 未知对象短路）→ 批次 1（保留约 10 行兼容子类，测试按文件分批改）→ 批次 2 → 审计用例「新增写前校验不得新增 `*_guard_interceptor.py`」（白名单只减不增）。
 
 **风险**：错误类型不统一（spec 逐项声明 `error_types`）；合并策略差异（`arg_builder` 承接）；测试引用（兼容子类兜底）；manage / 导入通道缺口不由本项解决。
 
-**收益**：42 份骨架 → 1 份 + 1 张表；批次 1+2 约 24 个文件 / 3,139 行重复骨架可删（域规则保留）。文件仍归 L3/L4，`layer_violations` 不变——定位是机制整合，不是层级下沉。
+**收益**：42 份骨架 → 1 份 + 1 张表；批次 1+2 已迁移 18 个文件（934 + 684 → 648 + 627 行，净减 343，含基类 50 行后净减 293），域规则保留。剩余 24 个 / 5,887 行只登记不迁移。文件仍归 L3/L4，`layer_violations` 不变——定位是机制整合，不是层级下沉。
 
 **落地记录（2026-12-03，批次 1 已完成）**
 - 新增 `meta/core/interceptors/service_guard_interceptor.py`（50 行）：模板化 `should_execute`（对象白名单 + 动作）、`before_action`（params/old 归一 + `_guard()` + 域错误转 `ValidationFailedError`）、空 `after_action`；子类只声明 `objects / actions / guard_priority / error_types` 并实现 `_guard`。
 - 13 个 ≤81 行拦截器全部改为子类：934 → 648 行（净减 286，含基类后净减 236）；类名、模块路径、优先级、错误 details 结构不变，wiring 与测试零改动。
 - 覆盖基类钩子的 4 个：`equipment`（直接抛 `ValidationFailedError`，错误来自规则列表）、`party_account` / `party_relation`（details 的 field_name/rule 需按对象或异常类型分支）、`serial_tracking`（仅 `crud_update`）。
 - 验证：13 个模块导入与 priority 逐一核对通过；`test_batch_guard_interceptor` 3、`test_party_account_consistency` 14、`test_cpq_guards` 16、`test_payment_term_guard` 20、`test_currency_rate_guard` 23、`test_customer_sales_org` 32、`test_config_rule` 22、`test_party_relation_role_dict` 28 全绿；`test_layering_contract` 14 项全绿。`test_tax_wave0` 有 3 个既有漂移失败（boot 路径文本检查、菜单种子父级、测试库缺 `tax_classifications`），与本次改动无关，其拦截器用例全过。
-- 批次 2（11 个 / 2,205 行）与批次 3（9 个 / 3,436 行）保持待办。
+- 批次 2 已完成迁移 5 个（684 → 627 行，见下）；剩余批次 3（24 个 / 5,887 行）仅登记不迁移。
+
+**落地记录（2026-12-03，批次 2 已完成迁移 5 个）**
+- 迁移 5 个中等拦截器为子类（684 → 627 行，净减 57）：`inventory_reservation` 111→107（P60，覆盖 `_validation_error` 用 `error.code`、params 透传 `error.details`）、`transfer_order` 125→105（P53，头 / 行双对象分派）、`serial_number` 134→115（P59，`serial_number` + `item`）、`inventory_adjustment` 156→149（P58，头 + 行 + 删除）、`inventory_count` 158→151（P59，头 + 行 + 删除）。类名、优先级、wiring、测试引用均不变。
+- 跳过 7 个并登记为批次 3：`attribute`（120，多服务 + 删除仅限单对象 + 缓存失效）、`shipment`（153）、`receipt`（158）、`supplier_negotiation`（166，内联 SQL）、`demand_entry`（181）、`sales_contract`（192）、`project_task`（224）——共性为 `after_action` 复杂后置、多服务协作或内联 SQL，不满足「单对象 → 单服务方法」的基类形态。
+- 验证：5 个模块导入与 priority 核对通过；`test_transfer_order_guard` 32、`test_serial_number_service` 19、`test_serial_write_ssot` 9、`test_service_guard_base` 18 全绿；`test_layering_contract` 14 项全绿。4 个域测试文件失败均为仓库既有漂移（`contract.yaml[0]: 未知键 label` 的 schema 在途改动、`DID NOT RAISE`），与本改动无关。
 
 #### B. `asset_lifecycle` 拆分（维持 P2 观察，不建议排期）
 
@@ -300,7 +305,7 @@
 - 静态核对：三者只 import L0（`meta.core.interceptors.base`）与 `territory_guard_service`（L2）/ `type_definition_guard_service`（L0），补模式后不会新增违规。
 - 建议：L1 增 `^org_admin_guard`，L2 增 `^territory_guard_interceptor$`，L0 增 `^type_definition_guard_interceptor$`（或去掉对应 `$`）；随后跑 `test_layering_contract.py` 确认 `layer_violations` 不增。
 
-**优先级**：C（小、纯收益，先做）→ A（批次 1）→ B（仅可选的低风险抽取）。
+**优先级**：C（已完成）→ A（批次 1、批次 2 已完成；批次 3 仅登记）→ B（维持 P2，仅可选的低风险抽取）。
 
 ---
 
