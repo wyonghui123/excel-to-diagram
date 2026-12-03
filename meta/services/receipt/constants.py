@@ -7,6 +7,8 @@
 from decimal import Decimal
 
 from meta.core.receipt_tolerance import TOLERANCE_PARAM as _RECEIPT_TOLERANCE_PARAM
+# [跨层收敛 P4 2026-12-03] 状态字面量下沉 L0，供 L0 拦截器复用。
+from meta.core.document_status import STATUS_POSTED
 
 
 #: 收货行读取列集（行号 / 来源 / 数量 / 拒收 / 追溯）
@@ -67,8 +69,6 @@ INVENTORY_DIRECTION_BY_CONTRACT = {
 INBOUND_EDGE_RULE = 'receipt_line_to_inventory_txn'
 
 STATUS_DRAFT = 'draft'
-
-STATUS_POSTED = 'posted'
 
 STATUS_REVERSED = 'reversed'
 

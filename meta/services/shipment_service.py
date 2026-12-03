@@ -36,6 +36,8 @@ from meta.core.delivery.lifecycle import (
     delivery_facts,
 )
 from meta.core.delivery.posting_policy import shipment_plan
+# [跨层收敛 P4 2026-12-03] 状态字面量下沉 L0，供 L0 拦截器复用。
+from meta.core.document_status import STATUS_SHIPPED
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +79,6 @@ SCHEDULE_STATUS_COMPLETED = 'completed'
 STATUS_DRAFT = 'draft'
 STATUS_RELEASED = 'released'
 STATUS_STAGED = 'staged'
-STATUS_SHIPPED = 'shipped'
 STATUS_DELIVERED = 'delivered'
 STATUS_CLOSED = 'closed'
 STATUS_CANCELLED = 'cancelled'

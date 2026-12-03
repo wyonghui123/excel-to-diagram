@@ -296,8 +296,8 @@ def collect_issues(objects: Optional[List[Any]] = None,
         registry = BoActionRegistry()
         # 注册在应用启动时完成；CLI 需显式触发一次。
         try:
-            from meta.services.bo_action_registrations import register_all_bo_actions
-            register_all_bo_actions(registry)
+            from meta.api.wiring import register_bo_actions
+            register_bo_actions(registry)
         except Exception as error:  # noqa: BLE001 - 注册失败交由后续 C1 暴露
             logger.warning('[metadata_contract] 动作注册加载失败: %s', error)
     objects = objects if objects is not None else load_objects()

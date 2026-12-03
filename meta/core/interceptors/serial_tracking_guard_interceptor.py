@@ -26,8 +26,7 @@ from meta.services.serial_number_service import (
     SerialNumberError,
     SerialNumberService,
 )
-from meta.services.receipt_service import STATUS_POSTED
-from meta.services.shipment_service import STATUS_SHIPPED
+from meta.core.document_status import STATUS_POSTED, STATUS_SHIPPED
 
 if TYPE_CHECKING:
     from meta.core.action_context import ActionContext

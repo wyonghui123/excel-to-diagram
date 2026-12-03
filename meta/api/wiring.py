@@ -46,6 +46,197 @@ def register_event_subscriptions() -> None:
     asset_card_handlers.register_handlers(register_event)
 
 
+def register_bo_actions(registry=None) -> None:
+    """BO / 履约动作注册（P4）：装配从 meta.core 收口到组合根。
+
+    `meta/core/app_builder.py`、`meta/core/metadata_contract.py`、
+    `meta/server.py` 三条入口共用，避免 core 直接 import 领域注册模块。
+    """
+    from meta.services.bo_action_registrations import register_all_bo_actions
+    from meta.services.fulfillment_action_registrations import (
+        register_fulfillment_actions,
+    )
+
+    register_all_bo_actions(registry)
+    register_fulfillment_actions(registry)
+
+
+def register_domain_interceptors(bo_framework=None) -> None:
+    """域守卫拦截器装配（P4）：两条启动路径共用同一份清单与顺序。
+
+    调用方（`meta/server.py::create_app` 与
+    `meta/core/app_builder.py::with_interceptors`）必须在平台技术拦截器
+    （ConstraintValidation 之后）与 EnumProtection 之前调用本函数，
+    以保证注册顺序与既有行为一致。缺任一启动路径都会静默失效。
+    """
+    if bo_framework is None:
+        from meta.core.bo_framework import bo_framework as _bf
+        bo_framework = _bf
+
+    from meta.core.platform_modules import is_module_enabled
+
+    # [UOM 2026-10-24] 单位换算跨对象守卫（V2/V4/V5/V7/V8）。
+    from meta.core.interceptors.uom_conversion_guard_interceptor import UomConversionGuardInterceptor
+    bo_framework.register_interceptor(UomConversionGuardInterceptor())
+    # [SOURCING 2026-10-24] 供应来源写前守卫（P43）。
+    from meta.core.interceptors.sourcing_guard_interceptor import SourcingGuardInterceptor
+    bo_framework.register_interceptor(SourcingGuardInterceptor())
+    # [S7 2026-11-21] 跨实例悬空引用写前守卫（P43）。
+    from meta.core.interceptors.collab_ref_guard_interceptor import CollabRefGuardInterceptor
+    bo_framework.register_interceptor(CollabRefGuardInterceptor())
+    # [CURRENCY 2026-10-24] 汇率单向存储守卫（R1/R2/R3）。
+    from meta.core.interceptors.currency_rate_guard_interceptor import CurrencyRateGuardInterceptor
+    bo_framework.register_interceptor(CurrencyRateGuardInterceptor())
+    # [PAYMENT_TERM 2026-10-25] 付款条件分期守卫（G1 上限 / G3 / G4）。
+    from meta.core.interceptors.payment_term_guard_interceptor import PaymentTermGuardInterceptor
+    bo_framework.register_interceptor(PaymentTermGuardInterceptor())
+    # [SALES_CONF 2026-10-25] 销售配置守卫（P46）。
+    from meta.core.interceptors.sales_config_guard_interceptor import SalesConfigGuardInterceptor
+    bo_framework.register_interceptor(SalesConfigGuardInterceptor())
+    # [TYPE_DEF 2026-10-25] 类型字典守卫（P47）。
+    from meta.core.interceptors.type_definition_guard_interceptor import TypeDefinitionGuardInterceptor
+    bo_framework.register_interceptor(TypeDefinitionGuardInterceptor())
+    # [TAX 2026-10-25] 税务守卫（P46）。
+    from meta.core.interceptors.tax_guard_interceptor import TaxGuardInterceptor
+    bo_framework.register_interceptor(TaxGuardInterceptor())
+    # [ATTRIBUTE] 属性字典守卫（P45）。
+    from meta.core.interceptors.attribute_guard_interceptor import AttributeGuardInterceptor
+    bo_framework.register_interceptor(AttributeGuardInterceptor())
+    # [ITEM_STRUCTURE 2026-10-25] 物料结构守卫（P46）。
+    from meta.core.interceptors.item_structure_guard_interceptor import ItemStructureGuardInterceptor
+    bo_framework.register_interceptor(ItemStructureGuardInterceptor())
+    # [CONFIG_RULE 2026-10-25] 配置规则守卫（P47）。
+    from meta.core.interceptors.config_rule_guard_interceptor import ConfigRuleGuardInterceptor
+    bo_framework.register_interceptor(ConfigRuleGuardInterceptor())
+    # [CONFIG_RESULT 2026-10-25] 配置结果层守卫（P48）。
+    from meta.core.interceptors.configuration_guard_interceptor import ConfigurationGuardInterceptor
+    bo_framework.register_interceptor(ConfigurationGuardInterceptor())
+    # [SALES_ORDER 2026-10-25] 销售订单守卫（P49）。
+    from meta.core.interceptors.sales_order_guard_interceptor import SalesOrderGuardInterceptor
+    bo_framework.register_interceptor(SalesOrderGuardInterceptor())
+    # [SALES_QUOTATION 2026-11-17] 销售报价单守卫（P47）。
+    from meta.core.interceptors.sales_quotation_guard_interceptor import SalesQuotationGuardInterceptor
+    bo_framework.register_interceptor(SalesQuotationGuardInterceptor())
+    # [SALES_CONTRACT 2026-11-15] 销售合同守卫（P48）。
+    from meta.core.interceptors.sales_contract_guard_interceptor import SalesContractGuardInterceptor
+    bo_framework.register_interceptor(SalesContractGuardInterceptor())
+    # [CPQ T3 2026-12-02] 设备守卫（P50）。
+    from meta.core.interceptors.equipment_guard_interceptor import EquipmentGuardInterceptor
+    bo_framework.register_interceptor(EquipmentGuardInterceptor())
+    # [PURCHASE_CONTRACT 2026-11-16] 采购合同守卫（P48）。
+    from meta.core.interceptors.purchase_contract_guard_interceptor import PurchaseContractGuardInterceptor
+    bo_framework.register_interceptor(PurchaseContractGuardInterceptor())
+    # [SUPPLIER_SOURCING 2026-11-21] 询价单守卫（P47）。
+    from meta.core.interceptors.supplier_negotiation_guard_interceptor import (
+        SupplierNegotiationGuardInterceptor,
+    )
+    bo_framework.register_interceptor(SupplierNegotiationGuardInterceptor())
+    # [SHIPMENT 2026-10-30] 交货单守卫（P51）。
+    from meta.core.interceptors.shipment_guard_interceptor import ShipmentGuardInterceptor
+    bo_framework.register_interceptor(ShipmentGuardInterceptor())
+    # [BILLING S8-A 2026-11-09] 销售发票守卫（P51）。
+    from meta.core.interceptors.customer_invoice_guard_interceptor import CustomerInvoiceGuardInterceptor
+    bo_framework.register_interceptor(CustomerInvoiceGuardInterceptor())
+    # [VENDOR_INVOICE W5 2026-11-11] 采购发票守卫（P51）。
+    from meta.core.interceptors.vendor_invoice_guard_interceptor import VendorInvoiceGuardInterceptor
+    bo_framework.register_interceptor(VendorInvoiceGuardInterceptor())
+    # [INTERNAL_ISO P2-3 2026-11-20] 内部购销守卫（P50）。
+    from meta.core.interceptors.internal_iso_guard_interceptor import InternalIsoGuardInterceptor
+    bo_framework.register_interceptor(InternalIsoGuardInterceptor())
+    # [RECEIPT 2026-11-01] 收货单守卫（P52）。
+    from meta.core.interceptors.receipt_guard_interceptor import ReceiptGuardInterceptor
+    bo_framework.register_interceptor(ReceiptGuardInterceptor())
+    # [TRANSFER_ORDER 2026-11-02] 调拨单守卫（P53）。
+    from meta.core.interceptors.transfer_order_guard_interceptor import TransferOrderGuardInterceptor
+    bo_framework.register_interceptor(TransferOrderGuardInterceptor())
+    # [WO-CLOSURE 2026-11-28] 工单生命周期入口守卫（P53）。
+    from meta.core.interceptors.work_order_lifecycle_guard_interceptor import (
+        WorkOrderLifecycleGuardInterceptor,
+    )
+    bo_framework.register_interceptor(WorkOrderLifecycleGuardInterceptor())
+    # [ROUTING P4b 2026-11-02] 作业定义守卫（P54）。
+    from meta.core.interceptors.work_definition_guard_interceptor import WorkDefinitionGuardInterceptor
+    bo_framework.register_interceptor(WorkDefinitionGuardInterceptor())
+    # [ROUTING P4b 2026-11-02] 过程指令守卫（P55）。
+    from meta.core.interceptors.process_instruction_guard_interceptor import ProcessInstructionGuardInterceptor
+    bo_framework.register_interceptor(ProcessInstructionGuardInterceptor())
+    # [ROUTING P4c 2026-11-03] 批次守卫（P56）。
+    from meta.core.interceptors.batch_guard_interceptor import BatchGuardInterceptor
+    bo_framework.register_interceptor(BatchGuardInterceptor())
+    # [ROUTING P5 2026-11-03] 作业定义序列守卫（P57）。
+    from meta.core.interceptors.work_definition_sequence_guard_interceptor import (
+        WorkDefinitionSequenceGuardInterceptor,
+    )
+    bo_framework.register_interceptor(WorkDefinitionSequenceGuardInterceptor())
+    # [ROUTING P5 2026-11-03] 批次选择策略守卫（P58）。
+    from meta.core.interceptors.batch_selection_policy_guard_interceptor import (
+        BatchSelectionPolicyGuardInterceptor,
+    )
+    bo_framework.register_interceptor(BatchSelectionPolicyGuardInterceptor())
+    # [SERIAL P6a 2026-11-03] 序列号守卫（P59）。
+    from meta.core.interceptors.serial_number_guard_interceptor import (
+        SerialNumberGuardInterceptor,
+    )
+    bo_framework.register_interceptor(SerialNumberGuardInterceptor())
+    # [SERIAL P6a 2026-11-03] 单据序列号守卫（P60）：priority=50，
+    #   必须早于 shipment_guard(51) / receipt_guard(52)。
+    from meta.core.interceptors.serial_tracking_guard_interceptor import (
+        SerialTrackingGuardInterceptor,
+    )
+    bo_framework.register_interceptor(SerialTrackingGuardInterceptor())
+    # [INV-4 2026-11-03] 库存调整单守卫（P58）。
+    from meta.core.interceptors.inventory_adjustment_guard_interceptor import InventoryAdjustmentGuardInterceptor
+    bo_framework.register_interceptor(InventoryAdjustmentGuardInterceptor())
+    # [INV-4 2026-11-03] 库存盘点单守卫（P59）。
+    from meta.core.interceptors.inventory_count_guard_interceptor import InventoryCountGuardInterceptor
+    bo_framework.register_interceptor(InventoryCountGuardInterceptor())
+    # [INV-2 2026-11-04] 库存预留守卫（P60）。
+    from meta.core.interceptors.inventory_reservation_guard_interceptor import InventoryReservationGuardInterceptor
+    bo_framework.register_interceptor(InventoryReservationGuardInterceptor())
+    # [DEMAND_ENTRY 2026-10-31] 需求入口守卫（M1）。
+    from meta.core.interceptors.demand_entry_guard_interceptor import DemandEntryGuardInterceptor
+    bo_framework.register_interceptor(DemandEntryGuardInterceptor())
+    # [BO-PLATFORM 2026-11-06] 行语义通用守卫（P54）。
+    from meta.core.interceptors.line_guard_interceptor import LineGuardInterceptor
+    bo_framework.register_interceptor(LineGuardInterceptor())
+    # [PURCHASE_ORDER 2026-11-01] 采购订单守卫（P50）。
+    from meta.core.interceptors.purchase_order_guard_interceptor import PurchaseOrderGuardInterceptor
+    bo_framework.register_interceptor(PurchaseOrderGuardInterceptor())
+    # [CONSIGNMENT 2026-11-20] 供应商寄售守卫（P49，早于采购订单守卫）。
+    from meta.core.interceptors.consignment_guard_interceptor import ConsignmentGuardInterceptor
+    bo_framework.register_interceptor(ConsignmentGuardInterceptor())
+    # [C5 2026-11-21] 声明式守卫（P48，早于供应商寄售）。
+    from meta.core.interceptors.declarative_guard_interceptor import DeclarativeGuardInterceptor
+    bo_framework.register_interceptor(DeclarativeGuardInterceptor())
+    # [G15 2026-11-04] 项目任务执行守卫（P51）。
+    from meta.core.interceptors.project_task_guard_interceptor import ProjectTaskGuardInterceptor
+    bo_framework.register_interceptor(ProjectTaskGuardInterceptor())
+    # [DOCUMENT_TYPE 2026-11-01] 单据类型守卫（T-D20，平台层）。
+    from meta.core.interceptors.document_type_guard_interceptor import DocumentTypeGuardInterceptor
+    bo_framework.register_interceptor(DocumentTypeGuardInterceptor())
+    # [SALES_ORDER 2026-10-25] 客户销售组织守卫（P49）。
+    from meta.core.interceptors.customer_sales_org_guard_interceptor import CustomerSalesOrgGuardInterceptor
+    bo_framework.register_interceptor(CustomerSalesOrgGuardInterceptor())
+    # [TERRITORY 2026-10-25] 区域守卫（P50）。
+    from meta.core.interceptors.territory_guard_interceptor import TerritoryGuardInterceptor
+    bo_framework.register_interceptor(TerritoryGuardInterceptor())
+    # [F3 2026-10-20] 镜像行守卫（P43）+ [FR-005 2026-12-01] 客商档案守卫（P44）。
+    #   [模块门控] party 轴在 BIP 应用架构管理部署下不适用。
+    from meta.core.consistency_guard import ComputedFieldHandler
+    if is_module_enabled('party'):
+        from meta.core.interceptors.party_relation_guard_interceptor import PartyRelationGuardInterceptor
+        bo_framework.register_interceptor(PartyRelationGuardInterceptor())
+        from meta.core.interceptors.party_account_guard_interceptor import PartyAccountGuardInterceptor
+        bo_framework.register_interceptor(PartyAccountGuardInterceptor())
+        # [internal_mark 派生 2026-10-22] 落 ComputedFieldHandler：
+        #   覆盖 bo_api / manage_api / Excel 导入三条写路径。
+        from meta.services.party_relation_guard_service import derive_internal_mark_hook
+        ComputedFieldHandler.register_hook('party_relation', derive_internal_mark_hook)
+    # [formatted_address 派生 2026-10-23] 地址全文拼接，同样落 ComputedFieldHandler。
+    from meta.services.address_derive_service import derive_formatted_address_hook
+    ComputedFieldHandler.register_hook('address', derive_formatted_address_hook)
+
+
 register_inventory_ports()
 register_work_asset_ports()
 register_event_subscriptions()

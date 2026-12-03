@@ -6,11 +6,11 @@
 
 ## （根目录） (334)
 
-- [战略合同层 Spec（Strategic Contract Layer）](spec-strategic-contract-2026-12-03.md) · 828 行 · 2026-12-03
+- [战略合同层 Spec（Strategic Contract Layer）](spec-strategic-contract-2026-12-03.md) · 870 行 · 2026-12-03
 - [设计稿：财务模块边界与过账架构 — 元数据驱动 + 单一事实架构](spec-project-g15-finance-boundary-2026-11-04.md) — 设计稿（仅研究 · 594 行 · 2026-12-03
 - [平台级电子签署 Spec（E-Signature）](spec-platform-e-signature-2026-12-03.md) · 659 行 · 2026-12-03
 - [平台级文档抽取 / OCR Spec（Document Extraction）](spec-platform-document-extraction-2026-12-02.md) · 736 行 · 2026-12-03
-- [跨层收敛细化方案：L3↔L4 与 L0→领域服务（2026-12-03）](spec-platform-cross-layer-convergence-2026-12-03.md) · 210 行 · 2026-12-03
+- [跨层收敛细化方案：L3↔L4 与 L0→领域服务（2026-12-03）](spec-platform-cross-layer-convergence-2026-12-03.md) · 211 行 · 2026-12-03
 - [Spec：财务域 Phase 0 —— 会计事件与过账契约（C 混合型）](spec-finance-phase0-2026-12-03.md) — 待确认（Spec · 382 行 · 2026-12-03
 - [SAP 合同管理（Contract Management）深度研究（2026-12-03）](research-sap-contracts-2026-12-03.md) · 567 行 · 2026-12-03
 - [采购/ERP 套件合同能力竞品调研（6 家）](research-procurement-suite-contracts-2026-12-03.md) · 361 行 · 2026-12-03

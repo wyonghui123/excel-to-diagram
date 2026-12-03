@@ -1,5 +1,5 @@
 {
-  "core_services_import_lines": 251,
+  "core_services_import_lines": 246,
   "present_blacklisted_modules": [
     "customer_invoice_service",
     "inventory_posting_service",

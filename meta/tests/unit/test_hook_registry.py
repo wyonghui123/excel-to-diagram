@@ -65,3 +65,53 @@ def test_startup_registers_l1_required_hooks():
     # P3：L4→L3 端口
     assert callable(get_hook('work.order_service'))
     assert callable(get_hook('asset.lifecycle'))
+
+
+def test_p4_domain_interceptors_use_shared_composition_root():
+    """P4：域守卫拦截器由组合根统一装配，两条启动路径共用同一函数。"""
+    import inspect
+
+    import meta.server as server
+    from meta.api import wiring
+    from meta.core.app_builder import ApplicationBuilder
+
+    assert hasattr(wiring, 'register_domain_interceptors')
+    assert hasattr(wiring, 'register_bo_actions')
+    assert 'register_domain_interceptors' in inspect.getsource(
+        ApplicationBuilder.with_interceptors)
+    # conftest 的 _safe_create_app_wrapper 会替换 create_app，
+    # 原函数保存在 server._original_create_app。
+    create_app = getattr(server, '_original_create_app', server.create_app)
+    assert 'register_domain_interceptors' in inspect.getsource(create_app)
+    assert 'register_bo_actions' in inspect.getsource(
+        ApplicationBuilder.with_bo_actions)
+
+
+def test_p4_register_domain_interceptors_registers_guards():
+    """P4 启动冒烟：组合根函数把域守卫装到传入的框架上（不污染全局单例）。"""
+    from meta.api.wiring import register_domain_interceptors
+
+    class _FakeFramework:
+        def __init__(self):
+            self.interceptors = []
+
+        def register_interceptor(self, interceptor):
+            self.interceptors.append(interceptor)
+
+    fake = _FakeFramework()
+    register_domain_interceptors(fake)
+    # 41 个域守卫；party 模块启用时再加 2 个（party_relation / party_account）。
+    assert len(fake.interceptors) >= 41
+    assert all(hasattr(item, 'priority') for item in fake.interceptors)
+
+
+def test_p4_document_status_literals_reexported():
+    """P4：状态字面量下沉 L0 后，receipt / shipment 仍可原路径导入。"""
+    from meta.core.document_status import STATUS_POSTED, STATUS_SHIPPED
+    from meta.services.receipt_service import STATUS_POSTED as receipt_posted
+    from meta.services.shipment_service import STATUS_SHIPPED as shipment_shipped
+
+    assert STATUS_POSTED == 'posted'
+    assert STATUS_SHIPPED == 'shipped'
+    assert receipt_posted == STATUS_POSTED
+    assert shipment_shipped == STATUS_SHIPPED
