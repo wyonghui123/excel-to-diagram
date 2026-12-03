@@ -243,9 +243,57 @@
 
 - FR-003-5 已完成的 12 文件 / 1,686 行逻辑归属仍然成立；本轮新增的 `allocation_*`、`consignment_*`、`customer_consignment_*`、`delivery_*`、`demand_entry_*`、`requisition_*`、`sourcing_*`、`wave_*`、`transport_*`、`stock_*` 等均为域实现（唯一写入口或单据级规则），留 L4。
 - 逐个核对后的留层理由：`internal_trade_policy`（206）= ISO 内部购销策略纯函数，属商务规则而非 L1 平台规则或 L5 横切；`supplier_sourcing_import_service`（293）依赖 L4 `supplier_negotiation_service`，泛化前不能上移 L0；`inventory_aging_service`（433）、`stock_availability_service`（337）、`demand_trace_service`（454）读取 L4 库存/需求事实，按「L5 不得依赖 L4」规则留 L4；`transport_dims`（180）与 L3 `work_order_dims` 同属维度解析机制，随机制收敛处理。
-- **interceptor 口径更新**：由首轮 38 个 / 5,397 行增至 **42 个 / 7,505 行**（新增 `sourcing_guard_interceptor` 434、`consignment_guard_interceptor` 327、`demand_entry_guard_interceptor` 214、`internal_iso_guard_interceptor` 108 等）；新增者含域规则，不能按样板统一下沉。纯样板仍集中在 <100 行的小型 interceptor（`batch_selection_policy` 61、`equipment` 62、`process_instruction` 62、`work_definition_sequence` 67、`batch` 71、`party_account` 73、`customer_sales_org` 76、`tax` 78、`party_relation` 79、`config_rule` 79），统一归 **L0 声明式配置改造**，不做逐个层级迁移。
+- **interceptor 口径更新（按 baseline 实际归属）**：`meta/services` 下共 **42 个 / 7,505 行**；首轮「38 个 / 5,397 行」为全目录口径，并非 L4 口径。按首匹配实测：L4 18 个 / 4,780 行、L2 15 个 / 1,404 行、L5 2 个 / 145、L1 2 个 / 378、L3 1 个 / 62、L0 1 个 / 79，另有 **3 个 / 657 行未命中任何层**（`org_admin` 425、`territory` 116、`type_definition` 116），见「优化项细化 C」。纯样板集中在 ≤127 行的 21 个 / 1,864 行，归 **L0 机制整合**（非层级下沉）。
 
-**结论**：L4 维持「可安全下沉的机制已收敛完毕」；L3 无整体下沉项，仅保留两个后续选项——①纯样板 interceptor 收敛为 L0 声明式配置；②按 P2 拆分 `asset_lifecycle`（主数据 vs 生命周期事实）。两者均不改 baseline 归属，故本轮无代码/配置改动。
+**结论**：L4 维持「可安全下沉的机制已收敛完毕」；L3 无整体下沉项。上一轮的两个可选优化项经细化后见下节（A 机制整合 / B 暂缓 / 新增 C 守卫归属缺口）；A、B 均不改 baseline 归属，C 为补模式，故本轮无代码改动。
+
+**优化项细化（2026-12-03，只出方案不实施）**
+
+#### A. 薄守卫拦截器 → L0 单一适配器 + 组合根注册表（建议 P1）
+
+**现状证据**
+- 42 个 `*_guard_interceptor`（`meta/services`）共用同一骨架：`priority` → `should_execute`（对象白名单 + `crud_create/update`）→ 合并 `old_data` → 调域服务 → 把 `XxxGuardError.field_name/rule` 转 `ValidationFailedError` → `after_action` 空实现。例：`tax` 78、`party_account` 73、`batch_selection_policy` 61、`work_definition_sequence` 67、`equipment` 62。
+- 两条既有机制均未覆盖这批文件：①`DeclarativeGuardInterceptor`（priority 48）+ `guard_registry.GUARDS`（纯 SQL 只读，core 无 `meta.services` import）目前只在 `task.yaml` 声明 11 条；②`meta/core/domain_rules.py` 跨通道校验只有 equipment / sales_order 两条。
+- 制约：45 个测试文件 / 260 处 `GuardInterceptor` 引用，直接删类会大面积改测试；`meta/api/wiring.py` 是组合根且不在分层扫描范围（只扫 `meta/services`），因此「规则留域服务、装配写 wiring、适配器在 L0」不产生新的跨层边。
+
+**目标形态**
+- 新增 `meta/core/interceptors/service_guard_interceptor.py`：`ServiceGuardSpec(objects, actions, priority, service_factory, method_by_object, arg_builder=None, error_types=())`，统一做 old_data 合并、按对象分派、错误映射；`after_action` 空实现。
+- `meta/api/wiring.py` 收敛为一张注册表，每项一行；`register_interceptor` 已按 priority 排序。
+- 域服务不动；需 manage / 导入同口径的规则迁 `meta/core/domain_rules.py` 共用（沿用 equipment / sales_order 先例）。
+
+**分批**
+| 批次 | 范围 | 行数 | 适配点 |
+|---|---|---|---|
+| 1 | ≤81 行 13 个（`batch_selection_policy` 61 … `serial_tracking` 81） | 934 | 单/多对象 → 方法映射即可；`party_account` 用 `arg_builder` 传角色 |
+| 2 | 108–192 行 11 个 | 2,205 | 先核对是否含跨对象 / 后置逻辑，逐项确认 |
+| 3 | 202–517 行 9 个 | 3,436 | 规则本体复杂，仅登记不迁移 |
+- 不适用：`uom_conversion`（V2/V4/V5/V8 跨对象换算）、`org_admin`（行级写范围委托）、`line_guard`（通用行语义）、`work_order_lifecycle`（路由 L3 生命周期）——非「单对象 → 单服务方法」形态。
+
+**步骤**：适配器 + 单测（分派 / old_data 合并 / 错误映射 / 优先级 / 未知对象短路）→ 批次 1（保留约 10 行兼容子类，测试按文件分批改）→ 批次 2 → 审计用例「新增写前校验不得新增 `*_guard_interceptor.py`」（白名单只减不增）。
+
+**风险**：错误类型不统一（spec 逐项声明 `error_types`）；合并策略差异（`arg_builder` 承接）；测试引用（兼容子类兜底）；manage / 导入通道缺口不由本项解决。
+
+**收益**：42 份骨架 → 1 份 + 1 张表；批次 1+2 约 24 个文件 / 3,139 行重复骨架可删（域规则保留）。文件仍归 L3/L4，`layer_violations` 不变——定位是机制整合，不是层级下沉。
+
+#### B. `asset_lifecycle` 拆分（维持 P2 观察，不建议排期）
+
+**现状证据**
+- `asset_lifecycle_service` 1,034 + `asset_lifecycle_actions` 256 + `asset_card_handlers` 57；仅 import L0（control_parameter / event_outbox / number_sequence / asset_errors）；hook `asset.lifecycle` 由 wiring 注册，L4 `inventory_issue_service` 经 hook 调用，无 L3↔L4 静态边。
+- 职责混合：①卡片身份 / 静态属性与枚举校验；②派生（SCRAPPED/RETIRED > IN_SERVICE > INSTALLED > IN_STOCK > DRAFT）；③建卡编排（收货 / 领用两入口，跨读 receipt / inventory / purchase 表）；④安装 / 拆卸 / 投运 / 资本化 / 冲销 / 退役；⑤RTV 与退役阻断（在档工单 / 质量事件计数）。
+- 契约约束：资产 P0 将 13 个字段声明为 `readonly_always` 且「只由 AssetLifecycleService 写」，`test_asset_spec_contract` 冻结；`v361__asset_lifecycle_derivation` 另存一份派生口径。
+
+**可行边界**：L2 只能承接 `_get_equipment`、枚举读取 / 断言、`_resolve_asset_class`、`_item_group_id`、`_split_cards`（约 250–300 行）；建卡编排、派生、安装 / 投运 / 资本化 / 退役、事件取号、阻断必须留 L3（依赖跨域事实）。
+**拆分代价**：`layers.order` 中 L3 先于 L2 首匹配，`^equipment_` 会吞掉新模块，须给 L3 加 `^equipment_(?!master_service$)`；13 个只读字段「唯一写入方」表述需同步资产 P0 spec 与 v361 迁移；4 组测试受影响。
+
+**结论**：不排期。L3 当前合规且无可消除的越层边，拆分只改善概念纯度。低风险替代：把枚举驱动校验（读 YAML registry，属 L0 机制）抽到 `meta/core`，L3 只留领域断言，约减 60–80 行，不改 baseline 与资产契约。
+
+#### C. 补全 3 个未归属守卫的层模式（建议 P1，纯收益）
+
+- `org_admin_guard_interceptor` 425、`territory_guard_interceptor` 116、`type_definition_guard_interceptor` 116 因 `module_patterns` 的 `$` 锚点或前缀缺失未命中任何层，当前**不被分层扫描**（其 import 不被检查）。
+- 静态核对：三者只 import L0（`meta.core.interceptors.base`）与 `territory_guard_service`（L2）/ `type_definition_guard_service`（L0），补模式后不会新增违规。
+- 建议：L1 增 `^org_admin_guard`，L2 增 `^territory_guard_interceptor$`，L0 增 `^type_definition_guard_interceptor$`（或去掉对应 `$`）；随后跑 `test_layering_contract.py` 确认 `layer_violations` 不增。
+
+**优先级**：C（小、纯收益，先做）→ A（批次 1）→ B（仅可选的低风险抽取）。
 
 ---
 
