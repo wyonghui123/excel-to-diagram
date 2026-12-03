@@ -25,6 +25,7 @@ from typing import Dict, List, Optional
 from pathlib import Path
 
 from meta.core.models import MetaObject, registry
+from meta.core.menu_layering import group_for as _layer_group_for
 
 logger = logging.getLogger(__name__)
 
@@ -194,6 +195,8 @@ class MenuAutoGenerator:
             'page_type': 'object_list',
             'primary_object_type': meta_obj.id,
             'object_types': [meta_obj.id],
+            # [v434] 自动菜单直接挂到架构层分组，避免 sb0+parent='' 孤岛
+            'parent_menu': _layer_group_for(menu_code, meta_obj.id, [meta_obj.id]),
             'bo_bindings': bo_bindings,
             'required_permissions': required_permissions,
             'required_any_permission': False,

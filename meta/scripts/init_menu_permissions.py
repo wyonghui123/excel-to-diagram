@@ -32,6 +32,18 @@ _YAML_ERROR = getattr(yaml, 'YAMLError', ValueError)
 if sys.stdout.encoding != 'utf-8':
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 
+# [v434 2026-12-03] 菜单分层归位（L0–L5）：顶层 14 分组，其余按 BO 所属层挂载。
+#   只做控制台脚本直接执行时也能 import（脚本目录不在项目根时补 sys.path）。
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if _PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, _PROJECT_ROOT)
+try:
+    from meta.core.menu_layering import apply_layering as _apply_menu_layering
+except ImportError:  # 打包/精简环境无 meta 包时不影响原有菜单同步
+    _apply_menu_layering = None
+if sys.stdout.encoding != 'utf-8':
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+
 
 # 步骤 7.5 / 7.6 白名单：由 migration 创建/维护、本脚本未声明的菜单。
 # 缺登记时每次 init 都会把它们当 stale 物理删除；而 schema_migrations 里
@@ -61,6 +73,18 @@ MIGRATION_OWNED_MENUS = (
     'rebate-volume-report',
     'rebate-accrual-report',
     'rebate-settlement-report',
+    # [v434 2026-12-03] 菜单分层归位：非 system_menus 声明的 11 个顶层分组
+    'project-task-center',
+    'inventory-transfer',
+    'production-execution',
+    'party-master',
+    'material-bom',
+    'location-warehouse-unit',
+    'finance-resource-master',
+    'pricing-center',
+    'quality-management',
+    'org-permission',
+    'platform-integration',
 )
 
 
@@ -2972,6 +2996,75 @@ def init_menu_permissions(db_path):
                 'message': '建议分配员工数据权限'
             })
         },
+        # [v434 2026-12-03] L5 质量管理：补齐 inspection 域入口（此前无菜单）
+        {
+            'menu_code': 'inspection-management',
+            'menu_name': '质量检验',
+            'menu_path': '/quality/inspection',
+            'icon': 'CircleCheck',
+            'color': '#f97316',
+            'sort_order': 110,
+            'parent_menu': 'quality-management',
+            'page_type': 'object_list',
+            'primary_object_type': 'inspection',
+            'object_types': json.dumps(['inspection']),
+            'bo_bindings': json.dumps([
+                {'bo_id': 'inspection', 'role': 'primary',
+                 'include_actions': ['create', 'read', 'update', 'delete', 'list']},
+            ]),
+            'required_permissions': json.dumps([
+                'inspection:create', 'inspection:read',
+                'inspection:update', 'inspection:delete',
+            ]),
+            'description': '检验单（来料 / 过程 / 出货检验）',
+            'show_in_sidebar': 0,
+        },
+        {
+            'menu_code': 'inspection-plan-management',
+            'menu_name': '检验计划',
+            'menu_path': '/quality/inspection-plan',
+            'icon': 'DocumentChecked',
+            'color': '#f97316',
+            'sort_order': 111,
+            'parent_menu': 'quality-management',
+            'page_type': 'object_list',
+            'primary_object_type': 'inspection_plan',
+            'object_types': json.dumps(['inspection_plan']),
+            'bo_bindings': json.dumps([
+                {'bo_id': 'inspection_plan', 'role': 'primary',
+                 'include_actions': ['create', 'read', 'update', 'delete', 'list']},
+            ]),
+            'required_permissions': json.dumps([
+                'inspection_plan:create', 'inspection_plan:read',
+                'inspection_plan:update', 'inspection_plan:delete',
+            ]),
+            'description': '检验计划与抽样规则',
+            'show_in_sidebar': 0,
+        },
+        {
+            'menu_code': 'inspection-characteristic-management',
+            'menu_name': '检验特性',
+            'menu_path': '/quality/inspection-characteristic',
+            'icon': 'List',
+            'color': '#f97316',
+            'sort_order': 112,
+            'parent_menu': 'quality-management',
+            'page_type': 'object_list',
+            'primary_object_type': 'inspection_characteristic',
+            'object_types': json.dumps(['inspection_characteristic']),
+            'bo_bindings': json.dumps([
+                {'bo_id': 'inspection_characteristic', 'role': 'primary',
+                 'include_actions': ['create', 'read', 'update', 'delete', 'list']},
+            ]),
+            'required_permissions': json.dumps([
+                'inspection_characteristic:create',
+                'inspection_characteristic:read',
+                'inspection_characteristic:update',
+                'inspection_characteristic:delete',
+            ]),
+            'description': '检验特性目录',
+            'show_in_sidebar': 0,
+        },
     ]
 
     # ========== 菜单展示字段：YAML 单一事实（S4） ==========
@@ -3323,6 +3416,18 @@ def init_menu_permissions(db_path):
         print("  [OK] 无冗余条目")
     else:
         print(f"  [OK] 清理了 {removed_nav} 条冗余导航菜单")
+
+    # ========== 步骤7.6.5：按 L0–L5 架构层归位菜单（v434） ==========
+    # 顶层只保留 14 个分组；其余菜单 show_in_sidebar=0 并挂到所属层分组。
+    # 历史聚合 hub / 示例应用 / 指向不存在 BO 的僵尸菜单置 is_active=0。
+    # 必须放在 7.6 之后：分组菜单不在 system_menus，先清理再由本步骤重建。
+    print("\n[步骤7.6.5] 按架构层归位菜单...")
+    if _apply_menu_layering is None:
+        print("  [SKIP] meta.core.menu_layering 不可用")
+    else:
+        layering = _apply_menu_layering(cursor)
+        print("  [OK] 新建分组 %(created_groups)s / 归位 %(reparented)s / "
+              "下架 %(deactivated)s" % layering)
 
     # ========== 步骤7.7：FR-013 轻量版 — 把菜单权限展开到角色 ==========
     # 背景 (BMRD-2026-06-14): 菜单的 required_permissions 只是元数据声明, 运行时权限
