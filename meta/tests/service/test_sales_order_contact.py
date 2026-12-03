@@ -29,7 +29,7 @@ sys.path.insert(0, ROOT)
 
 from meta.core.datasource import get_data_source  # noqa: E402
 from meta.core.interceptors.audit_interceptor import AuditInterceptor  # noqa: E402
-from meta.core.interceptors.sales_order_guard_interceptor import (  # noqa: E402
+from meta.services.sales_order_guard_interceptor import (  # noqa: E402
     SalesOrderGuardInterceptor,
 )
 from meta.core.models import registry  # noqa: E402

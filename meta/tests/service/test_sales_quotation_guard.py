@@ -30,7 +30,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.sales_quotation_guard_interceptor import (
+from meta.services.sales_quotation_guard_interceptor import (
     SalesQuotationGuardInterceptor,
 )
 from meta.services.sales_quotation_guard_service import (

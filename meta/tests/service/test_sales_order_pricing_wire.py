@@ -13,7 +13,7 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-from meta.core.interceptors.sales_order_guard_interceptor import (
+from meta.services.sales_order_guard_interceptor import (
     SalesOrderGuardInterceptor,
 )
 from meta.services.sales_order_pricing_service import SalesOrderPricingService
@@ -327,7 +327,7 @@ def _context(ds, *, object_id, action, params=None, object_id_value=None,
 
 @pytest.fixture
 def interceptor(monkeypatch):
-    import meta.core.interceptors.sales_order_guard_interceptor as mod
+    import meta.services.sales_order_guard_interceptor as mod
     _RecordingPricing.calls = []
     monkeypatch.setattr(mod, 'SalesOrderPricingService', _RecordingPricing)
     return SalesOrderGuardInterceptor()

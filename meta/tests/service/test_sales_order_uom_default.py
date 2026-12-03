@@ -22,7 +22,7 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-from meta.core.interceptors.sales_order_guard_interceptor import (
+from meta.services.sales_order_guard_interceptor import (
     SalesOrderGuardInterceptor,
 )
 from meta.services.sales_order_guard_service import (

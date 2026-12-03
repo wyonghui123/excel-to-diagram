@@ -91,7 +91,7 @@ def register_domain_interceptors(bo_framework=None) -> None:
     from meta.core.interceptors.payment_term_guard_interceptor import PaymentTermGuardInterceptor
     bo_framework.register_interceptor(PaymentTermGuardInterceptor())
     # [SALES_CONF 2026-10-25] 销售配置守卫（P46）。
-    from meta.core.interceptors.sales_config_guard_interceptor import SalesConfigGuardInterceptor
+    from meta.services.sales_config_guard_interceptor import SalesConfigGuardInterceptor
     bo_framework.register_interceptor(SalesConfigGuardInterceptor())
     # [TYPE_DEF 2026-10-25] 类型字典守卫（P47）。
     from meta.core.interceptors.type_definition_guard_interceptor import TypeDefinitionGuardInterceptor
@@ -112,13 +112,13 @@ def register_domain_interceptors(bo_framework=None) -> None:
     from meta.core.interceptors.configuration_guard_interceptor import ConfigurationGuardInterceptor
     bo_framework.register_interceptor(ConfigurationGuardInterceptor())
     # [SALES_ORDER 2026-10-25] 销售订单守卫（P49）。
-    from meta.core.interceptors.sales_order_guard_interceptor import SalesOrderGuardInterceptor
+    from meta.services.sales_order_guard_interceptor import SalesOrderGuardInterceptor
     bo_framework.register_interceptor(SalesOrderGuardInterceptor())
     # [SALES_QUOTATION 2026-11-17] 销售报价单守卫（P47）。
-    from meta.core.interceptors.sales_quotation_guard_interceptor import SalesQuotationGuardInterceptor
+    from meta.services.sales_quotation_guard_interceptor import SalesQuotationGuardInterceptor
     bo_framework.register_interceptor(SalesQuotationGuardInterceptor())
     # [SALES_CONTRACT 2026-11-15] 销售合同守卫（P48）。
-    from meta.core.interceptors.sales_contract_guard_interceptor import SalesContractGuardInterceptor
+    from meta.services.sales_contract_guard_interceptor import SalesContractGuardInterceptor
     bo_framework.register_interceptor(SalesContractGuardInterceptor())
     # [CPQ T3 2026-12-02] 设备守卫（P50）。
     from meta.core.interceptors.equipment_guard_interceptor import EquipmentGuardInterceptor

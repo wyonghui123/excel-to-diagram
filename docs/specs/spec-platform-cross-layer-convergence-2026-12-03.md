@@ -12,6 +12,7 @@
 | P2 库存/分包端口 | ✅ 2026-12-03 | 新增 `meta/core/inventory_constants.py` + `meta/api/wiring.py`；4 个 hook（reservation/availability/sequence/subcontract）；L3→L4 9→1（剩 `commitment_handlers`）；layering 12、hook_registry 5 全绿 |
 | P3 L4→L3 + 订阅反转 | ✅ 2026-12-03 | 新增 `meta/core/asset_errors.py`；`work.order_service` / `asset.lifecycle` 端口；`asset_card_handlers` 订阅移至组合根；**L3↔L4 = 0**；layering 13、hook_registry 5、asset_card 9、asset_lifecycle 33、transport 11、inventory_issue 25、fulfillment_actions 17 全绿 |
 | P4 常量 + 组合根 | ✅ 2026-12-03 | 新增 `meta/core/document_status.py`（receipt/shipment 再导出）；域守卫清单与 BO/履约动作注册收口到 `meta/api/wiring.py`（`register_domain_interceptors` / `register_bo_actions`），`server.create_app` 与 `app_builder.with_interceptors` 共用；`core_services_import_lines` 251→246；layering 13、hook_registry 8、app_builder 22 全绿 |
+| P5a 销售域拦截器下沉 | ✅ 2026-12-03 | `sales_order/quotation/contract/config_guard_interceptor` 迁至 `meta/services`（层判定落 L4）；wiring 与 10 个测试 import 同步；`core_services_import_lines` 246→225；layering 13、hook_registry 8、sales_order_guard 116 全绿 |
 
 > `test_inventory_reservation_service` 有 1 个既有失败（`INV_HARD_PEG_CONFLICT` 未触发，
 > 日志显示 `on_hand<=0`），与本次仅移动异常类无关；同一库存余额不可见问题也出现在

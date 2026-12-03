@@ -15,7 +15,7 @@ from meta.core.exceptions import ValidationFailedError
 from meta.core.interceptors.equipment_guard_interceptor import (
     EquipmentGuardInterceptor,
 )
-from meta.core.interceptors.sales_quotation_guard_interceptor import (
+from meta.services.sales_quotation_guard_interceptor import (
     _QUOTE_GATE_KWARGS,
 )
 from meta.services.document_approval_gate import DocumentApprovalGate
@@ -113,7 +113,7 @@ def test_discount_gate_query_failure_does_not_block():
 
 
 def _order_gate(rows=None):
-    from meta.core.interceptors.sales_order_guard_interceptor import (
+    from meta.services.sales_order_guard_interceptor import (
         _ORDER_GATE_KWARGS,
     )
     gate = DocumentApprovalGate(_FakeDataSource(rows), 'sales_order',

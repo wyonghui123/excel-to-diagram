@@ -12,7 +12,7 @@ pytestmark = pytest.mark.unit
 from types import SimpleNamespace
 
 from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.sales_config_guard_interceptor import (
+from meta.services.sales_config_guard_interceptor import (
     SalesConfigGuardInterceptor,
 )
 from meta.services.sales_config_guard_service import (
