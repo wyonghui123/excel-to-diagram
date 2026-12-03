@@ -8,7 +8,7 @@
 - 本模块不写库、不改状态，只做判定。
 """
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from meta.core.metadata_resolver import MetadataResolver
 from meta.services.signature import constants as C
@@ -38,16 +38,24 @@ SIGN_ACTION_META: Dict[str, Dict[str, Any]] = {
 }
 
 
-def sign_actions(task: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """签署页可用动作：任务未终结 = 主动作（sign/approve）+ 拒签。"""
+def sign_actions(task: Dict[str, Any], request_status: Optional[str] = None) -> List[Dict[str, Any]]:
+    """签署页可用动作：任务未终结且请求仍进行中 = 主动作（sign/approve）+ 拒签。
+
+    ``request_status`` 用于拦截「同批其他参与方已拒签 / 请求已撤回 / 已过期」的情况，
+    避免剩余任务页面仍展示可点击按钮（提交时后端会返回冲突）。
+    """
     if not task or task.get('status') in C.TASK_TERMINAL:
         return []
-    actions: List[Dict[str, Any]] = []
+    if request_status is not None and request_status not in C.ACTIVE_REQUEST_STATUSES:
+        return []
     primary = task.get('action')
-    if primary in ('sign', 'approve'):
-        actions.append({'id': primary, **SIGN_ACTION_META[primary]})
-    actions.append({'id': 'decline', **SIGN_ACTION_META['decline']})
-    return actions
+    # 抄送（view）任务只读，不下发任何动作（含拒签）。
+    if primary not in ('sign', 'approve'):
+        return []
+    return [
+        {'id': primary, **SIGN_ACTION_META[primary]},
+        {'id': 'decline', **SIGN_ACTION_META['decline']},
+    ]
 
 
 def _action(name: str, **extra) -> Dict[str, Any]:

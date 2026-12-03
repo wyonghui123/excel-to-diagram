@@ -816,7 +816,7 @@ def get_sign_task(ds, token: str) -> Dict[str, Any]:
             'expires_at', 'business_object_type')},
         'task': {k: task.get(k) for k in (
             'id', 'action', 'status', 'token_expires_at')},
-        'actions': sign_actions(task),
+        'actions': sign_actions(task, request_row['status']),
         'document': {k: document.get(k) for k in (
             'id', 'file_name', 'mime_type', 'version_no', 'sha256_before')}
         if document else None,

@@ -234,6 +234,15 @@ const terminal = computed(() => {
         : '操作已完成，可关闭此页面。'
     }
   }
+  // 请求已被其他参与方拒签 / 撤回 / 过期：后端不再下发动作，直接展示终态。
+  // 依赖 ui-meta 加载完成（requestStatusColumn 非空），避免闪现原始状态码。
+  if (context.value && !actions.value.length && requestStatusColumn.value) {
+    return {
+      title: statusLabel.value,
+      badge: statusBadge.value,
+      hint: '该签署请求已结束，请联系发起人。'
+    }
+  }
   return null
 })
 

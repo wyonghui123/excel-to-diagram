@@ -188,12 +188,60 @@ def test_sign_view_exposes_actions_from_backend(ds):
     assert decline['style'] == 'danger'
 
 
+def _submitted_pair(ds):
+    provider_id = _seed_provider(ds)
+    created = service.create_draft(
+        ds,
+        {
+            'scene': 'purchase_contract',
+            'business_object_type': 'purchase_contract',
+            'business_object_id': 1002,
+            'subject': '测试双人签署',
+            'auth_level_required': 'face',
+            'provider_id': provider_id,
+            'requested_by': 'tester',
+        },
+        [
+            {'role': 'signer', 'party_type': 'supplier_contact',
+             'display_name': '供应商甲', 'auth_level': 'face', 'order_no': 1},
+            {'role': 'signer', 'party_type': 'internal_user',
+             'display_name': '采购员乙', 'auth_level': 'face', 'order_no': 2},
+        ],
+        [{
+            'source_attachment_id': 9002,
+            'file_name': 'pair.pdf',
+            'mime_type': 'application/pdf',
+            'sha256_before': 'c' * 64,
+        }],
+        tenant_id=1)
+    return service.submit_request(ds, created['request']['id'], tenant_id=1)
+
+
+def test_sign_actions_disabled_after_peer_declines(ds):
+    """S3 契约：同批其他参与方拒签后，剩余任务不再下发可点击动作。"""
+    submitted = _submitted_pair(ds)
+    tokens = [link['token'] for link in submitted['sign_links']]
+    assert len(tokens) == 2
+
+    service.submit_sign_action(
+        ds, tokens[0], 'decline',
+        reason='合同金额与报价单不一致，需重新核对条款。')
+
+    view = service.get_sign_task(ds, tokens[1])
+    assert view['request']['status'] == 'declined'
+    assert view['actions'] == []
+
+
 def test_sign_actions_empty_after_terminal():
     """任务终结后不再下发动作（终态页只展示结果）。"""
     from meta.services.signature.ui import sign_actions
 
     assert sign_actions({}) == []
     assert sign_actions({'status': 'signed', 'action': 'sign'}) == []
+    # 请求已拒签/撤回/过期时，即使任务未终结也不下发动作
+    assert sign_actions({'status': 'pending', 'action': 'sign'}, 'declined') == []
+    # 抄送（view）任务只读，不得出现拒签动作
+    assert sign_actions({'status': 'pending', 'action': 'view'}) == []
 
 
 def test_hosted_capability_without_resolver_falls_back(ds, monkeypatch):
