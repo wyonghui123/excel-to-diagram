@@ -354,7 +354,7 @@
 
 ---
 
-### FR-009 统一位置与资源模型（P1）
+### FR-009 统一位置与资源模型（P1，已落地）
 
 **现状（2026-12-01 复核，位置模型已统一，不需要重构）**：
 - 位置轴是**一张自引用树**：`locations.parent_id`，`location_type ∈ {site, warehouse, zone, bin}`（[location.yaml](file:///d:/filework/excel-to-diagram/meta/schemas/location.yaml#L1-L10)）。层级合法性：`site` 可作根、也可嵌套（园区→工厂）；`warehouse` 只能挂 `site`；`zone` 是可选中间层；`bin` 挂 `warehouse`。
@@ -376,6 +376,13 @@
 4. 复用既有 `locations` / `work_areas` / `work_area_locations` / `location_class`；不新增平行表、不新增 `location_type` 枚举值。
 
 **验收**：`resolve_location` 对上面三类场景返回同一结构；守卫：`location_type` 枚举值集合冻结为 `{site, warehouse, zone, bin}`，新增即红；线边库不出现独立 `warehouse` 记录（负向用例）。
+
+**落地记录（2026-12-03 验收）**：
+- **薄解析口**：`meta/services/location_resolver.py::resolve_location(ds, value, kind=None)`（L2，只读），固定返回 `RESOLVED_KEYS = (site_id, warehouse_id, zone_id, bin_id, work_area_id, resource_group_id)`；支持 id/编码自动定位，沿 `locations.parent_id` 上溯补祖先（防环），`work_area_id` 由 `work_area_locations` 反查、`resource_group_id` 由 `work_area_resource_groups` 反查，未命中层为 `None`。
+- **结构统一**：工厂内仓储 / 仓库内加工 / 配送交付三类场景均返回同一六键结构（测试逐场景断言），无平行表、无新增 `location_type` 枚举、无「线边仓库」记录。
+- **守卫**：`test_location_type_enum_frozen` 冻结 `{site, warehouse, zone, bin}`；`test_masterdata_work_area.py` 的 `work_area_warehouse_is_warehouse` / `work_area_member_same_warehouse` 守卫保证 work_area 只能挂真实 `warehouse` 且成员库位同仓，`test_work_area_has_no_org_id` / `test_location_has_no_work_area_backref` 防回写污染。
+- **接入现状**：当前无 L3 service 调用该解析口（供 FR-010 场景包接入）；未改动任何既有位置读写路径。
+- **验收**：`test_location_resolver.py` + `test_masterdata_work_area.py` + `test_masterdata_work_area_resource_group.py` 共 **26 项全绿**。
 
 ---
 
