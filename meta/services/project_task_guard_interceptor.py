@@ -13,16 +13,16 @@
     本拦截器覆盖通用 BO CRUD 写路径（含更新），口径调用同一函数。
   · G9 的 409 语义由 `ProjectTaskGuardError.status_code` 承载；BO 框架统一
     返回 400 时，明细里仍带 http_status 供前端映射。
+  · 本模块归属 L1（project_*），对 L3 工单服务与 L4 库存预留只经 hook 解析，
+    禁止直接 import 上层服务。
 """
 
 import logging
 from typing import TYPE_CHECKING
 
+from meta.core.hook_registry import get_hook
 from meta.core.interceptors.base import Interceptor
 from meta.services import project_task_guard
-from meta.services.work_order_service import (
-    STATUS_CLOSED, WorkOrderError, WorkOrderService,
-)
 
 if TYPE_CHECKING:
     from meta.core.action_context import ActionContext
@@ -43,6 +43,16 @@ def _to_int(value) -> int:
         return int(value)
     except (TypeError, ValueError):
         return 0
+
+
+def _work_order_module():
+    """延迟解析工单服务模块（错误类型 + 状态常量）。"""
+    return get_hook('work.order_errors')
+
+
+def _reservation_service(data_source):
+    """延迟解析库存预留服务（L4 端口）。"""
+    return get_hook('inventory.reservation')(data_source)
 
 
 class ProjectTaskGuardInterceptor(Interceptor):
@@ -78,12 +88,12 @@ class ProjectTaskGuardInterceptor(Interceptor):
         if context.action == 'crud_update' \
                 and not (set(data) & set(_GUARDED_WORK_ORDER_FIELDS)):
             return
-        service = WorkOrderService(context.data_source)
+        service = get_hook('work.order_service')(context.data_source)
         try:
             service.validate_project_scope(
                 data, existing=(context.old_data or None)
                 if context.action == 'crud_update' else None)
-        except WorkOrderError as error:
+        except _work_order_module().WorkOrderError as error:
             self._raise_validation(error)
         if context.action == 'crud_update':
             self._guard_work_order_close(context, data)
@@ -95,10 +105,10 @@ class ProjectTaskGuardInterceptor(Interceptor):
     def _guard_production_create(self, context: 'ActionContext',
                                  data: dict) -> None:
         """通用 BO CRUD 建生产工单：与服务建单同一校验口径，并回填推导字段。"""
-        service = WorkOrderService(context.data_source)
+        service = get_hook('work.order_service')(context.data_source)
         try:
             normalized = service.validate_production_create(data)
-        except WorkOrderError as error:
+        except _work_order_module().WorkOrderError as error:
             self._raise_validation(error)
         for key in ('order_id', 'order_line_id', 'customer_account_id',
                     'project_id', 'project_task_id', 'schedule_id',
@@ -109,11 +119,11 @@ class ProjectTaskGuardInterceptor(Interceptor):
     def _guard_work_order_close(self, context: 'ActionContext',
                                 data: dict) -> None:
         """工单关闭前置校验：仍有未核销组件承诺时拒绝 Closed。"""
+        status_closed = _work_order_module().STATUS_CLOSED.lower()
         new_status = str(data.get('status') or '').strip().lower()
         old_status = str((context.old_data or {}).get('status') or '') \
             .strip().lower()
-        if new_status != STATUS_CLOSED.lower() \
-                or old_status == STATUS_CLOSED.lower():
+        if new_status != status_closed or old_status == status_closed:
             return
         work_order_id = _to_int(context.object_id) \
             or _to_int((context.old_data or {}).get('id'))
@@ -121,10 +131,7 @@ class ProjectTaskGuardInterceptor(Interceptor):
             return
         try:
             from meta.core.inventory_errors import InventoryError
-            from meta.services.inventory_reservation_service import (
-                InventoryReservationService,
-            )
-            InventoryReservationService(
+            _reservation_service(
                 context.data_source).assert_source_closable(
                     'work_order', work_order_id)
         except InventoryError as error:
@@ -212,10 +219,7 @@ class ProjectTaskGuardInterceptor(Interceptor):
             self._expand_components(context, work_order_id, data)
         if line_id > 0:
             try:
-                from meta.services.inventory_reservation_service import (
-                    InventoryReservationService,
-                )
-                InventoryReservationService(
+                _reservation_service(
                     context.data_source).sync_sales_order_line(line_id)
             except Exception as error:
                 logger.warning(
@@ -223,10 +227,7 @@ class ProjectTaskGuardInterceptor(Interceptor):
                     line_id, error)
         if work_order_id > 0:
             try:
-                from meta.services.inventory_reservation_service import (
-                    InventoryReservationService,
-                )
-                InventoryReservationService(
+                _reservation_service(
                     context.data_source).sync_work_order_components(
                         work_order_id)
             except Exception as error:
@@ -245,10 +246,10 @@ class ProjectTaskGuardInterceptor(Interceptor):
         if not work_order_id or item_id in (None, '') or qty in (None, ''):
             return
         try:
-            WorkOrderService(context.data_source).expand_components(
-                work_order_id, item_id, qty)
+            get_hook('work.order_service')(
+                context.data_source).expand_components(
+                    work_order_id, item_id, qty)
         except Exception as error:
             logger.warning(
                 '[work_order] 工单 %s 组件展开失败（不阻断写入）: %s',
                 work_order_id, error)
-

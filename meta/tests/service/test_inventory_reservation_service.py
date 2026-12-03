@@ -544,7 +544,7 @@ def test_interceptor_blocks_close_with_outstanding_component():
     _service(conn).sync_work_order_components(1)
 
     from meta.core.exceptions import ValidationFailedError
-    from meta.core.interceptors.project_task_guard_interceptor import (
+    from meta.services.project_task_guard_interceptor import (
         ProjectTaskGuardInterceptor,
     )
     context = _WorkOrderCtx(
@@ -567,7 +567,7 @@ def test_interceptor_allows_close_after_release():
         'SELECT id FROM inventory_reservations').fetchone()[0]
     service.release_reservation(reservation_id, reason='关单前释放')
 
-    from meta.core.interceptors.project_task_guard_interceptor import (
+    from meta.services.project_task_guard_interceptor import (
         ProjectTaskGuardInterceptor,
     )
     context = _WorkOrderCtx(

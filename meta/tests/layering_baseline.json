@@ -1,5 +1,5 @@
 {
-  "core_services_import_lines": 166,
+  "core_services_import_lines": 161,
   "present_blacklisted_modules": [],
   "object_literals": {
     "sales_order": 2,
@@ -119,7 +119,8 @@
           "^visibility_condition_mapper$",
           "^write_scope_(auditor|mode)$",
           "^computation_service$",
-          "^business_object_names$"
+          "^business_object_names$",
+          "^inventory_document_sequence$"
         ],
         "may_import": [
           "L0"
@@ -275,7 +276,7 @@
           "^purchase_",
           "^supplier_",
           "^document_extraction\\.(api_service|draft_service)$",
-          "^inventory_",
+          "^inventory_(?!document_sequence$)",
           "^shipment",
           "^receipt",
           "^transfer_",

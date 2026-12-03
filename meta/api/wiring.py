@@ -36,10 +36,12 @@ def register_inventory_ports() -> None:
 
 def register_work_asset_ports() -> None:
     """L4 → L3 工作/资产端口（P3）。"""
+    from meta.services import work_order_service as work_order_module
     from meta.services.asset_lifecycle_service import AssetLifecycleService
     from meta.services.work_order_service import WorkOrderService
 
     register_hook('work.order_service', WorkOrderService, replace=True)
+    register_hook('work.order_errors', work_order_module, replace=True)
     register_hook('asset.lifecycle', AssetLifecycleService, replace=True)
 
 
@@ -230,7 +232,7 @@ def register_domain_interceptors(bo_framework=None) -> None:
     from meta.core.interceptors.declarative_guard_interceptor import DeclarativeGuardInterceptor
     bo_framework.register_interceptor(DeclarativeGuardInterceptor())
     # [G15 2026-11-04] 项目任务执行守卫（P51）。
-    from meta.core.interceptors.project_task_guard_interceptor import ProjectTaskGuardInterceptor
+    from meta.services.project_task_guard_interceptor import ProjectTaskGuardInterceptor
     bo_framework.register_interceptor(ProjectTaskGuardInterceptor())
     # [DOCUMENT_TYPE 2026-11-01] 单据类型守卫（T-D20，平台层）。
     from meta.core.interceptors.document_type_guard_interceptor import DocumentTypeGuardInterceptor

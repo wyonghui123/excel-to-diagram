@@ -32,7 +32,7 @@ _SEED_MODULES = (
 #: project_task 保存/审核链路（相对 meta/）
 _PROJECT_TASK_CHAIN = (
     os.path.join('services', 'project_task_guard.py'),
-    os.path.join('core', 'interceptors', 'project_task_guard_interceptor.py'),
+    os.path.join('services', 'project_task_guard_interceptor.py'),
 )
 
 _INSERT_TASKS_RE = re.compile(r'INSERT\s+INTO\s+tasks\b', re.IGNORECASE)

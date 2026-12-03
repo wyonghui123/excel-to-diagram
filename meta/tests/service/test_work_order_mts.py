@@ -19,7 +19,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.project_task_guard_interceptor import (
+from meta.services.project_task_guard_interceptor import (
     ProjectTaskGuardInterceptor,
 )
 from meta.services.work_order_service import (
