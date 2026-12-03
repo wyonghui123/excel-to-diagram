@@ -392,7 +392,7 @@ class TestMirrorGuardInterceptor:
 
     def test_priority_is_43(self):
         """§4.4: 优先级 43（约束校验 42 之后、层级校验 45 之前）"""
-        from meta.core.interceptors.party_relation_guard_interceptor import (
+        from meta.services.party_relation_guard_interceptor import (
             PartyRelationGuardInterceptor,
         )
         assert PartyRelationGuardInterceptor().priority == 43
@@ -401,7 +401,7 @@ class TestMirrorGuardInterceptor:
         """§6.2-12: 仅 party_relation 的 create/update 生效，其余零开销短路"""
         from types import SimpleNamespace
         from meta.core.action_context import ActionContext
-        from meta.core.interceptors.party_relation_guard_interceptor import (
+        from meta.services.party_relation_guard_interceptor import (
             PartyRelationGuardInterceptor,
         )
         ic = PartyRelationGuardInterceptor()
@@ -425,7 +425,7 @@ class TestMirrorGuardInterceptor:
         from meta.core.schema_generator import sync_schema_from_meta
         from meta.core.yaml_loader import load_yaml_file
         from meta.core.exceptions import ValidationFailedError
-        from meta.core.interceptors.party_relation_guard_interceptor import (
+        from meta.services.party_relation_guard_interceptor import (
             PartyRelationGuardInterceptor,
         )
 

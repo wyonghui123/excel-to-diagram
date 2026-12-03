@@ -15,7 +15,7 @@ import yaml
 pytestmark = pytest.mark.unit
 
 from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.tax_guard_interceptor import TaxGuardInterceptor
+from meta.services.tax_guard_interceptor import TaxGuardInterceptor
 from meta.services.tax_guard_service import TaxGuardError, TaxGuardService
 
 _SCHEMA_DIR = Path(__file__).resolve().parents[2] / 'schemas'

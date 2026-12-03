@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import yaml
 
 from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.attribute_guard_interceptor import AttributeGuardInterceptor
+from meta.services.attribute_guard_interceptor import AttributeGuardInterceptor
 from meta.core.models_enums import ObjectType
 from meta.services.attribute_impact_service import (
     AttributeImpactError,

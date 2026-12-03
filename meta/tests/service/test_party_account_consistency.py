@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 from meta.core.action_context import ActionContext
 from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.party_account_guard_interceptor import (
+from meta.services.party_account_guard_interceptor import (
     PartyAccountGuardInterceptor,
 )
 from meta.services.party_account_service import (

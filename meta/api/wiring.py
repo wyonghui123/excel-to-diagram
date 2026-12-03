@@ -84,7 +84,7 @@ def register_domain_interceptors(bo_framework=None) -> None:
     from meta.core.platform_modules import is_module_enabled
 
     # [UOM 2026-10-24] 单位换算跨对象守卫（V2/V4/V5/V7/V8）。
-    from meta.core.interceptors.uom_conversion_guard_interceptor import UomConversionGuardInterceptor
+    from meta.services.uom_conversion_guard_interceptor import UomConversionGuardInterceptor
     bo_framework.register_interceptor(UomConversionGuardInterceptor())
     # [SOURCING 2026-10-24] 供应来源写前守卫（P43）。
     from meta.core.interceptors.sourcing_guard_interceptor import SourcingGuardInterceptor
@@ -105,10 +105,10 @@ def register_domain_interceptors(bo_framework=None) -> None:
     from meta.core.interceptors.type_definition_guard_interceptor import TypeDefinitionGuardInterceptor
     bo_framework.register_interceptor(TypeDefinitionGuardInterceptor())
     # [TAX 2026-10-25] 税务守卫（P46）。
-    from meta.core.interceptors.tax_guard_interceptor import TaxGuardInterceptor
+    from meta.services.tax_guard_interceptor import TaxGuardInterceptor
     bo_framework.register_interceptor(TaxGuardInterceptor())
     # [ATTRIBUTE] 属性字典守卫（P45）。
-    from meta.core.interceptors.attribute_guard_interceptor import AttributeGuardInterceptor
+    from meta.services.attribute_guard_interceptor import AttributeGuardInterceptor
     bo_framework.register_interceptor(AttributeGuardInterceptor())
     # [ITEM_STRUCTURE 2026-10-25] 物料结构守卫（P46）。
     from meta.core.interceptors.item_structure_guard_interceptor import ItemStructureGuardInterceptor
@@ -163,26 +163,26 @@ def register_domain_interceptors(bo_framework=None) -> None:
     )
     bo_framework.register_interceptor(WorkOrderLifecycleGuardInterceptor())
     # [ROUTING P4b 2026-11-02] 作业定义守卫（P54）。
-    from meta.core.interceptors.work_definition_guard_interceptor import WorkDefinitionGuardInterceptor
+    from meta.services.work_definition_guard_interceptor import WorkDefinitionGuardInterceptor
     bo_framework.register_interceptor(WorkDefinitionGuardInterceptor())
     # [ROUTING P4b 2026-11-02] 过程指令守卫（P55）。
     from meta.core.interceptors.process_instruction_guard_interceptor import ProcessInstructionGuardInterceptor
     bo_framework.register_interceptor(ProcessInstructionGuardInterceptor())
     # [ROUTING P4c 2026-11-03] 批次守卫（P56）。
-    from meta.core.interceptors.batch_guard_interceptor import BatchGuardInterceptor
+    from meta.services.batch_guard_interceptor import BatchGuardInterceptor
     bo_framework.register_interceptor(BatchGuardInterceptor())
     # [ROUTING P5 2026-11-03] 作业定义序列守卫（P57）。
-    from meta.core.interceptors.work_definition_sequence_guard_interceptor import (
+    from meta.services.work_definition_sequence_guard_interceptor import (
         WorkDefinitionSequenceGuardInterceptor,
     )
     bo_framework.register_interceptor(WorkDefinitionSequenceGuardInterceptor())
     # [ROUTING P5 2026-11-03] 批次选择策略守卫（P58）。
-    from meta.core.interceptors.batch_selection_policy_guard_interceptor import (
+    from meta.services.batch_selection_policy_guard_interceptor import (
         BatchSelectionPolicyGuardInterceptor,
     )
     bo_framework.register_interceptor(BatchSelectionPolicyGuardInterceptor())
     # [SERIAL P6a 2026-11-03] 序列号守卫（P59）。
-    from meta.core.interceptors.serial_number_guard_interceptor import (
+    from meta.services.serial_number_guard_interceptor import (
         SerialNumberGuardInterceptor,
     )
     bo_framework.register_interceptor(SerialNumberGuardInterceptor())
@@ -232,9 +232,9 @@ def register_domain_interceptors(bo_framework=None) -> None:
     #   [模块门控] party 轴在 BIP 应用架构管理部署下不适用。
     from meta.core.consistency_guard import ComputedFieldHandler
     if is_module_enabled('party'):
-        from meta.core.interceptors.party_relation_guard_interceptor import PartyRelationGuardInterceptor
+        from meta.services.party_relation_guard_interceptor import PartyRelationGuardInterceptor
         bo_framework.register_interceptor(PartyRelationGuardInterceptor())
-        from meta.core.interceptors.party_account_guard_interceptor import PartyAccountGuardInterceptor
+        from meta.services.party_account_guard_interceptor import PartyAccountGuardInterceptor
         bo_framework.register_interceptor(PartyAccountGuardInterceptor())
         # [internal_mark 派生 2026-10-22] 落 ComputedFieldHandler：
         #   覆盖 bo_api / manage_api / Excel 导入三条写路径。

@@ -209,7 +209,7 @@ def _context(conn, action, params, old_data=None):
 
 
 def test_guard_guards_batch_value_writes():
-    from meta.core.interceptors.attribute_guard_interceptor import (
+    from meta.services.attribute_guard_interceptor import (
         GUARDED_OBJECTS, _DELETE_GUARDED, AttributeGuardInterceptor,
     )
     assert 'batch_attribute_value' in GUARDED_OBJECTS
@@ -228,7 +228,7 @@ def test_guard_guards_batch_value_writes():
 
 def test_guard_rejects_invalid_batch_value():
     from meta.core.exceptions import ValidationFailedError
-    from meta.core.interceptors.attribute_guard_interceptor import (
+    from meta.services.attribute_guard_interceptor import (
         AttributeGuardInterceptor,
     )
     conn = _build_db([DEF_TEXT])
@@ -242,7 +242,7 @@ def test_guard_rejects_invalid_batch_value():
 
 
 def test_guard_allows_valid_batch_value():
-    from meta.core.interceptors.attribute_guard_interceptor import (
+    from meta.services.attribute_guard_interceptor import (
         AttributeGuardInterceptor,
     )
     conn = _build_db([DEF_TEXT])

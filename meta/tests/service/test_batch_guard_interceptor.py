@@ -17,7 +17,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.batch_guard_interceptor import BatchGuardInterceptor
+from meta.services.batch_guard_interceptor import BatchGuardInterceptor
 from meta.tests.shared.mocks import MemDataSource
 
 DDL = """
