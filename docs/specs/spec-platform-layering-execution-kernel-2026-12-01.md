@@ -290,14 +290,19 @@
 #### B. `asset_lifecycle` 拆分（维持 P2 观察，不建议排期）
 
 **现状证据**
-- `asset_lifecycle_service` 1,034 + `asset_lifecycle_actions` 256 + `asset_card_handlers` 57；仅 import L0（control_parameter / event_outbox / number_sequence / asset_errors）；hook `asset.lifecycle` 由 wiring 注册，L4 `inventory_issue_service` 经 hook 调用，无 L3↔L4 静态边。
-- 职责混合：①卡片身份 / 静态属性与枚举校验；②派生（SCRAPPED/RETIRED > IN_SERVICE > INSTALLED > IN_STOCK > DRAFT）；③建卡编排（收货 / 领用两入口，跨读 receipt / inventory / purchase 表）；④安装 / 拆卸 / 投运 / 资本化 / 冲销 / 退役；⑤RTV 与退役阻断（在档工单 / 质量事件计数）。
+- 规模：`asset_lifecycle_service` 1,034（1 类 / 43 方法）+ `asset_lifecycle_actions` 256（8 个 handler）+ `asset_card_handlers` 57；职责行数：建卡 ~246、安装 / 拆卸 / 投运 ~148、资本化 / 冲销 ~139、退役 57、阻断 77、派生 29、**枚举校验仅 ~64**。
+- 依赖与调用面：模块级 5 条 import 全 L0（control_parameter / event_outbox / number_sequence / asset_errors / event_names），仅 943 行懒加载 L3 `equipment_status_service`（失败不阻断，合规）；调用方只有 8 个 action handler、`receipt.posted` 回调与 `inventory_issue_service`（直调 + hook），**无第二业务方**，无 L3↔L4 静态边。
+- 测试：`test_asset_lifecycle_service` 646 行 / 33 用例，0 处调用私有方法；`test_asset_card_handlers` 9 用例中 3 处 monkeypatch 类方法。
 - 契约约束：资产 P0 将 13 个字段声明为 `readonly_always` 且「只由 AssetLifecycleService 写」，`test_asset_spec_contract` 冻结；`v361__asset_lifecycle_derivation` 另存一份派生口径。
 
 **可行边界**：L2 只能承接 `_get_equipment`、枚举读取 / 断言、`_resolve_asset_class`、`_item_group_id`、`_split_cards`（约 250–300 行）；建卡编排、派生、安装 / 投运 / 资本化 / 退役、事件取号、阻断必须留 L3（依赖跨域事实）。
 **拆分代价**：`layers.order` 中 L3 先于 L2 首匹配，`^equipment_` 会吞掉新模块，须给 L3 加 `^equipment_(?!master_service$)`；13 个只读字段「唯一写入方」表述需同步资产 P0 spec 与 v361 迁移；4 组测试受影响。
 
-**结论**：不排期。L3 当前合规且无可消除的越层边，拆分只改善概念纯度。低风险替代：把枚举驱动校验（读 YAML registry，属 L0 机制）抽到 `meta/core`，L3 只留领域断言，约减 60–80 行，不改 baseline 与资产契约。
+**必要性复核（2026-12-04）**
+- **拆分**：只能改善概念纯度，无越层边可消除；可剥到 L2 的约 250–300 行，代价是 `layers.order` 负向前瞻、13 字段契约、v361 迁移、16 个文件引用与 4 组测试，收益低。
+- **抽枚举**：实测仅 ~64 行（纯 helper 46）且单一调用方，抽到 `meta/core` 净减约 50 行，L3 仍须保留领域断言——不划算。
+- **真正的缺口是契约守卫**：`readonly_always` 声称「只由 AssetLifecycleService 写」，但 `asset_task_service`（126–142 行）已直接写 `location_id` 与 `lifecycle_status='RETIRED'`（WMS D5 既定设计），`equipment_status_service`（5 行）自称 `operational_status` 唯一写方；`test_asset_spec_contract` 只读 YAML、不扫描代码，双写不会被发现。`v361` 的 `DERIVE_SQL` 与 `_derive_lifecycle` 是两套实现，`meta/tests` 零引用 v361，漂移无人报警。
+- **结论**：不排期、不抽枚举。若投入，优先补两项低成本守卫：① 代码级「唯一写方」扫描测试（白名单声明，越权写即红）；② Python 派生与 v361 SQL 的对拍测试。重开条件：出现第二业务方复用建卡 / 阻断、v361 实跑抓到漂移、需强制静态写守卫，或文件超 1,500 行且 churn 高。
 
 #### C. 补全 3 个未归属守卫的层模式（建议 P1，纯收益）
 
@@ -305,7 +310,7 @@
 - 静态核对：三者只 import L0（`meta.core.interceptors.base`）与 `territory_guard_service`（L2）/ `type_definition_guard_service`（L0），补模式后不会新增违规。
 - 建议：L1 增 `^org_admin_guard`，L2 增 `^territory_guard_interceptor$`，L0 增 `^type_definition_guard_interceptor$`（或去掉对应 `$`）；随后跑 `test_layering_contract.py` 确认 `layer_violations` 不增。
 
-**优先级**：C（已完成）→ A（批次 1、批次 2 已完成；批次 3 仅登记）→ B（维持 P2，仅可选的低风险抽取）。
+**优先级**：C（已完成）→ A（批次 1、批次 2 已完成；批次 3 仅登记）→ B（维持 P2：不拆分、不抽枚举，先补契约守卫）。
 
 ---
 
