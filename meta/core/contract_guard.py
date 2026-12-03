@@ -146,7 +146,7 @@ class ContractGuardBase:
         dims = self._approval_dims(org_id)
         try:
             # 延迟导入：core 不反向依赖 services 顶层
-            from meta.services.control_parameter_service import (
+            from meta.core.control_parameter_service import (
                 ControlParameterResolver,
             )
             value = ControlParameterResolver(self.ds).resolve(

@@ -197,7 +197,7 @@ def evaluate_constraint_rule(
             '约束规则 %s 未声明 keys，不能执行多键判定' % getattr(rule, 'id', ''))
 
     if resolver is None:
-        from meta.services.control_parameter_service import (
+        from meta.core.control_parameter_service import (
             get_control_parameter_resolver,
         )
         resolver = get_control_parameter_resolver()

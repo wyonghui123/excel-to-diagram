@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # [V1.1.5] 委托给共享 chain_owner_resolver (跟 WriteScopeInterceptor/DataPermissionInterceptor 保持一致)
-from meta.services.chain_owner_resolver import (
+from meta.core.chain_owner_resolver import (
     resolve_root_owner as _chain_resolve_root_owner,
     resolve_root_product_id as _chain_resolve_root_product_id,
 )

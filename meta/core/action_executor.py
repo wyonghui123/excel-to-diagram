@@ -307,7 +307,7 @@ class AuditLogger:
                     pass
 
             # [v3.18 FR-003/004/005/013] 委托给 AuditService.log() 自动 derive + 写 outcome/retention
-            from meta.services.audit_service import AuditService
+            from meta.core.audit_service import AuditService
             # [v3.18 FR-005] 从 action 自动 derive outcome
             from meta.core.audit_constants import derive_outcome_from_action
             outcome = derive_outcome_from_action(action)
@@ -2907,7 +2907,7 @@ class ActionExecutor:
             except (ImportError, RuntimeError):
                 pass
 
-            from meta.services.async_audit_writer import async_audit_writer, AUDIT_ASYNC_ENABLED
+            from meta.core.async_audit_writer import async_audit_writer, AUDIT_ASYNC_ENABLED
             # [FIX 2026-06-18] 事务期间强制同步写入:
             # 当 self.ds.in_transaction=True 时, 不能用 async_audit_writer.
             # 原因: async_audit_writer 用 worker thread + 独立 SQLite 连接

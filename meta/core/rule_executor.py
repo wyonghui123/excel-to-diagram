@@ -1782,7 +1782,7 @@ class QuantityLimitExecutor(RuleExecutor):
 
     @staticmethod
     def _resolver():
-        from meta.services.control_parameter_service import (
+        from meta.core.control_parameter_service import (
             get_control_parameter_resolver,
         )
         return get_control_parameter_resolver()

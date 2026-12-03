@@ -232,7 +232,7 @@ class TransitionService:
 
         try:
             from meta.core.datasource import resolve_audit_data_source
-            from meta.services.audit_service import AuditService
+            from meta.core.audit_service import AuditService
 
             service = AuditService(resolve_audit_data_source(self.data_source))
             change_set_id = uuid.uuid4().hex

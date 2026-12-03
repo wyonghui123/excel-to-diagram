@@ -122,7 +122,7 @@ def _handle_warn_ack(decision: Any, ctx: Dict[str, Any]) -> Dict[str, Any]:
     ds = ctx.get('data_source')
     if ds is not None:
         try:
-            from meta.services.audit_service import AuditService
+            from meta.core.audit_service import AuditService
             AuditService(ds).log(
                 object_type=str(ctx.get('object_type') or ''),
                 object_id=ctx.get('record_id'),

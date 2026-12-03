@@ -1208,7 +1208,7 @@ class DataPermissionInterceptor(Interceptor):
         # - product: 直接用 owner_id (DB 列存在)
         # - 子对象 (version/domain/...): 用 chain_owner_resolver 走 product 链追溯
         from meta.core.models import registry
-        from meta.services.chain_owner_resolver import is_in_chain, build_owner_exception_subquery
+        from meta.core.chain_owner_resolver import is_in_chain, build_owner_exception_subquery
         meta = registry.get(context.object_type)
         if not meta:
             return

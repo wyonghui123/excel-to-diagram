@@ -15,7 +15,7 @@ from meta.core.action_models import (
     ActionKind, ActionOutcome, ActionMeta,
     DEFAULT_RETENTION_DAYS, SENSITIVE_FIELDS,
 )
-from meta.services.audit_service import AuditRecord, AuditService
+from meta.core.audit_service import AuditRecord, AuditService
 
 logger = logging.getLogger(__name__)
 

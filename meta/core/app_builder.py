@@ -828,7 +828,7 @@ def _init_database_service(ds):
 
 def _init_audit_service(ds, db_path):
     try:
-        from meta.services.audit_service import init_audit_services
+        from meta.core.audit_service import init_audit_services
         init_audit_services(data_source=ds)
 
         from meta.migrations.enhance_audit_log_v2 import enhance_audit_log
@@ -843,7 +843,7 @@ def _init_audit_service(ds, db_path):
         finally:
             conn.close()
 
-        from meta.services.async_audit_writer import async_audit_writer
+        from meta.core.async_audit_writer import async_audit_writer
         async_audit_writer.set_data_source(ds)
 
         logger.debug("[AppBuilder] Audit service initialized")

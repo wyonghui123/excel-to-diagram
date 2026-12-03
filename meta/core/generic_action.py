@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 
 def _default_data_source():
     """运行期解析业务数据源（不依赖 Flask 请求上下文）。"""
-    from meta.services.action_audit import resolve_action_data_source
+    from meta.core.action_audit import resolve_action_data_source
 
     return resolve_action_data_source()
 

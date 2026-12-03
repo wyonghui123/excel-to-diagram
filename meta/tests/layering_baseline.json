@@ -1,5 +1,5 @@
 {
-  "core_services_import_lines": 133,
+  "core_services_import_lines": 100,
   "present_blacklisted_modules": [],
   "object_literals": {
     "sales_order": 2,

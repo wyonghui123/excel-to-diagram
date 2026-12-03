@@ -522,7 +522,7 @@ class RuleTraceService:
                            factors: Dict[str, Any],
                            codes: Optional[Iterable[str]],
                            started: float) -> Dict[str, Any]:
-        from meta.services.control_parameter_service import (
+        from meta.core.control_parameter_service import (
             get_control_parameter_resolver,
         )
 

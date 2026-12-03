@@ -78,7 +78,7 @@ def _check_org_scope(meta: 'BusinessActionMeta', params: Dict[str, Any],
     try:
         data_source = ctx.get('data_source')
         if data_source is None:
-            from meta.services.action_audit import resolve_action_data_source
+            from meta.core.action_audit import resolve_action_data_source
             data_source = resolve_action_data_source()
         if data_source is None:
             logger.warning('[BoActionRegistry] 组织范围校验缺少数据源，跳过 %s', meta.action_id)
@@ -411,7 +411,7 @@ class BoActionRegistry:
             }
         finally:
             if audit_ctx is not None:
-                from meta.services.action_audit import write_action_audit
+                from meta.core.action_audit import write_action_audit
                 write_action_audit(audit_ctx)
 
 

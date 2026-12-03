@@ -158,7 +158,7 @@ class BOFramework:
         if BO_INTERCEPTOR_MODE != 'async':
             return
         from meta.core.async_interceptor_engine import AsyncInterceptorEngine
-        from meta.services.async_audit_writer import AsyncAuditWriter
+        from meta.core.async_audit_writer import AsyncAuditWriter
         self._async_audit_writer = AsyncAuditWriter()
         self._async_audit_writer.set_data_source(self._data_source)
         self._async_engine = AsyncInterceptorEngine(

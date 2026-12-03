@@ -37,7 +37,7 @@ def read_parameter(data_source, code: str, default: Any = None, *,
             dimensions[key] = value
 
     try:
-        from meta.services.control_parameter_service import (
+        from meta.core.control_parameter_service import (
             ControlParameterResolver,
         )
         value = ControlParameterResolver(data_source).resolve(code, dimensions)

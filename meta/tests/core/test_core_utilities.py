@@ -282,7 +282,7 @@ class TestParameterReader:
         import sys
         from types import SimpleNamespace
 
-        key = 'meta.services.control_parameter_service'
+        key = 'meta.core.control_parameter_service'
         original = sys.modules.get(key)
         sys.modules[key] = SimpleNamespace(ControlParameterResolver=_Resolver)
         try:

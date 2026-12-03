@@ -14,7 +14,7 @@ from typing import Dict, Any, List, Set
 from meta.core.interceptors.base import Interceptor
 from meta.core.action_context import ActionContext
 from meta.core.models import AuditActionConfig
-from meta.services.audit_service import AuditService
+from meta.core.audit_service import AuditService
 from meta.services.structured_logger import StructuredLogger, LogEntry
 from meta.enums.log_category import LogCategory
 from meta.enums.log_level import LogLevel

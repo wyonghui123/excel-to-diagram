@@ -31,7 +31,7 @@ from flask import g  # [V2.1 2026-06-22] 模块顶层导入, 便于 mock.patch �
 
 from meta.core.interceptors.base import Interceptor
 # [v1.1.5] 复用共享 chain owner resolver (跟 DataPermissionInterceptor 保持一致)
-from meta.services.chain_owner_resolver import (
+from meta.core.chain_owner_resolver import (
     resolve_root_owner as _chain_resolve_root_owner,
     resolve_root_product_id as _chain_resolve_root_product_id,
 )
@@ -2791,7 +2791,7 @@ class WriteScopeInterceptor(Interceptor):
 
         # [FIX BUG-V050] 检查 1: owner chain (用户是 product owner 即可引用该 product 下的子对象)
         try:
-            from meta.services.chain_owner_resolver import build_owner_exception_subquery
+            from meta.core.chain_owner_resolver import build_owner_exception_subquery
             owner_subquery = build_owner_exception_subquery(None, target_bo, user_id)
             if owner_subquery:
                 table_name = self._get_table_name_for_bo(target_bo)

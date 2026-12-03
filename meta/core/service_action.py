@@ -93,7 +93,7 @@ def _instantiate(service_ref: str) -> Any:
         raise TypeError('service 不可调用 {0}'.format(service_ref))
 
     if _requires_data_source(factory):
-        from meta.services.action_audit import resolve_action_data_source
+        from meta.core.action_audit import resolve_action_data_source
 
         data_source = resolve_action_data_source()
         if data_source is None:

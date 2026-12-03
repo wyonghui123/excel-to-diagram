@@ -454,7 +454,7 @@ class DocumentLifecycleService:
     def _audit_capability(self) -> Any:
         if self._audit_service is None:
             try:
-                from meta.services.audit_service import AuditService
+                from meta.core.audit_service import AuditService
                 self._audit_service = AuditService(self.ds)
             except Exception:  # noqa: BLE001 - 审计不可用
                 return None
