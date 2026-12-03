@@ -16,7 +16,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.vendor_invoice_guard_interceptor import (
+from meta.services.vendor_invoice_guard_interceptor import (
     VendorInvoiceGuardInterceptor,
 )
 from meta.services.vendor_invoice_match_service import (

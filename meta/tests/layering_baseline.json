@@ -1,5 +1,5 @@
 {
-  "core_services_import_lines": 209,
+  "core_services_import_lines": 199,
   "present_blacklisted_modules": [
     "customer_invoice_service",
     "inventory_posting_service",
@@ -17,9 +17,9 @@
     "receipts": 3,
     "shipment": 7,
     "shipments": 3,
-    "vendor_invoice": 4,
+    "vendor_invoice": 3,
     "vendor_invoices": 2,
-    "customer_invoice": 4,
+    "customer_invoice": 3,
     "customer_invoices": 2
   },
   "layers": {

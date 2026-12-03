@@ -792,7 +792,7 @@ def test_demand_entry_interceptor_syncs_service_reservations():
     _create_service_request_tables(conn)
     _add_service_line(conn, qty=4)
 
-    from meta.core.interceptors.demand_entry_guard_interceptor import (
+    from meta.services.demand_entry_guard_interceptor import (
         DemandEntryGuardInterceptor,
     )
     context = _ServiceRequestCtx(conn, {'id': 1, 'status': 'approved'})
@@ -812,7 +812,7 @@ def test_demand_entry_interceptor_line_delete_releases():
     service = _service(conn)
     service.sync_service_request_reservations(1)
 
-    from meta.core.interceptors.demand_entry_guard_interceptor import (
+    from meta.services.demand_entry_guard_interceptor import (
         DemandEntryGuardInterceptor,
     )
     context = _ServiceRequestCtx(

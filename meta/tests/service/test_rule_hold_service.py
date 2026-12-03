@@ -272,7 +272,7 @@ def test_list_holds_returns_active_holds_with_line_no():
 def test_line_delete_via_interceptor_releases_active_holds():
     from types import SimpleNamespace
 
-    from meta.core.interceptors.inventory_count_guard_interceptor import (
+    from meta.services.inventory_count_guard_interceptor import (
         InventoryCountGuardInterceptor,
     )
 

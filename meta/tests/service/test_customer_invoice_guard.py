@@ -12,10 +12,10 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors import (
+from meta.services import (
     customer_invoice_guard_interceptor as guard_interceptor,
 )
-from meta.core.interceptors.customer_invoice_guard_interceptor import (
+from meta.services.customer_invoice_guard_interceptor import (
     CustomerInvoiceGuardInterceptor,
     state_readonly_fields,
 )
@@ -477,12 +477,15 @@ def test_line_qty_exceeds_available_rejected():
 def test_both_startup_paths_register_customer_invoice_guard():
     import inspect
 
+    import meta.api.wiring as wiring
     import meta.core.app_builder as app_builder
     import meta.server as server
 
+    # [跨层收敛 P4] 实际注册清单收口到组合根，两条启动路径只调用它。
+    assert 'CustomerInvoiceGuardInterceptor()' in inspect.getsource(wiring)
     for module in (server, app_builder):
         source = inspect.getsource(module)
-        assert 'CustomerInvoiceGuardInterceptor()' in source
+        assert 'register_domain_interceptors' in source
 
 
 # ---------------------------------------------------------------- 期次只读

@@ -112,7 +112,7 @@ def _registry_loaded():
 ])
 def test_guard_rejects_undeclared_transition(object_type, current, target):
     from meta.core.exceptions import StateMachineViolationError
-    from meta.core.interceptors.demand_entry_guard_interceptor import (
+    from meta.services.demand_entry_guard_interceptor import (
         DemandEntryGuardInterceptor,
     )
 
@@ -123,7 +123,7 @@ def test_guard_rejects_undeclared_transition(object_type, current, target):
 
 
 def test_guard_allows_declared_transition():
-    from meta.core.interceptors.demand_entry_guard_interceptor import (
+    from meta.services.demand_entry_guard_interceptor import (
         DemandEntryGuardInterceptor,
     )
 

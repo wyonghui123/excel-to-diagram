@@ -143,13 +143,13 @@ def register_domain_interceptors(bo_framework=None) -> None:
     from meta.services.shipment_guard_interceptor import ShipmentGuardInterceptor
     bo_framework.register_interceptor(ShipmentGuardInterceptor())
     # [BILLING S8-A 2026-11-09] 销售发票守卫（P51）。
-    from meta.core.interceptors.customer_invoice_guard_interceptor import CustomerInvoiceGuardInterceptor
+    from meta.services.customer_invoice_guard_interceptor import CustomerInvoiceGuardInterceptor
     bo_framework.register_interceptor(CustomerInvoiceGuardInterceptor())
     # [VENDOR_INVOICE W5 2026-11-11] 采购发票守卫（P51）。
-    from meta.core.interceptors.vendor_invoice_guard_interceptor import VendorInvoiceGuardInterceptor
+    from meta.services.vendor_invoice_guard_interceptor import VendorInvoiceGuardInterceptor
     bo_framework.register_interceptor(VendorInvoiceGuardInterceptor())
     # [INTERNAL_ISO P2-3 2026-11-20] 内部购销守卫（P50）。
-    from meta.core.interceptors.internal_iso_guard_interceptor import InternalIsoGuardInterceptor
+    from meta.services.internal_iso_guard_interceptor import InternalIsoGuardInterceptor
     bo_framework.register_interceptor(InternalIsoGuardInterceptor())
     # [RECEIPT 2026-11-01] 收货单守卫（P52）。
     from meta.services.receipt_guard_interceptor import ReceiptGuardInterceptor
@@ -193,16 +193,16 @@ def register_domain_interceptors(bo_framework=None) -> None:
     )
     bo_framework.register_interceptor(SerialTrackingGuardInterceptor())
     # [INV-4 2026-11-03] 库存调整单守卫（P58）。
-    from meta.core.interceptors.inventory_adjustment_guard_interceptor import InventoryAdjustmentGuardInterceptor
+    from meta.services.inventory_adjustment_guard_interceptor import InventoryAdjustmentGuardInterceptor
     bo_framework.register_interceptor(InventoryAdjustmentGuardInterceptor())
     # [INV-4 2026-11-03] 库存盘点单守卫（P59）。
-    from meta.core.interceptors.inventory_count_guard_interceptor import InventoryCountGuardInterceptor
+    from meta.services.inventory_count_guard_interceptor import InventoryCountGuardInterceptor
     bo_framework.register_interceptor(InventoryCountGuardInterceptor())
     # [INV-2 2026-11-04] 库存预留守卫（P60）。
-    from meta.core.interceptors.inventory_reservation_guard_interceptor import InventoryReservationGuardInterceptor
+    from meta.services.inventory_reservation_guard_interceptor import InventoryReservationGuardInterceptor
     bo_framework.register_interceptor(InventoryReservationGuardInterceptor())
     # [DEMAND_ENTRY 2026-10-31] 需求入口守卫（M1）。
-    from meta.core.interceptors.demand_entry_guard_interceptor import DemandEntryGuardInterceptor
+    from meta.services.demand_entry_guard_interceptor import DemandEntryGuardInterceptor
     bo_framework.register_interceptor(DemandEntryGuardInterceptor())
     # [BO-PLATFORM 2026-11-06] 行语义通用守卫（P54）。
     from meta.core.interceptors.line_guard_interceptor import LineGuardInterceptor
