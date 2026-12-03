@@ -3,6 +3,7 @@
  */
 import publicRoutes from './modules/public'
 import businessRoutes from './modules/business'
+import signatureRoutes from './modules/signature'
 import masterDataRoutes from './modules/masterData'
 import systemRoutes from './modules/system'
 import devRoutes from './modules/dev'
@@ -20,6 +21,7 @@ export function buildStaticRoutes(options = {}) {
   const routes = [
     ...publicRoutes,
     ...businessRoutes,
+    ...signatureRoutes,
     ...masterDataRoutes,
     ...systemRoutes,
     ...mobileRoutes

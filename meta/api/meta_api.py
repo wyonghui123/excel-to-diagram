@@ -583,17 +583,32 @@ def _detail_block(config, meta_obj) -> dict:
     detail = getattr(config, 'detail', None)
     if not detail:
         return _empty_block('detail')
+    field_map = {f.id: f for f in getattr(meta_obj, 'fields', []) or []}
+    sections = []
+    for facet in detail.facets:
+        fields = list(facet.fields)
+        # 字段中文名与枚举选项随详情分组下发，前端不再维护第二份标签映射
+        field_labels = {}
+        field_options = {}
+        for field_id in fields:
+            meta_field = field_map.get(field_id)
+            field_labels[field_id] = (
+                getattr(meta_field, 'name', None) or field_id)
+            ui = getattr(meta_field, 'ui', None) if meta_field is not None else None
+            options = list(getattr(ui, 'options', None) or [])
+            if options:
+                field_options[field_id] = options
+        sections.append({
+            'key': facet.key or facet.id or '',
+            'label': facet.label or facet.title or facet.i18n_key or '',
+            'fields': fields,
+            'columns': facet.columns or 2,
+            'col_span_map': dict(facet.col_span_map or {}),
+            'field_labels': field_labels,
+            'field_options': field_options,
+        })
     return {
-        'sections': [
-            {
-                'key': facet.key or facet.id or '',
-                'label': facet.label or facet.title or facet.i18n_key or '',
-                'fields': list(facet.fields),
-                'columns': facet.columns or 2,
-                'col_span_map': dict(facet.col_span_map or {}),
-            }
-            for facet in detail.facets
-        ],
+        'sections': sections,
         'tabs': [_tab_dict(t) for t in getattr(detail, 'section_tabs', [])],
     }
 
