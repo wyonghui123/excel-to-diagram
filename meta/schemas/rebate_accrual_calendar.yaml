@@ -1,0 +1,390 @@
+id: rebate_accrual_calendar
+name: Rebate Accrual Calendar
+table_name: rebate_accrual_calendars
+description: 返利应计日历：按合同 accrual_frequency 生成期间行；计提任务按 execution_date 挑单（TBD-11）。
+display_name_field: id
+object_type: entity
+
+bo_category: master_data
+semantics:
+  category: core_entity
+  meaning: 返利应计日历行
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: contract_id
+    name: 合同
+    type: integer
+    db_column: contract_id
+    required: true
+    description: 所属返利合同
+    semantics:
+      meaning: 所属合同
+      display:
+        type: association
+        target_type: rebate_contract
+        display_field: code
+      filterable: true
+      filter_type: relation
+      filter_label: 合同
+      filter_scope: local
+    ui:
+      widget: select
+      relation: rebate_contract
+
+  - id: contract_version
+    name: 合同版本
+    type: integer
+    db_column: contract_version
+    required: true
+    description: 生成日历行时的合同版本
+    semantics:
+      meaning: 合同版本
+      data_category: number
+    ui:
+      widget: number
+      readonly: true
+
+  - id: period_code
+    name: 期间编码
+    type: string
+    db_column: period_code
+    required: true
+    max_length: 16
+    description: 期间编码（YYYY-MM-DD / YYYY-Www / YYYY-Mmm / YYYY-Qn / YYYY）
+    semantics:
+      meaning: 应计期间编码
+      filterable: true
+      filter_type: text
+      filter_label: 期间
+      searchable: true
+    ui:
+      widget: input
+
+  - id: period_start
+    name: 期间起
+    type: date
+    db_column: period_start
+    required: true
+    description: 应计区间起（月频为自然月首日）
+    semantics:
+      meaning: 应计区间起
+    ui:
+      widget: date
+
+  - id: period_end
+    name: 期间止
+    type: date
+    db_column: period_end
+    required: true
+    description: 应计区间止（闭区间）
+    semantics:
+      meaning: 应计区间止
+    ui:
+      widget: date
+
+  - id: execution_date
+    name: 执行日期
+    type: date
+    db_column: execution_date
+    required: true
+    description: 批处理挑单日期（默认期间末日）
+    semantics:
+      meaning: 执行日期
+      filterable: true
+      filter_type: date
+      filter_label: 执行日期
+    ui:
+      widget: date
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: open
+    description: 日历行状态（open / accrued / skipped / error）
+    enum_values:
+      - {value: open, label: 待计提}
+      - {value: accrued, label: 已计提}
+      - {value: skipped, label: 已跳过}
+      - {value: error, label: 异常}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_accrual_calendar_status}
+    semantics:
+      meaning: 日历行状态
+      filterable: true
+      filter_type: select
+      filter_label: 状态
+    ui:
+      widget: select
+      readonly: true
+
+  - id: accrual_id
+    name: 应计记录
+    type: integer
+    db_column: accrual_id
+    nullable: true
+    description: 计提成功后的应计台账 id（结果回填索引）
+    semantics:
+      meaning: 计提结果回填
+      display:
+        type: association
+        target_type: rebate_accrual
+        display_field: id
+    ui:
+      widget: input
+      readonly: true
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+    description: 备注（异常原因等）
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      hidden_in_list: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+    ui:
+      widget: datetime
+      hidden_in_form: true
+      readonly: true
+
+  - id: created_by
+    name: 创建人
+    type: string
+    db_column: created_by
+    nullable: true
+    max_length: 64
+    description: 创建人
+    semantics:
+      meaning: 创建人
+      audit_field: true
+    ui:
+      widget: input
+      hidden_in_form: true
+      readonly: true
+
+  - id: updated_by
+    name: 更新人
+    type: string
+    db_column: updated_by
+    nullable: true
+    max_length: 64
+    description: 更新人
+    semantics:
+      meaning: 更新人
+      audit_field: true
+    ui:
+      widget: input
+      hidden_in_form: true
+      readonly: true
+
+states:
+  - code: open
+    label: 待计提
+    category: initial
+    seq: 1
+  - code: accrued
+    label: 已计提
+    category: terminal
+    seq: 2
+  - code: skipped
+    label: 已跳过
+    category: terminal
+    seq: 3
+  - code: error
+    label: 异常
+    seq: 4
+
+transitions:
+  - action: accrue
+    from: [open, error]
+    to: accrued
+    permission: "rebate_accrual_calendar:accrue"
+  - action: skip
+    from: [open]
+    to: skipped
+    permission: "rebate_accrual_calendar:skip"
+  - action: fail
+    from: [open]
+    to: error
+    permission: "rebate_accrual_calendar:fail"
+  - action: retry
+    from: [error]
+    to: open
+    permission: "rebate_accrual_calendar:retry"
+
+rules:
+  - id: accrue_rebate_accrual_calendar
+    name: 标记日历行已计提
+    type: state_transition
+    action_ref: rebate_accrual_calendar:accrue
+    state_field: status
+    from_states: [open, error]
+    to_state: accrued
+    triggers: [before_update]
+    ui_hints:
+      label: 标记已计提
+      icon: check
+  - id: skip_rebate_accrual_calendar
+    name: 跳过日历行
+    type: state_transition
+    action_ref: rebate_accrual_calendar:skip
+    state_field: status
+    from_states: [open]
+    to_state: skipped
+    triggers: [before_update]
+    ui_hints:
+      label: 跳过
+      icon: close
+  - id: fail_rebate_accrual_calendar
+    name: 标记日历行异常
+    type: state_transition
+    action_ref: rebate_accrual_calendar:fail
+    state_field: status
+    from_states: [open]
+    to_state: error
+    triggers: [before_update]
+    ui_hints:
+      label: 标记异常
+      icon: warning
+  - id: retry_rebate_accrual_calendar
+    name: 重置日历行
+    type: state_transition
+    action_ref: rebate_accrual_calendar:retry
+    state_field: status
+    from_states: [error]
+    to_state: open
+    triggers: [before_update]
+    ui_hints:
+      label: 重试
+      icon: refresh
+
+indexes:
+  - fields: [contract_id, period_code]
+    unique: true
+    name: uidx_rebate_accrual_calendar_contract_period
+  - fields: [status, execution_date]
+    name: idx_rebate_accrual_calendar_status_exec
+  - fields: [accrual_id]
+    name: idx_rebate_accrual_calendar_accrual
+
+relations:
+  - id: rebate_accrual_calendar_to_contract
+    name: 合同
+    type: reference
+    target: rebate_contract
+    source_field: contract_id
+    target_field: id
+    cardinality: N:1
+    description: 日历行属于合同
+  - id: rebate_accrual_calendar_to_accrual
+    name: 应计记录
+    type: reference
+    target: rebate_accrual
+    source_field: accrual_id
+    target_field: id
+    cardinality: N:1
+    description: 计提结果回填
+
+action_runtime:
+  - action_ref: rebate_accrual_calendar.regenerate
+    handler: meta.services.rebate_actions:accrual_calendar_regenerate_handler
+    description: "手工补行：按合同 accrual_frequency 补齐缺失的应计日历行（TBD-11）"
+    permission: rebate_accrual_calendar:regenerate
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        contract_id:
+          type: integer
+          description: 指定合同；留空则补全全部 released/locked 合同
+        through:
+          type: string
+          description: 补行截止日（YYYY-MM-DD），默认今天
+
+ui_view_config:
+  list:
+    title: 返利应计日历
+    description: 应计节奏与执行状态
+    columns:
+      - {field: contract_id, width: 160}
+      - {field: period_code, width: 120, sortable: true}
+      - {field: period_start, width: 120, format: date}
+      - {field: period_end, width: 120, format: date}
+      - {field: execution_date, width: 130, format: date, sortable: true}
+      - {field: status, width: 110, filterable: true, filter_type: select}
+      - {field: accrual_id, width: 140}
+    defaultSort:
+      field: execution_date
+      order: asc
+  form:
+    title: 返利应计日历行
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [contract_id, contract_version]
+          - fields: [period_code, status]
+      - title: 区间与执行
+        columns:
+          - fields: [period_start, period_end]
+          - fields: [execution_date, accrual_id]
+      - title: 备注
+        columns:
+          - fields: [remark]

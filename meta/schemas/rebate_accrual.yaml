@@ -97,12 +97,13 @@ fields:
     db_column: accrual_type
     required: true
     max_length: 16
-    description: 计提类型（periodic / delta / manual / initial）
+    description: 计提类型（periodic / delta / manual / initial / reversal）
     enum_values:
       - {value: periodic, label: 周期计提}
       - {value: delta, label: 差额计提}
       - {value: manual, label: 手工调整}
       - {value: initial, label: 期初}
+      - {value: reversal, label: 次期冲回}
     value_help:
       source: {type: enum, enum_type_id: rebate_accrual_type}
     semantics:
@@ -191,9 +192,25 @@ fields:
     db_column: gl_batch_id
     nullable: true
     max_length: 64
-    description: 预留：接入外部 GL 后的批次号，首期为空
+    description: 应计过账批次号（REB-ACC-<id>）；开关关闭或科目缺失时为空
     semantics:
-      meaning: 总账批次（预留）
+      meaning: 总账批次
+    ui:
+      widget: input
+      readonly: true
+
+  - id: reversal_of_accrual_id
+    name: 冲回原批次
+    type: integer
+    db_column: reversal_of_accrual_id
+    nullable: true
+    description: 次期冲回行指向的原应计台账 id（accrual_type=reversal）
+    semantics:
+      meaning: 冲回原批次
+      display:
+        type: association
+        target_type: rebate_accrual
+        display_field: id
     ui:
       widget: input
       readonly: true
@@ -405,6 +422,8 @@ indexes:
     name: idx_rebate_accrual_settlement
   - fields: [fact_hash]
     name: idx_rebate_accrual_fact_hash
+  - fields: [reversal_of_accrual_id]
+    name: idx_rebate_accrual_reversal_of
 
 relations:
   - id: rebate_accrual_to_contract
@@ -474,6 +493,7 @@ ui_view_config:
           - fields: [status, fact_hash]
           - fields: [posted_at, reversed_at]
           - fields: [settlement_id, gl_batch_id]
+          - fields: [reversal_of_accrual_id]
       - title: 手工调整
         columns:
           - fields: [manual_reason, manual_by]

@@ -353,7 +353,7 @@ class RebateVolumeService:
         params.extend(scope_params)
         rows = self.ds.query(
             sql.format(INVOICE_LINE_TABLE, INVOICE_TABLE), tuple(params))
-        return [dict(r) for r in rows or []]
+        return rows or []
 
     def _receipt_rows(self, period_from: Any, period_to: Any,
                       fact_scope: Optional[Dict[str, Any]] = None
@@ -434,7 +434,7 @@ class RebateVolumeService:
         rows = self.ds.query(
             sql.format(VENDOR_INVOICE_LINE_TABLE, VENDOR_INVOICE_TABLE),
             tuple(params))
-        return [dict(r) for r in rows or []]
+        return rows or []
 
     def _fact_source(self, contract: Dict[str, Any], date_basis: str) -> str:
         """事实源选择：与 _fact_rows 的分支保持一致。"""
@@ -608,38 +608,48 @@ class RebateVolumeService:
         details: Dict[int, Dict[str, Any]] = {}
         computed_basis = None
         fact_count = 0
+        # 行级资格匹配才需要 header/item 归一化；纯 all 规则（常见）跳过构造。
+        rules = list(includes) + list(excludes)
+        needs_header = any(
+            (r.get('match_level') or 'all') != 'all' for r in rules)
+        needs_item = needs_header or any(
+            (r.get('amount_basis') or 'net_value') in ('weight', 'volume')
+            for r in rules)
 
         for row in rows or []:
-            header = {
-                'fact_id': row.get('fact_id'),
-                'invoice_id': row.get('fact_id'),
-                'invoice_no': row.get('doc_no'),
-                'customer_account_id': row.get('customer_account_id'),
-                'supplier_account_id': row.get('supplier_account_id'),
-                'supplier_party_id': row.get('supplier_party_id'),
-                'invoice_date': row.get('fact_date'),
-                'direction': row.get('direction'),
-                'currency_id': row.get('currency_id'),
-                'exchange_rate': row.get('exchange_rate'),
-                'sales_org_id': row.get('sales_org_id'),
-                'org_id': row.get('org_id'),
-                'purchase_org_id': row.get('purchase_org_id'),
-            }
-            if direction == 'customer' and header['invoice_id'] in excluded_invoices:
+            header = None
+            if needs_header:
+                header = {
+                    'fact_id': row.get('fact_id'),
+                    'invoice_id': row.get('fact_id'),
+                    'invoice_no': row.get('doc_no'),
+                    'customer_account_id': row.get('customer_account_id'),
+                    'supplier_account_id': row.get('supplier_account_id'),
+                    'supplier_party_id': row.get('supplier_party_id'),
+                    'invoice_date': row.get('fact_date'),
+                    'direction': row.get('direction'),
+                    'currency_id': row.get('currency_id'),
+                    'exchange_rate': row.get('exchange_rate'),
+                    'sales_org_id': row.get('sales_org_id'),
+                    'org_id': row.get('org_id'),
+                    'purchase_org_id': row.get('purchase_org_id'),
+                }
+            fact_id = row.get('fact_id')
+            if direction == 'customer' and fact_id in excluded_invoices:
                 continue
-            item = self._item(row.get('item_id'), item_cache)
+            item = self._item(row.get('item_id'), item_cache) if needs_item else None
             rule = self._pick_rule(includes, excludes, row, header, item)
             if rule is None:
                 continue
 
-            sign = Decimal('-1') if _dec(header.get('direction'), '1') < 0 else Decimal('1')
+            sign = Decimal('-1') if _dec(row.get('direction'), '1') < 0 else Decimal('1')
             if sign < 0 and not allow_negative:
                 continue
 
-            if header.get('currency_id') not in currency_cache:
-                currency_cache[header['currency_id']] = self._currency_code(
-                    header.get('currency_id'))
-            fact_currency = currency_cache[header['currency_id']] or contract_currency
+            currency_id = row.get('currency_id')
+            if currency_id not in currency_cache:
+                currency_cache[currency_id] = self._currency_code(currency_id)
+            fact_currency = currency_cache[currency_id] or contract_currency
             if fact_currency == contract_currency:
                 fx = Decimal('1')
             elif conversion_type == 'fixed':
@@ -660,12 +670,12 @@ class RebateVolumeService:
                         '结算日 {0} 缺少 {1}->{2} 汇率'.format(
                             period_to, fact_currency, contract_currency))
             else:
-                fx = _dec(header.get('exchange_rate'))
+                fx = _dec(row.get('exchange_rate'))
                 if fx <= 0:
                     raise RebateVolumeError(
                         'MISSING_EXCHANGE_RATE',
                         '发票 {0} 缺少 {1}->{2} 汇率'.format(
-                            header.get('invoice_no'), fact_currency, contract_currency))
+                            row.get('doc_no'), fact_currency, contract_currency))
                 rate_source = 'fact_{0}'.format(conversion_type)
                 rate_date_out = str(row.get('fact_date') or period_to)
             rates.add(fx)

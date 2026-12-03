@@ -249,9 +249,9 @@ Grep "v_doc_flow_consumed_qty" in meta/migrations
 
 | # | 事项 | 当前实现 | 目标 | 依赖 |
 |---|------|---------|------|------|
-| F-1 | 应计过账总账（TBD-12） | 余额台账不过账；沿用 GR/IR 暂估原语，预留 `gl_batch_id` | 应计批次生成总账分录（次期负数冲回） | 财务定科目/凭证规则 |
-| F-2 | 兑现形态扩展（TBD-13） | 仅 `CREDIT_NOTE` | 增 `AP_OFFSET / CASH / FREE_GOODS`，结算单加 `settlement_method` | 财务/业务定形态优先级 |
-| F-3 | 多级审批矩阵（TBD-5） | 单级 `approval_threshold`（类型下沉/合同覆盖） | 接平台多级审批矩阵，不自建引擎 | 财务定阈值与层级 |
-| F-4 | 多币种折算时点配置（TBD-2） | 按事实行日期汇率；贷项默认合同币种 | 合同级 `conversion_date_type` | 财务确认折算政策 |
-| F-5 | 含税口径（TBD-9） | `tax_inclusive` 仅 `false`；结算为不含税净额 | 支持含税合同与税额回算 | 财务与税务 |
-| F-6 | 应计/结算频率解耦（TBD-11） | 合同 `accrual_frequency` 默认月，复用结算日历 | P2 独立应计日历 | 业务/财务 |
+| F-1 | 应计过账总账（TBD-12） | 已实现（v442）：开关 `finance_rebate_posting_enabled` 默认关；科目参数缺失记 `REBATE_GL_ACCOUNT_MISSING` 告警不阻断台账；`gl_batch_id=REB-ACC-<id>`；开启后次期自动生成负数冲回（`accrual_type=reversal`） | 应计批次生成总账分录（次期负数冲回） | 已完成 |
+| F-2 | 兑现形态扩展（TBD-13） | 已实现 `AP_OFFSET / CASH` 枚举与单据类型映射（v436）；默认适配器仅 `credit_note`（客户 AR / 供应商 `SupplierCreditMemoIssuer` → `VENDOR_CREDIT_MEMO`），`ap_offset / cash` 需注入 issuer，否则报 `FULFILLMENT_ADAPTER_MISSING`；`FREE_GOODS` 留作后续 | 增 `AP_OFFSET / CASH / FREE_GOODS`，结算单加 `settlement_method` | 财务/业务定形态优先级 |
+| F-3 | 多级审批矩阵（TBD-5） | 已实现两级审批矩阵（v435，`approval_policies` 唯一真源） | 接平台多级审批矩阵，不自建引擎 | 财务定阈值与层级 |
+| F-4 | 多币种折算时点配置（TBD-2） | 已实现 `conversion_date_type / fixed_rate`（v436） | 合同级 `conversion_date_type` | 财务确认折算政策 |
+| F-5 | 含税口径（TBD-9） | 已实现 net/tax/gross 三元组 + `tax_source`（v436） | 支持含税合同与税额回算 | 财务与税务 |
+| F-6 | 应计/结算频率解耦（TBD-11） | 已实现（v442）：独立日历 `rebate_accrual_calendars`（唯一 `contract_id+period_code`）；合同 `released` 自动生成、handler 按 `execution_date≤as_of` 驱动计提；`backdate` 仅重开 `accrued` 行 | P2 独立应计日历 | 已完成 |

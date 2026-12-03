@@ -849,7 +849,7 @@ class RebateSettlementService:
             'updated_at': now,
             'updated_by': actor,
         }
-        if method == 'credit_note':
+        if doc_type == 'customer_invoice':
             updates['credit_invoice_id'] = doc_id
         self.ds.update(SETTLEMENT_TABLE, settlement['id'], updates)
         return {'settlement': self.get_settlement(settlement['id']),

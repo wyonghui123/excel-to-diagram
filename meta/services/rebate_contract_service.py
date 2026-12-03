@@ -300,6 +300,14 @@ class RebateContractService(object):
             updates[timestamp_field] = now
         with self.ds.transaction():
             self.ds.update(CONTRACT_TABLE, contract_id, updates)
+        if target == 'released':
+            # TBD-11：发布时按有效期生成应计日历；失败不阻断发布（任务会补行）
+            try:
+                from meta.services.rebate_accrual_service import RebateAccrualService
+                RebateAccrualService(self.ds).ensure_calendar(
+                    contract_id, actor=actor)
+            except Exception:
+                pass
         return self.get_contract(contract_id)
 
     def expire_contracts(self, as_of: Optional[str] = None,
@@ -338,6 +346,14 @@ class RebateContractService(object):
             raise RebateContractError(
                 'BACKDATE_PERIOD_SETTLED',
                 '追溯区间包含已结算期间，不能重算：{0}'.format(', '.join(settled)))
+        try:
+            # TBD-11：只把区间内已计提未结算的日历行退回 open，由任务重算
+            from meta.services.rebate_accrual_service import RebateAccrualService
+            service = RebateAccrualService(self.ds)
+            service.reopen_for_backdate(contract['id'], start, end, actor=actor)
+            service.ensure_calendar(contract['id'], through=end, actor=actor)
+        except Exception:
+            pass
         return {
             'contract_id': contract['id'],
             'from_date': start,

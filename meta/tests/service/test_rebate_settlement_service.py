@@ -37,6 +37,11 @@ TABLES = [
     'rate_records',
     'customer_invoices',
     'customer_invoice_lines',
+    'vendor_invoices',
+    'vendor_invoice_lines',
+    'vendor_accounts',
+    'party_relations',
+    'type_definitions',
     'currencies',
     'currency_rates',
     'tax_codes',
@@ -240,6 +245,70 @@ def _seed_invoice(ds, no, invoice_date, amount, item_id=1,
         'tax_amount': (tax_amount if tax_amount is not None
                        else amount * (tax_rate_percent or 0) / 100),
         'item_id': item_id,
+    })
+    return inv
+
+
+def _seed_supplier_master(ds, supplier_account_id=2001, supplier_party_id=3001):
+    """供应商方向主数据：币种 / 贷项类型 / 供应商账户 / 默认组织。"""
+    ds.insert('currencies', {'id': 1, 'code': 'CNY', 'name': 'CNY'})
+    ds.insert('type_definitions', {
+        'code': 'VENDOR_CREDIT_MEMO',
+        'name': '采购贷项凭证',
+        'scope_bo': 'vendor_invoice',
+        'level': 'header',
+        'document_category': 'credit_memo',
+        'direction': -1,
+        'status': 'active',
+    })
+    relation_id = ds.insert('party_relations', {
+        'party1_id': 1,
+        'party2_id': supplier_party_id,
+        'role': 'vendor',
+        'internal_mark': 'external',
+    })
+    ds.insert('vendor_accounts', {
+        'id': supplier_account_id,
+        'relation_id': relation_id,
+        'name': '供应商{0}'.format(supplier_account_id),
+    })
+    def_id = ds.insert('control_parameter_defs', {
+        'code': 'default_org_id',
+        'name': '默认组织',
+        'value_type': 'int',
+        'status': 'active',
+    })
+    ds.insert('control_parameter_values', {
+        'control_parameter_id': def_id,
+        'value': '1',
+        'status': 'active',
+    })
+
+
+def _seed_vendor_invoice(ds, no, invoice_date, amount, item_id=1,
+                         supplier_account_id=2001, supplier_party_id=3001):
+    inv = ds.insert('vendor_invoices', {
+        'invoice_no': no,
+        'document_type_id': 1,
+        'document_category': 'invoice',
+        'direction': 1,
+        'invoice_date': invoice_date,
+        'status': 'posted',
+        'supplier_account_id': supplier_account_id,
+        'supplier_party_id': supplier_party_id,
+        'currency_id': 1,
+        'exchange_rate': 1,
+        'org_id': 1,
+    })
+    ds.insert('vendor_invoice_lines', {
+        'invoice_id': inv,
+        'line_no': 1,
+        'item_id': item_id,
+        'qty': 1,
+        'unit_price': amount,
+        'net_amount': amount,
+        'tax_amount': 0,
+        'gross_amount': amount,
     })
     return inv
 
@@ -627,6 +696,60 @@ def test_fulfillment_supplier_direction_uses_payable_reference():
                            direction='supplier')
     assert result['doc_type'] == 'supplier_invoice'
     assert result['doc_id'] == 7001
+
+
+def test_fulfillment_supplier_credit_memo_creates_payable_document(ds):
+    from meta.services.rebate_fulfillment import build_default_fulfillment
+
+    _seed_supplier_master(ds)
+    contract_id = _ready_contract(ds, direction='supplier', partner_id=2001)
+    _seed_vendor_invoice(ds, 'PZ-1', '2026-01-10', 1000)
+    service = RebateSettlementService(
+        ds, fulfillment_service=build_default_fulfillment(ds))
+    settlement = service.create_settlement(
+        contract_id, 'partial', '2026-01-01', '2026-01-31')
+    service.calculate(settlement['id'])
+
+    result = service.post(settlement['id'])
+    row = result['settlement']
+    assert result['credit_error'] is None
+    assert row['status'] == 'closed'
+    assert row['fulfillment_doc_type'] == 'supplier_invoice'
+    assert row['credit_invoice_id'] is None
+
+    memo = ds.find_by_id('vendor_invoices', row['fulfillment_doc_id'])
+    assert memo['document_category'] == 'credit_memo'
+    assert memo['direction'] == -1
+    assert memo['status'] == 'draft'
+    assert memo['supplier_account_id'] == 2001
+    assert memo['supplier_party_id'] == 3001
+    assert _d(memo['net_amount']) == -_line_total(ds, settlement['id'])
+
+    lines = ds.find('vendor_invoice_lines', {'invoice_id': memo['id']})
+    assert len(lines) == 1
+    assert _d(memo['net_amount']) == sum(_d(l['net_amount']) for l in lines)
+    assert _d(memo['gross_amount']) == sum(_d(l['gross_amount']) for l in lines)
+
+
+def test_supplier_credit_memo_issuer_is_idempotent(ds):
+    from meta.services.rebate_fulfillment import SupplierCreditMemoIssuer
+
+    _seed_supplier_master(ds)
+    contract_id = _ready_contract(ds, direction='supplier', partner_id=2001)
+    _seed_vendor_invoice(ds, 'PZ-1', '2026-01-10', 1000)
+    service = RebateSettlementService(ds)
+    settlement = service.create_settlement(
+        contract_id, 'partial', '2026-01-01', '2026-01-31')
+    service.calculate(settlement['id'])
+    settlement = service.get_settlement(settlement['id'])
+
+    issuer = SupplierCreditMemoIssuer(ds)
+    first = issuer(settlement)
+    second = issuer(settlement)
+    assert first == second
+    rows = ds.find('vendor_invoices', {
+        'invoice_no': 'VCM-RB-{0}'.format(settlement['id'])})
+    assert len(rows) == 1
 
 
 def test_fulfillment_missing_adapter_keeps_posted_and_retry(ds):

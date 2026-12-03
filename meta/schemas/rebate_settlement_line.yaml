@@ -249,6 +249,8 @@ fields:
       - {value: invoice_line, label: 原发票行}
       - {value: contract, label: 合同默认}
       - {value: manual, label: 手工}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_tax_source}
     semantics:
       meaning: 税码来源
     ui:

@@ -912,8 +912,8 @@ delta = R(V_corrected) − R(V_original)
 | TBD-8 | 负结算（clawback）是否允许 | 已确认：允许，`allow_clawback` 默认 `true`，`delta < 0` 生成借项且需审批 | 财务 |
 | TBD-9 | 返利贷项的税处理 | 已确认：结算恒输出 `net/tax/gross` 三元组并落 `tax_amount`；`is_tax_inclusive` 只决定业务量基数（净额/含税额）；税码优先原发票行→合同默认→手工并记录 `tax_source`；贷项继承原发票税率、价税分离；已细化见执行计划 §9.3 | 财务 |
 | TBD-10 | 采购侧事实源：收货 vs 供应商发票 | 已确认：应计用收货（`receipt_date`）、结算用供应商发票（`invoice_date`），快照双 basis；首期客户侧，采购侧 M3 | 业务 |
-| TBD-11 | 应计频率与结算频率是否解耦（D365 provision/claim、Salesforce Accrual/Payout） | 已确认：合同加 `accrual_frequency`（默认月），复用同一结算日历；P2 独立应计日历 | 业务 / 财务 |
-| TBD-12 | 应计是否过账总账（D365/NetSuite/PeopleSoft 过账 vs 本 spec 余额台账） | 已确认：不过账；沿用 GR/IR 暂估模式（分录原语不落表、次期负数批次冲回），预留 `gl_batch_id` | 财务 |
+| TBD-11 | 应计频率与结算频率是否解耦（D365 provision/claim、Salesforce Accrual/Payout） | 已确认：合同加 `accrual_frequency`（默认月），复用同一结算日历；P2 独立应计日历（`rebate_accrual_calendar`，按频率生成期间行、任务按 `execution_date` 挑单），已细化见执行计划 §9.6 | 业务 / 财务 |
+| TBD-12 | 应计是否过账总账（D365/NetSuite/PeopleSoft 过账 vs 本 spec 余额台账） | 已确认：首期不过账；P2 沿用 GR/IR 暂估模式（分录原语不落表、次期负数批次冲回），科目由 `control_parameter` 配置、开关默认关、`gl_batch_id` 回写，已细化见执行计划 §9.5 | 财务 |
 | TBD-13 | 兑现形态是否只做贷项（D365 物料、金蝶冲抵/现金/赠品） | 已确认：首期仅 `CREDIT_NOTE`；P2 扩 `AP_OFFSET / CASH`（按 `direction` 约束组合，`fulfillment_doc_type/id` 通用引用），`FREE_GOODS` 列为后续实物兑现扩展点；已细化见执行计划 §9.4 | 业务 |
 
 > TBD-1 与 TBD-14 语义重复，已合并为 TBD-1；四个 TBD 的竞品取证与建议见[研究稿 §12](../../specs/research-rebate-landscape-2026-12-02.md)。

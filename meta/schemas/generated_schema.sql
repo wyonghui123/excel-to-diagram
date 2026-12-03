@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-03 13:56:15.907339
+-- 生成时间: 2026-12-03 20:17:58.991040
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -4746,13 +4746,14 @@ CREATE TABLE IF NOT EXISTS rebate_accrual (
     contract_id INTEGER NOT NULL,
     contract_version INTEGER NOT NULL,
     period VARCHAR(16) NOT NULL,
-    accrual_type VARCHAR(16) NOT NULL CHECK (accrual_type IN ('periodic', 'delta', 'manual', 'initial')),
+    accrual_type VARCHAR(16) NOT NULL CHECK (accrual_type IN ('periodic', 'delta', 'manual', 'initial', 'reversal')),
     amount REAL NOT NULL,
     currency VARCHAR(8) NOT NULL,
     status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'posted', 'reversed', 'cancelled')),
     posted_at DATETIME,
     reversed_at DATETIME,
     gl_batch_id VARCHAR(64),
+    reversal_of_accrual_id INTEGER,
     settlement_id INTEGER,
     fact_hash VARCHAR(64) NOT NULL,
     manual_reason TEXT,
@@ -4766,6 +4767,28 @@ CREATE TABLE IF NOT EXISTS rebate_accrual (
     uid TEXT(40),
     FOREIGN KEY (contract_id) REFERENCES rebate_contract(id),
     FOREIGN KEY (settlement_id) REFERENCES rebate_settlement(id)
+)
+
+-- Rebate Accrual Calendar: 返利应计日历：按合同 accrual_frequency 生成期间行；计提任务按 execution_date 挑单（TBD-11）。
+CREATE TABLE IF NOT EXISTS rebate_accrual_calendars (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_id INTEGER NOT NULL,
+    contract_version INTEGER NOT NULL,
+    period_code VARCHAR(16) NOT NULL,
+    period_start DATETIME NOT NULL,
+    period_end DATETIME NOT NULL,
+    execution_date DATETIME NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'accrued', 'skipped', 'error')),
+    accrual_id INTEGER,
+    remark TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    created_by VARCHAR(64),
+    updated_by VARCHAR(64),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (contract_id) REFERENCES rebate_contract(id),
+    FOREIGN KEY (accrual_id) REFERENCES rebate_accrual(id)
 )
 
 -- Rebate Condition: 返利条件：合同下的结算/应计条件，复用 rate_type 与 rate_record（含 scale[]），不重复声明计算类型与阶梯算法。
@@ -9674,8 +9697,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_accrual_idempotent ON rebate_accru
 CREATE INDEX IF NOT EXISTS idx_rebate_accrual_contract_status ON rebate_accrual(contract_id, status)
 CREATE INDEX IF NOT EXISTS idx_rebate_accrual_settlement ON rebate_accrual(settlement_id)
 CREATE INDEX IF NOT EXISTS idx_rebate_accrual_fact_hash ON rebate_accrual(fact_hash)
+CREATE INDEX IF NOT EXISTS idx_rebate_accrual_reversal_of ON rebate_accrual(reversal_of_accrual_id)
 CREATE INDEX IF NOT EXISTS idx_rebate_accrual_tenant ON rebate_accrual(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_accrual_uid ON rebate_accrual(uid)
+
+-- Indexes for Rebate Accrual Calendar
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_accrual_calendar_contract_period ON rebate_accrual_calendars(tenant_id, contract_id, period_code)
+CREATE INDEX IF NOT EXISTS idx_rebate_accrual_calendar_status_exec ON rebate_accrual_calendars(status, execution_date)
+CREATE INDEX IF NOT EXISTS idx_rebate_accrual_calendar_accrual ON rebate_accrual_calendars(accrual_id)
+CREATE INDEX IF NOT EXISTS idx_rebate_accrual_calendars_tenant ON rebate_accrual_calendars(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_accrual_calendars_uid ON rebate_accrual_calendars(uid)
 
 -- Indexes for Rebate Condition
 CREATE INDEX IF NOT EXISTS idx_rebate_condition_rate_type_id ON rebate_condition(rate_type_id)

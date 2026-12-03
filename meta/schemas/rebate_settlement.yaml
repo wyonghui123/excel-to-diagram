@@ -199,6 +199,8 @@ fields:
       - {value: pending, label: 待审批}
       - {value: approved, label: 已审批}
       - {value: rejected, label: 已驳回}
+    value_help:
+      source: {type: enum, enum_type_id: rebate_settlement_approval_status}
     semantics:
       meaning: 审批状态
       filterable: true

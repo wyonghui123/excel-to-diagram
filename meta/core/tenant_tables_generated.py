@@ -197,6 +197,7 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'rate_tables',
     'rate_types',
     'rebate_accrual',
+    'rebate_accrual_calendars',
     'rebate_condition',
     'rebate_contract',
     'rebate_contract_type',

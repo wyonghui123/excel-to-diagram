@@ -21,7 +21,10 @@ TABLES = [
     'rebate_eligibility',
     'rebate_condition',
     'rebate_accrual',
+    'rebate_accrual_calendars',
     'rebate_settlement',
+    'control_parameter_defs',
+    'control_parameter_values',
     'rebate_volume_snapshot',
     'key_schemas',
     'rate_types',
@@ -199,6 +202,25 @@ def _ready_contract(ds, **overrides):
     return contract_id
 
 
+def _enable_posting(ds, enabled='1', expense='100', payable='200'):
+    """写入返利应计过账参数定义（默认值直接生效）。"""
+    defs = [
+        ('finance_rebate_posting_enabled', 'bool', enabled),
+        ('rebate_accrual_expense_account_id', 'ref', expense),
+        ('rebate_accrual_payable_account_id', 'ref', payable),
+    ]
+    for code, value_type, default_value in defs:
+        ds.insert('control_parameter_defs', {
+            'code': code,
+            'name': code,
+            'domain': 'billing',
+            'value_type': value_type,
+            'target_bo': 'rebate_accrual',
+            'default_value': default_value,
+            'status': 'active',
+        })
+
+
 # ------------------------------------------------------------------ 期间
 @pytest.mark.parametrize('frequency,as_of,expected', [
     ('day', '2026-01-15', ('2026-01-15', '2026-01-15', '2026-01-15')),
@@ -343,8 +365,9 @@ def test_accrual_handler_processes_released(ds):
     _ready_contract(ds, status='draft', code='RB-DRAFT')
     _seed_invoice(ds, 'INV-1', '2026-01-10', 300)
 
+    # 日历按 execution_date（期间末日）挑单，as_of 需覆盖 2026-01-31
     result = RebateAccrualHandler(ds).execute(
-        {'as_of': '2026-01-20'}, {'data_source': ds})
+        {'as_of': '2026-01-31'}, {'data_source': ds})
 
     assert result.success is True
     assert result.data['accrued'] == 1
@@ -361,3 +384,123 @@ def test_expiry_handler_expires_due_contract(ds):
     assert result.success is True
     assert result.data['expired'] == 1
     assert ds.find_by_id('rebate_contract', contract_id)['status'] == 'expired'
+
+
+# ------------------------------------------------------------ F-6 应计日历
+def test_ensure_calendar_generates_periods_and_is_idempotent(ds, service):
+    contract_id = _ready_contract(ds)
+
+    created = service.ensure_calendar(contract_id, through='2026-03-31')
+
+    assert created == ['2026-M01', '2026-M02', '2026-M03']
+    rows = service.list_calendar(contract_id)
+    assert [row['period_code'] for row in rows] == created
+    assert rows[0]['execution_date'] == '2026-01-31'
+    assert rows[2]['execution_date'] == '2026-03-31'
+    assert all(row['status'] == 'open' for row in rows)
+
+    again = service.ensure_calendar(contract_id, through='2026-03-31')
+    assert again == []
+    assert len(service.list_calendar(contract_id)) == 3
+
+
+def test_due_calendar_only_picks_executed_until_as_of(ds, service):
+    contract_id = _ready_contract(ds)
+    service.ensure_calendar(contract_id, through='2026-03-31')
+
+    due = service.due_calendar('2026-02-15')
+
+    assert [row['period_code'] for row in due] == ['2026-M01']
+
+
+def test_calendar_row_skips_non_accruable_contract(ds, service):
+    contract_id = _ready_contract(ds)
+    service.ensure_calendar(contract_id, through='2026-01-31')
+    ds.update('rebate_contract', contract_id, {'status': 'expired'})
+
+    row = service.list_calendar(contract_id)[0]
+    result = service.accrue_calendar_row(row)
+
+    assert result['calendar_status'] == 'skipped'
+    assert service.list_calendar(contract_id)[0]['status'] == 'skipped'
+    assert ds.find('rebate_accrual', {'contract_id': contract_id}) == []
+
+
+def test_reopen_for_backdate_only_reopens_accrued(ds, service):
+    contract_id = _ready_contract(ds)
+    service.ensure_calendar(contract_id, through='2026-02-28')
+    jan, feb = service.list_calendar(contract_id)
+    ds.update('rebate_accrual_calendars', jan['id'], {'status': 'accrued'})
+    ds.update('rebate_accrual_calendars', feb['id'], {'status': 'skipped'})
+
+    reopened = service.reopen_for_backdate(
+        contract_id, '2026-01-01', '2026-02-28')
+
+    assert reopened == 1
+    statuses = {row['period_code']: row['status']
+                for row in service.list_calendar(contract_id)}
+    assert statuses == {'2026-M01': 'open', '2026-M02': 'skipped'}
+
+
+# ------------------------------------------------------------ F-1 应计过账
+def test_accrual_posts_balanced_gl_entries(ds, service):
+    _enable_posting(ds)
+    contract_id = _ready_contract(ds)
+    _seed_invoice(ds, 'INV-1', '2026-01-10', 300)
+
+    row = service.accrue(contract_id, as_of='2026-01-20')
+
+    assert row['gl_batch_id'] == 'REB-ACC-{0}'.format(row['id'])
+    entries = row['gl_entries']
+    assert len(entries) == 2
+    debit = [e for e in entries if e['direction'] == 'debit'][0]
+    credit = [e for e in entries if e['direction'] == 'credit'][0]
+    assert debit['account_id'] == 100
+    assert credit['account_id'] == 200
+    assert _d(debit['amount']) == _d(credit['amount']) == Decimal('3')
+
+    again = service.post(row['id'])
+    assert again['gl_batch_id'] == row['gl_batch_id']
+
+
+def test_accrual_warns_when_accounts_missing(ds, service):
+    _enable_posting(ds, expense=None, payable=None)
+    contract_id = _ready_contract(ds)
+    _seed_invoice(ds, 'INV-1', '2026-01-10', 300)
+
+    row = service.accrue(contract_id, as_of='2026-01-20')
+
+    assert row.get('gl_warning') == 'REBATE_GL_ACCOUNT_MISSING'
+    assert row.get('gl_batch_id') is None
+    assert ds.find_by_id('rebate_accrual', row['id'])['gl_batch_id'] is None
+
+
+def test_gl_disabled_by_default(ds, service):
+    contract_id = _ready_contract(ds)
+    _seed_invoice(ds, 'INV-1', '2026-01-10', 300)
+
+    row = service.accrue(contract_id, as_of='2026-01-20')
+
+    assert row.get('gl_batch_id') is None
+    assert 'gl_entries' not in row
+    assert 'gl_warning' not in row
+
+
+def test_next_period_reverses_prior_and_keeps_net_cumulative(ds, service):
+    _enable_posting(ds)
+    contract_id = _ready_contract(ds)
+    _seed_invoice(ds, 'INV-1', '2026-01-10', 300)
+    first = service.accrue(contract_id, as_of='2026-01-20')
+
+    _seed_invoice(ds, 'INV-2', '2026-02-10', 300)
+    second = service.accrue(contract_id, as_of='2026-02-20')
+
+    rows = service.list_accruals(contract_id)
+    assert sorted(row['accrual_type'] for row in rows) == [
+        'periodic', 'periodic', 'reversal']
+    reversal = [row for row in rows if row['accrual_type'] == 'reversal'][0]
+    assert _d(reversal['amount']) == Decimal('-3')
+    assert reversal['reversal_of_accrual_id'] == first['id']
+    assert reversal['gl_batch_id'] == 'REB-ACC-{0}'.format(reversal['id'])
+    assert _d(second['amount']) == Decimal('6')
+    assert _d(service.balance(contract_id)) == Decimal('6')

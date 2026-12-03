@@ -241,7 +241,7 @@ round(x)   = ROUND(x, rounding_scale, rounding_mode)   # 复用 meta/core/roundi
 |---|---|---|---|---|
 | RB-25 | 采购两段口径 | `rebate_volume_service.py` | RB-11 | 收货计提、发票结算；双 basis 入快照 |
 | RB-26 | 三张报表 | 视图/查询 | RB-19、RB-25 | 业务量/应计/结算可下钻；回放一致 |
-| RB-27 | 性能压测与索引 | 索引 + 压测脚本 | RB-15、RB-24 | 10 万行 P95 ≤ 5s；≥1,000 合同/小时 |
+| RB-27 | 性能压测与索引 | 索引 + 压测脚本 | RB-15、RB-24 | ✅ `meta/tests/performance/test_rebate_performance.py`：10 万行 P95 ≤ 5s；≥1,000 合同/小时 |
 
 ---
 
@@ -296,7 +296,7 @@ W0(RB-01~04) → W1(RB-05~08) → W2(RB-09~15) → CP1 应计验收
 
 ---
 
-## 9. W5 实现方案（P2：审批矩阵 / 多币种折算 / 含税口径 / 兑现形态）
+## 9. W5 实现方案（P2：审批矩阵 / 多币种折算 / 含税口径 / 兑现形态 / 应计过账 / 独立应计日历）
 
 > 依据：头部产品对标默认值（D365 / Salesforce / NetSuite / PeopleSoft / 金蝶）+ spec §10 已确认口径。
 > 执行顺序：**F-3 审批 → F-4 折算 → F-5 含税 → F-2 兑现**（后两项复用结算单字段与分摊逻辑，先稳定审批与金额口径）。
@@ -352,14 +352,44 @@ W0(RB-01~04) → W1(RB-05~08) → W2(RB-09~15) → CP1 应计验收
 
 验收：三种方式各生成正确引用；供应商方向不允许退款类组合；credit issuer 在生产构造中真正注入（`credit_invoice_id` 非空）。
 
-### 9.5 迁移与测试
+### 9.5 F-1 应计过账总账（TBD-12）
+
+| 项 | 实现 |
+|---|---|
+| 口径 | 应计 `post` 生成总账批次（沿用 GR/IR 暂估原语：分录原语不落凭证表），次期自动负数冲回；`rebate_accrual.gl_batch_id` 回写批次号 |
+| 科目映射 | `control_parameter`：`rebate_accrual_expense_account_id`（借：返利费用/收入抵减）、`rebate_accrual_payable_account_id`（贷：预提返利）；可按 org / 合同类型覆盖 |
+| 开关 | `finance_rebate_posting_enabled`（默认 false）；未配置科目时 `post` 仍只落台账并告警，不阻断 |
+| 分录 | 借 `gross_amount`（或 `net_amount`，按含税口径）→ 贷同额；币种取合同币种，跨币种用快照汇率 |
+| 冲回 | 次期首个应计批次自动生成 `accrual_type=reversal` 负数分录，`reversal_of_accrual_id` 指向原批次，借贷同时取负 |
+| 幂等 | `gl_batch_id` 非空不重复生成；重跑复用批次 |
+| 依赖 | 财务定科目与凭证规则；财务 Phase 0 事件契约落地后可改为登记 `accounting_event`，本期按 GR/IR 原语 |
+
+验收：配置科目后应计批次借贷平衡；次期冲回净额为零；缺科目时报 `REBATE_GL_ACCOUNT_MISSING` 且不阻断台账；重跑不重复批次。
+
+### 9.6 F-6 独立应计日历（TBD-11）
+
+| 项 | 实现 |
+|---|---|
+| 新对象 | `rebate_accrual_calendar`（表 `rebate_accrual_calendars`）：`contract_id / period_code / period_start / period_end / execution_date / status(open/accrued/skipped/error) / accrual_id / contract_version`；唯一 `(contract_id, period_code)` |
+| 频率 | 合同 `accrual_frequency`（day/week/month/quarter/year）；`period_code` 编码 `2026-M01 / 2026-W05 / 2026-Q1 / 2026`；月频 `period_start/end` 为自然月 |
+| 生成 | 合同 `release` 时按有效期生成；`backdate` 只重算未结（open）期间；手工补行动作 `rebate_accrual_calendar.regenerate` |
+| 挑单 | `rebate_accrual` 任务改为按日历行 `execution_date` 挑单，应计期间取行 `period_start/end`；结算日历 `rebate_settlement_calendar` 不受影响 |
+| 解耦 | 应计与结算各自独立日历；合同 `accrual_frequency` 与结算日历频率可不同 |
+| 状态 | 应计成功后行置 `accrued` 并回写 `accrual_id`；无业务量置 `skipped`；失败 `error` 可重试 |
+| 兼容 | 存量合同无日历行 → 首跑按频率补生成；`accrual_frequency` 缺省 `month` 维持现状 |
+
+验收：周频合同一个月生成 4–5 行且按月结算不受影响；`(contract_id, period_code)` 唯一；backdate 不重算已结期间；任务按 `execution_date` 只跑当日行。
+
+### 9.7 迁移与测试
 
 | 迁移 | 内容 |
 |---|---|
 | `v435` | 结算单审批字段 + `approval` 元数据种子 + 审批策略/步骤/权限码 |
 | `v436` | 合同/类型 `conversion_date_type`、`fixed_rate`、`tax_code_id`；业务量快照 `rate_source`；结算单 `tax_amount/fulfillment_*`；结算行 `tax_amount/tax_code_id/tax_rate_percent/tax_source`；枚举种子 |
+| `v437+` | 应计日历表、`reversal_of_accrual_id`、科目参数种子、`(contract_id, period_code)` 唯一索引（版本号以执行时最新为准，当前最新 `v436`） |
 
 测试（新增/扩展）：
 - `test_rebate_settlement_service.py`：审批命中/直通/驳回重提、含税三元组、跨币种 settlement_rate、三种兑现方式。
 - `test_rebate_volume_service.py`：三种折算时点、缺汇率报错、含税基数。
+- `test_rebate_accrual_service.py`：应计日历周/月频、批次借贷平衡、次期冲回、科目缺失降级、唯一约束、backdate 只重算 open。
 - 运行：`python d:\filework\test.py --file meta/tests/service/test_rebate_settlement_service.py`（其余同法）。

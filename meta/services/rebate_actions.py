@@ -107,19 +107,46 @@ def _accrual_service() -> RebateAccrualService:
 
 def accrual_post_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     inject_user_context()
+    service = _accrual_service()
+    accrual_id = params.get('accrual_id')
+    if accrual_id not in (None, ''):
+        try:
+            row = service.post(accrual_id, actor=params.get('actor'))
+        except RebateAccrualError as error:
+            return _fail(str(error), error.code)
+        message = '应计已过账：{0} {1}'.format(row.get('period'), row.get('amount'))
+        if row.get('gl_warning'):
+            message += '（{0}）'.format(row['gl_warning'])
+        return _ok(row, message)
     contract_id = _contract_id(params)
     if contract_id in (None, ''):
-        return _fail('缺少 contract_id', 'INVALID_ARGUMENT')
+        return _fail('缺少 contract_id 或 accrual_id', 'INVALID_ARGUMENT')
     try:
-        row = _accrual_service().accrue(
+        row = service.accrue(
             contract_id,
             period=params.get('period'),
             as_of=params.get('as_of'),
             actor=params.get('actor'))
     except RebateAccrualError as error:
         return _fail(str(error), error.code)
-    return _ok(row, '应计已过账：{0} {1}'.format(
-        row.get('period'), row.get('amount')))
+    message = '应计已过账：{0} {1}'.format(row.get('period'), row.get('amount'))
+    if row.get('gl_warning'):
+        message += '（{0}）'.format(row['gl_warning'])
+    return _ok(row, message)
+
+
+def accrual_calendar_regenerate_handler(params: Dict[str, Any],
+                                        context: Dict[str, Any]) -> Dict[str, Any]:
+    """手工补行：按合同应计频率补齐缺失日历行（TBD-11）。"""
+    inject_user_context()
+    try:
+        result = _accrual_service().regenerate(
+            contract_id=params.get('contract_id'),
+            through=params.get('through'),
+            actor=params.get('actor'))
+    except RebateAccrualError as error:
+        return _fail(str(error), error.code)
+    return _ok(result, '应计日历已补行 {0} 条'.format(result.get('created')))
 
 
 def accrual_reverse_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
