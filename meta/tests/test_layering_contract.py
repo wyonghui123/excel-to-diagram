@@ -346,6 +346,18 @@ def test_pricing_capability_split():
         assert _match_layer(adapter, layers) == 'L4', adapter
 
 
+def test_project_axis_ownership():
+    """FR-004：项目/任务是一根轴——project* 归 L1 计划层，task* 执行模块归 L3。"""
+    layers = _load_baseline()['layers']
+    for module in ('project_task_guard', 'project_task_guard_interceptor',
+                   'project_overview_service'):
+        assert _match_layer(module, layers) == 'L1', module
+    for module in ('task_dependency_service', 'task_group_service',
+                   'task_participation', 'task_stage',
+                   'work_execution_service'):
+        assert _match_layer(module, layers) == 'L3', module
+
+
 # ---------------------------------------------------------------------------
 # FR-007 业务层不得手写组织谓词
 # ---------------------------------------------------------------------------
