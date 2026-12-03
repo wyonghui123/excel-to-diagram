@@ -1,5 +1,5 @@
 {
-  "core_services_import_lines": 161,
+  "core_services_import_lines": 152,
   "present_blacklisted_modules": [],
   "object_literals": {
     "sales_order": 2,
@@ -212,6 +212,7 @@
           "^territory_guard_service$",
           "^vendor_payment_term_service$",
           "^configuration_match_service$",
+          "^configuration_guard_interceptor$",
           "^serial_tracking_guard_interceptor$"
         ],
         "may_import": [
