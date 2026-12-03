@@ -179,7 +179,8 @@ def _explain_state_transition(object_type: str, state_field: str,
 
 def _explain_approval(object_type: str, record_id: Any,
                       data_source) -> Dict[str, Any]:
-    from meta.services.document_approval_service import DocumentApprovalResolver
+    from meta.core.hook_registry import get_hook
+    DocumentApprovalResolver = get_hook('document_approval.service')
 
     if record_id is None:
         raise ValueError('approval 场景必须提供 record_id')

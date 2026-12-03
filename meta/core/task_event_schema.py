@@ -282,10 +282,9 @@ def record_transition(
     # 失败只告警、不阻断任务迁移；悬挂态由 reconcile_effects 方向 4 兜底暴露。
     if to_status in _APPROVAL_TASK_TERMINAL:
         try:
-            from meta.services.change_request_service import (
-                on_approval_task_terminal,
-            )
-            on_approval_task_terminal(
+            from meta.core.hook_registry import get_hook
+            _cr = get_hook('change.request_service')
+            _cr.on_approval_task_terminal(
                 data_source, task_id, to_status, actor=actor, reason=reason,
             )
         except Exception:  # noqa: BLE001 - 回写失败不阻断任务迁移

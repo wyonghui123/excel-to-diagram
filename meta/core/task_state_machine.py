@@ -59,7 +59,8 @@ class TransitionRule:
 
 def _load_declared_task_meta():
     """读取 task.yaml 声明的状态目录与迁移边；缺失/漂移即启动失败。"""
-    from meta.services.state_rule_meta import get_meta_object
+    from meta.core.hook_registry import get_hook
+    get_meta_object = get_hook('state.rule_meta').get_meta_object
 
     meta_object = get_meta_object('task')
     if meta_object is None:

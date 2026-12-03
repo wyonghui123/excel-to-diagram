@@ -198,9 +198,10 @@ def withdraw_transfer_order(ds, record_id: Any, *, actor: str = '',
 
 
 def _load_handlers():
-    """处理器注册表由业务层维护（core 只做委托）；延迟导入避免循环依赖。"""
-    from meta.services.approval_handlers import SUBMIT_HANDLERS, WITHDRAW_HANDLERS
-    return SUBMIT_HANDLERS, WITHDRAW_HANDLERS
+    """处理器注册表由业务层维护（core 只做委托）；经组合根 hook 延迟解析。"""
+    from meta.core.hook_registry import get_hook
+    _handlers = get_hook('approval.handlers')
+    return _handlers.SUBMIT_HANDLERS, _handlers.WITHDRAW_HANDLERS
 
 
 # ─────────────────────────────────────────────────────────────────────────────

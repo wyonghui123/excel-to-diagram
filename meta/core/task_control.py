@@ -96,8 +96,10 @@ def _assert_operation_cancel_allowed(data_source, task: Dict[str, Any]) -> None:
     if operation_id in (None, ""):
         return
     try:
-        from meta.services.subcontract_service import (
-            SubcontractError, SubcontractService)
+        from meta.core.hook_registry import get_hook
+        _sub = get_hook('subcontract.module')
+        SubcontractError = _sub.SubcontractError
+        SubcontractService = _sub.SubcontractService
     except Exception as error:  # noqa: BLE001 - 精简部署无委外域
         logger.debug("[task] 委外取消守卫跳过: %s", error)
         return

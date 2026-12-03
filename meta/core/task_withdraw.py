@@ -29,7 +29,6 @@ from meta.core.decision_effect import build_effect_key
 from meta.core.task_control import TaskControlError, TaskNotFoundError, cancel_task
 from meta.core.task_idempotency import run_idempotent
 from meta.core.task_schema import TASK_TABLE
-from meta.services.document_approval_decision import withdraw_approval
 
 #: 可撤回的任务状态（审批在途）
 WITHDRAWABLE_STATES = frozenset({"waiting_approval"})
@@ -125,6 +124,8 @@ def withdraw_task(data_source, task_id: str, *, actor: str,
     idem_key = "%s:withdraw" % build_effect_key(str(task["id"]), attempt)
 
     def _rollback(_ds):
+        from meta.core.hook_registry import get_hook
+        withdraw_approval = get_hook('document_approval.decision')
         receipt = withdraw_approval(task["doc_ref_type"], task["doc_ref_id"])
         if not receipt.get("success"):
             raise TaskWithdrawError(

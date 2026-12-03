@@ -556,7 +556,8 @@ class RuleTraceService:
         )
 
     def _line_type(self, factors: Dict[str, Any], started: float) -> Dict[str, Any]:
-        from meta.services.line_type_service import get_line_type_resolver
+        from meta.core.hook_registry import get_hook
+        get_line_type_resolver = get_hook('line_type.resolver')
 
         doc_type_id = factors.get('document_type_id')
         if doc_type_id is None:

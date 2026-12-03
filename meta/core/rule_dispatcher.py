@@ -90,7 +90,8 @@ def _holds_of(ctx: Dict[str, Any]) -> Any:
     ds = ctx.get('data_source')
     if ds is None:
         raise DispatchError('缺少 holds / data_source，无法执行挂起动作')
-    from meta.services.rule_hold_service import RuleHoldService
+    from meta.core.hook_registry import get_hook
+    RuleHoldService = get_hook('rule.hold_service')
     return RuleHoldService(ds)
 
 
@@ -178,7 +179,8 @@ def _handle_release(decision: Any, ctx: Dict[str, Any]) -> Optional[Dict[str, An
 
 def _handle_route(decision: Any, ctx: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """route：转审批，复用 tasks(type='approval') 创建入口。"""
-    from meta.services.approval_task_service import ApprovalTaskService
+    from meta.core.hook_registry import get_hook
+    ApprovalTaskService = get_hook('approval.task_service')
 
     ds = ctx.get('data_source')
     if ds is None:

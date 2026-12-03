@@ -299,17 +299,27 @@ def register_master_data_change_interceptor(bo_framework=None) -> None:
 def register_extension_ports() -> None:
     """L0 → L1/L4 扩展端口（B5 2026-12-03）：通知/组织/修订等按需延迟解析。"""
     from meta.services import (
+        approval_handlers,
         change_notification_service,
         change_request_service,
         notification_template_service,
         revision_service,
+        state_rule_meta,
+        subcontract_service,
     )
     from meta.services import message_recorder as _message_recorder
+    from meta.services.approval_task_service import ApprovalTaskService
+    from meta.services.document_approval_decision import withdraw_approval
+    from meta.services.document_approval_service import DocumentApprovalResolver
+    from meta.services.line_type_service import get_line_type_resolver
     from meta.services.notification_task_bridge import NotificationTaskBridge
     from meta.services.org_scope_service import OrgScopeService
     from meta.services.org_service import OrgService
     from meta.services.revision_guard import RevisionGuard
+    from meta.services.rule_hold_service import RuleHoldService
 
+    register_hook('approval.handlers', approval_handlers, replace=True)
+    register_hook('approval.task_service', ApprovalTaskService, replace=True)
     register_hook('change.notification_service', change_notification_service,
                   replace=True)
     register_hook('notification.task_bridge', NotificationTaskBridge,
@@ -324,6 +334,13 @@ def register_extension_ports() -> None:
     register_hook('revision.guard', RevisionGuard, replace=True)
     register_hook('change.request_service', change_request_service,
                   replace=True)
+    register_hook('rule.hold_service', RuleHoldService, replace=True)
+    register_hook('document_approval.service', DocumentApprovalResolver,
+                  replace=True)
+    register_hook('document_approval.decision', withdraw_approval, replace=True)
+    register_hook('line_type.resolver', get_line_type_resolver, replace=True)
+    register_hook('subcontract.module', subcontract_service, replace=True)
+    register_hook('state.rule_meta', state_rule_meta, replace=True)
 
 
 register_inventory_ports()
