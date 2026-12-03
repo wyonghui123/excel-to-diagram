@@ -770,12 +770,32 @@ def _task_by_token(ds, token: str) -> Dict[str, Any]:
     return task
 
 
+def _previous_pending_tasks(ds, task, tenant_id) -> List[Dict[str, Any]]:
+    """顺序签署：返回 ``seq`` 更小、仍未完成的 gating 任务。
+
+    并行组（同 ``seq``）互不阻塞；``view`` 任务不参与顺序。
+    """
+    if task.get('action') not in ('sign', 'approve') or task.get('seq') is None:
+        return []
+    seq = task['seq']
+    siblings = ds.find(TABLE_TASK, {'request_id': task['request_id'],
+                                    'tenant_id': tenant_id})
+    return [row for row in siblings
+            if row['id'] != task['id']
+            and row.get('action') in ('sign', 'approve')
+            and row.get('seq') is not None and row['seq'] < seq
+            and row.get('status') not in ('signed', 'skipped')]
+
+
 def get_sign_task(ds, token: str) -> Dict[str, Any]:
     """外部签署页数据：只暴露签署所需字段，不含联系方式。"""
     task = _task_by_token(ds, token)
     request_row = ds.find_by_id(TABLE_REQUEST, task['request_id'])
     if not request_row or request_row.get('tenant_id') != task.get('tenant_id'):
         raise NotFound('签署请求不存在')
+    # 到期请求在读取时收敛，避免签署页继续展示可操作状态。
+    if _expire_request(ds, request_row, task.get('tenant_id')):
+        request_row = ds.find_by_id(TABLE_REQUEST, task['request_id'])
     document = (ds.find_by_id(TABLE_DOCUMENT, task['document_id'])
                 if task.get('document_id') else None)
     participant = (ds.find_by_id(TABLE_PARTICIPANT, task['participant_id'])
@@ -810,13 +830,19 @@ def get_sign_task(ds, token: str) -> Dict[str, Any]:
     # 延迟导入：ui 模块依赖本模块，模块级导入会形成循环。
     from meta.services.signature.ui import sign_actions
 
+    # P0-1 顺序签署：前序 gating 任务未完成时只读等待，不下发动作。
+    waiting = bool(_previous_pending_tasks(ds, task, task.get('tenant_id')))
+    if waiting and request_row.get('status') not in C.ACTIVE_REQUEST_STATUSES:
+        waiting = False
+
     return {
         'request': {k: request_row.get(k) for k in (
             'id', 'request_no', 'subject', 'scene', 'status',
             'expires_at', 'business_object_type')},
         'task': {k: task.get(k) for k in (
             'id', 'action', 'status', 'token_expires_at')},
-        'actions': sign_actions(task, request_row['status']),
+        'actions': [] if waiting else sign_actions(task, request_row['status']),
+        'waiting_for_previous': waiting,
         'document': {k: document.get(k) for k in (
             'id', 'file_name', 'mime_type', 'version_no', 'sha256_before')}
         if document else None,
@@ -850,6 +876,10 @@ def submit_sign_action(ds, token: str, action: Optional[str], *,
     if action != 'decline' and action != task.get('action'):
         raise SignatureError('SIGNATURE_INVALID_ACTION',
                              '该签署任务仅允许动作 %s' % task.get('action'))
+    # P0-1 顺序签署：前序未签完不得提前操作（含拒签）。
+    if _previous_pending_tasks(ds, task, task.get('tenant_id')):
+        raise SignatureError('SIGNATURE_TASK_NOT_READY',
+                             '前序签署尚未完成，请等待后再操作', 409)
 
     updates: Dict[str, Any] = {}
     if ip:
@@ -1024,6 +1054,13 @@ def _apply_event(ds, request, event_type, *, task_id, occurred_at,
             # 乱序回调撞上终态：事件保留，状态不回退
             return
 
+    # P0-2 拒签/撤回级联：剩余未终结任务置 skipped，避免签署页残留可操作入口。
+    if event_type == 'task.declined':
+        _skip_remaining_tasks(ds, current['id'], tenant_id,
+                              exclude_task_id=task_id)
+    elif event_type == 'request.cancelled':
+        _skip_remaining_tasks(ds, current['id'], tenant_id)
+
     if event_type == 'task.signed':
         _maybe_complete(ds, current, tenant_id)
 
@@ -1043,6 +1080,24 @@ def _apply_task_status(ds, task_id, target, occurred_at, task_updates, tenant_id
     if task_updates:
         updates.update(task_updates)
     ds.update(TABLE_TASK, task_id, updates)
+
+
+def _skip_remaining_tasks(ds, request_id, tenant_id, *,
+                          exclude_task_id=None) -> int:
+    """拒签/撤回级联：剩余未终结任务直接置 ``skipped``（幂等）。
+
+    不新增事件类型（``EVENT_TYPES`` 保持平台中立），任务状态以物化结果为准。
+    """
+    count = 0
+    for task in ds.find(TABLE_TASK, {'request_id': request_id,
+                                     'tenant_id': tenant_id}):
+        if exclude_task_id is not None and task['id'] == exclude_task_id:
+            continue
+        if task.get('status') in C.TASK_TERMINAL:
+            continue
+        ds.update(TABLE_TASK, task['id'], {'status': 'skipped'})
+        count += 1
+    return count
 
 
 def _maybe_complete(ds, request, tenant_id) -> None:
@@ -1065,6 +1120,57 @@ def _maybe_complete(ds, request, tenant_id) -> None:
         except Exception:  # noqa: BLE001
             log.exception('签署件回写失败: request=%s', request['id'])
         _notify_target(ds, completed, 'on_completed', tenant_id)
+
+
+# ------------------------------------------------------------------ 到期收敛
+
+#: 单批到期扫描上限（签署域数据量小，定时作业与读取懒触发共用）
+EXPIRE_LIMIT = 200
+
+
+def _is_due(request_row) -> bool:
+    expires_at = request_row.get('expires_at')
+    return bool(expires_at) and str(expires_at) <= _now()
+
+
+def _expire_request(ds, request_row, tenant_id) -> bool:
+    """到期请求收敛：逐任务落 ``task.expired``，再把请求置 ``expired``。
+
+    ``EVENT_TYPES`` 无 ``request.expired``，请求状态直接物化；逐任务事件
+    保证证据链可追溯。幂等：已终结请求直接返回 ``False``。
+    """
+    if request_row.get('status') not in C.ACTIVE_REQUEST_STATUSES:
+        return False
+    if not _is_due(request_row):
+        return False
+
+    with _unit(ds):
+        for task in ds.find(TABLE_TASK, {'request_id': request_row['id'],
+                                         'tenant_id': tenant_id}):
+            if task.get('status') in C.TASK_TERMINAL:
+                continue
+            record_event(ds, request_row['id'], 'task.expired',
+                         task_id=task['id'], source='platform',
+                         provider_id=request_row.get('provider_id'),
+                         payload={'reason': 'expires_at'},
+                         tenant_id=tenant_id)
+        latest = ds.find_by_id(TABLE_REQUEST, request_row['id'])
+        if latest and latest.get('status') in C.ACTIVE_REQUEST_STATUSES:
+            ds.update(TABLE_REQUEST, request_row['id'], {'status': 'expired'})
+    return True
+
+
+def expire_due_requests(ds, *, tenant_id: int,
+                        limit: int = EXPIRE_LIMIT) -> Dict[str, Any]:
+    """扫描到期未终结请求并收敛为 ``expired``；定时作业与列表懒触发共用。"""
+    rows = ds.find(TABLE_REQUEST, {'tenant_id': tenant_id}, order_by='id ASC')
+    due = [row for row in rows
+           if row.get('status') in C.ACTIVE_REQUEST_STATUSES and _is_due(row)]
+    expired: List[int] = []
+    for row in due[:limit]:
+        if _expire_request(ds, row, tenant_id):
+            expired.append(row['id'])
+    return {'scanned': len(due), 'expired': expired}
 
 
 # ------------------------------------------------------------------ 回调
@@ -1180,6 +1286,13 @@ def rebuild_status(ds, request_id: int, *, tenant_id: int) -> Dict[str, Any]:
         request_status = 'completed'
         completed_at = completed_at or _now()
 
+    # 到期请求：无 request.expired 事件，按 expires_at 与事件重放结果补偿，
+    # 避免 rebuild_status 把已收敛的 expired 覆写回 in_progress。
+    if (saw_terminal is None and request_status in C.ACTIVE_REQUEST_STATUSES
+            and _is_due(request)):
+        request_status = 'expired'
+        completed_at = None
+
     updates = {'status': request_status}
     if completed_at:
         updates['completed_at'] = completed_at
@@ -1279,6 +1392,8 @@ def poll_pending(ds, *, tenant_id: int, limit: int = POLL_LIMIT,
 
 def get_request_detail(ds, request_id: int, *, tenant_id: int) -> Dict[str, Any]:
     request = _request_or_404(ds, request_id, tenant_id)
+    if _expire_request(ds, request, tenant_id):
+        request = _request_or_404(ds, request_id, tenant_id)
     return {
         'request': request,
         'participants': ds.find(TABLE_PARTICIPANT, {'request_id': request_id,
@@ -1346,6 +1461,9 @@ def list_requests(ds, *, tenant_id: int, status: Optional[str] = None,
     过滤真源：多选状态走 ``status__in``，关键字只在 request_no / subject 上做
     包含匹配（DSL 仅支持 AND，跨列 OR 用 Python 过滤；签署域数据量小）。
     """
+    # 读取前先收敛到期请求，避免列表长期显示「签署中」。
+    expire_due_requests(ds, tenant_id=tenant_id)
+
     filters: Dict[str, Any] = {'tenant_id': tenant_id}
     selected = [s for s in (statuses or []) if s] or ([status] if status else [])
     if len(selected) == 1:

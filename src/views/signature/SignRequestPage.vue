@@ -12,7 +12,7 @@
       <p class="sign-state__hint">正在前往签署页…</p>
     </div>
 
-    <!-- 终态页：无合同内容 / 无请求信息（A-UI-07） -->
+    <!-- 终态页 -->
     <div v-else-if="terminal" class="sign-state">
       <el-tag
         v-if="terminal.badge"
@@ -73,17 +73,22 @@
       </main>
 
       <footer class="sign-footer">
-        <p class="sign-declare">点击下方操作即表示您确认已阅读并同意上述文件内容，签署结果不可撤销。</p>
-        <div class="sign-actions">
-          <el-button
-            v-for="action in actions"
-            :key="action.id"
-            :type="styleOf(action)"
-            :loading="submitting === action.id"
-            :disabled="!!submitting"
-            @click="trigger(action)"
-          >{{ action.label }}</el-button>
-        </div>
+        <p v-if="waiting" class="sign-declare">
+          前序签署尚未完成，请等待前序签署人完成后再操作。
+        </p>
+        <template v-else>
+          <p class="sign-declare">点击下方操作即表示您确认已阅读并同意上述文件内容，签署结果不可撤销。</p>
+          <div class="sign-actions">
+            <el-button
+              v-for="action in actions"
+              :key="action.id"
+              :type="styleOf(action)"
+              :loading="submitting === action.id"
+              :disabled="!!submitting"
+              @click="trigger(action)"
+            >{{ action.label }}</el-button>
+          </div>
+        </template>
       </footer>
     </template>
 
@@ -162,6 +167,8 @@ const watermarkText = computed(() => context.value?.watermark_text || '')
 const participantName = computed(() => context.value?.participant?.display_name || '')
 const documentName = computed(() => context.value?.document?.file_name || '')
 const actions = computed(() => context.value?.actions || [])
+// 顺序签署：前序未完成时后端下发 waiting_for_previous 且 actions 为空。
+const waiting = computed(() => !!context.value?.waiting_for_previous)
 const declineAction = computed(() => actions.value.find((action) => action.id === 'decline') || null)
 
 function columnOf(objectType, field) {
@@ -236,7 +243,8 @@ const terminal = computed(() => {
   }
   // 请求已被其他参与方拒签 / 撤回 / 过期：后端不再下发动作，直接展示终态。
   // 依赖 ui-meta 加载完成（requestStatusColumn 非空），避免闪现原始状态码。
-  if (context.value && !actions.value.length && requestStatusColumn.value) {
+  if (context.value && !waiting.value
+    && !actions.value.length && requestStatusColumn.value) {
     return {
       title: statusLabel.value,
       badge: statusBadge.value,

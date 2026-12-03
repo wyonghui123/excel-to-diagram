@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """[E-Signature 2026-12-03] 电子签署定时作业
 
-- signature_status_poll: 外部厂商状态兜底轮询（D-ES-12）。
+- signature_status_poll: 到期请求收敛（P0-3）+ 外部厂商状态兜底轮询（D-ES-12）。
 
 口径：
 - 只扫描进行中、非外部托管、有 provider 的请求，超过 `POLL_STALE_MINUTES`
@@ -31,8 +31,14 @@ class SignatureStatusPollHandler(TaskHandler):
             tenant_id = int(current_tenant_id())
         limit = int(params.get('limit') or service.POLL_LIMIT)
         try:
+            # 先收敛到期请求（P0-3），再对剩余进行中请求做兜底轮询。
+            expiry = service.expire_due_requests(ds, tenant_id=tenant_id)
             result = service.poll_pending(ds, tenant_id=tenant_id, limit=limit)
         except Exception as exc:  # noqa: BLE001 - 单轮异常不中断调度
             logger.error('signature_status_poll failed: %s', exc)
             return TaskResult(success=False, error=str(exc))
-        return TaskResult(success=True, data={'tenant_id': tenant_id, **result})
+        return TaskResult(success=True, data={
+            'tenant_id': tenant_id,
+            'expired': len(expiry['expired']),
+            **result,
+        })

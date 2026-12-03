@@ -218,18 +218,127 @@ def _submitted_pair(ds):
 
 
 def test_sign_actions_disabled_after_peer_declines(ds):
-    """S3 契约：同批其他参与方拒签后，剩余任务不再下发可点击动作。"""
+    """S3/P0-2：同批其他参与方拒签后，剩余任务级联跳过、链接失效。"""
     submitted = _submitted_pair(ds)
-    tokens = [link['token'] for link in submitted['sign_links']]
-    assert len(tokens) == 2
+    links = submitted['sign_links']
+    assert len(links) == 2
 
     service.submit_sign_action(
-        ds, tokens[0], 'decline',
+        ds, links[0]['token'], 'decline',
         reason='合同金额与报价单不一致，需重新核对条款。')
 
-    view = service.get_sign_task(ds, tokens[1])
-    assert view['request']['status'] == 'declined'
-    assert view['actions'] == []
+    task = ds.find_by_id(service.TABLE_TASK, links[1]['task_id'])
+    assert task['status'] == 'skipped'
+    with pytest.raises(service.SignatureError) as exc:
+        service.get_sign_task(ds, links[1]['token'])
+    assert exc.value.status == 410
+    assert exc.value.code == 'SIGNATURE_TOKEN_USED'
+
+
+def test_sequential_second_signer_waits(ds):
+    """P0-1：顺序模式下 seq 更大的任务必须等前序 signed 才能操作。"""
+    submitted = _submitted_pair(ds)
+    first, second = [link['token'] for link in submitted['sign_links']]
+
+    waiting_view = service.get_sign_task(ds, second)
+    assert waiting_view['waiting_for_previous'] is True
+    assert waiting_view['actions'] == []
+    with pytest.raises(service.SignatureError) as exc:
+        service.submit_sign_action(ds, second, 'sign')
+    assert exc.value.status == 409
+    assert exc.value.code == 'SIGNATURE_TASK_NOT_READY'
+
+    first_view = service.get_sign_task(ds, first)
+    assert first_view['waiting_for_previous'] is False
+    assert [a['id'] for a in first_view['actions']] == ['sign', 'decline']
+    assert service.submit_sign_action(
+        ds, first, 'sign')['request_status'] == 'in_progress'
+
+    ready_view = service.get_sign_task(ds, second)
+    assert ready_view['waiting_for_previous'] is False
+    assert [a['id'] for a in ready_view['actions']] == ['sign', 'decline']
+    assert service.submit_sign_action(
+        ds, second, 'sign')['request_status'] == 'completed'
+
+
+def test_parallel_same_seq_not_blocked(ds):
+    """P0-1：并行组（同 seq）内互不影响。"""
+    provider_id = _seed_provider(ds)
+    created = service.create_draft(
+        ds,
+        {
+            'scene': 'purchase_contract',
+            'business_object_type': 'purchase_contract',
+            'business_object_id': 1003,
+            'subject': '测试并行签署',
+            'auth_level_required': 'face',
+            'provider_id': provider_id,
+            'requested_by': 'tester',
+        },
+        [
+            {'role': 'signer', 'party_type': 'supplier_contact',
+             'display_name': '供应商甲', 'auth_level': 'face', 'order_no': 1},
+            {'role': 'signer', 'party_type': 'internal_user',
+             'display_name': '采购员乙', 'auth_level': 'face', 'order_no': 1},
+        ],
+        [{
+            'source_attachment_id': 9003,
+            'file_name': 'parallel.pdf',
+            'mime_type': 'application/pdf',
+            'sha256_before': 'e' * 64,
+        }],
+        tenant_id=1)
+    submitted = service.submit_request(ds, created['request']['id'], tenant_id=1)
+
+    for link in submitted['sign_links']:
+        view = service.get_sign_task(ds, link['token'])
+        assert view['waiting_for_previous'] is False
+        assert [a['id'] for a in view['actions']] == ['sign', 'decline']
+
+
+def test_cancel_cascades_skip(ds):
+    """P0-2：撤回请求时剩余未终结任务级联跳过。"""
+    submitted = _submitted_pair(ds)
+    detail = service.cancel_request(
+        ds, submitted['request']['id'], tenant_id=1, reason='发起人撤回')
+
+    assert detail['request']['status'] == 'cancelled'
+    assert all(task['status'] == 'skipped' for task in detail['tasks'])
+
+
+def test_expire_due_requests(ds):
+    """P0-3：到期请求逐任务落 task.expired，请求收敛为 expired，且幂等。"""
+    submitted = _submitted_pair(ds)
+    request_id = submitted['request']['id']
+    ds.update(service.TABLE_REQUEST, request_id,
+              {'expires_at': '2000-01-01 00:00:00'})
+
+    result = service.expire_due_requests(ds, tenant_id=1)
+    assert result['expired'] == [request_id]
+
+    request = ds.find_by_id(service.TABLE_REQUEST, request_id)
+    assert request['status'] == 'expired'
+    for link in submitted['sign_links']:
+        task = ds.find_by_id(service.TABLE_TASK, link['task_id'])
+        assert task['status'] == 'expired'
+
+    events = service.list_events(ds, request_id, tenant_id=1)
+    assert sum(1 for e in events if e['event_type'] == 'task.expired') == 2
+
+    again = service.expire_due_requests(ds, tenant_id=1)
+    assert again['expired'] == []
+
+
+def test_detail_lazily_expires(ds):
+    """P0-3：详情读取时懒收敛到期请求。"""
+    submitted = _submitted_pair(ds)
+    request_id = submitted['request']['id']
+    ds.update(service.TABLE_REQUEST, request_id,
+              {'expires_at': '2000-01-01 00:00:00'})
+
+    detail = service.get_request_detail(ds, request_id, tenant_id=1)
+    assert detail['request']['status'] == 'expired'
+    assert all(task['status'] == 'expired' for task in detail['tasks'])
 
 
 def test_sign_actions_empty_after_terminal():
