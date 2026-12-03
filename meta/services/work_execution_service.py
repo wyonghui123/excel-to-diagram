@@ -59,9 +59,9 @@ from meta.services.change_notification_service import (
     ChangeEventRequest,
     ChangeNotificationService,
 )
-from meta.services.inventory_guard_service import InventoryError
+from meta.core.hook_registry import get_hook
+from meta.core.inventory_errors import InventoryError
 from meta.services.inventory_posting_service import InventoryPostingService
-from meta.services.inventory_reservation_service import InventoryReservationService
 from meta.services.notification_task_bridge import NotificationTaskBridge
 import meta.services.status_reducers  # noqa: F401 - 触发状态投影注册
 from meta.services.operation_status_projection import operation_ids_for_row
@@ -2151,7 +2151,7 @@ class WorkExecutionService:
         else:
             status = res[0]['status']
         # [CAP-04] 预留数量与状态回写统一走预留服务（CAS 单写口），本服务不再直写
-        InventoryReservationService(self.ds).adjust_quantity(
+        get_hook('inventory.reservation')(self.ds).adjust_quantity(
             wt.get('reservation_id'),
             expected={'qty_fulfilled': res[0]['qty_fulfilled'],
                       'status': res[0]['status']},

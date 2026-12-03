@@ -120,7 +120,7 @@ class ProjectTaskGuardInterceptor(Interceptor):
         if not work_order_id:
             return
         try:
-            from meta.services.inventory_guard_service import InventoryError
+            from meta.core.inventory_errors import InventoryError
             from meta.services.inventory_reservation_service import (
                 InventoryReservationService,
             )

@@ -23,7 +23,7 @@ from typing import Any, Dict, TYPE_CHECKING
 
 from meta.core.exceptions import ValidationFailedError
 from meta.core.interceptors.base import Interceptor
-from meta.services.inventory_guard_service import InventoryError
+from meta.core.inventory_errors import InventoryError
 
 if TYPE_CHECKING:
     from meta.core.action_context import ActionContext

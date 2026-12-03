@@ -134,6 +134,7 @@ from meta.services.trace_service import (
 import meta.services.inventory_case_executor  # noqa: F401  (L4)
 import meta.services.equipment_case_executor  # noqa: F401  (L3)
 import meta.services.task_stage  # noqa: F401  (L3 hook)
+import meta.api.wiring  # noqa: F401  (P2 跨层端口注册)
 from meta.api.auth_api import auth_bp, init_auth_services, session_bp
 from meta.api.user_api import user_bp, init_user_services
 from meta.api.permission_set_api import permission_set_bp, init_permission_set_services

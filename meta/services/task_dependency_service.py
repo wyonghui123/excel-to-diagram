@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.workflow_engine import deps_satisfied
-from meta.services.inventory_guard_service import InventoryError
+from meta.core.inventory_errors import InventoryError
 
 DEP_TABLE = 'task_dependencies'
 TASK_TABLE = 'tasks'

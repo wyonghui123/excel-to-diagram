@@ -38,10 +38,8 @@ from meta.core.event_names import INVENTORY_ISSUE_REVERSED, INVENTORY_ISSUED
 from meta.core.event_outbox import PublisherContract, enqueue_event
 from meta.core.posting_stage import next_event_key, post_stage
 from meta.core.reversal_orchestrator import ReversalError
-from meta.services.asset_lifecycle_service import (
-    AssetLifecycleError,
-    AssetLifecycleService,
-)
+from meta.core.asset_errors import AssetLifecycleError
+from meta.core.hook_registry import get_hook
 from meta.services.document_number_service import (
     DocumentNumberError,
     DocumentNumberService,
@@ -720,7 +718,7 @@ class InventoryIssueService:
                       txn: Dict[str, Any], actor: Optional[str]) -> List[int]:
         """资产领用建卡（同事务；编号引擎的独立事务由代理折叠）。"""
         line = item['line']
-        service = AssetLifecycleService(_SameTxnDataSource(self.ds))
+        service = get_hook('asset.lifecycle')(_SameTxnDataSource(self.ds))
         result = service.create_from_inventory_issue(
             txn['id'], asset_class=line.get('asset_category_code'), actor=actor)
         equipment_ids = list(result.get('equipment_ids') or [])
@@ -967,7 +965,7 @@ class InventoryIssueService:
     def retire_cards(self, cards: List[Dict[str, Any]], red_no: str,
                       remark: Optional[str], actor: Optional[str]) -> None:
         """在库卡置 RETIRED（不删卡）；已退役的保持原状。"""
-        service = AssetLifecycleService(self.ds)
+        service = get_hook('asset.lifecycle')(self.ds)
         for card in cards:
             if str(card.get('lifecycle_status') or '').upper() != 'IN_STOCK':
                 continue

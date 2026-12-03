@@ -10,6 +10,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, Optional
 
+from meta.core.hook_registry import get_hook
+
 logger = logging.getLogger(__name__)
 
 
@@ -27,10 +29,7 @@ def dims_for_work_order(ds: Any, work_order: Optional[Dict[str, Any]],
     org_id = _as_int(work_order.get('org_id'), 0)
     if not org_id:
         try:
-            from meta.services.inventory_reservation_service import (
-                InventoryReservationService,
-            )
-            org_id = _as_int(InventoryReservationService(
+            org_id = _as_int(get_hook('inventory.reservation')(
                 ds).resolve_work_order_org(work_order), 0)
         except Exception as error:  # noqa: BLE001 - 解析失败不阻断作业
             logger.warning('[work_order] 工单组织解析失败: %s', error)

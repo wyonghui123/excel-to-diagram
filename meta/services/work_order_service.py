@@ -74,6 +74,7 @@ from meta.core.asset_rule_params import (
 )
 from meta.core.coercion import as_float, now_str
 from meta.core.change_event_emitter import ChangeEventEmitter
+from meta.core.hook_registry import get_hook
 from meta.core.child_task import ensure_task
 from meta.core.upsert_children import upsert_children
 from meta.core.optimistic_update import (
@@ -899,11 +900,8 @@ class WorkOrderService:
                         key_field='structure_line_id', rows=rows)
 
         try:
-            from meta.services.inventory_reservation_service import (
-                InventoryReservationService,
-            )
-            InventoryReservationService(self.ds).sync_work_order_components(
-                work_order_id)
+            get_hook('inventory.reservation')(self.ds) \
+                .sync_work_order_components(work_order_id)
         except Exception as error:  # 预留失败不得阻断工单展开
             logger.warning('[work_order] 组件预留同步跳过: %s', error)
 
@@ -1950,10 +1948,7 @@ class WorkOrderService:
         fallback_org = None
         if any(_blank(org_ids.get(cid)) for cid in component_ids):
             try:
-                from meta.services.inventory_reservation_service import (
-                    InventoryReservationService,
-                )
-                fallback_org = InventoryReservationService(
+                fallback_org = get_hook('inventory.reservation')(
                     self.ds).resolve_work_order_org(work_order)
             except Exception as error:  # noqa: BLE001 组织解析失败留空维度
                 logger.warning('[work_order] 备件预留组织解析失败: %s', error)
@@ -2073,8 +2068,7 @@ class WorkOrderService:
                                           'status': status})
         permit_no = str(data.get('permit_no') or '').strip()
         if not permit_no:
-            from meta.services.inventory_document_sequence import next_document_no
-            permit_no = next_document_no(
+            permit_no = get_hook('inventory.sequence')(
                 self.ds, PERMIT_SEQUENCE_CODE,
                 default_pattern=PERMIT_SEQUENCE_PATTERN)
         occurred_at = _fmt(occurred) if isinstance(occurred, datetime) \
@@ -2631,9 +2625,8 @@ class WorkOrderService:
     def _release_reservations(self, work_order_id: Any,
                               reason: str = '') -> int:
         """释放该工单组件级未发料预留（复用库存预留公开入口）。"""
-        from meta.services.inventory_reservation_service import (
-            WO_SOURCE_TYPE, InventoryReservationService)
-        return InventoryReservationService(self.ds).release_by_source(
+        from meta.core.inventory_constants import WO_SOURCE_TYPE
+        return get_hook('inventory.reservation')(self.ds).release_by_source(
             WO_SOURCE_TYPE, work_order_id, reason=reason)
 
     def _require_service_schedule(self, schedule_id: Any) -> Dict[str, Any]:

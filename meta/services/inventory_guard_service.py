@@ -19,6 +19,7 @@ import logging
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Optional
 
+from meta.core.inventory_errors import InventoryError
 from meta.services.quality_gate_service import RELEASABLE_ONLY
 
 logger = logging.getLogger(__name__)
@@ -76,21 +77,6 @@ CONSIGN_SITE_ALLOWED_SOURCES = (
 
 PARAM_ALLOW_NEGATIVE = 'inventory_allow_negative'
 PARAM_POSTING_ENABLED = 'inventory_posting_enabled'
-
-
-class InventoryError(ValueError):
-    """库存域业务错误；`code` 为稳定错误码，`details` 携带定位信息。"""
-
-    def __init__(self, code: str, message: str,
-                 details: Optional[Dict[str, Any]] = None):
-        super().__init__('[%s] %s' % (code, message))
-        self.code = code
-        self.message = message
-        self.details = details or {}
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {'code': self.code, 'message': self.message,
-                'details': self.details, 'success': False}
 
 
 def _blank(value: Any) -> bool:

@@ -31,6 +31,7 @@ from meta.core.event_names import (
     ASSET_RETIRED,
 )
 from meta.core.event_outbox import PublisherContract, enqueue_event
+from meta.core.asset_errors import AssetLifecycleError
 from meta.core.number_sequence_engine import NumberSequenceEngine
 from meta.services.control_parameter_service import ControlParameterResolver
 
@@ -63,15 +64,6 @@ PARAM_TOLERANCE_PCT = 'asset.cost.tolerance_pct'
 PARAM_UNIT_CARD = 'asset.nonserial.unit_card'
 PARAM_MAX_CARDS = 'asset.nonserial.max_cards'
 PARAM_DEFAULT_ASSET_CLASS = 'asset.registration.default_asset_class'
-
-
-class AssetLifecycleError(ValueError):
-    """资产生命周期业务错误（带机器可读 code 与阻断明细）。"""
-
-    def __init__(self, code: str, message: str, details: Optional[Dict[str, Any]] = None):
-        self.code = code
-        self.details = details or {}
-        super().__init__('{0}: {1}'.format(code, message))
 
 
 def _now() -> str:

@@ -14,7 +14,7 @@ from datetime import datetime
 from typing import Any, Dict, Optional
 
 from meta.core.feature_flags import is_enabled
-from meta.services.inventory_guard_service import InventoryError
+from meta.core.inventory_errors import InventoryError
 
 ASSET_TABLE = 'asset_tasks'
 TASK_TABLE = 'tasks'

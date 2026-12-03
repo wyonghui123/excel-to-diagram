@@ -60,8 +60,8 @@ def _shipment_service(ds):
 
 
 def _work_order_service(ds):
-    from meta.services.work_order_service import WorkOrderService
-    return WorkOrderService(ds)
+    from meta.core.hook_registry import get_hook
+    return get_hook('work.order_service')(ds)
 
 
 def _ok(data: Dict[str, Any], message: str = "") -> Dict[str, Any]:

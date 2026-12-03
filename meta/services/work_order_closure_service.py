@@ -24,6 +24,7 @@ from meta.core.asset_rule_codes import (
     WO_CLOSE_RESERVATION_OPEN,
     WO_CLOSE_TASK_PENDING,
 )
+from meta.core.hook_registry import get_hook
 from meta.core.work_order_status import OPERATION_TERMINAL_STATUSES
 from meta.services.work_order_service import (
     COMPONENT_TABLE,
@@ -260,9 +261,8 @@ class WorkOrderClosureService(WorkOrderService):
         精简测试库 / 旧库无委外表时静默跳过（与 `_pending_tasks` 同策略）。
         """
         try:
-            from meta.services.subcontract_service import SubcontractService
-            net = SubcontractService(self.ds).work_order_custody_net(
-                work_order.get('id'))
+            net = get_hook('subcontract.service')(
+                self.ds).work_order_custody_net(work_order.get('id'))
         except Exception as error:  # noqa: BLE001 - 旧库缺表时降级
             logger.debug('[work_order] 委外净额校验跳过: %s', error)
             return
@@ -319,7 +319,7 @@ class WorkOrderClosureService(WorkOrderService):
 
     def _open_reservations(self, work_order_id: Any) -> List[Dict[str, Any]]:
         try:
-            from meta.services.stock_availability_service import (
+            from meta.core.inventory_constants import (
                 STATUS_OPEN, STATUS_PARTIALLY_FULFILLED)
             rows = self.ds.query(
                 'SELECT id, source_line_id, status FROM %s '

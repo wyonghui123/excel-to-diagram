@@ -1,22 +1,23 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 459 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 460 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (333)
+## （根目录） (334)
 
 - [战略合同层 Spec（Strategic Contract Layer）](spec-strategic-contract-2026-12-03.md) · 828 行 · 2026-12-03
 - [设计稿：财务模块边界与过账架构 — 元数据驱动 + 单一事实架构](spec-project-g15-finance-boundary-2026-11-04.md) — 设计稿（仅研究 · 594 行 · 2026-12-03
 - [平台级电子签署 Spec（E-Signature）](spec-platform-e-signature-2026-12-03.md) · 659 行 · 2026-12-03
 - [平台级文档抽取 / OCR Spec（Document Extraction）](spec-platform-document-extraction-2026-12-02.md) · 736 行 · 2026-12-03
+- [跨层收敛细化方案：L3↔L4 与 L0→领域服务（2026-12-03）](spec-platform-cross-layer-convergence-2026-12-03.md) · 210 行 · 2026-12-03
 - [Spec：财务域 Phase 0 —— 会计事件与过账契约（C 混合型）](spec-finance-phase0-2026-12-03.md) — 待确认（Spec · 382 行 · 2026-12-03
 - [SAP 合同管理（Contract Management）深度研究（2026-12-03）](research-sap-contracts-2026-12-03.md) · 567 行 · 2026-12-03
 - [采购/ERP 套件合同能力竞品调研（6 家）](research-procurement-suite-contracts-2026-12-03.md) · 361 行 · 2026-12-03
 - [Oracle Fusion 合同管理（Contracts）深度研究（2026-12-03）](research-fusion-contracts-2026-12-03.md) · 559 行 · 2026-12-03
 - [电子签署头部产品横向研究（2026-12-03）](research-e-signature-head-products-2026-12-03.md) · 255 行 · 2026-12-03
 - [CLM 专线竞品研究（战略合同层视角）](research-clm-specialists-2026-12-03.md) · 315 行 · 2026-12-03
-- [电子签署实现计划（P0）](plan-e-signature-impl-2026-12-03.md) · 143 行 · 2026-12-03
+- [电子签署实现计划（P0）](plan-e-signature-impl-2026-12-03.md) · 184 行 · 2026-12-03
 - [平台级文档抽取 / OCR 实现方案与任务分解](plan-document-extraction-impl-2026-12-02.md) · 487 行 · 2026-12-03
 - [头部产品平台分层与治理对标（2026-12-03）](analysis-platform-l1-governance-competitive-2026-12-03.md) · 79 行 · 2026-12-03
 - [平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）](spec-platform-layering-execution-kernel-2026-12-01.md) · 630 行 · 2026-12-02

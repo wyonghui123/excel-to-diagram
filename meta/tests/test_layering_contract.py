@@ -299,6 +299,16 @@ def test_l1_cross_layer_edges_zero():
         'L1 越层边未清零（FR-003）：{0}'.format(remaining))
 
 
+def test_l3_l4_cross_layer_edges_zero():
+    """跨层收敛 P3 验收：L3 与 L4 不得互相依赖（越层边必须清零）。"""
+    layers = _load_baseline()['layers']
+    actual = _scan_layer_edges(layers)
+    remaining = {key: actual.get(key, 0)
+                 for key in ('L3->L4', 'L4->L3')}
+    assert not any(remaining.values()), (
+        'L3↔L4 越层边未清零（P3）：{0}'.format(remaining))
+
+
 def test_layer_direction_negative_cases():
     """负向用例：典型越界必须被判违例（不需要改动运行时文件）。"""
     layers = _load_baseline()['layers']

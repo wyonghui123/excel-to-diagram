@@ -55,3 +55,13 @@ def test_startup_registers_l1_required_hooks():
     stage = get_hook('task_stage')
     assert callable(stage.resolve_stage)
     assert callable(stage.settle_auto)
+
+    # P2：L3→L4 库存/分包端口（meta/api/wiring 注册）
+    assert callable(get_hook('inventory.reservation'))
+    assert callable(get_hook('inventory.availability'))
+    assert callable(get_hook('inventory.sequence'))
+    assert callable(get_hook('subcontract.service'))
+
+    # P3：L4→L3 端口
+    assert callable(get_hook('work.order_service'))
+    assert callable(get_hook('asset.lifecycle'))

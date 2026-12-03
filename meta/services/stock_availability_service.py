@@ -25,6 +25,8 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from meta.core.batch_eligibility import build_predicate, resolve_sort, \
     remaining_shelf_life_days
 from meta.core import stock_status_policy
+from meta.core.inventory_constants import (
+    STATUS_OPEN, STATUS_PARTIALLY_FULFILLED)
 from meta.services.stock_segment_service import DEFAULT_SEGMENT, SEGMENT_COLUMNS
 
 logger = logging.getLogger(__name__)
@@ -33,8 +35,6 @@ BAL_TABLE = 'inventory_balances'
 RESERVATION_TABLE = 'inventory_reservations'
 BATCH_TABLE = 'batches'
 
-STATUS_OPEN = 'open'
-STATUS_PARTIALLY_FULFILLED = 'partially_fulfilled'
 ACTIVE_STATUSES = (STATUS_OPEN, STATUS_PARTIALLY_FULFILLED)
 
 

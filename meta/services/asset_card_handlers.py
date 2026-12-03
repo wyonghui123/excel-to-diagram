@@ -52,11 +52,6 @@ def _handle_receipt_posted(payload):
                        payload['receipt_id'], error)
 
 
-def register_handlers(register_func=None):
-    """注册到事件分发器；供启动期或测试显式订阅。"""
-    if register_func is None:
-        from meta.services.commitment_handlers import register as register_func
+def register_handlers(register_func):
+    """注册到事件分发器；由组合根（meta.api.wiring）显式订阅。"""
     register_func('receipt.posted', _handle_receipt_posted)
-
-
-register_handlers()

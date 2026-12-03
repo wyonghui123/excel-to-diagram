@@ -23,6 +23,7 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.inventory_constants import WO_SOURCE_TYPE
 from meta.core.optimistic_update import optimistic_update
 from meta.services.commitment_policies import (
     DEMAND_SERVICE_ORDER,
@@ -63,7 +64,6 @@ ADJUSTABLE_STATUSES = (STATUS_OPEN, STATUS_PARTIALLY_FULFILLED,
 
 DEMAND_WORK_ORDER_COMPONENT = 'work_order_component'
 DEMAND_WAVE_LINE = 'wave_line'
-WO_SOURCE_TYPE = 'work_order'
 WO_COMPONENT_KEY_PREFIX = 'WO-COMP'
 #: 工单进入这两个终态后不再需要投料，组件承诺全部释放
 WO_COMPONENT_RELEASE_STATUSES = ('Cancelled', 'Closed')

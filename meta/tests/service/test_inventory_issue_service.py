@@ -576,7 +576,9 @@ def test_asset_card_created_inside_outer_transaction(env, monkeypatch):
             observed['in_transaction'] = real_ds.in_transaction
             return {'created': 1, 'existing': 0, 'equipment_ids': [12345]}
 
-    monkeypatch.setattr(issue_module, 'AssetLifecycleService', _StubAssetService)
+    monkeypatch.setattr(
+        issue_module, 'get_hook',
+        lambda name: _StubAssetService if name == 'asset.lifecycle' else None)
     _service(env).issue(issue_id)
     assert observed.get('in_transaction') is True
 
@@ -595,7 +597,9 @@ def test_asset_card_failure_rolls_back_inventory(env, monkeypatch):
                                         actor=None):
             raise RuntimeError('建卡失败')
 
-    monkeypatch.setattr(issue_module, 'AssetLifecycleService', _BoomAssetService)
+    monkeypatch.setattr(
+        issue_module, 'get_hook',
+        lambda name: _BoomAssetService if name == 'asset.lifecycle' else None)
     with pytest.raises(RuntimeError):
         _service(env).issue(issue_id)
     header = env['ds'].find('inventory_issues', {'id': issue_id})[0]

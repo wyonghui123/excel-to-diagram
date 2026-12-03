@@ -418,7 +418,6 @@ class ReceiptPostingMixin:
             payload['work_order_id'] = work_order_id
             payload['completed_qty'] = self._work_order_completed_qty(work_order_id)
         try:
-            from meta.services import asset_card_handlers  # noqa: F401 - 注册订阅
             from meta.services.commitment_handlers import dispatch
             dispatch('receipt.posted', payload)
         except Exception as error:  # noqa: BLE001 - 事件失败不阻断收货过账

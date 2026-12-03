@@ -46,7 +46,7 @@ from meta.core.rule_trace import trace_blocked, trace_code
 from meta.core.work_order_status import OPERATION_STATUS_COMPLETED
 from meta.services.batch_service import BatchError
 from meta.services.batch_write_service import BatchWriteService
-from meta.services.inventory_guard_service import InventoryError
+from meta.core.inventory_errors import InventoryError
 from meta.services.inventory_posting_service import InventoryPostingService
 import meta.services.status_reducers  # noqa: F401 - 触发状态投影注册
 from meta.core.status_projection import apply_projection

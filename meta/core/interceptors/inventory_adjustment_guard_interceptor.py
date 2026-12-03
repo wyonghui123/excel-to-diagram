@@ -31,7 +31,7 @@ from meta.services.inventory_adjustment_service import (
     STATUS_REVERSED,
     InventoryAdjustmentService,
 )
-from meta.services.inventory_guard_service import InventoryError
+from meta.core.inventory_errors import InventoryError
 
 if TYPE_CHECKING:
     from meta.core.action_context import ActionContext

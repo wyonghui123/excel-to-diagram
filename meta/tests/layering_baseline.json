@@ -1,5 +1,5 @@
 {
-  "core_services_import_lines": 255,
+  "core_services_import_lines": 251,
   "present_blacklisted_modules": [
     "customer_invoice_service",
     "inventory_posting_service",
@@ -348,13 +348,11 @@
   },
   "layer_violations": {
     "L0->L1": 9,
-    "L0->L2": 1,
-    "L0->L4": 1,
     "L2->L4": 2,
-    "L2->L5": 2,
-    "L3->L4": 13,
-    "L4->L3": 4,
-    "L5->L4": 1
+    "L0->L4": 1,
+    "L0->L2": 1,
+    "L5->L4": 1,
+    "L2->L5": 2
   },
   "write_boundary_violations": {},
   "dynamic_table_violations": {},
