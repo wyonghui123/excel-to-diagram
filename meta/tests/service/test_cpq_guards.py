@@ -12,7 +12,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.equipment_guard_interceptor import (
+from meta.services.equipment_guard_interceptor import (
     EquipmentGuardInterceptor,
 )
 from meta.services.sales_quotation_guard_interceptor import (

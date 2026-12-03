@@ -21,7 +21,7 @@ import yaml
 pytestmark = pytest.mark.unit
 
 from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.config_rule_guard_interceptor import (
+from meta.services.config_rule_guard_interceptor import (
     ConfigRuleGuardInterceptor,
 )
 from meta.services.config_rule_guard_service import (

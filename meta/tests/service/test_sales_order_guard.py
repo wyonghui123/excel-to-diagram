@@ -988,7 +988,7 @@ class TestTypeDefinitionDeleteGuard:
         assert TypeDefinitionGuardService(_ds()).validate_delete(999) is None
 
     def test_interceptor_handles_delete(self):
-        from meta.core.interceptors.type_definition_guard_interceptor import (
+        from meta.services.type_definition_guard_interceptor import (
             TypeDefinitionGuardInterceptor,
         )
         it = TypeDefinitionGuardInterceptor()

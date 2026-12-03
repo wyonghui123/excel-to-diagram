@@ -22,7 +22,7 @@ import yaml
 pytestmark = pytest.mark.unit
 
 from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.item_structure_guard_interceptor import (
+from meta.services.item_structure_guard_interceptor import (
     ItemStructureGuardInterceptor,
 )
 from meta.services.item_structure_explode_service import (

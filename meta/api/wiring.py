@@ -87,7 +87,7 @@ def register_domain_interceptors(bo_framework=None) -> None:
     from meta.services.uom_conversion_guard_interceptor import UomConversionGuardInterceptor
     bo_framework.register_interceptor(UomConversionGuardInterceptor())
     # [SOURCING 2026-10-24] 供应来源写前守卫（P43）。
-    from meta.core.interceptors.sourcing_guard_interceptor import SourcingGuardInterceptor
+    from meta.services.sourcing_guard_interceptor import SourcingGuardInterceptor
     bo_framework.register_interceptor(SourcingGuardInterceptor())
     # [S7 2026-11-21] 跨实例悬空引用写前守卫（P43）。
     from meta.core.interceptors.collab_ref_guard_interceptor import CollabRefGuardInterceptor
@@ -96,13 +96,13 @@ def register_domain_interceptors(bo_framework=None) -> None:
     from meta.core.interceptors.currency_rate_guard_interceptor import CurrencyRateGuardInterceptor
     bo_framework.register_interceptor(CurrencyRateGuardInterceptor())
     # [PAYMENT_TERM 2026-10-25] 付款条件分期守卫（G1 上限 / G3 / G4）。
-    from meta.core.interceptors.payment_term_guard_interceptor import PaymentTermGuardInterceptor
+    from meta.services.payment_term_guard_interceptor import PaymentTermGuardInterceptor
     bo_framework.register_interceptor(PaymentTermGuardInterceptor())
     # [SALES_CONF 2026-10-25] 销售配置守卫（P46）。
     from meta.services.sales_config_guard_interceptor import SalesConfigGuardInterceptor
     bo_framework.register_interceptor(SalesConfigGuardInterceptor())
     # [TYPE_DEF 2026-10-25] 类型字典守卫（P47）。
-    from meta.core.interceptors.type_definition_guard_interceptor import TypeDefinitionGuardInterceptor
+    from meta.services.type_definition_guard_interceptor import TypeDefinitionGuardInterceptor
     bo_framework.register_interceptor(TypeDefinitionGuardInterceptor())
     # [TAX 2026-10-25] 税务守卫（P46）。
     from meta.services.tax_guard_interceptor import TaxGuardInterceptor
@@ -111,13 +111,13 @@ def register_domain_interceptors(bo_framework=None) -> None:
     from meta.services.attribute_guard_interceptor import AttributeGuardInterceptor
     bo_framework.register_interceptor(AttributeGuardInterceptor())
     # [ITEM_STRUCTURE 2026-10-25] 物料结构守卫（P46）。
-    from meta.core.interceptors.item_structure_guard_interceptor import ItemStructureGuardInterceptor
+    from meta.services.item_structure_guard_interceptor import ItemStructureGuardInterceptor
     bo_framework.register_interceptor(ItemStructureGuardInterceptor())
     # [CONFIG_RULE 2026-10-25] 配置规则守卫（P47）。
-    from meta.core.interceptors.config_rule_guard_interceptor import ConfigRuleGuardInterceptor
+    from meta.services.config_rule_guard_interceptor import ConfigRuleGuardInterceptor
     bo_framework.register_interceptor(ConfigRuleGuardInterceptor())
     # [CONFIG_RESULT 2026-10-25] 配置结果层守卫（P48）。
-    from meta.core.interceptors.configuration_guard_interceptor import ConfigurationGuardInterceptor
+    from meta.services.configuration_guard_interceptor import ConfigurationGuardInterceptor
     bo_framework.register_interceptor(ConfigurationGuardInterceptor())
     # [SALES_ORDER 2026-10-25] 销售订单守卫（P49）。
     from meta.services.sales_order_guard_interceptor import SalesOrderGuardInterceptor
@@ -129,7 +129,7 @@ def register_domain_interceptors(bo_framework=None) -> None:
     from meta.services.sales_contract_guard_interceptor import SalesContractGuardInterceptor
     bo_framework.register_interceptor(SalesContractGuardInterceptor())
     # [CPQ T3 2026-12-02] 设备守卫（P50）。
-    from meta.core.interceptors.equipment_guard_interceptor import EquipmentGuardInterceptor
+    from meta.services.equipment_guard_interceptor import EquipmentGuardInterceptor
     bo_framework.register_interceptor(EquipmentGuardInterceptor())
     # [PURCHASE_CONTRACT 2026-11-16] 采购合同守卫（P48）。
     from meta.services.purchase_contract_guard_interceptor import PurchaseContractGuardInterceptor
@@ -166,7 +166,7 @@ def register_domain_interceptors(bo_framework=None) -> None:
     from meta.services.work_definition_guard_interceptor import WorkDefinitionGuardInterceptor
     bo_framework.register_interceptor(WorkDefinitionGuardInterceptor())
     # [ROUTING P4b 2026-11-02] 过程指令守卫（P55）。
-    from meta.core.interceptors.process_instruction_guard_interceptor import ProcessInstructionGuardInterceptor
+    from meta.services.process_instruction_guard_interceptor import ProcessInstructionGuardInterceptor
     bo_framework.register_interceptor(ProcessInstructionGuardInterceptor())
     # [ROUTING P4c 2026-11-03] 批次守卫（P56）。
     from meta.services.batch_guard_interceptor import BatchGuardInterceptor

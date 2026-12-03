@@ -22,7 +22,7 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.configuration_guard_interceptor import (
+from meta.services.configuration_guard_interceptor import (
     ConfigurationGuardInterceptor,
 )
 from meta.services import item_structure_rule_engine as engine_module

@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import yaml
 
 from meta.core.exceptions import ValidationFailedError
-from meta.core.interceptors.payment_term_guard_interceptor import (
+from meta.services.payment_term_guard_interceptor import (
     PaymentTermGuardInterceptor,
 )
 from meta.services.payment_term_guard_service import (

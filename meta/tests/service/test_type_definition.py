@@ -388,13 +388,13 @@ def _ctx(object_id='type_definition', action='crud_create', params=None,
 
 class TestInterceptor:
     def test_priority(self):
-        from meta.core.interceptors.type_definition_guard_interceptor import (
+        from meta.services.type_definition_guard_interceptor import (
             TypeDefinitionGuardInterceptor,
         )
         assert TypeDefinitionGuardInterceptor().priority == 47
 
     def test_should_execute_scope(self):
-        from meta.core.interceptors.type_definition_guard_interceptor import (
+        from meta.services.type_definition_guard_interceptor import (
             TypeDefinitionGuardInterceptor,
         )
         ic = TypeDefinitionGuardInterceptor()
@@ -406,7 +406,7 @@ class TestInterceptor:
 
     def test_before_action_raises_validation_error(self):
         from meta.core.exceptions import ValidationFailedError
-        from meta.core.interceptors.type_definition_guard_interceptor import (
+        from meta.services.type_definition_guard_interceptor import (
             TypeDefinitionGuardInterceptor,
         )
         with pytest.raises(ValidationFailedError):
@@ -414,14 +414,14 @@ class TestInterceptor:
                 _ctx(params=_line(document_category='standard')))
 
     def test_before_action_accepts_valid_line(self):
-        from meta.core.interceptors.type_definition_guard_interceptor import (
+        from meta.services.type_definition_guard_interceptor import (
             TypeDefinitionGuardInterceptor,
         )
         assert TypeDefinitionGuardInterceptor().before_action(
             _ctx(params=_line())) is None
 
     def test_after_action_invalidates_resolver(self, monkeypatch):
-        from meta.core.interceptors.type_definition_guard_interceptor import (
+        from meta.services.type_definition_guard_interceptor import (
             TypeDefinitionGuardInterceptor,
         )
         import meta.services.line_type_service as lts
