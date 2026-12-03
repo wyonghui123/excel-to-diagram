@@ -278,11 +278,11 @@
 
 ---
 
-### FR-006 主数据治理子域补齐（P2）
+### FR-006 主数据治理子域补齐（P2，已落地）
 
 **现状（复核）**：治理链路已实现一半：
 - 合并审批已落地：`master_data.merge.preview/approve/reject`（`meta/services/master_data_merge_actions.py`）+ `execute_merge`（`meta/core/master_data_merge.py`）+ 权限码 `master_data:merge_approve/merge_reject`；
-- **未落地**：`masterdata.changed` 事件（全库无引用）、按 `org` 的「待分发清单」。
+- ~~**未落地**：`masterdata.changed` 事件（全库无引用）、按 `org` 的「待分发清单」。~~ **2026-12-03 已落地，见下方落地记录。**
 
 **要求**：
 1. **变更事件**：主数据关键字段变更发布 `masterdata.changed.v1`（复用既有事件到处置通道，不引 MQ）。
@@ -290,6 +290,14 @@
 3. **审批复用**：合并/停用继续走既有审批中心，不自建审批流。
 
 **验收**：事件 payload 含 `{entity, id, version, changed_fields, org_id}`；分发清单可重放（幂等键 `entity:id:version`）；既有合并链路零改动。
+
+**落地记录（2026-12-03，功能已于 `aebdb0aa` 提交，本次补充验收与记录）**：
+- **变更事件**：`meta/services/master_data_change_service.py::publish_masterdata_changed` 复用既有 `ChangeNotificationService`（`change_events`，`channels=['in_app']`），不改用 MQ。事件名 `masterdata.changed.v1`；payload 固定含 `{entity, id, version, changed_fields, org_id}`（另附 `old`/`new` 快照）；幂等键 `entity:id:version`；无变化字段时零写入。
+- **关键字段白名单**：`MASTER_DATA_KEY_FIELDS` 显式登记 `party` / `customer_account` / `vendor_account` / `item` / `location` / `uom` / `currency` / `tax`，只有这些字段变化才发布事件，避免噪声。
+- **触发点**：`meta/services/master_data_change_interceptor.py`（P91，`after_action` 发布，失败仅记日志不阻断主流程），已在 `meta/server.py` 与 `meta/core/app_builder.py` 注册。
+- **分发清单**：`pending_distribution(ds, org_id, after_key, limit)` 只读查询、按幂等键去重，返回 `items` + `count` + `next_cursor`；同一游标重复调用返回同一批（可重放），按 `org_id` 过滤。
+- **审批复用**：合并/停用继续走既有审批中心（`master_data.merge.*`），本期未新增审批流，合并链路零改动。
+- **验收**：`meta/tests/service/test_master_data_change_events.py` 11 项全绿（事件载荷/幂等键、无变化不写、拦截器作用域与发布、游标推进与重放）。
 
 ---
 
