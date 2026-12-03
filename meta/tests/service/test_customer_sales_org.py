@@ -194,7 +194,7 @@ class TestInterceptor:
     """拦截器可实例化（抽象方法齐全）+ 只对 customer_sales_org 写动作生效。"""
 
     def test_interceptor_is_concrete(self):
-        from meta.core.interceptors.customer_sales_org_guard_interceptor import (
+        from meta.services.customer_sales_org_guard_interceptor import (
             CustomerSalesOrgGuardInterceptor,
         )
         assert not inspect.isabstract(CustomerSalesOrgGuardInterceptor)
@@ -208,7 +208,7 @@ class TestInterceptor:
             data_source=ds)
 
     def test_should_execute_scope(self, ds):
-        from meta.core.interceptors.customer_sales_org_guard_interceptor import (
+        from meta.services.customer_sales_org_guard_interceptor import (
             CustomerSalesOrgGuardInterceptor,
         )
         interceptor = CustomerSalesOrgGuardInterceptor()
@@ -220,7 +220,7 @@ class TestInterceptor:
 
     def test_before_action_rejects_non_sales_org(self, ds, conn):
         from meta.core.exceptions import ValidationFailedError
-        from meta.core.interceptors.customer_sales_org_guard_interceptor import (
+        from meta.services.customer_sales_org_guard_interceptor import (
             CustomerSalesOrgGuardInterceptor,
         )
         seed_org_function(conn, 318, 'purchase')
@@ -231,7 +231,7 @@ class TestInterceptor:
         assert exc.value.details[0]['rule'] == 'sales_org_not_sales'
 
     def test_before_action_update_merges_old_row(self, ds, conn):
-        from meta.core.interceptors.customer_sales_org_guard_interceptor import (
+        from meta.services.customer_sales_org_guard_interceptor import (
             CustomerSalesOrgGuardInterceptor,
         )
         seed_org_function(conn, 318, 'purchase')

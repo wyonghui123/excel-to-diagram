@@ -271,7 +271,7 @@ class TestFunctionServiceHook:
 class TestInterceptorContract:
     def test_priority_runs_after_persistence(self):
         """after 钩子按 priority 降序 ⇒ 必须 < PersistenceInterceptor(95)"""
-        from meta.core.interceptors.org_party_mirror_interceptor import (
+        from meta.services.org_party_mirror_interceptor import (
             OrgPartyMirrorInterceptor,
         )
         from meta.core.interceptors.persistence_interceptor import (
@@ -291,7 +291,7 @@ class TestInterceptorContract:
         return _Ctx()
 
     def test_scoped_to_org_crud(self):
-        from meta.core.interceptors.org_party_mirror_interceptor import (
+        from meta.services.org_party_mirror_interceptor import (
             OrgPartyMirrorInterceptor,
         )
         itc = OrgPartyMirrorInterceptor()

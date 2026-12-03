@@ -16,7 +16,7 @@ import unittest
 from types import SimpleNamespace
 
 from meta.core.action_context import ActionContext
-from meta.core.interceptors.master_data_change_interceptor import (
+from meta.services.master_data_change_interceptor import (
     MasterDataChangeInterceptor,
 )
 from meta.services.master_data_change_service import (

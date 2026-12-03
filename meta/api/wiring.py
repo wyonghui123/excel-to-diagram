@@ -238,10 +238,10 @@ def register_domain_interceptors(bo_framework=None) -> None:
     from meta.core.interceptors.document_type_guard_interceptor import DocumentTypeGuardInterceptor
     bo_framework.register_interceptor(DocumentTypeGuardInterceptor())
     # [SALES_ORDER 2026-10-25] 客户销售组织守卫（P49）。
-    from meta.core.interceptors.customer_sales_org_guard_interceptor import CustomerSalesOrgGuardInterceptor
+    from meta.services.customer_sales_org_guard_interceptor import CustomerSalesOrgGuardInterceptor
     bo_framework.register_interceptor(CustomerSalesOrgGuardInterceptor())
     # [TERRITORY 2026-10-25] 区域守卫（P50）。
-    from meta.core.interceptors.territory_guard_interceptor import TerritoryGuardInterceptor
+    from meta.services.territory_guard_interceptor import TerritoryGuardInterceptor
     bo_framework.register_interceptor(TerritoryGuardInterceptor())
     # [F3 2026-10-20] 镜像行守卫（P43）+ [FR-005 2026-12-01] 客商档案守卫（P44）。
     #   [模块门控] party 轴在 BIP 应用架构管理部署下不适用。
@@ -260,6 +260,40 @@ def register_domain_interceptors(bo_framework=None) -> None:
     ComputedFieldHandler.register_hook('address', derive_formatted_address_hook)
 
     _REGISTERED_FRAMEWORKS.add(bo_framework)
+
+
+def _resolve_bo_framework(bo_framework):
+    if bo_framework is not None:
+        return bo_framework
+    from meta.core.bo_framework import bo_framework as _bf
+    return _bf
+
+
+def register_org_scope_interceptor(bo_framework=None) -> None:
+    """[跨层收敛 B5 2026-12-03] 组织边界拦截器（P35 之后、FieldPolicy 之前）。
+
+    启动顺序敏感：两条启动路径都必须在其原位调用本函数。
+    """
+    bo_framework = _resolve_bo_framework(bo_framework)
+    from meta.services.org_scope_interceptor import OrgScopeInterceptor
+    bo_framework.register_interceptor(OrgScopeInterceptor())
+
+
+def register_org_party_mirror_interceptor(bo_framework=None) -> None:
+    """org → party 镜像拦截器（Persistence 之后；`party` 模块门控）。"""
+    bo_framework = _resolve_bo_framework(bo_framework)
+    from meta.core.platform_modules import is_module_enabled
+    if not is_module_enabled('party'):
+        return
+    from meta.services.org_party_mirror_interceptor import OrgPartyMirrorInterceptor
+    bo_framework.register_interceptor(OrgPartyMirrorInterceptor())
+
+
+def register_master_data_change_interceptor(bo_framework=None) -> None:
+    """主数据关键字段变更事件拦截器（ChangeEvent 之后）。"""
+    bo_framework = _resolve_bo_framework(bo_framework)
+    from meta.services.master_data_change_interceptor import MasterDataChangeInterceptor
+    bo_framework.register_interceptor(MasterDataChangeInterceptor())
 
 
 register_inventory_ports()

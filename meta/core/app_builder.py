@@ -235,8 +235,9 @@ class ApplicationBuilder:
         bo_framework.register_interceptor(WriteScopeInterceptor())
         bo_framework.register_interceptor(DataPermissionInterceptor())
         # [Spec 24 T3/T4 2026-11-06] 业务对象组织边界（读过滤 + 写校验，三态开关默认 off）
-        from meta.core.interceptors.org_scope_interceptor import OrgScopeInterceptor
-        bo_framework.register_interceptor(OrgScopeInterceptor())
+        #   [跨层收敛 B5] 拦截器实现迁 meta/services，装配经组合根。
+        from meta.api.wiring import register_org_scope_interceptor
+        register_org_scope_interceptor(bo_framework)
         bo_framework.register_interceptor(FieldPolicyInterceptor())
         from meta.core.interceptors.constraint_validation_interceptor import ConstraintValidationInterceptor
         bo_framework.register_interceptor(ConstraintValidationInterceptor())
@@ -268,8 +269,8 @@ class ApplicationBuilder:
         #   与 server.py 的 create_app() 同位登记 —— 两条启动路径缺一会静默失效。
         #   [模块门控] 同 P43。
         if is_module_enabled('party'):
-            from meta.core.interceptors.org_party_mirror_interceptor import OrgPartyMirrorInterceptor
-            bo_framework.register_interceptor(OrgPartyMirrorInterceptor())
+            from meta.api.wiring import register_org_party_mirror_interceptor
+            register_org_party_mirror_interceptor(bo_framework)
         bo_framework.register_interceptor(SecurityLogInterceptor())
         bo_framework.register_interceptor(OwnerAutoPermissionInterceptor())
         # [消息平台 2026-11-14] 变更事件：CRUD 成功后写 change_events（fail-open）。
@@ -278,8 +279,8 @@ class ApplicationBuilder:
         from meta.core.interceptors.change_event_interceptor import ChangeEventInterceptor
         bo_framework.register_interceptor(ChangeEventInterceptor())
         # [FR-006 2026-12-01] 主数据关键字段变更 → masterdata.changed.v1（P91）。
-        from meta.core.interceptors.master_data_change_interceptor import MasterDataChangeInterceptor
-        bo_framework.register_interceptor(MasterDataChangeInterceptor())
+        from meta.api.wiring import register_master_data_change_interceptor
+        register_master_data_change_interceptor(bo_framework)
         bo_framework.register_interceptor(OperationLogInterceptor())
 
         logger.info("[AppBuilder] All interceptors registered")

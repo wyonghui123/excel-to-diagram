@@ -22,7 +22,7 @@ from unittest.mock import Mock
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, _PROJECT_ROOT)
 
-from meta.core.interceptors.org_admin_guard_interceptor import (
+from meta.services.org_admin_guard_interceptor import (
     OrgAdminGuardInterceptor,
     OrgMoveDenied,
     SensitiveAssociationDenied,
@@ -81,11 +81,11 @@ def patch_user(monkeypatch):
     """monkeypatch 模块级 _get_user_info/_is_admin，注入指定用户"""
     def _patch(user):
         monkeypatch.setattr(
-            'meta.core.interceptors.org_admin_guard_interceptor._get_user_info',
+            'meta.services.org_admin_guard_interceptor._get_user_info',
             lambda: user,
         )
         monkeypatch.setattr(
-            'meta.core.interceptors.org_admin_guard_interceptor._is_admin',
+            'meta.services.org_admin_guard_interceptor._is_admin',
             lambda u: '*' in (u or {}).get('permissions', set()),
         )
     return _patch
@@ -226,7 +226,7 @@ class TestSensitiveAction:
     def test_permission_set_grant_allowed_for_admin(self, guard, patch_user, admin_user, monkeypatch):
         deny_log = Mock()
         monkeypatch.setattr(
-            'meta.core.interceptors.org_admin_guard_interceptor._log_deny', deny_log)
+            'meta.services.org_admin_guard_interceptor._log_deny', deny_log)
         patch_user(admin_user)
         ctx = _make_context('permission_set', 'grant_permission', {'id': 1})
         assert guard.before_action(ctx) is None
@@ -246,7 +246,7 @@ class TestBeforeAction:
     def test_move_allowed_for_admin(self, guard, patch_user, admin_user, monkeypatch):
         deny_log = Mock()
         monkeypatch.setattr(
-            'meta.core.interceptors.org_admin_guard_interceptor._log_deny', deny_log)
+            'meta.services.org_admin_guard_interceptor._log_deny', deny_log)
         patch_user(admin_user)
         ctx = _make_context('user_group', 'crud_update',
                             {'id': 5, 'parent_id': 9}, old_data={'parent_id': 3})
@@ -256,7 +256,7 @@ class TestBeforeAction:
     def test_move_allowed_with_org_move_perm(self, guard, patch_user, move_perm_user, monkeypatch):
         deny_log = Mock()
         monkeypatch.setattr(
-            'meta.core.interceptors.org_admin_guard_interceptor._log_deny', deny_log)
+            'meta.services.org_admin_guard_interceptor._log_deny', deny_log)
         patch_user(move_perm_user)
         ctx = _make_context('user_group', 'crud_update',
                             {'id': 5, 'parent_id': 9}, old_data={'parent_id': 3})
@@ -273,7 +273,7 @@ class TestBeforeAction:
     def test_sensitive_assoc_allowed_for_admin(self, guard, patch_user, admin_user, monkeypatch):
         deny_log = Mock()
         monkeypatch.setattr(
-            'meta.core.interceptors.org_admin_guard_interceptor._log_deny', deny_log)
+            'meta.services.org_admin_guard_interceptor._log_deny', deny_log)
         patch_user(admin_user)
         ctx = _make_context('org', 'associate',
                             {'src_id': 1, 'tgt_type': 'permission_set', 'tgt_id': 2})
@@ -293,7 +293,7 @@ class TestBeforeAction:
     def test_member_assoc_allowed_with_user_update(self, guard, patch_user, plain_user, monkeypatch):
         deny_log = Mock()
         monkeypatch.setattr(
-            'meta.core.interceptors.org_admin_guard_interceptor._log_deny', deny_log)
+            'meta.services.org_admin_guard_interceptor._log_deny', deny_log)
         patch_user(plain_user)
         ctx = _make_context('user', 'associate',
                             {'src_id': 4, 'tgt_type': 'user_group', 'tgt_id': 2})
@@ -304,7 +304,7 @@ class TestBeforeAction:
         """过渡期新码 org_member:manage 单独放行"""
         deny_log = Mock()
         monkeypatch.setattr(
-            'meta.core.interceptors.org_admin_guard_interceptor._log_deny', deny_log)
+            'meta.services.org_admin_guard_interceptor._log_deny', deny_log)
         patch_user(member_perm_user)
         ctx = _make_context('user', 'batch_assign',
                             {'src_id': 4, 'tgt_type': 'user_group', 'target_ids': [2]})
@@ -328,7 +328,7 @@ class TestBeforeAction:
 
     def test_unauthenticated_denied(self, guard, monkeypatch):
         monkeypatch.setattr(
-            'meta.core.interceptors.org_admin_guard_interceptor._get_user_info',
+            'meta.services.org_admin_guard_interceptor._get_user_info',
             lambda: None,
         )
         ctx = _make_context('user_group', 'crud_update',

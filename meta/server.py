@@ -574,13 +574,14 @@ def create_app(db_path=None):
     #   owner chain 命中 -> 跳过 functional perm 检查
     bo_framework.register_interceptor(OwnerChainInterceptor())
     # [Spec 19 M1 2026-09-05] 组织管理守卫(P26)：组织移动守卫 + 敏感关联门禁（权限集绑定/职位分配仅限全局管理员）
-    from meta.core.interceptors.org_admin_guard_interceptor import OrgAdminGuardInterceptor
+    from meta.services.org_admin_guard_interceptor import OrgAdminGuardInterceptor
     bo_framework.register_interceptor(OrgAdminGuardInterceptor())
     bo_framework.register_interceptor(PermissionInterceptor())
     bo_framework.register_interceptor(DataPermissionInterceptor())
     # [Spec 24 T3/T4 2026-11-06] 业务对象组织边界（与 app_builder 同位补齐）
-    from meta.core.interceptors.org_scope_interceptor import OrgScopeInterceptor
-    bo_framework.register_interceptor(OrgScopeInterceptor())
+    #   [跨层收敛 B5] 拦截器实现迁 meta/services，装配经组合根。
+    from meta.api.wiring import register_org_scope_interceptor
+    register_org_scope_interceptor(bo_framework)
     bo_framework.register_interceptor(FieldPolicyInterceptor())
     from meta.core.interceptors.constraint_validation_interceptor import ConstraintValidationInterceptor
     bo_framework.register_interceptor(ConstraintValidationInterceptor())
@@ -614,8 +615,8 @@ def create_app(db_path=None):
     #   [模块门控] 同 P43：party 模块关闭（BIP 应用架构管理部署）时不注册，避免每次
     #   org 保存空跑一次存在性检查。
     if is_module_enabled('party'):
-        from meta.core.interceptors.org_party_mirror_interceptor import OrgPartyMirrorInterceptor
-        bo_framework.register_interceptor(OrgPartyMirrorInterceptor())
+        from meta.api.wiring import register_org_party_mirror_interceptor
+        register_org_party_mirror_interceptor(bo_framework)
     # [多产品平台 §6.14.2] 跨应用事件：业务写成功后在同一事务内写 outbox。
     # 无事件契约时 should_execute 直接短路 → legacy 零影响。
     from meta.core.interceptors.outbox_interceptor import OutboxInterceptor
@@ -629,8 +630,8 @@ def create_app(db_path=None):
     from meta.core.interceptors.change_event_interceptor import ChangeEventInterceptor
     bo_framework.register_interceptor(ChangeEventInterceptor())
     # [FR-006 2026-12-01] 主数据关键字段变更 → masterdata.changed.v1（P91）。
-    from meta.core.interceptors.master_data_change_interceptor import MasterDataChangeInterceptor
-    bo_framework.register_interceptor(MasterDataChangeInterceptor())
+    from meta.api.wiring import register_master_data_change_interceptor
+    register_master_data_change_interceptor(bo_framework)
     bo_framework.register_interceptor(SecurityLogInterceptor())
     bo_framework.register_interceptor(OwnerAutoPermissionInterceptor())
     # [H13 2026-06-15] WriteScopeInterceptor 写权限数据范围检查

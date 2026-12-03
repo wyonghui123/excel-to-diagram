@@ -12,7 +12,7 @@
 import pytest
 
 from meta.core.action_context import ActionContext
-from meta.core.interceptors.org_scope_interceptor import OrgScopeDenied, OrgScopeInterceptor
+from meta.services.org_scope_interceptor import OrgScopeDenied, OrgScopeInterceptor
 from meta.core.models import registry
 from meta.core.org_scope_validator import (
     ORG_SCOPE_AMBIGUOUS,
