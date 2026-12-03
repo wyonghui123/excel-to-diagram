@@ -3,7 +3,7 @@
 #       docs/specs/plan-document-extraction-impl-2026-12-02.md M0
 #
 # 口径（已定，勿重复讨论）:
-#   ① 派生数据，无菜单、无通用 API；9 个端点由 extraction_bp 提供。
+#   ① 派生数据，无菜单、无通用 API；10 个端点由 extraction_bp 提供。
 #   ② 权限随附件链接目标（D-AT-05）；本对象不产生独立授权矩阵行。
 #   ③ YAML 是唯一真源；tenant_id / created_by / updated_by 由生成器产出。
 #   ④ 状态写入走 ds.insert / ds.update（禁裸 SQL，platform_check raw_sql）。
@@ -381,7 +381,7 @@ fields:
     ui: {widget: datetime, fieldGroup: 结果, fieldGroupPosition: 350}
 
 indexes:
-  - fields: [attachment_sha256, doc_type, engine, engine_version]
+  - fields: [tenant_id, attachment_sha256, doc_type, engine, engine_version]
     unique: true
     type: partial
     name: uq_extraction_dedup

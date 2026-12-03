@@ -1,0 +1,121 @@
+# 文档抽取档案（DocumentProfile）——供应商发票
+# 依据: docs/specs/plan-document-extraction-impl-2026-12-02.md（能力化 P1）
+#
+# 口径:
+#   ① 本文件是抽取能力（通道/别名/必填/辖区/票种/草稿目标）的唯一真源；
+#      constants.py 只保留平台级枚举，本文件的值必须 ⊆ constants 对应集合。
+#   ② 字段字典按 section 区分头/行；aliases 为解析器可识别的标签名（大小写敏感）。
+#   ③ 新增票种 = 新增一份 profile，不改代码；profile.py 加载时 fail-fast 校验。
+
+version: 1
+doc_type: vendor_invoice
+
+# 允许自动入队抽取的附件分类（⊆ constants.EXTRACTION_ATTACHMENT_CATEGORIES）
+attachment_categories:
+  - invoice_image
+
+# 支持通道（⊆ constants.CHANNELS）
+channels: [xml, ofd, pdf_text, ocr]
+
+# 票面属地（⊆ constants.SUPPORTED_JURISDICTIONS）
+jurisdictions: [CN]
+
+# 票种子类白名单（⊆ constants.DOC_SUBTYPES）
+subtypes:
+  - digital_special
+  - digital_general
+  - paper_special
+  - paper_general
+  - motor_vehicle
+  - toll
+
+# 解析后必须出现的头字段（缺失 → fields_missing 告警）
+required_fields: [supplier_invoice_no, invoice_date, gross_amount]
+
+field_dictionary:
+  header:
+    supplier_invoice_no:
+      value_type: string
+      aliases: [InvoiceNumber, EInvoiceNumber, InvoiceNo, InvoiceNum, Fphm]
+    invoice_code:
+      value_type: code
+      aliases: [InvoiceCode, Fpdm]
+    check_code:
+      value_type: code
+      aliases: [CheckCode, Jym]
+    invoice_date:
+      value_type: date
+      aliases: [RequestTime, InvoiceDate, IssueDate, Kprq, BillingDate]
+    invoice_type:
+      value_type: string
+      aliases: [InvoiceType, InvoiceTypeName, Fplx]
+    supplier_name:
+      value_type: string
+      aliases: [SellerName, Xsfmc, Seller]
+    supplier_tax_no:
+      value_type: code
+      aliases: [SellerIdNum, SellerTaxNo, SellerTaxID, SellerTaxpayerId, Xsfnsrsbh]
+    buyer_name:
+      value_type: string
+      aliases: [BuyerName, Gmfmc]
+    buyer_tax_no:
+      value_type: code
+      aliases: [BuyerIdNum, BuyerTaxNo, BuyerTaxID, BuyerTaxpayerId, Gmfnsrsbh]
+    currency:
+      value_type: string
+      aliases: [Currency, CurrencyCode, CurrencyType, Bz]
+    net_amount:
+      value_type: number
+      aliases: [TotalAmWithoutTax, TotalAmountWithoutTax, AmountWithoutTax, Hjje]
+    tax_amount:
+      value_type: number
+      aliases: [TotalTaxAm, TotalTaxAmount, TaxAmount, Hjse]
+    gross_amount:
+      value_type: number
+      aliases: [TotalTax-includedAmount, TotalTaxIncludedAmount, TotalAmount, TotalTaxIncluded, TotalAmountWithTax, Jshj]
+    drawer:
+      value_type: string
+      aliases: [Drawer, DrawerName, Kpr]
+    original_invoice_no:
+      value_type: string
+      aliases: [OriginalInvoiceNumber, OriginalInvoiceNo, OriginalInvoiceNum]
+    red_confirmation_no:
+      value_type: string
+      aliases: [RedConfirmationNo, RedNoticeNo, RedConfirmationNumber]
+    remarks:
+      value_type: string
+      aliases: [Remark, Remarks, Bz]
+
+  line:
+    item_name:
+      value_type: string
+      aliases: [ItemName, GoodsName, Name, Item]
+    item_tax_no:
+      value_type: code
+      aliases: [ItemTaxNo, TaxNo]
+    qty:
+      value_type: number
+      aliases: [Quantity, Qty, Num]
+    uom:
+      value_type: string
+      aliases: [Unit, MeasureUnit, Uom]
+    unit_price:
+      value_type: number
+      aliases: [UnitPrice, Price]
+    tax_rate:
+      value_type: number
+      aliases: [TaxRate, Rate]
+    line_net_amount:
+      value_type: number
+      aliases: [ItemAmount, AmountWithoutTax, Amount, TotalAmWithoutTax]
+    line_tax_amount:
+      value_type: number
+      aliases: [TaxAmount, ItemTaxAmount]
+    line_gross_amount:
+      value_type: number
+      aliases: [ItemTotalAmount, TotalTaxIncludedAmount, GrossAmount, TotalTax-includedAmount]
+
+# 建草稿目标：bo = 目标业务对象；adapter = targets 注册表键
+draft_target:
+  bo: vendor_invoice
+  adapter: vendor_invoice_draft

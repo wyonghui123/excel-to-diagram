@@ -13,7 +13,12 @@ from meta.core.tenant_context import current_tenant_id
 from meta.services import attachment_service
 from meta.services.document_extraction import compliance
 from meta.services.document_extraction import constants as C
-from meta.services.document_extraction import draft_service, queue
+from meta.services.document_extraction import (
+    draft_service,
+    profile as profile_mod,
+    queue,
+)
+from meta.services.document_extraction.targets import get_adapter
 
 TABLE = queue.TABLE
 FIELD_TABLE = queue.FIELD_TABLE
@@ -67,8 +72,8 @@ def _public(row: Dict[str, Any]) -> Dict[str, Any]:
     return data
 
 
-def _load(ds, extraction_id: int) -> Dict[str, Any]:
-    row = queue.get(ds, extraction_id)
+def _load(ds, extraction_id: int, tenant_id: int) -> Dict[str, Any]:
+    row = queue.get(ds, extraction_id, tenant_id)
     if row is None:
         raise ExtractionApiError('extraction_not_found', '抽取记录不存在', 404)
     return row
@@ -108,12 +113,13 @@ def list_for_attachment(attachment_id: int, *,
 def detail(extraction_id: int, *, user: Optional[Dict[str, Any]] = None,
            tenant_id: Optional[int] = None) -> Dict[str, Any]:
     tenant = _tid(tenant_id)
-    row = _load(_ds(), extraction_id)
+    row = _load(_ds(), extraction_id, tenant)
     attachment_service.assert_attachment_access(
         row['attachment_id'], 'read', user=user, tenant_id=tenant)
     precheck = None
     if row.get('status') == C.STATUS_SUCCEEDED:
-        precheck = draft_service.precheck(
+        adapter = _draft_adapter(row)
+        precheck = adapter.precheck(
             _ds(), extraction_id, tenant_id=tenant).to_dict()
     return {'extraction': _public(row), 'precheck': precheck}
 
@@ -121,7 +127,7 @@ def detail(extraction_id: int, *, user: Optional[Dict[str, Any]] = None,
 def list_fields(extraction_id: int, *, user: Optional[Dict[str, Any]] = None,
                 tenant_id: Optional[int] = None) -> List[Dict[str, Any]]:
     tenant = _tid(tenant_id)
-    row = _load(_ds(), extraction_id)
+    row = _load(_ds(), extraction_id, tenant)
     attachment_service.assert_attachment_access(
         row['attachment_id'], 'read', user=user, tenant_id=tenant)
     return _rows(_ds().execute(
@@ -133,7 +139,7 @@ def patch_field(extraction_id: int, field_id: int, payload: Dict[str, Any], *,
                 user: Optional[Dict[str, Any]] = None,
                 tenant_id: Optional[int] = None) -> Dict[str, Any]:
     tenant = _tid(tenant_id)
-    row = _load(_ds(), extraction_id)
+    row = _load(_ds(), extraction_id, tenant)
     attachment_service.assert_attachment_access(
         row['attachment_id'], 'update', user=user, tenant_id=tenant)
 
@@ -164,7 +170,7 @@ def patch_field(extraction_id: int, field_id: int, payload: Dict[str, Any], *,
 def cancel(extraction_id: int, *, user: Optional[Dict[str, Any]] = None,
            tenant_id: Optional[int] = None) -> Dict[str, Any]:
     tenant = _tid(tenant_id)
-    row = _load(_ds(), extraction_id)
+    row = _load(_ds(), extraction_id, tenant)
     attachment_service.assert_attachment_access(
         row['attachment_id'], 'update', user=user, tenant_id=tenant)
     return _public(queue.cancel(_ds(), extraction_id))
@@ -177,11 +183,11 @@ def record_verification(extraction_id: int, payload: Dict[str, Any], *,
                         tenant_id: Optional[int] = None) -> Dict[str, Any]:
     """人工登记单条查验结果（M3 换 compliance fan-out）。"""
     tenant = _tid(tenant_id)
-    row = _load(_ds(), extraction_id)
+    row = _load(_ds(), extraction_id, tenant)
     attachment_service.assert_attachment_access(
         row['attachment_id'], 'update', user=user, tenant_id=tenant)
     _apply_compliance(_ds(), row, payload, C.VERIFY_CHANNEL_MANUAL, tenant)
-    return _public(queue.get(_ds(), extraction_id) or row)
+    return _public(queue.get(_ds(), extraction_id, tenant) or row)
 
 
 def _apply_compliance(ds, row: Dict[str, Any], payload: Dict[str, Any],
@@ -228,7 +234,7 @@ def _import_one(ds, raw: Dict[str, Any], tenant: int,
 
     extraction_id = raw.get('extraction_id')
     if extraction_id:
-        row = _load(ds, int(extraction_id))
+        row = _load(ds, int(extraction_id), tenant)
         attachment_service.assert_attachment_access(
             row['attachment_id'], 'update', user=user, tenant_id=tenant)
         return _apply_compliance(
@@ -250,15 +256,22 @@ def _import_one(ds, raw: Dict[str, Any], tenant: int,
 
 # ------------------------------------------------------------------ 草稿（M4）
 
+def _draft_adapter(row: Dict[str, Any]):
+    """按 profile.draft_target.adapter 查注册表，不在代码里写死目标 BO。"""
+    doc_type = row.get('doc_type') or C.DOC_TYPE_VENDOR_INVOICE
+    return get_adapter(profile_mod.get_profile(doc_type).draft_target.adapter)
+
+
 def create_draft(extraction_id: int, *, user: Optional[Dict[str, Any]] = None,
                  tenant_id: Optional[int] = None) -> Dict[str, Any]:
-    """预检通过后建 vendor_invoice 草稿（幂等：已有 draft_target 直接返回）。"""
+    """预检通过后建目标单据草稿（幂等：已有 draft_target 直接返回）。"""
     tenant = _tid(tenant_id)
-    row = _load(_ds(), extraction_id)
+    row = _load(_ds(), extraction_id, tenant)
     attachment_service.assert_attachment_access(
         row['attachment_id'], 'update', user=user, tenant_id=tenant)
     try:
-        return draft_service.create_draft(
+        adapter = _draft_adapter(row)
+        return adapter.create(
             _ds(), extraction_id, user_name=(user or {}).get('user_name'),
             tenant_id=tenant)
     except draft_service.DraftError as exc:

@@ -371,3 +371,16 @@ def test_confidence_uses_header_fields_only():
     ]
     assert confidence.compute_confidence(rows) == pytest.approx(0.375)
     assert confidence.merge_warnings(['a', 'b'], ['b', 'c']) == ['a', 'b', 'c']
+
+
+def test_draft_tenant_param_stays_required():
+    """代码层防复发：租户过滤参数不得回退成可选默认值（漏传会静默跨租户）。"""
+    import inspect
+
+    for fn in (draft_service.precheck, draft_service.create_draft):
+        param = inspect.signature(fn).parameters.get('tenant_id')
+        assert param is not None, f'{fn.__name__} 缺少 tenant_id 参数'
+        assert param.default is inspect.Parameter.empty, (
+            f'{fn.__name__}.tenant_id 必须必填；给默认值会让租户过滤在漏传时静默失效')
+        assert param.kind is inspect.Parameter.KEYWORD_ONLY, (
+            f'{fn.__name__}.tenant_id 必须是 keyword-only（调用处显式写出过滤意图）')

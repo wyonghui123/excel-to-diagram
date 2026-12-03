@@ -14,6 +14,7 @@ from typing import Any, Dict, Optional
 from meta.core.meta_repository import MetaRepository
 from meta.services.document_extraction import constants as C
 from meta.services.document_extraction import engine as extraction_engine
+from meta.services.document_extraction import profile as profile_mod
 
 TABLE = 'attachment_extractions'
 FIELD_TABLE = 'attachment_extraction_fields'
@@ -94,9 +95,14 @@ def find_reusable(ds, *, attachment_sha256: str, doc_type: str, engine: str,
     return _one(ds.execute(sql, params))
 
 
-def get(ds, extraction_id: int) -> Optional[Dict[str, Any]]:
-    return _one(ds.execute(
-        'SELECT * FROM %s WHERE id = ?' % TABLE, (extraction_id,)))
+def get(ds, extraction_id: int,
+        tenant_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    sql = 'SELECT * FROM %s WHERE id = ?' % TABLE
+    params: list = [extraction_id]
+    if tenant_id is not None:
+        sql += ' AND tenant_id = ?'
+        params.append(tenant_id)
+    return _one(ds.execute(sql, tuple(params)))
 
 
 def list_for_attachment(ds, attachment_id: int,
@@ -193,8 +199,9 @@ def enqueue_for_attachment(ds, attachment: Dict[str, Any], *,
                            tenant_id: Optional[int] = None,
                            ocr_enabled: Optional[bool] = None,
                            force: bool = False) -> Dict[str, Any]:
-    """上传钩子入口：仅发票图片分类入队。"""
-    if (attachment.get('category') or '') != 'invoice_image':
+    """上传钩子入口：仅 profile.attachment_categories 命中的附件分类入队。"""
+    prof = profile_mod.default_profile()
+    if (attachment.get('category') or '') not in prof.attachment_categories:
         return {'created': False, 'skipped': 'category'}
     file_name = (attachment.get('original_file_name')
                  or attachment.get('display_name') or '')

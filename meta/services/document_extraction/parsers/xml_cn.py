@@ -11,63 +11,29 @@ from typing import Dict, List, Optional
 
 from meta.services.document_extraction import constants as C
 from meta.services.document_extraction import gate
+from meta.services.document_extraction import profile as profile_mod
 from meta.services.document_extraction.parsers import base
 from meta.services.document_extraction.types import ParseResult
 
 VERSION = '1.0.0'
 CHANNEL = C.CHANNEL_XML
 
-HEADER_ALIASES = {
-    'supplier_invoice_no': ('InvoiceNumber', 'EInvoiceNumber', 'InvoiceNo',
-                            'InvoiceNum', 'Fphm'),
-    'invoice_code': ('InvoiceCode', 'Fpdm'),
-    'check_code': ('CheckCode', 'Jym'),
-    'invoice_date': ('RequestTime', 'InvoiceDate', 'IssueDate', 'Kprq',
-                     'BillingDate'),
-    'invoice_type': ('InvoiceType', 'InvoiceTypeName', 'Fplx'),
-    'supplier_name': ('SellerName', 'Xsfmc', 'Seller'),
-    'supplier_tax_no': ('SellerIdNum', 'SellerTaxNo', 'SellerTaxID',
-                        'SellerTaxpayerId', 'Xsfnsrsbh'),
-    'buyer_name': ('BuyerName', 'Gmfmc'),
-    'buyer_tax_no': ('BuyerIdNum', 'BuyerTaxNo', 'BuyerTaxID',
-                     'BuyerTaxpayerId', 'Gmfnsrsbh'),
-    'currency': ('Currency', 'CurrencyCode', 'CurrencyType', 'Bz'),
-    'net_amount': ('TotalAmWithoutTax', 'TotalAmountWithoutTax',
-                   'AmountWithoutTax', 'Hjje'),
-    'tax_amount': ('TotalTaxAm', 'TotalTaxAmount', 'TaxAmount', 'Hjse'),
-    'gross_amount': ('TotalTax-includedAmount', 'TotalTaxIncludedAmount',
-                     'TotalAmount', 'TotalTaxIncluded', 'TotalAmountWithTax',
-                     'Jshj'),
-    'drawer': ('Drawer', 'DrawerName', 'Kpr'),
-    'original_invoice_no': ('OriginalInvoiceNumber', 'OriginalInvoiceNo',
-                            'OriginalInvoiceNum'),
-    'red_confirmation_no': ('RedConfirmationNo', 'RedNoticeNo',
-                            'RedConfirmationNumber'),
-    'remarks': ('Remark', 'Remarks', 'Bz'),
-}
+# 别名 / 必填由 document_profiles 唯一真源提供（不再在此手抄）
+_PROFILE = profile_mod.default_profile()
+HEADER_ALIASES = _PROFILE.aliases_for('header')
+LINE_ALIASES = _PROFILE.aliases_for('line')
+REQUIRED_KEYS = _PROFILE.required_fields
 
 LINE_TAGS = ('IssuItemInformation', 'ItemInformation', 'InvoiceItem',
              'GoodsItem', 'DetailItem')
-LINE_ALIASES = {
-    'item_name': ('ItemName', 'GoodsName', 'Name', 'Item'),
-    'item_tax_no': ('ItemTaxNo', 'TaxNo'),
-    'qty': ('Quantity', 'Qty', 'Num'),
-    'uom': ('Unit', 'MeasureUnit', 'Uom'),
-    'unit_price': ('UnitPrice', 'Price'),
-    'tax_rate': ('TaxRate', 'Rate'),
-    'line_net_amount': ('ItemAmount', 'AmountWithoutTax', 'Amount',
-                        'TotalAmWithoutTax'),
-    'line_tax_amount': ('TaxAmount', 'ItemTaxAmount'),
-    'line_gross_amount': ('ItemTotalAmount', 'TotalTaxIncludedAmount',
-                          'GrossAmount', 'TotalTax-includedAmount'),
-}
 AMOUNT_KEYS = {'net_amount', 'tax_amount', 'gross_amount',
                'line_net_amount', 'line_tax_amount', 'line_gross_amount'}
-NUMERIC_KEYS = AMOUNT_KEYS | {'qty', 'unit_price', 'tax_rate'}
-DATE_KEYS = {'invoice_date'}
-CODE_KEYS = {'invoice_code', 'check_code', 'supplier_tax_no', 'buyer_tax_no',
-             'item_tax_no'}
-REQUIRED_KEYS = ('supplier_invoice_no', 'invoice_date', 'gross_amount')
+NUMERIC_KEYS = {key for key, spec in _PROFILE.field_dictionary.items()
+                if spec.value_type == C.VALUE_TYPE_NUMBER}
+DATE_KEYS = {key for key, spec in _PROFILE.field_dictionary.items()
+             if spec.value_type == C.VALUE_TYPE_DATE}
+CODE_KEYS = {key for key, spec in _PROFILE.field_dictionary.items()
+             if spec.value_type == C.VALUE_TYPE_CODE}
 
 TYPE_CODE_LABELS = {
     '01': '增值税专用发票',

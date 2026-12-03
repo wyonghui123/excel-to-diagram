@@ -21,6 +21,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.meta_repository import MetaRepository
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.document_extraction import confidence as confidence_mod
 from meta.services.document_extraction import constants as C
@@ -37,9 +38,9 @@ logger = logging.getLogger(__name__)
 TABLE = queue.TABLE
 FIELD_TABLE = queue.FIELD_TABLE
 
-DRAFT_TARGET_TYPE = 'vendor_invoice'
+DRAFT_TARGET_TYPE = C.DOC_TARGET_VENDOR_INVOICE
 DOC_STATUS_DRAFT = 'draft'
-TYPE_SCOPE_BO = 'vendor_invoice'
+TYPE_SCOPE_BO = C.DOC_TARGET_VENDOR_INVOICE
 TYPE_CODE_INVOICE = 'VENDOR_INVOICE'
 DEFAULT_MATCH_MODE = 'po_based'
 DEFAULT_MATCH_PRICING_MODE = 'manual'
@@ -160,13 +161,11 @@ def _tax_no_valid(value: Any) -> bool:
 
 # ------------------------------------------------------------------ 字段装载
 
-def _field_rows(ds, extraction_id: int, tenant_id: Optional[int]) -> List[Dict[str, Any]]:
+def _field_rows(ds, extraction_id: int, tenant_id: int) -> List[Dict[str, Any]]:
     sql = ('SELECT field_key, line_no, field_value, confidence, is_ambiguous, '
-           'corrected_at FROM %s WHERE extraction_id = ?' % FIELD_TABLE)
-    params: List[Any] = [extraction_id]
-    if tenant_id is not None:
-        sql += ' AND tenant_id = ?'
-        params.append(tenant_id)
+           'corrected_at FROM %s WHERE extraction_id = ? AND tenant_id = ?'
+           % FIELD_TABLE)
+    params: List[Any] = [extraction_id, tenant_id]
     sql += ' ORDER BY line_no, id'
     return _rows(ds, sql, tuple(params))
 
@@ -187,7 +186,7 @@ def _split_fields(field_rows: List[Dict[str, Any]]):
 
 
 def _map_lines(ds, raw_lines: List[Dict[str, Any]],
-               tenant_id: Optional[int]) -> List[Dict[str, Any]]:
+               tenant_id: int) -> List[Dict[str, Any]]:
     mapped: List[Dict[str, Any]] = []
     for raw in raw_lines:
         qty = _num(raw.get('qty'))
@@ -227,13 +226,14 @@ def _map_lines(ds, raw_lines: List[Dict[str, Any]],
 # ------------------------------------------------------------------ 重复 / 占用
 
 def _duplicate_invoices(ds, supplier_account_id: Any, invoice_no: str,
-                        tenant_id: Optional[int]) -> List[Dict[str, Any]]:
+                        tenant_id: int) -> List[Dict[str, Any]]:
     if not supplier_account_id or not invoice_no:
         return []
-    scope, params = tenant_condition('vendor_invoices', ds, tenant_id)
+    table = MetadataResolver.table_name('vendor_invoice', 'vendor_invoices')
+    scope, params = tenant_condition(table, ds, tenant_id)
     sql = ('SELECT id, invoice_no, supplier_invoice_no, status '
-           'FROM vendor_invoices WHERE supplier_account_id = ? '
-           "AND status NOT IN ('cancelled','reversed')")
+           'FROM %s WHERE supplier_account_id = ? '
+           "AND status NOT IN ('cancelled','reversed')" % table)
     if scope:
         sql += ' AND ' + scope
     matches = []
@@ -244,23 +244,22 @@ def _duplicate_invoices(ds, supplier_account_id: Any, invoice_no: str,
 
 
 def _used_elsewhere(ds, invoice_identity: Optional[str], extraction_id: int,
-                    tenant_id: Optional[int]) -> bool:
+                    tenant_id: int) -> bool:
     if not invoice_identity:
         return False
-    sql = ('SELECT draft_target_id, used_by_id FROM attachment_extractions '
-           'WHERE invoice_identity = ? AND id <> ?')
-    params: List[Any] = [invoice_identity, extraction_id]
-    if tenant_id is not None:
-        sql += ' AND tenant_id = ?'
-        params.append(tenant_id)
+    sql = ('SELECT draft_target_id, used_by_id FROM %s '
+           'WHERE invoice_identity = ? AND id <> ? AND tenant_id = ?'
+           % MetadataResolver.table_name(
+               'attachment_extraction', queue.TABLE))
+    params: List[Any] = [invoice_identity, extraction_id, tenant_id]
     return any(row.get('draft_target_id') or row.get('used_by_id')
                for row in _rows(ds, sql, tuple(params)))
 
 
 # ------------------------------------------------------------------ 预检
 
-def _evaluate(ds, extraction_id: int, tenant_id: Optional[int]):
-    row = queue.get(ds, extraction_id)
+def _evaluate(ds, extraction_id: int, tenant_id: int):
+    row = queue.get(ds, extraction_id, tenant_id)
     if row is None:
         raise DraftError('extraction_not_found', '抽取记录不存在', 404)
     if row.get('status') != C.STATUS_SUCCEEDED:
@@ -457,7 +456,7 @@ def _evaluate(ds, extraction_id: int, tenant_id: Optional[int]):
     return context, result
 
 
-def precheck(ds, extraction_id: int, *, tenant_id: Optional[int] = None) -> PrecheckResult:
+def precheck(ds, extraction_id: int, *, tenant_id: int) -> PrecheckResult:
     """实时预检（不落库）：返回是否可建草稿、阻断项与告警。"""
     return _evaluate(ds, extraction_id, tenant_id)[1]
 
@@ -504,15 +503,21 @@ def _header_payload(context: Dict[str, Any], type_id: int, invoice_no: str,
     }
 
 
-def create_draft(ds, extraction_id: int, *, user_name: Optional[str] = None,
-                 tenant_id: Optional[int] = None) -> Dict[str, Any]:
+def create_draft(ds, extraction_id: int, *, tenant_id: int,
+                 user_name: Optional[str] = None) -> Dict[str, Any]:
     """建 vendor_invoice 草稿；幂等：已有 draft_target_id 直接返回。"""
-    row = queue.get(ds, extraction_id)
+    row = queue.get(ds, extraction_id, tenant_id)
     if row is None:
         raise DraftError('extraction_not_found', '抽取记录不存在', 404)
     if row.get('draft_target_id') and row.get('draft_target_type') == DRAFT_TARGET_TYPE:
-        existing = _rows(ds, 'SELECT invoice_no FROM vendor_invoices WHERE id = ?',
-                         (row['draft_target_id'],))
+        table = MetadataResolver.table_name(
+            'vendor_invoice', 'vendor_invoices')
+        scope, scope_params = tenant_condition(table, ds, tenant_id)
+        sql = 'SELECT invoice_no FROM %s WHERE id = ?' % table
+        if scope:
+            sql += ' AND ' + scope
+        existing = _rows(
+            ds, sql, tuple([row['draft_target_id']] + list(scope_params)))
         return {
             'created': False,
             'draft_target_type': DRAFT_TARGET_TYPE,

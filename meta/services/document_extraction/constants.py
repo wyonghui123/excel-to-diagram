@@ -9,6 +9,12 @@ T0-1 冻结：字段键 / 状态 / 处置 / 通道 / 错误码 / 票种白名单
 DOC_TYPE_VENDOR_INVOICE = 'vendor_invoice'
 DOC_TYPES = (DOC_TYPE_VENDOR_INVOICE,)
 
+# 草稿目标类型（draft_target_type 列取值）；与 doc_type 同名但不绑定单一票种
+DOC_TARGET_VENDOR_INVOICE = 'vendor_invoice'
+
+# 允许自动入队抽取的附件分类白名单（profile.attachment_categories 必须 ⊆ 本集合）
+EXTRACTION_ATTACHMENT_CATEGORIES = ('invoice_image',)
+
 # ------------------------------------------------------------------ 解析通道
 CHANNEL_XML = 'xml'
 CHANNEL_OFD = 'ofd'
