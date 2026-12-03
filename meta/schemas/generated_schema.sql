@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-03 20:17:58.991040
+-- 生成时间: 2026-12-04 07:03:40.826563
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -1169,6 +1169,275 @@ CREATE TABLE IF NOT EXISTS container_types (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, code)
+)
+
+-- 战略合同: 战略合同主档（文本 / 条款 / 版本 / 签署 / 归档）
+CREATE TABLE IF NOT EXISTS contracts (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_no VARCHAR(40) NOT NULL,
+    title VARCHAR(240) NOT NULL,
+    contract_type_id INTEGER NOT NULL,
+    counterparty_type VARCHAR(20) NOT NULL,
+    customer_id INTEGER,
+    supplier_id INTEGER,
+    counterparty_name VARCHAR(200),
+    org_id INTEGER NOT NULL,
+    owner_id INTEGER NOT NULL,
+    currency_id INTEGER NOT NULL,
+    amount REAL DEFAULT 0,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    status VARCHAR(24) NOT NULL DEFAULT 'draft',
+    current_version_id INTEGER,
+    source_template_version_id INTEGER,
+    previous_contract_id INTEGER,
+    source_system VARCHAR(40),
+    external_ref VARCHAR(80),
+    is_signature_required INTEGER NOT NULL DEFAULT 1,
+    archived_at DATETIME,
+    terminated_at DATETIME,
+    terminated_reason VARCHAR(400),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (contract_type_id) REFERENCES contract_types(id),
+    FOREIGN KEY (customer_id) REFERENCES parties(id),
+    FOREIGN KEY (supplier_id) REFERENCES parties(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (owner_id) REFERENCES users(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id)
+)
+
+-- 合同条款: 合同条款库（按 clause_code + version_no 版本化）
+CREATE TABLE IF NOT EXISTS contract_clauses (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    clause_code VARCHAR(40) NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    category_code VARCHAR(40),
+    body_text TEXT NOT NULL,
+    version_no INTEGER NOT NULL,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    is_mandatory INTEGER NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft',
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 合同条款规则: 合同条款触发规则（租户级：平台种子 tenant 0 + 租户覆盖 tenant N）
+CREATE TABLE IF NOT EXISTS contract_clause_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    rule_key TEXT NOT NULL,
+    contract_type_id INTEGER,
+    when_json TEXT NOT NULL,
+    required_clause_codes_json TEXT NOT NULL,
+    priority INTEGER NOT NULL DEFAULT 100,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'draft')),
+    version TEXT,
+    effective_from DATETIME,
+    effective_to DATETIME,
+    description TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    created_by VARCHAR(64),
+    updated_by VARCHAR(64),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (contract_type_id) REFERENCES contract_types(id)
+)
+
+-- 合同条款快照: 合同版本内条款快照（发布时复制，只读）
+CREATE TABLE IF NOT EXISTS contract_clause_snapshots (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    version_id INTEGER NOT NULL,
+    clause_id INTEGER NOT NULL,
+    clause_code VARCHAR(40) NOT NULL,
+    clause_version_no INTEGER NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    body_text TEXT NOT NULL,
+    is_mandatory INTEGER NOT NULL DEFAULT 0,
+    deviation_level VARCHAR(12) NOT NULL DEFAULT 'none',
+    text_hash VARCHAR(64) NOT NULL,
+    accepted_by INTEGER,
+    accepted_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (version_id) REFERENCES contract_versions(id),
+    FOREIGN KEY (clause_id) REFERENCES contract_clauses(id)
+)
+
+-- 合同运营关联: 战略合同与运营对象的挂接关系
+CREATE TABLE IF NOT EXISTS contract_links (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_id INTEGER NOT NULL,
+    target_bo VARCHAR(40) NOT NULL,
+    target_id INTEGER NOT NULL,
+    link_role VARCHAR(24) NOT NULL DEFAULT 'execution',
+    synced_version_id INTEGER,
+    sync_status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    sync_error VARCHAR(400),
+    sync_attempts INTEGER NOT NULL DEFAULT 0,
+    last_synced_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (contract_id) REFERENCES contracts(id),
+    FOREIGN KEY (synced_version_id) REFERENCES contract_versions(id)
+)
+
+-- 合同义务: 战略合同义务/里程碑（P2，按类型开关）
+CREATE TABLE IF NOT EXISTS contract_obligations (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_id INTEGER NOT NULL,
+    obligation_type VARCHAR(24) NOT NULL,
+    title VARCHAR(240) NOT NULL,
+    due_date DATETIME NOT NULL,
+    amount REAL,
+    responsible_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    source_snapshot_id INTEGER,
+    completed_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (contract_id) REFERENCES contracts(id),
+    FOREIGN KEY (source_snapshot_id) REFERENCES contract_clause_snapshots(id)
+)
+
+-- 合同修订: 战略合同修订单（四类分流）
+CREATE TABLE IF NOT EXISTS contract_revisions (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_id INTEGER NOT NULL,
+    revision_type VARCHAR(24) NOT NULL,
+    from_version_id INTEGER,
+    to_version_id INTEGER,
+    payload_json TEXT,
+    reason VARCHAR(400) NOT NULL,
+    effective_date DATETIME NOT NULL,
+    requested_by INTEGER NOT NULL,
+    approved_by INTEGER,
+    approved_at DATETIME,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft',
+    applied_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (contract_id) REFERENCES contracts(id)
+)
+
+-- 合同模板: 战略合同模板头（版本见 contract_template_version）
+CREATE TABLE IF NOT EXISTS contract_templates (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    contract_type_id INTEGER NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft',
+    current_version_id INTEGER,
+    description TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (contract_type_id) REFERENCES contract_types(id)
+)
+
+-- 模板条款: 合同模板版本包含的条款（引用条款库的指定版本）
+CREATE TABLE IF NOT EXISTS contract_template_clauses (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    template_version_id INTEGER NOT NULL,
+    clause_id INTEGER NOT NULL,
+    clause_version_no INTEGER,
+    is_required INTEGER NOT NULL DEFAULT 0,
+    sort_no INTEGER NOT NULL DEFAULT 0,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (template_version_id) REFERENCES contract_template_versions(id),
+    FOREIGN KEY (clause_id) REFERENCES contract_clauses(id)
+)
+
+-- 合同模板版本: 战略合同模板版本（正文附件 + 条款清单）
+CREATE TABLE IF NOT EXISTS contract_template_versions (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    template_id INTEGER NOT NULL,
+    version_no INTEGER NOT NULL,
+    attachment_id INTEGER NOT NULL,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft',
+    published_at DATETIME,
+    published_by INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (template_id) REFERENCES contract_templates(id),
+    FOREIGN KEY (attachment_id) REFERENCES attachments(id)
+)
+
+-- 战略合同类型: 战略合同类型（配置对象）：承载释放/签署/续约/义务等行为默认值，创建合同时下沉。
+CREATE TABLE IF NOT EXISTS contract_types (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    category VARCHAR(20) NOT NULL DEFAULT 'sales',
+    is_allow_release INTEGER NOT NULL DEFAULT 0,
+    is_signature_required INTEGER NOT NULL DEFAULT 1,
+    default_template_id INTEGER,
+    approval_route_id INTEGER,
+    number_sequence_id INTEGER,
+    required_clause_codes TEXT DEFAULT '[]',
+    renewal_remind_days INTEGER NOT NULL DEFAULT 60,
+    is_auto_renew INTEGER NOT NULL DEFAULT 0,
+    renewal_term_months INTEGER DEFAULT 12,
+    is_obligation_enabled INTEGER NOT NULL DEFAULT 0,
+    retention_years INTEGER NOT NULL DEFAULT 10,
+    status VARCHAR(20) NOT NULL DEFAULT 'active',
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, code)
+)
+
+-- 合同版本: 战略合同版本（发布后不可变）
+CREATE TABLE IF NOT EXISTS contract_versions (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_id INTEGER NOT NULL,
+    version_no INTEGER NOT NULL,
+    revision_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft',
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    main_attachment_id INTEGER NOT NULL,
+    content_hash VARCHAR(64) NOT NULL,
+    rule_snapshot TEXT,
+    change_summary VARCHAR(400),
+    published_at DATETIME,
+    published_by INTEGER,
+    signed_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (contract_id) REFERENCES contracts(id),
+    FOREIGN KEY (main_attachment_id) REFERENCES attachments(id)
 )
 
 -- 控制参数定义: 控制参数定义（参数名字典，含值类型与兜底默认值）
@@ -4413,10 +4682,12 @@ CREATE TABLE IF NOT EXISTS purchase_contracts (
     source_negotiation_id INTEGER,
     remark VARCHAR(500),
     version INTEGER NOT NULL DEFAULT 0,
+    strategic_contract_id INTEGER,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (supplier_party_id) REFERENCES parties(id),
-    FOREIGN KEY (previous_contract_id) REFERENCES purchase_contracts(id)
+    FOREIGN KEY (previous_contract_id) REFERENCES purchase_contracts(id),
+    FOREIGN KEY (strategic_contract_id) REFERENCES contracts(id)
 )
 
 -- 采购合同行: 采购合同行（承诺量 / 价格 / 有效期的载体）
@@ -5555,10 +5826,12 @@ CREATE TABLE IF NOT EXISTS sales_contracts (
     terminated_reason VARCHAR(200),
     previous_contract_id INTEGER,
     remark VARCHAR(500),
+    strategic_contract_id INTEGER,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id),
-    FOREIGN KEY (previous_contract_id) REFERENCES sales_contracts(id)
+    FOREIGN KEY (previous_contract_id) REFERENCES sales_contracts(id),
+    FOREIGN KEY (strategic_contract_id) REFERENCES contracts(id)
 )
 
 -- 销售合同行: 销售合同行（承诺量 / 价格 / 有效期的载体）
@@ -8706,6 +8979,91 @@ CREATE INDEX IF NOT EXISTS idx_container_types_name ON container_types(name)
 CREATE INDEX IF NOT EXISTS idx_container_types_tenant ON container_types(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_container_types_uid ON container_types(uid)
 
+-- Indexes for 战略合同
+CREATE INDEX IF NOT EXISTS idx_contracts_org_id ON contracts(org_id)
+CREATE INDEX IF NOT EXISTS idx_contracts_currency_id ON contracts(currency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_no ON contracts(tenant_id, contract_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_external_ref ON contracts(tenant_id, source_system, external_ref) WHERE external_ref is not null
+CREATE INDEX IF NOT EXISTS idx_contracts_type ON contracts(contract_type_id)
+CREATE INDEX IF NOT EXISTS idx_contracts_status ON contracts(status)
+CREATE INDEX IF NOT EXISTS idx_contracts_effective_to ON contracts(effective_to)
+CREATE INDEX IF NOT EXISTS idx_contracts_customer ON contracts(customer_id)
+CREATE INDEX IF NOT EXISTS idx_contracts_supplier ON contracts(supplier_id)
+CREATE INDEX IF NOT EXISTS idx_contracts_previous ON contracts(previous_contract_id)
+CREATE INDEX IF NOT EXISTS idx_contracts_tenant ON contracts(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contracts_uid ON contracts(uid)
+
+-- Indexes for 合同条款
+CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_clause ON contract_clauses(tenant_id, clause_code, version_no)
+CREATE INDEX IF NOT EXISTS idx_contract_clauses_status ON contract_clauses(status)
+CREATE INDEX IF NOT EXISTS idx_contract_clauses_category ON contract_clauses(category_code)
+CREATE INDEX IF NOT EXISTS idx_contract_clauses_tenant ON contract_clauses(tenant_id)
+
+-- Indexes for 合同条款规则
+CREATE INDEX IF NOT EXISTS idx_contract_clause_rules_contract_type_id ON contract_clause_rules(contract_type_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_clause_rule_active ON contract_clause_rules(tenant_id, rule_key) WHERE status = 'active'
+CREATE INDEX IF NOT EXISTS idx_contract_clause_rule_lookup ON contract_clause_rules(contract_type_id, enabled, status)
+CREATE INDEX IF NOT EXISTS idx_contract_clause_rules_priority ON contract_clause_rules(priority)
+CREATE INDEX IF NOT EXISTS idx_contract_clause_rules_tenant ON contract_clause_rules(tenant_id)
+
+-- Indexes for 合同条款快照
+CREATE UNIQUE INDEX IF NOT EXISTS uq_clause_snapshot ON contract_clause_snapshots(tenant_id, version_id, clause_code)
+CREATE INDEX IF NOT EXISTS idx_contract_clause_snapshots_clause ON contract_clause_snapshots(clause_id)
+CREATE INDEX IF NOT EXISTS idx_contract_clause_snapshots_tenant ON contract_clause_snapshots(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_clause_snapshots_uid ON contract_clause_snapshots(uid)
+
+-- Indexes for 合同运营关联
+CREATE INDEX IF NOT EXISTS idx_contract_links_contract_id ON contract_links(contract_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_link ON contract_links(tenant_id, contract_id, target_bo, target_id)
+CREATE INDEX IF NOT EXISTS idx_contract_links_target ON contract_links(target_bo, target_id)
+CREATE INDEX IF NOT EXISTS idx_contract_links_sync_status ON contract_links(sync_status)
+CREATE INDEX IF NOT EXISTS idx_contract_links_tenant ON contract_links(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_links_uid ON contract_links(uid)
+
+-- Indexes for 合同义务
+CREATE INDEX IF NOT EXISTS idx_contract_obligations_contract ON contract_obligations(contract_id)
+CREATE INDEX IF NOT EXISTS idx_contract_obligations_due ON contract_obligations(status, due_date)
+CREATE INDEX IF NOT EXISTS idx_contract_obligations_type ON contract_obligations(obligation_type)
+CREATE INDEX IF NOT EXISTS idx_contract_obligations_tenant ON contract_obligations(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_obligations_uid ON contract_obligations(uid)
+
+-- Indexes for 合同修订
+CREATE INDEX IF NOT EXISTS idx_contract_revisions_contract ON contract_revisions(contract_id)
+CREATE INDEX IF NOT EXISTS idx_contract_revisions_status ON contract_revisions(status)
+CREATE INDEX IF NOT EXISTS idx_contract_revisions_type ON contract_revisions(revision_type)
+CREATE INDEX IF NOT EXISTS idx_contract_revisions_tenant ON contract_revisions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_revisions_uid ON contract_revisions(uid)
+
+-- Indexes for 合同模板
+CREATE INDEX IF NOT EXISTS idx_contract_templates_type ON contract_templates(contract_type_id)
+CREATE INDEX IF NOT EXISTS idx_contract_templates_status ON contract_templates(status)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_contract_templates_code ON contract_templates(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_contract_templates_tenant ON contract_templates(tenant_id)
+
+-- Indexes for 模板条款
+CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_template_clause ON contract_template_clauses(tenant_id, template_version_id, clause_id)
+CREATE INDEX IF NOT EXISTS idx_contract_template_clauses_sort ON contract_template_clauses(template_version_id, sort_no)
+CREATE INDEX IF NOT EXISTS idx_contract_template_clauses_tenant ON contract_template_clauses(tenant_id)
+
+-- Indexes for 合同模板版本
+CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_template_version ON contract_template_versions(tenant_id, template_id, version_no)
+CREATE INDEX IF NOT EXISTS idx_contract_template_versions_attachment ON contract_template_versions(attachment_id)
+CREATE INDEX IF NOT EXISTS idx_contract_template_versions_status ON contract_template_versions(status)
+CREATE INDEX IF NOT EXISTS idx_contract_template_versions_tenant ON contract_template_versions(tenant_id)
+
+-- Indexes for 战略合同类型
+CREATE INDEX IF NOT EXISTS idx_contract_types_category ON contract_types(category)
+CREATE INDEX IF NOT EXISTS idx_contract_types_status ON contract_types(status)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_contract_types_code ON contract_types(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_contract_types_tenant ON contract_types(tenant_id)
+
+-- Indexes for 合同版本
+CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_version ON contract_versions(tenant_id, contract_id, version_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_version_published ON contract_versions(tenant_id, contract_id) WHERE status = 'published'
+CREATE INDEX IF NOT EXISTS idx_contract_versions_status ON contract_versions(status)
+CREATE INDEX IF NOT EXISTS idx_contract_versions_tenant ON contract_versions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_versions_uid ON contract_versions(uid)
+
 -- Indexes for 控制参数定义
 CREATE INDEX IF NOT EXISTS idx_control_parameter_defs_enum_type_id ON control_parameter_defs(enum_type_id)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_control_parameter_def_code ON control_parameter_defs(tenant_id, code)
@@ -9607,6 +9965,7 @@ CREATE INDEX IF NOT EXISTS idx_purchase_contract_supplier ON purchase_contracts(
 CREATE INDEX IF NOT EXISTS idx_purchase_contract_org ON purchase_contracts(purchase_org_id)
 CREATE INDEX IF NOT EXISTS idx_purchase_contract_status ON purchase_contracts(status)
 CREATE INDEX IF NOT EXISTS idx_purchase_contract_previous ON purchase_contracts(previous_contract_id)
+CREATE INDEX IF NOT EXISTS idx_purchase_contract_strategic ON purchase_contracts(strategic_contract_id)
 CREATE INDEX IF NOT EXISTS idx_purchase_contracts_contract_date ON purchase_contracts(contract_date)
 CREATE INDEX IF NOT EXISTS idx_purchase_contracts_tenant ON purchase_contracts(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_purchase_contracts_uid ON purchase_contracts(uid)
@@ -9915,6 +10274,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_contract_no ON sales_contracts(tenant
 CREATE INDEX IF NOT EXISTS idx_sales_contract_customer ON sales_contracts(customer_account_id)
 CREATE INDEX IF NOT EXISTS idx_sales_contract_status ON sales_contracts(status)
 CREATE INDEX IF NOT EXISTS idx_sales_contract_previous ON sales_contracts(previous_contract_id)
+CREATE INDEX IF NOT EXISTS idx_sales_contract_strategic ON sales_contracts(strategic_contract_id)
 CREATE INDEX IF NOT EXISTS idx_sales_contracts_contract_date ON sales_contracts(contract_date)
 CREATE INDEX IF NOT EXISTS idx_sales_contracts_tenant ON sales_contracts(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_sales_contracts_uid ON sales_contracts(uid)

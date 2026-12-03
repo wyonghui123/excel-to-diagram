@@ -662,6 +662,72 @@ def _reverse_contract_descriptors(*, include_draft: bool = False) -> List[Dict[s
     return items
 
 
+def _contract_clause_descriptors(
+        *, include_draft: bool = False) -> List[Dict[str, Any]]:
+    """合同条款触发规则只读目录（真源 contract_clause_rules 表）。
+
+    展示「当前租户生效的条款触发规则」：平台租户（0）与租户级按 ``rule_key``
+    合并后的结果。``source_layer`` 标识来自平台继承还是租户覆盖；写入/发布走
+    ``contract_clause_rule`` 发布目标，运行期求值见 trace 场景 ``contract_clause``。
+    """
+    from meta.core.tenant_context import current_tenant_id
+    from meta.services.contract_clause_rule_service import load_all_rules
+
+    tenant_id = current_tenant_id()
+    try:
+        rules = load_all_rules(tenant_id, ds=_meta_db())
+    except Exception as exc:  # noqa: BLE001 - 单来源失败不影响其它来源
+        logger.warning('[rule_catalog] contract_clause 读取失败: %s', exc)
+        raise RuleCatalogError(str(exc)) from exc
+
+    items: List[Dict[str, Any]] = []
+    for rule in rules:
+        rule_key = str(getattr(rule, 'rule_key', '') or '')
+        if not rule_key:
+            continue
+        effective_from = getattr(rule, 'effective_from', None)
+        effective_to = getattr(rule, 'effective_to', None)
+        factors: Dict[str, Any] = {
+            'source_layer': getattr(rule, 'source_layer', ''),
+            'overridden': bool(getattr(rule, 'overridden', False)),
+        }
+        if getattr(rule, 'contract_type_id', None) is not None:
+            factors['contract_type_id'] = rule.contract_type_id
+        items.append(_descriptor(
+            'contract_clause',
+            'contract_clause:%s' % rule_key,
+            '条款触发 %s' % rule_key,
+            rule_type='constraint',
+            scope_bo='contract',
+            factors=factors,
+            configurable=True,
+            publishable=True,
+            status='active',
+            priority=getattr(rule, 'priority', None),
+            version=str(getattr(rule, 'version', '') or ''),
+            effective_from=(effective_from.isoformat()
+                            if effective_from else ''),
+            effective_to=effective_to.isoformat() if effective_to else '',
+            enabled=bool(getattr(rule, 'enabled', True)),
+            hit_policy='all',
+            order_by=['priority', 'rule_key'],
+            source_tags=['contract_clause', 'tenant'],
+            detail={
+                'tenant_id': getattr(rule, 'tenant_id', None),
+                'source_layer': getattr(rule, 'source_layer', ''),
+                'overridden': bool(getattr(rule, 'overridden', False)),
+                'contract_type_id': getattr(rule, 'contract_type_id', None),
+                'when': getattr(rule, 'when', {}) or {},
+                'required_clause_codes': list(
+                    getattr(rule, 'required_clause_codes', []) or []),
+                'declared_at': 'contract_clause_rules',
+            },
+            layer='L1',
+            links=links_for('contract_clause', 'active'),
+        ))
+    return items
+
+
 _ADAPTERS = {
     'bo_yaml': _bo_yaml_descriptors,
     'control_parameter': _control_parameter_descriptors,
@@ -672,6 +738,7 @@ _ADAPTERS = {
     'integration': _integration_descriptors,
     'numbering': _numbering_descriptors,
     'reverse_contract': _reverse_contract_descriptors,
+    'contract_clause': _contract_clause_descriptors,
 }
 
 
@@ -981,9 +1048,10 @@ class RuleCatalogService:
                 if carrier == 'bo_yaml':
                     status[logical] = f'error: {exc}'
 
-        for source in NOT_INSTRUMENTED:
-            # 已实现只读 adapter 的来源（如 sourcing）以实际读取结果为准；
-            # 仅对完全没有入口的来源标记 not_instrumented。
+        # 每个已声明来源都必须有状态条目（sources 键集合与 SOURCES 双向等值）：
+        # 有 adapter 的已写入 ok/error；无读取入口的（如已注册但尚未接目录
+        # adapter 的 contract_clause）如实标记 not_instrumented。
+        for source in SOURCES:
             status.setdefault(source, 'not_instrumented')
 
         items.extend(bo_items)

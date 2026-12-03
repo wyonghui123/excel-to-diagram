@@ -317,10 +317,11 @@ def test_configurable_targets_declared_once():
     from meta.core.rule_targets import RULE_TARGETS, target_for_source
 
     assert {spec['source'] for spec in RULE_TARGETS.values()} == {
-        'control_parameter', 'line_type',
+        'control_parameter', 'line_type', 'contract_clause',
     }
     assert target_for_source('control_parameter') == 'control_parameter_value'
     assert target_for_source('line_type') == 'line_type_assignment'
+    assert target_for_source('contract_clause') == 'contract_clause_rule'
     assert target_for_source('bo_yaml') is None
 
 
@@ -351,6 +352,45 @@ def test_editable_items_expose_links(service):
             assert 'publish' not in links and 'rollback' not in links
             continue
         assert 'links' not in item, f'只读规则不得下发可编辑 links: {item["rule_key"]}'
+
+
+def test_contract_clause_source_lists_effective_rules(monkeypatch):
+    from meta.services import rule_catalog_service as catalog
+
+    rows = [{
+        'tenant_id': 0,
+        'rule_key': 'KR-P',
+        'contract_type_id': None,
+        'when_json': '{"field": "amount", "op": ">=", "value": 100}',
+        'required_clause_codes_json': '["CL-A"]',
+        'priority': 10,
+        'enabled': 1,
+        'version': 'v1',
+        'effective_from': None,
+        'effective_to': None,
+    }]
+
+    class FakeDS:
+        def query(self, sql, params=None):
+            return rows
+
+    monkeypatch.setattr(catalog, '_meta_db', lambda: FakeDS())
+    monkeypatch.setattr(
+        'meta.core.tenant_context.current_tenant_id', lambda: 1)
+
+    service = RuleCatalogService(view_path=VIEW_PATH)
+    result = service.list_rules(sources=['contract_clause'])
+
+    assert result['sources']['contract_clause'] == 'ok'
+    assert len(result['items']) == 1
+    item = result['items'][0]
+    assert item['rule_key'] == 'contract_clause:KR-P'
+    assert item['source'] == 'contract_clause'
+    assert item['configurable'] is True
+    assert item['publishable'] is True
+    assert item['detail']['source_layer'] == 'platform'
+    assert item['detail']['required_clause_codes'] == ['CL-A']
+    assert item['links']['edit']['target'] == 'contract_clause_rule'
 
 
 # ---------------------------------------------------------------------------

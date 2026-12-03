@@ -1,20 +1,29 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 463 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 472 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (337)
+## （根目录） (346)
 
+- [供应商生命周期 — 对象 / 关系 / 流程 / 逻辑（细化设计）](spec-supplier-lifecycle-object-model-2026-12-03.md) · 1464 行 · 2026-12-04
+- [Spec: 规则模型适用范围与分域契约（Rule Model Scope）](spec-rule-model-scope-2026-12-03.md) · 508 行 · 2026-12-04
+- [设计稿：财务模块边界与过账架构 — 元数据驱动 + 单一事实架构](spec-project-g15-finance-boundary-2026-11-04.md) — 设计稿（仅研究 · 594 行 · 2026-12-04
+- [平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）](spec-platform-layering-execution-kernel-2026-12-01.md) · 903 行 · 2026-12-04
+- [电子签 P1 收口：发起入口 / 到期作业 / 失败补偿 —— Spec + RFC](spec-platform-e-signature-p1-closure-2026-12-04.md) · 703 行 · 2026-12-04
+- [采购组织/法人建模与会签审批 — 决策研究（Q1/Q5）](research-supplier-org-approval-2026-12-04.md) · 156 行 · 2026-12-04
+- [SAP S/4HANA 与 Workday 供应商生命周期管理研究报告](research-supplier-lifecycle-sap-workday-2026-12-03.md) · 400 行 · 2026-12-04
+- [JAGGAER / GEP SMART / Zycus 供应商生命周期管理竞品研究报告](research-supplier-lifecycle-jaggaer-gep-zycus-2026-12-03.md) · 338 行 · 2026-12-04
+- [Coupa 与 Ivalua 供应商生命周期管理研究报告](research-supplier-lifecycle-coupa-ivalua-2026-12-03.md) · 331 行 · 2026-12-04
+- [供应商生命周期管理 — 跨产品横向对标合并](research-supplier-lifecycle-benchmark-2026-12-03.md) · 201 行 · 2026-12-04
 - [战略合同层 Spec（Strategic Contract Layer）](spec-strategic-contract-2026-12-03.md) · 987 行 · 2026-12-03
 - [电子签署前端 UI 需求（P1）](spec-signature-ui-2026-12-03.md) · 338 行 · 2026-12-03
-- [Spec: 规则模型适用范围与分域契约（Rule Model Scope）](spec-rule-model-scope-2026-12-03.md) · 491 行 · 2026-12-03
-- [设计稿：财务模块边界与过账架构 — 元数据驱动 + 单一事实架构](spec-project-g15-finance-boundary-2026-11-04.md) — 设计稿（仅研究 · 594 行 · 2026-12-03
-- [平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）](spec-platform-layering-execution-kernel-2026-12-01.md) · 893 行 · 2026-12-03
 - [平台级电子签署 Spec（E-Signature）](spec-platform-e-signature-2026-12-03.md) · 659 行 · 2026-12-03
 - [平台级文档抽取 / OCR Spec（Document Extraction）](spec-platform-document-extraction-2026-12-02.md) · 736 行 · 2026-12-03
 - [跨层收敛细化方案：L3↔L4 与 L0→领域服务（2026-12-03）](spec-platform-cross-layer-convergence-2026-12-03.md) · 232 行 · 2026-12-03
 - [Spec：财务域 Phase 0 —— 会计事件与过账契约（C 混合型）](spec-finance-phase0-2026-12-03.md) — 待确认（Spec · 382 行 · 2026-12-03
+- [Oracle Fusion Cloud 供应商生命周期管理研究报告](research-supplier-lifecycle-fusion-2026-12-03.md) · 269 行 · 2026-12-03
+- [SAP Ariba 供应商生命周期管理研究报告](research-supplier-lifecycle-ariba-2026-12-03.md) · 365 行 · 2026-12-03
 - [SAP 合同管理（Contract Management）深度研究（2026-12-03）](research-sap-contracts-2026-12-03.md) · 567 行 · 2026-12-03
 - [采购/ERP 套件合同能力竞品调研（6 家）](research-procurement-suite-contracts-2026-12-03.md) · 361 行 · 2026-12-03
 - [Oracle Fusion 合同管理（Contracts）深度研究（2026-12-03）](research-fusion-contracts-2026-12-03.md) · 559 行 · 2026-12-03

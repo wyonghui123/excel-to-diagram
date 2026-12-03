@@ -906,6 +906,17 @@ def validate_integration_route_rules(
     return errors
 
 
+def validate_contract_clause_rules(
+        target: Optional[List[Any]] = None) -> List[DeclarationError]:
+    """合同条款规则无 BO 声明面。
+
+    真源在 ``contract_clause_rules`` 表，由配置发布期
+    :mod:`meta.services.rule_config_publish_service` 校验；BO YAML 不承载
+    条款规则，故加载期无需校验。
+    """
+    return []
+
+
 # ── 场景维度校验调度（F-4） ────────────────────────────────────────────────
 
 #: 场景 → 声明校验器。新增场景必须在此登记；`validate_all` 只按本表调度，
@@ -922,6 +933,8 @@ SCENARIO_VALIDATORS: Dict[
     'notification': (validate_notification_rules,),
     # instrumented=False 也需要声明校验：载体已存在，只是尚未接 trace。
     'integration_route': (validate_integration_route_rules,),
+    # 条款规则真源在 DB 表，BO YAML 无声明，no-op 仅满足注册完整性。
+    'contract_clause': (validate_contract_clause_rules,),
 }
 
 

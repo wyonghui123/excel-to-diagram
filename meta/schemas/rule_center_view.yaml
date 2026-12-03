@@ -42,6 +42,9 @@ sources:
   # [§4.7 2026-11-21] 逆向契约只读索引：真源 meta/seeds/reverse_policy.yaml
   - id: reverse_contract
     label: 逆向契约
+  # [M2 2026-12-03] 合同条款触发规则：租户级，真源 contract_clause_rules 表
+  - id: contract_clause
+    label: 合同条款
 
 # 列/筛选的展示文案（前端壳只读这里的映射，不得在组件内写死中文）
 column_labels:
@@ -135,7 +138,7 @@ tabs:
     label: 全部规则
     default: true
     # 表格页签覆盖全部已接入来源（state_machine / numbering 自 2026-11-16 起有只读入口）
-    sources: [bo_yaml, doc_flow, approval, control_parameter, line_type, state_machine, numbering, validation, reverse_contract]
+    sources: [bo_yaml, doc_flow, approval, control_parameter, line_type, state_machine, numbering, validation, reverse_contract, contract_clause]
     columns: [rule_key, name, rule_type, source, scope_bo, factors, configurable, status, updated_at]
     filters: [domain, rule_type, source, configurable, status, keyword]
     actions: [detail, edit, view_source, simulate, copy_key]
@@ -272,7 +275,7 @@ detail:
         rule_key: "{rule_key}"
 
 trace:
-  scenarios: [default, control_parameter, line_type, approval, state_transition, doc_flow, sourcing, notification, integration_route]
+  scenarios: [default, control_parameter, line_type, approval, state_transition, doc_flow, sourcing, notification, integration_route, contract_clause]
   # 场景展示文案（前端不得写死中文；未知值回落原文）
   scenario_labels:
     default: 属性确定
@@ -284,6 +287,7 @@ trace:
     sourcing: 供应来源
     notification: 通知路由
     integration_route: 集成路由
+    contract_clause: 合同条款
   # 节点执行阶段（后端 STAGE_MAP / TRACE_STAGES 同源；只用于展示分组）
   stages:
     before_save: 保存前
@@ -296,6 +300,7 @@ trace:
     select: 取源排序
     notify: 通知路由
     route: 集成路由
+    publish_gate: 发布闸门
   # 规则全集归属（spec §11.4；判定在后端 scope_of，前端只渲染）
   scopes:
     evaluated: { label: 已评估, type: success }

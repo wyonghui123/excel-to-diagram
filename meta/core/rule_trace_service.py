@@ -45,7 +45,7 @@ _CORE_SCENARIOS = ('default', 'state_transition', 'approval')
 #: 禁止静默回落到 _doc_flow。
 _IMPLEMENTED_HANDLERS = frozenset({
     'core', 'control_parameter', 'line_type', 'sourcing',
-    'notification', 'integration', 'doc_flow',
+    'notification', 'integration', 'doc_flow', 'contract_clause',
 })
 _MISSING_HANDLERS = {
     spec.handler for spec in SCENARIOS if spec.handler
@@ -483,9 +483,72 @@ class RuleTraceService:
             # [integration_route P1-6 2026-11-18] 事件域出站路由，与通知并列
             return self._integration(
                 object_type, record, factors, data_source, started)
+        if handler == 'contract_clause':
+            # [contract_clause M2 2026-12-03] 条款触发：平台 + 租户规则求值
+            return self._contract_clause(record, factors, data_source, started)
         if handler == 'doc_flow':
             return self._doc_flow(object_type, data_source, started)
         raise RuleTraceError(f'场景 handler 未实现: {handler!r}')
+
+    def _contract_clause(self, record: Dict[str, Any],
+                         factors: Dict[str, Any], data_source: Any,
+                         started: float) -> Dict[str, Any]:
+        """合同条款触发场景推导（spec §9.3.4）：stage=publish_gate。
+
+        命中全部适用规则后取 ``required_clause_codes`` 并集；
+        无命中语义固定为 ``allow``（不阻断发布）。
+        """
+        from meta.core.contract_clause_rule_engine import (
+            effective_rules, evaluate_codes, explain_rules,
+        )
+        from meta.core.tenant_context import current_tenant_id
+
+        contract = dict(record or {})
+        raw_tenant = factors.get('tenant_id')
+        if raw_tenant in (None, ''):
+            raw_tenant = contract.get('tenant_id')
+        try:
+            tenant_id = (int(raw_tenant) if raw_tenant not in (None, '')
+                         else current_tenant_id())
+        except (TypeError, ValueError):
+            tenant_id = current_tenant_id()
+        contract_type_id = factors.get('contract_type_id')
+        if contract_type_id in (None, ''):
+            contract_type_id = contract.get('contract_type_id')
+        on_date = contract.get('effective_from') or factors.get('on_date')
+
+        rules = effective_rules(tenant_id, contract_type_id, on_date,
+                                data_source)
+        rule_dicts = [rule.to_rule_dict() for rule in rules]
+        evaluations = explain_rules(contract, rule_dicts)
+        codes = evaluate_codes(contract, rule_dicts)
+        matched = [item for item in evaluations if item.get('matched')]
+        detail = {
+            'rules': evaluations,
+            'required_clause_codes': codes,
+            'overridden': [item['rule_key'] for item in evaluations
+                           if item.get('overridden')],
+            'no_hit_policy': 'allow',
+        }
+        base_factors = {
+            'contract_type_id': contract_type_id,
+            'contract_amount': contract.get('amount')
+            or factors.get('contract_amount'),
+            'currency': contract.get('currency') or factors.get('currency'),
+            'org_id': contract.get('org_id') or factors.get('org_id'),
+        }
+        if matched:
+            verdict, reason = 'matched', ''
+        elif evaluations:
+            verdict, reason = 'not_matched', ''
+        else:
+            verdict, reason = 'not_matched', 'no_rules'
+        return _envelope(
+            'contract_clause', verdict,
+            rule_id=matched[0]['rule_key'] if matched else None,
+            source='contract_clause', reason=reason, factors=base_factors,
+            detail=detail, stage='publish_gate',
+            elapsed_ms=(time.perf_counter() - started) * 1000)
 
     def _core_scenario(self, scenario: str, *, object_type: str,
                        record: Dict[str, Any], record_id: Any,

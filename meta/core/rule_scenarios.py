@@ -139,13 +139,26 @@ SCENARIOS: Tuple[ScenarioSpec, ...] = (
         stage='route', handler='integration', global_projection=False,
         selection_hit_policy='all',
     ),
+    # [contract_clause M2 2026-12-03] spec-rule-model-scope §9.3.4：
+    # 合同条款触发（条件 → 强制条款集合），命中全部规则后取并集，
+    # 缺任一强制条款即由发布门禁阻断（constraint / block）。
+    ScenarioSpec(
+        scenario='contract_clause', source='contract_clause',
+        semantic_class='constraint', semantic_type='declaration',
+        legacy_rule_type='constraint', trace_policy='all',
+        factor_keys=('contract_type_id', 'contract_amount', 'currency',
+                     'org_id'),
+        instrumented=True, configurable=True, publishable=True,
+        stage='publish_gate', handler='contract_clause',
+        selection_hit_policy='all', global_projection=False,
+    ),
 )
 
 # 载体序列化顺序（视图 sources / 筛选项展示用；新增来源追加到末尾）
 SOURCE_ORDER: Tuple[str, ...] = (
     'bo_yaml', 'doc_flow', 'approval', 'control_parameter',
     'line_type', 'state_machine', 'numbering', 'validation', 'notification',
-    'integration', 'reverse_contract',
+    'integration', 'reverse_contract', 'contract_clause',
 )
 
 # 逻辑来源 → 实际载体（validation / notification 由 bo_yaml 规则以 source_tags 承载；

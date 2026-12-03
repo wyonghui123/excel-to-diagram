@@ -1,0 +1,382 @@
+# 合同条款触发规则（Contract Clause Rule）
+# 依据: docs/specs/spec-rule-model-scope-2026-12-03.md §9.3.2 / §9.3.4 / §9.8 M1
+# 定位: 合同发布门禁的租户级规则表；tenant_id=0 平台种子，tenant_id=N 租户覆盖。
+#
+# 口径（已定，勿重复讨论）:
+#   ① 自然键 (tenant_id, rule_key)；同层同键 active 唯一（部分唯一索引兜底）。
+#   ② 运行期只读 status='active' 行；YAML 只作平台种子（tenant 0）由导入器写入。
+#   ③ when_json 在保存/加载期编译为统一谓词 AST；op ∈ >= > <= < == != in。
+#   ④ 租户行 enabled=false 表示显式禁用同名平台规则（不是删除）。
+#   ⑤ 本期唯一新增表；其余规则场景仍在 meta/core/rule_scenarios.py 声明。
+#   ⑥ 编辑/发布复用 rule_center:read|write，不新增权限码（TBD-7）。
+
+id: contract_clause_rule
+name: 合同条款规则
+table_name: contract_clause_rules
+tenancy: tenant
+description: 合同条款触发规则（租户级：平台种子 tenant 0 + 租户覆盖 tenant N）
+display_name_field: rule_key
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 合同条款触发规则
+  category: business_config
+  aliases:
+    - 合同条款规则
+    - 条款触发规则
+    - contract clause rule
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  # 自然键：同一租户内稳定，不可改名（改名视为新规则）
+  - id: rule_key
+    name: 规则标识
+    type: text
+    db_column: rule_key
+    required: true
+    description: 自然键；同一租户内稳定，不可改名（改名视为新增规则）
+    semantics:
+      meaning: 规则唯一标识
+      searchable: true
+    ui:
+      widget: input
+
+  - id: contract_type_id
+    name: 合同类型
+    type: integer
+    db_column: contract_type_id
+    nullable: true
+    description: 仅对该合同类型生效；空 = 适用所有合同类型
+    semantics:
+      meaning: 规则适用的合同类型
+      display:
+        type: association
+        target_type: contract_type
+        display_field: name
+      hint: 空表示所有合同类型通配
+    value_help:
+      source:
+        type: bo
+        target_bo: contract_type
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: contract_type
+      multiple: false
+
+  - id: when_json
+    name: 触发条件
+    type: text
+    db_column: when_json
+    required: true
+    description: 条件 JSON `{field, op, value}`；op 仅允许 >= > <= < == != in
+    semantics:
+      meaning: 触发条件表达式（统一谓词 AST 的来源）
+    ui:
+      widget: textarea
+
+  - id: required_clause_codes_json
+    name: 要求条款
+    type: text
+    db_column: required_clause_codes_json
+    required: true
+    description: 命中后要求的条款编码数组（JSON）
+    semantics:
+      meaning: 命中规则要求的条款编码集合
+    ui:
+      widget: textarea
+
+  - id: priority
+    name: 优先级
+    type: integer
+    db_column: priority
+    required: true
+    default: 100
+    description: 数小优先；仅影响 explain 顺序与多命中合并顺序
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 9999
+        decimal_places: 0
+    semantics:
+      meaning: 规则排序优先级（数小先）
+    ui:
+      widget: input
+
+  - id: is_enabled
+    name: 启用
+    type: boolean
+    db_column: enabled
+    required: true
+    default: true
+    description: 租户行 is_enabled=false 表示显式禁用同名平台规则
+    semantics:
+      meaning: 是否参与求值
+    ui:
+      widget: switch
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    description: 发布流唯一状态位；仅 active 参与运行期求值
+    enum_values:
+      - value: active
+        label: 生效
+        color: success
+        category: active
+        is_initial: true
+      - value: inactive
+        label: 失效
+        color: info
+        category: inactive
+      # draft 仅由配置发布流内部置位，表单层不提供该选项
+      - value: draft
+        label: 草稿
+        color: warning
+        category: draft
+        hidden: true
+    semantics:
+      meaning: 规则发布状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: contract_clause_rule_status
+    ui:
+      widget: select
+
+  - id: version
+    name: 规则版本
+    type: text
+    db_column: version
+    nullable: true
+    description: 规则集版本（YAML 头 / 发布批次）；快照引用
+    semantics:
+      meaning: 规则版本标识
+    ui:
+      widget: input
+
+  - id: effective_from
+    name: 生效日
+    type: date
+    db_column: effective_from
+    nullable: true
+    description: 空 = 立即生效
+    semantics:
+      meaning: 规则生效起始日
+    ui:
+      widget: date
+
+  - id: effective_to
+    name: 失效日
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 空 = 长期有效
+    semantics:
+      meaning: 规则失效日（含当日仍有效）
+    ui:
+      widget: date
+
+  - id: description
+    name: 备注
+    type: text
+    db_column: description
+    nullable: true
+    description: 规则说明（为什么这样配）
+    semantics:
+      meaning: 规则备注
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+  - id: created_by
+    name: 创建人
+    type: string
+    db_column: created_by
+    nullable: true
+    max_length: 64
+    description: 创建人
+    semantics:
+      meaning: 创建人
+      audit_field: true
+
+  - id: updated_by
+    name: 更新人
+    type: string
+    db_column: updated_by
+    nullable: true
+    max_length: 64
+    description: 更新人
+    semantics:
+      meaning: 更新人
+      audit_field: true
+
+indexes:
+  # (tenant_id, rule_key) 由租户表唯一索引自动补前导列
+  - fields: [rule_key]
+    unique: true
+    type: partial
+    name: uq_contract_clause_rule_active
+    condition: "status = 'active'"
+    description: 同租户同 rule_key 仅一条生效版；历史版本保留供回滚
+  # tenant_id 由平台自动生成的 idx_contract_clause_rules_tenant 覆盖，不在此重复声明
+  - fields: [contract_type_id, is_enabled, status]
+    name: idx_contract_clause_rule_lookup
+    description: 运行期取数（合同类型 + 启用 + 生效）；租户过滤走平台租户索引
+
+relations:
+  - id: contract_clause_rule_to_contract_type
+    name: 合同类型
+    type: reference
+    target: contract_type
+    source_field: contract_type_id
+    target_field: id
+    cardinality: N:1
+    description: 合同类型引用（可空）
+
+ui_view_config:
+  # 规则中心通过 RULE_TARGETS 提供编辑入口，不生成侧边栏菜单
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 合同条款规则
+    description: 合同发布门禁的条款触发规则（平台继承 + 租户覆盖）
+    columns:
+      - field: rule_key
+        width: 220
+      - field: contract_type_id
+        width: 160
+        render_as: association
+        target_type: contract_type
+        display_field: name
+      - field: priority
+        width: 90
+        type: number
+        align: right
+      - field: is_enabled
+        width: 70
+      - field: status
+        width: 80
+      - field: version
+        width: 100
+      - field: effective_from
+        width: 110
+      - field: effective_to
+        width: 110
+      - field: description
+        width: 220
+        type: ellipsis
+    selection:
+      enabled: true
+      mode: multiple
+    defaultSort:
+      field: priority
+      order: asc
+
+  form:
+    title: 合同条款规则
+    layout: vertical
+    sections:
+      - title: 匹配
+        columns:
+          - fields: [rule_key, contract_type_id]
+      - title: 结果
+        columns:
+          - fields: [when_json, required_clause_codes_json]
+      - title: 生效
+        columns:
+          - fields: [priority, is_enabled, status]
+          - fields: [version, effective_from, effective_to]
+      - title: 其他
+        columns:
+          - fields: [description]
+
+  detail:
+    layout: tabs
+    title: 合同条款规则详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [rule_key, contract_type_id, when_json,
+                 required_clause_codes_json, priority, is_enabled, status,
+                 version, effective_from, effective_to, description]
+
+category_config:
+  # 复用规则中心既有权限码，不新增（TBD-7）
+  create_permission: rule_center:write
+  update_permission: rule_center:write
+  delete_permission: rule_center:write
+  owner_auto_permission: false

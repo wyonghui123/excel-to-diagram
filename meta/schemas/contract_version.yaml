@@ -1,0 +1,341 @@
+# 依据: docs/specs/spec-strategic-contract-2026-12-03.md §4.2 / §6.2 / §15.3
+#
+# 定位: 合同版本。发布后不可变（服务守卫，SF-14）；同一合同同一时刻仅一个
+#       status='published'（部分唯一索引 uq_contract_version_published）。
+#       状态取 §4.2/§6.2 的 5 态（draft / pending / published / superseded / terminated）。
+#
+# DDL: 由 python -m meta.tools.sync_schema --generate 推导，迁移逐字搬运（D-SC-13）。
+# 注: uq_contract_version_published 为部分唯一索引，YAML 已用 type=partial + condition 表达。
+
+id: contract_version
+name: 合同版本
+table_name: contract_versions
+display_name_field: version_no
+object_type: entity
+description: 战略合同版本（发布后不可变）
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 战略合同版本
+  category: business_object
+  business_key: [contract_id, version_no]
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+states:
+  - {code: draft,      label: 草稿,     category: initial,  seq: 1}
+  - {code: pending,    label: 待发布,   seq: 2}
+  - {code: published,  label: 已发布,   seq: 3}
+  - {code: superseded, label: 已替代,   category: terminal, seq: 4}
+  - {code: terminated, label: 已终止,   category: terminal, seq: 5}
+
+transitions:
+  - {action: submit,    label: 提交,   from: [draft],     to: pending,    permission: "contract_version:submit"}
+  - {action: publish,   label: 发布,   from: [pending],   to: published,  permission: "contract_version:publish"}
+  - {action: supersede, label: 替代,   from: [published], to: superseded, permission: "contract_version:supersede"}
+  - {action: terminate, label: 终止,   from: [published], to: terminated, permission: "contract_version:terminate"}
+
+rules:
+  - id: cv_version_no_positive
+    type: validation
+    trigger: [before_save]
+    condition: "version_no is not null and version_no <= 0"
+    message: 版本号必须为正整数
+
+indexes:
+  - name: uq_contract_version
+    fields: [contract_id, version_no]
+    unique: true
+  - name: uq_contract_version_published
+    fields: [contract_id]
+    unique: true
+    type: partial
+    condition: "status = 'published'"
+  - name: idx_contract_versions_contract
+    fields: [contract_id]
+  - name: idx_contract_versions_status
+    fields: [status]
+
+relations:
+  - id: contract_version_to_contract
+    name: 所属合同
+    type: parent_child
+    target: contract
+    source_field: contract_id
+    target_field: id
+    cardinality: N:1
+    description: 版本 → 合同头
+  - id: contract_version_to_attachment
+    name: 正文附件
+    type: reference
+    target: attachment
+    source_field: main_attachment_id
+    target_field: id
+    cardinality: N:1
+    description: 版本正文附件引用
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: contract_id
+    name: 所属合同
+    type: integer
+    db_column: contract_id
+    required: true
+    description: 所属战略合同
+    semantics:
+      meaning: 所属合同
+      display:
+        type: association
+        target_type: contract
+        display_field: contract_no
+    ui:
+      widget: select
+      relation: contract
+      multiple: false
+
+  - id: version_no
+    name: 版本号
+    type: integer
+    db_column: version_no
+    required: true
+    description: 版本号，同合同内唯一
+    semantics:
+      meaning: 版本号
+    ui:
+      widget: number
+
+  - id: revision_id
+    name: 来源修订单
+    type: integer
+    db_column: revision_id
+    nullable: true
+    description: 产生本版的修订单（Amendment）
+    semantics:
+      meaning: 来源修订单
+      display:
+        type: association
+        target_type: contract_revision
+        display_field: reason
+    ui:
+      widget: number
+      readonly: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: draft
+    description: 状态（draft / pending / published / superseded / terminated）
+    value_help:
+      source: {type: enum, enum_type_id: contract_version_status}
+    semantics:
+      meaning: 版本状态
+      filterable: true
+      filter_type: select
+      filter_label: 状态
+    ui:
+      widget: select
+
+  - id: effective_from
+    name: 生效日
+    type: date
+    db_column: effective_from
+    required: true
+    description: 本版生效开始日
+    semantics:
+      meaning: 本版生效开始日
+    ui:
+      widget: date
+
+  - id: effective_to
+    name: 失效日
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 本版生效结束日（空 = 开口）
+    semantics:
+      meaning: 本版生效结束日
+    ui:
+      widget: date
+
+  - id: main_attachment_id
+    name: 正文附件
+    type: integer
+    db_column: main_attachment_id
+    required: true
+    description: 本版正文附件
+    semantics:
+      meaning: 本版正文附件
+      display:
+        type: association
+        target_type: attachment
+        display_field: display_name
+    value_help:
+      source:
+        type: bo
+        target_bo: attachment
+        value_field: id
+        display_field: display_name
+        code_field: sha256
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{display_name}"
+    ui:
+      widget: attachment
+      relation: attachment
+      multiple: false
+
+  - id: content_hash
+    name: 正文哈希
+    type: string
+    db_column: content_hash
+    required: true
+    max_length: 64
+    description: 正文 sha256
+    semantics:
+      meaning: 正文 sha256
+      data_category: technical
+    ui:
+      widget: input
+      readonly: true
+
+  # [M3 2026-12-04] 发布期规则快照（可复现 explain）：记录本次发布使用的
+  # 条款触发规则键/版本/命中结果/所需条款编码，发布后不可变。
+  - id: rule_snapshot
+    name: 规则快照
+    type: json
+    db_column: rule_snapshot
+    nullable: true
+    description: 发布期条款规则快照（JSON，可复现 explain）
+    semantics:
+      meaning: 发布期规则快照
+      data_category: technical
+    ui:
+      widget: textarea
+      readonly: true
+
+  - id: change_summary
+    name: 变更说明
+    type: string
+    db_column: change_summary
+    nullable: true
+    max_length: 400
+    description: 变更说明
+    semantics:
+      meaning: 变更说明
+    ui:
+      widget: textarea
+
+  - id: published_at
+    name: 发布时间
+    type: datetime
+    db_column: published_at
+    nullable: true
+    description: 发布时刻
+    semantics:
+      meaning: 发布时刻
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: published_by
+    name: 发布人
+    type: integer
+    db_column: published_by
+    nullable: true
+    description: 发布人
+    semantics:
+      meaning: 发布人
+      display:
+        type: association
+        target_type: user
+        display_field: name
+    ui:
+      widget: select
+      relation: user
+      readonly: true
+
+  - id: signed_at
+    name: 签署完成时间
+    type: datetime
+    db_column: signed_at
+    nullable: true
+    description: 签署完成时间
+    semantics:
+      meaning: 签署完成时间
+    ui:
+      widget: datetime
+      readonly: true
+
+ui_view_config:
+  list:
+    title: 合同版本
+    columns:
+      - {field: contract_id, width: 160}
+      - {field: version_no, width: 90}
+      - {field: status, width: 100}
+      - {field: effective_from, width: 120}
+      - {field: effective_to, width: 120}
+      - {field: published_at, width: 160}
+  form:
+    title: 合同版本
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - {fields: [contract_id, version_no]}
+          - {fields: [status, revision_id]}
+      - title: 生效区间
+        columns:
+          - {fields: [effective_from, effective_to]}
+      - title: 正文与签署
+        columns:
+          - {fields: [main_attachment_id, content_hash]}
+          - {fields: [change_summary]}
+          - {fields: [published_at, published_by, signed_at]}
+  detail:
+    showChangeHistory: true
+    showRelations: true
+  child_sections:
+    - child_object: contract_clause_snapshot
+      title: 条款快照
+      display: tab
+      pageSize: 20
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: true

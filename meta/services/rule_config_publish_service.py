@@ -30,6 +30,9 @@ logger = logging.getLogger(__name__)
 AUDIT_OBJECT_TYPE = 'rule_config'
 MAX_HISTORY = 50
 
+#: 合同条款规则允许的比较符（与 strategic_contract_clause_triggers.OPS 一致）。
+CLAUSE_RULE_OPS = ('>=', '>', '<=', '<', '==', '!=', 'in')
+
 
 class RuleConfigError(ValueError):
     """配置发布入参或状态非法（API 层转 400）。"""
@@ -182,6 +185,8 @@ class RuleConfigPublishService:
             for field in ('org_id', 'document_type_id', 'line_type_id',
                           'item_group_id'):
                 data[field] = _to_int(payload.get(field))
+        elif target == 'contract_clause_rule':
+            data['rule_key'] = natural
         else:
             document_part, _, group_part = natural.partition('.')
             data['document_type_id'] = _natural_int(document_part)
@@ -394,7 +399,7 @@ class RuleConfigPublishService:
                 value = data.get(field)
                 if value is not None and not self._exists(table, value):
                     errors.append(f'{field} 引用的记录不存在: {value}')
-        else:
+        elif target == 'line_type_assignment':
             if not self._exists('type_definitions', data.get('document_type_id')):
                 errors.append('document_type_id 引用的单据类型不存在')
             if not self._exists('type_definitions', data.get('line_type_id')):
@@ -402,6 +407,8 @@ class RuleConfigPublishService:
             item_group_id = data.get('item_group_id')
             if item_group_id is not None and not self._exists('item_groups', item_group_id):
                 errors.append(f'item_group_id 引用的物料组不存在: {item_group_id}')
+        elif target == 'contract_clause_rule':
+            self._validate_clause_rule(data, errors)
 
         rank = data.get('specificity_rank')
         if rank is not None:
@@ -425,6 +432,54 @@ class RuleConfigPublishService:
         if errors:
             raise RuleConfigError('；'.join(errors))
 
+    def _validate_clause_rule(self, data: Dict[str, Any],
+                              errors: List[str]) -> None:
+        """合同条款规则：JSON 形状 + 比较符白名单 + 引用存在性（配置期失败）。"""
+        rule_key = data.get('rule_key') or '<unknown>'
+
+        def _bad(message: str) -> None:
+            errors.append(f'rule_key={rule_key}: {message}')
+
+        contract_type_id = data.get('contract_type_id')
+        if contract_type_id is not None and not self._exists(
+                'contract_types', contract_type_id):
+            _bad(f'contract_type_id 引用的合同类型不存在: {contract_type_id}')
+
+        when = _json(data.get('when_json'))
+        if not isinstance(when, dict) or not when:
+            _bad('when_json 必须是非空 JSON 对象 {field, op, value}')
+        else:
+            field = str(when.get('field') or '').strip()
+            op = str(when.get('op') or '').strip()
+            if not field:
+                _bad('when_json.field 不能为空')
+            if op not in CLAUSE_RULE_OPS:
+                _bad('when_json.op 仅允许 {0}，收到 {1!r}'.format(
+                    '/'.join(CLAUSE_RULE_OPS), op))
+            if 'value' not in when:
+                _bad('when_json.value 不能缺失')
+            elif op == 'in' and not isinstance(when.get('value'), list):
+                _bad('when_json.op=in 时 value 必须是数组')
+
+        codes = _json(data.get('required_clause_codes_json'))
+        if not isinstance(codes, list) or not codes:
+            _bad('required_clause_codes_json 必须是非空 JSON 数组')
+        elif any(not str(code or '').strip() for code in codes):
+            _bad('required_clause_codes_json 不能包含空条款编码')
+
+        priority = data.get('priority')
+        if priority is not None:
+            try:
+                if not 0 <= int(priority) <= 9999:
+                    _bad('priority 必须在 0~9999')
+            except (TypeError, ValueError):
+                _bad('priority 必须为整数')
+
+        effective_from = data.get('effective_from')
+        effective_to = data.get('effective_to')
+        if effective_from and effective_to and str(effective_from) > str(effective_to):
+            _bad('effective_from 不能晚于 effective_to')
+
     # ------------------------------------------------------------------
     # 查询辅助
     # ------------------------------------------------------------------
@@ -438,6 +493,8 @@ class RuleConfigPublishService:
 
     def _normalize(self, target: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         spec = self._spec(target)
+        if target == 'contract_clause_rule':
+            return self._normalize_clause_rule(payload)
         data: Dict[str, Any] = {}
         for field in spec['key_fields']:
             data[field] = _to_int(payload.get(field))
@@ -448,9 +505,46 @@ class RuleConfigPublishService:
                 data[field] = payload.get(field)
             else:
                 data[field] = _to_int(payload.get(field))
-        if data.get('specificity_rank') is None:
+        if 'specificity_rank' in spec['value_fields'] and data.get('specificity_rank') is None:
             data['specificity_rank'] = 100
         return data
+
+    def _normalize_clause_rule(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """合同条款规则：文本 / JSON / 布尔 / 日期字段不做整数强转。"""
+
+        def _text(value: Any) -> Optional[str]:
+            if value is None or value == '':
+                return None
+            return str(value).strip()
+
+        def _json_text(value: Any, default: str) -> str:
+            if isinstance(value, (dict, list)):
+                return json.dumps(value, ensure_ascii=False, sort_keys=True)
+            text = _text(value)
+            return text if text is not None else default
+
+        enabled = payload.get('enabled')
+        if isinstance(enabled, str):
+            enabled = enabled.strip().lower() not in ('', '0', 'false', 'no', 'off')
+        elif enabled is None:
+            enabled = True
+        else:
+            enabled = bool(enabled)
+
+        priority = payload.get('priority')
+        return {
+            'rule_key': _text(payload.get('rule_key')) or '',
+            'contract_type_id': _natural_int(payload.get('contract_type_id')),
+            'when_json': _json_text(payload.get('when_json'), '{}'),
+            'required_clause_codes_json': _json_text(
+                payload.get('required_clause_codes_json'), '[]'),
+            'priority': 100 if priority in (None, '') else _to_int(priority),
+            'enabled': enabled,
+            'version': _text(payload.get('version')),
+            'effective_from': _text(payload.get('effective_from')),
+            'effective_to': _text(payload.get('effective_to')),
+            'description': _text(payload.get('description')),
+        }
 
     def _key_where(self, spec: Dict[str, Any], row: Dict[str, Any]
                    ) -> Tuple[str, List[Any]]:
@@ -502,6 +596,8 @@ class RuleConfigPublishService:
         return row.get('id') if row else None
 
     def _rule_key(self, target: str, row: Dict[str, Any]) -> str:
+        if target == 'contract_clause_rule':
+            return str(row.get('rule_key') or '')
         if target == 'control_parameter_value':
             code = self._param_code(row.get('control_parameter_id'))
             return control_parameter_value_key(code, row)
@@ -594,10 +690,14 @@ class RuleConfigPublishService:
             )
             from meta.services.line_type_service import get_line_type_resolver
             from meta.services.rule_simulate_service import invalidate_simulate_cache
+            from meta.services.contract_clause_rule_service import (
+                invalidate_effective_rules_cache,
+            )
 
             get_control_parameter_resolver().invalidate()
             get_line_type_resolver().invalidate()
             invalidate_simulate_cache()
+            invalidate_effective_rules_cache()
         except Exception as e:  # noqa: BLE001
             logger.warning('规则配置缓存失效失败: %s', e)
 

@@ -27,6 +27,19 @@ RULE_TARGETS: Dict[str, Dict[str, Any]] = {
         'value_fields': ('specificity_rank', 'line_type_id', 'description'),
         'required': ('document_type_id', 'line_type_id'),
     },
+    # [M1 2026-12-03] 合同条款触发规则（租户级；spec-rule-model-scope §9.3.2）。
+    # 目录来源 contract_clause 在 M2 注册进 rule_scenarios；本项先提供写目标。
+    'contract_clause_rule': {
+        'source': 'contract_clause',
+        'table': 'contract_clause_rules',
+        'label': '合同条款规则',
+        'key_fields': ('rule_key',),
+        'value_fields': ('contract_type_id', 'when_json',
+                         'required_clause_codes_json', 'priority', 'enabled',
+                         'version', 'effective_from', 'effective_to',
+                         'description'),
+        'required': ('rule_key', 'when_json', 'required_clause_codes_json'),
+    },
 }
 
 
