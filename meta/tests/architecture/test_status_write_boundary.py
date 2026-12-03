@@ -19,9 +19,12 @@ AST 化后补录 5 处此前因隐式字符串拼接跨行而漏检的存量（�
 
 import ast
 import re
+import warnings
 from pathlib import Path
 
 import pytest
+
+from meta.tests.shared.baseline_meta import expired_rules, load_baseline, validate_meta
 
 pytestmark = pytest.mark.unit
 
@@ -117,3 +120,20 @@ def test_scan_pattern_self_test():
     # 跨行 SQL 不再漏检（原逐行正则的绕过口）
     assert _STATUS_WRITE.search('UPDATE t\nSET status = ?')
     assert not _STATUS_WRITE.search("'UPDATE %s SET qty = ?'")
+
+
+_STATUS_WRITE_RULE = 'status_write_boundary'
+
+
+def test_legacy_status_writes_have_owner_and_expiry():
+    """FR-010：存量状态写豁免必须带 owner 与到期日，到期只告警。"""
+    baseline = load_baseline()
+    rule_ids = (_STATUS_WRITE_RULE,)
+    errors = validate_meta(baseline, rule_ids)
+    assert not errors, (
+        '状态写豁免缺少 owner/expires_at/reason：{0}'.format(errors))
+    expired = expired_rules(baseline, rule_ids)
+    if expired:
+        message = 'BASELINE_EXPIRED: {0}'.format('; '.join(expired))
+        warnings.warn(message, UserWarning)
+        print(message)

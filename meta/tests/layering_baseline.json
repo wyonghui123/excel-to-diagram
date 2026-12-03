@@ -361,6 +361,50 @@
     "L5->L4": 1
   },
   "write_boundary_violations": {},
+  "dynamic_table_violations": {},
+  "org_predicate_violations": {},
+  "baseline_meta": {
+    "core_services_import_lines": {
+      "owner": "架构平台组",
+      "expires_at": "2027-03-31",
+      "reason": "meta/core 对 meta/services 的存量 import，只降不增；目标 105 行"
+    },
+    "present_blacklisted_modules": {
+      "owner": "架构平台组",
+      "expires_at": "2027-03-31",
+      "reason": "core 已冻结的业务域服务引用，新增即失败"
+    },
+    "object_literals": {
+      "owner": "架构平台组",
+      "expires_at": "2027-03-31",
+      "reason": "core 内业务对象字面量存量，只降不增"
+    },
+    "layer_violations": {
+      "owner": "架构平台组",
+      "expires_at": "2027-03-31",
+      "reason": "L1 越层边 M3 归位清零；其余层依赖存量只降不增"
+    },
+    "write_boundary_violations": {
+      "owner": "架构平台组",
+      "expires_at": "2027-03-31",
+      "reason": "L1-L3 直写 L4 表存量，只降不增"
+    },
+    "dynamic_table_violations": {
+      "owner": "架构平台组",
+      "expires_at": "2027-03-31",
+      "reason": "L1 动态表名存量，只降不增；新增必须静态可解析"
+    },
+    "org_predicate_violations": {
+      "owner": "架构平台组",
+      "expires_at": "2027-03-31",
+      "reason": "L1-L4 裸 org_id IN 存量，只降不增"
+    },
+    "status_write_boundary": {
+      "owner": "架构平台组",
+      "expires_at": "2027-03-31",
+      "reason": "存量裸写 SET status（CAP-05 清单），只降不增"
+    }
+  },
   "updated_at": "auto",
   "note": "只降不升：测试在实测值更小时自动写回基线，绝不自动放宽。layers 段为层归属唯一声明；2026-12-02 已把 meta/services 全部模块登记完毕（未命中 module_patterns 即未归类，方向断言不覆盖）。2026-12-02 两个超标棘轮已修复：core_services_import_lines 279→255（reversal_primitives 移入 meta/services，core 侧引用改指新位置）；object_literals 全部回落基线（审批提交/撤回注册表移入 meta/services/approval_handlers，shipment/sales_order 改用 meta/services/business_object_names 常量）。Spec NFR-001 的 ≤105 为后续目标值。2026-12-02 单据号归一化下沉 meta/services/document_text_normalize（L0）；document_extraction 内 api_service / draft_service 归属 L4（承接采购发票草稿，依赖 L4 发票服务），其余抽取内核仍为 L0。"
 }

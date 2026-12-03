@@ -9,8 +9,12 @@
 依据 docs/specs/spec-platform-layering-execution-kernel-2026-12-01.md FR-001：
   4. L0–L5 六层依赖方向（上层可依赖下层，下层不得 import 上层）；
      L3→L4 仅允许唯一过账端口 inventory_posting_service；
-  5. L2–L4 业务服务不得手写 `org_id IN`（组织过滤统一由拦截器 +
-     BO `org_scope` 声明注入；权限/组织域内部实现不计入）。
+  5. L1–L4 业务服务不得手写 `org_id IN`（组织过滤统一由拦截器 +
+     BO `org_scope` 声明注入；组织/权限域内部实现按文件名白名单豁免）。
+
+spec-platform-l1-governance-2026-12-03 FR-002：组织谓词扫描从 L2–L4 扩到
+L1–L4，豁免从「整层 L1」收窄为文件名白名单。
+FR-010：基线元数据（owner/expires_at/reason）契约与到期告警。
 
 棘轮语义与 ArchUnit FreezingArchRule 一致：实测值小于基线时自动收缩，
 绝不自动放宽。基线文件：meta/tests/layering_baseline.json。
@@ -18,9 +22,12 @@
 import ast
 import json
 import re
+import warnings
 from pathlib import Path
 
 import pytest
+
+from meta.tests.shared.baseline_meta import expired_rules, validate_meta
 
 pytestmark = pytest.mark.unit
 
@@ -49,6 +56,19 @@ OBJECT_LITERALS = (
     'vendor_invoice', 'vendor_invoices',
     'customer_invoice', 'customer_invoices',
 )
+
+
+_AST_CACHE = {}
+
+
+def _parse(path):
+    """分层守卫多处扫描同一批文件，AST 结果按路径复用。"""
+    if path not in _AST_CACHE:
+        try:
+            _AST_CACHE[path] = ast.parse(path.read_text(encoding='utf-8'))
+        except SyntaxError:
+            _AST_CACHE[path] = None
+    return _AST_CACHE[path]
 
 
 def _load_baseline():
@@ -98,6 +118,17 @@ def _scan():
     return lines, present, {k: v for k, v in counters.items() if v}
 
 
+_CORE_SCAN_CACHE = None
+
+
+def _scan_cached():
+    """core 扫描结果与基线写回解耦，避免三个棘轮测试重复解析。"""
+    global _CORE_SCAN_CACHE
+    if _CORE_SCAN_CACHE is None:
+        _CORE_SCAN_CACHE = _scan()
+    return _CORE_SCAN_CACHE
+
+
 def _shrink(key, actual):
     """实测值更小时写回基线（只降不升）；只读环境忽略。"""
     baseline = _load_baseline()
@@ -113,7 +144,7 @@ def _shrink(key, actual):
 
 def test_core_services_imports_ratchet():
     baseline = _load_baseline()
-    actual, _, _ = _scan()
+    actual, _, _ = _scan_cached()
     limit = baseline['core_services_import_lines']
     assert actual <= limit, (
         'meta/core 新增了对 meta/services 的依赖：{0} > {1}。'
@@ -125,7 +156,7 @@ def test_core_services_imports_ratchet():
 
 def test_no_new_blacklisted_domain_service():
     baseline = _load_baseline()
-    _, present, _ = _scan()
+    _, present, _ = _scan_cached()
     frozen = set(baseline['present_blacklisted_modules'])
     added = present - frozen
     assert not added, (
@@ -135,7 +166,7 @@ def test_no_new_blacklisted_domain_service():
 
 def test_object_literals_ratchet():
     baseline = _load_baseline()
-    _, _, counters = _scan()
+    _, _, counters = _scan_cached()
     limit = baseline['object_literals']
     grown = {obj: (count, limit.get(obj, 0))
              for obj, count in counters.items()
@@ -228,9 +259,8 @@ def _scan_layer_edges(layers):
         src_layer = _match_layer(rel, layers)
         if not src_layer:
             continue
-        try:
-            tree = ast.parse(path.read_text(encoding='utf-8'))
-        except SyntaxError:
+        tree = _parse(path)
+        if tree is None:
             continue
         pkg = module.rsplit('.', 1)[0]
         for target in _import_targets(tree, pkg):
@@ -301,21 +331,35 @@ def test_pricing_capability_split():
 # ---------------------------------------------------------------------------
 ORG_PREDICATE_RE = re.compile(r'\borg_id\s+IN\b', re.IGNORECASE)
 
+#: 组织/权限域内部实现：允许直接写 `org_id IN`（其余模块必须走拦截器）。
+ORG_PREDICATE_EXEMPT_FILES = frozenset({
+    'org_service.py',
+    'org_scope_service.py',
+    'org_admin_scope_service.py',
+    'org_context_resolver.py',
+    'party_scope_service.py',
+    'org_party_mirror_service.py',
+})
+
+#: 组织谓词扫描层（FR-002：L1–L4）。
+ORG_PREDICATE_SCAN_LAYERS = ('L1', 'L2', 'L3', 'L4')
+
 
 def _scan_business_org_predicates(layers):
-    """统计 L2–L4 服务中的裸 `org_id IN`（文件 -> 次数）。"""
+    """统计 L1–L4 服务中的裸 `org_id IN`（文件 -> 次数，白名单除外）。"""
     counts = {}
     for path in SERVICES_DIR.rglob('*.py'):
         if '__pycache__' in path.parts:
             continue
+        if path.name in ORG_PREDICATE_EXEMPT_FILES:
+            continue
         module = _module_name(path)
         rel = (module[len('meta.services.'):]
                if module.startswith('meta.services.') else module)
-        if _match_layer(rel, layers) not in ('L2', 'L3', 'L4'):
+        if _match_layer(rel, layers) not in ORG_PREDICATE_SCAN_LAYERS:
             continue
-        try:
-            tree = ast.parse(path.read_text(encoding='utf-8'))
-        except SyntaxError:
+        tree = _parse(path)
+        if tree is None:
             continue
         hits = 0
         for node in ast.walk(tree):
@@ -327,14 +371,52 @@ def _scan_business_org_predicates(layers):
 
 
 def test_business_layers_no_bare_org_predicate():
-    layers = _load_baseline()['layers']
-    actual = _scan_business_org_predicates(layers)
-    assert not actual, (
-        'L2–L4 业务服务不得手写组织谓词，请改用 '
-        'OrgScopeService.build_read_conditions()：{0}'.format(actual))
+    baseline = _load_baseline()
+    actual = _scan_business_org_predicates(baseline['layers'])
+    limit = baseline.get('org_predicate_violations', {})
+    grown = {name: (count, limit.get(name, 0))
+             for name, count in actual.items()
+             if count > limit.get(name, 0)}
+    assert not grown, (
+        'L1–L4 业务服务不得手写组织谓词，请改用 '
+        'OrgScopeService.build_read_conditions()（文件: 实测 > 基线）：{0}'
+        .format(grown))
+    if actual != limit:
+        _shrink('org_predicate_violations', actual)
 
 
 def test_org_predicate_pattern_self_test():
     assert ORG_PREDICATE_RE.search('WHERE org_id IN (?, ?)')
     assert ORG_PREDICATE_RE.search('WHERE org_id\n  IN (?)')
     assert not ORG_PREDICATE_RE.search('WHERE org_ids IN (?)')
+
+
+# ---------------------------------------------------------------------------
+# FR-010 基线元数据契约（owner / expires_at / reason）
+# ---------------------------------------------------------------------------
+BASELINE_RULE_IDS = (
+    'core_services_import_lines',
+    'present_blacklisted_modules',
+    'object_literals',
+    'layer_violations',
+    'write_boundary_violations',
+    'dynamic_table_violations',
+    'org_predicate_violations',
+)
+
+
+def test_baseline_metadata_contract():
+    baseline = _load_baseline()
+    errors = validate_meta(baseline, BASELINE_RULE_IDS)
+    assert not errors, (
+        '基线元数据缺失或非法（必须含 owner/expires_at/reason）：{0}'
+        .format(errors))
+
+
+def test_baseline_expiry_warns_only():
+    baseline = _load_baseline()
+    expired = expired_rules(baseline, BASELINE_RULE_IDS)
+    if expired:
+        message = 'BASELINE_EXPIRED: {0}'.format('; '.join(expired))
+        warnings.warn(message, UserWarning)
+        print(message)
