@@ -58,6 +58,16 @@ repos:
         files: ^meta/schemas/.*\.(yaml|yml|sql)$
         stages: [pre-commit]
 
+      # 5b. 租户表注册表漂移检查（与 CI schema-check 同款）
+      #     漏跑 gen_tenant_tables.py 会让 is_tenant_scoped 反向默认失效（表被当共享表）
+      - id: tenant-tables-drift
+        name: Tenant table registry drift
+        entry: python tools/gen_tenant_tables.py --check
+        language: system
+        pass_filenames: false
+        files: ^(meta/schemas/.*\.ya?ml|tools/gen_tenant_tables\.py|meta/core/tenant_tables_generated\.py)$
+        stages: [pre-commit]
+
       # 6. 规范文件 Emoji 检查
       - id: scan-rules-emoji
         name: Scan Rules Emoji
