@@ -1190,6 +1190,11 @@ def create_app(db_path=None):
     # [返利域 W4 2026-12-02] 返利三张报表只读（同址补齐）。
     from meta.api.rebate_api import rebate_bp
     app.register_blueprint(rebate_bp)
+    # [电子签署 S3 2026-12-03] 签署请求编排 + 外部签署页（hosted/embedded）+ 服务商回调。
+    #   app_builder 已登记，生产入口（waitress → create_app）必须同址补齐；
+    #   缺登记时 /api/v1/signature_requests 与 /api/v1/signature/sign/<token> 不可达。
+    from meta.api.signature_api import signature_bp
+    app.register_blueprint(signature_bp)
     # [规则收敛 v1.6 2026-11-07] 规则中心目录 + 单据规则推导（只读）。
     #   app_builder 已登记，生产入口（waitress → create_app）必须同址补齐。
     from meta.api.rule_center_api import rule_center_bp, rule_trace_bp
@@ -1349,6 +1354,13 @@ def create_app(db_path=None):
         # [文档抽取 M5 2026-12-02] 抽取是独立 Blueprint（多态旁挂对象，非 BO CRUD），
         # 缺白名单会被本中间件误判为 410（实测 GET /api/v1/extractions/metrics → 410）。
         'extractions',       # /api/v1/extractions/<id>、/extractions/metrics 等
+        # [电子签署 S3 2026-12-03] 签署域是独立 Blueprint（请求编排 / 外部签署页 /
+        # 服务商回调），非 BO CRUD；缺白名单会被本中间件误判为 410。
+        'signature',            # /api/v1/signature/(scenes|providers|sign/<token>)
+        'signature_requests',   # /api/v1/signature_requests/*
+        'signature_documents',  # /api/v1/signature_documents/<id>/content
+        'signature_evidence',   # /api/v1/signature_evidence/<id>/download
+        'signature_callbacks',  # /api/v1/signature_callbacks/<provider_code>
     }
 
     # v1.4 P8 Sunset (2026-06-05): 应当 sunset 到 v2 的主表 CRUD 资源

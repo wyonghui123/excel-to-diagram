@@ -807,12 +807,16 @@ def get_sign_task(ds, token: str) -> Dict[str, Any]:
                           (participant or {}).get('display_name'),
                           datetime.now().strftime('%Y-%m-%d')) if part)
 
+    # 延迟导入：ui 模块依赖本模块，模块级导入会形成循环。
+    from meta.services.signature.ui import sign_actions
+
     return {
         'request': {k: request_row.get(k) for k in (
             'id', 'request_no', 'subject', 'scene', 'status',
             'expires_at', 'business_object_type')},
         'task': {k: task.get(k) for k in (
             'id', 'action', 'status', 'token_expires_at')},
+        'actions': sign_actions(task),
         'document': {k: document.get(k) for k in (
             'id', 'file_name', 'mime_type', 'version_no', 'sha256_before')}
         if document else None,

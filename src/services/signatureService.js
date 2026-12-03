@@ -60,3 +60,19 @@ export function downloadSignatureDocument(documentId) {
 export function downloadSignatureEvidence(bundleId) {
   return apiV1.download(`/signature_evidence/${bundleId}/download`)
 }
+
+/**
+ * 外部签署页上下文（免登录，token 即凭证）。
+ * 返回 { request, task, document, participant, actions, mode, sign_url,
+ *        brand, watermark_text, document_preview_url }
+ *  - actions 由后端 sign_actions 下发（含文案 / 是否二次确认 / 样式）
+ *  - mode=hosted 时 sign_url 非空，前端直接跳厂商托管页
+ */
+export function getSignContext(token) {
+  return apiV1.get(`/signature/sign/${encodeURIComponent(token)}`)
+}
+
+/** 外部签署动作：payload = { action: 'sign'|'approve'|'decline', reason? } */
+export function submitSignAction(token, payload) {
+  return apiV1.post(`/signature/sign/${encodeURIComponent(token)}`, payload)
+}

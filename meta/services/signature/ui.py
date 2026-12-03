@@ -29,6 +29,27 @@ ACTION_META: Dict[str, Dict[str, Any]] = {
 }
 
 
+#: 签署页（token 免登录）动作展示元数据。与请求级 ``ACTION_META`` 同源同风格，
+#: 供 GET /api/v1/signature/sign/<token> 直接下发，前端不复制动作文案 / 条件。
+SIGN_ACTION_META: Dict[str, Dict[str, Any]] = {
+    'sign': {'label': '签署', 'confirm': True, 'style': 'primary'},
+    'approve': {'label': '同意', 'confirm': True, 'style': 'primary'},
+    'decline': {'label': '拒签', 'confirm': False, 'style': 'danger'},
+}
+
+
+def sign_actions(task: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """签署页可用动作：任务未终结 = 主动作（sign/approve）+ 拒签。"""
+    if not task or task.get('status') in C.TASK_TERMINAL:
+        return []
+    actions: List[Dict[str, Any]] = []
+    primary = task.get('action')
+    if primary in ('sign', 'approve'):
+        actions.append({'id': primary, **SIGN_ACTION_META[primary]})
+    actions.append({'id': 'decline', **SIGN_ACTION_META['decline']})
+    return actions
+
+
 def _action(name: str, **extra) -> Dict[str, Any]:
     meta = dict(ACTION_META[name])
     meta.update(extra)

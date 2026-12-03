@@ -83,6 +83,13 @@ router.onError((error, to) => {
 })
 
 router.beforeEach(async (to, from, next) => {
+  // [电子签署 S3 2026-12-03] 公开独立页（外部签署 /sign/:token）：
+  //   免登录、无导航壳，跳过动态路由注册 / 登录校验 / 标签页登记。
+  if (to.meta.public && to.meta.layout === 'blank') {
+    document.title = to.meta.title || document.title
+    return next()
+  }
+
   // [FIX 2026-09-06] 硬刷新动态路由页空白修复:
   //   app.use(router) 的 install 期导航发生在动态路由注册之前, 刷新 /permission-set-management
   //   等动态页时 to.matched=[] 的导航已就位; 此处注册完路由后必须重试一次导航,

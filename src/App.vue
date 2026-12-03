@@ -11,6 +11,10 @@
         <template v-if="hasHelpQuery">
           <PublicHelpDrawer />
         </template>
+        <!-- [电子签署 S3] 公开独立页（外部签署 /sign/:token）：免登录、无导航壳 -->
+        <ErrorBoundary v-else-if="isBlankLayout">
+          <router-view />
+        </ErrorBoundary>
         <template v-else>
           <LoginPage v-if="authEnabled && !authStore.isLoggedIn" />
           <ChangePasswordDialog
@@ -40,7 +44,8 @@
 
 <script setup>
 // [FR-014] Options API → <script setup>
-import { inject, ref, onMounted } from 'vue'
+import { inject, ref, onMounted, computed } from 'vue'
+import { useRoute } from 'vue-router'
 import LoginPage from './components/LoginPage.vue'
 import ChangePasswordDialog from './components/ChangePasswordDialog.vue'
 import NotificationContainer from './components/NotificationContainer.vue'
@@ -53,6 +58,10 @@ import { useMessage } from './composables/useMessage'
 
 const authStore = useAuthStore()
 const message = useMessage()
+const route = useRoute()
+
+// [电子签署 S3] 空白布局：公开独立页（如外部签署页）不渲染 LoginPage / 侧边栏。
+const isBlankLayout = computed(() => route.meta && route.meta.layout === 'blank')
 
 // [FIX P3 2026-06-30] 是否在公开帮助中心模式
 //   sessionReady 之后才能确定（不能创建在 setup 阶段, sessionReady 还是 false）
