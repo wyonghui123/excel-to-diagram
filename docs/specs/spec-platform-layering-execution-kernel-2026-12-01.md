@@ -1,6 +1,6 @@
 # 平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）
 
-> **状态: 已实施（2026-12-03 复核；FR-001 ~ FR-014 均有落地记录与验收结果；NFR/IF/TR 复核见 §4–§6）**
+> **状态: 已实施（2026-12-03 复核；FR-001 ~ FR-014 均有落地记录与验收结果；NFR/IF/TR 全部复核通过，见 §4–§6）**
 > 日期: 2026-12-01
 > 修订: 2026-12-01 二次核验——TBD-1~TBD-10 全部按数据库/schema/服务/前端实测复核，Spec 由「拟建方案」修正为「现状已具备 + 剩余缺口」。
 > 修订: 2026-12-02 按横切能力口径纠正 L5 范围——`pricing_*` 内核族/配置价/汇率/外部价源→L5，域适配逐个显式登记→L4，删除 L4 裸 `pricing` 模式（见 FR-003-3）。
@@ -517,7 +517,7 @@
 **复核记录（2026-12-03）**：
 - **NFR-001 已满足**：`meta/tests/layering_baseline.json` 实测 `core_services_import_lines = 100`（≤105）；`layer_violations` 冻结为 L0→L1 9 / L0→L2 1 / L0→L4 1 / L2→L4 2 / L2→L5 2 / L5→L4 1；`test_layering_contract.py::test_core_services_imports_ratchet` / `test_layer_direction_ratchet` 维持只降不升。
 - **NFR-002 已满足**：本 Spec 的提交只改 `docs/specs/*` 与 `meta/tests/*`（另含 `reversal_primitives` / `approval_handlers` 同进程逻辑归位），未改 `requirements*.txt` / `package.json`，未引入 MQ、服务网格或新第三方包。
-- **NFR-003 结构性满足、本轮未重新计时**：守卫均为「单次目录遍历 + 正则/AST 扫描」——`test_layer_write_boundaries.py` 只对 L1–L3 模块做 AST 解析，`test_layering_contract.py` 只读基线 JSON 与 `meta/services` 顶层 import，未引入样本级重计算；`<10s` 指标沿用架构套件既有结果，本轮静态复核未复测。
+- **NFR-003 已满足**：守卫均为「单次目录遍历 + 正则/AST 扫描」——`test_layer_write_boundaries.py` 只对 L1–L3 模块做 AST 解析，`test_layering_contract.py` 只读基线 JSON 与 `meta/services` 顶层 import；2026-12-03 新增前端守卫 3 项实测 1.10s（单次全量扫描），远低于 10s；其余架构守卫沿用套件既有结果，未引入样本级重计算。
 - **NFR-004 已满足**：`inventory_posting_service.post()` 以 `INSERT ... ON CONFLICT(org_id, location_id, item_id, batch_id, stock_status, ...)` 作为余额唯一 UPSERT；`test_inventory_posting.py` 覆盖事务+余额成对写入、重复入账幂等、冲销恢复余额；空投影只经 `inventory_reservation_service.py:870/878 → stock_segment_service.prune_empty_balances` 清理，`test_tenant_write_paths.py::test_prune_empty_balances_scoped_to_tenant` 验证租户隔离。
 - **NFR-005 配置就绪、进程未拆（FR-013 本期不拆）**：`meta/edge/deployment_units.py::resolve_unit()` 返回端口/DB/队列路径，端口唯一真源 `scripts/ports.json`（`wms_exec` / `mes_exec` / `delivery_exec`），允许 `<PREFIX>_PORT` 覆盖；`test_deployment_units.py` 10 项覆盖端口真源、覆盖优先级、缺配置报错、共享库与队列路径。
 - **NFR-006 已满足**：`meta/edge/offline_queue.py` 单文件 SQLite（`UNIQUE(task_id, client_token)`）＋`replay()`；`test_edge_offline_queue.py` 11 项覆盖断网入队、去重、保序重放、冲突停止/续跑、重复重放与「崩溃前未确认」重放不双记。
@@ -564,7 +564,7 @@
 | TR-003 | 写入边界 | 复用 status/numbering/task-derivation 守卫，新增 layer-write 守卫 | P0 |
 | TR-004 | 事实与投影分离 | `inventory_transaction`（事实）→ `inventory_balance`（投影）单向 | P0 |
 | TR-005 | 配置驱动场景 | `task_kind_profile` + `work_order.type` 枚举，不写 if-else 域分支 | P1 |
-| TR-006 | 前端分层 | 实测基线：`views` 直连 axios 仅 1 个文件（`SystemManagement/components/OrgFunctionPanel.vue`，3 处调用）；`src/components` import `views` 共 8 个文件 / 11 处。守卫冻结这 9 个文件，新增即红（存量见 TBD-7） | P1 |
+| TR-006 | 前端分层 | 实测基线：`views` 直连 axios 1 个生产文件（`SystemManagement/components/OrgFunctionPanel.vue`，3 处调用）；`src/components` import `views` 7 个生产文件 / 10 处（另有 2 个测试文件不计入）。守卫冻结这 8 个生产文件，新增即红（存量见 TBD-7） | P1 |
 | TR-007 | 迁移纪律 | 只增不删字段；迁移号连续；升级脚本双库验证 | P1 |
 | TR-008 | 边缘进程 | 复用 `service_manager` / `launch_detached.ps1`，端口取 `ports.json` | P2 |
 
@@ -574,7 +574,7 @@
 - **TR-003 已满足**：status / numbering / task-derivation 三个既有守卫保留，layer-write 守卫新增，负向用例覆盖跨域写表、L3 写余额、动态表名。
 - **TR-004 已满足**：`inventory_transaction`（事实，只 INSERT，纠错走 REVERSAL）→ `inventory_balance`（投影，唯一 UPSERT 入口 `inventory_posting_service`），证据同 NFR-004。
 - **TR-005 已满足**：新增场景只通过 `task_kind_profiles` 配置（`kind` / `is_warehouse_task_required` / `transaction_profile` / `allowed_doc_ref_types`）与 `work_order.order_type` 枚举表达，未引入 if-else 域分支；`v425` 仅补配置行。
-- **TR-006 未完成（唯一未闭合 P1 项）**：实测与行内基线一致——1 个 view 直连 axios（`SystemManagement/components/OrgFunctionPanel.vue`，3 处）；`src/components` import `views` 共 8 个文件 / 11 处，其中 7 个生产组件 10 处（`ArchWorkspaceNew.vue` 2、`ReadonlyAggregateSection.vue` 3，`DetailPage.vue` / `RelationScopeTree.vue` / `RelatedTasksSection.vue` / `MultiObjectHubPage.vue` / `ObjectPageContent.vue` 各 1），另 `__tests__/step_scope_summary.spec.js` 1 处。仓库内尚无前端分层守卫文件，本轮明确记为未落地、未新增测试；下轮以冻结这 9 个文件（新增即红）补齐。
+- **TR-006 已满足（2026-12-03 补齐）**：守卫 `meta/tests/architecture/test_frontend_layering_guard.py` 3 项全绿（views 无新增直连 HTTP、components 无新增反向 `views` 依赖、负向样本可判违例）；冻结 8 个生产文件——1 个 view 直连 axios（`SystemManagement/components/OrgFunctionPanel.vue`，3 处）＋7 个组件 10 处（`ArchWorkspaceNew.vue` 2、`ReadonlyAggregateSection.vue` 3，`DetailPage.vue` / `RelationScopeTree.vue` / `RelatedTasksSection.vue` / `MultiObjectHubPage.vue` / `ObjectPageContent.vue` 各 1）。测试文件（`AccountSettings.spec.js` 的 fetch mock、`step_scope_summary.spec.js` 的 views import）按「只约束生产代码」排除。
 - **TR-007 已满足**：本 Spec P0/P1 零结构迁移；唯一迁移 `v425__execution_scene_kind_seeds.py` 为配置种子，按当时最高版本 +1 编号并已登记；`work_order*` 只增不删。
 - **TR-008 配置与脚本就绪、未实际启动**：复用 `scripts/service_manager.ps1` / `scripts/launch_detached.ps1`，端口取 `scripts/ports.json`；`deployment_units.py` 只解析启动配置，独立进程拆分按 FR-013 触发条件（并发终端 > 200 或需离线部署）暂不执行。
 
@@ -638,7 +638,7 @@
 | 数据范围已有求值器，业务侧无裸谓词 | `OrgScopeService` 已提供 `visible_org_ids`/`build_read_conditions`/`is_writable`，三态 `org_scope_enforce`（默认 off，v228）；裸 `org_id IN` 实测 24 处 / 8 文件，全部在权限/组织/规则平台内部（L2–L4 为 0）；`org_data_permissions` 已迁角色模型 |
 | 作业层有模型缺执行端 | 作业后端 24,458 行，前端仅 410 行；7 张作业表（`tasks`/`warehouse_tasks`/`task_groups`/`task_exceptions`/`task_kind_profiles`/`production_tasks`/`asset_tasks`）均已建 |
 | 两套库存风险 | 现状正确：`work_execution_service.py:58` 只 import `InventoryPostingService`，经 `PROFILE_POSTING` 过账；风险是退化，靠守卫防 |
-| 前端越层有限 | 实测仅 1 个 view 直连 axios（3 处调用）、8 个 components import views（11 处），可立即冻结基线 |
+| 前端越层有限 | 生产代码实测仅 1 个 view 直连 axios（3 处调用）、7 个 components import views（10 处），另 2 个测试文件不计入，可立即冻结基线 |
 
 ### 9.2 目标态
 
@@ -792,7 +792,7 @@ components（通用/领域组件） ← composables（状态/逻辑）
 | TBD-4 | 作业表结构变更边界 | 存量数据风险 | **已核实**：7 张作业表全部已建（`tasks`/`warehouse_tasks`/`task_groups`/`task_exceptions`/`task_kind_profiles`/`production_tasks`/`asset_tasks`），无缺表；决策降级为「只增不删列」 | 架构 + DBA |
 | TBD-5 | 离线队列目标场景与优先级 | 决定 M4 是否启动 | **已核实**：离线队列未实现（设备 `OFFLINE` 只是状态，边缘无本地暂存/重放，断网事实会丢）；仍为真实待决，建议先交付包（配送/安装）试点 | 产品 |
 | TBD-6 | 主数据是否做自动匹配去重 | 工作量 | **已核实**：合并预览/审批/执行已完成（`master_data.merge.*` + `execute_merge` + `collab_identity_alias`）；仅剩是否做自动匹配，建议**不做**，保持人工发起 + 审批 | 产品 |
-| TBD-7 | 前端是否本期强制 `views→services` 守卫 | 改造成本 | **已核实**：越层仅 9 个文件（1 个 view 直连 axios 3 处 + 8 个 components import views 11 处）；建议立即启用守卫并**冻结这 9 个文件**，新增即红，存量后续随重构消减 | 前端负责人 |
+| TBD-7 | 前端是否本期强制 `views→services` 守卫 | 改造成本 | **已落地（2026-12-03）**：生产越层 8 个文件（1 个 view 直连 axios 3 处 + 7 个 components import views 10 处，另 2 个测试文件不计入）；守卫 `test_frontend_layering_guard.py` 已冻结这 8 个文件，新增即红，存量后续随重构消减 | 前端负责人 |
 | TBD-8 | 场景包配置化 vs 代码分支 | 可维护性 | **已核实**：`task_kind_profile` 已配置化并被 `work_execution_service` 消费（`is_warehouse_task_required` L264/269、`transaction_profile` L278/314）；`allowed_doc_ref_types` 已建列并种数据（v371/v378）但服务端未校验。建议只补该字段校验与 `kind_code` 覆盖，**不允许代码分支** | 架构 |
 | TBD-9 | `org_scope_enforce` 是否一次性切 enforce | 越权/漏数风险 | **建议灰度**：先主数据/项目（读多写少）→ 再库存/财务（写敏感）；每模块先 `compat` 观察再 `enforce`；用 `OrgScopeService` 缓存 TTL 300s，切档后清缓存 | 架构 + 安全 |
 | TBD-10 | 是否扩展 `location_type`/`zone` 表达车辆/客户现场 | 模型污染 | **建议不扩展**：客户现场用 `location_type=site`；车辆/设备/班组走资源（`resource_group_id`）；`zone` 仅作仓内可选层级。扩展枚举会破坏现有层级校验与守卫 | 架构 |

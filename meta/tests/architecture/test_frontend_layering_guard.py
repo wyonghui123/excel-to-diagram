@@ -1,0 +1,100 @@
+# -*- coding: utf-8 -*-
+"""前端分层守卫（spec-platform-layering-execution-kernel-2026-12-01 TR-006）。
+
+规则（只约束生产代码，测试文件不计入冻结）：
+  1. `src/views/**` 不得新增 axios / fetch 直连，HTTP 调用应落在 services 层；
+  2. `src/components/**` 不得新增对 `views/` 的 import，组件只依赖 components /
+     composables / services，反向依赖视图视为分层违规。
+
+存量冻结为下列文件集合，只减不增；新增违规即红（TBD-7）。
+"""
+import re
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+VIEWS_DIR = REPO_ROOT / 'src' / 'views'
+COMPONENTS_DIR = REPO_ROOT / 'src' / 'components'
+
+SOURCE_SUFFIXES = frozenset({'.vue', '.js', '.ts'})
+TEST_MARKERS = ('__tests__', '.spec.', '.test.')
+
+#: 生产 view 直连 HTTP 的存量（仅 OrgFunctionPanel.vue，3 处 axios 调用）。
+FROZEN_VIEW_HTTP_FILES = frozenset({
+    'src/views/SystemManagement/components/OrgFunctionPanel.vue',
+})
+
+#: 生产 components 反向 import views 的存量（7 个文件 / 10 处）。
+FROZEN_COMPONENT_VIEW_FILES = frozenset({
+    'src/components/ArchWorkspaceNew.vue',
+    'src/components/common/DetailPage/DetailPage.vue',
+    'src/components/common/MultiObjectHubPage/MultiObjectHubPage.vue',
+    'src/components/common/ObjectPage/ObjectPageContent.vue',
+    'src/components/common/ObjectPage/RelatedTasksSection.vue',
+    'src/components/common/ReadonlyAggregateSection/ReadonlyAggregateSection.vue',
+    'src/components/common/RelationScopeTree/RelationScopeTree.vue',
+})
+
+VIEW_HTTP_RE = re.compile(
+    r"from\s+['\"]axios['\"]|require\(\s*['\"]axios['\"]\s*\)|\bfetch\s*\(",
+)
+COMPONENT_VIEW_IMPORT_RE = re.compile(
+    r"(?:from|import\()\s*['\"][^'\"]*views/",
+)
+
+
+def _is_test_file(path):
+    rel = path.as_posix()
+    return any(marker in rel for marker in TEST_MARKERS)
+
+
+def _scan(root, pattern, base=None):
+    """返回 root 下命中 pattern 的非测试源文件（相对 base 的 POSIX 路径）。"""
+    base = base or REPO_ROOT
+    found = set()
+    if not root.is_dir():
+        return found
+    for path in root.rglob('*'):
+        if not path.is_file() or path.suffix not in SOURCE_SUFFIXES:
+            continue
+        if _is_test_file(path):
+            continue
+        try:
+            text = path.read_text(encoding='utf-8')
+        except (OSError, UnicodeDecodeError):
+            continue
+        if pattern.search(text):
+            found.add(path.relative_to(base).as_posix())
+    return found
+
+
+def test_views_no_new_direct_http():
+    actual = _scan(VIEWS_DIR, VIEW_HTTP_RE)
+    added = sorted(actual - FROZEN_VIEW_HTTP_FILES)
+    assert not added, 'views 新增直连 HTTP（应下沉 services）：%s' % added
+
+
+def test_components_no_new_view_imports():
+    actual = _scan(COMPONENTS_DIR, COMPONENT_VIEW_IMPORT_RE)
+    added = sorted(actual - FROZEN_COMPONENT_VIEW_FILES)
+    assert not added, 'components 新增对 views 的反向依赖：%s' % added
+
+
+def test_guard_detects_violation(tmp_path):
+    view = tmp_path / 'views' / 'BadView.vue'
+    view.parent.mkdir()
+    view.write_text(
+        "<script setup>\nimport axios from 'axios'\naxios.get('/api/x')\n</script>\n",
+        encoding='utf-8')
+    comp = tmp_path / 'components' / 'BadComponent.vue'
+    comp.parent.mkdir()
+    comp.write_text(
+        "<script setup>\nimport Panel from '@/views/Foo.vue'\n</script>\n",
+        encoding='utf-8')
+
+    assert _scan(tmp_path / 'views', VIEW_HTTP_RE, base=tmp_path) == {'views/BadView.vue'}
+    assert _scan(tmp_path / 'components', COMPONENT_VIEW_IMPORT_RE,
+                 base=tmp_path) == {'components/BadComponent.vue'}
