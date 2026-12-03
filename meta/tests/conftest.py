@@ -36,6 +36,11 @@ apply_early_flags()
 # 需要临时放宽时显式设置 METADATA_CONTRACT=warn。
 os.environ.setdefault('METADATA_CONTRACT', 'enforce')
 
+# [跨层收敛 P6 2026-12-03] 单元测试不经过 create_app，需显式装配跨层 hook；
+# 否则 core 编排端口（posting.ledger / reversal.primitives / sourcing.service …）
+# 未注册会抛 HookNotRegistered。生产由 meta.server 导入同一组合根完成。
+import meta.api.wiring  # noqa: E402,F401
+
 # [NEW 2026-10-29] 排除脚本型伪测试:
 # test_export_e2e.py 模块顶层即连 http://localhost:3011 做 dev-login, 服务未起时
 # 在 import 阶段抛 ConnectionRefusedError, 导致整个 pytest 收集期 exit 2,

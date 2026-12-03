@@ -17,9 +17,14 @@ import logging
 import re
 from typing import Any, Dict, Iterable, List, Tuple
 
-from meta.services.reversal_primitives import DOC_CREATORS, PRIMITIVES
+from meta.core.hook_registry import get_hook
 
 logger = logging.getLogger(__name__)
+
+
+def _reversal_primitives() -> Any:
+    """延迟解析原语注册表（跨层端口，由组合根装配）。"""
+    return get_hook('reversal.primitives')
 
 # 占位符：{id} / {posting.event_key} / {inventory.txn_ids}
 _PLACEHOLDER_RE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)\}")
@@ -180,7 +185,7 @@ def validate_object(obj: Any) -> None:
 
         # V3：原语必须在注册表内
         primitive = str(_get(face, "primitive", "") or "")
-        if primitive not in PRIMITIVES:
+        if primitive not in _reversal_primitives().PRIMITIVES:
             raise DocEffectDeclarationError(
                 "DECL_UNKNOWN_PRIMITIVE",
                 "face %s 引用未注册原语: %s" % (face_id, primitive), schema_id)
@@ -196,7 +201,7 @@ def validate_object(obj: Any) -> None:
     create_spec = reversal.get("create_document") or {}
     if create_spec:
         creator_id = str(create_spec.get("primitive") or "")
-        if creator_id not in DOC_CREATORS:
+        if creator_id not in _reversal_primitives().DOC_CREATORS:
             raise DocEffectDeclarationError(
                 "DECL_UNKNOWN_PRIMITIVE",
                 "create_document 引用未注册创建器: {0}".format(creator_id),

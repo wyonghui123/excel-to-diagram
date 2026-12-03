@@ -43,6 +43,19 @@ def register_work_asset_ports() -> None:
     register_hook('asset.lifecycle', AssetLifecycleService, replace=True)
 
 
+def register_orchestration_ports() -> None:
+    """L0 → 领域编排端口（P6）：core 编排只经 hook 延迟解析域实现。"""
+    from meta.services import reversal_primitives, sourcing_service
+    from meta.services.inventory_posting_service import InventoryPostingService
+    from meta.services.vendor_invoice_match_service import VendorInvoiceMatchService
+
+    register_hook('sourcing.service', sourcing_service, replace=True)
+    register_hook('vendor_invoice.consumed_qty', VendorInvoiceMatchService,
+                  replace=True)
+    register_hook('reversal.primitives', reversal_primitives, replace=True)
+    register_hook('posting.ledger', InventoryPostingService, replace=True)
+
+
 def register_event_subscriptions() -> None:
     """L3 事件处理器订阅（P3）：由组合根注册，L3 不 import L4 注册表。"""
     from meta.services import asset_card_handlers
@@ -250,3 +263,4 @@ def register_domain_interceptors(bo_framework=None) -> None:
 register_inventory_ports()
 register_work_asset_ports()
 register_event_subscriptions()
+register_orchestration_ports()

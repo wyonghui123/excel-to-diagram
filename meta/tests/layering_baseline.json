@@ -1,13 +1,6 @@
 {
   "core_services_import_lines": 166,
-  "present_blacklisted_modules": [
-    "customer_invoice_service",
-    "inventory_posting_service",
-    "receipt_service",
-    "shipment_service",
-    "transfer_order_service",
-    "vendor_invoice_match_service"
-  ],
+  "present_blacklisted_modules": [],
   "object_literals": {
     "sales_order": 2,
     "sales_orders": 2,
@@ -168,7 +161,9 @@
           "^revision_guard$",
           "^fulfillment_routing_service$",
           "^fulfillment_templates$",
-          "^commitment_policies$"
+          "^commitment_policies$",
+          "^sales_config_guard_service$",
+          "^sales_config_guard_interceptor$"
         ],
         "may_import": [
           "L0",
@@ -276,7 +271,7 @@
           "transport_*"
         ],
         "module_patterns": [
-          "^sales_",
+          "^sales_(?!config_guard_service$|config_guard_interceptor$)",
           "^purchase_",
           "^supplier_",
           "^document_extraction\\.(api_service|draft_service)$",
@@ -336,7 +331,8 @@
           "^external_rate_source",
           "^quality_",
           "^payment_term_",
-          "^grir_accrual_service$"
+          "^grir_accrual_service$",
+          "^grir_accrual_actions$"
         ],
         "may_import": [
           "L0",

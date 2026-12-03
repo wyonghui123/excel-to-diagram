@@ -27,11 +27,6 @@ from meta.core.doc_effect_validator import (
     validate_object,
 )
 from meta.core.doc_flow_reversal import counter_edge, red_ink_edge, reverse_edge
-from meta.services.reversal_primitives import (
-    ReversalContext,
-    get_doc_creator,
-    get_primitive,
-)
 from meta.core.reversal_profiles import (
     MODE_COUNTER,
     MODE_RED_INK,
@@ -41,6 +36,13 @@ from meta.core.reversal_profiles import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _primitives() -> Any:
+    """延迟解析逆向原语注册表（跨层端口，由组合根装配）。"""
+    from meta.core.hook_registry import get_hook
+    return get_hook('reversal.primitives')
+
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _PLACEHOLDER_RE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)\}")
@@ -490,7 +492,8 @@ def execute(ds, *, schema_id: str, doc_id: Any, reason: str = "",
 
     now = datetime.now().isoformat(timespec="seconds")
     reason_text = reason or ""
-    ctx = ReversalContext(ds=ds, schema_id=schema_id, doc_id=doc_id,
+    ctx = _primitives().ReversalContext(
+        ds=ds, schema_id=schema_id, doc_id=doc_id,
                           ref=ref_value, now=now, reason=reason_text,
                           row=dict(row), user_info=user_info,
                           params=dict(params or {}))
@@ -533,7 +536,7 @@ def execute(ds, *, schema_id: str, doc_id: Any, reason: str = "",
         # 3.1 红字单（可选声明）：先建单，写面才能引用 {reversal.doc.*}
         if create_spec:
             creator_id = str(_get(create_spec, "primitive") or "")
-            creator = get_doc_creator(creator_id)
+            creator = _primitives().get_doc_creator(creator_id)
             if creator is None:
                 raise ReversalError(
                     "REVERSAL_PRIMITIVE_UNKNOWN",
@@ -566,7 +569,7 @@ def execute(ds, *, schema_id: str, doc_id: Any, reason: str = "",
             if not _enabled(face, env):
                 continue
             primitive_id = str(_get(face, "primitive") or "")
-            primitive = get_primitive(primitive_id)
+            primitive = _primitives().get_primitive(primitive_id)
             if primitive is None:
                 raise ReversalError(
                     "REVERSAL_PRIMITIVE_UNKNOWN",
@@ -598,7 +601,7 @@ def execute(ds, *, schema_id: str, doc_id: Any, reason: str = "",
         for projection in projections:
             projection_id = str(_get(projection, "id") or "")
             primitive_id = str(_get(projection, "primitive") or "")
-            primitive = get_primitive(primitive_id)
+            primitive = _primitives().get_primitive(primitive_id)
             if primitive is None:
                 raise ReversalError(
                     "REVERSAL_PRIMITIVE_UNKNOWN",

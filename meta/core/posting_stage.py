@@ -141,9 +141,9 @@ def post_stage(ds, *, doc_type: str, doc_id: Any, stage: str, entries,
     payload.setdefault('source_doc_id', doc_id)
     payload['source_event_key'] = event_key
 
-    from meta.services.inventory_posting_service import InventoryPostingService
+    from meta.core.hook_registry import get_hook
 
-    posted = InventoryPostingService(ds).post(entries, payload)
+    posted = get_hook('posting.ledger')(ds).post(entries, payload)
     txns = _txn_map(ds, event_key, line_key)
     if edge_rule:
         _attach_edges(ds, platform_ds, edge_rule, entries, txns, line_key,

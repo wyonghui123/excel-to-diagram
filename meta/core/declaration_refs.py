@@ -86,8 +86,9 @@ def _validate_guard_list(raw: Any, known: frozenset, source: str, path: str,
 
 def _primitive_names() -> frozenset:
     try:
-        from meta.services.reversal_primitives import PRIMITIVES
-        return frozenset(str(name) for name in PRIMITIVES)
+        from meta.core.hook_registry import get_hook
+        primitives = get_hook('reversal.primitives').PRIMITIVES
+        return frozenset(str(name) for name in primitives)
     except Exception:  # noqa: BLE001 - 同上
         return frozenset()
 

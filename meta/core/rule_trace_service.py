@@ -581,8 +581,9 @@ class RuleTraceService:
     def _sourcing(self, record: Dict[str, Any], factors: Dict[str, Any],
                   data_source: Any, started: float) -> List[Dict[str, Any]]:
         """sourcing trace 适配器（FR-005）：只映射 explain 三段，不重算匹配。"""
-        from meta.services.sourcing_service import SourcingError, SourcingResolver
+        from meta.core.hook_registry import get_hook
 
+        sourcing = get_hook('sourcing.service')
         item_id = _first_value(factors.get('item_id'), record.get('item_id'))
         dest_org_id = _first_value(
             factors.get('dest_org_id'), record.get('dest_org_id'),
@@ -609,8 +610,8 @@ class RuleTraceService:
                 record.get('dest_location_id'), factors.get('dest_location_id')),
         }
         try:
-            resolved = SourcingResolver(data_source).resolve(spec)
-        except SourcingError as exc:
+            resolved = sourcing.SourcingResolver(data_source).resolve(spec)
+        except sourcing.SourcingError as exc:
             return self._sourcing_failure(exc, factors_snapshot, started)
 
         elapsed = (time.perf_counter() - started) * 1000
@@ -669,11 +670,9 @@ class RuleTraceService:
     def _sourcing_failure(self, exc: Any, factors_snapshot: Dict[str, Any],
                           started: float) -> List[Dict[str, Any]]:
         """SourcingError → 统一信封；原因分类以 resolver 的 explain 为准。"""
-        from meta.services.sourcing_service import (
-            SOURCING_INVALID_PARAM,
-            SOURCING_MODE_CONFLICT,
-            SOURCING_NO_ASSIGNMENT,
-        )
+        from meta.core.hook_registry import get_hook
+
+        sourcing = get_hook('sourcing.service')
 
         explain = (exc.extra or {}).get('explain') or []
         segments = {
@@ -686,7 +685,7 @@ class RuleTraceService:
         rule_key = sourcing_key(str(rule_code)) if rule_code else None
         elapsed = (time.perf_counter() - started) * 1000
 
-        if exc.code == SOURCING_NO_ASSIGNMENT:
+        if exc.code == sourcing.SOURCING_NO_ASSIGNMENT:
             return [
                 _envelope(
                     'sourcing', 'not_matched', source='db',
@@ -706,14 +705,15 @@ class RuleTraceService:
 
         dropped = (segments.get('line_filter') or {}).get('dropped') or []
         raw_reason = dropped[0].get('reason') if dropped else None
-        if exc.code == SOURCING_MODE_CONFLICT:
+        if exc.code == sourcing.SOURCING_MODE_CONFLICT:
             skip_reason = 'mode_conflict'
         elif dropped:
             skip_reason = _SOURCING_REASON_CODES.get(
                 str(raw_reason or ''), 'other')
         else:
             skip_reason = ('invalid_input'
-                           if exc.code == SOURCING_INVALID_PARAM else 'other')
+                           if exc.code == sourcing.SOURCING_INVALID_PARAM
+                           else 'other')
         return [
             _envelope(
                 'sourcing', 'matched' if assignment else 'skipped',

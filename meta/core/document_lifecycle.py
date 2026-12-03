@@ -445,9 +445,8 @@ class DocumentLifecycleService:
     def _posting(self) -> Any:
         if self._posting_service is None:
             try:
-                from meta.services.inventory_posting_service import (
-                    InventoryPostingService)
-                self._posting_service = InventoryPostingService(self.ds)
+                from meta.core.hook_registry import get_hook
+                self._posting_service = get_hook('posting.ledger')(self.ds)
             except Exception:  # noqa: BLE001 - 无库存能力（如纯服务类单据）
                 return None
         return self._posting_service

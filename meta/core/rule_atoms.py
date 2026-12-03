@@ -245,10 +245,9 @@ def edge_consumed(source_bo: Any, key_field: Any = 'id',
         quantity = current.cache[cache_key]
     else:
         # 复用既有聚合查询（v_doc_flow_consumed_qty 口径），不重写聚合 SQL。
-        from meta.services.vendor_invoice_match_service import (
-            VendorInvoiceMatchService,
-        )
-        quantity = VendorInvoiceMatchService(
+        from meta.core.hook_registry import get_hook
+
+        quantity = get_hook('vendor_invoice.consumed_qty')(
             data_source=data_source)._consumed_qty(
                 source_bo, key_value, pool)
         quantity = float(quantity or 0)
