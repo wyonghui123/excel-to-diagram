@@ -15,6 +15,7 @@
 | P5a 销售域拦截器下沉 | ✅ 2026-12-03 | `sales_order/quotation/contract/config_guard_interceptor` 迁至 `meta/services`（层判定落 L4）；wiring 与 10 个测试 import 同步；`core_services_import_lines` 246→225；layering 13、hook_registry 8、sales_order_guard 116 全绿 |
 | P5b 采购域下沉 + 性能护栏 | ✅ 2026-12-03 | `purchase_order/purchase_contract/consignment/supplier_negotiation_guard_interceptor` 迁至 `meta/services`（L4）；`register_domain_interceptors` 增加幂等守卫（防链翻倍），新增 `test_interceptor_contract.py` 守卫 `should_execute` 无 IO；`core_services_import_lines` 225→215；layering 13、hook_registry 9、consignment_guards 10 全绿 |
 | P5c-1 单据守卫下沉 | ✅ 2026-12-03 | `receipt/shipment/transfer_order_guard_interceptor` 迁至 `meta/services`（L4）；wiring 与 `test_shipment_guard_interceptor` import 同步；`core_services_import_lines` 215→209；layering 13、shipment_guard 19 全绿 |
+| P5c-2 发票/库存/需求守卫下沉 | ✅ 2026-12-03 | `customer_invoice/vendor_invoice/internal_iso/demand_entry/inventory_adjustment/inventory_count/inventory_reservation_guard_interceptor` 迁至 `meta/services`（L4）；wiring 与 7 个测试 import 同步；`core_services_import_lines` 209→199；layering 13 全绿（customer_invoice 17 个失败为既有 `contract.yaml[0]: 未知键 label` 环境阻塞，注册路径用例已通过） |
 
 > `test_inventory_reservation_service` 有 1 个既有失败（`INV_HARD_PEG_CONFLICT` 未触发，
 > 日志显示 `on_hand<=0`），与本次仅移动异常类无关；同一库存余额不可见问题也出现在
