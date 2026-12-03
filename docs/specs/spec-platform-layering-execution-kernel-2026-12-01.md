@@ -4,6 +4,7 @@
 > 日期: 2026-12-01
 > 修订: 2026-12-01 二次核验——TBD-1~TBD-10 全部按数据库/schema/服务/前端实测复核，Spec 由「拟建方案」修正为「现状已具备 + 剩余缺口」。
 > 修订: 2026-12-02 按横切能力口径纠正 L5 范围——`pricing_*` 内核族/配置价/汇率/外部价源→L5，域适配逐个显式登记→L4，删除 L4 裸 `pricing` 模式（见 FR-003-3）。
+> 修订: 2026-12-03 增补 FR-003-5——L4 实测 61,375 行 / 171 文件，盘点出 10,085 行 / 38 文件（16.4%）可下沉（金额内核/财务横切/编排骨架/平台机制），并区分 38 个 interceptor 样板与 21 个域规则守卫；同日完成 8 文件 / 1,147 行的逻辑归属（未搬目录），契约测试全绿。
 > 性质: 架构收敛 Spec（不是新功能开发）；P0 只加守卫与契约，不搬目录、不拆微服务、不改表结构。
 >
 > 来源：两轮分层研究分析（代码量实测 + 头部产品对标 + WM/MES 拆分判断）与用户已采纳的 4 项调整。
@@ -148,6 +149,64 @@
 **验收**：
 - 新增 `meta/tests/test_pricing_kernel_contract.py`：采购/分包适配文件内不得出现 `* rate` / `* 0.13` / `tax_rate *` 一类算术字面量；销售/报价保持委托内核（无算术回退）。
 - 现有定价测试全绿（`python d:\filework\test.py --file meta/tests/test_pricing*.py`）。
+
+#### FR-003-5 商务履约层（L4）其余可下沉能力（P1/P2）
+
+**现状（2026-12-03 实测）**：L4 商务履约层共 **61,375 行 / 171 文件**，其中约 **10,085 行 / 38 文件（16.4%）** 属于「被多层调用、且不依赖具体单据」的通用能力，却归属 L4。扣除 FR-003 已覆盖的定价 1,479 行后，**其余新增可下沉 ≈ 8,606 行**。
+
+**判据**：**机制下沉、域规则留层**。满足「多域共用 + 无具体单据依赖」的是机制，应下沉；承载某个域业务不变量（如销售订单 W0-R1~R10、三单匹配）的必须留 L4。因此 L4 当前混入的是四类东西：金额/定价内核、财务横切、编排骨架、平台机制（取号/导入/注册）。
+
+**可下沉清单**：
+
+| 目标层 | 能力 | 模块 | 行数 / 文件 | 优先级 |
+|---|---|---|---|---|
+| L5 横切 | 金额内核 | `amount_trace_service` / `amount_recalc_service` / `sales_order_amount_service` / `vendor_invoice_amount_service` / `sales_order_header_discount_service(_apply)` / `sales_quotation_amount_service` | 1,835 / 7 | P1 |
+| L5 横切 | 定价/取价 | 见 FR-003（`purchase_pricing_service` / `sales_order_pricing_service` / `sales_quotation_pricing_service` / `subcontract_pricing_service` / `invoice_pricing_adapter` / `purchase_contract_price_action`） | 1,479 / 6 | P1（已立项） |
+| L5 横切 | 财务暂估/开票计划/待开票台账 | `grir_accrual_*` / `billing_plan_*` / `supplier_uninvoiced_*` | 1,860 / 6 | P2 |
+| L5/L1 | 付款条件推算 | `payment_term_schedule_service` / `payment_term_guard_service` / `payment_term_guard_interceptor` | 271 / 3 | P2 |
+| L1 业务平台 | 编排骨架（路由/模板/承诺策略） | `fulfillment_routing_service` / `fulfillment_templates` / `fulfillment_action_registrations` / `commitment_service` / `commitment_policies` / `commitment_handlers` | 828 / 6 | P1 |
+| L1 业务平台 | 逆向原语注册表 | `reversal_primitives`（12-02 为压 core 行数移出 core，正确归属是业务平台而非 L4） | 598 / 1 | P2 |
+| L1 业务平台 | 规则下发（仅剩 `sales_config_guard_service`） | 核验：`config_rule_guard_service` 已在 L0、`project_task_guard` 已在 L1；仅 `sales_config_guard_service` 仍归 L4，受 L4 宽模式 `^sales_` 捕获，暂缓 | 331 / 1 | P2 |
+| L2 主数据 | 物料结构守卫（已正确归属） | `item_structure_guard_service` 核验已在 L2，不在 L4 待下沉范围 | 668 / 1（不计入） | — |
+| L2 主数据 | 序列号追踪 | `serial_tracking_guard_interceptor` | 66 / 1 | P2 |
+| L0 技术平台 | 单据取号 | `inventory_document_sequence` | 52 / 1 | P1 |
+| L0 技术平台 | 导入能力 | `supplier_sourcing_import_service`（复用既有 `import_export`） | 252 / 1 | P2 |
+| L0 技术平台 | Action 声明式注册 | `bo_action_registrations` / `fulfillment_action_registrations` | 1,175 / 2 | P1 |
+| **合计（初盘）** | | | **10,085 / 38（16.4%）**；扣除已在正确层的 1,338 行（`config_rule_guard_service` 370 / `project_task_guard` 300 / `item_structure_guard_service` 668），**L4 内真实可下沉 8,747 行** | |
+
+**必须保留在 L4（域不变量，不得随校验框架一起搬走）**：
+
+| 模块 | 行数 | 留层理由 |
+|---|---|---|
+| `vendor_invoice_match_service` | 2,784 | 采购发票三单匹配，采购域业务规则 |
+| `subcontract_service` | 1,980 | 工序委外唯一写入口 |
+| `sales_order_guard_service` | 1,870 | W0-R1~R10 / W2-R1~R6 域不变量 |
+| `shipment_service` / `inventory_reservation_service` | 1,462 / 1,274 | 发运与预留/ATP 唯一事实源 |
+| `purchase_contract_guard` / `purchase_order_guard` / `sales_contract_guard` / `transfer_order_guard` / `sales_quotation_guard` / `inventory_guard` | 4,482 | 守卫框架是门面，规则本体是域 |
+| `inventory_posting_service` | 673 | 本身是 L3→L4 唯一过账端口，不动 |
+
+**守卫文件拆分（关键，避免误搬）**：L4 含 `guard` 的文件共 63 个 / 15,422 行，须区分——
+- **21 个 `*_guard_service`（9,392 行）= 域规则，留 L4**；
+- **38 个 `*_guard_interceptor`（5,397 行）= 纯注册/委托样板**，基类已在 `meta/core`，应改为 L0 声明式配置，属于「机制整合」而非层级下沉。
+
+**落地路径（兼容 P0「不搬目录」基线）**：
+1. **先改逻辑归属**：只修 [layering_baseline.json](file:///d:/filework/excel-to-diagram/meta/tests/layering_baseline.json) 的 `module_patterns`，把上表模块标到目标层并同步 `layer_violations` 冻结计数；物理目录不动。
+2. **再解依赖倒挂**：`amount_recalc_service` / `amount_trace_service` 现直接 import L4 单据服务，是上提 L5 的唯一障碍；先抽「取数端口」再上提。
+3. **最后收敛实现**：采购/分包并入 `PricingDeterminationService`，补算术字面量负向用例（与 FR-003 验收复用）。
+4. **守卫别搬只收**：38 个 interceptor 用 L0 声明式配置替代，不逐个迁移。
+
+**风险**：L5 不得依赖 L4、L0 不得依赖 L4。当前两条真实倒挂（`amount_*` → L4 单据；`reversal_primitives` 曾被外移以压 core 行数）必须先解，否则「下沉」只是把违规换个位置。
+
+**验收**：
+- `layering_baseline.json` 中上述模块归属目标层，且 `layer_violations` 只减不增；
+- 负向用例：L5→L4、L0→L4、L2→L4 均判违例；
+- `python d:\filework\test.py --file meta/tests/test_layering_contract.py` 全绿；
+- 金额内核上提前，静态校验其无任何 L4 import（取数端口白名单除外）。
+
+**落地记录（2026-12-03，P0 逻辑归属，未搬目录）**：
+- **已归属目标层并测试全绿（8 文件 / 1,147 行）**：`serial_tracking_guard_interceptor`→L2（66）、`payment_term_schedule_service`/`_guard_service`/`_guard_interceptor`→L5（271）、`grir_accrual_service`→L5（519）、`fulfillment_routing_service`+`fulfillment_templates`→L1（258）、`commitment_policies`→L1（33）。
+- **实现要点**：L4 的 `^fulfillment_` / `^commitment_` 改为负向前瞻排除已迁移模块（`^fulfillment_(?!routing_service$|templates$)`、`^commitment_(?!policies$)`）；`^payment_term` 整体从 L4 移入 L5；`serial_tracking_guard_interceptor` 从 L4 显式项移入 L2。`python d:\filework\test.py --file meta/tests/test_layering_contract.py` 13 项全绿，`layer_violations` 计数未增长。
+- **剩余 7,600 行 = 定价 1,479（FR-003 已立项）+ 待解倒挂 6,121**。待解明细：金额内核 1,835（L5→L4：`amount_*` 直连单据服务，且 `test_pricing_capability_split` 显式冻结为 L4）；财务 1,341（`billing_plan_*` 依赖 `sales_order_guard`、`supplier_uninvoiced_*` 依赖 `vendor_invoice_match`）；编排 537（`fulfillment_action_registrations` 依赖 `shipment_service`、`commitment_service`/`_handlers` 依赖 `inventory_reservation`）；`reversal_primitives` 598（依赖 10+ L4 单据）；`sales_config_guard_service` 331（L4 宽模式捕获）；`bo_action_registrations` 695（直连多域 handler）；`supplier_sourcing_import_service` 252（依赖 `supplier_negotiation`）；`inventory_document_sequence` 52（依赖 `inventory_guard_service`）。
 
 ---
 

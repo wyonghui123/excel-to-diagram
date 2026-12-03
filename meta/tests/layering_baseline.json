@@ -1,5 +1,5 @@
 {
-  "core_services_import_lines": 174,
+  "core_services_import_lines": 166,
   "present_blacklisted_modules": [
     "customer_invoice_service",
     "inventory_posting_service",
@@ -165,7 +165,10 @@
           "^reverse_policy_service$",
           "^revision_service$",
           "^state_rule_meta$",
-          "^revision_guard$"
+          "^revision_guard$",
+          "^fulfillment_routing_service$",
+          "^fulfillment_templates$",
+          "^commitment_policies$"
         ],
         "may_import": [
           "L0",
@@ -212,7 +215,8 @@
           "^salesperson_service$",
           "^territory_guard_service$",
           "^vendor_payment_term_service$",
-          "^configuration_match_service$"
+          "^configuration_match_service$",
+          "^serial_tracking_guard_interceptor$"
         ],
         "may_import": [
           "L0",
@@ -281,7 +285,7 @@
           "^receipt",
           "^transfer_",
           "^delivery_",
-          "^fulfillment_",
+          "^fulfillment_(?!routing_service$|templates$)",
           "^subcontract_",
           "^customer_invoice",
           "^vendor_invoice",
@@ -290,7 +294,6 @@
           "^transport_",
           "^grir_",
           "^billing_plan",
-          "^payment_term",
           "^requisition_",
           "^sourcing_",
           "^allocation_",
@@ -301,12 +304,11 @@
           "^amount_recalc_service$",
           "^amount_trace_service$",
           "^bo_action_registrations$",
-          "^commitment_",
+          "^commitment_(?!policies$)",
           "^internal_iso_",
           "^internal_trade_policy$",
           "^reverse_consumption$",
-          "^reversal_primitives$",
-          "^serial_tracking_guard_interceptor$"
+          "^reversal_primitives$"
         ],
         "may_import": [
           "L0",
@@ -332,7 +334,9 @@
           "^currency_rate_guard_service$",
           "^currency_rate_guard_interceptor$",
           "^external_rate_source",
-          "^quality_"
+          "^quality_",
+          "^payment_term_",
+          "^grir_accrual_service$"
         ],
         "may_import": [
           "L0",
