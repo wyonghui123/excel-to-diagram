@@ -1,6 +1,6 @@
 # 平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）
 
-> **状态: 已实施（2026-12-03 复核；FR-001 ~ FR-014 均有落地记录与验收结果）**
+> **状态: 已实施（2026-12-03 复核；FR-001 ~ FR-014 均有落地记录与验收结果；NFR/IF/TR 复核见 §4–§6）**
 > 日期: 2026-12-01
 > 修订: 2026-12-01 二次核验——TBD-1~TBD-10 全部按数据库/schema/服务/前端实测复核，Spec 由「拟建方案」修正为「现状已具备 + 剩余缺口」。
 > 修订: 2026-12-02 按横切能力口径纠正 L5 范围——`pricing_*` 内核族/配置价/汇率/外部价源→L5，域适配逐个显式登记→L4，删除 L4 裸 `pricing` 模式（见 FR-003-3）。
@@ -514,6 +514,16 @@
 | NFR-007 | 可观测 | 作业确认/异常/冲销均发事件并可追溯（复用现有 trace） | P1 |
 | NFR-008 | 兼容性 | 存量 API/权限码/表字段在一个大版本内保持兼容 | P1 |
 
+**复核记录（2026-12-03）**：
+- **NFR-001 已满足**：`meta/tests/layering_baseline.json` 实测 `core_services_import_lines = 100`（≤105）；`layer_violations` 冻结为 L0→L1 9 / L0→L2 1 / L0→L4 1 / L2→L4 2 / L2→L5 2 / L5→L4 1；`test_layering_contract.py::test_core_services_imports_ratchet` / `test_layer_direction_ratchet` 维持只降不升。
+- **NFR-002 已满足**：本 Spec 的提交只改 `docs/specs/*` 与 `meta/tests/*`（另含 `reversal_primitives` / `approval_handlers` 同进程逻辑归位），未改 `requirements*.txt` / `package.json`，未引入 MQ、服务网格或新第三方包。
+- **NFR-003 结构性满足、本轮未重新计时**：守卫均为「单次目录遍历 + 正则/AST 扫描」——`test_layer_write_boundaries.py` 只对 L1–L3 模块做 AST 解析，`test_layering_contract.py` 只读基线 JSON 与 `meta/services` 顶层 import，未引入样本级重计算；`<10s` 指标沿用架构套件既有结果，本轮静态复核未复测。
+- **NFR-004 已满足**：`inventory_posting_service.post()` 以 `INSERT ... ON CONFLICT(org_id, location_id, item_id, batch_id, stock_status, ...)` 作为余额唯一 UPSERT；`test_inventory_posting.py` 覆盖事务+余额成对写入、重复入账幂等、冲销恢复余额；空投影只经 `inventory_reservation_service.py:870/878 → stock_segment_service.prune_empty_balances` 清理，`test_tenant_write_paths.py::test_prune_empty_balances_scoped_to_tenant` 验证租户隔离。
+- **NFR-005 配置就绪、进程未拆（FR-013 本期不拆）**：`meta/edge/deployment_units.py::resolve_unit()` 返回端口/DB/队列路径，端口唯一真源 `scripts/ports.json`（`wms_exec` / `mes_exec` / `delivery_exec`），允许 `<PREFIX>_PORT` 覆盖；`test_deployment_units.py` 10 项覆盖端口真源、覆盖优先级、缺配置报错、共享库与队列路径。
+- **NFR-006 已满足**：`meta/edge/offline_queue.py` 单文件 SQLite（`UNIQUE(task_id, client_token)`）＋`replay()`；`test_edge_offline_queue.py` 11 项覆盖断网入队、去重、保序重放、冲突停止/续跑、重复重放与「崩溃前未确认」重放不双记。
+- **NFR-007 已满足**：确认写 `task_events(event_type='confirm')` 并经 `NotificationTaskBridge.publish_task_event('state_changed')` 旁路发事件；异常见 `task_exceptions` + `ChangeNotificationService.publish_event('created')`；冲销经 `inventory_posting_service.reverse_by_source` 生成带 `reversal_of_transaction_id` 的 REVERSAL 事实，可追溯到原事务。
+- **NFR-008 已满足**：本 Spec 提交未改 API 路径、权限码或表字段；唯一迁移 `v425__execution_scene_kind_seeds.py` 为配置种子；`work_order*` 只增不删；兼容回归沿用 `test_project_*` 与计价/作业既有测试（计价 `test_unregistered_operator_raises` 为预存红，与本 Spec 无关）。
+
 ---
 
 ## 5. 接口需求（IF）
@@ -521,15 +531,27 @@
 | 编号 | 接口 | 形态 | 说明 | 优先级 |
 |---|---|---|---|---|
 | IF-001 | 分层清单 | `meta/tests/layering_baseline.json` 的 `layers` 段 | 机器可读，守卫唯一真源 | P0 |
-| IF-002 | 作业确认入口 | `WorkExecutionService.confirm_task(task_id, payload, client_token)` | 唯一确认路径，幂等 | P0 |
+| IF-002 | 作业确认入口 | `WorkExecutionService.confirm_task(task_id, payload, actor)` | 唯一确认路径，幂等（键 = `payload.client_token`，必填） | P0 |
 | IF-003 | 作业冲销 | `WorkExecutionService.reverse_task(task_id, ...)` | 追加冲销事实，不删原记录 | P0 |
-| IF-004 | 位置解析 | `resolve_location(value, kind=None) -> {site_id, warehouse_id, zone_id, bin_id, work_area_id, resource_group_id}` | 三类交叉场景统一返回，只读 | P1 |
+| IF-004 | 位置解析 | `resolve_location(ds, value, kind=None) -> {site_id, warehouse_id, zone_id, bin_id, work_area_id, resource_group_id}` | 三类交叉场景统一返回，只读 | P1 |
 | IF-005 | 移动事实 | 事件 `stock.move.fact.v1`（或既有 `inventory_transaction` 载荷） | L3 → L4 唯一数据出口 | P0 |
 | IF-006 | 计价入口 | `PricingDeterminationService.determine_line(...)` / `resolve(...)` | 域适配只取数映射 | P1 |
 | IF-007 | 数据范围 | `OrgScopeService.visible_org_ids / build_read_conditions / is_writable` | 现有三态求值器，替代手写 `org_id IN` | P1 |
 | IF-008 | 任务来源 | `task_kind_profile`（`kind`, `is_warehouse_task_required`, `transaction_profile`, `allowed_doc_ref_types`） | 配置驱动新增场景 | P1 |
 | IF-009 | 主数据变更 | `masterdata.changed.v1` `{entity,id,version,changed_fields,org_id}` | 分发/边缘拉取 | P2 |
 | IF-010 | 部署单元配置 | `wms-exec` / `mes-exec` / `delivery-exec` 的端口/DB/队列路径 | 环境变量 + `ports.json` | P2 |
+
+**复核记录（2026-12-03）**：
+- **IF-001 已满足**：`layering_baseline.json` 含 `layers.order` / `layers.definitions`（L0–L5 的 `owner_paths` / `module_patterns` / `may_import`）/ `layers.cross_layer_exceptions`（仅 `L3->L4: inventory_posting_service`），由 `test_layering_contract.py` 直接读取。
+- **IF-002 已满足（签名已按实测校正）**：`work_execution_service.py:179` 为 `confirm_task(task_id, payload, actor)`，幂等键取 `payload.client_token`（缺失抛 `TASK_TOKEN_REQUIRED`）；并发重复确认由 `uq_inv_tx_source_line` + `_event_posted` 兜底为幂等返回。
+- **IF-003 已满足**：`reverse_task(task_id, payload, actor)`（L376）追加 REVERSAL 事务，不删除原记录；无事务时抛 `TASK_REVERSAL_EMPTY`，重复冲销抛 `TASK_REVERSAL_DUPLICATE`。
+- **IF-004 已满足（签名已按实测校正）**：`meta/services/location_resolver.py::resolve_location(ds, value, kind=None)` 返回 `site_id / warehouse_id / zone_id / bin_id / work_area_id / resource_group_id`；`work_area_id` 由 `work_area_locations` 反查、`resource_group_id` 由 `work_area_resource_groups` 反查；`test_location_resolver.py` 覆盖工厂仓、仓内加工、配送三类场景与未知值空结构。
+- **IF-005 已满足（取值实现，不新增事件名）**：L3→L4 出口采用既有 `inventory_transactions` 载荷（`source_doc_type='warehouse_task'` + `source_event_key=client_token`），未新增 `stock.move.fact.v1` 事件名；如需外发，可在该载荷上加事件封装，不改变数据出口。
+- **IF-006 已满足**：`pricing_determination_service.py` 提供 `resolve()`（L77）与 `determine_line()`（L245）；销售/报价已委托，采购/分包按 TBD-11 冻结为 L4 策略。
+- **IF-007 已满足**：`org_scope_service.py` 提供 `visible_org_ids`（L84）、`visible_org_ids_for_function`（L107）、`build_read_conditions`（L159）、`is_writable`（L250）；L1–L4 裸 `org_id IN` 由 `test_layering_contract.py::test_business_layers_no_bare_org_predicate` 守卫（基线 0）。
+- **IF-008 已满足**：`task_kind_profiles` 含 `kind` / `is_warehouse_task_required` / `transaction_profile` / `allowed_doc_ref_types`；`meta/core/task_kind_profile.py::assert_doc_ref_allowed` 在建任务时校验，`v425` 补齐 `mes_report` / `vas_build` / `delivery_pod` 三类种子，`test_location_resolver.py::test_new_kind_requires_zero_python_change` 证明新增场景零内核改动。
+- **IF-009 已满足**：`master_data_change_service.py` 固定载荷 `{entity,id,version,changed_fields,org_id}`，按 `entity:id:version` 幂等去重、按组织游标分发；`test_master_data_change_events.py` 覆盖关键字段子集、幂等发布、按组织过滤、游标推进与重放同批。
+- **IF-010 已满足（配置层）**：`deployment_units.resolve_unit()` 解析 `wms-exec` / `mes-exec` / `delivery-exec` 的端口（`ports.json`）、DB（`SQLITE_DB_PATH`/`ARCH_DB_PATH`）与队列路径（`.runtime/edge/<unit>/offline_queue.db`，可由 `<PREFIX>_QUEUE_PATH` 覆盖），本期不启动独立进程。
 
 ---
 
@@ -545,6 +567,16 @@
 | TR-006 | 前端分层 | 实测基线：`views` 直连 axios 仅 1 个文件（`SystemManagement/components/OrgFunctionPanel.vue`，3 处调用）；`src/components` import `views` 共 8 个文件 / 11 处。守卫冻结这 9 个文件，新增即红（存量见 TBD-7） | P1 |
 | TR-007 | 迁移纪律 | 只增不删字段；迁移号连续；升级脚本双库验证 | P1 |
 | TR-008 | 边缘进程 | 复用 `service_manager` / `launch_detached.ps1`，端口取 `ports.json` | P2 |
+
+**复核记录（2026-12-03）**：
+- **TR-001 已满足**：仅新增声明与守卫，未搬目录、未建 `meta/domains`；`reversal_primitives` / `approval_handlers` 为逻辑归位，物理仍在 `meta/services`。
+- **TR-002 已满足**：守卫落在 `meta/tests/test_layering_contract.py` 与 `meta/tests/architecture/`（`test_layer_write_boundaries.py` 等）。
+- **TR-003 已满足**：status / numbering / task-derivation 三个既有守卫保留，layer-write 守卫新增，负向用例覆盖跨域写表、L3 写余额、动态表名。
+- **TR-004 已满足**：`inventory_transaction`（事实，只 INSERT，纠错走 REVERSAL）→ `inventory_balance`（投影，唯一 UPSERT 入口 `inventory_posting_service`），证据同 NFR-004。
+- **TR-005 已满足**：新增场景只通过 `task_kind_profiles` 配置（`kind` / `is_warehouse_task_required` / `transaction_profile` / `allowed_doc_ref_types`）与 `work_order.order_type` 枚举表达，未引入 if-else 域分支；`v425` 仅补配置行。
+- **TR-006 未完成（唯一未闭合 P1 项）**：实测与行内基线一致——1 个 view 直连 axios（`SystemManagement/components/OrgFunctionPanel.vue`，3 处）；`src/components` import `views` 共 8 个文件 / 11 处，其中 7 个生产组件 10 处（`ArchWorkspaceNew.vue` 2、`ReadonlyAggregateSection.vue` 3，`DetailPage.vue` / `RelationScopeTree.vue` / `RelatedTasksSection.vue` / `MultiObjectHubPage.vue` / `ObjectPageContent.vue` 各 1），另 `__tests__/step_scope_summary.spec.js` 1 处。仓库内尚无前端分层守卫文件，本轮明确记为未落地、未新增测试；下轮以冻结这 9 个文件（新增即红）补齐。
+- **TR-007 已满足**：本 Spec P0/P1 零结构迁移；唯一迁移 `v425__execution_scene_kind_seeds.py` 为配置种子，按当时最高版本 +1 编号并已登记；`work_order*` 只增不删。
+- **TR-008 配置与脚本就绪、未实际启动**：复用 `scripts/service_manager.ps1` / `scripts/launch_detached.ps1`，端口取 `scripts/ports.json`；`deployment_units.py` 只解析启动配置，独立进程拆分按 FR-013 触发条件（并发终端 > 200 或需离线部署）暂不执行。
 
 ---
 
