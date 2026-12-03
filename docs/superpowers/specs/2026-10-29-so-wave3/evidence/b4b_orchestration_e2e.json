@@ -1,9 +1,9 @@
 {
   "batch": "4b",
-  "generated_at": "2026-11-28T08:41:05",
+  "generated_at": "2026-12-02T23:11:13",
   "flows": {
     "stock": {
-      "run_id": "64e5d80855ca4bee99e609874f3cd13c",
+      "run_id": "78898a7ec80941cd8b67442906e0112d",
       "shipment_id": 1,
       "shipment_status": "delivered",
       "delivered_qty": 5,
@@ -20,7 +20,7 @@
       }
     },
     "mto": {
-      "run_id": "e53b92bb7b7649c9be1e5c45e49fd441",
+      "run_id": "4e99105628ae40e48240b08339982b6e",
       "shipment_id": 1,
       "produce_task_status": "done",
       "shipment_status": "delivered",
@@ -37,7 +37,7 @@
       }
     },
     "mto_production": {
-      "run_id": "a7e26aaa279f48049ea0f7be7752a35d",
+      "run_id": "2942cb20267b498e99e00285c9a7ac5d",
       "production_work_order_id": 1,
       "production_status": "resolved",
       "component_qty": {
@@ -60,7 +60,7 @@
       }
     },
     "service": {
-      "run_id": "6f582223e8ad4badbb3b05618bcc9ed1",
+      "run_id": "637e74e740cd4f9b93c4f60b17de41b3",
       "work_order_id": 1,
       "work_order_status": "resolved",
       "schedule_status": "completed",
@@ -68,11 +68,11 @@
       "dispatch_outputs": {
         "work_order_id": 1,
         "new_status": "New",
-        "work_order_no": "WO-202611-0001"
+        "work_order_no": "WO-202612-0001"
       }
     },
     "mixed": {
-      "run_id": "f40755b050344aabb4d7d290ea678ea9",
+      "run_id": "0f452842774043ee9bb8c46803efa654",
       "shipment_id": 1,
       "shipment_status": "delivered",
       "install_work_order_id": 1,
@@ -91,19 +91,19 @@
       }
     },
     "dynamic_failure": {
-      "run_id": "72383a802b3b499b99c10276b60be174",
+      "run_id": "062f635e5ba14c8d98ea2a3d75e35f78",
       "shipment_id": 1,
       "ship_status": "failed",
       "exception_status": "ready",
       "deliver_status": "pending"
     },
     "rework": {
-      "source_run_id": "390bd086a68d42a182ff9cb9beac30d6",
-      "new_run_id": "82d9f7b5aae540a38b65f69a781afa97",
+      "source_run_id": "15b975fcd19f464691433ba38a6f0135",
+      "new_run_id": "5ff155cac4764e93ae898e296c7b2d86",
       "workflow_key": "wf-fulfill-service",
       "variables": {
         "reason": "rework",
-        "retry_of": "a7cd1aa3baef40b3ae935f6c3b74b69d"
+        "retry_of": "2a3ffb0c83b74e559459e7b4fa648300"
       },
       "task_count": 4
     }

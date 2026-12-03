@@ -49,6 +49,11 @@ objects:
     migrations: []
     transitions_hash: 4828e32b7d5ab385
     updated_at: '2026-11-23'
+  container_type:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-12-02'
   control_parameter_def:
     declaration_version: 1
     migrations: []
@@ -124,6 +129,16 @@ objects:
     migrations: []
     transitions_hash: e78b4021ef901375
     updated_at: '2026-11-23'
+  inventory_issue:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: aa813827c5c33104
+    updated_at: '2026-12-02'
+  inventory_lock:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: b28f6cd06e4816d2
+    updated_at: '2026-12-02'
   item:
     declaration_version: 1
     migrations: []
@@ -139,6 +154,21 @@ objects:
     migrations: []
     transitions_hash: 0e97505f72fd44ba
     updated_at: '2026-11-23'
+  location_class:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-12-02'
+  location_format:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-12-02'
+  lock_code:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-12-02'
   number_sequence:
     declaration_version: 1
     migrations: []
@@ -214,6 +244,36 @@ objects:
     migrations: []
     transitions_hash: 96da9f9baee7e778
     updated_at: '2026-11-23'
+  rebate_accrual:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 78b146203aab8b93
+    updated_at: '2026-12-02'
+  rebate_contract:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 859dc44081824b8a
+    updated_at: '2026-12-02'
+  rebate_contract_type:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 764f07c8e48b6e85
+    updated_at: '2026-12-02'
+  rebate_settlement:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: d731b6128792bc9d
+    updated_at: '2026-12-02'
+  rebate_settlement_calendar:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: da09d8e6055c2eed
+    updated_at: '2026-12-02'
+  rebate_settlement_run:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: e92cae7482020043
+    updated_at: '2026-12-02'
   receipt:
     declaration_version: 1
     migrations: []
@@ -294,6 +354,11 @@ objects:
     migrations: []
     transitions_hash: 764f07c8e48b6e85
     updated_at: '2026-11-23'
+  storage_condition:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-12-02'
   supplier_negotiation:
     declaration_version: 1
     migrations: []
@@ -309,6 +374,16 @@ objects:
     migrations: []
     transitions_hash: b97b304fadc7031f
     updated_at: '2026-11-23'
+  task_exception:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 92c115067ac49a4a
+    updated_at: '2026-12-02'
+  task_group:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 4fd34e1b5dea9d1c
+    updated_at: '2026-12-02'
   tax_classification:
     declaration_version: 1
     migrations: []
@@ -354,6 +429,16 @@ objects:
     migrations: []
     transitions_hash: 2254aed7ae8083b7
     updated_at: '2026-11-23'
+  wave:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 7017727296b5beec
+    updated_at: '2026-12-02'
+  work_area:
+    declaration_version: 1
+    migrations: []
+    transitions_hash: 0e97505f72fd44ba
+    updated_at: '2026-12-02'
   work_order:
     declaration_version: 1
     migrations: []

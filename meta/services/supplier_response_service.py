@@ -17,6 +17,7 @@
 
 from typing import Any, Dict, List, Optional
 
+from meta.services.audit_service import write_business_audit
 from meta.core.meta_repository import MetaRepository
 from meta.core.state_action import apply_state
 from meta.services.supplier_negotiation_service import (
@@ -25,7 +26,6 @@ from meta.services.supplier_negotiation_service import (
     _now_text,
     _parse_datetime,
     _transaction,
-    _write_audit,
     effective_responses as _effective_responses,
 )
 
@@ -202,13 +202,13 @@ def submit_response(ds, negotiation_id: Any, payload: Dict[str, Any], *,
                 'updated_at': stamp,
             })
 
-        _write_audit(ds, AUDIT_OBJECT_TYPE, response_id, 'submit',
+        write_business_audit(ds, AUDIT_OBJECT_TYPE, response_id, 'submit',
                      user_id=user_id,
                      extra={'negotiation_id': negotiation_id,
                             'supplier_party_id': supplier_party_id,
                             'response_no': response_no,
                             'revision_no': revision_no,
-                            'line_count': len(prepared)}, now=stamp)
+                            'line_count': len(prepared)}, )
 
     return {'response_id': response_id, 'response_no': response_no,
             'revision_no': revision_no}
@@ -239,12 +239,12 @@ def withdraw_response(ds, response_id: Any, *, user_id: Any = None) -> Dict[str,
             error_factory=lambda error: SupplierSourcingError(
                 'RESPONSE_NOT_WITHDRAWABLE',
                 '报价状态已被并发修改，请刷新后重试', status_code=409))
-        _write_audit(ds, AUDIT_OBJECT_TYPE, response_id, 'withdraw',
+        write_business_audit(ds, AUDIT_OBJECT_TYPE, response_id, 'withdraw',
                      user_id=user_id,
                      extra={'negotiation_id': response.get('negotiation_id'),
                             'from_status': status,
                             'response_no': response.get('response_no')},
-                     now=stamp)
+                     )
 
     return repo.fetch(response_id) or response
 

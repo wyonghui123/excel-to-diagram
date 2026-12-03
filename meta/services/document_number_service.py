@@ -205,11 +205,14 @@ class DocumentNumberService:
 
     def _resolve_sequence_id(self, object_type, config, payload):
         type_table = config.get('type_table')
-        document_type_id = payload.get('document_type_id')
-        if type_table and document_type_id not in (None, ''):
+        # [返利域 RB-04] 类型字段可由 numbering.type_field 覆盖（默认 document_type_id），
+        # 支持自定义类型表（如 rebate_contract_type）。
+        type_field = config.get('type_field') or 'document_type_id'
+        type_id = payload.get(type_field)
+        if type_table and type_id not in (None, ''):
             rows = self._ds.query(
                 'SELECT number_sequence_id FROM %s WHERE id = ?' % type_table,
-                [document_type_id])
+                [type_id])
             return rows[0].get('number_sequence_id') if rows else None
 
         scope_bo = config.get('scope_bo')
@@ -224,6 +227,11 @@ class DocumentNumberService:
                 if code:
                     sequence_id = self._resolve_sequence_by_code(code)
             return sequence_id
+
+        # 无类型表 / 无类型值时按序列 code 解析（结算单等独立编号对象）。
+        code = config.get('fallback_sequence_code')
+        if code:
+            return self._resolve_sequence_by_code(code)
         return None
 
     # ── 外部编号校验（T6.1） ────────────────────────────────────

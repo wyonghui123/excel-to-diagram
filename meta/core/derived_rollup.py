@@ -232,20 +232,34 @@ def _iter_header_ids(ds, spec: RollupSpec, batch_size: int = 200):
             yield row.get(spec.header_id_field)
 
 
-def check_drift(ds, spec: RollupSpec, *, header_id: Any = None,
-                limit: int = 100) -> List[Dict[str, Any]]:
-    """巡检：列出派生值与库中值不符的行 / 抬头（只读，不写库）。"""
-    report: List[Dict[str, Any]] = []
-    if header_id is not None and header_id != '':
-        header_ids = [header_id]
-    else:
-        header_ids = _iter_header_ids(ds, spec)
+def scan(ds, spec: RollupSpec, *, header_id: Any = None, limit: Optional[int] = None,
+         batch_size: int = 200) -> Dict[str, Any]:
+    """只读巡检：返回漂移清单与扫描统计（供域内拼装巡检报告）。
 
-    for hid in header_ids:
+    `limit=None` 表示不限条数（仍全量扫描计数）。
+    """
+    report: List[Dict[str, Any]] = []
+    scanned = {'headers': 0, 'lines': 0}
+    header_ids: List[Any] = []
+    line_owner: Dict[Any, Any] = {}
+
+    if header_id is not None and header_id != '':
+        header_ids_iter = [header_id]
+    else:
+        header_ids_iter = _iter_header_ids(ds, spec, batch_size)
+
+    for hid in header_ids_iter:
         evaluated = _evaluate(ds, spec, hid)
         if evaluated is None:
             continue
         header, raw_lines, derived_lines, updates = evaluated
+        header_ids.append(header.get(spec.header_id_field, hid))
+        scanned['headers'] += 1
+        for raw in raw_lines:
+            scanned['lines'] += 1
+            if spec.line_id_field in raw:
+                line_owner[raw.get(spec.line_id_field)] = raw.get(
+                    spec.parent_field, hid)
 
         if spec.status_field and spec.status_field in updates:
             stored = header.get(spec.status_field)
@@ -266,6 +280,13 @@ def check_drift(ds, spec: RollupSpec, *, header_id: Any = None,
                                    'field': spec.line_status_field,
                                    'stored': stored, 'expected': expected})
 
-        if len(report) >= limit:
+        if limit is not None and len(report) >= limit:
             break
-    return report[:limit]
+    return {'drift': report, 'scanned': scanned, 'header_ids': header_ids,
+            'line_owner': line_owner}
+
+
+def check_drift(ds, spec: RollupSpec, *, header_id: Any = None,
+                limit: int = 100) -> List[Dict[str, Any]]:
+    """巡检：列出派生值与库中值不符的行 / 抬头（只读，不写库）。"""
+    return scan(ds, spec, header_id=header_id, limit=limit)['drift']

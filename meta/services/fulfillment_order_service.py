@@ -85,10 +85,10 @@ class FulfillmentOrderService:
         if not _blank(planned_date):
             planned_date = self._require_date(planned_date)
 
-        fulfillment_no = payload.get('fulfillment_no') \
-            or self._next_fulfillment_no()
-        status = payload.get('status') or STATUS_DRAFT
         now = _now()
+        fulfillment_no = payload.get('fulfillment_no') \
+            or self._allocate_fulfillment_no(payload, planned_date, now)
+        status = payload.get('status') or STATUS_DRAFT
         row = {
             'fulfillment_no': fulfillment_no,
             'order_id': order_id,
@@ -171,6 +171,16 @@ class FulfillmentOrderService:
                                         field_name='planned_date',
                                         rule='FO_DATE_INVALID')
         return text
+
+    def _allocate_fulfillment_no(self, payload, planned_date, now: str) -> str:
+        from meta.services.document_number_service import DocumentNumberService
+
+        number, _via_facade = DocumentNumberService(self.ds).allocate_or_fallback(
+            'fulfillment_order',
+            {'fulfillment_no': payload.get('fulfillment_no'),
+             'planned_date': planned_date, 'created_at': now},
+            self._next_fulfillment_no)
+        return number
 
     def _next_fulfillment_no(self) -> str:
         prefix = 'FO-%s-' % datetime.now().strftime('%Y%m')

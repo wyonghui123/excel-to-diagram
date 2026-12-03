@@ -28,9 +28,17 @@ backups / generated / test_temp 等一次性脚本与测试代码），分两个
 
 每类预算只允许下降；``tenant_raw_sql_baseline.json`` 是 append-only 账本，
 test_baseline_ledger_never_increases 会拒绝任何「抬高基线」的改动。
+
+防口径漂移 / 防单点新增（2026-12-02）：
+  - ``tenant_scope_fingerprint``：TENANT_SCOPED_TABLES 集合的 sha256 记在账本里；
+    集合变化（schema 新增表 / 改 tenancy 声明）而账本指纹未同步 → 直接失败。
+  - ``tenant_raw_sql_files.json``：按文件快照，任何文件计数上升或新文件出现
+    绕过 → 失败；刷新只能调低（``TENANT_RAW_SQL_SNAPSHOT_UPDATE=1``）。
 """
 import ast
+import hashlib
 import json
+import os
 import re
 from pathlib import Path
 
@@ -51,14 +59,16 @@ SCAN_DIRS = tuple(
 BUSINESS_PREFIXES = ("meta/services/", "meta/api/")
 
 LEDGER_PATH = Path(__file__).with_name("tenant_raw_sql_baseline.json")
+SNAPSHOT_PATH = Path(__file__).with_name("tenant_raw_sql_files.json")
+SNAPSHOT_UPDATE_ENV = "TENANT_RAW_SQL_SNAPSHOT_UPDATE"
+COUNT_KEYS = ("literal", "dynamic", "write")
 
 # 实测基线；只允许下降（由账本测试强制，禁止抬高）。
-# 2026-11-19 批次 14/15 后：business 业务层字面量 264 / 写 0；
-# f-string 伪 SQL 检测上线后暴露 284 处既有 f-string 动态表名（原静态扫描盲区），
-# meta_other（core 通用引擎等）初始预算 50 / 276 / 21。
+# 2026-12-02：B2 反向默认口径（5daa52bd）把未显式声明的表纳入租户表，
+# 旧基线只覆盖 LEGACY 列表，故按新口径一次性重算（账本 rebaseline 条目）。
 BASELINES = {
-    "business": {"literal": 264, "dynamic": 284, "write": 0},
-    "meta_other": {"literal": 50, "dynamic": 276, "write": 21},
+    "business": {"literal": 755, "dynamic": 339, "write": 81},
+    "meta_other": {"literal": 256, "dynamic": 329, "write": 52},
 }
 
 # 允许的例外：(相对路径, 表名, 理由)。新增需在本文件写清理由。
@@ -265,6 +275,42 @@ def _collect():
     return literal, dynamic, write
 
 
+def _scope_fingerprint() -> str:
+    """租户表集合的稳定指纹：集合一变（新增表/改 tenancy 声明）就必须显式重算。"""
+    names = "\n".join(sorted(tenancy.TENANT_SCOPED_TABLES))
+    return hashlib.sha256(names.encode("utf-8")).hexdigest()
+
+
+def _per_file_counts():
+    """按文件聚合三类违规数，元素结构 ``{rel: {literal, dynamic, write}}``。"""
+    counts = {}
+    literal, dynamic, write = _collect()
+    for kind, items in zip(COUNT_KEYS, (literal, dynamic, write)):
+        for item in items:
+            rel = item[0]
+            counts.setdefault(rel, {key: 0 for key in COUNT_KEYS})[kind] += 1
+    return counts
+
+
+def _load_snapshot():
+    if not SNAPSHOT_PATH.exists():
+        return {}
+    return json.loads(SNAPSHOT_PATH.read_text(encoding="utf-8")).get("files", {})
+
+
+def _write_snapshot(files):
+    payload = {
+        "_note": (
+            "按文件 raw SQL 绕过快照（棘轮：任何文件只能下降，新文件必须为 0）。"
+            "刷新只能调低：设置 TENANT_RAW_SQL_SNAPSHOT_UPDATE=1 后跑本文件的测试。"
+        ),
+        "files": {rel: value for rel, value in sorted(files.items())
+                  if any(value.values())},
+    }
+    SNAPSHOT_PATH.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+
 def _fail(kind: str, found, baseline: int, hint: str):
     if len(found) > baseline:
         preview = "\n".join(f"  - {p}: {t}" for p, t in found[:10])
@@ -301,6 +347,11 @@ def test_baseline_ledger_never_increases():
     for scope, entries in series.items():
         assert entries, f"{scope} 账本为空"
         for prev, cur in zip(entries, entries[1:]):
+            if cur.get("rebaseline"):
+                # 统计口径变更后的一次性重算：必须写明理由，此段之后恢复只降不升。
+                assert cur.get("reason"), (
+                    f"{scope} 的 rebaseline 条目必须写 reason")
+                continue
             for key in ("literal", "dynamic", "write"):
                 assert cur[key] <= prev[key], (
                     f"{scope}.{key} 基线被抬高：{prev[key]} → {cur[key]}。"
@@ -310,3 +361,73 @@ def test_baseline_ledger_never_increases():
             assert BASELINES[scope][key] == last[key], (
                 f"{scope}.{key} 常量 {BASELINES[scope][key]} 与账本末条 {last[key]} 不一致；"
                 "调低基线时请同步追加一条账本记录。")
+
+
+def test_tenant_scope_fingerprint_matches_ledger():
+    """口径指纹：租户表集合与账本记录不一致 → 失败，逼出显式重算而不是静默漂移。"""
+    data = json.loads(LEDGER_PATH.read_text(encoding="utf-8"))
+    recorded = data.get("tenant_scope_fingerprint")
+    current = _scope_fingerprint()
+    assert recorded, (
+        "账本缺少 tenant_scope_fingerprint，无法检测租户表集合漂移；"
+        f"请把当前值写入账本顶层: {current}")
+    assert recorded == current, (
+        "租户表集合已变化（口径漂移）：\n"
+        f"  账本指纹: {recorded}\n  当前指纹: {current}\n"
+        "新增表 / 修改 tenancy 声明后必须显式重算护栏，不允许静默通过：\n"
+        "  1) 确认 meta/schemas/*.yaml 的 tenancy 声明符合预期；\n"
+        "  2) 追加 rebaseline=true + reason 的账本条目，并同步 BASELINES；\n"
+        "  3) 把账本 tenant_scope_fingerprint 更新为当前指纹；\n"
+        "  4) 设 TENANT_RAW_SQL_SNAPSHOT_UPDATE=1 刷新按文件快照。"
+    )
+
+
+def test_no_file_regression_or_new_offender():
+    """按文件棘轮：任何文件违规数上升，或新文件出现绕过，直接失败。"""
+    if os.environ.get(SNAPSHOT_UPDATE_ENV) == "1":
+        pytest.skip("快照刷新模式下跳过断言")
+    snapshot = _load_snapshot()
+    assert snapshot, (
+        f"缺少按文件快照 {SNAPSHOT_PATH.name}；先运行 "
+        f"{SNAPSHOT_UPDATE_ENV}=1 python d:\\filework\\test.py "
+        "--file meta/tests/service/test_tenant_raw_sql_guard.py 生成")
+    current = _per_file_counts()
+    problems = []
+    for rel, cur in sorted(current.items()):
+        base = snapshot.get(rel)
+        if base is None:
+            problems.append(f"新文件出现绕过: {rel} {cur}")
+            continue
+        for kind in COUNT_KEYS:
+            if cur.get(kind, 0) > base.get(kind, 0):
+                problems.append(
+                    f"{rel} {kind} 上升: {base.get(kind, 0)} → {cur.get(kind, 0)}")
+    assert not problems, (
+        "raw SQL 租户绕过按文件上升（总数可能没变，但责任被挪到了别的文件）：\n"
+        + "\n".join(problems[:20])
+        + "\n请给新增 SQL 补 tenant 谓词，或先登记 ALLOWLIST / WRITE_ALLOWLIST。")
+
+
+def test_refresh_file_snapshot_only_lowers():
+    """显式刷新快照：只允许下降；新文件的绕过不允许写进快照。"""
+    if os.environ.get(SNAPSHOT_UPDATE_ENV) != "1":
+        pytest.skip(f"仅在 {SNAPSHOT_UPDATE_ENV}=1 时刷新快照")
+    base = _load_snapshot()
+    bootstrap = not SNAPSHOT_PATH.exists()   # 首次生成：没有旧快照可棘轮
+    current = _per_file_counts()
+    merged = {}
+    offenders = []
+    for rel, cur in current.items():
+        old = base.get(rel)
+        if old is None:
+            if any(cur.values()) and not bootstrap:
+                offenders.append(f"{rel}: {cur}")
+                continue
+            merged[rel] = cur
+        else:
+            merged[rel] = {key: min(old.get(key, 0), cur.get(key, 0))
+                           for key in COUNT_KEYS}
+    assert not offenders, (
+        "新文件存在 raw SQL 租户绕过，不能写入快照；请先修代码：\n"
+        + "\n".join(offenders[:20]))
+    _write_snapshot(merged)

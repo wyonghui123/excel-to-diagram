@@ -19,9 +19,11 @@ import json
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 
+from meta.services.audit_service import write_business_audit
 from meta.core.meta_repository import MetaRepository
 from meta.core.number_sequence_engine import NumberSequenceEngine
 from meta.core.transition_service import TransitionConflict, TransitionService
+from meta.core.tenant_context import current_tenant_id
 from meta.services.supplier_compare_service import (
     DEFAULT_FX_RATE_TYPE,
     _fx_rate,
@@ -37,7 +39,6 @@ from meta.services.supplier_negotiation_service import (
     _load,
     _now_text,
     _transaction,
-    _write_audit,
     effective_responses,
     line_awarded_qty,
 )
@@ -204,15 +205,16 @@ def _load_response_rows(ds, response_line_ids: List[int]) -> Dict[int, Dict[str,
         '       r.valid_from AS response_valid_from, '
         '       r.valid_to AS response_valid_to '
         '  FROM {0} l JOIN {1} r ON r.id = l.response_id '
-        ' WHERE l.id IN ({2})'.format(RESPONSE_LINE_TABLE, RESPONSE_TABLE,
-                                      placeholders), response_line_ids)
+        ' WHERE l.id IN ({2}) AND l.tenant_id = ?'.format(
+            RESPONSE_LINE_TABLE, RESPONSE_TABLE, placeholders),
+        response_line_ids + [current_tenant_id()])
     return {int(row['id']): row for row in rows}
 
 
 def _load_negotiation_lines(ds, negotiation_id: Any) -> Dict[int, Dict[str, Any]]:
     rows = ds.query(
-        'SELECT * FROM {0} WHERE negotiation_id = ?'.format(
-            NEGOTIATION_LINE_TABLE), [negotiation_id])
+        'SELECT * FROM {0} WHERE negotiation_id = ? AND tenant_id = ?'.format(
+            NEGOTIATION_LINE_TABLE), [negotiation_id, current_tenant_id()])
     return {int(row['id']): row for row in rows}
 
 
@@ -223,8 +225,9 @@ def _existing_awarded_on_rows(ds, response_line_ids: List[int]) -> Dict[int, flo
     placeholders = ', '.join('?' * len(response_line_ids))
     rows = ds.query(
         'SELECT id, awarded_qty FROM {0} '
-        " WHERE award_status = 'awarded' AND id IN ({1})".format(
-            RESPONSE_LINE_TABLE, placeholders), response_line_ids)
+        " WHERE award_status = 'awarded' AND id IN ({1}) AND tenant_id = ?".format(
+            RESPONSE_LINE_TABLE, placeholders),
+        response_line_ids + [current_tenant_id()])
     return {int(row['id']): float(row.get('awarded_qty') or 0) for row in rows}
 
 
@@ -417,17 +420,17 @@ def award(ds, negotiation_id: Any, awards: List[Dict[str, Any]], *,
         for item in prepared:
             ds.execute(
                 'UPDATE {0} SET award_status = ?, awarded_qty = ?, '
-                ' award_reason = ?, awarded_at = ?, updated_at = ? WHERE id = ?'
+                ' award_reason = ?, awarded_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ?'
                 .format(RESPONSE_LINE_TABLE),
                 ['awarded', item['awarded_qty'], item['award_reason'],
-                 stamp, stamp, item['response_line_id']])
-            _write_audit(
+                 stamp, stamp, item['response_line_id'], current_tenant_id()])
+            write_business_audit(
                 ds, RESPONSE_LINE_AUDIT_OBJECT_TYPE, item['response_line_id'],
                 'award', user_id=user_id,
                 extra={'awarded_qty': item['awarded_qty'],
                        'reason': item['award_reason'] or reason,
                        'approval_task_id': approval_task_id,
-                       'negotiation_id': negotiation_id}, now=stamp)
+                       'negotiation_id': negotiation_id}, )
 
         _refresh_response_statuses(ds, negotiation_id, stamp, user_id=user_id)
 
@@ -486,11 +489,12 @@ def _refresh_response_statuses(ds, negotiation_id: Any, stamp: str, *,
         else:
             new_status = 'partially_awarded'
         ds.execute(
-            'UPDATE {0} SET status = ?, awarded_at = ?, updated_at = ? WHERE id = ?'
+            'UPDATE {0} SET status = ?, awarded_at = ?, updated_at = ? '
+            'WHERE id = ? AND tenant_id = ?'
             .format(RESPONSE_TABLE),
             [new_status,
              stamp if awarded_lines > 0 else response.get('awarded_at'),
-             stamp, int(response['id'])])
+             stamp, int(response['id']), current_tenant_id()])
 
 
 # ---------------------------------------------------------------------------
@@ -666,15 +670,15 @@ def reopen_award(ds, negotiation_id: Any, *, user_id: Any = None,
             ds.execute(
                 'UPDATE {0} SET award_status = ?, awarded_qty = 0, '
                 '       award_reason = NULL, awarded_at = NULL, updated_at = ? '
-                ' WHERE response_id IN ({1})'.format(
+                ' WHERE response_id IN ({1}) AND tenant_id = ?'.format(
                     RESPONSE_LINE_TABLE, placeholders),
-                ['none', stamp] + response_ids)
+                ['none', stamp] + response_ids + [current_tenant_id()])
             ds.execute(
                 'UPDATE {0} SET status = ?, awarded_at = NULL, updated_at = ? '
-                ' WHERE id IN ({1}) '
+                ' WHERE id IN ({1}) AND tenant_id = ? '
                 "   AND status IN ('awarded', 'partially_awarded', 'lost')"
                 .format(RESPONSE_TABLE, placeholders),
-                ['submitted', stamp] + response_ids)
+                ['submitted', stamp] + response_ids + [current_tenant_id()])
 
         table_rows = _rows_safe(
             ds, 'SELECT COUNT(1) AS cnt FROM rate_tables '
@@ -697,16 +701,16 @@ def reopen_award(ds, negotiation_id: Any, *, user_id: Any = None,
 
         ds.execute(
             'UPDATE supplier_negotiations SET status = ?, awarded_at = NULL, '
-            '       updated_at = ? WHERE id = ?',
-            ['evaluating', stamp, negotiation_id])
-        _write_audit(
+            '       updated_at = ? WHERE id = ? AND tenant_id = ?',
+            ['evaluating', stamp, negotiation_id, current_tenant_id()])
+        write_business_audit(
             ds, NEGOTIATION_AUDIT_OBJECT_TYPE, negotiation_id, 'reopen_award',
             user_id=user_id,
             extra={'reason': reason,
                    'reset_line_count': len(response_line_ids),
                    'cancelled_po_ids': sorted(draft_po_ids),
                    'cancelled_contract_ids': draft_contract_ids,
-                   'deleted_rate_table_count': deleted_tables}, now=stamp)
+                   'deleted_rate_table_count': deleted_tables}, )
 
     return {
         'negotiation_id': int(negotiation_id),
@@ -741,7 +745,7 @@ def project_price_facts(ds, negotiation: Dict[str, Any],
     negotiation_no = negotiation.get('negotiation_no')
     key_schema_id, rate_type_id = _resolve_rate_refs(ds)
     if not key_schema_id or not rate_type_id:
-        _write_audit(
+        write_business_audit(
             ds, NEGOTIATION_AUDIT_OBJECT_TYPE, negotiation_id,
             'project_price_facts_warning', user_id=user_id,
             extra={'reason': 'missing_key_schema_or_rate_type',
@@ -755,7 +759,7 @@ def project_price_facts(ds, negotiation: Dict[str, Any],
             continue
         if row.get('item_id') in (None, ''):
             # 无物料行的报价无法定位取价键，不写价格事实，只留审计告警
-            _write_audit(
+            write_business_audit(
                 ds, RESPONSE_LINE_AUDIT_OBJECT_TYPE,
                 row.get('response_line_id'), 'price_fact_skipped',
                 user_id=user_id,
@@ -885,7 +889,7 @@ def create_po_drafts(ds, negotiation: Dict[str, Any],
 
     line_type_id = _resolve_line_type_id(ds)
     if not line_type_id:
-        _write_audit(
+        write_business_audit(
             ds, NEGOTIATION_AUDIT_OBJECT_TYPE, negotiation.get('id'),
             'create_po_drafts_warning', user_id=user_id,
             extra={'reason': 'missing_purchase_order_line_type_id'})

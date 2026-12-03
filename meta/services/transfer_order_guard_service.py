@@ -22,6 +22,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
 from meta.core.service_guard_base import ServiceGuard
+from meta.services.org_service import find_ancestor_org
 from meta.services.transfer_order_service import (
     APPROVAL_NOT_REQUIRED,
     APPROVAL_PENDING,
@@ -577,24 +578,10 @@ class TransferOrderGuardService(ServiceGuard):
 
     def _resolve_org_legal_entity(self, org_id: Any) -> Optional[Any]:
         """沿 parent_id 上溯，返回首个具 `legal_entity` 职能的组织 id。"""
-        if _blank(org_id):
-            return None
-        visited = set()
-        current = org_id
-        depth = 0
-        while current is not None and depth < _MAX_ORG_DEPTH:
-            marker = str(current)
-            if marker in visited:
-                break
-            visited.add(marker)
-            org = self._load_org(current)
-            if org is None:
-                break
-            if self._org_has_function(current, FUNCTION_LEGAL_ENTITY):
-                return current
-            current = org.get('parent_id')
-            depth += 1
-        return None
+        return find_ancestor_org(
+            org_id, self._load_org,
+            lambda oid: self._org_has_function(oid, FUNCTION_LEGAL_ENTITY),
+            max_depth=_MAX_ORG_DEPTH)
 
     # ------------------------------------------------------------------
     # 引用校验

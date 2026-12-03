@@ -347,6 +347,17 @@ def resolve_retention(object_type: str, category: Optional[str] = None) -> int:
     return months * 30 if months else days
 
 
+def write_business_audit(data_source, object_type: str, object_id: Any, action: str, *,
+                         user_id: Any = None, extra: Optional[Dict[str, Any]] = None) -> bool:
+    """业务域便捷入口: 固定 business/INFO, 统一经 `AuditService.log` 落库.
+
+    供无需逐字段渲染的域服务记录单条业务审计; 不绕过脱敏与保留期派生.
+    """
+    return AuditService(data_source).log(
+        object_type, object_id, action, user_id=user_id, extra_data=extra,
+        log_category='business', log_level='INFO')
+
+
 class AuditService:
 
     AUDIT_TABLE = "audit_logs"

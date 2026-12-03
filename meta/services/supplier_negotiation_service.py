@@ -13,13 +13,14 @@
   · 取号（convert_to_rfq）必须在业务事务外，`NumberSequenceEngine` 拒绝事务内取号。
 """
 
-import json
 import logging
 from contextlib import contextmanager
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.number_sequence_engine import NumberSequenceEngine
+from meta.core.tenant_context import current_tenant_id
+from meta.services.audit_service import write_business_audit
 from meta.core.state_action import apply_state
 
 logger = logging.getLogger(__name__)
@@ -140,20 +141,6 @@ def _transaction(ds):
         commit()
 
 
-def _write_audit(ds, object_type: str, object_id: Any, action: str, *,
-                 user_id: Any = None, extra: Optional[Dict[str, Any]] = None,
-                 now: Any = None) -> None:
-    """写 audit_logs；`extra_data` 序列化为 JSON。"""
-    stamp = _now_text(now)
-    payload = json.dumps(extra, ensure_ascii=False, default=str) if extra else None
-    ds.execute(
-        'INSERT INTO audit_logs (log_category, log_level, object_type, '
-        ' object_id, action, user_id, extra_data, status, created_at) '
-        "VALUES ('business', 'INFO', ?, ?, ?, ?, ?, 'written', ?)",
-        [object_type, object_id if object_id is not None else 0,
-         action, user_id, payload, stamp])
-
-
 def _count(ds, sql: str, params: List[Any]) -> int:
     row = _first(ds, sql, params)
     if not row:
@@ -212,8 +199,10 @@ def _release_sourcing_edges(ds, negotiation_id: Any, *,
 
 def _load(ds, negotiation_id: Any) -> Dict[str, Any]:
     """读取谈判头；不存在抛 404 `NEGOTIATION_NOT_FOUND`。"""
-    row = _first(ds, 'SELECT * FROM {0} WHERE id = ?'.format(NEGOTIATION_TABLE),
-                 [negotiation_id])
+    row = _first(
+        ds,
+        'SELECT * FROM {0} WHERE id = ? AND tenant_id = ?'.format(NEGOTIATION_TABLE),
+        [negotiation_id, current_tenant_id()])
     if not row:
         raise SupplierSourcingError(
             'NEGOTIATION_NOT_FOUND',
@@ -397,12 +386,12 @@ def create_negotiation(ds, payload: Dict[str, Any], *,
 
         _write_requisition_edges(ds, lines, line_ids)
 
-        _write_audit(ds, AUDIT_OBJECT_TYPE, negotiation_id, 'create',
+        write_business_audit(ds, AUDIT_OBJECT_TYPE, negotiation_id, 'create',
                      user_id=user_id,
                      extra={'negotiation_no': negotiation_no,
                             'line_count': len(line_ids),
                             'supplier_count': len(invited_ids)},
-                     now=stamp)
+                     )
 
     return {
         'negotiation_id': negotiation_id,
@@ -542,12 +531,12 @@ def publish(ds, negotiation_id: Any, *, user_id: Any = None,
         _apply_transition(
             ds, negotiation, 'publish',
             extra_sets={'published_at': stamp, 'updated_at': stamp})
-        _write_audit(ds, AUDIT_OBJECT_TYPE, negotiation_id, 'publish',
+        write_business_audit(ds, AUDIT_OBJECT_TYPE, negotiation_id, 'publish',
                      user_id=user_id,
                      extra={'from_status': 'draft', 'to_status': 'published',
                             'due_at': negotiation.get('due_at'),
                             'line_count': line_count,
-                            'supplier_count': supplier_count}, now=stamp)
+                            'supplier_count': supplier_count}, )
     return _load(ds, negotiation_id)
 
 
@@ -595,13 +584,13 @@ def close(ds, negotiation_id: Any, *, user_id: Any = None,
             released = _release_sourcing_edges(
                 ds, negotiation_id, ref_id='close:{0}:{1}'.format(
                     negotiation_id, stamp))
-        _write_audit(ds, AUDIT_OBJECT_TYPE, negotiation_id, 'close',
+        write_business_audit(ds, AUDIT_OBJECT_TYPE, negotiation_id, 'close',
                      user_id=user_id,
                      extra={'from_status': 'published', 'to_status': 'closed',
                             'conclusion': conclusion, 'reason': reason,
                             'cancelled_line_count': len(unawarded_ids),
                             'released_edges': released},
-                     now=stamp)
+                     )
     return _load(ds, negotiation_id)
 
 
@@ -632,10 +621,10 @@ def start_evaluation(ds, negotiation_id: Any, *, user_id: Any = None,
                     RESPONSE_TABLE, placeholders),
                 ['shortlisted', stamp, negotiation_id, 'submitted'] + ids)
             shortlisted = ids
-        _write_audit(ds, AUDIT_OBJECT_TYPE, negotiation_id, 'start_evaluation',
+        write_business_audit(ds, AUDIT_OBJECT_TYPE, negotiation_id, 'start_evaluation',
                      user_id=user_id,
                      extra={'from_status': 'closed', 'to_status': 'evaluating',
-                            'response_ids': shortlisted}, now=stamp)
+                            'response_ids': shortlisted}, )
     return _load(ds, negotiation_id)
 
 
@@ -663,11 +652,11 @@ def cancel(ds, negotiation_id: Any, *, user_id: Any = None,
         released = _release_sourcing_edges(
             ds, negotiation_id, ref_id='cancel:{0}:{1}'.format(
                 negotiation_id, stamp))
-        _write_audit(ds, AUDIT_OBJECT_TYPE, negotiation_id, 'cancel',
+        write_business_audit(ds, AUDIT_OBJECT_TYPE, negotiation_id, 'cancel',
                      user_id=user_id,
                      extra={'from_status': status, 'to_status': 'cancelled',
                             'conclusion': conclusion, 'reason': reason,
-                            'released_edges': released}, now=stamp)
+                            'released_edges': released}, )
     return _load(ds, negotiation_id)
 
 
@@ -735,11 +724,11 @@ def convert_to_rfq(ds, negotiation_id: Any, *, user_id: Any = None) -> Dict[str,
                  line.get('target_price'), line.get('requisition_line_id'),
                  'open', line.get('remarks'), user_id, stamp, stamp])
 
-        _write_audit(ds, AUDIT_OBJECT_TYPE, new_id, 'convert_to_rfq',
+        write_business_audit(ds, AUDIT_OBJECT_TYPE, new_id, 'convert_to_rfq',
                      user_id=user_id,
                      extra={'source_negotiation_id': negotiation_id,
                             'source_negotiation_no': source.get('negotiation_no'),
-                            'revision_no': revision_no}, now=stamp)
+                            'revision_no': revision_no}, )
     return {'id': new_id, 'negotiation_no': negotiation_no,
             'revision_no': revision_no}
 

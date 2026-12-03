@@ -30,6 +30,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
+from meta.services.org_service import find_ancestor_org
 
 logger = logging.getLogger(__name__)
 
@@ -852,23 +853,10 @@ WHERE a.status = 'active' AND r.status = 'active'"""
         if key in self._legal_entity_cache:
             return self._legal_entity_cache[key]
 
-        visited = set()
-        current = org_id
-        depth = 0
-        found = None
-        while current is not None and depth < _MAX_ORG_DEPTH:
-            marker = str(current)
-            if marker in visited:
-                break
-            visited.add(marker)
-            org = self._fetch_org(current)
-            if org is None:
-                break
-            if self._org_has_function(current, 'legal_entity', None):
-                found = current
-                break
-            current = org.get('parent_id')
-            depth += 1
+        found = find_ancestor_org(
+            org_id, self._fetch_org,
+            lambda oid: self._org_has_function(oid, 'legal_entity', None),
+            max_depth=_MAX_ORG_DEPTH)
 
         self._legal_entity_cache[key] = found
         return found

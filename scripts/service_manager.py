@@ -1765,6 +1765,47 @@ def _doctor_rule_trace_volume(problems):
             conn.close()
 
 
+def _doctor_hu_consistency(problems):
+    """[10] HU 五方一致性只读扫描（hu-operations-hardening Phase 0）。"""
+    print("\n[10] HU 五方一致性 (只读)")
+    import sqlite3
+
+    db_env = os.environ.get("SQLITE_DB_PATH") or os.environ.get("ARCH_DB_PATH")
+    db_path = Path(db_env) if db_env else PROJECT_ROOT / "meta" / "architecture.db"
+    if not db_path.exists():
+        print(f"  (跳过) 数据库不存在: {db_path}")
+        return
+    try:
+        from meta.services.hu_consistency_service import (  # noqa: WPS433
+            HuConsistencyService, _ReadOnlyDS)
+    except Exception as exc:  # noqa: BLE001 - 导入失败不阻断体检
+        print(f"  (跳过) 扫描服务不可用: {exc}")
+        return
+    conn = None
+    try:
+        conn = sqlite3.connect(str(db_path), timeout=10)
+        result = HuConsistencyService(_ReadOnlyDS(conn)).scan()
+        summary = result["summary"]
+        print(f"  发现项: {summary['total']}  "
+              f"按级别: {summary['by_severity'] or '{}'}")
+        if summary["by_code"]:
+            print(f"  按检查码: {summary['by_code']}")
+        high = int(summary["by_severity"].get("high", 0))
+        if high:
+            problems.append(_doctor_problem(
+                'doctor_hu_consistency',
+                f"HU 一致性高风险 {high} 项 (共 {summary['total']} 项)",
+                '只读复核: python -m meta.services.hu_consistency_service '
+                '--org 0（Phase 0 不自动修复）'))
+        else:
+            print("  无高风险项")
+    except sqlite3.Error as exc:
+        print(f"  (跳过) 读取失败: {exc}")
+    finally:
+        if conn is not None:
+            conn.close()
+
+
 def _doctor_balance_drift(problems):
     """[11] 容器-余额漂移巡检（FR-006 / Phase B）。
 
@@ -1997,6 +2038,9 @@ def doctor_command(fix: bool = False) -> int:
     # 9. 规则轨迹体量 (M2-4)
     _doctor_rule_trace_volume(problems)
 
+    # 10. HU 五方一致性 (只读，Phase 0)
+    _doctor_hu_consistency(problems)
+
     # 11. 容器-余额漂移 (FR-006)
     _doctor_balance_drift(problems)
 
@@ -2111,6 +2155,9 @@ def main():
         globals()["STARTUP_STATE_FILE"] = (
             PROJECT_ROOT / f".startup_state_slot{custom_slot}.json"
             if custom_slot > 0 else PROJECT_ROOT / ".startup_state.json"
+        )
+        globals()["INSTANCE_LOG_SUFFIX"] = (
+            f".slot{custom_slot}" if custom_slot > 0 else ""
         )
         for svc_name in SERVICES:
             SERVICES[svc_name]["port"] = FE_PORT_local if svc_name == "frontend" else BE_PORT_local

@@ -18,7 +18,7 @@ v1.4 P8 已删除 5 个 @deprecated 主表 CRUD 方法：
   - get_all_groups / get_group / create_group / update_group / delete_group
 """
 
-from typing import List, Dict, Any, Optional
+from typing import Callable, List, Dict, Any, Optional
 import logging
 
 from meta.core.hierarchy_loader import get_table_map
@@ -36,6 +36,36 @@ PREVIEW_LEVEL_ZH = {
     'admin': '管理',
     'none': '无',
 }
+
+
+def find_ancestor_org(org_id: Any,
+                      load_org: Callable[[Any], Optional[Dict[str, Any]]],
+                      has_function: Callable[[Any], bool],
+                      max_depth: int = 50) -> Optional[Any]:
+    """沿 `parent_id` 上溯，返回首个满足 `has_function` 的组织 id。
+
+    组织 / 法人上溯的唯一实现（L1）。调用方注入 `load_org` 与 `has_function`，
+    以保留各域自己的租户作用域、职能有效期与「职能表缺失 fail-open」口径。
+    找不到或 `parent_id` 成环时返回 None。
+    """
+    if org_id is None or org_id == '':
+        return None
+    visited = set()
+    current = org_id
+    depth = 0
+    while current is not None and depth < max_depth:
+        marker = str(current)
+        if marker in visited:
+            break
+        visited.add(marker)
+        org = load_org(current)
+        if org is None:
+            break
+        if has_function(current):
+            return current
+        current = org.get('parent_id')
+        depth += 1
+    return None
 
 
 class OrgService:

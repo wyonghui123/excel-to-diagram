@@ -164,7 +164,8 @@ CREATE TABLE inventory_balances (
     id INTEGER PRIMARY KEY, qty_on_hand REAL, location_id INTEGER,
     batch_id INTEGER, stock_segment_type TEXT, project_id INTEGER,
     project_task_id INTEGER, sales_order_line_id INTEGER,
-    owner_party_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1
+    owner_party_id INTEGER, custodian_party_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE inventory_reservations (
     id INTEGER PRIMARY KEY, status TEXT, valid_to TEXT, qty_reserved REAL,
@@ -188,12 +189,14 @@ def test_prune_empty_balances_scoped_to_tenant():
     conn.executescript(_SEGMENT_SCHEMA)
     conn.execute("INSERT INTO inventory_balances "
                  "(id, qty_on_hand, stock_segment_type, project_id, "
-                 " project_task_id, sales_order_line_id, owner_party_id, tenant_id) "
-                 "VALUES (1, 0, 'owned', 0, 0, 0, 0, 1)")
+                 " project_task_id, sales_order_line_id, owner_party_id, "
+                 " custodian_party_id, tenant_id) "
+                 "VALUES (1, 0, 'owned', 0, 0, 0, 0, 0, 1)")
     conn.execute("INSERT INTO inventory_balances "
                  "(id, qty_on_hand, stock_segment_type, project_id, "
-                 " project_task_id, sales_order_line_id, owner_party_id, tenant_id) "
-                 "VALUES (2, 0, 'owned', 0, 0, 0, 0, 2)")
+                 " project_task_id, sales_order_line_id, owner_party_id, "
+                 " custodian_party_id, tenant_id) "
+                 "VALUES (2, 0, 'owned', 0, 0, 0, 0, 0, 2)")
     conn.commit()
 
     service = StockSegmentService(MemDS(conn))

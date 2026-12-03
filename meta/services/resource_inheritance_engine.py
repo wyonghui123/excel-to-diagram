@@ -54,6 +54,11 @@ RESOURCE_METADATA_MAP: Dict[str, Dict[str, Any]] = {
     'role': {'type': RESOURCE_INDEPENDENT, 'table': 'roles'},
     # [附件平台 v269 2026-11-13] 附件本体不独立授权，权限随链接目标（D-AT-05）
     'attachment': {'type': RESOURCE_INDEPENDENT, 'table': 'attachments'},
+    # [文档抽取 v430 2026-12-02] 派生数据，权限随附件链接目标（D-AT-05），
+    # 不登记 resource_types.yaml / bo_capabilities.yaml（无独立授权矩阵行）
+    'attachment_extraction': {
+        'type': RESOURCE_INDEPENDENT, 'table': 'attachment_extractions',
+    },
 
     # Hierarchy (层级资源)
     'version': {

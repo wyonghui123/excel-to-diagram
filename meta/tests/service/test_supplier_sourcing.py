@@ -28,6 +28,7 @@ from types import SimpleNamespace
 import pytest
 
 from meta.migrations import v325__supplier_sourcing as v325
+from meta.tests.shared.db_schema import create_audit_logs
 from meta.services.stage_indicator_service import describe_stages
 from meta.services.supplier_negotiation_service import (
     SupplierSourcingError,
@@ -232,18 +233,6 @@ CREATE TABLE menus (
     show_in_sidebar INTEGER DEFAULT 1,
     auto_generated INTEGER DEFAULT 0
 );
-CREATE TABLE audit_logs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    log_category TEXT,
-    log_level TEXT,
-    object_type TEXT,
-    object_id INTEGER,
-    action TEXT,
-    user_id INTEGER,
-    extra_data TEXT,
-    status TEXT,
-    created_at TEXT
-);
 CREATE TABLE parties (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code TEXT,
@@ -283,6 +272,7 @@ def make_base_db(path):
     conn = sqlite3.connect(str(path))
     try:
         conn.executescript(BASE_SCHEMA)
+        create_audit_logs(conn)
         conn.commit()
     finally:
         conn.close()

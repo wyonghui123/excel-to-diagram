@@ -18,6 +18,7 @@ import json
 
 import pytest
 
+from meta.core.tenant_context import tenant_scope
 from meta.services.supplier_award_service import award
 from meta.services.supplier_negotiation_service import (
     SupplierSourcingError,
@@ -368,5 +369,30 @@ def test_award_skips_price_fact_without_item_id(tmp_path):
             "'supplier_response_line' AND action = 'price_fact_skipped' "
             ' AND object_id = ?', [line_a])[0]
         assert json.loads(audit['extra_data'])['reason'] == 'missing_item_id'
+    finally:
+        conn.close()
+
+
+def test_cross_tenant_cannot_load_or_award(tmp_path):
+    """租户 2 按 id 访问租户 1 的谈判 / 响应行 → 404，且不改动任何数据。"""
+    conn, ds, negotiation_id, line_ids, response_a, _response_b = \
+        _prepare_evaluating(tmp_path)
+    try:
+        line_a = response_line_id_of(ds, response_a, line_ids[0])
+
+        with tenant_scope(2):
+            with pytest.raises(SupplierSourcingError) as excinfo:
+                award(ds, negotiation_id,
+                      [{'response_line_id': line_a, 'awarded_qty': 60}], user_id=1)
+            assert excinfo.value.code == 'NEGOTIATION_NOT_FOUND'
+            with pytest.raises(SupplierSourcingError) as close_exc:
+                close(ds, negotiation_id, user_id=1)
+            assert close_exc.value.code == 'NEGOTIATION_NOT_FOUND'
+
+        assert line_awarded_qty(ds, negotiation_id) == {}
+        status = ds.query(
+            'SELECT status FROM supplier_negotiations WHERE id = ?',
+            [negotiation_id])[0]['status']
+        assert status == 'evaluating'
     finally:
         conn.close()
