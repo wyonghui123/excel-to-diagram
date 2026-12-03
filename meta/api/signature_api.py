@@ -5,23 +5,34 @@
     POST   /api/v1/signature_requests
     GET    /api/v1/signature_requests
     GET    /api/v1/signature_requests/<id>
+    PATCH  /api/v1/signature_requests/<id>              （编辑草稿）
+    POST   /api/v1/signature_requests/import            （导入外部托管）
     POST   /api/v1/signature_requests/<id>/submit
     POST   /api/v1/signature_requests/<id>/cancel
+    POST   /api/v1/signature_requests/<id>/remind              （催办）
+    POST   /api/v1/signature_requests/<id>/evidence    （生成证据包）
+    GET    /api/v1/signature_evidence/<id>/download    （下载证据包）
     GET    /api/v1/signature/providers
     POST   /api/v1/signature/providers
     POST   /api/v1/signature_callbacks/<provider_code>   （厂商回调，不走登录态）
+    GET    /api/v1/signature/sign/<token>                （外部签署页，不走登录态）
+    POST   /api/v1/signature/sign/<token>                （外部签署动作，不走登录态）
 
-P0 边界：签署页、证据包下载、外部托管导入在 P1。
+P0 边界：外部托管导入在 P1。
 """
 
 import json
+from urllib.parse import quote
 
-from flask import Blueprint, request
+from flask import Blueprint, Response, request, send_file
 
 from meta.api._response_contract import error_response, ok, ok_list
 from meta.core.tenant_context import current_tenant_id
 from meta.services import attachment_service
+from meta.services.attachment_service import AttachmentError
+from meta.services.attachment_storage import get_storage
 from meta.services.auth_middleware import get_current_user, login_required
+from meta.services.signature import evidence
 from meta.services.signature import providers as provider_registry
 from meta.services.signature import service
 from meta.services.signature.providers.base import CallbackVerificationError, ProviderError
@@ -43,9 +54,36 @@ def _user_name():
     return info.get('username') or info.get('user_name') or info.get('display_name') or 'system'
 
 
+def _user():
+    """附件下载鉴权用（与 attachment_api 同口径）。"""
+    info = get_current_user() or {}
+    is_admin = bool(info.get('is_admin'))
+    if not is_admin:
+        try:
+            from meta.services.auth_middleware import is_admin as _is_admin
+            is_admin = bool(_is_admin(info))
+        except Exception:  # noqa: BLE001 - 鉴权辅助不可用按非管理员
+            is_admin = False
+    return {
+        'user_id': info.get('user_id') or info.get('id'),
+        'user_name': (info.get('username') or info.get('user_name')
+                      or info.get('display_name')),
+        'is_admin': is_admin,
+        'ip_address': _client_ip(),
+        'user_agent': request.headers.get('User-Agent'),
+    }
+
+
 def _body():
     data = request.get_json(silent=True)
     return data if data is not None else {}
+
+
+def _client_ip():
+    forwarded = request.headers.get('X-Forwarded-For') or ''
+    if forwarded:
+        return forwarded.split(',')[0].strip()
+    return request.remote_addr
 
 
 def _fail(exc):
@@ -84,6 +122,41 @@ def list_signature_requests():
     return ok_list(items)
 
 
+@signature_bp.route('/signature_requests/import', methods=['POST'])
+@login_required
+def import_signature_request():
+    """导入外部托管签署（ERP 推送）；平台只同步不发起。"""
+    body = _body()
+    payload = body.get('request') or body
+    payload.setdefault('requested_by', _user_name())
+    participants = body.get('participants') or payload.pop('participants', []) or []
+    documents = body.get('documents') or payload.pop('documents', []) or []
+    try:
+        result = service.import_external(
+            _ds(), payload, participants, documents, tenant_id=_tid())
+    except (SignatureError, ProviderError) as exc:
+        return _provider_fail(exc)
+    return ok(result), (201 if result.get('created') else 200)
+
+
+@signature_bp.route('/signature_requests/<int:request_id>', methods=['PATCH'])
+@login_required
+def update_signature_request(request_id):
+    """编辑草稿；参与方/文件传了就整体替换（任务重建）。"""
+    body = _body()
+    payload = body.get('request') or body
+    participants = body.get('participants')
+    documents = body.get('documents')
+    try:
+        result = service.update_draft(
+            _ds(), request_id, payload,
+            participants=participants, documents=documents,
+            tenant_id=_tid())
+    except (SignatureError, ProviderError) as exc:
+        return _provider_fail(exc)
+    return ok(result)
+
+
 @signature_bp.route('/signature_requests/<int:request_id>', methods=['GET'])
 @login_required
 def get_signature_request(request_id):
@@ -116,6 +189,75 @@ def cancel_signature_request(request_id):
     except (SignatureError, ProviderError) as exc:
         return _provider_fail(exc)
     return ok(result)
+
+
+@signature_bp.route('/signature_requests/<int:request_id>/remind', methods=['POST'])
+@login_required
+def remind_signature_request(request_id):
+    try:
+        result = service.remind_request(_ds(), request_id, tenant_id=_tid())
+    except (SignatureError, ProviderError) as exc:
+        return _provider_fail(exc)
+    return ok(result)
+
+
+# ------------------------------------------------------------------ evidence
+
+@signature_bp.route('/signature_requests/<int:request_id>/evidence', methods=['POST'])
+@login_required
+def create_signature_evidence(request_id):
+    """同步生成证据包；失败落 failed 行并返回 500（可重试）。"""
+    try:
+        result = evidence.create_bundle(
+            _ds(), request_id, tenant_id=_tid(),
+            requested_by=_user_name())
+    except (SignatureError, AttachmentError) as exc:
+        return _fail(exc)
+    if result.get('status') != 'ready':
+        return error_response('证据包生成失败',
+                              'SIGNATURE_EVIDENCE_FAILED', 500)
+    return ok(result), 201
+
+
+@signature_bp.route('/signature_evidence/<int:bundle_id>/download', methods=['GET'])
+@login_required
+def download_signature_evidence(bundle_id):
+    """下载证据包：复用附件下载鉴权（挂接 BO 读权限）。"""
+    try:
+        bundle = evidence.get_bundle(_ds(), bundle_id, tenant_id=_tid())
+        if bundle.get('status') != 'ready' or not bundle.get('attachment_id'):
+            raise SignatureError('SIGNATURE_CONFLICT',
+                                 '证据包不可下载: %s' % bundle.get('status'), 409)
+        request_row = service._request_or_404(
+            _ds(), bundle['request_id'], _tid())
+        meta, path = attachment_service.open_content(
+            bundle['attachment_id'],
+            target_type=request_row['business_object_type'],
+            target_id=request_row['business_object_id'],
+            user=_user())
+    except (SignatureError, AttachmentError) as exc:
+        return _fail(exc)
+
+    file_name = 'evidence-%s.zip' % (request_row.get('request_no')
+                                     or request_row['id'])
+    if meta['size_bytes'] <= 2 * 1024 * 1024:
+        data = b''.join(get_storage().iter_chunks(meta['storage_key']))
+        resp = Response(data, mimetype=meta['mime_type'])
+    else:
+        resp = send_file(path, mimetype=meta['mime_type'], as_attachment=True,
+                         download_name=file_name, conditional=True)
+    resp.headers['X-Content-Type-Options'] = 'nosniff'
+    resp.headers['Cache-Control'] = 'private, max-age=0'
+    resp.headers['Content-Disposition'] = _disposition(file_name)
+    return resp
+
+
+def _disposition(file_name: str) -> str:
+    fallback = (file_name or 'download').encode('ascii', 'ignore').decode()
+    fallback = fallback.replace('"', '').replace('\\', '') or 'download'
+    encoded = quote(file_name or 'download', safe='')
+    return 'attachment; filename="%s"; filename*=UTF-8\'\'%s' % (
+        fallback, encoded)
 
 
 # ------------------------------------------------------------------ providers
@@ -180,6 +322,32 @@ def signature_callback(provider_code):
         return _fail(exc)
     except ProviderError as exc:
         return error_response(str(exc), 'SIGNATURE_INVALID_PROVIDER', 400)
+    return ok(result)
+
+
+# ------------------------------------------------------------------ sign page
+
+@signature_bp.route('/signature/sign/<token>', methods=['GET'])
+def signature_sign_view(token):
+    """外部签署页：token 哈希比对 + 未过期 + 任务未终结（不走登录态）。"""
+    try:
+        return ok(service.get_sign_task(_ds(), token))
+    except SignatureError as exc:
+        return _fail(exc)
+
+
+@signature_bp.route('/signature/sign/<token>', methods=['POST'])
+def signature_sign_action(token):
+    """外部签署动作；IP / UA 随事件留痕（不走登录态）。"""
+    body = _body()
+    try:
+        result = service.submit_sign_action(
+            _ds(), token, body.get('action'),
+            reason=body.get('reason'),
+            ip=_client_ip(),
+            user_agent=request.headers.get('User-Agent'))
+    except SignatureError as exc:
+        return _fail(exc)
     return ok(result)
 
 

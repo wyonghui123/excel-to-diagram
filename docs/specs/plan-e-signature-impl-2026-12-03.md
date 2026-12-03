@@ -3,7 +3,7 @@
 > 依据：[spec-platform-e-signature-2026-12-03.md](./spec-platform-e-signature-2026-12-03.md) v1.1
 > 同构参照：`e188ac01`（文档抽取 profile + targets + 表名元数据解析）
 > 测试唯一入口：`python d:\filework\test.py --file <path>`（L1，禁 pytest）
-> 状态：P0 已交付（`3bce9d98`）；P1 进行中（profile + targets 骨架已落地）
+> 状态：P0 已交付（`3bce9d98`）；P1 进行中（profile + targets 骨架 + 外部签署页 token + 签署件回写 + 证据包与离线校验 + 草稿编辑 / 外部托管导入 / 兜底轮询与催办已落地）
 
 ---
 
@@ -117,6 +117,47 @@ python d:\filework\test.py --file meta/tests/service/test_signature_model.py
 python d:\filework\test.py --file meta/tests/service/test_signature_callback.py
 python d:\filework\test.py --file meta/tests/service/test_signature_profile.py
 python -m meta.tools.sync_schema --check --against snapshot
+```
+
+### M7 外部签署页（D-ES-07）
+
+文件：`meta/services/signature/service.py`（`get_sign_task` / `submit_sign_action`）、`meta/api/signature_api.py`。
+
+- token 只落哈希；签署页按 token 哈希比对 + 过期 + 终态校验。
+- 签署动作写 `task.viewed` / `task.signed` / `task.declined`，IP / UA 留痕。
+
+### M8 签署件回写（D-ES-08）
+
+文件：`meta/services/signature/writeback.py`。
+
+- `request.completed` 后逐份 `download_signed`，经 `attachment_service.upload_and_link` 新建附件（`link_role='signed'`）再回挂 BO。
+- 回填 `sha256_after` / `signed_attachment_id` 兼幂等标记；`NotSupported` 记日志跳过，不伪造。
+- A-ES-05：原附件字节与哈希不变，签署件是新增行。
+
+### M9 证据包与离线校验（D-ES-11 / A-ES-04）
+
+文件：`meta/services/signature/evidence.py`、`meta/tools/verify_signature_evidence.py`。
+
+- zip = `manifest.json` + `events.json`（全量事件含链哈希）+ `documents/` + `provider/evidence.bin`。
+- 生成时复核签署件 sha256；缺失/不支持在 manifest 标注，不伪造。
+- 证据包作为 `attachments` 行以 `link_role='evidence'` 回挂 BO；每份一行，重生成 = 新行。
+- `verify_bundle` 纯离线校验；CLI `python -m meta.tools.verify_signature_evidence <zip>`。
+
+### M10 草稿编辑 / 外部导入 / 轮询与催办
+
+文件：`meta/services/signature/service.py`、`meta/api/signature_api.py`。
+
+- `update_draft`：仅草稿可编辑；`scene` / `business_object_*` 不可变；参与方/文件整体替换并重建任务。
+- `import_external`：落 `origin='external'`，事件 `source='external'`；仅支持 pending/completed；已完成时回写签署件并通知 target。
+- `remind_request` / `poll_request` / `poll_pending`：能力缺失抛 `NotSupported`；轮询仅处理进行中、非外部托管请求，差异以 `source='poll'` 幂等落事件；超过 `POLL_STALE_MINUTES` 才轮询。
+- API：`PATCH /signature_requests/<id>`、`POST /signature_requests/import`、`POST /signature_requests/<id>/remind`、`POST /signature_requests/<id>/evidence`、`GET /signature_evidence/<id>/download`。
+
+验收：
+```
+python d:\filework\test.py --file meta/tests/service/test_signature_draft_import.py
+python d:\filework\test.py --file meta/tests/service/test_signature_poll.py
+python d:\filework\test.py --file meta/tests/service/test_signature_evidence.py
+python d:\filework\test.py --file meta/tests/service/test_signature_target_writeback.py
 ```
 
 ---

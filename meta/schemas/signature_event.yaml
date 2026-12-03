@@ -100,7 +100,7 @@ fields:
     required: true
     default: platform
     max_length: 20
-    description: platform / callback / poll / manual
+    description: platform / callback / poll / manual / external（外部托管导入）
     ui:
       widget: select
       options:
@@ -108,6 +108,7 @@ fields:
         - {value: callback, label: 回调}
         - {value: poll, label: 轮询}
         - {value: manual, label: 人工}
+        - {value: external, label: 外部系统}
       fieldGroup: 事件
       fieldGroupPosition: 50
 

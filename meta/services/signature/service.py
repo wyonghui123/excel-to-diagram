@@ -11,6 +11,7 @@
 import hashlib
 import json
 import logging
+import secrets
 import uuid
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta
@@ -87,6 +88,11 @@ def _payload_hash(payload) -> str:
 
 def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode('utf-8')).hexdigest()
+
+
+def _hash_token(token: str) -> str:
+    """签署链接 token 只落哈希（D-ES-07 / N-ES-03）。"""
+    return _sha256(token)
 
 
 @contextmanager
@@ -294,6 +300,291 @@ def create_draft(ds, payload: Dict[str, Any],
     return get_request_detail(ds, request_id, tenant_id=tenant_id)
 
 
+# ------------------------------------------------------------------ 编辑草稿
+
+_IMMUTABLE_FIELDS = ('scene', 'business_object_type', 'business_object_id')
+
+
+def update_draft(ds, request_id: int, payload: Dict[str, Any],
+                 participants: Optional[Iterable[Dict[str, Any]]] = None,
+                 documents: Optional[Iterable[Dict[str, Any]]] = None,
+                 *, tenant_id: int) -> Dict[str, Any]:
+    """编辑草稿：请求字段可改，参与方/文件传了就整体替换（任务重建）。
+
+    不可变：``scene`` / ``business_object_type`` / ``business_object_id``
+    （改绑会导致签名链接、回写目标失真）。外部托管请求只读。
+    """
+    request = _request_or_404(ds, request_id, tenant_id)
+    if request['origin'] == 'external':
+        raise SignatureError('SIGNATURE_EXTERNAL_READONLY',
+                             '外部托管请求只同步结果，不可编辑')
+    if request['status'] != 'draft':
+        raise Conflict('仅草稿可编辑，当前: %s' % request['status'])
+    for key in _IMMUTABLE_FIELDS:
+        if payload.get(key) and payload[key] != request.get(key):
+            raise SignatureError('SIGNATURE_INVALID', '%s 创建后不可修改' % key)
+
+    prof = _scene_profile(request['scene'])
+    updates: Dict[str, Any] = {}
+    if 'subject' in payload:
+        if not payload['subject']:
+            raise SignatureError('SIGNATURE_INVALID', 'subject 不可为空')
+        updates['subject'] = payload['subject']
+    if 'remark' in payload:
+        updates['remark'] = payload['remark']
+    if 'expires_at' in payload:
+        updates['expires_at'] = payload['expires_at']
+
+    auth_required = request.get('auth_level_required') or prof.auth_level
+    if 'auth_level_required' in payload:
+        auth_required = _validate_auth_level(
+            payload['auth_level_required'], 'auth_level_required')
+        if not C.auth_level_at_least(auth_required, prof.auth_level):
+            raise SignatureError(
+                'SIGNATURE_AUTH_TOO_LOW',
+                '场景 %s 要求认证等级不低于 %s，实际 %s'
+                % (prof.scene, prof.auth_level, auth_required))
+        updates['auth_level_required'] = auth_required
+
+    if 'provider_id' in payload:
+        provider_id = payload['provider_id']
+        if provider_id is not None:
+            _validate_provider_capabilities(
+                _get_provider_row(ds, provider_id, tenant_id))
+        updates['provider_id'] = provider_id
+
+    parts = None
+    if participants is not None:
+        parts = [_normalize_participant(p, auth_required) for p in participants]
+        if not parts:
+            raise SignatureError('SIGNATURE_NO_PARTICIPANT', '至少需要一个参与方')
+    elif 'auth_level_required' in payload:
+        for row in ds.find(TABLE_PARTICIPANT,
+                           {'request_id': request_id, 'tenant_id': tenant_id}):
+            if not C.auth_level_at_least(row.get('auth_level'), auth_required):
+                raise SignatureError(
+                    'SIGNATURE_AUTH_TOO_LOW',
+                    '参与方 %s 认证等级低于新要求 %s'
+                    % (row.get('display_name'), auth_required))
+
+    docs = None
+    if documents is not None:
+        docs = [_normalize_document(d) for d in documents]
+        if not docs:
+            raise SignatureError('SIGNATURE_NO_DOCUMENT', '至少需要一个签署文件')
+
+    now = _now()
+    created_by = request.get('requested_by') or 'system'
+    with _unit(ds):
+        if updates:
+            ds.update(TABLE_REQUEST, request_id, updates)
+        if parts is not None or docs is not None:
+            # 先删任务再删参与方/文件，避免外键引用
+            for row in ds.find(TABLE_TASK,
+                               {'request_id': request_id, 'tenant_id': tenant_id}):
+                ds.delete(TABLE_TASK, row['id'])
+        if parts is not None:
+            for row in ds.find(TABLE_PARTICIPANT,
+                               {'request_id': request_id, 'tenant_id': tenant_id}):
+                ds.delete(TABLE_PARTICIPANT, row['id'])
+            for part in parts:
+                ds.insert(TABLE_PARTICIPANT, dict(
+                    part, request_id=request_id, created_at=now,
+                    created_by=created_by, tenant_id=tenant_id))
+        if docs is not None:
+            for row in ds.find(TABLE_DOCUMENT,
+                               {'request_id': request_id, 'tenant_id': tenant_id}):
+                ds.delete(TABLE_DOCUMENT, row['id'])
+            for doc in docs:
+                ds.insert(TABLE_DOCUMENT, dict(
+                    doc, request_id=request_id, created_at=now,
+                    created_by=created_by, tenant_id=tenant_id))
+        if parts is not None or docs is not None:
+            part_rows = ds.find(TABLE_PARTICIPANT,
+                                {'request_id': request_id,
+                                 'tenant_id': tenant_id},
+                                order_by='order_no ASC, id ASC')
+            doc_rows = ds.find(TABLE_DOCUMENT,
+                               {'request_id': request_id, 'tenant_id': tenant_id},
+                               order_by='id ASC')
+            for part in part_rows:
+                action = _ROLE_ACTION[part['role']]
+                for doc in doc_rows:
+                    ds.insert(TABLE_TASK, {
+                        'created_at': now,
+                        'created_by': created_by,
+                        'request_id': request_id,
+                        'participant_id': part['id'],
+                        'document_id': doc['id'],
+                        'action': action,
+                        'seq': part['order_no'],
+                        'status': 'pending',
+                        'tenant_id': tenant_id,
+                    })
+
+    return get_request_detail(ds, request_id, tenant_id=tenant_id)
+
+
+# ------------------------------------------------------------------ 外部托管导入
+
+#: 导入仅接受这两个阶段（更细的签署进度由后续 ERP 事件追加）
+IMPORT_STATUSES = ('pending', 'completed')
+
+
+def _normalize_external_document(raw: Dict[str, Any]) -> Dict[str, Any]:
+    doc = _normalize_document(raw)
+    signed_id = raw.get('signed_attachment_id')
+    if signed_id:
+        doc['signed_attachment_id'] = signed_id
+        doc['sha256_after'] = raw.get('sha256_after')
+        doc['status'] = 'signed'
+    return doc
+
+
+def import_external(ds, payload: Dict[str, Any],
+                    participants: Iterable[Dict[str, Any]],
+                    documents: Iterable[Dict[str, Any]],
+                    *, tenant_id: int) -> Dict[str, Any]:
+    """导入外部托管签署（D-ES-14）：平台只同步不发起。
+
+    落 ``origin='external'``，事件 ``source='external'``；完成后按
+    D-ES-08 把已推送的签署件回挂 BO（``signed_attachment_id`` 为幂等标记）。
+    """
+    for key in ('scene', 'business_object_type', 'business_object_id', 'subject'):
+        if not payload.get(key):
+            raise SignatureError('SIGNATURE_INVALID', '缺少必填字段: %s' % key)
+    if payload.get('origin') not in (None, 'external'):
+        raise SignatureError('SIGNATURE_INVALID_ORIGIN',
+                             '导入接口只接受 origin=external')
+    if not _bo_registered(payload['business_object_type']):
+        raise SignatureError('SIGNATURE_UNKNOWN_BO',
+                             '未登记的业务对象: %s' % payload['business_object_type'])
+
+    prof = _scene_profile(payload['scene'])
+    if prof.business_object != payload['business_object_type']:
+        raise SignatureError(
+            'SIGNATURE_SCENE_MISMATCH',
+            '场景 %s 绑定的业务对象是 %s，与传入的 %s 不一致'
+            % (prof.scene, prof.business_object, payload['business_object_type']))
+
+    status = payload.get('status') or 'pending'
+    if status not in IMPORT_STATUSES:
+        raise SignatureError('SIGNATURE_INVALID_STATE',
+                             '外部导入仅支持 %s，实际: %r'
+                             % ('/'.join(IMPORT_STATUSES), status))
+
+    auth_required = _validate_auth_level(
+        payload.get('auth_level_required') or prof.auth_level,
+        'auth_level_required')
+    if not C.auth_level_at_least(auth_required, prof.auth_level):
+        raise SignatureError(
+            'SIGNATURE_AUTH_TOO_LOW',
+            '场景 %s 要求认证等级不低于 %s，实际 %s'
+            % (prof.scene, prof.auth_level, auth_required))
+
+    idem = payload.get('idempotency_key')
+    if idem:
+        existing = ds.find(TABLE_REQUEST, {'tenant_id': tenant_id,
+                                           'idempotency_key': idem}, limit=1)
+        if existing:
+            detail = get_request_detail(ds, existing[0]['id'], tenant_id=tenant_id)
+            detail['created'] = False
+            return detail
+
+    parts = [_normalize_participant(p, auth_required) for p in participants]
+    if not parts:
+        raise SignatureError('SIGNATURE_NO_PARTICIPANT', '至少需要一个参与方')
+    docs = [_normalize_external_document(d) for d in documents]
+    if not docs:
+        raise SignatureError('SIGNATURE_NO_DOCUMENT', '至少需要一个签署文件')
+
+    provider_id = payload.get('provider_id')
+    if provider_id is not None:
+        _validate_provider_capabilities(_get_provider_row(ds, provider_id, tenant_id))
+
+    now = _now()
+    created_by = payload.get('requested_by') or 'system'
+    request_no = payload.get('request_no') or _provider_request_no()
+
+    with _unit(ds):
+        request_id = ds.insert(TABLE_REQUEST, {
+            'created_at': now,
+            'created_by': created_by,
+            'request_no': request_no,
+            'scene': payload['scene'],
+            'origin': 'external',
+            'business_object_type': payload['business_object_type'],
+            'business_object_id': payload['business_object_id'],
+            'provider_id': provider_id,
+            'provider_request_id': payload.get('provider_request_id'),
+            'subject': payload['subject'],
+            'status': 'draft',
+            'auth_level_required': auth_required,
+            'expires_at': payload.get('expires_at'),
+            'idempotency_key': idem,
+            'requested_by': payload.get('requested_by'),
+            'remark': payload.get('remark'),
+            'tenant_id': tenant_id,
+        })
+
+        participant_ids = []
+        for part in parts:
+            participant_ids.append(ds.insert(TABLE_PARTICIPANT, dict(
+                part, request_id=request_id, created_at=now,
+                created_by=created_by, tenant_id=tenant_id)))
+        document_ids = []
+        for doc in docs:
+            document_ids.append(ds.insert(TABLE_DOCUMENT, dict(
+                doc, request_id=request_id, created_at=now,
+                created_by=created_by, tenant_id=tenant_id)))
+
+        task_status = 'signed' if status == 'completed' else 'pending'
+        for part, participant_id in zip(parts, participant_ids):
+            action = _ROLE_ACTION[part['role']]
+            for document_id in document_ids:
+                task = {
+                    'created_at': now,
+                    'created_by': created_by,
+                    'request_id': request_id,
+                    'participant_id': participant_id,
+                    'document_id': document_id,
+                    'action': action,
+                    'seq': part['order_no'],
+                    'status': task_status,
+                    'tenant_id': tenant_id,
+                }
+                if task_status == 'signed':
+                    task['signed_at'] = now
+                ds.insert(TABLE_TASK, task)
+
+        record_event(ds, request_id, 'request.created', source='external',
+                     provider_id=provider_id, tenant_id=tenant_id,
+                     provider_event_id='external:request.created:%s' % request_id,
+                     payload={'scene': payload['scene'], 'origin': 'external'})
+        record_event(ds, request_id, 'request.submitted', source='external',
+                     provider_id=provider_id, tenant_id=tenant_id,
+                     provider_event_id='external:request.submitted:%s' % request_id,
+                     payload={'provider_request_id': payload.get('provider_request_id')})
+        if status == 'completed':
+            record_event(ds, request_id, 'request.completed', source='external',
+                         provider_id=provider_id, tenant_id=tenant_id,
+                         provider_event_id='external:request.completed:%s' % request_id,
+                         payload={'imported': True})
+
+    detail = get_request_detail(ds, request_id, tenant_id=tenant_id)
+    if status == 'completed':
+        completed = _request_or_404(ds, request_id, tenant_id)
+        try:
+            from meta.services.signature import writeback
+            writeback.write_signed_documents(ds, completed, tenant_id=tenant_id)
+        except Exception:  # noqa: BLE001 - 事件已落库，失败留待补偿
+            log.exception('外部导入签署件回写失败: request=%s', request_id)
+        _notify_target(ds, completed, 'on_completed', tenant_id)
+        detail = get_request_detail(ds, request_id, tenant_id=tenant_id)
+    detail['created'] = True
+    return detail
+
+
 def _normalize_participant(raw: Dict[str, Any], auth_required: str) -> Dict[str, Any]:
     role = raw.get('role')
     party_type = raw.get('party_type')
@@ -381,8 +672,11 @@ def submit_request(ds, request_id: int, *, tenant_id: int,
         record_event(ds, request_id, 'request.submitted', source='platform',
                      provider_id=target_provider, tenant_id=tenant_id,
                      payload={'provider_request_id': provider_request_id})
+        sign_links = _issue_sign_links(ds, request_id, tenant_id)
 
-    return get_request_detail(ds, request_id, tenant_id=tenant_id)
+    detail = get_request_detail(ds, request_id, tenant_id=tenant_id)
+    detail['sign_links'] = sign_links
+    return detail
 
 
 def _validate_provider_capabilities(provider_row) -> None:
@@ -414,6 +708,122 @@ def _assert_no_parallel(ds, request, documents, tenant_id) -> None:
             raise Conflict('同一文档已存在未终结签署请求: %s' % other['request_no'])
 
 
+# ------------------------------------------------------------------ 签署链接（外部签署页）
+
+def _issue_sign_links(ds, request_id: int, tenant_id: int) -> List[Dict[str, Any]]:
+    """为待签任务签发一次性访问 token；明文只返回本次调用，库内仅存哈希。"""
+    request = _request_or_404(ds, request_id, tenant_id)
+    expires_at = request.get('expires_at') or _default_expires(15)
+    tasks = ds.find(TABLE_TASK, {'request_id': request_id, 'tenant_id': tenant_id})
+    links = []
+    for task in tasks:
+        if task.get('action') not in ('sign', 'approve'):
+            continue
+        if task.get('status') in C.TASK_TERMINAL:
+            continue
+        token = secrets.token_urlsafe(32)
+        ds.update(TABLE_TASK, task['id'], {
+            'access_token_hash': _hash_token(token),
+            'token_expires_at': expires_at,
+        })
+        links.append({
+            'task_id': task['id'],
+            'document_id': task.get('document_id'),
+            'action': task.get('action'),
+            'token': token,
+            'expires_at': expires_at,
+        })
+    return links
+
+
+def _task_by_token(ds, token: str) -> Dict[str, Any]:
+    """token → 任务；非法 / 已终结 / 过期分别给出明确错误码。"""
+    if not token:
+        raise SignatureError('SIGNATURE_TOKEN_INVALID', '签署链接无效', 404)
+    rows = ds.find(TABLE_TASK, {'access_token_hash': _hash_token(token)}, limit=1)
+    if not rows:
+        raise SignatureError('SIGNATURE_TOKEN_INVALID', '签署链接无效或已失效', 404)
+    task = rows[0]
+    if task.get('status') in C.TASK_TERMINAL:
+        raise SignatureError('SIGNATURE_TOKEN_USED', '该签署任务已终结', 410)
+    expires_at = task.get('token_expires_at')
+    if expires_at and str(expires_at) < _now():
+        raise SignatureError('SIGNATURE_TOKEN_EXPIRED', '签署链接已过期', 410)
+    return task
+
+
+def get_sign_task(ds, token: str) -> Dict[str, Any]:
+    """外部签署页数据：只暴露签署所需字段，不含联系方式。"""
+    task = _task_by_token(ds, token)
+    request_row = ds.find_by_id(TABLE_REQUEST, task['request_id'])
+    if not request_row or request_row.get('tenant_id') != task.get('tenant_id'):
+        raise NotFound('签署请求不存在')
+    document = (ds.find_by_id(TABLE_DOCUMENT, task['document_id'])
+                if task.get('document_id') else None)
+    participant = (ds.find_by_id(TABLE_PARTICIPANT, task['participant_id'])
+                   if task.get('participant_id') else None)
+    return {
+        'request': {k: request_row.get(k) for k in (
+            'id', 'request_no', 'subject', 'scene', 'status',
+            'expires_at', 'business_object_type')},
+        'task': {k: task.get(k) for k in (
+            'id', 'action', 'status', 'token_expires_at')},
+        'document': {k: document.get(k) for k in (
+            'id', 'file_name', 'mime_type', 'version_no', 'sha256_before')}
+        if document else None,
+        'participant': {k: participant.get(k) for k in (
+            'display_name', 'role', 'party_type')} if participant else None,
+    }
+
+
+def submit_sign_action(ds, token: str, action: Optional[str], *,
+                       reason: Optional[str] = None,
+                       ip: Optional[str] = None,
+                       user_agent: Optional[str] = None) -> Dict[str, Any]:
+    """外部签署动作：sign / approve / decline；IP 与 UA 随事件留痕。"""
+    if action not in ('sign', 'approve', 'decline'):
+        raise SignatureError('SIGNATURE_INVALID_ACTION', '签署动作非法: %r' % action)
+    task = _task_by_token(ds, token)
+
+    request_row = ds.find_by_id(TABLE_REQUEST, task['request_id'])
+    if not request_row or request_row.get('tenant_id') != task.get('tenant_id'):
+        raise NotFound('签署请求不存在')
+    if request_row['status'] not in C.ACTIVE_REQUEST_STATUSES:
+        raise Conflict('签署请求当前状态不可签署: %s' % request_row['status'])
+    if action != 'decline' and action != task.get('action'):
+        raise SignatureError('SIGNATURE_INVALID_ACTION',
+                             '该签署任务仅允许动作 %s' % task.get('action'))
+
+    updates: Dict[str, Any] = {}
+    if ip:
+        updates['sign_ip'] = ip
+    if user_agent:
+        updates['sign_user_agent'] = user_agent
+    payload: Dict[str, Any] = {'action': action}
+
+    if action == 'decline':
+        event_type = 'task.declined'
+        if reason:
+            updates['decline_reason'] = reason
+            payload['reason'] = reason
+    else:
+        event_type = 'task.signed'
+
+    record_event(ds, task['request_id'], event_type, task_id=task['id'],
+                 source='platform', payload=payload,
+                 task_updates=updates or None,
+                 tenant_id=task['tenant_id'])
+
+    updated_task = ds.find_by_id(TABLE_TASK, task['id'])
+    updated_request = ds.find_by_id(TABLE_REQUEST, task['request_id'])
+    return {
+        'task_id': task['id'],
+        'action': action,
+        'task_status': updated_task['status'],
+        'request_status': updated_request['status'],
+    }
+
+
 # ------------------------------------------------------------------ 撤回
 
 def cancel_request(ds, request_id: int, *, tenant_id: int,
@@ -437,6 +847,28 @@ def cancel_request(ds, request_id: int, *, tenant_id: int,
     _notify_target(ds, _request_or_404(ds, request_id, tenant_id),
                    'on_cancelled', tenant_id)
     return get_request_detail(ds, request_id, tenant_id=tenant_id)
+
+
+# ------------------------------------------------------------------ 催办
+
+def remind_request(ds, request_id: int, *, tenant_id: int) -> Dict[str, Any]:
+    """催办进行中的请求；能力缺失抛 NotSupported（厂商侧重试由适配器负责）。"""
+    request = _request_or_404(ds, request_id, tenant_id)
+    if request['origin'] == 'external':
+        raise provider_registry.NotSupported('外部托管请求只同步结果，平台不得催办')
+    if request['status'] not in C.ACTIVE_REQUEST_STATUSES:
+        raise Conflict('仅进行中的请求可催办，当前: %s' % request['status'])
+    if not request.get('provider_id'):
+        raise SignatureError('SIGNATURE_NO_PROVIDER', '请求未绑定服务商', 409)
+
+    provider_row = _get_provider_row(ds, request['provider_id'], tenant_id)
+    adapter = provider_registry.get_provider(provider_row['adapter'])
+    if 'remind' not in adapter.capabilities():
+        raise provider_registry.NotSupported(
+            '%s 不支持催办' % provider_row['adapter'])
+    adapter.remind(ds, request, tenant_id=tenant_id)
+    return {'request_id': request_id, 'reminded': True,
+            'status': request['status']}
 
 
 # ------------------------------------------------------------------ 事件
@@ -567,11 +999,30 @@ def _maybe_complete(ds, request, tenant_id) -> None:
         record_event(ds, request['id'], 'request.completed', source='platform',
                      provider_id=request.get('provider_id'), tenant_id=tenant_id,
                      payload={'gating_tasks': len(gating)})
-        _notify_target(ds, _request_or_404(ds, request['id'], tenant_id),
-                       'on_completed', tenant_id)
+        completed = _request_or_404(ds, request['id'], tenant_id)
+        # D-ES-08：先回写签署件附件（attachments + attachment_links），
+        # 再交给 target 做业务侧回写；回写失败只记日志（事件已落库）
+        try:
+            from meta.services.signature import writeback
+            writeback.write_signed_documents(ds, completed, tenant_id=tenant_id)
+        except Exception:  # noqa: BLE001
+            log.exception('签署件回写失败: request=%s', request['id'])
+        _notify_target(ds, completed, 'on_completed', tenant_id)
 
 
 # ------------------------------------------------------------------ 回调
+
+def _task_id_for_provider(ds, request_id: int, provider_task_id,
+                          tenant_id: int) -> Optional[int]:
+    """厂商任务 ID → 本地任务 ID（回调 / 轮询共用）。"""
+    if not provider_task_id:
+        return None
+    for task in ds.find(TABLE_TASK, {'request_id': request_id,
+                                     'tenant_id': tenant_id}):
+        if task.get('provider_task_id') == provider_task_id:
+            return task['id']
+    return None
+
 
 def handle_callback(ds, provider_code: str, headers, body, *, tenant_id: int) -> Dict[str, Any]:
     """验签 → 解析 → 幂等落事件 → 物化状态。验签失败不落库。"""
@@ -600,14 +1051,8 @@ def handle_callback(ds, provider_code: str, headers, body, *, tenant_id: int) ->
         raise NotFound('未找到对应的签署请求: %s' % event.provider_request_id)
     request = requests[0]
 
-    task_id = None
-    if event.provider_task_id:
-        tasks = ds.find(TABLE_TASK, {'request_id': request['id'],
-                                     'tenant_id': tenant_id})
-        for task in tasks:
-            if task.get('provider_task_id') == event.provider_task_id:
-                task_id = task['id']
-                break
+    task_id = _task_id_for_provider(ds, request['id'], event.provider_task_id,
+                                    tenant_id)
 
     updates = {}
     if event.sign_ip:
@@ -684,6 +1129,93 @@ def rebuild_status(ds, request_id: int, *, tenant_id: int) -> Dict[str, Any]:
     ds.update(TABLE_REQUEST, request_id, updates)
     return {'request_id': request_id, 'status': request_status,
             'completed_at': completed_at}
+
+
+# ------------------------------------------------------------------ 兜底轮询
+
+#: 超过 N 分钟无事件才轮询（spec §4.5）
+POLL_STALE_MINUTES = 10
+POLL_LIMIT = 50
+
+
+def _is_stale(ds, request_id: int, tenant_id: int, minutes: int) -> bool:
+    last = ds.find(TABLE_EVENT, {'request_id': request_id,
+                                 'tenant_id': tenant_id},
+                   order_by='id DESC', limit=1)
+    if not last:
+        return True
+    try:
+        happened = datetime.strptime(str(last[0].get('occurred_at')),
+                                     '%Y-%m-%d %H:%M:%S')
+    except (TypeError, ValueError):
+        return True
+    return (datetime.now() - happened).total_seconds() >= minutes * 60
+
+
+def poll_request(ds, request_id: int, *, tenant_id: int,
+                 stale_minutes: int = POLL_STALE_MINUTES,
+                 force: bool = False) -> Dict[str, Any]:
+    """兜底轮询单条请求：差异以 ``source='poll'`` 落事件（幂等）。"""
+    request = _request_or_404(ds, request_id, tenant_id)
+    if request['origin'] == 'external':
+        raise provider_registry.NotSupported('外部托管请求只同步结果，平台不得轮询')
+    if request['status'] not in C.ACTIVE_REQUEST_STATUSES:
+        raise Conflict('仅进行中的请求可轮询，当前: %s' % request['status'])
+    if not request.get('provider_id'):
+        raise SignatureError('SIGNATURE_NO_PROVIDER', '请求未绑定服务商', 409)
+    if not force and not _is_stale(ds, request_id, tenant_id, stale_minutes):
+        return {'request_id': request_id, 'skipped': True, 'reason': 'fresh'}
+
+    provider_row = _get_provider_row(ds, request['provider_id'], tenant_id)
+    adapter = provider_registry.get_provider(provider_row['adapter'])
+    try:
+        events = adapter.query_status(ds, request, tenant_id=tenant_id) or []
+    except (provider_registry.NotSupported, NotImplementedError):
+        return {'request_id': request_id, 'skipped': True,
+                'reason': 'unsupported'}
+
+    applied: List[str] = []
+    duplicates = 0
+    for event in events:
+        task_id = _task_id_for_provider(ds, request_id, event.provider_task_id,
+                                        tenant_id)
+        result = record_event(
+            ds, request_id, event.event_type, task_id=task_id,
+            provider_id=provider_row['id'],
+            provider_event_id=event.provider_event_id,
+            source='poll', payload=event.payload,
+            occurred_at=event.occurred_at, tenant_id=tenant_id)
+        if result['duplicate']:
+            duplicates += 1
+        else:
+            applied.append(result['event_type'])
+    return {'request_id': request_id, 'skipped': False,
+            'applied': applied, 'duplicates': duplicates}
+
+
+def poll_pending(ds, *, tenant_id: int, limit: int = POLL_LIMIT,
+                 stale_minutes: int = POLL_STALE_MINUTES) -> Dict[str, Any]:
+    """扫描长时间无事件的进行中请求并逐条轮询；单条失败不影响整批。"""
+    rows = ds.find(TABLE_REQUEST, {'tenant_id': tenant_id}, order_by='id ASC')
+    targets = [r for r in rows
+               if r.get('origin') != 'external'
+               and r.get('provider_id')
+               and r.get('status') in C.ACTIVE_REQUEST_STATUSES]
+    batch = targets[:limit]
+    results: List[Dict[str, Any]] = []
+    for request in batch:
+        try:
+            results.append(poll_request(ds, request['id'], tenant_id=tenant_id,
+                                        stale_minutes=stale_minutes))
+        except Exception as exc:  # noqa: BLE001 - 单条失败留待下轮
+            log.exception('兜底轮询失败: request=%s', request['id'])
+            results.append({'request_id': request['id'], 'error': str(exc)})
+    return {
+        'scanned': len(batch),
+        'applied': sum(len(r.get('applied') or []) for r in results),
+        'failed': sum(1 for r in results if r.get('error')),
+        'results': results,
+    }
 
 
 # ------------------------------------------------------------------ 查询

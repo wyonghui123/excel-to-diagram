@@ -96,7 +96,7 @@ EVENT_TYPES = (
     'evidence.failed',
 )
 
-EVENT_SOURCES = ('platform', 'callback', 'poll', 'manual')
+EVENT_SOURCES = ('platform', 'callback', 'poll', 'manual', 'external')
 
 #: 事件 → 请求状态的简单映射；request.completed 由"全部任务已签"聚合判定
 EVENT_REQUEST_STATUS = {

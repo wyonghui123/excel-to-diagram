@@ -4,8 +4,10 @@
 P1 口径：
 - ``can_start``：BO 存在、租户一致、未关闭/终止、审批状态可签。
 - ``on_completed`` / ``on_cancelled``：按 D-ES-08 **不写 BO 主表业务字段**；
-  签署件附件回挂与状态快照随证据包一起在 P1 后续落地，这里保持空实现，
-  避免把签署状态写成 BO 的第二真源。
+  签署件附件（``attachments`` + ``attachment_links``，``link_role='signed'``）
+  由 ``signature.writeback`` 统一回挂，本适配器不重复建链接。
+  状态快照随证据包一起在 P1 后续落地，这里保持空实现，避免把签署状态
+  写成 BO 的第二真源。
 """
 
 from typing import Any, Dict
