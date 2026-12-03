@@ -13,7 +13,7 @@ from meta.core.coercion import is_blank
 from meta.core.key_template_engine import _SEQUENCES_TABLE
 from meta.core.number_sequence_engine import (
     NumberSequenceEngine, NumberSequenceError)
-from meta.services.inventory_guard_service import InventoryError
+from meta.core.inventory_errors import InventoryError
 
 SEQUENCE_TABLE = _SEQUENCES_TABLE
 

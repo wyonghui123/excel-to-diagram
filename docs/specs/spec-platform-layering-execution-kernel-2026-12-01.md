@@ -4,7 +4,7 @@
 > 日期: 2026-12-01
 > 修订: 2026-12-01 二次核验——TBD-1~TBD-10 全部按数据库/schema/服务/前端实测复核，Spec 由「拟建方案」修正为「现状已具备 + 剩余缺口」。
 > 修订: 2026-12-02 按横切能力口径纠正 L5 范围——`pricing_*` 内核族/配置价/汇率/外部价源→L5，域适配逐个显式登记→L4，删除 L4 裸 `pricing` 模式（见 FR-003-3）。
-> 修订: 2026-12-03 增补 FR-003-5——L4 实测 61,375 行 / 171 文件，盘点出 10,085 行 / 38 文件（16.4%）可下沉（金额内核/财务横切/编排骨架/平台机制），并区分 38 个 interceptor 样板与 21 个域规则守卫；同日完成 11 文件 / 1,634 行的逻辑归属（未搬目录），契约测试全绿。
+> 修订: 2026-12-03 增补 FR-003-5——L4 实测 61,375 行 / 171 文件，盘点出 10,085 行 / 38 文件（16.4%）可下沉（金额内核/财务横切/编排骨架/平台机制），并区分 38 个 interceptor 样板与 21 个域规则守卫；同日完成 12 文件 / 1,686 行的逻辑归属（未搬目录），契约测试全绿。
 > 性质: 架构收敛 Spec（不是新功能开发）；P0 只加守卫与契约，不搬目录、不拆微服务、不改表结构。
 >
 > 来源：两轮分层研究分析（代码量实测 + 头部产品对标 + WM/MES 拆分判断）与用户已采纳的 4 项调整。
@@ -169,7 +169,7 @@
 | L1 业务平台 | 规则下发 | 已归属 L1：`sales_config_guard_service` + `sales_config_guard_interceptor`；`config_rule_guard_service` 原已在 L0、`project_task_guard` 原已在 L1 | 426 / 2（已落） | — |
 | L2 主数据 | 物料结构守卫（已正确归属） | `item_structure_guard_service` 核验已在 L2，不在 L4 待下沉范围 | 668 / 1（不计入） | — |
 | L2 主数据 | 序列号追踪 | 已归属 L2：`serial_tracking_guard_interceptor` | 66 / 1（已落） | — |
-| L0 技术平台 | 单据取号 | `inventory_document_sequence` | 52 / 1 | P1 |
+| L0 技术平台 | 单据取号 | 已归属 L0：`inventory_document_sequence`（错误类改引 `meta.core.inventory_errors`，解除对 `inventory_guard_service` 的依赖） | 52 / 1（已落） | — |
 | L0 技术平台 | 导入能力 | `supplier_sourcing_import_service`（复用既有 `import_export`） | 252 / 1 | P2 |
 | L0 技术平台 | Action 声明式注册 | `bo_action_registrations` / `fulfillment_action_registrations` | 1,175 / 2 | P1 |
 | **合计（初盘）** | | | **10,085 / 38（16.4%）**；扣除已在正确层的 1,338 行（`config_rule_guard_service` 370 / `project_task_guard` 300 / `item_structure_guard_service` 668），**L4 内真实可下沉 8,747 行** | |
@@ -204,11 +204,12 @@
 - 金额内核上提前，静态校验其无任何 L4 import（取数端口白名单除外）。
 
 **落地记录（2026-12-03，P0 逻辑归属，未搬目录）**：
-- **已归属目标层并测试全绿（11 文件 / 1,634 行）**：
+- **已归属目标层并测试全绿（12 文件 / 1,686 行）**：
   - 第一批 8 文件 / 1,147 行：`serial_tracking_guard_interceptor`→L2（66）、`payment_term_schedule_service`/`_guard_service`/`_guard_interceptor`→L5（271）、`grir_accrual_service`→L5（519）、`fulfillment_routing_service`+`fulfillment_templates`→L1（258）、`commitment_policies`→L1（33）。
   - 第二批 3 文件 / 487 行：`sales_config_guard_service`+`sales_config_guard_interceptor`→L1（426）、`grir_accrual_actions`→L5（61）。
-- **实现要点**：L4 的 `^fulfillment_` / `^commitment_` / `^sales_` 改为负向前瞻排除已迁移模块（`^fulfillment_(?!routing_service$|templates$)`、`^commitment_(?!policies$)`、`^sales_(?!config_guard_service$|config_guard_interceptor$)`）；`^payment_term` 整体从 L4 移入 L5；`serial_tracking_guard_interceptor` 从 L4 显式项移入 L2。`python d:\filework\test.py --file meta/tests/test_layering_contract.py` 13 项全绿，`layer_violations` 计数未增长。
-- **剩余 7,113 行 = 定价 1,479（FR-003 已立项）+ 待解倒挂 5,634**。待解明细：金额内核 1,835（L5→L4：`amount_*` 直连单据服务，且 `test_pricing_capability_split` 显式冻结为 L4）；财务 1,341（`billing_plan_*` 依赖 `sales_order_guard`、`supplier_uninvoiced_*` 依赖 `vendor_invoice_match`）；编排 537（`fulfillment_action_registrations` 依赖 `shipment_service`、`commitment_service`/`_handlers` 依赖 `inventory_reservation`）；`reversal_primitives` 598（依赖 10+ L4 单据）；`bo_action_registrations` 695（直连多域 handler）；`supplier_sourcing_import_service` 252（依赖 `supplier_negotiation`）；`inventory_document_sequence` 52（依赖 `inventory_guard_service`）。
+  - 第三批 1 文件 / 52 行：`inventory_document_sequence`→L0（错误类改引 `meta.core.inventory_errors`，不再 import `inventory_guard_service`）。
+- **实现要点**：L4 的 `^fulfillment_` / `^commitment_` / `^sales_` 改为负向前瞻排除已迁移模块（`^fulfillment_(?!routing_service$|templates$)`、`^commitment_(?!policies$)`、`^sales_(?!config_guard_service$|config_guard_interceptor$)`）；`^payment_term` 整体从 L4 移入 L5；`serial_tracking_guard_interceptor` 从 L4 显式项移入 L2；L4 的 `^inventory_` 改为 `^inventory_(?!document_sequence$)`。`python d:\filework\test.py --file meta/tests/test_layering_contract.py` 13 项全绿，`layer_violations` 计数未增长。
+- **剩余 7,061 行 = 定价 1,479（FR-003 已立项）+ 待解倒挂 5,582**。待解明细：金额内核 1,835（L5→L4：`amount_*` 直连单据服务，且 `test_pricing_capability_split` 显式冻结为 L4）；财务 1,341（`billing_plan_*` 依赖 `sales_order_guard`、`supplier_uninvoiced_*` 依赖 `vendor_invoice_match`）；编排 537（`fulfillment_action_registrations` 依赖 `shipment_service`、`commitment_service`/`_handlers` 依赖 `inventory_reservation`）；`reversal_primitives` 598（依赖 10+ L4 单据）；`bo_action_registrations` 695（直连多域 handler）；`supplier_sourcing_import_service` 252（依赖 `supplier_negotiation`）。
 
 ---
 
