@@ -16,10 +16,30 @@
    "dynamic": 0,
    "write": 0
   },
-  "meta/api/bo_api.py": {
-   "literal": 7,
-   "dynamic": 5,
+  "meta/api/bo/actions.py": {
+   "literal": 0,
+   "dynamic": 1,
+   "write": 0
+  },
+  "meta/api/bo/crud.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/api/bo/helpers.py": {
+   "literal": 3,
+   "dynamic": 2,
+   "write": 0
+  },
+  "meta/api/bo/permissions.py": {
+   "literal": 2,
+   "dynamic": 0,
    "write": 2
+  },
+  "meta/api/bo/relations.py": {
+   "literal": 1,
+   "dynamic": 2,
+   "write": 0
   },
   "meta/api/data_permission_api.py": {
    "literal": 0,
@@ -1901,9 +1921,44 @@
    "dynamic": 0,
    "write": 0
   },
-  "meta/services/vendor_invoice_match_service.py": {
-   "literal": 16,
-   "dynamic": 9,
+  "meta/services/vendor_invoice_match/adjustments.py": {
+   "literal": 2,
+   "dynamic": 2,
+   "write": 0
+  },
+  "meta/services/vendor_invoice_match/base.py": {
+   "literal": 4,
+   "dynamic": 1,
+   "write": 0
+  },
+  "meta/services/vendor_invoice_match/lifecycle.py": {
+   "literal": 0,
+   "dynamic": 1,
+   "write": 0
+  },
+  "meta/services/vendor_invoice_match/matching.py": {
+   "literal": 3,
+   "dynamic": 2,
+   "write": 0
+  },
+  "meta/services/vendor_invoice_match/persistence.py": {
+   "literal": 0,
+   "dynamic": 1,
+   "write": 0
+  },
+  "meta/services/vendor_invoice_match/policies.py": {
+   "literal": 4,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/vendor_invoice_match/schedules.py": {
+   "literal": 0,
+   "dynamic": 1,
+   "write": 0
+  },
+  "meta/services/vendor_invoice_match/validation.py": {
+   "literal": 3,
+   "dynamic": 1,
    "write": 0
   },
   "meta/services/wave_allocation_service.py": {

@@ -34,10 +34,18 @@ from meta.core.models_value_help import (
     ValueHelpConfig,
     ValueHelpSource,
 )
-import meta.api.bo_api as bo_api
+import meta.api.bo.common as bo_common
+import meta.api.bo.crud as bo_crud
 
 TARGET_BO = 't10_api_wh_uom'
 GUARD_BO = 't10_api_wh_item'
+
+
+def _patch_bo(monkeypatch, fake_bo, fake_ds_factory):
+    """路由实现已拆分：同时替换 crud（直接调用）与 common（间接调用）的取数入口。"""
+    monkeypatch.setattr(bo_crud, '_get_bo', lambda: fake_bo)
+    monkeypatch.setattr(bo_crud, '_get_data_source', fake_ds_factory)
+    monkeypatch.setattr(bo_common, '_get_data_source', fake_ds_factory)
 
 
 # ---------------------------------------------------------------- fake infra
@@ -159,8 +167,7 @@ class TestCreateBoValueHelpGuard:
 
     def test_invalid_value_rejected_before_create(self, app_client, admin_headers, monkeypatch):
         fake_bo = _RecordingBO()
-        monkeypatch.setattr(bo_api, '_get_bo', lambda: fake_bo)
-        monkeypatch.setattr(bo_api, '_get_data_source', lambda: _FakeDataSource(count=0))
+        _patch_bo(monkeypatch, fake_bo, lambda: _FakeDataSource(count=0))
 
         _, client = app_client
         resp = client.post(
@@ -178,8 +185,7 @@ class TestCreateBoValueHelpGuard:
 
     def test_valid_value_passes_through(self, app_client, admin_headers, monkeypatch):
         fake_bo = _RecordingBO()
-        monkeypatch.setattr(bo_api, '_get_bo', lambda: fake_bo)
-        monkeypatch.setattr(bo_api, '_get_data_source', lambda: _FakeDataSource(count=1))
+        _patch_bo(monkeypatch, fake_bo, lambda: _FakeDataSource(count=1))
 
         _, client = app_client
         resp = client.post(
@@ -196,8 +202,7 @@ class TestCreateBoValueHelpGuard:
     def test_unregistered_object_skips_validation(self, app_client, admin_headers, monkeypatch):
         """未在 registry 中注册的对象不做 value_help 校验（既有行为不变）。"""
         fake_bo = _RecordingBO()
-        monkeypatch.setattr(bo_api, '_get_bo', lambda: fake_bo)
-        monkeypatch.setattr(bo_api, '_get_data_source', lambda: _FakeDataSource(count=0))
+        _patch_bo(monkeypatch, fake_bo, lambda: _FakeDataSource(count=0))
 
         _, client = app_client
         resp = client.post(
@@ -216,8 +221,7 @@ class TestUpdateBoValueHelpGuard:
 
     def test_int_id_invalid_value_rejected_before_update(self, app_client, admin_headers, monkeypatch):
         fake_bo = _RecordingBO()
-        monkeypatch.setattr(bo_api, '_get_bo', lambda: fake_bo)
-        monkeypatch.setattr(bo_api, '_get_data_source', lambda: _FakeDataSource(count=0))
+        _patch_bo(monkeypatch, fake_bo, lambda: _FakeDataSource(count=0))
 
         _, client = app_client
         resp = client.put(
@@ -233,8 +237,7 @@ class TestUpdateBoValueHelpGuard:
 
     def test_string_id_valid_value_passes_through(self, app_client, admin_headers, monkeypatch):
         fake_bo = _RecordingBO()
-        monkeypatch.setattr(bo_api, '_get_bo', lambda: fake_bo)
-        monkeypatch.setattr(bo_api, '_get_data_source', lambda: _FakeDataSource(count=1))
+        _patch_bo(monkeypatch, fake_bo, lambda: _FakeDataSource(count=1))
 
         _, client = app_client
         resp = client.put(
@@ -251,8 +254,7 @@ class TestUpdateBoValueHelpGuard:
     def test_partial_update_without_guarded_field_passes(self, app_client, admin_headers, monkeypatch):
         """只更新无关字段时不做 value_help 校验（不拿库中旧值误判）。"""
         fake_bo = _RecordingBO()
-        monkeypatch.setattr(bo_api, '_get_bo', lambda: fake_bo)
-        monkeypatch.setattr(bo_api, '_get_data_source', lambda: _FakeDataSource(count=0))
+        _patch_bo(monkeypatch, fake_bo, lambda: _FakeDataSource(count=0))
 
         _, client = app_client
         resp = client.put(

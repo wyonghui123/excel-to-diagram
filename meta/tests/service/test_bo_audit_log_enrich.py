@@ -120,7 +120,7 @@ def _patch_data_source(audit_db_path, monkeypatch):
     from meta.core.datasource import get_data_source
     ds = get_data_source("sqlite", database=audit_db_path)
     import meta.api.audit_api as audit_api_mod
-    import meta.api.bo_api as bo_api_mod
+    import meta.api.bo.common as bo_api_mod
     monkeypatch.setattr(audit_api_mod, "_data_source", ds)
     monkeypatch.setattr(bo_api_mod, "_data_source", ds)
     return ds

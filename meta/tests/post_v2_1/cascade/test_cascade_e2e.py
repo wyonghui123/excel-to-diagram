@@ -23,7 +23,7 @@ class TestCascadeBrowserE2E:
 
 
     def test_api_batch_delete_endpoint_exists(self):
-        from meta.api import bo_api
+        from meta.api.bo import crud as bo_api
         import inspect
         source = inspect.getsource(bo_api)
         assert 'batch_delete' in source, "bo_api.py 应包含 batch_delete endpoint"
