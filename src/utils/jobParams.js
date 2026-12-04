@@ -11,6 +11,8 @@
  *   · 不猜测类型：schema 缺失/为空时返回空表单，不渲染任何字段。
  */
 
+import { resolveFormFieldType } from '@/utils/fieldWidgets'
+
 //: 与后端 `job_params.SECRET_KEY_PARTS` 保持同源（仅用于选择 password 控件）。
 export const SECRET_KEY_PARTS = ['password', 'token', 'secret', 'key']
 
@@ -44,6 +46,7 @@ function propertiesOf(schema) {
  * `params_schema` → `MetaForm.fields`。
  * 映射: string→text / integer|number→number / boolean→switch /
  *       enum→select / const→text(disabled) / secret→password。
+ *       类型归一化统一走 `@/utils/fieldWidgets` 的 resolveFormFieldType。
  * @param {object|null|undefined} schema
  * @returns {Array<object>}
  */
@@ -66,24 +69,19 @@ export function schemaToFields(schema) {
       field.type = 'password'
       return field
     }
-    if (spec.type === 'boolean') {
-      field.type = 'switch'
-      return field
-    }
-    if (spec.type === 'integer' || spec.type === 'number') {
-      field.type = 'number'
-      return field
-    }
-    if (Array.isArray(spec.enum) && spec.enum.length > 0) {
-      field.type = 'select'
-      field.options = spec.enum.map((value) => ({
+    const enumValues = Array.isArray(spec.enum) ? spec.enum : []
+    field.type = resolveFormFieldType(spec.type, {
+      hasOptions: enumValues.length > 0,
+    })
+    if (field.type === 'select') {
+      field.options = enumValues.map((value) => ({
         label: (ui.enum_labels && ui.enum_labels[value]) || String(value),
         value
       }))
-      return field
     }
-    field.type = 'text'
-    if (Object.prototype.hasOwnProperty.call(spec, 'const')) field.disabled = true
+    if (field.type === 'text' && Object.prototype.hasOwnProperty.call(spec, 'const')) {
+      field.disabled = true
+    }
     return field
   })
 }

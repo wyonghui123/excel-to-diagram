@@ -4,9 +4,13 @@
 规则（只约束生产代码，测试文件不计入冻结）：
   1. `src/views/**` 不得新增 axios / fetch 直连，HTTP 调用应落在 services 层；
   2. `src/components/**` 不得新增对 `views/` 的 import，组件只依赖 components /
-     composables / services，反向依赖视图视为分层违规。
+     composables / services，反向依赖视图视为分层违规；
+  3. `src/utils/**`（FE-L0 纯工具）不得 import `views/` 或 `components/`。
 
 存量冻结为下列文件集合，只减不增；新增违规即红（TBD-7）。
+
+注：`src/components/common/**` 仍承载 MetaTable / MetaListPage 等业务组件，
+因此不采用「common 零业务依赖」口径，只守「组件不得反向依赖页面」这条边界。
 """
 import re
 from pathlib import Path
@@ -18,6 +22,7 @@ pytestmark = pytest.mark.unit
 REPO_ROOT = Path(__file__).resolve().parents[3]
 VIEWS_DIR = REPO_ROOT / 'src' / 'views'
 COMPONENTS_DIR = REPO_ROOT / 'src' / 'components'
+UTILS_DIR = REPO_ROOT / 'src' / 'utils'
 
 SOURCE_SUFFIXES = frozenset({'.vue', '.js', '.ts'})
 TEST_MARKERS = ('__tests__', '.spec.', '.test.')
@@ -38,11 +43,17 @@ FROZEN_COMPONENT_VIEW_FILES = frozenset({
     'src/components/common/RelationScopeTree/RelationScopeTree.vue',
 })
 
+#: 生产 utils 反向依赖 views/components 的存量（当前为 0）。
+FROZEN_UTILS_UPWARD_FILES = frozenset()
+
 VIEW_HTTP_RE = re.compile(
     r"from\s+['\"]axios['\"]|require\(\s*['\"]axios['\"]\s*\)|\bfetch\s*\(",
 )
 COMPONENT_VIEW_IMPORT_RE = re.compile(
     r"(?:from|import\()\s*['\"][^'\"]*views/",
+)
+UTILS_UPWARD_IMPORT_RE = re.compile(
+    r"(?:from|import\()\s*['\"][^'\"]*(?:views|components)/",
 )
 
 
@@ -83,6 +94,12 @@ def test_components_no_new_view_imports():
     assert not added, 'components 新增对 views 的反向依赖：%s' % added
 
 
+def test_utils_no_upward_imports():
+    actual = _scan(UTILS_DIR, UTILS_UPWARD_IMPORT_RE)
+    added = sorted(actual - FROZEN_UTILS_UPWARD_FILES)
+    assert not added, 'utils 新增对 views/components 的反向依赖：%s' % added
+
+
 def test_guard_detects_violation(tmp_path):
     view = tmp_path / 'views' / 'BadView.vue'
     view.parent.mkdir()
@@ -98,3 +115,9 @@ def test_guard_detects_violation(tmp_path):
     assert _scan(tmp_path / 'views', VIEW_HTTP_RE, base=tmp_path) == {'views/BadView.vue'}
     assert _scan(tmp_path / 'components', COMPONENT_VIEW_IMPORT_RE,
                  base=tmp_path) == {'components/BadComponent.vue'}
+
+    util = tmp_path / 'utils' / 'badUtils.js'
+    util.parent.mkdir()
+    util.write_text("import X from '@/views/Foo.vue'\n", encoding='utf-8')
+    assert _scan(tmp_path / 'utils', UTILS_UPWARD_IMPORT_RE,
+                 base=tmp_path) == {'utils/badUtils.js'}

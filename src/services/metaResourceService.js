@@ -13,6 +13,7 @@
  *   - enabled_when 只支持 { field, in: [] }
  */
 import { apiRoot, apiV1, apiV2 } from '@/utils/httpClient'
+import { resolveFormFieldType } from '@/utils/fieldWidgets'
 import { ElMessageBox } from 'element-plus'
 
 const API_V2_PREFIX = '/api/v2'
@@ -20,7 +21,6 @@ const API_V1_PREFIX = '/api/v1'
 const API_ROOT_PREFIX = '/api/'
 
 const JSON_FIELD_TYPES = new Set(['json', 'object'])
-const NUMBER_WIDGETS = new Set(['number', 'integer', 'float', 'decimal'])
 
 /** 按点路径取值（'data.items' → source.data.items） */
 export function pathGet(source, dotPath) {
@@ -348,12 +348,9 @@ export function toFormControls(fields, {
 } = {}) {
   return (fields || []).map((field) => {
     const widget = field.widget || field.field_type || 'text'
-    let type = 'text'
-    if (widget === 'switch') type = 'switch'
-    else if (widget === 'select' || (field.options || []).length) type = 'select'
-    else if (widget === 'textarea') type = 'textarea'
-    else if (widget === 'password') type = 'password'
-    else if (NUMBER_WIDGETS.has(widget)) type = 'number'
+    const type = resolveFormFieldType(widget, {
+      hasOptions: (field.options || []).length > 0,
+    })
 
     const readonlyByCondition = isFieldReadonly(
       { key: field.key, readonly: field.readonly, roles: field.roles, readonly_when: field.readonly_when },

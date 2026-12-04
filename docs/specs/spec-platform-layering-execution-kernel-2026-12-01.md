@@ -1,6 +1,6 @@
 # 平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）
 
-> **状态: 已实施（2026-12-03 复核；FR-001 ~ FR-014 均有落地记录与验收结果；NFR/IF/TR 全部复核通过，见 §4–§6）；FR-015（前端分层）为 2026-12-04 新增研究稿，未实施**
+> **状态: 已实施（2026-12-03 复核；FR-001 ~ FR-014 均有落地记录与验收结果；NFR/IF/TR 全部复核通过，见 §4–§6）；FR-015（前端分层）M5.1（T0/T1/T8）已于 2026-12-04 落地，T2–T7/T9/T10 未实施**
 > 日期: 2026-12-01
 > 修订: 2026-12-01 二次核验——TBD-1~TBD-10 全部按数据库/schema/服务/前端实测复核，Spec 由「拟建方案」修正为「现状已具备 + 剩余缺口」。
 > 修订: 2026-12-02 按横切能力口径纠正 L5 范围——`pricing_*` 内核族/配置价/汇率/外部价源→L5，域适配逐个显式登记→L4，删除 L4 裸 `pricing` 模式（见 FR-003-3）。
@@ -614,7 +614,7 @@
 
 | 层 | 目录 | 允许依赖 | 禁止 |
 |---|---|---|---|
-| FE-L0 平台 UI | `src/components/common`、`src/components/ui`、`src/utils`、`src/styles` | Element Plus、FE-L0 | `src/services/*` 业务模块、域 store、`src/views` |
+| FE-L0 平台 UI | `src/utils`、`src/styles`、`src/components/common` 中的纯壳（App*） | Element Plus、FE-L0 | `src/views`、`src/components`（utils 侧） |
 | FE-L1 通用业务组件 | `src/components/business` | FE-L0、`src/services` 通用接口 | `src/views`、跨域业务规则 |
 | FE-L2 领域页面 | `src/views`、`src/router`、schema `ui_view_config` | FE-L0/L1、services 全域 | 直接 `axios` / `fetch` |
 
@@ -624,7 +624,7 @@
    - **C 薄页收敛 → FE-L2 配置化**：`ChangeHistory` 75、`TaskBoard` 138、`MobileTaskList` 52、`TaskCenter` 152、`PlatformOpsJobs` 163、`IntegrationImports` 316、`HandlingUnitDocs` 266、`SignatureRequestListPage` 321。正确样板：`IntegrationResourceView` 22 行直接挂 `MetaResourcePage`。
    - **不做**：`ComponentComparison` 8,392、`AADiagramApp` 6,403、`LayoutControlPanel` 1,892 及图表/看板——产品核心，不是下沉对象。
 
-3. **伪通用组件归位**（FE-L0 → FE-L1）：`DetailPage` 2,212（`docFlowService`）、`AssociationSection` ≈2,195（`taskService`）、`SearchHelpDialog` 1,451（`permissionService`）、`ConditionRuleEditor` 1,013（`permissionService`）、`RuleTracePanel` 811（`ruleCenterService`）、`AmountBreakdownPanel` 358（`amountTraceService`）。`common` 必须回到零业务 API 依赖。
+3. **伪通用组件归位**（FE-L1 → `business`）：`DetailPage` 2,212（`docFlowService`）、`AssociationSection` ≈2,195（`taskService`）、`SearchHelpDialog` 1,451（`permissionService`）、`ConditionRuleEditor` 1,013（`permissionService`）、`RuleTracePanel` 811（`ruleCenterService`）、`AmountBreakdownPanel` 358（`amountTraceService`）。注意：`common` 仍承载 MetaTable/MetaListPage/MetaForm 等业务组件，**不采用「零业务依赖」口径**；可执行边界是「组件不得反向依赖 `views`」。
 
 4. **先去重再下沉**：合并两份 `MetaForm`（`common` 639 行 / `meta` 327 行），否则下沉会放大分裂。
 
@@ -658,7 +658,7 @@
 **目标态：三层真源 + 三个注册表**
 
 - 真源（只定义一次）：实体 schema（字段/类型/枚举/关系/只读）、页面 schema（`ui_view_config`）、权限与动作（`FieldPolicyEngine` + action policy）。
-- 前端派生（只读、集中注册）：`fieldWidgetMap.js`（类型 → 控件，唯一）、`target_bo → selector`（值帮助唯一表）、`PAGE_TYPE_COMPONENTS`（page_type → 页面，唯一）、格式化按字段类型自动选 money/qty/uom/date、枚举 label/color 只取 `/api/v2/meta/enums/batch`。
+- 前端派生（只读、集中注册）：`src/utils/fieldWidgets.js`（类型 → 控件，唯一）、`target_bo → selector`（值帮助唯一表）、`PAGE_TYPE_COMPONENTS`（page_type → 页面，唯一）、格式化按字段类型自动选 money/qty/uom/date、枚举 label/color 只取 `/api/v2/meta/enums/batch`。
 - 禁止：前端硬编码字段列表、枚举色、只读规则；新增控件类型或页面类型只允许改一个文件。
 
 **任务分解（T0–T10）**
@@ -666,23 +666,29 @@
 | 任务 | 优先级 | 改动面 | 内容 | 验收 |
 |---|---|---|---|---|
 | T0 清理零引用 | P0 | S | 删 `meta/MetaForm.vue` + 其 spec（先比对能力并入 common 版）；`MetaListV2` 二选一（删除或接入大列表）；`MetaTable` 保留（5 个页面在用） | `rg` 零引用；build/test 绿 |
-| T1 控件注册表 | P0 | M | 新建 `fieldWidgetMap.js`，收敛 4 处 type→组件与 2 处 TAG_TYPE_MAP；未知类型 dev 告警 + text 兜底 | 全库仅 1 份映射；新增类型只改 1 个文件 |
+| T1 控件注册表 | P0 | M | ✅ 已落 `src/utils/fieldWidgets.js`：`resolveFormFieldType()` 统一 `metaResourceService.toFormControls` / `jobParams.schemaToFields` / MetaForm 的类型词汇；`TAG_TYPE_MAP` 属枚举颜色，并入 T2 | 全库仅 1 份 type→控件归一；新增类型只改 1 个文件 |
 | T2 枚举单源 | P1 | M | `enum_values[].color` 为唯一色源；下线 `badge_colors` / `ui_badge.color_map`；`EnumTag` 只渲染 | 改 YAML 一处，列表/详情/表单同步；新增硬编码 = 0 |
 | T3 view-config 单出口 | P1 | S | 保留 v2，下线 `meta_api` v1；`schema_version` 不匹配时回退并告警 | 仅 1 个 endpoint；契约测试覆盖 5 类视图 |
 | T4 只读/必填单源 | P1 | M | 后端 `FieldPolicyEngine` 唯一判定；前端删本地回退；明确 `readonly_always` 与 `ui.editable` 优先级 | 抽 10 个对象，表单/表格/API 三处一致 |
 | T5 值帮助注册表 | P2 | S | `target_bo` → selector 单表；`ValueHelpField` 只消费；未知 target_bo dev 报错 | 页面不再自选 3 个 selector |
 | T6 page_type 单点 | P1 | S | 新增 `PAGE_TYPE_COMPONENTS`，4 处共用；未知类型 warn | 新增 page_type 只改 1 处 |
 | T7 页面 schema 校验 | P2 | M | `ui_view_config` JSON Schema + CI 校验 366 YAML；字段引用须存在于实体 schema | 未知字段 / 非法 widget 被 CI 拦截 |
-| T8 前端分层守卫 | P0 | S | import 图扫描 + `frontend_layering_baseline.json` 只减；`common` 业务 import 6 → 0 | 新增越界 CI 红 |
+| T8 前端分层守卫 | P0 | S | ✅ `test_frontend_layering_guard.py` 三条规则：views 禁直连 HTTP、components 禁反向 import views（冻结 7 文件）、utils 禁 import views/components；不采用「common 零业务依赖」口径 | 新增越界即红；4 条测试通过 |
 | T9 原语下沉 | P2 | L | 金额/币种/税率、批次序列号、组织/客商、单位换算、扫码；依赖 T1 的格式化分派 | A 档每项唯一实现，schema 页面直接复用 |
 | T10 页面收敛 | P2 | L | 报表页工厂 + 8 个薄页；6 个伪通用组件归位 `business` | 薄页 ≥6 个收敛；`common` 业务依赖 0 |
 
 **里程碑**
 
-- **M5.1 止损**（T0/T1/T8）：去死代码、控件单源、守卫上线。
+- **M5.1 止损**（T0/T1/T8）✅ 2026-12-04 已落地：删除零引用 `meta/MetaForm.vue`、`fieldWidgets.js` 类型单源、components/utils 分层守卫。
 - **M5.2 元数据出口统一**（T2/T3/T4/T6）：枚举 / 视图 / 权限 / 页面类型各一源。
 - **M5.3 治理与契约**（T5/T7）：值帮助注册表、页面 schema 校验。
 - **M5.4 下沉与收敛**（T9/T10）：原语下沉、薄页与报表工厂。
+
+**落地记录（2026-12-04，M5.1）**
+
+- **T0**：`src/components/meta/MetaForm.vue`（327 行，仅被自身 spec 引用）与其 spec 已删除；`MetaTable` 保留（TaskRuns / PrintPlatform / DataPermissionConfig / JobSchedules / ComponentComparison 在用）；`MetaListV2`（162 行，仅测试与 index 导出）保留，作为未接入的大列表实现，不构成运行时双写。
+- **T1**：新建 `src/utils/fieldWidgets.js`（FE-L0，`resolveFormFieldType()`）；`metaResourceService.toFormControls` 与 `jobParams.schemaToFields` 已改为调用同一归一化函数。复核纠正：原任务表把 `MetaTable` / `MetaListPage` / `EnumTag` 的展示类型与色板映射误计为「type→控件」，真实复制点只有上述 2 个生产函数 + 已删除的 `meta/MetaForm`；`TAG_TYPE_MAP` 属枚举颜色，归 T2。
+- **T8**：`meta/tests/architecture/test_frontend_layering_guard.py` 原已有「views 禁直连 HTTP」「components 禁反向 import views」（冻结 7 文件）两条规则；本轮补「utils 禁 import views/components」规则（冻结 0）与负向用例，4 passed。`src/components/common` 含 MetaTable/MetaListPage/MetaForm 等业务组件，故「common 零业务依赖」不成立，守卫只守「组件不得反向依赖页面」。
 
 ---
 
@@ -917,13 +923,13 @@ L0 技术平台  BO 引擎/元数据 | 动作执行 | 权限内核 | UI 组件 |
 
 | 层 | 落点 | 职责 | 守卫 |
 |---|---|---|---|
-| FE-L0 平台 UI | `components/common`、`components/ui`、`utils`、`styles` | 设计令牌、基础控件、MetaTable/MetaForm/MetaListPage/DetailPage、格式化 | 禁止 import `services/*` 业务模块、域 store、`views` |
-| FE-L1 通用业务组件 | `components/business` | 审批、附件、打印、导入导出、行编辑、组织/客商、批次序列号、报表页工厂 | 禁止 import `views`；不得承载跨域规则 |
+| FE-L0 平台 UI | `utils`、`styles`、`components/common` 中的纯壳（App*） | 设计令牌、基础控件、格式化、MetaForm/MetaTable 等通用渲染 | `utils` 禁 import `views`/`components` |
+| FE-L1 通用业务组件 | `components/common` 中的 MetaTable/MetaListPage/DetailPage 等、`components/business` | 审批、附件、打印、导入导出、行编辑、组织/客商、批次序列号、报表页工厂 | 禁止 import `views`；不得承载跨域规则 |
 | FE-L2 领域页面 | `views`、`router`、schema `ui_view_config` | 页面组合、域交互、custom_page | 禁止直接 `axios`/`fetch` |
 
-**现状**：列表/详情/表单已由 `dynamicRoutes` 5 个模板 + `MetaListPage`（2,933 行）/`DetailPage`（2,212）/`MetaTable`（1,371）驱动，366 个 schema 普遍带 `ui_view_config`；但 `common` ≈221 个 vs `business` 5 个，且 6 个 `common` 组件直接 import 业务服务。剩余下沉空间在原语与薄页，不在页面模板（清单见 FR-015）。
+**现状**：列表/详情/表单已由 `dynamicRoutes` 5 个模板 + `MetaListPage`（3,225 行）/`DetailPage`（2,212）/`MetaTable`（1,371）驱动，366 个 schema 普遍带 `ui_view_config`；`common` ≈221 个 vs `business` 5 个，其中 7 个 `components` 文件直接 import `views`（已冻结）。剩余下沉空间在原语与薄页，不在页面模板（清单见 FR-015）。
 
-**守卫实现**：Node/vitest 扫描 `import` 图 → `frontend_layering_baseline.json`（存量越界只减不增）；CI 对新增越界报红。与后端 `test_layering_contract.py` 同一思路，不引入新 lint 依赖。
+**守卫实现**：`meta/tests/architecture/test_frontend_layering_guard.py` 扫描源码 import 文本（与后端守卫同一测试入口），冻结集合只减不增；CI 对新增越界报红。不引入新 lint 依赖。
 
 ### 9.4 备选方案
 
