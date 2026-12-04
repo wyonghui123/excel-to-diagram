@@ -237,6 +237,7 @@ function resolveScanValue(step, raw, parsed) {
   if (!parsed) return raw
   if (step?.key === 'item_code' && parsed.gtin) return parsed.gtin
   if (step?.key === 'batch_no' && parsed.batch) return parsed.batch
+  if (step?.key === 'serial_no' && parsed.serial) return parsed.serial
   return raw
 }
 
@@ -247,7 +248,8 @@ function onScan(value) {
   const scanned = resolveScanValue(step, normalized, parsed)
   const now = Date.now()
   const indexBefore = stepIndex.value
-  if (step && lastScan && lastScan.stepKey === step.key
+  // 逐件步骤（序列号）需要连续扫不同值，重复判定交给步骤机。
+  if (step && !step.repeat && lastScan && lastScan.stepKey === step.key
     && lastScan.value === normalized && now - lastScan.at < 500) {
     say('warn', '已扫过，请扫描下一步目标')
     return
@@ -255,11 +257,16 @@ function onScan(value) {
   const result = scan(scanned)
   if (!result.step) return
   if (!result.ok) {
-    say('error', `${result.step.title}不符：${scanned}`)
+    if (result.reason === 'duplicate') say('warn', '序列号重复，请扫描其他件')
+    else say('error', `${result.step.title}不符：${scanned}`)
     return
   }
   lastScan = { stepKey: result.step.key, value: normalized, at: now }
-  say('success', `${result.step.title}成功`)
+  if (result.progress && !result.progress.done) {
+    say('success', `序列号已扫 ${result.progress.collected}/${result.progress.required}`)
+  } else {
+    say('success', `${result.step.title}成功`)
+  }
   track('rf_step_scan', {
     task_id: taskKey(), step_index: indexBefore, step_key: result.step.key
   })

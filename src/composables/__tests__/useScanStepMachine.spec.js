@@ -137,4 +137,89 @@ describe('useScanStepMachine', () => {
       expect(machine.stepStatus.value).toBe('idle')
     })
   })
+
+  describe('重复步骤（序列号）', () => {
+    function makeRepeatSteps(requiredCount = 3) {
+      return [
+        { key: 'location_code', title: '扫描库位', match: v => v === 'LOC-1' },
+        {
+          key: 'serial_no', title: '扫描序列号', repeat: true,
+          requiredCount, listKey: 'serial_no_list', match: v => !!String(v).trim()
+        },
+        { key: 'item_code', title: '扫描物料', match: v => v === 'ITEM-1' }
+      ]
+    }
+
+    it('按件累加，未满不推进，满件后进入下一步', () => {
+      const machine = useScanStepMachine(ref(makeRepeatSteps()))
+      machine.scan('LOC-1')
+      const first = machine.scan('SN-1')
+      expect(first).toMatchObject({ ok: true, complete: false })
+      expect(first.progress).toEqual({ collected: 1, required: 3, done: false })
+      expect(machine.stepIndex.value).toBe(1)
+      expect(machine.stepProgress.value).toEqual({ collected: 1, required: 3 })
+      machine.scan('SN-2')
+      const last = machine.scan('SN-3')
+      expect(last).toMatchObject({ ok: true, complete: false })
+      expect(last.progress).toEqual({ collected: 3, required: 3, done: true })
+      expect(machine.currentStep.value.key).toBe('item_code')
+      expect(machine.evidence.serial_no_list).toEqual(['SN-1', 'SN-2', 'SN-3'])
+      expect(machine.evidence.serial_no).toBeUndefined()
+    })
+
+    it('同一步内重复序列号拒绝且不累加', () => {
+      const machine = useScanStepMachine(ref(makeRepeatSteps()))
+      machine.scan('LOC-1')
+      machine.scan('SN-1')
+      const result = machine.scan(' sn-1 ')
+      expect(result).toMatchObject({ ok: false, complete: false, reason: 'duplicate' })
+      expect(machine.evidence.serial_no_list).toEqual(['SN-1'])
+      expect(machine.stepStatus.value).toBe('error')
+    })
+
+    it('单件模式写 serial_no 而非列表', () => {
+      const machine = useScanStepMachine(ref(makeRepeatSteps(1)))
+      machine.scan('LOC-1')
+      const result = machine.scan('SN-1')
+      expect(result.progress).toEqual({ collected: 1, required: 1, done: true })
+      expect(machine.evidence.serial_no).toBe('SN-1')
+      expect(machine.evidence.serial_no_list).toBeUndefined()
+      expect(machine.currentStep.value.key).toBe('item_code')
+    })
+
+    it('重扫清空当前步累加值', () => {
+      const machine = useScanStepMachine(ref(makeRepeatSteps()))
+      machine.scan('LOC-1')
+      machine.scan('SN-1')
+      machine.rescan()
+      expect(machine.evidence.serial_no_list).toBeUndefined()
+      expect(machine.stepStatus.value).toBe('idle')
+      expect(machine.stepProgress.value).toEqual({ collected: 0, required: 3 })
+    })
+
+    it('restore 恢复已完成的序列号列表', () => {
+      const machine = useScanStepMachine(ref(makeRepeatSteps()))
+      const ok = machine.restore({
+        stepIndex: 2,
+        evidence: {
+          location_code: 'LOC-1',
+          serial_no_list: ['SN-1', 'SN-2', 'SN-3'],
+          item_code: 'IGNORED'
+        }
+      })
+      expect(ok).toBe(true)
+      expect(machine.currentStep.value.key).toBe('item_code')
+      expect(machine.evidence.serial_no_list).toEqual(['SN-1', 'SN-2', 'SN-3'])
+      expect(machine.stepStates.serial_no).toBe('ok')
+    })
+
+    it('restore 拒绝数量不足的序列号列表', () => {
+      const machine = useScanStepMachine(ref(makeRepeatSteps()))
+      expect(machine.restore({
+        stepIndex: 2,
+        evidence: { location_code: 'LOC-1', serial_no_list: ['SN-1', 'SN-2'] }
+      })).toBe(false)
+      expect(machine.stepIndex.value).toBe(0)
+    })
+  })
 })

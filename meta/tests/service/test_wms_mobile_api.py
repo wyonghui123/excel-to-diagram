@@ -20,7 +20,7 @@ from meta.tests.inventory_test_doubles import MemDS
 from meta.tests.shared.schema_subset import create_tables
 from meta.tests.shared.work_execution_fixtures import (
     TASK_ID, add_item_barcode, add_plain_task, build_work_execution_db,
-    set_task_assignee, set_task_stock_status,
+    enable_serial_tracking, set_task_assignee, set_task_stock_status,
 )
 
 pytestmark = pytest.mark.unit
@@ -46,6 +46,15 @@ def _evidence(**over):
             'batch_no': 'B001', 'hu_no': None}
     base.update(over)
     return base
+
+
+def _serial_service(serials=('SN-API-1', 'SN-API-2'), planned=2.0):
+    """启用序列追踪的作业服务（序列号落在来源库位）。"""
+    conn = build_work_execution_db(planned)
+    add_item_barcode(conn, BARCODE)
+    enable_serial_tracking(conn, serial_nos=serials)
+    conn.commit()
+    return WorkExecutionService(MemDS(conn))
 
 
 # ----------------------------------------------------------------------
@@ -183,6 +192,51 @@ class TestScanEvidence:
             WorkExecutionService(ds).assert_scan_evidence(
                 TASK_ID, {'scan_evidence': _evidence()})
         assert exc.value.code == 'TASK_STOCK_FROZEN'
+
+    def test_序列号列表通过并规范化(self):
+        service = _serial_service()
+        out = service.assert_scan_evidence(TASK_ID, {
+            'scan_evidence': _evidence(serial_no_list=['sn-api-1', 'SN-API-2']),
+            'lines': [{'seq': 1, 'qty': 2}]})
+        assert out['serial_no_list'] == ['SN-API-1', 'SN-API-2']
+
+    def test_单件序列号写入serial_no(self):
+        service = _serial_service(serials=('SN-API-1',), planned=1.0)
+        out = service.assert_scan_evidence(TASK_ID, {
+            'scan_evidence': _evidence(serial_no='sn-api-1'),
+            'lines': [{'seq': 1, 'qty': 1}]})
+        assert out['serial_no'] == 'SN-API-1'
+        assert 'serial_no_list' not in out
+
+    def test_序列号重复拒绝(self):
+        service = _serial_service()
+        with pytest.raises(InventoryError) as exc:
+            service.assert_scan_evidence(TASK_ID, {
+                'scan_evidence': _evidence(serial_no_list=['SN-API-1', 'SN-API-1']),
+                'lines': [{'seq': 1, 'qty': 2}]})
+        assert exc.value.code == 'TASK_SERIAL_DUPLICATE'
+
+    def test_序列号不属于该物料拒绝(self):
+        service = _serial_service()
+        with pytest.raises(InventoryError) as exc:
+            service.assert_scan_evidence(TASK_ID, {
+                'scan_evidence': _evidence(serial_no_list=['SN-API-1', 'SN-NOPE']),
+                'lines': [{'seq': 1, 'qty': 2}]})
+        assert exc.value.code == 'TASK_SERIAL_NOT_FOUND'
+
+    def test_序列号数量与确认数量不一致拒绝(self):
+        service = _serial_service()
+        with pytest.raises(InventoryError) as exc:
+            service.assert_scan_evidence(TASK_ID, {
+                'scan_evidence': _evidence(serial_no_list=['SN-API-1']),
+                'lines': [{'seq': 1, 'qty': 2}]})
+        assert exc.value.code == 'TASK_SERIAL_MISMATCH'
+
+    def test_未启用序列追踪时忽略序列号证据(self):
+        service = self._service()
+        out = service.assert_scan_evidence(TASK_ID, {
+            'scan_evidence': _evidence(serial_no='SN-ANY')})
+        assert 'serial_no' not in out
 
 
 # ----------------------------------------------------------------------

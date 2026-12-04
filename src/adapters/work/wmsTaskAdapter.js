@@ -65,8 +65,18 @@ export const wmsTaskAdapter = {
   /** 下一步提示文案：派生自步骤机当前步，不另建步骤顺序。 */
   nextStepHint({ currentStep = null, steps = [], evidence = {} } = {}) {
     if (!steps.length) return '核对数量后确认'
-    const done = steps.filter(step => evidence[step.key]).length
+    const done = steps.filter(step => {
+      if (!step.repeat) return !!evidence[step.key]
+      const list = evidence[step.listKey || `${step.key}_list`]
+      if (Array.isArray(list)) return list.length >= (Number(step.requiredCount) || 1)
+      return !!evidence[step.key]
+    }).length
     if (!currentStep) return `扫码完成（${done}/${steps.length}），核对数量后确认`
+    if (currentStep.repeat) {
+      const list = evidence[currentStep.listKey || `${currentStep.key}_list`]
+      const collected = Array.isArray(list) ? list.length : (evidence[currentStep.key] ? 1 : 0)
+      return `下一步：${currentStep.title}（已扫 ${collected}/${Number(currentStep.requiredCount) || 1}）`
+    }
     return `下一步：${currentStep.title}（${done}/${steps.length}）`
   },
 

@@ -166,6 +166,11 @@ def _norm(value: Any) -> str:
     return str(value or '').strip().upper()
 
 
+def _serial_ref(ref: Any) -> Any:
+    """序列号证据项归一：dict 取 serial_no / id，其余原样返回。"""
+    return (ref.get('serial_no') or ref.get('id')) if isinstance(ref, dict) else ref
+
+
 class WorkExecutionService:
     """任务确认与冲销的领域服务。"""
 
@@ -261,6 +266,8 @@ class WorkExecutionService:
         lines = payload.get('lines') or []
         if not lines:
             raise InventoryError('TASK_LINE_REQUIRED', '确认至少需要一行')
+        # RF：序列号扫在 scan_evidence 中，单行确认时并入对应行的 serial_nos。
+        self._attach_scan_serials(payload, lines)
 
         task = self._load_task(task_id)
         profile = self._load_profile(task.get('task_kind'))
@@ -2611,7 +2618,9 @@ class WorkExecutionService:
         语义（「提供即校验」）：
           · payload 无 `scan_evidence` 键 → 直接返回 {}（桌面端零影响）；
           · 有该键 → location_code / item_code 必填，其余按任务是否需要。
-        校验顺序固定（AC-M01~M05 依赖）：库位 → 物料 → 批次 → 容器 → 效期 → 冻结。
+        校验顺序固定（AC-M01~M05 依赖）：库位 → 物料 → 批次 → 序列号 → 容器 → 效期 → 冻结。
+        序列号仅在物料启用 `serial_tracked` 且提供了证据时校验：
+        属于该物料 / 同批不重复 / 数量与确认数量一致。
         返回规范化证据（供调用方并入事件 payload 做审计）。
         """
         evidence = payload.get('scan_evidence')
@@ -2675,6 +2684,32 @@ class WorkExecutionService:
                     {'task_id': task_id, 'expected': expected_batch,
                      'scanned': evidence.get('batch_no')})
 
+        # 3.5 序列号（物料启用序列追踪且提供证据：属于该物料 / 不重复 / 数量一致）
+        serials: List[str] = []
+        if self._scalar('items', 'serial_tracked', item_id):
+            refs = self._scan_serials(evidence)
+            if refs:
+                org_id = self._resolve_org(wt.get('from_location_id'))
+                seen = set()
+                for ref in refs:
+                    serial_key = _norm(_serial_ref(ref))
+                    if serial_key in seen:
+                        raise InventoryError(
+                            'TASK_SERIAL_DUPLICATE', '序列号重复扫描',
+                            {'task_id': task_id, 'serial_no': serial_key})
+                    seen.add(serial_key)
+                    row = self._find_serial_row(item_id, org_id, serial_key)
+                    if row is None:
+                        raise InventoryError(
+                            'TASK_SERIAL_NOT_FOUND', '序列号不存在或不属于该物料/组织',
+                            {'task_id': task_id, 'serial_no': str(_serial_ref(ref))})
+                    serials.append(str(row.get('serial_no') or serial_key))
+                qty = self._scan_qty(payload)
+                if qty is not None and len(serials) != qty:
+                    raise InventoryError(
+                        'TASK_SERIAL_MISMATCH', '序列号数量与确认数量不一致',
+                        {'task_id': task_id, 'qty': qty, 'serials': len(serials)})
+
         # 4 容器（任务有 HU 才校验）
         hu_id = wt.get('hu_id')
         expected_hu = self._scalar('handling_units', 'hu_no', hu_id)
@@ -2706,8 +2741,54 @@ class WorkExecutionService:
                 'TASK_STOCK_FROZEN', '库存状态不可用于作业',
                 {'task_id': task_id, 'stock_status': stock_status})
 
-        return {'location_code': location_code, 'item_code': item_code,
-                'batch_no': batch_no or None, 'hu_no': hu_no or None}
+        result = {'location_code': location_code, 'item_code': item_code,
+                  'batch_no': batch_no or None, 'hu_no': hu_no or None}
+        if len(serials) == 1:
+            result['serial_no'] = serials[0]
+        elif serials:
+            result['serial_no_list'] = serials
+        return result
+
+    @staticmethod
+    def _scan_serials(evidence: Dict[str, Any]) -> List[Any]:
+        """收集序列号证据：列表按扫描顺序，单值去重后前置。"""
+        refs: List[Any] = []
+        raw = evidence.get('serial_no_list')
+        if isinstance(raw, list):
+            refs.extend(raw)
+        elif not _blank(raw):
+            refs.append(raw)
+        single = evidence.get('serial_no')
+        if not _blank(single):
+            single_key = _norm(_serial_ref(single))
+            if all(_norm(_serial_ref(ref)) != single_key for ref in refs):
+                refs.insert(0, single)
+        return [ref for ref in refs if not _blank(_serial_ref(ref))]
+
+    @staticmethod
+    def _scan_qty(payload: Dict[str, Any]) -> Optional[int]:
+        """序列号数量基准：顶层 qty 优先，其次确认行合计。"""
+        qty = payload.get('qty')
+        if not _blank(qty):
+            return int(float(qty))
+        lines = payload.get('lines') or []
+        if not lines:
+            return None
+        return int(round(sum(float(line.get('qty') or 0) for line in lines)))
+
+    @staticmethod
+    def _attach_scan_serials(payload: Dict[str, Any],
+                             lines: List[Dict[str, Any]]) -> None:
+        """RF 单行确认：把 scan_evidence 的序列号并入行的 serial_nos。"""
+        evidence = payload.get('scan_evidence')
+        if not isinstance(evidence, dict) or len(lines) != 1:
+            return
+        line = lines[0]
+        if line.get('serial_nos'):
+            return
+        serials = WorkExecutionService._scan_serials(evidence)
+        if serials:
+            line['serial_nos'] = [_norm(_serial_ref(ref)) for ref in serials]
 
     def _scalar(self, table: str, column: str, row_id: Any) -> Optional[Any]:
         """读取单列；缺表 / 缺列 / 无行一律返回 None（不阻断主流程）。"""

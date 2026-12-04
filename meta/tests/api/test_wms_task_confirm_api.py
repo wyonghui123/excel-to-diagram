@@ -25,7 +25,8 @@ from meta.tests.shared.work_execution_d_fixtures import (
     COMPONENT_ITEM_ID, OUTPUT_PRIMARY_ID, PROD_TASK_ID, WORK_OPERATION_ID,
     add_production_task, build_d_series_db, new_ds, txn_rows)
 from meta.tests.shared.work_execution_fixtures import (
-    TASK_ID, build_work_execution_db)
+    TASK_ID, build_work_execution_db, enable_serial_tracking,
+    serial_txn_count)
 
 PERM_CONFIRM = 'warehouse_task:confirm'
 PERM_REVERSE = 'measurement_record:reverse'
@@ -163,3 +164,90 @@ def test_api_6_invalid_exception_matrix_returns_422(api):
     assert resp.status_code == 422, body
     assert body['code'] == 'TASK_EXCEPTION_MATRIX_INVALID'
     assert _txn_count(conn) == 0
+
+
+def _serial_evidence(serials):
+    return {
+        'location_code': 'LOC7', 'item_code': 'ITEM900', 'batch_no': 'B001',
+        'serial_no_list': list(serials)
+    }
+
+
+def test_api_7_serial_scan_evidence_pass(api):
+    """API-7：序列号证据逐件齐全 → 确认通过并登记序列台账。"""
+    conn = build_work_execution_db(planned=2.0)
+    enable_serial_tracking(conn)
+    client = api(conn)
+    resp = _pending_confirm(client, payload={
+        'client_token': 'api-7',
+        'lines': [{'seq': 1, 'qty': 2}],
+        'scan_evidence': _serial_evidence(['SN-EXC-1', 'SN-EXC-2'])})
+    body = resp.get_json()
+    assert resp.status_code == 200, body
+    assert body['data']['task_status'] == 'done'
+    assert _txn_count(conn) == 2
+    assert serial_txn_count(conn, TASK_ID) == 4
+
+
+def test_api_8_serial_duplicate_rejected(api):
+    """API-8：同一序列号重复扫描 → 409 TASK_SERIAL_DUPLICATE，不过账。"""
+    conn = build_work_execution_db(planned=2.0)
+    enable_serial_tracking(conn)
+    client = api(conn)
+    resp = _pending_confirm(client, payload={
+        'client_token': 'api-8',
+        'lines': [{'seq': 1, 'qty': 2}],
+        'scan_evidence': _serial_evidence(['SN-EXC-1', 'SN-EXC-1'])})
+    body = resp.get_json()
+    assert resp.status_code == 409, body
+    assert body['code'] == 'TASK_SERIAL_DUPLICATE'
+    assert _txn_count(conn) == 0
+    assert serial_txn_count(conn) == 0
+
+
+def test_api_9_serial_not_found_rejected(api):
+    """API-9：序列号不属于该物料/组织 → 409 TASK_SERIAL_NOT_FOUND。"""
+    conn = build_work_execution_db(planned=2.0)
+    enable_serial_tracking(conn)
+    client = api(conn)
+    resp = _pending_confirm(client, payload={
+        'client_token': 'api-9',
+        'lines': [{'seq': 1, 'qty': 2}],
+        'scan_evidence': _serial_evidence(['SN-EXC-1', 'SN-UNKNOWN'])})
+    body = resp.get_json()
+    assert resp.status_code == 409, body
+    assert body['code'] == 'TASK_SERIAL_NOT_FOUND'
+    assert _txn_count(conn) == 0
+
+
+def test_api_10_serial_qty_mismatch_rejected(api):
+    """API-10：序列号数量与确认数量不一致 → 409 TASK_SERIAL_MISMATCH。"""
+    conn = build_work_execution_db(planned=2.0)
+    enable_serial_tracking(conn)
+    client = api(conn)
+    resp = _pending_confirm(client, payload={
+        'client_token': 'api-10',
+        'lines': [{'seq': 1, 'qty': 2}],
+        'scan_evidence': _serial_evidence(['SN-EXC-1'])})
+    body = resp.get_json()
+    assert resp.status_code == 409, body
+    assert body['code'] == 'TASK_SERIAL_MISMATCH'
+    assert _txn_count(conn) == 0
+
+
+def test_api_11_single_serial_evidence_pass(api):
+    """API-11：单件序列号（serial_no）同样通过并入 serial_nos。"""
+    conn = build_work_execution_db(planned=1.0)
+    enable_serial_tracking(conn, serial_nos=('SN-ONE',))
+    client = api(conn)
+    resp = _pending_confirm(client, payload={
+        'client_token': 'api-11',
+        'lines': [{'seq': 1, 'qty': 1}],
+        'scan_evidence': {
+            'location_code': 'LOC7', 'item_code': 'ITEM900', 'batch_no': 'B001',
+            'serial_no': 'SN-ONE'
+        }})
+    body = resp.get_json()
+    assert resp.status_code == 200, body
+    assert body['data']['task_status'] == 'done'
+    assert serial_txn_count(conn, TASK_ID) == 2

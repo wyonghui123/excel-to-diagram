@@ -6,7 +6,9 @@
  */
 export const rfFlags = {
   /** 相机扫码入口；默认关闭。 */
-  cameraScanEnabled: false
+  cameraScanEnabled: false,
+  /** 序列号扫码模式：per_item（逐件扫码）| none（不生成步骤）；默认逐件。 */
+  serialScanMode: 'per_item'
 }
 
 /**
