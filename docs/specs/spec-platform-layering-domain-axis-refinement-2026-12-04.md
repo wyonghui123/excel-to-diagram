@@ -249,7 +249,7 @@
 | T5 | P1 | `components/common` 拆 `ui/` 与 `business/`，拆 barrel | 167 个文件（分批） | 第一批 21 个纯 UI 原语已迁 `components/ui`（2026-12-04）；第二批业务组件待授权 |
 | T6 | P1 | 财务拆分：策略 → X3，交易 → D08；登记单向端口 | 约 12 个服务 | 2026-12-04 注册与守卫完成：`D08` 前置于 `D02`（`supplier_uninvoiced_*` → D08）；登记 `inventory_posting` 单向端口（D03→D08）；域间违例存量冻结 23 条（X3→D01/D02/D08 共 9、D08→D03 1、D03→D08 直连 13），只减不增 |
 | T7 | P2 | 项目轴口径落地：`project_*` 固定 L1；前端明确「动态菜单 or 专用页」 | 文档 + 菜单 | 2026-12-04 完成：`project_*` 层轴 L1 与域轴 X1 均入守卫断言；前端沿用动态菜单承载（`/projects`、`/project-tasks`），不建专用页 |
-| T8 | P2 | 质量/定价共享能力收口到 `platform/contracts`（后端为端口注册表） | 5 + 2 个服务 | X3 不 import 任何域 |
+| T8 | P2 | 质量/定价共享能力收口到 `platform/contracts`（后端为端口注册表） | 5 + 2 个服务 | 2026-12-04 完成：新增 `meta/core/contracts`（`finance` / `quality`）运行时契约；`amount_recalc_service`、`amount_trace_service`、`quality_inspection_service` 的 9 条域 import 全部移除，X3→业务域违例清零；财务金额 5 个入口 + 质检 1 个入口经契约解析 |
 
 > 所有任务遵循「**先注册、后搬迁**」：T1/T2/T3 只改守卫与注册表，不动物理路径；T4–T8 才动文件。
 

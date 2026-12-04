@@ -18,22 +18,34 @@
 import json
 import logging
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
+from meta.core.contracts import finance as finance_contracts
+from meta.core.rounding import round_by_mode
 from meta.core.tenant_sql_guard import apply_tenant_scope
-from meta.services.sales_order_amount_service import (
-    SalesOrderAmountService,
-    SalesOrderAmountError,
-    _dec,
-    _round,
-)
-from meta.services.vendor_invoice_amount_service import VendorInvoiceAmountService
-from meta.services.purchase_order_guard_service import _PurchaseOrderAmountService
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_DECIMALS = 2
+_ZERO = Decimal('0')
+
+
+def _dec(value: Any) -> Decimal:
+    """回溯容错口径：脏值按 0（与金额内核的强校验不同）。"""
+    if value is None or value == '':
+        return _ZERO
+    if isinstance(value, Decimal):
+        return value
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError):
+        return _ZERO
+
+
+def _round(value: Decimal, decimals: int) -> Decimal:
+    """按币种精度四舍五入（回溯展示口径）。"""
+    return round_by_mode(value, decimals, 'round')
 
 
 def _table(entity: str, fallback: str) -> str:
@@ -168,7 +180,9 @@ class AmountTraceService:
                 header, conf, kernel)
             try:
                 recomputed_header = kernel.preview_order(record_id)
-            except SalesOrderAmountError as exc:
+            except ValueError as exc:
+                if not finance_contracts.is_sales_order_amount_error(exc):
+                    raise
                 recomputed_header = None
                 recomputed_header_error = str(exc)
             else:
@@ -218,10 +232,10 @@ class AmountTraceService:
 
     def _kernel(self, kind: str):
         if kind == 'po':
-            return _PurchaseOrderAmountService(self.ds)
+            return finance_contracts.purchase_order_amount_service(self.ds)
         if kind == 'vi':
-            return VendorInvoiceAmountService(self.ds)
-        return SalesOrderAmountService(self.ds)
+            return finance_contracts.vendor_invoice_amount_service(self.ds)
+        return finance_contracts.sales_order_amount_service(self.ds)
 
     @staticmethod
     def _kernel_name(kind: str) -> str:
@@ -274,10 +288,8 @@ class AmountTraceService:
         return lines, decimals, currency
 
     def _ci_lines(self, header: Dict[str, Any], conf: Dict[str, Any]):
-        # 延迟导入：避免 CustomerInvoiceService 的依赖在只读回溯链上强制加载。
-        from meta.services.customer_invoice_service import CustomerInvoiceService
-
-        service = CustomerInvoiceService(self.ds)
+        # 契约运行时解析：避免 CustomerInvoiceService 的依赖在只读回溯链上强制加载。
+        service = finance_contracts.customer_invoice_service(self.ds)
         currency = self._currency(header.get('currency_id'))
         decimals = currency['decimal_places']
         line_table = _table(conf['entity'] + '_line', conf['line_table'])
@@ -302,7 +314,10 @@ class AmountTraceService:
         recomputed: Optional[Dict[str, Any]] = None
         try:
             recomputed = kernel.preview_line(line_id)
-        except SalesOrderAmountError as exc:
+        except ValueError as exc:
+            if not finance_contracts.is_sales_order_amount_error(exc):
+                logger.warning('[amount_trace] preview_line(%s) 失败: %s',
+                               line_id, exc)
             error = str(exc)
         except Exception as exc:  # 单行脏数据不阻断整单回溯
             logger.warning('[amount_trace] preview_line(%s) 失败: %s',

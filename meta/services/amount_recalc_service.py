@@ -16,6 +16,7 @@ from decimal import Decimal
 from typing import Any, Dict
 
 from meta.core.action_kernel import inject_user_context
+from meta.core.contracts import finance as finance_contracts
 from meta.core.db_path import get_meta_db_path
 
 logger = logging.getLogger(__name__)
@@ -101,17 +102,11 @@ class AmountRecalcService:
 
     def _recalc_kernel(self, object_type: str, record_id: Any):
         if object_type == 'sales_order':
-            from meta.services.sales_order_amount_service import (
-                SalesOrderAmountService)
-            service = SalesOrderAmountService(self.ds)
+            service = finance_contracts.sales_order_amount_service(self.ds)
         elif object_type == 'vendor_invoice':
-            from meta.services.vendor_invoice_amount_service import (
-                VendorInvoiceAmountService)
-            service = VendorInvoiceAmountService(self.ds)
+            service = finance_contracts.vendor_invoice_amount_service(self.ds)
         else:  # purchase_order
-            from meta.services.purchase_order_guard_service import (
-                PurchaseOrderGuardService)
-            service = PurchaseOrderGuardService(self.ds)
+            service = finance_contracts.purchase_order_guard_service(self.ds)
 
         line_ids = self._line_ids(object_type, record_id)
         with self.ds.transaction():
@@ -128,8 +123,8 @@ class AmountRecalcService:
         }
 
     def _recalc_customer_invoice(self, record_id: Any):
-        from meta.services.customer_invoice_service import CustomerInvoiceService
-        result = CustomerInvoiceService(self.ds).recalc(record_id)
+        result = finance_contracts.customer_invoice_service(self.ds).recalc(
+            record_id)
         return {
             'object_type': 'customer_invoice',
             'id': record_id,

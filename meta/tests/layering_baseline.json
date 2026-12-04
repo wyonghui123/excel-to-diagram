@@ -671,18 +671,14 @@
     "L2->L4": 2,
     "L0->L4": 1,
     "L0->L2": 1,
-    "L5->L4": 1,
     "L2->L5": 2
   },
   "write_boundary_violations": {},
   "dynamic_table_violations": {},
   "org_predicate_violations": {},
   "domain_violations": {
-    "X3->D01": 2,
-    "X3->D02": 3,
-    "X3->D08": 4,
-    "D08->D03": 1,
-    "D03->D08": 13
+    "D03->D08": 13,
+    "D08->D03": 1
   },
   "baseline_meta": {
     "core_services_import_lines": {
@@ -708,7 +704,7 @@
     "domain_violations": {
       "owner": "架构平台组",
       "expires_at": "2027-06-30",
-      "reason": "T6 财务拆分的域间违例存量（X3 策略依赖业务域 / D08<->D03 反向与未走端口），只降不增；过账唯一端口 inventory_posting_service 已豁免"
+      "reason": "T8 后仅剩 D08<->D03 存量（D08→D03 反向 1、D03→D08 未走端口 13），只降不增；过账唯一端口 inventory_posting_service 已豁免"
     },
     "write_boundary_violations": {
       "owner": "架构平台组",

@@ -20,6 +20,7 @@ import uuid
 from datetime import date, datetime
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
+from meta.core.contracts import quality as quality_contracts
 from meta.core.meta_repository import MetaRepository
 from meta.core.state_action import apply_state
 from meta.services import quality_decision as decision
@@ -810,9 +811,8 @@ class QualityInspectionService:
                    'WHERE dl.id = ? LIMIT 1', (line_id,))
         if not row or row[0] != 'subcontract_receipt':
             return
-        from meta.services.subcontract_service import SubcontractService
-        SubcontractService(self.conn).apply_quality_decision(
-            inspection['id'], code, defect_type=defect_type)
+        quality_contracts.apply_subcontract_quality_decision(
+            self.conn, inspection['id'], code, defect_type=defect_type)
 
     def _open_quality_case(self, inspection_id, inspection, note, user_id,
                            now, case_service, case_no=None) -> Optional[Any]:

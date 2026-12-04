@@ -605,6 +605,25 @@ def _scan_domain_edges(domains):
     return counts
 
 
+def test_x3_has_no_domain_imports():
+    """T8：共享能力 X3 不得静态 import 任何业务域，必须走 meta.core.contracts。"""
+    domains = _load_baseline()['domains']
+    leaked = sorted(key for key in _scan_domain_edges(domains)
+                    if key.startswith('X3->'))
+    assert not leaked, 'X3 仍静态依赖业务域：{0}'.format(leaked)
+
+
+def test_x3_contracts_registered():
+    """T8：X3 与业务域之间的契约入口必须在平台契约包登记。"""
+    from meta.core.contracts import finance as finance_contracts
+    from meta.core.contracts import quality as quality_contracts
+    for name in ('sales_order_amount_service', 'vendor_invoice_amount_service',
+                 'purchase_order_amount_service', 'purchase_order_guard_service',
+                 'customer_invoice_service', 'is_sales_order_amount_error'):
+        assert callable(getattr(finance_contracts, name, None)), name
+    assert callable(quality_contracts.apply_subcontract_quality_decision)
+
+
 def test_domain_dependency_ratchet():
     """T6 域间依赖棘轮：违例边只减不增；端口模块（D03->D08）豁免。"""
     baseline = _load_baseline()
