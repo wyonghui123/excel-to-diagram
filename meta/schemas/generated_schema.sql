@@ -7036,7 +7036,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     doc_ref_id VARCHAR(200),
     line_refs TEXT,
     stage_no INTEGER DEFAULT 1,
-    task_kind VARCHAR(40) CHECK (task_kind IN ('wms_pick', 'wms_putaway', 'wms_replenish', 'wms_move', 'wms_stage', 'wms_pack', 'production_operation', 'vas_operation', 'wms_inspection', 'wms_count', 'acceptance', 'data_collection', 'service_visit')),
+    task_kind VARCHAR(40) CHECK (task_kind IN ('wms_pick', 'wms_putaway', 'wms_replenish', 'wms_move', 'wms_stage', 'wms_pack', 'production_operation', 'vas_operation', 'wms_inspection', 'wms_count', 'acceptance', 'data_collection', 'service_visit', 'asset_operation')),
     group_id INTEGER,
     group_seq INTEGER,
     origin_key VARCHAR(120),

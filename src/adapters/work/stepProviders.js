@@ -7,9 +7,11 @@
  * 新增模板 = 在此注册一个 provider，不改执行页与执行内核。
  */
 import { defaultScanSteps } from './defaultScanSteps'
+import { assetScanSteps } from './assetScanSteps'
 
 export const STEP_PROVIDERS = {
-  wms_default: defaultScanSteps
+  wms_default: defaultScanSteps,
+  asset_default: assetScanSteps
 }
 
 /** @returns {Function|null} 命中返回 provider，未知 profile 返回 null。 */

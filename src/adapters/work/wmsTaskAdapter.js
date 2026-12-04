@@ -84,13 +84,15 @@ export const wmsTaskAdapter = {
     return `下一步：${currentStep.title}（${done}/${steps.length}）`
   },
 
-  /** 确认载荷形状：WMS 为单行单数量 + 扫码证据。 */
-  buildConfirmPayload({ evidence = {}, form = {}, clientToken = '', exception = null } = {}) {
+  /** 确认载荷形状：单行数量 + 扫码证据；资产作业无数量，行数量传 0。 */
+  buildConfirmPayload({
+    evidence = {}, form = {}, clientToken = '', exception = null, assetAction = ''
+  } = {}) {
     const scanEvidence = {}
     Object.entries(evidence).forEach(([k, v]) => { if (v) scanEvidence[k] = v })
     const payload = {
       client_token: clientToken,
-      lines: [{ seq: 1, qty: Number(form.qty) }],
+      lines: [{ seq: 1, qty: assetAction ? 0 : Number(form.qty) }],
       scan_evidence: scanEvidence
     }
     if (exception && exception.type) payload.exception = exception

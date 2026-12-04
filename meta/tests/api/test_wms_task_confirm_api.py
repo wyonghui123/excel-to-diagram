@@ -22,8 +22,10 @@ from meta.services.production_reporting_service import ProductionReportingServic
 from meta.tests.inventory_test_doubles import (
     BATCH_ID, LOCATION_ID, MemDS, ORG_ID, UOM_ID)
 from meta.tests.shared.work_execution_d_fixtures import (
-    COMPONENT_ITEM_ID, OUTPUT_PRIMARY_ID, PROD_TASK_ID, WORK_OPERATION_ID,
-    add_production_task, build_d_series_db, new_ds, txn_rows)
+    ASSET_TASK_ID, COMPONENT_ITEM_ID, EQUIPMENT_ID, OUTPUT_PRIMARY_ID,
+    PROD_TASK_ID, TO_LOCATION_ID, WORK_OPERATION_ID,
+    add_asset_task, add_production_task, build_d_series_db, equipment_state,
+    new_ds, txn_rows)
 from meta.tests.shared.work_execution_fixtures import (
     TASK_ID, build_work_execution_db, enable_serial_tracking,
     serial_txn_count)
@@ -251,3 +253,91 @@ def test_api_11_single_serial_evidence_pass(api):
     assert resp.status_code == 200, body
     assert body['data']['task_status'] == 'done'
     assert serial_txn_count(conn, TASK_ID) == 2
+
+# ----------------------------------------------------------------------
+# P1-1：资产作业经统一确认入口（/tasks/<id>/confirm）
+# ----------------------------------------------------------------------
+ASSET_KIND = 'asset_operation'
+
+
+def _force_asset_kind(conn, task_id=ASSET_TASK_ID):
+    """把任务 kind 回填为 asset_operation（generated_schema.sql 已含该枚举）。"""
+    conn.execute('UPDATE tasks SET task_kind = ? WHERE id = ?',
+                 [ASSET_KIND, task_id])
+    conn.commit()
+
+
+def _seed_asset_profile(conn, result_profile='asset_result',
+                        mobile_profile='asset_default'):
+    conn.execute(
+        'INSERT INTO task_kind_profiles (kind, label, category, '
+        'is_warehouse_task_required, transaction_profile, stock_mode, '
+        'result_profile, phase, is_enabled, is_mobile_enabled, mobile_profile, '
+        'is_offline_allowed, created_at, tenant_id) '
+        "VALUES (?, '资产作业', 'move', 0, 'none', 'any', ?, 'P1', 1, 1, ?, 0, "
+        "datetime('now'), 1)",
+        [ASSET_KIND, result_profile, mobile_profile])
+    conn.commit()
+
+
+def test_asset_1_legacy_blank_kind_confirm_moves_equipment(api):
+    """资产确认：空 kind + asset_tasks 行 → 统一入口确认，设备位置投影更新。"""
+    conn = build_d_series_db()
+    add_asset_task(conn)
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=ASSET_TASK_ID, payload={
+        'client_token': 'asset-1', 'lines': [{'seq': 1, 'qty': 0}]})
+    body = resp.get_json()
+    assert resp.status_code == 200, body
+    assert body['data']['task_status'] == 'done'
+    assert body['data']['inventory_transactions'] == 0
+    assert equipment_state(conn)['location_id'] == TO_LOCATION_ID
+    assert _txn_count(conn) == 0
+
+
+def test_asset_2_asset_operation_kind_routes_by_result_profile(api):
+    """回填后 kind=asset_operation：按 result_profile=asset_result 路由。"""
+    conn = build_d_series_db()
+    add_asset_task(conn)
+    _force_asset_kind(conn)
+    _seed_asset_profile(conn)
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=ASSET_TASK_ID, payload={
+        'client_token': 'asset-2', 'lines': [{'seq': 1, 'qty': 0}]})
+    body = resp.get_json()
+    assert resp.status_code == 200, body
+    assert body['data']['task_status'] == 'done'
+    assert body['data']['confirmed_qty'] == 0
+    assert equipment_state(conn)['location_id'] == TO_LOCATION_ID
+    assert _txn_count(conn) == 0
+
+
+def test_asset_3_unknown_mobile_profile_fail_closed(api):
+    """未知移动模板：确认前拒绝 409 MOBILE_PROFILE_INVALID（I4）。"""
+    conn = build_d_series_db()
+    add_asset_task(conn)
+    _force_asset_kind(conn)
+    _seed_asset_profile(conn, mobile_profile='bogus_profile')
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=ASSET_TASK_ID, payload={
+        'client_token': 'asset-3', 'lines': [{'seq': 1, 'qty': 0}]})
+    body = resp.get_json()
+    assert resp.status_code == 409, body
+    assert body['code'] == 'MOBILE_PROFILE_INVALID'
+    assert equipment_state(conn)['location_id'] == LOCATION_ID
+
+
+def test_asset_4_blank_kind_without_asset_row_is_not_work_task(api):
+    """空 kind 且无 asset_tasks → 仍按 TASK_NOT_WORK_TASK 拒绝（C3 第 1 步）。"""
+    conn = build_d_series_db()
+    conn.execute(
+        "INSERT INTO tasks (id, title, type, status, executor_type, created_at) "
+        "VALUES ('t-plain-1', '普通任务', 'story', 'ready', 'human', datetime('now'))")
+    conn.commit()
+    client = api(conn)
+    resp = _pending_confirm(client, task_id='t-plain-1', payload={
+        'client_token': 'plain-1', 'lines': [{'seq': 1, 'qty': 1}]})
+    body = resp.get_json()
+    # 确认入口对该错误码未在 _HTTP_STATUS 显式登记 → 默认 422（既有映射）。
+    assert resp.status_code == 422, body
+    assert body['code'] == 'TASK_NOT_WORK_TASK'

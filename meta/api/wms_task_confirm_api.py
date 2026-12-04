@@ -22,6 +22,7 @@ from flask import Blueprint, request
 from meta.api._response_contract import error_response, ok
 from meta.services.auth_middleware import (
     get_current_user, require_permission)
+from meta.services.asset_task_service import AssetTaskService
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.production_reporting_service import ProductionReportingService
 from meta.services.work_execution_service import WorkExecutionService
@@ -66,7 +67,18 @@ _HTTP_STATUS = {
     'TASK_NOT_FOUND': 404,
     'MEASUREMENT_NOT_FOUND': 404,
     'TASK_EXCEPTION_NOT_FOUND': 404,
+    # 资产作业（P1-1）：物理事实缺失 / 配置错误
+    'ASSET_TASK_NOT_FOUND': 404,
+    'ASSET_EQUIPMENT_NOT_FOUND': 404,
+    'ASSET_WT_NOT_ALLOWED': 409,
+    # 移动步骤模板未注册（I4 fail-closed）
+    'MOBILE_PROFILE_INVALID': 409,
 }
+
+#: 后端已知的移动步骤模板键（§5.1：取值域由代码注册表决定，DB 只存键）
+KNOWN_MOBILE_PROFILES = frozenset({
+    'none', 'wms_default', 'count_default', 'asset_default', 'service_default',
+})
 
 _ds_override = None
 
@@ -118,6 +130,26 @@ def _use_production_reporting(profile: Dict[str, Any]) -> bool:
         or (profile.get('result_profile') or '') == 'operation_qty'
 
 
+def _has_asset_task(ds, task_id) -> bool:
+    """任务是否挂资产作业事实行；缺表按否（兼容未装资产模块的库）。"""
+    try:
+        return bool(ds.query(
+            'SELECT 1 FROM asset_tasks WHERE task_id = ? LIMIT 1', [task_id]))
+    except Exception:  # noqa: BLE001 - 缺表按不存在
+        return False
+
+
+def _assert_mobile_profile(profile: Dict[str, Any]) -> None:
+    """未知移动模板一律 fail-closed（I4）；缺列/缺省值不阻断桌面端确认。"""
+    mobile_profile = profile.get('mobile_profile')
+    if mobile_profile and mobile_profile != 'none' \
+            and mobile_profile not in KNOWN_MOBILE_PROFILES:
+        raise InventoryError(
+            'MOBILE_PROFILE_INVALID',
+            '移动步骤模板未注册：%s' % mobile_profile,
+            {'mobile_profile': mobile_profile})
+
+
 @wms_task_confirm_bp.route('/api/v1/tasks/<task_id>/confirm',
                            methods=['POST'])
 @require_permission(CONFIRM_PERMISSION)
@@ -129,19 +161,28 @@ def confirm_task_route(task_id):
         service = WorkExecutionService(ds)
         task = service.load_task(task_id)
         kind = task.get('task_kind')
-        if not kind:
+        # §C3 路由顺序：空 kind 仅当挂 asset_tasks 事实行时才进入资产分支
+        has_asset = _has_asset_task(ds, task_id) if not kind else False
+        if not kind and not has_asset:
             raise InventoryError('TASK_NOT_WORK_TASK', '任务不是作业类任务',
                                  {'task_id': task_id})
-        profile = service.profile_for(kind)
+        profile = service.profile_for(kind) if kind else {}
+        _assert_mobile_profile(profile)
         actor = _actor(get_current_user())
-        # RF 扫码证据：两条分支（生产报工 / 通用确认）之前统一校验，桌面端不传不受影响
-        if payload.get('scan_evidence') is not None:
-            service.assert_scan_evidence(task_id, payload, task=task)
-        if _use_production_reporting(profile):
-            result = ProductionReportingService(ds).report(
-                task_id, payload, actor)
+        is_asset = (profile.get('result_profile') or '') == 'asset_result' \
+            or has_asset
+        if is_asset:
+            # 资产确认不读库存扫码证据（无 warehouse_tasks / inventory_transactions）
+            result = AssetTaskService(ds).confirm(task_id, payload, actor)
         else:
-            result = service.confirm_task(task_id, payload, actor)
+            # RF 扫码证据：两条分支（生产报工 / 通用确认）之前统一校验
+            if payload.get('scan_evidence') is not None:
+                service.assert_scan_evidence(task_id, payload, task=task)
+            if _use_production_reporting(profile):
+                result = ProductionReportingService(ds).report(
+                    task_id, payload, actor)
+            else:
+                result = service.confirm_task(task_id, payload, actor)
     except InventoryError as error:
         return _error(error)
     data = dict(result or {})

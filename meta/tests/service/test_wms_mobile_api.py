@@ -23,6 +23,9 @@ from meta.tests.shared.work_execution_fixtures import (
     enable_serial_tracking, force_task_kind, set_profile_mobile,
     set_task_assignee, set_task_stock_status,
 )
+from meta.tests.shared.work_execution_d_fixtures import (
+    ASSET_TASK_ID, TO_LOCATION_ID, add_asset_task, build_d_series_db,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -334,3 +337,26 @@ class TestReportException:
         after = conn.execute(
             'SELECT COUNT(*) FROM inventory_transactions').fetchone()[0]
         assert after == before
+
+
+# ----------------------------------------------------------------------
+# P1-1：资产作业只读投影
+# ----------------------------------------------------------------------
+class TestAssetWorkDetail:
+    def test_资产任务投影来自asset_tasks(self):
+        conn = build_d_series_db()
+        add_asset_task(conn)
+        set_task_assignee(conn, ASSET_TASK_ID, 'tester')
+        ds = MemDS(conn)
+        payload, code = work_detail(ASSET_TASK_ID, user=ADMIN, data_source=ds)
+        assert code == 200, payload
+        data = payload['data']
+        work = data['work']
+        assert work['asset_action'] == 'move'
+        assert work['item']['code'] == 'EQ-D1'
+        assert work['from_location']['code'] == 'LOC7'
+        assert work['to_location']['id'] == TO_LOCATION_ID
+        assert work['qty_planned'] is None
+        assert work['qty_confirmed'] == 0
+        assert data['scan_targets']['asset'] == {'required': True}
+        assert data['scan_targets']['location'] == {'role': 'to', 'required': True}

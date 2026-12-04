@@ -178,9 +178,15 @@ class AssetTaskService:
              client_token, now, now])
 
     def _summary(self, task_id: Any, asset: Dict[str, Any]) -> Dict[str, Any]:
+        """与 WorkExecutionService._summary 保持同一形状，资产专属字段追加在后。"""
         return {
             'task_id': task_id,
             'task_status': 'done',
+            'confirmed_qty': 0,
+            'remaining_qty': None,
+            'transaction_ids': [],
+            'exception_ids': [],
+            'reversal_ids': [],
             'asset_action': asset.get('asset_action'),
             'equipment_id': asset.get('equipment_id'),
             'to_location_id': asset.get('to_location_id'),

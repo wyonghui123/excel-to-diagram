@@ -54,6 +54,20 @@ WHERE wt.task_id = ?
 LIMIT 1
 """
 
+#: 资产作业投影：无 warehouse_tasks 行，物理事实来自 asset_tasks + equipment
+_ASSET_WORK_SQL = """
+SELECT at.asset_action, at.equipment_id, at.to_location_id,
+       COALESCE(at.from_location_id, e.location_id) AS from_location_id,
+       fl.code AS from_code, tl.code AS to_code,
+       e.equipment_no, e.name AS equipment_name
+FROM asset_tasks at
+LEFT JOIN equipment e ON e.id = at.equipment_id
+LEFT JOIN locations fl ON fl.id = COALESCE(at.from_location_id, e.location_id)
+LEFT JOIN locations tl ON tl.id = at.to_location_id
+WHERE at.task_id = ?
+LIMIT 1
+"""
+
 _ds_override = None
 
 
@@ -155,6 +169,55 @@ def _scan_targets(row: Dict[str, Any], serial_tracked: Any) -> Dict[str, Any]:
     }
 
 
+def _has_asset_task(ds, task_id: Any) -> bool:
+    """任务是否挂资产作业事实行；缺表按否（兼容未装资产模块的库）。"""
+    try:
+        return bool(ds.query(
+            'SELECT 1 FROM asset_tasks WHERE task_id = ? LIMIT 1', [task_id]))
+    except Exception:  # noqa: BLE001 - 缺表按不存在
+        return False
+
+
+def _load_asset_work(ds, task_id: Any):
+    """资产作业只读投影；无 asset_tasks 行返回 None。
+
+    资产任务的物理事实只有 asset_tasks + equipment，不读 warehouse_tasks，
+    也不计算库存数量（qty_planned 为 None）。
+    """
+    try:
+        rows = ds.query(_ASSET_WORK_SQL, [str(task_id)])
+    except Exception as e:  # noqa: BLE001 - 老库缺表不阻断详情
+        logger.warning('[wms-mobile] 资产事实读取失败: %s', e)
+        return None
+    if not rows:
+        return None
+    row = rows[0]
+    from_id = row['from_location_id']
+    to_id = row['to_location_id']
+    work = {
+        'seq': 1,
+        'from_location': ({'id': from_id, 'code': row['from_code']}
+                          if not _blank(from_id) else None),
+        'to_location': ({'id': to_id, 'code': row['to_code']}
+                        if not _blank(to_id) else None),
+        'item': {'id': row['equipment_id'], 'code': row['equipment_no'],
+                 'name': row['equipment_name'], 'barcode': row['equipment_no'],
+                 'serial_tracked': True},
+        'batch': None,
+        'handling_unit': None,
+        'qty_planned': None,
+        'qty_confirmed': 0,
+        'qty_remaining': None,
+        'uom_code': '',
+        'stock_status': None,
+        'asset_action': row['asset_action'],
+    }
+    scan_targets = {'asset': {'required': True}}
+    if not _blank(to_id):
+        scan_targets['location'] = {'role': 'to', 'required': True}
+    return work, scan_targets
+
+
 def work_detail(task_id: Any, *, user, data_source=None):
     """作业执行详情（只读）。Returns: (payload, http_status)"""
     ds = data_source or _data_source()
@@ -169,7 +232,7 @@ def work_detail(task_id: Any, *, user, data_source=None):
     except Exception as e:  # noqa: BLE001 - 与详情接口一致的 500 收敛
         logger.error("[wms-mobile] 任务查询失败: %s", e)
         return {'success': False, 'message': '任务查询失败'}, 500
-    if _blank(task.get('task_kind')):
+    if _blank(task.get('task_kind')) and not _has_asset_task(ds, str(task_id)):
         return {'success': False, 'message': '任务不是作业类任务',
                 'error_code': 'TASK_NOT_WORK_TASK'}, 409
     try:
@@ -177,45 +240,51 @@ def work_detail(task_id: Any, *, user, data_source=None):
     except Exception as e:  # noqa: BLE001
         logger.error("[wms-mobile] 物理事实查询失败: %s", e)
         return {'success': False, 'message': '作业详情查询失败'}, 500
-    if not rows:
-        # 作业类任务必然有物理事实行；缺行说明数据异常（不是作业任务）
-        return {'success': False, 'message': '该任务没有作业明细',
-                'error_code': 'TASK_NOT_WORK_TASK'}, 409
-    row = dict(rows[0])
 
-    item_id = row.get('item_id')
-    batch_id = row.get('batch_id')
-    confirmed = WorkExecutionService(ds).confirmed_qty(task_id)
-    planned = float(row['qty']) if row.get('qty') is not None else None
+    if rows:
+        row = dict(rows[0])
+        item_id = row.get('item_id')
+        batch_id = row.get('batch_id')
+        confirmed = WorkExecutionService(ds).confirmed_qty(task_id)
+        planned = float(row['qty']) if row.get('qty') is not None else None
 
-    work = {
-        # warehouse_tasks 一行 = 一个任务（task_id UNIQUE），无 seq 列；协议固定 seq=1
-        'seq': 1,
-        'from_location': ({'id': row.get('from_location_id'),
-                           'code': row.get('from_code')}
-                          if not _blank(row.get('from_location_id')) else None),
-        'to_location': ({'id': row.get('to_location_id'),
-                         'code': row.get('to_code')}
-                        if not _blank(row.get('to_location_id')) else None),
-        'item': {'id': item_id, 'code': row.get('item_code'),
-                 'name': row.get('item_name'),
-                 'barcode': _scalar(ds, 'items', 'barcode', item_id),
-                 'serial_tracked': bool(_scalar(ds, 'items', 'serial_tracked',
-                                                item_id))},
-        'batch': ({'id': batch_id, 'batch_no': row.get('batch_no'),
-                   'expiry_date': _scalar(ds, 'batches', 'expiry_date', batch_id)}
-                  if not _blank(batch_id) else None),
-        'handling_unit': ({'id': row.get('hu_id'),
-                           'hu_no': _scalar(ds, 'handling_units', 'hu_no',
-                                            row.get('hu_id'))}
-                          if not _blank(row.get('hu_id')) else None),
-        'qty_planned': planned,
-        'qty_confirmed': confirmed,
-        'qty_remaining': (None if planned is None
-                          else max(planned - confirmed, 0.0)),
-        'uom_code': _scalar(ds, 'uoms', 'code', row.get('uom_id')),
-        'stock_status': row.get('stock_status'),
-    }
+        work = {
+            # warehouse_tasks 一行 = 一个任务（task_id UNIQUE），无 seq 列；协议固定 seq=1
+            'seq': 1,
+            'from_location': ({'id': row.get('from_location_id'),
+                               'code': row.get('from_code')}
+                              if not _blank(row.get('from_location_id')) else None),
+            'to_location': ({'id': row.get('to_location_id'),
+                             'code': row.get('to_code')}
+                            if not _blank(row.get('to_location_id')) else None),
+            'item': {'id': item_id, 'code': row.get('item_code'),
+                     'name': row.get('item_name'),
+                     'barcode': _scalar(ds, 'items', 'barcode', item_id),
+                     'serial_tracked': bool(_scalar(ds, 'items', 'serial_tracked',
+                                                    item_id))},
+            'batch': ({'id': batch_id, 'batch_no': row.get('batch_no'),
+                       'expiry_date': _scalar(ds, 'batches', 'expiry_date', batch_id)}
+                      if not _blank(batch_id) else None),
+            'handling_unit': ({'id': row.get('hu_id'),
+                               'hu_no': _scalar(ds, 'handling_units', 'hu_no',
+                                                row.get('hu_id'))}
+                              if not _blank(row.get('hu_id')) else None),
+            'qty_planned': planned,
+            'qty_confirmed': confirmed,
+            'qty_remaining': (None if planned is None
+                              else max(planned - confirmed, 0.0)),
+            'uom_code': _scalar(ds, 'uoms', 'code', row.get('uom_id')),
+            'stock_status': row.get('stock_status'),
+        }
+        scan_targets = _scan_targets(row, work['item']['serial_tracked'])
+    else:
+        # 资产作业：无 warehouse_tasks 行，物理事实来自 asset_tasks
+        asset_work = _load_asset_work(ds, str(task_id))
+        if asset_work is None:
+            # 作业类任务必然有物理事实行；缺行说明数据异常（不是作业任务）
+            return {'success': False, 'message': '该任务没有作业明细',
+                    'error_code': 'TASK_NOT_WORK_TASK'}, 409
+        work, scan_targets = asset_work
 
     task_view = {
         'id': task.get('id'),
@@ -238,7 +307,7 @@ def work_detail(task_id: Any, *, user, data_source=None):
             'task': task_view,
             'work': work,
             'execution': execution_profile(ds, task.get('task_kind')),
-            'scan_targets': _scan_targets(row, work['item']['serial_tracked']),
+            'scan_targets': scan_targets,
             'exceptions': {'open': _open_exceptions(ds, str(task_id)),
                            'allowed_types': allowed_exception_types()},
             'capabilities': {'can_confirm': bool(can_confirm),

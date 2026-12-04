@@ -225,7 +225,7 @@ fields:
     db_column: task_kind
     nullable: true
     max_length: 40
-    description: 作业动作；空 = 非作业类任务（审批/自动化）。13 值受控枚举（作业层 §2.1）
+    description: 作业动作；空 = 非作业类任务（审批/自动化）。14 值受控枚举（作业层 §2.1）
     enum_values:
       - value: wms_pick
         label: 拣货
@@ -266,6 +266,9 @@ fields:
       - value: service_visit
         label: 上门服务
         color: info
+      - value: asset_operation
+        label: 资产作业
+        color: warning
     value_help:
       source:
         type: enum

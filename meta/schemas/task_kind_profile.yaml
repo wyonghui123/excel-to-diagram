@@ -219,7 +219,7 @@ fields:
     required: true
     default: none
     max_length: 30
-    description: none / measurement / count_variance / operation_qty / acceptance_result / service_result
+    description: none / measurement / count_variance / operation_qty / acceptance_result / service_result / asset_result
     value_help:
       source:
         type: enum

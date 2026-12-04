@@ -82,6 +82,19 @@ describe('wmsTaskAdapter.buildConfirmPayload', () => {
     const payload = wmsTaskAdapter.buildConfirmPayload({ evidence: {}, form: { qty: '1' } })
     expect(payload).not.toHaveProperty('exception')
   })
+
+  it('资产作业可不填数量，qty 固定为 0', () => {
+    const payload = wmsTaskAdapter.buildConfirmPayload({
+      evidence: { location_code: 'LOC9', asset_code: 'AST-0001' },
+      form: { qty: '' },
+      clientToken: 'asset-1',
+      assetAction: 'move'
+    })
+    expect(payload.lines).toEqual([{ seq: 1, qty: 0 }])
+    expect(payload.scan_evidence).toEqual({
+      location_code: 'LOC9', asset_code: 'AST-0001'
+    })
+  })
 })
 
 describe('wmsTaskAdapter.nextStepHint', () => {

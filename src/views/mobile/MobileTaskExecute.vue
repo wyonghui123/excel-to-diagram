@@ -25,14 +25,21 @@
     </template>
 
     <template #header-fields>
-      <div><span>物料</span><b>{{ work.item?.code }} {{ work.item?.name }}</b></div>
-      <div><span>库位</span><b>{{ work.from_location?.code || '—' }} → {{ work.to_location?.code || '—' }}</b></div>
-      <div><span>批次</span><b>{{ work.batch?.batch_no || '—' }}</b></div>
-      <div><span>容器</span><b>{{ work.handling_unit?.hu_no || '—' }}</b></div>
-      <div><span>计划</span><b>{{ fmt(work.qty_planned) }} {{ work.uom_code || '' }}</b></div>
-      <div><span>已确认</span><b>{{ fmt(work.qty_confirmed) }}</b></div>
-      <div><span>剩余</span><b>{{ fmt(work.qty_remaining) }}</b></div>
-      <div><span>库存状态</span><b>{{ work.stock_status || '—' }}</b></div>
+      <template v-if="isAssetTask">
+        <div><span>资产</span><b>{{ work.item?.code }} {{ work.item?.name }}</b></div>
+        <div><span>动作</span><b>{{ work.asset_action || '—' }}</b></div>
+        <div><span>库位</span><b>{{ work.from_location?.code || '—' }} → {{ work.to_location?.code || '—' }}</b></div>
+      </template>
+      <template v-else>
+        <div><span>物料</span><b>{{ work.item?.code }} {{ work.item?.name }}</b></div>
+        <div><span>库位</span><b>{{ work.from_location?.code || '—' }} → {{ work.to_location?.code || '—' }}</b></div>
+        <div><span>批次</span><b>{{ work.batch?.batch_no || '—' }}</b></div>
+        <div><span>容器</span><b>{{ work.handling_unit?.hu_no || '—' }}</b></div>
+        <div><span>计划</span><b>{{ fmt(work.qty_planned) }} {{ work.uom_code || '' }}</b></div>
+        <div><span>已确认</span><b>{{ fmt(work.qty_confirmed) }}</b></div>
+        <div><span>剩余</span><b>{{ fmt(work.qty_remaining) }}</b></div>
+        <div><span>库存状态</span><b>{{ work.stock_status || '—' }}</b></div>
+      </template>
     </template>
 
     <template #notice>
@@ -73,8 +80,9 @@
       <section class="exec__confirm">
         <h3>扫码完成，确认执行</h3>
         <p class="exec__next">{{ nextHint }}</p>
-        <label class="exec__label" for="exec-qty">本次确认数量</label>
+        <label v-if="!isAssetTask" class="exec__label" for="exec-qty">本次确认数量</label>
         <input
+          v-if="!isAssetTask"
           id="exec-qty"
           v-model="form.qty"
           class="exec__qty"
@@ -83,7 +91,7 @@
           :placeholder="String(work.qty_remaining ?? '')"
           @input="onQtyInput"
         />
-        <p class="exec__unit">单位：{{ work.uom_code || '—' }}</p>
+        <p v-if="!isAssetTask" class="exec__unit">单位：{{ work.uom_code || '—' }}</p>
         <button
           type="button"
           class="exec__submit"
@@ -171,6 +179,9 @@ const form = reactive({ qty: '' })
 let lastScan = null
 
 const work = computed(() => store.work || {})
+
+/** 资产作业：work 载荷带 asset_action（WMS 载荷无此字段）。 */
+const isAssetTask = computed(() => !!work.value.asset_action)
 
 function fmt(value) {
   return value === null || value === undefined ? '—' : value
@@ -366,17 +377,18 @@ async function submitConfirm() {
     return
   }
   const qty = Number(form.qty)
-  if (!Number.isFinite(qty) || qty <= 0) {
+  if (!isAssetTask.value && (!Number.isFinite(qty) || qty <= 0)) {
     say('error', '确认数量必须大于 0')
     return
   }
   const id = taskKey()
-  const exception = shortPickException(qty)
+  const exception = isAssetTask.value ? null : shortPickException(qty)
   const payload = wmsTaskAdapter.buildConfirmPayload({
     evidence,
     form,
     clientToken: store.getOrCreateClientToken(),
-    exception
+    exception,
+    assetAction: isAssetTask.value ? work.value.asset_action : ''
   })
   const result = await store.submitConfirm(payload)
   if (!result.ok) {
@@ -390,7 +402,8 @@ async function submitConfirm() {
   }
   draft.clearDraft(id)
   const status = result.data.task_status
-  say('success', `已确认 ${qty}，任务状态：${STATUS_LABELS[status] || status}`)
+  const label = STATUS_LABELS[status] || status
+  say('success', isAssetTask.value ? `已确认，任务状态：${label}` : `已确认 ${qty}，任务状态：${label}`)
   const err = await store.refreshTask()
   if (!err) {
     lastScan = null
