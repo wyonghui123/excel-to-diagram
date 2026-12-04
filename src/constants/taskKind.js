@@ -25,6 +25,9 @@ export const TASK_KIND_LABELS = {
 export const MOVE_KINDS = ['wms_pick', 'wms_putaway', 'wms_replenish',
   'wms_move', 'wms_stage']
 
+/** RF 手持端可执行白名单：只含移动类，避免非 WMS 任务进入执行路由 */
+export const MOBILE_TASK_KINDS = [...MOVE_KINDS]
+
 /** 看板 Tab 顺序：移动类在前，非移动类在后（与方案 §2.3 一致） */
 export const BOARD_TAB_KINDS = [
   'wms_pick', 'wms_putaway', 'wms_replenish', 'wms_move', 'wms_stage',
@@ -40,4 +43,5 @@ export function isMoveKind(kind) {
   return MOVE_KINDS.includes(kind)
 }
 
-export default { TASK_KIND_LABELS, MOVE_KINDS, BOARD_TAB_KINDS, taskKindLabel, isMoveKind }
+export default { TASK_KIND_LABELS, MOVE_KINDS, MOBILE_TASK_KINDS, BOARD_TAB_KINDS,
+  taskKindLabel, isMoveKind }

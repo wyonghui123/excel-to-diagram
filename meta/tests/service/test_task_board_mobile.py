@@ -19,7 +19,7 @@ from meta.tests.inventory_test_doubles import MemDS
 from meta.tests.shared.schema_subset import create_tables
 from meta.tests.shared.work_execution_fixtures import (
     TASK_ID, add_manual_review_exception, build_work_execution_db,
-    set_task_assignee, set_task_policy,
+    set_task_assignee, set_task_kind, set_task_policy,
 )
 
 pytestmark = pytest.mark.unit
@@ -104,6 +104,37 @@ class TestScope:
         set_task_assignee(conn, TASK_ID, 'tester')
         items = _items(task_board_list(user=USER, data_source=ds)[0])
         assert len(items) == 1
+
+
+class TestTaskKindsWhitelist:
+    def test_白名单内保留_白名单外过滤(self):
+        conn, ds = _setup()
+        set_task_assignee(conn, TASK_ID, 'tester')
+        hit = _items(task_board_list(
+            user=USER, data_source=ds, task_kinds=['wms_pick'])[0])
+        assert [i['task_id'] for i in hit] == [TASK_ID]
+        miss = _items(task_board_list(
+            user=USER, data_source=ds, task_kinds=['wms_replenish'])[0])
+        assert miss == []
+
+    def test_与task_kind同时存在取交集(self):
+        conn, ds = _setup()
+        set_task_assignee(conn, TASK_ID, 'tester')
+        hit = _items(task_board_list(
+            user=USER, data_source=ds, task_kind='wms_pick',
+            task_kinds=['wms_pick', 'wms_move'])[0])
+        assert len(hit) == 1
+        miss = _items(task_board_list(
+            user=USER, data_source=ds, task_kind='wms_move',
+            task_kinds=['wms_pick'])[0])
+        assert miss == []
+
+    def test_白名单排除非移动类任务(self):
+        conn, ds = _setup()
+        set_task_assignee(conn, TASK_ID, 'tester')
+        set_task_kind(conn, 'wms_replenish', TASK_ID)
+        assert _items(task_board_list(
+            user=USER, data_source=ds, task_kinds=['wms_pick'])[0]) == []
 
 
 class TestSortAndFields:

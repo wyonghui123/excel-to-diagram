@@ -134,11 +134,16 @@ def _row(r) -> Dict[str, Any]:
     }
 
 
-def _build_where(task_kind, status, work_area_id, wave_id, group_id, item_id):
+def _build_where(task_kind, status, work_area_id, wave_id, group_id, item_id,
+                 task_kinds=None):
     where = ["t.task_kind IS NOT NULL", "t.task_kind != ''"]
     params: List[Any] = []
     if task_kind:
         where.append("t.task_kind = ?"); params.append(task_kind)
+    if task_kinds:
+        placeholders = ','.join('?' * len(task_kinds))
+        where.append(f"t.task_kind IN ({placeholders})")
+        params.extend(task_kinds)
     if status:
         where.append("t.status = ?"); params.append(status)
     if work_area_id:
@@ -292,15 +297,17 @@ def _fill_item_facts(items, facts, ds):
 
 def task_board_list(*, user, data_source=None, task_kind=None, status=None,
                     work_area_id=None, wave_id=None, group_id=None, item_id=None,
-                    scope=None, sort='priority', page=1, page_size=50):
+                    scope=None, sort='priority', page=1, page_size=50,
+                    task_kinds=None):
     """作业层任务看板（只读聚合 + 行级可见性）。Returns: (payload, http_status)
 
     data_source: 测试注入内存库；缺省走平台库（每请求）。
     scope: pool(待领取) / mine(我的) / exceptions(待主管处理) / None(全量)
+    task_kinds: 任务类型白名单（与 task_kind 同时存在时取交集）
     """
     ds = data_source or _platform_ds()
     where, params = _build_where(
-        task_kind, status, work_area_id, wave_id, group_id, item_id)
+        task_kind, status, work_area_id, wave_id, group_id, item_id, task_kinds)
     try:
         page = int(page)
         page_size = int(page_size)
@@ -351,9 +358,12 @@ def task_board_route():
     scope = args.get('scope') or None
     if not scope and args.get('mine') in ('1', 'true', 'yes'):
         scope = 'mine'   # 兼容旧参数
+    raw_kinds = args.get('task_kinds') or ''
+    task_kinds = [k.strip() for k in raw_kinds.split(',') if k.strip()][:20] or None
     payload, code = task_board_list(
         user=get_current_user(),
         task_kind=args.get('task_kind') or None,
+        task_kinds=task_kinds,
         status=args.get('status') or None,
         work_area_id=args.get('work_area_id') or None,
         wave_id=args.get('wave_id') or None,

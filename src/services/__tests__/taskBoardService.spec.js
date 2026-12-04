@@ -22,6 +22,14 @@ describe('taskBoardService fetchTaskBoard', () => {
     expect(url).toContain('page_size=20')
   })
 
+  it('任务类型白名单以逗号拼接，空数组不拼接', async () => {
+    await fetchTaskBoard({ taskKinds: ['wms_pick', 'wms_move'] })
+    expect(get.mock.calls[0][0]).toContain('task_kinds=wms_pick%2Cwms_move')
+
+    await fetchTaskBoard({ taskKinds: [] })
+    expect(get.mock.calls[1][0]).not.toContain('task_kinds')
+  })
+
   it('空值不拼接查询参数', async () => {
     await fetchTaskBoard({ scope: undefined, workAreaId: '', sort: null })
     expect(get.mock.calls[0][0]).toBe('/task-board?page=1&page_size=50')

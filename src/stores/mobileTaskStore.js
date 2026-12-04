@@ -14,6 +14,7 @@ import {
 } from '@/services/taskBoardService'
 import { claimTask } from '@/services/taskService'
 import { resolveRfIdentity } from '@/utils/rfIdentity'
+import { MOBILE_TASK_KINDS } from '@/constants/taskKind'
 import { track } from '@/services/rfTelemetry'
 
 const PAGE_SIZE = 20
@@ -147,6 +148,7 @@ export const useMobileTaskStore = defineStore('mobileTask', () => {
     try {
       const res = await fetchTaskBoard({
         scope: scope.value, sort: sort.value,
+        taskKinds: MOBILE_TASK_KINDS,
         page: page.value, pageSize: PAGE_SIZE
       })
       if (!res || res.success !== true) {

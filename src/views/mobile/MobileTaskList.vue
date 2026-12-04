@@ -27,6 +27,7 @@ import { useMobileTaskStore } from '@/stores/mobileTaskStore'
 import { useVisiblePolling } from '@/composables/useVisiblePolling'
 import WorkTaskListShell from '@/components/work-exec/WorkTaskListShell.vue'
 import { wmsTaskAdapter } from '@/adapters/work/wmsTaskAdapter'
+import { isMoveKind } from '@/constants/taskKind'
 
 const adapter = wmsTaskAdapter
 const router = useRouter()
@@ -43,6 +44,11 @@ function switchScope(value) {
 }
 
 async function open(item) {
+  // 白名单兜底：服务端过滤之外的异常数据也不进执行路由。
+  if (!isMoveKind(item.task_kind)) {
+    store.error = { message: '该任务不支持手持端执行，请使用桌面端处理' }
+    return
+  }
   const id = item.task_id
   const err = await store.claimThenOpen(id)
   if (err) {
