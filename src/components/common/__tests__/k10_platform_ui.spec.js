@@ -65,6 +65,8 @@ beforeEach(() => {
 
 describe('DetailPage 动作可用性（K10a）', () => {
   const src = readSrc('components/common/DetailPage/DetailPage.vue')
+  // [T14] 详情分区/排序装配已抽到 detailSections.js，源文件契约同步读取新模块
+  const sectionsSrc = readSrc('components/common/DetailPage/detailSections.js')
 
   it('合并后端 available_actions 并过滤 enabled=false', () => {
     expect(src).toMatch(/data\.value\?\.available_actions/)
@@ -86,13 +88,13 @@ describe('DetailPage 动作可用性（K10a）', () => {
   })
 
   it('tabs / facets 透传任务与关系分区配置', () => {
-    expect(src).toMatch(/tasksConfig:\s*tab\.tasks_config/)
-    expect(src).toMatch(/relationConfig:\s*tab\.relation_config/)
+    expect(sectionsSrc).toMatch(/tasksConfig:\s*tab\.tasks_config/)
+    expect(sectionsSrc).toMatch(/relationConfig:\s*tab\.relation_config/)
   })
 
   it('支持 order 统一排序（detail.tabs 与 child_sections）', () => {
-    expect(src).toMatch(/sectionOrder\[tab\.id\]/)
-    expect(src).toMatch(/sectionOrder\[cs\.child_object\]/)
+    expect(sectionsSrc).toMatch(/sectionOrder\[tab\.id\]/)
+    expect(sectionsSrc).toMatch(/sectionOrder\[cs\.child_object\]/)
   })
 })
 
