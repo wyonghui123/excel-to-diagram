@@ -193,6 +193,12 @@ from meta.handlers.signature_handlers import (
     SignatureExpiryHandler,
     SignatureStatusPollHandler,
 )
+from meta.handlers.strategic_contract_handlers import (
+    ContractExpiryHandler,
+    ContractRenewalReminderHandler,
+    ContractAutoRenewHandler,
+    ContractObligationOverdueHandler,
+)
 from meta.api.task_api import task_api_bp, set_scheduler as set_task_scheduler
 from meta.api.scheduler_api import (
     scheduler_bp, set_inprocess_schedulers,
@@ -752,6 +758,12 @@ def create_app(db_path=None):
             'rebate_settlement': RebateSettlementHandler(),
             'signature_status_poll': SignatureStatusPollHandler(),
             'signature_expiry': SignatureExpiryHandler(),
+            'contract_expiry': ContractExpiryHandler(data_source),
+            'contract_renewal_reminder':
+                ContractRenewalReminderHandler(data_source),
+            'contract_auto_renew': ContractAutoRenewHandler(data_source),
+            'contract_obligation_overdue':
+                ContractObligationOverdueHandler(data_source),
         }
 
         maintenance_scheduler = MaintenanceScheduler(

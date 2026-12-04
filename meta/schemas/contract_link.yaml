@@ -1,0 +1,247 @@
+# 依据: docs/specs/spec-strategic-contract-2026-12-03.md §4.5 / §15.3（D-SC-07 / D-SC-08）
+#
+# 定位: 战略 ↔ 运营关联。一个战略合同可挂多个运营合同；每条关联记录已下发的版本
+#       与同步状态，支持重试。无状态机（同步状态用 sync_status 字段表达）。
+#       唯一键 (tenant_id, contract_id, target_bo, target_id) 防重复挂接。
+#
+# DDL: 由 python -m meta.tools.sync_schema --generate 推导，迁移逐字搬运（D-SC-13）。
+
+id: contract_link
+name: 合同运营关联
+table_name: contract_links
+display_name_field: target_bo
+object_type: entity
+description: 战略合同与运营对象的挂接关系
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 合同运营关联
+  category: business_object
+  business_key: [contract_id, target_bo, target_id]
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+alternative_keys:
+  - id: contract_target
+    fields: [contract_id, target_bo, target_id]
+    unique: true
+    lookup: true
+
+indexes:
+  - name: uq_contract_link
+    fields: [contract_id, target_bo, target_id]
+    unique: true
+  - name: idx_contract_links_target
+    fields: [target_bo, target_id]
+  - name: idx_contract_links_sync_status
+    fields: [sync_status]
+
+relations:
+  - id: contract_link_to_contract
+    name: 战略合同
+    type: parent_child
+    target: contract
+    source_field: contract_id
+    target_field: id
+    cardinality: N:1
+    description: 关联 → 战略合同
+  - id: contract_link_to_version
+    name: 已下发版本
+    type: reference
+    target: contract_version
+    source_field: synced_version_id
+    target_field: id
+    cardinality: N:1
+    description: 关联 → 最近下发版本
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: contract_id
+    name: 战略合同
+    type: integer
+    db_column: contract_id
+    required: true
+    description: 战略合同
+    semantics:
+      meaning: 战略合同
+      display:
+        type: association
+        target_type: contract
+        display_field: contract_no
+    ui:
+      widget: select
+      relation: contract
+      multiple: false
+
+  - id: target_bo
+    name: 运营对象类型
+    type: string
+    db_column: target_bo
+    required: true
+    max_length: 40
+    description: 运营对象类型（sales_contract / purchase_contract）
+    value_help:
+      source: {type: enum, enum_type_id: contract_link_target}
+    semantics:
+      meaning: 运营对象类型
+      filterable: true
+      filter_type: select
+      filter_label: 对象类型
+    ui:
+      widget: select
+
+  - id: target_id
+    name: 运营对象ID
+    type: integer
+    db_column: target_id
+    required: true
+    description: 运营对象主键
+    semantics:
+      meaning: 运营对象主键
+    ui:
+      widget: number
+
+  - id: link_role
+    name: 关联角色
+    type: string
+    db_column: link_role
+    required: true
+    max_length: 24
+    default: execution
+    description: 关联角色（execution / reference / amendment_target）
+    value_help:
+      source: {type: enum, enum_type_id: contract_link_role}
+    semantics:
+      meaning: 关联角色
+      filterable: true
+      filter_type: select
+      filter_label: 角色
+    ui:
+      widget: select
+
+  - id: synced_version_id
+    name: 已下发版本
+    type: integer
+    db_column: synced_version_id
+    nullable: true
+    description: 最近一次下发的合同版本
+    semantics:
+      meaning: 最近一次下发版本
+      display:
+        type: association
+        target_type: contract_version
+        display_field: version_no
+    ui:
+      widget: number
+      readonly: true
+
+  - id: sync_status
+    name: 同步状态
+    type: string
+    db_column: sync_status
+    required: true
+    max_length: 20
+    default: pending
+    description: 同步状态（pending / synced / failed）
+    value_help:
+      source: {type: enum, enum_type_id: contract_sync_status}
+    semantics:
+      meaning: 同步状态
+      filterable: true
+      filter_type: select
+      filter_label: 同步状态
+    ui:
+      widget: select
+
+  - id: sync_error
+    name: 同步错误
+    type: string
+    db_column: sync_error
+    nullable: true
+    max_length: 400
+    description: 最近一次同步错误
+    semantics:
+      meaning: 同步错误
+    ui:
+      widget: textarea
+      readonly: true
+
+  - id: sync_attempts
+    name: 同步次数
+    type: integer
+    db_column: sync_attempts
+    required: true
+    default: 0
+    description: 已尝试同步次数
+    semantics:
+      meaning: 已尝试同步次数
+    ui:
+      widget: number
+      readonly: true
+
+  - id: last_synced_at
+    name: 最近同步时间
+    type: datetime
+    db_column: last_synced_at
+    nullable: true
+    description: 最近一次同步成功时间
+    semantics:
+      meaning: 最近同步时间
+    ui:
+      widget: datetime
+      readonly: true
+
+ui_view_config:
+  list:
+    title: 合同运营关联
+    columns:
+      - {field: contract_id, width: 160}
+      - {field: target_bo, width: 150}
+      - {field: target_id, width: 120}
+      - {field: link_role, width: 120}
+      - {field: synced_version_id, width: 120}
+      - {field: sync_status, width: 100}
+      - {field: last_synced_at, width: 160}
+  form:
+    title: 合同运营关联
+    layout: vertical
+    sections:
+      - title: 关联对象
+        columns:
+          - {fields: [contract_id, link_role]}
+          - {fields: [target_bo, target_id]}
+      - title: 同步
+        columns:
+          - {fields: [synced_version_id, sync_status]}
+          - {fields: [sync_attempts, last_synced_at]}
+          - {fields: [sync_error]}
+  detail:
+    showChangeHistory: true
+    showRelations: true

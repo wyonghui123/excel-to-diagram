@@ -1,0 +1,166 @@
+# 依据: docs/specs/spec-strategic-contract-2026-12-03.md §3.2
+#
+# 定位: 模板版本包含的条款清单（条款 + 条款版本 + 是否必填 + 排序）。
+#       条款正文不在本表复制，发布合同时才从 contract_clauses 取对应版本生成快照。
+#
+# DDL: 由 python -m meta.tools.sync_schema --generate 推导，迁移逐字搬运（D-SC-13）。
+
+id: contract_template_clause
+name: 模板条款
+table_name: contract_template_clauses
+display_name_field: clause_id
+object_type: entity
+description: 合同模板版本包含的条款（引用条款库的指定版本）
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 合同模板条款
+  category: business_config
+  business_key: [template_version_id, clause_id]
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+indexes:
+  - name: uq_contract_template_clause
+    fields: [template_version_id, clause_id]
+    unique: true
+  - name: idx_contract_template_clauses_sort
+    fields: [template_version_id, sort_no]
+
+relations:
+  - id: contract_template_clause_to_version
+    name: 模板版本
+    type: parent_child
+    target: contract_template_version
+    source_field: template_version_id
+    target_field: id
+    cardinality: N:1
+    description: 模板条款 → 模板版本
+  - id: contract_template_clause_to_clause
+    name: 条款
+    type: reference
+    target: contract_clause
+    source_field: clause_id
+    target_field: id
+    cardinality: N:1
+    description: 引用的条款库条款
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: template_version_id
+    name: 模板版本
+    type: integer
+    db_column: template_version_id
+    required: true
+    description: 所属模板版本
+    semantics:
+      meaning: 所属模板版本
+      display:
+        type: association
+        target_type: contract_template_version
+        display_field: version_no
+    ui:
+      widget: select
+      relation: contract_template_version
+      multiple: false
+
+  - id: clause_id
+    name: 条款
+    type: integer
+    db_column: clause_id
+    required: true
+    description: 条款库中的条款（指定版本）
+    semantics:
+      meaning: 引用条款
+      display:
+        type: association
+        target_type: contract_clause
+        display_field: title
+    ui:
+      widget: select
+      relation: contract_clause
+      multiple: false
+
+  - id: clause_version_no
+    name: 条款版本
+    type: integer
+    db_column: clause_version_no
+    nullable: true
+    description: 引用的条款版本号（空 = 发布时取最新 active 版本）
+    semantics:
+      meaning: 条款版本号
+    ui:
+      widget: number
+
+  - id: is_required
+    name: 必填
+    type: boolean
+    db_column: is_required
+    required: true
+    default: false
+    description: 是否为模板必填条款
+    semantics:
+      meaning: 必填条款
+    ui:
+      widget: switch
+
+  - id: sort_no
+    name: 排序
+    type: integer
+    db_column: sort_no
+    required: true
+    default: 0
+    description: 条款展示顺序
+    semantics:
+      meaning: 条款排序号
+    ui:
+      widget: number
+
+ui_view_config:
+  list:
+    title: 模板条款
+    columns:
+      - {field: template_version_id, width: 160}
+      - {field: clause_id, width: 180}
+      - {field: clause_version_no, width: 110}
+      - {field: is_required, width: 90}
+      - {field: sort_no, width: 80}
+  form:
+    title: 模板条款
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - {fields: [template_version_id, clause_id]}
+          - {fields: [clause_version_no, is_required]}
+          - {fields: [sort_no]}
+  detail:
+    showChangeHistory: true
+    showRelations: true

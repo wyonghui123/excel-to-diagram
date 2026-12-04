@@ -254,6 +254,9 @@ class ContractRevisionService:
             if str(version.get('status') or '') == STATUS_PUBLISHED:
                 self._apply(CONTRACT_VERSION_OBJECT, VERSION_TABLE,
                             'terminate', version_id, record=version)
+        # 合同终止后运营侧链接不再代表有效约定，统一置 out_of_sync
+        self._mark_links_out_of_sync(
+            contract.get('id'), version_id, revision.get('requested_by'))
 
     def _mark_links_out_of_sync(self, contract_id: Any, version_id: Any,
                                 actor: Any) -> None:

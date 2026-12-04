@@ -8990,6 +8990,7 @@ CREATE INDEX IF NOT EXISTS idx_contracts_effective_to ON contracts(effective_to)
 CREATE INDEX IF NOT EXISTS idx_contracts_customer ON contracts(customer_id)
 CREATE INDEX IF NOT EXISTS idx_contracts_supplier ON contracts(supplier_id)
 CREATE INDEX IF NOT EXISTS idx_contracts_previous ON contracts(previous_contract_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_contracts_previous ON contracts(tenant_id, previous_contract_id) WHERE previous_contract_id is not null
 CREATE INDEX IF NOT EXISTS idx_contracts_tenant ON contracts(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_contracts_uid ON contracts(uid)
 

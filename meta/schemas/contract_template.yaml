@@ -1,0 +1,239 @@
+# 依据: docs/specs/spec-strategic-contract-2026-12-03.md §3.2 / §6
+#
+# 定位: 合同模板头。版本在 contract_template_version；模板升级只影响新建合同，
+#       已建合同记录 source_template_version_id，不追溯替换。
+#
+# DDL: 由 python -m meta.tools.sync_schema --generate 推导，迁移逐字搬运（D-SC-13）。
+
+id: contract_template
+name: 合同模板
+table_name: contract_templates
+display_name_field: name
+object_type: entity
+description: 战略合同模板头（版本见 contract_template_version）
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 战略合同模板
+  category: business_config
+  business_key: [code]
+  aliases:
+    - 合同模板
+    - Contract Template
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+states:
+  - {code: draft,   label: 草稿, category: initial, seq: 1}
+  - {code: active,  label: 启用, seq: 2}
+  - {code: retired, label: 停用, category: terminal, seq: 3}
+
+transitions:
+  - {action: activate, from: [draft],  to: active,  permission: "contract_template:activate"}
+  - {action: retire,   from: [active], to: retired, permission: "contract_template:retire"}
+
+alternative_keys:
+  - id: code
+    fields: [code]
+    unique: true
+    lookup: true
+
+indexes:
+  - name: idx_contract_templates_type
+    fields: [contract_type_id]
+  - name: idx_contract_templates_status
+    fields: [status]
+
+relations:
+  - id: contract_template_to_version
+    name: 模板版本
+    type: parent_child
+    target: contract_template_version
+    source_field: id
+    target_field: template_id
+    cardinality: 1:N
+    description: 模板头 → 模板版本
+  - id: contract_template_to_type
+    name: 合同类型
+    type: reference
+    target: contract_type
+    source_field: contract_type_id
+    target_field: id
+    cardinality: N:1
+    description: 模板归属的合同类型
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 模板编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 40
+    description: 模板编码，租户内唯一
+    semantics:
+      meaning: 模板编码
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: name
+    name: 模板名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 120
+    description: 模板名称
+    semantics:
+      meaning: 模板名称
+      searchable: true
+    ui:
+      widget: input
+
+  - id: contract_type_id
+    name: 合同类型
+    type: integer
+    db_column: contract_type_id
+    required: true
+    description: 适用的战略合同类型
+    semantics:
+      meaning: 模板适用的合同类型
+      display:
+        type: association
+        target_type: contract_type
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: contract_type
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: contract_type
+      multiple: false
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: draft
+    description: 状态（draft / active / retired）
+    value_help:
+      source: {type: enum, enum_type_id: contract_template_status}
+    semantics:
+      meaning: 模板状态
+      filterable: true
+      filter_type: select
+      filter_label: 状态
+    ui:
+      widget: select
+
+  - id: current_version_id
+    name: 当前版本
+    type: integer
+    db_column: current_version_id
+    nullable: true
+    description: 当前生效的模板版本（空 = 尚无发布版本）
+    semantics:
+      meaning: 当前模板版本
+      display:
+        type: association
+        target_type: contract_template_version
+        display_field: version_no
+        placeholder: "未发布"
+    ui:
+      widget: number
+      readonly: true
+
+  - id: description
+    name: 说明
+    type: text
+    db_column: description
+    nullable: true
+    description: 模板说明
+    semantics:
+      meaning: 模板说明
+    ui:
+      widget: textarea
+
+ui_view_config:
+  list:
+    title: 合同模板
+    columns:
+      - {field: code, width: 140}
+      - {field: name, width: 200}
+      - {field: contract_type_id, width: 150}
+      - {field: current_version_id, width: 110}
+      - {field: status, width: 90}
+  form:
+    title: 合同模板
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - {fields: [code, name]}
+          - {fields: [contract_type_id, status]}
+          - {fields: [current_version_id]}
+          - {fields: [description]}
+  detail:
+    showChangeHistory: true
+    showRelations: true
+  child_sections:
+    - child_object: contract_template_version
+      title: 模板版本
+      display: tab
+      pageSize: 10
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: true
+    - child_object: contract_template_clause
+      title: 模板条款
+      display: tab
+      pageSize: 20
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: true

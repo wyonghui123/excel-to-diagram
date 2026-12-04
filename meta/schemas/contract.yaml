@@ -1,0 +1,758 @@
+# 依据: docs/specs/spec-strategic-contract-2026-12-03.md §4.1 / §6 / §15.2 / §15.4
+#
+# 定位: 战略合同主档。只记录合同文本/条款/版本/签署/归档，不承接释放语义（D-SC-07）；
+#       续约 = 新合同 + previous_contract_id，旧合同置 renewed（D-SC-09）。
+#
+# 状态（10 态）: draft / pending / published / on_hold / draft_amendment /
+#                expired / terminated / closed / renewed / cancelled
+# 关键迁移（D-SC-14: transitions 为唯一真源）:
+#   draft→pending→published
+#   pending→draft（退回修改）
+#   draft→cancelled
+#   published↔on_hold
+#   published→draft_amendment→pending（补充迁移 submit_amendment）
+#   published→expired / terminated / renewed
+#   on_hold→published / expired
+#   expired→closed / renewed
+#
+# DDL: 由 python -m meta.tools.sync_schema --generate 推导，迁移逐字搬运（D-SC-13）。
+
+id: contract
+name: 战略合同
+table_name: contracts
+display_name_field: title
+object_type: entity
+description: 战略合同主档（文本 / 条款 / 版本 / 签署 / 归档）
+tenancy: tenant
+aspects: [audit_aspect]
+exchangeable: true
+
+semantics:
+  meaning: 战略合同
+  category: business_object
+  business_key: [contract_no]
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+document:
+  number_field: contract_no
+  business_date_field: effective_from
+  state_field: status
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+numbering:
+  no_field: contract_no
+  date_field: effective_from
+  type_table: contract_types
+  type_field: contract_type_id
+
+approval:
+  table: contracts
+  amount_fields: [amount]
+
+attachment:
+  enabled: true
+  max_size_mb: 50
+  allowed_mime: [pdf, docx, doc, png, jpg, jpeg]
+
+states:
+  - {code: draft,           label: 草稿,     category: initial,  seq: 1}
+  - {code: pending,         label: 审批中,   seq: 2}
+  - {code: published,       label: 已生效,   seq: 3}
+  - {code: on_hold,         label: 已暂停,   seq: 4}
+  - {code: draft_amendment, label: 修订草稿, seq: 5}
+  - {code: expired,         label: 已到期,   category: terminal, seq: 6}
+  - {code: terminated,      label: 已终止,   category: terminal, seq: 7}
+  - {code: closed,          label: 已关闭,   category: terminal, seq: 8}
+  - {code: renewed,         label: 已续约,   category: terminal, seq: 9}
+  - {code: cancelled,       label: 已取消,   category: terminal, seq: 10}
+
+transitions:
+  - {action: submit,           from: [draft],              to: pending,         permission: "contract:submit"}
+  - {action: publish,          from: [pending],            to: published,       permission: "contract:publish"}
+  - {action: reject,           from: [pending],            to: draft,           permission: "contract:approve"}
+  - {action: cancel,           from: [draft],              to: cancelled,       permission: "contract:cancel"}
+  - {action: hold,             from: [published],          to: on_hold,         permission: "contract:hold"}
+  - {action: resume,           from: [on_hold],            to: published,       permission: "contract:hold"}
+  - {action: start_amendment,  from: [published],          to: draft_amendment, permission: "contract:amend"}
+  - {action: submit_amendment, from: [draft_amendment],    to: pending,         permission: "contract:amend"}
+  - {action: terminate,        from: [published],          to: terminated,      permission: "contract:terminate"}
+  - {action: close,            from: [expired],            to: closed,          permission: "contract:close"}
+  - {action: expire,           from: [published, on_hold], to: expired,         permission: "contract:system"}
+  - {action: renew,            from: [published, expired], to: renewed,         permission: "contract:renew"}
+
+rules:
+  - id: sc_effective_range
+    type: validation
+    trigger: [before_save]
+    condition: "effective_to is not null and effective_to < effective_from"
+    message: 合同结束日不得早于生效日
+  - id: sc_counterparty_required
+    type: validation
+    trigger: [before_save]
+    condition: "(counterparty_type == 'customer' and customer_id is null) or (counterparty_type == 'supplier' and supplier_id is null) or (counterparty_type == 'other' and (counterparty_name is null or counterparty_name == ''))"
+    message: 按相对方类型必须填写客户、供应商或自由文本名称
+  - id: sc_previous_not_self
+    type: validation
+    trigger: [before_save]
+    condition: "previous_contract_id is not null and id is not null and previous_contract_id == id"
+    message: 续约前合同不能指向自身
+  - id: sc_amount_non_negative
+    type: validation
+    trigger: [before_save]
+    condition: "amount is not null and amount < 0"
+    message: 合同金额不得为负
+
+indexes:
+  - name: uq_contract_no
+    fields: [contract_no]
+    unique: true
+  - name: uq_contract_external_ref
+    fields: [source_system, external_ref]
+    unique: true
+    type: partial
+    condition: "external_ref is not null"
+  - name: idx_contracts_type
+    fields: [contract_type_id]
+  - name: idx_contracts_status
+    fields: [status]
+  - name: idx_contracts_effective_to
+    fields: [effective_to]
+  - name: idx_contracts_customer
+    fields: [customer_id]
+  - name: idx_contracts_supplier
+    fields: [supplier_id]
+  - name: idx_contracts_previous
+    fields: [previous_contract_id]
+  - name: uq_contracts_previous
+    fields: [previous_contract_id]
+    unique: true
+    type: partial
+    condition: "previous_contract_id is not null"
+
+action_runtime:
+  - action_ref: contract.hold
+    permission: contract:hold
+    governance: audit
+    idempotent: true
+    description: "暂停合同（published → on_hold）"
+  - action_ref: contract.resume
+    permission: contract:hold
+    governance: audit
+    idempotent: true
+    description: "恢复合同（on_hold → published）"
+  - action_ref: contract.cancel
+    permission: contract:cancel
+    governance: audit
+    idempotent: true
+    description: "取消草稿合同（draft → cancelled）"
+  - action_ref: contract.submit
+    permission: contract:submit
+    governance: audit
+    idempotent: true
+    description: "提交审批（draft → pending）"
+  - action_ref: contract.request_signature
+    handler: meta.services.strategic_contract_signature:request_signature_handler
+    permission: contract:submit
+    governance: audit
+    idempotent: false
+    reason: "需按当前版本正文（main_attachment_id）与调用方提供的签署参与方创建 signature_request，无法由通用状态推进完成"
+    description: "发起电子签署（pending，创建 signature_request，发布前置）"
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        participants:
+          type: array
+          items: {type: object}
+        documents:
+          type: array
+          items: {type: object}
+        idempotency_key: {type: string}
+  - action_ref: contract.publish
+    handler: meta.services.strategic_contract_publish:publish_handler
+    permission: contract:publish
+    governance: audit
+    idempotent: false
+    reason: "发布需执行 S-02 门禁（审批/签署/强制条款/金额日期）并联动版本、条款快照与 current_version_id，无法由通用状态推进完成"
+    description: "发布生效（pending → published，S-02 门禁）"
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        version_id: {type: integer}
+  - action_ref: contract.reject
+    permission: contract:approve
+    governance: audit
+    idempotent: true
+    description: "驳回（pending → draft）"
+  - action_ref: contract.start_amendment
+    permission: contract:amend
+    governance: audit
+    idempotent: true
+    description: "发起修订（published → draft_amendment）"
+  - action_ref: contract.submit_amendment
+    permission: contract:amend
+    governance: audit
+    idempotent: true
+    description: "提交修订（draft_amendment → pending）"
+  - action_ref: contract.terminate
+    handler: meta.services.strategic_contract_revision:termination_request_handler
+    permission: contract:terminate
+    governance: audit
+    idempotent: false
+    reason: "终止须走终止修订审批；动作仅创建 termination 修订单，审批通过后由 contract_revision.apply 置 terminated"
+    description: "发起终止（创建 termination 修订单，审批通过后生效）"
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        reason: {type: string}
+        effective_date: {type: string, format: date}
+        requested_by: {type: integer}
+        from_version_id: {type: integer}
+  - action_ref: contract.close
+    permission: contract:close
+    governance: audit
+    idempotent: true
+    description: "关闭合同（expired → closed）"
+  - action_ref: contract.expire
+    permission: contract:system
+    governance: audit
+    idempotent: true
+    description: "到期（published → expired，系统定时）"
+  - action_ref: contract.renew
+    handler: meta.services.strategic_contract_actions:renew_handler
+    permission: contract:renew
+    governance: audit
+    idempotent: false
+    reason: "续约需新建合同（复制头 + 取号 + previous_contract_id）并联动旧合同状态，无法由通用状态推进完成"
+    description: "续约：新建合同并写 previous_contract_id（旧合同 → renewed）"
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        effective_from: {type: string, format: date}
+        effective_to: {type: string, format: date}
+        title: {type: string}
+    output_schema:
+      type: object
+      properties:
+        old_contract_id: {type: integer}
+        new_contract_id: {type: integer}
+        contract_no: {type: string}
+        status: {type: string}
+
+relations:
+  - id: contract_to_type
+    name: 合同类型
+    type: reference
+    target: contract_type
+    source_field: contract_type_id
+    target_field: id
+    cardinality: N:1
+    description: 合同 → 类型
+  - id: contract_to_customer
+    name: 客户
+    type: reference
+    target: party
+    source_field: customer_id
+    target_field: id
+    cardinality: N:1
+    description: 合同 → 客户
+  - id: contract_to_supplier
+    name: 供应商
+    type: reference
+    target: party
+    source_field: supplier_id
+    target_field: id
+    cardinality: N:1
+    description: 合同 → 供应商
+  - id: contract_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 合同 → 组织
+  - id: contract_to_owner
+    name: 负责人
+    type: reference
+    target: user
+    source_field: owner_id
+    target_field: id
+    cardinality: N:1
+    description: 合同 → 负责人
+  - id: contract_to_currency
+    name: 币种
+    type: reference
+    target: currency
+    source_field: currency_id
+    target_field: id
+    cardinality: N:1
+    description: 合同 → 币种
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: contract_no
+    name: 合同编号
+    type: string
+    db_column: contract_no
+    required: true
+    max_length: 40
+    description: 独立序列取号，发布后不可改
+    semantics:
+      meaning: 合同编号
+      business_key: true
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+      readonly: true
+
+  - id: title
+    name: 合同名称
+    type: string
+    db_column: title
+    required: true
+    max_length: 240
+    description: 合同名称
+    semantics:
+      meaning: 合同名称
+      searchable: true
+    ui:
+      widget: input
+
+  - id: contract_type_id
+    name: 合同类型
+    type: integer
+    db_column: contract_type_id
+    required: true
+    description: 合同类型
+    semantics:
+      meaning: 合同类型
+      display:
+        type: association
+        target_type: contract_type
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: contract_type
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{name}"
+    ui:
+      widget: select
+      relation: contract_type
+      multiple: false
+
+  - id: counterparty_type
+    name: 相对方类型
+    type: string
+    db_column: counterparty_type
+    required: true
+    max_length: 20
+    description: 相对方类型（customer / supplier / other）
+    value_help:
+      source: {type: enum, enum_type_id: contract_counterparty_type}
+    semantics:
+      meaning: 相对方类型
+      filterable: true
+      filter_type: select
+      filter_label: 相对方类型
+    ui:
+      widget: select
+
+  - id: customer_id
+    name: 客户
+    type: integer
+    db_column: customer_id
+    nullable: true
+    description: 客户（counterparty_type=customer 时必填）
+    semantics:
+      meaning: 客户
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    ui:
+      widget: select
+      relation: party
+      multiple: false
+
+  - id: supplier_id
+    name: 供应商
+    type: integer
+    db_column: supplier_id
+    nullable: true
+    description: 供应商（counterparty_type=supplier 时必填）
+    semantics:
+      meaning: 供应商
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    ui:
+      widget: select
+      relation: party
+      multiple: false
+
+  - id: counterparty_name
+    name: 相对方名称
+    type: string
+    db_column: counterparty_name
+    nullable: true
+    max_length: 200
+    description: 自由文本相对方（other 时必填）
+    semantics:
+      meaning: 相对方名称
+    ui:
+      widget: input
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 归属组织
+    semantics:
+      meaning: 归属组织
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    ui:
+      widget: select
+      relation: org
+      multiple: false
+
+  - id: owner_id
+    name: 负责人
+    type: integer
+    db_column: owner_id
+    required: true
+    description: 合同负责人
+    semantics:
+      meaning: 合同负责人
+      display:
+        type: association
+        target_type: user
+        display_field: name
+    ui:
+      widget: select
+      relation: user
+      multiple: false
+
+  - id: currency_id
+    name: 币种
+    type: integer
+    db_column: currency_id
+    required: true
+    description: 币种
+    semantics:
+      meaning: 币种
+      display:
+        type: association
+        target_type: currency
+        display_field: code
+    ui:
+      widget: select
+      relation: currency
+      multiple: false
+
+  - id: amount
+    name: 合同金额
+    type: number
+    db_column: amount
+    precision: 18
+    scale: 2
+    nullable: true
+    default: 0
+    description: 合同金额（仅记录，不做释放）
+    semantics:
+      meaning: 合同金额
+    ui:
+      widget: number
+
+  - id: effective_from
+    name: 生效日
+    type: date
+    db_column: effective_from
+    required: true
+    description: 合同生效日
+    semantics:
+      meaning: 合同生效日
+    ui:
+      widget: date
+
+  - id: effective_to
+    name: 失效日
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 合同到期日（空 = 开口）
+    semantics:
+      meaning: 合同到期日
+      filterable: true
+      filter_type: date_range
+      filter_label: 到期日
+    ui:
+      widget: date
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 24
+    default: draft
+    description: 合同状态
+    value_help:
+      source: {type: enum, enum_type_id: contract_status}
+    semantics:
+      meaning: 合同状态
+      filterable: true
+      filter_type: select
+      filter_label: 状态
+    ui:
+      widget: select
+
+  - id: current_version_id
+    name: 当前版本
+    type: integer
+    db_column: current_version_id
+    nullable: true
+    description: 当前生效版本
+    semantics:
+      meaning: 当前生效版本
+      display:
+        type: association
+        target_type: contract_version
+        display_field: version_no
+    ui:
+      widget: number
+      readonly: true
+
+  - id: source_template_version_id
+    name: 来源模板版本
+    type: integer
+    db_column: source_template_version_id
+    nullable: true
+    description: 创建时使用的模板版本
+    semantics:
+      meaning: 来源模板版本
+      display:
+        type: association
+        target_type: contract_template_version
+        display_field: version_no
+    ui:
+      widget: number
+      readonly: true
+
+  - id: previous_contract_id
+    name: 续约前合同
+    type: integer
+    db_column: previous_contract_id
+    nullable: true
+    description: 续约生成的新合同指向旧合同
+    semantics:
+      meaning: 续约前合同
+      display:
+        type: association
+        target_type: contract
+        display_field: contract_no
+    ui:
+      widget: number
+      readonly: true
+
+  - id: source_system
+    name: 来源系统
+    type: string
+    db_column: source_system
+    nullable: true
+    max_length: 40
+    description: 外部来源系统（sap / oracle / coupa；空 = 本地）
+    semantics:
+      meaning: 来源系统
+      filterable: true
+      filter_type: select
+      filter_label: 来源系统
+    ui:
+      widget: input
+      clearable: true
+
+  - id: external_ref
+    name: 外部合同号
+    type: string
+    db_column: external_ref
+    nullable: true
+    max_length: 80
+    description: 外部系统合同号（仅集成场景）
+    semantics:
+      meaning: 外部合同号
+      searchable: true
+    ui:
+      widget: input
+      clearable: true
+
+  - id: is_signature_required
+    name: 需要签署
+    type: boolean
+    db_column: is_signature_required
+    required: true
+    default: true
+    description: 是否必须签署
+    semantics:
+      meaning: 是否必须签署
+    ui:
+      widget: switch
+
+  - id: archived_at
+    name: 归档时间
+    type: datetime
+    db_column: archived_at
+    nullable: true
+    description: 归档时间
+    semantics:
+      meaning: 归档时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: terminated_at
+    name: 终止时间
+    type: datetime
+    db_column: terminated_at
+    nullable: true
+    description: 终止时间
+    semantics:
+      meaning: 终止时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: terminated_reason
+    name: 终止原因
+    type: string
+    db_column: terminated_reason
+    nullable: true
+    max_length: 400
+    description: 终止原因
+    semantics:
+      meaning: 终止原因
+    ui:
+      widget: textarea
+
+ui_view_config:
+  list:
+    title: 战略合同
+    columns:
+      - {field: contract_no, width: 160}
+      - {field: title, width: 240}
+      - {field: contract_type_id, width: 140}
+      - {field: counterparty_type, width: 110}
+      - {field: amount, width: 120}
+      - {field: effective_from, width: 120}
+      - {field: effective_to, width: 120}
+      - {field: status, width: 110}
+      - {field: owner_id, width: 120}
+  form:
+    title: 战略合同
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - {fields: [contract_no, title]}
+          - {fields: [contract_type_id, status]}
+          - {fields: [org_id, owner_id]}
+      - title: 相对方
+        columns:
+          - {fields: [counterparty_type]}
+          - {fields: [customer_id, supplier_id]}
+          - {fields: [counterparty_name]}
+      - title: 金额与期限
+        columns:
+          - {fields: [currency_id, amount]}
+          - {fields: [effective_from, effective_to]}
+      - title: 版本与模板
+        columns:
+          - {fields: [current_version_id, source_template_version_id]}
+          - {fields: [previous_contract_id, is_signature_required]}
+      - title: 集成与终止
+        columns:
+          - {fields: [source_system, external_ref]}
+          - {fields: [archived_at]}
+          - {fields: [terminated_at, terminated_reason]}
+  detail:
+    showChangeHistory: true
+    showRelations: true
+  child_sections:
+    - child_object: contract_version
+      title: 合同版本
+      display: tab
+      pageSize: 10
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: true
+    - child_object: contract_revision
+      title: 修订
+      display: tab
+      pageSize: 10
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: true
+    - child_object: contract_link
+      title: 运营关联
+      display: tab
+      pageSize: 10
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: true
+    - child_object: contract_obligation
+      title: 义务
+      display: tab
+      pageSize: 10
+      useMetaList: true
+      enableDetail: true
+      enableAutoCrud: true

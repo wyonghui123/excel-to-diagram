@@ -1,0 +1,240 @@
+# 依据: docs/specs/spec-strategic-contract-2026-12-03.md §3.2 / §6 / §15.3
+#
+# 定位: 模板版本。发布后正文附件与条款清单冻结（服务层守卫）；模板升级只影响新建合同。
+#
+# DDL: 由 python -m meta.tools.sync_schema --generate 推导，迁移逐字搬运（D-SC-13）。
+
+id: contract_template_version
+name: 合同模板版本
+table_name: contract_template_versions
+display_name_field: version_no
+object_type: entity
+description: 战略合同模板版本（正文附件 + 条款清单）
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 合同模板版本
+  category: business_config
+  business_key: [template_id, version_no]
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+states:
+  - {code: draft,     label: 草稿, category: initial, seq: 1}
+  - {code: published, label: 已发布, seq: 2}
+  - {code: retired,   label: 已停用, category: terminal, seq: 3}
+
+transitions:
+  - {action: publish, from: [draft],     to: published, permission: "contract_template:version_publish"}
+  - {action: retire,  from: [published], to: retired,   permission: "contract_template:version_retire"}
+
+rules:
+  - id: ctv_effective_range
+    type: validation
+    trigger: [before_save]
+    condition: "effective_to is not null and effective_to < effective_from"
+    message: 模板版本结束日不得早于生效日
+  - id: ctv_publish_attachment
+    type: validation
+    trigger: [before_save]
+    condition: "status == 'published' and attachment_id is null"
+    message: 发布模板版本必须提供正文附件
+
+indexes:
+  - name: uq_contract_template_version
+    fields: [template_id, version_no]
+    unique: true
+  - name: idx_contract_template_versions_attachment
+    fields: [attachment_id]
+  - name: idx_contract_template_versions_status
+    fields: [status]
+
+relations:
+  - id: contract_template_version_to_template
+    name: 模板
+    type: parent_child
+    target: contract_template
+    source_field: template_id
+    target_field: id
+    cardinality: N:1
+    description: 模板版本 → 模板头
+  - id: contract_template_version_to_attachment
+    name: 正文附件
+    type: reference
+    target: attachment
+    source_field: attachment_id
+    target_field: id
+    cardinality: N:1
+    description: 模板正文附件引用
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: template_id
+    name: 模板
+    type: integer
+    db_column: template_id
+    required: true
+    description: 所属模板
+    semantics:
+      meaning: 所属模板
+      display:
+        type: association
+        target_type: contract_template
+        display_field: name
+    ui:
+      widget: select
+      relation: contract_template
+      multiple: false
+
+  - id: version_no
+    name: 版本号
+    type: integer
+    db_column: version_no
+    required: true
+    description: 版本号，同模板内唯一
+    semantics:
+      meaning: 模板版本号
+    ui:
+      widget: number
+
+  - id: attachment_id
+    name: 正文附件
+    type: integer
+    db_column: attachment_id
+    required: true
+    description: 模板正文附件（平台附件）
+    semantics:
+      meaning: 模板正文附件
+      display:
+        type: association
+        target_type: attachment
+        display_field: file_name
+    ui:
+      widget: attachment
+      relation: attachment
+      multiple: false
+
+  - id: effective_from
+    name: 生效日
+    type: date
+    db_column: effective_from
+    required: true
+    description: 生效开始日
+    semantics:
+      meaning: 版本生效开始日
+    ui:
+      widget: date
+
+  - id: effective_to
+    name: 失效日
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 生效结束日（空 = 开口）
+    semantics:
+      meaning: 版本生效结束日
+    ui:
+      widget: date
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: draft
+    description: 状态（draft / published / retired）
+    value_help:
+      source: {type: enum, enum_type_id: contract_template_version_status}
+    semantics:
+      meaning: 模板版本状态
+      filterable: true
+      filter_type: select
+      filter_label: 状态
+    ui:
+      widget: select
+
+  - id: published_at
+    name: 发布时间
+    type: datetime
+    db_column: published_at
+    nullable: true
+    description: 发布时刻
+    semantics:
+      meaning: 模板版本发布时刻
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: published_by
+    name: 发布人
+    type: integer
+    db_column: published_by
+    nullable: true
+    description: 发布人
+    semantics:
+      meaning: 模板版本发布人
+      display:
+        type: association
+        target_type: user
+        display_field: name
+    ui:
+      widget: select
+      relation: user
+      readonly: true
+
+ui_view_config:
+  list:
+    title: 合同模板版本
+    columns:
+      - {field: template_id, width: 160}
+      - {field: version_no, width: 90}
+      - {field: attachment_id, width: 160}
+      - {field: effective_from, width: 120}
+      - {field: effective_to, width: 120}
+      - {field: status, width: 90}
+      - {field: published_at, width: 160}
+  form:
+    title: 合同模板版本
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - {fields: [template_id, version_no]}
+          - {fields: [status, attachment_id]}
+      - title: 生效区间
+        columns:
+          - {fields: [effective_from, effective_to]}
+      - title: 发布
+        columns:
+          - {fields: [published_at, published_by]}
+  detail:
+    showChangeHistory: true
+    showRelations: true

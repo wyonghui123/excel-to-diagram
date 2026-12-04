@@ -1,0 +1,332 @@
+# 依据: docs/specs/spec-strategic-contract-2026-12-03.md §3.1 / §6 / §15.3（D-SC-02 / D-SC-12）
+#
+# 定位: 战略合同「类型配置对象」。与 rebate_contract_type 同构：承载行为默认值
+#       （是否可释放 / 是否必须签 / 是否自动续约 / 义务开关 / 审批路由），
+#       仅在创建 contract 时下沉，运行时不回读。
+#
+# 单一事实（D-SC-12）:
+#   不在 type_definitions 新增 scope_bo='contract' 行；合同类型只在 contract_types 维护。
+#   contract.numbering.type_table 指向本表，type_field = contract_type_id。
+#
+# DDL: 由 python -m meta.tools.sync_schema --generate 推导，迁移逐字搬运（D-SC-13）。
+
+id: contract_type
+name: 战略合同类型
+table_name: contract_types
+display_name_field: name
+object_type: entity
+bo_category: configuration
+bo_sub_category: customizing
+description: 战略合同类型（配置对象）：承载释放/签署/续约/义务等行为默认值，创建合同时下沉。
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  category: business_config
+  sub_category: customizing
+  meaning: 战略合同类型配置
+  business_key: [code]
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+states:
+  - {code: active,   label: 启用, category: initial, seq: 1}
+  - {code: inactive, label: 停用, seq: 2}
+
+transitions:
+  - {action: deactivate, from: [active],   to: inactive, permission: "contract_type:deactivate"}
+  - {action: activate,   from: [inactive], to: active,   permission: "contract_type:activate"}
+
+alternative_keys:
+  - id: code
+    fields: [code]
+    unique: true
+    lookup: true
+
+indexes:
+  - name: idx_contract_types_category
+    fields: [category]
+  - name: idx_contract_types_status
+    fields: [status]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 类型编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 40
+    description: 类型编码，租户内唯一
+    semantics:
+      meaning: 合同类型编码
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: name
+    name: 类型名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 120
+    description: 类型名称
+    semantics:
+      meaning: 合同类型名称
+      searchable: true
+    ui:
+      widget: input
+
+  - id: category
+    name: 类型分类
+    type: string
+    db_column: category
+    required: true
+    max_length: 20
+    default: sales
+    description: 类型分类（sales / purchase / legal / general）
+    value_help:
+      source: {type: enum, enum_type_id: contract_category}
+    semantics:
+      meaning: 合同类型分类
+      filterable: true
+      filter_type: select
+      filter_label: 类型分类
+    ui:
+      widget: select
+
+  - id: is_allow_release
+    name: 允许释放
+    type: boolean
+    db_column: is_allow_release
+    required: true
+    default: false
+    description: 是否允许挂运营合同并释放
+    semantics:
+      meaning: 允许挂运营合同
+    ui:
+      widget: switch
+
+  - id: is_signature_required
+    name: 必须签署
+    type: boolean
+    db_column: is_signature_required
+    required: true
+    default: true
+    description: 是否必须签署完成才可发布
+    semantics:
+      meaning: 必须签署
+    ui:
+      widget: switch
+
+  - id: default_template_id
+    name: 默认模板
+    type: integer
+    db_column: default_template_id
+    nullable: true
+    description: 创建合同时的默认合同模板
+    semantics:
+      meaning: 默认合同模板
+      display:
+        type: association
+        target_type: contract_template
+        display_field: name
+        placeholder: "未指定"
+    value_help:
+      source:
+        type: bo
+        target_bo: contract_template
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: contract_template
+      clearable: true
+
+  - id: approval_route_id
+    name: 审批路由
+    type: integer
+    db_column: approval_route_id
+    nullable: true
+    description: 默认审批路由标识（空 = 走金额阈值策略）
+    semantics:
+      meaning: 默认审批路由
+    ui:
+      widget: number
+      clearable: true
+
+  - id: number_sequence_id
+    name: 编号序列
+    type: integer
+    db_column: number_sequence_id
+    nullable: true
+    description: 合同编号序列（number_sequences.id，供取号门面解析）
+    semantics:
+      meaning: 合同编号序列
+    ui:
+      widget: select
+      clearable: true
+
+  - id: required_clause_codes
+    name: 强制条款编码
+    type: json
+    db_column: required_clause_codes
+    nullable: true
+    default: '[]'
+    description: 强制条款编码集合（JSON 数组），发布前校验
+    semantics:
+      meaning: 强制条款编码集合
+    ui:
+      widget: textarea
+
+  - id: renewal_remind_days
+    name: 续约提醒天数
+    type: integer
+    db_column: renewal_remind_days
+    required: true
+    default: 60
+    description: 到期前提醒天数
+    semantics:
+      meaning: 续约提醒提前天数
+    ui:
+      widget: number
+
+  - id: is_auto_renew
+    name: 自动续约
+    type: boolean
+    db_column: is_auto_renew
+    required: true
+    default: false
+    description: 是否到期生成续约草稿（不自动发布）
+    semantics:
+      meaning: 到期生成续约草稿
+    ui:
+      widget: switch
+
+  - id: renewal_term_months
+    name: 续约时长
+    type: integer
+    db_column: renewal_term_months
+    nullable: true
+    default: 12
+    description: 续约默认时长（月）
+    semantics:
+      meaning: 续约默认月数
+    ui:
+      widget: number
+
+  - id: is_obligation_enabled
+    name: 启用义务跟踪
+    type: boolean
+    db_column: is_obligation_enabled
+    required: true
+    default: false
+    description: 是否启用义务跟踪（P2）；建议仅 legal / service 类型开启
+    semantics:
+      meaning: 启用义务跟踪
+    ui:
+      widget: switch
+
+  - id: retention_years
+    name: 归档保留年限
+    type: integer
+    db_column: retention_years
+    required: true
+    default: 10
+    description: 归档保留年限
+    semantics:
+      meaning: 归档保留年限
+    ui:
+      widget: number
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: active
+    description: 状态（active / inactive）
+    value_help:
+      source: {type: enum, enum_type_id: contract_type_status}
+    semantics:
+      meaning: 类型状态
+      filterable: true
+      filter_type: select
+      filter_label: 状态
+    ui:
+      widget: select
+
+ui_view_config:
+  list:
+    title: 战略合同类型
+    columns:
+      - {field: code, width: 140}
+      - {field: name, width: 180}
+      - {field: category, width: 100}
+      - {field: is_allow_release, width: 100}
+      - {field: is_signature_required, width: 100}
+      - {field: is_auto_renew, width: 100}
+      - {field: is_obligation_enabled, width: 110}
+      - {field: status, width: 90}
+  form:
+    title: 战略合同类型
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - {fields: [code, name]}
+          - {fields: [category, status]}
+      - title: 行为规则
+        columns:
+          - {fields: [is_allow_release, is_signature_required]}
+          - {fields: [default_template_id, approval_route_id]}
+          - {fields: [required_clause_codes]}
+      - title: 续约与归档
+        columns:
+          - {fields: [renewal_remind_days, renewal_term_months]}
+          - {fields: [is_auto_renew, is_obligation_enabled]}
+          - {fields: [retention_years]}
+  detail:
+    showChangeHistory: true
+    showRelations: true

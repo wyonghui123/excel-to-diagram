@@ -69,13 +69,55 @@ def apply_drift_allowlist(report: Dict[str, List[str]],
     return filtered, ignored
 
 
-def get_all_meta_objects() -> List:
-    """获取所有元数据对象"""
+def _indexed_schema_files() -> List[Path]:
+    """返回 git 索引内的 meta/schemas/*.yaml（未跟踪草稿不参与校验）。
+
+    pre-commit 钩子会在 `git add` 之后运行，因此本次要提交的新 schema
+    已在索引中；而其他会话留在工作区的未跟踪草稿不会形成全局阻塞。
+    """
+    import subprocess
+
+    repo_root = Path(__file__).resolve().parents[2]
+    proc = subprocess.run(
+        ['git', '-C', str(repo_root), 'ls-files', '-z', '--',
+         'meta/schemas/*.yaml'],
+        capture_output=True, text=True)
+    if proc.returncode != 0:
+        print('! --tracked-only 需要 git 仓库上下文（{0}）'.format(
+            (proc.stderr or '').strip() or 'git ls-files 失败'))
+        return []
+    return [repo_root / name for name in proc.stdout.split('\0') if name]
+
+
+def _tracked_object_ids(paths: List[Path]) -> set:
+    """解析索引内 YAML 的顶层 id，作为允许进入校验的对象集合。"""
+    import yaml
+
+    ids = set()
+    for path in paths:
+        if not path.exists():
+            continue
+        try:
+            data = yaml.safe_load(path.read_bytes()) or {}
+        except Exception:
+            continue
+        if isinstance(data, dict) and data.get('id'):
+            ids.add(str(data['id']))
+    return ids
+
+
+def get_all_meta_objects(tracked_only: bool = False) -> List:
+    """获取所有元数据对象；tracked_only 时只保留 git 索引内的对象。"""
     # [PoC A fix 2026-09-22] 确保 yaml 已加载到 registry
     if not registry.list_objects():
         register_from_directory(get_yaml_schema_dir())
+    allowed = None
+    if tracked_only:
+        allowed = _tracked_object_ids(_indexed_schema_files())
     objects = []
     for obj_id in registry.list_objects():
+        if allowed is not None and obj_id not in allowed:
+            continue
         obj = get_meta_object(obj_id)
         if obj:
             objects.append(obj)
@@ -645,7 +687,8 @@ def apply_schema_fixes(db_path: str, report: Dict[str, List[str]],
 
 def check_schema(args) -> int:
     """--check：比对期望 DDL 与真实库/快照；有差异 exit 1。"""
-    meta_objects = get_all_meta_objects()
+    tracked_only = bool(getattr(args, 'tracked_only', False))
+    meta_objects = get_all_meta_objects(tracked_only=tracked_only)
     expected = build_expected_schema(meta_objects)
 
     if args.diff:
@@ -684,7 +727,8 @@ def check_schema(args) -> int:
     lint_total = 0
     if not getattr(args, "no_lint", False):
         from meta.tools.schema_lint import print_violations, run_all
-        lint_total = print_violations(run_all())
+        lint_paths = _indexed_schema_files() if tracked_only else None
+        lint_total = print_violations(run_all(paths=lint_paths))
 
     if total:
         print("FAIL: 检测到 {0} 处 Schema 漂移".format(total))
@@ -722,6 +766,8 @@ def main() -> int:
                         help="跳过 Schema Lint（LINT-1–7，仅调试用）")
     parser.add_argument("--write-version", action="store_true",
                         help="重建元数据指纹基线（只写 .schema_version.json，不改库）")
+    parser.add_argument("--tracked-only", action="store_true",
+                        help="只校验 git 索引内的 schema 文件（未跟踪草稿不参与）")
 
     parser.add_argument("--source", type=str, default="sqlite", 
                         help="数据源类型 (sqlite, mysql, postgresql)")

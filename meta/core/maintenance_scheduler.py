@@ -107,6 +107,18 @@ DEFAULT_JOBS: List[Dict] = [
     # ── 电子签署 P1：全租户到期收敛（规则唯一实现在 service.expire_due_requests）──
     {'code': 'signature_expiry', 'handler': 'signature_expiry',
      'schedule': '*/10 * * * *', 'trigger_mode': 'cron', 'enabled': True},
+    # ── 战略合同域（Spec v1.6 §8.9 / AC-12）：到期 / 提醒 / 自动续约 ──
+    # 新增作业，非迁移项；cron 可按运维 SLA 调整（错开既有 1:40/1:50/2:10）。
+    {'code': 'contract_expiry', 'handler': 'contract_expiry',
+     'schedule': '20 2 * * *', 'trigger_mode': 'cron', 'enabled': True},
+    {'code': 'contract_renewal_reminder',
+     'handler': 'contract_renewal_reminder',
+     'schedule': '30 2 * * *', 'trigger_mode': 'cron', 'enabled': True},
+    {'code': 'contract_auto_renew', 'handler': 'contract_auto_renew',
+     'schedule': '40 2 * * *', 'trigger_mode': 'cron', 'enabled': True},
+    {'code': 'contract_obligation_overdue',
+     'handler': 'contract_obligation_overdue',
+     'schedule': '50 2 * * *', 'trigger_mode': 'cron', 'enabled': True},
 ]
 
 #: 任务域专属作业 —— **不由本调度器管辖**。

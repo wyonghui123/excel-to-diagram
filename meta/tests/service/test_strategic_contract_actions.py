@@ -81,11 +81,14 @@ def test_renew_handler_missing_id_returns_error():
 # ---------------------------------------------------------------- renew 逻辑
 
 class _FakeDataSource:
-    def __init__(self, contract, contract_type):
+    def __init__(self, contract, contract_type, renewals=None):
         self._contract = contract
         self._contract_type = contract_type
+        self._renewals = list(renewals or [])
 
     def query(self, sql, params=None):
+        if 'previous_contract_id' in sql:
+            return [dict(row) for row in self._renewals]
         if 'FROM contracts' in sql:
             return [dict(self._contract)]
         if 'FROM contract_types' in sql:
@@ -176,3 +179,76 @@ def test_renew_rejects_non_renewable_status(monkeypatch):
         assert error.code == 'SC_RENEWAL_STATE_INVALID'
     else:  # pragma: no cover - 未抛异常即失败
         raise AssertionError('draft 合同不应允许续约')
+
+
+# ------------------------------------------------------ 续约并发 / 到期收敛
+def test_contract_declares_partial_unique_renewal_index():
+    raw = yaml.safe_load(SCHEMA.read_bytes()) or {}
+    index = next(item for item in raw['indexes']
+                 if item['name'] == 'uq_contracts_previous')
+    assert index['unique'] is True
+    assert index['type'] == 'partial'
+    assert index['fields'] == ['previous_contract_id']
+    assert 'is not null' in index['condition']
+
+
+def test_expire_allows_on_hold_contracts():
+    raw = yaml.safe_load(SCHEMA.read_bytes()) or {}
+    expire = next(item for item in raw['transitions']
+                  if item['action'] == 'expire')
+    assert expire['from'] == ['published', 'on_hold']
+
+
+def test_renew_rejects_when_renewal_already_exists(monkeypatch):
+    from meta.services.strategic_contract_actions import (
+        StrategicContractActions, StrategicContractError)
+
+    monkeypatch.setattr(
+        'meta.services.document_number_service.DocumentNumberService.allocate_for',
+        lambda self, *args, **kwargs: 'SC-202701-00001')
+    framework = _FakeFramework()
+    service = StrategicContractActions(
+        data_source=_FakeDataSource(
+            _contract(),
+            {'id': 7, 'renewal_term_months': 12},
+            renewals=[{'id': 88, 'contract_no': 'SC-202701-00001'}]),
+        framework=framework)
+
+    try:
+        service.renew(1, effective_from='2027-01-01')
+    except StrategicContractError as error:
+        assert error.code == 'SC_RENEWAL_STATE_INVALID'
+        assert 'SC-202701-00001' in str(error)
+    else:  # pragma: no cover - 未抛异常即失败
+        raise AssertionError('已有续约合同时不应重复续约')
+    assert framework.created == []
+
+
+def test_renew_maps_unique_constraint_conflict(monkeypatch):
+    import types
+
+    from meta.services.strategic_contract_actions import (
+        StrategicContractActions, StrategicContractError)
+
+    monkeypatch.setattr(
+        'meta.services.document_number_service.DocumentNumberService.allocate_for',
+        lambda self, *args, **kwargs: 'SC-202701-00001')
+
+    class ConflictFramework(_FakeFramework):
+        def execute(self, object_type, action, data):
+            return types.SimpleNamespace(
+                success=False,
+                message='UNIQUE constraint failed: contracts.previous_contract_id')
+
+    service = StrategicContractActions(
+        data_source=_FakeDataSource(_contract(),
+                                    {'id': 7, 'renewal_term_months': 12}),
+        framework=ConflictFramework())
+
+    try:
+        service.renew(1, effective_from='2027-01-01')
+    except StrategicContractError as error:
+        assert error.code == 'SC_RENEWAL_STATE_INVALID'
+        assert '并发续约' in str(error)
+    else:  # pragma: no cover - 未抛异常即失败
+        raise AssertionError('唯一约束冲突应映射为续约状态无效')

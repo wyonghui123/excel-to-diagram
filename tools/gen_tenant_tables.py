@@ -12,6 +12,8 @@
 用法：
     python tools/gen_tenant_tables.py            # 重新生成
     python tools/gen_tenant_tables.py --check     # 只校验，漂移则 exit 1
+    python tools/gen_tenant_tables.py --check --tracked-only
+        # 只扫描 git 索引内的 schema（pre-commit 用；未跟踪草稿不参与）
 """
 
 from __future__ import annotations
@@ -37,11 +39,25 @@ HEADER = '''# -*- coding: utf-8 -*-
 '''
 
 
-def collect():
+def _tracked_schema_paths():
+    """返回 git 索引内的 meta/schemas/*.yaml（未跟踪草稿不参与）。"""
+    import subprocess
+
+    proc = subprocess.run(
+        ['git', '-C', str(ROOT), 'ls-files', '-z', '--', 'meta/schemas/*.yaml'],
+        capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise SystemExit('[gen_tenant_tables] --tracked-only 需要 git 仓库上下文：%s'
+                         % ((proc.stderr or '').strip() or 'git ls-files 失败'))
+    return [ROOT / name for name in proc.stdout.split('\0') if name]
+
+
+def collect(tracked_only: bool = False):
     tenant, exempt, shared, skipped, violations, gaps = (
         set(), set(), set(), [], [], []
     )
-    for path in sorted(SCHEMA_DIR.glob('*.yaml')):
+    paths = _tracked_schema_paths() if tracked_only else sorted(SCHEMA_DIR.glob('*.yaml'))
+    for path in paths:
         try:
             doc = yaml.safe_load(path.read_text(encoding='utf-8'))
         except Exception as e:  # noqa: BLE001 - 单个文件损坏不应中断生成
@@ -101,9 +117,11 @@ def render(tenant, exempt, shared):
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument('--check', action='store_true')
+    parser.add_argument('--tracked-only', action='store_true',
+                        help='只扫描 git 索引内的 schema（未跟踪草稿不参与）')
     args = parser.parse_args()
 
-    tenant, exempt, shared, skipped, gaps = collect()
+    tenant, exempt, shared, skipped, gaps = collect(tracked_only=args.tracked_only)
     content = render(tenant, exempt, shared)
     for gap in gaps:
         print('[gen_tenant_tables] GAP(known debt): %s' % gap)

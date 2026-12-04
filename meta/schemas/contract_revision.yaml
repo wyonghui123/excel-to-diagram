@@ -1,0 +1,305 @@
+# 依据: docs/specs/spec-strategic-contract-2026-12-03.md §4.4 / §6.3 / §15.3（D-SC-05 / D-SC-09）
+#
+# 定位: 修订单。四类分流：administrative / amendment / termination / price_update；
+#       仅 amendment 产生新版本（to_version_id 必填），其余必须为空；
+#       续约不在本表（D-SC-09，由新合同 + previous_contract_id 承载）。
+#
+# DDL: 由 python -m meta.tools.sync_schema --generate 推导，迁移逐字搬运（D-SC-13）。
+
+id: contract_revision
+name: 合同修订
+table_name: contract_revisions
+display_name_field: reason
+object_type: entity
+description: 战略合同修订单（四类分流）
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 合同修订
+  category: business_object
+  business_key: [contract_id, revision_type, effective_date]
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+states:
+  - {code: draft,     label: 草稿,   category: initial,  seq: 1}
+  - {code: submitted, label: 审批中, seq: 2}
+  - {code: approved,  label: 已批准, seq: 3}
+  - {code: applied,   label: 已生效, category: terminal, seq: 4}
+  - {code: rejected,  label: 已驳回, category: terminal, seq: 5}
+  - {code: cancelled, label: 已取消, category: terminal, seq: 6}
+
+transitions:
+  - {action: submit,  from: [draft],     to: submitted, permission: "contract_revision:submit"}
+  - {action: approve, from: [submitted], to: approved,  permission: "contract_revision:approve"}
+  - {action: reject,  from: [submitted], to: rejected,  permission: "contract_revision:approve"}
+  - {action: apply,   from: [approved],  to: applied,   permission: "contract_revision:apply"}
+  - {action: cancel,  from: [submitted], to: cancelled, permission: "contract_revision:cancel"}
+
+rules:
+  - id: sc_revision_version_binding
+    type: validation
+    trigger: [before_save]
+    condition: "(revision_type == 'amendment' and to_version_id is null) or (revision_type != 'amendment' and to_version_id is not null)"
+    message: 仅 amendment 必须填写修订后版本，其余修订类型不得填写
+
+indexes:
+  - name: idx_contract_revisions_contract
+    fields: [contract_id]
+  - name: idx_contract_revisions_status
+    fields: [status]
+  - name: idx_contract_revisions_type
+    fields: [revision_type]
+
+action_runtime:
+  - action_ref: contract_revision.apply
+    handler: meta.services.strategic_contract_revision:revision_apply_handler
+    permission: contract_revision:apply
+    governance: audit
+    idempotent: true
+    reason: "应用修订需按修订类型联动版本、合同状态与运营链接（amendment/termination/price_update），无法由通用状态推进完成"
+    description: "修订生效（applied；按类型联动版本/合同/运营链接）"
+
+relations:
+  - id: contract_revision_to_contract
+    name: 所属合同
+    type: parent_child
+    target: contract
+    source_field: contract_id
+    target_field: id
+    cardinality: N:1
+    description: 修订单 → 合同头
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: contract_id
+    name: 所属合同
+    type: integer
+    db_column: contract_id
+    required: true
+    description: 所属战略合同
+    semantics:
+      meaning: 所属合同
+      display:
+        type: association
+        target_type: contract
+        display_field: contract_no
+    ui:
+      widget: select
+      relation: contract
+      multiple: false
+
+  - id: revision_type
+    name: 修订类型
+    type: string
+    db_column: revision_type
+    required: true
+    max_length: 24
+    description: 修订类型（administrative / amendment / termination / price_update）
+    value_help:
+      source: {type: enum, enum_type_id: contract_revision_type}
+    semantics:
+      meaning: 修订类型
+      filterable: true
+      filter_type: select
+      filter_label: 修订类型
+    ui:
+      widget: select
+
+  - id: from_version_id
+    name: 修订前版本
+    type: integer
+    db_column: from_version_id
+    nullable: true
+    description: 修订前版本
+    semantics:
+      meaning: 修订前版本
+      display:
+        type: association
+        target_type: contract_version
+        display_field: version_no
+    ui:
+      widget: number
+
+  - id: to_version_id
+    name: 修订后版本
+    type: integer
+    db_column: to_version_id
+    nullable: true
+    description: 修订后版本（仅 amendment 必填）
+    semantics:
+      meaning: 修订后版本
+      display:
+        type: association
+        target_type: contract_version
+        display_field: version_no
+    ui:
+      widget: number
+
+  - id: payload_json
+    name: 变更内容
+    type: json
+    db_column: payload_json
+    nullable: true
+    description: 结构化变更内容（改价/改期/改条款差异）
+    semantics:
+      meaning: 结构化变更内容
+    ui:
+      widget: textarea
+
+  - id: reason
+    name: 修订原因
+    type: string
+    db_column: reason
+    required: true
+    max_length: 400
+    description: 修订原因
+    semantics:
+      meaning: 修订原因
+    ui:
+      widget: textarea
+
+  - id: effective_date
+    name: 生效日
+    type: date
+    db_column: effective_date
+    required: true
+    description: 修订生效日
+    semantics:
+      meaning: 修订生效日
+    ui:
+      widget: date
+
+  - id: requested_by
+    name: 发起人
+    type: integer
+    db_column: requested_by
+    required: true
+    description: 发起人
+    semantics:
+      meaning: 发起人
+      display:
+        type: association
+        target_type: user
+        display_field: name
+    ui:
+      widget: select
+      relation: user
+
+  - id: approved_by
+    name: 审批人
+    type: integer
+    db_column: approved_by
+    nullable: true
+    description: 审批人
+    semantics:
+      meaning: 审批人
+      display:
+        type: association
+        target_type: user
+        display_field: name
+    ui:
+      widget: select
+      relation: user
+      readonly: true
+
+  - id: approved_at
+    name: 审批时间
+    type: datetime
+    db_column: approved_at
+    nullable: true
+    description: 审批时间
+    semantics:
+      meaning: 审批时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: draft
+    description: 状态（draft / submitted / approved / applied / rejected / cancelled）
+    value_help:
+      source: {type: enum, enum_type_id: contract_revision_status}
+    semantics:
+      meaning: 修订状态
+      filterable: true
+      filter_type: select
+      filter_label: 状态
+    ui:
+      widget: select
+
+  - id: applied_at
+    name: 生效时间
+    type: datetime
+    db_column: applied_at
+    nullable: true
+    description: 修订落库时间
+    semantics:
+      meaning: 修订落库时间
+    ui:
+      widget: datetime
+      readonly: true
+
+ui_view_config:
+  list:
+    title: 合同修订
+    columns:
+      - {field: contract_id, width: 160}
+      - {field: revision_type, width: 130}
+      - {field: from_version_id, width: 110}
+      - {field: to_version_id, width: 110}
+      - {field: effective_date, width: 120}
+      - {field: status, width: 100}
+      - {field: requested_by, width: 120}
+  form:
+    title: 合同修订
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - {fields: [contract_id, revision_type]}
+          - {fields: [from_version_id, to_version_id]}
+          - {fields: [effective_date, status]}
+      - title: 变更内容
+        columns:
+          - {fields: [reason]}
+          - {fields: [payload_json]}
+      - title: 审批
+        columns:
+          - {fields: [requested_by, approved_by]}
+          - {fields: [approved_at, applied_at]}
+  detail:
+    showChangeHistory: true
+    showRelations: true

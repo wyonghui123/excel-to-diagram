@@ -1,0 +1,224 @@
+# 依据: docs/specs/spec-strategic-contract-2026-12-03.md §3.3 / §6 / §15.3
+#
+# 定位: 条款库（版本化）。同一 clause_code 允许多版本并行，靠 version_no 区分；
+#       合同发布时按 clause_id/clause_version_no 复制到 contract_clause_snapshot。
+#       停用用 retired，不物理删除（已发布合同的快照不受影响）。
+#
+# DDL: 由 python -m meta.tools.sync_schema --generate 推导，迁移逐字搬运（D-SC-13）。
+
+id: contract_clause
+name: 合同条款
+table_name: contract_clauses
+display_name_field: title
+object_type: entity
+description: 合同条款库（按 clause_code + version_no 版本化）
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 合同条款
+  category: business_config
+  business_key: [clause_code, version_no]
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+states:
+  - {code: draft,   label: 草稿, category: initial, seq: 1}
+  - {code: active,  label: 生效, seq: 2}
+  - {code: retired, label: 停用, category: terminal, seq: 3}
+
+transitions:
+  - {action: activate, from: [draft],  to: active,  permission: "contract_clause:activate"}
+  - {action: retire,   from: [active], to: retired, permission: "contract_clause:retire"}
+
+alternative_keys:
+  - id: clause_code_version
+    fields: [clause_code, version_no]
+    unique: true
+    lookup: true
+
+indexes:
+  - name: uq_contract_clause
+    fields: [clause_code, version_no]
+    unique: true
+  - name: idx_contract_clauses_status
+    fields: [status]
+  - name: idx_contract_clauses_category
+    fields: [category_code]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: clause_code
+    name: 条款编码
+    type: string
+    db_column: clause_code
+    required: true
+    max_length: 40
+    description: 条款编码，同编码可多版本
+    semantics:
+      meaning: 条款编码
+      business_key: true
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: title
+    name: 条款标题
+    type: string
+    db_column: title
+    required: true
+    max_length: 200
+    description: 条款标题
+    semantics:
+      meaning: 条款标题
+      searchable: true
+    ui:
+      widget: input
+
+  - id: category_code
+    name: 条款分类
+    type: string
+    db_column: category_code
+    nullable: true
+    max_length: 40
+    description: 条款分类编码（字典）
+    semantics:
+      meaning: 条款分类
+      filterable: true
+      filter_type: select
+      filter_label: 分类
+    ui:
+      widget: input
+      clearable: true
+
+  - id: body_text
+    name: 条款正文
+    type: text
+    db_column: body_text
+    required: true
+    description: 条款正文（发布时复制到快照）
+    semantics:
+      meaning: 条款正文
+    ui:
+      widget: textarea
+
+  - id: version_no
+    name: 版本号
+    type: integer
+    db_column: version_no
+    required: true
+    description: 条款版本号，同编码内唯一
+    semantics:
+      meaning: 条款版本号
+    ui:
+      widget: number
+
+  - id: effective_from
+    name: 生效日
+    type: date
+    db_column: effective_from
+    required: true
+    description: 条款生效开始日
+    semantics:
+      meaning: 生效开始日
+    ui:
+      widget: date
+
+  - id: effective_to
+    name: 失效日
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 条款生效结束日（空 = 开口）
+    semantics:
+      meaning: 生效结束日
+    ui:
+      widget: date
+
+  - id: is_mandatory
+    name: 强制条款
+    type: boolean
+    db_column: is_mandatory
+    required: true
+    default: false
+    description: 是否强制条款
+    semantics:
+      meaning: 强制条款
+    ui:
+      widget: switch
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: draft
+    description: 状态（draft / active / retired）
+    value_help:
+      source: {type: enum, enum_type_id: contract_clause_status}
+    semantics:
+      meaning: 条款状态
+      filterable: true
+      filter_type: select
+      filter_label: 状态
+    ui:
+      widget: select
+
+ui_view_config:
+  list:
+    title: 合同条款库
+    columns:
+      - {field: clause_code, width: 150}
+      - {field: title, width: 220}
+      - {field: version_no, width: 90}
+      - {field: category_code, width: 120}
+      - {field: is_mandatory, width: 90}
+      - {field: effective_from, width: 120}
+      - {field: effective_to, width: 120}
+      - {field: status, width: 90}
+  form:
+    title: 合同条款
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - {fields: [clause_code, version_no]}
+          - {fields: [title, category_code]}
+          - {fields: [status, is_mandatory]}
+      - title: 生效区间
+        columns:
+          - {fields: [effective_from, effective_to]}
+      - title: 正文
+        columns:
+          - {fields: [body_text]}
+  detail:
+    showChangeHistory: true
+    showRelations: true

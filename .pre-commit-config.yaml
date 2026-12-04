@@ -52,7 +52,7 @@ repos:
       # 5. 元模型 YAML 与生成物漂移检查
       - id: schema-drift
         name: Schema drift (YAML -> generated_schema.sql)
-        entry: python -m meta.tools.sync_schema --check --against snapshot
+        entry: python -m meta.tools.sync_schema --check --against snapshot --tracked-only
         language: system
         pass_filenames: false
         files: ^meta/schemas/.*\.(yaml|yml|sql)$
@@ -62,7 +62,7 @@ repos:
       #     漏跑 gen_tenant_tables.py 会让 is_tenant_scoped 反向默认失效（表被当共享表）
       - id: tenant-tables-drift
         name: Tenant table registry drift
-        entry: python tools/gen_tenant_tables.py --check
+        entry: python tools/gen_tenant_tables.py --check --tracked-only
         language: system
         pass_filenames: false
         files: ^(meta/schemas/.*\.ya?ml|tools/gen_tenant_tables\.py|meta/core/tenant_tables_generated\.py)$

@@ -1,0 +1,265 @@
+# 依据: docs/specs/spec-strategic-contract-2026-12-03.md §4.3 / §15.3
+#
+# 定位: 版本内条款快照。发布时从 contract_clause 复制正文并计算 text_hash；
+#       发布后只读（禁止 UPDATE/DELETE，由服务守卫兜底，登记 Spec §16.4 / SF-14）。
+#       无状态机。
+#
+# DDL: 由 python -m meta.tools.sync_schema --generate 推导，迁移逐字搬运（D-SC-13）。
+
+id: contract_clause_snapshot
+name: 合同条款快照
+table_name: contract_clause_snapshots
+display_name_field: title
+object_type: entity
+description: 合同版本内条款快照（发布时复制，只读）
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 合同条款快照
+  category: business_object
+  business_key: [version_id, clause_code]
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+indexes:
+  - name: uq_clause_snapshot
+    fields: [version_id, clause_code]
+    unique: true
+  - name: idx_contract_clause_snapshots_clause
+    fields: [clause_id]
+
+relations:
+  - id: contract_clause_snapshot_to_version
+    name: 所属版本
+    type: parent_child
+    target: contract_version
+    source_field: version_id
+    target_field: id
+    cardinality: N:1
+    description: 快照 → 合同版本
+  - id: contract_clause_snapshot_to_clause
+    name: 来源条款
+    type: reference
+    target: contract_clause
+    source_field: clause_id
+    target_field: id
+    cardinality: N:1
+    description: 快照 → 条款库
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: version_id
+    name: 所属版本
+    type: integer
+    db_column: version_id
+    required: true
+    description: 所属合同版本
+    semantics:
+      meaning: 所属合同版本
+      display:
+        type: association
+        target_type: contract_version
+        display_field: version_no
+    ui:
+      widget: number
+      readonly: true
+
+  - id: clause_id
+    name: 来源条款
+    type: integer
+    db_column: clause_id
+    required: true
+    description: 来源条款
+    semantics:
+      meaning: 来源条款
+      display:
+        type: association
+        target_type: contract_clause
+        display_field: title
+    ui:
+      widget: number
+      readonly: true
+
+  - id: clause_code
+    name: 条款编码
+    type: string
+    db_column: clause_code
+    required: true
+    max_length: 40
+    description: 条款编码（冗余，便于检索）
+    semantics:
+      meaning: 条款编码
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+      readonly: true
+
+  - id: clause_version_no
+    name: 来源版本号
+    type: integer
+    db_column: clause_version_no
+    required: true
+    description: 来源条款版本号
+    semantics:
+      meaning: 来源条款版本号
+    ui:
+      widget: number
+      readonly: true
+
+  - id: title
+    name: 条款标题
+    type: string
+    db_column: title
+    required: true
+    max_length: 200
+    description: 快照标题
+    semantics:
+      meaning: 快照标题
+      searchable: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: body_text
+    name: 条款正文
+    type: text
+    db_column: body_text
+    required: true
+    description: 快照正文（发布时复制）
+    semantics:
+      meaning: 快照正文
+    ui:
+      widget: textarea
+      readonly: true
+
+  - id: is_mandatory
+    name: 强制条款
+    type: boolean
+    db_column: is_mandatory
+    required: true
+    default: false
+    description: 是否强制条款
+    semantics:
+      meaning: 是否强制条款
+    ui:
+      widget: switch
+      readonly: true
+
+  - id: deviation_level
+    name: 偏离级别
+    type: string
+    db_column: deviation_level
+    required: true
+    max_length: 12
+    default: none
+    description: 偏离级别（none / minor / major）
+    value_help:
+      source: {type: enum, enum_type_id: contract_deviation_level}
+    semantics:
+      meaning: 条款偏离级别
+      filterable: true
+      filter_type: select
+      filter_label: 偏离级别
+    ui:
+      widget: select
+
+  - id: text_hash
+    name: 正文哈希
+    type: string
+    db_column: text_hash
+    required: true
+    max_length: 64
+    description: 正文哈希（sha256）
+    semantics:
+      meaning: 正文哈希
+      data_category: technical
+    ui:
+      widget: input
+      readonly: true
+
+  - id: accepted_by
+    name: 偏离接受人
+    type: integer
+    db_column: accepted_by
+    nullable: true
+    description: 偏离接受人
+    semantics:
+      meaning: 偏离接受人
+      display:
+        type: association
+        target_type: user
+        display_field: name
+    ui:
+      widget: select
+      relation: user
+      readonly: true
+
+  - id: accepted_at
+    name: 偏离接受时间
+    type: datetime
+    db_column: accepted_at
+    nullable: true
+    description: 偏离接受时间
+    semantics:
+      meaning: 偏离接受时间
+    ui:
+      widget: datetime
+      readonly: true
+
+ui_view_config:
+  list:
+    title: 条款快照
+    columns:
+      - {field: version_id, width: 140}
+      - {field: clause_code, width: 140}
+      - {field: title, width: 220}
+      - {field: clause_version_no, width: 110}
+      - {field: is_mandatory, width: 90}
+      - {field: deviation_level, width: 100}
+  form:
+    title: 条款快照
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - {fields: [version_id, clause_id]}
+          - {fields: [clause_code, clause_version_no]}
+          - {fields: [title, deviation_level]}
+          - {fields: [is_mandatory, text_hash]}
+      - title: 正文
+        columns:
+          - {fields: [body_text]}
+      - title: 偏离接受
+        columns:
+          - {fields: [accepted_by, accepted_at]}
+  detail:
+    showChangeHistory: true
+    showRelations: true

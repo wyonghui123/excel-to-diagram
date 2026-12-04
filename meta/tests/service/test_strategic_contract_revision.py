@@ -321,6 +321,9 @@ def test_apply_termination_transitions_contract_and_version(state_calls):
     assert state_calls[1]['action'] == 'terminate'
     assert state_calls[1]['record_id'] == 11
     assert state_calls[-1]['action'] == 'apply'
+    link_sql, link_params = ds.executes[0]
+    assert 'UPDATE contract_links' in link_sql
+    assert link_params == ['out_of_sync', 11, 5, 1]
 
 
 def test_apply_termination_skips_non_published_version(state_calls):
@@ -334,6 +337,7 @@ def test_apply_termination_skips_non_published_version(state_calls):
     assert ds.updates == []
     assert [c['object_type'] for c in state_calls] == [
         'contract', 'contract_revision']
+    assert ds.executes[0][1] == ['out_of_sync', 11, 5, 1]
 
 
 def test_apply_price_update_only_marks_links(state_calls):

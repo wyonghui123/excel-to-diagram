@@ -325,7 +325,7 @@ published → draft_amendment → pending → published（仅 Amendment 产生�
 | published → draft_amendment | 发起 Amendment | 生成修订单（续约不走此路径） |
 | draft_amendment → pending | 提交修订审批 | 修改内容齐备 |
 | published → terminated | 终止审批通过 | 原因与生效日必填 |
-| published → expired | 到期任务（`expire`） | 无生效版本覆盖当天 |
+| published / on_hold → expired | 到期任务（`expire`） | 无生效版本覆盖当天（暂停中合同到期不再阻塞在 `on_hold`） |
 | expired → closed | 归档关闭 | 手工；已发布合同须先终止或到期（关闭审批流未实现，暂不开放 `published → closed`） |
 | pending → draft | 审批驳回（`reject`） | 记录驳回原因 |
 | draft → cancelled | 放弃草稿 | 仅 `draft` 可取消 |
@@ -668,7 +668,7 @@ indexes:
 2. ✅ 发布服务（版本 / 快照 / 旧版替代）+ 签署联动（AC-02/05/11）；
 3. ✅ 修订服务（四类分流，AC-04/13/15；17 passed，含 administrative apply 幂等）；
 4. ✅ 运营下发服务（幂等 / 失败重试 / S-05 生效区间，AC-05/06/08；20 passed）；
-5. ✅ 到期 / 提醒 / 自动续约 job + handler 并注册维护调度器（AC-12 + 到期用例；11 passed）；
+5. ✅ 到期（含 `on_hold` 到期收敛）/ 提醒 / 自动续约 / 义务逾期 job + handler 并注册维护调度器（AC-12 + 到期用例）；
 6. ✅ 义务 P2（AC-14；12 passed）；
 7. ✅ P2 条款条件触发 / 红线比对 / 条款检索看板（不新增表结构；发布 + 三新文件 42 passed）；
 8. ✅ 示例条款夹具（EXAMPLE ONLY）：完整性 + 触发 / 红线 / 检索看板 6 passed；v443 枚举迁移幂等测试补齐。
@@ -758,7 +758,7 @@ transitions:
   - {action: start_amendment, from: [published],                  to: draft_amendment, permission: "contract:amend"}
   - {action: terminate,       from: [published, on_hold],         to: terminated,      permission: "contract:terminate"}
   - {action: close,           from: [published, expired],         to: closed,          permission: "contract:close"}
-  - {action: expire,          from: [published],                  to: expired,         permission: "contract:system"}
+  - {action: expire,          from: [published, on_hold],         to: expired,         permission: "contract:system"}
   - {action: renew,           from: [published, expired],         to: renewed,         permission: "contract:renew"}
   - {action: cancel,          from: [draft],                      to: cancelled,       permission: "contract:cancel"}
 
@@ -865,7 +865,7 @@ action_runtime:
 ### 15.5 动作与权限
 
 - 标准 CRUD 由 `_standard_actions.yaml` 提供，不在本对象重复声明；业务动作（`submit / publish / reject / terminate / hold / resume / cancel / start_amendment / submit_amendment / expire / renew / apply`）在 `action_runtime` 声明。
-- 命名口径（v1.4）：审批驳回统一用 `reject`（`pending → draft`），到期任务统一用 `expire`（`published → expired`）；不得再使用 `return_for_edit` / `mark_expired`。
+- 命名口径（v1.4）：审批驳回统一用 `reject`（`pending → draft`），到期任务统一用 `expire`（`published` / `on_hold → expired`）；不得再使用 `return_for_edit` / `mark_expired`。
 - `permission` 一律单段 `{bo}:{action}`，与 §9.1 动作矩阵一一对应；角色到权限点的绑定走权限集，**不写进服务代码**。
 - 数据范围统一由 `org_scope` 推导，`contract_version / snapshot / revision / link / obligation` 通过父对象继承，不单独配 `org_scope`。
 

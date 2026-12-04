@@ -27,7 +27,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Sequence
+from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 import yaml
 
@@ -58,8 +58,13 @@ PROTECTED_KEYS = frozenset({
 })
 
 
-def _iter_schemas(directory: Path = _SCHEMA_DIR) -> Iterable[Dict[str, Any]]:
-    for path in sorted(directory.glob('*.yaml')):
+def _iter_schemas(directory: Path = _SCHEMA_DIR,
+                  paths: Optional[Iterable[Path]] = None) -> Iterable[Dict[str, Any]]:
+    """遍历 schema YAML；paths 非空时只扫描显式文件（如 git 索引内文件）。"""
+    candidates = list(paths) if paths is not None else sorted(directory.glob('*.yaml'))
+    for path in candidates:
+        if path.suffix not in ('.yaml', '.yml'):
+            continue
         try:
             with path.open('r', encoding='utf-8') as handle:
                 data = yaml.safe_load(handle) or {}
@@ -255,12 +260,13 @@ def stale_baseline(directory: Path = _SCHEMA_DIR,
 
 def run_all(directory: Path = _SCHEMA_DIR,
             baseline_path: Path = _BASELINE_PATH,
-            use_baseline: bool = True) -> List[Dict[str, str]]:
-    """返回未豁免的违规列表；空列表表示全绿。"""
+            use_baseline: bool = True,
+            paths: Optional[Iterable[Path]] = None) -> List[Dict[str, str]]:
+    """返回未豁免的违规列表；空列表表示全绿。paths 非空时只扫描显式文件。"""
     baseline = _load_baseline(baseline_path) if use_baseline else {
         'lint1': set(), 'lint2': set(), 'lint6': set()}
     issues: List[Dict[str, str]] = []
-    for schema in _iter_schemas(directory):
+    for schema in _iter_schemas(directory, paths=paths):
         for checker in _CHECKERS:
             issues.extend(checker(schema))
     if not use_baseline:

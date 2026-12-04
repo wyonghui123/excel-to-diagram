@@ -1,0 +1,281 @@
+# 依据: docs/specs/spec-strategic-contract-2026-12-03.md §4.6 / §15.3（D-SC-10，P2）
+#
+# 定位: 合同义务/里程碑。仅当 contract_type.is_obligation_enabled=true 时启用（服务层门禁）。
+#       overdue 由到期 job 推进（Spec §16.4 例外登记）。
+#
+# DDL: 由 python -m meta.tools.sync_schema --generate 推导，迁移逐字搬运（D-SC-13）。
+
+id: contract_obligation
+name: 合同义务
+table_name: contract_obligations
+display_name_field: title
+object_type: entity
+description: 战略合同义务/里程碑（P2，按类型开关）
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 合同义务
+  category: business_object
+  business_key: [contract_id, obligation_type, due_date]
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+states:
+  - {code: pending, label: 待履行, category: initial,  seq: 1}
+  - {code: overdue, label: 已逾期, seq: 2}
+  - {code: done,    label: 已完成, category: terminal, seq: 3}
+  - {code: waived,  label: 已豁免, category: terminal, seq: 4}
+
+transitions:
+  - {action: mark_overdue, from: [pending],          to: overdue, permission: "contract_obligation:system"}
+  - {action: complete,     from: [pending, overdue], to: done,    permission: "contract_obligation:complete"}
+  - {action: waive,        from: [pending, overdue], to: waived,  permission: "contract_obligation:waive"}
+
+action_runtime:
+  - action_ref: contract_obligation.create
+    handler: meta.services.strategic_contract_obligation:obligation_create_handler
+    permission: contract_obligation:create
+    governance: audit
+    idempotent: false
+    reason: "创建义务需校验合同 published 且合同类型 is_obligation_enabled，无法由通用 CRUD 完成"
+    description: "创建合同义务（需合同类型开关开启）"
+
+  - action_ref: contract_obligation.complete
+    handler: meta.services.strategic_contract_obligation:obligation_complete_handler
+    permission: contract_obligation:complete
+    governance: audit
+    idempotent: true
+    reason: "完成义务需写 completed_at 并复用统一状态推进（pending/overdue → done）"
+    description: "完成合同义务"
+
+  - action_ref: contract_obligation.waive
+    handler: meta.services.strategic_contract_obligation:obligation_waive_handler
+    permission: contract_obligation:waive
+    governance: audit
+    idempotent: true
+    reason: "豁免义务需写 completed_at 并复用统一状态推进（pending/overdue → waived）"
+    description: "豁免合同义务"
+
+  - action_ref: contract_obligation.mark_overdue
+    permission: contract_obligation:system
+    governance: audit
+    idempotent: true
+    description: "到期 job 批量将 pending 义务置为 overdue"
+
+indexes:
+  - name: idx_contract_obligations_contract
+    fields: [contract_id]
+  - name: idx_contract_obligations_due
+    fields: [status, due_date]
+  - name: idx_contract_obligations_type
+    fields: [obligation_type]
+
+relations:
+  - id: contract_obligation_to_contract
+    name: 所属合同
+    type: parent_child
+    target: contract
+    source_field: contract_id
+    target_field: id
+    cardinality: N:1
+    description: 义务 → 合同头
+  - id: contract_obligation_to_snapshot
+    name: 来源条款快照
+    type: reference
+    target: contract_clause_snapshot
+    source_field: source_snapshot_id
+    target_field: id
+    cardinality: N:1
+    description: 义务 → 条款快照
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: contract_id
+    name: 所属合同
+    type: integer
+    db_column: contract_id
+    required: true
+    description: 所属战略合同
+    semantics:
+      meaning: 所属合同
+      display:
+        type: association
+        target_type: contract
+        display_field: contract_no
+    ui:
+      widget: select
+      relation: contract
+      multiple: false
+
+  - id: obligation_type
+    name: 义务类型
+    type: string
+    db_column: obligation_type
+    required: true
+    max_length: 24
+    description: 义务类型（payment / delivery / report / other）
+    value_help:
+      source: {type: enum, enum_type_id: contract_obligation_type}
+    semantics:
+      meaning: 义务类型
+      filterable: true
+      filter_type: select
+      filter_label: 义务类型
+    ui:
+      widget: select
+
+  - id: title
+    name: 义务标题
+    type: string
+    db_column: title
+    required: true
+    max_length: 240
+    description: 义务标题
+    semantics:
+      meaning: 义务标题
+      searchable: true
+    ui:
+      widget: input
+
+  - id: due_date
+    name: 到期日
+    type: date
+    db_column: due_date
+    required: true
+    description: 义务到期日
+    semantics:
+      meaning: 到期日
+      filterable: true
+      filter_type: date_range
+      filter_label: 到期日
+    ui:
+      widget: date
+
+  - id: amount
+    name: 金额
+    type: number
+    db_column: amount
+    precision: 18
+    scale: 2
+    nullable: true
+    description: 义务涉及金额（仅记录）
+    semantics:
+      meaning: 义务涉及金额
+    ui:
+      widget: number
+
+  - id: responsible_id
+    name: 责任人
+    type: integer
+    db_column: responsible_id
+    nullable: true
+    description: 责任人
+    semantics:
+      meaning: 责任人
+      display:
+        type: association
+        target_type: user
+        display_field: name
+    ui:
+      widget: select
+      relation: user
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: pending
+    description: 状态（pending / overdue / done / waived）
+    value_help:
+      source: {type: enum, enum_type_id: contract_obligation_status}
+    semantics:
+      meaning: 义务状态
+      filterable: true
+      filter_type: select
+      filter_label: 状态
+    ui:
+      widget: select
+
+  - id: source_snapshot_id
+    name: 来源条款快照
+    type: integer
+    db_column: source_snapshot_id
+    nullable: true
+    description: 由哪条条款快照产生
+    semantics:
+      meaning: 来源条款快照
+      display:
+        type: association
+        target_type: contract_clause_snapshot
+        display_field: title
+    ui:
+      widget: number
+      readonly: true
+
+  - id: completed_at
+    name: 完成时间
+    type: datetime
+    db_column: completed_at
+    nullable: true
+    description: 完成/豁免时间
+    semantics:
+      meaning: 完成时间
+    ui:
+      widget: datetime
+      readonly: true
+
+ui_view_config:
+  list:
+    title: 合同义务
+    columns:
+      - {field: contract_id, width: 160}
+      - {field: obligation_type, width: 120}
+      - {field: title, width: 220}
+      - {field: due_date, width: 120}
+      - {field: status, width: 100}
+      - {field: responsible_id, width: 120}
+  form:
+    title: 合同义务
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - {fields: [contract_id, obligation_type]}
+          - {fields: [title, status]}
+      - title: 履行
+        columns:
+          - {fields: [due_date, amount]}
+          - {fields: [responsible_id, completed_at]}
+          - {fields: [source_snapshot_id]}
+  detail:
+    showChangeHistory: true
+    showRelations: true
