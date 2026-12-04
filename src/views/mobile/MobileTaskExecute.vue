@@ -68,6 +68,9 @@
       <p v-else-if="store.work && !profileSupported" class="exec__blocked">
         该作业类型暂不支持手持执行{{ store.execution?.mobile_profile === 'none' ? '' : '（模板未注册）' }}，请回桌面端处理。
       </p>
+      <p v-else-if="store.work && resultKindUnsupported" class="exec__blocked">
+        该任务结果类型未注册，已禁用确认；请回桌面端处理。
+      </p>
     </template>
 
     <template #scan-input>
@@ -89,7 +92,7 @@
           v-if="mode === 'fast' && !isResultOnly"
           type="button"
           class="exec__quick"
-          :disabled="store.submitting || !store.capabilities.can_confirm || !profileSupported"
+          :disabled="store.submitting || !store.capabilities.can_confirm || !profileSupported || resultKindUnsupported"
           @click="quickConfirm"
         >快速确认</button>
       </div>
@@ -134,7 +137,7 @@
             @input="persistDraft"
           ></textarea>
         </template>
-        <template v-else>
+        <template v-else-if="!resultKindUnsupported">
           <label v-if="!isAssetTask" class="exec__label" for="exec-qty">
             {{ isCountTask ? '实盘数量' : '本次确认数量' }}
           </label>
@@ -153,7 +156,7 @@
         <button
           type="button"
           class="exec__submit"
-          :disabled="submitting || !store.capabilities.can_confirm || !profileSupported || (isResultOnly && !canSubmitResult)"
+          :disabled="submitting || !store.capabilities.can_confirm || !profileSupported || resultKindUnsupported || (isResultOnly && !canSubmitResult)"
           @click="confirm"
         >{{ submitting ? '提交中…' : '确认执行' }}</button>
         <button type="button" class="exec__back" @click="restartAll">重新扫码</button>
@@ -254,6 +257,10 @@ const isBlindCount = computed(
 const resultEntry = computed(() => work.value.result_entry || null)
 const resultStrategy = computed(() => resolveResultEntry(resultEntry.value?.kind))
 const isResultOnly = computed(() => !!resultStrategy.value)
+/** 结果区分派 fail-closed（I9）：下发了未注册 kind 即禁用，不回退数量路径。 */
+const resultKindUnsupported = computed(
+  () => !!resultEntry.value?.kind && !resultStrategy.value
+)
 const isConclusionTask = computed(() => resultEntry.value?.kind === 'conclusion')
 const isCompletionTask = computed(() => resultEntry.value?.kind === 'completion')
 const conclusionOptions = computed(() => resultEntry.value?.options || [])
@@ -311,6 +318,7 @@ const nextHint = computed(() => wmsTaskAdapter.nextStepHint({
 const canOperate = computed(() => {
   const status = store.currentTask?.status
   return profileSupported.value
+    && !resultKindUnsupported.value
     && ['ready', 'claimed', 'in_progress'].includes(status)
 })
 
@@ -474,6 +482,10 @@ async function handleTerminal() {
 async function submitConfirm() {
   if (!profileSupported.value) {
     say('error', '该作业类型暂不支持手持执行')
+    return
+  }
+  if (resultKindUnsupported.value) {
+    say('error', '该任务结果类型未注册，请回桌面端处理')
     return
   }
   let qty = 0

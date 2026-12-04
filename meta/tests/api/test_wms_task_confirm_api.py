@@ -570,3 +570,17 @@ def test_service_4_result_profile_routes_generic_confirm():
         {'result_profile': 'service_result'}) is False
     assert confirm_api._use_production_reporting(
         {'result_profile': 'operation_qty'}) is True
+
+
+def test_line_required_for_non_result_profile(api):
+    """S8 反向守卫：非结果型 profile（如 wms_pick）零行仍 422 TASK_LINE_REQUIRED。"""
+    conn = build_work_execution_db(planned=10.0)
+    set_task_assignee(conn, TASK_ID, 'tester')
+    conn.commit()
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=TASK_ID, payload={
+        'client_token': 'line-required-1'})
+    body = resp.get_json()
+    assert resp.status_code == 422, body
+    assert body['code'] == 'TASK_LINE_REQUIRED'
+    assert _txn_count(conn) == 0

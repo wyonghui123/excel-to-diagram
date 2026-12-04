@@ -630,3 +630,33 @@ class TestServiceScanEvidence:
             WorkExecutionService(MemDS(conn)).assert_scan_evidence(
                 PROD_TASK_ID, {'scan_evidence': {'location_code': 'LOC7'}})
         assert exc.value.code == 'TASK_SCAN_CONTEXT_UNSUPPORTED'
+
+
+# ----------------------------------------------------------------------
+# S5：scan_targets 词表守卫（投影下发的扫码目标必须可被已注册校验器消费）
+# ----------------------------------------------------------------------
+#: 容器在投影里沿用 UI 键 handling_unit，库存校验器注册名为 hu。
+SCAN_TARGET_ALIASES = {'handling_unit': 'hu'}
+
+
+class TestScanTargetsVocabulary:
+    """`scan_targets` 只允许出现 SCAN_VALIDATORS 已注册的校验项。"""
+
+    @staticmethod
+    def _validator_keys(scan_targets):
+        return {SCAN_TARGET_ALIASES.get(key, key) for key in scan_targets}
+
+    def test_四类投影的词表守卫(self):
+        from meta.services.work_execution_service import SCAN_VALIDATORS
+        registered = set(SCAN_VALIDATORS)
+        cases = (
+            ('wms_pick', TASK_ID, _setup()[1]),
+            ('wms_count', COUNT_TASK_ID, _count_setup()[1]),
+            ('acceptance', ACCEPTANCE_TASK_ID, _acceptance_setup()[1]),
+            ('service', SERVICE_TASK_ID, _service_setup()[1]),
+        )
+        for label, task_id, ds in cases:
+            payload, code = work_detail(task_id, user=ADMIN, data_source=ds)
+            assert code == 200, (label, payload)
+            keys = self._validator_keys(payload['data']['scan_targets'])
+            assert keys <= registered, (label, keys - registered)

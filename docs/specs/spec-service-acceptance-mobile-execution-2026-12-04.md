@@ -285,7 +285,12 @@ RESULT_EVENT_FIELDS = {
 | P2-2 | `a9f33105` | 服务投影（`completion`）+ 零行确认 + 可选备注审计 + `_use_production_reporting` 按 `result_profile=operation_qty` 分流；16 文件 |
 | P2-3 | 本文档 | TODOS F-18、spec 状态、实施记录 |
 
-测试：`test_wms_mobile_api.py` + `test_wms_task_confirm_api.py` 75 passed（6 个既有 `INV_NEGATIVE_STOCK` 基线红测除外）；前端 4 个 spec 35 passed。
+测试：`test_wms_mobile_api.py` + `test_wms_task_confirm_api.py` 77 passed（6 个既有 `INV_NEGATIVE_STOCK` 基线红测除外）；前端 4 个 spec 35 passed。
+
+补充（P2 收尾）：
+- S5 词表守门：`TestScanTargetsVocabulary` 覆盖 wms / count / acceptance / service 四类投影，`scan_targets` 键（`handling_unit → hu` 别名后）必须 ⊆ `SCAN_VALIDATORS`。
+- S8 反向守卫：非 `RESULT_ONLY_PROFILES` 的 `wms_pick` 零行仍 422 `TASK_LINE_REQUIRED`，且零库存事务。
+- I9 fail-closed：`MobileTaskExecute.vue` 新增 `resultKindUnsupported`（未知 `result_entry.kind` 禁用扫码/确认并提示），不再回退数量录入路径。
 
 ## 11. 变更记录
 
