@@ -13,8 +13,94 @@ import {
   confirmTask, reportTaskException
 } from '@/services/taskBoardService'
 import { claimTask } from '@/services/taskService'
+import { useAuthStore } from '@/stores/authStore'
+import { useTenantStore } from '@/stores/tenantStore'
 
 const PAGE_SIZE = 20
+
+export const TOKEN_KEY_PREFIX = 'rf:token:'
+
+/** localStorage 可用性探测；不可用时返回 null（仅内存 token，刷新即失效）。 */
+function safeLocalStorage() {
+  try {
+    const ls = globalThis.localStorage
+    const probe = `${TOKEN_KEY_PREFIX}__probe__`
+    ls.setItem(probe, '1')
+    ls.removeItem(probe)
+    return ls
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 解析 RF 本地状态身份键（与 useRfDraft 同口径）：
+ *   tenant = tenantStore.current?.id ?? current?.code
+ *   user   = authStore.user?.user_id ?? user?.id ?? user?.username
+ * 任一缺失返回 null（此时不落本地，仅内存态）。
+ * @returns {{tenant:string,user:string}|null}
+ */
+export function resolveRfIdentity() {
+  try {
+    const tenantStore = useTenantStore()
+    const authStore = useAuthStore()
+    const tenant = tenantStore.current?.id ?? tenantStore.current?.code
+    const user = authStore.user?.user_id ?? authStore.user?.id ?? authStore.user?.username
+    if (tenant && user) return { tenant: String(tenant), user: String(user) }
+  } catch { /* 无 active pinia：不落本地 */ }
+  return null
+}
+
+function tokenStorageKey(id) {
+  const identity = resolveRfIdentity()
+  const key = normalizeTaskId(id)
+  if (!key || !identity) return ''
+  return `${TOKEN_KEY_PREFIX}${identity.tenant}:${identity.user}:${key}`
+}
+
+function normalizeTaskId(value) {
+  return value === undefined || value === null ? '' : String(value)
+}
+
+function readStoredToken(key) {
+  const ls = safeLocalStorage()
+  if (!ls || !key) return ''
+  try {
+    return ls.getItem(key) || ''
+  } catch {
+    return ''
+  }
+}
+
+function writeStoredToken(key, token) {
+  const ls = safeLocalStorage()
+  if (!ls || !key) return
+  try {
+    ls.setItem(key, token)
+  } catch { /* 配额/隐私模式：静默降级为内存 */ }
+}
+
+function removeStoredToken(key) {
+  const ls = safeLocalStorage()
+  if (!ls || !key) return
+  try {
+    ls.removeItem(key)
+  } catch { /* 静默 */ }
+}
+
+/** 清理当前设备全部 RF token（登出用；不依赖身份是否存在）。 */
+export function clearAllClientTokens() {
+  const ls = safeLocalStorage()
+  if (!ls) return
+  const keys = []
+  try {
+    for (let i = 0; i < ls.length; i += 1) {
+      const key = ls.key(i)
+      if (key && key.startsWith(TOKEN_KEY_PREFIX)) keys.push(key)
+    }
+    keys.forEach(key => ls.removeItem(key))
+  } catch { /* 静默 */ }
+}
 
 /** 生成幂等键：crypto.randomUUID 不可用时回落时间戳 + 随机数。 */
 export function newClientToken() {
@@ -30,6 +116,15 @@ export function normalizeError(res, fallback = '请求失败') {
   const code = res?.code || res?.businessCode || res?.error_code || ''
   const message = res?.message || res?.error || fallback
   return { code, message }
+}
+
+/** 任务不可执行（终态/非作业任务）：token 不再有复用价值，需清理。 */
+const NOT_EXECUTABLE_CODES = new Set(['TASK_NOT_FOUND', 'TASK_NOT_WORK_TASK'])
+
+function isTaskNotExecutable(res) {
+  if (!res) return false
+  const code = String(res.code || res.error_code || '')
+  return res.httpStatus === 404 || NOT_EXECUTABLE_CODES.has(code)
 }
 
 export const useMobileTaskStore = defineStore('mobileTask', () => {
@@ -92,14 +187,29 @@ export const useMobileTaskStore = defineStore('mobileTask', () => {
     return loadList({ reset: false })
   }
 
+  /**
+   * 幂等键：先读 `rf:token:{tenant}:{user}:{taskId}`，命中则复用（刷新/重试不换 token）；
+   * 未命中生成并落本地。身份缺失时仅内存态。
+   */
   function getOrCreateClientToken(id = taskId.value) {
     if (!id) return ''
-    if (!pendingTokens[id]) pendingTokens[id] = newClientToken()
-    return pendingTokens[id]
+    if (pendingTokens[id]) return pendingTokens[id]
+    const key = tokenStorageKey(id)
+    const stored = readStoredToken(key)
+    if (stored) {
+      pendingTokens[id] = stored
+      return stored
+    }
+    const token = newClientToken()
+    pendingTokens[id] = token
+    writeStoredToken(key, token)
+    return token
   }
 
   function clearClientToken(id = taskId.value) {
-    if (id) delete pendingTokens[id]
+    if (!id) return
+    delete pendingTokens[id]
+    removeStoredToken(tokenStorageKey(id))
   }
 
   async function openTask(id, { silent = false } = {}) {
@@ -113,6 +223,7 @@ export const useMobileTaskStore = defineStore('mobileTask', () => {
     if (!res || res.success !== true) {
       const err = normalizeError(res, '任务详情加载失败')
       if (!silent) error.value = err
+      if (isTaskNotExecutable(res)) clearClientToken(taskId.value)
       return err
     }
     const data = res.data || {}

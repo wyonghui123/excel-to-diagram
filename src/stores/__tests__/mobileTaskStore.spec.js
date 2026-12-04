@@ -1,0 +1,136 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+
+const mocks = vi.hoisted(() => ({
+  fetchTaskBoard: vi.fn(),
+  normalizeBoardResponse: vi.fn(),
+  fetchWorkDetail: vi.fn(),
+  confirmTask: vi.fn(),
+  reportTaskException: vi.fn(),
+  claimTask: vi.fn()
+}))
+
+vi.mock('@/services/taskBoardService', () => ({
+  fetchTaskBoard: mocks.fetchTaskBoard,
+  normalizeBoardResponse: mocks.normalizeBoardResponse,
+  fetchWorkDetail: mocks.fetchWorkDetail,
+  confirmTask: mocks.confirmTask,
+  reportTaskException: mocks.reportTaskException
+}))
+
+vi.mock('@/services/taskService', () => ({
+  claimTask: mocks.claimTask
+}))
+
+import { useAuthStore } from '@/stores/authStore'
+import { useTenantStore } from '@/stores/tenantStore'
+import {
+  useMobileTaskStore, clearAllClientTokens, TOKEN_KEY_PREFIX
+} from '@/stores/mobileTaskStore'
+
+const TASK_ID = 'T-1001'
+const TOKEN_KEY = `${TOKEN_KEY_PREFIX}3:7:${TASK_ID}`
+
+function setupIdentity() {
+  useAuthStore().user = { user_id: 7, username: 'pda01' }
+  useTenantStore().current = { id: 3, code: 'ACME' }
+}
+
+describe('mobileTaskStore client_token 持久化', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    localStorage.clear()
+    mocks.normalizeBoardResponse.mockReturnValue({ items: [], total: 0, page: 1, pageSize: 20 })
+  })
+
+  it('同一任务两次生成复用同一 token，并写入本地', () => {
+    setupIdentity()
+    const store = useMobileTaskStore()
+    const first = store.getOrCreateClientToken(TASK_ID)
+    const second = store.getOrCreateClientToken(TASK_ID)
+
+    expect(first).toBeTruthy()
+    expect(second).toBe(first)
+    expect(localStorage.getItem(TOKEN_KEY)).toBe(first)
+  })
+
+  it('刷新（新 store 实例）后从本地复用原 token', () => {
+    setupIdentity()
+    const first = useMobileTaskStore().getOrCreateClientToken(TASK_ID)
+
+    setActivePinia(createPinia())
+    setupIdentity()
+    const second = useMobileTaskStore().getOrCreateClientToken(TASK_ID)
+
+    expect(second).toBe(first)
+  })
+
+  it('身份缺失时不写本地，仅内存态', () => {
+    const store = useMobileTaskStore()
+    const token = store.getOrCreateClientToken(TASK_ID)
+    expect(token).toBeTruthy()
+    expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
+    expect(Object.keys(localStorage)).toHaveLength(0)
+  })
+
+  it('确认成功后清理 token（内存 + 本地）', async () => {
+    setupIdentity()
+    mocks.confirmTask.mockResolvedValue({ success: true, data: {} })
+    const store = useMobileTaskStore()
+    store.taskId = TASK_ID
+    const token = store.getOrCreateClientToken()
+
+    const result = await store.submitConfirm({ client_token: token, lines: [{ seq: 1, qty: 1 }] })
+
+    expect(result.ok).toBe(true)
+    expect(store.pendingTokens[TASK_ID]).toBeUndefined()
+    expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
+  })
+
+  it('任务不可执行（TASK_NOT_WORK_TASK）时清理 token', async () => {
+    setupIdentity()
+    mocks.fetchWorkDetail.mockResolvedValue({
+      success: false, code: 'TASK_NOT_WORK_TASK', httpStatus: 409, message: '非作业任务'
+    })
+    const store = useMobileTaskStore()
+    store.taskId = TASK_ID
+    store.getOrCreateClientToken()
+    expect(localStorage.getItem(TOKEN_KEY)).toBeTruthy()
+
+    await store.openTask(TASK_ID)
+
+    expect(store.pendingTokens[TASK_ID]).toBeUndefined()
+    expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
+  })
+
+  it('任务详情正常加载时保留 token 供重试复用', async () => {
+    setupIdentity()
+    mocks.fetchWorkDetail.mockResolvedValue({
+      success: true,
+      data: { task: { task_id: TASK_ID }, work: {}, scan_targets: {} }
+    })
+    const store = useMobileTaskStore()
+    store.taskId = TASK_ID
+    const before = store.getOrCreateClientToken()
+
+    const err = await store.openTask(TASK_ID)
+
+    expect(err).toBeNull()
+    expect(store.pendingTokens[TASK_ID]).toBe(before)
+    expect(localStorage.getItem(TOKEN_KEY)).toBe(before)
+  })
+
+  it('clearAllClientTokens 清空本设备全部 rf token', () => {
+    setupIdentity()
+    const store = useMobileTaskStore()
+    store.getOrCreateClientToken(TASK_ID)
+    store.getOrCreateClientToken('T-1002')
+    localStorage.setItem('other:key', 'keep')
+
+    clearAllClientTokens()
+
+    const keys = Object.keys(localStorage)
+    expect(keys).toEqual(['other:key'])
+  })
+})
