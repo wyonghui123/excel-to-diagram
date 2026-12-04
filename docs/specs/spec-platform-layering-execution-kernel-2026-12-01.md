@@ -1,6 +1,6 @@
 # 平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）
 
-> **状态: 已实施（2026-12-03 复核；FR-001 ~ FR-014 均有落地记录与验收结果；NFR/IF/TR 全部复核通过，见 §4–§6）；FR-015（前端分层）M5.1（T0/T1/T8）、M5.2（T2/T3/T4/T6）、M5.3（T5/T7）已于 2026-12-04 落地，T9/T10 未实施**
+> **状态: 已实施（2026-12-03 复核；FR-001 ~ FR-014 均有落地记录与验收结果；NFR/IF/TR 全部复核通过，见 §4–§6）；FR-015（前端分层）M5.1（T0/T1/T8）、M5.2（T2/T3/T4/T6）、M5.3（T5/T7）已于 2026-12-04 落地，M5.4（T9/T10）已完成复核（格式化原语落地，选择类原语与薄页收敛按证据修正口径）**
 > 日期: 2026-12-01
 > 修订: 2026-12-01 二次核验——TBD-1~TBD-10 全部按数据库/schema/服务/前端实测复核，Spec 由「拟建方案」修正为「现状已具备 + 剩余缺口」。
 > 修订: 2026-12-02 按横切能力口径纠正 L5 范围——`pricing_*` 内核族/配置价/汇率/外部价源→L5，域适配逐个显式登记→L4，删除 L4 裸 `pricing` 模式（见 FR-003-3）。
@@ -674,15 +674,15 @@
 | T6 page_type 单点 | P1 | S | ✅ 新增 `src/constants/pageTypes.js`（`PAGE_TYPE_COMPONENTS`），4 处共用；未知类型 warn | 新增 page_type 只改 1 处 |
 | T7 页面 schema 校验 | P2 | M | ✅ `meta/tools/ui_view_config.schema.json`（Draft 2020-12）+ `validate_ui_view_config.py`（结构 / widget 词表 / 字段引用三层）；`test_ui_view_config_schema.py` 守卫 337 个 `ui_view_config` | 未知字段 / 非法 widget 被 CI 拦截 |
 | T8 前端分层守卫 | P0 | S | ✅ `test_frontend_layering_guard.py` 三条规则：views 禁直连 HTTP、components 禁反向 import views（冻结 7 文件）、utils 禁 import views/components；不采用「common 零业务依赖」口径 | 新增越界即红；4 条测试通过 |
-| T9 原语下沉 | P2 | L | 金额/币种/税率、批次序列号、组织/客商、单位换算、扫码；依赖 T1 的格式化分派 | A 档每项唯一实现，schema 页面直接复用 |
-| T10 页面收敛 | P2 | L | 报表页工厂 + 8 个薄页；6 个伪通用组件归位 `business` | 薄页 ≥6 个收敛；`common` 业务依赖 0 |
+| T9 原语下沉 | P2 | L | ◐ 金额/币种/税率/数量/单位格式化已单源（`src/utils/valueFormat.js`，报表页/台账/金额追溯复用）；批次序列号、组织客商、单位换算经复核无后端接口/无真实页面使用，未新建组件；扫码已统一走 `useScanGun`（`ScanInput` 输入 vs `WorkScanStep` 步骤展示，非重复实现） | 格式化：schema 页面直接复用 ✅；选择类原语无落地前提（见落地记录证据） |
+| T10 页面收敛 | P2 | L | ◐ 报表工厂已存在（`page_type=report → MetaReportPage`）；8 薄页复核 0 完全收敛 / 2 接近 / 6 依赖业务特有交互；6 个伪通用组件迁移将造成 common→business 反向依赖与 11 处同级相对引用断裂，维持现有守卫边界 | 复核对原验收口径作证据化修正（见落地记录） |
 
 **里程碑**
 
 - **M5.1 止损**（T0/T1/T8）✅ 2026-12-04 已落地：删除零引用 `meta/MetaForm.vue`、`fieldWidgets.js` 类型单源、components/utils 分层守卫。
 - **M5.2 元数据出口统一**（T2/T3/T4/T6）✅ 2026-12-04 已落地：枚举颜色单源、view-config 仅 v2、字段策略后端唯一判定、page_type 单点注册表。
 - **M5.3 治理与契约**（T5/T7）✅ 2026-12-04 已落地：值帮助注册表单源、`ui_view_config` 三层 CI 校验。
-- **M5.4 下沉与收敛**（T9/T10）：原语下沉、薄页与报表工厂。
+- **M5.4 下沉与收敛**（T9/T10）◐ 2026-12-04 复核：格式化原语落地；选择类原语与薄页收敛的前提经核实不成立（详见落地记录）。
 
 **落地记录（2026-12-04，M5.1）**
 
@@ -701,6 +701,12 @@
 
 - **T5 值帮助注册表**（`5f2e0f2f`）：新增 `src/constants/valueHelpRegistry.js`（`VALUE_HELP_SELECTOR` + 私有 `SELECTOR_REGISTRY`，`resolveValueHelpSelector(targetBo, {requireRegistered})`）；`MetaForm.isDualMode` 改为消费注册表，不再依据 schema `dual_mode` 自选 selector；`ValueHelpField` 新增 `valueHelpSelector` computed，DEV 下对绕过注册表解析为 `bo_dual` 的调用打 warn。`dual_mode: true` 现仅作「显式请求特殊 selector」守卫：未登记 target_bo 在 DEV/测试环境抛 `[valueHelpRegistry] 未登记的 target_bo`。新增 `valueHelpRegistry.spec.js`（5 例）并扩写 `MetaForm.dual_mode.spec.js`（business_object→双选、无 dual_mode→ValueHelp、未知 bo+dual_mode→抛错）。
 - **T7 页面 schema 校验**（`41149572`）：新增 `meta/tools/ui_view_config.schema.json`（Draft 2020-12，widget 受控词表 24 值）；新增 `meta/tools/validate_ui_view_config.py` 三层校验——① JSON Schema 结构/类型 ② `fields[].ui.widget` 词表 ③ `ui_view_config` 字段引用（解析本对象 `fields` + `aspects.yaml` 切面注入字段 + 系统字段；`data_source` / `computed` / `value_help` 列跳过，`_` 前缀豁免；含 `variants` 递归），退出码 1 供 CI 门禁。新增守卫 `meta/tests/architecture/test_ui_view_config_schema.py`：真实语料 337 个 `ui_view_config` 零违规 + 负向用例（未知字段引用、非法 widget 必被拦截）+ 切面字段豁免 + `defaultSort: null` 合法，5 passed。审计顺带修正 `calc_result.yaml` 详情分组里残留的 `target`（该字段属 `allocation_result`，2026-10-07 拆表后已不在本对象），并明确 `defaultSort: null` 为「显式关闭默认排序」的合法写法。
+
+**落地记录（2026-12-04，M5.4 复核）**
+
+- **T9 格式化原语**（`2c0a0264`）：新增 FE-L0 `src/utils/valueFormat.js`——`formatNumber`（`#,##0` 系列）、`formatMoney`（千分位 + 可选币种）、`formatFixed`、`formatQty`、`formatRate`（税率/比率）、`formatUom`、`formatDate` / `formatDateTime`、`formatDurationSeconds`，以及 `formatBySpec` 统一分派 `date/datetime/decimal/#,##0/json/duration_seconds`。收敛 3 个消费点：`MetaReportPage`（schema 报表页）、`SupplierUninvoicedLedger`、`AmountBreakdownPanel`；`valueFormat.spec.js` 11 例 + MetaReportPage 15 例 + 台账模型 8 例全绿，ESLint 0。
+- **T9 未落地项（证据）**：① 批次/序列号：后端无专用查询 API，前端无现存选择器；② 组织/客商：仅通用 `BoListSelector` / `BoCodeSelector`，无领域语义封装与页面需求；③ 单位换算：79 个 schema 有 `uom`，但后端无换算接口；④ 扫码：已由 `useScanGun` 单源缓冲，`ScanInput`（键盘楔输入）与 `WorkScanStep`（步骤卡展示）职责不同，非重复实现。按「不做无使用方组件」原则不新建。
+- **T10 复核结论**：报表页工厂即 `page_type=report → MetaReportPage`（已存在）。8 个薄页逐页核查：0 个完全收敛；2 个接近（`IntegrationImports` 主列表已挂 `MetaResourcePage`，`SignatureRequestListPage` 已 ui-meta 列驱动）；其余 6 个（`TaskBoard` / `TaskCenter` / `PlatformOpsJobs` / `HandlingUnitDocs` / `MobileTaskList` / `ChangeHistory`）依赖聚合投影、运行时状态、RF 抢单或非 BO 数据源，无实体 schema 可承接。6 个伪通用组件迁移牵动 19 个 import 点，`AssociationSection` 有 11 处同级相对引用，且 `DetailPage` 被 `MetaListPage` 引用、迁移将造成 common→business 反向依赖；故维持「组件不得反向依赖 views」这一可执行边界（`test_frontend_layering_guard.py`），不做目录搬迁。
 
 ---
 
