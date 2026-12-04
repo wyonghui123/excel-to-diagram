@@ -124,6 +124,7 @@ import ExceptionSheet from '@/components/mobile/ExceptionSheet.vue'
 import WorkExecutionShell from '@/components/work-exec/WorkExecutionShell.vue'
 import { errorCopy } from '@/utils/errorCopy'
 import { wmsTaskAdapter } from '@/adapters/work/wmsTaskAdapter'
+import { track } from '@/services/rfTelemetry'
 
 const STATUS_LABELS = wmsTaskAdapter.statusLabels
 
@@ -210,6 +211,7 @@ function onScan(value) {
   const step = currentStep.value
   const normalized = String(value).trim()
   const now = Date.now()
+  const indexBefore = stepIndex.value
   if (step && lastScan && lastScan.stepKey === step.key
     && lastScan.value === normalized && now - lastScan.at < 500) {
     say('warn', '已扫过，请扫描下一步目标')
@@ -223,6 +225,9 @@ function onScan(value) {
   }
   lastScan = { stepKey: result.step.key, value: normalized, at: now }
   say('success', `${result.step.title}成功`)
+  track('rf_step_scan', {
+    task_id: taskKey(), step_index: indexBefore, step_key: result.step.key
+  })
   if (result.complete) setQtyDefault()
   persistDraft()
 }

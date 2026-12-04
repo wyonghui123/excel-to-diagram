@@ -14,6 +14,7 @@ import {
 } from '@/services/taskBoardService'
 import { claimTask } from '@/services/taskService'
 import { resolveRfIdentity } from '@/utils/rfIdentity'
+import { track } from '@/services/rfTelemetry'
 
 const PAGE_SIZE = 20
 
@@ -214,6 +215,7 @@ export const useMobileTaskStore = defineStore('mobileTask', () => {
     capabilities.value = data.capabilities || {}
     allowedExceptionTypes.value = data.exceptions?.allowed_types || []
     getOrCreateClientToken(taskId.value)
+    track('rf_task_open', { task_id: taskId.value })
     return null
   }
 
@@ -238,8 +240,10 @@ export const useMobileTaskStore = defineStore('mobileTask', () => {
       const res = await confirmTask(taskId.value, payload)
       if (res && res.success === true) {
         clearClientToken(taskId.value)
+        track('rf_confirm_submit', { task_id: taskId.value, ok: true, offline: false })
         return { ok: true, data: res.data || {} }
       }
+      track('rf_confirm_submit', { task_id: taskId.value, ok: false, offline: false })
       return { ok: false, error: normalizeError(res, '确认失败') }
     } finally {
       submitting.value = false

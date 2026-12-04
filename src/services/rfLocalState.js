@@ -9,10 +9,12 @@
 import { clearAllClientTokens } from '@/stores/mobileTaskStore'
 import { clearAllDrafts } from '@/composables/useRfDraft'
 import { getOfflineQueue, resetOfflineQueue } from '@/services/offlineQueue'
+import { clearTelemetry } from '@/services/rfTelemetry'
 
 export async function clearRfLocalState() {
   clearAllClientTokens()
   clearAllDrafts()
+  clearTelemetry()
   try {
     await getOfflineQueue().clearAll()
   } catch { /* IndexedDB 不可用时无需清理 */ }

@@ -14,6 +14,7 @@
  */
 import { confirmTask, reportTaskException } from '@/services/taskBoardService'
 import { resolveRfIdentity } from '@/utils/rfIdentity'
+import { track } from '@/services/rfTelemetry'
 
 export const OFFLINE_DB_NAME = 'rf-offline'
 export const OFFLINE_STORE = 'outbox'
@@ -244,6 +245,11 @@ export function createOfflineQueue(options = {}) {
         if (res && res.success === true) {
           try { await remove(entry.opId) } catch { /* 下次 list 会再清理 */ }
           stats.succeeded += 1
+          track('rf_offline_replay', {
+            task_id: entry.taskId,
+            kind: entry.kind,
+            attempts: entry.attempts || 0
+          })
           continue
         }
         if (res?.httpStatus === 401) {
