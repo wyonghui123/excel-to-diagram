@@ -59,7 +59,7 @@
             <template #default="{ row }">
               <el-tag v-if="row.drift !== null && row.drift !== undefined"
                       size="small" :type="isDrift(row.drift) ? 'danger' : 'success'" effect="plain">
-                {{ formatAmount(row.drift, trace.header.decimal_places) }}
+                {{ formatFixed(row.drift, trace.header.decimal_places) }}
               </el-tag>
               <span v-else class="ab-muted">-</span>
             </template>
@@ -97,7 +97,7 @@
                     {{ row.rounding_label }}
                   </el-descriptions-item>
                   <el-descriptions-item label="行净调整额">
-                    {{ formatAmount(row.net_adjustment, row.decimal_places) }}
+                    {{ formatFixed(row.net_adjustment, row.decimal_places) }}
                   </el-descriptions-item>
                   <el-descriptions-item label="含税单价">
                     {{ row.price_includes_tax ? '是（gross→net 倒算）' : '否（net→gross 正算）' }}
@@ -147,19 +147,19 @@
           <el-table-column prop="qty" label="数量" align="right" width="90" />
           <el-table-column prop="unit_price" label="单价" align="right" width="100" />
           <el-table-column label="净额" align="right" width="110">
-            <template #default="{ row }">{{ formatAmount(row.stored.net_amount, row.decimal_places) }}</template>
+            <template #default="{ row }">{{ formatFixed(row.stored.net_amount, row.decimal_places) }}</template>
           </el-table-column>
           <el-table-column label="税额" align="right" width="110">
-            <template #default="{ row }">{{ formatAmount(row.stored.tax_amount, row.decimal_places) }}</template>
+            <template #default="{ row }">{{ formatFixed(row.stored.tax_amount, row.decimal_places) }}</template>
           </el-table-column>
           <el-table-column label="价税合计" align="right" width="120">
-            <template #default="{ row }">{{ formatAmount(row.stored.gross_amount, row.decimal_places) }}</template>
+            <template #default="{ row }">{{ formatFixed(row.stored.gross_amount, row.decimal_places) }}</template>
           </el-table-column>
           <el-table-column label="净额漂移" align="right" width="110">
             <template #default="{ row }">
               <el-tag v-if="row.drift" size="small"
                       :type="isDrift(row.drift.net_amount) ? 'danger' : 'success'" effect="plain">
-                {{ formatAmount(row.drift.net_amount, row.decimal_places) }}
+                {{ formatFixed(row.drift.net_amount, row.decimal_places) }}
               </el-tag>
               <span v-else class="ab-muted">-</span>
             </template>
@@ -189,7 +189,7 @@
           <el-table-column prop="invoice_date" label="日期" width="110" />
           <el-table-column label="金额" align="right" width="120">
             <template #default="{ row }">
-              {{ formatAmount(row.gross_amount, trace.header.decimal_places) }}
+              {{ formatFixed(row.gross_amount, trace.header.decimal_places) }}
             </template>
           </el-table-column>
           <el-table-column label="关系" width="120">
@@ -200,10 +200,10 @@
         <template v-else-if="trace.adjustments.mode === 'header_allocation'">
           <el-descriptions :column="2" size="small" border>
             <el-descriptions-item label="抬头折扣额">
-              {{ formatAmount(trace.adjustments.header_discount_amount, trace.header.decimal_places) }}
+              {{ formatFixed(trace.adjustments.header_discount_amount, trace.header.decimal_places) }}
             </el-descriptions-item>
             <el-descriptions-item label="抬头附加费">
-              {{ formatAmount(trace.adjustments.header_surcharge_amount, trace.header.decimal_places) }}
+              {{ formatFixed(trace.adjustments.header_surcharge_amount, trace.header.decimal_places) }}
             </el-descriptions-item>
           </el-descriptions>
           <el-table :data="trace.adjustments.lines || []" size="small" border class="ab-adj-table">
@@ -211,7 +211,7 @@
             <el-table-column prop="label" label="行 / 抬头" min-width="160" />
             <el-table-column label="分摊额" align="right" width="140">
               <template #default="{ row }">
-                {{ formatAmount(row.amount, trace.header.decimal_places) }}
+                {{ formatFixed(row.amount, trace.header.decimal_places) }}
               </template>
             </el-table-column>
           </el-table>
@@ -227,6 +227,7 @@
 import { computed, ref, watch } from 'vue'
 import { useMessage } from '@/composables/useMessage'
 import { getAmountTrace, recalcAmount } from '@/services/amountTraceService'
+import { formatFixed } from '@/utils/valueFormat'
 
 const props = defineProps({
   objectType: { type: String, required: true },
@@ -269,9 +270,9 @@ const headerRows = computed(() => {
         key,
         label: AMOUNT_LABELS[key],
         stored: stored[key] === null || stored[key] === undefined
-          ? '-' : formatAmount(stored[key], header.decimal_places),
+          ? '-' : formatFixed(stored[key], header.decimal_places),
         recomputed: recomputed[key] === null || recomputed[key] === undefined
-          ? '-' : formatAmount(recomputed[key], header.decimal_places),
+          ? '-' : formatFixed(recomputed[key], header.decimal_places),
         drift: d === null || d === undefined ? null : d
       }
     })
@@ -294,13 +295,6 @@ const adjustmentModeType = computed(() => {
   if (mode === 'header_allocation') return 'success'
   return 'info'
 })
-
-function formatAmount(value, decimals = 2) {
-  if (value === null || value === undefined || value === '') return '-'
-  const num = Number(value)
-  if (Number.isNaN(num)) return '-'
-  return num.toFixed(Number.isInteger(decimals) ? decimals : 2)
-}
 
 function isDrift(value) {
   return Math.abs(Number(value) || 0) > 0.0001

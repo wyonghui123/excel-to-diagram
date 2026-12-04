@@ -120,6 +120,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { apiV1, apiV2 } from '@/utils/httpClient'
+import { formatBySpec, formatDate } from '@/utils/valueFormat'
 import metaService from '@/services/metaService'
 import FilterBar from '@/components/common/FilterBar/FilterBar.vue'
 import ReportBarChart from '@/components/common/MetaReportPage/ReportBarChart.vue'
@@ -178,17 +179,6 @@ function onFilterValuesChange(values) {
   Object.assign(filterValues, next)
 }
 
-function formatDate(value) {
-  if (!value) return ''
-  if (value instanceof Date) {
-    const y = value.getFullYear()
-    const m = String(value.getMonth() + 1).padStart(2, '0')
-    const d = String(value.getDate()).padStart(2, '0')
-    return `${y}-${m}-${d}`
-  }
-  return String(value).slice(0, 10)
-}
-
 function filterValue(item, value) {
   if (value === '' || value === null || value === undefined) return undefined
   if (item.type === 'date' || item.type === 'datetime') return formatDate(value)
@@ -205,14 +195,7 @@ function buildParams() {
 }
 
 function formatValue(value, format) {
-  if (value === null || value === undefined || value === '') return '—'
-  if (format === 'number') {
-    const num = Number(value)
-    if (Number.isNaN(num)) return String(value)
-    return num.toLocaleString('zh-CN', { maximumFractionDigits: 6 })
-  }
-  if (format === 'date') return formatDate(value)
-  return String(value)
+  return formatBySpec(value, format)
 }
 
 function errorText(result) {

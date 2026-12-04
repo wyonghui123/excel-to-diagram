@@ -161,10 +161,10 @@
             </div>
             <div class="total-chip-body">
               <span>{{ item.open_line_count }} 行</span>
-              <span>未开票金额 {{ formatAmount(item.open_amount) }}</span>
-              <span>可计提 {{ formatAmount(item.accrual_open_amount) }}</span>
+              <span>未开票金额 {{ formatMoney(item.open_amount) }}</span>
+              <span>可计提 {{ formatMoney(item.accrual_open_amount) }}</span>
               <span :class="{ 'qty-negative': item.aged_90_plus_count }">
-                90+ {{ item.aged_90_plus_count }} 行 / {{ formatAmount(item.aged_90_plus_amount) }}
+                90+ {{ item.aged_90_plus_count }} 行 / {{ formatMoney(item.aged_90_plus_amount) }}
               </span>
               <span v-if="item.draft_row_count">草稿 {{ item.draft_row_count }} 行</span>
             </div>
@@ -184,7 +184,7 @@
             <div class="total-chip-body">
               <span>{{ total.row_count }} 行</span>
               <span>数量 {{ formatQty(total.open_qty) }}</span>
-              <span>金额 {{ formatAmount(total.open_amount) }}</span>
+              <span>金额 {{ formatMoney(total.open_amount) }}</span>
               <span v-if="total.amount_missing_count" class="total-warn">
                 {{ total.amount_missing_count }} 行缺估价
               </span>
@@ -257,12 +257,12 @@
             </template>
           </el-table-column>
           <el-table-column label="单价" width="100" align="right">
-            <template #default="{ row }">{{ formatAmount(row.valuation_price) }}</template>
+            <template #default="{ row }">{{ formatMoney(row.valuation_price) }}</template>
           </el-table-column>
           <el-table-column label="未开票金额" width="120" align="right">
             <template #default="{ row }">
               <span v-if="row.open_amount === null" class="amount-missing">缺估价</span>
-              <span v-else>{{ formatAmount(row.open_amount) }}</span>
+              <span v-else>{{ formatMoney(row.open_amount) }}</span>
             </template>
           </el-table-column>
           <el-table-column label="币种" width="80">
@@ -364,9 +364,9 @@
           </el-form>
 
           <div v-if="invoiceDialog.preview" class="invoice-amounts">
-            <span>不含税 {{ formatAmount(invoiceDialog.preview.net_amount) }}</span>
-            <span>税额 {{ formatAmount(invoiceDialog.preview.tax_amount) }}</span>
-            <span>含税 {{ formatAmount(invoiceDialog.preview.gross_amount) }}</span>
+            <span>不含税 {{ formatMoney(invoiceDialog.preview.net_amount) }}</span>
+            <span>税额 {{ formatMoney(invoiceDialog.preview.tax_amount) }}</span>
+            <span>含税 {{ formatMoney(invoiceDialog.preview.gross_amount) }}</span>
           </div>
 
           <el-alert
@@ -418,6 +418,7 @@ import {
   listSupplierUninvoicedLines
 } from '@/services/supplierUninvoicedService'
 import { downloadBlob } from '@/utils/httpClient'
+import { formatDate, formatMoney, formatQty } from '@/utils/valueFormat'
 import {
   analyticsFilters,
   toKpiRow,
@@ -530,13 +531,6 @@ function defaultRange() {
   return [formatDate(first), formatDate(now)]
 }
 
-function formatDate(date) {
-  const y = date.getFullYear()
-  const m = String(date.getMonth() + 1).padStart(2, '0')
-  const d = String(date.getDate()).padStart(2, '0')
-  return `${y}-${m}-${d}`
-}
-
 function basisLabel(value) {
   return BASIS_LABELS[value] || value || '—'
 }
@@ -561,19 +555,6 @@ function agingLabel(value) {
 
 function agingTagType(value) {
   return value === '90+' ? 'danger' : ''
-}
-
-function formatQty(value) {
-  if (value === null || value === undefined || value === '') return '—'
-  return Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 4 })
-}
-
-function formatAmount(value) {
-  if (value === null || value === undefined || value === '') return '—'
-  return Number(value).toLocaleString('zh-CN', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  })
 }
 
 function todayStr() {
