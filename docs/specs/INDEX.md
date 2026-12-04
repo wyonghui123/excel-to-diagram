@@ -6,10 +6,10 @@
 
 ## （根目录） (346)
 
-- [供应商生命周期 — 对象 / 关系 / 流程 / 逻辑（细化设计）](spec-supplier-lifecycle-object-model-2026-12-03.md) · 1464 行 · 2026-12-04
-- [Spec: 规则模型适用范围与分域契约（Rule Model Scope）](spec-rule-model-scope-2026-12-03.md) · 508 行 · 2026-12-04
+- [供应商生命周期 — 对象 / 关系 / 流程 / 逻辑（细化设计）](spec-supplier-lifecycle-object-model-2026-12-03.md) · 1647 行 · 2026-12-04
+- [Spec: 规则模型适用范围与分域契约（Rule Model Scope）](spec-rule-model-scope-2026-12-03.md) · 510 行 · 2026-12-04
 - [设计稿：财务模块边界与过账架构 — 元数据驱动 + 单一事实架构](spec-project-g15-finance-boundary-2026-11-04.md) — 设计稿（仅研究 · 594 行 · 2026-12-04
-- [平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）](spec-platform-layering-execution-kernel-2026-12-01.md) · 903 行 · 2026-12-04
+- [平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）](spec-platform-layering-execution-kernel-2026-12-01.md) · 1014 行 · 2026-12-04
 - [电子签 P1 收口：发起入口 / 到期作业 / 失败补偿 —— Spec + RFC](spec-platform-e-signature-p1-closure-2026-12-04.md) · 703 行 · 2026-12-04
 - [采购组织/法人建模与会签审批 — 决策研究（Q1/Q5）](research-supplier-org-approval-2026-12-04.md) · 156 行 · 2026-12-04
 - [SAP S/4HANA 与 Workday 供应商生命周期管理研究报告](research-supplier-lifecycle-sap-workday-2026-12-03.md) · 400 行 · 2026-12-04

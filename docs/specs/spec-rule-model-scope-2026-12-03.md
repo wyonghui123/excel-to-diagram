@@ -1,11 +1,12 @@
 # Spec: 规则模型适用范围与分域契约（Rule Model Scope）
 
-> 版本：v1.4（M3 已落地）｜ 状态：评审中
-> 日期：2026-12-03
+> 版本：v1.5（RF 异常处置登记）｜ 状态：评审中
+> 日期：2026-12-04
 > v1.1 修订：TBD-1 决议为**租户级**——条款规则落 `contract_clause_rules`（tenant_id=0 平台种子 + N 租户覆盖，按 `rule_key` 合并、租户优先）；新增 §9.6 单一事实审视、§9.7 元数据模型规范审视、§9.8 细化实施步骤；FR-009 调整为「零新增引擎/rule_type，允许一张租户级规则表」。
 > v1.2 修订：M1 已落地——`meta/schemas/contract_clause_rule.yaml`、`v446__contract_clause_rules.py`（建表+索引+种子导入）、`RULE_TARGETS.contract_clause_rule`、`validate` 条款分支、种子幂等导入测试；TBD-7/TBD-9 随实现决议；索引口径按生成器实际修正（tenant_id 走平台自动索引）。
 > v1.3 修订：M2 已落地——`meta/core/contract_clause_rule_engine.py`（租户合并/过滤/谓词匹配/explain 纯逻辑）、`meta/services/contract_clause_rule_service.py`（LRU 缓存 + 默认数据源 facade）、`rule_scenarios` 注册 `contract_clause`（instrumented/configurable/publishable，stage=`publish_gate`）、trace handler `contract_clause`、`strategic_contract_clause_triggers` 运行期改读 DB；规则中心只读 adapter 顺延至 M3，`list_rules.sources` 暂如实标记 `not_instrumented`。
 > v1.4 修订：M3 已落地——TBD-6 决议新增 `contract_versions.rule_snapshot` JSON 列（`meta/migrations/v447`）；发布门禁写规则快照并返回 `required_clause_codes`；规则中心只读 adapter 注册 `contract_clause`（列表/详情，explain/simulate 复用 trace 场景与 `rule_simulate_service`）。
+> v1.5 修订：登记 RF 异常处置规则族 `task_exception`（载体为 `EXCEPTION_MATRIX` 代码常量，仅登记不改代码、不入注册表/不求值；无命中 block）；对应 RF 规格 §1.8 与执行方案 T24。
 > 关联：[规则模型 Spec](./spec-rule-model-2026-11-10.md)（M1–M8）、[规则场景注册表](../../meta/core/rule_scenarios.py)、[规则族治理研究](./research-process-entry-rules-2026-11-22.md#L201-L210)
 > 触发：近一周（2026-11-25 ~ 12-03）新增返利 P2、战略合同 P2 条款触发、CPQ 参考规范、电子签署、财务 Phase0 后，需要回答「哪些域进规则模型、哪些只做规则载体、哪些不做」。
 
@@ -296,6 +297,7 @@
 | **rebate**（只读） | 返利协议/政策 | org/customer/item_group/period | 域内自定 | 不返利 | 域内计算 | 是 | 只读 | 本期接入 |
 | **cpq_rules**（只读） | 商品配置 | item/属性/价目表 | 域内自定 | 不配置 | 域内计算 | 是 | 否 | 仅映射 |
 | **finance_determination** | 科目/税配置 | org/doc_type/item | best | block/warn | 域内确定 | 是 | 否 | P4 评估 |
+| **task_exception**（RF，未入注册表） | `work_execution_service.EXCEPTION_MATRIX`（代码常量） | 无（全局） | 精确 `exception_type` | block | 允许的处置集合 | 否 | 否 | 仅登记（T24）；配置化后再补快照/trace |
 
 #### 9.3.2 数据模型：`contract_clause_rules`（本期唯一新表）
 
