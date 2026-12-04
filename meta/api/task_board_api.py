@@ -140,10 +140,14 @@ def _build_where(task_kind, status, work_area_id, wave_id, group_id, item_id,
     params: List[Any] = []
     if task_kind:
         where.append("t.task_kind = ?"); params.append(task_kind)
-    if task_kinds:
-        placeholders = ','.join('?' * len(task_kinds))
-        where.append(f"t.task_kind IN ({placeholders})")
-        params.extend(task_kinds)
+    if task_kinds is not None:
+        if not task_kinds:
+            # 显式空集（如 mobile=1 但无准入 kind）→ 直接无结果
+            where.append('1 = 0')
+        else:
+            placeholders = ','.join('?' * len(task_kinds))
+            where.append(f"t.task_kind IN ({placeholders})")
+            params.extend(task_kinds)
     if status:
         where.append("t.status = ?"); params.append(status)
     if work_area_id:
@@ -295,17 +299,37 @@ def _fill_item_facts(items, facts, ds):
     return items
 
 
+def _mobile_admitted_kinds(ds) -> set:
+    """手持终端准入 kind（唯一事实 = task_kind_profiles.mobile_enabled）。
+
+    缺表 / 查询失败一律返回空集（fail-closed），不退回前端白名单。
+    """
+    try:
+        rows = ds.query(
+            'SELECT kind FROM task_kind_profiles '
+            'WHERE tenant_id = 1 AND is_mobile_enabled = 1 AND is_enabled = 1')
+    except Exception as e:  # noqa: BLE001 - 老库缺列/缺表时 fail-closed
+        logger.warning('[task-board] 手持准入配置读取失败: %s', e)
+        return set()
+    return {r['kind'] for r in rows if r['kind']}
+
+
 def task_board_list(*, user, data_source=None, task_kind=None, status=None,
                     work_area_id=None, wave_id=None, group_id=None, item_id=None,
                     scope=None, sort='priority', page=1, page_size=50,
-                    task_kinds=None):
+                    task_kinds=None, mobile=False):
     """作业层任务看板（只读聚合 + 行级可见性）。Returns: (payload, http_status)
 
     data_source: 测试注入内存库；缺省走平台库（每请求）。
     scope: pool(待领取) / mine(我的) / exceptions(待主管处理) / None(全量)
     task_kinds: 任务类型白名单（与 task_kind 同时存在时取交集）
+    mobile: True 时只保留 profile.mobile_enabled=1 的 kind，与 task_kinds 取交集
     """
     ds = data_source or _platform_ds()
+    if mobile:
+        admitted = _mobile_admitted_kinds(ds)
+        task_kinds = (admitted if task_kinds is None
+                      else admitted & set(task_kinds))
     where, params = _build_where(
         task_kind, status, work_area_id, wave_id, group_id, item_id, task_kinds)
     try:
@@ -351,6 +375,7 @@ def task_board_list(*, user, data_source=None, task_kind=None, status=None,
 
 
 @task_board_bp.route('/api/v1/task-board', methods=['GET'])
+@task_board_bp.route('/api/v1/tasks/board', methods=['GET'])
 @login_required
 def task_board_route():
     spec = parse_query_spec(request.args, default_page_size=50)
@@ -364,6 +389,7 @@ def task_board_route():
         user=get_current_user(),
         task_kind=args.get('task_kind') or None,
         task_kinds=task_kinds,
+        mobile=args.get('mobile') in ('1', 'true', 'yes'),
         status=args.get('status') or None,
         work_area_id=args.get('work_area_id') or None,
         wave_id=args.get('wave_id') or None,

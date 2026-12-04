@@ -20,7 +20,8 @@ from meta.tests.inventory_test_doubles import MemDS
 from meta.tests.shared.schema_subset import create_tables
 from meta.tests.shared.work_execution_fixtures import (
     TASK_ID, add_item_barcode, add_plain_task, build_work_execution_db,
-    enable_serial_tracking, set_task_assignee, set_task_stock_status,
+    enable_serial_tracking, force_task_kind, set_profile_mobile,
+    set_task_assignee, set_task_stock_status,
 )
 
 pytestmark = pytest.mark.unit
@@ -122,6 +123,34 @@ class TestWorkDetail:
         assert types == sorted(types)
         assert 'damage' in types and 'hu_mismatch' in types
         assert 'short_pick' in types   # 允许 manual_review 即出现在白名单
+
+
+# ----------------------------------------------------------------------
+# 执行配置（P0-1：profile 驱动终端准入）
+# ----------------------------------------------------------------------
+class TestExecutionProfile:
+    def test_读取profile三个字段(self):
+        conn, ds = _setup()
+        set_profile_mobile(conn, 'wms_pick', True, profile='wms_default',
+                           offline=True)
+        payload, code = work_detail(TASK_ID, user=ADMIN, data_source=ds)
+        assert code == 200
+        assert payload['data']['execution'] == {
+            'mobile_enabled': True,
+            'mobile_profile': 'wms_default',
+            'offline_allowed': True,
+        }
+
+    def test_profile缺失时安全默认(self):
+        conn, ds = _setup()
+        force_task_kind(conn, 'wms_putaway')   # 合法枚举，但夹具无该 profile 行
+        payload, code = work_detail(TASK_ID, user=ADMIN, data_source=ds)
+        assert code == 200
+        assert payload['data']['execution'] == {
+            'mobile_enabled': False,
+            'mobile_profile': 'none',
+            'offline_allowed': False,
+        }
 
 
 # ----------------------------------------------------------------------

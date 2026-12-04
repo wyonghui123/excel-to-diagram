@@ -80,6 +80,37 @@ def _blank(value: Any) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
 
+#: 执行配置安全默认（profile 缺失 / kind 为空时 fail-closed）
+_EXECUTION_DEFAULT = {
+    'mobile_enabled': False,
+    'mobile_profile': 'none',
+    'offline_allowed': False,
+}
+
+
+def execution_profile(ds, kind: Any) -> Dict[str, Any]:
+    """按 task_kind 读终端执行配置；缺表 / 缺行 / 查询异常一律安全默认。"""
+    if _blank(kind):
+        return dict(_EXECUTION_DEFAULT)
+    try:
+        rows = ds.query(
+            'SELECT is_mobile_enabled, mobile_profile, is_offline_allowed '
+            'FROM task_kind_profiles WHERE tenant_id = 1 AND kind = ? '
+            'LIMIT 1', [kind])
+    except Exception as e:  # noqa: BLE001 - 老库缺列不阻断执行页
+        logger.warning('[wms-mobile] 执行配置读取失败，按安全默认: %s', e)
+        return dict(_EXECUTION_DEFAULT)
+    if not rows:
+        return dict(_EXECUTION_DEFAULT)
+    row = rows[0]
+    profile = row['mobile_profile']
+    return {
+        'mobile_enabled': bool(row['is_mobile_enabled']),
+        'mobile_profile': profile if not _blank(profile) else 'none',
+        'offline_allowed': bool(row['is_offline_allowed']),
+    }
+
+
 def allowed_exception_types() -> List[str]:
     """可走 manual_review 的异常类型（唯一源 = EXCEPTION_MATRIX）。"""
     return sorted(t for t, resolutions in EXCEPTION_MATRIX.items()
@@ -206,6 +237,7 @@ def work_detail(task_id: Any, *, user, data_source=None):
         'data': {
             'task': task_view,
             'work': work,
+            'execution': execution_profile(ds, task.get('task_kind')),
             'scan_targets': _scan_targets(row, work['item']['serial_tracked']),
             'exceptions': {'open': _open_exceptions(ds, str(task_id)),
                            'allowed_types': allowed_exception_types()},

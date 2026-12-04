@@ -242,6 +242,57 @@ fields:
       fieldGroup: 行为
       fieldGroupPosition: 60
 
+  - id: is_mobile_enabled
+    name: 允许手持执行
+    type: boolean
+    db_column: is_mobile_enabled
+    required: true
+    default: false
+    description: 是否允许在手持终端执行；列表 mobile=1 只返回 true
+    semantics:
+      meaning: 终端准入唯一事实
+      filterable: true
+      filter_type: boolean
+      filter_label: 手持执行
+      filter_scope: local
+    ui:
+      widget: switch
+      fieldGroup: 行为
+      fieldGroupPosition: 70
+
+  - id: mobile_profile
+    name: 移动步骤模板
+    type: string
+    db_column: mobile_profile
+    required: true
+    default: none
+    max_length: 40
+    description: 步骤模板键：none / wms_default / count_default / asset_default / service_default
+    semantics:
+      meaning: 前端 step provider 选择依据
+    ui:
+      widget: input
+      fieldGroup: 行为
+      fieldGroupPosition: 80
+
+  - id: is_offline_allowed
+    name: 允许离线
+    type: boolean
+    db_column: is_offline_allowed
+    required: true
+    default: false
+    description: 允许离线确认（仍复用 client_token 幂等）
+    semantics:
+      meaning: 离线许可
+      filterable: true
+      filter_type: boolean
+      filter_label: 允许离线
+      filter_scope: local
+    ui:
+      widget: switch
+      fieldGroup: 行为
+      fieldGroupPosition: 90
+
   - id: phase
     name: 分期
     type: string

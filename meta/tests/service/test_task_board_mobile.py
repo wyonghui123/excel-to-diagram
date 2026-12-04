@@ -19,7 +19,8 @@ from meta.tests.inventory_test_doubles import MemDS
 from meta.tests.shared.schema_subset import create_tables
 from meta.tests.shared.work_execution_fixtures import (
     TASK_ID, add_manual_review_exception, build_work_execution_db,
-    set_task_assignee, set_task_kind, set_task_policy,
+    drop_task_kind_profiles, set_profile_mobile, set_task_assignee,
+    set_task_kind, set_task_policy,
 )
 
 pytestmark = pytest.mark.unit
@@ -135,6 +136,56 @@ class TestTaskKindsWhitelist:
         set_task_kind(conn, 'wms_replenish', TASK_ID)
         assert _items(task_board_list(
             user=USER, data_source=ds, task_kinds=['wms_pick'])[0]) == []
+
+
+class TestMobileProfileFilter:
+    """P0-1：mobile=1 由 task_kind_profiles.mobile_enabled 唯一决定。"""
+
+    def test_只返回准入kind(self):
+        conn, ds = _setup()
+        set_task_assignee(conn, TASK_ID, 'tester')
+        set_profile_mobile(conn, 'wms_pick', True)
+        hit = _items(task_board_list(
+            user=USER, data_source=ds, mobile=True)[0])
+        assert [i['task_id'] for i in hit] == [TASK_ID]
+
+        set_profile_mobile(conn, 'wms_pick', False, profile='none', offline=False)
+        miss = _items(task_board_list(
+            user=USER, data_source=ds, mobile=True)[0])
+        assert miss == []
+
+    def test_与旧白名单取交集(self):
+        conn, ds = _setup()
+        set_task_assignee(conn, TASK_ID, 'tester')
+        set_profile_mobile(conn, 'wms_pick', True)
+        hit = _items(task_board_list(
+            user=USER, data_source=ds, mobile=True,
+            task_kinds=['wms_pick', 'wms_move'])[0])
+        assert len(hit) == 1
+        miss = _items(task_board_list(
+            user=USER, data_source=ds, mobile=True,
+            task_kinds=['wms_move'])[0])
+        assert miss == []
+
+    def test_与task_kind同时存在为AND(self):
+        conn, ds = _setup()
+        set_task_assignee(conn, TASK_ID, 'tester')
+        set_profile_mobile(conn, 'wms_pick', True)
+        hit = _items(task_board_list(
+            user=USER, data_source=ds, mobile=True,
+            task_kind='wms_pick')[0])
+        assert len(hit) == 1
+        miss = _items(task_board_list(
+            user=USER, data_source=ds, mobile=True,
+            task_kind='wms_move')[0])
+        assert miss == []
+
+    def test_profile表缺失时fail_closed(self):
+        conn, ds = _setup()
+        set_task_assignee(conn, TASK_ID, 'tester')
+        drop_task_kind_profiles(conn)
+        assert _items(task_board_list(
+            user=USER, data_source=ds, mobile=True)[0]) == []
 
 
 class TestSortAndFields:

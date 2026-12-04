@@ -1254,6 +1254,30 @@ def set_task_kind(conn, kind, task_id=PUTAWAY_TASK_ID):
     conn.commit()
 
 
+def force_task_kind(conn, kind, task_id=TASK_ID):
+    """只改任务 kind，不补 profile 行（用于验证 profile 缺失的安全默认）。"""
+    conn.execute('UPDATE tasks SET task_kind = ? WHERE id = ?',
+                 [kind, task_id])
+    conn.commit()
+
+
+def set_profile_mobile(conn, kind, enabled, profile='wms_default',
+                       offline=True):
+    """更新作业类型的移动端配置（P0-1 字段）。"""
+    conn.execute(
+        'UPDATE task_kind_profiles SET is_mobile_enabled = ?, '
+        'mobile_profile = ?, is_offline_allowed = ? '
+        'WHERE tenant_id = 1 AND kind = ?',
+        [1 if enabled else 0, profile, 1 if offline else 0, kind])
+    conn.commit()
+
+
+def drop_task_kind_profiles(conn):
+    """模拟老库缺表，验证 mobile=1 fail-closed。"""
+    conn.execute('DROP TABLE task_kind_profiles')
+    conn.commit()
+
+
 def set_rule_parameter(conn, code, value, def_id=None):
     """按 asset_rule_params 注册信息插入参数定义 + 全局取值。"""
     from meta.core.asset_rule_params import PARAMETERS
