@@ -12,7 +12,7 @@ let tooltipInstance = null
 // [v40.3 修复] 之前的 `import EnumServiceModule from '@/services/enumService.js'` 在 Vite 下被当作 CJS
 //   interop 处理, EnumServiceModule 直接是 EnumService 对象本身 (没有 default/named 包装)
 //   修复: 改用 namespace import, 然后用 mod.default || mod (Vite 会把 default export 作为 'default' key)
-import * as EnumServiceNS from '@/services/enumService.js'
+import { enumCache, loadEnumOptions } from '@/utils/enumCache.js'
 import { useDiagnostics } from '../core/useDiagnostics.js'
 import { isFeatureEnabled } from '@/utils/featureFlags.js'
 
@@ -20,12 +20,11 @@ import { isFeatureEnabled } from '@/utils/featureFlags.js'
 //   替换 v40.3 历史诊断 [v40.3 诊断] preloadEnums ... 共 7 处 (历史排障残留).
 const _dbgLog = (...args) => { const d = (typeof window !== 'undefined' && window.__archPage && window.__archPage.debug); if (d && d.isDebug) d.debugLog(...args) }
 const _dbgTrace = (...args) => { const d = (typeof window !== 'undefined' && window.__archPage && window.__archPage.debug); if (d && d.isDebug && typeof d.debugTrace === 'function') d.debugTrace(...args) }
+// [平台化 2026-12-04] 图表能力包不得 import services 层。
+//   枚举缓存改由 utils/enumCache 共享（enumService 写入同一 Map），
+//   按需加载器由应用入口 main.js 注册；下方 L2 读取与 preloadEnums 逻辑保持不变。
 const _enumServiceRef = {
-  // [FIX 2026-09-26] 不能对 module namespace 取 _cache 属性: rollup 静态解析报
-  //   "_cache is not exported by enumService.js" 且构建直接失败。_cache 是
-  //   EnumService 对象上的运行时属性, 经 svc._cache 访问即可 (见下方 L2 逻辑)。
-  //   ESM 下 default 导出始终存在, 旧 CJS-interop 兜底分支保留为 namespace 本身。
-  current: EnumServiceNS?.default || EnumServiceNS
+  current: { _cache: enumCache, loadOptions: loadEnumOptions }
 }
 
 // [v40.2 修复] _enumMapCache 缺失声明 → 第一次 hover 触发 ReferenceError

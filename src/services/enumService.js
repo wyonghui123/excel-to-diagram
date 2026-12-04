@@ -14,6 +14,7 @@
  */
 
 import { apiV1 } from '@/utils/httpClient'
+import { enumCache } from '@/utils/enumCache'
 
 // [DBG 2026-09-04] 产线 console 噪音治理: window 探测 useDebugMode 注册的 __archPage.debug,
 //   仅 ?mode=debug 时输出. 产线静默, 排查者调 __archPage.debug.getLogs() 即可取全量.
@@ -44,8 +45,8 @@ const _dbgTrace = (...args) => { const d = (typeof window !== 'undefined' && win
  */
 const EnumService = {
 
-  // 缓存存储（L1 内存缓存）
-  _cache: new Map(),
+  // 缓存存储（L1 内存缓存）—— 与图表能力包共享同一实例（FE-L0 utils/enumCache）
+  _cache: enumCache,
 
   /**
    * 缓存超时时间（毫秒），默认 5 分钟

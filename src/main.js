@@ -7,6 +7,8 @@ import { useAuthStore } from './stores/authStore'
 // [P1-A 2026-07-25] 启动时预加载审计日志 action 元数据 (单一事实源: 后端 enum_values)
 import { useAuditMetaStore } from './stores/auditMetaStore'
 import { objectTypeService } from './services/objectTypeService'
+import EnumService from './services/enumService'
+import { registerEnumLoader } from './utils/enumCache'
 import { logger } from './utils/logger'
 
 // [FR-004] 移除 Element Plus 全量注册,改用 unplugin-vue-components 按需导入
@@ -27,6 +29,10 @@ import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import './styles/index.scss'
 
 import App from './App.vue'
+
+// [平台化 2026-12-04] 注册枚举加载器：图表能力包（src/platform/diagram）只读
+// utils/enumCache，不直接依赖 services 层；此处保证任意路由下枚举可按需加载。
+registerEnumLoader((typeId, options) => EnumService.loadOptions(typeId, options))
 
 const app = createApp(App)
 const pinia = createPinia()

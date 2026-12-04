@@ -95,12 +95,12 @@ import { reactive, computed, watch, onMounted, onBeforeUnmount, ref, nextTick } 
 import { ElMessage } from 'element-plus'
 import { Loading, WarningFilled, DataLine } from '@element-plus/icons-vue'
 import { useDiagramConfigStore } from '@/stores/diagramConfigStore'
-import { useDiagnostics } from '@/composables/useMermaid/core/useDiagnostics.js'
+// [平台化 2026-12-04] 图表能力统一经 @/platform/diagram 门面消费
+import { MermaidComponent, useDiagnostics } from '@/platform/diagram'
 import { createDefaultChartConfig } from './chartConfigDefaults.js'
 import { useDiagramData } from '@/views/AADiagramApp/composables/useDiagramData'
 // [FIX 2026-07-27] 用老图表组件替换自研 MermaidCanvas
 // [重构 2026-07-28] ChartMiniToolbar 不再在本组件内部使用，移到 GlobalToolbar slot
-import MermaidComponent from '@/components/MermaidComponent.vue'
 // [FIX 2026-07-28] 布局抽屉已上移到 ArchDataChartSwitcher，本组件不再引入 LayoutControlPanel。
 // [FIX 2026-07-29 v4] 复用 services 中的自动分组工具（与 LayoutControlPanel 共享）
 import { buildBusinessObjectGroups } from '@/services/autoGrouping/businessObjectAutoGrouper.js'

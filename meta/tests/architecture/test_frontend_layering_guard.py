@@ -5,7 +5,12 @@
   1. `src/views/**` 不得新增 axios / fetch 直连，HTTP 调用应落在 services 层；
   2. `src/components/**` 不得新增对 `views/` 的 import，组件只依赖 components /
      composables / services，反向依赖视图视为分层违规；
-  3. `src/utils/**`（FE-L0 纯工具）不得 import `views/` 或 `components/`。
+  3. `src/utils/**`（FE-L0 纯工具）不得 import `views/` 或 `components/`；
+  4. `src/platform/**`（FE-L0 平台能力包）不得 import `views/`、`stores/`、
+     `services/`、`router/` 与 `components/business/`；
+  5. 业务侧（views / components / services / stores）不得深层 import
+     `composables/useMermaid/**` 或 `components/MermaidComponent.vue`，
+     必须经 `@/platform/diagram`（含 `syntax.js` / `annotation.js` 纯 JS 子入口）消费。
 
 存量冻结为下列文件集合，只减不增；新增违规即红（TBD-7）。
 
@@ -20,9 +25,17 @@ import pytest
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+SRC_DIR = REPO_ROOT / 'src'
 VIEWS_DIR = REPO_ROOT / 'src' / 'views'
 COMPONENTS_DIR = REPO_ROOT / 'src' / 'components'
 UTILS_DIR = REPO_ROOT / 'src' / 'utils'
+PLATFORM_DIR = REPO_ROOT / 'src' / 'platform'
+BUSINESS_DIRS = (
+    SRC_DIR / 'views',
+    SRC_DIR / 'components',
+    SRC_DIR / 'services',
+    SRC_DIR / 'stores',
+)
 
 SOURCE_SUFFIXES = frozenset({'.vue', '.js', '.ts'})
 TEST_MARKERS = ('__tests__', '.spec.', '.test.')
@@ -46,6 +59,17 @@ FROZEN_COMPONENT_VIEW_FILES = frozenset({
 #: 生产 utils 反向依赖 views/components 的存量（当前为 0）。
 FROZEN_UTILS_UPWARD_FILES = frozenset()
 
+#: 生产 platform 向上依赖 views/stores/services/router/business 的存量（当前为 0）。
+FROZEN_PLATFORM_UPWARD_FILES = frozenset()
+
+#: 业务侧深层引用图表包内部的存量（只减不增）。
+#: - components/MermaidComponent.vue：P0 过渡期图表组件的物理位置，P2 迁入 platform/diagram 后删除；
+#: - components/AADiagramApp.vue：已标注 @deprecated 且无生产引用，下轮清理时整体删除。
+FROZEN_DIAGRAM_INTERNAL_FILES = frozenset({
+    'src/components/MermaidComponent.vue',
+    'src/components/AADiagramApp.vue',
+})
+
 VIEW_HTTP_RE = re.compile(
     r"from\s+['\"]axios['\"]|require\(\s*['\"]axios['\"]\s*\)|\bfetch\s*\(",
 )
@@ -54,6 +78,14 @@ COMPONENT_VIEW_IMPORT_RE = re.compile(
 )
 UTILS_UPWARD_IMPORT_RE = re.compile(
     r"(?:from|import\()\s*['\"][^'\"]*(?:views|components)/",
+)
+PLATFORM_UPWARD_IMPORT_RE = re.compile(
+    r"(?:from|import\()\s*['\"][^'\"]*(?:views|stores|services|router)/"
+    r"|(?:from|import\()\s*['\"][^'\"]*components/business/",
+)
+DIAGRAM_INTERNAL_IMPORT_RE = re.compile(
+    r"(?:from|import\()\s*['\"][^'\"]*composables/useMermaid/"
+    r"|(?:from|import\()\s*['\"][^'\"]*MermaidComponent\.vue['\"]",
 )
 
 
@@ -100,6 +132,20 @@ def test_utils_no_upward_imports():
     assert not added, 'utils 新增对 views/components 的反向依赖：%s' % added
 
 
+def test_platform_no_upward_imports():
+    actual = _scan(PLATFORM_DIR, PLATFORM_UPWARD_IMPORT_RE)
+    added = sorted(actual - FROZEN_PLATFORM_UPWARD_FILES)
+    assert not added, 'platform 新增向上依赖（views/stores/services/router/business）：%s' % added
+
+
+def test_business_no_deep_diagram_imports():
+    actual = set()
+    for root in BUSINESS_DIRS:
+        actual |= _scan(root, DIAGRAM_INTERNAL_IMPORT_RE)
+    added = sorted(actual - FROZEN_DIAGRAM_INTERNAL_FILES)
+    assert not added, '业务侧深层引用图表包内部（应经 @/platform/diagram）：%s' % added
+
+
 def test_guard_detects_violation(tmp_path):
     view = tmp_path / 'views' / 'BadView.vue'
     view.parent.mkdir()
@@ -121,3 +167,16 @@ def test_guard_detects_violation(tmp_path):
     util.write_text("import X from '@/views/Foo.vue'\n", encoding='utf-8')
     assert _scan(tmp_path / 'utils', UTILS_UPWARD_IMPORT_RE,
                  base=tmp_path) == {'utils/badUtils.js'}
+
+    platform = tmp_path / 'platform' / 'badPlatform.js'
+    platform.parent.mkdir()
+    platform.write_text("import svc from '@/services/enumService'\n", encoding='utf-8')
+    assert _scan(tmp_path / 'platform', PLATFORM_UPWARD_IMPORT_RE,
+                 base=tmp_path) == {'platform/badPlatform.js'}
+
+    deep_view = tmp_path / 'views' / 'DeepDiagramView.vue'
+    deep_view.write_text(
+        "<script setup>\nimport { useTooltip } from '@/composables/useMermaid/tooltip/useTooltip.js'\n</script>\n",
+        encoding='utf-8')
+    assert _scan(tmp_path / 'views', DIAGRAM_INTERNAL_IMPORT_RE,
+                 base=tmp_path) == {'views/DeepDiagramView.vue'}

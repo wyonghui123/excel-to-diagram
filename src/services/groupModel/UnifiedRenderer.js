@@ -1,5 +1,6 @@
 import { isTerminalGroup } from './types.js'
-import { getArrowSyntax, sanitizeLabel } from '@/composables/useMermaid/syntax/_shared/arrowHelper.js'
+// [平台化 2026-12-04] 图表语法工具统一经平台门面消费（纯 JS 子入口，不引入 Vue/渲染库）
+import { getArrowSyntax, sanitizeLabel } from '@/platform/diagram/syntax.js'
 
 // [DBG 2026-09-04] services 层 pure class 不能接 Vue composable; 探测 window.__archPage.debug
 //   仅在 ?mode=debug 时打 console; 生产静默. 之前 12 处裸 console.log 在产线刷屏 (715+ 条/渲染 +

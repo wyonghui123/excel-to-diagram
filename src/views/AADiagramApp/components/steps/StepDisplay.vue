@@ -76,7 +76,8 @@ const _dbgTrace = (...args) => { const d = (typeof window !== 'undefined' && win
 
 import { AppButton } from '../../../../components/common'
 import { AppIcon } from '../../../../components/common/AppIcon'
-import MermaidComponent from '../../../../components/MermaidComponent.vue'
+// [平台化 2026-12-04] 图表渲染组件统一经 @/platform/diagram 门面消费
+import { MermaidComponent } from '@/platform/diagram'
 import FeishuBotPanel from '../../../../components/FeishuBotPanel.vue'
 import FeishuDataImport from '../../../../components/FeishuDataImport.vue'
 
