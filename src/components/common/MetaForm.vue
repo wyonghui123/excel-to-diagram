@@ -142,6 +142,7 @@ import { reactive, computed, watch, inject } from 'vue'
 import AppSelect from './AppSelect/AppSelect.vue'
 import ValueHelpField from './ValueHelpField.vue'
 import BoSelectorDualMode from './ValueHelp/BoSelectorDualMode.vue'
+import { resolveValueHelpSelector, VALUE_HELP_SELECTOR } from '@/constants/valueHelpRegistry'
 
 const props = defineProps({
   fields: {
@@ -183,14 +184,18 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue', 'change', 'cross-domain-toggled', 'code-error'])
 
-// [V1.2.0 2026-06-15] 元数据驱动: dual_mode 识别
 // 父组件可通过 provide('productId', ...) 注入 productId; 缺省时回退到 props.productId
 const providedProductId = inject('productId', null)
 
+// [T5 2026-12-04] 值帮助 selector 由 valueHelpRegistry 单一真源决定，页面不再自选。
+// dual_mode 仅作为「需要特殊 selector」的显式声明，用于未登记 target_bo 的开发期报错。
 function isDualMode(field) {
-  // 检查多种 value_help 配置位置
   const vh = field.valueHelp || field.valueHelpConfig || field.value_help
-  return vh && vh.dual_mode === true
+  if (!vh) return false
+  const selector = resolveValueHelpSelector(vh.source?.target_bo, {
+    requireRegistered: vh.dual_mode === true
+  })
+  return selector === VALUE_HELP_SELECTOR.BO_DUAL
 }
 
 function getProductIdForField(field) {

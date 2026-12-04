@@ -2,9 +2,9 @@
  * MetaForm.dual_mode.spec.js - 元数据驱动的 dual_mode 行为测试
  *
  * 测试核心功能:
- * 1. dual_mode: true → 渲染 BoSelectorDualMode
- * 2. dual_mode: false 或缺省 → 渲染 ValueHelpField (原行为)
- * 3. cross-domain-toggled 事件正确转发
+ * 1. target_bo 经 valueHelpRegistry 解析为 bo_dual → 渲染 BoSelectorDualMode
+ * 2. 其他 target_bo → 渲染 ValueHelpField
+ * 3. cross-domain-toggled / code-error 事件正确转发
  *
  * 背景: V1.2.0 跨域关系改造
  * 任何 FK 字段在 YAML 中加 dual_mode: true 即可启用双模式 ValueHelp,
@@ -71,8 +71,8 @@ describe('MetaForm.vue - dual_mode 元数据驱动', () => {
     expect(wrapper.find('.value-help-field-stub').exists()).toBe(false)
   })
 
-  // ===== Test 2: 缺省/dual_mode: false → 渲染 ValueHelpField =====
-  it('renders ValueHelpField when dual_mode is false or missing', () => {
+  // ===== Test 2: 非 bo_dual target_bo → 渲染 ValueHelpField =====
+  it('renders ValueHelpField when target_bo resolves to the default selector', () => {
     const fields = [
       {
         key: 'source_bo_id',
@@ -80,7 +80,7 @@ describe('MetaForm.vue - dual_mode 元数据驱动', () => {
         type: 'value_help',
         required: true,
         valueHelp: {
-          source: { type: 'bo', target_bo: 'business_object' },
+          source: { type: 'bo', target_bo: 'item' },
           presentation: { result_type: 'dropdown' }
           // dual_mode 缺省
         }
@@ -90,6 +90,38 @@ describe('MetaForm.vue - dual_mode 元数据驱动', () => {
 
     expect(wrapper.find('.value-help-field-stub').exists()).toBe(true)
     expect(wrapper.find('.bo-selector-dual-mode-stub').exists()).toBe(false)
+  })
+
+  // ===== Test 2b: 注册表真源——business_object 未声明 dual_mode 也用双模式 =====
+  it('selects BoSelectorDualMode by registry even without dual_mode flag', () => {
+    const fields = [
+      {
+        key: 'source_bo_id',
+        label: '源业务对象',
+        type: 'value_help',
+        valueHelp: {
+          source: { type: 'bo', target_bo: 'business_object' }
+        }
+      }
+    ]
+    const wrapper = createWrapper({ fields })
+
+    expect(wrapper.find('.bo-selector-dual-mode-stub').exists()).toBe(true)
+    expect(wrapper.find('.value-help-field-stub').exists()).toBe(false)
+  })
+
+  // ===== Test 2c: 未登记 target_bo + dual_mode → 开发/测试期报错 =====
+  it('throws when dual_mode requests an unregistered target_bo', () => {
+    const fields = [
+      {
+        key: 'source_bo_id',
+        label: '源业务对象',
+        type: 'value_help',
+        valueHelp: { source: { type: 'bo', target_bo: 'unknown_bo' }, dual_mode: true }
+      }
+    ]
+
+    expect(() => createWrapper({ fields })).toThrow(/未登记的 target_bo/)
   })
 
   // ===== Test 3: ui.dual_mode 路径也支持 (ui.relation 派生 value_help 的场景) =====
@@ -118,7 +150,7 @@ describe('MetaForm.vue - dual_mode 元数据驱动', () => {
         key: 'source_bo_id',
         label: '源业务对象',
         type: 'value_help',
-        valueHelp: { source: {}, dual_mode: true }
+        valueHelp: { source: { type: 'bo', target_bo: 'business_object' }, dual_mode: true }
       }
     ]
     const wrapper = createWrapper({ fields })
@@ -141,7 +173,7 @@ describe('MetaForm.vue - dual_mode 元数据驱动', () => {
         key: 'target_bo_id',
         label: '目标业务对象',
         type: 'value_help',
-        valueHelp: { source: {}, dual_mode: true }
+        valueHelp: { source: { type: 'bo', target_bo: 'business_object' }, dual_mode: true }
       }
     ]
     const wrapper = createWrapper({ fields })

@@ -128,6 +128,7 @@ import { Search } from '@element-plus/icons-vue'
 import { useValueHelp } from '@/composables/useValueHelp'
 import { injectVersionContext } from '@/composables/useVersionContext'
 import SearchHelpDialog from './SearchHelpDialog.vue'
+import { resolveValueHelpSelector, VALUE_HELP_SELECTOR } from '@/constants/valueHelpRegistry'
 
 const props = defineProps({
   modelValue: { type: [String, Number, Array], default: '' },
@@ -162,6 +163,21 @@ const {
 
 const resultType = computed(() => {
   return props.valueHelpConfig?.presentation?.result_type || 'dropdown'
+})
+
+// [T5 2026-12-04] 值帮助 selector 唯一真源在 valueHelpRegistry，ValueHelpField 只消费。
+// target_bo 解析为 bo_dual 时应由 MetaForm 的注册表分支渲染 BoSelectorDualMode；
+// 若仍走到 ValueHelpField，说明调用方绕过了注册表，开发期提示。
+const valueHelpSelector = computed(() =>
+  resolveValueHelpSelector(props.valueHelpConfig?.source?.target_bo)
+)
+
+onMounted(() => {
+  if (import.meta.env?.DEV && valueHelpSelector.value === VALUE_HELP_SELECTOR.BO_DUAL) {
+    console.warn(
+      `[ValueHelpField] target_bo="${props.valueHelpConfig?.source?.target_bo}" 解析为 bo_dual，应经 valueHelpRegistry 选择 selector`
+    )
+  }
 })
 
 // [R21 2026-07-24] tree 模式标识 (用于 tooltip 是否启用)
