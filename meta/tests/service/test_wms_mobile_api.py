@@ -19,7 +19,8 @@ from meta.services.work_execution_service import WorkExecutionService
 from meta.tests.inventory_test_doubles import MemDS
 from meta.tests.shared.schema_subset import create_tables
 from meta.tests.shared.work_execution_fixtures import (
-    TASK_ID, add_item_barcode, add_plain_task, build_work_execution_db,
+    BATCH_ID, COUNT_LINE_ID, COUNT_TASK_ID, TASK_ID, add_count_line, add_item_barcode,
+    add_non_move_task, add_plain_task, build_non_move_db, build_work_execution_db,
     enable_serial_tracking, force_task_kind, set_profile_mobile,
     set_task_assignee, set_task_stock_status,
 )
@@ -154,6 +155,102 @@ class TestExecutionProfile:
             'mobile_profile': 'none',
             'offline_allowed': False,
         }
+
+
+# ----------------------------------------------------------------------
+# 盘点作业（T16 / P1-2：count_default）
+# ----------------------------------------------------------------------
+def _count_setup(inputs=None, snapshot_qty=10.0, counted_qty=None,
+                 stock_status='unrestricted', batch_id=BATCH_ID):
+    conn = build_non_move_db()
+    add_item_barcode(conn, BARCODE)
+    add_count_line(conn, snapshot_qty=snapshot_qty, counted_qty=counted_qty,
+                   stock_status=stock_status, batch_id=batch_id)
+    add_non_move_task(conn, 'wms_count', COUNT_TASK_ID,
+                      doc_ref_type='inventory_count_line',
+                      doc_ref_id=COUNT_LINE_ID, inputs=inputs)
+    set_task_assignee(conn, COUNT_TASK_ID, 'tester')
+    set_profile_mobile(conn, 'wms_count', True, 'count_default', True)
+    conn.commit()
+    return conn, MemDS(conn)
+
+
+class TestCountWorkDetail:
+    def test_盲盘投影不暴露账面量(self):
+        _, ds = _count_setup()
+        payload, code = work_detail(COUNT_TASK_ID, user=ADMIN, data_source=ds)
+        assert code == 200
+        work = payload['data']['work']
+        assert work['qty_planned'] is None          # 盲盘
+        assert work['qty_confirmed'] == 0.0
+        assert work['qty_remaining'] is None
+        assert work['result_entry'] == {'qty_field': 'counted_qty', 'blind': True}
+        assert work['from_location']['code'] == 'LOC7'
+        assert work['item']['code'] == 'ITEM900'
+        assert work['count_line_id'] == COUNT_LINE_ID
+
+    def test_scan_targets按盘点行推导(self):
+        _, ds = _count_setup()
+        payload, _ = work_detail(COUNT_TASK_ID, user=ADMIN, data_source=ds)
+        targets = payload['data']['scan_targets']
+        assert targets['location'] == {'role': 'from', 'required': True}
+        assert targets['item'] == {'required': True}
+        assert targets['batch'] == {'required': True}
+
+    def test_非盲盘返回账面量(self):
+        _, ds = _count_setup(inputs={'blind_count': False}, snapshot_qty=8.5)
+        payload, _ = work_detail(COUNT_TASK_ID, user=ADMIN, data_source=ds)
+        work = payload['data']['work']
+        assert work['qty_planned'] == 8.5
+        assert work['result_entry']['blind'] is False
+
+    def test_已盘数量回显(self):
+        _, ds = _count_setup(counted_qty=7.0)
+        payload, _ = work_detail(COUNT_TASK_ID, user=ADMIN, data_source=ds)
+        assert payload['data']['work']['qty_confirmed'] == 7.0
+
+    def test_盘点执行配置放开(self):
+        _, ds = _count_setup()
+        payload, _ = work_detail(COUNT_TASK_ID, user=ADMIN, data_source=ds)
+        assert payload['data']['execution'] == {
+            'mobile_enabled': True,
+            'mobile_profile': 'count_default',
+            'offline_allowed': True,
+        }
+
+
+class TestCountScanEvidence:
+    def _service(self, **kwargs):
+        return WorkExecutionService(_count_setup(**kwargs)[1])
+
+    def test_库位物料批次匹配(self):
+        out = self._service().assert_scan_evidence(COUNT_TASK_ID, {
+            'scan_evidence': {'location_code': 'loc7', 'item_code': BARCODE,
+                              'batch_no': 'B001'}})
+        assert out['location_code'] == 'LOC7'
+        assert out['item_code'] == BARCODE
+        assert out['batch_no'] == 'B001'
+
+    def test_库位不符(self):
+        with pytest.raises(InventoryError) as exc:
+            self._service().assert_scan_evidence(COUNT_TASK_ID, {
+                'scan_evidence': {'location_code': 'LOC9',
+                                  'item_code': BARCODE}})
+        assert exc.value.code == 'TASK_SCAN_LOCATION_MISMATCH'
+
+    def test_物料不符(self):
+        with pytest.raises(InventoryError) as exc:
+            self._service().assert_scan_evidence(COUNT_TASK_ID, {
+                'scan_evidence': {'location_code': 'LOC7',
+                                  'item_code': '690999'}})
+        assert exc.value.code == 'TASK_SCAN_ITEM_MISMATCH'
+
+    def test_冻结库存不阻断盘点(self):
+        out = self._service(stock_status='blocked').assert_scan_evidence(
+            COUNT_TASK_ID, {'scan_evidence': {'location_code': 'LOC7',
+                                              'item_code': BARCODE,
+                                              'batch_no': 'B001'}})
+        assert out['location_code'] == 'LOC7'
 
 
 # ----------------------------------------------------------------------

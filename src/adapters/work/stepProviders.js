@@ -8,9 +8,11 @@
  */
 import { defaultScanSteps } from './defaultScanSteps'
 import { assetScanSteps } from './assetScanSteps'
+import { countScanSteps } from './countScanSteps'
 
 export const STEP_PROVIDERS = {
   wms_default: defaultScanSteps,
+  count_default: countScanSteps,
   asset_default: assetScanSteps
 }
 

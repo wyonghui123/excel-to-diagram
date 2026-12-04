@@ -2635,6 +2635,11 @@ class WorkExecutionService:
         if wt is None:
             wt = self._load_warehouse_task(task_id)
         if wt is None:
+            count_line = self._count_line_facts(task)
+            if count_line is not None:
+                # 盘点无 warehouse_tasks：证据按盘点行事实校验（允许盘冻结/过期货）
+                return self._assert_count_scan_evidence(
+                    task_id, evidence, count_line)
             raise InventoryError('TASK_WT_REQUIRED', '该作业类型必须存在 warehouse_task',
                                  {'task_id': task_id,
                                   'task_kind': task.get('task_kind')})
@@ -2748,6 +2753,68 @@ class WorkExecutionService:
         elif serials:
             result['serial_no_list'] = serials
         return result
+
+    def _count_line_facts(self, task: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """盘点任务对应的盘点行事实；非盘点 doc_ref 或缺失返回 None。"""
+        if str(task.get('doc_ref_type') or '') != 'inventory_count_line':
+            return None
+        line_id = task.get('doc_ref_id')
+        if _blank(line_id) or not self._table_exists('inventory_count_lines'):
+            return None
+        try:
+            rows = self.ds.query(
+                'SELECT id, item_id, location_id, batch_id '
+                'FROM inventory_count_lines WHERE id = ?', [line_id])
+        except Exception:  # noqa: BLE001 - 缺表/缺列按无盘点事实
+            return None
+        return rows[0] if rows else None
+
+    def _assert_count_scan_evidence(
+            self, task_id: Any, evidence: Dict[str, Any],
+            count_line: Dict[str, Any]) -> Dict[str, Any]:
+        """盘点扫码证据：只校验库位/物料/批次（冻结/效期不阻断盘点）。"""
+        location_code = _norm(evidence.get('location_code'))
+        item_code = _norm(evidence.get('item_code'))
+        batch_no = _norm(evidence.get('batch_no'))
+        if not location_code or not item_code:
+            raise InventoryError(
+                'TASK_SCAN_EVIDENCE_INCOMPLETE', '扫码证据缺少库位码或物料码',
+                {'task_id': task_id, 'has_location': bool(location_code),
+                 'has_item': bool(item_code)})
+
+        expected_location = self._scalar(
+            'locations', 'code', count_line.get('location_id'))
+        if _blank(expected_location) or _norm(expected_location) != location_code:
+            raise InventoryError(
+                'TASK_SCAN_LOCATION_MISMATCH', '库位不符',
+                {'task_id': task_id, 'expected': expected_location,
+                 'scanned': evidence.get('location_code')})
+
+        item_id = count_line.get('item_id')
+        expected_barcode = self._scalar('items', 'barcode', item_id)
+        expected_item_code = self._scalar('items', 'code', item_id)
+        if item_code not in {_norm(expected_barcode), _norm(expected_item_code)}:
+            raise InventoryError(
+                'TASK_SCAN_ITEM_MISMATCH', '物料不符',
+                {'task_id': task_id,
+                 'expected': expected_item_code or expected_barcode,
+                 'scanned': evidence.get('item_code')})
+
+        batch_id = count_line.get('batch_id')
+        expected_batch = self._scalar('batches', 'batch_no', batch_id)
+        if not _blank(batch_id):
+            if not batch_no:
+                raise InventoryError(
+                    'TASK_SCAN_EVIDENCE_INCOMPLETE', '该盘点行要求扫码批次',
+                    {'task_id': task_id, 'expected': expected_batch})
+            if _norm(expected_batch) != batch_no:
+                raise InventoryError(
+                    'TASK_SCAN_BATCH_MISMATCH', '批次不符',
+                    {'task_id': task_id, 'expected': expected_batch,
+                     'scanned': evidence.get('batch_no')})
+
+        return {'location_code': location_code, 'item_code': item_code,
+                'batch_no': batch_no or None, 'hu_no': None}
 
     @staticmethod
     def _scan_serials(evidence: Dict[str, Any]) -> List[Any]:

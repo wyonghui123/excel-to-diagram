@@ -27,8 +27,12 @@ from meta.tests.shared.work_execution_d_fixtures import (
     add_asset_task, add_production_task, build_d_series_db, equipment_state,
     new_ds, txn_rows)
 from meta.tests.shared.work_execution_fixtures import (
-    TASK_ID, build_work_execution_db, enable_serial_tracking,
-    serial_txn_count)
+    COUNT_LINE_ID, COUNT_TASK_ID, TASK_ID, add_count_line, add_item_barcode,
+    add_non_move_task, build_non_move_db, build_work_execution_db,
+    count_line_state, enable_serial_tracking, set_profile_mobile,
+    set_task_assignee, serial_txn_count)
+
+COUNT_BARCODE = '690000000001'
 
 PERM_CONFIRM = 'warehouse_task:confirm'
 PERM_REVERSE = 'measurement_record:reverse'
@@ -325,6 +329,53 @@ def test_asset_3_unknown_mobile_profile_fail_closed(api):
     assert resp.status_code == 409, body
     assert body['code'] == 'MOBILE_PROFILE_INVALID'
     assert equipment_state(conn)['location_id'] == LOCATION_ID
+
+
+# ----------------------------------------------------------------------
+# P1-2：盘点作业（wms_count / count_default）经统一确认入口
+# ----------------------------------------------------------------------
+def _count_conn():
+    conn = build_non_move_db()
+    add_item_barcode(conn, COUNT_BARCODE)
+    add_count_line(conn, snapshot_qty=10.0)
+    add_non_move_task(conn, 'wms_count', COUNT_TASK_ID,
+                      doc_ref_type='inventory_count_line',
+                      doc_ref_id=COUNT_LINE_ID)
+    set_task_assignee(conn, COUNT_TASK_ID, 'tester')
+    set_profile_mobile(conn, 'wms_count', True, 'count_default', True)
+    conn.commit()
+    return conn
+
+
+def test_count_1_confirm_with_scan_evidence(api):
+    """盘点确认：扫码证据校验通过 → 落结果行，盘盈入账。"""
+    conn = _count_conn()
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=COUNT_TASK_ID, payload={
+        'client_token': 'count-1',
+        'lines': [{'seq': 1, 'qty': 12}],
+        'scan_evidence': {'location_code': 'LOC7', 'item_code': COUNT_BARCODE,
+                          'batch_no': 'B001'}})
+    body = resp.get_json()
+    assert resp.status_code == 200, body
+    assert body['data']['task_status'] == 'done'
+    assert count_line_state(conn)['counted_qty'] == 12.0
+    assert _txn_count(conn) == 1
+
+
+def test_count_2_wrong_location_rejected_without_posting(api):
+    """盘点扫码库位不符 → 409，且不落结果行、不入账。"""
+    conn = _count_conn()
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=COUNT_TASK_ID, payload={
+        'client_token': 'count-2',
+        'lines': [{'seq': 1, 'qty': 12}],
+        'scan_evidence': {'location_code': 'LOC9', 'item_code': COUNT_BARCODE}})
+    body = resp.get_json()
+    assert resp.status_code == 409, body
+    assert body['code'] == 'TASK_SCAN_LOCATION_MISMATCH'
+    assert count_line_state(conn)['counted_qty'] is None
+    assert _txn_count(conn) == 0
 
 
 def test_asset_4_blank_kind_without_asset_row_is_not_work_task(api):

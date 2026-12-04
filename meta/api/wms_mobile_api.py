@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any, Dict, List, Optional
 
@@ -65,6 +66,20 @@ LEFT JOIN equipment e ON e.id = at.equipment_id
 LEFT JOIN locations fl ON fl.id = COALESCE(at.from_location_id, e.location_id)
 LEFT JOIN locations tl ON tl.id = at.to_location_id
 WHERE at.task_id = ?
+LIMIT 1
+"""
+
+#: 盘点作业投影：无 warehouse_tasks 行，物理事实来自 inventory_count_lines
+_COUNT_WORK_SQL = """
+SELECT cl.id AS count_line_id, cl.count_id, cl.item_id, cl.location_id,
+       cl.batch_id, cl.uom_id, cl.stock_status, cl.snapshot_qty, cl.counted_qty,
+       l.code AS location_code, i.code AS item_code, i.name AS item_name,
+       b.batch_no
+FROM inventory_count_lines cl
+LEFT JOIN locations l ON l.id = cl.location_id
+LEFT JOIN items i ON i.id = cl.item_id
+LEFT JOIN batches b ON b.id = cl.batch_id
+WHERE cl.id = ?
 LIMIT 1
 """
 
@@ -218,6 +233,76 @@ def _load_asset_work(ds, task_id: Any):
     return work, scan_targets
 
 
+def _blind_count(task: Dict[str, Any]) -> bool:
+    """盘点是否盲盘：`tasks.inputs.blind_count`，缺省按盲盘（不暴露账面量）。"""
+    inputs = task.get('inputs')
+    if isinstance(inputs, str):
+        try:
+            inputs = json.loads(inputs)
+        except (TypeError, ValueError):
+            inputs = None
+    if not isinstance(inputs, dict):
+        return True
+    return bool(inputs.get('blind_count', True))
+
+
+def _load_count_work(ds, task: Dict[str, Any]):
+    """盘点作业只读投影；非盘点 doc_ref 或无行返回 None。
+
+    盘点任务的物理事实只有 `inventory_count_lines`（无 warehouse_tasks）。
+    盲盘不返回账面量（qty_planned=None），避免手持端被账面数带偏。
+    """
+    if str(task.get('doc_ref_type') or '') != 'inventory_count_line':
+        return None
+    line_id = task.get('doc_ref_id')
+    if _blank(line_id):
+        return None
+    try:
+        rows = ds.query(_COUNT_WORK_SQL, [line_id])
+    except Exception as e:  # noqa: BLE001 - 老库缺表不阻断详情
+        logger.warning('[wms-mobile] 盘点事实读取失败: %s', e)
+        return None
+    if not rows:
+        return None
+    row = rows[0]
+    blind = _blind_count(task)
+    item_id = row['item_id']
+    batch_id = row['batch_id']
+    snapshot = row['snapshot_qty']
+    counted = row['counted_qty']
+    work = {
+        'seq': 1,
+        'from_location': ({'id': row['location_id'],
+                           'code': row['location_code']}
+                          if not _blank(row['location_id']) else None),
+        'to_location': None,
+        'item': {'id': item_id, 'code': row['item_code'],
+                 'name': row['item_name'],
+                 'barcode': _scalar(ds, 'items', 'barcode', item_id),
+                 'serial_tracked': bool(_scalar(ds, 'items', 'serial_tracked',
+                                                item_id))},
+        'batch': ({'id': batch_id, 'batch_no': row['batch_no'],
+                   'expiry_date': _scalar(ds, 'batches', 'expiry_date', batch_id)}
+                  if not _blank(batch_id) else None),
+        'handling_unit': None,
+        'qty_planned': None if blind else snapshot,
+        'qty_confirmed': float(counted) if counted is not None else 0.0,
+        'qty_remaining': None,
+        'uom_code': _scalar(ds, 'uoms', 'code', row['uom_id']),
+        'stock_status': row['stock_status'],
+        'count_line_id': row['count_line_id'],
+        'count_id': row['count_id'],
+        # 结果录入契约：前端按 qty_field 渲染「实盘数量」，不读 task_kind
+        'result_entry': {'qty_field': 'counted_qty', 'blind': blind},
+    }
+    scan_targets = {
+        'location': {'role': 'from', 'required': True},
+        'item': {'required': True},
+        'batch': {'required': not _blank(batch_id)},
+    }
+    return work, scan_targets
+
+
 def work_detail(task_id: Any, *, user, data_source=None):
     """作业执行详情（只读）。Returns: (payload, http_status)"""
     ds = data_source or _data_source()
@@ -278,13 +363,18 @@ def work_detail(task_id: Any, *, user, data_source=None):
         }
         scan_targets = _scan_targets(row, work['item']['serial_tracked'])
     else:
-        # 资产作业：无 warehouse_tasks 行，物理事实来自 asset_tasks
-        asset_work = _load_asset_work(ds, str(task_id))
-        if asset_work is None:
-            # 作业类任务必然有物理事实行；缺行说明数据异常（不是作业任务）
-            return {'success': False, 'message': '该任务没有作业明细',
-                    'error_code': 'TASK_NOT_WORK_TASK'}, 409
-        work, scan_targets = asset_work
+        # 非移动类：盘点优先（doc_ref=inventory_count_line），其次资产作业
+        count_work = _load_count_work(ds, task)
+        if count_work is not None:
+            work, scan_targets = count_work
+        else:
+            # 资产作业：无 warehouse_tasks 行，物理事实来自 asset_tasks
+            asset_work = _load_asset_work(ds, str(task_id))
+            if asset_work is None:
+                # 作业类任务必然有物理事实行；缺行说明数据异常（不是作业任务）
+                return {'success': False, 'message': '该任务没有作业明细',
+                        'error_code': 'TASK_NOT_WORK_TASK'}, 409
+            work, scan_targets = asset_work
 
     task_view = {
         'id': task.get('id'),

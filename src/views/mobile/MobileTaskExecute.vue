@@ -30,6 +30,14 @@
         <div><span>动作</span><b>{{ work.asset_action || '—' }}</b></div>
         <div><span>库位</span><b>{{ work.from_location?.code || '—' }} → {{ work.to_location?.code || '—' }}</b></div>
       </template>
+      <template v-else-if="isCountTask">
+        <div><span>物料</span><b>{{ work.item?.code }} {{ work.item?.name }}</b></div>
+        <div><span>库位</span><b>{{ work.from_location?.code || '—' }}</b></div>
+        <div><span>批次</span><b>{{ work.batch?.batch_no || '—' }}</b></div>
+        <div><span>库存状态</span><b>{{ work.stock_status || '—' }}</b></div>
+        <div v-if="!isBlindCount"><span>账面</span><b>{{ fmt(work.qty_planned) }} {{ work.uom_code || '' }}</b></div>
+        <div><span>已盘</span><b>{{ fmt(work.qty_confirmed) }}</b></div>
+      </template>
       <template v-else>
         <div><span>物料</span><b>{{ work.item?.code }} {{ work.item?.name }}</b></div>
         <div><span>库位</span><b>{{ work.from_location?.code || '—' }} → {{ work.to_location?.code || '—' }}</b></div>
@@ -80,7 +88,9 @@
       <section class="exec__confirm">
         <h3>扫码完成，确认执行</h3>
         <p class="exec__next">{{ nextHint }}</p>
-        <label v-if="!isAssetTask" class="exec__label" for="exec-qty">本次确认数量</label>
+        <label v-if="!isAssetTask" class="exec__label" for="exec-qty">
+          {{ isCountTask ? '实盘数量' : '本次确认数量' }}
+        </label>
         <input
           v-if="!isAssetTask"
           id="exec-qty"
@@ -88,7 +98,7 @@
           class="exec__qty"
           inputmode="decimal"
           :max="qtyMax ?? undefined"
-          :placeholder="String(work.qty_remaining ?? '')"
+          :placeholder="isCountTask ? '请输入实盘数量' : String(work.qty_remaining ?? '')"
           @input="onQtyInput"
         />
         <p v-if="!isAssetTask" class="exec__unit">单位：{{ work.uom_code || '—' }}</p>
@@ -183,6 +193,14 @@ const work = computed(() => store.work || {})
 /** 资产作业：work 载荷带 asset_action（WMS 载荷无此字段）。 */
 const isAssetTask = computed(() => !!work.value.asset_action)
 
+/** 盘点：结果录入契约为 counted_qty（不按 task_kind 分支，读后端载荷）。 */
+const isCountTask = computed(
+  () => work.value.result_entry?.qty_field === 'counted_qty'
+)
+const isBlindCount = computed(
+  () => isCountTask.value && work.value.result_entry?.blind !== false
+)
+
 function fmt(value) {
   return value === null || value === undefined ? '—' : value
 }
@@ -234,6 +252,11 @@ function taskKey() {
 }
 
 function setQtyDefault() {
+  // 盲盘不预填任何数量，避免账面数影响实盘结果
+  if (isBlindCount.value) {
+    form.qty = ''
+    return
+  }
   const remaining = work.value.qty_remaining
   if (remaining !== null && remaining !== undefined) {
     form.qty = String(remaining)
@@ -376,13 +399,21 @@ async function submitConfirm() {
     say('error', '该作业类型暂不支持手持执行')
     return
   }
-  const qty = Number(form.qty)
-  if (!isAssetTask.value && (!Number.isFinite(qty) || qty <= 0)) {
+  const rawQty = String(form.qty ?? '').trim()
+  const qty = Number(rawQty)
+  if (isCountTask.value) {
+    // 实盘可以为 0，但必须显式录入
+    if (rawQty === '' || !Number.isFinite(qty) || qty < 0) {
+      say('error', '请输入实盘数量')
+      return
+    }
+  } else if (!isAssetTask.value && (!Number.isFinite(qty) || qty <= 0)) {
     say('error', '确认数量必须大于 0')
     return
   }
   const id = taskKey()
-  const exception = isAssetTask.value ? null : shortPickException(qty)
+  const exception = (isAssetTask.value || isCountTask.value)
+    ? null : shortPickException(qty)
   const payload = wmsTaskAdapter.buildConfirmPayload({
     evidence,
     form,
@@ -403,7 +434,12 @@ async function submitConfirm() {
   draft.clearDraft(id)
   const status = result.data.task_status
   const label = STATUS_LABELS[status] || status
-  say('success', isAssetTask.value ? `已确认，任务状态：${label}` : `已确认 ${qty}，任务状态：${label}`)
+  const doneText = isAssetTask.value
+    ? `已确认，任务状态：${label}`
+    : (isCountTask.value
+      ? `已盘点 ${qty}，任务状态：${label}`
+      : `已确认 ${qty}，任务状态：${label}`)
+  say('success', doneText)
   const err = await store.refreshTask()
   if (!err) {
     lastScan = null
