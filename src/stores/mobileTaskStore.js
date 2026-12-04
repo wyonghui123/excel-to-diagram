@@ -13,8 +13,7 @@ import {
   confirmTask, reportTaskException
 } from '@/services/taskBoardService'
 import { claimTask } from '@/services/taskService'
-import { useAuthStore } from '@/stores/authStore'
-import { useTenantStore } from '@/stores/tenantStore'
+import { resolveRfIdentity } from '@/utils/rfIdentity'
 
 const PAGE_SIZE = 20
 
@@ -31,24 +30,6 @@ function safeLocalStorage() {
   } catch {
     return null
   }
-}
-
-/**
- * 解析 RF 本地状态身份键（与 useRfDraft 同口径）：
- *   tenant = tenantStore.current?.id ?? current?.code
- *   user   = authStore.user?.user_id ?? user?.id ?? user?.username
- * 任一缺失返回 null（此时不落本地，仅内存态）。
- * @returns {{tenant:string,user:string}|null}
- */
-export function resolveRfIdentity() {
-  try {
-    const tenantStore = useTenantStore()
-    const authStore = useAuthStore()
-    const tenant = tenantStore.current?.id ?? tenantStore.current?.code
-    const user = authStore.user?.user_id ?? authStore.user?.id ?? authStore.user?.username
-    if (tenant && user) return { tenant: String(tenant), user: String(user) }
-  } catch { /* 无 active pinia：不落本地 */ }
-  return null
 }
 
 function tokenStorageKey(id) {
