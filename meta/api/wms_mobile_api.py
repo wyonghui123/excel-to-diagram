@@ -24,6 +24,7 @@ from meta.core.datasource import get_data_source
 from meta.core.db_path import get_meta_db_path
 from meta.core.permission_gate import evaluate_code
 from meta.core.task_inbox import task_detail
+from meta.core.task_kind_profile import TaskKindProfileError, load_profile
 from meta.services.auth_middleware import get_current_user, login_required
 from meta.services.work_execution_service import (
     CONFIRMABLE_STATUSES, EXCEPTION_MATRIX, WorkExecutionService,
@@ -193,12 +194,13 @@ def _has_asset_task(ds, task_id: Any) -> bool:
         return False
 
 
-def _load_asset_work(ds, task_id: Any):
+def _load_asset_work(ds, task: Dict[str, Any]):
     """资产作业只读投影；无 asset_tasks 行返回 None。
 
     资产任务的物理事实只有 asset_tasks + equipment，不读 warehouse_tasks，
     也不计算库存数量（qty_planned 为 None）。
     """
+    task_id = task.get('id')
     try:
         rows = ds.query(_ASSET_WORK_SQL, [str(task_id)])
     except Exception as e:  # noqa: BLE001 - 老库缺表不阻断详情
@@ -303,6 +305,25 @@ def _load_count_work(ds, task: Dict[str, Any]):
     return work, scan_targets
 
 
+#: result_profile -> 只读投影装载器（(ds, task) -> (work, scan_targets) | None）
+#: 主流程只查表，不按 task_kind / doc_ref 顺序分支（S4）
+WORK_PROJECTIONS = {
+    'asset_result': _load_asset_work,
+    'count_variance': _load_count_work,
+}
+
+
+def _task_profile(ds, task: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """读任务类型配置；空 kind / 未知 / 停用返回 None（由调用方 fail-closed）。"""
+    if _blank(task.get('task_kind')):
+        return None
+    try:
+        return load_profile(ds, task.get('task_kind'))
+    except TaskKindProfileError as e:
+        logger.warning('[wms-mobile] 任务类型配置不可用: %s', e)
+        return None
+
+
 def work_detail(task_id: Any, *, user, data_source=None):
     """作业执行详情（只读）。Returns: (payload, http_status)"""
     ds = data_source or _data_source()
@@ -363,18 +384,19 @@ def work_detail(task_id: Any, *, user, data_source=None):
         }
         scan_targets = _scan_targets(row, work['item']['serial_tracked'])
     else:
-        # 非移动类：盘点优先（doc_ref=inventory_count_line），其次资产作业
-        count_work = _load_count_work(ds, task)
-        if count_work is not None:
-            work, scan_targets = count_work
-        else:
-            # 资产作业：无 warehouse_tasks 行，物理事实来自 asset_tasks
-            asset_work = _load_asset_work(ds, str(task_id))
-            if asset_work is None:
-                # 作业类任务必然有物理事实行；缺行说明数据异常（不是作业任务）
-                return {'success': False, 'message': '该任务没有作业明细',
-                        'error_code': 'TASK_NOT_WORK_TASK'}, 409
-            work, scan_targets = asset_work
+        # 非移动类：按 result_profile 查投影注册表；未注册即 fail-closed
+        profile = _task_profile(ds, task)
+        loader = WORK_PROJECTIONS.get((profile or {}).get('result_profile') or '')
+        if loader is None and profile is None \
+                and _has_asset_task(ds, str(task_id)):
+            # 兼容历史资产任务：无 task_kind 但挂 asset_tasks 事实行
+            loader = WORK_PROJECTIONS['asset_result']
+        projected = loader(ds, task) if loader else None
+        if projected is None:
+            # 作业类任务必然有物理事实行；缺行说明数据异常（不是作业任务）
+            return {'success': False, 'message': '该任务没有作业明细',
+                    'error_code': 'TASK_NOT_WORK_TASK'}, 409
+        work, scan_targets = projected
 
     task_view = {
         'id': task.get('id'),

@@ -28,7 +28,7 @@ import math
 import sqlite3
 import uuid
 from datetime import datetime
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, NamedTuple, Optional
 
 from meta.core.asset_rule_codes import (
     LOC_CAPACITY_EXCEEDED, LOC_DG_SEGREGATION_VIOLATION, LOC_MIX_FORBIDDEN,
@@ -120,6 +120,15 @@ ACCEPTANCE_TARGETS = {
     'equipment_installation': ('equipment_installations',
                                'commission_result', 'commission_note',
                                'commissioned_at'),
+}
+
+#: 结果型 profile：结果已落业务单据 / 仅留结果行，确认行无业务含义（S8）
+RESULT_ONLY_PROFILES = frozenset({'acceptance_result', 'service_result'})
+
+#: 结果审计白名单：result_profile -> 写入 task_events.payload.result 的字段（S9）
+RESULT_EVENT_FIELDS = {
+    'acceptance_result': ('conclusion', 'note'),
+    'service_result': ('note',),
 }
 
 #: 异常矩阵（§14.3），值为允许的 resolution 集合
@@ -293,6 +302,45 @@ SCAN_VALIDATORS = {
 #: 盘点无 warehouse_tasks：只校验库位/物料/批次（允许盘冻结/过期货）
 COUNT_SCAN_ORDER = ('location', 'item', 'batch')
 SCAN_ORDER = ('location', 'item', 'batch', 'serial', 'hu', 'expiry')
+
+
+class ScanContext(NamedTuple):
+    """扫码上下文：来源单据 → (事实装载器, 校验顺序, 必填证据键, 效期/冻结开关)。
+
+    存在 warehouse_task 的移动类作业用 ``DEFAULT_SCAN_CONTEXT``；
+    其余按 ``doc_ref_type`` 查 ``SCAN_CONTEXTS``，未登记即 fail-closed。
+    """
+
+    load: Optional[Any]
+    order: tuple
+    required: tuple
+    check_expiry: bool
+    check_stock: bool
+
+
+def _count_scan_facts(svc: 'WorkExecutionService',
+                      task: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """盘点扫码事实：库位 / 物料 / 批次（来自盘点行）。"""
+    return svc._count_line_facts(task)
+
+
+#: doc_ref_type -> 扫码上下文（S5：scan_targets 与 required 由此同一份生成）
+SCAN_CONTEXTS = {
+    'inventory_count_line': ScanContext(
+        load=_count_scan_facts,
+        order=COUNT_SCAN_ORDER,
+        required=('location_code', 'item_code'),
+        check_expiry=False,
+        check_stock=False),
+}
+
+#: 默认上下文：存在 warehouse_task 的移动类作业（效期/冻结硬阻断）
+DEFAULT_SCAN_CONTEXT = ScanContext(
+    load=None,
+    order=SCAN_ORDER,
+    required=('location_code', 'item_code'),
+    check_expiry=True,
+    check_stock=True)
 
 
 class WorkExecutionService:
@@ -2759,26 +2807,29 @@ class WorkExecutionService:
         if wt is None:
             wt = self._load_warehouse_task(task_id)
         if wt is None:
-            count_line = self._count_line_facts(task)
-            if count_line is None:
+            scan_ctx = SCAN_CONTEXTS.get(str(task.get('doc_ref_type') or ''))
+            facts = scan_ctx.load(self, task) if scan_ctx else None
+            if facts is None:
                 raise InventoryError(
                     'TASK_WT_REQUIRED', '该作业类型必须存在 warehouse_task',
                     {'task_id': task_id, 'task_kind': task.get('task_kind')})
-            # 盘点无 warehouse_tasks：只校验库位/物料/批次，允许盘冻结/过期货
-            location_id = count_line.get('location_id')
             ctx = {
                 'task_id': task_id, 'evidence': evidence, 'payload': payload,
-                'location_id': location_id, 'item_id': count_line.get('item_id'),
-                'batch_id': count_line.get('batch_id'), 'hu_id': None,
-                'org_location_id': None, 'check_expiry': False,
-                'check_stock': False, 'stock_status': None, 'serials': [],
+                'location_id': facts.get('location_id'),
+                'item_id': facts.get('item_id'),
+                'batch_id': facts.get('batch_id'),
+                'hu_id': facts.get('hu_id'),
+                'org_location_id': facts.get('org_location_id'),
+                'check_expiry': scan_ctx.check_expiry,
+                'check_stock': scan_ctx.check_stock,
+                'stock_status': facts.get('stock_status'), 'serials': [],
                 'location_code': _norm(evidence.get('location_code')),
                 'item_code': _norm(evidence.get('item_code')),
                 'batch_no': _norm(evidence.get('batch_no')),
                 'hu_no': _norm(evidence.get('hu_no')),
             }
-            order = COUNT_SCAN_ORDER
         else:
+            scan_ctx = DEFAULT_SCAN_CONTEXT
             # 主库位 = 源库位优先（取货防错），上架等无源库位时取目标库位
             main_location_id = (
                 wt.get('from_location_id')
@@ -2796,15 +2847,16 @@ class WorkExecutionService:
                 'batch_no': _norm(evidence.get('batch_no')),
                 'hu_no': _norm(evidence.get('hu_no')),
             }
-            order = SCAN_ORDER
 
-        if not ctx['location_code'] or not ctx['item_code']:
+        missing = [key for key in scan_ctx.required if not ctx.get(key)]
+        if missing:
             raise InventoryError(
                 'TASK_SCAN_EVIDENCE_INCOMPLETE', '扫码证据缺少库位码或物料码',
-                {'task_id': task_id, 'has_location': bool(ctx['location_code']),
-                 'has_item': bool(ctx['item_code'])})
+                {'task_id': task_id,
+                 'has_location': bool(ctx.get('location_code')),
+                 'has_item': bool(ctx.get('item_code'))})
 
-        for key in order:
+        for key in scan_ctx.order:
             SCAN_VALIDATORS[key](self, ctx)
 
         # 库存状态（冻结/质检等硬阻断；盘点豁免）
