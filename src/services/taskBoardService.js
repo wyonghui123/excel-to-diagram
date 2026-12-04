@@ -27,18 +27,19 @@ function _qs(params) {
  *   pool（可抢池）/ mine（我的进行中）/ exceptions（待人工处理）
  * sort：priority（默认）/ due / location；非法值服务端回落 priority。
  *
- * @param {{taskKind?:string,taskKinds?:string[],status?:string,
+ * @param {{taskKind?:string,taskKinds?:string[],mobile?:boolean,status?:string,
  *          workAreaId?:number|string,
  *          waveId?:number|string,groupId?:number|string,itemId?:number|string,
  *          scope?:'pool'|'mine'|'exceptions',sort?:'priority'|'due'|'location',
  *          page?:number,pageSize?:number}} params
  */
-export function fetchTaskBoard({ taskKind, taskKinds, status, workAreaId,
+export function fetchTaskBoard({ taskKind, taskKinds, mobile, status, workAreaId,
                                  waveId, groupId, itemId, scope, sort,
                                  page = 1, pageSize = 50 } = {}) {
   return apiV1.get(`/task-board${_qs({
     task_kind: taskKind,
     task_kinds: Array.isArray(taskKinds) && taskKinds.length ? taskKinds.join(',') : undefined,
+    mobile: mobile ? 1 : undefined,
     status,
     work_area_id: workAreaId, wave_id: waveId,
     group_id: groupId, item_id: itemId,

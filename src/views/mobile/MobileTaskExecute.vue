@@ -39,6 +39,9 @@
       <p v-if="store.currentTask?.status === 'blocked'" class="exec__blocked">
         任务存在待处理异常，确认已冻结；请回列表「待处理」跟进。
       </p>
+      <p v-else-if="store.work && !profileSupported" class="exec__blocked">
+        该作业类型暂不支持手持执行{{ store.execution?.mobile_profile === 'none' ? '' : '（模板未注册）' }}，请回桌面端处理。
+      </p>
     </template>
 
     <template #scan-input>
@@ -60,7 +63,7 @@
           v-if="mode === 'fast'"
           type="button"
           class="exec__quick"
-          :disabled="store.submitting || !store.capabilities.can_confirm"
+          :disabled="store.submitting || !store.capabilities.can_confirm || !profileSupported"
           @click="quickConfirm"
         >快速确认</button>
       </div>
@@ -84,7 +87,7 @@
         <button
           type="button"
           class="exec__submit"
-          :disabled="submitting || !store.capabilities.can_confirm"
+          :disabled="submitting || !store.capabilities.can_confirm || !profileSupported"
           @click="confirm"
         >{{ submitting ? '提交中…' : '确认执行' }}</button>
         <button type="button" class="exec__back" @click="restartAll">重新扫码</button>
@@ -142,6 +145,7 @@ import ExceptionSheet from '@/components/mobile/ExceptionSheet.vue'
 import WorkExecutionShell from '@/components/work-exec/WorkExecutionShell.vue'
 import { errorCopy } from '@/utils/errorCopy'
 import { wmsTaskAdapter } from '@/adapters/work/wmsTaskAdapter'
+import { resolveProvider } from '@/adapters/work/stepProviders'
 import { track } from '@/services/rfTelemetry'
 
 const STATUS_LABELS = wmsTaskAdapter.statusLabels
@@ -179,8 +183,14 @@ function say(tone, text) {
 
 const steps = computed(() => wmsTaskAdapter.buildSteps({
   work: work.value,
-  scanTargets: store.scanTargets
+  scanTargets: store.scanTargets,
+  execution: store.execution
 }))
+
+/** 未知 / 缺失 mobile_profile 一律 fail-closed：禁止扫码与确认。 */
+const profileSupported = computed(
+  () => !!resolveProvider(store.execution?.mobile_profile)
+)
 
 const {
   stepIndex, evidence, currentStep, stepStatus,
@@ -200,7 +210,8 @@ const nextHint = computed(() => wmsTaskAdapter.nextStepHint({
 
 const canOperate = computed(() => {
   const status = store.currentTask?.status
-  return ['ready', 'claimed', 'in_progress'].includes(status)
+  return profileSupported.value
+    && ['ready', 'claimed', 'in_progress'].includes(status)
 })
 
 /** T17：终态区（done/cancelled），blocked 仍走异常提示。 */
@@ -350,6 +361,10 @@ async function handleTerminal() {
 }
 
 async function submitConfirm() {
+  if (!profileSupported.value) {
+    say('error', '该作业类型暂不支持手持执行')
+    return
+  }
   const qty = Number(form.qty)
   if (!Number.isFinite(qty) || qty <= 0) {
     say('error', '确认数量必须大于 0')

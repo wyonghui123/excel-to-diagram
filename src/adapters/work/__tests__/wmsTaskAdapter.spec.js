@@ -16,26 +16,36 @@ const scanTargets = {
   handling_unit: { required: true }
 }
 
+const execution = { mobile_profile: 'wms_default' }
+
 describe('wmsTaskAdapter.buildSteps', () => {
   it('按 scan_targets 生成库位 → 物料 → 批次 → 容器', () => {
-    const steps = wmsTaskAdapter.buildSteps({ work, scanTargets })
+    const steps = wmsTaskAdapter.buildSteps({ work, scanTargets, execution })
     expect(steps.map(s => s.key)).toEqual(['location_code', 'item_code', 'batch_no', 'hu_no'])
   })
 
   it('仅按 required 生成可选步骤', () => {
     const steps = wmsTaskAdapter.buildSteps({
       work,
-      scanTargets: { location: { required: true, role: 'from' }, item: { required: true } }
+      scanTargets: { location: { required: true, role: 'from' }, item: { required: true } },
+      execution
     })
     expect(steps.map(s => s.key)).toEqual(['location_code', 'item_code'])
   })
 
   it('无物料时返回空步骤', () => {
-    expect(wmsTaskAdapter.buildSteps({ work: {}, scanTargets })).toEqual([])
+    expect(wmsTaskAdapter.buildSteps({ work: {}, scanTargets, execution })).toEqual([])
+  })
+
+  it('未知 / 缺失 mobile_profile 时 fail-closed 返回空步骤', () => {
+    expect(wmsTaskAdapter.buildSteps({ work, scanTargets, execution: { mobile_profile: 'none' } }))
+      .toEqual([])
+    expect(wmsTaskAdapter.buildSteps({ work, scanTargets, execution: {} })).toEqual([])
+    expect(wmsTaskAdapter.buildSteps({ work, scanTargets })).toEqual([])
   })
 
   it('本地匹配忽略大小写，且支持物料条码/编码', () => {
-    const steps = wmsTaskAdapter.buildSteps({ work, scanTargets })
+    const steps = wmsTaskAdapter.buildSteps({ work, scanTargets, execution })
     const byKey = Object.fromEntries(steps.map(s => [s.key, s]))
     expect(byKey.location_code.match('loc-1')).toBe(true)
     expect(byKey.item_code.match('bc-1')).toBe(true)

@@ -14,7 +14,6 @@ import {
 } from '@/services/taskBoardService'
 import { claimTask } from '@/services/taskService'
 import { resolveRfIdentity } from '@/utils/rfIdentity'
-import { MOBILE_TASK_KINDS } from '@/constants/taskKind'
 import { track } from '@/services/rfTelemetry'
 
 const PAGE_SIZE = 20
@@ -122,6 +121,7 @@ export const useMobileTaskStore = defineStore('mobileTask', () => {
   const taskId = ref('')
   const currentTask = ref(null)
   const work = ref(null)
+  const execution = ref({})
   const scanTargets = ref({})
   const capabilities = ref({})
   const allowedExceptionTypes = ref([])
@@ -148,7 +148,7 @@ export const useMobileTaskStore = defineStore('mobileTask', () => {
     try {
       const res = await fetchTaskBoard({
         scope: scope.value, sort: sort.value,
-        taskKinds: MOBILE_TASK_KINDS,
+        mobile: true,
         page: page.value, pageSize: PAGE_SIZE
       })
       if (!res || res.success !== true) {
@@ -214,6 +214,7 @@ export const useMobileTaskStore = defineStore('mobileTask', () => {
     const data = res.data || {}
     currentTask.value = data.task || null
     work.value = data.work || null
+    execution.value = data.execution || {}
     scanTargets.value = data.scan_targets || {}
     capabilities.value = data.capabilities || {}
     allowedExceptionTypes.value = data.exceptions?.allowed_types || []
@@ -304,6 +305,7 @@ export const useMobileTaskStore = defineStore('mobileTask', () => {
     taskId.value = ''
     currentTask.value = null
     work.value = null
+    execution.value = {}
     scanTargets.value = {}
     capabilities.value = {}
     allowedExceptionTypes.value = []
@@ -313,7 +315,7 @@ export const useMobileTaskStore = defineStore('mobileTask', () => {
 
   return {
     scope, sort, items, total, page, loading, error,
-    taskId, currentTask, work, scanTargets, capabilities,
+    taskId, currentTask, work, execution, scanTargets, capabilities,
     allowedExceptionTypes, pendingTokens, submitting, connection, hasMore,
     claimingNext,
     setScope, loadList, loadMore,

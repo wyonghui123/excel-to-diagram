@@ -2,7 +2,8 @@
  * task_kind 展示字典（作业层任务动作类型，A1 枚举 13 值）
  *
  * 口径与后端 task_kind_profile 一致；本文件仅作展示 label 单一真源，
- * 不做 Tab 过滤逻辑（Tab 由 task_kind 分组，见 TaskBoard.vue）。
+ * 不做准入与步骤编排：手持准入由后端 `mobile_enabled` 决定，
+ * 步骤模板由 `execution.mobile_profile` + stepProviders 决定。
  *
  * @module constants/taskKind
  */
@@ -25,9 +26,6 @@ export const TASK_KIND_LABELS = {
 export const MOVE_KINDS = ['wms_pick', 'wms_putaway', 'wms_replenish',
   'wms_move', 'wms_stage']
 
-/** RF 手持端可执行白名单：只含移动类，避免非 WMS 任务进入执行路由 */
-export const MOBILE_TASK_KINDS = [...MOVE_KINDS]
-
 /** 看板 Tab 顺序：移动类在前，非移动类在后（与方案 §2.3 一致） */
 export const BOARD_TAB_KINDS = [
   'wms_pick', 'wms_putaway', 'wms_replenish', 'wms_move', 'wms_stage',
@@ -43,5 +41,5 @@ export function isMoveKind(kind) {
   return MOVE_KINDS.includes(kind)
 }
 
-export default { TASK_KIND_LABELS, MOVE_KINDS, MOBILE_TASK_KINDS, BOARD_TAB_KINDS,
+export default { TASK_KIND_LABELS, MOVE_KINDS, BOARD_TAB_KINDS,
   taskKindLabel, isMoveKind }

@@ -4,7 +4,7 @@
  * 只承载 WMS 的字段映射与提交载荷形状；通用层（components/work-exec、
  * composables）不得出现 WMS 字段名。异常类型与 capabilities 一律以服务端为准。
  */
-import { defaultScanSteps } from './defaultScanSteps'
+import { resolveProvider } from './stepProviders'
 
 export const WMS_STATUS_LABELS = {
   ready: '待处理',
@@ -60,7 +60,11 @@ export const wmsTaskAdapter = {
     }
   },
 
-  buildSteps: ({ work, scanTargets } = {}) => defaultScanSteps(work, scanTargets),
+  /** 步骤由 execution.mobile_profile 选择；未知 profile 返回空列表（fail-closed）。 */
+  buildSteps: ({ work, scanTargets, execution } = {}) => {
+    const provider = resolveProvider(execution?.mobile_profile)
+    return provider ? provider(work, scanTargets) : []
+  },
 
   /** 下一步提示文案：派生自步骤机当前步，不另建步骤顺序。 */
   nextStepHint({ currentStep = null, steps = [], evidence = {} } = {}) {

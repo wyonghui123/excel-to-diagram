@@ -44,15 +44,14 @@ describe('mobileTaskStore client_token 持久化', () => {
     mocks.normalizeBoardResponse.mockReturnValue({ items: [], total: 0, page: 1, pageSize: 20 })
   })
 
-  it('loadList 透传 RF 任务类型白名单', async () => {
+  it('loadList 传 mobile=1，不再传前端 kind 白名单', async () => {
     setupIdentity()
     mocks.fetchTaskBoard.mockResolvedValue({ success: true, data: { items: [], total: 0 } })
     const store = useMobileTaskStore()
     await store.loadList()
-    expect(mocks.fetchTaskBoard).toHaveBeenCalledWith(expect.objectContaining({
-      taskKinds: expect.arrayContaining(['wms_pick', 'wms_putaway', 'wms_replenish'])
-    }))
-    expect(mocks.fetchTaskBoard.mock.calls[0][0].taskKinds).not.toContain('wms_count')
+    const params = mocks.fetchTaskBoard.mock.calls[0][0]
+    expect(params.mobile).toBe(true)
+    expect(params.taskKinds).toBeUndefined()
   })
 
   it('同一任务两次生成复用同一 token，并写入本地', () => {
@@ -119,7 +118,10 @@ describe('mobileTaskStore client_token 持久化', () => {
     setupIdentity()
     mocks.fetchWorkDetail.mockResolvedValue({
       success: true,
-      data: { task: { task_id: TASK_ID }, work: {}, scan_targets: {} }
+      data: {
+        task: { task_id: TASK_ID }, work: {}, scan_targets: {},
+        execution: { mobile_enabled: true, mobile_profile: 'wms_default', offline_allowed: true }
+      }
     })
     const store = useMobileTaskStore()
     store.taskId = TASK_ID
@@ -128,6 +130,9 @@ describe('mobileTaskStore client_token 持久化', () => {
     const err = await store.openTask(TASK_ID)
 
     expect(err).toBeNull()
+    expect(store.execution).toEqual({
+      mobile_enabled: true, mobile_profile: 'wms_default', offline_allowed: true
+    })
     expect(store.pendingTokens[TASK_ID]).toBe(before)
     expect(localStorage.getItem(TOKEN_KEY)).toBe(before)
   })

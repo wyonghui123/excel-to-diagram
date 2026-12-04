@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import {
-  TASK_KIND_LABELS, MOVE_KINDS, MOBILE_TASK_KINDS, BOARD_TAB_KINDS,
+  TASK_KIND_LABELS, MOVE_KINDS, BOARD_TAB_KINDS,
   taskKindLabel, isMoveKind
 } from '../taskKind'
+import * as taskKindModule from '../taskKind'
 
 describe('taskKind 常量', () => {
   it('移动类 kind 有 warehouse_task 物理事实', () => {
@@ -28,10 +29,9 @@ describe('taskKind 常量', () => {
       .toBeLessThan(BOARD_TAB_KINDS.indexOf(nonMove[0]))
   })
 
-  it('RF 白名单只含移动类', () => {
-    expect(MOBILE_TASK_KINDS).toEqual(MOVE_KINDS)
-    for (const kind of MOBILE_TASK_KINDS) expect(isMoveKind(kind)).toBe(true)
-    expect(MOBILE_TASK_KINDS).not.toContain('wms_count')
+  it('不再维护手持白名单常量（准入由后端 profile 决定）', () => {
+    expect(taskKindModule.MOBILE_TASK_KINDS).toBeUndefined()
+    for (const kind of MOVE_KINDS) expect(isMoveKind(kind)).toBe(true)
   })
 
   it('标签字典覆盖主要 kind', () => {
