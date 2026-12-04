@@ -1,5 +1,5 @@
 <template>
-  <div class="mobile-layout">
+  <div class="mobile-layout" :data-rf-profile="rfProfile">
     <header class="mobile-layout__bar">
       <button
         v-if="showBack"
@@ -44,14 +44,22 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/authStore'
+import { useMobileTaskStore } from '@/stores/mobileTaskStore'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
+import { useRfTerminalProfile } from '@/composables/useRfTerminalProfile'
 import { getOfflineQueue } from '@/services/offlineQueue'
 import OutboxSheet from '@/components/mobile/OutboxSheet.vue'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const taskStore = useMobileTaskStore()
 const queue = getOfflineQueue()
+
+// Profile 判定：本地覆盖 > 详情下发的 capabilities.ui_profile > 屏宽。
+const { profile: rfProfile } = useRfTerminalProfile({
+  capabilities: () => taskStore.capabilities
+})
 
 const { online } = useOnlineStatus({ queue })
 const outboxOpen = ref(false)
@@ -92,10 +100,23 @@ onUnmounted(() => {
 
 <style scoped>
 .mobile-layout {
+  --rf-font-size: 16px;
+  --rf-confirm-height: 20vh;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
   background: #f5f6f8;
+  font-size: var(--rf-font-size);
+}
+
+.mobile-layout[data-rf-profile='tablet'] {
+  --rf-font-size: 18px;
+  --rf-confirm-height: 16vh;
+}
+
+.mobile-layout[data-rf-profile='desktop'] {
+  --rf-font-size: 20px;
+  --rf-confirm-height: 12vh;
 }
 
 .mobile-layout__bar {

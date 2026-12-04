@@ -86,6 +86,14 @@ class TestWorkDetail:
         # 无可见性 → 404，不会泄露能力位
         assert denied['error_code'] == 'TASK_NOT_FOUND'
 
+    def test_终端形态默认pda(self):
+        from meta.api.wms_mobile_api import DEFAULT_UI_PROFILE, UI_PROFILES
+        _, ds = _setup()
+        payload, _ = work_detail(TASK_ID, user=ADMIN, data_source=ds)
+        profile = payload['data']['capabilities']['ui_profile']
+        assert profile == DEFAULT_UI_PROFILE == 'pda'
+        assert profile in UI_PROFILES
+
     def test_不可见返回404(self):
         _, ds = _setup()
         payload, code = work_detail(TASK_ID, user=OTHER, data_source=ds)

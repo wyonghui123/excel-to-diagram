@@ -34,6 +34,10 @@ wms_mobile_bp = Blueprint('wms_mobile', __name__)
 
 CONFIRM_PERMISSION = 'warehouse_task:confirm'
 
+#: 终端形态默认值：后端不做设备识别，前端按「本地覆盖 > 本字段 > 屏宽」兜底。
+UI_PROFILES = ('pda', 'tablet', 'desktop')
+DEFAULT_UI_PROFILE = 'pda'
+
 #: 主查询：只依赖核心列（可选列走 _scalar 降级读取）
 _WORK_SQL = """
 SELECT wt.qty, wt.uom_id, wt.stock_status, wt.hu_id, wt.batch_id,
@@ -206,7 +210,8 @@ def work_detail(task_id: Any, *, user, data_source=None):
             'exceptions': {'open': _open_exceptions(ds, str(task_id)),
                            'allowed_types': allowed_exception_types()},
             'capabilities': {'can_confirm': bool(can_confirm),
-                             'can_report_exception': bool(can_confirm)},
+                             'can_report_exception': bool(can_confirm),
+                             'ui_profile': DEFAULT_UI_PROFILE},
         },
     }, 200
 

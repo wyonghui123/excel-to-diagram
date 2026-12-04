@@ -97,7 +97,7 @@ function onConfirm() {
 </script>
 
 <style scoped>
-.exec { display: flex; flex-direction: column; gap: 12px; }
+.exec { display: flex; flex-direction: column; gap: 12px; font-size: var(--rf-font-size, 15px); }
 
 .exec__error {
   padding: 14px;
@@ -148,6 +148,11 @@ function onConfirm() {
 .exec__grid :slotted(div) { display: flex; flex-direction: column; gap: 2px; }
 .exec__grid :slotted(span) { color: #909399; }
 .exec__grid :slotted(b) { color: #303133; font-weight: 500; word-break: break-all; }
+
+/* T12 终端 Profile：单屏字段 4/5/6，由 MobileLayout 上的 data-rf-profile 驱动。 */
+[data-rf-profile='pda'] .exec__grid :slotted(div):nth-child(n+5) { display: none; }
+[data-rf-profile='tablet'] .exec__grid :slotted(div):nth-child(n+6) { display: none; }
+[data-rf-profile='desktop'] .exec__grid :slotted(div):nth-child(n+7) { display: none; }
 
 .exec__exception {
   min-height: 44px;

@@ -516,7 +516,7 @@ watch(() => route.params.taskId, (val, old) => {
 
 .exec__submit {
   width: 100%;
-  min-height: max(56px, 20vh);
+  min-height: max(56px, var(--rf-confirm-height, 20vh));
   border: none;
   border-radius: 10px;
   background: #409eff;
