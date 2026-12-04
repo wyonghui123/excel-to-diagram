@@ -4,6 +4,7 @@ import { acceptanceScanSteps } from '@/adapters/work/acceptanceScanSteps'
 import { assetScanSteps } from '@/adapters/work/assetScanSteps'
 import { countScanSteps } from '@/adapters/work/countScanSteps'
 import { defaultScanSteps } from '@/adapters/work/defaultScanSteps'
+import { serviceScanSteps } from '@/adapters/work/serviceScanSteps'
 
 describe('stepProviders.resolveProvider', () => {
   it('已注册的 wms_default 返回步骤构建函数', () => {
@@ -24,6 +25,11 @@ describe('stepProviders.resolveProvider', () => {
   it('已注册的 acceptance_default 返回验收步骤构建函数', () => {
     expect(resolveProvider('acceptance_default')).toBe(acceptanceScanSteps)
     expect(STEP_PROVIDERS.acceptance_default).toBe(acceptanceScanSteps)
+  })
+
+  it('已注册的 service_default 返回空步骤构建函数', () => {
+    expect(resolveProvider('service_default')).toBe(serviceScanSteps)
+    expect(STEP_PROVIDERS.service_default).toBe(serviceScanSteps)
   })
 
   it('未知 / 缺失 profile 一律返回 null（fail-closed）', () => {

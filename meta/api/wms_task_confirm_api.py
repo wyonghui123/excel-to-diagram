@@ -133,9 +133,12 @@ def _validate_confirm_payload(payload: Any) -> None:
 
 
 def _use_production_reporting(profile: Dict[str, Any]) -> bool:
-    """生产工序任务分流（D2）：wo_pair 或 operation_qty 走报工服务。"""
-    return (profile.get('transaction_profile') or '') == 'wo_pair' \
-        or (profile.get('result_profile') or '') == 'operation_qty'
+    """生产报工分流（D2）：result_profile=operation_qty 走报工服务。
+
+    wo_pair 的其它结果型（如 service_result）走通用确认 → 结果落点，
+    服务作业零行确认不应进入报工链路。
+    """
+    return (profile.get('result_profile') or '') == 'operation_qty'
 
 
 def _has_asset_task(ds, task_id) -> bool:

@@ -43,6 +43,12 @@
         <div><span>安装位置</span><b>{{ work.location?.code || '—' }}</b></div>
         <div><span>安装时间</span><b>{{ fmt(work.doc?.installed_at) }}</b></div>
       </template>
+      <template v-else-if="isCompletionTask">
+        <div><span>工单</span><b>{{ work.doc?.work_order_no || '—' }}</b></div>
+        <div><span>工序</span><b>{{ work.doc?.operation_name || '—' }}</b></div>
+        <div><span>设备位置</span><b>{{ work.location?.code || '—' }}</b></div>
+        <div><span>计划工时</span><b>{{ fmt(work.doc?.planned_duration_minutes) }}</b></div>
+      </template>
       <template v-else>
         <div><span>物料</span><b>{{ work.item?.code }} {{ work.item?.name }}</b></div>
         <div><span>库位</span><b>{{ work.from_location?.code || '—' }} → {{ work.to_location?.code || '—' }}</b></div>
@@ -80,7 +86,7 @@
           @scan="onScan"
         />
         <button
-          v-if="mode === 'fast' && !isConclusionTask"
+          v-if="mode === 'fast' && !isResultOnly"
           type="button"
           class="exec__quick"
           :disabled="store.submitting || !store.capabilities.can_confirm || !profileSupported"
@@ -117,6 +123,17 @@
             @input="persistDraft"
           ></textarea>
         </template>
+        <template v-else-if="isCompletionTask">
+          <label class="exec__label" for="exec-note">完成备注（可选）</label>
+          <textarea
+            id="exec-note"
+            v-model="form.note"
+            class="exec__note"
+            rows="3"
+            placeholder="可补充服务完成情况"
+            @input="persistDraft"
+          ></textarea>
+        </template>
         <template v-else>
           <label v-if="!isAssetTask" class="exec__label" for="exec-qty">
             {{ isCountTask ? '实盘数量' : '本次确认数量' }}
@@ -136,7 +153,7 @@
         <button
           type="button"
           class="exec__submit"
-          :disabled="submitting || !store.capabilities.can_confirm || !profileSupported || (isConclusionTask && !canSubmitConclusion)"
+          :disabled="submitting || !store.capabilities.can_confirm || !profileSupported || (isResultOnly && !canSubmitResult)"
           @click="confirm"
         >{{ submitting ? '提交中…' : '确认执行' }}</button>
         <button type="button" class="exec__back" @click="restartAll">重新扫码</button>
@@ -195,6 +212,7 @@ import WorkExecutionShell from '@/components/work-exec/WorkExecutionShell.vue'
 import { errorCopy } from '@/utils/errorCopy'
 import { wmsTaskAdapter } from '@/adapters/work/wmsTaskAdapter'
 import { resolveProvider } from '@/adapters/work/stepProviders'
+import { resolveResultEntry } from '@/adapters/work/resultEntryProviders'
 import { track } from '@/services/rfTelemetry'
 
 const STATUS_LABELS = wmsTaskAdapter.statusLabels
@@ -232,15 +250,19 @@ const isBlindCount = computed(
   () => isCountTask.value && work.value.result_entry?.blind !== false
 )
 
-/** 结论型结果（验收）：result_entry.kind === 'conclusion'，零行 + 结论/备注。 */
+/** 结果录入契约（验收=conclusion / 服务=completion）：零行 + 结果字段。 */
 const resultEntry = computed(() => work.value.result_entry || null)
+const resultStrategy = computed(() => resolveResultEntry(resultEntry.value?.kind))
+const isResultOnly = computed(() => !!resultStrategy.value)
 const isConclusionTask = computed(() => resultEntry.value?.kind === 'conclusion')
+const isCompletionTask = computed(() => resultEntry.value?.kind === 'completion')
 const conclusionOptions = computed(() => resultEntry.value?.options || [])
 const noteRequired = computed(() => (
   (resultEntry.value?.note_required_for || []).includes(form.conclusion)
 ))
-const canSubmitConclusion = computed(() => (
-  !!form.conclusion && (!noteRequired.value || !!String(form.note || '').trim())
+const canSubmitResult = computed(() => (
+  !resultStrategy.value
+  || resultStrategy.value.canSubmit({ form, entry: resultEntry.value })
 ))
 
 function selectConclusion(opt) {
@@ -301,8 +323,8 @@ function taskKey() {
 }
 
 function setQtyDefault() {
-  // 结论型结果（验收）没有数量录入
-  if (isConclusionTask.value) return
+  // 结果型任务（验收/服务）没有数量录入
+  if (isResultOnly.value) return
   // 盲盘不预填任何数量，避免账面数影响实盘结果
   if (isBlindCount.value) {
     form.qty = ''
@@ -368,7 +390,7 @@ function onScan(value) {
   track('rf_step_scan', {
     task_id: taskKey(), step_index: indexBefore, step_key: result.step.key
   })
-  if (result.complete && !isConclusionTask.value) {
+  if (result.complete && !isResultOnly.value) {
     // GS1 数量优先；无数量字段再回落到剩余量默认值。
     if (parsed?.qty) form.qty = parsed.qty
     else setQtyDefault()
@@ -455,13 +477,11 @@ async function submitConfirm() {
     return
   }
   let qty = 0
-  if (isConclusionTask.value) {
-    if (!form.conclusion) {
-      say('error', '请选择验收结论')
-      return
-    }
-    if (noteRequired.value && !String(form.note || '').trim()) {
-      say('error', '该结论必须填写备注')
+  if (isResultOnly.value) {
+    if (!canSubmitResult.value) {
+      say('error', isConclusionTask.value
+        ? (form.conclusion ? '该结论必须填写备注' : '请选择验收结论')
+        : '请完善结果后提交')
       return
     }
   } else {
@@ -479,7 +499,7 @@ async function submitConfirm() {
     }
   }
   const id = taskKey()
-  const exception = (isAssetTask.value || isCountTask.value || isConclusionTask.value)
+  const exception = (isAssetTask.value || isCountTask.value || isResultOnly.value)
     ? null : shortPickException(qty)
   const payload = wmsTaskAdapter.buildConfirmPayload({
     evidence,
@@ -488,7 +508,7 @@ async function submitConfirm() {
     exception,
     assetAction: isAssetTask.value ? work.value.asset_action : '',
     resultEntry: resultEntry.value,
-    result: { conclusion: form.conclusion, note: String(form.note || '').trim() }
+    result: resultStrategy.value ? resultStrategy.value.resultOf({ form }) : null
   })
   const result = await store.submitConfirm(payload)
   if (!result.ok) {
@@ -505,11 +525,13 @@ async function submitConfirm() {
   const label = STATUS_LABELS[status] || status
   const doneText = isConclusionTask.value
     ? `已提交验收结论：${form.conclusion}，任务状态：${label}`
-    : (isAssetTask.value
-      ? `已确认，任务状态：${label}`
-      : (isCountTask.value
-        ? `已盘点 ${qty}，任务状态：${label}`
-        : `已确认 ${qty}，任务状态：${label}`))
+    : (isCompletionTask.value
+      ? `已提交服务记录，任务状态：${label}`
+      : (isAssetTask.value
+        ? `已确认，任务状态：${label}`
+        : (isCountTask.value
+          ? `已盘点 ${qty}，任务状态：${label}`
+          : `已确认 ${qty}，任务状态：${label}`)))
   say('success', doneText)
   const err = await store.refreshTask()
   if (!err) {

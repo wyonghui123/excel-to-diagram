@@ -25,9 +25,9 @@ from meta.tests.inventory_test_doubles import (
     BATCH_ID, LOCATION_ID, MemDS, ORG_ID, UOM_ID)
 from meta.tests.shared.work_execution_d_fixtures import (
     ASSET_TASK_ID, COMPONENT_ITEM_ID, EQUIPMENT_ID, OUTPUT_PRIMARY_ID,
-    PROD_TASK_ID, TO_LOCATION_ID, WORK_OPERATION_ID,
-    add_asset_task, add_production_task, build_d_series_db, equipment_state,
-    new_ds, txn_rows)
+    PROD_TASK_ID, SERVICE_TASK_ID, TO_LOCATION_ID, WORK_OPERATION_ID,
+    add_asset_task, add_production_task, add_service_task, build_d_series_db,
+    equipment_state, new_ds, txn_rows)
 from meta.tests.shared.work_execution_fixtures import (
     ACCEPTANCE_TASK_ID, COUNT_LINE_ID, COUNT_TASK_ID, INSTALLATION_ID, TASK_ID,
     add_count_line, add_equipment, add_equipment_installation, add_item_barcode,
@@ -508,3 +508,65 @@ def test_acceptance_6_scan_equipment_mismatch_on_confirm(api):
     assert resp.status_code == 409, body
     assert body['code'] == 'TASK_SCAN_EQUIPMENT_MISMATCH'
     assert installation_state(conn)['commission_result'] is None
+
+
+# ----------------------------------------------------------------------
+# P2-2：服务作业（service_default）零行确认 + 可选备注
+# ----------------------------------------------------------------------
+def _service_conn():
+    conn = build_d_series_db()
+    add_service_task(conn)
+    set_task_assignee(conn, SERVICE_TASK_ID, 'tester')
+    set_profile_mobile(conn, 'service_visit', True, 'service_default', False)
+    conn.commit()
+    return conn
+
+
+def test_service_1_zero_lines_with_note(api):
+    """零行契约：服务无物料行也可确认，备注进审计、任务完成、不产库存事务。"""
+    conn = _service_conn()
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=SERVICE_TASK_ID, payload={
+        'client_token': 'svc-1', 'note': '已更换滤芯'})
+    body = resp.get_json()
+    assert resp.status_code == 200, body
+    assert body['data']['task_status'] == 'done'
+    assert body['data']['transaction_ids'] == []
+    assert _txn_count(conn) == 0
+    snapshot = _confirm_event(conn, SERVICE_TASK_ID)
+    assert snapshot['result_profile'] == 'service_result'
+    assert snapshot['result'] == {'note': '已更换滤芯'}
+
+
+def test_service_2_zero_lines_without_note(api):
+    """服务备注可选：零行且无备注仍可完成，审计结果为空对象。"""
+    conn = _service_conn()
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=SERVICE_TASK_ID, payload={
+        'client_token': 'svc-2'})
+    body = resp.get_json()
+    assert resp.status_code == 200, body
+    assert body['data']['task_status'] == 'done'
+    assert _txn_count(conn) == 0
+    assert _confirm_event(conn, SERVICE_TASK_ID)['result'] == {}
+
+
+def test_service_3_non_spare_lines_do_not_post(api):
+    """工时/里程等非备件行（无 item_id）不产生库存事务。"""
+    conn = _service_conn()
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=SERVICE_TASK_ID, payload={
+        'client_token': 'svc-3',
+        'lines': [{'seq': 1, 'qty': 8}]})
+    body = resp.get_json()
+    assert resp.status_code == 200, body
+    assert body['data']['transaction_ids'] == []
+    assert _txn_count(conn) == 0
+
+
+def test_service_4_result_profile_routes_generic_confirm():
+    """服务结果不走生产报工；工序报工仍按 operation_qty 分流。"""
+    assert confirm_api._use_production_reporting(
+        {'result_profile': 'service_result'}) is False
+    assert confirm_api._use_production_reporting(
+        {'result_profile': 'operation_qty'}) is True

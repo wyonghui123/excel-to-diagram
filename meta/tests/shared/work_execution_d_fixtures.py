@@ -348,15 +348,36 @@ def equipment_state(conn, equipment_id=EQUIPMENT_ID):
 # ----------------------------------------------------------------------
 # D3 上门服务 / D4 采集
 # ----------------------------------------------------------------------
-def add_service_task(conn, task_id=SERVICE_TASK_ID):
+def add_service_task(conn, task_id=SERVICE_TASK_ID,
+                     doc_ref_type='work_order_operation',
+                     doc_ref_id=WORK_OPERATION_ID):
     conn.execute(
         'INSERT INTO tasks (id, title, type, status, executor_type, task_kind, '
         'doc_ref_type, doc_ref_id, origin_key, created_at) '
         "VALUES (?, '上门服务', 'story', 'ready', 'human', 'service_visit', "
-        "'work_order_operation', ?, 'svc:1', datetime('now'))",
-        [task_id, WORK_OPERATION_ID])
+        "?, ?, 'svc:1', datetime('now'))",
+        [task_id, doc_ref_type, doc_ref_id])
     conn.commit()
     return task_id
+
+
+def add_service_equipment(conn, equipment_id=EQUIPMENT_ID,
+                          work_order_id=WORK_ORDER_ID,
+                          operation_id=WORK_OPERATION_ID,
+                          location_id=LOCATION_ID, org_id=ORG_ID,
+                          planned_duration_minutes=90):
+    """P2-2：补服务投影所需的设备/工单位置/计划工时物理事实。"""
+    conn.execute(
+        'INSERT INTO equipment (id, equipment_no, name, asset_class, org_id, '
+        "location_id, lifecycle_status) VALUES (?, 'EQ-SVC', '服务设备', "
+        "'PRODUCTION', ?, ?, 'IN_SERVICE')",
+        [equipment_id, org_id, location_id])
+    conn.execute('UPDATE work_orders SET equipment_id = ? WHERE id = ?',
+                 [equipment_id, work_order_id])
+    conn.execute(
+        'UPDATE work_order_operations SET planned_duration_minutes = ? '
+        'WHERE id = ?', [planned_duration_minutes, operation_id])
+    conn.commit()
 
 
 def add_collection_task(conn, task_id=COLLECT_TASK_ID,

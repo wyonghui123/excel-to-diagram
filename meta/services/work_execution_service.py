@@ -380,6 +380,28 @@ def _acceptance_scan_facts(svc: 'WorkExecutionService',
     }
 
 
+def _service_scan_facts(svc: 'WorkExecutionService',
+                        task: Dict[str, Any]
+                        ) -> Optional[Dict[str, Any]]:
+    """服务作业扫码事实：工单工序无扫码校验项（工时/里程桌面补录）。
+
+    仅接受 result_profile=service_result 的任务；其它 work_order_operation
+    来源（VAS/生产）保持未登记语义，避免影子通过。
+    """
+    if (task.get('doc_ref_type') or '').strip() != 'work_order_operation':
+        return None
+    if _blank(task.get('doc_ref_id')):
+        return None
+    if (svc._load_profile(task.get('task_kind')).get('result_profile') or '') \
+            != 'service_result':
+        return None
+    return {
+        'equipment_id': None, 'item_id': None, 'batch_id': None,
+        'hu_id': None, 'location_id': None, 'org_location_id': None,
+        'stock_status': None,
+    }
+
+
 #: doc_ref_type -> 扫码上下文（S5：scan_targets 与 required 由此同一份生成）
 SCAN_CONTEXTS = {
     'inventory_count_line': ScanContext(
@@ -392,6 +414,12 @@ SCAN_CONTEXTS = {
         load=_acceptance_scan_facts,
         order=ACCEPTANCE_SCAN_ORDER,
         required=('equipment_code',),
+        check_expiry=False,
+        check_stock=False),
+    'work_order_operation': ScanContext(
+        load=_service_scan_facts,
+        order=(),
+        required=(),
         check_expiry=False,
         check_stock=False),
 }
@@ -2897,6 +2925,9 @@ class WorkExecutionService:
                     'TASK_SCAN_CONTEXT_UNSUPPORTED',
                     '该来源单据没有可用的扫码上下文',
                     {'task_id': task_id, 'doc_ref_type': task.get('doc_ref_type')})
+            if not scan_ctx.order and not scan_ctx.required:
+                # 服务作业：无扫码校验项，显式证据一律丢弃（不产生影子通过）
+                return {}
             ctx = {
                 'task_id': task_id, 'evidence': evidence, 'payload': payload,
                 'location_id': facts.get('location_id'),

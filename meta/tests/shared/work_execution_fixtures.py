@@ -1294,6 +1294,13 @@ def force_task_kind(conn, kind, task_id=TASK_ID):
     conn.commit()
 
 
+def set_task_doc_ref(conn, doc_ref_type, doc_ref_id, task_id=TASK_ID):
+    """改任务来源单据回链（验证投影按 doc_ref 分流）。"""
+    conn.execute('UPDATE tasks SET doc_ref_type = ?, doc_ref_id = ? '
+                 'WHERE id = ?', [doc_ref_type, doc_ref_id, task_id])
+    conn.commit()
+
+
 def set_profile_mobile(conn, kind, enabled, profile='wms_default',
                        offline=True):
     """更新作业类型的移动端配置（P0-1 字段）。"""

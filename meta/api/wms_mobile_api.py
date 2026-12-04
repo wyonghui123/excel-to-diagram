@@ -97,6 +97,20 @@ WHERE ei.id = ?
 LIMIT 1
 """
 
+#: 服务作业投影：无 warehouse_tasks 行，物理事实来自 work_order_operations
+_SERVICE_WORK_SQL = """
+SELECT o.id AS operation_id, o.work_order_id, o.operation_name,
+       o.status AS operation_status, o.planned_duration_minutes,
+       w.work_order_no,
+       l.id AS location_id, l.code AS location_code
+FROM work_order_operations o
+LEFT JOIN work_orders w ON w.id = o.work_order_id
+LEFT JOIN equipment e ON e.id = w.equipment_id
+LEFT JOIN locations l ON l.id = e.location_id
+WHERE o.id = ?
+LIMIT 1
+"""
+
 _ds_override = None
 
 
@@ -368,12 +382,61 @@ def _load_acceptance_work(ds, task: Dict[str, Any]):
     return work, scan_targets
 
 
+def _load_service_work(ds, task: Dict[str, Any]):
+    """服务作业只读投影；doc_ref 非 work_order_operation / 工序缺失返回 None。
+
+    服务结果只有备注（工时/里程/备件由桌面端补录），移动端零行确认。
+    """
+    if str(task.get('doc_ref_type') or '') != 'work_order_operation':
+        return None
+    doc_id = task.get('doc_ref_id')
+    if _blank(doc_id):
+        return None
+    try:
+        rows = ds.query(_SERVICE_WORK_SQL, [doc_id])
+    except Exception as e:  # noqa: BLE001 - 老库缺表不阻断详情
+        logger.warning('[wms-mobile] 服务工序查询失败: %s', e)
+        return None
+    if not rows:
+        return None
+    row = rows[0]
+    location = ({'id': row.get('location_id'), 'code': row.get('location_code')}
+                if not _blank(row.get('location_id')) else None)
+    work = {
+        'seq': 1,
+        'kind': task.get('task_kind'),
+        'doc': {'type': 'work_order_operation',
+                'id': row.get('operation_id'),
+                'work_order_id': row.get('work_order_id'),
+                'work_order_no': row.get('work_order_no'),
+                'operation_name': row.get('operation_name'),
+                'status': row.get('operation_status'),
+                'planned_duration_minutes': row.get('planned_duration_minutes')},
+        'item': None,
+        'location': location,
+        'from_location': None,
+        'to_location': None,
+        'batch': None,
+        'handling_unit': None,
+        'qty_planned': None,
+        'qty_confirmed': 0.0,
+        'qty_remaining': None,
+        'uom_code': '',
+        'stock_status': None,
+        # S4：结果录入契约由后端下发（仅备注），前端不按 task_kind 分支
+        'result_entry': {'kind': 'completion', 'note_field': 'note'},
+    }
+    # 服务作业无扫码校验项：与 SCAN_CONTEXTS['work_order_operation'] 一致
+    return work, {}
+
+
 #: result_profile -> 只读投影装载器（(ds, task) -> (work, scan_targets) | None）
 #: 主流程只查表，不按 task_kind / doc_ref 顺序分支（S4）
 WORK_PROJECTIONS = {
     'asset_result': _load_asset_work,
     'count_variance': _load_count_work,
     'acceptance_result': _load_acceptance_work,
+    'service_result': _load_service_work,
 }
 
 

@@ -124,6 +124,32 @@ describe('wmsTaskAdapter.buildConfirmPayload', () => {
     expect(payload.conclusion).toBe('PASS')
     expect(payload).not.toHaveProperty('note')
   })
+
+  it('完成型结果零行，仅携带可选备注', () => {
+    const payload = wmsTaskAdapter.buildConfirmPayload({
+      evidence: {},
+      clientToken: 'svc-1',
+      resultEntry: { kind: 'completion', note_field: 'note' },
+      result: { note: '已更换滤芯' }
+    })
+    expect(payload).toEqual({
+      client_token: 'svc-1',
+      lines: [],
+      scan_evidence: {},
+      note: '已更换滤芯'
+    })
+  })
+
+  it('完成型结果空备注不写入 note', () => {
+    const payload = wmsTaskAdapter.buildConfirmPayload({
+      evidence: {},
+      clientToken: 'svc-2',
+      resultEntry: { kind: 'completion' },
+      result: { note: '' }
+    })
+    expect(payload.lines).toEqual([])
+    expect(payload).not.toHaveProperty('note')
+  })
 })
 
 describe('wmsTaskAdapter.nextStepHint', () => {
@@ -163,6 +189,13 @@ describe('wmsTaskAdapter.nextStepHint', () => {
     expect(wmsTaskAdapter.nextStepHint({
       currentStep: null, steps, evidence: { location_code: 'LOC-1' }, resultEntry
     })).toBe('扫码完成（1/2），请选择验收结论')
+  })
+
+  it('完成型结果提示填写完成备注', () => {
+    const resultEntry = { kind: 'completion' }
+    expect(wmsTaskAdapter.nextStepHint({
+      currentStep: null, steps: [], evidence: {}, resultEntry
+    })).toBe('填写完成备注（可选）')
   })
 })
 

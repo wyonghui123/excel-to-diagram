@@ -16,17 +16,20 @@ import pytest
 from meta.api.wms_mobile_api import allowed_exception_types, work_detail
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.work_execution_service import WorkExecutionService
-from meta.tests.inventory_test_doubles import MemDS
+from meta.tests.inventory_test_doubles import LOCATION_ID, MemDS
 from meta.tests.shared.schema_subset import create_tables
 from meta.tests.shared.work_execution_fixtures import (
     ACCEPTANCE_TASK_ID, BATCH_ID, COUNT_LINE_ID, COUNT_TASK_ID, INSTALLATION_ID,
     TASK_ID, add_count_line, add_equipment, add_equipment_installation,
     add_item_barcode, add_non_move_task, add_plain_task, build_non_move_db,
     build_work_execution_db, enable_serial_tracking, force_task_kind,
-    set_profile_mobile, set_task_assignee, set_task_stock_status,
+    set_profile_mobile, set_task_assignee, set_task_doc_ref,
+    set_task_stock_status,
 )
 from meta.tests.shared.work_execution_d_fixtures import (
-    ASSET_TASK_ID, TO_LOCATION_ID, add_asset_task, build_d_series_db,
+    ASSET_TASK_ID, PROD_TASK_ID, SERVICE_TASK_ID, TO_LOCATION_ID,
+    WORK_OPERATION_ID, add_asset_task, add_production_task,
+    add_service_equipment, add_service_task, build_d_series_db,
 )
 
 pytestmark = pytest.mark.unit
@@ -548,4 +551,82 @@ class TestAcceptanceScanEvidence:
         with pytest.raises(InventoryError) as exc:
             service.assert_scan_evidence(ACCEPTANCE_TASK_ID, {
                 'scan_evidence': {'equipment_code': 'EQ-0007'}})
+        assert exc.value.code == 'TASK_SCAN_CONTEXT_UNSUPPORTED'
+
+
+# ----------------------------------------------------------------------
+# P2-2：服务作业投影（service_default / 完成备注 / 无扫码校验项）
+# ----------------------------------------------------------------------
+def _service_setup(task_id=SERVICE_TASK_ID,
+                   doc_ref_type='work_order_operation',
+                   doc_ref_id=WORK_OPERATION_ID):
+    conn = build_d_series_db()
+    add_service_equipment(conn)
+    add_service_task(conn, task_id, doc_ref_type=doc_ref_type,
+                     doc_ref_id=doc_ref_id)
+    set_task_assignee(conn, task_id, 'tester')
+    set_profile_mobile(conn, 'service_visit', True, 'service_default', False)
+    conn.commit()
+    return conn, MemDS(conn)
+
+
+class TestServiceWorkDetail:
+    def test_投影工单工序事实与完成契约(self):
+        _, ds = _service_setup()
+        payload, code = work_detail(SERVICE_TASK_ID, user=ADMIN,
+                                    data_source=ds)
+        assert code == 200, payload
+        data = payload['data']
+        work = data['work']
+        assert work['doc']['work_order_no'] == 'WO-D'
+        assert work['doc']['operation_name'] == '组装'
+        assert work['doc']['planned_duration_minutes'] == 90
+        assert work['location'] == {'id': LOCATION_ID, 'code': 'LOC7'}
+        assert work['qty_planned'] is None
+        assert work['qty_confirmed'] == 0.0
+        assert work['result_entry'] == {
+            'kind': 'completion', 'note_field': 'note'}
+        assert data['scan_targets'] == {}
+
+    def test_执行配置为service_default且离线关闭(self):
+        _, ds = _service_setup()
+        payload, _ = work_detail(SERVICE_TASK_ID, user=ADMIN, data_source=ds)
+        assert payload['data']['execution'] == {
+            'mobile_enabled': True,
+            'mobile_profile': 'service_default',
+            'offline_allowed': False,
+        }
+
+    def test_来源非工单工序fail_closed(self):
+        _, ds = _service_setup(doc_ref_type='delivery', doc_ref_id=1)
+        payload, code = work_detail(SERVICE_TASK_ID, user=ADMIN,
+                                    data_source=ds)
+        assert code == 409
+        assert payload['error_code'] == 'TASK_NOT_WORK_TASK'
+
+    def test_工序缺失fail_closed(self):
+        _, ds = _service_setup(doc_ref_id=999999)
+        payload, code = work_detail(SERVICE_TASK_ID, user=ADMIN,
+                                    data_source=ds)
+        assert code == 409
+        assert payload['error_code'] == 'TASK_NOT_WORK_TASK'
+
+
+class TestServiceScanEvidence:
+    def test_无扫码项时显式证据被丢弃(self):
+        _, ds = _service_setup()
+        out = WorkExecutionService(ds).assert_scan_evidence(
+            SERVICE_TASK_ID, {
+                'scan_evidence': {'location_code': 'LOC7',
+                                  'item_code': 'ITEM900'}})
+        assert out == {}
+
+    def test_生产工序共用来源不影子通过(self):
+        conn = build_d_series_db()
+        add_production_task(conn)
+        set_task_doc_ref(conn, 'work_order_operation', WORK_OPERATION_ID,
+                         task_id=PROD_TASK_ID)
+        with pytest.raises(InventoryError) as exc:
+            WorkExecutionService(MemDS(conn)).assert_scan_evidence(
+                PROD_TASK_ID, {'scan_evidence': {'location_code': 'LOC7'}})
         assert exc.value.code == 'TASK_SCAN_CONTEXT_UNSUPPORTED'

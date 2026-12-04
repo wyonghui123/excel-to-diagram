@@ -5,6 +5,7 @@
  * composables）不得出现 WMS 字段名。异常类型与 capabilities 一律以服务端为准。
  */
 import { resolveProvider } from './stepProviders'
+import { resolveResultEntry } from './resultEntryProviders'
 
 export const WMS_STATUS_LABELS = {
   ready: '待处理',
@@ -68,9 +69,7 @@ export const wmsTaskAdapter = {
 
   /** 下一步提示文案：派生自步骤机当前步，不另建步骤顺序。 */
   nextStepHint({ currentStep = null, steps = [], evidence = {}, resultEntry = null } = {}) {
-    const finishText = resultEntry?.kind === 'conclusion'
-      ? '请选择验收结论'
-      : '核对数量后确认'
+    const finishText = resolveResultEntry(resultEntry?.kind)?.finishText || '核对数量后确认'
     if (!steps.length) return finishText
     const done = steps.filter(step => {
       if (!step.repeat) return !!evidence[step.key]
@@ -90,7 +89,7 @@ export const wmsTaskAdapter = {
   /**
    * 确认载荷形状：单行数量 + 扫码证据。
    * - 资产作业无数量，行数量传 0。
-   * - 结论型结果（result_entry.kind === 'conclusion'，如验收）零行，附结论 / 备注。
+   * - 结果型（result_entry.kind 为 conclusion / completion）零行，附结果字段。
    */
   buildConfirmPayload({
     evidence = {}, form = {}, clientToken = '', exception = null, assetAction = '',
@@ -98,13 +97,13 @@ export const wmsTaskAdapter = {
   } = {}) {
     const scanEvidence = {}
     Object.entries(evidence).forEach(([k, v]) => { if (v) scanEvidence[k] = v })
-    const isConclusion = resultEntry?.kind === 'conclusion'
+    const isResultOnly = !!resolveResultEntry(resultEntry?.kind)
     const payload = {
       client_token: clientToken,
-      lines: isConclusion ? [] : [{ seq: 1, qty: assetAction ? 0 : Number(form.qty) }],
+      lines: isResultOnly ? [] : [{ seq: 1, qty: assetAction ? 0 : Number(form.qty) }],
       scan_evidence: scanEvidence
     }
-    if (isConclusion) {
+    if (isResultOnly) {
       if (result?.conclusion) payload.conclusion = result.conclusion
       if (result?.note) payload.note = result.note
     }
