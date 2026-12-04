@@ -277,3 +277,14 @@ Grep "v_doc_flow_consumed_qty" in meta/migrations
 | F-15 | 序列号扫码步骤（RF-08） | 已完成（T15，commit a0830b15）：`defaultScanSteps` 增 `serial_no` 重复步骤，`useScanStepMachine` 支持累加/去重，后端 `assert_scan_evidence` 校验并映射 409；`rfFlags.serialScanMode` 默认 `per_item` | 已落地；后续按 `rf_serial_scan_mode` 参数做逐件/关闭切换 | 无 |
 | F-16 | `/m` 列表类型过滤（RF-07-A） | 已完成（T14）：`mobileTaskStore` 增 `task_kinds` 白名单并前端过滤；后端 `task-board` 支持单值 `task_kind` | 已落地 | 无 |
 | F-17 | 任务池自动刷新 + 连续下一单（RF-09） | 已完成（T17）：列表可见时 15s 轮询（隐藏暂停、回前台/联网立即刷新、in-flight 去重）；终态「继续下一单」取同池首条并 `claimThenOpen`，`rf_auto_next` 默认 off | 已落地 | 无 |
+
+---
+
+## P2 - 验收 / 上门服务移动端执行（2026-12-04）
+
+> 来源：`docs/specs/spec-service-acceptance-mobile-execution-2026-12-04.md`（v0.2）。
+> 单一事实：`result_profile` 决定投影 / 结果 UI / 审计字段；`doc_ref_type` 只定位业务行；`mobile_profile` 只选扫码步骤。
+
+| # | 事项 | 现状 | 目标 | 依赖 |
+|---|------|------|------|------|
+| F-18 | 验收 / 上门服务移动端执行（P2） | 已完成：P2-0 `a7ea9ded`（注册表骨架）、P2-1 `49c0a079`（v459 + 验收投影/设备扫码/结论备注/零行）、P2-2 `a9f33105`（服务投影/零行确认/可选备注）。迁移 v459 放开 `acceptance`/`service_visit`（`acceptance_default`/`service_default`，禁离线）；服务无扫码校验项，结果只进 `task_events`（`note`），备件行仍走 `ISSUE_TO_WO` | 已落地 | 服务回写工单状态 / 离线 / 照片签名 后续立项 |
