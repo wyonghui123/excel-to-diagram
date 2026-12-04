@@ -723,6 +723,7 @@ import { useListPreferences, applyColumnOrder, filterHiddenColumns, resolvePageS
 import { useAssociationNavigation } from '@/composables/useAssociationNavigation'
 import { useBreakpoints } from '@/composables/useBreakpoints'
 import { useMenuPermissions } from '@/composables/useMenuPermissions'
+import { resolveEnumTagType } from '@/utils/enumColor'
 import { useCrudMessage } from '@/composables/useCrudMessage'
 import TableHeaderFilter from '@/components/common/TableHeaderFilter/TableHeaderFilter.vue'
 import ExportDialog from '@/components/common/ExportDialog/ExportDialog.vue'
@@ -1745,28 +1746,15 @@ function isBadgeColumn(column) {
     (column?.options && column.options.length > 0 && column.widget === 'tag')
 }
 
-const TAG_TYPE_MAP = {
-  success: 'success', warning: 'warning', danger: 'danger',
-  info: 'info', primary: '', default: '', error: 'danger',
-  green: 'success', red: 'danger', orange: 'warning', blue: 'primary',
-  gray: 'info', grey: 'info'
-}
-
-function getMappedTagType(colorValue) {
-  if (!colorValue) return ''
-  const mapped = TAG_TYPE_MAP[colorValue]
-  return mapped !== undefined ? mapped : ''
-}
-
 function getBadgeTagType(row, column) {
   const rawValue = row[column.prop]
   
   if (column.badgeColors) {
     const mappedColor = column.badgeColors[rawValue]
-    if (mappedColor) return getMappedTagType(mappedColor)
+    if (mappedColor) return resolveEnumTagType(mappedColor)
     if (column.type === 'boolean') {
       const altColor = column.badgeColors[rawValue ? true : false] || column.badgeColors[rawValue ? 'true' : 'false']
-      if (altColor) return getMappedTagType(altColor)
+      if (altColor) return resolveEnumTagType(altColor)
     }
   }
   
@@ -1780,7 +1768,7 @@ function getBadgeTagType(row, column) {
         (typeof e.value === 'boolean' && Number(e.value) === rawValue)
       )
     }
-    if (matched?.color) return getMappedTagType(matched.color)
+    if (matched?.color) return resolveEnumTagType(matched.color)
   }
   
   return ''

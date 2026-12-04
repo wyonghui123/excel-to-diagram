@@ -15,6 +15,7 @@
 
 import { computed, onMounted, ref, watch } from 'vue'
 import { useEnumMeta } from '@/composables/useEnumMeta'
+import { resolveEnumTagType } from '@/utils/enumColor'
 
 const props = defineProps({
   enumName: { type: String, default: '' },
@@ -22,14 +23,6 @@ const props = defineProps({
   // 迁移期可选：由调用方传入 ui-meta 的 schema_version，缺省走默认缓存
   schemaVersion: { type: String, default: undefined }
 })
-
-const COLOR_TO_TAG_TYPE = {
-  success: 'success',
-  warning: 'warning',
-  danger: 'danger',
-  info: 'info',
-  primary: 'primary'
-}
 
 const { load, getItem } = useEnumMeta()
 // 模块级缓存非响应式，加载完成后 bump 触发重新取值
@@ -39,7 +32,7 @@ const item = computed(() => {
   cacheTick.value // 建立响应式依赖
   return getItem(props.enumName, props.value)
 })
-const tagType = computed(() => COLOR_TO_TAG_TYPE[item.value?.color] || 'info')
+const tagType = computed(() => resolveEnumTagType(item.value?.color) || 'info')
 const displayValue = computed(() =>
   props.value === null || props.value === undefined ? '-' : String(props.value)
 )

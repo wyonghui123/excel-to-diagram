@@ -121,9 +121,6 @@ ui_view_config:
         sortable: true
         i18n_key: enum_type.field.category
         widget: badge
-        badge_colors:
-          system: default
-          business: primary
       - key: mutability
         title: 可维护性
         width: 120
@@ -452,16 +449,8 @@ ui_actions:
     permission: "enum_type:export"
     visible_when: true
 
-ui_badge:
-  category:
-    color_map:
-      system: info
-      business: info
-  mutability:
-    color_map:
-      fullEditable: info
-      extensible: info
-      locked: info
+# 颜色唯一真源 = fields[].enum_values[].color（T2）；
+# 列表/详情/表单的 badge 颜色均由后端按该字段派生，此处不再声明 badge_colors / ui_badge.color_map。
 
 routes:
   detail: /detail/enum_type
