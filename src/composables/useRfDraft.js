@@ -58,6 +58,17 @@ function storageKeys(storage) {
   return out
 }
 
+/** 清理本设备全部 RF 草稿（登出用；不依赖身份是否存在）。 */
+export function clearAllDrafts(customStorage) {
+  const storage = resolveStorage(customStorage)
+  storageKeys(storage).forEach((key) => {
+    if (!key.startsWith(KEY_PREFIX)) return
+    try {
+      storage.removeItem(key)
+    } catch { /* 静默 */ }
+  })
+}
+
 function pick(source, keys) {
   if (!source || typeof source !== 'object') return null
   const out = {}

@@ -9,39 +9,70 @@
       >‹ 返回</button>
       <span v-else class="mobile-layout__brand">{{ title }}</span>
 
-      <span class="mobile-layout__user">
-        <i class="mobile-layout__dot" :class="{ 'is-off': !online }" />
-        {{ userName || '未登录' }}
-      </span>
+      <div class="mobile-layout__right">
+        <button
+          v-if="outboxCount > 0"
+          type="button"
+          class="mobile-layout__outbox"
+          @click="outboxOpen = true"
+        >待重放 {{ outboxCount }}</button>
+        <span class="mobile-layout__user">
+          <i class="mobile-layout__dot" :class="{ 'is-off': !online }" />
+          {{ userName || '未登录' }}
+        </span>
+      </div>
     </header>
 
     <main class="mobile-layout__main">
       <slot />
     </main>
+
+    <OutboxSheet
+      v-if="outboxOpen"
+      @close="onOutboxClose"
+      @changed="refreshOutbox"
+    />
   </div>
 </template>
 
 <script setup>
 /**
  * MobileLayout - RF 手持全屏外壳：状态条 + 内容 + 底部安全区。
- * 不做侧栏/多标签；在线点取浏览器网络状态（提交仍以请求结果为准）。
+ * 不建侧栏/多标签；在线点只作提示（提交是否成功以请求结果为准）。
+ * 挂载期间启动离线队列单例重放器，卸载即停止。
  */
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/authStore'
+import { useOnlineStatus } from '@/composables/useOnlineStatus'
+import { getOfflineQueue } from '@/services/offlineQueue'
+import OutboxSheet from '@/components/mobile/OutboxSheet.vue'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const queue = getOfflineQueue()
 
-const online = ref(typeof navigator === 'undefined' ? true : navigator.onLine)
+const { online } = useOnlineStatus({ queue })
+const outboxOpen = ref(false)
+const outboxCount = ref(0)
 
 const userName = computed(() => authStore.userDisplayName || '')
 const title = computed(() => route.meta?.title || '现场作业')
 const showBack = computed(() => route.path !== '/m')
 
-function syncOnline() {
-  online.value = navigator.onLine
+async function refreshOutbox() {
+  try {
+    const summary = await queue.summary()
+    outboxCount.value = summary.pending + summary.failed
+  } catch {
+    outboxCount.value = 0
+  }
+}
+
+function onOutboxClose() {
+  outboxOpen.value = false
+  refreshOutbox()
 }
 
 function goBack() {
@@ -50,13 +81,12 @@ function goBack() {
 }
 
 onMounted(() => {
-  window.addEventListener('online', syncOnline)
-  window.addEventListener('offline', syncOnline)
+  queue.start()
+  refreshOutbox()
 })
 
 onUnmounted(() => {
-  window.removeEventListener('online', syncOnline)
-  window.removeEventListener('offline', syncOnline)
+  queue.stop()
 })
 </script>
 
@@ -93,6 +123,22 @@ onUnmounted(() => {
 }
 
 .mobile-layout__brand { font-weight: 600; }
+
+.mobile-layout__right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mobile-layout__outbox {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: transparent;
+  color: #fff;
+  font-size: 12px;
+}
 
 .mobile-layout__user {
   display: inline-flex;

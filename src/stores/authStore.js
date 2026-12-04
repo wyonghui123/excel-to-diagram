@@ -171,6 +171,13 @@ export const useAuthStore = defineStore('auth', () => {
     } catch (e) {
       logger.warn('[authStore.logout] clear storage failed:', e)
     }
+    // 3. 清理 RF 手持本地状态（草稿 / client_token / 离线队列），避免跨账号残留
+    try {
+      const { clearRfLocalState } = await import('@/services/rfLocalState')
+      await clearRfLocalState()
+    } catch (e) {
+      logger.warn('[authStore.logout] clear RF local state failed:', e)
+    }
   }
 
   async function changePassword(oldPassword, newPassword) {
