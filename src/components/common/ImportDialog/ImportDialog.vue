@@ -766,10 +766,6 @@ async function loadSchema() {
 
     if (schemaResult.success && schemaResult.data) {
       schema.value = schemaResult.data
-      const importConfig = metaService.getImportExportConfig(schemaResult.data)
-      if (importConfig?.conflictStrategy) {
-        conflictStrategy.value = importConfig.conflictStrategy
-      }
     }
 
     // 合并 API labels + props 传入的 objectTypeLabels (props 优先)

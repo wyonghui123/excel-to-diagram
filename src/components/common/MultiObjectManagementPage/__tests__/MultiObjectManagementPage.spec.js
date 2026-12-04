@@ -133,7 +133,7 @@ function mountPage(propsOverrides = {}, slots = {}) {
 
 describe('MultiObjectManagementPage', () => {
   beforeEach(() => {
-    // MOMP 的 setup 里会 useTabStore / useChartArchDataStore（[v32] 单一数据源），
+    // MOMP 的 setup 里会 useTabStore（[v32] 单一数据源），
     // 缺 Pinia 实例会在 mount 阶段直接抛 getActivePinia()，整文件用例全红。
     setActivePinia(createPinia())
     mockSelectedVersionId.value = 1

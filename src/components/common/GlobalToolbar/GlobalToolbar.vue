@@ -58,17 +58,6 @@
     <div v-if="!hideVersionContext" class="gt-sep"></div>
 
     <div class="gt-actions">
-      <el-tooltip v-if="!hideChartButton" :content="activeView === 'chart' ? '返回列表视图' : '图表视图'" placement="bottom" :teleported="false" popper-class="app-tooltip-popper">
-        <el-button
-          size="small"
-          :icon="TrendCharts"
-          :disabled="actionDisabled?.chart"
-          :class="['gt-btn-chart', { 'is-active': activeView === 'chart' }]"
-          @click="handleAction('chart')"
-        >
-          {{ activeView === 'chart' ? '返回列表' : '图表视图' }}
-        </el-button>
-      </el-tooltip>
       <!-- [FIX 2026-07-30 merge] 业务方 actions slot: 在默认按钮组之后注入自定义按钮（如图表展示 toggle） -->
       <slot name="actions" />
       <!-- [FIX 2026-08-04] 导入/导出移到图表展示按钮之后。
@@ -143,7 +132,7 @@
 
 <script setup>
 import { ref, computed, watch } from 'vue'
-import { Upload, Download, TrendCharts, Refresh, Switch } from '@element-plus/icons-vue'
+import { Upload, Download, Refresh, Switch } from '@element-plus/icons-vue'
 import { useVersionContext } from '@/composables/useVersionContext'
 
 const props = defineProps({
@@ -155,10 +144,6 @@ const props = defineProps({
     type: Boolean,
     default: true
   },
-  hideChartButton: {
-    type: Boolean,
-    default: false
-  },
   // [MOMP 通用化 2026-08-30] hideVersionContext=true 时隐藏产品/版本选择器（gt-context）区域，
   // 但保留 actions（刷新/导入/导出）。用于组织管理等无版本上下文的多对象页面。
   hideVersionContext: {
@@ -166,8 +151,8 @@ const props = defineProps({
     default: false
   },
   // [Phase 2 v2.3 §5.10.3] activeView: 当前激活的视图模式
-  // - 'list'（默认）: 显示"图表视图"按钮，点击跳转/toggle 到图表
-  // - 'chart': 显示"返回列表"按钮，按钮高亮 active 状态
+  // - 'list'（默认）: 显示导入/导出按钮
+  // - 'chart': 隐藏导入/导出（图表视图不执行列表操作）
   // 业务侧通过 v-model 或 :active-view 绑定，GlobalToolbar 仅展示，不持有状态
   activeView: {
     type: String,
@@ -422,39 +407,6 @@ defineExpose({
   min-height: 32px;
   max-height: 32px;
   box-sizing: border-box;
-}
-
-/* 图表视图按钮 - 突出主操作 */
-.gt-btn-chart {
-  width: auto !important;
-  min-width: 90px;
-  padding: 4px 12px !important;
-  background: rgba(234, 88, 12, 0.08) !important;
-  border: 1px solid var(--color-primary, #ea580c) !important;
-  color: var(--color-primary, #ea580c) !important;
-  font-weight: 500;
-  gap: 4px;
-
-  .el-icon {
-    font-size: 14px;
-  }
-
-  &:hover:not(:disabled) {
-    background: var(--color-primary, #ea580c) !important;
-    color: #fff !important;
-  }
-
-  &:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  /* [Phase 2 v2.3 §5.10.3] active 状态: viewMode === 'chart' 时高亮 */
-  &.is-active {
-    background: var(--color-primary, #ea580c) !important;
-    color: #fff !important;
-    box-shadow: 0 2px 6px rgba(234, 88, 12, 0.35);
-  }
 }
 
 /* 切换产品版本弹窗 */

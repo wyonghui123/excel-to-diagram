@@ -1,13 +1,24 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { ref, nextTick } from 'vue'
-import { mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
+import { mount, flushPromises } from '@vue/test-utils'
 
 vi.mock('@/services/boService', () => ({
   boService: {
     previewImport: vi.fn(),
     importDataAsync: vi.fn(),
     getImportStatus: vi.fn(),
-    downloadTemplate: vi.fn()
+    downloadTemplate: vi.fn(),
+    // [FIX 2026-12-05] ImportDialog 轮询结束会调用 clearCache, mock 缺失会抛
+    // "boService.clearCache is not a function"
+    clearCache: vi.fn()
+  }
+}))
+
+// [FIX 2026-12-05] loadSchema 用 Promise.all 同时拉 schema 与 /meta/objects,
+//   未 mock 时会发起真实请求 (无 Pinia → console 报错) 且 nextTick 无法等待完成
+vi.mock('@/services/objectTypeService', () => ({
+  objectTypeService: {
+    init: vi.fn().mockResolvedValue({})
   }
 }))
 
@@ -91,19 +102,13 @@ describe('ImportDialog Component', () => {
       expect(metaService.getSchema).toHaveBeenCalledWith('business_object')
     })
 
-    it('should build cascadeChain from metaService', async () => {
+    it('should not build cascadeChain (v1.2.12 已删除级联选择 UI)', async () => {
       const { default: ImportDialog } = await import('../ImportDialog.vue')
 
       metaService.getSchema.mockResolvedValue({
         success: true,
         data: mockSchema
       })
-
-      metaService.buildCascadeChain.mockReturnValue([
-        { field: 'version_id', label: '版本', cascadeLevel: 1 },
-        { field: 'domain_id', label: '领域', cascadeLevel: 2, dependsOn: 'version_id' },
-        { field: 'sub_domain_id', label: '子领域', cascadeLevel: 3, dependsOn: 'domain_id' }
-      ])
 
       wrapper = mount(ImportDialog, {
         props: defaultProps,
@@ -114,23 +119,19 @@ describe('ImportDialog Component', () => {
         }
       })
 
-      await nextTick()
+      await flushPromises()
 
-      const cascadeChain = wrapper.vm.cascadeChain
-      expect(metaService.buildCascadeChain).toHaveBeenCalledWith(mockSchema)
-      expect(cascadeChain.length).toBe(3)
+      // 级联层级选择 UI 已被 sheet-grouped layout 替代, 不再构建 cascadeChain
+      expect(metaService.buildCascadeChain).not.toHaveBeenCalled()
+      expect(wrapper.vm.cascadeChain).toBeUndefined()
     })
 
-    it('should set conflictStrategy from schema import_export config', async () => {
+    it('should derive conflictStrategy from createIfNotExists switch', async () => {
       const { default: ImportDialog } = await import('../ImportDialog.vue')
 
       metaService.getSchema.mockResolvedValue({
         success: true,
         data: mockSchema
-      })
-
-      metaService.getImportExportConfig.mockReturnValue({
-        conflictStrategy: 'skip'
       })
 
       wrapper = mount(ImportDialog, {
@@ -142,9 +143,13 @@ describe('ImportDialog Component', () => {
         }
       })
 
-      await nextTick()
+      await flushPromises()
 
-      expect(metaService.getImportExportConfig).toHaveBeenCalledWith(mockSchema)
+      // 默认「无则创建」→ upsert；关闭 → skip
+      expect(wrapper.vm.conflictStrategy).toBe('upsert')
+      wrapper.vm.createIfNotExists = false
+      await nextTick()
+      expect(wrapper.vm.conflictStrategy).toBe('skip')
     })
 
     it('should not reload schema if already loaded', async () => {
@@ -175,19 +180,14 @@ describe('ImportDialog Component', () => {
     })
   })
 
-  describe('元数据驱动 - cascadeChain', () => {
-    it('should compute cascadeChain correctly', async () => {
+  describe('级联选择 UI 已废弃', () => {
+    it('should not expose selectedCascadeFields', async () => {
       const { default: ImportDialog } = await import('../ImportDialog.vue')
 
       metaService.getSchema.mockResolvedValue({
         success: true,
         data: mockSchema
       })
-
-      metaService.buildCascadeChain.mockReturnValue([
-        { field: 'version_id', label: '版本', cascadeLevel: 1, parentLabel: null },
-        { field: 'domain_id', label: '领域', cascadeLevel: 2, parentLabel: '版本' }
-      ])
 
       wrapper = mount(ImportDialog, {
         props: defaultProps,
@@ -198,41 +198,10 @@ describe('ImportDialog Component', () => {
         }
       })
 
-      await nextTick()
+      await flushPromises()
 
-      expect(wrapper.vm.cascadeChain).toHaveLength(2)
-      expect(wrapper.vm.cascadeChain[0].label).toBe('版本')
-      expect(wrapper.vm.cascadeChain[1].label).toBe('领域')
-    })
-
-    it('should filter cascadeChain by selected fields', async () => {
-      const { default: ImportDialog } = await import('../ImportDialog.vue')
-
-      metaService.getSchema.mockResolvedValue({
-        success: true,
-        data: mockSchema
-      })
-
-      metaService.buildCascadeChain.mockReturnValue([
-        { field: 'version_id', label: '版本', cascadeLevel: 1 },
-        { field: 'domain_id', label: '领域', cascadeLevel: 2 },
-        { field: 'sub_domain_id', label: '子领域', cascadeLevel: 3 }
-      ])
-
-      wrapper = mount(ImportDialog, {
-        props: defaultProps,
-        global: {
-          stubs: {
-            'el-dialog': true
-          }
-        }
-      })
-
-      await nextTick()
-
-      const selectedFields = wrapper.vm.selectedCascadeFields
-      expect(selectedFields).toContain('domain_id')
-      expect(selectedFields).toContain('sub_domain_id')
+      // v1.2.12: cascadeChain / selectedCascadeFields 均随级联选择 UI 删除
+      expect(wrapper.vm.selectedCascadeFields).toBeUndefined()
     })
   })
 
@@ -254,7 +223,7 @@ describe('ImportDialog Component', () => {
         }
       })
 
-      await nextTick()
+      await flushPromises()
 
       expect(wrapper.vm.objectTypeName).toBe('服务模块')
     })
@@ -276,7 +245,7 @@ describe('ImportDialog Component', () => {
         }
       })
 
-      await nextTick()
+      await flushPromises()
 
       // 真实实现：field?.name || schema.name || props.objectType
       // 当字段未找到时，fallback 到 schema.name = '业务对象'
@@ -299,7 +268,7 @@ describe('ImportDialog Component', () => {
         }
       })
 
-      await nextTick()
+      await flushPromises()
 
       // schema 为 null 时，fallback 到 props.objectType
       expect(wrapper.vm.objectTypeName).toBe('unknown_field')
@@ -307,7 +276,7 @@ describe('ImportDialog Component', () => {
   })
 
   describe('元数据驱动 - importResultsTable', () => {
-    it('should get type labels from schema fields', async () => {
+    it('should get type labels from objectTypeLabels (not schema fields)', async () => {
       const { default: ImportDialog } = await import('../ImportDialog.vue')
 
       metaService.getSchema.mockResolvedValue({
@@ -316,13 +285,22 @@ describe('ImportDialog Component', () => {
       })
 
       wrapper = mount(ImportDialog, {
-        props: defaultProps,
+        props: {
+          ...defaultProps,
+          // [FIX 2026-12-05] v1.2.18 起结果表标签来自 objectTypeLabelsMap / props.objectTypeLabels
+          objectTypeLabels: {
+            domain_id: '领域',
+            sub_domain_id: '子领域'
+          }
+        },
         global: {
           stubs: {
             'el-dialog': true
           }
         }
       })
+
+      await flushPromises()
 
       // script setup 下 setData 不可用；用直接 ref 赋值
       wrapper.vm.importResult = {
@@ -363,18 +341,13 @@ describe('ImportDialog Component', () => {
   })
 
   describe('Preview Flow', () => {
-    it('should pass cascade_fields to previewImport API', async () => {
+    it('should pass context to previewImport without cascade_fields', async () => {
       const { default: ImportDialog } = await import('../ImportDialog.vue')
 
       metaService.getSchema.mockResolvedValue({
         success: true,
         data: mockSchema
       })
-
-      metaService.buildCascadeChain.mockReturnValue([
-        { field: 'version_id', label: '版本', cascadeLevel: 1 },
-        { field: 'domain_id', label: '领域', cascadeLevel: 2 }
-      ])
 
       boService.previewImport.mockResolvedValue({
         success: true,
@@ -390,25 +363,23 @@ describe('ImportDialog Component', () => {
         }
       })
 
-      await nextTick()
+      await flushPromises()
 
       // script setup 下 setData 不可用；用直接 ref 赋值
       wrapper.vm.selectedFile = { name: 'test.xlsx' }
       await wrapper.vm.startPreview()
 
       await nextTick()
-      expect(boService.previewImport).toHaveBeenCalledWith(
-        'business_object',
-        expect.any(Object),
-        expect.objectContaining({
-          cascade_fields: expect.arrayContaining(['domain_id'])
-        })
-      )
+      const options = boService.previewImport.mock.calls[0][2]
+      // [FIX 2026-12-05] v1.2.12 起 cascade_fields 是死参数, 已从请求中移除
+      expect(options).not.toHaveProperty('cascade_fields')
+      expect(options).toHaveProperty('version_id')
+      expect(options).toHaveProperty('product_id')
     })
   })
 
   describe('Import Flow', () => {
-    it('should pass cascade_fields to importDataAsync API', async () => {
+    it('should pass context to importDataAsync without cascade_fields', async () => {
       const { default: ImportDialog } = await import('../ImportDialog.vue')
 
       metaService.getSchema.mockResolvedValue({
@@ -418,10 +389,6 @@ describe('ImportDialog Component', () => {
 
       // 显式重置——避免其他测试的 mockReturnValue 副作用
       metaService.getImportExportConfig.mockReturnValue(undefined)
-
-      metaService.buildCascadeChain.mockReturnValue([
-        { field: 'domain_id', label: '领域', cascadeLevel: 2 }
-      ])
 
       boService.importDataAsync.mockResolvedValue({
         success: true,
@@ -442,7 +409,7 @@ describe('ImportDialog Component', () => {
         }
       })
 
-      await nextTick()
+      await flushPromises()
 
       // script setup 下 setData 不可用；用直接 ref 赋值
       wrapper.vm.selectedFile = { name: 'test.xlsx' }
@@ -451,14 +418,10 @@ describe('ImportDialog Component', () => {
       await wrapper.vm.startImport()
 
       await nextTick()
-      expect(boService.importDataAsync).toHaveBeenCalledWith(
-        expect.any(Object),
-        'upsert',
-        expect.objectContaining({
-          cascade_fields: expect.arrayContaining(['domain_id']),
-          version_id: 1
-        })
-      )
+      const options = boService.importDataAsync.mock.calls[0][2]
+      // [FIX 2026-12-05] v1.2.12 起 cascade_fields 是死参数, 已从请求中移除
+      expect(options).not.toHaveProperty('cascade_fields')
+      expect(options.version_id).toBe(1)
     })
   })
 
@@ -484,6 +447,10 @@ describe('ImportDialog Component', () => {
       expect(wrapper.vm.dialogTitle).toBe('数据校验')
 
       wrapper.vm.currentStep = 2
+      await nextTick()
+      expect(wrapper.vm.dialogTitle).toBe('执行导入')
+
+      wrapper.vm.currentStep = 3
       await nextTick()
       expect(wrapper.vm.dialogTitle).toBe('导入结果')
     })

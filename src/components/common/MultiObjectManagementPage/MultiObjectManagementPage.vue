@@ -5,7 +5,6 @@
       ref="globalToolbarRef"
       :compact="true"
       :action-disabled="actionDisabledMap"
-      :hide-chart-button="true"
       :hide-version-context="page.disableVersionContext"
       :active-view="viewMode"
       @change="handleToolbarChange"
@@ -254,7 +253,6 @@
 import { ref, watch, computed, reactive, onMounted, onActivated, onBeforeUnmount, provide } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { useTabStore } from '@/stores/tabStore'
-import { useChartArchDataStore } from '@/stores/chartArchDataStore'
 import { FolderOpened, Connection, TrendCharts } from '@element-plus/icons-vue'
 import { MasterDetailLayout } from '@/components/common/MasterDetailLayout'
 import { MetaListPage } from '@/components/common/MetaListPage'
@@ -320,9 +318,8 @@ const showVersionScopedContent = computed(() =>
   page.disableVersionContext || !!page.versionContext?.selectedVersionId
 )
 
-// [v32] 引入 chart tab 的 Pinia stores (单一数据源)
+// [v32] 引入 tabStore（离开页面时校正 tab 的 fullPath）
 const tabStore = useTabStore()
-const chartStore = useChartArchDataStore()
 
 const scopeTreeRef = ref(null)
 const globalToolbarRef = ref(null)
@@ -838,7 +835,7 @@ onBeforeRouteLeave((_to, _from) => {
     console.warn('[v39.7] Failed to save state on route leave:', e)
   }
 
-  // tabStore / chartStore 已在 setup() 顶部声明, 此处直接使用闭包引用
+  // tabStore 已在 setup() 顶部声明, 此处直接使用闭包引用
   const tabEntry = tabStore.tabs.find(t => t.id === route?.path)
   if (tabEntry && tabEntry.path !== route.fullPath) {
     tabStore.closeTab(route.path)
@@ -887,50 +884,11 @@ const currentTotalCount = computed(() => {
 const actionDisabledMap = computed(() => ({
   import: !page.canImport,
   export: !page.canExport,
-  chart: !page.canShowChart,
   refresh: !page.canRefresh
 }))
 
 function onGlobalAction(action) {
-  if (action === 'chart') {
-    const chartData = page.handleGlobalAction('chart')
-    if (chartData) {
-      // [v32] 双层数据源: chartStore (主) + sessionStorage (备份)
-      //   1) chartStore (Pinia in-memory): 跨组件共享, 用于 tab re-click
-      //   2) sessionStorage 备份: 用于 F5 刷新场景 (Pinia 状态丢失但 sessionStorage 持久)
-      chartStore.setArchData(chartData)
-
-      // [v32-FIX] sessionStorage 备份, 应对 F5 刷新
-      //   Pinia 状态在 F5 后丢失, 但 sessionStorage 保留
-      //   chart tab onMounted 会先查 Pinia, 找不到再读 sessionStorage
-      try {
-        sessionStorage.setItem('lastArchDataForDiagram', JSON.stringify(chartData))
-        sessionStorage.setItem('archDataForDiagram', JSON.stringify(chartData))
-        sessionStorage.setItem('archDataCurrentStep', '3')
-      } catch (e) {
-        console.warn('[v32] failed to backup archData to sessionStorage:', e)
-      }
-
-      const chartTabId = '/archdata-chart'
-      const existingTab = tabStore.tabs.find(t => t.id === chartTabId)
-      if (existingTab) {
-        // [v32] 确保 tab 可关闭 (防止 localStorage 恢复的 stale pinned/closable)
-        existingTab.closable = true
-        existingTab.pinned = false
-        tabStore.switchTab(chartTabId)
-      } else {
-        tabStore.openTab({
-          id: chartTabId,
-          label: '架构数据图表',
-          path: chartTabId,
-          pinned: false
-        })
-      }
-      router.push(chartTabId)
-    }
-    return
-  }
-  // [FIX 2026-08-03] 非 chart action 透传给父组件 (如 refresh → ArchDataManagement.handleToolbarAction)
+  // [FIX 2026-08-03] action 透传给父组件 (如 refresh → ArchDataManagement.handleToolbarAction)
   //   原: 只调 page.handleGlobalAction, 父组件 (ArchDataManagement) 的 @toolbar-action 永远不触发.
   //   现: emit('toolbarAction', action) 让父组件能响应 refresh/import/export 等 action.
   //   refresh 特殊处理: 只 emit, 不调 page.handleGlobalAction (避免异步 generateDiagram 覆盖 reload nonce).

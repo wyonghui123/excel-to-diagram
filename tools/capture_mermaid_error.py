@@ -45,7 +45,7 @@ def main():
 
         # Wait for data
         for _ in range(15):
-            btn_enabled = page.evaluate('() => !document.querySelector(".gt-btn-chart")?.disabled')
+            btn_enabled = page.evaluate('() => !document.querySelector(".gt-btn-chart-toggle")?.disabled')
             if btn_enabled:
                 break
             time.sleep(2)
@@ -121,14 +121,14 @@ def main():
 
         # Check if chart button is now enabled
         btn_state = page.evaluate("""() => ({
-            disabled: document.querySelector('.gt-btn-chart')?.disabled,
-            text: document.querySelector('.gt-btn-chart')?.textContent,
+            disabled: document.querySelector('.gt-btn-chart-toggle')?.disabled,
+            text: document.querySelector('.gt-btn-chart-toggle')?.textContent,
         })""")
         print(f'  Chart button state: {json.dumps(btn_state)}')
 
         # Click chart view
         print('[5] Clicking chart view...')
-        chart_btn = page.query_selector('.gt-btn-chart')
+        chart_btn = page.query_selector('.gt-btn-chart-toggle')
         if chart_btn and not chart_btn.is_disabled():
             chart_btn.click()
             print('  Clicked chart view')
