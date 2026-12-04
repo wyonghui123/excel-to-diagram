@@ -285,7 +285,7 @@
 
 <script setup>
 import { ref, computed, watch, reactive } from 'vue'
-import EmptyState from './EmptyState.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 import ImportDialog from './ImportDialog'
 import ExportDialog from './ExportDialog'
 import { boService } from '@/services/boService.js'

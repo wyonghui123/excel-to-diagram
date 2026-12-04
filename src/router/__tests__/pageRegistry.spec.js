@@ -3,13 +3,13 @@ import fs from 'fs'
 import path from 'path'
 import {
   PAGE_TYPE, PAGE_TYPE_COMPONENTS, PAGE_TYPE_ROUTE_TEMPLATES
-} from '../pageTypes'
+} from '../pageRegistry'
 import { resolveRoutePath } from '@/utils/routeTemplate'
 
 const SRC_ROOT = path.resolve(__dirname, '../..')
 const read = (rel) => fs.readFileSync(path.join(SRC_ROOT, rel), 'utf8')
 
-describe('pageTypes 唯一真源（T6）', () => {
+describe('pageRegistry 唯一真源（T6）', () => {
   it('组件型 page_type 都有懒加载组件，custom_page/dashboard 不注册组件', () => {
     for (const type of [
       PAGE_TYPE.OBJECT_LIST, PAGE_TYPE.OBJECT_DETAIL, PAGE_TYPE.MULTI_OBJECT_HUB,
@@ -38,14 +38,14 @@ describe('pageTypes 唯一真源（T6）', () => {
     expect(resolveRoutePath({ page_type: 'unknown_type', menu_code: 'my_page' })).toBe('/my-page')
   })
 
-  it('4 个消费方均从 constants/pageTypes 取值，不再本地重复登记', () => {
+  it('4 个消费方均从 router/pageRegistry 取值，不再本地重复登记', () => {
     for (const rel of [
       'router/dynamicRoutes.js',
       'utils/routeTemplate.js',
       'composables/useMenuPermissions.js',
       'views/GenericTabContainer.vue'
     ]) {
-      expect(read(rel)).toContain('@/constants/pageTypes')
+      expect(read(rel)).toContain('@/router/pageRegistry')
     }
   })
 })

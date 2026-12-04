@@ -135,9 +135,9 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, toRef, watch } from 'vue'
-import { AppIcon } from '@/components/common/AppIcon'
-import AppAlert from '@/components/common/AppAlert/AppAlert.vue'
-import AppCard from '@/components/common/AppCard/AppCard.vue'
+import { AppIcon } from '@/components/ui/AppIcon'
+import AppAlert from '@/components/ui/AppAlert/AppAlert.vue'
+import AppCard from '@/components/ui/AppCard/AppCard.vue'
 import MenuPermissionMatrix from './MenuPermissionMatrix.vue'
 import ResourceActionMatrix from './ResourceActionMatrix.vue'
 // [Spec 21 FR-005 PM 反馈 2026-09-12] ObjectOwdPanel 已从权限集详情页移除

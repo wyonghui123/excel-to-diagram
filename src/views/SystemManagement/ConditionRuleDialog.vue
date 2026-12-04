@@ -185,7 +185,7 @@
 <script setup>
 import { computed, watch } from 'vue'
 import { AppModal, AppButton } from '@/components/common'
-import AppIcon from '@/components/common/AppIcon/AppIcon.vue'
+import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 import { ConditionRuleBuilder } from '@/components/common/ConditionRuleBuilder'
 import * as permService from '@/services/permissionService'
 import { useConditionRuleDialog } from '@/composables/useConditionRuleDialog'

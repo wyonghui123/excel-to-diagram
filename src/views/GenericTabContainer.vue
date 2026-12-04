@@ -54,7 +54,7 @@ import { SubNavTabs } from '@/components/common'
 import GenericObjectList from '@/views/GenericObjectList.vue'
 import { useMenuPermissions } from '@/composables/useMenuPermissions'
 import { getGroupTabs, getGroupTitle } from '@/config/menuConfig'
-import { PAGE_TYPE } from '@/constants/pageTypes'
+import { PAGE_TYPE } from '@/router/pageRegistry'
 
 const props = defineProps({
   group: {

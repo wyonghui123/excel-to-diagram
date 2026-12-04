@@ -10,7 +10,12 @@
      `services/`、`router/` 与 `components/business/`；
   5. 业务侧（views / components / services / stores）不得深层 import
      `composables/useMermaid/**` 或 `components/MermaidComponent.vue`，
-     必须经 `@/platform/diagram`（含 `syntax.js` / `annotation.js` 纯 JS 子入口）消费。
+     必须经 `@/platform/diagram`（含 `syntax.js` / `annotation.js` 纯 JS 子入口）消费；
+  6. FE-L1 业务平台（services / components/business|common / composables/useMeta*）
+     不得 import `views/`（components 由规则 2 覆盖，此规则补齐 services 与 composables）；
+  7. FE-L1 业务平台不得 import `stores/`（横切，B→X）；
+  8. FE-L0 技术平台中尚未被规则 3/4 覆盖的 constants / styles / components/ui
+     不得 import `views/`（T→D）。
 
 存量冻结为下列文件集合，只减不增；新增违规即红（TBD-7）。
 
@@ -70,11 +75,65 @@ FROZEN_DIAGRAM_INTERNAL_FILES = frozenset({
     'src/components/AADiagramApp.vue',
 })
 
+#: FE-L1 业务平台目录（components/common 由规则 2 覆盖 views 依赖，此处仍算 B 层）。
+BUSINESS_PLATFORM_DIRS = (
+    SRC_DIR / 'services',
+    SRC_DIR / 'components' / 'business',
+    SRC_DIR / 'components' / 'common',
+)
+
+#: FE-L0 技术平台中规则 3/4 未覆盖的目录（platform / utils 已有独立规则）。
+TECHNICAL_PLATFORM_DIRS = (
+    SRC_DIR / 'constants',
+    SRC_DIR / 'styles',
+    SRC_DIR / 'components' / 'ui',
+)
+
+#: B→D：业务平台反向依赖 views 的存量（6 文件 / 8 处；components/common 待 T5 拆分归位）。
+FROZEN_BUSINESS_DOMAIN_FILES = frozenset({
+    'src/components/common/DetailPage/DetailPage.vue',
+    'src/components/common/MultiObjectHubPage/MultiObjectHubPage.vue',
+    'src/components/common/ObjectPage/ObjectPageContent.vue',
+    'src/components/common/ObjectPage/RelatedTasksSection.vue',
+    'src/components/common/ReadonlyAggregateSection/ReadonlyAggregateSection.vue',
+    'src/components/common/RelationScopeTree/RelationScopeTree.vue',
+})
+
+#: B→X：业务平台 import stores（横切）的存量（只减不增，目标 0）。
+FROZEN_BUSINESS_CROSSCUT_FILES = frozenset({
+    'src/components/common/AppLayout/AppLayout.vue',
+    'src/components/common/AppRootLayout.vue',
+    'src/components/common/DetailPage/DetailPage.vue',
+    'src/components/common/ExportDialog/ExportDialog.vue',
+    'src/components/common/MetaListPage/MetaListPage.vue',
+    'src/components/common/MetaResourcePage.vue',
+    'src/components/common/MultiObjectManagementPage/MultiObjectManagementPage.vue',
+    'src/components/common/ObjectPage/AssociationSection.vue',
+    'src/components/common/ObjectPage/ObjectRelationsSection.vue',
+    'src/components/common/PageShell/PageShell.vue',
+    'src/components/common/RelationScopeTree/RelationScopeTree.vue',
+    'src/components/common/TenantBadge.vue',
+    'src/components/common/TenantNotice.vue',
+    'src/components/common/TenantSwitcher.vue',
+    'src/components/common/TopNavHeader/TopNavHeader.vue',
+    'src/composables/useMetaList.js',
+    'src/services/DateFormatService.js',
+    'src/services/baseService.js',
+    'src/services/graphqlClient.js',
+    'src/services/rfLocalState.js',
+})
+
+#: T→D：constants / styles / components/ui 反向依赖 views 的存量（T4 已迁走 pageTypes，当前 0）。
+FROZEN_PLATFORM_DOMAIN_FILES = frozenset()
+
 VIEW_HTTP_RE = re.compile(
     r"from\s+['\"]axios['\"]|require\(\s*['\"]axios['\"]\s*\)|\bfetch\s*\(",
 )
-COMPONENT_VIEW_IMPORT_RE = re.compile(
+DOMAIN_IMPORT_RE = re.compile(
     r"(?:from|import\()\s*['\"][^'\"]*views/",
+)
+CROSSCUT_IMPORT_RE = re.compile(
+    r"(?:from|import\()\s*['\"][^'\"]*stores/",
 )
 UTILS_UPWARD_IMPORT_RE = re.compile(
     r"(?:from|import\()\s*['\"][^'\"]*(?:views|components)/",
@@ -94,17 +153,23 @@ def _is_test_file(path):
     return any(marker in rel for marker in TEST_MARKERS)
 
 
-def _scan(root, pattern, base=None):
-    """返回 root 下命中 pattern 的非测试源文件（相对 base 的 POSIX 路径）。"""
-    base = base or REPO_ROOT
-    found = set()
+def _iter_sources(root):
+    """产出 root 下的非测试源文件。"""
     if not root.is_dir():
-        return found
+        return
     for path in root.rglob('*'):
         if not path.is_file() or path.suffix not in SOURCE_SUFFIXES:
             continue
         if _is_test_file(path):
             continue
+        yield path
+
+
+def _scan_files(files, pattern, base=None):
+    """返回 files 中命中 pattern 的文件（相对 base 的 POSIX 路径）。"""
+    base = base or REPO_ROOT
+    found = set()
+    for path in files:
         try:
             text = path.read_text(encoding='utf-8')
         except (OSError, UnicodeDecodeError):
@@ -114,6 +179,30 @@ def _scan(root, pattern, base=None):
     return found
 
 
+def _scan(root, pattern, base=None):
+    """返回 root 下命中 pattern 的非测试源文件（相对 base 的 POSIX 路径）。"""
+    return _scan_files(_iter_sources(root), pattern, base)
+
+
+def _scan_many(roots, pattern, base=None):
+    found = set()
+    for root in roots:
+        found |= _scan(root, pattern, base)
+    return found
+
+
+def _scan_business_platform(pattern):
+    """扫描 FE-L1 业务平台（services / components/business|common / composables/useMeta*）。"""
+    files = []
+    for root in BUSINESS_PLATFORM_DIRS:
+        files.extend(_iter_sources(root))
+    files.extend(
+        path for path in _iter_sources(SRC_DIR / 'composables')
+        if path.name.startswith('useMeta')
+    )
+    return _scan_files(files, pattern)
+
+
 def test_views_no_new_direct_http():
     actual = _scan(VIEWS_DIR, VIEW_HTTP_RE)
     added = sorted(actual - FROZEN_VIEW_HTTP_FILES)
@@ -121,9 +210,27 @@ def test_views_no_new_direct_http():
 
 
 def test_components_no_new_view_imports():
-    actual = _scan(COMPONENTS_DIR, COMPONENT_VIEW_IMPORT_RE)
+    actual = _scan(COMPONENTS_DIR, DOMAIN_IMPORT_RE)
     added = sorted(actual - FROZEN_COMPONENT_VIEW_FILES)
     assert not added, 'components 新增对 views 的反向依赖：%s' % added
+
+
+def test_business_platform_no_domain_imports():
+    actual = _scan_business_platform(DOMAIN_IMPORT_RE)
+    added = sorted(actual - FROZEN_BUSINESS_DOMAIN_FILES)
+    assert not added, '业务平台新增对 views 的反向依赖（B→D）：%s' % added
+
+
+def test_business_platform_no_crosscut_imports():
+    actual = _scan_business_platform(CROSSCUT_IMPORT_RE)
+    added = sorted(actual - FROZEN_BUSINESS_CROSSCUT_FILES)
+    assert not added, '业务平台新增对 stores 的依赖（B→X）：%s' % added
+
+
+def test_technical_platform_no_domain_imports():
+    actual = _scan_many(TECHNICAL_PLATFORM_DIRS, DOMAIN_IMPORT_RE)
+    added = sorted(actual - FROZEN_PLATFORM_DOMAIN_FILES)
+    assert not added, '技术平台新增对 views 的依赖（T→D）：%s' % added
 
 
 def test_utils_no_upward_imports():
@@ -159,7 +266,7 @@ def test_guard_detects_violation(tmp_path):
         encoding='utf-8')
 
     assert _scan(tmp_path / 'views', VIEW_HTTP_RE, base=tmp_path) == {'views/BadView.vue'}
-    assert _scan(tmp_path / 'components', COMPONENT_VIEW_IMPORT_RE,
+    assert _scan(tmp_path / 'components', DOMAIN_IMPORT_RE,
                  base=tmp_path) == {'components/BadComponent.vue'}
 
     util = tmp_path / 'utils' / 'badUtils.js'
@@ -180,3 +287,23 @@ def test_guard_detects_violation(tmp_path):
         encoding='utf-8')
     assert _scan(tmp_path / 'views', DIAGRAM_INTERNAL_IMPORT_RE,
                  base=tmp_path) == {'views/DeepDiagramView.vue'}
+
+    service = tmp_path / 'services' / 'badService.js'
+    service.parent.mkdir()
+    service.write_text("import V from '@/views/Foo.vue'\n", encoding='utf-8')
+    assert _scan(tmp_path / 'services', DOMAIN_IMPORT_RE,
+                 base=tmp_path) == {'services/badService.js'}
+
+    store_user = tmp_path / 'components' / 'BadStoreUser.vue'
+    store_user.write_text(
+        "<script setup>\nimport { useAuthStore } from '@/stores/authStore'\n</script>\n",
+        encoding='utf-8')
+    assert _scan(tmp_path / 'components', CROSSCUT_IMPORT_RE,
+                 base=tmp_path) == {'components/BadStoreUser.vue'}
+
+    page_types = tmp_path / 'constants' / 'badPageTypes.js'
+    page_types.parent.mkdir()
+    page_types.write_text(
+        "export const Foo = () => import('@/views/Foo.vue')\n", encoding='utf-8')
+    assert _scan_many([tmp_path / 'constants'], DOMAIN_IMPORT_RE,
+                      base=tmp_path) == {'constants/badPageTypes.js'}

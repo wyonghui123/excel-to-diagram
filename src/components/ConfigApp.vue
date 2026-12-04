@@ -314,7 +314,7 @@
 </template>
 
 <script>
-import { AppIcon } from '@/components/common/AppIcon'
+import { AppIcon } from '@/components/ui/AppIcon'
 import { useMessage } from '@/composables/useMessage'
 import { useInstanceInfo } from '@/composables/useInstanceInfo'
 import { apiV2 } from '@/utils/httpClient'

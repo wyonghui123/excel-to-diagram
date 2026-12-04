@@ -75,7 +75,7 @@ const _dbgLog = (...args) => { const d = (typeof window !== 'undefined' && windo
 const _dbgTrace = (...args) => { const d = (typeof window !== 'undefined' && window.__archPage && window.__archPage.debug); if (d && d.isDebug && typeof d.debugTrace === 'function') d.debugTrace(...args) }
 
 import { AppButton } from '../../../../components/common'
-import { AppIcon } from '../../../../components/common/AppIcon'
+import { AppIcon } from '@/components/ui/AppIcon'
 // [平台化 2026-12-04] 图表渲染组件统一经 @/platform/diagram 门面消费
 import { MermaidComponent } from '@/platform/diagram'
 import FeishuBotPanel from '../../../../components/FeishuBotPanel.vue'

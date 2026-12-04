@@ -224,7 +224,7 @@
 <script setup>
 import { ref, reactive, computed, watch, onMounted, nextTick } from 'vue'
 import { AppSelect, AppButton, AppAlert, AppInput } from '@/components/common'
-import AppIcon from '../AppIcon/AppIcon.vue'
+import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 import ValueHelpSelector from './ValueHelpSelector.vue'
 import { PERMISSION_LEVELS } from './types.js'
 import permissionService from '@/services/permissionService'

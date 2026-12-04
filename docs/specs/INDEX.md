@@ -1,22 +1,26 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 472 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 476 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (346)
+## （根目录） (350)
 
 - [供应商生命周期 — 对象 / 关系 / 流程 / 逻辑（细化设计）](spec-supplier-lifecycle-object-model-2026-12-03.md) · 1647 行 · 2026-12-04
 - [战略合同层 Spec（Strategic Contract Layer）](spec-strategic-contract-2026-12-03.md) · 987 行 · 2026-12-04
 - [Spec: 规则模型适用范围与分域契约（Rule Model Scope）](spec-rule-model-scope-2026-12-03.md) · 510 行 · 2026-12-04
 - [设计稿：财务模块边界与过账架构 — 元数据驱动 + 单一事实架构](spec-project-g15-finance-boundary-2026-11-04.md) — 设计稿（仅研究 · 594 行 · 2026-12-04
 - [平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）](spec-platform-layering-execution-kernel-2026-12-01.md) · 1032 行 · 2026-12-04
+- [平台分层与业务域轴细化 Spec（域清单补全 + 前端分层）](spec-platform-layering-domain-axis-refinement-2026-12-04.md) · 287 行 · 2026-12-04
 - [电子签 P1 收口：发起入口 / 到期作业 / 失败补偿 —— Spec + RFC](spec-platform-e-signature-p1-closure-2026-12-04.md) · 703 行 · 2026-12-04
 - [采购组织/法人建模与会签审批 — 决策研究（Q1/Q5）](research-supplier-org-approval-2026-12-04.md) · 156 行 · 2026-12-04
 - [SAP S/4HANA 与 Workday 供应商生命周期管理研究报告](research-supplier-lifecycle-sap-workday-2026-12-03.md) · 400 行 · 2026-12-04
 - [JAGGAER / GEP SMART / Zycus 供应商生命周期管理竞品研究报告](research-supplier-lifecycle-jaggaer-gep-zycus-2026-12-03.md) · 338 行 · 2026-12-04
 - [Coupa 与 Ivalua 供应商生命周期管理研究报告](research-supplier-lifecycle-coupa-ivalua-2026-12-03.md) · 331 行 · 2026-12-04
 - [供应商生命周期管理 — 跨产品横向对标合并](research-supplier-lifecycle-benchmark-2026-12-03.md) · 201 行 · 2026-12-04
+- [Salesforce 客户关系管理（CRM）研究报告](research-salesforce-crm-2026-12-04.md) · 410 行 · 2026-12-04
+- [Oracle Fusion Cloud 客户生命周期管理研究报告](research-customer-lifecycle-fusion-2026-12-04.md) · 309 行 · 2026-12-04
+- [Oracle Fusion Cloud 客户关系管理（CRM）研究报告](research-crm-fusion-2026-12-04.md) · 328 行 · 2026-12-04
 - [电子签署前端 UI 需求（P1）](spec-signature-ui-2026-12-03.md) · 338 行 · 2026-12-03
 - [平台级电子签署 Spec（E-Signature）](spec-platform-e-signature-2026-12-03.md) · 659 行 · 2026-12-03
 - [平台级文档抽取 / OCR Spec（Document Extraction）](spec-platform-document-extraction-2026-12-02.md) · 736 行 · 2026-12-03

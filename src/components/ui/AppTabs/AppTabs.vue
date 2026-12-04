@@ -51,7 +51,7 @@
 
 <script setup>
 import { ref, computed } from 'vue'
-import { AppIcon } from '@/components/common/AppIcon'
+import { AppIcon } from '@/components/ui/AppIcon'
 
 const MAX_VISIBLE_TABS = 8
 

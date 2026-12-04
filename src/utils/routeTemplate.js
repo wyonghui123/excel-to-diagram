@@ -1,4 +1,4 @@
-import { PAGE_TYPE_ROUTE_TEMPLATES } from '@/constants/pageTypes'
+import { PAGE_TYPE_ROUTE_TEMPLATES } from '@/router/pageRegistry'
 
 export function resolveRoutePath(menu) {
   if (menu.menu_path) return menu.menu_path

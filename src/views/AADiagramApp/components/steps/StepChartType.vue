@@ -51,7 +51,7 @@
 
 <script>
 import { AppButton } from '../../../../components/common'
-import { AppIcon } from '../../../../components/common/AppIcon'
+import { AppIcon } from '@/components/ui/AppIcon'
 import StepScopeSummary from './StepScopeSummary.vue'
 
 export default {

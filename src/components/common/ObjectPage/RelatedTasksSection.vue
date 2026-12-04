@@ -57,7 +57,7 @@
 
 <script setup>
 import { onMounted, ref, watch } from 'vue'
-import AppIcon from '../AppIcon/AppIcon.vue'
+import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 import TaskDetailDrawer from '@/views/TaskCenter/TaskDetailDrawer.vue'
 import { apiV2 } from '@/utils/httpClient'
 

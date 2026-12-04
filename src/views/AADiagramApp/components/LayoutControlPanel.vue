@@ -91,7 +91,7 @@
 import { ref, watch, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import LayoutGroupNode from './LayoutGroupNode.vue'
 import { Expand, ArrowDown, Plus, Top } from '@element-plus/icons-vue'
-import { AppButton } from '@/components/common/AppButton'
+import { AppButton } from '@/components/ui/AppButton'
 import { useDiagramConfigStore } from '@/stores/diagramConfigStore'
 import { createGroupId, GroupType } from '@/services/groupModel/types.js'
 import { setSubtreeEnabled, collapseToNode, showDescendantsOnly } from '@/composables/useViewTemplates'

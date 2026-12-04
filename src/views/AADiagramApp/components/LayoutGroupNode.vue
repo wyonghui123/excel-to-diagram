@@ -123,7 +123,7 @@
 
 <script setup>
 import { ref, computed, nextTick, watch } from 'vue'
-import { AppIcon } from '@/components/common/AppIcon'
+import { AppIcon } from '@/components/ui/AppIcon'
 import { useGroupDisplay } from '@/composables/useGroupDisplay'
 import { useDiagramConfigStore } from '@/stores/diagramConfigStore'
 

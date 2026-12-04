@@ -166,7 +166,7 @@
 
 <script setup>
 import { ref, reactive, computed, watch, onBeforeUnmount } from 'vue'
-import AppIcon from '../AppIcon/AppIcon.vue'
+import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 import AttachmentExtractionDrawer from './AttachmentExtractionDrawer.vue'
 import { useMessage } from '@/composables/useMessage'
 import {

@@ -308,7 +308,7 @@
 import ScopeSelector from './ScopeSelector.vue';
 import ValidationPanel from './ValidationPanel.vue';
 import RelationCategoryTree from './RelationCategoryTree.vue';
-import { AppIcon } from './common/AppIcon';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { validateData } from '../services/dataValidator.js';
 import { validateRelationshipDescriptions as deepseekValidate, mockValidateDescriptions as deepseekMock } from '../services/deepseekValidator.js';
 import { validateRelationshipDescriptions as zhipuValidate, mockValidateDescriptions as zhipuMock } from '../services/zhipuValidator.js';

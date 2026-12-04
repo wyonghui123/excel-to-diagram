@@ -158,7 +158,7 @@ import { useScopeFilterSource } from '@/composables/filterSources/useScopeFilter
 import ObjectScopeSection from './ObjectScopeSection.vue'
 import RelationScopeSection from './RelationScopeSection.vue'
 import RelationFilterSection from './RelationFilterSection.vue'
-import CollapsiblePanel from '@/components/common/CollapsiblePanel/CollapsiblePanel.vue'
+import CollapsiblePanel from '@/components/ui/CollapsiblePanel/CollapsiblePanel.vue'
 import LayoutControlPanel from '@/views/AADiagramApp/components/LayoutControlPanel.vue'
 import { useDiagramConfigStore } from '@/stores/diagramConfigStore'
 import { createTrace } from '@/utils/trace'

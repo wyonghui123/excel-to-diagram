@@ -42,8 +42,8 @@
 
 <script setup>
 import { computed } from 'vue'
-import AppButton from '../AppButton/AppButton.vue'
-import AppIcon from '../AppIcon/AppIcon.vue'
+import AppButton from '@/components/ui/AppButton/AppButton.vue'
+import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 import StateTransitionButtons from '@/components/bo/StateTransitionButtons.vue'
 
 const props = defineProps({

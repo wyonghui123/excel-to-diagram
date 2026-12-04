@@ -59,8 +59,8 @@
 
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import AppIcon from '../AppIcon/AppIcon.vue'
-import AppButton from '../AppButton'
+import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
+import AppButton from '@/components/ui/AppButton'
 import { useNavigation } from '@/composables/useNavigation'
 import { useAuthStore } from '@/stores/authStore'
 import { apiV1, apiV2 } from '@/utils/httpClient'

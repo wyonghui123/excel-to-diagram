@@ -242,8 +242,8 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
-import AppButton from '@/components/common/AppButton/AppButton.vue'
-import AppCollapse from '@/components/common/AppCollapse/AppCollapse.vue'
+import AppButton from '@/components/ui/AppButton/AppButton.vue'
+import AppCollapse from '@/components/ui/AppCollapse/AppCollapse.vue'
 import { dateFormatService } from '@/services/DateFormatService'
 import { getActionLabel, getUserNameDisplay, isInternalField, isInternalAction, getFieldLabel, getFieldValueDisplay, getObjectTypeLabel, parseTargetDisplay } from '@/utils/auditLogFormat'
 

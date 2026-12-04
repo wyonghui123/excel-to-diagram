@@ -123,7 +123,7 @@
 
 <script>
 import LayoutControlPanel from './LayoutControlPanel.vue'
-import { AppIcon } from '@/components/common/AppIcon'
+import { AppIcon } from '@/components/ui/AppIcon'
 import { useDiagramConfigStore } from '@/stores/diagramConfigStore'
 
 export default {

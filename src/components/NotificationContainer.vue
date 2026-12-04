@@ -18,7 +18,7 @@
 </template>
 
 <script setup>
-import AppIcon from '@/components/common/AppIcon/AppIcon.vue'
+import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 import { useMessage } from '@/composables/useMessage'
 
 const { messages, remove } = useMessage()

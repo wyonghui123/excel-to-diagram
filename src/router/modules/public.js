@@ -47,7 +47,7 @@ export default [
   {
     path: '/:pathMatch(.*)*',
     name: 'not-found',
-    component: () => import('@/components/common/NotFound.vue'),
+    component: () => import('@/components/ui/NotFound.vue'),
     meta: { title: '页面不存在', public: true }
   }
 ]

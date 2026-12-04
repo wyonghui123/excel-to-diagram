@@ -452,3 +452,55 @@ def test_baseline_expiry_warns_only():
         message = 'BASELINE_EXPIRED: {0}'.format('; '.join(expired))
         warnings.warn(message, UserWarning)
         print(message)
+
+
+# ---------------------------------------------------------------------------
+# 域轴（domains）：每个顶层服务模块必须命中一个域或平台桶
+# ---------------------------------------------------------------------------
+def _match_domain(rel, domains):
+    """按 domains.order 与 module_patterns 判定域；未命中返回 None。"""
+    for code in domains['order']:
+        for pattern in domains['definitions'][code]['module_patterns']:
+            if re.search(pattern, rel):
+                return code
+    return None
+
+
+def _iter_top_level_services():
+    """域归属只对顶层服务模块声明；子包 Mixin 继承其门面所在域。"""
+    for path in sorted(SERVICES_DIR.glob('*.py')):
+        if path.name == '__init__.py':
+            continue
+        yield path
+
+
+def _scan_unclassified_domains(domains):
+    missing = []
+    for path in _iter_top_level_services():
+        if _match_domain(path.stem, domains) is None:
+            missing.append(path.name)
+    return missing
+
+
+def test_every_service_module_has_domain():
+    """R7：每个 meta/services 顶层模块必须命中一个域或平台桶（未归类即失败）。"""
+    domains = _load_baseline()['domains']
+    assert domains['unclassified_policy'] == 'fail'
+    missing = _scan_unclassified_domains(domains)
+    assert not missing, (
+        'meta/services 存在未归类模块，请在 layering_baseline.json 的 '
+        'domains.definitions 增加归属：{0}'.format(missing))
+
+
+def test_domain_negative_cases():
+    """负向用例：域归属按有序桶首次匹配，典型模块不得落到错误域。"""
+    domains = _load_baseline()['domains']
+    assert _match_domain('strategic_contract_actions', domains) == 'D06'
+    assert _match_domain('rebate_actions', domains) == 'D01'
+    assert _match_domain('asset_card_handlers', domains) == 'D05'
+    assert _match_domain('integration_connection_service', domains) == 'P04'
+    assert _match_domain('project_overview_service', domains) == 'X1'
+    assert _match_domain('customer_invoice_service', domains) == 'D08'
+    assert _match_domain('pricing_service', domains) == 'X3'
+    assert _match_domain('permission_service', domains) == 'P02'
+    assert _match_domain('no_such_module_xyz', domains) is None

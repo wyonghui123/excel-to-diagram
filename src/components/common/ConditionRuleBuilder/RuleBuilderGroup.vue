@@ -162,7 +162,7 @@
 <script setup>
 import { computed } from 'vue'
 // import {} from 'element-plus'  // [v29] 不再需要 ElRadioButton, 用自定义 segmented
-import AppIcon from '@/components/common/AppIcon/AppIcon.vue'
+import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 import ConditionRuleRow from './ConditionRuleRow.vue'
 
 const props = defineProps({

@@ -54,7 +54,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useCrudMessage } from '@/composables/useCrudMessage'
 import { apiV1, apiV2 } from '@/utils/httpClient'
-import AppButton from '@/components/common/AppButton/AppButton.vue'
+import AppButton from '@/components/ui/AppButton/AppButton.vue'
 
 const props = defineProps({
   objectType: {

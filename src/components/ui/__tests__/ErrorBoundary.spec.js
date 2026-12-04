@@ -9,7 +9,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { defineComponent, h, nextTick, ref } from 'vue'
-import ErrorBoundary from '../ErrorBoundary.vue'
+import ErrorBoundary from '@/components/ui/ErrorBoundary.vue'
 import { createRouter, createMemoryHistory } from 'vue-router'
 
 // 模拟 vue-router

@@ -52,7 +52,7 @@
 
 <script>
 import { inject, watch, ref } from 'vue'
-import { AppIcon } from '@/components/common/AppIcon'
+import { AppIcon } from '@/components/ui/AppIcon'
 
 export default {
   name: 'TreeNode',

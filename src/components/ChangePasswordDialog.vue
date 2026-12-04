@@ -46,9 +46,9 @@
 import { ref, computed } from 'vue'
 import { useAuthStore } from '@/stores/authStore'
 import { useMessage } from '@/composables/useMessage'
-import AppModal from '@/components/common/AppModal/AppModal.vue'
-import AppButton from '@/components/common/AppButton/AppButton.vue'
-import AppInput from '@/components/common/AppInput/AppInput.vue'
+import AppModal from '@/components/ui/AppModal/AppModal.vue'
+import AppButton from '@/components/ui/AppButton/AppButton.vue'
+import AppInput from '@/components/ui/AppInput/AppInput.vue'
 
 defineProps({
   visible: {

@@ -64,9 +64,9 @@ import { Search } from '@element-plus/icons-vue'
 import { useCrudMessage } from '@/composables/useCrudMessage'
 import MetaListPage from '@/components/common/MetaListPage/MetaListPage.vue'
 import boService from '@/services/boService'
-import AppModal from '../AppModal/AppModal.vue'
-import AppInput from '../AppInput/AppInput.vue'
-import AppButton from '../AppButton/AppButton.vue'
+import AppModal from '@/components/ui/AppModal/AppModal.vue'
+import AppInput from '@/components/ui/AppInput/AppInput.vue'
+import AppButton from '@/components/ui/AppButton/AppButton.vue'
 
 const props = defineProps({
   modelValue: {

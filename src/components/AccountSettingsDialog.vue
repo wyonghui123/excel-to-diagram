@@ -162,10 +162,10 @@ import { useUserProfileSync } from '@/composables/useUserProfileSync'
 import { useUserPreferencesStore } from '@/stores/userPreferences'
 import { dateFormatService } from '@/services/DateFormatService'
 import * as authService from '@/services/authService'
-import AppModal from '@/components/common/AppModal/AppModal.vue'
-import AppButton from '@/components/common/AppButton/AppButton.vue'
-import AppInput from '@/components/common/AppInput/AppInput.vue'
-import AppIcon from '@/components/common/AppIcon/AppIcon.vue'
+import AppModal from '@/components/ui/AppModal/AppModal.vue'
+import AppButton from '@/components/ui/AppButton/AppButton.vue'
+import AppInput from '@/components/ui/AppInput/AppInput.vue'
+import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 
 const props = defineProps({ visible: Boolean })
 const emit = defineEmits(['close'])

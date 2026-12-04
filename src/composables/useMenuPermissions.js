@@ -2,7 +2,7 @@ import { ref, computed, watch } from 'vue'
 import { useAuthStore } from '@/stores/authStore'
 import { apiV1, apiV2 } from '@/utils/httpClient'
 import { useMetaCache } from '@/composables/useMetaCache'
-import { PAGE_TYPE } from '@/constants/pageTypes'
+import { PAGE_TYPE } from '@/router/pageRegistry'
 
 const menuPermissions = ref([])
 const loading = ref(false)

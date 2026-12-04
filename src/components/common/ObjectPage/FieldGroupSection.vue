@@ -46,8 +46,8 @@
 
 <script setup>
 import { ref } from 'vue'
-import AppCard from '../AppCard/AppCard.vue'
-import AppIcon from '../AppIcon/AppIcon.vue'
+import AppCard from '@/components/ui/AppCard/AppCard.vue'
+import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 import ObjectPageField from './ObjectPageField.vue'
 
 const props = defineProps({

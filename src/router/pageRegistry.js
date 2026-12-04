@@ -1,5 +1,5 @@
 /**
- * 页面类型唯一真源（spec T6）
+ * 页面类型唯一真源（spec T6 / FE-L1 路由注册表）
  *
  * 新增/调整 page_type 只改本文件，以下 4 处统一从这里取：
  *   1. src/router/dynamicRoutes.js      —— 动态路由组件解析

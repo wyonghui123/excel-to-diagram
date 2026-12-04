@@ -8,7 +8,7 @@ const _dbgTrace = (...args) => { const d = (typeof window !== 'undefined' && win
 
 import { useMenuCache } from '@/composables/useMetaCache'
 import { resolveRoutePath } from '@/utils/routeTemplate'
-import { PAGE_TYPE, PAGE_TYPE_COMPONENTS } from '@/constants/pageTypes'
+import { PAGE_TYPE, PAGE_TYPE_COMPONENTS } from '@/router/pageRegistry'
 
 const STATIC_ROUTE_NAMES = new Set([
   'landing', 'login', 'theme-preview', 'archdata-chart', 'config',

@@ -187,7 +187,7 @@
 <script setup>
 import { ref, computed, watch, getCurrentInstance } from 'vue'
 import { nextTick } from 'vue'
-import AppIcon from '../AppIcon/AppIcon.vue'
+import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 import FieldGroupSection from './FieldGroupSection.vue'
 import AssociationSection from './AssociationSection.vue'
 import AttachmentSection from './AttachmentSection.vue'

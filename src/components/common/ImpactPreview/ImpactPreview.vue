@@ -145,8 +145,8 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import * as XLSX from 'xlsx'
-import AppButton from '../AppButton/AppButton.vue'
-import AppIcon from '../AppIcon/AppIcon.vue'
+import AppButton from '@/components/ui/AppButton/AppButton.vue'
+import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 
 const props = defineProps({
   impactData: {

@@ -88,9 +88,9 @@
 
 <script setup>
 import { ref, computed, watch } from 'vue'
-import AppInput from '../AppInput/AppInput.vue'
-import AppButton from '../AppButton/AppButton.vue'
-import AppIcon from '../AppIcon/AppIcon.vue'
+import AppInput from '@/components/ui/AppInput/AppInput.vue'
+import AppButton from '@/components/ui/AppButton/AppButton.vue'
+import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 
 const props = defineProps({
   modelValue: {

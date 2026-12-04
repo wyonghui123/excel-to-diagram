@@ -98,7 +98,7 @@
 <script>
 import { ref, onMounted, nextTick } from 'vue'
 import feishuService from '../services/feishuService.js'
-import { AppIcon } from './common/AppIcon'
+import { AppIcon } from '@/components/ui/AppIcon'
 
 export default {
   name: 'FeishuBotPanel',

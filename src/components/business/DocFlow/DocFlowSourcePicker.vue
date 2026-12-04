@@ -60,7 +60,7 @@
 
 <script setup>
 import { nextTick, onMounted, ref } from 'vue'
-import AppButton from '@/components/common/AppButton/AppButton.vue'
+import AppButton from '@/components/ui/AppButton/AppButton.vue'
 import { listRules, listSources } from '@/services/docFlowService'
 
 const props = defineProps({

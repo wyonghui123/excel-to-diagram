@@ -136,7 +136,7 @@ import FileUploader from './FileUploader.vue';
 import DataPreview from './DataPreview.vue';
 import CenterDomainSelect from './CenterDomainSelect.vue';
 import MermaidComponent from './MermaidComponent.vue';
-import { AppIcon } from './common/AppIcon';
+import { AppIcon } from '@/components/ui/AppIcon';
 
 export default {
   name: 'AADiagramApp',

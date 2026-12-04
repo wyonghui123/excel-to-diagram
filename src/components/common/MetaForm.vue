@@ -139,7 +139,7 @@
 
 <script setup>
 import { reactive, computed, watch, inject } from 'vue'
-import AppSelect from './AppSelect/AppSelect.vue'
+import AppSelect from '@/components/ui/AppSelect/AppSelect.vue'
 import ValueHelpField from './ValueHelpField.vue'
 import BoSelectorDualMode from './ValueHelp/BoSelectorDualMode.vue'
 import { resolveValueHelpSelector, VALUE_HELP_SELECTOR } from '@/constants/valueHelpRegistry'

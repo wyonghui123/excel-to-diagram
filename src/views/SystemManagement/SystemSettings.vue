@@ -227,8 +227,8 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
-import AppIcon from '@/components/common/AppIcon/AppIcon.vue'
-import AppButton from '@/components/common/AppButton/AppButton.vue'
+import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
+import AppButton from '@/components/ui/AppButton/AppButton.vue'
 import { apiV2 } from '@/utils/httpClient'
 import { useInstanceInfo } from '@/composables/useInstanceInfo'
 

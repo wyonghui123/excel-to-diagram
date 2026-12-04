@@ -281,7 +281,7 @@
 import { computed, ref, reactive, watch } from 'vue'
 import { Loading, Document } from '@element-plus/icons-vue'
 import AssociationCell from '@/components/bo/AssociationCell.vue'
-import { AppDatePicker } from '@/components/common/AppDatePicker'
+import { AppDatePicker } from '@/components/ui/AppDatePicker'
 
 const props = defineProps({
   title: {

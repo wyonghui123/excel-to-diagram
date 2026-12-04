@@ -15,6 +15,307 @@
     "customer_invoice": 3,
     "customer_invoices": 2
   },
+  "domains": {
+    "version": 1,
+    "unclassified_policy": "fail",
+    "order": [
+      "D01",
+      "D02",
+      "D06",
+      "D08",
+      "X3",
+      "D03",
+      "D04",
+      "D05",
+      "D07",
+      "D10",
+      "D09",
+      "X1",
+      "P01",
+      "P02",
+      "P03",
+      "P04",
+      "P05",
+      "P06"
+    ],
+    "definitions": {
+      "D01": {
+        "name": "销售（含返利）",
+        "kind": "business",
+        "module_patterns": [
+          "^sales_",
+          "^rebate_",
+          "^customer_sales_org_"
+        ]
+      },
+      "D02": {
+        "name": "采购与寻源",
+        "kind": "business",
+        "module_patterns": [
+          "^purchase_",
+          "^supplier_",
+          "^sourcing_",
+          "^requisition_",
+          "^subcontract_"
+        ]
+      },
+      "D06": {
+        "name": "合同与变更",
+        "kind": "business",
+        "module_patterns": [
+          "^contract_",
+          "^strategic_contract_",
+          "^revision_",
+          "^engineering_change",
+          "^change_request_"
+        ]
+      },
+      "D08": {
+        "name": "财务交易",
+        "kind": "business",
+        "module_patterns": [
+          "^customer_invoice_",
+          "^vendor_invoice_",
+          "^supplier_uninvoiced_",
+          "^grir_",
+          "^billing_plan",
+          "^consignment_settlement_"
+        ]
+      },
+      "X3": {
+        "name": "共享能力",
+        "kind": "capability",
+        "module_patterns": [
+          "pricing",
+          "^currency_rate",
+          "^tax_guard",
+          "^payment_term_",
+          "^vendor_payment_term",
+          "^external_rate_source",
+          "^amount_recalc",
+          "^amount_trace",
+          "^quality_"
+        ]
+      },
+      "D03": {
+        "name": "库存与履约",
+        "kind": "business",
+        "module_patterns": [
+          "^inventory_",
+          "^shipment",
+          "^receipt",
+          "^transfer_",
+          "^transport_",
+          "^delivery_",
+          "^fulfillment_",
+          "^wave_",
+          "^stock_",
+          "^allocation_",
+          "^demand_",
+          "^handling_unit",
+          "^hu_",
+          "^customer_consignment_",
+          "^consignment_",
+          "^internal_iso_",
+          "^internal_trade",
+          "^reverse_",
+          "^reversal_",
+          "^commitment_"
+        ]
+      },
+      "D04": {
+        "name": "制造",
+        "kind": "business",
+        "module_patterns": [
+          "^work_definition",
+          "^work_order",
+          "^work_execution",
+          "^production_",
+          "^labor_",
+          "^item_structure",
+          "^process_instruction",
+          "^variant_item"
+        ]
+      },
+      "D05": {
+        "name": "设备资产",
+        "kind": "business",
+        "module_patterns": [
+          "^asset_",
+          "^equipment_",
+          "^device_"
+        ]
+      },
+      "D07": {
+        "name": "服务与售后",
+        "kind": "business",
+        "module_patterns": [
+          "^case_"
+        ]
+      },
+      "D10": {
+        "name": "组织与权限",
+        "kind": "business",
+        "module_patterns": [
+          "^org_",
+          "^employee_",
+          "^party_scope_service"
+        ]
+      },
+      "D09": {
+        "name": "主数据",
+        "kind": "business",
+        "module_patterns": [
+          "^party_",
+          "^customer_account",
+          "^vendor_account",
+          "^item_",
+          "^uom_",
+          "^batch_(service|trace|attribute_value|guard_interceptor|selection_policy_guard_interceptor|selection_policy_service|selection_service)",
+          "^serial_",
+          "^location",
+          "^address_derive",
+          "^master_data_",
+          "^owner_transfer_",
+          "^territory_",
+          "^salesperson_"
+        ]
+      },
+      "X1": {
+        "name": "计划与编排协同",
+        "kind": "capability",
+        "module_patterns": [
+          "^project_",
+          "^approval_",
+          "^document_approval",
+          "^doc_flow_",
+          "^change_event",
+          "^change_notification",
+          "^task_(group|dependency|participation|stage)",
+          "^related_tasks_",
+          "^automation_task",
+          "^subflow_",
+          "^notification_",
+          "^message_",
+          "^event_"
+        ]
+      },
+      "P01": {
+        "name": "元模型与规则",
+        "kind": "platform",
+        "module_patterns": [
+          "^attribute_",
+          "^rule_",
+          "^meta_",
+          "^business_object_names",
+          "^type_definition_",
+          "^config_",
+          "^configuration_",
+          "^control_parameter",
+          "^enum_",
+          "^function_",
+          "^state_rule_meta",
+          "^computation_service",
+          "^condition_",
+          "^object_",
+          "^operation_status_projection",
+          "^line_type_service",
+          "^default_resolvers"
+        ]
+      },
+      "P02": {
+        "name": "权限与安全",
+        "kind": "platform",
+        "module_patterns": [
+          "^permission_",
+          "^data_permission_",
+          "^field_",
+          "^auth_",
+          "^user_",
+          "^token_",
+          "^menu_",
+          "^write_scope_",
+          "^org_admin_guard"
+        ]
+      },
+      "P03": {
+        "name": "审计与日志",
+        "kind": "platform",
+        "module_patterns": [
+          "^audit_",
+          "^async_audit",
+          "^structured_logger",
+          "^log_filter",
+          "^compliance_reporter"
+        ]
+      },
+      "P04": {
+        "name": "集成与遥测",
+        "kind": "platform",
+        "module_patterns": [
+          "^integration_",
+          "^webhook",
+          "^websocket",
+          "^rf_telemetry"
+        ]
+      },
+      "P05": {
+        "name": "导入导出与输出",
+        "kind": "platform",
+        "module_patterns": [
+          "^import_",
+          "^async_import",
+          "^excel_",
+          "^print_"
+        ]
+      },
+      "P06": {
+        "name": "运行时与基础设施",
+        "kind": "platform",
+        "module_patterns": [
+          "^query_",
+          "^list_service",
+          "^manage_service",
+          "^view_config",
+          "^filter_service",
+          "^association_",
+          "^assoc_query_",
+          "^cascade_",
+          "^deletion_",
+          "^draft_batch_save",
+          "^batch_(delete|write)",
+          "^business_key",
+          "^display_name",
+          "^index_generator",
+          "^cache_monitor",
+          "^rate_limiter",
+          "^date_format",
+          "^i18n_",
+          "^preview_",
+          "^subscription_",
+          "^hierarchy_",
+          "^dimension_scope",
+          "^dim_scope_",
+          "^management_dimension",
+          "^trace_",
+          "^bo_",
+          "^confirmation_token",
+          "^consistency_",
+          "^chain_owner_resolver",
+          "^resource_",
+          "^ui_action_availability",
+          "^row_",
+          "^stage_indicator",
+          "^status_reducers",
+          "^visibility_condition_mapper",
+          "^activity_timeline",
+          "^document_",
+          "^attachment_",
+          "^action_"
+        ]
+      }
+    }
+  },
   "layers": {
     "order": [
       "L5",
@@ -407,5 +708,5 @@
     }
   },
   "updated_at": "auto",
-  "note": "只降不升：测试在实测值更小时自动写回基线，绝不自动放宽。layers 段为层归属唯一声明；2026-12-02 已把 meta/services 全部模块登记完毕（未命中 module_patterns 即未归类，方向断言不覆盖）。2026-12-02 两个超标棘轮已修复：core_services_import_lines 279→255（reversal_primitives 移入 meta/services，core 侧引用改指新位置）；object_literals 全部回落基线（审批提交/撤回注册表移入 meta/services/approval_handlers，shipment/sales_order 改用 meta/services/business_object_names 常量）。Spec NFR-001 的 ≤105 为后续目标值。2026-12-02 单据号归一化下沉 meta/services/document_text_normalize（L0）；document_extraction 内 api_service / draft_service 归属 L4（承接采购发票草稿，依赖 L4 发票服务），其余抽取内核仍为 L0。"
+  "note": "只降不升：测试在实测值更小时自动写回基线，绝不自动放宽。layers 段为层归属声明（仅覆盖参与方向断言的模块，未命中不参与方向断言）；domains 段为域归属声明，meta/services 顶层模块未命中任何域或平台桶即 CI 失败（unclassified_policy=fail）。2026-12-02 两个超标棘轮已修复：core_services_import_lines 279→255（reversal_primitives 移入 meta/services，core 侧引用改指新位置）；object_literals 全部回落基线（审批提交/撤回注册表移入 meta/services/approval_handlers，shipment/sales_order 改用 meta/services/business_object_names 常量）。Spec NFR-001 的 ≤105 为后续目标值。2026-12-02 单据号归一化下沉 meta/services/document_text_normalize（L0）；document_extraction 内 api_service / draft_service 归属 L4（承接采购发票草稿，依赖 L4 发票服务），其余抽取内核仍为 L0。"
 }

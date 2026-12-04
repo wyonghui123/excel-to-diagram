@@ -161,7 +161,7 @@ import { jsPDF } from 'jspdf'
 // eslint-disable-next-line no-unused-vars -- svg2pdf.js 注册 jsPDF 的 .svg() 方法
 import 'svg2pdf.js'
 import html2canvas from 'html2canvas'
-import { AppIcon } from './common/AppIcon'
+import { AppIcon } from '@/components/ui/AppIcon'
 import { Loading } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { useDiagramConfigStore } from '../stores/diagramConfigStore.js'

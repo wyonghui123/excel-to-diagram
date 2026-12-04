@@ -20,7 +20,7 @@ vi.mock('@/composables/useCrudMessage', () => ({
   }),
 }))
 
-vi.mock('@/components/common/AppButton/AppButton.vue', () => ({
+vi.mock('@/components/ui/AppButton/AppButton.vue', () => ({
   default: {
     name: 'AppButton',
     template: '<button @click="$emit(\'click\')"><slot /></button>',

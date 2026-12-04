@@ -43,7 +43,7 @@
 
 <script setup>
 import { computed } from 'vue'
-import AppCard from '@/components/common/AppCard/AppCard.vue'
+import AppCard from '@/components/ui/AppCard/AppCard.vue'
 
 // [Spec 21 FR-005 2026-09-12]
 // 只读展示 OWD 基线；编辑入口是 P3 spec 范围，本组件不提供

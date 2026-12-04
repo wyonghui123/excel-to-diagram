@@ -52,7 +52,7 @@ import NotificationContainer from './components/NotificationContainer.vue'
 import TenantNotice from './components/common/TenantNotice.vue'
 import AppRootLayout from './components/common/AppRootLayout.vue'
 import PublicHelpDrawer from './components/common/PublicHelpDrawer/PublicHelpDrawer.vue'
-import ErrorBoundary from './components/common/ErrorBoundary.vue'
+import ErrorBoundary from '@/components/ui/ErrorBoundary.vue'
 import { useAuthStore } from './stores/authStore'
 import { useMessage } from './composables/useMessage'
 

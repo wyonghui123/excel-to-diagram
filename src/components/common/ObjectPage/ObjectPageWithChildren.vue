@@ -78,7 +78,7 @@ import { computed } from 'vue'
 import { PageShell } from '@/components/common/PageShell'
 import ObjectPage from './ObjectPage.vue'
 import { ObjectChildSection } from '@/components/common/ObjectChildSection'
-import { AppIcon } from '@/components/common/AppIcon'
+import { AppIcon } from '@/components/ui/AppIcon'
 
 const props = defineProps({
   objectType: { type: String, required: true },

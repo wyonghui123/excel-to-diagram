@@ -729,7 +729,7 @@ import TableHeaderFilter from '@/components/common/TableHeaderFilter/TableHeader
 import ExportDialog from '@/components/common/ExportDialog/ExportDialog.vue'
 import ImportDialog from '@/components/common/ImportDialog/ImportDialog.vue'
 import { DetailPage } from '@/components/common/DetailPage'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import InlineEditCell from './InlineEditCell.vue'
 import InlineEditToolbar from './InlineEditToolbar.vue'
 import AssociationNavigationMenu from './AssociationNavigationMenu.vue'

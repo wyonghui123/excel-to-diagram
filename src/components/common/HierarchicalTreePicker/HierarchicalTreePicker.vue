@@ -132,9 +132,9 @@
  */
 import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import { resolveIcon } from './iconMap'
-import AppInput from '../AppInput/AppInput.vue'
-import AppButton from '../AppButton/AppButton.vue'
-import AppIcon from '../AppIcon/AppIcon.vue'
+import AppInput from '@/components/ui/AppInput/AppInput.vue'
+import AppButton from '@/components/ui/AppButton/AppButton.vue'
+import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 
 const props = defineProps({
   dimensionId: { type: String, required: true },

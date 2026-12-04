@@ -32,8 +32,8 @@
 
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue'
-import AppModal from './AppModal/AppModal.vue'
-import AppButton from './AppButton/AppButton.vue'
+import AppModal from '@/components/ui/AppModal/AppModal.vue'
+import AppButton from '@/components/ui/AppButton/AppButton.vue'
 import MetaForm from './MetaForm.vue'
 import { useFieldPolicy } from '@/composables/useFieldPolicy'  // [DECORATIVE] [NEW] v1.3 / FR-6.7
 

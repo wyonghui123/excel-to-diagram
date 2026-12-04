@@ -28,7 +28,7 @@
 <script setup>
 import { computed } from 'vue'
 import { ArrowDown, Check } from '@element-plus/icons-vue'
-import { AppIcon } from '@/components/common'
+import { AppIcon } from '@/components/ui/AppIcon'
 import { useLocale } from '@/composables/useLocale'
 
 const { locale, availableLocales, setLocale } = useLocale()

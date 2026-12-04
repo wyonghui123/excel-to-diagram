@@ -178,7 +178,7 @@
 <script>
 import { ref, computed, onMounted } from 'vue'
 import feishuService from '../services/feishuService.js'
-import { AppIcon } from './common/AppIcon'
+import { AppIcon } from '@/components/ui/AppIcon'
 import { useMessage } from '@/composables/useMessage'
 
 export default {

@@ -31,7 +31,7 @@
 import { ref, computed, watch } from 'vue'
 import AuditLog from '../AuditLog/AuditLog.vue'
 import { AuditLogDetail } from '../AuditLogDetail'
-import AppIcon from '../AppIcon/AppIcon.vue'
+import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 import { useAuditLogs } from '@/composables/useAuditLogs'
 import metaService from '@/services/metaService'
 

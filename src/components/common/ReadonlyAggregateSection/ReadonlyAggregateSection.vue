@@ -123,8 +123,8 @@ import { usePermissionMeta } from '@/composables/usePermissionMeta'
 // [Spec 22 PM 反馈第十八次 2026-09-13] ConditionRuleDialog 单一真源（与 PermissionConfigPanel 同入口）
 //   readonly 视图永远只读，无需 onSaved；只取 open / close / editingRule / showDialog
 import { useConditionRuleDialog } from '@/composables/useConditionRuleDialog'
-import AppCard from '@/components/common/AppCard/AppCard.vue'
-import AppAlert from '@/components/common/AppAlert/AppAlert.vue'
+import AppCard from '@/components/ui/AppCard/AppCard.vue'
+import AppAlert from '@/components/ui/AppAlert/AppAlert.vue'
 import MenuPermissionMatrix from '@/views/SystemManagement/components/MenuPermissionMatrix.vue'
 import ResourceActionMatrix from '@/views/SystemManagement/components/ResourceActionMatrix.vue'
 import ConditionRuleDialog from '@/views/SystemManagement/ConditionRuleDialog.vue'

@@ -78,7 +78,7 @@
 <script setup>
 import { ref, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { AppIcon } from './common/AppIcon'
+import { AppIcon } from '@/components/ui/AppIcon'
 import FrequentProductsSection from './FrequentProductsSection.vue'
 import StatsOverview from './StatsOverview.vue'
 import TaskInboxPanel from '@/views/TaskCenter/TaskInboxPanel.vue'

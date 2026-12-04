@@ -84,8 +84,8 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import AppButton from './AppButton'
-import Drawer from './Drawer'
+import AppButton from '@/components/ui/AppButton'
+import Drawer from '@/components/ui/Drawer'
 import MetaForm from './MetaForm.vue'
 import { MetaListPage } from './MetaListPage'
 import { useMessage } from '@/composables/useMessage'

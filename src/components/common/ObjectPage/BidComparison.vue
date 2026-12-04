@@ -178,8 +178,8 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import AppButton from '../AppButton/AppButton.vue'
-import AppIcon from '../AppIcon/AppIcon.vue'
+import AppButton from '@/components/ui/AppButton/AppButton.vue'
+import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 import AwardDialog from './AwardDialog.vue'
 import { apiV2 } from '@/utils/httpClient'
 

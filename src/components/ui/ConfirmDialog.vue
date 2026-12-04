@@ -34,8 +34,8 @@
 </template>
 
 <script>
-import AppModal from './AppModal/AppModal.vue'
-import AppButton from './AppButton/AppButton.vue'
+import AppModal from '@/components/ui/AppModal/AppModal.vue'
+import AppButton from '@/components/ui/AppButton/AppButton.vue'
 
 export default {
   name: 'ConfirmDialog',

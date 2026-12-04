@@ -182,7 +182,7 @@ const _dbgLog = (...args) => { const d = (typeof window !== 'undefined' && windo
 const _dbgTrace = (...args) => { const d = (typeof window !== 'undefined' && window.__archPage && window.__archPage.debug); if (d && d.isDebug && typeof d.debugTrace === 'function') d.debugTrace(...args) }
 
 import { AppButton } from '../../../../components/common'
-import { AppIcon } from '../../../../components/common/AppIcon'
+import { AppIcon } from '@/components/ui/AppIcon'
 import CenterDomainSelect from '../../../../components/CenterDomainSelect.vue'
 import ServiceModuleConfig from '../../../../components/ServiceModuleConfig.vue'
 import LayoutSelector from '../LayoutSelector.vue'

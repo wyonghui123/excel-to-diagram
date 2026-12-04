@@ -111,8 +111,8 @@ import {
   Search, Loading, Expand, Fold, Select, CircleClose, RefreshRight, FolderOpened
 } from '@element-plus/icons-vue'
 import { boService } from '@/services/boService'
-import { AppButton } from '@/components/common/AppButton'
-import { AppInput } from '@/components/common/AppInput'
+import { AppButton } from '@/components/ui/AppButton'
+import { AppInput } from '@/components/ui/AppInput'
 import { createScopeGuard } from '@/composables/scopeGuard'
 
 const props = defineProps({

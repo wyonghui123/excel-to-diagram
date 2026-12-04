@@ -36,7 +36,7 @@
 <script setup>
 import { computed, watch, ref } from 'vue'
 import { ArrowDown, Link, User, Key, Lock, UserFilled, Collection, Document } from '@element-plus/icons-vue'
-import AppIcon from '@/components/common/AppIcon/AppIcon.vue'
+import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 
 const ICON_COMPONENT_MAP = {
   User,
