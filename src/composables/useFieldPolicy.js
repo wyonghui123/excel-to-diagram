@@ -9,8 +9,10 @@
  * 3. 动态策略 - 支持基于 row/action 的条件判断
  */
 
-import { ref, computed, watch } from 'vue'
+import { ref, computed } from 'vue'
 import { apiV2 } from '@/utils/httpClient'
+
+/* eslint-disable max-lines-per-function -- 组合式函数集中暴露字段策略 API，行数超限为既有结构 */
 
 /**
  * 系统字段集合 - 这些字段始终不可编辑和不可见
@@ -34,17 +36,26 @@ function isSystemField(fieldId) {
 /**
  * useFieldPolicy Hook
  * 
- * @param {Ref} metaConfig - 元数据配置（包含 fields 和 listConfig）
- * @param {Ref} columns - 列配置（可选）
+ * @param {Ref} metaConfig - 元数据配置（仅用于 business_key / 条件必填兜底展示）
  * @returns {Object} - 策略工具函数和计算属性
  */
-export function useFieldPolicy(metaConfig, columns) {
+export function useFieldPolicy(metaConfig) {
   /**
-   * 后端字段策略 API 返回结果
+   * 后端字段策略 API 返回结果（read / update 上下文）
    * 结构: { field_name: { editable, visible, required, conditional_required }, ... } 或 null
-   * null 表示未加载或 API 不可用，触发 fallback 到本地推断逻辑
+   *
+   * [T4 2026-12-04] 只读 / 可见 / 必填的唯一判定源是后端 FieldPolicyEngine。
+   * 前端不再本地推断 semantics.readonly_always / ui.editable / required；
+   * 未加载时返回保守默认（可见、非必填、按调用方 mutability 判断可编辑）。
    */
   const fieldPolicies = ref(null)
+
+  /**
+   * [T4 2026-12-04] create 上下文字段策略。
+   * 新增行不能复用 read 上下文（immutable / business_key 在 read 下为只读，
+   * 但新建时应可录入），因此单独加载 create 策略。
+   */
+  const createPolicies = ref(null)
 
   /**
    * [DECORATIVE] [NEW] v1.2 / FR-4.5: 条件必填映射表
@@ -52,6 +63,16 @@ export function useFieldPolicy(metaConfig, columns) {
    * 来源: fieldPolicies API 响应中的 conditional_required 数组
    */
   const requiredMap = ref({})
+
+  function _extractConditionalRequired(data) {
+    const map = {}
+    for (const [fieldId, policy] of Object.entries(data)) {
+      if (policy.conditional_required?.length) {
+        map[fieldId] = policy.conditional_required
+      }
+    }
+    return map
+  }
 
   /**
    * 从后端字段策略 API 加载策略评估结果
@@ -61,191 +82,79 @@ export function useFieldPolicy(metaConfig, columns) {
    * @returns {Promise<boolean>} 是否加载成功
    */
   async function loadFieldPolicies(objectType, context, mutability) {
+    const isCreate = context === 'create'
+    const query = [
+      context ? `context=${context}` : '',
+      mutability ? `mutability=${mutability}` : ''
+    ].filter(Boolean).join('&')
+    const path = `/meta/${objectType}/field-policies${query ? '?' + query : ''}`
     try {
-      const params = new URLSearchParams()
-      if (context) params.set('context', context)
-      if (mutability) params.set('mutability', mutability)
-      const query = params.toString()
-      const path = `/meta/${objectType}/field-policies${query ? '?' + query : ''}`
       const result = await apiV2.get(path)
       if (result.success && result.data) {
-        fieldPolicies.value = result.data
-        // [DECORATIVE] [NEW] v1.2 / FR-4.5: 提取 conditional_required 到 requiredMap
-        const newRequiredMap = {}
-        for (const [fieldId, policy] of Object.entries(result.data)) {
-          if (policy.conditional_required && policy.conditional_required.length > 0) {
-            newRequiredMap[fieldId] = policy.conditional_required
-          }
+        if (isCreate) {
+          createPolicies.value = result.data
+        } else {
+          fieldPolicies.value = result.data
+          // [DECORATIVE] [NEW] v1.2 / FR-4.5: 提取 conditional_required 到 requiredMap
+          requiredMap.value = _extractConditionalRequired(result.data)
         }
-        requiredMap.value = newRequiredMap
         return true
       }
-      fieldPolicies.value = null
+      if (isCreate) createPolicies.value = null
+      else fieldPolicies.value = null
       return false
     } catch {
-      fieldPolicies.value = null
+      if (isCreate) createPolicies.value = null
+      else fieldPolicies.value = null
       return false
     }
   }
 
   /**
-   * editableMap - 字段可编辑性映射
-   * 优先从后端 API 结果读取，fallback 到本地推断逻辑
+   * editableMap - 字段可编辑性映射（read / update 上下文）
+   * [T4 2026-12-04] 仅消费后端 API 结果，不再本地推断。
    */
   const editableMap = computed(() => {
     const map = {}
-    
-    // 优先从后端 API 结果读取
-    if (fieldPolicies.value) {
-      for (const [fieldId, policy] of Object.entries(fieldPolicies.value)) {
-        map[fieldId] = policy.editable === true
-      }
-      return map
+    for (const [fieldId, policy] of Object.entries(fieldPolicies.value || {})) {
+      map[fieldId] = policy.editable === true
     }
-    
-    // Fallback: 本地推断逻辑
-    if (!metaConfig.value?.fields) {
-      return map
-    }
-    
-    for (const field of metaConfig.value.fields) {
-      const fieldId = field.id || field.key
-      
-      if (isSystemField(fieldId)) {
-        map[fieldId] = false
-        continue
-      }
-      
-      const semantics = field.semantics || {}
-      if (semantics.readonly_always === true) {
-        map[fieldId] = false
-        continue
-      }
-      
-      if (field.computed === true) {
-        map[fieldId] = false
-        continue
-      }
-      
-      if (field.editable === false) {
-        map[fieldId] = false
-        continue
-      }
-      
-      const ui = field.ui || {}
-      if (ui.editable === false) {
-        map[fieldId] = false
-        continue
-      }
-      
-      map[fieldId] = ui.editable !== false
-    }
-    
     return map
   })
   
   /**
    * visibleMap - 字段可见性映射
-   * 优先从后端 API 结果读取，fallback 到本地推断逻辑
+   * [T4 2026-12-04] 仅消费后端 API 结果，不再本地推断。
    */
   const visibleMap = computed(() => {
     const map = {}
-    
-    // 优先从后端 API 结果读取
-    if (fieldPolicies.value) {
-      for (const [fieldId, policy] of Object.entries(fieldPolicies.value)) {
-        map[fieldId] = policy.visible === true
-      }
-      return map
+    for (const [fieldId, policy] of Object.entries(fieldPolicies.value || {})) {
+      map[fieldId] = policy.visible === true
     }
-    
-    // Fallback: 本地推断逻辑
-    if (!metaConfig.value?.fields) {
-      return map
-    }
-    
-    for (const field of metaConfig.value.fields) {
-      const fieldId = field.id || field.key
-      
-      if (isSystemField(fieldId)) {
-        map[fieldId] = false
-        continue
-      }
-      
-      if (field.visible === false) {
-        map[fieldId] = false
-        continue
-      }
-      
-      const ui = field.ui || {}
-      if (ui.visible === false) {
-        map[fieldId] = false
-        continue
-      }
-      
-      map[fieldId] = true
-    }
-    
     return map
   })
   
   /**
    * immutableMap - 不可变字段映射
-   * 优先从后端 API 结果读取，fallback 到本地推断逻辑
+   * [T4 2026-12-04] 仅消费后端 API 结果（read 上下文 editable=false）。
    */
   const immutableMap = computed(() => {
     const map = {}
-    
-    // 优先从后端 API 结果读取
-    if (fieldPolicies.value) {
-      for (const [fieldId, policy] of Object.entries(fieldPolicies.value)) {
-        // API 中 editable=false 且非 readonly_always → 视为 immutable
-        map[fieldId] = policy.editable === false
-      }
-      return map
+    for (const [fieldId, policy] of Object.entries(fieldPolicies.value || {})) {
+      map[fieldId] = policy.editable === false
     }
-    
-    // Fallback: 本地推断逻辑
-    if (!metaConfig.value?.fields) {
-      return map
-    }
-    
-    for (const field of metaConfig.value.fields) {
-      const fieldId = field.id || field.key
-      const semantics = field.semantics || {}
-      map[fieldId] = semantics.immutable === true || field.immutable === true || isSystemField(fieldId)
-    }
-    
     return map
   })
   
   /**
    * readonlyAlwaysMap - 始终只读字段映射
-   * 优先从后端 API 结果读取，fallback 到本地推断逻辑
+   * [T4 2026-12-04] 仅消费后端 API 结果（read 上下文 editable=false 且 visible=true）。
    */
   const readonlyAlwaysMap = computed(() => {
     const map = {}
-    
-    // 优先从后端 API 结果读取
-    if (fieldPolicies.value) {
-      for (const [fieldId, policy] of Object.entries(fieldPolicies.value)) {
-        // API 中 editable=false 且 visible=true → 视为 readonly_always
-        map[fieldId] = policy.editable === false && policy.visible === true
-      }
-      return map
+    for (const [fieldId, policy] of Object.entries(fieldPolicies.value || {})) {
+      map[fieldId] = policy.editable === false && policy.visible === true
     }
-    
-    // Fallback: 本地推断逻辑
-    if (!metaConfig.value?.fields) {
-      return map
-    }
-    
-    for (const field of metaConfig.value.fields) {
-      const fieldId = field.id || field.key
-      const semantics = field.semantics || {}
-      map[fieldId] = semantics.readonly_always === true
-    }
-    
     return map
   })
   
@@ -272,18 +181,10 @@ export function useFieldPolicy(metaConfig, columns) {
   /**
    * 判断单个字段是否可编辑
    *
-   * 判断优先级：
-   * 1. 系统字段 → 不可编辑
-   * 2. readonly_always 语义 → 始终不可编辑
-   * 3. business_key 语义 → 创建时可编辑，更新时不可编辑
-   * 4. immutable 语义 → 创建时可编辑，更新时不可编辑
-   * 5. ui.editable 显式配置 → 使用配置值
-   * 6. mutability 逻辑 → 根据对象类型评估
-   * 7. 默认值 → 可编辑
-   *
-   * [FIX 2026-06-10] API 加载的策略默认是 read context，会将
-   * immutable / business_key 字段判为 editable=false。新增行（__new_/__isNew）
-   * 必须用本地语义重新评估，否则像 enum_value.code 这种业务主键将无法录入。
+   * [T4 2026-12-04] 判定权归后端 FieldPolicyEngine：
+   * - 新增行使用 create 上下文策略，已有行使用 read / update 上下文策略；
+   * - 前端不再本地推断 readonly_always / immutable / business_key / ui.editable。
+   * - 策略未加载时：系统字段不可编辑，其余按调用方 mutability 评估（默认可编辑）。
    *
    * @param {string} fieldId - 字段标识
    * @param {Object} row - 行数据（用于判断是否新行）
@@ -291,134 +192,49 @@ export function useFieldPolicy(metaConfig, columns) {
    * @returns {boolean}
    */
   function isEditable(fieldId, row = null, mutability = null) {
-    // 优先从后端 API 结果读取
-    if (fieldPolicies.value) {
-      const policy = fieldPolicies.value[fieldId]
-      if (policy !== undefined) {
-        // 新增行：API 加载通常是 read context，对 create 场景不准确，
-        // 必须用本地 readonly_always / system 兜底，避免 business_key /
-        // immutable 字段在新建时被锁死。
-        // 注意：editableMap / readonlyAlwaysMap 都会被 API 结果污染（顶部 fast-path），
-        // 这里只查本地 metaConfig.fields 的 ui.editable / readonly_always / system。
-        if (isNewRowCheck(row)) {
-          if (isSystemField(fieldId)) return false
-          if (metaConfig.value?.fields) {
-            const localField = metaConfig.value.fields.find(
-              f => (f.id || f.key) === fieldId
-            )
-            if (localField?.semantics?.readonly_always === true) return false
-            if (localField?.ui?.editable === false) return false
-            if (localField?.editable === false) return false
-          }
-          return true
-        }
-        return policy.editable === true
-      }
-      // API 结果中无此字段，fallback 到当前判断链
-    }
-
     if (isSystemField(fieldId)) {
       return false
     }
-    
-    if (readonlyAlwaysMap.value[fieldId] === true) {
-      return false
+
+    const source = isNewRowCheck(row) ? createPolicies.value : fieldPolicies.value
+    const policy = source?.[fieldId]
+    if (policy !== undefined) {
+      return policy.editable === true
     }
-    
-    if (businessKeyMap.value[fieldId] === true) {
-      const isNewRow = isNewRowCheck(row)
-      if (!isNewRow) {
-        return false
-      }
-    }
-    
-    if (immutableMap.value[fieldId] === true) {
-      const isNewRow = isNewRowCheck(row)
-      if (!isNewRow) {
-        return false
-      }
-    }
-    
-    // 显式 editable = false
-    if (editableMap.value[fieldId] === false) {
-      // 新行时 editable: false 的字段可能需要特殊处理
-      // 通常 editable: false 意味着始终不可编辑
-      return false
-    }
-    
-    // mutability 逻辑
+
     if (mutability) {
       return evaluateMutability(fieldId, row, mutability)
     }
-    
-    // 从 columns 获取 immutable 信息
-    if (columns?.value) {
-      const column = columns.value.find(c => c.prop === fieldId || c.key === fieldId)
-      if (column?.immutable) {
-        const isNew = isNewRowCheck(row)
-        if (!isNew) {
-          return false
-        }
-      }
-    }
-    
+
     return true
   }
   
   /**
    * 判断字段是否可见
+   * [T4 2026-12-04] 仅消费后端 API 结果。
    * @param {string} fieldId - 字段标识
    * @returns {boolean}
    */
   function isVisible(fieldId) {
-    // 优先从后端 API 结果读取
-    if (fieldPolicies.value) {
-      const policy = fieldPolicies.value[fieldId]
-      if (policy !== undefined) {
-        return policy.visible === true
-      }
-      // API 结果中无此字段，fallback 到当前判断链
-    }
-    
     if (isSystemField(fieldId)) {
       return false
     }
-    
-    if (visibleMap.value[fieldId] === false) {
-      return false
+    const policy = fieldPolicies.value?.[fieldId]
+    if (policy !== undefined) {
+      return policy.visible === true
     }
-    
     return true
   }
   
   /**
    * 判断字段是否必填
-   * 优先从后端 API 结果读取，fallback 到本地推断逻辑
+   * [T4 2026-12-04] 仅消费后端 API 结果，删除本地 metaConfig 推断。
    * @param {string} fieldId - 字段标识
    * @returns {boolean}
    */
   function isRequired(fieldId) {
-    // 优先从后端 API 结果读取
-    if (fieldPolicies.value) {
-      const policy = fieldPolicies.value[fieldId]
-      if (policy !== undefined) {
-        return policy.required === true
-      }
-    }
-    
-    // Fallback: 从 metaConfig 推断
-    if (!metaConfig.value?.fields) {
-      return false
-    }
-    
-    const field = metaConfig.value.fields.find(f => (f.id || f.key) === fieldId)
-    if (!field) return false
-    
-    if (field.required === true) return true
-    const ui = field.ui || {}
-    if (ui.required === true) return true
-    
-    return false
+    const policy = fieldPolicies.value?.[fieldId]
+    return policy !== undefined ? policy.required === true : false
   }
 
   /**
@@ -462,12 +278,16 @@ export function useFieldPolicy(metaConfig, columns) {
     if (metaConfig.value?.fields && row) {
       const field = metaConfig.value.fields.find(f => (f.id || f.key) === fieldId)
       if (field?.conditional_required) {
-        const rules = Array.isArray(field.conditional_required)
-          ? field.conditional_required
-          : [field.conditional_required]
-        for (const rule of rules) {
-          if (rule.condition && evaluateCondition(rule.condition, row)) {
-            return true
+        // [T4 2026-12-04] 条件必填规则以 API 下发的 conditional_required 为准；
+        // 本地声明仅在 API 未提供该字段时兜底（API 已加载则不读本地）。
+        if (!fieldPolicies.value?.[fieldId]) {
+          const rules = Array.isArray(field.conditional_required)
+            ? field.conditional_required
+            : [field.conditional_required]
+          for (const rule of rules) {
+            if (rule.condition && evaluateCondition(rule.condition, row)) {
+              return true
+            }
           }
         }
       }
@@ -595,7 +415,12 @@ export function useFieldPolicy(metaConfig, columns) {
   async function autoLoad(objectType, context = 'read', mutability = null) {
     if (!objectType) return false
     policiesLoaded.value = false
-    const ok = await loadFieldPolicies(objectType, context, mutability)
+    // [T4 2026-12-04] 同时加载 create 上下文策略，供新增行复用；避免 read 上下文锁死可录入字段。
+    const loads = [loadFieldPolicies(objectType, context, mutability)]
+    if (context !== 'create') {
+      loads.push(loadFieldPolicies(objectType, 'create', mutability))
+    }
+    const [ok] = await Promise.all(loads)
     policiesLoaded.value = ok
     return ok
   }
@@ -603,6 +428,7 @@ export function useFieldPolicy(metaConfig, columns) {
   return {
     // 后端策略
     fieldPolicies,
+    createPolicies,
     loadFieldPolicies,
     requiredMap,  // [DECORATIVE] [NEW] v1.2 / FR-4.5: 条件必填映射
 

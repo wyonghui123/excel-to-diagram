@@ -252,6 +252,21 @@ class FieldPolicyEngine:
         if isinstance(semantics, dict):
             return semantics.get('immutable', False)
         return getattr(semantics, 'immutable', False)
+
+    def _is_readonly_always(self, field) -> bool:
+        """[T4 2026-12-04] 检查字段是否声明 readonly_always（新建与更新都只读）。
+
+        与 action_executor 写入路径保持一致：readonly_always 字段由系统/上下文注入，
+        不接受用户输入，因此优先级高于 ui.editable 与 immutable。
+        """
+        if not field:
+            return False
+        semantics = getattr(field, 'semantics', None)
+        if not semantics:
+            return False
+        if isinstance(semantics, dict):
+            return bool(semantics.get('readonly_always', False))
+        return bool(getattr(semantics, 'readonly_always', False))
     
     def _state_policy(self, field_id: str, context: Optional[PolicyContext]) -> Optional[str]:
         """[S1] 返回状态矩阵对该字段的强制策略：hidden / readonly / required；否则 None。
@@ -294,18 +309,21 @@ class FieldPolicyEngine:
         """
         判断字段是否可编辑
         
-        判断优先级：
+        判断优先级（[T4 2026-12-04] 限制性合并，不再短路）：
         1. 系统字段 → 不可编辑
-        2. immutable 语义 → 创建时可编辑，更新时不可编辑
-        3. ui.editable 显式配置 → 使用配置值
-        4. 动态策略规则 → 按规则评估
-        5. mutability 逻辑 → 根据对象类型评估
-        6. 默认值 → 可编辑
-        
+        2. 状态/角色策略 hidden / readonly → 不可编辑（allow_override 除外）
+        3. 语义 readonly_always → 不可编辑（新建与更新都只读，优先于 ui.editable）
+        4. 语义 immutable → 创建时可编辑，更新时不可编辑
+        5. 计算字段（computed）→ 不可编辑
+        6. ui.editable 显式 false → 不可编辑（true 不再短路后续限制）
+        7. 动态策略规则 → 按规则评估
+        8. mutability 逻辑 → 根据对象类型评估
+        9. 字段定义兜底 → 默认可编辑
+
         Args:
             field_id: 字段标识
             context: 策略评估上下文
-            
+
         Returns:
             bool: 字段是否可编辑
         """
@@ -322,15 +340,20 @@ class FieldPolicyEngine:
             return True
 
         field_def = self._get_field(field_id)
+        if self._is_readonly_always(field_def):
+            return False
         if self._is_immutable(field_def):
             if context and context.action == 'create':
                 return True
             return False
-        
+        if field_def and getattr(field_def, 'computed', False):
+            return False
+
         if field_def:
             ui = getattr(field_def, 'ui', None)
-            if ui and hasattr(ui, 'editable') and ui.editable is not None:
-                return ui.editable
+            # [T4] 仅显式 false 生效；ui.editable=true 不能突破 readonly_always / immutable / mutability。
+            if ui and getattr(ui, 'editable', None) is False:
+                return False
         
         if field_id in self._field_policies:
             policy = self._field_policies[field_id]
@@ -360,7 +383,14 @@ class FieldPolicyEngine:
             return False
         if self._relaxed_by_override(field_id, EFFECT_HIDDEN, context):
             return True
-        
+
+        # [T4 2026-12-04] ui 层显式隐藏也由后端统一判定，前端不再本地兜底。
+        field_def = self._get_field(field_id)
+        if field_def:
+            ui = getattr(field_def, 'ui', None)
+            if ui and (getattr(ui, 'visible', True) is False or getattr(ui, 'hidden', False)):
+                return False
+
         if field_id in self._field_policies:
             policy = self._field_policies[field_id]
             if policy.visible:
@@ -397,20 +427,34 @@ class FieldPolicyEngine:
     
     def _is_field_editable_by_definition(self, field) -> bool:
         """根据字段定义判断是否可编辑"""
+        if getattr(field, 'computed', False):
+            return False
         semantics = getattr(field, 'semantics', None)
         if not semantics:
             return True
-        
         if isinstance(semantics, dict):
+            if semantics.get('readonly_always'):
+                return False
             if semantics.get('readonly'):
                 return False
             if semantics.get('immutable'):
                 return False
-        
+
+        if getattr(semantics, 'readonly_always', False):
+            return False
         return not getattr(semantics, 'readonly', False) and not getattr(semantics, 'immutable', False)
-    
+
     def _is_field_required_by_definition(self, field) -> bool:
-        """根据字段定义判断是否必填"""
+        """根据字段定义判断是否必填
+
+        [T4 2026-12-04] 覆盖三层声明：字段顶层 required、ui 层、constraints 层；
+        前端不再本地回退推断必填。
+        """
+        if getattr(field, 'required', False):
+            return True
+        ui = getattr(field, 'ui', None)
+        if ui and getattr(ui, 'required', False):
+            return True
         constraints = getattr(field, 'constraints', None)
         if constraints:
             if isinstance(constraints, dict):
