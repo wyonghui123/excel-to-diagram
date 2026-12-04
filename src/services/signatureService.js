@@ -27,6 +27,22 @@ export function getSignatureRequest(requestId) {
   return apiV1.get(`${REQUESTS}/${requestId}`)
 }
 
+/** 创建草稿：body = { request: {...}, participants: [], documents: [] } */
+export function createSignatureRequest(payload) {
+  return apiV1.post(REQUESTS, payload)
+}
+
+/** 更新草稿：body = { request?: {...}, participants?: [], documents?: [] } */
+export function updateSignatureRequest(requestId, payload) {
+  return apiV1.patch(`${REQUESTS}/${requestId}`, payload)
+}
+
+/** 提交：body = { provider_id } */
+export function submitSignatureRequest(requestId, providerId) {
+  return apiV1.post(`${REQUESTS}/${requestId}/submit`,
+    providerId ? { provider_id: providerId } : {})
+}
+
 /** 事件时间线：返回 { events: [] } */
 export function listSignatureEvents(requestId) {
   return apiV1.get(`${REQUESTS}/${requestId}/events`)
@@ -52,9 +68,11 @@ export function runSignatureAction(requestId, action, body = {}) {
   return apiV1.post(`${REQUESTS}/${requestId}/${action}`, body)
 }
 
-/** 下载文件/证据包（blob） */
-export function downloadSignatureDocument(documentId) {
-  return apiV1.download(`/signature_documents/${documentId}/content`)
+/** 下载文件（variant: 'signed' | 'source'，缺省已签优先） */
+export function downloadSignatureDocument(documentId, variant) {
+  return apiV1.download(`/signature_documents/${documentId}/content`, {
+    params: variant ? { variant } : {}
+  })
 }
 
 export function downloadSignatureEvidence(bundleId) {

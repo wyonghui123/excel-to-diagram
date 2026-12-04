@@ -110,7 +110,9 @@
           :columns="subColumns('signature_document')"
           :rows="detail.documents || []"
           previewable
+          signed-downloadable
           @preview="previewDocument"
+          @download-signed="downloadSigned"
         />
       </AppCard>
 
@@ -246,7 +248,7 @@ async function handleAction(action) {
   }
   busyAction.value = action.id
   try {
-    const res = await runSignatureAction(route.params.id, action.id)
+    const res = await runSignatureAction(route.params.id, action.id, action.values || {})
     if (res?.success === false) throw new Error(res.message || '操作失败')
     showSuccess(`${action.label}成功`)
     await loadDetail()
@@ -279,6 +281,17 @@ async function previewDocument(row) {
     setTimeout(() => URL.revokeObjectURL(url), 60000)
   } catch (error) {
     showError(error?.message || '预览失败')
+  }
+}
+
+async function downloadSigned(row) {
+  try {
+    const res = await downloadSignatureDocument(row.id, 'signed')
+    if (res?.success === false) throw new Error(res.message || '下载失败')
+    const blob = res.data instanceof Blob ? res.data : new Blob([res.data])
+    downloadBlob(blob, row.signed_file_name || row.file_name || `document-${row.id}`)
+  } catch (error) {
+    showError(error?.message || '下载失败')
   }
 }
 

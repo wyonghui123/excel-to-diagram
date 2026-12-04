@@ -12,6 +12,13 @@ export default [
     meta: { title: '电子签署', requiresAuth: true }
   },
   {
+    // 创建/编辑草稿：必须放在 :id 之前，避免 "create" 被当作 id 匹配
+    path: '/signature-requests/create',
+    name: 'signature-request-create',
+    component: () => import('@/views/signature/SignatureRequestCreatePage.vue'),
+    meta: { title: '发起签署', requiresAuth: true, hiddenFromMenu: true }
+  },
+  {
     path: '/signature-requests/:id',
     name: 'signature-request-detail',
     component: () => import('@/views/signature/SignatureRequestDetailPage.vue'),

@@ -218,6 +218,11 @@ actions:
   - {id: signature_request_update, type: custom, method: PATCH, path: "/api/v1/signature_requests/{id}"}
   - {id: signature_request_submit, type: custom, method: POST, path: "/api/v1/signature_requests/{id}/submit"}
   - {id: signature_request_cancel, type: custom, method: POST, path: "/api/v1/signature_requests/{id}/cancel"}
+  - id: signature_request_fail
+    name: 置为失败
+    type: custom
+    method: POST
+    path: /api/v1/signature_requests/{id}/fail
   - {id: signature_request_remind, type: custom, method: POST, path: "/api/v1/signature_requests/{id}/remind"}
   - {id: signature_request_get, type: custom, method: GET, path: "/api/v1/signature_requests/{id}"}
   - {id: signature_request_list, type: custom, method: GET, path: /api/v1/signature_requests}

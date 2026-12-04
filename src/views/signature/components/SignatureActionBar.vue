@@ -40,7 +40,31 @@ function buttonType(style) {
 }
 
 async function handle(action) {
-  if (action.confirm) {
+  const values = {}
+  if (action.prompt) {
+    // 需要额外输入（如失败原因）：prompt 配置由后端 action 元数据下发
+    try {
+      const { value } = await ElMessageBox.prompt(
+        action.prompt.label || action.label,
+        '操作确认',
+        {
+          type: 'warning',
+          confirmButtonText: '确认',
+          cancelButtonText: '取消',
+          inputPlaceholder: action.prompt.placeholder || '',
+          inputValidator: (val) => {
+            if (action.prompt.required && !String(val || '').trim()) {
+              return `请填写${action.prompt.label || '内容'}`
+            }
+            return true
+          }
+        }
+      )
+      values[action.prompt.field] = String(value || '').trim()
+    } catch {
+      return
+    }
+  } else if (action.confirm) {
     try {
       await ElMessageBox.confirm(`确认执行「${action.label}」？`, '操作确认', {
         type: 'warning',
@@ -51,7 +75,7 @@ async function handle(action) {
       return
     }
   }
-  emit('action', action)
+  emit('action', { ...action, values })
 }
 </script>
 

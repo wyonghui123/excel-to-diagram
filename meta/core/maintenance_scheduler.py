@@ -104,6 +104,9 @@ DEFAULT_JOBS: List[Dict] = [
     {'code': 'signature_status_poll', 'handler': 'signature_status_poll',
      'schedule': '*/10 * * * *', 'trigger_mode': 'cron', 'enabled': True,
      'handler_config': {'limit': 50}},
+    # ── 电子签署 P1：全租户到期收敛（规则唯一实现在 service.expire_due_requests）──
+    {'code': 'signature_expiry', 'handler': 'signature_expiry',
+     'schedule': '*/10 * * * *', 'trigger_mode': 'cron', 'enabled': True},
 ]
 
 #: 任务域专属作业 —— **不由本调度器管辖**。

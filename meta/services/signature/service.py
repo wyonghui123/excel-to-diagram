@@ -33,6 +33,7 @@ TABLE_PARTICIPANT = MetadataResolver.table_name('signature_participant', 'signat
 TABLE_TASK = MetadataResolver.table_name('signature_task', 'signature_tasks')
 TABLE_DOCUMENT = MetadataResolver.table_name('signature_document', 'signature_documents')
 TABLE_ATTACHMENT = MetadataResolver.table_name('attachment', 'attachments')
+TABLE_ATTACHMENT_LINK = MetadataResolver.table_name('attachment_link', 'attachment_links')
 TABLE_EVENT = MetadataResolver.table_name('signature_event', 'signature_events')
 TABLE_EVIDENCE = MetadataResolver.table_name('signature_evidence_bundle', 'signature_evidence_bundles')
 
@@ -256,6 +257,8 @@ def create_draft(ds, payload: Dict[str, Any],
     docs = [_normalize_document(d) for d in documents]
     if not docs:
         raise SignatureError('SIGNATURE_NO_DOCUMENT', '至少需要一个签署文件')
+    _assert_documents_linked(ds, docs, payload['business_object_type'],
+                             payload['business_object_id'], tenant_id)
 
     provider_id = payload.get('provider_id')
     if provider_id is not None:
@@ -391,6 +394,9 @@ def update_draft(ds, request_id: int, payload: Dict[str, Any],
         docs = [_normalize_document(d) for d in documents]
         if not docs:
             raise SignatureError('SIGNATURE_NO_DOCUMENT', '至少需要一个签署文件')
+        _assert_documents_linked(
+            ds, docs, request['business_object_type'],
+            request['business_object_id'], tenant_id)
 
     now = _now()
     created_by = request.get('requested_by') or 'system'
@@ -650,6 +656,45 @@ def _normalize_document(raw: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _assert_documents_linked(ds, documents, business_object_type: str,
+                             business_object_id: int, tenant_id: int) -> None:
+    """FR-A6：签署文件必须来自该业务对象已挂接的附件。
+
+    附件存在性 / 租户归属 / ``attachment_links.status='active'`` 挂接关系
+    三处校验；create / update / submit 共用同一实现，前端不承担该约束。
+    附件模块未启用（表不存在）时跳过，保持单测/离线环境可用。
+    """
+    if not ds.table_exists(TABLE_ATTACHMENT_LINK):
+        return
+    from meta.core.tenant_sql_guard import has_tenant_column
+
+    scoped_attachment = has_tenant_column(ds, TABLE_ATTACHMENT)
+    scoped_link = has_tenant_column(ds, TABLE_ATTACHMENT_LINK)
+    for doc in documents:
+        attachment_id = doc.get('source_attachment_id')
+        file_name = doc.get('file_name') or attachment_id
+        attachment = ds.find_by_id(TABLE_ATTACHMENT, attachment_id)
+        if not attachment or attachment.get('status') == 'deleted':
+            raise SignatureError('SIGNATURE_INVALID',
+                                 '签署文件附件不存在: %s' % file_name)
+        if scoped_attachment and attachment.get('tenant_id') != tenant_id:
+            raise SignatureError('SIGNATURE_INVALID',
+                                 '签署文件附件不属于当前租户: %s' % file_name)
+        link_filter = {
+            'attachment_id': attachment_id,
+            'target_type': business_object_type,
+            'target_id': business_object_id,
+            'status': 'active',
+        }
+        if scoped_link:
+            link_filter['tenant_id'] = tenant_id
+        if not ds.find(TABLE_ATTACHMENT_LINK, link_filter, limit=1):
+            raise SignatureError(
+                'SIGNATURE_INVALID',
+                '签署文件未挂接到业务对象 %s#%s: %s'
+                % (business_object_type, business_object_id, file_name))
+
+
 def _freeze_document_hashes(ds, documents, tenant_id) -> None:
     """D-ES-03：提交时以 ``attachments.sha256`` 为唯一真源冻结文件指纹。
 
@@ -708,6 +753,8 @@ def submit_request(ds, request_id: int, *, tenant_id: int,
 
     _assert_bo_can_start(ds, request, tenant_id)
     _assert_no_parallel(ds, request, documents, tenant_id)
+    _assert_documents_linked(ds, documents, request['business_object_type'],
+                             request['business_object_id'], tenant_id)
 
     with _unit(ds):
         _freeze_document_hashes(ds, documents, tenant_id)
@@ -978,13 +1025,18 @@ def fail_request(ds, request_id: int, *, tenant_id: int,
     并通知 target 的 ``on_failed`` 钩子（默认空实现）。
     """
     request = _request_or_404(ds, request_id, tenant_id)
+    if request['origin'] == 'external':
+        raise Conflict('外部托管请求不得人工置失败')
     if request['status'] not in C.ACTIVE_REQUEST_STATUSES:
         raise Conflict('仅进行中的请求可置失败，当前: %s' % request['status'])
+    reason = (reason or '').strip()
+    if not reason:
+        raise SignatureError('SIGNATURE_INVALID', '必须填写失败原因', 400)
 
     with _unit(ds):
         record_event(ds, request_id, 'request.failed', source='manual',
                      provider_id=request.get('provider_id'),
-                     payload={'reason': reason} if reason else None,
+                     payload={'reason': reason},
                      tenant_id=tenant_id)
     return get_request_detail(ds, request_id, tenant_id=tenant_id)
 
@@ -1460,14 +1512,27 @@ def get_request_detail(ds, request_id: int, *, tenant_id: int) -> Dict[str, Any]
     request = _request_or_404(ds, request_id, tenant_id)
     if _expire_request(ds, request, tenant_id):
         request = _request_or_404(ds, request_id, tenant_id)
+    documents = ds.find(TABLE_DOCUMENT, {'request_id': request_id,
+                                         'tenant_id': tenant_id},
+                        order_by='version_no ASC')
+    # D9：已签文件是否可用只以 signed_attachment_id 是否回流为唯一事实，
+    # 前端据此决定是否展示「下载已签文件」（无文件则隐藏，不置灰）。
+    for doc in documents:
+        signed_id = doc.get('signed_attachment_id')
+        doc['signed_available'] = bool(signed_id)
+        doc['signed_file_name'] = None
+        if signed_id and ds.table_exists(TABLE_ATTACHMENT):
+            attachment = ds.find_by_id(TABLE_ATTACHMENT, signed_id)
+            doc['signed_file_name'] = (
+                (attachment or {}).get('display_name')
+                or (attachment or {}).get('original_file_name')
+                or doc.get('file_name'))
     return {
         'request': request,
         'participants': ds.find(TABLE_PARTICIPANT, {'request_id': request_id,
                                                     'tenant_id': tenant_id},
                                 order_by='order_no ASC'),
-        'documents': ds.find(TABLE_DOCUMENT, {'request_id': request_id,
-                                              'tenant_id': tenant_id},
-                             order_by='version_no ASC'),
+        'documents': documents,
         'tasks': ds.find(TABLE_TASK, {'request_id': request_id,
                                       'tenant_id': tenant_id},
                          order_by='seq ASC, id ASC'),
@@ -1521,6 +1586,7 @@ def list_requests(ds, *, tenant_id: int, status: Optional[str] = None,
                   origin: Optional[str] = None,
                   q: Optional[str] = None,
                   business_object_type: Optional[str] = None,
+                  business_object_id: Optional[int] = None,
                   limit: int = 50, offset: int = 0):
     """分页列表（返回 ``(rows, total)``）。
 
@@ -1542,6 +1608,8 @@ def list_requests(ds, *, tenant_id: int, status: Optional[str] = None,
         filters['origin'] = origin
     if business_object_type:
         filters['business_object_type'] = business_object_type
+    if business_object_id:
+        filters['business_object_id'] = business_object_id
 
     if q:
         needle = q.lower()

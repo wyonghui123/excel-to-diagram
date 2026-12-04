@@ -26,10 +26,30 @@
         <span v-else>{{ formatCell(column, row[column.field]) }}</span>
       </template>
     </el-table-column>
-    <el-table-column v-if="previewable" label="操作" width="90" fixed="right">
+    <el-table-column
+      v-if="previewable || signedDownloadable"
+      label="操作"
+      :width="signedDownloadable ? 170 : 90"
+      fixed="right"
+    >
       <template #default="{ row }">
-        <el-button link type="primary" size="small" @click="emit('preview', row)">
+        <el-button
+          v-if="previewable"
+          link
+          type="primary"
+          size="small"
+          @click="emit('preview', row)"
+        >
           预览
+        </el-button>
+        <el-button
+          v-if="signedDownloadable && row.signed_available"
+          link
+          type="primary"
+          size="small"
+          @click="emit('download-signed', row)"
+        >
+          下载已签文件
         </el-button>
       </template>
     </el-table-column>
@@ -45,10 +65,11 @@ const props = defineProps({
   columns: { type: Array, default: () => [] },
   rows: { type: Array, default: () => [] },
   loading: { type: Boolean, default: false },
-  previewable: { type: Boolean, default: false }
+  previewable: { type: Boolean, default: false },
+  signedDownloadable: { type: Boolean, default: false }
 })
 
-const emit = defineEmits(['preview'])
+const emit = defineEmits(['preview', 'download-signed'])
 
 const visibleColumns = computed(() =>
   (props.columns || []).filter((column) => !column.hidden_in_list))

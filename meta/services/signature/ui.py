@@ -21,6 +21,10 @@ TABLE_EVIDENCE = MetadataResolver.table_name('signature_evidence_bundle',
 ACTION_META: Dict[str, Dict[str, Any]] = {
     'submit': {'label': '提交', 'confirm': False, 'style': 'primary'},
     'cancel': {'label': '撤回', 'confirm': True, 'style': 'danger'},
+    'fail': {'label': '置为失败', 'confirm': True, 'style': 'danger',
+             'prompt': {'field': 'reason', 'label': '失败原因',
+                        'required': True,
+                        'placeholder': '说明失败原因（必填，将写入事件链）'}},
     'remind': {'label': '催办', 'confirm': False, 'style': 'default'},
     'evidence': {'label': '生成证据包', 'confirm': False, 'style': 'default'},
     'download_evidence': {'label': '下载证据包', 'confirm': False, 'style': 'default'},
@@ -76,8 +80,13 @@ def _ready_bundle_id(ds, request_id: int, tenant_id: int):
 
 
 def allowed_actions(ds, request, *, tenant_id: int,
-                    is_admin: bool = False) -> List[Dict[str, Any]]:
-    """按状态转移表 + 来源 + 服务商能力 + 证据包存在性派生可用动作。"""
+                    is_admin: bool = False,
+                    can_fail: bool = False) -> List[Dict[str, Any]]:
+    """按状态转移表 + 来源 + 服务商能力 + 证据包存在性派生可用动作。
+
+    ``can_fail`` 由 API 用权限码 ``signature_request:fail`` 计算后传入，
+    本模块不依赖 Flask 上下文；是否可置失败只看转移表是否含 ``failed``。
+    """
     status = request.get('status')
     origin = request.get('origin')
     actions: List[Dict[str, Any]] = []
@@ -89,6 +98,8 @@ def allowed_actions(ds, request, *, tenant_id: int,
             actions.append(_action('submit'))
         if 'cancelled' in transitions:
             actions.append(_action('cancel'))
+        if 'failed' in transitions and can_fail:
+            actions.append(_action('fail'))
         if status in C.ACTIVE_REQUEST_STATUSES:
             caps = signature_service.provider_capabilities(
                 ds, request.get('provider_id'), tenant_id)
@@ -105,9 +116,11 @@ def allowed_actions(ds, request, *, tenant_id: int,
     return actions
 
 
-def inject_actions(ds, rows, *, tenant_id: int, is_admin: bool = False) -> List[Dict[str, Any]]:
+def inject_actions(ds, rows, *, tenant_id: int, is_admin: bool = False,
+                   can_fail: bool = False) -> List[Dict[str, Any]]:
     """为请求行批量注入 ``allowed_actions``（列表场景）。"""
     for row in rows:
         row['allowed_actions'] = allowed_actions(
-            ds, row, tenant_id=tenant_id, is_admin=is_admin)
+            ds, row, tenant_id=tenant_id, is_admin=is_admin,
+            can_fail=can_fail)
     return rows

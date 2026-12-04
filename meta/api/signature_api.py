@@ -9,6 +9,7 @@
     POST   /api/v1/signature_requests/import            （导入外部托管）
     POST   /api/v1/signature_requests/<id>/submit
     POST   /api/v1/signature_requests/<id>/cancel
+    POST   /api/v1/signature_requests/<id>/fail              （人工置失败）
     POST   /api/v1/signature_requests/<id>/remind              （催办）
     POST   /api/v1/signature_requests/<id>/evidence    （生成证据包）
     GET    /api/v1/signature_evidence/<id>/download    （下载证据包）
@@ -27,6 +28,8 @@ from urllib.parse import quote
 from flask import Blueprint, Response, request, send_file
 
 from meta.api._response_contract import error_response, ok, ok_list
+from meta.api.decorators import require_permission
+from meta.core.permission_gate import evaluate_code
 from meta.core.tenant_context import current_tenant_id
 from meta.services import attachment_service
 from meta.services.attachment_service import AttachmentError
@@ -119,6 +122,15 @@ def list_signature_requests():
     if len(statuses) == 1 and ',' in statuses[0]:
         statuses = [s.strip() for s in statuses[0].split(',') if s.strip()]
     limit = min(int(request.args.get('limit') or 50), 200)
+    # 非正整数视为未传（AC-A5.2：忽略而非报错）
+    bo_id = None
+    raw_bo_id = (request.args.get('business_object_id') or '').strip()
+    if raw_bo_id:
+        try:
+            parsed = int(raw_bo_id)
+            bo_id = parsed if parsed > 0 else None
+        except (TypeError, ValueError):
+            bo_id = None
     try:
         items, total = service.list_requests(
             _ds(), tenant_id=_tid(),
@@ -127,10 +139,12 @@ def list_signature_requests():
             origin=request.args.get('origin') or None,
             q=(request.args.get('q') or '').strip() or None,
             business_object_type=request.args.get('business_object_type') or None,
+            business_object_id=bo_id,
             offset=max(int(request.args.get('offset') or 0), 0),
             limit=limit)
-        signature_ui.inject_actions(_ds(), items, tenant_id=_tid(),
-                                    is_admin=_user()['is_admin'])
+        signature_ui.inject_actions(
+            _ds(), items, tenant_id=_tid(), is_admin=_user()['is_admin'],
+            can_fail=evaluate_code(_user(), 'signature_request:fail'))
     except SignatureError as exc:
         return _fail(exc)
     return ok_list(items, total=total, page_size=limit)
@@ -178,7 +192,8 @@ def get_signature_request(request_id):
         detail = service.get_request_detail(_ds(), request_id, tenant_id=_tid())
         detail['allowed_actions'] = signature_ui.allowed_actions(
             _ds(), detail['request'], tenant_id=_tid(),
-            is_admin=_user()['is_admin'])
+            is_admin=_user()['is_admin'],
+            can_fail=evaluate_code(_user(), 'signature_request:fail'))
         return ok(detail)
     except SignatureError as exc:
         return _fail(exc)
@@ -215,6 +230,19 @@ def cancel_signature_request(request_id):
         result = service.cancel_request(
             _ds(), request_id, tenant_id=_tid(),
             reason=_body().get('reason'))
+    except (SignatureError, ProviderError) as exc:
+        return _provider_fail(exc)
+    return ok(result)
+
+
+@signature_bp.route('/signature_requests/<int:request_id>/fail', methods=['POST'])
+@login_required
+@require_permission('signature_request:fail')
+def fail_signature_request(request_id):
+    body = _body()
+    try:
+        result = service.fail_request(_ds(), request_id, tenant_id=_tid(),
+                                      reason=body.get('reason'))
     except (SignatureError, ProviderError) as exc:
         return _provider_fail(exc)
     return ok(result)
@@ -302,10 +330,20 @@ def _disposition(file_name: str, disposition: str = 'attachment') -> str:
         disposition, fallback, encoded)
 
 
-def _serve_document(document, request_row, *, user=None, inline=False):
-    """输出签署文件字节：登录态走附件读权限；签署页由 token 授权（user=None）。"""
-    attachment_id = (document.get('signed_attachment_id')
-                     or document.get('source_attachment_id'))
+def _serve_document(document, request_row, *, user=None, inline=False,
+                    variant=None):
+    """输出签署文件字节：登录态走附件读权限；签署页由 token 授权（user=None）。
+
+    ``variant``：``source`` 强制原始件，``signed`` 强制已签件（无回流则 404），
+    缺省沿用「已签优先、回退原始」。
+    """
+    if variant == 'signed':
+        attachment_id = document.get('signed_attachment_id')
+    elif variant == 'source':
+        attachment_id = document.get('source_attachment_id')
+    else:
+        attachment_id = (document.get('signed_attachment_id')
+                         or document.get('source_attachment_id'))
     if not attachment_id:
         return error_response('签署文件不可用', 'SIGNATURE_FILE_MISSING', 404)
 
@@ -345,10 +383,15 @@ def _serve_document(document, request_row, *, user=None, inline=False):
 @login_required
 def download_signature_document(document_id):
     """签署文件预览/下载（登录态，沿用挂接业务对象的读权限）。"""
+    variant = (request.args.get('variant') or '').strip().lower() or None
+    if variant not in (None, 'signed', 'source'):
+        return error_response('variant 仅支持 signed / source',
+                              'SIGNATURE_INVALID', 400)
     try:
         document, request_row = service.get_document(
             _ds(), document_id, tenant_id=_tid())
-        return _serve_document(document, request_row, user=_user())
+        return _serve_document(document, request_row, user=_user(),
+                               variant=variant)
     except (SignatureError, AttachmentError) as exc:
         return _fail(exc)
 
@@ -383,6 +426,16 @@ def list_signature_scenes():
             'default_auth_level': prof.auth_level,
             'expires_days': prof.expiry_days,
             'participant_roles': sorted({p.role for p in prof.participants}),
+            # P1：驱动「详情页挂载 + 创建页预填」的 additive 字段
+            'business_object': prof.business_object,
+            'require_approved': prof.require_approved,
+            'participants': [
+                {'role': p.role, 'party_type': p.party_type,
+                 'order_no': p.order_no, 'auth_level': p.auth_level}
+                for p in prof.participants],
+            'documents': [
+                {'source': d.source, 'attachment_role': d.attachment_role}
+                for d in prof.documents],
         })
     return ok_list(items)
 

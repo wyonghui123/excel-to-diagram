@@ -110,7 +110,14 @@
         </template>
       </DetailPage>
 
-      <div v-else class="odp-empty">
+      <!-- 电子签署：按 scenes[].business_object 动态挂载，非签署 BO 不渲染 -->
+      <SignatureRequestPanel
+        v-if="detailPageEverMounted && objectType && id && id !== 'new'"
+        :object-type="objectType"
+        :object-id="id"
+      />
+
+      <div v-else-if="!detailPageEverMounted" class="odp-empty">
         <AppIcon name="warning" size="32" />
         <div class="odp-empty__title">缺少参数</div>
         <div class="odp-empty__desc">对象类型或ID无效</div>
@@ -149,6 +156,7 @@ import BidComparison from '@/components/common/ObjectPage/BidComparison.vue'
 import StateTransitionButtons from '@/components/bo/StateTransitionButtons.vue'
 import MilestoneTimeline from '@/components/bo/MilestoneTimeline.vue'
 import PrintPanel from '@/components/print/PrintPanel.vue'
+import SignatureRequestPanel from '@/views/signature/components/SignatureRequestPanel.vue'
 import metaService from '@/services/metaService'
 import { resolveDetailPath } from '@/router/detailPathResolver'
 import { objectTypeService } from '@/services/objectTypeService'

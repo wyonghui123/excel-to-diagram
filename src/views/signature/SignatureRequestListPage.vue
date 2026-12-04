@@ -1,5 +1,8 @@
 <template>
   <PageShell title="电子签署">
+    <template #title-bar-actions>
+      <el-button type="primary" size="small" @click="goCreate">新建签署</el-button>
+    </template>
     <AppCard title="筛选">
       <div class="filter-grid">
         <label v-if="statusColumn" class="filter-item">
@@ -277,6 +280,10 @@ function openDetail(row) {
   router.push({ name: 'signature-request-detail', params: { id: row.id } })
 }
 
+function goCreate() {
+  router.push({ name: 'signature-request-create' })
+}
+
 async function handleAction(row, action) {
   if (action.id === 'download_evidence') {
     await downloadEvidence(action)
@@ -284,7 +291,7 @@ async function handleAction(row, action) {
   }
   busyAction.value = action.id
   try {
-    const res = await runSignatureAction(row.id, action.id)
+    const res = await runSignatureAction(row.id, action.id, action.values || {})
     if (res?.success === false) throw new Error(res.message || '操作失败')
     showSuccess(`${action.label}成功`)
     await load()

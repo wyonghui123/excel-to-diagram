@@ -506,7 +506,8 @@ def test_decline_notifies_target_hook(ds, monkeypatch):
 def test_fail_notifies_target_hook(ds, monkeypatch):
     calls = _capture_hooks(monkeypatch)
     submitted = _submitted_pair(ds)
-    service.fail_request(ds, submitted['request']['id'], tenant_id=1)
+    service.fail_request(ds, submitted['request']['id'], tenant_id=1,
+                         reason='provider down')
     assert calls == ['on_failed']
 
 
