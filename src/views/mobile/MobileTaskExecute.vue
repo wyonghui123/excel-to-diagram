@@ -43,7 +43,12 @@
 
     <template #scan-input>
       <div class="exec__scan">
-        <p class="exec__next">{{ nextHint }}</p>
+        <div class="exec__hint">
+          <p class="exec__next">{{ nextHint }}</p>
+          <button type="button" class="exec__mode" @click="toggleMode">
+            {{ mode === 'fast' ? '熟练模式' : '新手模式' }}
+          </button>
+        </div>
         <ScanInput
           :key="currentStep.key"
           :active="!locked && !!currentStep"
@@ -220,6 +225,13 @@ function onScan(value) {
   say('success', `${result.step.title}成功`)
   if (result.complete) setQtyDefault()
   persistDraft()
+}
+
+/** T18：guided/fast 仅本地偏好，不改变服务端校验与幂等。 */
+function toggleMode() {
+  const fast = mode.value === 'fast'
+  prefs.setMode(fast ? 'guided' : 'fast')
+  say('success', fast ? '已切换为引导模式' : '已切换为快速模式')
 }
 
 function onRescan() {
@@ -410,11 +422,23 @@ watch(() => route.params.taskId, (val, old) => {
 
 .exec__scan { display: flex; flex-direction: column; gap: 10px; }
 
+.exec__hint { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
 .exec__next {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
   color: #606266;
+}
+
+.exec__mode {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #dcdfe6;
+  border-radius: 8px;
+  background: #fff;
+  color: #606266;
+  font-size: 13px;
 }
 
 .exec__quick {
