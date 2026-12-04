@@ -10,6 +10,8 @@ ALLOW_RAW_SQL: 夹具模块直接造 DML（Factory 无对应支持）。
 import os
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
+import json
+
 import pytest
 from flask import Flask
 
@@ -27,10 +29,11 @@ from meta.tests.shared.work_execution_d_fixtures import (
     add_asset_task, add_production_task, build_d_series_db, equipment_state,
     new_ds, txn_rows)
 from meta.tests.shared.work_execution_fixtures import (
-    COUNT_LINE_ID, COUNT_TASK_ID, TASK_ID, add_count_line, add_item_barcode,
+    ACCEPTANCE_TASK_ID, COUNT_LINE_ID, COUNT_TASK_ID, INSTALLATION_ID, TASK_ID,
+    add_count_line, add_equipment, add_equipment_installation, add_item_barcode,
     add_non_move_task, build_non_move_db, build_work_execution_db,
-    count_line_state, enable_serial_tracking, set_profile_mobile,
-    set_task_assignee, serial_txn_count)
+    count_line_state, enable_serial_tracking, installation_state,
+    set_profile_mobile, set_task_assignee, serial_txn_count)
 
 COUNT_BARCODE = '690000000001'
 
@@ -392,3 +395,116 @@ def test_asset_4_blank_kind_without_asset_row_is_not_work_task(api):
     # 确认入口对该错误码未在 _HTTP_STATUS 显式登记 → 默认 422（既有映射）。
     assert resp.status_code == 422, body
     assert body['code'] == 'TASK_NOT_WORK_TASK'
+
+
+# ----------------------------------------------------------------------
+# P2-1：验收作业（acceptance_default）零行确认 + 结论/备注
+# ----------------------------------------------------------------------
+def _acceptance_conn():
+    conn = build_non_move_db()
+    add_equipment(conn)
+    add_equipment_installation(conn)
+    add_non_move_task(conn, 'acceptance', ACCEPTANCE_TASK_ID,
+                      doc_ref_type='equipment_installation',
+                      doc_ref_id=INSTALLATION_ID)
+    set_task_assignee(conn, ACCEPTANCE_TASK_ID, 'tester')
+    set_profile_mobile(conn, 'acceptance', True, 'acceptance_default', False)
+    conn.commit()
+    return conn
+
+
+def _confirm_event(conn, task_id=ACCEPTANCE_TASK_ID):
+    row = conn.execute(
+        'SELECT payload FROM task_events WHERE task_id = ? '
+        "AND event_type = 'confirm' ORDER BY occurred_at DESC, id DESC LIMIT 1",
+        [task_id]).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def test_acceptance_1_zero_lines_conclusion_pass(api):
+    """零行契约：验收无物料行也可确认，结论 PASS 落库且不产生库存事务。"""
+    conn = _acceptance_conn()
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=ACCEPTANCE_TASK_ID, payload={
+        'client_token': 'accept-1', 'conclusion': 'PASS'})
+    body = resp.get_json()
+    assert resp.status_code == 200, body
+    assert body['data']['task_status'] == 'done'
+    assert body['data']['transaction_ids'] == []
+    assert _txn_count(conn) == 0
+    assert installation_state(conn) == {
+        'commission_result': 'PASS', 'commission_note': None}
+    snapshot = _confirm_event(conn)
+    assert snapshot['result_profile'] == 'acceptance_result'
+    assert snapshot['result'] == {'conclusion': 'PASS'}
+
+
+def test_acceptance_2_conditional_requires_note(api):
+    """CONDITIONAL 必须带备注；缺备注 → 422，且不写结果、不落审计。"""
+    conn = _acceptance_conn()
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=ACCEPTANCE_TASK_ID, payload={
+        'client_token': 'accept-2', 'conclusion': 'CONDITIONAL'})
+    body = resp.get_json()
+    assert resp.status_code == 422, body
+    assert body['code'] == 'TASK_NOTE_REQUIRED'
+    assert installation_state(conn) == {
+        'commission_result': None, 'commission_note': None}
+    assert _txn_count(conn) == 0
+    assert _confirm_event(conn) is None
+
+
+def test_acceptance_3_conditional_with_note(api):
+    """CONDITIONAL + 备注 → 结论与备注同时落库并写入结果审计。"""
+    conn = _acceptance_conn()
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=ACCEPTANCE_TASK_ID, payload={
+        'client_token': 'accept-3', 'conclusion': 'CONDITIONAL',
+        'note': '需复验后再确认'})
+    body = resp.get_json()
+    assert resp.status_code == 200, body
+    assert body['data']['task_status'] == 'done'
+    assert installation_state(conn) == {
+        'commission_result': 'CONDITIONAL',
+        'commission_note': '需复验后再确认'}
+    snapshot = _confirm_event(conn)
+    assert snapshot['result'] == {
+        'conclusion': 'CONDITIONAL', 'note': '需复验后再确认'}
+
+
+def test_acceptance_4_invalid_conclusion_rejected(api):
+    """结论不在 DB 枚举镜像内 → 422，且不写结果。"""
+    conn = _acceptance_conn()
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=ACCEPTANCE_TASK_ID, payload={
+        'client_token': 'accept-4', 'conclusion': 'pass'})
+    body = resp.get_json()
+    assert resp.status_code == 422, body
+    assert body['code'] == 'TASK_CONCLUSION_INVALID'
+    assert installation_state(conn)['commission_result'] is None
+    assert _txn_count(conn) == 0
+
+
+def test_acceptance_5_missing_conclusion_rejected(api):
+    """缺少结论 → 422，且不写结果。"""
+    conn = _acceptance_conn()
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=ACCEPTANCE_TASK_ID, payload={
+        'client_token': 'accept-5'})
+    body = resp.get_json()
+    assert resp.status_code == 422, body
+    assert body['code'] == 'TASK_CONCLUSION_REQUIRED'
+    assert installation_state(conn)['commission_result'] is None
+
+
+def test_acceptance_6_scan_equipment_mismatch_on_confirm(api):
+    """确认时提供设备扫码证据且不符 → 409，不写结果。"""
+    conn = _acceptance_conn()
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=ACCEPTANCE_TASK_ID, payload={
+        'client_token': 'accept-6', 'conclusion': 'PASS',
+        'scan_evidence': {'equipment_code': 'EQ-9999'}})
+    body = resp.get_json()
+    assert resp.status_code == 409, body
+    assert body['code'] == 'TASK_SCAN_EQUIPMENT_MISMATCH'
+    assert installation_state(conn)['commission_result'] is None

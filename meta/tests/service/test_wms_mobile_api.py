@@ -19,10 +19,11 @@ from meta.services.work_execution_service import WorkExecutionService
 from meta.tests.inventory_test_doubles import MemDS
 from meta.tests.shared.schema_subset import create_tables
 from meta.tests.shared.work_execution_fixtures import (
-    BATCH_ID, COUNT_LINE_ID, COUNT_TASK_ID, TASK_ID, add_count_line, add_item_barcode,
-    add_non_move_task, add_plain_task, build_non_move_db, build_work_execution_db,
-    enable_serial_tracking, force_task_kind, set_profile_mobile,
-    set_task_assignee, set_task_stock_status,
+    ACCEPTANCE_TASK_ID, BATCH_ID, COUNT_LINE_ID, COUNT_TASK_ID, INSTALLATION_ID,
+    TASK_ID, add_count_line, add_equipment, add_equipment_installation,
+    add_item_barcode, add_non_move_task, add_plain_task, build_non_move_db,
+    build_work_execution_db, enable_serial_tracking, force_task_kind,
+    set_profile_mobile, set_task_assignee, set_task_stock_status,
 )
 from meta.tests.shared.work_execution_d_fixtures import (
     ASSET_TASK_ID, TO_LOCATION_ID, add_asset_task, build_d_series_db,
@@ -457,3 +458,94 @@ class TestAssetWorkDetail:
         assert work['qty_confirmed'] == 0
         assert data['scan_targets']['asset'] == {'required': True}
         assert data['scan_targets']['location'] == {'role': 'to', 'required': True}
+
+
+# ----------------------------------------------------------------------
+# P2-1：验收作业投影（acceptance_default / 结论录入 / 设备扫码）
+# ----------------------------------------------------------------------
+def _acceptance_setup(doc_ref_type='equipment_installation',
+                      doc_ref_id=INSTALLATION_ID,
+                      task_id=ACCEPTANCE_TASK_ID):
+    conn = build_non_move_db()
+    add_equipment(conn)
+    add_equipment_installation(conn)
+    add_non_move_task(conn, 'acceptance', task_id,
+                      doc_ref_type=doc_ref_type, doc_ref_id=doc_ref_id)
+    set_task_assignee(conn, task_id, 'tester')
+    set_profile_mobile(conn, 'acceptance', True, 'acceptance_default', False)
+    conn.commit()
+    return conn, MemDS(conn)
+
+
+class TestAcceptanceWorkDetail:
+    def test_投影设备事实与结论契约(self):
+        _, ds = _acceptance_setup()
+        payload, code = work_detail(ACCEPTANCE_TASK_ID, user=ADMIN,
+                                    data_source=ds)
+        assert code == 200, payload
+        work = payload['data']['work']
+        assert work['doc']['equipment_no'] == 'EQ-0007'
+        assert work['doc']['equipment_name'] == '立体库堆垛机'
+        assert work['doc']['installed_at']
+        assert work['qty_planned'] is None
+        assert work['qty_confirmed'] == 0.0
+        assert work['result_entry'] == {
+            'kind': 'conclusion',
+            'field': 'conclusion',
+            'options': ['PASS', 'CONDITIONAL', 'FAIL'],
+            'note_field': 'note',
+            'note_required_for': ['CONDITIONAL', 'FAIL'],
+        }
+
+    def test_scan_targets只要求设备码(self):
+        _, ds = _acceptance_setup()
+        payload, _ = work_detail(ACCEPTANCE_TASK_ID, user=ADMIN,
+                                 data_source=ds)
+        assert payload['data']['scan_targets'] == {
+            'equipment': {'required': True}}
+
+    def test_执行配置放开且离线关闭(self):
+        _, ds = _acceptance_setup()
+        payload, _ = work_detail(ACCEPTANCE_TASK_ID, user=ADMIN,
+                                 data_source=ds)
+        assert payload['data']['execution'] == {
+            'mobile_enabled': True,
+            'mobile_profile': 'acceptance_default',
+            'offline_allowed': False,
+        }
+
+    def test_非设备安装单据fail_closed(self):
+        _, ds = _acceptance_setup(doc_ref_type='delivery', doc_ref_id=1)
+        payload, code = work_detail(ACCEPTANCE_TASK_ID, user=ADMIN,
+                                    data_source=ds)
+        assert code == 409
+        assert payload['error_code'] == 'TASK_NOT_WORK_TASK'
+
+
+class TestAcceptanceScanEvidence:
+    def _service(self, **kwargs):
+        return WorkExecutionService(_acceptance_setup(**kwargs)[1])
+
+    def test_设备码匹配(self):
+        out = self._service().assert_scan_evidence(ACCEPTANCE_TASK_ID, {
+            'scan_evidence': {'equipment_code': 'eq-0007'}})
+        assert out['equipment_code'] == 'EQ-0007'
+
+    def test_设备码不符(self):
+        with pytest.raises(InventoryError) as exc:
+            self._service().assert_scan_evidence(ACCEPTANCE_TASK_ID, {
+                'scan_evidence': {'equipment_code': 'EQ-9999'}})
+        assert exc.value.code == 'TASK_SCAN_EQUIPMENT_MISMATCH'
+
+    def test_缺少设备码(self):
+        with pytest.raises(InventoryError) as exc:
+            self._service().assert_scan_evidence(ACCEPTANCE_TASK_ID, {
+                'scan_evidence': {}})
+        assert exc.value.code == 'TASK_SCAN_EVIDENCE_INCOMPLETE'
+
+    def test_未知来源单据fail_closed(self):
+        service = self._service(doc_ref_type='delivery', doc_ref_id=1)
+        with pytest.raises(InventoryError) as exc:
+            service.assert_scan_evidence(ACCEPTANCE_TASK_ID, {
+                'scan_evidence': {'equipment_code': 'EQ-0007'}})
+        assert exc.value.code == 'TASK_SCAN_CONTEXT_UNSUPPORTED'

@@ -267,7 +267,7 @@ fields:
     required: true
     default: none
     max_length: 40
-    description: 步骤模板键：none / wms_default / count_default / asset_default / service_default
+    description: 步骤模板键：none / wms_default / count_default / asset_default / acceptance_default / service_default
     semantics:
       meaning: 前端 step provider 选择依据
     ui:

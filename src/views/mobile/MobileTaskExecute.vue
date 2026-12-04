@@ -38,6 +38,11 @@
         <div v-if="!isBlindCount"><span>账面</span><b>{{ fmt(work.qty_planned) }} {{ work.uom_code || '' }}</b></div>
         <div><span>已盘</span><b>{{ fmt(work.qty_confirmed) }}</b></div>
       </template>
+      <template v-else-if="isConclusionTask">
+        <div><span>设备</span><b>{{ work.doc?.equipment_no || '—' }} {{ work.doc?.equipment_name || '' }}</b></div>
+        <div><span>安装位置</span><b>{{ work.location?.code || '—' }}</b></div>
+        <div><span>安装时间</span><b>{{ fmt(work.doc?.installed_at) }}</b></div>
+      </template>
       <template v-else>
         <div><span>物料</span><b>{{ work.item?.code }} {{ work.item?.name }}</b></div>
         <div><span>库位</span><b>{{ work.from_location?.code || '—' }} → {{ work.to_location?.code || '—' }}</b></div>
@@ -75,7 +80,7 @@
           @scan="onScan"
         />
         <button
-          v-if="mode === 'fast'"
+          v-if="mode === 'fast' && !isConclusionTask"
           type="button"
           class="exec__quick"
           :disabled="store.submitting || !store.capabilities.can_confirm || !profileSupported"
@@ -88,24 +93,50 @@
       <section class="exec__confirm">
         <h3>扫码完成，确认执行</h3>
         <p class="exec__next">{{ nextHint }}</p>
-        <label v-if="!isAssetTask" class="exec__label" for="exec-qty">
-          {{ isCountTask ? '实盘数量' : '本次确认数量' }}
-        </label>
-        <input
-          v-if="!isAssetTask"
-          id="exec-qty"
-          v-model="form.qty"
-          class="exec__qty"
-          inputmode="decimal"
-          :max="qtyMax ?? undefined"
-          :placeholder="isCountTask ? '请输入实盘数量' : String(work.qty_remaining ?? '')"
-          @input="onQtyInput"
-        />
-        <p v-if="!isAssetTask" class="exec__unit">单位：{{ work.uom_code || '—' }}</p>
+        <template v-if="isConclusionTask">
+          <p class="exec__label">验收结论</p>
+          <div class="exec__conclusions">
+            <button
+              v-for="opt in conclusionOptions"
+              :key="opt"
+              type="button"
+              class="exec__conclusion"
+              :class="{ 'is-active': form.conclusion === opt }"
+              @click="selectConclusion(opt)"
+            >{{ opt }}</button>
+          </div>
+          <label class="exec__label" for="exec-note">
+            备注{{ noteRequired ? '（必填）' : '（可选）' }}
+          </label>
+          <textarea
+            id="exec-note"
+            v-model="form.note"
+            class="exec__note"
+            rows="3"
+            :placeholder="noteRequired ? '请填写备注' : '可补充说明'"
+            @input="persistDraft"
+          ></textarea>
+        </template>
+        <template v-else>
+          <label v-if="!isAssetTask" class="exec__label" for="exec-qty">
+            {{ isCountTask ? '实盘数量' : '本次确认数量' }}
+          </label>
+          <input
+            v-if="!isAssetTask"
+            id="exec-qty"
+            v-model="form.qty"
+            class="exec__qty"
+            inputmode="decimal"
+            :max="qtyMax ?? undefined"
+            :placeholder="isCountTask ? '请输入实盘数量' : String(work.qty_remaining ?? '')"
+            @input="onQtyInput"
+          />
+          <p v-if="!isAssetTask" class="exec__unit">单位：{{ work.uom_code || '—' }}</p>
+        </template>
         <button
           type="button"
           class="exec__submit"
-          :disabled="submitting || !store.capabilities.can_confirm || !profileSupported"
+          :disabled="submitting || !store.capabilities.can_confirm || !profileSupported || (isConclusionTask && !canSubmitConclusion)"
           @click="confirm"
         >{{ submitting ? '提交中…' : '确认执行' }}</button>
         <button type="button" class="exec__back" @click="restartAll">重新扫码</button>
@@ -185,7 +216,7 @@ const bannerRef = ref(null)
 const feedback = reactive({ tone: 'success', text: '' })
 
 const exceptionOpen = ref(false)
-const form = reactive({ qty: '' })
+const form = reactive({ qty: '', conclusion: '', note: '' })
 let lastScan = null
 
 const work = computed(() => store.work || {})
@@ -200,6 +231,23 @@ const isCountTask = computed(
 const isBlindCount = computed(
   () => isCountTask.value && work.value.result_entry?.blind !== false
 )
+
+/** 结论型结果（验收）：result_entry.kind === 'conclusion'，零行 + 结论/备注。 */
+const resultEntry = computed(() => work.value.result_entry || null)
+const isConclusionTask = computed(() => resultEntry.value?.kind === 'conclusion')
+const conclusionOptions = computed(() => resultEntry.value?.options || [])
+const noteRequired = computed(() => (
+  (resultEntry.value?.note_required_for || []).includes(form.conclusion)
+))
+const canSubmitConclusion = computed(() => (
+  !!form.conclusion && (!noteRequired.value || !!String(form.note || '').trim())
+))
+
+function selectConclusion(opt) {
+  form.conclusion = opt
+  if (!noteRequired.value) form.note = ''
+  persistDraft()
+}
 
 function fmt(value) {
   return value === null || value === undefined ? '—' : value
@@ -234,7 +282,8 @@ const qtyMax = computed(() => {
 const nextHint = computed(() => wmsTaskAdapter.nextStepHint({
   currentStep: currentStep.value,
   steps: steps.value,
-  evidence
+  evidence,
+  resultEntry: resultEntry.value
 }))
 
 const canOperate = computed(() => {
@@ -252,6 +301,8 @@ function taskKey() {
 }
 
 function setQtyDefault() {
+  // 结论型结果（验收）没有数量录入
+  if (isConclusionTask.value) return
   // 盲盘不预填任何数量，避免账面数影响实盘结果
   if (isBlindCount.value) {
     form.qty = ''
@@ -273,6 +324,8 @@ function persistDraft() {
     stepIndex: stepIndex.value,
     evidence: { ...evidence },
     qty: form.qty,
+    conclusion: form.conclusion,
+    note: form.note,
     fp: fingerprint(work.value, steps.value)
   })
 }
@@ -315,7 +368,7 @@ function onScan(value) {
   track('rf_step_scan', {
     task_id: taskKey(), step_index: indexBefore, step_key: result.step.key
   })
-  if (result.complete) {
+  if (result.complete && !isConclusionTask.value) {
     // GS1 数量优先；无数量字段再回落到剩余量默认值。
     if (parsed?.qty) form.qty = parsed.qty
     else setQtyDefault()
@@ -340,6 +393,8 @@ function restartAll() {
   lastScan = null
   draft.clearDraft(taskKey())
   form.qty = ''
+  form.conclusion = ''
+  form.note = ''
   restartSteps()
 }
 
@@ -399,27 +454,41 @@ async function submitConfirm() {
     say('error', '该作业类型暂不支持手持执行')
     return
   }
-  const rawQty = String(form.qty ?? '').trim()
-  const qty = Number(rawQty)
-  if (isCountTask.value) {
-    // 实盘可以为 0，但必须显式录入
-    if (rawQty === '' || !Number.isFinite(qty) || qty < 0) {
-      say('error', '请输入实盘数量')
+  let qty = 0
+  if (isConclusionTask.value) {
+    if (!form.conclusion) {
+      say('error', '请选择验收结论')
       return
     }
-  } else if (!isAssetTask.value && (!Number.isFinite(qty) || qty <= 0)) {
-    say('error', '确认数量必须大于 0')
-    return
+    if (noteRequired.value && !String(form.note || '').trim()) {
+      say('error', '该结论必须填写备注')
+      return
+    }
+  } else {
+    const rawQty = String(form.qty ?? '').trim()
+    qty = Number(rawQty)
+    if (isCountTask.value) {
+      // 实盘可以为 0，但必须显式录入
+      if (rawQty === '' || !Number.isFinite(qty) || qty < 0) {
+        say('error', '请输入实盘数量')
+        return
+      }
+    } else if (!isAssetTask.value && (!Number.isFinite(qty) || qty <= 0)) {
+      say('error', '确认数量必须大于 0')
+      return
+    }
   }
   const id = taskKey()
-  const exception = (isAssetTask.value || isCountTask.value)
+  const exception = (isAssetTask.value || isCountTask.value || isConclusionTask.value)
     ? null : shortPickException(qty)
   const payload = wmsTaskAdapter.buildConfirmPayload({
     evidence,
     form,
     clientToken: store.getOrCreateClientToken(),
     exception,
-    assetAction: isAssetTask.value ? work.value.asset_action : ''
+    assetAction: isAssetTask.value ? work.value.asset_action : '',
+    resultEntry: resultEntry.value,
+    result: { conclusion: form.conclusion, note: String(form.note || '').trim() }
   })
   const result = await store.submitConfirm(payload)
   if (!result.ok) {
@@ -434,17 +503,21 @@ async function submitConfirm() {
   draft.clearDraft(id)
   const status = result.data.task_status
   const label = STATUS_LABELS[status] || status
-  const doneText = isAssetTask.value
-    ? `已确认，任务状态：${label}`
-    : (isCountTask.value
-      ? `已盘点 ${qty}，任务状态：${label}`
-      : `已确认 ${qty}，任务状态：${label}`)
+  const doneText = isConclusionTask.value
+    ? `已提交验收结论：${form.conclusion}，任务状态：${label}`
+    : (isAssetTask.value
+      ? `已确认，任务状态：${label}`
+      : (isCountTask.value
+        ? `已盘点 ${qty}，任务状态：${label}`
+        : `已确认 ${qty}，任务状态：${label}`))
   say('success', doneText)
   const err = await store.refreshTask()
   if (!err) {
     lastScan = null
     restartSteps()
     form.qty = ''
+    form.conclusion = ''
+    form.note = ''
     if (exception) store.setScope('exceptions')
     if (!['ready', 'claimed', 'in_progress'].includes(store.currentTask?.status)) {
       await handleTerminal()
@@ -477,10 +550,15 @@ function applyDraft(taskId) {
     draft.clearDraft(taskId)
     return
   }
-  if (saved.qty !== '' && saved.qty !== undefined && saved.qty !== null) {
-    form.qty = String(saved.qty)
-  } else if (!currentStep.value) {
-    setQtyDefault()
+  if (!isConclusionTask.value) {
+    if (saved.qty !== '' && saved.qty !== undefined && saved.qty !== null) {
+      form.qty = String(saved.qty)
+    } else if (!currentStep.value) {
+      setQtyDefault()
+    }
+  } else {
+    form.conclusion = saved.conclusion || ''
+    form.note = saved.note || ''
   }
 }
 
@@ -491,6 +569,8 @@ async function load() {
   lastScan = null
   restartSteps()
   form.qty = ''
+  form.conclusion = ''
+  form.note = ''
   const err = await store.openTask(id)
   if (err) {
     say('error', err.message)
@@ -604,6 +684,36 @@ watch(() => route.params.taskId, (val, old) => {
 }
 
 .exec__unit { margin: 6px 0 14px; font-size: 13px; color: #909399; }
+
+.exec__conclusions { display: flex; gap: 10px; margin-bottom: 14px; }
+
+.exec__conclusion {
+  flex: 1;
+  min-height: 52px;
+  border: 2px solid #dcdfe6;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 16px;
+  color: #606266;
+}
+
+.exec__conclusion.is-active {
+  border-color: #409eff;
+  background: #ecf5ff;
+  color: #409eff;
+  font-weight: 600;
+}
+
+.exec__note {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  font-size: 15px;
+  border: 2px solid #dcdfe6;
+  border-radius: 8px;
+  resize: vertical;
+}
 
 .exec__submit {
   width: 100%;

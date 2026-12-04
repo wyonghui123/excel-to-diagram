@@ -95,6 +95,35 @@ describe('wmsTaskAdapter.buildConfirmPayload', () => {
       location_code: 'LOC9', asset_code: 'AST-0001'
     })
   })
+
+  it('结论型结果零行，携带结论与备注', () => {
+    const payload = wmsTaskAdapter.buildConfirmPayload({
+      evidence: { equipment_code: 'EQ-0007' },
+      form: { qty: '' },
+      clientToken: 'accept-1',
+      resultEntry: { kind: 'conclusion', field: 'conclusion' },
+      result: { conclusion: 'CONDITIONAL', note: '需复验' }
+    })
+    expect(payload).toEqual({
+      client_token: 'accept-1',
+      lines: [],
+      scan_evidence: { equipment_code: 'EQ-0007' },
+      conclusion: 'CONDITIONAL',
+      note: '需复验'
+    })
+  })
+
+  it('结论型结果空备注不写入 note', () => {
+    const payload = wmsTaskAdapter.buildConfirmPayload({
+      evidence: {},
+      clientToken: 'accept-2',
+      resultEntry: { kind: 'conclusion' },
+      result: { conclusion: 'PASS', note: '' }
+    })
+    expect(payload.lines).toEqual([])
+    expect(payload.conclusion).toBe('PASS')
+    expect(payload).not.toHaveProperty('note')
+  })
 })
 
 describe('wmsTaskAdapter.nextStepHint', () => {
@@ -124,6 +153,16 @@ describe('wmsTaskAdapter.nextStepHint', () => {
   it('无步骤时直接提示核对数量', () => {
     expect(wmsTaskAdapter.nextStepHint({ currentStep: null, steps: [], evidence: {} }))
       .toBe('核对数量后确认')
+  })
+
+  it('结论型结果提示选择验收结论', () => {
+    const resultEntry = { kind: 'conclusion' }
+    expect(wmsTaskAdapter.nextStepHint({
+      currentStep: null, steps: [], evidence: {}, resultEntry
+    })).toBe('请选择验收结论')
+    expect(wmsTaskAdapter.nextStepHint({
+      currentStep: null, steps, evidence: { location_code: 'LOC-1' }, resultEntry
+    })).toBe('扫码完成（1/2），请选择验收结论')
   })
 })
 

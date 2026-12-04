@@ -67,15 +67,18 @@ export const wmsTaskAdapter = {
   },
 
   /** 下一步提示文案：派生自步骤机当前步，不另建步骤顺序。 */
-  nextStepHint({ currentStep = null, steps = [], evidence = {} } = {}) {
-    if (!steps.length) return '核对数量后确认'
+  nextStepHint({ currentStep = null, steps = [], evidence = {}, resultEntry = null } = {}) {
+    const finishText = resultEntry?.kind === 'conclusion'
+      ? '请选择验收结论'
+      : '核对数量后确认'
+    if (!steps.length) return finishText
     const done = steps.filter(step => {
       if (!step.repeat) return !!evidence[step.key]
       const list = evidence[step.listKey || `${step.key}_list`]
       if (Array.isArray(list)) return list.length >= (Number(step.requiredCount) || 1)
       return !!evidence[step.key]
     }).length
-    if (!currentStep) return `扫码完成（${done}/${steps.length}），核对数量后确认`
+    if (!currentStep) return `扫码完成（${done}/${steps.length}），${finishText}`
     if (currentStep.repeat) {
       const list = evidence[currentStep.listKey || `${currentStep.key}_list`]
       const collected = Array.isArray(list) ? list.length : (evidence[currentStep.key] ? 1 : 0)
@@ -84,16 +87,26 @@ export const wmsTaskAdapter = {
     return `下一步：${currentStep.title}（${done}/${steps.length}）`
   },
 
-  /** 确认载荷形状：单行数量 + 扫码证据；资产作业无数量，行数量传 0。 */
+  /**
+   * 确认载荷形状：单行数量 + 扫码证据。
+   * - 资产作业无数量，行数量传 0。
+   * - 结论型结果（result_entry.kind === 'conclusion'，如验收）零行，附结论 / 备注。
+   */
   buildConfirmPayload({
-    evidence = {}, form = {}, clientToken = '', exception = null, assetAction = ''
+    evidence = {}, form = {}, clientToken = '', exception = null, assetAction = '',
+    resultEntry = null, result = null
   } = {}) {
     const scanEvidence = {}
     Object.entries(evidence).forEach(([k, v]) => { if (v) scanEvidence[k] = v })
+    const isConclusion = resultEntry?.kind === 'conclusion'
     const payload = {
       client_token: clientToken,
-      lines: [{ seq: 1, qty: assetAction ? 0 : Number(form.qty) }],
+      lines: isConclusion ? [] : [{ seq: 1, qty: assetAction ? 0 : Number(form.qty) }],
       scan_evidence: scanEvidence
+    }
+    if (isConclusion) {
+      if (result?.conclusion) payload.conclusion = result.conclusion
+      if (result?.note) payload.note = result.note
     }
     if (exception && exception.type) payload.exception = exception
     return payload

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { resolveProvider, STEP_PROVIDERS } from '@/adapters/work/stepProviders'
+import { acceptanceScanSteps } from '@/adapters/work/acceptanceScanSteps'
 import { assetScanSteps } from '@/adapters/work/assetScanSteps'
 import { countScanSteps } from '@/adapters/work/countScanSteps'
 import { defaultScanSteps } from '@/adapters/work/defaultScanSteps'
@@ -18,6 +19,11 @@ describe('stepProviders.resolveProvider', () => {
   it('已注册的 count_default 返回盘点步骤构建函数', () => {
     expect(resolveProvider('count_default')).toBe(countScanSteps)
     expect(STEP_PROVIDERS.count_default).toBe(countScanSteps)
+  })
+
+  it('已注册的 acceptance_default 返回验收步骤构建函数', () => {
+    expect(resolveProvider('acceptance_default')).toBe(acceptanceScanSteps)
+    expect(STEP_PROVIDERS.acceptance_default).toBe(acceptanceScanSteps)
   })
 
   it('未知 / 缺失 profile 一律返回 null（fail-closed）', () => {

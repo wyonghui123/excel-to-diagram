@@ -27,7 +27,8 @@ from meta.core.task_inbox import task_detail
 from meta.core.task_kind_profile import TaskKindProfileError, load_profile
 from meta.services.auth_middleware import get_current_user, login_required
 from meta.services.work_execution_service import (
-    CONFIRMABLE_STATUSES, EXCEPTION_MATRIX, WorkExecutionService,
+    ACCEPTANCE_RESULTS, CONCLUSION_NOTE_REQUIRED, CONFIRMABLE_STATUSES,
+    EXCEPTION_MATRIX, WorkExecutionService,
 )
 
 logger = logging.getLogger(__name__)
@@ -81,6 +82,18 @@ LEFT JOIN locations l ON l.id = cl.location_id
 LEFT JOIN items i ON i.id = cl.item_id
 LEFT JOIN batches b ON b.id = cl.batch_id
 WHERE cl.id = ?
+LIMIT 1
+"""
+
+#: 验收作业投影：无 warehouse_tasks 行，物理事实来自 equipment_installations
+_ACCEPTANCE_WORK_SQL = """
+SELECT ei.id AS installation_id, ei.equipment_id, ei.location_id,
+       ei.installed_at, e.equipment_no, e.name AS equipment_name,
+       l.code AS location_code
+FROM equipment_installations ei
+LEFT JOIN equipment e ON e.id = ei.equipment_id
+LEFT JOIN locations l ON l.id = ei.location_id
+WHERE ei.id = ?
 LIMIT 1
 """
 
@@ -305,11 +318,62 @@ def _load_count_work(ds, task: Dict[str, Any]):
     return work, scan_targets
 
 
+def _load_acceptance_work(ds, task: Dict[str, Any]):
+    """验收只读投影；doc_ref 非 equipment_installation / 单据缺失返回 None。"""
+    if str(task.get('doc_ref_type') or '') != 'equipment_installation':
+        return None
+    doc_id = task.get('doc_ref_id')
+    if _blank(doc_id):
+        return None
+    try:
+        rows = ds.query(_ACCEPTANCE_WORK_SQL, [doc_id])
+    except Exception as e:  # noqa: BLE001 - 老库缺表不阻断详情
+        logger.warning('[wms-mobile] 验收单据查询失败: %s', e)
+        return None
+    if not rows:
+        return None
+    row = rows[0]
+    location = ({'id': row.get('location_id'), 'code': row.get('location_code')}
+                if not _blank(row.get('location_id')) else None)
+    work = {
+        'seq': 1,
+        'kind': task.get('task_kind'),
+        'doc': {'type': 'equipment_installation',
+                'id': row.get('installation_id'),
+                'equipment_no': row.get('equipment_no'),
+                'equipment_name': row.get('equipment_name'),
+                'installed_at': row.get('installed_at')},
+        'item': None,
+        'location': location,
+        'from_location': None,
+        'to_location': None,
+        'batch': None,
+        'handling_unit': None,
+        'qty_planned': None,
+        'qty_confirmed': 0.0,
+        'qty_remaining': None,
+        'uom_code': '',
+        'stock_status': None,
+        # S4/S6/S7：结果 UI 由后端下发，前端不硬编码枚举与备注规则
+        'result_entry': {
+            'kind': 'conclusion',
+            'field': 'conclusion',
+            'options': list(ACCEPTANCE_RESULTS),
+            'note_field': 'note',
+            'note_required_for': sorted(CONCLUSION_NOTE_REQUIRED),
+        },
+    }
+    # S5：扫码目标与 SCAN_CONTEXTS['equipment_installation'].required 同一事实
+    scan_targets = {'equipment': {'required': True}}
+    return work, scan_targets
+
+
 #: result_profile -> 只读投影装载器（(ds, task) -> (work, scan_targets) | None）
 #: 主流程只查表，不按 task_kind / doc_ref 顺序分支（S4）
 WORK_PROJECTIONS = {
     'asset_result': _load_asset_work,
     'count_variance': _load_count_work,
+    'acceptance_result': _load_acceptance_work,
 }
 
 

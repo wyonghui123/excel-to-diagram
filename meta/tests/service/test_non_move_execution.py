@@ -18,8 +18,8 @@ from meta.tests.shared.work_execution_fixtures import (
     VAS_TASK_ID, add_count_line, add_equipment_installation, add_item,
     add_non_move_task, add_non_move_task_with_wt, add_plain_task,
     add_vas_operation, build_non_move_db, build_work_execution_db,
-    count_line_state, installation_state, seed_non_move_txn_types,
-    task_event_count)
+    commission_result_accepts, count_line_state, installation_state,
+    seed_non_move_txn_types, task_event_count)
 
 
 def _setup():
@@ -214,6 +214,16 @@ def test_b3_acceptance_unsupported_target():
         _confirm(ds, ACCEPTANCE_TASK_ID, 'tok-accept',
                  [{'seq': 1, 'qty': 1}], conclusion='pass')
     assert error.value.code == 'TASK_ACCEPTANCE_TARGET_UNSUPPORTED'
+
+
+def test_acceptance_results_mirror_db_check():
+    """drift：后端 ACCEPTANCE_RESULTS 必须与 DB CHECK 完全一致。"""
+    from meta.services.work_execution_service import ACCEPTANCE_RESULTS
+    conn, _ds = _setup()
+    for value in ACCEPTANCE_RESULTS:
+        assert commission_result_accepts(conn, value) is True
+    assert commission_result_accepts(conn, 'pass') is False
+    assert commission_result_accepts(conn, 'PENDING') is False
 
 
 # ----------------------------------------------------------------------

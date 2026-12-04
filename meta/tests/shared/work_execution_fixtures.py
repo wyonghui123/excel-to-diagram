@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from datetime import date, timedelta
 
 from meta.core.feature_flags import set_flag
@@ -603,7 +604,7 @@ NON_MOVE_TABLES = (
     'task_kind_profiles', 'tasks', 'warehouse_tasks', 'task_events',
     'task_exceptions',
     'inventory_adjustments', 'inventory_counts', 'inventory_count_lines',
-    'equipment_installations', 'work_order_operations', 'skills',
+    'equipment', 'equipment_installations', 'work_order_operations', 'skills',
     'resource_groups', 'work_definitions', 'work_orders')
 
 #: (kind, label, category, is_wt, transaction_profile, stock_mode,
@@ -742,6 +743,17 @@ def count_line_state(conn, line_id=COUNT_LINE_ID):
     return {'counted_qty': row[0], 'variance_qty': row[1]}
 
 
+def add_equipment(conn, equipment_id=EQUIPMENT_ID, equipment_no='EQ-0007',
+                  name='立体库堆垛机', asset_class='PRODUCTION'):
+    """建一条设备主数据（验收扫码的 equipment_no 来源）。"""
+    conn.execute(
+        'INSERT INTO equipment (id, equipment_no, name, asset_class, org_id) '
+        "VALUES (?, ?, ?, ?, ?)",
+        [equipment_id, equipment_no, name, asset_class, ORG_ID])
+    conn.commit()
+    return equipment_id
+
+
 def add_equipment_installation(conn, installation_id=INSTALLATION_ID,
                                equipment_id=EQUIPMENT_ID,
                                location_id=LOCATION_ID):
@@ -761,6 +773,27 @@ def installation_state(conn, installation_id=INSTALLATION_ID):
     if not row:
         return None
     return {'commission_result': row[0], 'commission_note': row[1]}
+
+
+def commission_result_accepts(conn, value):
+    """按 DB CHECK 实测 commission_result 是否接受某值（枚举 drift 守门）。
+
+    只用于测试断言：插入后按 lastrowid 删除，不留下数据（连接可能是
+    自动提交模式，不能用 rollback 清理）。
+    """
+    cursor = None
+    try:
+        cursor = conn.execute(
+            'INSERT INTO equipment_installations (equipment_id, location_id, '
+            "installed_at, commission_result) VALUES (?, ?, datetime('now'), ?)",
+            [EQUIPMENT_ID, LOCATION_ID, value])
+    except sqlite3.IntegrityError:
+        return False
+    finally:
+        if cursor is not None:
+            conn.execute('DELETE FROM equipment_installations WHERE id = ?',
+                         [cursor.lastrowid])
+    return True
 
 
 def add_vas_operation(conn, operation_id=VAS_OPERATION_ID, work_order_id=1):

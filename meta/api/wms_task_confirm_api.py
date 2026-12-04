@@ -55,6 +55,10 @@ _HTTP_STATUS = {
     'TASK_SCAN_BATCH_MISMATCH': 409,
     'TASK_SCAN_HU_MISMATCH': 409,
     'TASK_SCAN_EVIDENCE_INCOMPLETE': 422,
+    'TASK_SCAN_EQUIPMENT_MISMATCH': 409,
+    'TASK_SCAN_CONTEXT_UNSUPPORTED': 409,
+    'TASK_NOTE_REQUIRED': 422,
+    'TASK_CONCLUSION_INVALID': 422,
     'TASK_BATCH_EXPIRED': 409,
     'TASK_STOCK_FROZEN': 409,
     'PRODUCTION_OUTPUT_ALREADY_REPORTED': 409,
@@ -77,7 +81,8 @@ _HTTP_STATUS = {
 
 #: 后端已知的移动步骤模板键（§5.1：取值域由代码注册表决定，DB 只存键）
 KNOWN_MOBILE_PROFILES = frozenset({
-    'none', 'wms_default', 'count_default', 'asset_default', 'service_default',
+    'none', 'wms_default', 'count_default', 'asset_default',
+    'acceptance_default', 'service_default',
 })
 
 _ds_override = None
@@ -120,8 +125,11 @@ def _validate_confirm_payload(payload: Any) -> None:
     if not str(payload.get('client_token') or '').strip():
         raise InventoryError('TASK_TOKEN_REQUIRED', '确认缺少 client_token')
     lines = payload.get('lines')
-    if not isinstance(lines, list) or not lines:
-        raise InventoryError('TASK_LINE_REQUIRED', '确认至少需要一行')
+    if lines is None:
+        lines = []
+    if not isinstance(lines, list):
+        raise InventoryError('TASK_LINE_REQUIRED', '确认行必须为数组')
+    # 行数需求归服务（S8）：结果型 profile 允许零行，其余仍要求 ≥1 行
 
 
 def _use_production_reporting(profile: Dict[str, Any]) -> bool:

@@ -122,6 +122,11 @@ ACCEPTANCE_TARGETS = {
                                'commissioned_at'),
 }
 
+#: 验收结论枚举：与 equipment_installations.commission_result CHECK 镜像（S6）
+ACCEPTANCE_RESULTS = ('PASS', 'CONDITIONAL', 'FAIL')
+#: 结论 -> 备注必填（S7：后端强校验，前端由 note_required_for 驱动）
+CONCLUSION_NOTE_REQUIRED = frozenset({'CONDITIONAL', 'FAIL'})
+
 #: 结果型 profile：结果已落业务单据 / 仅留结果行，确认行无业务含义（S8）
 RESULT_ONLY_PROFILES = frozenset({'acceptance_result', 'service_result'})
 
@@ -289,6 +294,24 @@ def _validate_expiry(svc: 'WorkExecutionService', ctx: Dict[str, Any]) -> None:
              'expiry_date': str(expiry)[:10], 'today': today})
 
 
+def _validate_equipment(svc: 'WorkExecutionService',
+                        ctx: Dict[str, Any]) -> None:
+    """验收设备码比对：equipment.equipment_no ↔ 扫码 equipment_code。"""
+    equipment_id = ctx.get('equipment_id')
+    if _blank(equipment_id):
+        return
+    expected = svc._scalar('equipment', 'equipment_no', equipment_id)
+    if not ctx.get('equipment_code'):
+        raise InventoryError(
+            'TASK_SCAN_EVIDENCE_INCOMPLETE', '该任务要求扫码设备',
+            {'task_id': ctx['task_id'], 'expected': expected})
+    if _norm(expected) != ctx['equipment_code']:
+        raise InventoryError(
+            'TASK_SCAN_EQUIPMENT_MISMATCH', '设备不符',
+            {'task_id': ctx['task_id'], 'expected': expected,
+             'scanned': ctx['evidence'].get('equipment_code')})
+
+
 #: 固定校验顺序（AC-M01~M05 依赖）：库位 → 物料 → 批次 → 序列号 → 容器 → 效期
 SCAN_VALIDATORS = {
     'location': _validate_location,
@@ -297,10 +320,13 @@ SCAN_VALIDATORS = {
     'serial': _validate_serial,
     'hu': _validate_hu,
     'expiry': _validate_expiry,
+    'equipment': _validate_equipment,
 }
 
 #: 盘点无 warehouse_tasks：只校验库位/物料/批次（允许盘冻结/过期货）
 COUNT_SCAN_ORDER = ('location', 'item', 'batch')
+#: 验收：只校验设备码（结论落单据，无库存事实）
+ACCEPTANCE_SCAN_ORDER = ('equipment',)
 SCAN_ORDER = ('location', 'item', 'batch', 'serial', 'hu', 'expiry')
 
 
@@ -324,12 +350,48 @@ def _count_scan_facts(svc: 'WorkExecutionService',
     return svc._count_line_facts(task)
 
 
+def _acceptance_scan_facts(svc: 'WorkExecutionService',
+                           task: Dict[str, Any]
+                           ) -> Optional[Dict[str, Any]]:
+    """验收扫码事实：被验收设备（equipment_installations → equipment）。"""
+    if (task.get('doc_ref_type') or '').strip() != 'equipment_installation':
+        return None
+    doc_id = task.get('doc_ref_id')
+    if _blank(doc_id):
+        return None
+    try:
+        rows = svc.ds.query(
+            'SELECT ei.equipment_id, ei.location_id, e.equipment_no '
+            'FROM equipment_installations ei '
+            'LEFT JOIN equipment e ON e.id = ei.equipment_id '
+            'WHERE ei.id = ? LIMIT 1', [doc_id])
+    except Exception as e:  # noqa: BLE001 - 老库缺表不阻断详情
+        logger.warning('[work-exec] 验收设备事实读取失败: %s', e)
+        return None
+    if not rows:
+        return None
+    row = rows[0]
+    return {
+        'equipment_id': row.get('equipment_id'),
+        'equipment_no': row.get('equipment_no'),
+        'location_id': row.get('location_id'),
+        'item_id': None, 'batch_id': None, 'hu_id': None,
+        'org_location_id': None, 'stock_status': None,
+    }
+
+
 #: doc_ref_type -> 扫码上下文（S5：scan_targets 与 required 由此同一份生成）
 SCAN_CONTEXTS = {
     'inventory_count_line': ScanContext(
         load=_count_scan_facts,
         order=COUNT_SCAN_ORDER,
         required=('location_code', 'item_code'),
+        check_expiry=False,
+        check_stock=False),
+    'equipment_installation': ScanContext(
+        load=_acceptance_scan_facts,
+        order=ACCEPTANCE_SCAN_ORDER,
+        required=('equipment_code',),
         check_expiry=False,
         check_stock=False),
 }
@@ -436,14 +498,17 @@ class WorkExecutionService:
         if not client_token:
             raise InventoryError('TASK_TOKEN_REQUIRED', '确认缺少 client_token')
         lines = payload.get('lines') or []
-        if not lines:
-            raise InventoryError('TASK_LINE_REQUIRED', '确认至少需要一行')
         # RF：序列号扫在 scan_evidence 中，单行确认时并入对应行的 serial_nos。
         self._attach_scan_serials(payload, lines)
 
         task = self._load_task(task_id)
         profile = self._load_profile(task.get('task_kind'))
         wt = self._load_warehouse_task(task_id)
+
+        # S8：结果型 profile（验收/服务）结果落在业务单据或结果行，允许零行
+        if not lines and (profile.get('result_profile') or 'none') \
+                not in RESULT_ONLY_PROFILES:
+            raise InventoryError('TASK_LINE_REQUIRED', '确认至少需要一行')
 
         if profile.get('is_warehouse_task_required') and wt is None:
             raise InventoryError(
@@ -1857,6 +1922,18 @@ class WorkExecutionService:
         if not conclusion:
             raise InventoryError('TASK_CONCLUSION_REQUIRED', '验收结论不能为空',
                                  {'task_id': task_id})
+        # S6：结论枚举只认常量（与 DB CHECK 镜像），未知值 fail-closed
+        if conclusion not in ACCEPTANCE_RESULTS:
+            raise InventoryError(
+                'TASK_CONCLUSION_INVALID', '未知的验收结论: %s' % conclusion,
+                {'task_id': task_id, 'conclusion': conclusion,
+                 'allowed': list(ACCEPTANCE_RESULTS)})
+        # S7：CONDITIONAL / FAIL 必须写备注
+        note = str(payload.get('note') or '').strip()
+        if conclusion in CONCLUSION_NOTE_REQUIRED and not note:
+            raise InventoryError(
+                'TASK_NOTE_REQUIRED', '该验收结论必须填写备注',
+                {'task_id': task_id, 'conclusion': conclusion})
         if _blank(doc_id) or not self._table_exists(table):
             raise InventoryError(
                 'TASK_ACCEPTANCE_DOC_NOT_FOUND', '被验收单据不存在',
@@ -1870,7 +1947,7 @@ class WorkExecutionService:
                 {'task_id': task_id, 'doc_ref_type': target,
                  'doc_ref_id': doc_id})
         self.ds.update(table, doc_id, {
-            result_col: conclusion, note_col: payload.get('note'),
+            result_col: conclusion, note_col: note or None,
             at_col: _now()})
         return []
 
@@ -2173,6 +2250,12 @@ class WorkExecutionService:
             'result_profile': result_profile,
             'doc_ref_type': payload.get('doc_ref_type'),
         }
+        # S9：结果字段按白名单落审计，避免结论/备注只回显不落库
+        result_fields = RESULT_EVENT_FIELDS.get(result_profile)
+        if result_fields:
+            snapshot['result'] = {
+                key: payload.get(key) for key in result_fields
+                if not _blank(payload.get(key))}
         self.ds.insert('task_events', {
             'task_id': task_id, 'event_type': 'confirm',
             'from_status': from_status, 'to_status': to_status,
@@ -2811,14 +2894,16 @@ class WorkExecutionService:
             facts = scan_ctx.load(self, task) if scan_ctx else None
             if facts is None:
                 raise InventoryError(
-                    'TASK_WT_REQUIRED', '该作业类型必须存在 warehouse_task',
-                    {'task_id': task_id, 'task_kind': task.get('task_kind')})
+                    'TASK_SCAN_CONTEXT_UNSUPPORTED',
+                    '该来源单据没有可用的扫码上下文',
+                    {'task_id': task_id, 'doc_ref_type': task.get('doc_ref_type')})
             ctx = {
                 'task_id': task_id, 'evidence': evidence, 'payload': payload,
                 'location_id': facts.get('location_id'),
                 'item_id': facts.get('item_id'),
                 'batch_id': facts.get('batch_id'),
                 'hu_id': facts.get('hu_id'),
+                'equipment_id': facts.get('equipment_id'),
                 'org_location_id': facts.get('org_location_id'),
                 'check_expiry': scan_ctx.check_expiry,
                 'check_stock': scan_ctx.check_stock,
@@ -2827,6 +2912,7 @@ class WorkExecutionService:
                 'item_code': _norm(evidence.get('item_code')),
                 'batch_no': _norm(evidence.get('batch_no')),
                 'hu_no': _norm(evidence.get('hu_no')),
+                'equipment_code': _norm(evidence.get('equipment_code')),
             }
         else:
             scan_ctx = DEFAULT_SCAN_CONTEXT
@@ -2839,6 +2925,7 @@ class WorkExecutionService:
                 'task_id': task_id, 'evidence': evidence, 'payload': payload,
                 'location_id': main_location_id, 'item_id': wt.get('item_id'),
                 'batch_id': wt.get('batch_id'), 'hu_id': wt.get('hu_id'),
+                'equipment_id': None,
                 'org_location_id': wt.get('from_location_id'),
                 'check_expiry': True, 'check_stock': True,
                 'stock_status': wt.get('stock_status'), 'serials': [],
@@ -2846,15 +2933,18 @@ class WorkExecutionService:
                 'item_code': _norm(evidence.get('item_code')),
                 'batch_no': _norm(evidence.get('batch_no')),
                 'hu_no': _norm(evidence.get('hu_no')),
+                'equipment_code': _norm(evidence.get('equipment_code')),
             }
 
         missing = [key for key in scan_ctx.required if not ctx.get(key)]
         if missing:
             raise InventoryError(
-                'TASK_SCAN_EVIDENCE_INCOMPLETE', '扫码证据缺少库位码或物料码',
-                {'task_id': task_id,
+                'TASK_SCAN_EVIDENCE_INCOMPLETE',
+                '扫码证据不完整：缺少 %s' % ', '.join(missing),
+                {'task_id': task_id, 'missing': missing,
                  'has_location': bool(ctx.get('location_code')),
-                 'has_item': bool(ctx.get('item_code'))})
+                 'has_item': bool(ctx.get('item_code')),
+                 'has_equipment': bool(ctx.get('equipment_code'))})
 
         for key in scan_ctx.order:
             SCAN_VALIDATORS[key](self, ctx)
@@ -2871,6 +2961,8 @@ class WorkExecutionService:
                   'item_code': ctx['item_code'],
                   'batch_no': ctx['batch_no'] or None,
                   'hu_no': ctx['hu_no'] or None}
+        if ctx.get('equipment_code'):
+            result['equipment_code'] = ctx['equipment_code']
         if len(serials) == 1:
             result['serial_no'] = serials[0]
         elif serials:

@@ -9,11 +9,13 @@
 import { defaultScanSteps } from './defaultScanSteps'
 import { assetScanSteps } from './assetScanSteps'
 import { countScanSteps } from './countScanSteps'
+import { acceptanceScanSteps } from './acceptanceScanSteps'
 
 export const STEP_PROVIDERS = {
   wms_default: defaultScanSteps,
   count_default: countScanSteps,
-  asset_default: assetScanSteps
+  asset_default: assetScanSteps,
+  acceptance_default: acceptanceScanSteps
 }
 
 /** @returns {Function|null} 命中返回 provider，未知 profile 返回 null。 */
