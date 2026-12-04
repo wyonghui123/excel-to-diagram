@@ -347,11 +347,16 @@ def test_pricing_capability_split():
 
 
 def test_project_axis_ownership():
-    """FR-004：项目/任务是一根轴——project* 归 L1 计划层，task* 执行模块归 L3。"""
+    """FR-004：项目/任务是一根轴——project* 归 L1 计划层，task* 执行模块归 L3。
+
+    域轴口径（T7）：project* 属计划编排能力 X1，不得落进 D01–D10 任一业务域。
+    """
     layers = _load_baseline()['layers']
+    domains = _load_baseline()['domains']
     for module in ('project_task_guard', 'project_task_guard_interceptor',
                    'project_overview_service'):
         assert _match_layer(module, layers) == 'L1', module
+        assert _match_domain(module, domains) == 'X1', module
     for module in ('task_dependency_service', 'task_group_service',
                    'task_participation', 'task_stage',
                    'work_execution_service'):
