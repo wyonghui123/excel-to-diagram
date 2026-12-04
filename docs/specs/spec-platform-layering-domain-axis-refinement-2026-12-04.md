@@ -247,7 +247,7 @@
 | T3 | P0 | 前端守卫扩 B→D、B→X、T→D 三条规则，冻结存量 | `test_frontend_layering_guard.py` | 负向用例可判红 |
 | T4 | P1 | `constants/pageTypes.js` → `router/pageRegistry.js` | 5 处 import | T→D 存量清零 |
 | T5 | P1 | `components/common` 拆 `ui/` 与 `business/`，拆 barrel | 167 个文件（分批） | 第一批 21 个纯 UI 原语已迁 `components/ui`（2026-12-04）；第二批业务组件待授权 |
-| T6 | P1 | 财务拆分：策略 → X3，交易 → D08；登记单向端口 | 约 12 个服务 | 无双向 import |
+| T6 | P1 | 财务拆分：策略 → X3，交易 → D08；登记单向端口 | 约 12 个服务 | 2026-12-04 注册与守卫完成：`D08` 前置于 `D02`（`supplier_uninvoiced_*` → D08）；登记 `inventory_posting` 单向端口（D03→D08）；域间违例存量冻结 23 条（X3→D01/D02/D08 共 9、D08→D03 1、D03→D08 直连 13），只减不增 |
 | T7 | P2 | 项目轴口径落地：`project_*` 固定 L1；前端明确「动态菜单 or 专用页」 | 文档 + 菜单 | 不再被当业务域误归 |
 | T8 | P2 | 质量/定价共享能力收口到 `platform/contracts`（后端为端口注册表） | 5 + 2 个服务 | X3 不 import 任何域 |
 

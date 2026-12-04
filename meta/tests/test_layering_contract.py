@@ -431,6 +431,7 @@ BASELINE_RULE_IDS = (
     'present_blacklisted_modules',
     'object_literals',
     'layer_violations',
+    'domain_violations',
     'write_boundary_violations',
     'dynamic_table_violations',
     'org_predicate_violations',
@@ -504,3 +505,112 @@ def test_domain_negative_cases():
     assert _match_domain('pricing_service', domains) == 'X3'
     assert _match_domain('permission_service', domains) == 'P02'
     assert _match_domain('no_such_module_xyz', domains) is None
+
+
+# ---------------------------------------------------------------------------
+# T6 财务拆分：策略 -> X3、交易 -> D08；过账唯一端口 D03 -> D08
+# ---------------------------------------------------------------------------
+#: 财务策略（计价/汇率/税/付款条件/金额重算与追溯/质量）必须落在 X3。
+FINANCE_STRATEGY_MODULES = (
+    'pricing_service',
+    'pricing_determination_service',
+    'payment_term_guard_service',
+    'payment_term_schedule_service',
+    'vendor_payment_term_service',
+    'currency_rate_guard_service',
+    'tax_guard_service',
+    'amount_recalc_service',
+    'amount_trace_service',
+    'quality_gate_service',
+)
+
+#: 财务交易单据（客户/供应商发票、未开票、GR/IR、开票计划、寄售结算）必须落在 D08。
+FINANCE_TRANSACTION_MODULES = (
+    'customer_invoice_service',
+    'customer_invoice_guard_interceptor',
+    'vendor_invoice_match_service',
+    'vendor_invoice_amount_service',
+    'vendor_invoice_charge_allocation_service',
+    'supplier_uninvoiced_service',
+    'supplier_uninvoiced_actions',
+    'grir_accrual_service',
+    'billing_plan_service',
+    'consignment_settlement_service',
+)
+
+#: 域间违例口径（T6）：策略不得依赖业务域；D08 不得反向依赖 D03；
+#: D03 写 D08 只能经已登记的单向端口模块。
+DOMAIN_FORBIDDEN_EDGES = (
+    'X3->D01',
+    'X3->D02',
+    'X3->D08',
+    'D08->D03',
+    'D03->D08',
+)
+
+
+def test_finance_domain_split():
+    """T6 口径：策略 -> X3，交易 -> D08（`supplier_` 前缀不得吞掉未开票交易）。"""
+    domains = _load_baseline()['domains']
+    wrong = {m: _match_domain(m, domains) for m in FINANCE_STRATEGY_MODULES
+             if _match_domain(m, domains) != 'X3'}
+    assert not wrong, '财务策略未归入 X3：{0}'.format(wrong)
+    wrong = {m: _match_domain(m, domains) for m in FINANCE_TRANSACTION_MODULES
+             if _match_domain(m, domains) != 'D08'}
+    assert not wrong, '财务交易未归入 D08：{0}'.format(wrong)
+
+
+def test_inventory_posting_port_registered():
+    """过账唯一端口：inventory_posting_service 属 D03，单向写 D08。"""
+    domains = _load_baseline()['domains']
+    ports = {port['id']: port for port in domains.get('ports', [])}
+    port = ports.get('inventory_posting')
+    assert port, 'layering_baseline.json domains.ports 必须登记 inventory_posting'
+    assert (port['from'], port['to']) == ('D03', 'D08'), port
+    assert port['direction'] == 'one_way', port
+    assert 'inventory_posting_service' in port['modules'], port
+    assert _match_domain('inventory_posting_service', domains) == 'D03'
+    assert _match_domain('customer_invoice_service', domains) == 'D08'
+
+
+def _scan_domain_edges(domains):
+    """统计顶层服务间的违例域边（端口模块除外），按 'SRC->TGT' 聚合。"""
+    port_modules = set()
+    for port in domains.get('ports', []):
+        port_modules.update(port.get('modules', []))
+    counts = {}
+    for path in _iter_top_level_services():
+        src = _match_domain(path.stem, domains)
+        tree = _parse(path)
+        if src is None or tree is None:
+            continue
+        for target in _import_targets(tree, 'meta.services'):
+            if not target.startswith('meta.services.'):
+                continue
+            root = target[len('meta.services.'):].split('.')[0]
+            tgt = _match_domain(root, domains)
+            if tgt is None or tgt == src:
+                continue
+            key = src + '->' + tgt
+            if key not in DOMAIN_FORBIDDEN_EDGES:
+                continue
+            if src == 'D03' and tgt == 'D08' and root in port_modules:
+                continue
+            counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def test_domain_dependency_ratchet():
+    """T6 域间依赖棘轮：违例边只减不增；端口模块（D03->D08）豁免。"""
+    baseline = _load_baseline()
+    actual = _scan_domain_edges(baseline['domains'])
+    limit = baseline.get('domain_violations', {})
+    grown = {key: (count, limit.get(key, 0))
+             for key, count in actual.items()
+             if count > limit.get(key, 0)}
+    assert not grown, (
+        '域间依赖新增违例（边: 实测 > 基线）：{0}。'
+        '财务策略须留在 X3；交易留在 D08；D03 写 D08 仅允许 '
+        'inventory_posting_service。'.format(grown))
+    if actual != limit:
+        _shrink('domain_violations', actual)
