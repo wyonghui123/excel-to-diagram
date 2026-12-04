@@ -62,15 +62,25 @@ export const wmsTaskAdapter = {
 
   buildSteps: ({ work, scanTargets } = {}) => defaultScanSteps(work, scanTargets),
 
+  /** 下一步提示文案：派生自步骤机当前步，不另建步骤顺序。 */
+  nextStepHint({ currentStep = null, steps = [], evidence = {} } = {}) {
+    if (!steps.length) return '核对数量后确认'
+    const done = steps.filter(step => evidence[step.key]).length
+    if (!currentStep) return `扫码完成（${done}/${steps.length}），核对数量后确认`
+    return `下一步：${currentStep.title}（${done}/${steps.length}）`
+  },
+
   /** 确认载荷形状：WMS 为单行单数量 + 扫码证据。 */
-  buildConfirmPayload({ evidence = {}, form = {}, clientToken = '' } = {}) {
+  buildConfirmPayload({ evidence = {}, form = {}, clientToken = '', exception = null } = {}) {
     const scanEvidence = {}
     Object.entries(evidence).forEach(([k, v]) => { if (v) scanEvidence[k] = v })
-    return {
+    const payload = {
       client_token: clientToken,
       lines: [{ seq: 1, qty: Number(form.qty) }],
       scan_evidence: scanEvidence
     }
+    if (exception && exception.type) payload.exception = exception
+    return payload
   }
 }
 

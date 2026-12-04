@@ -57,6 +57,51 @@ describe('wmsTaskAdapter.buildConfirmPayload', () => {
       scan_evidence: { location_code: 'LOC-1' }
     })
   })
+
+  it('短拣异常随确认载荷上报', () => {
+    const payload = wmsTaskAdapter.buildConfirmPayload({
+      evidence: { location_code: 'LOC-1' },
+      form: { qty: '2' },
+      clientToken: 'token-1',
+      exception: { type: 'short_pick', resolution: 'manual_review' }
+    })
+    expect(payload.exception).toEqual({ type: 'short_pick', resolution: 'manual_review' })
+  })
+
+  it('无异常时不带 exception 字段', () => {
+    const payload = wmsTaskAdapter.buildConfirmPayload({ evidence: {}, form: { qty: '1' } })
+    expect(payload).not.toHaveProperty('exception')
+  })
+})
+
+describe('wmsTaskAdapter.nextStepHint', () => {
+  const steps = [
+    { key: 'location_code', title: '扫库位' },
+    { key: 'item_code', title: '扫物料' }
+  ]
+
+  it('未完成时提示当前步与进度', () => {
+    expect(wmsTaskAdapter.nextStepHint({
+      currentStep: steps[0], steps, evidence: {}
+    })).toBe('下一步：扫库位（0/2）')
+  })
+
+  it('部分完成时进度递增', () => {
+    expect(wmsTaskAdapter.nextStepHint({
+      currentStep: steps[1], steps, evidence: { location_code: 'LOC-1' }
+    })).toBe('下一步：扫物料（1/2）')
+  })
+
+  it('完成后提示核对数量', () => {
+    expect(wmsTaskAdapter.nextStepHint({
+      currentStep: null, steps, evidence: { location_code: 'LOC-1', item_code: 'I-1' }
+    })).toBe('扫码完成（2/2），核对数量后确认')
+  })
+
+  it('无步骤时直接提示核对数量', () => {
+    expect(wmsTaskAdapter.nextStepHint({ currentStep: null, steps: [], evidence: {} }))
+      .toBe('核对数量后确认')
+  })
 })
 
 describe('wmsTaskAdapter.cardView', () => {

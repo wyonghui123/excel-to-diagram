@@ -11,7 +11,15 @@
       <section class="exec__card">
         <div class="exec__head">
           <strong>{{ task && task.code ? task.code : taskId }}</strong>
-          <span class="exec__status">{{ statusText }}</span>
+          <span class="exec__head-right">
+            <span class="exec__status">{{ statusText }}</span>
+            <button
+              v-if="capabilities && capabilities.can_report_exception"
+              type="button"
+              class="exec__exception"
+              @click="$emit('exception')"
+            >异常</button>
+          </span>
         </div>
         <h2 class="exec__title">{{ task && task.title }}</h2>
         <div class="exec__grid">
@@ -34,13 +42,6 @@
         </WorkScanStep>
 
         <slot v-else name="confirm-form" :submitting="submitting" :confirm="onConfirm" />
-
-        <button
-          v-if="capabilities && capabilities.can_report_exception"
-          type="button"
-          class="exec__exception"
-          @click="$emit('exception')"
-        >上报异常</button>
       </template>
 
       <slot name="exception-form" />
@@ -129,6 +130,8 @@ function onConfirm() {
   font-size: 16px;
 }
 
+.exec__head-right { display: flex; align-items: center; gap: 10px; }
+
 .exec__status { color: #409eff; font-size: 14px; }
 
 .exec__title { margin: 8px 0 10px; font-size: 16px; }
@@ -145,13 +148,13 @@ function onConfirm() {
 .exec__grid :slotted(b) { color: #303133; font-weight: 500; word-break: break-all; }
 
 .exec__exception {
-  width: 100%;
-  min-height: 52px;
+  min-height: 44px;
+  padding: 0 14px;
   border: 1px solid #f56c6c;
-  border-radius: 10px;
+  border-radius: 8px;
   background: #fff;
   color: #f56c6c;
-  font-size: 16px;
+  font-size: 14px;
 }
 
 .exec__loading { text-align: center; color: #909399; padding: 60px 0; }

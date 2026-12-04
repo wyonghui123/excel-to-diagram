@@ -52,9 +52,44 @@ export function useScanStepMachine(stepsRef) {
     Object.keys(evidence).forEach(k => { delete evidence[k] })
   }
 
+  /**
+   * 从草稿恢复进度：只回填前缀步骤证据，不做成功反馈。
+   *
+   * 校验失败（越界 / 形状不符 / 前缀证据缺键）返回 false 且不改变当前状态，
+   * 由调用方决定是否丢弃草稿；恢复后仍以服务端 scan_evidence 校验为准。
+   *
+   * @param {{stepIndex:number, evidence:object}} snapshot
+   * @returns {boolean}
+   */
+  function restore(snapshot) {
+    const steps = stepsRef.value || []
+    if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return false
+    const index = snapshot.stepIndex
+    const source = snapshot.evidence
+    if (!Number.isInteger(index) || index < 0 || index > steps.length) return false
+    if (!source || typeof source !== 'object' || Array.isArray(source)) return false
+
+    const restored = {}
+    for (let i = 0; i < index; i += 1) {
+      const key = steps[i] && steps[i].key
+      const value = key ? source[key] : undefined
+      if (typeof value !== 'string' || !value.trim()) return false
+      restored[key] = value.trim()
+    }
+
+    stepIndex.value = index
+    Object.keys(stepStates).forEach((k) => { stepStates[k] = 'idle' })
+    Object.keys(evidence).forEach((k) => { delete evidence[k] })
+    Object.keys(restored).forEach((key) => {
+      evidence[key] = restored[key]
+      stepStates[key] = 'ok'
+    })
+    return true
+  }
+
   return {
     stepIndex, stepStates, evidence,
     currentStep, stepStatus, isComplete,
-    scan, rescan, restart
+    scan, rescan, restart, restore
   }
 }

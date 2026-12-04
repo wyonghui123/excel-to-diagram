@@ -77,4 +77,64 @@ describe('useScanStepMachine', () => {
     expect(machine.isComplete.value).toBe(true)
     expect(machine.scan('X')).toMatchObject({ ok: false, complete: false, step: null })
   })
+
+  describe('restore', () => {
+    it('正常恢复前缀步骤证据并定位当前步', () => {
+      const machine = useScanStepMachine(ref(makeSteps()))
+      const ok = machine.restore({
+        stepIndex: 1,
+        evidence: { location_code: 'LOC-1', item_code: 'IGNORED' }
+      })
+      expect(ok).toBe(true)
+      expect(machine.stepIndex.value).toBe(1)
+      expect(machine.currentStep.value.key).toBe('item_code')
+      expect(machine.evidence).toEqual({ location_code: 'LOC-1' })
+      expect(machine.stepStates.location_code).toBe('ok')
+    })
+
+    it('完整恢复后 isComplete=true', () => {
+      const machine = useScanStepMachine(ref(makeSteps()))
+      const ok = machine.restore({
+        stepIndex: 2,
+        evidence: { location_code: 'LOC-1', item_code: 'ITEM-1' }
+      })
+      expect(ok).toBe(true)
+      expect(machine.isComplete.value).toBe(true)
+      expect(machine.currentStep.value).toBeNull()
+    })
+
+    it('越界或非整数索引拒绝且不改变状态', () => {
+      const machine = useScanStepMachine(ref(makeSteps()))
+      machine.scan('LOC-1')
+      expect(machine.restore({ stepIndex: 3, evidence: { location_code: 'LOC-1', item_code: 'ITEM-1' } })).toBe(false)
+      expect(machine.restore({ stepIndex: 1.5, evidence: { location_code: 'LOC-1' } })).toBe(false)
+      expect(machine.stepIndex.value).toBe(1)
+      expect(machine.evidence).toEqual({ location_code: 'LOC-1' })
+    })
+
+    it('前缀证据缺键或空值拒绝', () => {
+      const machine = useScanStepMachine(ref(makeSteps()))
+      expect(machine.restore({ stepIndex: 2, evidence: { location_code: 'LOC-1' } })).toBe(false)
+      expect(machine.restore({ stepIndex: 1, evidence: { location_code: '  ' } })).toBe(false)
+      expect(machine.stepIndex.value).toBe(0)
+      expect(machine.evidence).toEqual({})
+    })
+
+    it('形状不符拒绝', () => {
+      const machine = useScanStepMachine(ref(makeSteps()))
+      expect(machine.restore(null)).toBe(false)
+      expect(machine.restore({ stepIndex: 0 })).toBe(false)
+      expect(machine.restore({ stepIndex: '1', evidence: {} })).toBe(false)
+      expect(machine.restore({ stepIndex: 0, evidence: [] })).toBe(false)
+    })
+
+    it('恢复前会清空旧状态与证据', () => {
+      const machine = useScanStepMachine(ref(makeSteps()))
+      machine.scan('WRONG')
+      expect(machine.restore({ stepIndex: 0, evidence: {} })).toBe(true)
+      expect(machine.stepIndex.value).toBe(0)
+      expect(machine.evidence).toEqual({})
+      expect(machine.stepStatus.value).toBe('idle')
+    })
+  })
 })

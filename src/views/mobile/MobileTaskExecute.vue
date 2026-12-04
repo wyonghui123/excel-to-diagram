@@ -15,7 +15,7 @@
     :submitting="store.submitting"
     :error="store.error"
     @back="goList"
-    @rescan="rescan"
+    @rescan="onRescan"
     @exception="exceptionOpen = true"
     @unlock="idle.unlock()"
     @confirm="submitConfirm"
@@ -42,24 +42,37 @@
     </template>
 
     <template #scan-input>
-      <ScanInput
-        :key="currentStep.key"
-        :active="!locked && !!currentStep"
-        :hint="`第 ${stepIndex + 1}/${steps.length} 步，扫完自动跳下一步`"
-        @scan="onScan"
-      />
+      <div class="exec__scan">
+        <p class="exec__next">{{ nextHint }}</p>
+        <ScanInput
+          :key="currentStep.key"
+          :active="!locked && !!currentStep"
+          :hint="`第 ${stepIndex + 1}/${steps.length} 步，扫完自动跳下一步`"
+          @scan="onScan"
+        />
+        <button
+          v-if="mode === 'fast'"
+          type="button"
+          class="exec__quick"
+          :disabled="store.submitting || !store.capabilities.can_confirm"
+          @click="quickConfirm"
+        >快速确认</button>
+      </div>
     </template>
 
     <template #confirm-form="{ submitting, confirm }">
       <section class="exec__confirm">
         <h3>扫码完成，确认执行</h3>
+        <p class="exec__next">{{ nextHint }}</p>
         <label class="exec__label" for="exec-qty">本次确认数量</label>
         <input
           id="exec-qty"
           v-model="form.qty"
           class="exec__qty"
           inputmode="decimal"
+          :max="qtyMax ?? undefined"
           :placeholder="String(work.qty_remaining ?? '')"
+          @input="onQtyInput"
         />
         <p class="exec__unit">单位：{{ work.uom_code || '—' }}</p>
         <button
@@ -68,7 +81,7 @@
           :disabled="submitting || !store.capabilities.can_confirm"
           @click="confirm"
         >{{ submitting ? '提交中…' : '确认执行' }}</button>
-        <button type="button" class="exec__back" @click="restartSteps">重新扫码</button>
+        <button type="button" class="exec__back" @click="restartAll">重新扫码</button>
       </section>
     </template>
 
@@ -92,16 +105,19 @@
  * 本地扫码只做「提前报错」，最终合法性以服务端 scan_evidence 校验为准。
  * 任务状态刷新走 socket 触发 + 15s 轮询兜底，均复用页面重拉。
  */
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMobileTaskStore } from '@/stores/mobileTaskStore'
 import { useWorkTaskSocket } from '@/composables/useWorkTaskSocket'
 import { useIdleLock } from '@/composables/useIdleLock'
 import { useScanStepMachine } from '@/composables/useScanStepMachine'
+import { useRfDraft, fingerprint } from '@/composables/useRfDraft'
+import { useRfPreferences } from '@/composables/useRfPreferences'
 import ScanInput from '@/components/mobile/ScanInput.vue'
 import FeedbackBanner from '@/components/mobile/FeedbackBanner.vue'
 import ExceptionSheet from '@/components/mobile/ExceptionSheet.vue'
 import WorkExecutionShell from '@/components/work-exec/WorkExecutionShell.vue'
+import { errorCopy } from '@/utils/errorCopy'
 import { wmsTaskAdapter } from '@/adapters/work/wmsTaskAdapter'
 
 const STATUS_LABELS = wmsTaskAdapter.statusLabels
@@ -112,11 +128,16 @@ const store = useMobileTaskStore()
 const idle = useIdleLock({ idleMs: 5 * 60 * 1000 })
 const locked = idle.locked
 
+const draft = useRfDraft()
+const prefs = useRfPreferences()
+const mode = prefs.mode
+
 const bannerRef = ref(null)
 const feedback = reactive({ tone: 'success', text: '' })
 
 const exceptionOpen = ref(false)
 const form = reactive({ qty: '' })
+let lastScan = null
 
 const work = computed(() => store.work || {})
 
@@ -136,27 +157,108 @@ const steps = computed(() => wmsTaskAdapter.buildSteps({
 
 const {
   stepIndex, evidence, currentStep, stepStatus,
-  scan, rescan, restart: restartSteps
+  scan, rescan, restart: restartSteps, restore
 } = useScanStepMachine(steps)
+
+const qtyMax = computed(() => {
+  const value = Number(work.value.qty_remaining)
+  return Number.isFinite(value) && value > 0 ? value : null
+})
+
+const nextHint = computed(() => wmsTaskAdapter.nextStepHint({
+  currentStep: currentStep.value,
+  steps: steps.value,
+  evidence
+}))
 
 const canOperate = computed(() => {
   const status = store.currentTask?.status
   return ['ready', 'claimed', 'in_progress'].includes(status)
 })
 
+function taskKey() {
+  return store.taskId || route.params.taskId || ''
+}
+
+function setQtyDefault() {
+  const remaining = work.value.qty_remaining
+  if (remaining !== null && remaining !== undefined) {
+    form.qty = String(remaining)
+    return
+  }
+  const planned = work.value.qty_planned
+  form.qty = planned !== null && planned !== undefined ? String(planned) : ''
+}
+
+function persistDraft() {
+  const id = taskKey()
+  if (!id || !store.work) return
+  draft.saveDraft(id, {
+    stepIndex: stepIndex.value,
+    evidence: { ...evidence },
+    qty: form.qty,
+    fp: fingerprint(work.value, steps.value)
+  })
+}
+
 function onScan(value) {
+  const step = currentStep.value
+  const normalized = String(value).trim()
+  const now = Date.now()
+  if (step && lastScan && lastScan.stepKey === step.key
+    && lastScan.value === normalized && now - lastScan.at < 500) {
+    say('warn', '已扫过，请扫描下一步目标')
+    return
+  }
   const result = scan(value)
   if (!result.step) return
   if (!result.ok) {
     say('error', `${result.step.title}不符：${value}`)
     return
   }
+  lastScan = { stepKey: result.step.key, value: normalized, at: now }
   say('success', `${result.step.title}成功`)
-  if (result.complete) {
-    form.qty = work.value.qty_remaining !== null && work.value.qty_remaining !== undefined
-      ? String(work.value.qty_remaining)
-      : (work.value.qty_planned !== null ? String(work.value.qty_planned) : '')
+  if (result.complete) setQtyDefault()
+  persistDraft()
+}
+
+function onRescan() {
+  lastScan = null
+  rescan()
+  persistDraft()
+}
+
+function restartAll() {
+  lastScan = null
+  draft.clearDraft(taskKey())
+  form.qty = ''
+  restartSteps()
+}
+
+function onQtyInput() {
+  const max = qtyMax.value
+  if (max !== null) {
+    const value = Number(form.qty)
+    if (Number.isFinite(value) && value > max) {
+      form.qty = String(max)
+      say('warn', '已满足计划数量，数量已截止')
+    }
   }
+  persistDraft()
+}
+
+/** 短拣：剩余不足时随确认上报异常，由服务端转人工复核。 */
+function shortPickException(qty) {
+  const remaining = Number(work.value.qty_remaining)
+  if (!Number.isFinite(remaining) || remaining <= 0 || qty >= remaining) return null
+  const allowed = store.allowedExceptionTypes || []
+  if (!allowed.includes('short_pick')) return null
+  return { type: 'short_pick', resolution: 'manual_review' }
+}
+
+async function quickConfirm() {
+  if (!form.qty) setQtyDefault()
+  await submitConfirm()
 }
 
 function goList() {
@@ -169,23 +271,33 @@ async function submitConfirm() {
     say('error', '确认数量必须大于 0')
     return
   }
+  const id = taskKey()
+  const exception = shortPickException(qty)
   const payload = wmsTaskAdapter.buildConfirmPayload({
     evidence,
     form,
-    clientToken: store.getOrCreateClientToken()
+    clientToken: store.getOrCreateClientToken(),
+    exception
   })
   const result = await store.submitConfirm(payload)
   if (!result.ok) {
-    say('error', result.error.message)
+    say('error', errorCopy(result.error.code, result.error.message))
     if (result.error.code === 'TASK_STATUS_INVALID') store.refreshTask()
+    if (result.error.code === 'TASK_EXCEPTION_OPEN') {
+      store.setScope('exceptions')
+      setTimeout(goList, 1200)
+    }
     return
   }
+  draft.clearDraft(id)
   const status = result.data.task_status
   say('success', `已确认 ${qty}，任务状态：${STATUS_LABELS[status] || status}`)
   const err = await store.refreshTask()
   if (!err) {
+    lastScan = null
     restartSteps()
     form.qty = ''
+    if (exception) store.setScope('exceptions')
     if (!['ready', 'claimed', 'in_progress'].includes(store.currentTask?.status)) {
       setTimeout(goList, 800)
     }
@@ -195,7 +307,7 @@ async function submitConfirm() {
 async function submitException(payload) {
   const result = await store.submitException(payload)
   if (!result.ok) {
-    say('error', result.error.message)
+    say('error', errorCopy(result.error.code, result.error.message))
     return
   }
   exceptionOpen.value = false
@@ -204,14 +316,59 @@ async function submitException(payload) {
   setTimeout(goList, 900)
 }
 
+/** 草稿恢复：指纹一致才回填，否则丢弃并提示。 */
+function applyDraft(taskId) {
+  const saved = draft.loadDraft(taskId)
+  if (!saved) return
+  if (String(saved.fp) !== String(fingerprint(work.value, steps.value))) {
+    draft.clearDraft(taskId)
+    say('warn', '任务已变更，已重新开始')
+    return
+  }
+  if (!restore({ stepIndex: saved.stepIndex, evidence: saved.evidence })) {
+    draft.clearDraft(taskId)
+    return
+  }
+  if (saved.qty !== '' && saved.qty !== undefined && saved.qty !== null) {
+    form.qty = String(saved.qty)
+  } else if (!currentStep.value) {
+    setQtyDefault()
+  }
+}
+
 async function load() {
   const id = route.params.taskId
   if (!id) return
-  stepIndex.value = 0
+  draft.flush()
+  lastScan = null
+  restartSteps()
   form.qty = ''
   const err = await store.openTask(id)
-  if (err) say('error', err.message)
+  if (err) {
+    say('error', err.message)
+    return
+  }
+  applyDraft(String(id))
 }
+
+function onVisibilityChange() {
+  if (document.hidden) draft.flush()
+}
+
+function onPageHide() {
+  draft.flush()
+}
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  window.addEventListener('pagehide', onPageHide)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  window.removeEventListener('pagehide', onPageHide)
+  draft.flush()
+})
 
 // socket / 轮询触发刷新：仅在任务状态变化时提示，不打断已扫步骤
 useWorkTaskSocket(
@@ -247,8 +404,30 @@ watch(() => route.params.taskId, (val, old) => {
   background: #fff;
   border-radius: 12px;
   padding: 16px;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.08);
 }
+
+.exec__scan { display: flex; flex-direction: column; gap: 10px; }
+
+.exec__next {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #606266;
+}
+
+.exec__quick {
+  width: 100%;
+  min-height: 52px;
+  border: 1px solid #409eff;
+  border-radius: 10px;
+  background: #ecf5ff;
+  color: #2b6cb0;
+  font-size: 16px;
+}
+
+.exec__quick:disabled { opacity: 0.6; }
 
 .exec__confirm h3 { margin: 0 0 12px; font-size: 17px; }
 
@@ -268,7 +447,7 @@ watch(() => route.params.taskId, (val, old) => {
 
 .exec__submit {
   width: 100%;
-  min-height: 56px;
+  min-height: max(56px, 20vh);
   border: none;
   border-radius: 10px;
   background: #409eff;

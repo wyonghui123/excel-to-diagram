@@ -11,12 +11,14 @@
  * 音频与震动失败一律静默（设备不支持 / 未授权 / 音量 0），不影响流程。
  */
 import { computed, ref, watch } from 'vue'
+import { useRfPreferences } from '@/composables/useRfPreferences'
 
 const props = defineProps({
   tone: { type: String, default: 'success' }, // success | error | warn
   text: { type: String, default: '' }
 })
 
+const prefs = useRfPreferences()
 const visible = ref(false)
 let hideTimer = null
 let audioCtx = null
@@ -30,6 +32,7 @@ const TONES = {
 const pattern = computed(() => TONES[props.tone] || TONES.success)
 
 function beep() {
+  if (!prefs.sound.value) return
   const cfg = pattern.value
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext
@@ -52,6 +55,7 @@ function beep() {
 }
 
 function vibrate() {
+  if (!prefs.vibrate.value) return
   try {
     navigator.vibrate?.(pattern.value.vibrate)
   } catch { /* 静默 */ }
