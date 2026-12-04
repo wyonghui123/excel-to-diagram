@@ -54,6 +54,7 @@ import { SubNavTabs } from '@/components/common'
 import GenericObjectList from '@/views/GenericObjectList.vue'
 import { useMenuPermissions } from '@/composables/useMenuPermissions'
 import { getGroupTabs, getGroupTitle } from '@/config/menuConfig'
+import { PAGE_TYPE } from '@/constants/pageTypes'
 
 const props = defineProps({
   group: {
@@ -121,7 +122,7 @@ const apiTabs = computed(() => {
     // 条件: 叶子 object_list，或「自身即页面」的 hub（isSelfPage）。
     // 非自页 hub（arch-data / master-data 等有 children 的）仍须走 children 分支，
     // 它们渲染的是聚合视图而非单个对象列表。
-    objectType: (child.page_type === 'object_list' || isSelfPage)
+    objectType: (child.page_type === PAGE_TYPE.OBJECT_LIST || isSelfPage)
       ? child.primary_object_type
       : null,
     pageType: child.page_type,
@@ -144,7 +145,7 @@ const title = computed(() => {
 const HUB_PAGE_LOADER = () => import('@/components/common/MultiObjectHubPage/MultiObjectHubPage.vue')
 
 function decorateComponentTab(tab) {
-  if (tab.pageType === 'multi_object_hub' && tab.primaryObjectType) {
+  if (tab.pageType === PAGE_TYPE.MULTI_OBJECT_HUB && tab.primaryObjectType) {
     return {
       ...tab,
       component: HUB_PAGE_LOADER,

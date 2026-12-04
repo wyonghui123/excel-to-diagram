@@ -2,6 +2,7 @@ import { ref, computed, watch } from 'vue'
 import { useAuthStore } from '@/stores/authStore'
 import { apiV1, apiV2 } from '@/utils/httpClient'
 import { useMetaCache } from '@/composables/useMetaCache'
+import { PAGE_TYPE } from '@/constants/pageTypes'
 
 const menuPermissions = ref([])
 const loading = ref(false)
@@ -55,7 +56,7 @@ export function useMenuPermissions() {
     const parentByCode = {}
     for (const m of flatMenus.value) {
       parentByCode[m.menu_code] = m.page_type
-      if (m.page_type === 'multi_object_hub') {
+      if (m.page_type === PAGE_TYPE.MULTI_OBJECT_HUB) {
         hubParents.add(m.menu_code)
       }
       if (m.children && m.children.length > 0) {
@@ -71,9 +72,9 @@ export function useMenuPermissions() {
       //   ① 排空容器: 挂在容器(custom_page/multi_object_hub)下、自身也无 children 的多对象空容器(business-config)
       //   ② top-level hub(arch-data) 保留; 容器自身有 children 走 parentMenus 排除
       //   ③ 容器下的 object_list 叶子子菜单(user-list 等)正常展示
-      if (m.page_type === 'multi_object_hub'
+      if (m.page_type === PAGE_TYPE.MULTI_OBJECT_HUB
           && !(m.children && m.children.length > 0)
-          && ['custom_page', 'multi_object_hub'].includes(parentByCode[m.parent_menu])) return false
+          && [PAGE_TYPE.CUSTOM_PAGE, PAGE_TYPE.MULTI_OBJECT_HUB].includes(parentByCode[m.parent_menu])) return false
       if (parentMenus.has(m.menu_code)) return false
       return true
     })
@@ -228,7 +229,7 @@ export function useMenuPermissions() {
     icon: 'Home',
     color: 'warm-orange',
     description: '',
-    page_type: 'custom_page',
+    page_type: PAGE_TYPE.CUSTOM_PAGE,
     sort_order: 0,
     children: []
   }]

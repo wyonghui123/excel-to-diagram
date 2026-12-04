@@ -8,14 +8,7 @@ const _dbgTrace = (...args) => { const d = (typeof window !== 'undefined' && win
 
 import { useMenuCache } from '@/composables/useMetaCache'
 import { resolveRoutePath } from '@/utils/routeTemplate'
-
-const PAGE_TYPE_COMPONENTS = {
-  object_list: () => import('@/views/GenericObjectList.vue'),
-  object_detail: () => import('@/views/ObjectDetailPage.vue'),
-  multi_object_hub: () => import('@/views/GenericTabContainer.vue'),
-  report: () => import('@/views/MetaReportPage.vue'),
-  rule_center: () => import('@/views/RuleCenterPage.vue'),
-}
+import { PAGE_TYPE, PAGE_TYPE_COMPONENTS } from '@/constants/pageTypes'
 
 const STATIC_ROUTE_NAMES = new Set([
   'landing', 'login', 'theme-preview', 'archdata-chart', 'config',
@@ -70,7 +63,7 @@ function _resolveComponent(menu) {
   const component = PAGE_TYPE_COMPONENTS[menu.page_type]
   if (component) return component
 
-  if (menu.page_type === 'custom_page') {
+  if (menu.page_type === PAGE_TYPE.CUSTOM_PAGE) {
     console.warn(
       `[DynamicRoutes] menu "${menu.menu_code}" page_type=custom_page requires a static route ` +
       `in router/index.js. No dynamic route will be registered — page will be blank.`
@@ -81,19 +74,19 @@ function _resolveComponent(menu) {
     `[DynamicRoutes] unknown page_type "${menu.page_type}" for menu "${menu.menu_code}", ` +
     `falling back to object_list`
   )
-  return PAGE_TYPE_COMPONENTS.object_list
+  return PAGE_TYPE_COMPONENTS[PAGE_TYPE.OBJECT_LIST]
 }
 
 function _buildProps(menu) {
   const props = {}
 
-  if (menu.page_type === 'object_list' || menu.page_type === 'report') {
+  if (menu.page_type === PAGE_TYPE.OBJECT_LIST || menu.page_type === PAGE_TYPE.REPORT) {
     if (menu.primary_object_type) {
       props.objectType = menu.primary_object_type
     }
   }
 
-  if (menu.page_type === 'multi_object_hub') {
+  if (menu.page_type === PAGE_TYPE.MULTI_OBJECT_HUB) {
     props.group = menu.menu_code
   }
 
