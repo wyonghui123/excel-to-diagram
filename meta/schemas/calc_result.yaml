@@ -954,8 +954,8 @@ ui_view_config:
         fields:
           # 【2026-10-07 拆表】原含 charge_source / allocation_basis /
           #   allocation_rule_id / source_document_*，均已迁至 allocation_result
+          #   （target 亦属 allocation_result，本对象无此字段）
           - origin
-          - target
       - id: fact
         label: 事实快照
         type: fields

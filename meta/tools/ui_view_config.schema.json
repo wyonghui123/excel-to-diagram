@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ui_view_config.schema.json",
+  "title": "ui_view_config",
+  "description": "ui_view_config 结构校验（FR-015 / T7）。仅约束结构、类型与 widget 词表；字段引用是否存在于实体 schema 由配套校验脚本检查。",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "version": { "type": "integer", "enum": [1, 2] },
+    "showChangeHistory": { "type": "boolean" },
+    "list": { "$ref": "#/$defs/list" },
+    "form": { "$ref": "#/$defs/form" },
+    "detail": { "$ref": "#/$defs/detail" },
+    "variants": {
+      "type": "object",
+      "additionalProperties": { "type": "object" }
+    }
+  },
+  "$defs": {
+    "widget": {
+      "type": "string",
+      "description": "ui 控件词表；与前端 fieldWidgets / 后端派生控件对齐。",
+      "enum": [
+        "association_list",
+        "attachment",
+        "audit_log",
+        "badge",
+        "checkbox",
+        "code",
+        "date",
+        "date-picker",
+        "datetime",
+        "factor_matrix",
+        "input",
+        "json",
+        "number",
+        "radio",
+        "radio_group",
+        "reference",
+        "select",
+        "source_snippet",
+        "switch",
+        "tag",
+        "tags",
+        "text",
+        "textarea",
+        "value_help"
+      ]
+    },
+    "column": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "field": { "type": "string" },
+        "key": { "type": "string" },
+        "label": { "type": "string" },
+        "width": { "type": ["integer", "string"] },
+        "sortable": { "type": "boolean" },
+        "filterable": { "type": "boolean" },
+        "filter_type": { "type": "string" },
+        "render_as": { "type": "string" },
+        "format": { "type": "string" },
+        "target_type": { "type": "string" },
+        "display_field": { "type": "string" },
+        "type": { "type": "string" },
+        "widget": { "$ref": "#/$defs/widget" }
+      }
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "id": { "type": "string" },
+        "label": { "type": "string" },
+        "type": { "type": "string" },
+        "icon": { "type": "string" },
+        "permission": { "type": "string" },
+        "position": { "type": "string" }
+      }
+    },
+    "list": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "columns": { "type": "array", "items": { "$ref": "#/$defs/column" } },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
+        "searchFields": { "type": "array", "items": { "type": "string" } },
+        "selection": { "type": "object" },
+        "defaultSort": {
+          "type": ["object", "null"],
+          "properties": {
+            "field": { "type": "string" },
+            "order": { "type": "string", "enum": ["asc", "desc"] }
+          }
+        },
+        "data_source": {
+          "type": "object",
+          "properties": {
+            "url": { "type": "string" },
+            "method": { "type": "string" },
+            "items_path": { "type": "string" },
+            "total_path": { "type": "string" },
+            "params_map": { "type": "object" }
+          }
+        },
+        "pageSize": { "type": "integer" },
+        "detail_mode": { "type": "string" }
+      }
+    },
+    "form": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "title": { "type": "string" },
+        "layout": { "type": "string" },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "title": { "type": "string" },
+              "fields": { "type": "array" },
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "fields": { "type": "array" },
+                    "span": { "type": "integer" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "detail": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "title": { "type": "string" },
+        "layout": { "type": "string" },
+        "tabs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "id": { "type": "string" },
+              "label": { "type": "string" },
+              "type": { "type": "string" },
+              "fields": { "type": "array" },
+              "sections": { "type": "array" }
+            }
+          }
+        },
+        "facets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "title": { "type": "string" },
+              "fields": { "type": "array" },
+              "columns": { "type": "array" }
+            }
+          }
+        }
+      }
+    }
+  }
+}
