@@ -134,3 +134,78 @@ describe('mobileTaskStore client_token 持久化', () => {
     expect(keys).toEqual(['other:key'])
   })
 })
+
+describe('mobileTaskStore 继续下一单', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    localStorage.clear()
+    mocks.fetchTaskBoard.mockResolvedValue({ success: true })
+  })
+
+  function board(items) {
+    mocks.normalizeBoardResponse.mockReturnValue({ items, total: items.length })
+  }
+
+  it('取候选池首条可抢任务并认领，结束后恢复原 scope', async () => {
+    board([
+      { task_id: 'T-1', status: 'ready', assign_policy: 'direct' },
+      { task_id: 'T-2', status: 'ready', assign_policy: 'claim' },
+      { task_id: 'T-3', status: 'ready', assign_policy: 'claim' }
+    ])
+    mocks.claimTask.mockResolvedValue({ success: true })
+    const store = useMobileTaskStore()
+    store.setScope('mine')
+
+    const res = await store.claimNextTask()
+
+    expect(res).toEqual({ ok: true, id: 'T-2' })
+    expect(mocks.claimTask).toHaveBeenCalledWith('T-2')
+    expect(store.scope).toBe('mine')
+    expect(store.claimingNext).toBe(false)
+  })
+
+  it('无可抢任务时返回 empty 且不认领', async () => {
+    board([{ task_id: 'T-1', status: 'claimed', assign_policy: 'claim' }])
+    const store = useMobileTaskStore()
+
+    const res = await store.claimNextTask()
+
+    expect(res).toEqual({ ok: false, empty: true })
+    expect(mocks.claimTask).not.toHaveBeenCalled()
+  })
+
+  it('连续点击只认领一次', async () => {
+    board([{ task_id: 'T-2', status: 'ready', assign_policy: 'claim' }])
+    let resolveClaim
+    mocks.claimTask.mockReturnValue(new Promise((resolve) => { resolveClaim = resolve }))
+    const store = useMobileTaskStore()
+
+    const first = store.claimNextTask()
+    const second = await store.claimNextTask()
+    expect(second).toEqual({ ok: false, busy: true })
+
+    resolveClaim({ success: true })
+    const res = await first
+
+    expect(res).toEqual({ ok: true, id: 'T-2' })
+    expect(mocks.claimTask).toHaveBeenCalledTimes(1)
+  })
+
+  it('认领 409 原样返回错误，不重试下一条', async () => {
+    board([
+      { task_id: 'T-2', status: 'ready', assign_policy: 'claim' },
+      { task_id: 'T-3', status: 'ready', assign_policy: 'claim' }
+    ])
+    mocks.claimTask.mockResolvedValue({
+      success: false, code: 'TASK_CLAIM_CONFLICT', message: '任务已被认领'
+    })
+    const store = useMobileTaskStore()
+
+    const res = await store.claimNextTask()
+
+    expect(res.ok).toBe(false)
+    expect(res.error.code).toBe('TASK_CLAIM_CONFLICT')
+    expect(mocks.claimTask).toHaveBeenCalledTimes(1)
+  })
+})

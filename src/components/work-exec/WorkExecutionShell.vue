@@ -44,6 +44,8 @@
         <slot v-else name="confirm-form" :submitting="submitting" :confirm="onConfirm" />
       </template>
 
+      <slot v-else name="terminal" />
+
       <slot name="exception-form" />
     </template>
 

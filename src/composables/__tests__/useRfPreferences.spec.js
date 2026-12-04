@@ -9,11 +9,12 @@ describe('useRfPreferences', () => {
   beforeEach(() => localStorage.clear())
   afterEach(() => localStorage.clear())
 
-  it('默认 guided + 声音 + 震动', () => {
+  it('默认 guided + 声音 + 震动 + 不自动连续作业', () => {
     const prefs = useRfPreferences({ user: 'u1', storage: localStorage })
     expect(prefs.mode.value).toBe('guided')
     expect(prefs.sound.value).toBe(true)
     expect(prefs.vibrate.value).toBe(true)
+    expect(prefs.autoNext.value).toBe(false)
   })
 
   it('切换模式与反馈通道后持久化', () => {
@@ -21,13 +22,15 @@ describe('useRfPreferences', () => {
     expect(prefs.setMode('fast')).toBe(true)
     prefs.setSound(false)
     prefs.setVibrate(false)
+    prefs.setAutoNext(true)
 
     const reloaded = useRfPreferences({ user: 'u1', storage: localStorage })
     expect(reloaded.mode.value).toBe('fast')
     expect(reloaded.sound.value).toBe(false)
     expect(reloaded.vibrate.value).toBe(false)
+    expect(reloaded.autoNext.value).toBe(true)
     expect(JSON.parse(localStorage.getItem(KEY))).toEqual({
-      mode: 'fast', sound: false, vibrate: false
+      mode: 'fast', sound: false, vibrate: false, autoNext: true
     })
   })
 

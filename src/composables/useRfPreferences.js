@@ -1,15 +1,15 @@
 /**
- * useRfPreferences - RF 本地作业偏好（熟练度模式 + 反馈通道）。
+ * useRfPreferences - RF 本地作业偏好（熟练度模式 + 反馈通道 + 连续作业）。
  *
  * 存储键：`rf:prefs:{user}`；单一读取函数，声音/震动不各存 key。
- * 默认：guided + 声音开 + 震动开；身份缺失时仅本会话内存态。
+ * 默认：guided + 声音开 + 震动开 + 不自动抢下一单；身份缺失时仅本会话内存态。
  */
 import { computed, reactive } from 'vue'
 import { useAuthStore } from '@/stores/authStore'
 
 const KEY_PREFIX = 'rf:prefs:'
 const MODES = ['guided', 'fast']
-const DEFAULTS = { mode: 'guided', sound: true, vibrate: true }
+const DEFAULTS = { mode: 'guided', sound: true, vibrate: true, autoNext: false }
 
 const memoryStorage = (() => {
   const map = new Map()
@@ -49,7 +49,8 @@ function normalize(raw) {
   return {
     mode: MODES.includes(source.mode) ? source.mode : DEFAULTS.mode,
     sound: typeof source.sound === 'boolean' ? source.sound : DEFAULTS.sound,
-    vibrate: typeof source.vibrate === 'boolean' ? source.vibrate : DEFAULTS.vibrate
+    vibrate: typeof source.vibrate === 'boolean' ? source.vibrate : DEFAULTS.vibrate,
+    autoNext: typeof source.autoNext === 'boolean' ? source.autoNext : DEFAULTS.autoNext
   }
 }
 
@@ -80,7 +81,8 @@ export function useRfPreferences(options = {}) {
       storage.setItem(key, JSON.stringify({
         mode: state.mode,
         sound: state.sound,
-        vibrate: state.vibrate
+        vibrate: state.vibrate,
+        autoNext: state.autoNext
       }))
       return true
     } catch {
@@ -91,6 +93,7 @@ export function useRfPreferences(options = {}) {
   const mode = computed(() => state.mode)
   const sound = computed(() => state.sound)
   const vibrate = computed(() => state.vibrate)
+  const autoNext = computed(() => state.autoNext)
 
   function setMode(value) {
     if (!MODES.includes(value)) return false
@@ -111,5 +114,11 @@ export function useRfPreferences(options = {}) {
     return state.vibrate
   }
 
-  return { mode, sound, vibrate, setMode, setSound, setVibrate }
+  function setAutoNext(value) {
+    state.autoNext = Boolean(value)
+    persist()
+    return state.autoNext
+  }
+
+  return { mode, sound, vibrate, autoNext, setMode, setSound, setVibrate, setAutoNext }
 }

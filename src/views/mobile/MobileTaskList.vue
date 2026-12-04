@@ -24,6 +24,7 @@
 import { onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMobileTaskStore } from '@/stores/mobileTaskStore'
+import { useVisiblePolling } from '@/composables/useVisiblePolling'
 import WorkTaskListShell from '@/components/work-exec/WorkTaskListShell.vue'
 import { wmsTaskAdapter } from '@/adapters/work/wmsTaskAdapter'
 
@@ -55,4 +56,7 @@ onMounted(() => {
   store.reset()
   reload()
 })
+
+// T17：列表可见时 15s 刷新当前视图，隐藏暂停，回前台/联网立即刷新。
+useVisiblePolling(reload)
 </script>

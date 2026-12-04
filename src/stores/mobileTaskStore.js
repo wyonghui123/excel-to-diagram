@@ -127,6 +127,7 @@ export const useMobileTaskStore = defineStore('mobileTask', () => {
 
   const pendingTokens = reactive({})
   const submitting = ref(false)
+  const claimingNext = ref(false)
   const connection = ref('online')     // online | offline
 
   const hasMore = computed(() => items.value.length < total.value)
@@ -229,6 +230,34 @@ export const useMobileTaskStore = defineStore('mobileTask', () => {
     return null
   }
 
+  /**
+   * T17 继续下一单：拉取候选池首条可抢任务并认领。
+   *
+   * - 只认领 `assign_policy='claim'` 且 `status='ready'` 的条目，不绕过服务端 claim 与 409；
+   * - 用 `claimingNext` 做同页去重，避免连续点击重复认领；
+   * - 结束后恢复调用前的 scope，不改变用户当前视图。
+   */
+  async function claimNextTask() {
+    if (claimingNext.value) return { ok: false, busy: true }
+    claimingNext.value = true
+    const previousScope = scope.value
+    try {
+      scope.value = 'pool'
+      const err = await loadList({ reset: true })
+      if (err) return { ok: false, error: err }
+      const next = items.value.find(item =>
+        (item.assign_policy || 'direct') === 'claim' && item.status === 'ready')
+      if (!next) return { ok: false, empty: true }
+      const id = String(next.task_id || next.id)
+      const claimErr = await claimThenOpen(id)
+      if (claimErr) return { ok: false, error: claimErr }
+      return { ok: true, id }
+    } finally {
+      scope.value = previousScope
+      claimingNext.value = false
+    }
+  }
+
   async function refreshTask() {
     if (!taskId.value) return null
     return openTask(taskId.value, { silent: true })
@@ -284,9 +313,10 @@ export const useMobileTaskStore = defineStore('mobileTask', () => {
     scope, sort, items, total, page, loading, error,
     taskId, currentTask, work, scanTargets, capabilities,
     allowedExceptionTypes, pendingTokens, submitting, connection, hasMore,
+    claimingNext,
     setScope, loadList, loadMore,
     getOrCreateClientToken, clearClientToken,
-    openTask, claimThenOpen, refreshTask,
+    openTask, claimThenOpen, claimNextTask, refreshTask,
     submitConfirm, submitException, setConnection, reset
   }
 })

@@ -90,6 +90,21 @@
       </section>
     </template>
 
+    <template #terminal>
+      <section v-if="isTerminal" class="exec__terminal">
+        <h3>任务状态：{{ STATUS_LABELS[store.currentTask?.status] || store.currentTask?.status }}</h3>
+        <p class="exec__next">本单已结束，可继续处理下一单或返回列表。</p>
+        <button
+          v-if="showNextButton"
+          type="button"
+          class="exec__next-task"
+          :disabled="store.claimingNext"
+          @click="goNextTask"
+        >{{ store.claimingNext ? '认领中…' : '继续下一单' }}</button>
+        <button type="button" class="exec__back" @click="goList">返回列表</button>
+      </section>
+    </template>
+
     <template #exception-form>
       <ExceptionSheet
         v-if="exceptionOpen"
@@ -181,6 +196,10 @@ const canOperate = computed(() => {
   const status = store.currentTask?.status
   return ['ready', 'claimed', 'in_progress'].includes(status)
 })
+
+/** T17：终态区（done/cancelled），blocked 仍走异常提示。 */
+const isTerminal = computed(() => ['done', 'cancelled'].includes(store.currentTask?.status))
+const showNextButton = computed(() => isTerminal.value && !prefs.autoNext.value)
 
 function taskKey() {
   return store.taskId || route.params.taskId || ''
@@ -282,6 +301,27 @@ function goList() {
   router.replace('/m')
 }
 
+/** T17：继续下一单——取候选池首条可抢任务，走 claim 后再进执行页。 */
+async function goNextTask() {
+  if (store.claimingNext) return
+  const res = await store.claimNextTask()
+  if (res.busy) return
+  if (res.empty) {
+    say('warn', '暂无待作业任务')
+    return
+  }
+  if (!res.ok) {
+    say('error', errorCopy(res.error?.code, res.error?.message || '认领失败'))
+    return
+  }
+  router.replace(`/m/task/${encodeURIComponent(res.id)}`)
+}
+
+/** 终态收尾：仅自动模式且当前视图为候选池时自动进入下一条。 */
+async function handleTerminal() {
+  if (prefs.autoNext.value && store.scope === 'pool') await goNextTask()
+}
+
 async function submitConfirm() {
   const qty = Number(form.qty)
   if (!Number.isFinite(qty) || qty <= 0) {
@@ -316,7 +356,7 @@ async function submitConfirm() {
     form.qty = ''
     if (exception) store.setScope('exceptions')
     if (!['ready', 'claimed', 'in_progress'].includes(store.currentTask?.status)) {
-      setTimeout(goList, 800)
+      await handleTerminal()
     }
   }
 }
@@ -495,4 +535,27 @@ watch(() => route.params.taskId, (val, old) => {
   background: #fff;
   font-size: 15px;
 }
+
+.exec__terminal {
+  background: #fff;
+  border-radius: 12px;
+  padding: 16px;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.08);
+}
+
+.exec__terminal h3 { margin: 0 0 8px; font-size: 17px; }
+
+.exec__next-task {
+  width: 100%;
+  min-height: 56px;
+  margin-top: 12px;
+  border: none;
+  border-radius: 10px;
+  background: #409eff;
+  color: #fff;
+  font-size: 18px;
+}
+
+.exec__next-task:disabled { opacity: 0.6; }
 </style>
