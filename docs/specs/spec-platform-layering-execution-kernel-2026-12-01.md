@@ -1,6 +1,6 @@
 # 平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）
 
-> **状态: 已实施（2026-12-03 复核；FR-001 ~ FR-014 均有落地记录与验收结果；NFR/IF/TR 全部复核通过，见 §4–§6）；FR-015（前端分层）M5.1（T0/T1/T8）与 M5.2（T2/T3/T4/T6）已于 2026-12-04 落地，T5/T7/T9/T10 未实施**
+> **状态: 已实施（2026-12-03 复核；FR-001 ~ FR-014 均有落地记录与验收结果；NFR/IF/TR 全部复核通过，见 §4–§6）；FR-015（前端分层）M5.1（T0/T1/T8）、M5.2（T2/T3/T4/T6）、M5.3（T5/T7）已于 2026-12-04 落地，T9/T10 未实施**
 > 日期: 2026-12-01
 > 修订: 2026-12-01 二次核验——TBD-1~TBD-10 全部按数据库/schema/服务/前端实测复核，Spec 由「拟建方案」修正为「现状已具备 + 剩余缺口」。
 > 修订: 2026-12-02 按横切能力口径纠正 L5 范围——`pricing_*` 内核族/配置价/汇率/外部价源→L5，域适配逐个显式登记→L4，删除 L4 裸 `pricing` 模式（见 FR-003-3）。
@@ -670,9 +670,9 @@
 | T2 枚举单源 | P1 | M | ✅ `enum_values[].color` 为唯一色源；下线 `badge_colors` / `ui_badge.color_map`；新增 `src/utils/enumColor.js`；`EnumTag` 只渲染 | 改 YAML 一处，列表/详情/表单同步；新增硬编码 = 0 |
 | T3 view-config 单出口 | P1 | S | ✅ 保留 v2，下线 `meta_api` v1；v2 补齐 `display_name_field` / `business_key_field` | 仅 1 个 endpoint；契约测试覆盖 5 类视图 |
 | T4 只读/必填单源 | P1 | M | ✅ 后端 `FieldPolicyEngine` 唯一判定；前端删除本地回退；优先级 `readonly_always > immutable > computed > ui.editable(false) > 策略 > mutability` | 抽 10 个对象，表单/表格/API 三处一致 |
-| T5 值帮助注册表 | P2 | S | `target_bo` → selector 单表；`ValueHelpField` 只消费；未知 target_bo dev 报错 | 页面不再自选 3 个 selector |
+| T5 值帮助注册表 | P2 | S | ✅ `src/constants/valueHelpRegistry.js` 为 `target_bo` → selector 唯一真源；`MetaForm` 消费注册表、`ValueHelpField` 只消费；`dual_mode` 仅作显式请求守卫，未知 target_bo dev 抛错 | 页面不再自选 3 个 selector |
 | T6 page_type 单点 | P1 | S | ✅ 新增 `src/constants/pageTypes.js`（`PAGE_TYPE_COMPONENTS`），4 处共用；未知类型 warn | 新增 page_type 只改 1 处 |
-| T7 页面 schema 校验 | P2 | M | `ui_view_config` JSON Schema + CI 校验 366 YAML；字段引用须存在于实体 schema | 未知字段 / 非法 widget 被 CI 拦截 |
+| T7 页面 schema 校验 | P2 | M | ✅ `meta/tools/ui_view_config.schema.json`（Draft 2020-12）+ `validate_ui_view_config.py`（结构 / widget 词表 / 字段引用三层）；`test_ui_view_config_schema.py` 守卫 337 个 `ui_view_config` | 未知字段 / 非法 widget 被 CI 拦截 |
 | T8 前端分层守卫 | P0 | S | ✅ `test_frontend_layering_guard.py` 三条规则：views 禁直连 HTTP、components 禁反向 import views（冻结 7 文件）、utils 禁 import views/components；不采用「common 零业务依赖」口径 | 新增越界即红；4 条测试通过 |
 | T9 原语下沉 | P2 | L | 金额/币种/税率、批次序列号、组织/客商、单位换算、扫码；依赖 T1 的格式化分派 | A 档每项唯一实现，schema 页面直接复用 |
 | T10 页面收敛 | P2 | L | 报表页工厂 + 8 个薄页；6 个伪通用组件归位 `business` | 薄页 ≥6 个收敛；`common` 业务依赖 0 |
@@ -681,7 +681,7 @@
 
 - **M5.1 止损**（T0/T1/T8）✅ 2026-12-04 已落地：删除零引用 `meta/MetaForm.vue`、`fieldWidgets.js` 类型单源、components/utils 分层守卫。
 - **M5.2 元数据出口统一**（T2/T3/T4/T6）✅ 2026-12-04 已落地：枚举颜色单源、view-config 仅 v2、字段策略后端唯一判定、page_type 单点注册表。
-- **M5.3 治理与契约**（T5/T7）：值帮助注册表、页面 schema 校验。
+- **M5.3 治理与契约**（T5/T7）✅ 2026-12-04 已落地：值帮助注册表单源、`ui_view_config` 三层 CI 校验。
 - **M5.4 下沉与收敛**（T9/T10）：原语下沉、薄页与报表工厂。
 
 **落地记录（2026-12-04，M5.1）**
@@ -696,6 +696,11 @@
 - **T3 view-config 单出口**（`abcce2d2`）：下线 `meta/api/meta_api.py` 的 v1 `/view-config`，仅保留 `bo_api.py` v2 实现；v2 响应补齐 `display_name_field` / `business_key_field`，调用方与契约测试同步更新。
 - **T6 page_type 单点**（`618f3e7a`）：新增 `src/constants/pageTypes.js`，导出 `PAGE_TYPE_COMPONENTS`；`dynamicRoutes.js`、`useMenuPermissions`、`GenericTabContainer`、`routeTemplate` 4 处统一消费，新增类型只改该文件。
 - **T4 只读/必填单源**：`meta/services/field_policy_engine.py` 成为只读 / 可见 / 必填唯一判定源。修复原 `ui.editable is not None` 恒真导致的短路 bug（`UIAnnotation.editable` 默认 `True`，使 policies / mutability / `readonly_always` 全部失效）；新增 `_is_readonly_always()`，判定顺序固定为 `系统字段 > 策略 hidden/readonly > 覆盖放宽 > readonly_always > immutable(create 例外) > computed > ui.editable(false) > 策略 > mutability > 字段定义兜底`。`_is_field_editable_by_definition` / `_is_field_required_by_definition` 同步补 `computed` / `readonly_always` / `required` 判定。前端 `src/composables/useFieldPolicy.js` 删除全部本地推断（`semantics.readonly_always` / `ui.editable` / `metaConfig.fields`），只消费 `GET /api/v2/meta/<object>/field-policies`；`autoLoad` 并行加载 read + create 两套策略，新增行用 create 上下文，避免 `immutable` / `business_key` 在新建时被锁死。新增契约测试 `meta/tests/unit/test_field_policy_single_source.py`（抽 10 对象断言 readonly_always / computed / ui 隐藏 / required 与 API 一致，5 passed），前端 `useFieldPolicy.spec.js` 重写 17 passed；周边回归 4 文件 89 passed。
+
+**落地记录（2026-12-04，M5.3）**
+
+- **T5 值帮助注册表**（`5f2e0f2f`）：新增 `src/constants/valueHelpRegistry.js`（`VALUE_HELP_SELECTOR` + 私有 `SELECTOR_REGISTRY`，`resolveValueHelpSelector(targetBo, {requireRegistered})`）；`MetaForm.isDualMode` 改为消费注册表，不再依据 schema `dual_mode` 自选 selector；`ValueHelpField` 新增 `valueHelpSelector` computed，DEV 下对绕过注册表解析为 `bo_dual` 的调用打 warn。`dual_mode: true` 现仅作「显式请求特殊 selector」守卫：未登记 target_bo 在 DEV/测试环境抛 `[valueHelpRegistry] 未登记的 target_bo`。新增 `valueHelpRegistry.spec.js`（5 例）并扩写 `MetaForm.dual_mode.spec.js`（business_object→双选、无 dual_mode→ValueHelp、未知 bo+dual_mode→抛错）。
+- **T7 页面 schema 校验**（`41149572`）：新增 `meta/tools/ui_view_config.schema.json`（Draft 2020-12，widget 受控词表 24 值）；新增 `meta/tools/validate_ui_view_config.py` 三层校验——① JSON Schema 结构/类型 ② `fields[].ui.widget` 词表 ③ `ui_view_config` 字段引用（解析本对象 `fields` + `aspects.yaml` 切面注入字段 + 系统字段；`data_source` / `computed` / `value_help` 列跳过，`_` 前缀豁免；含 `variants` 递归），退出码 1 供 CI 门禁。新增守卫 `meta/tests/architecture/test_ui_view_config_schema.py`：真实语料 337 个 `ui_view_config` 零违规 + 负向用例（未知字段引用、非法 widget 必被拦截）+ 切面字段豁免 + `defaultSort: null` 合法，5 passed。审计顺带修正 `calc_result.yaml` 详情分组里残留的 `target`（该字段属 `allocation_result`，2026-10-07 拆表后已不在本对象），并明确 `defaultSort: null` 为「显式关闭默认排序」的合法写法。
 
 ---
 
