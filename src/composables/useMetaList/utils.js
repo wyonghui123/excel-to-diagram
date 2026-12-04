@@ -15,7 +15,64 @@
  *   - getStatusTagType (MetaList 模板)
  */
 
+import { ElMessage } from 'element-plus'
 import { dateFormatService } from '@/services/DateFormatService'
+import { t as i18nT } from '@/i18n'
+
+// [DBG 2026-09-04] 产线 console 噪音治理: window 探测 useDebugMode 注册的 __archPage.debug,
+//   仅 ?mode=debug 时输出. useMetaList 是高频调用 composable, 之前 refresh × 8 + stale × 7/会话
+//   刷屏. 产线静默, 排查者调 window.__consoleBuffer.getLogs() 即可取全量.
+export const _dbgLog = (...args) => { const d = (typeof window !== 'undefined' && window.__archPage && window.__archPage.debug); if (d && d.isDebug) d.debugLog(...args) }
+export const _dbgTrace = (...args) => { const d = (typeof window !== 'undefined' && window.__archPage && window.__archPage.debug); if (d && d.isDebug && typeof d.debugTrace === 'function') d.debugTrace(...args) }
+
+/**
+ * 统一的错误处理函数
+ * @param {string} context - 操作上下文描述
+ * @param {Error} error - 错误对象
+ * @param {Object} options - 选项 { showMessage: boolean, defaultMessage: string, t?: Function }
+ */
+export function handleError(context, error, options = {}) {
+  const { showMessage = true, defaultMessage, t = i18nT } = options
+
+  console.error(`[useMetaList] ${context}:`, error)
+
+  // [FIX 2026-06-08] 403 权限不足不弹错误 toast（避免无意义干扰），由页面显示权限提示
+  const errorCode = error?.response?.status || error?.status || error?.code
+  if (errorCode === 403) {
+    return error
+  }
+
+  if (showMessage) {
+    const message = error?.response?.data?.error ||
+                    error?.message ||
+                    error?.msg ||
+                    (defaultMessage || t('metaList.loadFailed', '{context}失败', { context }))
+    ElMessage.error(message)
+  }
+
+  return error
+}
+
+/**
+ * [B3 2026-11-17] 提取列表行内下发的 available_actions。
+ * 任一行带对象型字段即视为新后端；否则返回 null → 调用方回退 actions/evaluate。
+ * @param {Array} items - 列表行
+ * @returns {Object|null} { [String(id)]: available_actions }
+ */
+export function _extractInlineAvailability(items) {
+  if (!Array.isArray(items) || !items.length) return null
+  const map = {}
+  let hit = false
+  for (const row of items) {
+    if (!row || typeof row !== 'object') continue
+    const verdicts = row.available_actions
+    if (!verdicts || typeof verdicts !== 'object' || Array.isArray(verdicts)) continue
+    hit = true
+    if (row.id !== undefined && row.id !== null) map[String(row.id)] = verdicts
+  }
+  return hit ? map : null
+}
+
 
 /**
  * 格式化日期时间

@@ -146,34 +146,42 @@ describe('useMetaList 8 上层使用场景组件引用 (FR-008 v3)', () => {
   })
 
   describe('公共 API 完整性 (8 场景都用)', () => {
+    // T15 拆分后：index.js + 5 个函数组子模块源码拼接，保持原 token 断言意图
+    const SUBMODULE_FILES = [
+      'composables/useMetaList/index.js',
+      'composables/useMetaList/useListQuery.js',
+      'composables/useMetaList/useListSelection.js',
+      'composables/useMetaList/useListActions.js',
+      'composables/useMetaList/useListDisplay.js',
+      'composables/useMetaList/useListPreferences.js',
+    ]
+    const combinedSource = SUBMODULE_FILES.map(f => readFile(f)).join('\n')
+
     it('useMetaList.js 导出 useMetaList 主入口', () => {
-      const src = readFile('composables/useMetaList.js')
+      const src = readFile('composables/useMetaList/index.js')
       expect(src).toMatch(/export function useMetaList/)
     })
 
     it('formatDate 工具函数导出 (供 AuditLog / SystemAdmin / InlineEditCell 使用)', () => {
-      const src = readFile('composables/useMetaList.js')
+      const src = readFile('composables/useMetaList/utils.js')
       expect(src).toMatch(/export function formatDate/)
     })
 
     it('公共 API 包含 init/loadList/refresh/handleAction/handleBatchAction', () => {
-      const src = readFile('composables/useMetaList.js')
       for (const fn of ['init', 'loadList', 'refresh', 'handleAction', 'handleBatchAction']) {
-        expect(src).toMatch(new RegExp(`\\b${fn}\\b`))
+        expect(combinedSource).toMatch(new RegExp(`\\b${fn}\\b`))
       }
     })
 
     it('公共 API 包含 Selection API (selectAllCurrentPage/selectAllPages/clearAllSelection)', () => {
-      const src = readFile('composables/useMetaList.js')
       for (const fn of ['selectAllCurrentPage', 'selectAllPages', 'clearAllSelection']) {
-        expect(src).toMatch(new RegExp(`\\b${fn}\\b`))
+        expect(combinedSource).toMatch(new RegExp(`\\b${fn}\\b`))
       }
     })
 
     it('公共 API 包含 FR-008 selectionLimitHit + MAX_SELECTION_LIMIT (Step 0.3)', () => {
-      const src = readFile('composables/useMetaList.js')
-      expect(src).toMatch(/MAX_SELECTION_LIMIT/)
-      expect(src).toMatch(/selectionLimitHit/)
+      expect(combinedSource).toMatch(/MAX_SELECTION_LIMIT/)
+      expect(combinedSource).toMatch(/selectionLimitHit/)
     })
   })
 })

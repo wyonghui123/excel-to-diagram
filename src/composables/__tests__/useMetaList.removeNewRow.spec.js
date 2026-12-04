@@ -16,8 +16,12 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 
-const useMetaListPath = resolve(__dirname, '../useMetaList.js')
+// T15 拆分后：removeNewRow 实现位于 useListPreferences.js，return 暴露仍在 index.js
+const useMetaListPath = resolve(__dirname, '../useMetaList/index.js')
 const useMetaListSource = readFileSync(useMetaListPath, 'utf-8')
+
+const preferencesPath = resolve(__dirname, '../useMetaList/useListPreferences.js')
+const preferencesSource = readFileSync(preferencesPath, 'utf-8')
 
 const metaListPagePath = resolve(__dirname, '../../components/common/MetaListPage/MetaListPage.vue')
 const metaListPageSource = readFileSync(metaListPagePath, 'utf-8')
@@ -30,7 +34,7 @@ const filterRowActionsSource = readFileSync(filterRowActionsPath, 'utf-8')
 describe('useMetaList.removeNewRow (2026-06-13 BUG 修复)', () => {
   describe('API 暴露', () => {
     it('useMetaList.js 必须定义 removeNewRow 函数', () => {
-      expect(useMetaListSource).toMatch(/function\s+removeNewRow\s*\(/)
+      expect(preferencesSource).toMatch(/function\s+removeNewRow\s*\(/)
     })
 
     it('useMetaList.js 的 return 中必须暴露 removeNewRow', () => {
@@ -41,7 +45,7 @@ describe('useMetaList.removeNewRow (2026-06-13 BUG 修复)', () => {
 
   describe('removeNewRow 内部实现契约', () => {
     // 提取 removeNewRow 函数体 - 用更宽容的 regex (匹配到下一个空行 \n\n 或 同样缩进的 \n  }  )
-    const fnBodyMatch = useMetaListSource.match(/function\s+removeNewRow\s*\(rowId\)\s*\{[\s\S]*?return true\s*\n\s\s\}/)
+    const fnBodyMatch = preferencesSource.match(/function\s+removeNewRow\s*\(rowId\)\s*\{[\s\S]*?return true\s*\n\s\s\}/)
     const fnBody = fnBodyMatch ? fnBodyMatch[0] : ''
 
     it('应能找到 removeNewRow 函数体', () => {

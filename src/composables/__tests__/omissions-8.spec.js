@@ -25,9 +25,21 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync, existsSync } from 'fs'
 import { resolve } from 'path'
 
-// 读取 useMetaList.js 源码
-const useMetaListPath = resolve(__dirname, '../useMetaList.js')
+// 读取 useMetaList 拆分后源码（T15）
+const useMetaListPath = resolve(__dirname, '../useMetaList/index.js')
 const useMetaListSource = readFileSync(useMetaListPath, 'utf-8')
+
+const preferencesPath = resolve(__dirname, '../useMetaList/useListPreferences.js')
+const preferencesSource = readFileSync(preferencesPath, 'utf-8')
+
+const combinedSource = [
+  'index.js', 'useListQuery.js', 'useListSelection.js',
+  'useListActions.js', 'useListDisplay.js', 'useListPreferences.js',
+].map(f => readFileSync(resolve(__dirname, '../useMetaList', f), 'utf-8')).join('\n')
+
+// T15：useListActionStore 随 emitActionEvent 下沉到 useListActions.js
+const actionsPath = resolve(__dirname, '../useMetaList/useListActions.js')
+const actionsSource = readFileSync(actionsPath, 'utf-8')
 
 // 读取 useMessage.js 源码
 const useMessagePath = resolve(__dirname, '../useMessage.js')
@@ -67,8 +79,8 @@ describe('8 大遗漏补强契约守卫（PR 11+）', () => {
     })
 
     it('O2.2: useMetaList 引用 useListActionStore（spec v1.5.0 §21.2）', () => {
-      // useMetaList.js L23
-      expect(useMetaListSource).toContain(`import { useListActionStore } from '@/stores/listActionStore'`)
+      // T15：emitActionEvent 位于 useListActions.js
+      expect(actionsSource).toContain(`import { useListActionStore } from '@/stores/listActionStore'`)
     })
   })
 
@@ -88,7 +100,7 @@ describe('8 大遗漏补强契约守卫（PR 11+）', () => {
     it('O3.3: useMetaList 仍使用 ElMessage（PR 4 注入了 showMessage 但保留 ElMessage 默认值）', () => {
       // spec v1.5.0 §23 战略发现：useMessage 与 ElMessage 双轨
       // PR 4 把 ElMessage 注入为 showMessage（注入式依赖）
-      expect(useMetaListSource).toContain(`showMessage: ElMessage`)
+      expect(preferencesSource).toContain(`showMessage: ElMessage`)
     })
 
     it('O3.4: useMetaList 的 showMessage 注入式可替换为 useMessage', () => {
@@ -128,7 +140,7 @@ describe('8 大遗漏补强契约守卫（PR 11+）', () => {
 
     it('O6.2: useMetaList 已支持 showMessage 注入（PR 4 完成）', () => {
       // PR 4 注入式 showMessage 接受 useMessage() 或 ElMessage
-      expect(useMetaListSource).toMatch(/showMessage/)
+      expect(preferencesSource).toMatch(/showMessage/)
     })
   })
 
@@ -158,14 +170,14 @@ describe('8 大遗漏补强契约守卫（PR 11+）', () => {
     it('O8.1: 0 个 i18n 化（spec v1.5.0 §21.5.1 架构澄清）', () => {
       // useMetaList.js 中无 i18n 调用
       // 简化验证
-      expect(useMetaListSource).not.toContain('$t(')
-      expect(useMetaListSource).not.toContain('useI18n')
+      expect(combinedSource).not.toContain('$t(')
+      expect(combinedSource).not.toContain('useI18n')
     })
 
     it('O8.2: 0 个主题（CSS variables）硬编码（spec v1.5.0 §21.5.2）', () => {
       // 主题通常在 styles/ 中，不在 useMetaList.js
       // 简化验证
-      expect(useMetaListSource).not.toContain('var(--el-color-primary)')
+      expect(combinedSource).not.toContain('var(--el-color-primary)')
     })
 
     it('O8.3: 主题变量通过 Element Plus 全局定义（业务无感知）', () => {
@@ -190,7 +202,7 @@ describe('8 大遗漏补强契约守卫（PR 11+）', () => {
       // 未来 useMessage 迁移只需：
       //   showMessage: useMessage()  // 而不是 ElMessage
       // 这就是 PR 4 的战略价值
-      const saveDraftValuesBlock = useMetaListSource.match(/async function saveDraftValues[\s\S]*?\n\s\s\}/)
+      const saveDraftValuesBlock = preferencesSource.match(/async function saveDraftValues[\s\S]*?\n  \}/)
       expect(saveDraftValuesBlock[0]).toContain('showMessage: ElMessage')
     })
   })

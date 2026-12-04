@@ -25,8 +25,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 
-const useMetaListPath = resolve(__dirname, '../useMetaList.js')
+// T15 拆分后：主文件变为薄门面，源码断言分别指向 index.js / utils.js / useListPreferences.js
+const useMetaListPath = resolve(__dirname, '../useMetaList/index.js')
 const useMetaListSource = readFileSync(useMetaListPath, 'utf-8')
+
+const utilsPath = resolve(__dirname, '../useMetaList/utils.js')
+const utilsSource = readFileSync(utilsPath, 'utf-8')
+
+const preferencesPath = resolve(__dirname, '../useMetaList/useListPreferences.js')
+const preferencesSource = readFileSync(preferencesPath, 'utf-8')
 
 const keyTemplateServicePath = resolve(__dirname, '../../services/keyTemplateService.js')
 const keyTemplateServiceSource = readFileSync(keyTemplateServicePath, 'utf-8')
@@ -49,21 +56,21 @@ describe('useMetaList 集成测试（PR 6）', () => {
     it('_suggestKeyTemplateCode 内部调用 _suggestKeyTemplateCodeSvc', () => {
       // useMetaList L1931 后 _suggestKeyTemplateCode 应该是简化版
       // 关键：包含 _suggestKeyTemplateCodeSvc 调用
-      const block = useMetaListSource.match(/async function _suggestKeyTemplateCode[\s\S]*?\n\s\s\}/)
+      const block = preferencesSource.match(/async function _suggestKeyTemplateCode[\s\S]*?\n  \}/)
       expect(block).not.toBeNull()
       expect(block[0]).toContain('_suggestKeyTemplateCodeSvc(')
       expect(block[0]).toContain('shouldUpdateDraft')
     })
 
     it('saveDraftValues 内部调用 _saveAllDraftsSvc', () => {
-      const block = useMetaListSource.match(/async function saveDraftValues[\s\S]*?\n\s\s\}/)
+      const block = preferencesSource.match(/async function saveDraftValues[\s\S]*?\n  \}/)
       expect(block).not.toBeNull()
       expect(block[0]).toContain('_saveAllDraftsSvc(')
       expect(block[0]).toContain('callPost')
     })
 
     it('getDraftCreates 内部调用 _getDraftCreatesSvc', () => {
-      const block = useMetaListSource.match(/function getDraftCreates\(\)[\s\S]*?\n\s\s\}/)
+      const block = preferencesSource.match(/function getDraftCreates\(\)[\s\S]*?\n  \}/)
       expect(block).not.toBeNull()
       expect(block[0]).toContain('_getDraftCreatesSvc(')
     })
@@ -121,32 +128,31 @@ describe('useMetaList 集成测试（PR 6）', () => {
 
   describe('集成：响应式正确性（service 纯函数，调用方负责）', () => {
     it('_suggestKeyTemplateCode 中响应式更新由 useMetaList 负责（service 纯函数）', () => {
-      const block = useMetaListSource.match(/async function _suggestKeyTemplateCode[\s\S]*?\n\s\s\}/)
+      const block = preferencesSource.match(/async function _suggestKeyTemplateCode[\s\S]*?\n  \}/)
       expect(block[0]).toContain('draftValues.value = new Map(draftValues.value)')
     })
 
     it('saveDraftValues 中清空 draftValues 由 useMetaList 负责（service 纯函数）', () => {
-      const block = useMetaListSource.match(/async function saveDraftValues[\s\S]*?\n\s\s\}/)
-      // useMetaList 内部清空 + refresh（service 不负责）
+      const block = preferencesSource.match(/async function saveDraftValues[\s\S]*?\n  \}/)
+      // useMetaList 内部清空 + refresh（service 不负责；T15 后跨组调用为 ctx.query.refresh）
       expect(block[0]).toContain('draftValues.value.clear()')
-      expect(block[0]).toContain('await refresh()')
+      expect(block[0]).toMatch(/await (?:ctx\.query\.)?refresh\(\)/)
     })
   })
 
   describe('集成：字节级一致性（PR 4 关键不变式）', () => {
-    it('useMetaList.js 总行数在合理范围内（Phase 2 提取后约 2000 行 + 2026-06-13 removeNewRow 增量）', () => {
+    it('useMetaList/index.js 总行数在合理范围内（T15 拆分后薄编排层，约 250-900 行）', () => {
       const lines = useMetaListSource.split('\n').length
-      // Phase 2 提取 metaTransformService 后行数减少
-      // 2026-06-13: 新增 removeNewRow 修复未保存新行删除 BUG, +30 行
-      // 2026-11-13 (T13-9): 元数据换源 ui-meta + 权限/条件/动作求值 fail-closed, +约 200 行
-      expect(lines).toBeGreaterThan(1850)
-      expect(lines).toBeLessThan(2600)
+      // T15（2026-12-04）：2456 行主文件拆为 index.js + 5 个 useListXxx.js 函数组，
+      // index.js 只保留状态创建 + ctx 装配 + 生命周期 + return 块
+      expect(lines).toBeGreaterThan(250)
+      expect(lines).toBeLessThan(900)
     })
 
     it('3 个下沉点函数总行数 < 50 行（原 135 行 → 简化后约 33 行）', () => {
-      const suggestBlock = useMetaListSource.match(/async function _suggestKeyTemplateCode[\s\S]*?\n\s\s\}/)
-      const saveBlock = useMetaListSource.match(/async function saveDraftValues[\s\S]*?\n\s\s\}/)
-      const getCreatesBlock = useMetaListSource.match(/function getDraftCreates\(\)[\s\S]*?\n\s\s\}/)
+      const suggestBlock = preferencesSource.match(/async function _suggestKeyTemplateCode[\s\S]*?\n  \}/)
+      const saveBlock = preferencesSource.match(/async function saveDraftValues[\s\S]*?\n  \}/)
+      const getCreatesBlock = preferencesSource.match(/function getDraftCreates\(\)[\s\S]*?\n  \}/)
       const totalLines = [suggestBlock, saveBlock, getCreatesBlock]
         .filter(b => b)
         .reduce((sum, b) => sum + b[0].split('\n').length, 0)
@@ -164,15 +170,15 @@ describe('useMetaList 集成测试（PR 6）', () => {
     })
 
     it('useMetaList 仍 export formatDate', () => {
-      expect(useMetaListSource).toContain('export function formatDate')
+      expect(utilsSource).toContain('export function formatDate')
     })
 
     it('useMetaList 仍 export truncateText', () => {
-      expect(useMetaListSource).toContain('export function truncateText')
+      expect(utilsSource).toContain('export function truncateText')
     })
 
     it('useMetaList 仍 export getStatusTagType', () => {
-      expect(useMetaListSource).toContain('export function getStatusTagType')
+      expect(utilsSource).toContain('export function getStatusTagType')
     })
   })
 })

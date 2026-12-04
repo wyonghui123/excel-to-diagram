@@ -20,8 +20,8 @@ import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 
-// 读取 useMetaList.js 源码
-const useMetaListPath = resolve(__dirname, '../useMetaList.js')
+// 读取 useMetaList/index.js 源码（T15 拆分后 selectionConfig 等 computed 仍在编排入口）
+const useMetaListPath = resolve(__dirname, '../useMetaList/index.js')
 const useMetaListSource = readFileSync(useMetaListPath, 'utf-8')
 
 // 读取 MetaListPage.vue 源码

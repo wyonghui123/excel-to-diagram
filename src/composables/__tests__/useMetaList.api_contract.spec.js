@@ -24,9 +24,14 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 
-// 读取 useMetaList.js 源码
-const useMetaListPath = resolve(__dirname, '../useMetaList.js')
+// 读取 useMetaList 拆分后的源码（T15：useMetaList.js → useMetaList/index.js + utils.js）
+const useMetaListPath = resolve(__dirname, '../useMetaList/index.js')
 const useMetaListSource = readFileSync(useMetaListPath, 'utf-8')
+const utilsPath = resolve(__dirname, '../useMetaList/utils.js')
+const utilsSource = readFileSync(utilsPath, 'utf-8')
+// T15：saveDraftValues/getDraftCreates/_suggestKeyTemplateCode 已下沉到 preferences 子模块
+const preferencesPath = resolve(__dirname, '../useMetaList/useListPreferences.js')
+const preferencesSource = readFileSync(preferencesPath, 'utf-8')
 
 // 期望的 85 个公开顶层 API（按 useMetaList.js L2215-2348 顺序，排除嵌套对象属性）
 const EXPECTED_PUBLIC_API = [
@@ -136,7 +141,9 @@ describe('useMetaList 接口契约（PR 5）', () => {
   describe('export 函数存在性', () => {
     it.each(EXPECTED_EXPORT_FUNCTIONS)('export function %s 存在', (fnName) => {
       const re = new RegExp(`export (?:default )?function ${fnName}\\b`)
-      expect(useMetaListSource).toMatch(re)
+      // useMetaList 仍在 index.js；formatDate/truncateText/getStatusTagType 由 utils.js 提供
+      const source = fnName === 'useMetaList' ? useMetaListSource : utilsSource
+      expect(source).toMatch(re)
     })
   })
 
