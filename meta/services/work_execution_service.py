@@ -171,6 +171,130 @@ def _serial_ref(ref: Any) -> Any:
     return (ref.get('serial_no') or ref.get('id')) if isinstance(ref, dict) else ref
 
 
+# ----------------------------------------------------------------------
+# 扫码证据校验器注册表（C5）
+#
+# 主流程只按固定顺序遍历调用，不再按 task_kind 分支；
+# 新增扫码对象类型 = 注册一个校验器，不改确认主流程。
+# `ctx` 为归一化后的任务事实（库位/物料/批次/容器/库存状态）。
+# ----------------------------------------------------------------------
+def _validate_location(svc: 'WorkExecutionService', ctx: Dict[str, Any]) -> None:
+    expected = svc._scalar('locations', 'code', ctx['location_id'])
+    if _blank(expected) or _norm(expected) != ctx['location_code']:
+        raise InventoryError(
+            'TASK_SCAN_LOCATION_MISMATCH', '库位不符',
+            {'task_id': ctx['task_id'], 'expected': expected,
+             'scanned': ctx['evidence'].get('location_code')})
+
+
+def _validate_item(svc: 'WorkExecutionService', ctx: Dict[str, Any]) -> None:
+    item_id = ctx['item_id']
+    expected_barcode = svc._scalar('items', 'barcode', item_id)
+    expected_item_code = svc._scalar('items', 'code', item_id)
+    if ctx['item_code'] not in {_norm(expected_barcode),
+                                _norm(expected_item_code)}:
+        raise InventoryError(
+            'TASK_SCAN_ITEM_MISMATCH', '物料不符',
+            {'task_id': ctx['task_id'],
+             'expected': expected_item_code or expected_barcode,
+             'scanned': ctx['evidence'].get('item_code')})
+
+
+def _validate_batch(svc: 'WorkExecutionService', ctx: Dict[str, Any]) -> None:
+    batch_id = ctx['batch_id']
+    if _blank(batch_id):
+        return
+    expected = svc._scalar('batches', 'batch_no', batch_id)
+    if not ctx['batch_no']:
+        raise InventoryError(
+            'TASK_SCAN_EVIDENCE_INCOMPLETE', '该任务要求扫码批次',
+            {'task_id': ctx['task_id'], 'expected': expected})
+    if _norm(expected) != ctx['batch_no']:
+        raise InventoryError(
+            'TASK_SCAN_BATCH_MISMATCH', '批次不符',
+            {'task_id': ctx['task_id'], 'expected': expected,
+             'scanned': ctx['evidence'].get('batch_no')})
+
+
+def _validate_serial(svc: 'WorkExecutionService', ctx: Dict[str, Any]) -> None:
+    """物料启用序列追踪且提供证据时：属于该物料 / 不重复 / 数量一致。"""
+    item_id = ctx['item_id']
+    if not svc._scalar('items', 'serial_tracked', item_id):
+        return
+    refs = svc._scan_serials(ctx['evidence'])
+    if not refs:
+        return
+    org_id = svc._resolve_org(ctx['org_location_id'])
+    serials: List[str] = []
+    seen = set()
+    for ref in refs:
+        serial_key = _norm(_serial_ref(ref))
+        if serial_key in seen:
+            raise InventoryError(
+                'TASK_SERIAL_DUPLICATE', '序列号重复扫描',
+                {'task_id': ctx['task_id'], 'serial_no': serial_key})
+        seen.add(serial_key)
+        row = svc._find_serial_row(item_id, org_id, serial_key)
+        if row is None:
+            raise InventoryError(
+                'TASK_SERIAL_NOT_FOUND', '序列号不存在或不属于该物料/组织',
+                {'task_id': ctx['task_id'],
+                 'serial_no': str(_serial_ref(ref))})
+        serials.append(str(row.get('serial_no') or serial_key))
+    qty = svc._scan_qty(ctx['payload'])
+    if qty is not None and len(serials) != qty:
+        raise InventoryError(
+            'TASK_SERIAL_MISMATCH', '序列号数量与确认数量不一致',
+            {'task_id': ctx['task_id'], 'qty': qty, 'serials': len(serials)})
+    ctx['serials'] = serials
+
+
+def _validate_hu(svc: 'WorkExecutionService', ctx: Dict[str, Any]) -> None:
+    hu_id = ctx['hu_id']
+    if _blank(hu_id):
+        return
+    expected = svc._scalar('handling_units', 'hu_no', hu_id)
+    if not ctx['hu_no']:
+        raise InventoryError(
+            'TASK_SCAN_EVIDENCE_INCOMPLETE', '该任务要求扫码容器',
+            {'task_id': ctx['task_id'], 'expected': expected})
+    if _norm(expected) != ctx['hu_no']:
+        raise InventoryError(
+            'TASK_SCAN_HU_MISMATCH', '容器码不符',
+            {'task_id': ctx['task_id'], 'expected': expected,
+             'scanned': ctx['evidence'].get('hu_no')})
+
+
+def _validate_expiry(svc: 'WorkExecutionService', ctx: Dict[str, Any]) -> None:
+    if not ctx['check_expiry'] or _blank(ctx['batch_id']):
+        return
+    expiry = svc._scalar('batches', 'expiry_date', ctx['batch_id'])
+    if _blank(expiry):
+        return
+    today = datetime.now().strftime('%Y-%m-%d')
+    if str(expiry)[:10] < today:
+        raise InventoryError(
+            'TASK_BATCH_EXPIRED', '批次已过期',
+            {'task_id': ctx['task_id'],
+             'batch_no': svc._scalar('batches', 'batch_no', ctx['batch_id']),
+             'expiry_date': str(expiry)[:10], 'today': today})
+
+
+#: 固定校验顺序（AC-M01~M05 依赖）：库位 → 物料 → 批次 → 序列号 → 容器 → 效期
+SCAN_VALIDATORS = {
+    'location': _validate_location,
+    'item': _validate_item,
+    'batch': _validate_batch,
+    'serial': _validate_serial,
+    'hu': _validate_hu,
+    'expiry': _validate_expiry,
+}
+
+#: 盘点无 warehouse_tasks：只校验库位/物料/批次（允许盘冻结/过期货）
+COUNT_SCAN_ORDER = ('location', 'item', 'batch')
+SCAN_ORDER = ('location', 'item', 'batch', 'serial', 'hu', 'expiry')
+
+
 class WorkExecutionService:
     """任务确认与冲销的领域服务。"""
 
@@ -2636,118 +2760,65 @@ class WorkExecutionService:
             wt = self._load_warehouse_task(task_id)
         if wt is None:
             count_line = self._count_line_facts(task)
-            if count_line is not None:
-                # 盘点无 warehouse_tasks：证据按盘点行事实校验（允许盘冻结/过期货）
-                return self._assert_count_scan_evidence(
-                    task_id, evidence, count_line)
-            raise InventoryError('TASK_WT_REQUIRED', '该作业类型必须存在 warehouse_task',
-                                 {'task_id': task_id,
-                                  'task_kind': task.get('task_kind')})
-        location_code = _norm(evidence.get('location_code'))
-        item_code = _norm(evidence.get('item_code'))
-        batch_no = _norm(evidence.get('batch_no'))
-        hu_no = _norm(evidence.get('hu_no'))
-        if not location_code or not item_code:
+            if count_line is None:
+                raise InventoryError(
+                    'TASK_WT_REQUIRED', '该作业类型必须存在 warehouse_task',
+                    {'task_id': task_id, 'task_kind': task.get('task_kind')})
+            # 盘点无 warehouse_tasks：只校验库位/物料/批次，允许盘冻结/过期货
+            location_id = count_line.get('location_id')
+            ctx = {
+                'task_id': task_id, 'evidence': evidence, 'payload': payload,
+                'location_id': location_id, 'item_id': count_line.get('item_id'),
+                'batch_id': count_line.get('batch_id'), 'hu_id': None,
+                'org_location_id': None, 'check_expiry': False,
+                'check_stock': False, 'stock_status': None, 'serials': [],
+                'location_code': _norm(evidence.get('location_code')),
+                'item_code': _norm(evidence.get('item_code')),
+                'batch_no': _norm(evidence.get('batch_no')),
+                'hu_no': _norm(evidence.get('hu_no')),
+            }
+            order = COUNT_SCAN_ORDER
+        else:
+            # 主库位 = 源库位优先（取货防错），上架等无源库位时取目标库位
+            main_location_id = (
+                wt.get('from_location_id')
+                if not _blank(wt.get('from_location_id'))
+                else wt.get('to_location_id'))
+            ctx = {
+                'task_id': task_id, 'evidence': evidence, 'payload': payload,
+                'location_id': main_location_id, 'item_id': wt.get('item_id'),
+                'batch_id': wt.get('batch_id'), 'hu_id': wt.get('hu_id'),
+                'org_location_id': wt.get('from_location_id'),
+                'check_expiry': True, 'check_stock': True,
+                'stock_status': wt.get('stock_status'), 'serials': [],
+                'location_code': _norm(evidence.get('location_code')),
+                'item_code': _norm(evidence.get('item_code')),
+                'batch_no': _norm(evidence.get('batch_no')),
+                'hu_no': _norm(evidence.get('hu_no')),
+            }
+            order = SCAN_ORDER
+
+        if not ctx['location_code'] or not ctx['item_code']:
             raise InventoryError(
                 'TASK_SCAN_EVIDENCE_INCOMPLETE', '扫码证据缺少库位码或物料码',
-                {'task_id': task_id, 'has_location': bool(location_code),
-                 'has_item': bool(item_code)})
+                {'task_id': task_id, 'has_location': bool(ctx['location_code']),
+                 'has_item': bool(ctx['item_code'])})
 
-        # 1 库位：主库位 = 源库位优先（取货防错），上架等无源库位时取目标库位
-        main_location_id = (wt.get('from_location_id')
-                            if not _blank(wt.get('from_location_id'))
-                            else wt.get('to_location_id'))
-        expected_location = self._scalar('locations', 'code', main_location_id)
-        if _blank(expected_location) or _norm(expected_location) != location_code:
-            raise InventoryError(
-                'TASK_SCAN_LOCATION_MISMATCH', '库位不符',
-                {'task_id': task_id, 'expected': expected_location,
-                 'scanned': evidence.get('location_code')})
+        for key in order:
+            SCAN_VALIDATORS[key](self, ctx)
 
-        # 2 物料：条码优先，其次物料编码
-        item_id = wt.get('item_id')
-        expected_barcode = self._scalar('items', 'barcode', item_id)
-        expected_item_code = self._scalar('items', 'code', item_id)
-        if item_code not in {_norm(expected_barcode), _norm(expected_item_code)}:
-            raise InventoryError(
-                'TASK_SCAN_ITEM_MISMATCH', '物料不符',
-                {'task_id': task_id,
-                 'expected': expected_item_code or expected_barcode,
-                 'scanned': evidence.get('item_code')})
-
-        # 3 批次（任务有批次才校验）
-        batch_id = wt.get('batch_id')
-        expected_batch = self._scalar('batches', 'batch_no', batch_id)
-        if not _blank(batch_id):
-            if not batch_no:
-                raise InventoryError(
-                    'TASK_SCAN_EVIDENCE_INCOMPLETE', '该任务要求扫码批次',
-                    {'task_id': task_id, 'expected': expected_batch})
-            if _norm(expected_batch) != batch_no:
-                raise InventoryError(
-                    'TASK_SCAN_BATCH_MISMATCH', '批次不符',
-                    {'task_id': task_id, 'expected': expected_batch,
-                     'scanned': evidence.get('batch_no')})
-
-        # 3.5 序列号（物料启用序列追踪且提供证据：属于该物料 / 不重复 / 数量一致）
-        serials: List[str] = []
-        if self._scalar('items', 'serial_tracked', item_id):
-            refs = self._scan_serials(evidence)
-            if refs:
-                org_id = self._resolve_org(wt.get('from_location_id'))
-                seen = set()
-                for ref in refs:
-                    serial_key = _norm(_serial_ref(ref))
-                    if serial_key in seen:
-                        raise InventoryError(
-                            'TASK_SERIAL_DUPLICATE', '序列号重复扫描',
-                            {'task_id': task_id, 'serial_no': serial_key})
-                    seen.add(serial_key)
-                    row = self._find_serial_row(item_id, org_id, serial_key)
-                    if row is None:
-                        raise InventoryError(
-                            'TASK_SERIAL_NOT_FOUND', '序列号不存在或不属于该物料/组织',
-                            {'task_id': task_id, 'serial_no': str(_serial_ref(ref))})
-                    serials.append(str(row.get('serial_no') or serial_key))
-                qty = self._scan_qty(payload)
-                if qty is not None and len(serials) != qty:
-                    raise InventoryError(
-                        'TASK_SERIAL_MISMATCH', '序列号数量与确认数量不一致',
-                        {'task_id': task_id, 'qty': qty, 'serials': len(serials)})
-
-        # 4 容器（任务有 HU 才校验）
-        hu_id = wt.get('hu_id')
-        expected_hu = self._scalar('handling_units', 'hu_no', hu_id)
-        if not _blank(hu_id):
-            if not hu_no:
-                raise InventoryError(
-                    'TASK_SCAN_EVIDENCE_INCOMPLETE', '该任务要求扫码容器',
-                    {'task_id': task_id, 'expected': expected_hu})
-            if _norm(expected_hu) != hu_no:
-                raise InventoryError(
-                    'TASK_SCAN_HU_MISMATCH', '容器码不符',
-                    {'task_id': task_id, 'expected': expected_hu,
-                     'scanned': evidence.get('hu_no')})
-
-        # 5 效期（批次过期硬阻断）
-        expiry = self._scalar('batches', 'expiry_date', batch_id)
-        if not _blank(expiry):
-            today = datetime.now().strftime('%Y-%m-%d')
-            if str(expiry)[:10] < today:
-                raise InventoryError(
-                    'TASK_BATCH_EXPIRED', '批次已过期',
-                    {'task_id': task_id, 'batch_no': expected_batch,
-                     'expiry_date': str(expiry)[:10], 'today': today})
-
-        # 6 库存状态（冻结/质检等硬阻断）
-        stock_status = wt.get('stock_status')
-        if not _blank(stock_status) and str(stock_status) != 'unrestricted':
+        # 库存状态（冻结/质检等硬阻断；盘点豁免）
+        if (ctx['check_stock'] and not _blank(ctx['stock_status'])
+                and str(ctx['stock_status']) != 'unrestricted'):
             raise InventoryError(
                 'TASK_STOCK_FROZEN', '库存状态不可用于作业',
-                {'task_id': task_id, 'stock_status': stock_status})
+                {'task_id': task_id, 'stock_status': ctx['stock_status']})
 
-        result = {'location_code': location_code, 'item_code': item_code,
-                  'batch_no': batch_no or None, 'hu_no': hu_no or None}
+        serials = ctx['serials']
+        result = {'location_code': ctx['location_code'],
+                  'item_code': ctx['item_code'],
+                  'batch_no': ctx['batch_no'] or None,
+                  'hu_no': ctx['hu_no'] or None}
         if len(serials) == 1:
             result['serial_no'] = serials[0]
         elif serials:
@@ -2768,53 +2839,6 @@ class WorkExecutionService:
         except Exception:  # noqa: BLE001 - 缺表/缺列按无盘点事实
             return None
         return rows[0] if rows else None
-
-    def _assert_count_scan_evidence(
-            self, task_id: Any, evidence: Dict[str, Any],
-            count_line: Dict[str, Any]) -> Dict[str, Any]:
-        """盘点扫码证据：只校验库位/物料/批次（冻结/效期不阻断盘点）。"""
-        location_code = _norm(evidence.get('location_code'))
-        item_code = _norm(evidence.get('item_code'))
-        batch_no = _norm(evidence.get('batch_no'))
-        if not location_code or not item_code:
-            raise InventoryError(
-                'TASK_SCAN_EVIDENCE_INCOMPLETE', '扫码证据缺少库位码或物料码',
-                {'task_id': task_id, 'has_location': bool(location_code),
-                 'has_item': bool(item_code)})
-
-        expected_location = self._scalar(
-            'locations', 'code', count_line.get('location_id'))
-        if _blank(expected_location) or _norm(expected_location) != location_code:
-            raise InventoryError(
-                'TASK_SCAN_LOCATION_MISMATCH', '库位不符',
-                {'task_id': task_id, 'expected': expected_location,
-                 'scanned': evidence.get('location_code')})
-
-        item_id = count_line.get('item_id')
-        expected_barcode = self._scalar('items', 'barcode', item_id)
-        expected_item_code = self._scalar('items', 'code', item_id)
-        if item_code not in {_norm(expected_barcode), _norm(expected_item_code)}:
-            raise InventoryError(
-                'TASK_SCAN_ITEM_MISMATCH', '物料不符',
-                {'task_id': task_id,
-                 'expected': expected_item_code or expected_barcode,
-                 'scanned': evidence.get('item_code')})
-
-        batch_id = count_line.get('batch_id')
-        expected_batch = self._scalar('batches', 'batch_no', batch_id)
-        if not _blank(batch_id):
-            if not batch_no:
-                raise InventoryError(
-                    'TASK_SCAN_EVIDENCE_INCOMPLETE', '该盘点行要求扫码批次',
-                    {'task_id': task_id, 'expected': expected_batch})
-            if _norm(expected_batch) != batch_no:
-                raise InventoryError(
-                    'TASK_SCAN_BATCH_MISMATCH', '批次不符',
-                    {'task_id': task_id, 'expected': expected_batch,
-                     'scanned': evidence.get('batch_no')})
-
-        return {'location_code': location_code, 'item_code': item_code,
-                'batch_no': batch_no or None, 'hu_no': None}
 
     @staticmethod
     def _scan_serials(evidence: Dict[str, Any]) -> List[Any]:
