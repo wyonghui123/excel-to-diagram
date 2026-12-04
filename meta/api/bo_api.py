@@ -3738,6 +3738,14 @@ def get_view_config(object_type, view_name='default'):
         
         data = _dataclass_to_dict(config)
 
+        # [T3 2026-12-04] v1 出口下线后，显示名称字段/业务标识字段在此补齐（原 meta_api v1 行为），
+        # 保证前端 MetaListPage 删除确认等处的取值口径不变。
+        meta_obj = registry.get(object_type)
+        display_name_field = meta_obj.get_display_name_field() if meta_obj else None
+        business_key_field = meta_obj.get_business_key_field() if meta_obj else None
+        data['display_name_field'] = display_name_field.id if display_name_field else None
+        data['business_key_field'] = business_key_field.id if business_key_field else None
+
         bo = _get_bo()
         ui_config = bo.get_ui_config(object_type)
         if ui_config.get('fields'):

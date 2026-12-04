@@ -238,37 +238,8 @@ def get_object(object_type: str):
     })
 
 
-@meta_bp.route('/<object_type>/view-config', methods=['GET'])
-def get_view_config(object_type: str):
-    """获取对象类型的默认视图配置"""
-    _ensure_fresh_meta()
-    view_name = request.args.get('view_name')
-
-    config = view_config_service.get_or_build_view_config(object_type, view_name)
-
-    if not config:
-        return jsonify({
-            'success': False,
-            'error': f'View config not found for: {object_type}',
-        }), 404
-
-    # 获取显示名称字段和业务标识字段
-    obj = registry.get(object_type)
-    display_name_field = obj.get_display_name_field() if obj else None
-    business_key_field = obj.get_business_key_field() if obj else None
-
-    view_config_service._enrich_columns_with_field_meta(object_type, config)
-
-    data = _dataclass_to_dict(config)
-    data['display_name_field'] = display_name_field.id if display_name_field else None
-    data['business_key_field'] = business_key_field.id if business_key_field else None
-
-    return jsonify({
-        'success': True,
-        'data': data,
-        'object_type': object_type,
-        'view_name': view_name or 'default',
-    })
+# [T3 2026-12-04] v1 view-config 出口已下线，唯一出口 = GET /api/v2/meta/<object_type>/view-config[/<view_name>]
+# （meta/api/bo_api.py）。原 v1 的 display_name_field / business_key_field 已并入 v2 响应。
 
 
 @meta_bp.route('/<object_type>/ui-config', methods=['GET'])
@@ -297,36 +268,6 @@ def get_ui_config(object_type: str):
             'error': str(e),
             'object_type': object_type,
         }), 500
-
-
-@meta_bp.route('/<object_type>/view-config/<view_name>', methods=['GET'])
-def get_named_view_config(object_type: str, view_name: str):
-    """获取对象类型的指定视图配置"""
-    config = view_config_service.get_or_build_view_config(object_type, view_name)
-
-    if not config:
-        return jsonify({
-            'success': False,
-            'error': f'View config not found: {object_type}/{view_name}',
-        }), 404
-
-    # 获取显示名称字段和业务标识字段
-    obj = registry.get(object_type)
-    display_name_field = obj.get_display_name_field() if obj else None
-    business_key_field = obj.get_business_key_field() if obj else None
-
-    view_config_service._enrich_columns_with_field_meta(object_type, config)
-
-    data = _dataclass_to_dict(config)
-    data['display_name_field'] = display_name_field.id if display_name_field else None
-    data['business_key_field'] = business_key_field.id if business_key_field else None
-
-    return jsonify({
-        'success': True,
-        'data': data,
-        'object_type': object_type,
-        'view_name': view_name,
-    })
 
 
 @meta_bp.route('/<object_type>/list-view', methods=['GET'])

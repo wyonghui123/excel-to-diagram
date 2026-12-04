@@ -150,17 +150,17 @@ class TestRuntimeViewConfigEngine:
         object_types = [obj['id'] for obj in objects]
 
         for obj_type in object_types[:3]:
-            r = c.get(f'/api/v1/meta/{obj_type}/view-config', headers=h, follow_redirects=True)
+            r = c.get(f'/api/v2/meta/{obj_type}/view-config', headers=h, follow_redirects=True)
             assert r.status_code in [200, 308, 401, 404]
 
     def test_domain_view_config(self):
         c, h = _client_and_headers()
-        r = c.get('/api/v1/meta/domain/view-config', headers=h, follow_redirects=True)
+        r = c.get('/api/v2/meta/domain/view-config', headers=h, follow_redirects=True)
         assert r.status_code in [200, 308, 401, 404]
 
     def test_business_object_view_config(self):
         c, h = _client_and_headers()
-        r = c.get('/api/v1/meta/business_object/view-config', headers=h, follow_redirects=True)
+        r = c.get('/api/v2/meta/business_object/view-config', headers=h, follow_redirects=True)
         assert r.status_code in [200, 308, 401, 404]
 
     def test_meta_reload_endpoint(self):

@@ -18,7 +18,7 @@ async function setupPage(page, testInfo) {
 
 async function getViewConfig(page, objectType) {
   return await page.evaluate(async (objectType) => {
-    const resp = await fetch(`/api/v1/meta/${objectType}/view-config`, { credentials: 'include' })
+    const resp = await fetch(`/api/v2/meta/${objectType}/view-config`, { credentials: 'include' })
     const json = await resp.json()
     return json.data?.list || {}
   }, objectType)

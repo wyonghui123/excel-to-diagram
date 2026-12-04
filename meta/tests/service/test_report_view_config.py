@@ -94,7 +94,9 @@ class TestReportApi:
         return client
 
     def test_view_config_api_returns_report(self, client):
-        resp = client.get('/api/v1/meta/inventory_balance/view-config/default')
+        from meta.tests.shared.fixtures import _client_and_headers
+        _, headers = _client_and_headers()
+        resp = client.get('/api/v2/meta/inventory_balance/view-config/default', headers=headers)
         assert resp.status_code == 200, resp.status_code
         data = resp.get_json()['data']
         assert data['report']['endpoint'] == '/api/v1/inventory-aging/report'

@@ -19,10 +19,17 @@ def client():
     return client
 
 
+@pytest.fixture
+def auth_headers():
+    """v2 view-config 需要登录态（T3 后 v1 出口已下线）"""
+    from meta.tests.shared.fixtures import _client_and_headers
+    return _client_and_headers()[1]
+
+
 class TestRuntimeViewConfigEngine:
     """运行时视图配置引擎集成测试"""
 
-    def test_all_objects_have_view_config(self, client):
+    def test_all_objects_have_view_config(self, client, auth_headers):
         """所有对象类型都有视图配置"""
         resp = client.get('/api/v1/meta/objects')
         assert resp.status_code in [200, 308, 401, 404]
@@ -32,7 +39,7 @@ class TestRuntimeViewConfigEngine:
         object_types = [obj['id'] for obj in objects]
 
         for obj_type in object_types:
-            resp = client.get(f'/api/v1/meta/{obj_type}/view-config')
+            resp = client.get(f'/api/v2/meta/{obj_type}/view-config', headers=auth_headers)
             assert resp.status_code in [200, 308, 401, 404], \
                 f'{obj_type} view-config failed: {resp.get_data(as_text=True)[:300]}'
 
@@ -48,9 +55,9 @@ class TestRuntimeViewConfigEngine:
             assert 'columns' in list_config
             assert len(list_config['columns']) > 0, f'{obj_type} has no list columns'
 
-    def test_domain_view_config(self, client):
+    def test_domain_view_config(self, client, auth_headers):
         """domain 视图配置正确"""
-        resp = client.get('/api/v1/meta/domain/view-config')
+        resp = client.get('/api/v2/meta/domain/view-config', headers=auth_headers)
         assert resp.status_code in [200, 308, 401, 404]
         if resp.status_code != 200:
             return
@@ -66,9 +73,9 @@ class TestRuntimeViewConfigEngine:
         facet_titles = [f['title'] for f in facets]
         assert '基本信息' in facet_titles
 
-    def test_business_object_view_config(self, client):
+    def test_business_object_view_config(self, client, auth_headers):
         """business_object 视图配置正确"""
-        resp = client.get('/api/v1/meta/business_object/view-config')
+        resp = client.get('/api/v2/meta/business_object/view-config', headers=auth_headers)
         assert resp.status_code in [200, 308, 401, 404]
         if resp.status_code != 200:
             return
@@ -81,9 +88,9 @@ class TestRuntimeViewConfigEngine:
         facets = config['detail']['facets']
         assert len(facets) >= 1
 
-    def test_product_view_config(self, client):
+    def test_product_view_config(self, client, auth_headers):
         """product 视图配置正确"""
-        resp = client.get('/api/v1/meta/product/view-config')
+        resp = client.get('/api/v2/meta/product/view-config', headers=auth_headers)
         assert resp.status_code in [200, 308, 401, 404]
         if resp.status_code != 200:
             return
@@ -92,9 +99,9 @@ class TestRuntimeViewConfigEngine:
         columns = config['list']['columns']
         assert len(columns) >= 3
 
-    def test_version_view_config(self, client):
+    def test_version_view_config(self, client, auth_headers):
         """version 视图配置正确"""
-        resp = client.get('/api/v1/meta/version/view-config')
+        resp = client.get('/api/v2/meta/version/view-config', headers=auth_headers)
         assert resp.status_code in [200, 308, 401, 404]
         if resp.status_code != 200:
             return
@@ -103,9 +110,9 @@ class TestRuntimeViewConfigEngine:
         columns = config['list']['columns']
         assert len(columns) >= 3
 
-    def test_service_module_view_config(self, client):
+    def test_service_module_view_config(self, client, auth_headers):
         """service_module 视图配置正确"""
-        resp = client.get('/api/v1/meta/service_module/view-config')
+        resp = client.get('/api/v2/meta/service_module/view-config', headers=auth_headers)
         assert resp.status_code in [200, 308, 401, 404]
         if resp.status_code != 200:
             return
@@ -113,6 +120,23 @@ class TestRuntimeViewConfigEngine:
         config = resp.get_json()['data']
         columns = config['list']['columns']
         assert len(columns) >= 2
+
+    def test_view_config_contract_single_exit(self, client, auth_headers):
+        """T3 契约：唯一出口覆盖 list/detail/form/filter 基础视图 + report 直通"""
+        for obj_type in ('domain', 'business_object', 'product', 'version', 'service_module'):
+            resp = client.get(f'/api/v2/meta/{obj_type}/view-config', headers=auth_headers)
+            assert resp.status_code == 200, f'{obj_type}: {resp.get_data(as_text=True)[:200]}'
+            data = resp.get_json()['data']
+            for key in ('list', 'detail', 'form', 'filter'):
+                assert key in data, f'{obj_type} missing view block: {key}'
+            assert data.get('schema_version'), f'{obj_type} missing schema_version'
+            assert 'display_name_field' in data
+            assert 'business_key_field' in data
+
+        # 命名视图与 report 直通同走 v2 出口
+        resp = client.get('/api/v2/meta/inventory_balance/view-config/default', headers=auth_headers)
+        assert resp.status_code == 200, resp.get_data(as_text=True)[:200]
+        assert resp.get_json()['data']['report']['endpoint'] == '/api/v1/inventory-aging/report'
 
     def test_agent_tools_endpoint(self, client):
         """Agent Tools 端点返回数据"""

@@ -13,7 +13,7 @@
 - 统计端点: /api/v1/stats/*
 - Agent 端点: /api/v1/agent/*
 - 通知端点: /api/v1/notifications/*
-- 视图配置: /api/v1/meta/*/view-config
+- 视图配置: /api/v2/meta/*/view-config
 - 导入导出配置: /api/v1/import-export/config/*
 """
 
@@ -258,7 +258,7 @@ class TestViewConfigApi:
     def test_domain_view_config(self, api_client):
         """获取领域视图配置"""
         client, headers = api_client
-        resp = client.get('/api/v1/meta/domain/view-config', headers=headers)
+        resp = client.get('/api/v2/meta/domain/view-config', headers=headers)
         assert resp.status_code in (200, 401, 403, 404), \
             f"domain view-config 状态异常: {resp.status_code}"
         if resp.status_code == 200:
@@ -271,7 +271,7 @@ class TestViewConfigApi:
     def test_subdomain_view_config(self, api_client):
         """获取子领域视图配置"""
         client, headers = api_client
-        resp = client.get('/api/v1/meta/sub_domain/view-config', headers=headers)
+        resp = client.get('/api/v2/meta/sub_domain/view-config', headers=headers)
         assert resp.status_code in (200, 401, 403, 404), \
             f"sub_domain view-config 状态异常: {resp.status_code}"
         if resp.status_code == 200:
