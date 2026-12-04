@@ -384,6 +384,8 @@ class ApplicationBuilder:
         from meta.api.equipment_runtime_api import equipment_runtime_bp
         # [设备集成 P2 2026-11-30] 设备事件入站（连接级 HMAC + 幂等回执）。
         from meta.api.device_ingest_api import device_ingest_bp
+        # [RF 手持 M2/T10 2026-12-04] /api/v1/rf/telemetry（批量埋点，登录态）。
+        from meta.api.rf_telemetry_api import rf_telemetry_bp
         from meta.api.rule_center_api import rule_center_bp, rule_trace_bp
         from meta.api.approval_policy_api import approval_policy_bp
         from meta.api.amount_trace_api import amount_trace_bp
@@ -496,6 +498,8 @@ class ApplicationBuilder:
         app.register_blueprint(equipment_runtime_bp)
         # [设备集成 P2 2026-11-30] /api/v2/device/events（入站事件）。
         app.register_blueprint(device_ingest_bp)
+        # [RF 手持 M2/T10 2026-12-04] /api/v1/rf/telemetry（批量埋点，登录态）。
+        app.register_blueprint(rf_telemetry_bp)
         # [单据流 Phase 3 2026-11-08] 通用服务 API（规则/上游/派生/追溯）。
         app.register_blueprint(doc_flow_bp)
         # [P0-1 2026-11-13] 三方集成凭证收口：密钥只留后端，前端走代理。
