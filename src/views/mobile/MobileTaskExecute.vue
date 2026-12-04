@@ -52,6 +52,7 @@
         <ScanInput
           :key="currentStep.key"
           :active="!locked && !!currentStep"
+          :profile="rfProfile"
           :hint="`第 ${stepIndex + 1}/${steps.length} 步，扫完自动跳下一步`"
           @scan="onScan"
         />
@@ -133,6 +134,8 @@ import { useIdleLock } from '@/composables/useIdleLock'
 import { useScanStepMachine } from '@/composables/useScanStepMachine'
 import { useRfDraft, fingerprint } from '@/composables/useRfDraft'
 import { useRfPreferences } from '@/composables/useRfPreferences'
+import { useRfTerminalProfile } from '@/composables/useRfTerminalProfile'
+import { parseGs1 } from '@/utils/gs1'
 import ScanInput from '@/components/mobile/ScanInput.vue'
 import FeedbackBanner from '@/components/mobile/FeedbackBanner.vue'
 import ExceptionSheet from '@/components/mobile/ExceptionSheet.vue'
@@ -152,6 +155,9 @@ const locked = idle.locked
 const draft = useRfDraft()
 const prefs = useRfPreferences()
 const mode = prefs.mode
+const { profile: rfProfile } = useRfTerminalProfile({
+  capabilities: () => store.capabilities
+})
 
 const bannerRef = ref(null)
 const feedback = reactive({ tone: 'success', text: '' })
@@ -226,9 +232,19 @@ function persistDraft() {
   })
 }
 
+/** GS1 串按当前步骤取对应字段；未解析到或步骤无对应字段时整串原样。 */
+function resolveScanValue(step, raw, parsed) {
+  if (!parsed) return raw
+  if (step?.key === 'item_code' && parsed.gtin) return parsed.gtin
+  if (step?.key === 'batch_no' && parsed.batch) return parsed.batch
+  return raw
+}
+
 function onScan(value) {
   const step = currentStep.value
   const normalized = String(value).trim()
+  const parsed = parseGs1(normalized)
+  const scanned = resolveScanValue(step, normalized, parsed)
   const now = Date.now()
   const indexBefore = stepIndex.value
   if (step && lastScan && lastScan.stepKey === step.key
@@ -236,10 +252,10 @@ function onScan(value) {
     say('warn', '已扫过，请扫描下一步目标')
     return
   }
-  const result = scan(value)
+  const result = scan(scanned)
   if (!result.step) return
   if (!result.ok) {
-    say('error', `${result.step.title}不符：${value}`)
+    say('error', `${result.step.title}不符：${scanned}`)
     return
   }
   lastScan = { stepKey: result.step.key, value: normalized, at: now }
@@ -247,7 +263,11 @@ function onScan(value) {
   track('rf_step_scan', {
     task_id: taskKey(), step_index: indexBefore, step_key: result.step.key
   })
-  if (result.complete) setQtyDefault()
+  if (result.complete) {
+    // GS1 数量优先；无数量字段再回落到剩余量默认值。
+    if (parsed?.qty) form.qty = parsed.qty
+    else setQtyDefault()
+  }
   persistDraft()
 }
 
