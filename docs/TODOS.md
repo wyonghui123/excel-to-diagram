@@ -257,3 +257,23 @@ Grep "v_doc_flow_consumed_qty" in meta/migrations
 | F-6 | 应计/结算频率解耦（TBD-11） | 已实现（v442）：独立日历 `rebate_accrual_calendars`（唯一 `contract_id+period_code`）；合同 `released` 自动生成、handler 按 `execution_date≤as_of` 驱动计提；`backdate` 仅重开 `accrued` 行 | P2 独立应计日历 | 已完成 |
 | F-7 | 供应商应付冲抵适配器（AP_OFFSET） | 未实现：仅完成 `AP_OFFSET` 枚举与单据类型映射（v436），`build_default_fulfillment()` 只注册 `credit_note`；选中该形态且未注入 issuer 时报 `FULFILLMENT_ADAPTER_MISSING` | 实现 `SupplierAPOffsetIssuer`：结算净额冲抵供应商应付（`vendor_invoice` direction=-1，单据类型 `AP_OFFSET`），幂等键与贷项形态保持一致 | 财务确认对冲路径与目标单据类型 |
 | F-8 | 统一单据血缘视图 | 未实现：数量型 `doc_flow` 仅覆盖行级数量流转；结算→贷项引用走 `fulfillment_doc_type/id` + `credit_invoice_id`（见 spec FR-013） | 跨数量流与财务引用的统一血缘查询（`relation_kind='financial_ref'` 新边类型，不动存量数量边） | 出现跨域血缘查询需求 |
+
+---
+
+## P1 - RF 作业 UI 能力补齐（2026-12-03）
+
+> 来源：`docs/superpowers/specs/2026-12-03-rf-work-ui-spec.md`（v0.6）+ `docs/superpowers/plans/2026-12-03-rf-work-ui-execution-plan.md`（v0.2）。
+> 基础能力已确认：登录、`/m` 入口（三视图）、抢单、进入执行、完成回流、`client_token` 幂等、409 扫码校验均已具备。
+> 现状：移动类任务（拣货/上架/补货/移库/集货）已支持；序列号扫码已补齐（T15）；非移动类仅剩盘点最小闭环（T16）。
+
+| # | 事项 | 现状 | 目标 | 依赖 |
+|---|------|------|------|------|
+| F-9 | 步骤级断点恢复（M1） | 已完成（T1–T3）：`useRfDraft` + `useScanStepMachine.restore()`，按 tenant/user/task 恢复，指纹不符丢弃 | 已落地 | 无 |
+| F-10 | 离线确认队列（M2） | 已完成（T6–T8）：IndexedDB `outbox`（`offlineQueue.js`）+ `client_token` 持久化 + 串行退避重放，复用 `client_token` 幂等 | 已落地 | 无 |
+| F-11 | 作业度量埋点（M2） | 已完成（T9–T10）：`POST /api/v1/rf/telemetry` + 独立表 90 天；前端 `rfTelemetry` 批量上报 | 已落地 | 无 |
+| F-12 | 终端 Profile（M3） | 已完成（T12）：`useRfTerminalProfile` 三档（本地覆盖 > `capabilities.ui_profile` > 屏宽） | 已落地 | 无 |
+| F-13 | 相机扫码 + GS1（M4） | 已完成（T13）：`src/utils/gs1.js` 解析 + 相机入口（`rfFlags.cameraScanEnabled` 默认 false、仅平板入口） | 已落地 | 无 |
+| F-14 | 非移动类任务 RF 执行（RF-07） | 部分完成：M5-A 列表白名单防呆已完成（T14）；M5-B 盘点最小闭环未做（T16）。`wms_count/wms_pack/wms_inspection` 仍无 `warehouse_tasks` 行，`/tasks/<id>/work` 返回 `TASK_NOT_WORK_TASK`（见 spec v0.5 RF-07） | M5-B 盘点最小闭环（扫库位→物料→实盘数→结果行），包装/检验保持桌面端 | 产品定哪些非移动类上 RF |
+| F-15 | 序列号扫码步骤（RF-08） | 已完成（T15，commit a0830b15）：`defaultScanSteps` 增 `serial_no` 重复步骤，`useScanStepMachine` 支持累加/去重，后端 `assert_scan_evidence` 校验并映射 409；`rfFlags.serialScanMode` 默认 `per_item` | 已落地；后续按 `rf_serial_scan_mode` 参数做逐件/关闭切换 | 无 |
+| F-16 | `/m` 列表类型过滤（RF-07-A） | 已完成（T14）：`mobileTaskStore` 增 `task_kinds` 白名单并前端过滤；后端 `task-board` 支持单值 `task_kind` | 已落地 | 无 |
+| F-17 | 任务池自动刷新 + 连续下一单（RF-09） | 已完成（T17）：列表可见时 15s 轮询（隐藏暂停、回前台/联网立即刷新、in-flight 去重）；终态「继续下一单」取同池首条并 `claimThenOpen`，`rf_auto_next` 默认 off | 已落地 | 无 |
