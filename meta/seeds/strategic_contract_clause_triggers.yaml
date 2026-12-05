@@ -1,0 +1,17 @@
+# 依据: docs/specs/spec-strategic-contract-2026-12-03.md §8.10（P2 条款条件触发）
+#
+# 定位: 合同条件触发的强制条款规则。规则按合同头字段判断，命中后要求版本
+#       条款编码集合包含 `required_clause_codes`，否则发布门禁拒绝。
+#       本文件只放结构，默认无规则（业务未提供前不编造条款编码）。
+#
+# 形状:
+#   version: 规则版本号
+#   rules:
+#     - id: 规则唯一标识
+#       when: {field: 合同字段, op: ">=|>|<=|<|==|!=|in", value: 任意值}
+#       required_clause_codes: [条款编码, ...]
+#
+# 加载: meta/services/strategic_contract_clause_triggers.py:load_rules
+
+version: 1
+rules: []

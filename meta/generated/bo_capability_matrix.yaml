@@ -1,11 +1,11 @@
 # 由 meta/tools/gen_capability_matrix.py 生成，请勿手工编辑（Spec §12.4 R27）。
 # 只读生成物，不是运行期判定源；重新生成请执行 --check 之外的默认模式。
-version: cc423d84a842
-generated_at: '2026-11-19T10:48:20Z'
+version: bfcf57c05c1f
+generated_at: '2026-12-04T04:59:46Z'
 scan:
   schemas_dir: meta/schemas
-  yaml_scanned: 231
-  classified: 231
+  yaml_scanned: 361
+  classified: 361
   unclassified: 0
   errors: 0
   basis: 装载后对象属性；不读 category_config 模板（避免隐式能力扩散）
@@ -20,164 +20,298 @@ archetypes:
   auxiliary:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 19
+      master_data: 41
     objects:
     - annotation
     - attachment
+    - attachment_extraction
+    - attachment_extraction_field
     - attachment_link
+    - carrier_external_code
+    - carrier_transport_mode
+    - case_link
+    - collab_identity_alias
+    - collab_inbound_hold
     - delivery_ledger
     - demand_trace_graph
     - document_hu_link_view
+    - equipment_bom_line
     - hierarchies
     - import_staging_rows
     - integration_connection
+    - location_class_container_type
+    - location_format_segment
     - message_occurrence
     - notification_delivery
+    - pack_spec_line
     - party_archive
     - party_internal
     - print_binding
     - print_run
     - print_template
+    - signature_document
+    - signature_event
+    - signature_evidence_bundle
+    - signature_participant
+    - signature_provider
+    - signature_task
+    - supplier_uninvoiced_open_line
     - task_event
     - task_run
     - task_worklog
+    - work_area_location
+    - work_area_resource_group
+    - work_order_cost
+    - work_plan_line
     capabilities:
       audit:
-        enabled: 19
-        declared: 3
-        total: 19
-        coverage: 19/19
+        enabled: 40
+        declared: 30
+        total: 41
+        coverage: 40/41
       numbering:
         enabled: 0
         declared: 0
-        total: 19
-        coverage: 0/19
+        total: 41
+        coverage: 0/41
       state_machine:
         enabled: 0
         declared: 0
-        total: 19
-        coverage: 0/19
+        total: 41
+        coverage: 0/41
       posting:
         enabled: 0
         declared: 0
-        total: 19
-        coverage: 0/19
+        total: 41
+        coverage: 0/41
       soft_delete:
         enabled: 0
-        declared: 0
-        total: 19
-        coverage: 0/19
+        declared: 9
+        total: 41
+        coverage: 0/41
       revision:
         enabled: 0
         declared: 0
-        total: 19
-        coverage: 0/19
+        total: 41
+        coverage: 0/41
     gaps:
+      audit:
+      - signature_event
       numbering:
       - annotation
       - attachment
+      - attachment_extraction
+      - attachment_extraction_field
       - attachment_link
+      - carrier_external_code
+      - carrier_transport_mode
+      - case_link
+      - collab_identity_alias
+      - collab_inbound_hold
       - delivery_ledger
       - demand_trace_graph
       - document_hu_link_view
+      - equipment_bom_line
       - hierarchies
       - import_staging_rows
       - integration_connection
+      - location_class_container_type
+      - location_format_segment
       - message_occurrence
       - notification_delivery
+      - pack_spec_line
       - party_archive
       - party_internal
       - print_binding
       - print_run
       - print_template
+      - signature_document
+      - signature_event
+      - signature_evidence_bundle
+      - signature_participant
+      - signature_provider
+      - signature_task
+      - supplier_uninvoiced_open_line
       - task_event
       - task_run
       - task_worklog
+      - work_area_location
+      - work_area_resource_group
+      - work_order_cost
+      - work_plan_line
       state_machine:
       - annotation
       - attachment
+      - attachment_extraction
+      - attachment_extraction_field
       - attachment_link
+      - carrier_external_code
+      - carrier_transport_mode
+      - case_link
+      - collab_identity_alias
+      - collab_inbound_hold
       - delivery_ledger
       - demand_trace_graph
       - document_hu_link_view
+      - equipment_bom_line
       - hierarchies
       - import_staging_rows
       - integration_connection
+      - location_class_container_type
+      - location_format_segment
       - message_occurrence
       - notification_delivery
+      - pack_spec_line
       - party_archive
       - party_internal
       - print_binding
       - print_run
       - print_template
+      - signature_document
+      - signature_event
+      - signature_evidence_bundle
+      - signature_participant
+      - signature_provider
+      - signature_task
+      - supplier_uninvoiced_open_line
       - task_event
       - task_run
       - task_worklog
+      - work_area_location
+      - work_area_resource_group
+      - work_order_cost
+      - work_plan_line
       posting:
       - annotation
       - attachment
+      - attachment_extraction
+      - attachment_extraction_field
       - attachment_link
+      - carrier_external_code
+      - carrier_transport_mode
+      - case_link
+      - collab_identity_alias
+      - collab_inbound_hold
       - delivery_ledger
       - demand_trace_graph
       - document_hu_link_view
+      - equipment_bom_line
       - hierarchies
       - import_staging_rows
       - integration_connection
+      - location_class_container_type
+      - location_format_segment
       - message_occurrence
       - notification_delivery
+      - pack_spec_line
       - party_archive
       - party_internal
       - print_binding
       - print_run
       - print_template
+      - signature_document
+      - signature_event
+      - signature_evidence_bundle
+      - signature_participant
+      - signature_provider
+      - signature_task
+      - supplier_uninvoiced_open_line
       - task_event
       - task_run
       - task_worklog
+      - work_area_location
+      - work_area_resource_group
+      - work_order_cost
+      - work_plan_line
       soft_delete:
       - annotation
       - attachment
+      - attachment_extraction
+      - attachment_extraction_field
       - attachment_link
+      - carrier_external_code
+      - carrier_transport_mode
+      - case_link
+      - collab_identity_alias
+      - collab_inbound_hold
       - delivery_ledger
       - demand_trace_graph
       - document_hu_link_view
+      - equipment_bom_line
       - hierarchies
       - import_staging_rows
       - integration_connection
+      - location_class_container_type
+      - location_format_segment
       - message_occurrence
       - notification_delivery
+      - pack_spec_line
       - party_archive
       - party_internal
       - print_binding
       - print_run
       - print_template
+      - signature_document
+      - signature_event
+      - signature_evidence_bundle
+      - signature_participant
+      - signature_provider
+      - signature_task
+      - supplier_uninvoiced_open_line
       - task_event
       - task_run
       - task_worklog
+      - work_area_location
+      - work_area_resource_group
+      - work_order_cost
+      - work_plan_line
       revision:
       - annotation
       - attachment
+      - attachment_extraction
+      - attachment_extraction_field
       - attachment_link
+      - carrier_external_code
+      - carrier_transport_mode
+      - case_link
+      - collab_identity_alias
+      - collab_inbound_hold
       - delivery_ledger
       - demand_trace_graph
       - document_hu_link_view
+      - equipment_bom_line
       - hierarchies
       - import_staging_rows
       - integration_connection
+      - location_class_container_type
+      - location_format_segment
       - message_occurrence
       - notification_delivery
+      - pack_spec_line
       - party_archive
       - party_internal
       - print_binding
       - print_run
       - print_template
+      - signature_document
+      - signature_event
+      - signature_evidence_bundle
+      - signature_participant
+      - signature_provider
+      - signature_task
+      - supplier_uninvoiced_open_line
       - task_event
       - task_run
       - task_worklog
+      - work_area_location
+      - work_area_resource_group
+      - work_order_cost
+      - work_plan_line
     not_applicable: {}
   business_config:
     bo_category: configuration
     bo_category_breakdown:
-      configuration: 10
+      configuration: 23
     objects:
     - batch_selection_policy
     - config_rule
@@ -185,41 +319,54 @@ archetypes:
     - configuration
     - configuration_component
     - configuration_value
+    - contract_clause
+    - contract_clause_rule
+    - contract_template
+    - contract_template_clause
+    - contract_template_version
+    - contract_type
     - control_parameter_value
     - fulfillment_routing_rule
+    - pack_spec
+    - rebate_contract_type
+    - supplier_form_template
+    - supplier_form_template_version
+    - task_kind_profile
     - task_template
+    - transport_mode
+    - wave_template
     - workflow
     capabilities:
       audit:
-        enabled: 10
-        declared: 8
-        total: 10
-        coverage: 10/10
+        enabled: 23
+        declared: 22
+        total: 23
+        coverage: 23/23
       numbering:
         enabled: 0
         declared: 0
-        total: 10
-        coverage: 0/10
+        total: 23
+        coverage: 0/23
       state_machine:
-        enabled: 0
-        declared: 0
-        total: 10
-        coverage: 0/10
+        enabled: 8
+        declared: 8
+        total: 23
+        coverage: 8/23
       posting:
         enabled: 0
         declared: 0
-        total: 10
-        coverage: 0/10
+        total: 23
+        coverage: 0/23
       soft_delete:
         enabled: 0
-        declared: 8
-        total: 10
-        coverage: 0/10
+        declared: 18
+        total: 23
+        coverage: 0/23
       revision:
         enabled: 0
         declared: 0
-        total: 10
-        coverage: 0/10
+        total: 23
+        coverage: 0/23
     gaps:
       numbering:
       - batch_selection_policy
@@ -228,20 +375,38 @@ archetypes:
       - configuration
       - configuration_component
       - configuration_value
+      - contract_clause
+      - contract_clause_rule
+      - contract_template
+      - contract_template_clause
+      - contract_template_version
+      - contract_type
       - control_parameter_value
       - fulfillment_routing_rule
+      - pack_spec
+      - rebate_contract_type
+      - supplier_form_template
+      - supplier_form_template_version
+      - task_kind_profile
       - task_template
+      - transport_mode
+      - wave_template
       - workflow
       state_machine:
       - batch_selection_policy
       - config_rule
       - config_rule_term
-      - configuration
       - configuration_component
       - configuration_value
+      - contract_clause_rule
+      - contract_template_clause
       - control_parameter_value
       - fulfillment_routing_rule
+      - pack_spec
+      - task_kind_profile
       - task_template
+      - transport_mode
+      - wave_template
       - workflow
       posting:
       - batch_selection_policy
@@ -250,9 +415,22 @@ archetypes:
       - configuration
       - configuration_component
       - configuration_value
+      - contract_clause
+      - contract_clause_rule
+      - contract_template
+      - contract_template_clause
+      - contract_template_version
+      - contract_type
       - control_parameter_value
       - fulfillment_routing_rule
+      - pack_spec
+      - rebate_contract_type
+      - supplier_form_template
+      - supplier_form_template_version
+      - task_kind_profile
       - task_template
+      - transport_mode
+      - wave_template
       - workflow
       soft_delete:
       - batch_selection_policy
@@ -261,9 +439,22 @@ archetypes:
       - configuration
       - configuration_component
       - configuration_value
+      - contract_clause
+      - contract_clause_rule
+      - contract_template
+      - contract_template_clause
+      - contract_template_version
+      - contract_type
       - control_parameter_value
       - fulfillment_routing_rule
+      - pack_spec
+      - rebate_contract_type
+      - supplier_form_template
+      - supplier_form_template_version
+      - task_kind_profile
       - task_template
+      - transport_mode
+      - wave_template
       - workflow
       revision:
       - batch_selection_policy
@@ -272,195 +463,349 @@ archetypes:
       - configuration
       - configuration_component
       - configuration_value
+      - contract_clause
+      - contract_clause_rule
+      - contract_template
+      - contract_template_clause
+      - contract_template_version
+      - contract_type
       - control_parameter_value
       - fulfillment_routing_rule
+      - pack_spec
+      - rebate_contract_type
+      - supplier_form_template
+      - supplier_form_template_version
+      - task_kind_profile
       - task_template
+      - transport_mode
+      - wave_template
       - workflow
     not_applicable: {}
   business_document:
     bo_category: transactional
     bo_category_breakdown:
-      transactional: 27
+      transactional: 55
     objects:
     - adjustment
     - allocation_result
+    - asset_task
+    - automation_task
     - calc_detail
     - calc_result
+    - case
     - change_request
     - cumulative_usage
     - customer_invoice
     - delivery
     - demand_allocation
+    - device_event
     - engineering_change
+    - equipment_downtime
+    - equipment_installation
     - fulfillment_order
     - hu_transaction
+    - inspection
+    - inspection_plan
     - inventory_adjustment
     - inventory_count
+    - inventory_issue
+    - inventory_lock
     - inventory_reservation
+    - measurement_record
+    - production_task
     - project_structure_baseline
+    - purchase_contract
     - purchase_order
+    - rebate_settlement
     - receipt
     - requisition
+    - sales_contract
     - sales_order
+    - sales_quotation
+    - sales_quotation_conversion
     - service_request
     - shipment
+    - signature_request
+    - supplier_form_response
+    - supplier_lifecycle_process
+    - supplier_response
+    - task_exception
+    - task_group
     - transfer_order
     - transfer_shipment
+    - transport_appointment
+    - transport_handover
     - vendor_invoice
+    - warehouse_task
+    - wave
     - work_order
+    - work_plan_forecast
     - workflow_run
     capabilities:
       audit:
-        enabled: 27
-        declared: 20
-        total: 27
-        coverage: 27/27
+        enabled: 55
+        declared: 47
+        total: 55
+        coverage: 55/55
       numbering:
-        enabled: 7
-        declared: 7
-        total: 27
-        coverage: 7/27
+        enabled: 15
+        declared: 15
+        total: 55
+        coverage: 15/55
       state_machine:
-        enabled: 2
-        declared: 2
-        total: 27
-        coverage: 2/27
+        enabled: 19
+        declared: 19
+        total: 55
+        coverage: 19/55
       posting:
-        enabled: 8
-        declared: 8
-        total: 27
-        coverage: 8/27
+        enabled: 10
+        declared: 10
+        total: 55
+        coverage: 10/55
       soft_delete:
         enabled: 0
-        declared: 24
-        total: 27
-        coverage: 0/27
+        declared: 43
+        total: 55
+        coverage: 0/55
       revision:
         enabled: 1
         declared: 1
-        total: 27
-        coverage: 1/27
+        total: 55
+        coverage: 1/55
     gaps:
       numbering:
       - adjustment
       - allocation_result
+      - asset_task
+      - automation_task
       - calc_detail
       - calc_result
+      - case
       - change_request
       - cumulative_usage
       - delivery
       - demand_allocation
+      - device_event
       - engineering_change
+      - equipment_downtime
+      - equipment_installation
       - fulfillment_order
       - hu_transaction
       - inventory_adjustment
       - inventory_count
-      - inventory_reservation
+      - inventory_lock
+      - measurement_record
+      - production_task
       - project_structure_baseline
       - requisition
+      - sales_quotation_conversion
       - service_request
       - shipment
+      - signature_request
+      - supplier_form_response
+      - supplier_lifecycle_process
+      - supplier_response
+      - task_exception
+      - task_group
+      - transport_appointment
+      - transport_handover
+      - warehouse_task
+      - wave
       - work_order
+      - work_plan_forecast
       - workflow_run
       state_machine:
       - adjustment
       - allocation_result
+      - asset_task
+      - automation_task
       - calc_detail
       - calc_result
-      - change_request
+      - case
       - cumulative_usage
       - customer_invoice
       - delivery
       - demand_allocation
+      - device_event
+      - equipment_downtime
+      - equipment_installation
       - fulfillment_order
       - hu_transaction
-      - inventory_adjustment
-      - inventory_count
+      - inventory_issue
+      - inventory_lock
       - inventory_reservation
+      - measurement_record
+      - production_task
       - project_structure_baseline
-      - receipt
       - requisition
       - sales_order
+      - sales_quotation_conversion
       - service_request
-      - shipment
+      - signature_request
+      - supplier_response
       - transfer_order
-      - transfer_shipment
+      - transport_appointment
+      - transport_handover
       - vendor_invoice
+      - warehouse_task
       - work_order
+      - work_plan_forecast
       - workflow_run
       posting:
       - adjustment
       - allocation_result
+      - asset_task
+      - automation_task
       - calc_detail
       - calc_result
+      - case
       - change_request
       - cumulative_usage
       - delivery
       - demand_allocation
+      - device_event
       - engineering_change
+      - equipment_downtime
+      - equipment_installation
       - fulfillment_order
+      - inspection
+      - inspection_plan
+      - inventory_lock
       - inventory_reservation
+      - measurement_record
+      - production_task
       - project_structure_baseline
+      - purchase_contract
       - purchase_order
       - requisition
+      - sales_contract
       - sales_order
+      - sales_quotation
+      - sales_quotation_conversion
       - service_request
+      - signature_request
+      - supplier_form_response
+      - supplier_lifecycle_process
+      - supplier_response
+      - task_exception
+      - task_group
+      - transport_appointment
+      - transport_handover
+      - warehouse_task
+      - wave
       - work_order
+      - work_plan_forecast
       - workflow_run
       soft_delete:
       - adjustment
       - allocation_result
+      - asset_task
+      - automation_task
       - calc_detail
       - calc_result
+      - case
       - change_request
       - cumulative_usage
       - customer_invoice
       - delivery
       - demand_allocation
+      - device_event
       - engineering_change
+      - equipment_downtime
+      - equipment_installation
       - fulfillment_order
       - hu_transaction
+      - inspection
+      - inspection_plan
       - inventory_adjustment
       - inventory_count
+      - inventory_issue
+      - inventory_lock
       - inventory_reservation
+      - measurement_record
+      - production_task
       - project_structure_baseline
+      - purchase_contract
       - purchase_order
+      - rebate_settlement
       - receipt
       - requisition
+      - sales_contract
       - sales_order
+      - sales_quotation
+      - sales_quotation_conversion
       - service_request
       - shipment
+      - signature_request
+      - supplier_form_response
+      - supplier_lifecycle_process
+      - supplier_response
+      - task_exception
+      - task_group
       - transfer_order
       - transfer_shipment
+      - transport_appointment
+      - transport_handover
       - vendor_invoice
+      - warehouse_task
+      - wave
       - work_order
+      - work_plan_forecast
       - workflow_run
       revision:
       - adjustment
       - allocation_result
+      - asset_task
+      - automation_task
       - calc_detail
       - calc_result
+      - case
       - change_request
       - cumulative_usage
       - customer_invoice
       - delivery
       - demand_allocation
+      - device_event
       - engineering_change
+      - equipment_downtime
+      - equipment_installation
       - fulfillment_order
       - hu_transaction
+      - inspection
+      - inspection_plan
       - inventory_adjustment
       - inventory_count
+      - inventory_issue
+      - inventory_lock
       - inventory_reservation
+      - measurement_record
+      - production_task
       - project_structure_baseline
+      - purchase_contract
       - purchase_order
+      - rebate_settlement
       - receipt
       - requisition
+      - sales_contract
+      - sales_quotation
+      - sales_quotation_conversion
       - service_request
       - shipment
+      - signature_request
+      - supplier_form_response
+      - supplier_lifecycle_process
+      - supplier_response
+      - task_exception
+      - task_group
       - transfer_order
       - transfer_shipment
+      - transport_appointment
+      - transport_handover
       - vendor_invoice
+      - warehouse_task
+      - wave
       - work_order
+      - work_plan_forecast
       - workflow_run
     not_applicable:
       posting:
@@ -468,9 +813,14 @@ archetypes:
   business_document_line:
     bo_category: transactional
     bo_category_breakdown:
-      transactional: 36
+      transactional: 59
     objects:
+    - case_action
+    - case_line
     - change_request_line
+    - consignment_consumption_line
+    - consignment_settlement_line
+    - customer_consignment_consumption_line
     - customer_invoice_line
     - customer_invoice_schedule
     - delivery_line
@@ -478,68 +828,91 @@ archetypes:
     - document_hu_link
     - document_serial_link
     - engineering_change_line
+    - grir_accrual_line
     - handling_unit_item
+    - inspection_line
+    - inspection_plan_line
     - inventory_adjustment_line
     - inventory_count_line
+    - inventory_issue_line
     - inventory_transaction
     - operation_resource_requirement
     - payment_term_line
     - process_instruction
+    - production_task_output
+    - purchase_contract_line
+    - purchase_contract_schedule
     - purchase_order_line
     - purchase_order_schedule
+    - rebate_settlement_line
     - receipt_line
     - requisition_line
     - resource_assignment
     - resource_availability
+    - sales_contract_line
+    - sales_contract_schedule
     - sales_order_line
     - sales_order_schedule
+    - sales_quotation_line
     - serial_transaction
     - service_request_line
     - shipment_line
+    - supplier_negotiation_line
+    - supplier_negotiation_supplier
+    - supplier_response_line
     - time_entry
     - transfer_order_line
     - transfer_shipment_line
     - vendor_invoice_line
     - vendor_invoice_schedule
+    - wave_line
+    - work_definition_item_requirement
     - work_definition_operation
     - work_definition_operation_output
     - work_definition_sequence
     - work_order_component
+    - work_order_equipment
     - work_order_operation
+    - work_order_permit
     capabilities:
       audit:
-        enabled: 36
-        declared: 27
-        total: 36
-        coverage: 36/36
+        enabled: 59
+        declared: 55
+        total: 59
+        coverage: 59/59
       numbering:
-        enabled: 0
-        declared: 0
-        total: 36
-        coverage: 0/36
+        enabled: 1
+        declared: 1
+        total: 59
+        coverage: 1/59
       state_machine:
-        enabled: 2
-        declared: 2
-        total: 36
-        coverage: 2/36
+        enabled: 3
+        declared: 3
+        total: 59
+        coverage: 3/59
       posting:
         enabled: 0
         declared: 0
-        total: 36
-        coverage: 0/36
+        total: 59
+        coverage: 0/59
       soft_delete:
         enabled: 0
-        declared: 29
-        total: 36
-        coverage: 0/36
+        declared: 50
+        total: 59
+        coverage: 0/59
       revision:
         enabled: 0
         declared: 0
-        total: 36
-        coverage: 0/36
+        total: 59
+        coverage: 0/59
     gaps:
       numbering:
+      - case_action
+      - case_line
       - change_request_line
+      - consignment_consumption_line
+      - consignment_settlement_line
+      - customer_consignment_consumption_line
       - customer_invoice_line
       - customer_invoice_schedule
       - delivery_line
@@ -547,71 +920,115 @@ archetypes:
       - document_hu_link
       - document_serial_link
       - engineering_change_line
+      - grir_accrual_line
       - handling_unit_item
+      - inspection_line
+      - inspection_plan_line
       - inventory_adjustment_line
       - inventory_count_line
+      - inventory_issue_line
       - inventory_transaction
       - operation_resource_requirement
       - payment_term_line
       - process_instruction
+      - production_task_output
+      - purchase_contract_line
+      - purchase_contract_schedule
       - purchase_order_line
       - purchase_order_schedule
+      - rebate_settlement_line
       - receipt_line
       - requisition_line
       - resource_assignment
       - resource_availability
+      - sales_contract_line
+      - sales_contract_schedule
       - sales_order_line
       - sales_order_schedule
+      - sales_quotation_line
       - serial_transaction
       - service_request_line
       - shipment_line
+      - supplier_negotiation_line
+      - supplier_negotiation_supplier
+      - supplier_response_line
       - time_entry
       - transfer_order_line
       - transfer_shipment_line
       - vendor_invoice_line
       - vendor_invoice_schedule
+      - wave_line
+      - work_definition_item_requirement
       - work_definition_operation
       - work_definition_operation_output
       - work_definition_sequence
       - work_order_component
+      - work_order_equipment
       - work_order_operation
       state_machine:
+      - case_action
+      - case_line
       - change_request_line
+      - consignment_consumption_line
+      - consignment_settlement_line
+      - customer_consignment_consumption_line
       - customer_invoice_line
       - customer_invoice_schedule
       - delivery_line
       - demand_trace_link
       - document_hu_link
       - document_serial_link
+      - grir_accrual_line
       - handling_unit_item
+      - inspection_line
+      - inspection_plan_line
       - inventory_adjustment_line
       - inventory_count_line
+      - inventory_issue_line
       - inventory_transaction
       - operation_resource_requirement
       - payment_term_line
       - process_instruction
+      - production_task_output
+      - purchase_contract_line
+      - purchase_contract_schedule
       - purchase_order_line
       - purchase_order_schedule
+      - rebate_settlement_line
       - receipt_line
       - requisition_line
       - resource_assignment
       - resource_availability
+      - sales_contract_line
+      - sales_contract_schedule
       - sales_order_line
       - serial_transaction
       - service_request_line
       - shipment_line
+      - supplier_negotiation_line
+      - supplier_negotiation_supplier
+      - supplier_response_line
       - time_entry
       - transfer_order_line
       - transfer_shipment_line
       - vendor_invoice_line
       - vendor_invoice_schedule
+      - wave_line
+      - work_definition_item_requirement
       - work_definition_operation
       - work_definition_operation_output
       - work_definition_sequence
       - work_order_component
+      - work_order_equipment
       - work_order_operation
+      - work_order_permit
       posting:
+      - case_action
+      - case_line
       - change_request_line
+      - consignment_consumption_line
+      - consignment_settlement_line
+      - customer_consignment_consumption_line
       - customer_invoice_line
       - customer_invoice_schedule
       - delivery_line
@@ -619,34 +1036,57 @@ archetypes:
       - document_hu_link
       - document_serial_link
       - engineering_change_line
+      - grir_accrual_line
       - handling_unit_item
+      - inspection_line
+      - inspection_plan_line
       - inventory_adjustment_line
       - inventory_count_line
+      - inventory_issue_line
       - operation_resource_requirement
       - payment_term_line
       - process_instruction
+      - production_task_output
+      - purchase_contract_line
+      - purchase_contract_schedule
       - purchase_order_line
       - purchase_order_schedule
+      - rebate_settlement_line
       - receipt_line
       - requisition_line
       - resource_assignment
       - resource_availability
+      - sales_contract_line
+      - sales_contract_schedule
       - sales_order_line
       - sales_order_schedule
+      - sales_quotation_line
       - service_request_line
       - shipment_line
+      - supplier_negotiation_line
+      - supplier_negotiation_supplier
+      - supplier_response_line
       - time_entry
       - transfer_order_line
       - transfer_shipment_line
       - vendor_invoice_line
       - vendor_invoice_schedule
+      - wave_line
+      - work_definition_item_requirement
       - work_definition_operation
       - work_definition_operation_output
       - work_definition_sequence
       - work_order_component
+      - work_order_equipment
       - work_order_operation
+      - work_order_permit
       soft_delete:
+      - case_action
+      - case_line
       - change_request_line
+      - consignment_consumption_line
+      - consignment_settlement_line
+      - customer_consignment_consumption_line
       - customer_invoice_line
       - customer_invoice_schedule
       - delivery_line
@@ -654,36 +1094,59 @@ archetypes:
       - document_hu_link
       - document_serial_link
       - engineering_change_line
+      - grir_accrual_line
       - handling_unit_item
+      - inspection_line
+      - inspection_plan_line
       - inventory_adjustment_line
       - inventory_count_line
+      - inventory_issue_line
       - inventory_transaction
       - operation_resource_requirement
       - payment_term_line
       - process_instruction
+      - production_task_output
+      - purchase_contract_line
+      - purchase_contract_schedule
       - purchase_order_line
       - purchase_order_schedule
+      - rebate_settlement_line
       - receipt_line
       - requisition_line
       - resource_assignment
       - resource_availability
+      - sales_contract_line
+      - sales_contract_schedule
       - sales_order_line
       - sales_order_schedule
+      - sales_quotation_line
       - serial_transaction
       - service_request_line
       - shipment_line
+      - supplier_negotiation_line
+      - supplier_negotiation_supplier
+      - supplier_response_line
       - time_entry
       - transfer_order_line
       - transfer_shipment_line
       - vendor_invoice_line
       - vendor_invoice_schedule
+      - wave_line
+      - work_definition_item_requirement
       - work_definition_operation
       - work_definition_operation_output
       - work_definition_sequence
       - work_order_component
+      - work_order_equipment
       - work_order_operation
+      - work_order_permit
       revision:
+      - case_action
+      - case_line
       - change_request_line
+      - consignment_consumption_line
+      - consignment_settlement_line
+      - customer_consignment_consumption_line
       - customer_invoice_line
       - customer_invoice_schedule
       - delivery_line
@@ -691,34 +1154,52 @@ archetypes:
       - document_hu_link
       - document_serial_link
       - engineering_change_line
+      - grir_accrual_line
       - handling_unit_item
+      - inspection_line
+      - inspection_plan_line
       - inventory_adjustment_line
       - inventory_count_line
+      - inventory_issue_line
       - inventory_transaction
       - operation_resource_requirement
       - payment_term_line
       - process_instruction
+      - production_task_output
+      - purchase_contract_line
+      - purchase_contract_schedule
       - purchase_order_line
       - purchase_order_schedule
+      - rebate_settlement_line
       - receipt_line
       - requisition_line
       - resource_assignment
       - resource_availability
+      - sales_contract_line
+      - sales_contract_schedule
       - sales_order_line
       - sales_order_schedule
+      - sales_quotation_line
       - serial_transaction
       - service_request_line
       - shipment_line
+      - supplier_negotiation_line
+      - supplier_negotiation_supplier
+      - supplier_response_line
       - time_entry
       - transfer_order_line
       - transfer_shipment_line
       - vendor_invoice_line
       - vendor_invoice_schedule
+      - wave_line
+      - work_definition_item_requirement
       - work_definition_operation
       - work_definition_operation_output
       - work_definition_sequence
       - work_order_component
+      - work_order_equipment
       - work_order_operation
+      - work_order_permit
     not_applicable:
       posting:
         inventory_transaction: 库存台账行：过账由 inventory_adjustment / receipt / shipment
@@ -727,73 +1208,166 @@ archetypes:
   business_object:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 4
+      master_data: 19
+      transactional: 2
+      analytical: 1
     objects:
+    - consignment_consumption
+    - consignment_settlement
+    - contract
+    - contract_clause_snapshot
+    - contract_link
+    - contract_obligation
+    - contract_revision
+    - contract_version
+    - customer_consignment_consumption
+    - customer_consignment_site
+    - grir_accrual_run
     - project
     - project_task
     - project_task_dependency
+    - rebate_accrual
+    - rebate_settlement_run
+    - rebate_volume_snapshot
+    - supplier_form_answer
+    - supplier_negotiation
+    - supplier_process_participant
+    - supplier_qualification
     - task
     capabilities:
       audit:
-        enabled: 4
-        declared: 3
-        total: 4
-        coverage: 4/4
+        enabled: 22
+        declared: 22
+        total: 22
+        coverage: 22/22
       numbering:
-        enabled: 0
-        declared: 0
-        total: 4
-        coverage: 0/4
+        enabled: 4
+        declared: 4
+        total: 22
+        coverage: 4/22
       state_machine:
-        enabled: 1
-        declared: 1
-        total: 4
-        coverage: 1/4
+        enabled: 11
+        declared: 11
+        total: 22
+        coverage: 11/22
       posting:
-        enabled: 0
-        declared: 0
-        total: 4
-        coverage: 0/4
+        enabled: 3
+        declared: 3
+        total: 22
+        coverage: 3/22
       soft_delete:
         enabled: 0
-        declared: 3
-        total: 4
-        coverage: 0/4
+        declared: 21
+        total: 22
+        coverage: 0/22
       revision:
         enabled: 0
         declared: 0
-        total: 4
-        coverage: 0/4
+        total: 22
+        coverage: 0/22
     gaps:
       numbering:
+      - contract_clause_snapshot
+      - contract_link
+      - contract_obligation
+      - contract_revision
+      - contract_version
+      - customer_consignment_site
+      - grir_accrual_run
       - project
       - project_task
       - project_task_dependency
+      - rebate_accrual
+      - rebate_settlement_run
+      - rebate_volume_snapshot
+      - supplier_form_answer
+      - supplier_negotiation
+      - supplier_process_participant
+      - supplier_qualification
       - task
       state_machine:
+      - contract_clause_snapshot
+      - contract_link
+      - customer_consignment_site
       - project
       - project_task
       - project_task_dependency
+      - rebate_volume_snapshot
+      - supplier_form_answer
+      - supplier_negotiation
+      - supplier_process_participant
+      - supplier_qualification
       posting:
+      - consignment_consumption
+      - consignment_settlement
+      - contract
+      - contract_clause_snapshot
+      - contract_link
+      - contract_obligation
+      - contract_revision
+      - contract_version
+      - customer_consignment_consumption
+      - customer_consignment_site
       - project
       - project_task
       - project_task_dependency
+      - rebate_volume_snapshot
+      - supplier_form_answer
+      - supplier_negotiation
+      - supplier_process_participant
+      - supplier_qualification
       - task
       soft_delete:
+      - consignment_consumption
+      - consignment_settlement
+      - contract
+      - contract_clause_snapshot
+      - contract_link
+      - contract_obligation
+      - contract_revision
+      - contract_version
+      - customer_consignment_consumption
+      - customer_consignment_site
+      - grir_accrual_run
       - project
       - project_task
       - project_task_dependency
+      - rebate_accrual
+      - rebate_settlement_run
+      - rebate_volume_snapshot
+      - supplier_form_answer
+      - supplier_negotiation
+      - supplier_process_participant
+      - supplier_qualification
       - task
       revision:
+      - consignment_consumption
+      - consignment_settlement
+      - contract
+      - contract_clause_snapshot
+      - contract_link
+      - contract_obligation
+      - contract_revision
+      - contract_version
+      - customer_consignment_consumption
+      - customer_consignment_site
+      - grir_accrual_run
       - project
       - project_task
       - project_task_dependency
+      - rebate_accrual
+      - rebate_settlement_run
+      - rebate_volume_snapshot
+      - supplier_form_answer
+      - supplier_negotiation
+      - supplier_process_participant
+      - supplier_qualification
       - task
     not_applicable: {}
   core_entity:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 71
+      master_data: 93
     objects:
     - address
     - attribute_definition
@@ -804,18 +1378,25 @@ archetypes:
     - calendar
     - calendar_day
     - calendar_shift
+    - carrier
+    - case_type
+    - container_type
     - control_parameter_def
     - currency
     - currency_rate
     - customer_account
     - customer_sales_org
     - customer_salesperson_assignment
+    - dangerous_goods
+    - device_signal_mapping
     - division
     - document_type
     - domain
     - employee
+    - equipment
     - handling_unit
     - incoterm
+    - inspection_characteristic
     - item
     - item_attribute_value
     - item_group
@@ -825,6 +1406,10 @@ archetypes:
     - item_uom_conversion
     - line_type
     - location
+    - location_class
+    - location_format
+    - lock_code
+    - measuring_point
     - number_sequence
     - party
     - party_address
@@ -835,6 +1420,12 @@ archetypes:
     - person_profile
     - product
     - production_version
+    - reason_code
+    - rebate_accrual_calendar
+    - rebate_condition
+    - rebate_contract
+    - rebate_eligibility
+    - rebate_settlement_calendar
     - region
     - resource
     - resource_capability
@@ -853,50 +1444,55 @@ archetypes:
     - sla_coverage
     - sla_coverage_rule
     - sla_milestone
+    - storage_condition
     - sub_domain
     - tax_classification
     - tax_code
     - tax_rate
     - territory
     - territory_account_assignment
+    - transport_lane
+    - transport_service
     - type_definition
     - uom
     - uom_conversion
     - uom_group
     - vendor_account
     - version
+    - work_area
     - work_definition
+    - work_plan
     capabilities:
       audit:
-        enabled: 71
-        declared: 64
-        total: 71
-        coverage: 71/71
+        enabled: 93
+        declared: 90
+        total: 93
+        coverage: 93/93
       numbering:
-        enabled: 0
-        declared: 0
-        total: 71
-        coverage: 0/71
-      state_machine:
         enabled: 1
         declared: 1
-        total: 71
-        coverage: 1/71
+        total: 93
+        coverage: 1/93
+      state_machine:
+        enabled: 4
+        declared: 4
+        total: 93
+        coverage: 4/93
       posting:
         enabled: 0
         declared: 0
-        total: 71
-        coverage: 0/71
+        total: 93
+        coverage: 0/93
       soft_delete:
         enabled: 0
-        declared: 60
-        total: 71
-        coverage: 0/71
+        declared: 81
+        total: 93
+        coverage: 0/93
       revision:
         enabled: 1
         declared: 1
-        total: 71
-        coverage: 1/71
+        total: 93
+        coverage: 1/93
     gaps:
       numbering:
       - address
@@ -908,18 +1504,25 @@ archetypes:
       - calendar
       - calendar_day
       - calendar_shift
+      - carrier
+      - case_type
+      - container_type
       - control_parameter_def
       - currency
       - currency_rate
       - customer_account
       - customer_sales_org
       - customer_salesperson_assignment
+      - dangerous_goods
+      - device_signal_mapping
       - division
       - document_type
       - domain
       - employee
+      - equipment
       - handling_unit
       - incoterm
+      - inspection_characteristic
       - item
       - item_attribute_value
       - item_group
@@ -929,6 +1532,10 @@ archetypes:
       - item_uom_conversion
       - line_type
       - location
+      - location_class
+      - location_format
+      - lock_code
+      - measuring_point
       - number_sequence
       - party
       - party_address
@@ -939,6 +1546,11 @@ archetypes:
       - person_profile
       - product
       - production_version
+      - reason_code
+      - rebate_accrual_calendar
+      - rebate_condition
+      - rebate_eligibility
+      - rebate_settlement_calendar
       - region
       - resource
       - resource_capability
@@ -957,19 +1569,24 @@ archetypes:
       - sla_coverage
       - sla_coverage_rule
       - sla_milestone
+      - storage_condition
       - sub_domain
       - tax_classification
       - tax_code
       - tax_rate
       - territory
       - territory_account_assignment
+      - transport_lane
+      - transport_service
       - type_definition
       - uom
       - uom_conversion
       - uom_group
       - vendor_account
       - version
+      - work_area
       - work_definition
+      - work_plan
       state_machine:
       - address
       - attribute_definition
@@ -980,18 +1597,25 @@ archetypes:
       - calendar
       - calendar_day
       - calendar_shift
+      - carrier
+      - case_type
+      - container_type
       - control_parameter_def
       - currency
       - currency_rate
       - customer_account
       - customer_sales_org
       - customer_salesperson_assignment
+      - dangerous_goods
+      - device_signal_mapping
       - division
       - document_type
       - domain
       - employee
+      - equipment
       - handling_unit
       - incoterm
+      - inspection_characteristic
       - item
       - item_attribute_value
       - item_group
@@ -1001,6 +1625,10 @@ archetypes:
       - item_uom_conversion
       - line_type
       - location
+      - location_class
+      - location_format
+      - lock_code
+      - measuring_point
       - number_sequence
       - party
       - party_address
@@ -1011,6 +1639,9 @@ archetypes:
       - person_profile
       - product
       - production_version
+      - reason_code
+      - rebate_condition
+      - rebate_eligibility
       - region
       - resource
       - resource_capability
@@ -1028,19 +1659,24 @@ archetypes:
       - sla_coverage
       - sla_coverage_rule
       - sla_milestone
+      - storage_condition
       - sub_domain
       - tax_classification
       - tax_code
       - tax_rate
       - territory
       - territory_account_assignment
+      - transport_lane
+      - transport_service
       - type_definition
       - uom
       - uom_conversion
       - uom_group
       - vendor_account
       - version
+      - work_area
       - work_definition
+      - work_plan
       posting:
       - address
       - attribute_definition
@@ -1051,18 +1687,25 @@ archetypes:
       - calendar
       - calendar_day
       - calendar_shift
+      - carrier
+      - case_type
+      - container_type
       - control_parameter_def
       - currency
       - currency_rate
       - customer_account
       - customer_sales_org
       - customer_salesperson_assignment
+      - dangerous_goods
+      - device_signal_mapping
       - division
       - document_type
       - domain
       - employee
+      - equipment
       - handling_unit
       - incoterm
+      - inspection_characteristic
       - item
       - item_attribute_value
       - item_group
@@ -1072,6 +1715,10 @@ archetypes:
       - item_uom_conversion
       - line_type
       - location
+      - location_class
+      - location_format
+      - lock_code
+      - measuring_point
       - number_sequence
       - party
       - party_address
@@ -1082,6 +1729,12 @@ archetypes:
       - person_profile
       - product
       - production_version
+      - reason_code
+      - rebate_accrual_calendar
+      - rebate_condition
+      - rebate_contract
+      - rebate_eligibility
+      - rebate_settlement_calendar
       - region
       - resource
       - resource_capability
@@ -1100,19 +1753,24 @@ archetypes:
       - sla_coverage
       - sla_coverage_rule
       - sla_milestone
+      - storage_condition
       - sub_domain
       - tax_classification
       - tax_code
       - tax_rate
       - territory
       - territory_account_assignment
+      - transport_lane
+      - transport_service
       - type_definition
       - uom
       - uom_conversion
       - uom_group
       - vendor_account
       - version
+      - work_area
       - work_definition
+      - work_plan
       soft_delete:
       - address
       - attribute_definition
@@ -1123,18 +1781,25 @@ archetypes:
       - calendar
       - calendar_day
       - calendar_shift
+      - carrier
+      - case_type
+      - container_type
       - control_parameter_def
       - currency
       - currency_rate
       - customer_account
       - customer_sales_org
       - customer_salesperson_assignment
+      - dangerous_goods
+      - device_signal_mapping
       - division
       - document_type
       - domain
       - employee
+      - equipment
       - handling_unit
       - incoterm
+      - inspection_characteristic
       - item
       - item_attribute_value
       - item_group
@@ -1144,6 +1809,10 @@ archetypes:
       - item_uom_conversion
       - line_type
       - location
+      - location_class
+      - location_format
+      - lock_code
+      - measuring_point
       - number_sequence
       - party
       - party_address
@@ -1154,6 +1823,12 @@ archetypes:
       - person_profile
       - product
       - production_version
+      - reason_code
+      - rebate_accrual_calendar
+      - rebate_condition
+      - rebate_contract
+      - rebate_eligibility
+      - rebate_settlement_calendar
       - region
       - resource
       - resource_capability
@@ -1172,19 +1847,24 @@ archetypes:
       - sla_coverage
       - sla_coverage_rule
       - sla_milestone
+      - storage_condition
       - sub_domain
       - tax_classification
       - tax_code
       - tax_rate
       - territory
       - territory_account_assignment
+      - transport_lane
+      - transport_service
       - type_definition
       - uom
       - uom_conversion
       - uom_group
       - vendor_account
       - version
+      - work_area
       - work_definition
+      - work_plan
       revision:
       - address
       - attribute_definition
@@ -1195,18 +1875,25 @@ archetypes:
       - calendar
       - calendar_day
       - calendar_shift
+      - carrier
+      - case_type
+      - container_type
       - control_parameter_def
       - currency
       - currency_rate
       - customer_account
       - customer_sales_org
       - customer_salesperson_assignment
+      - dangerous_goods
+      - device_signal_mapping
       - division
       - document_type
       - domain
       - employee
+      - equipment
       - handling_unit
       - incoterm
+      - inspection_characteristic
       - item_attribute_value
       - item_group
       - item_structure
@@ -1215,6 +1902,10 @@ archetypes:
       - item_uom_conversion
       - line_type
       - location
+      - location_class
+      - location_format
+      - lock_code
+      - measuring_point
       - number_sequence
       - party
       - party_address
@@ -1225,6 +1916,12 @@ archetypes:
       - person_profile
       - product
       - production_version
+      - reason_code
+      - rebate_accrual_calendar
+      - rebate_condition
+      - rebate_contract
+      - rebate_eligibility
+      - rebate_settlement_calendar
       - region
       - resource
       - resource_capability
@@ -1243,19 +1940,24 @@ archetypes:
       - sla_coverage
       - sla_coverage_rule
       - sla_milestone
+      - storage_condition
       - sub_domain
       - tax_classification
       - tax_code
       - tax_rate
       - territory
       - territory_account_assignment
+      - transport_lane
+      - transport_service
       - type_definition
       - uom
       - uom_conversion
       - uom_group
       - vendor_account
       - version
+      - work_area
       - work_definition
+      - work_plan
     not_applicable: {}
   internal_anchor:
     bo_category: transactional
@@ -1267,7 +1969,7 @@ archetypes:
     capabilities:
       audit:
         enabled: 2
-        declared: 0
+        declared: 2
         total: 2
         coverage: 2/2
       numbering:
@@ -1315,50 +2017,56 @@ archetypes:
   master_data:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 1
+      master_data: 2
     objects:
+    - asset_financial_link
     - inventory_balance
     capabilities:
       audit:
-        enabled: 1
-        declared: 0
-        total: 1
-        coverage: 1/1
+        enabled: 2
+        declared: 2
+        total: 2
+        coverage: 2/2
       numbering:
         enabled: 0
         declared: 0
-        total: 1
-        coverage: 0/1
+        total: 2
+        coverage: 0/2
       state_machine:
         enabled: 0
         declared: 0
-        total: 1
-        coverage: 0/1
+        total: 2
+        coverage: 0/2
       posting:
         enabled: 0
         declared: 0
-        total: 1
-        coverage: 0/1
+        total: 2
+        coverage: 0/2
       soft_delete:
         enabled: 0
-        declared: 0
-        total: 1
-        coverage: 0/1
+        declared: 1
+        total: 2
+        coverage: 0/2
       revision:
         enabled: 0
         declared: 0
-        total: 1
-        coverage: 0/1
+        total: 2
+        coverage: 0/2
     gaps:
       numbering:
+      - asset_financial_link
       - inventory_balance
       state_machine:
+      - asset_financial_link
       - inventory_balance
       posting:
+      - asset_financial_link
       - inventory_balance
       soft_delete:
+      - asset_financial_link
       - inventory_balance
       revision:
+      - asset_financial_link
       - inventory_balance
     not_applicable: {}
   meta_object:
@@ -1426,7 +2134,7 @@ archetypes:
     capabilities:
       audit:
         enabled: 2
-        declared: 0
+        declared: 2
         total: 2
         coverage: 2/2
       numbering:
@@ -1474,69 +2182,81 @@ archetypes:
   relationship:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 4
+      master_data: 6
     objects:
     - employee_shift_assignment
     - item_xref
     - party_relation
     - relationship
+    - task_dependency
+    - work_plan_target
     capabilities:
       audit:
-        enabled: 4
-        declared: 2
-        total: 4
-        coverage: 4/4
+        enabled: 6
+        declared: 5
+        total: 6
+        coverage: 6/6
       numbering:
         enabled: 0
         declared: 0
-        total: 4
-        coverage: 0/4
+        total: 6
+        coverage: 0/6
       state_machine:
         enabled: 0
         declared: 0
-        total: 4
-        coverage: 0/4
+        total: 6
+        coverage: 0/6
       posting:
         enabled: 0
         declared: 0
-        total: 4
-        coverage: 0/4
+        total: 6
+        coverage: 0/6
       soft_delete:
         enabled: 0
-        declared: 2
-        total: 4
-        coverage: 0/4
+        declared: 3
+        total: 6
+        coverage: 0/6
       revision:
         enabled: 0
         declared: 0
-        total: 4
-        coverage: 0/4
+        total: 6
+        coverage: 0/6
     gaps:
       numbering:
       - employee_shift_assignment
       - item_xref
       - party_relation
       - relationship
+      - task_dependency
+      - work_plan_target
       state_machine:
       - employee_shift_assignment
       - item_xref
       - party_relation
       - relationship
+      - task_dependency
+      - work_plan_target
       posting:
       - employee_shift_assignment
       - item_xref
       - party_relation
       - relationship
+      - task_dependency
+      - work_plan_target
       soft_delete:
       - employee_shift_assignment
       - item_xref
       - party_relation
       - relationship
+      - task_dependency
+      - work_plan_target
       revision:
       - employee_shift_assignment
       - item_xref
       - party_relation
       - relationship
+      - task_dependency
+      - work_plan_target
     not_applicable: {}
   security_entity:
     bo_category: master_data
@@ -1566,7 +2286,7 @@ archetypes:
     capabilities:
       audit:
         enabled: 16
-        declared: 10
+        declared: 15
         total: 19
         coverage: 16/19
       numbering:
@@ -1710,7 +2430,7 @@ archetypes:
     capabilities:
       audit:
         enabled: 2
-        declared: 0
+        declared: 2
         total: 2
         coverage: 2/2
       numbering:
@@ -1758,7 +2478,7 @@ archetypes:
   system_entity:
     bo_category: configuration
     bo_category_breakdown:
-      configuration: 30
+      configuration: 31
     objects:
     - allocation_rule
     - audit_log
@@ -1782,6 +2502,7 @@ archetypes:
     - rate_table
     - rate_type
     - rule_hold
+    - rule_trace
     - service_event
     - sourcing_mode_policy
     - sourcing_rule
@@ -1792,35 +2513,35 @@ archetypes:
     - user
     capabilities:
       audit:
-        enabled: 30
-        declared: 23
-        total: 30
-        coverage: 30/30
+        enabled: 31
+        declared: 27
+        total: 31
+        coverage: 31/31
       numbering:
         enabled: 0
         declared: 0
-        total: 30
-        coverage: 0/30
+        total: 31
+        coverage: 0/31
       state_machine:
         enabled: 0
         declared: 0
-        total: 30
-        coverage: 0/30
+        total: 31
+        coverage: 0/31
       posting:
         enabled: 0
         declared: 0
-        total: 30
-        coverage: 0/30
+        total: 31
+        coverage: 0/31
       soft_delete:
         enabled: 0
         declared: 23
-        total: 30
-        coverage: 0/30
+        total: 31
+        coverage: 0/31
       revision:
         enabled: 0
         declared: 0
-        total: 30
-        coverage: 0/30
+        total: 31
+        coverage: 0/31
     gaps:
       numbering:
       - allocation_rule
@@ -1845,6 +2566,7 @@ archetypes:
       - rate_table
       - rate_type
       - rule_hold
+      - rule_trace
       - service_event
       - sourcing_mode_policy
       - sourcing_rule
@@ -1876,6 +2598,7 @@ archetypes:
       - rate_table
       - rate_type
       - rule_hold
+      - rule_trace
       - service_event
       - sourcing_mode_policy
       - sourcing_rule
@@ -1907,6 +2630,7 @@ archetypes:
       - rate_table
       - rate_type
       - rule_hold
+      - rule_trace
       - service_event
       - sourcing_mode_policy
       - sourcing_rule
@@ -1938,6 +2662,7 @@ archetypes:
       - rate_table
       - rate_type
       - rule_hold
+      - rule_trace
       - service_event
       - sourcing_mode_policy
       - sourcing_rule
@@ -1969,6 +2694,7 @@ archetypes:
       - rate_table
       - rate_type
       - rule_hold
+      - rule_trace
       - service_event
       - sourcing_mode_policy
       - sourcing_rule

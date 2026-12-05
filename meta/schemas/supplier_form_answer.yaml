@@ -1,0 +1,258 @@
+# 供应商生命周期 — 问卷答案
+# 依据: docs/specs/spec-supplier-lifecycle-object-model-2026-12-03.md v0.7 §4.3 / §19.3 / §20.2
+#
+# 定位: 单题答案（按题型落值），随应答隔离。
+#   ① 唯一 = UNIQUE(response_id, question_code)；
+#   ② 平台配置级子表，无 tenant_id（spec §19.3）；
+#   ③ 不声明 document，不单独成菜单。
+
+id: supplier_form_answer
+name: 供应商问卷答案
+table_name: supplier_form_answer
+description: 供应商问卷单题答案
+display_name_field: question_code
+parent_object: supplier_form_response
+tenancy: exempt
+tenancy_reason: 答案随应答隔离，租户归属由父表 supplier_form_response 表达，无独立 tenant_id
+generic_api_mode: full
+aspects: [audit_aspect]
+
+hierarchy:
+  enabled: true
+  parent_field: response_id
+
+semantics:
+  meaning: 供应商问卷答案
+  category: business_object
+  business_key: [response_id, question_code]
+
+deletion_policy:
+  mode: cascade
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: response_id
+    name: 所属应答
+    type: integer
+    db_column: response_id
+    required: true
+    description: 所属问卷应答（父字段）
+    semantics:
+      meaning: 所属应答
+      parent_key: true
+      import_order: 1
+      display:
+        type: association
+        target_type: supplier_form_response
+        display_field: response_no
+    ui: { widget: select, relation: supplier_form_response, hidden_in_form: true }
+
+  - id: question_code
+    name: 题目编码
+    type: string
+    db_column: question_code
+    required: true
+    max_length: 64
+    description: 模板 schema_json 中的题目编码
+    semantics:
+      meaning: 题目编码
+      import_order: 2
+      filterable: true
+      filter_type: text
+      filter_label: 题目编码
+      filter_scope: local
+    ui: { widget: input }
+
+  - id: answer_text
+    name: 文本答案
+    type: text
+    db_column: answer_text
+    nullable: true
+    description: 文本/单选/多选落值
+    semantics:
+      meaning: 文本答案
+    ui: { widget: textarea }
+
+  - id: answer_number
+    name: 数值答案
+    type: decimal
+    db_column: answer_number
+    nullable: true
+    precision: 18
+    scale: 6
+    description: 数字题落值
+    semantics:
+      meaning: 数值答案
+    ui: { widget: number }
+
+  - id: answer_date
+    name: 日期答案
+    type: date
+    db_column: answer_date
+    nullable: true
+    description: 日期题落值
+    semantics:
+      meaning: 日期答案
+    ui: { widget: date }
+
+  - id: answer_json
+    name: JSON 答案
+    type: text
+    db_column: answer_json
+    nullable: true
+    description: 多选/结构化题落值
+    semantics:
+      meaning: JSON 答案
+    ui: { widget: textarea, rows: 4 }
+
+  - id: attachment_id
+    name: 附件
+    type: integer
+    db_column: attachment_id
+    nullable: true
+    description: 附件题落值；复用附件服务
+    semantics:
+      meaning: 附件
+      display:
+        type: association
+        target_type: attachment
+        display_field: name
+    ui: { widget: attachment, relation: attachment, clearable: true }
+
+  - id: score
+    name: 得分
+    type: decimal
+    db_column: score
+    nullable: true
+    precision: 6
+    scale: 2
+    description: 人工/自动评分
+    semantics:
+      meaning: 得分
+    ui: { widget: number }
+
+  - id: is_knockout
+    name: 淘汰项
+    type: boolean
+    db_column: is_knockout
+    required: true
+    default: false
+    description: 是否命中淘汰项（P1 使用）
+    semantics:
+      meaning: 是否命中淘汰项
+      filterable: true
+      filter_type: boolean
+      filter_label: 淘汰项
+      filter_scope: local
+    ui: { widget: switch }
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    semantics:
+      readonly_always: true
+    ui: { widget: datetime, editable: false, hidden_in_form: true }
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    semantics:
+      readonly_always: true
+    ui: { widget: datetime, editable: false, hidden_in_form: true }
+
+indexes:
+  - fields: [response_id, question_code]
+    unique: true
+    name: uq_supplier_form_answer_question
+  - fields: [response_id]
+    name: idx_supplier_form_answer_response
+
+relations:
+  - id: supplier_form_answer_to_response
+    name: 所属应答
+    type: reference
+    target: supplier_form_response
+    source_field: response_id
+    target_field: id
+    cardinality: N:1
+    description: 所属问卷应答
+  - id: supplier_form_answer_to_attachment
+    name: 附件
+    type: reference
+    target: attachment
+    source_field: attachment_id
+    target_field: id
+    cardinality: N:1
+    description: 附件引用（可空）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 问卷答案
+    columns:
+      - { field: question_code, width: 180 }
+      - { field: answer_text, width: 260, type: ellipsis }
+      - { field: answer_number, width: 120 }
+      - { field: answer_date, width: 120, format: date }
+      - { field: attachment_id, width: 140 }
+      - { field: score, width: 100 }
+      - { field: is_knockout, width: 100 }
+    selection:
+      enabled: true
+      mode: multiple
+    defaultSort:
+      field: question_code
+      order: asc
+  form:
+    title: 答案
+    layout: vertical
+    sections:
+      - title: 题目
+        columns:
+          - fields: [response_id, question_code]
+      - title: 答案值
+        columns:
+          - fields: [answer_text, answer_number]
+          - fields: [answer_date, answer_json]
+          - fields: [attachment_id]
+      - title: 评分
+        columns:
+          - fields: [score, is_knockout]
+  detail:
+    layout: tabs
+    title: 答案详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        order: 10
+        fields: [response_id, question_code, answer_text, answer_number, answer_date, answer_json, attachment_id, score, is_knockout]

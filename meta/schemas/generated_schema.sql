@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-04 07:03:40.826563
+-- 生成时间: 2026-12-05 10:20:59.047540
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -148,6 +148,7 @@ CREATE TABLE IF NOT EXISTS asset_tasks (
     to_custodian VARCHAR(200),
     created_at DATETIME NOT NULL,
     tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
     UNIQUE (tenant_id, task_id)
 )
 
@@ -2555,7 +2556,8 @@ CREATE TABLE IF NOT EXISTS equipment_installations (
     commission_result VARCHAR(20) CHECK (commission_result IN ('PASS', 'CONDITIONAL', 'FAIL')),
     commission_note TEXT,
     note TEXT,
-    tenant_id INTEGER NOT NULL DEFAULT 1
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
 )
 
 -- 排斥组: 排斥组——同组内多候选命中时的消解规则（多候选取优）
@@ -3758,6 +3760,7 @@ CREATE TABLE IF NOT EXISTS measurement_records (
     entered_by INTEGER,
     note TEXT,
     tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
     FOREIGN KEY (process_instruction_id) REFERENCES process_instructions(id)
 )
 
@@ -4507,6 +4510,7 @@ CREATE TABLE IF NOT EXISTS production_tasks (
     qty_scrapped REAL NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL,
     tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
     UNIQUE (tenant_id, task_id)
 )
 
@@ -6564,7 +6568,8 @@ CREATE TABLE IF NOT EXISTS signature_requests (
     idempotency_key VARCHAR(64),
     requested_by VARCHAR(80),
     remark VARCHAR(500),
-    tenant_id INTEGER NOT NULL DEFAULT 1
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
 )
 
 -- 签署任务: 签署任务（1 行 = 1 参与方对 1 个文件的一次动作）
@@ -6774,6 +6779,121 @@ CREATE TABLE IF NOT EXISTS storage_conditions (
     UNIQUE (tenant_id, code)
 )
 
+-- 供应商问卷答案: 供应商问卷单题答案
+CREATE TABLE IF NOT EXISTS supplier_form_answer (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    response_id INTEGER NOT NULL,
+    question_code VARCHAR(64) NOT NULL,
+    answer_text TEXT,
+    answer_number REAL,
+    answer_date DATETIME,
+    answer_json TEXT,
+    attachment_id INTEGER,
+    score REAL,
+    is_knockout INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    FOREIGN KEY (response_id) REFERENCES supplier_form_response(id),
+    FOREIGN KEY (attachment_id) REFERENCES attachments(id)
+)
+
+-- 供应商问卷应答: 供应商问卷应答（一次填报实例）
+CREATE TABLE IF NOT EXISTS supplier_form_response (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    response_no VARCHAR(40) NOT NULL,
+    process_id INTEGER NOT NULL,
+    template_version_id INTEGER NOT NULL,
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'returned', 'accepted', 'rejected')),
+    revision_no INTEGER NOT NULL DEFAULT 1,
+    total_score REAL,
+    submitted_at DATETIME,
+    accepted_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, response_no),
+    FOREIGN KEY (process_id) REFERENCES supplier_lifecycle_process(id),
+    FOREIGN KEY (template_version_id) REFERENCES supplier_form_template_version(id)
+)
+
+-- 供应商表单模板: 供应商注册/资格/变更/绩效问卷模板
+CREATE TABLE IF NOT EXISTS supplier_form_template (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    template_code VARCHAR(40) NOT NULL,
+    template_type VARCHAR(200) NOT NULL CHECK (template_type IN ('registration', 'qualification', 'change', 'performance_survey')),
+    name VARCHAR(120) NOT NULL,
+    description TEXT,
+    category_id INTEGER,
+    country_code VARCHAR(2),
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'retired')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, template_code),
+    FOREIGN KEY (category_id) REFERENCES category(id)
+)
+
+-- 供应商表单模板版本: 供应商表单模板版本（题目 / 评分规则）
+CREATE TABLE IF NOT EXISTS supplier_form_template_version (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    template_id INTEGER NOT NULL,
+    version_no INTEGER NOT NULL,
+    schema_json TEXT NOT NULL,
+    scoring_mode VARCHAR(200) NOT NULL DEFAULT 'none' CHECK (scoring_mode IN ('none', 'sum', 'weighted')),
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'retired')),
+    published_at DATETIME,
+    published_by VARCHAR(80),
+    created_at DATETIME,
+    updated_at DATETIME,
+    FOREIGN KEY (template_id) REFERENCES supplier_form_template(id)
+)
+
+-- 供应商生命周期流程: 供应商生命周期流程聚合根（请求/注册/资格/首选/淘汰/变更共用单根）
+CREATE TABLE IF NOT EXISTS supplier_lifecycle_process (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    process_no VARCHAR(40) NOT NULL,
+    document_type_id INTEGER NOT NULL,
+    status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'invited', 'in_progress', 'submitted', 'in_review', 'approved', 'rejected', 'completed', 'cancelled', 'expired')),
+    subject_party_id INTEGER,
+    relation_id INTEGER,
+    vendor_account_id INTEGER,
+    category_id INTEGER,
+    org_id INTEGER NOT NULL,
+    site_id INTEGER,
+    parent_process_id INTEGER,
+    source VARCHAR(200) NOT NULL DEFAULT 'internal' CHECK (source IN ('internal', 'supplier_self', 'import', 'system')),
+    owner_user_id INTEGER,
+    reason TEXT,
+    reason_code VARCHAR(200) CHECK (reason_code IN ('quality', 'compliance', 'risk', 'fraud', 'performance', 'supplier_exit', 'other')),
+    change_type VARCHAR(200) CHECK (change_type IN ('contact', 'address', 'bank', 'tax', 'legal_name', 'category_add', 'category_remove', 'reactivate')),
+    decision VARCHAR(200) NOT NULL DEFAULT 'none' CHECK (decision IN ('none', 'registered', 'qualified', 'conditionally_qualified', 'not_qualified', 'preferred', 'disqualified', 'approved', 'rejected')),
+    decision_note TEXT,
+    conditions TEXT,
+    valid_from DATETIME,
+    valid_to DATETIME,
+    approval_status VARCHAR(200) NOT NULL DEFAULT 'not_required' CHECK (approval_status IN ('not_required', 'pending', 'approved', 'rejected')),
+    submitted_at DATETIME,
+    decided_at DATETIME,
+    closed_at DATETIME,
+    error_log TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, process_no)
+)
+
 -- 供应商谈判: 供应商寻源谈判（询价 / 信息征询）
 CREATE TABLE IF NOT EXISTS supplier_negotiations (
     created_by VARCHAR(200),
@@ -6863,6 +6983,64 @@ CREATE TABLE IF NOT EXISTS supplier_negotiation_suppliers (
     FOREIGN KEY (supplier_party_id) REFERENCES parties(id),
     FOREIGN KEY (vendor_account_id) REFERENCES vendor_accounts(id),
     FOREIGN KEY (sourcing_rule_line_id) REFERENCES sourcing_rule_lines(id)
+)
+
+-- 供应商流程参与人: 供应商生命周期流程参与人（联系人 / 评审 / 负责人 / 观察者）
+CREATE TABLE IF NOT EXISTS supplier_process_participant (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    process_id INTEGER NOT NULL,
+    party_id INTEGER NOT NULL,
+    user_id INTEGER,
+    role VARCHAR(200) NOT NULL DEFAULT 'observer' CHECK (role IN ('supplier_contact', 'reviewer', 'owner', 'observer')),
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    notified_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (process_id) REFERENCES supplier_lifecycle_process(id),
+    FOREIGN KEY (party_id) REFERENCES parties(id),
+    FOREIGN KEY (user_id) REFERENCES users(id)
+)
+
+-- 供应商资格: 供应商资格结论投影（按 scope 的有效 / 历史资格）
+CREATE TABLE IF NOT EXISTS supplier_qualification (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    qualification_no VARCHAR(40) NOT NULL,
+    relation_id INTEGER NOT NULL,
+    vendor_account_id INTEGER,
+    category_id INTEGER NOT NULL,
+    org_id INTEGER NOT NULL,
+    site_id INTEGER,
+    decision VARCHAR(200) NOT NULL CHECK (decision IN ('qualified', 'conditionally_qualified', 'not_qualified')),
+    score REAL,
+    valid_from DATETIME NOT NULL,
+    valid_to DATETIME,
+    status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'expired', 'revoked', 'superseded')),
+    source_process_id INTEGER NOT NULL,
+    evidence_ref VARCHAR(128),
+    next_review_at DATETIME,
+    revoked_by_process_id INTEGER,
+    conditions TEXT,
+    revoked_at DATETIME,
+    revoked_reason TEXT,
+    superseded_by_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, qualification_no),
+    FOREIGN KEY (relation_id) REFERENCES party_relations(id),
+    FOREIGN KEY (vendor_account_id) REFERENCES vendor_accounts(id),
+    FOREIGN KEY (category_id) REFERENCES category(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (site_id) REFERENCES site(id),
+    FOREIGN KEY (source_process_id) REFERENCES supplier_lifecycle_process(id),
+    FOREIGN KEY (revoked_by_process_id) REFERENCES supplier_lifecycle_process(id)
 )
 
 -- 供应商报价: 供应商报价（按轮次修订；授标真源在报价行）
@@ -7101,7 +7279,8 @@ CREATE TABLE IF NOT EXISTS task_exceptions (
     attachment_ref VARCHAR(255),
     note VARCHAR(255),
     created_at DATETIME NOT NULL,
-    tenant_id INTEGER NOT NULL DEFAULT 1
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
 )
 
 -- 派工包: 任务分组与派工单元（不产账、不存进度）
@@ -7547,7 +7726,8 @@ CREATE TABLE IF NOT EXISTS transport_handovers (
     discrepancy_code VARCHAR(40),
     note VARCHAR(255),
     created_at DATETIME NOT NULL,
-    tenant_id INTEGER NOT NULL DEFAULT 1
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
 )
 
 -- 运输线路: 运输线路（层级 + 编码端点，按运输方式区分）
@@ -7919,6 +8099,7 @@ CREATE TABLE IF NOT EXISTS warehouse_tasks (
     wave_line_id INTEGER,
     created_at DATETIME NOT NULL,
     tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
     UNIQUE (tenant_id, task_id)
 )
 
@@ -8682,6 +8863,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_asset_tasks_task ON asset_tasks(tenant_id, 
 CREATE INDEX IF NOT EXISTS idx_asset_tasks_equipment ON asset_tasks(equipment_id)
 CREATE INDEX IF NOT EXISTS idx_asset_tasks_to_location ON asset_tasks(to_location_id)
 CREATE INDEX IF NOT EXISTS idx_asset_tasks_tenant ON asset_tasks(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_asset_tasks_uid ON asset_tasks(uid)
 
 -- Indexes for 附件
 CREATE INDEX IF NOT EXISTS idx_attachments_tenant ON attachments(tenant_id)
@@ -8993,7 +9175,6 @@ CREATE INDEX IF NOT EXISTS idx_contracts_status ON contracts(status)
 CREATE INDEX IF NOT EXISTS idx_contracts_effective_to ON contracts(effective_to)
 CREATE INDEX IF NOT EXISTS idx_contracts_customer ON contracts(customer_id)
 CREATE INDEX IF NOT EXISTS idx_contracts_supplier ON contracts(supplier_id)
-CREATE INDEX IF NOT EXISTS idx_contracts_previous ON contracts(previous_contract_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_contracts_previous ON contracts(tenant_id, previous_contract_id) WHERE previous_contract_id is not null
 CREATE INDEX IF NOT EXISTS idx_contracts_tenant ON contracts(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_contracts_uid ON contracts(uid)
@@ -9342,6 +9523,7 @@ CREATE INDEX IF NOT EXISTS ix_install_location ON equipment_installations(locati
 CREATE INDEX IF NOT EXISTS ix_install_period ON equipment_installations(equipment_id, installed_at, dismantled_at)
 CREATE UNIQUE INDEX IF NOT EXISTS uk_install_active ON equipment_installations(tenant_id, equipment_id) WHERE dismantled_at IS NULL
 CREATE INDEX IF NOT EXISTS idx_equipment_installations_tenant ON equipment_installations(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_equipment_installations_uid ON equipment_installations(uid)
 
 -- Indexes for 排斥组
 CREATE UNIQUE INDEX IF NOT EXISTS idx_exclusion_group_code ON exclusion_groups(tenant_id, code)
@@ -9728,6 +9910,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_mr_obs ON measurement_records(tenant_id, su
 CREATE INDEX IF NOT EXISTS ix_mr_subject ON measurement_records(subject_type, subject_id, observed_at)
 CREATE INDEX IF NOT EXISTS ix_mr_point ON measurement_records(measuring_point_id, observed_at)
 CREATE INDEX IF NOT EXISTS idx_measurement_records_tenant ON measurement_records(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_measurement_records_uid ON measurement_records(uid)
 
 -- Indexes for 测量点
 CREATE UNIQUE INDEX IF NOT EXISTS uk_mp_code ON measuring_points(tenant_id, object_type, object_id, code)
@@ -9911,6 +10094,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_production_tasks_task ON production_tasks(t
 CREATE INDEX IF NOT EXISTS idx_production_tasks_operation ON production_tasks(operation_id)
 CREATE INDEX IF NOT EXISTS idx_production_tasks_resource_group ON production_tasks(resource_group_id)
 CREATE INDEX IF NOT EXISTS idx_production_tasks_tenant ON production_tasks(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_production_tasks_uid ON production_tasks(uid)
 
 -- Indexes for 生产报工明细
 CREATE UNIQUE INDEX IF NOT EXISTS uq_production_task_outputs_line ON production_task_outputs(tenant_id, task_id, output_line_id)
@@ -10463,6 +10647,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_signature_idempotency ON signature_requests
 CREATE INDEX IF NOT EXISTS ix_signature_request_bo ON signature_requests(business_object_type, business_object_id)
 CREATE INDEX IF NOT EXISTS ix_signature_request_status ON signature_requests(status, created_at)
 CREATE INDEX IF NOT EXISTS idx_signature_requests_tenant ON signature_requests(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_signature_requests_uid ON signature_requests(uid)
 
 -- Indexes for 签署任务
 CREATE UNIQUE INDEX IF NOT EXISTS uq_signature_task ON signature_tasks(tenant_id, request_id, participant_id, document_id, action)
@@ -10538,6 +10723,43 @@ CREATE INDEX IF NOT EXISTS idx_storage_conditions_name ON storage_conditions(nam
 CREATE INDEX IF NOT EXISTS idx_storage_conditions_tenant ON storage_conditions(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_storage_conditions_uid ON storage_conditions(uid)
 
+-- Indexes for 供应商问卷答案
+CREATE INDEX IF NOT EXISTS idx_supplier_form_answer_attachment_id ON supplier_form_answer(attachment_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_form_answer_question ON supplier_form_answer(response_id, question_code)
+CREATE INDEX IF NOT EXISTS idx_supplier_form_answer_response ON supplier_form_answer(response_id)
+
+-- Indexes for 供应商问卷应答
+CREATE INDEX IF NOT EXISTS idx_supplier_form_response_process_id ON supplier_form_response(process_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_form_response_process_status ON supplier_form_response(process_id, status)
+CREATE INDEX IF NOT EXISTS idx_supplier_form_response_version ON supplier_form_response(template_version_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_form_response_submitted_at ON supplier_form_response(submitted_at)
+CREATE INDEX IF NOT EXISTS idx_supplier_form_response_tenant ON supplier_form_response(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_form_response_uid ON supplier_form_response(uid)
+
+-- Indexes for 供应商表单模板
+CREATE INDEX IF NOT EXISTS idx_supplier_form_template_type_status ON supplier_form_template(template_type, status)
+CREATE INDEX IF NOT EXISTS idx_supplier_form_template_category ON supplier_form_template(category_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_form_template_name ON supplier_form_template(name)
+CREATE INDEX IF NOT EXISTS idx_supplier_form_template_id ON supplier_form_template(id)
+CREATE INDEX IF NOT EXISTS idx_supplier_form_template_tenant ON supplier_form_template(tenant_id)
+
+-- Indexes for 供应商表单模板版本
+CREATE INDEX IF NOT EXISTS idx_supplier_form_template_version_template_id ON supplier_form_template_version(template_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_form_template_version ON supplier_form_template_version(template_id, version_no)
+CREATE INDEX IF NOT EXISTS idx_supplier_form_version_template_status ON supplier_form_template_version(template_id, status)
+
+-- Indexes for 供应商生命周期流程
+CREATE UNIQUE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_process_no ON supplier_lifecycle_process(tenant_id, process_no)
+CREATE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_status_document_type_id ON supplier_lifecycle_process(status, document_type_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_relation_id_created_at ON supplier_lifecycle_process(relation_id, created_at)
+CREATE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_subject_party_id ON supplier_lifecycle_process(subject_party_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_category_id_org_id_status ON supplier_lifecycle_process(category_id, org_id, status)
+CREATE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_owner_user_id_status ON supplier_lifecycle_process(owner_user_id, status)
+CREATE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_parent_process_id ON supplier_lifecycle_process(parent_process_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_process_inflight_scope ON supplier_lifecycle_process(tenant_id, relation_id, document_type_id, COALESCE(change_type, ''), category_id, COALESCE(org_id, 0), COALESCE(site_id, 0)) WHERE status NOT IN ('completed','rejected','cancelled')
+CREATE INDEX IF NOT EXISTS idx_supplier_lifecycle_process_tenant ON supplier_lifecycle_process(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_lifecycle_process_uid ON supplier_lifecycle_process(uid)
+
 -- Indexes for 供应商谈判
 CREATE INDEX IF NOT EXISTS idx_supplier_negotiations_currency_id ON supplier_negotiations(currency_id)
 CREATE INDEX IF NOT EXISTS idx_supplier_negotiations_requisition_id ON supplier_negotiations(requisition_id)
@@ -10563,6 +10785,26 @@ CREATE INDEX IF NOT EXISTS idx_sns_negotiation ON supplier_negotiation_suppliers
 CREATE INDEX IF NOT EXISTS idx_sns_supplier ON supplier_negotiation_suppliers(supplier_party_id)
 CREATE INDEX IF NOT EXISTS idx_supplier_negotiation_suppliers_invited_at ON supplier_negotiation_suppliers(invited_at)
 CREATE INDEX IF NOT EXISTS idx_supplier_negotiation_suppliers_tenant ON supplier_negotiation_suppliers(tenant_id)
+
+-- Indexes for 供应商流程参与人
+CREATE INDEX IF NOT EXISTS idx_supplier_process_participant_user_id ON supplier_process_participant(user_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_process_participant ON supplier_process_participant(tenant_id, process_id, party_id, role)
+CREATE INDEX IF NOT EXISTS idx_supplier_participant_process ON supplier_process_participant(process_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_participant_party ON supplier_process_participant(party_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_process_participant_id ON supplier_process_participant(id)
+CREATE INDEX IF NOT EXISTS idx_supplier_process_participant_tenant ON supplier_process_participant(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_process_participant_uid ON supplier_process_participant(uid)
+
+-- Indexes for 供应商资格
+CREATE INDEX IF NOT EXISTS idx_supplier_qualification_vendor_account_id ON supplier_qualification(vendor_account_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_qualification_category_id ON supplier_qualification(category_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_qualification_org_id ON supplier_qualification(org_id)
+CREATE INDEX IF NOT EXISTS idx_supplier_qualification_site_id ON supplier_qualification(site_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_supplier_qualification_scope_start ON supplier_qualification(tenant_id, relation_id, category_id, org_id, COALESCE(site_id, 0), valid_from) WHERE status IN ('active','expired')
+CREATE INDEX IF NOT EXISTS idx_supplier_qualification_scope ON supplier_qualification(relation_id, category_id, org_id, site_id, valid_from)
+CREATE INDEX IF NOT EXISTS idx_supplier_qualification_review ON supplier_qualification(status, next_review_at)
+CREATE INDEX IF NOT EXISTS idx_supplier_qualification_tenant ON supplier_qualification(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_supplier_qualification_uid ON supplier_qualification(uid)
 
 -- Indexes for 供应商报价
 CREATE INDEX IF NOT EXISTS idx_supplier_responses_currency_id ON supplier_responses(currency_id)
@@ -10616,6 +10858,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_task_exceptions_task_seq ON task_exceptions
 CREATE INDEX IF NOT EXISTS idx_task_exceptions_type_status ON task_exceptions(exception_type, status)
 CREATE INDEX IF NOT EXISTS idx_task_exceptions_case ON task_exceptions(case_id)
 CREATE INDEX IF NOT EXISTS idx_task_exceptions_tenant ON task_exceptions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_task_exceptions_uid ON task_exceptions(uid)
 
 -- Indexes for 派工包
 CREATE UNIQUE INDEX IF NOT EXISTS uq_task_groups_no ON task_groups(tenant_id, group_no)
@@ -10743,6 +10986,7 @@ CREATE INDEX IF NOT EXISTS idx_handovers_vehicle ON transport_handovers(actual_v
 CREATE INDEX IF NOT EXISTS idx_handovers_dock ON transport_handovers(actual_dock_resource_id)
 CREATE INDEX IF NOT EXISTS idx_handovers_start ON transport_handovers(actual_start_at)
 CREATE INDEX IF NOT EXISTS idx_transport_handovers_tenant ON transport_handovers(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_transport_handovers_uid ON transport_handovers(uid)
 
 -- Indexes for 运输线路
 CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_lane_code ON transport_lanes(tenant_id, code)
@@ -10859,6 +11103,7 @@ CREATE INDEX IF NOT EXISTS idx_wt_to_location ON warehouse_tasks(to_location_id)
 CREATE INDEX IF NOT EXISTS idx_wt_hu ON warehouse_tasks(hu_id)
 CREATE INDEX IF NOT EXISTS idx_wt_work_area ON warehouse_tasks(work_area_id)
 CREATE INDEX IF NOT EXISTS idx_warehouse_tasks_tenant ON warehouse_tasks(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_warehouse_tasks_uid ON warehouse_tasks(uid)
 
 -- Indexes for 波次
 CREATE UNIQUE INDEX IF NOT EXISTS uq_waves_no ON waves(tenant_id, wave_no)

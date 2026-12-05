@@ -1,0 +1,243 @@
+# 供应商生命周期流程 — 参与人
+# 依据: docs/specs/spec-supplier-lifecycle-object-model-2026-12-03.md v0.7 §4.2 / §19.3
+#
+# 定位: supplier_lifecycle_process 的子对象，记录供应商联系人与内部评审/负责人/观察者。
+#   ① 唯一 = UNIQUE(process_id, party_id, role)；
+#   ② role 不含 approver：审批人真源为 tasks / task_participations（spec §19 A-06）；
+#   ③ 不单独成菜单，作为流程详情页分区。
+
+id: supplier_process_participant
+name: 供应商流程参与人
+table_name: supplier_process_participant
+description: 供应商生命周期流程参与人（联系人 / 评审 / 负责人 / 观察者）
+display_name_field: party_id
+parent_object: supplier_lifecycle_process
+generic_api_mode: full
+aspects: [audit_aspect]
+
+hierarchy:
+  enabled: true
+  parent_field: process_id
+
+semantics:
+  meaning: 供应商流程参与人
+  category: business_object
+  business_key: [process_id, party_id, role]
+
+deletion_policy:
+  mode: cascade
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: process_id
+    name: 所属流程
+    type: integer
+    db_column: process_id
+    required: true
+    description: 所属供应商生命周期流程（父字段）
+    semantics:
+      meaning: 所属流程
+      parent_key: true
+      import_order: 1
+      display:
+        type: association
+        target_type: supplier_lifecycle_process
+        display_field: process_no
+    ui: { widget: select, relation: supplier_lifecycle_process, hidden_in_form: true }
+
+  - id: party_id
+    name: 参与方
+    type: integer
+    db_column: party_id
+    required: true
+    description: 参与方（供应商联系人或内部用户所属 party）
+    semantics:
+      meaning: 参与方
+      import_order: 2
+      display:
+        type: association
+        target_type: party
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 参与方
+      filter_scope: local
+    ui: { widget: select, relation: party, multiple: false }
+
+  - id: user_id
+    name: 登录用户
+    type: integer
+    db_column: user_id
+    nullable: true
+    description: 门户登录用户（可空）
+    semantics:
+      meaning: 关联登录用户
+      display:
+        type: association
+        target_type: user
+        display_field: name
+    ui: { widget: select, relation: user, multiple: false, clearable: true }
+
+  - id: role
+    name: 角色
+    type: string
+    db_column: role
+    required: true
+    default: observer
+    description: 参与角色（审批人不在本表，来源 tasks）
+    semantics:
+      meaning: 参与角色
+      filterable: true
+      filter_type: enum
+      filter_label: 角色
+      filter_scope: local
+    enum_values:
+      - { value: supplier_contact, label: 供应商联系人, color: primary }
+      - { value: reviewer, label: 评审人, color: blue }
+      - { value: owner, label: 负责人, color: green }
+      - { value: observer, label: 观察者, color: gray, is_initial: true }
+    value_help:
+      source:
+        type: enum
+        enum_type_id: supplier_process_participant_role
+    ui: { widget: select }
+
+  - id: is_primary
+    name: 主联系人
+    type: boolean
+    db_column: is_primary
+    required: true
+    default: false
+    description: 是否主联系人
+    semantics:
+      meaning: 是否主联系人
+      filterable: true
+      filter_type: boolean
+      filter_label: 主联系人
+      filter_scope: local
+    ui: { widget: switch }
+
+  - id: notified_at
+    name: 最近通知时间
+    type: datetime
+    db_column: notified_at
+    nullable: true
+    description: 最近一次通知时间（服务层写入）
+    semantics:
+      meaning: 最近通知时间
+      readonly_always: true
+    ui: { widget: datetime, editable: false, hidden_in_form: true }
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    semantics:
+      readonly_always: true
+    ui: { widget: datetime, editable: false, hidden_in_form: true }
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    semantics:
+      readonly_always: true
+    ui: { widget: datetime, editable: false, hidden_in_form: true }
+
+indexes:
+  - fields: [process_id, party_id, role]
+    unique: true
+    name: uq_supplier_process_participant
+  - fields: [process_id]
+    name: idx_supplier_participant_process
+  - fields: [party_id]
+    name: idx_supplier_participant_party
+
+relations:
+  - id: supplier_process_participant_to_process
+    name: 所属流程
+    type: reference
+    target: supplier_lifecycle_process
+    source_field: process_id
+    target_field: id
+    cardinality: N:1
+    description: 所属供应商生命周期流程
+  - id: supplier_process_participant_to_party
+    name: 参与方
+    type: reference
+    target: party
+    source_field: party_id
+    target_field: id
+    cardinality: N:1
+    description: 参与方主体
+  - id: supplier_process_participant_to_user
+    name: 登录用户
+    type: reference
+    target: user
+    source_field: user_id
+    target_field: id
+    cardinality: N:1
+    description: 门户登录用户（可空）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 流程参与人
+    columns:
+      - { field: party_id, width: 220 }
+      - { field: user_id, width: 160 }
+      - { field: role, width: 120, filterable: true, filter_type: select }
+      - { field: is_primary, width: 100 }
+      - { field: notified_at, width: 160, format: datetime }
+    selection:
+      enabled: true
+      mode: multiple
+    defaultSort:
+      field: id
+      order: asc
+  form:
+    title: 参与人信息
+    layout: vertical
+    sections:
+      - title: 参与方
+        columns:
+          - fields: [party_id, user_id]
+      - title: 角色
+        columns:
+          - fields: [role, is_primary]
+  detail:
+    layout: tabs
+    title: 流程参与人详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        order: 10
+        fields: [party_id, user_id, role, is_primary, notified_at]

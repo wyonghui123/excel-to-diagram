@@ -1,0 +1,243 @@
+# 供应商生命周期 — 表单模板版本
+# 依据: docs/specs/spec-supplier-lifecycle-object-model-2026-12-03.md v0.7 §4.3 / §19.3
+#
+# 定位: 模板的不可变版本；题目、显示条件、评分项与权重以 schema_json 为唯一真源。
+#   ① 唯一 = UNIQUE(template_id, version_no)；
+#   ② 应答实例通过 supplier_form_response.template_version_id 锁定版本；
+#   ③ 平台级配置，无 tenant_id（spec §19.3）。
+
+id: supplier_form_template_version
+name: 供应商表单模板版本
+table_name: supplier_form_template_version
+description: 供应商表单模板版本（题目 / 评分规则）
+display_name_field: version_no
+parent_object: supplier_form_template
+tenancy: exempt
+tenancy_reason: 模板版本为平台级配置，由 supplier_form_response.template_version_id 锁定，无租户维度
+aspects: [audit_aspect]
+
+hierarchy:
+  enabled: true
+  parent_field: template_id
+
+semantics:
+  meaning: 供应商表单模板版本
+  category: business_config
+  business_key: [template_id, version_no]
+
+deletion_policy:
+  mode: restrict
+  restrict_on: [supplier_form_response]
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: template_id
+    name: 所属模板
+    type: integer
+    db_column: template_id
+    required: true
+    description: 所属表单模板（父字段）
+    semantics:
+      meaning: 所属模板
+      parent_key: true
+      import_order: 1
+      display:
+        type: association
+        target_type: supplier_form_template
+        display_field: name
+    ui: { widget: select, relation: supplier_form_template, hidden_in_form: true }
+
+  - id: version_no
+    name: 版本号
+    type: integer
+    db_column: version_no
+    required: true
+    description: 版本号（同一模板内递增）
+    semantics:
+      meaning: 版本号
+      import_order: 2
+      filterable: true
+      filter_type: number
+      filter_label: 版本号
+      filter_scope: local
+    ui: { widget: number }
+
+  - id: schema_json
+    name: 题目定义
+    type: text
+    db_column: schema_json
+    required: true
+    description: 题目、类型、必填、选项、显示条件、评分项与权重（JSON）
+    semantics:
+      meaning: 题目定义 JSON
+    ui: { widget: textarea, rows: 8 }
+
+  - id: scoring_mode
+    name: 评分方式
+    type: string
+    db_column: scoring_mode
+    required: true
+    default: none
+    description: 评分方式
+    semantics:
+      meaning: 评分方式
+      filterable: true
+      filter_type: enum
+      filter_label: 评分方式
+      filter_scope: local
+    enum_values:
+      - { value: none, label: 不计分, color: gray, is_initial: true }
+      - { value: sum, label: 累加, color: blue }
+      - { value: weighted, label: 加权, color: primary }
+    value_help:
+      source:
+        type: enum
+        enum_type_id: supplier_form_scoring_mode
+    ui: { widget: select }
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    description: 版本状态
+    semantics:
+      meaning: 版本状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    enum_values:
+      - { value: draft, label: 草稿, color: info, category: active, is_initial: true }
+      - { value: published, label: 已发布, color: success, category: active }
+      - { value: retired, label: 已停用, color: gray, category: inactive }
+    value_help:
+      source:
+        type: enum
+        enum_type_id: supplier_form_template_version_status
+    ui: { widget: select }
+
+  - id: published_at
+    name: 发布时间
+    type: datetime
+    db_column: published_at
+    nullable: true
+    description: 发布时间
+    semantics:
+      meaning: 发布时间
+      readonly_always: true
+    ui: { widget: datetime, editable: false, hidden_in_form: true }
+
+  - id: published_by
+    name: 发布人
+    type: string
+    db_column: published_by
+    nullable: true
+    max_length: 80
+    description: 发布人用户名
+    semantics:
+      meaning: 发布人
+      readonly_always: true
+    ui: { widget: input, editable: false, hidden_in_form: true }
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    semantics:
+      readonly_always: true
+    ui: { widget: datetime, editable: false, hidden_in_form: true }
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    semantics:
+      readonly_always: true
+    ui: { widget: datetime, editable: false, hidden_in_form: true }
+
+states:
+  - { code: draft, label: 草稿, category: initial, seq: 1 }
+  - { code: published, label: 已发布, category: normal, seq: 2 }
+  - { code: retired, label: 已停用, category: terminal, seq: 3 }
+
+transitions:
+  - { action: publish_version, description: 发布版本, from: draft, to: published }
+  - { action: retire_version, description: 停用版本, from: published, to: retired }
+
+indexes:
+  - fields: [template_id, version_no]
+    unique: true
+    name: uq_supplier_form_template_version
+  - fields: [template_id, status]
+    name: idx_supplier_form_version_template_status
+
+relations:
+  - id: supplier_form_template_version_to_template
+    name: 所属模板
+    type: reference
+    target: supplier_form_template
+    source_field: template_id
+    target_field: id
+    cardinality: N:1
+    description: 所属表单模板
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 模板版本
+    columns:
+      - { field: version_no, width: 100 }
+      - { field: scoring_mode, width: 120, filterable: true, filter_type: select }
+      - { field: status, width: 110, filterable: true, filter_type: select }
+      - { field: published_at, width: 160, format: datetime }
+      - { field: published_by, width: 140 }
+    selection:
+      enabled: true
+      mode: multiple
+    defaultSort:
+      field: version_no
+      order: desc
+  form:
+    title: 模板版本
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [template_id, version_no]
+          - fields: [scoring_mode, status]
+      - title: 题目定义
+        columns:
+          - fields: [schema_json]
+  detail:
+    layout: tabs
+    title: 模板版本详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        order: 10
+        fields: [template_id, version_no, scoring_mode, status, published_at, published_by, schema_json]

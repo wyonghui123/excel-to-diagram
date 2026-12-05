@@ -1,20 +1,22 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: 0afdc38b2ed8
+version: 46f326e4bf23
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
-  total: 25
-  covered: 3
+  total: 31
+  covered: 6
   uncovered:
   - case
   - change_request
   - consignment_consumption
   - consignment_settlement
+  - contract
   - customer_consignment_consumption
   - engineering_change
   - fulfillment_order
+  - grir_accrual_run
   - inspection
   - inspection_plan
   - inventory_adjustment
@@ -27,6 +29,7 @@ coverage:
   - sales_order
   - service_request
   - shipment
+  - supplier_form_response
   - transfer_order
   - transfer_shipment
   - work_order
@@ -69,6 +72,12 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  contract:
+    schema: contract.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
   customer_consignment_consumption:
     schema: customer_consignment_consumption.yaml
     state_field: status
@@ -210,6 +219,18 @@ objects:
     posting_state: ''
     source: none
     states: {}
+  grir_accrual_run:
+    schema: grir_accrual_run.yaml
+    state_field: status
+    posting_state: posted
+    source: derived
+    states:
+      posted:
+        readonly:
+        - as_of
+        hidden: []
+        required: []
+        writable_fields: []
   inspection:
     schema: inspection.yaml
     state_field: status
@@ -307,6 +328,260 @@ objects:
         - purchase_org_id
         - supplier_account_id
         - supplier_party_id
+        hidden: []
+        required: []
+        writable_fields: []
+  rebate_contract:
+    schema: rebate_contract.yaml
+    state_field: ''
+    posting_state: ''
+    source: declared
+    states:
+      approved:
+        readonly:
+        - is_approval_required
+        hidden: []
+        required: []
+        writable_fields: []
+      cancelled:
+        readonly:
+        - accrual_basis
+        - accrual_frequency
+        - achievement_mode
+        - contract_type_id
+        - currency
+        - direction
+        - is_approval_required
+        - is_tax_inclusive
+        - partial_mode
+        - partner_id
+        - rounding_mode
+        - rounding_scale
+        - settlement_basis
+        - settlement_method
+        - tier_mode
+        - valid_from
+        - valid_to
+        hidden: []
+        required: []
+        writable_fields: []
+      closed:
+        readonly:
+        - accrual_basis
+        - accrual_frequency
+        - achievement_mode
+        - contract_type_id
+        - currency
+        - direction
+        - is_approval_required
+        - is_tax_inclusive
+        - partial_mode
+        - partner_id
+        - rounding_mode
+        - rounding_scale
+        - settlement_basis
+        - settlement_method
+        - tier_mode
+        - valid_from
+        - valid_to
+        hidden: []
+        required: []
+        writable_fields: []
+      expired:
+        readonly:
+        - accrual_basis
+        - accrual_frequency
+        - achievement_mode
+        - contract_type_id
+        - currency
+        - direction
+        - is_approval_required
+        - is_tax_inclusive
+        - partial_mode
+        - partner_id
+        - rounding_mode
+        - rounding_scale
+        - settlement_basis
+        - settlement_method
+        - tier_mode
+        - valid_from
+        - valid_to
+        hidden: []
+        required: []
+        writable_fields: []
+      locked:
+        readonly:
+        - accrual_basis
+        - accrual_frequency
+        - achievement_mode
+        - contract_type_id
+        - currency
+        - direction
+        - is_approval_required
+        - is_tax_inclusive
+        - partial_mode
+        - partner_id
+        - rounding_mode
+        - rounding_scale
+        - settlement_basis
+        - settlement_method
+        - tier_mode
+        - valid_from
+        - valid_to
+        hidden: []
+        required: []
+        writable_fields: []
+      released:
+        readonly:
+        - accrual_basis
+        - accrual_frequency
+        - achievement_mode
+        - contract_type_id
+        - currency
+        - direction
+        - is_approval_required
+        - is_tax_inclusive
+        - partial_mode
+        - partner_id
+        - rounding_mode
+        - rounding_scale
+        - settlement_basis
+        - settlement_method
+        - tier_mode
+        - valid_from
+        - valid_to
+        hidden: []
+        required: []
+        writable_fields: []
+  rebate_settlement:
+    schema: rebate_settlement.yaml
+    state_field: ''
+    posting_state: ''
+    source: declared
+    states:
+      approved:
+        readonly:
+        - accrual_reversed
+        - calendar_id
+        - contract_id
+        - contract_version
+        - currency
+        - gross_amount
+        - is_tax_inclusive
+        - net_amount
+        - period_from
+        - period_to
+        - previously_settled
+        - settlement_method
+        - settlement_type
+        - snapshot_id
+        hidden: []
+        required: []
+        writable_fields: []
+      calculated:
+        readonly:
+        - accrual_reversed
+        - calendar_id
+        - contract_id
+        - contract_version
+        - currency
+        - gross_amount
+        - is_tax_inclusive
+        - net_amount
+        - period_from
+        - period_to
+        - previously_settled
+        - settlement_method
+        - settlement_type
+        - snapshot_id
+        hidden: []
+        required: []
+        writable_fields: []
+      cancelled:
+        readonly:
+        - accrual_reversed
+        - calendar_id
+        - contract_id
+        - contract_version
+        - currency
+        - gross_amount
+        - is_approval_required
+        - is_tax_inclusive
+        - net_amount
+        - period_from
+        - period_to
+        - previously_settled
+        - rate_date
+        - settlement_method
+        - settlement_rate
+        - settlement_type
+        - snapshot_id
+        hidden: []
+        required: []
+        writable_fields: []
+      closed:
+        readonly:
+        - accrual_reversed
+        - calendar_id
+        - contract_id
+        - contract_version
+        - currency
+        - gross_amount
+        - is_approval_required
+        - is_tax_inclusive
+        - net_amount
+        - period_from
+        - period_to
+        - previously_settled
+        - rate_date
+        - settlement_method
+        - settlement_rate
+        - settlement_type
+        - snapshot_id
+        hidden: []
+        required: []
+        writable_fields: []
+      posted:
+        readonly:
+        - accrual_reversed
+        - calendar_id
+        - contract_id
+        - contract_version
+        - currency
+        - gross_amount
+        - is_approval_required
+        - is_tax_inclusive
+        - net_amount
+        - period_from
+        - period_to
+        - previously_settled
+        - rate_date
+        - settlement_method
+        - settlement_rate
+        - settlement_type
+        - snapshot_id
+        hidden: []
+        required: []
+        writable_fields: []
+      reversed:
+        readonly:
+        - accrual_reversed
+        - calendar_id
+        - contract_id
+        - contract_version
+        - currency
+        - gross_amount
+        - is_approval_required
+        - is_tax_inclusive
+        - net_amount
+        - period_from
+        - period_to
+        - previously_settled
+        - rate_date
+        - settlement_method
+        - settlement_rate
+        - settlement_type
+        - snapshot_id
         hidden: []
         required: []
         writable_fields: []
@@ -465,6 +740,159 @@ objects:
         readonly:
         - actual_ship_date
         - delivery_no
+        hidden: []
+        required: []
+        writable_fields: []
+  supplier_form_response:
+    schema: supplier_form_response.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  supplier_lifecycle_process:
+    schema: supplier_lifecycle_process.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      approved:
+        readonly:
+        - category_id
+        - decided_at
+        - decision
+        - document_type_id
+        - org_id
+        - process_no
+        - relation_id
+        - subject_party_id
+        - valid_from
+        - valid_to
+        - vendor_account_id
+        hidden: []
+        required: []
+        writable_fields: []
+      cancelled:
+        readonly:
+        - closed_at
+        - decision
+        - document_type_id
+        - process_no
+        hidden: []
+        required: []
+        writable_fields: []
+      completed:
+        readonly:
+        - category_id
+        - closed_at
+        - decided_at
+        - decision
+        - document_type_id
+        - org_id
+        - process_no
+        - relation_id
+        - subject_party_id
+        - valid_from
+        - valid_to
+        - vendor_account_id
+        hidden: []
+        required: []
+        writable_fields: []
+      draft:
+        readonly:
+        - closed_at
+        - decided_at
+        - decision
+        - document_type_id
+        - process_no
+        hidden: []
+        required: []
+        writable_fields:
+        - approval_status
+        - category_id
+        - change_type
+        - conditions
+        - created_at
+        - decision_note
+        - error_log
+        - id
+        - org_id
+        - owner_user_id
+        - parent_process_id
+        - reason
+        - reason_code
+        - relation_id
+        - site_id
+        - source
+        - status
+        - subject_party_id
+        - submitted_at
+        - updated_at
+        - valid_from
+        - valid_to
+        - vendor_account_id
+      expired:
+        readonly:
+        - closed_at
+        - decision
+        - document_type_id
+        - process_no
+        hidden: []
+        required: []
+        writable_fields: []
+      in_progress:
+        readonly:
+        - closed_at
+        - decided_at
+        - decision
+        - document_type_id
+        - process_no
+        hidden: []
+        required: []
+        writable_fields: []
+      in_review:
+        readonly:
+        - category_id
+        - closed_at
+        - decided_at
+        - decision
+        - document_type_id
+        - org_id
+        - process_no
+        - relation_id
+        - subject_party_id
+        - valid_from
+        - valid_to
+        - vendor_account_id
+        hidden: []
+        required: []
+        writable_fields: []
+      invited:
+        readonly:
+        - closed_at
+        - decided_at
+        - decision
+        - document_type_id
+        - process_no
+        hidden: []
+        required: []
+        writable_fields: []
+      rejected:
+        readonly:
+        - closed_at
+        - decided_at
+        - decision
+        - document_type_id
+        - process_no
+        hidden: []
+        required: []
+        writable_fields: []
+      submitted:
+        readonly:
+        - closed_at
+        - decided_at
+        - decision
+        - document_type_id
+        - process_no
         hidden: []
         required: []
         writable_fields: []

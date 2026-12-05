@@ -1,0 +1,157 @@
+# EXAMPLE ONLY — 测试 / 演示用示例数据，不是真实业务条款库。
+# 上线前条款库正文与模板正文必须由业务提供，禁止直接使用本文件。
+#
+# 来源（Source）: Common Paper Mutual NDA Standard Terms v1.0
+#   https://commonpaper.com/standards/mutual-nda/1.0
+# 许可（License）: CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/
+# 说明: 以下为基于上述公开示范文本的中文改写节选，仅用于战略合同域
+#       条款触发 / 红线比对 / 条款检索与风险看板的测试数据。
+metadata:
+  example_only: true
+  source_name: Common Paper Mutual NDA Standard Terms
+  source_version: v1.0
+  source_url: https://commonpaper.com/standards/mutual-nda/1.0
+  license: CC BY 4.0
+  license_url: https://creativecommons.org/licenses/by/4.0/
+  adaptation: 中文改写节选（非逐字翻译）
+  disclaimer: 示例数据，仅用于测试与演示；不得作为真实合同条款使用。
+
+version: 1
+
+clauses:
+  - clause_code: CL-NDA-001
+    title: 保密信息的定义
+    category_code: legal
+    version_no: 1
+    status: active
+    is_mandatory: 1
+    body_text: |
+      “保密信息”指一方（披露方）以书面、口头或其他形式向另一方（接收方）
+      披露的、标明为保密或依其性质应合理认定为保密的信息，包括技术资料、
+      商业计划、客户与价格信息以及双方合作过程中形成的分析结果。
+
+  - clause_code: CL-NDA-002
+    title: 使用与保护
+    category_code: legal
+    version_no: 1
+    status: active
+    is_mandatory: 1
+    body_text: |
+      接收方仅可为评估双方合作之目的使用保密信息，并应采取不低于保护自身
+      同类保密信息的谨慎程度（且不低于合理谨慎）加以保护；除为前述目的确
+      有必要外，不得向第三方披露，向员工或顾问披露时应使其承担同等义务。
+
+  - clause_code: CL-NDA-003
+    title: 保密义务的例外
+    category_code: legal
+    version_no: 1
+    status: active
+    is_mandatory: 1
+    body_text: |
+      保密信息不包括：接收方在披露前已合法知悉的信息；非因接收方违约而进入
+      公有领域的信息；接收方从有权披露的第三方合法获得的信息；接收方独立开
+      发且未使用保密信息的信息。
+
+  - clause_code: CL-NDA-004
+    title: 期限与终止
+    category_code: legal
+    version_no: 1
+    status: active
+    is_mandatory: 1
+    body_text: |
+      本协议自双方签署之日起生效，有效期为一（1）年；保密义务在本协议终止后
+      继续有效三（3）年。任一方可提前三十（30）日书面通知对方终止本协议。
+
+  - clause_code: CL-NDA-005
+    title: 法律要求披露
+    category_code: legal
+    version_no: 1
+    status: active
+    is_mandatory: 0
+    body_text: |
+      接收方在法律、法规、法院或有权监管机关要求时，可披露保密信息，但应在
+      法律允许范围内事先通知披露方，并仅披露被要求的最小范围信息。
+
+  - clause_code: CL-NDA-006
+    title: 返还或销毁
+    category_code: legal
+    version_no: 1
+    status: active
+    is_mandatory: 0
+    body_text: |
+      应披露方书面请求，接收方应在合理期限内返还或销毁全部保密信息及其副本，
+      并应披露方要求出具书面确认；为履行法定义务或归档要求而保留的副本除外。
+
+  - clause_code: CL-NDA-007
+    title: 知识产权
+    category_code: legal
+    version_no: 1
+    status: active
+    is_mandatory: 0
+    body_text: |
+      本协议不转让任何一方在保密信息中享有的知识产权；披露保密信息不构成对
+      接收方的任何明示或默示授权，接收方不得据此取得披露方的知识产权权利。
+
+  - clause_code: CL-NDA-008
+    title: 免责声明
+    category_code: legal
+    version_no: 1
+    status: active
+    is_mandatory: 0
+    body_text: |
+      保密信息按“现状”提供，披露方不就其准确性、完整性或适用于特定目的作出
+      任何明示或默示的保证。
+
+  - clause_code: CL-NDA-009
+    title: 适用法律与管辖
+    category_code: legal
+    version_no: 1
+    status: active
+    is_mandatory: 0
+    body_text: |
+      本协议适用中华人民共和国法律。因本协议产生的争议，双方应友好协商解决；
+      协商不成的，提交披露方所在地有管辖权的人民法院诉讼解决。
+
+  - clause_code: CL-NDA-010
+    title: 一般条款
+    category_code: legal
+    version_no: 1
+    status: active
+    is_mandatory: 0
+    body_text: |
+      本协议构成双方就保密事宜的完整约定，取代此前所有口头或书面的相关约定。
+      任一方未行使或迟延行使本协议项下权利，不构成对该权利的放弃。
+
+template:
+  template_code: TPL-MNDA-001
+  name: 互保保密协议模板（示例）
+  version_no: 1
+  clause_codes:
+    - CL-NDA-001
+    - CL-NDA-002
+    - CL-NDA-003
+    - CL-NDA-004
+    - CL-NDA-005
+    - CL-NDA-006
+    - CL-NDA-007
+    - CL-NDA-008
+    - CL-NDA-009
+    - CL-NDA-010
+
+# 示例触发规则：仅用于测试条款条件触发（生产真源为
+# meta/seeds/strategic_contract_clause_triggers.yaml，默认 rules: []）。
+rules:
+  - id: cross-border-legal-disclosure
+    when:
+      field: is_cross_border
+      op: '=='
+      value: true
+    required_clause_codes:
+      - CL-NDA-005
+  - id: high-amount-governing-law
+    when:
+      field: amount
+      op: '>='
+      value: 1000000
+    required_clause_codes:
+      - CL-NDA-009

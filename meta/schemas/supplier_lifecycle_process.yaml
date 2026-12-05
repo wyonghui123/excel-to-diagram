@@ -1,0 +1,785 @@
+# 供应商生命周期流程（聚合根）
+# 依据: docs/specs/spec-supplier-lifecycle-object-model-2026-12-03.md v0.7 §4.1 / §8 / §10.1-10.4 / §19.3 / §20.2
+#
+# 口径:
+#   ① 单根 + 类型：request / registration / qualification / preferred /
+#      disqualification / change 六类由 type_definitions 承载，不建 6 套头表。
+#   ② 流程只产结论；结论落 supplier_qualification / supplier_preferred /
+#      supplier_hold 投影，不回写 vendor_account。
+#   ③ 枚举 / 索引 / 状态 / 迁移边 / 编号 / 类型全部声明在本文件，迁移只建表。
+
+id: supplier_lifecycle_process
+name: 供应商生命周期流程
+table_name: supplier_lifecycle_process
+description: 供应商生命周期流程聚合根（请求/注册/资格/首选/淘汰/变更共用单根）
+display_name_field: process_no
+
+semantics:
+  meaning: 供应商生命周期流程
+  category: business_document
+  business_key: [process_no]
+  aliases:
+    - 供应商流程
+    - 供应商生命周期
+    - Supplier Lifecycle Process
+
+aspects: [audit_aspect]
+
+document:
+  number_field: process_no
+  state_field: status
+  document_type_field: document_type_id
+  numbering:
+    no_field: process_no
+    date_field: created_at
+    type_table: type_definitions
+    type_field: document_type_id
+
+deletion_policy:
+  mode: restrict
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: process_no
+    name: 流程编号
+    type: string
+    db_column: process_no
+    required: true
+    unique: true
+    max_length: 40
+    description: 流程编号（按类型绑定的序列取号，生成后不可改）
+    semantics:
+      meaning: 流程业务编号
+      readonly_always: true
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      editable: false
+
+  - id: document_type_id
+    name: 流程类型
+    type: integer
+    db_column: document_type_id
+    required: true
+    description: 流程子类型（type_definitions，scope_bo='supplier_lifecycle_process'，code=request/registration/qualification/preferred/disqualification/change）
+    semantics:
+      meaning: 流程子类型（类型注册表引用，创建后不可改）
+      display:
+        type: association
+        target_type: type_definition
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: type_definition
+        value_field: id
+        display_field: name
+        code_field: code
+        value_filter:
+          scope_bo: supplier_lifecycle_process
+          level: header
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+    ui:
+      widget: select
+      relation: type_definition
+      multiple: false
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    description: 流程状态（只能经 BO Action 迁移）
+    semantics:
+      meaning: 流程状态
+      filterable: true
+    enum_values:
+      - {value: draft, label: 草稿, color: gray, is_initial: true}
+      - {value: invited, label: 已邀请, color: blue}
+      - {value: in_progress, label: 进行中, color: blue}
+      - {value: submitted, label: 已提交, color: cyan}
+      - {value: in_review, label: 审批中, color: orange}
+      - {value: approved, label: 已批准, color: green}
+      - {value: rejected, label: 已拒绝, color: red}
+      - {value: completed, label: 已完成, color: green}
+      - {value: cancelled, label: 已取消, color: gray}
+      - {value: expired, label: 已失效, color: gray}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: supplier_lifecycle_process_status
+    ui:
+      widget: select
+
+  - id: subject_party_id
+    name: 申请主体
+    type: integer
+    db_column: subject_party_id
+    nullable: true
+    description: 供应商身份锚（注册前可指向申请主体）
+    semantics:
+      meaning: 供应商身份（party 引用）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    ui:
+      widget: select
+      relation: party
+      multiple: false
+      clearable: true
+
+  - id: relation_id
+    name: 供应商关系
+    type: integer
+    db_column: relation_id
+    nullable: true
+    description: party_relation(role='vendor')；注册批准后必填
+    semantics:
+      meaning: 供应商关系实例
+      display:
+        type: association
+        target_type: party_relation
+        display_field: id
+    ui:
+      widget: select
+      relation: party_relation
+      multiple: false
+      clearable: true
+
+  - id: vendor_account_id
+    name: 供应商档案
+    type: integer
+    db_column: vendor_account_id
+    nullable: true
+    description: vendor_account（1:1）；注册批准后必填
+    semantics:
+      meaning: 供应商商务档案
+      display:
+        type: association
+        target_type: vendor_account
+        display_field: account_no
+    ui:
+      widget: select
+      relation: vendor_account
+      multiple: false
+      clearable: true
+
+  - id: category_id
+    name: 品类
+    type: integer
+    db_column: category_id
+    nullable: true
+    description: 本次流程针对的品类（资格/首选/淘汰必填）
+    semantics:
+      meaning: 采购品类
+      display:
+        type: association
+        target_type: category
+        display_field: name
+    ui:
+      widget: select
+      relation: category
+      multiple: false
+      clearable: true
+
+  - id: org_id
+    name: 采购组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 采购组织/法人口径；与 relation.le_org_id 一致或为其子集
+    semantics:
+      meaning: 采购组织（法人域）
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    ui:
+      widget: select
+      relation: org
+      multiple: false
+
+  - id: site_id
+    name: 供应商站点
+    type: integer
+    db_column: site_id
+    nullable: true
+    description: 预留站点维度（P0 不使用）
+    semantics:
+      meaning: 供应商站点
+    ui:
+      widget: select
+      multiple: false
+      clearable: true
+
+  - id: parent_process_id
+    name: 上一流程
+    type: integer
+    db_column: parent_process_id
+    nullable: true
+    description: 再认证/变更/重提时指向上一次流程
+    semantics:
+      meaning: 上一流程（自引用）
+      display:
+        type: association
+        target_type: supplier_lifecycle_process
+        display_field: process_no
+    ui:
+      widget: select
+      relation: supplier_lifecycle_process
+      multiple: false
+      clearable: true
+
+  - id: source
+    name: 来源
+    type: string
+    db_column: source
+    required: true
+    default: internal
+    description: 流程来源
+    semantics:
+      meaning: 发起来源
+    enum_values:
+      - {value: internal, label: 内部发起, color: blue, is_initial: true}
+      - {value: supplier_self, label: 供应商自助, color: cyan}
+      - {value: import, label: 导入, color: gray}
+      - {value: system, label: 系统自动, color: purple}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: supplier_process_source
+    ui:
+      widget: select
+
+  - id: owner_user_id
+    name: 负责人
+    type: integer
+    db_column: owner_user_id
+    nullable: true
+    description: 流程负责人
+    semantics:
+      meaning: 流程负责人
+      display:
+        type: association
+        target_type: user
+        display_field: name
+    ui:
+      widget: select
+      relation: user
+      multiple: false
+      clearable: true
+
+  - id: reason
+    name: 发起原因
+    type: text
+    db_column: reason
+    nullable: true
+    description: 发起原因/业务 justification
+    semantics:
+      meaning: 发起原因
+    ui:
+      widget: textarea
+
+  - id: reason_code
+    name: 原因分类
+    type: string
+    db_column: reason_code
+    nullable: true
+    description: 停用/淘汰/发起的原因分类
+    semantics:
+      meaning: 原因分类
+    enum_values:
+      - {value: quality, label: 质量, color: orange}
+      - {value: compliance, label: 合规, color: red}
+      - {value: risk, label: 风险, color: red}
+      - {value: fraud, label: 欺诈, color: red}
+      - {value: performance, label: 绩效, color: orange}
+      - {value: supplier_exit, label: 供应商退出, color: gray}
+      - {value: other, label: 其他, color: gray}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: supplier_process_reason_code
+    ui:
+      widget: select
+
+  - id: change_type
+    name: 变更类型
+    type: string
+    db_column: change_type
+    nullable: true
+    description: 仅 process_type=change 必填
+    semantics:
+      meaning: 变更类型
+    enum_values:
+      - {value: contact, label: 联系人, color: blue}
+      - {value: address, label: 地址, color: blue}
+      - {value: bank, label: 银行账户, color: orange}
+      - {value: tax, label: 税务信息, color: orange}
+      - {value: legal_name, label: 法定名称, color: orange}
+      - {value: category_add, label: 新增品类, color: green}
+      - {value: category_remove, label: 删除品类, color: gray}
+      - {value: reactivate, label: 重新激活, color: green}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: supplier_process_change_type
+    ui:
+      widget: select
+
+  - id: decision
+    name: 结论
+    type: string
+    db_column: decision
+    required: true
+    default: none
+    description: 流程结论；仅终态写入一次，修正必须走新流程
+    semantics:
+      meaning: 流程结论
+    enum_values:
+      - {value: none, label: 未结论, color: gray, is_initial: true}
+      - {value: registered, label: 已注册, color: green}
+      - {value: qualified, label: 合格, color: green}
+      - {value: conditionally_qualified, label: 有条件合格, color: orange}
+      - {value: not_qualified, label: 不合格, color: red}
+      - {value: preferred, label: 首选, color: green}
+      - {value: disqualified, label: 已淘汰, color: red}
+      - {value: approved, label: 通过, color: green}
+      - {value: rejected, label: 拒绝, color: red}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: supplier_process_decision
+    ui:
+      widget: select
+
+  - id: decision_note
+    name: 结论说明
+    type: text
+    db_column: decision_note
+    nullable: true
+    description: 拒绝/淘汰/有条件通过时必填
+    semantics:
+      meaning: 结论说明
+    ui:
+      widget: textarea
+
+  - id: conditions
+    name: 条件说明
+    type: text
+    db_column: conditions
+    nullable: true
+    description: 有条件通过/有条件合格时的条件说明
+    semantics:
+      meaning: 条件说明
+    ui:
+      widget: textarea
+
+  - id: valid_from
+    name: 生效日
+    type: date
+    db_column: valid_from
+    nullable: true
+    description: 结论生效日（资格/首选）
+    semantics:
+      meaning: 结论生效日
+      filterable: true
+      filter_type: date
+    ui:
+      widget: date
+
+  - id: valid_to
+    name: 失效日
+    type: date
+    db_column: valid_to
+    nullable: true
+    description: 结论失效日；空表示长期有效（需 control_parameter 允许）
+    semantics:
+      meaning: 结论失效日
+      filterable: true
+      filter_type: date
+    ui:
+      widget: date
+
+  - id: approval_status
+    name: 审批状态
+    type: string
+    db_column: approval_status
+    required: true
+    default: not_required
+    description: 审批缓存列，仅审批回调维护
+    semantics:
+      meaning: 审批状态（只读缓存）
+      readonly_always: true
+    enum_values:
+      - {value: not_required, label: 无需审批, color: gray, is_initial: true}
+      - {value: pending, label: 审批中, color: orange}
+      - {value: approved, label: 已批准, color: green}
+      - {value: rejected, label: 已拒绝, color: red}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: supplier_process_approval_status
+    ui:
+      widget: select
+      editable: false
+
+  - id: submitted_at
+    name: 提交时间
+    type: datetime
+    db_column: submitted_at
+    nullable: true
+    description: 提交时间
+    semantics:
+      meaning: 提交时间
+    ui:
+      widget: datetime
+
+  - id: decided_at
+    name: 决策时间
+    type: datetime
+    db_column: decided_at
+    nullable: true
+    description: 审批决策时间
+    semantics:
+      meaning: 决策时间
+    ui:
+      widget: datetime
+
+  - id: closed_at
+    name: 关闭时间
+    type: datetime
+    db_column: closed_at
+    nullable: true
+    description: 流程关闭时间
+    semantics:
+      meaning: 关闭时间
+    ui:
+      widget: datetime
+
+  - id: error_log
+    name: 错误日志
+    type: text
+    db_column: error_log
+    nullable: true
+    description: 生效事务失败/重试的错误信息（仅系统写入）
+    semantics:
+      meaning: 错误日志
+      readonly_always: true
+    ui:
+      widget: textarea
+      editable: false
+      hidden_in_form: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    semantics:
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+      hidden_in_form: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    semantics:
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+      hidden_in_form: true
+
+states:
+  - {code: draft, label: 草稿, category: initial, seq: 1}
+  - {code: invited, label: 已邀请, seq: 2}
+  - {code: in_progress, label: 进行中, seq: 3}
+  - {code: submitted, label: 已提交, seq: 4}
+  - {code: in_review, label: 审批中, seq: 5}
+  - {code: approved, label: 已批准, seq: 6}
+  - {code: rejected, label: 已拒绝, category: terminal, seq: 7}
+  - {code: completed, label: 已完成, category: terminal, seq: 8}
+  - {code: cancelled, label: 已取消, category: terminal, seq: 9}
+  - {code: expired, label: 已失效, category: terminal, seq: 10}
+
+transitions:
+  - {action: invite, description: 邀请供应商, from: [draft], to: invited, permission: "supplier_lifecycle_process:update"}
+  - {action: begin, description: 开始填写, from: [invited], to: in_progress, permission: "supplier_lifecycle_process:update"}
+  - {action: submit, description: 提交, from: [draft, in_progress], to: in_review, permission: "supplier_lifecycle_process:submit"}
+  - {action: submit_form, description: 供应商提交, from: [invited, in_progress], to: submitted, permission: "supplier_lifecycle_process:update"}
+  - {action: review, description: 进入审批, from: [submitted], to: in_review, permission: "supplier_lifecycle_process:update"}
+  - {action: return, description: 退回, from: [in_review], to: in_progress, permission: "supplier_lifecycle_process:approve"}
+  - {action: approve, description: 批准, from: [in_review], to: approved, permission: "supplier_lifecycle_process:approve"}
+  - {action: reject, description: 拒绝, from: [in_review, submitted], to: rejected, permission: "supplier_lifecycle_process:approve"}
+  - {action: complete, description: 完成, from: [approved], to: completed, permission: "supplier_lifecycle_process:update"}
+  - {action: cancel, description: 取消, from: [draft, invited, in_progress, submitted, in_review], to: cancelled, permission: "supplier_lifecycle_process:cancel"}
+  - {action: expire, description: 失效, from: [in_review], to: expired, permission: "supplier_lifecycle_process:update"}
+
+state_field_policies:
+  draft:
+    readonly: [process_no, document_type_id, decision, decided_at, closed_at]
+  invited:
+    readonly: [process_no, document_type_id, decision, decided_at, closed_at]
+  in_progress:
+    readonly: [process_no, document_type_id, decision, decided_at, closed_at]
+  submitted:
+    readonly: [process_no, document_type_id, decision, decided_at, closed_at]
+  in_review:
+    readonly: [process_no, document_type_id, decision, subject_party_id, relation_id, vendor_account_id, category_id, org_id, valid_from, valid_to, decided_at, closed_at]
+  approved:
+    readonly: [process_no, document_type_id, decision, subject_party_id, relation_id, vendor_account_id, category_id, org_id, valid_from, valid_to, decided_at]
+  rejected:
+    readonly: [process_no, document_type_id, decision, decided_at, closed_at]
+  completed:
+    readonly: [process_no, document_type_id, decision, subject_party_id, relation_id, vendor_account_id, category_id, org_id, valid_from, valid_to, decided_at, closed_at]
+  cancelled:
+    readonly: [process_no, document_type_id, decision, closed_at]
+  expired:
+    readonly: [process_no, document_type_id, decision, closed_at]
+
+indexes:
+  - fields: [process_no]
+    unique: true
+  - fields: [status, document_type_id]
+  - fields: [relation_id, created_at]
+  - fields: [subject_party_id]
+  - fields: [category_id, org_id, status]
+  - fields: [owner_user_id, status]
+  - fields: [parent_process_id]
+  - fields: [relation_id, document_type_id, change_type, category_id, org_id, site_id]
+    unique: true
+    type: partial
+    name: uq_supplier_process_inflight_scope
+    db_columns: [relation_id, document_type_id, "COALESCE(change_type, '')", category_id, "COALESCE(org_id, 0)", "COALESCE(site_id, 0)"]
+    condition: "status NOT IN ('completed','rejected','cancelled')"
+
+rules:
+  - id: invite_process
+    name: 邀请供应商
+    type: state_transition
+    action_ref: invite
+    state_field: status
+    from_states: [draft]
+    to_state: invited
+    triggers: [before_update]
+    ui_hints:
+      label: 邀请供应商
+      icon: send
+  - id: begin_process
+    name: 开始填写
+    type: state_transition
+    action_ref: begin
+    state_field: status
+    from_states: [invited]
+    to_state: in_progress
+    triggers: [before_update]
+    ui_hints:
+      label: 开始填写
+      icon: play
+  - id: submit_process
+    name: 提交流程
+    type: state_transition
+    action_ref: submit
+    state_field: status
+    from_states: [draft, in_progress]
+    to_state: in_review
+    triggers: [before_update]
+    ui_hints:
+      label: 提交
+      icon: send
+      confirm_message: "确认提交该流程？"
+  - id: submit_form_process
+    name: 供应商提交
+    type: state_transition
+    action_ref: submit_form
+    state_field: status
+    from_states: [invited, in_progress]
+    to_state: submitted
+    triggers: [before_update]
+    ui_hints:
+      label: 供应商提交
+      icon: send
+  - id: review_process
+    name: 进入审批
+    type: state_transition
+    action_ref: review
+    state_field: status
+    from_states: [submitted]
+    to_state: in_review
+    triggers: [before_update]
+    ui_hints:
+      label: 进入审批
+      icon: check_square
+  - id: complete_process
+    name: 完成流程
+    type: state_transition
+    action_ref: complete
+    state_field: status
+    from_states: [approved]
+    to_state: completed
+    triggers: [before_update]
+    ui_hints:
+      label: 完成
+      icon: check_circle
+  - id: expire_process
+    name: 流程失效
+    type: state_transition
+    action_ref: expire
+    state_field: status
+    from_states: [in_review]
+    to_state: expired
+    triggers: [before_update]
+    ui_hints:
+      label: 失效
+      icon: clock
+  - id: cancel_process
+    name: 取消流程
+    type: state_transition
+    action_ref: cancel
+    state_field: status
+    from_states: [draft, invited, in_progress, submitted, in_review]
+    to_state: cancelled
+    triggers: [before_update]
+    ui_hints:
+      label: 取消
+      icon: x_circle
+      confirm_message: "确定取消该流程吗？"
+  - id: approve_process
+    name: 批准流程
+    type: state_transition
+    action_ref: approve
+    state_field: status
+    from_states: [in_review]
+    to_state: approved
+    triggers: [before_update]
+    ui_hints:
+      label: 批准
+      icon: check_circle
+      confirm_message: "确认批准该流程？"
+  - id: reject_process
+    name: 拒绝流程
+    type: state_transition
+    action_ref: reject
+    state_field: status
+    from_states: [in_review, submitted]
+    to_state: rejected
+    triggers: [before_update]
+    ui_hints:
+      label: 拒绝
+      icon: x_circle
+      confirm_message: "确认拒绝该流程？"
+  - id: return_process
+    name: 退回流程
+    type: state_transition
+    action_ref: return
+    state_field: status
+    from_states: [in_review]
+    to_state: in_progress
+    triggers: [before_update]
+    ui_hints:
+      label: 退回
+      icon: arrow_left
+      confirm_message: "确认退回该流程？"
+
+ui_view_config:
+  list:
+    columns:
+      - {field: process_no, label: 流程编号, width: 160}
+      - {field: document_type_id, label: 类型, width: 140}
+      - {field: subject_party_id, label: 供应商, width: 200}
+      - {field: category_id, label: 品类, width: 140}
+      - {field: org_id, label: 采购组织, width: 160}
+      - {field: status, label: 状态, width: 110}
+      - {field: decision, label: 结论, width: 120}
+      - {field: owner_user_id, label: 负责人, width: 120}
+      - {field: valid_to, label: 截止, width: 120}
+    search_fields: [process_no, subject_party_id]
+    default_sort: "-created_at"
+  form:
+    sections:
+      - title: 基本信息
+        fields: [document_type_id, status, source, subject_party_id, relation_id, vendor_account_id]
+      - title: 流程范围
+        fields: [category_id, org_id, site_id, owner_user_id, parent_process_id]
+      - title: 结论
+        fields: [decision, decision_note, valid_from, valid_to, reason, reason_code, change_type]
+  detail:
+    sections:
+      - title: 基本信息
+        fields: [process_no, document_type_id, status, source, subject_party_id, relation_id, vendor_account_id]
+      - title: 流程范围
+        fields: [category_id, org_id, site_id, owner_user_id, parent_process_id]
+      - title: 结论与时间
+        fields: [decision, decision_note, valid_from, valid_to, approval_status, submitted_at, decided_at, closed_at]
+
+seeds:
+  types:
+    - {code: request, name: 供应商引入申请, level: header, numbering: SR, is_default: 1}
+    - {code: registration, name: 供应商注册, level: header, numbering: RG}
+    - {code: qualification, name: 资格认定/复评, level: header, numbering: QL}
+    - {code: preferred, name: 首选认定, level: header, numbering: PF}
+    - {code: disqualification, name: 淘汰, level: header, numbering: DQ}
+    - {code: change, name: 变更/重激活, level: header, numbering: CH}
+  numbering:
+    - {code: SR, name: 供应商引入申请编号, pattern: "SR-{DATE:yyyy}-{SEQ:6}", date_field: created_at, start_value: 1, on_exhaust: error}
+    - {code: RG, name: 供应商注册编号, pattern: "RG-{DATE:yyyy}-{SEQ:6}", date_field: created_at, start_value: 1, on_exhaust: error}
+    - {code: QL, name: 资格认定编号, pattern: "QL-{DATE:yyyy}-{SEQ:6}", date_field: created_at, start_value: 1, on_exhaust: error}
+    - {code: PF, name: 首选认定编号, pattern: "PF-{DATE:yyyy}-{SEQ:6}", date_field: created_at, start_value: 1, on_exhaust: error}
+    - {code: DQ, name: 淘汰流程编号, pattern: "DQ-{DATE:yyyy}-{SEQ:6}", date_field: created_at, start_value: 1, on_exhaust: error}
+    - {code: CH, name: 变更流程编号, pattern: "CH-{DATE:yyyy}-{SEQ:6}", date_field: created_at, start_value: 1, on_exhaust: error}
+  permissions:
+    - supplier_lifecycle_process:view
+    - supplier_lifecycle_process:create
+    - supplier_lifecycle_process:update
+    - supplier_lifecycle_process:delete
+    - supplier_lifecycle_process:submit
+    - supplier_lifecycle_process:approve
+    - supplier_lifecycle_process:cancel
+  control_parameters:
+    - {code: supplier.allow_self_request, name: 允许供应商自助提交请求, domain: procurement}
+    - {code: supplier.allow_open_ended_qualification, name: 允许资格无到期日, domain: procurement}
+    - {code: supplier.qualification_validity_months, name: 资格默认有效期（月）, domain: procurement}
+    - {code: supplier.requalification_lead_days, name: 再认证提前天数, domain: procurement}
+    - {code: supplier.requalification_cooldown_days, name: 淘汰后重新认证冷却期（天）, domain: procurement}
+    - {code: supplier.require_qualification_for_sourcing, name: 寻源邀请强控资格, domain: procurement}
+    - {code: supplier.require_qualification_for_contracting, name: 合同强控资格, domain: procurement}
+    - {code: supplier.auto_preferred_after_qualification, name: 资格后自动建首选流程, domain: procurement}
+    - {code: supplier.performance_review_threshold, name: 触发复评的绩效等级阈值, domain: procurement}
+    - {code: supplier.registration_invite_valid_days, name: 注册邀请有效期（天）, domain: procurement}
+
+approval:
+  table: supplier_lifecycle_process
+  title_prefix: 供应商生命周期流程审批
+  title_field: process_no
+  id_key: process_id
+  approve_permission: supplier_lifecycle_process:approve
+  context_object:
+    object_type: supplier_lifecycle_process
+  decision_actions:
+    approve: supplier_lifecycle_process.approve
+    reject: supplier_lifecycle_process.reject

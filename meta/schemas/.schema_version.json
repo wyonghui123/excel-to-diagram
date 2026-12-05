@@ -132,6 +132,21 @@
       ],
       "table": "asset_financial_links"
     },
+    "asset_task": {
+      "hash": "54c4054a1098112cee47708382dae5cd",
+      "fields": [
+        "id",
+        "task_id",
+        "equipment_id",
+        "asset_action",
+        "from_location_id",
+        "to_location_id",
+        "from_custodian",
+        "to_custodian",
+        "created_at"
+      ],
+      "table": "asset_tasks"
+    },
     "attachment": {
       "hash": "80e059df470c429f66a3c8b4d2eb7a1f",
       "fields": [
@@ -158,6 +173,78 @@
         "download_url"
       ],
       "table": "attachments"
+    },
+    "attachment_extraction": {
+      "hash": "2107f13b29e8318e26dc66ba0189bfe7",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "attachment_id",
+        "attachment_sha256",
+        "doc_type",
+        "engine",
+        "engine_version",
+        "channel",
+        "doc_subtype",
+        "jurisdiction",
+        "document_standard",
+        "invoice_identity",
+        "status",
+        "disposition",
+        "disposition_reason",
+        "buyer_org_id",
+        "verify_status",
+        "verify_result_json",
+        "verified_at",
+        "verify_channel",
+        "deduction_status",
+        "used_by_type",
+        "used_by_id",
+        "page_count",
+        "confidence_avg",
+        "warnings_json",
+        "raw_json",
+        "error_code",
+        "error_msg",
+        "attempts",
+        "duration_ms",
+        "draft_target_type",
+        "draft_target_id",
+        "draft_created_at",
+        "requested_by",
+        "started_at",
+        "finished_at"
+      ],
+      "table": "attachment_extractions"
+    },
+    "attachment_extraction_field": {
+      "hash": "f25e646755246755e49278f351db358e",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "extraction_id",
+        "field_key",
+        "line_no",
+        "field_value",
+        "value_type",
+        "confidence",
+        "is_inferred",
+        "is_ambiguous",
+        "page_no",
+        "bbox_x",
+        "bbox_y",
+        "bbox_w",
+        "bbox_h",
+        "corrected_by",
+        "corrected_at"
+      ],
+      "table": "attachment_extraction_fields"
     },
     "attachment_link": {
       "hash": "eedb9098f91dca9795d4e82a1e87ac4c",
@@ -261,6 +348,33 @@
         "agent_reasoning"
       ],
       "table": "audit_logs"
+    },
+    "automation_task": {
+      "hash": "16b015472abb17d93f9f822cfbaf6d7e",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "task_no",
+        "task_type",
+        "equipment_id",
+        "external_system",
+        "external_ref",
+        "status",
+        "payload",
+        "is_retryable",
+        "attempt_count",
+        "fail_reason_code",
+        "dispatched_at",
+        "accepted_at",
+        "started_at",
+        "completed_at",
+        "source_ref",
+        "note"
+      ],
+      "table": "automation_tasks"
     },
     "batch": {
       "hash": "cab4ffac7f131ab0e535ab53982491f7",
@@ -706,7 +820,7 @@
       "table": "case_links"
     },
     "case_type": {
-      "hash": "85d9719943ea8428c1a1db7957216252",
+      "hash": "b5935662519f87c98d1b261cf68fd777",
       "fields": [
         "created_at",
         "updated_at",
@@ -733,6 +847,7 @@
         "close_requires_verification",
         "allow_close_with_open_order",
         "close_evidence_required",
+        "is_close_code_required",
         "workflow_key",
         "workflow_version",
         "number_sequence_id",
@@ -1078,6 +1193,269 @@
       ],
       "table": "container_types"
     },
+    "contract": {
+      "hash": "12e030b24b2f4d9f381651428218f74e",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "contract_no",
+        "title",
+        "contract_type_id",
+        "counterparty_type",
+        "customer_id",
+        "supplier_id",
+        "counterparty_name",
+        "org_id",
+        "owner_id",
+        "currency_id",
+        "amount",
+        "effective_from",
+        "effective_to",
+        "status",
+        "current_version_id",
+        "source_template_version_id",
+        "previous_contract_id",
+        "source_system",
+        "external_ref",
+        "is_signature_required",
+        "archived_at",
+        "terminated_at",
+        "terminated_reason"
+      ],
+      "table": "contracts"
+    },
+    "contract_clause": {
+      "hash": "663a8ef7e62cc3e28743a5ac8b093449",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "clause_code",
+        "title",
+        "category_code",
+        "body_text",
+        "version_no",
+        "effective_from",
+        "effective_to",
+        "is_mandatory",
+        "status"
+      ],
+      "table": "contract_clauses"
+    },
+    "contract_clause_rule": {
+      "hash": "a00c30f6e387047fe60c0f59c5033cb4",
+      "fields": [
+        "id",
+        "rule_key",
+        "contract_type_id",
+        "when_json",
+        "required_clause_codes_json",
+        "priority",
+        "enabled",
+        "status",
+        "version",
+        "effective_from",
+        "effective_to",
+        "description",
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by"
+      ],
+      "table": "contract_clause_rules"
+    },
+    "contract_clause_snapshot": {
+      "hash": "2eb76c54b3c6ca6a86ca6a08b191421f",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "version_id",
+        "clause_id",
+        "clause_code",
+        "clause_version_no",
+        "title",
+        "body_text",
+        "is_mandatory",
+        "deviation_level",
+        "text_hash",
+        "accepted_by",
+        "accepted_at"
+      ],
+      "table": "contract_clause_snapshots"
+    },
+    "contract_link": {
+      "hash": "645576441989e740d4dc62015419d703",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "contract_id",
+        "target_bo",
+        "target_id",
+        "link_role",
+        "synced_version_id",
+        "sync_status",
+        "sync_error",
+        "sync_attempts",
+        "last_synced_at"
+      ],
+      "table": "contract_links"
+    },
+    "contract_obligation": {
+      "hash": "145bedaf0dbc60d46ca3a77c7348f667",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "contract_id",
+        "obligation_type",
+        "title",
+        "due_date",
+        "amount",
+        "responsible_id",
+        "status",
+        "source_snapshot_id",
+        "completed_at"
+      ],
+      "table": "contract_obligations"
+    },
+    "contract_revision": {
+      "hash": "005abf5510c12df0e0c2c59394ae0a48",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "contract_id",
+        "revision_type",
+        "from_version_id",
+        "to_version_id",
+        "payload_json",
+        "reason",
+        "effective_date",
+        "requested_by",
+        "approved_by",
+        "approved_at",
+        "status",
+        "applied_at"
+      ],
+      "table": "contract_revisions"
+    },
+    "contract_template": {
+      "hash": "8fe6cd3247ff8f7f24a13accb05ecf9a",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "code",
+        "name",
+        "contract_type_id",
+        "status",
+        "current_version_id",
+        "description"
+      ],
+      "table": "contract_templates"
+    },
+    "contract_template_clause": {
+      "hash": "e2865d9ecfe74a895b2e512e37381eff",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "template_version_id",
+        "clause_id",
+        "clause_version_no",
+        "is_required",
+        "sort_no"
+      ],
+      "table": "contract_template_clauses"
+    },
+    "contract_template_version": {
+      "hash": "5473aa2993727245e0da22ee884810e4",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "template_id",
+        "version_no",
+        "attachment_id",
+        "effective_from",
+        "effective_to",
+        "status",
+        "published_at",
+        "published_by"
+      ],
+      "table": "contract_template_versions"
+    },
+    "contract_type": {
+      "hash": "c727f2b411a3fa97bf02341d382f4d71",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "code",
+        "name",
+        "category",
+        "is_allow_release",
+        "is_signature_required",
+        "default_template_id",
+        "approval_route_id",
+        "number_sequence_id",
+        "required_clause_codes",
+        "renewal_remind_days",
+        "is_auto_renew",
+        "renewal_term_months",
+        "is_obligation_enabled",
+        "retention_years",
+        "status"
+      ],
+      "table": "contract_types"
+    },
+    "contract_version": {
+      "hash": "478b829f6bbb1cb5733f2c9d60d44287",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "contract_id",
+        "version_no",
+        "revision_id",
+        "status",
+        "effective_from",
+        "effective_to",
+        "main_attachment_id",
+        "content_hash",
+        "rule_snapshot",
+        "change_summary",
+        "published_at",
+        "published_by",
+        "signed_at"
+      ],
+      "table": "contract_versions"
+    },
     "control_parameter_def": {
       "hash": "9bef3ceab494168347c6f8da8a31f877",
       "fields": [
@@ -1399,6 +1777,22 @@
       ],
       "table": "customer_sales_orgs"
     },
+    "dangerous_goods": {
+      "hash": "17e160b7592a0e97967fefff3d005740",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "item_id",
+        "un_no",
+        "hazard_class",
+        "packing_group",
+        "segregation_group",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "dangerous_goods"
+    },
     "data_permission": {
       "hash": "a844a2faa4f90cf2ab52b61f13d0e98a",
       "fields": [
@@ -1512,7 +1906,7 @@
       "table": "v_delivery_line_unified"
     },
     "delivery_line": {
-      "hash": "5bcffe145e28398c4cba1f8972bceffa",
+      "hash": "3002fa6c30d59d0a3da0854391d4157e",
       "fields": [
         "created_by",
         "updated_by",
@@ -1538,6 +1932,8 @@
         "rejected_qty",
         "rejection_reason_code",
         "rejection_disposition",
+        "work_order_operation_id",
+        "defect_type",
         "variance_reason",
         "lot_no",
         "serial_no",
@@ -1630,6 +2026,49 @@
         "created_at"
       ],
       "table": "demand_trace_links"
+    },
+    "device_event": {
+      "hash": "edb2cd7dd05278a8bb00c81bf04d17b6",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "event_id",
+        "connection_id",
+        "mapping_id",
+        "event_type",
+        "equipment_id",
+        "occurred_at",
+        "quality_code",
+        "payload",
+        "status",
+        "error_code",
+        "target_object",
+        "target_id"
+      ],
+      "table": "device_events"
+    },
+    "device_signal_mapping": {
+      "hash": "3395507bf7ea41736ef4f60c7350c289",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "connection_id",
+        "tag",
+        "tag_kind",
+        "equipment_id",
+        "measuring_point_id",
+        "resource_id",
+        "uom_id",
+        "is_active",
+        "note",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "device_signal_mappings"
     },
     "dimension_object_mapping": {
       "hash": "9348ddd5e2cfd92ecc174ef56f714cbd",
@@ -1899,7 +2338,7 @@
       "table": "enum_values"
     },
     "equipment": {
-      "hash": "ad0dd62effbfe0611e0de5fd680080d3",
+      "hash": "e63eb285375add075e94ec7ba6b7bb76",
       "fields": [
         "created_at",
         "updated_at",
@@ -1909,6 +2348,7 @@
         "equipment_no",
         "name",
         "asset_class",
+        "equipment_kind",
         "criticality",
         "lifecycle_status",
         "operational_status",
@@ -1940,6 +2380,8 @@
         "commission_date",
         "warranty_start",
         "warranty_end",
+        "service_start",
+        "service_end",
         "retirement_date",
         "retirement_reason",
         "note"
@@ -1969,6 +2411,28 @@
         "note"
       ],
       "table": "equipment_bom_lines"
+    },
+    "equipment_downtime": {
+      "hash": "eb3d87dd3c31df0233dabae483da2cef",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "downtime_no",
+        "equipment_id",
+        "start_at",
+        "end_at",
+        "downtime_type",
+        "reason_code_id",
+        "reason_code",
+        "reason_name",
+        "source",
+        "work_order_id",
+        "comment"
+      ],
+      "table": "equipment_downtimes"
     },
     "equipment_installation": {
       "hash": "4cf86d1bb3b491503e41bb32a9fa232c",
@@ -2103,6 +2567,48 @@
       ],
       "table": "fulfillment_routing_rules"
     },
+    "grir_accrual_line": {
+      "hash": "726f4691a4bb45a2291de6876a139b3e",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "run_id",
+        "line_no",
+        "source_object",
+        "source_line_id",
+        "supplier_account_id",
+        "item_id",
+        "uom_id",
+        "qty_snapshot",
+        "price_snapshot",
+        "amount_snapshot",
+        "posting_date",
+        "accrual_account_id",
+        "reversed_by_line_id",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "grir_accrual_lines"
+    },
+    "grir_accrual_run": {
+      "hash": "6b2d5bb82b74cd2f75f2bdab62fd31ba",
+      "fields": [
+        "id",
+        "run_no",
+        "period_code",
+        "org_id",
+        "currency_code",
+        "as_of",
+        "status",
+        "posted_at",
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by"
+      ],
+      "table": "grir_accrual_runs"
+    },
     "group_data_permission": {
       "hash": "4e895b9e3121cfb37042f611dcfb2db9",
       "fields": [
@@ -2171,7 +2677,7 @@
       "table": ""
     },
     "hu_transaction": {
-      "hash": "e4d7e8de8387080bc75331dd717deb15",
+      "hash": "fec9f052c9ff0777fd41c39eb6ab105b",
       "fields": [
         "id",
         "hu_id",
@@ -2187,7 +2693,8 @@
         "line_id",
         "txn_at",
         "remark",
-        "created_at"
+        "created_at",
+        "reversal_of_hu_transaction_id"
       ],
       "table": "hu_transactions"
     },
@@ -2480,7 +2987,7 @@
       "table": "inventory_adjustment_lines"
     },
     "inventory_balance": {
-      "hash": "9db06f39c514eb344993ce1f5f34baab",
+      "hash": "117c202063af27e990f597623eae618c",
       "fields": [
         "id",
         "org_id",
@@ -2495,6 +3002,7 @@
         "project_task_id",
         "sales_order_line_id",
         "owner_party_id",
+        "custodian_party_id",
         "first_received_date",
         "updated_at"
       ],
@@ -2575,7 +3083,7 @@
       "table": "inventory_issues"
     },
     "inventory_issue_line": {
-      "hash": "0dfef395c522622a174640c492ba4f04",
+      "hash": "568d56e61317efd195c550839d87d058",
       "fields": [
         "id",
         "inventory_issue_id",
@@ -2584,6 +3092,8 @@
         "uom_id",
         "qty",
         "from_location_id",
+        "to_location_id",
+        "work_order_operation_id",
         "batch_id",
         "unit_cost",
         "charge_basis",
@@ -2624,7 +3134,7 @@
       "table": "inventory_locks"
     },
     "inventory_reservation": {
-      "hash": "6c5bf8e936aca349364a1371b13fb1f3",
+      "hash": "a5edecf4460bf42ff0c8b591417c8e41",
       "fields": [
         "id",
         "reservation_no",
@@ -2655,12 +3165,13 @@
         "created_by",
         "created_at",
         "updated_by",
-        "updated_at"
+        "updated_at",
+        "wave_line_id"
       ],
       "table": "inventory_reservations"
     },
     "inventory_transaction": {
-      "hash": "7b2628a80bb679a902e261386f0b0632",
+      "hash": "9420cf2fa95ba71f7a585d352d14b857",
       "fields": [
         "id",
         "transaction_no",
@@ -2680,6 +3191,7 @@
         "project_task_id",
         "sales_order_line_id",
         "owner_party_id",
+        "custodian_party_id",
         "source_doc_type",
         "source_doc_id",
         "source_line_id",
@@ -2693,7 +3205,7 @@
       "table": "inventory_transactions"
     },
     "item": {
-      "hash": "0c7df801d0d2500e56ff3e0eaa58d0e2",
+      "hash": "14a03af3e94ce4a02a7dac652a971967",
       "fields": [
         "updated_at",
         "created_by",
@@ -2728,6 +3240,7 @@
         "require_on_issue",
         "batch_tracked",
         "shelf_life_days",
+        "storage_condition_id",
         "abc_class",
         "volume",
         "so_segment_enabled",
@@ -2919,7 +3432,7 @@
       "table": "line_type_assignments"
     },
     "location": {
-      "hash": "3317fcf83312eb3f982d2084789253f9",
+      "hash": "9e72704e8d0cbe56f15e36c008f45742",
       "fields": [
         "updated_at",
         "created_by",
@@ -2929,8 +3442,10 @@
         "name",
         "location_type",
         "object_level",
+        "is_virtual",
         "serials_allowed",
         "org_id",
+        "party_id",
         "parent_id",
         "location_class_id",
         "pick_sequence",
@@ -2949,7 +3464,7 @@
       "table": "locations"
     },
     "location_class": {
-      "hash": "fdefcfa0e28c7cdd718fc4af14ec0813",
+      "hash": "1b159f4df62e7227b5eced2cafa7f6ef",
       "fields": [
         "updated_at",
         "created_by",
@@ -2985,6 +3500,8 @@
         "stocking_role",
         "status",
         "description",
+        "storage_condition_id",
+        "is_capacity_override",
         "created_at"
       ],
       "table": "location_classes"
@@ -3072,7 +3589,7 @@
       "table": "lookup_sequences"
     },
     "measurement_record": {
-      "hash": "97bd0b40d331f67a528f308223383091",
+      "hash": "f5d4cdb67a8f4c2abdc836bbf4054aab",
       "fields": [
         "created_at",
         "updated_at",
@@ -3083,6 +3600,9 @@
         "subject_id",
         "measuring_point_id",
         "characteristic_id",
+        "process_instruction_id",
+        "spec_min_value",
+        "spec_max_value",
         "value_num",
         "value_text",
         "uom_id",
@@ -3344,6 +3864,37 @@
         "status"
       ],
       "table": "org_sales_org"
+    },
+    "pack_spec": {
+      "hash": "ed612fe7a050c96603734c63acf1cfd4",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "code",
+        "name",
+        "item_id",
+        "status",
+        "mixing_constraint",
+        "remark",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "pack_specs"
+    },
+    "pack_spec_line": {
+      "hash": "6fdcfe5bfacd10051b870baeb8753fa1",
+      "fields": [
+        "id",
+        "pack_spec_id",
+        "level",
+        "parent_level",
+        "container_type_id",
+        "uom_id",
+        "qty_per_parent",
+        "created_at"
+      ],
+      "table": "pack_spec_lines"
     },
     "party": {
       "hash": "b8f919b657778debbdfae1cf659b2126",
@@ -3830,6 +4381,42 @@
       ],
       "table": "products"
     },
+    "production_task": {
+      "hash": "fb2b62d2cc7395680770bd58636864f5",
+      "fields": [
+        "task_id",
+        "operation_id",
+        "batch_policy",
+        "scrap_reason_code",
+        "disposition",
+        "resource_id",
+        "resource_group_id",
+        "inspection_id",
+        "source_task_id",
+        "qty_good",
+        "qty_rejected",
+        "qty_scrapped",
+        "created_at"
+      ],
+      "table": "production_tasks"
+    },
+    "production_task_output": {
+      "hash": "1d9f9237ccad14dce625b505e424e8ef",
+      "fields": [
+        "id",
+        "task_id",
+        "output_line_id",
+        "item_id",
+        "uom_id",
+        "batch_id",
+        "qty_good",
+        "qty_rejected",
+        "qty_scrapped",
+        "scrap_reason_code",
+        "created_at"
+      ],
+      "table": "production_task_outputs"
+    },
     "production_version": {
       "hash": "eedb9e2e2115d2c37b95676c04edf201",
       "fields": [
@@ -3931,7 +4518,7 @@
       "table": "project_task_dependencies"
     },
     "purchase_contract": {
-      "hash": "8a9a485db147326a7a3de70e33af1b49",
+      "hash": "19ab46786c02021c0ff1ce08cc146bcc",
       "fields": [
         "created_at",
         "updated_at",
@@ -3972,7 +4559,8 @@
         "previous_contract_id",
         "source_negotiation_id",
         "remark",
-        "version"
+        "version",
+        "strategic_contract_id"
       ],
       "table": "purchase_contracts"
     },
@@ -4093,7 +4681,7 @@
       "table": "purchase_orders"
     },
     "purchase_order_line": {
-      "hash": "4e93db6db43f9061941fc9f4f39bb022",
+      "hash": "561efe6ae81f285733411e333cc39ac0",
       "fields": [
         "created_by",
         "updated_by",
@@ -4123,6 +4711,9 @@
         "service_end_date",
         "subcontract_fee_basis",
         "component_issue_required",
+        "subcontract_scope",
+        "work_order_operation_id",
+        "rework_responsibility",
         "asset_category_code",
         "capitalization_flag",
         "capitalization_date",
@@ -4312,7 +4903,7 @@
       "table": "rate_types"
     },
     "reason_code": {
-      "hash": "2bf83fdedf790076000387f949f76933",
+      "hash": "6bb7355f4710d1161c208b213b98872c",
       "fields": [
         "created_by",
         "updated_by",
@@ -4323,11 +4914,326 @@
         "category",
         "description",
         "is_active",
+        "is_system",
         "sort_order",
         "created_at",
         "updated_at"
       ],
       "table": "reason_codes"
+    },
+    "rebate_accrual": {
+      "hash": "5a0bfaa0fcabbb1f8d6200a2d36cdaab",
+      "fields": [
+        "id",
+        "contract_id",
+        "contract_version",
+        "period",
+        "accrual_type",
+        "amount",
+        "currency",
+        "status",
+        "posted_at",
+        "reversed_at",
+        "gl_batch_id",
+        "reversal_of_accrual_id",
+        "settlement_id",
+        "fact_hash",
+        "manual_reason",
+        "manual_by",
+        "remark",
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by"
+      ],
+      "table": "rebate_accrual"
+    },
+    "rebate_accrual_calendar": {
+      "hash": "8772cfe884bc8e1511d9af6f31a8d3e4",
+      "fields": [
+        "id",
+        "contract_id",
+        "contract_version",
+        "period_code",
+        "period_start",
+        "period_end",
+        "execution_date",
+        "status",
+        "accrual_id",
+        "remark",
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by"
+      ],
+      "table": "rebate_accrual_calendars"
+    },
+    "rebate_condition": {
+      "hash": "07623e067ad398985f5314c29e6d61a2",
+      "fields": [
+        "id",
+        "contract_id",
+        "role",
+        "rate_type_id",
+        "rate_record_id",
+        "estimate_rate",
+        "estimate_type",
+        "tax_inclusive",
+        "valid_from",
+        "valid_to",
+        "status",
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by"
+      ],
+      "table": "rebate_condition"
+    },
+    "rebate_contract": {
+      "hash": "aa963bc39a7e5faa057edd9b303e5cc7",
+      "fields": [
+        "id",
+        "code",
+        "contract_type_id",
+        "direction",
+        "name",
+        "partner_id",
+        "currency",
+        "valid_from",
+        "valid_to",
+        "settlement_basis",
+        "accrual_basis",
+        "accrual_frequency",
+        "tier_mode",
+        "achievement_mode",
+        "partial_mode",
+        "settlement_method",
+        "rounding_mode",
+        "rounding_scale",
+        "approval_required",
+        "conversion_date_type",
+        "fixed_rate",
+        "tax_inclusive",
+        "tax_code_id",
+        "status",
+        "version",
+        "parent_version_id",
+        "approved_at",
+        "released_at",
+        "closed_at",
+        "remark",
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by"
+      ],
+      "table": "rebate_contract"
+    },
+    "rebate_contract_type": {
+      "hash": "7ee5709d6d88b3c06b2ef6a61bb43efa",
+      "fields": [
+        "id",
+        "code",
+        "name",
+        "description",
+        "direction",
+        "default_conversion_date_type",
+        "default_fixed_rate",
+        "default_tax_code_id",
+        "default_settlement_basis",
+        "default_accrual_basis",
+        "default_accrual_frequency",
+        "default_tier_mode",
+        "default_partial_mode",
+        "default_settlement_method",
+        "default_rounding_mode",
+        "default_rounding_scale",
+        "allow_negative_rebate",
+        "allow_clawback",
+        "approval_required",
+        "approval_threshold",
+        "number_sequence_id",
+        "calendar_template",
+        "status",
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by"
+      ],
+      "table": "rebate_contract_type"
+    },
+    "rebate_eligibility": {
+      "hash": "3883ceb8cb8ed23c714b8a1a315921b4",
+      "fields": [
+        "id",
+        "contract_id",
+        "seq",
+        "match_level",
+        "key_schema_id",
+        "match_values",
+        "include_exclude",
+        "amount_basis",
+        "uom",
+        "uom_factor",
+        "date_basis_override",
+        "priority",
+        "status",
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by"
+      ],
+      "table": "rebate_eligibility"
+    },
+    "rebate_settlement": {
+      "hash": "92e7266ac706f95fefb77138ac3d93de",
+      "fields": [
+        "id",
+        "code",
+        "contract_id",
+        "calendar_id",
+        "settlement_type",
+        "period_from",
+        "period_to",
+        "contract_version",
+        "settlement_method",
+        "approval_required",
+        "approval_status",
+        "approval_policy_code",
+        "approval_snapshot",
+        "rejected_by",
+        "fulfillment_doc_type",
+        "fulfillment_doc_id",
+        "rejected_at",
+        "reject_reason",
+        "tax_inclusive",
+        "settlement_rate",
+        "rate_date",
+        "status",
+        "gross_amount",
+        "previously_settled",
+        "accrual_reversed",
+        "net_amount",
+        "tax_amount",
+        "currency",
+        "snapshot_id",
+        "calc_result_id",
+        "reference_settlement_id",
+        "credit_invoice_id",
+        "attempt",
+        "approved_by",
+        "approved_at",
+        "posted_at",
+        "remark",
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by"
+      ],
+      "table": "rebate_settlement"
+    },
+    "rebate_settlement_calendar": {
+      "hash": "cd98b06971f3d01371b518b676563513",
+      "fields": [
+        "id",
+        "contract_id",
+        "seq",
+        "settlement_type",
+        "period_from",
+        "period_to",
+        "reference_date_type",
+        "reference_date",
+        "execution_date",
+        "status",
+        "settlement_id",
+        "remark",
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by"
+      ],
+      "table": "rebate_settlement_calendar"
+    },
+    "rebate_settlement_line": {
+      "hash": "8d50765eb7728e3d0e1643b60fdf2583",
+      "fields": [
+        "id",
+        "settlement_id",
+        "line_no",
+        "item_id",
+        "category_id",
+        "rate_record_id",
+        "tier_from",
+        "tier_to",
+        "volume_amount",
+        "volume_qty",
+        "rate",
+        "amount",
+        "tax_amount",
+        "tax_code_id",
+        "tax_rate_percent",
+        "tax_source",
+        "basis",
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by"
+      ],
+      "table": "rebate_settlement_line"
+    },
+    "rebate_settlement_run": {
+      "hash": "622327b709a4da62e759c03a646da525",
+      "fields": [
+        "id",
+        "run_no",
+        "execution_date",
+        "contract_id",
+        "settlement_type",
+        "status",
+        "total_count",
+        "success_count",
+        "skipped_count",
+        "error_count",
+        "result_json",
+        "attempt",
+        "started_at",
+        "finished_at",
+        "remark",
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by"
+      ],
+      "table": "rebate_settlement_run"
+    },
+    "rebate_volume_snapshot": {
+      "hash": "120398a43e9aab05cfe3b61d662971b3",
+      "fields": [
+        "id",
+        "contract_id",
+        "contract_version",
+        "period_from",
+        "period_to",
+        "amount_basis",
+        "total_volume",
+        "total_qty",
+        "currency",
+        "uom",
+        "accrual_basis",
+        "settlement_basis",
+        "exchange_rate",
+        "rate_source",
+        "rate_date",
+        "fact_count",
+        "detail_json",
+        "config_hash",
+        "computed_at",
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by"
+      ],
+      "table": "rebate_volume_snapshot"
     },
     "receipt": {
       "hash": "807203fa162f88dda9aab46b97d61eb8",
@@ -4363,7 +5269,7 @@
       "table": "receipts"
     },
     "receipt_line": {
-      "hash": "ff914525b61ac30fe4c918695a439699",
+      "hash": "12e3b67e941b6e522b7cadc6c0db36af",
       "fields": [
         "id",
         "receipt_id",
@@ -4372,6 +5278,7 @@
         "source_line_id",
         "order_id",
         "order_line_id",
+        "work_order_operation_id",
         "charge_basis",
         "asset_category_code",
         "capitalization_flag",
@@ -4381,6 +5288,7 @@
         "uom_id",
         "qty_received",
         "qty_rejected",
+        "defect_type",
         "rejection_reason_code",
         "rejection_disposition",
         "lot_no",
@@ -4619,7 +5527,7 @@
       "table": "resource_capacities"
     },
     "resource_group": {
-      "hash": "603c2c78d594567c52211703f0837825",
+      "hash": "fc2dbb6b0844484e821c8b29509f63d5",
       "fields": [
         "created_by",
         "updated_by",
@@ -4627,6 +5535,7 @@
         "code",
         "name",
         "group_kind",
+        "work_center_kind",
         "org_id",
         "org_unit_id",
         "location_id",
@@ -4721,6 +5630,25 @@
       ],
       "table": "holds"
     },
+    "rule_trace": {
+      "hash": "5e8f31c17bab809d0649b35e00b0ceb0",
+      "fields": [
+        "id",
+        "trace_id",
+        "rule_key",
+        "violation_code",
+        "object_type",
+        "object_id",
+        "decision",
+        "parameter_code",
+        "parameter_value",
+        "inputs_json",
+        "message",
+        "actor",
+        "created_at"
+      ],
+      "table": "rule_traces"
+    },
     "salesperson": {
       "hash": "4253803411a1951f7fb8c563a4375b07",
       "fields": [
@@ -4755,7 +5683,7 @@
       "table": "salesperson_territory_assignments"
     },
     "sales_contract": {
-      "hash": "7f136f08a99d3f444dcbf9f03d97dbb9",
+      "hash": "0dd5d5293a59543a03640f24b3d03d7e",
       "fields": [
         "created_at",
         "updated_at",
@@ -4785,7 +5713,8 @@
         "approval_status",
         "terminated_reason",
         "previous_contract_id",
-        "remark"
+        "remark",
+        "strategic_contract_id"
       ],
       "table": "sales_contracts"
     },
@@ -4844,7 +5773,7 @@
       "table": "sales_contract_schedules"
     },
     "sales_order": {
-      "hash": "9f43f7e7d138052826e3b283f0324e6e",
+      "hash": "2c37da115cb41c588b9462ca8f32659e",
       "fields": [
         "created_by",
         "updated_by",
@@ -4857,6 +5786,8 @@
         "quote_id",
         "source_purchase_order_id",
         "status",
+        "approval_status",
+        "reject_reason",
         "customer_account_id",
         "bill_to_account_id",
         "payer_account_id",
@@ -4906,7 +5837,7 @@
       "table": "sales_orders"
     },
     "sales_order_line": {
-      "hash": "91f94f0624b07e402f0f088f9cb272fb",
+      "hash": "09fcd1024a34361818c19e17cd72653c",
       "fields": [
         "created_by",
         "updated_by",
@@ -4951,6 +5882,11 @@
         "pricing_mode",
         "price_source",
         "price_trace",
+        "discount_percent",
+        "discount_amount",
+        "config_snapshot",
+        "config_snapshot_version",
+        "price_snapshot",
         "status",
         "created_at",
         "updated_at",
@@ -5062,7 +5998,7 @@
       "table": "sales_quotation_conversions"
     },
     "sales_quotation_line": {
-      "hash": "9612d9997d24a33ccfbc5f8e2f6da59f",
+      "hash": "14facf8df25c80957a3a862341eb71ef",
       "fields": [
         "created_by",
         "updated_by",
@@ -5089,6 +6025,13 @@
         "parent_line_id",
         "price_transfer_mode",
         "price_source",
+        "discount_percent",
+        "discount_amount",
+        "is_price_override",
+        "config_snapshot",
+        "config_snapshot_version",
+        "price_snapshot",
+        "source_equipment_id",
         "order_probability",
         "status",
         "reject_reason",
@@ -5098,7 +6041,7 @@
       "table": "sales_quotation_lines"
     },
     "serial_number": {
-      "hash": "6a475064599b4f461ad349dccadcb400",
+      "hash": "bc0ef0290e0706ceb85309f973c67653",
       "fields": [
         "created_by",
         "updated_by",
@@ -5388,6 +6331,157 @@
       ],
       "table": "shipment_lines"
     },
+    "signature_document": {
+      "hash": "9d4f65cb2137f887f8918ac8292c0340",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "request_id",
+        "version_no",
+        "source_attachment_id",
+        "file_name",
+        "mime_type",
+        "sha256_before",
+        "sha256_after",
+        "signed_attachment_id",
+        "status",
+        "page_count"
+      ],
+      "table": "signature_documents"
+    },
+    "signature_event": {
+      "hash": "a79f1621550841dc39b4c171112169d1",
+      "fields": [
+        "id",
+        "request_id",
+        "task_id",
+        "provider_id",
+        "event_type",
+        "provider_event_id",
+        "source",
+        "occurred_at",
+        "payload_json",
+        "payload_hash",
+        "prev_hash",
+        "event_hash"
+      ],
+      "table": "signature_events"
+    },
+    "signature_evidence_bundle": {
+      "hash": "137072bac900a57d0de25d808e00bd24",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "request_id",
+        "status",
+        "attachment_id",
+        "manifest_json",
+        "sha256",
+        "generated_at"
+      ],
+      "table": "signature_evidence_bundles"
+    },
+    "signature_participant": {
+      "hash": "090af6846d4db1da69b9ce083f82725e",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "request_id",
+        "role",
+        "party_type",
+        "party_ref_id",
+        "display_name",
+        "email",
+        "mobile",
+        "auth_level",
+        "order_no"
+      ],
+      "table": "signature_participants"
+    },
+    "signature_provider": {
+      "hash": "8d841861d3feb841035bb571f5637092",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "code",
+        "name",
+        "adapter",
+        "endpoint",
+        "credential_ref",
+        "capabilities_json",
+        "compliance_json",
+        "region",
+        "deployment",
+        "is_active"
+      ],
+      "table": "signature_providers"
+    },
+    "signature_request": {
+      "hash": "f2c82fa09ad7b6df9e46957f8e966369",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "request_no",
+        "scene",
+        "origin",
+        "business_object_type",
+        "business_object_id",
+        "provider_id",
+        "provider_request_id",
+        "subject",
+        "status",
+        "auth_level_required",
+        "expires_at",
+        "submitted_at",
+        "completed_at",
+        "idempotency_key",
+        "requested_by",
+        "remark"
+      ],
+      "table": "signature_requests"
+    },
+    "signature_task": {
+      "hash": "a5d704d1973c9dd1444d78d9ee85e09f",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "request_id",
+        "participant_id",
+        "document_id",
+        "action",
+        "seq",
+        "status",
+        "provider_task_id",
+        "access_token_hash",
+        "token_expires_at",
+        "sent_at",
+        "viewed_at",
+        "signed_at",
+        "declined_at",
+        "decline_reason",
+        "sign_ip",
+        "sign_user_agent"
+      ],
+      "table": "signature_tasks"
+    },
     "skill": {
       "hash": "13d543eb81a491a8d659085ebc7f935d",
       "fields": [
@@ -5538,6 +6632,24 @@
       ],
       "table": "sourcing_rule_lines"
     },
+    "storage_condition": {
+      "hash": "f919a6c149da8032da5acfd319c87293",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "code",
+        "name",
+        "temp_min",
+        "temp_max",
+        "humidity_max",
+        "is_temp_controlled",
+        "status",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "storage_conditions"
+    },
     "sub_domain": {
       "hash": "fd2a9f86bdeb966272e1d7b31cfe98b2",
       "fields": [
@@ -5561,6 +6673,117 @@
         "bo_density"
       ],
       "table": "sub_domains"
+    },
+    "supplier_form_answer": {
+      "hash": "67359420bb810528cd00ddbb080367ca",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "response_id",
+        "question_code",
+        "answer_text",
+        "answer_number",
+        "answer_date",
+        "answer_json",
+        "attachment_id",
+        "score",
+        "is_knockout",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "supplier_form_answer"
+    },
+    "supplier_form_response": {
+      "hash": "95dff8a958a3a7df672000804ca030f9",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "response_no",
+        "process_id",
+        "template_version_id",
+        "status",
+        "revision_no",
+        "total_score",
+        "submitted_at",
+        "accepted_at",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "supplier_form_response"
+    },
+    "supplier_form_template": {
+      "hash": "f4bc276bda88c49e6edc3fd104d1b8c3",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "template_code",
+        "template_type",
+        "name",
+        "description",
+        "category_id",
+        "country_code",
+        "status",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "supplier_form_template"
+    },
+    "supplier_form_template_version": {
+      "hash": "b6aec2806867992565366cb998d51562",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "template_id",
+        "version_no",
+        "schema_json",
+        "scoring_mode",
+        "status",
+        "published_at",
+        "published_by",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "supplier_form_template_version"
+    },
+    "supplier_lifecycle_process": {
+      "hash": "8ec1b5d51deb98893c5f0e4ca09c2271",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "process_no",
+        "document_type_id",
+        "status",
+        "subject_party_id",
+        "relation_id",
+        "vendor_account_id",
+        "category_id",
+        "org_id",
+        "site_id",
+        "parent_process_id",
+        "source",
+        "owner_user_id",
+        "reason",
+        "reason_code",
+        "change_type",
+        "decision",
+        "decision_note",
+        "conditions",
+        "valid_from",
+        "valid_to",
+        "approval_status",
+        "submitted_at",
+        "decided_at",
+        "closed_at",
+        "error_log",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "supplier_lifecycle_process"
     },
     "supplier_negotiation": {
       "hash": "3fd60bacf204db3db91a6977d09c1a47",
@@ -5641,6 +6864,53 @@
       ],
       "table": "supplier_negotiation_suppliers"
     },
+    "supplier_process_participant": {
+      "hash": "facc344c12b1b5119362cb69402f0e25",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "process_id",
+        "party_id",
+        "user_id",
+        "role",
+        "is_primary",
+        "notified_at",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "supplier_process_participant"
+    },
+    "supplier_qualification": {
+      "hash": "c06f11ec4907a31e7e3eeb2e3b299b07",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "qualification_no",
+        "relation_id",
+        "vendor_account_id",
+        "category_id",
+        "org_id",
+        "site_id",
+        "decision",
+        "score",
+        "valid_from",
+        "valid_to",
+        "status",
+        "source_process_id",
+        "evidence_ref",
+        "next_review_at",
+        "revoked_by_process_id",
+        "conditions",
+        "revoked_at",
+        "revoked_reason",
+        "superseded_by_id",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "supplier_qualification"
+    },
     "supplier_response": {
       "hash": "8352718c0426627ab9d5d6bf39abed20",
       "fields": [
@@ -5694,8 +6964,46 @@
       ],
       "table": "supplier_response_lines"
     },
+    "supplier_uninvoiced_open_line": {
+      "hash": "2919eddc6eaa385cdaf7eb456a067f2c",
+      "fields": [
+        "id",
+        "source_object",
+        "source_line_id",
+        "source_doc_id",
+        "source_doc_no",
+        "match_mode",
+        "basis",
+        "pool",
+        "supplier_account_id",
+        "supplier_party_id",
+        "item_id",
+        "uom_id",
+        "order_id",
+        "order_line_id",
+        "schedule_id",
+        "base_qty",
+        "consumed_qty",
+        "open_qty",
+        "draft_qty",
+        "valuation_price",
+        "price_source",
+        "currency_code",
+        "exchange_rate",
+        "posting_date",
+        "accrual_eligible",
+        "open_amount",
+        "anchor_status",
+        "promised_date",
+        "tenant_id",
+        "bucket",
+        "aging_days",
+        "aging_bucket"
+      ],
+      "table": "v_supplier_uninvoiced_open_line"
+    },
     "task": {
-      "hash": "c4ae65006bcdfbcda664257117883da2",
+      "hash": "015c3c71ada7b22a3f30162bae143f72",
       "fields": [
         "id",
         "code",
@@ -5734,6 +7042,10 @@
         "doc_ref_id",
         "line_refs",
         "stage_no",
+        "task_kind",
+        "group_id",
+        "group_seq",
+        "origin_key",
         "created_by",
         "created_at",
         "started_at",
@@ -5743,6 +7055,19 @@
         "updated_at"
       ],
       "table": "tasks"
+    },
+    "task_dependency": {
+      "hash": "c049643191cd277cf4ab155288340ded",
+      "fields": [
+        "id",
+        "predecessor_task_id",
+        "successor_task_id",
+        "dependency_type",
+        "lag_minutes",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "task_dependencies"
     },
     "task_event": {
       "hash": "9fa229c6461f99e451e44c765df7cba3",
@@ -5765,6 +7090,79 @@
         "created_at"
       ],
       "table": "task_events"
+    },
+    "task_exception": {
+      "hash": "e3cbf0d09ddc6f1995b99e0449149c96",
+      "fields": [
+        "id",
+        "task_id",
+        "seq",
+        "exception_type",
+        "status",
+        "expected_qty",
+        "actual_qty",
+        "reason_code",
+        "resolution",
+        "case_id",
+        "resolved_by",
+        "resolved_at",
+        "attachment_ref",
+        "note",
+        "created_at"
+      ],
+      "table": "task_exceptions"
+    },
+    "task_group": {
+      "hash": "247f9fe637ece0c6a76500e6ffc9fbae",
+      "fields": [
+        "updated_by",
+        "id",
+        "group_no",
+        "group_type",
+        "title",
+        "status",
+        "priority",
+        "work_area_id",
+        "executor_type",
+        "executor_assignee",
+        "executor_candidates",
+        "executor_resource_id",
+        "planned_start_at",
+        "released_at",
+        "closed_at",
+        "parent_group_id",
+        "org_id",
+        "doc_ref_type",
+        "doc_ref_id",
+        "remark",
+        "created_by",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "task_groups"
+    },
+    "task_kind_profile": {
+      "hash": "682de6002ffd9a6202eec4b92c43de16",
+      "fields": [
+        "id",
+        "kind",
+        "label",
+        "category",
+        "is_warehouse_task_required",
+        "transaction_profile",
+        "stock_mode",
+        "allowed_doc_ref_types",
+        "allowed_group_types",
+        "result_profile",
+        "is_mobile_enabled",
+        "mobile_profile",
+        "is_offline_allowed",
+        "offline_ttl_minutes",
+        "phase",
+        "is_enabled",
+        "created_at"
+      ],
+      "table": "task_kind_profiles"
     },
     "task_run": {
       "hash": "be3d623d33fd1a8d95c6e4d260fed8d8",
@@ -6090,6 +7488,58 @@
       ],
       "table": "transfer_shipment_lines"
     },
+    "transport_appointment": {
+      "hash": "82a90ceaa3f397791b3da8e4b32dcd7d",
+      "fields": [
+        "updated_by",
+        "id",
+        "appointment_no",
+        "doc_ref_type",
+        "doc_ref_id",
+        "handover_type",
+        "dock_resource_id",
+        "scheduled_start_at",
+        "scheduled_end_at",
+        "status",
+        "checked_in_at",
+        "completed_at",
+        "cancelled_reason",
+        "org_id",
+        "note",
+        "created_by",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "transport_appointments"
+    },
+    "transport_handover": {
+      "hash": "692dca57165cbd73cb6da228ed7a69d1",
+      "fields": [
+        "id",
+        "doc_ref_type",
+        "doc_ref_id",
+        "handover_type",
+        "seq",
+        "appointment_id",
+        "actual_dock_resource_id",
+        "actual_carrier_party_id",
+        "actual_vehicle_resource_id",
+        "actual_trailer_resource_id",
+        "actual_driver_resource_id",
+        "plate_no",
+        "driver_name",
+        "seal_no",
+        "actual_start_at",
+        "actual_end_at",
+        "handover_by",
+        "signature_ref",
+        "attachment_ref",
+        "discrepancy_code",
+        "note",
+        "created_at"
+      ],
+      "table": "transport_handovers"
+    },
     "transport_lane": {
       "hash": "7e061e05939c7e1f12ae2e93579ca639",
       "fields": [
@@ -6284,7 +7734,7 @@
       "table": "users"
     },
     "vendor_account": {
-      "hash": "4bed168ccc080ec5b87bc48fefa68979",
+      "hash": "87b73ba9949553b63721448db9b9282d",
       "fields": [
         "updated_at",
         "created_by",
@@ -6295,12 +7745,16 @@
         "description",
         "tax_classification_id",
         "default_payment_term_id",
+        "default_outsourcing_location_id",
+        "invoice_match_mode",
+        "invoice_price_tolerance_override",
+        "invoice_qty_tolerance_override",
         "created_at"
       ],
       "table": "vendor_accounts"
     },
     "vendor_invoice": {
-      "hash": "4ac096e26bc7fe1898fac5cc4bbfb5e7",
+      "hash": "ed12ee1cae4f9144f49c33e88a66867d",
       "fields": [
         "id",
         "invoice_no",
@@ -6333,6 +7787,8 @@
         "supplier_gross_amount",
         "match_pricing_mode",
         "match_exception_reason",
+        "exception_owner_id",
+        "exception_disposition",
         "match_matched_at",
         "match_matched_by",
         "settlement_mode",
@@ -6435,6 +7891,89 @@
       ],
       "table": "versions"
     },
+    "warehouse_task": {
+      "hash": "5b401388d4254cdcdb71c566f50c41d0",
+      "fields": [
+        "task_id",
+        "work_area_id",
+        "from_location_id",
+        "to_location_id",
+        "item_id",
+        "uom_id",
+        "qty",
+        "base_qty",
+        "batch_id",
+        "stock_status",
+        "hu_id",
+        "reservation_id",
+        "wave_id",
+        "wave_line_id",
+        "created_at"
+      ],
+      "table": "warehouse_tasks"
+    },
+    "wave": {
+      "hash": "38ec39f41087e57a3119cb5b145157f9",
+      "fields": [
+        "updated_by",
+        "id",
+        "wave_no",
+        "status",
+        "strategy_sequence_id",
+        "planned_start_at",
+        "released_at",
+        "closed_at",
+        "org_id",
+        "wave_template_id",
+        "allocation_mode",
+        "is_prefer_full_hu",
+        "is_clear_location",
+        "min_remaining_shelf_life_days",
+        "task_split_rule_json",
+        "remark",
+        "created_by",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "waves"
+    },
+    "wave_line": {
+      "hash": "7b8a3f25ea245c4d590ddce36cc96e00",
+      "fields": [
+        "id",
+        "wave_id",
+        "line_no",
+        "demand_object_type",
+        "demand_object_id",
+        "demand_line_id",
+        "item_id",
+        "qty_requested",
+        "created_at"
+      ],
+      "table": "wave_lines"
+    },
+    "wave_template": {
+      "hash": "77a55ef0c2804323305baabc9cbde20b",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "code",
+        "name",
+        "org_id",
+        "status",
+        "selection_rule_json",
+        "allocation_mode",
+        "is_prefer_full_hu",
+        "is_clear_location",
+        "min_remaining_shelf_life_days",
+        "task_split_rule_json",
+        "remark",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "wave_templates"
+    },
     "workflow": {
       "hash": "cb2a091b5d4cdc6b9367cfe28b409f37",
       "fields": [
@@ -6523,7 +8062,7 @@
       "table": "work_area_resource_groups"
     },
     "work_definition": {
-      "hash": "5a927a90a872dd08e33967bed644616a",
+      "hash": "2e6017f04c4d5118a3d382d4d33ef1ac",
       "fields": [
         "created_by",
         "updated_by",
@@ -6539,6 +8078,7 @@
         "base_qty",
         "base_uom_id",
         "batch_qty",
+        "batch_policy",
         "valid_from",
         "valid_to",
         "created_at",
@@ -6547,7 +8087,7 @@
       "table": "work_definitions"
     },
     "work_definition_item_requirement": {
-      "hash": "31e09d75ff2dbce53745ed4e91fdd780",
+      "hash": "0595d2525d95b459e449d8a95194b919",
       "fields": [
         "created_by",
         "updated_by",
@@ -6561,6 +8101,7 @@
         "is_adhoc",
         "substitute_group",
         "supply_type",
+        "flushing_principle",
         "note",
         "created_at",
         "updated_at"
@@ -6568,7 +8109,7 @@
       "table": "work_definition_item_requirements"
     },
     "work_definition_operation": {
-      "hash": "aba775569e58c4025a23b28e58ee1ce2",
+      "hash": "325c7b1294bdaa336de44a6caef5152f",
       "fields": [
         "created_by",
         "updated_by",
@@ -6590,6 +8131,7 @@
         "is_count_point",
         "is_auto_transact",
         "is_outside_processing",
+        "default_subcontractor_party_id",
         "min_queue_minutes",
         "max_queue_minutes",
         "status",
@@ -6638,7 +8180,7 @@
       "table": "work_definition_sequences"
     },
     "work_order": {
-      "hash": "eb251d7b337be8d9c969b212a89be74e",
+      "hash": "4eb17acb9dd9734f2a365596974c20b8",
       "fields": [
         "created_by",
         "updated_by",
@@ -6672,18 +8214,25 @@
         "failure_required",
         "reopen_count",
         "cost_finalized_at",
+        "finalized_by",
         "teco_override_reason",
+        "failure_code",
         "opened_at",
         "first_response_at",
         "resolved_at",
         "closed_at",
         "created_at",
-        "updated_at"
+        "updated_at",
+        "is_permit_required",
+        "release_override_reason",
+        "budget_amount",
+        "budget_currency",
+        "budget_override_task_id"
       ],
       "table": "work_orders"
     },
     "work_order_component": {
-      "hash": "695473fb31868a08eea71c041196557e",
+      "hash": "7a56e042df2a89beb1efea59aa0734ab",
       "fields": [
         "id",
         "work_order_id",
@@ -6697,9 +8246,12 @@
         "qty_required",
         "qty_issued",
         "qty_returned",
+        "operation_seq",
+        "qty_consumed",
         "deviation_reason",
         "issue_unit_cost",
         "issue_cost_amount",
+        "over_issue_task_id",
         "optional_flag",
         "project_task_id",
         "created_at",
@@ -6746,7 +8298,7 @@
       "table": "work_order_equipments"
     },
     "work_order_operation": {
-      "hash": "b7aabd598b9394b51d64e2da7761fc04",
+      "hash": "96d10c845e89b13cd9fe04fe2d99acad",
       "fields": [
         "id",
         "work_order_id",
@@ -6764,11 +8316,34 @@
         "required_skill",
         "work_definition_id",
         "work_definition_operation_id",
+        "is_outside_processing",
+        "planned_subcontractor_party_id",
+        "qty_subcontracted",
+        "qty_sent",
+        "subcontract_progress",
         "status",
         "created_at",
         "updated_at"
       ],
       "table": "work_order_operations"
+    },
+    "work_order_permit": {
+      "hash": "d3b61bf14d4763f48fb1f31f812e4c34",
+      "fields": [
+        "id",
+        "work_order_id",
+        "permit_no",
+        "permit_type",
+        "status",
+        "valid_from",
+        "valid_to",
+        "issued_by",
+        "issued_at",
+        "returned_by",
+        "returned_at",
+        "isolation_ref"
+      ],
+      "table": "work_order_permits"
     },
     "work_plan": {
       "hash": "e9e0a211dea798e2707954702f42b26e",
@@ -6874,5 +8449,5 @@
       "table": "work_plan_targets"
     }
   },
-  "last_sync": "2026-11-25T07:34:10.739521"
+  "last_sync": "2026-12-05T12:00:31.834318"
 }

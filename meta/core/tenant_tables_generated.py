@@ -273,9 +273,14 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'sourcing_rules',
     'storage_conditions',
     'sub_domains',
+    'supplier_form_response',
+    'supplier_form_template',
+    'supplier_lifecycle_process',
     'supplier_negotiation_lines',
     'supplier_negotiation_suppliers',
     'supplier_negotiations',
+    'supplier_process_participant',
+    'supplier_qualification',
     'supplier_response_lines',
     'supplier_responses',
     'task_dependencies',
@@ -351,6 +356,8 @@ SCHEMA_EXEMPT_TABLES = frozenset({  # tenancy: exempt
     'batch_attribute_values',
     'item_attribute_values',
     'party_attribute_values',
+    'supplier_form_answer',
+    'supplier_form_template_version',
 })
 
 SCHEMA_SHARED_TABLES = frozenset({  # tenancy: shared（需 tenancy_reason）

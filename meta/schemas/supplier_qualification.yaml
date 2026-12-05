@@ -1,0 +1,482 @@
+# 供应商生命周期 — 资格结论投影
+# 依据: docs/specs/spec-supplier-lifecycle-object-model-2026-12-03.md v0.7 §4.4 / §19.3 / §20.2
+#
+# 定位: 某 scope（relation + category + org + 可选 site）下的当前/历史资格结论。
+#   ① 本对象是投影：禁止任何 CRUD 直写（generic_api_mode: read_only），
+#      只允许资格流程定稿事务与到期/淘汰任务写入；
+#   ② 不声明 transitions（spec §20.2 #7）：状态由服务写入；
+#   ③ 同 scope 有效区间不允许重叠：部分唯一索引 + 定稿事务内重叠查询双重保证。
+
+id: supplier_qualification
+name: 供应商资格
+table_name: supplier_qualification
+description: 供应商资格结论投影（按 scope 的有效 / 历史资格）
+display_name_field: qualification_no
+generic_api_mode: read_only
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 供应商资格结论
+  category: business_object
+  business_key: [qualification_no]
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: qualification_no
+    name: 资格编号
+    type: string
+    db_column: qualification_no
+    required: true
+    unique: true
+    max_length: 40
+    description: 资格编号
+    semantics:
+      meaning: 资格编号
+      business_key: true
+      filterable: true
+      filter_type: text
+      filter_label: 资格编号
+      filter_scope: local
+    ui: { widget: input }
+
+  - id: relation_id
+    name: 供应商关系
+    type: integer
+    db_column: relation_id
+    required: true
+    description: 供应商法人级关系（party_relation role='vendor'）
+    semantics:
+      meaning: 供应商关系
+      display:
+        type: association
+        target_type: party_relation
+        display_field: id
+      filterable: true
+      filter_type: relation
+      filter_label: 供应商
+      filter_scope: local
+    ui: { widget: select, relation: party_relation }
+
+  - id: vendor_account_id
+    name: 供应商档案
+    type: integer
+    db_column: vendor_account_id
+    nullable: true
+    description: 1:1 商务档案（可空）
+    semantics:
+      meaning: 供应商档案
+      display:
+        type: association
+        target_type: vendor_account
+        display_field: name
+    ui: { widget: select, relation: vendor_account, clearable: true }
+
+  - id: category_id
+    name: 品类
+    type: integer
+    db_column: category_id
+    required: true
+    description: 资格 scope — 品类
+    semantics:
+      meaning: 品类
+      display:
+        type: association
+        target_type: category
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 品类
+      filter_scope: local
+    ui: { widget: select, relation: category }
+
+  - id: org_id
+    name: 采购组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 资格 scope — 采购组织
+    semantics:
+      meaning: 采购组织
+      display:
+        type: association
+        target_type: org
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 采购组织
+      filter_scope: local
+    ui: { widget: select, relation: org }
+
+  - id: site_id
+    name: 站点
+    type: integer
+    db_column: site_id
+    nullable: true
+    description: 资格 scope — 站点（可空）
+    semantics:
+      meaning: 站点
+      display:
+        type: association
+        target_type: site
+        display_field: name
+    ui: { widget: select, relation: site, clearable: true }
+
+  - id: decision
+    name: 资格决定
+    type: string
+    db_column: decision
+    required: true
+    description: 资格决定
+    semantics:
+      meaning: 资格决定
+      filterable: true
+      filter_type: enum
+      filter_label: 资格决定
+      filter_scope: local
+    enum_values:
+      - { value: qualified, label: 合格, color: success, is_initial: true }
+      - { value: conditionally_qualified, label: 有条件合格, color: warning }
+      - { value: not_qualified, label: 不合格, color: danger }
+    value_help:
+      source:
+        type: enum
+        enum_type_id: supplier_qualification_decision
+    ui: { widget: select }
+
+  - id: score
+    name: 评分
+    type: decimal
+    db_column: score
+    nullable: true
+    precision: 6
+    scale: 2
+    description: 评分型资格得分
+    semantics:
+      meaning: 评分
+    ui: { widget: number }
+
+  - id: valid_from
+    name: 生效日
+    type: date
+    db_column: valid_from
+    required: true
+    description: 有效期开始（左闭）
+    semantics:
+      meaning: 生效日
+      filterable: true
+      filter_type: date
+      filter_label: 生效日
+      filter_scope: local
+    ui: { widget: date }
+
+  - id: valid_to
+    name: 失效日
+    type: date
+    db_column: valid_to
+    nullable: true
+    description: 有效期结束（右开）；空 = 长期有效（需控制参数允许）
+    semantics:
+      meaning: 失效日
+    ui: { widget: date }
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    description: 资格状态（服务写入）
+    semantics:
+      meaning: 资格状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    enum_values:
+      - { value: active, label: 有效, color: success, category: active, is_initial: true }
+      - { value: expired, label: 已到期, color: warning, category: inactive }
+      - { value: revoked, label: 已撤销, color: danger, category: inactive }
+      - { value: superseded, label: 已取代, color: gray, category: inactive }
+    value_help:
+      source:
+        type: enum
+        enum_type_id: supplier_qualification_status
+    ui: { widget: select }
+
+  - id: source_process_id
+    name: 来源流程
+    type: integer
+    db_column: source_process_id
+    required: true
+    description: 产生该结论的资格流程
+    semantics:
+      meaning: 来源流程
+      display:
+        type: association
+        target_type: supplier_lifecycle_process
+        display_field: process_no
+      filterable: true
+      filter_type: relation
+      filter_label: 来源流程
+      filter_scope: local
+    ui: { widget: select, relation: supplier_lifecycle_process }
+
+  - id: evidence_ref
+    name: 证据引用
+    type: string
+    db_column: evidence_ref
+    nullable: true
+    max_length: 128
+    description: 评审证据引用（附件 id / 外部报告编号）
+    semantics:
+      meaning: 证据引用
+    ui: { widget: input }
+
+  - id: next_review_at
+    name: 下次复核日
+    type: date
+    db_column: next_review_at
+    nullable: true
+    description: 下次复核时点（valid_to 前 N 天计算，供调度提前发起再认证）
+    semantics:
+      meaning: 下次复核日
+      filterable: true
+      filter_type: date
+      filter_label: 下次复核日
+      filter_scope: local
+    ui: { widget: date }
+
+  - id: revoked_by_process_id
+    name: 淘汰流程
+    type: integer
+    db_column: revoked_by_process_id
+    nullable: true
+    description: 撤销该资格的淘汰流程（可空）
+    semantics:
+      meaning: 淘汰流程
+      display:
+        type: association
+        target_type: supplier_lifecycle_process
+        display_field: process_no
+    ui: { widget: select, relation: supplier_lifecycle_process, clearable: true }
+
+  - id: conditions
+    name: 条件说明
+    type: text
+    db_column: conditions
+    nullable: true
+    description: 有条件通过时的条件说明
+    semantics:
+      meaning: 条件说明
+    ui: { widget: textarea }
+
+  - id: revoked_at
+    name: 撤销时间
+    type: datetime
+    db_column: revoked_at
+    nullable: true
+    readonly: true
+    description: 撤销发生时间（A-03 恒等式：active ⟺ revoked_at IS NULL 且未过期）
+    semantics:
+      meaning: 撤销时间
+      readonly_always: true
+    ui: { widget: datetime, editable: false, hidden_in_form: true }
+
+  - id: revoked_reason
+    name: 撤销原因
+    type: text
+    db_column: revoked_reason
+    nullable: true
+    readonly: true
+    description: 撤销原因（淘汰/手工撤销）
+    semantics:
+      meaning: 撤销原因
+      readonly_always: true
+    ui: { widget: textarea, editable: false }
+
+  - id: superseded_by_id
+    name: 被替代为
+    type: integer
+    db_column: superseded_by_id
+    nullable: true
+    readonly: true
+    description: 被哪条新资格替代（同 scope 新结论生效时回写）
+    semantics:
+      meaning: 被替代为
+      readonly_always: true
+      display:
+        type: association
+        target_type: supplier_qualification
+        display_field: qualification_no
+    ui: { widget: select, relation: supplier_qualification, editable: false, clearable: true }
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    semantics:
+      readonly_always: true
+    ui: { widget: datetime, editable: false, hidden_in_form: true }
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    semantics:
+      readonly_always: true
+    ui: { widget: datetime, editable: false, hidden_in_form: true }
+
+indexes:
+  # 部分唯一：同 scope 同起点不允许两条 active/expired（site_id 空按 0 归一）
+  - fields: [relation_id, category_id, org_id, site_id, valid_from]
+    unique: true
+    type: partial
+    name: uq_supplier_qualification_scope_start
+    db_columns: [relation_id, category_id, org_id, "COALESCE(site_id, 0)", valid_from]
+    condition: "status IN ('active','expired')"
+    description: 同 scope 同起点唯一（site_id 为空按 0 归一）
+  # 区间重叠查询索引：定稿事务与门禁读取
+  - fields: [relation_id, category_id, org_id, site_id, valid_from]
+    name: idx_supplier_qualification_scope
+  # 到期扫描
+  - fields: [status, next_review_at]
+    name: idx_supplier_qualification_review
+
+relations:
+  - id: supplier_qualification_to_relation
+    name: 供应商关系
+    type: reference
+    target: party_relation
+    source_field: relation_id
+    target_field: id
+    cardinality: N:1
+    description: 供应商法人级关系
+  - id: supplier_qualification_to_vendor_account
+    name: 供应商档案
+    type: reference
+    target: vendor_account
+    source_field: vendor_account_id
+    target_field: id
+    cardinality: N:1
+    description: 供应商商务档案（可空）
+  - id: supplier_qualification_to_category
+    name: 品类
+    type: reference
+    target: category
+    source_field: category_id
+    target_field: id
+    cardinality: N:1
+    description: 资格 scope 品类
+  - id: supplier_qualification_to_org
+    name: 采购组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 资格 scope 采购组织
+  - id: supplier_qualification_to_site
+    name: 站点
+    type: reference
+    target: site
+    source_field: site_id
+    target_field: id
+    cardinality: N:1
+    description: 资格 scope 站点（可空）
+  - id: supplier_qualification_to_source_process
+    name: 来源流程
+    type: reference
+    target: supplier_lifecycle_process
+    source_field: source_process_id
+    target_field: id
+    cardinality: N:1
+    description: 产生该结论的资格流程
+  - id: supplier_qualification_to_revoke_process
+    name: 淘汰流程
+    type: reference
+    target: supplier_lifecycle_process
+    source_field: revoked_by_process_id
+    target_field: id
+    cardinality: N:1
+    description: 撤销该资格的淘汰流程（可空）
+
+ui_view_config:
+  # 投影只读：无写动作，页面不提供编辑入口
+  form:
+    title: 供应商资格
+    readonly: true
+    layout: vertical
+    sections:
+      - title: 供应商
+        columns:
+          - fields: [qualification_no, relation_id]
+          - fields: [vendor_account_id]
+      - title: 资格范围
+        columns:
+          - fields: [category_id, org_id]
+          - fields: [site_id]
+      - title: 结论
+        columns:
+          - fields: [decision, status]
+          - fields: [score, conditions]
+      - title: 有效期
+        columns:
+          - fields: [valid_from, valid_to]
+          - fields: [next_review_at]
+      - title: 来源
+        columns:
+          - fields: [source_process_id, revoked_by_process_id]
+          - fields: [evidence_ref]
+  list:
+    detail_mode: drawer
+    title: 供应商资格
+    columns:
+      - { field: qualification_no, width: 160 }
+      - { field: relation_id, width: 200 }
+      - { field: category_id, width: 160, filterable: true, filter_type: relation }
+      - { field: org_id, width: 160, filterable: true, filter_type: relation }
+      - { field: decision, width: 130, filterable: true, filter_type: select }
+      - { field: status, width: 110, filterable: true, filter_type: select }
+      - { field: valid_from, width: 120, format: date }
+      - { field: valid_to, width: 120, format: date }
+    selection:
+      enabled: true
+      mode: multiple
+    defaultSort:
+      field: valid_from
+      order: desc
+  detail:
+    layout: tabs
+    title: 供应商资格详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        order: 10
+        readonly: true
+        fields: [qualification_no, relation_id, vendor_account_id, category_id, org_id, site_id, decision, score, status, valid_from, valid_to, next_review_at, source_process_id, revoked_by_process_id, evidence_ref, conditions]

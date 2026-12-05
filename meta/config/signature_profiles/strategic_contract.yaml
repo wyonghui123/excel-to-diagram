@@ -1,0 +1,38 @@
+# 签署场景档案（SignatureProfile）——战略合同
+# 依据: docs/specs/spec-strategic-contract-2026-12-03.md v1.6 §8.2
+#       docs/specs/spec-platform-e-signature-2026-12-03.md §5.1
+#
+# 口径:
+#   ① 本文件是战略合同签署场景的唯一声明；参与方为模板，
+#      实际签署人由 `contract.request_signature` 入参提供，不在服务内编造。
+#   ② 原始件 = 合同版本 `main_attachment_id`（bo_attachment / contract）；
+#      修订期以最新 pending 版本为准。
+#   ③ 认证下限：内部签署人 face；相对方 ca_cert。
+
+version: 1
+scene: strategic_contract
+
+business_object: contract
+
+jurisdiction: CN
+deployment: any
+
+require_approved: true
+
+auth_level: face
+expiry_days: 15
+evidence: required
+
+participants:
+  - role: signer
+    party_type: internal_user
+    order_no: 1
+    auth_level: face
+  - role: signer
+    party_type: external_email
+    order_no: 2
+    auth_level: ca_cert
+
+documents:
+  - source: bo_attachment
+    attachment_role: contract

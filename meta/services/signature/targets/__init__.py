@@ -10,10 +10,12 @@
 from typing import Dict, Optional, Tuple
 
 from meta.services.signature.targets import purchase_contract
+from meta.services.signature.targets import strategic_contract
 from meta.services.signature.targets.base import SignatureTarget
 
 _TARGETS: Dict[str, SignatureTarget] = {
     purchase_contract.NAME: purchase_contract.PurchaseContractTarget(),
+    strategic_contract.NAME: strategic_contract.StrategicContractTarget(),
 }
 
 _cache: Dict[str, SignatureTarget] = {}
