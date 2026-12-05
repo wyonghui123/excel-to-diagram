@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-27 15:30:25.338438
+-- 生成时间: 2026-12-27 18:59:41.857950
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -2515,6 +2515,24 @@ CREATE TABLE IF NOT EXISTS classification_reviews (
     UNIQUE (tenant_id, review_no)
 )
 
+-- 分级方案: 评估结果分级方案：分值分档 / 累计占比 / 矩阵象限
+CREATE TABLE IF NOT EXISTS classification_schemes (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    object_type VARCHAR(20) NOT NULL CHECK (object_type IN ('supplier', 'customer', 'item')),
+    strategy VARCHAR(30) NOT NULL CHECK (strategy IN ('score_band', 'cumulative_share', 'matrix')),
+    rules TEXT,
+    version INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'retired')),
+    description TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, code)
+)
+
 -- 跨实例身份别名: 外部身份 / 合并别名到本地 uid 的解析表（单跳，禁止链式）
 CREATE TABLE IF NOT EXISTS collab_identity_alias (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -4966,6 +4984,191 @@ CREATE TABLE IF NOT EXISTS equipment_installations (
     note TEXT,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40)
+)
+
+-- 评估动作: 评估结果驱动的业务动作（建议、审批、执行与回滚留痕）
+CREATE TABLE IF NOT EXISTS evaluation_actions (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    result_id INTEGER NOT NULL,
+    action_code VARCHAR(50) NOT NULL,
+    target_type VARCHAR(20) NOT NULL CHECK (target_type IN ('supplier', 'customer', 'item')),
+    supplier_relation_id INTEGER,
+    vendor_category_id INTEGER,
+    customer_relation_id INTEGER,
+    item_id INTEGER,
+    payload TEXT,
+    mode VARCHAR(20) NOT NULL DEFAULT 'recommend' CHECK (mode IN ('recommend', 'blocking')),
+    status VARCHAR(20) NOT NULL DEFAULT 'suggested' CHECK (status IN ('suggested', 'approved', 'executed', 'failed', 'rejected', 'expired')),
+    idempotency_key VARCHAR(100) NOT NULL,
+    executed_by INTEGER,
+    executed_at DATETIME,
+    before_snapshot TEXT,
+    after_snapshot TEXT,
+    rollback_ref VARCHAR(100),
+    error_message TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, idempotency_key)
+)
+
+-- 评估调整: 评估结果的人工调整记录（原值/新值、原因、审批与有效期）
+CREATE TABLE IF NOT EXISTS evaluation_adjustments (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    result_id INTEGER NOT NULL,
+    target_field VARCHAR(30) NOT NULL CHECK (target_field IN ('total_score', 'grade', 'classification', 'indicator_score')),
+    indicator_id INTEGER,
+    original_value VARCHAR(200) NOT NULL,
+    adjusted_value VARCHAR(200) NOT NULL,
+    reason_code VARCHAR(50) NOT NULL,
+    reason TEXT NOT NULL,
+    expires_at DATETIME,
+    approved_by INTEGER,
+    approved_at DATETIME,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'expired')),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 评估指标: 评估模板下的指标定义（权重、取数器、缺失策略、否决规则）
+CREATE TABLE IF NOT EXISTS evaluation_indicators (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    template_id INTEGER NOT NULL,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    dimension VARCHAR(30) NOT NULL,
+    weight REAL NOT NULL,
+    direction VARCHAR(20) NOT NULL DEFAULT 'higher_better' CHECK (direction IN ('higher_better', 'lower_better')),
+    metric_type VARCHAR(20) NOT NULL DEFAULT 'quantitative' CHECK (metric_type IN ('quantitative', 'qualitative', 'gate')),
+    provider_code VARCHAR(100),
+    source_params TEXT,
+    score_min REAL,
+    score_target REAL,
+    score_max REAL,
+    missing_policy VARCHAR(30) NOT NULL DEFAULT 'exclude_renormalize' CHECK (missing_policy IN ('exclude_renormalize', 'zero', 'fail', 'manual')),
+    veto_scope VARCHAR(20) NOT NULL DEFAULT 'none' CHECK (veto_scope IN ('none', 'indicator', 'dimension', 'overall')),
+    veto_threshold REAL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 评估计划: 绩效评估计划：固化模板版本、评估范围与统计周期
+CREATE TABLE IF NOT EXISTS evaluation_plans (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    template_id INTEGER NOT NULL,
+    template_version INTEGER NOT NULL,
+    object_type VARCHAR(20) NOT NULL CHECK (object_type IN ('supplier', 'customer', 'item')),
+    scope_type VARCHAR(20) NOT NULL DEFAULT 'all' CHECK (scope_type IN ('all', 'category', 'segment', 'selected')),
+    scope_filter TEXT,
+    period_type VARCHAR(20) NOT NULL DEFAULT 'quarter' CHECK (period_type IN ('month', 'quarter', 'year', 'custom')),
+    period_start DATETIME NOT NULL,
+    period_end DATETIME NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'running', 'scoring', 'reviewing', 'approved', 'closed', 'cancelled')),
+    owner_employee_id INTEGER,
+    reviewer_employee_id INTEGER,
+    run_at DATETIME,
+    closed_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code)
+)
+
+-- 评估对象: 评估计划下的单个被评估对象行
+CREATE TABLE IF NOT EXISTS evaluation_plan_subjects (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_id INTEGER NOT NULL,
+    object_type VARCHAR(20) NOT NULL CHECK (object_type IN ('supplier', 'customer', 'item')),
+    supplier_relation_id INTEGER,
+    customer_relation_id INTEGER,
+    item_id INTEGER,
+    subject_snapshot TEXT,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'scoring', 'reviewing', 'done', 'skipped')),
+    skip_reason VARCHAR(200),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 评估结果: 评估对象的汇总结果（总分、等级、分类、计算版本）
+CREATE TABLE IF NOT EXISTS evaluation_results (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_subject_id INTEGER NOT NULL,
+    total_score REAL NOT NULL,
+    grade VARCHAR(30),
+    classification TEXT,
+    grade_scheme_id INTEGER,
+    as_of DATETIME NOT NULL,
+    calc_version VARCHAR(50) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed', 'superseded')),
+    confirmed_by INTEGER,
+    confirmed_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 评估评分: 评估对象逐指标评分（原始值、归一化分、权重快照与加权分）
+CREATE TABLE IF NOT EXISTS evaluation_scores (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_subject_id INTEGER NOT NULL,
+    indicator_id INTEGER NOT NULL,
+    raw_value REAL,
+    normalized_score REAL,
+    weight_snapshot REAL NOT NULL,
+    weighted_score REAL,
+    value_source VARCHAR(20) NOT NULL DEFAULT 'auto' CHECK (value_source IN ('auto', 'manual', 'adjusted')),
+    as_of DATETIME NOT NULL,
+    quality_flag VARCHAR(20) NOT NULL DEFAULT 'ok' CHECK (quality_flag IN ('ok', 'estimated', 'missing', 'out_of_range')),
+    source_doc_type VARCHAR(50),
+    source_doc_id INTEGER,
+    source_doc_no VARCHAR(64),
+    evaluator_id INTEGER,
+    evaluated_at DATETIME,
+    comment VARCHAR(500),
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 评估模板: 通用绩效评估模板：评估维度、指标权重、取数策略与分级方案
+CREATE TABLE IF NOT EXISTS evaluation_templates (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    object_type VARCHAR(20) NOT NULL CHECK (object_type IN ('supplier', 'customer', 'item')),
+    category_id INTEGER,
+    version INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'retired')),
+    effective_from DATETIME,
+    effective_to DATETIME,
+    scoring_policy TEXT,
+    grade_scheme_id INTEGER,
+    owner_employee_id INTEGER,
+    description TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, code)
 )
 
 -- 排斥组: 排斥组——同组内多候选命中时的消解规则（多候选取优）
@@ -15898,6 +16101,11 @@ CREATE INDEX IF NOT EXISTS idx_classification_review_worker_date ON classificati
 CREATE INDEX IF NOT EXISTS idx_classification_reviews_tenant ON classification_reviews(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_classification_reviews_uid ON classification_reviews(uid)
 
+-- Indexes for 分级方案
+CREATE INDEX IF NOT EXISTS idx_class_scheme_object_status ON classification_schemes(object_type, status)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_classification_schemes_code ON classification_schemes(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_classification_schemes_tenant ON classification_schemes(tenant_id)
+
 -- Indexes for 跨实例身份别名
 CREATE UNIQUE INDEX IF NOT EXISTS uq_identity_alias ON collab_identity_alias(tenant_id, alias_type, scope, alias_normalized)
 CREATE INDEX IF NOT EXISTS idx_identity_alias_uid ON collab_identity_alias(uid)
@@ -16530,6 +16738,64 @@ CREATE INDEX IF NOT EXISTS ix_install_period ON equipment_installations(equipmen
 CREATE UNIQUE INDEX IF NOT EXISTS uk_install_active ON equipment_installations(tenant_id, equipment_id) WHERE dismantled_at IS NULL
 CREATE INDEX IF NOT EXISTS idx_equipment_installations_tenant ON equipment_installations(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_equipment_installations_uid ON equipment_installations(uid)
+
+-- Indexes for 评估动作
+CREATE INDEX IF NOT EXISTS idx_eval_action_result_status ON evaluation_actions(result_id, status)
+CREATE INDEX IF NOT EXISTS idx_eval_action_supplier ON evaluation_actions(supplier_relation_id)
+CREATE INDEX IF NOT EXISTS idx_eval_action_customer ON evaluation_actions(customer_relation_id)
+CREATE INDEX IF NOT EXISTS idx_eval_action_item ON evaluation_actions(item_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_evaluation_actions_idempotency_key ON evaluation_actions(tenant_id, idempotency_key)
+CREATE INDEX IF NOT EXISTS idx_evaluation_actions_tenant ON evaluation_actions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_evaluation_actions_uid ON evaluation_actions(uid)
+
+-- Indexes for 评估调整
+CREATE INDEX IF NOT EXISTS idx_eval_adj_result_status ON evaluation_adjustments(result_id, status)
+CREATE INDEX IF NOT EXISTS idx_eval_adj_indicator ON evaluation_adjustments(indicator_id)
+CREATE INDEX IF NOT EXISTS idx_evaluation_adjustments_tenant ON evaluation_adjustments(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_evaluation_adjustments_uid ON evaluation_adjustments(uid)
+
+-- Indexes for 评估指标
+CREATE INDEX IF NOT EXISTS idx_eval_ind_template ON evaluation_indicators(template_id, sort_order)
+CREATE INDEX IF NOT EXISTS idx_eval_ind_dimension ON evaluation_indicators(dimension)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_evaluation_indicators_template_id_code ON evaluation_indicators(tenant_id, template_id, code)
+CREATE INDEX IF NOT EXISTS idx_evaluation_indicators_tenant ON evaluation_indicators(tenant_id)
+
+-- Indexes for 评估计划
+CREATE INDEX IF NOT EXISTS idx_eval_plan_template ON evaluation_plans(template_id)
+CREATE INDEX IF NOT EXISTS idx_eval_plan_period ON evaluation_plans(period_start, period_end)
+CREATE INDEX IF NOT EXISTS idx_eval_plan_status ON evaluation_plans(status)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_evaluation_plans_code ON evaluation_plans(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_evaluation_plans_tenant ON evaluation_plans(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_evaluation_plans_uid ON evaluation_plans(uid)
+
+-- Indexes for 评估对象
+CREATE INDEX IF NOT EXISTS idx_eval_subject_plan_status ON evaluation_plan_subjects(plan_id, status)
+CREATE INDEX IF NOT EXISTS idx_eval_subject_supplier ON evaluation_plan_subjects(supplier_relation_id)
+CREATE INDEX IF NOT EXISTS idx_eval_subject_customer ON evaluation_plan_subjects(customer_relation_id)
+CREATE INDEX IF NOT EXISTS idx_eval_subject_item ON evaluation_plan_subjects(item_id)
+CREATE INDEX IF NOT EXISTS idx_evaluation_plan_subjects_tenant ON evaluation_plan_subjects(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_evaluation_plan_subjects_uid ON evaluation_plan_subjects(uid)
+
+-- Indexes for 评估结果
+CREATE INDEX IF NOT EXISTS idx_eval_result_status ON evaluation_results(status)
+CREATE INDEX IF NOT EXISTS idx_eval_result_grade ON evaluation_results(grade)
+CREATE INDEX IF NOT EXISTS idx_evaluation_results_as_of ON evaluation_results(as_of)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_evaluation_results_plan_subject_id ON evaluation_results(tenant_id, plan_subject_id)
+CREATE INDEX IF NOT EXISTS idx_evaluation_results_tenant ON evaluation_results(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_evaluation_results_uid ON evaluation_results(uid)
+
+-- Indexes for 评估评分
+CREATE INDEX IF NOT EXISTS idx_eval_score_subject ON evaluation_scores(plan_subject_id, indicator_id)
+CREATE INDEX IF NOT EXISTS idx_eval_score_indicator ON evaluation_scores(indicator_id)
+CREATE INDEX IF NOT EXISTS idx_evaluation_scores_tenant ON evaluation_scores(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_evaluation_scores_uid ON evaluation_scores(uid)
+
+-- Indexes for 评估模板
+CREATE INDEX IF NOT EXISTS idx_eval_tpl_object_status ON evaluation_templates(object_type, status)
+CREATE INDEX IF NOT EXISTS idx_eval_tpl_category ON evaluation_templates(category_id)
+CREATE INDEX IF NOT EXISTS idx_evaluation_templates_code ON evaluation_templates(code)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_evaluation_templates_code ON evaluation_templates(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_evaluation_templates_tenant ON evaluation_templates(tenant_id)
 
 -- Indexes for 排斥组
 CREATE UNIQUE INDEX IF NOT EXISTS idx_exclusion_group_code ON exclusion_groups(tenant_id, code)

@@ -1,0 +1,255 @@
+# 分级方案（配置对象）— 通用绩效评估引擎（spec 2026-12-05 §4.9）
+# 定位：把总分/多维度结果映射为等级或分类（分值分档、累计占比 ABC、矩阵象限）。
+# SSOT：规则只在本表维护；评估结果中的 grade / classification 是带 calc_version
+#       的不可变快照，不回收本表。
+id: classification_scheme
+name: 分级方案
+table_name: classification_schemes
+description: 评估结果分级方案：分值分档 / 累计占比 / 矩阵象限
+display_name_field: name
+object_type: entity
+bo_category: configuration
+bo_sub_category: customizing
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  category: business_config
+  sub_category: customizing
+  meaning: 分级方案
+  business_key: [code]
+  aliases:
+    - 分级方案
+    - ClassificationScheme
+
+org_scope:
+  mode: global
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: evaluation_results
+      foreign_key: grade_scheme_id
+      message: 方案已被评估结果引用，请先处理相关结果后再删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+states:
+  - {code: draft,   label: 草稿,   category: initial, seq: 1}
+  - {code: active,  label: 已启用, seq: 2}
+  - {code: retired, label: 已停用, category: terminal, seq: 3}
+
+transitions:
+  - {action: publish, from: [draft],  to: active,  permission: "classification_scheme:publish"}
+  - {action: retire,  from: [active], to: retired, permission: "classification_scheme:retire"}
+
+alternative_keys:
+  - {id: code, fields: [code], unique: true, lookup: true}
+
+indexes:
+  - {name: idx_class_scheme_object_status, fields: [object_type, status]}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+      readonly_always: true
+    ui:
+      visible: false
+      editable: false
+
+  - id: code
+    name: 方案编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 50
+    description: 方案编码，租户内唯一
+    semantics:
+      meaning: 方案编码
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: name
+    name: 方案名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 120
+    description: 方案显示名称
+    semantics:
+      meaning: 方案名称
+      searchable: true
+    ui:
+      widget: input
+
+  - id: object_type
+    name: 适用对象类型
+    type: string
+    db_column: object_type
+    required: true
+    max_length: 20
+    description: 供应商 / 客户 / 物料
+    enum_values:
+      - {value: supplier, label: 供应商, color: primary, is_initial: true}
+      - {value: customer, label: 客户, color: warning}
+      - {value: item,     label: 物料, color: info}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: evaluation_object_type
+    semantics:
+      meaning: 适用对象类型
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+
+  - id: strategy
+    name: 分级策略
+    type: string
+    db_column: strategy
+    required: true
+    max_length: 30
+    description: 分值分档 / 累计占比 / 矩阵象限
+    enum_values:
+      - {value: score_band,       label: 分值分档, color: primary, is_initial: true}
+      - {value: cumulative_share, label: 累计占比, color: info}
+      - {value: matrix,           label: 矩阵象限, color: warning}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: classification_scheme_strategy
+    semantics:
+      meaning: 分级策略
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+
+  - id: rules
+    name: 分级规则
+    type: json
+    db_column: rules
+    nullable: true
+    description: 分档阈值 / 累计占比边界 / 矩阵维度与象限定义
+    semantics:
+      meaning: 分级规则配置
+    ui:
+      widget: textarea
+      rows: 6
+
+  - id: version
+    name: 版本
+    type: integer
+    db_column: version
+    required: true
+    default: 1
+    description: 方案版本；已启用方案不可原地修改，只能升版
+    semantics:
+      meaning: 方案版本号
+      readonly: true
+    ui:
+      widget: number
+      readonly: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: draft
+    description: 状态（draft / active / retired）
+    enum_values:
+      - {value: draft,   label: 草稿,   color: info,    category: active, is_initial: true}
+      - {value: active,  label: 已启用, color: success, category: active}
+      - {value: retired, label: 已停用, color: info,    category: inactive}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: classification_scheme_status
+    semantics:
+      meaning: 方案状态
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+      readonly: true
+
+  - id: description
+    name: 描述
+    type: text
+    db_column: description
+    nullable: true
+    description: 方案说明
+    semantics:
+      meaning: 方案说明
+    ui:
+      widget: textarea
+      rows: 3
+
+ui_view_config:
+  showChangeHistory: true
+  skip_auto_menu: true
+  list:
+    title: 分级方案
+    columns:
+      - {field: code, width: 140, sortable: true}
+      - {field: name, width: 200}
+      - {field: object_type, width: 110, filterable: true, filter_type: select}
+      - {field: strategy, width: 120, filterable: true, filter_type: select}
+      - {field: version, width: 80}
+      - {field: status, width: 90, filterable: true, filter_type: select}
+  form:
+    title: 分级方案
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - {fields: [code, name]}
+          - {fields: [object_type, strategy]}
+          - {fields: [version, status]}
+      - title: 规则与说明
+        columns:
+          - {fields: [rules]}
+          - {fields: [description]}
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, object_type, strategy, version, status, rules, description]
+
+category_config:
+  create_permission: classification_scheme:create
+  update_permission: classification_scheme:update
+  delete_permission: classification_scheme:delete
+  owner_auto_permission: false

@@ -1,0 +1,321 @@
+# 评估模板（配置对象）— 通用绩效评估引擎（spec 2026-12-05 §4.1）
+# 定位：定义某类对象（供应商/客户/物料）的评估维度、指标权重、取数方式与分级方案。
+# SSOT：模板内容只在 evaluation_templates / evaluation_indicators 维护；
+#       评估计划通过 template_id + 版本固化引用，运行期不回收模板结构。
+# 版本：已发布（active）模板不可原地修改，只能升版（version+1）；同一
+#       object_type + category_id 同时只允许一个 active（服务层校验）。
+id: evaluation_template
+name: 评估模板
+table_name: evaluation_templates
+description: 通用绩效评估模板：评估维度、指标权重、取数策略与分级方案
+display_name_field: name
+object_type: entity
+bo_category: configuration
+bo_sub_category: customizing
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  category: business_config
+  sub_category: customizing
+  meaning: 绩效评估模板
+  business_key: [code]
+  aliases:
+    - 评估模板
+    - EvaluationTemplate
+
+org_scope:
+  mode: global
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: evaluation_indicators
+      foreign_key: template_id
+      message: 模板下仍有评估指标，请先删除指标后再删除模板
+    - table: evaluation_plans
+      foreign_key: template_id
+      message: 模板已被评估计划引用，请先处理相关计划后再删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+states:
+  - {code: draft,   label: 草稿,   category: initial, seq: 1}
+  - {code: active,  label: 已启用, seq: 2}
+  - {code: retired, label: 已停用, category: terminal, seq: 3}
+
+transitions:
+  - {action: publish, from: [draft],  to: active,  permission: "evaluation_template:publish"}
+  - {action: retire,  from: [active], to: retired, permission: "evaluation_template:retire"}
+
+alternative_keys:
+  - {id: code, fields: [code], unique: true, lookup: true}
+
+indexes:
+  - {name: idx_eval_tpl_object_status, fields: [object_type, status]}
+  - {name: idx_eval_tpl_category, fields: [category_id]}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+      readonly_always: true
+    ui:
+      visible: false
+      editable: false
+
+  - id: code
+    name: 模板编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 50
+    description: 模板编码，租户内唯一，创建后不可修改
+    semantics:
+      meaning: 模板编码
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: name
+    name: 模板名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 120
+    description: 模板显示名称
+    semantics:
+      meaning: 模板名称
+      searchable: true
+    ui:
+      widget: input
+
+  - id: object_type
+    name: 评估对象类型
+    type: string
+    db_column: object_type
+    required: true
+    max_length: 20
+    description: 供应商 / 客户 / 物料
+    enum_values:
+      - {value: supplier, label: 供应商, color: primary, is_initial: true}
+      - {value: customer, label: 客户, color: warning}
+      - {value: item,     label: 物料, color: info}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: evaluation_object_type
+    semantics:
+      meaning: 评估对象类型
+      filterable: true
+      filter_type: enum
+      filter_label: 对象类型
+    ui:
+      widget: select
+
+  - id: category_id
+    name: 适用品类
+    type: integer
+    db_column: category_id
+    nullable: true
+    description: 可选绑定采购品类/客户分层/物料组；空=通用。目标表由 object_type 决定，服务层校验
+    semantics:
+      meaning: 适用品类引用（多态，由 object_type 判别）
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+
+  - id: version
+    name: 版本
+    type: integer
+    db_column: version
+    required: true
+    default: 1
+    description: 模板版本；已启用模板不可原地修改，只能升版
+    semantics:
+      meaning: 模板版本号
+      readonly: true
+    ui:
+      widget: number
+      readonly: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: draft
+    description: 状态（draft / active / retired）
+    enum_values:
+      - {value: draft,   label: 草稿,   color: info,    category: active, is_initial: true}
+      - {value: active,  label: 已启用, color: success, category: active}
+      - {value: retired, label: 已停用, color: info,    category: inactive}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: evaluation_template_status
+    semantics:
+      meaning: 模板状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+    ui:
+      widget: select
+      readonly: true
+
+  - id: effective_from
+    name: 生效时间
+    type: datetime
+    db_column: effective_from
+    nullable: true
+    description: 生效开始时间
+    semantics:
+      meaning: 生效开始时间
+    ui:
+      widget: datetime
+
+  - id: effective_to
+    name: 失效时间
+    type: datetime
+    db_column: effective_to
+    nullable: true
+    description: 生效结束时间；空=长期有效
+    semantics:
+      meaning: 生效结束时间
+    ui:
+      widget: datetime
+
+  - id: scoring_policy
+    name: 评分策略
+    type: json
+    db_column: scoring_policy
+    nullable: true
+    description: 缺失值策略、舍入、总分上限、是否允许多人评分与汇总方式
+    semantics:
+      meaning: 评分策略配置
+    ui:
+      widget: textarea
+      rows: 4
+
+  - id: grade_scheme_id
+    name: 分级方案
+    type: integer
+    db_column: grade_scheme_id
+    nullable: true
+    description: 引用的 classification_scheme；空=只算分不分级
+    semantics:
+      meaning: 等级方案引用
+    ui:
+      widget: input
+
+  - id: owner_employee_id
+    name: 模板责任人
+    type: integer
+    db_column: owner_employee_id
+    nullable: true
+    description: 模板维护责任人
+    semantics:
+      meaning: 模板责任人
+    ui:
+      widget: input
+
+  - id: description
+    name: 描述
+    type: text
+    db_column: description
+    nullable: true
+    description: 模板说明
+    semantics:
+      meaning: 模板说明
+      searchable: true
+    ui:
+      widget: textarea
+      rows: 3
+
+ui_view_config:
+  showChangeHistory: true
+  skip_auto_menu: true
+  menu:
+    code: evaluation-templates
+    label: 评估模板
+    route: /evaluation-templates
+    icon: ClipboardList
+    color: '#6366f1'
+    sort_order: 80
+    parent: master-data
+  list:
+    detail_mode: drawer
+    title: 评估模板
+    description: 通用绩效评估模板
+    columns:
+      - {field: code, width: 140, sortable: true}
+      - {field: name, width: 200}
+      - {field: object_type, width: 110, filterable: true, filter_type: select}
+      - {field: version, width: 80}
+      - {field: status, width: 90, filterable: true, filter_type: select}
+      - {field: effective_from, width: 160, format: datetime}
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [code, name]
+    actions:
+      - {id: create, label: 新建模板, icon: plus, type: primary, permission: "evaluation_template:create"}
+      - {id: export, label: 导出, icon: download, type: default}
+    defaultSort: {field: code, order: asc}
+  form:
+    title: 评估模板
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - {fields: [code, name]}
+          - {fields: [object_type, category_id]}
+          - {fields: [status]}
+      - title: 评分配置
+        columns:
+          - {fields: [version, grade_scheme_id]}
+          - {fields: [scoring_policy]}
+      - title: 生效与说明
+        columns:
+          - {fields: [effective_from, effective_to]}
+          - {fields: [owner_employee_id]}
+          - {fields: [description]}
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, object_type, category_id, version, status, effective_from, effective_to, grade_scheme_id, owner_employee_id, description]
+
+category_config:
+  create_permission: evaluation_template:create
+  update_permission: evaluation_template:update
+  delete_permission: evaluation_template:delete
+  owner_auto_permission: false

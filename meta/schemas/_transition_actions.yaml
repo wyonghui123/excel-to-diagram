@@ -144,6 +144,12 @@ transition_verbs:
   - unblock
   - dead
   - replay
+  # ── 绩效评估引擎（evaluation_*，spec 2026-12-05 §11）──
+  - retire
+  - run
+  - score
+  - execute
+  - reset_override
 
 # 对象 id 与权限命名空间不一致的存量登记（action_ref 前缀允许取别名）：
 #   inspection / inspection_plan 的权限码沿用 quality_inspection:* / quality_plan:*，

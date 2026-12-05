@@ -10,9 +10,9 @@
     ]
   },
   "summary": {
-    "total": 2043,
+    "total": 2052,
     "status": {
-      "enforced": 1933,
+      "enforced": 1942,
       "declared_only": 7,
       "untested": 0,
       "bypassable": 103
@@ -267,9 +267,9 @@
       }
     },
     "deletion": {
-      "total": 521,
+      "total": 530,
       "status": {
-        "enforced": 496,
+        "enforced": 505,
         "declared_only": 0,
         "untested": 0,
         "bypassable": 25
@@ -5001,6 +5001,15 @@
       "status": "enforced"
     },
     {
+      "id": "",
+      "object_id": "classification_scheme",
+      "kind": "deletion",
+      "schema": "classification_scheme.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "comp_time_ledger:deletion:restrict",
       "object_id": "comp_time_ledger",
       "kind": "deletion",
@@ -7633,6 +7642,78 @@
       "object_id": "equipment_installation",
       "kind": "deletion",
       "schema": "equipment_installation.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "",
+      "object_id": "evaluation_action",
+      "kind": "deletion",
+      "schema": "evaluation_action.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "",
+      "object_id": "evaluation_adjustment",
+      "kind": "deletion",
+      "schema": "evaluation_adjustment.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "",
+      "object_id": "evaluation_indicator",
+      "kind": "deletion",
+      "schema": "evaluation_indicator.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "",
+      "object_id": "evaluation_plan",
+      "kind": "deletion",
+      "schema": "evaluation_plan.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "",
+      "object_id": "evaluation_plan_subject",
+      "kind": "deletion",
+      "schema": "evaluation_plan_subject.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "",
+      "object_id": "evaluation_result",
+      "kind": "deletion",
+      "schema": "evaluation_result.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "",
+      "object_id": "evaluation_score",
+      "kind": "deletion",
+      "schema": "evaluation_score.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "",
+      "object_id": "evaluation_template",
+      "kind": "deletion",
+      "schema": "evaluation_template.yaml",
       "path": "deletion_policy",
       "enabled": true,
       "status": "enforced"

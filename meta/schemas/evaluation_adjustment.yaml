@@ -1,0 +1,276 @@
+# 评估调整（事务对象）— 通用绩效评估引擎（spec 2026-12-05 §4.7 / §9）
+# 定位：对评估结果的受控漂移：调整总分/等级/分类/单项评分，必须留原因与审批。
+# SSOT：原值字段记录调整前快照；调整生效以 approved 状态为准，读取时叠加。
+id: evaluation_adjustment
+name: 评估调整
+table_name: evaluation_adjustments
+description: 评估结果的人工调整记录（原值/新值、原因、审批与有效期）
+display_name_field: id
+object_type: entity
+bo_category: transactional
+bo_sub_category: document
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  category: business_object
+  sub_category: document
+  meaning: 评估调整
+  aliases:
+    - 评估调整
+    - EvaluationAdjustment
+
+org_scope:
+  mode: global
+
+deletion_policy:
+  mode: restrict
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+states:
+  - {code: pending,  label: 待审批, category: initial, seq: 1}
+  - {code: approved, label: 已批准, seq: 2}
+  - {code: rejected, label: 已驳回, category: terminal, seq: 3}
+  - {code: expired,  label: 已失效, category: terminal, seq: 4}
+
+transitions:
+  - {action: approve, from: [pending],  to: approved, permission: "evaluation_adjustment:approve"}
+  - {action: reject,  from: [pending],  to: rejected, permission: "evaluation_adjustment:reject"}
+  - {action: expire,  from: [approved], to: expired,  permission: "evaluation_adjustment:expire"}
+
+indexes:
+  - {name: idx_eval_adj_result_status, fields: [result_id, status]}
+  - {name: idx_eval_adj_indicator, fields: [indicator_id]}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+      readonly_always: true
+    ui:
+      visible: false
+      editable: false
+
+  - id: result_id
+    name: 评估结果
+    type: integer
+    db_column: result_id
+    required: true
+    description: 被调整的评估结果
+    semantics:
+      meaning: 评估结果引用
+    ui:
+      widget: input
+
+  - id: target_field
+    name: 调整字段
+    type: string
+    db_column: target_field
+    required: true
+    max_length: 30
+    description: 总分 / 等级 / 分类 / 单项评分
+    enum_values:
+      - {value: total_score,    label: 总分,     color: primary, is_initial: true}
+      - {value: grade,          label: 等级,     color: info}
+      - {value: classification, label: 分类,     color: info}
+      - {value: indicator_score, label: 单项评分, color: warning}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: evaluation_adjustment_target_field
+    semantics:
+      meaning: 调整目标字段
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+
+  - id: indicator_id
+    name: 指标
+    type: integer
+    db_column: indicator_id
+    nullable: true
+    description: target_field=indicator_score 时必填
+    semantics:
+      meaning: 指标引用
+    ui:
+      widget: input
+
+  - id: original_value
+    name: 原值
+    type: string
+    db_column: original_value
+    required: true
+    max_length: 200
+    description: 调整前值快照
+    semantics:
+      meaning: 调整前值
+      readonly: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: adjusted_value
+    name: 调整后值
+    type: string
+    db_column: adjusted_value
+    required: true
+    max_length: 200
+    description: 调整后值
+    semantics:
+      meaning: 调整后值
+    ui:
+      widget: input
+
+  - id: reason_code
+    name: 调整原因编码
+    type: string
+    db_column: reason_code
+    required: true
+    max_length: 50
+    description: 结构化原因编码（质量问题、战略合作、季节性不可抗力等）
+    semantics:
+      meaning: 调整原因编码
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: input
+
+  - id: reason
+    name: 调整原因
+    type: text
+    db_column: reason
+    required: true
+    description: 调整原因说明
+    semantics:
+      meaning: 调整原因说明
+    ui:
+      widget: textarea
+      rows: 3
+
+  - id: expires_at
+    name: 失效时间
+    type: datetime
+    db_column: expires_at
+    nullable: true
+    description: 调整的有效截止时间；空=长期有效
+    semantics:
+      meaning: 调整失效时间
+    ui:
+      widget: datetime
+
+  - id: approved_by
+    name: 审批人
+    type: integer
+    db_column: approved_by
+    nullable: true
+    description: 审批调整的员工
+    semantics:
+      meaning: 审批人
+      readonly: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: approved_at
+    name: 审批时间
+    type: datetime
+    db_column: approved_at
+    nullable: true
+    description: 审批时间
+    semantics:
+      meaning: 审批时间
+      readonly: true
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: pending
+    description: 状态（pending / approved / rejected / expired）
+    enum_values:
+      - {value: pending,  label: 待审批, color: warning, category: active, is_initial: true}
+      - {value: approved, label: 已批准, color: success, category: active}
+      - {value: rejected, label: 已驳回, color: danger,  category: inactive}
+      - {value: expired,  label: 已失效, color: info,    category: inactive}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: evaluation_adjustment_status
+    semantics:
+      meaning: 调整状态
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+      readonly: true
+
+ui_view_config:
+  showChangeHistory: true
+  skip_auto_menu: true
+  list:
+    title: 评估调整
+    columns:
+      - {field: result_id, width: 160}
+      - {field: target_field, width: 120}
+      - {field: indicator_id, width: 140}
+      - {field: original_value, width: 140}
+      - {field: adjusted_value, width: 140}
+      - {field: reason_code, width: 140}
+      - {field: status, width: 100, filterable: true, filter_type: select}
+      - {field: expires_at, width: 160, format: datetime}
+  form:
+    title: 评估调整
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - {fields: [result_id, target_field]}
+          - {fields: [indicator_id, status]}
+          - {fields: [original_value, adjusted_value]}
+      - title: 原因与有效期
+        columns:
+          - {fields: [reason_code]}
+          - {fields: [reason]}
+          - {fields: [expires_at]}
+          - {fields: [approved_by, approved_at]}
+  detail:
+    layout: tabs
+    title: 评估调整详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [result_id, target_field, indicator_id, original_value, adjusted_value, reason_code, reason, expires_at, approved_by, approved_at, status]
+
+category_config:
+  create_permission: evaluation_adjustment:create
+  update_permission: evaluation_adjustment:update
+  delete_permission: evaluation_adjustment:delete
+  owner_auto_permission: false

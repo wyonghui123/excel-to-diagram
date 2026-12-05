@@ -9,7 +9,7 @@
   },
   "summary": {
     "total": 2034,
-    "catalog_digest": "2790a90648b6a0e60c8dbfd8bb78e50e39fa209e323901fcfb49c9ddc0700437",
+    "catalog_digest": "be364ae796ab7740574ac28b92aa11d6c3ac10cdee4d6a3dd2690076ae345cd3",
     "by_kind": {
       "action": 280,
       "approval": 31,
@@ -927,10 +927,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "b736cb6b",
-        "date": "2026-12-27",
+        "commit": "92ed6ad9",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta/crm): 移植 CRM P0 线索/商机/活动/联系人 (P0-01..P0-15)"
+        "subject": "fix(crm): 公海回收清空 owner + 补上下游删除保护"
       }
     },
     {
@@ -955,10 +955,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "b736cb6b",
-        "date": "2026-12-27",
+        "commit": "92ed6ad9",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta/crm): 移植 CRM P0 线索/商机/活动/联系人 (P0-01..P0-15)"
+        "subject": "fix(crm): 公海回收清空 owner + 补上下游删除保护"
       }
     },
     {
@@ -14691,10 +14691,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "b736cb6b",
-        "date": "2026-12-27",
+        "commit": "92ed6ad9",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta/crm): 移植 CRM P0 线索/商机/活动/联系人 (P0-01..P0-15)"
+        "subject": "fix(crm): 公海回收清空 owner + 补上下游删除保护"
       }
     },
     {
@@ -14719,10 +14719,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "b736cb6b",
-        "date": "2026-12-27",
+        "commit": "8cfd1f8b",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta/crm): 移植 CRM P0 线索/商机/活动/联系人 (P0-01..P0-15)"
+        "subject": "feat(crm): 补上下游与金额链守卫"
       }
     },
     {
@@ -44618,7 +44618,7 @@
       "status": "enforced",
       "domain": "finance",
       "layer": "L1_platform_schema",
-      "fingerprint": "9e34b8fb5b48995873bf692057b2379b0d6afa6696188329e651ddc80ab1afdf",
+      "fingerprint": "2ec2c4c938d19184df109802e981f4d0c8976b57fd6cd8421e86150838ffe0f3",
       "summary": {
         "mode": "restrict"
       },
@@ -44630,10 +44630,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -44658,10 +44658,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -44689,10 +44689,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -44729,10 +44729,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -44769,10 +44769,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -44809,10 +44809,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45042,7 +45042,7 @@
       "status": "enforced",
       "domain": "finance",
       "layer": "L1_platform_schema",
-      "fingerprint": "9e34b8fb5b48995873bf692057b2379b0d6afa6696188329e651ddc80ab1afdf",
+      "fingerprint": "c9afce924d9934517c673a5965a8286fc29bfedd8177a38327e15f314b8b7012",
       "summary": {
         "mode": "restrict"
       },
@@ -45054,10 +45054,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45085,10 +45085,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45116,10 +45116,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45144,10 +45144,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45184,10 +45184,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45225,10 +45225,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45266,10 +45266,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45307,10 +45307,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45347,10 +45347,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45387,10 +45387,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45427,10 +45427,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45443,7 +45443,7 @@
       "status": "enforced",
       "domain": "finance",
       "layer": "L1_platform_schema",
-      "fingerprint": "9e34b8fb5b48995873bf692057b2379b0d6afa6696188329e651ddc80ab1afdf",
+      "fingerprint": "341ae0bb5aa805b02ad95c1f7799c15e15533f8d9fe2d6e13c0842a823cc62b6",
       "summary": {
         "mode": "restrict"
       },
@@ -45455,10 +45455,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "519956d0",
-        "date": "2026-12-27",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45486,10 +45486,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "519956d0",
-        "date": "2026-12-27",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45517,10 +45517,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "519956d0",
-        "date": "2026-12-27",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45558,10 +45558,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "519956d0",
-        "date": "2026-12-27",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45598,10 +45598,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "519956d0",
-        "date": "2026-12-27",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(dtbo): P5 批2 全量迁移 state_field_policies→field_policies + field_freezes 裁定保留"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45697,10 +45697,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45713,7 +45713,7 @@
       "status": "enforced",
       "domain": "finance",
       "layer": "L1_platform_schema",
-      "fingerprint": "9e34b8fb5b48995873bf692057b2379b0d6afa6696188329e651ddc80ab1afdf",
+      "fingerprint": "bb3af5d5e35bb0a151d8f218e0c4f32c4fef5f194ec39c48b023649f55663ef2",
       "summary": {
         "mode": "restrict"
       },
@@ -45725,10 +45725,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45753,10 +45753,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45783,10 +45783,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45818,10 +45818,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45846,10 +45846,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45879,10 +45879,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45919,10 +45919,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -45959,10 +45959,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -46000,10 +46000,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -46040,10 +46040,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -46081,10 +46081,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -46121,10 +46121,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {
@@ -46161,10 +46161,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
-        "date": "2026-12-25",
+        "commit": "30c2b342",
+        "date": "2026-12-05",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "fix(rebate): 结算唯一性、负净额借项、单据守卫与删除约束"
       }
     },
     {

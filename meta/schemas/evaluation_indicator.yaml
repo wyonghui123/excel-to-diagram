@@ -1,0 +1,359 @@
+# 评估指标（配置对象）— 通用绩效评估引擎（spec 2026-12-05 §4.2）
+# 定位：模板下的维度与指标定义（权重、方向、取数器、缺失策略、否决规则）。
+# SSOT：权重与取数只在本表维护；评分结果中的 weight_snapshot 是写入时点快照，
+#       读取以快照为准，不回收本表。
+id: evaluation_indicator
+name: 评估指标
+table_name: evaluation_indicators
+description: 评估模板下的指标定义（权重、取数器、缺失策略、否决规则）
+display_name_field: name
+object_type: entity
+bo_category: configuration
+bo_sub_category: customizing
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  category: business_config
+  sub_category: customizing
+  meaning: 评估指标
+  business_key: [template_id, code]
+  aliases:
+    - 评估指标
+    - EvaluationIndicator
+
+org_scope:
+  mode: global
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: evaluation_scores
+      foreign_key: indicator_id
+      message: 指标已有评分记录，不能删除；如需变更请升级模板版本
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+alternative_keys:
+  - {id: template_code, fields: [template_id, code], unique: true, lookup: true}
+
+indexes:
+  - {name: idx_eval_ind_template, fields: [template_id, sort_order]}
+  - {name: idx_eval_ind_dimension, fields: [dimension]}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+      readonly_always: true
+    ui:
+      visible: false
+      editable: false
+
+  - id: template_id
+    name: 所属模板
+    type: integer
+    db_column: template_id
+    required: true
+    description: 所属评估模板
+    semantics:
+      meaning: 所属模板引用
+    ui:
+      widget: input
+
+  - id: code
+    name: 指标编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 50
+    description: 指标编码，模板内唯一
+    semantics:
+      meaning: 指标编码
+      business_key: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: name
+    name: 指标名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 120
+    description: 指标显示名称
+    semantics:
+      meaning: 指标名称
+      searchable: true
+    ui:
+      widget: input
+
+  - id: dimension
+    name: 评估维度
+    type: string
+    db_column: dimension
+    required: true
+    max_length: 30
+    description: 质量 / 交付 / 成本 / 服务 / 合规 / 风险 等
+    semantics:
+      meaning: 评估维度
+      filterable: true
+      filter_type: enum
+      filter_label: 维度
+    ui:
+      widget: input
+
+  - id: weight
+    name: 权重
+    type: decimal
+    db_column: weight
+    required: true
+    description: 指标权重；模板内合计为 100 或 1.0，由 scoring_policy 约定
+    semantics:
+      meaning: 指标权重
+    ui:
+      widget: number
+
+  - id: direction
+    name: 指标方向
+    type: string
+    db_column: direction
+    required: true
+    max_length: 20
+    default: higher_better
+    description: 越高越好 / 越低越好
+    enum_values:
+      - {value: higher_better, label: 越高越好, color: success, is_initial: true}
+      - {value: lower_better,  label: 越低越好, color: warning}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: evaluation_indicator_direction
+    semantics:
+      meaning: 指标方向
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+
+  - id: metric_type
+    name: 指标类型
+    type: string
+    db_column: metric_type
+    required: true
+    max_length: 20
+    default: quantitative
+    description: 定量 / 定性 / 门槛项（门槛项不计权重）
+    enum_values:
+      - {value: quantitative, label: 定量,   color: primary, is_initial: true}
+      - {value: qualitative,  label: 定性,   color: info}
+      - {value: gate,         label: 门槛项, color: warning}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: evaluation_indicator_metric_type
+    semantics:
+      meaning: 指标类型
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+
+  - id: provider_code
+    name: 取数器编码
+    type: string
+    db_column: provider_code
+    nullable: true
+    max_length: 100
+    description: 自动取数器编码；空=人工评分
+    semantics:
+      meaning: MetricProvider 编码
+    ui:
+      widget: input
+
+  - id: source_params
+    name: 取数参数
+    type: json
+    db_column: source_params
+    nullable: true
+    description: 时间窗口、数据源、过滤条件等取数参数
+    semantics:
+      meaning: 取数参数
+    ui:
+      widget: textarea
+      rows: 3
+
+  - id: score_min
+    name: 归一化下限
+    type: decimal
+    db_column: score_min
+    nullable: true
+    description: 归一化区间左端点
+    semantics:
+      meaning: 归一化下限
+    ui:
+      widget: number
+
+  - id: score_target
+    name: 目标值
+    type: decimal
+    db_column: score_target
+    nullable: true
+    description: 归一化区间目标端点
+    semantics:
+      meaning: 目标值
+    ui:
+      widget: number
+
+  - id: score_max
+    name: 原始分上限
+    type: decimal
+    db_column: score_max
+    nullable: true
+    description: 定性评分时的原始分上限
+    semantics:
+      meaning: 原始分上限
+    ui:
+      widget: number
+
+  - id: missing_policy
+    name: 缺失策略
+    type: string
+    db_column: missing_policy
+    required: true
+    max_length: 30
+    default: exclude_renormalize
+    description: 数据缺失时的处理方式
+    enum_values:
+      - {value: exclude_renormalize, label: 剔除并重新归一, color: primary, is_initial: true}
+      - {value: zero,      label: 记零分, color: warning}
+      - {value: fail,      label: 评估失败, color: danger}
+      - {value: manual,    label: 转人工评分, color: info}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: evaluation_indicator_missing_policy
+    semantics:
+      meaning: 数据缺失策略
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+
+  - id: veto_scope
+    name: 否决范围
+    type: string
+    db_column: veto_scope
+    required: true
+    max_length: 20
+    default: none
+    description: 否决作用的层级
+    enum_values:
+      - {value: none,      label: 不否决, color: info, is_initial: true}
+      - {value: indicator, label: 指标级, color: warning}
+      - {value: dimension, label: 维度级, color: warning}
+      - {value: overall,   label: 总体,   color: danger}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: evaluation_indicator_veto_scope
+    semantics:
+      meaning: 否决范围
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+
+  - id: veto_threshold
+    name: 否决阈值
+    type: decimal
+    db_column: veto_threshold
+    nullable: true
+    description: 触发否决的分数阈值
+    semantics:
+      meaning: 否决阈值
+    ui:
+      widget: number
+
+  - id: sort_order
+    name: 排序
+    type: integer
+    db_column: sort_order
+    required: true
+    default: 0
+    description: 展示与计算顺序
+    semantics:
+      meaning: 排序序号
+    ui:
+      widget: number
+
+ui_view_config:
+  showChangeHistory: true
+  skip_auto_menu: true
+  list:
+    title: 评估指标
+    columns:
+      - {field: code, width: 140}
+      - {field: name, width: 180}
+      - {field: dimension, width: 110}
+      - {field: weight, width: 90}
+      - {field: direction, width: 110}
+      - {field: metric_type, width: 110}
+      - {field: missing_policy, width: 140}
+      - {field: veto_scope, width: 100}
+      - {field: sort_order, width: 80}
+  form:
+    title: 评估指标
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - {fields: [template_id, code]}
+          - {fields: [name, dimension]}
+          - {fields: [weight, direction]}
+          - {fields: [metric_type, sort_order]}
+      - title: 取数与归一化
+        columns:
+          - {fields: [provider_code]}
+          - {fields: [source_params]}
+          - {fields: [score_min, score_target]}
+          - {fields: [score_max]}
+      - title: 缺失与否决
+        columns:
+          - {fields: [missing_policy]}
+          - {fields: [veto_scope, veto_threshold]}
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [template_id, code, name, dimension, weight, direction, metric_type, provider_code, source_params, score_min, score_target, score_max, missing_policy, veto_scope, veto_threshold, sort_order]
+
+category_config:
+  create_permission: evaluation_indicator:create
+  update_permission: evaluation_indicator:update
+  delete_permission: evaluation_indicator:delete
+  owner_auto_permission: false

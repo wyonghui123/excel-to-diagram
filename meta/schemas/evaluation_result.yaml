@@ -1,0 +1,284 @@
+# 评估结果（事务对象）— 通用绩效评估引擎（spec 2026-12-05 §4.6）
+# 定位：一个评估对象的汇总结果：总分、等级、分类与计算版本。
+# SSOT：grade / classification 是带 calc_version 的不可变快照；
+#       确认后不得原地修改，重算必须新建结果并把旧结果置为 superseded。
+id: evaluation_result
+name: 评估结果
+table_name: evaluation_results
+description: 评估对象的汇总结果（总分、等级、分类、计算版本）
+display_name_field: id
+object_type: entity
+bo_category: transactional
+bo_sub_category: document
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  category: business_object
+  sub_category: document
+  meaning: 评估结果
+  business_key: [plan_subject_id]
+  aliases:
+    - 评估结果
+    - EvaluationResult
+
+org_scope:
+  mode: global
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: evaluation_adjustments
+      foreign_key: result_id
+      message: 结果存在调整记录，请先处理调整后再删除结果
+    - table: evaluation_actions
+      foreign_key: result_id
+      message: 结果已生成动作，请先处理动作后再删除结果
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+states:
+  - {code: draft,      label: 草稿,   category: initial, seq: 1}
+  - {code: confirmed,  label: 已确认, seq: 2}
+  - {code: superseded, label: 已被替代, category: terminal, seq: 3}
+
+transitions:
+  - {action: confirm,   from: [draft], to: confirmed, permission: "evaluation_result:confirm"}
+  - {action: supersede, from: [draft, confirmed], to: superseded, permission: "evaluation_result:supersede"}
+
+alternative_keys:
+  - {id: plan_subject, fields: [plan_subject_id], unique: true, lookup: true}
+
+indexes:
+  - {name: idx_eval_result_status, fields: [status]}
+  - {name: idx_eval_result_grade, fields: [grade]}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+      readonly_always: true
+    ui:
+      visible: false
+      editable: false
+
+  - id: plan_subject_id
+    name: 评估对象
+    type: integer
+    db_column: plan_subject_id
+    required: true
+    description: 对应评估对象行（一对象一结果；重算新建并替代）
+    semantics:
+      meaning: 评估对象引用
+    ui:
+      widget: input
+      readonly: true
+
+  - id: total_score
+    name: 总分
+    type: decimal
+    db_column: total_score
+    required: true
+    description: 加权总分（0–100）
+    semantics:
+      meaning: 加权总分
+    ui:
+      widget: number
+      readonly: true
+
+  - id: grade
+    name: 等级
+    type: string
+    db_column: grade
+    nullable: true
+    max_length: 30
+    description: 等级快照（A/B/C 或 S/A/B/...）；由分级方案计算时写入
+    semantics:
+      meaning: 等级快照
+      filterable: true
+      filter_type: enum
+      readonly: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: classification
+    name: 分类快照
+    type: json
+    db_column: classification
+    nullable: true
+    description: 分类结果快照（矩阵象限、ABC 档位等），带 calc_version
+    semantics:
+      meaning: 分类结果快照
+      readonly: true
+    ui:
+      widget: textarea
+      readonly: true
+
+  - id: grade_scheme_id
+    name: 分级方案
+    type: integer
+    db_column: grade_scheme_id
+    nullable: true
+    description: 计算时使用的分级方案（方案后续可退休，不影响历史快照）
+    semantics:
+      meaning: 分级方案引用
+      readonly: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: as_of
+    name: 数据时点
+    type: datetime
+    db_column: as_of
+    required: true
+    description: 结果对应的数据时点
+    semantics:
+      meaning: 数据时点
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: calc_version
+    name: 计算版本
+    type: string
+    db_column: calc_version
+    required: true
+    max_length: 50
+    description: 计算引擎与规则版本标识，用于追溯快照口径
+    semantics:
+      meaning: 计算版本
+      readonly: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 20
+    default: draft
+    description: 状态（draft / confirmed / superseded）
+    enum_values:
+      - {value: draft,      label: 草稿,     color: info,    category: active, is_initial: true}
+      - {value: confirmed,  label: 已确认,   color: success, category: active}
+      - {value: superseded, label: 已被替代, color: info,    category: inactive}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: evaluation_result_status
+    semantics:
+      meaning: 结果状态
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+      readonly: true
+
+  - id: confirmed_by
+    name: 确认人
+    type: integer
+    db_column: confirmed_by
+    nullable: true
+    description: 确认结果的员工
+    semantics:
+      meaning: 确认人
+      readonly: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: confirmed_at
+    name: 确认时间
+    type: datetime
+    db_column: confirmed_at
+    nullable: true
+    description: 结果确认时间
+    semantics:
+      meaning: 确认时间
+      readonly: true
+    ui:
+      widget: datetime
+      readonly: true
+
+ui_view_config:
+  showChangeHistory: true
+  skip_auto_menu: true
+  menu:
+    code: evaluation-results
+    label: 评估结果
+    route: /evaluation-results
+    icon: FileBarChart
+    color: '#10b981'
+    sort_order: 82
+    parent: master-data
+  list:
+    detail_mode: drawer
+    title: 评估结果
+    description: 绩效评估结果
+    columns:
+      - {field: plan_subject_id, width: 160}
+      - {field: total_score, width: 110, sortable: true}
+      - {field: grade, width: 90, filterable: true, filter_type: select}
+      - {field: status, width: 100, filterable: true, filter_type: select}
+      - {field: calc_version, width: 140}
+      - {field: as_of, width: 160, format: datetime}
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [grade]
+    actions:
+      - {id: create, label: 新建结果, icon: plus, type: primary, permission: "evaluation_result:create"}
+      - {id: export, label: 导出, icon: download, type: default}
+    defaultSort: {field: as_of, order: desc}
+  form:
+    title: 评估结果
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - {fields: [plan_subject_id, status]}
+          - {fields: [total_score, grade]}
+          - {fields: [grade_scheme_id, calc_version]}
+          - {fields: [as_of]}
+      - title: 分类快照
+        columns:
+          - {fields: [classification]}
+          - {fields: [confirmed_by, confirmed_at]}
+  detail:
+    layout: tabs
+    title: 评估结果详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [plan_subject_id, total_score, grade, classification, grade_scheme_id, as_of, calc_version, status, confirmed_by, confirmed_at]
+
+category_config:
+  create_permission: evaluation_result:create
+  update_permission: evaluation_result:update
+  delete_permission: evaluation_result:delete
+  owner_auto_permission: false
