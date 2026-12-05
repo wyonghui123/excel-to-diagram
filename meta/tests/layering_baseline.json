@@ -2275,5 +2275,5 @@
     }
   },
   "updated_at": "auto",
-  "note": "只降不升：测试在实测值更小时自动写回基线，绝不自动放宽。layers 段为层归属声明（仅覆盖参与方向断言的模块，未命中不参与方向断言）；domains 段为域归属声明，meta/services 顶层模块未命中任何域或平台桶即 CI 失败（unclassified_policy=fail）。2026-12-02 两个超标棘轮已修复：core_services_import_lines 279→255（reversal_primitives 移入 meta/services，core 侧引用改指新位置）；object_literals 全部回落基线（审批提交/撤回注册表移入 meta/services/approval_handlers，shipment/sales_order 改用 meta/services/business_object_names 常量）。Spec NFR-001 的 ≤105 为后续目标值。2026-12-02 单据号归一化下沉 meta/services/document_text_normalize（L0）；document_extraction 内 api_service / draft_service 归属 L4（承接采购发票草稿，依赖 L4 发票服务），其余抽取内核仍为 L0。"
+  "note": "只降不升：测试在实测值更小时自动写回基线，绝不自动放宽。layers 段为层归属声明（全部模块含子包必须命中，未命中即失败 G1）；domains 段为域归属声明，meta/services 顶层模块未命中任何域或平台桶即 CI 失败（unclassified_policy=fail），meta/schemas 顶层 schema 未命中 schema_patterns 同样失败（G3）。2026-12-02 两个超标棘轮已修复：core_services_import_lines 279→255（reversal_primitives 移入 meta/services，core 侧引用改指新位置）；object_literals 全部回落基线（审批提交/撤回注册表移入 meta/services/approval_handlers，shipment/sales_order 改用 meta/services/business_object_names 常量）。Spec NFR-001 的 ≤105 为后续目标值。2026-12-02 单据号归一化下沉 meta/services/document_text_normalize（L0）；document_extraction 内 api_service / draft_service 归属 L4（承接采购发票草稿，依赖 L4 发票服务），其余抽取内核仍为 L0。"
 }

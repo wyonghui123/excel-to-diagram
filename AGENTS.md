@@ -50,7 +50,7 @@
 
 ### 8. 平台分层（L0–L5，改 `meta/services/` 前必查）
 
-- **层归属唯一真源**：`meta/tests/layering_baseline.json` 的 `layers` 段（`order` / `definitions` / `cross_layer_exceptions`），管**依赖方向**。新增 `meta/services/*.py` 先对照 `module_patterns`；未命中不参与方向断言，命中即受依赖方向约束。
+- **层归属唯一真源**：`meta/tests/layering_baseline.json` 的 `layers` 段（`order` / `definitions` / `layer_exceptions`），管**依赖方向**。新增 `meta/services/*.py`（含子包）必须命中 `module_patterns`，**未命中即失败（G1）**，守卫 `test_layering_contract.py::test_every_service_module_has_layer`；确需豁免只能登记 `layers.layer_exceptions` 并带 owner/到期。
 - **域归属唯一真源**：同文件 `domains` 段（`definitions` D01–D10 / X1–X3 / P01–P06 + `order` + `ports`），管**业务归属**，`unclassified_policy: fail` 要求每个服务模块恰好命中一个域或平台桶。两套坐标并行、互不替代；只查 `layers` 会漏掉域归属约束。守卫：`test_layering_contract.py::test_every_service_module_has_domain` / `test_domain_dependency_ratchet`。
 - **依赖方向**：L1 仅依赖 L0；L2 依赖 L0–L1；L3 依赖 L0–L3 + L5（写 L4 只允许经 `inventory_posting_service`）；L4 依赖 L0–L2 + L4 + L5；L5 横切只依赖 L0–L2，**不得依赖 L3/L4**。下层不得反向 import 上层。
 - **守卫**：`meta/tests/test_layering_contract.py`（层方向 / 裸组织域谓词 / core→services 棘轮）、`meta/tests/architecture/test_layer_write_boundaries.py`（跨域写表 / 余额只读）、`meta/tests/architecture/test_task_derivation_guard.py`（禁止新增任务类表）。
@@ -78,7 +78,7 @@ meta/tests/   后端单元/集成测试
 
 > 目标：三次工具调用内定位到正确文件。仓库 6800+ 文件 / 220 万行，全局 grep 会淹没在测试代码里。
 
-- **先读地图，再搜索**：定位后端模块先看 `meta/README.md`（目录职责 + 最常改的 10 个文件）与 `meta/services/INDEX.md`（300+ service 按域索引 + 常见任务直达表 + import_export 拆分索引），不要一上来全局 grep。
+- **先读地图，再搜索**：定位后端模块先看 `meta/README.md`（目录职责 + 最常改的 10 个文件）与 `meta/services/INDEX.md`（常见任务直达表 + import_export 拆分索引；域归属以 baseline `domains` 段为唯一真源），不要一上来全局 grep。
 - **搜业务逻辑排除测试（硬约束）**：仓库 3778 个 `.py` 文件中 `test_*.py` 占 1528 个（40%），且与生产代码大量同名（`conftest.py` ×7、`test_api.py` ×3）。Grep **必须**传 `path` 限定到 `meta/services/` / `meta/core/` / `meta/api/` / `src/`，不要从仓库根目录搜。
 - **表结构以 YAML 为准**：字段与 BO 定义看 `meta/schemas/*.yaml`，DDL 由 `meta/core/schema_generator.py` 推导；**不要**从 `meta/migrations/` 反推当前表结构（那是 392 个历史变更记录）。
 - **超大文件只做局部修改**：`src/views/ComponentComparison.vue`（8392 行）、`meta/core/yaml_loader.py`（4175 行）、`meta/api/bo_api.py`（3987 行）等不要整文件读，先用 Grep 拿行号，再按 `offset/limit` 读局部。`meta/services/import_export_service.py` 已拆为 87 行门面 + `meta/services/import_export/` 下 22 个 Mixin，改导出/导入能力请直接读对应 Mixin（方法映射见 `meta/services/INDEX.md`）。`meta/services/customer_invoice_service.py` 同样已拆为 250 行门面 + `meta/services/customer_invoice/` 下 12 个 Mixin，改开票逻辑请直接读对应 Mixin（映射见 INDEX.md 文末）。`meta/services/receipt_service.py` 已拆为 190 行门面 + `meta/services/receipt/` 下 14 个 Mixin，改收货逻辑请直接读对应 Mixin（映射见 INDEX.md 文末）。

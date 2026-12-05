@@ -1,6 +1,7 @@
 # meta/services 业务服务索引
 
-> 338 个业务服务模块按域分组。**先在「常见任务直达」找到文件，再 Read 该文件**，不要全局 grep。
+> 业务服务索引。**先在「常见任务直达」找到文件，再 Read 该文件**，不要全局 grep。
+> 域归属以 `meta/tests/layering_baseline.json` 的 `domains` 段为唯一真源，本文件不再手写域清单与计数。
 > 所有文件均为 `meta/services/<name>.py`；`core/` 是引擎层，改动业务规则请优先来这里。
 
 ## 常见任务直达
@@ -29,65 +30,9 @@
 
 ## 按域清单
 
-### 单据 / 订单（39）
-`delivery_action_service` `delivery_discrepancy_confirm` `fulfillment_action_registrations` `fulfillment_order_service` `fulfillment_routing_service` `fulfillment_templates` `message_recorder` `purchase_contract_guard_service` `purchase_contract_invoice_action` `purchase_contract_price_action` `purchase_order_fulfillment_service` `purchase_order_guard_service` `requisition_contract_sourcing` `requisition_po_conversion` `sales_contract_guard_service` `sales_order_amount_service` `sales_order_expand_service` `sales_order_fulfillment_service` `sales_order_guard_service` `sales_order_header_discount_apply` `sales_order_header_discount_service` `sales_order_pricing_service` `sales_order_return_actions` `sales_quotation_actions` `sales_quotation_amount_service` `sales_quotation_conversion_service` `sales_quotation_guard_service` `sales_quotation_pricing_service` `shipment_service` `subcontract_pricing_service` `subcontract_service` `transfer_order_actions` `transfer_order_from_allocation` `transfer_order_guard_service` `transfer_order_service` `transfer_shipment_actions` `transfer_shipment_service` `work_order_execution_service` `work_order_service`
-
-### 财务 / 往来（24）
-`consignment_consumption_actions` `consignment_consumption_service` `consignment_service` `consignment_settlement_actions` `consignment_settlement_service` `currency_rate_guard_service` `customer_consignment_actions` `customer_consignment_service` `customer_invoice_actions` `customer_invoice_service`（门面 250 行，见文末拆分索引） `invoice_pricing_adapter` `payment_term_guard_service` `payment_term_schedule_service` `receipt_actions` `receipt_guard_service` `receipt_service`（门面 190 行，见文末拆分索引） `supplier_uninvoiced_actions` `supplier_uninvoiced_service` `tax_guard_service` `vendor_invoice_actions` `vendor_invoice_amount_service` `vendor_invoice_charge_allocation_service` `vendor_invoice_match_service` `vendor_payment_term_service`
-
-### 权限 / 身份（36）
-`attribute_scope_service` `auth_middleware` `auth_provider` `condition_permission_service` `confirmation_token_service` `data_permission_filter` `data_permission_generator` `data_permission_service` `dim_scope_relationship_includer` `dimension_scope_engine` `management_dimension_engine` `menu_auto_generator` `menu_permission_service` `permission_audit_service` `permission_bundle_service` `permission_cache` `permission_config_loader` `permission_dimension_engine` `permission_migration` `permission_resolver` `permission_service` `permission_set_consistency_audit` `permission_set_service` `permission_sync_service` `token_blacklist_service` `token_service` `token_version_service` `user_authenticate` `user_change_password` `user_get_current` `user_group_service` `user_logout` `user_reset_password` `user_update_profile` `write_scope_auditor` `write_scope_mode`
-
-### 流程 / 规则（31）
-`action_audit` `action_handlers` `action_policy` `billing_plan_actions` `bo_action_registrations` `case_action_policy` `condition_evaluator` `config_rule_guard_service` `configuration_guard_service` `doc_flow_action` `doc_flow_service` `document_type_guard_service` `internal_iso_actions` `item_structure_guard_service` `item_structure_rule_engine` `master_data_merge_actions` `notification_rule_service` `revision_guard` `row_action_availability` `rule_catalog_service` `rule_config_publish_service` `rule_hold_service` `rule_simulate_service` `sales_config_guard_service` `state_rule_meta` `subflow_engine` `subflow_metrics` `type_definition_guard_service` `ui_action_availability` `uom_conversion_guard_service` `visibility_condition_mapper`
-
-### 工单 / 执行（22）
-`approval_task_service` `asset_task_service` `batch_attribute_value_service` `batch_delete` `batch_selection_policy_service` `batch_selection_service` `batch_service` `case_hold_bridge` `case_remediation_task` `draft_batch_save` `notification_task_bridge` `project_task_guard` `related_tasks_service` `task_dependency_service` `task_group_service` `task_participation` `task_stage` `transport_execution_service` `work_definition_sequence_service` `work_definition_service` `work_execution_service` `work_order_closure_service`
-
-### 资产 / 库存（20）
-`allocation_apply` `allocation_service` `asset_card_handlers` `asset_lifecycle_actions` `asset_lifecycle_service` `inventory_adjustment_service` `inventory_aging_service` `inventory_count_actions` `inventory_count_service` `inventory_document_sequence` `inventory_guard_service` `inventory_issue_actions` `inventory_issue_from_allocation` `inventory_issue_service` `inventory_posting_service` `inventory_reservation_service` `stock_availability_service` `stock_segment_service` `variant_item_materialize_service` `wave_allocation_service`
-
-### 客商主数据（19）
-`customer_sales_org_guard_service` `customer_sales_org_service` `org_admin_scope_service` `org_context_resolver` `org_function_service` `org_party_mirror_service` `org_scope_service` `org_service` `party_address_service` `party_relation_guard_service` `party_scope_service` `salesperson_service` `supplier_award_service` `supplier_compare_service` `supplier_negotiation_action` `supplier_negotiation_service` `supplier_response_service` `supplier_sourcing_import_service` `territory_guard_service`
-
-### 元模型 / 配置（20）
-`attribute_impact_service` `attribute_lint_service` `attribute_promotion_service` `attribute_value_service` `config_driven_hierarchy_filter` `configuration_match_service` `configuration_price_service` `enum_type_crud` `field_masking_service` `field_policy_engine` `field_policy_validation` `hierarchy_filter_service` `hierarchy_path_service` `hierarchy_service` `hierarchy_validation_service` `item_structure_config_service` `meta_impact_service` `preview_service` `project_overview_service` `view_config_service`
-
-### 审计 / 日志（21）
-`activity_timeline_service` `amount_trace_service` `async_audit_writer` `audit_hash_chain` `audit_interceptor` `audit_retry` `audit_retry_worker` `audit_service` `change_event_archive` `change_event_dispatcher` `change_event_worker` `change_notification_service` `change_request_decision` `change_request_service` `demand_trace_service` `engineering_change_service` `log_filter_service` `structured_logger` `trace_graph_service` `trace_link_service` `trace_service`
-
-### 导入导出（14）
-`async_import_service` `audit_export` `excel_design_system` `import_export_service`（门面 87 行，方法见文末拆分索引） `import_export_types` `import_staging_service` `notification_template_service` `print_capability` `print_renderer` `print_repository` `print_service` `print_template_service` `subflow_template_store` `wave_template_service`
-
-### 查询 / 检索（8）
-`assoc_query_service` `association_service` `filter_service` `function_subscription_list` `list_service` `query_models` `query_service` `subscription_filter_service`
-
-### 编号 / 序列（2）
-`document_number_service` `serial_number_service`
-
-### 通用 / 其他（82）
-其余为通用能力与低频服务（如 `attachment_service` `notification_inbox_service` `webhook_service` `i18n_service` `cache_monitor` `rate_limiter` `revision_service` 等），完整清单：
-
-```
-address_derive_service amount_recalc_service approval_policy_admin_service attachment_service
-attachment_storage billing_plan_service bo_pick_service business_key_service cache_monitor
-cascade_service case_intake case_overdue_scanner case_service chain_owner_resolver
-commitment_handlers commitment_policies commitment_service compliance_reporter computation_service
-consistency_service control_parameter_service date_format_service default_resolvers deletion_service
-demand_entry_service display_name_service document_approval_decision document_approval_service
-document_invariants document_profile_service employee_service external_rate_source_stub
-function_aggregate function_value_help_resolve handling_unit_service i18n_service index_generator
-integration_connection_service integration_credential_service internal_iso_match_service
-internal_iso_pairing_service internal_iso_return_service internal_trade_policy item_structure_explode_service
-item_structure_select_service labor_service line_type_service manage_service notification_inbox_service
-object_identity_service object_ref_resolver object_relations_service operation_status_projection
-owner_transfer_service pricing_determination_service pricing_service process_instruction_service
-production_reporting_service project_structure_baseline_service purchase_pricing_service
-quality_case_executors quality_decision quality_gate_service quality_inspection_service quality_rollup
-rate_limiter resource_inheritance_engine resource_matching_service reverse_consumption reverse_policy_service
-revision_service row_markers_service sourcing_service stage_indicator_service status_reducers
-subscription_create transport_appointment_service transport_dims uom_quantity_service webhook_service websocket_manager work_order_dims
-```
+> 域归属不再在本文件手写维护。唯一真源：`meta/tests/layering_baseline.json` 的 `domains` 段
+> （`definitions[].module_patterns` / `schema_patterns`、`allowed_layers`、`prefix_registry`）。
+> 需要按域查找文件时，先读 baseline 的 `module_patterns`，再在 `meta/services/` 下按前缀收窄。
 
 ## 使用提示
 
