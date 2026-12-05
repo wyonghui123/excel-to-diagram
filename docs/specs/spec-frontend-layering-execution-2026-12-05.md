@@ -299,6 +299,49 @@ T9 仍未合并（`?? meta/tests/test_code_size_ratchet.py`、`?? meta/tests/cod
 - 需删除条目（文件已不存在或已 ≤800）：`common/DetailPage/DetailPage.vue`、`common/ImportDialog/ImportDialog.vue`、`common/MetaListPage/MetaListPage.vue`、`common/ObjectPage/AssociationSection.vue`、`views/TaskCenter/TaskDetailDrawer.vue`。
 - 需新增条目（基线遗漏的存量 >800 文件）：`src/views/mobile/MobileTaskExecute.vue`（809）。
 
+### 5.5 页面容器 >400 行评审清单（2026-12-06）
+
+口径：`src/views/**/*.{vue,js}` + `src/components/**` 中文件名含 `Page` 的容器组件，排除测试文件；仅评审，不作测试失败项。实测 36 个（views 30 + 容器组件 6）。
+
+| 文件 | 行数 |
+|---|---:|
+| `src/views/ComponentComparison.vue` | 8392 |
+| `src/views/AADiagramApp/composables/useDiagramData.js` | 2388 |
+| `src/views/SystemManagement/components/ArchDataChart/EmbeddedChartView.vue` | 1463 |
+| `src/views/AADiagramApp/components/GroupItem.vue` | 1331 |
+| `src/views/RuleCenterPage.vue` | 1212 |
+| `src/components/business/MultiObjectManagementPage/MultiObjectManagementPage.vue` | 1058 |
+| `src/components/business/ObjectPage/ObjectPageShell.vue` | 977 |
+| `src/views/TaskCenter/TaskRuns.vue` | 967 |
+| `src/views/SystemManagement/PrintPlatform.vue` | 933 |
+| `src/views/AccountSettings/index.vue` | 927 |
+| `src/views/Purchase/SupplierUninvoicedLedger.vue` | 875 |
+| `src/views/SystemManagement/JobSchedules.vue` | 832 |
+| `src/views/SystemManagement/components/DimensionScopePanel.vue` | 816 |
+| `src/views/mobile/MobileTaskExecute.vue` | 809 |
+| `src/views/ObjectDetailPage.vue` | 746 |
+| `src/views/RuleCenter/ApprovalPolicyPanel.vue` | 730 |
+| `src/components/business/ObjectPage/ObjectPageField.vue` | 725 |
+| `src/components/business/MetaListPage/MetaListPage.vue` | 724 |
+| `src/views/dev/NavigationTest.vue` | 675 |
+| `src/views/SystemManagement/AuditLogManagement.vue` | 671 |
+| `src/views/SystemManagement/SystemSettings.vue` | 645 |
+| `src/views/AADiagramApp/components/steps/StepConfig.vue` | 640 |
+| `src/views/SystemManagement/PermissionSetCenter.vue` | 604 |
+| `src/components/business/DetailPage/DetailPage.vue` | 595 |
+| `src/components/business/ObjectPage/ObjectPageContent.vue` | 555 |
+| `src/views/signature/SignRequestPage.vue` | 546 |
+| `src/views/SystemManagement/AddPermissionDialog.vue` | 519 |
+| `src/views/EngineeringChangeDetailPage.vue` | 499 |
+| `src/views/EngineeringChangeDiffPage.vue` | 498 |
+| `src/views/AADiagramApp/components/LayoutSelector.vue` | 496 |
+| `src/views/MasterData/SourcingRuleDetailContent.vue` | 460 |
+| `src/views/NotificationCenter/NotificationCenterPage.vue` | 457 |
+| `src/views/signature/SignatureRequestCreatePage.vue` | 450 |
+| `src/views/Settings/NotificationSettingsPage.vue` | 448 |
+| `src/views/SystemManagement/components/ArchDataChart/ChartMiniToolbar.vue` | 420 |
+| `src/views/AADiagramApp/index.vue` | 412 |
+
 ---
 
 ## 6. 守卫规则扩展（R10–R12）
