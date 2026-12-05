@@ -11,6 +11,7 @@ from typing import Any, Dict, Optional
 
 from openpyxl import load_workbook
 
+from meta.core.hook_registry import get_hook
 from meta.core.models import ImportExportConfig, registry
 from meta.services.manage_service import BatchOperationResult
 
@@ -65,8 +66,9 @@ class ServiceSupportMixin:
             })
 
         try:
-            from meta.services.message_recorder import MessageRecorder
-            MessageRecorder(self.data_source).record(
+            # [PLAT 2026-12-05] MessageRecorder 属 L1，经 hook 延迟解析，避免 L0→L1 反向依赖
+            recorder = get_hook('message.recorder').MessageRecorder(self.data_source)
+            recorder.record(
                 messages, transaction_id=trace_id, source='import',
                 independent=False)
         except Exception as exc:  # noqa: BLE001 - 记录失败不得阻断导入

@@ -14,6 +14,7 @@ from typing import Dict, List, Any, Optional
 from dataclasses import dataclass
 import logging
 
+from meta.core.hook_registry import get_hook
 from meta.core.models import registry, MetaComputation, RuleType
 from meta.core.rule_provider import get_rule_provider
 from meta.core.table_name_validator import validate_table_name
@@ -782,9 +783,9 @@ class ComputationService:
                 po_qty[op_id] = float(qty or 0)
                 has_open_po[op_id] = bool(open_flag)
 
-            # 净收唯一真源在 SubcontractService（§26.3 R4），此处只做批量调用
-            from meta.services.subcontract_service import SubcontractService
-            received = SubcontractService.received_net_qty_by_operation(
+            # 净收唯一真源在 SubcontractService（§26.3 R4），此处只做批量调用。
+            # [PLAT 2026-12-05] L4 实现经 hook 延迟解析，避免 L0→L4 反向依赖。
+            received = get_hook('computation.received_net_qty_by_operation')(
                 data_source, ids)
 
             rows = data_source.execute(

@@ -16,6 +16,7 @@ import sqlite3
 from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import is_blank, now_str
+from meta.core.hook_registry import get_hook
 from meta.core.asset_rule_params import (
     PARAM_SERIAL_ALLOW_ISSUED_OUTBOUND,
     PARAM_SERIAL_BLANK_ISSUE_MODE,
@@ -1239,16 +1240,16 @@ class SerialNumberService:
                                 to_quality: str, reason: str,
                                 doc: Dict[str, Any]) -> None:
         """解冻序列号质量状态前的释放闸门（§17.11.3）。"""
-        from meta.services.quality_decision import QualityError
-        from meta.services.quality_gate_service import (
-            assert_status_transfer_allowed)
+        # [PLAT 2026-12-05] 质量闸门属 L5，经 hook 延迟解析，避免 L2→L5 反向依赖
+        quality_error = get_hook('quality.decision').QualityError
+        gate = get_hook('quality.gate_service')
         try:
-            assert_status_transfer_allowed(
+            gate.assert_status_transfer_allowed(
                 self.ds, from_quality, to_quality, reason=reason,
                 user_id=doc.get('user_id'),
                 serial_id=serial_id,
                 has_override=bool(doc.get('has_override')))
-        except QualityError as error:
+        except quality_error as error:
             raise SerialNumberError(str(error),
                                     field_name='quality_status',
                                     rule=error.code) from error

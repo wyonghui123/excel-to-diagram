@@ -29,19 +29,17 @@ class InternalIsoReturnService:
     @property
     def customer_invoice_service(self):
         if self._customer_invoice_service is None:
-            from meta.services.customer_invoice_service import (
-                CustomerInvoiceService,
-            )
-            self._customer_invoice_service = CustomerInvoiceService(self._ds)
+            from meta.core.contracts import finance
+            self._customer_invoice_service = finance.customer_invoice_service(
+                self._ds)
         return self._customer_invoice_service
 
     @property
     def vendor_invoice_service(self):
         if self._vendor_invoice_service is None:
-            from meta.services.vendor_invoice_match_service import (
-                VendorInvoiceMatchService,
-            )
-            self._vendor_invoice_service = VendorInvoiceMatchService(self._ds)
+            from meta.core.contracts import finance
+            self._vendor_invoice_service = (
+                finance.vendor_invoice_match_service(self._ds))
         return self._vendor_invoice_service
 
     def reverse_pair(self, *, kind: str,

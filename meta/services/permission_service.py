@@ -80,8 +80,8 @@ class PermissionService:
 
         [最小范围 · 组织架构继承] 支撑"父组织挂权限集 → 子组织成员沿祖先链自动获得权限"。
         """
-        from meta.services.org_service import OrgService
-        return OrgService(self.ds).get_user_effective_org_ids(user_id)
+        from meta.core.org_scope import effective_org_ids
+        return effective_org_ids(self.ds, user_id)
 
     def get_user_permission_sets(self, user_id: int) -> List[Dict[str, Any]]:
         """获取用户的所有角色（仅通过组织路径，含祖先组织继承）"""
@@ -209,12 +209,11 @@ class PermissionService:
                 [permission_set_id]
             )
             bound_org_ids = [row[0] for row in cursor.fetchall()]
-            from meta.services.org_service import OrgService
-            _org_service = OrgService(self.ds)
+            from meta.core.org_scope import subtree_user_ids
             user_ids = []
             seen_user_ids = set()
             for org_id in bound_org_ids:
-                for uid in _org_service.get_org_subtree_user_ids(org_id):
+                for uid in subtree_user_ids(self.ds, org_id):
                     if uid not in seen_user_ids:
                         seen_user_ids.add(uid)
                         user_ids.append(uid)

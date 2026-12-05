@@ -18,12 +18,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core import stock_status_policy
 from meta.core.batch_eligibility import remaining_shelf_life_days
+from meta.core.hook_registry import get_hook
 from meta.services.audit_service import AuditService
 from meta.services.batch_selection_policy_service import (
     BatchSelectionPolicyError,
     BatchSelectionPolicyService,
 )
-from meta.services.stock_availability_service import StockAvailabilityService
 
 logger = logging.getLogger(__name__)
 
@@ -199,7 +199,7 @@ class BatchSelectionService:
                 f'策略 {code} 的规则无效：{error}', policy_code=code)
 
         filter_days, warn_days = self._mrsl_threshold(rule, org_id)
-        rows = StockAvailabilityService(self.ds).eligible_batches(
+        rows = get_hook('inventory.availability')(self.ds).eligible_batches(
             org_id, item_id,
             stock_status=stock_status_policy.pickable_statuses(
                 bool(rule['allow_blocked'])),

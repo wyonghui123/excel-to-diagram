@@ -1,7 +1,7 @@
 # 平台分层与业务域轴细化 Spec（域清单补全 + 前端分层）
 
-> 状态：**部分已落地**（域轴注册表 + 守卫测试已实施，`domain_violations` 清零；三轴重排未实施，仍待评审）
-> 状态更新：2026-12-05（实测 `layering_baseline.json` 已含 `domains` 段，`test_layering_contract.py` 已有 7 项域轴测试）
+> 状态：**部分已落地**（域轴注册表 + 守卫测试已实施；P1.0–P1.3 已完成，535 个服务模块层/域命中率 100%；三轴重排未实施，仍待评审）
+> 状态更新：2026-12-05（P1.2 已提交 `d66c2770`；新增 §9 新对象自动归属与守卫、§10 头部产品对标与补充项、§11 单一事实（SSOT）审视与实现任务）
 > 日期：2026-12-04
 > 性质：架构口径细化，不新增业务功能、不搬目录、不改表结构
 >
@@ -31,7 +31,7 @@
 | **资产（EAM）** | schema 10 / service 12 | L3（`asset_lifecycle_*`、`equipment_*`） | **域 D05**，L3 内平级 | `asset_card_handlers.py` 未归层；已有专门域模型 Spec |
 | **项目** | schema 4 / service 3 | L1（`project_*`） | **L1 计划轴，不是域** | FR-004 已裁决「项目与任务是同一根轴」；前端无项目页，仅 `GenericObjectList` 动态承载 |
 | **集成** | schema 1 / service 2（`integration_*`） | L0 | **L0 平台能力，不是域** | 前端有真实页面：`IntegrationResourceView.vue`、`IntegrationImports.vue`，路由 `/system/integration-*` 4 条 |
-| **合同与变更** | schema 29 / service 28 | 部分 L4，**10 个文件未归层** | **域 D07（L4 内共享域）** | `strategic_contract_*` 9 个 + `contract_clause_rule_service` 全部不在守卫视野 |
+| **合同与变更** | schema 29 / service 28 | 部分 L4，**10 个文件未归层** | **域 D06（L4 内共享域）** | `strategic_contract_*` 9 个 + `contract_clause_rule_service` 全部不在守卫视野 |
 | **返利** | service 8（`rebate_*`） | **全部未归层** | **销售域 D01** | 合同/结算/计提/履约/报表/批量结算一整条线不可见 |
 | **质量** | schema 5 / service 5（`inspection_*` / `quality_*`） | L5 | **L5 共享能力** | schema 用 `inspection*`、service 用 `quality_*`，命名不对称；FR-001 已定为 L5 |
 | **制造（MES）** | schema 38 / service 23 | L3 为主 | **域 D04**，L3 内平级 | `work_definition / work_order / work_plan / item_structure`，与仓储不切域（FR-008） |
@@ -67,6 +67,8 @@
 | **未命中（不参与方向断言）** | **20（4.7%）** |
 
 未命中清单里 **18 个是合同/返利**（合同 10 + 返利 8），另 2 个是 `master_data_change_interceptor.py`、`rf_telemetry_service.py`。也就是说：**合同与返利这两个域，今天完全没有分层约束**——可以任意 import 任何层，守卫不会报错。
+
+> **2026-12-05 实测更新**：上述 20 个盲区已全部归位；`meta/services` 535 个模块（429 顶层 + 106 子包）层命中率 100%，`domain_layer_alignment` 已固化 50 个越界组合。但"命中"目前仍是历史整理结果、不是机制保证——新增未命中前缀会被静默跳过，见 §9。
 
 ### 2.2 层名与实际内容错位
 
@@ -107,7 +109,7 @@
 
 横切轴（垂直注入，不占层）
   X1 编排协同  workflow / approval / notification / case / event / task
-  X2 治理交付  权限策略 / 租户 / 审计 / 迁移 / 部署
+  X2 治理交付  权限策略 / 租户 / 审计 / 迁移 / 部署（当前未在 baseline 注册，实际落 P02 / P03，暂不作为独立域）
   X3 共享能力  定价 / 汇率 / 税 / 账期 / 金额重算 / 质量判定
 
 域轴（平级，同一 L2 内）
@@ -252,8 +254,13 @@
 | T6 | P1 | 财务拆分：策略 → X3，交易 → D08；登记单向端口 | 约 12 个服务 | 2026-12-04 注册与守卫完成：`D08` 前置于 `D02`（`supplier_uninvoiced_*` → D08）；登记 `inventory_posting` 单向端口（D03→D08）；域间违例存量冻结 23 条（X3→D01/D02/D08 共 9、D08→D03 1、D03→D08 直连 13），只减不增 |
 | T7 | P2 | 项目轴口径落地：`project_*` 固定 L1；前端明确「动态菜单 or 专用页」 | 文档 + 菜单 | 2026-12-04 完成：`project_*` 层轴 L1 与域轴 X1 均入守卫断言；前端沿用动态菜单承载（`/projects`、`/project-tasks`），不建专用页 |
 | T8 | P2 | 质量/定价共享能力收口到 `platform/contracts`（后端为端口注册表） | 5 + 2 个服务 | 2026-12-04 完成：新增 `meta/core/contracts`（`finance` / `quality`）运行时契约；`amount_recalc_service`、`amount_trace_service`、`quality_inspection_service` 的 9 条域 import 全部移除，X3→业务域违例清零；财务金额 5 个入口 + 质检 1 个入口经契约解析 |
+| T9 | P0 | G1：新增 `test_every_service_module_has_layer`，未命中层即失败（含子包） | `meta/tests/test_layering_contract.py` | 现存量 0；新增未登记前缀的负向用例可判红 |
+| T10 | P0 | G2：`_scan_layer_domain_pairs` 扩到全部模块（含子包） | 同上 | 子包域-层组合纳入断言 |
+| T11 | P1 | G3：`domains.schema_patterns` + schema 域归属棘轮（文件级，不改 YAML/DB） | baseline + 守卫 | 新增 schema 未登记域即失败；存量豁免冻结 |
+| T12 | P1 | S1：`prefix_registry`（`domain / layer / owner / since`） | baseline + 守卫 | 新顶层前缀未登记即失败 |
 
 > 所有任务遵循「**先注册、后搬迁**」：T1/T2/T3 只改守卫与注册表，不动物理路径；T4–T8 才动文件。
+> T9–T12 的 SSOT 细化为 T13–T16（共享逻辑抽取、常量迁基线、prefix_registry 派生校验、元一致性测试），见 §11.4。
 
 ---
 
@@ -264,6 +271,8 @@
 3. 域间违例边 = 0，或全部登记在 `cross_layer_exceptions` 且带 owner + 到期日。
 4. 前端：B→D = 0、T→D = 0；B→X / X→B / D→D 不高于上表阈值。
 5. 文档 16 不再手写「256 行」等数字，统一改为引用 baseline（避免再次漂移）。
+6. 新增未登记前缀 / 未登记 schema：G1 / G3 的负向用例必须判红（不能静默跳过）。
+7. G1–G3 落地后 `python d:\filework\test.py --file meta/tests/test_layering_contract.py` 全绿，且断言数不少于当前 23 项。
 
 ---
 
@@ -273,6 +282,190 @@
 2. 服务售后（D07）是否与任务中心合并：`case_*` 在 L1、`service_request` 无 service 文件，实际由 case 执行器承载。
 3. 制造与设备资产是否拆成两个域：当前 L3 只有 24 个命中文件，拆分前需先补齐 `production_*` 的归属。
 4. 合同是否要独立 schema 命名空间：现在 `contract*.yaml` 与 `sales_contract*/purchase_contract*` 并存，容易重复建模。
+
+---
+
+## 9. 新对象 / 新模块的自动归属与守卫（2026-12-05 细化）
+
+> 目标：让"后来新增的代码/对象"不是靠自觉，而是靠守卫自然归属。原则：**只做静态文件扫描，不连 DB、不写运行时元数据**。
+
+### 9.1 现状缺口（实测）
+
+| 缺口 | 现状 | 后果 |
+|---|---|---|
+| 层归属不强制 | `_match_layer` 未命中返回 `None`，方向扫描直接 `continue`（[test_layering_contract.py](file:///d:/filework/excel-to-diagram/meta/tests/test_layering_contract.py#L184-L190)、[L259-L261](file:///d:/filework/excel-to-diagram/meta/tests/test_layering_contract.py#L259-L261)） | 新前缀模块静默逃逸，不报错 |
+| 子包只查域不查层-域 | `_scan_layer_domain_pairs` 仍用顶层迭代器 | 子包域-层错配不可见 |
+| schema 无域归属 | `domains` 段没有 `schema_patterns`；`meta/schemas` 无对象级 `domain` 字段 | 新对象（YAML）完全不受守卫 |
+| 域间依赖是固定清单 | `DOMAIN_FORBIDDEN_EDGES` 为枚举 | 新域 / 新方向不会自动禁止 |
+| 顶层前缀无注册表 | `module_patterns` 是正则清单 | 新前缀归属无人回答、无人负责 |
+
+### 9.2 G1：层归属必填（P0）
+
+- 新增 `test_every_service_module_has_layer`，扫描 `_iter_all_service_modules()`（含子包）。
+- 规则：`_match_layer(rel) is None` → **直接失败**，报相对路径并给出"登记 pattern / 新增前缀"的修复提示。
+- 存量：2026-12-05 实测 535 个模块（429 顶层 + 106 子包）层命中率 100%，启用成本为 0。
+- 例外：只允许 `layer_exceptions` 登记（`owner` + `expires_at`），沿用 `cross_layer_exceptions` 口径，不允许"未命中即跳过"。
+
+### 9.3 G2：子包纳入域-层对齐（P0）
+
+- `_scan_layer_domain_pairs` 改用全量迭代器，`test_domain_layer_alignment` 覆盖子包模块。
+- 子包域由 `subpackage_domains` 提供，层由父路径前缀命中；未命中交由 G1 拦截。
+
+### 9.4 G3：schema 侧域归属棘轮（P1）
+
+- `domains` 段增加 `schema_patterns`（如 `"^asset_"`），只做"**文件 → 域**"的静态映射。
+- 新增 `test_every_schema_has_domain`：未命中者记入 `schema_domain_exceptions`（冻结存量、只减不增），**新增未命中直接失败**。
+- 不改 YAML、不新增 `domain:` 字段、不读 DB。
+- 说明：`resource_types.yaml` 中的 `domain / sub_domain` 是权限资源类型（层级资源），不是业务域，G3 不把它当作域声明。
+
+### 9.5 新对象开发 DoD（六条）
+
+1. schema 文件命中 `schema_patterns`，或在 `domains` 中新登记域。
+2. service 模块同时命中 layer + domain（G1 强制）。
+3. 子包目录登记 `subpackage_domains`。
+4. 跨域依赖只允许 `may_depend_on` / 端口 / 事件三条通道。
+5. 新顶层前缀登记 `prefix_registry`（`domain / layer / owner / since`，见 §10）。
+6. schema 变更必须带 migration + 版本兼容说明（复用现有 `versions` 概念，不新增表）。
+
+### 9.6 与运行时元数据对象的边界
+
+- 运行时 `domains / sub_domains / business_objects / service_modules / versions` 表保持**独立**；G1–G3 是静态文件扫描，不连 DB、不读写这些对象。
+- 未来统一时只增加 `runtime_domain_code` 映射（如 `D08` ↔ 元数据 domain code），不改表、不迁移数据；本 Spec 不引入 YAML `domain:` 必填字段。
+- 术语三分，禁止混用：本文 `domains`（代码归属）/ 元数据 `Domain·SubDomain`（运行时对象）/ 租户隔离 domain separation（ServiceNow 语义）。
+
+---
+
+## 10. 头部产品对标与补充项（2026-12-05）
+
+### 10.1 对标结论
+
+| 产品 / 机制 | 关键做法 | 对我们的补充 | 优先级 |
+|---|---|---|---|
+| **SAP ABAP Repository** | 命名空间（`Z/Y` 或 `/NS/`）+ 包层级 + software component + transport | `prefix_registry`；变更携带发布单元 | P0 / P1 |
+| **SAP Clean Core** | 扩展 side-by-side；只依赖 released API，不污染核心 | 模块公开面：`public / internal / contracts`，跨域仅走契约 | P1 |
+| **Oracle Fusion Taxonomy** | Product Line → Product Family → Application → Module / logical business area | 域层级 taxonomy（可选 `parent` / `capability`），当前 D01–D10 平级 | P2 |
+| **Salesforce Metadata** | metadata 类型/组件；namespace；2GP 版本 `major.minor.patch`，一个 namespace 多包共享 | schema 版本 + 域级 namespace + 版本兼容策略 | P2 |
+| **Dynamics 365 Solutions** | 系统层 / 托管层 / 单一非托管层；publisher 与归属 | 归属人（owner）进入 domains 与豁免；自定义层概念 | P1 / P2 |
+| **ServiceNow** | scoped application 的 private/global scope；平台级 domain separation（`sys_domain`） | 默认 private，global 需例外登记；租户隔离**不并入**域轴 | P1 |
+| **ArchUnit FreezingArchRule** | ViolationStore 冻结存量，只报新增；修复后自动收缩 | 现有棘轮已等价；补 owner + 到期 + 重生成命令 | P0（部分已有） |
+
+### 10.2 补充清单
+
+| # | 补充项 | 现状 | 优先级 |
+|---|---|---|---|
+| S1 | `prefix_registry`：新顶层前缀必须登记 domain/layer/owner | 无 | P0 |
+| S2 | 严格层命中（G1），未命中即失败 | 静默跳过 | P0 |
+| S3 | 模块公开面：跨域只允许 `contracts` / 端口 | 仅 X3 有 `meta/core/contracts` | P1 |
+| S4 | 归属人 + 豁免到期，从 `cross_layer_exceptions` 扩到 `domains` / 前缀 | 豁免已有 owner/到期 | P1 |
+| S5 | CI 快车道：按改动文件触发分层 + schema 检查，而非只靠全量 | 仅 `--all` 触发 | P1 |
+| S6 | 域层级 taxonomy，未来映射元数据 `SubDomain` | 平级 | P2 |
+| S7 | 版本 / 发布单元：schema version + migration；代码域版本后置 | 无代码层版本 | P2 |
+| S8 | 自定义 BO 创建时校验域归属（运行时） | 无 | P2（静态守卫不覆盖） |
+
+> 明确不做：ServiceNow 式租户 `domain separation` 与本文业务域轴合并——两者是不同问题，混用会让域轴失去"代码归属"的可判定性。
+
+---
+
+## 11. 单一事实（SSOT）审视与实现任务（2026-12-05）
+
+> 目标：同一事实只允许一个可机读定义；其余（测试、脚本、文档、工具）都是**派生视图或冻结快照**，且必须与真源双向一致。
+> 判定标准：改一个域/层的归属，只应改 1 处；改错会红，不会静默分叉。
+
+### 11.1 真源盘点
+
+| 类别 | 位置 | 应扮演角色 |
+|---|---|---|
+| 唯一真源 | `meta/tests/layering_baseline.json`（`layers` / `domains` / `domain_layer_alignment` / `domain_violations` / `baseline_meta`） | 唯一可写归属事实 |
+| 逻辑实现 | `meta/tests/test_layering_contract.py` 的 `_match_layer` / `_match_domain` / `_resolve_domain` | 只做读取与判定，不藏事实 |
+| 文档 | `AGENTS.md` §8、本 Spec、`docs/architecture/16-*` | 只引用真源，不复制清单 |
+| 运行态 | DB `domains / sub_domains / business_objects / service_modules / versions` | 独立对象，不由静态守卫写入 |
+| 工具 | `scripts/debug/inspect/layer_domain_matrix.py` | 诊断视图；当前自实现匹配且被 gitignore |
+
+### 11.2 冲突清单（实测）
+
+| # | 冲突 | 证据 | 后果 |
+|---|---|---|---|
+| C1 | 匹配逻辑 2 份实现 | 守卫 [L184-L190](file:///d:/filework/excel-to-diagram/meta/tests/test_layering_contract.py#L184-L190) vs 矩阵脚本自实现 | 守卫与诊断结论可能不一致 |
+| C2 | 下游层归属硬编码在测试 | `_target_layer` 把 `meta.core/api/tools` 写死为 L0 | 新增外部根需改代码，不是改基线 |
+| C3 | 业务期望清单在测试代码 | `FINANCE_STRATEGY_MODULES` / `FINANCE_TRANSACTION_MODULES` / `DOMAIN_FORBIDDEN_EDGES`（[L587-L622](file:///d:/filework/excel-to-diagram/meta/tests/test_layering_contract.py#L587-L622)） | 同一归属事实写两份，改一处漏一处 |
+| C4 | 文档与守卫行为相反 | [AGENTS.md](file:///d:/filework/excel-to-diagram/AGENTS.md) §8「未命中不参与方向断言」 | 新人按文档写出逃逸模块 |
+| C5 | Spec 编号与 baseline 冲突 | 本文件 §1 原写合同 `D07`（baseline `D06`）；§3.1 列 `X2` 但 baseline 无 X2 | 读者按错编号找域 |
+| C6 | 豁免机制 4 套口径 | `cross_layer_exceptions` / `domain_violations` / `domain_layer_alignment.exceptions` / 拟议 `schema|layer_exceptions` | 到期与 owner 校验覆盖不全 |
+| C7 | 拟议 `prefix_registry` 与 `module_patterns` 重复表达同一事实 | §10 S1 + §9.1 末行 | 典型的「第二真源」引入风险 |
+| C8 | 空域无解释 | `D07.module_patterns = []`（[baseline L175-L179](file:///d:/filework/excel-to-diagram/meta/tests/layering_baseline.json#L175-L179)） | 被误读为漏登记 |
+| C9 | 诊断产物不可复现 | `scripts/debug/` 被 gitignore | 结论无法在 CI / 他人机器重放 |
+
+### 11.3 目标结构（仍只有 1 个 JSON）
+
+```jsonc
+{
+  "layers": {
+    "definitions": { "L0": { "module_patterns": [], "may_import": [], "owner": "..." } },
+    "external_roots": { "meta.core": "L0", "meta.api": "L0", "meta.tools": "L0" },  // 新增：替代 C2
+    "layer_exceptions": [ { "module": "...", "owner": "...", "expires_at": "...", "reason": "..." } ]
+  },
+  "domains": {
+    "definitions": {
+      "D05": {
+        "name": "设备资产", "kind": "business", "owner": "...",
+        "module_patterns": ["^asset_"],
+        "schema_patterns": ["^asset_", "^equipment_", "^device_"]   // 新增：G3，与 module_patterns 互不推导
+      },
+      "D07": { "module_patterns": [], "placeholder_reason": "由 case_* 执行器承载" }  // 新增：C8
+    },
+    "golden_modules": { "rebate_actions": "D01" },                  // 新增：从测试常量迁入（C3）
+    "forbidden_edges": ["X3->D01", "D08->D03"],                     // 新增：从测试常量迁入（C3）
+    "prefix_registry": { "rebate": { "domain": "D01", "layer": "L4", "owner": "...", "since": "2026-12-05" } },
+    "schema_domain_exceptions": [ { "schema": "...", "owner": "...", "expires_at": "...", "reason": "..." } ],
+    "runtime_mapping": {}                                            // 预留：Dxx ↔ 元数据 domain code，唯一映射点
+  }
+}
+```
+
+三条 SSOT 约束：
+
+1. `schema_patterns` **不得**由 `module_patterns` 推导（`quality_*` service 对 `inspection*.yaml` schema，命名本就不对称）。
+2. `prefix_registry` 是**派生冻结视图**：`domain/layer` 必须等于 `_match_domain` / `_match_layer` 实算结果，冲突即测试失败，禁止成为第二份归属表。
+3. `golden_modules` / `forbidden_edges` 迁入后，守卫代码里**不得**再出现业务模块名常量。
+
+### 11.4 任务分解（按依赖顺序，T0 已完成）
+
+| # | 优先级 | 任务 | 改动文件 | 验收（含负向） |
+|---|---|---|---|---|
+| T0 | P0 | 修 Spec 编号与未注册轴（C5） | 本文件 §1 / §3.1 | 本轮已完成：合同 `D07→D06`；`X2` 标注「未注册，落 P02/P03」 |
+| T13 | P0 | 抽 `meta/tests/shared/layering.py`：`load_baseline` / `match_layer` / `match_domain` / `resolve_domain` / `iter_all_service_modules` / `scan_pairs`；守卫与矩阵工具共用；`_target_layer` 改读 `layers.external_roots` | 新增 1 个共享模块；改守卫与 `scripts/debug/inspect/layer_domain_matrix.py` | 重构前后矩阵输出逐字节一致；现有 23 项测试全绿且断言不变 |
+| T9 | P0 | G1 `test_every_service_module_has_layer`（含子包）；未命中→失败，仅 `layers.layer_exceptions`（owner + 到期）可豁免 | 守卫 | 现存量 0；**负向**：注入 `zz_unregistered` 前缀断言失败，报错含「登记 pattern / 新增 prefix_registry」 |
+| T10 | P0 | G2 `scan_pairs` 改用全量迭代器；子包域**按父目录**取（`subpackage_domains` 优先于文件名正则） | 守卫 | 子包 `(domain, layer)` 进入 `test_domain_layer_alignment`；`subpackage_domains` 键必须真实存在（防幽灵条目） |
+| T14 | P1 | 测试常量迁 baseline（C3）：`FINANCE_*` → `domains.golden_modules`；`DOMAIN_FORBIDDEN_EDGES` → `domains.forbidden_edges` | baseline + 守卫 | 守卫文件内 `grep` 不到 `rebate_` / `customer_invoice_service` 等业务常量；`test_domain_negative_cases` 改读 `golden_modules` |
+| T12 | P1 | `prefix_registry` 重构（C7）：键=顶层模块名首 token；只做「已登记 + 与实算一致」双校验 | baseline + 守卫 | **负向**：registry 写 `rebate: D02` 与实算 `D01` 冲突 → 判红；新增未登记前缀 → 判红 |
+| T11a | P1 | schema 只读盘点（不改基线）：输出 373 个 schema 的 `命中域 / 未命中 / 多域冲突` 三张清单 | 一次性脚本（非 gitignore 目录）或测试内打印 | 产出 gap 数；gap > 30 时按「P01–P06 平台域优先」分批冻结 |
+| T11 | P1 | G3 `test_every_schema_has_domain`：范围 `meta/schemas/*.yaml`（排除 `examples/`）；未命中进 `schema_domain_exceptions`，**新增未命中直接失败** | baseline + 守卫 | **负向**：新增 `zz_new_object.yaml` 判红；豁免条目缺 owner/到期 → 元测试判红 |
+| T15 | P1 | SSOT 元一致性测试组（C6/C8）：① `order` 键集 == `definitions` 键集（layers/domains）；② `allowed_layers` 键集 == `domains.definitions` 键集；③ `allowed_layers[d]` 每层必须是合法 layer code 且该组合在 `layers.may_import` 中可落地；④ 空 `module_patterns` 必须带 `placeholder_reason`；⑤ 所有豁免块纳入 `validate_meta`（owner/expires_at/reason） | 守卫 + `meta/tests/shared/baseline_meta.py` | 5 条各配负向样例（临时构造 dict 断言失败） |
+| T16 | P2 | 文档同步（C4）：`AGENTS.md` §8 改为「未命中即失败（G1）」；`meta/services/INDEX.md` 若含域清单改为引用 baseline | 2 个文档 | `grep "未命中不参与"` 为空；文档不再出现手写计数 |
+
+### 11.5 明确不做
+
+- 不新建平行真源（禁止 `domains.yaml` / 第二份 JSON）。
+- 不在 schema YAML 加 `domain:` 必填字段（G3 只做文件级静态映射）。
+- 不读写 DB、不连运行态元数据表。
+- 不让 `prefix_registry` 与 `module_patterns` 双写同一归属。
+- 不合并 ServiceNow 式租户 `domain separation`。
+- 不放宽未命中为「跳过」（G1 引入后，AGENTS.md 旧口径同步作废）。
+
+### 11.6 风险与回滚
+
+| 风险 | 触发条件 | 回滚方式 |
+|---|---|---|
+| G1 立刻红 | 存在未命中模块 | 已实测 535/535 命中；若出现，登记 `layer_exceptions`（owner + 到期），不得退回「跳过」 |
+| T11 存量缺口过大 | T11a 盘点 gap > 30 | 只冻结存量（`schema_domain_exceptions`），按平台域 → 业务域两批推进 |
+| T13 重构改变判定 | 共享模块抽取引入行为差异 | 重构前后各生成一次 `layer_domain_matrix.json` 做逐字节 diff，不一致即回滚 |
+| registry 与 patterns 分叉 | 手工改 registry 不改正则 | T12 的双向一致性测试直接判红，冲突以 `module_patterns` 为真源 |
+
+### 11.7 验收补充（并入 §7）
+
+8. `python d:\filework\test.py --file meta/tests/test_layering_contract.py` 全绿，断言数 ≥ 23 + T9–T15 新增项。
+9. 三类负向必须判红：未登记前缀、未登记 schema、registry 与实算冲突。
+10. `grep "未命中不参与"` 在 `AGENTS.md` 中为空。
 
 ---
 

@@ -8,10 +8,7 @@ from meta.core.models import MetaObject, ObjectType, registry
 from meta.core.datasource import DataSource
 from meta.core.rule_executor import RuleEngine
 from meta.core.condition_evaluator import ConditionEvaluator
-from meta.services.change_notification_service import (
-    ChangeNotificationService,
-    ChangeEventRequest
-)
+from meta.core.hook_registry import get_hook
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +54,24 @@ class ManageService:
         self.executor = ActionExecutor(data_source, self.rule_engine)
         # [§6.5.3 P0] 审计表在平台库；复用 executor 已解析好的审计库, 避免重复逻辑
         self.audit_ds = self.executor.audit_logger.audit_ds
-        self.notification_service = ChangeNotificationService(data_source)
+        # [PLAT 2026-12-05] 变更通知服务属 L1，经 hook 延迟解析，避免 L0→L1 反向依赖
+        self._notification_service = None
+        self._notification_disabled = False
+
+    @property
+    def notification_service(self):
+        """变更通知服务（None 表示显式禁用）。"""
+        if getattr(self, '_notification_disabled', False):
+            return None
+        if getattr(self, '_notification_service', None) is None:
+            module = get_hook('change.notification_service')
+            self._notification_service = module.ChangeNotificationService(self.data_source)
+        return self._notification_service
+
+    @notification_service.setter
+    def notification_service(self, value):
+        self._notification_service = value
+        self._notification_disabled = value is None
 
     def set_audit_user(self, user_id: Any = None, user_name: str = "",
                        ip_address: str = "", user_agent: str = "") -> None:
@@ -153,7 +167,10 @@ class ManageService:
     ) -> None:
         """发布变更事件（不阻塞主事务，失败时仅记录日志）"""
         try:
-            request = ChangeEventRequest(
+            service = self.notification_service
+            if service is None:
+                return
+            request = get_hook('change.notification_service').ChangeEventRequest(
                 object_type=object_type,
                 object_id=object_id,
                 event_type=event_type,
@@ -161,7 +178,7 @@ class ManageService:
                 new_data=new_data,
                 audit_log_id=audit_log_id
             )
-            result = self.notification_service.publish_event(request)
+            result = service.publish_event(request)
             if result.success:
                 logger.debug(
                     "Change event published: object_type=%s, object_id=%s, event_type=%s",
@@ -649,7 +666,6 @@ class ManageService:
         # 与单条创建路径保持一致（此前批量路径静默丢默认值）。
         if getattr(meta_obj, 'defaults', None):
             from meta.core.defaults_resolver import apply_defaults
-            from meta.services import default_resolvers  # noqa: F401 - 触发来源注册
 
             data_list = [apply_defaults(meta_obj, row, mode='create',
                                         data_source=self.data_source)

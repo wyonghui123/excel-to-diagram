@@ -49,10 +49,10 @@ def _service() -> CustomerConsignmentService:
 
 
 def _invoice_service():
+    from meta.core.contracts import finance
     from meta.core.datasource import get_data_source
     from meta.core.db_path import get_meta_db_path
-    from meta.services.customer_invoice_service import CustomerInvoiceService
-    return CustomerInvoiceService(
+    return finance.customer_invoice_service(
         get_data_source('sqlite', database=get_meta_db_path()))
 
 
@@ -119,7 +119,7 @@ def reverse_handler(params: Dict[str, Any],
 def generate_invoice_handler(params: Dict[str, Any],
                              context: Any = None) -> Dict[str, Any]:
     """`customer_invoice.create_from_consumption`：消耗行生成销售发票草稿。"""
-    from meta.services.customer_invoice_service import CustomerInvoiceError
+    from meta.core.contracts import finance
 
     params = dict(params or {})
     params.pop('context', None)
@@ -133,7 +133,7 @@ def generate_invoice_handler(params: Dict[str, Any],
     payload.pop('source_doc_id', None)
     try:
         data = _invoice_service().create_from_consumption(payload)
-    except CustomerInvoiceError as exc:
+    except finance.customer_invoice_error_types() as exc:
         return _fail(str(exc), getattr(exc, 'rule', '') or
                      'INVOICE_SOURCE_INVALID')
     logger.info('[customer_consignment_action] generate_invoice '

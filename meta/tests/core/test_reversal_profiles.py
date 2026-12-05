@@ -94,11 +94,17 @@ class TestSchemaParity:
             unknown)
 
     def test_reversal_schemas_have_profiles(self):
-        """声明了 doc_effect.reversal 的对象必须能解析到档位（否则档位策略失效）。"""
+        """声明了 doc_effect.reversal 的对象必须能解析到档位（否则档位策略失效）。
+
+        仅编排器声明驱动（无库存边、不经档位分派）的对象登记在
+        `lint_metamodel.ORCHESTRATOR_ONLY_REVERSAL`，与 lint 闸 2-2 同口径豁免。
+        """
+        from meta.tools.lint_metamodel import ORCHESTRATOR_ONLY_REVERSAL
         with_reversal, profile_refs = _scan_schemas()
         missing = sorted(
             schema_id for schema_id in with_reversal
-            if (profile_refs.get(schema_id) or schema_id) not in REVERSAL_PROFILES)
+            if schema_id not in ORCHESTRATOR_ONLY_REVERSAL
+            and (profile_refs.get(schema_id) or schema_id) not in REVERSAL_PROFILES)
         assert not missing, '有 doc_effect.reversal 但无档位: {0}'.format(missing)
 
     def test_profiles_are_referenced(self):

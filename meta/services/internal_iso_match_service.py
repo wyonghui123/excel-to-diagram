@@ -37,10 +37,8 @@ class InternalIsoMatchService:
     @property
     def match_service(self):
         if self._match_service is None:
-            from meta.services.vendor_invoice_match_service import (
-                VendorInvoiceMatchService,
-            )
-            self._match_service = VendorInvoiceMatchService(self.ds)
+            from meta.core.contracts import finance
+            self._match_service = finance.vendor_invoice_match_service(self.ds)
         return self._match_service
 
     # ------------------------------------------------------------------ 重算

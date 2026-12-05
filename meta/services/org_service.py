@@ -22,6 +22,12 @@ from typing import Callable, List, Dict, Any, Optional
 import logging
 
 from meta.core.hierarchy_loader import get_table_map
+from meta.core.org_scope import (
+    ancestor_org_ids,
+    descendant_org_ids,
+    effective_org_ids,
+    subtree_user_ids,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -169,29 +175,11 @@ class OrgService:
         所有"用户 → 权限集/权限"的口径（功能权限、菜单、数据权限）都应改用本方法返回的
         org ID 集合做 `gr.org_id IN (...)` 过滤，替代原来"仅查直属 org_members.org_id"。
         """
-        _tc, _tp = self._tenant_scope('org_members')
-        cursor = self.ds.execute(
-            f"SELECT DISTINCT org_id FROM org_members WHERE user_id = ?{(' AND ' + _tc) if _tc else ''}",
-            [user_id, *_tp]
-        )
-        direct_ids = [row[0] for row in cursor.fetchall()]
-        effective = set(direct_ids)
-        for org_id in direct_ids:
-            effective.update(self.get_all_ancestor_orgs(org_id))
-        return sorted(effective)
+        return effective_org_ids(self.ds, user_id)
 
     def get_org_subtree_user_ids(self, org_id: int) -> List[int]:
         """获取组织自身 + 全部子孙组织的成员用户 ID（权限变更后用于失效令牌 bump）"""
-        org_ids = [org_id] + self.get_all_descendant_orgs(org_id)
-        if not org_ids:
-            return []
-        placeholders = ','.join('?' * len(org_ids))
-        _tc, _tp = self._tenant_scope('org_members')
-        cursor = self.ds.execute(
-            f"SELECT DISTINCT user_id FROM org_members WHERE org_id IN ({placeholders}){(' AND ' + _tc) if _tc else ''}",
-            [*org_ids, *_tp]
-        )
-        return [row[0] for row in cursor.fetchall()]
+        return subtree_user_ids(self.ds, org_id)
 
     def add_member(self, org_id: int, user_id: int, is_manager: bool = False) -> bool:
         """添加成员到组织
@@ -271,36 +259,14 @@ class OrgService:
 
     def get_all_descendant_orgs(self, org_id: int) -> List[int]:
         """获取所有子孙组织ID（递归）"""
-        descendants = []
-        children = self.get_child_orgs(org_id)
-        for child in children:
-            descendants.append(child['id'])
-            descendants.extend(self.get_all_descendant_orgs(child['id']))
-        return descendants
+        return descendant_org_ids(self.ds, org_id)
 
     def get_all_ancestor_orgs(self, org_id: int) -> List[int]:
         """获取所有祖先组织ID（递归）
 
         P10 修复: 添加循环检测，防止数据库被破坏（自引用/环路）时栈溢出
         """
-        ancestors = []
-        visited = set()
-        # P9 修复: get_group 已 Sunset，使用 _get_object 代替
-        current_id = org_id
-        while current_id is not None:
-            if current_id in visited:
-                # 检测到循环，停止防止栈溢出
-                break
-            visited.add(current_id)
-            group = self._get_object(current_id)
-            if not group:
-                break
-            parent_id = group.get('parent_id')
-            if parent_id is None:
-                break
-            ancestors.append(parent_id)
-            current_id = parent_id
-        return ancestors
+        return ancestor_org_ids(self.ds, org_id)
 
     def get_org_tree(self) -> List[Dict[str, Any]]:
         """获取组织树形结构

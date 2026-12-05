@@ -19,8 +19,8 @@ class MenuPermissionService:
 
     def _get_user_effective_org_ids(self, user_id: int) -> List[int]:
         """用户的有效组织 ID 集合 = 任职 org ∪ 祖先链（支撑父组织挂权限集 → 子成员继承）"""
-        from meta.services.org_service import OrgService
-        return OrgService(self.ds).get_user_effective_org_ids(user_id)
+        from meta.core.org_scope import effective_org_ids
+        return effective_org_ids(self.ds, user_id)
 
     def _rows_to_dicts(self, cursor) -> List[Dict[str, Any]]:
         rows = cursor.fetchall()

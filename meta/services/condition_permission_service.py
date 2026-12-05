@@ -1414,8 +1414,8 @@ class ConditionPermissionService:
         JOIN 恒抛异常 → 条件规则在执行层从未生效（假开关的根因之一）。
         legacy 表仅作回退兜底；两表都失败时返回 []（降级为无规则，不阻断）。
         """
-        from meta.services.org_service import OrgService
-        org_ids = OrgService(self.ds).get_user_effective_org_ids(user_id)
+        from meta.core.org_scope import effective_org_ids
+        org_ids = effective_org_ids(self.ds, user_id)
         if not org_ids:
             return []
         placeholders = ','.join('?' * len(org_ids))

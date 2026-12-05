@@ -18,6 +18,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import is_blank, now_str
+from meta.core.hook_registry import get_hook
 from meta.core.repository_support import require_row
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.hu_event_service import HuEventService
@@ -707,9 +708,7 @@ class HandlingUnitService:
         total = sum(need.values())
         if total <= 1e-9:
             return
-        from meta.services.inventory_reservation_service import (
-            InventoryReservationService)
-        service = InventoryReservationService(self.ds)
+        service = get_hook('inventory.reservation')(self.ds)
         remaining = total
         for row in rows:
             if remaining <= 1e-9:

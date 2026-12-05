@@ -2194,19 +2194,11 @@
       ]
     }
   },
-  "layer_violations": {
-    "L0->L1": 8,
-    "L0->L2": 1,
-    "L0->L4": 1,
-    "L2->L4": 2,
-    "L2->L5": 2
-  },
+  "layer_violations": {},
   "write_boundary_violations": {},
   "dynamic_table_violations": {},
   "org_predicate_violations": {},
-  "domain_violations": {
-    "D03->D08": 13
-  },
+  "domain_violations": {},
   "baseline_meta": {
     "core_services_import_lines": {
       "owner": "架构平台组",
