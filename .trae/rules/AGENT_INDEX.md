@@ -40,7 +40,7 @@
 | **学习编码规范** | `.trae/rules/core/coding-standards.md` |
 | **UI 样式规范** | `.trae/rules/core/ui-standards.md` |
 | **了解项目设计原则** | `.trae/rules/core/agent-roles.md` |
-| **改后端服务先查平台分层（L0–L5）** | `AGENTS.md` §8 + `meta/tests/layering_baseline.json` 的 `layers` 段 |
+| **改后端服务先查平台分层（L0–L5）+ 域轴** | `AGENTS.md` §8 + `meta/tests/layering_baseline.json` 的 `layers` 段（管依赖方向）+ `domains` 段（管业务归属） |
 
 ---
 

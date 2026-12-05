@@ -50,7 +50,8 @@
 
 ### 8. 平台分层（L0–L5，改 `meta/services/` 前必查）
 
-- **层归属唯一真源**：`meta/tests/layering_baseline.json` 的 `layers` 段（`order` / `definitions` / `cross_layer_exceptions`）。新增 `meta/services/*.py` 先对照 `module_patterns`；未命中不参与方向断言，命中即受依赖方向约束。
+- **层归属唯一真源**：`meta/tests/layering_baseline.json` 的 `layers` 段（`order` / `definitions` / `cross_layer_exceptions`），管**依赖方向**。新增 `meta/services/*.py` 先对照 `module_patterns`；未命中不参与方向断言，命中即受依赖方向约束。
+- **域归属唯一真源**：同文件 `domains` 段（`definitions` D01–D10 / X1–X3 / P01–P06 + `order` + `ports`），管**业务归属**，`unclassified_policy: fail` 要求每个服务模块恰好命中一个域或平台桶。两套坐标并行、互不替代；只查 `layers` 会漏掉域归属约束。守卫：`test_layering_contract.py::test_every_service_module_has_domain` / `test_domain_dependency_ratchet`。
 - **依赖方向**：L1 仅依赖 L0；L2 依赖 L0–L1；L3 依赖 L0–L3 + L5（写 L4 只允许经 `inventory_posting_service`）；L4 依赖 L0–L2 + L4 + L5；L5 横切只依赖 L0–L2，**不得依赖 L3/L4**。下层不得反向 import 上层。
 - **守卫**：`meta/tests/test_layering_contract.py`（层方向 / 裸组织域谓词 / core→services 棘轮）、`meta/tests/architecture/test_layer_write_boundaries.py`（跨域写表 / 余额只读）、`meta/tests/architecture/test_task_derivation_guard.py`（禁止新增任务类表）。
 - **完整口径**：`docs/specs/spec-platform-layering-execution-kernel-2026-12-01.md`（FR-001~FR-014）；域划分背景见 `docs/architecture/16-platform-layering-and-domain-partition.md`。
