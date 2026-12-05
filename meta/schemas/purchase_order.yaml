@@ -1910,7 +1910,7 @@ ui_view_config:
     # [CAP-27] 单据留言与活动：人工协作（note/activity），与审计/任务事件合并展示、不双写
     #   本对象无其它 facets（基本信息由 form.sections 渲染），故此处新建 facets 列表。
     facets:
-      - title: 留言与活动
+      - title: 留言与待办
         id: activity_section
         type: activity_timeline
         props:
