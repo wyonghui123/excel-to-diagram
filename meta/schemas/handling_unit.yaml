@@ -567,7 +567,8 @@ transitions:
     from: [sealed]
     to: shipped
   - action: unship
-    from: [shipped]
+    # 冲销发运：已签收（shipped）与在途未签收（in_transit）均可回 sealed。
+    from: [shipped, in_transit]
     to: sealed
   - action: receive
     from: [in_transit]

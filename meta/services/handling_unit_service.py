@@ -2071,15 +2071,18 @@ class HandlingUnitService:
             node = self._get_hu(hu_item)
             if node.get('status') != STATUS_IN_TRANSIT:
                 continue
-            # 状态机未声明 in_transit → sealed（receive 去 shipped），故走 CAS。
-            cursor = self.ds.execute(
-                'UPDATE %s SET status = ?, location_id = ?, shipped_at = NULL, '
-                'updated_at = ? WHERE id = ? AND status = ?' % _hu_table(),
-                [STATUS_SEALED, location, now, hu_item, STATUS_IN_TRANSIT])
-            if getattr(cursor, 'rowcount', -1) == 0:
+            extra_sets: Dict[str, Any] = {
+                'shipped_at': None, 'location_id': location, 'updated_at': now}
+            try:
+                # 冲销在途发运：in_transit → sealed 走 CAS（unship 已声明 in_transit 源态）。
+                TransitionService(self.ds, 'handling_unit', _hu_table(),
+                                  updated_at_column=None).apply(
+                    'unship', hu_item, from_state=STATUS_IN_TRANSIT,
+                    to_state=STATUS_SEALED, extra_sets=extra_sets)
+            except TransitionConflict as error:
                 raise HandlingUnitError(
                     '容器状态已变化，无法冲销在途发运', field_name='status',
-                    rule='HU_SHIP_STATUS_INVALID')
+                    rule='HU_SHIP_STATUS_INVALID') from error
         from meta.services.serial_number_service import SerialNumberService
         SerialNumberService(self.ds).restore_to_stores(
             self._leaf_serial_ids(hu['id']), location,

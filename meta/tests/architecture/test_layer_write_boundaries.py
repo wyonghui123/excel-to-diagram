@@ -92,6 +92,24 @@ def _forbidden_table(name):
             or low.endswith(('_invoice', '_invoices')))
 
 
+def _static_table_name(node):
+    """解析静态表名：字符串字面量，或 MetadataResolver.table_name(entity, fallback)。
+
+    `table_name` 的第二个参数是字面量 fallback，结果只可能是元数据声明的
+    表名或该字面量，仍属静态可解析；其余函数调用返回 None，维持动态判定。
+    """
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if (isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == 'table_name'
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == 'MetadataResolver'
+            and len(node.args) >= 2):
+        return _static_table_name(node.args[1])
+    return None
+
+
 def _module_constants(tree):
     consts = {}
     for node in tree.body:
@@ -102,12 +120,12 @@ def _module_constants(tree):
         else:
             continue
         value = getattr(node, 'value', None)
-        if not (isinstance(value, ast.Constant)
-                and isinstance(value.value, str)):
+        name = _static_table_name(value)
+        if name is None:
             continue
         for target in targets:
             if isinstance(target, ast.Name):
-                consts[target.id] = value.value
+                consts[target.id] = name
     return consts
 
 
@@ -124,12 +142,12 @@ def _class_constants(tree):
             else:
                 continue
             value = getattr(sub, 'value', None)
-            if not (isinstance(value, ast.Constant)
-                    and isinstance(value.value, str)):
+            name = _static_table_name(value)
+            if name is None:
                 continue
             for target in targets:
                 if isinstance(target, ast.Name):
-                    consts[target.id] = value.value
+                    consts[target.id] = name
     return consts
 
 
@@ -315,9 +333,11 @@ def test_write_boundary_negative_cases():
 
 
 def test_dynamic_table_name_negative_cases():
-    """负向用例：变量表名违规；字面量/常量/字典 update 不误报。"""
+    """负向用例：变量表名违规；字面量/常量/元数据表名不误报。"""
     tree = ast.parse(
         "TABLE = 'tasks'\n"
+        "RESOLVED = MetadataResolver.table_name('tasks', 'tasks')\n"
+        "DYNAMIC_FB = MetadataResolver.table_name('tasks', TABLE)\n"
         "class S:\n"
         "    CHANGE_EVENTS_TABLE = 'change_events'\n"
         "    def run(self, table):\n"
@@ -325,13 +345,17 @@ def test_dynamic_table_name_negative_cases():
         "        self.ds.update(TABLE, 1, {})\n"
         "        self.ds.update(self.CHANGE_EVENTS_TABLE, 1, {})\n"
         "        self.ds.update('tasks', 1, {})\n"
+        "        self.ds.update(RESOLVED, 1, {})\n"
+        "        self.ds.update(DYNAMIC_FB, 1, {})\n"
         "        payload.update({'a': 1})\n")
     module_consts = _module_constants(tree)
     class_consts = _class_constants(tree)
+    assert module_consts['RESOLVED'] == 'tasks'
+    assert 'DYNAMIC_FB' not in module_consts
     hits = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             arg = _dynamic_table_arg(node, module_consts, class_consts)
             if arg is not None:
                 hits.append(ast.unparse(arg))
-    assert hits == ['table'], hits
+    assert hits == ['table', 'DYNAMIC_FB'], hits

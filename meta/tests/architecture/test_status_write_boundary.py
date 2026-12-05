@@ -43,6 +43,9 @@ _LEGACY_WRITES = {
     'configuration_price_service.py': 2,
     'customer_invoice/lifecycle_mixin.py': 1,
     'customer_invoice/persistence_mixin.py': 1,
+    # hu_exceptions 为运维重试队列，无 schema/状态机，无法走 apply_state
+    # （同类先例：audit_retry_worker.py 的重试队列）。
+    'hu_exception_service.py': 2,
     'import_staging_service.py': 2,
     'internal_iso_pairing_service.py': 1,
     'inventory_reservation_service.py': 7,
@@ -54,6 +57,9 @@ _LEGACY_WRITES = {
     'receipt/cancel_reverse_mixin.py': 3,
     'receipt/inventory_posting_mixin.py': 2,
     'receipt/posting_mixin.py': 1,
+    # shipment_lines 为交货行运维状态，无 transitions 声明，无法走 apply_state
+    # （同类先例：shipment_service.py 的 10 处交货行状态回写）。
+    'reversal_primitives.py': 1,
     'rule_config_publish_service.py': 4,
     'sales_order_fulfillment_service.py': 2,
     'sales_order_header_discount_service.py': 3,
