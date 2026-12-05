@@ -81,6 +81,15 @@ def test_p0_03_lead_state_machine():
     assert len(schema['transitions']) == 7
 
 
+def test_s10_03_converted_lead_is_readonly():
+    """§10 ③：转化后线索只读（事实字段不可再编辑）。"""
+    policies = {p['id']: p for p in _load('crm_lead').get('field_policies') or []}
+    policy = policies['crm_lead_converted_readonly']
+    assert policy['when'] == {'state': ['converted']}
+    assert policy['effect'] == 'readonly'
+    assert 'name' in policy['fields']
+
+
 def test_p0_04_opportunity_status_and_stage():
     schema = _load('crm_opportunity')
     assert [s['code'] for s in schema['states']] == [
