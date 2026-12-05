@@ -752,6 +752,30 @@ fields:
 
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：与下方 rules 同口径。
 # 合格 / 不合格共用一个权限码 quality_inspection:complete，故用 permission 对齐。
+# [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：pending 锁建单快照（plan_* 允许补录）；
+# in_progress 追加计划快照与开始时间；判定终态锁判定结果；cancelled 锁快照与结束时间。
+field_policies:
+  - id: inspection_pending_readonly
+    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sample_uom, serial_disposition_mode, inspection_date]
+    when: {state: [pending]}
+    effect: readonly
+  - id: inspection_in_progress_readonly
+    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sample_uom, serial_disposition_mode, inspection_date, started_at, plan_id, plan_version, plan_priority, plan_specificity_rank, matched_reason, policy_value]
+    when: {state: [in_progress]}
+    effect: readonly
+  - id: inspection_accepted_readonly
+    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sample_uom, serial_disposition_mode, inspection_date, started_at, plan_id, plan_version, plan_priority, plan_specificity_rank, matched_reason, policy_value, result, disposition, disposition_note, ended_at, accepted_qty, rejected_qty, note]
+    when: {state: [accepted]}
+    effect: readonly
+  - id: inspection_rejected_readonly
+    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sample_uom, serial_disposition_mode, inspection_date, started_at, plan_id, plan_version, plan_priority, plan_specificity_rank, matched_reason, policy_value, result, disposition, disposition_note, ended_at, accepted_qty, rejected_qty, note]
+    when: {state: [rejected]}
+    effect: readonly
+  - id: inspection_cancelled_readonly
+    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sample_uom, serial_disposition_mode, inspection_date, started_at, plan_id, plan_version, plan_priority, plan_specificity_rank, matched_reason, policy_value, ended_at, note]
+    when: {state: [cancelled]}
+    effect: readonly
+
 transitions:
   - action: start
     from: [pending]

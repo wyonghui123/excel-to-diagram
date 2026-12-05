@@ -352,6 +352,26 @@ numbering:
   fallback_sequence_code: CSL
 
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：与下方 rules 同口径。
+# [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：draft 仅锁结算单号（合计实时汇总）；
+# issued 锁期间/范围与冻结合计（供应商确认时间不锁）；closed/reversed 终态整体只读。
+field_policies:
+  - id: consignment_settlement_draft_readonly
+    fields: [settlement_no]
+    when: {state: [draft]}
+    effect: readonly
+  - id: consignment_settlement_issued_readonly
+    fields: [settlement_no, org_id, supplier_party_id, currency_id, period_start, period_end, frequency, total_qty, total_amount, issued_at]
+    when: {state: [issued]}
+    effect: readonly
+  - id: consignment_settlement_closed_readonly
+    fields: [settlement_no, org_id, supplier_party_id, currency_id, period_start, period_end, frequency, total_qty, total_amount, issued_at, supplier_confirmed_at]
+    when: {state: [closed]}
+    effect: readonly
+  - id: consignment_settlement_reversed_readonly
+    fields: [settlement_no, org_id, supplier_party_id, currency_id, period_start, period_end, frequency, total_qty, total_amount, issued_at, supplier_confirmed_at]
+    when: {state: [reversed]}
+    effect: readonly
+
 transitions:
   - action: issue
     from: [draft]

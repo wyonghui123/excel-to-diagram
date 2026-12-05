@@ -333,6 +333,27 @@ fields:
       widget: textarea
 
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+# [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：draft 仅锁计划单号；approved 锁适用范围
+# （approved_scope_key 由 hold 置空不锁）；on_hold 锁范围但不锁批准痕迹（re-approve 重写）；
+# obsolete 终态整体只读；version 由服务维护不锁。
+field_policies:
+  - id: inspection_plan_draft_readonly
+    fields: [plan_no]
+    when: {state: [draft]}
+    effect: readonly
+  - id: inspection_plan_approved_readonly
+    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, supplier_id, supplier_site_id, priority, approved_at, approved_by]
+    when: {state: [approved]}
+    effect: readonly
+  - id: inspection_plan_on_hold_readonly
+    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, supplier_id, supplier_site_id, priority]
+    when: {state: [on_hold]}
+    effect: readonly
+  - id: inspection_plan_obsolete_readonly
+    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, supplier_id, supplier_site_id, priority, approved_scope_key, approved_at, approved_by, note]
+    when: {state: [obsolete]}
+    effect: readonly
+
 transitions:
   - action: approve
     from: [draft]

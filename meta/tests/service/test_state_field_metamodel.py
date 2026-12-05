@@ -242,11 +242,12 @@ def test_lint_field_policies_scopes_aspect_fields_per_object(tmp_path, monkeypat
     assert "without_aspect.yaml" in labels
 
 
-#: [P3-lite 2026-12-05] 覆盖率棘轮基线：P3 补 D03/D06 后已覆盖 20/36，只增不减。
+#: [P3-lite 2026-12-05] 覆盖率棘轮基线：P3 补 D03/D06 后已覆盖 20/36，D03 收尾再补 3 张 → 23/36，只增不减。
 _COVERED_BASELINE = frozenset({
-    "change_request", "consignment_consumption", "contract",
-    "customer_consignment_consumption", "customer_invoice", "engineering_change",
-    "fulfillment_order", "inventory_adjustment", "inventory_count",
+    "change_request", "consignment_consumption", "consignment_settlement",
+    "contract", "customer_consignment_consumption", "customer_invoice",
+    "engineering_change", "fulfillment_order", "inspection", "inspection_plan",
+    "inventory_adjustment", "inventory_count",
     "inventory_issue", "inventory_lock", "purchase_order", "rebate_contract",
     "rebate_settlement", "receipt", "sales_quotation", "shipment",
     "supplier_lifecycle_process", "transfer_order", "transfer_shipment",
