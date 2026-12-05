@@ -95,6 +95,15 @@ repos:
         files: ^(meta/schemas/.*\.ya?ml|meta/core/declaration_(schema|consumers)\.py)$
         stages: [pre-commit]
 
+      # 8b. UI 视图配置校验（F4）：结构 / widget 词表 / 字段引用
+      - id: ui-view-config
+        name: UI view config (validate)
+        entry: python -m meta.tools.validate_ui_view_config
+        language: system
+        pass_filenames: false
+        files: ^(meta/schemas/.*\.ya?ml|meta/tools/ui_view_config\.schema\.json)$
+        stages: [pre-commit]
+
       # 9. docs/specs 索引重生（438 篇；只在 specs 变更时跑，约 0.3s）
       #    命中后会自动改写 docs/specs/INDEX.md，需 git add 后重新提交
       - id: specs-index
