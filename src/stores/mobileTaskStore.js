@@ -16,6 +16,8 @@ import { claimTask } from '@/services/taskService'
 import { resolveRfIdentity } from '@/utils/rfIdentity'
 import { track } from '@/services/rfTelemetry'
 import { getOfflineQueue, isTransportFailure } from '@/services/offlineQueue'
+import { uploadAttachment } from '@/services/attachmentService'
+import { getEvidenceStore } from '@/services/offlineEvidence'
 
 const PAGE_SIZE = 20
 
@@ -43,6 +45,40 @@ function tokenStorageKey(id) {
 
 function normalizeTaskId(value) {
   return value === undefined || value === null ? '' : String(value)
+}
+
+/** 证据引用白名单：入队 payload 只允许 id 引用，绝不携带 File/Blob。 */
+function evidenceRef(item) {
+  return {
+    attachment_id: item.attachment_id,
+    kind: item.kind,
+    captured_at: item.captured_at
+  }
+}
+
+/** 在线先上传：把带 File 的证据换成 attachment_id；传输失败时返回未完成项。 */
+async function uploadEvidenceFiles(evidence, targetId) {
+  const next = []
+  for (let i = 0; i < evidence.length; i += 1) {
+    const item = evidence[i]
+    if (!item || item.attachment_id || !item.file) {
+      next.push(item)
+      continue
+    }
+    const res = await uploadAttachment({
+      file: item.file,
+      targetType: 'task',
+      targetId,
+      category: 'other',
+      linkRole: 'supporting'
+    })
+    const attachmentId = res?.success === true ? res.data?.attachment?.id : null
+    if (!attachmentId) {
+      return { evidence: next.concat(evidence.slice(i)), failure: res }
+    }
+    next.push(evidenceRef({ ...item, attachment_id: attachmentId }))
+  }
+  return { evidence: next, failure: null }
 }
 
 function readStoredToken(key) {
@@ -267,13 +303,81 @@ export const useMobileTaskStore = defineStore('mobileTask', () => {
     return openTask(taskId.value, { silent: true })
   }
 
+  /** 传输失败/断网时入队：已上传证据留 id，未上传的 File 落到本地 evidence store。 */
+  async function enqueueOfflineConfirm({ payload, evidence, profile, failureRes }) {
+    const store = getEvidenceStore()
+    const refs = []
+    for (const item of evidence) {
+      if (item?.attachment_id) {
+        refs.push(evidenceRef(item))
+        continue
+      }
+      if (!item?.file) continue
+      let localId = null
+      try {
+        localId = await store.put({
+          taskId: taskId.value,
+          kind: item.kind,
+          file: item.file,
+          capturedAt: item.captured_at
+        })
+      } catch {
+        localId = null
+      }
+      if (!localId) {
+        return {
+          ok: false,
+          error: { code: 'EVIDENCE_STORE_FAILED', message: '本地证据保存失败，请联网后重试' }
+        }
+      }
+      refs.push({ local_id: localId, kind: item.kind, captured_at: item.captured_at })
+    }
+    const ttlMinutes = Number(profile.offline_ttl_minutes)
+    const queuedPayload = {
+      ...payload,
+      client_created_at: payload.client_created_at || new Date().toISOString()
+    }
+    if (Array.isArray(payload.evidence)) queuedPayload.evidence = refs
+    const opId = await getOfflineQueue().enqueue({
+      taskId: taskId.value,
+      kind: 'confirm',
+      ttlMs: ttlMinutes * 60 * 1000,
+      payload: queuedPayload
+    })
+    if (!opId) {
+      await Promise.all(refs
+        .filter(item => item.local_id)
+        .map(item => store.remove(item.local_id).catch(() => false)))
+      return { ok: false, error: normalizeError(failureRes, '离线队列已满，确认失败') }
+    }
+    track('rf_confirm_submit', { task_id: taskId.value, ok: true, offline: true })
+    return { ok: true, queued: true, opId }
+  }
+
   async function submitConfirm(payload) {
     submitting.value = true
     try {
       const profile = execution.value || {}
       const offline = profile.offline_allowed === true
         && Number(profile.offline_ttl_minutes) > 0
-      const res = await confirmTask(taskId.value, payload)
+      let evidence = Array.isArray(payload.evidence) ? payload.evidence.slice() : null
+
+      // 在线先上传：只有传输失败才退化为离线引用，避免服务端 4xx 被当可重试。
+      if (evidence && evidence.some(item => item && !item.attachment_id && item.file)) {
+        const uploaded = await uploadEvidenceFiles(evidence, taskId.value)
+        evidence = uploaded.evidence
+        if (uploaded.failure) {
+          const disconnected = typeof navigator !== 'undefined' && navigator.onLine === false
+          if (offline && (disconnected || isTransportFailure(uploaded.failure))) {
+            return await enqueueOfflineConfirm({ payload, evidence, profile, failureRes: uploaded.failure })
+          }
+          track('rf_confirm_submit', { task_id: taskId.value, ok: false, offline: false })
+          return { ok: false, error: normalizeError(uploaded.failure, '证据上传失败') }
+        }
+      }
+
+      const body = evidence ? { ...payload, evidence } : payload
+      const res = await confirmTask(taskId.value, body)
       if (res && res.success === true) {
         clearClientToken(taskId.value)
         track('rf_confirm_submit', { task_id: taskId.value, ok: true, offline: false })
@@ -281,20 +385,9 @@ export const useMobileTaskStore = defineStore('mobileTask', () => {
       }
       const disconnected = typeof navigator !== 'undefined' && navigator.onLine === false
       if (offline && (disconnected || isTransportFailure(res))) {
-        const ttlMinutes = Number(profile.offline_ttl_minutes)
-        const opId = await getOfflineQueue().enqueue({
-          taskId: taskId.value,
-          kind: 'confirm',
-          ttlMs: ttlMinutes * 60 * 1000,
-          payload: {
-            ...payload,
-            client_created_at: payload.client_created_at || new Date().toISOString()
-          }
+        return await enqueueOfflineConfirm({
+          payload: body, evidence: evidence || [], profile, failureRes: res
         })
-        if (opId) {
-          track('rf_confirm_submit', { task_id: taskId.value, ok: true, offline: true })
-          return { ok: true, queued: true, opId }
-        }
       }
       track('rf_confirm_submit', { task_id: taskId.value, ok: false, offline: false })
       return { ok: false, error: normalizeError(res, '确认失败') }

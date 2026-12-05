@@ -32,7 +32,8 @@ from meta.tests.shared.work_execution_d_fixtures import (
 from meta.tests.shared.work_execution_fixtures import (
     ACCEPTANCE_TASK_ID, COUNT_LINE_ID, COUNT_TASK_ID, INSTALLATION_ID, TASK_ID,
     add_count_line, add_equipment, add_equipment_installation, add_item_barcode,
-    add_non_move_task, build_non_move_db, build_work_execution_db,
+    add_non_move_task, add_task_evidence, add_task_evidence_item,
+    build_non_move_db, build_work_execution_db,
     count_line_state, enable_serial_tracking, installation_state,
     set_profile_mobile, set_task_assignee, serial_txn_count)
 
@@ -425,9 +426,11 @@ def _confirm_event(conn, task_id=ACCEPTANCE_TASK_ID):
 def test_acceptance_1_zero_lines_conclusion_pass(api):
     """零行契约：验收无物料行也可确认，结论 PASS 落库且不产生库存事务。"""
     conn = _acceptance_conn()
+    photo = add_task_evidence_item(conn, ACCEPTANCE_TASK_ID)
     client = api(conn)
     resp = _pending_confirm(client, task_id=ACCEPTANCE_TASK_ID, payload={
-        'client_token': 'accept-1', 'conclusion': 'PASS'})
+        'client_token': 'accept-1', 'conclusion': 'PASS',
+        'evidence': [photo]})
     body = resp.get_json()
     assert resp.status_code == 200, body
     assert body['data']['task_status'] == 'done'
@@ -437,15 +440,22 @@ def test_acceptance_1_zero_lines_conclusion_pass(api):
         'commission_result': 'PASS', 'commission_note': None}
     snapshot = _confirm_event(conn)
     assert snapshot['result_profile'] == 'acceptance_result'
-    assert snapshot['result'] == {'conclusion': 'PASS'}
+    assert snapshot['result']['conclusion'] == 'PASS'
+    evidence_row = snapshot['result']['evidence'][0]
+    assert evidence_row['attachment_id'] == photo['attachment_id']
+    assert evidence_row['kind'] == 'photo'
+    assert evidence_row['sha256'] == 'sha-photo-%s' % photo['attachment_id']
+    assert evidence_row['captured_at']
 
 
 def test_acceptance_2_conditional_requires_note(api):
     """CONDITIONAL 必须带备注；缺备注 → 422，且不写结果、不落审计。"""
     conn = _acceptance_conn()
+    photo = add_task_evidence_item(conn, ACCEPTANCE_TASK_ID)
     client = api(conn)
     resp = _pending_confirm(client, task_id=ACCEPTANCE_TASK_ID, payload={
-        'client_token': 'accept-2', 'conclusion': 'CONDITIONAL'})
+        'client_token': 'accept-2', 'conclusion': 'CONDITIONAL',
+        'evidence': [photo]})
     body = resp.get_json()
     assert resp.status_code == 422, body
     assert body['code'] == 'TASK_NOTE_REQUIRED'
@@ -458,10 +468,11 @@ def test_acceptance_2_conditional_requires_note(api):
 def test_acceptance_3_conditional_with_note(api):
     """CONDITIONAL + 备注 → 结论与备注同时落库并写入结果审计。"""
     conn = _acceptance_conn()
+    photo = add_task_evidence_item(conn, ACCEPTANCE_TASK_ID)
     client = api(conn)
     resp = _pending_confirm(client, task_id=ACCEPTANCE_TASK_ID, payload={
         'client_token': 'accept-3', 'conclusion': 'CONDITIONAL',
-        'note': '需复验后再确认'})
+        'note': '需复验后再确认', 'evidence': [photo]})
     body = resp.get_json()
     assert resp.status_code == 200, body
     assert body['data']['task_status'] == 'done'
@@ -469,16 +480,20 @@ def test_acceptance_3_conditional_with_note(api):
         'commission_result': 'CONDITIONAL',
         'commission_note': '需复验后再确认'}
     snapshot = _confirm_event(conn)
-    assert snapshot['result'] == {
-        'conclusion': 'CONDITIONAL', 'note': '需复验后再确认'}
+    assert snapshot['result']['conclusion'] == 'CONDITIONAL'
+    assert snapshot['result']['note'] == '需复验后再确认'
+    assert snapshot['result']['evidence'][0]['attachment_id'] == \
+        photo['attachment_id']
 
 
 def test_acceptance_4_invalid_conclusion_rejected(api):
     """结论不在 DB 枚举镜像内 → 422，且不写结果。"""
     conn = _acceptance_conn()
+    photo = add_task_evidence_item(conn, ACCEPTANCE_TASK_ID)
     client = api(conn)
     resp = _pending_confirm(client, task_id=ACCEPTANCE_TASK_ID, payload={
-        'client_token': 'accept-4', 'conclusion': 'pass'})
+        'client_token': 'accept-4', 'conclusion': 'pass',
+        'evidence': [photo]})
     body = resp.get_json()
     assert resp.status_code == 422, body
     assert body['code'] == 'TASK_CONCLUSION_INVALID'
@@ -489,9 +504,10 @@ def test_acceptance_4_invalid_conclusion_rejected(api):
 def test_acceptance_5_missing_conclusion_rejected(api):
     """缺少结论 → 422，且不写结果。"""
     conn = _acceptance_conn()
+    photo = add_task_evidence_item(conn, ACCEPTANCE_TASK_ID)
     client = api(conn)
     resp = _pending_confirm(client, task_id=ACCEPTANCE_TASK_ID, payload={
-        'client_token': 'accept-5'})
+        'client_token': 'accept-5', 'evidence': [photo]})
     body = resp.get_json()
     assert resp.status_code == 422, body
     assert body['code'] == 'TASK_CONCLUSION_REQUIRED'
@@ -501,10 +517,12 @@ def test_acceptance_5_missing_conclusion_rejected(api):
 def test_acceptance_6_scan_equipment_mismatch_on_confirm(api):
     """确认时提供设备扫码证据且不符 → 409，不写结果。"""
     conn = _acceptance_conn()
+    photo = add_task_evidence_item(conn, ACCEPTANCE_TASK_ID)
     client = api(conn)
     resp = _pending_confirm(client, task_id=ACCEPTANCE_TASK_ID, payload={
         'client_token': 'accept-6', 'conclusion': 'PASS',
-        'scan_evidence': {'equipment_code': 'EQ-9999'}})
+        'scan_evidence': {'equipment_code': 'EQ-9999'},
+        'evidence': [photo]})
     body = resp.get_json()
     assert resp.status_code == 409, body
     assert body['code'] == 'TASK_SCAN_EQUIPMENT_MISMATCH'
@@ -526,9 +544,11 @@ def _service_conn():
 def test_service_1_zero_lines_with_note(api):
     """零行契约：服务无物料行也可确认，备注进审计、任务完成、不产库存事务。"""
     conn = _service_conn()
+    signature = add_task_evidence_item(conn, SERVICE_TASK_ID, 'signature')
     client = api(conn)
     resp = _pending_confirm(client, task_id=SERVICE_TASK_ID, payload={
-        'client_token': 'svc-1', 'note': '已更换滤芯'})
+        'client_token': 'svc-1', 'note': '已更换滤芯',
+        'evidence': [signature]})
     body = resp.get_json()
     assert resp.status_code == 200, body
     assert body['data']['task_status'] == 'done'
@@ -536,29 +556,35 @@ def test_service_1_zero_lines_with_note(api):
     assert _txn_count(conn) == 0
     snapshot = _confirm_event(conn, SERVICE_TASK_ID)
     assert snapshot['result_profile'] == 'service_result'
-    assert snapshot['result'] == {'note': '已更换滤芯'}
+    assert snapshot['result']['note'] == '已更换滤芯'
+    assert snapshot['result']['evidence'][0]['kind'] == 'signature'
 
 
 def test_service_2_zero_lines_without_note(api):
     """服务备注可选：零行且无备注仍可完成，审计结果为空对象。"""
     conn = _service_conn()
+    signature = add_task_evidence_item(conn, SERVICE_TASK_ID, 'signature')
     client = api(conn)
     resp = _pending_confirm(client, task_id=SERVICE_TASK_ID, payload={
-        'client_token': 'svc-2'})
+        'client_token': 'svc-2', 'evidence': [signature]})
     body = resp.get_json()
     assert resp.status_code == 200, body
     assert body['data']['task_status'] == 'done'
     assert _txn_count(conn) == 0
-    assert _confirm_event(conn, SERVICE_TASK_ID)['result'] == {}
+    result = _confirm_event(conn, SERVICE_TASK_ID)['result']
+    assert 'note' not in result
+    assert result['evidence'][0]['kind'] == 'signature'
 
 
 def test_service_3_non_spare_lines_do_not_post(api):
     """工时/里程等非备件行（无 item_id）不产生库存事务。"""
     conn = _service_conn()
+    signature = add_task_evidence_item(conn, SERVICE_TASK_ID, 'signature')
     client = api(conn)
     resp = _pending_confirm(client, task_id=SERVICE_TASK_ID, payload={
         'client_token': 'svc-3',
-        'lines': [{'seq': 1, 'qty': 8}]})
+        'lines': [{'seq': 1, 'qty': 8}],
+        'evidence': [signature]})
     body = resp.get_json()
     assert resp.status_code == 200, body
     assert body['data']['transaction_ids'] == []
@@ -605,11 +631,12 @@ def _offline_payload(token, created_at, **extra):
 def test_offline_1_owner_confirm_ok_and_audit_dual_time(api):
     """允许离线 + 本人 + claimed → 确认成功，审计保留客户端时间。"""
     conn = _offline_conn()
+    signature = add_task_evidence_item(conn, SERVICE_TASK_ID, 'signature')
     client = api(conn)
     created_at = _client_time(-60)
     resp = _pending_confirm(client, task_id=SERVICE_TASK_ID, payload={
         'client_token': 'svc-off-1', 'note': '离线服务',
-        'client_created_at': created_at})
+        'client_created_at': created_at, 'evidence': [signature]})
     body = resp.get_json()
     assert resp.status_code == 200, body
     assert body['data']['task_status'] == 'done'
@@ -684,8 +711,10 @@ def test_offline_6_future_clock_skew_rejects(api):
 def test_offline_7_same_token_replay_idempotent(api):
     """同 client_token 重放 2 次 → 仅 1 条结果（幂等优先于离线复核）。"""
     conn = _offline_conn()
+    signature = add_task_evidence_item(conn, SERVICE_TASK_ID, 'signature')
     client = api(conn)
-    payload = _offline_payload('svc-off-7', _client_time(-5), note='一次')
+    payload = _offline_payload('svc-off-7', _client_time(-5), note='一次',
+                               evidence=[signature])
     first = _pending_confirm(client, task_id=SERVICE_TASK_ID, payload=payload)
     assert first.status_code == 200, first.get_json()
     replay = _pending_confirm(client, task_id=SERVICE_TASK_ID, payload=payload)
@@ -710,3 +739,142 @@ def test_line_required_for_non_result_profile(api):
     assert resp.status_code == 422, body
     assert body['code'] == 'TASK_LINE_REQUIRED'
     assert _txn_count(conn) == 0
+
+
+# ----------------------------------------------------------------------
+# P2-6：照片/签名证据（S15 / S16）
+# ----------------------------------------------------------------------
+def test_evidence_1_acceptance_requires_photo(api):
+    """验收结果缺少照片 → 422 TASK_EVIDENCE_REQUIRED，任务不变。"""
+    conn = _acceptance_conn()
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=ACCEPTANCE_TASK_ID, payload={
+        'client_token': 'ev-req-1', 'conclusion': 'PASS'})
+    body = resp.get_json()
+    assert resp.status_code == 422, body
+    assert body['code'] == 'TASK_EVIDENCE_REQUIRED'
+    assert conn.execute('SELECT status FROM tasks WHERE id = ?',
+                        [ACCEPTANCE_TASK_ID]).fetchone()[0] == 'ready'
+    assert _confirm_event(conn) is None
+
+
+def test_evidence_2_acceptance_photo_too_many(api):
+    """照片超过上限 6 → 422 TASK_EVIDENCE_TOO_MANY。"""
+    conn = _acceptance_conn()
+    photos = [add_task_evidence_item(conn, ACCEPTANCE_TASK_ID)
+              for _ in range(7)]
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=ACCEPTANCE_TASK_ID, payload={
+        'client_token': 'ev-max-1', 'conclusion': 'PASS',
+        'evidence': photos})
+    body = resp.get_json()
+    assert resp.status_code == 422, body
+    assert body['code'] == 'TASK_EVIDENCE_TOO_MANY'
+
+
+def test_evidence_3_unknown_kind_rejected(api):
+    """未知证据类型 → 422 TASK_EVIDENCE_INVALID。"""
+    conn = _acceptance_conn()
+    photo = add_task_evidence_item(conn, ACCEPTANCE_TASK_ID)
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=ACCEPTANCE_TASK_ID, payload={
+        'client_token': 'ev-kind-1', 'conclusion': 'PASS',
+        'evidence': [dict(photo, kind='video')]})
+    body = resp.get_json()
+    assert resp.status_code == 422, body
+    assert body['code'] == 'TASK_EVIDENCE_INVALID'
+
+
+def test_evidence_4_duplicate_attachment_rejected(api):
+    """同一 attachment_id 重复引用 → 422 TASK_EVIDENCE_INVALID。"""
+    conn = _acceptance_conn()
+    photo = add_task_evidence_item(conn, ACCEPTANCE_TASK_ID)
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=ACCEPTANCE_TASK_ID, payload={
+        'client_token': 'ev-dup-1', 'conclusion': 'PASS',
+        'evidence': [photo, dict(photo)]})
+    body = resp.get_json()
+    assert resp.status_code == 422, body
+    assert body['code'] == 'TASK_EVIDENCE_INVALID'
+
+
+def test_evidence_5_foreign_task_attachment_rejected(api):
+    """附件链接到其它任务 → 422 TASK_EVIDENCE_INVALID。"""
+    conn = _acceptance_conn()
+    other = add_task_evidence_item(conn, 'task-other-1')
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=ACCEPTANCE_TASK_ID, payload={
+        'client_token': 'ev-own-1', 'conclusion': 'PASS',
+        'evidence': [other]})
+    body = resp.get_json()
+    assert resp.status_code == 422, body
+    assert body['code'] == 'TASK_EVIDENCE_INVALID'
+
+
+def test_evidence_6_non_image_attachment_rejected(api):
+    """非图片 MIME → 422 TASK_EVIDENCE_INVALID。"""
+    conn = _acceptance_conn()
+    photo = add_task_evidence_item(conn, ACCEPTANCE_TASK_ID,
+                                   mime_type='application/pdf')
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=ACCEPTANCE_TASK_ID, payload={
+        'client_token': 'ev-mime-1', 'conclusion': 'PASS',
+        'evidence': [photo]})
+    body = resp.get_json()
+    assert resp.status_code == 422, body
+    assert body['code'] == 'TASK_EVIDENCE_INVALID'
+
+
+def test_evidence_7_service_requires_signature(api):
+    """服务结果缺签名 → 422 TASK_EVIDENCE_REQUIRED；照片可选。"""
+    conn = _service_conn()
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=SERVICE_TASK_ID, payload={
+        'client_token': 'ev-sig-1'})
+    body = resp.get_json()
+    assert resp.status_code == 422, body
+    assert body['code'] == 'TASK_EVIDENCE_REQUIRED'
+
+
+def test_evidence_8_signature_too_many(api):
+    """签名超过 1 份 → 422 TASK_EVIDENCE_TOO_MANY。"""
+    conn = _service_conn()
+    signatures = [add_task_evidence_item(conn, SERVICE_TASK_ID, 'signature')
+                  for _ in range(2)]
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=SERVICE_TASK_ID, payload={
+        'client_token': 'ev-sig-2', 'evidence': signatures})
+    body = resp.get_json()
+    assert resp.status_code == 422, body
+    assert body['code'] == 'TASK_EVIDENCE_TOO_MANY'
+
+
+def test_evidence_9_unsupported_profile_rejects_evidence(api):
+    """非结果型 profile（wms_pick）提交证据 → 409 TASK_EVIDENCE_UNSUPPORTED。"""
+    conn = build_work_execution_db(planned=10.0)
+    set_task_assignee(conn, TASK_ID, 'tester')
+    conn.commit()
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=TASK_ID, payload={
+        'client_token': 'ev-unsup-1',
+        'lines': [{'seq': 1, 'qty': 1}],
+        'evidence': [{'attachment_id': 123456, 'kind': 'photo'}]})
+    body = resp.get_json()
+    assert resp.status_code == 409, body
+    assert body['code'] == 'TASK_EVIDENCE_UNSUPPORTED'
+
+
+def test_evidence_10_audit_whitelist_and_server_sha(api):
+    """审计证据只写白名单字段；sha256 取附件表，不采用客户端值。"""
+    conn = _acceptance_conn()
+    photo = add_task_evidence_item(conn, ACCEPTANCE_TASK_ID)
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=ACCEPTANCE_TASK_ID, payload={
+        'client_token': 'ev-audit-1', 'conclusion': 'PASS',
+        'evidence': [dict(photo, sha256='client-forged',
+                          captured_at='2026-12-05T08:00:00Z')]})
+    assert resp.status_code == 200, resp.get_json()
+    row = _confirm_event(conn)['result']['evidence'][0]
+    assert set(row) == {'attachment_id', 'kind', 'sha256', 'captured_at'}
+    assert row['sha256'] == 'sha-photo-%s' % photo['attachment_id']
+    assert row['captured_at'] == '2026-12-05T08:00:00Z'

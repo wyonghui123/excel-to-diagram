@@ -131,6 +131,17 @@ def _to_int(value, field: str) -> int:
                               '%s 必须为整数' % field, 400)
 
 
+def _target_key(target_type: str, target_id):
+    """[P2-6] 目标主键归一：task 为 uuid 字符串，其余目标仍是整数主键。"""
+    if target_type == 'task':
+        value = str(target_id or '').strip()
+        if not value:
+            raise AttachmentError(ErrorCode.DATA_INVALID,
+                                  'target_id 不能为空', 400)
+        return value
+    return _to_int(target_id, 'target_id')
+
+
 def _tid(tenant_id: Optional[int] = None) -> Optional[int]:
     return None if tenant_id is None else int(tenant_id)
 
@@ -515,7 +526,7 @@ def upload_and_link(file_storage, target_type: str, target_id,
     tenant_id = int(tenant_id)
     if file_storage is None or not getattr(file_storage, 'filename', ''):
         raise AttachmentError(ErrorCode.DATA_INVALID, '缺少上传文件 file', 400)
-    target_id = _to_int(target_id, 'target_id')
+    target_id = _target_key(target_type, target_id)
     link_role = _assert_role(link_role)
     category = _assert_category(category)
     visibility = _assert_visibility(visibility)
@@ -654,7 +665,7 @@ def list_by_target(target_type: str, target_id,
                    *, include_hidden: bool = False, role: Optional[str] = None,
                    user: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     user = user or {}
-    target_id = _to_int(target_id, 'target_id')
+    target_id = _target_key(target_type, target_id)
     _assert_target(target_type)
     _assert_permission(user, target_type, target_id, 'read')
 
@@ -698,7 +709,7 @@ def create_link(attachment_id, target_type: str, target_id,
                 tenant_id: Optional[int] = None) -> Dict[str, Any]:
     user = user or {}
     attachment_id = _to_int(attachment_id, 'attachment_id')
-    target_id = _to_int(target_id, 'target_id')
+    target_id = _target_key(target_type, target_id)
     link_role = _assert_role(link_role)
     visibility = _assert_visibility(visibility)
     if tenant_id is None:
@@ -827,7 +838,7 @@ def open_content(attachment_id, *, target_type: Optional[str] = None,
 
     tenant_sql, tenant_params = _tcond(LINK_TABLE)
     if target_type:
-        target_id = _to_int(target_id, 'target_id')
+        target_id = _target_key(target_type, target_id)
         link_sql = ('SELECT id FROM %s WHERE attachment_id = ? '
                     "AND target_type = ? AND target_id = ? AND status = 'active'"
                     % LINK_TABLE)

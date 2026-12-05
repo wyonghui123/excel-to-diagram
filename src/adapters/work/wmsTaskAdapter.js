@@ -93,7 +93,7 @@ export const wmsTaskAdapter = {
    */
   buildConfirmPayload({
     evidence = {}, form = {}, clientToken = '', exception = null, assetAction = '',
-    resultEntry = null, result = null
+    resultEntry = null, result = null, resultEvidence = []
   } = {}) {
     const scanEvidence = {}
     Object.entries(evidence).forEach(([k, v]) => { if (v) scanEvidence[k] = v })
@@ -107,6 +107,15 @@ export const wmsTaskAdapter = {
       if (result?.conclusion) payload.conclusion = result.conclusion
       if (result?.note) payload.note = result.note
     }
+    const media = (Array.isArray(resultEvidence) ? resultEvidence : [])
+      .filter(item => item && (item.file || item.attachment_id))
+      .map((item) => {
+        const ref = { kind: item.kind, captured_at: item.captured_at }
+        if (item.file) ref.file = item.file
+        if (item.attachment_id) ref.attachment_id = item.attachment_id
+        return ref
+      })
+    if (media.length) payload.evidence = media
     if (exception && exception.type) payload.exception = exception
     return payload
   }
