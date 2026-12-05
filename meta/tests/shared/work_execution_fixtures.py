@@ -15,7 +15,7 @@ from datetime import date, timedelta
 from meta.core.feature_flags import set_flag
 from meta.tests.inventory_test_doubles import (
     BATCH_ID, ITEM_ID, LOCATION_ID, MemDS, ORG_ID, OTHER_ORG_ID, UOM_ID,
-    build_db, seed)
+    build_db, mark_batch_tracked, seed)
 from meta.tests.shared.schema_subset import create_tables
 
 TO_LOCATION_ID = 9
@@ -31,6 +31,7 @@ def build_work_execution_db(planned=10.0, with_reservation=False):
     conn = build_db()
     create_tables(conn, list(TABLES))
     seed(conn)
+    mark_batch_tracked(conn, ITEM_ID)
     conn.execute(
         "INSERT OR IGNORE INTO locations (id, code, name, status, org_id) "
         "VALUES (?, 'LOC9', '库位9', 'active', ?)", [TO_LOCATION_ID, ORG_ID])
@@ -185,8 +186,9 @@ def add_hu_with_contents(conn, contents, hu_id=HU_ID, task_id=TASK_ID):
         "datetime('now'))", [hu_id, ORG_ID, LOCATION_ID])
     for item_id, batch_id, qty, uom_id in contents:
         conn.execute(
-            'INSERT OR IGNORE INTO items (id, code, name, status, base_uom) '
-            "VALUES (?, ?, ?, 'active', ?)",
+            'INSERT OR IGNORE INTO items (id, code, name, status, base_uom, '
+            'batch_tracked) '
+            "VALUES (?, ?, ?, 'active', ?, 1)",
             [item_id, 'ITEM%s' % item_id, '物料%s' % item_id, uom_id])
         conn.execute(
             'INSERT OR IGNORE INTO batches (id, batch_no, item_id, org_id, '
@@ -679,6 +681,7 @@ def build_non_move_db():
     conn = build_db()
     create_tables(conn, list(NON_MOVE_TABLES))
     seed(conn)
+    mark_batch_tracked(conn, ITEM_ID)
     conn.execute(
         "INSERT OR IGNORE INTO locations (id, code, name, status, org_id) "
         "VALUES (9, 'LOC9', '库位9', 'active', ?)", [ORG_ID])

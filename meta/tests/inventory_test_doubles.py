@@ -60,7 +60,8 @@ CREATE TABLE items (
     id INTEGER PRIMARY KEY,
     code TEXT,
     name TEXT,
-    status TEXT DEFAULT 'active'
+    status TEXT DEFAULT 'active',
+    batch_tracked INTEGER DEFAULT 0
 );
 CREATE TABLE uoms (
     id INTEGER PRIMARY KEY,
@@ -266,8 +267,12 @@ def seed(conn=None, allow_negative=False):
         'INSERT OR IGNORE INTO locations (id, code, name, status, org_id) '
         'VALUES (?, ?, ?, ?, ?)',
         [OTHER_LOCATION_ID, 'LOC8', '库位8', 'active', OTHER_ORG_ID])
-    if 'base_uom' not in _columns(conn, 'items'):
+    item_cols = _columns(conn, 'items')
+    if 'base_uom' not in item_cols:
         conn.execute('ALTER TABLE items ADD COLUMN base_uom INTEGER')
+    if 'batch_tracked' not in item_cols:
+        conn.execute(
+            'ALTER TABLE items ADD COLUMN batch_tracked INTEGER DEFAULT 0')
     conn.execute(
         'INSERT OR IGNORE INTO items (id, code, name, status, base_uom) '
         'VALUES (?, ?, ?, ?, ?)',
@@ -284,6 +289,20 @@ def seed(conn=None, allow_negative=False):
               '1' if allow_negative else '0')
     conn.commit()
     return conn
+
+
+def mark_batch_tracked(conn, item_id):
+    """把物料标记为批次管理（FR-05：批次管理物料过账必须带批次）。
+
+    夹具中挂了批次记录 / 批次余额的物料需显式标记，否则 guard 会把
+    分录上的 batch_id 归一为 None，按 batch=NULL 查余额导致误判负库存。
+    默认不标记，保持 `seed()` 对非批次场景（过账单测）的语义。
+    """
+    if 'batch_tracked' not in _columns(conn, 'items'):
+        conn.execute(
+            'ALTER TABLE items ADD COLUMN batch_tracked INTEGER DEFAULT 0')
+    conn.execute('UPDATE items SET batch_tracked = 1 WHERE id = ?', [item_id])
+    conn.commit()
 
 
 def posting_service(conn):
@@ -319,13 +338,17 @@ def install_inventory(conn, enable=True):
     if not _table_exists(conn, 'items'):
         conn.execute(
             'CREATE TABLE items (id INTEGER PRIMARY KEY, code TEXT, name TEXT, '
-            'status TEXT DEFAULT \'active\', base_uom INTEGER)')
+            'status TEXT DEFAULT \'active\', base_uom INTEGER, '
+            'batch_tracked INTEGER DEFAULT 0)')
     if not _table_exists(conn, 'uoms'):
         conn.execute(
             'CREATE TABLE uoms (id INTEGER PRIMARY KEY, code TEXT, name TEXT, '
             'status TEXT DEFAULT \'active\')')
     if 'base_uom' not in _columns(conn, 'items'):
         conn.execute('ALTER TABLE items ADD COLUMN base_uom INTEGER')
+    if 'batch_tracked' not in _columns(conn, 'items'):
+        conn.execute(
+            'ALTER TABLE items ADD COLUMN batch_tracked INTEGER DEFAULT 0')
     conn.execute('UPDATE items SET base_uom = 3 WHERE base_uom IS NULL')
     _install_tables(conn)
     _seed_types(conn)

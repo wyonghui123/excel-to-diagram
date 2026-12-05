@@ -13,7 +13,8 @@ import json
 
 from meta.core.feature_flags import set_flag
 from meta.tests.inventory_test_doubles import (
-    BATCH_ID, ITEM_ID, LOCATION_ID, MemDS, ORG_ID, UOM_ID, build_db, seed)
+    BATCH_ID, ITEM_ID, LOCATION_ID, MemDS, ORG_ID, UOM_ID, build_db,
+    mark_batch_tracked, seed)
 from meta.tests.shared.schema_subset import create_tables
 from meta.tests.shared.work_execution_fixtures import seed_non_move_txn_types
 
@@ -74,6 +75,7 @@ def build_d_series_db(batch_policy='own_each'):
     create_tables(conn, list(TABLES))
     _ensure_change_event_columns(conn)
     seed(conn)
+    mark_batch_tracked(conn, ITEM_ID)
     _add_locations(conn)
     _add_items(conn)
     _add_balances(conn)
@@ -142,8 +144,9 @@ def _add_items(conn):
     for item_id, code in ((COMPONENT_ITEM_ID, 'ITEM901'),
                           (COPRODUCT_ITEM_ID, 'ITEM902')):
         conn.execute(
-            'INSERT OR IGNORE INTO items (id, code, name, status, base_uom) '
-            "VALUES (?, ?, ?, 'active', ?)",
+            'INSERT OR IGNORE INTO items (id, code, name, status, base_uom, '
+            'batch_tracked) '
+            "VALUES (?, ?, ?, 'active', ?, 1)",
             [item_id, code, '物料%s' % item_id, UOM_ID])
         conn.execute(
             'INSERT OR IGNORE INTO batches (id, batch_no, item_id, org_id, '
