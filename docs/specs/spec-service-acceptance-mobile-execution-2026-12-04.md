@@ -1,6 +1,6 @@
 # P2：验收 / 上门服务移动端执行规范（单一事实 + 元数据模型驱动）
 
-- 状态：已实施 v0.3（P2-0 ~ P2-3 已落地）；v0.4 为 P2-4 ~ P2-6 规划（待实施）
+- 状态：已实施 v0.4（P2-0 ~ P2-6 全部落地）
 - 日期：2026-12-04
 - 关联：
   - [spec-unified-task-mobile-execution-2026-12-04.md](./spec-unified-task-mobile-execution-2026-12-04.md)（P1 母规范，I1–I6 继续有效）
@@ -433,7 +433,7 @@ RESULT_EVIDENCE_POLICY = {
 
 8. `grep -r "MOBILE_TASK_KINDS" src/` 无结果；`MobileTaskExecute` 内无 `task_kind` 判断。
 9. DB 中无非 none 的 `mobile_profile` 落在 `KNOWN_MOBILE_PROFILES` 之外；`mobile_enabled=1` 行 profile 均非 none。
-10. P2-4 工单回写（`test_work_execution_service.py`）：
+10. P2-4 工单回写（`test_work_execution_d_series.py`）：
     - `operation_ids_for_row`：`line_refs` / doc_ref-only / 两者重复去重；
     - doc_ref-only 服务任务确认 → `work_order_operations.status=completed`；
     - 全部工序终态 + 参数开 → `work_orders.status=Resolved` 且 `service_events` 1 条；
@@ -452,7 +452,7 @@ RESULT_EVIDENCE_POLICY = {
     - 成功：`task_events.payload.result.evidence[*].sha256` == `attachments.sha256`，且含 `captured_at`。
 13. 下发（`test_wms_mobile_api.py`）：`execution.offline_allowed/offline_ttl_minutes`；`result_entry.evidence` 与 `RESULT_EVIDENCE_POLICY` 相等。
 14. 迁移 v460：仅 `service_visit` allowed=1；TTL 默认 4320；回滚归零；`task.yaml` 附件 drift（`resolve_target_spec('task').enabled`）。
-15. 前端：`offlineQueue.spec.js`（ttlMs / conflict / 去重）、`mobileTaskStore.spec.js`（允许→入队；不允许→不入队）、`OutboxSheet` conflict 展示、`evidenceCapture.spec.js`（照片 1–6、签名必填）。
+15. 前端：`offlineQueue.spec.js`（ttlMs / conflict / 去重）、`mobileTaskStore.spec.js`（允许→入队；不允许→不入队）、`OutboxSheet.spec.js`（conflict 文案 / 刷新任务 / 丢弃）、`EvidenceCapture.spec.js`（照片 1–6、签名必填）。
 
 ## 8. 风险与待决
 
@@ -474,8 +474,9 @@ RESULT_EVIDENCE_POLICY = {
 - 新增：`meta/migrations/v459__service_acceptance_mobile.py` + 迁移测试。
 - 修改：`work_execution_service.py`（`SCAN_CONTEXTS`、`_validate_equipment`、`RESULT_ONLY_PROFILES`、`RESULT_EVENT_FIELDS`、备注规则）、`wms_mobile_api.py`（`WORK_PROJECTIONS` + 两条 loader）、`wms_task_confirm_api.py`（profile 域 + 错误码）、`MobileTaskExecute.vue`、`stepProviders.js`、`resultEntryProviders.js`、`task_kind_profile.yaml`、`TODOS.md`。
 - 新增前端：`acceptanceScanSteps.js`、`serviceScanSteps.js` + 各自 spec。
-- 新增（P2-5/P2-6）：`meta/migrations/v460__offline_evidence_policy.py` + 迁移测试；`src/services/evidenceQueue.js`（IndexedDB `evidence` store）+ spec。
-- 修改（P2-4~P2-6）：`work_execution_service.py`（`operation_ids_for_row`、`_maybe_auto_resolve`、`RESULT_EVIDENCE_POLICY`、`_assert_evidence`、`_write_confirm_event`、离线复核）、`wms_mobile_api.py`（`execution.offline_*`、`result_entry.evidence`）、`wms_task_confirm_api.py`（新错误码映射）、`task_kind_profile.yaml`、`task.yaml`、`offlineQueue.js`、`mobileTaskStore.js`、`OutboxSheet.vue`、`MobileTaskExecute.vue`、`TODOS.md`。
+- 新增（P2-5/P2-6）：`meta/migrations/v460__service_visit_offline.py` + 迁移测试；`src/services/offlineDb.js`（统一 DB `rf-offline` v2：outbox + evidence store）、`offlineEvidence.js`（证据 Blob 落 IndexedDB）+ spec。
+- 修改（P2-4~P2-6）：`work_execution_service.py`（`operation_ids_for_row`、`_maybe_auto_resolve`、`RESULT_EVIDENCE_POLICY`、`_assert_evidence`、`_write_confirm_event`、离线复核）、`wms_mobile_api.py`（`execution.offline_*`、`result_entry.evidence`）、`wms_task_confirm_api.py`（新错误码映射）、`attachment_service.py`（`max_size_mb` 兼容 uuid 目标）、`task_kind_profile.yaml`、`task.yaml`、`offlineQueue.js`、`mobileTaskStore.js`、`wmsTaskAdapter.js`、`OutboxSheet.vue`、`MobileTaskExecute.vue`、`TODOS.md`。
+- 新增前端（P2-6）：`src/components/mobile/EvidenceCapture.vue` + `EvidenceCapture.spec.js`、`OutboxSheet.spec.js`。
 - 不触碰：库存过账链路、`warehouse_tasks` 语义、P1 三 kind 的对外响应字段、生产报工的 `qty_confirmed` 写入口。
 
 ## 10. 实施记录
@@ -486,11 +487,13 @@ RESULT_EVIDENCE_POLICY = {
 | P2-1 | `49c0a079` | v459 放开 `acceptance` / `service_visit`；验收投影 + 设备扫码 + 结论/备注强校验 + 零行；17 文件 |
 | P2-2 | `a9f33105` | 服务投影（`completion`）+ 零行确认 + 可选备注审计 + `_use_production_reporting` 按 `result_profile=operation_qty` 分流；16 文件 |
 | P2-3 | 本文档 | TODOS F-18、spec 状态、实施记录 |
-| P2-4 | 待实施 | v0.4 规划：工单回写 + `work_order_auto_resolve` |
-| P2-5 | 待实施 | v0.4 规划：离线确认（v460 + Outbox 接线） |
-| P2-6 | 待实施 | v0.4 规划：照片 / 签名证据 |
+| P2-4 | `b9c54465` | 工单回写：`operation_ids_for_row` 补 `doc_ref_type='work_order_operation'` 回链 + `work_order_auto_resolve` 控制参数 + `_maybe_auto_resolve` 走 `resolve_event`；不写 `qty_confirmed` |
+| P2-5 | `b9e87d60` | v460 `service_visit` 离线（`offline_allowed / offline_ttl_minutes`）+ 服务端复核（本人/进行中/TTL/时钟偏移）+ 入队/冲突终态 + Outbox 冲突操作 |
+| P2-6 | `ea404a25` | `task.yaml` 附件白名单（20MB）+ `RESULT_EVIDENCE_POLICY` / `_assert_evidence`（验收照片 1-6、服务签名必填）+ 审计 sha256 取服务端附件表 + 离线证据 store 与「先传后确认」重放（23 文件） |
 
-测试：`test_wms_mobile_api.py` + `test_wms_task_confirm_api.py` 77 passed（6 个既有 `INV_NEGATIVE_STOCK` 基线红测除外）；前端 4 个 spec 35 passed。
+测试（P2-4 ~ P2-6 收尾时实测）：
+- 后端：`test_wms_task_confirm_api.py` 45 passed（含 P2-5 离线复核、P2-6 证据校验）；`test_attachment.py` 10 passed；`test_work_execution_metadata_ssot.py` 8 passed；P2-4 工单回写用例位于 `test_work_execution_d_series.py`；v460 迁移测试通过。
+- 前端：`offlineQueue.spec.js` / `mobileTaskStore.spec.js` / `wmsTaskAdapter.spec.js` / `EvidenceCapture.spec.js` / `OutboxSheet.spec.js` 全绿。
 
 补充（P2 收尾）：
 - S5 词表守门：`TestScanTargetsVocabulary` 覆盖 wms / count / acceptance / service 四类投影，`scan_targets` 键（`handling_unit → hu` 别名后）必须 ⊆ `SCAN_VALIDATORS`。

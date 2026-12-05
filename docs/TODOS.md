@@ -287,7 +287,7 @@ Grep "v_doc_flow_consumed_qty" in meta/migrations
 
 | # | 事项 | 现状 | 目标 | 依赖 |
 |---|------|------|------|------|
-| F-18 | 验收 / 上门服务移动端执行（P2） | 已完成：P2-0 `a7ea9ded`（注册表骨架）、P2-1 `49c0a079`（v459 + 验收投影/设备扫码/结论备注/零行）、P2-2 `a9f33105`（服务投影/零行确认/可选备注）。迁移 v459 放开 `acceptance`/`service_visit`（`acceptance_default`/`service_default`，禁离线）；服务无扫码校验项，结果只进 `task_events`（`note`），备件行仍走 `ISSUE_TO_WO` | 已落地（P2-4~P2-6 见下） | — |
-| F-18a | P2-4 工单回写 | 未实施：`operation_ids_for_row` 只读 `line_refs`，doc_ref 回链的服务任务不回写；工单自动完成未接 | `operation_ids_for_row` 补 doc_ref；工序状态仍走投影；控制参数 `work_order_auto_resolve` → `resolve_event`；不写 `qty_confirmed` | spec v0.4 §4.6 |
-| F-18b | P2-5 离线确认 | 未实施：`offlineQueue.js` + Outbox 已有；`submitConfirm` 未接 `enqueue`；`is_offline_allowed` 无后端消费 | v460 增 `offline_ttl_minutes`；仅 `service_visit`；服务端复核本人/进行中/TTL；冲突置 `conflict` 人工复核 | spec v0.4 §4.7 |
-| F-18c | P2-6 照片 / 签名证据 | 未实施：`task.yaml` 未声明附件；无证据门禁 | `task` 开附件；`RESULT_EVIDENCE_POLICY` 下发+校验；`attachments.sha256 + captured_at + actor` 审计；离线先传后确认 | spec v0.4 §4.8 |
+| F-18 | 验收 / 上门服务移动端执行（P2） | 已完成：P2-0 `a7ea9ded`（注册表骨架）、P2-1 `49c0a079`（v459 + 验收投影/设备扫码/结论备注/零行）、P2-2 `a9f33105`（服务投影/零行确认/可选备注）、P2-4 `b9c54465`（工单回写）、P2-5 `b9e87d60`（离线确认）、P2-6 `ea404a25`（照片/签名证据）。迁移 v459 放开 `acceptance`/`service_visit`；v460 仅 `service_visit` 允许离线（TTL 72h）；结果落点/审计字段/证据门禁均由 `result_profile` 注册表驱动 | 已落地（P2-0 ~ P2-6） | — |
+| F-18a | P2-4 工单回写 | 已完成 `b9c54465`：`operation_ids_for_row` 补 `doc_ref_type='work_order_operation'` 回链；工序状态走投影；控制参数 `work_order_auto_resolve` → `resolve_event`；不写 `qty_confirmed` | 同左 | spec v0.4 §4.6 |
+| F-18b | P2-5 离线确认 | 已完成 `b9e87d60`：v460 增 `offline_allowed / offline_ttl_minutes`；仅 `service_visit`；服务端复核本人/进行中/TTL/时钟偏移；冲突置 `conflict` 人工复核；`submitConfirm` 已接 `enqueue` | 同左 | spec v0.4 §4.7 |
+| F-18c | P2-6 照片 / 签名证据 | 已完成 `ea404a25`：`task` 开附件（20MB）；`RESULT_EVIDENCE_POLICY` 下发+校验；`attachments.sha256 + captured_at + actor` 审计；离线证据落 IndexedDB，重放先传后确认 | 同左 | spec v0.4 §4.8 |
