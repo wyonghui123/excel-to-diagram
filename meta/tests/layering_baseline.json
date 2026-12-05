@@ -346,8 +346,11 @@
       "D07": {
         "name": "服务与售后",
         "kind": "business",
-        "module_patterns": [],
-        "placeholder_reason": "服务请求/目录/SLA 由 X1 的 case_* 执行器承载，无独立顶层服务前缀",
+        "module_patterns": [
+          "^service_",
+          "^sla_"
+        ],
+        "placeholder_reason": "归属已定（^service_/^sla_）；服务模块按 spec §8 决策后建设，不再寄生于 case_*/demand_*",
         "schema_patterns": [
           "^service_request",
           "^service_catalog",
