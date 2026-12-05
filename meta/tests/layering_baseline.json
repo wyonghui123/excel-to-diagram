@@ -335,6 +335,7 @@
         "module_patterns": [
           "^purchase_",
           "^supplier_",
+          "^evaluation_",
           "^sourcing_",
           "^requisition_",
           "^subcontract_",
@@ -3209,6 +3210,7 @@
           "^sales_(?!config_guard_service$|config_guard_interceptor$)",
           "^purchase_",
           "^supplier_",
+          "^evaluation_",
           "^document_extraction\\.(api_service|draft_service)$",
           "^inventory_(?!document_sequence$)",
           "^shipment",
