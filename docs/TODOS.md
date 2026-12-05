@@ -282,9 +282,12 @@ Grep "v_doc_flow_consumed_qty" in meta/migrations
 
 ## P2 - 验收 / 上门服务移动端执行（2026-12-04）
 
-> 来源：`docs/specs/spec-service-acceptance-mobile-execution-2026-12-04.md`（v0.2）。
+> 来源：`docs/specs/spec-service-acceptance-mobile-execution-2026-12-04.md`（v0.4）。
 > 单一事实：`result_profile` 决定投影 / 结果 UI / 审计字段；`doc_ref_type` 只定位业务行；`mobile_profile` 只选扫码步骤。
 
 | # | 事项 | 现状 | 目标 | 依赖 |
 |---|------|------|------|------|
-| F-18 | 验收 / 上门服务移动端执行（P2） | 已完成：P2-0 `a7ea9ded`（注册表骨架）、P2-1 `49c0a079`（v459 + 验收投影/设备扫码/结论备注/零行）、P2-2 `a9f33105`（服务投影/零行确认/可选备注）。迁移 v459 放开 `acceptance`/`service_visit`（`acceptance_default`/`service_default`，禁离线）；服务无扫码校验项，结果只进 `task_events`（`note`），备件行仍走 `ISSUE_TO_WO` | 已落地 | 服务回写工单状态 / 离线 / 照片签名 后续立项 |
+| F-18 | 验收 / 上门服务移动端执行（P2） | 已完成：P2-0 `a7ea9ded`（注册表骨架）、P2-1 `49c0a079`（v459 + 验收投影/设备扫码/结论备注/零行）、P2-2 `a9f33105`（服务投影/零行确认/可选备注）。迁移 v459 放开 `acceptance`/`service_visit`（`acceptance_default`/`service_default`，禁离线）；服务无扫码校验项，结果只进 `task_events`（`note`），备件行仍走 `ISSUE_TO_WO` | 已落地（P2-4~P2-6 见下） | — |
+| F-18a | P2-4 工单回写 | 未实施：`operation_ids_for_row` 只读 `line_refs`，doc_ref 回链的服务任务不回写；工单自动完成未接 | `operation_ids_for_row` 补 doc_ref；工序状态仍走投影；控制参数 `work_order_auto_resolve` → `resolve_event`；不写 `qty_confirmed` | spec v0.4 §4.6 |
+| F-18b | P2-5 离线确认 | 未实施：`offlineQueue.js` + Outbox 已有；`submitConfirm` 未接 `enqueue`；`is_offline_allowed` 无后端消费 | v460 增 `offline_ttl_minutes`；仅 `service_visit`；服务端复核本人/进行中/TTL；冲突置 `conflict` 人工复核 | spec v0.4 §4.7 |
+| F-18c | P2-6 照片 / 签名证据 | 未实施：`task.yaml` 未声明附件；无证据门禁 | `task` 开附件；`RESULT_EVIDENCE_POLICY` 下发+校验；`attachments.sha256 + captured_at + actor` 审计；离线先传后确认 | spec v0.4 §4.8 |
