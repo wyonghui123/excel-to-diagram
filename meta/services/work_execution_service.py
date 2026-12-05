@@ -30,6 +30,8 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional
 
+from meta.core.meta_repository import MetaRepository
+from meta.core.state_action import apply_state
 from meta.core.asset_rule_codes import (
     LOC_CAPACITY_EXCEEDED, LOC_DG_SEGREGATION_VIOLATION, LOC_MIX_FORBIDDEN,
     LOC_STORAGE_CONDITION_MISMATCH, PACK_MIXING_VIOLATION, RULES)
@@ -192,10 +194,6 @@ RESOLUTION_STATUS = {
     'manual_review': 'blocked',
     'escalate_case': 'blocked',
 }
-
-
-def _now() -> str:
-    return now_str()
 
 
 def _now_us() -> str:
@@ -847,7 +845,7 @@ class WorkExecutionService:
             actor=actor or '',
             payload={'record_id': record_id, 'reversal_id': reversal_id,
                      'reason': reason},
-            doc_ref=source_ref, occurred_at=_now())
+            doc_ref=source_ref, occurred_at=MetaRepository.now())
 
     # ------------------------------------------------------------------
     # 读取
@@ -1810,7 +1808,7 @@ class WorkExecutionService:
         variance = round(counted - snapshot, 6)
         self.ds.update('inventory_count_lines', line['id'], {
             'counted_qty': counted, 'variance_qty': variance,
-            'updated_at': _now()})
+            'updated_at': MetaRepository.now()})
         if abs(variance) <= 1e-9:
             return []
         org_id = (self._resolve_org(line.get('location_id'))
@@ -1889,7 +1887,7 @@ class WorkExecutionService:
             raise InventoryError('TASK_MEASUREMENT_TABLE_MISSING',
                                  'measurement_records 表不存在',
                                  {'task_id': task_id})
-        now = _now()
+        now = MetaRepository.now()
         source_ref = '%s:%s' % (doc_ref_type, doc_ref_id)
         ids: List[Any] = []
         for index, item in enumerate(measurements, start=1):
@@ -2072,7 +2070,7 @@ class WorkExecutionService:
                  'doc_ref_id': doc_id})
         self.ds.update(table, doc_id, {
             result_col: conclusion, note_col: note or None,
-            at_col: _now()})
+            at_col: MetaRepository.now()})
         return []
 
     def _confirm_vas(self, task: Dict[str, Any], task_id: Any,
@@ -2536,7 +2534,7 @@ class WorkExecutionService:
         """无事务落点的确认结果行（幂等锚 = doc_ref=client_token）。"""
         if not self._table_exists('task_events'):
             return
-        now = _now()
+        now = MetaRepository.now()
         snapshot = {
             'client_token': client_token,
             'result_profile': result_profile,
@@ -2649,17 +2647,18 @@ class WorkExecutionService:
                 raise InventoryError(
                     'TASK_EXCEPTION_OPEN', '存在未处置异常，不能完成任务',
                     {'task_id': task_id, 'open_exceptions': open_count})
-        now = _now()
-        # 保留原生 SQL：started_at 首次写入语义（COALESCE）无法用 ds.update 表达
+        now = MetaRepository.now()
+        repo = MetaRepository(self.ds, 'task')
+        current = repo.fetch(task_id) or {}
+        # started_at 保持首写语义（COALESCE），故先读后写而非直接覆盖
+        fields = {
+            'status': status,
+            'started_at': current.get('started_at') or now,
+            'updated_at': now,
+        }
         if status == 'done':
-            self.ds.execute(
-                'UPDATE tasks SET status = ?, started_at = COALESCE(started_at, ?), '
-                'finished_at = ?, updated_at = ? WHERE id = ?',
-                [status, now, now, now, task_id])
-        else:
-            self.ds.execute(
-                'UPDATE tasks SET status = ?, started_at = COALESCE(started_at, ?), '
-                'updated_at = ? WHERE id = ?', [status, now, now, task_id])
+            fields['finished_at'] = now
+        repo.update_allowed(task_id, fields)
         self._recompute_operation_status(task_id, actor)
 
     def _open_exception_count(self, task_id: Any) -> int:
@@ -2737,7 +2736,7 @@ class WorkExecutionService:
             return
         from meta.services.work_order_service import WorkOrderService
         WorkOrderService(self.ds).resolve_event(
-            int(work_order_id), occurred_at=_now(), actor=actor)
+            int(work_order_id), occurred_at=MetaRepository.now(), actor=actor)
 
     def _refresh_reservation(self, wt: Optional[Dict[str, Any]],
                              actor: Optional[str]) -> None:
@@ -2828,7 +2827,7 @@ class WorkExecutionService:
             status = 'open'
         else:
             status = 'resolved'
-        now = _now()
+        now = MetaRepository.now()
         pending = status == 'pending_review'
         exception_id = self.ds.insert('task_exceptions', {
             'task_id': task_id, 'seq': seq,
@@ -2913,16 +2912,26 @@ class WorkExecutionService:
                     'source_object_id': str(exception_id),
                     'severity': 'major',
                     'title': '作业异常升级 #{0}'.format(exception_id),
-                    'detected_at': _now(),
+                    'detected_at': MetaRepository.now(),
                 }, actor=str(actor or ''), commit=False)
                 target = opened.get('id') if isinstance(opened, dict) else opened
-        now = _now()
-        # 保留原生 SQL：resolved_by/resolved_at 首次写入语义（COALESCE）无法用 ds.update 表达
-        self.ds.execute(
-            "UPDATE task_exceptions SET case_id = ?, status = 'escalated', "
-            'resolution = ?, resolved_by = COALESCE(resolved_by, ?), '
-            'resolved_at = COALESCE(resolved_at, ?) WHERE id = ?',
-            [target, 'escalate_case', actor, now, exception_id])
+        now = MetaRepository.now()
+        # 首写语义（COALESCE）用先读后写表达；状态迁移走 task_exception_escalate 声明边。
+        repo = MetaRepository(self.ds, 'task_exception')
+        current = repo.fetch(exception_id) or {}
+        fields = {
+            'case_id': target,
+            'resolution': 'escalate_case',
+            'resolved_by': current.get('resolved_by') or actor,
+            'resolved_at': current.get('resolved_at') or now,
+        }
+        if str(current.get('status') or '') == 'open':
+            apply_state(self.ds, 'task_exception', 'task_exceptions',
+                        'task_exception_escalate', exception_id,
+                        extra_fields=fields)
+        else:
+            fields['updated_at'] = now
+            repo.update_allowed(exception_id, fields)
         return target
 
     def escalate_exception(self, exception_id: Any,
@@ -3051,7 +3060,7 @@ class WorkExecutionService:
         """写一条任务事件（append-only）；无 task_events 表时静默跳过。"""
         if not self._table_exists('task_events'):
             return
-        now = _now()
+        now = MetaRepository.now()
         snapshot = dict(payload or {})
         snapshot['client_token'] = client_token
         self.ds.insert('task_events', {
@@ -3093,7 +3102,7 @@ class WorkExecutionService:
                 break
             suffix += 1
         new_id = uuid.uuid4().hex
-        now = _now()
+        now = MetaRepository.now()
         self.ds.insert('tasks', {
             'id': new_id, 'title': '%s（补做）' % task.get('title'),
             'type': task.get('type') or 'story', 'status': 'ready',
@@ -3490,7 +3499,7 @@ class WorkExecutionService:
         to_location = wt.get('to_location_id')
         task_id = task.get('id')
         txn_by_line = self._exec_txn_by_line(task_id, event_key)
-        now = _now()
+        now = MetaRepository.now()
         for item in serial_moves:
             serial_id = item.get('serial_id')
             line_id = item.get('seq')
@@ -3556,7 +3565,7 @@ class WorkExecutionService:
             "usage_to, quality_to FROM serial_transactions "
             "WHERE doc_type = ? AND doc_id = ? AND txn_type = 'transfer_in' "
             'ORDER BY id', [EXEC_DOC_TYPE, task_id])
-        now = _now()
+        now = MetaRepository.now()
         reversed_count = 0
         for row in rows:
             serial_id = row.get('serial_id')

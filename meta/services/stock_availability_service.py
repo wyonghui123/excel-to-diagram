@@ -22,6 +22,8 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from meta.core.meta_repository import MetaRepository
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core.batch_eligibility import build_predicate, resolve_sort, \
     remaining_shelf_life_days
 from meta.core import stock_status_policy
@@ -31,9 +33,9 @@ from meta.services.stock_segment_service import DEFAULT_SEGMENT, SEGMENT_COLUMNS
 
 logger = logging.getLogger(__name__)
 
-BAL_TABLE = 'inventory_balances'
-RESERVATION_TABLE = 'inventory_reservations'
-BATCH_TABLE = 'batches'
+BAL_TABLE = MetadataResolver.table_name('inventory_balance', 'inventory_balances')
+RESERVATION_TABLE = MetadataResolver.table_name('inventory_reservation', 'inventory_reservations')
+BATCH_TABLE = MetadataResolver.table_name('batch', 'batches')
 
 ACTIVE_STATUSES = (STATUS_OPEN, STATUS_PARTIALLY_FULFILLED)
 
@@ -54,10 +56,6 @@ def _num(value: Any) -> float:
         return float(value)
     except (TypeError, ValueError):
         return 0.0
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _as_statuses(stock_status: Any) -> Tuple[str, ...]:
@@ -168,7 +166,7 @@ class StockAvailabilityService:
             'AND (valid_to IS NULL OR valid_to > ?) '
             % RESERVATION_TABLE + clause + scope_sql,
             [org_id, item_id, STATUS_OPEN, STATUS_PARTIALLY_FULFILLED,
-             _now()] + params + scope_params)
+             MetaRepository.now()] + params + scope_params)
         return _num(rows[0].get('total')) if rows else 0.0
 
     # ------------------------------------------------------------------

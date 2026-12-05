@@ -22,6 +22,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional, Sequence
 
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core.action_kernel import inject_user_context
 from meta.core.contract_errors import ContractError, ContractErrorCode
 from meta.services.signature import service as signature_service
@@ -30,9 +31,9 @@ from meta.services.signature.service import SignatureError
 logger = logging.getLogger(__name__)
 
 CONTRACT_OBJECT = 'contract'
-CONTRACT_TABLE = 'contracts'
-VERSION_TABLE = 'contract_versions'
-ATTACHMENT_TABLE = 'attachments'
+CONTRACT_TABLE = MetadataResolver.table_name('contract', 'contracts')
+VERSION_TABLE = MetadataResolver.table_name('contract_version', 'contract_versions')
+ATTACHMENT_TABLE = MetadataResolver.table_name('attachment', 'attachments')
 
 SCENE = 'strategic_contract'
 STATUS_PENDING = 'pending'

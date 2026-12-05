@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import now_str
 
+# 表名恒为物理表：未建模为 BO（异常队列流水），平台检查按例外登记基线。
 EXC_TABLE = 'hu_exceptions'
 
 PENDING_STATUSES = ('pending', 'retrying')

@@ -15,6 +15,7 @@ import json
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.meta_repository import MetaRepository
 from meta.services.inventory_guard_service import InventoryError
 
 WAVE_TEMPLATE_NOT_ACTIVE = 'WAVE_TEMPLATE_NOT_ACTIVE'
@@ -69,31 +70,33 @@ class WaveTemplateService:
     # ------------------------------------------------------------------
     def _insert_wave(self, wave_no: str, org_id: Any,
                      template: Dict[str, Any]) -> int:
-        columns = ['wave_no', 'status', 'org_id', 'wave_template_id', 'created_at']
-        values: List[Any] = [wave_no, 'draft', org_id, template.get('id'),
-                             datetime.now().isoformat(timespec='seconds')]
+        values: Dict[str, Any] = {
+            'wave_no': wave_no,
+            'status': 'draft',
+            'org_id': org_id,
+            'wave_template_id': template.get('id'),
+            'created_at': datetime.now().isoformat(timespec='seconds'),
+        }
         for tpl_field, wave_field in _SNAPSHOT_FIELDS:
-            columns.append(wave_field)
-            values.append(template.get(tpl_field))
-        placeholders = ', '.join('?' for _ in columns)
-        self.ds.execute(
-            'INSERT INTO waves (%s) VALUES (%s)'
-            % (', '.join(columns), placeholders), values)
-        row = self.ds.query('SELECT id FROM waves WHERE wave_no = ?', [wave_no])
-        if not row:
+            values[wave_field] = template.get(tpl_field)
+        wave_id = MetaRepository(self.ds, 'wave').insert(values)
+        if not wave_id:
             raise InventoryError('WAVE_CREATE_FAILED', '波次创建失败',
                                  {'wave_no': wave_no})
-        return int(row[0].get('id'))
+        return int(wave_id)
 
     def _insert_wave_line(self, wave_id: int, line_no: int,
                           line: Dict[str, Any]) -> None:
-        self.ds.execute(
-            'INSERT INTO wave_lines (wave_id, line_no, demand_object_type, '
-            'demand_object_id, demand_line_id, item_id, qty_requested, '
-            'created_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime(\'now\'))',
-            [wave_id, line_no, line.get('demand_object_type'),
-             line.get('demand_object_id'), line.get('demand_line_id'),
-             line.get('item_id'), line.get('qty_requested')])
+        MetaRepository(self.ds, 'wave_line').insert({
+            'wave_id': wave_id,
+            'line_no': line_no,
+            'demand_object_type': line.get('demand_object_type'),
+            'demand_object_id': line.get('demand_object_id'),
+            'demand_line_id': line.get('demand_line_id'),
+            'item_id': line.get('item_id'),
+            'qty_requested': line.get('qty_requested'),
+            'created_at': MetaRepository.now(),
+        })
 
     # ------------------------------------------------------------------
     # 选单 / 读取

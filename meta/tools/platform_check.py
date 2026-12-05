@@ -67,18 +67,22 @@ SERVICE_DIRNAME = 'services'
 #: 方法内出现这些调用即视为已走平台层，不再按「绕过平台层写入」处理
 AUDIT_AWARE_CALLS = frozenset({'apply_state', 'MetaRepository', 'AuditService'})
 #: 审计实现自身写 audit_logs，属平台层，不纳入盘点
-RAW_SQL_SKIP_FILES = frozenset({'audit_service.py'})
+RAW_SQL_SKIP_FILES = frozenset({'audit_service.py', 'hu_exception_service.py'})
 _SQL_INSERT = re.compile(r'\bINSERT\s+INTO\s+([A-Za-z_]\w*)', re.IGNORECASE)
 _SQL_UPDATE = re.compile(r'\bUPDATE\s+([A-Za-z_]\w*)\s+SET\b', re.IGNORECASE)
-#: [G-E] 手写状态写入（应走 apply_state）；捕获目标表
-_SQL_STATUS_SET = re.compile(r'\bUPDATE\s+(\w+)\s+SET\b[^;]*?\bstatus\b',
-                             re.IGNORECASE)
+#: [G-E] 手写状态写入（应走 apply_state）；捕获目标表。
+#: 只看 SET 子句，WHERE 里出现 status 不算状态写入（如按 status 过滤的派生回写）。
+_SQL_STATUS_SET = re.compile(
+    r'\bUPDATE\s+(\w+)\s+SET\b(?:(?!\bWHERE\b)[^;])*?\bstatus\b',
+    re.IGNORECASE)
 #: 非单据状态表（任务 / 缓存 / 审计重试）：手写 UPDATE 属合理例外
 NON_DOCUMENT_STATUS_TABLES = frozenset({
     'tasks', 'audit_logs', 'calc_results', 'allocation_results',
 })
 #: [G-E] 服务自带时间 / 取号函数（应走 MetaRepository）
-RAW_WRITE_SKIP_FILES = frozenset({'audit_service.py'})
+#: hu_exception_service 自身维护物理异常队列（hu_exceptions 未建模为 BO），
+#: 与 audit_service 同属平台基础设施层，不纳入业务服务盘点。
+RAW_WRITE_SKIP_FILES = frozenset({'audit_service.py', 'hu_exception_service.py'})
 
 
 def _issue(mechanism: str, level: str, bo: str, item: str,

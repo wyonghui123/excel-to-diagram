@@ -14,6 +14,7 @@ import logging
 from typing import Any, Dict, List
 from uuid import uuid4
 
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core.asset_rule_codes import (
     RULES,
     WO_CANCEL_MATERIAL_OPEN,
@@ -45,8 +46,8 @@ from meta.services.work_order_service import (
 
 logger = logging.getLogger(__name__)
 
-TASK_TABLE = 'tasks'
-RESERVATION_TABLE = 'inventory_reservations'
+TASK_TABLE = MetadataResolver.table_name('task', 'tasks')
+RESERVATION_TABLE = MetadataResolver.table_name('inventory_reservation', 'inventory_reservations')
 
 #: 执行任务终态（不会再推进）
 TASK_TERMINAL = ('done', 'failed', 'cancelled', 'skipped', 'dead')

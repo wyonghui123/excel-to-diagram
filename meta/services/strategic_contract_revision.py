@@ -22,18 +22,20 @@ import logging
 from datetime import date, datetime
 from typing import Any, Dict, Optional
 
+from meta.core.metadata_resolver import MetadataResolver
+from meta.core.meta_repository import MetaRepository
 from meta.core.action_kernel import inject_user_context
 from meta.core.contract_errors import ContractError, ContractErrorCode
 
 logger = logging.getLogger(__name__)
 
 CONTRACT_OBJECT = 'contract'
-CONTRACT_TABLE = 'contracts'
+CONTRACT_TABLE = MetadataResolver.table_name('contract', 'contracts')
 CONTRACT_VERSION_OBJECT = 'contract_version'
 REVISION_OBJECT = 'contract_revision'
-REVISION_TABLE = 'contract_revisions'
-VERSION_TABLE = 'contract_versions'
-LINK_TABLE = 'contract_links'
+REVISION_TABLE = MetadataResolver.table_name('contract_revision', 'contract_revisions')
+VERSION_TABLE = MetadataResolver.table_name('contract_version', 'contract_versions')
+LINK_TABLE = MetadataResolver.table_name('contract_link', 'contract_links')
 
 REVISION_TYPES = ('administrative', 'amendment', 'termination', 'price_update')
 STATUS_PUBLISHED = 'published'
@@ -260,10 +262,14 @@ class ContractRevisionService:
 
     def _mark_links_out_of_sync(self, contract_id: Any, version_id: Any,
                                 actor: Any) -> None:
-        self.ds.execute(
-            'UPDATE contract_links SET sync_status = ?, synced_version_id = ?, '
-            'updated_by = ? WHERE contract_id = ?',
-            ['out_of_sync', version_id, actor, contract_id])
+        repo = MetaRepository(self.ds, 'contract_link')
+        for row in repo.query('contract_id = ?', [contract_id], columns='id'):
+            # 链接同步标记沿用原批量 SQL 口径：只改标记，不产生字段级审计
+            repo.update_allowed(row['id'], {
+                'sync_status': 'out_of_sync',
+                'synced_version_id': version_id,
+                'updated_by': actor,
+            }, audit=False)
 
     # ------------------------------------------------------------------ 读取
     def _load_contract(self, contract_id: Any) -> Dict[str, Any]:

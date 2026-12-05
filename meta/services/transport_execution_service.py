@@ -19,6 +19,9 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.meta_repository import MetaRepository
+from meta.core.transition_service import TransitionService
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core.asset_rule_codes import (
     TM_HANDOVER_DISCREPANCY_INVALID, TM_HANDOVER_SEQ_INVALID,
     TM_LOAD_SEAL_REQUIRED, TM_LOAD_STAGE_INCOMPLETE,
@@ -31,12 +34,12 @@ from meta.core.parameter_reader import read_parameter
 from meta.core.rule_trace import trace_error
 from meta.services.transport_dims import dims_for_shipment
 
-HANDOVER_TABLE = 'transport_handovers'
+HANDOVER_TABLE = MetadataResolver.table_name('transport_handover', 'transport_handovers')
 TRACE_OBJECT_TYPE = 'transport_handover'
-APPOINTMENT_TABLE = 'transport_appointments'
-TASK_TABLE = 'tasks'
-WT_TABLE = 'warehouse_tasks'
-GROUP_TABLE = 'task_groups'
+APPOINTMENT_TABLE = MetadataResolver.table_name('transport_appointment', 'transport_appointments')
+TASK_TABLE = MetadataResolver.table_name('task', 'tasks')
+WT_TABLE = MetadataResolver.table_name('warehouse_task', 'warehouse_tasks')
+GROUP_TABLE = MetadataResolver.table_name('task_group', 'task_groups')
 
 HANDOVER_TYPES = ('load', 'unload', 'return')
 TRANSPORT_REASON_SCOPES = ('transport', 'common')
@@ -65,10 +68,6 @@ REVERSE_FLOWS = {
     'R4': {'handover': 'return', 'inventory_effect': 'none'},
     'R5': {'handover': 'unload', 'inventory_effect': 'receipt'},
 }
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _to_int(value: Any) -> int:
@@ -214,7 +213,7 @@ class TransportExecutionService:
         if not _blank(discrepancy_code) and discrepancy_required:
             self._assert_discrepancy_code(discrepancy_code)
 
-        now = _now()
+        now = MetaRepository.now()
         with self.ds.transaction():
             cursor = self.ds.execute(
                 'INSERT INTO %s (doc_ref_type, doc_ref_id, handover_type, seq, '
@@ -341,7 +340,7 @@ class TransportExecutionService:
 
         task_ids: List[Any] = []
         created = 0
-        now = _now()
+        now = MetaRepository.now()
         for index, line in enumerate(lines, start=1):
             line_key = str(line.get('line_key') or index)
             origin_key = 'putaway:%s:%s:%s' % (doc_ref_type,
@@ -420,7 +419,7 @@ class TransportExecutionService:
                     {'group_no': group_no, 'task_id': task_id,
                      'group_id': tasks[0].get('group_id')})
 
-        now = _now()
+        now = MetaRepository.now()
         with self.ds.transaction():
             cursor = self.ds.execute(
                 'INSERT INTO %s (group_no, group_type, title, status, org_id, '
@@ -490,6 +489,11 @@ class TransportExecutionService:
         hu_int = _to_int(hu_id)
         if not hu_int:
             return
-        self.ds.execute(
-            "UPDATE handling_units SET status = 'open' WHERE id = ? "
-            "AND status IN ('shipped', 'in_transit')", [hu_int])
+        rows = self.ds.query(
+            "SELECT status FROM handling_units WHERE id = ?", [hu_int])
+        current = str(rows[0].get("status") or "") if rows else ""
+        if current not in ("shipped", "in_transit"):
+            return
+        TransitionService(self.ds, "handling_unit", "handling_units",
+                          updated_at_column=None).apply(
+            "return_empty", hu_int, from_state=current, to_state="open")

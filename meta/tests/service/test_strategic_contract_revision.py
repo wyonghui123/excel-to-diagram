@@ -22,10 +22,12 @@ from meta.services.strategic_contract_revision import (
 
 
 class FakeDS:
-    def __init__(self, *, contract=None, revisions=None, versions=None):
+    def __init__(self, *, contract=None, revisions=None, versions=None,
+                 links=None):
         self.contract = contract
         self.revisions = list(revisions or [])
         self.versions = list(versions or [])
+        self.links = list(links or [{'id': 101}, {'id': 102}])
         self.updates = []
         self.executes = []
 
@@ -40,6 +42,8 @@ class FakeDS:
         if 'from contract_versions where id' in text:
             return [v for v in self.versions
                     if v['id'] == params[0] and v['contract_id'] == params[1]]
+        if 'from contract_links where contract_id' in text:
+            return [dict(link) for link in self.links]
         raise AssertionError('unexpected query: ' + sql)
 
     def update(self, table_name, id_value, data):
@@ -294,10 +298,12 @@ def test_apply_amendment_switches_current_version_and_links(state_calls):
 
     assert result['status'] == 'applied'
     assert ds.updates == [('contracts', 1, {'current_version_id': 12})]
-    assert len(ds.executes) == 1
-    sql, params = ds.executes[0]
-    assert 'contract_links' in sql
-    assert params == ['out_of_sync', 12, 5, 1]
+    link_params = [params for sql, params in ds.executes
+                   if 'UPDATE contract_links' in sql]
+    assert link_params == [
+        ['out_of_sync', 12, 5, 101],
+        ['out_of_sync', 12, 5, 102],
+    ]
     assert state_calls[-1]['object_type'] == 'contract_revision'
     assert state_calls[-1]['action'] == 'apply'
     assert state_calls[-1]['kwargs']['extra_fields']['applied_at']
@@ -321,9 +327,12 @@ def test_apply_termination_transitions_contract_and_version(state_calls):
     assert state_calls[1]['action'] == 'terminate'
     assert state_calls[1]['record_id'] == 11
     assert state_calls[-1]['action'] == 'apply'
-    link_sql, link_params = ds.executes[0]
-    assert 'UPDATE contract_links' in link_sql
-    assert link_params == ['out_of_sync', 11, 5, 1]
+    link_params = [params for sql, params in ds.executes
+                   if 'UPDATE contract_links' in sql]
+    assert link_params == [
+        ['out_of_sync', 11, 5, 101],
+        ['out_of_sync', 11, 5, 102],
+    ]
 
 
 def test_apply_termination_skips_non_published_version(state_calls):
@@ -337,7 +346,12 @@ def test_apply_termination_skips_non_published_version(state_calls):
     assert ds.updates == []
     assert [c['object_type'] for c in state_calls] == [
         'contract', 'contract_revision']
-    assert ds.executes[0][1] == ['out_of_sync', 11, 5, 1]
+    link_params = [params for sql, params in ds.executes
+                   if 'UPDATE contract_links' in sql]
+    assert link_params == [
+        ['out_of_sync', 11, 5, 101],
+        ['out_of_sync', 11, 5, 102],
+    ]
 
 
 def test_apply_price_update_only_marks_links(state_calls):
@@ -348,8 +362,12 @@ def test_apply_price_update_only_marks_links(state_calls):
     service.apply(31)
 
     assert ds.updates == []
-    assert len(ds.executes) == 1
-    assert ds.executes[0][1] == ['out_of_sync', None, 5, 1]
+    link_params = [params for sql, params in ds.executes
+                   if 'UPDATE contract_links' in sql]
+    assert link_params == [
+        ['out_of_sync', None, 5, 101],
+        ['out_of_sync', None, 5, 102],
+    ]
     assert [c['action'] for c in state_calls] == ['apply']
 
 

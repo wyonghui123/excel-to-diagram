@@ -20,6 +20,8 @@
 """
 
 from __future__ import annotations
+from meta.core.meta_repository import MetaRepository
+from meta.core.metadata_resolver import MetadataResolver
 
 import json
 import logging
@@ -29,7 +31,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
-TASK_TABLE = 'automation_tasks'
+TASK_TABLE = MetadataResolver.table_name('automation_task', 'automation_tasks')
 SEQUENCE_CODE = 'AUTOMATION_TASK_NO'
 REASON_SCOPE = 'automation_task'
 
@@ -76,10 +78,6 @@ class AutomationTaskError(ValueError):
         self.status = status
         self.details = details or {}
         super().__init__('{0}: {1}'.format(code, message))
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _parse_dt(value: Any, field: str = '时间') -> Optional[datetime]:
@@ -191,7 +189,7 @@ class AutomationTaskService:
             if existing:
                 return dict(existing, duplicate=True)
 
-        stamp = _now()
+        stamp = MetaRepository.now()
         record = {
             'task_no': self._next_task_no(),
             'task_type': task_type,
@@ -412,7 +410,7 @@ class AutomationTaskService:
             'payload': None,
             'status': 'APPLIED',
             'error_code': None,
-            'created_at': _now(),
+            'created_at': MetaRepository.now(),
         }
         import sqlite3
         try:

@@ -18,6 +18,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
 
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core.datasource import get_data_source
 from meta.core.rounding import round_amount
 from meta.services.control_parameter_service import ControlParameterResolver
@@ -25,12 +26,12 @@ from meta.services.rebate_volume_service import (
     RebateVolumeService, _dec, _json,
 )
 
-CONTRACT_TABLE = 'rebate_contract'
-CONDITION_TABLE = 'rebate_condition'
-ACCRUAL_TABLE = 'rebate_accrual'
-CALENDAR_TABLE = 'rebate_accrual_calendars'
-RATE_RECORD_TABLE = 'rate_records'
-RATE_TYPE_TABLE = 'rate_types'
+CONTRACT_TABLE = MetadataResolver.table_name('rebate_contract', 'rebate_contract')
+CONDITION_TABLE = MetadataResolver.table_name('rebate_condition', 'rebate_condition')
+ACCRUAL_TABLE = MetadataResolver.table_name('rebate_accrual', 'rebate_accrual')
+CALENDAR_TABLE = MetadataResolver.table_name('rebate_accrual_calendar', 'rebate_accrual_calendars')
+RATE_RECORD_TABLE = MetadataResolver.table_name('rate_record', 'rate_records')
+RATE_TYPE_TABLE = MetadataResolver.table_name('rate_type', 'rate_types')
 
 # 聚合口径只允许 released（与 RebateVolumeService 一致），应计同源。
 ACCRUABLE_STATUSES = ('released',)

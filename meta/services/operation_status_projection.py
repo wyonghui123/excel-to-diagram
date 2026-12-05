@@ -5,13 +5,14 @@
 供旧调用方与测试过渡；新代码请直接使用 ``status_projection.apply_projection``。
 """
 from __future__ import annotations
+from meta.core.metadata_resolver import MetadataResolver
 
 import json
 from typing import Any, List, Optional, Sequence
 
 # ── 领域常量（供旧引用） ────────────────────────────────────────────────
-OPERATION_TABLE = 'work_order_operations'
-TASK_TABLE = 'tasks'
+OPERATION_TABLE = MetadataResolver.table_name('work_order_operation', 'work_order_operations')
+TASK_TABLE = MetadataResolver.table_name('task', 'tasks')
 
 STATUS_PENDING = 'pending'
 STATUS_RUNNING = 'running'

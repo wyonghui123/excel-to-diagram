@@ -33,6 +33,7 @@ import logging
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core.action_kernel import inject_user_context
 from meta.core.contract_errors import ContractError, ContractErrorCode
 from meta.services.strategic_contract_clause_triggers import (
@@ -44,11 +45,11 @@ from meta.services.strategic_contract_redline import diff as diff_text
 logger = logging.getLogger(__name__)
 
 CONTRACT_OBJECT = 'contract'
-CONTRACT_TABLE = 'contracts'
+CONTRACT_TABLE = MetadataResolver.table_name('contract', 'contracts')
 VERSION_OBJECT = 'contract_version'
-VERSION_TABLE = 'contract_versions'
+VERSION_TABLE = MetadataResolver.table_name('contract_version', 'contract_versions')
 SNAPSHOT_OBJECT = 'contract_clause_snapshot'
-SNAPSHOT_TABLE = 'contract_clause_snapshots'
+SNAPSHOT_TABLE = MetadataResolver.table_name('contract_clause_snapshot', 'contract_clause_snapshots')
 
 STATUS_PENDING = 'pending'
 STATUS_PUBLISHED = 'published'

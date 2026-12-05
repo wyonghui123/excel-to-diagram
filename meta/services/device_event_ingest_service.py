@@ -25,6 +25,8 @@ import sqlite3
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 
+from meta.core.meta_repository import MetaRepository
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core.datasource import get_data_source
 from meta.services.device_signal_mapping_service import (
     DeviceMappingError,
@@ -35,11 +37,11 @@ from meta.services.equipment_downtime_service import (
     EquipmentRuntimeError,
 )
 
-EVENT_TABLE = 'device_events'
-CONNECTION_TABLE = 'integration_connection'
-MAPPING_TABLE = 'device_signal_mappings'
-MEASUREMENT_TABLE = 'measurement_records'
-MEASURING_POINT_TABLE = 'measuring_points'
+EVENT_TABLE = MetadataResolver.table_name('device_event', 'device_events')
+CONNECTION_TABLE = MetadataResolver.table_name('integration_connection', 'integration_connection')
+MAPPING_TABLE = MetadataResolver.table_name('device_signal_mapping', 'device_signal_mappings')
+MEASUREMENT_TABLE = MetadataResolver.table_name('measurement_record', 'measurement_records')
+MEASURING_POINT_TABLE = MetadataResolver.table_name('measuring_point', 'measuring_points')
 
 SUPPORTED_EVENT_TYPES = ('DOWNTIME_START', 'DOWNTIME_END', 'MEASUREMENT')
 INBOUND_DIRECTIONS = ('inbound', 'both')
@@ -59,10 +61,6 @@ class DeviceIngestError(ValueError):
         self.status = status
         self.details = details or {}
         super().__init__('{0}: {1}'.format(code, message))
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _parse_occurred_at(value: Any) -> datetime:
@@ -283,7 +281,7 @@ class DeviceEventIngestService:
             'source_ref': event_id,
             'is_rollover': 0,
             'is_reversed': 0,
-            'created_at': _now(),
+            'created_at': MetaRepository.now(),
         }
         if isinstance(value, bool):
             payload['value_text'] = str(value)
@@ -308,7 +306,7 @@ class DeviceEventIngestService:
             'payload': _payload_summary(data.get('payload')),
             'status': status,
             'error_code': error_code,
-            'created_at': _now(),
+            'created_at': MetaRepository.now(),
         }
         try:
             record['id'] = self.ds.insert(EVENT_TABLE, record)

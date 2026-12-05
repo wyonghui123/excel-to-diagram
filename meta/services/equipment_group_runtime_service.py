@@ -15,6 +15,7 @@
 """
 
 from __future__ import annotations
+from meta.core.metadata_resolver import MetadataResolver
 
 import logging
 from collections import deque
@@ -28,10 +29,10 @@ MAX_DEPTH = 8
 ACTIVE_LIFECYCLE = ('INSTALLED', 'IN_SERVICE')
 UNPLANNED = 'unplanned'
 
-GROUP_TABLE = 'resource_groups'
-MEMBER_TABLE = 'resource_group_members'
-EQUIPMENT_TABLE = 'equipment'
-DOWNTIME_TABLE = 'equipment_downtimes'
+GROUP_TABLE = MetadataResolver.table_name('resource_group', 'resource_groups')
+MEMBER_TABLE = MetadataResolver.table_name('resource_group_member', 'resource_group_members')
+EQUIPMENT_TABLE = MetadataResolver.table_name('equipment', 'equipment')
+DOWNTIME_TABLE = MetadataResolver.table_name('equipment_downtime', 'equipment_downtimes')
 
 _TIME_FORMATS = ('%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M', '%Y-%m-%d')
 

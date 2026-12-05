@@ -13,19 +13,17 @@ import json
 from datetime import datetime
 from typing import Any, Dict, Optional
 
+from meta.core.meta_repository import MetaRepository
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core.feature_flags import is_enabled
 from meta.core.inventory_errors import InventoryError
 
-ASSET_TABLE = 'asset_tasks'
-TASK_TABLE = 'tasks'
-EVENT_TABLE = 'task_events'
-EQUIPMENT_TABLE = 'equipment'
+ASSET_TABLE = MetadataResolver.table_name('asset_task', 'asset_tasks')
+TASK_TABLE = MetadataResolver.table_name('task', 'tasks')
+EVENT_TABLE = MetadataResolver.table_name('task_event', 'task_events')
+EQUIPMENT_TABLE = MetadataResolver.table_name('equipment', 'equipment')
 FEATURE_FLAG = 'ENABLE_WMS_WORK_EXECUTION'
 CONFIRMABLE_STATUSES = ('ready', 'claimed', 'in_progress')
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _blank(value: Any) -> bool:
@@ -134,7 +132,7 @@ class AssetTaskService:
             updates.append("lifecycle_status = 'RETIRED'")
             if self._column_exists(EQUIPMENT_TABLE, 'retirement_date'):
                 updates.append('retirement_date = ?')
-                params.append(_now())
+                params.append(MetaRepository.now())
         if updates:
             params.append(equipment_id)
             self.ds.execute(
@@ -142,11 +140,16 @@ class AssetTaskService:
                 % (EQUIPMENT_TABLE, ', '.join(updates)), params)
 
     def _set_task_done(self, task_id: Any) -> None:
-        now = _now()
-        self.ds.execute(
-            'UPDATE tasks SET status = ?, started_at = COALESCE(started_at, ?), '
-            'finished_at = ?, updated_at = ? WHERE id = ?',
-            ['done', now, now, now, task_id])
+        repo = MetaRepository(self.ds, 'task')
+        current = repo.fetch(task_id) or {}
+        now = MetaRepository.now()
+        # started_at 保持首写语义（COALESCE），故先读后写而非直接覆盖
+        repo.update_allowed(task_id, {
+            'status': 'done',
+            'started_at': current.get('started_at') or now,
+            'finished_at': now,
+            'updated_at': now,
+        })
 
     def _event_posted(self, task_id: Any, client_token: str) -> bool:
         if not self._table_exists(EVENT_TABLE):
@@ -161,7 +164,7 @@ class AssetTaskService:
                      asset: Dict[str, Any], actor: Optional[str]) -> None:
         if not self._table_exists(EVENT_TABLE):
             return
-        now = _now()
+        now = MetaRepository.now()
         snapshot = {
             'client_token': client_token,
             'asset_action': asset.get('asset_action'),

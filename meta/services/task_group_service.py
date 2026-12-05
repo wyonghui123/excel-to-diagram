@@ -15,10 +15,12 @@
     （EX-24 / SOT-E17）；`transport_trip` 组不写车辆/司机（S1）。
   · 本服务只动 `task_groups` 行，不写任务状态、不产生库存事务。
 """
+from meta.core.meta_repository import MetaRepository
+from meta.core.metadata_resolver import MetadataResolver
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-GROUP_TABLE = 'task_groups'
+GROUP_TABLE = MetadataResolver.table_name('task_group', 'task_groups')
 EXECUTOR_TYPES = ('user', 'team', 'device')
 TRANSPORT_GROUP = 'transport_trip'
 
@@ -46,10 +48,6 @@ def _to_int(value: Any) -> int:
         return int(value)
     except (TypeError, ValueError):
         return 0
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 class TaskGroupError(ValueError):
@@ -183,11 +181,11 @@ class TaskGroupService:
                updates: Dict[str, Any], actor: Optional[str]) -> Dict[str, Any]:
         columns = dict(updates)
         columns['status'] = to_status
-        columns['updated_at'] = _now()
+        columns['updated_at'] = MetaRepository.now()
         if to_status == 'released' and not group.get('released_at'):
-            columns['released_at'] = _now()
+            columns['released_at'] = MetaRepository.now()
         if to_status == 'closed' and not group.get('closed_at'):
-            columns['closed_at'] = _now()
+            columns['closed_at'] = MetaRepository.now()
         if actor:
             columns['updated_by'] = actor
 

@@ -18,6 +18,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.meta_repository import MetaRepository
 from meta.core.batch_eligibility import (
     QUALITY_UNRESTRICTED, expiry_clause, quality_clause, resolve_sort,
 )
@@ -52,10 +53,6 @@ WAVE_BATCH_ALLOCATION_FAILED = 'WAVE_BATCH_ALLOCATION_FAILED'
 #: P3-A：缺口原因——保质期窗口过滤掉全部候选 / 无可拣余额
 WAVE_SHELF_LIFE_FILTERED = 'WAVE_SHELF_LIFE_FILTERED'
 WAVE_NO_AVAILABLE_BALANCE = 'WAVE_NO_AVAILABLE_BALANCE'
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _to_int(value: Any) -> int:
@@ -277,31 +274,42 @@ class WaveAllocationService:
             return existing[0]['id'], False
 
         task_id = uuid.uuid4().hex
-        now = _now()
+        now = MetaRepository.now()
         item_id = _to_int(line.get('item_id'))
         batch_id = _to_int(candidate.get('batch_id'))
         if not batch_id:
             # P3-3：批次管理物料在余额未带批时按策略补齐 WT 快照
             batch_id = self._allocate_batch(item_id, org_id, qty)
         # EX-17：波次任务经预留取来源，不写 doc_ref
-        self.ds.execute(
-            'INSERT INTO tasks (id, title, type, status, priority, '
-            'executor_type, task_kind, origin_key, created_by, created_at, '
-            'updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [task_id, '波次 %s 行 %s 拣货' % (wave.get('wave_no'),
-                                             line.get('line_no')),
-             TASK_TYPE, 'ready', 'P2', 'human', TASK_KIND_PICK, origin_key,
-             actor, now, now])
-        self.ds.execute(
-            'INSERT INTO warehouse_tasks (task_id, from_location_id, '
-            'to_location_id, item_id, uom_id, qty, base_qty, batch_id, '
-            'stock_status, reservation_id, wave_id, wave_line_id, created_at) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [task_id, _to_int(candidate.get('location_id')), to_location_id,
-             item_id, uom_id, qty, qty, batch_id or None,
-             candidate.get('stock_status') or 'unrestricted',
-             reservation_id or None, _to_int(wave.get('id')),
-             _to_int(line.get('id')), now])
+        MetaRepository(self.ds, 'task').insert({
+            'id': task_id,
+            'title': '波次 %s 行 %s 拣货' % (wave.get('wave_no'),
+                                            line.get('line_no')),
+            'type': TASK_TYPE,
+            'status': 'ready',
+            'priority': 'P2',
+            'executor_type': 'human',
+            'task_kind': TASK_KIND_PICK,
+            'origin_key': origin_key,
+            'created_by': actor,
+            'created_at': now,
+            'updated_at': now,
+        })
+        MetaRepository(self.ds, 'warehouse_task').insert({
+            'task_id': task_id,
+            'from_location_id': _to_int(candidate.get('location_id')),
+            'to_location_id': to_location_id,
+            'item_id': item_id,
+            'uom_id': uom_id,
+            'qty': qty,
+            'base_qty': qty,
+            'batch_id': batch_id or None,
+            'stock_status': candidate.get('stock_status') or 'unrestricted',
+            'reservation_id': reservation_id or None,
+            'wave_id': _to_int(wave.get('id')),
+            'wave_line_id': _to_int(line.get('id')),
+            'created_at': now,
+        })
         return task_id, True
 
     def _allocate_batch(self, item_id: int, org_id: int, qty: float) -> int:

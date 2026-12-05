@@ -24,6 +24,7 @@
   BALANCE_SHORTAGE          sealed 箱内物料数量超过该库位余额
   IN_TRANSIT_LEGACY         仍在用 in_transit 状态的历史 HU（信息项）
 """
+from meta.core.metadata_resolver import MetadataResolver
 
 import json
 import sqlite3
@@ -31,12 +32,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-HU_TABLE = 'handling_units'
-ITEM_TABLE = 'handling_unit_items'
-TX_TABLE = 'hu_transactions'
-SERIAL_TABLE = 'serial_numbers'
-BALANCE_TABLE = 'inventory_balances'
-LINK_TABLE = 'document_hu_links'
+HU_TABLE = MetadataResolver.table_name('handling_unit', 'handling_units')
+ITEM_TABLE = MetadataResolver.table_name('handling_unit_item', 'handling_unit_items')
+TX_TABLE = MetadataResolver.table_name('hu_transaction', 'hu_transactions')
+SERIAL_TABLE = MetadataResolver.table_name('serial_number', 'serial_numbers')
+BALANCE_TABLE = MetadataResolver.table_name('inventory_balance', 'inventory_balances')
+LINK_TABLE = MetadataResolver.table_name('document_hu_link', 'document_hu_links')
 
 #: 单个检查码最多输出的明细条数，防止扫描报告失控
 MAX_PER_CODE = 500

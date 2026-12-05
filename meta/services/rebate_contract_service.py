@@ -12,21 +12,23 @@
 
 本模块是返利合同域的唯一写入方；事务在此自持，动作 handler 只做参数收敛。
 """
+from meta.core.meta_repository import MetaRepository
+from meta.core.metadata_resolver import MetadataResolver
 
 import json
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-CONTRACT_TABLE = 'rebate_contract'
-TYPE_TABLE = 'rebate_contract_type'
-ELIGIBILITY_TABLE = 'rebate_eligibility'
-CONDITION_TABLE = 'rebate_condition'
-CALENDAR_TABLE = 'rebate_settlement_calendar'
-SETTLEMENT_TABLE = 'rebate_settlement'
-ACCRUAL_TABLE = 'rebate_accrual'
-KEY_SCHEMA_TABLE = 'key_schemas'
-RATE_RECORD_TABLE = 'rate_records'
-RATE_TYPE_TABLE = 'rate_types'
+CONTRACT_TABLE = MetadataResolver.table_name('rebate_contract', 'rebate_contract')
+TYPE_TABLE = MetadataResolver.table_name('rebate_contract_type', 'rebate_contract_type')
+ELIGIBILITY_TABLE = MetadataResolver.table_name('rebate_eligibility', 'rebate_eligibility')
+CONDITION_TABLE = MetadataResolver.table_name('rebate_condition', 'rebate_condition')
+CALENDAR_TABLE = MetadataResolver.table_name('rebate_settlement_calendar', 'rebate_settlement_calendar')
+SETTLEMENT_TABLE = MetadataResolver.table_name('rebate_settlement', 'rebate_settlement')
+ACCRUAL_TABLE = MetadataResolver.table_name('rebate_accrual', 'rebate_accrual')
+KEY_SCHEMA_TABLE = MetadataResolver.table_name('key_schema', 'key_schemas')
+RATE_RECORD_TABLE = MetadataResolver.table_name('rate_record', 'rate_records')
+RATE_TYPE_TABLE = MetadataResolver.table_name('rate_type', 'rate_types')
 
 # 只有 released 才可聚合业务量（locked 是旧版本/人工锁定的只读态）
 AGGREGATABLE_STATUSES = ('released',)
@@ -86,10 +88,6 @@ TRANSITIONS = {
     'cancel': (('draft', 'approved'), 'cancelled', None),
     'expire': (('released', 'locked'), 'expired', None),
 }
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _date_part(value: Any) -> str:
@@ -168,7 +166,7 @@ class RebateContractService(object):
         data['status'] = 'draft'
         data['version'] = int(data.get('version') or 1)
         data['parent_version_id'] = None
-        now = _now()
+        now = MetaRepository.now()
         data['created_at'] = now
         data['updated_at'] = now
         data['created_by'] = actor or data.get('created_by') or 'system'
@@ -230,7 +228,7 @@ class RebateContractService(object):
                     'CONTRACT_READONLY',
                     '合同已审批，不可修改：{0}'.format(', '.join(blocked)))
 
-        updates['updated_at'] = _now()
+        updates['updated_at'] = MetaRepository.now()
         updates['updated_by'] = actor or 'system'
         with self.ds.transaction():
             self.ds.update(CONTRACT_TABLE, contract_id, updates)
@@ -257,7 +255,7 @@ class RebateContractService(object):
         data['approved_at'] = None
         data['released_at'] = None
         data['closed_at'] = None
-        now = _now()
+        now = MetaRepository.now()
         data['created_at'] = now
         data['updated_at'] = now
         data['created_by'] = actor or 'system'
@@ -290,7 +288,7 @@ class RebateContractService(object):
                 '合同状态 {0} 不能执行 {1}（允许：{2}）'.format(
                     current_status, action, ', '.join(allowed_from)))
 
-        now = _now()
+        now = MetaRepository.now()
         updates = {
             'status': target,
             'updated_at': now,
@@ -313,7 +311,7 @@ class RebateContractService(object):
     def expire_contracts(self, as_of: Optional[str] = None,
                          actor: Optional[str] = None) -> List[Dict[str, Any]]:
         """到期作业：released/locked 且 valid_to < as_of 的合同置 expired。"""
-        cutoff = _date_part(as_of) or _date_part(_now())
+        cutoff = _date_part(as_of) or _date_part(MetaRepository.now())
         rows = self.ds.query(
             "SELECT * FROM {0} WHERE status IN ('released', 'locked')".format(
                 CONTRACT_TABLE))
@@ -413,7 +411,7 @@ class RebateContractService(object):
                 'DUPLICATE_SEQ',
                 '资格行序号已存在：{0}'.format(data['seq']))
 
-        now = _now()
+        now = MetaRepository.now()
         data['created_at'] = now
         data['updated_at'] = now
         data['created_by'] = actor or 'system'
@@ -464,7 +462,7 @@ class RebateContractService(object):
         data['contract_id'] = contract['id']
         data['tax_inclusive'] = 0
         data['status'] = data.get('status') or 'active'
-        now = _now()
+        now = MetaRepository.now()
         data['created_at'] = now
         data['updated_at'] = now
         data['created_by'] = actor or 'system'
@@ -604,7 +602,7 @@ class RebateContractService(object):
         return overlaps
 
     def _copy_children(self, source_id: Any, target_id: Any, actor: Optional[str]) -> None:
-        now = _now()
+        now = MetaRepository.now()
         for table in (ELIGIBILITY_TABLE, CONDITION_TABLE):
             rows = self.ds.find(table, {'contract_id': source_id})
             for row in rows:

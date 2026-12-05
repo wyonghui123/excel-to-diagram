@@ -19,6 +19,7 @@ import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core.meta_repository import MetaRepository
 from meta.core.posting_primitives import PostingContext, build_entries
 from meta.core.state_action import apply_state
@@ -31,8 +32,8 @@ STATUS_POSTED = 'posted'
 STATUS_REVERSED = 'reversed'
 
 LEDGER_VIEW = 'v_supplier_uninvoiced_line'
-RUN_TABLE = 'grir_accrual_runs'
-LINE_TABLE = 'grir_accrual_lines'
+RUN_TABLE = MetadataResolver.table_name('grir_accrual_run', 'grir_accrual_runs')
+LINE_TABLE = MetadataResolver.table_name('grir_accrual_line', 'grir_accrual_lines')
 OBJECT_ID = 'grir_accrual_run'
 LINE_OBJECT_ID = 'grir_accrual_line'
 
@@ -66,10 +67,6 @@ def _num(value: Any) -> float:
         return float(value)
     except (TypeError, ValueError):
         return 0.0
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _period_end(period_code: str) -> str:
@@ -299,7 +296,7 @@ class GrirAccrualService:
                 field_name='period_code', rule=GRIR_NO_ELIGIBLE_LINES)
 
         run_no = 'GRIR-{0}-{1}-{2}'.format(period, org, currency)
-        now = _now()
+        now = MetaRepository.now()
         with self.ds.transaction():
             run_id = MetaRepository(self.ds, OBJECT_ID).insert({
                 'run_no': run_no,
@@ -361,7 +358,7 @@ class GrirAccrualService:
 
         entries = self._entries(header, lines)
         self._assert_balanced(entries, lines)
-        posted_at = _now()
+        posted_at = MetaRepository.now()
         apply_state(
             self.ds, OBJECT_ID, RUN_TABLE, 'post', header.get('id'),
             extra_fields={'posted_at': posted_at},
@@ -461,7 +458,7 @@ class GrirAccrualService:
                 field_name='period_code', rule=GRIR_REVERSAL_PERIOD_EXISTS)
 
         run_no = 'GRIR-{0}-{1}-{2}'.format(next_period, org, currency)
-        now = _now()
+        now = MetaRepository.now()
         run_id = MetaRepository(self.ds, OBJECT_ID).insert({
             'run_no': run_no,
             'period_code': next_period,
@@ -590,5 +587,5 @@ class GrirAccrualService:
                 'line_count': sum(_to_int(row.get('line_count')) for row in rows),
             },
             'as_of': cutoff or None,
-            'generated_at': _now(),
+            'generated_at': MetaRepository.now(),
         }

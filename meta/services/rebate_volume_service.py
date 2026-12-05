@@ -19,28 +19,29 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core.datasource import get_data_source
 from meta.core.tenant_sql_guard import tenant_condition
 
-CONTRACT_TABLE = 'rebate_contract'
-ELIGIBILITY_TABLE = 'rebate_eligibility'
-CONDITION_TABLE = 'rebate_condition'
-SNAPSHOT_TABLE = 'rebate_volume_snapshot'
-KEY_SCHEMA_TABLE = 'key_schemas'
-RATE_RECORD_TABLE = 'rate_records'
-SETTLEMENT_TABLE = 'rebate_settlement'
-CONTRACT_TYPE_TABLE = 'rebate_contract_type'
-INVOICE_TABLE = 'customer_invoices'
-INVOICE_LINE_TABLE = 'customer_invoice_lines'
-CURRENCY_TABLE = 'currencies'
-ITEM_TABLE = 'items'
+CONTRACT_TABLE = MetadataResolver.table_name('rebate_contract', 'rebate_contract')
+ELIGIBILITY_TABLE = MetadataResolver.table_name('rebate_eligibility', 'rebate_eligibility')
+CONDITION_TABLE = MetadataResolver.table_name('rebate_condition', 'rebate_condition')
+SNAPSHOT_TABLE = MetadataResolver.table_name('rebate_volume_snapshot', 'rebate_volume_snapshot')
+KEY_SCHEMA_TABLE = MetadataResolver.table_name('key_schema', 'key_schemas')
+RATE_RECORD_TABLE = MetadataResolver.table_name('rate_record', 'rate_records')
+SETTLEMENT_TABLE = MetadataResolver.table_name('rebate_settlement', 'rebate_settlement')
+CONTRACT_TYPE_TABLE = MetadataResolver.table_name('rebate_contract_type', 'rebate_contract_type')
+INVOICE_TABLE = MetadataResolver.table_name('customer_invoice', 'customer_invoices')
+INVOICE_LINE_TABLE = MetadataResolver.table_name('customer_invoice_line', 'customer_invoice_lines')
+CURRENCY_TABLE = MetadataResolver.table_name('currency', 'currencies')
+ITEM_TABLE = MetadataResolver.table_name('item', 'items')
 #: 采购侧事实源：收货（accrual 口径）与供应商发票（settlement 口径）。
-DELIVERY_TABLE = 'deliveries'
-DELIVERY_LINE_TABLE = 'delivery_lines'
-PO_TABLE = 'purchase_orders'
-PO_LINE_TABLE = 'purchase_order_lines'
-VENDOR_INVOICE_TABLE = 'vendor_invoices'
-VENDOR_INVOICE_LINE_TABLE = 'vendor_invoice_lines'
+DELIVERY_TABLE = MetadataResolver.table_name('delivery', 'deliveries')
+DELIVERY_LINE_TABLE = MetadataResolver.table_name('delivery_line', 'delivery_lines')
+PO_TABLE = MetadataResolver.table_name('purchase_order', 'purchase_orders')
+PO_LINE_TABLE = MetadataResolver.table_name('purchase_order_line', 'purchase_order_lines')
+VENDOR_INVOICE_TABLE = MetadataResolver.table_name('vendor_invoice', 'vendor_invoices')
+VENDOR_INVOICE_LINE_TABLE = MetadataResolver.table_name('vendor_invoice_line', 'vendor_invoice_lines')
 PURCHASE_DOC_TYPES = ('purchase_delivery', 'purchase_return')
 PURCHASE_FACT_BASES = ('invoice_date', 'receipt_date')
 

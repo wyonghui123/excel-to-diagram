@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
+# 表名恒为物理表：未建模为 BO（技术埋点流水），平台检查按例外登记基线。
 RF_TELEMETRY_TABLE = 'rf_telemetry_events'
 RF_TELEMETRY_EVENTS = (
     'rf_task_open',

@@ -12,16 +12,17 @@
   · dry_run 只输出差异不落库；写路径失败时以「事件已提交、投影待修复」
     为合法中间态，由本服务收敛。
 """
+from meta.core.metadata_resolver import MetadataResolver
 
 import logging
 from typing import Any, Dict, List, Optional, Set
 
 logger = logging.getLogger(__name__)
 
-HU_TABLE = 'handling_units'
-ITEM_TABLE = 'handling_unit_items'
-TX_TABLE = 'hu_transactions'
-SERIAL_TABLE = 'serial_numbers'
+HU_TABLE = MetadataResolver.table_name('handling_unit', 'handling_units')
+ITEM_TABLE = MetadataResolver.table_name('handling_unit_item', 'handling_unit_items')
+TX_TABLE = MetadataResolver.table_name('hu_transaction', 'hu_transactions')
+SERIAL_TABLE = MetadataResolver.table_name('serial_number', 'serial_numbers')
 
 #: 会改变结构投影（子箱/序列行、父子关系）的事件类型
 STRUCTURAL_TXN = ('pack', 'unpack', 'consolidate', 'split', 'void')

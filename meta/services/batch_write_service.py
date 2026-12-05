@@ -14,6 +14,8 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, Optional
 
+from meta.core.meta_repository import MetaRepository
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core.batch_eligibility import derive_expiry
 from meta.services.batch_service import (
     SOURCE_MANUAL, STATUS_PLANNED, QUALITY_UNRESTRICTED, BatchError,
@@ -22,8 +24,8 @@ from meta.services.batch_service import (
 
 logger = logging.getLogger(__name__)
 
-BATCH_TABLE = 'batches'
-ITEM_TABLE = 'items'
+BATCH_TABLE = MetadataResolver.table_name('batch', 'batches')
+ITEM_TABLE = MetadataResolver.table_name('item', 'items')
 
 #: 可写入的批次列（白名单）
 INSERT_COLUMNS = (
@@ -64,10 +66,6 @@ def _as_int(value: Any) -> Optional[int]:
         return None
 
 
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
 class BatchWriteService:
     """批次写入（建批 / 解析）服务。"""
 
@@ -103,7 +101,7 @@ class BatchWriteService:
         row.setdefault('status', STATUS_PLANNED)
         row.setdefault('quality_status', QUALITY_UNRESTRICTED)
         row.setdefault('source', SOURCE_MANUAL)
-        now = _now()
+        now = MetaRepository.now()
         row.setdefault('created_at', now)
         row.setdefault('updated_at', now)
         try:

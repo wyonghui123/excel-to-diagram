@@ -18,10 +18,11 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core.datasource import get_data_source
 
-MAPPING_TABLE = 'device_signal_mappings'
-CONNECTION_TABLE = 'integration_connection'
+MAPPING_TABLE = MetadataResolver.table_name('device_signal_mapping', 'device_signal_mappings')
+CONNECTION_TABLE = MetadataResolver.table_name('integration_connection', 'integration_connection')
 
 TAG_KINDS = ('MEASUREMENT', 'DOWNTIME')
 INBOUND_DIRECTIONS = ('inbound', 'both')

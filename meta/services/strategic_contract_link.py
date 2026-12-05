@@ -26,14 +26,15 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core.action_kernel import inject_user_context
 from meta.core.contract_errors import ContractError, ContractErrorCode
 
 logger = logging.getLogger(__name__)
 
-CONTRACT_TABLE = 'contracts'
+CONTRACT_TABLE = MetadataResolver.table_name('contract', 'contracts')
 LINK_OBJECT = 'contract_link'
-LINK_TABLE = 'contract_links'
+LINK_TABLE = MetadataResolver.table_name('contract_link', 'contract_links')
 
 STATUS_PUBLISHED = 'published'
 

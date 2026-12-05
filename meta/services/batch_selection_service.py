@@ -16,6 +16,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core import stock_status_policy
 from meta.core.batch_eligibility import remaining_shelf_life_days
 from meta.core.hook_registry import get_hook
@@ -43,7 +44,7 @@ def _as_int(value: Any) -> Optional[int]:
         return None
 
 BATCH_TABLE = 'batches'
-BAL_TABLE = 'inventory_balances'
+BAL_TABLE = MetadataResolver.table_name('inventory_balance', 'inventory_balances')
 
 
 def _num(value: Any) -> float:

@@ -37,6 +37,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core.asset_rule_codes import (
     FAILURE_CODE_ENUM_TYPE,
     RULES,
@@ -118,8 +119,8 @@ STRUCTURE_LINE_TABLE = 'item_structure_lines'
 CALENDAR_TABLE = 'calendars'
 CALENDAR_DAY_TABLE = 'calendar_days'
 CHANGE_EVENT_TABLE = 'change_events'
-RESERVATION_TABLE = 'inventory_reservations'
-ITEM_TABLE = 'items'
+RESERVATION_TABLE = MetadataResolver.table_name('inventory_reservation', 'inventory_reservations')
+ITEM_TABLE = MetadataResolver.table_name('item', 'items')
 
 #: 备件预留校验（G4）：组件级 soft 预留的唯一事实源
 SPARE_DEMAND_TYPE = 'work_order_component'
@@ -131,7 +132,7 @@ SPARE_STATUS_SHORT = 'SHORT'
 SPARE_SHORTAGE_EVENT = 'wo.material_shortage'
 
 #: 工作许可（G5 / 批次 4）
-PERMIT_TABLE = 'work_order_permits'
+PERMIT_TABLE = MetadataResolver.table_name('work_order_permit', 'work_order_permits')
 PERMIT_SEQUENCE_CODE = 'PT'
 PERMIT_SEQUENCE_PATTERN = 'PT-{DATE:yyyymm}-{SEQ:6}'
 PERMIT_STATUS_DRAFT = 'draft'
@@ -157,7 +158,7 @@ PERMIT_REASON_EXPIRED = 'expired'
 OVER_ISSUE_POLICY_CODE = 'WO_OVER_ISSUE'
 OVER_ISSUE_APPROVER_ROLE = 'planner'
 OVER_ISSUE_APPROVED_TASK_STATUSES = ('done',)
-TASK_TABLE = 'tasks'
+TASK_TABLE = MetadataResolver.table_name('task', 'tasks')
 
 #: 批次 6 预算守卫（v393）：工单预算优先，缺失时回退项目预算（仅总额上限）
 #  · 控制参数 asset.budget.control_mode = off|warn|block（默认 off）；
@@ -169,8 +170,8 @@ BUDGET_MODE_WARN = 'warn'
 BUDGET_MODE_BLOCK = 'block'
 BUDGET_WARN_EVENT = 'wo.budget_warn'
 BUDGET_TASK_COLUMN = 'budget_override_task_id'
-COST_TABLE = 'work_order_cost'
-PROJECT_TABLE = 'projects'
+COST_TABLE = MetadataResolver.table_name('work_order_cost', 'work_order_cost')
+PROJECT_TABLE = MetadataResolver.table_name('project', 'projects')
 
 SCHEDULE_KIND_SERVICE = 'service'
 

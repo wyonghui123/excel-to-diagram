@@ -15,14 +15,15 @@
 """
 
 from __future__ import annotations
+from meta.core.metadata_resolver import MetadataResolver
 
 import logging
 from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
 
-EQUIPMENT_TABLE = 'equipment'
-DOWNTIME_TABLE = 'equipment_downtimes'
+EQUIPMENT_TABLE = MetadataResolver.table_name('equipment', 'equipment')
+DOWNTIME_TABLE = MetadataResolver.table_name('equipment_downtime', 'equipment_downtimes')
 
 STATUS_VALUES = ('RUNNING', 'IDLE', 'SETUP', 'DOWN', 'MAINTENANCE', 'OFFLINE')
 

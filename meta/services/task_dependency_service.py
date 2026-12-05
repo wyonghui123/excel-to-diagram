@@ -14,16 +14,14 @@ import json
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.meta_repository import MetaRepository
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core.workflow_engine import deps_satisfied
 from meta.core.inventory_errors import InventoryError
 
-DEP_TABLE = 'task_dependencies'
-TASK_TABLE = 'tasks'
+DEP_TABLE = MetadataResolver.table_name('task_dependency', 'task_dependencies')
+TASK_TABLE = MetadataResolver.table_name('task', 'tasks')
 DEPENDENCY_TYPES = ('FS', 'SS', 'FF', 'SF')
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _blank(value: Any) -> bool:
@@ -68,16 +66,18 @@ class TaskDependencyService:
                 'TASK_DEPENDENCY_CYCLE', '依赖会形成环路',
                 {'predecessor_task_id': predecessor,
                  'successor_task_id': successor})
-        cursor = self.ds.execute(
-            'INSERT INTO %s (predecessor_task_id, successor_task_id, '
-            'dependency_type, lag_minutes, created_at, updated_at) '
-            'VALUES (?, ?, ?, ?, ?, ?)' % DEP_TABLE,
-            [predecessor, successor, dependency_type, int(lag_minutes or 0),
-             _now(), _now()])
+        cursor = MetaRepository(self.ds, 'task_dependency').insert({
+            'predecessor_task_id': predecessor,
+            'successor_task_id': successor,
+            'dependency_type': dependency_type,
+            'lag_minutes': int(lag_minutes or 0),
+            'created_at': MetaRepository.now(),
+            'updated_at': MetaRepository.now(),
+        })
         # 单一物化源：加边即刷新投影，避免 tasks.deps 与依赖表漂移
         if dependency_type == 'FS':
             self._materialize(successor)
-        return {'id': cursor.lastrowid, 'dependency_type': dependency_type,
+        return {'id': cursor, 'dependency_type': dependency_type,
                 'created': True}
 
     def materialize_deps(self, successor_task_id: Any) -> List[Dict[str, Any]]:
@@ -92,9 +92,10 @@ class TaskDependencyService:
             % DEP_TABLE, [successor_task_id])
         deps = [{'task_id': str(row['predecessor_task_id']), 'when': 'done'}
                 for row in rows]
-        self.ds.execute(
-            'UPDATE tasks SET deps = ?, updated_at = ? WHERE id = ?',
-            [json.dumps(deps, ensure_ascii=False), _now(), successor_task_id])
+        MetaRepository(self.ds, 'task').update_allowed(successor_task_id, {
+            'deps': json.dumps(deps, ensure_ascii=False),
+            'updated_at': MetaRepository.now(),
+        })
         return deps
 
     def can_start(self, task_id: Any) -> bool:

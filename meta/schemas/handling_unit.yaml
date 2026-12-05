@@ -573,6 +573,10 @@ transitions:
   - action: receive
     from: [in_transit]
     to: shipped
+  - action: return_empty
+    # 交付退回：空容器在已签收 / 在途状态下直接回到可用（open）。
+    from: [shipped, in_transit]
+    to: open
 
 indexes:
   - fields: [org_id, hu_no]

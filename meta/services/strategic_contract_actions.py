@@ -24,13 +24,14 @@ import logging
 from datetime import date, datetime
 from typing import Any, Dict, Optional
 
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core.action_kernel import inject_user_context
 from meta.core.contract_errors import ContractError, ContractErrorCode
 
 logger = logging.getLogger(__name__)
 
 CONTRACT_OBJECT = 'contract'
-CONTRACT_TABLE = 'contracts'
+CONTRACT_TABLE = MetadataResolver.table_name('contract', 'contracts')
 STATUS_RENEWABLE = ('published', 'expired')
 
 # 续约新合同复制的头字段（业务键 / 编号 / 版本 / 状态一律不复制）

@@ -83,10 +83,6 @@ def _blank(value):
     return value is None or (isinstance(value, str) and not value.strip())
 
 
-def _now():
-    return datetime.now(timezone.utc).astimezone().strftime('%Y-%m-%d %H:%M:%S')
-
-
 def _today():
     return datetime.now().strftime('%Y-%m-%d')
 
@@ -221,7 +217,7 @@ class SupplierUninvoicedInvoiceGenerator:
             }
 
         invoice_no = self._allocate_number(when, document_type_id)
-        now = _now()
+        now = MetaRepository.now()
         header_values = dict(header_values)
         header_values.update({
             'invoice_no': invoice_no,

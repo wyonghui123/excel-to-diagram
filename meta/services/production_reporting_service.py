@@ -19,6 +19,8 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
+from meta.core.meta_repository import MetaRepository
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core.asset_rule_codes import (
     PRODUCTION_CONSUMPTION_OVER_TOLERANCE,
     PRODUCTION_DISPOSITION_REQUIRED,
@@ -55,16 +57,16 @@ from meta.services.work_order_dims import dims_for_work_order
 logger = logging.getLogger(__name__)
 
 FEATURE_FLAG = 'ENABLE_WMS_WORK_EXECUTION'
-HEADER_TABLE = 'production_tasks'
-OUTPUT_TABLE = 'production_task_outputs'
-OPERATION_TABLE = 'work_order_operations'
-DEF_OUTPUT_TABLE = 'work_definition_operation_outputs'
-DEF_OPERATION_TABLE = 'work_definition_operations'
-REQUIREMENT_TABLE = 'work_definition_item_requirements'
-WORK_ORDER_TABLE = 'work_orders'
-COMPONENT_TABLE = 'work_order_components'
-DEF_SEQUENCE_TABLE = 'work_definition_sequences'
-EVENT_TABLE = 'task_events'
+HEADER_TABLE = MetadataResolver.table_name('production_task', 'production_tasks')
+OUTPUT_TABLE = MetadataResolver.table_name('production_task_output', 'production_task_outputs')
+OPERATION_TABLE = MetadataResolver.table_name('work_order_operation', 'work_order_operations')
+DEF_OUTPUT_TABLE = MetadataResolver.table_name('work_definition_operation_output', 'work_definition_operation_outputs')
+DEF_OPERATION_TABLE = MetadataResolver.table_name('work_definition_operation', 'work_definition_operations')
+REQUIREMENT_TABLE = MetadataResolver.table_name('work_definition_item_requirement', 'work_definition_item_requirements')
+WORK_ORDER_TABLE = MetadataResolver.table_name('work_order', 'work_orders')
+COMPONENT_TABLE = MetadataResolver.table_name('work_order_component', 'work_order_components')
+DEF_SEQUENCE_TABLE = MetadataResolver.table_name('work_definition_sequence', 'work_definition_sequences')
+EVENT_TABLE = MetadataResolver.table_name('task_event', 'task_events')
 RCV_DOC_TYPE = 'production_task_output'
 ISSUE_DOC_TYPE = 'production_task'
 #: 产出/倒冲容差模式（与 `PARAM_PRODUCTION_TOLERANCE_MODE` 取值一致）
@@ -86,10 +88,6 @@ def _rule_details(code: str, trace_id: str, task_id: Any,
                'object_type': TRACE_OBJECT_TYPE, 'object_id': task_id}
     details.update(extra)
     return details
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _blank(value: Any) -> bool:
@@ -201,7 +199,7 @@ class ProductionReportingService:
                                   else operation.get('resource_group_id')),
             'inspection_id': inspection_id,
             'source_task_id': source_task_id or None,
-            'created_at': _now()})
+            'created_at': MetaRepository.now()})
         self._link_operation(task_id, operation_id)
         return self._header(task_id)
 
@@ -378,7 +376,7 @@ class ProductionReportingService:
                 'item_id': item_id, 'uom_id': uom_id, 'batch_id': batch_id,
                 'qty_good': qty_good, 'qty_rejected': qty_rejected,
                 'qty_scrapped': qty_scrapped,
-                'scrap_reason_code': scrap_reason, 'created_at': _now()})
+                'scrap_reason_code': scrap_reason, 'created_at': MetaRepository.now()})
             output_ids.append(output_id)
 
             if qty_good > 0:
@@ -480,7 +478,7 @@ class ProductionReportingService:
             % HEADER_TABLE, [operation_id])
         total = round(_num(rows[0]['q']) if rows else 0.0, 6)
         self.ds.update(OPERATION_TABLE, operation_id, {
-            'qty_confirmed': total, 'updated_at': _now()})
+            'qty_confirmed': total, 'updated_at': MetaRepository.now()})
         return total
 
     # ------------------------------------------------------------------
@@ -738,7 +736,7 @@ class ProductionReportingService:
         if not serials or not self._table_exists('serial_transactions'):
             return
         txn_id = txn_ids[0] if txn_ids else None
-        now = _now()
+        now = MetaRepository.now()
         for ref in serials:
             serial_id = self._ensure_serial(
                 ref, item_id, org_id, batch_id, location_id)
@@ -1189,7 +1187,7 @@ class ProductionReportingService:
                      output_ids: List[Any], actor: Optional[str]) -> None:
         if not self._table_exists(EVENT_TABLE):
             return
-        now = _now()
+        now = MetaRepository.now()
         snapshot = {
             'client_token': client_token,
             'result_profile': 'operation_qty',
@@ -1213,17 +1211,18 @@ class ProductionReportingService:
                 raise InventoryError(
                     'TASK_EXCEPTION_OPEN', '存在未处置异常，不能完成任务',
                     {'task_id': task_id, 'open_exceptions': open_count})
-        now = _now()
-        # 保留原生 SQL：started_at 首次写入语义（COALESCE）无法用 ds.update 表达
+        now = MetaRepository.now()
+        repo = MetaRepository(self.ds, 'task')
+        current = repo.fetch(task_id) or {}
+        # started_at 保持首写语义（COALESCE），故先读后写而非直接覆盖
+        fields = {
+            'status': status,
+            'started_at': current.get('started_at') or now,
+            'updated_at': now,
+        }
         if status == 'done':
-            self.ds.execute(
-                'UPDATE tasks SET status = ?, started_at = COALESCE(started_at, ?), '
-                'finished_at = ?, updated_at = ? WHERE id = ?',
-                [status, now, now, now, task_id])
-        else:
-            self.ds.execute(
-                'UPDATE tasks SET status = ?, started_at = COALESCE(started_at, ?), '
-                'updated_at = ? WHERE id = ?', [status, now, now, task_id])
+            fields['finished_at'] = now
+        repo.update_allowed(task_id, fields)
 
     def _summary(self, task_id: Any, client_token: Any,
                  totals: Optional[Dict[str, float]] = None,
@@ -1268,7 +1267,7 @@ class ProductionReportingService:
         params = self._collect_parameters(definition_op_id)
         has_snapshot = self._column_exists('measurement_records',
                                            'process_instruction_id')
-        now = _now()
+        now = MetaRepository.now()
         ids: List[Any] = []
         for index, item in enumerate(measurements, start=1):
             parameter_code = item.get('parameter_code')

@@ -24,16 +24,17 @@ from datetime import date, datetime
 from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 from typing import Any, Callable, Dict, List, Optional
 
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core.datasource import get_data_source
 from meta.services.rebate_accrual_service import RebateAccrualService
 from meta.services.rebate_volume_service import RebateVolumeService
 
-SETTLEMENT_TABLE = 'rebate_settlement'
-LINE_TABLE = 'rebate_settlement_line'
-CALENDAR_TABLE = 'rebate_settlement_calendar'
-CONTRACT_TABLE = 'rebate_contract'
-CONTRACT_TYPE_TABLE = 'rebate_contract_type'
-CONDITION_TABLE = 'rebate_condition'
+SETTLEMENT_TABLE = MetadataResolver.table_name('rebate_settlement', 'rebate_settlement')
+LINE_TABLE = MetadataResolver.table_name('rebate_settlement_line', 'rebate_settlement_line')
+CALENDAR_TABLE = MetadataResolver.table_name('rebate_settlement_calendar', 'rebate_settlement_calendar')
+CONTRACT_TABLE = MetadataResolver.table_name('rebate_contract', 'rebate_contract')
+CONTRACT_TYPE_TABLE = MetadataResolver.table_name('rebate_contract_type', 'rebate_contract_type')
+CONDITION_TABLE = MetadataResolver.table_name('rebate_condition', 'rebate_condition')
 
 SETTLEMENT_TYPES = ('partial', 'final', 'delta')
 PARTIAL_MODES = ('cumulative', 'separate')

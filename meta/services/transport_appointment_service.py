@@ -17,6 +17,7 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
+from meta.core.meta_repository import MetaRepository
 from meta.core.asset_rule_codes import (
     RULES, TM_APPOINTMENT_DUPLICATE, TM_APPOINTMENT_STATE_INVALID,
     TM_APPOINTMENT_TIME_INVALID, TM_APPOINTMENT_WINDOW_CONFLICT,
@@ -52,10 +53,6 @@ APPOINTMENT_CANCEL_REASON_REQUIRED = 'APPOINTMENT_CANCEL_REASON_REQUIRED'
 APPOINTMENT_STATUS_INVALID = TM_APPOINTMENT_STATE_INVALID
 APPOINTMENT_NO_DUPLICATE = TM_APPOINTMENT_DUPLICATE
 APPOINTMENT_TIME_INVALID = TM_APPOINTMENT_TIME_INVALID
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _to_int(value: Any) -> int:
@@ -177,7 +174,7 @@ class TransportAppointmentService:
             trace_id=trace_id,
             inputs={'appointment_no': data.get('appointment_no')})
 
-        now = _now()
+        now = MetaRepository.now()
         with self.ds.transaction():
             cursor = self.ds.execute(
                 'INSERT INTO %s (appointment_no, doc_ref_type, doc_ref_id, '
@@ -203,13 +200,13 @@ class TransportAppointmentService:
                  payload: Optional[Dict[str, Any]] = None,
                  actor: Optional[str] = None) -> Dict[str, Any]:
         data = dict(payload or {})
-        updates = {'checked_in_at': data.get('checked_in_at') or _now()}
+        updates = {'checked_in_at': data.get('checked_in_at') or MetaRepository.now()}
         return self._apply(appointment_id, 'check_in', updates, actor)
 
     def complete(self, appointment_id: Any,
                  actor: Optional[str] = None) -> Dict[str, Any]:
         return self._apply(appointment_id, 'complete',
-                           {'completed_at': _now()}, actor)
+                           {'completed_at': MetaRepository.now()}, actor)
 
     def cancel(self, appointment_id: Any, reason: Any,
                actor: Optional[str] = None) -> Dict[str, Any]:
@@ -258,7 +255,7 @@ class TransportAppointmentService:
                 'UPDATE %s SET scheduled_start_at = ?, scheduled_end_at = ?, '
                 'updated_at = ? WHERE id = ?' % TABLE,
                 [str(scheduled_start_at),
-                 scheduled_end_at or None, _now(), _to_int(row.get('id'))])
+                 scheduled_end_at or None, MetaRepository.now(), _to_int(row.get('id'))])
         return self.get(appointment_id)
 
     def change_dock(self, appointment_id: Any, dock_resource_id: Any,
@@ -286,7 +283,7 @@ class TransportAppointmentService:
             self.ds.execute(
                 'UPDATE %s SET dock_resource_id = ?, updated_at = ? '
                 'WHERE id = ?' % TABLE,
-                [_to_int(dock_resource_id) or None, _now(),
+                [_to_int(dock_resource_id) or None, MetaRepository.now(),
                  _to_int(row.get('id'))])
         return self.get(appointment_id)
 
@@ -330,7 +327,7 @@ class TransportAppointmentService:
                  'target': target})
         columns = dict(updates)
         columns['status'] = target
-        columns['updated_at'] = _now()
+        columns['updated_at'] = MetaRepository.now()
         assignments = ', '.join('%s = ?' % name for name in columns)
         with self.ds.transaction():
             self.ds.execute(

@@ -20,6 +20,8 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
+from meta.core.meta_repository import MetaRepository
+
 logger = logging.getLogger(__name__)
 
 
@@ -444,15 +446,18 @@ def reservation_unfulfill_by_shipment(ds, args, ctx) -> Dict[str, Any]:
 
 def shipment_reverse_lines(ds, args, ctx) -> Dict[str, Any]:
     """把交货行置 reversed（不改 cancelled 行），供计划行投影重算。"""
+    from meta.core.meta_repository import MetaRepository
     from meta.services.shipment_service import STATUS_CANCELLED, STATUS_REVERSED
 
     delivery_id = args.get("doc_id", ctx.doc_id)
     now = args.get("now") or ctx.now
-    cursor = ds.execute(
-        "UPDATE shipment_lines SET status = ?, updated_at = ? "
-        "WHERE delivery_id = ? AND status <> ?",
-        [STATUS_REVERSED, now, delivery_id, STATUS_CANCELLED])
-    return {"count": int(getattr(cursor, "rowcount", 0) or 0)}
+    repo = MetaRepository(ds, "shipment_line")
+    rows = repo.query("delivery_id = ? AND status <> ?",
+                      [delivery_id, STATUS_CANCELLED], columns="id")
+    for row in rows:
+        repo.update_allowed(row["id"], {"status": STATUS_REVERSED,
+                                        "updated_at": now})
+    return {"count": len(rows)}
 
 
 def inventory_reverse_by_source(ds, args, ctx) -> Dict[str, Any]:
@@ -618,11 +623,15 @@ def inventory_issue_reverse_lines(ds, args, ctx) -> Dict[str, Any]:
     if not ids:
         return {"count": 0}
     now = args.get("now") or ctx.now
-    cursor = ds.execute(
-        "UPDATE inventory_issue_lines SET line_status = 'reversed', updated_at = ? "
-        "WHERE id IN ({0}) AND line_status <> 'reversed'".format(
-            ",".join(["?"] * len(ids))), [now] + ids)
-    return {"count": int(getattr(cursor, "rowcount", 0) or 0)}
+    repo = MetaRepository(ds, "inventory_issue_line")
+    rows = repo.query(
+        "id IN ({0}) AND line_status <> ?".format(",".join(["?"] * len(ids))),
+        ids + ["reversed"], columns="id")
+    count = sum(
+        1 for row in rows
+        if repo.update_allowed(row["id"],
+                               {"line_status": "reversed", "updated_at": now}))
+    return {"count": count}
 
 
 def equipment_cards_reverse(ds, args, ctx) -> Dict[str, Any]:

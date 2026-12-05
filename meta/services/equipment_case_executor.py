@@ -26,6 +26,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 
+from meta.core.meta_repository import MetaRepository
 from meta.core.case_kernel.executors import (
     EXECUTION_STATUS_EXECUTED,
     CaseActionContext,
@@ -50,10 +51,6 @@ ORDER_TYPE_MAINTENANCE = 'maintenance'
 SEVERITY_VALUES = ('critical', 'high', 'medium', 'low')
 
 HOOK_NAME = 'case_executor.maintenance'
-
-
-def _now() -> str:
-    return datetime.now().isoformat(sep=' ', timespec='seconds')
 
 
 def _plus_minutes(started: str, minutes: float) -> str:
@@ -136,7 +133,7 @@ class _CreateWorkOrderExecutor(_MaintExecutorBase):
             )
 
         equipment = _load_equipment(ctx)
-        now = _now()
+        now = MetaRepository.now()
         work_order_no = 'WO-{0}-{1}'.format(
             now[0:7].replace('-', ''), ctx.action.get('id'))
         values = {
@@ -184,7 +181,7 @@ class _RecordDowntimeExecutor(_MaintExecutorBase):
             EquipmentRuntimeError,
         )
         service = EquipmentDowntimeService(ctx.data_source)
-        started = _now()
+        started = MetaRepository.now()
         try:
             opened = service.open(
                 equipment.get('id'),

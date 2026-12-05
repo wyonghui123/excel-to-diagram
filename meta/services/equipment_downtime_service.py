@@ -21,6 +21,8 @@
 """
 
 from __future__ import annotations
+from meta.core.meta_repository import MetaRepository
+from meta.core.metadata_resolver import MetadataResolver
 
 import logging
 from datetime import datetime
@@ -28,9 +30,9 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
-DOWNTIME_TABLE = 'equipment_downtimes'
-EQUIPMENT_TABLE = 'equipment'
-REASON_TABLE = 'reason_codes'
+DOWNTIME_TABLE = MetadataResolver.table_name('equipment_downtime', 'equipment_downtimes')
+EQUIPMENT_TABLE = MetadataResolver.table_name('equipment', 'equipment')
+REASON_TABLE = MetadataResolver.table_name('reason_code', 'reason_codes')
 
 DOWNTIME_TYPES = ('unplanned', 'changeover', 'planned')
 VALID_SOURCES = ('MANUAL', 'WORK_ORDER', 'IOT')
@@ -51,10 +53,6 @@ class EquipmentRuntimeError(ValueError):
         self.code = code
         self.details = details or {}
         super().__init__('{0}: {1}'.format(code, message))
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _parse_dt(value: Any, field: str = '时间') -> Optional[datetime]:
@@ -253,8 +251,8 @@ class EquipmentDowntimeService:
             'source': source_value,
             'work_order_id': work_order_id,
             'comment': comment,
-            'created_at': _now(),
-            'updated_at': _now(),
+            'created_at': MetaRepository.now(),
+            'updated_at': MetaRepository.now(),
         }
         if reason:
             payload.update(reason)
@@ -294,7 +292,7 @@ class EquipmentDowntimeService:
                 '停机类型 {0} 关闭时必须填写原因码'.format(
                     record.get('downtime_type')))
 
-        update = {'end_at': _fmt_dt(end_dt), 'updated_at': _now()}
+        update = {'end_at': _fmt_dt(end_dt), 'updated_at': MetaRepository.now()}
         if reason:
             update.update(reason)
         if comment is not None:
