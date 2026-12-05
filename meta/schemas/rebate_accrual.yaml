@@ -20,6 +20,13 @@ document:
 deletion_policy:
   id: restrict
   mode: restrict
+  restrict_on:
+    - table: rebate_accrual
+      foreign_key: reversal_of_accrual_id
+      message: 该应计批次被冲回记录引用，请先处理冲回记录
+    - table: rebate_accrual_calendars
+      foreign_key: accrual_id
+      message: 该应计批次被应计日历引用，请先处理日历行
   cascade_delete: []
 
 audit:

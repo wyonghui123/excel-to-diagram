@@ -142,14 +142,19 @@ class CustomerCreditNoteIssuer:
                 'FULFILLMENT_MASTER_DATA_MISSING',
                 '兑现缺少主数据（org/客户/币种）')
 
-        result = CustomerInvoiceService(self.ds).create_credit_on_account({
+        debit = _dec(settlement.get('net_amount')) < 0
+        sign = Decimal('1') if debit else Decimal('-1')
+        payload = {
             'invoice_date': settlement.get('period_to'),
             'customer_account_id': customer_id,
             'currency_id': currency_id,
             'org_id': org_id,
             'reason': '返利结算 {0}'.format(settlement.get('code')),
-            'lines': [self._line(line, contract) for line in lines],
-        })
+            'lines': [self._line(line, contract, sign) for line in lines],
+        }
+        invoice_service = CustomerInvoiceService(self.ds)
+        result = (invoice_service.create_debit_memo(payload) if debit
+                  else invoice_service.create_credit_on_account(payload))
         return result.get('id') if isinstance(result, dict) else result
 
     def _currency_id(self, code: Optional[str]) -> Any:
@@ -159,7 +164,8 @@ class CustomerCreditNoteIssuer:
         return rows[0].get('id') if rows else None
 
     def _line(self, line: Dict[str, Any],
-              contract: Dict[str, Any]) -> Dict[str, Any]:
+              contract: Dict[str, Any],
+              sign: Decimal = Decimal('-1')) -> Dict[str, Any]:
         item_id = line.get('item_id')
         item = self.ds.find_by_id('items', item_id) if item_id else None
         uom_id = (item or {}).get('base_uom')
@@ -170,7 +176,7 @@ class CustomerCreditNoteIssuer:
                 '结算行缺少商品/单位/税码')
         qty = abs(Decimal(str(line.get('volume_qty') or '1'))) or Decimal('1')
         amount = abs(Decimal(str(line.get('amount') or '0')))
-        unit_price = -(amount / qty).quantize(
+        unit_price = (sign * amount / qty).quantize(
             Decimal('0.000001'), rounding=ROUND_HALF_UP)
         return {
             'description': '返利 {0}'.format(line.get('line_no') or ''),
@@ -222,7 +228,10 @@ class SupplierCreditMemoIssuer:
         supplier_account_id = contract.get('partner_id')
         currency_id = self._id_by_code(
             'currencies', settlement.get('currency') or contract.get('currency'))
-        type_id = self._document_type_id()
+        debit = _dec(settlement.get('net_amount')) < 0
+        sign = Decimal('1') if debit else Decimal('-1')
+        type_code = 'VENDOR_DEBIT_MEMO' if debit else self.type_code
+        type_id = self._document_type_id(type_code)
         if (org_id in (None, '') or supplier_account_id in (None, '')
                 or currency_id in (None, '') or type_id in (None, '')):
             raise RebateFulfillmentError(
@@ -236,8 +245,10 @@ class SupplierCreditMemoIssuer:
 
         now = now_iso()
         invoice_date = settlement.get('period_to') or now[:10]
-        invoice_no = self._invoice_no(settlement, invoice_date, type_id)
-        invoice_lines = [self._line(line, contract) for line in lines]
+        invoice_no = self._invoice_no(
+            settlement, invoice_date, type_id,
+            'VDM-RB' if debit else 'VCM-RB')
+        invoice_lines = [self._line(line, contract, sign) for line in lines]
         net = sum((_dec(item['net_amount']) for item in invoice_lines),
                   Decimal('0'))
         tax = sum((_dec(item['tax_amount']) for item in invoice_lines),
@@ -247,8 +258,8 @@ class SupplierCreditMemoIssuer:
         invoice_id = self.ds.insert('vendor_invoices', {
             'invoice_no': invoice_no,
             'document_type_id': type_id,
-            'document_category': 'credit_memo',
-            'direction': -1,
+            'document_category': 'debit_memo' if debit else 'credit_memo',
+            'direction': 1 if debit else -1,
             'invoice_date': invoice_date,
             'status': 'draft',
             'supplier_account_id': supplier_account_id,
@@ -279,12 +290,13 @@ class SupplierCreditMemoIssuer:
         return invoice_id
 
     def _line(self, line: Dict[str, Any],
-              contract: Dict[str, Any]) -> Dict[str, Any]:
+              contract: Dict[str, Any],
+              sign: Decimal = Decimal('-1')) -> Dict[str, Any]:
         qty = abs(_dec(line.get('volume_qty'))) or Decimal('1')
-        net = -abs(_dec(line.get('amount')))
+        net = sign * abs(_dec(line.get('amount')))
         raw_tax = line.get('tax_amount')
         if raw_tax not in (None, ''):
-            tax = -abs(_dec(raw_tax))
+            tax = sign * abs(_dec(raw_tax))
         else:
             rate = _dec(line.get('tax_rate_percent'))
             tax = (net * rate / Decimal('100')).quantize(
@@ -303,20 +315,20 @@ class SupplierCreditMemoIssuer:
         }
 
     def _invoice_no(self, settlement: Dict[str, Any], invoice_date: Any,
-                    type_id: Any) -> str:
-        """采购贷项单号：优先 VCM 序列，未绑定/失败回落稳定合成号。"""
+                    type_id: Any, prefix: str = 'VCM-RB') -> str:
+        """采购贷项/借项单号：优先序列，未绑定/失败回落稳定合成号。"""
         from meta.services.document_number_service import DocumentNumberService
 
         number, _via_facade = DocumentNumberService(
             self.ds).allocate_or_fallback(
                 'vendor_invoice',
                 {'invoice_date': invoice_date, 'document_type_id': type_id},
-                lambda: 'VCM-RB-{0}'.format(settlement.get('id')))
+                lambda: '{0}-{1}'.format(prefix, settlement.get('id')))
         return number
 
-    def _document_type_id(self) -> Any:
+    def _document_type_id(self, code: str) -> Any:
         rows = self.ds.find('type_definitions', {
-            'code': self.type_code,
+            'code': code,
             'scope_bo': 'vendor_invoice',
             'level': 'header',
             'status': 'active',

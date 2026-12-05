@@ -335,6 +335,10 @@ def register_domain_interceptors(bo_framework=None) -> None:
     #   商机行金额重算 / 活动关联与时间。对象级短路，非 CRM 对象零开销。
     from meta.services.crm_guard_interceptors import register_crm_guard_interceptors
     register_crm_guard_interceptors(bo_framework)
+    # [REBATE 2026-12-05] 返利单据守卫（P62）：posted/closed/reversed 只读；
+    #   审批状态与单据状态仅动作端点可改。
+    from meta.services.rebate_guard_interceptors import register_rebate_guard_interceptors
+    register_rebate_guard_interceptors(bo_framework)
 
     _REGISTERED_FRAMEWORKS.add(bo_framework)
 

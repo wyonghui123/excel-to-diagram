@@ -18,6 +18,10 @@ semantics:
 deletion_policy:
   id: restrict
   mode: restrict
+  restrict_on:
+    - table: rebate_contract
+      foreign_key: contract_type_id
+      message: 该返利合同类型被合同引用，请先处理相关合同
   cascade_delete: []
 
 audit:
