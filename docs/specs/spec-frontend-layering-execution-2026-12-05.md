@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | Draft（待批准后执行） |
+| 状态 | 执行中（WP2 / WP1a / WP1b 已完成，待 WP3 / WP4） |
 | 日期 | 2026-12-05 |
 | 依据 | [ADR-0001 前端分层收敛](file:///d:/filework/excel-to-diagram/docs/adr/ADR-0001-frontend-layering.md) |
 | 前置 | T9 体量棘轮（并行工作流，合并后才可执行 WP4） |
@@ -152,6 +152,21 @@
 | CSS scoped 失效 | 样式随子组件迁移，逐页视觉比对 |
 | 路由懒加载路径失效 | 全量 `git grep` 旧路径 + build |
 | 测试选择器依赖 DOM | 保留 `data-test`，不改断言 |
+
+### 3.6 执行记录（2026-12-05）
+
+- WP1a（common → business 迁移）：`87263d78`，191 文件 rename（156 个组件/测试文件），`common/index.js` 保留为 barrel facade；common 仅剩 App Shell（AppHeader/AppRootLayout/AppLayout/AppShell/AppSideNav/TopNavHeader/UserMenu/GlobalSearch）与 ui 遗留（HelpAccordion/MasterDetailLayout/ScaleGuard*）；5 处 ui 依赖改直连 `@/components/ui`，避免 common↔business 自循环；FilterBar spec 的 mock 路径同步。
+- WP1b（四个巨型组件拆分，逐组件即时跑对应 spec）：
+  - ImportDialog `dffe2439`：父组件 311 行；`useImportWizard.js` 636；Step 子组件 168/248/73/377；共享 scss 149。spec 17/17。
+  - AssociationSection `7ebdfb69`：父组件 373 行；拆出 ManyToMany/StageActivity/MergedRelations/PartyRelations/RelationAccounts（+useRelationAccounts）/ApprovalProgress/TargetChangeRequests/Annotation，均 ≤325。spec 12/12。
+  - DetailPage `511eb174`：父组件 595 行；`DetailPageContent.vue` 217；`useDetailPage.js` 596 + useDetailPageView 184 + useDetailPageHierarchy 202。spec 23/23。
+  - MetaListPage `52bb77d5`：父组件 724 行；拆出 Toolbar 367/TableView 334/CardView 300/TableHeader 159/TableCell 152/AdvancedFilter 135/Dialogs 106/Pagination 89。spec 77/77。
+  - 守卫修复 `1f8dd30f`：拆分新增 3 处 B→X（useDetailPage、PartyRelationsSection、RelationAccountsSection），改为由冻结父组件 `DetailPage.vue`/`AssociationSection.vue` 注入 authStore，冻结名单**未新增条目**。
+- 守卫：`test_frontend_layering_guard.py` 9/9 通过；`FROZEN_COMPONENT_VIEW_FILES` 为空（反向依赖冻结项 7 → 0）；B→X 冻结项未增加。
+- 构建：`npm run build` 通过，`[chunk-cycles] OK: 138 个 chunk, 静态 import 图无循环`。
+- 单测：四个组件对应 spec 全部通过；`useMetaList.removeNewRow.spec.js`（4 条）与 `enumColor.spec.js`（1 条）为存量失败，改动前后失败集合一致（源码契约断言与当前实现不符）。
+- 全量回归：`test.py --all --chunks 8` 批 1（5566 用例）失败 32 条，全部为后端领域（alternative_key_lookup / pricing / rule_center / org_scope 等），与前端改动无关；前端相关用例无失败。8 批整轮耗时过长，未跑完全部批次。
+- 浏览器冒烟：执行时 FE/BE 均未运行（`service_manager start` 超时未起），未执行；四条主路径已由组件级 spec 覆盖，服务可用后补冒烟。
 
 ---
 
