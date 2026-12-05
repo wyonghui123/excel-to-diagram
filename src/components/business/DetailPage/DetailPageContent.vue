@@ -1,0 +1,235 @@
+<template>
+  <div class="detail-page" :class="{ 'detail-page--standalone': standalone }">
+    <div v-if="loading" class="dp-loading">
+      <AppIcon name="refresh" size="24" class="spin" />
+      <span>加载中...</span>
+    </div>
+
+    <div v-else-if="error" class="dp-error">
+      <AppIcon name="warning" size="24" />
+      <p>{{ error }}</p>
+      <AppButton variant="primary" size="sm" @click="$emit('refresh')">重试</AppButton>
+    </div>
+
+    <div v-else-if="!data" class="dp-empty">
+      <AppIcon name="warning" size="24" />
+      <p>未找到数据</p>
+    </div>
+
+    <div v-else class="dp-content">
+      <!-- [2026-10-21 自解释说明] 「这是什么」说明横幅。
+           只读面（party_internal / org_legal_entity）的对象名是技术口径，
+           用户单看字段无法判断这是自家公司还是外部单位 → 详情页顶部给一句业务语言说明。
+           文案由 YAML 的 ui_view_config.detail.description 提供，缺省不渲染。 -->
+      <div v-if="detailDescription" class="dp-self-note">
+        <AppIcon name="info" size="sm" />
+        <span>{{ detailDescription }}</span>
+      </div>
+      <slot name="default" :data="data" />
+      <ObjectPage
+        v-if="!$slots.default && metaLoaded"
+        ref="objectPageRef"
+        :title="drawerTitle"
+        :subtitle="dataSubtitle"
+        :status="standalone ? '' : dataStatus"
+        :status-type="dataStatusType"
+        :show-back-button="false"
+        :sections="sections"
+        :form-data="data"
+        :field-definitions="fieldDefinitions"
+        :cascade-fields="cascade.cascadeFields?.value"
+        :is-cascade-field="cascade.isCascadeField"
+        :get-cascade-parent="cascade.getParentField"
+        :actions="actions"
+        :editing="editing"
+        :saving="saving"
+        :auto-load-meta="true"
+        :object-type="objectType"
+        :object-id="objectId"
+        :card-size="'sm'"
+        :loading="false"
+        size="sm"
+        :hide-header="hideHeader"
+        @tab-change="$emit('tab-change', $event)"
+        @field-update="$emit('field-update', $event)"
+        @field-display-update="$emit('field-display-update', $event)"
+        @out-mapping="$emit('out-mapping', $event)"
+        @update:editing="$emit('update:editing', $event)"
+        @action="$emit('action', $event)"
+        @row-action="$emit('row-action', $event)"
+      >
+        <template v-for="section in sections" :key="section.key" #[`section-${section.key}`]="sectionData">
+          <RuleTracePanel
+            v-if="section.key === 'rule_trace'"
+            :object-type="objectType"
+            :record-id="objectId"
+            :scenarios="ruleTraceConfig.scenarios || []"
+            :codes="ruleTraceConfig.codes || []"
+          />
+          <AmountBreakdownPanel
+            v-else-if="section.key === 'amount_trace'"
+            :object-type="objectType"
+            :record-id="objectId"
+            @recalculated="$emit('refresh')"
+          />
+          <AttachmentSection
+            v-else-if="section.key === 'attachments'"
+            :object-type="objectType"
+            :object-id="objectId"
+            :section="section"
+          />
+          <!-- Always render slot if provided by parent -->
+          <slot v-else :name="`section-${section.key}`" :data="data" />
+        </template>
+      </ObjectPage>
+      <div v-if="docFlowMatched" class="dp-doc-flow">
+        <h4 class="dp-doc-flow__title">单据流追溯</h4>
+        <DocFlowTracePanel :object-type="objectType" :record-id="objectId" />
+      </div>
+      <div v-if="!$slots.default && !metaLoaded" class="dp-loading-inline">
+        <AppIcon name="refresh" size="16" class="spin" />
+        <span>加载配置中...</span>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { ref } from 'vue'
+import { AppButton } from '@/components/ui/AppButton'
+import { AppIcon } from '@/components/ui/AppIcon'
+import { ObjectPage } from '@/components/business/ObjectPage'
+import RuleTracePanel from '@/components/business/RuleTrace/RuleTracePanel.vue'
+import AmountBreakdownPanel from '@/components/business/AmountTrace/AmountBreakdownPanel.vue'
+import AttachmentSection from '@/components/business/ObjectPage/AttachmentSection.vue'
+import DocFlowTracePanel from '@/components/business/DocFlow/DocFlowTracePanel.vue'
+
+// 共享内容体：drawer 与 standalone 两种外壳复用同一套状态分支 / 默认 slot /
+// ObjectPage / section-* 插槽覆盖 / 单据流追溯面板。
+defineProps({
+  standalone: { type: Boolean, default: false },
+  loading: { type: Boolean, default: false },
+  error: { type: [String, Object], default: null },
+  data: { type: Object, default: null },
+  metaLoaded: { type: Boolean, default: false },
+  detailDescription: { type: String, default: '' },
+  drawerTitle: { type: String, default: '' },
+  dataSubtitle: { type: String, default: '' },
+  dataStatus: { type: String, default: '' },
+  dataStatusType: { type: String, default: 'default' },
+  hideHeader: { type: Boolean, default: false },
+  sections: { type: Array, default: () => [] },
+  fieldDefinitions: { type: Object, default: () => ({}) },
+  cascade: { type: Object, required: true },
+  actions: { type: Array, default: () => [] },
+  editing: { type: Boolean, default: false },
+  saving: { type: Boolean, default: false },
+  objectType: { type: String, required: true },
+  objectId: { type: [String, Number], required: true },
+  ruleTraceConfig: { type: Object, default: () => ({}) },
+  docFlowMatched: { type: Boolean, default: false }
+})
+
+defineEmits([
+  'refresh',
+  'update:editing',
+  'tab-change',
+  'field-update',
+  'field-display-update',
+  'out-mapping',
+  'action',
+  'row-action'
+])
+
+// 透出 ObjectPage 实例，父组件继续通过 objectPageRef 访问 refreshAllSections /
+// visibleActions / hasChildUnsavedChanges 等既有方法。
+const objectPageRef = ref(null)
+defineExpose({ objectPageRef })
+</script>
+
+<style scoped lang="scss">
+.detail-page {
+  /* [FIX 2026-06-20] flex:1 替代 height:100% */
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.dp-loading,
+.dp-error,
+.dp-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-sm);
+  padding: 60px var(--spacing-lg);
+  color: var(--color-text-secondary);
+  font-size: 14px;
+
+  p {
+    margin: 0;
+    color: var(--color-text-tertiary);
+  }
+}
+
+/* [2026-10-21 自解释说明] 「这是什么」说明横幅：中性底 + 左侧信息图标，
+   不抢主内容焦点，但一眼可读。 */
+.dp-self-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-sm);
+  margin: 0 var(--spacing-md) var(--spacing-sm);
+  padding: var(--spacing-sm) var(--spacing-md);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--color-bg-secondary, var(--color-fill-2, #f4f6f8));
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+
+  span {
+    min-width: 0;
+  }
+}
+
+.dp-content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.dp-loading-inline {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-md);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+/* [单据流 2026-11-08] 平台级追溯面板容器 */
+.dp-doc-flow {
+  margin: var(--spacing-md);
+  padding: var(--spacing-md);
+  border: 1px solid var(--color-border-light, var(--el-border-color-lighter));
+  border-radius: var(--radius-sm, 6px);
+}
+
+.dp-doc-flow__title {
+  margin: 0 0 var(--spacing-sm);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+</style>
