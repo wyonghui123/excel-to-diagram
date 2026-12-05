@@ -45,7 +45,6 @@ UPDATABLE_FIELDS = (
     'period_end',
     'owner_employee_id',
     'reviewer_employee_id',
-    'description',
 )
 
 ERROR_NOT_FOUND = 'EVALUATION_PLAN_NOT_FOUND'
@@ -115,8 +114,8 @@ class EvaluationPlanService:
         rows = self.ds.query(
             'SELECT id, code, name, template_id, template_version, object_type, '
             'scope_type, scope_filter, period_type, period_start, period_end, '
-            'status, owner_employee_id, reviewer_employee_id, run_at, closed_at, '
-            'description FROM %s WHERE id = ?' % TABLE, [plan_id])
+            'status, owner_employee_id, reviewer_employee_id, run_at, closed_at '
+            'FROM %s WHERE id = ?' % TABLE, [plan_id])
         if not rows:
             raise EvaluationPlanError(
                 ERROR_NOT_FOUND, '评估计划 id=%s 不存在' % plan_id, 'id')
@@ -221,7 +220,6 @@ class EvaluationPlanService:
             'status': 'draft',
             'owner_employee_id': _as_int(data.get('owner_employee_id')),
             'reviewer_employee_id': _as_int(data.get('reviewer_employee_id')),
-            'description': data.get('description'),
             'created_at': _now(),
             'created_by': data.get('actor'),
         }

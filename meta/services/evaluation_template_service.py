@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -260,8 +261,10 @@ class EvaluationTemplateService:
         """复制为新版本草稿（version+1，状态 draft）。"""
         existing = self.get(template_id)
         next_version = int(existing['version']) + 1
+        # code 在租户内唯一，升版副本需带版本后缀以保留同一业务编码的版本链
+        base_code = re.sub(r'-v\d+$', '', str(existing['code']))
         record = {
-            'code': existing['code'],
+            'code': '%s-v%d' % (base_code, next_version),
             'name': existing['name'],
             'object_type': existing['object_type'],
             'category_id': existing.get('category_id'),

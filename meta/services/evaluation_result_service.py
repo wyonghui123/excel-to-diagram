@@ -25,6 +25,7 @@ from meta.services.evaluation_classification_service import (
 from meta.services.evaluation_scoring_service import (
     EvaluationScoringService,
     default_missing_policy,
+    evaluate,
 )
 
 TABLE = 'evaluation_results'
@@ -136,7 +137,7 @@ class EvaluationResultService:
         indicators = self.scoring.list_indicators(template['id'])
         values = self.scoring.load_scores(plan_subject_id)
         policy = self._template_policy(template)
-        outcome = self.scoring.evaluate(
+        outcome = evaluate(
             indicators, values, policy.get('missing_policy')
             or default_missing_policy(self.ds))
 
