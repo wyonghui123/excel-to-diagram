@@ -150,6 +150,32 @@ describe('wmsTaskAdapter.buildConfirmPayload', () => {
     expect(payload.lines).toEqual([])
     expect(payload).not.toHaveProperty('note')
   })
+
+  it('结果证据随载荷上报，只保留 file / attachment_id 引用', () => {
+    const file = { name: 'photo.jpg' }
+    const payload = wmsTaskAdapter.buildConfirmPayload({
+      evidence: {},
+      clientToken: 'svc-3',
+      resultEntry: { kind: 'completion' },
+      result: { note: '' },
+      resultEvidence: [
+        { kind: 'signature', file, captured_at: '2026-12-05T10:00:00Z' },
+        { kind: 'photo', attachment_id: 9, captured_at: '2026-12-05T10:01:00Z' },
+        { kind: 'photo' }
+      ]
+    })
+    expect(payload.evidence).toEqual([
+      { kind: 'signature', captured_at: '2026-12-05T10:00:00Z', file },
+      { kind: 'photo', captured_at: '2026-12-05T10:01:00Z', attachment_id: 9 }
+    ])
+  })
+
+  it('无证据时不写入 evidence 字段', () => {
+    const payload = wmsTaskAdapter.buildConfirmPayload({
+      evidence: {}, clientToken: 'svc-4', resultEvidence: []
+    })
+    expect(payload).not.toHaveProperty('evidence')
+  })
 })
 
 describe('wmsTaskAdapter.nextStepHint', () => {

@@ -153,10 +153,31 @@
           />
           <p v-if="!isAssetTask" class="exec__unit">单位：{{ work.uom_code || '—' }}</p>
         </template>
+        <template v-if="evidencePolicy && !resultKindUnsupported">
+          <EvidenceCapture
+            v-if="photoPolicy"
+            v-model="mediaEvidence"
+            kind="photo"
+            title="现场照片"
+            :min="Number(photoPolicy.min ?? 0)"
+            :max="Number(photoPolicy.max ?? 6)"
+            :disabled="submitting"
+          />
+          <EvidenceCapture
+            v-if="signaturePolicy"
+            v-model="mediaEvidence"
+            kind="signature"
+            title="客户签名"
+            :min="signaturePolicy.required ? 1 : 0"
+            :max="1"
+            :disabled="submitting"
+          />
+          <p v-if="!canSubmitEvidence" class="exec__evidence-hint">{{ evidenceHint }}</p>
+        </template>
         <button
           type="button"
           class="exec__submit"
-          :disabled="submitting || !store.capabilities.can_confirm || !profileSupported || resultKindUnsupported || (isResultOnly && !canSubmitResult)"
+          :disabled="submitting || !store.capabilities.can_confirm || !profileSupported || resultKindUnsupported || (isResultOnly && !canSubmitResult) || !canSubmitEvidence"
           @click="confirm"
         >{{ submitting ? '提交中…' : '确认执行' }}</button>
         <button type="button" class="exec__back" @click="restartAll">重新扫码</button>
@@ -211,6 +232,7 @@ import { parseGs1 } from '@/utils/gs1'
 import ScanInput from '@/components/mobile/ScanInput.vue'
 import FeedbackBanner from '@/components/mobile/FeedbackBanner.vue'
 import ExceptionSheet from '@/components/mobile/ExceptionSheet.vue'
+import EvidenceCapture from '@/components/mobile/EvidenceCapture.vue'
 import WorkExecutionShell from '@/components/work-exec/WorkExecutionShell.vue'
 import { errorCopy } from '@/utils/errorCopy'
 import { wmsTaskAdapter } from '@/adapters/work/wmsTaskAdapter'
@@ -271,6 +293,47 @@ const canSubmitResult = computed(() => (
   !resultStrategy.value
   || resultStrategy.value.canSubmit({ form, entry: resultEntry.value })
 ))
+
+/** 证据策略（后端 result_entry.evidence 原样下发；缺失即不采集）。 */
+const evidencePolicy = computed(() => resultEntry.value?.evidence || null)
+const photoPolicy = computed(() => evidencePolicy.value?.photo || null)
+const signaturePolicy = computed(() => evidencePolicy.value?.signature || null)
+const mediaEvidence = ref([])
+const photoEvidence = computed(() => mediaEvidence.value.filter(item => item.kind === 'photo'))
+const signatureEvidence = computed(
+  () => mediaEvidence.value.filter(item => item.kind === 'signature')
+)
+const canSubmitEvidence = computed(() => {
+  const policy = evidencePolicy.value
+  if (!policy) return true
+  if (photoPolicy.value) {
+    const count = photoEvidence.value.length
+    if (count < Number(photoPolicy.value.min ?? 0)) return false
+    if (count > Number(photoPolicy.value.max ?? 6)) return false
+  }
+  if (signaturePolicy.value?.required && !signatureEvidence.value.length) return false
+  return true
+})
+const evidenceHint = computed(() => {
+  const policy = evidencePolicy.value
+  if (!policy) return ''
+  if (photoPolicy.value) {
+    const count = photoEvidence.value.length
+    const min = Number(photoPolicy.value.min ?? 0)
+    if (count < min) return `请至少拍摄 ${min} 张现场照片`
+    if (count > Number(photoPolicy.value.max ?? 6)) {
+      return `现场照片最多 ${Number(photoPolicy.value.max ?? 6)} 张`
+    }
+  }
+  if (signaturePolicy.value?.required && !signatureEvidence.value.length) {
+    return '请采集客户签名'
+  }
+  return ''
+})
+
+function resetMediaEvidence() {
+  mediaEvidence.value = []
+}
 
 function selectConclusion(opt) {
   form.conclusion = opt
@@ -425,6 +488,7 @@ function restartAll() {
   form.qty = ''
   form.conclusion = ''
   form.note = ''
+  resetMediaEvidence()
   restartSteps()
 }
 
@@ -510,6 +574,10 @@ async function submitConfirm() {
       return
     }
   }
+  if (!canSubmitEvidence.value) {
+    say('error', evidenceHint.value || '请完善现场证据')
+    return
+  }
   const id = taskKey()
   const exception = (isAssetTask.value || isCountTask.value || isResultOnly.value)
     ? null : shortPickException(qty)
@@ -520,7 +588,8 @@ async function submitConfirm() {
     exception,
     assetAction: isAssetTask.value ? work.value.asset_action : '',
     resultEntry: resultEntry.value,
-    result: resultStrategy.value ? resultStrategy.value.resultOf({ form }) : null
+    result: resultStrategy.value ? resultStrategy.value.resultOf({ form }) : null,
+    resultEvidence: mediaEvidence.value
   })
   const result = await store.submitConfirm(payload)
   if (!result.ok) {
@@ -541,6 +610,7 @@ async function submitConfirm() {
     form.qty = ''
     form.conclusion = ''
     form.note = ''
+    resetMediaEvidence()
     return
   }
   draft.clearDraft(id)
@@ -563,6 +633,7 @@ async function submitConfirm() {
     form.qty = ''
     form.conclusion = ''
     form.note = ''
+    resetMediaEvidence()
     if (exception) store.setScope('exceptions')
     if (!['ready', 'claimed', 'in_progress'].includes(store.currentTask?.status)) {
       await handleTerminal()
@@ -616,6 +687,7 @@ async function load() {
   form.qty = ''
   form.conclusion = ''
   form.note = ''
+  resetMediaEvidence()
   const err = await store.openTask(id)
   if (err) {
     say('error', err.message)
@@ -758,6 +830,12 @@ watch(() => route.params.taskId, (val, old) => {
   border: 2px solid #dcdfe6;
   border-radius: 8px;
   resize: vertical;
+}
+
+.exec__evidence-hint {
+  margin: 10px 0 0;
+  color: #e6a23c;
+  font-size: 13px;
 }
 
 .exec__submit {

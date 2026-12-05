@@ -285,3 +285,25 @@ def test_tc_at_21_target_delete_keeps_link_row(db_snapshot):
         'SELECT COUNT(*) FROM attachment_links').fetchone()[0] == 1
     assert db_snapshot.execute(
         'SELECT status FROM attachment_links').fetchone()[0] == 'active'
+
+
+# ---------------------------------------------------------------- TC-AT-23
+
+def test_tc_at_23_uuid_task_target(db_snapshot, storage_root):
+    """[P2-6] 任务 id 为 uuid 字符串：上传 / 列表 / 链接都不按整数归一。"""
+    task_id = '3f8f0e8e-6d5c-4b3a-9f2e-1a2b3c4d5e6f'
+    db_snapshot.execute(
+        'CREATE TABLE IF NOT EXISTS tasks (id VARCHAR(200) PRIMARY KEY)')
+    from meta.tests.factories._raw_sql_bridge import insert
+    insert(db_snapshot, 'tasks', rows=[{'id': task_id}])
+    db_snapshot.commit()
+
+    result = upload_and_link(_pdf('evidence.pdf'), 'task', task_id, user=USER)
+    assert db_snapshot.execute(
+        'SELECT target_id FROM attachment_links').fetchone()[0] == task_id
+    listed = list_by_target('task', task_id, user=USER)
+    assert listed['total'] == 1
+    assert listed['items'][0]['link_id'] == result['link']['id']
+    with pytest.raises(AttachmentError) as exc:
+        upload_and_link(_pdf('x.pdf'), 'task', '', user=USER)
+    assert exc.value.code == 'data_invalid'

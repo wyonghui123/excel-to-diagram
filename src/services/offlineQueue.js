@@ -15,9 +15,10 @@
 import { confirmTask, reportTaskException } from '@/services/taskBoardService'
 import { resolveRfIdentity } from '@/utils/rfIdentity'
 import { track } from '@/services/rfTelemetry'
+import { openOfflineDb, OFFLINE_DB_NAME, OFFLINE_STORE } from '@/services/offlineDb'
+import { hydrateEntryEvidence } from '@/services/offlineEvidence'
 
-export const OFFLINE_DB_NAME = 'rf-offline'
-export const OFFLINE_STORE = 'outbox'
+export { OFFLINE_DB_NAME, OFFLINE_STORE }
 export const OFFLINE_MAX_ITEMS = 200
 export const OFFLINE_MAX_PAYLOAD_BYTES = 8 * 1024
 export const OFFLINE_TTL_MS = 7 * 24 * 60 * 60 * 1000
@@ -66,7 +67,8 @@ function messageOf(res) {
  *   now?: () => number,
  *   identity?: () => ({tenant:string,user:string}|null),
  *   confirm?: (taskId:string, payload:object) => Promise<object>,
- *   reportException?: (taskId:string, payload:object) => Promise<object>
+ *   reportException?: (taskId:string, payload:object) => Promise<object>,
+ *   hydrateEvidence?: (entry:object) => Promise<object>
  * }} [options] 测试注入用；生产不传。
  */
 export function createOfflineQueue(options = {}) {
@@ -74,6 +76,7 @@ export function createOfflineQueue(options = {}) {
   const identityOf = options.identity || resolveRfIdentity
   const sendConfirm = options.confirm || confirmTask
   const sendException = options.reportException || reportTaskException
+  const hydrateEvidence = options.hydrateEvidence || null
   const idbFactory = options.idbFactory || (() => {
     try {
       return globalThis.indexedDB || null
@@ -90,20 +93,9 @@ export function createOfflineQueue(options = {}) {
   function openDb() {
     if (!idbFactory) return Promise.reject(new Error('IndexedDB 不可用'))
     if (dbPromise) return dbPromise
-    dbPromise = new Promise((resolve, reject) => {
-      const request = idbFactory.open(OFFLINE_DB_NAME, 1)
-      request.onupgradeneeded = () => {
-        const db = request.result
-        if (!db.objectStoreNames.contains(OFFLINE_STORE)) {
-          const store = db.createObjectStore(OFFLINE_STORE, { keyPath: 'opId' })
-          store.createIndex('by_status_nextAttemptAt', ['status', 'nextAttemptAt'])
-        }
-      }
-      request.onsuccess = () => resolve(request.result)
-      request.onerror = () => {
-        dbPromise = null
-        reject(request.error || new Error('IndexedDB 打开失败'))
-      }
+    dbPromise = openOfflineDb(idbFactory).catch((error) => {
+      dbPromise = null
+      throw error
     })
     return dbPromise
   }
@@ -258,11 +250,26 @@ export function createOfflineQueue(options = {}) {
             continue
           }
         }
+        // 确认类条目重放前先落地本地证据（上传换 attachment_id）；失败按传输失败退避
+        let current = entry
         let res
-        try {
-          res = await send(entry)
-        } catch (error) {
-          res = { success: false, message: error?.message || '网络错误', errorCode: 'NETWORK_ERROR' }
+        if (hydrateEvidence && entry.kind !== 'exception') {
+          try {
+            const hydrated = await hydrateEvidence(current)
+            if (hydrated && hydrated !== current.payload) {
+              current = { ...current, payload: hydrated, updatedAt: clock() }
+              await put(current)
+            }
+          } catch (error) {
+            res = { success: false, message: error?.message || '证据上传失败', errorCode: 'NETWORK_ERROR' }
+          }
+        }
+        if (!res) {
+          try {
+            res = await send(current)
+          } catch (error) {
+            res = { success: false, message: error?.message || '网络错误', errorCode: 'NETWORK_ERROR' }
+          }
         }
         stats.attempted += 1
 
@@ -285,7 +292,7 @@ export function createOfflineQueue(options = {}) {
         const errorCode = String(res?.errorCode || res?.code || '')
         if (res?.httpStatus === 409 && OFFLINE_CONFLICT_CODES.has(errorCode)) {
           await put({
-            ...entry,
+            ...current,
             status: 'conflict',
             attempts: (entry.attempts || 0) + 1,
             nextAttemptAt: Number.MAX_SAFE_INTEGER,
@@ -298,7 +305,7 @@ export function createOfflineQueue(options = {}) {
         const attempts = (entry.attempts || 0) + 1
         if (isTransportFailure(res) && attempts < OFFLINE_BACKOFF_MS.length) {
           await put({
-            ...entry,
+            ...current,
             status: 'pending',
             attempts,
             nextAttemptAt: clock() + backoffDelay(attempts),
@@ -310,7 +317,7 @@ export function createOfflineQueue(options = {}) {
         }
         // 传输失败达上限 / 4xx / 5xx / 解析失败：不再自动重试，留待人工处理
         await put({
-          ...entry,
+          ...current,
           status: 'failed',
           attempts,
           nextAttemptAt: Number.MAX_SAFE_INTEGER,
@@ -400,7 +407,9 @@ let singleton = null
 
 /** 生产单例（懒创建，避免 import 期触碰 indexedDB）。 */
 export function getOfflineQueue() {
-  if (!singleton) singleton = createOfflineQueue()
+  if (!singleton) {
+    singleton = createOfflineQueue({ hydrateEvidence: entry => hydrateEntryEvidence(entry) })
+  }
   return singleton
 }
 

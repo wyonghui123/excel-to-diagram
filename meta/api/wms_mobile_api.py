@@ -28,7 +28,7 @@ from meta.core.task_kind_profile import TaskKindProfileError, load_profile
 from meta.services.auth_middleware import get_current_user, login_required
 from meta.services.work_execution_service import (
     ACCEPTANCE_RESULTS, CONCLUSION_NOTE_REQUIRED, CONFIRMABLE_STATUSES,
-    EXCEPTION_MATRIX, WorkExecutionService,
+    EXCEPTION_MATRIX, RESULT_EVIDENCE_POLICY, WorkExecutionService,
 )
 
 logger = logging.getLogger(__name__)
@@ -392,6 +392,8 @@ def _load_acceptance_work(ds, task: Dict[str, Any]):
             'options': list(ACCEPTANCE_RESULTS),
             'note_field': 'note',
             'note_required_for': sorted(CONCLUSION_NOTE_REQUIRED),
+            # S15：证据门禁与后端校验共用同一注册表
+            'evidence': RESULT_EVIDENCE_POLICY.get('acceptance_result'),
         },
     }
     # S5：扫码目标与 SCAN_CONTEXTS['equipment_installation'].required 同一事实
@@ -441,7 +443,11 @@ def _load_service_work(ds, task: Dict[str, Any]):
         'uom_code': '',
         'stock_status': None,
         # S4：结果录入契约由后端下发（仅备注），前端不按 task_kind 分支
-        'result_entry': {'kind': 'completion', 'note_field': 'note'},
+        'result_entry': {
+            'kind': 'completion',
+            'note_field': 'note',
+            'evidence': RESULT_EVIDENCE_POLICY.get('service_result'),
+        },
     }
     # 服务作业无扫码校验项：与 SCAN_CONTEXTS['work_order_operation'] 一致
     return work, {}

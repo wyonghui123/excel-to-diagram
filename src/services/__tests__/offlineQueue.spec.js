@@ -273,4 +273,75 @@ describe('offlineQueue', () => {
     await queue.clearAll()
     expect(await queue.list()).toHaveLength(0)
   })
+
+  it('重放前先 hydrate 本地证据，用换回的 attachment_id 发送', async () => {
+    const hydrated = {
+      ...PAYLOAD,
+      evidence: [{ attachment_id: 9, kind: 'photo', captured_at: '2026-12-05T10:00:00Z' }]
+    }
+    const hydrateEvidence = vi.fn().mockResolvedValue(hydrated)
+    confirm.mockResolvedValue({ success: true, data: {} })
+    const withHydrate = createOfflineQueue({
+      idbFactory: idb,
+      now: () => now,
+      identity: () => ({ tenant: '3', user: '7' }),
+      confirm,
+      reportException,
+      hydrateEvidence
+    })
+    await withHydrate.enqueue({
+      taskId: 'T1',
+      payload: { ...PAYLOAD, evidence: [{ local_id: 'ev-1', kind: 'photo' }] }
+    })
+
+    const stats = await withHydrate.replay()
+
+    expect(hydrateEvidence).toHaveBeenCalledTimes(1)
+    expect(confirm).toHaveBeenCalledWith('T1', hydrated)
+    expect(stats.succeeded).toBe(1)
+    expect(await withHydrate.list()).toHaveLength(0)
+  })
+
+  it('hydrate 失败按传输失败退避，不发确认', async () => {
+    const hydrateEvidence = vi.fn().mockRejectedValue(new Error('证据上传失败'))
+    const withHydrate = createOfflineQueue({
+      idbFactory: idb,
+      now: () => now,
+      identity: () => ({ tenant: '3', user: '7' }),
+      confirm,
+      reportException,
+      hydrateEvidence
+    })
+    await withHydrate.enqueue({
+      taskId: 'T1',
+      payload: { ...PAYLOAD, evidence: [{ local_id: 'ev-1', kind: 'photo' }] }
+    })
+
+    const stats = await withHydrate.replay()
+
+    expect(confirm).not.toHaveBeenCalled()
+    expect(stats.pending).toBe(1)
+    const entry = (await withHydrate.list())[0]
+    expect(entry.attempts).toBe(1)
+    expect(entry.lastError).toBe('证据上传失败')
+    expect(entry.nextAttemptAt).toBe(now + 2000)
+  })
+
+  it('异常类条目不触发 hydrate', async () => {
+    const hydrateEvidence = vi.fn()
+    reportException.mockResolvedValue({ success: true, data: {} })
+    const withHydrate = createOfflineQueue({
+      idbFactory: idb,
+      now: () => now,
+      identity: () => ({ tenant: '3', user: '7' }),
+      confirm,
+      reportException,
+      hydrateEvidence
+    })
+    await withHydrate.enqueue({ taskId: 'T1', kind: 'exception', payload: PAYLOAD })
+
+    await withHydrate.replay()
+
+    expect(hydrateEvidence).not.toHaveBeenCalled()
+  })
 })

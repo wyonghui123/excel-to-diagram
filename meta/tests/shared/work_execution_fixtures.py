@@ -22,6 +22,41 @@ TO_LOCATION_ID = 9
 RESERVATION_ID = 7001
 TASK_ID = 't-wms-0001'
 TABLES = ('tasks', 'warehouse_tasks', 'task_exceptions', 'task_kind_profiles')
+EVIDENCE_TABLES = ('attachments', 'attachment_links')
+_EVIDENCE_SEQ = {'value': 9000}
+
+
+def add_task_evidence(conn, task_id, kind='photo', mime_type='image/jpeg',
+                      sha256=None, target_id=None, attachment_id=None):
+    """给任务挂一条证据附件（attachments + active link），返回附件 id。
+
+    [P2-6] 证据附件必须 target_type='task' 且 target_id 等于任务 id。
+    """
+    create_tables(conn, EVIDENCE_TABLES)
+    _EVIDENCE_SEQ['value'] += 1
+    aid = attachment_id or _EVIDENCE_SEQ['value']
+    digest = sha256 or ('sha-%s-%s' % (kind, aid))
+    conn.execute(
+        'INSERT INTO attachments (id, original_file_name, mime_type, '
+        'size_bytes, sha256, storage_backend, storage_key, category, status, '
+        'uploaded_by, uploaded_at, created_at) '
+        "VALUES (?, ?, ?, 1024, ?, 'fs', ?, 'other', 'active', 'tester', "
+        "datetime('now'), datetime('now'))",
+        [aid, '%s-%s.jpg' % (kind, aid), mime_type, digest,
+         'evidence/%s.jpg' % aid])
+    conn.execute(
+        'INSERT INTO attachment_links (attachment_id, target_type, target_id, '
+        'link_role, status, created_at) '
+        "VALUES (?, 'task', ?, 'supporting', 'active', datetime('now'))",
+        [aid, task_id if target_id is None else target_id])
+    conn.commit()
+    return aid
+
+
+def add_task_evidence_item(conn, task_id, kind='photo', **kwargs):
+    """返回可直接放入 confirm payload 的 evidence 项。"""
+    return {'attachment_id': add_task_evidence(conn, task_id, kind, **kwargs),
+            'kind': kind}
 
 
 def build_work_execution_db(planned=10.0, with_reservation=False):

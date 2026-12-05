@@ -702,6 +702,11 @@ rules:
     triggers: [before_update]
     description: 人工干预后重放
 
+# [P2-6 2026-12-05] 附件目标声明式白名单：作业任务允许挂接照片/签名证据
+attachment:
+  enabled: true
+  max_size_mb: 20
+
 ui_view_config:
   skip_auto_menu: true
 audit:

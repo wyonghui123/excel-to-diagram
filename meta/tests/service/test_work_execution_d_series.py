@@ -37,6 +37,7 @@ from meta.tests.inventory_test_doubles import (
     BATCH_ID, ITEM_ID, LOCATION_ID, ORG_ID, UOM_ID)
 from meta.tests.shared.batch_allocation_fixtures import (
     enable_batch_allocation)
+from meta.tests.shared.work_execution_fixtures import add_task_evidence_item
 from meta.tests.shared.work_execution_d_fixtures import (
     ASSET_TASK_ID, COLLECT_TASK_ID, COMPONENT_ITEM_ID, DEF_OPERATION_ID,
     DEF_OPERATION_TWO_ID, OUTPUT_PRIMARY_ID, PROD_TASK_ID, SEQ_OPERATION_ID,
@@ -97,11 +98,12 @@ def test_d3_service_visit_spare_issue_only():
     """D3：备件只写 ISSUE_TO_WO；不产生 MOVE、不建 warehouse_task。"""
     conn = build_d_series_db()
     add_service_task(conn)
+    evidence = [add_task_evidence_item(conn, SERVICE_TASK_ID, 'signature')]
     result = _service_confirm(
         new_ds(conn), SERVICE_TASK_ID, 'svc-1',
         [{'seq': 1, 'item_id': COMPONENT_ITEM_ID, 'qty': 3,
           'location_id': LOCATION_ID, 'uom_id': UOM_ID,
-          'batch_id': CONSUMED_BATCH_ID}])
+          'batch_id': CONSUMED_BATCH_ID}], evidence=evidence)
     assert result['task_status'] == 'done'
     rows = txn_rows(conn)
     assert [row['code'] for row in rows] == ['ISSUE_TO_WO']
@@ -113,12 +115,13 @@ def test_d3_service_visit_replay_idempotent():
     """D3：同一 client_token 重放不新增事务。"""
     conn = build_d_series_db()
     add_service_task(conn)
+    evidence = [add_task_evidence_item(conn, SERVICE_TASK_ID, 'signature')]
     ds = new_ds(conn)
     lines = [{'seq': 1, 'item_id': COMPONENT_ITEM_ID, 'qty': 2,
               'location_id': LOCATION_ID, 'uom_id': UOM_ID,
               'batch_id': CONSUMED_BATCH_ID}]
-    _service_confirm(ds, SERVICE_TASK_ID, 'svc-2', lines)
-    _service_confirm(ds, SERVICE_TASK_ID, 'svc-2', lines)
+    _service_confirm(ds, SERVICE_TASK_ID, 'svc-2', lines, evidence=evidence)
+    _service_confirm(ds, SERVICE_TASK_ID, 'svc-2', lines, evidence=evidence)
     assert txn_count(conn) == 1
 
 
@@ -148,7 +151,9 @@ def test_p2_4_doc_ref_only_writes_operation_status():
     conn = build_d_series_db()
     add_service_work_order(conn, operation_statuses=('pending', 'pending'))
     add_service_task(conn, doc_ref_id=SERVICE_OPERATION_1_ID)
-    result = _service_confirm(new_ds(conn), SERVICE_TASK_ID, 'svc-docref', [])
+    evidence = [add_task_evidence_item(conn, SERVICE_TASK_ID, 'signature')]
+    result = _service_confirm(new_ds(conn), SERVICE_TASK_ID, 'svc-docref', [],
+                              evidence=evidence)
     assert result['task_status'] == 'done'
     assert _op_status(conn, SERVICE_OPERATION_1_ID) == 'completed'
     assert _op_status(conn, SERVICE_OPERATION_2_ID) == 'pending'
@@ -160,7 +165,9 @@ def test_p2_4_auto_resolve_on_by_default():
     conn = build_d_series_db()
     add_service_work_order(conn)
     add_service_task(conn, doc_ref_id=SERVICE_OPERATION_1_ID)
-    _service_confirm(new_ds(conn), SERVICE_TASK_ID, 'svc-auto-on', [])
+    evidence = [add_task_evidence_item(conn, SERVICE_TASK_ID, 'signature')]
+    _service_confirm(new_ds(conn), SERVICE_TASK_ID, 'svc-auto-on', [],
+                     evidence=evidence)
     assert _op_status(conn, SERVICE_OPERATION_1_ID) == 'completed'
     assert _wo_status(conn, SERVICE_WORK_ORDER_ID) == 'Resolved'
     assert _service_event_count(conn, SERVICE_WORK_ORDER_ID) == 1
@@ -172,7 +179,9 @@ def test_p2_4_auto_resolve_disabled_by_parameter():
     seed_parameter(conn, 'work_order_auto_resolve', False, 'bool')
     add_service_work_order(conn)
     add_service_task(conn, doc_ref_id=SERVICE_OPERATION_1_ID)
-    _service_confirm(new_ds(conn), SERVICE_TASK_ID, 'svc-auto-off', [])
+    evidence = [add_task_evidence_item(conn, SERVICE_TASK_ID, 'signature')]
+    _service_confirm(new_ds(conn), SERVICE_TASK_ID, 'svc-auto-off', [],
+                     evidence=evidence)
     assert _op_status(conn, SERVICE_OPERATION_1_ID) == 'completed'
     assert _wo_status(conn, SERVICE_WORK_ORDER_ID) == 'In Progress'
     assert _service_event_count(conn, SERVICE_WORK_ORDER_ID) == 0
@@ -183,7 +192,9 @@ def test_p2_4_auto_resolve_skips_non_service_order():
     conn = build_d_series_db()
     add_service_work_order(conn, order_type='production')
     add_service_task(conn, doc_ref_id=SERVICE_OPERATION_1_ID)
-    _service_confirm(new_ds(conn), SERVICE_TASK_ID, 'svc-auto-prod', [])
+    evidence = [add_task_evidence_item(conn, SERVICE_TASK_ID, 'signature')]
+    _service_confirm(new_ds(conn), SERVICE_TASK_ID, 'svc-auto-prod', [],
+                     evidence=evidence)
     assert _wo_status(conn, SERVICE_WORK_ORDER_ID) == 'In Progress'
     assert _service_event_count(conn, SERVICE_WORK_ORDER_ID) == 0
 
@@ -194,7 +205,9 @@ def test_p2_4_auto_resolve_idempotent_when_resolved():
     add_service_work_order(conn, status='Resolved',
                            operation_statuses=('pending', 'completed'))
     add_service_task(conn, doc_ref_id=SERVICE_OPERATION_1_ID)
-    _service_confirm(new_ds(conn), SERVICE_TASK_ID, 'svc-auto-done', [])
+    evidence = [add_task_evidence_item(conn, SERVICE_TASK_ID, 'signature')]
+    _service_confirm(new_ds(conn), SERVICE_TASK_ID, 'svc-auto-done', [],
+                     evidence=evidence)
     assert _wo_status(conn, SERVICE_WORK_ORDER_ID) == 'Resolved'
     assert _service_event_count(conn, SERVICE_WORK_ORDER_ID) == 0
 

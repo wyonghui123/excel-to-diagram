@@ -501,6 +501,10 @@ class TestAcceptanceWorkDetail:
             'options': ['PASS', 'CONDITIONAL', 'FAIL'],
             'note_field': 'note',
             'note_required_for': ['CONDITIONAL', 'FAIL'],
+            'evidence': {
+                'photo': {'min': 1, 'max': 6},
+                'signature': {'required': False},
+            },
         }
 
     def test_scan_targets只要求设备码(self):
@@ -589,7 +593,13 @@ class TestServiceWorkDetail:
         assert work['qty_planned'] is None
         assert work['qty_confirmed'] == 0.0
         assert work['result_entry'] == {
-            'kind': 'completion', 'note_field': 'note'}
+            'kind': 'completion',
+            'note_field': 'note',
+            'evidence': {
+                'photo': {'min': 0, 'max': 6},
+                'signature': {'required': True},
+            },
+        }
         assert data['scan_targets'] == {}
 
     def test_执行配置为service_default且离线关闭(self):

@@ -139,3 +139,13 @@ def test_t_ssot_7_system_fields_readonly():
     for field_id in SYSTEM_FIELDS:
         ui = fields[field_id].get('ui') or {}
         assert ui.get('readonly') is True, '系统字段缺少 ui.readonly: %s' % field_id
+
+
+# ---------------------------------------------------------------- T-SSOT-8
+
+def test_t_ssot_8_task_declares_attachment_target():
+    """[P2-6] 作业任务声明附件目标：证据照片/签名可挂接且上限一致。"""
+    spec = _load_schema('task.yaml')
+    attachment = spec.get('attachment') or {}
+    assert attachment.get('enabled') is True
+    assert attachment.get('max_size_mb') == 20

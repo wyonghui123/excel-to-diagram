@@ -140,6 +140,25 @@ RESULT_EVENT_FIELDS = {
     'service_result': ('note',),
 }
 
+#: 照片/签名证据门禁（P2-6 / S15，唯一真源）：
+#: result_profile -> {kind: {'min': n, 'max': m} | {'required': bool}}
+#: 未注册 profile 提交证据一律拒绝；下发与校验共用本注册表。
+RESULT_EVIDENCE_POLICY = {
+    'acceptance_result': {
+        'photo': {'min': 1, 'max': 6},
+        'signature': {'required': False},
+    },
+    'service_result': {
+        'photo': {'min': 0, 'max': 6},
+        'signature': {'required': True},
+    },
+}
+
+#: 证据附件允许的 MIME 前缀（照片与签名位图）
+EVIDENCE_MIME_PREFIX = 'image/'
+#: 证据审计白名单字段（S16）
+EVIDENCE_EVENT_FIELDS = ('attachment_id', 'kind', 'sha256', 'captured_at')
+
 #: 服务族工单类型（与 work_order.yaml order_type 枚举同源，drift 测试守门；S13）
 SERVICE_ORDER_TYPES = ('service', 'repair', 'install', 'maintenance')
 #: 工单自动完成控制参数（默认 true；缺定义/缺值按开，仅该开关 fail-open）
@@ -598,6 +617,9 @@ class WorkExecutionService:
                 'TASK_STATUS_INVALID', '任务 %s 处于 %s，不可确认'
                 % (task_id, task.get('status')),
                 {'task_id': task_id, 'status': task.get('status')})
+
+        # S15：照片/签名证据门禁（结果落点分发前统一校验）
+        self._assert_evidence(task_id, profile, payload)
 
         # 2. 数量校验：Σ(已确认 + 本次) ≤ 计划量
         batch_qty = self._lines_qty(lines)
@@ -2338,6 +2360,174 @@ class WorkExecutionService:
                 '与 uom_conversion factor=%s 冲突（uom_id=%s）',
                 qty_per_parent, factor, pack_uom_id)
 
+    # ------------------------------------------------------------------
+    # 照片/签名证据（P2-6 / S15 / S16）
+    # ------------------------------------------------------------------
+    def _assert_evidence(self, task_id: Any, profile: Dict[str, Any],
+                         payload: Dict[str, Any]) -> None:
+        """确认前证据门禁：数量 / 归属 / MIME / 哈希 / 复用。
+
+        校验顺序与 spec §4.8.3 一致；本方法只读附件表，不写任何状态。
+        """
+        evidence = payload.get('evidence')
+        if evidence is None:
+            evidence = []
+        if not isinstance(evidence, list):
+            raise InventoryError('TASK_EVIDENCE_INVALID', '证据必须为数组')
+        profile_key = str(profile.get('result_profile') or 'none')
+        policy = RESULT_EVIDENCE_POLICY.get(profile_key)
+        if policy is None:
+            if evidence:
+                raise InventoryError(
+                    'TASK_EVIDENCE_UNSUPPORTED',
+                    '该结果类型不支持证据附件',
+                    {'result_profile': profile_key})
+            return
+        items = [item for item in evidence if isinstance(item, dict)]
+        if len(items) != len(evidence):
+            raise InventoryError('TASK_EVIDENCE_INVALID', '证据项必须为对象')
+
+        counts: Dict[str, int] = {}
+        seen_ids = set()
+        for item in items:
+            kind = str(item.get('kind') or '')
+            if kind not in policy:
+                raise InventoryError(
+                    'TASK_EVIDENCE_INVALID', '未知证据类型',
+                    {'kind': kind})
+            attachment_id = item.get('attachment_id')
+            if _blank(attachment_id):
+                raise InventoryError(
+                    'TASK_EVIDENCE_INVALID', '证据缺少 attachment_id',
+                    {'kind': kind})
+            key = str(attachment_id)
+            if key in seen_ids:
+                raise InventoryError(
+                    'TASK_EVIDENCE_INVALID', '同一附件被重复引用',
+                    {'attachment_id': attachment_id})
+            seen_ids.add(key)
+            counts[kind] = counts.get(kind, 0) + 1
+
+        photo = policy.get('photo') or {}
+        photo_min = int(photo.get('min') or 0)
+        photo_max = photo.get('max')
+        photo_count = counts.get('photo', 0)
+        if photo_count < photo_min:
+            raise InventoryError(
+                'TASK_EVIDENCE_REQUIRED', '缺少必需的照片证据',
+                {'required': photo_min, 'actual': photo_count})
+        if photo_max is not None and photo_count > int(photo_max):
+            raise InventoryError(
+                'TASK_EVIDENCE_TOO_MANY', '照片证据超过上限',
+                {'max': int(photo_max), 'actual': photo_count})
+
+        signature = policy.get('signature') or {}
+        signature_count = counts.get('signature', 0)
+        if signature.get('required') and signature_count < 1:
+            raise InventoryError(
+                'TASK_EVIDENCE_REQUIRED', '缺少必需的手写签名',
+                {'kind': 'signature', 'actual': signature_count})
+        if signature_count > 1:
+            raise InventoryError(
+                'TASK_EVIDENCE_TOO_MANY', '签名证据只允许 1 份',
+                {'max': 1, 'actual': signature_count})
+
+        client_token = str(payload.get('client_token') or '')
+        for item in items:
+            attachment_id = item.get('attachment_id')
+            row = self._evidence_attachment(task_id, attachment_id)
+            if row is None:
+                raise InventoryError(
+                    'TASK_EVIDENCE_INVALID', '证据附件不存在或不属于该任务',
+                    {'attachment_id': attachment_id})
+            if not str(row.get('mime_type') or '').lower().startswith(
+                    EVIDENCE_MIME_PREFIX):
+                raise InventoryError(
+                    'TASK_EVIDENCE_INVALID', '证据附件必须是图片',
+                    {'attachment_id': attachment_id,
+                     'mime_type': row.get('mime_type')})
+            if _blank(row.get('sha256')):
+                raise InventoryError(
+                    'TASK_EVIDENCE_INVALID', '证据附件缺少内容哈希',
+                    {'attachment_id': attachment_id})
+            if self._evidence_reused(task_id, attachment_id, client_token):
+                raise InventoryError(
+                    'TASK_EVIDENCE_INVALID', '证据附件已被其它任务或确认使用',
+                    {'attachment_id': attachment_id})
+
+    def _evidence_attachment(self, task_id: Any,
+                             attachment_id: Any) -> Optional[Dict[str, Any]]:
+        """按 task 归属取附件行（active 链接）；老库缺表返回 None。"""
+        if not (self._table_exists('attachments')
+                and self._table_exists('attachment_links')):
+            return None
+        rows = self.ds.query(
+            'SELECT a.id, a.sha256, a.mime_type, a.status AS attachment_status, '
+            'l.target_type, l.target_id, l.status AS link_status '
+            'FROM attachment_links l '
+            'JOIN attachments a ON a.id = l.attachment_id '
+            "WHERE l.attachment_id = ? AND l.target_type = 'task' "
+            "AND l.status = 'active'", [attachment_id])
+        for row in rows:
+            if str(row.get('target_id')) == str(task_id):
+                return row
+        return None
+
+    def _evidence_reused(self, task_id: Any, attachment_id: Any,
+                         client_token: str) -> bool:
+        """同一附件不得挂到其它任务，也不得出现在其它确认事件中。"""
+        if not (self._table_exists('attachments')
+                and self._table_exists('attachment_links')):
+            return False
+        links = self.ds.query(
+            "SELECT target_id FROM attachment_links "
+            "WHERE attachment_id = ? AND target_type = 'task' "
+            "AND status = 'active'", [attachment_id])
+        for link in links:
+            if str(link.get('target_id')) != str(task_id):
+                return True
+        if not self._table_exists('task_events'):
+            return False
+        events = self.ds.query(
+            "SELECT doc_ref, payload FROM task_events "
+            "WHERE task_id = ? AND event_type = 'confirm'", [task_id])
+        for event in events:
+            if str(event.get('doc_ref') or '') == str(client_token):
+                continue
+            try:
+                data = json.loads(event.get('payload') or '{}')
+            except (TypeError, ValueError):
+                continue
+            used = ((data.get('result') or {}).get('evidence') or [])
+            for item in used:
+                if str(item.get('attachment_id')) == str(attachment_id):
+                    return True
+        return False
+
+    def _evidence_snapshot(self, task_id: Any,
+                           evidence: List[Dict[str, Any]],
+                           client_created_at: Any,
+                           received_at: str) -> List[Dict[str, Any]]:
+        """审计证据白名单：sha256 取附件表，captured_at 逐级回退。"""
+        snapshot: List[Dict[str, Any]] = []
+        for item in evidence:
+            if not isinstance(item, dict):
+                continue
+            attachment_id = item.get('attachment_id')
+            row = self._evidence_attachment(task_id, attachment_id) or {}
+            captured = item.get('captured_at')
+            if _blank(captured):
+                captured = client_created_at
+            if _blank(captured):
+                captured = received_at
+            snapshot.append({
+                'attachment_id': attachment_id,
+                'kind': item.get('kind'),
+                'sha256': row.get('sha256'),
+                'captured_at': captured,
+            })
+        return snapshot
+
     def _write_confirm_event(self, task_id: Any, from_status: Any,
                              to_status: Any, client_token: str,
                              result_profile: str,
@@ -2363,6 +2553,12 @@ class WorkExecutionService:
         if not _blank(client_created_at):
             snapshot.setdefault('result', {})['client_created_at'] = \
                 client_created_at
+        # S16：证据审计只写白名单，sha256 以附件表为准（不采用客户端值）
+        evidence = payload.get('evidence')
+        if isinstance(evidence, list) and evidence:
+            snapshot.setdefault('result', {})['evidence'] = \
+                self._evidence_snapshot(task_id, evidence, client_created_at,
+                                        now)
         self.ds.insert('task_events', {
             'task_id': task_id, 'event_type': 'confirm',
             'from_status': from_status, 'to_status': to_status,

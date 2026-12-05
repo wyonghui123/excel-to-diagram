@@ -8,7 +8,10 @@ const mocks = vi.hoisted(() => ({
   confirmTask: vi.fn(),
   reportTaskException: vi.fn(),
   claimTask: vi.fn(),
-  enqueue: vi.fn()
+  enqueue: vi.fn(),
+  uploadAttachment: vi.fn(),
+  evidencePut: vi.fn(),
+  evidenceRemove: vi.fn()
 }))
 
 vi.mock('@/services/offlineQueue', async (importOriginal) => {
@@ -26,6 +29,14 @@ vi.mock('@/services/taskBoardService', () => ({
 
 vi.mock('@/services/taskService', () => ({
   claimTask: mocks.claimTask
+}))
+
+vi.mock('@/services/attachmentService', () => ({
+  uploadAttachment: mocks.uploadAttachment
+}))
+
+vi.mock('@/services/offlineEvidence', () => ({
+  getEvidenceStore: () => ({ put: mocks.evidencePut, remove: mocks.evidenceRemove })
 }))
 
 import { useAuthStore } from '@/stores/authStore'
@@ -221,6 +232,134 @@ describe('mobileTaskStore 离线确认', () => {
     expect(result.ok).toBe(false)
     expect(result.error.code).toBe('TASK_STATUS_INVALID')
     expect(mocks.enqueue).not.toHaveBeenCalled()
+  })
+})
+
+describe('mobileTaskStore 证据上传与离线证据', () => {
+  const file = new File(['img'], 'photo.jpg', { type: 'image/jpeg' })
+  const CAPTURED_AT = '2026-12-05T10:00:00Z'
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    localStorage.clear()
+    mocks.enqueue.mockResolvedValue('op-ev-1')
+    mocks.evidencePut.mockResolvedValue('ev-1')
+    mocks.evidenceRemove.mockResolvedValue(true)
+  })
+
+  function storeWithExecution(execution) {
+    const store = useMobileTaskStore()
+    store.taskId = TASK_ID
+    store.execution = execution
+    return store
+  }
+
+  it('在线先上传证据，再用 attachment_id 确认', async () => {
+    setupIdentity()
+    mocks.uploadAttachment.mockResolvedValue({
+      success: true, data: { attachment: { id: 501 }, link: {} }
+    })
+    mocks.confirmTask.mockResolvedValue({ success: true, data: { task_status: 'done' } })
+    const store = storeWithExecution({ offline_allowed: true, offline_ttl_minutes: 60 })
+    const token = store.getOrCreateClientToken()
+
+    const result = await store.submitConfirm({
+      client_token: token,
+      evidence: [{ kind: 'photo', file, captured_at: CAPTURED_AT }]
+    })
+
+    expect(result.ok).toBe(true)
+    expect(mocks.uploadAttachment).toHaveBeenCalledWith(expect.objectContaining({
+      targetType: 'task', targetId: TASK_ID, category: 'other', linkRole: 'supporting', file
+    }))
+    expect(mocks.confirmTask.mock.calls[0][1].evidence).toEqual([
+      { attachment_id: 501, kind: 'photo', captured_at: CAPTURED_AT }
+    ])
+    expect(mocks.evidencePut).not.toHaveBeenCalled()
+    expect(mocks.enqueue).not.toHaveBeenCalled()
+  })
+
+  it('证据上传传输失败且允许离线：File 落本地，队列只存 local_id', async () => {
+    setupIdentity()
+    mocks.uploadAttachment.mockResolvedValue({
+      success: false, errorCode: 'NETWORK_ERROR', message: '网络错误'
+    })
+    const store = storeWithExecution({ offline_allowed: true, offline_ttl_minutes: 60 })
+    const token = store.getOrCreateClientToken()
+
+    const result = await store.submitConfirm({
+      client_token: token,
+      evidence: [{ kind: 'photo', file, captured_at: CAPTURED_AT }]
+    })
+
+    expect(result).toMatchObject({ ok: true, queued: true, opId: 'op-ev-1' })
+    expect(mocks.confirmTask).not.toHaveBeenCalled()
+    expect(mocks.evidencePut).toHaveBeenCalledWith(expect.objectContaining({
+      taskId: TASK_ID, kind: 'photo', file, capturedAt: CAPTURED_AT
+    }))
+    const payload = mocks.enqueue.mock.calls[0][0].payload
+    expect(payload.evidence).toEqual([
+      { local_id: 'ev-1', kind: 'photo', captured_at: CAPTURED_AT }
+    ])
+    expect(JSON.stringify(payload)).not.toContain('photo.jpg')
+  })
+
+  it('证据上传失败且未允许离线：报错且不入队', async () => {
+    setupIdentity()
+    mocks.uploadAttachment.mockResolvedValue({
+      success: false, errorCode: 'NETWORK_ERROR', message: '网络错误'
+    })
+    const store = storeWithExecution({ offline_allowed: false, offline_ttl_minutes: 0 })
+
+    const result = await store.submitConfirm({
+      client_token: store.getOrCreateClientToken(),
+      evidence: [{ kind: 'photo', file, captured_at: CAPTURED_AT }]
+    })
+
+    expect(result.ok).toBe(false)
+    expect(result.error.message).toBe('网络错误')
+    expect(mocks.confirmTask).not.toHaveBeenCalled()
+    expect(mocks.enqueue).not.toHaveBeenCalled()
+  })
+
+  it('本地证据保存失败时不入队', async () => {
+    setupIdentity()
+    mocks.uploadAttachment.mockResolvedValue({
+      success: false, errorCode: 'NETWORK_ERROR', message: '网络错误'
+    })
+    mocks.evidencePut.mockResolvedValue(null)
+    const store = storeWithExecution({ offline_allowed: true, offline_ttl_minutes: 60 })
+
+    const result = await store.submitConfirm({
+      client_token: store.getOrCreateClientToken(),
+      evidence: [{ kind: 'photo', file, captured_at: CAPTURED_AT }]
+    })
+
+    expect(result).toMatchObject({ ok: false, error: { code: 'EVIDENCE_STORE_FAILED' } })
+    expect(mocks.enqueue).not.toHaveBeenCalled()
+  })
+
+  it('确认传输失败时已上传证据直接入队，不再落本地 Blob', async () => {
+    setupIdentity()
+    mocks.uploadAttachment.mockResolvedValue({
+      success: true, data: { attachment: { id: 9 } }
+    })
+    mocks.confirmTask.mockResolvedValue({
+      success: false, errorCode: 'NETWORK_ERROR', message: '网络错误'
+    })
+    const store = storeWithExecution({ offline_allowed: true, offline_ttl_minutes: 60 })
+
+    const result = await store.submitConfirm({
+      client_token: store.getOrCreateClientToken(),
+      evidence: [{ kind: 'photo', file, captured_at: CAPTURED_AT }]
+    })
+
+    expect(result).toMatchObject({ ok: true, queued: true })
+    expect(mocks.evidencePut).not.toHaveBeenCalled()
+    expect(mocks.enqueue.mock.calls[0][0].payload.evidence).toEqual([
+      { attachment_id: 9, kind: 'photo', captured_at: CAPTURED_AT }
+    ])
   })
 })
 

@@ -17,9 +17,9 @@ from meta.tests.shared.work_execution_fixtures import (
     INSPECTION_TASK_ID, PACK_TASK_ID, PLAIN_TASK_ID, VAS_OPERATION_ID,
     VAS_TASK_ID, add_count_line, add_equipment_installation, add_item,
     add_non_move_task, add_non_move_task_with_wt, add_plain_task,
-    add_vas_operation, build_non_move_db, build_work_execution_db,
-    commission_result_accepts, count_line_state, installation_state,
-    seed_non_move_txn_types, task_event_count)
+    add_task_evidence_item, add_vas_operation, build_non_move_db,
+    build_work_execution_db, commission_result_accepts, count_line_state,
+    installation_state, seed_non_move_txn_types, task_event_count)
 
 
 def _setup():
@@ -194,9 +194,10 @@ def test_b3_acceptance_writes_commission_result():
                       doc_ref_type='equipment_installation',
                       doc_ref_id=INSTALLATION_ID)
     add_equipment_installation(conn)
+    photo = add_task_evidence_item(conn, ACCEPTANCE_TASK_ID)
     result = _confirm(ds, ACCEPTANCE_TASK_ID, 'tok-accept',
                       [{'seq': 1, 'qty': 1}],
-                      conclusion='PASS', note='安装合格')
+                      conclusion='PASS', note='安装合格', evidence=[photo])
     assert result['task_status'] == 'done'
     assert _txns(conn) == []
     state = installation_state(conn)
@@ -210,9 +211,11 @@ def test_b3_acceptance_unsupported_target():
     conn, ds = _setup()
     add_non_move_task(conn, 'acceptance', ACCEPTANCE_TASK_ID,
                       doc_ref_type='delivery', doc_ref_id=1)
+    photo = add_task_evidence_item(conn, ACCEPTANCE_TASK_ID)
     with pytest.raises(InventoryError) as error:
         _confirm(ds, ACCEPTANCE_TASK_ID, 'tok-accept',
-                 [{'seq': 1, 'qty': 1}], conclusion='pass')
+                 [{'seq': 1, 'qty': 1}], conclusion='pass',
+                 evidence=[photo])
     assert error.value.code == 'TASK_ACCEPTANCE_TARGET_UNSUPPORTED'
 
 
