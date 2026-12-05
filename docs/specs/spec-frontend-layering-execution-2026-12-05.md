@@ -1,0 +1,286 @@
+# 前端分层执行 Spec（WP1–WP4）
+
+| 项 | 内容 |
+|---|---|
+| 状态 | Draft（待批准后执行） |
+| 日期 | 2026-12-05 |
+| 依据 | [ADR-0001 前端分层收敛](file:///d:/filework/excel-to-diagram/docs/adr/ADR-0001-frontend-layering.md) |
+| 前置 | T9 体量棘轮（并行工作流，合并后才可执行 WP4） |
+| 关联 | execution-kernel TR-006、domain-axis §5 T4/T5/T7、code-slimming T9/T14/T15 |
+| 执行单元 | 每个 WP 独立分支、独立提交；不夹带功能改动 |
+
+---
+
+## 0. 实现契约摘要
+
+- 层名冻结：**FE-L0 / FE-L1 / FE-L2 + App Shell**；不新增 F 层、不建 `views` 域目录。
+- FE-L1 三子边界：`primitive` / `engine` / `capability`，由 R10–R11 机检；物理位置遵 T5（`components/ui` + `components/business`，`common` 为过渡名）。
+- 执行顺序：**WP2 → WP1a → WP1b → WP3 → WP4**。WP2 独立低风险，先行验证迁移套路；WP4 前必须确认 T9 已合并。
+- 测试唯一入口：
+  ```
+  $env:TEST_PROJECT_ROOT='d:\filework\excel-to-diagram'; python d:\filework\test.py --file "<单路径>"
+  ```
+  每个 WP 收尾跑 `--all`，出现并发假失败再 `--failed` 收敛；禁 pytest。
+- 存量冻结只减不增；新文件 ≤800 行；页面文件 ≤400 行为评审口径（暂不硬失败）。
+- 本 spec **不含** T15（`useMetaList` 拆分）、TS 化、T16 调研，避免范围膨胀。
+
+---
+
+## 1. 现状快照
+
+| 事实 | 数值 / 位置 |
+|---|---|
+| 前端总量 | 630 文件 / 193,021 行（2026-12-05） |
+| 分层守卫 | 9 条规则 + 冻结名单，[test_frontend_layering_guard.py](file:///d:/filework/excel-to-diagram/meta/tests/architecture/test_frontend_layering_guard.py) |
+| `components/common` 第一批 | 21 个纯 UI 已迁 `components/ui`（T4/T5） |
+| `components/business` | 5 文件 / 743 行（语义名存实亡） |
+| `src/components/meta/` | 4 个小组件（ActionBar/DetailSection/DiffView/EnumTag） |
+| `MetaForm.vue` | 564 行，位于 `components/common` |
+| 图表内核 | `src/platform/diagram/{index,syntax,annotation}.js`，`index.js` 仍从 `@/components/MermaidComponent.vue` 转出 |
+| `MermaidComponent.vue` | 6,308 行，位于 `components/`，守卫冻结中 |
+| `AADiagramApp` | 已注册路由（`router/modules/business.js`），在用，保持不动 |
+| `src/services` | 61 个根目录平铺文件 / 14,814 行 |
+| 体量 >800 行 | 48 文件 / 72,832 行（37.7%） |
+| 体量棘轮 | `meta/tests/test_code_size_ratchet.py` + `code_size_baseline.json`（未跟踪，属并行工作流） |
+
+---
+
+## 2. WP2：图表内核收尾（先做）
+
+### 2.1 目标
+
+把 `MermaidComponent.vue` 物理迁入 `src/platform/diagram/`，使 `@/platform/diagram` 成为唯一入口，从守卫冻结名单移除。
+
+### 2.2 步骤
+
+1. 执行前复核引用面：
+   ```
+   git grep -n "components/MermaidComponent" -- src
+   ```
+   预期唯一代码引用为 `src/platform/diagram/index.js`（其余为注释/测试说明）。
+2. 迁移前把组件内部的相对导入改为 `@/` 别名，避免移动后路径断裂。
+3. `git mv src/components/MermaidComponent.vue src/platform/diagram/MermaidComponent.vue`。
+4. 更新 `platform/diagram/index.js`：
+   ```js
+   export { default as MermaidComponent } from './MermaidComponent.vue'
+   ```
+   保持对外导出名 `MermaidComponent` 不变。
+5. 从守卫的 diagram 冻结项删除该路径。
+6. 全量检索确认无 `@/components/MermaidComponent` 代码引用。
+
+### 2.3 不变式
+
+- `@/platform/diagram` 的对外 API 不变（命名导出集合不变）。
+- `AADiagramApp` 路由、生命周期、props 传参不变。
+- 组件内 `<style scoped>`、`data-test` 属性、事件名不变。
+
+### 2.4 验收
+
+- `git grep "components/MermaidComponent" -- "src/**/*.js" "src/**/*.vue"` 结果为空（注释除外，需逐条说明）。
+- 守卫测试全绿且 diagram 冻结节为空。
+- 图表相关单测通过（至少含 `src/composables/useMermaid/visibility/__tests__/collectHiddenState.spec.js`）。
+- 浏览器冒烟：打开 `AADiagramApp` 对应页面，图能渲染、缩放/高亮/tooltip 正常。
+- 收尾 `--all` + `--failed`。
+
+### 2.5 回滚
+
+单文件移动 + 一行 re-export，`git revert` 即可；无数据/接口变更。
+
+---
+
+## 3. WP1：`components/common` 第二批拆分
+
+### 3.1 目标
+
+把 `common` 中的业务组件迁入 `components/business`（T5 第二批），并按 T14 拆分四个巨型组件，使守卫中 7 个 components 反向依赖冻结项归零。
+
+### 3.2 分两步执行
+
+**WP1a：机械迁移（不改逻辑）**
+
+1. 产出清单：`common` 下每个文件的归属（`business` / `ui` 遗留 / 保留 `common` 过渡），登记到 PR 描述。
+2. `git mv` 到 `components/business/<同名子目录>/`，同步更新 import（优先 `@/components/...` 别名）。
+3. 不修改任何 props / emit / 插槽 / `data-test`。
+4. 验收：`npm run build` 通过；守卫冻结项数量下降；E2E 冒烟。
+5. 本步**不拆文件**，只搬家，确保 diff 可审查。
+
+**WP1b：T14 四个大组件拆分（本 spec 批准后视为 T5 授权）**
+
+| 组件（迁移后路径） | 行数 | 拆分边界 | 回归测试 |
+|---|---:|---|---|
+| `business/ImportDialog/ImportDialog.vue` | 2,210 | 向导 Step 子组件 + `useImportWizard.js`；解析/校验纯函数下沉 services | `ImportDialog.spec.js` |
+| `business/ObjectPage/AssociationSection.vue` | 2,196 | 查询/批量/选择器/表格四块；**不动** `DetailPage/AssociationSection.vue`（98 行） | `ObjectPage.association.spec.js` |
+| `business/DetailPage/DetailPage.vue` | 2,372 | 头部/分段/关联/审计子组件 + `useDetailPage.js` | `detail_page_l1_l3.spec.js` |
+| `business/MetaListPage/MetaListPage.vue` | 3,213 | 页面状态机抽 `useMetaListPage.js`；工具栏/筛选/表格/弹窗拆子组件；**跨页逻辑仍留 `useMetaList.js`** | `MetaListPage.responsive.spec.js`、`MetaListPage.fk-link.spec.js`、13 个 `useMetaList.*.spec.js` |
+
+执行顺序：ImportDialog → AssociationSection → DetailPage → MetaListPage（风险由低到高）。
+
+### 3.3 拆分硬约束
+
+- 父组件对外 props / emit / expose **不变**；拆前先记录契约清单。
+- 先 `grep "inject("`，隐式依赖改为显式传参或保留层级。
+- scoped 样式随子组件搬移，禁止泄漏为全局。
+- 保留关键 `data-test`；不得为拆分改测试选择器。
+- 每个子组件 ≤400 行，页面容器目标 ≤800 行。
+- `MetaForm.vue` 不在此步拆分，仅随 WP1a 归入 `business`（归属 primitive）。
+
+### 3.4 验收
+
+- 每个组件拆完立即跑上表对应 spec；WP1b 收尾 `--all` + `--failed`。
+- 守卫：components 反向依赖冻结项 **7 → 0**；B→X 冻结项只减不增。
+- 浏览器冒烟：列表页、详情页、关联选择、导入向导四条主路径。
+- `npm run build` 通过。
+
+### 3.5 风险
+
+| 风险 | 缓解 |
+|---|---|
+| provide/inject 隐式契约断裂 | 拆前 grep 并列出注入键清单 |
+| CSS scoped 失效 | 样式随子组件迁移，逐页视觉比对 |
+| 路由懒加载路径失效 | 全量 `git grep` 旧路径 + build |
+| 测试选择器依赖 DOM | 保留 `data-test`，不改断言 |
+
+---
+
+## 4. WP3：`services` 归属与分包
+
+### 4.1 目标
+
+把 `src/services` 61 个根目录文件收敛为三类，消除“什么都平铺”的状态；同时满足新增规则 R11（services 不得引 components/views）。
+
+### 4.2 目标结构
+
+```
+src/services/
+├── platform/        # 与业务无关的基础设施
+├── meta/            # 元模型/元数据服务
+├── domain/<码>/     # 域服务，码复用后端 D/P/X 编码
+└── integration/     # 外部系统与 AI 适配
+```
+
+初始归属建议（以清单评审为准，不在本 spec 固化全部 61 个）：
+
+| 桶 | 示例文件 |
+|---|---|
+| `platform/` | `baseService.js`、`graphqlClient.js`、`offlineDb.js`、`offlineQueue.js`、`rfLocalState.js`、`rfTelemetry.js`、`DateFormatService.js`、`dataTransformer.js`、`scopeToFilter.js` |
+| `meta/` | `metaService.js`、`metaResourceService.js`、`metaTransformService.js`、`enumService.js`、`enumTypeService.js`、`metaEnumService.js`、`associationService.js`、`boService.js`、`objectTypeService.js`、`filterService.js`、`filterVariantService.js`、`columnOrderService.js`、`keyTemplateService.js`、`annotationService.js`、`actionPolicyService.js`、`conditionExpressionService.js` |
+| `domain/<码>/` | `taskService.js`、`taskBoardService.js`、`engineeringChangeService.js`、`equipmentRuntimeService.js`、`handlingUnitService.js`、`sourcingService.js`、`supplierUninvoicedService.js`、`amountTraceService.js` |
+| `integration/` | `feishuService.js`、`integrationService.js`、`deepseekValidator.js`、`zhipuValidator.js`、`notificationService.js`、`analyticsService.js` |
+
+其余文件（`permissionService`、`auditLogService`、`printService`、`signatureService`、`jobService`、`schedulerService`、`diagramDataBuilder`、`archDataConverter`、`serviceModuleDiagramBuilder`、`excelParser`、`dataValidator`、`draftPersistService` 等）在归属清单中逐个裁决，原则：
+
+1. 只被单一域使用 → `domain/<码>/`；
+2. 被多域共用且无业务语义 → `platform/`；
+3. 元模型读写 → `meta/`；
+4. 无法归入以上 → 暂留根目录并在清单中标注原因，**不强行分包**。
+
+### 4.3 执行方式
+
+1. 先产出归属清单（61 行，含旧路径 / 新路径 / 引用数 / 依据），作为独立 PR 评审，**不搬代码**。
+2. 清单通过后一次性 codemod 改路径 + `git mv`；不保留 re-export 兼容层。
+3. 检查动态导入：`git grep -n "import(" -- src/services`，模板字符串拼接的路径需人工登记。
+4. 迁移后 `git grep` 旧路径，必须为零。
+
+### 4.4 验收
+
+- `src/services/*.js` 根目录不再有业务服务（允许保留空目录或删除）。
+- `npm run build` 通过；浏览器冒烟（列表/详情/任务/导入）。
+- R11 零违规（services/stores/composables 不引 components/views）。
+- 收尾 `--all` + `--failed`。
+
+### 4.5 风险
+
+| 风险 | 缓解 |
+|---|---|
+| 动态 import 路径漏改 | 迁移前 grep `import(` 与字符串拼接 |
+| 循环依赖暴露 | 迁移不动实现，仅改路径；build 会暴露 |
+| 大批量 diff 冲突 | 单独分支、尽快合并、期间冻结 `services/` 新文件 |
+
+---
+
+## 5. WP4：前端体量棘轮并入
+
+### 5.1 前置
+
+T9（`meta/tests/test_code_size_ratchet.py` + `code_size_baseline.json`）由并行工作流合并后方可执行。**本 spec 不复制、不重建基线文件。**
+
+### 5.2 动作
+
+1. 确认 T9 扫描范围已覆盖 `src/**/*.{js,vue}`（T9 spec 已写明）。
+2. 确认基线与实测一致：前端所有 >800 行文件（48 个）均在基线内，取实测值。
+3. 基线冲突时取较小值；`updated_at` 只改时间不改数值。
+4. 页面文件 ≤400 行写入评审清单（`views/**` 与 `Page`/`DetailPage`/`ListPage` 命名的容器组件），暂不设为测试失败项。
+5. 在本 spec 的 WP1/WP2 完成后重跑一次，确保拆出的子组件不触发新增超限。
+
+### 5.3 验收
+
+```
+$env:TEST_PROJECT_ROOT='d:\filework\excel-to-diagram'; python d:\filework\test.py --file "meta/tests/test_code_size_ratchet.py"
+$env:TEST_PROJECT_ROOT='d:\filework\excel-to-diagram'; python d:\filework\test.py --file "meta/tests/architecture/test_frontend_layering_guard.py"
+```
+
+两条全绿，且 `git status` 确认没有第二份基线文件。
+
+---
+
+## 6. 守卫规则扩展（R10–R12）
+
+在既有 9 条规则后追加，仍由 [test_frontend_layering_guard.py](file:///d:/filework/excel-to-diagram/meta/tests/architecture/test_frontend_layering_guard.py) 承载：
+
+| 编号 | 规则 | 实现要点 |
+|---|---|---|
+| R10 | primitive 不得 import engine | 维护 `PRIMITIVE_FILES`（MetaTable/MetaForm/MetaDialog/StateTransitionButtons/ImportDialog/ExportDialog）与 `ENGINE_FILES`（MetaListPage/DetailPage/ObjectPage/AssociationSection/MultiObjectHubPage/PageShell）名单，扫描 import |
+| R11 | `services/**`、`stores/**`、`composables/**` 不得 import `components/**` 或 `views/**` | 目录级扫描，先出违规清单再迁移 |
+| R12 | `src/**` 单文件行数接入 T9 棘轮 | 不在守卫里另设阈值，引用 T9 基线 |
+
+存量违规进冻结名单，只减不增；新增违规直接失败。名单文件与守卫同目录维护。
+
+---
+
+## 7. 验收总表
+
+| 层级 | 命令 / 动作 | 通过标准 |
+|---|---|---|
+| 分层 | `test.py --file meta/tests/architecture/test_frontend_layering_guard.py` | 全绿，冻结项不增 |
+| 体量 | `test.py --file meta/tests/test_code_size_ratchet.py` | 全绿（T9 合并后） |
+| 单测 | 各 WP 指定 spec | 全绿 |
+| 全量 | `test.py --all` → `--failed` | 无失败 |
+| 构建 | `npm run build` | 成功，无新增警告 |
+| 冒烟 | 列表 / 详情 / 导入 / 关联 / 图表 | 主路径可用 |
+
+Definition of Done：四个 WP 全部合并；守卫冻结节只剩“待后续 WP 处理”的显式条目（目标最终为 0）；无新增 >800 行文件；ADR 状态转 Accepted。
+
+---
+
+## 8. 不做清单
+
+- 不新增 F0–F5 层名，不建 `views/<域码>/` 目录。
+- 不拆 `useMetaList.js`（T15 另行排期）。
+- 不做 TypeScript 化。
+- 不做 T16 调研内容。
+- 不改任何服务实现、接口、字段策略。
+- 不新建第二份体量基线。
+- 不删除 `AADiagramApp`。
+
+---
+
+## 9. 风险与回滚
+
+| 风险 | 缓解 |
+|---|---|
+| 目录/路径迁移影响面大 | 每 WP 单独分支；WP1a 只搬家不拆逻辑；迁移后全量 grep + build |
+| 测试覆盖不足导致行为漂移 | 每步跑既有 spec；WP 收尾 `--all` + `--failed`；关键页面浏览器冒烟 |
+| 与并行工作流冲突（T9、common 拆分） | 执行前 `git status` 确认工作区；T9 未合并则阻塞 WP4；不碰他人未跟踪文件 |
+| 拆分后 props/emit 漂移 | 拆前契约清单 + 拆后对外 API 快照比对 |
+
+回滚：每个 WP 为独立提交，`git revert <hash>` 即可；本轮无数据库/服务端变更。
+
+---
+
+## 10. 参考
+
+- [ADR-0001-frontend-layering.md](file:///d:/filework/excel-to-diagram/docs/adr/ADR-0001-frontend-layering.md)
+- [test_frontend_layering_guard.py](file:///d:/filework/excel-to-diagram/meta/tests/architecture/test_frontend_layering_guard.py)
+- [spec-platform-layering-execution-kernel-2026-12-01.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-platform-layering-execution-kernel-2026-12-01.md) — TR-006
+- [spec-platform-layering-domain-axis-refinement-2026-12-04.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-platform-layering-domain-axis-refinement-2026-12-04.md) — §5 前端分层、T4/T5/T7
+- [spec-platform-layering-code-slimming-2026-12-04.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-platform-layering-code-slimming-2026-12-04.md) — T9/T14
