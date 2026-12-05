@@ -268,6 +268,37 @@ $env:TEST_PROJECT_ROOT='d:\filework\excel-to-diagram'; python d:\filework\test.p
 
 两条全绿，且 `git status` 确认没有第二份基线文件。
 
+### 5.4 前置核对（2026-12-06，只读实测）
+
+T9 仍未合并（`?? meta/tests/test_code_size_ratchet.py`、`?? meta/tests/code_size_baseline.json`，无任何分支提交）。只读比对当前 `src/**/*.{js,vue}` 与基线，结论：**T9 合并后必须先重映射基线路径**，否则 `test_new_files_under_limit` 会因 18 个「新路径」>800 行而红。
+
+- 当前 src >800 行：38 个；基线 src 条目 46 个；基线命中且超限：0。
+- 基线路径失效：22 个（17 个为改名、5 个已拆小或删除）。
+- 需改值（同值搬迁，取实测较小值）：
+
+| 基线旧路径（行数） | 当前路径（行数） |
+|---|---|
+| `src/components/MermaidComponent.vue`（6308） | `src/platform/diagram/MermaidComponent.vue`（6065） |
+| `src/components/common/MetaTable.vue`（1371） | `src/components/business/MetaTable.vue`（1219） |
+| `src/components/common/AuditLog/AuditLog.vue`（1138） | `src/components/business/AuditLog/AuditLog.vue`（1015） |
+| `src/components/common/ConditionRuleEditor/ConditionRuleEditor.vue`（1108） | `src/components/business/ConditionRuleEditor/ConditionRuleEditor.vue`（1013） |
+| `src/components/common/HierarchicalTreePicker/HierarchicalTreePicker.vue`（862） | `src/components/business/HierarchicalTreePicker/HierarchicalTreePicker.vue`（810） |
+| `src/components/common/MultiObjectManagementPage/MultiObjectManagementPage.vue`（1181） | `src/components/business/MultiObjectManagementPage/MultiObjectManagementPage.vue`（1058） |
+| `src/components/common/ObjectPage/ObjectPageShell.vue`（1089） | `src/components/business/ObjectPage/ObjectPageShell.vue`（977） |
+| `src/components/common/RelationScopeTree/ObjectScopeSection.vue`（1020） | `src/components/business/RelationScopeTree/ObjectScopeSection.vue`（915） |
+| `src/components/common/RelationScopeTree/RelationScopeSection.vue`（1169） | `src/components/business/RelationScopeTree/RelationScopeSection.vue`（1056） |
+| `src/components/common/RelationScopeTree/RelationScopeTree.vue`（1162） | `src/components/business/RelationScopeTree/RelationScopeTree.vue`（1062） |
+| `src/components/common/RuleTrace/RuleTracePanel.vue`（901） | `src/components/business/RuleTrace/RuleTracePanel.vue`（811） |
+| `src/components/common/SearchHelpDialog.vue`（1574） | `src/components/business/SearchHelpDialog.vue`（1451） |
+| `src/components/common/TableHeaderFilter/TableHeaderFilter.vue`（890） | `src/components/business/TableHeaderFilter/TableHeaderFilter.vue`（820） |
+| `src/services/relationClassifier.js`（1091） | `src/services/meta/relationClassifier.js`（988） |
+| `src/views/AADiagramApp/components/LayoutControlPanel.vue`（2077） | `src/components/diagram/LayoutControlPanel.vue`（1892） |
+| `src/views/SystemManagement/components/PermissionConfigPanel.vue`（1105） | `src/components/business/security/PermissionConfigPanel.vue`（1019） |
+| `src/views/SystemManagement/components/ResourceActionMatrix.vue`（2188） | `src/components/business/security/ResourceActionMatrix.vue`（2041） |
+
+- 需删除条目（文件已不存在或已 ≤800）：`common/DetailPage/DetailPage.vue`、`common/ImportDialog/ImportDialog.vue`、`common/MetaListPage/MetaListPage.vue`、`common/ObjectPage/AssociationSection.vue`、`views/TaskCenter/TaskDetailDrawer.vue`。
+- 需新增条目（基线遗漏的存量 >800 文件）：`src/views/mobile/MobileTaskExecute.vue`（809）。
+
 ---
 
 ## 6. 守卫规则扩展（R10–R12）
