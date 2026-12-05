@@ -2248,6 +2248,26 @@
       "expires_at": "2027-03-31",
       "reason": "L1-L4 裸 org_id IN 存量，只降不增"
     },
+    "layer_exceptions": {
+      "owner": "架构平台组",
+      "expires_at": "2027-06-30",
+      "reason": "L0-L5 层归属未命中豁免策略；目标清零，临时冻结必须带 owner"
+    },
+    "cross_layer_exceptions": {
+      "owner": "架构平台组",
+      "expires_at": "2027-06-30",
+      "reason": "L3->L4 唯一过账端口 inventory_posting_service 的跨层例外；新增须评审"
+    },
+    "schema_domain_exceptions": {
+      "owner": "架构平台组",
+      "expires_at": "2027-06-30",
+      "reason": "G3 schema 文件级域归属未命中冻结；新增未命中直接失败"
+    },
+    "domain_layer_alignment_exceptions": {
+      "owner": "架构平台组",
+      "expires_at": "2027-06-30",
+      "reason": "域-层组合越界预算，只降不增，目标全部落入 allowed_layers"
+    },
     "status_write_boundary": {
       "owner": "架构平台组",
       "expires_at": "2027-03-31",

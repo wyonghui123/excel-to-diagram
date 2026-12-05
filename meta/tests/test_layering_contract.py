@@ -28,7 +28,16 @@ from pathlib import Path
 import pytest
 
 from meta.tests.shared import layering
-from meta.tests.shared.baseline_meta import expired_rules, validate_meta
+from meta.tests.shared.baseline_meta import (
+    EXCEPTION_RULE_IDS,
+    allowed_layers_keyset_errors,
+    allowed_layers_landable_errors,
+    empty_patterns_errors,
+    expired_rules,
+    order_definition_mismatches,
+    validate_exception_entries,
+    validate_meta,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -802,3 +811,63 @@ def test_schema_domain_negative_cases():
     baseline = _load_baseline()
     gaps = _schema_domain_gaps(['zz_new_object'], baseline['domains'], set())
     assert gaps['missing'] == ['zz_new_object']
+
+
+# ---------------------------------------------------------------------------
+# T15 SSOT 元一致性：注册表结构必须自洽，每条配负向样例
+# ---------------------------------------------------------------------------
+def test_ssot_order_matches_definitions():
+    """① layers/domains 的 order 键集必须等于 definitions 键集。"""
+    baseline = _load_baseline()
+    assert not order_definition_mismatches(baseline['layers'])
+    assert not order_definition_mismatches(baseline['domains'])
+    broken = {
+        'order': baseline['domains']['order'] + ['ZZ'],
+        'definitions': baseline['domains']['definitions'],
+    }
+    assert order_definition_mismatches(broken), 'order 多出未定义项应判红'
+
+
+def test_ssot_allowed_layers_keyset():
+    """② allowed_layers 键集必须等于 domains.definitions 键集。"""
+    baseline = _load_baseline()
+    allowed = baseline['domain_layer_alignment']['allowed_layers']
+    definitions = baseline['domains']['definitions']
+    assert not allowed_layers_keyset_errors(allowed, definitions)
+    broken = dict(allowed)
+    broken.pop('D01')
+    assert allowed_layers_keyset_errors(broken, definitions), (
+        'allowed_layers 缺少已定义域应判红')
+
+
+def test_ssot_allowed_layers_landable():
+    """③ allowed_layers 中的层必须合法，且同域多层组合必须能经 may_import 落地。"""
+    baseline = _load_baseline()
+    allowed = baseline['domain_layer_alignment']['allowed_layers']
+    layers = baseline['layers']
+    assert not allowed_layers_landable_errors(allowed, layers)
+    assert allowed_layers_landable_errors({'D01': ['L9']}, layers), (
+        '非法层代码应判红')
+    assert allowed_layers_landable_errors({'D01': ['L3', 'L4']}, layers), (
+        '同域但 may_import 不可达的组合应判红')
+
+
+def test_ssot_empty_patterns_need_placeholder():
+    """④ module_patterns 为空的域必须给出 placeholder_reason。"""
+    baseline = _load_baseline()
+    assert not empty_patterns_errors(baseline['domains']['definitions'])
+    assert empty_patterns_errors({'D07': {'module_patterns': []}}), (
+        '空 module_patterns 缺 placeholder_reason 应判红')
+
+
+def test_ssot_exception_blocks_have_meta():
+    """⑤ 所有豁免块与豁免条目必须登记 owner / expires_at / reason。"""
+    baseline = _load_baseline()
+    assert not validate_meta(baseline, EXCEPTION_RULE_IDS)
+    assert not validate_exception_entries(baseline)
+    broken = {
+        'baseline_meta': {},
+        'domains': {'schema_domain_exceptions': [{'schema': 'zz_legacy'}]},
+    }
+    assert validate_meta(broken, EXCEPTION_RULE_IDS), '豁免块缺元数据应判红'
+    assert validate_exception_entries(broken), '豁免条目缺元数据应判红'
