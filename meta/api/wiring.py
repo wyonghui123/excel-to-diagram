@@ -331,6 +331,10 @@ def register_domain_interceptors(bo_framework=None) -> None:
         from meta.services.supplier_category_service import SupplierCategoryService
         ComputedFieldHandler.register_hook(
             'supplier_category', SupplierCategoryService.derive_path)
+        # [供应商品类 W2 2026-12-05] ASL 写保护（P46）：
+        #   status/有效期/审批人仅动作可写；创建走统一校验；删除限未生效态。
+        from meta.services.vendor_category_guard_interceptor import VendorCategoryGuardInterceptor
+        bo_framework.register_interceptor(VendorCategoryGuardInterceptor())
         # [internal_mark 派生 2026-10-22] 落 ComputedFieldHandler：
         #   覆盖 bo_api / manage_api / Excel 导入三条写路径。
         from meta.services.party_relation_guard_service import derive_internal_mark_hook

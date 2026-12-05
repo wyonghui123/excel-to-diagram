@@ -327,6 +327,12 @@ class SupplierLifecycleService:
             affected += self._cascade_blacklist(row, changed_at, changed_by,
                                                 reason_text, reason_code)
 
+        # 供应商品类联动（LINK-R01/R02/R04）：阶段变化后同步 ASL；
+        # 未迁移环境无 vendor_categories 表时由服务端按无数据处理。
+        if from_stage != to_stage:
+            self._cascade_vendor_categories(
+                row, from_stage, to_stage, reason_text)
+
         return {
             'id': row.get('id'),
             'action': action,
@@ -549,6 +555,13 @@ class SupplierLifecycleService:
                 'party_relation id=%s 不存在' % relation_id, field_name='id')
         return dict(rows[0])
 
+    def _cascade_vendor_categories(self, row, from_stage, to_stage,
+                                   reason_text) -> Dict[str, int]:
+        """阶段变更后同步供应商品类授权（本地导入避免装配期循环依赖）。"""
+        from meta.services.vendor_category_service import VendorCategoryService
+        return VendorCategoryService(self.ds).on_vendor_stage_changed(
+            row.get('id'), from_stage, to_stage, reason=reason_text or '')
+
     def _cascade_blacklist(self, row, changed_at, changed_by, reason,
                            reason_code) -> int:
         """party 级拉黑：同对手（party2_id）在各法人下的供应商关系同步受限。
@@ -589,5 +602,7 @@ class SupplierLifecycleService:
             except TransitionConflict as exc:
                 raise SupplierLifecycleError(
                     ERROR_TRANSITION_INVALID, str(exc), field_name=STAGE_COLUMN)
+            self._cascade_vendor_categories(
+                sibling, sibling.get('lifecycle_stage'), 'blacklisted', reason)
             affected += 1
         return affected
