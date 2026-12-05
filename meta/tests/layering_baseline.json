@@ -1,6 +1,14 @@
 {
   "core_services_import_lines": 100,
   "present_blacklisted_modules": [],
+  "blacklisted_modules": [
+    "receipt_service",
+    "shipment_service",
+    "transfer_order_service",
+    "inventory_posting_service",
+    "customer_invoice_service",
+    "vendor_invoice_match_service"
+  ],
   "object_literals": {
     "sales_order": 2,
     "sales_orders": 2,
@@ -64,6 +72,55 @@
         "note": "库存过账写财务的唯一端口（D03->D08）；D08 不得反向 import D03 非端口模块"
       }
     ],
+    "golden_modules": {
+      "strategic_contract_actions": "D06",
+      "rebate_actions": "D01",
+      "asset_card_handlers": "D05",
+      "integration_connection_service": "P04",
+      "project_overview_service": "X1",
+      "customer_invoice_service": "D08",
+      "pricing_service": "X3",
+      "permission_service": "P02",
+      "inventory_posting_service": "D03",
+      "pricing_determination_service": "X3",
+      "payment_term_guard_service": "X3",
+      "payment_term_schedule_service": "X3",
+      "vendor_payment_term_service": "X3",
+      "currency_rate_guard_service": "X3",
+      "tax_guard_service": "X3",
+      "amount_recalc_service": "X3",
+      "amount_trace_service": "X3",
+      "quality_gate_service": "X3",
+      "customer_invoice_guard_interceptor": "D08",
+      "vendor_invoice_match_service": "D08",
+      "vendor_invoice_amount_service": "D08",
+      "vendor_invoice_charge_allocation_service": "D08",
+      "supplier_uninvoiced_service": "D08",
+      "supplier_uninvoiced_actions": "D08",
+      "grir_accrual_service": "D08",
+      "billing_plan_service": "D08",
+      "consignment_settlement_service": "D08"
+    },
+    "forbidden_edges": [
+      "X3->D01",
+      "X3->D02",
+      "X3->D08",
+      "D08->D03",
+      "D03->D08"
+    ],
+    "contract_exports": {
+      "finance": [
+        "sales_order_amount_service",
+        "vendor_invoice_amount_service",
+        "purchase_order_amount_service",
+        "purchase_order_guard_service",
+        "customer_invoice_service",
+        "is_sales_order_amount_error"
+      ],
+      "quality": [
+        "apply_subcontract_quality_decision"
+      ]
+    },
     "definitions": {
       "D01": {
         "name": "销售（含返利）",

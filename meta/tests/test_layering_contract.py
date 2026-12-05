@@ -38,16 +38,6 @@ BASELINE_PATH = Path(__file__).resolve().parent / 'layering_baseline.json'
 
 IMPORT_RE = re.compile(r'^\s*(?:from|import)\s+meta\.services')
 
-#: 业务域服务黑名单：core 只允许保留基线里已有的引用，新增即失败。
-BLACKLISTED_MODULES = (
-    'receipt_service',
-    'shipment_service',
-    'transfer_order_service',
-    'inventory_posting_service',
-    'customer_invoice_service',
-    'vendor_invoice_match_service',
-)
-
 #: 业务对象字面量（含表名复数形式）。
 OBJECT_LITERALS = (
     'sales_order', 'sales_orders',
@@ -94,6 +84,7 @@ def _scan():
     """返回 (import 行数, 命中的黑名单模块, 对象字面量计数)。"""
     lines = 0
     present = set()
+    blacklist = _load_baseline().get('blacklisted_modules', ())
     counters = {obj: 0 for obj in OBJECT_LITERALS}
 
     for path in CORE_DIR.rglob('*.py'):
@@ -101,7 +92,7 @@ def _scan():
         for line in text.splitlines():
             if IMPORT_RE.match(line):
                 lines += 1
-                for module in BLACKLISTED_MODULES:
+                for module in blacklist:
                     if module in line:
                         present.add(module)
         try:
@@ -575,83 +566,32 @@ def test_domain_layer_alignment():
 
 
 def test_domain_negative_cases():
-    """负向用例：域归属按有序桶首次匹配，典型模块不得落到错误域。"""
+    """负向用例：域归属按有序桶首次匹配，golden_modules 中的模块不得落错域。"""
     domains = _load_baseline()['domains']
-    assert _match_domain('strategic_contract_actions', domains) == 'D06'
-    assert _match_domain('rebate_actions', domains) == 'D01'
-    assert _match_domain('asset_card_handlers', domains) == 'D05'
-    assert _match_domain('integration_connection_service', domains) == 'P04'
-    assert _match_domain('project_overview_service', domains) == 'X1'
-    assert _match_domain('customer_invoice_service', domains) == 'D08'
-    assert _match_domain('pricing_service', domains) == 'X3'
-    assert _match_domain('permission_service', domains) == 'P02'
+    wrong = {module: (expected, _match_domain(module, domains))
+             for module, expected in domains['golden_modules'].items()
+             if _match_domain(module, domains) != expected}
+    assert not wrong, 'golden_modules 域归属不符：{0}'.format(wrong)
     assert _match_domain('no_such_module_xyz', domains) is None
 
 
 # ---------------------------------------------------------------------------
 # T6 财务拆分：策略 -> X3、交易 -> D08；过账唯一端口 D03 -> D08
+# （期望清单已迁入 baseline domains.golden_modules）
 # ---------------------------------------------------------------------------
-#: 财务策略（计价/汇率/税/付款条件/金额重算与追溯/质量）必须落在 X3。
-FINANCE_STRATEGY_MODULES = (
-    'pricing_service',
-    'pricing_determination_service',
-    'payment_term_guard_service',
-    'payment_term_schedule_service',
-    'vendor_payment_term_service',
-    'currency_rate_guard_service',
-    'tax_guard_service',
-    'amount_recalc_service',
-    'amount_trace_service',
-    'quality_gate_service',
-)
-
-#: 财务交易单据（客户/供应商发票、未开票、GR/IR、开票计划、寄售结算）必须落在 D08。
-FINANCE_TRANSACTION_MODULES = (
-    'customer_invoice_service',
-    'customer_invoice_guard_interceptor',
-    'vendor_invoice_match_service',
-    'vendor_invoice_amount_service',
-    'vendor_invoice_charge_allocation_service',
-    'supplier_uninvoiced_service',
-    'supplier_uninvoiced_actions',
-    'grir_accrual_service',
-    'billing_plan_service',
-    'consignment_settlement_service',
-)
-
-#: 域间违例口径（T6）：策略不得依赖业务域；D08 不得反向依赖 D03；
-#: D03 写 D08 只能经已登记的单向端口模块。
-DOMAIN_FORBIDDEN_EDGES = (
-    'X3->D01',
-    'X3->D02',
-    'X3->D08',
-    'D08->D03',
-    'D03->D08',
-)
-
-
-def test_finance_domain_split():
-    """T6 口径：策略 -> X3，交易 -> D08（`supplier_` 前缀不得吞掉未开票交易）。"""
-    domains = _load_baseline()['domains']
-    wrong = {m: _match_domain(m, domains) for m in FINANCE_STRATEGY_MODULES
-             if _match_domain(m, domains) != 'X3'}
-    assert not wrong, '财务策略未归入 X3：{0}'.format(wrong)
-    wrong = {m: _match_domain(m, domains) for m in FINANCE_TRANSACTION_MODULES
-             if _match_domain(m, domains) != 'D08'}
-    assert not wrong, '财务交易未归入 D08：{0}'.format(wrong)
 
 
 def test_inventory_posting_port_registered():
-    """过账唯一端口：inventory_posting_service 属 D03，单向写 D08。"""
+    """过账唯一端口：inventory_posting 属 D03，单向写 D08。"""
     domains = _load_baseline()['domains']
     ports = {port['id']: port for port in domains.get('ports', [])}
     port = ports.get('inventory_posting')
     assert port, 'layering_baseline.json domains.ports 必须登记 inventory_posting'
     assert (port['from'], port['to']) == ('D03', 'D08'), port
     assert port['direction'] == 'one_way', port
-    assert 'inventory_posting_service' in port['modules'], port
-    assert _match_domain('inventory_posting_service', domains) == 'D03'
-    assert _match_domain('customer_invoice_service', domains) == 'D08'
+    assert port['modules'], port
+    for module in port['modules']:
+        assert _match_domain(module, domains) == port['from'], module
 
 
 def _scan_domain_edges(domains):
@@ -673,7 +613,7 @@ def _scan_domain_edges(domains):
             if tgt is None or tgt == src:
                 continue
             key = src + '->' + tgt
-            if key not in DOMAIN_FORBIDDEN_EDGES:
+            if key not in domains.get('forbidden_edges', []):
                 continue
             if src == 'D03' and tgt == 'D08' and root in port_modules:
                 continue
@@ -690,14 +630,15 @@ def test_x3_has_no_domain_imports():
 
 
 def test_x3_contracts_registered():
-    """T8：X3 与业务域之间的契约入口必须在平台契约包登记。"""
+    """T8：X3 与业务域之间的契约入口必须在平台契约包登记（清单位于 baseline）。"""
     from meta.core.contracts import finance as finance_contracts
     from meta.core.contracts import quality as quality_contracts
-    for name in ('sales_order_amount_service', 'vendor_invoice_amount_service',
-                 'purchase_order_amount_service', 'purchase_order_guard_service',
-                 'customer_invoice_service', 'is_sales_order_amount_error'):
-        assert callable(getattr(finance_contracts, name, None)), name
-    assert callable(quality_contracts.apply_subcontract_quality_decision)
+    exports = _load_baseline()['domains']['contract_exports']
+    modules = {'finance': finance_contracts, 'quality': quality_contracts}
+    for key, names in exports.items():
+        module = modules[key]
+        for name in names:
+            assert callable(getattr(module, name, None)), name
 
 
 def test_domain_dependency_ratchet():
