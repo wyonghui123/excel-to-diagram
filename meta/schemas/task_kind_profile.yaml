@@ -293,6 +293,20 @@ fields:
       fieldGroup: 行为
       fieldGroupPosition: 90
 
+  - id: offline_ttl_minutes
+    name: 离线时效(分钟)
+    type: integer
+    db_column: offline_ttl_minutes
+    required: true
+    default: 4320
+    description: 离线确认允许回溯的时长（分钟，范围 60–10080）；仅 is_offline_allowed=1 时生效
+    semantics:
+      meaning: 离线时效
+    ui:
+      widget: number
+      fieldGroup: 行为
+      fieldGroupPosition: 95
+
   - id: phase
     name: 分期
     type: string
@@ -384,4 +398,5 @@ ui_view_config:
       - title: 概览
         fields: [kind, label, category, is_warehouse_task_required,
                  transaction_profile, stock_mode, allowed_doc_ref_types,
-                 allowed_group_types, result_profile, phase, is_enabled]
+                 allowed_group_types, result_profile, is_offline_allowed,
+                 offline_ttl_minutes, phase, is_enabled]

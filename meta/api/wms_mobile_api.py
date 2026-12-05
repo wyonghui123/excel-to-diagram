@@ -142,6 +142,7 @@ _EXECUTION_DEFAULT = {
     'mobile_enabled': False,
     'mobile_profile': 'none',
     'offline_allowed': False,
+    'offline_ttl_minutes': 0,
 }
 
 
@@ -149,14 +150,21 @@ def execution_profile(ds, kind: Any) -> Dict[str, Any]:
     """按 task_kind 读终端执行配置；缺表 / 缺行 / 查询异常一律安全默认。"""
     if _blank(kind):
         return dict(_EXECUTION_DEFAULT)
+    base = ('SELECT is_mobile_enabled, mobile_profile, is_offline_allowed '
+            'FROM task_kind_profiles WHERE tenant_id = 1 AND kind = ? '
+            'LIMIT 1')
     try:
         rows = ds.query(
-            'SELECT is_mobile_enabled, mobile_profile, is_offline_allowed '
-            'FROM task_kind_profiles WHERE tenant_id = 1 AND kind = ? '
-            'LIMIT 1', [kind])
+            'SELECT is_mobile_enabled, mobile_profile, is_offline_allowed, '
+            'offline_ttl_minutes FROM task_kind_profiles '
+            'WHERE tenant_id = 1 AND kind = ? LIMIT 1', [kind])
     except Exception as e:  # noqa: BLE001 - 老库缺列不阻断执行页
-        logger.warning('[wms-mobile] 执行配置读取失败，按安全默认: %s', e)
-        return dict(_EXECUTION_DEFAULT)
+        logger.warning('[wms-mobile] 离线时效列缺失，退回基础配置: %s', e)
+        try:
+            rows = ds.query(base, [kind])
+        except Exception as inner:  # noqa: BLE001 - 老库缺列不阻断执行页
+            logger.warning('[wms-mobile] 执行配置读取失败，按安全默认: %s', inner)
+            return dict(_EXECUTION_DEFAULT)
     if not rows:
         return dict(_EXECUTION_DEFAULT)
     row = rows[0]
@@ -165,7 +173,16 @@ def execution_profile(ds, kind: Any) -> Dict[str, Any]:
         'mobile_enabled': bool(row['is_mobile_enabled']),
         'mobile_profile': profile if not _blank(profile) else 'none',
         'offline_allowed': bool(row['is_offline_allowed']),
+        'offline_ttl_minutes': _int_or_zero(row.get('offline_ttl_minutes')),
     }
+
+
+def _int_or_zero(value: Any) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return 0
+    return number if number > 0 else 0
 
 
 def allowed_exception_types() -> List[str]:

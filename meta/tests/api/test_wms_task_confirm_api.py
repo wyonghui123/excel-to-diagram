@@ -11,6 +11,7 @@ import os
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import json
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from flask import Flask
@@ -570,6 +571,131 @@ def test_service_4_result_profile_routes_generic_confirm():
         {'result_profile': 'service_result'}) is False
     assert confirm_api._use_production_reporting(
         {'result_profile': 'operation_qty'}) is True
+
+
+# ----------------------------------------------------------------------
+# P2-5：离线回放复核（S14，service_visit）
+# ----------------------------------------------------------------------
+def _client_time(delta_minutes=0):
+    at = datetime.now(timezone.utc) + timedelta(minutes=delta_minutes)
+    return at.isoformat().replace('+00:00', 'Z')
+
+
+def _offline_conn(offline=True, ttl=4320, assignee='1',
+                  status='claimed'):
+    conn = build_d_series_db()
+    add_service_task(conn)
+    set_task_assignee(conn, SERVICE_TASK_ID, assignee)
+    conn.execute('UPDATE tasks SET status = ? WHERE id = ?',
+                 [status, SERVICE_TASK_ID])
+    set_profile_mobile(conn, 'service_visit', True, 'service_default', offline)
+    conn.execute(
+        'UPDATE task_kind_profiles SET offline_ttl_minutes = ? '
+        'WHERE tenant_id = 1 AND kind = ?', [ttl, 'service_visit'])
+    conn.commit()
+    return conn
+
+
+def _offline_payload(token, created_at, **extra):
+    payload = {'client_token': token, 'client_created_at': created_at}
+    payload.update(extra)
+    return payload
+
+
+def test_offline_1_owner_confirm_ok_and_audit_dual_time(api):
+    """允许离线 + 本人 + claimed → 确认成功，审计保留客户端时间。"""
+    conn = _offline_conn()
+    client = api(conn)
+    created_at = _client_time(-60)
+    resp = _pending_confirm(client, task_id=SERVICE_TASK_ID, payload={
+        'client_token': 'svc-off-1', 'note': '离线服务',
+        'client_created_at': created_at})
+    body = resp.get_json()
+    assert resp.status_code == 200, body
+    assert body['data']['task_status'] == 'done'
+    snapshot = _confirm_event(conn, SERVICE_TASK_ID)
+    assert snapshot['result']['note'] == '离线服务'
+    assert snapshot['result']['client_created_at'] == created_at
+    server_at = conn.execute(
+        'SELECT created_at FROM task_events WHERE task_id = ? '
+        "AND event_type = 'confirm' ORDER BY id DESC LIMIT 1",
+        [SERVICE_TASK_ID]).fetchone()[0]
+    assert server_at
+
+
+def test_offline_2_not_allowed_rejects(api):
+    """profile 未开离线 → 422 TASK_OFFLINE_NOT_ALLOWED，任务状态不变。"""
+    conn = _offline_conn(offline=False)
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=SERVICE_TASK_ID, payload={
+        'client_token': 'svc-off-2', 'client_created_at': _client_time(-5)})
+    body = resp.get_json()
+    assert resp.status_code == 422, body
+    assert body['code'] == 'TASK_OFFLINE_NOT_ALLOWED'
+    status = conn.execute('SELECT status FROM tasks WHERE id = ?',
+                          [SERVICE_TASK_ID]).fetchone()[0]
+    assert status == 'claimed'
+
+
+def test_offline_3_not_owner_rejects(api):
+    """非任务执行人 → 403 TASK_OFFLINE_NOT_OWNER。"""
+    conn = _offline_conn(assignee='other-user')
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=SERVICE_TASK_ID, payload={
+        'client_token': 'svc-off-3', 'client_created_at': _client_time(-5)})
+    body = resp.get_json()
+    assert resp.status_code == 403, body
+    assert body['code'] == 'TASK_OFFLINE_NOT_OWNER'
+
+
+def test_offline_4_finished_task_rejects(api):
+    """任务已完成 → 409 TASK_OFFLINE_STATUS_INVALID。"""
+    conn = _offline_conn(status='done')
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=SERVICE_TASK_ID, payload={
+        'client_token': 'svc-off-4', 'client_created_at': _client_time(-5)})
+    body = resp.get_json()
+    assert resp.status_code == 409, body
+    assert body['code'] == 'TASK_OFFLINE_STATUS_INVALID'
+
+
+def test_offline_5_expired_rejects(api):
+    """超过 offline_ttl_minutes → 422 TASK_OFFLINE_EXPIRED。"""
+    conn = _offline_conn(ttl=60)
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=SERVICE_TASK_ID, payload={
+        'client_token': 'svc-off-5', 'client_created_at': _client_time(-61)})
+    body = resp.get_json()
+    assert resp.status_code == 422, body
+    assert body['code'] == 'TASK_OFFLINE_EXPIRED'
+
+
+def test_offline_6_future_clock_skew_rejects(api):
+    """客户端时间超前 > 5 分钟 → 409 TASK_OFFLINE_CLOCK_SKEW。"""
+    conn = _offline_conn()
+    client = api(conn)
+    resp = _pending_confirm(client, task_id=SERVICE_TASK_ID, payload={
+        'client_token': 'svc-off-6', 'client_created_at': _client_time(10)})
+    body = resp.get_json()
+    assert resp.status_code == 409, body
+    assert body['code'] == 'TASK_OFFLINE_CLOCK_SKEW'
+
+
+def test_offline_7_same_token_replay_idempotent(api):
+    """同 client_token 重放 2 次 → 仅 1 条结果（幂等优先于离线复核）。"""
+    conn = _offline_conn()
+    client = api(conn)
+    payload = _offline_payload('svc-off-7', _client_time(-5), note='一次')
+    first = _pending_confirm(client, task_id=SERVICE_TASK_ID, payload=payload)
+    assert first.status_code == 200, first.get_json()
+    replay = _pending_confirm(client, task_id=SERVICE_TASK_ID, payload=payload)
+    body = replay.get_json()
+    assert replay.status_code == 200, body
+    assert body['data']['idempotent_replay'] is True
+    count = conn.execute(
+        "SELECT COUNT(*) FROM task_events WHERE task_id = ? "
+        "AND event_type = 'confirm'", [SERVICE_TASK_ID]).fetchone()[0]
+    assert count == 1
 
 
 def test_line_required_for_non_result_profile(api):

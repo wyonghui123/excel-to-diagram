@@ -183,6 +183,47 @@ describe('offlineQueue', () => {
     expect(entry.lastError).toBe('扫码证据不符')
   })
 
+  it('ttlMs 写入 expiresAt 且按离线时效过期', async () => {
+    await queue.enqueue({ taskId: 'T1', payload: PAYLOAD, ttlMs: 60_000 })
+    let entry = (await queue.list())[0]
+    expect(entry.expiresAt).toBe(now + 60_000)
+
+    now += 60_001
+    expect(await queue.list()).toHaveLength(0)
+
+    // 超过全局上限时按 7 天封顶
+    await queue.enqueue({ taskId: 'T2', payload: { ...PAYLOAD, client_token: 'tok-2' }, ttlMs: OFFLINE_TTL_MS * 2 })
+    entry = (await queue.list())[0]
+    expect(entry.expiresAt).toBe(now + OFFLINE_TTL_MS)
+  })
+
+  it('409 冲突码置 conflict 终态，不自动重试，force 才重放', async () => {
+    confirm.mockResolvedValue({
+      success: false, httpStatus: 409, code: 'TASK_OFFLINE_STATUS_INVALID', message: '任务已完成'
+    })
+    await queue.enqueue({ taskId: 'T1', payload: PAYLOAD })
+
+    const stats = await queue.replay()
+    expect(stats.conflict).toBe(1)
+    expect(stats.failed).toBe(0)
+    const entry = (await queue.list())[0]
+    expect(entry.status).toBe('conflict')
+    expect(entry.lastError).toBe('任务已完成')
+
+    const summary = await queue.summary()
+    expect(summary).toMatchObject({ total: 1, pending: 0, failed: 0, conflict: 1 })
+
+    confirm.mockClear()
+    expect((await queue.replay()).attempted).toBe(0)
+    expect(confirm).not.toHaveBeenCalled()
+
+    confirm.mockResolvedValue({ success: true, data: {} })
+    const forced = await queue.replay({ force: true })
+    expect(forced.succeeded).toBe(1)
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(await queue.list()).toHaveLength(0)
+  })
+
   it('401 保留队列待重新登录后重放', async () => {
     confirm.mockResolvedValue({ success: false, httpStatus: 401, errorCode: 'UNAUTHORIZED' })
     await queue.enqueue({ taskId: 'T1', payload: PAYLOAD })

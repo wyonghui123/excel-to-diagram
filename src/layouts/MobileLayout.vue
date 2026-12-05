@@ -15,7 +15,7 @@
           type="button"
           class="mobile-layout__outbox"
           @click="outboxOpen = true"
-        >待重放 {{ outboxCount }}</button>
+        >待处理 {{ outboxCount }}</button>
         <span class="mobile-layout__user">
           <i class="mobile-layout__dot" :class="{ 'is-off': !online }" />
           {{ userName || '未登录' }}
@@ -31,6 +31,7 @@
       v-if="outboxOpen"
       @close="onOutboxClose"
       @changed="refreshOutbox"
+      @refresh-task="onRefreshTask"
     />
   </div>
 </template>
@@ -72,7 +73,7 @@ const showBack = computed(() => route.path !== '/m')
 async function refreshOutbox() {
   try {
     const summary = await queue.summary()
-    outboxCount.value = summary.pending + summary.failed
+    outboxCount.value = summary.pending + summary.failed + summary.conflict
   } catch {
     outboxCount.value = 0
   }
@@ -81,6 +82,14 @@ async function refreshOutbox() {
 function onOutboxClose() {
   outboxOpen.value = false
   refreshOutbox()
+}
+
+/** 冲突条目「刷新任务」：关闭弹层并跳到该任务执行页重拉服务端最新状态。 */
+function onRefreshTask(taskId) {
+  outboxOpen.value = false
+  refreshOutbox()
+  if (!taskId) return
+  router.push(`/m/task/${encodeURIComponent(taskId)}`)
 }
 
 function goBack() {

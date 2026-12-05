@@ -7149,6 +7149,7 @@ CREATE TABLE IF NOT EXISTS task_kind_profiles (
     is_mobile_enabled INTEGER NOT NULL DEFAULT 0,
     mobile_profile VARCHAR(40) NOT NULL DEFAULT 'none',
     is_offline_allowed INTEGER NOT NULL DEFAULT 0,
+    offline_ttl_minutes INTEGER NOT NULL DEFAULT 4320,
     phase VARCHAR(10) NOT NULL DEFAULT 'P1',
     is_enabled INTEGER NOT NULL DEFAULT 1,
     created_at DATETIME NOT NULL,

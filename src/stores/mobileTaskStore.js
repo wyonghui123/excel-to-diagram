@@ -15,6 +15,7 @@ import {
 import { claimTask } from '@/services/taskService'
 import { resolveRfIdentity } from '@/utils/rfIdentity'
 import { track } from '@/services/rfTelemetry'
+import { getOfflineQueue, isTransportFailure } from '@/services/offlineQueue'
 
 const PAGE_SIZE = 20
 
@@ -269,11 +270,31 @@ export const useMobileTaskStore = defineStore('mobileTask', () => {
   async function submitConfirm(payload) {
     submitting.value = true
     try {
+      const profile = execution.value || {}
+      const offline = profile.offline_allowed === true
+        && Number(profile.offline_ttl_minutes) > 0
       const res = await confirmTask(taskId.value, payload)
       if (res && res.success === true) {
         clearClientToken(taskId.value)
         track('rf_confirm_submit', { task_id: taskId.value, ok: true, offline: false })
         return { ok: true, data: res.data || {} }
+      }
+      const disconnected = typeof navigator !== 'undefined' && navigator.onLine === false
+      if (offline && (disconnected || isTransportFailure(res))) {
+        const ttlMinutes = Number(profile.offline_ttl_minutes)
+        const opId = await getOfflineQueue().enqueue({
+          taskId: taskId.value,
+          kind: 'confirm',
+          ttlMs: ttlMinutes * 60 * 1000,
+          payload: {
+            ...payload,
+            client_created_at: payload.client_created_at || new Date().toISOString()
+          }
+        })
+        if (opId) {
+          track('rf_confirm_submit', { task_id: taskId.value, ok: true, offline: true })
+          return { ok: true, queued: true, opId }
+        }
       }
       track('rf_confirm_submit', { task_id: taskId.value, ok: false, offline: false })
       return { ok: false, error: normalizeError(res, '确认失败') }

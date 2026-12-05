@@ -7,8 +7,14 @@ const mocks = vi.hoisted(() => ({
   fetchWorkDetail: vi.fn(),
   confirmTask: vi.fn(),
   reportTaskException: vi.fn(),
-  claimTask: vi.fn()
+  claimTask: vi.fn(),
+  enqueue: vi.fn()
 }))
+
+vi.mock('@/services/offlineQueue', async (importOriginal) => {
+  const actual = await importOriginal()
+  return { ...actual, getOfflineQueue: () => ({ enqueue: mocks.enqueue }) }
+})
 
 vi.mock('@/services/taskBoardService', () => ({
   fetchTaskBoard: mocks.fetchTaskBoard,
@@ -148,6 +154,73 @@ describe('mobileTaskStore client_token 持久化', () => {
 
     const keys = Object.keys(localStorage)
     expect(keys).toEqual(['other:key'])
+  })
+})
+
+describe('mobileTaskStore 离线确认', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    localStorage.clear()
+    mocks.enqueue.mockResolvedValue('op-1')
+  })
+
+  function storeWithExecution(execution) {
+    const store = useMobileTaskStore()
+    store.taskId = TASK_ID
+    store.execution = execution
+    return store
+  }
+
+  it('允许离线且传输失败时入队并返回 queued', async () => {
+    setupIdentity()
+    mocks.confirmTask.mockResolvedValue({
+      success: false, errorCode: 'NETWORK_ERROR', message: '网络错误'
+    })
+    const store = storeWithExecution({ offline_allowed: true, offline_ttl_minutes: 60 })
+    const token = store.getOrCreateClientToken()
+
+    const result = await store.submitConfirm({
+      client_token: token, lines: [{ seq: 1, qty: 1 }]
+    })
+
+    expect(result).toMatchObject({ ok: true, queued: true, opId: 'op-1' })
+    const arg = mocks.enqueue.mock.calls[0][0]
+    expect(arg.taskId).toBe(TASK_ID)
+    expect(arg.kind).toBe('confirm')
+    expect(arg.ttlMs).toBe(60 * 60 * 1000)
+    expect(arg.payload.client_token).toBe(token)
+    expect(typeof arg.payload.client_created_at).toBe('string')
+  })
+
+  it('未允许离线时传输失败不入队，token 保留重试', async () => {
+    setupIdentity()
+    mocks.confirmTask.mockResolvedValue({
+      success: false, errorCode: 'NETWORK_ERROR', message: '网络错误'
+    })
+    const store = storeWithExecution({ offline_allowed: false, offline_ttl_minutes: 0 })
+    const token = store.getOrCreateClientToken()
+
+    const result = await store.submitConfirm({ client_token: token, lines: [] })
+
+    expect(result.ok).toBe(false)
+    expect(mocks.enqueue).not.toHaveBeenCalled()
+    expect(store.pendingTokens[TASK_ID]).toBe(token)
+  })
+
+  it('允许离线但业务失败（409）不入队', async () => {
+    setupIdentity()
+    mocks.confirmTask.mockResolvedValue({
+      success: false, httpStatus: 409, code: 'TASK_STATUS_INVALID', message: '任务已完成'
+    })
+    const store = storeWithExecution({ offline_allowed: true, offline_ttl_minutes: 60 })
+    const token = store.getOrCreateClientToken()
+
+    const result = await store.submitConfirm({ client_token: token, lines: [] })
+
+    expect(result.ok).toBe(false)
+    expect(result.error.code).toBe('TASK_STATUS_INVALID')
+    expect(mocks.enqueue).not.toHaveBeenCalled()
   })
 })
 

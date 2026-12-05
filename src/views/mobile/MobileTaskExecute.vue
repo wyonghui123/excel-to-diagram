@@ -532,6 +532,17 @@ async function submitConfirm() {
     }
     return
   }
+  if (result.queued) {
+    // 离线入队：服务端未变，不刷新任务、不清 client_token，联网后按原 payload 重放
+    draft.clearDraft(id)
+    say('warn', '当前离线，已保存到重放队列；联网后自动提交')
+    lastScan = null
+    restartSteps()
+    form.qty = ''
+    form.conclusion = ''
+    form.note = ''
+    return
+  }
   draft.clearDraft(id)
   const status = result.data.task_status
   const label = STATUS_LABELS[status] || status

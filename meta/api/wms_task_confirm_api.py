@@ -77,6 +77,11 @@ _HTTP_STATUS = {
     'ASSET_WT_NOT_ALLOWED': 409,
     # 移动步骤模板未注册（I4 fail-closed）
     'MOBILE_PROFILE_INVALID': 409,
+    # 离线回放复核（P2-5 / S14）；NOT_ALLOWED / EXPIRED 走默认 422
+    'TASK_OFFLINE_NOT_OWNER': 403,
+    'TASK_OFFLINE_CONFLICT': 409,
+    'TASK_OFFLINE_STATUS_INVALID': 409,
+    'TASK_OFFLINE_CLOCK_SKEW': 409,
 }
 
 #: 后端已知的移动步骤模板键（§5.1：取值域由代码注册表决定，DB 只存键）

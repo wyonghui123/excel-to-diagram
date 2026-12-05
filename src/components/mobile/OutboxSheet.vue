@@ -21,6 +21,14 @@
             {{ timeText(item.updatedAt) }} · 已重试 {{ item.attempts }} 次
             <template v-if="item.lastError"> · {{ item.lastError }}</template>
           </p>
+          <div v-if="item.status === 'conflict'" class="outbox-sheet__actions">
+            <button type="button" class="outbox-sheet__mini" @click="onRefreshTask(item)">
+              刷新任务
+            </button>
+            <button type="button" class="outbox-sheet__mini is-danger" @click="onDiscard(item)">
+              丢弃
+            </button>
+          </div>
         </li>
       </ul>
 
@@ -53,7 +61,7 @@ import { getOfflineQueue } from '@/services/offlineQueue'
 const props = defineProps({
   queue: { type: Object, default: null }
 })
-const emit = defineEmits(['close', 'changed'])
+const emit = defineEmits(['close', 'changed', 'refresh-task'])
 
 const queue = props.queue || getOfflineQueue()
 const entries = ref([])
@@ -65,7 +73,9 @@ function kindLabel(kind) {
 }
 
 function statusLabel(status) {
-  return status === 'failed' ? '重放失败' : '待重放'
+  if (status === 'failed') return '重放失败'
+  if (status === 'conflict') return '冲突待处理'
+  return '待重放'
 }
 
 function timeText(ts) {
@@ -95,6 +105,21 @@ async function onReplay() {
   } finally {
     busy.value = false
   }
+}
+
+async function onDiscard(item) {
+  busy.value = true
+  try {
+    await queue.remove(item.opId)
+    await refresh()
+    emit('changed')
+  } finally {
+    busy.value = false
+  }
+}
+
+function onRefreshTask(item) {
+  emit('refresh-task', item.taskId)
 }
 
 async function onClear() {
@@ -187,6 +212,32 @@ onMounted(refresh)
 
 .outbox-sheet__status.is-failed {
   background: #fef0f0;
+  color: #f56c6c;
+}
+
+.outbox-sheet__status.is-conflict {
+  background: #fdf6ec;
+  color: #e6a23c;
+}
+
+.outbox-sheet__actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.outbox-sheet__mini {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: 1px solid #dcdfe6;
+  background: #fff;
+  font-size: 14px;
+  color: #303133;
+}
+
+.outbox-sheet__mini.is-danger {
+  border-color: #fbc4c4;
   color: #f56c6c;
 }
 

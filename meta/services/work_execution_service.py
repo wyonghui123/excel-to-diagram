@@ -27,7 +27,7 @@ import logging
 import math
 import sqlite3
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional
 
 from meta.core.asset_rule_codes import (
@@ -75,6 +75,10 @@ FEATURE_FLAG = 'ENABLE_WMS_WORK_EXECUTION'
 ORG_FEATURE_PARAM = 'wms_work_execution_enabled'
 TOKEN_PREFIX_REVERSAL = 'rev:'
 CONFIRMABLE_STATUSES = ('ready', 'claimed', 'in_progress')
+#: 离线回放允许的任务状态（S14）；done/cancelled 走冲突码，其余非法状态走状态非法码
+OFFLINE_CONFIRM_STATUSES = ('claimed', 'in_progress')
+#: 离线回放允许的未来时钟偏差（秒）
+OFFLINE_CLOCK_SKEW_SECONDS = 300
 #: B4：作业异常升级案类型（v374）
 CASE_TYPE_TASK_EXCEPTION = 'WMS_TASK_EXCEPTION'
 SOURCE_TASK_EXCEPTION = 'task_exception'
@@ -182,6 +186,17 @@ def _now_us() -> str:
 
 def _blank(value: Any) -> bool:
     return is_blank(value)
+
+
+def _parse_client_time(value: Any) -> datetime:
+    """解析离线回放的客户端时间（ISO8601 / 带 Z）；返回本地 naive 时间。"""
+    text = str(value or '').strip()
+    if text.endswith('Z'):
+        text = text[:-1] + '+00:00'
+    parsed = datetime.fromisoformat(text)
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone().replace(tzinfo=None)
+    return parsed
 
 
 def _norm(value: Any) -> str:
@@ -572,6 +587,9 @@ class WorkExecutionService:
         if self._event_posted(task_id, client_token):
             return self._summary(task_id, wt)
 
+        # S14：离线回放复核（仅当请求携带 client_created_at）
+        self._assert_offline_replay(task, profile, payload, actor)
+
         # M6：作业层开关（全局 + 按仓；重放路径不受影响）
         self._assert_feature_enabled(task, wt)
 
@@ -927,6 +945,53 @@ class WorkExecutionService:
                 [task_id, client_token])
             return bool(rows)
         return False
+
+    def _assert_offline_replay(self, task: Dict[str, Any],
+                               profile: Dict[str, Any],
+                               payload: Dict[str, Any],
+                               actor: Optional[str]) -> None:
+        """S14：离线回放前置复核（请求携带 client_created_at 即视为离线回放）。
+
+        顺序：许可 → 本人 → 任务状态 → 时钟偏差 → 时效。全部在业务分支之前，
+        拒绝时服务端状态不改；幂等命中已在调用前返回，不受本复核影响。
+        """
+        raw_created_at = payload.get('client_created_at')
+        if _blank(raw_created_at):
+            return
+        task_id = task.get('id')
+        if int(profile.get('is_offline_allowed') or 0) != 1:
+            raise InventoryError(
+                'TASK_OFFLINE_NOT_ALLOWED', '该作业类型不允许离线确认',
+                {'task_id': task_id, 'task_kind': task.get('task_kind')})
+        assignee = str(task.get('executor_assignee') or '').strip()
+        if not assignee or assignee != str(actor or '').strip():
+            raise InventoryError(
+                'TASK_OFFLINE_NOT_OWNER', '离线确认须由任务执行人本人提交',
+                {'task_id': task_id, 'assignee': assignee, 'actor': actor})
+        status = str(task.get('status') or '')
+        if status not in OFFLINE_CONFIRM_STATUSES:
+            raise InventoryError(
+                'TASK_OFFLINE_STATUS_INVALID', '任务当前状态不允许离线确认',
+                {'task_id': task_id, 'status': status})
+        try:
+            client_created_at = _parse_client_time(raw_created_at)
+        except (TypeError, ValueError):
+            raise InventoryError(
+                'TASK_OFFLINE_CLOCK_SKEW', '离线时间格式非法',
+                {'task_id': task_id, 'client_created_at': raw_created_at})
+        now = datetime.now()
+        if client_created_at - now > timedelta(
+                seconds=OFFLINE_CLOCK_SKEW_SECONDS):
+            raise InventoryError(
+                'TASK_OFFLINE_CLOCK_SKEW', '客户端时间超前，请校准设备时钟',
+                {'task_id': task_id, 'client_created_at': raw_created_at})
+        ttl_minutes = int(profile.get('offline_ttl_minutes') or 0)
+        if ttl_minutes <= 0 or now - client_created_at > timedelta(
+                minutes=ttl_minutes):
+            raise InventoryError(
+                'TASK_OFFLINE_EXPIRED', '离线结果已超过允许的离线时效',
+                {'task_id': task_id, 'client_created_at': raw_created_at,
+                 'offline_ttl_minutes': ttl_minutes})
 
     def _confirmed_qty(self, task_id: Any) -> float:
         """任务实际量 = 执行锚下「未被冲销的出账腿」合计（SOT-E13）。"""
@@ -2293,6 +2358,11 @@ class WorkExecutionService:
             snapshot['result'] = {
                 key: payload.get(key) for key in result_fields
                 if not _blank(payload.get(key))}
+        # S14：离线回放保留客户端时间（双时间：occurred/created_at 为服务端）
+        client_created_at = payload.get('client_created_at')
+        if not _blank(client_created_at):
+            snapshot.setdefault('result', {})['client_created_at'] = \
+                client_created_at
         self.ds.insert('task_events', {
             'task_id': task_id, 'event_type': 'confirm',
             'from_status': from_status, 'to_status': to_status,

@@ -147,6 +147,7 @@ class TestExecutionProfile:
             'mobile_enabled': True,
             'mobile_profile': 'wms_default',
             'offline_allowed': True,
+            'offline_ttl_minutes': 4320,
         }
 
     def test_profile缺失时安全默认(self):
@@ -158,6 +159,7 @@ class TestExecutionProfile:
             'mobile_enabled': False,
             'mobile_profile': 'none',
             'offline_allowed': False,
+            'offline_ttl_minutes': 0,
         }
 
 
@@ -220,6 +222,7 @@ class TestCountWorkDetail:
             'mobile_enabled': True,
             'mobile_profile': 'count_default',
             'offline_allowed': True,
+            'offline_ttl_minutes': 4320,
         }
 
 
@@ -515,6 +518,7 @@ class TestAcceptanceWorkDetail:
             'mobile_enabled': True,
             'mobile_profile': 'acceptance_default',
             'offline_allowed': False,
+            'offline_ttl_minutes': 4320,
         }
 
     def test_非设备安装单据fail_closed(self):
@@ -595,6 +599,7 @@ class TestServiceWorkDetail:
             'mobile_enabled': True,
             'mobile_profile': 'service_default',
             'offline_allowed': False,
+            'offline_ttl_minutes': 4320,
         }
 
     def test_来源非工单工序fail_closed(self):

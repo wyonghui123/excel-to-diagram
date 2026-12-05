@@ -28,6 +28,17 @@ const TRANSPORT_CODES = new Set(['NETWORK_ERROR', 'TIMEOUT'])
 const KINDS = new Set(['confirm', 'exception'])
 
 /**
+ * 终态冲突码：服务端已推进（任务完成/状态非法/结论冲突）时，重放不再自动重试。
+ * 队列置 `conflict`，仅手动「刷新任务 / 丢弃」或 force 重放处理。
+ */
+export const OFFLINE_CONFLICT_CODES = new Set([
+  'TASK_OFFLINE_CONFLICT',
+  'TASK_OFFLINE_STATUS_INVALID',
+  'TASK_STATUS_INVALID',
+  'TASK_ALREADY_COMPLETED'
+])
+
+/**
  * 是否为可重试的传输层失败。
  * @param {{success?:boolean,httpStatus?:number,errorCode?:string,code?:string}|null} res
  * @returns {boolean}
@@ -141,7 +152,11 @@ export function createOfflineQueue(options = {}) {
     const alive = []
     const expired = []
     entries.forEach((entry) => {
-      if (!entry || !Number.isFinite(entry.createdAt) || now - entry.createdAt > OFFLINE_TTL_MS) {
+      const expiresAt = Number.isFinite(entry?.expiresAt)
+        ? entry.expiresAt
+        : (Number.isFinite(entry?.createdAt) ? entry.createdAt + OFFLINE_TTL_MS : NaN)
+      if (!entry || !Number.isFinite(entry.createdAt) || !Number.isFinite(expiresAt)
+        || now > expiresAt) {
         if (entry?.opId) expired.push(entry.opId)
         return
       }
@@ -160,7 +175,7 @@ export function createOfflineQueue(options = {}) {
    * 入队一条确认/异常操作；不满足边界（身份缺失/超限/超 8KB）返回 null。
    * 相同 client_token 已存在时返回原 opId（避免重复点击产生重复过账）。
    */
-  async function enqueue({ taskId, kind = 'confirm', payload } = {}) {
+  async function enqueue({ taskId, kind = 'confirm', payload, ttlMs } = {}) {
     if (!taskId || !payload || !KINDS.has(kind)) return null
     const identity = identityOf()
     if (!identity) return null
@@ -183,6 +198,10 @@ export function createOfflineQueue(options = {}) {
     if (entries.length >= OFFLINE_MAX_ITEMS) return null
 
     const now = clock()
+    const ttl = Number(ttlMs)
+    const boundedTtl = Number.isFinite(ttl) && ttl > 0
+      ? Math.min(ttl, OFFLINE_TTL_MS)
+      : OFFLINE_TTL_MS
     const record = {
       opId: `${now}-${Math.random().toString(36).slice(2, 10)}`,
       tenant: identity.tenant,
@@ -194,6 +213,7 @@ export function createOfflineQueue(options = {}) {
       attempts: 0,
       nextAttemptAt: now,
       createdAt: now,
+      expiresAt: now + boundedTtl,
       updatedAt: now,
       lastError: ''
     }
@@ -208,11 +228,11 @@ export function createOfflineQueue(options = {}) {
   }
 
   /**
-   * 串行重放。默认只处理到期的 pending；force=true 时立即重试（含 failed，供手动重放）。
-   * @returns {Promise<{attempted:number,succeeded:number,pending:number,failed:number,unauthorized:boolean}>}
+   * 串行重放。默认只处理到期的 pending；force=true 时立即重试（含 failed / conflict，供手动重放）。
+   * @returns {Promise<{attempted:number,succeeded:number,pending:number,failed:number,conflict:number,unauthorized:boolean}>}
    */
   async function replay({ force = false } = {}) {
-    const stats = { attempted: 0, succeeded: 0, pending: 0, failed: 0, unauthorized: false }
+    const stats = { attempted: 0, succeeded: 0, pending: 0, failed: 0, conflict: 0, unauthorized: false }
     if (replaying) return stats
     const identity = identityOf()
     if (!identity) return stats
@@ -227,6 +247,10 @@ export function createOfflineQueue(options = {}) {
         if (!force) {
           if (entry.status === 'failed') {
             stats.failed += 1
+            continue
+          }
+          if (entry.status === 'conflict') {
+            stats.conflict += 1
             continue
           }
           if (Number(entry.nextAttemptAt) > clock()) {
@@ -256,6 +280,20 @@ export function createOfflineQueue(options = {}) {
           stats.unauthorized = true
           stats.pending += 1
           break
+        }
+        // 服务端已推进（任务完成/状态非法/结论冲突）：服务端赢，队列置 conflict 终态
+        const errorCode = String(res?.errorCode || res?.code || '')
+        if (res?.httpStatus === 409 && OFFLINE_CONFLICT_CODES.has(errorCode)) {
+          await put({
+            ...entry,
+            status: 'conflict',
+            attempts: (entry.attempts || 0) + 1,
+            nextAttemptAt: Number.MAX_SAFE_INTEGER,
+            updatedAt: clock(),
+            lastError: messageOf(res)
+          })
+          stats.conflict += 1
+          continue
         }
         const attempts = (entry.attempts || 0) + 1
         if (isTransportFailure(res) && attempts < OFFLINE_BACKOFF_MS.length) {
@@ -298,7 +336,7 @@ export function createOfflineQueue(options = {}) {
       const identity = identityOf()
       if (!identity) return
       const nextAt = entries
-        .filter(item => item.status !== 'failed'
+        .filter(item => item.status !== 'failed' && item.status !== 'conflict'
           && item.tenant === identity.tenant
           && item.user === identity.user
           && Number.isFinite(item.nextAttemptAt))
@@ -332,8 +370,9 @@ export function createOfflineQueue(options = {}) {
     const entries = await list()
     return {
       total: entries.length,
-      pending: entries.filter(item => item.status !== 'failed').length,
-      failed: entries.filter(item => item.status === 'failed').length
+      pending: entries.filter(item => item.status !== 'failed' && item.status !== 'conflict').length,
+      failed: entries.filter(item => item.status === 'failed').length,
+      conflict: entries.filter(item => item.status === 'conflict').length
     }
   }
 
