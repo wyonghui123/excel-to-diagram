@@ -324,6 +324,13 @@ def register_domain_interceptors(bo_framework=None) -> None:
         #   新建 vendor 关系不得直落 blacklisted/exited。
         from meta.services.supplier_lifecycle_guard_interceptor import SupplierLifecycleGuardInterceptor
         bo_framework.register_interceptor(SupplierLifecycleGuardInterceptor())
+        # [供应商品类 2026-12-05] 品类树写保护（P46）+ path 派生：
+        #   code 不可变 / status 仅动作可写 / 成环与深度校验 / 父变更重建子树。
+        from meta.services.supplier_category_guard_interceptor import SupplierCategoryGuardInterceptor
+        bo_framework.register_interceptor(SupplierCategoryGuardInterceptor())
+        from meta.services.supplier_category_service import SupplierCategoryService
+        ComputedFieldHandler.register_hook(
+            'supplier_category', SupplierCategoryService.derive_path)
         # [internal_mark 派生 2026-10-22] 落 ComputedFieldHandler：
         #   覆盖 bo_api / manage_api / Excel 导入三条写路径。
         from meta.services.party_relation_guard_service import derive_internal_mark_hook
