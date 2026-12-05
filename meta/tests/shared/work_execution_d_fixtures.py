@@ -30,6 +30,9 @@ OUTPUT_PRIMARY_ID = 9710
 OUTPUT_COPRODUCT_ID = 9711
 OUTPUT_BYPRODUCT_ID = 9712
 WORK_OPERATION_ID = 9720
+SERVICE_WORK_ORDER_ID = 9602
+SERVICE_OPERATION_1_ID = 9721
+SERVICE_OPERATION_2_ID = 9722
 REQUIREMENT_PULL_ID = 9730
 REQUIREMENT_PUSH_ID = 9731
 COMPONENT_ITEM_ID = 901
@@ -51,7 +54,7 @@ TABLES = (
     'measurement_records', 'serial_numbers', 'serial_transactions',
     'task_exceptions', 'location_classes', 'process_instructions',
     'change_events', 'rule_traces', 'work_order_components',
-    'work_definition_sequences',
+    'work_definition_sequences', 'service_events', 'sla_milestones',
 )
 
 #: (kind, label, category, is_wt, transaction_profile, stock_mode,
@@ -381,6 +384,27 @@ def add_service_equipment(conn, equipment_id=EQUIPMENT_ID,
         'UPDATE work_order_operations SET planned_duration_minutes = ? '
         'WHERE id = ?', [planned_duration_minutes, operation_id])
     conn.commit()
+
+
+def add_service_work_order(conn, work_order_id=SERVICE_WORK_ORDER_ID,
+                           order_type='service', status='In Progress',
+                           operation_statuses=('pending', 'completed')):
+    """P2-4：建服务族工单 + 两道工序（默认仅剩第一道未完成）。"""
+    conn.execute(
+        "INSERT INTO work_orders (id, work_order_no, order_type, item_id, "
+        "planned_qty, status) VALUES (?, 'WO-SVC', ?, ?, 1, ?)",
+        [work_order_id, order_type, ITEM_ID, status])
+    for seq, (operation_id, operation_status) in enumerate(zip(
+            (SERVICE_OPERATION_1_ID, SERVICE_OPERATION_2_ID),
+            operation_statuses), start=1):
+        conn.execute(
+            'INSERT INTO work_order_operations (id, work_order_id, seq, '
+            'operation_name, status, created_at) '
+            "VALUES (?, ?, ?, ?, ?, datetime('now'))",
+            [operation_id, work_order_id, seq, '服务工序%d' % seq,
+             operation_status])
+    conn.commit()
+    return work_order_id
 
 
 def add_collection_task(conn, task_id=COLLECT_TASK_ID,

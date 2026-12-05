@@ -11,8 +11,10 @@
   B5 作业层事件广播 1 例
 """
 import json
+from pathlib import Path
 
 import pytest
+import yaml
 
 from meta.core.asset_rule_codes import (
     PRODUCTION_CONSUMPTION_OVER_TOLERANCE, PRODUCTION_DISPOSITION_REQUIRED,
@@ -27,8 +29,10 @@ from meta.services.asset_task_service import AssetTaskService
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.production_reporting_service import (
     ProductionReportingService, derive_in_range)
+from meta.services.operation_status_projection import operation_ids_for_row
 from meta.services.task_dependency_service import TaskDependencyService
-from meta.services.work_execution_service import WorkExecutionService
+from meta.services.work_execution_service import (
+    SERVICE_ORDER_TYPES, WorkExecutionService)
 from meta.tests.inventory_test_doubles import (
     BATCH_ID, ITEM_ID, LOCATION_ID, ORG_ID, UOM_ID)
 from meta.tests.shared.batch_allocation_fixtures import (
@@ -40,13 +44,15 @@ from meta.tests.shared.work_execution_d_fixtures import (
     WORK_ORDER_ID, add_asset_task, add_collection_task, add_component_row,
     add_confirmed_move_task, add_dependency_tasks, add_inspection_task,
     add_process_instruction, add_production_task, add_rework_source_task,
-    add_sequence_operation, add_service_task, add_storage_location,
+    add_sequence_operation, add_service_task, add_service_work_order,
+    add_storage_location,
     balance_rows, batch_policy_of_definition, build_d_series_db,
     clear_definition_base_qty, detach_definition_operation,
     equipment_state, latest_measurement, link_sequence, measurement_count,
     measurement_rows, new_ds, open_task_exception, operation_qty_confirmed,
     output_rows, production_header, reverse_measurement, rule_trace_rows,
     seed_output_row, seed_parameter, serial_txn_rows,
+    SERVICE_OPERATION_1_ID, SERVICE_OPERATION_2_ID, SERVICE_WORK_ORDER_ID,
     set_flushing_principle, set_task_status, set_work_operation, task_deps,
     task_status,
     track_serials, txn_count, txn_rows)
@@ -114,6 +120,108 @@ def test_d3_service_visit_replay_idempotent():
     _service_confirm(ds, SERVICE_TASK_ID, 'svc-2', lines)
     _service_confirm(ds, SERVICE_TASK_ID, 'svc-2', lines)
     assert txn_count(conn) == 1
+
+
+# ----------------------------------------------------------------------
+# P2-4 服务工单回写与自动完成（S11-S13）
+# ----------------------------------------------------------------------
+def _op_status(conn, operation_id):
+    return conn.execute(
+        'SELECT status FROM work_order_operations WHERE id = ?',
+        [operation_id]).fetchone()[0]
+
+
+def _wo_status(conn, work_order_id=WORK_ORDER_ID):
+    return conn.execute(
+        'SELECT status FROM work_orders WHERE id = ?',
+        [work_order_id]).fetchone()[0]
+
+
+def _service_event_count(conn, work_order_id):
+    return conn.execute(
+        'SELECT COUNT(*) FROM service_events WHERE work_order_id = ?',
+        [work_order_id]).fetchone()[0]
+
+
+def test_p2_4_doc_ref_only_writes_operation_status():
+    """P2-4：服务任务只带 doc_ref（无 line_refs）也回写工序状态且不动 qty。"""
+    conn = build_d_series_db()
+    add_service_work_order(conn, operation_statuses=('pending', 'pending'))
+    add_service_task(conn, doc_ref_id=SERVICE_OPERATION_1_ID)
+    result = _service_confirm(new_ds(conn), SERVICE_TASK_ID, 'svc-docref', [])
+    assert result['task_status'] == 'done'
+    assert _op_status(conn, SERVICE_OPERATION_1_ID) == 'completed'
+    assert _op_status(conn, SERVICE_OPERATION_2_ID) == 'pending'
+    assert operation_qty_confirmed(conn, SERVICE_OPERATION_1_ID) == 0.0
+
+
+def test_p2_4_auto_resolve_on_by_default():
+    """P2-4：服务族工单工序全终态 → 默认自动 resolve 一次。"""
+    conn = build_d_series_db()
+    add_service_work_order(conn)
+    add_service_task(conn, doc_ref_id=SERVICE_OPERATION_1_ID)
+    _service_confirm(new_ds(conn), SERVICE_TASK_ID, 'svc-auto-on', [])
+    assert _op_status(conn, SERVICE_OPERATION_1_ID) == 'completed'
+    assert _wo_status(conn, SERVICE_WORK_ORDER_ID) == 'Resolved'
+    assert _service_event_count(conn, SERVICE_WORK_ORDER_ID) == 1
+
+
+def test_p2_4_auto_resolve_disabled_by_parameter():
+    """P2-4：work_order_auto_resolve=false 时不推进工单。"""
+    conn = build_d_series_db()
+    seed_parameter(conn, 'work_order_auto_resolve', False, 'bool')
+    add_service_work_order(conn)
+    add_service_task(conn, doc_ref_id=SERVICE_OPERATION_1_ID)
+    _service_confirm(new_ds(conn), SERVICE_TASK_ID, 'svc-auto-off', [])
+    assert _op_status(conn, SERVICE_OPERATION_1_ID) == 'completed'
+    assert _wo_status(conn, SERVICE_WORK_ORDER_ID) == 'In Progress'
+    assert _service_event_count(conn, SERVICE_WORK_ORDER_ID) == 0
+
+
+def test_p2_4_auto_resolve_skips_non_service_order():
+    """P2-4：非服务族工单工序全终态也不自动 resolve。"""
+    conn = build_d_series_db()
+    add_service_work_order(conn, order_type='production')
+    add_service_task(conn, doc_ref_id=SERVICE_OPERATION_1_ID)
+    _service_confirm(new_ds(conn), SERVICE_TASK_ID, 'svc-auto-prod', [])
+    assert _wo_status(conn, SERVICE_WORK_ORDER_ID) == 'In Progress'
+    assert _service_event_count(conn, SERVICE_WORK_ORDER_ID) == 0
+
+
+def test_p2_4_auto_resolve_idempotent_when_resolved():
+    """P2-4：工单已 Resolved 时重复确认不再推进（幂等）。"""
+    conn = build_d_series_db()
+    add_service_work_order(conn, status='Resolved',
+                           operation_statuses=('pending', 'completed'))
+    add_service_task(conn, doc_ref_id=SERVICE_OPERATION_1_ID)
+    _service_confirm(new_ds(conn), SERVICE_TASK_ID, 'svc-auto-done', [])
+    assert _wo_status(conn, SERVICE_WORK_ORDER_ID) == 'Resolved'
+    assert _service_event_count(conn, SERVICE_WORK_ORDER_ID) == 0
+
+
+def test_p2_4_operation_ids_union_and_dedupe():
+    """P2-4：line_refs ∪ doc_ref（仅 work_order_operation）且去重。"""
+    assert operation_ids_for_row({'line_refs': '[9721]'}) == [9721]
+    assert operation_ids_for_row({
+        'line_refs': '[]', 'doc_ref_type': 'work_order_operation',
+        'doc_ref_id': 9721}) == [9721]
+    assert operation_ids_for_row({
+        'line_refs': '[9721]', 'doc_ref_type': 'work_order_operation',
+        'doc_ref_id': 9721}) == [9721]
+    assert operation_ids_for_row({
+        'line_refs': '[9721]', 'doc_ref_type': 'equipment_installation',
+        'doc_ref_id': 12}) == [9721]
+
+
+def test_p2_4_service_order_types_match_schema():
+    """P2-4 drift：SERVICE_ORDER_TYPES 四值均在 work_order.yaml 枚举内。"""
+    schema_path = (Path(__file__).resolve().parents[2]
+                   / 'schemas' / 'work_order.yaml')
+    schema = yaml.safe_load(schema_path.read_text(encoding='utf-8'))
+    field = next(item for item in schema['fields']
+                 if item.get('id') == 'order_type')
+    enum_values = {option['value'] for option in field['enum_values']}
+    assert set(SERVICE_ORDER_TYPES) <= enum_values
 
 
 # ----------------------------------------------------------------------

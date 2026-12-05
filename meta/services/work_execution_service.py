@@ -136,6 +136,15 @@ RESULT_EVENT_FIELDS = {
     'service_result': ('note',),
 }
 
+#: 服务族工单类型（与 work_order.yaml order_type 枚举同源，drift 测试守门；S13）
+SERVICE_ORDER_TYPES = ('service', 'repair', 'install', 'maintenance')
+#: 工单自动完成控制参数（默认 true；缺定义/缺值按开，仅该开关 fail-open）
+PARAM_WORK_ORDER_AUTO_RESOLVE = 'work_order_auto_resolve'
+#: 工序终态；全部终态且至少一个 completed 视为完工
+TERMINAL_OPERATION_STATUSES = ('completed', 'cancelled')
+#: 已结算 / 已取消工单不再推进（幂等保护）
+SETTLED_WORK_ORDER_STATUSES = ('Resolved', 'Closed', 'Cancelled')
+
 #: 异常矩阵（§14.3），值为允许的 resolution 集合
 EXCEPTION_MATRIX = {
     'short_pick': {'reallocate', 'adjust', 'reserve_release',
@@ -2385,7 +2394,7 @@ class WorkExecutionService:
             self.ds.execute(
                 'UPDATE tasks SET status = ?, started_at = COALESCE(started_at, ?), '
                 'updated_at = ? WHERE id = ?', [status, now, now, task_id])
-        self._recompute_operation_status(task_id)
+        self._recompute_operation_status(task_id, actor)
 
     def _open_exception_count(self, task_id: Any) -> int:
         """EX-12：未处置异常数（open / 待审核 / 已升级）；缺表按 0 处理。"""
@@ -2397,15 +2406,72 @@ class WorkExecutionService:
             "AND status IN ('open', 'pending_review', 'escalated')", [task_id])
         return int(rows[0]['n'] or 0) if rows else 0
 
-    def _recompute_operation_status(self, task_id: Any) -> None:
+    def _recompute_operation_status(self, task_id: Any,
+                                    actor: Optional[str] = None) -> None:
         """XD-6：任务状态迁移后同事务重算工序投影（调用方已持有事务）。"""
-        rows = self.ds.query('SELECT line_refs FROM tasks WHERE id = ?',
-                             [task_id])
+        rows = self.ds.query(
+            'SELECT line_refs, doc_ref_type, doc_ref_id FROM tasks WHERE id = ?',
+            [task_id])
         if not rows:
             return
         operation_ids = operation_ids_for_row(rows[0])
         if operation_ids:
             apply_projection(self.ds, 'work_order_operation_status', operation_ids)
+            self._maybe_auto_resolve(operation_ids, actor)
+
+    def _maybe_auto_resolve(self, operation_ids: List[Any],
+                            actor: Optional[str] = None) -> None:
+        """S13：工序全部终态时按参数自动推进服务工单（唯一入口 resolve_event）。
+
+        不直写 ``work_orders.status`` / ``sla_milestones``（R-ST-5/6/7）；
+        失败只记日志，不阻断确认主流程（工序投影已同事务完成）。
+        """
+        try:
+            if not self._auto_resolve_enabled():
+                return
+            placeholders = ','.join('?' for _ in operation_ids)
+            ops = self.ds.query(
+                'SELECT DISTINCT work_order_id FROM work_order_operations '
+                'WHERE id IN (%s)' % placeholders, list(operation_ids))
+            for row in ops or ():
+                work_order_id = row.get('work_order_id')
+                if _blank(work_order_id):
+                    continue
+                self._auto_resolve_work_order(work_order_id, actor)
+        except Exception:  # noqa: BLE001 - 自动完成不得阻断确认
+            logger.warning('工单自动完成失败 operations=%s', operation_ids,
+                           exc_info=True)
+
+    def _auto_resolve_enabled(self) -> bool:
+        """读 ``work_order_auto_resolve``；缺定义 / 缺值按默认开（fail-open）。"""
+        from meta.core.control_parameter_service import (
+            ControlParameterResolver)
+        enabled = ControlParameterResolver(self.ds).resolve(
+            PARAM_WORK_ORDER_AUTO_RESOLVE, {})
+        return enabled is not False
+
+    def _auto_resolve_work_order(self, work_order_id: Any,
+                                 actor: Optional[str]) -> None:
+        rows = self.ds.query(
+            'SELECT id, status, order_type FROM work_orders WHERE id = ?',
+            [work_order_id])
+        if not rows:
+            return
+        work_order = rows[0]
+        if str(work_order.get('order_type') or '') not in SERVICE_ORDER_TYPES:
+            return
+        if str(work_order.get('status') or '') in SETTLED_WORK_ORDER_STATUSES:
+            return
+        statuses = [str(row.get('status') or '') for row in self.ds.query(
+            'SELECT status FROM work_order_operations WHERE work_order_id = ?',
+            [work_order_id])]
+        if not statuses or 'completed' not in statuses:
+            return
+        if not all(status in TERMINAL_OPERATION_STATUSES for status in statuses):
+            return
+        from meta.services.work_order_service import WorkOrderService
+        WorkOrderService(self.ds).resolve_event(
+            int(work_order_id), occurred_at=_now(), actor=actor)
 
     def _refresh_reservation(self, wt: Optional[Dict[str, Any]],
                              actor: Optional[str]) -> None:

@@ -125,7 +125,10 @@ def recompute(conn: Any, *, parent_table: str, parent_id_col: str,
               child_link_col: str, link_mode: str = 'fk',
               parent_ids: Optional[Iterable[Any]] = None,
               reducer: str = '', updated_at_col: Optional[str] = None,
-              guard: Optional[Callable[[Any, Any], bool]] = None) -> Dict[Any, str]:
+              guard: Optional[Callable[[Any, Any], bool]] = None,
+              child_doc_ref_col: Optional[str] = None,
+              child_doc_ref_type_col: Optional[str] = None,
+              child_doc_ref_type: Optional[str] = None) -> Dict[Any, str]:
     """读子实体状态 → 归约 → 写回父实体派生列；返回 {父 id: 新状态}。
 
     ``guard(conn, parent_id)`` 为真时只归约、不写回（仍返回状态）：用于父状态
@@ -149,6 +152,20 @@ def recompute(conn: Any, *, parent_table: str, parent_id_col: str,
         for pid in _extract_parent_ids(link_val, link_mode):
             if pid in wanted:
                 grouped.setdefault(pid, []).append(str(status or ''))
+
+    # 第二关联列（按类型过滤）：如服务任务只带 doc_ref，无 line_refs。
+    if child_doc_ref_col and child_doc_ref_type_col and child_doc_ref_type:
+        ref_rows = _query(
+            conn,
+            'SELECT %s, %s FROM %s WHERE %s = ? AND %s IS NOT NULL'
+            % (child_status_col, child_doc_ref_col, child_table,
+               child_doc_ref_type_col, child_doc_ref_col),
+            [child_doc_ref_type])
+        for row in ref_rows:
+            for pid in _as_ids([row.get(child_doc_ref_col)]):
+                if pid in wanted:
+                    grouped.setdefault(pid, []).append(
+                        str(row.get(child_status_col) or ''))
 
     stamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
     result: Dict[Any, str] = {}

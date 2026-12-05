@@ -49,8 +49,16 @@ def _load_json(value: Any) -> List[str]:
 
 
 def operation_ids_for_row(row: Any) -> List[Any]:
-    """从一行 task 解析 line_refs 里的工序 id（领域辅助，供调用方先判空）。"""
-    return _as_ids(_load_json((row or {}).get('line_refs')))
+    """解析一行 task 关联的工序 id（唯一入口，S11）。
+
+    来源 = ``line_refs`` ∪ ``doc_ref_type='work_order_operation'`` 的
+    ``doc_ref_id``；服务类任务只带 doc_ref 也能回写工序状态。
+    """
+    row = row or {}
+    ids = _as_ids(_load_json(row.get('line_refs')))
+    if str(row.get('doc_ref_type') or '') == 'work_order_operation':
+        return _as_ids(list(ids) + [row.get('doc_ref_id')])
+    return ids
 
 
 def aggregate(statuses: Sequence[str]) -> str:

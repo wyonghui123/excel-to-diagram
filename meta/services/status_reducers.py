@@ -60,6 +60,10 @@ register_projection('work_order_operation_status', {
     'link_mode': 'json',
     'reducer': 'operation_status',
     'updated_at_col': 'updated_at',
+    # S11：服务任务只带 doc_ref（无 line_refs）时也回写工序状态
+    'child_doc_ref_col': 'doc_ref_id',
+    'child_doc_ref_type_col': 'doc_ref_type',
+    'child_doc_ref_type': 'work_order_operation',
 })
 
 
