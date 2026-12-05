@@ -175,7 +175,8 @@
       "D07": {
         "name": "服务与售后",
         "kind": "business",
-        "module_patterns": []
+        "module_patterns": [],
+        "placeholder_reason": "服务请求/目录/SLA 由 X1 的 case_* 执行器承载，无独立顶层服务前缀"
       },
       "D10": {
         "name": "组织与权限",
@@ -343,7 +344,7 @@
   },
   "domain_layer_alignment": {
     "version": 1,
-    "note": "域与其所在层：落在 allowed_layers 内为合规；其余组合按 exceptions 计数只减不增。仅覆盖 meta/services 顶层模块（子包见 P1.0）。allowed_layers 是已确认的当前基线，不等于目标模型（目标见 spec-platform-layering-domain-axis-refinement-2026-12-04）。",
+    "note": "域与其所在层：落在 allowed_layers 内为合规；其余组合按 exceptions 计数只减不增。覆盖 meta/services 全部模块（顶层 + 子包）；子包域由 subpackage_domains 目录决定。allowed_layers 是已确认的当前基线，不等于目标模型（目标见 spec-platform-layering-domain-axis-refinement-2026-12-04）。",
     "allowed_layers": {
       "D01": ["L4"],
       "D02": ["L4"],
@@ -367,7 +368,7 @@
     "exceptions": {
       "D01": {"L1": 2, "L2": 3},
       "D03": {"L2": 5, "L1": 4, "L0": 1},
-      "D06": {"L1": 5, "L2": 1},
+      "D06": {"L1": 16, "L2": 1},
       "D08": {"L5": 2},
       "D09": {"L1": 2},
       "X1": {"L3": 1, "L0": 5},
@@ -375,10 +376,17 @@
       "P01": {"L2": 10, "L1": 7, "L5": 1},
       "P02": {"L1": 1},
       "P04": {"L3": 1},
+      "P05": {"L4": 2},
       "P06": {"L2": 2, "L4": 1, "L1": 1}
     }
   },
   "layers": {
+    "external_roots": {
+      "meta.core": "L0",
+      "meta.api": "L0",
+      "meta.tools": "L0"
+    },
+    "layer_exceptions": [],
     "order": [
       "L5",
       "L4",
@@ -720,11 +728,19 @@
       ]
     }
   },
-  "layer_violations": {},
+  "layer_violations": {
+    "L0->L1": 8,
+    "L0->L2": 1,
+    "L0->L4": 1,
+    "L2->L4": 2,
+    "L2->L5": 2
+  },
   "write_boundary_violations": {},
   "dynamic_table_violations": {},
   "org_predicate_violations": {},
-  "domain_violations": {},
+  "domain_violations": {
+    "D03->D08": 13
+  },
   "baseline_meta": {
     "core_services_import_lines": {
       "owner": "架构平台组",

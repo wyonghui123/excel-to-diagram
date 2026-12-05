@@ -27,6 +27,7 @@ from pathlib import Path
 
 import pytest
 
+from meta.tests.shared import layering
 from meta.tests.shared.baseline_meta import expired_rules, validate_meta
 
 pytestmark = pytest.mark.unit
@@ -183,11 +184,7 @@ def test_object_literals_ratchet():
 # ---------------------------------------------------------------------------
 def _match_layer(rel, layers):
     """按 layers.order 的先后与 module_patterns 判定模块所属层；未命中返回 None。"""
-    for code in layers['order']:
-        for pattern in layers['definitions'][code]['module_patterns']:
-            if re.search(pattern, rel):
-                return code
-    return None
+    return layering.match_layer(rel, layers)
 
 
 def _module_name(path):
@@ -232,9 +229,7 @@ def _target_layer(target, layers):
     if target.startswith('meta.services.'):
         rel = target[len('meta.services.'):]
         return _match_layer(rel, layers), rel
-    if target.startswith(('meta.core', 'meta.api', 'meta.tools')):
-        return 'L0', ''
-    return None, ''
+    return layering.external_layer(target, layers), ''
 
 
 def _is_allowed(src_layer, tgt_layer, target_rel, layers):
@@ -465,41 +460,25 @@ def test_baseline_expiry_warns_only():
 # ---------------------------------------------------------------------------
 def _match_domain(rel, domains):
     """按 domains.order 与 module_patterns 判定域；未命中返回 None。"""
-    for code in domains['order']:
-        for pattern in domains['definitions'][code]['module_patterns']:
-            if re.search(pattern, rel):
-                return code
-    return None
+    return layering.match_domain(rel, domains)
 
 
 def _iter_top_level_services():
-    for path in sorted(SERVICES_DIR.glob('*.py')):
-        if path.name == '__init__.py':
-            continue
-        yield path
+    return layering.iter_top_level_services()
 
 
 def _iter_all_service_modules():
-    for path in sorted(SERVICES_DIR.rglob('*.py')):
-        if path.name == '__init__.py':
-            continue
-        yield path
+    return layering.iter_all_service_modules()
 
 
 def _subpackage_key(path):
     """子包模块返回相对 SERVICES_DIR 的父目录（posix）；顶层模块返回 None。"""
-    rel = path.relative_to(SERVICES_DIR)
-    if len(rel.parts) == 1:
-        return None
-    return rel.parent.as_posix()
+    return layering.subpackage_key(path)
 
 
 def _resolve_domain(path, domains):
     """顶层按模块名首匹配；子包按 subpackage_domains 显式声明。"""
-    key = _subpackage_key(path)
-    if key is None:
-        return _match_domain(path.stem, domains)
-    return domains.get('subpackage_domains', {}).get(key)
+    return layering.resolve_domain(path, domains)
 
 
 def _scan_unclassified_domains(domains):
@@ -508,6 +487,41 @@ def _scan_unclassified_domains(domains):
         if _resolve_domain(path, domains) is None:
             missing.append(path.relative_to(SERVICES_DIR).as_posix())
     return missing
+
+
+def _unclassified_layer_modules(layers, rels=None):
+    """G1：返回未命中任何层的模块相对名（layer_exceptions 中的放行）。"""
+    exceptions = set(layers.get('layer_exceptions', []))
+    if rels is None:
+        rels = (layering.module_rel(path)
+                for path in layering.iter_all_service_modules())
+    missing = []
+    for rel in rels:
+        if rel in exceptions:
+            continue
+        if layering.match_layer(rel, layers) is None:
+            missing.append(rel)
+    return missing
+
+
+def test_every_service_module_has_layer():
+    """G1：每个服务模块（含子包）必须命中一个层（未归层即失败）。"""
+    layers = _load_baseline()['layers']
+    missing = _unclassified_layer_modules(layers)
+    assert not missing, (
+        'meta/services 存在未归层模块（layers.module_patterns 未命中）：{0}'
+        .format(missing))
+
+
+def test_layer_ownership_negative_case():
+    """G1 负向用例：未登记模块判未归层；加入 layer_exceptions 后放行。"""
+    layers = _load_baseline()['layers']
+    assert _unclassified_layer_modules(
+        layers, ['zz_unregistered_module']) == ['zz_unregistered_module']
+    exempt = dict(layers)
+    exempt['layer_exceptions'] = ['zz_unregistered_module']
+    assert _unclassified_layer_modules(
+        exempt, ['zz_unregistered_module']) == []
 
 
 def test_every_service_module_has_domain():
@@ -535,16 +549,10 @@ def test_subpackage_domains_are_declared():
 
 
 def _scan_layer_domain_pairs():
-    """返回 {(domain, layer): [模块名]}，仅顶层模块（与域断言范围一致）。"""
-    layers = _load_baseline()['layers']
-    domains = _load_baseline()['domains']
-    pairs = {}
-    for path in _iter_top_level_services():
-        layer = _match_layer(path.stem, layers)
-        domain = _match_domain(path.stem, domains)
-        if layer and domain:
-            pairs.setdefault((domain, layer), []).append(path.stem)
-    return pairs
+    """返回 {(domain, layer): [模块名]}，覆盖顶层模块与子包模块。"""
+    baseline = _load_baseline()
+    return layering.scan_layer_domain_pairs(
+        baseline['layers'], baseline['domains'])
 
 
 def test_domain_layer_alignment():
