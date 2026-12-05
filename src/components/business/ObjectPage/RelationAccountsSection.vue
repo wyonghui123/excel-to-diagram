@@ -112,7 +112,6 @@ import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 import AppButton from '@/components/ui/AppButton/AppButton.vue'
 import MetaDialog from '../MetaDialog.vue'
 import MetaForm from '../MetaForm.vue'
-import { useAuthStore } from '@/stores/authStore'
 import { useCrudMessage } from '@/composables/useCrudMessage'
 import { useBreakpoints } from '@/composables/useBreakpoints'
 import { useRelationAccounts } from './useRelationAccounts'
@@ -129,13 +128,17 @@ const props = defineProps({
   objectId: {
     type: [String, Number],
     default: null
+  },
+  // authStore 由 AssociationSection.vue（B→X 冻结名单内）注入，避免组件直接 import stores。
+  authStore: {
+    type: Object,
+    required: true
   }
 })
 
 const emit = defineEmits(['refresh'])
 
 const message = useCrudMessage()
-const authStore = useAuthStore()
 const { isMobile } = useBreakpoints()
 
 const {

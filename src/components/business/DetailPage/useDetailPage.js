@@ -5,7 +5,6 @@ import { useVersionContext } from '@/composables/useVersionContext'
 import { useFormCascade } from '@/composables/useCascadeSelect'
 import metaService from '@/services/metaService'
 import boService from '@/services/boService'
-import { useAuthStore } from '@/stores/authStore'
 import { normalizeValidationErrors } from '@/utils/validationErrors'
 import { useDetailPageView } from './useDetailPageView'
 import { useHierarchyFieldSync } from './useDetailPageHierarchy'
@@ -13,9 +12,9 @@ import { useHierarchyFieldSync } from './useDetailPageHierarchy'
 // 详情页状态与业务行为：数据加载、编辑/保存/删除、业务动作、字段错误、字段派生。
 // 生命周期（coordinator 注册、onActivated 状态保留）与 fetchData/handleRefresh
 // 门面保留在 DetailPage.vue，以满足 L1-L3 稳定性约束。
-export function useDetailPage(props, { emit, objectPageRef }) {
+// authStore 由 DetailPage.vue（B→X 冻结名单内）注入，避免 composable 直接 import stores。
+export function useDetailPage(props, { emit, objectPageRef, authStore }) {
   const { selectedVersionId, selectedVersion } = useVersionContext()
-  const authStore = useAuthStore()
   const message = useMessage()
   const crudMessage = useCrudMessage()
 

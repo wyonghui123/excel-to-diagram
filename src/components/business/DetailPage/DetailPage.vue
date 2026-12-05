@@ -182,6 +182,7 @@ import { evaluateCondition } from '@/utils/safeExpression'
 import PermissionAuditDialog from '@/components/business/security/PermissionAuditDialog.vue'
 import SalesOrderExpandDialog from '@/components/business/SalesOrderExpandDialog.vue'
 import ReturnOrderDialog from '@/components/business/SalesReturn/ReturnOrderDialog.vue'
+import { useAuthStore } from '@/stores/authStore'
 import { useDetailPage } from './useDetailPage'
 import DetailPageContent from './DetailPageContent.vue'
 
@@ -266,7 +267,7 @@ const {
   expandDialogState,
   returnDialogVisible,
   showAuditDialog
-} = useDetailPage(props, { emit, objectPageRef })
+} = useDetailPage(props, { emit, objectPageRef, authStore: useAuthStore() })
 
 // [FR-005] 字段级错误：后端 errors[] 按 field_id 归集后，经 provide 下发给
 //   ObjectPageField（避免 ObjectPage → Content → FieldGroupSection 逐层透传）。

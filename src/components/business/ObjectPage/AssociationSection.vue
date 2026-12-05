@@ -48,6 +48,7 @@
       :section="section"
       :object-type="objectType"
       :object-id="objectId"
+      :auth-store="authStore"
       @refresh="emit('refresh')"
     />
 
@@ -57,6 +58,7 @@
       :section="section"
       :object-type="objectType"
       :object-id="objectId"
+      :auth-store="authStore"
       @refresh="emit('refresh')"
     />
 
@@ -126,6 +128,7 @@ import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 import boService from '@/services/boService'
 import metaService from '@/services/metaService'
 import { useCrudMessage } from '@/composables/useCrudMessage'
+import { useAuthStore } from '@/stores/authStore'
 import RelatedTasksSection from './RelatedTasksSection.vue'
 import ObjectRelationsSection from './ObjectRelationsSection.vue'
 import StageActivitySection from './StageActivitySection.vue'
@@ -163,6 +166,7 @@ const props = defineProps({
 const emit = defineEmits(['request-edit', 'open-assign', 'refresh', 'embedded-action'])
 
 const message = useCrudMessage()
+const authStore = useAuthStore()
 
 const hasRealObjectId = computed(() => {
   const id = props.objectId

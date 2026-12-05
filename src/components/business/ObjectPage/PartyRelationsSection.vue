@@ -120,7 +120,6 @@ import FkLinkField from '../FkLinkField/FkLinkField.vue'
 import MetaDialog from '../MetaDialog.vue'
 import metaService from '@/services/metaService'
 import boService from '@/services/boService'
-import { useAuthStore } from '@/stores/authStore'
 import { can } from '@/services/permissionService'
 import { useCrudMessage } from '@/composables/useCrudMessage'
 import { usePartyRelations } from './usePartyRelations'
@@ -137,13 +136,17 @@ const props = defineProps({
   objectId: {
     type: [String, Number],
     default: null
+  },
+  // authStore 由 AssociationSection.vue（B→X 冻结名单内）注入，避免组件直接 import stores。
+  authStore: {
+    type: Object,
+    required: true
   }
 })
 
 const emit = defineEmits(['refresh'])
 
 const message = useCrudMessage()
-const authStore = useAuthStore()
 
 const hasRealObjectId = computed(() => {
   const id = props.objectId
