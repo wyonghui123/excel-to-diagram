@@ -655,3 +655,96 @@ def test_domain_dependency_ratchet():
         'inventory_posting_service。'.format(grown))
     if actual != limit:
         _shrink('domain_violations', actual)
+
+
+# ---------------------------------------------------------------------------
+# T12 前缀登记（prefix_registry）：派生冻结视图，只做「已登记 + 实算一致」校验
+# ---------------------------------------------------------------------------
+def _pattern_prefixes(pattern):
+    """把一个域 pattern 展开为具体字面前缀（alternation 逐项展开）。"""
+    lit = pattern[1:] if pattern.startswith('^') else pattern
+    match = re.match(r'^([A-Za-z0-9_]*)(?:\(([^)]*)\))?', lit)
+    base = match.group(1)
+    alternatives = match.group(2)
+    if alternatives is None:
+        return [base.rstrip('_')]
+    return [(base + alt).rstrip('_') for alt in alternatives.split('|')]
+
+
+def _matched_prefix(rel, domains):
+    """返回 (域, 该模块命中的具体字面前缀)；无域归属时返回 (None, None)。"""
+    for code in domains['order']:
+        for pattern in domains['definitions'][code]['module_patterns']:
+            if not re.search(pattern, rel):
+                continue
+            candidates = _pattern_prefixes(pattern)
+            for prefix in candidates:
+                if rel == prefix or rel.startswith(prefix + '_'):
+                    return code, prefix
+            return code, candidates[0]
+    return None, None
+
+
+def _prefix_violations(domains, layers, registry, module_rels):
+    """返回 prefix_registry 的违规清单；空列表表示登记与实算一致。"""
+    violations = []
+    observed = {}
+    for rel in module_rels:
+        code, prefix = _matched_prefix(rel, domains)
+        if not code:
+            violations.append('{0}: 无域归属'.format(rel))
+            continue
+        layer = layering.match_layer(rel, layers)
+        observed.setdefault(prefix, set()).add(layer)
+        entry = registry.get(prefix)
+        if not entry:
+            violations.append('{0}: 前缀 {1} 未登记'.format(rel, prefix))
+            continue
+        if entry.get('domain') != code:
+            violations.append('{0}: 前缀 {1} 登记域 {2}，实算 {3}'.format(
+                rel, prefix, entry.get('domain'), code))
+        for field in ('owner', 'since'):
+            if not entry.get(field):
+                violations.append('前缀 {0}: 缺少 {1}'.format(prefix, field))
+    for prefix in registry:
+        if prefix not in observed:
+            violations.append('前缀 {0}: 陈旧登记（无顶层模块）'.format(prefix))
+    for prefix, seen in observed.items():
+        layer = registry.get(prefix, {}).get('layer')
+        if layer not in seen:
+            violations.append('前缀 {0}: 登记层 {1} 不在实算 {2}'.format(
+                prefix, layer, sorted(seen)))
+    return violations
+
+
+def test_prefix_registry_matches_actual_modules():
+    """T12：新增顶层前缀必须登记，且 domain/layer 与实算一致。"""
+    baseline = _load_baseline()
+    domains = baseline['domains']
+    registry = domains.get('prefix_registry', {})
+    assert registry, 'layering_baseline.json 必须登记 domains.prefix_registry'
+    modules = [layering.module_rel(path)
+               for path in layering.iter_top_level_services()]
+    problems = _prefix_violations(
+        domains, baseline['layers'], registry, modules)
+    assert not problems, 'prefix_registry 与实算不一致：{0}'.format(problems)
+
+
+def test_prefix_registry_negative_cases():
+    """负向：登记域与实算冲突、前缀未登记，都必须判红。"""
+    baseline = _load_baseline()
+    domains = baseline['domains']
+    layers = baseline['layers']
+    registry = domains['prefix_registry']
+    modules = [layering.module_rel(path)
+               for path in layering.iter_top_level_services()]
+
+    conflicted = json.loads(json.dumps(registry))
+    conflicted['rebate']['domain'] = 'D02'
+    assert _prefix_violations(domains, layers, conflicted, modules), \
+        '登记域冲突未被识别'
+
+    missing = json.loads(json.dumps(registry))
+    missing.pop('rebate', None)
+    assert _prefix_violations(domains, layers, missing, modules), \
+        '未登记前缀未被识别'

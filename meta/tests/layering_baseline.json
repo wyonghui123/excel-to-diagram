@@ -397,44 +397,1149 @@
           "^action_"
         ]
       }
+    },
+    "prefix_registry": {
+      "action": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "activity_timeline": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "address_derive": {
+        "domain": "D09",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "allocation": {
+        "domain": "X3",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "amount_recalc": {
+        "domain": "X3",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "amount_trace": {
+        "domain": "X3",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "approval": {
+        "domain": "X1",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "asset": {
+        "domain": "D05",
+        "layer": "L3",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "assoc_query": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "association": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "async_audit": {
+        "domain": "P03",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "async_import": {
+        "domain": "P05",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "attachment": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "attribute": {
+        "domain": "P01",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "audit": {
+        "domain": "P03",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "auth": {
+        "domain": "P02",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "automation_task": {
+        "domain": "X1",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "batch_attribute_value": {
+        "domain": "D09",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "batch_delete": {
+        "domain": "P06",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "batch_guard_interceptor": {
+        "domain": "D09",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "batch_selection_policy_guard_interceptor": {
+        "domain": "D09",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "batch_selection_policy_service": {
+        "domain": "D09",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "batch_selection_service": {
+        "domain": "D09",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "batch_service": {
+        "domain": "D09",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "batch_trace": {
+        "domain": "D09",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "batch_write": {
+        "domain": "P06",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "billing_plan": {
+        "domain": "D08",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "bo": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "business_key": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "business_object_names": {
+        "domain": "P01",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "cache_monitor": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "cascade": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "case": {
+        "domain": "X1",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "chain_owner_resolver": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "change_event": {
+        "domain": "X1",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "change_notification": {
+        "domain": "X1",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "change_request": {
+        "domain": "D06",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "commitment": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "compliance_reporter": {
+        "domain": "P03",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "computation_service": {
+        "domain": "P01",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "condition": {
+        "domain": "P01",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "config": {
+        "domain": "P01",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "configuration": {
+        "domain": "P01",
+        "layer": "L5",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "confirmation_token": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "consignment": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "consignment_settlement": {
+        "domain": "D08",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "consistency": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "contract": {
+        "domain": "D06",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "control_parameter": {
+        "domain": "P01",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "currency_rate": {
+        "domain": "X3",
+        "layer": "L5",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "customer_consignment": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "customer_invoice": {
+        "domain": "D08",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "customer_sales_org": {
+        "domain": "D01",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "data_permission": {
+        "domain": "P02",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "date_format": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "default_resolvers": {
+        "domain": "P01",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "deletion": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "delivery": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "demand": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "device": {
+        "domain": "D05",
+        "layer": "L3",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "dim_scope": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "dimension_scope": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "display_name": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "doc_flow": {
+        "domain": "X1",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "document": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "document_approval": {
+        "domain": "X1",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "draft_batch_save": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "employee": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "engineering_change": {
+        "domain": "D06",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "enum": {
+        "domain": "P01",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "equipment": {
+        "domain": "D05",
+        "layer": "L3",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "excel": {
+        "domain": "P05",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "external_rate_source": {
+        "domain": "X3",
+        "layer": "L5",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "field": {
+        "domain": "P02",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "filter_service": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "fulfillment": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "function": {
+        "domain": "P01",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "grir": {
+        "domain": "D08",
+        "layer": "L5",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "handling_unit": {
+        "domain": "D03",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "hierarchy": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "hu": {
+        "domain": "D03",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "i18n": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "import": {
+        "domain": "P05",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "index_generator": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "integration": {
+        "domain": "P04",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "internal_iso": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "internal_trade": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "inventory": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "item_structure": {
+        "domain": "D04",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "labor": {
+        "domain": "D04",
+        "layer": "L3",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "line_type_service": {
+        "domain": "P01",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "list_service": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "location": {
+        "domain": "D09",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "log_filter": {
+        "domain": "P03",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "manage_service": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "management_dimension": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "master_data": {
+        "domain": "D09",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "menu": {
+        "domain": "P02",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "message": {
+        "domain": "X1",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "meta": {
+        "domain": "P01",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "notification": {
+        "domain": "X1",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "object": {
+        "domain": "P01",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "operation_status_projection": {
+        "domain": "P01",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "org": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "owner_transfer": {
+        "domain": "D09",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "party": {
+        "domain": "D09",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "party_scope_service": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "payment_term": {
+        "domain": "X3",
+        "layer": "L5",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "permission": {
+        "domain": "P02",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "preview": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "pricing": {
+        "domain": "X3",
+        "layer": "L5",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "print": {
+        "domain": "P05",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "process_instruction": {
+        "domain": "D04",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "production": {
+        "domain": "D04",
+        "layer": "L3",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "project": {
+        "domain": "X1",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "purchase": {
+        "domain": "D02",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "quality": {
+        "domain": "X3",
+        "layer": "L5",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "query": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "rate_limiter": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "rebate": {
+        "domain": "D01",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "receipt": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "related_tasks": {
+        "domain": "X1",
+        "layer": "L3",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "requisition": {
+        "domain": "D02",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "resource": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "reversal": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "reverse": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "revision": {
+        "domain": "D06",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "rf_telemetry": {
+        "domain": "P04",
+        "layer": "L3",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "row": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "rule": {
+        "domain": "P01",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "sales": {
+        "domain": "D01",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "salesperson": {
+        "domain": "D09",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "serial": {
+        "domain": "D09",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "shipment": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "sourcing": {
+        "domain": "D02",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "stage_indicator": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "state_rule_meta": {
+        "domain": "P01",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "status_reducers": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "stock": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "strategic_contract": {
+        "domain": "D06",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "structured_logger": {
+        "domain": "P03",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "subcontract": {
+        "domain": "D02",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "subflow": {
+        "domain": "X1",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "subscription": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "supplier": {
+        "domain": "D02",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "supplier_uninvoiced": {
+        "domain": "D08",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "task_dependency": {
+        "domain": "X1",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "task_group": {
+        "domain": "X1",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "task_participation": {
+        "domain": "X1",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "task_stage": {
+        "domain": "X1",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "tax_guard": {
+        "domain": "X3",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "territory": {
+        "domain": "D09",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "token": {
+        "domain": "P02",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "trace": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "transfer": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "transport": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "type_definition": {
+        "domain": "P01",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "ui_action_availability": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "uom": {
+        "domain": "D09",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "user": {
+        "domain": "P02",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "variant_item": {
+        "domain": "D04",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "vendor_invoice": {
+        "domain": "D08",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "vendor_payment_term": {
+        "domain": "X3",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "view_config": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "visibility_condition_mapper": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "wave": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "webhook": {
+        "domain": "P04",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "websocket": {
+        "domain": "P04",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "work_definition": {
+        "domain": "D04",
+        "layer": "L2",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "work_execution": {
+        "domain": "D04",
+        "layer": "L3",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "work_order": {
+        "domain": "D04",
+        "layer": "L3",
+        "owner": "platform",
+        "since": "2026-12-05"
+      },
+      "write_scope": {
+        "domain": "P02",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-05"
+      }
     }
   },
   "domain_layer_alignment": {
     "version": 1,
     "note": "域与其所在层：落在 allowed_layers 内为合规；其余组合按 exceptions 计数只减不增。覆盖 meta/services 全部模块（顶层 + 子包）；子包域由 subpackage_domains 目录决定。allowed_layers 是已确认的当前基线，不等于目标模型（目标见 spec-platform-layering-domain-axis-refinement-2026-12-04）。",
     "allowed_layers": {
-      "D01": ["L4"],
-      "D02": ["L4"],
-      "D03": ["L4"],
-      "D04": ["L2", "L3"],
-      "D05": ["L3"],
-      "D06": ["L4"],
-      "D07": ["L1"],
-      "D08": ["L4"],
-      "D09": ["L2"],
-      "D10": ["L1"],
-      "X1": ["L1"],
-      "X3": ["L5"],
-      "P01": ["L0"],
-      "P02": ["L0"],
-      "P03": ["L0"],
-      "P04": ["L0"],
-      "P05": ["L0"],
-      "P06": ["L0"]
+      "D01": [
+        "L4"
+      ],
+      "D02": [
+        "L4"
+      ],
+      "D03": [
+        "L4"
+      ],
+      "D04": [
+        "L2",
+        "L3"
+      ],
+      "D05": [
+        "L3"
+      ],
+      "D06": [
+        "L4"
+      ],
+      "D07": [
+        "L1"
+      ],
+      "D08": [
+        "L4"
+      ],
+      "D09": [
+        "L2"
+      ],
+      "D10": [
+        "L1"
+      ],
+      "X1": [
+        "L1"
+      ],
+      "X3": [
+        "L5"
+      ],
+      "P01": [
+        "L0"
+      ],
+      "P02": [
+        "L0"
+      ],
+      "P03": [
+        "L0"
+      ],
+      "P04": [
+        "L0"
+      ],
+      "P05": [
+        "L0"
+      ],
+      "P06": [
+        "L0"
+      ]
     },
     "exceptions": {
-      "D01": {"L1": 2, "L2": 3},
-      "D03": {"L2": 5, "L1": 4, "L0": 1},
-      "D06": {"L1": 16, "L2": 1},
-      "D08": {"L5": 2},
-      "D09": {"L1": 2},
-      "X1": {"L3": 1, "L0": 5},
-      "X3": {"L4": 5, "L2": 3},
-      "P01": {"L2": 10, "L1": 7, "L5": 1},
-      "P02": {"L1": 1},
-      "P04": {"L3": 1},
-      "P05": {"L4": 2},
-      "P06": {"L2": 2, "L4": 1, "L1": 1}
+      "D01": {
+        "L1": 2,
+        "L2": 3
+      },
+      "D03": {
+        "L2": 5,
+        "L1": 4,
+        "L0": 1
+      },
+      "D06": {
+        "L1": 16,
+        "L2": 1
+      },
+      "D08": {
+        "L5": 2
+      },
+      "D09": {
+        "L1": 2
+      },
+      "X1": {
+        "L3": 1,
+        "L0": 5
+      },
+      "X3": {
+        "L4": 5,
+        "L2": 3
+      },
+      "P01": {
+        "L2": 10,
+        "L1": 7,
+        "L5": 1
+      },
+      "P02": {
+        "L1": 1
+      },
+      "P04": {
+        "L3": 1
+      },
+      "P05": {
+        "L4": 2
+      },
+      "P06": {
+        "L2": 2,
+        "L4": 1,
+        "L1": 1
+      }
     }
   },
   "layers": {
