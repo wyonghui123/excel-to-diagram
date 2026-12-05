@@ -9,7 +9,7 @@
   4. `src/platform/**`（FE-L0 平台能力包）不得 import `views/`、`stores/`、
      `services/`、`router/` 与 `components/business/`；
   5. 业务侧（views / components / services / stores）不得深层 import
-     `composables/useMermaid/**` 或 `components/MermaidComponent.vue`，
+     `composables/useMermaid/**` 或 `platform/diagram/MermaidComponent.vue`，
      必须经 `@/platform/diagram`（含 `syntax.js` / `annotation.js` 纯 JS 子入口）消费；
   6. FE-L1 业务平台（services / components/business|common / composables/useMeta*）
      不得 import `views/`（components 由规则 2 覆盖，此规则补齐 services 与 composables）；
@@ -68,10 +68,9 @@ FROZEN_UTILS_UPWARD_FILES = frozenset()
 FROZEN_PLATFORM_UPWARD_FILES = frozenset()
 
 #: 业务侧深层引用图表包内部的存量（只减不增）。
-#: - components/MermaidComponent.vue：P0 过渡期图表组件的物理位置，P2 迁入 platform/diagram 后删除；
 #: - components/AADiagramApp.vue：已标注 @deprecated 且无生产引用，下轮清理时整体删除。
+#: - components/MermaidComponent.vue 已于 WP2 迁入 platform/diagram，条目已删除。
 FROZEN_DIAGRAM_INTERNAL_FILES = frozenset({
-    'src/components/MermaidComponent.vue',
     'src/components/AADiagramApp.vue',
 })
 

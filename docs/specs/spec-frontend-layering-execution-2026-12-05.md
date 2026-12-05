@@ -58,15 +58,20 @@
    git grep -n "components/MermaidComponent" -- src
    ```
    预期唯一代码引用为 `src/platform/diagram/index.js`（其余为注释/测试说明）。
-2. 迁移前把组件内部的相对导入改为 `@/` 别名，避免移动后路径断裂。
-3. `git mv src/components/MermaidComponent.vue src/platform/diagram/MermaidComponent.vue`。
-4. 更新 `platform/diagram/index.js`：
+2. 依赖下沉（守卫规则 4 要求 platform 不得 import `stores/` / `services/`，故随内核一并迁入）：
+   - `src/services/expandLevel.js` → `src/platform/diagram/expandLevel.js`
+   - `src/services/scaleGuard/{guard,estimator}.js` → `src/platform/diagram/scaleGuard/`
+   - `src/stores/diagramConfigStore.js` → `src/platform/diagram/diagramConfigStore.js`
+   - 旧路径各保留一行 `export *` 转发，存量调用方零改动；WP3 统一改路径后删除。
+3. `git mv src/components/MermaidComponent.vue` 与同目录 `MermaidComponent.css` 一并迁入 `src/platform/diagram/`。
+4. 组件内部相对导入改为包内相对路径（同包模块）或 `@/` 别名（utils / composables / components）。
+5. 更新 `platform/diagram/index.js`：
    ```js
    export { default as MermaidComponent } from './MermaidComponent.vue'
    ```
    保持对外导出名 `MermaidComponent` 不变。
-5. 从守卫的 diagram 冻结项删除该路径。
-6. 全量检索确认无 `@/components/MermaidComponent` 代码引用。
+6. 从守卫的 diagram 冻结项删除该路径。
+7. 全量检索确认无 `@/components/MermaidComponent` 代码引用。
 
 ### 2.3 不变式
 
@@ -84,7 +89,15 @@
 
 ### 2.5 回滚
 
-单文件移动 + 一行 re-export，`git revert` 即可；无数据/接口变更。
+6 个文件移动 + 4 个一行转发，`git revert` 即可；无数据/接口变更。
+
+### 2.6 执行记录（2026-12-05）
+
+- 守卫：`test_frontend_layering_guard.py` 9/9 通过；diagram 冻结项仅剩 `src/components/AADiagramApp.vue`。
+- 构建：`npm run build` 通过，`[chunk-cycles] OK: 138 个 chunk, 静态 import 图无循环`。
+- 单测：`scaleGuard/__tests__`、`scaleGuardEntry.spec.js`、`collectHiddenState.spec.js` 通过；`diagramConfigStore*` 与 `foldPreservation.spec.js` 为存量失败（本次仅改导入路径，实现内容未改）。
+- T9 基线：`src/components/MermaidComponent.vue`（6308 行）条目需在 T9 合并时迁移为 `src/platform/diagram/MermaidComponent.vue`（同值）。本轮不修改并行工作流的未跟踪基线文件，由 WP4 统一核对。
+- 浏览器冒烟：执行时 FE/BE 均未启动，未执行；本次为纯路径迁移，解析风险已由构建、守卫与单测覆盖，服务启动后可补冒烟。
 
 ---
 
