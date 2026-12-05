@@ -139,6 +139,10 @@ DEFAULT_JOBS: List[Dict] = [
     {'code': 'supplier_blacklist_expiry',
      'handler': 'supplier_blacklist_expiry',
      'schedule': '20 5 * * *', 'trigger_mode': 'cron', 'enabled': True},
+    # ── 临时供应商有效期到期（Spec 2026-12-05 FR-P2-03）──
+    {'code': 'supplier_temporary_expiry',
+     'handler': 'supplier_temporary_expiry',
+     'schedule': '30 5 * * *', 'trigger_mode': 'cron', 'enabled': True},
 ]
 
 #: 任务域专属作业 —— **不由本调度器管辖**。

@@ -210,6 +210,7 @@ from meta.handlers.strategic_contract_handlers import (
 from meta.handlers.supplier_lifecycle_handlers import (
     SupplierQualificationExpiryHandler,
     SupplierBlacklistExpiryHandler,
+    SupplierTemporaryExpiryHandler,
 )
 from meta.api.task_api import task_api_bp, set_scheduler as set_task_scheduler
 from meta.api.scheduler_api import (
@@ -864,6 +865,8 @@ def create_app(db_path=None):
                 SupplierQualificationExpiryHandler(data_source),
             'supplier_blacklist_expiry':
                 SupplierBlacklistExpiryHandler(data_source),
+            'supplier_temporary_expiry':
+                SupplierTemporaryExpiryHandler(data_source),
         }
 
         maintenance_scheduler = MaintenanceScheduler(

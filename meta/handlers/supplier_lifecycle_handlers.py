@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 """[2026-12-05] 供应商生命周期定时作业 handler。
 
-两个 handler 只做「调度上下文 → 纯函数」的适配，业务逻辑全部在
+三个 handler 只做「调度上下文 → 纯函数」的适配，业务逻辑全部在
 ``meta/jobs/supplier_lifecycle_jobs.py``：
   · supplier_qualification_expiry → run_qualification_expiry
   · supplier_blacklist_expiry     → run_blacklist_expiry
+  · supplier_temporary_expiry     → run_temporary_expiry
 
 作业边界捕获整批异常并转成 ``TaskResult(success=False)``，保证单个作业失败
 不影响后续 cron（与战略合同 handler 同一契约）。
@@ -47,3 +48,10 @@ class SupplierBlacklistExpiryHandler(TaskHandler):
 
     def execute(self, params, context):
         return _run(self, params, context, jobs.run_blacklist_expiry)
+
+
+class SupplierTemporaryExpiryHandler(TaskHandler):
+    """临时供应商到期作业：到期回退 prospective 并产出临期预警清单。"""
+
+    def execute(self, params, context):
+        return _run(self, params, context, jobs.run_temporary_expiry)

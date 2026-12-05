@@ -123,3 +123,47 @@ def run_blacklist_expiry(now: Any = None,
         'exited': len(exited_ids),
         'failed': [],
     }
+
+
+# ---------------------------------------------------------------- 临时有效期到期
+TEMPORARY_WARN_DAYS_PARAM = 'supplier.temporary.expiry_warn_days'
+DEFAULT_TEMPORARY_WARN_DAYS = 7
+
+
+def _temporary_warn_days(ds) -> int:
+    try:
+        from meta.core.control_parameter_service import ControlParameterResolver
+
+        value = ControlParameterResolver(ds).resolve(
+            TEMPORARY_WARN_DAYS_PARAM, {})
+        return int(value)
+    except Exception as error:  # noqa: BLE001 - 参数缺失/非法回默认窗口
+        logger.debug('[SupplierJob] 临时到期预警天数读取失败: %s', error)
+        return DEFAULT_TEMPORARY_WARN_DAYS
+
+
+def run_temporary_expiry(now: Any = None,
+                         data_source=None) -> Dict[str, Any]:
+    """临时供应商到期回退 + 临期预警清单（FR-P2-03）。
+
+    到期只回 prospective（不自动转 qualified）；预警窗口由控制参数
+    ``supplier.temporary.expiry_warn_days`` 控制，默认 7 天。
+    """
+    ds = _get_ds(data_source)
+    run_date = _as_date(now)
+    from meta.services.supplier_lifecycle_service import (
+        SupplierLifecycleService)
+
+    service = SupplierLifecycleService(ds)
+    expiring = service.expiring_temporary_relations(
+        today=run_date, warn_days=_temporary_warn_days(ds))
+    expired = service.expire_temporary_relations(today=run_date)
+    logger.info('[SupplierJob] temporary expiry date=%s expired=%s '
+                'expiring=%s', run_date, expired, len(expiring))
+    return {
+        'run_date': run_date.isoformat(),
+        'expired': expired,
+        'expiring': len(expiring),
+        'reminders': expiring,
+        'failed': [],
+    }
