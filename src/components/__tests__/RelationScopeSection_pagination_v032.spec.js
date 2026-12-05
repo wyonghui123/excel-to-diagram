@@ -10,7 +10,7 @@
  *
  * 修复: 内部循环分页 (每页 500), 拼接全部数据
  *
- * @see d:/filework/excel-to-diagram/src/components/common/RelationScopeTree/RelationScopeSection.vue
+ * @see d:/filework/excel-to-diagram/src/components/business/RelationScopeTree/RelationScopeSection.vue
  */
 import { describe, it, expect, vi } from 'vitest'
 

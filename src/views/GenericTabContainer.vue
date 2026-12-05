@@ -142,7 +142,7 @@ const title = computed(() => {
 // （组织管理页也已收口到此，见 org.yaml）。
 // 未声明 hub 的单页 hub（架构数据 / 定价 / 业务配置等）由该组件回退 GenericObjectList，
 // 与改造前的通用分支行为一致。
-const HUB_PAGE_LOADER = () => import('@/components/common/MultiObjectHubPage/MultiObjectHubPage.vue')
+const HUB_PAGE_LOADER = () => import('@/components/business/MultiObjectHubPage/MultiObjectHubPage.vue')
 
 function decorateComponentTab(tab) {
   if (tab.pageType === PAGE_TYPE.MULTI_OBJECT_HUB && tab.primaryObjectType) {

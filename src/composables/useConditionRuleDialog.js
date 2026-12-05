@@ -5,12 +5,12 @@ import { getRuleCenterViewConfigCached } from '@/services/ruleCenterService'
 import {
   initRuleForField,
   isBizkeyRuleValue,
-} from '@/components/common/ConditionRuleBuilder'
+} from '@/components/business/ConditionRuleBuilder'
 import {
   serialize,
   serializeDisplay,
   parseConditionToRuleRows,
-} from '@/components/common/ConditionRuleBuilder/serializers.ts'
+} from '@/components/business/ConditionRuleBuilder/serializers.ts'
 
 /**
  * [Spec 22 PM 反馈第十八次 2026-09-13] ConditionRuleDialog 调用模板单一真源

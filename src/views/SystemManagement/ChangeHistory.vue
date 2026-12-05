@@ -21,7 +21,7 @@
 <script setup>
 import { ref, onMounted, watch } from 'vue'
 import { useAuditLogs } from '@/composables/useAuditLogs'
-import AuditLog from '@/components/common/AuditLog/AuditLog.vue'
+import AuditLog from '@/components/business/AuditLog/AuditLog.vue'
 
 const props = defineProps({
   objectType: {

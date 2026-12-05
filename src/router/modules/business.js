@@ -84,7 +84,7 @@ export default [
     //   ui_view_config.hub（左树 = 组织层级，右表 = 组织列表），由通用 hub 页渲染。
     //   name 与 menu_code 对齐，使 dynamicRoutes 的 hasRoute 去重生效（不再重复注册）。
     name: 'org-management',
-    component: () => import('@/components/common/MultiObjectHubPage/MultiObjectHubPage.vue'),
+    component: () => import('@/components/business/MultiObjectHubPage/MultiObjectHubPage.vue'),
     props: { objectType: 'org', menuCode: 'org-management' },
     meta: { title: '组织管理', requiresAuth: true }
   },

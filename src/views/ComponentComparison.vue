@@ -4761,8 +4761,8 @@ import {
   // 顶部导航系统组件 [NEW]
   AppShell
 } from '@/components/common'
-import InlineEditCell from '@/components/common/MetaListPage/InlineEditCell.vue'
-import InlineEditToolbar from '@/components/common/MetaListPage/InlineEditToolbar.vue'
+import InlineEditCell from '@/components/business/MetaListPage/InlineEditCell.vue'
+import InlineEditToolbar from '@/components/business/MetaListPage/InlineEditToolbar.vue'
 import { useMessage } from '@/composables/useMessage'
 
 const message = useMessage()

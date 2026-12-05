@@ -26,11 +26,11 @@ import { resolve } from 'path'
 
 // 读取源码
 const associationSectionSource = readFileSync(
-  resolve(__dirname, '../../components/common/ObjectPage/AssociationSection.vue'),
+  resolve(__dirname, '../../components/business/ObjectPage/AssociationSection.vue'),
   'utf-8'
 )
 const searchHelpDialogSource = readFileSync(
-  resolve(__dirname, '../../components/common/SearchHelpDialog.vue'),
+  resolve(__dirname, '../../components/business/SearchHelpDialog.vue'),
   'utf-8'
 )
 
@@ -160,7 +160,7 @@ describe('6 Fetcher 模式契约守卫（PR 9）', () => {
     it('F6.1: useParentChild 在 useMetaList=false 时使用', () => {
       // ObjectChildSection L460+: useMetaListMode.value 时调用 useParentChild
       const objectChildSectionSource = readFileSync(
-        resolve(__dirname, '../../components/common/ObjectChildSection/ObjectChildSection.vue'),
+        resolve(__dirname, '../../components/business/ObjectChildSection/ObjectChildSection.vue'),
         'utf-8'
       )
       expect(objectChildSectionSource).toContain('useParentChild')
@@ -168,7 +168,7 @@ describe('6 Fetcher 模式契约守卫（PR 9）', () => {
 
     it('F6.2: useParentChild 提供 childLoading / childError / childData', () => {
       const objectChildSectionSource = readFileSync(
-        resolve(__dirname, '../../components/common/ObjectChildSection/ObjectChildSection.vue'),
+        resolve(__dirname, '../../components/business/ObjectChildSection/ObjectChildSection.vue'),
         'utf-8'
       )
       // L264-268: childLoading / childError / data / pagination
@@ -180,7 +180,7 @@ describe('6 Fetcher 模式契约守卫（PR 9）', () => {
 
     it('F6.3: useMetaListMode=false 时使用 useParentChild（自实现）', () => {
       const objectChildSectionSource = readFileSync(
-        resolve(__dirname, '../../components/common/ObjectChildSection/ObjectChildSection.vue'),
+        resolve(__dirname, '../../components/business/ObjectChildSection/ObjectChildSection.vue'),
         'utf-8'
       )
       // 模式 2: !useMetaListMode 使用 useParentChild
@@ -194,7 +194,7 @@ describe('6 Fetcher 模式契约守卫（PR 9）', () => {
       const hasQueryAssoc = associationSectionSource.match(/boService\.queryAssociations/g)
       const hasSearchValueHelp = searchHelpDialogSource.match(/boService/g)
       const hasUseParentChild = readFileSync(
-        resolve(__dirname, '../../components/common/ObjectChildSection/ObjectChildSection.vue'),
+        resolve(__dirname, '../../components/business/ObjectChildSection/ObjectChildSection.vue'),
         'utf-8'
       ).match(/useParentChild/)
       expect(hasQueryAssoc).not.toBeNull()

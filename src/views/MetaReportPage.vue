@@ -122,8 +122,8 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { apiV1, apiV2 } from '@/utils/httpClient'
 import { formatBySpec, formatDate } from '@/utils/valueFormat'
 import metaService from '@/services/metaService'
-import FilterBar from '@/components/common/FilterBar/FilterBar.vue'
-import ReportBarChart from '@/components/common/MetaReportPage/ReportBarChart.vue'
+import FilterBar from '@/components/business/FilterBar/FilterBar.vue'
+import ReportBarChart from '@/components/business/MetaReportPage/ReportBarChart.vue'
 
 const props = defineProps({
   objectType: { type: String, default: '' },

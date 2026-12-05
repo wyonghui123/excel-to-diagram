@@ -41,7 +41,7 @@ vi.mock('@/utils/httpClient', () => ({
   },
 }))
 
-vi.mock('@/components/common/FilterBar/FilterBar.vue', () => ({
+vi.mock('@/components/business/FilterBar/FilterBar.vue', () => ({
   default: {
     name: 'FilterBar',
     props: ['modelValue', 'fields'],
@@ -54,7 +54,7 @@ vi.mock('@/components/common/FilterBar/FilterBar.vue', () => ({
   },
 }))
 
-vi.mock('@/components/common/MetaReportPage/ReportBarChart.vue', () => ({
+vi.mock('@/components/business/MetaReportPage/ReportBarChart.vue', () => ({
   default: {
     name: 'ReportBarChart',
     props: ['items', 'title', 'categoryField', 'valueField'],

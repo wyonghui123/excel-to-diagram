@@ -9,7 +9,7 @@
  *       (由 computation_service._batch_count_children 一次性 GROUP BY 统计)
  *       buildHierarchyTree 签名变为 (domains, subDomains, serviceModules), 3 个参数
  *
- * @see d:/filework/excel-to-diagram/src/components/common/RelationScopeTree/ObjectScopeSection.vue
+ * @see d:/filework/excel-to-diagram/src/components/business/RelationScopeTree/ObjectScopeSection.vue
  */
 import { describe, it, expect } from 'vitest'
 

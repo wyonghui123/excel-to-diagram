@@ -340,7 +340,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useMessage } from '@/composables/useMessage'
-import { ConditionRuleBuilder } from '@/components/common/ConditionRuleBuilder'
+import { ConditionRuleBuilder } from '@/components/business/ConditionRuleBuilder'
 import {
   conditionsToTree,
   treeToConditions,

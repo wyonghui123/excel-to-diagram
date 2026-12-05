@@ -127,7 +127,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted, watch, nextTick } from 'vue'
 import { AppButton, AppIcon } from '@/components/common'
-import SearchHelpDialog from '@/components/common/SearchHelpDialog.vue'
+import SearchHelpDialog from '@/components/business/SearchHelpDialog.vue'
 import * as permService from '@/services/permissionService'
 import { useCrudMessage } from '@/composables/useCrudMessage'
 

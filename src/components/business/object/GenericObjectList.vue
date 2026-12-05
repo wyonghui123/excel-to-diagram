@@ -29,7 +29,7 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { MetaListPage } from '@/components/common/MetaListPage'
+import { MetaListPage } from '@/components/business/MetaListPage'
 import DocFlowDerivePanel from '@/components/business/DocFlow/DocFlowDerivePanel.vue'
 import { listRules } from '@/services/docFlowService'
 

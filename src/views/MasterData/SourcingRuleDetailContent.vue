@@ -214,7 +214,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { PageShell } from '@/components/common/PageShell'
+import { PageShell } from '@/components/business/PageShell'
 import { resolveSourcing, validateSourcingRule } from '@/services/sourcingService'
 import { logger } from '@/utils/logger'
 

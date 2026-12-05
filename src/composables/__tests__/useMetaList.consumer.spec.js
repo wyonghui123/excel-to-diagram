@@ -25,11 +25,11 @@ import { resolve } from 'path'
 
 // 5 consumer 路径
 const CONSUMER_PATHS = {
-  AssociationSection: 'src/components/common/ObjectPage/AssociationSection.vue',
-  ObjectChildSection: 'src/components/common/ObjectChildSection/ObjectChildSection.vue',
-  SearchHelpDialog: 'src/components/common/SearchHelpDialog.vue',
-  AssignmentDialog: 'src/components/common/AssignmentDialog/AssignmentDialog.vue',
-  MultiObjectManagementPage: 'src/components/common/MultiObjectManagementPage/MultiObjectManagementPage.vue',
+  AssociationSection: 'src/components/business/ObjectPage/AssociationSection.vue',
+  ObjectChildSection: 'src/components/business/ObjectChildSection/ObjectChildSection.vue',
+  SearchHelpDialog: 'src/components/business/SearchHelpDialog.vue',
+  AssignmentDialog: 'src/components/business/AssignmentDialog/AssignmentDialog.vue',
+  MultiObjectManagementPage: 'src/components/business/MultiObjectManagementPage/MultiObjectManagementPage.vue',
 }
 
 const consumerSources = {}
@@ -81,7 +81,7 @@ describe('5 Consumer × MetaListPage 契约守卫（PR 9）', () => {
 
   describe('Consumer 2: ObjectChildSection（双模式）', () => {
     it('C2.1: import MetaListPage 正确', () => {
-      expect(consumerSources.ObjectChildSection).toContain(`import MetaListPage from '@/components/common/MetaListPage/MetaListPage.vue'`)
+      expect(consumerSources.ObjectChildSection).toContain(`import MetaListPage from '@/components/business/MetaListPage/MetaListPage.vue'`)
     })
 
     it('C2.2: 接受 useMetaList prop（默认 false）', () => {
@@ -117,7 +117,7 @@ describe('5 Consumer × MetaListPage 契约守卫（PR 9）', () => {
 
   describe('Consumer 3: SearchHelpDialog（3 displayMode）', () => {
     it('C3.1: import MetaListPage 正确', () => {
-      expect(consumerSources.SearchHelpDialog).toContain(`import MetaListPage from '@/components/common/MetaListPage/MetaListPage.vue'`)
+      expect(consumerSources.SearchHelpDialog).toContain(`import MetaListPage from '@/components/business/MetaListPage/MetaListPage.vue'`)
     })
 
     it('C3.2: displayMode 派生（从 presentation.value.display_mode）', () => {
@@ -152,7 +152,7 @@ describe('5 Consumer × MetaListPage 契约守卫（PR 9）', () => {
 
   describe('Consumer 4: AssignmentDialog（dialog 模式）', () => {
     it('C4.1: import MetaListPage 正确', () => {
-      expect(consumerSources.AssignmentDialog).toContain(`import MetaListPage from '@/components/common/MetaListPage/MetaListPage.vue'`)
+      expect(consumerSources.AssignmentDialog).toContain(`import MetaListPage from '@/components/business/MetaListPage/MetaListPage.vue'`)
     })
 
     it('C4.2: 接受 objectType prop', () => {
@@ -176,7 +176,7 @@ describe('5 Consumer × MetaListPage 契约守卫（PR 9）', () => {
 
   describe('Consumer 5: MultiObjectManagementPage（useMultiObjectPage 集成）', () => {
     it('C5.1: import MetaListPage 正确', () => {
-      expect(consumerSources.MultiObjectManagementPage).toContain(`import { MetaListPage } from '@/components/common/MetaListPage'`)
+      expect(consumerSources.MultiObjectManagementPage).toContain(`import { MetaListPage } from '@/components/business/MetaListPage'`)
     })
 
     it('C5.2: import useMultiObjectPage composable', () => {

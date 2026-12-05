@@ -23,7 +23,7 @@ const useMetaListSource = readFileSync(useMetaListPath, 'utf-8')
 const preferencesPath = resolve(__dirname, '../useMetaList/useListPreferences.js')
 const preferencesSource = readFileSync(preferencesPath, 'utf-8')
 
-const metaListPagePath = resolve(__dirname, '../../components/common/MetaListPage/MetaListPage.vue')
+const metaListPagePath = resolve(__dirname, '../../components/business/MetaListPage/MetaListPage.vue')
 const metaListPageSource = readFileSync(metaListPagePath, 'utf-8')
 
 // [2026-11-13] 新行判定与动作过滤已下沉到 actionPolicyService（metaTransformService 仅做委托），

@@ -55,11 +55,11 @@ describe('useMetaList 8 上层使用场景组件引用 (FR-008 v3)', () => {
 
   describe('场景 2-4: AssociationSection (1对多/多对多/Annotation)', () => {
     it('AssociationSection.vue 存在', () => {
-      expect(fileExists('components/common/ObjectPage/AssociationSection.vue')).toBe(true)
+      expect(fileExists('components/business/ObjectPage/AssociationSection.vue')).toBe(true)
     })
 
     it('场景 3 (多对多) 用 displayMode=embedded + 4 个 *Override', () => {
-      const src = readFile('components/common/ObjectPage/AssociationSection.vue')
+      const src = readFile('components/business/ObjectPage/AssociationSection.vue')
       expect(src).toMatch(/display-mode="'embedded'"/)
       expect(src).toMatch(/columns-override/)
       expect(src).toMatch(/row-actions-override/)
@@ -68,33 +68,33 @@ describe('useMetaList 8 上层使用场景组件引用 (FR-008 v3)', () => {
     })
 
     it('场景 4 (Annotation) objectType=annotation + annotationService fetcher', () => {
-      const src = readFile('components/common/ObjectPage/AssociationSection.vue')
+      const src = readFile('components/business/ObjectPage/AssociationSection.vue')
       expect(src).toMatch(/object-type="annotation"/)
       expect(src).toMatch(/annotationService/)
     })
 
     it('场景 2 (1对多) initialFilters 用 parent_id 过滤', () => {
-      const src = readFile('components/common/ObjectPage/AssociationSection.vue')
+      const src = readFile('components/business/ObjectPage/AssociationSection.vue')
       // associationFilters 用 ${objectType}_id 作为 key
       expect(src).toMatch(/\$\{props\.objectType\}_id/)
     })
 
     it('useBoAction 或 boService.queryAssociations 自定义 fetcher', () => {
-      const src = readFile('components/common/ObjectPage/AssociationSection.vue')
+      const src = readFile('components/business/ObjectPage/AssociationSection.vue')
       expect(src).toMatch(/queryAssociations/)
     })
   })
 
   describe('场景 5: ObjectChildSection', () => {
     it('ObjectChildSection.vue 存在并支持 useMetaList 开关', () => {
-      expect(fileExists('components/common/ObjectChildSection/ObjectChildSection.vue')).toBe(true)
-      const src = readFile('components/common/ObjectChildSection/ObjectChildSection.vue')
+      expect(fileExists('components/business/ObjectChildSection/ObjectChildSection.vue')).toBe(true)
+      const src = readFile('components/business/ObjectChildSection/ObjectChildSection.vue')
       expect(src).toMatch(/useMetaList/)
       expect(src).toMatch(/<MetaListPage/)
     })
 
     it('ObjectChildSection 传入 initialFilters + rowMutability', () => {
-      const src = readFile('components/common/ObjectChildSection/ObjectChildSection.vue')
+      const src = readFile('components/business/ObjectChildSection/ObjectChildSection.vue')
       expect(src).toMatch(/initial-filters/)
       expect(src).toMatch(/row-mutability/)
     })
@@ -102,18 +102,18 @@ describe('useMetaList 8 上层使用场景组件引用 (FR-008 v3)', () => {
 
   describe('场景 6: SearchHelpDialog (ValueHelp)', () => {
     it('SearchHelpDialog.vue 用 displayMode=dialog', () => {
-      expect(fileExists('components/common/SearchHelpDialog.vue')).toBe(true)
-      const src = readFile('components/common/SearchHelpDialog.vue')
+      expect(fileExists('components/business/SearchHelpDialog.vue')).toBe(true)
+      const src = readFile('components/business/SearchHelpDialog.vue')
       expect(src).toMatch(/display-mode="'dialog'"/)
     })
 
     it('SearchHelpDialog 强制 pageSize ≤ 15', () => {
-      const src = readFile('components/common/SearchHelpDialog.vue')
+      const src = readFile('components/business/SearchHelpDialog.vue')
       expect(src).toMatch(/val\s*>\s*0\s*&&\s*val\s*<=\s*15/)
     })
 
     it('SearchHelpDialog 传 columnsOverride + hideToolbar + enableDetail=false', () => {
-      const src = readFile('components/common/SearchHelpDialog.vue')
+      const src = readFile('components/business/SearchHelpDialog.vue')
       expect(src).toMatch(/columns-override/)
       expect(src).toMatch(/hide-toolbar/)
       expect(src).toMatch(/enable-detail="false"/)
@@ -122,14 +122,14 @@ describe('useMetaList 8 上层使用场景组件引用 (FR-008 v3)', () => {
 
   describe('场景 7: AssignmentDialog', () => {
     it('AssignmentDialog.vue 存在并用 displayMode=dialog + excludeIds', () => {
-      expect(fileExists('components/common/AssignmentDialog/AssignmentDialog.vue')).toBe(true)
-      const src = readFile('components/common/AssignmentDialog/AssignmentDialog.vue')
+      expect(fileExists('components/business/AssignmentDialog/AssignmentDialog.vue')).toBe(true)
+      const src = readFile('components/business/AssignmentDialog/AssignmentDialog.vue')
       expect(src).toMatch(/display-mode="'dialog'"/)
       expect(src).toMatch(/exclude-ids/)
     })
 
     it('AssignmentDialog pageSize=15, pageSizes=[15,30,50,100]', () => {
-      const src = readFile('components/common/AssignmentDialog/AssignmentDialog.vue')
+      const src = readFile('components/business/AssignmentDialog/AssignmentDialog.vue')
       expect(src).toMatch(/pageSize:\s*15/)
       expect(src).toMatch(/pageSizes:\s*\[15,\s*30,\s*50,\s*100\]/)
     })
@@ -137,7 +137,7 @@ describe('useMetaList 8 上层使用场景组件引用 (FR-008 v3)', () => {
 
   describe('场景 8: MultiObjectPage', () => {
     it('MultiObjectManagementPage.vue 存在', () => {
-      expect(fileExists('components/common/MultiObjectManagementPage/MultiObjectManagementPage.vue')).toBe(true)
+      expect(fileExists('components/business/MultiObjectManagementPage/MultiObjectManagementPage.vue')).toBe(true)
     })
 
     it('useMultiObjectPage composable 存在', () => {

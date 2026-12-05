@@ -184,9 +184,9 @@
 
 <script setup>
 import { computed, watch } from 'vue'
-import { AppModal, AppButton } from '@/components/common'
+import { AppModal, AppButton } from '@/components/ui'
 import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
-import { ConditionRuleBuilder } from '@/components/common/ConditionRuleBuilder'
+import { ConditionRuleBuilder } from '@/components/business/ConditionRuleBuilder'
 import * as permService from '@/services/permissionService'
 import { useConditionRuleDialog } from '@/composables/useConditionRuleDialog'
 
@@ -332,7 +332,7 @@ watch(
 
 /* [v26 2026-08-26] Rule Builder UI 已迁移到通用组件 <ConditionRuleBuilder>
  *   以下样式属于旧版 inline rule-builder（v12-v25），保留仅为占位，实际已不渲染。
- *   新组件样式由 components/common/ConditionRuleBuilder/ConditionRuleRow.vue 管理
+ *   新组件样式由 components/business/ConditionRuleBuilder/ConditionRuleRow.vue 管理
  */
 /* 高级模式折叠 */
 .advanced-toggle {

@@ -101,7 +101,7 @@
 
 <script setup>
 import { ref, watch, onMounted, reactive, onBeforeUnmount, nextTick, computed } from 'vue'
-import { AppCollapse } from '@/components/common'
+import { AppCollapse } from '@/components/ui'
 
 const props = defineProps({
   scenarioId: {

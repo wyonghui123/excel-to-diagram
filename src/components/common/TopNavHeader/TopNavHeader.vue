@@ -90,8 +90,8 @@ import { useNotificationStore } from '@/stores/notificationStore'
 import { t } from '@/i18n'
 import { BreadcrumbNav } from '@/components/ui/BreadcrumbNav'
 import { UserMenu } from '@/components/common/UserMenu'
-import TenantBadge from '@/components/common/TenantBadge.vue'
-import TenantSwitcher from '@/components/common/TenantSwitcher.vue'
+import TenantBadge from '@/components/business/TenantBadge.vue'
+import TenantSwitcher from '@/components/business/TenantSwitcher.vue'
 import { useInstanceInfo } from '@/composables/useInstanceInfo'
 
 const props = defineProps({

@@ -19,8 +19,8 @@
 
 存量冻结为下列文件集合，只减不增；新增违规即红（TBD-7）。
 
-注：`src/components/common/**` 仍承载 MetaTable / MetaListPage 等业务组件，
-因此不采用「common 零业务依赖」口径，只守「组件不得反向依赖页面」这条边界。
+注：WP1a 已将 MetaTable / MetaListPage 等业务组件迁入 `src/components/business/**`，
+`common` 仅保留 App Shell 与少量 ui 遗留项；守卫仍只守「组件不得反向依赖页面」这条边界。
 """
 import re
 from pathlib import Path
@@ -87,18 +87,18 @@ FROZEN_BUSINESS_DOMAIN_FILES = frozenset()
 FROZEN_BUSINESS_CROSSCUT_FILES = frozenset({
     'src/components/common/AppLayout/AppLayout.vue',
     'src/components/common/AppRootLayout.vue',
-    'src/components/common/DetailPage/DetailPage.vue',
-    'src/components/common/ExportDialog/ExportDialog.vue',
-    'src/components/common/MetaListPage/MetaListPage.vue',
-    'src/components/common/MetaResourcePage.vue',
-    'src/components/common/MultiObjectManagementPage/MultiObjectManagementPage.vue',
-    'src/components/common/ObjectPage/AssociationSection.vue',
-    'src/components/common/ObjectPage/ObjectRelationsSection.vue',
-    'src/components/common/PageShell/PageShell.vue',
-    'src/components/common/RelationScopeTree/RelationScopeTree.vue',
-    'src/components/common/TenantBadge.vue',
-    'src/components/common/TenantNotice.vue',
-    'src/components/common/TenantSwitcher.vue',
+    'src/components/business/DetailPage/DetailPage.vue',
+    'src/components/business/ExportDialog/ExportDialog.vue',
+    'src/components/business/MetaListPage/MetaListPage.vue',
+    'src/components/business/MetaResourcePage.vue',
+    'src/components/business/MultiObjectManagementPage/MultiObjectManagementPage.vue',
+    'src/components/business/ObjectPage/AssociationSection.vue',
+    'src/components/business/ObjectPage/ObjectRelationsSection.vue',
+    'src/components/business/PageShell/PageShell.vue',
+    'src/components/business/RelationScopeTree/RelationScopeTree.vue',
+    'src/components/business/TenantBadge.vue',
+    'src/components/business/TenantNotice.vue',
+    'src/components/business/TenantSwitcher.vue',
     'src/components/common/TopNavHeader/TopNavHeader.vue',
     'src/composables/useMetaList.js',
     'src/services/DateFormatService.js',

@@ -83,7 +83,7 @@
 <script setup>
 import { ref, reactive, computed, provide } from 'vue'
 import { ElMessage } from 'element-plus'
-import { MultiObjectManagementPage } from '@/components/common/MultiObjectManagementPage'
+import { MultiObjectManagementPage } from '@/components/business/MultiObjectManagementPage'
 import ArchDataChartSwitcher from '@/views/SystemManagement/components/ArchDataChart/ArchDataChartSwitcher.vue'
 import ChartMiniToolbar from '@/views/SystemManagement/components/ArchDataChart/ChartMiniToolbar.vue'
 import { createDefaultChartConfig } from '@/views/SystemManagement/components/ArchDataChart/chartConfigDefaults.js'

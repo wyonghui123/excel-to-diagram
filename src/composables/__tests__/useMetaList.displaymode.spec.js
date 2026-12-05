@@ -25,7 +25,7 @@ const useMetaListPath = resolve(__dirname, '../useMetaList/index.js')
 const useMetaListSource = readFileSync(useMetaListPath, 'utf-8')
 
 // 读取 MetaListPage.vue 源码
-const metaListPagePath = resolve(__dirname, '../../components/common/MetaListPage/MetaListPage.vue')
+const metaListPagePath = resolve(__dirname, '../../components/business/MetaListPage/MetaListPage.vue')
 const metaListPageSource = readFileSync(metaListPagePath, 'utf-8')
 
 describe('useMetaList 4 种 displayMode 行为守卫', () => {

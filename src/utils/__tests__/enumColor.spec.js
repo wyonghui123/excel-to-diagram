@@ -30,10 +30,10 @@ describe('enumColor 唯一映射（T2）', () => {
   })
 
   it('EnumTag 与 MetaListPage 共用同一映射，不再各自维护 color→type', () => {
-    for (const rel of ['components/meta/EnumTag.vue', 'components/common/MetaListPage/MetaListPage.vue']) {
+    for (const rel of ['components/meta/EnumTag.vue', 'components/business/MetaListPage/MetaListPage.vue']) {
       expect(read(rel)).toContain('@/utils/enumColor')
     }
     expect(read('components/meta/EnumTag.vue')).not.toContain('COLOR_TO_TAG_TYPE')
-    expect(read('components/common/MetaListPage/MetaListPage.vue')).not.toContain('TAG_TYPE_MAP')
+    expect(read('components/business/MetaListPage/MetaListPage.vue')).not.toContain('TAG_TYPE_MAP')
   })
 })

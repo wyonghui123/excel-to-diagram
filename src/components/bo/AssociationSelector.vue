@@ -42,7 +42,7 @@
 
 <script setup>
 import { ref, computed, watch } from 'vue'
-import SearchHelpDialog from '@/components/common/SearchHelpDialog.vue'
+import SearchHelpDialog from '@/components/business/SearchHelpDialog.vue'
 import boService from '@/services/boService'
 
 const props = defineProps({

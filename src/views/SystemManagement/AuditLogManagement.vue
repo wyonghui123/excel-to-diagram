@@ -209,7 +209,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import { MetaListPage } from '@/components/common/MetaListPage'
+import { MetaListPage } from '@/components/business/MetaListPage'
 import { formatDate } from '@/composables/useMetaList'
 import * as auditLogService from '@/services/auditLogService'
 // [P1-A 2026-07-25] 防御性预加载 audit action 元数据 (idempotent, 已加载则 no-op)

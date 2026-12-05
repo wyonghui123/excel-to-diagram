@@ -177,9 +177,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from '@/composables/useMessage'
 import { Check, Close } from '@element-plus/icons-vue'
 import { AppButton, AppInput, AppIcon } from '@/components/common'
-import PermissionDimensionSelector from '@/components/common/PermissionDimensionSelector/PermissionDimensionSelector.vue'
-import ConditionRuleEditor from '@/components/common/ConditionRuleEditor/ConditionRuleEditor.vue'
-import ImpactPreview from '@/components/common/ImpactPreview/ImpactPreview.vue'
+import PermissionDimensionSelector from '@/components/business/PermissionDimensionSelector/PermissionDimensionSelector.vue'
+import ConditionRuleEditor from '@/components/business/ConditionRuleEditor/ConditionRuleEditor.vue'
+import ImpactPreview from '@/components/business/ImpactPreview/ImpactPreview.vue'
 import * as permService from '@/services/permissionService'
 
 const route = useRoute()
