@@ -234,6 +234,10 @@ def collect_actions() -> List[Dict[str, str]]:
     for declaration in declarations:
         if not declaration.is_generic:
             continue
+        # [G-A 2026-11-24] approval_only 只推进审批投影、不迁移 status，
+        # 由通用执行器直接承接，天然无需 transitions 声明。
+        if declaration.kwargs.get('approval_only'):
+            continue
         actions = {t.action for t in transitions.get(declaration.object_type, [])}
         if declaration.action_name() not in actions:
             issues.append(_issue(

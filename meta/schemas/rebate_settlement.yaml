@@ -12,6 +12,10 @@ semantics:
   sub_category: document
   meaning: 返利结算单
 
+document:
+  # 状态迁移的唯一真源是顶层 transitions；此处登记状态字段供平台校验
+  state_field: status
+
 deletion_policy:
   mode: restrict
   cascade_delete: []
@@ -874,12 +878,14 @@ doc_effect:
 
 action_runtime:
   - action_ref: rebate_settlement.calculate
+    reason: "计算需冻结快照并写入应得/已结算/应付金额，无法由通用状态推进完成"
     handler: meta.services.rebate_actions:settlement_calculate_handler
     description: "计算结算单（draft → calculated；冻结快照、写入应得/已结算/应付）"
     permission: rebate_settlement:calculate
     governance: audit
     idempotent: true
   - action_ref: rebate_settlement.approve
+    reason: "统一走 RebateSettlementService.transition 以复用审批校验与事件投递，避免绕过服务层"
     handler: meta.services.rebate_actions:settlement_approve_handler
     description: "审批结算单（calculated → approved）"
     permission: rebate_settlement:approve
@@ -887,25 +893,34 @@ action_runtime:
     idempotent: true
   - action_ref: rebate_settlement.reject
     handler: meta.services.rebate_actions:settlement_reject_handler
+    reason: "统一走 RebateSettlementService.transition 以复用驳回校验与事件投递，避免绕过服务层"
+    description: "驳回结算单（calculated → draft）"
+    permission: rebate_settlement:reject
+    governance: audit
+    idempotent: true
   - action_ref: rebate_settlement.post
+    reason: "过账需生成贷项分录原语并写总账，无法由通用状态推进完成"
     handler: meta.services.rebate_actions:settlement_post_handler
     description: "过账结算单（calculated/approved → posted；生成贷项分录原语）"
     permission: rebate_settlement:post
     governance: audit
     idempotent: true
   - action_ref: rebate_settlement.reverse
+    reason: "冲回需生成反向分录并校验过账状态，无法由通用状态推进完成"
     handler: meta.services.rebate_actions:settlement_reverse_handler
     description: "冲回结算单（posted → reversed）"
     permission: rebate_settlement:reverse
     governance: audit
     idempotent: true
   - action_ref: rebate_settlement.close
+    reason: "关闭需校验已过账且无未结冲回并写审计轨迹，无法由通用状态推进完成"
     handler: meta.services.rebate_actions:settlement_close_handler
     description: "关闭结算单（posted → closed）"
     permission: rebate_settlement:close
     governance: audit
     idempotent: true
   - action_ref: rebate_settlement.cancel
+    reason: "取消需校验未过账并写审计轨迹，无法由通用状态推进完成"
     handler: meta.services.rebate_actions:settlement_cancel_handler
     description: "取消结算单（draft/calculated → cancelled）"
     permission: rebate_settlement:cancel

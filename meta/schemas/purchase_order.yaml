@@ -1418,6 +1418,9 @@ transitions:
   - action: submit
     from: [draft]
     to: submitted
+  - action: approve
+    from: [submitted]
+    to: confirmed
   - action: reject
     from: [submitted]
     to: draft

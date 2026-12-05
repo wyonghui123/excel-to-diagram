@@ -17,7 +17,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 合同条款
-  category: business_config
+  category: business_object
   business_key: [clause_code, version_no]
 
 deletion_policy:

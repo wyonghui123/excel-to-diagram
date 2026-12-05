@@ -372,6 +372,7 @@ doc_effect:
 # ==================== 动作运行期声明 ====================
 action_runtime:
   - action_ref: grir_accrual_run.generate
+    reason: "生成需按期间+组织+币种汇总明细并落草稿批次，无法由通用状态推进完成"
     handler: meta.services.grir_accrual_actions:generate_handler
     description: "按期间 + 组织 + 币种生成暂估草稿（同期间唯一）"
     permission: grir_accrual:generate
@@ -404,6 +405,7 @@ action_runtime:
         skipped_price_missing: {type: integer}
 
   - action_ref: grir_accrual_run.post
+    reason: "过账需校验分录合计与快照一致并写总账，无法由通用状态推进完成"
     handler: meta.services.grir_accrual_actions:post_handler
     description: "过账暂估批次（draft → posted；校验分录合计 = 快照合计）"
     permission: grir_accrual:post
@@ -425,6 +427,7 @@ action_runtime:
         entries: {type: array, items: {type: object}}
 
   - action_ref: grir_accrual_run.reverse
+    reason: "红冲需创建次期负数批次并回写原批次，无法由通用状态推进完成"
     handler: meta.services.grir_accrual_actions:reverse_handler
     description: "红冲暂估批次（posted → reversed；创建次期负数批次）"
     permission: grir_accrual:reverse

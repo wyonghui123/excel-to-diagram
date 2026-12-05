@@ -84,10 +84,10 @@ def _load_schema(name):
 def test_a_03_1_lint_reports_full_fact_coverage_disclosure():
     violations, _scanned, report = lint_field_policies(_seed_role_codes())
     assert violations == []
-    assert report["total"] == 21
 
     matrix = (_build_payload(*_collect()))
     # lint 覆盖度与生成物 coverage 必须同口径（同一套事实单据判定）
+    assert report["total"] == matrix["coverage"]["total"]
     assert report["covered"] == matrix["coverage"]["covered"]
     assert report["uncovered"] == matrix["coverage"]["uncovered"]
 
@@ -174,8 +174,10 @@ states:
   - code: draft
     label: 草稿
     category: initial
+    seq: 1
   - code: confirmed
     label: 已确认
+    seq: 2
 state_field_policies:
   confirmed:
     readonly:

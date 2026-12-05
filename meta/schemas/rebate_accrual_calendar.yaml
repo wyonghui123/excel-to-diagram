@@ -7,8 +7,12 @@ object_type: entity
 
 bo_category: master_data
 semantics:
-  category: core_entity
+  category: business_object
   meaning: 返利应计日历行
+
+document:
+  # 状态迁移的唯一真源是顶层 transitions；此处登记状态字段供平台校验
+  state_field: status
 
 deletion_policy:
   mode: restrict
@@ -343,6 +347,7 @@ relations:
 
 action_runtime:
   - action_ref: rebate_accrual_calendar.regenerate
+    reason: "补行需按合同 accrual_frequency 计算缺失期间并批量创建日历行，无法由通用状态推进完成"
     handler: meta.services.rebate_actions:accrual_calendar_regenerate_handler
     description: "手工补行：按合同 accrual_frequency 补齐缺失的应计日历行（TBD-11）"
     permission: rebate_accrual_calendar:regenerate

@@ -1,7 +1,7 @@
 # 由 meta/tools/gen_capability_matrix.py 生成，请勿手工编辑（Spec §12.4 R27）。
 # 只读生成物，不是运行期判定源；重新生成请执行 --check 之外的默认模式。
-version: bfcf57c05c1f
-generated_at: '2026-12-04T04:59:46Z'
+version: 5cb8dc26cbe5
+generated_at: '2026-12-05T06:25:42Z'
 scan:
   schemas_dir: meta/schemas
   yaml_scanned: 361
@@ -311,7 +311,7 @@ archetypes:
   business_config:
     bo_category: configuration
     bo_category_breakdown:
-      configuration: 23
+      configuration: 16
     objects:
     - batch_selection_policy
     - config_rule
@@ -319,18 +319,11 @@ archetypes:
     - configuration
     - configuration_component
     - configuration_value
-    - contract_clause
     - contract_clause_rule
-    - contract_template
     - contract_template_clause
-    - contract_template_version
-    - contract_type
     - control_parameter_value
     - fulfillment_routing_rule
     - pack_spec
-    - rebate_contract_type
-    - supplier_form_template
-    - supplier_form_template_version
     - task_kind_profile
     - task_template
     - transport_mode
@@ -338,35 +331,35 @@ archetypes:
     - workflow
     capabilities:
       audit:
-        enabled: 23
-        declared: 22
-        total: 23
-        coverage: 23/23
+        enabled: 16
+        declared: 15
+        total: 16
+        coverage: 16/16
       numbering:
         enabled: 0
         declared: 0
-        total: 23
-        coverage: 0/23
+        total: 16
+        coverage: 0/16
       state_machine:
-        enabled: 8
-        declared: 8
-        total: 23
-        coverage: 8/23
+        enabled: 1
+        declared: 1
+        total: 16
+        coverage: 1/16
       posting:
         enabled: 0
         declared: 0
-        total: 23
-        coverage: 0/23
+        total: 16
+        coverage: 0/16
       soft_delete:
         enabled: 0
-        declared: 18
-        total: 23
-        coverage: 0/23
+        declared: 11
+        total: 16
+        coverage: 0/16
       revision:
         enabled: 0
         declared: 0
-        total: 23
-        coverage: 0/23
+        total: 16
+        coverage: 0/16
     gaps:
       numbering:
       - batch_selection_policy
@@ -375,18 +368,11 @@ archetypes:
       - configuration
       - configuration_component
       - configuration_value
-      - contract_clause
       - contract_clause_rule
-      - contract_template
       - contract_template_clause
-      - contract_template_version
-      - contract_type
       - control_parameter_value
       - fulfillment_routing_rule
       - pack_spec
-      - rebate_contract_type
-      - supplier_form_template
-      - supplier_form_template_version
       - task_kind_profile
       - task_template
       - transport_mode
@@ -415,18 +401,11 @@ archetypes:
       - configuration
       - configuration_component
       - configuration_value
-      - contract_clause
       - contract_clause_rule
-      - contract_template
       - contract_template_clause
-      - contract_template_version
-      - contract_type
       - control_parameter_value
       - fulfillment_routing_rule
       - pack_spec
-      - rebate_contract_type
-      - supplier_form_template
-      - supplier_form_template_version
       - task_kind_profile
       - task_template
       - transport_mode
@@ -439,18 +418,11 @@ archetypes:
       - configuration
       - configuration_component
       - configuration_value
-      - contract_clause
       - contract_clause_rule
-      - contract_template
       - contract_template_clause
-      - contract_template_version
-      - contract_type
       - control_parameter_value
       - fulfillment_routing_rule
       - pack_spec
-      - rebate_contract_type
-      - supplier_form_template
-      - supplier_form_template_version
       - task_kind_profile
       - task_template
       - transport_mode
@@ -463,18 +435,11 @@ archetypes:
       - configuration
       - configuration_component
       - configuration_value
-      - contract_clause
       - contract_clause_rule
-      - contract_template
       - contract_template_clause
-      - contract_template_version
-      - contract_type
       - control_parameter_value
       - fulfillment_routing_rule
       - pack_spec
-      - rebate_contract_type
-      - supplier_form_template
-      - supplier_form_template_version
       - task_kind_profile
       - task_template
       - transport_mode
@@ -484,7 +449,8 @@ archetypes:
   business_document:
     bo_category: transactional
     bo_category_breakdown:
-      transactional: 55
+      transactional: 54
+      master_data: 1
     objects:
     - adjustment
     - allocation_result
@@ -509,13 +475,13 @@ archetypes:
     - inventory_adjustment
     - inventory_count
     - inventory_issue
-    - inventory_lock
     - inventory_reservation
     - measurement_record
     - production_task
     - project_structure_baseline
     - purchase_contract
     - purchase_order
+    - rebate_contract
     - rebate_settlement
     - receipt
     - requisition
@@ -548,15 +514,15 @@ archetypes:
         total: 55
         coverage: 55/55
       numbering:
-        enabled: 15
-        declared: 15
+        enabled: 16
+        declared: 16
         total: 55
-        coverage: 15/55
+        coverage: 16/55
       state_machine:
-        enabled: 19
-        declared: 19
+        enabled: 20
+        declared: 20
         total: 55
-        coverage: 19/55
+        coverage: 20/55
       posting:
         enabled: 10
         declared: 10
@@ -593,7 +559,6 @@ archetypes:
       - hu_transaction
       - inventory_adjustment
       - inventory_count
-      - inventory_lock
       - measurement_record
       - production_task
       - project_structure_baseline
@@ -632,7 +597,6 @@ archetypes:
       - fulfillment_order
       - hu_transaction
       - inventory_issue
-      - inventory_lock
       - inventory_reservation
       - measurement_record
       - production_task
@@ -670,13 +634,13 @@ archetypes:
       - fulfillment_order
       - inspection
       - inspection_plan
-      - inventory_lock
       - inventory_reservation
       - measurement_record
       - production_task
       - project_structure_baseline
       - purchase_contract
       - purchase_order
+      - rebate_contract
       - requisition
       - sales_contract
       - sales_order
@@ -720,13 +684,13 @@ archetypes:
       - inventory_adjustment
       - inventory_count
       - inventory_issue
-      - inventory_lock
       - inventory_reservation
       - measurement_record
       - production_task
       - project_structure_baseline
       - purchase_contract
       - purchase_order
+      - rebate_contract
       - rebate_settlement
       - receipt
       - requisition
@@ -776,13 +740,13 @@ archetypes:
       - inventory_adjustment
       - inventory_count
       - inventory_issue
-      - inventory_lock
       - inventory_reservation
       - measurement_record
       - production_task
       - project_structure_baseline
       - purchase_contract
       - purchase_order
+      - rebate_contract
       - rebate_settlement
       - receipt
       - requisition
@@ -1208,79 +1172,98 @@ archetypes:
   business_object:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 19
+      master_data: 27
       transactional: 2
+      configuration: 1
       analytical: 1
     objects:
     - consignment_consumption
     - consignment_settlement
     - contract
+    - contract_clause
     - contract_clause_snapshot
     - contract_link
     - contract_obligation
     - contract_revision
+    - contract_template
+    - contract_template_version
     - contract_version
     - customer_consignment_consumption
     - customer_consignment_site
     - grir_accrual_run
+    - inventory_lock
     - project
     - project_task
     - project_task_dependency
     - rebate_accrual
+    - rebate_accrual_calendar
+    - rebate_contract_type
+    - rebate_settlement_calendar
     - rebate_settlement_run
     - rebate_volume_snapshot
     - supplier_form_answer
+    - supplier_form_template
+    - supplier_form_template_version
     - supplier_negotiation
     - supplier_process_participant
     - supplier_qualification
     - task
     capabilities:
       audit:
-        enabled: 22
-        declared: 22
-        total: 22
-        coverage: 22/22
+        enabled: 31
+        declared: 31
+        total: 31
+        coverage: 31/31
       numbering:
         enabled: 4
         declared: 4
-        total: 22
-        coverage: 4/22
+        total: 31
+        coverage: 4/31
       state_machine:
-        enabled: 11
-        declared: 11
-        total: 22
-        coverage: 11/22
+        enabled: 19
+        declared: 19
+        total: 31
+        coverage: 19/31
       posting:
         enabled: 3
         declared: 3
-        total: 22
-        coverage: 3/22
+        total: 31
+        coverage: 3/31
       soft_delete:
         enabled: 0
-        declared: 21
-        total: 22
-        coverage: 0/22
+        declared: 30
+        total: 31
+        coverage: 0/31
       revision:
         enabled: 0
         declared: 0
-        total: 22
-        coverage: 0/22
+        total: 31
+        coverage: 0/31
     gaps:
       numbering:
+      - contract_clause
       - contract_clause_snapshot
       - contract_link
       - contract_obligation
       - contract_revision
+      - contract_template
+      - contract_template_version
       - contract_version
       - customer_consignment_site
       - grir_accrual_run
+      - inventory_lock
       - project
       - project_task
       - project_task_dependency
       - rebate_accrual
+      - rebate_accrual_calendar
+      - rebate_contract_type
+      - rebate_settlement_calendar
       - rebate_settlement_run
       - rebate_volume_snapshot
       - supplier_form_answer
+      - supplier_form_template
+      - supplier_form_template_version
       - supplier_negotiation
       - supplier_process_participant
       - supplier_qualification
@@ -1289,6 +1272,7 @@ archetypes:
       - contract_clause_snapshot
       - contract_link
       - customer_consignment_site
+      - inventory_lock
       - project
       - project_task
       - project_task_dependency
@@ -1301,18 +1285,27 @@ archetypes:
       - consignment_consumption
       - consignment_settlement
       - contract
+      - contract_clause
       - contract_clause_snapshot
       - contract_link
       - contract_obligation
       - contract_revision
+      - contract_template
+      - contract_template_version
       - contract_version
       - customer_consignment_consumption
       - customer_consignment_site
+      - inventory_lock
       - project
       - project_task
       - project_task_dependency
+      - rebate_accrual_calendar
+      - rebate_contract_type
+      - rebate_settlement_calendar
       - rebate_volume_snapshot
       - supplier_form_answer
+      - supplier_form_template
+      - supplier_form_template_version
       - supplier_negotiation
       - supplier_process_participant
       - supplier_qualification
@@ -1321,21 +1314,30 @@ archetypes:
       - consignment_consumption
       - consignment_settlement
       - contract
+      - contract_clause
       - contract_clause_snapshot
       - contract_link
       - contract_obligation
       - contract_revision
+      - contract_template
+      - contract_template_version
       - contract_version
       - customer_consignment_consumption
       - customer_consignment_site
       - grir_accrual_run
+      - inventory_lock
       - project
       - project_task
       - project_task_dependency
       - rebate_accrual
+      - rebate_accrual_calendar
+      - rebate_contract_type
+      - rebate_settlement_calendar
       - rebate_settlement_run
       - rebate_volume_snapshot
       - supplier_form_answer
+      - supplier_form_template
+      - supplier_form_template_version
       - supplier_negotiation
       - supplier_process_participant
       - supplier_qualification
@@ -1344,21 +1346,30 @@ archetypes:
       - consignment_consumption
       - consignment_settlement
       - contract
+      - contract_clause
       - contract_clause_snapshot
       - contract_link
       - contract_obligation
       - contract_revision
+      - contract_template
+      - contract_template_version
       - contract_version
       - customer_consignment_consumption
       - customer_consignment_site
       - grir_accrual_run
+      - inventory_lock
       - project
       - project_task
       - project_task_dependency
       - rebate_accrual
+      - rebate_accrual_calendar
+      - rebate_contract_type
+      - rebate_settlement_calendar
       - rebate_settlement_run
       - rebate_volume_snapshot
       - supplier_form_answer
+      - supplier_form_template
+      - supplier_form_template_version
       - supplier_negotiation
       - supplier_process_participant
       - supplier_qualification
@@ -1367,7 +1378,7 @@ archetypes:
   core_entity:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 93
+      master_data: 90
     objects:
     - address
     - attribute_definition
@@ -1421,11 +1432,8 @@ archetypes:
     - product
     - production_version
     - reason_code
-    - rebate_accrual_calendar
     - rebate_condition
-    - rebate_contract
     - rebate_eligibility
-    - rebate_settlement_calendar
     - region
     - resource
     - resource_capability
@@ -1464,35 +1472,35 @@ archetypes:
     - work_plan
     capabilities:
       audit:
-        enabled: 93
-        declared: 90
-        total: 93
-        coverage: 93/93
+        enabled: 90
+        declared: 87
+        total: 90
+        coverage: 90/90
       numbering:
+        enabled: 0
+        declared: 0
+        total: 90
+        coverage: 0/90
+      state_machine:
         enabled: 1
         declared: 1
-        total: 93
-        coverage: 1/93
-      state_machine:
-        enabled: 4
-        declared: 4
-        total: 93
-        coverage: 4/93
+        total: 90
+        coverage: 1/90
       posting:
         enabled: 0
         declared: 0
-        total: 93
-        coverage: 0/93
+        total: 90
+        coverage: 0/90
       soft_delete:
         enabled: 0
-        declared: 81
-        total: 93
-        coverage: 0/93
+        declared: 78
+        total: 90
+        coverage: 0/90
       revision:
         enabled: 1
         declared: 1
-        total: 93
-        coverage: 1/93
+        total: 90
+        coverage: 1/90
     gaps:
       numbering:
       - address
@@ -1547,10 +1555,8 @@ archetypes:
       - product
       - production_version
       - reason_code
-      - rebate_accrual_calendar
       - rebate_condition
       - rebate_eligibility
-      - rebate_settlement_calendar
       - region
       - resource
       - resource_capability
@@ -1730,11 +1736,8 @@ archetypes:
       - product
       - production_version
       - reason_code
-      - rebate_accrual_calendar
       - rebate_condition
-      - rebate_contract
       - rebate_eligibility
-      - rebate_settlement_calendar
       - region
       - resource
       - resource_capability
@@ -1824,11 +1827,8 @@ archetypes:
       - product
       - production_version
       - reason_code
-      - rebate_accrual_calendar
       - rebate_condition
-      - rebate_contract
       - rebate_eligibility
-      - rebate_settlement_calendar
       - region
       - resource
       - resource_capability
@@ -1917,11 +1917,8 @@ archetypes:
       - product
       - production_version
       - reason_code
-      - rebate_accrual_calendar
       - rebate_condition
-      - rebate_contract
       - rebate_eligibility
-      - rebate_settlement_calendar
       - region
       - resource
       - resource_capability
@@ -2018,55 +2015,61 @@ archetypes:
     bo_category: master_data
     bo_category_breakdown:
       master_data: 2
+      configuration: 1
     objects:
     - asset_financial_link
+    - contract_type
     - inventory_balance
     capabilities:
       audit:
-        enabled: 2
-        declared: 2
-        total: 2
-        coverage: 2/2
+        enabled: 3
+        declared: 3
+        total: 3
+        coverage: 3/3
       numbering:
         enabled: 0
         declared: 0
-        total: 2
-        coverage: 0/2
+        total: 3
+        coverage: 0/3
       state_machine:
-        enabled: 0
-        declared: 0
-        total: 2
-        coverage: 0/2
+        enabled: 1
+        declared: 1
+        total: 3
+        coverage: 1/3
       posting:
         enabled: 0
         declared: 0
-        total: 2
-        coverage: 0/2
+        total: 3
+        coverage: 0/3
       soft_delete:
         enabled: 0
-        declared: 1
-        total: 2
-        coverage: 0/2
+        declared: 2
+        total: 3
+        coverage: 0/3
       revision:
         enabled: 0
         declared: 0
-        total: 2
-        coverage: 0/2
+        total: 3
+        coverage: 0/3
     gaps:
       numbering:
       - asset_financial_link
+      - contract_type
       - inventory_balance
       state_machine:
       - asset_financial_link
       - inventory_balance
       posting:
       - asset_financial_link
+      - contract_type
       - inventory_balance
       soft_delete:
       - asset_financial_link
+      - contract_type
       - inventory_balance
       revision:
       - asset_financial_link
+      - contract_type
       - inventory_balance
     not_applicable: {}
   meta_object:

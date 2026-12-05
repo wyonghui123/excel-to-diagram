@@ -1,11 +1,11 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: 46f326e4bf23
+version: '876031520000'
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
-  total: 31
+  total: 36
   covered: 6
   uncovered:
   - case
@@ -22,7 +22,12 @@ coverage:
   - inventory_adjustment
   - inventory_count
   - inventory_issue
+  - inventory_lock
   - purchase_contract
+  - rebate_accrual
+  - rebate_accrual_calendar
+  - rebate_settlement_calendar
+  - rebate_settlement_run
   - receipt
   - requisition
   - sales_contract
@@ -274,6 +279,12 @@ objects:
     posting_state: ''
     source: none
     states: {}
+  inventory_lock:
+    schema: inventory_lock.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
   purchase_contract:
     schema: purchase_contract.yaml
     state_field: status
@@ -331,9 +342,21 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  rebate_accrual:
+    schema: rebate_accrual.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  rebate_accrual_calendar:
+    schema: rebate_accrual_calendar.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
   rebate_contract:
     schema: rebate_contract.yaml
-    state_field: ''
+    state_field: status
     posting_state: ''
     source: declared
     states:
@@ -455,7 +478,7 @@ objects:
         writable_fields: []
   rebate_settlement:
     schema: rebate_settlement.yaml
-    state_field: ''
+    state_field: status
     posting_state: ''
     source: declared
     states:
@@ -585,6 +608,18 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  rebate_settlement_calendar:
+    schema: rebate_settlement_calendar.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
+  rebate_settlement_run:
+    schema: rebate_settlement_run.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
   receipt:
     schema: receipt.yaml
     state_field: status

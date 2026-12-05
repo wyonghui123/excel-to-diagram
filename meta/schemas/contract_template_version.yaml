@@ -15,7 +15,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 合同模板版本
-  category: business_config
+  category: business_object
   business_key: [template_id, version_no]
 
 deletion_policy:

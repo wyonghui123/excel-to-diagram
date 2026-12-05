@@ -12,6 +12,10 @@ semantics:
   sub_category: fact_table
   meaning: 返利应计台账
 
+document:
+  # 状态迁移的唯一真源是顶层 transitions；此处登记状态字段供平台校验
+  state_field: status
+
 deletion_policy:
   mode: restrict
   cascade_delete: []
@@ -456,18 +460,21 @@ relations:
 
 action_runtime:
   - action_ref: rebate_accrual.post
+    reason: "过账需写返利余额台账并联动合同已结算额度，无法由通用状态推进完成"
     handler: meta.services.rebate_actions:accrual_post_handler
     description: "应计计入余额台账（pending → posted）"
     permission: rebate_accrual:post
     governance: audit
     idempotent: true
   - action_ref: rebate_accrual.reverse
+    reason: "冲回需反向写余额台账并回滚已结算额度，无法由通用状态推进完成"
     handler: meta.services.rebate_actions:accrual_reverse_handler
     description: "冲回应计（posted → reversed）"
     permission: rebate_accrual:reverse
     governance: audit
     idempotent: true
   - action_ref: rebate_accrual.cancel
+    reason: "取消需校验无已过账分录并写审计轨迹，无法由通用状态推进完成"
     handler: meta.services.rebate_actions:accrual_cancel_handler
     description: "取消待过账应计（pending → cancelled）"
     permission: rebate_accrual:cancel

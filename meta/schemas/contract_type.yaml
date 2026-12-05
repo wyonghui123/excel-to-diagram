@@ -22,7 +22,7 @@ tenancy: tenant
 aspects: [audit_aspect]
 
 semantics:
-  category: business_config
+  category: master_data
   sub_category: customizing
   meaning: 战略合同类型配置
   business_key: [code]

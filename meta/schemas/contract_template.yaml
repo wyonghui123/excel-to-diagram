@@ -16,7 +16,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 战略合同模板
-  category: business_config
+  category: business_object
   business_key: [code]
   aliases:
     - 合同模板

@@ -472,6 +472,7 @@ seeds:
 
 action_runtime:
   - action_ref: automation_task.dispatch
+    reason: "下发需写 attempt_count、创建运行记录并投递执行消息，无法由通用状态推进完成"
     handler: meta.services.automation_task_actions:dispatch_handler
     description: "下发任务（CREATED→DISPATCHED，attempt_count+1）"
     permission: automation_task:dispatch
@@ -484,6 +485,7 @@ action_runtime:
         actor: {type: string}
 
   - action_ref: automation_task.cancel
+    reason: "取消需校验终态并记录取消原因与审计轨迹，无法由通用状态推进完成"
     handler: meta.services.automation_task_actions:cancel_handler
     description: "取消任务（非终态→CANCELLED）"
     permission: automation_task:cancel
@@ -497,6 +499,7 @@ action_runtime:
         actor: {type: string}
 
   - action_ref: automation_task.retry
+    reason: "重试需校验 is_retryable 与次数上限并重建运行记录，无法由通用状态推进完成"
     handler: meta.services.automation_task_actions:retry_handler
     description: "重试失败任务（FAILED→DISPATCHED，is_retryable 且未超上限）"
     permission: automation_task:retry

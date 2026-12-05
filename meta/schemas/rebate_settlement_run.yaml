@@ -12,6 +12,10 @@ semantics:
   sub_category: process_instance
   meaning: 返利结算运行
 
+document:
+  # 状态迁移的唯一真源是顶层 transitions；此处登记状态字段供平台校验
+  state_field: status
+
 deletion_policy:
   mode: restrict
   cascade_delete: []
@@ -393,13 +397,15 @@ relations:
 
 action_runtime:
   - action_ref: rebate_settlement_run.check
+    reason: "检查需只读挑单与试算并汇总检查结果，无法由通用状态推进完成"
     handler: meta.services.rebate_settlement_run_service:check_handler
     description: "检查运行：只读挑单与试算，不写业务表"
     permission: rebate_settlement_run:check
-    governance: audit_scope
+    governance: audit
     idempotent: true
     async_supported: true
   - action_ref: rebate_settlement_run.post
+    reason: "正式运行需挑单、加锁并批量生成结算单，无法由通用状态推进完成"
     handler: meta.services.rebate_settlement_run_service:post_handler
     description: "正式运行：挑单、加锁、生成结算单（created → posted）"
     permission: rebate_settlement_run:post
@@ -407,6 +413,7 @@ action_runtime:
     idempotent: true
     async_supported: true
   - action_ref: rebate_settlement_run.retry
+    reason: "重试需复用失败运行的参数并重建运行记录，无法由通用状态推进完成"
     handler: meta.services.rebate_settlement_run_service:retry_handler
     description: "重试失败运行（failed → created）"
     permission: rebate_settlement_run:retry

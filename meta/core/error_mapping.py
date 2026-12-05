@@ -71,6 +71,14 @@ BO_HTTP_STATUS: Dict[str, int] = {
     'TRS_CANCEL_FAILED': 500,
     'VI_ACTION_FAILED': 500,
     'VI_NOT_FOUND': 404,
+    'VI_RED_QTY_EXCEEDED': 409,
+    'VI_ADJUSTMENT_EXCEEDED': 409,
+    # 组织范围（PermissionDenied 子类）
+    'ORG_SCOPE_DENIED': 403,
+    'ORG_FUNCTION_MISSING': 403,
+    # 批次 / 容器
+    'BATCH_MRSL_SHORT': 409,
+    'HU_REVERSE_FAILED': 500,
 }
 
 _CONFLICTS = {

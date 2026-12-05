@@ -7,8 +7,12 @@ object_type: entity
 
 bo_category: master_data
 semantics:
-  category: core_entity
+  category: business_object
   meaning: 返利结算日历行
+
+document:
+  # 状态迁移的唯一真源是顶层 transitions；此处登记状态字段供平台校验
+  state_field: status
 
 deletion_policy:
   mode: restrict

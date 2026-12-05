@@ -9,7 +9,7 @@ object_type: entity
 bo_category: configuration
 bo_sub_category: customizing
 semantics:
-  category: business_config
+  category: business_object
   sub_category: customizing
   meaning: 返利合同类型配置
 

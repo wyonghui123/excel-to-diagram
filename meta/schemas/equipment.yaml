@@ -1437,6 +1437,7 @@ action_runtime:
 
   # 设备运行时动作（P1）：停机事件唯一写入方 = EquipmentDowntimeService。
   - action_ref: equipment.open_downtime
+    reason: "开停机需校验同设备唯一与区间不重叠并写停机记录，无法由通用状态推进完成"
     handler: meta.services.equipment_downtime_actions:open_downtime_handler
     description: "开停机（进行中；同设备仅 1 条，区间不重叠，退役设备拒绝）"
     permission: equipment:update
@@ -1458,6 +1459,7 @@ action_runtime:
         comment: {type: string}
 
   - action_ref: equipment.close_downtime
+    reason: "关停机需校验结束时间与原因码并回写停机记录，无法由通用状态推进完成"
     handler: meta.services.equipment_downtime_actions:close_downtime_handler
     description: "关停机（结束时间不早于开始；unplanned/planned 需原因码）"
     permission: equipment:update

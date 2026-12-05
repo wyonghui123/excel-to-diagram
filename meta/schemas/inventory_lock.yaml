@@ -15,12 +15,16 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 库存锁定记录
-  category: transactional
+  category: business_object
   business_key: []
   aliases:
     - 库存锁定
     - 冻结记录
     - Inventory Lock
+
+document:
+  # 状态迁移的唯一真源是顶层 transitions；此处登记状态字段供平台校验
+  state_field: status
 
 deletion_policy:
   mode: restrict

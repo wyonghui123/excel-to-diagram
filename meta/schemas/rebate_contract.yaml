@@ -7,8 +7,12 @@ object_type: entity
 
 bo_category: master_data
 semantics:
-  category: core_entity
+  category: business_document
   meaning: 返利合同（协议）
+
+document:
+  # 状态迁移的唯一真源是顶层 transitions；此处登记状态字段供平台校验
+  state_field: status
 
 deletion_policy:
   mode: restrict
@@ -789,42 +793,49 @@ relations:
 
 action_runtime:
   - action_ref: rebate_contract.approve
+    reason: "统一走 RebateContractService.transition 以复用领域校验与事件投递，避免绕过服务层"
     handler: meta.services.rebate_actions:contract_approve_handler
     description: "审批合同（draft → approved）"
     permission: rebate_contract:approve
     governance: audit
     idempotent: true
   - action_ref: rebate_contract.release
+    reason: "统一走 RebateContractService.transition 以复用发布校验与事件投递，避免绕过服务层"
     handler: meta.services.rebate_actions:contract_release_handler
     description: "发布合同（approved → released；发布后才可聚合）"
     permission: rebate_contract:release
     governance: audit
     idempotent: true
   - action_ref: rebate_contract.lock
+    reason: "统一走 RebateContractService.transition 以复用锁定校验与事件投递，避免绕过服务层"
     handler: meta.services.rebate_actions:contract_lock_handler
     description: "锁定合同（released → locked）"
     permission: rebate_contract:lock
     governance: audit
     idempotent: true
   - action_ref: rebate_contract.unlock
+    reason: "统一走 RebateContractService.transition 以复用解锁校验与事件投递，避免绕过服务层"
     handler: meta.services.rebate_actions:contract_unlock_handler
     description: "解锁合同（locked → released）"
     permission: rebate_contract:unlock
     governance: audit
     idempotent: true
   - action_ref: rebate_contract.close
+    reason: "统一走 RebateContractService.transition 以复用关闭校验与事件投递，避免绕过服务层"
     handler: meta.services.rebate_actions:contract_close_handler
     description: "关闭合同（released/locked → closed）"
     permission: rebate_contract:close
     governance: audit
     idempotent: true
   - action_ref: rebate_contract.cancel
+    reason: "统一走 RebateContractService.transition 以复用取消校验与事件投递，避免绕过服务层"
     handler: meta.services.rebate_actions:contract_cancel_handler
     description: "取消合同（draft/approved → cancelled）"
     permission: rebate_contract:cancel
     governance: audit
     idempotent: true
   - action_ref: rebate_contract.backdate
+    reason: "追溯需重算未结算期间并写追溯记录，无法由通用状态推进完成"
     handler: meta.services.rebate_actions:contract_backdate_handler
     description: "受控追溯：仅未结算期间可重算（TBD-4）"
     permission: rebate_contract:backdate

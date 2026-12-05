@@ -22,7 +22,7 @@ hierarchy:
 
 semantics:
   meaning: 供应商表单模板版本
-  category: business_config
+  category: business_object
   business_key: [template_id, version_no]
 
 deletion_policy:
