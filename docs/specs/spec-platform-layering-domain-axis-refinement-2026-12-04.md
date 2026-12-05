@@ -1,7 +1,7 @@
 # 平台分层与业务域轴细化 Spec（域清单补全 + 前端分层）
 
 > 状态：**P1 已落地**（域轴注册表 + 守卫测试已实施；P1.0–P1.3 已完成；§11 SSOT 任务 T0/T9–T16 全部落地，`test_layering_contract.py` 33 passed；535 个服务模块层/域命中率 100%；三轴重排未实施，仍待评审）
-> 状态更新：2026-12-05（P1.2 已提交 `d66c2770`；T13–T16 已合并 `a89689f9`；新增 §9 新对象自动归属与守卫、§10 头部产品对标与补充项、§11 单一事实（SSOT）审视与实现任务）
+> 状态更新：2026-12-05（P1.2 已提交 `d66c2770`；T13–T16 已合并 `a89689f9`；新增 §9 新对象自动归属与守卫、§10 头部产品对标与补充项、§11 单一事实（SSOT）审视与实现任务、§12 元数据模型驱动下的 SSOT 实现细化）
 > 日期：2026-12-04
 > 性质：架构口径细化，不新增业务功能、不搬目录、不改表结构
 >
@@ -466,6 +466,91 @@
 8. `python d:\filework\test.py --file meta/tests/test_layering_contract.py` 全绿，断言数 ≥ 23 + T9–T15 新增项。
 9. 三类负向必须判红：未登记前缀、未登记 schema、registry 与实算冲突。
 10. `grep "未命中不参与"` 在 `AGENTS.md` 中为空。
+
+---
+
+## 12. 元数据模型驱动下的 SSOT 实现细化（2026-12-05）
+
+> §11 只回答「代码归属」一条事实。本节把同一方法推广到元数据驱动链路，回答四个问题：每条事实的**可写源**是哪个文件、谁是**派生视图**、由哪条**命令重生**、由哪条**守卫拦截**。
+>
+> 三条总原则：
+> 1. **一条事实只有一个可写源**，其余都是派生视图；
+> 2. **派生视图只允许命令重生**，不得手改（文件头标注 + 守卫）；
+> 3. **静态守卫不读 DB**，运行时建模实例不反向进入代码归属。
+
+### 12.1 事实域清单（F1–F10）
+
+| # | 事实 | 唯一可写源 | 派生 / 运行态 | 现有守卫或重生命令 | 状态 |
+|---|---|---|---|---|---|
+| F1 | 对象形态（字段/类型/关系/索引） | `meta/schemas/*.yaml`（373 个） | `meta/schemas/generated_schema.sql`（提交物）+ 运行库 DDL | `python -m meta.tools.sync_schema --check --against snapshot --tracked-only`（pre-commit Schema drift） | 已守住 |
+| F2 | 租户范围 | F1 同一 YAML 的 `tenant` 声明 | `meta/core/tenant_tables_generated.py` | `python tools/gen_tenant_tables.py --check --tracked-only`（pre-commit） | 已守住 |
+| F3 | 声明键（defaults / validations / guards / doc_flow / ui_view_config） | F1 同一 YAML 的声明块 | `declaration_schema.KNOWN_KEYS` + 各消费端 | `python -m meta.tools.declaration_gate`（pre-commit） | 已守住 |
+| F3b | 能力 / 效果 / 种子声明 | `meta/config/bo_capabilities.yaml`、`effects.yaml`、`bo_seed_requirements.yaml` | `meta/core/bo_capabilities.py`、`effects_loader.py`、`bo_completeness.py` | `meta/tests/service/test_bo_capabilities.py`、`test_effects_loader.py`、`test_bo_completeness.py` | 已守住 |
+| F4 | UI 视图 | F1 同一 YAML 的 `ui_view_config` / `ui_view_configs` | 运行时 `get_ui_config` 返回体 | `python -m meta.tools.validate_ui_view_config`（已存在，**未进 pre-commit**） | **缺口** |
+| F5 | 页面类型 | `meta/schemas/menu.yaml::page_type.enum_values` | `src/router/pageRegistry.js`（PAGE_TYPE / 渲染器 / 路由模板） | 无跨端契约测试 | **缺口** |
+| F6 | 消息与错误码 | `meta/messages/message_catalog.yaml` | `meta/core/error_codes.py` + 前端提示 | `python -m meta.core.message_catalog --check`（pre-commit） | 已守住 |
+| F7 | 代码归属（层 / 域） | `meta/tests/layering_baseline.json` | `prefix_registry`（派生冻结）、矩阵工具、INDEX | `test_layering_contract.py`（33 passed） | 已守住 |
+| F8 | 运行时建模元数据 | 六张 P01–P06 元模型**实例**：`domain` / `sub_domain` / `business_object` / `service_module` / `version` / `product`（DB 行） | 建模工作区页面 | 刻意无守卫；**不得参与 F7** | 需术语隔离 |
+| F9 | 平台完备性 | `meta/config/platform_baseline.json` | `platform_check --all` 报告 | `python -m meta.tools.platform_check --all` | 已存在，豁免格式待统一 |
+| F10 | 文档索引 | `docs/specs/*.md` | `docs/specs/INDEX.md` | `python scripts/gen_specs_index.py`（pre-commit） | 已守住 |
+
+**F8 关键澄清**：
+
+- `domain` / `sub_domain` / `business_object` 等表不是「代码域轴」的第二份定义，而是元模型 YAML 的**实例数据**；它们在代码侧的归属是 `P01–P06`。
+- F7 的 `D01–D10` 是**代码归属码**，与运行时 `domain.code` 不是同一概念；二者只在 `layering_baseline.json::domains.runtime_mapping` 做一对一映射（可选填写，仅静态校验）。
+
+### 12.2 四条不变量
+
+| # | 不变量 | 判定方式 |
+|---|---|---|
+| I1 | YAML 是形态唯一可写源；`generated_schema.sql`、`tenant_tables_generated.py`、`INDEX.md` 只允许命令重生 | 派生文件头 `AUTO-GENERATED` + 守卫；手改即红 |
+| I2 | 新增 BO 必须一次满足**六件套**：schema 域命中、层命中、`ui_view_config` 三态、migration、声明键合法、租户注册 | 由 `meta/tools/new_bo.py` 脚手架一次产出，六条守卫各拦一类 |
+| I3 | 静态守卫不读 DB | 守卫只读仓库文件；F8 不进 G1 / G3 |
+| I4 | 同一事实不得有两份可写清单 | 跨语言用契约测试锁一致性（如 F5），不复制枚举 |
+
+### 12.3 任务分解
+
+| # | 优先级 | 任务 | 改动 | 验收（含负向） |
+|---|---|---|---|---|
+| M1 | P0 | 派生文件只读化 | `sync_schema.py` 写 F1 时注入 `-- AUTO-GENERATED ...` 头；`gen_tenant_tables.py` 注入 `# AUTO-GENERATED`；新增 `test_generated_artifacts_are_readonly` | 手改任一派生文件 → 红；重生命令后无 diff；先确认无消费方按首行解析 |
+| M2 | P0 | F4 纳入提交门槛 | pre-commit 增加 `ui-view-config` 钩子（files: `^meta/schemas/.*\.ya?ml$`），入口 `python -m meta.tools.validate_ui_view_config` | 现网全绿；负向：删除 list / form / detail 任一态、引用不存在字段 → 红 |
+| M3 | P1 | F5 跨端契约 | 新增 `meta/tests/test_page_type_contract.py`：解析 `menu.yaml` 的 `page_type.enum_values` 与 `pageRegistry.js` 的 `PAGE_TYPE` 键集，要求「每个枚举值有渲染器」，反向白名单仅限内部页 | 负向：菜单新增未实现类型 → 红；不引入代码生成 |
+| M4 | P1 | 豁免体系统一 | `drift_allowlist.json` / `layer_exceptions` / `schema_domain_exceptions` / `platform_baseline` 统一字段 `{key, owner, expires_at, reason, issue}`，复用 `meta/tests/shared/baseline_meta.py` | 缺 owner / 过期 → 元测试红；分两次提交：先加校验、后补字段 |
+| M5 | P1 | 脚手架补六件套 | `meta/tools/new_bo.py` 增 `--domain`，生成 `ui_view_config` 三态骨架、migration、测试、DoD 六行清单 | 用 `zz_demo` 建 → 删，G1 / G3 / declaration / ui-view 全绿且无残留 |
+| M6 | P2 | F8 术语隔离与映射 | baseline 增 `domains.runtime_mapping`（可选、只读）；文档标注「代码域轴 ≠ 建模域」 | 填写则键集必须 ⊆ `domains.definitions`；不填不红 |
+| M7 | P2 | 体检入口收敛 | 不新增脚本；本 spec 固定元数据体检命令，供 CI 快车道引用 | 命令本地全绿；CI 串同一清单 |
+
+M7 命令清单：
+
+```powershell
+python -m meta.tools.sync_schema --check --against snapshot --tracked-only
+python tools/gen_tenant_tables.py --check --tracked-only
+python -m meta.tools.validate_ui_view_config
+python -m meta.tools.platform_check --all
+python d:\filework\test.py --file meta/tests/test_layering_contract.py
+```
+
+### 12.4 执行顺序
+
+| 阶段 | 任务 | 合并方式 |
+|---|---|---|
+| Phase A（P0） | M1 → M2 | 先合；完成前不动 `layering_baseline.json` 结构，避免与 §9 / §11 并发 |
+| Phase B（P1） | M3 → M4 → M5 | 每个任务独立提交 |
+| Phase C（P2） | M6 → M7 | 收尾提交 |
+
+### 12.5 明确不做
+
+- 不做 YAML ↔ DB 双向同步；
+- 不把运行时建模实例（F8）当代码归属；
+- 不为 UI 视图新建独立 YAML 目录（继续内嵌 schema）；
+- 不把前端构建链引入代码生成（M3 用契约测试）；
+- 不合并 `layering_baseline.json` 与 `platform_baseline.json`（职责不同，只统一豁免字段）。
+
+### 12.6 验收补充（并入 §7）
+
+11. M1 / M2 的三条负向必须判红：手改派生文件、UI 视图缺态、菜单枚举无渲染器。
+12. `python -m meta.tools.platform_check --all` 与 §12.3 五条命令在本机全绿。
+13. 新增对象六件套由 `new_bo.py` 一次产出，不再依赖人工补漏。
 
 ---
 
