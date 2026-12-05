@@ -88,6 +88,21 @@ def test_stage_regress_with_permission_and_reason(env):
                           close_reason='客户预算推迟')
 
 
+def test_stage_order_comes_from_enum_metadata(env):
+    """阶段顺序读 enum_values.sort_order，而不是代码常量。"""
+    conn, ds = env
+    opp_id = insert_opportunity(conn, stage='negotiate')
+    with pytest.raises(CrmOpportunityError) as exc:
+        validate_stage_change(ds, opp_id, 'qualify')
+    assert exc.value.code == CODE_STAGE_SKIP
+
+    # 把 negotiate 调到字典首位后，negotiate → qualify 变成前进一格
+    conn.execute(
+        "UPDATE enum_values SET sort_order = 0 "
+        "WHERE enum_type_id = 'crm_opportunity_stage' AND code = 'negotiate'")
+    validate_stage_change(ds, opp_id, 'qualify')
+
+
 def test_terminal_opportunity_is_locked(env):
     conn, ds = env
     opp_id = insert_opportunity(conn)

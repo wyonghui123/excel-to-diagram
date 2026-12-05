@@ -21,6 +21,17 @@ TABLES = (
     'crm_opportunity_lines',
     'activities',
     'number_sequences',
+    'enum_types',
+    'enum_values',
+)
+
+#: 商机阶段种子：顺序即 enum_values.sort_order（服务层唯一真源）。
+STAGE_VALUES = (
+    ('qualify', '资格确认'),
+    ('develop', '需求发展'),
+    ('propose', '方案报价'),
+    ('negotiate', '商务谈判'),
+    ('close', '成交'),
 )
 
 SEQUENCES = (
@@ -92,7 +103,21 @@ def new_connection():
     conn.execute(
         "INSERT INTO parties (code, name, party_type, status, source) "
         "VALUES ('ORG-SELF', '我方主体', 'organization', 'active', 'org')")
+    _seed_stage_enum(conn)
     return conn
+
+
+def _seed_stage_enum(conn):
+    """种入商机阶段枚举（与 v459 迁移同口径，顺序写 sort_order）。"""
+    conn.execute(
+        "INSERT INTO enum_types (id, name, category, mutability) "
+        "VALUES ('crm_opportunity_stage', '商机阶段', 'business', 'extensible')")
+    for sort_order, (code, name) in enumerate(STAGE_VALUES, start=1):
+        conn.execute(
+            "INSERT INTO enum_values "
+            "(enum_type_id, code, name, sort_order, is_active, is_system) "
+            "VALUES ('crm_opportunity_stage', ?, ?, ?, 1, 0)",
+            (code, name, sort_order))
 
 
 def seed_customer(conn, name='测试客户', counterparty=True):

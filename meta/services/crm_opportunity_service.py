@@ -2,8 +2,10 @@
 """[2026-12-04] CRM 商机服务（spec-crm-platform §5.3 / §14.3 P0-06 / P0-10）。
 
 职责:
-  1. 阶段（stage）守卫：只允许单步前进（qualify→develop→propose→negotiate→close），
-     won / lost 为终态，只能由 win / lose 动作进入，不允许直接改 stage。
+  1. 阶段（stage）守卫：只允许单步前进，won / lost 为终态，
+     只能由 win / lose 动作进入，不允许直接改 stage。
+     阶段顺序的唯一真源是枚举字典 `enum_values.sort_order`
+     （enum_type_id = crm_opportunity_stage），本模块不再硬编码。
   2. 终态只读：status ∈ (won, lost) 时拒绝普通更新。
   3. 金额一致性：有行时 amount = Σ line.amount（CRM_AMOUNT_MISMATCH）。
   4. 状态动作：suspend / resume / win / lose / reopen（带事务的领域副作用）。
@@ -26,7 +28,7 @@ TABLE = 'crm_opportunities'
 OBJECT_TYPE = 'crm_opportunity'
 LINE_TABLE = 'crm_opportunity_lines'
 
-STAGE_ORDER = ('qualify', 'develop', 'propose', 'negotiate', 'close')
+STAGE_ENUM_TYPE = 'crm_opportunity_stage'
 TERMINAL_STATUS = ('won', 'lost')
 AMOUNT_EPSILON = 0.005
 
@@ -77,12 +79,27 @@ def ensure_editable(ds, opportunity_id: Any) -> Dict[str, Any]:
     return row
 
 
+def stage_order(ds) -> tuple:
+    """阶段顺序：唯一真源为枚举字典 ``enum_values.sort_order``。
+
+    CRM 商机阶段的取值与顺序均由元数据维护（v459 种子 / 后台枚举管理），
+    代码只按 sort_order 读取，避免与字典双源漂移。
+    """
+    rows = ds.query(
+        'SELECT code FROM enum_values '
+        'WHERE enum_type_id = ? AND is_active = 1 '
+        'ORDER BY sort_order ASC, id ASC',
+        [STAGE_ENUM_TYPE])
+    return tuple(str(row.get('code')) for row in rows)
+
+
 def validate_stage_change(ds, opportunity_id: Any, new_stage: Any,
                           old_stage: Any = None,
                           has_regress_permission: bool = False,
                           close_reason: Any = None) -> None:
     """阶段单步前进/受控回退守卫（spec §14.4 签名）。
 
+    - 阶段顺序来自枚举字典 ``enum_values.sort_order``（见 ``stage_order``）；
     - 终态 status 拒绝任何变更（含 stage）；
     - won / lost 不是 stage 取值，必须使用 win / lose 动作；
     - 前进只允许相邻 +1 步，跳级 → CRM_STAGE_SKIP；
@@ -101,11 +118,18 @@ def validate_stage_change(ds, opportunity_id: Any, new_stage: Any,
             CODE_TERMINAL_STAGE,
             'won / lost 必须通过赢单 / 输单动作进入，不能直接修改阶段',
             field_name='stage')
-    if current not in STAGE_ORDER or new_stage not in STAGE_ORDER:
+    order = stage_order(ds)
+    if not order:
         raise CrmOpportunityError(
             CODE_STAGE_UNKNOWN,
-            '未知阶段 {0!r}'.format(new_stage), field_name='stage')
-    delta = STAGE_ORDER.index(new_stage) - STAGE_ORDER.index(current)
+            '阶段字典 {0} 未配置或已全部停用'.format(STAGE_ENUM_TYPE),
+            field_name='stage')
+    if current not in order or new_stage not in order:
+        raise CrmOpportunityError(
+            CODE_STAGE_UNKNOWN,
+            '未知阶段 {0!r}（字典 {1}）'.format(new_stage, STAGE_ENUM_TYPE),
+            field_name='stage')
+    delta = order.index(new_stage) - order.index(current)
     if delta == 1:
         return
     if delta == -1:
