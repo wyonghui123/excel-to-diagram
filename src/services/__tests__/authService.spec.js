@@ -44,7 +44,7 @@ import {
   getCurrentUser,
   updateProfile,
   changePassword,
-} from '../authService.js'
+} from '@/services/domain/P02/authService.js'
 
 // 工具：构造 httpClient 标准响应
 function okResp(data) {

@@ -1,5 +1,5 @@
 import { ref, computed, watch } from 'vue'
-import boService from '@/services/boService'
+import boService from '@/services/meta/boService'
 
 export function useValueHelp(valueHelpConfig, options = {}) {
   const optionsList = ref([])

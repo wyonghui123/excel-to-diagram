@@ -262,7 +262,7 @@ import ImportDialog from '@/components/business/ImportDialog/ImportDialog.vue'
 import ExportDialog from '@/components/business/ExportDialog/ExportDialog.vue'
 import { useMultiObjectPage } from '@/composables/useMultiObjectPage'
 import { useRefreshCoordinator } from '@/composables/useRefreshCoordinator'
-import { setRefreshCoordinator } from '@/services/boService'
+import { setRefreshCoordinator } from '@/services/meta/boService'
 
 const props = defineProps({
   objectTypes: { type: Array, required: true },

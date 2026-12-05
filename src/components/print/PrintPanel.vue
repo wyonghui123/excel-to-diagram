@@ -39,7 +39,7 @@ import {
   renderPreview,
   runPrint,
   savePdfBlob
-} from '@/services/printService'
+} from '@/services/domain/P05/printService'
 import PrintRunsDrawer from './PrintRunsDrawer.vue'
 
 const props = defineProps({

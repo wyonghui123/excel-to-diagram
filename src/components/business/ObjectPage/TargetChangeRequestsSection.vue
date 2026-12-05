@@ -43,8 +43,8 @@
  */
 import { ref, computed, watch } from 'vue'
 import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
-import boService from '@/services/boService'
-import metaService from '@/services/metaService'
+import boService from '@/services/meta/boService'
+import metaService from '@/services/meta/metaService'
 import { normalizeQueryItems } from './associationHelpers'
 
 const props = defineProps({

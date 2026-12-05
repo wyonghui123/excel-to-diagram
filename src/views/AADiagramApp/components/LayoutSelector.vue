@@ -124,7 +124,7 @@
 <script>
 import LayoutControlPanel from '@/components/diagram/LayoutControlPanel.vue'
 import { AppIcon } from '@/components/ui/AppIcon'
-import { useDiagramConfigStore } from '@/stores/diagramConfigStore'
+import { useDiagramConfigStore } from '@/platform/diagram/diagramConfigStore'
 
 export default {
   name: 'LayoutSelector',

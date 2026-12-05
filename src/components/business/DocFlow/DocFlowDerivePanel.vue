@@ -36,7 +36,7 @@
 import { computed, ref, watch } from 'vue'
 import AppButton from '@/components/ui/AppButton/AppButton.vue'
 import AppModal from '@/components/ui/AppModal/AppModal.vue'
-import { deriveDocuments } from '@/services/docFlowService'
+import { deriveDocuments } from '@/services/domain/X1/docFlowService'
 import DocFlowSourcePicker from './DocFlowSourcePicker.vue'
 
 const props = defineProps({

@@ -27,7 +27,7 @@ vi.mock('@/composables/useMessage', () => ({
   useMessage: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }),
 }))
 
-vi.mock('@/services/permissionService', () => ({
+vi.mock('@/services/domain/P02/permissionService', () => ({
   deleteConditionRule: vi.fn().mockResolvedValue({ success: true }),
 }))
 

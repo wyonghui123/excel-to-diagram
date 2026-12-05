@@ -9,19 +9,19 @@ const mocks = vi.hoisted(() => ({
   queryStructures: vi.fn()
 }))
 
-vi.mock('@/services/engineeringChangeService', () => ({
+vi.mock('@/services/domain/D06/engineeringChangeService', () => ({
   diffStructures: mocks.diffStructures,
   createChange: mocks.createChange,
   default: { diffStructures: mocks.diffStructures, createChange: mocks.createChange }
 }))
 
-vi.mock('@/services/boService', () => ({
+vi.mock('@/services/meta/boService', () => ({
   default: { query: mocks.queryStructures },
   query: mocks.queryStructures
 }))
 
 // [2026-11-17 枚举下沉] 页面改为读后端枚举，单测禁止走真实网络。
-vi.mock('@/services/metaEnumService', () => ({
+vi.mock('@/services/meta/metaEnumService', () => ({
   getEnumBatch: vi.fn(async names => {
     const fixtures = {
       engineering_change_type: [

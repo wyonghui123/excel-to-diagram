@@ -1,5 +1,5 @@
 import { ref, computed } from 'vue'
-import { buildRelationScopeTree } from '@/services/relationClassifier'
+import { buildRelationScopeTree } from '@/services/meta/relationClassifier'
 
 export { buildRelationScopeTree }
 

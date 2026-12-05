@@ -1,4 +1,4 @@
-import { BaseService } from '@/services/baseService'
+import { BaseService } from '@/services/platform/baseService'
 
 export class BOBaseService extends BaseService {
   _normalizeParams(params) {

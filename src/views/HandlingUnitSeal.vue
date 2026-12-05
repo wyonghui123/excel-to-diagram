@@ -138,7 +138,7 @@ import {
   scanHandlingUnit,
   sealHandlingUnit,
   unsealHandlingUnit
-} from '@/services/handlingUnitService'
+} from '@/services/domain/D03/handlingUnitService'
 
 const scanInput = ref(null)
 const huNo = ref('')

@@ -1,6 +1,6 @@
 import { ref, type Ref } from 'vue'
-import * as permService from '@/services/permissionService'
-import { getPermissionMatrixSchema } from '@/services/metaEnumService'
+import * as permService from '@/services/domain/P02/permissionService'
+import { getPermissionMatrixSchema } from '@/services/meta/metaEnumService'
 import {
   type Menu,
   type PermissionSource,

@@ -117,8 +117,8 @@
 import { reactive, ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { PageShell, AppButton } from '@/components/common'
-import { listChanges } from '@/services/engineeringChangeService'
-import { getEnum } from '@/services/metaEnumService'
+import { listChanges } from '@/services/domain/D06/engineeringChangeService'
+import { getEnum } from '@/services/meta/metaEnumService'
 import EnumTag from '@/components/meta/EnumTag.vue'
 
 defineOptions({ name: 'EngineeringChangeListPage' })

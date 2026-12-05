@@ -10,7 +10,7 @@
  * types.getLevelIndex('sub_domain')  // 1
  */
 import { ref, computed, inject } from 'vue'
-import * as hierarchyService from '@/services/hierarchyService'
+import * as hierarchyService from '@/services/meta/hierarchyService'
 
 const NON_HIERARCHY_LABELS = {
   relationship: '关联关系'

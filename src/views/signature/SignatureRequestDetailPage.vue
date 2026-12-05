@@ -146,7 +146,7 @@ import {
   getSignatureRequest,
   listSignatureEvents,
   runSignatureAction
-} from '@/services/signatureService'
+} from '@/services/domain/D06/signatureService'
 import { useSignatureMeta } from '@/composables/useSignatureMeta'
 import { formatCell, optionBadgeType, optionLabel } from './columnUtils'
 import SignatureActionBar from './components/SignatureActionBar.vue'

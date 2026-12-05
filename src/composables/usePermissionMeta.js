@@ -2,8 +2,8 @@ import { ref, shallowRef, computed } from 'vue'
 import {
   loadPermissionMetaWithScope,
   ScopeCodeInvalidError,
-} from '@/services/permissionService'
-import { boService } from '@/services/boService'
+} from '@/services/domain/P02/permissionService'
+import { boService } from '@/services/meta/boService'
 
 /**
  * [P2-Matrix-02] 权限配置元数据加载（scopeCode 3 层保护 · BLOCKER）

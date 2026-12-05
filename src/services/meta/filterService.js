@@ -16,7 +16,7 @@ const _dbgTrace = (...args) => { const d = (typeof window !== 'undefined' && win
  *   - 后端 filter_service.py 的设计模式
  *
  * 使用方式：
- *   import { inferFilterType, addFilterParam, buildFilterQueryParams } from '@/services/filterService'
+ *   import { inferFilterType, addFilterParam, buildFilterQueryParams } from '@/services/meta/filterService'
  */
 
 // ======== 工具函数 ========

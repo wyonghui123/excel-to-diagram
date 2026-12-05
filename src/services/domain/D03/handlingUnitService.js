@@ -1,5 +1,5 @@
 import { apiV1 } from '@/utils/httpClient'
-import boService from '@/services/boService'
+import boService from '@/services/meta/boService'
 
 /**
  * 包装容器作业 API（v218）。

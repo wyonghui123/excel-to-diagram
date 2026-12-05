@@ -3,7 +3,7 @@
  * 使用智谱AI API对关系说明进行可读性检查
  */
 
-import { ValidationLevel, ValidationType } from './dataValidator.js';
+import { ValidationLevel, ValidationType } from '@/services/domain/P05/dataValidator.js';
 import { apiV2 } from '@/utils/httpClient';
 
 // [P0-1] 密钥与 JWT 签名全部下沉后端，前端产物中不再出现智谱 key / Bearer

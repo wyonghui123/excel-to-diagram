@@ -100,7 +100,7 @@
  */
 
 import { computed, onMounted, ref, watch } from 'vue'
-import { diffStructures } from '@/services/engineeringChangeService'
+import { diffStructures } from '@/services/domain/D06/engineeringChangeService'
 import { logger } from '@/utils/logger'
 import { useEnumOptions } from '@/composables/useEnumOptions'
 

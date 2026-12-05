@@ -13,7 +13,7 @@
  * hierarchy.reset()
  */
 import { ref, computed, watch, inject } from 'vue'
-import { boService } from '@/services/boService'
+import { boService } from '@/services/meta/boService'
 
 export function useHierarchyList(options = {}) {
   const {

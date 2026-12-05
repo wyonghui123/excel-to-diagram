@@ -10,7 +10,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 
-vi.mock('@/services/boService', () => {
+vi.mock('@/services/meta/boService', () => {
   const boService = {
     query: vi.fn(),
     evaluateActions: vi.fn(),
@@ -20,7 +20,7 @@ vi.mock('@/services/boService', () => {
   return { boService, default: boService }
 })
 
-vi.mock('@/services/metaService', () => {
+vi.mock('@/services/meta/metaService', () => {
   const metaService = {
     getViewConfig: vi.fn(),
     getUiMeta: vi.fn(),
@@ -30,14 +30,14 @@ vi.mock('@/services/metaService', () => {
 })
 
 // 本地兜底可用（证明「无 verdict」时走的是本地规则而不是一律拒绝）
-vi.mock('@/services/permissionService', () => ({ can: vi.fn(() => true) }))
+vi.mock('@/services/domain/P02/permissionService', () => ({ can: vi.fn(() => true) }))
 vi.mock('@/stores/authStore', () => ({
   useAuthStore: () => ({ hasPermission: () => true })
 }))
 
 import { useMetaList } from '@/composables/useMetaList'
-import { boService } from '@/services/boService'
-import { metaService } from '@/services/metaService'
+import { boService } from '@/services/meta/boService'
+import { metaService } from '@/services/meta/metaService'
 
 function uiMeta() {
   return {

@@ -157,9 +157,9 @@ import StateTransitionButtons from '@/components/bo/StateTransitionButtons.vue'
 import MilestoneTimeline from '@/components/bo/MilestoneTimeline.vue'
 import PrintPanel from '@/components/print/PrintPanel.vue'
 import SignatureRequestPanel from '@/views/signature/components/SignatureRequestPanel.vue'
-import metaService from '@/services/metaService'
+import metaService from '@/services/meta/metaService'
 import { resolveDetailPath } from '@/router/detailPathResolver'
-import { objectTypeService } from '@/services/objectTypeService'
+import { objectTypeService } from '@/services/meta/objectTypeService'
 
 defineOptions({ name: 'ObjectDetail' })
 import { useFieldPolicy } from '@/composables/useFieldPolicy'  // [DECORATIVE] [NEW] v1.3 / FR-6.1

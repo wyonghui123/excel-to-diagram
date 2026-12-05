@@ -8,7 +8,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-vi.mock('@/services/boService', () => {
+vi.mock('@/services/meta/boService', () => {
   const boService = { evaluateActions: vi.fn() }
   return { boService, default: boService }
 })
@@ -18,7 +18,7 @@ vi.mock('@/utils/logger', () => ({
 }))
 
 import { useBatchActions } from '@/composables/useBatchActions'
-import { boService } from '@/services/boService'
+import { boService } from '@/services/meta/boService'
 import { logger } from '@/utils/logger'
 
 const PENDING = { enabled: false, reason: 'pending', required_permission: '' }

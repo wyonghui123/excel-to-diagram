@@ -15,7 +15,7 @@ import {
   applyOrderingBridge,
   buildFetcher,
   resolveRequest,
-} from '@/services/metaResourceService'
+} from '@/services/meta/metaResourceService'
 
 beforeEach(() => {
   vi.clearAllMocks()

@@ -19,7 +19,7 @@ import {
   sortApprovalFirst, summarizeBatchResults,
   runWithConcurrency, BATCH_CONCURRENCY, actionAllowedFromPayload,
   BUCKET_ORDER, BUCKET_LABELS
-} from '@/services/taskService'
+} from '@/services/domain/X1/taskService'
 
 export function useTaskInbox({ appId = null, limit = 50 } = {}) {
   const rows = ref([])

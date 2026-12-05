@@ -125,7 +125,7 @@
 import { ref, computed, nextTick, watch } from 'vue'
 import { AppIcon } from '@/components/ui/AppIcon'
 import { useGroupDisplay } from '@/composables/useGroupDisplay'
-import { useDiagramConfigStore } from '@/stores/diagramConfigStore'
+import { useDiagramConfigStore } from '@/platform/diagram/diagramConfigStore'
 
 // [COLOR 2026-08-05] 分组级调色板预设色（与 COLOR_SCHEMES.default 前段一致，作为快速取色）
 const PALETTE = ['#1890FF', '#52C41A', '#FAAD14', '#722ED1', '#13C2C2', '#EB2F96', '#F5222D', '#FA541C', '#FA8C16', '#A0D911', '#2F54EB', '#531DAB', '#FF6B6B', '#4ECDC4']

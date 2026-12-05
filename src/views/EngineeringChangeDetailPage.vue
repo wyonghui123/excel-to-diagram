@@ -251,8 +251,8 @@ import { useRoute } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { PageShell, AppCard, AppButton } from '@/components/common'
 import { useAuthStore } from '@/stores/authStore'
-import { can } from '@/services/permissionService'
-import { getEnum } from '@/services/metaEnumService'
+import { can } from '@/services/domain/P02/permissionService'
+import { getEnum } from '@/services/meta/metaEnumService'
 import { useEnumOptions } from '@/composables/useEnumOptions'
 import {
   getChange,
@@ -262,7 +262,7 @@ import {
   rejectChange,
   cancelChange,
   applyChange
-} from '@/services/engineeringChangeService'
+} from '@/services/domain/D06/engineeringChangeService'
 
 defineOptions({ name: 'EngineeringChangeDetailPage' })
 

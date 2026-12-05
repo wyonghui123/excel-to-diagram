@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-vi.mock('@/services/taskService', () => ({
+vi.mock('@/services/domain/X1/taskService', () => ({
   fetchInbox: vi.fn(),
   fetchInboxCounts: vi.fn(),
   claimTask: vi.fn(),
@@ -55,7 +55,7 @@ vi.mock('@/services/taskService', () => ({
   BUCKET_LABELS: { alert: '逾期告警', approval: '待我审核', todo: '我的待办', agent_handoff: 'Agent 移交', claimable: '可认领' }
 }))
 
-import { fetchInbox, fetchInboxCounts, claimTask, submitDecision, fetchTaskActions } from '@/services/taskService'
+import { fetchInbox, fetchInboxCounts, claimTask, submitDecision, fetchTaskActions } from '@/services/domain/X1/taskService'
 import { useTaskInbox } from '../useTaskInbox'
 
 describe('useTaskInbox', () => {

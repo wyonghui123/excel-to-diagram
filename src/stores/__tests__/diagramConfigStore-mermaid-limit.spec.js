@@ -15,27 +15,27 @@ describe('diagramConfigStore mermaid limit (FR-010)', () => {
   })
 
   it('default mermaidMaxTextSize is 200000 (reduced from 500000)', async () => {
-    const { useDiagramConfigStore } = await import('@/stores/diagramConfigStore')
+    const { useDiagramConfigStore } = await import('@/platform/diagram/diagramConfigStore')
     const store = useDiagramConfigStore()
     expect(store.mermaidMaxTextSize).toBe(200000)
   })
 
   it('updateMermaidMaxTextSize falls back to 200000 on invalid input', async () => {
-    const { useDiagramConfigStore } = await import('@/stores/diagramConfigStore')
+    const { useDiagramConfigStore } = await import('@/platform/diagram/diagramConfigStore')
     const store = useDiagramConfigStore()
     store.updateMermaidMaxTextSize('invalid')
     expect(store.mermaidMaxTextSize).toBe(200000)
   })
 
   it('updateMermaidMaxTextSize accepts valid number', async () => {
-    const { useDiagramConfigStore } = await import('@/stores/diagramConfigStore')
+    const { useDiagramConfigStore } = await import('@/platform/diagram/diagramConfigStore')
     const store = useDiagramConfigStore()
     store.updateMermaidMaxTextSize(100000)
     expect(store.mermaidMaxTextSize).toBe(100000)
   })
 
   it('resetConfig restores mermaidMaxTextSize to 200000', async () => {
-    const { useDiagramConfigStore } = await import('@/stores/diagramConfigStore')
+    const { useDiagramConfigStore } = await import('@/platform/diagram/diagramConfigStore')
     const store = useDiagramConfigStore()
     store.updateMermaidMaxTextSize(300000)
     expect(store.mermaidMaxTextSize).toBe(300000)

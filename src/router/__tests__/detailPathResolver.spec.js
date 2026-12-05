@@ -6,13 +6,13 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-vi.mock('@/services/metaService', () => ({
+vi.mock('@/services/meta/metaService', () => ({
   default: {
     getViewConfigSync: vi.fn()
   }
 }))
 
-import metaService from '@/services/metaService'
+import metaService from '@/services/meta/metaService'
 import { resolveDetailBasePath, resolveDetailPath } from '../detailPathResolver'
 
 describe('detailPathResolver', () => {

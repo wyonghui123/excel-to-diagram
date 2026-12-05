@@ -8,8 +8,8 @@
  */
 import { clearAllClientTokens } from '@/stores/mobileTaskStore'
 import { clearAllDrafts } from '@/composables/useRfDraft'
-import { getOfflineQueue, resetOfflineQueue } from '@/services/offlineQueue'
-import { clearTelemetry } from '@/services/rfTelemetry'
+import { getOfflineQueue, resetOfflineQueue } from '@/services/platform/offlineQueue'
+import { clearTelemetry } from '@/services/platform/rfTelemetry'
 
 export async function clearRfLocalState() {
   clearAllClientTokens()

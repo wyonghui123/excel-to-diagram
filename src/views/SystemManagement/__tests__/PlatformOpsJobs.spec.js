@@ -3,12 +3,12 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 
-vi.mock('@/services/schedulerService', () => ({
+vi.mock('@/services/domain/P06/schedulerService', () => ({
   fetchSchedulerStatus: vi.fn(),
   runSchedulerJob: vi.fn()
 }))
 
-import { fetchSchedulerStatus, runSchedulerJob } from '@/services/schedulerService'
+import { fetchSchedulerStatus, runSchedulerJob } from '@/services/domain/P06/schedulerService'
 import PlatformOpsJobs from '../PlatformOpsJobs.vue'
 
 // PageShell 依赖 useRouter()，提供一个内存路由避免 injection 告警

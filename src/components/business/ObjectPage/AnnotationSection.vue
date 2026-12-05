@@ -34,8 +34,8 @@ import { ref, computed, shallowRef, inject, onMounted } from 'vue'
 import MetaListPage from '../MetaListPage/MetaListPage.vue'
 import MetaDialog from '../MetaDialog.vue'
 import { CATEGORY_CONFIG } from '@/platform/diagram/annotation.js'
-import * as annotationService from '@/services/annotationService'
-import EnumService from '@/services/enumService'
+import * as annotationService from '@/services/meta/annotationService'
+import EnumService from '@/services/meta/enumService'
 import { useCrudMessage } from '@/composables/useCrudMessage'
 
 const props = defineProps({

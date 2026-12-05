@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useMetaList } from '../useMetaList'
 
 // Mock boService
-vi.mock('@/services/boService', () => ({
+vi.mock('@/services/meta/boService', () => ({
   boService: {
     query: vi.fn(),
     batchDelete: vi.fn(),
@@ -48,13 +48,13 @@ describe('useMetaList - 批量操作', () => {
 
       // 验证没有调用删除API
       // 通过 mock 的 boService.batchDelete 验证
-      const { boService } = await import('@/services/boService')
+      const { boService } = await import('@/services/meta/boService')
       expect(boService.batchDelete).not.toHaveBeenCalled()
     })
 
     it('应该在用户确认后执行批量删除', async () => {
       const { handleBatchDelete, selectedIds } = metaList
-      const { boService } = await import('@/services/boService')
+      const { boService } = await import('@/services/meta/boService')
       const { ElMessageBox } = await import('element-plus')
 
       // 设置选中的 ID（selectedIds 是 Set）
@@ -77,7 +77,7 @@ describe('useMetaList - 批量操作', () => {
 
     it('应该在用户取消时不执行删除', async () => {
       const { handleBatchDelete, selectedIds } = metaList
-      const { boService } = await import('@/services/boService')
+      const { boService } = await import('@/services/meta/boService')
       const { ElMessageBox } = await import('element-plus')
 
       selectedIds.value = new Set([1])
@@ -93,7 +93,7 @@ describe('useMetaList - 批量操作', () => {
 
     it('应该在删除失败时显示错误消息', async () => {
       const { handleBatchDelete, selectedIds } = metaList
-      const { boService } = await import('@/services/boService')
+      const { boService } = await import('@/services/meta/boService')
       const { ElMessageBox } = await import('element-plus')
 
       selectedIds.value = new Set([1])

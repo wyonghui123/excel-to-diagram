@@ -87,7 +87,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { PageShell, AppCard, AppButton, EmptyState } from '@/components/common'
-import { fetchSchedulerStatus, runSchedulerJob } from '@/services/schedulerService'
+import { fetchSchedulerStatus, runSchedulerJob } from '@/services/domain/P06/schedulerService'
 
 defineOptions({ name: 'PlatformOpsJobs' })
 

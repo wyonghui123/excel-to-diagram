@@ -92,12 +92,12 @@ import { ref, watch, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import LayoutGroupNode from './LayoutGroupNode.vue'
 import { Expand, ArrowDown, Plus, Top } from '@element-plus/icons-vue'
 import { AppButton } from '@/components/ui/AppButton'
-import { useDiagramConfigStore } from '@/stores/diagramConfigStore'
+import { useDiagramConfigStore } from '@/platform/diagram/diagramConfigStore'
 import { createGroupId, GroupType } from '@/services/groupModel/types.js'
 import { setSubtreeEnabled, collapseToNode, showDescendantsOnly } from '@/composables/useViewTemplates'
 // [LEVEL 2026-08-07] 展开层级共享工具: 与 ChartMiniToolbar 共用选项/层级计算/展开逻辑,
 //   store.expandLevel 共享当前层级, 保证工具栏与图表设置抽屉高亮一致.
-import { EXPAND_LEVELS, expandGroupsToLevel, applyDefaultExpandByCount } from '@/services/expandLevel.js'
+import { EXPAND_LEVELS, expandGroupsToLevel, applyDefaultExpandByCount } from '@/platform/diagram/expandLevel.js'
 
 // [LEVEL 2026-08-07] 当前展开层级改为读 store.expandLevel (来自共享 expandLevel.js),
 //   与工具栏(ChartMiniToolbar)操作双向同步.

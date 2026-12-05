@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   createOfflineQueue, isTransportFailure, backoffDelay,
   OFFLINE_MAX_ITEMS, OFFLINE_MAX_PAYLOAD_BYTES, OFFLINE_TTL_MS
-} from '@/services/offlineQueue'
+} from '@/services/platform/offlineQueue'
 
 /**
  * 最小 IndexedDB 假实现：只覆盖 outbox 用到的 open / createObjectStore /

@@ -8,7 +8,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 
-vi.mock('@/services/boService', () => {
+vi.mock('@/services/meta/boService', () => {
   const boService = {
     query: vi.fn(),
     evaluateActions: vi.fn(),
@@ -18,7 +18,7 @@ vi.mock('@/services/boService', () => {
   return { boService, default: boService }
 })
 
-vi.mock('@/services/metaService', () => {
+vi.mock('@/services/meta/metaService', () => {
   const metaService = {
     getViewConfig: vi.fn(),
     getUiMeta: vi.fn(),
@@ -28,8 +28,8 @@ vi.mock('@/services/metaService', () => {
 })
 
 import { useMetaList } from '@/composables/useMetaList'
-import { boService } from '@/services/boService'
-import { metaService } from '@/services/metaService'
+import { boService } from '@/services/meta/boService'
+import { metaService } from '@/services/meta/metaService'
 
 function viewConfig() {
   return {

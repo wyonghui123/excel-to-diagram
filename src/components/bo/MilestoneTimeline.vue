@@ -51,7 +51,7 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
-import boService from '@/services/boService'
+import boService from '@/services/meta/boService'
 
 defineOptions({ name: 'MilestoneTimeline' })
 

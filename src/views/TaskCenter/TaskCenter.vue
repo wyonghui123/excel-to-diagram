@@ -64,7 +64,7 @@
 import { ref, onMounted, watch } from 'vue'
 import { SubNavTabs } from '@/components/common'
 import TaskDetailDrawer from '@/components/task/TaskDetailDrawer.vue'
-import { fetchTasks, fetchWorkflowSchedules } from '@/services/taskService'
+import { fetchTasks, fetchWorkflowSchedules } from '@/services/domain/X1/taskService'
 import { statusLabel } from '@/constants/taskStatus'
 import { useAuthStore } from '@/stores/authStore'
 

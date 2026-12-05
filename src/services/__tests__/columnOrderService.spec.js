@@ -3,7 +3,7 @@ import {
   sortColumnsByDefaultOrder,
   classifyField,
   COLUMN_BUCKETS,
-} from '@/services/columnOrderService'
+} from '@/services/meta/columnOrderService'
 
 // 工具: 提取排序后列的 key 序列
 const keysOf = (cols) => cols.map(c => c.prop || c.key || c.field || c.id)

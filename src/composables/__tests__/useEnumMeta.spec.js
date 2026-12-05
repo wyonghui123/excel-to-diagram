@@ -6,7 +6,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-vi.mock('@/services/metaEnumService', () => ({
+vi.mock('@/services/meta/metaEnumService', () => ({
   getEnum: vi.fn(),
   getEnumBatch: vi.fn()
 }))
@@ -15,7 +15,7 @@ vi.mock('@/utils/logger', () => ({
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() }
 }))
 
-import { getEnum, getEnumBatch } from '@/services/metaEnumService'
+import { getEnum, getEnumBatch } from '@/services/meta/metaEnumService'
 import { logger } from '@/utils/logger'
 import { useEnumMeta, preloadEnums, _resetEnumMetaCache } from '@/composables/useEnumMeta'
 

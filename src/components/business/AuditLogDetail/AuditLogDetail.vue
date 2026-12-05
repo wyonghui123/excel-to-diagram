@@ -150,7 +150,7 @@
 
 <script setup>
 import { computed } from 'vue'
-import { dateFormatService } from '@/services/DateFormatService'
+import { dateFormatService } from '@/services/platform/DateFormatService'
 import { getObjectTypeLabel, getUserNameDisplay, isInternalField, isInternalAction, getFieldLabel, getFieldValueDisplay, getActionLabel, parseTargetDisplay } from '@/utils/auditLogFormat'
 
 const props = defineProps({

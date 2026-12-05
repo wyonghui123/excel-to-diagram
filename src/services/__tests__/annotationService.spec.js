@@ -18,7 +18,7 @@ import {
   createAnnotation,
   updateAnnotation,
   deleteAnnotation,
-} from '../annotationService.js'
+} from '@/services/meta/annotationService.js'
 
 // vi.hoisted 确保 mock 引用在 import 之前创建
 const mocks = vi.hoisted(() => ({

@@ -26,7 +26,7 @@
 import { ref, computed, watch } from 'vue'
 import StageIndicator from './StageIndicator.vue'
 import ActivityTimeline from './ActivityTimeline.vue'
-import boService from '@/services/boService'
+import boService from '@/services/meta/boService'
 import { useCrudMessage } from '@/composables/useCrudMessage'
 
 const props = defineProps({

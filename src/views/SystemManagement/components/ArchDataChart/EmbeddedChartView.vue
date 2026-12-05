@@ -94,7 +94,7 @@
 import { reactive, computed, watch, onMounted, onBeforeUnmount, ref, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Loading, WarningFilled, DataLine } from '@element-plus/icons-vue'
-import { useDiagramConfigStore } from '@/stores/diagramConfigStore'
+import { useDiagramConfigStore } from '@/platform/diagram/diagramConfigStore'
 // [平台化 2026-12-04] 图表能力统一经 @/platform/diagram 门面消费
 import { MermaidComponent, useDiagnostics } from '@/platform/diagram'
 import { createDefaultChartConfig } from './chartConfigDefaults.js'
@@ -104,18 +104,18 @@ import { useDiagramData } from '@/views/AADiagramApp/composables/useDiagramData'
 // [FIX 2026-07-28] 布局抽屉已上移到 ArchDataChartSwitcher，本组件不再引入 LayoutControlPanel。
 // [FIX 2026-07-29 v4] 复用 services 中的自动分组工具（与 LayoutControlPanel 共享）
 import { buildBusinessObjectGroups } from '@/services/autoGrouping/businessObjectAutoGrouper.js'
-import { buildAnnotationFilterFromScope } from '@/services/scopeToFilter.js'
+import { buildAnnotationFilterFromScope } from '@/services/platform/scopeToFilter.js'
 // [FIX 2026-07-30 v8] SM 图分组构建 + 状态迁移共享函数（layoutPanelAdapter.js）
 import { buildServiceModuleGroupsFromDomainProducts, extractGroupStates as sharedExtractGroupStates, applyGroupStates as sharedApplyGroupStates, groupStateKey } from '@/services/groupModel/layoutPanelAdapter.js'
 // [优化 2026-08-05] 布局面板编辑 → 渲染树的合并逻辑（纯函数, 可单测）
 import { applyContainerMembership, applyGroupTitlesAndOrder } from '@/services/hierarchyTree/layoutMergeLogic.js'
 // [SCOPE-DEFAULT 2026-08-08] 展开层级共享工具: 用户未显式设置时, 在渲染层按对象范围套用默认展开.
-import { applyDefaultExpandByCount, expandGroupsToLevel } from '@/services/expandLevel.js'
+import { applyDefaultExpandByCount, expandGroupsToLevel } from '@/platform/diagram/expandLevel.js'
 // [ELK-GROUP 2026-08-12] 面板"无关系/有关系"系统自动分组注入渲染树 (驱动面板切换).
 import { injectElkSubGroups } from './elkSubGroupsInjector.js'
 import { useDebugMode } from '@/composables/useDebugMode.js'
 // [SCALE-GUARD 2026-08-18] 图表规模防护: 进入图表前按可见数拦截 (软横幅/硬弹窗)
-import { estimateVisible } from '@/services/scaleGuard/estimator'
+import { estimateVisible } from '@/platform/diagram/scaleGuard/estimator'
 import { decideEntryState } from './scaleGuardEntry'
 import ScaleGuardBanner from '@/components/common/ScaleGuardBanner.vue'
 import ScaleGuardDialog from '@/components/common/ScaleGuardDialog.vue'

@@ -3,7 +3,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 
 // 展开原模块以保留 TaskDetailDrawer 依赖的其它导出，仅覆盖需要断言的函数
-vi.mock('@/services/taskService', async (orig) => {
+vi.mock('@/services/domain/X1/taskService', async (orig) => {
   const actual = await orig()
   return {
     ...actual,
@@ -16,7 +16,7 @@ vi.mock('@/stores/authStore', () => ({
   useAuthStore: () => ({ user: { user_id: 'u-tester' } })
 }))
 
-import { fetchTasks, fetchWorkflowSchedules } from '@/services/taskService'
+import { fetchTasks, fetchWorkflowSchedules } from '@/services/domain/X1/taskService'
 import TaskCenter from '../TaskCenter.vue'
 
 const SCHEDULE = {

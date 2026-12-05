@@ -32,8 +32,8 @@ import { ref, reactive, watch, onMounted } from 'vue'
 import { Loading } from '@element-plus/icons-vue'
 import { MultiObjectManagementPage } from '@/components/business/MultiObjectManagementPage'
 import GenericObjectList from '@/components/business/object/GenericObjectList.vue'
-import { metaService } from '@/services/metaService'
-import { boService } from '@/services/boService'
+import { metaService } from '@/services/meta/metaService'
+import { boService } from '@/services/meta/boService'
 import { resolveHubOptions } from './hubOptions'
 
 defineOptions({ name: 'MultiObjectHubPage' })

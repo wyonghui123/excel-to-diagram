@@ -17,7 +17,7 @@
  */
 
 import { ref, computed, unref, onMounted, shallowRef } from 'vue'
-import * as auditLogService from '@/services/auditLogService'
+import * as auditLogService from '@/services/domain/P03/auditLogService'
 
 export function useAuditLogs(objectType, objectId, options = {}) {
   const { pageSize = 20, autoLoad = true, parentObjectType, parentObjectId, excludedObjectTypes } = options

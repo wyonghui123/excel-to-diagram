@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildRelationCategoryTree, getSelectedRelationIds } from '@/services/relationClassifier.js'
+import { buildRelationCategoryTree, getSelectedRelationIds } from '@/services/meta/relationClassifier.js'
 
 /**
  * 复现 28 vs 29 关系数问题 (v3.18)

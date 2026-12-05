@@ -5,7 +5,7 @@
 
 // [UI-Downshift 批次二] SOURCE_LABELS / SECTION_TITLES / BADGE_LABELS 已删除：
 //   唯一来源改为后端 GET /api/v2/meta/permission-matrix-schema 的 ui_labels 段。
-import { getPermissionMatrixSchemaSync } from '@/services/metaEnumService'
+import { getPermissionMatrixSchemaSync } from '@/services/meta/metaEnumService'
 
 // ==================== 权限来源（source） ====================
 

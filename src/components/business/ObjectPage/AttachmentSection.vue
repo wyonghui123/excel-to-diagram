@@ -176,7 +176,7 @@ import {
   unlinkAttachment,
   fetchAttachmentBlob,
   downloadAttachment,
-} from '@/services/attachmentService'
+} from '@/services/meta/attachmentService'
 
 const props = defineProps({
   objectType: { type: String, default: null },

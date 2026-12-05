@@ -98,7 +98,7 @@ import { useMessage } from '@/composables/useMessage'
 import {
   runPermissionAudit,
   cleanupPermissionResidue,
-} from '@/services/permissionService'
+} from '@/services/domain/P02/permissionService'
 
 // [P4-新4 2026-08-29] Spec 16: 统一使用 permissionSetId
 const props = defineProps<{ permissionSetId: string }>()

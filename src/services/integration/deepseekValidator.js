@@ -3,7 +3,7 @@
  * 使用DeepSeek API对关系说明进行可读性检查
  */
 
-import { ValidationLevel, ValidationType } from './dataValidator.js';
+import { ValidationLevel, ValidationType } from '@/services/domain/P05/dataValidator.js';
 import { apiV2 } from '@/utils/httpClient';
 
 // [P0-1] 密钥只保留在后端，前端通过集成代理调用，产物中不再出现 sk-/Bearer

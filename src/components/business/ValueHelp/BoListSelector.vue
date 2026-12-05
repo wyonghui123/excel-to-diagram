@@ -67,7 +67,7 @@
 import { ref, computed, watch } from 'vue'
 import { Warning } from '@element-plus/icons-vue'
 import SearchHelpDialog from '@/components/business/SearchHelpDialog.vue'
-import boService from '@/services/boService'
+import boService from '@/services/meta/boService'
 
 const props = defineProps({
   productId: {

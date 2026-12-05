@@ -97,7 +97,7 @@
 
 <script>
 import { ref, onMounted, nextTick } from 'vue'
-import feishuService from '../services/feishuService.js'
+import feishuService from '@/services/integration/feishuService.js'
 import { AppIcon } from '@/components/ui/AppIcon'
 
 export default {

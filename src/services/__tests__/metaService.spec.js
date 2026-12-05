@@ -31,7 +31,7 @@ vi.mock('@/utils/api', () => ({
   getAuthHeaders: () => ({ Authorization: 'Bearer test-token' })
 }))
 
-import { metaService } from '../metaService'
+import { metaService } from '@/services/meta/metaService'
 
 function createMockResponse(data, ok = true, status = 200) {
   return {

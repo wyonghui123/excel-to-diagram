@@ -24,9 +24,9 @@
  */
 
 import { LAYOUT_TEMPLATES, COLOR_SCHEMES } from '@/constants/diagram'
-import { createHierarchyPipeline, GLOBAL_TERMINALS, sharedHierarchyPipeline } from './hierarchyTree/index.js'
-import { colorize } from './hierarchyTree/colorize.js'
-import { deriveLayoutGroups } from './hierarchyTree/layoutGroupsDeriver.js'
+import { createHierarchyPipeline, GLOBAL_TERMINALS, sharedHierarchyPipeline } from '@/services/hierarchyTree/index'
+import { colorize } from '@/services/hierarchyTree/colorize'
+import { deriveLayoutGroups } from '@/services/hierarchyTree/layoutGroupsDeriver'
 
 export { LAYOUT_TEMPLATES }
 

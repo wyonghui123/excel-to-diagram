@@ -5,7 +5,7 @@ const { get } = vi.hoisted(() => ({
 }))
 vi.mock('@/utils/httpClient', () => ({ apiV1: { get } }))
 
-import { fetchTaskBoard, normalizeBoardResponse } from '../taskBoardService'
+import { fetchTaskBoard, normalizeBoardResponse } from '@/services/domain/X1/taskBoardService'
 
 describe('taskBoardService fetchTaskBoard', () => {
   beforeEach(() => get.mockClear())

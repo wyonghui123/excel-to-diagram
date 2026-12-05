@@ -15,7 +15,7 @@ import {
   buildDomainProducts,
   buildPreviewData,
   extractSubDomains
-} from '../dataTransformer.js'
+} from '@/services/platform/dataTransformer.js'
 
 describe('dataTransformer', () => {
   describe('buildServiceModules', () => {

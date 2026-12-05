@@ -11,13 +11,13 @@ import { defineStore } from 'pinia'
 import {
   fetchTaskBoard, normalizeBoardResponse, fetchWorkDetail,
   confirmTask, reportTaskException
-} from '@/services/taskBoardService'
-import { claimTask } from '@/services/taskService'
+} from '@/services/domain/X1/taskBoardService'
+import { claimTask } from '@/services/domain/X1/taskService'
 import { resolveRfIdentity } from '@/utils/rfIdentity'
-import { track } from '@/services/rfTelemetry'
-import { getOfflineQueue, isTransportFailure } from '@/services/offlineQueue'
-import { uploadAttachment } from '@/services/attachmentService'
-import { getEvidenceStore } from '@/services/offlineEvidence'
+import { track } from '@/services/platform/rfTelemetry'
+import { getOfflineQueue, isTransportFailure } from '@/services/platform/offlineQueue'
+import { uploadAttachment } from '@/services/meta/attachmentService'
+import { getEvidenceStore } from '@/services/platform/offlineEvidence'
 
 const PAGE_SIZE = 20
 

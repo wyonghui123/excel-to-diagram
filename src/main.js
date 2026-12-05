@@ -6,8 +6,8 @@ import { setOnUnauthorized } from './utils/api'
 import { useAuthStore } from './stores/authStore'
 // [P1-A 2026-07-25] 启动时预加载审计日志 action 元数据 (单一事实源: 后端 enum_values)
 import { useAuditMetaStore } from './stores/auditMetaStore'
-import { objectTypeService } from './services/objectTypeService'
-import EnumService from './services/enumService'
+import { objectTypeService } from '@/services/meta/objectTypeService'
+import EnumService from '@/services/meta/enumService'
 import { registerEnumLoader } from './utils/enumCache'
 import { logger } from './utils/logger'
 

@@ -21,7 +21,7 @@ import {
   collectDrafts,
   saveAllDrafts,
   getDraftCreates,
-} from '@/services/draftPersistService'
+} from '@/services/meta/draftPersistService'
 
 describe('draftPersistService', () => {
   describe('hasDraftChanges', () => {

@@ -9,12 +9,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 
-vi.mock('@/services/engineeringChangeService', () => ({
+vi.mock('@/services/domain/D06/engineeringChangeService', () => ({
   diffStructures: vi.fn()
 }))
 
 // [UI-Downshift 批次二] 行类型文案改由后端枚举下发，测试内 mock 之
-vi.mock('@/services/metaEnumService', () => ({
+vi.mock('@/services/meta/metaEnumService', () => ({
   getEnumBatch: vi.fn(async () => ({
     diff_line_type: [
       { value: 'add', label: '新增', color: 'success' },
@@ -24,7 +24,7 @@ vi.mock('@/services/metaEnumService', () => ({
   }))
 }))
 
-import { diffStructures } from '@/services/engineeringChangeService'
+import { diffStructures } from '@/services/domain/D06/engineeringChangeService'
 import DiffView from '@/components/meta/DiffView.vue'
 
 function buildDiff() {

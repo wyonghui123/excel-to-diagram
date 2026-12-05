@@ -64,7 +64,7 @@
 
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
-import EnumService from '@/services/enumService'
+import EnumService from '@/services/meta/enumService'
 
 const props = defineProps({
   enumType: {

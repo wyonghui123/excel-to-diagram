@@ -121,7 +121,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { apiV1, apiV2 } from '@/utils/httpClient'
 import { formatBySpec, formatDate } from '@/utils/valueFormat'
-import metaService from '@/services/metaService'
+import metaService from '@/services/meta/metaService'
 import FilterBar from '@/components/business/FilterBar/FilterBar.vue'
 import ReportBarChart from '@/components/business/MetaReportPage/ReportBarChart.vue'
 

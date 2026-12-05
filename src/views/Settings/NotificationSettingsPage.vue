@@ -205,7 +205,7 @@ import { useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { useMessage } from '@/composables/useMessage'
 import { t } from '@/i18n'
-import { objectTypeService } from '@/services/objectTypeService'
+import { objectTypeService } from '@/services/meta/objectTypeService'
 import {
   EVENT_TYPES,
   createSubscription,
@@ -216,7 +216,7 @@ import {
   parseEventTypes,
   testSubscription,
   updateSubscription,
-} from '@/services/notificationService'
+} from '@/services/integration/notificationService'
 
 const router = useRouter()
 const { success, warning, error } = useMessage()

@@ -31,7 +31,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { MetaListPage } from '@/components/business/MetaListPage'
 import DocFlowDerivePanel from '@/components/business/DocFlow/DocFlowDerivePanel.vue'
-import { listRules } from '@/services/docFlowService'
+import { listRules } from '@/services/domain/X1/docFlowService'
 
 defineOptions({ name: 'GenericObjectList' })
 

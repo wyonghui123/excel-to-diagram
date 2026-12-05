@@ -15,7 +15,7 @@
  */
 
 import { apiV1, apiV2 } from '@/utils/httpClient'
-import { extractItems } from '@/services/associationService'
+import { extractItems } from '@/services/meta/associationService'
 
 // ============================================================================
 // 1. 纯函数 — 标签格式化

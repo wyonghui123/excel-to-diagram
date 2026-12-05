@@ -152,15 +152,15 @@
 
 <script setup>
 import { ref, computed, watch, inject, onMounted, onUnmounted, nextTick, shallowRef } from 'vue'
-import { boService } from '@/services/boService'
-import EnumService from '@/services/enumService'
+import { boService } from '@/services/meta/boService'
+import EnumService from '@/services/meta/enumService'
 import { useScopeFilterSource } from '@/composables/filterSources/useScopeFilterSource'
 import ObjectScopeSection from './ObjectScopeSection.vue'
 import RelationScopeSection from './RelationScopeSection.vue'
 import RelationFilterSection from './RelationFilterSection.vue'
 import CollapsiblePanel from '@/components/ui/CollapsiblePanel/CollapsiblePanel.vue'
 import LayoutControlPanel from '@/components/diagram/LayoutControlPanel.vue'
-import { useDiagramConfigStore } from '@/stores/diagramConfigStore'
+import { useDiagramConfigStore } from '@/platform/diagram/diagramConfigStore'
 import { createTrace } from '@/utils/trace'
 
 const props = defineProps({

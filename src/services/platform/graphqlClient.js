@@ -9,7 +9,7 @@
  * - 走 v1 相同的 CORS + auth（保持一致）
  *
  * 用法（未来 useMetaList 适配）：
- *   import { graphqlClient } from '@/services/graphqlClient'
+ *   import { graphqlClient } from '@/services/platform/graphqlClient'
  *   // 替换 useMetaList.js 中的 callPost 来源
  *   const callPost = graphqlClient.callPost
  *

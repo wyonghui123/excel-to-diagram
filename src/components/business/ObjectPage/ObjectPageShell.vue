@@ -76,8 +76,8 @@ import { ref, computed, watch, onMounted, provide } from 'vue'
 import ObjectPageHeader from './ObjectPageHeader.vue'
 import ObjectPageContent from './ObjectPageContent.vue'
 import AssignmentDialog from '../AssignmentDialog/AssignmentDialog.vue'
-import metaService from '@/services/metaService'
-import boService from '@/services/boService'
+import metaService from '@/services/meta/metaService'
+import boService from '@/services/meta/boService'
 // [NEW 2026-06-10] KeyTemplate 集成
 import { useKeyTemplateFormSync } from '@/composables/useKeyTemplateFormSync'
 import {
@@ -85,7 +85,7 @@ import {
   fetchKeyTemplateConfig as _fetchKeyTemplateConfigSvc,
   getCodeFieldPlaceholder as _getCodeFieldPlaceholderSvc,
   getCodeFieldTag as _getCodeFieldTagSvc
-} from '@/services/keyTemplateService'
+} from '@/services/meta/keyTemplateService'
 
 // [NEW 2026-06-10] KeyTemplate 表单脏字段跟踪
 const {

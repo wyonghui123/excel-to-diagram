@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   createRfTelemetry, sanitizeProps,
   TELEMETRY_BUFFER_KEY, TELEMETRY_MAX_BUFFER
-} from '@/services/rfTelemetry'
+} from '@/services/platform/rfTelemetry'
 
 function memoryStorage() {
   const map = new Map()

@@ -14,21 +14,21 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-vi.mock('@/services/boService', () => ({
+vi.mock('@/services/meta/boService', () => ({
   boService: {
     query: vi.fn().mockResolvedValue({ success: true, data: { items: [], total: 0 } }),
     _clearCache: vi.fn(),
   }
 }))
 
-vi.mock('@/services/metaService', () => ({
+vi.mock('@/services/meta/metaService', () => ({
   metaService: {
     getListConfig: vi.fn().mockResolvedValue({ success: true, data: { list: {}, fields: [] } }),
     clearCache: vi.fn(),
   }
 }))
 
-vi.mock('@/services/DateFormatService', () => ({
+vi.mock('@/services/platform/DateFormatService', () => ({
   dateFormatService: { format: vi.fn(v => String(v)) }
 }))
 
@@ -40,11 +40,11 @@ vi.mock('@/stores/listActionStore', () => ({
   })
 }))
 
-vi.mock('@/services/keyTemplateService', () => ({
+vi.mock('@/services/meta/keyTemplateService', () => ({
   suggestKeyTemplateCode: vi.fn().mockResolvedValue({ success: true, data: { code: 'X' } })
 }))
 
-vi.mock('@/services/draftPersistService', () => ({
+vi.mock('@/services/meta/draftPersistService', () => ({
   saveAllDrafts: vi.fn().mockResolvedValue({ success: true }),
   getDraftCreates: vi.fn().mockResolvedValue([]),
 }))

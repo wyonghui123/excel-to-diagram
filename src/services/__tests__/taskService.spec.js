@@ -17,7 +17,7 @@ import {
   buildApprovalProjection, buildApprovalFlow,
   fetchParticipations, reassignTask, participateTask,
   fetchDelegations, createDelegation, revokeDelegation
-} from '../taskService'
+} from '@/services/domain/X1/taskService'
 
 describe('BUCKET 常量', () => {
   it('顺序与 A8 core BUCKETS 一致（优先级）', () => {

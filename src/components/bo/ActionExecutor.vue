@@ -196,7 +196,7 @@
 import { ref, computed, reactive } from 'vue'
 import { ArrowDown } from '@element-plus/icons-vue'
 import { useCrudMessage } from '@/composables/useCrudMessage'
-import boService from '@/services/boService'
+import boService from '@/services/meta/boService'
 import { evaluateCondition } from '@/utils/safeExpression'
 
 const props = defineProps({

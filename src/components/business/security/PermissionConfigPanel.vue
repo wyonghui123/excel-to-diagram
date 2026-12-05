@@ -150,11 +150,11 @@ import { usePermissionMeta } from '@/composables/usePermissionMeta'
 // [Spec 22 PM 反馈第十八次 2026-09-13] ConditionRuleDialog 调用模板单一真源
 //   与 ReadonlyAggregateSection 同入口；统一管理 editingRule / showDialog / dialogReadonly / open / close / handleSaved
 import { useConditionRuleDialog } from '@/composables/useConditionRuleDialog'
-import { boService } from '@/services/boService'
+import { boService } from '@/services/meta/boService'
 // [P6-T3 2026-07-20] 直接复用 permissionService 加载/保存 prohibition 规则
-import * as permService from '@/services/permissionService'
+import * as permService from '@/services/domain/P02/permissionService'
 // [2026-08-28 下沉 service 层] 纯业务主键表达式 → 实例名称 水合
-import { hydrateIdExpressionDisplay } from '@/services/permissionService'
+import { hydrateIdExpressionDisplay } from '@/services/domain/P02/permissionService'
 
 // [FIX v1.0.4] 改用项目统一消息系统 (useMessage + NotificationContainer)
 //   - 旧实现用 ElMessage, 与 RoleDetailDrawer 的 useMessage 不一致

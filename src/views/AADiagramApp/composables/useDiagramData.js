@@ -7,12 +7,12 @@ const _dbgLog = (...args) => { const d = (typeof window !== 'undefined' && windo
 const _dbgTrace = (...args) => { const d = (typeof window !== 'undefined' && window.__archPage && window.__archPage.debug); if (d && d.isDebug && typeof d.debugTrace === 'function') d.debugTrace(...args) }
 
 import { useExcelParser } from '../../../composables/useExcelParser.js'
-import { useDiagramConfigStore } from '../../../stores/diagramConfigStore.js'
+import { useDiagramConfigStore } from '@/platform/diagram/diagramConfigStore.js'
 import { useChartArchDataStore } from '../../../stores/chartArchDataStore'
 import { apiV2 } from '@/utils/httpClient'
-import { extractSubDomains } from '../../../services/dataTransformer.js'
-import { buildDiagramData } from '../../../services/diagramDataBuilder.js'
-import { buildServiceModuleDiagramData } from '../../../services/serviceModuleDiagramBuilder.js'
+import { extractSubDomains } from '@/services/platform/dataTransformer.js'
+import { buildDiagramData } from '@/services/meta/diagramDataBuilder.js'
+import { buildServiceModuleDiagramData } from '@/services/meta/serviceModuleDiagramBuilder.js'
 import {
   buildGroupModelFromArchitecture,
   buildNodeIdMap,
@@ -31,8 +31,8 @@ import {
   buildRelationCategoryTree,
   getSelectedRelationCodes,
   getSelectedRelationIds
-} from '../../../services/relationClassifier.js'
-import { buildPreviewDataFromArchData, convertToRelationNodeIds } from '../../../services/archDataConverter.js'
+} from '@/services/meta/relationClassifier.js'
+import { buildPreviewDataFromArchData, convertToRelationNodeIds } from '@/services/meta/archDataConverter.js'
 // [DEFAULT-LEVEL 2026-08-12] applyDefaultExpandByScope 已废弃: 初始展开层级
 // 由渲染层 EmbeddedChartView 按分组数量自适应 (applyDefaultExpandByCount) 决定,
 // 此处在生成阶段套用范围折叠会与自适应展开冲突, 故不再引入。

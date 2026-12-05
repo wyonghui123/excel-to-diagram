@@ -38,7 +38,7 @@ const _dbgTrace = (...args) => { const d = (typeof window !== 'undefined' && win
 import { useRouter } from 'vue-router'
 import { useDiagramSteps } from './composables/useDiagramSteps.js'
 import { useDiagramData } from './composables/useDiagramData.js'
-import { useDiagramConfigStore } from '../../stores/diagramConfigStore.js'
+import { useDiagramConfigStore } from '@/platform/diagram/diagramConfigStore.js'
 import { useChartArchDataStore } from '../../stores/chartArchDataStore'
 import StepNavigator from './components/StepNavigator.vue'
 

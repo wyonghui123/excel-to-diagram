@@ -1,5 +1,5 @@
 import { computed, ref, watch, unref, nextTick } from 'vue'
-import { boService } from '@/services/boService'
+import { boService } from '@/services/meta/boService'
 
 export function useCascadeSelect(metaObject) {
   const options = ref({})

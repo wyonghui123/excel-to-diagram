@@ -16,7 +16,7 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
 
 // Mock boService：避免真实后端调用
-vi.mock('@/services/boService', () => ({
+vi.mock('@/services/meta/boService', () => ({
   boService: {
     read: vi.fn(),
     queryAssociations: vi.fn().mockResolvedValue({ success: true, data: [] }),
@@ -52,14 +52,14 @@ vi.mock('@/composables/useAuditLogs', () => ({
   })
 }))
 
-vi.mock('@/services/auditLogService', () => ({
+vi.mock('@/services/domain/P03/auditLogService', () => ({
   default: {
     getLogsByObject: vi.fn().mockResolvedValue({ items: [], total: 0 })
   }
 }))
 
 import PermissionSetDetailContent from '../PermissionSetDetailContent.vue'
-import { boService } from '@/services/boService'
+import { boService } from '@/services/meta/boService'
 
 const buildRouter = () => createRouter({
   history: createMemoryHistory(),

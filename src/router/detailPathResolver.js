@@ -6,7 +6,7 @@
  * 除本文件外，src/ 下不得再用「/detail/ + 变量」的方式手工拼接详情路径。
  */
 
-import metaService from '@/services/metaService'
+import metaService from '@/services/meta/metaService'
 
 const DEFAULT_DETAIL_PREFIX = '/detail'
 

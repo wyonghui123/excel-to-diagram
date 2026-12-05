@@ -21,9 +21,9 @@
 
 import { ref, computed, watch, provide, inject, onMounted, isRef, effectScope } from 'vue'
 import { useRoute } from 'vue-router'
-import boService from '@/services/boService'
+import boService from '@/services/meta/boService'
 import { useAuthStore } from '@/stores/authStore'
-import { can } from '@/services/permissionService'
+import { can } from '@/services/domain/P02/permissionService'
 
 // [DBG 2026-09-04] 产线 console 噪音治理: window 探测 __archPage.debug, 仅 ?mode=debug 时输出.
 //   useVersionContext 是单例 + provide/inject 双重机制, fallback (L475) 是设计内行为

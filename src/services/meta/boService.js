@@ -9,12 +9,12 @@
  *   hierarchyService   — 层级操作（FR-GAP-004: 替代 boHierarchyService）
  */
 
-import { BaseService } from '@/services/baseService'
+import { BaseService } from '@/services/platform/baseService'
 import { BOExportImportService } from '@/services/bo/boExportImportService'
 import { BOCrudService, setRefreshCoordinator as _setCrudCoordinator } from '@/services/bo/boCrudService'
 import { BOSearchHelpService } from '@/services/bo/boSearchHelpService'
-import * as _assocService from '@/services/associationService'
-import * as _hierarchyService from '@/services/hierarchyService'
+import * as _assocService from '@/services/meta/associationService'
+import * as _hierarchyService from '@/services/meta/hierarchyService'
 
 export function setRefreshCoordinator(coordinator) {
   _setCrudCoordinator(coordinator)

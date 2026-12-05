@@ -9,7 +9,7 @@
  *   - 前端产物中不再出现 app_secret / Bearer token
  *
  * 使用方式：
- *   import feishuService from '@/services/feishuService.js'
+ *   import feishuService from '@/services/integration/feishuService.js'
  *   await feishuService.sendMessage(chatId, content)
  *
  * @see FeishuBotPanel.vue - 飞书机器人面板组件

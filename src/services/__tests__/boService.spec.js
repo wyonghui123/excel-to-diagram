@@ -54,7 +54,7 @@ describe('BOService API', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
 
-    const module = await import('@/services/boService')
+    const module = await import('@/services/meta/boService')
     boService = module.default
     // boService.cache 是 BOService 自己的空 cache；
     // 实际缓存存在 BOCrudService 实例上

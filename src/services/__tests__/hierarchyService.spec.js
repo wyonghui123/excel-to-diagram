@@ -17,7 +17,7 @@ import {
   fetchHierarchyConfig,
   getHierarchyTree,
   getChildCount
-} from '@/services/hierarchyService'
+} from '@/services/meta/hierarchyService'
 
 // mock httpClient
 vi.mock('@/utils/httpClient', () => ({

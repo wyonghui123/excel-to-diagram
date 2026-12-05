@@ -227,7 +227,7 @@ import { AppSelect, AppButton, AppAlert, AppInput } from '@/components/ui'
 import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 import ValueHelpSelector from './ValueHelpSelector.vue'
 import { PERMISSION_LEVELS } from './types.js'
-import permissionService from '@/services/permissionService'
+import permissionService from '@/services/domain/P02/permissionService'
 
 const permissionLevels = PERMISSION_LEVELS
 

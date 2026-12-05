@@ -99,7 +99,7 @@ vi.mock('../useHierarchyTypes', () => ({
 }))
 
 // Mock hierarchyService — FR-UI-010 后 useMultiObjectPage 直接调用 hierarchyService 纯函数
-vi.mock('@/services/hierarchyService', () => {
+vi.mock('@/services/meta/hierarchyService', () => {
   const mockLabels = { domain: '领域', sub_domain: '子领域', service_module: '服务模块', business_object: '业务对象', relationship: '关系' }
   const mockIcons = { domain: 'Folder', sub_domain: 'FolderOpened', service_module: 'Widgets', business_object: 'Description', relationship: 'Connection' }
   const findLvl = (levels, type) => levels.find(l => (l.object_type || l.object) === type)

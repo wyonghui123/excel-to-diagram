@@ -11,7 +11,7 @@ import {
   addFilterParam,
   buildFilterQueryParams,
   mergeFilters
-} from '@/services/filterService'
+} from '@/services/meta/filterService'
 
 describe('isInternalProp', () => {
   it('should return true for Vue internal props', () => {

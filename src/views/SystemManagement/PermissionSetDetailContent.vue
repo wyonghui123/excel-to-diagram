@@ -115,7 +115,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useTabStore } from '@/stores/tabStore'
-import { boService } from '@/services/boService'
+import { boService } from '@/services/meta/boService'
 import { useMessage } from '@/composables/useMessage'
 import { PageShell } from '@/components/business/PageShell'
 import { ObjectPage } from '@/components/business/ObjectPage'

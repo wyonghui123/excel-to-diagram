@@ -1,6 +1,6 @@
 import { computed, onMounted, ref } from 'vue'
-import { objectTypeService } from '@/services/objectTypeService'
-import { listRules } from '@/services/docFlowService'
+import { objectTypeService } from '@/services/meta/objectTypeService'
+import { listRules } from '@/services/domain/X1/docFlowService'
 import { buildDetailSections } from './detailSections'
 import { buildDetailFieldDefs } from './detailFieldDefs'
 

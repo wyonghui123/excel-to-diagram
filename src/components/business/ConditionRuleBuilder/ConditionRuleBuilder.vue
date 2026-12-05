@@ -82,8 +82,8 @@
 <script setup>
 import { computed, watch } from 'vue'
 import RuleBuilderGroup from './RuleBuilderGroup.vue'
-import { serialize } from './serializers.ts'
-import { createRuleValueFetcher } from './rule-helpers.ts'
+import { serialize } from '@/composables/conditionRule/serializers'
+import { createRuleValueFetcher } from '@/composables/conditionRule/rule-helpers'
 
 const props = defineProps({
   tree: { type: Object, required: true },  // GroupNode

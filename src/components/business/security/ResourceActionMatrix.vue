@@ -569,7 +569,7 @@ import AppButton from '@/components/ui/AppButton/AppButton.vue'
 import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 import AppModal from '@/components/ui/AppModal/AppModal.vue'
 import SearchHelpDialog from '@/components/business/SearchHelpDialog.vue'
-import * as permService from '@/services/permissionService'
+import * as permService from '@/services/domain/P02/permissionService'
 import { useMessage } from '@/composables/useMessage'
 // [T-P1-3-C 2026-09-16] 类型化 import
 import type {

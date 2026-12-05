@@ -1,6 +1,6 @@
 import { ref, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { boService } from '@/services/boService'
+import { boService } from '@/services/meta/boService'
 
 const NAV_STATE_KEY = '_nav_source_state'
 

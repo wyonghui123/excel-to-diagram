@@ -5,12 +5,12 @@ import {
   parseBusinessObjects,
   parseRelationships,
   parseServiceModuleRelationships
-} from '../services/excelParser.js';
+} from '@/services/domain/P05/excelParser.js';
 import {
   buildServiceModules,
   buildDomainProducts,
   buildPreviewData
-} from '../services/dataTransformer.js';
+} from '@/services/platform/dataTransformer.js';
 
 /**
  * Excel解析组合式函数

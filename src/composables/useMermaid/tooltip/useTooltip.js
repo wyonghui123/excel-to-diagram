@@ -9,7 +9,7 @@ let tooltipInstance = null
 //       getEnumMap 是同步调用, 在 Promise resolve 前 _enumServiceRef.current 一直是 null
 //       → tooltip 第一次 hover 时 EnumService 还没加载, L2 永远 miss
 // 静态 import 同步解析, 模块加载完成 _enumServiceRef.current 立即可用
-// [v40.3 修复] 之前的 `import EnumServiceModule from '@/services/enumService.js'` 在 Vite 下被当作 CJS
+// [v40.3 修复] 之前的 `import EnumServiceModule from '@/services/meta/enumService.js'` 在 Vite 下被当作 CJS
 //   interop 处理, EnumServiceModule 直接是 EnumService 对象本身 (没有 default/named 包装)
 //   修复: 改用 namespace import, 然后用 mod.default || mod (Vite 会把 default export 作为 'default' key)
 import { enumCache, loadEnumOptions } from '@/utils/enumCache.js'

@@ -6,7 +6,7 @@
  */
 
 import { ref } from 'vue'
-import * as metaEnumService from '@/services/metaEnumService'
+import * as metaEnumService from '@/services/meta/metaEnumService'
 import { logger } from '@/utils/logger'
 
 const cache = new Map()   // name -> { schemaVersion, items, byValue }

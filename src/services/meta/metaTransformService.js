@@ -7,10 +7,10 @@
  * @module services/metaTransformService
  */
 
-import { normalizeFilterType, inferFilterType } from './filterService'
-import { sortColumnsByDefaultOrder } from './columnOrderService'
+import { normalizeFilterType, inferFilterType } from '@/services/meta/filterService'
+import { sortColumnsByDefaultOrder } from '@/services/meta/columnOrderService'
 // [P1-B 2026-07-25] 接入 ActionPolicy, 替代 filterRowActions 中硬编码状态判断
-import { canPerformAction as _canPerformActionByPolicy } from './actionPolicyService'
+import { canPerformAction as _canPerformActionByPolicy } from '@/services/meta/actionPolicyService'
 
 /**
  * 转换列定义为 Element Plus el-table-column 格式

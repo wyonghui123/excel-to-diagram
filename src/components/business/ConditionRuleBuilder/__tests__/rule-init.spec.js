@@ -10,7 +10,7 @@
  * 运行: npx vitest run src/components/business/ConditionRuleBuilder/__tests__/rule-init.spec.js
  */
 import { describe, it, expect } from 'vitest'
-import { initRuleForField } from '../rule-init.ts'
+import { initRuleForField } from '@/composables/conditionRule/rule-init'
 
 /** 构造基础 rule (模拟 createDefaultRule 输出) */
 function makeRule(overrides = {}) {

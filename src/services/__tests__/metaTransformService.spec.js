@@ -11,7 +11,7 @@ import {
   getDefaultOrdering,
   filterRowActions,
   inferFieldEditConfig
-} from '@/services/metaTransformService'
+} from '@/services/meta/metaTransformService'
 
 describe('metaTransformService', () => {
   // ===== transformColumns =====

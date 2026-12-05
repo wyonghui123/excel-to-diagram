@@ -353,7 +353,7 @@ import {
   listApprovalPolicies,
   previewApprovalPolicy,
   saveApprovalPolicy,
-} from '@/services/approvalPolicyService'
+} from '@/services/domain/X1/approvalPolicyService'
 
 const props = defineProps({
   meta: { type: Object, default: () => ({}) },

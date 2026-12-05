@@ -112,7 +112,7 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted, watch } from 'vue'
-import * as permService from '@/services/permissionService'
+import * as permService from '@/services/domain/P02/permissionService'
 import { useMessage } from '@/composables/useMessage'
 
 const props = defineProps({

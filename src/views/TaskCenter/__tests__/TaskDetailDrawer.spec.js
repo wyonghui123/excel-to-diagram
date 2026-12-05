@@ -10,7 +10,7 @@ vi.mock('@/stores/authStore', () => ({
   })
 }))
 
-vi.mock('@/services/taskService', async (orig) => {
+vi.mock('@/services/domain/X1/taskService', async (orig) => {
   const actual = await orig()
   return {
     ...actual,
@@ -31,7 +31,7 @@ import {
   fetchTaskDetail, fetchTaskEvents, submitDecision,
   fetchParticipations, reassignTask, participateTask,
   fetchDelegations, createDelegation
-} from '@/services/taskService'
+} from '@/services/domain/X1/taskService'
 import TaskDetailDrawer from '@/components/task/TaskDetailDrawer.vue'
 
 const TASK = {

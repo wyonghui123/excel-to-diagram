@@ -9,12 +9,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
 
-vi.mock('@/services/metaEnumService', () => ({
+vi.mock('@/services/meta/metaEnumService', () => ({
   getEnum: vi.fn(),
   getEnumBatch: vi.fn()
 }))
 
-import { getEnum, getEnumBatch } from '@/services/metaEnumService'
+import { getEnum, getEnumBatch } from '@/services/meta/metaEnumService'
 import DetailSection from '@/components/meta/DetailSection.vue'
 import { _resetEnumMetaCache } from '@/composables/useEnumMeta'
 

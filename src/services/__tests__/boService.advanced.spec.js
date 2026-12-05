@@ -23,7 +23,7 @@ vi.mock('@/utils/api', () => ({
   getHeaders: () => ({ 'Content-Type': 'application/json', 'Authorization': 'Bearer test-token' })
 }))
 
-import { boService } from '@/services/boService'
+import { boService } from '@/services/meta/boService'
 
 describe('boService - 高级功能测试', () => {
   beforeEach(() => {

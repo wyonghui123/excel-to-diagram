@@ -309,10 +309,10 @@ import ScopeSelector from './ScopeSelector.vue';
 import ValidationPanel from './ValidationPanel.vue';
 import RelationCategoryTree from './RelationCategoryTree.vue';
 import { AppIcon } from '@/components/ui/AppIcon';
-import { validateData } from '../services/dataValidator.js';
-import { validateRelationshipDescriptions as deepseekValidate, mockValidateDescriptions as deepseekMock } from '../services/deepseekValidator.js';
-import { validateRelationshipDescriptions as zhipuValidate, mockValidateDescriptions as zhipuMock } from '../services/zhipuValidator.js';
-import { buildRelationCategoryTree, getSelectedRelationCodes } from '../services/relationClassifier.js';
+import { validateData } from '@/services/domain/P05/dataValidator.js';
+import { validateRelationshipDescriptions as deepseekValidate, mockValidateDescriptions as deepseekMock } from '@/services/integration/deepseekValidator.js';
+import { validateRelationshipDescriptions as zhipuValidate, mockValidateDescriptions as zhipuMock } from '@/services/integration/zhipuValidator.js';
+import { buildRelationCategoryTree, getSelectedRelationCodes } from '@/services/meta/relationClassifier.js';
 
 export default {
   name: 'DataPreview',

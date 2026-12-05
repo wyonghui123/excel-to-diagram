@@ -1,7 +1,7 @@
 import { ref, computed, watch } from 'vue'
-import boService from '@/services/boService'
-import metaService from '@/services/metaService'
-import { can } from '@/services/permissionService'
+import boService from '@/services/meta/boService'
+import metaService from '@/services/meta/metaService'
+import { can } from '@/services/domain/P02/permissionService'
 import { normalizeQueryItems } from './associationHelpers'
 
 /**

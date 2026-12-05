@@ -207,7 +207,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useMessage } from '@/composables/useMessage'
-import { fetchAttachmentBlob } from '@/services/attachmentService'
+import { fetchAttachmentBlob } from '@/services/meta/attachmentService'
 import {
   cancelExtraction,
   createDraft,
@@ -217,7 +217,7 @@ import {
   listExtractions,
   patchExtractionField,
   recordVerification,
-} from '@/services/extractionService'
+} from '@/services/domain/P05/extractionService'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

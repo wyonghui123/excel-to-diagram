@@ -1,16 +1,14 @@
 import { ref, reactive, computed, watch, onBeforeUnmount } from 'vue'
 import { useMessage } from '@/composables/useMessage'
-import * as permService from '@/services/permissionService'
-import { getRuleCenterViewConfigCached } from '@/services/ruleCenterService'
-import {
-  initRuleForField,
-  isBizkeyRuleValue,
-} from '@/components/business/ConditionRuleBuilder'
+import * as permService from '@/services/domain/P02/permissionService'
+import { getRuleCenterViewConfigCached } from '@/services/domain/X1/ruleCenterService'
+import { initRuleForField } from '@/composables/conditionRule/rule-init'
+import { isBizkeyRuleValue } from '@/composables/conditionRule/rule-helpers'
 import {
   serialize,
   serializeDisplay,
   parseConditionToRuleRows,
-} from '@/components/business/ConditionRuleBuilder/serializers.ts'
+} from '@/composables/conditionRule/serializers'
 
 /**
  * [Spec 22 PM 反馈第十八次 2026-09-13] ConditionRuleDialog 调用模板单一真源

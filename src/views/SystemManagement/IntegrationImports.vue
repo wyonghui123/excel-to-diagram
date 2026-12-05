@@ -127,7 +127,7 @@ import { useMessage } from '@/composables/useMessage'
 import {
   fetchImportBatch, fetchImportRows, fetchImportErrorReport,
   fetchIntegrationOptions,
-} from '@/services/integrationService'
+} from '@/services/integration/integrationService'
 
 defineOptions({ name: 'IntegrationImports' })
 

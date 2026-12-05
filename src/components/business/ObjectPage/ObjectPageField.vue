@@ -113,7 +113,7 @@
 <script setup>
 import ValueHelpField from '../ValueHelpField.vue'
 import FkLinkField from '../FkLinkField/FkLinkField.vue'
-import { dateFormatService } from '@/services/DateFormatService'
+import { dateFormatService } from '@/services/platform/DateFormatService'
 import { inject, computed } from 'vue'
 // [FIX] 显式导入 Element Plus 组件以支持动态 <component :is> 渲染
 //   - unplugin-vue-components 只能自动导入模板中的字面量标签

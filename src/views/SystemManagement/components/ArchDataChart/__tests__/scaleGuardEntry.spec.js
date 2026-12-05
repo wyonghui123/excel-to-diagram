@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { decideEntryState } from '../scaleGuardEntry'
-import { expandGroupsToLevel } from '@/services/expandLevel'
+import { expandGroupsToLevel } from '@/platform/diagram/expandLevel'
 
 const cfg = { softRels: 300, softNodes: 250, hardRels: 600, hardNodes: 400 }
 const groups = [{ id: 'd1', groupType: 'domain', collapsed: false, directNodes: [], children: [], containers: [] }]

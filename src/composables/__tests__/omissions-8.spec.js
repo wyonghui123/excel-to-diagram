@@ -107,7 +107,7 @@ describe('8 大遗漏补强契约守卫（PR 11+）', () => {
       // 战略迁移路径：未来 useMetaList.showMessage = useMessage()
       // PR 4 实现：useMetaList 把 ElMessage 注入给 service
       // service 内部调用 showMessage.success（draftPersistService.js L191）
-      const draftPersistPath = resolve(__dirname, '../../services/draftPersistService.js')
+      const draftPersistPath = resolve(__dirname, '../../services/meta/draftPersistService.js')
       const draftPersistSource = readFileSync(draftPersistPath, 'utf-8')
       expect(draftPersistSource).toMatch(/showMessage\.success/)
     })

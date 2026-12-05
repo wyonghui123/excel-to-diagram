@@ -5,7 +5,7 @@
  * 支持客户端缓存和预加载
  */
 
-import { BaseService } from '@/services/baseService'
+import { BaseService } from '@/services/platform/baseService'
 import { createLogger } from '@/utils/logger'
 
 const logger = createLogger('metaService')

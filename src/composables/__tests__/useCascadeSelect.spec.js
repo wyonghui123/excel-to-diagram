@@ -2,13 +2,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ref, nextTick } from 'vue'
 import { useCascadeSelect, useFormCascade } from '../useCascadeSelect'
 
-vi.mock('@/services/boService', () => ({
+vi.mock('@/services/meta/boService', () => ({
   boService: {
     read: vi.fn()
   }
 }))
 
-const { boService } = await import('@/services/boService')
+const { boService } = await import('@/services/meta/boService')
 
 describe('useCascadeSelect', () => {
   beforeEach(() => {

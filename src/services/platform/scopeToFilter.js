@@ -15,7 +15,7 @@
  * 重建日期：2026-08-01 (Phase 6 restore)
  * 注: Trae History 中从未实际写过此文件 (Trae 内部开发过程中一直缺失)
  */
-import { stripIdPrefix } from './archDataConverter.js'
+import { stripIdPrefix } from '@/services/meta/archDataConverter.js'
 
 /**
  * 把 scopeIds 转换成 fetchPreviewData 所需的 hierarchyFilter

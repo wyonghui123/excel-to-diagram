@@ -13,7 +13,7 @@ import {
   isSystemRow,
   canPerformAction,
   filterByRowPolicy,
-} from '../actionPolicyService'
+} from '@/services/meta/actionPolicyService'
 
 describe('actionPolicyService', () => {
   // ===== normalizeActionKey =====

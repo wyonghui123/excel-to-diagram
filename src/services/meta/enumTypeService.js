@@ -7,7 +7,7 @@
  *         EnumService 会自动降级到标准端点 + 缓存
  */
 
-import EnumService from '@/services/enumService'
+import EnumService from '@/services/meta/enumService'
 
 // [FIX 2026-06-29] EnumService 是对象字面量, 不是类 (enumService.js:38)
 //   错误用法: new EnumService() → TypeError: EnumService is not a constructor

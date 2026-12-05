@@ -48,7 +48,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { useMobileTaskStore } from '@/stores/mobileTaskStore'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { useRfTerminalProfile } from '@/composables/useRfTerminalProfile'
-import { getOfflineQueue } from '@/services/offlineQueue'
+import { getOfflineQueue } from '@/services/platform/offlineQueue'
 import OutboxSheet from '@/components/mobile/OutboxSheet.vue'
 
 const route = useRoute()

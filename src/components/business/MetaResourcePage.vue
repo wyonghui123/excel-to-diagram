@@ -90,11 +90,11 @@ import MetaForm from './MetaForm.vue'
 import { MetaListPage } from './MetaListPage'
 import { useMessage } from '@/composables/useMessage'
 import { useAuthStore } from '@/stores/authStore'
-import { metaService } from '@/services/metaService'
+import { metaService } from '@/services/meta/metaService'
 import {
   buildFetcher, emptyFormModel, fetchStats, formModelFromRow, isActionEnabled,
   isActionVisible, payloadFromForm, runAction, toFormControls, warnOnce,
-} from '@/services/metaResourceService'
+} from '@/services/meta/metaResourceService'
 
 defineOptions({ name: 'MetaResourcePage' })
 

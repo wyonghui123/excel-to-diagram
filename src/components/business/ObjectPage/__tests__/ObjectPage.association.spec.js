@@ -57,8 +57,8 @@ afterAll(() => {
   globalThis.matchMedia = _originalMatchMedia
 })
 
-vi.mock('@/services/metaService', async () => {
-  const actual = await vi.importActual('@/services/metaService')
+vi.mock('@/services/meta/metaService', async () => {
+  const actual = await vi.importActual('@/services/meta/metaService')
   const mockGetUIConfig = vi.fn().mockResolvedValue({
     success: true,
     data: {

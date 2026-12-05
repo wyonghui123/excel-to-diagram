@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // mock permissionService，隔离网络层
-vi.mock('@/services/permissionService', () => ({
+vi.mock('@/services/domain/P02/permissionService', () => ({
   loadPermissionMetaWithScope: vi.fn(),
   ScopeCodeInvalidError: class ScopeCodeInvalidError extends Error {
     constructor(message, availableScopeCodes = []) {
@@ -15,7 +15,7 @@ vi.mock('@/services/permissionService', () => ({
 import {
   loadPermissionMetaWithScope,
   ScopeCodeInvalidError,
-} from '@/services/permissionService'
+} from '@/services/domain/P02/permissionService'
 import { usePermissionMeta } from '../usePermissionMeta'
 
 const MOCK_META = { dimension_priority: { product: 0 }, resource_type_labels: {} }

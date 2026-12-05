@@ -190,7 +190,7 @@ import {
   fetchEquipmentRuntimeBoard,
   fetchGroupRuntimeKpi,
   fetchResourceGroupOptions
-} from '@/services/equipmentRuntimeService'
+} from '@/services/domain/D05/equipmentRuntimeService'
 
 const message = useMessage()
 

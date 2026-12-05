@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 
-vi.mock('@/services/taskService', () => ({
+vi.mock('@/services/domain/X1/taskService', () => ({
   fetchInbox: vi.fn(),
   fetchInboxCounts: vi.fn(),
   claimTask: vi.fn(),
@@ -70,7 +70,7 @@ vi.mock('element-plus', async (importOriginal) => {
   }
 })
 
-import { fetchInbox, submitDecision, fetchTaskActions } from '@/services/taskService'
+import { fetchInbox, submitDecision, fetchTaskActions } from '@/services/domain/X1/taskService'
 import TaskInboxPanel from '@/components/task/TaskInboxPanel.vue'
 
 const ENTRY = {

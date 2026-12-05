@@ -56,7 +56,7 @@
  * 数据来自 offlineQueue 单例；重放原样复用 payload 内的 client_token。
  */
 import { onMounted, ref } from 'vue'
-import { getOfflineQueue } from '@/services/offlineQueue'
+import { getOfflineQueue } from '@/services/platform/offlineQueue'
 
 const props = defineProps({
   queue: { type: Object, default: null }

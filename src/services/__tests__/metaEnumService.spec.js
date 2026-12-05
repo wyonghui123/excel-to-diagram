@@ -17,7 +17,7 @@ vi.mock('@/utils/logger', () => ({
 
 import { apiV2 } from '@/utils/httpClient'
 import { logger } from '@/utils/logger'
-import { getEnum, getEnumBatch, _resetMetaCache } from '@/services/metaEnumService'
+import { getEnum, getEnumBatch, _resetMetaCache } from '@/services/meta/metaEnumService'
 
 describe('metaEnumService', () => {
   beforeEach(() => {

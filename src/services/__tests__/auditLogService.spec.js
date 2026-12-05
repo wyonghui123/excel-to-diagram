@@ -17,12 +17,12 @@ vi.mock('@/utils/httpClient', () => ({
   apiV2: { get: vi.fn() },
 }))
 
-vi.mock('@/services/associationService', () => ({
+vi.mock('@/services/meta/associationService', () => ({
   extractItems: vi.fn((r) => r?.data?.items || []),
 }))
 
 import { apiV1, apiV2 } from '@/utils/httpClient'
-import * as auditLogService from '@/services/auditLogService'
+import * as auditLogService from '@/services/domain/P03/auditLogService'
 
 describe('auditLogService', () => {
   beforeEach(() => {

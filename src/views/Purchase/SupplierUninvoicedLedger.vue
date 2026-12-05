@@ -408,15 +408,15 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useMessage } from '@/composables/useMessage'
 import { useBoAction } from '@/composables/useBoAction'
-import boService from '@/services/boService'
+import boService from '@/services/meta/boService'
 import {
   normalizeOlapResponse,
   queryOlap
-} from '@/services/analyticsService'
+} from '@/services/integration/analyticsService'
 import {
   exportSupplierUninvoicedLines,
   listSupplierUninvoicedLines
-} from '@/services/supplierUninvoicedService'
+} from '@/services/domain/D08/supplierUninvoicedService'
 import { downloadBlob } from '@/utils/httpClient'
 import { formatDate, formatMoney, formatQty } from '@/utils/valueFormat'
 import {

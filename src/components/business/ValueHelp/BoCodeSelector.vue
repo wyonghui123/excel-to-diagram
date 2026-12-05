@@ -101,7 +101,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { Loading, Document } from '@element-plus/icons-vue'
-import boService from '@/services/boService'
+import boService from '@/services/meta/boService'
 
 const props = defineProps({
   productId: {

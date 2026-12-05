@@ -2,13 +2,13 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/authStore'
 import { useTabStore } from '@/stores/tabStore'
 import { validateDetailRoute } from './detailRouteGuard'
-import { objectTypeService } from '@/services/objectTypeService'
+import { objectTypeService } from '@/services/meta/objectTypeService'
 import { generateDynamicRoutes, isDynamicRouteRegistered, resetDynamicRoutes } from './dynamicRoutes'
 import { useMenuPermissions } from '@/composables/useMenuPermissions'
 import { useInstanceInfo } from '@/composables/useInstanceInfo'
 import { buildStaticRoutes, countRoutes } from './helpers'
 import { logger } from '@/utils/logger'
-import { can } from '@/services/permissionService'
+import { can } from '@/services/domain/P02/permissionService'
 
 let objectTypeServiceInitialized = false
 const instanceInfo = useInstanceInfo()

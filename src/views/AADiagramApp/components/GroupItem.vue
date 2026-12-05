@@ -200,7 +200,7 @@
 <script setup>
 import { ref, nextTick, computed, watch } from 'vue'
 import { AppIcon } from '@/components/ui/AppIcon'
-import { useDiagramConfigStore } from '@/stores/diagramConfigStore'
+import { useDiagramConfigStore } from '@/platform/diagram/diagramConfigStore'
 
 const props = defineProps({
   group: {

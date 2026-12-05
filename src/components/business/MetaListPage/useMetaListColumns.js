@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 import { useBreakpoints } from '@/composables/useBreakpoints'
-import EnumService from '@/services/enumService'
+import EnumService from '@/services/meta/enumService'
 import { resolveEnumTagType } from '@/utils/enumColor'
 
 /**

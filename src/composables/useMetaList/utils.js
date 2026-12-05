@@ -16,7 +16,7 @@
  */
 
 import { ElMessage } from 'element-plus'
-import { dateFormatService } from '@/services/DateFormatService'
+import { dateFormatService } from '@/services/platform/DateFormatService'
 import { t as i18nT } from '@/i18n'
 
 // [DBG 2026-09-04] 产线 console 噪音治理: window 探测 useDebugMode 注册的 __archPage.debug,

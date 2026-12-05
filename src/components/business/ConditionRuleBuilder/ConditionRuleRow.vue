@@ -221,15 +221,15 @@ import {
   isBooleanFieldType,
   isDateFieldType,
   isNumberFieldType,
-} from './operators.ts'
-import { initRuleForField } from './rule-init.ts'
+} from '@/composables/conditionRule/operators'
+import { initRuleForField } from '@/composables/conditionRule/rule-init'
 import {
   getRuleValueHelpConfig,
   handleRulePickerConfirm,
   parseRuleValueIds,
   formatRuleValue,
   isBizkeyRuleValue,
-} from './rule-helpers.ts'
+} from '@/composables/conditionRule/rule-helpers'
 
 const props = defineProps({
   rule: { type: Object, required: true },

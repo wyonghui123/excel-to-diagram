@@ -70,7 +70,7 @@ import {
   normalizeOlapResponse,
   queryOlap,
   toCsv,
-} from '@/services/analyticsService'
+} from '@/services/integration/analyticsService'
 
 const MAX_DIMENSIONS = 3
 

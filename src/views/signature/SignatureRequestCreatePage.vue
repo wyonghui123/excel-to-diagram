@@ -183,7 +183,7 @@
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from '@/composables/useMessage'
-import { queryByTarget } from '@/services/attachmentService'
+import { queryByTarget } from '@/services/meta/attachmentService'
 import {
   createSignatureRequest,
   getSignatureRequest,
@@ -191,7 +191,7 @@ import {
   listSignatureScenes,
   submitSignatureRequest,
   updateSignatureRequest
-} from '@/services/signatureService'
+} from '@/services/domain/D06/signatureService'
 import { useSignatureMeta } from '@/composables/useSignatureMeta'
 
 const route = useRoute()

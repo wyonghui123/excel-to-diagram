@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { estimateVisible, estimateExpand, codeOf } from '../estimator'
+import { estimateVisible, estimateExpand, codeOf } from '@/platform/diagram/scaleGuard/estimator'
 
 const groups = [
   {

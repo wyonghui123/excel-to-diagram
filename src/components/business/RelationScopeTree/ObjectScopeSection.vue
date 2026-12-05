@@ -79,7 +79,7 @@
 <script setup>
 import { ref, computed, watch, inject, onMounted, nextTick, shallowRef } from 'vue'
 import { Search, Loading, Folder, FolderOpened, Document, Box, Expand, Fold, Select, CircleClose, RefreshRight } from '@element-plus/icons-vue'
-import { boService } from '@/services/boService'
+import { boService } from '@/services/meta/boService'
 import { AppButton } from '@/components/ui/AppButton'
 import { AppInput } from '@/components/ui/AppInput'
 import { useScopeTreeState, treeNodesToScope, scopeToNodeKeys } from '@/composables/useScopeTreeState'

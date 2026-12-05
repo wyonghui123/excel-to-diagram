@@ -1,7 +1,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { resolveDetailBasePath, resolveDetailPath } from '@/router/detailPathResolver'
-import { canPerformAction as _canPerformActionByPolicy } from '@/services/actionPolicyService'
-import { boService } from '@/services/boService'
+import { canPerformAction as _canPerformActionByPolicy } from '@/services/meta/actionPolicyService'
+import { boService } from '@/services/meta/boService'
 
 /**
  * [T14 拆分] MetaListPage 交互动作：排序、筛选、工具栏/批量/行操作、路由跳转、

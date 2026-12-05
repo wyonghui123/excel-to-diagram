@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { classify, buildEntryMessages, buildExpandMessages } from '../guard'
+import { classify, buildEntryMessages, buildExpandMessages } from '@/platform/diagram/scaleGuard/guard'
 
 const cfg = { softRels: 300, softNodes: 250, hardRels: 600, hardNodes: 400 }
 

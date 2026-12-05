@@ -44,7 +44,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { listSignatureRequests, listSignatureScenes } from '@/services/signatureService'
+import { listSignatureRequests, listSignatureScenes } from '@/services/domain/D06/signatureService'
 import { useSignatureMeta } from '@/composables/useSignatureMeta'
 import { optionBadgeType, optionLabel } from '../columnUtils'
 

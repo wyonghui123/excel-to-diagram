@@ -30,7 +30,7 @@ import {
   calculateImpact,
   loadUnifiedPermissions,
   searchUsers,
-} from '../permissionService.js'
+} from '@/services/domain/P02/permissionService.js'
 
 // vi.hoisted 让 mock 函数引用在 import 之前就创建
 const mocks = vi.hoisted(() => ({
@@ -107,14 +107,14 @@ describe('permissionService', () => {
 
   describe('RESOURCE_LABELS', () => {
     it('[B2-2] 常量副本已删除，资源类型标签仅由后端 meta 下发', async () => {
-      const mod = await import('@/services/permissionService')
+      const mod = await import('@/services/domain/P02/permissionService')
       expect(mod.RESOURCE_LABELS).toBeUndefined()
     })
   })
 
   describe('DIMENSION_PARENT_MAP', () => {
     it('[B2-2] 常量副本已删除，维度层级仅由后端 meta 下发', async () => {
-      const mod = await import('@/services/permissionService')
+      const mod = await import('@/services/domain/P02/permissionService')
       expect(mod.DIMENSION_PARENT_MAP).toBeUndefined()
     })
   })

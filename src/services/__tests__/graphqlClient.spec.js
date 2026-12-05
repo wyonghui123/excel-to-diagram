@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { graphqlClient } from '@/services/graphqlClient'
+import { graphqlClient } from '@/services/platform/graphqlClient'
 import { useAuthStore } from '@/stores/authStore'
 
 // Mock authStore

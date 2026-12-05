@@ -245,8 +245,8 @@
 import { computed, reactive, ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { PageShell, AppCard, AppButton } from '@/components/common'
-import boService from '@/services/boService'
-import { diffStructures, createChange } from '@/services/engineeringChangeService'
+import boService from '@/services/meta/boService'
+import { diffStructures, createChange } from '@/services/domain/D06/engineeringChangeService'
 import { useEnumOptions } from '@/composables/useEnumOptions'
 
 defineOptions({ name: 'EngineeringChangeDiffPage' })

@@ -283,7 +283,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useMessage } from '@/composables/useMessage'
-import { getRuleCenterViewConfigCached, getRuleTrace } from '@/services/ruleCenterService'
+import { getRuleCenterViewConfigCached, getRuleTrace } from '@/services/domain/X1/ruleCenterService'
 
 const props = defineProps({
   objectType: { type: String, default: '' },

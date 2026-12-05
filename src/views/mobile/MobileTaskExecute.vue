@@ -238,7 +238,7 @@ import { errorCopy } from '@/utils/errorCopy'
 import { wmsTaskAdapter } from '@/adapters/work/wmsTaskAdapter'
 import { resolveProvider } from '@/adapters/work/stepProviders'
 import { resolveResultEntry } from '@/adapters/work/resultEntryProviders'
-import { track } from '@/services/rfTelemetry'
+import { track } from '@/services/platform/rfTelemetry'
 
 const STATUS_LABELS = wmsTaskAdapter.statusLabels
 

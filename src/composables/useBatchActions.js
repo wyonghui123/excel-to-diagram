@@ -14,7 +14,7 @@
 /* eslint-disable max-lines-per-function -- 合并窗口/在途集合共享同一批闭包 state，拆分需大量参数透传，反而降低可读性 */
 
 import { reactive, unref } from 'vue'
-import { boService } from '@/services/boService'
+import { boService } from '@/services/meta/boService'
 import { logger } from '@/utils/logger'
 
 // 请求合并窗口（毫秒）：窗口内到达的 (id, action) 合并成一次请求

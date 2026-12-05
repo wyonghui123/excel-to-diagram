@@ -72,7 +72,7 @@ import {
   extractItems,
   buildAssocCacheKey,
   clearCache,
-} from '@/services/associationService'
+} from '@/services/meta/associationService'
 
 describe('associationService', () => {
   beforeEach(() => {

@@ -7,7 +7,7 @@
  * 3. 用户是否有权限访问该对象
  */
 
-import metaService from '@/services/metaService'
+import metaService from '@/services/meta/metaService'
 import { resolveDetailPath } from '@/router/detailPathResolver'
 
 // [party 族 2026-10-21] 补齐身份轴五个类型。

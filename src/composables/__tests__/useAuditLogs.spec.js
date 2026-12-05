@@ -11,7 +11,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-vi.mock('@/services/auditLogService', () => ({
+vi.mock('@/services/domain/P03/auditLogService', () => ({
   getLogsByObject: vi.fn(),
   getRelatedEvents: vi.fn(),
   getByTransactionId: vi.fn()
@@ -25,7 +25,7 @@ vi.mock('vue', async () => {
   }
 })
 
-import * as auditLogService from '@/services/auditLogService'
+import * as auditLogService from '@/services/domain/P03/auditLogService'
 import { useAuditLogs } from '@/composables/useAuditLogs'
 
 describe('useAuditLogs', () => {

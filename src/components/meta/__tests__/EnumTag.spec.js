@@ -8,11 +8,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 
-vi.mock('@/services/metaEnumService', () => ({
+vi.mock('@/services/meta/metaEnumService', () => ({
   getEnum: vi.fn()
 }))
 
-import { getEnum } from '@/services/metaEnumService'
+import { getEnum } from '@/services/meta/metaEnumService'
 import EnumTag from '@/components/meta/EnumTag.vue'
 import { _resetEnumMetaCache } from '@/composables/useEnumMeta'
 

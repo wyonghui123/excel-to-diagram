@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { nextTick } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 
-vi.mock('@/services/boService', () => ({
+vi.mock('@/services/meta/boService', () => ({
   boService: {
     previewImport: vi.fn(),
     importDataAsync: vi.fn(),
@@ -16,13 +16,13 @@ vi.mock('@/services/boService', () => ({
 
 // [FIX 2026-12-05] loadSchema 用 Promise.all 同时拉 schema 与 /meta/objects,
 //   未 mock 时会发起真实请求 (无 Pinia → console 报错) 且 nextTick 无法等待完成
-vi.mock('@/services/objectTypeService', () => ({
+vi.mock('@/services/meta/objectTypeService', () => ({
   objectTypeService: {
     init: vi.fn().mockResolvedValue({})
   }
 }))
 
-vi.mock('@/services/metaService', () => ({
+vi.mock('@/services/meta/metaService', () => ({
   metaService: {
     getSchema: vi.fn(),
     getImportExportConfig: vi.fn(),
@@ -42,8 +42,8 @@ vi.mock('element-plus', async () => {
   }
 })
 
-const { boService } = await import('@/services/boService')
-const { metaService } = await import('@/services/metaService')
+const { boService } = await import('@/services/meta/boService')
+const { metaService } = await import('@/services/meta/metaService')
 
 describe('ImportDialog Component', () => {
   let wrapper

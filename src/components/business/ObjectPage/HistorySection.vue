@@ -33,7 +33,7 @@ import AuditLog from '../AuditLog/AuditLog.vue'
 import { AuditLogDetail } from '../AuditLogDetail'
 import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 import { useAuditLogs } from '@/composables/useAuditLogs'
-import metaService from '@/services/metaService'
+import metaService from '@/services/meta/metaService'
 
 const props = defineProps({
   objectType: {

@@ -6,7 +6,7 @@ vi.mock('@/utils/httpClient', () => ({
 }))
 
 import { apiV2 } from '@/utils/httpClient'
-import { fetchSchedulerStatus, runSchedulerJob } from '../schedulerService'
+import { fetchSchedulerStatus, runSchedulerJob } from '@/services/domain/P06/schedulerService'
 
 describe('schedulerService', () => {
   beforeEach(() => vi.clearAllMocks())

@@ -5,12 +5,12 @@ const mocks = vi.hoisted(() => ({
   reset: vi.fn()
 }))
 
-vi.mock('@/services/offlineQueue', () => ({
+vi.mock('@/services/platform/offlineQueue', () => ({
   getOfflineQueue: () => ({ clearAll: mocks.clearAll }),
   resetOfflineQueue: mocks.reset
 }))
 
-import { clearRfLocalState } from '@/services/rfLocalState'
+import { clearRfLocalState } from '@/services/platform/rfLocalState'
 
 describe('rfLocalState', () => {
   beforeEach(() => {

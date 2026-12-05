@@ -17,12 +17,12 @@ import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick, shall
 import { evaluateCondition } from '@/utils/safeExpression'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as ElementPlus from 'element-plus'
-import { boService } from '@/services/boService'
-import { metaService } from '@/services/metaService'
-import { dateFormatService } from '@/services/DateFormatService'
+import { boService } from '@/services/meta/boService'
+import { metaService } from '@/services/meta/metaService'
+import { dateFormatService } from '@/services/platform/DateFormatService'
 import { useFieldPolicy } from '../useFieldPolicy'
-import { suggestKeyTemplateCode as _suggestKeyTemplateCodeSvc } from '@/services/keyTemplateService'
-import { saveAllDrafts as _saveAllDraftsSvc, getDraftCreates as _getDraftCreatesSvc } from '@/services/draftPersistService'
+import { suggestKeyTemplateCode as _suggestKeyTemplateCodeSvc } from '@/services/meta/keyTemplateService'
+import { saveAllDrafts as _saveAllDraftsSvc, getDraftCreates as _getDraftCreatesSvc } from '@/services/meta/draftPersistService'
 import { useBoAction } from '@/composables/useBoAction'
 import { t as i18nT } from '@/i18n'
 // [DBG 2026-09-04] 产线 console 噪音治理: window 探测 useDebugMode 注册的 __archPage.debug,
@@ -30,7 +30,7 @@ import { t as i18nT } from '@/i18n'
 //   刷屏. 产线静默, 排查者调 window.__consoleBuffer.getLogs() 即可取全量.
 // [P0-4 2026-07-25] 接入 authStore.hasPermission, 替代 _checkPermission 占位实现
 import { useAuthStore } from '@/stores/authStore'
-import { can } from '@/services/permissionService'
+import { can } from '@/services/domain/P02/permissionService'
 import {
   isInternalProp,
   transformFilters,
@@ -40,7 +40,7 @@ import {
   buildFilterQueryParams,
   mergeFilters,
   addExportFilterParam as _addExportFilterParamSvc
-} from '@/services/filterService'
+} from '@/services/meta/filterService'
 import {
   transformColumns as _transformColumnsSvc,
   inferColumnPriority as _inferColumnPrioritySvc,
@@ -53,9 +53,9 @@ import {
   getDefaultOrdering as _getDefaultOrderingSvc,
   filterRowActions as _filterRowActionsSvc,
   inferFieldEditConfig as _inferFieldEditConfigSvc
-} from '@/services/metaTransformService'
+} from '@/services/meta/metaTransformService'
 // [M0 2026-11-16] 声明式条件可见性（列/动作）——未声明时恒为 true，行为不变
-import { isVisible as _isVisibleSvc, isActionVisible as _isActionVisibleSvc, buildFetcher } from '@/services/metaResourceService'
+import { isVisible as _isVisibleSvc, isActionVisible as _isActionVisibleSvc, buildFetcher } from '@/services/meta/metaResourceService'
 
 import { handleError, _extractInlineAvailability, _dbgLog, _dbgTrace } from './utils.js'
 import { createListQuery } from './useListQuery.js'

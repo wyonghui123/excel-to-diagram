@@ -95,7 +95,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useZIndex } from 'element-plus'
 import { useMessage } from '@/composables/useMessage'
-import * as filterVariantService from '@/services/filterVariantService'
+import * as filterVariantService from '@/services/meta/filterVariantService'
 
 const message = useMessage()
 

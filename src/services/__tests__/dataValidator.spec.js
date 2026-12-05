@@ -11,7 +11,7 @@ import {
   groupByLevel,
   ValidationLevel,
   ValidationType
-} from '../dataValidator.js'
+} from '@/services/domain/P05/dataValidator.js'
 
 describe('dataValidator', () => {
   describe('常量定义', () => {

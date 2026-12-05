@@ -264,7 +264,7 @@ import {
   patchJob,
   runNow,
   updateTrigger
-} from '@/services/jobService'
+} from '@/services/domain/P06/jobService'
 import { buildDefaults, schemaToFields, stripRedacted, toEpochSeconds } from '@/utils/jobParams'
 import { useEnumOptions } from '@/composables/useEnumOptions'
 

@@ -11,8 +11,8 @@
  */
 import {
   OFFLINE_EVIDENCE_STORE, OFFLINE_DB_NAME, openOfflineDb
-} from '@/services/offlineDb'
-import { uploadAttachment } from '@/services/attachmentService'
+} from '@/services/platform/offlineDb'
+import { uploadAttachment } from '@/services/meta/attachmentService'
 
 export { OFFLINE_EVIDENCE_STORE, OFFLINE_DB_NAME }
 

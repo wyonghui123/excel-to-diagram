@@ -99,7 +99,7 @@
 
 <script setup>
 import { ref, computed } from 'vue'
-import { confirmTask, escalateException, reverseMeasurement } from '@/services/taskBoardService'
+import { confirmTask, escalateException, reverseMeasurement } from '@/services/domain/X1/taskBoardService'
 import { isMoveKind } from '@/constants/taskKind'
 
 const props = defineProps({

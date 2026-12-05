@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { EnumService } from '../enumService.js'
+import { EnumService } from '@/services/meta/enumService.js'
 
 // vi.hoisted 让 mock 函数引用在 import 之前就创建
 const mocks = vi.hoisted(() => ({

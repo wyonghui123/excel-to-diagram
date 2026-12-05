@@ -57,7 +57,7 @@ describe('BOService AutoCRUD (MetaListPage enableAutoCrud)', () => {
   beforeEach(async () => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
-    const module = await import('@/services/boService')
+    const module = await import('@/services/meta/boService')
     boService = module.default
     if (boService.cache) {
       boService.cache.clear()

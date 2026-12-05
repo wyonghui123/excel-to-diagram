@@ -279,7 +279,7 @@ import { fetchTaskDetail, fetchTaskEvents, claimTask, derivePause, submitDecisio
   buildApprovalFlow,
   fetchParticipations, reassignTask, participateTask,
   fetchDelegations, createDelegation, revokeDelegation,
-  normalizeParticipations, canReassignTask, formatSlaRemaining, validateDelegationForm } from '@/services/taskService'
+  normalizeParticipations, canReassignTask, formatSlaRemaining, validateDelegationForm } from '@/services/domain/X1/taskService'
 import { statusLabel, statusTone } from '@/constants/taskStatus'
 import { useAuthStore } from '@/stores/authStore'
 import { resolveDetailPath } from '@/router/detailPathResolver'

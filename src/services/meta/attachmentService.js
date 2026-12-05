@@ -8,7 +8,7 @@
  * 约定：所有函数返回 httpClient 结果对象 { success, data, message, code, businessCode, traceId }
  */
 import { apiV1, downloadBlob } from '@/utils/httpClient'
-import { getEnum } from '@/services/metaEnumService'
+import { getEnum } from '@/services/meta/metaEnumService'
 
 /**
  * 附件分类下拉项（fail-closed：唯一来源为后端 attachment_category 枚举）

@@ -15,7 +15,7 @@ import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import StateTransitionButton from '@/components/bo/StateTransitionButton.vue'
 
-vi.mock('@/services/boService', () => ({
+vi.mock('@/services/meta/boService', () => ({
   default: {
     executeAction: vi.fn(),
     update: vi.fn(),
@@ -33,7 +33,7 @@ vi.mock('@element-plus/icons-vue', () => ({
   ArrowDown: { name: 'ArrowDown', render: () => null },
 }))
 
-import boService from '@/services/boService'
+import boService from '@/services/meta/boService'
 import { ElMessage } from 'element-plus'
 
 const createWrapper = (props = {}) => {

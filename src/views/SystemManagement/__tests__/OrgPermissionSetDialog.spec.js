@@ -13,7 +13,7 @@ const mockBoService = {
   dissociate: vi.fn()
 }
 
-vi.mock('@/services/boService', () => ({
+vi.mock('@/services/meta/boService', () => ({
   default: mockBoService
 }))
 

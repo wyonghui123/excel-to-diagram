@@ -1,5 +1,5 @@
 import { ref, type Ref } from 'vue'
-import * as permService from '@/services/permissionService'
+import * as permService from '@/services/domain/P02/permissionService'
 
 interface ConditionRule {
   id: number | string

@@ -127,7 +127,7 @@
 </template>
 
 <script>
-import { fetchEnumTypeValues } from '@/services/enumTypeService'
+import { fetchEnumTypeValues } from '@/services/meta/enumTypeService'
 
 const COLOR_SCHEMES = [
   {

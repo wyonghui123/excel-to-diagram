@@ -6,7 +6,7 @@
  */
 
 import { ref, shallowRef, computed, unref } from 'vue'
-import metaService from '@/services/metaService'
+import metaService from '@/services/meta/metaService'
 
 export function useUiMeta(objectTypeRef) {
   const meta = shallowRef(null)

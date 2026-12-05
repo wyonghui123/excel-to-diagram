@@ -34,7 +34,7 @@
 
 <script setup>
 import { onMounted, ref, watch } from 'vue'
-import { traceDocuments } from '@/services/docFlowService'
+import { traceDocuments } from '@/services/domain/X1/docFlowService'
 
 const props = defineProps({
   objectType: { type: String, required: true },

@@ -39,7 +39,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { ElMessageBox } from 'element-plus'
-import { getPermissionLevelLabel } from '@/services/permissionService'
+import { getPermissionLevelLabel } from '@/services/domain/P02/permissionService'
 
 interface ConditionRule {
   id: number | string

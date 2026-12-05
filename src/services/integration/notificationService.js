@@ -17,7 +17,7 @@
  */
 
 import { apiV1, apiV2 } from '@/utils/httpClient'
-import { objectTypeService } from '@/services/objectTypeService'
+import { objectTypeService } from '@/services/meta/objectTypeService'
 
 const BASE = '/notifications'
 

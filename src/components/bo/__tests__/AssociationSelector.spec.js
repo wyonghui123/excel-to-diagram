@@ -19,13 +19,13 @@ import { nextTick } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 import AssociationSelector from '@/components/bo/AssociationSelector.vue'
 
-vi.mock('@/services/boService', () => ({
+vi.mock('@/services/meta/boService', () => ({
   default: {
     query: vi.fn(),
   }
 }))
 
-import boService from '@/services/boService'
+import boService from '@/services/meta/boService'
 
 vi.mock('@element-plus/icons-vue', () => ({
   Search: { name: 'Search', render: () => null },

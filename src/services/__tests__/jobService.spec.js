@@ -19,7 +19,7 @@ import {
   retryRun,
   runNow,
   updateTrigger
-} from '../jobService'
+} from '@/services/domain/P06/jobService'
 
 describe('jobService', () => {
   beforeEach(() => vi.clearAllMocks())

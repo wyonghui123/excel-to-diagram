@@ -22,10 +22,10 @@ import ConditionRuleRow from './ConditionRuleRow.vue'
 import RuleBuilderGroup from './RuleBuilderGroup.vue'
 
 export { ConditionRuleBuilder, ConditionRuleRow, RuleBuilderGroup }
-export * from './types.ts'
-export * from './serializers.ts'
-export * from './operators.ts'
-export * from './rule-helpers.ts'
-export * from './rule-init.ts'
+export * from '@/composables/conditionRule/types'
+export * from '@/composables/conditionRule/serializers'
+export * from '@/composables/conditionRule/operators'
+export * from '@/composables/conditionRule/rule-helpers'
+export * from '@/composables/conditionRule/rule-init'
 
 export default ConditionRuleBuilder

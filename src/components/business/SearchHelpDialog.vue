@@ -207,9 +207,9 @@ import { ref, computed, watch, nextTick } from 'vue'
 import { Search, Clock, Check, InfoFilled, Loading } from '@element-plus/icons-vue'
 import MetaListPage from '@/components/business/MetaListPage/MetaListPage.vue'
 import HierarchicalTreePicker from '@/components/business/HierarchicalTreePicker'
-import boService from '@/services/boService'
-import { loadDimensionCodes, getResourceLabel } from '@/services/permissionService'
-import { objectTypeService } from '@/services/objectTypeService'
+import boService from '@/services/meta/boService'
+import { loadDimensionCodes, getResourceLabel } from '@/services/domain/P02/permissionService'
+import { objectTypeService } from '@/services/meta/objectTypeService'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },

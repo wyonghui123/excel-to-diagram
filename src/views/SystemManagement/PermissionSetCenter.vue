@@ -180,7 +180,7 @@ import { AppButton, AppInput, AppIcon } from '@/components/common'
 import PermissionDimensionSelector from '@/components/business/PermissionDimensionSelector/PermissionDimensionSelector.vue'
 import ConditionRuleEditor from '@/components/business/ConditionRuleEditor/ConditionRuleEditor.vue'
 import ImpactPreview from '@/components/business/ImpactPreview/ImpactPreview.vue'
-import * as permService from '@/services/permissionService'
+import * as permService from '@/services/domain/P02/permissionService'
 
 const route = useRoute()
 const router = useRouter()

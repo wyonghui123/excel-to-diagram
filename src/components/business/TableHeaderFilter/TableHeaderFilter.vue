@@ -258,7 +258,7 @@ async function loadEnumOptions() {
   if (!props.enumType || props.options?.length > 0 || dynamicOptions.value.length > 0) return
   enumLoading.value = true
   try {
-    const { default: EnumService } = await import('@/services/enumService.js')
+    const { default: EnumService } = await import('@/services/meta/enumService.js')
     const values = await EnumService.loadOptions(props.enumType, { cache: true, throwError: false })
     dynamicOptions.value = values.map(v => ({
       value: v.value || v.code,

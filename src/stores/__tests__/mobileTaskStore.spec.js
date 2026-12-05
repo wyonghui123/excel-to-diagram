@@ -14,12 +14,12 @@ const mocks = vi.hoisted(() => ({
   evidenceRemove: vi.fn()
 }))
 
-vi.mock('@/services/offlineQueue', async (importOriginal) => {
+vi.mock('@/services/platform/offlineQueue', async (importOriginal) => {
   const actual = await importOriginal()
   return { ...actual, getOfflineQueue: () => ({ enqueue: mocks.enqueue }) }
 })
 
-vi.mock('@/services/taskBoardService', () => ({
+vi.mock('@/services/domain/X1/taskBoardService', () => ({
   fetchTaskBoard: mocks.fetchTaskBoard,
   normalizeBoardResponse: mocks.normalizeBoardResponse,
   fetchWorkDetail: mocks.fetchWorkDetail,
@@ -27,15 +27,15 @@ vi.mock('@/services/taskBoardService', () => ({
   reportTaskException: mocks.reportTaskException
 }))
 
-vi.mock('@/services/taskService', () => ({
+vi.mock('@/services/domain/X1/taskService', () => ({
   claimTask: mocks.claimTask
 }))
 
-vi.mock('@/services/attachmentService', () => ({
+vi.mock('@/services/meta/attachmentService', () => ({
   uploadAttachment: mocks.uploadAttachment
 }))
 
-vi.mock('@/services/offlineEvidence', () => ({
+vi.mock('@/services/platform/offlineEvidence', () => ({
   getEvidenceStore: () => ({ put: mocks.evidencePut, remove: mocks.evidenceRemove })
 }))
 

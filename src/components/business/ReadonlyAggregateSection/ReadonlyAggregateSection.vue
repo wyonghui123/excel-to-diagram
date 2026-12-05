@@ -112,7 +112,7 @@ import { apiV1 } from '@/utils/httpClient'
 //   是同步读取（非响应式）。权限预览 tab 不经过 useMenuPermission.loadMenus，
 //   若不预取 schema，首屏会退化为英文原值。这里与 load() 并行预取并等待，
 //   保证 ResourceActionMatrix 首次渲染时标签就绪。
-import { getPermissionMatrixSchema } from '@/services/metaEnumService'
+import { getPermissionMatrixSchema } from '@/services/meta/metaEnumService'
 // [P2-Matrix-01] 复用 usePermissionMeta 单一真源（与 PermissionConfigPanel 同源）
 //   - 基础元数据（resource_action_matrix / action_labels / ...）
 //   - state_transition action_ref 合并（用于矩阵「更多动作」列）

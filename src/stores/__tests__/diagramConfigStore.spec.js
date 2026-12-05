@@ -5,7 +5,7 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { useDiagramConfigStore } from '../diagramConfigStore.js'
+import { useDiagramConfigStore } from '@/platform/diagram/diagramConfigStore.js'
 
 describe('diagramConfigStore', () => {
   beforeEach(() => {

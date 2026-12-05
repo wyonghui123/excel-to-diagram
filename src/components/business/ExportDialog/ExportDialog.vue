@@ -116,9 +116,9 @@
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue'
 import { useCrudMessage } from '@/composables/useCrudMessage'
-import { metaService } from '@/services/metaService'
+import { metaService } from '@/services/meta/metaService'
 import { useAuthStore } from '@/stores/authStore'
-import { can } from '@/services/permissionService'
+import { can } from '@/services/domain/P02/permissionService'
 
 const props = defineProps({
   visible: {
@@ -296,7 +296,7 @@ async function loadSchema() {
 
   loadingSchema.value = true
   try {
-    const { metaService } = await import('@/services/metaService')
+    const { metaService } = await import('@/services/meta/metaService')
     const result = await metaService.getSchema(props.objectType)
     if (result.success && result.data) {
       schema.value = result.data
@@ -396,7 +396,7 @@ async function handleExportSync() {
     params.options = params.options || {}
     params.options.include_annotations = userPickedAnnotation
 
-    const { boService } = await import('@/services/boService')
+    const { boService } = await import('@/services/meta/boService')
     // [NEW v3.20 2026-06-19] 透传 menuCode → 后端走"架构数据"前缀
     const result = await boService.exportData(effectiveObjectType, {
       ...params,
@@ -483,7 +483,7 @@ async function handleExportAsync() {
     params.options = params.options || {}
     params.options.include_annotations = userPickedAnnotationAsync
 
-    const { boService } = await import('@/services/boService')
+    const { boService } = await import('@/services/meta/boService')
     const startResult = await boService.exportDataAsync(effectiveObjectType, {
       ...params,
       menu_code: props.menuCode || undefined,

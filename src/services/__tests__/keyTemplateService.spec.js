@@ -25,7 +25,7 @@ import {
   hasInvalidParentId,
   applyKeyTemplateSuggestion,
   suggestKeyTemplateCode,
-} from '@/services/keyTemplateService'
+} from '@/services/meta/keyTemplateService'
 
 describe('keyTemplateService', () => {
   describe('extractParentParams', () => {

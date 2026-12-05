@@ -37,8 +37,8 @@ afterAll(() => {
   globalThis.matchMedia = _origMatchMedia
 })
 
-vi.mock('@/services/metaService', () => {
-  const actual = vi.importActual('@/services/metaService')
+vi.mock('@/services/meta/metaService', () => {
+  const actual = vi.importActual('@/services/meta/metaService')
   return {
     ...actual,
     default: {

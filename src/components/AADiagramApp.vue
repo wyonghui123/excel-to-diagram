@@ -130,8 +130,8 @@
 
 <script>
 import { useExcelParser } from '../composables/useExcelParser.js';
-import { extractSubDomains } from '../services/dataTransformer.js';
-import { buildDiagramData } from '../services/diagramDataBuilder.js';
+import { extractSubDomains } from '@/services/platform/dataTransformer.js';
+import { buildDiagramData } from '@/services/meta/diagramDataBuilder.js';
 import FileUploader from './FileUploader.vue';
 import DataPreview from './DataPreview.vue';
 import CenterDomainSelect from './CenterDomainSelect.vue';

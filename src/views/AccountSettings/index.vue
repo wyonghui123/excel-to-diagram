@@ -343,9 +343,9 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/authStore'
 import { useMessage } from '@/composables/useMessage'
 import { useUserPreferencesStore } from '@/stores/userPreferences'
-import { dateFormatService } from '@/services/DateFormatService'
+import { dateFormatService } from '@/services/platform/DateFormatService'
 import { AppCard, AppButton, AppInput, AppIcon } from '@/components/common'
-import * as authService from '@/services/authService'
+import * as authService from '@/services/domain/P02/authService'
 
 const authStore = useAuthStore()
 const prefStore = useUserPreferencesStore()

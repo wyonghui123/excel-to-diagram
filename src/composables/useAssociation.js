@@ -14,7 +14,7 @@
  */
 
 import { ref, computed } from 'vue'
-import boService from '@/services/boService'
+import boService from '@/services/meta/boService'
 
 export function useAssociation(objectType, options = {}) {
   const {

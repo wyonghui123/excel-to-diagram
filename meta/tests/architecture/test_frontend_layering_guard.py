@@ -15,7 +15,9 @@
      不得 import `views/`（components 由规则 2 覆盖，此规则补齐 services 与 composables）；
   7. FE-L1 业务平台不得 import `stores/`（横切，B→X）；
   8. FE-L0 技术平台中尚未被规则 3/4 覆盖的 constants / styles / components/ui
-     不得 import `views/`（T→D）。
+     不得 import `views/`（T→D）；
+  9. FE-L1 服务/composable 与横切 stores 不得 import `components/` 或 `views/`
+     （R11，服务与状态层只依赖下层能力）。
 
 存量冻结为下列文件集合，只减不增；新增违规即红（TBD-7）。
 
@@ -73,6 +75,13 @@ BUSINESS_PLATFORM_DIRS = (
     SRC_DIR / 'components' / 'common',
 )
 
+#: R11 约束目录：服务 / 状态 / 组合式函数层，不得反向依赖 UI。
+SERVICE_STORE_COMPOSABLE_DIRS = (
+    SRC_DIR / 'services',
+    SRC_DIR / 'stores',
+    SRC_DIR / 'composables',
+)
+
 #: FE-L0 技术平台中规则 3/4 未覆盖的目录（platform / utils 已有独立规则）。
 TECHNICAL_PLATFORM_DIRS = (
     SRC_DIR / 'constants',
@@ -101,14 +110,17 @@ FROZEN_BUSINESS_CROSSCUT_FILES = frozenset({
     'src/components/business/TenantSwitcher.vue',
     'src/components/common/TopNavHeader/TopNavHeader.vue',
     'src/composables/useMetaList.js',
-    'src/services/DateFormatService.js',
-    'src/services/baseService.js',
-    'src/services/graphqlClient.js',
-    'src/services/rfLocalState.js',
+    'src/services/platform/DateFormatService.js',
+    'src/services/platform/baseService.js',
+    'src/services/platform/graphqlClient.js',
+    'src/services/platform/rfLocalState.js',
 })
 
 #: T→D：constants / styles / components/ui 反向依赖 views 的存量（T4 已迁走 pageTypes，当前 0）。
 FROZEN_PLATFORM_DOMAIN_FILES = frozenset()
+
+#: R11：services / stores / composables 反向依赖 components/views 的存量（WP3 已清零）。
+FROZEN_SERVICE_UI_IMPORT_FILES = frozenset()
 
 VIEW_HTTP_RE = re.compile(
     r"from\s+['\"]axios['\"]|require\(\s*['\"]axios['\"]\s*\)|\bfetch\s*\(",
@@ -125,6 +137,9 @@ UTILS_UPWARD_IMPORT_RE = re.compile(
 PLATFORM_UPWARD_IMPORT_RE = re.compile(
     r"(?:from|import\()\s*['\"][^'\"]*(?:views|stores|services|router)/"
     r"|(?:from|import\()\s*['\"][^'\"]*components/business/",
+)
+SERVICE_UI_IMPORT_RE = re.compile(
+    r"(?:from|import\()\s*['\"][^'\"]*(?:components|views)/",
 )
 DIAGRAM_INTERNAL_IMPORT_RE = re.compile(
     r"(?:from|import\()\s*['\"][^'\"]*composables/useMermaid/"
@@ -209,6 +224,12 @@ def test_business_platform_no_crosscut_imports():
     actual = _scan_business_platform(CROSSCUT_IMPORT_RE)
     added = sorted(actual - FROZEN_BUSINESS_CROSSCUT_FILES)
     assert not added, '业务平台新增对 stores 的依赖（B→X）：%s' % added
+
+
+def test_services_no_ui_imports():
+    actual = _scan_many(SERVICE_STORE_COMPOSABLE_DIRS, SERVICE_UI_IMPORT_RE)
+    added = sorted(actual - FROZEN_SERVICE_UI_IMPORT_FILES)
+    assert not added, 'services/stores/composables 新增对 components/views 的依赖（R11）：%s' % added
 
 
 def test_technical_platform_no_domain_imports():

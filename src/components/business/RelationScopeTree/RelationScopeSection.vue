@@ -76,7 +76,7 @@ import {
 } from '@element-plus/icons-vue'
 import { useRelationClassifier, buildRelationScopeTree } from '@/composables/useRelationClassifier'
 import { AppButton } from '@/components/ui/AppButton'
-import { boService } from '@/services/boService'
+import { boService } from '@/services/meta/boService'
 import { nodeKeysToRelationCodes, nodeKeysToRelationIds, relationCodesToNodeKeys, relationIdsToNodeKeys } from '@/composables/useScopeTreeState'
 import { createTrace } from '@/utils/trace'
 import { createScopeGuard } from '@/composables/scopeGuard'

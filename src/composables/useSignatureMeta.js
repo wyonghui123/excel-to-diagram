@@ -7,7 +7,7 @@
  * 页面禁止复制状态中文名、色值与字段清单。
  */
 import { reactive, ref } from 'vue'
-import { metaService } from '@/services/metaService'
+import { metaService } from '@/services/meta/metaService'
 
 const cache = new Map()
 

@@ -58,7 +58,7 @@ import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 import ApprovalFlowSteps from '../ApprovalFlowSteps.vue'
-import { fetchTasks, fetchTaskDetail, fetchTaskEvents, buildApprovalProjection } from '@/services/taskService'
+import { fetchTasks, fetchTaskDetail, fetchTaskEvents, buildApprovalProjection } from '@/services/domain/X1/taskService'
 
 const props = defineProps({
   objectType: {

@@ -178,7 +178,7 @@
  */
 import { ref, computed, onMounted } from 'vue'
 import { Bottom, Right, Setting } from '@element-plus/icons-vue'
-import EnumService from '@/services/enumService'
+import EnumService from '@/services/meta/enumService'
 
 const props = defineProps({
   chartType: { type: String, required: true },

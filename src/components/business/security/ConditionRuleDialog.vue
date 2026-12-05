@@ -187,7 +187,7 @@ import { computed, watch } from 'vue'
 import { AppModal, AppButton } from '@/components/ui'
 import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
 import { ConditionRuleBuilder } from '@/components/business/ConditionRuleBuilder'
-import * as permService from '@/services/permissionService'
+import * as permService from '@/services/domain/P02/permissionService'
 import { useConditionRuleDialog } from '@/composables/useConditionRuleDialog'
 
 /**

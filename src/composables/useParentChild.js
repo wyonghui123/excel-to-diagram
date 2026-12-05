@@ -16,8 +16,8 @@
 
 import { ref, computed, watch, isRef } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import boService from '@/services/boService'
-import metaService from '@/services/metaService'
+import boService from '@/services/meta/boService'
+import metaService from '@/services/meta/metaService'
 
 export function useParentChild(parentObjectType, childObjectType, options = {}) {
   const {

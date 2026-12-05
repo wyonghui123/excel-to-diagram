@@ -128,7 +128,7 @@
 import { ref, reactive, computed, onMounted, watch, nextTick } from 'vue'
 import { AppButton, AppIcon } from '@/components/common'
 import SearchHelpDialog from '@/components/business/SearchHelpDialog.vue'
-import * as permService from '@/services/permissionService'
+import * as permService from '@/services/domain/P02/permissionService'
 import { useCrudMessage } from '@/composables/useCrudMessage'
 
 // [B2-2 2026-11-13] 维度层级/父子/父字段唯一来源 = 后端 meta：

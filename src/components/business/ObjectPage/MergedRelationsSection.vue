@@ -29,7 +29,7 @@
  */
 import { ref, computed, watch } from 'vue'
 import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
-import boService from '@/services/boService'
+import boService from '@/services/meta/boService'
 
 const props = defineProps({
   objectType: {

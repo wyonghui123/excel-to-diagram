@@ -18,7 +18,7 @@ import {
   normalizeOlapResponse,
   queryOlap,
   toCsv,
-} from '@/services/analyticsService'
+} from '@/services/integration/analyticsService'
 
 describe('analyticsService', () => {
   beforeEach(() => {

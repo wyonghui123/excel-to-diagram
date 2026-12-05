@@ -6,7 +6,7 @@
  * 运行: npx vitest run src/components/business/ConditionRuleBuilder/__tests__/serializers.spec.js
  */
 import { describe, it, expect } from 'vitest'
-import { serialize, serializeDisplay, formatValue, isBooleanFieldType, isDateFieldType, isNumberFieldType } from '../serializers.ts'
+import { serialize, serializeDisplay, formatValue, isBooleanFieldType, isDateFieldType, isNumberFieldType } from '@/composables/conditionRule/serializers'
 
 describe('serialize - flat (单层 v1)', () => {
   it('IN 多值', () => {

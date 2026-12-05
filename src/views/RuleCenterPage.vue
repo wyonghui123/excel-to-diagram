@@ -535,8 +535,8 @@ import { useAuthStore } from '@/stores/authStore'
 import RuleTracePanel from '@/components/business/RuleTrace/RuleTracePanel.vue'
 import ApprovalPolicyPanel from '@/views/RuleCenter/ApprovalPolicyPanel.vue'
 import { apiV1 } from '@/utils/httpClient'
-import { getRule, getRuleCenterViewConfig, getRuleConfigHistory, listRuleHolds, listRules, publishRuleConfig, releaseRuleHold, rollbackRuleConfig, simulateRule } from '@/services/ruleCenterService'
-import { createRuleDraft, listRuleHealth } from '@/services/ruleCenterService'
+import { getRule, getRuleCenterViewConfig, getRuleConfigHistory, listRuleHolds, listRules, publishRuleConfig, releaseRuleHold, rollbackRuleConfig, simulateRule } from '@/services/domain/X1/ruleCenterService'
+import { createRuleDraft, listRuleHealth } from '@/services/domain/X1/ruleCenterService'
 
 const FALLBACK_CONFIG = {
   title: '',

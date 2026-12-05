@@ -5,7 +5,7 @@
  * 用于前端动态生成 Tab 标签、菜单等展示名称。
  *
  * 使用方式：
- *   import { objectTypeService } from '@/services/objectTypeService'
+ *   import { objectTypeService } from '@/services/meta/objectTypeService'
  *
  *   // 初始化（应用启动时调用一次）
  *   await objectTypeService.init()

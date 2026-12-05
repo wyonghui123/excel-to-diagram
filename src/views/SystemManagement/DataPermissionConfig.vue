@@ -87,7 +87,7 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import * as permService from '@/services/permissionService'
+import * as permService from '@/services/domain/P02/permissionService'
 import { useMessage } from '@/composables/useMessage'
 import { FilterBar, MetaTable } from '@/components/common'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'

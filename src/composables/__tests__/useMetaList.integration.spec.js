@@ -35,20 +35,20 @@ const utilsSource = readFileSync(utilsPath, 'utf-8')
 const preferencesPath = resolve(__dirname, '../useMetaList/useListPreferences.js')
 const preferencesSource = readFileSync(preferencesPath, 'utf-8')
 
-const keyTemplateServicePath = resolve(__dirname, '../../services/keyTemplateService.js')
+const keyTemplateServicePath = resolve(__dirname, '../../services/meta/keyTemplateService.js')
 const keyTemplateServiceSource = readFileSync(keyTemplateServicePath, 'utf-8')
 
-const draftPersistServicePath = resolve(__dirname, '../../services/draftPersistService.js')
+const draftPersistServicePath = resolve(__dirname, '../../services/meta/draftPersistService.js')
 const draftPersistServiceSource = readFileSync(draftPersistServicePath, 'utf-8')
 
 describe('useMetaList 集成测试（PR 6）', () => {
   describe('集成：useMetaList import 2 service', () => {
     it('useMetaList.js 必须 import keyTemplateService.suggestKeyTemplateCode', () => {
-      expect(useMetaListSource).toContain(`import { suggestKeyTemplateCode as _suggestKeyTemplateCodeSvc } from '@/services/keyTemplateService'`)
+      expect(useMetaListSource).toContain(`import { suggestKeyTemplateCode as _suggestKeyTemplateCodeSvc } from '@/services/meta/keyTemplateService'`)
     })
 
     it('useMetaList.js 必须 import draftPersistService.saveAllDrafts + getDraftCreates', () => {
-      expect(useMetaListSource).toContain(`import { saveAllDrafts as _saveAllDraftsSvc, getDraftCreates as _getDraftCreatesSvc } from '@/services/draftPersistService'`)
+      expect(useMetaListSource).toContain(`import { saveAllDrafts as _saveAllDraftsSvc, getDraftCreates as _getDraftCreatesSvc } from '@/services/meta/draftPersistService'`)
     })
   })
 

@@ -6,13 +6,13 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
-vi.mock('@/services/analyticsService', async () => {
-  const actual = await vi.importActual('@/services/analyticsService')
+vi.mock('@/services/integration/analyticsService', async () => {
+  const actual = await vi.importActual('@/services/integration/analyticsService')
   return { ...actual, getModel: vi.fn(), queryOlap: vi.fn() }
 })
 
 import AnalyticsBoard from '@/components/analytics/AnalyticsBoard.vue'
-import { getModel, queryOlap } from '@/services/analyticsService'
+import { getModel, queryOlap } from '@/services/integration/analyticsService'
 
 const MODEL = {
   dimensions: [

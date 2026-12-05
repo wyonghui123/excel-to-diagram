@@ -13,7 +13,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ref, nextTick } from 'vue'
 
-vi.mock('@/services/boService', () => ({
+vi.mock('@/services/meta/boService', () => ({
   default: {
     queryAssociationsV2: vi.fn(),
     countAssociationsV2: vi.fn(),
@@ -24,7 +24,7 @@ vi.mock('@/services/boService', () => ({
   }
 }))
 
-import boService from '@/services/boService'
+import boService from '@/services/meta/boService'
 import { useAssociation } from '@/composables/useAssociation'
 
 describe('useAssociation', () => {

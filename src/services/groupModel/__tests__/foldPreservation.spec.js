@@ -3,7 +3,7 @@ import {
   extractGroupStates,
   applyGroupStates
 } from '@/services/groupModel/layoutPanelAdapter.js'
-import { applyDefaultExpandByScope, isSubtreeInScope } from '@/services/expandLevel.js'
+import { applyDefaultExpandByScope, isSubtreeInScope } from '@/platform/diagram/expandLevel.js'
 
 /**
  * 折叠状态保持回归测试 (2026-08-09)

@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useUserPreferencesStore } from '@/stores/userPreferences'
 import { useTenantStore } from '@/stores/tenantStore'
-import * as authService from '@/services/authService'
+import * as authService from '@/services/domain/P02/authService'
 import { logger } from '@/utils/logger'
 
 export const useAuthStore = defineStore('auth', () => {
@@ -173,7 +173,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
     // 3. 清理 RF 手持本地状态（草稿 / client_token / 离线队列），避免跨账号残留
     try {
-      const { clearRfLocalState } = await import('@/services/rfLocalState')
+      const { clearRfLocalState } = await import('@/services/platform/rfLocalState')
       await clearRfLocalState()
     } catch (e) {
       logger.warn('[authStore.logout] clear RF local state failed:', e)

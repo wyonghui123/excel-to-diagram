@@ -64,7 +64,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useCrudMessage } from '@/composables/useCrudMessage'
 import { Loading } from '@element-plus/icons-vue'
-import boService from '@/services/boService'
+import boService from '@/services/meta/boService'
 import OrgFunctionPanel from './components/OrgFunctionPanel.vue'
 
 // [P2-9 2026-08-29] Spec 16: 清理 groupId 兼容性，prop 统一为 orgId

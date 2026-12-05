@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 执行中（WP2 / WP1a / WP1b 已完成，待 WP3 / WP4） |
+| 状态 | 执行中（WP2 / WP1a / WP1b / WP3 已完成，待 WP4；前置 T9 未合并） |
 | 日期 | 2026-12-05 |
 | 依据 | [ADR-0001 前端分层收敛](file:///d:/filework/excel-to-diagram/docs/adr/ADR-0001-frontend-layering.md) |
 | 前置 | T9 体量棘轮（并行工作流，合并后才可执行 WP4） |
@@ -223,6 +223,25 @@ src/services/
 | 动态 import 路径漏改 | 迁移前 grep `import(` 与字符串拼接 |
 | 循环依赖暴露 | 迁移不动实现，仅改路径；build 会暴露 |
 | 大批量 diff 冲突 | 单独分支、尽快合并、期间冻结 `services/` 新文件 |
+
+### 4.6 执行记录（2026-12-05）
+
+- 归属清单：60 个根目录服务一次性分桶（清单评审与搬迁同批完成，未单独起 PR）：
+  - `platform/` 10：`baseService`、`graphqlClient`、`DateFormatService`、`dataTransformer`、`scopeToFilter`、`offlineDb`、`offlineQueue`、`offlineEvidence`、`rfLocalState`、`rfTelemetry`。
+  - `meta/` 23：`metaService`、`metaResourceService`、`metaTransformService`、`enumService`、`enumTypeService`、`metaEnumService`、`associationService`、`boService`、`objectTypeService`、`filterService`、`filterVariantService`、`columnOrderService`、`keyTemplateService`、`annotationService`、`actionPolicyService`、`conditionExpressionService`、`hierarchyService`、`draftPersistService`、`diagramDataBuilder`、`archDataConverter`、`serviceModuleDiagramBuilder`、`relationClassifier`、`attachmentService`。
+  - `domain/<码>/` 21：D02 `sourcingService`；D03 `handlingUnitService`；D05 `equipmentRuntimeService`；D06 `engineeringChangeService`、`signatureService`；D08 `supplierUninvoicedService`；P02 `authService`、`permissionService`；P03 `auditLogService`；P05 `excelParser`、`dataValidator`、`printService`、`extractionService`；P06 `jobService`、`schedulerService`；X1 `taskService`、`taskBoardService`、`ruleCenterService`、`approvalPolicyService`、`docFlowService`；X3 `amountTraceService`。
+  - `integration/` 6：`feishuService`、`integrationService`、`deepseekValidator`、`zhipuValidator`、`notificationService`、`analyticsService`。
+  - `expandLevel.js` 为 WP2 shim，直接删除（引用改 `@/platform/diagram/expandLevel`），不再计入服务清单。
+- 搬迁方式：`git mv` 60 个文件；codemod 改写 **254 文件 / 373 处** import 路径（含相对导入按旧位置解析后统一为 `@/services/...` 别名），第二遍改写 **46 文件 / 74 处** `vi.mock`/`vi.importActual` 等字符串路径；旧路径引用 grep 结果为 0，`src/services/*.js` 根目录为空。
+- 删除 WP2 兼容层：`src/services/expandLevel.js`、`src/services/scaleGuard/{guard,estimator}.js`、`src/stores/diagramConfigStore.js`；引用分别指向 `@/platform/diagram/*`。
+- R11（services/stores/composables 不引 components/views）：唯一违规 `composables/useConditionRuleDialog.js` 通过把 5 个纯逻辑模块（`types`/`operators`/`serializers`/`rule-init`/`rule-helpers`）迁入 `src/composables/conditionRule/` 合法消除，同步更新 `ConditionRuleBuilder.vue`、`ConditionRuleRow.vue`、`ConditionRuleBuilder/index.js`、`useConditionRuleDialog.js` 与 2 个 spec；守卫新增 `test_services_no_ui_imports`，冻结集为空。
+- 守卫：`test_frontend_layering_guard.py` 10/10 通过；B→X 冻结名单 4 条 services 路径同步为 `services/platform/*`。
+- 构建：`npm run build` 通过，`[chunk-cycles] OK: 138 个 chunk`。
+- 单测（前端全量对照 HEAD 基线）：基线失败 160 条，迁移后有效失败集与基线一致；唯一新增的 `omissions-8.spec.js` 失败来自 codemod 误改 `resolve(__dirname, ...)` 字符串（4 处，3 个 spec），已改为 `../../services/...` 并复跑通过；另 2 条 5s 超时单独复跑均通过（全量并发下的抖动），无模块解析错误。
+- 存量失败（与 WP2/WP1b 记录一致，本次未新增）：`boService.spec.js` 204 用例（`httpClient.js` 对空响应按 `PARSE_ERROR` 返回，测试期望 `result === true`）、`diagramConfigStore*`（期望已移除的 `update` 与旧默认值）、`useMetaList.removeNewRow.spec.js` 4 条、`enumColor.spec.js` 1 条。
+- 全量回归：`test.py --all --chunks 8` 批 1/8（5575 用例）38 failed / 5088 passed / 449 skipped（7:07）；失败全部为 meta 后端用例（org_scope 声明、`bo_api` 缺失函数、rule_center 403、schema 漂移等），启动日志明确提示 `vendor_account.yaml` 为其他会话在途 schema 改动。剩余 7 批按 WP1b 先例未跑完（整轮约 1 小时），未执行 `--failed`（失败均为并行会话/存量，与本轮无关）；前端侧已用全量单测与 HEAD 基线逐条比对。
+- 浏览器冒烟：执行时 FE/BE 未启动，未执行；本次为纯路径迁移，解析风险由构建、守卫与前端全量单测覆盖，服务可用后补冒烟。
+- diff 规模：324 文件，+466 / -488（含 rename 与 import 路径改写）。
 
 ---
 

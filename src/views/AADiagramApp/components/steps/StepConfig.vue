@@ -187,7 +187,7 @@ import CenterDomainSelect from '../../../../components/CenterDomainSelect.vue'
 import ServiceModuleConfig from '../../../../components/ServiceModuleConfig.vue'
 import LayoutSelector from '../LayoutSelector.vue'
 import { useLayoutControl } from '../../../../composables/useLayoutControl'
-import { useDiagramConfigStore } from '../../../../stores/diagramConfigStore'
+import { useDiagramConfigStore } from '@/platform/diagram/diagramConfigStore'
 
 export default {
   name: 'StepConfig',

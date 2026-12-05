@@ -318,7 +318,7 @@ import {
   updateBinding,
   updateTemplate,
   validateTemplate
-} from '@/services/printService'
+} from '@/services/domain/P05/printService'
 
 const message = useMessage()
 const authStore = useAuthStore()

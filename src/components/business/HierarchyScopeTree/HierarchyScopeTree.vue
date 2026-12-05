@@ -110,7 +110,7 @@ import { ref, computed, watch, onMounted, nextTick, shallowRef } from 'vue'
 import {
   Search, Loading, Expand, Fold, Select, CircleClose, RefreshRight, FolderOpened
 } from '@element-plus/icons-vue'
-import { boService } from '@/services/boService'
+import { boService } from '@/services/meta/boService'
 import { AppButton } from '@/components/ui/AppButton'
 import { AppInput } from '@/components/ui/AppInput'
 import { createScopeGuard } from '@/composables/scopeGuard'

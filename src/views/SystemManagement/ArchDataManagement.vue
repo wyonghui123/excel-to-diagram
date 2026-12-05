@@ -87,7 +87,7 @@ import { MultiObjectManagementPage } from '@/components/business/MultiObjectMana
 import ArchDataChartSwitcher from '@/views/SystemManagement/components/ArchDataChart/ArchDataChartSwitcher.vue'
 import ChartMiniToolbar from '@/views/SystemManagement/components/ArchDataChart/ChartMiniToolbar.vue'
 import { createDefaultChartConfig } from '@/views/SystemManagement/components/ArchDataChart/chartConfigDefaults.js'
-import { useDiagramConfigStore } from '@/stores/diagramConfigStore'
+import { useDiagramConfigStore } from '@/platform/diagram/diagramConfigStore'
 
 defineOptions({ name: 'ArchDataManagement' })
 

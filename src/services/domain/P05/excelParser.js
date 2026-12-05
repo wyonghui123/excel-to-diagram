@@ -4,7 +4,7 @@ import {
   extractBusinessObjectFields,
   extractRelationshipFields,
   extractAnnotationFields
-} from '../utils/fieldExtractors.js';
+} from '@/utils/fieldExtractors';
 
 /**
  * excelParser - Excel/CSV文件解析服务

@@ -62,7 +62,7 @@
 
 <script setup>
 import { ref, computed } from 'vue'
-import * as permService from '@/services/permissionService'
+import * as permService from '@/services/domain/P02/permissionService'
 import { useMessage } from '@/composables/useMessage'
 
 const props = defineProps({ visible: Boolean })

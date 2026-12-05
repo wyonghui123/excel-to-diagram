@@ -14,14 +14,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { nextTick } from 'vue'
 
-vi.mock('@/services/boService', () => ({
+vi.mock('@/services/meta/boService', () => ({
   default: {
     searchValueHelp: vi.fn(),
     resolveValueHelp: vi.fn(),
   }
 }))
 
-import boService from '@/services/boService'
+import boService from '@/services/meta/boService'
 import { useValueHelp } from '@/composables/useValueHelp'
 
 describe('useValueHelp', () => {

@@ -5,7 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from '@/stores/authStore'
 
 // Mock factories: vi.fn() 必须在 factory 内部创建以避免 hoist 问题
-vi.mock('@/services/metaService', () => ({
+vi.mock('@/services/meta/metaService', () => ({
   metaService: {
     getSchema: vi.fn(),
     getHierarchyConfig: vi.fn(),
@@ -14,7 +14,7 @@ vi.mock('@/services/metaService', () => ({
   }
 }))
 
-vi.mock('@/services/boService', () => ({
+vi.mock('@/services/meta/boService', () => ({
   boService: {
     exportData: vi.fn(),
     exportDataAsync: vi.fn(),
@@ -28,8 +28,8 @@ vi.mock('element-plus', () => ({
 }))
 
 // Top-level imports（vi.mock 已被 hoist，import 自动应用 mock）
-import { metaService } from '@/services/metaService'
-import { boService } from '@/services/boService'
+import { metaService } from '@/services/meta/metaService'
+import { boService } from '@/services/meta/boService'
 import ExportDialog from '../ExportDialog.vue'
 
 describe('ExportDialog Component', () => {

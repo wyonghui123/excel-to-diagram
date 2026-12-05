@@ -13,7 +13,7 @@
  *       handleRulePickerConfirm(rule, selection) → 更新 rule.value + picker 缓存
  */
 
-import * as permServiceDefault from '@/services/permissionService'
+import * as permServiceDefault from '@/services/domain/P02/permissionService'
 
 // [v29 2026-08-27] 层级化 picker — 维度白名单
 //   与后端 chain_owner_resolver.HIERARCHY_CHAIN / permission_dimension_api._PARENT_INFO_MAP
@@ -141,7 +141,7 @@ export function isBizkeyRuleValue(rule) {
 /**
  * 创建 picker fetcher — 工厂模式接收 permService
  *
- * @param permService  默认从 '@/services/permissionService' 导入，可被父组件覆盖（用于 mock 测试）
+ * @param permService  默认从 '@/services/domain/P02/permissionService' 导入，可被父组件覆盖（用于 mock 测试）
  * @returns (rule, ctx, params) => Promise
  *
  * 字段 picker:

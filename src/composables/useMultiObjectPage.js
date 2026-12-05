@@ -88,10 +88,10 @@ import { useFilterFlow } from './useFilterFlow'
 import { useContextFilterSource } from './filterSources/useContextFilterSource'
 import { useScopeFilterSource } from './filterSources/useScopeFilterSource'
 import { useHierarchyTypes } from './useHierarchyTypes'
-import * as hierarchyService from '@/services/hierarchyService'
-import { stripIdPrefix } from '@/services/archDataConverter'
+import * as hierarchyService from '@/services/meta/hierarchyService'
+import { stripIdPrefix } from '@/services/meta/archDataConverter'
 import { useAuthStore } from '@/stores/authStore'
-import { can } from '@/services/permissionService'
+import { can } from '@/services/domain/P02/permissionService'
 
 /**
  * 约定：FK 字段命名 = 父对象类型 + '_id'

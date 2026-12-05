@@ -15,7 +15,7 @@
 
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { getMetaActions } from '@/services/auditLogService'
+import { getMetaActions } from '@/services/domain/P03/auditLogService'
 
 export const useAuditMetaStore = defineStore('auditMeta', () => {
   // state

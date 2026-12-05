@@ -69,7 +69,7 @@
 import { ref, computed } from 'vue'
 import { ArrowDown } from '@element-plus/icons-vue'
 import { useCrudMessage } from '@/composables/useCrudMessage'
-import boService from '@/services/boService'
+import boService from '@/services/meta/boService'
 
 const props = defineProps({
   objectType: {

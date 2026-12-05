@@ -81,7 +81,7 @@
 
 <script setup>
 import { computed } from 'vue'
-import * as permService from '@/services/permissionService'
+import * as permService from '@/services/domain/P02/permissionService'
 
 const props = defineProps({
   user: { type: Object, required: true }

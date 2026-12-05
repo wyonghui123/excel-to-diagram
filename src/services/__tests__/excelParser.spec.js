@@ -12,7 +12,7 @@ import {
   parseBusinessObjects,
   parseRelationships,
   parseServiceModuleRelationships
-} from '../excelParser.js'
+} from '@/services/domain/P05/excelParser.js'
 
 // Mock xlsx so parseExcelFile can run in happy-dom
 vi.mock('xlsx', () => {

@@ -125,7 +125,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { AppCard, AppButton } from '@/components/common'
 import { useTaskInbox } from '@/composables/useTaskInbox'
-import { BATCH_MAX_SIZE } from '@/services/taskService'
+import { BATCH_MAX_SIZE } from '@/services/domain/X1/taskService'
 import { statusLabel } from '@/constants/taskStatus'
 
 defineEmits(['open-detail'])

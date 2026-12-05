@@ -12,11 +12,11 @@
  *
  * @module services/offlineQueue
  */
-import { confirmTask, reportTaskException } from '@/services/taskBoardService'
+import { confirmTask, reportTaskException } from '@/services/domain/X1/taskBoardService'
 import { resolveRfIdentity } from '@/utils/rfIdentity'
-import { track } from '@/services/rfTelemetry'
-import { openOfflineDb, OFFLINE_DB_NAME, OFFLINE_STORE } from '@/services/offlineDb'
-import { hydrateEntryEvidence } from '@/services/offlineEvidence'
+import { track } from '@/services/platform/rfTelemetry'
+import { openOfflineDb, OFFLINE_DB_NAME, OFFLINE_STORE } from '@/services/platform/offlineDb'
+import { hydrateEntryEvidence } from '@/services/platform/offlineEvidence'
 
 export { OFFLINE_DB_NAME, OFFLINE_STORE }
 export const OFFLINE_MAX_ITEMS = 200

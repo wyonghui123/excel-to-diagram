@@ -7,7 +7,7 @@ import {
   isVisible,
   mergeFieldPolicies,
   setCurrentRoles,
-} from '@/services/metaResourceService'
+} from '@/services/meta/metaResourceService'
 
 afterEach(() => {
   setCurrentRoles(null)

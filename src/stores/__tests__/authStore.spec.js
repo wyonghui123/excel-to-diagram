@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   updateProfile: vi.fn()
 }))
 
-vi.mock('@/services/authService', () => ({
+vi.mock('@/services/domain/P02/authService', () => ({
   login: mocks.login,
   logout: mocks.logout,
   getCurrentUser: mocks.getCurrentUser,

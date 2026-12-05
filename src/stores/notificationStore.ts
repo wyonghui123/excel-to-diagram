@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { io, type Socket } from 'socket.io-client'
-import * as notificationService from '@/services/notificationService'
+import * as notificationService from '@/services/integration/notificationService'
 
 /**
  * 消息中心 store（FR-10）

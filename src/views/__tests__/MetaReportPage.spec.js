@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => ({
   apiGetV2: vi.fn(),
 }))
 
-vi.mock('@/services/metaService', () => ({
+vi.mock('@/services/meta/metaService', () => ({
   default: { getViewConfig: mocks.getViewConfig },
 }))
 

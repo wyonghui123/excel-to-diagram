@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest'
 import {
   buildServiceModuleDiagramData,
   LAYOUT_TEMPLATES
-} from '../serviceModuleDiagramBuilder.js'
+} from '@/services/meta/serviceModuleDiagramBuilder.js'
 
 describe('serviceModuleDiagramBuilder', () => {
   // 测试数据

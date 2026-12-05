@@ -1,9 +1,9 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useImportResults } from './useImportResults'
 import { useCrudMessage } from '@/composables/useCrudMessage'
-import { boService } from '@/services/boService'
-import { metaService } from '@/services/metaService'
-import { objectTypeService } from '@/services/objectTypeService'
+import { boService } from '@/services/meta/boService'
+import { metaService } from '@/services/meta/metaService'
+import { objectTypeService } from '@/services/meta/objectTypeService'
 
 /**
  * 导入向导状态机：步骤切换 / 文件选择 / 预览校验 / 异步导入任务 / 最小化浮窗。
@@ -514,7 +514,7 @@ export function useImportWizard(props, emit) {
 
   async function downloadTemplate() {
     try {
-      const { boService } = await import('@/services/boService')
+      const { boService } = await import('@/services/meta/boService')
       const types = props.multiTypeMode && selectedMultiTypes.value.length > 0
         ? [...selectedMultiTypes.value]
         : [props.objectType]

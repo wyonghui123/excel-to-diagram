@@ -144,7 +144,7 @@ import { ElMessage } from 'element-plus'
 import {
   getHandlingUnitContents,
   queryDocumentHuLinks
-} from '@/services/handlingUnitService'
+} from '@/services/domain/D03/handlingUnitService'
 
 const docType = ref('receipt')
 const docNo = ref('')

@@ -184,11 +184,11 @@ import { useRouter } from 'vue-router'
 import { useNotificationStore } from '@/stores/notificationStore'
 import { useMessage } from '@/composables/useMessage'
 import { t } from '@/i18n'
-import { objectTypeService } from '@/services/objectTypeService'
+import { objectTypeService } from '@/services/meta/objectTypeService'
 import {
   EVENT_TYPES,
   listObjectTypeOptions,
-} from '@/services/notificationService'
+} from '@/services/integration/notificationService'
 
 const router = useRouter()
 const store = useNotificationStore()

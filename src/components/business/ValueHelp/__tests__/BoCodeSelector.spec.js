@@ -20,13 +20,13 @@ import BoCodeSelector from '@/components/business/ValueHelp/BoCodeSelector.vue'
 void flushPromises
 
 // Mock boService
-vi.mock('@/services/boService', () => ({
+vi.mock('@/services/meta/boService', () => ({
   default: {
     pickBoByCode: vi.fn()
   }
 }))
 
-import boService from '@/services/boService'
+import boService from '@/services/meta/boService'
 
 const stubs = {
   'el-input': {

@@ -8,7 +8,7 @@
  * @module composables/useOnlineStatus
  */
 import { onMounted, onUnmounted, ref } from 'vue'
-import { getOfflineQueue } from '@/services/offlineQueue'
+import { getOfflineQueue } from '@/services/platform/offlineQueue'
 
 function currentOnline() {
   try {

@@ -11,7 +11,7 @@ vi.mock('@/utils/httpClient', () => {
 })
 
 import { apiV2 } from '@/utils/httpClient'
-import { runAction } from '@/services/metaResourceService'
+import { runAction } from '@/services/meta/metaResourceService'
 
 beforeEach(() => {
   vi.clearAllMocks()

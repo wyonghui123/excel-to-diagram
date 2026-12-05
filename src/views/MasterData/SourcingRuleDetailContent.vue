@@ -215,7 +215,7 @@
 import { ref, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { PageShell } from '@/components/business/PageShell'
-import { resolveSourcing, validateSourcingRule } from '@/services/sourcingService'
+import { resolveSourcing, validateSourcingRule } from '@/services/domain/D02/sourcingService'
 import { logger } from '@/utils/logger'
 
 defineOptions({ name: 'SourcingRuleDetailContent' })

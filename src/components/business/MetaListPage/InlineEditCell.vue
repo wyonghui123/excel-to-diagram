@@ -121,7 +121,7 @@
 import { ref, computed, watch, nextTick, reactive } from 'vue'
 import { Edit } from '@element-plus/icons-vue'
 import ValueHelpField from '@/components/business/ValueHelpField.vue'
-import { boService } from '@/services/boService.js'
+import { boService } from '@/services/meta/boService.js'
 import { formatDate } from '@/composables/useMetaList'
 // [FIX] 显式导入 Element Plus 组件以支持动态 <component :is> 渲染
 //   - unplugin-vue-components 只能自动导入模板中的字面量标签

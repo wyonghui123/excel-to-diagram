@@ -136,7 +136,7 @@ import { Loading } from '@element-plus/icons-vue'
 import { ElMessageBox } from 'element-plus'
 import { useMessage } from '@/composables/useMessage'
 import { useSignatureMeta } from '@/composables/useSignatureMeta'
-import { getSignContext, submitSignAction } from '@/services/signatureService'
+import { getSignContext, submitSignAction } from '@/services/domain/D06/signatureService'
 import { optionBadgeType, optionLabel } from './columnUtils'
 
 const route = useRoute()

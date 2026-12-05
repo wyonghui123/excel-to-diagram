@@ -7,14 +7,14 @@ const mocks = vi.hoisted(() => ({
   listChanges: vi.fn()
 }))
 
-vi.mock('@/services/engineeringChangeService', () => ({
+vi.mock('@/services/domain/D06/engineeringChangeService', () => ({
   listChanges: mocks.listChanges,
   default: { listChanges: mocks.listChanges }
 }))
 
 // [T13-9 2026-11-13] 枚举改为后端 batch 下发后，单元测试禁止走真实网络：
 // 之前未 mock 导致 getEnum 重试超时，onMounted 的 await 阻塞 listChanges。
-vi.mock('@/services/metaEnumService', () => ({
+vi.mock('@/services/meta/metaEnumService', () => ({
   getEnum: vi.fn(async name =>
     name === 'engineering_change_status'
       ? [

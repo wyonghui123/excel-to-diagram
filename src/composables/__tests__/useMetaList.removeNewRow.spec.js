@@ -28,7 +28,7 @@ const metaListPageSource = readFileSync(metaListPagePath, 'utf-8')
 
 // [2026-11-13] 新行判定与动作过滤已下沉到 actionPolicyService（metaTransformService 仅做委托），
 // 契约检查随之指向新落点，避免断言过时的源码位置。
-const filterRowActionsPath = resolve(__dirname, '../../services/actionPolicyService.js')
+const filterRowActionsPath = resolve(__dirname, '../../services/meta/actionPolicyService.js')
 const filterRowActionsSource = readFileSync(filterRowActionsPath, 'utf-8')
 
 describe('useMetaList.removeNewRow (2026-06-13 BUG 修复)', () => {

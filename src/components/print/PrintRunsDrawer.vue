@@ -88,7 +88,7 @@ import {
   openPdfBlob,
   reprintRun,
   savePdfBlob
-} from '@/services/printService'
+} from '@/services/domain/P05/printService'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },

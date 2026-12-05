@@ -1,5 +1,5 @@
 import { computed } from 'vue'
-import { useDiagramConfigStore } from '@/stores/diagramConfigStore'
+import { useDiagramConfigStore } from '@/platform/diagram/diagramConfigStore'
 
 // 从 GroupItem.vue 抽取的显示助手（名称/颜色/类型标签/提示），供树节点与旧组件复用
 // colorMapping 由调用方传入（来自 props），store 不持有该字段

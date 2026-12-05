@@ -24,7 +24,7 @@ vi.mock('@/utils/api', () => ({
   getAuthHeaders: () => ({ Authorization: 'Bearer test-token' })
 }))
 
-import { metaService } from '@/services/metaService'
+import { metaService } from '@/services/meta/metaService'
 import { useUiMeta } from '@/composables/useUiMeta'
 
 function makeMeta(type, version) {

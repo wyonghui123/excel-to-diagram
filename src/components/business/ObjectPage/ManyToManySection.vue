@@ -25,7 +25,7 @@
 import { ref, computed, shallowRef, inject } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import MetaListPage from '../MetaListPage/MetaListPage.vue'
-import boService from '@/services/boService'
+import boService from '@/services/meta/boService'
 import { useCrudMessage } from '@/composables/useCrudMessage'
 
 const props = defineProps({

@@ -12,7 +12,7 @@
  */
 
 import { ref } from 'vue'
-import { getEnumBatch } from '@/services/metaEnumService'
+import { getEnumBatch } from '@/services/meta/metaEnumService'
 
 /**
  * @param {string[]|string} names 枚举名列表

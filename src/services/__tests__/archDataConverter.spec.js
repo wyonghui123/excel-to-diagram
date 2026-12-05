@@ -10,7 +10,7 @@ import {
   buildPreviewDataFromArchData,
   convertToCenterScope,
   convertToRelationNodeIds
-} from '../archDataConverter.js'
+} from '@/services/meta/archDataConverter.js'
 
 // Mock httpClient.apiV2
 const mockApiV2Get = vi.fn()

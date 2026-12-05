@@ -226,7 +226,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useMessage } from '@/composables/useMessage'
-import { getAmountTrace, recalcAmount } from '@/services/amountTraceService'
+import { getAmountTrace, recalcAmount } from '@/services/domain/X3/amountTraceService'
 import { formatFixed } from '@/utils/valueFormat'
 
 const props = defineProps({

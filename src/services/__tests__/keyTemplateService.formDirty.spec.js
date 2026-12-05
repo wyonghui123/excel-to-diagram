@@ -36,7 +36,7 @@ import {
   resetKeyTemplateCode,
   applyKeyTemplateSuggestion,
   suggestKeyTemplateCode,
-} from '@/services/keyTemplateService'
+} from '@/services/meta/keyTemplateService'
 
 describe('keyTemplateService - formDirtyFields 路径 [NEW 2026-06-10]', () => {
   describe('shouldSkipSuggestionForForm', () => {
