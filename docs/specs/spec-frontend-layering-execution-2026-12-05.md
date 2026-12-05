@@ -282,6 +282,8 @@ $env:TEST_PROJECT_ROOT='d:\filework\excel-to-diagram'; python d:\filework\test.p
 
 存量违规进冻结名单，只减不增；新增违规直接失败。名单文件与守卫同目录维护。
 
+执行情况（2026-12-06）：R10 已落地为 `test_primitives_no_engine_imports`（`PRIMITIVE_FILES` 6 个、`ENGINE_FILES` 7 个，冻结集为空，实测 0 违规）；守卫 11/11 通过。R12 待 WP4 随 T9 合并接入。
+
 ---
 
 ## 7. 验收总表

@@ -17,7 +17,8 @@
   8. FE-L0 技术平台中尚未被规则 3/4 覆盖的 constants / styles / components/ui
      不得 import `views/`（T→D）；
   9. FE-L1 服务/composable 与横切 stores 不得 import `components/` 或 `views/`
-     （R11，服务与状态层只依赖下层能力）。
+     （R11，服务与状态层只依赖下层能力）；
+ 10. FE-L1 primitive 组件不得 import engine 组件（R10，基础控件不反向依赖页面编排）。
 
 存量冻结为下列文件集合，只减不增；新增违规即红（TBD-7）。
 
@@ -122,6 +123,28 @@ FROZEN_PLATFORM_DOMAIN_FILES = frozenset()
 #: R11：services / stores / composables 反向依赖 components/views 的存量（WP3 已清零）。
 FROZEN_SERVICE_UI_IMPORT_FILES = frozenset()
 
+#: R10：primitive（基础控件 / 弹窗）与 engine（页面级编排）文件名单。
+PRIMITIVE_FILES = (
+    COMPONENTS_DIR / 'business' / 'MetaTable.vue',
+    COMPONENTS_DIR / 'business' / 'MetaForm.vue',
+    COMPONENTS_DIR / 'business' / 'MetaDialog.vue',
+    COMPONENTS_DIR / 'bo' / 'StateTransitionButtons.vue',
+    COMPONENTS_DIR / 'business' / 'ImportDialog' / 'ImportDialog.vue',
+    COMPONENTS_DIR / 'business' / 'ExportDialog' / 'ExportDialog.vue',
+)
+ENGINE_FILES = (
+    COMPONENTS_DIR / 'business' / 'MetaListPage' / 'MetaListPage.vue',
+    COMPONENTS_DIR / 'business' / 'DetailPage' / 'DetailPage.vue',
+    COMPONENTS_DIR / 'business' / 'DetailPage' / 'AssociationSection.vue',
+    COMPONENTS_DIR / 'business' / 'ObjectPage' / 'ObjectPage.vue',
+    COMPONENTS_DIR / 'business' / 'ObjectPage' / 'AssociationSection.vue',
+    COMPONENTS_DIR / 'business' / 'MultiObjectHubPage' / 'MultiObjectHubPage.vue',
+    COMPONENTS_DIR / 'business' / 'PageShell' / 'PageShell.vue',
+)
+
+#: R10：primitive 反向依赖 engine 的存量（迁移后当前 0）。
+FROZEN_PRIMITIVE_ENGINE_IMPORT_FILES = frozenset()
+
 VIEW_HTTP_RE = re.compile(
     r"from\s+['\"]axios['\"]|require\(\s*['\"]axios['\"]\s*\)|\bfetch\s*\(",
 )
@@ -140,6 +163,11 @@ PLATFORM_UPWARD_IMPORT_RE = re.compile(
 )
 SERVICE_UI_IMPORT_RE = re.compile(
     r"(?:from|import\()\s*['\"][^'\"]*(?:components|views)/",
+)
+PRIMITIVE_ENGINE_IMPORT_RE = re.compile(
+    r"(?:from|import\()\s*['\"][^'\"]*(?:%s)" % '|'.join(
+        sorted({path.stem for path in ENGINE_FILES})
+    ),
 )
 DIAGRAM_INTERNAL_IMPORT_RE = re.compile(
     r"(?:from|import\()\s*['\"][^'\"]*composables/useMermaid/"
@@ -230,6 +258,12 @@ def test_services_no_ui_imports():
     actual = _scan_many(SERVICE_STORE_COMPOSABLE_DIRS, SERVICE_UI_IMPORT_RE)
     added = sorted(actual - FROZEN_SERVICE_UI_IMPORT_FILES)
     assert not added, 'services/stores/composables 新增对 components/views 的依赖（R11）：%s' % added
+
+
+def test_primitives_no_engine_imports():
+    actual = _scan_files(PRIMITIVE_FILES, PRIMITIVE_ENGINE_IMPORT_RE)
+    added = sorted(actual - FROZEN_PRIMITIVE_ENGINE_IMPORT_FILES)
+    assert not added, 'primitive 组件新增对 engine 组件的依赖（R10）：%s' % added
 
 
 def test_technical_platform_no_domain_imports():
