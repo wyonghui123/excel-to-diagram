@@ -1,0 +1,174 @@
+// 预览(步骤 2)与结果(步骤 4)共用的展示样式块。
+// 由 ImportStepPreview.vue / ImportStepResult.vue 各自 scoped 引入，编译后互不干扰。
+
+.sheets-info__title {
+  margin: 0 0 var(--spacing-sm);
+  font-size: var(--el-font-size-base, 14px);
+  font-weight: 500;
+  color: var(--el-text-color-primary, #303133);
+}
+
+// [NEW v1.2.13 2026-06-19] 总览统计条 - 紧凑 inline 布局
+// [v1.2.30 2026-06-25] 简约风: 去掉 6 色背景块, 改为白底 + 细分割线 + 文字色
+.overview-strip {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: var(--spacing-md);
+  padding: 0;
+  border: 1px solid var(--el-border-color-lighter, #ebeef5);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--el-fill-color-blank, #fff);
+  overflow: hidden;
+
+  &--result {
+    // 6 列场景, 允许换行但保持紧凑
+  }
+
+  &--inline {
+    .overview-strip__item {
+      flex-direction: row;
+      gap: var(--spacing-xs);
+      padding: 6px 12px;
+      border-right: 1px solid var(--el-border-color-lighter, #ebeef5);
+
+      &:last-child {
+        border-right: none;
+      }
+    }
+    .overview-strip__value {
+      font-size: 14px;
+    }
+    .overview-strip__label {
+      margin-top: 0;
+    }
+  }
+
+  &__item {
+    flex: 1 1 auto;
+    min-width: 80px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: var(--spacing-sm) var(--spacing-md);
+    text-align: center;
+    border-right: 1px solid var(--el-border-color-lighter, #ebeef5);
+    transition: all 0.2s;
+
+    &:last-child {
+      border-right: none;
+    }
+
+    // [v1.2.30 简约风] 去掉所有彩色背景块, 只保留透明
+    &--success,
+    &--primary,
+    &--info,
+    &--warning,
+    &--danger,
+    &--orange {
+      background: transparent !important;
+    }
+  }
+
+  &__value {
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--el-text-color-primary, #303133);
+
+    // [v1.2.30 简约风] 只用文字色传达状态, 不带背景
+    &--success { color: var(--el-color-success, #67c23a); }
+    &--primary { color: var(--yonyou-orange-600, #ea580c); }
+    &--info    { color: var(--el-text-color-secondary, #909399); }
+    &--warning { color: var(--el-color-warning, #e6a23c); }
+    &--danger  { color: var(--el-color-danger, #f56c6c); }
+    &--orange  { color: var(--yonyou-orange-600, #ea580c); }
+  }
+
+  &__label {
+    margin-top: 2px;
+    font-size: var(--el-font-size-small, 12px);
+    color: var(--el-text-color-secondary, #909399);
+  }
+}
+
+// [NEW v1.2.12 2026-06-19] Sheet 折叠面板 (按对象类型分)
+.sheet-collapse {
+  margin-bottom: var(--spacing-md);
+
+  &__header {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-sm);
+    width: 100%;
+  }
+
+  &__title {
+    font-size: var(--el-font-size-base, 14px);
+    font-weight: 500;
+    color: var(--el-text-color-primary, #303133);
+  }
+
+  &__tags {
+    display: inline-flex;
+    gap: var(--spacing-xs);
+  }
+
+  &__count {
+    font-size: var(--el-font-size-small, 12px);
+    color: var(--el-text-color-secondary, #909399);
+  }
+
+  &__content {
+    padding: var(--spacing-sm) 0;
+  }
+}
+
+// [NEW v1.2.12 2026-06-19] Sheet 内 tab 容器 (Error/Warning 分离)
+.sheet-tabs {
+  :deep(.el-tabs__header) {
+    margin: 0 0 var(--spacing-sm) 0;
+  }
+}
+
+// [v1.2.30 2026-06-25] 简约风: el-tag 透明化, 只用文字色传达状态
+// 适用范围: 折叠标题的统计标签 (1 失败 / 1 告警 / 1 跳过)
+//          表格行内操作标签 (创建 / 更新 / 删除 / 跳过)
+:deep(.el-tag) {
+  background-color: transparent !important;
+  border: 1px solid transparent !important;
+  padding: 0 var(--spacing-xs) !important;
+  height: auto !important;
+  line-height: 1.6 !important;
+  font-size: var(--el-font-size-small, 12px) !important;
+  font-weight: 500 !important;
+  border-radius: var(--radius-sm, 4px) !important;
+  vertical-align: baseline !important;
+
+  &.el-tag--success {
+    color: var(--el-color-success, #67c23a) !important;
+  }
+
+  &.el-tag--primary {
+    color: var(--yonyou-orange-600, #ea580c) !important;
+  }
+
+  &.el-tag--warning {
+    color: var(--el-color-warning, #e6a23c) !important;
+  }
+
+  &.el-tag--danger {
+    color: var(--el-color-danger, #f56c6c) !important;
+  }
+
+  &.el-tag--info {
+    color: var(--el-text-color-secondary, #909399) !important;
+  }
+}
+
+// [NEW v1.2.31 2026-06-25] tab 内复制按钮工具条
+.tab-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--spacing-xs, 4px);
+}
