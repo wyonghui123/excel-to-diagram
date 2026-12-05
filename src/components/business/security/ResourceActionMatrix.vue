@@ -586,8 +586,8 @@ import type {
   ExternalResourceFilters,
   ExternalResourceFilterMode,
   ResourceActionMatrixEmits,
-} from '../constants/permissionConstants'
-import { getSourceLabel } from '../constants/permissionConstants'
+} from '../../../constants/permissionConstants'
+import { getSourceLabel } from '../../../constants/permissionConstants'
 // 注：项目无 AppTag 组件，使用 el-tag 替代
 
 /** 来源标签中文读后端 ui_labels.source（[UI-Downshift 批次二] 删除本地表） */

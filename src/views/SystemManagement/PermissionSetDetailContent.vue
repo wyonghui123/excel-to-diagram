@@ -119,8 +119,8 @@ import { boService } from '@/services/boService'
 import { useMessage } from '@/composables/useMessage'
 import { PageShell } from '@/components/common/PageShell'
 import { ObjectPage } from '@/components/common/ObjectPage'
-import PermissionConfigPanel from './components/PermissionConfigPanel.vue'
-import PermissionAuditDialog from './components/PermissionAuditDialog.vue'
+import PermissionConfigPanel from '@/components/business/security/PermissionConfigPanel.vue'
+import PermissionAuditDialog from '@/components/business/security/PermissionAuditDialog.vue'
 
 const route = useRoute()
 const router = useRouter()

@@ -21,7 +21,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import ResourceActionMatrix from '../components/ResourceActionMatrix.vue'
+import ResourceActionMatrix from '@/components/business/security/ResourceActionMatrix.vue'
 
 vi.mock('@/composables/useMessage', () => ({
   useMessage: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }),

@@ -192,7 +192,7 @@ import FieldGroupSection from './FieldGroupSection.vue'
 import AssociationSection from './AssociationSection.vue'
 import AttachmentSection from './AttachmentSection.vue'
 import HistorySection from './HistorySection.vue'
-import PermissionConfigPanel from '@/views/SystemManagement/components/PermissionConfigPanel.vue'
+import PermissionConfigPanel from '@/components/business/security/PermissionConfigPanel.vue'
 import ReadonlyAggregateSection from '../ReadonlyAggregateSection/ReadonlyAggregateSection.vue'
 
 const MAIN_CONTENT_TAB_KEY = '__main_content__'

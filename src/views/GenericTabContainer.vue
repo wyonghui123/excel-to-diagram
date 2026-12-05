@@ -51,7 +51,7 @@ import { ref, reactive, computed, watch, onMounted, onActivated, markRaw } from 
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { useTabStore } from '@/stores/tabStore'
 import { SubNavTabs } from '@/components/common'
-import GenericObjectList from '@/views/GenericObjectList.vue'
+import GenericObjectList from '@/components/business/object/GenericObjectList.vue'
 import { useMenuPermissions } from '@/composables/useMenuPermissions'
 import { getGroupTabs, getGroupTitle } from '@/config/menuConfig'
 import { PAGE_TYPE } from '@/router/pageRegistry'

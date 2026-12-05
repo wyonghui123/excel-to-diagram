@@ -32,7 +32,7 @@ import {
   fetchParticipations, reassignTask, participateTask,
   fetchDelegations, createDelegation
 } from '@/services/taskService'
-import TaskDetailDrawer from '../TaskDetailDrawer.vue'
+import TaskDetailDrawer from '@/components/task/TaskDetailDrawer.vue'
 
 const TASK = {
   id: 'T-1', title: '录入采购申请', type: 'story', status: 'ready',

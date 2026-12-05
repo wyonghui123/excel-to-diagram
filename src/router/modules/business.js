@@ -22,7 +22,7 @@ export default [
   {
     path: '/product-management',
     name: 'product-management',
-    component: () => import('@/views/GenericObjectList.vue'),
+    component: () => import('@/components/business/object/GenericObjectList.vue'),
     props: { objectType: 'product' },
     meta: { title: '产品版本管理', requiresAuth: true }
   },

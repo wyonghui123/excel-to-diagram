@@ -12,7 +12,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'fs'
 import path from 'path'
 
-const COMPONENT_PATH = path.resolve(__dirname, '../MenuPermissionMatrix.vue')
+const COMPONENT_PATH = path.resolve(__dirname, '../../../../components/business/security/MenuPermissionMatrix.vue')
 
 describe('Spec 21 MenuPermissionMatrix — 模板渲染', () => {
   beforeEach(() => {

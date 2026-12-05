@@ -50,16 +50,8 @@ FROZEN_VIEW_HTTP_FILES = frozenset({
     'src/views/SystemManagement/components/OrgFunctionPanel.vue',
 })
 
-#: 生产 components 反向 import views 的存量（7 个文件 / 10 处）。
-FROZEN_COMPONENT_VIEW_FILES = frozenset({
-    'src/components/ArchWorkspaceNew.vue',
-    'src/components/common/DetailPage/DetailPage.vue',
-    'src/components/common/MultiObjectHubPage/MultiObjectHubPage.vue',
-    'src/components/common/ObjectPage/ObjectPageContent.vue',
-    'src/components/common/ObjectPage/RelatedTasksSection.vue',
-    'src/components/common/ReadonlyAggregateSection/ReadonlyAggregateSection.vue',
-    'src/components/common/RelationScopeTree/RelationScopeTree.vue',
-})
+#: 生产 components 反向 import views 的存量（WP1a-1 已清零）。
+FROZEN_COMPONENT_VIEW_FILES = frozenset()
 
 #: 生产 utils 反向依赖 views/components 的存量（当前为 0）。
 FROZEN_UTILS_UPWARD_FILES = frozenset()
@@ -88,15 +80,8 @@ TECHNICAL_PLATFORM_DIRS = (
     SRC_DIR / 'components' / 'ui',
 )
 
-#: B→D：业务平台反向依赖 views 的存量（6 文件 / 8 处；components/common 待 T5 拆分归位）。
-FROZEN_BUSINESS_DOMAIN_FILES = frozenset({
-    'src/components/common/DetailPage/DetailPage.vue',
-    'src/components/common/MultiObjectHubPage/MultiObjectHubPage.vue',
-    'src/components/common/ObjectPage/ObjectPageContent.vue',
-    'src/components/common/ObjectPage/RelatedTasksSection.vue',
-    'src/components/common/ReadonlyAggregateSection/ReadonlyAggregateSection.vue',
-    'src/components/common/RelationScopeTree/RelationScopeTree.vue',
-})
+#: B→D：业务平台反向依赖 views 的存量（WP1a-1 已清零，components/common 待 T5 拆分归位）。
+FROZEN_BUSINESS_DOMAIN_FILES = frozenset()
 
 #: B→X：业务平台 import stores（横切）的存量（只减不增，目标 0）。
 FROZEN_BUSINESS_CROSSCUT_FILES = frozenset({

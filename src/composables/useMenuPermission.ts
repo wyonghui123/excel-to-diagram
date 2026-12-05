@@ -4,7 +4,7 @@ import { getPermissionMatrixSchema } from '@/services/metaEnumService'
 import {
   type Menu,
   type PermissionSource,
-} from '../constants/permissionConstants'
+} from '@/constants/permissionConstants'
 
 // [B2-2 2026-11-13] 动作分组映射改由后端下发（/api/v2/meta/permission-matrix-schema），
 // 前端不再维护 GROUP_ACTIONS_MAP 副本。

@@ -103,8 +103,8 @@
 import { ref, toRef, computed, watch } from 'vue'
 // [2026-08-28 重构清理] 数据模型 interface 收敛到 permissionConstants.ts（单一事实源）；
 // 分组状态重算复用 useMenuPermission 的 recalcBoGroupStatus（原双份实现去重）
-import { type Menu } from '../constants/permissionConstants'
-import { recalcBoGroupStatus } from '../composables/useMenuPermission'
+import { type Menu } from '../../../constants/permissionConstants'
+import { recalcBoGroupStatus } from '@/composables/useMenuPermission'
 
 const props = defineProps<{
   modelValue: Menu[]

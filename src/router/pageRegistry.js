@@ -23,7 +23,7 @@ export const PAGE_TYPE = {
  * 未登记的类型由 dynamicRoutes 回退 object_list；custom_page 必须有静态路由。
  */
 export const PAGE_TYPE_COMPONENTS = {
-  [PAGE_TYPE.OBJECT_LIST]: () => import('@/views/GenericObjectList.vue'),
+  [PAGE_TYPE.OBJECT_LIST]: () => import('@/components/business/object/GenericObjectList.vue'),
   [PAGE_TYPE.OBJECT_DETAIL]: () => import('@/views/ObjectDetailPage.vue'),
   [PAGE_TYPE.MULTI_OBJECT_HUB]: () => import('@/views/GenericTabContainer.vue'),
   [PAGE_TYPE.REPORT]: () => import('@/views/MetaReportPage.vue'),

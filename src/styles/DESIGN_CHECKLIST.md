@@ -25,7 +25,7 @@
   - [SEARCH] **搜索关键词**：`mt-link-btn`、`el-button.is-link`、`action-buttons`
   - [REF] **参考文件**：
     - `src/components/common/MetaTable.vue`（第 1011-1076 行）
-    - `src/views/GenericObjectList.vue`
+    - `src/components/business/object/GenericObjectList.vue`
   
 - [ ] **2.2** 是否查看了组件对比页面？
   - [URL] **地址**: `http://localhost:3004/component-comparison`

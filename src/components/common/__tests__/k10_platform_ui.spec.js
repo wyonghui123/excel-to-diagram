@@ -38,7 +38,7 @@ vi.mock('@/utils/httpClient', () => {
   }
 })
 
-vi.mock('@/views/TaskCenter/TaskDetailDrawer.vue', () => ({
+vi.mock('@/components/task/TaskDetailDrawer.vue', () => ({
   default: {
     name: 'TaskDetailDrawer',
     props: ['visible', 'taskId'],
@@ -207,7 +207,7 @@ describe('ObjectRelationsSection 关系分区', () => {
 })
 
 describe('TaskDetailDrawer 审批权限与上下文对象（K10a）', () => {
-  const src = readSrc('views/TaskCenter/TaskDetailDrawer.vue')
+  const src = readSrc('components/task/TaskDetailDrawer.vue')
 
   it('审批权限优先任务冻结值，回退 {bo}:approve', () => {
     expect(src).toMatch(/task\.value\?\.inputs\?\.approve_permission/)

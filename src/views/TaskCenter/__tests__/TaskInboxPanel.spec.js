@@ -71,7 +71,7 @@ vi.mock('element-plus', async (importOriginal) => {
 })
 
 import { fetchInbox, submitDecision, fetchTaskActions } from '@/services/taskService'
-import TaskInboxPanel from '../TaskInboxPanel.vue'
+import TaskInboxPanel from '@/components/task/TaskInboxPanel.vue'
 
 const ENTRY = {
   task_id: 'T-1', title: '录入采购申请', type: 'story', status: 'claimed',

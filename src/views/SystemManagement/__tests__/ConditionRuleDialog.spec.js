@@ -10,7 +10,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { ref, reactive, nextTick } from 'vue'
-import ConditionRuleDialog from '../ConditionRuleDialog.vue'
+import ConditionRuleDialog from '@/components/business/security/ConditionRuleDialog.vue'
 
 // Mock API和Store
 vi.mock('@/stores/authStore', () => ({

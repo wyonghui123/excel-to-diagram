@@ -35,19 +35,19 @@ function fileExists(p) {
 describe('useMetaList 8 上层使用场景组件引用 (FR-008 v3)', () => {
   describe('场景 1: GenericListPage', () => {
     it('GenericObjectList.vue 存在并导入 MetaListPage', () => {
-      expect(fileExists('views/GenericObjectList.vue')).toBe(true)
-      const src = readFile('views/GenericObjectList.vue')
+      expect(fileExists('components/business/object/GenericObjectList.vue')).toBe(true)
+      const src = readFile('components/business/object/GenericObjectList.vue')
       expect(src).toMatch(/import.*MetaListPage.*from.*MetaListPage/)
     })
 
     it('GenericObjectList.vue 默认 displayMode 是 page (隐式)', () => {
-      const src = readFile('views/GenericObjectList.vue')
+      const src = readFile('components/business/object/GenericObjectList.vue')
       // 不传 displayMode 默认就是 'page'
       expect(src).not.toMatch(/display-mode="embedded"|display-mode="dialog"/)
     })
 
     it('GenericObjectList.vue 传入 enableDetail + enableAutoCrud', () => {
-      const src = readFile('views/GenericObjectList.vue')
+      const src = readFile('components/business/object/GenericObjectList.vue')
       expect(src).toMatch(/enable-detail/)
       expect(src).toMatch(/enable-auto-crud/)
     })

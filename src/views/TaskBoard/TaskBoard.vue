@@ -71,7 +71,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { SubNavTabs } from '@/components/common'
-import TaskDetailDrawer from '@/views/TaskCenter/TaskDetailDrawer.vue'
+import TaskDetailDrawer from '@/components/task/TaskDetailDrawer.vue'
 import { fetchTaskBoard, normalizeBoardResponse } from '@/services/taskBoardService'
 import { TASK_KIND_LABELS, BOARD_TAB_KINDS, taskKindLabel, isMoveKind } from '@/constants/taskKind'
 import { statusLabel } from '@/constants/taskStatus'

@@ -125,9 +125,9 @@ import { usePermissionMeta } from '@/composables/usePermissionMeta'
 import { useConditionRuleDialog } from '@/composables/useConditionRuleDialog'
 import AppCard from '@/components/ui/AppCard/AppCard.vue'
 import AppAlert from '@/components/ui/AppAlert/AppAlert.vue'
-import MenuPermissionMatrix from '@/views/SystemManagement/components/MenuPermissionMatrix.vue'
-import ResourceActionMatrix from '@/views/SystemManagement/components/ResourceActionMatrix.vue'
-import ConditionRuleDialog from '@/views/SystemManagement/ConditionRuleDialog.vue'
+import MenuPermissionMatrix from '@/components/business/security/MenuPermissionMatrix.vue'
+import ResourceActionMatrix from '@/components/business/security/ResourceActionMatrix.vue'
+import ConditionRuleDialog from '@/components/business/security/ConditionRuleDialog.vue'
 
 const props = defineProps({
   endpoint: { type: String, default: '' },   // 由元数据 config 注入，如 /orgs/{id}/permission-config（id 已插值）

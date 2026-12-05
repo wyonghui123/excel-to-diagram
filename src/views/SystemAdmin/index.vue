@@ -92,7 +92,7 @@
 
 <script setup>
 import { ref } from 'vue'
-import GenericObjectList from '@/views/GenericObjectList.vue'
+import GenericObjectList from '@/components/business/object/GenericObjectList.vue'
 import { formatDate } from '@/composables/useMetaList'
 import {
   getObjectTypeLabel as formatObjectTypeLabel,

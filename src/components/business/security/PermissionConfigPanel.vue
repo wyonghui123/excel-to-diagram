@@ -142,8 +142,8 @@ import MenuPermissionMatrix from './MenuPermissionMatrix.vue'
 import ResourceActionMatrix from './ResourceActionMatrix.vue'
 // [Spec 21 FR-005 PM 反馈 2026-09-12] ObjectOwdPanel 已从权限集详情页移除
 //   组件文件保留供 P3「对象安全基线」页面使用，此处不再 import
-import ConditionRuleDialog from '../ConditionRuleDialog.vue'
-import { useMenuPermission } from '../composables/useMenuPermission'
+import ConditionRuleDialog from './ConditionRuleDialog.vue'
+import { useMenuPermission } from '@/composables/useMenuPermission'
 import { useMessage } from '@/composables/useMessage'
 // [P2-Matrix-01] 权限配置元数据加载（scopeCode 3 层保护）
 import { usePermissionMeta } from '@/composables/usePermissionMeta'

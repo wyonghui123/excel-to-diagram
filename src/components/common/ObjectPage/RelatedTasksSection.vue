@@ -58,7 +58,7 @@
 <script setup>
 import { onMounted, ref, watch } from 'vue'
 import AppIcon from '@/components/ui/AppIcon/AppIcon.vue'
-import TaskDetailDrawer from '@/views/TaskCenter/TaskDetailDrawer.vue'
+import TaskDetailDrawer from '@/components/task/TaskDetailDrawer.vue'
 import { apiV2 } from '@/utils/httpClient'
 
 defineOptions({ name: 'RelatedTasksSection' })

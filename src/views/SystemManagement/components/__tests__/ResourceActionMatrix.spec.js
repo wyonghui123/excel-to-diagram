@@ -16,7 +16,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
-import ResourceActionMatrix from '../ResourceActionMatrix.vue'
+import ResourceActionMatrix from '@/components/business/security/ResourceActionMatrix.vue'
 
 // 验收样例数据：audit_log 不支持 create/update/delete（A5）
 const MOCK_MATRIX = {

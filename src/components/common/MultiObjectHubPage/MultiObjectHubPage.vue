@@ -31,7 +31,7 @@
 import { ref, reactive, watch, onMounted } from 'vue'
 import { Loading } from '@element-plus/icons-vue'
 import { MultiObjectManagementPage } from '@/components/common/MultiObjectManagementPage'
-import GenericObjectList from '@/views/GenericObjectList.vue'
+import GenericObjectList from '@/components/business/object/GenericObjectList.vue'
 import { metaService } from '@/services/metaService'
 import { boService } from '@/services/boService'
 import { resolveHubOptions } from './hubOptions'

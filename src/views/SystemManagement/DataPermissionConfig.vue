@@ -91,7 +91,7 @@ import * as permService from '@/services/permissionService'
 import { useMessage } from '@/composables/useMessage'
 import { FilterBar, MetaTable } from '@/components/common'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
-import ConditionRuleDialog from './ConditionRuleDialog.vue'
+import ConditionRuleDialog from '@/components/business/security/ConditionRuleDialog.vue'
 
 const { success, error } = useMessage()
 
