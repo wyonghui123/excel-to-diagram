@@ -261,6 +261,15 @@ fields:
     description: 销售组织
     semantics:
       meaning: 销售组织
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
 
   - id: salesperson_id
     name: 销售员

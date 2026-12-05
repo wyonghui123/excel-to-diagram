@@ -238,3 +238,12 @@ ui_view_config:
           - fields: [quantity, uom_id]
           - fields: [unit_price, discount_rate]
           - fields: [amount]
+  detail:
+    layout: fields
+    title: "商机行 {record.line_no}"
+    tabs:
+      - id: basic
+        label: 行信息
+        type: fields
+        fields: [line_no, item_name_text, quantity, uom_id, unit_price,
+                 discount_rate, amount, created_at]

@@ -146,3 +146,29 @@ def test_second_primary_contact_conflict(env):
         'SELECT COUNT(*) AS c FROM contacts WHERE party_relation_id = ?',
         [relation_id])
     assert rows[0]['c'] == 1
+
+
+def test_convert_rolls_back_created_account_when_contact_step_fails(
+        env, monkeypatch):
+    """§10 ①：任一步失败全部回滚，不遗留客户/关系/联系人。"""
+    conn, ds = env
+    lead_id = insert_lead(conn)
+    tables = ('parties', 'party_relations', 'customer_accounts', 'contacts')
+    before = {name: _row(ds, 'SELECT COUNT(*) AS c FROM %s' % name)['c']
+              for name in tables}
+
+    import meta.services.contact_service as contact_module
+
+    def _boom(self, *args, **kwargs):
+        raise RuntimeError('contact step failed')
+
+    monkeypatch.setattr(contact_module.ContactService,
+                        'create_contact', _boom)
+    with pytest.raises(RuntimeError):
+        CrmLeadService(ds).convert_lead(lead_id)
+
+    after = {name: _row(ds, 'SELECT COUNT(*) AS c FROM %s' % name)['c']
+             for name in tables}
+    assert after == before
+    lead = _row(ds, 'SELECT * FROM crm_leads WHERE id = ?', [lead_id])
+    assert lead['converted_account_id'] is None

@@ -155,7 +155,7 @@ class CrmLeadService:
     # ---------------------------------------------------------------- 转化
     def convert_lead(self, lead_id: Any = None, payload: Optional[Mapping] = None,
                      actor: Any = None) -> Dict[str, Any]:
-        """线索转化（幂等；整段在一个事务内完成）。"""
+        """线索转化（幂等；取号在事务外，写入整段一个事务内完成）。"""
         payload = dict(payload or {})
         lead = self._fetch_lead(lead_id)
 
@@ -177,12 +177,18 @@ class CrmLeadService:
                 '线索状态为 {0}，只有 qualified 可以转化'.format(lead.get('status')),
                 field_name='status')
 
+        # 取号必须在事务外：编号引擎 / 编号门面内部会显式 commit，
+        # 放在 transaction() 内会提前提交外层事务，后续步骤失败就无法整体回滚
+        # （spec §10 ① 任一步失败全部回滚）。
+        numbers = self._preallocate_numbers(lead, payload)
+
         with self.ds.transaction():
-            account = self._resolve_account(lead, payload)
-            contact = self._resolve_contact(lead, payload, account)
+            account = self._resolve_account(lead, payload, numbers)
+            contact = self._resolve_contact(lead, payload, account, numbers)
             opportunity = None
             if payload.get('create_opportunity'):
-                opportunity = self._create_opportunity(lead, payload, account, contact)
+                opportunity = self._create_opportunity(
+                    lead, payload, account, contact, numbers)
 
             extra: Dict[str, Any] = {
                 'converted_account_id': account['id'],
@@ -204,6 +210,52 @@ class CrmLeadService:
         }
 
     # ---- 转化子步骤 ----
+    def _preallocate_numbers(self, lead: Mapping, payload: Mapping) -> Dict[str, Any]:
+        """事务外预取转化需要的全部编号。
+
+        NumberSequenceEngine / 编号门面内部会显式 commit，若在 transaction() 内
+        取号会提前提交外层事务，后续步骤失败将留下半成品（spec §10 ①）。
+        """
+        numbers: Dict[str, Any] = {}
+
+        account_id = payload.get('account_id')
+        if not account_id:
+            account_name = (payload.get('account_name')
+                            or lead.get('name') or '').strip()
+            if account_name:
+                sql = 'SELECT id FROM customer_accounts WHERE name = ?'
+                sql, params = apply_tenant_scope(
+                    sql, [account_name], 'customer_accounts', data_source=self.ds)
+                if not self.ds.query(sql, params):
+                    from meta.services.org_party_mirror_service import (
+                        OrgPartyMirrorService,
+                    )
+                    numbers['party_code'] = (
+                        OrgPartyMirrorService(self.ds)._generate_party_code())
+
+        if not payload.get('contact_id'):
+            from meta.services.document_number_service import (
+                DocumentNumberService,
+            )
+            contact_no = DocumentNumberService(self.ds).allocate_for(
+                'contact', {'created_at': _now()}, required=True)
+            if not contact_no:
+                raise CrmLeadError('CONTACT_NO_REQUIRED', '联系人编号生成失败',
+                                   field_name='contact_no')
+            numbers['contact_no'] = contact_no
+
+        if payload.get('create_opportunity'):
+            from meta.services.document_number_service import (
+                DocumentNumberService,
+            )
+            opp_no = DocumentNumberService(self.ds).allocate_for(
+                'crm_opportunity', {'created_at': _now()}, required=True)
+            if not opp_no:
+                raise CrmLeadError('CRM_OPP_NO_REQUIRED', '商机编号生成失败',
+                                   field_name='opp_no')
+            numbers['opp_no'] = opp_no
+        return numbers
+
     def _resolve_our_party(self, lead: Mapping, payload: Mapping) -> int:
         party_id = payload.get('party1_id')
         if party_id:
@@ -229,7 +281,8 @@ class CrmLeadService:
             '请先在组织管理同步内部主体或直接传入已有客户',
             field_name='account_id')
 
-    def _resolve_account(self, lead: Mapping, payload: Mapping) -> Dict[str, Any]:
+    def _resolve_account(self, lead: Mapping, payload: Mapping,
+                         numbers: Optional[Mapping] = None) -> Dict[str, Any]:
         account_id = payload.get('account_id')
         if account_id:
             sql = 'SELECT * FROM customer_accounts WHERE id = ?'
@@ -256,9 +309,13 @@ class CrmLeadService:
             return dict(rows[0])
 
         party1_id = self._resolve_our_party(lead, payload)
-        from meta.services.org_party_mirror_service import OrgPartyMirrorService
-
-        party_code = OrgPartyMirrorService(self.ds)._generate_party_code()
+        party_code = (numbers or {}).get('party_code')
+        if not party_code:
+            # 兜底：直接调用（非 convert_lead 路径）时才在事务内取号
+            from meta.services.org_party_mirror_service import (
+                OrgPartyMirrorService,
+            )
+            party_code = OrgPartyMirrorService(self.ds)._generate_party_code()
         party2_id = self.ds.insert('parties', {
             'code': party_code,
             'name': account_name,
@@ -281,7 +338,8 @@ class CrmLeadService:
         return {'id': account_id, 'relation_id': relation_id, 'name': account_name}
 
     def _resolve_contact(self, lead: Mapping, payload: Mapping,
-                         account: Mapping) -> Dict[str, Any]:
+                         account: Mapping,
+                         numbers: Optional[Mapping] = None) -> Dict[str, Any]:
         relation_id = account.get('relation_id')
         if relation_id is None:
             # 复用已有客户时补读关系
@@ -315,20 +373,24 @@ class CrmLeadService:
         if not contact_name:
             raise CrmLeadError(CODE_REF_INVALID, '新建联系人缺少姓名',
                                field_name='contact_name')
-        created = ContactService(self.ds).create_contact({
+        contact_payload: Dict[str, Any] = {
             'party_relation_id': relation_id,
             'name': contact_name,
             'mobile': payload.get('mobile') or lead.get('mobile'),
             'email': payload.get('email') or lead.get('email'),
             'title': payload.get('contact_title'),
             'is_primary': not bool(existing_primary),
-        }, actor=payload.get('actor'))
+        }
+        contact_no = (numbers or {}).get('contact_no')
+        if contact_no:
+            contact_payload['contact_no'] = contact_no
+        created = ContactService(self.ds).create_contact(
+            contact_payload, actor=payload.get('actor'))
         return created
 
     def _create_opportunity(self, lead: Mapping, payload: Mapping,
-                            account: Mapping, contact: Mapping) -> Dict[str, Any]:
-        from meta.services.document_number_service import DocumentNumberService
-
+                            account: Mapping, contact: Mapping,
+                            numbers: Optional[Mapping] = None) -> Dict[str, Any]:
         data: Dict[str, Any] = {
             'name': payload.get('opportunity_name') or lead.get('name'),
             'account_id': account['id'],
@@ -343,12 +405,18 @@ class CrmLeadService:
             'status': 'open',
             'created_at': _now(),
         }
-        number = DocumentNumberService(self.ds).allocate_for(
-            'crm_opportunity', data, required=True)
-        if not number:
-            raise CrmLeadError('CRM_OPP_NO_REQUIRED', '商机编号生成失败',
-                               field_name='opp_no')
-        data['opp_no'] = number
+        opp_no = (numbers or {}).get('opp_no')
+        if not opp_no:
+            # 兜底：直接调用（非 convert_lead 路径）时才在事务内取号
+            from meta.services.document_number_service import (
+                DocumentNumberService,
+            )
+            opp_no = DocumentNumberService(self.ds).allocate_for(
+                'crm_opportunity', data, required=True)
+            if not opp_no:
+                raise CrmLeadError('CRM_OPP_NO_REQUIRED', '商机编号生成失败',
+                                   field_name='opp_no')
+        data['opp_no'] = opp_no
         opp_id = self.ds.insert('crm_opportunities', data)
         result = dict(data)
         result['id'] = opp_id
