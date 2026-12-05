@@ -347,20 +347,20 @@ def test_pricing_capability_split():
 
 
 def test_project_axis_ownership():
-    """FR-004：项目/任务是一根轴——project* 归 L1 计划层，task* 执行模块归 L3。
+    """FR-004 C3：项目与任务是同一根轴，统一归 L1「任务/项目轴」。
 
-    域轴口径（T7）：project* 属计划编排能力 X1，不得落进 D01–D10 任一业务域。
+    计划侧 project* 与执行原语 task* 同层（L1）；work_execution* 等作业场景留在 L3。
+    域轴口径（T7）：两者均属计划编排能力 X1，不得落进 D01–D10 任一业务域。
     """
     layers = _load_baseline()['layers']
     domains = _load_baseline()['domains']
     for module in ('project_task_guard', 'project_task_guard_interceptor',
-                   'project_overview_service'):
+                   'project_overview_service',
+                   'task_dependency_service', 'task_group_service',
+                   'task_participation', 'task_stage'):
         assert _match_layer(module, layers) == 'L1', module
         assert _match_domain(module, domains) == 'X1', module
-    for module in ('task_dependency_service', 'task_group_service',
-                   'task_participation', 'task_stage',
-                   'work_execution_service'):
-        assert _match_layer(module, layers) == 'L3', module
+    assert _match_layer('work_execution_service', layers) == 'L3'
 
 
 # ---------------------------------------------------------------------------
@@ -473,29 +473,97 @@ def _match_domain(rel, domains):
 
 
 def _iter_top_level_services():
-    """域归属只对顶层服务模块声明；子包 Mixin 继承其门面所在域。"""
     for path in sorted(SERVICES_DIR.glob('*.py')):
         if path.name == '__init__.py':
             continue
         yield path
 
 
+def _iter_all_service_modules():
+    for path in sorted(SERVICES_DIR.rglob('*.py')):
+        if path.name == '__init__.py':
+            continue
+        yield path
+
+
+def _subpackage_key(path):
+    """子包模块返回相对 SERVICES_DIR 的父目录（posix）；顶层模块返回 None。"""
+    rel = path.relative_to(SERVICES_DIR)
+    if len(rel.parts) == 1:
+        return None
+    return rel.parent.as_posix()
+
+
+def _resolve_domain(path, domains):
+    """顶层按模块名首匹配；子包按 subpackage_domains 显式声明。"""
+    key = _subpackage_key(path)
+    if key is None:
+        return _match_domain(path.stem, domains)
+    return domains.get('subpackage_domains', {}).get(key)
+
+
 def _scan_unclassified_domains(domains):
     missing = []
-    for path in _iter_top_level_services():
-        if _match_domain(path.stem, domains) is None:
-            missing.append(path.name)
+    for path in _iter_all_service_modules():
+        if _resolve_domain(path, domains) is None:
+            missing.append(path.relative_to(SERVICES_DIR).as_posix())
     return missing
 
 
 def test_every_service_module_has_domain():
-    """R7：每个 meta/services 顶层模块必须命中一个域或平台桶（未归类即失败）。"""
+    """R7：每个服务模块（含子包）必须命中一个域或平台桶（未归类即失败）。"""
     domains = _load_baseline()['domains']
     assert domains['unclassified_policy'] == 'fail'
     missing = _scan_unclassified_domains(domains)
     assert not missing, (
-        'meta/services 存在未归类模块，请在 layering_baseline.json 的 '
-        'domains.definitions 增加归属：{0}'.format(missing))
+        'meta/services 存在未归类模块：顶层补 domains.definitions，'
+        '子包补 domains.subpackage_domains：{0}'.format(missing))
+
+
+def test_subpackage_domains_are_declared():
+    """所有服务子包必须显式声明域，新增子包不得自动逃逸域断言。"""
+    domains = _load_baseline()['domains']
+    declared = set(domains.get('subpackage_domains', {}))
+    actual = set()
+    for path in _iter_all_service_modules():
+        key = _subpackage_key(path)
+        if key is not None:
+            actual.add(key)
+    assert actual == declared, (
+        '子包域声明与实测不一致：未声明={0}，多余={1}'
+        .format(sorted(actual - declared), sorted(declared - actual)))
+
+
+def _scan_layer_domain_pairs():
+    """返回 {(domain, layer): [模块名]}，仅顶层模块（与域断言范围一致）。"""
+    layers = _load_baseline()['layers']
+    domains = _load_baseline()['domains']
+    pairs = {}
+    for path in _iter_top_level_services():
+        layer = _match_layer(path.stem, layers)
+        domain = _match_domain(path.stem, domains)
+        if layer and domain:
+            pairs.setdefault((domain, layer), []).append(path.stem)
+    return pairs
+
+
+def test_domain_layer_alignment():
+    """域与所在层：必须落在 allowed_layers，其余组合按 exceptions 计数只减不增。"""
+    config = _load_baseline()['domain_layer_alignment']
+    allowed = config['allowed_layers']
+    exceptions = config['exceptions']
+    violations = []
+    for (domain, layer), modules in sorted(_scan_layer_domain_pairs().items()):
+        if layer in allowed.get(domain, []):
+            continue
+        budget = exceptions.get(domain, {}).get(layer, 0)
+        if len(modules) > budget:
+            violations.append(
+                '%s@%s: %d > 豁免 %d (%s)'
+                % (domain, layer, len(modules), budget,
+                   ','.join(sorted(modules)[:5])))
+    assert not violations, (
+        '域-层组合越界（新增组合或超出豁免预算）：' + '; '.join(violations))
 
 
 def test_domain_negative_cases():

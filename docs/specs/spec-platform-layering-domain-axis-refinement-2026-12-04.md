@@ -1,11 +1,13 @@
 # 平台分层与业务域轴细化 Spec（域清单补全 + 前端分层）
 
-> 状态：**草案（待评审，不实施）**
+> 状态：**部分已落地**（域轴注册表 + 守卫测试已实施，`domain_violations` 清零；三轴重排未实施，仍待评审）
+> 状态更新：2026-12-05（实测 `layering_baseline.json` 已含 `domains` 段，`test_layering_contract.py` 已有 7 项域轴测试）
 > 日期：2026-12-04
 > 性质：架构口径细化，不新增业务功能、不搬目录、不改表结构
 >
 > 关联：
-> - **分层真源**：[layering_baseline.json](file:///d:/filework/excel-to-diagram/meta/tests/layering_baseline.json) 的 `layers` 段（L0–L5）
+> - **分层真源**：[layering_baseline.json](file:///d:/filework/excel-to-diagram/meta/tests/layering_baseline.json) 的 `layers` 段（L0–L5，管依赖方向）
+> - **域轴真源**：同文件 `domains` 段（D01–D10 / X1–X3 / P01–P06，管业务归属；`unclassified_policy: fail`）
 > - **已实施基线**：[spec-platform-layering-execution-kernel-2026-12-01.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-platform-layering-execution-kernel-2026-12-01.md)（FR-001 六层契约、FR-003 定价、FR-004 项目轴、FR-015 前端分层）
 > - **旧提案**：[16-platform-layering-and-domain-partition.md](file:///d:/filework/excel-to-diagram/docs/architecture/16-platform-layering-and-domain-partition.md)（v1.0 提案，L0–L4 + D0–D5，数字已过期）
 > - **域专规**：资产 [spec-asset-management-domain-model-2026-11-22.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-asset-management-domain-model-2026-11-22.md)、合同 [spec-strategic-contract-2026-12-03.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-strategic-contract-2026-12-03.md)、质量 [spec-quality-inspection-p0-2026-11-21.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-quality-inspection-p0-2026-11-21.md)、集成 [spec-integration-module-2026-11-15.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-integration-module-2026-11-15.md)、编排 [spec-platform-orchestration-integration-2026-11-22.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-platform-orchestration-integration-2026-11-22.md)

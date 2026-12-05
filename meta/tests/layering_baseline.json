@@ -18,6 +18,20 @@
   "domains": {
     "version": 1,
     "unclassified_policy": "fail",
+    "subpackage_domains": {
+      "case_executors": "X1",
+      "customer_invoice": "D08",
+      "document_extraction": "P05",
+      "document_extraction/parsers": "P05",
+      "document_extraction/targets": "P05",
+      "import_export": "P05",
+      "query": "P06",
+      "receipt": "D03",
+      "signature": "D06",
+      "signature/providers": "D06",
+      "signature/targets": "D06",
+      "vendor_invoice_match": "D08"
+    },
     "order": [
       "D01",
       "D08",
@@ -106,7 +120,8 @@
           "^external_rate_source",
           "^amount_recalc",
           "^amount_trace",
-          "^quality_"
+          "^quality_",
+          "^allocation_"
         ]
       },
       "D03": {
@@ -122,7 +137,6 @@
           "^fulfillment_",
           "^wave_",
           "^stock_",
-          "^allocation_",
           "^demand_",
           "^handling_unit",
           "^hu_",
@@ -161,9 +175,7 @@
       "D07": {
         "name": "服务与售后",
         "kind": "business",
-        "module_patterns": [
-          "^case_"
-        ]
+        "module_patterns": []
       },
       "D10": {
         "name": "组织与权限",
@@ -203,6 +215,7 @@
           "^doc_flow_",
           "^change_event",
           "^change_notification",
+          "^case_",
           "^task_(group|dependency|participation|stage)",
           "^related_tasks_",
           "^automation_task",
@@ -328,6 +341,43 @@
       }
     }
   },
+  "domain_layer_alignment": {
+    "version": 1,
+    "note": "域与其所在层：落在 allowed_layers 内为合规；其余组合按 exceptions 计数只减不增。仅覆盖 meta/services 顶层模块（子包见 P1.0）。allowed_layers 是已确认的当前基线，不等于目标模型（目标见 spec-platform-layering-domain-axis-refinement-2026-12-04）。",
+    "allowed_layers": {
+      "D01": ["L4"],
+      "D02": ["L4"],
+      "D03": ["L4"],
+      "D04": ["L2", "L3"],
+      "D05": ["L3"],
+      "D06": ["L4"],
+      "D07": ["L1"],
+      "D08": ["L4"],
+      "D09": ["L2"],
+      "D10": ["L1"],
+      "X1": ["L1"],
+      "X3": ["L5"],
+      "P01": ["L0"],
+      "P02": ["L0"],
+      "P03": ["L0"],
+      "P04": ["L0"],
+      "P05": ["L0"],
+      "P06": ["L0"]
+    },
+    "exceptions": {
+      "D01": {"L1": 2, "L2": 3},
+      "D03": {"L2": 5, "L1": 4, "L0": 1},
+      "D06": {"L1": 5, "L2": 1},
+      "D08": {"L5": 2},
+      "D09": {"L1": 2},
+      "X1": {"L3": 1, "L0": 5},
+      "X3": {"L4": 5, "L2": 3},
+      "P01": {"L2": 10, "L1": 7, "L5": 1},
+      "P02": {"L1": 1},
+      "P04": {"L3": 1},
+      "P06": {"L2": 2, "L4": 1, "L1": 1}
+    }
+  },
   "layers": {
     "order": [
       "L5",
@@ -440,7 +490,7 @@
         ]
       },
       "L1": {
-        "name": "业务平台",
+        "name": "业务平台（组织与协同）",
         "owner_paths": [
           "org_*",
           "party_scope_service",
@@ -450,7 +500,8 @@
           "notification*",
           "case_*",
           "change_*",
-          "rule_*"
+          "rule_*",
+          "task_*"
         ],
         "module_patterns": [
           "^org_(service|function|scope|admin_scope|context|party_mirror)",
@@ -479,7 +530,12 @@
           "^sales_config_guard_service$",
           "^sales_config_guard_interceptor$",
           "^org_admin_guard",
-          "^type_definition_guard_interceptor$"
+          "^type_definition_guard_interceptor$",
+          "^signature",
+          "^contract_clause_rule",
+          "^master_data_change_interceptor$",
+          "^user_group_service$",
+          "^task_"
         ],
         "may_import": [
           "L0",
@@ -542,7 +598,6 @@
         "owner_paths": [
           "work_execution*",
           "work_order*",
-          "task_*",
           "production_*",
           "asset_task*",
           "equipment_*",
@@ -551,10 +606,6 @@
         "module_patterns": [
           "^work_execution",
           "^work_order",
-          "^task_group",
-          "^task_dependency",
-          "^task_participation",
-          "^task_stage",
           "^production_reporting",
           "^asset_task",
           "^equipment_",
@@ -562,7 +613,8 @@
           "^labor_service",
           "^asset_lifecycle_",
           "^related_tasks_service$",
-          "^asset_card_handlers$"
+          "^asset_card_handlers$",
+          "^rf_telemetry"
         ],
         "may_import": [
           "L0",
@@ -621,7 +673,9 @@
           "^internal_iso_",
           "^internal_trade_policy$",
           "^reverse_consumption$",
-          "^reversal_primitives$"
+          "^reversal_primitives$",
+          "^rebate",
+          "^strategic_contract"
         ],
         "may_import": [
           "L0",
@@ -632,7 +686,7 @@
         ]
       },
       "L5": {
-        "name": "横切",
+        "name": "共享业务能力（横切注入）",
         "owner_paths": [
           "pricing_service",
           "pricing_determination_service",
@@ -666,20 +720,11 @@
       ]
     }
   },
-  "layer_violations": {
-    "L0->L1": 9,
-    "L2->L4": 2,
-    "L0->L4": 1,
-    "L0->L2": 1,
-    "L2->L5": 2
-  },
+  "layer_violations": {},
   "write_boundary_violations": {},
   "dynamic_table_violations": {},
   "org_predicate_violations": {},
-  "domain_violations": {
-    "D03->D08": 13,
-    "D08->D03": 1
-  },
+  "domain_violations": {},
   "baseline_meta": {
     "core_services_import_lines": {
       "owner": "架构平台组",
@@ -704,7 +749,7 @@
     "domain_violations": {
       "owner": "架构平台组",
       "expires_at": "2027-06-30",
-      "reason": "T8 后仅剩 D08<->D03 存量（D08→D03 反向 1、D03→D08 未走端口 13），只降不增；过账唯一端口 inventory_posting_service 已豁免"
+      "reason": "T11 后 D03→D08 经 finance 契约清零（D08→D03 已于 T10 清零）；域轴无未走端口违例，只降不增"
     },
     "write_boundary_violations": {
       "owner": "架构平台组",

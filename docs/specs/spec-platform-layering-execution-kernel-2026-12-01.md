@@ -336,6 +336,7 @@
 
 **落地记录（2026-12-03）**：
 - 归属已固化：`layering_baseline.json` 的 L1 `module_patterns` 已含 `^project_`；新增 `test_layering_contract.py::test_project_axis_ownership` 冻结 `project_task_guard` / `project_task_guard_interceptor` / `project_overview_service` → L1，`task_dependency_service` / `task_group_service` / `task_participation` / `task_stage` / `work_execution_service` → L3，防止计划轴与执行层混层。
+- **2026-12-05 修正**：上述落地记录把 `task_*` 放到 L3，与 C3「项目与任务是一根轴……应放 L1」冲突。按 C3 修正：`task_dependency_service` / `task_group_service` / `task_participation` / `task_stage` 归 L1（域 X1），`work_execution_service` 等作业场景保留 L3；同时消除 L1 `approval_task_service` 对 `task_stage` 的 hook 倒置。
 - 链路文档已落 [16-platform-layering-and-domain-partition.md](file:///d:/filework/excel-to-diagram/docs/architecture/16-platform-layering-and-domain-partition.md) §9（`project` → `project_task` → 需求单据 → `task`），并声明 ETO 守卫 G1–G10 保留在 L1。
 - 任务表守卫 `test_task_derivation_guard.py::test_no_new_task_class_table_outside_whitelist` 已冻结白名单；存量额外登记 `project_tasks` / `background_tasks`（只减不增）。
 - 6 个 `test_project_*.py` 现状：129 项通过；`test_project_p1.py`（9 项 error）与 `test_project_p2b1.py`（3 项 fail）红灯来自 2026-12-03 统一发货模型（v294–v298：`shipment.yaml` 去 `indexes`、物理表切 `deliveries`）的连带 fixture/schema 断言失真，属发货模型迁移范围，不属 FR-004，待该会话同步更新后复验。
