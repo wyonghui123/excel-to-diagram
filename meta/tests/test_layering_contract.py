@@ -34,6 +34,7 @@ pytestmark = pytest.mark.unit
 
 CORE_DIR = Path(__file__).resolve().parents[1] / 'core'
 SERVICES_DIR = Path(__file__).resolve().parents[1] / 'services'
+SCHEMAS_DIR = Path(__file__).resolve().parents[1] / 'schemas'
 BASELINE_PATH = Path(__file__).resolve().parent / 'layering_baseline.json'
 
 IMPORT_RE = re.compile(r'^\s*(?:from|import)\s+meta\.services')
@@ -748,3 +749,56 @@ def test_prefix_registry_negative_cases():
     missing.pop('rebate', None)
     assert _prefix_violations(domains, layers, missing, modules), \
         '未登记前缀未被识别'
+
+
+# ---------------------------------------------------------------------------
+# T11 G3：schema 文件级域归属（只做「文件 -> 域」静态映射，不改 YAML/DB）
+# ---------------------------------------------------------------------------
+def _schema_stems():
+    return sorted(path.stem for path in SCHEMAS_DIR.glob('*.yaml'))
+
+
+def _match_schema_domain(stem, domains):
+    """按 domains.order 与 schema_patterns 判定 schema 的域；未命中返回 None。"""
+    for code in domains['order']:
+        for pattern in domains['definitions'][code].get('schema_patterns', []):
+            if re.search(pattern, stem):
+                return code
+    return None
+
+
+def _schema_domain_gaps(stems, domains, exceptions):
+    known = set(stems)
+    return {
+        'missing': [stem for stem in stems
+                    if not _match_schema_domain(stem, domains)
+                    and stem not in exceptions],
+        'resolved': sorted(stem for stem in exceptions
+                           if _match_schema_domain(stem, domains)),
+        'stale': sorted(stem for stem in exceptions if stem not in known),
+    }
+
+
+def test_every_schema_has_domain():
+    """G3：meta/schemas/*.yaml 必须有域归属；未命中进豁免清单，新增未命中失败。"""
+    baseline = _load_baseline()
+    domains = baseline['domains']
+    exceptions = {entry['schema'] for entry in
+                  domains.get('schema_domain_exceptions', [])}
+    gaps = _schema_domain_gaps(_schema_stems(), domains, exceptions)
+    assert not gaps['missing'], (
+        'schema 未命中任何域（登记 domains.<D>.schema_patterns 或冻结进 '
+        'schema_domain_exceptions）：{0}'.format(gaps['missing']))
+    assert not gaps['resolved'], (
+        'schema 已能命中域，必须从 schema_domain_exceptions 移除：{0}'.format(
+            gaps['resolved']))
+    assert not gaps['stale'], (
+        'schema_domain_exceptions 存在已删除的 schema：{0}'.format(
+            gaps['stale']))
+
+
+def test_schema_domain_negative_cases():
+    """负向：新增未登记 schema 必须判红。"""
+    baseline = _load_baseline()
+    gaps = _schema_domain_gaps(['zz_new_object'], baseline['domains'], set())
+    assert gaps['missing'] == ['zz_new_object']

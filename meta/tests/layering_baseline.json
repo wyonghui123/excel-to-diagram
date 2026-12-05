@@ -129,6 +129,12 @@
           "^sales_",
           "^rebate_",
           "^customer_sales_org_"
+        ],
+        "schema_patterns": [
+          "^sales_",
+          "^rebate_",
+          "^customer_sales_org",
+          "^customer_salesperson"
         ]
       },
       "D02": {
@@ -140,6 +146,14 @@
           "^sourcing_",
           "^requisition_",
           "^subcontract_"
+        ],
+        "schema_patterns": [
+          "^purchase_",
+          "^supplier_",
+          "^sourcing_",
+          "^requisition_",
+          "^subcontract_",
+          "^requisition"
         ]
       },
       "D06": {
@@ -151,6 +165,16 @@
           "^revision_",
           "^engineering_change",
           "^change_request_"
+        ],
+        "schema_patterns": [
+          "^contract_",
+          "^strategic_contract_",
+          "^revision_",
+          "^engineering_change",
+          "^change_request_",
+          "^contract",
+          "^change_request",
+          "^signature"
         ]
       },
       "D08": {
@@ -163,6 +187,19 @@
           "^grir_",
           "^billing_plan",
           "^consignment_settlement_"
+        ],
+        "schema_patterns": [
+          "^customer_invoice_",
+          "^vendor_invoice_",
+          "^supplier_uninvoiced_",
+          "^grir_",
+          "^billing_plan",
+          "^consignment_settlement_",
+          "^customer_invoice",
+          "^vendor_invoice",
+          "^grir",
+          "^consignment_settlement",
+          "^supplier_uninvoiced"
         ]
       },
       "X3": {
@@ -179,6 +216,29 @@
           "^amount_trace",
           "^quality_",
           "^allocation_"
+        ],
+        "schema_patterns": [
+          "pricing",
+          "^currency_rate",
+          "^tax_guard",
+          "^payment_term_",
+          "^vendor_payment_term",
+          "^external_rate_source",
+          "^amount_recalc",
+          "^amount_trace",
+          "^quality_",
+          "^allocation_",
+          "^calc",
+          "^currency",
+          "^tax",
+          "^payment_term",
+          "^rate",
+          "^factor",
+          "^exclusion_group",
+          "^usage_group",
+          "^cumulative_usage",
+          "^inspection",
+          "^quality"
         ]
       },
       "D03": {
@@ -204,6 +264,35 @@
           "^reverse_",
           "^reversal_",
           "^commitment_"
+        ],
+        "schema_patterns": [
+          "^inventory_",
+          "^shipment",
+          "^receipt",
+          "^transfer_",
+          "^transport_",
+          "^delivery_",
+          "^fulfillment_",
+          "^wave_",
+          "^stock_",
+          "^demand_",
+          "^handling_unit",
+          "^hu_",
+          "^customer_consignment_",
+          "^consignment_",
+          "^internal_iso_",
+          "^internal_trade",
+          "^reverse_",
+          "^reversal_",
+          "^commitment_",
+          "^adjustment",
+          "^delivery",
+          "^internal_transfer",
+          "^wave",
+          "^warehouse_task",
+          "^batch_selection",
+          "^lock_code",
+          "^pack_spec"
         ]
       },
       "D04": {
@@ -218,6 +307,23 @@
           "^item_structure",
           "^process_instruction",
           "^variant_item"
+        ],
+        "schema_patterns": [
+          "^work_definition",
+          "^work_order",
+          "^work_execution",
+          "^production_",
+          "^labor_",
+          "^item_structure",
+          "^process_instruction",
+          "^variant_item",
+          "^work_plan",
+          "^work_area",
+          "^skill",
+          "^shift",
+          "^calendar_shift",
+          "^time_entry",
+          "^operation_resource_requirement"
         ]
       },
       "D05": {
@@ -227,13 +333,27 @@
           "^asset_",
           "^equipment_",
           "^device_"
+        ],
+        "schema_patterns": [
+          "^asset_",
+          "^equipment_",
+          "^device_",
+          "^equipment",
+          "^measurement_record",
+          "^measuring_point"
         ]
       },
       "D07": {
         "name": "服务与售后",
         "kind": "business",
         "module_patterns": [],
-        "placeholder_reason": "服务请求/目录/SLA 由 X1 的 case_* 执行器承载，无独立顶层服务前缀"
+        "placeholder_reason": "服务请求/目录/SLA 由 X1 的 case_* 执行器承载，无独立顶层服务前缀",
+        "schema_patterns": [
+          "^service_request",
+          "^service_catalog",
+          "^service_event",
+          "^sla_"
+        ]
       },
       "D10": {
         "name": "组织与权限",
@@ -242,6 +362,15 @@
           "^org_",
           "^employee_",
           "^party_scope_service"
+        ],
+        "schema_patterns": [
+          "^org_",
+          "^employee_",
+          "^party_scope_service",
+          "^org",
+          "^employee",
+          "^hierarchies",
+          "^person_profile"
         ]
       },
       "D09": {
@@ -261,6 +390,37 @@
           "^owner_transfer_",
           "^territory_",
           "^salesperson_"
+        ],
+        "schema_patterns": [
+          "^party_",
+          "^customer_account",
+          "^vendor_account",
+          "^item_",
+          "^uom_",
+          "^batch_(service|trace|attribute_value|guard_interceptor|selection_policy_guard_interceptor|selection_policy_service|selection_service)",
+          "^serial_",
+          "^location",
+          "^address_derive",
+          "^master_data_",
+          "^owner_transfer_",
+          "^territory_",
+          "^salesperson_",
+          "^address",
+          "^batch",
+          "^carrier",
+          "^container_type",
+          "^dangerous_goods",
+          "^division",
+          "^incoterm",
+          "^item",
+          "^party",
+          "^product",
+          "^region",
+          "^relationship",
+          "^salesperson",
+          "^storage_condition",
+          "^territory",
+          "^uom"
         ]
       },
       "X1": {
@@ -281,6 +441,27 @@
           "^notification_",
           "^message_",
           "^event_"
+        ],
+        "schema_patterns": [
+          "^project_",
+          "^approval_",
+          "^document_approval",
+          "^doc_flow_",
+          "^change_event",
+          "^change_notification",
+          "^case_",
+          "^task_(group|dependency|participation|stage)",
+          "^related_tasks_",
+          "^automation_task",
+          "^subflow_",
+          "^notification_",
+          "^message_",
+          "^event_",
+          "^case",
+          "^project",
+          "^task",
+          "^change_subscription",
+          "^collab_inbound_hold"
         ]
       },
       "P01": {
@@ -304,6 +485,42 @@
           "^operation_status_projection",
           "^line_type_service",
           "^default_resolvers"
+        ],
+        "schema_patterns": [
+          "^attribute_",
+          "^rule_",
+          "^meta_",
+          "^business_object_names",
+          "^type_definition_",
+          "^config_",
+          "^configuration_",
+          "^control_parameter",
+          "^enum_",
+          "^function_",
+          "^state_rule_meta",
+          "^computation_service",
+          "^condition_",
+          "^object_",
+          "^operation_status_projection",
+          "^line_type_service",
+          "^default_resolvers",
+          "^_",
+          "^aspects",
+          "^business_object",
+          "^domain",
+          "^sub_domain",
+          "^type_definition",
+          "^line_type",
+          "^shared_properties",
+          "^dimension_object_mapping",
+          "^key_schema",
+          "^lookup_sequence",
+          "^reason_code",
+          "^service_module",
+          "^test_objects",
+          "^test_table",
+          "^version",
+          "^configuration"
         ]
       },
       "P02": {
@@ -319,12 +536,37 @@
           "^menu_",
           "^write_scope_",
           "^org_admin_guard"
+        ],
+        "schema_patterns": [
+          "^permission_",
+          "^data_permission_",
+          "^field_",
+          "^auth_",
+          "^user_",
+          "^token_",
+          "^menu_",
+          "^write_scope_",
+          "^org_admin_guard",
+          "^permission",
+          "^data_permission",
+          "^group_data_permission",
+          "^menu",
+          "^user",
+          "^tenant",
+          "^collab_identity_alias"
         ]
       },
       "P03": {
         "name": "审计与日志",
         "kind": "platform",
         "module_patterns": [
+          "^audit_",
+          "^async_audit",
+          "^structured_logger",
+          "^log_filter",
+          "^compliance_reporter"
+        ],
+        "schema_patterns": [
           "^audit_",
           "^async_audit",
           "^structured_logger",
@@ -340,12 +582,24 @@
           "^webhook",
           "^websocket",
           "^rf_telemetry"
+        ],
+        "schema_patterns": [
+          "^integration_",
+          "^webhook",
+          "^websocket",
+          "^rf_telemetry"
         ]
       },
       "P05": {
         "name": "导入导出与输出",
         "kind": "platform",
         "module_patterns": [
+          "^import_",
+          "^async_import",
+          "^excel_",
+          "^print_"
+        ],
+        "schema_patterns": [
           "^import_",
           "^async_import",
           "^excel_",
@@ -395,6 +649,54 @@
           "^document_",
           "^attachment_",
           "^action_"
+        ],
+        "schema_patterns": [
+          "^query_",
+          "^list_service",
+          "^manage_service",
+          "^view_config",
+          "^filter_service",
+          "^association_",
+          "^assoc_query_",
+          "^cascade_",
+          "^deletion_",
+          "^draft_batch_save",
+          "^batch_(delete|write)",
+          "^business_key",
+          "^display_name",
+          "^index_generator",
+          "^cache_monitor",
+          "^rate_limiter",
+          "^date_format",
+          "^i18n_",
+          "^preview_",
+          "^subscription_",
+          "^hierarchy_",
+          "^dimension_scope",
+          "^dim_scope_",
+          "^management_dimension",
+          "^trace_",
+          "^bo_",
+          "^confirmation_token",
+          "^consistency_",
+          "^chain_owner_resolver",
+          "^resource_",
+          "^ui_action_availability",
+          "^row_",
+          "^stage_indicator",
+          "^status_reducers",
+          "^visibility_condition_mapper",
+          "^activity_timeline",
+          "^document_",
+          "^attachment_",
+          "^action_",
+          "^annotation",
+          "^attachment",
+          "^calendar",
+          "^filter_variant",
+          "^number_sequence",
+          "^resource",
+          "^workflow"
         ]
       }
     },
@@ -1431,7 +1733,9 @@
         "owner": "platform",
         "since": "2026-12-05"
       }
-    }
+    },
+    "schema_domain_exceptions": [],
+    "schema_patterns_note": "文件级静态映射（G3）：与 module_patterns 不互相推导；inspection*/items/batches 等命名不对称项在此显式登记。"
   },
   "domain_layer_alignment": {
     "version": 1,
