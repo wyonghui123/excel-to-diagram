@@ -380,7 +380,7 @@ class BOFramework:
                 return
             from meta.core.hook_registry import get_hook
 
-            MessageRecorder = get_hook('message.recorder')
+            MessageRecorder = get_hook('message.recorder').MessageRecorder
 
             ds = getattr(context, 'data_source', None) or self._ds()
             if ds is None:

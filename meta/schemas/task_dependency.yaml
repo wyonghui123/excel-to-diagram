@@ -16,7 +16,7 @@ skip_generic_api: true
 
 semantics:
   meaning: 任务依赖边
-  category: relation
+  category: relationship
   business_key: [predecessor_task_id, successor_task_id]
   aliases:
     - 任务依赖

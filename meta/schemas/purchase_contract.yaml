@@ -962,6 +962,24 @@ fields:
       editable: false
       hidden_in_form: true
 
+  # [战略合同层 2026-12-03] 关联战略合同（Spec §11.1 v439）；空 = 未挂战略合同
+  - id: strategic_contract_id
+    name: 战略合同
+    type: integer
+    db_column: strategic_contract_id
+    nullable: true
+    description: 关联的战略合同
+    semantics:
+      meaning: 关联战略合同
+      display:
+        type: association
+        target_type: contract
+        display_field: contract_no
+    ui:
+      widget: select
+      relation: contract
+      multiple: false
+
 # 状态迁移：draft→active、active→closed、active→terminated、closed→active（受控重开）。
 # terminated 为终态（无出边）；不给 draft→closed / closed→terminated 等跨级转换。
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（无 action_ref 的对象，动作名取规则 id）。
@@ -1045,6 +1063,8 @@ indexes:
     name: idx_purchase_contract_status
   - fields: [previous_contract_id]
     name: idx_purchase_contract_previous
+  - fields: [strategic_contract_id]
+    name: idx_purchase_contract_strategic
 
 relations:
   - id: purchase_contract_to_line
@@ -1071,6 +1091,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 续签链自引用（Wave D，指向上一个版本合同）
+  - id: purchase_contract_to_strategic_contract
+    name: 战略合同
+    type: reference
+    target: contract
+    source_field: strategic_contract_id
+    target_field: id
+    cardinality: N:1
+    description: 运营合同 → 战略合同（v439）
 
 ui_view_config:
   list:

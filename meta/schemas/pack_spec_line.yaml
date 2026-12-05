@@ -14,7 +14,7 @@ aspects: []
 
 semantics:
   meaning: 包装规格层级行
-  category: fact
+  category: auxiliary
   business_key: [pack_spec_id, level]
   display_name_field: level
 

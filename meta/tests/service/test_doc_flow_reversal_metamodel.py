@@ -81,6 +81,8 @@ def test_lint_doc_flow_passes_on_real_schemas():
         'grir_accrual_run.yaml',
         'inventory_adjustment.yaml',
         'inventory_issue.yaml',
+        'rebate_accrual.yaml',
+        'rebate_settlement.yaml',
         'receipt.yaml',
         'shipment.yaml',
         'transfer_order.yaml',

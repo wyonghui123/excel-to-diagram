@@ -313,7 +313,7 @@ def rebuild_table_with_checks(db_path: str, table: str, checks: Dict[str, List[s
     Args:
         db_path: SQLite 数据库路径
         table: 目标表
-        checks: {列名: 允许值列表}；已带 CHECK 的列跳过
+        checks: {列名: 允许值列表}；已带 CHECK 且值域一致时跳过，值域不同则替换
         types: {列名: 目标类型}；归一化后与现类型相同则不替换
         conn: 可选复用连接（须为 autocommit：isolation_level=None）
 
@@ -359,10 +359,23 @@ def rebuild_table_with_checks(db_path: str, table: str, checks: Dict[str, List[s
                 if replaced != definition:
                     definition = replaced
                     changed = True
-            if name in checks and not (info and info.get("check")):
-                quoted = ", ".join("'{0}'".format(v.replace("'", "''")) for v in checks[name])
-                definition = definition.rstrip() + " CHECK ({0} IN ({1}))".format(name, quoted)
-                changed = True
+            if name in checks:
+                want = checks[name]
+                have = (info or {}).get("check")
+                quoted = ", ".join("'{0}'".format(v.replace("'", "''")) for v in want)
+                clause = " CHECK ({0} IN ({1}))".format(name, quoted)
+                if not have:
+                    # 无 CHECK：直接追加
+                    definition = definition.rstrip() + clause
+                    changed = True
+                elif set(have) != set(want):
+                    # 值域漂移：剥离本列旧 CHECK（仅 IN 形式，限定列名）后追加新值域
+                    definition = re.sub(
+                        r"\s*CHECK\s*\(\s*\"?{0}\"?\s+IN\s*\([^)]*\)\s*\)".format(
+                            re.escape(name)),
+                        "", definition, flags=re.IGNORECASE).rstrip()
+                    definition = definition + clause
+                    changed = True
             updated.append(definition)
         if not changed:
             return False
@@ -372,11 +385,25 @@ def rebuild_table_with_checks(db_path: str, table: str, checks: Dict[str, List[s
             "AND tbl_name=? AND sql IS NOT NULL", (table,))]
         # 引用本表的视图：DROP TABLE 后视图失效（SQLite 会报
         # "error in view ...: no such table"），必须先降后升。
-        view_sqls = [
+        # 视图可能链式依赖（v_a 引用 v_b 引用本表），需按依赖波次传递闭包，
+        # 否则重建表时 RENAME 会因残留的上层视图指向已降视图而失败。
+        all_views = [
             (item[0], item[1]) for item in conn.execute(
                 "SELECT name, sql FROM sqlite_master WHERE type='view' AND sql IS NOT NULL")
-            if re.search(r"\b{0}\b".format(re.escape(table)), item[1], re.IGNORECASE)
         ]
+        view_sqls = []
+        known = {table}
+        while True:
+            wave = [
+                (name, sql) for name, sql in all_views
+                if name not in known and any(
+                    re.search(r"\b{0}\b".format(re.escape(dep)), sql, re.IGNORECASE)
+                    for dep in known)
+            ]
+            if not wave:
+                break
+            view_sqls.extend(wave)
+            known.update(name for name, _sql in wave)
         conn.execute("PRAGMA foreign_keys=OFF")
         try:
             conn.execute("BEGIN")

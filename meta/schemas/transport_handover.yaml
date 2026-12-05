@@ -16,7 +16,7 @@ aspects: []
 
 semantics:
   meaning: 月台交接记录
-  category: fact
+  category: business_document
   business_key: [doc_ref_type, doc_ref_id, handover_type, seq]
   display_name_field: doc_ref_id
   aliases:

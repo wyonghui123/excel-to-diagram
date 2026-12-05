@@ -47,10 +47,10 @@ states:
   - {code: terminated, label: 已终止,   category: terminal, seq: 5}
 
 transitions:
-  - {action: submit,    label: 提交,   from: [draft],     to: pending,    permission: "contract_version:submit"}
-  - {action: publish,   label: 发布,   from: [pending],   to: published,  permission: "contract_version:publish"}
-  - {action: supersede, label: 替代,   from: [published], to: superseded, permission: "contract_version:supersede"}
-  - {action: terminate, label: 终止,   from: [published], to: terminated, permission: "contract_version:terminate"}
+  - {action: submit,    from: [draft],     to: pending,    permission: "contract_version:submit"}
+  - {action: publish,   from: [pending],   to: published,  permission: "contract_version:publish"}
+  - {action: supersede, from: [published], to: superseded, permission: "contract_version:supersede"}
+  - {action: terminate, from: [published], to: terminated, permission: "contract_version:terminate"}
 
 rules:
   - id: cv_version_no_positive

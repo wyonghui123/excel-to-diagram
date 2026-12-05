@@ -362,6 +362,16 @@ rules:
       label: 重试
       icon: refresh
 
+# [doc-flow 2026-12-04] 运行记录仅作批处理执行日志：posted 为终态不可红冲；
+# 结算金额冲销由 rebate_settlement 承载，失败运行通过 retry 重新执行。
+doc_effect:
+  reversal: false
+  reversal_waiver:
+    reason: >-
+      运行记录是批处理执行日志（created / posted / failed），posted 表示本轮运行结束，
+      不承载可冲销的账务事实；结算金额冲销由 rebate_settlement 承载，失败运行通过
+      retry 重新执行，故无需红冲。
+
 indexes:
   - fields: [run_no]
     unique: true

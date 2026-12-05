@@ -14,7 +14,7 @@ aspects: []
 
 semantics:
   meaning: 波次需求行
-  category: fact
+  category: business_document_line
   business_key: [wave_id, line_no]
   display_name_field: line_no
   aliases:

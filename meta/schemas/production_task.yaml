@@ -16,7 +16,7 @@ skip_generic_api: true
 
 semantics:
   meaning: 生产任务报工头
-  category: fact
+  category: business_document
   business_key: [task_id]
   display_name_field: task_id
   aliases:

@@ -19,7 +19,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 设备实际装配行
-  category: fact
+  category: auxiliary
   aliases:
     - 实际 BOM
     - 装配行

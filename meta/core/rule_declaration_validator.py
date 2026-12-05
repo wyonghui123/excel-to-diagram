@@ -90,6 +90,16 @@ SELECTIVE_RULE_TYPE_VALUES = frozenset(
     spec.id for spec in RULE_TYPE_SPECS if spec.executor_key)
 
 
+#: 系统/审计列：由 audit_aspect 等切面注入，对象 fields 里通常不显式声明，
+#: 但物理表与运行期均存在（如 inspection_plans.created_at），可合法作为
+#: numbering.date_field 等规则目标。与 validate_ui_view_config.SYSTEM_FIELDS
+#: 保持同一口径。
+SYSTEM_FIELD_NAMES = frozenset({
+    'id', 'created_at', 'updated_at', 'created_by', 'updated_by',
+    'deleted_at', 'version',
+})
+
+
 def _objects(objects: Optional[Iterable[Any]] = None) -> List[Any]:
     if objects is not None:
         return list(objects)
@@ -97,7 +107,7 @@ def _objects(objects: Optional[Iterable[Any]] = None) -> List[Any]:
 
 
 def _field_names(meta_object: Any) -> set:
-    names = set()
+    names = set(SYSTEM_FIELD_NAMES)
     for field in (getattr(meta_object, 'fields', None) or []):
         for key in ('id', 'db_column'):
             value = getattr(field, key, None)

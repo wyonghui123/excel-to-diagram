@@ -16,7 +16,7 @@ skip_generic_api: true
 
 semantics:
   meaning: 生产报工明细行
-  category: fact
+  category: business_document_line
   business_key: [task_id, output_line_id]
   aliases:
     - 报工明细

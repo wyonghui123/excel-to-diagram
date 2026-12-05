@@ -16,7 +16,7 @@ aspects: []
 
 semantics:
   meaning: 作业异常
-  category: fact
+  category: business_document
   business_key: [task_id, seq]
   display_name_field: exception_type
   aliases:

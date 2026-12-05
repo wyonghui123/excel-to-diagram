@@ -21,7 +21,7 @@ skip_generic_api: true
 
 semantics:
   meaning: 电子签署请求
-  category: business
+  category: business_document
   aliases: [签署请求, signature request, 电子签]
 
 aspects: [audit_aspect]

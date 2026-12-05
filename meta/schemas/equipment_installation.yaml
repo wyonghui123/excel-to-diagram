@@ -20,7 +20,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 设备安装使用期
-  category: fact
+  category: business_document
   aliases:
     - 安装记录
     - 使用期

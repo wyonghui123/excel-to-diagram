@@ -21,7 +21,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 作业计划行
-  category: fact
+  category: auxiliary
   aliases:
     - 计划行
     - 保养行

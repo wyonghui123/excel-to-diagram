@@ -17,7 +17,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 作业计划覆盖对象
-  category: fact
+  category: relationship
   aliases:
     - 计划覆盖
     - 计划对象

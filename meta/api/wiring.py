@@ -302,12 +302,14 @@ def register_extension_ports() -> None:
         approval_handlers,
         change_notification_service,
         change_request_service,
+        default_resolvers,  # noqa: F401 - L0 manage_service 批量默认值的来源注册
         notification_template_service,
         revision_service,
         state_rule_meta,
         subcontract_service,
     )
     from meta.services import message_recorder as _message_recorder
+    from meta.services import quality_decision, quality_gate_service
     from meta.services.approval_task_service import ApprovalTaskService
     from meta.services.document_approval_decision import withdraw_approval
     from meta.services.document_approval_service import DocumentApprovalResolver
@@ -322,14 +324,20 @@ def register_extension_ports() -> None:
     register_hook('approval.task_service', ApprovalTaskService, replace=True)
     register_hook('change.notification_service', change_notification_service,
                   replace=True)
+    register_hook(
+        'computation.received_net_qty_by_operation',
+        subcontract_service.SubcontractService.received_net_qty_by_operation,
+        replace=True,
+    )
     register_hook('notification.task_bridge', NotificationTaskBridge,
                   replace=True)
     register_hook('notification.template_service', notification_template_service,
                   replace=True)
-    register_hook('message.recorder', _message_recorder.MessageRecorder,
-                  replace=True)
+    register_hook('message.recorder', _message_recorder, replace=True)
     register_hook('org.service', OrgService, replace=True)
     register_hook('org.scope_service', OrgScopeService, replace=True)
+    register_hook('quality.decision', quality_decision, replace=True)
+    register_hook('quality.gate_service', quality_gate_service, replace=True)
     register_hook('revision.service', revision_service, replace=True)
     register_hook('revision.guard', RevisionGuard, replace=True)
     register_hook('change.request_service', change_request_service,

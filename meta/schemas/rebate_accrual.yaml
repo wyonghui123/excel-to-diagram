@@ -412,6 +412,17 @@ rules:
       label: 取消
       icon: close
 
+# [doc-flow 2026-12-04] 逆向能力声明：posted 可冲回（域服务 accrual_reverse_handler
+# 驱动，无库存边，不参与档位分派，理由登记在 lint_metamodel.ORCHESTRATOR_ONLY_REVERSAL）
+doc_effect:
+  reversal:
+    from_states: [posted]
+    to_state: reversed
+    idempotent_states: [reversed]
+    order: declared
+    write_audit_fields:
+      updated_at: "{now}"
+
 indexes:
   - fields: [contract_id, period, accrual_type, contract_version]
     unique: true

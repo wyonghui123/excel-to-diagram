@@ -16,7 +16,7 @@ skip_generic_api: true
 
 semantics:
   meaning: 资产作业任务事实
-  category: fact
+  category: business_document
   business_key: [task_id]
   display_name_field: task_id
   aliases:

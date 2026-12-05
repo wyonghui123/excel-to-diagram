@@ -161,6 +161,15 @@ ORCHESTRATOR_ONLY_REVERSAL = {
     'grir_accrual_run':
         '冲销由 schema doc_effect.reversal 声明驱动（order: declared + '
         'create_document 原语 grir_accrual_reversal_run），不参与档位分派',
+    # [doc-flow 2026-12-04] 返利应计 / 结算：冲销由 rebate_actions 域服务实现
+    # （accrual_reverse_handler / settlement_reverse_handler），无库存边，
+    # doc_effect.reversal 仅作声明锚点，不经档位分派。
+    'rebate_accrual':
+        '冲销由 rebate_actions:accrual_reverse_handler 实现（台账状态迁移，'
+        '无库存边），doc_effect.reversal 仅作声明锚点，不参与档位分派',
+    'rebate_settlement':
+        '冲销由 rebate_actions:settlement_reverse_handler 实现并写 '
+        'rebate_settlement_reversal 原语（无库存边），不参与档位分派',
 }
 #: R21：SET 子句中的数量列特征
 R21_QUANTITY_RE = re.compile(r"\b(?:quantity|qty[A-Za-z0-9_]*|[A-Za-z0-9_]+_qty)\b",

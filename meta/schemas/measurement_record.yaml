@@ -21,7 +21,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 测量观测记录
-  category: fact
+  category: business_document
   aliases:
     - 读数
     - 观测记录
