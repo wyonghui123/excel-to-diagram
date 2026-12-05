@@ -240,3 +240,55 @@ def test_lint_field_policies_scopes_aspect_fields_per_object(tmp_path, monkeypat
     labels = {v[0] for v in violations}
     assert "with_aspect.yaml" not in labels
     assert "without_aspect.yaml" in labels
+
+
+#: [P3-lite 2026-12-05] 覆盖率棘轮基线：P3 补 D03/D06 后已覆盖 20/36，只增不减。
+_COVERED_BASELINE = frozenset({
+    "change_request", "consignment_consumption", "contract",
+    "customer_consignment_consumption", "customer_invoice", "engineering_change",
+    "fulfillment_order", "inventory_adjustment", "inventory_count",
+    "inventory_issue", "inventory_lock", "purchase_order", "rebate_contract",
+    "rebate_settlement", "receipt", "sales_quotation", "shipment",
+    "supplier_lifecycle_process", "transfer_order", "transfer_shipment",
+})
+
+
+def test_a_03_1_state_field_coverage_ratchet():
+    """A-03-1 棘轮：事实单据总数不变，已覆盖对象只增不减。"""
+    objects, coverage, errors = _collect()
+    assert errors == []
+    assert coverage["total"] == 36
+    covered = set(objects) - set(coverage["uncovered"])
+    assert len(covered) >= len(_COVERED_BASELINE)
+    missing = sorted(_COVERED_BASELINE - covered)
+    assert not missing, "已覆盖对象出现回退：%s" % missing
+
+
+def test_a_03_4_posting_state_locks_identity_fields():
+    """A-03-4 推广：已声明策略的过账对象必须锁编号 / 业务日期 / 单据类型。"""
+    from meta.core.field_policy_model import (
+        EFFECT_READONLY,
+        normalize_field_policies,
+    )
+    from meta.core.yaml_loader import load_yaml_file
+
+    objects, coverage, _errors = _collect()
+    covered = set(objects) - set(coverage["uncovered"])
+    checked = 0
+    for object_id in sorted(covered):
+        document = _load_schema(objects[object_id]["schema"]).get("document") or {}
+        posting_state = document.get("posting_state")
+        if not posting_state:
+            continue
+        obj = load_yaml_file(str(SCHEMAS_DIR / objects[object_id]["schema"]))
+        readonly = set()
+        for entry in normalize_field_policies(obj).entries:
+            if entry.effect == EFFECT_READONLY and posting_state in entry.when_states:
+                readonly.update(entry.fields)
+        for key in ("number_field", "business_date_field", "document_type_field"):
+            field_id = document.get(key)
+            if field_id:
+                assert field_id in readonly, (
+                    "%s 在 %s 未锁 %s" % (object_id, posting_state, field_id))
+        checked += 1
+    assert checked >= 9

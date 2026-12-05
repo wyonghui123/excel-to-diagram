@@ -385,6 +385,34 @@ fields:
       audit_field: true
 
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+# [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：盘点范围在 counting 锁定，
+# 容差在 submitted 锁定；approved/posted 逐级锁审批与过账产物；cancelled 锁身份范围。
+field_policies:
+  - id: inventory_count_draft_readonly
+    fields: [count_no]
+    when: {state: [draft]}
+    effect: readonly
+  - id: inventory_count_counting_readonly
+    fields: [count_no, count_type, org_id, location_id, snapshot_at, posting_block, created_by]
+    when: {state: [counting]}
+    effect: readonly
+  - id: inventory_count_submitted_readonly
+    fields: [count_no, count_type, org_id, location_id, snapshot_at, posting_block, tolerance_qty_pct, tolerance_qty_abs, created_by]
+    when: {state: [submitted]}
+    effect: readonly
+  - id: inventory_count_approved_readonly
+    fields: [count_no, count_type, org_id, location_id, snapshot_at, posting_block, tolerance_qty_pct, tolerance_qty_abs, created_by, approved_by, approved_at]
+    when: {state: [approved]}
+    effect: readonly
+  - id: inventory_count_posted_readonly
+    fields: [count_no, count_type, org_id, location_id, snapshot_at, posting_block, tolerance_qty_pct, tolerance_qty_abs, created_by, approved_by, approved_at, posted_at, generated_adjustment_id]
+    when: {state: [posted]}
+    effect: readonly
+  - id: inventory_count_cancelled_readonly
+    fields: [count_no, count_type, org_id, location_id, snapshot_at, created_by]
+    when: {state: [cancelled]}
+    effect: readonly
+
 transitions:
   - action: start
     from: [draft]

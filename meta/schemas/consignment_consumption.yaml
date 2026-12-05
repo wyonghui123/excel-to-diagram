@@ -285,6 +285,22 @@ numbering:
 # 状态流转（声明式；§4.1）
 # ────────────────────────────────────────────
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+# [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：draft 锁编号，confirmed 锁来源与
+# 过账维度，reversed 终态整体只读；status 不进策略（由动作迁移写入）。
+field_policies:
+  - id: consignment_consumption_draft_readonly
+    fields: [consumption_no]
+    when: {state: [draft]}
+    effect: readonly
+  - id: consignment_consumption_confirmed_readonly
+    fields: [consumption_no, org_id, supplier_party_id, consumption_date, source_doc_type, source_doc_id]
+    when: {state: [confirmed]}
+    effect: readonly
+  - id: consignment_consumption_reversed_readonly
+    fields: [consumption_no, org_id, supplier_party_id, consumption_date, source_doc_type, source_doc_id, idempotency_key, remark]
+    when: {state: [reversed]}
+    effect: readonly
+
 transitions:
   - action: confirm
     from: [draft]

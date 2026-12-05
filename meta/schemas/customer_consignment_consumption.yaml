@@ -468,6 +468,22 @@ numbering:
     - date
 
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+# [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：draft 锁编号，confirmed 锁来源、
+# 期间与结算合计，reversed 终态整体只读；冲销写入字段不锁在 confirmed。
+field_policies:
+  - id: customer_consignment_consumption_draft_readonly
+    fields: [consumption_no]
+    when: {state: [draft]}
+    effect: readonly
+  - id: customer_consignment_consumption_confirmed_readonly
+    fields: [consumption_no, org_id, customer_account_id, site_id, consumption_date, period_start, period_end, source_type, source_ref, idempotency_key, total_qty, total_amount, confirmed_at, confirmed_by]
+    when: {state: [confirmed]}
+    effect: readonly
+  - id: customer_consignment_consumption_reversed_readonly
+    fields: [consumption_no, org_id, customer_account_id, site_id, consumption_date, period_start, period_end, source_type, source_ref, idempotency_key, total_qty, total_amount, confirmed_at, confirmed_by, reversed_at, reversed_by, reverse_reason, remark]
+    when: {state: [reversed]}
+    effect: readonly
+
 transitions:
   - action: confirm
     from: [draft]

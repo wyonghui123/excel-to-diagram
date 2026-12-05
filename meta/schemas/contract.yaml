@@ -87,6 +87,50 @@ states:
   - {code: renewed,         label: 已续约,   category: terminal, seq: 9}
   - {code: cancelled,       label: 已取消,   category: terminal, seq: 10}
 
+# [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：pending/published/on_hold 锁相对方与
+# 生效维度（版本指针由修订/发布写入不锁）；draft_amendment 允许改条款；终态整体只读。
+field_policies:
+  - id: contract_draft_readonly
+    fields: [contract_no]
+    when: {state: [draft]}
+    effect: readonly
+  - id: contract_pending_readonly
+    fields: [contract_no, contract_type_id, counterparty_type, customer_id, supplier_id, counterparty_name, org_id, currency_id, source_template_version_id, previous_contract_id, source_system, external_ref]
+    when: {state: [pending]}
+    effect: readonly
+  - id: contract_published_readonly
+    fields: [contract_no, contract_type_id, counterparty_type, customer_id, supplier_id, counterparty_name, org_id, currency_id, source_template_version_id, previous_contract_id, source_system, external_ref]
+    when: {state: [published]}
+    effect: readonly
+  - id: contract_on_hold_readonly
+    fields: [contract_no, contract_type_id, counterparty_type, customer_id, supplier_id, counterparty_name, org_id, currency_id, source_template_version_id, previous_contract_id, source_system, external_ref]
+    when: {state: [on_hold]}
+    effect: readonly
+  - id: contract_draft_amendment_readonly
+    fields: [contract_no, org_id, source_template_version_id, previous_contract_id]
+    when: {state: [draft_amendment]}
+    effect: readonly
+  - id: contract_expired_readonly
+    fields: [contract_no, title, contract_type_id, counterparty_type, customer_id, supplier_id, counterparty_name, org_id, owner_id, currency_id, amount, effective_from, effective_to, current_version_id, source_template_version_id, previous_contract_id, source_system, external_ref, is_signature_required, archived_at]
+    when: {state: [expired]}
+    effect: readonly
+  - id: contract_terminated_readonly
+    fields: [contract_no, title, contract_type_id, counterparty_type, customer_id, supplier_id, counterparty_name, org_id, owner_id, currency_id, amount, effective_from, effective_to, current_version_id, source_template_version_id, previous_contract_id, source_system, external_ref, is_signature_required, archived_at, terminated_at, terminated_reason]
+    when: {state: [terminated]}
+    effect: readonly
+  - id: contract_closed_readonly
+    fields: [contract_no, title, contract_type_id, counterparty_type, customer_id, supplier_id, counterparty_name, org_id, owner_id, currency_id, amount, effective_from, effective_to, current_version_id, source_template_version_id, previous_contract_id, source_system, external_ref, is_signature_required, archived_at]
+    when: {state: [closed]}
+    effect: readonly
+  - id: contract_renewed_readonly
+    fields: [contract_no, title, contract_type_id, counterparty_type, customer_id, supplier_id, counterparty_name, org_id, owner_id, currency_id, amount, effective_from, effective_to, current_version_id, source_template_version_id, previous_contract_id, source_system, external_ref, is_signature_required, archived_at]
+    when: {state: [renewed]}
+    effect: readonly
+  - id: contract_cancelled_readonly
+    fields: [contract_no, contract_type_id, counterparty_type, customer_id, supplier_id, counterparty_name, org_id, source_system, external_ref]
+    when: {state: [cancelled]}
+    effect: readonly
+
 transitions:
   - {action: submit,           from: [draft],              to: pending,         permission: "contract:submit"}
   - {action: publish,          from: [pending],            to: published,       permission: "contract:publish"}

@@ -408,6 +408,30 @@ doc_effect:
       updated_at: "{now}"
 
 # 动作级迁移声明（spec §14 单一真源；下方 rules 为派生产物）
+# [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：released 锁范围与来源盘点；
+# posted/reversed 锁过账事实（含 post 写入的审计人/时间）；cancelled 锁身份与原因。
+field_policies:
+  - id: inventory_adjustment_draft_readonly
+    fields: [adjustment_no]
+    when: {state: [draft]}
+    effect: readonly
+  - id: inventory_adjustment_released_readonly
+    fields: [adjustment_no, adjustment_type, org_id, location_id, posting_date, source_count_id, reversal_of_adjustment_id, created_by]
+    when: {state: [released]}
+    effect: readonly
+  - id: inventory_adjustment_posted_readonly
+    fields: [adjustment_no, adjustment_type, org_id, location_id, reason_code, reason_text, posting_date, source_count_id, reversal_of_adjustment_id, created_by, posted_by, posted_at]
+    when: {state: [posted]}
+    effect: readonly
+  - id: inventory_adjustment_reversed_readonly
+    fields: [adjustment_no, adjustment_type, org_id, location_id, reason_code, reason_text, posting_date, source_count_id, reversal_of_adjustment_id, created_by, posted_by, posted_at]
+    when: {state: [reversed]}
+    effect: readonly
+  - id: inventory_adjustment_cancelled_readonly
+    fields: [adjustment_no, adjustment_type, org_id, location_id, reason_code, reason_text, posting_date, source_count_id, created_by]
+    when: {state: [cancelled]}
+    effect: readonly
+
 transitions:
   - from: draft
     to: released

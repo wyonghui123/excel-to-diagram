@@ -294,6 +294,22 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
+# [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：draft 锁编号；posted/cancelled
+# 为终态，业务字段整体只读。
+field_policies:
+  - id: transfer_shipment_draft_readonly
+    fields: [shipment_no]
+    when: {state: [draft]}
+    effect: readonly
+  - id: transfer_shipment_posted_readonly
+    fields: [shipment_no, transfer_order_id, ship_date, carrier_name, waybill_no, remark]
+    when: {state: [posted]}
+    effect: readonly
+  - id: transfer_shipment_cancelled_readonly
+    fields: [shipment_no, transfer_order_id, ship_date]
+    when: {state: [cancelled]}
+    effect: readonly
+
 relations:
   - id: transfer_shipment_to_transfer_order
     name: 调拨单

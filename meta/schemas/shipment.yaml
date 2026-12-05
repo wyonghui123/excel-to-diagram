@@ -751,6 +751,42 @@ doc_effect:
 # （shipped / delivered / cancelled / reversed）由 shipment_guard_interceptor
 # 委托 shipment_service 执行（delivered_qty 唯一写入口）。
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+# [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：released/staged 锁订单来源与收发货方；
+# shipped 追加承运信息与实发日期；delivered 追加签收字段；终态整体只读。
+field_policies:
+  - id: shipment_draft_readonly
+    fields: [delivery_no]
+    when: {state: [draft]}
+    effect: readonly
+  - id: shipment_released_readonly
+    fields: [delivery_no, order_id, ship_from_location_id, ship_to_party_id, ship_to_address_text, planned_ship_date, source]
+    when: {state: [released]}
+    effect: readonly
+  - id: shipment_staged_readonly
+    fields: [delivery_no, order_id, ship_from_location_id, ship_to_party_id, ship_to_address_text, planned_ship_date, source]
+    when: {state: [staged]}
+    effect: readonly
+  - id: shipment_shipped_readonly
+    fields: [delivery_no, order_id, ship_from_location_id, ship_to_party_id, ship_to_address_text, planned_ship_date, source, carrier_name, tracking_no, waybill_no, actual_ship_date]
+    when: {state: [shipped]}
+    effect: readonly
+  - id: shipment_delivered_readonly
+    fields: [delivery_no, order_id, ship_from_location_id, ship_to_party_id, ship_to_address_text, planned_ship_date, source, carrier_name, tracking_no, waybill_no, actual_ship_date, actual_arrival_date, signature_ref, project_id, document_category]
+    when: {state: [delivered]}
+    effect: readonly
+  - id: shipment_reversed_readonly
+    fields: [delivery_no, order_id, ship_from_location_id, ship_to_party_id, ship_to_address_text, planned_ship_date, source, carrier_name, tracking_no, waybill_no, actual_ship_date, actual_arrival_date, signature_ref, project_id, document_category, reversed_at, reversal_reason, inventory_mode, remark]
+    when: {state: [reversed]}
+    effect: readonly
+  - id: shipment_closed_readonly
+    fields: [delivery_no, order_id, ship_from_location_id, ship_to_party_id, ship_to_address_text, planned_ship_date, source, carrier_name, tracking_no, waybill_no, actual_ship_date, actual_arrival_date, signature_ref, project_id, document_category, remark]
+    when: {state: [closed]}
+    effect: readonly
+  - id: shipment_cancelled_readonly
+    fields: [delivery_no, order_id, ship_from_location_id, ship_to_party_id, ship_to_address_text, planned_ship_date, source]
+    when: {state: [cancelled]}
+    effect: readonly
+
 transitions:
   - action: release
     from: [draft]

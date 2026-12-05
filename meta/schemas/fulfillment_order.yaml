@@ -326,6 +326,30 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
+# [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：编号与来源订单为身份字段，
+# 终态整体只读；workflow_run_id 由编排器写入，仅在 completed 锁定。
+field_policies:
+  - id: fulfillment_order_draft_readonly
+    fields: [fulfillment_no]
+    when: {state: [draft]}
+    effect: readonly
+  - id: fulfillment_order_planned_readonly
+    fields: [fulfillment_no, order_id, fulfillment_type]
+    when: {state: [planned]}
+    effect: readonly
+  - id: fulfillment_order_in_progress_readonly
+    fields: [fulfillment_no, order_id, fulfillment_type]
+    when: {state: [in_progress]}
+    effect: readonly
+  - id: fulfillment_order_completed_readonly
+    fields: [fulfillment_no, order_id, customer_account_id, site_id, project_id, fulfillment_type, workflow_run_id, planned_date, notes]
+    when: {state: [completed]}
+    effect: readonly
+  - id: fulfillment_order_cancelled_readonly
+    fields: [fulfillment_no, order_id, fulfillment_type]
+    when: {state: [cancelled]}
+    effect: readonly
+
 indexes:
   - fields: [fulfillment_no]
     unique: true

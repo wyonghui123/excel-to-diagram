@@ -840,6 +840,26 @@ doc_effect:
 # 三段均带跨表副作用，由 receipt_service 执行（receipt_guard_interceptor 委托），
 # 不走裸 PUT status（避免绕过计划行回写与分配拆分）。
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+# [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：posted 锁到货事实与来源维度
+# （冲销写入的 reversed_at 不锁）；reversed/cancelled 终态整体或身份只读。
+field_policies:
+  - id: receipt_draft_readonly
+    fields: [receipt_no]
+    when: {state: [draft]}
+    effect: readonly
+  - id: receipt_posted_readonly
+    fields: [receipt_no, receipt_date, actual_arrival_date, source_doc_type, source_doc_id, source_doc_no, received_from_party_id, reason_code, supplier_party_id, supplier_delivery_no, org_id, purchase_org_id, inventory_org_id, deliver_to_location_id, project_id, received_by, reversal_of_receipt_id, return_to]
+    when: {state: [posted]}
+    effect: readonly
+  - id: receipt_reversed_readonly
+    fields: [receipt_no, receipt_date, actual_arrival_date, source_doc_type, source_doc_id, source_doc_no, received_from_party_id, reason_code, supplier_party_id, supplier_delivery_no, org_id, purchase_org_id, inventory_org_id, deliver_to_location_id, project_id, received_by, reversal_of_receipt_id, return_to, reversed_at, remark]
+    when: {state: [reversed]}
+    effect: readonly
+  - id: receipt_cancelled_readonly
+    fields: [receipt_no, receipt_date, source_doc_type, source_doc_id, org_id]
+    when: {state: [cancelled]}
+    effect: readonly
+
 transitions:
   - action: post
     from: [draft]

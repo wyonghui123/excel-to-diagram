@@ -840,6 +840,30 @@ ui_view_config:
 
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：与下方 rules 同口径。
 # reverse 的执行仍走 doc_effect / 红冲服务，本声明供 guard 与台账对齐。
+# [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：released 锁调拨日期与收发组织/库位
+# （发货回写字段不锁）；closed/reversed 终态整体只读；cancelled 锁身份维度。
+field_policies:
+  - id: transfer_order_draft_readonly
+    fields: [transfer_order_no]
+    when: {state: [draft]}
+    effect: readonly
+  - id: transfer_order_released_readonly
+    fields: [transfer_order_no, transfer_date, from_org_id, to_org_id, legal_entity_id, from_location_id, to_location_id, project_id, reversal_of_transfer_id]
+    when: {state: [released]}
+    effect: readonly
+  - id: transfer_order_closed_readonly
+    fields: [transfer_order_no, transfer_date, from_org_id, to_org_id, legal_entity_id, from_location_id, to_location_id, project_id, actual_ship_date, carrier_name, waybill_no, remark, reversal_of_transfer_id, approval_status, fulfillment_status]
+    when: {state: [closed]}
+    effect: readonly
+  - id: transfer_order_reversed_readonly
+    fields: [transfer_order_no, transfer_date, from_org_id, to_org_id, legal_entity_id, from_location_id, to_location_id, project_id, actual_ship_date, carrier_name, waybill_no, remark, reversal_of_transfer_id, approval_status, fulfillment_status]
+    when: {state: [reversed]}
+    effect: readonly
+  - id: transfer_order_cancelled_readonly
+    fields: [transfer_order_no, transfer_date, from_org_id, to_org_id, legal_entity_id, from_location_id, to_location_id, project_id, reversal_of_transfer_id]
+    when: {state: [cancelled]}
+    effect: readonly
+
 transitions:
   - action: release
     from: [draft]

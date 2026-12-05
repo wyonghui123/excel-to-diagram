@@ -230,6 +230,34 @@ fields:
 
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：与下方 rules 同口径，
 # 供 TransitionService 做 guard → CAS；rules 保留给通用状态机兜底校验。
+# [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：in_review/approved 锁变更类型与
+# 生效日期（标题/原因仍可补注）；applied 终态整体只读；rejected/cancelled 锁身份。
+field_policies:
+  - id: engineering_change_draft_readonly
+    fields: [change_no]
+    when: {state: [draft]}
+    effect: readonly
+  - id: engineering_change_in_review_readonly
+    fields: [change_no, change_type, effective_date]
+    when: {state: [in_review]}
+    effect: readonly
+  - id: engineering_change_approved_readonly
+    fields: [change_no, change_type, effective_date]
+    when: {state: [approved]}
+    effect: readonly
+  - id: engineering_change_applied_readonly
+    fields: [change_no, title, change_type, project_id, reason, effective_date, applied_at, applied_by]
+    when: {state: [applied]}
+    effect: readonly
+  - id: engineering_change_rejected_readonly
+    fields: [change_no, change_type, effective_date]
+    when: {state: [rejected]}
+    effect: readonly
+  - id: engineering_change_cancelled_readonly
+    fields: [change_no, change_type, effective_date]
+    when: {state: [cancelled]}
+    effect: readonly
+
 transitions:
   - action: submit
     from: [draft]

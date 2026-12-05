@@ -274,6 +274,38 @@ fields:
 # 状态机（FR-008）：5 条边，全部 before_update + state_field=status
 # 推进由框架按 PUT status 执行；fail 边仅系统内部使用（ui_hints.hidden）
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+# [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：draft 不设锁（revise 需回改）；
+# submitted/approved/rejected 锁变更目标，审批/应用字段按进入态逐级锁定。
+field_policies:
+  - id: change_request_submitted_readonly
+    fields: [target_object_type, target_object_id, target_revision_no, submitted_by, submitted_at, change_set_id]
+    when: {state: [submitted]}
+    effect: readonly
+  - id: change_request_approved_readonly
+    fields: [target_object_type, target_object_id, target_revision_no, submitted_by, submitted_at, change_set_id, approved_by, approved_at]
+    when: {state: [approved]}
+    effect: readonly
+  - id: change_request_rejected_readonly
+    fields: [target_object_type, target_object_id, target_revision_no, submitted_by, submitted_at, change_set_id]
+    when: {state: [rejected]}
+    effect: readonly
+  - id: change_request_applied_readonly
+    fields: [target_object_type, target_object_id, target_revision_no, reason_code, summary, submitted_by, submitted_at, approved_by, approved_at, applied_at, applied_revision_no, change_set_id]
+    when: {state: [applied]}
+    effect: readonly
+  - id: change_request_failed_readonly
+    fields: [target_object_type, target_object_id, target_revision_no, reason_code, summary, submitted_by, submitted_at, approved_by, approved_at, change_set_id]
+    when: {state: [failed]}
+    effect: readonly
+  - id: change_request_closed_readonly
+    fields: [target_object_type, target_object_id, target_revision_no, reason_code, summary, submitted_by, submitted_at, approved_by, approved_at, applied_at, applied_revision_no, change_set_id]
+    when: {state: [closed]}
+    effect: readonly
+  - id: change_request_cancelled_readonly
+    fields: [target_object_type, target_object_id, target_revision_no, reason_code, summary, change_set_id]
+    when: {state: [cancelled]}
+    effect: readonly
+
 transitions:
   - action: submit
     from: [draft]

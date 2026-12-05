@@ -576,6 +576,38 @@ doc_effect:
       updated_at: "{now}"
 
 # 动作级迁移声明（spec §14 单一真源；下方 rules 为派生产物）
+# [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：出库范围与来源在 submitted 锁定；
+# approved/issued 追加审批人；closed/reversed 锁全部业务字段；version 由平台维护不锁。
+field_policies:
+  - id: inventory_issue_draft_readonly
+    fields: [issue_no]
+    when: {state: [draft]}
+    effect: readonly
+  - id: inventory_issue_submitted_readonly
+    fields: [issue_no, issue_date, org_id, location_id, issue_type, source_doc_type, source_doc_id, requested_by, reversal_of_issue_id]
+    when: {state: [submitted]}
+    effect: readonly
+  - id: inventory_issue_approved_readonly
+    fields: [issue_no, issue_date, org_id, location_id, issue_type, source_doc_type, source_doc_id, requested_by, reversal_of_issue_id, approved_by]
+    when: {state: [approved]}
+    effect: readonly
+  - id: inventory_issue_issued_readonly
+    fields: [issue_no, issue_date, org_id, location_id, issue_type, source_doc_type, source_doc_id, requested_by, reversal_of_issue_id, approved_by]
+    when: {state: [issued]}
+    effect: readonly
+  - id: inventory_issue_closed_readonly
+    fields: [issue_no, issue_date, org_id, location_id, issue_type, source_doc_type, source_doc_id, requested_by, approved_by, closed_at, reversal_of_issue_id, remark]
+    when: {state: [closed]}
+    effect: readonly
+  - id: inventory_issue_reversed_readonly
+    fields: [issue_no, issue_date, org_id, location_id, issue_type, source_doc_type, source_doc_id, requested_by, approved_by, reversal_of_issue_id, remark]
+    when: {state: [reversed]}
+    effect: readonly
+  - id: inventory_issue_cancelled_readonly
+    fields: [issue_no, issue_date, org_id, location_id, issue_type, source_doc_type, source_doc_id, requested_by, reversal_of_issue_id]
+    when: {state: [cancelled]}
+    effect: readonly
+
 transitions:
   - action: submit
     from: [draft]

@@ -345,6 +345,22 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
+# [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：active 仅锁锁定时间（释放写入
+# released_at 不锁）；released/expired 为终态，整体只读。
+field_policies:
+  - id: inventory_lock_active_readonly
+    fields: [locked_at]
+    when: {state: [active]}
+    effect: readonly
+  - id: inventory_lock_released_readonly
+    fields: [lock_code_id, org_id, item_id, batch_id, location_id, hu_id, serial_id, qty, reason, source_doc_type, source_doc_id, locked_at, released_at]
+    when: {state: [released]}
+    effect: readonly
+  - id: inventory_lock_expired_readonly
+    fields: [lock_code_id, org_id, item_id, batch_id, location_id, hu_id, serial_id, qty, reason, source_doc_type, source_doc_id, locked_at, released_at]
+    when: {state: [expired]}
+    effect: readonly
+
 transitions:
   - action: release
     from: [active]
