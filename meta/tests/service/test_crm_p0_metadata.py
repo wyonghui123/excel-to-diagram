@@ -225,6 +225,7 @@ def test_deletion_guard_declares_reverse_references():
 
     assert ('crm_opportunity_lines', 'opportunity_id') in _rules('crm_opportunity')
     assert ('activities', 'opportunity_id') in _rules('crm_opportunity')
+    assert ('sales_quotations', 'opportunity_id') in _rules('crm_opportunity')
     assert ('crm_opportunities', 'source_lead_id') in _rules('crm_lead')
     assert ('activities', 'lead_id') in _rules('crm_lead')
     assert ('crm_opportunities', 'primary_contact_id') in _rules('contact')

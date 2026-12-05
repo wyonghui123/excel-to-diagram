@@ -7,7 +7,8 @@
   crm_opportunity            终态只读 / 阶段单步 / 金额一致性
   crm_opportunity_line       行金额计算（quantity*unit_price*(1-discount%)）
                              写后重算父单 amount = Σ line.amount
-  activity                   五关联至少一个 / 计划-完成时间 / 终态只读
+  activity                   五关联至少一个 / 归属一致 / 计划-完成时间 / 终态只读
+  sales_quotation            CRM 报价链：商机存在性 / 有效报价唯一 / 金额不超商机
 
 注册: meta/api/wiring.py::register_domain_interceptors()。
 所有领域错误经 ServiceGuardInterceptor 转为 ValidationFailedError，
@@ -20,6 +21,13 @@ from meta.core.interceptors.service_guard_interceptor import (
 )
 from meta.services.activity_service import ActivityError
 from meta.services.contact_service import ContactError
+from meta.services.crm_chain_rules import (
+    CrmChainError,
+    validate_activity_ownership,
+    validate_quote_amount,
+    validate_quote_opportunity,
+    validate_quote_single_valid,
+)
 from meta.services.crm_opportunity_service import CrmOpportunityError
 
 logger = logging.getLogger(__name__)
@@ -141,6 +149,25 @@ class CrmOpportunityLineGuardInterceptor(ServiceGuardInterceptor):
         return None
 
 
+# ------------------------------------------------------------ CRM 报价链
+class CrmQuoteChainGuardInterceptor(ServiceGuardInterceptor):
+    """报价单挂接 CRM 商机时的上下游守卫。
+
+    只有 opportunity_id 非空才生效，非 CRM 报价零影响。
+    """
+
+    objects = ('sales_quotation',)
+    actions = ('crud_create', 'crud_update')
+    guard_priority = 61
+    error_types = (CrmChainError,)
+
+    def _guard(self, context, params, old):
+        ds = context.data_source
+        validate_quote_opportunity(ds, params, old)
+        validate_quote_single_valid(ds, context.object_id, params, old)
+        validate_quote_amount(ds, params, old)
+
+
 # ---------------------------------------------------------------- 活动
 class ActivityGuardInterceptor(ServiceGuardInterceptor):
     """活动：五关联至少一个 + 时间一致性 + 终态只读。"""
@@ -165,6 +192,7 @@ class ActivityGuardInterceptor(ServiceGuardInterceptor):
         else:
             merged = dict(params)
         validate_refs(ds, merged)
+        validate_activity_ownership(ds, merged)
         validate_times(merged.get('status', 'planned'),
                        merged.get('scheduled_at'), merged.get('occurred_at'))
 
@@ -175,3 +203,4 @@ def register_crm_guard_interceptors(bo_framework) -> None:
     bo_framework.register_interceptor(CrmOpportunityGuardInterceptor())
     bo_framework.register_interceptor(CrmOpportunityLineGuardInterceptor())
     bo_framework.register_interceptor(ActivityGuardInterceptor())
+    bo_framework.register_interceptor(CrmQuoteChainGuardInterceptor())

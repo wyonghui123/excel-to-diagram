@@ -53,6 +53,9 @@ deletion_policy:
     - table: activities
       foreign_key: opportunity_id
       message: 该商机仍被活动引用，请先取消或迁移相关活动
+    - table: sales_quotations
+      foreign_key: opportunity_id
+      message: 该商机已被报价引用，请先处理相关报价
   cascade_delete: []
 
 org_scope:
