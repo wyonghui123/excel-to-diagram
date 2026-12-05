@@ -45,7 +45,7 @@ def _capture_edges(monkeypatch):
         return True
 
     monkeypatch.setattr(
-        'meta.services.vendor_invoice_match_service.attach_edge', fake_attach)
+        'meta.core.doc_flow_attach.attach_edge', fake_attach)
     return captured
 
 
