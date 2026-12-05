@@ -45,6 +45,11 @@ deletion_policy:
   restrict_on: []
   cascade_delete: []
 
+# 决策「活动无删除」：标准动作只有 create/read/update/export，取消走 cancel
+deletability:
+  condition: 'false'
+  message: 活动不支持删除，请使用「取消」保留历史
+
 org_scope:
   mode: direct
   field: org_id

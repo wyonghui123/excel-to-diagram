@@ -43,7 +43,13 @@ semantics:
 
 deletion_policy:
   mode: restrict
-  restrict_on: []
+  restrict_on:
+    - table: crm_opportunities
+      foreign_key: source_lead_id
+      message: 该线索已产生商机，不能删除（可改为关闭或回收）
+    - table: activities
+      foreign_key: lead_id
+      message: 该线索仍被活动引用，请先取消或迁移相关活动
   cascade_delete: []
 
 org_scope:
@@ -216,8 +222,10 @@ fields:
     name: 负责人
     type: integer
     db_column: owner_user_id
-    required: true
-    description: 负责人（employee.id）
+    # 公海规则（spec §7.3）：回收时 owner 置空 + pool_status=public，
+    # 因此该列必须允许 NULL（required 会生成 NOT NULL，与此冲突）
+    nullable: true
+    description: 负责人（employee.id）；公海线索为空
     semantics:
       meaning: 负责人
     ui:

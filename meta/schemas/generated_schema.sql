@@ -3227,7 +3227,7 @@ CREATE TABLE IF NOT EXISTS crm_leads (
     region VARCHAR(100),
     estimated_amount REAL,
     currency_id INTEGER,
-    owner_user_id INTEGER NOT NULL,
+    owner_user_id INTEGER,
     pool_status VARCHAR(20) NOT NULL DEFAULT 'private' CHECK (pool_status IN ('private', 'public')),
     next_follow_at DATETIME,
     last_activity_at DATETIME,

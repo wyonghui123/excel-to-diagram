@@ -101,7 +101,9 @@ class CrmLeadService:
         extra: Dict[str, Any] = {}
         if owner_user_id not in (None, ''):
             extra['owner_user_id'] = owner_user_id
-        if pool_status:
+            # 分配即离开公海：未显式指定时默认转为私有池（公海 = owner 空 + public）
+            extra['pool_status'] = pool_status or 'private'
+        elif pool_status:
             extra['pool_status'] = pool_status
         if actor:
             extra.setdefault('updated_by', actor)
@@ -132,7 +134,8 @@ class CrmLeadService:
             ) from exc
 
     def recycle(self, lead_id: Any = None, actor: Any = None) -> Dict[str, Any]:
-        extra: Dict[str, Any] = {'pool_status': 'public'}
+        # 公海回收规则（spec §5.2）：① owner 置空 ② pool_status = public
+        extra: Dict[str, Any] = {'pool_status': 'public', 'owner_user_id': None}
         if actor:
             extra['updated_by'] = actor
         return self._apply(lead_id, 'recycle', extra_fields=extra)

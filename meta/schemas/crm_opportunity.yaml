@@ -46,7 +46,13 @@ semantics:
 
 deletion_policy:
   mode: restrict
-  restrict_on: [crm_opportunity_line]
+  restrict_on:
+    - table: crm_opportunity_lines
+      foreign_key: opportunity_id
+      message: 该商机下存在商机行，请先删除行后再删除商机
+    - table: activities
+      foreign_key: opportunity_id
+      message: 该商机仍被活动引用，请先取消或迁移相关活动
   cascade_delete: []
 
 org_scope:

@@ -48,7 +48,13 @@ semantics:
 
 deletion_policy:
   mode: restrict
-  restrict_on: []
+  restrict_on:
+    - table: crm_opportunities
+      foreign_key: primary_contact_id
+      message: 该联系人仍是某商机的主联系人，不能删除
+    - table: activities
+      foreign_key: contact_id
+      message: 该联系人仍被活动引用，请先取消或迁移相关活动
   cascade_delete: []
 
 org_scope:

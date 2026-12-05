@@ -215,6 +215,27 @@ def test_p0_12_activity_detail_state_actions():
 
 # --------------------------------------- §10 ⑦ 列表 / 详情无裸 ID
 
+def test_deletion_guard_declares_reverse_references():
+    """上下游删除保护：restrict_on 必须是 dict 规则（字符串会被静默丢弃）。"""
+    def _rules(name):
+        policy = _load(name).get('deletion_policy') or {}
+        return {(r.get('table'), r.get('foreign_key'))
+                for r in policy.get('restrict_on') or []
+                if isinstance(r, dict)}
+
+    assert ('crm_opportunity_lines', 'opportunity_id') in _rules('crm_opportunity')
+    assert ('activities', 'opportunity_id') in _rules('crm_opportunity')
+    assert ('crm_opportunities', 'source_lead_id') in _rules('crm_lead')
+    assert ('activities', 'lead_id') in _rules('crm_lead')
+    assert ('crm_opportunities', 'primary_contact_id') in _rules('contact')
+    assert ('activities', 'contact_id') in _rules('contact')
+
+    activity = _load('activity')
+    assert (activity.get('deletability') or {}).get('condition') == 'false'
+    permissions = (activity.get('authorization') or {}).get('permissions') or {}
+    assert 'delete' not in permissions
+
+
 def test_s10_07_no_bare_id_in_ui():
     for name in _CRM_YAMLS:
         schema = _load(name)

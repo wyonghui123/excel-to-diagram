@@ -172,3 +172,30 @@ def test_convert_rolls_back_created_account_when_contact_step_fails(
     assert after == before
     lead = _row(ds, 'SELECT * FROM crm_leads WHERE id = ?', [lead_id])
     assert lead['converted_account_id'] is None
+
+
+def test_recycle_clears_owner_and_sets_public(env):
+    """§5.2 公海回收：① owner 置空 ② pool_status=public。"""
+    conn, ds = env
+    lead_id = insert_lead(conn, status='following', owner_user_id=9)
+
+    CrmLeadService(ds).recycle(lead_id, actor='tester')
+
+    lead = _row(ds, 'SELECT * FROM crm_leads WHERE id = ?', [lead_id])
+    assert lead['status'] == 'recycled'
+    assert lead['pool_status'] == 'public'
+    assert lead['owner_user_id'] is None
+
+
+def test_assign_from_recycled_leaves_public_pool(env):
+    """分配后必须离开公海，未显式指定池状态时默认 private。"""
+    conn, ds = env
+    lead_id = insert_lead(conn, status='recycled', pool_status='public',
+                          owner_user_id=None)
+
+    CrmLeadService(ds).assign(lead_id, actor='tester', owner_user_id=7)
+
+    lead = _row(ds, 'SELECT * FROM crm_leads WHERE id = ?', [lead_id])
+    assert lead['status'] == 'assigned'
+    assert lead['owner_user_id'] == 7
+    assert lead['pool_status'] == 'private'
