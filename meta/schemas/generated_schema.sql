@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-06 11:52:23.307520
+-- 生成时间: 2026-12-06 19:27:55.627839
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -2882,6 +2882,56 @@ CREATE TABLE IF NOT EXISTS fulfillment_orders (
     FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
     FOREIGN KEY (order_id) REFERENCES sales_orders(id),
     FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id)
+)
+
+-- 履约行: 履约行（可独立分配 / 发运 / 核销的最小执行单位）
+CREATE TABLE IF NOT EXISTS fulfillment_order_lines (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fulfillment_order_id INTEGER NOT NULL,
+    fulfillment_line_no VARCHAR(40) NOT NULL,
+    order_line_id INTEGER NOT NULL,
+    parent_line_id INTEGER,
+    split_seq INTEGER NOT NULL DEFAULT 1,
+    change_version INTEGER NOT NULL DEFAULT 1,
+    superseded_by_line_id INTEGER,
+    item_id INTEGER NOT NULL,
+    uom_id INTEGER NOT NULL,
+    location_id INTEGER,
+    lot_id INTEGER,
+    qty_requested REAL NOT NULL,
+    qty_allocated REAL NOT NULL DEFAULT 0,
+    qty_shipped REAL NOT NULL DEFAULT 0,
+    qty_fulfilled REAL NOT NULL DEFAULT 0,
+    qty_cancelled REAL NOT NULL DEFAULT 0,
+    qty_backordered REAL NOT NULL DEFAULT 0,
+    status VARCHAR(200) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'allocated', 'released', 'picking', 'packed', 'shipped', 'delivered', 'picked_up', 'partially_fulfilled', 'fulfilled', 'cancelled', 'rejected')),
+    allocated_at DATETIME,
+    shipped_at DATETIME,
+    delivered_at DATETIME,
+    picked_up_at DATETIME,
+    cancelled_at DATETIME,
+    rejected_at DATETIME,
+    short_reason VARCHAR(200),
+    reject_reason VARCHAR(200),
+    status_reason VARCHAR(200),
+    promised_ship_date DATETIME,
+    promised_delivery_date DATETIME,
+    split_reason VARCHAR(32) CHECK (split_reason IN ('insufficient_inventory', 'multi_location', 'partial_promise', 'customer_request', 'channel_rule')),
+    shipment_id INTEGER,
+    packing_unit_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (fulfillment_order_id) REFERENCES fulfillment_orders(id),
+    FOREIGN KEY (order_line_id) REFERENCES sales_order_lines(id),
+    FOREIGN KEY (parent_line_id) REFERENCES fulfillment_order_lines(id),
+    FOREIGN KEY (superseded_by_line_id) REFERENCES fulfillment_order_lines(id),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (uom_id) REFERENCES uoms(id),
+    FOREIGN KEY (location_id) REFERENCES locations(id),
+    FOREIGN KEY (packing_unit_id) REFERENCES handling_units(id)
 )
 
 -- 履约路由规则: 履约路由判定策略（匹配键 → workflow_key，按 priority 优先）
@@ -10344,6 +10394,18 @@ CREATE INDEX IF NOT EXISTS idx_fulfillment_order_document_type ON fulfillment_or
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_project ON fulfillment_orders(project_id)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_orders_tenant ON fulfillment_orders(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_fulfillment_orders_uid ON fulfillment_orders(uid)
+
+-- Indexes for 履约行
+CREATE INDEX IF NOT EXISTS idx_fulfillment_order_lines_fulfillment_order_id ON fulfillment_order_lines(fulfillment_order_id)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_order_lines_item_id ON fulfillment_order_lines(item_id)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_order_lines_uom_id ON fulfillment_order_lines(uom_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_fulfillment_order_line_no ON fulfillment_order_lines(tenant_id, fulfillment_order_id, fulfillment_line_no)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_order_line ON fulfillment_order_lines(order_line_id)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_status ON fulfillment_order_lines(status)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_location ON fulfillment_order_lines(location_id)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_shipment ON fulfillment_order_lines(shipment_id)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_parent ON fulfillment_order_lines(parent_line_id)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_order_lines_tenant ON fulfillment_order_lines(tenant_id)
 
 -- Indexes for 履约路由规则
 CREATE INDEX IF NOT EXISTS idx_fulfillment_routing_lookup ON fulfillment_routing_rules(enabled, priority)

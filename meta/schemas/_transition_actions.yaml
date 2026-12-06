@@ -40,6 +40,11 @@ transition_verbs:
   - resolve
   - complete
   - release
+  - allocate
+  - pick
+  - pack
+  - pickup
+  - partial
   - stage
   - ship
   - receive

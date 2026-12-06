@@ -1,0 +1,365 @@
+# -*- coding: utf-8 -*-
+"""履约行服务测试（SP2：建行 / 拆行 / 状态推进）
+
+依据: docs/specs/spec-oms-supply-chain-unified-architecture-2026-12-06.md §6.2
+
+覆盖:
+  · 建行继承物料/单位，行号 <履约单号>-NN 递增，拆分序号按订单行递增
+  · 同一订单行有效履约行合计不得超过订单行数量
+  · 来源订单行必须属于履约单来源订单
+  · 拆行：数量守恒、父行被取代、子行继承维度
+  · 状态推进：分配/释放/拣货/打包/发运/签收/自提核销 + 数量与时间戳
+  · 非法迁移与数量守卫（未分配不能发运、全发运后无剩余可取消）
+"""
+
+import os
+import sqlite3
+
+os.environ.setdefault('ALLOW_RAW_SQL', '1')
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+from meta.services.fulfillment_order_line_service import (
+    FulfillmentOrderLineError,
+    FulfillmentOrderLineService,
+)
+
+_SCHEMA = """
+CREATE TABLE fulfillment_orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fulfillment_no TEXT,
+    order_id INTEGER,
+    customer_account_id INTEGER,
+    site_id INTEGER,
+    fulfillment_type TEXT,
+    status TEXT,
+    workflow_run_id INTEGER,
+    planned_date TEXT,
+    notes TEXT,
+    created_at TEXT,
+    updated_at TEXT
+);
+CREATE TABLE sales_orders (
+    id INTEGER PRIMARY KEY,
+    order_no TEXT,
+    customer_account_id INTEGER
+);
+CREATE TABLE sales_order_lines (
+    id INTEGER PRIMARY KEY,
+    order_id INTEGER,
+    line_no TEXT,
+    item_id INTEGER,
+    uom_id INTEGER,
+    qty REAL,
+    status TEXT
+);
+CREATE TABLE fulfillment_order_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fulfillment_order_id INTEGER,
+    fulfillment_line_no TEXT,
+    order_line_id INTEGER,
+    parent_line_id INTEGER,
+    split_seq INTEGER,
+    change_version INTEGER,
+    superseded_by_line_id INTEGER,
+    item_id INTEGER,
+    uom_id INTEGER,
+    location_id INTEGER,
+    lot_id INTEGER,
+    qty_requested REAL,
+    qty_allocated REAL,
+    qty_shipped REAL,
+    qty_fulfilled REAL,
+    qty_cancelled REAL,
+    qty_backordered REAL,
+    status TEXT,
+    allocated_at TEXT,
+    shipped_at TEXT,
+    delivered_at TEXT,
+    picked_up_at TEXT,
+    cancelled_at TEXT,
+    rejected_at TEXT,
+    short_reason TEXT,
+    reject_reason TEXT,
+    status_reason TEXT,
+    promised_ship_date TEXT,
+    promised_delivery_date TEXT,
+    split_reason TEXT,
+    shipment_id INTEGER,
+    packing_unit_id INTEGER,
+    created_at TEXT,
+    updated_at TEXT,
+    UNIQUE (fulfillment_order_id, fulfillment_line_no)
+);
+CREATE TABLE change_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    object_type TEXT,
+    object_id INTEGER,
+    event_type TEXT,
+    changed_fields TEXT,
+    old_values TEXT,
+    new_values TEXT,
+    payload TEXT,
+    channels TEXT,
+    status TEXT,
+    retry_count INTEGER DEFAULT 0,
+    created_at TEXT,
+    delivered_at TEXT,
+    audit_log_id INTEGER,
+    retention_until TEXT
+);
+"""
+
+
+class _MemDS:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def query(self, sql, params=None):
+        cursor = self.conn.execute(sql, params or [])
+        columns = [description[0] for description in cursor.description]
+        return [dict(zip(columns, row)) for row in cursor.fetchall()]
+
+    def execute(self, sql, params=None):
+        return self.conn.execute(sql, params or [])
+
+    def insert(self, table, data):
+        cols = list(data.keys())
+        cursor = self.conn.execute(
+            'INSERT INTO %s (%s) VALUES (%s)'
+            % (table, ', '.join(cols), ', '.join(['?'] * len(cols))),
+            [data[c] for c in cols])
+        return cursor.lastrowid
+
+
+def _db():
+    conn = sqlite3.connect(':memory:')
+    conn.executescript(_SCHEMA)
+    conn.execute("INSERT INTO sales_orders (id, order_no) VALUES (10, 'SO-001')")
+    conn.execute(
+        "INSERT INTO sales_order_lines (id, order_id, line_no, item_id, uom_id, qty, status) "
+        "VALUES (501, 10, '10', 9001, 11, 10, 'open')")
+    conn.execute(
+        "INSERT INTO fulfillment_orders (id, fulfillment_no, order_id, status) "
+        "VALUES (100, 'FO-202612-0001', 10, 'planned')")
+    return conn
+
+
+def _svc(conn):
+    return FulfillmentOrderLineService(_MemDS(conn))
+
+
+def _line(conn, line_no):
+    rows = _MemDS(conn).query(
+        'SELECT * FROM fulfillment_order_lines WHERE fulfillment_line_no = ?',
+        [line_no])
+    return rows[0]
+
+
+# --------------------------------------------------------------- 建行
+
+
+def test_create_lines_inherits_item_uom_and_numbers_lines():
+    conn = _db()
+    created = _svc(conn).create_lines(100, [
+        {'order_line_id': 501, 'qty_requested': 4, 'location_id': 301},
+        {'order_line_id': 501, 'qty_requested': 6, 'location_id': 302},
+    ])
+
+    assert [line['fulfillment_line_no'] for line in created] == [
+        'FO-202612-0001-01', 'FO-202612-0001-02']
+    assert [line['split_seq'] for line in created] == [1, 2]
+    assert all(line['item_id'] == 9001 for line in created)
+    assert all(line['uom_id'] == 11 for line in created)
+    assert all(line['status'] == 'pending' for line in created)
+    assert all(line['qty_allocated'] == 0 for line in created)
+
+
+def test_create_rejects_over_order_quantity():
+    conn = _db()
+    svc = _svc(conn)
+    svc.create_lines(100, [{'order_line_id': 501, 'qty_requested': 6}])
+
+    with pytest.raises(FulfillmentOrderLineError) as exc:
+        svc.create_lines(100, [{'order_line_id': 501, 'qty_requested': 5}])
+    assert exc.value.rule == 'FOL_QTY_EXCEEDED'
+
+
+def test_create_rejects_foreign_order_line():
+    conn = _db()
+    conn.execute(
+        "INSERT INTO sales_order_lines (id, order_id, line_no, item_id, uom_id, qty, status) "
+        "VALUES (502, 99, '20', 9001, 11, 5, 'open')")
+
+    with pytest.raises(FulfillmentOrderLineError) as exc:
+        _svc(conn).create_lines(100, [{'order_line_id': 502, 'qty_requested': 1}])
+    assert exc.value.rule == 'FOL_ORDER_LINE_MISMATCH'
+
+
+def test_create_rejects_invalid_quantity():
+    conn = _db()
+    with pytest.raises(FulfillmentOrderLineError) as exc:
+        _svc(conn).create_lines(100, [{'order_line_id': 501, 'qty_requested': 0}])
+    assert exc.value.rule == 'FOL_QTY_INVALID'
+
+
+# --------------------------------------------------------------- 拆行
+
+
+def test_split_line_preserves_quantity_and_marks_parent_superseded():
+    conn = _db()
+    svc = _svc(conn)
+    parent = svc.create_lines(
+        100, [{'order_line_id': 501, 'qty_requested': 10, 'location_id': 301}])[0]
+
+    result = svc.split_line(parent['id'], [
+        {'qty_requested': 4, 'location_id': 301},
+        {'qty_requested': 6, 'location_id': 302},
+    ], reason='multi_location')
+
+    children = result['lines']
+    assert [child['qty_requested'] for child in children] == [4, 6]
+    assert [child['location_id'] for child in children] == [301, 302]
+    assert all(child['parent_line_id'] == parent['id'] for child in children)
+    assert all(child['change_version'] == 2 for child in children)
+    assert all(child['split_reason'] == 'multi_location' for child in children)
+
+    old = _line(conn, parent['fulfillment_line_no'])
+    assert old['superseded_by_line_id'] == children[0]['id']
+
+    active_rows = _MemDS(conn).query(
+        'SELECT qty_requested FROM fulfillment_order_lines '
+        'WHERE superseded_by_line_id IS NULL AND id <> ?', [parent['id']])
+    assert sum(row['qty_requested'] for row in active_rows) == 10
+
+
+def test_split_rejects_quantity_mismatch():
+    conn = _db()
+    svc = _svc(conn)
+    parent = svc.create_lines(
+        100, [{'order_line_id': 501, 'qty_requested': 10}])[0]
+
+    with pytest.raises(FulfillmentOrderLineError) as exc:
+        svc.split_line(parent['id'], [
+            {'qty_requested': 4}, {'qty_requested': 5}])
+    assert exc.value.rule == 'FOL_SPLIT_QTY_MISMATCH'
+
+
+def test_split_rejects_after_ship():
+    conn = _db()
+    svc = _svc(conn)
+    parent = svc.create_lines(
+        100, [{'order_line_id': 501, 'qty_requested': 10, 'location_id': 301}])[0]
+    for action in ('allocate', 'release', 'pick', 'pack', 'ship'):
+        svc.transition(parent['id'], action)
+
+    with pytest.raises(FulfillmentOrderLineError) as exc:
+        svc.split_line(parent['id'], [
+            {'qty_requested': 5}, {'qty_requested': 5}])
+    assert exc.value.rule == 'FOL_SPLIT_STATE_INVALID'
+
+
+# --------------------------------------------------------------- 状态推进
+
+
+def test_delivery_state_flow_updates_quantities_and_timestamps():
+    conn = _db()
+    svc = _svc(conn)
+    line = svc.create_lines(
+        100, [{'order_line_id': 501, 'qty_requested': 10, 'location_id': 301}])[0]
+
+    allocated = svc.transition(line['id'], 'allocate')
+    assert allocated['status'] == 'allocated'
+    assert allocated['qty_allocated'] == 10
+    assert allocated['allocated_at']
+
+    for action, expected in (
+            ('release', 'released'), ('pick', 'picking'), ('pack', 'packed')):
+        assert svc.transition(line['id'], action)['status'] == expected
+
+    shipped = svc.transition(line['id'], 'ship')
+    assert shipped['status'] == 'shipped'
+    assert shipped['qty_shipped'] == 10
+    assert shipped['shipped_at']
+
+    delivered = svc.transition(line['id'], 'deliver')
+    assert delivered['status'] == 'delivered'
+    assert delivered['qty_fulfilled'] == 10
+    assert delivered['delivered_at']
+
+    done = svc.transition(line['id'], 'complete')
+    assert done['status'] == 'fulfilled'
+    assert done['qty_fulfilled'] == 10
+
+
+def test_pickup_flow_fulfills_without_shipment():
+    conn = _db()
+    svc = _svc(conn)
+    line = svc.create_lines(
+        100, [{'order_line_id': 501, 'qty_requested': 3, 'location_id': 301}])[0]
+    for action in ('allocate', 'release', 'pick', 'pack'):
+        svc.transition(line['id'], action)
+
+    picked_up = svc.transition(line['id'], 'pickup')
+    assert picked_up['status'] == 'picked_up'
+    assert picked_up['qty_fulfilled'] == 3
+    assert picked_up['qty_shipped'] == 0
+    assert picked_up['picked_up_at']
+
+
+def test_invalid_transition_rejected():
+    conn = _db()
+    svc = _svc(conn)
+    line = svc.create_lines(
+        100, [{'order_line_id': 501, 'qty_requested': 1, 'location_id': 301}])[0]
+
+    with pytest.raises(FulfillmentOrderLineError) as exc:
+        svc.transition(line['id'], 'ship')
+    assert exc.value.rule == 'FOL_TRANSITION_INVALID'
+
+
+def test_allocate_requires_location():
+    conn = _db()
+    svc = _svc(conn)
+    line = svc.create_lines(
+        100, [{'order_line_id': 501, 'qty_requested': 1}])[0]
+
+    with pytest.raises(FulfillmentOrderLineError) as exc:
+        svc.transition(line['id'], 'allocate')
+    assert exc.value.rule == 'FOL_LOCATION_REQUIRED'
+
+
+def test_ship_cannot_exceed_allocated_and_cancel_after_full_ship_rejected():
+    conn = _db()
+    svc = _svc(conn)
+    line = svc.create_lines(
+        100, [{'order_line_id': 501, 'qty_requested': 5, 'location_id': 301}])[0]
+    for action in ('allocate', 'release', 'pick', 'pack'):
+        svc.transition(line['id'], action)
+
+    with pytest.raises(FulfillmentOrderLineError) as exc:
+        svc.transition(line['id'], 'ship', quantity=6)
+    assert exc.value.rule == 'FOL_SHIP_QTY_INVALID'
+
+    svc.transition(line['id'], 'ship')
+    with pytest.raises(FulfillmentOrderLineError) as exc:
+        svc.transition(line['id'], 'cancel')
+    assert exc.value.rule == 'FOL_CANCEL_NOTHING_LEFT'
+
+
+def test_reject_requires_reason_and_sets_timestamp():
+    conn = _db()
+    svc = _svc(conn)
+    line = svc.create_lines(
+        100, [{'order_line_id': 501, 'qty_requested': 2}])[0]
+
+    with pytest.raises(FulfillmentOrderLineError) as exc:
+        svc.transition(line['id'], 'reject')
+    assert exc.value.rule == 'FOL_REJECT_REASON_REQUIRED'
+
+    rejected = svc.transition(line['id'], 'reject', reason='node_reject')
+    assert rejected['status'] == 'rejected'
+    assert rejected['reject_reason'] == 'node_reject'
+    assert rejected['rejected_at']

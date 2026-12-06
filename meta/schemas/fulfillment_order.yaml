@@ -18,6 +18,10 @@ document:
   number_field: fulfillment_no
   business_date_field: planned_date
   state_field: status
+  # [SP2 2026-12-06] 履约行子对象：可独立分配/发运/核销的最小执行单位
+  line_object: fulfillment_order_line
+  line_parent_field: fulfillment_order_id
+  line_sequence_field: fulfillment_line_no
 table_name: fulfillment_orders
 description: 履约业务分组单据（按客户 / 站点 / 交付方式分组；执行由 workflow_run 驱动）
 display_name_field: fulfillment_no
@@ -486,3 +490,14 @@ ui_view_config:
         props:
           sources: [audit_logs, task_events, activity_log]
           allow_note: true
+  child_sections:
+    - object: fulfillment_order_line
+      title: 履约行
+      relation_field: fulfillment_order_id
+      display_field: fulfillment_line_no
+      order_by: fulfillment_line_no
+      order: asc
+      editable: true
+      allow_create: true
+      allow_delete: true
+      show_summary: true

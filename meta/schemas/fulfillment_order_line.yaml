@@ -1,0 +1,1107 @@
+# 履约行 (Fulfillment Order Line) — OMS 统一架构 / SP2
+# 依据: docs/specs/spec-oms-supply-chain-unified-architecture-2026-12-06.md §6.2
+#
+# 定位: 履约行是“可独立分配、发运、核销”的最小执行单位。
+#       一条销售订单行可拆成 1..N 条履约行；拆单只拆履约行，
+#       **不修改销售订单行数量**（订单行保留业务意图）。
+#
+# 契约要点:
+#   ① 行对象非单据，不声明 document 六件套；生命周期由父履约单拥有。
+#   ② 单节点约束：一条履约行只能有一个非空 location_id；多地点必须拆行，
+#      不新增 fulfillment_node_id 与 location_id 双写。
+#   ③ qty_open 为派生量，不落库；其余 qty_* 每个字段只允许一个事件写入（SSOT-03）。
+#   ④ 已发运/已开票的履约行禁止减少 qty_requested，只能退货或补单。
+#   ⑤ rejected = 地点/分派拒绝，可重派；cancelled = 业务取消，不再重派。
+
+id: fulfillment_order_line
+name: 履约行
+table_name: fulfillment_order_lines
+description: 履约行（可独立分配 / 发运 / 核销的最小执行单位）
+parent_object: fulfillment_order
+display_name_field: fulfillment_line_no
+aspects: [audit_aspect]
+hierarchy:
+  enabled: true
+  parent_field: fulfillment_order_id
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+
+semantics:
+  meaning: 履约行
+  category: business_document_line
+  aliases:
+    - 履约行
+    - 履约明细
+    - Fulfillment Order Line
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  # 父键推断依据（metaService.getParentIdField 取首个 ui.relation = fulfillment_order 的字段）
+  - id: fulfillment_order_id
+    name: 所属履约单
+    type: integer
+    db_column: fulfillment_order_id
+    required: true
+    description: 所属履约单（真外键）
+    semantics:
+      meaning: 所属履约单
+      display:
+        type: association
+        target_type: fulfillment_order
+        display_field: fulfillment_no
+    ui:
+      widget: select
+      relation: fulfillment_order
+      multiple: false
+
+  # 业务行号：<履约单号>-<序号>，同履约单内唯一（如 FO-202612-0001-01）
+  - id: fulfillment_line_no
+    name: 履约行号
+    type: string
+    db_column: fulfillment_line_no
+    required: true
+    max_length: 40
+    description: 履约行编号（同履约单内唯一，生成后不可修改）
+    semantics:
+      meaning: 履约行业务编号
+      business_key: true
+      readonly_always: true
+      immutable: true
+      data_category: code
+      filterable: true
+      filter_type: text
+      filter_label: 履约行号
+      filter_scope: local
+    ui:
+      widget: input
+      editable: false
+
+  - id: order_line_id
+    name: 来源订单行
+    type: integer
+    db_column: order_line_id
+    required: true
+    description: 来源销售订单行（拆行时记录原行，不由履约流程回写订单行数量）
+    semantics:
+      meaning: 来源销售订单行
+      display:
+        type: association
+        target_type: sales_order_line
+        display_field: line_no
+      filterable: true
+      filter_type: relation
+      filter_label: 来源订单行
+      filter_scope: local
+    ui:
+      widget: select
+      relation: sales_order_line
+      multiple: false
+
+  - id: parent_line_id
+    name: 父履约行
+    type: integer
+    db_column: parent_line_id
+    nullable: true
+    description: 拆出父履约行（首拆为空；自引用）
+    semantics:
+      meaning: 拆出父履约行
+      readonly_always: true
+      display:
+        type: association
+        target_type: fulfillment_order_line
+        display_field: fulfillment_line_no
+    ui:
+      widget: select
+      relation: fulfillment_order_line
+      multiple: false
+      editable: false
+
+  - id: split_seq
+    name: 拆分序号
+    type: integer
+    db_column: split_seq
+    required: true
+    default: 1
+    description: 同一订单行下的拆出序号（首条为 1）
+    semantics:
+      meaning: 拆分序号
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+
+  - id: change_version
+    name: 变更版本
+    type: integer
+    db_column: change_version
+    required: true
+    default: 1
+    description: 变更版本号；变更生成新版本行，旧版本置为被取代
+    semantics:
+      meaning: 履约行变更版本
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+
+  - id: superseded_by_line_id
+    name: 取代行
+    type: integer
+    db_column: superseded_by_line_id
+    nullable: true
+    description: 被哪条新版本行取代（终止行只读；自引用）
+    semantics:
+      meaning: 取代当前行的新版本行
+      readonly_always: true
+      display:
+        type: association
+        target_type: fulfillment_order_line
+        display_field: fulfillment_line_no
+    ui:
+      widget: select
+      relation: fulfillment_order_line
+      multiple: false
+      editable: false
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    required: true
+    description: 履约物料
+    semantics:
+      meaning: 履约物料
+      display:
+        type: association
+        target_type: item
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 物料
+      filter_scope: local
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+
+  - id: uom_id
+    name: 单位
+    type: integer
+    db_column: uom_id
+    required: true
+    description: 计量单位（数量精度来源）
+    semantics:
+      meaning: 履约行计量单位
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+    ui:
+      widget: select
+      relation: uom
+      multiple: false
+
+  # 单节点约束：一条履约行只能有一个非空 location_id；多地点必须拆行
+  - id: location_id
+    name: 履约地点
+    type: integer
+    db_column: location_id
+    nullable: true
+    description: 分配地点/仓库（即履约节点；软分配时为空）
+    semantics:
+      meaning: 履约节点（地点/仓库）
+      display:
+        type: association
+        target_type: location
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 履约地点
+      filter_scope: local
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      clearable: true
+
+  # 批次/序列号维度：lot 主数据对象尚未落地，先存整数，不声明 relation
+  - id: lot_id
+    name: 批次
+    type: integer
+    db_column: lot_id
+    nullable: true
+    description: 批次/序列号维度（批次管理物料必填；lot 对象落地前仅存整数）
+    semantics:
+      meaning: 批次/序列号
+      filterable: true
+      filter_type: number
+      filter_label: 批次
+      filter_scope: local
+    ui:
+      widget: number
+      clearable: true
+
+  # C. 数量（核心不变式，服务层强校验）
+  - id: qty_requested
+    name: 需求数量
+    type: number
+    db_column: qty_requested
+    required: true
+    description: 本履约行需求量（拆单后）；> 0
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 4
+    semantics:
+      meaning: 履约行需求数量
+      filterable: true
+      filter_type: number
+      filter_label: 需求数量
+      filter_scope: local
+    ui:
+      widget: number
+
+  - id: qty_allocated
+    name: 已预留数量
+    type: number
+    db_column: qty_allocated
+    required: true
+    default: 0
+    description: 已预留数量（≤ qty_requested）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 已预留数量
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+
+  - id: qty_shipped
+    name: 已发运数量
+    type: number
+    db_column: qty_shipped
+    required: true
+    default: 0
+    description: 已发运数量（≤ qty_allocated；负卖配置仅放宽本约束）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 已发运数量
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+
+  - id: qty_fulfilled
+    name: 已完成数量
+    type: number
+    db_column: qty_fulfilled
+    required: true
+    default: 0
+    description: 已完成数量（送货=签收，自提=提货；≤ qty_shipped）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 已完成数量
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+
+  - id: qty_cancelled
+    name: 已取消数量
+    type: number
+    db_column: qty_cancelled
+    required: true
+    default: 0
+    description: 已取消数量
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 已取消数量
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+
+  - id: qty_backordered
+    name: 欠量数量
+    type: number
+    db_column: qty_backordered
+    required: true
+    default: 0
+    description: 欠量/待补数量
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 欠量/待补数量
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+
+  # D. 状态与时间戳
+  - id: status
+    name: 履约行状态
+    type: string
+    db_column: status
+    required: true
+    default: pending
+    description: 履约行状态（分配 / 执行 / 终态；头状态由行派生）
+    value_help:
+      source:
+        type: enum
+        enum_type_id: fulfillment_line_status
+    enum_values:
+      - value: pending
+        label: 待分配
+        color: info
+        category: draft
+        is_initial: true
+      - value: allocated
+        label: 已分配
+        color: primary
+        category: active
+      - value: released
+        label: 已释放
+        color: primary
+        category: active
+      - value: picking
+        label: 拣货中
+        color: warning
+        category: active
+      - value: packed
+        label: 已打包
+        color: warning
+        category: active
+      - value: shipped
+        label: 已发运
+        color: primary
+        category: active
+      - value: delivered
+        label: 已签收
+        color: success
+        category: active
+      - value: picked_up
+        label: 已提货
+        color: success
+        category: active
+      - value: partially_fulfilled
+        label: 部分完成
+        color: warning
+        category: active
+      - value: fulfilled
+        label: 已完成
+        color: success
+        category: inactive
+      - value: cancelled
+        label: 已取消
+        color: danger
+        category: inactive
+      - value: rejected
+        label: 已拒绝
+        color: danger
+        category: inactive
+    semantics:
+      meaning: 履约行状态
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 履约行状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+
+  - id: allocated_at
+    name: 分配时间
+    type: datetime
+    db_column: allocated_at
+    nullable: true
+    description: 首次进入 allocated 的时间
+    semantics:
+      meaning: 分配时间
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: shipped_at
+    name: 发运时间
+    type: datetime
+    db_column: shipped_at
+    nullable: true
+    description: 首次进入 shipped 的时间
+    semantics:
+      meaning: 发运时间
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: delivered_at
+    name: 签收时间
+    type: datetime
+    db_column: delivered_at
+    nullable: true
+    description: 首次进入 delivered 的时间
+    semantics:
+      meaning: 签收时间
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: picked_up_at
+    name: 提货时间
+    type: datetime
+    db_column: picked_up_at
+    nullable: true
+    description: 首次进入 picked_up 的时间
+    semantics:
+      meaning: 提货时间
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: cancelled_at
+    name: 取消时间
+    type: datetime
+    db_column: cancelled_at
+    nullable: true
+    description: 首次进入 cancelled 的时间
+    semantics:
+      meaning: 取消时间
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: rejected_at
+    name: 拒绝时间
+    type: datetime
+    db_column: rejected_at
+    nullable: true
+    description: 首次进入 rejected 的时间
+    semantics:
+      meaning: 拒绝时间
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: short_reason
+    name: 短拣原因
+    type: string
+    db_column: short_reason
+    nullable: true
+    max_length: 200
+    description: 短拣/缺货原因
+    semantics:
+      meaning: 短拣/缺货原因
+      data_category: text
+    ui:
+      widget: input
+
+  - id: reject_reason
+    name: 拒绝原因
+    type: string
+    db_column: reject_reason
+    nullable: true
+    max_length: 200
+    description: 寻源拒绝/节点拒单原因（rejected 时必填）
+    semantics:
+      meaning: 寻源拒绝/节点拒单原因
+      data_category: text
+    ui:
+      widget: input
+
+  - id: status_reason
+    name: 状态原因
+    type: string
+    db_column: status_reason
+    nullable: true
+    max_length: 200
+    description: 最近一次状态变更原因
+    semantics:
+      meaning: 最近一次状态变更原因
+      data_category: text
+    ui:
+      widget: input
+
+  # E. 承诺、拆分与交付
+  - id: promised_ship_date
+    name: 承诺发货日
+    type: date
+    db_column: promised_ship_date
+    nullable: true
+    description: 寻源/承诺输出的最早发货日
+    semantics:
+      meaning: 承诺最早发货日
+      filterable: true
+      filter_type: date
+      filter_label: 承诺发货日
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: promised_delivery_date
+    name: 承诺到货日
+    type: date
+    db_column: promised_delivery_date
+    nullable: true
+    description: 寻源/承诺输出的最早收货日
+    semantics:
+      meaning: 承诺最早收货日
+      filterable: true
+      filter_type: date
+      filter_label: 承诺到货日
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: split_reason
+    name: 拆分原因
+    type: string
+    db_column: split_reason
+    nullable: true
+    max_length: 32
+    description: 拆行原因
+    value_help:
+      source:
+        type: enum
+        enum_type_id: fulfillment_split_reason
+    enum_values:
+      - value: insufficient_inventory
+        label: 库存不足
+        color: warning
+        category: active
+      - value: multi_location
+        label: 多地点
+        color: info
+        category: active
+      - value: partial_promise
+        label: 部分承诺
+        color: warning
+        category: active
+      - value: customer_request
+        label: 客户要求
+        color: info
+        category: active
+      - value: channel_rule
+        label: 渠道规则
+        color: info
+        category: active
+    semantics:
+      meaning: 拆行原因
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 拆分原因
+      filter_scope: local
+    ui:
+      widget: select
+      clearable: true
+      editable: false
+
+  # 交付/发运单：shipment 为只读视图（物理锚点 deliveries），沿用既有引用方式
+  - id: shipment_id
+    name: 发运单
+    type: integer
+    db_column: shipment_id
+    nullable: true
+    description: 交付/发运单（可空；发运后回填，不反向驱动数量）
+    semantics:
+      meaning: 发运单
+      readonly_always: true
+      display:
+        type: association
+        target_type: shipment
+        display_field: delivery_no
+    ui:
+      widget: select
+      relation: shipment
+      multiple: false
+      editable: false
+
+  - id: packing_unit_id
+    name: 包装单元
+    type: integer
+    db_column: packing_unit_id
+    nullable: true
+    description: 包裹/装箱单元（可空；SP6 与实装数量对账）
+    semantics:
+      meaning: 包裹/装箱单元
+      readonly_always: true
+      display:
+        type: association
+        target_type: handling_unit
+        display_field: hu_no
+    ui:
+      widget: select
+      relation: handling_unit
+      multiple: false
+      editable: false
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+# 状态迁移（§6.2 D；终态 fulfilled / cancelled / rejected 无出边）
+# partially_fulfilled 是部分完成标记，可继续推进到 fulfilled 或被取消。
+transitions:
+  - action: allocate
+    from: [pending]
+    to: allocated
+  - action: release
+    from: [allocated]
+    to: released
+  - action: pick
+    from: [released]
+    to: picking
+  - action: pack
+    from: [picking]
+    to: packed
+  - action: ship
+    from: [packed]
+    to: shipped
+  - action: deliver
+    from: [shipped]
+    to: delivered
+  - action: pickup
+    from: [packed]
+    to: picked_up
+  - action: partial
+    from: [picking, packed, shipped, delivered, picked_up]
+    to: partially_fulfilled
+  - action: complete
+    from: [picking, packed, shipped, delivered, picked_up, partially_fulfilled]
+    to: fulfilled
+  - action: cancel
+    from: [pending, allocated, released, picking, packed, shipped, delivered, picked_up, partially_fulfilled]
+    to: cancelled
+  - action: reject
+    from: [pending, allocated]
+    to: rejected
+
+rules:
+  - id: allocate_fulfillment_order_line
+    name: 分配
+    type: state_transition
+    action_ref: fulfillment_order_line:allocate
+    state_field: status
+    from_states: [pending]
+    to_state: allocated
+    triggers: [before_update]
+    ui_hints:
+      label: 分配
+      icon: check
+      confirm_message: "确认分配该履约行？"
+
+  - id: release_fulfillment_order_line
+    name: 释放
+    type: state_transition
+    action_ref: fulfillment_order_line:release
+    state_field: status
+    from_states: [allocated]
+    to_state: released
+    triggers: [before_update]
+    ui_hints:
+      label: 释放
+      icon: unlock
+
+  - id: pick_fulfillment_order_line
+    name: 拣货
+    type: state_transition
+    action_ref: fulfillment_order_line:pick
+    state_field: status
+    from_states: [released]
+    to_state: picking
+    triggers: [before_update]
+    ui_hints:
+      label: 开始拣货
+      icon: play
+
+  - id: pack_fulfillment_order_line
+    name: 打包
+    type: state_transition
+    action_ref: fulfillment_order_line:pack
+    state_field: status
+    from_states: [picking]
+    to_state: packed
+    triggers: [before_update]
+    ui_hints:
+      label: 打包完成
+      icon: package
+
+  - id: ship_fulfillment_order_line
+    name: 发运
+    type: state_transition
+    action_ref: fulfillment_order_line:ship
+    state_field: status
+    from_states: [packed]
+    to_state: shipped
+    triggers: [before_update]
+    ui_hints:
+      label: 发运确认
+      icon: truck
+
+  - id: deliver_fulfillment_order_line
+    name: 签收
+    type: state_transition
+    action_ref: fulfillment_order_line:deliver
+    state_field: status
+    from_states: [shipped]
+    to_state: delivered
+    triggers: [before_update]
+    ui_hints:
+      label: 签收确认
+      icon: check-circle
+
+  - id: pickup_fulfillment_order_line
+    name: 自提核销
+    type: state_transition
+    action_ref: fulfillment_order_line:pickup
+    state_field: status
+    from_states: [packed]
+    to_state: picked_up
+    triggers: [before_update]
+    ui_hints:
+      label: 自提核销
+      icon: qrcode
+
+  - id: partial_fulfillment_order_line
+    name: 部分完成
+    type: state_transition
+    action_ref: fulfillment_order_line:partial
+    state_field: status
+    from_states: [picking, packed, shipped, delivered, picked_up]
+    to_state: partially_fulfilled
+    triggers: [before_update]
+    ui_hints:
+      label: 标记部分完成
+      icon: half-circle
+
+  - id: complete_fulfillment_order_line
+    name: 完成
+    type: state_transition
+    action_ref: fulfillment_order_line:complete
+    state_field: status
+    from_states: [picking, packed, shipped, delivered, picked_up, partially_fulfilled]
+    to_state: fulfilled
+    triggers: [before_update]
+    ui_hints:
+      label: 完成
+      icon: check-circle
+
+  - id: cancel_fulfillment_order_line
+    name: 取消
+    type: state_transition
+    action_ref: fulfillment_order_line:cancel
+    state_field: status
+    from_states: [pending, allocated, released, picking, packed, shipped, delivered, picked_up, partially_fulfilled]
+    to_state: cancelled
+    triggers: [before_update]
+    ui_hints:
+      label: 取消
+      icon: cancel
+      confirm_message: "取消后该履约行作废；已发运部分请走退货，确定取消吗？"
+
+  - id: reject_fulfillment_order_line
+    name: 拒绝
+    type: state_transition
+    action_ref: fulfillment_order_line:reject
+    state_field: status
+    from_states: [pending, allocated]
+    to_state: rejected
+    triggers: [before_update]
+    ui_hints:
+      label: 拒绝
+      icon: close
+      confirm_message: "拒绝后该履约行终止，可按父行重新分派，确定拒绝吗？"
+
+# 状态 × 字段矩阵（MD-04）：分配后锁定身份与需求，发运后锁定执行数量，终态整体只读。
+field_policies:
+  - id: fulfillment_order_line_pending_readonly
+    fields: [fulfillment_line_no, fulfillment_order_id, order_line_id, item_id, uom_id]
+    when: {state: [pending]}
+    effect: readonly
+  - id: fulfillment_order_line_allocated_readonly
+    fields: [fulfillment_line_no, fulfillment_order_id, order_line_id, item_id, uom_id, qty_requested, location_id, lot_id]
+    when: {state: [allocated]}
+    effect: readonly
+  - id: fulfillment_order_line_shipped_readonly
+    fields: [fulfillment_line_no, fulfillment_order_id, order_line_id, item_id, uom_id, qty_requested, qty_allocated, qty_shipped, location_id, lot_id]
+    when: {state: [shipped]}
+    effect: readonly
+  - id: fulfillment_order_line_fulfilled_readonly
+    fields: [fulfillment_line_no, fulfillment_order_id, order_line_id, parent_line_id, split_seq, change_version, superseded_by_line_id, item_id, uom_id, location_id, lot_id, qty_requested, qty_allocated, qty_shipped, qty_fulfilled, qty_cancelled, qty_backordered, status, allocated_at, shipped_at, delivered_at, picked_up_at, cancelled_at, rejected_at, short_reason, reject_reason, status_reason, promised_ship_date, promised_delivery_date, split_reason, shipment_id, packing_unit_id]
+    when: {state: [fulfilled, cancelled, rejected]}
+    effect: readonly
+
+indexes:
+  - fields: [fulfillment_order_id, fulfillment_line_no]
+    unique: true
+    name: uidx_fulfillment_order_line_no
+  - fields: [order_line_id]
+    name: idx_fulfillment_order_line_order_line
+  - fields: [status]
+    name: idx_fulfillment_order_line_status
+  - fields: [location_id]
+    name: idx_fulfillment_order_line_location
+  - fields: [shipment_id]
+    name: idx_fulfillment_order_line_shipment
+  - fields: [parent_line_id]
+    name: idx_fulfillment_order_line_parent
+
+relations:
+  - id: fulfillment_order_line_to_fulfillment_order
+    name: 所属履约单
+    type: reference
+    target: fulfillment_order
+    source_field: fulfillment_order_id
+    target_field: id
+    cardinality: N:1
+    description: 所属履约单引用（真外键）
+  - id: fulfillment_order_line_to_sales_order_line
+    name: 来源订单行
+    type: reference
+    target: sales_order_line
+    source_field: order_line_id
+    target_field: id
+    cardinality: N:1
+    description: 来源销售订单行引用（真外键；履约流程不回写订单行数量）
+  - id: fulfillment_order_line_to_parent_line
+    name: 父履约行
+    type: reference
+    target: fulfillment_order_line
+    source_field: parent_line_id
+    target_field: id
+    cardinality: N:1
+    description: 拆出父履约行引用（自引用，可空）
+  - id: fulfillment_order_line_to_superseded_by_line
+    name: 取代行
+    type: reference
+    target: fulfillment_order_line
+    source_field: superseded_by_line_id
+    target_field: id
+    cardinality: N:1
+    description: 被新版本行取代引用（自引用，可空）
+  - id: fulfillment_order_line_to_item
+    name: 物料
+    type: reference
+    target: item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+    description: 履约物料引用（真外键）
+  - id: fulfillment_order_line_to_uom
+    name: 单位
+    type: reference
+    target: uom
+    source_field: uom_id
+    target_field: id
+    cardinality: N:1
+    description: 计量单位引用（真外键）
+  - id: fulfillment_order_line_to_location
+    name: 履约地点
+    type: reference
+    target: location
+    source_field: location_id
+    target_field: id
+    cardinality: N:1
+    description: 履约节点引用（可空；单节点约束由服务层保证）
+  - id: fulfillment_order_line_to_shipment
+    name: 发运单
+    type: reference
+    target: shipment
+    source_field: shipment_id
+    target_field: id
+    cardinality: N:1
+    description: 发运单引用（可空；shipment 为只读视图）
+  - id: fulfillment_order_line_to_packing_unit
+    name: 包装单元
+    type: reference
+    target: handling_unit
+    source_field: packing_unit_id
+    target_field: id
+    cardinality: N:1
+    description: 包裹/装箱单元引用（可空）
+
+# 作为履约单详情页的子表，不单独成菜单
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 履约行
+    columns:
+      - field: fulfillment_line_no
+        width: 180
+        sortable: true
+      - field: order_line_id
+        width: 130
+      - field: item_id
+        width: 180
+      - field: location_id
+        width: 140
+      - field: qty_requested
+        width: 110
+      - field: qty_allocated
+        width: 110
+      - field: qty_shipped
+        width: 110
+      - field: qty_fulfilled
+        width: 110
+      - field: status
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: promised_ship_date
+        width: 130
+    selection:
+      enabled: true
+      mode: multiple
+    defaultSort:
+      field: fulfillment_line_no
+      order: asc
+  form:
+    title: 履约行信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [fulfillment_line_no, order_line_id, item_id]
+          - fields: [uom_id, location_id, lot_id]
+          - fields: [status, fulfillment_order_id]
+      - title: 数量
+        columns:
+          - fields: [qty_requested, qty_allocated]
+          - fields: [qty_shipped, qty_fulfilled]
+          - fields: [qty_cancelled, qty_backordered]
+      - title: 承诺与交付
+        columns:
+          - fields: [promised_ship_date, promised_delivery_date]
+          - fields: [shipment_id, packing_unit_id, split_reason]
+      - title: 异常
+        columns:
+          - fields: [short_reason, reject_reason, status_reason]
+  detail:
+    showChangeHistory: true
+    showRelations: true
+    facets:
+      - title: 基本信息
+        id: fulfillment_order_line_basic
+        type: fieldGroup
+        fields:
+          - fulfillment_line_no
+          - fulfillment_order_id
+          - order_line_id
+          - parent_line_id
+          - split_seq
+          - change_version
+          - superseded_by_line_id
+          - item_id
+          - uom_id
+          - location_id
+          - lot_id
+          - status
+      - title: 数量
+        id: fulfillment_order_line_qty
+        type: fieldGroup
+        fields:
+          - qty_requested
+          - qty_allocated
+          - qty_shipped
+          - qty_fulfilled
+          - qty_cancelled
+          - qty_backordered
+      - title: 承诺与交付
+        id: fulfillment_order_line_execution
+        type: fieldGroup
+        fields:
+          - promised_ship_date
+          - promised_delivery_date
+          - split_reason
+          - shipment_id
+          - packing_unit_id
+      - title: 时间戳
+        id: fulfillment_order_line_timestamps
+        type: fieldGroup
+        fields:
+          - allocated_at
+          - shipped_at
+          - delivered_at
+          - picked_up_at
+          - cancelled_at
+          - rejected_at
+      - title: 异常
+        id: fulfillment_order_line_exception
+        type: fieldGroup
+        fields:
+          - short_reason
+          - reject_reason
+          - status_reason
+      - title: 系统信息
+        id: fulfillment_order_line_system
+        type: fieldGroup
+        fields:
+          - created_at
+          - updated_at

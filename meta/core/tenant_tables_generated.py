@@ -119,6 +119,7 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'external_workers',
     'factor_catalogs',
     'filter_variants',
+    'fulfillment_order_lines',
     'fulfillment_orders',
     'fulfillment_routing_rules',
     'global_assignments',

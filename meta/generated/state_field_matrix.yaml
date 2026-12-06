@@ -1,12 +1,12 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: 9f54e3fcd428
+version: 3cdfd81dc701
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
-  total: 36
-  covered: 23
+  total: 37
+  covered: 24
   uncovered:
   - case
   - grir_accrual_run
@@ -664,6 +664,7 @@ objects:
         - change_no
         - change_type
         - effective_date
+        - is_auto_apply
         - project_id
         - reason
         - title
@@ -683,6 +684,7 @@ objects:
         - change_no
         - change_type
         - effective_date
+        - is_auto_apply
         hidden: []
         required: []
         writable_fields: []
@@ -705,6 +707,7 @@ objects:
         - change_no
         - change_type
         - effective_date
+        - is_auto_apply
         hidden: []
         required: []
         writable_fields: []
@@ -755,6 +758,161 @@ objects:
         - fulfillment_no
         - fulfillment_type
         - order_id
+        hidden: []
+        required: []
+        writable_fields: []
+  fulfillment_order_line:
+    schema: fulfillment_order_line.yaml
+    state_field: ''
+    posting_state: ''
+    source: declared
+    states:
+      allocated:
+        readonly:
+        - fulfillment_line_no
+        - fulfillment_order_id
+        - item_id
+        - location_id
+        - lot_id
+        - order_line_id
+        - qty_requested
+        - uom_id
+        hidden: []
+        required: []
+        writable_fields: []
+      cancelled:
+        readonly:
+        - allocated_at
+        - cancelled_at
+        - change_version
+        - delivered_at
+        - fulfillment_line_no
+        - fulfillment_order_id
+        - item_id
+        - location_id
+        - lot_id
+        - order_line_id
+        - packing_unit_id
+        - parent_line_id
+        - picked_up_at
+        - promised_delivery_date
+        - promised_ship_date
+        - qty_allocated
+        - qty_backordered
+        - qty_cancelled
+        - qty_fulfilled
+        - qty_requested
+        - qty_shipped
+        - reject_reason
+        - rejected_at
+        - shipment_id
+        - shipped_at
+        - short_reason
+        - split_reason
+        - split_seq
+        - status
+        - status_reason
+        - superseded_by_line_id
+        - uom_id
+        hidden: []
+        required: []
+        writable_fields: []
+      fulfilled:
+        readonly:
+        - allocated_at
+        - cancelled_at
+        - change_version
+        - delivered_at
+        - fulfillment_line_no
+        - fulfillment_order_id
+        - item_id
+        - location_id
+        - lot_id
+        - order_line_id
+        - packing_unit_id
+        - parent_line_id
+        - picked_up_at
+        - promised_delivery_date
+        - promised_ship_date
+        - qty_allocated
+        - qty_backordered
+        - qty_cancelled
+        - qty_fulfilled
+        - qty_requested
+        - qty_shipped
+        - reject_reason
+        - rejected_at
+        - shipment_id
+        - shipped_at
+        - short_reason
+        - split_reason
+        - split_seq
+        - status
+        - status_reason
+        - superseded_by_line_id
+        - uom_id
+        hidden: []
+        required: []
+        writable_fields: []
+      pending:
+        readonly:
+        - fulfillment_line_no
+        - fulfillment_order_id
+        - item_id
+        - order_line_id
+        - uom_id
+        hidden: []
+        required: []
+        writable_fields: []
+      rejected:
+        readonly:
+        - allocated_at
+        - cancelled_at
+        - change_version
+        - delivered_at
+        - fulfillment_line_no
+        - fulfillment_order_id
+        - item_id
+        - location_id
+        - lot_id
+        - order_line_id
+        - packing_unit_id
+        - parent_line_id
+        - picked_up_at
+        - promised_delivery_date
+        - promised_ship_date
+        - qty_allocated
+        - qty_backordered
+        - qty_cancelled
+        - qty_fulfilled
+        - qty_requested
+        - qty_shipped
+        - reject_reason
+        - rejected_at
+        - shipment_id
+        - shipped_at
+        - short_reason
+        - split_reason
+        - split_seq
+        - status
+        - status_reason
+        - superseded_by_line_id
+        - uom_id
+        hidden: []
+        required: []
+        writable_fields: []
+      shipped:
+        readonly:
+        - fulfillment_line_no
+        - fulfillment_order_id
+        - item_id
+        - location_id
+        - lot_id
+        - order_line_id
+        - qty_allocated
+        - qty_requested
+        - qty_shipped
+        - uom_id
         hidden: []
         required: []
         writable_fields: []
