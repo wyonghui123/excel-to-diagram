@@ -1,0 +1,425 @@
+# ============================================
+# 人员技能持有（person_skill）— HCM 技能域 P1-1
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md
+#       §11.2 P1 验收（skill / person_skill / skill_requirement 分表且可关联）/ §14 SS9
+#
+# 定位: 人员技能持有的唯一真源：统一挂 party（内部员工与外部人员同表），
+#   与 qualification_holding 分表（资质 = 证书/执照，技能 = 能力等级），二者通过
+#   qualification_def.skill_id 关联，不互相复制。
+#
+# 实施偏差登记（平台既有对象核对，2026-12-06）:
+#   ① 主键 uuid → integer（平台惯例）。
+#   ② 不新建技能目录：复用平台 skills（skill.yaml，business_key=code），
+#      本表只存「谁持有哪项技能、几级、是否已验证」（SS9 技能目录不重复维护）。
+#   ③ 不复用 resource_capability：该表以 resource_id 挂载（人员可不建 resource），
+#      且为人员/设备通用资源表；本表直接挂 holder_party_id，与资质持有同口径。
+#   ④ level 采用整数 1–5（与 resource_capability.level 对齐）；skills 主数据无等级模型。
+#   ⑤ holder_ref_id 仅为查询冗余（employee / external_worker），不参与唯一性（同 SS9）。
+#   ⑥ acquired_date 为技能取得日期（对应资质的 issue_date），参与唯一约束防重复录入。
+# ============================================
+
+id: person_skill
+name: 人员技能持有
+table_name: person_skills
+description: 人员技能持有记录（统一挂 party；含等级、有效期、验证与复核口径）
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 人员技能持有
+  category: core_entity
+  aliases:
+    - 人员技能
+    - 技能持有
+    - person skill
+    - skill holding
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: holder_party_id
+    name: 持有人
+    type: integer
+    db_column: holder_party_id
+    required: true
+    description: 技能持有人（party_type='person'；内部员工与外部人员同表）
+    semantics:
+      meaning: 持有人引用（party，person）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: person
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 身份编号
+            width: 160
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: party
+
+  - id: holder_ref_id
+    name: 持有人业务ID
+    type: integer
+    db_column: holder_ref_id
+    nullable: true
+    description: 冗余关联 employee.id / external_worker.id，仅供查询，不参与唯一性
+    semantics:
+      meaning: 持有人业务记录引用（查询冗余）
+    ui:
+      widget: number
+
+  - id: skill_id
+    name: 技能
+    type: integer
+    db_column: skill_id
+    required: true
+    description: 技能目录（skills.id；技能主数据唯一真源）
+    semantics:
+      meaning: 技能引用
+      display:
+        type: association
+        target_type: skill
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: skill
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 技能编码
+            width: 160
+          - field: name
+            label: 技能名称
+            width: 220
+    ui:
+      widget: select
+      relation: skill
+
+  - id: level
+    name: 技能等级
+    type: integer
+    db_column: level
+    required: true
+    default: 1
+    description: 技能熟练等级（1–5，与 resource_capability 口径对齐）
+    constraints:
+      - type: numeric_range
+        gte: 1
+        lte: 5
+    semantics:
+      meaning: 技能等级
+      analytics:
+        category: measure
+    ui:
+      widget: number
+
+  - id: acquired_date
+    name: 取得日期
+    type: date
+    db_column: acquired_date
+    required: true
+    description: 该等级技能的取得日期（参与唯一约束，防同人同技能重复录入）
+    semantics:
+      meaning: 技能取得日期
+    ui:
+      widget: date
+
+  - id: expiry_date
+    name: 到期日期
+    type: date
+    db_column: expiry_date
+    nullable: true
+    description: 技能有效期（空表示长期有效；认证类技能须填写）
+    semantics:
+      meaning: 技能到期日期
+    ui:
+      widget: date
+
+  - id: status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: person_skill_status
+    name: 持有状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: unverified
+    description: 技能持有状态
+    enum_values:
+      - value: unverified
+        label: 未核实
+        color: info
+        is_initial: true
+      - value: valid
+        label: 有效
+        color: success
+      - value: expiring
+        label: 即将到期
+        color: warning
+      - value: expired
+        label: 已过期
+        color: danger
+      - value: revoked
+        label: 已撤销
+        color: danger
+      - value: suspended
+        label: 已暂停
+        color: warning
+    semantics:
+      meaning: 技能持有状态
+      filterable: true
+      filter_type: enum
+      filter_label: 持有状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: verification_status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: person_skill_verification_status
+    name: 验证状态
+    type: string
+    db_column: verification_status
+    required: true
+    max_length: 16
+    default: not_verified
+    description: 技能验证状态
+    enum_values:
+      - value: not_verified
+        label: 未验证
+        color: info
+        is_initial: true
+      - value: pending
+        label: 待验证
+        color: warning
+      - value: verified
+        label: 已验证
+        color: success
+      - value: failed
+        label: 验证失败
+        color: danger
+    semantics:
+      meaning: 技能验证状态
+      filterable: true
+      filter_type: enum
+      filter_label: 验证状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: verification_source
+    value_help:
+      source:
+        type: enum
+        enum_type_id: person_skill_verification_source
+    name: 验证来源
+    type: string
+    db_column: verification_source
+    nullable: true
+    max_length: 16
+    description: 技能验证来源
+    enum_values:
+      - value: self
+        label: 本人
+        color: info
+      - value: hr
+        label: HR
+        color: primary
+      - value: issuer
+        label: 发证机构
+        color: success
+      - value: third_party
+        label: 第三方
+        color: info
+    semantics:
+      meaning: 技能验证来源
+      filterable: true
+      filter_type: enum
+      filter_label: 验证来源
+      filter_scope: local
+    ui:
+      widget: select
+      clearable: true
+
+  - id: verified_at
+    name: 核实时间
+    type: datetime
+    db_column: verified_at
+    nullable: true
+    description: 技能验证时间
+    semantics:
+      meaning: 技能核实时刻
+    ui:
+      widget: datetime
+      clearable: true
+
+  - id: verified_by
+    name: 核实人
+    type: integer
+    db_column: verified_by
+    nullable: true
+    description: 执行验证的人员（party.id）
+    semantics:
+      meaning: 验证人引用
+    ui:
+      widget: number
+      clearable: true
+
+  - id: next_review_date
+    name: 下次复核日期
+    type: date
+    db_column: next_review_date
+    nullable: true
+    description: 下次复核日期（到期日或复核周期）
+    semantics:
+      meaning: 下次复核日期
+    ui:
+      widget: date
+      clearable: true
+
+  - id: source
+    value_help:
+      source:
+        type: enum
+        enum_type_id: person_skill_source
+    name: 数据来源
+    type: string
+    db_column: source
+    required: true
+    max_length: 16
+    default: self_report
+    description: 技能持有记录来源
+    enum_values:
+      - value: self_report
+        label: 本人申报
+        color: info
+        is_initial: true
+      - value: recruiting
+        label: 招聘导入
+        color: primary
+      - value: training
+        label: 培训结业
+        color: success
+      - value: interface
+        label: 接口同步
+        color: info
+      - value: migration
+        label: 历史迁移
+        color: info
+    semantics:
+      meaning: 数据来源
+      filterable: true
+      filter_type: enum
+      filter_label: 数据来源
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: evidence_ref
+    name: 证据引用
+    type: string
+    db_column: evidence_ref
+    nullable: true
+    max_length: 512
+    description: 技能证明材料附件引用（证书、考核结果等）
+    semantics:
+      meaning: 技能证据引用
+      data_category: code
+    ui:
+      widget: input
+      clearable: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [holder_party_id, status]
+    name: idx_person_skill_holder_status
+  - fields: [skill_id]
+    name: idx_person_skill_skill
+  - fields: [expiry_date]
+    name: idx_person_skill_expiry
+  - fields: [holder_party_id, skill_id, acquired_date]
+    unique: true
+    name: uk_person_skill_holder_skill_acquired
+
+relations: []

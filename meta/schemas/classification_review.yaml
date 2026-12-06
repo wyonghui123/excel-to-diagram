@@ -1,0 +1,302 @@
+# ============================================
+# 用工分类复核（classification_review）— HCM 外部劳动力 P0-6
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md
+#       §3.4 / §5.4 / §6.3 ⑦ / §14 SS14
+#
+# 定位: 外部人员「用工法律定性」的复核历史（每次复核一条记录，留痕不覆盖）。
+#   external_worker.classification_status 是当前定性的展示投影；
+#   复核结论与证据的唯一事实源是本表，最新一条 final 记录回写投影（服务层）。
+#
+# 实施偏差登记（相对 spec 表定义，2026-12-05）:
+#   ① 主键 uuid → integer（平台惯例）。
+#   ② review_no 为平台补充的唯一业务编号（spec 未列），用于列表/引用辨识。
+#   ③ trigger_type 枚举按 spec 文字（新签/续签/工作条件变化/随机抽查）落为
+#      new_engagement / renewal / condition_change / random_audit，
+#      平台补充 complaint / regulatory 两个触发场景。
+#   ④ result 枚举对齐 external_worker.classification_status 的业务定性：
+#      contractor / employee_like / undetermined。
+#   ⑤ reviewer 落为 reviewer_party_id（party(person)），平台人员统一以 party 为身份锚。
+#   ⑥ 本表是复核历史事实，不设 status；最新结论由服务层同步至 external_worker。
+# ============================================
+
+id: classification_review
+name: 用工分类复核
+table_name: classification_reviews
+description: 外部人员用工法律定性复核记录（触发原因、结论、复核人与证据）
+display_name_field: review_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 外部人员用工分类复核
+  category: transactional
+  aliases:
+    - 用工分类复核
+    - 分类复核
+    - 用工性质评估
+    - classification review
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: review_no
+    name: 复核编号
+    type: string
+    db_column: review_no
+    required: true
+    unique: true
+    max_length: 64
+    description: 分类复核记录的唯一业务编号
+    semantics:
+      meaning: 复核记录唯一编号
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: external_worker_id
+    name: 外部人员
+    type: integer
+    db_column: external_worker_id
+    required: true
+    description: 被复核的外部人员（external_worker.id）
+    semantics:
+      meaning: 外部人员引用
+      display:
+        type: association
+        target_type: external_worker
+        display_field: external_worker_no
+    value_help:
+      source:
+        type: bo
+        target_bo: external_worker
+        value_field: id
+        display_field: external_worker_no
+        code_field: external_worker_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{external_worker_no}"
+        columns:
+          - field: external_worker_no
+            label: 外部人员编号
+            width: 180
+    ui:
+      widget: select
+      relation: external_worker
+
+  - id: trigger_type
+    value_help:
+      source:
+        type: enum
+        enum_type_id: classification_review_trigger_type
+    name: 触发类型
+    type: string
+    db_column: trigger_type
+    required: true
+    max_length: 24
+    default: new_engagement
+    description: 发起分类复核的原因
+    enum_values:
+      - value: new_engagement
+        label: 新签
+        color: primary
+        is_initial: true
+      - value: renewal
+        label: 续签
+        color: info
+      - value: condition_change
+        label: 工作条件变化
+        color: warning
+      - value: random_audit
+        label: 随机抽查
+        color: info
+      - value: complaint
+        label: 投诉举报
+        color: warning
+      - value: regulatory
+        label: 监管要求
+        color: danger
+    semantics:
+      meaning: 分类复核触发类型
+      filterable: true
+      filter_type: enum
+      filter_label: 触发类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: review_date
+    name: 复核日期
+    type: date
+    db_column: review_date
+    required: true
+    description: 本次复核完成日期
+    semantics:
+      meaning: 复核完成日期
+    ui:
+      widget: date
+
+  - id: reviewer_party_id
+    name: 复核人
+    type: integer
+    db_column: reviewer_party_id
+    required: true
+    description: 执行复核的人员（party_type='person'）
+    semantics:
+      meaning: 复核人引用（party，person）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: person
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 身份编号
+            width: 160
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: party
+
+  - id: result
+    value_help:
+      source:
+        type: enum
+        enum_type_id: classification_review_result
+    name: 复核结论
+    type: string
+    db_column: result
+    required: true
+    max_length: 16
+    description: 本次复核判定结论（与 external_worker.classification_status 对齐）
+    enum_values:
+      - value: contractor
+        label: 独立承包商
+        color: success
+        is_initial: true
+      - value: employee_like
+        label: 类雇员
+        color: danger
+      - value: undetermined
+        label: 结论待定
+        color: warning
+    semantics:
+      meaning: 用工分类复核结论
+      filterable: true
+      filter_type: enum
+      filter_label: 复核结论
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: evidence_ref
+    name: 证据引用
+    type: string
+    db_column: evidence_ref
+    nullable: true
+    max_length: 512
+    description: 复核证据附件引用（评估表、问卷、合同条款等）
+    semantics:
+      meaning: 复核证据引用
+      data_category: code
+    ui:
+      widget: input
+
+  - id: conclusion
+    name: 结论说明
+    type: text
+    db_column: conclusion
+    nullable: true
+    description: 复核结论的事实依据与整改建议
+    semantics:
+      meaning: 复核结论说明
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [review_no]
+    unique: true
+    name: uq_classification_review_no
+  - fields: [external_worker_id]
+    name: idx_classification_review_worker
+  - fields: [review_date]
+    name: idx_classification_review_date
+  - fields: [external_worker_id, review_date]
+    name: idx_classification_review_worker_date
+
+relations: []

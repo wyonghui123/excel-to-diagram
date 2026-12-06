@@ -1,0 +1,241 @@
+# ============================================
+# 外派文书（mobility_document）— HCM 外派 P0-3
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md §3.3 / §14 SS3
+#
+# 定位: 外派相关行政文书（派遣函 / 任职函 / 完税证明 / 许可回执）。
+# 边界（SS3）: 签证、工作 / 居留许可等**证件事实不在本表**，统一落 person_identification；
+#   本表只存跨境派遣流程产生的文书。
+# 约束: active 前必须存在有效 mobility_document（跨境时，服务层守卫，§5.3）。
+# 实施偏差: 主键 uuid → integer。
+# ============================================
+
+id: mobility_document
+name: 外派文书
+table_name: mobility_documents
+description: 外派行政文书（派遣函 / 任职函 / 完税证明 / 许可回执；不含签证与许可证件本身）
+parent_object: global_assignment
+display_name_field: doc_type
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 外派文书
+  category: core_entity
+  aliases:
+    - 外派文书
+    - 派遣函
+    - mobility document
+    - assignment letter
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: global_assignment_id
+    name: 外派主记录
+    type: integer
+    db_column: global_assignment_id
+    required: true
+    description: 所属外派主记录（父字段）
+    semantics:
+      meaning: 外派主记录引用
+      display:
+        type: association
+        target_type: global_assignment
+        display_field: person_id
+    value_help:
+      source:
+        type: bo
+        target_bo: global_assignment
+        value_field: id
+        display_field: person_id
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{person_id}"
+        columns:
+          - field: person_id
+            label: 外派人员
+            width: 200
+    ui:
+      widget: select
+      relation: global_assignment
+      hidden_in_form: true
+
+  - id: doc_type
+    value_help:
+      source:
+        type: enum
+        enum_type_id: mobility_document_doc_type
+    name: 文书类型
+    type: string
+    db_column: doc_type
+    required: true
+    max_length: 16
+    description: 外派文书类型（签证 / 许可证件事实见 person_identification，SS3）
+    enum_values:
+      - value: secondment_letter
+        label: 借调函
+      - value: assignment_letter
+        label: 派遣函
+      - value: tax_clearance
+        label: 完税证明
+      - value: permit_receipt
+        label: 许可回执
+    semantics:
+      meaning: 外派文书类型
+      filterable: true
+      filter_type: enum
+      filter_label: 文书类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: country_code
+    name: 签发国家/地区
+    type: string
+    db_column: country_code
+    nullable: true
+    max_length: 3
+    description: ISO 3166-1 alpha-3
+    semantics:
+      meaning: 签发国家/地区代码
+      data_category: code
+    ui:
+      widget: input
+
+  - id: doc_no
+    name: 文书编号
+    type: string
+    db_column: doc_no
+    nullable: true
+    max_length: 128
+    description: 文书编号
+    semantics:
+      meaning: 文书编号
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: issue_date
+    name: 签发日期
+    type: date
+    db_column: issue_date
+    nullable: true
+    description: 签发日期
+    semantics:
+      meaning: 签发日期
+    ui:
+      widget: date
+
+  - id: expiry_date
+    name: 到期日期
+    type: date
+    db_column: expiry_date
+    nullable: true
+    description: 到期日期；到期前由定时任务置 expiring / expired
+    semantics:
+      meaning: 到期日期
+    ui:
+      widget: date
+
+  - id: status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: mobility_document_status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: pending
+    description: 文书状态
+    enum_values:
+      - value: pending
+        label: 待签发
+        color: info
+        is_initial: true
+      - value: valid
+        label: 有效
+        color: success
+      - value: expiring
+        label: 即将到期
+        color: warning
+      - value: expired
+        label: 已过期
+        color: danger
+      - value: rejected
+        label: 已驳回
+        color: danger
+    semantics:
+      meaning: 文书状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [global_assignment_id]
+    name: idx_mobility_document_assignment
+  - fields: [global_assignment_id, doc_type]
+    name: idx_mobility_document_type
+  - fields: [expiry_date]
+    name: idx_mobility_document_expiry
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true

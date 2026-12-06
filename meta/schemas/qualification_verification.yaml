@@ -1,0 +1,191 @@
+# ============================================
+# 资质核验（qualification_verification）— HCM 资质合规 P0-2
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md §3.2
+# 定位: 持有记录的核验流水（可多次：本人申报 / HR / 发证机构 / 第三方）。
+#   核验结论只读回写 qualification_holding.verification_status（单一事实由持有表承载）。
+# ============================================
+
+id: qualification_verification
+name: 资质核验
+table_name: qualification_verifications
+description: 资质持有记录的核验流水
+parent_object: qualification_holding
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 资质核验
+  category: core_entity
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: holding_id
+    name: 持有记录
+    type: integer
+    db_column: holding_id
+    required: true
+    description: 关联资质持有记录（qualification_holdings.id）
+    semantics:
+      meaning: 资质持有记录引用
+    ui:
+      widget: input
+      hidden_in_list: true
+
+  - id: method
+    value_help:
+      source:
+        type: enum
+        enum_type_id: qualification_verification_method
+    name: 核验方式
+    type: string
+    db_column: method
+    required: true
+    max_length: 16
+    description: 核验方式
+    enum_values:
+      - value: self
+        label: 本人申报
+      - value: hr
+        label: HR 核实
+      - value: issuer
+        label: 发证机构
+      - value: third_party
+        label: 第三方背调
+    semantics:
+      meaning: 核验方式
+      filterable: true
+      filter_type: enum
+      filter_label: 核验方式
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: result
+    value_help:
+      source:
+        type: enum
+        enum_type_id: qualification_verification_result
+    name: 核验结果
+    type: string
+    db_column: result
+    required: true
+    max_length: 16
+    description: 核验结果
+    enum_values:
+      - value: pass
+        label: 通过
+      - value: fail
+        label: 不通过
+      - value: inconclusive
+        label: 无法判定
+    semantics:
+      meaning: 核验结果
+      filterable: true
+      filter_type: enum
+      filter_label: 核验结果
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: verifier_org
+    name: 核验机构
+    type: string
+    db_column: verifier_org
+    nullable: true
+    max_length: 200
+    description: 第三方或发证机构
+    semantics:
+      meaning: 核验机构
+    ui:
+      widget: input
+
+  - id: verified_at
+    name: 核验时间
+    type: datetime
+    db_column: verified_at
+    required: true
+    description: 核验时间
+    semantics:
+      meaning: 核验时间
+    ui:
+      widget: datetime
+
+  - id: evidence_ref
+    name: 核验回执
+    type: string
+    db_column: evidence_ref
+    nullable: true
+    max_length: 512
+    description: 核验回执附件引用
+    semantics:
+      meaning: 核验回执引用
+      data_category: code
+    ui:
+      widget: input
+
+  - id: notes
+    name: 备注
+    type: text
+    db_column: notes
+    nullable: true
+    description: 核验说明
+    semantics:
+      meaning: 核验备注
+    ui:
+      widget: textarea
+      hidden_in_list: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [holding_id]
+    name: idx_qualification_verification_holding
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true

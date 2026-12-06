@@ -1,0 +1,348 @@
+# ============================================
+# 不再录用名单（do_not_rehire）— HCM 外部劳动力 P0-6
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md
+#       §3.4 / §3.6（合并迁移）/ §5.3 守卫 / §14 SS8
+#
+# 定位: 「不再录用」的唯一事实源（名单登记册）。external_worker.do_not_rehire
+#   只是本表的只读投影（SS8），禁止业务直写；再录用检查统一读本表。
+#
+# 实施偏差登记（相对 spec 表定义，2026-12-05）:
+#   ① 主键 uuid → integer（平台惯例）。
+#   ② record_no 为平台补充的唯一业务编号（spec 未列），用于列表/引用辨识。
+#   ③ created_by 不显式建列：由 audit_aspect 统一提供（redundant_storage）。
+#   ④ scope 枚举 spec 未明确，按适用范围补
+#      group / legal_entity / site / supplier / engagement。
+#   ⑤ scope_ref 为平台补充字段：记录 scope 对应的法人 / 场所 / 供应商 / 需求编码，
+#      scope=group 时为空（服务层校验）。
+#   ⑥ status 枚举 spec 未列，按名单生命周期补 active / released / expired。
+#   ⑦ person_id 与 external_worker_id 至少一个非空（服务层守卫）；
+#      external_worker 身份锚为 party，两者可同时填写但须指向同一自然人。
+# ============================================
+
+id: do_not_rehire
+name: 不再录用名单
+table_name: do_not_rehires
+description: 人员 / 外部人员的不再录用登记（原因、适用范围、复核日期与状态）
+display_name_field: record_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 不再录用名单记录
+  category: core_entity
+  aliases:
+    - 不再录用
+    - 黑名单
+    - 禁用名单
+    - do not rehire
+    - DNH
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: record_no
+    name: 记录编号
+    type: string
+    db_column: record_no
+    required: true
+    unique: true
+    max_length: 64
+    description: 不再录用记录的唯一业务编号
+    semantics:
+      meaning: 名单记录唯一编号
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: person_id
+    name: 自然人
+    type: integer
+    db_column: person_id
+    nullable: true
+    description: 被列入名单的自然人（party_type='person'；与 external_worker_id 至少填一个）
+    semantics:
+      meaning: 自然人身份引用（party，person）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: person
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 身份编号
+            width: 160
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: party
+      clearable: true
+
+  - id: external_worker_id
+    name: 外部人员
+    type: integer
+    db_column: external_worker_id
+    nullable: true
+    description: 被列入名单的外部人员（external_worker.id；与 person_id 至少填一个）
+    semantics:
+      meaning: 外部人员引用
+      display:
+        type: association
+        target_type: external_worker
+        display_field: external_worker_no
+    value_help:
+      source:
+        type: bo
+        target_bo: external_worker
+        value_field: id
+        display_field: external_worker_no
+        code_field: external_worker_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{external_worker_no}"
+        columns:
+          - field: external_worker_no
+            label: 外部人员编号
+            width: 180
+    ui:
+      widget: select
+      relation: external_worker
+      clearable: true
+
+  - id: reason_code
+    value_help:
+      source:
+        type: enum
+        enum_type_id: do_not_rehire_reason_code
+    name: 原因码
+    type: string
+    db_column: reason_code
+    required: true
+    max_length: 32
+    description: 列入不再录用的原因分类
+    enum_values:
+      - value: performance
+        label: 绩效不达标
+        color: warning
+        is_initial: true
+      - value: misconduct
+        label: 违纪行为
+        color: danger
+      - value: safety_violation
+        label: 安全违规
+        color: danger
+      - value: compliance
+        label: 合规问题
+        color: danger
+      - value: contract_breach
+        label: 合同违约
+        color: warning
+      - value: other
+        label: 其他
+        color: info
+    semantics:
+      meaning: 不再录用原因分类
+      filterable: true
+      filter_type: enum
+      filter_label: 原因码
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: reason_detail
+    name: 原因说明
+    type: text
+    db_column: reason_detail
+    nullable: true
+    description: 原因的事实说明与依据（敏感信息，按权限查看）
+    semantics:
+      meaning: 不再录用原因说明
+      searchable: true
+      sensitive: true
+    ui:
+      widget: textarea
+
+  - id: scope
+    value_help:
+      source:
+        type: enum
+        enum_type_id: do_not_rehire_scope
+    name: 适用范围
+    type: string
+    db_column: scope
+    required: true
+    max_length: 16
+    default: group
+    description: 禁止再录用的适用范围
+    enum_values:
+      - value: group
+        label: 全集团
+        color: danger
+        is_initial: true
+      - value: legal_entity
+        label: 单一法人
+        color: warning
+      - value: site
+        label: 单一场所
+        color: warning
+      - value: supplier
+        label: 单一供应商
+        color: info
+      - value: engagement
+        label: 单一用工需求
+        color: info
+    semantics:
+      meaning: 不再录用适用范围
+      filterable: true
+      filter_type: enum
+      filter_label: 适用范围
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: scope_ref
+    name: 范围对象
+    type: string
+    db_column: scope_ref
+    nullable: true
+    max_length: 128
+    description: scope 对应的法人 / 场所 / 供应商 / 用工需求编码（scope=group 时为空）
+    semantics:
+      meaning: 适用范围对象编码
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+      clearable: true
+
+  - id: review_date
+    name: 复核日期
+    type: date
+    db_column: review_date
+    required: true
+    description: 下一次复核日期（到期未复核由定时任务置 expired）
+    semantics:
+      meaning: 名单复核日期
+    ui:
+      widget: date
+
+  - id: status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: do_not_rehire_status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: active
+    description: 名单记录状态
+    enum_values:
+      - value: active
+        label: 生效中
+        color: danger
+        is_initial: true
+      - value: released
+        label: 已解除
+        color: success
+      - value: expired
+        label: 已过期
+        color: info
+    semantics:
+      meaning: 名单状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [record_no]
+    unique: true
+    name: uq_do_not_rehire_record_no
+  - fields: [person_id]
+    name: idx_do_not_rehire_person
+  - fields: [external_worker_id]
+    name: idx_do_not_rehire_worker
+  - fields: [status]
+    name: idx_do_not_rehire_status
+  - fields: [review_date]
+    name: idx_do_not_rehire_review_date
+
+relations: []

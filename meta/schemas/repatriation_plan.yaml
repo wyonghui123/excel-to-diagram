@@ -1,0 +1,202 @@
+# ============================================
+# 回国计划（repatriation_plan）— HCM 外派 P0-3
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md §3.3 / §5.3 / C4
+#
+# 定位: global_assignment 结束阶段的回国安置计划（父对象子表，不单独成菜单）。
+# 流程口径（§5.3 / §7）: pending_return 需存在本计划；CompleteGlobalAssignment 要求
+#   本计划已执行或显式豁免（服务层守卫）。
+# 实施偏差:
+#   ① 主键 uuid → integer。
+#   ② target_position_id 仅存 integer、不建外键 —— 平台当前无 position 对象。
+#   ③ 同一外派是否只允许一条计划，spec 未声明唯一约束 ⇒ 不建 DB 唯一索引，
+#      「当前有效计划」由服务层按 planned_return_date 取最新（如后续需要再收紧）。
+# ============================================
+
+id: repatriation_plan
+name: 回国计划
+table_name: repatriation_plans
+description: 外派结束的回国安置计划（计划回国日 / 目标职位 / 安置模式 / 竞业与保密到期日）
+parent_object: global_assignment
+display_name_field: placement_mode
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 回国安置计划
+  category: core_entity
+  aliases:
+    - 回国计划
+    - repatriation plan
+    - 外派结束安置
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: global_assignment_id
+    name: 外派主记录
+    type: integer
+    db_column: global_assignment_id
+    required: true
+    description: 所属外派主记录（父字段）
+    semantics:
+      meaning: 外派主记录引用
+      display:
+        type: association
+        target_type: global_assignment
+        display_field: person_id
+    value_help:
+      source:
+        type: bo
+        target_bo: global_assignment
+        value_field: id
+        display_field: person_id
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{person_id}"
+        columns:
+          - field: person_id
+            label: 外派人员
+            width: 200
+    ui:
+      widget: select
+      relation: global_assignment
+      hidden_in_form: true
+
+  - id: planned_return_date
+    name: 计划回国日
+    type: date
+    db_column: planned_return_date
+    nullable: true
+    description: 计划回国日；临近时外派进入 pending_return
+    semantics:
+      meaning: 计划回国日
+    ui:
+      widget: date
+
+  # 平台当前无 position 对象 ⇒ 仅存 integer，不建外键
+  - id: target_position_id
+    name: 目标职位
+    type: integer
+    db_column: target_position_id
+    nullable: true
+    description: 回国后目标职位（当前无 position 对象，仅存整数标识，待职位域落地后补关联）
+    semantics:
+      meaning: 回国目标职位标识
+    ui:
+      widget: number
+      hidden_in_list: true
+
+  - id: placement_mode
+    value_help:
+      source:
+        type: enum
+        enum_type_id: repatriation_plan_placement_mode
+    name: 安置模式
+    type: string
+    db_column: placement_mode
+    required: true
+    max_length: 16
+    default: same_position
+    description: 回国安置方式
+    enum_values:
+      - value: same_position
+        label: 原职位
+        is_initial: true
+      - value: new_position
+        label: 新职位
+      - value: localize
+        label: 本地化留任
+      - value: exit
+        label: 离职
+    semantics:
+      meaning: 回国安置模式
+      filterable: true
+      filter_type: enum
+      filter_label: 安置模式
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: non_compete_end_date
+    name: 竞业限制到期日
+    type: date
+    db_column: non_compete_end_date
+    nullable: true
+    description: 竞业限制结束日（仅存日期事实，协议主数据在合同域）
+    semantics:
+      meaning: 竞业限制到期日
+    ui:
+      widget: date
+
+  - id: confidentiality_end_date
+    name: 保密义务到期日
+    type: date
+    db_column: confidentiality_end_date
+    nullable: true
+    description: 保密义务结束日（仅存日期事实，协议主数据在合同域）
+    semantics:
+      meaning: 保密义务到期日
+    ui:
+      widget: date
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [global_assignment_id]
+    name: idx_repatriation_plan_assignment
+  - fields: [planned_return_date]
+    name: idx_repatriation_plan_return_date
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true

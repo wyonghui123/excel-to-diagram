@@ -1,0 +1,247 @@
+# ============================================
+# 技能要求（skill_requirement）— HCM 技能域 P1-1
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md
+#       §11.2 P1 验收（skill / person_skill / skill_requirement 分表且可关联）/ §3.2
+#
+# 定位: 「某作用域需要哪项技能、最低几级、是否强制」的唯一真源；
+#   与 qualification_requirement（证书/执照要求）分表，技能与资质可关联但互不复制（SS9）。
+#
+# 实施偏差登记（平台既有对象核对，2026-12-06）:
+#   ① 主键 uuid → integer（平台惯例）。
+#   ② 不新建技能目录：复用平台 skills（skill.yaml）。
+#   ③ 不复用 operation_resource_requirement：该表绑定工序（operation_id）并含 role / qty，
+#      语义是「工序资源要求」；本表面向 job / position / assignment / org / project /
+#      external_engagement 等 HCM 作用域。
+#   ④ 不复用 qualification_requirement：该表只挂 qualification_code，无 skill_id。
+#   ⑤ 平台暂无岗位主数据（employee.position 为自由文本），scope_id 为软引用，
+#      由服务层按 scope_type 校验目标存在性。
+#   ⑥ min_level 采用整数 1–5（与 skills 使用口径一致）；spec §3.2 中资质等级为字符串，
+#      技能等级独立自成口径，不混用。
+# ============================================
+
+id: skill_requirement
+name: 技能要求
+table_name: skill_requirements
+description: 按作用域声明的技能要求（技能、最低等级、是否强制、生效区间）
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 技能要求
+  category: core_entity
+  aliases:
+    - 技能要求
+    - 岗位技能要求
+    - skill requirement
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: skill_id
+    name: 技能
+    type: integer
+    db_column: skill_id
+    required: true
+    description: 所需技能（skills.id）
+    semantics:
+      meaning: 技能引用
+      display:
+        type: association
+        target_type: skill
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: skill
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 技能编码
+            width: 160
+          - field: name
+            label: 技能名称
+            width: 220
+    ui:
+      widget: select
+      relation: skill
+
+  - id: scope_type
+    value_help:
+      source:
+        type: enum
+        enum_type_id: skill_requirement_scope_type
+    name: 作用域类型
+    type: string
+    db_column: scope_type
+    required: true
+    max_length: 16
+    description: 技能要求的作用域类型（与 qualification_requirement 同口径）
+    enum_values:
+      - value: job
+        label: 职位
+        color: primary
+        is_initial: true
+      - value: position
+        label: 岗位
+        color: info
+      - value: assignment
+        label: 任职
+        color: info
+      - value: org
+        label: 组织
+        color: info
+      - value: project
+        label: 项目
+        color: info
+      - value: external_engagement
+        label: 外部用工需求
+        color: warning
+    semantics:
+      meaning: 技能要求作用域类型
+      filterable: true
+      filter_type: enum
+      filter_label: 作用域类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: scope_id
+    name: 作用域对象ID
+    type: integer
+    db_column: scope_id
+    required: true
+    description: 作用域对象主键（与 scope_type 组合，服务层校验目标存在性）
+    semantics:
+      meaning: 作用域对象引用
+    ui:
+      widget: number
+
+  - id: min_level
+    name: 最低等级
+    type: integer
+    db_column: min_level
+    nullable: true
+    description: 该作用域要求的技能最低等级（1–5，空表示不设等级门槛）
+    constraints:
+      - type: numeric_range
+        gte: 1
+        lte: 5
+    semantics:
+      meaning: 技能最低等级
+      analytics:
+        category: measure
+    ui:
+      widget: number
+      clearable: true
+
+  - id: is_mandatory
+    name: 是否强制
+    type: boolean
+    db_column: is_mandatory
+    default: true
+    description: 强制要求（不满足硬阻断）或可选（仅提示）
+    semantics:
+      meaning: 技能要求强制性
+    ui:
+      widget: switch
+
+  - id: is_require_valid
+    name: 要求有效
+    type: boolean
+    db_column: is_require_valid
+    default: true
+    description: 是否要求持有记录当前有效（未过期、未撤销）
+    semantics:
+      meaning: 要求技能持有有效
+    ui:
+      widget: switch
+
+  - id: effective_start_date
+    name: 生效起始日
+    type: date
+    db_column: effective_start_date
+    required: true
+    description: 要求生效起始日
+    semantics:
+      meaning: 要求生效起始日
+    ui:
+      widget: date
+
+  - id: effective_end_date
+    name: 生效结束日
+    type: date
+    db_column: effective_end_date
+    nullable: true
+    description: 要求生效结束日（空表示长期有效）
+    semantics:
+      meaning: 要求生效结束日
+    ui:
+      widget: date
+      clearable: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [skill_id]
+    name: idx_skill_requirement_skill
+  - fields: [scope_type, scope_id]
+    name: idx_skill_requirement_scope
+  - fields: [skill_id, scope_type, scope_id, effective_start_date]
+    unique: true
+    name: uk_skill_requirement_scope
+
+relations: []

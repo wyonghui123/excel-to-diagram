@@ -73,12 +73,20 @@ def view_columns(conn: sqlite3.Connection, name: str):
     return ('ok', [r[1] for r in rows])
 
 
-def ensure_edges(conn: sqlite3.Connection) -> None:
-    """doc_flow_edges 由运行时 DDL 创建；缺表/缺列时先补齐（幂等）。"""
-    from meta.core.datasource import get_platform_data_source
+def ensure_edges(db_path: str) -> None:
+    """doc_flow_edges 由运行时 DDL 创建；缺表/缺列时先补齐（幂等）。
+
+    必须作用于 `--db` 指定的库：此前固定用平台默认库，导致
+    `--db data/app.db --apply` 只重建视图却把依赖表补到另一个库。
+    """
+    from meta.core.datasource import get_data_source
     from meta.core.doc_flow_schema import ensure_doc_flow_edge_tables
 
-    created = ensure_doc_flow_edge_tables(get_platform_data_source())
+    source = get_data_source('sqlite', database=str(db_path))
+    try:
+        created = ensure_doc_flow_edge_tables(source)
+    finally:
+        source.disconnect()
     print('[view] ensured doc_flow_edges objects=%s' % created)
 
 
@@ -120,7 +128,7 @@ def main() -> int:
 
         statements = [extract_view(sql_text, name) for name in pending]
         if 'v_demand_trace_graph' in pending or 'v_doc_flow_consumed_qty' in pending:
-            ensure_edges(conn)
+            ensure_edges(args.db)
         conn.execute('BEGIN IMMEDIATE')
         try:
             for name, ddl in zip(pending, statements):

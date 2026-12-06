@@ -1,0 +1,139 @@
+# ============================================
+# 资质证据（qualification_evidence）— HCM 资质合规 P0-2
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md §3.2
+# 定位: 持有记录的证据附件（证书扫描件 / 核验函 / 考试成绩 / 培训签到）。
+# ============================================
+
+id: qualification_evidence
+name: 资质证据
+table_name: qualification_evidences
+description: 资质持有记录的证据附件
+parent_object: qualification_holding
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 资质证据
+  category: core_entity
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: holding_id
+    name: 持有记录
+    type: integer
+    db_column: holding_id
+    required: true
+    description: 关联资质持有记录（qualification_holdings.id）
+    semantics:
+      meaning: 资质持有记录引用
+    ui:
+      widget: input
+      hidden_in_list: true
+
+  - id: evidence_type
+    value_help:
+      source:
+        type: enum
+        enum_type_id: qualification_evidence_evidence_type
+    name: 证据类型
+    type: string
+    db_column: evidence_type
+    required: true
+    max_length: 16
+    description: 证据类型
+    enum_values:
+      - value: certificate_scan
+        label: 证书扫描件
+      - value: verification_letter
+        label: 核验函
+      - value: exam_result
+        label: 考试成绩
+      - value: attendance
+        label: 培训签到
+    semantics:
+      meaning: 证据类型
+      filterable: true
+      filter_type: enum
+      filter_label: 证据类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: document_ref
+    name: 附件引用
+    type: string
+    db_column: document_ref
+    required: true
+    max_length: 512
+    description: 附件存储引用（对象存储 / 文件服务 key）
+    semantics:
+      meaning: 附件引用
+      data_category: code
+    ui:
+      widget: input
+
+  - id: captured_at
+    name: 采集时间
+    type: datetime
+    db_column: captured_at
+    nullable: true
+    description: 证据采集时间
+    semantics:
+      meaning: 采集时间
+    ui:
+      widget: datetime
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [holding_id]
+    name: idx_qualification_evidence_holding
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true

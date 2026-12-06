@@ -147,6 +147,25 @@
       ],
       "table": "asset_tasks"
     },
+    "assignment_package": {
+      "hash": "03715688e42d70a84f710f556d824125",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "global_assignment_id",
+        "component_code",
+        "amount",
+        "currency_code",
+        "frequency",
+        "is_taxable",
+        "effective_start",
+        "effective_end",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "assignment_packages"
+    },
     "attachment": {
       "hash": "80e059df470c429f66a3c8b4d2eb7a1f",
       "fields": [
@@ -937,6 +956,25 @@
       ],
       "table": "change_subscriptions"
     },
+    "classification_review": {
+      "hash": "277ad09e101b9dd7a5c050056a92e9d3",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "review_no",
+        "external_worker_id",
+        "trigger_type",
+        "review_date",
+        "reviewer_party_id",
+        "result",
+        "evidence_ref",
+        "conclusion",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "classification_reviews"
+    },
     "collab_identity_alias": {
       "hash": "c4a3586c4205be85562d21f1a7c9bf31",
       "fields": [
@@ -1495,6 +1533,24 @@
       ],
       "table": "control_parameter_values"
     },
+    "cost_allocation": {
+      "hash": "b9f452cc91573260c945d53f7701e5f4",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "global_assignment_id",
+        "cost_bearer",
+        "host_share_pct",
+        "home_cost_center_id",
+        "host_cost_center_id",
+        "settlement_currency",
+        "settlement_cycle",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "cost_allocations"
+    },
     "cumulative_usage": {
       "hash": "8a3d7c116c3ca75a9e272720cbbc5025",
       "fields": [
@@ -2027,6 +2083,28 @@
       ],
       "table": "demand_trace_links"
     },
+    "dependent": {
+      "hash": "eeb85af1b741de26934f86e5edbd602d",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "person_id",
+        "dependent_person_id",
+        "full_name",
+        "relationship_code",
+        "birth_date",
+        "gender_code",
+        "nationality_code",
+        "is_tax_dependent",
+        "is_benefit_eligible",
+        "effective_start_date",
+        "effective_end_date",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "dependents"
+    },
     "device_event": {
       "hash": "edb2cd7dd05278a8bb00c81bf04d17b6",
       "fields": [
@@ -2189,6 +2267,26 @@
       ],
       "table": "domains"
     },
+    "do_not_rehire": {
+      "hash": "2171e720256db9b6f3a0e9f0963ca8e6",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "record_no",
+        "person_id",
+        "external_worker_id",
+        "reason_code",
+        "reason_detail",
+        "scope",
+        "scope_ref",
+        "review_date",
+        "status",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "do_not_rehires"
+    },
     "employee": {
       "hash": "9c21769a6128a834fbd52656003a06fa",
       "fields": [
@@ -2250,8 +2348,31 @@
       ],
       "table": "employee_shift_assignments"
     },
+    "engagement": {
+      "hash": "e28f5b25a07bb9bdd13cb3819f12d6b2",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "supplier_party_id",
+        "engagement_type",
+        "title",
+        "description",
+        "start_date",
+        "end_date",
+        "location_id",
+        "budget_amount",
+        "currency_code",
+        "billing_model",
+        "status",
+        "headcount_limit",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "engagements"
+    },
     "engineering_change": {
-      "hash": "d1026797376b699d8062e9e18cac1e1e",
+      "hash": "ddd847a541ecb8193e4908e4870474c3",
       "fields": [
         "created_at",
         "updated_at",
@@ -2266,12 +2387,15 @@
         "effective_date",
         "status",
         "applied_at",
-        "applied_by"
+        "applied_by",
+        "submitted_at",
+        "approved_at",
+        "approved_by"
       ],
       "table": "engineering_changes"
     },
     "engineering_change_line": {
-      "hash": "af2f04ab45556eb5e401b1b28817203d",
+      "hash": "2e317db859033e10ded220da9041e5dd",
       "fields": [
         "created_at",
         "updated_at",
@@ -2286,11 +2410,17 @@
         "source_structure_line_id",
         "structure_line_id",
         "component_item_id",
+        "operation_seq",
+        "substitute_group_code",
         "match_key",
         "target_revision",
         "source_revision",
         "old_qty_per",
         "new_qty_per",
+        "old_fixed_qty",
+        "new_fixed_qty",
+        "old_optional_flag",
+        "new_optional_flag",
         "old_valid_to",
         "new_valid_to",
         "note"
@@ -2496,6 +2626,94 @@
       ],
       "table": "external_rate_sources"
     },
+    "external_worker": {
+      "hash": "d62a8c6136ee2c323145edd5e648ba67",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "supplier_party_id",
+        "person_id",
+        "user_id",
+        "external_worker_no",
+        "gender_code",
+        "birth_date",
+        "worker_category",
+        "engagement_id",
+        "work_location_id",
+        "start_date",
+        "end_date",
+        "status",
+        "classification_status",
+        "classification_basis",
+        "classification_review_date",
+        "classification_evidence_ref",
+        "is_do_not_rehire",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "external_workers"
+    },
+    "external_worker_asset": {
+      "hash": "5732596662c9e484b4ced0dfb4589fe4",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "issue_no",
+        "external_worker_id",
+        "equipment_id",
+        "issued_at",
+        "returned_at",
+        "status",
+        "notes",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "external_worker_assets"
+    },
+    "external_worker_invoice": {
+      "hash": "6376c9d5bf1558a4a034c6e73f2c1ac0",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "invoice_no",
+        "supplier_party_id",
+        "engagement_id",
+        "period_start",
+        "period_end",
+        "amount",
+        "tax_amount",
+        "currency_code",
+        "match_status",
+        "variance_reason_code",
+        "payment_status",
+        "source_timesheet_ids",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "external_worker_invoices"
+    },
+    "external_work_order": {
+      "hash": "7e2b974457005657885c362b4e5c9961",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "engagement_id",
+        "work_order_no",
+        "external_worker_id",
+        "start_date",
+        "end_date",
+        "rate_card_id",
+        "max_hours_per_week",
+        "status",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "external_work_orders"
+    },
     "factor_catalog": {
       "hash": "fe9331557a2e8366c71ea9d8801efe9c",
       "fields": [
@@ -2566,6 +2784,35 @@
         "updated_at"
       ],
       "table": "fulfillment_routing_rules"
+    },
+    "global_assignment": {
+      "hash": "7c349f12ad119b8e850eb1bc22c3a93b",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "person_id",
+        "home_employment_id",
+        "host_employment_id",
+        "assignment_type",
+        "host_legal_entity_id",
+        "host_country",
+        "host_org_id",
+        "host_position_id",
+        "start_date",
+        "expected_end_date",
+        "actual_end_date",
+        "status",
+        "headcount_treatment",
+        "is_keep_home_payroll",
+        "currency_code",
+        "policy_ref",
+        "is_tax_equalization",
+        "is_shadow_payroll",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "global_assignments"
     },
     "grir_accrual_line": {
       "hash": "726f4691a4bb45a2291de6876a139b3e",
@@ -3109,7 +3356,7 @@
       "table": "inventory_issue_lines"
     },
     "inventory_lock": {
-      "hash": "aa670cd1a90496a6616f651844a9bca6",
+      "hash": "3fb197dcc17ab26c90a0d7e92efa815a",
       "fields": [
         "created_by",
         "updated_by",
@@ -3386,6 +3633,46 @@
         "description"
       ],
       "table": "item_xrefs"
+    },
+    "journey": {
+      "hash": "778d30cd37797c9fc355971397782239",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "journey_no",
+        "process_instance_id",
+        "journey_type",
+        "subject_party_id",
+        "owner_party_id",
+        "status",
+        "due_date",
+        "completed_at",
+        "remark",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "journeys"
+    },
+    "journey_task": {
+      "hash": "87de66087fc472679e6b0d47836342ba",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "journey_id",
+        "task_code",
+        "task_name",
+        "assignee_role",
+        "due_date",
+        "status",
+        "is_blocking",
+        "completed_at",
+        "remark",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "journey_tasks"
     },
     "key_schema": {
       "hash": "9b85b47198812e19601ac19b9ef136be",
@@ -3716,6 +4003,24 @@
         "created_at"
       ],
       "table": "message_occurrences"
+    },
+    "mobility_document": {
+      "hash": "74221e05bc57c97f8ff0ac939e076428",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "global_assignment_id",
+        "doc_type",
+        "country_code",
+        "doc_no",
+        "issue_date",
+        "expiry_date",
+        "status",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "mobility_documents"
     },
     "notification_delivery": {
       "hash": "078aca6e5245aeb97b3fa87152802f74",
@@ -4202,6 +4507,93 @@
       ],
       "table": "permission_set_permissions"
     },
+    "person_bank_account": {
+      "hash": "50c559cd2b775e8b01cec086bc69f537",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "person_id",
+        "bank_country",
+        "bank_name",
+        "account_no_encrypted",
+        "account_no_hash",
+        "routing_no",
+        "iban",
+        "swift",
+        "currency_code",
+        "account_purpose",
+        "is_primary",
+        "effective_start_date",
+        "effective_end_date",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "person_bank_accounts"
+    },
+    "person_contact": {
+      "hash": "b0ed1624154e056a588ac068ba2fb2b6",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "person_id",
+        "contact_type",
+        "value",
+        "country_code",
+        "is_primary",
+        "is_verified",
+        "effective_start_date",
+        "effective_end_date",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "person_contacts"
+    },
+    "person_document": {
+      "hash": "681c7a87c7cd69c475bb99b3ef92f10e",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "person_id",
+        "document_type_code",
+        "document_no",
+        "issue_date",
+        "expiry_date",
+        "issuing_authority",
+        "document_ref",
+        "status",
+        "approval_instance_id",
+        "is_sensitive",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "person_documents"
+    },
+    "person_identification": {
+      "hash": "d333c77a124f5583be092d73fed819e4",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "person_id",
+        "id_type",
+        "id_number_encrypted",
+        "id_number_hash",
+        "issuing_country",
+        "issue_date",
+        "expiry_date",
+        "issue_place",
+        "is_multi_entry",
+        "status",
+        "verified_at",
+        "verified_by",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "person_identifications"
+    },
     "person_profile": {
       "hash": "17a50245838e36b5bbcef249ccd3a2b1",
       "fields": [
@@ -4215,6 +4607,31 @@
         "email"
       ],
       "table": "person_profiles"
+    },
+    "person_skill": {
+      "hash": "063d22e688d2c7a803397eac13c158a2",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "holder_party_id",
+        "holder_ref_id",
+        "skill_id",
+        "level",
+        "acquired_date",
+        "expiry_date",
+        "status",
+        "verification_status",
+        "verification_source",
+        "verified_at",
+        "verified_by",
+        "next_review_date",
+        "source",
+        "evidence_ref",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "person_skills"
     },
     "pricing_determination": {
       "hash": "9a21f4f7a1bab87859049fc86f7407ef",
@@ -4335,6 +4752,28 @@
         "field_set"
       ],
       "table": "print_templates"
+    },
+    "process_instance": {
+      "hash": "f81245221c2d31c27b6c47596a59301d",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "process_no",
+        "process_type",
+        "title",
+        "subject_party_id",
+        "state",
+        "effective_date",
+        "failed_step",
+        "is_retryable",
+        "state_changed_at",
+        "completed_at",
+        "remark",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "process_instances"
     },
     "process_instruction": {
       "hash": "69ba4809dddcf55e7549f8345c6a9fe7",
@@ -4822,6 +5261,142 @@
       ],
       "table": "delivery_lines"
     },
+    "qualification_def": {
+      "hash": "370bc1906ccba95a38663685072daaac",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "code",
+        "skill_id",
+        "name",
+        "category",
+        "issuing_authority",
+        "country_code",
+        "validity_months",
+        "reverification_cycle_months",
+        "renewal_rule",
+        "is_legally_required",
+        "level_model",
+        "status",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "qualification_defs"
+    },
+    "qualification_evidence": {
+      "hash": "48c28d3bff49a8f353ceac5c992ee3b6",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "holding_id",
+        "evidence_type",
+        "document_ref",
+        "captured_at",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "qualification_evidences"
+    },
+    "qualification_holding": {
+      "hash": "73f195f1c8c418a5fb203dfd58d508cb",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "holder_party_id",
+        "holder_ref_id",
+        "qualification_code",
+        "certificate_no",
+        "level",
+        "issue_date",
+        "expiry_date",
+        "status",
+        "verification_status",
+        "verification_source",
+        "verified_at",
+        "verified_by",
+        "next_review_date",
+        "source",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "qualification_holdings"
+    },
+    "qualification_requirement": {
+      "hash": "f86b70e63f57414ab126c64d7c01a67d",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "qualification_code",
+        "scope_type",
+        "scope_id",
+        "is_mandatory",
+        "min_level",
+        "is_require_valid",
+        "effective_start_date",
+        "effective_end_date",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "qualification_requirements"
+    },
+    "qualification_verification": {
+      "hash": "28d4a4a9ba0733c5d4a70bfa590f936c",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "holding_id",
+        "method",
+        "result",
+        "verifier_org",
+        "verified_at",
+        "evidence_ref",
+        "notes",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "qualification_verifications"
+    },
+    "rate_card": {
+      "hash": "d5518192b2c7ec8bb8646e7127c04bae",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "rate_card_code",
+        "rate_card_name",
+        "supplier_party_id",
+        "currency_code",
+        "valid_from",
+        "valid_to",
+        "description",
+        "status",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "rate_cards"
+    },
+    "rate_card_line": {
+      "hash": "cd08e01c4629dee62cbed53c5edf56f6",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "rate_card_id",
+        "job_role",
+        "skill_level",
+        "rate_amount",
+        "rate_unit",
+        "ot_multiplier",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "rate_card_lines"
+    },
     "rate_record": {
       "hash": "cf86f8a87ce77ece897e40ebe2d6481a",
       "fields": [
@@ -4922,7 +5497,7 @@
       "table": "reason_codes"
     },
     "rebate_accrual": {
-      "hash": "5a0bfaa0fcabbb1f8d6200a2d36cdaab",
+      "hash": "4c482b84f29b32f203f6d9835923c4d0",
       "fields": [
         "id",
         "contract_id",
@@ -4949,7 +5524,7 @@
       "table": "rebate_accrual"
     },
     "rebate_accrual_calendar": {
-      "hash": "8772cfe884bc8e1511d9af6f31a8d3e4",
+      "hash": "17976835aa96779c227c03f312b0860c",
       "fields": [
         "id",
         "contract_id",
@@ -4990,7 +5565,7 @@
       "table": "rebate_condition"
     },
     "rebate_contract": {
-      "hash": "aa963bc39a7e5faa057edd9b303e5cc7",
+      "hash": "ba150d675d646fae0ade8b065802cd16",
       "fields": [
         "id",
         "code",
@@ -5086,7 +5661,7 @@
       "table": "rebate_eligibility"
     },
     "rebate_settlement": {
-      "hash": "92e7266ac706f95fefb77138ac3d93de",
+      "hash": "00cc61870e55d32ab462cf0bdec9906f",
       "fields": [
         "id",
         "code",
@@ -5133,7 +5708,7 @@
       "table": "rebate_settlement"
     },
     "rebate_settlement_calendar": {
-      "hash": "cd98b06971f3d01371b518b676563513",
+      "hash": "612f58ab6b21ea3c0d18ab6d4226eafa",
       "fields": [
         "id",
         "contract_id",
@@ -5182,7 +5757,7 @@
       "table": "rebate_settlement_line"
     },
     "rebate_settlement_run": {
-      "hash": "622327b709a4da62e759c03a646da525",
+      "hash": "7d11794c484ab5de4c8311125d83c96d",
       "fields": [
         "id",
         "run_no",
@@ -5303,6 +5878,23 @@
       ],
       "table": "receipt_lines"
     },
+    "recertification_task": {
+      "hash": "79dac2b5156557a9043dc12d0fdea65d",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "holding_id",
+        "due_date",
+        "task_type",
+        "status",
+        "assignee_id",
+        "completed_at",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "recertification_tasks"
+    },
     "region": {
       "hash": "8ce080a03998fcb201ae72822036b04b",
       "fields": [
@@ -5368,6 +5960,23 @@
         "version_name"
       ],
       "table": "relationships"
+    },
+    "repatriation_plan": {
+      "hash": "99996ba1859cbb453d70da0482696883",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "global_assignment_id",
+        "planned_return_date",
+        "target_position_id",
+        "placement_mode",
+        "non_compete_end_date",
+        "confidentiality_end_date",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "repatriation_plans"
     },
     "requisition": {
       "hash": "e00282f3e324430c6a646aae46b244ce",
@@ -6040,6 +6649,25 @@
       ],
       "table": "sales_quotation_lines"
     },
+    "security_access": {
+      "hash": "a3d44fafe95d07ccb98e2f7ce7570d96",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "access_no",
+        "external_worker_id",
+        "access_type",
+        "access_ref",
+        "granted_at",
+        "revoked_at",
+        "status",
+        "notes",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "security_accesses"
+    },
     "serial_number": {
       "hash": "bc0ef0290e0706ceb85309f973c67653",
       "fields": [
@@ -6500,6 +7128,25 @@
         "updated_at"
       ],
       "table": "skills"
+    },
+    "skill_requirement": {
+      "hash": "8e9d79abbf2546d34f398207adc0f4cb",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "skill_id",
+        "scope_type",
+        "scope_id",
+        "min_level",
+        "is_mandatory",
+        "is_require_valid",
+        "effective_start_date",
+        "effective_end_date",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "skill_requirements"
     },
     "sla_coverage": {
       "hash": "78f87a0b844592c7796fe9d64a151cfa",
@@ -7380,6 +8027,40 @@
         "status"
       ],
       "table": "test_table"
+    },
+    "timesheet": {
+      "hash": "1e9cbf14fed7119531534faabb3fe6a3",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "timesheet_no",
+        "external_work_order_id",
+        "period_start",
+        "period_end",
+        "status",
+        "total_hours",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "timesheets"
+    },
+    "timesheet_line": {
+      "hash": "abdef5f934ab5ea54315be144de97a53",
+      "fields": [
+        "created_by",
+        "updated_by",
+        "id",
+        "timesheet_id",
+        "work_date",
+        "hours",
+        "ot_hours",
+        "task_desc",
+        "approver_id",
+        "created_at",
+        "updated_at"
+      ],
+      "table": "timesheet_lines"
     },
     "time_entry": {
       "hash": "978a4e362a5a261c1c02d94d7d942ca2",
@@ -8449,5 +9130,5 @@
       "table": "work_plan_targets"
     }
   },
-  "last_sync": "2026-12-05T12:00:31.834318"
+  "last_sync": "2026-12-06T11:56:02.559521"
 }

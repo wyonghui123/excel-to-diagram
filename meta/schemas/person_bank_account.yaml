@@ -1,0 +1,286 @@
+# ============================================
+# 银行账户（person_bank_account）— HCM 人员档案扩展 P0-1
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md §3.1 / §14 SS16
+# 定位: 支付层（多值 + 历史）。账号密文存储，检索走 account_no_hash；
+#   明文仅薪酬角色可解密（字段级授权 + 访问审计，C10）。
+# 约束: 同一 person 同一币种至多一条 is_primary（SQLite 无部分唯一索引 ⇒ 服务层守卫）。
+# ============================================
+
+id: person_bank_account
+name: 银行账户
+table_name: person_bank_accounts
+description: 自然人银行账户（加密存储；多值 + 生效区间）
+parent_object: person_profile
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 人员银行账户
+  category: core_entity
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+    exclude: [account_no_encrypted]
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at, account_no_encrypted]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at, account_no_encrypted]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: person_id
+    name: 人员
+    type: integer
+    db_column: person_id
+    required: true
+    description: 所属自然人（parties.party_type='person'）
+    semantics:
+      meaning: 自然人身份主体引用（party，person）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: person
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 身份编号
+            width: 160
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: party
+      hidden_in_list: true
+
+  - id: bank_country
+    name: 开户国家/地区
+    type: string
+    db_column: bank_country
+    required: true
+    max_length: 3
+    description: ISO 3166-1 alpha-3
+    semantics:
+      meaning: 开户地国家代码
+      data_category: code
+    ui:
+      widget: input
+
+  - id: bank_name
+    name: 开户行
+    type: string
+    db_column: bank_name
+    required: true
+    max_length: 200
+    description: 开户行名称
+    semantics:
+      meaning: 开户行名称
+      searchable: true
+    ui:
+      widget: input
+
+  - id: account_no_encrypted
+    name: 账号（密文）
+    type: text
+    db_column: account_no_encrypted
+    required: true
+    description: 银行账号密文（仅薪酬角色可解密；其他角色只读末四位）
+    semantics:
+      meaning: 银行账号密文
+      sensitivity: restricted
+    ui:
+      visible: false
+
+  - id: account_no_hash
+    name: 账号哈希
+    type: string
+    db_column: account_no_hash
+    required: true
+    unique: true
+    max_length: 64
+    description: 账号哈希（检索与去重用；不可逆）
+    semantics:
+      meaning: 银行账号哈希
+      sensitivity: restricted
+    ui:
+      visible: false
+
+  - id: routing_no
+    name: 路由号
+    type: string
+    db_column: routing_no
+    nullable: true
+    max_length: 64
+    description: 本地清算路由号
+    semantics:
+      meaning: 路由号
+      data_category: code
+    ui:
+      widget: input
+
+  - id: iban
+    name: IBAN
+    type: string
+    db_column: iban
+    nullable: true
+    max_length: 64
+    description: 国际银行账号
+    semantics:
+      meaning: IBAN
+      sensitivity: restricted
+    ui:
+      widget: input
+
+  - id: swift
+    name: SWIFT/BIC
+    type: string
+    db_column: swift
+    nullable: true
+    max_length: 64
+    description: SWIFT/BIC 代码
+    semantics:
+      meaning: SWIFT/BIC
+      data_category: code
+    ui:
+      widget: input
+
+  - id: currency_code
+    name: 币种
+    type: string
+    db_column: currency_code
+    required: true
+    max_length: 3
+    description: ISO 4217 币种代码
+    semantics:
+      meaning: 币种代码
+      data_category: code
+    ui:
+      widget: input
+
+  - id: account_purpose
+    value_help:
+      source:
+        type: enum
+        enum_type_id: person_bank_account_account_purpose
+    name: 账户用途
+    type: string
+    db_column: account_purpose
+    max_length: 16
+    default: salary
+    description: 账户用途
+    enum_values:
+      - value: salary
+        label: 薪酬
+      - value: reimbursement
+        label: 报销
+      - value: allowance
+        label: 津贴
+    semantics:
+      meaning: 账户用途
+      filterable: true
+      filter_type: enum
+      filter_label: 账户用途
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: is_primary
+    name: 是否主账户
+    type: boolean
+    db_column: is_primary
+    default: false
+    description: 同 person 同币种至多一条主账户（服务层守卫）
+    semantics:
+      meaning: 主账户标记
+    ui:
+      widget: switch
+
+  - id: effective_start_date
+    name: 生效起始日
+    type: date
+    db_column: effective_start_date
+    required: true
+    description: 生效起始日（含）
+    semantics:
+      meaning: 生效起始日
+    ui:
+      widget: date
+
+  - id: effective_end_date
+    name: 生效结束日
+    type: date
+    db_column: effective_end_date
+    nullable: true
+    description: 生效结束日（不含）；空表示当前有效
+    semantics:
+      meaning: 生效结束日
+    ui:
+      widget: date
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [account_no_hash]
+    unique: true
+    name: uk_person_bank_account_no_hash
+  - fields: [person_id]
+    name: idx_person_bank_account_person
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true

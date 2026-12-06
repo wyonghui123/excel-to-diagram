@@ -1,0 +1,222 @@
+# ============================================
+# 资质要求（qualification_requirement）— HCM 资质合规 P0-2
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md §3.2
+# 定位: 资质要求层：把资质目录挂到岗位 / 职位 / 任职 / 组织 / 项目 / 外部用工需求上。
+# 约束: (qualification_code, scope_type, scope_id, effective_start_date) 唯一。
+# ============================================
+
+id: qualification_requirement
+name: 资质要求
+table_name: qualification_requirements
+description: 资质要求（按作用域挂载，可随时间变化）
+parent_object: qualification_def
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 资质要求
+  category: core_entity
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: qualification_code
+    name: 资质
+    type: string
+    db_column: qualification_code
+    required: true
+    max_length: 64
+    description: 资质编码（qualification_defs.code）
+    semantics:
+      meaning: 资质定义引用（按编码）
+      data_category: code
+      display:
+        type: association
+        target_type: qualification_def
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: qualification_def
+        value_field: code
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 资质编码
+            width: 160
+          - field: name
+            label: 资质名称
+            width: 200
+    ui:
+      widget: select
+      relation: qualification_def
+
+  - id: scope_type
+    value_help:
+      source:
+        type: enum
+        enum_type_id: qualification_requirement_scope_type
+    name: 作用域类型
+    type: string
+    db_column: scope_type
+    required: true
+    max_length: 16
+    description: 要求挂载的作用域类型
+    enum_values:
+      - value: job
+        label: 岗位
+      - value: position
+        label: 职位
+      - value: assignment
+        label: 任职
+      - value: org
+        label: 组织
+      - value: project
+        label: 项目
+      - value: external_engagement
+        label: 外部用工需求
+    semantics:
+      meaning: 作用域类型
+      filterable: true
+      filter_type: enum
+      filter_label: 作用域类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: scope_id
+    name: 作用域对象ID
+    type: integer
+    db_column: scope_id
+    required: true
+    description: 与 scope_type 组合指向具体对象（跨域引用，不建外键）
+    semantics:
+      meaning: 作用域对象 ID
+    ui:
+      widget: input
+      hidden_in_list: true
+
+  - id: is_mandatory
+    name: 是否强制
+    type: boolean
+    db_column: is_mandatory
+    default: true
+    description: 强制 / 可选
+    semantics:
+      meaning: 强制要求标记
+    ui:
+      widget: switch
+
+  - id: min_level
+    name: 最低等级
+    type: string
+    db_column: min_level
+    nullable: true
+    max_length: 32
+    description: 最低等级（对应 qualification_def.level_model）
+    semantics:
+      meaning: 最低等级
+    ui:
+      widget: input
+
+  - id: is_require_valid
+    name: 要求有效
+    type: boolean
+    db_column: is_require_valid
+    default: true
+    description: 是否要求持有记录处于有效期内
+    semantics:
+      meaning: 要求有效标记
+    ui:
+      widget: switch
+
+  - id: effective_start_date
+    name: 生效起始日
+    type: date
+    db_column: effective_start_date
+    required: true
+    description: 要求生效起始日（含）
+    semantics:
+      meaning: 生效起始日
+    ui:
+      widget: date
+
+  - id: effective_end_date
+    name: 生效结束日
+    type: date
+    db_column: effective_end_date
+    nullable: true
+    description: 要求结束日（不含）；空表示长期有效
+    semantics:
+      meaning: 生效结束日
+    ui:
+      widget: date
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [qualification_code, scope_type, scope_id, effective_start_date]
+    unique: true
+    name: uk_qualification_requirement_scope
+  - fields: [scope_type, scope_id]
+    name: idx_qualification_requirement_scope
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true

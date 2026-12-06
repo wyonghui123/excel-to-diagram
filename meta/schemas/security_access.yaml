@@ -1,0 +1,281 @@
+# ============================================
+# 门禁与系统权限（security_access）— HCM 外部劳动力 P0-6
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md §3.4
+#
+# 定位: 外部人员入场后授予的门禁 / 系统 / 网络权限记录，离场时回收。
+#   一处授权一条记录（授权 → 回收），是「当前谁有什么权限」的唯一事实源。
+#
+# 实施偏差登记（相对 spec 表定义，2026-12-05）:
+#   ① 主键 uuid → integer（平台惯例）。
+#   ② access_no 为平台补充的唯一业务编号（spec 未列），用于列表/引用辨识。
+#   ③ access_type 枚举 spec 未明确，按外部用工常见场景补
+#      site / building / system / network / badge / key / other。
+#   ④ status 枚举 spec 未明确，按授权生命周期补
+#      pending / active / suspended / revoked / expired。
+#   ⑤ access_ref 为平台补充字段：记录卡号 / 账号 / 门禁点位等外部凭证标识。
+#   ⑥ granted_at / revoked_at 使用 datetime（精确到时刻，便于审计追责）。
+# ============================================
+
+id: security_access
+name: 门禁与权限
+table_name: security_accesses
+description: 外部人员门禁 / 系统 / 网络权限的授予与回收记录
+display_name_field: access_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 外部人员门禁与系统权限
+  category: transactional
+  aliases:
+    - 门禁授权
+    - 权限授予
+    - 访问授权
+    - security access
+    - access grant
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: access_no
+    name: 授权编号
+    type: string
+    db_column: access_no
+    required: true
+    unique: true
+    max_length: 64
+    description: 权限授予记录的唯一业务编号
+    semantics:
+      meaning: 授权唯一编号
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: external_worker_id
+    name: 外部人员
+    type: integer
+    db_column: external_worker_id
+    required: true
+    description: 被授权的外部人员（external_worker.id）
+    semantics:
+      meaning: 外部人员引用
+      display:
+        type: association
+        target_type: external_worker
+        display_field: external_worker_no
+    value_help:
+      source:
+        type: bo
+        target_bo: external_worker
+        value_field: id
+        display_field: external_worker_no
+        code_field: external_worker_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{external_worker_no}"
+        columns:
+          - field: external_worker_no
+            label: 外部人员编号
+            width: 180
+    ui:
+      widget: select
+      relation: external_worker
+
+  - id: access_type
+    value_help:
+      source:
+        type: enum
+        enum_type_id: security_access_access_type
+    name: 权限类型
+    type: string
+    db_column: access_type
+    required: true
+    max_length: 16
+    default: site
+    description: 权限资源类型（场所 / 楼宇 / 系统 / 网络 / 门禁卡 / 钥匙 / 其他）
+    enum_values:
+      - value: site
+        label: 场所准入
+        color: primary
+        is_initial: true
+      - value: building
+        label: 楼宇门禁
+        color: info
+      - value: system
+        label: 系统账号
+        color: success
+      - value: network
+        label: 网络访问
+        color: warning
+      - value: badge
+        label: 门禁卡
+        color: info
+      - value: key
+        label: 钥匙
+        color: info
+      - value: other
+        label: 其他
+        color: info
+    semantics:
+      meaning: 权限资源类型
+      filterable: true
+      filter_type: enum
+      filter_label: 权限类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: access_ref
+    name: 凭证标识
+    type: string
+    db_column: access_ref
+    nullable: true
+    max_length: 128
+    description: 对应卡号 / 系统账号 / 门禁点位等外部凭证标识
+    semantics:
+      meaning: 权限凭证标识
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: granted_at
+    name: 授予时间
+    type: datetime
+    db_column: granted_at
+    required: true
+    description: 权限授予时间
+    semantics:
+      meaning: 权限授予时刻
+    ui:
+      widget: datetime
+
+  - id: revoked_at
+    name: 回收时间
+    type: datetime
+    db_column: revoked_at
+    nullable: true
+    description: 权限回收时间（空表示仍在授权中）
+    semantics:
+      meaning: 权限回收时刻
+    ui:
+      widget: datetime
+
+  - id: status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: security_access_status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: pending
+    description: 授权状态
+    enum_values:
+      - value: pending
+        label: 待生效
+        color: warning
+        is_initial: true
+      - value: active
+        label: 生效中
+        color: success
+      - value: suspended
+        label: 已暂停
+        color: warning
+      - value: revoked
+        label: 已回收
+        color: info
+      - value: expired
+        label: 已过期
+        color: info
+    semantics:
+      meaning: 授权状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: notes
+    name: 备注
+    type: text
+    db_column: notes
+    nullable: true
+    description: 授权范围、审批依据或回收原因
+    semantics:
+      meaning: 授权备注
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [access_no]
+    unique: true
+    name: uq_security_access_no
+  - fields: [external_worker_id]
+    name: idx_security_access_worker
+  - fields: [status]
+    name: idx_security_access_status
+  - fields: [external_worker_id, status]
+    name: idx_security_access_worker_status
+
+relations: []

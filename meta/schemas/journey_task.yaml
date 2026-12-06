@@ -1,0 +1,265 @@
+# ============================================
+# 旅程任务（journey_task）— HCM 流程域 P0-6
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md
+#       §3.5（journey_task 字段）/ §14 SS17（离场阻断唯一真源 = blocking_flag）
+#
+# 定位: journey 的任务明细（账号、资产、培训、知识转移、结算等），父对象子表，不单独成菜单。
+#   SS17：离场阻断只由 blocking_flag 表达，不另建 gate 表。
+#
+# 实施偏差登记（相对 spec 表定义，2026-12-05）:
+#   ① 主键 uuid → integer（平台惯例）。
+#   ② task_code 保留字符串（最大 64）：任务编码按码表扩展，标准编码见描述，不硬编码 enum。
+#   ③ task_name 为平台补充字段（spec 未列），作为子表显示名与待办标题。
+#   ④ status 枚举 spec 未明确，按任务生命周期补
+#      pending / in_progress / completed / blocked / skipped / cancelled。
+#   ⑤ parent_object=journey：任务挂在旅程下，不单独建菜单。
+# ============================================
+
+id: journey_task
+name: 旅程任务
+table_name: journey_tasks
+description: 旅程下的任务明细（任务编码、责任角色、截止日、状态与阻断标记）
+parent_object: journey
+display_name_field: task_name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 旅程任务
+  category: transactional
+  aliases:
+    - 旅程任务
+    - 入职任务
+    - journey task
+    - onboarding task
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: journey_id
+    name: 人员旅程
+    type: integer
+    db_column: journey_id
+    required: true
+    description: 所属人员旅程（父字段）
+    semantics:
+      meaning: 人员旅程引用
+      display:
+        type: association
+        target_type: journey
+        display_field: journey_no
+    value_help:
+      source:
+        type: bo
+        target_bo: journey
+        value_field: id
+        display_field: journey_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{journey_no}"
+        columns:
+          - field: journey_no
+            label: 旅程编号
+            width: 180
+    ui:
+      widget: select
+      relation: journey
+      hidden_in_form: true
+
+  - id: task_code
+    name: 任务编码
+    type: string
+    db_column: task_code
+    required: true
+    max_length: 64
+    description: 任务类型编码（标准：account_provision / asset_issue / asset_return / access_revoke / training / knowledge_transfer / settlement / qualification_archive / other；可经码表扩展）
+    semantics:
+      meaning: 任务类型编码
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: task_name
+    name: 任务名称
+    type: string
+    db_column: task_name
+    required: true
+    max_length: 200
+    description: 任务显示名称（待办标题）
+    semantics:
+      meaning: 任务名称
+      searchable: true
+    ui:
+      widget: input
+
+  - id: assignee_role
+    name: 责任角色
+    type: string
+    db_column: assignee_role
+    required: true
+    max_length: 64
+    description: 负责该任务的角色编码（如 HR / IT / 行政 / 财务 / 用工经理）
+    semantics:
+      meaning: 任务责任角色
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: due_date
+    name: 截止日期
+    type: date
+    db_column: due_date
+    required: true
+    description: 任务完成的截止日期
+    semantics:
+      meaning: 任务截止日期
+    ui:
+      widget: date
+
+  - id: status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: journey_task_status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: pending
+    description: 任务状态
+    enum_values:
+      - value: pending
+        label: 待处理
+        color: info
+        is_initial: true
+      - value: in_progress
+        label: 处理中
+        color: primary
+      - value: completed
+        label: 已完成
+        color: success
+      - value: blocked
+        label: 已阻塞
+        color: danger
+      - value: skipped
+        label: 已跳过
+        color: info
+      - value: cancelled
+        label: 已取消
+        color: info
+    semantics:
+      meaning: 任务状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: is_blocking
+    name: 阻断标记
+    type: boolean
+    db_column: is_blocking
+    default: false
+    description: 未完成是否阻断流程推进（SS17：离场阻断的唯一真源）
+    semantics:
+      meaning: 任务阻断标记
+    ui:
+      widget: switch
+
+  - id: completed_at
+    name: 完成时间
+    type: datetime
+    db_column: completed_at
+    nullable: true
+    description: 任务完成时间（status=completed 时填写）
+    semantics:
+      meaning: 任务完成时刻
+    ui:
+      widget: datetime
+      clearable: true
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+    description: 任务说明或阻塞原因
+    semantics:
+      meaning: 任务备注
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [journey_id]
+    name: idx_journey_task_journey
+  - fields: [status]
+    name: idx_journey_task_status
+  - fields: [journey_id, task_code]
+    name: idx_journey_task_journey_code
+  - fields: [due_date]
+    name: idx_journey_task_due_date
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true

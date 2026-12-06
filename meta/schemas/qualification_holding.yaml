@@ -1,0 +1,379 @@
+# ============================================
+# 资质持有（qualification_holding）— HCM 资质合规 P0-2
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md §3.2 / §14 SS9
+# 定位: 持有事实的唯一真源：统一挂 party（内部员工与外部人员同表），不按员工/外部人员分表。
+#   holder_ref_id 仅为查询冗余（employee / external_worker），不参与唯一性。
+# 约束: (holder_party_id, qualification_code, issue_date) 唯一，防同人同证重复录入；
+#   法定资质过期即失效并硬阻断（C3）。
+# ============================================
+
+id: qualification_holding
+name: 资质持有
+table_name: qualification_holdings
+description: 资质持有记录（统一挂 party；含验证与复核口径）
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 资质持有
+  category: core_entity
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: holder_party_id
+    name: 持有人
+    type: integer
+    db_column: holder_party_id
+    required: true
+    description: 持有人身份主体（parties.id，party_type='person'）；内部员工与外部人员共用
+    semantics:
+      meaning: 持有人身份主体引用（party，person）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: person
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 身份编号
+            width: 160
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: party
+      hidden_in_list: true
+
+  - id: holder_ref_id
+    name: 持有人业务ID
+    type: integer
+    db_column: holder_ref_id
+    nullable: true
+    description: 冗余关联 employee_id / external_worker_id；仅供查询，不参与唯一性
+    semantics:
+      meaning: 持有人业务记录 ID（查询冗余）
+    ui:
+      widget: input
+      hidden_in_list: true
+      hidden_in_form: true
+
+  - id: qualification_code
+    name: 资质
+    type: string
+    db_column: qualification_code
+    required: true
+    max_length: 64
+    description: 资质编码（qualification_defs.code）
+    semantics:
+      meaning: 资质定义引用（按编码）
+      data_category: code
+      display:
+        type: association
+        target_type: qualification_def
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: qualification_def
+        value_field: code
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 资质编码
+            width: 160
+          - field: name
+            label: 资质名称
+            width: 200
+    ui:
+      widget: select
+      relation: qualification_def
+
+  - id: certificate_no
+    name: 证书编号
+    type: string
+    db_column: certificate_no
+    nullable: true
+    max_length: 128
+    description: 证书编号
+    semantics:
+      meaning: 证书编号
+      data_category: code
+    ui:
+      widget: input
+
+  - id: level
+    name: 等级
+    type: string
+    db_column: level
+    nullable: true
+    max_length: 32
+    description: 资质等级（对应 qualification_def.level_model）
+    semantics:
+      meaning: 资质等级
+    ui:
+      widget: input
+
+  - id: issue_date
+    name: 取得日期
+    type: date
+    db_column: issue_date
+    required: true
+    description: 取得 / 签发日期
+    semantics:
+      meaning: 取得日期
+    ui:
+      widget: date
+
+  - id: expiry_date
+    name: 到期日期
+    type: date
+    db_column: expiry_date
+    nullable: true
+    description: 到期日期；有效期资质必填（服务层校验）
+    semantics:
+      meaning: 到期日期
+    ui:
+      widget: date
+
+  - id: status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: qualification_holding_status
+    name: 持有状态
+    type: string
+    db_column: status
+    max_length: 16
+    default: unverified
+    description: 持有状态（过期由定时任务置 expired 并发事件）
+    enum_values:
+      - value: unverified
+        label: 待核实
+      - value: valid
+        label: 有效
+      - value: expiring
+        label: 即将到期
+      - value: expired
+        label: 已过期
+      - value: revoked
+        label: 已撤销
+      - value: suspended
+        label: 已暂停
+    semantics:
+      meaning: 持有状态
+      filterable: true
+      filter_type: enum
+      filter_label: 持有状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: verification_status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: qualification_holding_verification_status
+    name: 验证状态
+    type: string
+    db_column: verification_status
+    max_length: 16
+    default: not_verified
+    description: 核验状态
+    enum_values:
+      - value: not_verified
+        label: 未核实
+      - value: pending
+        label: 核实中
+      - value: verified
+        label: 已核实
+      - value: failed
+        label: 核实失败
+    semantics:
+      meaning: 验证状态
+      filterable: true
+      filter_type: enum
+      filter_label: 验证状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: verification_source
+    value_help:
+      source:
+        type: enum
+        enum_type_id: qualification_holding_verification_source
+    name: 验证来源
+    type: string
+    db_column: verification_source
+    nullable: true
+    max_length: 16
+    description: 核验来源
+    enum_values:
+      - value: self
+        label: 本人申报
+      - value: hr
+        label: HR 核实
+      - value: issuer
+        label: 发证机构
+      - value: third_party
+        label: 第三方背调
+    semantics:
+      meaning: 验证来源
+      filterable: true
+      filter_type: enum
+      filter_label: 验证来源
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: verified_at
+    name: 核实时间
+    type: datetime
+    db_column: verified_at
+    nullable: true
+    description: 核实时间
+    semantics:
+      meaning: 核实时间
+    ui:
+      widget: datetime
+
+  - id: verified_by
+    name: 核实人
+    type: integer
+    db_column: verified_by
+    nullable: true
+    description: 核实人用户 ID（users.id）
+    semantics:
+      meaning: 核实人
+    ui:
+      widget: input
+      hidden_in_list: true
+
+  - id: next_review_date
+    name: 下次复核日期
+    type: date
+    db_column: next_review_date
+    nullable: true
+    description: 到期日或按复核周期推算的下次复核日
+    semantics:
+      meaning: 下次复核日期
+    ui:
+      widget: date
+
+  - id: source
+    value_help:
+      source:
+        type: enum
+        enum_type_id: qualification_holding_source
+    name: 数据来源
+    type: string
+    db_column: source
+    max_length: 16
+    default: self_report
+    description: 持有记录来源
+    enum_values:
+      - value: self_report
+        label: 本人申报
+      - value: recruiting
+        label: 招聘导入
+      - value: training
+        label: 培训结业
+      - value: interface
+        label: 接口同步
+      - value: migration
+        label: 历史迁移
+    semantics:
+      meaning: 数据来源
+      filterable: true
+      filter_type: enum
+      filter_label: 数据来源
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [holder_party_id, status]
+    name: idx_qh_holder_status
+  - fields: [expiry_date]
+    name: idx_qh_expiry
+  - fields: [holder_party_id, qualification_code, issue_date]
+    unique: true
+    name: uk_qh_holder_qual_issue
+
+relations: []

@@ -1,0 +1,228 @@
+# ============================================
+# 费率卡明细（rate_card_line）— HCM 外部劳动力 P0-5
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md §3.4
+#
+# 定位: rate_card 的岗位费率行（父对象子表，不单独成菜单）。
+#   一行 = 某岗位/技能等级在给定费率单位下的单价与加班系数。
+#
+# 实施偏差登记（相对 spec 表定义，2026-12-05）:
+#   ① 主键 uuid → integer（平台惯例）。
+#   ② 币种不冗余：继承父表 rate_card.currency_code，避免双真源。
+#   ③ 同卡同岗位同等级唯一（uq_rate_card_line_role），防止重复费率行；
+#      SQLite 组合唯一索引可用（非部分索引），无需服务层守卫。
+#   ④ rate_amount / ot_multiplier 金额精度统一 decimal_places=2。
+# ============================================
+
+id: rate_card_line
+name: 费率卡明细
+table_name: rate_card_lines
+description: 费率卡岗位费率行（岗位、技能等级、单价、费率单位与加班系数）
+parent_object: rate_card
+display_name_field: job_role
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 费率卡明细
+  category: core_entity
+  aliases:
+    - 费率明细
+    - 岗位费率
+    - rate card line
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: rate_card_id
+    name: 费率卡
+    type: integer
+    db_column: rate_card_id
+    required: true
+    description: 所属费率卡（父字段）
+    semantics:
+      meaning: 费率卡引用
+      display:
+        type: association
+        target_type: rate_card
+        display_field: rate_card_name
+    value_help:
+      source:
+        type: bo
+        target_bo: rate_card
+        value_field: id
+        display_field: rate_card_name
+        code_field: rate_card_code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{rate_card_code} - {rate_card_name}"
+        columns:
+          - field: rate_card_code
+            label: 费率卡编号
+            width: 180
+          - field: rate_card_name
+            label: 费率卡名称
+            width: 220
+    ui:
+      widget: select
+      relation: rate_card
+      hidden_in_form: true
+
+  - id: job_role
+    name: 岗位
+    type: string
+    db_column: job_role
+    required: true
+    max_length: 128
+    description: 岗位名称/角色（如 后端开发、测试工程师）
+    semantics:
+      meaning: 岗位角色
+      searchable: true
+    ui:
+      widget: input
+
+  - id: skill_level
+    name: 技能等级
+    type: string
+    db_column: skill_level
+    nullable: true
+    max_length: 64
+    description: 技能等级（如 初级/中级/高级；与 qualification_def.level_model 对应）
+    semantics:
+      meaning: 技能等级
+      data_category: code
+    ui:
+      widget: input
+
+  - id: rate_amount
+    name: 费率单价
+    type: number
+    db_column: rate_amount
+    required: true
+    description: 按费率单位的单价（精度 2 位小数）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 2
+    semantics:
+      meaning: 费率单价
+      analytics:
+        category: measure
+    ui:
+      widget: number
+
+  - id: rate_unit
+    value_help:
+      source:
+        type: enum
+        enum_type_id: rate_card_line_rate_unit
+    name: 费率单位
+    type: string
+    db_column: rate_unit
+    required: true
+    max_length: 16
+    default: hour
+    description: 费率计价单位
+    enum_values:
+      - value: hour
+        label: 小时
+        color: primary
+        is_initial: true
+      - value: day
+        label: 天
+        color: info
+      - value: milestone
+        label: 里程碑
+        color: success
+    semantics:
+      meaning: 费率计价单位
+      filterable: true
+      filter_type: enum
+      filter_label: 费率单位
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: ot_multiplier
+    name: 加班系数
+    type: number
+    db_column: ot_multiplier
+    nullable: true
+    default: 1
+    description: 加班小时单价系数（如 1.5 表示 1.5 倍；1 表示不加成）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 2
+    semantics:
+      meaning: 加班费率系数
+      analytics:
+        category: measure
+    ui:
+      widget: number
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [rate_card_id]
+    name: idx_rate_card_line_card
+  - fields: [rate_card_id, job_role, skill_level]
+    unique: true
+    name: uq_rate_card_line_role
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true

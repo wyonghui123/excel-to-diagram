@@ -1,0 +1,232 @@
+# ============================================
+# 工时单（timesheet）— HCM 外部劳动力 P0-5
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md
+#       §3.4 / §5.5 / §14 SS11（total_hours 派生投影）
+#
+# 定位: 外部劳动力域事务对象（按派工单 + 结算周期的工时汇总，独立菜单）。
+#   审批链: draft → submitted → approved → invoiced；rejected → draft。
+#   红线: approved 才允许生成结算单；invoiced 后禁止改工时。
+#
+# 实施偏差登记（相对 spec 表定义，2026-12-05）:
+#   ① 主键 uuid → integer（平台惯例）。
+#   ② timesheet_no 为平台补充的唯一业务编号（spec 未列），用于列表/引用辨识。
+#   ③ total_hours 为派生投影（SS11）：由 timesheet_line 聚合写入，UI 只读，
+#      校验一律用明细聚合，不得以投影反推。
+#   ④ (external_work_order_id, period_start, period_end) 组合唯一，防止同一派工同一周期重复建单；
+#      被 rejected 的单据复用原记录，不新建。
+#   ⑤ 派工单对象命名为 external_work_order（平台已存在制造/服务域 work_order，
+#      表名 work_orders 冲突），故本表外键列命名为 external_work_order_id。
+# ============================================
+
+id: timesheet
+name: 工时单
+table_name: timesheets
+description: 外部人员工时单（按派工与结算周期汇总工时，含审批与开票状态）
+display_name_field: timesheet_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 外部人员工时单
+  category: transactional
+  aliases:
+    - 工时单
+    - 工时表
+    - timesheet
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: timesheet_no
+    name: 工时单号
+    type: string
+    db_column: timesheet_no
+    required: true
+    unique: true
+    max_length: 64
+    description: 工时单业务编号（全局唯一）
+    semantics:
+      meaning: 工时单唯一编号
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: external_work_order_id
+    name: 外部派工单
+    type: integer
+    db_column: external_work_order_id
+    required: true
+    description: 所属外部派工单（external_work_order.id）
+    semantics:
+      meaning: 外部派工单引用
+      display:
+        type: association
+        target_type: external_work_order
+        display_field: work_order_no
+    value_help:
+      source:
+        type: bo
+        target_bo: external_work_order
+        value_field: id
+        display_field: work_order_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{work_order_no}"
+        columns:
+          - field: work_order_no
+            label: 派工单号
+            width: 180
+    ui:
+      widget: select
+      relation: external_work_order
+
+  - id: period_start
+    name: 周期开始
+    type: date
+    db_column: period_start
+    required: true
+    description: 工时结算周期开始日（含）
+    semantics:
+      meaning: 工时周期开始日
+    ui:
+      widget: date
+
+  - id: period_end
+    name: 周期结束
+    type: date
+    db_column: period_end
+    required: true
+    description: 工时结算周期结束日（含）
+    semantics:
+      meaning: 工时周期结束日
+    ui:
+      widget: date
+
+  - id: status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: timesheet_status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: draft
+    description: 工时单状态（approved 才允许生成结算单；invoiced 后禁止改工时）
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        is_initial: true
+      - value: submitted
+        label: 已提交
+        color: primary
+      - value: approved
+        label: 已审批
+        color: success
+      - value: rejected
+        label: 已驳回
+        color: danger
+      - value: invoiced
+        label: 已开票
+        color: success
+    semantics:
+      meaning: 工时单状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: total_hours
+    name: 总工时
+    type: number
+    db_column: total_hours
+    nullable: true
+    readonly: true
+    description: 总工时（派生投影：由 timesheet_line 聚合，不参与校验 — SS11）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 2
+    semantics:
+      readonly_always: true
+      meaning: 工时单总工时（派生投影，真源 = timesheet_line）
+      analytics:
+        category: measure
+      derived: true
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [external_work_order_id]
+    name: idx_timesheet_ext_work_order
+  - fields: [status]
+    name: idx_timesheet_status
+  - fields: [period_start, period_end]
+    name: idx_timesheet_period
+  - fields: [external_work_order_id, period_start, period_end]
+    unique: true
+    name: uq_timesheet_period
+
+relations: []

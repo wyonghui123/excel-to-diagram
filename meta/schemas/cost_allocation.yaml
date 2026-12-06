@@ -1,0 +1,223 @@
+# ============================================
+# 外派成本分摊（cost_allocation）— HCM 外派 P0-3
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md §3.3 / §14 SS6
+#
+# 定位: global_assignment 的成本承担比例与结算口径（父对象子表，不单独成菜单）。
+# 关键口径（SS6）: 只存 host_share_pct；home 比例 = 100 − host_share_pct，
+#   **禁止再存第二列**（避免双真源与四舍五入不一致）。
+# 实施偏差:
+#   ① 主键 uuid → integer。
+#   ② home_cost_center_id / host_cost_center_id 仅存 integer、不建外键 ——
+#      平台当前无 cost_center 对象（待成本域落地后补关联）。
+# ============================================
+
+id: cost_allocation
+name: 外派成本分摊
+table_name: cost_allocations
+description: 外派成本承担方与分摊比例（只存 host 比例，home = 100 − host；SS6）
+parent_object: global_assignment
+display_name_field: cost_bearer
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 外派成本分摊
+  category: core_entity
+  aliases:
+    - 成本分摊
+    - 外派成本
+    - cost allocation
+    - cost split
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: global_assignment_id
+    name: 外派主记录
+    type: integer
+    db_column: global_assignment_id
+    required: true
+    description: 所属外派主记录（父字段）
+    semantics:
+      meaning: 外派主记录引用
+      display:
+        type: association
+        target_type: global_assignment
+        display_field: person_id
+    value_help:
+      source:
+        type: bo
+        target_bo: global_assignment
+        value_field: id
+        display_field: person_id
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{person_id}"
+        columns:
+          - field: person_id
+            label: 外派人员
+            width: 200
+    ui:
+      widget: select
+      relation: global_assignment
+      hidden_in_form: true
+
+  - id: cost_bearer
+    value_help:
+      source:
+        type: enum
+        enum_type_id: cost_allocation_cost_bearer
+    name: 成本承担方
+    type: string
+    db_column: cost_bearer
+    required: true
+    max_length: 16
+    default: home
+    description: 成本承担方
+    enum_values:
+      - value: home
+        label: 派出方
+        is_initial: true
+      - value: host
+        label: 接收方
+      - value: shared
+        label: 双方分摊
+    semantics:
+      meaning: 成本承担方
+      filterable: true
+      filter_type: enum
+      filter_label: 成本承担方
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: host_share_pct
+    name: 接收方分摊比例(%)
+    type: number
+    db_column: host_share_pct
+    nullable: true
+    description: 接收方承担比例 0–100；home 比例 = 100 − 本字段，不存第二列（SS6）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 100
+        decimal_places: 2
+    semantics:
+      meaning: 接收方成本分摊比例
+      analytics:
+        category: measure
+    ui:
+      widget: number
+
+  # 平台当前无 cost_center 对象 ⇒ 仅存 integer，不建外键
+  - id: home_cost_center_id
+    name: 派出方成本中心
+    type: integer
+    db_column: home_cost_center_id
+    nullable: true
+    description: home 侧成本中心标识（当前无 cost_center 对象，仅存整数，待成本域落地补关联）
+    semantics:
+      meaning: 派出方成本中心标识
+    ui:
+      widget: number
+      hidden_in_list: true
+
+  - id: host_cost_center_id
+    name: 接收方成本中心
+    type: integer
+    db_column: host_cost_center_id
+    nullable: true
+    description: host 侧成本中心标识（当前无 cost_center 对象，仅存整数，待成本域落地补关联）
+    semantics:
+      meaning: 接收方成本中心标识
+    ui:
+      widget: number
+      hidden_in_list: true
+
+  - id: settlement_currency
+    name: 结算币种
+    type: string
+    db_column: settlement_currency
+    nullable: true
+    max_length: 3
+    description: ISO 4217 币种代码
+    semantics:
+      meaning: 成本结算币种
+      data_category: code
+    ui:
+      widget: input
+
+  - id: settlement_cycle
+    name: 结算周期
+    type: string
+    db_column: settlement_cycle
+    nullable: true
+    max_length: 16
+    description: 结算周期（如 monthly / quarterly；字符串存储，不硬编码枚举）
+    semantics:
+      meaning: 成本结算周期
+      data_category: code
+    ui:
+      widget: input
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [global_assignment_id]
+    name: idx_cost_allocation_assignment
+  - fields: [cost_bearer]
+    name: idx_cost_allocation_bearer
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true

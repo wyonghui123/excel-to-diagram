@@ -1,0 +1,186 @@
+# ============================================
+# 复审任务（recertification_task）— HCM 资质合规 P0-2
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md §3.2
+# 定位: 资质到期前的提醒 / 续期 / 重训 / 阻断任务（到期前 N 天由定时任务生成）。
+# ============================================
+
+id: recertification_task
+name: 资重复审任务
+table_name: recertification_tasks
+description: 资质到期前的提醒 / 续期 / 重训 / 阻断任务
+parent_object: qualification_holding
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 资质复审任务
+  category: business_object
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: holding_id
+    name: 持有记录
+    type: integer
+    db_column: holding_id
+    required: true
+    description: 关联资质持有记录（qualification_holdings.id）
+    semantics:
+      meaning: 资质持有记录引用
+    ui:
+      widget: input
+      hidden_in_list: true
+
+  - id: due_date
+    name: 到期日期
+    type: date
+    db_column: due_date
+    required: true
+    description: 任务到期日（= 资质到期日或复核日）
+    semantics:
+      meaning: 任务到期日
+      filterable: true
+      filter_type: date
+      filter_label: 到期日期
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: task_type
+    value_help:
+      source:
+        type: enum
+        enum_type_id: recertification_task_task_type
+    name: 任务类型
+    type: string
+    db_column: task_type
+    required: true
+    max_length: 16
+    description: 任务类型
+    enum_values:
+      - value: remind
+        label: 提醒
+      - value: renew
+        label: 续期
+      - value: retrain
+        label: 重训
+      - value: block
+        label: 阻断
+    semantics:
+      meaning: 任务类型
+      filterable: true
+      filter_type: enum
+      filter_label: 任务类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: recertification_task_status
+    name: 任务状态
+    type: string
+    db_column: status
+    max_length: 16
+    default: open
+    description: 任务状态
+    enum_values:
+      - value: open
+        label: 待处理
+      - value: in_progress
+        label: 处理中
+      - value: done
+        label: 已完成
+      - value: waived
+        label: 已豁免
+      - value: escalated
+        label: 已升级
+    semantics:
+      meaning: 任务状态
+      filterable: true
+      filter_type: enum
+      filter_label: 任务状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: assignee_id
+    name: 处理人
+    type: integer
+    db_column: assignee_id
+    nullable: true
+    description: 处理人用户 ID（users.id）
+    semantics:
+      meaning: 处理人
+    ui:
+      widget: input
+      hidden_in_list: true
+
+  - id: completed_at
+    name: 完成时间
+    type: datetime
+    db_column: completed_at
+    nullable: true
+    description: 任务完成时间
+    semantics:
+      meaning: 完成时间
+    ui:
+      widget: datetime
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [status, due_date]
+    name: idx_recertification_task_status_due
+  - fields: [holding_id]
+    name: idx_recertification_task_holding
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true

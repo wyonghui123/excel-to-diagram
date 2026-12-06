@@ -1,0 +1,543 @@
+# ============================================
+# 外派主记录（global_assignment）— HCM 外派 P0-3
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md §3.3 / §5.3
+#       §14 SS5（同人同时只一条，外派约束不替代雇佣约束）、§14 SS6（成本分摊只存 host 比例）
+#
+# 定位: 外派域聚合根。跨法人双雇佣时本对象是唯一外派主记录，
+#   home / host 两段雇佣分别通过 home_employment_id / host_employment_id 关联；
+#   禁止再建「外派关系表」（C4 / §6 明确不新建）。
+#
+# 实施偏差登记（相对 spec 表定义）:
+#   ① 主键 uuid → integer（平台既有对象惯例，全库统一）。
+#   ② home_employment_id / host_employment_id 引用 employee：
+#      employment 为规划层，落地前由 employee（薄雇佣）承载（spec 头注释「映射」）。
+#   ③ host_position_id 仅存 integer，不建外键 —— 平台当前无 position 对象
+#      （spec 的 host_position_id / target_position_id 同此处理）。
+#   ④ host_employment_id IS NOT NULL 仅当 assignment_type='localization'、
+#      同 person 同时间段仅一条 active/pending_start —— SQLite 不支持部分唯一索引
+#      ⇒ 常规索引 + 服务层守卫（照 equipment_installation 先例）。
+#   ⑤ status 枚举按 §5.3 状态机全量登记（含 rejected/cancelled/failed/extended）。
+#   ⑥ keep_home_payroll 默认 true：与 C5「headcount_treatment 默认 home_only」口径一致；
+#      localization 场景由服务层置 false。
+# ============================================
+
+id: global_assignment
+name: 外派主记录
+table_name: global_assignments
+description: 全球外派主记录（短期派驻 / 长期派遣 / 本地化 / 通勤；关联 home/host 两段雇佣）
+display_name_field: person_id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 全球外派主记录
+  category: core_entity
+  aliases:
+    - 外派
+    - 派遣
+    - 全球外派
+    - global assignment
+    - mobility assignment
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: person_id
+    name: 外派人员
+    type: integer
+    db_column: person_id
+    required: true
+    description: 外派自然人（parties.party_type='person'；类型守卫为服务层校验，同 person_profile D2-A）
+    semantics:
+      meaning: 自然人身份主体引用（party，person）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: person
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 身份编号
+            width: 160
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: party
+
+  # employment 为规划层，落地前由 employee 承载（spec 映射口径）
+  - id: home_employment_id
+    name: Home 雇佣
+    type: integer
+    db_column: home_employment_id
+    required: true
+    description: 派出方雇佣记录（employee.id；employment 规划层落地前由 employee 承载）
+    semantics:
+      meaning: home 侧雇佣引用
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{name}"
+        columns:
+          - field: name
+            label: 员工
+            width: 200
+    ui:
+      widget: select
+      relation: employee
+
+  - id: host_employment_id
+    name: Host 雇佣
+    type: integer
+    db_column: host_employment_id
+    nullable: true
+    description: 接收方雇佣记录（employee.id）；仅 assignment_type='localization' 必填（服务层校验）
+    semantics:
+      meaning: host 侧雇佣引用（本地化才有）
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{name}"
+        columns:
+          - field: name
+            label: 员工
+            width: 200
+    ui:
+      widget: select
+      relation: employee
+      clearable: true
+
+  - id: assignment_type
+    value_help:
+      source:
+        type: enum
+        enum_type_id: global_assignment_assignment_type
+    name: 外派类型
+    type: string
+    db_column: assignment_type
+    required: true
+    max_length: 16
+    description: 外派形态；localization 时 host_employment_id 必填
+    enum_values:
+      - value: short_term
+        label: 短期派驻
+        color: info
+      - value: long_term
+        label: 长期派遣
+        color: primary
+        is_initial: true
+      - value: localization
+        label: 本地化
+        color: warning
+      - value: commuter
+        label: 跨境通勤
+        color: success
+    semantics:
+      meaning: 外派形态
+      filterable: true
+      filter_type: enum
+      filter_label: 外派类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: host_legal_entity_id
+    name: 接收方法人主体
+    type: integer
+    db_column: host_legal_entity_id
+    required: true
+    description: host 侧法人主体（org_legal_entity.id）
+    semantics:
+      meaning: 接收方法人主体引用
+      display:
+        type: association
+        target_type: org_legal_entity
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: org_legal_entity
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 法人编码
+            width: 140
+          - field: name
+            label: 法人名称
+            width: 220
+    ui:
+      widget: select
+      relation: org_legal_entity
+
+  - id: host_country
+    name: 接收国家/地区
+    type: string
+    db_column: host_country
+    required: true
+    max_length: 3
+    description: ISO 3166-1 alpha-3（跨境相关字段与文书按此判定）
+    semantics:
+      meaning: 接收国家/地区代码
+      data_category: code
+      filterable: true
+      filter_type: text
+      filter_label: 接收国家/地区
+      filter_scope: local
+    ui:
+      widget: input
+
+  - id: host_org_id
+    name: 接收方组织
+    type: integer
+    db_column: host_org_id
+    nullable: true
+    description: host 侧组织（org.id）
+    semantics:
+      meaning: 接收方组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 200
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+
+  # 平台当前无 position 对象 ⇒ 仅存 integer，不建外键（spec 偏差登记 ③）
+  - id: host_position_id
+    name: 接收方职位
+    type: integer
+    db_column: host_position_id
+    nullable: true
+    description: host 侧职位（当前无 position 对象，仅存整数标识，待职位域落地后补关联）
+    semantics:
+      meaning: 接收方职位标识
+    ui:
+      widget: number
+      hidden_in_list: true
+
+  - id: start_date
+    name: 外派开始日
+    type: date
+    db_column: start_date
+    required: true
+    description: 外派生效起始日（含）
+    semantics:
+      meaning: 外派开始日
+    ui:
+      widget: date
+
+  - id: expected_end_date
+    name: 预计结束日
+    type: date
+    db_column: expected_end_date
+    nullable: true
+    description: 预计结束日；延期时修改本字段并回 active
+    semantics:
+      meaning: 预计结束日
+    ui:
+      widget: date
+
+  - id: actual_end_date
+    name: 实际结束日
+    type: date
+    db_column: actual_end_date
+    nullable: true
+    description: 实际结束日；填写即进入 completed
+    semantics:
+      meaning: 实际结束日
+    ui:
+      widget: date
+
+  - id: status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: global_assignment_status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: draft
+    description: 外派状态（§5.3 状态机）
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        is_initial: true
+      - value: pending_approval
+        label: 待审批
+        color: warning
+      - value: approved
+        label: 已批准
+        color: primary
+      - value: pending_start
+        label: 待生效
+        color: primary
+      - value: active
+        label: 生效中
+        color: success
+      - value: pending_return
+        label: 待回国
+        color: warning
+      - value: completed
+        label: 已完成
+        color: success
+      - value: rejected
+        label: 已驳回
+        color: danger
+      - value: cancelled
+        label: 已取消
+        color: info
+      - value: failed
+        label: 生效失败
+        color: danger
+      - value: extended
+        label: 已延期
+        color: info
+    semantics:
+      meaning: 外派状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: headcount_treatment
+    value_help:
+      source:
+        type: enum
+        enum_type_id: global_assignment_headcount_treatment
+    name: 编制口径
+    type: string
+    db_column: headcount_treatment
+    required: true
+    max_length: 16
+    default: home_only
+    description: 外派期间编制归属（C5 必须显式；默认 home_only）
+    enum_values:
+      - value: home_only
+        label: 仅占 home 编制
+        is_initial: true
+      - value: host_only
+        label: 仅占 host 编制
+      - value: split
+        label: 双方分摊
+      - value: excluded
+        label: 两边都不占
+    semantics:
+      meaning: 编制归属口径
+      filterable: true
+      filter_type: enum
+      filter_label: 编制口径
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: is_keep_home_payroll
+    name: 保留 home 发薪
+    type: boolean
+    db_column: is_keep_home_payroll
+    default: true
+    description: 是否保留 home 侧发薪；localization 通常为 false（服务层置值）
+    semantics:
+      meaning: home 发薪保留标记
+    ui:
+      widget: switch
+
+  - id: currency_code
+    name: 结算币种
+    type: string
+    db_column: currency_code
+    nullable: true
+    max_length: 3
+    description: 派遣包结算币种（ISO 4217）
+    semantics:
+      meaning: 派遣包结算币种
+      data_category: code
+    ui:
+      widget: input
+
+  - id: policy_ref
+    name: 政策包标识
+    type: string
+    db_column: policy_ref
+    nullable: true
+    max_length: 128
+    description: 外部政策引擎 / 政策包引用（本期只存结果与引用，不实现政策计算）
+    semantics:
+      meaning: 外派政策包引用
+      data_category: code
+    ui:
+      widget: input
+      hidden_in_list: true
+
+  - id: is_tax_equalization
+    name: 税负平衡
+    type: boolean
+    db_column: is_tax_equalization
+    default: false
+    description: 是否启用税负平衡（只存开关与结果引用，不实现计税）
+    semantics:
+      meaning: 税负平衡开关
+    ui:
+      widget: switch
+
+  - id: is_shadow_payroll
+    name: 影子工资
+    type: boolean
+    db_column: is_shadow_payroll
+    default: false
+    description: 是否启用影子工资
+    semantics:
+      meaning: 影子工资开关
+    ui:
+      widget: switch
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  # 同 person 同时间段仅一条 active/pending_start：SQLite 无部分唯一索引 ⇒ 常规索引 + 服务层守卫
+  - fields: [person_id, status]
+    name: idx_global_assignment_person_status
+  - fields: [person_id]
+    name: idx_global_assignment_person
+  - fields: [status]
+    name: idx_global_assignment_status
+  - fields: [host_legal_entity_id]
+    name: idx_global_assignment_host_le
+  - fields: [start_date]
+    name: idx_global_assignment_start
+
+relations: []

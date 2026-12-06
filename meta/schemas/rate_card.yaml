@@ -1,0 +1,248 @@
+# ============================================
+# 费率卡（rate_card）— HCM 外部劳动力 P0-5
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md §3.4
+#
+# 定位: 外部劳动力域聚合根（供应商费率卡）。按岗位/技能等级维护费率与加班系数，
+#   external_work_order 通过 rate_card_id 引用，timesheet 结算按匹配的 rate_card_line 计价。
+#
+# 实施偏差登记（相对 spec 表定义，2026-12-05）:
+#   ① 主键 uuid → integer（平台既有对象惯例，全库统一）。
+#   ② 供应商不新建 supplier 对象：复用 party(role='vendor') 作为身份锚，
+#      字段为 supplier_party_id（沿用 employee.supplier_party_id 先例）；
+#      商务属性复用 vendor_account。
+#   ③ rate_card_code / rate_card_name 为平台展示与检索补充字段（spec 未列），
+#      业务编号全局唯一；费率卡是配置对象，无 code 无法在引用弹窗中辨识。
+#   ④ status 枚举 spec 未明确，按平台配置类对象惯例补 draft / active / expired / retired。
+#   ⑤ currency 字段名落库为 currency_code，沿用平台 ISO 4217 命名（char(3)）。
+#   ⑥ 金额精度统一 decimal_places=2（平台数值惯例）。
+# ============================================
+
+id: rate_card
+name: 费率卡
+table_name: rate_cards
+description: 供应商费率卡（按供应商与有效期维护岗位费率，供派工与工时结算引用）
+display_name_field: rate_card_name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 供应商费率卡
+  category: core_entity
+  aliases:
+    - 费率卡
+    - 供应商费率
+    - rate card
+    - bill rate card
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: rate_card_code
+    name: 费率卡编号
+    type: string
+    db_column: rate_card_code
+    required: true
+    unique: true
+    max_length: 64
+    description: 费率卡业务编号（全局唯一）
+    semantics:
+      meaning: 费率卡唯一编号
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: rate_card_name
+    name: 费率卡名称
+    type: string
+    db_column: rate_card_name
+    required: true
+    max_length: 200
+    description: 费率卡名称（如「2026 年度 XX 供应商标准费率」）
+    semantics:
+      meaning: 费率卡名称
+      searchable: true
+    ui:
+      widget: input
+
+  - id: supplier_party_id
+    name: 供应商
+    type: integer
+    db_column: supplier_party_id
+    required: true
+    description: 费率卡所属供应商（party；须具备 vendor 关系，角色校验为服务层）
+    semantics:
+      meaning: 供应商往来单位引用（party，role=vendor）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: name
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{name}"
+        columns:
+          - field: name
+            label: 供应商
+            width: 220
+    ui:
+      widget: select
+      relation: party
+
+  - id: currency_code
+    name: 币种
+    type: string
+    db_column: currency_code
+    required: true
+    max_length: 3
+    description: 费率计价币种（ISO 4217）
+    semantics:
+      meaning: 费率币种
+      data_category: code
+    ui:
+      widget: input
+
+  - id: valid_from
+    name: 生效日期
+    type: date
+    db_column: valid_from
+    required: true
+    description: 费率卡生效开始日（含）
+    semantics:
+      meaning: 费率卡生效开始日
+    ui:
+      widget: date
+
+  - id: valid_to
+    name: 失效日期
+    type: date
+    db_column: valid_to
+    nullable: true
+    description: 费率卡失效日期（空表示长期有效）
+    semantics:
+      meaning: 费率卡失效日
+    ui:
+      widget: date
+
+  - id: description
+    name: 说明
+    type: text
+    db_column: description
+    nullable: true
+    description: 费率卡适用范围与备注
+    semantics:
+      meaning: 费率卡说明
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: rate_card_status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: draft
+    description: 费率卡状态
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        is_initial: true
+      - value: active
+        label: 生效中
+        color: success
+      - value: expired
+        label: 已失效
+        color: info
+      - value: retired
+        label: 已停用
+        color: danger
+    semantics:
+      meaning: 费率卡状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [supplier_party_id]
+    name: idx_rate_card_supplier
+  - fields: [status]
+    name: idx_rate_card_status
+  - fields: [supplier_party_id, valid_from]
+    name: idx_rate_card_supplier_valid
+  - fields: [rate_card_code]
+    unique: true
+    name: uq_rate_card_code
+
+relations: []

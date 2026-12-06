@@ -1,0 +1,366 @@
+# ============================================
+# 外部用工结算单（external_worker_invoice）— HCM 外部劳动力 P0-5
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md
+#       §3.4（命名提示/字段） / §5.5（状态机与差异原因） / §14 SS11
+#
+# 定位: 外部劳动力域聚合根（供应商账单的结算单，独立菜单）。
+#   遵循 spec 命名提示：不用 invoice，避免与既有应付发票对象冲突；
+#   本表只做「结算单/对账单」角色，最终应付经既有应付发票链路。
+#   状态机: match_status unmatched → matched → approved；variance → disputed。
+#
+# 实施偏差登记（相对 spec 表定义，2026-12-05）:
+#   ① 主键 uuid → integer（平台惯例）。
+#   ② 命名 external_worker_invoice（spec 明确提示），避免与应付发票重名。
+#   ③ 供应商不新建 supplier 对象：复用 party(role='vendor') + vendor_account，
+#      字段为 supplier_party_id。
+#   ④ engagement_id 可空：一张供应商结算单可能覆盖同一供应商的多个需求/派工，
+#      本字段仅记录主需求引用，明细以 source_timesheet_ids 为准。
+#   ⑤ variance_reason_code 为补充字段：§5.5 规定 match_status='variance'
+#      必须挂差异原因码，不允许自由文本。
+#   ⑥ source_timesheet_ids 用 json 存储关联工时单 ID 列表（反查用）；
+#      金额与工时校验一律用工时明细 + 费率卡聚合（SS11），不得用投影反推。
+#   ⑦ invoice_no 唯一性为 (supplier_party_id, invoice_no) 组合唯一
+#      （同一供应商发票号不重复）；SQLite 普通组合唯一索引即可，无需部分索引。
+#   ⑧ 金额精度统一 decimal_places=2（平台数值惯例）。
+# ============================================
+
+id: external_worker_invoice
+name: 外部用工结算单
+table_name: external_worker_invoices
+description: 外部用工结算单（供应商账单对账：期间、金额、工时关联、匹配与付款状态）
+display_name_field: invoice_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 外部用工结算单
+  category: transactional
+  aliases:
+    - 外部用工结算单
+    - 供应商结算单
+    - 外包对账单
+    - external worker invoice
+    - contingent invoice
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: invoice_no
+    name: 供应商发票号
+    type: string
+    db_column: invoice_no
+    required: true
+    max_length: 64
+    description: 供应商开票号（与供应商组合唯一）
+    semantics:
+      meaning: 供应商发票号
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: supplier_party_id
+    name: 供应商
+    type: integer
+    db_column: supplier_party_id
+    required: true
+    description: 结算单所属供应商（party；须具备 vendor 关系，角色校验为服务层）
+    semantics:
+      meaning: 供应商往来单位引用（party，role=vendor）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: name
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{name}"
+        columns:
+          - field: name
+            label: 供应商
+            width: 220
+    ui:
+      widget: select
+      relation: party
+
+  - id: engagement_id
+    name: 主用工需求
+    type: integer
+    db_column: engagement_id
+    nullable: true
+    description: 本结算单主关联的用工需求（一张单可能跨多个需求，明细以 source_timesheet_ids 为准）
+    semantics:
+      meaning: 用工需求引用
+      display:
+        type: association
+        target_type: engagement
+        display_field: title
+    value_help:
+      source:
+        type: bo
+        target_bo: engagement
+        value_field: id
+        display_field: title
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{title}"
+        columns:
+          - field: title
+            label: 用工需求
+            width: 220
+    ui:
+      widget: select
+      relation: engagement
+      clearable: true
+
+  - id: period_start
+    name: 结算周期开始
+    type: date
+    db_column: period_start
+    required: true
+    description: 结算周期开始日（含）
+    semantics:
+      meaning: 结算周期开始日
+    ui:
+      widget: date
+
+  - id: period_end
+    name: 结算周期结束
+    type: date
+    db_column: period_end
+    required: true
+    description: 结算周期结束日（含）
+    semantics:
+      meaning: 结算周期结束日
+    ui:
+      widget: date
+
+  - id: amount
+    name: 结算金额
+    type: number
+    db_column: amount
+    required: true
+    description: 供应商账单金额（不含税，精度 2 位）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 2
+    semantics:
+      meaning: 结算不含税金额
+      data_category: amount
+      analytics:
+        category: measure
+    ui:
+      widget: number
+
+  - id: tax_amount
+    name: 税额
+    type: number
+    db_column: tax_amount
+    nullable: true
+    default: 0
+    description: 账单税额（精度 2 位）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 2
+    semantics:
+      meaning: 结算税额
+      data_category: amount
+      analytics:
+        category: measure
+    ui:
+      widget: number
+
+  - id: currency_code
+    name: 币种
+    type: string
+    db_column: currency_code
+    required: true
+    max_length: 3
+    description: 结算币种（ISO 4217）
+    semantics:
+      meaning: 结算币种
+      data_category: code
+    ui:
+      widget: input
+
+  - id: match_status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: external_worker_invoice_match_status
+    name: 匹配状态
+    type: string
+    db_column: match_status
+    required: true
+    max_length: 16
+    default: unmatched
+    description: 与工时/费率卡的匹配状态
+    enum_values:
+      - value: unmatched
+        label: 未匹配
+        color: warning
+        is_initial: true
+      - value: matched
+        label: 已匹配
+        color: primary
+      - value: variance
+        label: 有差异
+        color: danger
+      - value: approved
+        label: 已核准
+        color: success
+    semantics:
+      meaning: 结算单匹配状态
+      filterable: true
+      filter_type: enum
+      filter_label: 匹配状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: variance_reason_code
+    name: 差异原因码
+    type: string
+    db_column: variance_reason_code
+    nullable: true
+    max_length: 32
+    description: 差异原因码（match_status='variance' 时必填，服务层守卫；不允许自由文本）
+    semantics:
+      meaning: 结算差异原因码
+      data_category: code
+    ui:
+      widget: input
+
+  - id: payment_status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: external_worker_invoice_payment_status
+    name: 付款状态
+    type: string
+    db_column: payment_status
+    required: true
+    max_length: 16
+    default: pending
+    description: 付款状态（最终应付经既有应付发票链路）
+    enum_values:
+      - value: pending
+        label: 待付款
+        color: warning
+        is_initial: true
+      - value: scheduled
+        label: 已排款
+        color: primary
+      - value: paid
+        label: 已付款
+        color: success
+      - value: disputed
+        label: 有争议
+        color: danger
+    semantics:
+      meaning: 结算单付款状态
+      filterable: true
+      filter_type: enum
+      filter_label: 付款状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: source_timesheet_ids
+    name: 关联工时单
+    type: json
+    db_column: source_timesheet_ids
+    nullable: true
+    description: 关联工时单 ID 列表（JSON 数组；反查用，校验以工时明细聚合为准 — SS11）
+    semantics:
+      meaning: 来源工时单 ID 集合
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [supplier_party_id, invoice_no]
+    unique: true
+    name: uq_ewi_supplier_invoice
+  - fields: [supplier_party_id]
+    name: idx_ewi_supplier
+  - fields: [engagement_id]
+    name: idx_ewi_engagement
+  - fields: [match_status]
+    name: idx_ewi_match_status
+  - fields: [payment_status]
+    name: idx_ewi_payment_status
+  - fields: [period_start, period_end]
+    name: idx_ewi_period
+
+relations: []

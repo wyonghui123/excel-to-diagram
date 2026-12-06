@@ -1,0 +1,370 @@
+# ============================================
+# 用工需求（engagement）— HCM 外部劳动力 P0-4
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md §3.4 / C6
+#
+# 定位: 外部劳动力域聚合根（用工需求 / SOW）。承载供应商与用工范围、预算、计费模式与状态。
+#   层级定责（SS13）: engagement = 合同是否有效；work_order = 当前是否在岗；
+#   external_worker = 生命周期。禁止跨层回写。
+#
+# 实施偏差登记（相对 spec 表定义，2026-12-05）:
+#   ① 主键 uuid → integer（平台惯例）。
+#   ② 供应商不新建 supplier 对象：复用 party(role='vendor') 作为身份锚，
+#      字段为 supplier_party_id（沿用 employee.supplier_party_id 先例）；
+#      商务属性复用 vendor_account。
+#   ③ headcount_limit 只约束外部用工自身，不占内部编制（§3.4；编制口径见 C7 独立服务）。
+#   ④ 预算金额用 type=number + decimal_places=2（平台数值惯例）。
+# ============================================
+
+id: engagement
+name: 用工需求
+table_name: engagements
+description: 外部用工需求 / SOW（供应商、范围、预算、计费模式与状态）
+display_name_field: title
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 外部用工需求
+  category: transactional
+  aliases:
+    - 用工需求
+    - 外包需求
+    - SOW
+    - engagement
+    - statement of work
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: supplier_party_id
+    name: 供应商
+    type: integer
+    db_column: supplier_party_id
+    required: true
+    description: 用工需求所属供应商（party；须具备 vendor 关系，角色校验为服务层）
+    semantics:
+      meaning: 供应商往来单位引用（party，role=vendor）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: name
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{name}"
+        columns:
+          - field: name
+            label: 供应商
+            width: 220
+    ui:
+      widget: select
+      relation: party
+
+  - id: engagement_type
+    value_help:
+      source:
+        type: enum
+        enum_type_id: engagement_engagement_type
+    name: 需求类型
+    type: string
+    db_column: engagement_type
+    required: true
+    max_length: 16
+    description: 用工需求形态
+    enum_values:
+      - value: staff_aug
+        label: 人力增补
+        color: primary
+        is_initial: true
+      - value: sow
+        label: 工作说明书
+        color: info
+      - value: milestone
+        label: 里程碑交付
+        color: success
+    semantics:
+      meaning: 用工需求形态
+      filterable: true
+      filter_type: enum
+      filter_label: 需求类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: title
+    name: 需求标题
+    type: string
+    db_column: title
+    required: true
+    max_length: 200
+    description: 用工需求标题
+    semantics:
+      meaning: 用工需求标题
+      searchable: true
+    ui:
+      widget: input
+
+  - id: description
+    name: 需求说明
+    type: text
+    db_column: description
+    nullable: true
+    description: 工作范围与交付说明
+    semantics:
+      meaning: 用工需求详细说明
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: start_date
+    name: 开始日期
+    type: date
+    db_column: start_date
+    required: true
+    description: 需求生效开始日（含）
+    semantics:
+      meaning: 需求开始日
+    ui:
+      widget: date
+
+  - id: end_date
+    name: 结束日期
+    type: date
+    db_column: end_date
+    nullable: true
+    description: 需求结束日（空表示未定）
+    semantics:
+      meaning: 需求结束日
+    ui:
+      widget: date
+
+  - id: location_id
+    name: 工作地点
+    type: integer
+    db_column: location_id
+    nullable: true
+    description: 需求主要工作地点（location.id）
+    semantics:
+      meaning: 工作地点引用
+      display:
+        type: association
+        target_type: location
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 地点编码
+            width: 140
+          - field: name
+            label: 地点名称
+            width: 200
+    ui:
+      widget: select
+      relation: location
+      clearable: true
+
+  - id: budget_amount
+    name: 预算金额
+    type: number
+    db_column: budget_amount
+    nullable: true
+    description: 需求预算金额（精度 2 位小数）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 2
+    semantics:
+      meaning: 用工需求预算金额
+      analytics:
+        category: measure
+    ui:
+      widget: number
+
+  - id: currency_code
+    name: 币种
+    type: string
+    db_column: currency_code
+    nullable: true
+    max_length: 3
+    description: 预算金额币种（ISO 4217）
+    semantics:
+      meaning: 预算币种
+      data_category: code
+    ui:
+      widget: input
+
+  - id: billing_model
+    value_help:
+      source:
+        type: enum
+        enum_type_id: engagement_billing_model
+    name: 计费模式
+    type: string
+    db_column: billing_model
+    required: true
+    max_length: 16
+    default: time_material
+    description: 结算计费模式
+    enum_values:
+      - value: time_material
+        label: 按时计费
+        color: primary
+        is_initial: true
+      - value: fixed_fee
+        label: 固定费用
+        color: info
+      - value: milestone
+        label: 里程碑
+        color: success
+    semantics:
+      meaning: 用工需求计费模式
+      filterable: true
+      filter_type: enum
+      filter_label: 计费模式
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: engagement_status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: draft
+    description: 用工需求状态（SS13：engagement 只管合同有效性）
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        is_initial: true
+      - value: approved
+        label: 已批准
+        color: primary
+      - value: active
+        label: 生效中
+        color: success
+      - value: completed
+        label: 已完成
+        color: success
+      - value: terminated
+        label: 已终止
+        color: danger
+    semantics:
+      meaning: 用工需求状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: headcount_limit
+    name: 人数上限
+    type: integer
+    db_column: headcount_limit
+    nullable: true
+    description: 本需求可派外部人员人数上限（仅限外部用工自身，不占内部编制）
+    constraints:
+      - type: numeric_range
+        gte: 1
+    semantics:
+      meaning: 外部用工人数上限
+      analytics:
+        category: measure
+    ui:
+      widget: number
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [supplier_party_id]
+    name: idx_engagement_supplier
+  - fields: [status]
+    name: idx_engagement_status
+  - fields: [start_date]
+    name: idx_engagement_start
+  - fields: [supplier_party_id, status]
+    name: idx_engagement_supplier_status
+
+relations: []

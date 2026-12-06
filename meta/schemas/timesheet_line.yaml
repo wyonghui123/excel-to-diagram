@@ -1,0 +1,236 @@
+# ============================================
+# 工时明细（timesheet_line）— HCM 外部劳动力 P0-5
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md
+#       §3.4 / §5.5 / §14 SS11
+#
+# 定位: timesheet 的逐日工时行（父对象子表，不单独成菜单）。
+#   父表 total_hours 由此表聚合（SS11：校验一律用明细聚合，不得用投影反推）。
+#
+# 实施偏差登记（相对 spec 表定义，2026-12-05）:
+#   ① 主键 uuid → integer（平台惯例）。
+#   ② approver_id 指向 party(person)：平台人员统一以 party 为身份锚，
+#      审批人通常为内部员工，故用 party 关联（服务层校验其员工身份）。
+#   ③ hours + ot_hours ≤ 24 的跨列约束 SQLite 无法表达，由服务层守卫。
+#   ④ 工时精度统一 decimal_places=2（支持半小时粒度）。
+# ============================================
+
+id: timesheet_line
+name: 工时明细
+table_name: timesheet_lines
+description: 工时单逐日明细（工作日期、正常/加班工时、任务说明与审批人）
+parent_object: timesheet
+display_name_field: work_date
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 工时明细
+  category: core_entity
+  aliases:
+    - 工时明细
+    - 工时行
+    - timesheet line
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: timesheet_id
+    name: 工时单
+    type: integer
+    db_column: timesheet_id
+    required: true
+    description: 所属工时单（父字段）
+    semantics:
+      meaning: 工时单引用
+      display:
+        type: association
+        target_type: timesheet
+        display_field: timesheet_no
+    value_help:
+      source:
+        type: bo
+        target_bo: timesheet
+        value_field: id
+        display_field: timesheet_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{timesheet_no}"
+        columns:
+          - field: timesheet_no
+            label: 工时单号
+            width: 180
+    ui:
+      widget: select
+      relation: timesheet
+      hidden_in_form: true
+
+  - id: work_date
+    name: 工作日期
+    type: date
+    db_column: work_date
+    required: true
+    description: 工时发生的自然日（须落在工时单周期内，服务层校验）
+    semantics:
+      meaning: 工作日期
+    ui:
+      widget: date
+
+  - id: hours
+    name: 正常工时
+    type: number
+    db_column: hours
+    required: true
+    default: 0
+    description: 正常工时（小时，精度 2 位）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 24
+        decimal_places: 2
+    semantics:
+      meaning: 正常工时
+      analytics:
+        category: measure
+    ui:
+      widget: number
+
+  - id: ot_hours
+    name: 加班工时
+    type: number
+    db_column: ot_hours
+    nullable: true
+    default: 0
+    description: 加班工时（小时，精度 2 位）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 24
+        decimal_places: 2
+    semantics:
+      meaning: 加班工时
+      analytics:
+        category: measure
+    ui:
+      widget: number
+
+  - id: task_desc
+    name: 任务说明
+    type: text
+    db_column: task_desc
+    nullable: true
+    description: 当日工作内容说明
+    semantics:
+      meaning: 任务说明
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: approver_id
+    name: 审批人
+    type: integer
+    db_column: approver_id
+    nullable: true
+    description: 工时审批人（party(person)；须为内部员工，服务层校验）
+    semantics:
+      meaning: 审批人引用（party，person）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: person
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 人员编号
+            width: 160
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: party
+      clearable: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [timesheet_id]
+    name: idx_timesheet_line_sheet
+  - fields: [work_date]
+    name: idx_timesheet_line_work_date
+  - fields: [timesheet_id, work_date]
+    name: idx_timesheet_line_sheet_date
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true

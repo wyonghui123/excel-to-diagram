@@ -1,0 +1,315 @@
+# ============================================
+# 资质定义（qualification_def）— HCM 资质合规 P0-2
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md §3.2 / §14 SS9
+# 定位: 资质目录（定义层）。资质与技能目录一对一关联（skill_id → skills），不重复维护。
+# 边界（SS9）: 内部员工与外部人员的持有事实统一落 qualification_holding(holder_party_id)；
+#   供应商资质属采购域，走 supplier_qualification（P0-5），不进本域。
+# ============================================
+
+id: qualification_def
+name: 资质定义
+table_name: qualification_defs
+description: 资质目录（定义层）：教育 / 执业许可 / 认证 / 安全 / 语言 / 技能证书
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 资质定义
+  category: core_entity
+  aliases:
+    - 资质
+    - 资格证书
+    - qualification
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 资质编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 64
+    description: 资质编码（全局唯一；requirement / holding 按此编码引用）
+    semantics:
+      meaning: 资质业务代码
+      business_key: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: skill_id
+    name: 关联技能
+    type: integer
+    db_column: skill_id
+    nullable: true
+    description: 关联技能目录（skills.id）；资质与技能一对一关联，不重复维护（SS9）
+    semantics:
+      meaning: 技能目录引用
+      display:
+        type: association
+        target_type: skill
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: skill
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 技能编码
+            width: 160
+          - field: name
+            label: 技能名称
+            width: 180
+    ui:
+      widget: select
+      relation: skill
+      clearable: true
+
+  - id: name
+    name: 资质名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 200
+    description: 资质名称
+    semantics:
+      meaning: 资质名称
+      display_name: true
+      searchable: true
+    ui:
+      widget: input
+
+  - id: category
+    value_help:
+      source:
+        type: enum
+        enum_type_id: qualification_def_category
+    name: 资质类别
+    type: string
+    db_column: category
+    required: true
+    max_length: 32
+    description: 资质类别
+    enum_values:
+      - value: education
+        label: 学历
+      - value: professional_license
+        label: 执业许可
+      - value: certification
+        label: 认证
+      - value: safety
+        label: 安全资质
+      - value: language
+        label: 语言能力
+      - value: skill_cert
+        label: 技能证书
+    semantics:
+      meaning: 资质类别
+      filterable: true
+      filter_type: enum
+      filter_label: 资质类别
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: issuing_authority
+    name: 发证机构
+    type: string
+    db_column: issuing_authority
+    nullable: true
+    max_length: 200
+    description: 发证机构
+    semantics:
+      meaning: 发证机构
+    ui:
+      widget: input
+
+  - id: country_code
+    name: 适用国家/地区
+    type: string
+    db_column: country_code
+    nullable: true
+    max_length: 3
+    description: ISO 3166-1 alpha-3；空表示不限
+    semantics:
+      meaning: 适用国家/地区代码
+      data_category: code
+    ui:
+      widget: input
+
+  - id: validity_months
+    name: 有效期（月）
+    type: integer
+    db_column: validity_months
+    nullable: true
+    description: 有效期月数；空表示长期有效
+    semantics:
+      meaning: 有效期月数
+      analytics:
+        category: measure
+    ui:
+      widget: number
+
+  - id: reverification_cycle_months
+    name: 复核周期（月）
+    type: integer
+    db_column: reverification_cycle_months
+    nullable: true
+    description: 定期复核周期；法定资质默认 12 / 24
+    semantics:
+      meaning: 复核周期月数
+      analytics:
+        category: measure
+    ui:
+      widget: number
+
+  - id: renewal_rule
+    value_help:
+      source:
+        type: enum
+        enum_type_id: qualification_def_renewal_rule
+    name: 续期规则
+    type: string
+    db_column: renewal_rule
+    max_length: 32
+    default: none
+    description: 续期方式
+    enum_values:
+      - value: none
+        label: 不续期
+      - value: exam
+        label: 考试
+      - value: training
+        label: 培训
+      - value: ceu
+        label: 继续教育学分
+      - value: employer_attest
+        label: 雇主证明
+    semantics:
+      meaning: 续期规则
+      filterable: true
+      filter_type: enum
+      filter_label: 续期规则
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: is_legally_required
+    name: 是否法定资质
+    type: boolean
+    db_column: is_legally_required
+    default: false
+    description: 法定资质过期即失效并硬阻断排班 / 上岗（C3）
+    semantics:
+      meaning: 法定资质标记
+    ui:
+      widget: switch
+
+  - id: level_model
+    name: 等级模型
+    type: text
+    db_column: level_model
+    nullable: true
+    description: 等级定义 JSON（如初级 / 中级 / 高级）
+    semantics:
+      meaning: 等级模型 JSON
+      data_category: config
+    ui:
+      widget: textarea
+      hidden_in_list: true
+
+  - id: status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: qualification_def_status
+    name: 状态
+    type: string
+    db_column: status
+    max_length: 16
+    default: active
+    description: 资质定义状态
+    enum_values:
+      - value: active
+        label: 启用
+      - value: retired
+        label: 已停用
+    semantics:
+      meaning: 资质定义状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [status]
+    name: idx_qualification_def_status
+  - fields: [skill_id]
+    name: idx_qualification_def_skill
+
+relations: []

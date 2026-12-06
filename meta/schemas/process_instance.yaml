@@ -1,0 +1,353 @@
+# ============================================
+# 业务流程实例（process_instance）— HCM 流程域 P0-6
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md
+#       §2 流程域 / §3.5 / §5.6 状态机 / §14 SS16（状态机唯一真源）
+#
+# 定位: 业务可见的流程实例（入转调离、外派、外部人员入场/离场等），承载
+#   「审批 → 待生效 → 执行 → 失败/恢复」的业务状态机；journey / journey_task
+#   挂在其实例之下。state 的唯一真源即本表（SS16）。
+#
+# 实施偏差登记（相对 spec 表定义，2026-12-05）:
+#   ① 平台此前**不存在** process_instance 对象（spec §3.5 按「既有对象扩展」描述，
+#      与实际不符）。平台既有的 workflow_run 是技术编排实例（table=workflow_runs，
+#      刻意不建 status、skip_generic_api，进度由子任务派生），不能承载业务四态。
+#      故按 spec 新建独立业务对象 process_instance，不改动 workflow_run（登记偏差）。
+#   ② 主键 uuid → integer（平台惯例）。
+#   ③ process_no 为平台补充的唯一业务编号（spec 未列），用于列表/引用辨识。
+#   ④ state 采用完整 process_state 码表（含新增 approved_waiting / processing /
+#      failed / reactivated），按 §5.6 状态机流转，不做数据库原生 enum。
+#   ⑤ effective_date / failed_step / retryable 依据 §5.6：待生效需生效日；
+#      failed 必须记录失败步骤与可重试标记。
+#   ⑥ subject_party_id 可空：流程实例允许先建流程后绑定对象（如批量入职准备）。
+# ============================================
+
+id: process_instance
+name: 业务流程实例
+table_name: process_instances
+description: 业务可见的流程实例（审批、待生效、执行、失败恢复的业务状态机）
+display_name_field: process_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 业务流程实例
+  category: transactional
+  aliases:
+    - 流程实例
+    - 业务流程
+    - process instance
+    - business process
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: process_no
+    name: 流程编号
+    type: string
+    db_column: process_no
+    required: true
+    unique: true
+    max_length: 64
+    description: 流程实例的唯一业务编号
+    semantics:
+      meaning: 流程实例唯一编号
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: process_type
+    value_help:
+      source:
+        type: enum
+        enum_type_id: process_instance_process_type
+    name: 流程类型
+    type: string
+    db_column: process_type
+    required: true
+    max_length: 24
+    default: onboarding
+    description: 流程所属业务类型
+    enum_values:
+      - value: onboarding
+        label: 入职
+        color: primary
+        is_initial: true
+      - value: offboarding
+        label: 离职
+        color: warning
+      - value: transfer
+        label: 调动
+        color: info
+      - value: mobility
+        label: 外派
+        color: info
+      - value: external_onboarding
+        label: 外部人员入场
+        color: primary
+      - value: external_offboarding
+        label: 外部人员离场
+        color: warning
+      - value: other
+        label: 其他
+        color: info
+    semantics:
+      meaning: 流程业务类型
+      filterable: true
+      filter_type: enum
+      filter_label: 流程类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: title
+    name: 流程标题
+    type: string
+    db_column: title
+    required: true
+    max_length: 200
+    description: 流程实例标题（便于待办与列表辨识）
+    semantics:
+      meaning: 流程标题
+      searchable: true
+    ui:
+      widget: input
+
+  - id: subject_party_id
+    name: 流程对象
+    type: integer
+    db_column: subject_party_id
+    nullable: true
+    description: 流程所针对的自然人（party_type='person'；可后补）
+    semantics:
+      meaning: 流程对象人员引用（party，person）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: person
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 身份编号
+            width: 160
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: party
+      clearable: true
+
+  - id: state
+    value_help:
+      source:
+        type: enum
+        enum_type_id: process_instance_state
+    name: 流程状态
+    type: string
+    db_column: state
+    required: true
+    max_length: 24
+    default: draft
+    description: 流程状态机（§5.6；唯一真源 = 本字段，SS16）
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        is_initial: true
+      - value: in_progress
+        label: 进行中
+        color: primary
+      - value: pending_approval
+        label: 待审批
+        color: warning
+      - value: approved
+        label: 已批准
+        color: primary
+      - value: approved_waiting
+        label: 已批准待生效
+        color: primary
+      - value: processing
+        label: 执行中
+        color: primary
+      - value: failed
+        label: 执行失败
+        color: danger
+      - value: completed
+        label: 已完成
+        color: success
+      - value: rejected
+        label: 已驳回
+        color: danger
+      - value: withdrawn
+        label: 已撤回
+        color: info
+      - value: reactivated
+        label: 已恢复
+        color: warning
+      - value: corrected
+        label: 已更正
+        color: info
+      - value: reversed
+        label: 已冲销
+        color: info
+    semantics:
+      meaning: 流程状态
+      filterable: true
+      filter_type: enum
+      filter_label: 流程状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: effective_date
+    name: 生效日期
+    type: date
+    db_column: effective_date
+    nullable: true
+    description: 业务生效日（approved_waiting 表示已批准但未到生效日）
+    semantics:
+      meaning: 流程业务生效日
+    ui:
+      widget: date
+
+  - id: failed_step
+    name: 失败步骤
+    type: string
+    db_column: failed_step
+    nullable: true
+    max_length: 128
+    description: 执行失败时的失败步骤（state=failed 必填，服务层校验）
+    semantics:
+      meaning: 流程失败步骤
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+      clearable: true
+
+  - id: is_retryable
+    name: 可重试
+    type: boolean
+    db_column: is_retryable
+    default: false
+    description: 失败后是否允许重试（state=failed 时由服务层判定）
+    semantics:
+      meaning: 失败可重试标记
+    ui:
+      widget: switch
+
+  - id: state_changed_at
+    name: 状态变更时间
+    type: datetime
+    db_column: state_changed_at
+    nullable: true
+    description: 最近一次状态变更时间
+    semantics:
+      meaning: 状态变更时刻
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: completed_at
+    name: 完成时间
+    type: datetime
+    db_column: completed_at
+    nullable: true
+    description: 流程完成时间（state=completed 时填写）
+    semantics:
+      meaning: 流程完成时刻
+    ui:
+      widget: datetime
+      clearable: true
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+    description: 流程说明、失败原因或恢复说明
+    semantics:
+      meaning: 流程备注
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [process_no]
+    unique: true
+    name: uq_process_instance_no
+  - fields: [state]
+    name: idx_process_instance_state
+  - fields: [process_type]
+    name: idx_process_instance_type
+  - fields: [subject_party_id]
+    name: idx_process_instance_subject
+
+relations: []

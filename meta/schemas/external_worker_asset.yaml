@@ -1,0 +1,271 @@
+# ============================================
+# 外部人员资产领用（external_worker_asset）— HCM 外部劳动力 P0-6
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md §3.4
+#
+# 定位: 外部人员领用 / 归还企业资产的记录（父对象子表，不单独成菜单）。
+#   一处领用一条记录，离场时回收，是「谁当前持有什么资产」的唯一事实源。
+#
+# 实施偏差登记（相对 spec 表定义，2026-12-05）:
+#   ① 主键 uuid → integer（平台惯例）。
+#   ② 不新建 asset 资产主数据：平台已存在 equipment（table=equipment，
+#      business_key=equipment_no，含 asset_class / lifecycle_status），
+#      本对象只做「外部人员—资产」的领用分配记录，字段 equipment_id。
+#      spec 的 asset_type / asset_no 落到 equipment.asset_class / equipment_no（登记偏差）。
+#   ③ issue_no 为平台补充的唯一业务编号（spec 未列），用于列表/引用辨识。
+#   ④ status 枚举 spec 未列，按领用生命周期补
+#      assigned / returned / lost / damaged / written_off。
+#   ⑤ issued_at / returned_at 使用 datetime（精确到时刻，便于回收审计）。
+#   ⑥ parent_object=external_worker：领用记录挂在人员下，不单独建菜单。
+# ============================================
+
+id: external_worker_asset
+name: 外部人员资产领用
+table_name: external_worker_assets
+description: 外部人员领用与归还企业资产的记录（设备引用、领用/归还时间、状态）
+parent_object: external_worker
+display_name_field: issue_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 外部人员资产领用记录
+  category: transactional
+  aliases:
+    - 资产领用
+    - 资产分配
+    - 设备领用
+    - external worker asset
+    - asset assignment
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: issue_no
+    name: 领用单号
+    type: string
+    db_column: issue_no
+    required: true
+    unique: true
+    max_length: 64
+    description: 资产领用记录的唯一业务编号
+    semantics:
+      meaning: 领用记录唯一编号
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+      hidden_in_form: true
+
+  - id: external_worker_id
+    name: 外部人员
+    type: integer
+    db_column: external_worker_id
+    required: true
+    description: 领用资产的外部人员（父字段）
+    semantics:
+      meaning: 外部人员引用
+      display:
+        type: association
+        target_type: external_worker
+        display_field: external_worker_no
+    value_help:
+      source:
+        type: bo
+        target_bo: external_worker
+        value_field: id
+        display_field: external_worker_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{external_worker_no}"
+        columns:
+          - field: external_worker_no
+            label: 外部人员编号
+            width: 180
+    ui:
+      widget: select
+      relation: external_worker
+      hidden_in_form: true
+
+  - id: equipment_id
+    name: 领用资产
+    type: integer
+    db_column: equipment_id
+    required: true
+    description: 领用的设备 / 资产（equipment.id；资产主数据唯一真源）
+    semantics:
+      meaning: 设备引用
+      display:
+        type: association
+        target_type: equipment
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: equipment
+        value_field: id
+        display_field: name
+        code_field: equipment_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{equipment_no} - {name}"
+        columns:
+          - field: equipment_no
+            label: 设备编号
+            width: 180
+          - field: name
+            label: 设备名称
+            width: 220
+    ui:
+      widget: select
+      relation: equipment
+
+  - id: issued_at
+    name: 领用时间
+    type: datetime
+    db_column: issued_at
+    required: true
+    description: 资产交付给外部人员的时间
+    semantics:
+      meaning: 资产领用时刻
+    ui:
+      widget: datetime
+
+  - id: returned_at
+    name: 归还时间
+    type: datetime
+    db_column: returned_at
+    nullable: true
+    description: 资产归还时间（空表示尚未归还）
+    semantics:
+      meaning: 资产归还时刻
+    ui:
+      widget: datetime
+
+  - id: status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: external_worker_asset_status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: assigned
+    description: 资产领用状态
+    enum_values:
+      - value: assigned
+        label: 已领用
+        color: success
+        is_initial: true
+      - value: returned
+        label: 已归还
+        color: info
+      - value: lost
+        label: 遗失
+        color: danger
+      - value: damaged
+        label: 损坏
+        color: warning
+      - value: written_off
+        label: 已核销
+        color: info
+    semantics:
+      meaning: 资产领用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: notes
+    name: 备注
+    type: text
+    db_column: notes
+    nullable: true
+    description: 领用说明、归还状况或遗失处理说明
+    semantics:
+      meaning: 领用备注
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [issue_no]
+    unique: true
+    name: uq_ext_worker_asset_issue_no
+  - fields: [external_worker_id]
+    name: idx_ext_worker_asset_worker
+  - fields: [equipment_id]
+    name: idx_ext_worker_asset_equipment
+  - fields: [status]
+    name: idx_ext_worker_asset_status
+  - fields: [external_worker_id, status]
+    name: idx_ext_worker_asset_worker_status
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true

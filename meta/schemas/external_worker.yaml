@@ -1,0 +1,543 @@
+# ============================================
+# 外部人员（external_worker）— HCM 外部劳动力 P0-4
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md
+#       §3.4 / C6 / R3 / §14 SS8（do_not_rehire 只读投影）、SS21（person_id NOT NULL 身份锚）、
+#       SS22（合并单位为 party）、SS23（外部人员账号角色）
+#
+# 定位: 外部劳动力域聚合根。身份锚 = party(person)（person_id NOT NULL）；
+#   本对象是 party 的「类型记录」，不是第二套人员身份表（SS21 / SS22 / §10 明确不新建）。
+#   红线: 本表不允许存在 employment_id 列（C6 / R3），外部人员不得进入 employee / employment。
+#
+# 实施偏差登记（相对 spec 表定义，2026-12-05）:
+#   ① 主键 uuid → integer（平台既有对象惯例，全库统一）。
+#   ② 供应商不新建 supplier 对象：复用 party(role='vendor') 作为身份锚（沿用
+#      employee.supplier_party_id 先例），商务属性复用 vendor_account
+#      （supplier_type / performance_score 已增量至该对象）；本对象字段为 supplier_party_id。
+#   ③ 证件 id_type / id_number_encrypted 不落本表：证件唯一真源 = person_identification
+#      （C2 / SS19）；建 worker 前走 person_match_check（强匹配 (tenant_id, id_type, id_number_hash)）。
+#   ④ full_name 不冗余：姓名唯一真源 = party.name（person_id 已 NOT NULL）。
+#   ⑤ gender_code / birth_date 保留：person_profile 一期已移除该两列（其 v1.2 范围收缩），
+#      无其他真源，作为外部人员最小身份集补充。
+#   ⑥ do_not_rehire 为只读投影（SS8），唯一真源 = do_not_rehire 表；UI readonly，禁止业务直写。
+#   ⑦ engagement_id 可空：外部人员可先建档后派工（SS13 分层定责：worker=生命周期、engagement=合同有效性）。
+#   ⑧ person_id 的 party_type='person' 类型守卫为服务层校验（同 person_profile D2-A）。
+# ============================================
+
+id: external_worker
+name: 外部人员
+table_name: external_workers
+description: 外部劳动力人员（供应商派驻 / 独立承包商；身份锚 party(person)，无 employment 结构）
+display_name_field: external_worker_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 外部人员
+  category: core_entity
+  aliases:
+    - 外部人员
+    - 外协人员
+    - 外包人员
+    - external worker
+    - contingent worker
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: supplier_party_id
+    name: 所属供应商
+    type: integer
+    db_column: supplier_party_id
+    required: true
+    description: 外部人员所属供应商（party；须具备 vendor 关系，角色校验为服务层）
+    semantics:
+      meaning: 供应商往来单位引用（party，role=vendor）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: name
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{name}"
+        columns:
+          - field: name
+            label: 供应商
+            width: 220
+    ui:
+      widget: select
+      relation: party
+
+  - id: person_id
+    name: 自然人身份
+    type: integer
+    db_column: person_id
+    required: true
+    description: 身份锚 → parties.id（party_type='person'；NOT NULL，建前须 person_match_check）
+    semantics:
+      meaning: 自然人身份主体引用（party，person）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: person
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 身份编号
+            width: 160
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: party
+
+  - id: user_id
+    name: 登录账号
+    type: integer
+    db_column: user_id
+    nullable: true
+    description: 外部人员账号（入场默认创建，仅授外部人员权限集；离场停用、保留 person）
+    semantics:
+      meaning: 登录账号引用
+      display:
+        type: association
+        target_type: user
+        display_field: username
+    value_help:
+      source:
+        type: bo
+        target_bo: user
+        value_field: id
+        display_field: username
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{username}"
+        columns:
+          - field: username
+            label: 用户名
+            width: 160
+    ui:
+      widget: select
+      relation: user
+      clearable: true
+
+  - id: external_worker_no
+    name: 外部人员编号
+    type: string
+    db_column: external_worker_no
+    required: true
+    unique: true
+    max_length: 64
+    description: 外部人员业务编号（全局唯一，对应 VNDLY Unique Worker ID）
+    semantics:
+      meaning: 外部人员唯一编号
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: gender_code
+    name: 性别
+    type: string
+    db_column: gender_code
+    nullable: true
+    max_length: 16
+    description: 性别（码表 gender；person_profile 未承载，故置于本表）
+    semantics:
+      meaning: 性别
+      data_category: code
+    ui:
+      widget: input
+
+  - id: birth_date
+    name: 出生日期
+    type: date
+    db_column: birth_date
+    nullable: true
+    description: 出生日期（person_profile 未承载，故置于本表）
+    semantics:
+      meaning: 出生日期
+    ui:
+      widget: date
+
+  - id: worker_category
+    value_help:
+      source:
+        type: enum
+        enum_type_id: external_worker_worker_category
+    name: 人员类别
+    type: string
+    db_column: worker_category
+    required: true
+    max_length: 16
+    default: contractor
+    description: 业务人员类别（与 classification_status 法律定性正交，禁止互推 — SS14）
+    enum_values:
+      - value: contractor
+        label: 承包商
+        color: primary
+        is_initial: true
+      - value: consultant
+        label: 顾问
+        color: info
+      - value: intern
+        label: 实习生
+        color: success
+      - value: volunteer
+        label: 志愿者
+        color: info
+      - value: student
+        label: 学生
+        color: info
+      - value: seasonal
+        label: 季节性用工
+        color: warning
+    semantics:
+      meaning: 外部人员业务类别
+      filterable: true
+      filter_type: enum
+      filter_label: 人员类别
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: engagement_id
+    name: 当前主用工
+    type: integer
+    db_column: engagement_id
+    nullable: true
+    description: 当前主用工需求（engagement.id；可空，先建档后派工）
+    semantics:
+      meaning: 当前主用工需求引用
+      display:
+        type: association
+        target_type: engagement
+        display_field: title
+    value_help:
+      source:
+        type: bo
+        target_bo: engagement
+        value_field: id
+        display_field: title
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{title}"
+        columns:
+          - field: title
+            label: 用工需求
+            width: 220
+    ui:
+      widget: select
+      relation: engagement
+      clearable: true
+
+  - id: work_location_id
+    name: 工作地点
+    type: integer
+    db_column: work_location_id
+    nullable: true
+    description: 外部人员工作地点（location.id）
+    semantics:
+      meaning: 工作地点引用
+      display:
+        type: association
+        target_type: location
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 地点编码
+            width: 140
+          - field: name
+            label: 地点名称
+            width: 200
+    ui:
+      widget: select
+      relation: location
+      clearable: true
+
+  - id: start_date
+    name: 入场日期
+    type: date
+    db_column: start_date
+    required: true
+    description: 外部人员入场生效日（含）
+    semantics:
+      meaning: 入场开始日
+    ui:
+      widget: date
+
+  - id: end_date
+    name: 离场日期
+    type: date
+    db_column: end_date
+    nullable: true
+    description: 外部人员离场日期（空表示在场）
+    semantics:
+      meaning: 离场结束日
+    ui:
+      widget: date
+
+  - id: status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: external_worker_status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: onboarding
+    description: 外部人员生命周期状态（SS13：worker 只管生命周期，不跨层回写）
+    enum_values:
+      - value: onboarding
+        label: 入场中
+        color: warning
+        is_initial: true
+      - value: active
+        label: 在场
+        color: success
+      - value: offboarding
+        label: 离场中
+        color: warning
+      - value: inactive
+        label: 已离场
+        color: info
+      - value: blocked
+        label: 已阻断
+        color: danger
+    semantics:
+      meaning: 外部人员生命周期状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: classification_status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: external_worker_classification_status
+    name: 用工分类定性
+    type: string
+    db_column: classification_status
+    required: true
+    max_length: 16
+    default: pending_review
+    description: 法律定性（与 worker_category 正交，禁止互推 — SS14）
+    enum_values:
+      - value: pending_review
+        label: 待复核
+        color: warning
+        is_initial: true
+      - value: contractor
+        label: 独立承包商
+        color: success
+      - value: employee_like
+        label: 类雇员
+        color: danger
+      - value: reclassified
+        label: 已重分类
+        color: info
+    semantics:
+      meaning: 用工法律定性
+      filterable: true
+      filter_type: enum
+      filter_label: 用工分类
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: classification_basis
+    value_help:
+      source:
+        type: enum
+        enum_type_id: external_worker_classification_basis
+    name: 分类依据
+    type: string
+    db_column: classification_basis
+    nullable: true
+    max_length: 32
+    description: 分类判定依据
+    enum_values:
+      - value: abc
+        label: ABC 测试
+      - value: economic_realities
+        label: 经济实质
+      - value: irs_20_factor
+        label: IRS 20 因素
+      - value: local_law
+        label: 当地法规
+    semantics:
+      meaning: 用工分类判定依据
+      filterable: true
+      filter_type: enum
+      filter_label: 分类依据
+      filter_scope: local
+    ui:
+      widget: select
+      clearable: true
+
+  - id: classification_review_date
+    name: 分类复核日期
+    type: date
+    db_column: classification_review_date
+    nullable: true
+    description: 下一次用工分类复核日期
+    semantics:
+      meaning: 分类复核日期
+    ui:
+      widget: date
+
+  - id: classification_evidence_ref
+    name: 分类证据引用
+    type: string
+    db_column: classification_evidence_ref
+    nullable: true
+    max_length: 512
+    description: 分类复核证据附件引用
+    semantics:
+      meaning: 分类复核证据引用
+      data_category: code
+    ui:
+      widget: input
+      hidden_in_list: true
+
+  - id: is_do_not_rehire
+    name: 不再录用
+    type: boolean
+    db_column: is_do_not_rehire
+    default: false
+    readonly: true
+    description: 只读投影：源自 do_not_rehire 表（SS8），禁止业务直写
+    semantics:
+      meaning: 不再录用标记（只读投影）
+    ui:
+      widget: switch
+      readonly: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [external_worker_no]
+    unique: true
+    name: uq_external_worker_no
+  - fields: [supplier_party_id]
+    name: idx_external_worker_supplier
+  - fields: [person_id]
+    name: idx_external_worker_person
+  - fields: [engagement_id]
+    name: idx_external_worker_engagement
+  - fields: [status]
+    name: idx_external_worker_status
+
+relations: []

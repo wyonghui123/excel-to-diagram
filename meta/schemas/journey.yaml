@@ -1,0 +1,347 @@
+# ============================================
+# 人员旅程（journey）— HCM 流程域 P0-6
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md
+#       §2 流程域 / §3.5（journey 字段）/ §6.3 ⑥⑦
+#
+# 定位: 跨部门任务的容器（入职 / 离职 / 调动 / 外派），挂在一个 process_instance 下，
+#   任务明细由 journey_task 承载（账号、资产、培训、知识转移、结算）。
+#
+# 实施偏差登记（相对 spec 表定义，2026-12-05）:
+#   ① 主键 uuid → integer（平台惯例）。
+#   ② journey_no 为平台补充的唯一业务编号（spec 未列），用于列表/引用辨识。
+#   ③ status 枚举 spec 未明确，按旅程生命周期补
+#      draft / in_progress / on_hold / completed / cancelled。
+#   ④ process_instance_id 必填：流程域聚合根为 process_instance（§2），
+#      journey 必须挂在其实例下，不单独漂移。
+#   ⑤ owner_id 落为 owner_party_id（party(person)），平台人员统一以 party 为身份锚。
+# ============================================
+
+id: journey
+name: 人员旅程
+table_name: journeys
+description: 跨部门任务容器（入职/离职/调动/外派旅程，含负责人、状态与截止日）
+display_name_field: journey_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 人员旅程
+  category: transactional
+  aliases:
+    - 人员旅程
+    - 入职旅程
+    - 离职旅程
+    - journey
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: journey_no
+    name: 旅程编号
+    type: string
+    db_column: journey_no
+    required: true
+    unique: true
+    max_length: 64
+    description: 人员旅程的唯一业务编号
+    semantics:
+      meaning: 旅程唯一编号
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: process_instance_id
+    name: 流程实例
+    type: integer
+    db_column: process_instance_id
+    required: true
+    description: 所属业务流程实例（聚合根，§2）
+    semantics:
+      meaning: 流程实例引用
+      display:
+        type: association
+        target_type: process_instance
+        display_field: process_no
+    value_help:
+      source:
+        type: bo
+        target_bo: process_instance
+        value_field: id
+        display_field: process_no
+        code_field: process_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{process_no}"
+        columns:
+          - field: process_no
+            label: 流程编号
+            width: 180
+          - field: title
+            label: 流程标题
+            width: 240
+    ui:
+      widget: select
+      relation: process_instance
+
+  - id: journey_type
+    value_help:
+      source:
+        type: enum
+        enum_type_id: journey_journey_type
+    name: 旅程类型
+    type: string
+    db_column: journey_type
+    required: true
+    max_length: 16
+    default: onboarding
+    description: 旅程业务类型
+    enum_values:
+      - value: onboarding
+        label: 入职
+        color: primary
+        is_initial: true
+      - value: offboarding
+        label: 离职
+        color: warning
+      - value: transfer
+        label: 调动
+        color: info
+      - value: mobility
+        label: 外派
+        color: info
+    semantics:
+      meaning: 旅程业务类型
+      filterable: true
+      filter_type: enum
+      filter_label: 旅程类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: subject_party_id
+    name: 旅程对象
+    type: integer
+    db_column: subject_party_id
+    required: true
+    description: 旅程所针对的自然人（party_type='person'；内部员工或外部人员）
+    semantics:
+      meaning: 旅程对象人员引用（party，person）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: person
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 身份编号
+            width: 160
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: party
+
+  - id: owner_party_id
+    name: 旅程负责人
+    type: integer
+    db_column: owner_party_id
+    required: true
+    description: 旅程负责人（party_type='person'，通常为 HRBP / 用工经理）
+    semantics:
+      meaning: 旅程负责人引用（party，person）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: person
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 身份编号
+            width: 160
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: party
+
+  - id: status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: journey_status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: draft
+    description: 旅程状态
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        is_initial: true
+      - value: in_progress
+        label: 进行中
+        color: primary
+      - value: on_hold
+        label: 已挂起
+        color: warning
+      - value: completed
+        label: 已完成
+        color: success
+      - value: cancelled
+        label: 已取消
+        color: info
+    semantics:
+      meaning: 旅程状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: due_date
+    name: 截止日期
+    type: date
+    db_column: due_date
+    required: true
+    description: 旅程整体完成的截止日期
+    semantics:
+      meaning: 旅程截止日期
+    ui:
+      widget: date
+
+  - id: completed_at
+    name: 完成时间
+    type: datetime
+    db_column: completed_at
+    nullable: true
+    description: 旅程完成时间（status=completed 时填写）
+    semantics:
+      meaning: 旅程完成时刻
+    ui:
+      widget: datetime
+      clearable: true
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+    description: 旅程范围、特殊安排或挂起原因
+    semantics:
+      meaning: 旅程备注
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [journey_no]
+    unique: true
+    name: uq_journey_no
+  - fields: [process_instance_id]
+    name: idx_journey_process
+  - fields: [subject_party_id]
+    name: idx_journey_subject
+  - fields: [owner_party_id]
+    name: idx_journey_owner
+  - fields: [status]
+    name: idx_journey_status
+  - fields: [due_date]
+    name: idx_journey_due_date
+
+relations: []

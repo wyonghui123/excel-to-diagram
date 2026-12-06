@@ -1,0 +1,250 @@
+# ============================================
+# 派遣包（assignment_package）— HCM 外派 P0-3
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md §3.3 / C4
+#
+# 定位: global_assignment 的组成部分明细（住房 / 交通 / 教育 / 生活补贴 / 艰苦补贴 / 搬迁 / 探亲），
+#   作为父对象详情页子表，不单独成菜单。
+# 约束: 唯一 (global_assignment_id, component_code, effective_start)，防止同一起始日重复登记。
+# 实施偏差: 主键 uuid → integer；amount 用 type=number + decimal_places=4（平台数值惯例）。
+# ============================================
+
+id: assignment_package
+name: 派遣包
+table_name: assignment_packages
+description: 外派派遣包明细（按组成项与生效期登记金额、币种、频率与应税标记）
+parent_object: global_assignment
+display_name_field: component_code
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 派遣包组成项
+  category: core_entity
+  aliases:
+    - 派遣包
+    - 外派补贴
+    - assignment package
+    - expat package
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: global_assignment_id
+    name: 外派主记录
+    type: integer
+    db_column: global_assignment_id
+    required: true
+    description: 所属外派主记录（父字段）
+    semantics:
+      meaning: 外派主记录引用
+      display:
+        type: association
+        target_type: global_assignment
+        display_field: person_id
+    value_help:
+      source:
+        type: bo
+        target_bo: global_assignment
+        value_field: id
+        display_field: person_id
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{person_id}"
+        columns:
+          - field: person_id
+            label: 外派人员
+            width: 200
+    ui:
+      widget: select
+      relation: global_assignment
+      hidden_in_form: true
+
+  - id: component_code
+    value_help:
+      source:
+        type: enum
+        enum_type_id: assignment_package_component_code
+    name: 组成项
+    type: string
+    db_column: component_code
+    required: true
+    max_length: 32
+    description: 派遣包组成项
+    enum_values:
+      - value: housing
+        label: 住房
+      - value: transport
+        label: 交通
+      - value: education
+        label: 子女教育
+      - value: cola
+        label: 生活成本补贴
+      - value: hardship
+        label: 艰苦补贴
+      - value: relocation
+        label: 搬迁
+      - value: home_leave
+        label: 探亲
+    semantics:
+      meaning: 派遣包组成项
+      filterable: true
+      filter_type: enum
+      filter_label: 组成项
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: amount
+    name: 金额
+    type: number
+    db_column: amount
+    required: true
+    default: 0
+    description: 组成项金额（精度 4 位小数）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 派遣包金额
+      analytics:
+        category: measure
+    ui:
+      widget: number
+
+  - id: currency_code
+    name: 币种
+    type: string
+    db_column: currency_code
+    required: true
+    max_length: 3
+    description: ISO 4217 币种代码
+    semantics:
+      meaning: 金额币种
+      data_category: code
+    ui:
+      widget: input
+
+  - id: frequency
+    value_help:
+      source:
+        type: enum
+        enum_type_id: assignment_package_frequency
+    name: 发放频率
+    type: string
+    db_column: frequency
+    required: true
+    max_length: 16
+    default: monthly
+    description: 发放频率
+    enum_values:
+      - value: monthly
+        label: 按月
+        is_initial: true
+      - value: one_time
+        label: 一次性
+      - value: annual
+        label: 按年
+    semantics:
+      meaning: 发放频率
+      filterable: true
+      filter_type: enum
+      filter_label: 发放频率
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: is_taxable
+    name: 是否应税
+    type: boolean
+    db_column: is_taxable
+    default: false
+    description: 是否计入应税所得（供薪酬引擎消费）
+    semantics:
+      meaning: 应税标记
+    ui:
+      widget: switch
+
+  - id: effective_start
+    name: 生效起始日
+    type: date
+    db_column: effective_start
+    required: true
+    description: 组成项生效起始日（含）；与 global_assignment_id / component_code 组成唯一键
+    semantics:
+      meaning: 生效起始日
+    ui:
+      widget: date
+
+  - id: effective_end
+    name: 生效结束日
+    type: date
+    db_column: effective_end
+    nullable: true
+    description: 生效结束日（不含）；空表示当前有效
+    semantics:
+      meaning: 生效结束日
+    ui:
+      widget: date
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [global_assignment_id, component_code, effective_start]
+    unique: true
+    name: uq_assignment_package
+  - fields: [global_assignment_id]
+    name: idx_assignment_package_assignment
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true

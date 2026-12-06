@@ -1,0 +1,224 @@
+# ============================================
+# 联系方式（person_contact）— HCM 人员档案扩展 P0-1
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md §3.1 / §14 SS1
+# 定位: 自然人联系方式（多值 + 生效区间）。SS1 唯一真源 = 本表；
+#   person_profiles.mobile / email 迁移期只读，禁止新写入（旧列待 Contact 立项后 DROP）。
+# 约束: 同一 person 同一 contact_type 至多一条 is_primary
+#   （SQLite 不支持部分唯一索引 ⇒ 常规索引 + 服务层守卫，照 equipment_installation 先例）。
+# ============================================
+
+id: person_contact
+name: 联系方式
+table_name: person_contacts
+description: 自然人联系方式（多值 + 生效区间；PII 载体）
+parent_object: person_profile
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 人员联系方式
+  category: core_entity
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: person_id
+    name: 人员
+    type: integer
+    db_column: person_id
+    required: true
+    description: 所属自然人（parties.party_type='person'；类型守卫为应用层校验，同 person_profile D2-A）
+    semantics:
+      meaning: 自然人身份主体引用（party，person）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: person
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 身份编号
+            width: 160
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: party
+      hidden_in_list: true
+
+  - id: contact_type
+    value_help:
+      source:
+        type: enum
+        enum_type_id: person_contact_contact_type
+    name: 联系方式类型
+    type: string
+    db_column: contact_type
+    required: true
+    max_length: 32
+    description: 联系方式类型（码表 contact_type）
+    enum_values:
+      - value: mobile
+        label: 手机
+      - value: email
+        label: 电子邮箱
+      - value: current_address
+        label: 现居地址
+      - value: registered_address
+        label: 户籍地址
+      - value: mailing_address
+        label: 通讯地址
+      - value: emergency_phone
+        label: 紧急联系人电话
+    semantics:
+      meaning: 联系方式类型
+      filterable: true
+      filter_type: enum
+      filter_label: 联系方式类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: value
+    name: 联系值
+    type: string
+    db_column: value
+    required: true
+    max_length: 512
+    description: 电话 / 邮箱 / 地址文本
+    semantics:
+      meaning: 联系方式内容（PII）
+      sensitivity: restricted
+    ui:
+      widget: input
+
+  - id: country_code
+    name: 国家/地区
+    type: string
+    db_column: country_code
+    nullable: true
+    max_length: 3
+    description: ISO 3166-1 alpha-3；地址类必填（服务层校验）
+    semantics:
+      meaning: 国家/地区代码
+      data_category: code
+    ui:
+      widget: input
+
+  - id: is_primary
+    name: 是否主联系方式
+    type: boolean
+    db_column: is_primary
+    default: false
+    description: 同 person 同类型至多一条主联系方式（服务层守卫）
+    semantics:
+      meaning: 主联系方式标记
+    ui:
+      widget: switch
+
+  - id: is_verified
+    name: 是否已核实
+    type: boolean
+    db_column: is_verified
+    default: false
+    description: 是否已核实
+    semantics:
+      meaning: 核实标记
+    ui:
+      widget: switch
+
+  - id: effective_start_date
+    name: 生效起始日
+    type: date
+    db_column: effective_start_date
+    required: true
+    description: 生效起始日（含）
+    semantics:
+      meaning: 生效起始日
+    ui:
+      widget: date
+
+  - id: effective_end_date
+    name: 生效结束日
+    type: date
+    db_column: effective_end_date
+    nullable: true
+    description: 生效结束日（不含）；空表示当前有效
+    semantics:
+      meaning: 生效结束日
+    ui:
+      widget: date
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [person_id]
+    name: idx_person_contact_person
+  - fields: [person_id, contact_type]
+    name: idx_person_contact_type
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true

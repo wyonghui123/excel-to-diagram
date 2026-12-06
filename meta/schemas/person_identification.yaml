@@ -1,0 +1,294 @@
+# ============================================
+# 人员证件（person_identification）— HCM 人员档案扩展 P0-1
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md §3.1 / §14 SS2
+# 定位: 专用证件（身份证 / 护照 / 驾照 / 工作许可 / 居留许可 / 签证），强校验 + 到期管理。
+# 边界（SS2）: 本表只放证件；劳动合同 / 学历 / 背调 / 体检等证明性文书入 person_document。
+# 约束: 证件号密文存储 + hash 唯一（同号不重复登记）；
+#   id_type ∈ passport / visa / work_permit / residence_permit 时 expiry_date 必填（服务层校验）。
+# ============================================
+
+id: person_identification
+name: 人员证件
+table_name: person_identifications
+description: 自然人专用证件（加密存储 + 到期管理）
+parent_object: person_profile
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 人员证件
+  category: core_entity
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+    exclude: [id_number_encrypted]
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at, id_number_encrypted]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at, id_number_encrypted]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: person_id
+    name: 人员
+    type: integer
+    db_column: person_id
+    required: true
+    description: 所属自然人（parties.party_type='person'）
+    semantics:
+      meaning: 自然人身份主体引用（party，person）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: person
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 身份编号
+            width: 160
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: party
+      hidden_in_list: true
+
+  - id: id_type
+    value_help:
+      source:
+        type: enum
+        enum_type_id: person_identification_id_type
+    name: 证件类型
+    type: string
+    db_column: id_type
+    required: true
+    max_length: 32
+    description: 证件类型
+    enum_values:
+      - value: national_id
+        label: 身份证/国民证件
+      - value: passport
+        label: 护照
+      - value: driver_license
+        label: 驾驶证
+      - value: work_permit
+        label: 工作许可
+      - value: residence_permit
+        label: 居留许可
+      - value: visa
+        label: 签证
+    semantics:
+      meaning: 证件类型
+      filterable: true
+      filter_type: enum
+      filter_label: 证件类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: id_number_encrypted
+    name: 证件号（密文）
+    type: text
+    db_column: id_number_encrypted
+    required: true
+    description: 证件号码密文（明文仅授权角色可见）
+    semantics:
+      meaning: 证件号码密文
+      sensitivity: restricted
+    ui:
+      visible: false
+
+  - id: id_number_hash
+    name: 证件号哈希
+    type: string
+    db_column: id_number_hash
+    required: true
+    unique: true
+    max_length: 64
+    description: 证件号哈希（查重与检索；不可逆）
+    semantics:
+      meaning: 证件号码哈希
+      sensitivity: restricted
+    ui:
+      visible: false
+
+  - id: issuing_country
+    name: 签发国家/地区
+    type: string
+    db_column: issuing_country
+    required: true
+    max_length: 3
+    description: ISO 3166-1 alpha-3
+    semantics:
+      meaning: 签发国家/地区代码
+      data_category: code
+    ui:
+      widget: input
+
+  - id: issue_date
+    name: 签发日期
+    type: date
+    db_column: issue_date
+    required: true
+    description: 签发日期
+    semantics:
+      meaning: 签发日期
+    ui:
+      widget: date
+
+  - id: expiry_date
+    name: 到期日期
+    type: date
+    db_column: expiry_date
+    nullable: true
+    description: 到期日期；passport / visa / work_permit / residence_permit 必填（服务层校验）
+    semantics:
+      meaning: 到期日期
+    ui:
+      widget: date
+
+  - id: issue_place
+    name: 签发地点
+    type: string
+    db_column: issue_place
+    nullable: true
+    max_length: 200
+    description: 签发地点
+    semantics:
+      meaning: 签发地点
+    ui:
+      widget: input
+
+  - id: is_multi_entry
+    name: 多次入境
+    type: boolean
+    db_column: is_multi_entry
+    default: false
+    description: 签证类多次入境标记
+    semantics:
+      meaning: 多次入境标记
+    ui:
+      widget: switch
+
+  - id: status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: person_identification_status
+    name: 状态
+    type: string
+    db_column: status
+    max_length: 16
+    default: active
+    description: 证件状态
+    enum_values:
+      - value: active
+        label: 有效
+      - value: expired
+        label: 已过期
+      - value: revoked
+        label: 已撤销
+      - value: lost
+        label: 遗失
+    semantics:
+      meaning: 证件状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: verified_at
+    name: 核实时间
+    type: datetime
+    db_column: verified_at
+    nullable: true
+    description: 证件核实时间
+    semantics:
+      meaning: 核实时间
+    ui:
+      widget: datetime
+
+  - id: verified_by
+    name: 核实人
+    type: integer
+    db_column: verified_by
+    nullable: true
+    description: 核实人用户 ID（users.id）
+    semantics:
+      meaning: 核实人
+    ui:
+      widget: input
+      hidden_in_list: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [id_number_hash]
+    unique: true
+    name: uk_person_identification_no_hash
+  - fields: [person_id]
+    name: idx_person_identification_person
+  - fields: [expiry_date]
+    name: idx_person_identification_expiry
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true

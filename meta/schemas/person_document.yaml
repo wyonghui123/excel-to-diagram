@@ -1,0 +1,252 @@
+# ============================================
+# 人员文档（person_document）— HCM 人员档案扩展 P0-1
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md §3.1 / §14 SS2
+# 定位: 通用证明性文书（劳动合同 / 学历证明 / 背调 / 体检 / 离职证明…），可配置类型。
+# 边界（SS2）: 护照 / 签证 / 工作居留许可 / 驾照 / 身份证等**证件**不得入本表，
+#   统一存 person_identification（专用、强校验、带到期）。
+# 说明: 原文 document_type_id 指向 HR 文档类型字典；仓库既有 document_type 对象是
+#   销售/采购「单据类型」（type_definitions 视图），语义不同，不可复用。
+#   本期以码表 person_document_type 落地（document_type_code），待 HR 文档类型对象立项后迁移。
+# ============================================
+
+id: person_document
+name: 人员文档
+table_name: person_documents
+description: 自然人通用证明性文书（可配置类型 + 附件引用）
+parent_object: person_profile
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 人员文档
+  category: core_entity
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: person_id
+    name: 人员
+    type: integer
+    db_column: person_id
+    required: true
+    description: 所属自然人（parties.party_type='person'）
+    semantics:
+      meaning: 自然人身份主体引用（party，person）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: person
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 身份编号
+            width: 160
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: party
+      hidden_in_list: true
+
+  - id: document_type_code
+    name: 文档类型
+    type: string
+    db_column: document_type_code
+    required: true
+    max_length: 64
+    description: 文档类型（码表 person_document_type：劳动合同 / 学历证明 / 背调报告 / 体检报告 / 离职证明…）
+    semantics:
+      meaning: 文档类型
+      data_category: code
+      filterable: true
+      filter_type: text
+      filter_label: 文档类型
+      filter_scope: local
+    ui:
+      widget: input
+
+  - id: document_no
+    name: 文档编号
+    type: string
+    db_column: document_no
+    nullable: true
+    max_length: 128
+    description: 文档编号（如有）
+    semantics:
+      meaning: 文档编号
+      data_category: code
+    ui:
+      widget: input
+
+  - id: issue_date
+    name: 签发日期
+    type: date
+    db_column: issue_date
+    nullable: true
+    description: 签发日期
+    semantics:
+      meaning: 签发日期
+    ui:
+      widget: date
+
+  - id: expiry_date
+    name: 到期日期
+    type: date
+    db_column: expiry_date
+    nullable: true
+    description: 到期日期；空表示长期有效
+    semantics:
+      meaning: 到期日期
+    ui:
+      widget: date
+
+  - id: issuing_authority
+    name: 签发机构
+    type: string
+    db_column: issuing_authority
+    nullable: true
+    max_length: 200
+    description: 签发机构
+    semantics:
+      meaning: 签发机构
+    ui:
+      widget: input
+
+  - id: document_ref
+    name: 附件引用
+    type: string
+    db_column: document_ref
+    required: true
+    max_length: 512
+    description: 附件存储引用（对象存储 / 文件服务 key）
+    semantics:
+      meaning: 附件引用
+      data_category: code
+    ui:
+      widget: input
+
+  - id: status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: person_document_status
+    name: 状态
+    type: string
+    db_column: status
+    max_length: 16
+    default: active
+    description: 文档状态
+    enum_values:
+      - value: draft
+        label: 草稿
+      - value: active
+        label: 有效
+      - value: expired
+        label: 已过期
+      - value: revoked
+        label: 已撤销
+    semantics:
+      meaning: 文档状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: approval_instance_id
+    name: 审批实例
+    type: integer
+    db_column: approval_instance_id
+    nullable: true
+    description: 如需审批，关联流程实例 ID（流程域对象，本期不建外键）
+    semantics:
+      meaning: 审批流程实例引用
+    ui:
+      widget: input
+      hidden_in_list: true
+
+  - id: is_sensitive
+    name: 是否敏感
+    type: boolean
+    db_column: is_sensitive
+    default: false
+    description: 触发字段级安全（如背调、体检报告）
+    semantics:
+      meaning: 敏感文档标记
+    ui:
+      widget: switch
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [person_id]
+    name: idx_person_document_person
+  - fields: [expiry_date]
+    name: idx_person_document_expiry
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true
