@@ -364,6 +364,7 @@
         "module_patterns": [
           "^org_",
           "^employee_",
+          "^external_worker",
           "^party_scope_service"
         ],
         "schema_patterns": [
@@ -1160,6 +1161,12 @@
         "layer": "L5",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "external_worker": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-06"
       },
       "field": {
         "domain": "P02",
@@ -2014,6 +2021,7 @@
           "^rule_",
           "^employee_service",
           "^employee_compliance_service",
+          "^external_worker",
           "^line_type_service$",
           "^master_data_change_service$",
           "^resource_matching_service$",
