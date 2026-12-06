@@ -420,3 +420,22 @@ Definition of Done：四个 WP 全部合并；守卫冻结节只剩“待后续 
 - [spec-platform-layering-execution-kernel-2026-12-01.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-platform-layering-execution-kernel-2026-12-01.md) — TR-006
 - [spec-platform-layering-domain-axis-refinement-2026-12-04.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-platform-layering-domain-axis-refinement-2026-12-04.md) — §5 前端分层、T4/T5/T7
 - [spec-platform-layering-code-slimming-2026-12-04.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-platform-layering-code-slimming-2026-12-04.md) — T9/T14
+
+---
+
+## 11. 补充验证记录（2026-12-06）
+
+服务以 slot 0（FE 3006 / BE 3010）启动后，用 Playwright CLI 补做四 WP 的浏览器冒烟：
+
+| 路径 | 结果 | 证据 |
+|---|---|---|
+| `/product-management` 列表 | 通过 | 56 行数据，筛选/分页/工具栏正常 |
+| 列表 → 导入 | 通过 | 弹出「导入 product 数据」向导弹窗（选择文件步骤） |
+| `/detail/product/74` 详情 | 通过 | 基本信息 + 版本列表渲染，记录编码可见 |
+| `/system/task-management` 任务中心 | 通过 | 表格与统计正常 |
+| `/system/archdata` → 图表展示 | 通过 | 选产品 1 / 版本 V1 → 全选 3228 对象 → 图表渲染出 11 个领域节点，图例与缩放控件可用（验证 WP2 迁移后的 `platform/diagram/MermaidComponent` 实际渲染链路） |
+
+已知非本工作流问题（不修，登记备查）：
+
+- `AADiagramApp` 模板引用 `chartType` / `chartTypeText` 但 `setup()` 未返回，控制台有 Vue warn；已核对 `230eba6c` 同样存在，属既有问题。
+- `test.py --failed` 快照仅 1 条：`meta/tests/service/test_service_style_guard.py::test_no_new_raw_execute_write`（HU 服务裸写基线漂移；守卫 12-05 收紧、HU 提交 12-01），与前端分层改动无关。
