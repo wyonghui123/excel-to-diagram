@@ -106,6 +106,13 @@ PERSON_IDENTIFICATION_EXPIRED = 'person.identification_expired'
 #: 人员重复合并完成（MergePerson）
 PERSON_MERGED = 'person.merged'
 
+# ── [P1-1 2026-12-06] 分类复核 / 外派完结事件（spec-hcm §5.3–§5.4）───────────
+#: 外部用工分类复核待办已生成（ClassificationReviewDue）
+EXTERNAL_WORKER_CLASSIFICATION_REVIEW_DUE = (
+    'external_worker.classification_review_due')
+#: 全球外派完结、回国计划已执行（GlobalAssignmentCompleted）
+GLOBAL_ASSIGNMENT_COMPLETED = 'global_assignment.completed'
+
 #: 全部已知事件名（平台保留 + 仓内现存），用于 lint / 文档 / 可观测
 ALL_EVENTS = frozenset({
     BO_STATUS_CHANGED,
@@ -141,6 +148,8 @@ ALL_EVENTS = frozenset({
     PERSON_IDENTIFICATION_EXPIRING,
     PERSON_IDENTIFICATION_EXPIRED,
     PERSON_MERGED,
+    EXTERNAL_WORKER_CLASSIFICATION_REVIEW_DUE,
+    GLOBAL_ASSIGNMENT_COMPLETED,
 })
 
 

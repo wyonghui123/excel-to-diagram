@@ -2028,6 +2028,7 @@
           "^rule_",
           "^employee_service",
           "^employee_compliance_service",
+          "^employee_mobility_service$",
           "^external_worker",
           "^person_credential_service$",
           "^line_type_service$",
