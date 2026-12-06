@@ -22,7 +22,11 @@ import string
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from meta.core.event_names import EXTERNAL_WORKER_ACCOUNT_PROVISIONED
+from meta.core.event_names import (
+    EXTERNAL_WORKER_ACCOUNT_PROVISIONED,
+    EXTERNAL_WORKER_ACCOUNT_SUSPENDED,
+    EXTERNAL_WORKER_OFFBOARDED,
+)
 from meta.core.event_outbox import PublisherContract, enqueue_event
 from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import apply_tenant_scope
@@ -380,4 +384,456 @@ def provision_worker_account(external_worker_id=None, *,
         'initial_password': initial_password,
         'must_change_password': True,
         'event_name': EXTERNAL_WORKER_ACCOUNT_PROVISIONED,
+    }
+
+
+# ── 离场（P0-5 OffboardExternalWorker）───────────────────────────────────────
+#: 已离场终态（幂等：重复调用直接返回，不再校验回收项）。
+OFFBOARDED_STATUS = 'inactive'
+
+#: 视为「未回收」的资产状态。
+_OUTSTANDING_ASSET_STATUS = ('assigned',)
+#: 视为「权限未回收」的访问状态。
+_ACTIVE_ACCESS_STATUS = ('pending', 'active', 'suspended')
+#: 视为「工时未封账」的工时单状态。
+_UNSETTLED_TIMESHEET_STATUS = ('draft', 'submitted', 'rejected')
+
+
+def _load_outstanding_assets(ds, worker_id) -> List[Dict[str, Any]]:
+    placeholders = ', '.join('?' for _ in _OUTSTANDING_ASSET_STATUS)
+    return _tenant_scoped_query(
+        ds,
+        'SELECT id FROM external_worker_assets WHERE external_worker_id = ? '
+        'AND status IN (%s) '
+        "AND (returned_at IS NULL OR returned_at = '') ORDER BY id"
+        % placeholders,
+        [worker_id] + list(_OUTSTANDING_ASSET_STATUS),
+        'external_worker_assets')
+
+
+def _load_revoked_pending_accesses(ds, worker_id) -> List[Dict[str, Any]]:
+    placeholders = ', '.join('?' for _ in _ACTIVE_ACCESS_STATUS)
+    return _tenant_scoped_query(
+        ds,
+        'SELECT id FROM security_accesses WHERE external_worker_id = ? '
+        'AND status IN (%s) ORDER BY id' % placeholders,
+        [worker_id] + list(_ACTIVE_ACCESS_STATUS),
+        'security_accesses')
+
+
+def _load_unsettled_timesheets(ds, worker_id) -> List[Dict[str, Any]]:
+    work_orders = _tenant_scoped_query(
+        ds, 'SELECT id FROM external_work_orders WHERE external_worker_id = ? '
+            'ORDER BY id', [worker_id], 'external_work_orders')
+    order_ids = [row['id'] for row in work_orders]
+    if not order_ids:
+        return []
+    order_placeholders = ', '.join('?' for _ in order_ids)
+    status_placeholders = ', '.join('?' for _ in _UNSETTLED_TIMESHEET_STATUS)
+    return _tenant_scoped_query(
+        ds,
+        'SELECT id FROM timesheets WHERE external_work_order_id IN (%s) '
+        'AND status IN (%s) ORDER BY id'
+        % (order_placeholders, status_placeholders),
+        order_ids + list(_UNSETTLED_TIMESHEET_STATUS),
+        'timesheets')
+
+
+def _write_offboard_audit(ds, actor, worker: Dict[str, Any], user_id,
+                          previous_status: str, user_suspended: bool) -> None:
+    extra = {
+        'external_worker_id': worker.get('id'),
+        'person_id': worker.get('person_id'),
+        'user_id': user_id,
+        'previous_status': previous_status,
+        'status': OFFBOARDED_STATUS,
+        'user_suspended': user_suspended,
+    }
+    actor_id = actor if isinstance(actor, int) else None
+    _tenant_scoped_execute(
+        ds,
+        'INSERT INTO audit_logs (log_category, log_level, object_type, '
+        'object_id, action, field_name, old_value, new_value, user_id, '
+        'user_name, created_at, reason_code, extra_data) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ['business', 'INFO', 'external_worker', worker.get('id'),
+         'OFFBOARD_WORKER_ACCOUNT', 'status', previous_status,
+         OFFBOARDED_STATUS, actor_id, str(actor or 'system'),
+         datetime.now().isoformat(timespec='seconds'),
+         'OFFBOARD_WORKER_ACCOUNT',
+         json.dumps(extra, ensure_ascii=False)],
+        'audit_logs')
+
+
+def _emit_offboarded(ds, worker: Dict[str, Any], user_id,
+                     previous_status: str) -> List[str]:
+    transaction_id = 'offboard_worker_account:%s' % worker.get('id')
+    enqueue_event(
+        ds,
+        PublisherContract(
+            app_id=EVENT_APP_ID,
+            name=EXTERNAL_WORKER_OFFBOARDED,
+            entity='external_worker',
+            trigger='command',
+        ),
+        entity_id=str(worker.get('id')),
+        payload={
+            'external_worker_id': worker.get('id'),
+            'person_id': worker.get('person_id'),
+            'user_id': user_id,
+            'previous_status': previous_status,
+            'status': OFFBOARDED_STATUS,
+        },
+        transaction_id=transaction_id,
+    )
+    event_names = [EXTERNAL_WORKER_OFFBOARDED]
+    if user_id not in (None, ''):
+        enqueue_event(
+            ds,
+            PublisherContract(
+                app_id=EVENT_APP_ID,
+                name=EXTERNAL_WORKER_ACCOUNT_SUSPENDED,
+                entity='user',
+                trigger='command',
+            ),
+            entity_id=str(user_id),
+            payload={
+                'user_id': user_id,
+                'external_worker_id': worker.get('id'),
+                'status': OFFBOARDED_STATUS,
+            },
+            transaction_id='%s:%s' % (transaction_id, user_id),
+        )
+        event_names.append(EXTERNAL_WORKER_ACCOUNT_SUSPENDED)
+    return event_names
+
+
+def offboard_worker_account(external_worker_id=None, *,
+                            person_id=None,
+                            actor: str = '',
+                            data_source=None) -> Dict[str, Any]:
+    """外部人员离场：停用登录账号并置外部用工为 inactive（幂等）。
+
+    守卫（spec §15.1 OffboardExternalWorker / §5.4）：
+    - 资产与权限已回收：无未归还资产、无未撤销的门禁/系统访问；
+    - 工时结算已封账：关联工时单均为 approved / invoiced。
+
+    保留 ``person_id`` 与历史记录（SS23）；只写 ``users`` / ``external_workers``，
+    **不创建/修改 employee / employment**（R3）。
+    """
+    ds = data_source or _default_data_source()
+    if ds is None:
+        raise ExternalWorkerAccountError(
+            'WORKER_ACCOUNT_DATA_SOURCE_UNAVAILABLE', '数据源不可用', 503)
+
+    if external_worker_id in (None, '') and person_id in (None, ''):
+        raise ExternalWorkerAccountError(
+            'WORKER_OFFBOARD_ARGUMENT_MISSING',
+            'external_worker_id / person_id 不能同时为空')
+
+    worker = _load_worker(ds, external_worker_id, person_id)
+    if worker is None:
+        raise ExternalWorkerAccountError(
+            'WORKER_OFFBOARD_WORKER_NOT_FOUND', '外部用工记录不存在', 404)
+
+    worker_id = worker.get('id')
+    user_id = worker.get('user_id')
+    previous_status = str(worker.get('status') or '')
+
+    # 幂等：已离场直接返回，不重复写审计/事件。
+    if previous_status == OFFBOARDED_STATUS:
+        return {
+            'offboarded': False,
+            'reused': True,
+            'external_worker_id': worker_id,
+            'user_id': user_id,
+            'previous_status': previous_status,
+            'status': OFFBOARDED_STATUS,
+            'user_suspended': False,
+            'event_names': [],
+        }
+
+    # 守卫 1：资产已回收
+    outstanding_assets = _load_outstanding_assets(ds, worker_id)
+    if outstanding_assets:
+        raise ExternalWorkerAccountError(
+            'WORKER_OFFBOARD_ASSETS_OUTSTANDING',
+            '仍有未归还资产，禁止离场: %s' % ', '.join(
+                str(row['id']) for row in outstanding_assets), 409)
+
+    # 守卫 2：权限已回收
+    active_accesses = _load_revoked_pending_accesses(ds, worker_id)
+    if active_accesses:
+        raise ExternalWorkerAccountError(
+            'WORKER_OFFBOARD_ACCESS_NOT_REVOKED',
+            '仍有未撤销的门禁/系统权限，禁止离场: %s' % ', '.join(
+                str(row['id']) for row in active_accesses), 409)
+
+    # 守卫 3：工时结算已封账
+    unsettled = _load_unsettled_timesheets(ds, worker_id)
+    if unsettled:
+        raise ExternalWorkerAccountError(
+            'WORKER_OFFBOARD_TIMESHEET_UNSETTLED',
+            '仍有未封账工时单（需 approved/invoiced），禁止离场: %s' % ', '.join(
+                str(row['id']) for row in unsettled), 409)
+
+    now = datetime.now().isoformat(timespec='seconds')
+    user_suspended = False
+    if user_id not in (None, ''):
+        user = _load_user(ds, user_id)
+        if user is not None and str(user.get('status') or '') != 'inactive':
+            _tenant_scoped_execute(
+                ds, 'UPDATE users SET status = ? WHERE id = ?',
+                ['inactive', int(user_id)], 'users')
+            user_suspended = True
+
+    _tenant_scoped_execute(
+        ds,
+        'UPDATE external_workers SET status = ?, end_date = COALESCE(end_date, ?), '
+        'updated_at = ? WHERE id = ?',
+        [OFFBOARDED_STATUS, now[:10], now, worker_id], 'external_workers')
+    _write_offboard_audit(ds, actor, worker, user_id, previous_status,
+                          user_suspended)
+    event_names = _emit_offboarded(ds, worker, user_id, previous_status)
+
+    # 账号停用后令牌立即失效（token_version 独立存储，见 token_version_service）。
+    if user_suspended:
+        from meta.services.token_version_service import token_version_service
+        token_version_service.bump([int(user_id)])
+
+    return {
+        'offboarded': True,
+        'reused': False,
+        'external_worker_id': worker_id,
+        'user_id': user_id,
+        'previous_status': previous_status,
+        'status': OFFBOARDED_STATUS,
+        'user_suspended': user_suspended,
+        'event_names': event_names,
+    }
+
+
+# ── 离场（P0-5 OffboardExternalWorker）───────────────────────────────────────
+#: 已离场终态（幂等：重复调用直接返回，不再校验回收项）。
+OFFBOARDED_STATUS = 'inactive'
+
+#: 视为「未回收」的资产状态。
+_OUTSTANDING_ASSET_STATUS = ('assigned',)
+#: 视为「权限未回收」的访问状态。
+_ACTIVE_ACCESS_STATUS = ('pending', 'active', 'suspended')
+#: 视为「工时未封账」的工时单状态。
+_UNSETTLED_TIMESHEET_STATUS = ('draft', 'submitted', 'rejected')
+
+
+def _load_outstanding_assets(ds, worker_id) -> List[Dict[str, Any]]:
+    placeholders = ', '.join('?' for _ in _OUTSTANDING_ASSET_STATUS)
+    return _tenant_scoped_query(
+        ds,
+        'SELECT id FROM external_worker_assets WHERE external_worker_id = ? '
+        'AND status IN (%s) '
+        "AND (returned_at IS NULL OR returned_at = '') ORDER BY id"
+        % placeholders,
+        [worker_id] + list(_OUTSTANDING_ASSET_STATUS),
+        'external_worker_assets')
+
+
+def _load_revoked_pending_accesses(ds, worker_id) -> List[Dict[str, Any]]:
+    placeholders = ', '.join('?' for _ in _ACTIVE_ACCESS_STATUS)
+    return _tenant_scoped_query(
+        ds,
+        'SELECT id FROM security_accesses WHERE external_worker_id = ? '
+        'AND status IN (%s) ORDER BY id' % placeholders,
+        [worker_id] + list(_ACTIVE_ACCESS_STATUS),
+        'security_accesses')
+
+
+def _load_unsettled_timesheets(ds, worker_id) -> List[Dict[str, Any]]:
+    work_orders = _tenant_scoped_query(
+        ds, 'SELECT id FROM external_work_orders WHERE external_worker_id = ? '
+            'ORDER BY id', [worker_id], 'external_work_orders')
+    order_ids = [row['id'] for row in work_orders]
+    if not order_ids:
+        return []
+    order_placeholders = ', '.join('?' for _ in order_ids)
+    status_placeholders = ', '.join('?' for _ in _UNSETTLED_TIMESHEET_STATUS)
+    return _tenant_scoped_query(
+        ds,
+        'SELECT id FROM timesheets WHERE external_work_order_id IN (%s) '
+        'AND status IN (%s) ORDER BY id'
+        % (order_placeholders, status_placeholders),
+        order_ids + list(_UNSETTLED_TIMESHEET_STATUS),
+        'timesheets')
+
+
+def _write_offboard_audit(ds, actor, worker: Dict[str, Any], user_id,
+                          previous_status: str, user_suspended: bool) -> None:
+    extra = {
+        'external_worker_id': worker.get('id'),
+        'person_id': worker.get('person_id'),
+        'user_id': user_id,
+        'previous_status': previous_status,
+        'status': OFFBOARDED_STATUS,
+        'user_suspended': user_suspended,
+    }
+    actor_id = actor if isinstance(actor, int) else None
+    _tenant_scoped_execute(
+        ds,
+        'INSERT INTO audit_logs (log_category, log_level, object_type, '
+        'object_id, action, field_name, old_value, new_value, user_id, '
+        'user_name, created_at, reason_code, extra_data) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ['business', 'INFO', 'external_worker', worker.get('id'),
+         'OFFBOARD_WORKER_ACCOUNT', 'status', previous_status,
+         OFFBOARDED_STATUS, actor_id, str(actor or 'system'),
+         datetime.now().isoformat(timespec='seconds'),
+         'OFFBOARD_WORKER_ACCOUNT',
+         json.dumps(extra, ensure_ascii=False)],
+        'audit_logs')
+
+
+def _emit_offboarded(ds, worker: Dict[str, Any], user_id,
+                     previous_status: str) -> List[str]:
+    transaction_id = 'offboard_worker_account:%s' % worker.get('id')
+    enqueue_event(
+        ds,
+        PublisherContract(
+            app_id=EVENT_APP_ID,
+            name=EXTERNAL_WORKER_OFFBOARDED,
+            entity='external_worker',
+            trigger='command',
+        ),
+        entity_id=str(worker.get('id')),
+        payload={
+            'external_worker_id': worker.get('id'),
+            'person_id': worker.get('person_id'),
+            'user_id': user_id,
+            'previous_status': previous_status,
+            'status': OFFBOARDED_STATUS,
+        },
+        transaction_id=transaction_id,
+    )
+    event_names = [EXTERNAL_WORKER_OFFBOARDED]
+    if user_id not in (None, ''):
+        enqueue_event(
+            ds,
+            PublisherContract(
+                app_id=EVENT_APP_ID,
+                name=EXTERNAL_WORKER_ACCOUNT_SUSPENDED,
+                entity='user',
+                trigger='command',
+            ),
+            entity_id=str(user_id),
+            payload={
+                'user_id': user_id,
+                'external_worker_id': worker.get('id'),
+                'status': OFFBOARDED_STATUS,
+            },
+            transaction_id='%s:%s' % (transaction_id, user_id),
+        )
+        event_names.append(EXTERNAL_WORKER_ACCOUNT_SUSPENDED)
+    return event_names
+
+
+def offboard_worker_account(external_worker_id=None, *,
+                            person_id=None,
+                            actor: str = '',
+                            data_source=None) -> Dict[str, Any]:
+    """外部人员离场：停用登录账号并置外部用工为 inactive（幂等）。
+
+    守卫（spec §15.1 OffboardExternalWorker / §5.4）：
+    - 资产与权限已回收：无未归还资产、无未撤销的门禁/系统访问；
+    - 工时结算已封账：关联工时单均为 approved / invoiced。
+
+    保留 ``person_id`` 与历史记录（SS23）；只写 ``users`` / ``external_workers``，
+    **不创建/修改 employee / employment**（R3）。
+    """
+    ds = data_source or _default_data_source()
+    if ds is None:
+        raise ExternalWorkerAccountError(
+            'WORKER_ACCOUNT_DATA_SOURCE_UNAVAILABLE', '数据源不可用', 503)
+
+    if external_worker_id in (None, '') and person_id in (None, ''):
+        raise ExternalWorkerAccountError(
+            'WORKER_OFFBOARD_ARGUMENT_MISSING',
+            'external_worker_id / person_id 不能同时为空')
+
+    worker = _load_worker(ds, external_worker_id, person_id)
+    if worker is None:
+        raise ExternalWorkerAccountError(
+            'WORKER_OFFBOARD_WORKER_NOT_FOUND', '外部用工记录不存在', 404)
+
+    worker_id = worker.get('id')
+    user_id = worker.get('user_id')
+    previous_status = str(worker.get('status') or '')
+
+    # 幂等：已离场直接返回，不重复写审计/事件。
+    if previous_status == OFFBOARDED_STATUS:
+        return {
+            'offboarded': False,
+            'reused': True,
+            'external_worker_id': worker_id,
+            'user_id': user_id,
+            'previous_status': previous_status,
+            'status': OFFBOARDED_STATUS,
+            'user_suspended': False,
+            'event_names': [],
+        }
+
+    # 守卫 1：资产已回收
+    outstanding_assets = _load_outstanding_assets(ds, worker_id)
+    if outstanding_assets:
+        raise ExternalWorkerAccountError(
+            'WORKER_OFFBOARD_ASSETS_OUTSTANDING',
+            '仍有未归还资产，禁止离场: %s' % ', '.join(
+                str(row['id']) for row in outstanding_assets), 409)
+
+    # 守卫 2：权限已回收
+    active_accesses = _load_revoked_pending_accesses(ds, worker_id)
+    if active_accesses:
+        raise ExternalWorkerAccountError(
+            'WORKER_OFFBOARD_ACCESS_NOT_REVOKED',
+            '仍有未撤销的门禁/系统权限，禁止离场: %s' % ', '.join(
+                str(row['id']) for row in active_accesses), 409)
+
+    # 守卫 3：工时结算已封账
+    unsettled = _load_unsettled_timesheets(ds, worker_id)
+    if unsettled:
+        raise ExternalWorkerAccountError(
+            'WORKER_OFFBOARD_TIMESHEET_UNSETTLED',
+            '仍有未封账工时单（需 approved/invoiced），禁止离场: %s' % ', '.join(
+                str(row['id']) for row in unsettled), 409)
+
+    now = datetime.now().isoformat(timespec='seconds')
+    user_suspended = False
+    if user_id not in (None, ''):
+        user = _load_user(ds, user_id)
+        if user is not None and str(user.get('status') or '') != 'inactive':
+            _tenant_scoped_execute(
+                ds, 'UPDATE users SET status = ? WHERE id = ?',
+                ['inactive', int(user_id)], 'users')
+            user_suspended = True
+
+    _tenant_scoped_execute(
+        ds,
+        'UPDATE external_workers SET status = ?, end_date = COALESCE(end_date, ?), '
+        'updated_at = ? WHERE id = ?',
+        [OFFBOARDED_STATUS, now[:10], now, worker_id], 'external_workers')
+    _write_offboard_audit(ds, actor, worker, user_id, previous_status,
+                          user_suspended)
+    event_names = _emit_offboarded(ds, worker, user_id, previous_status)
+
+    # 账号停用后令牌立即失效（token_version 独立存储，见 token_version_service）。
+    if user_suspended:
+        from meta.services.token_version_service import token_version_service
+        token_version_service.bump([int(user_id)])
+
+    return {
+        'offboarded': True,
+        'reused': False,
+        'external_worker_id': worker_id,
+        'user_id': user_id,
+        'previous_status': previous_status,
+        'status': OFFBOARDED_STATUS,
+        'user_suspended': user_suspended,
+        'event_names': event_names,
     }

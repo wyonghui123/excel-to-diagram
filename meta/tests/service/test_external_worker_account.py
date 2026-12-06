@@ -28,9 +28,14 @@ from meta.tests.factories.external_worker_account_fixture import (
     seed_permission_set,
     seed_person_contact,
     seed_person_profile,
+    seed_security_access,
+    seed_timesheet,
     seed_user,
+    seed_work_order,
+    seed_worker_asset,
     set_party_status,
     set_party_type,
+    set_timesheet_status,
     set_worker_category,
 )
 
@@ -72,6 +77,45 @@ class ProvisionWorkerAccountTest(unittest.TestCase):
                 worker_category VARCHAR(20) NOT NULL,
                 status VARCHAR(20) NOT NULL DEFAULT 'active',
                 user_id INTEGER,
+                end_date DATETIME,
+                updated_at DATETIME,
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE external_worker_assets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                external_worker_id INTEGER NOT NULL,
+                equipment_id INTEGER,
+                issued_at DATETIME,
+                returned_at DATETIME,
+                status VARCHAR(16) NOT NULL DEFAULT 'assigned',
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE security_accesses (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                access_no VARCHAR(64) NOT NULL,
+                external_worker_id INTEGER NOT NULL,
+                access_type VARCHAR(16),
+                granted_at DATETIME,
+                revoked_at DATETIME,
+                status VARCHAR(16) NOT NULL DEFAULT 'pending',
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE external_work_orders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                engagement_id INTEGER,
+                work_order_no VARCHAR(64),
+                external_worker_id INTEGER NOT NULL,
+                status VARCHAR(16) NOT NULL DEFAULT 'open',
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE timesheets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timesheet_no VARCHAR(64),
+                external_work_order_id INTEGER NOT NULL,
+                period_start DATETIME,
+                period_end DATETIME,
+                status VARCHAR(16) NOT NULL DEFAULT 'draft',
+                total_hours REAL,
                 tenant_id INTEGER NOT NULL DEFAULT 1
             );
             CREATE TABLE person_profiles (
@@ -316,6 +360,124 @@ class ProvisionWorkerAccountTest(unittest.TestCase):
         result = self._provision(external_worker_id=31)
         self.assertEqual(result['permission_set_ids'], [81])
         self.assertEqual(self._count('permission_sets'), 1)
+
+    # ── 离场（OffboardExternalWorker） ──────────────────────────────────
+    def _offboard(self, **kwargs):
+        kwargs.setdefault('data_source', self.ds)
+        kwargs.setdefault('actor', 'tester')
+        return svc.offboard_worker_account(**kwargs)
+
+    def test_offboard_requires_assets_returned(self):
+        seed_worker_asset(self.conn)
+        with self.assertRaises(svc.ExternalWorkerAccountError) as ctx:
+            self._offboard(external_worker_id=31)
+        self.assertEqual(ctx.exception.code,
+                         'WORKER_OFFBOARD_ASSETS_OUTSTANDING')
+        worker = self.ds.query('SELECT * FROM external_workers WHERE id = 31')[0]
+        self.assertEqual(worker['status'], 'active')
+        self.assertEqual(self._count('audit_logs'), 0)
+
+    def test_offboard_allows_returned_asset(self):
+        seed_worker_asset(self.conn, status='returned',
+                          returned_at='2026-01-05')
+        result = self._offboard(external_worker_id=31)
+        self.assertTrue(result['offboarded'])
+
+    def test_offboard_requires_access_revoked(self):
+        seed_security_access(self.conn)
+        with self.assertRaises(svc.ExternalWorkerAccountError) as ctx:
+            self._offboard(external_worker_id=31)
+        self.assertEqual(ctx.exception.code,
+                         'WORKER_OFFBOARD_ACCESS_NOT_REVOKED')
+
+    def test_offboard_requires_timesheet_settled(self):
+        seed_work_order(self.conn)
+        seed_timesheet(self.conn)
+        with self.assertRaises(svc.ExternalWorkerAccountError) as ctx:
+            self._offboard(external_worker_id=31)
+        self.assertEqual(ctx.exception.code,
+                         'WORKER_OFFBOARD_TIMESHEET_UNSETTLED')
+
+        # approved 即视为已封账，允许离场
+        set_timesheet_status(self.conn, status='approved')
+        result = self._offboard(external_worker_id=31)
+        self.assertTrue(result['offboarded'])
+
+    def test_offboard_suspends_user_and_keeps_person(self):
+        provisioned = self._provision(external_worker_id=31)
+        user_id = provisioned['user_id']
+
+        result = self._offboard(external_worker_id=31)
+
+        self.assertTrue(result['offboarded'])
+        self.assertFalse(result['reused'])
+        self.assertTrue(result['user_suspended'])
+        self.assertEqual(result['previous_status'], 'active')
+        self.assertEqual(result['status'], 'inactive')
+
+        user = self.ds.query('SELECT * FROM users WHERE id = ?', [user_id])[0]
+        self.assertEqual(user['status'], 'inactive')
+        self.assertEqual(user['party_id'], 11)
+
+        worker = self.ds.query('SELECT * FROM external_workers WHERE id = 31')[0]
+        self.assertEqual(worker['status'], 'inactive')
+        self.assertEqual(worker['user_id'], user_id)
+        self.assertEqual(worker['person_id'], 11)
+        self.assertIsNotNone(worker['end_date'])
+
+        # SS23：离场保留 person 与历史角色，不删除账号
+        self.assertEqual(self._count('users'), 1)
+        self.assertEqual(self._count('parties'), 1)
+        self.assertEqual(self._roles(user_id), ['external_worker'])
+
+        # R3：外部劳动力域不得写 employee / employment
+        self.assertEqual(self._count('employees'), 0)
+        self.assertEqual(self._count('employments'), 0)
+
+        audit = self.ds.query(
+            "SELECT * FROM audit_logs WHERE action = 'OFFBOARD_WORKER_ACCOUNT'")
+        self.assertEqual(len(audit), 1)
+        self.assertEqual(audit[0]['old_value'], 'active')
+        self.assertEqual(audit[0]['new_value'], 'inactive')
+
+        events = [row['event_name'] for row in self.ds.query(
+            'SELECT event_name FROM event_outbox ORDER BY id')]
+        self.assertIn('external_worker.offboarded', events)
+        self.assertIn('external_worker.account_suspended', events)
+
+    def test_offboard_without_user_only_emits_offboarded(self):
+        result = self._offboard(external_worker_id=31)
+        self.assertTrue(result['offboarded'])
+        self.assertFalse(result['user_suspended'])
+        self.assertEqual(result['event_names'], ['external_worker.offboarded'])
+        events = [row['event_name'] for row in self.ds.query(
+            'SELECT event_name FROM event_outbox')]
+        self.assertEqual(events, ['external_worker.offboarded'])
+
+    def test_offboard_is_idempotent(self):
+        first = self._offboard(external_worker_id=31)
+        second = self._offboard(external_worker_id=31)
+
+        self.assertTrue(first['offboarded'])
+        self.assertFalse(second['offboarded'])
+        self.assertTrue(second['reused'])
+        self.assertEqual(self._count('audit_logs'), 1)
+        self.assertEqual(len(self.ds.query('SELECT * FROM event_outbox')), 1)
+
+    def test_offboard_by_person_id(self):
+        result = self._offboard(person_id=11)
+        self.assertTrue(result['offboarded'])
+        self.assertEqual(result['external_worker_id'], 31)
+
+    def test_offboard_worker_not_found(self):
+        with self.assertRaises(svc.ExternalWorkerAccountError) as ctx:
+            self._offboard(external_worker_id=999)
+        self.assertEqual(ctx.exception.code, 'WORKER_OFFBOARD_WORKER_NOT_FOUND')
+
+    def test_offboard_argument_missing(self):
+        with self.assertRaises(svc.ExternalWorkerAccountError) as ctx:
+            self._offboard()
+        self.assertEqual(ctx.exception.code, 'WORKER_OFFBOARD_ARGUMENT_MISSING')
 
 
 if __name__ == '__main__':

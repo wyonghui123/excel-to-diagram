@@ -75,6 +75,106 @@ def seed_permission_set(conn, permission_set_id=81, code='external_worker',
     conn.commit()
 
 
+# ── 离场守卫种子（资产 / 权限 / 工时） ──────────────────────────────────
+
+def seed_worker_asset(conn, asset_id=101, external_worker_id=31,
+                      equipment_id=201, status='assigned',
+                      returned_at=None, tenant_id=1):
+    conn.execute(
+        'INSERT INTO external_worker_assets '
+        '(id, external_worker_id, equipment_id, issued_at, returned_at, '
+        'status, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [asset_id, external_worker_id, equipment_id, '2026-01-01',
+         returned_at, status, tenant_id])
+    conn.commit()
+
+
+def seed_security_access(conn, access_id=111, external_worker_id=31,
+                         access_no='ACC-0001', access_type='site',
+                         status='active', revoked_at=None, tenant_id=1):
+    conn.execute(
+        'INSERT INTO security_accesses '
+        '(id, access_no, external_worker_id, access_type, granted_at, '
+        'revoked_at, status, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [access_id, access_no, external_worker_id, access_type, '2026-01-01',
+         revoked_at, status, tenant_id])
+    conn.commit()
+
+
+def seed_work_order(conn, work_order_id=121, external_worker_id=31,
+                    work_order_no='WO-0001', status='active',
+                    engagement_id=131, tenant_id=1):
+    conn.execute(
+        'INSERT INTO external_work_orders '
+        '(id, engagement_id, work_order_no, external_worker_id, status, '
+        'tenant_id) VALUES (?, ?, ?, ?, ?, ?)',
+        [work_order_id, engagement_id, work_order_no, external_worker_id,
+         status, tenant_id])
+    conn.commit()
+
+
+def seed_timesheet(conn, timesheet_id=141, external_work_order_id=121,
+                   timesheet_no='TS-0001', status='submitted',
+                   total_hours=8, tenant_id=1):
+    conn.execute(
+        'INSERT INTO timesheets '
+        '(id, timesheet_no, external_work_order_id, period_start, period_end, '
+        'status, total_hours, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [timesheet_id, timesheet_no, external_work_order_id, '2026-01-01',
+         '2026-01-07', status, total_hours, tenant_id])
+    conn.commit()
+
+
+# ── 离场守卫种子（资产 / 权限 / 工时） ──────────────────────────────────
+
+def seed_worker_asset(conn, asset_id=101, external_worker_id=31,
+                      equipment_id=201, status='assigned',
+                      returned_at=None, tenant_id=1):
+    conn.execute(
+        'INSERT INTO external_worker_assets '
+        '(id, external_worker_id, equipment_id, issued_at, returned_at, '
+        'status, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [asset_id, external_worker_id, equipment_id, '2026-01-01',
+         returned_at, status, tenant_id])
+    conn.commit()
+
+
+def seed_security_access(conn, access_id=111, external_worker_id=31,
+                         access_no='ACC-0001', access_type='site',
+                         status='active', revoked_at=None, tenant_id=1):
+    conn.execute(
+        'INSERT INTO security_accesses '
+        '(id, access_no, external_worker_id, access_type, granted_at, '
+        'revoked_at, status, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [access_id, access_no, external_worker_id, access_type, '2026-01-01',
+         revoked_at, status, tenant_id])
+    conn.commit()
+
+
+def seed_work_order(conn, work_order_id=121, external_worker_id=31,
+                    work_order_no='WO-0001', status='active',
+                    engagement_id=131, tenant_id=1):
+    conn.execute(
+        'INSERT INTO external_work_orders '
+        '(id, engagement_id, work_order_no, external_worker_id, status, '
+        'tenant_id) VALUES (?, ?, ?, ?, ?, ?)',
+        [work_order_id, engagement_id, work_order_no, external_worker_id,
+         status, tenant_id])
+    conn.commit()
+
+
+def seed_timesheet(conn, timesheet_id=141, external_work_order_id=121,
+                   timesheet_no='TS-0001', status='submitted',
+                   total_hours=8, tenant_id=1):
+    conn.execute(
+        'INSERT INTO timesheets '
+        '(id, timesheet_no, external_work_order_id, period_start, period_end, '
+        'status, total_hours, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [timesheet_id, timesheet_no, external_work_order_id, '2026-01-01',
+         '2026-01-07', status, total_hours, tenant_id])
+    conn.commit()
+
+
 # ── 场景改写（DML 集中于此，测试文件只调用） ────────────────────────────
 
 def set_worker_category(conn, worker_id=31, worker_category='gig'):
@@ -94,6 +194,20 @@ def set_party_type(conn, party_id=11, party_type='organization'):
 def set_party_status(conn, party_id=11, status='inactive'):
     conn.execute(
         'UPDATE parties SET status = ? WHERE id = ?', [status, party_id])
+    conn.commit()
+
+
+def set_timesheet_status(conn, timesheet_id=141, status='approved'):
+    conn.execute(
+        'UPDATE timesheets SET status = ? WHERE id = ?',
+        [status, timesheet_id])
+    conn.commit()
+
+
+def set_timesheet_status(conn, timesheet_id=141, status='approved'):
+    conn.execute(
+        'UPDATE timesheets SET status = ? WHERE id = ?',
+        [status, timesheet_id])
     conn.commit()
 
 

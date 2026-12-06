@@ -89,6 +89,14 @@ INVENTORY_ISSUE_REVERSED = 'inventory.issue_reversed'
 # ── [P0-5 2026-12-06] 外部用工账号事件（spec-hcm §15.1）────────────────────
 #: 外部人员账号开通（WorkerAccountProvisioned）
 EXTERNAL_WORKER_ACCOUNT_PROVISIONED = 'external_worker.account_provisioned'
+#: 外部人员离场（ExternalWorkerOffboarded）
+EXTERNAL_WORKER_OFFBOARDED = 'external_worker.offboarded'
+#: 外部人员账号停用（WorkerAccountSuspended）
+EXTERNAL_WORKER_ACCOUNT_SUSPENDED = 'external_worker.account_suspended'
+#: 外部人员离场（ExternalWorkerOffboarded）
+EXTERNAL_WORKER_OFFBOARDED = 'external_worker.offboarded'
+#: 外部人员账号停用（WorkerAccountSuspended）
+EXTERNAL_WORKER_ACCOUNT_SUSPENDED = 'external_worker.account_suspended'
 
 #: 全部已知事件名（平台保留 + 仓内现存），用于 lint / 文档 / 可观测
 ALL_EVENTS = frozenset({
@@ -118,6 +126,8 @@ ALL_EVENTS = frozenset({
     INVENTORY_ISSUED,
     INVENTORY_ISSUE_REVERSED,
     EXTERNAL_WORKER_ACCOUNT_PROVISIONED,
+    EXTERNAL_WORKER_OFFBOARDED,
+    EXTERNAL_WORKER_ACCOUNT_SUSPENDED,
 })
 
 
