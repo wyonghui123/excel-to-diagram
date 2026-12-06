@@ -1,12 +1,12 @@
 # 细化稿：G4 工程 BOM 消费方（工程变更单 + 差异应用）
 
-- 文档版本：v1.6
-- 日期：2026-11-03（v1.5 细化：2026-12-06；v1.6 三产品综合对标：2026-12-06）
-- 状态：已评审（2026-11-03 采纳 Oracle/NetSuite 对标结论；2026-12-06 完成 Fusion / SAP / Teamcenter 三产品对标细化），P1 实施中
+- 文档版本：v1.11
+- 日期：2026-11-03（v1.5 细化：2026-12-06；v1.6 三产品综合对标：2026-12-06；v1.7 PLM 主线 P1 细化 + Item Revision 二次对标：2026-12-06；v1.8 P2 细化：2026-12-06；v1.9 SSOT / 元数据驱动审视：2026-12-06；v1.10 P2-1 实施回填：2026-12-06；v1.11 P2-2 实施回填：2026-12-06）
+- 状态：v1.7 的 P1-1~P1-4 已实现并验证；v1.10 的 P2-1（到期自动应用）已实现并验证；v1.11 的 P2-2（影响预览扩展）已实现并验证
 - 归属：**独立专题（ECM 工程变更管理）**，不占 project 轨里程碑 M4；project 轨对其无硬依赖，属非阻塞项
 - 关联主 Spec：[`spec-project-type-object-model-research-2026-10-31.md`](./spec-project-type-object-model-research-2026-10-31.md) §3 G4 / §7 Q2 / §8.4 D5
 - 关联对象：`items` / `item_structure` / `item_structure_line` / `work_order_components` / `work_definition`
-- 关联研究：[`research-fusion-plm-object-model-2026-12-05.md`](./research-fusion-plm-object-model-2026-12-05.md)（v1.5 细化依据）、[`research-sap-plm-object-model-2026-12-06.md`](./research-sap-plm-object-model-2026-12-06.md)（SAP PLM 对标）、[`research-teamcenter-plm-object-model-2026-12-06.md`](./research-teamcenter-plm-object-model-2026-12-06.md)（Siemens Teamcenter 对象模型对标）
+- 关联研究：[`research-fusion-plm-object-model-2026-12-05.md`](./research-fusion-plm-object-model-2026-12-05.md)（v1.5 细化依据）、[`research-sap-plm-object-model-2026-12-06.md`](./research-sap-plm-object-model-2026-12-06.md)（SAP PLM 对标）、[`research-teamcenter-plm-object-model-2026-12-06.md`](./research-teamcenter-plm-object-model-2026-12-06.md)（Siemens Teamcenter 对象模型对标）；v1.7 二次对标 Windchill / Agile / Teamcenter / ENOVIA / Aras / Arena / Fusion Manage / SAP / D365 / Odoo / NetSuite（外部官方资料，结论见 §14.2.1）
 - 迁移编号：`v200` 仅负责建表（`v196`＝`batch_foundation`、`v198`＝`location_org`、`v199` 已被 P5 批次策略方案预占）；v1.6 增量列另起迁移编号（实施时按最新编号分配，见 §9）
 
 ---
@@ -61,7 +61,7 @@
 | ECO 多级审批 / 会签 / 审批流引擎 | 本期用状态机 + 权限；复杂审批出现后再接 workflow |
 | 在途工单回冲 / 自动改工单 | 工单展开快照已隔离（AC-07）；P1 只做**只读**影响预览（§2.1 #5 / AC-G4-9），不自动改 |
 | 给 `item_structure_line` 加 `status` 列 | 不加列；失效复用 `valid_to`（explode 已按日期窗口过滤） |
-| BOM 基线冻结 / 多版本对比报表 | 无真实诉求；出现后再评估轻量基线表 |
+| BOM 基线冻结 / 多版本对比报表 | 不做；v1.7 只在头表存 `baseline_hash / baseline_at` 用于漂移检测，不存结构快照、不做版本对比报表（§9.1） |
 | Item Revision 独立表（组织内修订 / 修订级属性） | 结构不按修订存储（Fusion 同语义）；现有 `structure.revision` + 行有效期足够；P2 视需要再建（§14.2.1） |
 | AML / 替代件表 / 位号 | 本期只做 BOM 组件增删改；三者属独立对象域（§14.1 / §14.3） |
 | Item 生命周期四阶段（Design / Preproduction / Production / Obsolete） | 本期无 `lifecycle_phase`；`change_type=obsolete` 只停用工程 BOM，不等于物料停产（§14.2.2） |
@@ -126,6 +126,8 @@
 | `approved_by` | string(40) | 批准人（v1.6，可空） |
 | `applied_at` | datetime | 应用时间（可空） |
 | `applied_by` | string(40) | 应用人（可空） |
+| `baseline_hash` | string(64) | v1.7：提交时目标结构行签名（SHA-256 hex）；`approve / apply` 重算比对，漂移报 `EC_BASELINE_DRIFT`；存量单 NULL 视为跳过 |
+| `baseline_at` | datetime | v1.7：基线签名时间（可空） |
 | `created_at / updated_at` | datetime | 审计字段 |
 
 约束与索引：
@@ -299,7 +301,7 @@ create_change(ds, *, change_type, title, reason, effective_date,
 5. 明细行数 1..N，`line_no` 连续；
 6. `project_id` 为空或存在；
 7. `component_item_id` 不得等于 `target_structure_id` 所属 `item_id`（禁止自引用；多层环路检测 P2）；
-8. `change_type` 与 `line_type` 组合：`new` 仅 `add`、`obsolete` 仅 `remove`、`revise` 三类均可；
+8. `change_type` 与 `line_type` 组合：`new` 仅 `add`、`obsolete` 仅 `remove`、`revise` 三类均可（v1.7 起改由 YAML `allowed_line_types` 提供，见 §6.5；此处为默认值口径）；
 9. `add` 行不得与目标结构现存行产生同匹配键重复（匹配键见 §5.5）；
 10. `qty_per` 与 `fixed_qty` 恰填一个：`add / modify` 行的 `new_qty_per / new_fixed_qty` 二选一，`remove` 忽略；
 11. `obsolete` 的明细必须覆盖目标结构当前全部有效行（按匹配键校验，缺行则拒绝）；
@@ -344,7 +346,8 @@ create_change(ds, *, change_type, title, reason, effective_date,
 3. 每条 `structure_line_id` 仍存在且属于目标结构，`source_structure_line_id` 仍存在且属于来源结构；
 4. `effective_date` ≥ 今天（补录需 backdated 权限并在审计中标 `backdated`，默认拒绝）；
 5. 同一目标结构不允许存在另一张 `approved` 未应用的变更单（串行化，避免两次 apply 互相覆盖）；
-6. `add / modify` 明细的 `new_*` 值完整（`qty_per` 与 `fixed_qty` 恰填一个），否则拒绝（防历史草稿缺值）。
+6. `add / modify` 明细的 `new_*` 值完整（`qty_per` 与 `fixed_qty` 恰填一个），否则拒绝（防历史草稿缺值）；
+7. 生效日排期唯一性（e7，§6.6）命中报 `EC_EFFECTIVE_DATE_CONFLICT`；基线漂移（P1-4，§9.1）命中报 `EC_BASELINE_DRIFT`。
 
 执行后：
 
@@ -354,13 +357,13 @@ create_change(ds, *, change_type, title, reason, effective_date,
 
 ### 6.5 变更类型与能力位（Change Type）
 
-Fusion 的 Change Type 是能力矩阵（是否版本控制 / 审计 / 红 line），不是普通枚举。本期用「枚举 + 固定能力」实现：能力位写死在服务层常量，不建配置表（后续若要按类型扩展红 line，再抽表，见 §14.2.4）。
+Fusion 的 Change Type 是能力矩阵（是否版本控制 / 审计 / 红 line），不是普通枚举。**v1.7 起能力位下沉为 YAML 元数据声明**：在 `engineering_change.yaml` 的 `change_type.enum_values` 每个值上声明 `capabilities`（`revision_control / redline_enabled / audit_required`）与 `allowed_line_types`，服务通过元数据注册表读取，不在代码硬编码、不建配置表（单一事实见 §9.1）。新增类型只需改 YAML，不改代码。
 
-| `change_type` | 场景 | 允许 `line_type` | 审计 | 结构语义 |
+| `change_type` | 场景 | 允许 `line_type` | 能力位（默认） | 结构语义 |
 |---|---|---|---|---|
-| `new` | 首次把工程 BOM 落到生产 BOM | `add` | ✅ | 建立生产结构首版行（生产结构头须已存在且**当前 0 条有效行**；否则走 `revise`；本服务不建头） |
-| `revise` | 改版（增 / 改 / 删混合） | `add / modify / remove` | ✅ | 同版本内切行有效期（§6.6） |
-| `obsolete` | 停用工程 BOM 对应的生产行 | `remove` | ✅ | 关闭该结构当前全部有效行；明细必须覆盖完整（§6.2 #11） |
+| `new` | 首次把工程 BOM 落到生产 BOM | `add` | `revision_control=false`；`redline=false`；`audit=true` | 建立生产结构首版行（生产结构头须已存在且**当前 0 条有效行**；否则走 `revise`；本服务不建头） |
+| `revise` | 改版（增 / 改 / 删混合） | `add / modify / remove` | `revision_control=true`；`redline=true`；`audit=true` | 同版本内切行有效期（§6.6） |
+| `obsolete` | 停用工程 BOM 对应的生产行 | `remove` | `revision_control=false`；`redline=false`；`audit=true` | 关闭该结构当前全部有效行；明细必须覆盖完整（§6.2 #11） |
 
 - 「建议类变更」（只提建议、不改结构）不在本期，对应 Fusion 的 Change Request / Deviation（无红 line、无版本控制）；
 - 选择逻辑对齐 Fusion：先问「是否需要改结构」→ 是则三选一；否则不做变更单。
@@ -377,6 +380,7 @@ Fusion 的核心约束是「任一时刻仅一个修订生效；新修订生效�
 | e4 | 区间边界定义 | 行有效区间 `[valid_from, valid_to]`（explode `_covers` 含端点）；重叠判定用半开区间 `[effective_date, new_valid_to)`，`new_valid_to` 为空视为 +∞；关旧日 = `effective_date - 1 天`；端点相等不算重叠 |
 | e5 | 任一时刻仅一个有效「版本」 | 由 e1 + explode 的 `_covers`（含端点）保证 |
 | e6 | `apply` 不新建结构版本 | 只切行有效期，不改 `item_structure.revision`（Q3） |
+| e7 | 同键已排期行的起始日唯一（v1.7） | `apply` 前置：同 `target_structure_id + component_item_id + substitute_group_code + operation_seq` 的 applied 行若 `valid_from == effective_date`，报 `EC_EFFECTIVE_DATE_CONFLICT`；与 e3 的区间重叠（`EC_LINE_OVERLAP`）分列两个错误码，避免同一原因两种提示 |
 
 **版本冲突（Fusion `Resolve Revision Conflicts` 的最小化）**：同一生产结构存在两张 `approved` 未应用变更单时，第二张 `apply` 被拒（§6.4 前置 5），由业务先 `cancel` 或调整生效日后重提。本期不做自动「降级到 Open」流程（对应 Fusion 的 Draft/Open 自动解决），P2 再评估（§14.2.5）。
 
@@ -393,6 +397,7 @@ Fusion 的核心约束是「任一时刻仅一个修订生效；新修订生效�
 | c5 | 只有 single-level 是可编辑视图 | ✅ 语义等价 | 本期只处理单层结构行 |
 | c6 | 结构只在创建组织存在 | ❌ 不适用 | 本期单组织 |
 
+- `item_structure.revision` 语义 = **BOM 结构版本（Structure Revision）**，不是物料设计修订（Item Revision）；物料修订能力见 §14.2.1，UI / 文档不得简写为「物料修订」；
 - 本期**不做**生命周期四阶段推进（Design → Preproduction → Production → Obsolete）；`change_type=obsolete` 只关闭生产结构行，不等于物料主数据停产；
 - 结构版本级历史（多 revision 对比）留 P2。
 
@@ -420,7 +425,7 @@ Fusion 全链路是「创意 → 需求 → 概念 → 设计（Item/Structure�
 
 1. **工单**：展开快照在 `work_order_components`，变更不回冲（AC-07 / AC-G4-4）；新工单按生效日后的结构行展开。
 2. **成本 / 计划**：本期无成本卷算与计划域，`apply` 只影响后续 BOM 读取方。
-3. **Where Used（影响预览）**：反向查父项结构 + 在途工单，只读（AC-G4-9）；不触发任何下游状态变化。口径（v1.6）：默认单层父项，可选 `depth=2` 多层；在途工单 = 未完工状态集合（复用工单域枚举，不另建）；返回 `{parent_structures[], work_orders[], truncated}`，不写任何表。
+3. **Where Used（影响预览）**：反向查父项结构 + 在途工单，只读（AC-G4-9）；不触发任何下游状态变化。口径（v1.7）：`depth` 默认 1、允许 1–5，BFS 逐层反查并做环路检测（`visited`）；`limit` 默认 500 行，超出即截断；在途工单 = 未完工状态集合（复用工单域枚举，不另建）；返回 `{parent_structures[], work_orders[], truncated}`，每行附 `depth`，不写任何表。
 
 **上游输入（本期依赖的前置）**
 
@@ -445,21 +450,23 @@ Fusion 全链路是「创意 → 需求 → 概念 → 设计（Item/Structure�
 | POST | `/engineering-changes/<id>/reject` | 驳回（必填原因） |
 | POST | `/engineering-changes/<id>/cancel` | 取消 |
 | POST | `/engineering-changes/<id>/apply` | 应用到生产 BOM（审批人不得 apply；回溯需 backdated 权限） |
+| GET | `/engineering-changes/<id>/where-used` | 影响预览（只读）；`depth` 默认 1（1–5），`limit` 默认 500；返回 `truncated` 与每行 `depth` |
 
 - 通用 BO 读写对该对象关闭（`skip_generic_api`）；读也可走专用 GET，避免与状态机语义混淆；
 - 权限键：`engineering_change:view / create / approve / apply / backdated`；新增 `backdated` 用于放行 `effective_date < today` 的回溯生效（admin `*` 视为通过），写入权限 YAML（不在代码硬编码）；
-- 错误码映射：`EC_LINE_NOT_FOUND`→404；`EC_LINE_OVERLAP / EC_CONFLICT_APPROVED / EC_REVISION_DRIFT`→409；`EC_SOD_APPROVER / EC_SOD_APPLIER`→403。
+- 错误码映射：`EC_LINE_NOT_FOUND`→404；`EC_LINE_OVERLAP / EC_CONFLICT_APPROVED / EC_REVISION_DRIFT / EC_EFFECTIVE_DATE_CONFLICT / EC_BASELINE_DRIFT`→409；`EC_SOD_APPROVER / EC_SOD_APPLIER`→403。
 
 ## 8. 前端（P1 最小集）
 
 | 页面 | 内容 |
 |---|---|
 | 变更单列表 | 状态 / 物料 / 项目 / 生效日列；状态筛选；新建入口 |
-| 变更单详情 | 头信息 + 明细表（`line_type` 色标）+ 状态动作按钮（按权限） |
+| 变更单详情 | 头信息 + 明细表（`line_type` 色标、固定用量 / 可选件）+ 明细增删改（仅 draft / in_review）+ 状态动作按钮（按权限） |
 | 差异预览 | 选择工程结构 / 生产结构 / 基准日 → 只读差异表；勾选行 + 填写原因 → 创建变更单 |
 
 - 复用现有 BO 列表壳与抽屉表单；**项目 360 不新增段**；
-- 写操作全部走 §7 专用端点，不经过通用 `PUT /bo/...`。
+- 写操作全部走 §7 专用端点，不经过通用 `PUT /bo/...`；
+- P2-1 前端（已实现）：详情页「到期自动应用」开关（`draft / in_review / approved` 可切换，走 `PUT /<id>/auto-apply`）；列表增「自动应用」列并标记 `approved && effective_date<=today` 的「待应用 / 逾期」；不提供批量应用按钮（统一走调度审计）。
 
 ## 9. 迁移与 YAML 落点
 
@@ -470,6 +477,8 @@ Fusion 全链路是「创意 → 需求 → 概念 → 设计（Item/Structure�
 | 菜单 | 工程变更单菜单节点（挂在物料 / BOM 域下） |
 | 权限 | `engineering_change:*` 四个权限键 |
 | 增量列（v1.6） | `v461__engineering_change_v16_fields.py`：ALTER 9 列（头表 `submitted_at / approved_at / approved_by`；明细 `operation_seq / substitute_group_code / old/new_fixed_qty / old/new_optional_flag`），存量只填 NULL 回填；`v200` **仅建表**，不得合并；两个 YAML 与 DDL 同步 |
+| 增量列（v1.7） | `v462__engineering_change_baseline.py`：头表 ALTER `baseline_hash / baseline_at`（存量 NULL 兼容）；`engineering_change.yaml` 同步（明细 YAML 不变） |
+| 增量列（v1.8） | `v463__engineering_change_auto_apply.py`：头表 ALTER `is_auto_apply`（`INTEGER DEFAULT 0`，存量 NULL 视为关闭；字段名受 LINT-6 约束，布尔列必须以 `is_` 开头）；`engineering_change.yaml` 同步；`verify` 只校验列存在，`rollback` 沿用 v462 口径（SQLite 保留列、**不改存量值**，不重建表删列）；DDL 以 `sync_schema --generate` 快照为准 |
 | 回归 | `check_architecture.py` 计数不得上升；通用 CRUD 拦截测试 |
 
 ### 9.1 规则承载映射（声明式 vs service-only）
@@ -486,6 +495,12 @@ Fusion 全链路是「创意 → 需求 → 概念 → 设计（Item/Structure�
 | 创建时 revision 快照 + 并发改版校验 | **service-only** | `target_revision` / `source_revision`；approve / apply 比较 |
 | `new_*` 固化值 → apply 落库 | **service-only** | apply 按白名单写入，不复制来源行当前值（AC-G4-16） |
 | qty_per / fixed_qty 二选一、可选件语义 | **service-only**（已实现） | add / modify 在创建、明细 CRUD、apply 前置三处校验恰填一个，违反报 `EC_QTY_EXCLUSIVE` |
+| `change_type` 能力位 / 允许行类型（v1.7） | YAML `enum_values`（声明式） | 每个枚举值声明 `capabilities` / `allowed_line_types`；service 通过元数据注册表读取，不硬编码（§6.5） |
+| where-used 多层 / 环路 / 截断（v1.7） | **service-only** | BFS + `visited` + `limit`，只读，不落表 |
+| 生效日排期唯一性 e7（v1.7） | **service-only** | 与区间重叠分列 `EC_EFFECTIVE_DATE_CONFLICT` / `EC_LINE_OVERLAP` |
+| 基线快照 / 漂移校验（v1.7） | **service-only** + 头表 2 列 | submit 写签名，approve / apply 重算比对 |
+| `is_auto_apply` 标志与批量候选（v1.8） | YAML 字段 + **service-only** | 字段声明在 YAML；到期筛选 / 排序 / 幂等 / 失败隔离在 `apply_due()` |
+| 影响预览扩展对象（v1.8） | **service-only** | 采购行 / 备件需求 / 库存三段只读反查，不落表、不改单据 |
 
 ### 9.2 v1.6 实施状态（2026-12-06）
 
@@ -497,13 +512,177 @@ Fusion 全链路是「创意 → 需求 → 概念 → 设计（Item/Structure�
 | §6.4-6 add / modify 的 `new_*` 完整性（`qty_per` / `fixed_qty` 二选一） | 已实现 | 创建、明细 CRUD、apply 前置统一 `EC_QTY_EXCLUSIVE` 校验 |
 | AC-G4-15 同键有效期重叠拒绝 | 已实现 | apply 前按 `target_structure_id + component_item_id + substitute_group_code + operation_seq` 查存量有效行，区间重叠报 `EC_LINE_OVERLAP`（端点相等不算重叠，跳过 modify 自身待关旧行） |
 | AC-G4-18 回溯生效（backdated 权限旁路） | 已实现 | `effective_date < today` 时 create / apply 需 `engineering_change:backdated`，否则 `EC_EFFECTIVE_DATE_INVALID`；审计 note 标记 `backdated` |
+| P2-1 到期自动应用（v1.10） | 已实现 | `is_auto_apply` YAML 字段 + `v463`（`INTEGER DEFAULT 0`，rollback 保留列不改值）+ `set_auto_apply()` / `apply(today=)` / `apply_due()` / `create_service()` + `PUT /<id>/auto-apply` + 详情开关 / 列表逾期标记 + `scripts/engineering_change_apply_due.py`；后端 47 例、前端 11 例通过 |
+| P2-2 影响预览扩展（v1.11） | 已实现 | `where_used` 新增 `impacts`（5 段注册表 + 每段独立 limit / truncated），反查未结采购行、active 作业定义备件需求、库存余额汇总；旧顶层键保留；前端按 `order` 渲染扩展段；契约测试校验状态过滤值存在于目标 YAML 枚举；后端 51 例、前端 15 例通过 |
+
+### 9.3 v1.7 PLM 主线 P1 实施清单（P1-1 / P1-2 / P1-3 / P1-4 已实现；P1-5 延后）
+
+| # | 条目 | 落点 | 验收 |
+|---|---|---|---|
+| P1-1 | 变更类型能力位元数据化 ✅ | YAML `enum_values` + service 元数据读取；create / add_line / update_line 统一按 `allowed_line_types` 校验，`change_type_capabilities()` 暴露能力位；registry 不可用时回落 `DEFAULT_CHANGE_TYPE_META` | AC-G4-22 |
+| P1-2 | 生效日排期唯一性 ✅ | service-only（e7）：同匹配键已有行 `valid_from == effective_date` 时 apply 报 `EC_EFFECTIVE_DATE_CONFLICT`，先于区间重叠判定；API 映射 409 | AC-G4-23 |
+| P1-3 | where-used 多层 + 截断 ✅ | service BFS：`depth` clamp 1–5（默认 1）、`limit` 默认 500；每行带 `depth`，visited 防环；超 `limit` 截断并返回 `truncated=true`（不报错）；API 读 `depth/limit` 查询参数，只读不写 | AC-G4-24 |
+| P1-4 | 变更基线快照 ✅ | `v462__engineering_change_baseline.py`（头表 `baseline_hash / baseline_at`）+ YAML 两字段 + service：submit 固化、approve / apply 重算，漂移报 `EC_BASELINE_DRIFT`（409）；存量 NULL 跳过 | AC-G4-25 |
+| P1-5 | 受影响对象抽象 | 延后 P2（当前无消费方，避免空字段与双语义） | — |
+
+实施顺序：P1-1 → P1-2 → P1-4 → P1-3；P1-5 仅在出现 Item / 附件变更需求时再评估。
+
+### 9.4 P2 细化方案（v1.8 初稿，v1.9 规范审视）
+
+> 把 §10 的 P2 从一句话落成可实施、可验收的方案。原则不变：不新建调度框架、不引入重依赖、影响分析仍只读。
+
+#### 9.4.1 头部产品对标（生效触发 + 影响面）
+
+| 产品 | 生效日如何触发 | 影响分析覆盖 | 对本项目的结论 | 来源 |
+|---|---|---|---|---|
+| PTC Windchill | 变更通告上填 **planned effectivity**；通告批准后复制为对象上的 **actual effectivity**；通告有 Pending Implementation 状态，由变更管理员推进，**无定时器** | 生效对象含零件、文档、工艺计划（process plan / sequence / operation）与制造资源；影响面不限于 BOM | 「落有效期 + 读取按日期过滤」已足够；提前 apply 未来生效是安全的，定时任务只是消除手工步骤 | [About Effectivity](http://support.ptc.com/help/windchill/r13.0.0.0/en/Windchill_Help_Center/changemanagement/ChgMgmtEffectivityAbout.html)、[About Change Management](http://support.ptc.com/help/windchill/cloud/r12.0.2.0/en/Windchill_Help_Center/ChgMgmtAbout.html) |
+| Oracle EBS | **AutoImplement Manager**（可选）：按配置频率运行，只处理「released to the autoimplement manager」的 ECO，把 `effective date <= 当前日期` 的 Scheduled 修订项自动实施 | ECO 受影响对象（affected objects）+ where-used | 定时批量有成熟先例，但必须 **opt-in**、按生效日顺序、幂等；单条失败不能阻塞其他单 | [Oracle Engineering User's Guide — Starting the AutoImplement Manager](https://docs.oracle.com/cd/E18727-01/doc.121/e13687/T269960T269963.htm) |
+| SAP PLM / ERP | Change Master（变更号）+ `valid-from / valid-to`；变更号 **release** 后按有效期被消费方读取，**无定时器** | where-used / change monitor 覆盖 BOM、工艺、物料、文档；按用途释放 | 日期是数据属性，不是后台任务；调度器不应进入核心域 | [SAP BOM Validity Period](https://help.freedsap.com/ENHELPhtml/PPBDBOM/ValidityPeriod1.html)、[SAP PLM ECM 概述](https://www.learntosap.com/SAP-PLM-Product-Lifecycle-Management-Real-Scenario.html) |
+| Siemens Teamcenter | 变更流程内做 **scheduling / execution / tracking**，实施动作由流程任务分派给人；生效日随修订 / 结构解析 | ECR/ECO 收集受影响 items（EBOM、图纸、需求、文档），where-used 跨对象 | 人工 / 流程驱动是主流；P1 状态机已等价覆盖，P2 只需补「到期未 apply」的批量入口 | [Teamcenter Change Management fact sheet](https://media.plm.automation.siemens.com/teamcenter/Teamcenter2008_Web_English/PublishFolder/collateral/EPM_ChangeMgt_FS.pdf)、[Change management 101](https://www.connectedmanufacturing.com/knowledge-topics/change-management-101) |
+
+归纳：
+
+1. **没有一家把「在生效日修改 BOM」当作必须的定时任务**：Windchill / SAP / Teamcenter 都是「有效期数据 + 读时过滤」，只有 Oracle 把批处理做成可选能力。
+2. 定时批处理的正确语义是 **幂等 catch-up**（把 `effective_date <= today` 的到期单补齐），不是「每天只处理当天」。
+3. 影响分析的价值在覆盖更多**真实反查键**的对象；四家都以「受影响对象清单 + 只读」呈现，不在预览阶段改单据。
+
+#### 9.4.2 决策：P2 拆两件，先 P2-1 后 P2-2
+
+| 编号 | 内容 | 优先级 | 理由 |
+|---|---|---|---|
+| P2-1 | 生效日批量应用：`is_auto_apply` 标志 + `apply_due()` + CLI + 外部计划任务 | 先做（已实现） | 直接消除「到期忘 apply」；改动小、可回滚；复用既有 apply 的事务 / 幂等 / 审计 |
+| P2-2 | 影响预览扩展：未结采购行 / 作业定义备件需求 / 库存余额 | 次做 | 三类都有真实 `item_id` 反查键与现有索引；只读、风险低 |
+| P1-5 | 受影响对象抽象（Item / 附件） | 继续延后 | 仍无消费方；避免空字段与双语义 |
+
+不采纳：
+
+- **进程内调度**（APScheduler / 自建 cron）：平台已有外部计划任务；进程内调度在多实例与重启下不可靠，且引入依赖。
+- **「到生效日才写 BOM」**：apply 已写未来 `valid_from`，explode 按日期过滤；提前落库不会提前生效，反而避免生效日当天集中写入失败。
+- **全部 `approved` 自动应用**：Oracle 也要求显式 released；高风险变更需人工确认，故用 `is_auto_apply` 逐单 opt-in。
+
+#### 9.4.3 P2-1 设计：生效日批量应用（已实现）
+
+**数据模型（v463）**
+
+| 变更 | 内容 |
+|---|---|
+| 迁移 | `v463__engineering_change_auto_apply.py`：`engineering_changes` ALTER `is_auto_apply INTEGER DEFAULT 0`（LINT-6：布尔列必须 `is_` 前缀）；`verify` 只校验列存在；`rollback` 沿用 v462 口径（SQLite 保留列、不改存量值），不做重建表删列；DDL 以 `sync_schema --generate` 的快照为准 |
+| YAML | `engineering_change.yaml` 增 `is_auto_apply`（boolean，默认 false，label「到期自动应用」）；`field_policies` 在 `applied / rejected / cancelled` 只读（draft / in_review / approved 可改，允许批准后 opt-in/out） |
+| 权限 | 设置 / 取消该标志复用 YAML `transitions.apply.permission`（`engineering_change:apply`），**不新增权限码**；批量执行由 CLI 的系统身份完成，不走 HTTP 权限 |
+
+**服务**
+
+```
+apply_due(*, as_of=None, actor='system:auto-apply', limit=200,
+          allow_backdated=False, dry_run=False) -> dict
+```
+
+- 候选：`status='approved' AND is_auto_apply=1 AND effective_date <= as_of`，按 `effective_date ASC, id ASC` 排序，最多 `limit` 条；
+- 逐单复用 `apply()`（独立事务、CAS、审计、基线 / 重叠 / SOD 校验）；**单条失败不影响后续**：
+  - `EngineeringChangeError` → 记入 `failed[]`（`id / change_no / rule / message`），继续；
+  - 其他异常 → `failed[]` + 日志堆栈，继续；
+- `dry_run=True` 只返回 `would_apply[]`，不写库、不写审计；
+- 汇总：`{as_of, scanned, applied[], skipped[], failed[], dry_run}`；`skipped` 含并发下已被其他执行者应用的条目（`already_applied`）；
+- `set_auto_apply(change_id, enabled, actor)`：仅 `draft / in_review / approved` 可切换，写审计 `auto_apply_toggle`；终态只读由 YAML `field_policies` 兜底；
+- `apply()` 增可选 `today: Optional[date]=None`（默认 `date.today()`）；`apply_due` 将 `as_of` 透传，保证“候选筛选”和“回溯判定”使用同一时间基准；
+- 单点常量：`SYSTEM_ACTOR='system:auto-apply'`、`DEFAULT_DUE_LIMIT=200`、`EVENT_APPLY / EVENT_AUTO_APPLY_FAILED / EVENT_AUTO_APPLY_TOGGLE`；API / CLI 只引用，不重写字面量；
+- `create_service()`：service 模块内用 `get_data_source('sqlite', database=get_meta_db_path())` 构造，API `init_service` 与 CLI 共用，CLI 不自行拼路径；
+- **幂等**：重复执行只处理仍为 `approved` 的候选；`apply()` 对 `applied` 本身幂等返回；
+- **并发**：两个调度实例同跑时，由 apply 的 `TransitionService` 条件更新保证每张单只成功一次，另一方按 `already_applied` 计入 `skipped`；
+- **顺序**：同一目标结构多张到期单按 `effective_date` 顺序应用；前一张失败时后一张会因 `EC_CONFLICT_APPROVED` 一并失败（防止越序应用）；同日同键冲突按 e7 报 `EC_EFFECTIVE_DATE_CONFLICT`，转人工；
+- **回溯**：`effective_date < 今天` 默认失败（`EC_EFFECTIVE_DATE_INVALID`），CLI 显式 `--allow-backdated` 才允许补跑，审计标 `backdated`；
+- **审计**：成功写 `change_events`（`action=EVENT_APPLY`，`actor=SYSTEM_ACTOR`，note 含 `auto` / `backdated`）；失败写 `EVENT_AUTO_APPLY_FAILED`（note=错误码，fail-open 不阻断批次）。
+
+**CLI 与调度**
+
+- `scripts/engineering_change_apply_due.py`；
+- 参数：`--as-of YYYY-MM-DD`（默认今天）、`--limit`（默认 200）、`--dry-run`、`--allow-backdated`、`--json`；
+- 退出码：`0` 无事 / 全部成功；`1` 有失败（供计划任务告警）；`2` 参数错误；
+- 调度：**外部计划任务**（Windows 任务计划程序，建议每日 00:10；或既有运维调度），**不在进程内建调度器**；单实例超时 / 重跑均安全。
+
+**前端（最小）**
+
+- 变更单表单增「到期自动应用」勾选（`draft / in_review / approved` 可改）；
+- 列表增列 + 逾期标记：`status=approved && effective_date<=today` 显示「待应用 / 逾期」；
+- 详情页只读展示标志；不新增「批量应用」按钮（避免绕过调度审计）。
+
+#### 9.4.4 P2-2 设计：影响预览扩展（只读，已实现）
+
+**新增三类反查（均以组件 `item_id` 为键）**
+
+| 段落 | 查询口径 | 返回 |
+|---|---|---|
+| `purchase_order_lines` | `purchase_order_lines.item_id IN (组件)` + 行 `status='open'` + 头 `status NOT IN ('closed','cancelled')` | `order_id / order_no / line_id / line_no / item_id / qty / requested_date / status` |
+| `work_definition_requirements` | `work_definition_item_requirements.item_id IN (组件)` + 头 `work_definitions.status='active'` | `definition_id / code / item_id / operation_seq / qty_per` |
+| `inventory_balances` | `inventory_balances.item_id IN (组件)`，按 `item_id` 汇总 `SUM(qty_on_hand) / SUM(qty_reserved)`，仅返回在手或预留 > 0 的物料 | `item_id / qty_on_hand / qty_reserved` |
+
+- 全部 tenant-scoped、只读；**不写采购、库存、作业定义任何表**；
+- 每段独立 `limit`（默认沿用 500；`depth` 只作用于父项结构）；超限 `truncated=true` 不报错；
+- 响应向后兼容：保留 P1 顶层 `parent_structures[] / work_orders[] / truncated`；新增 `impacts` 映射：
+
+```
+"impacts": {
+  "parent_structures": {"key": "parent_structures", "label": "父项结构", "order": 1, "items": [...], "count": n, "truncated": false},
+  "work_orders": {"key": "work_orders", "label": "在途工单", "order": 2, ...},
+  "purchase_order_lines": {"key": "purchase_order_lines", "label": "未结采购行", "order": 3, ...},
+  "work_definition_requirements": {"key": "work_definition_requirements", "label": "备件需求", "order": 4, ...},
+  "inventory_balances": {"key": "inventory_balances", "label": "库存余额", "order": 5, ...}
+}
+```
+
+- 段名 / 顺序 / 中文标签来自 service 的 `IMPACT_SOURCES` 单点注册表，前端按响应渲染，**不硬编码段名**；
+- 索引：`purchase_order_lines(item_id)`、`work_definition_item_requirements(item_id)` 已存在；`inventory_balances` 现有 `(org_id, item_id, stock_status)`，若实测慢再补 `(item_id)`（迁移编号实施时分配，非必须）；
+- 前端：影响预览改成分段折叠（父项结构 / 在途工单 / 未结采购 / 备件需求 / 库存），每段只读 + 截断提示；
+- 不做：工单回冲、自动改采购、库存预留 / 冻结、跨段影响评分（属 P3）；
+- **实施落点（v1.11）**：`engineering_change_service.py` 的 `IMPACT_SOURCES` / `IMPACT_OPEN_LINE_STATUS` / `IMPACT_EXCLUDED_ORDER_STATUSES` / `IMPACT_ACTIVE_DEFINITION_STATUS` + `_impact_payload()`；`where_used` 保留旧顶层键并新增 `impacts`；前端 `extraImpactSections` 按 `order` 渲染、段名 / 标签全部取响应；契约测试并入 `meta/tests/unit/test_engineering_change.py::TestMetadataContract`（状态过滤值必须存在于目标 YAML 枚举）。
+
+#### 9.4.5 规范审视：单一事实源与元数据驱动
+
+**审视结论**：P2 草案有 8 处会形成「第二份定义」，已按下表收敛；除此之外不做平台级声明面扩展。
+
+| 事实 | 唯一真源 | 消费方 | P2 约束 |
+|---|---|---|---|
+| `is_auto_apply` 类型 / 默认 / 标签 / 只读状态 | `engineering_change.yaml` | `sync_schema` → DB；`SELECT *` 详情 / 列表；前端表单 | 禁止在 service / migration / spec 另写字段口径；migration 只桥接存量库 |
+| 状态枚举与迁移 | YAML `states` / `transitions` | `TransitionService`、API 权限、service 常量 | 契约测试：`STATUSES` == YAML 枚举；`apply` 迁移的 `from` == `[STATUS_APPROVED]` |
+| 标志权限 | YAML `transitions.apply.permission` | API 装饰器 | 复用 `engineering_change:apply`，不新增权限码 |
+| 影响段 key / 顺序 / 中文名 | service `IMPACT_SOURCES` 单点注册表 | `where_used` 响应 `impacts`；前端按响应渲染 | 每段返回 `key / label / order`；前端不硬编码段名 |
+| 影响段状态过滤值 | 目标对象 YAML 枚举 | 契约测试 | `IMPACT_SOURCES` 中的值必须存在于 `purchase_order_line.status`、`work_definition.status`、`work_order.status`，否则测试失败 |
+| 数据源与库路径 | `get_data_source` + `get_meta_db_path` 封装的 `create_service()` | API、CLI | CLI 不得自行拼路径或另建连接 |
+| 「今天」 | `apply_due(as_of)` 单一入参 → `apply(today=)` | 候选筛选、回溯校验 | 禁止两处各自调用 `date.today()` |
+| 默认 limit / 系统 actor / 审计 action | service 常量 | API、CLI、审计 | 不允许字面量散落 |
+
+**元数据驱动的边界（明确不做）**：
+
+- **不新增 `impact_sources:` 顶层键**：`declaration_schema._BO_KEYS` 是白名单，未知顶层键会告警 / 阻断；为 P2 扩大平台声明面不划算。影响源采用「代码注册表 + 目标 YAML 枚举契约测试」，SQL 仍留在代码中（可测、可审）。
+- **不从 YAML 动态拼 SQL**：标识符（表 / 列）只来自代码注册表，YAML 仅用于状态值语义校验，避免注入面与不可测生成逻辑。
+- **不把 `is_auto_apply` 做成服务私有配置**：它必须出现在 BO schema，否则详情、列表、前端、迁移会各写一份。
+- **不新增权限码**：切换标志复用 apply 权限；CLI 以系统身份运行，不走 HTTP 鉴权。
+
+**据此修正的实现细节**：
+
+1. `v463` rollback 采用 v462 口径（SQLite 保留列、值归零），不重建表删列；`verify` 只校验列存在。
+2. `apply()` 增 `today` 参数，`apply_due` 透传 `as_of`，消除两个时间基准。
+3. 抽出 `create_service()`，API 与 CLI 共用，禁止 CLI 硬编码 DB 路径。
+4. 契约测试放 `meta/tests/service/test_engineering_change_contract.py`，行为测试留在 `test_engineering_change.py`。
+5. 验收命令：`python -m meta.tools.sync_schema --diff` 仅出现 `is_auto_apply` 一列；`python -m meta.tools.sync_schema --check --against snapshot` 必须 0 差异。
+
+#### 9.4.6 实施顺序与测试点
+
+1. **元数据先行**：改 `engineering_change.yaml` → `sync_schema --diff` 确认仅新增 `is_auto_apply` → `sync_schema --generate` 更新 `generated_schema.sql` → 写 `v463` 迁移；
+2. P2-1：service 常量 / `create_service()` / `set_auto_apply()` / `apply(today=)` / `apply_due()` → 专用 API → 前端勾选与逾期标记 → CLI；
+3. P2-2：`IMPACT_SOURCES` 注册表 → `where_used` 三段查询与 `impacts` 契约 → 前端按响应分段；
+4. 测试（唯一入口 `python d:\filework\test.py --file ...`）：
+   - **契约**：`is_auto_apply` 在 YAML 且快照 0 漂移；`STATUSES` / `apply.from` 与 YAML 一致；影响段注册表 key 与 target object / status 枚举一致；
+   - `apply_due`：候选筛选 / 排序 / dry-run / 单条失败隔离 / 重复执行幂等 / 并发 CAS / 回溯拒绝与放行 / 审计 actor；
+   - where-used：三类对象命中与不命中 / 状态过滤 / tenant 隔离 / 截断 / 旧顶层键不变 / `label+order` 完整；
+5. 回归：`test_engineering_change.py`、`test_state_field_metamodel.py`、generated_schema 结构比对。
 
 ## 10. 分期
 
 | 阶段 | 内容 | 出口 |
 |---|---|---|
 | **P1（本期）** | 差异预览 + 变更单（draft/in_review/approved/applied）+ apply + 专用 API + 最小前端 | G4 从「无消费方」变为「有可审计的工程变更链路」 |
-| P2 | 生效日定时应用；影响预览扩展到更多单据类型（仍只读） | 减少手工 apply |
+| P2 | P2-1 生效日批量应用（`is_auto_apply` opt-in + `apply_due()` + CLI，不建进程内调度，**已实现**）；P2-2 影响预览扩展（未结采购行 / 作业定义备件需求 / 库存余额，仍只读，**已实现**） | 到期变更无需人工逐单 apply；影响面覆盖 BOM 之外的三类真实消费方 |
 | P3 | ECO 与工单追溯、项目 BOM 基线对比（仅在真实诉求出现时） | 对应主 Spec §8.4「何时再做」 |
 
 ## 11. 验收标准
@@ -531,6 +710,16 @@ Fusion 全链路是「创意 → 需求 → 概念 → 设计（Item/Structure�
 | AC-G4-19 | `in_review` 阶段修改明细后状态回到 `draft`，未重新提交不能 `approve` |
 | AC-G4-20 | `obsolete` 明细未覆盖目标结构全部有效行时，创建被拒（§6.2 #11） |
 | AC-G4-21 | 职责分离：创建人 `approve` 自己被拒；`apply` 人与 `approve` 人相同被拒（默认开启） |
+| AC-G4-22 | 能力位元数据化：`change_type` 的 `allowed_line_types / capabilities` 从 YAML 读取；默认值与 §6.5 一致；修改 YAML 即可调整行为而不改代码 |
+| AC-G4-23 | 同键已排期行同日生效：`apply` 报 `EC_EFFECTIVE_DATE_CONFLICT`；相邻日期通过；与区间重叠错误码分列 |
+| AC-G4-24 | where-used 支持 `depth=2` 多层反查、循环结构不无限递归、超 `limit` 返回 `truncated=true` 且不报错 |
+| AC-G4-25 | 审批期目标结构行被改动后 `apply` 报 `EC_BASELINE_DRIFT`；未改动通过；`baseline_hash=NULL` 的存量单可正常 apply |
+| AC-G4-26 | `apply_due` 只选 `approved + is_auto_apply=1 + effective_date<=as_of`，按 `effective_date, id` 升序；`dry_run=true` 不产生结构 / 审计写入 |
+| AC-G4-27 | `apply_due` 可重复执行：已应用单不二次写行；两个实例并发执行同一批，每张单最多成功一次，另一实例记 `skipped(already_applied)` |
+| AC-G4-28 | 单条失败不中止批次；汇总含 `failed[]` 与错误码；有失败时 CLI 退出码 1，全部成功 / 无事时 0 |
+| AC-G4-29 | 自动应用审计 `actor=system:auto-apply` 且 note 含 `auto`；`effective_date < 今天` 未带 `--allow-backdated` 时失败而非静默应用，带了则审计含 `backdated` |
+| AC-G4-30 | where-used 扩展三段均只读、tenant 隔离、各自 `truncated`；P1 顶层键保持兼容；任何预览调用不改变采购 / 库存 / 作业定义数据 |
+| AC-G4-31 | 元数据契约：`is_auto_apply` 仅由 YAML 声明且 `sync_schema --check --against snapshot` 0 差异；`STATUSES` 与 YAML 枚举一致、`apply` 迁移 `from` 为 `approved`；`IMPACT_SOURCES` 的 key / 状态值均能通过目标对象 YAML 校验 |
 
 ## 12. 风险与回滚
 
@@ -542,6 +731,7 @@ Fusion 全链路是「创意 → 需求 → 概念 → 设计（Item/Structure�
 | 结构 `revision` 漂移 | 创建时记录、apply 时比对，不一致拒绝 |
 | 审批后来源行被改 | 明细固化 `new_*` 值，`apply` 不读源行；来源行删除则 `apply` 拒绝（§6.4 前置 3） |
 | 回溯生效改写历史 | `effective_date` 在 create / apply 双重校验；补录需 backdated 权限并在审计打标 |
+| 批量自动应用扩大误操作面 | `is_auto_apply` 逐单 opt-in；支持 `--dry-run`；单条失败隔离；系统身份审计；回溯需显式 `--allow-backdated` |
 | 回滚 | 迁移 `rollback` 只删两张新表；已应用的 BOM 变更通过反向变更单处理，不做自动回滚 |
 
 ## 13. 待评审确认（2026-11-03 已采纳 Oracle/NetSuite 对标结论）
@@ -576,10 +766,10 @@ Fusion 全链路是「创意 → 需求 → 概念 → 设计（Item/Structure�
 
 | # | 差距 | 结论 | 理由 / 落点 |
 |---|---|---|---|
-| 14.2.1 | 无 Item Revision 独立表 | P2 | 结构不按修订存储；`structure.revision` + 行有效期已表达时间轴；建表需迁移与组织维度，收益低 |
+| 14.2.1 | 无 Item Revision 独立表 | 不做（维持；v1.7 二次对标复核） | 二次对标 11 款产品：Windchill / Agile / Teamcenter / ENOVIA / Aras / Arena / Fusion 采用修订对象，前提是多修订并存 / 多组织 / 修订级文档；SAP / D365 / Odoo / NetSuite 用字段或 BOM 版本 + 有效期。本项目单组织、日期驱动、无修订级文档，建表成本主要在**多级 BOM 的修订引用解析**，当前收益为零。语义校正见 §6.7（`item_structure.revision` = 结构版本）。触发再评估：① 同物料多修订并存；② 多组织修订集不同；③ 修订级文档 / 审批快照；④ CMII 合规。升级路径：新增 `item_revision` + `item_structure.revision_id` 可空外键，保留行有效期，不迁移历史 |
 | 14.2.2 | 无生命周期四阶段 | P2 | 需 `lifecycle_phase` + 阶段推进规则 + 父子约束；本期以 `change_type=obsolete` 近似停用 |
 | 14.2.3 | 受影响对象仅 BOM 行 | 本期不做抽象 | `engineering_change_line` 即受影响对象；Item 属性 / AML / 附件变更不在本期 |
-| 14.2.4 | Change Type 只是枚举 | 本期枚举 + 固定能力 | 能力位写服务层常量；若需按类型放开红 line，再抽 `change_type` 配置表 |
+| 14.2.4 | Change Type 只是枚举 | 本期枚举 + 元数据能力位（v1.7） | 能力位 / 允许行类型下沉 YAML `enum_values`，服务读元数据注册表；不建配置表，新增类型只改 YAML |
 | 14.2.5 | 无版本冲突自动解决 | 本期拒绝 + 人工处理 | 双 approved 拒绝 apply；自动降级 / 批处理留 P2 |
 | 14.2.6 | 无字段级红 line | 本期行级操作记录 | 一条明细 = 一条操作；只记用量与失效窗口，不记逐属性旧值 / 新值 |
 | 14.2.7 | 无审批多流 / BPM | 本期状态机 | 保留 `in_review` + `approve` seam；加 `workflow_run_id` 即可接入 |
@@ -631,6 +821,11 @@ G4 补齐后覆盖 Fusion「变更四件套」中的三件（受影响对象 = �
 | 2026-11-03 | v1.4 | 实施回填：明细行增 `target_revision` / `source_revision` 快照列（`apply` 并发校验用）；迁移号定稿 `v200`（v196/v198/v199 均已被占用或预占）；`apply` 的 `modify` 新行另取 `line_no`（`(structure_id, line_no)` 唯一）；状态迁移与 apply 改为条件更新防并发 |
 | 2026-12-06 | v1.5 | 依据 Fusion PLM 对象模型研究细化：新增 §5.6 对象与关系模型（15 类对象映射、8 条关系、3 个易误判点）、§6.5 变更类型能力位、§6.6 版本与生效日规则、§6.7 结构约束、§6.8 上下游 13 个交接点；新增 §14 取舍清单（结构旁支 / 变更域分级 / 协同 / 质量创新）；补充创建校验 7–9 与 AC-G4-12~15；Q 与既有裁决不变 |
 | 2026-12-06 | v1.6 | 三产品（Fusion / SAP / Teamcenter）综合对标：① 明细补 `operation_seq / substitute_group_code` 与 `old/new_fixed_qty`、`old/new_optional_flag`，明确 **apply 只读明细固化值**（修复审批值 ≠ 落库值）；② `new` 前置明确为「生产结构头预建、可为空」；③ `effective_date` 在 create/apply 双重校验，回溯需权限并打标；④ `in_review` 改明细回 `draft`、SoD、`obsolete` 全覆盖校验；⑤ e3/e4 改写为半开区间可判定规则；⑥ 头表补审批留痕三列；⑦ 补 where-used 口径、单结构假设、定位补注与差异快照语义；⑧ 新增 §14.6 三产品「不做」清单、附录 B 术语表、AC-G4-16~21；⑨ SSOT 收敛：匹配键 K 补结构作用域与 NULL 语义、迁移号口径（v200 仅建表）、revision 校验边界、`new` 零行前置、`item_id` 派生规则、终态声明、重复定义改为引用；裁决不变 |
+| 2026-12-06 | v1.7 | PLM 主线 P1 细化：① §6.5 能力位改为 YAML 元数据声明（`capabilities / allowed_line_types`），不再硬编码；② §6.6 增 e7 生效日排期唯一性（`EC_EFFECTIVE_DATE_CONFLICT`），§6.4 前置补第 7 条；③ §6.7 明确 `item_structure.revision` = 结构版本；④ §6.8 / §7 补 where-used `depth(1–5) / limit / truncated`；⑤ §9 增 `v462` baseline 两列、§9.1 补规则承载、§9.3 新增 P1 实施清单；⑥ §11 增 AC-G4-22~25；⑦ §14.2.1 依据 11 款产品二次对标复核「不建独立 Item Revision」，补触发条件与升级路径；⑧ §14.2.4 同步元数据化 |
+| 2026-12-06 | v1.8 | P2 细化 + 头部产品对标（Windchill / Oracle EBS / SAP / Teamcenter）：① 新增 §9.4，裁决 P2 拆 P2-1（`auto_apply` opt-in + `apply_due()` + CLI + 外部计划任务，不建进程内调度）与 P2-2（影响预览扩展未结采购行 / 作业定义备件需求 / 库存余额）；② 明确幂等 catch-up、按生效日顺序、失败隔离、回溯双开关、系统审计；③ §9 增 `v463` 迁移、§9.1 补承载、§10 更新 P2 行；④ §11 增 AC-G4-26~30、§12 增批量风险；⑤ 影响预览新契约 `impacts` 保持 P1 顶层键兼容 |
+| 2026-12-06 | v1.9 | SSOT / 元数据模型驱动审视：① §9.4.5 新增「事实 → 唯一真源 → 消费方」映射，收敛 8 处重复定义（字段口径 / 状态枚举 / 权限码 / 影响段注册表与状态值 / 数据源 / 时间基准 / 常量）；② 明确不新增 `impact_sources` 顶层键、不从 YAML 拼 SQL、不加权限码；③ 修正 v463 rollback 与 v462 口径一致（保留列）；④ `apply()` 增 `today`、新增 `create_service()`、`set_auto_apply()`；⑤ §11 增 AC-G4-31 元数据契约；⑥ §9.4.6 实施顺序改为「元数据先行 → 服务 → API / CLI → 影响面」 |
+| 2026-12-06 | v1.10 | P2-1 实施回填：① 字段定名 `is_auto_apply`（LINT-6 布尔列 `is_` 前缀），`v463` DDL 为 `INTEGER DEFAULT 0`，`rollback` 保留列不改存量值；② 落地 `engineering_change.yaml` 字段 + `field_policies`、`set_auto_apply()` / `apply(today=)` / `apply_due()` / `create_service()`、`PUT /engineering-changes/<id>/auto-apply`、`scripts/engineering_change_apply_due.py`、详情开关与列表逾期标记；③ §8 / §9.1 / §9.2 / §9.4.3 / §9.4.5 / §10 / AC-G4-26/31 同步实现口径；④ 验证：后端 47 例、前端 11 例通过，`sync_schema --check --against snapshot` 0 差异 |
+| 2026-12-06 | v1.11 | P2-2 实施回填：① `where_used` 新增 `impacts` 映射（`IMPACT_SOURCES` 5 段注册表，含 `key / label / order / items / count / truncated`），新增未结采购行、active 作业定义备件需求、库存余额三类只读反查，每段独立 `limit`；② 旧顶层 `parent_structures[] / work_orders[] / truncated` 保持兼容；③ 前端按 `order` 渲染扩展段，段名 / 标签取响应；④ 契约测试并入 `TestMetadataContract`，校验状态过滤值存在于 `purchase_order_line / purchase_order / work_definition / engineering_change` YAML；⑤ 验证：后端 51 例、前端 15 例通过 |
 
 ---
 

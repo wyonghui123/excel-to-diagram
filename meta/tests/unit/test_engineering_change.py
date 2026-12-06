@@ -40,7 +40,14 @@ from meta.core.task_state_machine import (  # noqa: E402
 )
 from meta.migrations import v200__engineering_change as v200  # noqa: E402
 from meta.migrations import v461__engineering_change_v16_fields as v461  # noqa: E402
+from meta.migrations import v462__engineering_change_baseline as v462  # noqa: E402
+from meta.migrations import v463__engineering_change_auto_apply as v463  # noqa: E402
 from meta.services.engineering_change_service import (  # noqa: E402
+    IMPACT_ACTIVE_DEFINITION_STATUS,
+    IMPACT_EXCLUDED_ORDER_STATUSES,
+    IMPACT_OPEN_LINE_STATUS,
+    IMPACT_SOURCES,
+    STATUSES,
     EngineeringChangeError,
     EngineeringChangeService,
 )
@@ -142,6 +149,41 @@ CREATE TABLE change_events (
     audit_log_id INTEGER,
     retention_until TEXT
 );
+CREATE TABLE purchase_orders (
+    id INTEGER PRIMARY KEY,
+    order_no TEXT,
+    status TEXT
+);
+CREATE TABLE purchase_order_lines (
+    id INTEGER PRIMARY KEY,
+    order_id INTEGER NOT NULL,
+    line_no TEXT,
+    item_id INTEGER,
+    qty REAL,
+    requested_date DATE,
+    status TEXT
+);
+CREATE TABLE work_definitions (
+    id INTEGER PRIMARY KEY,
+    code TEXT,
+    status TEXT
+);
+CREATE TABLE work_definition_item_requirements (
+    id INTEGER PRIMARY KEY,
+    definition_id INTEGER NOT NULL,
+    operation_seq INTEGER,
+    item_id INTEGER,
+    qty_per REAL
+);
+CREATE TABLE inventory_balances (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER,
+    location_id INTEGER,
+    item_id INTEGER,
+    stock_status TEXT,
+    qty_on_hand REAL,
+    qty_reserved REAL
+);
 """
 
 
@@ -220,6 +262,34 @@ def _seed(conn):
              qty_per, qty_required)
         VALUES (1, 1000, 12, 201, 12, 1, 5),
                (2, 1001, 21, 200, 21, 4, 32);
+
+        -- P2-2 影响预览：采购 / 备件需求 / 库存余额
+        INSERT INTO purchase_orders (id, order_no, status) VALUES
+            (900, 'PO-OPEN', 'confirmed'),
+            (901, 'PO-CLOSED', 'closed'),
+            (902, 'PO-CANCELLED', 'cancelled');
+        INSERT INTO purchase_order_lines
+            (id, order_id, line_no, item_id, qty, requested_date, status)
+        VALUES
+            (910, 900, '1', 201, 6, '2026-12-20', 'open'),
+            (911, 900, '2', 201, 2, '2026-12-21', 'closed'),
+            (912, 901, '1', 202, 3, '2026-12-22', 'open'),
+            (913, 902, '1', 203, 1, '2026-12-23', 'open');
+        INSERT INTO work_definitions (id, code, status) VALUES
+            (920, 'WD-ACTIVE', 'active'),
+            (921, 'WD-OBSOLETE', 'obsolete');
+        INSERT INTO work_definition_item_requirements
+            (id, definition_id, operation_seq, item_id, qty_per) VALUES
+            (930, 920, 10, 201, 1),
+            (931, 921, 10, 201, 2),
+            (932, 920, 20, 203, 0.5);
+        INSERT INTO inventory_balances
+            (id, org_id, location_id, item_id, stock_status,
+             qty_on_hand, qty_reserved) VALUES
+            (940, 1, 1, 201, 'available', 10, 2),
+            (941, 1, 2, 201, 'available', 5, 0),
+            (942, 1, 1, 202, 'available', 0, 0),
+            (943, 1, 1, 203, 'available', 0, 4);
     """)
 
 
@@ -232,6 +302,8 @@ def _build_db(tmp_path):
     conn.close()
     assert v200.migrate(path), 'v200 迁移失败'
     assert v461.migrate(path), 'v461 迁移失败'
+    assert v462.migrate(path), 'v462 迁移失败'
+    assert v463.migrate(path), 'v463 迁移失败'
     return path, sqlite3.connect(str(path))
 
 
@@ -731,7 +803,10 @@ class TestWhereUsed:
     def _snapshot(self, conn):
         tables = ('engineering_changes', 'engineering_change_lines',
                   'item_structures', 'item_structure_lines', 'work_orders',
-                  'work_order_components', 'change_events')
+                  'work_order_components', 'change_events',
+                  'purchase_orders', 'purchase_order_lines',
+                  'work_definitions', 'work_definition_item_requirements',
+                  'inventory_balances')
         return {t: _rows(conn, 'SELECT * FROM %s ORDER BY id' % t)
                 for t in tables}
 
@@ -753,10 +828,177 @@ class TestWhereUsed:
         after = self._snapshot(conn)
         assert before == after  # 不得写任何表
 
+    def test_where_used_depth_two_returns_multilevel(self, service, db):
+        conn, _path = db
+        # 组件 203 → structure 30（item 300）→ structure 50（item 500 使用组件 300）
+        conn.execute(
+            'INSERT INTO item_structures (id, item_id, usage, alternative_no, '
+            'revision, base_qty, base_uom_id, status, valid_from) '
+            "VALUES (50, 500, 'production', 1, 'PROD-5', 1, 1, 'active', "
+            "'2020-01-01')")
+        conn.execute(
+            'INSERT INTO item_structure_lines '
+            '(id, structure_id, line_no, component_item_id, qty_per, '
+            'operation_seq, valid_from) '
+            "VALUES (51, 50, 1, 300, 1, 10, '2020-01-01')")
+        conn.commit()
+        change = _create(service, service.diff_structures(10, 20))
+
+        result = service.where_used(change['id'], depth=2)
+
+        pairs = sorted((row['structure_id'], row['depth'])
+                       for row in result['parent_structures'])
+        assert pairs == [(30, 1), (50, 2)]
+        assert result['depth'] == 2
+        assert result['truncated'] is False
+        # depth 上限 clamp 到 5
+        assert service.where_used(change['id'], depth=99)['depth'] == 5
+
+    def test_where_used_cycle_terminates(self, service, db):
+        conn, _path = db
+        # 环：组件 201 被 structure 30（item 300）使用，
+        #     组件 300 又被 structure 60（item 201）使用。
+        conn.execute(
+            'INSERT INTO item_structures (id, item_id, usage, alternative_no, '
+            'revision, base_qty, base_uom_id, status, valid_from) '
+            "VALUES (60, 201, 'production', 1, 'PROD-6', 1, 1, 'active', "
+            "'2020-01-01')")
+        conn.execute(
+            'INSERT INTO item_structure_lines '
+            '(id, structure_id, line_no, component_item_id, qty_per, '
+            'operation_seq, valid_from) '
+            "VALUES (61, 60, 1, 300, 1, 10, '2020-01-01')")
+        conn.commit()
+        change = _create(service, service.diff_structures(10, 20))
+
+        result = service.where_used(change['id'], depth=5)
+
+        pairs = sorted((row['structure_id'], row['depth'])
+                       for row in result['parent_structures'])
+        assert pairs == [(30, 1), (60, 2)]
+
+    def test_where_used_limit_truncates(self, service, db):
+        conn, _path = db
+        # 与 structure 30 同层的另一个父项：structure 70（item 700 使用组件 202）
+        conn.execute(
+            'INSERT INTO item_structures (id, item_id, usage, alternative_no, '
+            'revision, base_qty, base_uom_id, status, valid_from) '
+            "VALUES (70, 700, 'production', 1, 'PROD-7', 1, 1, 'active', "
+            "'2020-01-01')")
+        conn.execute(
+            'INSERT INTO item_structure_lines '
+            '(id, structure_id, line_no, component_item_id, qty_per, '
+            'operation_seq, valid_from) '
+            "VALUES (71, 70, 1, 202, 1, 10, '2020-01-01')")
+        conn.commit()
+        change = _create(service, service.diff_structures(10, 20))
+
+        result = service.where_used(change['id'], limit=1)
+
+        assert result['truncated'] is True
+        assert result['limit'] == 1
+        assert len(result['parent_structures']) == 1
+
+    def test_where_used_impacts_three_new_sources(self, service, db):
+        change = _create(service, service.diff_structures(10, 20))
+
+        result = service.where_used(change['id'])
+        impacts = result['impacts']
+
+        assert [impacts[src['key']]['order'] for src in IMPACT_SOURCES] \
+            == [1, 2, 3, 4, 5]
+        for src in IMPACT_SOURCES:
+            segment = impacts[src['key']]
+            assert segment['key'] == src['key']
+            assert segment['label'] == src['label']
+            assert segment['count'] == len(segment['items'])
+            assert segment['truncated'] is False
+
+        # 未结采购行：只保留 open 行 + 头非 closed/cancelled
+        po = impacts['purchase_order_lines']
+        assert po['label'] == '未结采购行'
+        assert po['count'] == 1
+        assert po['items'][0]['order_no'] == 'PO-OPEN'
+        assert po['items'][0]['item_id'] == 201
+        assert po['items'][0]['status'] == 'open'
+
+        # 备件需求：只保留 active 作业定义
+        req = impacts['work_definition_requirements']
+        assert req['count'] == 2
+        assert sorted(row['item_id'] for row in req['items']) == [201, 203]
+        assert {row['code'] for row in req['items']} == {'WD-ACTIVE'}
+
+        # 库存余额：按物料汇总，仅保留在手或预留 > 0
+        inv = impacts['inventory_balances']
+        assert inv['count'] == 2
+        inv_map = {row['item_id']: row for row in inv['items']}
+        assert inv_map[201]['qty_on_hand'] == 15
+        assert inv_map[201]['qty_reserved'] == 2
+        assert inv_map[203]['qty_on_hand'] == 0
+        assert inv_map[203]['qty_reserved'] == 4
+        assert 202 not in inv_map
+
+        # 向后兼容：旧顶层键与 impacts 段内容一致
+        assert result['parent_structures'] \
+            == impacts['parent_structures']['items']
+        assert result['work_orders'] == impacts['work_orders']['items']
+
+    def test_where_used_impacts_limit_truncates_per_segment(self, service, db):
+        change = _create(service, service.diff_structures(10, 20))
+
+        result = service.where_used(change['id'], limit=1)
+
+        assert result['impacts']['work_definition_requirements']['truncated'] is True
+        assert result['impacts']['inventory_balances']['truncated'] is True
+        assert result['impacts']['purchase_order_lines']['truncated'] is False
+
     def test_where_used_unknown_change_404_rule(self, service):
         with pytest.raises(EngineeringChangeError) as exc:
             service.where_used(99999)
         assert exc.value.rule == 'EC_NOT_FOUND'
+
+
+# ======================================================================
+# 契约：IMPACT_SOURCES / STATUSES 与 YAML 单一事实源一致
+# ======================================================================
+class TestMetadataContract:
+
+    @staticmethod
+    def _load(filename):
+        path = os.path.join(ROOT, 'meta', 'schemas', filename)
+        with open(path, encoding='utf-8') as handle:
+            return yaml.safe_load(handle) or {}
+
+    @classmethod
+    def _status_values(cls, filename):
+        data = cls._load(filename)
+        for field in data.get('fields') or []:
+            if field.get('id') == 'status':
+                return {item.get('value')
+                        for item in field.get('enum_values') or []}
+        raise AssertionError('%s 未声明 status 枚举' % filename)
+
+    def test_impact_status_filters_exist_in_target_yaml(self):
+        assert IMPACT_OPEN_LINE_STATUS in self._status_values(
+            'purchase_order_line.yaml')
+        assert set(IMPACT_EXCLUDED_ORDER_STATUSES) <= self._status_values(
+            'purchase_order.yaml')
+        assert IMPACT_ACTIVE_DEFINITION_STATUS in self._status_values(
+            'work_definition.yaml')
+
+    def test_change_statuses_and_apply_transition_match_yaml(self):
+        data = self._load('engineering_change.yaml')
+        status_field = next(
+            field for field in data.get('fields') or []
+            if field.get('id') == 'status')
+        yaml_statuses = {item.get('value')
+                         for item in status_field.get('enum_values') or []}
+        assert set(STATUSES) == yaml_statuses
+
+        apply_transition = next(
+            item for item in data.get('transitions') or []
+            if item.get('action') == 'apply')
+        assert apply_transition['from'] == ['approved']
 
 
 # ======================================================================
@@ -835,10 +1077,13 @@ class TestApi:
         assert resp.get_json()['data']['status'] == 'applied'
 
         where_used = client.get(
-            '/api/v1/engineering-changes/%s/where-used' % change_id,
-            headers=AUTH)
+            '/api/v1/engineering-changes/%s/where-used?depth=2&limit=10'
+            % change_id, headers=AUTH)
         assert where_used.status_code == 200
-        assert where_used.get_json()['data']['read_only'] is True
+        where_used_data = where_used.get_json()['data']
+        assert where_used_data['read_only'] is True
+        assert where_used_data['depth'] == 2
+        assert where_used_data['limit'] == 10
 
     def test_reject_requires_reason(self, api_client):
         client, _conn = api_client
@@ -976,6 +1221,9 @@ class TestLineCrudAndRules:
             "INSERT INTO item_structure_lines "
             "(structure_id, line_no, component_item_id, qty_per, operation_seq, "
             "valid_from) VALUES (20, 90, 203, 1, 30, '2020-01-01')")
+        # 本用例只验证区间重叠：清掉基线，避免先命中 EC_BASELINE_DRIFT
+        conn.execute('UPDATE engineering_changes SET baseline_hash = NULL '
+                     'WHERE id = ?', (change['id'],))
         conn.commit()
 
         with pytest.raises(EngineeringChangeError) as exc:
@@ -1101,3 +1349,271 @@ class TestLineApi:
                               % change_id, json={}, headers=AUTH)
         assert applied.status_code == 200
         assert applied.get_json()['data']['status'] == 'applied'
+
+
+# ======================================================================
+# AC-G4-22 能力位元数据化（v1.7 P1-1）
+# ======================================================================
+class TestChangeTypeCapabilities:
+
+    def test_capabilities_match_metadata_defaults(self, service):
+        assert service.change_type_capabilities('new') == {
+            'revision_control': False, 'redline_enabled': False,
+            'audit_required': True}
+        revise = service.change_type_capabilities('revise')
+        assert revise['revision_control'] is True
+        assert revise['redline_enabled'] is True
+        assert service.change_type_capabilities('obsolete')[
+            'revision_control'] is False
+        with pytest.raises(EngineeringChangeError) as exc:
+            service.change_type_capabilities('unknown')
+        assert exc.value.rule == 'EC_CHANGE_TYPE_INVALID'
+
+    def test_new_change_rejects_non_add_line(self, service):
+        with pytest.raises(EngineeringChangeError) as exc:
+            service.create_change(
+                change_type='new', title='首次', reason='x',
+                effective_date=EFF,
+                lines=[{'line_type': 'modify', 'component_item_id': 200,
+                        'target_structure_id': 20}], actor='tester')
+        assert exc.value.rule == 'EC_LINE_INVALID'
+        assert exc.value.details['allowed_line_types'] == ['add']
+
+    def test_obsolete_change_rejects_add_line(self, service):
+        with pytest.raises(EngineeringChangeError) as exc:
+            service.create_change(
+                change_type='obsolete', title='停用', reason='x',
+                effective_date=EFF,
+                lines=[{'line_type': 'add', 'component_item_id': 203,
+                        'target_structure_id': 20,
+                        'source_structure_id': 10,
+                        'source_structure_line_id': 3}], actor='tester')
+        assert exc.value.rule == 'EC_LINE_INVALID'
+        assert exc.value.details['allowed_line_types'] == ['remove']
+
+    def test_add_line_respects_change_type(self, service):
+        diff = service.diff_structures(10, 20)
+        add_line = next(row for row in _diff_lines(diff)
+                        if row['line_type'] == 'add')
+        change = service.create_change(
+            change_type='new', title='首次', reason='x', effective_date=EFF,
+            lines=[add_line], actor='tester')
+        with pytest.raises(EngineeringChangeError) as exc:
+            service.add_line(change['id'], {'line_type': 'modify'},
+                             actor='tester')
+        assert exc.value.rule == 'EC_LINE_INVALID'
+        assert exc.value.details['allowed_line_types'] == ['add']
+
+
+# ======================================================================
+# AC-G4-23 生效日排期唯一性（v1.7 P1-2）
+# ======================================================================
+class TestEffectiveDateConflict:
+
+    @staticmethod
+    def _add_line(**overrides):
+        line = {
+            'line_type': 'add', 'target_structure_id': 20,
+            'source_structure_id': 10, 'source_structure_line_id': 3,
+            'component_item_id': 203, 'operation_seq': 30,
+            'new_qty_per': 1,
+        }
+        line.update(overrides)
+        return line
+
+    def _drive(self, service, lines, effective_date=EFF):
+        change = service.create_change(
+            change_type='revise', title='排期', reason='x',
+            effective_date=effective_date, lines=lines, actor='tester')
+        service.submit(change['id'], actor='tester')
+        service.approve(change['id'], actor='manager')
+        return change
+
+    def test_same_day_conflict_and_adjacent_allowed(self, service):
+        adjacent_day = (date.today() + timedelta(days=6)).isoformat()
+        first = self._drive(service, [self._add_line(new_valid_to=adjacent_day)])
+        service.apply(first['id'], actor='applier')
+
+        conflict = self._drive(service, [self._add_line()])
+        with pytest.raises(EngineeringChangeError) as exc:
+            service.apply(conflict['id'], actor='applier')
+        assert exc.value.rule == 'EC_EFFECTIVE_DATE_CONFLICT'
+        service.cancel(conflict['id'], actor='manager', reason='改期')
+
+        adjacent = self._drive(service, [self._add_line()],
+                               effective_date=adjacent_day)
+        applied = service.apply(adjacent['id'], actor='applier')
+        assert applied['status'] == 'applied'
+
+
+# ======================================================================
+# AC-G4-25 基线漂移（v1.7 P1-4）
+# ======================================================================
+class TestBaselineDrift:
+
+    def test_migration_columns(self, db):
+        _conn, path = db
+        assert v462.verify(path)['ok']
+
+    def test_approve_detects_target_drift(self, service, db):
+        conn, _path = db
+        change = _create(service, service.diff_structures(10, 20))
+        service.submit(change['id'], actor='tester')
+        # 提交评审后目标结构行被并发改动
+        conn.execute('UPDATE item_structure_lines SET qty_per = 2 WHERE id = 12')
+        conn.commit()
+        with pytest.raises(EngineeringChangeError) as exc:
+            service.approve(change['id'], actor='manager')
+        assert exc.value.rule == 'EC_BASELINE_DRIFT'
+
+    def test_apply_detects_drift_after_approval(self, service, db):
+        conn, _path = db
+        change = _create(service, service.diff_structures(10, 20))
+        service.submit(change['id'], actor='tester')
+        service.approve(change['id'], actor='manager')
+        conn.execute('UPDATE item_structure_lines SET qty_per = 2 WHERE id = 12')
+        conn.commit()
+        with pytest.raises(EngineeringChangeError) as exc:
+            service.apply(change['id'], actor='applier')
+        assert exc.value.rule == 'EC_BASELINE_DRIFT'
+
+    def test_legacy_null_baseline_skips(self, service, db):
+        conn, _path = db
+        change = _create(service, service.diff_structures(10, 20))
+        service.submit(change['id'], actor='tester')
+        conn.execute('UPDATE engineering_changes SET baseline_hash = NULL '
+                     'WHERE id = ?', (change['id'],))
+        conn.commit()
+        approved = service.approve(change['id'], actor='manager')
+        assert approved['status'] == 'approved'
+
+
+# ======================================================================
+# AC-G4-30 到期批量应用（v1.9 P2-1）
+# ======================================================================
+class TestAutoApplyDue:
+
+    def _approved(self, service, *, effective_date=None, src=10, tgt=20):
+        diff = service.diff_structures(src, tgt)
+        change = _create(service, diff, effective_date=effective_date or EFF)
+        service.submit(change['id'], actor='tester')
+        service.approve(change['id'], actor='manager')
+        return change
+
+    def _status(self, conn, change_id):
+        return _rows(conn, 'SELECT status, is_auto_apply FROM engineering_changes '
+                           'WHERE id = ?', (change_id,))[0]
+
+    def test_migration_column_and_verify(self, db):
+        _conn, path = db
+        assert v463.verify(path)['ok']
+        assert v463.migrate(path) is True  # 幂等
+
+    def test_set_auto_apply_guard_and_audit(self, service, db):
+        conn, _path = db
+        change = self._approved(service, effective_date=date.today().isoformat())
+
+        updated = service.set_auto_apply(change['id'], True, actor='applier')
+        assert updated['is_auto_apply'] == 1
+        events = _rows(conn, 'SELECT payload FROM change_events WHERE object_id = ?',
+                       (change['id'],))
+        assert any('auto_apply_toggle' in (row['payload'] or '') for row in events)
+
+        service.apply(change['id'], actor='applier')
+        with pytest.raises(EngineeringChangeError) as exc:
+            service.set_auto_apply(change['id'], False, actor='applier')
+        assert exc.value.rule == 'EC_STATE_INVALID'
+
+    def test_apply_due_only_due_flagged_and_idempotent(self, service, db):
+        conn, _path = db
+        today = date.today().isoformat()
+        due = self._approved(service, effective_date=today)
+        service.set_auto_apply(due['id'], True, actor='applier')
+
+        # 另两单用 40→30，避免与 due 的目标结构竞争（apply 会拒绝 competing approved）
+        future = self._approved(service, effective_date=EFF, src=40, tgt=30)
+        service.set_auto_apply(future['id'], True, actor='applier')
+
+        unflagged = self._approved(service, effective_date=today, src=40, tgt=30)
+
+        result = service.apply_due(as_of=today)
+        assert result['scanned'] == 1
+        assert [row['id'] for row in result['applied']] == [due['id']]
+        assert self._status(conn, due['id'])['status'] == 'applied'
+        assert self._status(conn, future['id'])['status'] == 'approved'
+        assert self._status(conn, unflagged['id'])['status'] == 'approved'
+
+        again = service.apply_due(as_of=today)
+        assert again['scanned'] == 0
+        assert again['applied'] == []
+
+    def test_apply_due_dry_run_writes_nothing(self, service, db):
+        conn, _path = db
+        today = date.today().isoformat()
+        change = self._approved(service, effective_date=today)
+        service.set_auto_apply(change['id'], True, actor='applier')
+
+        result = service.apply_due(as_of=today, dry_run=True)
+        assert [row['id'] for row in result['would_apply']] == [change['id']]
+        assert result['applied'] == []
+        assert self._status(conn, change['id'])['status'] == 'approved'
+
+    def test_apply_due_failure_isolation(self, service, db, monkeypatch):
+        conn, _path = db
+        today = date.today().isoformat()
+        first = self._approved(service, effective_date=today)
+        second = self._approved(service, effective_date=today, src=40, tgt=30)
+        service.set_auto_apply(first['id'], True, actor='applier')
+        service.set_auto_apply(second['id'], True, actor='applier')
+
+        real_apply = service.apply
+
+        def flaky(change_id, **kwargs):
+            if change_id == first['id']:
+                raise EngineeringChangeError('模拟失败', 'EC_BOOM')
+            return real_apply(change_id, **kwargs)
+
+        monkeypatch.setattr(service, 'apply', flaky)
+        result = service.apply_due(as_of=today)
+        assert [row['id'] for row in result['failed']] == [first['id']]
+        assert result['failed'][0]['rule'] == 'EC_BOOM'
+        assert [row['id'] for row in result['applied']] == [second['id']]
+        assert self._status(conn, first['id'])['status'] == 'approved'
+
+    def test_apply_due_backdated_requires_allow(self, service, db):
+        conn, _path = db
+        yesterday = (date.today() - timedelta(days=1)).isoformat()
+        diff = service.diff_structures(10, 20)
+        change = _create(service, diff, effective_date=yesterday,
+                         allow_backdated=True)
+        service.submit(change['id'], actor='tester')
+        service.approve(change['id'], actor='manager')
+        service.set_auto_apply(change['id'], True, actor='applier')
+
+        blocked = service.apply_due(as_of=date.today().isoformat())
+        assert blocked['failed'][0]['rule'] == 'EC_EFFECTIVE_DATE_INVALID'
+        assert self._status(conn, change['id'])['status'] == 'approved'
+
+        allowed = service.apply_due(as_of=date.today().isoformat(),
+                                    allow_backdated=True)
+        assert [row['id'] for row in allowed['applied']] == [change['id']]
+        assert self._status(conn, change['id'])['status'] == 'applied'
+
+    def test_auto_apply_route(self, api_client, monkeypatch):
+        client, conn = api_client
+        diff = client.post('/api/v1/engineering-changes/diff',
+                           json={'source_structure_id': 10,
+                                 'target_structure_id': 20}, headers=AUTH)
+        monkeypatch.setattr(ec_api, '_actor', lambda: 'creator')
+        created = client.post('/api/v1/engineering-changes', json={
+            'change_type': 'revise', 'title': '开关', 'reason': 'r',
+            'effective_date': EFF, 'lines': _diff_lines(diff.get_json()['data']),
+        }, headers=AUTH).get_json()['data']
+
+        monkeypatch.setattr(ec_api, '_actor', lambda: 'applier')
+        resp = client.put('/api/v1/engineering-changes/%s/auto-apply'
+                          % created['id'], json={'enabled': True}, headers=AUTH)
+        assert resp.status_code == 200
+        assert resp.get_json()['data']['is_auto_apply'] == 1
+        assert _rows(conn, 'SELECT is_auto_apply FROM engineering_changes '
+                           'WHERE id = ?', (created['id'],))[0]['is_auto_apply'] == 1

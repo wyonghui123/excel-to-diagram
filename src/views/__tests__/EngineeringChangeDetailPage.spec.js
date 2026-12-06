@@ -10,7 +10,8 @@ const mocks = vi.hoisted(() => ({
   approveChange: vi.fn(),
   rejectChange: vi.fn(),
   cancelChange: vi.fn(),
-  applyChange: vi.fn()
+  applyChange: vi.fn(),
+  setAutoApply: vi.fn()
 }))
 
 vi.mock('@/services/domain/D06/engineeringChangeService', () => ({
@@ -21,6 +22,7 @@ vi.mock('@/services/domain/D06/engineeringChangeService', () => ({
   rejectChange: mocks.rejectChange,
   cancelChange: mocks.cancelChange,
   applyChange: mocks.applyChange,
+  setAutoApply: mocks.setAutoApply,
   default: mocks
 }))
 
@@ -157,6 +159,34 @@ const IMPACT = {
       components: [{ component_item_id: 202, qty_required: 4 }]
     }
   ],
+  impacts: {
+    parent_structures: { key: 'parent_structures', label: '父项结构', order: 1, items: [], count: 0, truncated: false },
+    work_orders: { key: 'work_orders', label: '在途工单', order: 2, items: [], count: 0, truncated: false },
+    purchase_order_lines: {
+      key: 'purchase_order_lines',
+      label: '未结采购行',
+      order: 3,
+      items: [{ order_no: 'PO-202612-0001', line_no: '1', item_id: 202, qty: 6, requested_date: '2026-12-20', status: 'open' }],
+      count: 1,
+      truncated: false
+    },
+    work_definition_requirements: {
+      key: 'work_definition_requirements',
+      label: '备件需求',
+      order: 4,
+      items: [{ code: 'WD-ROUTER', item_id: 202, operation_seq: 10, qty_per: 1 }],
+      count: 1,
+      truncated: false
+    },
+    inventory_balances: {
+      key: 'inventory_balances',
+      label: '库存余额',
+      order: 5,
+      items: [{ item_id: 202, qty_on_hand: 12, qty_reserved: 2 }],
+      count: 1,
+      truncated: true
+    }
+  },
   read_only: true
 }
 
@@ -247,6 +277,40 @@ describe('EngineeringChangeDetailPage', () => {
     expect(w.find('[data-test="ec-action-cancel"]').exists()).toBe(true)
   })
 
+  it('approved + apply 权限：可切换到期自动应用并调用专用端点', async () => {
+    mocks.setAutoApply.mockResolvedValue({
+      success: true,
+      data: { ...BASE_CHANGE, status: 'approved', is_auto_apply: 1 }
+    })
+    const w = await mountPage('approved')
+
+    const toggle = w.find('[data-test="ec-auto-apply-switch"]')
+    expect(toggle.exists()).toBe(true)
+    expect(toggle.classes()).not.toContain('is-disabled')
+
+    await toggle.trigger('click')
+    await flushPromises()
+
+    expect(mocks.setAutoApply).toHaveBeenCalledWith('21', true)
+  })
+
+  it('applied 终态：自动应用开关只读', async () => {
+    const w = await mountPage('applied')
+
+    const toggle = w.find('[data-test="ec-auto-apply-switch"]')
+    expect(toggle.exists()).toBe(true)
+    expect(toggle.classes()).toContain('is-disabled')
+  })
+
+  it('无 apply 权限时自动应用开关只读', async () => {
+    const w = await mountPage('approved', [
+      'engineering_change:engineering_change_view',
+      'engineering_change:engineering_change_create'
+    ])
+
+    expect(w.find('[data-test="ec-auto-apply-switch"]').classes()).toContain('is-disabled')
+  })
+
   it('影响预览为只读：展示父项结构与在途工单且不触发写接口', async () => {
     const w = await mountPage('draft')
 
@@ -262,5 +326,20 @@ describe('EngineeringChangeDetailPage', () => {
     expect(mocks.approveChange).not.toHaveBeenCalled()
     expect(mocks.cancelChange).not.toHaveBeenCalled()
     expect(mocks.rejectChange).not.toHaveBeenCalled()
+  })
+
+  it('影响预览按 impacts 注册表渲染扩展段（只读）', async () => {
+    const w = await mountPage('draft')
+
+    expect(w.text()).toContain('未结采购行')
+    expect(w.text()).toContain('备件需求')
+    expect(w.text()).toContain('库存余额')
+    expect(w.find('[data-test="ec-impact-purchase_order_lines-table"]').exists()).toBe(true)
+    expect(w.text()).toContain('PO-202612-0001')
+    expect(w.text()).toContain('WD-ROUTER')
+    expect(w.text()).toContain('已截断')
+
+    expect(mocks.applyChange).not.toHaveBeenCalled()
+    expect(mocks.setAutoApply).not.toHaveBeenCalled()
   })
 })

@@ -6,8 +6,8 @@
 
 ## （根目录） (370)
 
-- [细化稿：G4 工程 BOM 消费方（工程变更单 + 差异应用）](spec-project-g4-engineering-bom-2026-11-03.md) — 已评审（2026-11- · 708 行 · 2026-12-06
-- [全渠道供应链对象统一架构（OMS / 零售 / 电商）](spec-oms-supply-chain-unified-architecture-2026-12-06.md) · 650 行 · 2026-12-06
+- [细化稿：G4 工程 BOM 消费方（工程变更单 + 差异应用）](spec-project-g4-engineering-bom-2026-11-03.md) — v1.7 · 903 行 · 2026-12-06
+- [全渠道供应链对象统一架构（OMS / 零售 / 电商）](spec-oms-supply-chain-unified-architecture-2026-12-06.md) · 1007 行 · 2026-12-06
 - [前端分层执行 Spec（WP1–WP4）](spec-frontend-layering-execution-2026-12-05.md) · 441 行 · 2026-12-06
 - [Siemens Teamcenter PLM 对象模型深化研究](research-teamcenter-plm-object-model-2026-12-06.md) · 704 行 · 2026-12-06
 - [SAP PLM 对象模型深化研究（经典 ECM 主线）](research-sap-plm-object-model-2026-12-06.md) · 575 行 · 2026-12-06
@@ -379,249 +379,249 @@
 
 ## asset-p0-schema-exec-2026-11-22 (2)
 
-- [资产域 P0-1 / P0-2 Schema 落地 Tasks](asset-p0-schema-exec-2026-11-22/tasks.md) · 71 行 · 2026-12-06
-- [资产域 P0-1 / P0-2 Schema 落地 Spec](asset-p0-schema-exec-2026-11-22/spec.md) · 109 行 · 2026-12-06
+- [资产域 P0-1 / P0-2 Schema 落地 Tasks](asset-p0-schema-exec-2026-11-22/tasks.md) · 71 行 · 2026-11-22
+- [资产域 P0-1 / P0-2 Schema 落地 Spec](asset-p0-schema-exec-2026-11-22/spec.md) · 109 行 · 2026-11-22
 
 ## bo-metadata-gap-2026-11-06 (3)
 
-- [Tasks：BO 元数据缺口补充（2026-11-06）](bo-metadata-gap-2026-11-06/tasks.md) · 228 行 · 2026-12-06
-- [Spec：SAP / Oracle 业务对象元数据模型对照与缺口补充](bo-metadata-gap-2026-11-06/spec.md) · 828 行 · 2026-12-06
-- [Checklist — 元数据平台缺口补全（S7 阶段）](bo-metadata-gap-2026-11-06/checklist.md) · 24 行 · 2026-12-06
+- [Tasks：BO 元数据缺口补充（2026-11-06）](bo-metadata-gap-2026-11-06/tasks.md) · 228 行 · 2026-11-09
+- [Spec：SAP / Oracle 业务对象元数据模型对照与缺口补充](bo-metadata-gap-2026-11-06/spec.md) · 828 行 · 2026-11-07
+- [Checklist — 元数据平台缺口补全（S7 阶段）](bo-metadata-gap-2026-11-06/checklist.md) · 24 行 · 2026-11-07
 
 ## d6-purchase-return (3)
 
-- [D6 采购退货（RTV）任务清单](d6-purchase-return/tasks.md) · 66 行 · 2026-12-06
-- [D6 采购退货正向对象（RTV）实施规格](d6-purchase-return/spec.md) — 待审批 · 196 行 · 2026-12-06
-- [D6 采购退货（RTV）验收清单](d6-purchase-return/checklist.md) · 35 行 · 2026-12-06
+- [D6 采购退货（RTV）任务清单](d6-purchase-return/tasks.md) · 66 行 · 2026-11-07
+- [D6 采购退货正向对象（RTV）实施规格](d6-purchase-return/spec.md) — 待审批 · 196 行 · 2026-11-07
+- [D6 采购退货（RTV）验收清单](d6-purchase-return/checklist.md) · 35 行 · 2026-11-07
 
 ## frontend-ui-downshift (1)
 
-- [前端 UI 逻辑下沉 — 实现细化（批次一 / 二）](frontend-ui-downshift/spec.md) · 262 行 · 2026-12-06
+- [前端 UI 逻辑下沉 — 实现细化（批次一 / 二）](frontend-ui-downshift/spec.md) · 262 行 · 2026-11-17
 
 ## inv2-reservation-atp (2)
 
-- [INV-2 任务分解：库存段、预留与 ATP](inv2-reservation-atp/tasks.md) — 已实施（2026-11- · 280 行 · 2026-12-06
-- [INV-2 实现规格：库存段、预留与 ATP](inv2-reservation-atp/spec.md) — 已实施 · 593 行 · 2026-12-06
+- [INV-2 实现规格：库存段、预留与 ATP](inv2-reservation-atp/spec.md) — 已实施 · 593 行 · 2026-11-07
+- [INV-2 任务分解：库存段、预留与 ATP](inv2-reservation-atp/tasks.md) — 已实施（2026-11- · 280 行 · 2026-11-06
 
 ## key-template-user-editable (1)
 
-- [KeyTemplate user_editable v1.1 — 复盘 & 测试优化](key-template-user-editable/REVIEW_AND_TEST_PLAN.md) · 596 行 · 2026-12-06
+- [KeyTemplate user_editable v1.1 — 复盘 & 测试优化](key-template-user-editable/REVIEW_AND_TEST_PLAN.md) · 596 行 · 2026-09-02
 
 ## notification-rule-scenario (3)
 
-- [Tasks：`notification` 规则场景（M8-1 ~ M8-4）](notification-rule-scenario/tasks.md) · 130 行 · 2026-12-06
-- [Spec：`notification` 规则场景落地（M8-1 ~ M8-4）](notification-rule-scenario/spec.md) · 286 行 · 2026-12-06
-- [Checklist：`notification` 规则场景验收](notification-rule-scenario/checklist.md) · 46 行 · 2026-12-06
+- [Tasks：`notification` 规则场景（M8-1 ~ M8-4）](notification-rule-scenario/tasks.md) · 130 行 · 2026-11-17
+- [Spec：`notification` 规则场景落地（M8-1 ~ M8-4）](notification-rule-scenario/spec.md) · 286 行 · 2026-11-17
+- [Checklist：`notification` 规则场景验收](notification-rule-scenario/checklist.md) · 46 行 · 2026-11-17
 
 ## p2-master-data-pricing-variant (3)
 
-- [Tasks — P2 收口（项 5 / 6 / 7）](p2-master-data-pricing-variant/tasks.md) · 32 行 · 2026-12-06
-- [P2 收口：主数据生命周期消费端 / calc_result 真实单据链路 / 变式物料化](p2-master-data-pricing-variant/spec.md) · 164 行 · 2026-12-06
-- [Checklist — P2 收口（项 5 / 6 / 7）](p2-master-data-pricing-variant/checklist.md) · 35 行 · 2026-12-06
+- [Tasks — P2 收口（项 5 / 6 / 7）](p2-master-data-pricing-variant/tasks.md) · 32 行 · 2026-11-02
+- [P2 收口：主数据生命周期消费端 / calc_result 真实单据链路 / 变式物料化](p2-master-data-pricing-variant/spec.md) · 164 行 · 2026-11-02
+- [Checklist — P2 收口（项 5 / 6 / 7）](p2-master-data-pricing-variant/checklist.md) · 35 行 · 2026-11-02
 
 ## p4c-batch-master-data (2)
 
-- [P4c 批次主数据实施任务](p4c-batch-master-data/tasks.md) · 57 行 · 2026-12-06
-- [P4c 批次主数据实现规格（batches + batch_attribute_values）](p4c-batch-master-data/spec.md) — 待批准（批准后才动代码） · 194 行 · 2026-12-06
+- [P4c 批次主数据实施任务](p4c-batch-master-data/tasks.md) · 57 行 · 2026-11-06
+- [P4c 批次主数据实现规格（batches + batch_attribute_values）](p4c-batch-master-data/spec.md) — 待批准（批准后才动代码） · 194 行 · 2026-11-06
 
 ## p5-routing-branch-parallel-batch-selection (3)
 
-- [P5 实施任务](p5-routing-branch-parallel-batch-selection/tasks.md) · 56 行 · 2026-12-06
-- [P5 实现规格：路线分支/并行、批次等级与批次选择策略](p5-routing-branch-parallel-batch-selection/spec.md) — 待批准（批准后才动代码） · 315 行 · 2026-12-06
-- [P5 验收清单](p5-routing-branch-parallel-batch-selection/checklist.md) · 35 行 · 2026-12-06
+- [P5 实施任务](p5-routing-branch-parallel-batch-selection/tasks.md) · 56 行 · 2026-11-06
+- [P5 实现规格：路线分支/并行、批次等级与批次选择策略](p5-routing-branch-parallel-batch-selection/spec.md) — 待批准（批准后才动代码） · 315 行 · 2026-11-06
+- [P5 验收清单](p5-routing-branch-parallel-batch-selection/checklist.md) · 35 行 · 2026-11-06
 
 ## p6-serial-number-model (3)
 
-- [P6 实施任务（P6a）](p6-serial-number-model/tasks.md) · 108 行 · 2026-12-06
-- [P6 实现规格：序列号对象模型（主档 / 事件账 / 对象清单）](p6-serial-number-model/spec.md) — P6a · 1275 行 · 2026-12-06
-- [P6a 验收清单](p6-serial-number-model/checklist.md) · 73 行 · 2026-12-06
+- [P6 实施任务（P6a）](p6-serial-number-model/tasks.md) · 108 行 · 2026-11-06
+- [P6 实现规格：序列号对象模型（主档 / 事件账 / 对象清单）](p6-serial-number-model/spec.md) — P6a · 1275 行 · 2026-11-06
+- [P6a 验收清单](p6-serial-number-model/checklist.md) · 73 行 · 2026-11-06
 
 ## p6b-serial-execution (2)
 
-- [P6b 序列号执行层 · 任务清单](p6b-serial-execution/tasks.md) · 91 行 · 2026-12-06
-- [P6b 序列号执行层（INV-3 细化）Spec](p6b-serial-execution/spec.md) · 359 行 · 2026-12-06
+- [P6b 序列号执行层 · 任务清单](p6b-serial-execution/tasks.md) · 91 行 · 2026-11-06
+- [P6b 序列号执行层（INV-3 细化）Spec](p6b-serial-execution/spec.md) · 359 行 · 2026-11-06
 
 ## p6c-serial-genealogy (2)
 
-- [P6c 实施任务清单（完工成品号 + 组件单父谱系）](p6c-serial-genealogy/tasks.md) · 154 行 · 2026-12-06
-- [P6c 完工成品号与组件单父谱系 Spec](p6c-serial-genealogy/spec.md) · 181 行 · 2026-12-06
+- [P6c 实施任务清单（完工成品号 + 组件单父谱系）](p6c-serial-genealogy/tasks.md) · 154 行 · 2026-11-06
+- [P6c 完工成品号与组件单父谱系 Spec](p6c-serial-genealogy/spec.md) · 181 行 · 2026-11-06
 
 ## p7-shelf-life-expiry-model (2)
 
-- [P7 效期模型 —— 任务清单](p7-shelf-life-expiry-model/tasks.md) · 71 行 · 2026-12-06
-- [P7 效期模型（Shelf Life / Expiration）实现规格](p7-shelf-life-expiry-model/spec.md) · 240 行 · 2026-12-06
+- [P7 效期模型 —— 任务清单](p7-shelf-life-expiry-model/tasks.md) · 71 行 · 2026-11-06
+- [P7 效期模型（Shelf Life / Expiration）实现规格](p7-shelf-life-expiry-model/spec.md) · 240 行 · 2026-11-06
 
 ## p8-inventory-aging-model (2)
 
-- [P8 实施任务清单（Inventory Aging）](p8-inventory-aging-model/tasks.md) · 67 行 · 2026-12-06
-- [P8 入库日期与库存库龄模型（Inventory Aging）实现规格](p8-inventory-aging-model/spec.md) · 630 行 · 2026-12-06
+- [P8 实施任务清单（Inventory Aging）](p8-inventory-aging-model/tasks.md) · 67 行 · 2026-11-07
+- [P8 入库日期与库存库龄模型（Inventory Aging）实现规格](p8-inventory-aging-model/spec.md) · 630 行 · 2026-11-06
 
 ## p9-meta-report-page (2)
 
-- [P9 实施任务清单（MetaReportPage）](p9-meta-report-page/tasks.md) · 63 行 · 2026-12-06
-- [P9 元数据驱动报表页（MetaReportPage）实现规格](p9-meta-report-page/spec.md) · 224 行 · 2026-12-06
+- [P9 实施任务清单（MetaReportPage）](p9-meta-report-page/tasks.md) · 63 行 · 2026-11-07
+- [P9 元数据驱动报表页（MetaReportPage）实现规格](p9-meta-report-page/spec.md) · 224 行 · 2026-11-07
 
 ## row-level-available-actions (2)
 
-- [行级 available_actions 下沉（批次三）— 任务清单](row-level-available-actions/tasks.md) · 117 行 · 2026-12-06
-- [行级 available_actions 下沉（批次三）— 实现细化](row-level-available-actions/spec.md) · 257 行 · 2026-12-06
+- [行级 available_actions 下沉（批次三）— 任务清单](row-level-available-actions/tasks.md) · 117 行 · 2026-11-17
+- [行级 available_actions 下沉（批次三）— 实现细化](row-level-available-actions/spec.md) · 257 行 · 2026-11-17
 
 ## rule-center-ui-downshift (2)
 
-- [Tasks — 规则中心 UI 逻辑下沉与通用化](rule-center-ui-downshift/tasks.md) · 32 行 · 2026-12-06
-- [规则中心 UI 逻辑下沉与通用化（Spec）](rule-center-ui-downshift/spec.md) · 254 行 · 2026-12-06
+- [Tasks — 规则中心 UI 逻辑下沉与通用化](rule-center-ui-downshift/tasks.md) · 32 行 · 2026-11-17
+- [规则中心 UI 逻辑下沉与通用化（Spec）](rule-center-ui-downshift/spec.md) · 254 行 · 2026-11-17
 
 ## s8-customer-invoice-wave-a (2)
 
-- [S8 Wave A 任务清单（customer_invoice）](s8-customer-invoice-wave-a/tasks.md) · 434 行 · 2026-12-06
-- [S8 Wave A 销售发票（customer_invoice）实施规格](s8-customer-invoice-wave-a/spec.md) · 926 行 · 2026-12-06
+- [S8 Wave A 任务清单（customer_invoice）](s8-customer-invoice-wave-a/tasks.md) · 434 行 · 2026-11-10
+- [S8 Wave A 销售发票（customer_invoice）实施规格](s8-customer-invoice-wave-a/spec.md) · 926 行 · 2026-11-10
 
 ## s8-customer-invoice-wave-b (2)
 
-- [S8 Wave B 任务清单（计划行开票）](s8-customer-invoice-wave-b/tasks.md) · 256 行 · 2026-12-06
-- [S8 Wave B 计划行开票（billing schedule）实施规格](s8-customer-invoice-wave-b/spec.md) · 461 行 · 2026-12-06
+- [S8 Wave B 任务清单（计划行开票）](s8-customer-invoice-wave-b/tasks.md) · 256 行 · 2026-11-10
+- [S8 Wave B 计划行开票（billing schedule）实施规格](s8-customer-invoice-wave-b/spec.md) · 461 行 · 2026-11-10
 
 ## s8-customer-invoice-wave-c (2)
 
-- [S8 Wave C 任务清单（开票完备性补齐）](s8-customer-invoice-wave-c/tasks.md) · 424 行 · 2026-12-06
-- [S8 Wave C 开票完备性补齐实施规格](s8-customer-invoice-wave-c/spec.md) · 489 行 · 2026-12-06
+- [S8 Wave C 任务清单（开票完备性补齐）](s8-customer-invoice-wave-c/tasks.md) · 424 行 · 2026-11-10
+- [S8 Wave C 开票完备性补齐实施规格](s8-customer-invoice-wave-c/spec.md) · 489 行 · 2026-11-10
 
 ## s8-customer-invoice-wave-d (2)
 
-- [S8 Wave D 任务分解](s8-customer-invoice-wave-d/tasks.md) · 81 行 · 2026-12-06
-- [S8 Wave D — 客户发票借贷项凭证：单一事实与元数据驱动补全](s8-customer-invoice-wave-d/spec.md) · 555 行 · 2026-12-06
+- [S8 Wave D 任务分解](s8-customer-invoice-wave-d/tasks.md) · 81 行 · 2026-11-10
+- [S8 Wave D — 客户发票借贷项凭证：单一事实与元数据驱动补全](s8-customer-invoice-wave-d/spec.md) · 555 行 · 2026-11-10
 
 ## spec-alternative-keys-lookup-2026-11-20 (2)
 
-- [任务清单：Alternative Keys A 组 + 按键反查（步骤 ②）](spec-alternative-keys-lookup-2026-11-20/tasks.md) · 44 行 · 2026-12-06
-- [Alternative Keys A 组 + 按键反查（落地步骤 ②）](spec-alternative-keys-lookup-2026-11-20/spec.md) · 177 行 · 2026-12-06
+- [任务清单：Alternative Keys A 组 + 按键反查（步骤 ②）](spec-alternative-keys-lookup-2026-11-20/tasks.md) · 44 行 · 2026-11-20
+- [Alternative Keys A 组 + 按键反查（落地步骤 ②）](spec-alternative-keys-lookup-2026-11-20/spec.md) · 177 行 · 2026-11-20
 
 ## spec-business-key-identity-2026-11-20 (2)
 
-- [任务清单：身份语义归一 + 唯一索引（步骤 ①）](spec-business-key-identity-2026-11-20/tasks.md) · 58 行 · 2026-12-06
-- [身份语义归一 + 唯一索引（落地步骤 ①）](spec-business-key-identity-2026-11-20/spec.md) · 173 行 · 2026-12-06
+- [任务清单：身份语义归一 + 唯一索引（步骤 ①）](spec-business-key-identity-2026-11-20/tasks.md) · 58 行 · 2026-11-20
+- [身份语义归一 + 唯一索引（落地步骤 ①）](spec-business-key-identity-2026-11-20/spec.md) · 173 行 · 2026-11-20
 
 ## spec-delivery-t14-disposition-2026-11-19 (2)
 
-- [T14 任务清单 — 签收差异处置 / 方向单 / backorder](spec-delivery-t14-disposition-2026-11-19/tasks.md) · 22 行 · 2026-12-06
-- [Spec: 统一交付 T14 — 签收差异处置 / 方向单 / backorder](spec-delivery-t14-disposition-2026-11-19/spec.md) · 244 行 · 2026-12-06
+- [T14 任务清单 — 签收差异处置 / 方向单 / backorder](spec-delivery-t14-disposition-2026-11-19/tasks.md) · 22 行 · 2026-11-19
+- [Spec: 统一交付 T14 — 签收差异处置 / 方向单 / backorder](spec-delivery-t14-disposition-2026-11-19/spec.md) · 244 行 · 2026-11-19
 
 ## spec-delivery-t3-lifecycle-2026-11-19 (2)
 
-- [Tasks: 统一交付 T3 — 生命周期派生与迁移校验](spec-delivery-t3-lifecycle-2026-11-19/tasks.md) · 55 行 · 2026-12-06
-- [Spec: 统一交付 T3 — 生命周期派生与迁移校验](spec-delivery-t3-lifecycle-2026-11-19/spec.md) · 221 行 · 2026-12-06
+- [Tasks: 统一交付 T3 — 生命周期派生与迁移校验](spec-delivery-t3-lifecycle-2026-11-19/tasks.md) · 55 行 · 2026-11-19
+- [Spec: 统一交付 T3 — 生命周期派生与迁移校验](spec-delivery-t3-lifecycle-2026-11-19/spec.md) · 221 行 · 2026-11-19
 
 ## spec-delivery-t4-lifecycle-wiring-2026-11-19 (2)
 
-- [T4 tasks](spec-delivery-t4-lifecycle-wiring-2026-11-19/tasks.md) · 10 行 · 2026-12-06
-- [T4 三服务接入交付生命周期派生（spec）](spec-delivery-t4-lifecycle-wiring-2026-11-19/spec.md) · 77 行 · 2026-12-06
+- [T4 tasks](spec-delivery-t4-lifecycle-wiring-2026-11-19/tasks.md) · 10 行 · 2026-11-19
+- [T4 三服务接入交付生命周期派生（spec）](spec-delivery-t4-lifecycle-wiring-2026-11-19/spec.md) · 77 行 · 2026-11-19
 
 ## spec-fieldset-2026-11-20 (2)
 
-- [FieldSet v1 — 任务清单](spec-fieldset-2026-11-20/tasks.md) · 94 行 · 2026-12-06
-- [FieldSet（字段集）v1 — 规格](spec-fieldset-2026-11-20/spec.md) · 98 行 · 2026-12-06
+- [FieldSet v1 — 任务清单](spec-fieldset-2026-11-20/tasks.md) · 94 行 · 2026-11-20
+- [FieldSet（字段集）v1 — 规格](spec-fieldset-2026-11-20/spec.md) · 98 行 · 2026-11-20
 
 ## spec-intercompany-iso-p2-0-2026-11-20 (2)
 
-- [任务清单：P2-0/P2-1（数据层 + 纯策略）](spec-intercompany-iso-p2-0-2026-11-20/tasks.md) · 40 行 · 2026-12-06
-- [跨法人内部购销 P2-0/P2-1 实施契约（数据层 + 纯策略函数）](spec-intercompany-iso-p2-0-2026-11-20/spec.md) · 219 行 · 2026-12-06
+- [任务清单：P2-0/P2-1（数据层 + 纯策略）](spec-intercompany-iso-p2-0-2026-11-20/tasks.md) · 40 行 · 2026-11-20
+- [跨法人内部购销 P2-0/P2-1 实施契约（数据层 + 纯策略函数）](spec-intercompany-iso-p2-0-2026-11-20/spec.md) · 219 行 · 2026-11-20
 
 ## spec-intercompany-iso-p2-2026-11-20 (2)
 
-- [内部购销 SO-PO — 任务清单（P2-2 ~ P2-5）](spec-intercompany-iso-p2-2026-11-20/tasks.md) · 154 行 · 2026-12-06
-- [内部购销 SO-PO 配对 — 实现方案（P2-2 ~ P2-4）](spec-intercompany-iso-p2-2026-11-20/spec.md) · 164 行 · 2026-12-06
+- [内部购销 SO-PO — 任务清单（P2-2 ~ P2-5）](spec-intercompany-iso-p2-2026-11-20/tasks.md) · 154 行 · 2026-11-20
+- [内部购销 SO-PO 配对 — 实现方案（P2-2 ~ P2-4）](spec-intercompany-iso-p2-2026-11-20/spec.md) · 164 行 · 2026-11-20
 
 ## spec-mdm-p1-outbound-validation-2026-11-22 (2)
 
-- [Tasks：MDM-P1 ④ 出站统一校验（FR-5）](spec-mdm-p1-outbound-validation-2026-11-22/tasks.md) · 48 行 · 2026-12-06
-- [Spec：MDM-P1 ④ 出站统一校验（FR-5）](spec-mdm-p1-outbound-validation-2026-11-22/spec.md) · 183 行 · 2026-12-06
+- [Tasks：MDM-P1 ④ 出站统一校验（FR-5）](spec-mdm-p1-outbound-validation-2026-11-22/tasks.md) · 48 行 · 2026-11-22
+- [Spec：MDM-P1 ④ 出站统一校验（FR-5）](spec-mdm-p1-outbound-validation-2026-11-22/spec.md) · 183 行 · 2026-11-22
 
 ## spec-migration-platform-2026-11-18 (3)
 
-- [任务清单：统一迁移能力（Schema / Config / Data）](spec-migration-platform-2026-11-18/tasks.md) · 277 行 · 2026-12-06
-- [Spec：统一迁移能力（Schema / Config / Data 三轨）](spec-migration-platform-2026-11-18/spec.md) · 830 行 · 2026-12-06
-- [统一迁移平台 v3 — 验收清单](spec-migration-platform-2026-11-18/checklist.md) · 65 行 · 2026-12-06
+- [任务清单：统一迁移能力（Schema / Config / Data）](spec-migration-platform-2026-11-18/tasks.md) · 277 行 · 2026-11-19
+- [Spec：统一迁移能力（Schema / Config / Data 三轨）](spec-migration-platform-2026-11-18/spec.md) · 830 行 · 2026-11-19
+- [统一迁移平台 v3 — 验收清单](spec-migration-platform-2026-11-18/checklist.md) · 65 行 · 2026-11-19
 
 ## spec-platform-case-2026-11-19 (4)
 
-- [Tasks: 平台级 Case 内核](spec-platform-case-2026-11-19/tasks.md) · 573 行 · 2026-12-06
-- [Spec: 平台级 Case 内核（问题 / 风险 / 事件 → 责任方 → 处置 → 闭环）](spec-platform-case-2026-11-19/spec.md) · 881 行 · 2026-12-06
-- [K9 增补草案 — 服务案例与 GRC 案例（Service / GRC Case）](spec-platform-case-2026-11-19/spec-k9-service-case-draft.md) · 388 行 · 2026-12-06
-- [K10 — Case 内核 UI 方案 v2（头部产品对标 + 平台化审视）](spec-platform-case-2026-11-19/spec-k10-case-ui-draft.md) · 643 行 · 2026-12-06
+- [Tasks: 平台级 Case 内核](spec-platform-case-2026-11-19/tasks.md) · 573 行 · 2026-11-20
+- [Spec: 平台级 Case 内核（问题 / 风险 / 事件 → 责任方 → 处置 → 闭环）](spec-platform-case-2026-11-19/spec.md) · 881 行 · 2026-11-20
+- [K9 增补草案 — 服务案例与 GRC 案例（Service / GRC Case）](spec-platform-case-2026-11-19/spec-k9-service-case-draft.md) · 388 行 · 2026-11-20
+- [K10 — Case 内核 UI 方案 v2（头部产品对标 + 平台化审视）](spec-platform-case-2026-11-19/spec-k10-case-ui-draft.md) · 643 行 · 2026-11-20
 
 ## spec-platform-l1-governance-2026-12-03 (2)
 
-- [M2 任务清单：任务校验接线（FR-004 / FR-005）](spec-platform-l1-governance-2026-12-03/tasks.md) · 300 行 · 2026-12-06
-- [Spec：业务平台层（L1）治理规则与守卫细化（2026-12-03）](spec-platform-l1-governance-2026-12-03/spec.md) · 420 行 · 2026-12-06
+- [M2 任务清单：任务校验接线（FR-004 / FR-005）](spec-platform-l1-governance-2026-12-03/tasks.md) · 300 行 · 2026-12-03
+- [Spec：业务平台层（L1）治理规则与守卫细化（2026-12-03）](spec-platform-l1-governance-2026-12-03/spec.md) · 420 行 · 2026-12-03
 
 ## spec-print-fieldset-2026-11-20 (1)
 
-- [Spec：打印模板 field_set 落库（2026-11-20）](spec-print-fieldset-2026-11-20/spec.md) · 67 行 · 2026-12-06
+- [Spec：打印模板 field_set 落库（2026-11-20）](spec-print-fieldset-2026-11-20/spec.md) · 67 行 · 2026-11-20
 
 ## spec-supplier-sourcing-p0-impl-2026-11-21 (3)
 
-- [供应商寻源 P0 任务清单（tasks.md）](spec-supplier-sourcing-p0-impl-2026-11-21/tasks.md) · 135 行 · 2026-12-06
-- [供应商寻源 P0 实现规格（spec.md）](spec-supplier-sourcing-p0-impl-2026-11-21/spec.md) · 943 行 · 2026-12-06
-- [供应商寻源 P0 验收清单（checklist.md）](spec-supplier-sourcing-p0-impl-2026-11-21/checklist.md) · 42 行 · 2026-12-06
+- [供应商寻源 P0 任务清单（tasks.md）](spec-supplier-sourcing-p0-impl-2026-11-21/tasks.md) · 135 行 · 2026-11-21
+- [供应商寻源 P0 实现规格（spec.md）](spec-supplier-sourcing-p0-impl-2026-11-21/spec.md) · 943 行 · 2026-11-21
+- [供应商寻源 P0 验收清单（checklist.md）](spec-supplier-sourcing-p0-impl-2026-11-21/checklist.md) · 42 行 · 2026-11-21
 
 ## spec-tenant-model-2026-11-17 (29)
 
-- [单租户拆出 Runbook（SQLite / DELETE journal）](spec-tenant-model-2026-11-17/tenant-shard-out-runbook-2026-11-21.md) · 80 行 · 2026-12-06
-- [租户模型 — 任务清单（tasks.md）](spec-tenant-model-2026-11-17/tasks.md) · 397 行 · 2026-12-06
-- [W1 任务清单：S8-P0 入站暂存](spec-tenant-model-2026-11-17/tasks-w1-inbound-hold-2026-11-22.md) · 35 行 · 2026-12-06
-- [任务清单：MDM-P1 整单合并（FR-7）](spec-tenant-model-2026-11-17/tasks-mdm-p1-merge-2026-11-22.md) · 63 行 · 2026-12-06
-- [MDM-P1 / FR-6 DQ 扫描 — 任务与实现契约（2026-11-22）](spec-tenant-model-2026-11-17/tasks-mdm-p1-dq-2026-11-22.md) · 217 行 · 2026-12-06
-- [SQLite 实例/租户搬迁可行性验证](spec-tenant-model-2026-11-17/sqlite-migration-feasibility-2026-11-21.md) · 238 行 · 2026-12-06
-- [租户模型与多租户隔离方案（Spec）](spec-tenant-model-2026-11-17/spec.md) · 1123 行 · 2026-12-06
-- [W1 实施规格：S8-P0 入站暂存（hold / replay / discard / expire）](spec-tenant-model-2026-11-17/spec-w1-inbound-hold-2026-11-22.md) · 176 行 · 2026-12-06
-- [表分类复核：全局标准字典误入 TENANT_SCOPED](spec-tenant-model-2026-11-17/spec-table-classification-review.md) · 127 行 · 2026-12-06
-- [Specification：主数据治理与集成融合契约（MDM-P0～P2）](spec-tenant-model-2026-11-17/spec-master-data-governance-2026-11-22.md) · 898 行 · 2026-12-06
-- [租户隔离低侵入方案 Spec（补充）](spec-tenant-model-2026-11-17/spec-low-invasiveness.md) · 260 行 · 2026-12-06
-- [Specification：跨实例协作路线图与场景契约（S8–S11）](spec-tenant-model-2026-11-17/spec-cross-instance-roadmap-2026-11-22.md) · 497 行 · 2026-12-06
-- [Specification：跨实例对象身份与单据协作](spec-tenant-model-2026-11-17/spec-cross-instance-collaboration-2026-11-21.md) · 832 行 · 2026-12-06
-- [Specification：跨租户 B2B 双方直连（S9）](spec-tenant-model-2026-11-17/spec-b2b-direct-connect-2026-11-22.md) · 404 行 · 2026-12-06
-- [租户隔离与多实例运维：基础设施建设路线图（2026-11）](spec-tenant-model-2026-11-17/infrastructure-roadmap-2026-11-21.md) · 158 行 · 2026-12-06
-- [基础设施条目的行业对照：头部产品怎么做（第四轮）](spec-tenant-model-2026-11-17/infrastructure-items-industry-evidence-2026-11-21.md) · 356 行 · 2026-12-06
-- [租户隔离基础设施：深入设计与分析（2026-11）](spec-tenant-model-2026-11-17/infrastructure-deep-design-2026-11-21.md) · 418 行 · 2026-12-06
-- [行业头部产品租户模型研究（Tenant Model Benchmark）](spec-tenant-model-2026-11-17/industry-research.md) · 508 行 · 2026-12-06
-- [头部产品研究：中央仓 / 合同 / 请购 / 服务中心 / 供应网络](spec-tenant-model-2026-11-17/industry-research-vertical-scenarios-2026-11-22.md) · 255 行 · 2026-12-06
-- [头部平台的多租户架构：一手资料深挖（第三轮）](spec-tenant-model-2026-11-17/industry-research-platform-giants-2026-11-21.md) · 255 行 · 2026-12-06
-- [四个待决项：头部产品证据与决策建议](spec-tenant-model-2026-11-17/industry-research-pending-decisions-2026-11-22.md) · 198 行 · 2026-12-06
-- [主数据管理头部产品深挖（第二辑）](spec-tenant-model-2026-11-17/industry-research-mdm-vendors-deep-dive-2026-11-22.md) · 286 行 · 2026-12-06
-- [主数据管理（MDM）与集成融合：头部产品研究](spec-tenant-model-2026-11-17/industry-research-mdm-integration-fusion-2026-11-22.md) · 375 行 · 2026-12-06
-- [重点建议的二次验证（MDM 研究与落地判据）](spec-tenant-model-2026-11-17/industry-research-key-recommendations-validation-2026-11-22.md) · 270 行 · 2026-12-06
-- [跨实例协作路线（S8–S11）头部产品研究](spec-tenant-model-2026-11-17/industry-research-cross-instance-roadmap-2026-11-22.md) · 296 行 · 2026-12-06
-- [智能体时代的多租户架构：行业深度研究（2026-11）](spec-tenant-model-2026-11-17/industry-research-agent-era-2026-11-21.md) · 238 行 · 2026-12-06
-- [数据库原生多租户能力调研（Pool / Silo 与「上层无感」）](spec-tenant-model-2026-11-17/db-native-multitenancy-2026-11-21.md) · 82 行 · 2026-12-06
-- [跨实例 / 跨租户流程设计（Quotation → 寻源 → PO → Payment）](spec-tenant-model-2026-11-17/cross-instance-process-design-2026-11-21.md) · 342 行 · 2026-12-06
-- [租户架构重新定基：从第一性原理重新推导（v2）](spec-tenant-model-2026-11-17/architecture-rebaseline-2026-11-21.md) · 225 行 · 2026-12-06
+- [W1 任务清单：S8-P0 入站暂存](spec-tenant-model-2026-11-17/tasks-w1-inbound-hold-2026-11-22.md) · 35 行 · 2026-11-22
+- [任务清单：MDM-P1 整单合并（FR-7）](spec-tenant-model-2026-11-17/tasks-mdm-p1-merge-2026-11-22.md) · 63 行 · 2026-11-22
+- [MDM-P1 / FR-6 DQ 扫描 — 任务与实现契约（2026-11-22）](spec-tenant-model-2026-11-17/tasks-mdm-p1-dq-2026-11-22.md) · 217 行 · 2026-11-22
+- [W1 实施规格：S8-P0 入站暂存（hold / replay / discard / expire）](spec-tenant-model-2026-11-17/spec-w1-inbound-hold-2026-11-22.md) · 176 行 · 2026-11-22
+- [Specification：主数据治理与集成融合契约（MDM-P0～P2）](spec-tenant-model-2026-11-17/spec-master-data-governance-2026-11-22.md) · 898 行 · 2026-11-22
+- [Specification：跨实例协作路线图与场景契约（S8–S11）](spec-tenant-model-2026-11-17/spec-cross-instance-roadmap-2026-11-22.md) · 497 行 · 2026-11-22
+- [Specification：跨实例对象身份与单据协作](spec-tenant-model-2026-11-17/spec-cross-instance-collaboration-2026-11-21.md) · 832 行 · 2026-11-22
+- [Specification：跨租户 B2B 双方直连（S9）](spec-tenant-model-2026-11-17/spec-b2b-direct-connect-2026-11-22.md) · 404 行 · 2026-11-22
+- [头部产品研究：中央仓 / 合同 / 请购 / 服务中心 / 供应网络](spec-tenant-model-2026-11-17/industry-research-vertical-scenarios-2026-11-22.md) · 255 行 · 2026-11-22
+- [四个待决项：头部产品证据与决策建议](spec-tenant-model-2026-11-17/industry-research-pending-decisions-2026-11-22.md) · 198 行 · 2026-11-22
+- [主数据管理头部产品深挖（第二辑）](spec-tenant-model-2026-11-17/industry-research-mdm-vendors-deep-dive-2026-11-22.md) · 286 行 · 2026-11-22
+- [主数据管理（MDM）与集成融合：头部产品研究](spec-tenant-model-2026-11-17/industry-research-mdm-integration-fusion-2026-11-22.md) · 375 行 · 2026-11-22
+- [重点建议的二次验证（MDM 研究与落地判据）](spec-tenant-model-2026-11-17/industry-research-key-recommendations-validation-2026-11-22.md) · 270 行 · 2026-11-22
+- [跨实例协作路线（S8–S11）头部产品研究](spec-tenant-model-2026-11-17/industry-research-cross-instance-roadmap-2026-11-22.md) · 296 行 · 2026-11-22
+- [单租户拆出 Runbook（SQLite / DELETE journal）](spec-tenant-model-2026-11-17/tenant-shard-out-runbook-2026-11-21.md) · 80 行 · 2026-11-21
+- [SQLite 实例/租户搬迁可行性验证](spec-tenant-model-2026-11-17/sqlite-migration-feasibility-2026-11-21.md) · 238 行 · 2026-11-21
+- [租户模型与多租户隔离方案（Spec）](spec-tenant-model-2026-11-17/spec.md) · 1123 行 · 2026-11-21
+- [租户隔离与多实例运维：基础设施建设路线图（2026-11）](spec-tenant-model-2026-11-17/infrastructure-roadmap-2026-11-21.md) · 158 行 · 2026-11-21
+- [基础设施条目的行业对照：头部产品怎么做（第四轮）](spec-tenant-model-2026-11-17/infrastructure-items-industry-evidence-2026-11-21.md) · 356 行 · 2026-11-21
+- [租户隔离基础设施：深入设计与分析（2026-11）](spec-tenant-model-2026-11-17/infrastructure-deep-design-2026-11-21.md) · 418 行 · 2026-11-21
+- [头部平台的多租户架构：一手资料深挖（第三轮）](spec-tenant-model-2026-11-17/industry-research-platform-giants-2026-11-21.md) · 255 行 · 2026-11-21
+- [智能体时代的多租户架构：行业深度研究（2026-11）](spec-tenant-model-2026-11-17/industry-research-agent-era-2026-11-21.md) · 238 行 · 2026-11-21
+- [数据库原生多租户能力调研（Pool / Silo 与「上层无感」）](spec-tenant-model-2026-11-17/db-native-multitenancy-2026-11-21.md) · 82 行 · 2026-11-21
+- [跨实例 / 跨租户流程设计（Quotation → 寻源 → PO → Payment）](spec-tenant-model-2026-11-17/cross-instance-process-design-2026-11-21.md) · 342 行 · 2026-11-21
+- [租户架构重新定基：从第一性原理重新推导（v2）](spec-tenant-model-2026-11-17/architecture-rebaseline-2026-11-21.md) · 225 行 · 2026-11-21
+- [租户模型 — 任务清单（tasks.md）](spec-tenant-model-2026-11-17/tasks.md) · 397 行 · 2026-11-19
+- [行业头部产品租户模型研究（Tenant Model Benchmark）](spec-tenant-model-2026-11-17/industry-research.md) · 508 行 · 2026-11-19
+- [表分类复核：全局标准字典误入 TENANT_SCOPED](spec-tenant-model-2026-11-17/spec-table-classification-review.md) · 127 行 · 2026-11-18
+- [租户隔离低侵入方案 Spec（补充）](spec-tenant-model-2026-11-17/spec-low-invasiveness.md) · 260 行 · 2026-11-18
 
 ## spec-tenant-p0-fixes-2026-11-19 (2)
 
-- [租户化 P0 修复 Tasks（2026-11-19）](spec-tenant-p0-fixes-2026-11-19/tasks.md) · 44 行 · 2026-12-06
-- [租户化 P0 缺口修复 Spec（2026-11-19）](spec-tenant-p0-fixes-2026-11-19/spec.md) · 149 行 · 2026-12-06
+- [租户化 P0 修复 Tasks（2026-11-19）](spec-tenant-p0-fixes-2026-11-19/tasks.md) · 44 行 · 2026-11-19
+- [租户化 P0 缺口修复 Spec（2026-11-19）](spec-tenant-p0-fixes-2026-11-19/spec.md) · 149 行 · 2026-11-19
 
 ## spec-unified-delivery-phase2-2026-11-19 (2)
 
-- [Tasks: 统一交付阶段二（M1 调拨发货单替换）](spec-unified-delivery-phase2-2026-11-19/tasks.md) · 69 行 · 2026-12-06
-- [Spec: 统一交付对象 —— 阶段二实施（M1 调拨发货单替换）](spec-unified-delivery-phase2-2026-11-19/spec.md) · 181 行 · 2026-12-06
+- [Tasks: 统一交付阶段二（M1 调拨发货单替换）](spec-unified-delivery-phase2-2026-11-19/tasks.md) · 69 行 · 2026-11-19
+- [Spec: 统一交付对象 —— 阶段二实施（M1 调拨发货单替换）](spec-unified-delivery-phase2-2026-11-19/spec.md) · 181 行 · 2026-11-19
 
 ## task-two-generation-convergence (3)
 
-- [Tasks：任务体系两代收口](task-two-generation-convergence/tasks.md) · 72 行 · 2026-12-06
-- [Spec：任务体系两代并存分析与收口方案](task-two-generation-convergence/spec.md) · 201 行 · 2026-12-06
-- [Checklist：任务体系两代收口](task-two-generation-convergence/checklist.md) · 16 行 · 2026-12-06
+- [Tasks：任务体系两代收口](task-two-generation-convergence/tasks.md) · 72 行 · 2026-11-02
+- [Spec：任务体系两代并存分析与收口方案](task-two-generation-convergence/spec.md) · 201 行 · 2026-11-02
+- [Checklist：任务体系两代收口](task-two-generation-convergence/checklist.md) · 16 行 · 2026-11-02
 
 ## useMetaList-refactor (11)
 
-- [Spec 子文档: PR 4-7 FR-UI-003/004/005 useMetaList 重构 (BASE v1.0.0)](useMetaList-refactor/spec-base-v1.0.0.md) · 2414 行 · 2026-12-06
-- [Mermaid: 状态机图](useMetaList-refactor/diagrams/04-state-machine.md) · 72 行 · 2026-12-06
-- [Mermaid: 类图](useMetaList-refactor/diagrams/03-class-api-structure.md) · 121 行 · 2026-12-06
-- [Mermaid: 时序图](useMetaList-refactor/diagrams/02-sequence-detail-flow.md) · 74 行 · 2026-12-06
-- [Mermaid: 依赖关系图](useMetaList-refactor/diagrams/01-dependency-graph.md) · 77 行 · 2026-12-06
-- [Delta v1.5.0: §21-29 8 大遗漏审计 + 整体架构重构](useMetaList-refactor/deltas/delta-v1.5.0.md) · 699 行 · 2026-12-06
-- [Delta v1.4.0: §20 ValueHelp 5 层链路 + self-loop](useMetaList-refactor/deltas/delta-v1.4.0.md) · 315 行 · 2026-12-06
-- [Delta v1.3.0: §19 DetailPage 双向链路 + 25 文件](useMetaList-refactor/deltas/delta-v1.3.0.md) · 378 行 · 2026-12-06
-- [Delta v1.2.0: §16-18 真实消费侧 + 组件依赖 + v3 衔接](useMetaList-refactor/deltas/delta-v1.2.0.md) · 600 行 · 2026-12-06
-- [Delta v1.1.0: §15 头部产品对标 + 8 类 P0-P2 backlog](useMetaList-refactor/deltas/delta-v1.1.0.md) · 17 行 · 2026-12-06
-- [Current Snapshot (Auto-Generated Pointer)](useMetaList-refactor/current_snapshot.md) · 29 行 · 2026-12-06
+- [Spec 子文档: PR 4-7 FR-UI-003/004/005 useMetaList 重构 (BASE v1.0.0)](useMetaList-refactor/spec-base-v1.0.0.md) · 2414 行 · 2026-09-02
+- [Mermaid: 状态机图](useMetaList-refactor/diagrams/04-state-machine.md) · 72 行 · 2026-09-02
+- [Mermaid: 类图](useMetaList-refactor/diagrams/03-class-api-structure.md) · 121 行 · 2026-09-02
+- [Mermaid: 时序图](useMetaList-refactor/diagrams/02-sequence-detail-flow.md) · 74 行 · 2026-09-02
+- [Mermaid: 依赖关系图](useMetaList-refactor/diagrams/01-dependency-graph.md) · 77 行 · 2026-09-02
+- [Delta v1.5.0: §21-29 8 大遗漏审计 + 整体架构重构](useMetaList-refactor/deltas/delta-v1.5.0.md) · 699 行 · 2026-09-02
+- [Delta v1.4.0: §20 ValueHelp 5 层链路 + self-loop](useMetaList-refactor/deltas/delta-v1.4.0.md) · 315 行 · 2026-09-02
+- [Delta v1.3.0: §19 DetailPage 双向链路 + 25 文件](useMetaList-refactor/deltas/delta-v1.3.0.md) · 378 行 · 2026-09-02
+- [Delta v1.2.0: §16-18 真实消费侧 + 组件依赖 + v3 衔接](useMetaList-refactor/deltas/delta-v1.2.0.md) · 600 行 · 2026-09-02
+- [Delta v1.1.0: §15 头部产品对标 + 8 类 P0-P2 backlog](useMetaList-refactor/deltas/delta-v1.1.0.md) · 17 行 · 2026-09-02
+- [Current Snapshot (Auto-Generated Pointer)](useMetaList-refactor/current_snapshot.md) · 29 行 · 2026-09-02

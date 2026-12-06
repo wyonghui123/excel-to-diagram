@@ -94,15 +94,31 @@ fields:
         label: 首次工程 BOM
         color: primary
         category: active
+        # §6.5 能力位（v1.7）：服务从元数据读取，新增/调整类型无需改代码。
+        allowed_line_types: [add]
+        capabilities:
+          revision_control: false
+          redline_enabled: false
+          audit_required: true
       - value: revise
         label: 改版
         color: primary
         category: active
         is_initial: true
+        allowed_line_types: [add, modify, remove]
+        capabilities:
+          revision_control: true
+          redline_enabled: true
+          audit_required: true
       - value: obsolete
         label: 停用
         color: warning
         category: inactive
+        allowed_line_types: [remove]
+        capabilities:
+          revision_control: false
+          redline_enabled: false
+          audit_required: true
     semantics:
       meaning: 变更类型
       filterable: true
@@ -268,6 +284,49 @@ fields:
       widget: input
       editable: false
 
+# [v1.7] 审批基线：submit 写目标结构行签名，approve / apply 重算比对漂移。
+  - id: baseline_hash
+    name: 基线签名
+    type: string
+    db_column: baseline_hash
+    nullable: true
+    max_length: 64
+    description: 提交时目标结构行 SHA-256 签名；漂移报 EC_BASELINE_DRIFT（存量单 NULL 跳过）
+    semantics:
+      meaning: 审批期目标结构行签名
+      readonly_always: true
+    ui:
+      widget: input
+      editable: false
+
+  - id: baseline_at
+    name: 基线时间
+    type: datetime
+    db_column: baseline_at
+    nullable: true
+    description: 基线签名时间（submit 时写入）
+    semantics:
+      meaning: 基线签名时间
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+
+# [P2-1 2026-12-06] 到期自动应用：opt-in 标志，由 apply_due 拾取 approved 且已到期的单。
+# 真源在本文件；v463 迁移只桥接存量库；service / 前端不得另写字段口径。
+  - id: is_auto_apply
+    name: 到期自动应用
+    type: boolean
+    db_column: is_auto_apply
+    default: false
+    description: 勾选后由计划任务在生效日到达时自动应用（仅 approved 状态生效；LINT-6 布尔字段 is_ 前缀）
+    semantics:
+      meaning: 到期自动应用
+      filterable: false
+    ui:
+      widget: checkbox
+      editable: true
+
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：与下方 rules 同口径，
 # 供 TransitionService 做 guard → CAS；rules 保留给通用状态机兜底校验。
 # [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：in_review/approved 锁变更类型与
@@ -286,15 +345,15 @@ field_policies:
     when: {state: [approved]}
     effect: readonly
   - id: engineering_change_applied_readonly
-    fields: [change_no, title, change_type, project_id, reason, effective_date, applied_at, applied_by]
+    fields: [change_no, title, change_type, project_id, reason, effective_date, is_auto_apply, applied_at, applied_by]
     when: {state: [applied]}
     effect: readonly
   - id: engineering_change_rejected_readonly
-    fields: [change_no, change_type, effective_date]
+    fields: [change_no, change_type, effective_date, is_auto_apply]
     when: {state: [rejected]}
     effect: readonly
   - id: engineering_change_cancelled_readonly
-    fields: [change_no, change_type, effective_date]
+    fields: [change_no, change_type, effective_date, is_auto_apply]
     when: {state: [cancelled]}
     effect: readonly
 

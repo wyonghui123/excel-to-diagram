@@ -22,6 +22,8 @@
 事务边界:
   本服务自行开事务（`with self.ds.transaction()`）；调用方再包一层也无害（嵌套空转）。
 """
+import hashlib
+import json
 import logging
 import os
 from contextlib import contextmanager
@@ -45,13 +47,69 @@ STATUS_CANCELLED = 'cancelled'
 STATUSES = (STATUS_DRAFT, STATUS_IN_REVIEW, STATUS_APPROVED, STATUS_APPLIED,
             STATUS_REJECTED, STATUS_CANCELLED)
 
-CHANGE_TYPES = ('new', 'revise', 'obsolete')
+# §6.5 能力位（v1.7）默认值：权威来源是 engineering_change.yaml 的
+# change_type.enum_values[*].capabilities / allowed_line_types；这里的字面量
+# 仅在 registry / YAML 不可用时兜底，避免元数据加载失败导致校验被绕过。
+DEFAULT_CHANGE_TYPE_META: Dict[str, Dict[str, Any]] = {
+    'new': {'allowed_line_types': ('add',),
+            'capabilities': {'revision_control': False,
+                             'redline_enabled': False,
+                             'audit_required': True}},
+    'revise': {'allowed_line_types': ('add', 'modify', 'remove'),
+               'capabilities': {'revision_control': True,
+                                'redline_enabled': True,
+                                'audit_required': True}},
+    'obsolete': {'allowed_line_types': ('remove',),
+                 'capabilities': {'revision_control': False,
+                                  'redline_enabled': False,
+                                  'audit_required': True}},
+}
 LINE_TYPES = ('add', 'modify', 'remove')
 
 USAGE_PRODUCTION = 'production'
 USAGE_ENGINEERING = 'engineering'
 
 IN_FLIGHT_EXCLUDED_STATUSES = ('Closed', 'Cancelled')
+
+# P2-1 到期自动应用：系统身份与批量上限单点定义（API / CLI 只引用）
+SYSTEM_ACTOR = 'system:auto-apply'
+DEFAULT_DUE_LIMIT = 200
+
+# 审计 action 单点定义（change_events.payload.action）
+EVENT_APPLY = 'apply'
+EVENT_AUTO_APPLY_FAILED = 'auto_apply_failed'
+EVENT_AUTO_APPLY_TOGGLE = 'auto_apply_toggle'
+
+# P2-2 影响预览分段：key / 标签 / 顺序单点注册表（前端按响应渲染，禁止硬编码段名）
+IMPACT_SOURCES = (
+    {'key': 'parent_structures', 'label': '父项结构', 'order': 1},
+    {'key': 'work_orders', 'label': '在途工单', 'order': 2},
+    {'key': 'purchase_order_lines', 'label': '未结采购行', 'order': 3},
+    {'key': 'work_definition_requirements', 'label': '备件需求', 'order': 4},
+    {'key': 'inventory_balances', 'label': '库存余额', 'order': 5},
+)
+# 状态过滤值必须存在于目标对象 YAML 枚举（契约测试保证）
+IMPACT_OPEN_LINE_STATUS = 'open'
+IMPACT_EXCLUDED_ORDER_STATUSES = ('closed', 'cancelled')
+IMPACT_ACTIVE_DEFINITION_STATUS = 'active'
+
+
+def _impact_payload(segments: Dict[str, List[Dict[str, Any]]],
+                   truncated: Optional[Dict[str, bool]] = None
+                   ) -> Dict[str, Dict[str, Any]]:
+    """按注册表组装 impacts 映射；段名 / 顺序 / 中文标签只来自 IMPACT_SOURCES。"""
+    truncated = truncated or {}
+    return {
+        src['key']: {
+            'key': src['key'],
+            'label': src['label'],
+            'order': src['order'],
+            'items': segments.get(src['key']) or [],
+            'count': len(segments.get(src['key']) or []),
+            'truncated': bool(truncated.get(src['key'])),
+        }
+        for src in IMPACT_SOURCES
+    }
 
 # diff 判定「修改」的比较字段
 DIFF_COMPARE_FIELDS = ('qty_per', 'fixed_qty', 'valid_to', 'optional_flag')
@@ -187,6 +245,73 @@ class EngineeringChangeService:
 
     def __init__(self, data_source):
         self.ds = data_source
+        self._change_type_meta_cache: Optional[Dict[str, Dict[str, Any]]] = None
+
+    # ------------------------------------------------------------------
+    # §6.5 能力位（v1.7）：从 YAML 元数据读取，缺省时回落默认值
+    # ------------------------------------------------------------------
+    def _change_type_meta(self) -> Dict[str, Dict[str, Any]]:
+        """读取 change_type 的 ``allowed_line_types / capabilities``。
+
+        权威来源为 ``engineering_change.yaml`` 的 change_type 枚举值；YAML 缺项
+        或 registry 不可用时按 ``DEFAULT_CHANGE_TYPE_META`` 兜底。结果按实例缓存。
+        """
+        if self._change_type_meta_cache is not None:
+            return self._change_type_meta_cache
+        meta: Dict[str, Dict[str, Any]] = {}
+        try:
+            from meta import get_meta_object, registry
+            from meta.core.yaml_loader import (get_yaml_schema_dir,
+                                               register_from_directory)
+            if not registry.list_objects():
+                register_from_directory(get_yaml_schema_dir())
+            obj = get_meta_object('engineering_change')
+            field = obj.get_field('change_type') if obj is not None else None
+            for item in (field.enum_values or []) if field is not None else []:
+                value = _text(item.get('value'))
+                if not value:
+                    continue
+                allowed = item.get('allowed_line_types')
+                caps = item.get('capabilities')
+                meta[value] = {
+                    'allowed_line_types': (
+                        tuple(_text(t).lower() for t in allowed)
+                        if isinstance(allowed, (list, tuple)) else None),
+                    'capabilities': dict(caps) if isinstance(caps, dict) else {},
+                }
+        except Exception:  # noqa: BLE001 - 元数据未就绪时回落默认值
+            logger.warning('读取 change_type 能力位失败，回落默认值', exc_info=True)
+            meta = {}
+
+        for value, default in DEFAULT_CHANGE_TYPE_META.items():
+            entry = meta.setdefault(value, {'allowed_line_types': None,
+                                            'capabilities': {}})
+            if entry.get('allowed_line_types') is None:
+                entry['allowed_line_types'] = default['allowed_line_types']
+            merged = dict(default['capabilities'])
+            merged.update(entry.get('capabilities') or {})
+            entry['capabilities'] = merged
+
+        self._change_type_meta_cache = meta
+        return meta
+
+    def _change_type_entry(self, change_type: Any) -> Dict[str, Any]:
+        meta = self._change_type_meta()
+        value = _text(change_type)
+        if value not in meta:
+            raise EngineeringChangeError(
+                f'变更类型非法: {change_type}（允许 {"/".join(meta)}）',
+                'EC_CHANGE_TYPE_INVALID', 'change_type')
+        return meta[value]
+
+    def _change_type_allowed_line_types(self, change_type: Any
+                                        ) -> Optional[Tuple[str, ...]]:
+        allowed = self._change_type_entry(change_type).get('allowed_line_types')
+        return tuple(allowed) if allowed is not None else None
+
+    def change_type_capabilities(self, change_type: Any) -> Dict[str, Any]:
+        """返回 change_type 的能力位（§6.5）；未知类型抛 EC_CHANGE_TYPE_INVALID。"""
+        return dict(self._change_type_entry(change_type).get('capabilities') or {})
 
     # ==================================================================
     # 事务 / 基础查询
@@ -471,10 +596,7 @@ class EngineeringChangeService:
                       project_id: Any = None,
                       actor: Optional[str] = None,
                       allow_backdated: bool = False) -> Dict[str, Any]:
-        if _text(change_type) not in CHANGE_TYPES:
-            raise EngineeringChangeError(
-                f'变更类型非法: {change_type}（允许 {"/".join(CHANGE_TYPES)}）',
-                'EC_CHANGE_TYPE_INVALID', 'change_type')
+        allowed_line_types = self._change_type_allowed_line_types(change_type)
         if _blank(title):
             raise EngineeringChangeError('变更标题不能为空', 'EC_TITLE_REQUIRED',
                                          'title')
@@ -499,7 +621,8 @@ class EngineeringChangeService:
 
         # 结构 / 行缓存，避免重复查询
         get_struct, get_line = self._line_caches()
-        prepared = [self._prepare_line(raw, index, get_struct, get_line)
+        prepared = [self._prepare_line(raw, index, get_struct, get_line,
+                                       allowed_line_types=allowed_line_types)
                     for index, raw in enumerate(lines, start=1)]
         target_ids = {row['target_structure_id'] for row in prepared}
 
@@ -574,12 +697,21 @@ class EngineeringChangeService:
                  'new_fixed_qty': line.get('new_fixed_qty')})
 
     def _prepare_line(self, raw: Dict[str, Any], index: int,
-                      get_struct, get_line) -> Dict[str, Any]:
+                      get_struct, get_line,
+                      allowed_line_types: Optional[Tuple[str, ...]] = None
+                      ) -> Dict[str, Any]:
         line_type = _text(raw.get('line_type')).lower()
         if line_type not in LINE_TYPES:
             raise EngineeringChangeError(
                 f'明细第 {index} 行动作非法: {raw.get("line_type")}',
                 'EC_LINE_INVALID', 'line_type')
+        if allowed_line_types is not None and line_type not in allowed_line_types:
+            raise EngineeringChangeError(
+                f'明细第 {index} 行动作 {line_type} 不适用于当前变更类型'
+                f'（允许 {"/".join(allowed_line_types)}）',
+                'EC_LINE_INVALID', 'line_type',
+                {'line_type': raw.get('line_type'),
+                 'allowed_line_types': list(allowed_line_types)})
         component_item_id = raw.get('component_item_id')
         if _blank(component_item_id):
             raise EngineeringChangeError(
@@ -729,7 +861,10 @@ class EngineeringChangeService:
         raw['target_structure_id'] = self._resolve_line_target(lines, raw)
         get_struct, get_line = self._line_caches()
         next_no = max([int(row.get('line_no') or 0) for row in lines] or [0]) + 1
-        prepared = self._prepare_line(raw, next_no, get_struct, get_line)
+        prepared = self._prepare_line(
+            raw, next_no, get_struct, get_line,
+            allowed_line_types=self._change_type_allowed_line_types(
+                change.get('change_type')))
         prepared['line_no'] = next_no
         now = _now()
         actor = _text(actor) or None
@@ -753,7 +888,10 @@ class EngineeringChangeService:
         raw['target_structure_id'] = existing.get('target_structure_id')
         get_struct, get_line = self._line_caches()
         line_no = int(existing.get('line_no') or 0)
-        prepared = self._prepare_line(raw, line_no, get_struct, get_line)
+        prepared = self._prepare_line(
+            raw, line_no, get_struct, get_line,
+            allowed_line_types=self._change_type_allowed_line_types(
+                change.get('change_type')))
         prepared['line_no'] = existing.get('line_no')
         now = _now()
         actor = _text(actor) or None
@@ -916,8 +1054,13 @@ class EngineeringChangeService:
         if not lines:
             raise EngineeringChangeError('变更单至少需要 1 条明细',
                                          'EC_LINES_REQUIRED', 'lines')
+        baseline = self._baseline_signature(
+            line['target_structure_id'] for line in lines)
+        now = _now()
         return self._transition(change, STATUS_IN_REVIEW, 'submit', actor, note,
-                                extra_sets={'submitted_at': _now()})
+                                extra_sets={'submitted_at': now,
+                                            'baseline_hash': baseline,
+                                            'baseline_at': now})
 
     def approve(self, change_id: Any, actor: Optional[str] = None,
                 comment: Optional[str] = None) -> Dict[str, Any]:
@@ -933,6 +1076,7 @@ class EngineeringChangeService:
             raise EngineeringChangeError('变更单至少需要 1 条明细',
                                          'EC_LINES_REQUIRED', 'lines')
         self._assert_lines_intact(lines)
+        self._assert_baseline_unchanged(change, lines)
         if _sod_enforced():
             creator = _text(change.get('created_by'))
             if creator and creator == _text(actor):
@@ -991,6 +1135,46 @@ class EngineeringChangeService:
             self._audit(change['id'], action, actor, from_status, to_status, note)
         return self.get_change(change['id'])
 
+    def _baseline_signature(self, target_structure_ids: Iterable[Any]) -> str:
+        """目标结构行签名（§9.1）：submit 固化，approve / apply 重算比对。"""
+        ids = sorted({int(x) for x in target_structure_ids
+                      if x not in (None, '')})
+        if not ids:
+            return hashlib.sha256(b'[]').hexdigest()
+        mark = ','.join('?' * len(ids))
+        rows = self._fetch_all(*self._tenant_scope(
+            'item_structure_lines',
+            'SELECT id, structure_id, line_no, component_item_id, '
+            'operation_seq, substitute_group_code, qty_per, fixed_qty, '
+            'optional_flag, valid_from, valid_to FROM item_structure_lines '
+            'WHERE structure_id IN (%s) '
+            'ORDER BY structure_id, line_no, id' % mark, ids))
+        canonical = [[
+            row.get('id'), row.get('structure_id'), row.get('line_no'),
+            row.get('component_item_id'), _text(row.get('operation_seq')),
+            _text(row.get('substitute_group_code')),
+            _text(row.get('qty_per')), _text(row.get('fixed_qty')),
+            _text(row.get('optional_flag')),
+            _text(row.get('valid_from')), _text(row.get('valid_to')),
+        ] for row in rows]
+        payload = json.dumps(canonical, separators=(',', ':'),
+                             ensure_ascii=False)
+        return hashlib.sha256(payload.encode('utf-8')).hexdigest()
+
+    def _assert_baseline_unchanged(self, change: Dict,
+                                   lines: List[Dict]) -> None:
+        expected = _text(change.get('baseline_hash'))
+        if not expected:  # 存量单未固基线：跳过（§9.1）
+            return
+        actual = self._baseline_signature(
+            line['target_structure_id'] for line in lines)
+        if actual != expected:
+            raise EngineeringChangeError(
+                '目标生产结构在提交评审后被改动（基线漂移），请核对后重新提交',
+                'EC_BASELINE_DRIFT', 'baseline_hash',
+                {'expected': expected, 'actual': actual,
+                 'baseline_at': change.get('baseline_at')})
+
     def _assert_lines_intact(self, lines: List[Dict]) -> None:
         """审批 / 应用前置：明细完整 + 结构未被并发改版（spec §6.4-2）。"""
         for line in lines:
@@ -1030,12 +1214,44 @@ class EngineeringChangeService:
                     line.get('target_structure_id'), 'EC_TARGET_LINE_INVALID')
 
     # ==================================================================
+    # P2-1 到期自动应用：opt-in 开关（字段真源为 engineering_change.yaml）
+    # ==================================================================
+    def set_auto_apply(self, change_id: Any, enabled: Any,
+                       actor: Optional[str] = None) -> Dict[str, Any]:
+        """设置/取消「到期自动应用」。仅 draft / in_review / approved 可改。"""
+        change = self._load_change(change_id)
+        current = _text(change.get('status'))
+        if current not in (STATUS_DRAFT, STATUS_IN_REVIEW, STATUS_APPROVED):
+            raise EngineeringChangeError(
+                '当前状态不允许修改到期自动应用',
+                'EC_STATE_INVALID', 'is_auto_apply',
+                {'status': current})
+        if isinstance(enabled, str):
+            flag = 1 if enabled.strip().lower() in ('1', 'true', 'yes', 'on') else 0
+        else:
+            flag = 1 if enabled else 0
+        now = _now()
+        actor = _text(actor) or None
+        sql, params = self._tenant_scope(
+            HEADER_TABLE,
+            'UPDATE %s SET is_auto_apply = ?, updated_at = ?, updated_by = ? '
+            'WHERE id = ?' % HEADER_TABLE,
+            [flag, now, actor, change['id']])
+        with self._transaction():
+            self.ds.execute(sql, params)
+            self._audit(change['id'], EVENT_AUTO_APPLY_TOGGLE, actor,
+                        current, current, 'is_auto_apply=%d' % flag)
+        return self.get_change(change['id'])
+
+    # ==================================================================
     # EC-4 apply（显式事务；不建版本、不改 revision）
     # ==================================================================
     def apply(self, change_id: Any, actor: Optional[str] = None,
-              allow_backdated: bool = False) -> Dict[str, Any]:
+              allow_backdated: bool = False,
+              today: Optional[date] = None) -> Dict[str, Any]:
         change = self._load_change(change_id)
         current = _text(change.get('status'))
+        today = today or date.today()
 
         # 幂等：已应用直接返回，不重复写结构行 / 审计
         if current == STATUS_APPLIED:
@@ -1055,7 +1271,7 @@ class EngineeringChangeService:
                     {'approved_by': change.get('approved_by'), 'actor': actor})
 
         eff_day = _parse_day(change.get('effective_date'))
-        backdated = eff_day < date.today()
+        backdated = eff_day < today
         if backdated and not allow_backdated:
             raise EngineeringChangeError(
                 f'生效日 {eff_day.isoformat()} 早于今天（补录需 backdated 权限）',
@@ -1066,6 +1282,7 @@ class EngineeringChangeService:
             raise EngineeringChangeError('变更单至少需要 1 条明细',
                                          'EC_LINES_REQUIRED', 'lines')
         self._assert_lines_intact(lines)
+        self._assert_baseline_unchanged(change, lines)
         self._assert_apply_values(lines, eff_day)
         self._assert_no_competing_approved(change, lines)
 
@@ -1118,11 +1335,77 @@ class EngineeringChangeService:
                     self._close_line(old_line['id'], eff_day, now, actor)
                 applied_lines += 1
 
-            self._audit(change['id'], 'apply', actor, STATUS_APPROVED,
+            self._audit(change['id'], EVENT_APPLY, actor, STATUS_APPROVED,
                         STATUS_APPLIED, 'backdated' if backdated else None)
 
         result = self._apply_result(change, already_applied=False)
         result['applied_lines'] = applied_lines
+        return result
+
+    def apply_due(self, *, as_of: Optional[Any] = None,
+                  actor: Optional[str] = SYSTEM_ACTOR,
+                  limit: int = DEFAULT_DUE_LIMIT,
+                  allow_backdated: bool = False,
+                  dry_run: bool = False) -> Dict[str, Any]:
+        """P2-1：拾取 approved + is_auto_apply + 生效日已到的单并逐条应用。
+
+        - 幂等：已应用 / 并发被他人应用 → skipped
+        - 失败隔离：单条异常记录 failed，继续处理后续候选
+        - dry_run：只列将应用的候选，不写状态 / 结构 / 审计
+        """
+        as_of_day = _parse_day(as_of) if not _blank(as_of) else date.today()
+        limit = max(1, int(limit or DEFAULT_DUE_LIMIT))
+        sql, params = self._tenant_scope(
+            HEADER_TABLE,
+            'SELECT id, change_no, effective_date FROM %s '
+            'WHERE status = ? AND is_auto_apply = 1 AND effective_date <= ? '
+            'ORDER BY effective_date ASC, id ASC LIMIT ?' % HEADER_TABLE,
+            [STATUS_APPROVED, as_of_day.isoformat()])
+        params.append(limit)
+        candidates = self._fetch_all(sql, params)
+
+        result: Dict[str, Any] = {
+            'as_of': as_of_day.isoformat(),
+            'dry_run': bool(dry_run),
+            'scanned': len(candidates),
+            'would_apply': [],
+            'applied': [],
+            'skipped': [],
+            'failed': [],
+        }
+        if dry_run:
+            result['would_apply'] = [
+                {'id': row['id'], 'change_no': row.get('change_no'),
+                 'effective_date': row.get('effective_date')}
+                for row in candidates
+            ]
+            return result
+
+        for row in candidates:
+            item = {'id': row['id'], 'change_no': row.get('change_no'),
+                    'effective_date': row.get('effective_date')}
+            try:
+                outcome = self.apply(row['id'], actor=actor,
+                                     allow_backdated=allow_backdated,
+                                     today=as_of_day)
+            except EngineeringChangeError as error:
+                failed = dict(item, rule=error.rule, message=error.message)
+                result['failed'].append(failed)
+                self._audit(row['id'], EVENT_AUTO_APPLY_FAILED, actor,
+                            STATUS_APPROVED, STATUS_APPROVED, error.rule)
+                continue
+            except Exception as error:  # noqa: BLE001 - 批量必须失败隔离
+                logger.exception('[engineering_change] 自动应用失败 id=%s', row['id'])
+                result['failed'].append(dict(item, rule='EC_AUTO_APPLY_ERROR',
+                                             message=str(error)))
+                self._audit(row['id'], EVENT_AUTO_APPLY_FAILED, actor,
+                            STATUS_APPROVED, STATUS_APPROVED, 'EC_AUTO_APPLY_ERROR')
+                continue
+            if outcome.get('already_applied'):
+                result['skipped'].append(dict(item, reason='already_applied'))
+            else:
+                result['applied'].append(dict(
+                    item, applied_lines=outcome.get('applied_lines')))
         return result
 
     def _apply_result(self, change: Dict, already_applied: bool) -> Dict[str, Any]:
@@ -1170,6 +1453,16 @@ class EngineeringChangeService:
                 if _text(row.get('substitute_group_code')) != sub or \
                         _text(row.get('operation_seq')) != op:
                     continue
+                # e7（v1.7）：同匹配键已排期行起始日唯一，与区间重叠分列错误码
+                if _date_or_none(row.get('valid_from')) == eff_day:
+                    raise EngineeringChangeError(
+                        '同匹配键已有排期行在该生效日生效',
+                        'EC_EFFECTIVE_DATE_CONFLICT', 'effective_date',
+                        {'structure_id': line.get('target_structure_id'),
+                         'component_item_id': line.get('component_item_id'),
+                         'existing_line_id': row.get('id'),
+                         'existing_valid_from': row.get('valid_from'),
+                         'effective_date': eff_day.isoformat()})
                 if _intervals_overlap(_date_or_none(row.get('valid_from')),
                                       _date_or_none(row.get('valid_to')),
                                       eff_day, new_to):
@@ -1248,8 +1541,11 @@ class EngineeringChangeService:
     # ==================================================================
     # EC-5 where_used（只读影响预览）
     # ==================================================================
-    def where_used(self, change_id: Any) -> Dict[str, Any]:
-        """只读：受影响父项结构 + 在途工单；本方法只执行 SELECT，不写任何表。"""
+    def where_used(self, change_id: Any, depth: int = 1,
+                   limit: int = 500) -> Dict[str, Any]:
+        """只读：多层反查受影响父项结构（BFS）+ 在途工单，不写任何表。"""
+        depth = max(1, min(int(depth or 1), 5))
+        limit = max(1, int(limit or 500))
         head = self._load_change(change_id)
         lines = self._load_lines(change_id)
         component_ids = sorted({line['component_item_id'] for line in lines
@@ -1259,41 +1555,73 @@ class EngineeringChangeService:
         source_ids = sorted({line['source_structure_id'] for line in lines
                              if line.get('source_structure_id') is not None})
         if not component_ids:
-            return {'change_id': head['id'], 'affected_component_item_ids': [],
-                    'parent_structures': [], 'work_orders': [],
-                    'read_only': True}
+            return {'change_id': head['id'], 'target_structure_ids': [],
+                    'affected_component_item_ids': [], 'parent_structures': [],
+                    'work_orders': [], 'depth': depth, 'limit': limit,
+                    'impacts': _impact_payload({}),
+                    'truncated': False, 'read_only': True}
 
-        placeholders = ','.join('?' * len(component_ids))
-        parent_sql = (
-            'SELECT s.id AS structure_id, s.item_id, s.usage, s.revision, '
-            's.status, s.valid_from, s.valid_to, l.id AS structure_line_id, '
-            'l.line_no, l.component_item_id, l.qty_per '
-            'FROM item_structure_lines l JOIN item_structures s '
-            'ON s.id = l.structure_id WHERE l.component_item_id IN (%s)'
-            % placeholders)
-        parent_params: List[Any] = list(component_ids)
-        excluded_ids = sorted(set(target_ids) | set(source_ids))
-        if excluded_ids:
-            parent_sql += ' AND s.id NOT IN (%s)' % ','.join('?' * len(excluded_ids))
-            parent_params.extend(excluded_ids)
         from meta.core.tenant_sql_guard import tenant_condition
 
         line_clause, line_params = tenant_condition(
             'item_structure_lines', self.ds, column_prefix='l.')
         struct_clause, struct_params = tenant_condition(
             'item_structures', self.ds, column_prefix='s.')
+        tenant_sql = ''
         for clause in (line_clause, struct_clause):
             if clause:
-                parent_sql += ' AND ' + clause
-        parent_params.extend(line_params + struct_params)
-        parent_structures = self._fetch_all(parent_sql, parent_params)
+                tenant_sql += ' AND ' + clause
+        tenant_params = line_params + struct_params
 
+        # BFS：第 1 层 = 直接父项；此后以上一层父项 item_id 作为新组件继续反查。
+        # visited_structures 排除目标/来源结构并防环；visited_items 防组件回环。
+        parent_structures: List[Dict[str, Any]] = []
+        truncated = False
+        visited_items = set(component_ids)
+        visited_structures = set(target_ids) | set(source_ids)
+        frontier = list(component_ids)
+        for level in range(1, depth + 1):
+            if not frontier:
+                break
+            placeholders = ','.join('?' * len(frontier))
+            parent_sql = (
+                'SELECT s.id AS structure_id, s.item_id, s.usage, s.revision, '
+                's.status, s.valid_from, s.valid_to, l.id AS structure_line_id, '
+                'l.line_no, l.component_item_id, l.qty_per '
+                'FROM item_structure_lines l JOIN item_structures s '
+                'ON s.id = l.structure_id WHERE l.component_item_id IN (%s)'
+                % placeholders)
+            parent_params: List[Any] = list(frontier)
+            excluded = sorted(visited_structures)
+            if excluded:
+                parent_sql += (' AND s.id NOT IN (%s)'
+                               % ','.join('?' * len(excluded)))
+                parent_params.extend(excluded)
+            parent_sql += tenant_sql
+            parent_params.extend(tenant_params)
+            rows = self._fetch_all(parent_sql, parent_params)
+            for row in rows:
+                row['depth'] = level
+                visited_structures.add(int(row['structure_id']))
+            parent_structures.extend(rows)
+            if len(parent_structures) > limit:
+                parent_structures = parent_structures[:limit]
+                truncated = True
+                break
+            next_frontier = sorted({
+                int(row['item_id']) for row in rows
+                if row.get('item_id') is not None
+                and int(row['item_id']) not in visited_items})
+            visited_items.update(next_frontier)
+            frontier = next_frontier
+
+        comp_marks = ','.join('?' * len(component_ids))
         work_sql = (
             'SELECT DISTINCT w.id AS work_order_id, w.work_order_no, w.status, '
             'w.created_at FROM work_orders w '
             'JOIN work_order_components c ON c.work_order_id = w.id '
             'WHERE c.component_item_id IN (%s) AND w.status NOT IN (%s)'
-            % (placeholders, ','.join('?' * len(IN_FLIGHT_EXCLUDED_STATUSES))))
+            % (comp_marks, ','.join('?' * len(IN_FLIGHT_EXCLUDED_STATUSES))))
         work_clause, work_params = tenant_condition(
             'work_orders', self.ds, column_prefix='w.')
         if work_clause:
@@ -1309,7 +1637,7 @@ class EngineeringChangeService:
                 'component_item_id, line_no, qty_per, qty_required '
                 'FROM work_order_components WHERE work_order_id IN (%s) '
                 'AND component_item_id IN (%s)'
-                % (','.join('?' * len(wo_ids)), placeholders))
+                % (','.join('?' * len(wo_ids)), comp_marks))
             component_clause, component_params = tenant_condition(
                 'work_order_components', self.ds)
             if component_clause:
@@ -1322,11 +1650,108 @@ class EngineeringChangeService:
                 if c.get('work_order_id') == wo['work_order_id']
             ]
 
+        # P2-2：未结采购行 / 备件需求 / 库存余额（全部只读；每段独立 limit）
+        po_clause, po_params = tenant_condition(
+            'purchase_order_lines', self.ds, column_prefix='l.')
+        po_head_clause, po_head_params = tenant_condition(
+            'purchase_orders', self.ds, column_prefix='h.')
+        po_sql = (
+            'SELECT h.id AS order_id, h.order_no, l.id AS line_id, '
+            'l.line_no, l.item_id, l.qty, l.requested_date, l.status '
+            'FROM purchase_order_lines l '
+            'JOIN purchase_orders h ON h.id = l.order_id '
+            'WHERE l.item_id IN (%s) AND l.status = ? '
+            'AND h.status NOT IN (%s)'
+            % (comp_marks,
+               ','.join('?' * len(IMPACT_EXCLUDED_ORDER_STATUSES))))
+        if po_clause:
+            po_sql += ' AND ' + po_clause
+        if po_head_clause:
+            po_sql += ' AND ' + po_head_clause
+        po_sql += ' ORDER BY h.id, l.line_no LIMIT ?'
+        po_rows = self._fetch_all(
+            po_sql,
+            list(component_ids) + [IMPACT_OPEN_LINE_STATUS]
+            + list(IMPACT_EXCLUDED_ORDER_STATUSES)
+            + list(po_params) + list(po_head_params) + [limit + 1])
+        po_truncated = len(po_rows) > limit
+        purchase_lines = po_rows[:limit]
+
+        req_clause, req_params = tenant_condition(
+            'work_definition_item_requirements', self.ds, column_prefix='r.')
+        def_clause, def_params = tenant_condition(
+            'work_definitions', self.ds, column_prefix='d.')
+        req_sql = (
+            'SELECT d.id AS definition_id, d.code, r.item_id, '
+            'r.operation_seq, r.qty_per '
+            'FROM work_definition_item_requirements r '
+            'JOIN work_definitions d ON d.id = r.definition_id '
+            'WHERE r.item_id IN (%s) AND d.status = ?' % comp_marks)
+        if req_clause:
+            req_sql += ' AND ' + req_clause
+        if def_clause:
+            req_sql += ' AND ' + def_clause
+        req_sql += ' ORDER BY d.id, r.operation_seq, r.item_id LIMIT ?'
+        req_rows = self._fetch_all(
+            req_sql,
+            list(component_ids) + [IMPACT_ACTIVE_DEFINITION_STATUS]
+            + list(req_params) + list(def_params) + [limit + 1])
+        req_truncated = len(req_rows) > limit
+        requirements = req_rows[:limit]
+
+        inv_clause, inv_params = tenant_condition(
+            'inventory_balances', self.ds, column_prefix='b.')
+        inv_sql = (
+            'SELECT b.item_id, '
+            'SUM(COALESCE(b.qty_on_hand, 0)) AS qty_on_hand, '
+            'SUM(COALESCE(b.qty_reserved, 0)) AS qty_reserved '
+            'FROM inventory_balances b WHERE b.item_id IN (%s)' % comp_marks)
+        if inv_clause:
+            inv_sql += ' AND ' + inv_clause
+        inv_sql += (
+            ' GROUP BY b.item_id '
+            'HAVING SUM(COALESCE(b.qty_on_hand, 0)) > 0 '
+            'OR SUM(COALESCE(b.qty_reserved, 0)) > 0 '
+            'ORDER BY b.item_id LIMIT ?')
+        inv_rows = self._fetch_all(
+            inv_sql, list(component_ids) + list(inv_params) + [limit + 1])
+        inv_truncated = len(inv_rows) > limit
+        inventory_balances = inv_rows[:limit]
+
+        segments = {
+            'parent_structures': parent_structures,
+            'work_orders': work_orders,
+            'purchase_order_lines': purchase_lines,
+            'work_definition_requirements': requirements,
+            'inventory_balances': inventory_balances,
+        }
+        impacts = _impact_payload(segments, {
+            'parent_structures': truncated,
+            'work_orders': False,
+            'purchase_order_lines': po_truncated,
+            'work_definition_requirements': req_truncated,
+            'inventory_balances': inv_truncated,
+        })
+
         return {
             'change_id': head['id'],
             'target_structure_ids': target_ids,
             'affected_component_item_ids': component_ids,
             'parent_structures': parent_structures,
             'work_orders': work_orders,
+            'impacts': impacts,
+            'depth': depth,
+            'limit': limit,
+            'truncated': truncated,
             'read_only': True,
         }
+
+
+def create_service(data_source: Any = None) -> EngineeringChangeService:
+    """API / CLI 共用的服务工厂：库路径与数据源只在这里决定。"""
+    if data_source is None:
+        from meta.core.datasource import get_data_source
+        from meta.core.db_path import get_meta_db_path
+
+        data_source = get_data_source('sqlite', database=get_meta_db_path())
+    return EngineeringChangeService(data_source)

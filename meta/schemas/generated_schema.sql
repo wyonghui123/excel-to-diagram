@@ -2508,6 +2508,9 @@ CREATE TABLE IF NOT EXISTS engineering_changes (
     submitted_at DATETIME,
     approved_at DATETIME,
     approved_by VARCHAR(40),
+    baseline_hash VARCHAR(64),
+    baseline_at DATETIME,
+    is_auto_apply INTEGER DEFAULT 0,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, change_no)

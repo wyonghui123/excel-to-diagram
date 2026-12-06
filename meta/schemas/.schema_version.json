@@ -2372,7 +2372,7 @@
       "table": "engagements"
     },
     "engineering_change": {
-      "hash": "ddd847a541ecb8193e4908e4870474c3",
+      "hash": "bc1eb8648c77f6c08eb624d4571688e2",
       "fields": [
         "created_at",
         "updated_at",
@@ -2390,7 +2390,10 @@
         "applied_by",
         "submitted_at",
         "approved_at",
-        "approved_by"
+        "approved_by",
+        "baseline_hash",
+        "baseline_at",
+        "is_auto_apply"
       ],
       "table": "engineering_changes"
     },

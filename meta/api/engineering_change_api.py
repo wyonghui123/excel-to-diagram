@@ -13,6 +13,7 @@
     POST   /api/v1/engineering-changes/<id>/reject          驳回
     POST   /api/v1/engineering-changes/<id>/cancel          取消
     POST   /api/v1/engineering-changes/<id>/apply           应用到生产 BOM
+    PUT    /api/v1/engineering-changes/<id>/auto-apply      到期自动应用开关（P2-1）
     GET    /api/v1/engineering-changes/<id>/where-used      影响预览（只读）
 
 依据:
@@ -36,6 +37,7 @@ from meta.services.auth_middleware import get_current_user, require_permission
 from meta.services.engineering_change_service import (
     EngineeringChangeError,
     EngineeringChangeService,
+    create_service,
 )
 
 logger = logging.getLogger(__name__)
@@ -47,15 +49,12 @@ _service: Optional[EngineeringChangeService] = None
 
 
 def init_service(data_source=None) -> EngineeringChangeService:
-    """测试传内存 / 临时数据源；生产懒取 meta 库（路径走 get_meta_db_path）。"""
+    """测试传内存 / 临时数据源；生产懒取 meta 库（与 CLI 共用 create_service）。"""
     global _service
     if data_source is not None:
         _service = EngineeringChangeService(data_source)
     elif _service is None:
-        from meta.core.datasource import get_data_source
-        from meta.core.db_path import get_meta_db_path
-        data_source = get_data_source('sqlite', database=get_meta_db_path())
-        _service = EngineeringChangeService(data_source)
+        _service = create_service()
     return _service
 
 
@@ -84,7 +83,8 @@ def _error(e: EngineeringChangeError):
     if e.rule in ('EC_NOT_FOUND', 'EC_LINE_NOT_FOUND'):
         status = 404
     elif e.rule in ('EC_CONFLICT_APPROVED', 'EC_REVISION_DRIFT',
-                    'EC_LINE_OVERLAP'):
+                    'EC_LINE_OVERLAP', 'EC_EFFECTIVE_DATE_CONFLICT',
+                    'EC_BASELINE_DRIFT'):
         status = 409
     elif e.rule in ('EC_SOD_APPROVER', 'EC_SOD_APPLIER'):
         status = 403
@@ -295,6 +295,27 @@ def cancel_engineering_change(change_id):
     return ok(result)
 
 
+@engineering_change_bp.route('/<int:change_id>/auto-apply', methods=['PUT'])
+@require_permission('engineering_change:apply')
+def set_engineering_change_auto_apply(change_id):
+    """P2-1：设置 / 取消「到期自动应用」（复用 apply 权限）。"""
+    payload = _payload()
+    enabled = payload.get('enabled', payload.get('is_auto_apply'))
+    if enabled is None:
+        return error_response('enabled 不能为空', code='INVALID_PARAMETER',
+                              status=400, details={'field': 'enabled'})
+    try:
+        result = _get_service().set_auto_apply(change_id, enabled, actor=_actor())
+    except EngineeringChangeError as e:
+        return _error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('[engineering_change] 自动应用开关失败: id=%s', change_id)
+        return error_response('到期自动应用设置失败',
+                              code='ENGINEERING_CHANGE_AUTO_APPLY_ERROR',
+                              status=500, details=str(e))
+    return ok(result)
+
+
 @engineering_change_bp.route('/<int:change_id>/apply', methods=['POST'])
 @require_permission('engineering_change:apply')
 def apply_engineering_change(change_id):
@@ -316,7 +337,9 @@ def apply_engineering_change(change_id):
 def where_used_engineering_change(change_id):
     service = _get_service()
     try:
-        result = service.where_used(change_id)
+        depth = request.args.get('depth', type=int) or 1
+        limit = request.args.get('limit', type=int) or 500
+        result = service.where_used(change_id, depth=depth, limit=limit)
     except EngineeringChangeError as e:
         return _error(e)
     except Exception as e:  # noqa: BLE001

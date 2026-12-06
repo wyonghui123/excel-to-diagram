@@ -89,6 +89,15 @@
           <el-descriptions-item label="变更标题">{{ change.title || '—' }}</el-descriptions-item>
           <el-descriptions-item label="变更类型">{{ changeTypeLabel(change.change_type) }}</el-descriptions-item>
           <el-descriptions-item label="生效日">{{ change.effective_date || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="到期自动应用">
+            <el-switch
+              :model-value="autoApplyOn"
+              data-test="ec-auto-apply-switch"
+              :disabled="!canToggleAutoApply || acting === 'auto-apply'"
+              @change="handleToggleAutoApply"
+            />
+            <span class="ec-auto-apply-hint">获批且到期后由计划任务自动应用</span>
+          </el-descriptions-item>
           <el-descriptions-item label="关联项目">{{ change.project_id ?? '—' }}</el-descriptions-item>
           <el-descriptions-item label="物料 ID">{{ change.item_id ?? '—' }}</el-descriptions-item>
           <el-descriptions-item label="目标生产结构">{{ change.target_structure_id ?? '—' }}</el-descriptions-item>
@@ -277,6 +286,38 @@
               </template>
             </el-table>
           </div>
+
+          <div
+            v-for="section in extraImpactSections"
+            :key="section.key"
+            class="ec-impact__section"
+            :data-test="`ec-impact-extra-${section.key}`"
+          >
+            <h4 class="ec-impact__title">
+              {{ section.label }}
+              <span class="ec-impact__count">({{ section.count }})</span>
+              <el-tag v-if="section.truncated" size="small" type="warning">
+                已截断
+              </el-tag>
+            </h4>
+            <el-table
+              :data="section.items"
+              border
+              size="small"
+              :data-test="`ec-impact-${section.key}-table`"
+            >
+              <el-table-column
+                v-for="col in impactColumns(section)"
+                :key="col.prop"
+                :prop="col.prop"
+                :label="col.label"
+                min-width="110"
+              />
+              <template #empty>
+                <span>暂无数据</span>
+              </template>
+            </el-table>
+          </div>
         </div>
       </AppCard>
 
@@ -428,7 +469,8 @@ import {
   approveChange,
   rejectChange,
   cancelChange,
-  applyChange
+  applyChange,
+  setAutoApply
 } from '@/services/domain/D06/engineeringChangeService'
 
 defineOptions({ name: 'EngineeringChangeDetailPage' })
@@ -474,6 +516,40 @@ const lines = computed(() => change.value?.lines || [])
 const parentStructures = computed(() => impact.value?.parent_structures || [])
 const workOrders = computed(() => impact.value?.work_orders || [])
 
+// P2-2：段名 / 顺序 / 中文标签全部来自后端 impacts 注册表；前端只负责列展示。
+const IMPACT_COLUMNS = {
+  purchase_order_lines: [
+    { prop: 'order_no', label: '采购订单' },
+    { prop: 'line_no', label: '行号' },
+    { prop: 'item_id', label: '物料 ID' },
+    { prop: 'qty', label: '数量' },
+    { prop: 'requested_date', label: '需求日期' },
+    { prop: 'status', label: '状态' }
+  ],
+  work_definition_requirements: [
+    { prop: 'code', label: '作业定义' },
+    { prop: 'item_id', label: '物料 ID' },
+    { prop: 'operation_seq', label: '工序' },
+    { prop: 'qty_per', label: '单位用量' }
+  ],
+  inventory_balances: [
+    { prop: 'item_id', label: '物料 ID' },
+    { prop: 'qty_on_hand', label: '在手数量' },
+    { prop: 'qty_reserved', label: '预留数量' }
+  ]
+}
+const extraImpactSections = computed(() =>
+  Object.values(impact.value?.impacts || {})
+    .filter((section) => !['parent_structures', 'work_orders'].includes(section.key))
+    .sort((a, b) => (a.order || 0) - (b.order || 0))
+)
+
+function impactColumns(section) {
+  const columns = IMPACT_COLUMNS[section.key]
+  if (columns) return columns
+  return Object.keys(section.items?.[0] || {}).map((prop) => ({ prop, label: prop }))
+}
+
 const breadcrumbs = computed(() => {
   const crumbs = [{ label: '工程变更', to: '/master-data/engineering-change' }]
   if (change.value?.change_no) crumbs.push({ label: change.value.change_no })
@@ -498,6 +574,13 @@ const canCancel = computed(
   () => ['draft', 'in_review', 'approved'].includes(status.value) && hasCreate.value
 )
 const canApply = computed(() => status.value === 'approved' && hasApply.value)
+// P2-1：draft / in_review / approved 可 opt-in/out；applied / rejected / cancelled 只读。
+const canToggleAutoApply = computed(
+  () => ['draft', 'in_review', 'approved'].includes(status.value) && hasApply.value
+)
+const autoApplyOn = computed(
+  () => change.value?.is_auto_apply === true || change.value?.is_auto_apply === 1
+)
 // AC-G4-19：仅 draft / in_review 可增删改明细；in_review 修改后后端自动回 draft。
 const canEditLines = computed(
   () => ['draft', 'in_review'].includes(status.value) && hasCreate.value
@@ -693,6 +776,31 @@ function errorMessage(result, fallback) {
   return result?.message || fallback
 }
 
+async function handleToggleAutoApply(value) {
+  const target = change.value
+  if (!target) return
+  const previous = target.is_auto_apply
+  target.is_auto_apply = value ? 1 : 0
+  acting.value = 'auto-apply'
+  loadError.value = ''
+  actionMessage.value = ''
+  try {
+    const result = await setAutoApply(changeId.value, value === true)
+    if (!result.success) {
+      target.is_auto_apply = previous
+      loadError.value = errorMessage(result, '自动应用设置失败')
+      return
+    }
+    actionMessage.value = value ? '已开启到期自动应用' : '已关闭到期自动应用'
+    await loadChange()
+  } catch (e) {
+    target.is_auto_apply = previous
+    loadError.value = e?.message || '自动应用设置失败'
+  } finally {
+    acting.value = ''
+  }
+}
+
 async function loadChange() {
   if (!changeId.value) {
     loadError.value = '缺少变更单 ID'
@@ -875,6 +983,12 @@ onMounted(() => {
 
 .ec-impact__count {
   font-weight: 400;
+  color: var(--color-text-tertiary);
+}
+
+.ec-auto-apply-hint {
+  margin-left: var(--spacing-xs);
+  font-size: 12px;
   color: var(--color-text-tertiary);
 }
 </style>

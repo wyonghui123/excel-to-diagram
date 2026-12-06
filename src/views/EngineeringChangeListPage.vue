@@ -82,6 +82,24 @@
             {{ row.effective_date || '—' }}
           </template>
         </el-table-column>
+        <el-table-column label="自动应用" width="150">
+          <template #default="{ row }">
+            <el-tag
+              v-if="isAutoApply(row)"
+              size="small"
+              type="success"
+              data-test="ec-row-auto-apply"
+            >自动</el-tag>
+            <span v-else class="ec-muted">—</span>
+            <el-tag
+              v-if="isAutoApplyOverdue(row)"
+              size="small"
+              type="warning"
+              class="ec-due-tag"
+              data-test="ec-row-auto-apply-due"
+            >待应用</el-tag>
+          </template>
+        </el-table-column>
         <el-table-column label="明细数" width="90">
           <template #default="{ row }">
             {{ row.line_count ?? 0 }}
@@ -150,6 +168,22 @@ function projectLabel(row) {
   if (code && name) return `${code} ${name}`
   if (code || name) return code || name
   return row?.project_id ?? '—'
+}
+
+// P2-1：is_auto_apply 是 0/1 整数（SQLite），仅 approved 且已到生效日才算待应用
+function isAutoApply(row) {
+  return row?.is_auto_apply === true || row?.is_auto_apply === 1
+}
+
+function localToday() {
+  const now = new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}
+
+function isAutoApplyOverdue(row) {
+  if (!isAutoApply(row) || row?.status !== 'approved' || !row?.effective_date) return false
+  return String(row.effective_date).slice(0, 10) <= localToday()
 }
 
 function handleSearch() {
@@ -229,6 +263,14 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-sm);
+}
+
+.ec-muted {
+  color: var(--text-secondary);
+}
+
+.ec-due-tag {
+  margin-left: 6px;
 }
 
 .ec-toolbar {

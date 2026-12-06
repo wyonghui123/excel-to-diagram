@@ -133,6 +133,15 @@ export async function applyChange(changeId) {
 }
 
 /**
+ * 到期自动应用开关（仅 draft / in_review / approved；终态只读由后端兜底）。
+ * @param {number|string} changeId
+ * @param {boolean} enabled
+ */
+export async function setAutoApply(changeId, enabled) {
+  return apiV1.put(_idPath(changeId, '/auto-apply'), { enabled })
+}
+
+/**
  * 影响预览（只读：受影响父项结构 + 在途工单）。
  * @param {number|string} changeId
  */
@@ -153,5 +162,6 @@ export default {
   rejectChange,
   cancelChange,
   applyChange,
+  setAutoApply,
   getImpact
 }
