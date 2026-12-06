@@ -734,7 +734,8 @@ def _abc_class(ds, item_id):
 def test_action_catalog_covers_three_object_types(ds):
     catalog = EvaluationActionService(ds).catalog()
     assert {"suspend", "downgrade", "revoke_asl"} <= set(catalog)
-    assert {"downgrade_tier", "credit_hold"} <= set(catalog)
+    assert {"downgrade_tier", "credit_hold",
+            "release_credit_hold"} <= set(catalog)
     assert {"set_abc", "set_planning_strategy"} <= set(catalog)
     assert catalog["suspend"]["target_type"] == "supplier"
     assert catalog["credit_hold"]["available"] is False
@@ -830,6 +831,7 @@ def test_provider_supplier_and_item_metrics(ds):
 
     otd = fetch_metric("supplier.otd", ctx, ds)
     assert otd["value"] == pytest.approx(100.0)
+    assert otd["unit"] == "%"
     assert otd["as_of"] == "2026-02-14"
     assert otd["source_doc_type"] == "receipt"
     assert otd["source_doc_no"] == "RCV-1"
@@ -846,6 +848,7 @@ def test_provider_supplier_and_item_metrics(ds):
 
     spend = fetch_metric("item.spend", _item_ctx(item_id), ds)
     assert spend["value"] == pytest.approx(1000.0)
+    assert spend["unit"] is None
     assert spend["as_of"] == "2026-02-10"
     assert spend["source_doc_type"] == "purchase_order"
     assert spend["source_doc_no"] == "PO-1"

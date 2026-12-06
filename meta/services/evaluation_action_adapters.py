@@ -92,7 +92,7 @@ ACTION_SPECS: Dict[str, ActionSpec] = {
     'create_corrective_task': ActionSpec(
         'create_corrective_task', SUPPLIER, 'recommend',
         '创建整改任务', available=False,
-        unavailable_reason='尚无任务领域服务（spec §19.7-3）'),
+        unavailable_reason='整改任务域仅服务案例动作，未提供评估动作入口（spec §10.2）'),
     # ── 客户 ──────────────────────────────────────────────────────────
     'downgrade_tier': ActionSpec(
         'downgrade_tier', CUSTOMER, 'recommend',
@@ -101,6 +101,10 @@ ACTION_SPECS: Dict[str, ActionSpec] = {
     'credit_hold': ActionSpec(
         'credit_hold', CUSTOMER, 'blocking',
         '信用冻结', available=False,
+        unavailable_reason='客户信用领域服务尚未落地（spec §19.7-2）'),
+    'release_credit_hold': ActionSpec(
+        'release_credit_hold', CUSTOMER, 'blocking',
+        '解除信用冻结', available=False,
         unavailable_reason='客户信用领域服务尚未落地（spec §19.7-2）'),
     'adjust_credit_limit': ActionSpec(
         'adjust_credit_limit', CUSTOMER, 'blocking',

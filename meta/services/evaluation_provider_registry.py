@@ -15,6 +15,8 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from meta.core.rounding import round_amount
+
 SUPPLIER = 'supplier'
 CUSTOMER = 'customer'
 ITEM = 'item'
@@ -107,6 +109,11 @@ def _num(value: Any) -> float:
         return 0.0
 
 
+def _round4(value: Any) -> float:
+    """指标值统一舍入口径（ROUND_HALF_UP，存储 4 位，spec §19.4）。"""
+    return float(round_amount(value, 4))
+
+
 class MetricProvider:
     """指标取数适配器基类。"""
 
@@ -126,6 +133,16 @@ class MetricProvider:
             'unit': self.unit,
             'description': self.description,
         }
+
+    def _doc_no(self, table: str, column: str,
+                doc_id: Any) -> Optional[str]:
+        """按 id 回查来源单据号（聚合里的 MAX(单号) 与 MAX(id) 不保证同源）。"""
+        if doc_id in (None, ''):
+            return None
+        rows = self.ds.query(
+            'SELECT %s AS doc_no FROM %s WHERE id = ?' % (column, table),
+            [doc_id])
+        return rows[0]['doc_no'] if rows else None
 
     def _ensure_context(self, ctx: MetricContext) -> None:
         if ctx.object_type != self.object_type:
@@ -167,8 +184,7 @@ class _SupplierProvider(MetricProvider):
         '  <= date(s.promised_date) THEN l.arrived_qty ELSE 0 END), 0)'
         '  AS on_time_qty,'
         ' MAX(d.planned_date) AS last_date,'
-        ' MAX(d.id) AS last_delivery_id,'
-        ' MAX(d.delivery_no) AS last_delivery_no '
+        ' MAX(d.id) AS last_delivery_id '
         'FROM delivery_lines l '
         'JOIN deliveries d ON d.id = l.delivery_id '
         'JOIN purchase_order_schedules s ON s.id = l.schedule_id '
@@ -197,10 +213,11 @@ class OnTimeDeliveryProvider(_SupplierProvider):
             return _value(None, ctx, self.unit, 'missing')
         on_time = _num(row.get('on_time_qty'))
         return _value(
-            round(on_time / total * 100.0, 4), ctx, self.unit, 'ok',
+            _round4(on_time / total * 100.0), ctx, self.unit, 'ok',
             as_of=row.get('last_date'), source_doc_type='receipt',
             source_doc_id=row.get('last_delivery_id'),
-            source_doc_no=row.get('last_delivery_no'))
+            source_doc_no=self._doc_no(
+                'deliveries', 'delivery_no', row.get('last_delivery_id')))
 
 
 class QualityRejectRateProvider(_SupplierProvider):
@@ -221,10 +238,11 @@ class QualityRejectRateProvider(_SupplierProvider):
             return _value(None, ctx, self.unit, 'missing')
         rejected = _num(row.get('rejected_qty'))
         return _value(
-            round(rejected / arrived * 100.0, 4), ctx, self.unit, 'ok',
+            _round4(rejected / arrived * 100.0), ctx, self.unit, 'ok',
             as_of=row.get('last_date'), source_doc_type='receipt',
             source_doc_id=row.get('last_delivery_id'),
-            source_doc_no=row.get('last_delivery_no'))
+            source_doc_no=self._doc_no(
+                'deliveries', 'delivery_no', row.get('last_delivery_id')))
 
 
 class InvoiceExceptionRateProvider(_SupplierProvider):
@@ -242,8 +260,7 @@ class InvoiceExceptionRateProvider(_SupplierProvider):
             "  OR match_status <> 'matched' THEN 1 ELSE 0 END), 0)"
             '  AS exception_count,'
             ' MAX(invoice_date) AS last_date,'
-            ' MAX(id) AS last_invoice_id,'
-            ' MAX(invoice_no) AS last_invoice_no '
+            ' MAX(id) AS last_invoice_id '
             'FROM vendor_invoices '
             'WHERE supplier_party_id = ? '
             "  AND status NOT IN ('draft', 'cancelled', 'reversed') "
@@ -256,17 +273,19 @@ class InvoiceExceptionRateProvider(_SupplierProvider):
             return _value(None, ctx, self.unit, 'missing')
         exceptions = _num(row.get('exception_count'))
         return _value(
-            round(exceptions / total * 100.0, 4), ctx, self.unit, 'ok',
+            _round4(exceptions / total * 100.0), ctx, self.unit, 'ok',
             as_of=row.get('last_date'), source_doc_type='vendor_invoice',
             source_doc_id=row.get('last_invoice_id'),
-            source_doc_no=row.get('last_invoice_no'))
+            source_doc_no=self._doc_no(
+                'vendor_invoices', 'invoice_no',
+                row.get('last_invoice_id')))
 
 
 class ItemSpendProvider(MetricProvider):
     code = 'item.spend'
     object_type = ITEM
-    unit = 'CNY'
-    description = '评估窗口内物料采购净额（ABC 累计占比输入）'
+    unit = None
+    description = '评估窗口内物料采购净额（单币种时返回订单币种单位）'
 
     def fetch(self, ctx: MetricContext,
               params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -277,11 +296,13 @@ class ItemSpendProvider(MetricProvider):
         rows = self.ds.query(
             'SELECT COUNT(*) AS line_count,'
             ' COALESCE(SUM(l.net_amount), 0) AS spend,'
+            ' COUNT(DISTINCT o.currency_id) AS currency_count,'
+            ' MAX(c.code) AS currency_code,'
             ' MAX(o.order_date) AS last_date,'
-            ' MAX(o.id) AS last_order_id,'
-            ' MAX(o.order_no) AS last_order_no '
+            ' MAX(o.id) AS last_order_id '
             'FROM purchase_order_lines l '
             'JOIN purchase_orders o ON o.id = l.order_id '
+            'LEFT JOIN currencies c ON c.id = o.currency_id '
             'WHERE l.item_id = ? '
             "  AND o.status NOT IN ('draft', 'cancelled') "
             '  AND date(o.order_date) >= date(?) '
@@ -290,11 +311,15 @@ class ItemSpendProvider(MetricProvider):
         row = dict(rows[0]) if rows else {}
         if _num(row.get('line_count')) <= 0:
             return _value(None, ctx, self.unit, 'missing')
+        spend = _round4(row.get('spend'))
+        unit = (row.get('currency_code')
+                if _num(row.get('currency_count')) == 1 else None)
         return _value(
-            round(_num(row.get('spend')), 4), ctx, self.unit, 'ok',
+            spend, ctx, unit, 'ok',
             as_of=row.get('last_date'), source_doc_type='purchase_order',
             source_doc_id=row.get('last_order_id'),
-            source_doc_no=row.get('last_order_no'))
+            source_doc_no=self._doc_no(
+                'purchase_orders', 'order_no', row.get('last_order_id')))
 
 
 def _bind(provider_cls, data_source) -> MetricProvider:
