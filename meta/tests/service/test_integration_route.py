@@ -109,7 +109,7 @@ def test_route_target_requires_connection():
         RouteTarget('  ')
 
 
-def test_failure_action_is_closed_set():
+def test_failure_action_constructor_is_closed_set():
     with pytest.raises(DecisionError):
         IntegrationRouteDecision(decision='route', failure_action='retry')
 
