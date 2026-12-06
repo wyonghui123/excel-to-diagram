@@ -4754,13 +4754,13 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowRight, Check, Close, Search, Edit, Delete, Plus } from '@element-plus/icons-vue'
 import {
   DateTimePicker, AppButton, AppInput, AppSelect, AppModal, AppTabs,
-  AppAlert, AppCard, AppCollapse, AppIcon, AppSideNav, Pagination,
+  AppAlert, AppCard, AppCollapse, AppIcon, Pagination,
   Drawer, EmptyState, ConfirmDialog, EnumSelect, EnumSearchHelp,
   FilterBar, MetaTable, MetaForm, MetaDialog, AppHeader,
-  AuditLog, MasterDetailLayout, ObjectPage,
-  // 顶部导航系统组件 [NEW]
-  AppShell
+  AuditLog, MasterDetailLayout, ObjectPage
 } from '@/components/common'
+import { AppSideNav } from '@/layouts/AppSideNav'
+import { AppShell } from '@/layouts/AppShell'
 import InlineEditCell from '@/components/business/MetaListPage/InlineEditCell.vue'
 import InlineEditToolbar from '@/components/business/MetaListPage/InlineEditToolbar.vue'
 import { useMessage } from '@/composables/useMessage'

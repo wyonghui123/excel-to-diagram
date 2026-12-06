@@ -59,7 +59,10 @@
 <script setup>
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { AppShell, TopNavHeader, AppTabs, AppSideNav } from '@/components/common'
+import { AppTabs } from '@/components/common'
+import { AppShell } from '../AppShell'
+import { AppHeader as TopNavHeader } from '../TopNavHeader'
+import { AppSideNav } from '../AppSideNav'
 import { useTabStore } from '@/stores/tabStore'
 
 const appShellRef = ref(null)

@@ -53,11 +53,11 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { AppLayout } from '@/components/common'
+import { AppLayout } from './AppLayout'
 import MobileLayout from '@/layouts/MobileLayout.vue'
 import { HelpCenterDrawer } from '@/components/business/HelpCenterDrawer'
 import LocaleSwitcher from '@/components/ui/LocaleSwitcher.vue'
-import AccountSettingsDialog from '@/components/AccountSettingsDialog.vue'
+import AccountSettingsDialog from './AccountSettingsDialog.vue'
 import { useTabStore } from '@/stores/tabStore'
 import { useAuthStore } from '@/stores/authStore'
 import { useNotificationStore } from '@/stores/notificationStore'

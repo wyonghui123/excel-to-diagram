@@ -15,7 +15,7 @@ describe('ChangePasswordDialog i18n 集成 (W5)', () => {
   it('zh-CN locale 下显示中文', async () => {
     const { setLocale } = await import('@/i18n')
     setLocale('zh-CN')
-    const { default: Dialog } = await import('@/components/ChangePasswordDialog.vue')
+    const { default: Dialog } = await import('@/layouts/ChangePasswordDialog.vue')
     const wrapper = await import('@vue/test-utils').then(m => m.mount(Dialog, {
       props: { visible: true },
       global: {
@@ -35,7 +35,7 @@ describe('ChangePasswordDialog i18n 集成 (W5)', () => {
   it('en-US locale 下显示英文', async () => {
     const { setLocale } = await import('@/i18n')
     setLocale('en-US')
-    const { default: Dialog } = await import('@/components/ChangePasswordDialog.vue')
+    const { default: Dialog } = await import('@/layouts/ChangePasswordDialog.vue')
     const wrapper = await import('@vue/test-utils').then(m => m.mount(Dialog, {
       props: { visible: true },
       global: {
@@ -55,7 +55,7 @@ describe('ChangePasswordDialog i18n 集成 (W5)', () => {
   it('包含 15 个 t() 调用（覆盖 13 个 UI 文本 + 2 个错误消息）', async () => {
     // 静态检查
     const fs = await import('fs')
-    const filePath = path.join(REPO_ROOT, 'src/components/ChangePasswordDialog.vue')
+    const filePath = path.join(REPO_ROOT, 'src/layouts/ChangePasswordDialog.vue')
     const content = fs.readFileSync(filePath, 'utf-8')
     // 各种 t() 调用形式
     const matches = content.match(/t\(['"]changePassword\.|t\(['"]common\./g) || []

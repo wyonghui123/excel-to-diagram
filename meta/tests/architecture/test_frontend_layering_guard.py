@@ -86,13 +86,11 @@ TECHNICAL_PLATFORM_DIRS = (
     SRC_DIR / 'components' / 'ui',
 )
 
-#: B→D：业务平台反向依赖 views 的存量（WP1a-1 已清零，components/common 待 T5 拆分归位）。
+#: B→D：业务平台反向依赖 views 的存量（WP1a-1 已清零；App Shell 已迁 src/layouts）。
 FROZEN_BUSINESS_DOMAIN_FILES = frozenset()
 
 #: B→X：业务平台 import stores（横切）的存量（只减不增，目标 0）。
 FROZEN_BUSINESS_CROSSCUT_FILES = frozenset({
-    'src/components/common/AppLayout/AppLayout.vue',
-    'src/components/common/AppRootLayout.vue',
     'src/components/business/DetailPage/DetailPage.vue',
     'src/components/business/ExportDialog/ExportDialog.vue',
     'src/components/business/MetaListPage/MetaListPage.vue',
@@ -105,7 +103,6 @@ FROZEN_BUSINESS_CROSSCUT_FILES = frozenset({
     'src/components/business/TenantBadge.vue',
     'src/components/business/TenantNotice.vue',
     'src/components/business/TenantSwitcher.vue',
-    'src/components/common/TopNavHeader/TopNavHeader.vue',
     'src/composables/useMetaList.js',
     'src/services/platform/DateFormatService.js',
     'src/services/platform/baseService.js',

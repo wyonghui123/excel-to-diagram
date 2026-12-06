@@ -10,7 +10,6 @@ import SearchHelpDialog from '../business/SearchHelpDialog.vue'
 import { FilterBar } from '../business/FilterBar'
 import { PermissionDimensionSelector } from '../business/PermissionDimensionSelector'
 
-import { AppSideNav } from './AppSideNav'
 import { AuditLog } from '../business/AuditLog'
 import { MasterDetailLayout } from './MasterDetailLayout'
 import { ObjectPage, ObjectPageWithChildren } from '../business/ObjectPage'
@@ -18,9 +17,6 @@ import { ImpactPreview } from '../business/ImpactPreview'
 import { ConditionRuleEditor, ValueHelpSelector } from '../business/ConditionRuleEditor'
 import { DetailPage, DetailSection } from '../business/DetailPage'
 import { AssignmentDialog } from '../business/AssignmentDialog'
-import { AppHeader as TopNavHeader } from './TopNavHeader'
-import { AppShell } from './AppShell'
-import { AppLayout } from './AppLayout'
 import { MetaListPage } from '../business/MetaListPage'
 import MetaResourcePage from '../business/MetaResourcePage.vue'
 import { MetaListV2 } from '../business/MetaListV2'  // [FR-005] 虚拟滚动 wrapper
@@ -32,7 +28,6 @@ import { ConditionRuleBuilder, ConditionRuleRow } from '../business/ConditionRul
 import ApprovalFlowSteps from '../business/ApprovalFlowSteps.vue'
 
 export * from '../ui'
-export { AppSideNav } from './AppSideNav'
 export { AuditLog } from '../business/AuditLog'
 export { MasterDetailLayout } from './MasterDetailLayout'
 export { ObjectPage, ObjectPageWithChildren } from '../business/ObjectPage'
@@ -40,10 +35,8 @@ export { ImpactPreview } from '../business/ImpactPreview'
 export { ConditionRuleEditor, ValueHelpSelector } from '../business/ConditionRuleEditor'
 export { DetailPage, DetailSection } from '../business/DetailPage'
 export { AssignmentDialog } from '../business/AssignmentDialog'
-export { AppHeader, TopNavHeader, MetaTable, MetaForm, MetaDialog, EnumSelect, EnumSearchHelp, ValueHelpField, SearchHelpDialog, FilterBar }
+export { AppHeader, MetaTable, MetaForm, MetaDialog, EnumSelect, EnumSearchHelp, ValueHelpField, SearchHelpDialog, FilterBar }
 export { PermissionDimensionSelector } from '../business/PermissionDimensionSelector'
-export { AppShell } from './AppShell'
-export { AppLayout } from './AppLayout'
 export { MetaListPage } from '../business/MetaListPage'
 export { default as MetaResourcePage } from '../business/MetaResourcePage.vue'
 export { ObjectChildSection } from '../business/ObjectChildSection'
@@ -54,7 +47,6 @@ export { default as ApprovalFlowSteps } from '../business/ApprovalFlowSteps.vue'
 
 export default {
   ...ui,
-  AppSideNav,
   AuditLog,
   MasterDetailLayout,
   ObjectPage,
@@ -63,7 +55,6 @@ export default {
   MetaForm,
   MetaDialog,
   AppHeader,
-  TopNavHeader,
   FilterBar,
   EnumSearchHelp,
   PermissionDimensionSelector,
@@ -75,8 +66,6 @@ export default {
   AssignmentDialog,
   ValueHelpField,
   SearchHelpDialog,
-  AppShell,
-  AppLayout,
   MetaListPage,
   MetaResourcePage,
   MetaListV2,  // [FR-005]

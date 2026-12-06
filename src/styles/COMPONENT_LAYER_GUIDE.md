@@ -141,7 +141,7 @@
 | **AppSelect** | `components/common/AppSelect/AppSelect.vue` | el-select | 统一圆角和样式 |
 | **AppInput** | `components/common/AppInput/AppInput.vue` | el-input | 统一圆角和样式 |
 | **AppCollapse** | `components/common/AppCollapse/AppCollapse.vue` | el-collapse | 统一样式 |
-| **AppSideNav** | `components/common/AppSideNav/AppSideNav.vue` | el-menu | 统一指示线样式 |
+| **AppSideNav** | `layouts/AppSideNav/AppSideNav.vue` | el-menu | 统一指示线样式 |
 | **AppIcon** | `components/common/AppIcon/AppIcon.vue` | el-icon | 统一颜色 |
 | **AppHeader** | `components/common/AppHeader.vue` | - | 自定义组件 |
 

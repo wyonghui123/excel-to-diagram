@@ -38,8 +38,8 @@ class TestRBACGracefulDegradation:
 class TestGlobalButtonVisibility:
     def test_global_button_checks_all_otypes(self):
         checked = 0
-        for f in ['src/components/common/AppRootLayout.vue',
-                  'src/components/common/TopNavHeader/TopNavHeader.vue']:
+        for f in ['src/layouts/AppRootLayout.vue',
+                  'src/layouts/TopNavHeader/TopNavHeader.vue']:
             fpath = Path(f)
             if not fpath.exists():
                 continue

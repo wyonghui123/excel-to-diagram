@@ -162,7 +162,7 @@ const handleCancel = () => {
 - `src/components/common/AppSelect/AppSelect.vue` - 选择器
 - `src/components/common/AppInput/AppInput.vue` - 输入框
 - `src/components/common/AppCollapse/AppCollapse.vue` - 折叠面板
-- `src/components/common/AppSideNav/AppSideNav.vue` - 侧边导航
+- `src/layouts/AppSideNav/AppSideNav.vue` - 侧边导航
 - `src/components/common/AppIcon/AppIcon.vue` - 图标
 - `src/components/common/AppHeader.vue` - 页头
 
