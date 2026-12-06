@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.datasource import get_data_source
-from meta.core.tenant_sql_guard import tenant_condition
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 
 CONTRACT_TABLE = MetadataResolver.table_name('rebate_contract', 'rebate_contract')
 ELIGIBILITY_TABLE = MetadataResolver.table_name('rebate_eligibility', 'rebate_eligibility')
@@ -281,8 +281,10 @@ class RebateVolumeService:
             cache = {}
             self._currency_id_cache = cache
         if code not in cache:
-            rows = self.ds.query(
-                'SELECT id FROM currencies WHERE code = ? LIMIT 1', (code,))
+            sql, params = apply_tenant_scope(
+                'SELECT id FROM currencies WHERE code = ? LIMIT 1', [code],
+                CURRENCY_TABLE, data_source=self.ds)
+            rows = self.ds.query(sql, params)
             cache[code] = rows[0]['id'] if rows else None
         return cache[code]
 
@@ -302,20 +304,24 @@ class RebateVolumeService:
             return None, str(on_date), None
         on_day = str(on_date)[:10]
         for rate_type in ('corporate', 'spot'):
-            row = self.ds.query(
+            rate_sql, rate_params = apply_tenant_scope(
                 'SELECT rate, valid_from FROM currency_rates '
                 'WHERE rate_type = ? AND currency_id = ? AND to_currency_id = ? '
                 'AND valid_from <= ? ORDER BY valid_from DESC LIMIT 1',
-                (rate_type, from_id, to_id, on_day))
+                [rate_type, from_id, to_id, on_day], 'currency_rates',
+                data_source=self.ds)
+            row = self.ds.query(rate_sql, rate_params)
             if row and _dec(row[0]['rate']) > 0:
                 return (_dec(row[0]['rate']),
                         str(row[0]['valid_from'])[:10], rate_type)
         for rate_type in ('corporate', 'spot'):
-            row = self.ds.query(
+            rate_sql, rate_params = apply_tenant_scope(
                 'SELECT rate, valid_from FROM currency_rates '
                 'WHERE rate_type = ? AND currency_id = ? AND to_currency_id = ? '
                 'AND valid_from <= ? ORDER BY valid_from DESC LIMIT 1',
-                (rate_type, to_id, from_id, on_day))
+                [rate_type, to_id, from_id, on_day], 'currency_rates',
+                data_source=self.ds)
+            row = self.ds.query(rate_sql, rate_params)
             if row and _dec(row[0]['rate']) > 0:
                 return (Decimal('1') / _dec(row[0]['rate']),
                         str(row[0]['valid_from'])[:10], rate_type + '_inverse')

@@ -15,18 +15,11 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from meta.core.tenant_sql_guard import tenant_condition
+
 CLAUSE_COLUMNS = (
     'id, clause_code, title, category_code, version_no, status, '
     'is_mandatory, effective_from, effective_to')
-
-SNAPSHOT_SELECT = (
-    'SELECT s.id, s.version_id, s.clause_code, s.title, s.body_text, '
-    's.is_mandatory, s.deviation_level, s.text_hash, s.accepted_by, '
-    's.accepted_at, v.version_no, v.contract_id, '
-    'c.contract_no, c.title AS contract_title '
-    'FROM contract_clause_snapshots s '
-    'JOIN contract_versions v ON v.id = s.version_id '
-    'JOIN contracts c ON c.id = v.contract_id')
 
 DEV_LEVELS = ('none', 'minor', 'major')
 
@@ -61,8 +54,11 @@ def search_clauses(ds, keyword: Optional[str] = None,
         where.append('status = ?')
         params.append(status)
     if tenant_id not in (None, ''):
-        where.append('tenant_id = ?')
-        params.append(tenant_id)
+        clause, clause_params = tenant_condition(
+            'contract_clauses', ds, tenant_id=tenant_id)
+        if clause:
+            where.append(clause)
+            params.extend(clause_params)
 
     sql = 'SELECT {0} FROM contract_clauses'.format(CLAUSE_COLUMNS)
     if where:
@@ -96,10 +92,21 @@ def search_snapshots(ds, keyword: Optional[str] = None,
         where.append('s.deviation_level = ?')
         params.append(deviation_level)
     if tenant_id not in (None, ''):
-        where.append('s.tenant_id = ?')
-        params.append(tenant_id)
+        clause, clause_params = tenant_condition(
+            'contract_clause_snapshots', ds, tenant_id=tenant_id,
+            column_prefix='s.')
+        if clause:
+            where.append(clause)
+            params.extend(clause_params)
 
-    sql = SNAPSHOT_SELECT
+    sql = (
+        'SELECT s.id, s.version_id, s.clause_code, s.title, s.body_text, '
+        's.is_mandatory, s.deviation_level, s.text_hash, s.accepted_by, '
+        's.accepted_at, v.version_no, v.contract_id, '
+        'c.contract_no, c.title AS contract_title '
+        'FROM contract_clause_snapshots s '
+        'JOIN contract_versions v ON v.id = s.version_id '
+        'JOIN contracts c ON c.id = v.contract_id')
     if where:
         sql += ' WHERE ' + ' AND '.join(where)
     sql += ' ORDER BY s.id DESC LIMIT ? OFFSET ?'
@@ -111,14 +118,13 @@ def search_snapshots(ds, keyword: Optional[str] = None,
             'limit': _limit(limit), 'offset': _offset(offset)}
 
 
-def _tenant_clause(tenant_id: Any) -> str:
-    return 'tenant_id = ?' if tenant_id not in (None, '') else ''
-
-
 def risk_dashboard(ds, tenant_id: Any = None) -> Dict[str, Any]:
     """条款/偏离风险看板汇总。"""
-    tenant_filter = _tenant_clause(tenant_id)
-    tenant_params = [tenant_id] if tenant_filter else []
+    tenant_filter = ''
+    tenant_params: List[Any] = []
+    if tenant_id not in (None, ''):
+        tenant_filter, tenant_params = tenant_condition(
+            'contract_clauses', ds, tenant_id=tenant_id)
 
     clause_sql = 'SELECT COUNT(*) AS cnt FROM contract_clauses'
     if tenant_filter:

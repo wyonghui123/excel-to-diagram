@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.action_kernel import inject_user_context
 from meta.core.contract_errors import ContractError, ContractErrorCode
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -199,8 +200,10 @@ class ContractLinkService:
 
     def retry(self, link_id: Any) -> Dict[str, Any]:
         """重试单条挂接；仍失败时抛 SC_LINK_SYNC_FAILED。"""
-        links = self.ds.query(
-            'SELECT * FROM contract_links WHERE id = ?', [link_id])
+        links_sql, links_params = apply_tenant_scope(
+            'SELECT * FROM contract_links WHERE id = ?', [link_id],
+            LINK_TABLE, data_source=self.ds)
+        links = self.ds.query(links_sql, links_params)
         if not links:
             raise ContractError(
                 ContractErrorCode.CONTRACT_NOT_FOUND,
@@ -244,8 +247,10 @@ class ContractLinkService:
 
     # ------------------------------------------------------------------ 读取
     def _load_contract(self, contract_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
-            'SELECT * FROM contracts WHERE id = ?', [contract_id])
+        rows_sql, rows_params = apply_tenant_scope(
+            'SELECT * FROM contracts WHERE id = ?', [contract_id],
+            CONTRACT_TABLE, data_source=self.ds)
+        rows = self.ds.query(rows_sql, rows_params)
         if not rows:
             raise ContractError(
                 ContractErrorCode.CONTRACT_NOT_FOUND,
@@ -256,8 +261,10 @@ class ContractLinkService:
     def _load_contract_type(self, type_id: Any) -> Dict[str, Any]:
         if type_id in (None, ''):
             return {}
-        rows = self.ds.query(
-            'SELECT * FROM contract_types WHERE id = ?', [type_id])
+        rows_sql, rows_params = apply_tenant_scope(
+            'SELECT * FROM contract_types WHERE id = ?', [type_id],
+            'contract_types', data_source=self.ds)
+        rows = self.ds.query(rows_sql, rows_params)
         return rows[0] if rows else {}
 
     def _resolve_targets(self, contract_id: Any, target_bo: Optional[str],
@@ -277,9 +284,10 @@ class ContractLinkService:
         for bo in bos:
             self._check_target_bo(bo)
             table = TARGET_TABLES[bo]
-            rows = self.ds.query(
+            rows_sql, rows_params = apply_tenant_scope(
                 'SELECT id FROM {0} WHERE strategic_contract_id = ?'.format(table),
-                [contract_id])
+                [contract_id], table, data_source=self.ds)
+            rows = self.ds.query(rows_sql, rows_params)
             for row in rows or []:
                 resolved.append({'target_bo': bo,
                                  'target_id': _row_get(row, 'id')})
@@ -289,8 +297,10 @@ class ContractLinkService:
                   version_id: Any) -> Dict[str, Any]:
         self._check_target_bo(target_bo)
         table = TARGET_TABLES[target_bo]
-        rows = self.ds.query(
-            'SELECT * FROM {0} WHERE id = ?'.format(table), [target_id])
+        rows_sql, rows_params = apply_tenant_scope(
+            'SELECT * FROM {0} WHERE id = ?'.format(table), [target_id],
+            table, data_source=self.ds)
+        rows = self.ds.query(rows_sql, rows_params)
         if not rows:
             raise ContractError(
                 ContractErrorCode.CONTRACT_NOT_FOUND,
@@ -321,10 +331,12 @@ class ContractLinkService:
                      version_id: Any, *, error: Optional[str] = None
                      ) -> Dict[str, Any]:
         """按 uq_contract_link 幂等写入挂接行（成功 / 失败共用）。"""
-        rows = self.ds.query(
+        rows_sql, rows_params = apply_tenant_scope(
             'SELECT * FROM contract_links WHERE contract_id = ? '
             'AND target_bo = ? AND target_id = ?',
-            [contract_id, target_bo, target_id])
+            [contract_id, target_bo, target_id], LINK_TABLE,
+            data_source=self.ds)
+        rows = self.ds.query(rows_sql, rows_params)
         attempts = int(_row_get(rows[0], 'sync_attempts', 0) or 0) + 1 \
             if rows else 1
 

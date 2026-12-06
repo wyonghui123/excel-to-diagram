@@ -512,7 +512,7 @@ def _migrate_party_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
                     {'table': table, 'id': row.get('id'), 'reason': reason})
                 continue
 
-            sql, params = _scope(
+            sql, params = _tenant_scoped(
                 'UPDATE {0} SET {1} = ? WHERE id = ?'.format(table, column),
                 [new_ref, row.get('id')], table, ds)
             try:
@@ -549,8 +549,10 @@ def _detect_person_conflict(ds, table: str, column: str,
 
 
 def _profile_rows(ds, party_id: Any):
-    return _try_query(
-        ds, 'SELECT id FROM person_profiles WHERE party_id = ?', [party_id])
+    sql, params = _tenant_scoped(
+        'SELECT id FROM person_profiles WHERE party_id = ?', [party_id],
+        'person_profiles', ds)
+    return _try_query(ds, sql, params)
 
 
 def _plan_person_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
@@ -629,7 +631,7 @@ def _migrate_person_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
             ds, 'SELECT id FROM employees WHERE person_profile_id = ?',
             [source_profile_id])
         for employee in employees or []:
-            sql, params = _scope(
+            sql, params = _tenant_scoped(
                 'UPDATE employees SET person_profile_id = ? WHERE id = ?',
                 [target_profiles[0].get('id'), employee.get('id')],
                 'employees', ds)
@@ -647,7 +649,7 @@ def _migrate_person_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
     else:
         moved = {'migrated': 0, 'skipped': 0, 'disposition': 'move_profile'}
         for profile in profiles:
-            sql, params = _scope(
+            sql, params = _tenant_scoped(
                 'UPDATE person_profiles SET party_id = ? WHERE id = ?',
                 [target_id, profile.get('id')], 'person_profiles', ds)
             try:
@@ -680,7 +682,7 @@ def _migrate_person_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
                 result['conflicts'].append(
                     {'table': table, 'id': row.get('id'), 'reason': reason})
                 continue
-            sql, params = _scope(
+            sql, params = _tenant_scoped(
                 'UPDATE {0} SET {1} = ? WHERE id = ?'.format(table, column),
                 [target_id, row.get('id')], table, ds)
             try:
@@ -703,7 +705,7 @@ def _record_merged_into(ds, plan: Dict[str, Any]) -> bool:
     if table != 'parties' or not _column_present(
             ds, table, 'merged_into_party_id'):
         return False
-    sql, params = _scope(
+    sql, params = _tenant_scoped(
         'UPDATE parties SET merged_into_party_id = ? WHERE id = ?',
         [plan.get('target_id'), plan.get('source_id')], 'parties', ds)
     ds.execute(sql, params)
@@ -766,11 +768,11 @@ def _verify_merge_consistency(ds, plan: Dict[str, Any],
     if tenant_mismatch:
         issues.append('迁移后跨租户引用 %d 行' % tenant_mismatch)
 
-    audit_rows = _try_query(
-        ds,
+    audit_sql, audit_params = _tenant_scoped(
         "SELECT COUNT(*) AS cnt FROM audit_logs WHERE action = 'MERGE' "
         "AND object_type = ? AND object_id = ?",
-        [plan.get('object_type'), plan.get('source_id')])
+        [plan.get('object_type'), plan.get('source_id')], 'audit_logs', ds)
+    audit_rows = _try_query(ds, audit_sql, audit_params)
     if audit_rows is None:
         checks['audit_trail'] = {'ok': True, 'available': False}
     else:
@@ -804,18 +806,18 @@ def _verify_merge_consistency(ds, plan: Dict[str, Any],
 
 def _load_row(ds, table: str, row_id: Any) -> Optional[Dict[str, Any]]:
     sql = 'SELECT * FROM {0} WHERE id = ?'.format(table)
-    sql, params = _scope(sql, [row_id], table, ds)
+    sql, params = _tenant_scoped(sql, [row_id], table, ds)
     rows = ds.query(sql, params)
     return rows[0] if rows else None
 
 
 def _update_status(ds, table: str, row_id: Any, status: str) -> None:
     sql = 'UPDATE {0} SET status = ? WHERE id = ?'.format(table)
-    sql, params = _scope(sql, [status, row_id], table, ds)
+    sql, params = _tenant_scoped(sql, [status, row_id], table, ds)
     ds.execute(sql, params)
 
 
-def _scope(sql, params, table, ds):
+def _tenant_scoped(sql, params, table, ds):
     try:
         from meta.core.tenant_sql_guard import apply_tenant_scope
         return apply_tenant_scope(sql, params, table, data_source=ds)

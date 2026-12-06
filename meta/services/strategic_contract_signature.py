@@ -27,6 +27,7 @@ from meta.core.action_kernel import inject_user_context
 from meta.core.contract_errors import ContractError, ContractErrorCode
 from meta.services.signature import service as signature_service
 from meta.services.signature.service import SignatureError
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -134,9 +135,10 @@ class ContractSignatureService:
 
     # ------------------------------------------------------------------ 读取
     def _load_contract(self, contract_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
+        sql, params = apply_tenant_scope(
             'SELECT * FROM {0} WHERE id = ?'.format(CONTRACT_TABLE),
-            [contract_id])
+            [contract_id], CONTRACT_TABLE, data_source=self.ds)
+        rows = self.ds.query(sql, params)
         if not rows:
             raise ContractError(
                 ContractErrorCode.CONTRACT_NOT_FOUND,
@@ -149,18 +151,21 @@ class ContractSignatureService:
         version = None
         current_id = _row_get(contract, 'current_version_id')
         if current_id not in (None, ''):
-            rows = self.ds.query(
+            sql, params = apply_tenant_scope(
                 'SELECT * FROM {0} WHERE id = ?'.format(VERSION_TABLE),
-                [current_id])
+                [current_id], VERSION_TABLE, data_source=self.ds)
+            rows = self.ds.query(sql, params)
             candidate = rows[0] if rows else None
             if candidate and str(_row_get(candidate, 'status') or '') != VERSION_PUBLISHED:
                 version = candidate
 
         if version is None:
-            rows = self.ds.query(
+            sql, params = apply_tenant_scope(
                 'SELECT * FROM {0} WHERE contract_id = ? AND status = ? '
                 'ORDER BY version_no DESC LIMIT 1'.format(VERSION_TABLE),
-                [_row_get(contract, 'id'), STATUS_PENDING])
+                [_row_get(contract, 'id'), STATUS_PENDING], VERSION_TABLE,
+                data_source=self.ds)
+            rows = self.ds.query(sql, params)
             version = rows[0] if rows else None
 
         if version is None:
@@ -178,9 +183,10 @@ class ContractSignatureService:
 
     def _documents_from_version(self, version: Dict[str, Any]) -> List[Dict[str, Any]]:
         attachment_id = _row_get(version, 'main_attachment_id')
-        rows = self.ds.query(
+        sql, params = apply_tenant_scope(
             'SELECT * FROM {0} WHERE id = ?'.format(ATTACHMENT_TABLE),
-            [attachment_id])
+            [attachment_id], ATTACHMENT_TABLE, data_source=self.ds)
+        rows = self.ds.query(sql, params)
         attachment = rows[0] if rows else None
         if not attachment:
             raise ContractError(

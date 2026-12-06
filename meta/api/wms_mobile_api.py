@@ -25,6 +25,8 @@ from meta.core.db_path import get_meta_db_path
 from meta.core.permission_gate import evaluate_code
 from meta.core.task_inbox import task_detail
 from meta.core.task_kind_profile import TaskKindProfileError, load_profile
+from meta.core.tenant_context import current_tenant_id
+from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.auth_middleware import get_current_user, login_required
 from meta.services.work_execution_service import (
     ACCEPTANCE_RESULTS, CONCLUSION_NOTE_REQUIRED, CONFIRMABLE_STATUSES,
@@ -53,7 +55,7 @@ LEFT JOIN locations fl ON fl.id = wt.from_location_id
 LEFT JOIN locations tl ON tl.id = wt.to_location_id
 LEFT JOIN items i ON i.id = wt.item_id
 LEFT JOIN batches b ON b.id = wt.batch_id
-WHERE wt.task_id = ?
+WHERE wt.task_id = ? AND wt.tenant_id = ?
 LIMIT 1
 """
 
@@ -67,7 +69,7 @@ FROM asset_tasks at
 LEFT JOIN equipment e ON e.id = at.equipment_id
 LEFT JOIN locations fl ON fl.id = COALESCE(at.from_location_id, e.location_id)
 LEFT JOIN locations tl ON tl.id = at.to_location_id
-WHERE at.task_id = ?
+WHERE at.task_id = ? AND at.tenant_id = ?
 LIMIT 1
 """
 
@@ -81,7 +83,7 @@ FROM inventory_count_lines cl
 LEFT JOIN locations l ON l.id = cl.location_id
 LEFT JOIN items i ON i.id = cl.item_id
 LEFT JOIN batches b ON b.id = cl.batch_id
-WHERE cl.id = ?
+WHERE cl.id = ? AND cl.tenant_id = ?
 LIMIT 1
 """
 
@@ -93,7 +95,7 @@ SELECT ei.id AS installation_id, ei.equipment_id, ei.location_id,
 FROM equipment_installations ei
 LEFT JOIN equipment e ON e.id = ei.equipment_id
 LEFT JOIN locations l ON l.id = ei.location_id
-WHERE ei.id = ?
+WHERE ei.id = ? AND ei.tenant_id = ?
 LIMIT 1
 """
 
@@ -107,7 +109,7 @@ FROM work_order_operations o
 LEFT JOIN work_orders w ON w.id = o.work_order_id
 LEFT JOIN equipment e ON e.id = w.equipment_id
 LEFT JOIN locations l ON l.id = e.location_id
-WHERE o.id = ?
+WHERE o.id = ? AND o.tenant_id = ?
 LIMIT 1
 """
 
@@ -150,18 +152,21 @@ def execution_profile(ds, kind: Any) -> Dict[str, Any]:
     """按 task_kind 读终端执行配置；缺表 / 缺行 / 查询异常一律安全默认。"""
     if _blank(kind):
         return dict(_EXECUTION_DEFAULT)
-    base = ('SELECT is_mobile_enabled, mobile_profile, is_offline_allowed '
-            'FROM task_kind_profiles WHERE tenant_id = 1 AND kind = ? '
-            'LIMIT 1')
+    base, base_params = apply_tenant_scope(
+        'SELECT is_mobile_enabled, mobile_profile, is_offline_allowed '
+        'FROM task_kind_profiles WHERE kind = ? LIMIT 1',
+        [kind], 'task_kind_profiles', data_source=ds)
     try:
-        rows = ds.query(
+        sql, params = apply_tenant_scope(
             'SELECT is_mobile_enabled, mobile_profile, is_offline_allowed, '
             'offline_ttl_minutes FROM task_kind_profiles '
-            'WHERE tenant_id = 1 AND kind = ? LIMIT 1', [kind])
+            'WHERE kind = ? LIMIT 1', [kind], 'task_kind_profiles',
+            data_source=ds)
+        rows = ds.query(sql, params)
     except Exception as e:  # noqa: BLE001 - 老库缺列不阻断执行页
         logger.warning('[wms-mobile] 离线时效列缺失，退回基础配置: %s', e)
         try:
-            rows = ds.query(base, [kind])
+            rows = ds.query(base, base_params)
         except Exception as inner:  # noqa: BLE001 - 老库缺列不阻断执行页
             logger.warning('[wms-mobile] 执行配置读取失败，按安全默认: %s', inner)
             return dict(_EXECUTION_DEFAULT)
@@ -196,9 +201,10 @@ def _scalar(ds, table: str, column: str, row_id: Any) -> Any:
     if _blank(row_id):
         return None
     try:
-        rows = ds.query(
+        sql, params = apply_tenant_scope(
             'SELECT {0} AS v FROM {1} WHERE id = ?'.format(column, table),
-            [row_id])
+            [row_id], table, data_source=ds)
+        rows = ds.query(sql, params)
     except Exception:  # noqa: BLE001 - 老库缺列不阻断详情
         return None
     return rows[0]['v'] if rows else None
@@ -207,11 +213,12 @@ def _scalar(ds, table: str, column: str, row_id: Any) -> Any:
 def _open_exceptions(ds, task_id: str) -> List[Dict[str, Any]]:
     """未处置异常（open / 待审核 / 已升级）；v387 起 manual_review 不再写 resolved。"""
     try:
-        rows = ds.query(
+        sql, params = apply_tenant_scope(
             'SELECT id, seq, exception_type, status, resolution, reason_code, '
             'note, created_at FROM task_exceptions WHERE task_id = ? '
             "AND status IN ('open', 'pending_review', 'escalated') "
-            'ORDER BY seq', [task_id])
+            'ORDER BY seq', [task_id], 'task_exceptions', data_source=ds)
+        rows = ds.query(sql, params)
     except Exception:  # noqa: BLE001 - 缺表时视为无未处置异常
         return []
     return [dict(r) for r in rows]
@@ -232,8 +239,10 @@ def _scan_targets(row: Dict[str, Any], serial_tracked: Any) -> Dict[str, Any]:
 def _has_asset_task(ds, task_id: Any) -> bool:
     """任务是否挂资产作业事实行；缺表按否（兼容未装资产模块的库）。"""
     try:
-        return bool(ds.query(
-            'SELECT 1 FROM asset_tasks WHERE task_id = ? LIMIT 1', [task_id]))
+        sql, params = apply_tenant_scope(
+            'SELECT 1 FROM asset_tasks WHERE task_id = ? LIMIT 1', [task_id],
+            'asset_tasks', data_source=ds)
+        return bool(ds.query(sql, params))
     except Exception:  # noqa: BLE001 - 缺表按不存在
         return False
 
@@ -246,7 +255,7 @@ def _load_asset_work(ds, task: Dict[str, Any]):
     """
     task_id = task.get('id')
     try:
-        rows = ds.query(_ASSET_WORK_SQL, [str(task_id)])
+        rows = ds.query(_ASSET_WORK_SQL, [str(task_id), current_tenant_id()])
     except Exception as e:  # noqa: BLE001 - 老库缺表不阻断详情
         logger.warning('[wms-mobile] 资产事实读取失败: %s', e)
         return None
@@ -304,7 +313,7 @@ def _load_count_work(ds, task: Dict[str, Any]):
     if _blank(line_id):
         return None
     try:
-        rows = ds.query(_COUNT_WORK_SQL, [line_id])
+        rows = ds.query(_COUNT_WORK_SQL, [line_id, current_tenant_id()])
     except Exception as e:  # noqa: BLE001 - 老库缺表不阻断详情
         logger.warning('[wms-mobile] 盘点事实读取失败: %s', e)
         return None
@@ -357,7 +366,7 @@ def _load_acceptance_work(ds, task: Dict[str, Any]):
     if _blank(doc_id):
         return None
     try:
-        rows = ds.query(_ACCEPTANCE_WORK_SQL, [doc_id])
+        rows = ds.query(_ACCEPTANCE_WORK_SQL, [doc_id, current_tenant_id()])
     except Exception as e:  # noqa: BLE001 - 老库缺表不阻断详情
         logger.warning('[wms-mobile] 验收单据查询失败: %s', e)
         return None
@@ -412,7 +421,7 @@ def _load_service_work(ds, task: Dict[str, Any]):
     if _blank(doc_id):
         return None
     try:
-        rows = ds.query(_SERVICE_WORK_SQL, [doc_id])
+        rows = ds.query(_SERVICE_WORK_SQL, [doc_id, current_tenant_id()])
     except Exception as e:  # noqa: BLE001 - 老库缺表不阻断详情
         logger.warning('[wms-mobile] 服务工序查询失败: %s', e)
         return None
@@ -492,7 +501,7 @@ def work_detail(task_id: Any, *, user, data_source=None):
         return {'success': False, 'message': '任务不是作业类任务',
                 'error_code': 'TASK_NOT_WORK_TASK'}, 409
     try:
-        rows = ds.query(_WORK_SQL, [str(task_id)])
+        rows = ds.query(_WORK_SQL, [str(task_id), current_tenant_id()])
     except Exception as e:  # noqa: BLE001
         logger.error("[wms-mobile] 物理事实查询失败: %s", e)
         return {'success': False, 'message': '作业详情查询失败'}, 500

@@ -171,11 +171,7 @@
    "dynamic": 0,
    "write": 2
   },
-  "meta/api/wms_mobile_api.py": {
-   "literal": 2,
-   "dynamic": 1,
-   "write": 0
-  },
+  
   "meta/api/wms_task_confirm_api.py": {
    "literal": 1,
    "dynamic": 0,
@@ -481,7 +477,7 @@
    "dynamic": 6,
    "write": 2
   },
-  "meta/core/interceptors/consignment_guard_interceptor.py": {
+  "meta/services/consignment_guard_interceptor.py": {
    "literal": 2,
    "dynamic": 0,
    "write": 0
@@ -516,17 +512,17 @@
    "dynamic": 7,
    "write": 0
   },
-  "meta/core/interceptors/serial_number_guard_interceptor.py": {
+  "meta/services/serial_number_guard_interceptor.py": {
    "literal": 2,
    "dynamic": 0,
    "write": 0
   },
-  "meta/core/interceptors/sourcing_guard_interceptor.py": {
+  "meta/services/sourcing_guard_interceptor.py": {
    "literal": 6,
    "dynamic": 1,
    "write": 0
   },
-  "meta/core/interceptors/vendor_invoice_guard_interceptor.py": {
+  "meta/services/vendor_invoice_guard_interceptor.py": {
    "literal": 0,
    "dynamic": 3,
    "write": 0
@@ -866,11 +862,7 @@
    "dynamic": 0,
    "write": 3
   },
-  "meta/services/action_audit.py": {
-   "literal": 1,
-   "dynamic": 0,
-   "write": 0
-  },
+  
   "meta/services/activity_timeline_service.py": {
    "literal": 3,
    "dynamic": 0,
@@ -1006,9 +998,9 @@
    "dynamic": 0,
    "write": 4
   },
-  "meta/services/chain_owner_resolver.py": {
+  "meta/core/chain_owner_resolver.py": {
    "literal": 1,
-   "dynamic": 1,
+   "dynamic": 0,
    "write": 0
   },
   "meta/services/change_event_archive.py": {
@@ -1071,11 +1063,7 @@
    "dynamic": 0,
    "write": 2
   },
-  "meta/services/control_parameter_service.py": {
-   "literal": 3,
-   "dynamic": 0,
-   "write": 0
-  },
+  
   "meta/services/currency_rate_guard_service.py": {
    "literal": 0,
    "dynamic": 2,
@@ -1791,11 +1779,7 @@
    "dynamic": 2,
    "write": 8
   },
-  "meta/services/supplier_compare_service.py": {
-   "literal": 1,
-   "dynamic": 3,
-   "write": 0
-  },
+  
   "meta/services/supplier_negotiation_service.py": {
    "literal": 4,
    "dynamic": 13,

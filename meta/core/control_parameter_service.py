@@ -42,12 +42,6 @@ class ControlParameterResolver:
     `data_source` 未注入时懒取平台库。
     """
 
-    DEF_SQL = ("SELECT * FROM control_parameter_defs WHERE status = 'active'")
-    VALUE_SQL = ("SELECT * FROM control_parameter_values WHERE status = 'active'")
-    #: 试算草稿模式专用：draft 只在发布流内置位，运行期解析仍走 VALUE_SQL
-    DRAFT_VALUE_SQL = ("SELECT * FROM control_parameter_values "
-                       "WHERE status IN ('active', 'draft')")
-
     def __init__(self, data_source=None):
         self._ds = data_source
         self._defs_by_code: Optional[Dict[str, Dict[str, Any]]] = None
@@ -77,7 +71,7 @@ class ControlParameterResolver:
         from meta.core.tenant_context import current_tenant_id
         return int(current_tenant_id())
 
-    def _tenant_clause(self, table: str) -> Tuple[str, list]:
+    def _tenant_scope_clause(self, table: str) -> Tuple[str, list]:
         """本租户 + 租户 1 模板行；旧库无列时原样返回。"""
         from meta.core.tenant_sql_guard import has_tenant_column
         if not has_tenant_column(self.ds, table):
@@ -85,15 +79,22 @@ class ControlParameterResolver:
         return ' AND tenant_id IN (?, ?)', [self._tenant_id(), 1]
 
     def _fetch_defs(self) -> List[Dict[str, Any]]:
-        clause, params = self._tenant_clause('control_parameter_defs')
-        sql = self.DEF_SQL + clause
+        clause, params = self._tenant_scope_clause('control_parameter_defs')
+        sql = ("SELECT * FROM control_parameter_defs WHERE status = 'active'"
+               + clause)
         if clause:
             sql += ' ORDER BY tenant_id'
         return self.ds.query(sql, params)
 
     def _fetch_values(self, include_draft: bool = False) -> List[Dict[str, Any]]:
-        clause, params = self._tenant_clause('control_parameter_values')
-        sql = (self.DRAFT_VALUE_SQL if include_draft else self.VALUE_SQL) + clause
+        clause, params = self._tenant_scope_clause('control_parameter_values')
+        if include_draft:
+            #: 试算草稿模式专用：draft 只在发布流内置位，运行期解析仍走 active
+            base = ("SELECT * FROM control_parameter_values "
+                    "WHERE status IN ('active', 'draft')")
+        else:
+            base = "SELECT * FROM control_parameter_values WHERE status = 'active'"
+        sql = base + clause
         if clause:
             sql += ' ORDER BY tenant_id, id'
         return self.ds.query(sql, params)

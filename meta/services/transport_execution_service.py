@@ -32,6 +32,7 @@ from meta.core.asset_rule_params import (
 )
 from meta.core.parameter_reader import read_parameter
 from meta.core.rule_trace import trace_error
+from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.transport_dims import dims_for_shipment
 
 HANDOVER_TABLE = MetadataResolver.table_name('transport_handover', 'transport_handovers')
@@ -489,8 +490,10 @@ class TransportExecutionService:
         hu_int = _to_int(hu_id)
         if not hu_int:
             return
-        rows = self.ds.query(
-            "SELECT status FROM handling_units WHERE id = ?", [hu_int])
+        sql, params = apply_tenant_scope(
+            "SELECT status FROM handling_units WHERE id = ?", [hu_int],
+            'handling_units', data_source=self.ds)
+        rows = self.ds.query(sql, params)
         current = str(rows[0].get("status") or "") if rows else ""
         if current not in ("shipped", "in_transit"):
             return

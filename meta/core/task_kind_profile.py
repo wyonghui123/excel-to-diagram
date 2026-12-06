@@ -20,6 +20,7 @@ from typing import Any, Dict, Optional
 
 from meta.core.coercion import is_blank
 from meta.core.feature_flags import is_enabled
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 TABLE = 'task_kind_profiles'
 PROJECT_TASK_REF = 'project_task'
@@ -51,10 +52,8 @@ class TaskKindProfileError(ValueError):
 
 def _table_exists(ds) -> bool:
     try:
-        return bool(ds.query(
-            "SELECT name FROM sqlite_master WHERE type = 'table' "
-            'AND name = ?', [TABLE]))
-    except Exception:  # noqa: BLE001 - 精简夹具无 sqlite_master
+        return bool(ds.execute('PRAGMA table_info("%s")' % TABLE).fetchall())
+    except Exception:  # noqa: BLE001 - 精简夹具无 PRAGMA 支持
         return False
 
 
@@ -62,9 +61,10 @@ def load_profile(ds, task_kind: Any) -> Dict[str, Any]:
     """读作业类型配置；缺表 / 空 kind 返回中性 profile，未知 / 停用抛错。"""
     if is_blank(task_kind) or not _table_exists(ds):
         return dict(_NEUTRAL_PROFILE)
-    rows = ds.query(
-        'SELECT * FROM %s WHERE tenant_id = 1 AND kind = ?' % TABLE,
-        [task_kind])
+    sql, params = apply_tenant_scope(
+        'SELECT * FROM %s WHERE kind = ?' % TABLE, [task_kind], TABLE,
+        data_source=ds)
+    rows = ds.query(sql, params)
     if not rows:
         raise TaskKindProfileError('TASK_KIND_UNKNOWN', '未注册的作业类型',
                                    {'task_kind': task_kind})

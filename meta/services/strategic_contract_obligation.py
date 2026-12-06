@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.action_kernel import inject_user_context
 from meta.core.contract_errors import ContractError, ContractErrorCode
 from meta.core.state_action import apply_state
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -153,11 +154,13 @@ class ContractObligationService:
     def run_overdue(self, now: Any = None) -> Dict[str, Any]:
         """把 `due_date < today` 的 `pending` 义务置 `overdue`。"""
         run_date = _as_date(now)
-        rows = self.ds.query(
+        rows_sql, rows_params = apply_tenant_scope(
             'SELECT * FROM contract_obligations WHERE status = ? '
             'AND due_date IS NOT NULL AND date(due_date) < date(?) '
             'ORDER BY due_date',
-            [STATUS_PENDING, run_date.isoformat()])
+            [STATUS_PENDING, run_date.isoformat()], TABLE,
+            data_source=self.ds)
+        rows = self.ds.query(rows_sql, rows_params)
 
         changed: List[Dict[str, Any]] = []
         failed: List[Dict[str, Any]] = []
@@ -187,8 +190,10 @@ class ContractObligationService:
 
     # ------------------------------------------------------------------ 读取
     def _load_contract(self, contract_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
-            'SELECT * FROM contracts WHERE id = ?', [contract_id])
+        rows_sql, rows_params = apply_tenant_scope(
+            'SELECT * FROM contracts WHERE id = ?', [contract_id],
+            'contracts', data_source=self.ds)
+        rows = self.ds.query(rows_sql, rows_params)
         if not rows:
             raise ContractError(
                 ContractErrorCode.CONTRACT_NOT_FOUND,
@@ -199,14 +204,17 @@ class ContractObligationService:
     def _load_contract_type(self, type_id: Any) -> Dict[str, Any]:
         if type_id in (None, ''):
             return {}
-        rows = self.ds.query(
-            'SELECT * FROM contract_types WHERE id = ?', [type_id])
+        rows_sql, rows_params = apply_tenant_scope(
+            'SELECT * FROM contract_types WHERE id = ?', [type_id],
+            'contract_types', data_source=self.ds)
+        rows = self.ds.query(rows_sql, rows_params)
         return rows[0] if rows else {}
 
     def _load_obligation(self, obligation_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
+        rows_sql, rows_params = apply_tenant_scope(
             'SELECT * FROM contract_obligations WHERE id = ?',
-            [obligation_id])
+            [obligation_id], TABLE, data_source=self.ds)
+        rows = self.ds.query(rows_sql, rows_params)
         if not rows:
             raise ContractError(
                 ContractErrorCode.CONTRACT_NOT_FOUND,

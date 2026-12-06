@@ -30,9 +30,13 @@ def resolve_action_data_source() -> Optional[Any]:
 def _already_audited(data_source: Any, trace_id: str, action_id: str) -> bool:
     """按 (trace_id, action_id) 去重；查询异常视为未审计（不阻断业务）。"""
     try:
+        from meta.core.tenant_sql_guard import tenant_condition
+
+        clause, clause_params = tenant_condition('audit_logs', data_source)
         row = data_source.execute(
-            'SELECT 1 FROM audit_logs WHERE trace_id = ? AND action = ? LIMIT 1',
-            [trace_id, action_id],
+            'SELECT 1 FROM audit_logs WHERE trace_id = ? AND action = ?'
+            + (f' AND {clause}' if clause else '') + ' LIMIT 1',
+            [trace_id, action_id] + clause_params,
         ).fetchone()
         return bool(row)
     except Exception as exc:  # noqa: BLE001 - 表缺失/连接异常均降级为继续写

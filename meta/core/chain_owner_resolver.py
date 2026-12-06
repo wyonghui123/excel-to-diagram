@@ -252,9 +252,11 @@ def resolve_subordinate_owner(
     if parent_type and parent_id:
         try:
             table = f'{parent_type}s' if not parent_type.endswith('s') else parent_type
+            clause, clause_params = tenant_condition(table, data_source)
             row = data_source.execute(
-                f'SELECT owner_id FROM {table} WHERE id = ? LIMIT 1',
-                [parent_id]
+                f'SELECT owner_id FROM {table} WHERE id = ?'
+                + (f' AND {clause}' if clause else '') + ' LIMIT 1',
+                [parent_id] + clause_params
             ).fetchone()
             if row and row[0] is not None:
                 return int(row[0])

@@ -31,7 +31,7 @@
 import json
 from typing import Any, Dict, List, Optional
 
-from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.services.resource_matching_service import (
     _fetch_all,
     _fetch_one,
@@ -140,11 +140,12 @@ def _evaluate_requirement(conn, person_id: int, requirement: Dict[str, Any],
     mandatory = bool(requirement.get('is_mandatory'))
     blocking = mandatory
 
-    definition = _fetch_one(
+    definition_sql, definition_params = _scoped(
         conn,
         'SELECT code, name, is_legally_required, level_model, status '
         'FROM qualification_defs WHERE code = ?',
-        (code,))
+        [code], 'qualification_defs')
+    definition = _fetch_one(conn, definition_sql, definition_params)
     display_name = (definition or {}).get('name') or code
 
     if definition is not None and (definition.get('status') or '').lower() == 'retired':
@@ -256,13 +257,17 @@ def _employee_ids_by_party(conn, party_ids: List[int]) -> Dict[int, List[int]]:
     if not party_ids:
         return {}
     placeholders = ', '.join('?' for _ in party_ids)
+    clause, clause_params = tenant_condition(
+        'employees', conn, column_prefix='e.')
     sql = (
         'SELECT e.id, pp.party_id FROM employees e '
         'JOIN person_profiles pp ON pp.id = e.person_profile_id '
-        'WHERE pp.party_id IN ({0}) ORDER BY e.id'.format(placeholders)
+        'WHERE pp.party_id IN ({0})'.format(placeholders)
+        + ((' AND ' + clause) if clause else '')
+        + ' ORDER BY e.id'
     )
     result: Dict[int, List[int]] = {}
-    for row in _fetch_all(conn, sql, tuple(party_ids)):
+    for row in _fetch_all(conn, sql, tuple(party_ids) + tuple(clause_params)):
         result.setdefault(row['party_id'], []).append(row['id'])
     return result
 
@@ -271,12 +276,13 @@ def _external_worker_rows(conn, party_ids: List[int]) -> Dict[int, List[Dict[str
     if not party_ids:
         return {}
     placeholders = ', '.join('?' for _ in party_ids)
-    sql = (
+    sql, params = _scoped(
+        conn,
         'SELECT id, person_id, birth_date FROM external_workers '
-        'WHERE person_id IN ({0}) ORDER BY id'.format(placeholders)
-    )
+        'WHERE person_id IN ({0}) ORDER BY id'.format(placeholders),
+        list(party_ids), 'external_workers')
     result: Dict[int, List[Dict[str, Any]]] = {}
-    for row in _fetch_all(conn, sql, tuple(party_ids)):
+    for row in _fetch_all(conn, sql, params):
         result.setdefault(row['person_id'], []).append(row)
     return result
 

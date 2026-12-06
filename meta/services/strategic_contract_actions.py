@@ -27,6 +27,7 @@ from typing import Any, Dict, Optional
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.action_kernel import inject_user_context
 from meta.core.contract_errors import ContractError, ContractErrorCode
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -95,16 +96,20 @@ class StrategicContractActions:
 
     # ------------------------------------------------------------------ 读
     def _load_contract(self, contract_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
-            'SELECT * FROM contracts WHERE id = ?', [contract_id])
+        sql, params = apply_tenant_scope(
+            'SELECT * FROM contracts WHERE id = ?', [contract_id],
+            CONTRACT_TABLE, data_source=self.ds)
+        rows = self.ds.query(sql, params)
         if not rows:
             raise StrategicContractError(
                 '合同不存在: %s' % contract_id, ContractErrorCode.CONTRACT_NOT_FOUND)
         return rows[0]
 
     def _load_type(self, type_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
-            'SELECT * FROM contract_types WHERE id = ?', [type_id])
+        sql, params = apply_tenant_scope(
+            'SELECT * FROM contract_types WHERE id = ?', [type_id],
+            'contract_types', data_source=self.ds)
+        rows = self.ds.query(sql, params)
         if not rows:
             raise StrategicContractError(
                 '合同类型不存在: %s' % type_id, ContractErrorCode.CONTRACT_TYPE_NOT_FOUND)
@@ -159,9 +164,11 @@ class StrategicContractActions:
         with self.framework.transaction():
             # 并发续约守卫：DB 侧 uq_contracts_previous 唯一索引兜底，
             # 这里先给出可读错误，避免把唯一约束异常直接抛到上层
-            existing = self.ds.query(
+            existing_sql, existing_params = apply_tenant_scope(
                 'SELECT id, contract_no FROM contracts '
-                'WHERE previous_contract_id = ? LIMIT 1', [old.get('id')])
+                'WHERE previous_contract_id = ? LIMIT 1',
+                [old.get('id')], CONTRACT_TABLE, data_source=self.ds)
+            existing = self.ds.query(existing_sql, existing_params)
             if existing:
                 raise StrategicContractError(
                     '合同 %s 已存在续约合同 %s，不能重复续约'

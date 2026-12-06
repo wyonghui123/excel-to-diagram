@@ -525,8 +525,9 @@ def _negotiation_response_lines(ds, negotiation_id: Any) -> List[Dict[str, Any]]
         'SELECT l.id AS response_line_id, l.award_status, l.awarded_qty, '
         '       r.id AS response_id, r.supplier_party_id AS supplier_party_id '
         '  FROM {0} l JOIN {1} r ON r.id = l.response_id '
-        ' WHERE r.negotiation_id = ?'.format(RESPONSE_LINE_TABLE, RESPONSE_TABLE),
-        [negotiation_id])
+        ' WHERE r.negotiation_id = ? AND r.tenant_id = ?'.format(
+            RESPONSE_LINE_TABLE, RESPONSE_TABLE),
+        [negotiation_id, current_tenant_id()])
 
 
 def _downstream_po_lines(ds, response_line_ids: List[int]) -> List[Dict[str, Any]]:
@@ -539,8 +540,9 @@ def _downstream_po_lines(ds, response_line_ids: List[int]) -> List[Dict[str, Any
         '       po.status AS po_status '
         '  FROM purchase_order_lines l '
         '  JOIN purchase_orders po ON po.id = l.order_id '
-        ' WHERE l.source_quotation_line_id IN ({0})'.format(placeholders),
-        response_line_ids)
+        ' WHERE l.source_quotation_line_id IN ({0}) AND po.tenant_id = ?'.format(
+            placeholders),
+        response_line_ids + [current_tenant_id()])
 
 
 def _downstream_contract_lines(ds, contract_ids: List[int]) -> List[int]:
@@ -550,7 +552,8 @@ def _downstream_contract_lines(ds, contract_ids: List[int]) -> List[int]:
     rows = _rows_safe(
         ds,
         'SELECT id FROM purchase_contract_lines '
-        ' WHERE contract_id IN ({0})'.format(placeholders), contract_ids)
+        ' WHERE contract_id IN ({0}) AND tenant_id = ?'.format(placeholders),
+        contract_ids + [current_tenant_id()])
     return [int(row['id']) for row in rows]
 
 
@@ -592,16 +595,16 @@ def reopen_award(ds, negotiation_id: Any, *, user_id: Any = None,
         receipt_schedules = _count_safe(
             ds,
             'SELECT COUNT(1) AS cnt FROM purchase_order_schedules '
-            ' WHERE line_id IN ({0}) '
+            ' WHERE line_id IN ({0}) AND tenant_id = ? '
             '   AND COALESCE(received_qty, 0) > 0'.format(placeholders),
-            po_line_ids)
+            po_line_ids + [current_tenant_id()])
         receipt_lines = _count_safe(
             ds,
             'SELECT COUNT(1) AS cnt FROM receipt_lines rl '
             '  JOIN purchase_order_schedules s ON s.id = rl.schedule_id '
-            ' WHERE s.line_id IN ({0}) '
+            ' WHERE s.line_id IN ({0}) AND rl.tenant_id = ? '
             '   AND COALESCE(rl.qty_received, 0) > 0'.format(placeholders),
-            po_line_ids)
+            po_line_ids + [current_tenant_id()])
         if receipt_schedules > 0 or receipt_lines > 0:
             raise SupplierSourcingError(
                 'REOPEN_RECEIPT_EXISTS',
@@ -610,10 +613,10 @@ def reopen_award(ds, negotiation_id: Any, *, user_id: Any = None,
             ds,
             'SELECT COUNT(1) AS cnt FROM vendor_invoice_lines il '
             '  JOIN vendor_invoices vi ON vi.id = il.invoice_id '
-            ' WHERE il.order_line_id IN ({0}) '
+            ' WHERE il.order_line_id IN ({0}) AND vi.tenant_id = ? '
             "   AND vi.status NOT IN ('cancelled', 'reversed')".format(
                 placeholders),
-            po_line_ids)
+            po_line_ids + [current_tenant_id()])
         if invoices > 0:
             raise SupplierSourcingError(
                 'REOPEN_INVOICE_EXISTS',
@@ -622,7 +625,8 @@ def reopen_award(ds, negotiation_id: Any, *, user_id: Any = None,
     contracts = _rows_safe(
         ds,
         'SELECT id, contract_no, status FROM purchase_contracts '
-        ' WHERE source_negotiation_id = ?', [negotiation_id])
+        ' WHERE source_negotiation_id = ? AND tenant_id = ?',
+        [negotiation_id, current_tenant_id()])
     draft_contract_ids = [int(row['id']) for row in contracts
                           if str(row.get('status')) == 'draft']
     active_contracts = [int(row['id']) for row in contracts
@@ -641,8 +645,8 @@ def reopen_award(ds, negotiation_id: Any, *, user_id: Any = None,
         for po_id in sorted(draft_po_ids):
             ds.execute(
                 'UPDATE purchase_orders SET status = ?, updated_at = ? '
-                ' WHERE id = ? AND status = ?',
-                ['cancelled', stamp, po_id, 'draft'])
+                ' WHERE id = ? AND status = ? AND tenant_id = ?',
+                ['cancelled', stamp, po_id, 'draft', current_tenant_id()])
         for row in po_lines:
             if int(row['order_id']) not in draft_po_ids:
                 continue
@@ -655,8 +659,8 @@ def reopen_award(ds, negotiation_id: Any, *, user_id: Any = None,
         for contract_id in draft_contract_ids:
             ds.execute(
                 'UPDATE purchase_contracts SET status = ?, updated_at = ? '
-                ' WHERE id = ? AND status = ?',
-                ['cancelled', stamp, contract_id, 'draft'])
+                ' WHERE id = ? AND status = ? AND tenant_id = ?',
+                ['cancelled', stamp, contract_id, 'draft', current_tenant_id()])
         for line_id in contract_line_ids:
             reverse_edges_by_target(
                 ds, 'SOURCING_TO_CONTRACT', 'purchase_contract_line',
@@ -682,7 +686,8 @@ def reopen_award(ds, negotiation_id: Any, *, user_id: Any = None,
 
         table_rows = _rows_safe(
             ds, 'SELECT COUNT(1) AS cnt FROM rate_tables '
-                ' WHERE source_negotiation_id = ?', [negotiation_id])
+                ' WHERE source_negotiation_id = ? AND tenant_id = ?',
+                [negotiation_id, current_tenant_id()])
         deleted_tables = 0
         if table_rows:
             deleted_tables = int(table_rows[0].get('cnt') or 0)
@@ -690,14 +695,17 @@ def reopen_award(ds, negotiation_id: Any, *, user_id: Any = None,
             placeholders = ', '.join('?' * len(response_line_ids))
             ds.execute(
                 'DELETE FROM rate_records WHERE source_response_line_id '
-                'IN ({0})'.format(placeholders), response_line_ids)
+                'IN ({0}) AND tenant_id = ?'.format(placeholders),
+                response_line_ids + [current_tenant_id()])
         ds.execute(
             'DELETE FROM rate_records WHERE rate_table_id IN '
-            ' (SELECT id FROM rate_tables WHERE source_negotiation_id = ?)',
-            [negotiation_id])
+            ' (SELECT id FROM rate_tables WHERE source_negotiation_id = ?) '
+            ' AND tenant_id = ?',
+            [negotiation_id, current_tenant_id()])
         ds.execute(
-            'DELETE FROM rate_tables WHERE source_negotiation_id = ?',
-            [negotiation_id])
+            'DELETE FROM rate_tables WHERE source_negotiation_id = ? '
+            'AND tenant_id = ?',
+            [negotiation_id, current_tenant_id()])
 
         ds.execute(
             'UPDATE supplier_negotiations SET status = ?, awarded_at = NULL, '
@@ -776,19 +784,20 @@ def project_price_facts(ds, negotiation: Dict[str, Any],
         currency = _currency_code(ds, currency_id) or str(currency_id or '')
         table = _first(
             ds, 'SELECT id FROM rate_tables WHERE source_negotiation_id = ? '
-                'AND supplier_party_id = ? ORDER BY id LIMIT 1',
-            [negotiation_id, supplier_id])
+                'AND supplier_party_id = ? AND tenant_id = ? ORDER BY id LIMIT 1',
+            [negotiation_id, supplier_id, current_tenant_id()])
         if table:
             rate_table_id = int(table['id'])
         else:
             cursor = ds.execute(
                 'INSERT INTO rate_tables (code, name, type, scope_bo, status, '
                 ' currency, supplier_party_id, source_negotiation_id, '
-                ' created_at, updated_at) '
-                "VALUES (?, ?, 'quotation', 'purchase_order', 'approved', ?, ?, ?, ?, ?)",
+                ' created_at, updated_at, tenant_id) '
+                "VALUES (?, ?, 'quotation', 'purchase_order', 'approved', ?, ?, ?, ?, ?, ?)",
                 ['SN-{0}-{1}'.format(negotiation_no, supplier_id),
                  '{0} 报价 {1}'.format(negotiation_no, supplier_id),
-                 currency, supplier_id, negotiation_id, stamp, stamp])
+                 currency, supplier_id, negotiation_id, stamp, stamp,
+                 current_tenant_id()])
             rate_table_id = _inserted_id(cursor)
         last_table_id = rate_table_id
 
@@ -796,8 +805,9 @@ def project_price_facts(ds, negotiation: Dict[str, Any],
         placeholders = ', '.join('?' * len(row_ids))
         ds.execute(
             'DELETE FROM rate_records WHERE rate_table_id = ? '
-            'AND source_response_line_id IN ({0})'.format(placeholders),
-            [rate_table_id] + row_ids)
+            'AND source_response_line_id IN ({0}) AND tenant_id = ?'.format(
+                placeholders),
+            [rate_table_id] + row_ids + [current_tenant_id()])
 
         for row in rows:
             keys = {'item_id': row['item_id']}
@@ -805,16 +815,17 @@ def project_price_facts(ds, negotiation: Dict[str, Any],
                 'INSERT INTO rate_records (code, rate_table_id, key_schema_id, '
                 ' keys, rate_type_id, rate, currency, rate_qty, qty_from, qty_to, '
                 ' source_response_line_id, valid_from, valid_to, status, priority, '
-                ' hit_policy, distribution_basis, created_at, updated_at) '
+                ' hit_policy, distribution_basis, created_at, updated_at, tenant_id) '
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 100, "
-                " 'exclusive', 'none', ?, ?)",
+                " 'exclusive', 'none', ?, ?, ?)",
                 ['SN-{0}-{1}-S{2}'.format(negotiation_no, row.get('line_no'), supplier_id),
                  rate_table_id, key_schema_id,
                  json.dumps(keys, ensure_ascii=False), rate_type_id,
                  row.get('unit_price'), currency, 1,
                  row.get('qty_from'), row.get('qty_to'),
                  row['response_line_id'],
-                 row.get('valid_from'), row.get('valid_to'), stamp, stamp])
+                 row.get('valid_from'), row.get('valid_to'), stamp, stamp,
+                 current_tenant_id()])
     return last_table_id
 
 
@@ -832,8 +843,9 @@ def _suppliers_needing_po(ds, awarded_rows: List[Dict[str, Any]]) -> List[int]:
             'SELECT l.source_quotation_line_id '
             '  FROM purchase_order_lines l '
             '  JOIN purchase_orders po ON po.id = l.order_id '
-            ' WHERE l.source_quotation_line_id IN ({0}) '
-            "   AND po.status <> 'cancelled'".format(placeholders), row_ids)
+            ' WHERE l.source_quotation_line_id IN ({0}) AND po.tenant_id = ? '
+            "   AND po.status <> 'cancelled'".format(placeholders),
+            row_ids + [current_tenant_id()])
         existing = {int(row['source_quotation_line_id']) for row in rows
                     if row.get('source_quotation_line_id') is not None}
     needed: List[int] = []
@@ -981,8 +993,9 @@ def _suppliers_needing_contract(ds, negotiation_id: Any,
     try:
         rows = ds.query(
             'SELECT supplier_party_id FROM purchase_contracts '
-            " WHERE source_negotiation_id = ? AND status <> 'cancelled'",
-            [negotiation_id])
+            " WHERE source_negotiation_id = ? AND status <> 'cancelled' "
+            '   AND tenant_id = ?',
+            [negotiation_id, current_tenant_id()])
     except Exception:  # 合同表未落地（老库）时按全部新建处理
         return supplier_ids
     have = {int(row['supplier_party_id']) for row in rows
@@ -1042,7 +1055,8 @@ def create_contract_drafts(ds, negotiation: Dict[str, Any],
     placeholders = ', '.join('?' * len(row_ids))
     existing_rows = ds.query(
         'SELECT source_response_line_id FROM purchase_contract_lines '
-        ' WHERE source_response_line_id IN ({0})'.format(placeholders), row_ids)
+        ' WHERE source_response_line_id IN ({0}) AND tenant_id = ?'.format(
+            placeholders), row_ids + [current_tenant_id()])
     existing_line_ids = {
         int(row['source_response_line_id']) for row in existing_rows
         if row.get('source_response_line_id') is not None}
@@ -1066,8 +1080,9 @@ def create_contract_drafts(ds, negotiation: Dict[str, Any],
     try:
         for row in ds.query(
                 'SELECT id, contract_no, supplier_party_id '
-                '  FROM purchase_contracts WHERE source_negotiation_id = ?',
-                [negotiation_id]):
+                '  FROM purchase_contracts WHERE source_negotiation_id = ? '
+                '   AND tenant_id = ?',
+                [negotiation_id, current_tenant_id()]):
             existing_contracts[int(row['supplier_party_id'])] = row
     except Exception:
         existing_contracts = {}

@@ -36,6 +36,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.action_kernel import inject_user_context
 from meta.core.contract_errors import ContractError, ContractErrorCode
+from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.strategic_contract_clause_triggers import (
     rule_snapshot,
     triggered_clause_codes,
@@ -199,8 +200,10 @@ class ContractPublishService:
 
     # ------------------------------------------------------------------ 读取
     def _load_contract(self, contract_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
-            'SELECT * FROM contracts WHERE id = ?', [contract_id])
+        rows_sql, rows_params = apply_tenant_scope(
+            'SELECT * FROM contracts WHERE id = ?', [contract_id],
+            CONTRACT_TABLE, data_source=self.ds)
+        rows = self.ds.query(rows_sql, rows_params)
         if not rows:
             raise ContractError(
                 ContractErrorCode.CONTRACT_NOT_FOUND,
@@ -211,9 +214,10 @@ class ContractPublishService:
     def _resolve_version(self, contract_id: Any,
                          version_id: Any) -> Dict[str, Any]:
         if version_id not in (None, ''):
-            rows = self.ds.query(
+            rows_sql, rows_params = apply_tenant_scope(
                 'SELECT * FROM contract_versions WHERE id = ? AND contract_id = ?',
-                [version_id, contract_id])
+                [version_id, contract_id], VERSION_TABLE, data_source=self.ds)
+            rows = self.ds.query(rows_sql, rows_params)
             if not rows:
                 raise ContractError(
                     ContractErrorCode.VERSION_NOT_FOUND,
@@ -221,10 +225,11 @@ class ContractPublishService:
                     {'contract_id': contract_id, 'version_id': version_id})
             return rows[0]
 
-        rows = self.ds.query(
+        rows_sql, rows_params = apply_tenant_scope(
             "SELECT * FROM contract_versions WHERE contract_id = ? "
             "AND status = 'pending' ORDER BY version_no DESC LIMIT 1",
-            [contract_id])
+            [contract_id], VERSION_TABLE, data_source=self.ds)
+        rows = self.ds.query(rows_sql, rows_params)
         if not rows:
             raise ContractError(
                 ContractErrorCode.VERSION_CONFLICT,
@@ -234,15 +239,19 @@ class ContractPublishService:
 
     def _published_version(self, contract_id: Any,
                            exclude_version_id: Any) -> Optional[Dict[str, Any]]:
-        rows = self.ds.query(
+        rows_sql, rows_params = apply_tenant_scope(
             "SELECT * FROM contract_versions WHERE contract_id = ? "
             "AND status = 'published' AND id <> ?",
-            [contract_id, exclude_version_id])
+            [contract_id, exclude_version_id], VERSION_TABLE,
+            data_source=self.ds)
+        rows = self.ds.query(rows_sql, rows_params)
         return rows[0] if rows else None
 
     def _load_contract_type(self, type_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
-            'SELECT * FROM contract_types WHERE id = ?', [type_id])
+        rows_sql, rows_params = apply_tenant_scope(
+            'SELECT * FROM contract_types WHERE id = ?', [type_id],
+            'contract_types', data_source=self.ds)
+        rows = self.ds.query(rows_sql, rows_params)
         return rows[0] if rows else {}
 
     # ------------------------------------------------------------------ 条款候选
@@ -256,10 +265,12 @@ class ContractPublishService:
         否则按 source_template_version_id 复制条款库正文并计算 text_hash。
         存在上一 published 版本时，按 clause_code 比对正文定级偏离（§8.10）。
         """
-        existing = self.ds.query(
+        existing_sql, existing_params = apply_tenant_scope(
             'SELECT clause_id, clause_code, clause_version_no, title, body_text, '
             'is_mandatory, text_hash FROM contract_clause_snapshots '
-            'WHERE version_id = ? ORDER BY id', [version.get('id')])
+            'WHERE version_id = ? ORDER BY id', [version.get('id')],
+            SNAPSHOT_TABLE, data_source=self.ds)
+        existing = self.ds.query(existing_sql, existing_params)
         if existing:
             return [dict(row) for row in existing], True
 
@@ -267,7 +278,7 @@ class ContractPublishService:
         if template_version_id in (None, ''):
             return [], False
 
-        rows = self.ds.query(
+        rows_sql, rows_params = apply_tenant_scope(
             'SELECT tc.clause_id, c.clause_code, '
             'COALESCE(tc.clause_version_no, c.version_no) AS clause_version_no, '
             'c.title, c.body_text, '
@@ -277,7 +288,9 @@ class ContractPublishService:
             'FROM contract_template_clauses tc '
             'JOIN contract_clauses c ON c.id = tc.clause_id '
             'WHERE tc.template_version_id = ? '
-            'ORDER BY tc.sort_no, tc.id', [template_version_id])
+            'ORDER BY tc.sort_no, tc.id', [template_version_id],
+            'contract_template_clauses', data_source=self.ds)
+        rows = self.ds.query(rows_sql, rows_params)
 
         previous_texts = self._previous_clause_texts(previous_version)
         candidates: List[Dict[str, Any]] = []
@@ -296,10 +309,11 @@ class ContractPublishService:
         """上一 published 版本的 clause_code → body_text；无上一版返回空。"""
         if not previous_version:
             return {}
-        rows = self.ds.query(
+        rows_sql, rows_params = apply_tenant_scope(
             'SELECT clause_code, body_text FROM contract_clause_snapshots '
             'WHERE version_id = ? ORDER BY clause_code',
-            [previous_version.get('id')])
+            [previous_version.get('id')], SNAPSHOT_TABLE, data_source=self.ds)
+        rows = self.ds.query(rows_sql, rows_params)
         return {str(row.get('clause_code')): str(row.get('body_text') or '')
                 for row in rows or []}
 
@@ -326,10 +340,11 @@ class ContractPublishService:
 
     # ------------------------------------------------------------------ 门禁
     def _gate_approval(self, contract_id: Any) -> None:
-        rows = self.ds.query(
+        rows_sql, rows_params = apply_tenant_scope(
             "SELECT status FROM tasks WHERE type = 'approval' "
             "AND doc_ref_type = ? AND doc_ref_id = ? ORDER BY id DESC LIMIT 1",
-            [CONTRACT_OBJECT, str(contract_id)])
+            [CONTRACT_OBJECT, str(contract_id)], 'tasks', data_source=self.ds)
+        rows = self.ds.query(rows_sql, rows_params)
         if not rows:
             return
         status = str(rows[0].get('status') or '')
@@ -343,10 +358,12 @@ class ContractPublishService:
     def _gate_signature(self, contract: Dict[str, Any]) -> None:
         if not _truthy(contract.get('is_signature_required')):
             return
-        rows = self.ds.query(
+        rows_sql, rows_params = apply_tenant_scope(
             'SELECT status FROM signature_requests '
             'WHERE business_object_type = ? AND business_object_id = ? '
-            'ORDER BY id DESC', [CONTRACT_OBJECT, contract.get('id')])
+            'ORDER BY id DESC', [CONTRACT_OBJECT, contract.get('id')],
+            'signature_requests', data_source=self.ds)
+        rows = self.ds.query(rows_sql, rows_params)
         statuses = [str(row.get('status') or '') for row in rows or []]
         if SIGNATURE_COMPLETED in statuses:
             return

@@ -44,9 +44,10 @@ def _codes(ds, table: str, ids: List[Any]) -> Dict[int, str]:
         return {}
     placeholders = ', '.join('?' * len(keys))
     try:
-        rows = ds.query(
-            'SELECT id, code FROM {0} WHERE id IN ({1})'.format(table, placeholders),
-            keys)
+        sql, params = apply_tenant_scope(
+            'SELECT id, code FROM %s WHERE id IN (%s)' % (table, placeholders),
+            keys, table, data_source=ds)
+        rows = ds.query(sql, params)
     except Exception as error:  # noqa: BLE001 - 主数据表缺失不应阻断比价
         logger.warning('[supplier_compare] 解析 %s code 失败: %s', table, error)
         return {}
@@ -60,9 +61,10 @@ def _party_names(ds, ids: List[Any]) -> Dict[int, str]:
         return {}
     placeholders = ', '.join('?' * len(keys))
     try:
-        rows = ds.query(
-            'SELECT id, code, name FROM parties WHERE id IN ({0})'.format(placeholders),
-            keys)
+        sql, params = apply_tenant_scope(
+            'SELECT id, code, name FROM parties WHERE id IN (%s)' % placeholders,
+            keys, 'parties', data_source=ds)
+        rows = ds.query(sql, params)
     except Exception as error:  # noqa: BLE001
         logger.warning('[supplier_compare] 解析 parties 名称失败: %s', error)
         return {}
@@ -168,20 +170,24 @@ def build_comparison(ds, negotiation_id: Any, *, user_id: Any = None,
     supplier_names = _party_names(ds, supplier_ids)
     masked = visibility_mode == 'blind'
 
+    negotiation_lines_sql, negotiation_lines_params = apply_tenant_scope(
+        'SELECT * FROM %s WHERE negotiation_id = ? AND status = ? '
+        ' ORDER BY line_no ASC, id ASC' % NEGOTIATION_LINE_TABLE,
+        [negotiation_id, 'open'], NEGOTIATION_LINE_TABLE, data_source=ds)
     negotiation_lines = ds.query(
-        'SELECT * FROM {0} WHERE negotiation_id = ? AND status = ? '
-        ' ORDER BY line_no ASC, id ASC'.format(NEGOTIATION_LINE_TABLE),
-        [negotiation_id, 'open'])
+        negotiation_lines_sql, negotiation_lines_params)
     negotiation_line_by_id = {int(line['id']): line for line in negotiation_lines}
     uom_codes = _codes(ds, 'uoms', [line.get('uom_id') for line in negotiation_lines])
 
     response_lines: List[Dict[str, Any]] = []
     if response_ids:
         placeholders = ', '.join('?' * len(response_ids))
-        response_lines = ds.query(
-            'SELECT * FROM {0} WHERE response_id IN ({1}) '
-            ' ORDER BY response_id ASC, negotiation_line_id ASC, id ASC'.format(
-                RESPONSE_LINE_TABLE, placeholders), response_ids)
+        response_lines_sql, response_lines_params = apply_tenant_scope(
+            'SELECT * FROM %s WHERE response_id IN (%s) '
+            ' ORDER BY response_id ASC, negotiation_line_id ASC, id ASC'
+            % (RESPONSE_LINE_TABLE, placeholders),
+            response_ids, RESPONSE_LINE_TABLE, data_source=ds)
+        response_lines = ds.query(response_lines_sql, response_lines_params)
 
     currency_ids = ([row.get('currency_id') for row in responses]
                     + [negotiation.get('currency_id')])

@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.number_sequence_engine import NumberSequenceEngine
 from meta.core.tenant_context import current_tenant_id
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.services.audit_service import write_business_audit
 from meta.core.state_action import apply_state
 
@@ -181,9 +182,10 @@ def _release_sourcing_edges(ds, negotiation_id: Any, *,
     规则/边表缺失或补偿失败只告警，不阻断关闭 / 取消（与 attach 同口径）。
     """
     from meta.core.doc_flow_attach import reverse_edges_by_target
-    rows = ds.query(
-        'SELECT id FROM {0} WHERE negotiation_id = ?'.format(
-            NEGOTIATION_LINE_TABLE), [negotiation_id])
+    sql, params = apply_tenant_scope(
+        'SELECT id FROM %s WHERE negotiation_id = ?' % NEGOTIATION_LINE_TABLE,
+        [negotiation_id], NEGOTIATION_LINE_TABLE, data_source=ds)
+    rows = ds.query(sql, params)
     released = 0
     for row in rows:
         released += reverse_edges_by_target(
@@ -345,8 +347,8 @@ def create_negotiation(ds, payload: Dict[str, Any], *,
             ' allow_late_response, allow_over_award, allow_multi_currency, '
             ' award_outcome, parent_negotiation_id, requisition_id, revision_no, '
             ' approval_status, default_payment_term_id, incoterm_code, remarks, '
-            ' created_by, updated_by, created_at, updated_at) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            ' created_by, updated_by, created_at, updated_at, tenant_id) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             .format(NEGOTIATION_TABLE),
             [negotiation_no, title, negotiation_type, 'draft',
              purchase_org_id, buyer_user_id, currency_id, due_at, visibility_mode,
@@ -355,7 +357,8 @@ def create_negotiation(ds, payload: Dict[str, Any], *,
              1 if payload.get('allow_multi_currency') else 0,
              award_outcome, None, None, 1, 'none',
              payload.get('default_payment_term_id'), payload.get('incoterm_code'),
-             payload.get('remarks'), actor, actor, stamp, stamp])
+             payload.get('remarks'), actor, actor, stamp, stamp,
+             current_tenant_id()])
         negotiation_id = _inserted_id(cursor)
 
         line_ids: List[int] = []
@@ -364,13 +367,14 @@ def create_negotiation(ds, payload: Dict[str, Any], *,
                 'INSERT INTO {0} (negotiation_id, line_no, line_type, item_id, '
                 ' description, uom_id, qty, need_date, lot_code, target_price, '
                 ' requisition_line_id, status, remarks, created_by, created_at, '
-                ' updated_at) '
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)"
+                ' updated_at, tenant_id) '
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)"
                 .format(NEGOTIATION_LINE_TABLE),
                 [negotiation_id, line['line_no'], line['line_type'],
                  line['item_id'], line['description'], line['uom_id'], line['qty'],
                  line['need_date'], line['lot_code'], line['target_price'],
-                 line['requisition_line_id'], line['remarks'], actor, stamp, stamp])
+                 line['requisition_line_id'], line['remarks'], actor, stamp, stamp,
+                 current_tenant_id()])
             line_ids.append(_inserted_id(line_cursor))
 
         invited_ids: List[int] = []
@@ -378,10 +382,11 @@ def create_negotiation(ds, payload: Dict[str, Any], *,
             supplier_cursor = ds.execute(
                 'INSERT INTO {0} (negotiation_id, supplier_party_id, '
                 ' invitation_status, invited_at, invitation_source, created_by, '
-                ' created_at, updated_at) '
-                "VALUES (?, ?, 'invited', ?, 'manual', ?, ?, ?)"
+                ' created_at, updated_at, tenant_id) '
+                "VALUES (?, ?, 'invited', ?, 'manual', ?, ?, ?, ?)"
                 .format(SUPPLIER_TABLE),
-                [negotiation_id, supplier_id, stamp, actor, stamp, stamp])
+                [negotiation_id, supplier_id, stamp, actor, stamp, stamp,
+                 current_tenant_id()])
             invited_ids.append(_inserted_id(supplier_cursor))
 
         _write_requisition_edges(ds, lines, line_ids)
@@ -437,8 +442,10 @@ def create_from_requisition(ds, payload: Dict[str, Any], *,
     if not due_at or _parse_datetime(due_at) is None:
         raise _invalid('due_at', '截止时间不能为空且格式合法')
 
-    requisition_rows = ds.query(
-        'SELECT * FROM requisitions WHERE id = ? LIMIT 1', [requisition_id])
+    req_sql, req_params = apply_tenant_scope(
+        'SELECT * FROM requisitions WHERE id = ? LIMIT 1', [requisition_id],
+        'requisitions', data_source=ds)
+    requisition_rows = ds.query(req_sql, req_params)
     if not requisition_rows:
         raise _invalid('requisition_id', '请购单不存在')
     requisition = dict(requisition_rows[0])
@@ -689,8 +696,8 @@ def convert_to_rfq(ds, negotiation_id: Any, *, user_id: Any = None) -> Dict[str,
             ' allow_late_response, allow_over_award, allow_multi_currency, '
             ' award_outcome, requisition_id, parent_negotiation_id, revision_no, '
             ' style_code, approval_status, default_payment_term_id, incoterm_code, '
-            ' remarks, created_by, created_at, updated_at) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            ' remarks, created_by, created_at, updated_at, tenant_id) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             .format(NEGOTIATION_TABLE),
             [negotiation_no, source.get('title'), target_type, 'draft',
              source.get('purchase_org_id'),
@@ -704,7 +711,8 @@ def convert_to_rfq(ds, negotiation_id: Any, *, user_id: Any = None) -> Dict[str,
              source.get('requisition_id'), negotiation_id, revision_no,
              source.get('style_code'), 'none',
              source.get('default_payment_term_id'), source.get('incoterm_code'),
-             source.get('remarks'), user_id, stamp, stamp])
+             source.get('remarks'), user_id, stamp, stamp,
+             current_tenant_id()])
         new_id = _inserted_id(cursor)
 
         lines = ds.query(
@@ -715,14 +723,15 @@ def convert_to_rfq(ds, negotiation_id: Any, *, user_id: Any = None) -> Dict[str,
                 'INSERT INTO {0} (negotiation_id, line_no, line_type, item_id, '
                 ' description, uom_id, qty, need_date, lot_code, target_price, '
                 ' requisition_line_id, status, remarks, created_by, created_at, '
-                ' updated_at) '
-                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'.format(
+                ' updated_at, tenant_id) '
+                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'.format(
                     NEGOTIATION_LINE_TABLE),
                 [new_id, line.get('line_no'), line.get('line_type') or 'goods',
                  line.get('item_id'), line.get('description'), line.get('uom_id'),
                  line.get('qty'), line.get('need_date'), line.get('lot_code'),
                  line.get('target_price'), line.get('requisition_line_id'),
-                 'open', line.get('remarks'), user_id, stamp, stamp])
+                 'open', line.get('remarks'), user_id, stamp, stamp,
+                 current_tenant_id()])
 
         write_business_audit(ds, AUDIT_OBJECT_TYPE, new_id, 'convert_to_rfq',
                      user_id=user_id,

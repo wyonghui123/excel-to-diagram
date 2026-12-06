@@ -32,6 +32,7 @@ from typing import Any, Dict, Iterable, List, NamedTuple, Optional
 
 from meta.core.meta_repository import MetaRepository
 from meta.core.state_action import apply_state
+from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.asset_rule_codes import (
     LOC_CAPACITY_EXCEEDED, LOC_DG_SEGREGATION_VIOLATION, LOC_MIX_FORBIDDEN,
     LOC_STORAGE_CONDITION_MISMATCH, PACK_MIXING_VIOLATION, RULES)
@@ -2717,9 +2718,10 @@ class WorkExecutionService:
 
     def _auto_resolve_work_order(self, work_order_id: Any,
                                  actor: Optional[str]) -> None:
-        rows = self.ds.query(
+        sql, params = apply_tenant_scope(
             'SELECT id, status, order_type FROM work_orders WHERE id = ?',
-            [work_order_id])
+            [work_order_id], 'work_orders', data_source=self.ds)
+        rows = self.ds.query(sql, params)
         if not rows:
             return
         work_order = rows[0]
@@ -2862,8 +2864,10 @@ class WorkExecutionService:
         if not self._table_exists('task_exceptions'):
             raise InventoryError('TASK_EXCEPTION_CASE_INVALID',
                                  'task_exceptions 表不存在')
-        rows = self.ds.query('SELECT id, task_id FROM task_exceptions WHERE id = ?',
-                             [exception_id])
+        sql, params = apply_tenant_scope(
+            'SELECT id, task_id FROM task_exceptions WHERE id = ?',
+            [exception_id], 'task_exceptions', data_source=self.ds)
+        rows = self.ds.query(sql, params)
         if not rows:
             raise InventoryError('TASK_EXCEPTION_CASE_INVALID',
                                  '异常不存在: {0!r}'.format(exception_id))
@@ -3560,11 +3564,13 @@ class WorkExecutionService:
         if not self._table_exists('serial_transactions') \
                 or not self._table_exists('serial_numbers'):
             return 0
-        rows = self.ds.query(
+        sql, params = apply_tenant_scope(
             "SELECT serial_id, line_id, location_to_id, batch_from_id, "
             "usage_to, quality_to FROM serial_transactions "
             "WHERE doc_type = ? AND doc_id = ? AND txn_type = 'transfer_in' "
-            'ORDER BY id', [EXEC_DOC_TYPE, task_id])
+            'ORDER BY id', [EXEC_DOC_TYPE, task_id], 'serial_transactions',
+            data_source=self.ds)
+        rows = self.ds.query(sql, params)
         now = MetaRepository.now()
         reversed_count = 0
         for row in rows:

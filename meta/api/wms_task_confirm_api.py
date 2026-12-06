@@ -20,6 +20,7 @@ from typing import Any, Dict, Optional
 from flask import Blueprint, request
 
 from meta.api._response_contract import error_response, ok
+from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.auth_middleware import (
     get_current_user, require_permission)
 from meta.services.asset_task_service import AssetTaskService
@@ -154,8 +155,10 @@ def _use_production_reporting(profile: Dict[str, Any]) -> bool:
 def _has_asset_task(ds, task_id) -> bool:
     """任务是否挂资产作业事实行；缺表按否（兼容未装资产模块的库）。"""
     try:
-        return bool(ds.query(
-            'SELECT 1 FROM asset_tasks WHERE task_id = ? LIMIT 1', [task_id]))
+        sql, params = apply_tenant_scope(
+            'SELECT 1 FROM asset_tasks WHERE task_id = ? LIMIT 1', [task_id],
+            'asset_tasks', data_source=ds)
+        return bool(ds.query(sql, params))
     except Exception:  # noqa: BLE001 - 缺表按不存在
         return False
 

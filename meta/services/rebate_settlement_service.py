@@ -26,6 +26,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.datasource import get_data_source
+from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.rebate_accrual_service import RebateAccrualService
 from meta.services.rebate_volume_service import RebateVolumeService
 
@@ -625,10 +626,11 @@ class RebateSettlementService:
         tax_code_id = contract.get('tax_code_id')
         if not tax_code_id:
             return {'tax_code_id': None, 'rate_percent': Decimal('0')}
-        rows = self.ds.query(
+        rows_sql, rows_params = apply_tenant_scope(
             'SELECT rate_percent FROM tax_rates WHERE tax_code_id = ?'
             ' AND effective_from <= ? ORDER BY effective_from DESC LIMIT 1',
-            (tax_code_id, str(on_date)))
+            [tax_code_id, str(on_date)], 'tax_rates', data_source=self.ds)
+        rows = self.ds.query(rows_sql, rows_params)
         rate = _dec(rows[0]['rate_percent']) if rows else Decimal('0')
         return {'tax_code_id': tax_code_id, 'rate_percent': rate}
 

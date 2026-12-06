@@ -66,13 +66,19 @@ COUNT_KEYS = ("literal", "dynamic", "write")
 # 实测基线；只允许下降（由账本测试强制，禁止抬高）。
 # 2026-12-02：B2 反向默认口径（5daa52bd）把未显式声明的表纳入租户表，
 # 旧基线只覆盖 LEGACY 列表，故按新口径一次性重算（账本 rebaseline 条目）。
+# 2026-12-06：新合入 HCM/战略合同/OMS/WMS 模块改变租户表集合，
+# 修复新增债务后按当前口径重算（账本 rebaseline 条目）。
 BASELINES = {
-    "business": {"literal": 755, "dynamic": 339, "write": 81},
-    "meta_other": {"literal": 256, "dynamic": 329, "write": 52},
+    "business": {"literal": 736, "dynamic": 333, "write": 59},
+    "meta_other": {"literal": 247, "dynamic": 324, "write": 52},
 }
 
 # 允许的例外：(相对路径, 表名, 理由)。新增需在本文件写清理由。
-ALLOWLIST = set()
+ALLOWLIST = {
+    # 遥测保留期清理是**全局**后台任务：按 created_at 跨租户删除过期埋点，
+    # 加 tenant 谓词只会把清理拆成 N 次且仍需遍历全部租户，语义等价但更脆。
+    ("meta/services/rf_telemetry_service.py", "rf_telemetry_events"),
+}
 
 # 写语句豁免：audit_hash_chain 维护的是**全局** hash 链（prev_hash 串起全部行），
 # 按租户过滤会破坏链连续性，故 audit_logs 的链维护 UPDATE 不加 tenant 谓词。
@@ -83,6 +89,7 @@ WRITE_ALLOWLIST = {
     ("meta/services/audit_hash_chain.py", "audit_logs"),
     ("meta/services/audit_retry_worker.py", "audit_logs"),
     ("meta/services/change_event_archive.py", "audit_logs"),
+    ("meta/services/rf_telemetry_service.py", "rf_telemetry_events"),
 }
 
 _FROM_RE = re.compile(r"\bFROM\s+([A-Za-z_][A-Za-z0-9_]*)", re.IGNORECASE)

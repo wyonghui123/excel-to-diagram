@@ -123,3 +123,14 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-commit]
+
+      # 11. 租户 raw SQL 护栏（pre-push）：新增/修改查询漏 tenant 谓词即拦截。
+      #     四重口径（literal/dynamic/write + 按文件快照），约 75s，故放 pre-push。
+      #     存量债务见 meta/tests/service/tenant_raw_sql_baseline.json（append-only，只降不升）。
+      - id: tenant-raw-sql-guard
+        name: Tenant raw SQL guard
+        entry: python -m pytest meta/tests/service/test_tenant_raw_sql_guard.py -q --tb=short
+        language: system
+        pass_filenames: false
+        files: ^meta/.*\.py$
+        stages: [pre-push]

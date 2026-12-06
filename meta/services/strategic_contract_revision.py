@@ -26,6 +26,7 @@ from meta.core.metadata_resolver import MetadataResolver
 from meta.core.meta_repository import MetaRepository
 from meta.core.action_kernel import inject_user_context
 from meta.core.contract_errors import ContractError, ContractErrorCode
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -273,8 +274,10 @@ class ContractRevisionService:
 
     # ------------------------------------------------------------------ 读取
     def _load_contract(self, contract_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
-            'SELECT * FROM contracts WHERE id = ?', [contract_id])
+        sql, params = apply_tenant_scope(
+            'SELECT * FROM contracts WHERE id = ?', [contract_id],
+            CONTRACT_TABLE, data_source=self.ds)
+        rows = self.ds.query(sql, params)
         if not rows:
             raise ContractError(
                 ContractErrorCode.CONTRACT_NOT_FOUND,
@@ -283,8 +286,10 @@ class ContractRevisionService:
         return rows[0]
 
     def _load_revision(self, revision_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
-            'SELECT * FROM contract_revisions WHERE id = ?', [revision_id])
+        sql, params = apply_tenant_scope(
+            'SELECT * FROM contract_revisions WHERE id = ?', [revision_id],
+            REVISION_TABLE, data_source=self.ds)
+        rows = self.ds.query(sql, params)
         if not rows:
             raise ContractError(
                 ContractErrorCode.REVISION_STATE_INVALID,
@@ -294,9 +299,10 @@ class ContractRevisionService:
 
     def _load_version(self, contract_id: Any,
                       version_id: Any) -> Dict[str, Any]:
-        rows = self.ds.query(
+        sql, params = apply_tenant_scope(
             'SELECT * FROM contract_versions WHERE id = ? AND contract_id = ?',
-            [version_id, contract_id])
+            [version_id, contract_id], VERSION_TABLE, data_source=self.ds)
+        rows = self.ds.query(sql, params)
         if not rows:
             raise ContractError(
                 ContractErrorCode.VERSION_NOT_FOUND,

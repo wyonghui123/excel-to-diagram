@@ -18,6 +18,7 @@ import difflib
 from typing import Any, Dict, List, Optional
 
 from meta.core.contract_errors import ContractError, ContractErrorCode
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 #: 偏离级别
 LEVEL_NONE = 'none'
@@ -80,9 +81,10 @@ def max_level(levels: List[str]) -> str:
 def _load_version(ds, contract_id: Any,
                   version_id: Any) -> Dict[str, Any]:
     if version_id not in (None, ''):
-        rows = ds.query(
+        sql, params = apply_tenant_scope(
             'SELECT * FROM contract_versions WHERE id = ? AND contract_id = ?',
-            [version_id, contract_id])
+            [version_id, contract_id], 'contract_versions', data_source=ds)
+        rows = ds.query(sql, params)
         if not rows:
             raise ContractError(
                 ContractErrorCode.VERSION_NOT_FOUND,
@@ -90,9 +92,11 @@ def _load_version(ds, contract_id: Any,
                 {'contract_id': contract_id, 'version_id': version_id})
         return rows[0]
 
-    rows = ds.query(
+    sql, params = apply_tenant_scope(
         'SELECT * FROM contract_versions WHERE contract_id = ? '
-        'ORDER BY version_no DESC LIMIT 1', [contract_id])
+        'ORDER BY version_no DESC LIMIT 1', [contract_id],
+        'contract_versions', data_source=ds)
+    rows = ds.query(sql, params)
     if not rows:
         raise ContractError(
             ContractErrorCode.VERSION_NOT_FOUND,
@@ -103,18 +107,22 @@ def _load_version(ds, contract_id: Any,
 
 def _load_previous_published(ds, contract_id: Any,
                              version_id: Any) -> Optional[Dict[str, Any]]:
-    rows = ds.query(
+    sql, params = apply_tenant_scope(
         "SELECT * FROM contract_versions WHERE contract_id = ? "
         "AND status = 'published' AND id <> ? "
-        "ORDER BY version_no DESC LIMIT 1", [contract_id, version_id])
+        "ORDER BY version_no DESC LIMIT 1", [contract_id, version_id],
+        'contract_versions', data_source=ds)
+    rows = ds.query(sql, params)
     return rows[0] if rows else None
 
 
 def _load_snapshots(ds, version_id: Any) -> Dict[str, Dict[str, Any]]:
-    rows = ds.query(
+    sql, params = apply_tenant_scope(
         'SELECT clause_code, title, body_text, is_mandatory '
         'FROM contract_clause_snapshots WHERE version_id = ? '
-        'ORDER BY clause_code', [version_id])
+        'ORDER BY clause_code', [version_id],
+        'contract_clause_snapshots', data_source=ds)
+    rows = ds.query(sql, params)
     return {str(row.get('clause_code')): dict(row) for row in rows or []}
 
 

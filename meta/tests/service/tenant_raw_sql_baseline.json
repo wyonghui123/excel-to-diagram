@@ -1,21 +1,27 @@
 {
   "_note": "raw SQL 租户护栏基线账本（append-only）。每次调低基线追加一条；任何字段只允许持平或下降，test_baseline_ledger_never_increases 会拒绝抬高。唯一例外：带 rebaseline=true 的条目表示统计口径变更后的一次性重算（必须写 reason），此后仍只降不升。",
   "_fingerprint_note": "tenant_scope_fingerprint = sha256(TENANT_SCOPED_TABLES 排序后按换行拼接)。该值只允许随 rebaseline 条目一起更新，用于拦截 schema/tenancy 变更导致的口径静默漂移。",
-  "tenant_scope_fingerprint": "1622b02664afd5c92086b024fd3bbcd7728bf843b4c43d9fc40328b954700e66",
+  "tenant_scope_fingerprint": "5e3c9ddef5c9d5f163a179ca00b456febdc5c17a2b665d7fc2c1d0cf7554a1f0",
   "series": {
     "business": [
       {"date": "2026-11-19", "literal": 264, "dynamic": 284, "write": 0,
        "reason": "批次 14/15 收口后实测；dynamic 284 为 f-string 伪 SQL 检测上线后暴露的既有盲区"},
       {"date": "2026-12-02", "literal": 755, "dynamic": 339, "write": 81,
        "rebaseline": true,
-       "reason": "B2 反向默认（5daa52bd）把未显式声明的表纳入租户口径，旧基线只覆盖 LEGACY 列表；一次性按新口径重算，之后只降不升"}
+       "reason": "B2 反向默认（5daa52bd）把未显式声明的表纳入租户口径，旧基线只覆盖 LEGACY 列表；一次性按新口径重算，之后只降不升"},
+      {"date": "2026-12-06", "literal": 736, "dynamic": 333, "write": 59,
+       "rebaseline": true,
+       "reason": "2026-12-03~06 合入 HCM/战略合同/OMS/WMS 模块新增租户表与查询，租户表集合指纹变化；按新口径一次性重算，并已同步修复战略合同/合规/返利/作业执行等新增债务"}
     ],
     "meta_other": [
       {"date": "2026-11-19", "literal": 50, "dynamic": 276, "write": 21,
        "reason": "扫描范围扩到 meta/ 全量（排除 tests/migrations/scripts）后的初始预算，后续只减不增"},
       {"date": "2026-12-02", "literal": 256, "dynamic": 329, "write": 52,
        "rebaseline": true,
-       "reason": "同 business：按反向默认口径一次性重算"}
+       "reason": "同 business：按反向默认口径一次性重算"},
+      {"date": "2026-12-06", "literal": 247, "dynamic": 324, "write": 52,
+       "rebaseline": true,
+       "reason": "同 business：新模块合入后租户表集合变化，按当前口径一次性重算"}
     ]
   }
 }
