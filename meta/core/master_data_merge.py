@@ -27,6 +27,13 @@ from meta.core.collab_identity import (
     retire_uid_alias,
     write_uid_alias,
 )
+from meta.core.event_names import PERSON_MERGED
+from meta.core.event_outbox import (
+    OUTBOX_TABLE,
+    PublisherContract,
+    build_dedupe_key,
+    enqueue_event,
+)
 
 # 合并后物理状态（受既有 CHECK 闭集约束；语义上的 retired 由别名表达）
 MERGED_STATUS = 'inactive'
@@ -252,6 +259,11 @@ def execute_merge(plan: Dict[str, Any], actor: str = '',
                        source_uid=source_uid, target_uid=target_uid,
                        action='MERGE', reason=plan.get('reason') or '')
 
+    person_merged_event = (
+        _emit_person_merged(ds, fresh, source_id, actor,
+                            plan.get('reason') or '')
+        if table_is_person_scope(fresh) else False)
+
     consistency = _verify_merge_consistency(ds, fresh, migration,
                                             person_migration)
 
@@ -265,6 +277,7 @@ def execute_merge(plan: Dict[str, Any], actor: str = '',
         'target_uid': target_uid,
         'history_rewrite': False,
         'merged_into_recorded': merged_into_recorded,
+        'person_merged_event': person_merged_event,
         'reference_migration': migration,
         'person_reference_migration': person_migration,
         'consistency': consistency,
@@ -841,6 +854,43 @@ def _write_audit_merge(ds, object_type: str, object_id: Any, actor: str, *,
          old_status, new_status, user_id, str(actor or 'system'),
          datetime.now().isoformat(timespec='seconds'), action,
          json.dumps(extra, ensure_ascii=False)])
+
+
+def _emit_person_merged(ds, plan: Dict[str, Any], source_id: Any,
+                        actor: str, reason: str) -> bool:
+    """人员合并事件（C8）：仅 person 域，且 outbox 表已就绪时写入。
+
+    ``sqlite_master`` 探测保证历史测试/轻量数据源（无 outbox）不受影响。
+    """
+    try:
+        exists = ds.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name = ? "
+            "LIMIT 1", (OUTBOX_TABLE,)).fetchone()
+    except Exception:
+        return False
+    if not exists:
+        return False
+
+    target_id = plan.get('target_id')
+    payload = {
+        'source_party_id': source_id,
+        'target_party_id': target_id,
+        'source_uid': plan.get('source_uid'),
+        'target_uid': plan.get('target_uid'),
+        'reason': (reason or '')[:200],
+        'actor': str(actor or 'system'),
+    }
+    enqueue_event(
+        ds,
+        PublisherContract(app_id='platform', name=PERSON_MERGED,
+                          entity='party', trigger='command'),
+        entity_id=source_id,
+        payload=payload,
+        transaction_id='merge_person:%s:%s' % (source_id, target_id),
+        dedupe_key=build_dedupe_key(
+            PERSON_MERGED, 'party', source_id, plan.get('target_uid')),
+    )
+    return True
 
 
 def _registry_get(object_type: str):

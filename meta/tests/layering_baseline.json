@@ -365,6 +365,7 @@
           "^org_",
           "^employee_",
           "^external_worker",
+          "^person_credential_service$",
           "^party_scope_service"
         ],
         "schema_patterns": [
@@ -1163,6 +1164,12 @@
         "since": "2026-12-05"
       },
       "external_worker": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-06"
+      },
+      "person_credential_service": {
         "domain": "D10",
         "layer": "L1",
         "owner": "platform",
@@ -2022,6 +2029,7 @@
           "^employee_service",
           "^employee_compliance_service",
           "^external_worker",
+          "^person_credential_service$",
           "^line_type_service$",
           "^master_data_change_service$",
           "^resource_matching_service$",

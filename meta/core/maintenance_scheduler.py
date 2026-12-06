@@ -119,6 +119,10 @@ DEFAULT_JOBS: List[Dict] = [
     {'code': 'contract_obligation_overdue',
      'handler': 'contract_obligation_overdue',
      'schedule': '50 2 * * *', 'trigger_mode': 'cron', 'enabled': True},
+    # ── HCM P0-1：人员证件到期扫描（过期置态 + 90/60/30 天提醒事件）──
+    {'code': 'person_credential_expiry',
+     'handler': 'person_credential_expiry',
+     'schedule': '5 3 * * *', 'trigger_mode': 'cron', 'enabled': True},
 ]
 
 #: 任务域专属作业 —— **不由本调度器管辖**。

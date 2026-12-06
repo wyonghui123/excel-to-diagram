@@ -193,6 +193,9 @@ from meta.handlers.signature_handlers import (
     SignatureExpiryHandler,
     SignatureStatusPollHandler,
 )
+from meta.handlers.person_credential_handlers import (
+    PersonCredentialExpiryHandler,
+)
 from meta.handlers.strategic_contract_handlers import (
     ContractExpiryHandler,
     ContractRenewalReminderHandler,
@@ -758,6 +761,7 @@ def create_app(db_path=None):
             'rebate_settlement': RebateSettlementHandler(),
             'signature_status_poll': SignatureStatusPollHandler(),
             'signature_expiry': SignatureExpiryHandler(),
+            'person_credential_expiry': PersonCredentialExpiryHandler(),
             'contract_expiry': ContractExpiryHandler(data_source),
             'contract_renewal_reminder':
                 ContractRenewalReminderHandler(data_source),

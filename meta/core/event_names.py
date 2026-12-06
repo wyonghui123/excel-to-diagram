@@ -98,6 +98,14 @@ TIMESHEET_APPROVED = 'external_worker.timesheet_approved'
 #: 外部用工结算单审批通过（ExternalInvoiceApproved）
 EXTERNAL_INVOICE_APPROVED = 'external_worker.invoice_approved'
 
+# ── [P0-1 2026-12-06] 人员证件到期事件（spec-hcm §5.1 / §7.2）───────────────
+#: 证件临近到期（90/60/30 天阈值，状态仍为 active）
+PERSON_IDENTIFICATION_EXPIRING = 'person.identification_expiring'
+#: 证件已过期（status 置 expired）
+PERSON_IDENTIFICATION_EXPIRED = 'person.identification_expired'
+#: 人员重复合并完成（MergePerson）
+PERSON_MERGED = 'person.merged'
+
 #: 全部已知事件名（平台保留 + 仓内现存），用于 lint / 文档 / 可观测
 ALL_EVENTS = frozenset({
     BO_STATUS_CHANGED,
@@ -130,6 +138,9 @@ ALL_EVENTS = frozenset({
     EXTERNAL_WORKER_ACCOUNT_SUSPENDED,
     TIMESHEET_APPROVED,
     EXTERNAL_INVOICE_APPROVED,
+    PERSON_IDENTIFICATION_EXPIRING,
+    PERSON_IDENTIFICATION_EXPIRED,
+    PERSON_MERGED,
 })
 
 
