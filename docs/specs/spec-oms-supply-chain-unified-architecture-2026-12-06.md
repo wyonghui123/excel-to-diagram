@@ -1,0 +1,1450 @@
+# 全渠道供应链对象统一架构（OMS / 零售 / 电商）
+
+> 状态：**研究草案 v1（待评审，评审通过前不实施）**
+> 日期：2026-12-06
+> 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
+> 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
+> 代码依据：
+> - `meta/schemas/sales_order.yaml`、`sales_order_line.yaml`、`delivery.yaml`、`fulfillment_order.yaml`、`inventory_balance.yaml`、`inventory_transaction.yaml`、`inventory_reservation.yaml`、`location.yaml`、`pricing_determination.yaml`
+> - `meta/services/stock_availability_service.py`、`inventory_reservation_service.py`、`wave_allocation_service.py`、`shipment_service.py`、`fulfillment_routing_service.py`、`sales_order_fulfillment_service.py`、`sales_order_return_actions.py`
+> - `docs/specs/spec-sales-return-order-2026-11-19.md`、`spec-demand-pegging-*.md`、`spec-unified-delivery-*.md`、`spec-wms-domain-model-*.md`
+
+---
+
+## 0. 实现契约摘要（实现期只读本节）
+
+| # | 问题 | 结论 |
+|---|---|---|
+| 0.1 | B2B / 零售 / 电商是否各建一套订单、交付、库存 | **否**。统一事实层，差异在策略层 |
+| 0.2 | 统一的判定标准 | 是否产生**同一种业务事实**（库存减少、货物移动、退货入库）；是则必须统一 |
+| 0.3 | 订单主对象 | `sales_orders` 统一，新增 `channel` / `order_type` / `order_source` |
+| 0.4 | 交付主对象 | `deliveries` 统一（已有 `doc_type`：销售/采购/退货/调拨），不建第二套发运单 |
+| 0.5 | 库存主对象 | `inventory_balances` + `inventory_transactions` + `inventory_reservations` 统一，按渠道只改口径参数 |
+| 0.6 | 履约主对象 | `fulfillment_orders` 升级为履约单头，**新增 `fulfillment_order_lines`**（当前最大结构缺口） |
+| 0.7 | 可用量口径 | `available = on_hand − 未过期预留 − 安全库存 − 冻结`；在途默认不计，按场景开关 |
+| 0.8 | 寻源 | 新增“履约寻源决策”层，与 `fulfillment_routing_service`（工作流模板选择）解耦 |
+| 0.9 | 退货 | 新建统一 `return_orders` / `return_order_lines`，用 `return_type + source_channel` 区分 B2B 退、B2C 退、换货 |
+| 0.10 | 自提 | `fulfillment_type=pickup` + 提货核销，不新建订单类型 |
+| 0.11 | 差异表达 | 用 `channel × order_type × fulfillment_type × return_type` 四维配置矩阵，不用 nullable 字段堆叠 |
+| 0.12 | 行业共识 | SAP 为“同一内核 + 单据类型配置 + 独立前台”；Oracle/Salesforce/D365/NetSuite/Manhattan/Shopify 均为统一事实层 |
+| 0.13 | 实施顺序 | P0 履约行 + 可用量口径；P1 寻源 + RMA；P2 自提 + 包裹 + 价格快照 |
+| 0.14 | 退货状态 | 逆向物流（`reverse_status`）与退款（`refund_status`）分两轴；可退量含在途退货占用 |
+| 0.15 | 退货处置 | 拆 `credit_action` / `inventory_disposition` / `replacement_action` 三个正交字段，不建组合枚举 |
+
+**一句话**：供应链**事实**只有一套，渠道差异用配置与扩展表表达；当前缺的是履约行、寻源决策、RMA 与可用量口径，而不是重建对象体系。
+
+---
+
+## 1. 研究范围与非目标
+
+**范围**
+- 三种渠道：B2B（合同/销售单）、零售门店（POS/自提/门店发货）、电商 B2C（网站/小程序/第三方平台）。
+- 对象：销售订单、履约单、交付/发运、库存（余额/流水/预留）、寻源、退货、自提、价格快照。
+- 结论形态：对象统一矩阵、目标架构、复用/扩展/新建清单、实施阶段与验收标准。
+
+**非目标**
+- 不设计电商前台页面、支付网关、营销系统。
+- 不设计财务总账、税务申报、收入确认（沿用现有 L1/L2 财务边界）。
+- 不评估是否采购 Oracle/Salesforce/SAP 产品（结论见 §2：只借模型，不接产品）。
+- 不涉及 WMS 内部作业算法（波次、拣货路径已有实现）。
+
+---
+
+## 2. 行业研究综述
+
+### 2.1 各厂商的统一方式
+
+| 厂商 | 统一对象 | 差异表达 | 分离层 | 可借鉴 | 不建议照搬 |
+|---|---|---|---|---|---|
+| **SAP S/4HANA** | 销售凭证 + 交货单 + 物料凭证/库存 | 单据类型（OR/RE）、项目类别（TAN）、计划行类别、交货类型（LF/LR） | SAP Commerce Cloud 前台、CAR（零售 POS 数据）、OMS on BTP | 配置矩阵表达差异；POS 高频数据外置但库存事实回内核 | 单据类型 × 项目类别组合爆炸，配置过重 |
+| **Oracle Fusion + Retail** | Fusion OM 通用订单编排；Retail OMS 行业层 | 订单类型、履约组织、寻源规则 | CX Commerce 前台；Retail 套件与 Fusion ERP 分层 | 通用 OM + 行业层叠加；Order Orchestration 按实时库存选址 | 套件重、实施周期长、许可按模块 |
+| **Salesforce OMS** | `OrderSummary` / `FulfillmentOrder` / `ReturnOrder` | 订单摘要承载变更；履约单按地点/方式/收货人分组 | Commerce Cloud 前台 | 履约单分组口径；退货单独立对象；变更单聚合到订单摘要 | SaaS 依赖强、按订单量计费 |
+| **Dynamics 365** | Commerce 与 SCM 共用销售订单/库存 | 销售订单类型、履约方式；DOM 统一选址 | Commerce Scale Unit/POS；跨法人用内部交易单 | DOM 规则化选址；跨法人通过内部采购/销售单 | 跨法人模型复杂度高 |
+| **NetSuite** | 销售订单 + Item Fulfillment + 库存一套 | 订单类型、履行方式 | SuiteCommerce + POS（同库） | 前台与 ERP 同源，天然单库存账本 | 单账本在多法人/多币种下扩展受限 |
+| **Manhattan Active** | ActiveOrder 统一订单/库存/承诺 | 履约规则、渠道策略 | ERP-agnostic，覆盖在 ERP 之上 | 承诺（Promise）与寻源一体化；门店与仓统一库存视图 | 不提供交易/财务内核，需与 ERP 配套 |
+| **Shopify** | 一套 order/inventory/location，线上/POS/B2B 共用 | 市场/公司/地点维度 | 独立 B2B 店可分离库存 | 单一库存账本；门店即库存地点；全渠道路由 | 独立 B2B 店默认分离，需 ERP 同步，不适合作为统一事实源 |
+| **Adobe Commerce** | 订单 + MSI 多源库存；B2B 模块共用订单模型 | 来源/库存源/公司账户 | 与 ERP 分离，需集成 | 多源库存（MSI）模型 | 与 ERP 双写，库存一致性成本高 |
+| **IBM Sterling OMS** | 订单中枢 + 履约行 + 库存节点 | 参与方/角色、pipeline 状态、ship-complete | 寻源/出库/逆向多套 pipeline | 节点组与网络级预留；评分卡寻源；逆向履约一等公民 | 组织角色与状态机过重 |
+| **Fluent Commerce** | Order → Item → Fulfilment | Sourcing Profile、履约选项 | 事件驱动 Workflow 引擎 | 声明式寻源策略与审计；拒绝履约行 | 规则代码化，治理成本高 |
+| **中国电商 OMS（聚水潭/旺店通）** | 平台订单 + 系统订单 + 库存 | 平台状态映射、拆合单血缘、店铺锁库 | 平台专线（奇门/方舟）+ 开放平台 | 幂等键含店铺；多口径可用量；售后类型细分 | 私有枚举与魔法字段；平台状态当内部状态 |
+
+### 2.2 三条行业结论
+
+1. **事实层统一是共识**：没有一家头部产品为 B2B/零售/电商各建一套库存与交付事实。
+2. **差异有两种表达**：SAP 用配置矩阵；Salesforce 用“订单摘要 + 变更单”；Oracle 用行业层叠加。三者都不复制库存。
+3. **分离发生在应用层**：前台（Commerce）、承诺/编排（OMS）、分析（CAR/数仓）可以独立，但订单与库存的主数据必须唯一。
+
+### 2.3 对我方的取舍
+
+- 借 SAP 的**配置矩阵**（四维），不借其配置复杂度。
+- 借 Salesforce 的**履约单分组口径**与**退货单独立**。
+- 借 Manhattan/NetSuite 的**单一库存账本 + 门店即地点**。
+- 不接任何外部 OMS 产品：会形成双库存事实源，违背“事实唯一”原则。
+
+### 2.4 Oracle Fusion 与 Dynamics 365 深入对照（阶段 A 输入）
+
+#### 2.4.1 Oracle Fusion 的关键机制
+
+| 机制 | 做法 | 对我们的含义 |
+|---|---|---|
+| **订单行 → 履约行** | 提交后把销售订单行转换为履约行，**一个订单行可转成多个履约行** | 证明 `fulfillment_order_lines` 是必需对象，不是可选项 |
+| **编排过程** | 每个履约行分配一个 orchestration process，执行排程、预留库存、发运等任务 | 履约状态应按“行”监控；我们可用工作流承载，不必一行一流程实例 |
+| **订单类型驱动** | `order type` / `order line type` 决定分配哪个编排过程 | 订单类型是配置入口，不是新表 |
+| **排程与寻源** | 编排过程按订单管理员配置的供应商/仓库决定供货地点；复杂供给走 Supply Chain Orchestration（制造/采购/调拨/直运） | 寻源规则应与执行流程解耦（对应 SP3） |
+| **预留** | 预留到子库存/货位；受批次控制与物料状态约束；物料状态为 “Disallows Sales Order Pick” 时不可拣 | 我们的“冻结/质检状态”应直接阻断可售，而不只是提示 |
+| **ATP** | ATP 规则可按组织/子库存/物料配置；ATP = 现有量 + 供应 − 需求 | 可用量必须可配置口径，不能写死一个 SQL |
+
+#### 2.4.2 Dynamics 365 的关键机制
+
+| 机制 | 做法 | 对我们的含义 |
+|---|---|---|
+| **销售订单类型** | `Order type` 五个值：Journal（草稿）、Subscription（订阅）、Sales order、Return order、Item requirements | 只借 “标准/退货” 两类；Journal 用草稿状态表达；Subscription/Item requirements 暂不做 |
+| **退货单** | 退货单自动分配 RMA 号；区分**物理退货**与**仅信用（credit only）**；公司间退货自动生成内部采购/销售退货链 | 我们的 `return_orders` 需加 `refund_mode`（physical / credit_only）；公司间退货暂不做 |
+| **渠道库与总部库分离** | 渠道数据库独立，通过 CDX 同步；POS 交易先落渠道库，再经 P-0001 + 同步订单生成总部销售订单 | 前台可独立，但事实必须回主库；同步失败要有重试与错误队列（SP9） |
+| **渠道侧确认号** | 总部订单生成前，POS 用确认号回查订单 | 幂等键要在“订单落主库前”就存在，不能等主键生成 |
+| **POS 客户订单** | 支持自提、异地提货、送货；异步单据框架把库存单据从 POS 提交到总部 | 自提是履约方式，不是订单类型（对应 SP6） |
+| **DOM** | 跨法人评估履约地点，必要时生成公司间采购/销售订单 | 寻源决策要保留“决策依据”；跨法人暂不做 |
+
+#### 2.4.3 对阶段 A（SP0 / SP4）的直接输入
+
+**SP0 配置与契约**
+1. 字典最小集：`channel`、`order_type`（standard / return / exchange / pickup）、`fulfillment_type`（delivery / pickup / ship_from_store）、`return_type`（customer / supplier / exchange / warranty）、`refund_mode`（physical / credit_only）。
+2. 配置矩阵校验：只允许合法组合（如 `order_type=return` 必须关联 `return_type`）。
+3. 幂等键：`tenant + source_system + source_order_no` 唯一；渠道确认号在订单落主库前即可查询。
+4. 订单类型不照搬五个值：Journal 用草稿状态、Subscription 与 Item requirements 暂不纳入。
+5. 迁移脚手架与 feature flag 必须支持“新增字段可空、存量不受影响”。
+
+**SP4 库存可用量**
+1. 可用量公式：`on_hand + inbound(可选) − 未过期预留 − safety_stock − frozen`。
+2. `frozen` 与质量状态联动：质检冻结/待检状态直接阻断可售（对标 Oracle 的 “Disallows Sales Order Pick”）。
+3. 预留粒度：地点/批次；规则配置粒度：`item × location`，需要时再加 segment。
+4. 所有渠道调用同一可用量 API，禁止渠道各自拼 SQL。
+
+#### 2.4.4 不建议照搬
+
+- **Oracle 一行一编排实例**：我们按履约单/波次驱动即可，避免流程实例爆炸。
+- **Dynamics 五类订单类型**：Subscription、Item requirements 超出当前范围，纳入会造成状态机分叉。
+- **渠道独立事实库**：我们只做接入暂存与幂等，不做渠道侧库存/订单账本。
+- **跨法人内部交易链**：当前单法人模型下不引入，避免复杂度。
+
+### 2.5 Oracle Fusion 与 Dynamics 365 深入对照（阶段 B：SP1 / SP2 / SP3）
+
+> 阶段 A 关注“订单行如何产生、可用量如何定义”；阶段 B 关注“订单从哪个口进、怎么拆成履约行、凭什么地点和多长时间承诺”。
+> 本节只取与 SP1（订单统一入口）、SP2（履约行与拆单）、SP3（寻源与承诺）直接相关的机制。
+
+#### 2.5.1 Oracle Fusion 的承诺与拆单机制
+
+| 机制 | 做法 | 对我们的含义 |
+|---|---|---|
+| **两套规则对象分离** | **ATP 规则**挂 `item / organization / category`，管“能承诺多少”；**sourcing rule** 挂在 **assignment set** 上，管“从哪承诺” | SP3 必须拆成“承诺量规则”和“寻源规则”两个配置对象，不能塞进一张规则表 |
+| **ATP 规则内含拆分阈值** | ATP 规则可定义**最小拆分数量（minimum split quantity）**：需求超过阈值但某仓不足时，先承诺该仓的最小量，再继续找下一个来源 | 拆单不是“有就全给、没有就不给”，而是可配置部分承诺；阈值是 SP3 的配置项 |
+| **履约行拆分（fulfillment line split）** | 提交后按仓库可供量把一条订单行拆成多条履约行（例：需求 50，Denver 有 30、Seattle 有 40 → 拆 30 + 20） | 拆单发生在“订单行 → 履约行”这一步，拆的是履约行，不改销售订单行数量 |
+| **拆分受编排过程约束** | 每个履约行独立分配 orchestration process（schedule → reserve → ship），状态按行推进 | 履约状态、预留、发运都挂在履约行上；订单行只保留业务意图 |
+| **变更走 change order** | 履约过程中改数量/地点要走 **change order** 流程；**已发货的行不可修改**，只能走退货/新单 | SP2 必须定义“可改窗口”：未发货可改、已发货只能退补；不能允许直接 UPDATE 已履约行 |
+| **REST API 支持拆分/更新** | 提供 REST 接口直接更新或拆分履约行，供外部系统补做拆单 | 我们对外接口也应把“拆行”作为显式动作暴露，而不是让调用方自己建多条履约单 |
+
+**要点**：Oracle 的拆单 = “ATP 规则给阈值 + sourcing 给来源 + 系统按可供量拆履约行 + 变更走 change order”。销售订单行本身不被撕碎。
+
+#### 2.5.2 Dynamics 365 的承诺与寻源机制
+
+| 机制 | 做法 | 对我们的含义 |
+|---|---|---|
+| **交付日期控制四法** | `Sales lead time`（固定提前期）/ `ATP`（可承诺量）/ `ATP + 出库余量` / `CTP`（可承诺产能），按订单类型或物料配置 | 承诺方法必须可配置，且允许不同渠道/物料用不同方法（SP3 配置入口） |
+| **ATP 口径** | ATP = 未承诺库存 + 提前期 + 计划入库 − 计划出库 | 与 SP4 的“交易可用量”不同：Dynamics 的 ATP 已含计划供应，属于“承诺视角”；我们阶段 B 先只用交易可用量，计划量留给 SP10 |
+| **最早发货/收货日** | 按选定方法 + 运输天数倒推，算出最早发货日与最早收货日 | 承诺输出不能只给“有/无”，要给“最早可发/最早可到”两个日期 |
+| **CTP** | 由 Planning Optimization 计算产能可承诺量，适用于制造件 | 阶段 B 不做 CTP；仅保留“承诺方法可扩展”的接口形状 |
+| **DOM 履约组** | `fulfillment group` 定义候选仓/店集合；成本因子含运费、操作费、公司间调拨费 | SP3 的候选地点是“组”而不是全网扫描；评分因子可配置，先只用运费+距离 |
+| **DOM 分派结果** | 输出 **完全分派 / 部分分派 / 未分派**，并给出“是否拆行、拆出几条履约行” | 拆单与寻源是同一个决策的输出：一次决策同时决定“从哪、拆不拆、拆几条” |
+| **跨法人履约** | 候选地点跨法人时，自动生成公司间采购/销售订单 | 阶段 B 不引入；候选组先限制在同一法人内 |
+
+**要点**：Dynamics 的拆单 = “承诺方法算出日期 + DOM 在履约组内评分 + 输出部分/完全分派与拆行结果”。拆单是寻源决策的副产物，不是独立步骤。
+
+#### 2.5.3 两家对比与对 SP1 / SP2 / SP3 的输入
+
+| 维度 | Oracle Fusion | Dynamics 365 | 我们的取舍 |
+|---|---|---|---|
+| 承诺量来源 | ATP 规则（item/org/category） | ATP / CTP / lead time 四选一 | 规则挂 `item × location`，方法可配置，先只实现 ATP |
+| 寻源配置 | sourcing rule + assignment set | fulfillment group + 成本因子 | 用“寻源组 + 评分因子”，组内候选地点 |
+| 拆单触发 | ATP 最小拆分数量 + 可供量 | DOM 部分分派结果 | 一条订单行可拆多条履约行，阈值可配 |
+| 拆单对象 | 拆履约行，不动订单行 | 拆履约行，输出拆行数 | 同：拆履约行，订单行保留原数量 |
+| 变更边界 | change order，已发货不可改 | 发货后走退货/新单 | 定义可改窗口，已发货只退补 |
+| 日期输出 | 承诺日期 | 最早发货日 + 最早收货日 | 两个日期都输出 |
+| 跨法人 | Supply Chain Orchestration | 自动生成公司间单据 | 阶段 B 不做 |
+
+**对 SP1（订单统一入口）的输入**
+1. 入口只做“接收 + 校验 + 幂等 + 落统一订单”，不做拆单与寻源。
+2. 幂等键 `tenant + source_system + source_order_no` 在落库前即可查询（沿用 §2.4.3）。
+3. 入口需保留 `source_order_no` 与渠道确认号，供渠道侧回查。
+
+**对 SP2（履约行与拆单）的输入**
+1. 新增 `fulfillment_order_lines`，一条订单行对应 1..N 条履约行。
+2. 拆单结果必须记录：拆分原因（库存不足 / 多地点 / 部分承诺）、原订单行号、拆出数量。
+3. 变更边界：未发货可改（走 change 流程并留痕）；已发货不可改，只能退货或新建补单。
+4. 拆行是显式动作，提供接口/服务方法，不允许调用方直接插多条履约单绕过校验。
+
+**对 SP3（寻源与承诺）的输入**
+1. 配置对象拆两个：**承诺规则**（`item × location` 的可用量口径与最小拆分阈值）与**寻源规则**（寻源组 + 评分因子 + 候选地点）。
+2. 寻源输出三态：完全分派 / 部分分派 / 未分派；部分分派时给出拆行建议。
+3. 承诺输出两个日期：最早发货日、最早收货日（按运输天数倒推）。
+4. 阶段 B 承诺量只取 SP4 交易可用量；计划供应（inbound/未来桶）留到 SP10 接入。
+
+#### 2.5.4 不建议照搬
+
+- **Oracle 的 assignment set 全量模型**：我们只有单法人、少量地点，用“寻源组”即可，不引入 assignment set 的多层优先级体系。
+- **Dynamics 的 CTP**：依赖产能计划引擎，超出阶段 B 范围。
+- **Dynamics 的 ATP 含计划出入**：会让“交易承诺”与“计划”混层，违背 §6.3.1 的两层可用量边界；计划量只经 SP10 以只读接口进入。
+- **跨法人自动生成公司间单据**：单法人模型下无意义。
+- **发货后仍允许改履约行**：会造成库存与交付对不上；统一为“已发货只退补”。
+
+### 2.6 订单履约执行深入对照（SP2 / SP5 / SP6 / SP8）
+
+> 本节只研究“订单进入履约之后怎么执行”：流程与状态、挂起、部分履约、发运/交付、变更取消、退货、异常。
+> **ATP / 可承诺量按用户决定作为独立专题后续单独立项**，本节不展开。
+
+#### 2.6.1 Oracle Fusion 的履约执行机制
+
+| 机制 | 具体做法 | 对我们的含义 |
+|---|---|---|
+| **编排过程三层** | 编排过程 = 流程定义 → 流程实例 → 任务实例；任务类型含 Schedule / Reservation / Shipment / Invoice / Return，步骤可串行、条件分支后 Merge 汇合 | SP2：建“流程模板—实例—任务”三层事实，任务可插拔；不做一行一重型流程 |
+| **流程分配** | 按订单行属性（常按 Order Line Type）选编排过程，规则有 Elsewhere 兜底；修订后不可换流程 | SP1/SP6：按渠道 + 行类型选执行模板，自提/门店发货是模板差异 |
+| **履约行状态** | Not Started → Scheduled → Shipped → Awaiting Billing → Billed → Closed；另有 Awaiting Shipping、Canceled | SP2：状态 + 时间戳入事实层，只追加不覆盖 |
+| **状态汇总** | 订单行 Open / Partial / Closed / Canceled 由履约行汇总；订单头取“推进最远”的履约行状态 | SP1/SP2：头/行状态做派生投影，不单独写 |
+| **Hold** | 分 Generic（任一步骤）、Service（指定任务）、System（如信用检查）；作用域为订单头/行/任务，拆分行继承；释放需原因，取消流程自动释放 | SP2/SP8：hold 是独立事实（来源/原因/作用域），不塞进订单状态机 |
+| **拆单** | 按仓库、替代料、日期自动拆；手工拆需先 unschedule；拆出履约行独立推进，流程状态按拆分优先级取最高 | SP2：拆行保留父子与原行引用，拆分后独立推进 |
+| **变更/取消** | 修订生成新版本；change order 用补偿模式取消/重跑已执行步骤；已接账单不可改行；整行取消 qty=0，部分取消把 ordered qty 设为已发量 | SP1/SP2：版本链 + 补偿事件，禁止原地更新 |
+| **发运与交付** | shipment 按 ship-from/to 分组、可跨订单，Open → Confirmed → Closed；packing unit 可多层（item→箱→托盘）；Ship Confirm 生成装箱单/BOL/发票，同时更新库存与订单并转 Awaiting Billing | SP2/SP6：发运确认是执行事实边界，发运、装箱、库存流水、履约事件共用同一事务号 |
+| **退货履约** | 基于已履约/关闭原单或 unreferenced return；类型含取消项、仅退款、退款并退货，提交后不可改；RMA 自动建收货，收货→检验→合格上架/不合格维修报废→贷项 | SP5：退货复用逆向履约行，处置与退款是独立事件 |
+| **异常与恢复** | 未分配流程、流程未启动、任务失败、调用下游失败；按订单 → 流程 → 任务逐级恢复；另有 Assign Lines to Process、Recover Errors | SP8：异常事实含错误码/重试次数/恢复轨迹；区分可恢复错误与业务异常 |
+| **集成通道** | REST Order Hub（拆行/改排程）、Shipment Transaction Requests、FBDI 导入订单、OIC 适配器 | SP1/SP2/SP5/SP6：REST + 批量双通道，回传闭环 |
+
+**要点**：Oracle 的履约 = “流程模板驱动任务 + 履约行状态为事实 + hold 独立 + 发运确认一次落齐 + 变更走版本补偿”。
+
+#### 2.6.2 Dynamics 365 的履约执行机制
+
+| 机制 | 具体做法 | 对我们的含义 |
+|---|---|---|
+| **双状态轴** | 订单头 `Status`（Open / Delivered / Invoiced / Canceled）与单据 `Document status`（Confirmation / Picking list / Packing slip / Invoice）并行，不互相推导 | SP2：履约行状态机必须独立于订单头状态，禁止单状态轴 |
+| **门店行状态** | Pending / Accepted / Picking / Picked / Packed / Partially invoiced / Invoiced / Rejected；POS→HQ 会把 Picking 折叠为“Order processing”、Packed 折叠为 Delivered | SP2/SP6：部分数量状态必须落行级，且保留原始状态 |
+| **总部履约流** | 确认 → 拣货单（不扣库存）→ 装箱单（扣库存）→ 发票；WMS 路径为 Release to warehouse → Wave/Work → 发运确认 → 后台装箱单过账（两级） | SP2/SP8：库存扣减时点做成策略参数；发运确认 ≠ 过账完成 |
+| **门店与 POS** | 统一履约工作区按 All / Store pickup / Ship from store 过滤；操作 Accept / Pick / Pack / Ship / Pick up / Reject；未接受前 HQ 可改派 | SP6：门店操作抽象为不可变命令流；改派需在接单前 |
+| **自提（BOPIS）** | 整单载入交易，选中行全量提货、其他行数量置 0，收款并开票；部分提货持续显示未完成；提错只能退货 | SP6：自提需要“可提数量”+ 提货核销记录 |
+| **门店发货** | 订单头/行指定门店仓库；Ship 直接开票、不收款；ship-to-store 表示到其他门店自提 | SP6：门店侧把打包/发运/开票折叠成一个动作，事实层必须拆开 |
+| **异步框架与 CDX** | 异步单据框架只覆盖门店库存单据（入库/出库/盘点/调整/移库）；订单靠 Synchronize orders 作业，状态 Succeeded/Failed，失败写 Order error details | SP8：订单同步错误要有明细与按单重试；不复用库存单据框架做订单总线 |
+| **Hold** | 自定义 hold code，可配“是否移除库存预留”；挂订单头或行；Clear hold / Clear and submit / Clear and modify；`Do not process` 阻断放行；欺诈/信用自动 hold 需手动释放 | SP8：hold 是“阻断执行”标记，不与状态机耦合；释放留操作人/原因/影响范围 |
+| **取消/部分履约/拆分** | POS 仅支持整单取消；仅未拣未包可 Reject；可多次 Pick/Pack/Ship；部分发运后订单头仍 Open，装箱单按站点或地址拆多张；DOM 输出完全/部分/未分派 + 是否拆行 + DOM status，拒绝行可重派 | SP1/SP2：取消能力按渠道声明；拆单是分派结果，不是新订单；头与履约进度解耦 |
+| **退货** | POS 可按 Receipt/Order/Channel reference/Invoice 搜索，`Available to return` 控可退量；支持无收据退货；HQ 退货单（RMA）→ 检验 → 处置 → 装箱单/贷项；处置枚举 Credit / Credit only / Scrap / Replace and credit / Replace and scrap / Return to customer | SP5：可退数量、原因、退款策略三项必备；处置建模为枚举 |
+| **过账与异常** | 对账单按 Started/Marked/Calculated 分步推进，单张失败可回退重试且不阻断其他；WMS 装箱单后台状态 None/Queued/Error | SP8：过账是分步可重试状态机；区分“业务完成”与“账务完成” |
+
+**要点**：Dynamics 的履约 = “头状态/单据状态/行状态三轴并行 + 单据驱动 + 部分履约保持头 Open + hold 阻断执行 + 退货处置枚举”。
+
+#### 2.6.3 两家对比与对 SP2 / SP5 / SP6 / SP8 的输入
+
+| 维度 | Oracle Fusion | Dynamics 365 | 我们的取舍 |
+|---|---|---|---|
+| 状态模型 | 履约行状态为主，头/行派生 | 头状态 + 单据状态 + 行状态三轴 | 履约行状态为事实，头/行派生；单据状态独立轴 |
+| 流程驱动 | 编排过程三层（定义/实例/任务） | 单据流 + HQ/POS 履约工作区 | 轻量流程模板 + 任务实例，不做重型排程引擎 |
+| 挂起 | 绑定步骤/服务的 hold | 独立 hold code + Do not process | 独立 hold 事实 + 作用域，不进状态机 |
+| 发运边界 | Ship Confirm 一次落齐发运/装箱/库存/事件 | 发运确认与后台过账分两级 | 发运确认与账务过账分离，两者都留状态 |
+| 部分履约 | 拆履约行独立推进 | 订单头保持 Open，行级数量推进 | 订单头与履约进度解耦，行级有已发/欠量 |
+| 变更 | 版本 + 补偿重跑 | 可改单、拒绝后重派 | 版本链 + 补偿事件；已发运/已开票只退补 |
+| 退货 | 反向销售订单 + RMA 单一链路 | RMA 与负行销售订单双轨 | 统一退货单 + 处置枚举，不做双轨 |
+| 异常 | 订单→流程→任务逐级恢复 | 单据后状态可重试、错误明细 | 异常事实（错误码/重试/报文）+ 分步重试 |
+
+**对 SP2（履约行与拆单）的输入**
+1. 履约行状态机固定值 + 每个状态的时间戳；订单头/行状态为派生投影，不单独写。
+2. 流程模板采用“定义—实例—任务”三层，按渠道 + 行类型选择；任务类型最小集：排程、预留、发运、开票、退货。
+3. Hold 独立事实：`hold_code`、来源（人工/规则/系统）、原因、作用域（头/行/任务/包裹组）、释放人/时间。
+4. 部分履约：行级维护 `ordered / fulfilled / shipped / backordered / canceled` 数量，订单头不因部分发运关闭。
+5. 变更边界：版本链 + 补偿事件；已发运/已开票不可原地修改。
+
+**对 SP5（退货与逆向）的输入**
+1. 统一退货单 + RMA，复用逆向履约行；来源支持“原单引用”与“无单退货”。
+2. 退货类型最小集：取消项 / 仅退款 / 退款并退货；叠加 `physical` vs `credit_only`（沿用 §2.4.3）。
+3. 处置不建组合枚举：拆 `credit_action`（credit / no_credit）、`inventory_disposition`（restock / scrap / repair / return_to_vendor / return_to_customer / none）、`replacement_action`（none / replace）三个正交字段；Dynamics 的 6 个处置码是其组合投影（§6.6.5）。
+4. 可退数量计算、退货原因码、退款策略三项独立配置；退货单可设置有效期。
+
+**对 SP6（全渠道履约体验）的输入**
+1. 门店履约命令流：`accept / pick / pack / ship / pickup / reject`，未接单前允许改派。
+2. 自提需要“可提数量”+ 提货核销记录；部分提货保持未完成，不做整单核销。
+3. 门店发货与开票解耦，不照搬 Dynamics 的“Ship 即开票”折叠。
+4. 包裹/装箱：`packing_unit` 支持多层（商品→箱→托盘），包裹与运单号绑定到履约行。
+
+**对 SP8（异常与可观测）的输入**
+1. 异常事实：错误码、来源步骤、重试次数、原始报文；区分“可恢复错误”与“业务异常”。
+2. 恢复轨迹：按履约单 → 任务逐级重试；单张失败不阻断其他单据。
+3. 两级状态可观测：发运确认与账务过账分别有状态与时间戳。
+4. 指标从履约行状态时间戳计算：履约时效、拆单率、部分履约率、退货率、异常重试率。
+
+#### 2.6.4 不建议照搬
+
+- **Oracle 的可配置状态规则 + sequence 大引擎**：我们用固定状态 + 派生投影即可。
+- **Oracle 的 compensation pattern 全套**：简化为领域事件 + 幂等重放。
+- **Oracle 的 lead time / jeopardy 排程计划引擎**：超出当前范围。
+- **Dynamics 渠道库 + CDX + Async Service 边缘复制拓扑**：统一事实层不需要。
+- **Dynamics 把 POS 行状态折叠映射（Packed→Delivered、Ship→Invoiced）**：会丢失语义，禁止。
+- **RMA 与负行销售订单双轨并存**：会造成对账口径分裂。
+- **把对账单、收据模板、info code 纳入事实层主模型**：属于零售财务/收据个性化层。
+
+#### 2.6.5 退货执行细化：Oracle Fusion vs Dynamics 365
+
+> 本节把 §2.6.1 / §2.6.2 中“退货履约”一行展开，只取 SP5 需要的字段与规则；不涉及退款结算（L1）、客服工单。
+> 来源：Oracle Fusion《Return Sales Orders》《Receive Returned Items》、Oracle Retail OMS《Managing Returns》《Return Order Line》、Dynamics 365《销售退货》。
+
+**A. 可退量口径：必须扣减“在途退货”**
+
+| 厂商 | 做法 | 结论 |
+|---|---|---|
+| Oracle Fusion | 可退量 = 原订单行数量 − **所有历史退货数量**；已发起但未完成的退货同样占用，不能重复发起（文档示例：10 − 6 − 1 = 3） | 占用发生在“退货行创建/批准”，不是“收货后” |
+| Dynamics 365 | 用“查找销售订单”建退货行，校验不超过已开票售出数量；RMA 头有 Deadline（创建日 + 有效期），过期不可退 | 可退量还受时间窗约束 |
+
+→ 我们的口径：`qty_returnable = qty_shipped − Σ(非取消/非拒绝退货行的 qty_authorized)`；`valid_until` 由 SP0 配置的有效期生成。**不能只用 `qty_received` 扣减**，否则并发退货会超退。
+
+**B. 退货单形态**
+
+| 维度 | Oracle Fusion | Dynamics 365 |
+|---|---|---|
+| 单据 | 退货销售订单（引用原单） | RMA = `order_type=Return order` 的销售订单 |
+| 无原单 | 支持 unreferenced return（账单类/无发货项） | 支持，行可手工录入或引用原销售订单行 |
+| 拆行 | 不允许手工拆；Receiving 回传实收量后由系统拆成“实收行 + 未到行” | 到达登记/检验可拆，拆到达行必须同步拆退货行并生成新批次 |
+| 可退前提 | 原订单行已 fulfilled/closed；物料在 PIM 标记可退；配置物料必须整件退 | 行引用原发票/销售行，校验不超已售数量 |
+
+→ 我们的口径：单一 `return_orders`，`source_order_id` 可空；**拆行由“实收量”驱动，系统执行，禁止用户手工拆**；可退前提校验放在服务层。
+
+**C. 退货动作与处置：两套枚举必须正交拆解**
+
+- Oracle 的 Return Type 只有三值：`Cancel the Item`（未发运，取消）/ `Return for Credit`（只退款、不收货）/ `Return for Credit and Return Item`（退款并退货）。
+- Dynamics 的处置码有六个：`Credit only` / `Credit` / `Replace and credit` / `Replace and scrap` / `Return to customer` / `Scrap`，每个处置码绑定一个内置处置动作，并决定财务影响、库存去向、是否发替换。
+- 两者维度不同：Oracle 描述“退什么、退不退钱”，Dynamics 描述“钱怎么处理、货怎么处理、是否换货”。直接合并会得到 6×3 的组合枚举，必然发散。
+
+→ 我们的口径（详见 §6.6.5）：拆成三字段——`credit_action`、`inventory_disposition`、`replacement_action`。Dynamics 六码 = 三字段的组合投影；Oracle 三 Type = `refund_mode` + 是否进入收货路径的投影。
+
+**D. 收货、检验与处置时点**
+
+| 环节 | Oracle Fusion | Dynamics 365 | 我们的取舍 |
+|---|---|---|---|
+| 收货 | Return Receipt 任务跟踪“待收货”；Receiving 实收后回传并拆行 | 到达登记 → 可选检验单 → 装箱单过账才真正改库存 | 收货只登记数量，不改库存 |
+| 检验 | 退货行进入收货流程，可配置检验 | 检验/隔离中不可指定或修改处置码；检验完成才定处置 | `inspection_required` + 隔离库位；检验前不锁处置 |
+| 处置 | 收货后按处置执行（回库/报废等） | 处置码在到达/检验时赋值；装箱单过账执行 | 处置执行单独过账，生成退货交付单 + 库存流水 |
+| 部分数量 | 实收 6 / 应收 10 → 拆成 6 与 4 两行，4 行 pending | 部分退货按“退货行”判定；未齐可暂存等待或部分过账 | 部分收货必拆行，不覆盖原行；未到部分可等、可取消、可过期 |
+
+**E. 原因码、费用与有效期**
+
+- Dynamics：原因码用户自定义、可分组、可随时修改；原因码可自动带费用（挂头），处置码可自动带费用（挂行）；负费用表示退款加项；原因码变更不会删除已生成费用。
+- Oracle Retail：Return Reason 与 Exchange Reason 二选一或混用；处置码有系统默认值。
+
+→ 我们的口径：`reason_code` / `reason_group` / `return_valid_days` / `restocking_fee_rule` 全部进 SP0 配置，代码不写死枚举；退货行落 `reason_code` 与 `charge_amount` 快照；**变更原因码不隐式改费用，必须显式重算**（避免 Dynamics 那种隐式副作用）。
+
+**F. 换货时点**
+
+- Dynamics 两种：**提前换货**（先发替换单，后收回退货；之后不能再选 replace 处置）与**按处置码换货**（生成装箱单时创建替换销售订单）。替换单是独立销售订单，可改可删。
+- Oracle：退货行与替换行同属退货/换货流程，替换物料可不同于原物料。
+
+→ 我们的口径：`replacement_timing = advance | on_disposition` 配置化；替换单是独立 `sales_orders(order_type=exchange)`，用 `replacement_order_id` 引用；同一退货行只允许一种时点，切换需取消重建。
+
+**G. 退款与单据关闭**
+
+- Dynamics：仅退款流程“创建退货单 → 直接生成贷项 → 关闭”，不经过收货；实物退货需装箱单 + 发票（可跳过装箱单但相应动作延到开票时执行）。
+- Oracle：退货订单有独立的 Invoice 任务，收货与开票两条任务线并行推进。
+
+→ 我们的口径：退款不建独立单据，`refund_status` 只反映进度，金额由行 `credit_amount` 汇总派生，贷项用 `credit_note_id` 引用 L1 事实；`credit_only` 允许 `authorized → closed` 无收货关闭。
+
+**H. 对 SP5 的输入（汇总）**
+
+1. 两轴状态：`reverse_status`（逆向物流）+ `refund_status`（财务），禁止单状态混载。
+2. 可退量含在途占用，`qty_authorized` 即占用，取消/过期/全拒释放。
+3. 处置三字段正交，不建组合枚举，不扩 `disposition` 单字段。
+4. 部分收货由系统拆行；检验/隔离决定处置，收货本身不改库存。
+5. 换货时点配置化，替换单是独立事实。
+6. 原因码、费用规则、有效期全部配置在 SP0。
+7. 贷项引用 `credit_note_id`，退款不建独立单。
+
+**不建议照搬**：Dynamics 把 RMA 建成销售订单（负行）会污染订单口径；Oracle 把整行数量送 Receiving 再回传拆行（我们直接按实收量拆）；Dynamics 的 6 个处置码 + 费用自动叠加（我们用正交字段 + 显式重算）。
+
+### 2.7 第一、二部分综合结论与术语对齐
+
+> 本节不是新研究，而是把 §2.4（阶段 A）、§2.5（阶段 B 入口/拆单/寻源）、§2.6（履约执行）三节做一次横向核对，确保口径一致、术语不漂移。
+
+#### 2.7.1 统一 vs 分叉：对象归属总表
+
+| 层 | 对象 | 归属 | 说明 |
+|---|---|---|---|
+| 事实层（统一） | 销售订单头/行、履约单/行、交付/发运、库存余额/流水、预留、退货单、价格快照 | 统一 | 所有渠道共用同一套表与口径 |
+| 策略层（分叉） | 渠道、订单类型/行类型、承诺规则、寻源组、履约流程模板、促销、支付、退货规则、异常策略 | 配置 | 差异用配置表达，不建第二套事实表 |
+
+#### 2.7.2 机制 → 子项目映射
+
+| 机制 | Oracle Fusion | Dynamics 365 | 落地子项目 |
+|---|---|---|---|
+| 订单多入口 | Order Import / FBDI / REST | 渠道库 + Synchronize orders | SP1 |
+| 订单行 → 履约行 | orchestration process | sales order line → fulfillment | SP2 |
+| 拆单 | fulfillment line split | DOM `Split` + 部分分派 | SP2 / SP3 |
+| 承诺 | ATP rule + 最小拆分数量 | 交付日期控制四法 | SP3（ATP 算法独立专题） |
+| 寻源 | sourcing rule / assignment set | fulfillment group + 成本因子 | SP3 |
+| 预留 | reservation task | inventory reservation | SP4 |
+| 发运/交付 | shipment + packing unit + ship confirm | picking / packing / ship | SP6 |
+| 退货 | return order + RMA | RMA + 负行销售订单 | SP5 |
+| 挂起/异常 | holds + exceptions | hold codes + order errors | SP8 |
+| 计划供应 | GOP / SCP | Planning Optimization / CTP | SP10（触发后） |
+
+#### 2.7.3 术语统一（避免同词异义）
+
+| 术语 | 本 spec 定义 | 禁止混用 |
+|---|---|---|
+| 订单行 | 客户业务意图，承载价格与原始数量 | 不承载执行状态 |
+| 履约行 | 可独立分配/发运/核销的最小执行单位 | 不等于包裹 |
+| 分配/预占 | 锁定库存数量（写预留） | 与“分派”区分 |
+| 分派 | 选择从哪个地点履约 | 不等于预留 |
+| 承诺 | 对客户的数量与日期应答 | 不等于预留 |
+| 拆单 | 订单行 → 多条履约行 | 不产生新销售订单 |
+| 欠量 | 未承诺/待补数量 | 不等于取消 |
+| 挂起 | 阻断执行事件的标记 | 不改变状态机状态 |
+| 处置 | 退货商品的去向 | 不等于退款 |
+
+#### 2.7.4 交叉核对结论
+
+- **一致点**：两家都“拆履约行不改订单行”；都把 hold 独立于状态；都区分物理退货与仅退款。已固化为 §6.2 字段契约（§6.2 不变量 3、F 表、状态机守卫）。
+- **差异点 1**：Oracle 发运确认一次落齐库存与单据，Dynamics 发运确认与后台过账分两级。→ §6.2 用 `shipped_at` 与账务过账状态分开记录，两者都能表达。
+- **差异点 2**：Dynamics 部分发运后订单头仍 `Open`，Oracle 头状态取推进最远的履约行。→ §6.2 采用“头状态派生规则”，不单独写头状态，两种口径可映射。
+- **边界确认**：ATP/CTP 公式、DOM 评分算法、跨法人内部单据均不在第一部分（阶段 A）与第二部分落地；SP3 只定义配置形状与输出，SP10 独立立项。
+- **发现的缺口（列入各子项目待细化项）**：
+  1. SP2 尚未定义“履约行 ↔ 包裹/运单”的多对多约束（当前仅 `packing_unit_id` 单值）。
+  2. SP5 尚未定义“退货行 → 原履约行”的引用规则与部分退货分摊。
+  3. SP8 尚未定义异常码字典与两级过账状态枚举。
+  4. SP0 尚未定义承诺规则、寻源组、履约流程模板三类配置对象的最小字段。
+
+#### 2.7.5 对 §13 子项目规划的修订建议
+
+- **SP0**：新增三类配置对象——承诺规则（`item × location` + 最小拆分阈值）、寻源组（候选地点 + 评分因子）、履约流程模板（任务序列）。
+- **SP2**：出口标准新增“行级数量不变式 + 状态机 + hold 作用域 + 头状态派生”四项验收。
+- **SP3**：出口标准新增“三态分派结果 + 双日期输出”；ATP/CTP 算法单独立项，不阻塞 SP3。
+- **SP5**：出口标准新增“处置枚举 + 可退数量口径 + 部分退货分摊”。
+- **SP8**：出口标准新增“异常事实（错误码/重试/报文）+ 发运与过账两级状态”。
+
+### 2.8 其他头部产品的补充研究（第一部分 / 第二部分）
+
+> 检查对象：IBM Sterling OMS、Fluent Commerce、中国电商 OMS（聚水潭 / 旺店通）。
+> 只记录 Oracle/Dynamics 未覆盖或表达更优的机制，避免与 §2.4–§2.6 重复。结论：**有补充，集中在库存节点组与两级 ATS、拆单上限与拒绝履约行、寻源评分审计、平台接入与售后类型四块。**
+
+#### 2.8.1 IBM Sterling OMS（企业级 OMS 参考）
+
+| 机制 | 具体做法 | 对我们的含义 |
+|---|---|---|
+| **ATP/ATS 日桶** | ATP = 指定日期区间总供应 − 总需求；可用量图拆 supply / demand / shortage / availability | SP4：按日桶计算，短缺单独成指标 |
+| **库存节点与节点组** | 节点可自持库存，也可仅指向所属 inventory node；distribution group 聚合节点并支持网络级预留 | SP4：节点 → 库存节点外键 + 节点组维度 |
+| **安全库存维度** | 按 item、item+node、item+delivery method 配置，覆盖在手与未来 | SP4：安全库存维度化，不全局一刀切 |
+| **预留生命周期** | Reserved / Draft Order Reserved 占量；Unscheduled 自动取消节点预留 | SP4：预留带节点/节点组粒度与释放事件 |
+| **参与方模型** | Enterprise / Seller / Buyer / Carrier / Hub / Node；Buyer 须挂主 Enterprise，继承其库存与目录合并规则 | SP0：参与方-角色关联；SP6：B2B 租户边界 |
+| **三套 pipeline** | 订单履约、出库 shipment、逆向物流各自独立状态机 | SP2/SP5/SP6：订单、发运、退货状态机分离 |
+| **拆单与 ship-complete** | 一行只由单节点履约；部分欠量拆成两行另选节点；Ship Complete 分“行/订单”两级，支持 ship-together 约束 | SP2：一行单节点 + 欠量拆行 + 装运约束 |
+| **寻源评分** | scheduling rules 按节点优先级、距离、交付日期、运单数、成本加权评分 | SP3：可解释评分卡 |
+| **失败原因枚举** | Schedule failure reason 有 20+ 枚举 | SP8：承诺/排程失败码字典 |
+| **退货 RFO** | 退货开票退款后生成 RFO，逆向履约走独立 pipeline | SP5：逆向履约一等公民，不依附正向单 |
+
+**要点**：Sterling 最大补充是“库存节点组 + 网络级预留 + 一行单节点 + 装运约束 + 逆向独立 pipeline”。
+
+#### 2.8.2 Fluent Commerce（现代 DOM）
+
+| 机制 | 具体做法 | 对我们的含义 |
+|---|---|---|
+| **Position → Virtual Position** | 库存位置（节点 × SKU）→ 虚拟位置（网络内加 buffer）→ Virtual Catalog；ATS 由 position 计算 | SP4：事实层存 position，ATS 是派生视图 |
+| **Base / Aggregate 两级** | Base = 单位置；Aggregate = 全网位置求和 | SP4：节点/网络两级汇总 |
+| **Controls** | 按 SKU、品类、位置设 buffer、安全库存、排除，可将位置置 INACTIVE | SP4：buffer/exclusion 独立规则表 |
+| **订单与履约分离** | Order → Item → Fulfilment；Fulfilment 本质是“库存移动计划” | SP1/SP2：订单与履约天然分离 |
+| **寻源四层配置** | Sourcing Profile → Strategy（优先级/兜底）→ Condition（门槛）→ Criterion（评分或 -1 排除） | SP3：与“统一事实 + 分叉策略”同构 |
+| **寻源审计** | 分配后按剩余需求重算位置评分；写 Sourcing Audit；deterministic ref 防并发重复 | SP3/SP8：可解释 + 幂等 |
+| **拆单上限与拒绝行** | 超过 Maximum Split 停止；未满足项生成 System Rejected Fulfilment 指向拒绝位置 | SP2/SP8：拆单上限 + 拒绝履约行一等公民 |
+| **履约与承运** | Pick/Pack → FULFILLED；Dispatch → AWAITING_COURIER_COLLECTION；consignment 聚合承运 | SP6：承运交接独立状态 |
+| **退货履约** | Return Order workflow 跨订单流；CreateReturnFulfilment 生成退货履约并回写可退数量 | SP5：退货单 → 退货履约行 |
+| **配置框架** | Event → Trigger → Ruleset → Rule → Action；status 可配置；Settings 按 account/retailer 作用域 | SP0：事件-规则-动作 + 配置作用域 |
+
+**要点**：Fluent 最大补充是“position/ATS 两级汇总 + 寻源四层配置 + 拆单上限 + 拒绝履约行”。
+
+#### 2.8.3 中国电商 OMS（聚水潭 / 旺店通）
+
+| 机制 | 具体做法 | 对我们的含义 |
+|---|---|---|
+| **平台专线接入** | 淘系走奇门、拼多多走方舟、自有商城走开放平台；部分平台不回传收件人信息 | SP1：按平台分通道 + 隐私字段；SP0：契约区分 `source_channel` |
+| **幂等键含店铺** | 聚水潭 `shop_id + so_id`；旺店通 `tid + oid`；同一线上单号跨店算两单 | SP1：幂等键必须含店铺，不能只用平台单号 |
+| **平台状态与内部状态分离** | 平台状态回传；ERP 另有 WaitPay → WaitConfirm → Delivering → Sent 等内部状态 | SP1：`source_status` / `internal_status` 双字段 |
+| **组合装 / BOM** | 聚水潭 `sku_type=combine` + 原组合装回溯；旺店通组合装独立档案 | SP2：组合装展开 + 原 SKU 双视图 |
+| **赠品** | 常见做法是“0 元 + `is_gift` 标记” | SP1/SP2：赠品行一等公民，不用 0 元魔法 |
+| **拆合单血缘** | `is_split` / `merge_so_id` / `link_o_id`；拆后 tid 同、oid 不同；同买家短时多单先入“待合并” | SP2：显式父子履约行，不用魔法字段 |
+| **平台发货限制** | 子单发货平台常整单变已发货；多包裹往往只能回传一个物流号 | SP6：平台能力矩阵 + 降级策略 |
+| **多口径可用量** | 实物 − 订单占有 + 虚拟库存 + 采购在途 + 销退；另有店铺锁定数、仓库待发数 | SP4：可用量口径可配置，不写死单一公式 |
+| **预售与防超卖** | 预售编码自动标记；审核占库存、取消释放；共享/独占由店铺锁库控制 | SP4：预售批次 + 预留生命周期 |
+| **售后类型细分** | 仅退款 / 退货退款 / 退款不退货 / 换货 / 补款；换货可在审核后或退货完成后生成新单 | SP5：售后类型分离 + 换货生成时点 |
+| **退货质检** | 退回先质检，再决定回补可售或报废 | SP5：质检后回补，不直接入可售 |
+| **异常与考核** | 转异常 API / 异常标签；平台超时发货考核驱动预警 | SP8：异常队列 + 超时预警 |
+
+**要点**：中国电商 OMS 最大补充是“平台专线与幂等键 + 拆合单显式血缘 + 多口径可用量 + 售后类型细分”。
+
+#### 2.8.4 净新增结论（建议直接补进设计）
+
+1. **SP0**：配置对象需带作用域（account / retailer / shop）；新增参与方-角色关联与原因码字典（取消/修改/库存/排程失败）。
+2. **SP1**：幂等键含店铺；`source_status` 与 `internal_status` 分离；平台专线与隐私字段能力矩阵；赠品行一等公民；组合装 BOM 展开与原 SKU 双视图。
+3. **SP2**：一条订单行对应多条履约行，但**每条履约行只由一个节点履约**；欠量可拆行另选节点；新增拆单上限（Maximum Split）与“拒绝履约行”记录；ship-complete 支持行/订单两级 + ship-together 约束。
+4. **SP3**：寻源采用可解释评分卡（优先级、距离、交付日期、运单数、成本加权）；每次分配写审计；分配后按剩余需求重算；失败写排程失败原因码。
+5. **SP4**：区分“库存位置（position）”与“虚拟位置（ATS 视图）”；支持单节点与网络两级汇总；buffer / 安全库存 / 排除作为独立规则；可用量口径可配置（实物、订单占有、虚拟、在途、销退、锁库）。
+6. **SP5**：逆向履约独立状态机；售后类型细分（仅退款 / 退货退款 / 退款不退货 / 换货 / 补款）；换货新单可在审核后或退货完成后生成；退回先质检再决定回补。
+7. **SP6**：出库 shipment 独立 pipeline；承运交接单独状态；平台部分发货能力矩阵与降级（多包裹仅一个物流号）。
+8. **SP8**：异常原因码字典（排程失败、拒绝履约、平台超时）；异常队列 + 超时预警；寻源审计与幂等引用。
+
+#### 2.8.5 不建议照搬
+
+- **IBM**：7 类组织角色与主 Enterprise 继承；三套 pipeline 数十状态；节点“自持/指向”双模式；海量 reason code。
+- **Fluent**：核心逻辑写进 workflow rules（调试与版本治理成本高）；多层 Virtual Catalog / Control Group；deterministic ref 绑死 `order + choice + index`。
+- **中国电商 OMS**：`is_split` / `merge_so_id` 等魔法字段；用“0 元 + 标记”表达赠品；把平台状态直接当内部状态；依赖发货接口扣库存；厂商私有枚举（113、位掩码）；退货直接回补可售。
+
+#### 2.8.6 退货与逆向专项补充（Salesforce / SAP ARM / Manhattan / Shopify）
+
+> 承接 §2.6.5，只记录第二批产品在退货/逆向上“Oracle/Dynamics 未覆盖或表达更优”的机制。
+> 结论：净新增集中在**退货资格规则集、处置按数量拆分、退货金额的调整与税、跨渠道退货地点、补偿与退款路由分离**五块。
+
+| 产品 | 机制 | 具体做法 | 对我们的含义 |
+|---|---|---|---|
+| Salesforce OM | 退货单独立状态 | `ReturnOrder` 状态 Draft / Submitted / Approved / Canceled / Closed，与订单状态无关 | 退货头状态独立，不借用订单状态（已符合） |
+| Salesforce OM | 行级原因与补偿 | `ReturnOrderLineItem`：QuantityExpected、ReasonForReturn（Damaged / Defective / Duplicate Order / Wrong Item / Wrong Quantity / Not Satisfied / Outdated / Other）、Processing Plan、Repayment Method（Replace / Refund / Credit / Return） | 补偿方式按行决定；原因码固定 8 值只作参考，不硬编码 |
+| Salesforce OM | 收货后处理并锁行 | 检验后“处理”行 → 生成 change order + 退款/贷项；处理即行只读 | 处置过账后行终态只读（已符合） |
+| Salesforce OM | 金额 = 行调整 + 税 | `ReturnOrderItemAdjustment` / `ReturnOrderItemTax`，退货金额不等于单价 × 数量 | `credit_amount` 必须由“退货价 + 调整 + 税”快照计算，明细归 L1 |
+| SAP S/4HANA | Lean vs ARM | Lean = 退货单 + 收货 + 贷项；ARM 增加检验、按检验结果的后续物流活动、退款判定（含免费补发） | SP5 走 ARM 口径：检验结果驱动处置与补偿 |
+| SAP S/4HANA | 部分数量不同去向 | 同一退货行可按数量拆分：部分回库、部分维修、部分退供应商、部分报废 | 处置必须按“行 × 处置 × 数量”记录，单值枚举不够 |
+| SAP S/4HANA | 三类退货同框架 | 客户退货、供应商退货、库存转储退货共用后续活动框架 | `return_type` 区分来源，处置执行共用一套 |
+| Manhattan | BORIS / BISRO | 线上下单门店退、门店下单线上退；任一渠道可收退货，货落在哪就在哪可售 | 退货地点下沉到行，允许 ≠ 原发运地点 |
+| Manhattan | 补偿与退款路由 | 无小票退货、跨渠道换货；退款可原路或店铺积分；服务补救一次动作完成退款/换货/重下单 | 补偿方式与退款路由分开；退款路由归支付/L1 |
+| Shopify | 退货资格规则 | 退货窗口从“送达日”起算；按商品/政策排除；仅已履约商品可退；支持自助退货 | 窗口起算点是 `delivered_at`，不是创建时间；资格是规则集 |
+| Shopify | 行级 restocking fee | `ReturnRestockingFee`（金额 + 标题）挂在退货行；支持换货；检验后退款 | 手续费是行级事实，不是头级一个总额 |
+
+**净新增结论（建议补进设计）**
+
+1. **退货资格是规则集，不是单一截止时间**：窗口起算点 = 送达日；叠加“仅已发货/已履约、非最终销售、非拆件”等排除项；规则放 SP0，行上算 `returnable_until`。
+2. **处置必须按数量拆分记录**：SAP ARM 支持同一行部分回库、部分维修、部分退供应商、部分报废；单值 `inventory_disposition` 只能做“计划默认”，执行事实要落“行 × 处置 × 数量 × 落地库位 × 过账引用”子表。
+3. **退货金额是组合值**：退货单价 + 行级调整 + 税（Salesforce）；`credit_amount` 由服务快照计算，调整/税明细归 L1 贷项，SP5 不建金额明细表。
+4. **退货地点下沉到行**：跨渠道退货允许任一可收门店/仓，回补到落地地点；不强制等于原发运地点（Manhattan BORIS/BISRO）。
+5. **补偿方式 ≠ 退款路由**：补偿是退款/换货/店铺积分；路由是原路/店铺积分/人工，归支付域与 L1；SP5 只发退款请求并记录 `refund_status`。
+
+**不建议照搬**
+
+- Salesforce 固定 8 值原因码：我们配置化。
+- SAP ARM 的多种后续活动单据（退货采购单、维修单等）：我们只用处置执行子表 + 现有单据类型，不新增一层单据。
+- Manhattan / Shopify 把退款路由写进退货单：支付职责，不混入逆向物流事实。
+- Shopify 固定退货规则 UI：我们配置化，不写死窗口/排除条件。
+
+### 2.9 单一事实规范审视（Single Source of Truth）
+
+> 判定标准：一个事实只能有一个权威来源；其他地方要么引用，要么派生只读；不得双写、不得同义多字段、不得用状态字段承载标记。
+
+#### 2.9.1 五条判定标准
+
+| # | 标准 | 含义 | 违反信号 |
+|---|---|---|---|
+| 1 | **唯一来源（SoR）** | 每个事实有且只有一个可写表/服务 | 两个表都能改同一数量 |
+| 2 | **无存储冗余** | 可计算的量不落库 | `qty_open` 之类被存成字段 |
+| 3 | **派生只读** | 头状态、可用量视图、可退数量由事实派生 | 订单头状态被手工 UPDATE |
+| 4 | **状态单轴** | hold / 异常是独立标记，不并入状态枚举 | `status = 'on_hold'` |
+| 5 | **配置与事实分离** | 口径、阈值、优先级属于策略层配置 | 可用量公式写死在渠道代码 |
+
+#### 2.9.2 事实所有权矩阵
+
+| 事实 | 唯一权威来源 | 派生视图（只读） | 禁止的第二来源 |
+|---|---|---|---|
+| 订单原始数量/价格 | `sales_order_lines`（价格快照见 SP7） | 履约汇总 | 履约行回写订单行数量 |
+| 履约进度数量 | `fulfillment_order_lines` | 订单页进度 | 订单行另存已发/欠量 |
+| 交付累计已发量 | SP2 前：`sales_order_schedules.delivered_qty`（交付确认唯一写入）；SP2 后：`fulfillment_order_lines.qty_shipped`，schedule 降为投影 | 交付进度视图 | 两个服务各自累加 |
+| 订单头 / 履约头状态 | 履约行派生，经 `apply_projection` 落投影缓存（§6.2 H） | 查询视图 | 业务服务直接 `UPDATE ... status` |
+| 库存余额 | `inventory_balances` | 可用量 ATS/ATP | 履约行存库存快照 |
+| 预留 | `inventory_reservations` | 已占用量 | 履约行存 `reservation_id` |
+| 挂起 | `fulfillment_line_holds` | 挂起中列表 | `status = 'on_hold'` |
+| 发运 / 包裹 | `deliveries` + `delivery_line`（物理 SoR）；包裹/容器为 `handling_units`；`shipments` 仅为只读兼容视图（`write_anchor=shipment_delivery`） | 履约行物流信息（只存 FK） | 履约行重复存 `tracking_no`；另建发运事实表 |
+| 提货核销 | `fulfillment_order_lines.qty_picked_up` + `fulfillment_pickups`（核销事件/码） | 自提进度 | 头级一次性核销字段 |
+| 退货可退量 | 原履约行 `qty_shipped − 非取消退货行 qty_authorized` 派生（含在途占用，§6.6.4） | 售后页可退数量 | `return_orders` 存可退余额 |
+| 退货两轴状态 | 由退货行派生（§6.6.1） | 退货单列表 | 头状态手工改 |
+| 退货处置执行 | `return_line_dispositions`（行 × 处置 × 数量） | 退货行处置汇总 | 行上多个 `qty_*` 处置列 |
+| 退货金额 | `return_order_lines.credit_amount`（授权时定价快照：单价 + 调整 + 税） | 退款/贷项展示 | 每次退款按当前价重算 |
+| 承诺日期 | SP3 承诺结果（写回履约行两个日期字段） | 订单页展示 | 订单头另存承诺日期 |
+| 计划可用量 | SP10 计划版本（只读） | future ATP 视图 | 写回库存余额或预留 |
+
+#### 2.9.3 审视发现与处理
+
+| # | 发现 | 风险 | 处理 | 状态 |
+|---|---|---|---|---|
+| 1 | `location_id` 与潜在 `fulfillment_node_id` 会双写 | 同一地点两个来源 | 只保留 `location_id`，新增单节点约束 | 已修 |
+| 2 | `rejected` 曾并入 `cancelled` | 无法区分“可重派”与“业务取消” | 独立终态 + `reject_reason` + 头 `exception` | 已修 |
+| 3 | `qty_fulfilled` 与 `qty_shipped` 并存 | 可能被同时手工改 | 保留双字段，`qty_fulfilled` 仅由签收/提货事件写入 | 已明确 |
+| 4 | 订单头状态可能被直接更新 | 与履约行不一致 | 头状态只派生，不落库、不手工改 | 已符合 |
+| 5 | 配送/包裹信息可能落在履约行 | 与 shipment 双写 | 履约行只存 FK，运单号归 `packing_unit` | 已符合 |
+| 6 | 平台状态可能被当内部状态 | 语义折叠 | `source_status` 只读 + `internal_status` 可写 | 已明确 |
+| 7 | 可用量口径可能散落各渠道 | 多渠道口径漂移 | 统一 `stock_availability_service` + SP0 配置 `availability_caliber` | 已修 |
+| 8 | 计划可用量可能回写余额 | 交易/计划混层 | SP10 只读接口，不回写 | 已符合 |
+| 9 | `qty_open` 若落库 | 与四项数量冲突 | 保持派生不落库 | 已符合 |
+| 10 | 退货可退量若落库 | 与退货行冲突 | 派生计算，不存余额；`qty_authorized` 即占用（§6.6.4） | 已细化 |
+| 11 | 包裹实装数量与履约行数量可能不等 | 短装/多装被掩盖 | 包裹数量为独立事实（`handling_units`），差异记异常 | 待 SP6 细化 |
+| 12 | `shipments` 视图与 `deliveries` 物理表看似两个发运来源 | 误把视图当写入源 | 明确 `shipments` 只读视图 + `write_anchor`，SoR 为 `deliveries`/`delivery_line` | 已修（与现有代码一致） |
+| 13 | 交付累计量可能两处累加（`sales_order_schedules` 与履约行） | 重复计数或漏计 | SP2 迁移期单一写入规则，完成后 schedule 降为投影（§2.9.7 SSOT-04） | 新增 |
+| 14 | 契约中的 `packing_units` 实际不存在 | 引用错表 | 统一为 `handling_units`，履约行只存 FK | 已修（命名） |
+| 15 | `qty_fulfilled` 可能被多个事件写 | 数量跳变、对账困难 | 事件→字段单写映射（§2.9.7 SSOT-03）：仅签收/POD 或提货核销写 | 已明确 |
+| 16 | `credit_amount` 被误当作可重算派生 | 促销/税变更导致历史金额漂移 | 定义为授权时定价快照落库，明细归 L1 | 已明确 |
+| 17 | 退货头两轴状态可能被直接写 | 与退货行不一致 | 头状态只派生（§6.6.1） | 已符合 |
+
+#### 2.9.4 字段与命名规范
+
+- 数量统一 `qty_*`；时间统一 `*_at`；外键统一 `*_id`；来源统一 `source_*`。
+- 同一语义只允许一个字段名：禁止 `qty_ordered` 与 `qty_requested` 这类同义词并存。
+- 状态枚举固定；新增状态必须走 spec 变更，不允许代码里加隐式状态。
+- 派生字段命名 `*_view` / `*_derived`，或直接查询计算，不落业务表。
+
+#### 2.9.5 落地校验
+
+- **服务层**：数量不变式、状态守卫在写入前强校验。
+- **数据库**：唯一约束 `(fulfillment_order_id, fulfillment_line_no)`；关键外键非空约束。
+- **契约测试**：为每个事实写“唯一来源”断言（例如订单行数量不被履约流程修改）。
+- **评审清单**：新增字段先回答“它是不是已有事实的派生？”。
+
+#### 2.9.6 审视结论
+
+- **已符合**：订单头状态派生、预留 1:N、hold 独立、计划量只读、`qty_open` 不落库。
+- **本次已修**：`location_id` 单节点约束、`rejected` 独立状态、可用量口径配置化、SP0 配置补齐（`max_split` / `availability_caliber`）、发运事实收敛到 `deliveries`（`shipments` 为视图）、包裹统一命名 `handling_units`。
+- **本轮已细化**：退货可退量与在途占用（§6.6.4）、退货两轴状态与正交处置（§6.6.1 / §6.6.5）、`qty_fulfilled` 事件单写、退货金额快照口径（§6.6.7）。
+- **待细化**：包裹实装数量与履约行差异（SP6）、交付累计量迁移切换（SP2）、异常码字典（SP8）。
+
+#### 2.9.7 单一事实落地实现方案（任务分解）
+
+**落地分层**：契约层（schema 约束）→ 写入层（唯一写服务）→ 派生层（只读视图/投影）→ 守卫层（契约测试 + 架构守卫 + 对账）。四层缺一不可：只有“约定”没有守卫，双写会在第一次赶工时复发。
+
+| 任务 | 内容 | 落点（现有代码/对象） | 验收断言（可测） | 所属 |
+|---|---|---|---|---|
+| **SSOT-01** | 表→允许写入服务白名单：非白名单服务写表即失败 | `meta/tests/architecture/`（扩展现有跨域写表守卫） | 故意从非法服务写 `inventory_balances` / `return_order_lines` 时测试变红 | SP0 |
+| **SSOT-02** | 状态统一走投影：订单头/履约头/退货头/交付头状态经 `apply_projection` + `status_reducers` 写入 | `meta/core/status_projection.py`、`meta/services/status_reducers.py` | 全仓无业务服务直接 `UPDATE ... status`；投影幂等（重复执行结果不变） | SP0 → SP2/SP5 接入 |
+| **SSOT-03** | 数量事件→字段单写映射：每个 `qty_*` 只允许一个事件写 | `fulfillment_order_lines`、`return_order_lines`、`delivery_line` | 契约测试逐字段断言：其它事件执行后该字段不变 | SP2（退货部分 SP5） |
+| **SSOT-04** | 交付累计量单一写入：SP2 前 `sales_order_schedules.delivered_qty` 唯一写；SP2 后履约行唯一写，schedule 转只读投影 | `shipment_service`、`sales_order_schedules`、`fulfillment_order_lines` | 一次交付确认只累加一次；切换后旧字段冻结，回填前后账实一致 | SP2 |
+| **SSOT-05** | 只读视图复用 `shipments` 模式（`object_type: view` + `write_anchor`）：订单头状态、可退量、处置汇总 | `shipments` 现有实现为模板 | 视图不可直接写；写请求必达唯一服务入口 | SP2 / SP5 |
+| **SSOT-06** | 派生量不落库清单 + “时点快照”例外登记 | schema 评审；清单纳入 §2.9.2 | `qty_open` / `qty_returnable` / 退款进度不建列；快照类（`credit_amount`、价格、地址、承诺日期）必须注明“授权时快照” | SP0 |
+| **SSOT-07** | 口径配置外置：可用量口径、拆单阈值、退货窗口/资格、提货超时 | SP0 配置（`availability_caliber` / `max_split` / `return_eligibility_rules` / `pickup_hold_days`） | 配置缺失时调用直接失败，不允许代码兜底默认值 | SP0 |
+| **SSOT-08** | 双写对账任务：视图 vs 物理表、schedule vs 履约行、可退量 vs 已授权合计 | 异常队列（SP8）+ 定时任务 | 人为制造 1 条差异能在对账报表中检出并进异常队列 | SP8（SP2/SP5 提供基准） |
+| **SSOT-09** | 迁移与回填：存量订单/计划行/交付单回填履约行与退货授权，幂等可重跑 | 迁移脚手架（SP0） | 回填两次结果一致；回填后旧字段只读 | SP2 / SP5 |
+| **SSOT-10** | 字段评审清单固化：新增字段先答五问（已有事实？可派生？谁唯一写？由哪个事件写？迁移影响？） | spec 模板 + CR 检查 | 新 schema PR 未填五问不允许合并 | SP0 起长期 |
+
+**执行顺序（与 §13 对齐）**
+
+1. **阶段 A（SP0/SP4）**：SSOT-01/02/06/07 先落基座；SSOT-03 先出映射草案（不写代码）。
+2. **SP2**：SSOT-03/04/05 全量落地，SSOT-09 做存量回填。
+3. **SP5**：复用 SSOT-02/03/05 处理退货两轴、可退量、处置汇总；SSOT-03 扩退货事件。
+4. **SP6**：补包裹实装数量（`handling_units`）与履约行差异，接入 SSOT-08 对账。
+5. **SP8/SP9**：对账与异常队列成型；渠道 adapter 只能调用唯一服务入口（SSOT-01 守卫覆盖）。
+
+**明确不做**：不引入 CDC/消息总线做多写同步；不建第二套库存/订单事实表；不以“定时修数”代替唯一写入口。
+
+#### 2.9.8 元数据模型驱动合规审视（新增对象）
+
+> 依据：`.trae/rules/meta-model-schema-sync.md`（YAML 唯一真相源）、`docs/specs/spec-bo-metadata-single-source-2026-11-11.md`（R1–R8 / E1–E9 / 四集合门禁）、`docs/architecture/02-yaml-conventions-v2.md`。
+> **结论先行**：本 spec 的对象在“形状 / 枚举 / 关系”上可直接落 YAML；但在**声明层**（状态机、动作、权限、`field_policies`、取号、精度、视图）仍只是文档约定，未达到“元数据驱动 + 单一事实”。新增对象必须“先 YAML 后代码”，否则会复制既有 D1–D5 漂移。
+
+**合规矩阵**
+
+| 维度 | 规范要求（单一来源） | 本 spec 新增对象现状 | 判定 | 必须补的声明 / 约束 |
+|---|---|---|---|---|
+| 形状 / DDL | YAML 唯一源，`sync_schema` diff → dry-run → execute | 仅有文档字段表，无 YAML | 缺失 | 6 个对象 + 3 个视图 YAML；禁手写建表迁移 |
+| 单据六件套 | `document.{number_field,business_date_field,state_field}` | 履约头已有；退货头未声明 | 部分覆盖 | `return_order` 补 document 块 |
+| 枚举 | `enum_values`（`label/color/category/is_initial`） | 两轴/处置/提货状态散在正文 | 缺失 | 全量枚举声明，禁 Python 字面量 |
+| 状态机 | `transitions` + `rules`（`action_ref/state_field/from_states/to_state/triggers/ui_hints`） | 未声明 | 缺失 | 每个**主状态机**一个 transitions 块 |
+| 状态 × 字段 | `field_policies` | 未声明（当前全仓空转） | 缺失 | 授权后、过账后、终态只读策略 |
+| 动作 | `action_runtime`（`action_ref/handler/permission/governance/idempotent/input/output`） | 未声明 | 缺失 | 见 §2.9.8 动作矩阵 |
+| 权限 | R3 单一声明源 + R2 单段码 + R6 四集合 CI | 未声明 | 缺失 | `authorization.permissions` 权威，动作只引用 |
+| 关系 / 值帮助 | `relations` + `value_help` + relation_types 注册表 | 未声明 | 缺失 | 行→头、处置→行、核销→履约行 |
+| 视图对象 | `object_type: view` + `write_anchor`（`shipments` 模式） | 派生视图未定 | 部分覆盖 | 可退量/处置汇总/状态视图一律 view |
+| 取号 | `numbering` 声明 | `return_no` / `pickup_code` 未声明 | 缺失 | E6 统一取号，禁服务内拼号 |
+| 精度 | 统一 `rounding`，金额/数量精度显式 | `credit_amount` / 数量精度未定 | 缺失 | 复用 E5 精度单源 |
+| 子表 / 行号 | `ui_view_config.child_object` + 行唯一键 | 无 `(header_id, line_no)` 唯一约束 | 缺失 | 行对象全部加组合唯一索引 |
+
+**对象声明清单（YAML 要点）**
+
+| 对象 | YAML | 必须声明 | 特别约束 |
+|---|---|---|---|
+| `fulfillment_order`（改造） | `fulfillment_order.yaml` | 保留现有 document/aspects；`ui_view_config` 增 `child_object: fulfillment_order_line`；`action_runtime`: split / cancel | 拆行不修改订单行数量 |
+| `fulfillment_order_line`（新） | `fulfillment_order_line.yaml` | 父关系、`line_no`、`qty_*`、`unique(fulfillment_order_id, line_no)`、终态 `field_policies` | 不建 `document` 块（非单据） |
+| `return_order`（新） | `return_order.yaml` | `document: return_no/return_date/reverse_status`；`business_key: return_no`；`aspects: [audit_aspect, document_type_aspect]`；transitions 只声明 `reverse_status`；六个动作 | `refund_status` 不建状态机（外部/派生进度） |
+| `return_order_line`（新） | `return_order_line.yaml` | 父关系、`line_no`、`qty_*`、`credit_amount`、`unique(return_order_id, line_no)` | 授权后数量字段只读；`credit_amount` 为快照 |
+| `return_line_dispositions`（新） | `return_line_disposition.yaml` | 父关系、`disposition/qty/location_id`、`inventory_txn_id` 唯一、`posted_at` 非空只读 | append-only（`deletion_policy: restrict`），更正靠反向过账 |
+| `fulfillment_pickups`（新） | `fulfillment_pickup.yaml` | 1:1（`unique(fulfillment_order_id)`）、`pickup_code` 取号、`picked_up_at` 只读 | 核销动作幂等键 = `pickup_code` |
+| `fulfillment_line_holds`（新） | `fulfillment_line_hold.yaml` | hold / release 动作、字段策略 | 不写 `status='on_hold'` |
+| 派生视图 ×3 | view 声明 | `object_type: view` + `write_anchor` | 可退量、处置汇总、订单状态；禁止建物理派生表 |
+
+**动作与权限矩阵**（编码遵循 R2 单段 `{bo}:{action}`，声明遵循 R3）
+
+| action_ref | permission | governance | idempotent | 关键校验 |
+|---|---|---|---|---|
+| `fulfillment_order.split` | `fulfillment_order:split` | audit | 否 | 拆分数量 = 原行未履约量，留拆分原因 |
+| `fulfillment_line.hold` / `release` | `fulfillment_order:update` | audit | 是 | 走 hold 表，不改履约行状态 |
+| `fulfillment_order.verify_pickup` | `fulfillment_order:pickup` | audit | 是 | 幂等键 `pickup_code`；行级核销 |
+| `return_order.authorize` | `return_order:authorize` | audit | 否 | 并发不超退；批准即占用可退量 |
+| `return_order.receive` | `return_order:receive` | audit | 否 | 收货不直接改库存余额 |
+| `return_order.inspect` | `return_order:inspect` | audit | 否 | 检验结果驱动拆行/处置 |
+| `return_order.post_disposition` | `return_order:dispose` | audit | 是 | 每次过账唯一 `inventory_txn_id` |
+| `return_order.request_refund` | `return_order:refund` | audit | 是 | 只发请求，路由归支付/L1 |
+| `return_order.cancel` | `return_order:cancel` | audit | 否 | 释放未收货行的可退量占用 |
+
+> 约束：动作必须显式声明，**禁止依赖 canonical 回退**（F9 根因）；在 E1 落地前，`action_runtime.permission` 与 `authorization.permissions` 必须一致，由 CI 四集合校验拦截分歧。
+
+**元数据门禁任务（MD-01 ~ MD-08）**
+
+| 任务 | 内容 | 落点 | 验收 | 所属 |
+|---|---|---|---|---|
+| **MD-01** | YAML 先行：对象/视图 YAML 评审通过后才写服务 | `meta/schemas/` | 无 YAML 声明的对象不允许提交服务代码 | SP0 |
+| **MD-02** | DDL 单源：YAML diff → dry-run → execute | `sync_schema` 流程（E2） | 迁移脚本由 diff 生成；无手写建表 | SP0 |
+| **MD-03** | 状态机单源：`transitions`/`rules` 唯一，服务层禁转移表 | YAML + 状态服务（E4） | 删除/禁止 Python 转移常量；非法转移被拦 | SP0 → SP2/SP5 |
+| **MD-04** | `field_policies` 启用：授权后/过账后/终态只读 | 新对象 YAML | 越权改已授权数量或已过账处置被拒 | SP5 |
+| **MD-05** | 权限声明闭环：权威声明 + 动作引用 + 四集合 CI | E1/E7/E9 门禁 | `引用集−声明集/入库集` 为空，否则 exit 1 | SP0 起长期 |
+| **MD-06** | 动作运行时入链：`registry.call` 过审计/组织范围/字段策略/事件 | `bo_action_registry`（D3 修复） | 退货动作与通用 CRUD 合规性等价 | SP0 |
+| **MD-07** | 精度与取号：`credit_amount` 用 `rounding`；`return_no`/`pickup_code` 用 `numbering` | E5/E6 | 金额误差可复现为 0；取号不重复 | SP5 / SP6 |
+| **MD-08** | 视图禁令：派生只做 `object_type: view` + `write_anchor` | `shipments` 为模板 | 视图不可写；无物理派生表 | SP5 |
+
+**与 SSOT 任务的关系**：§2.9.7 管“事实写入与派生”，本节管“声明与门禁”。新增对象两条线都要过——缺 YAML 声明不得写服务，缺 SSOT 守卫不得宣称完成。验收顺序固定为：YAML 评审 → diff dry-run → 服务实现 → 契约测试 → CI 四集合 + SSOT 守卫。
+
+---
+
+## 3. 统一 / 分叉判定原则
+
+**三问判定法**
+
+1. 这个对象是否承载“货物或资金的真实移动”？是 → 必须统一（订单、交付、库存、退货）。
+2. 这个差异是否只影响“流程步骤/规则”？是 → 用配置或策略表达，不新建对象（拆单、寻源、促销、支付）。
+3. 这个差异是否会产生“第二份事实”？会 → 禁止（例如为电商单独建库存表）。
+
+**结论**
+
+| 类别 | 对象 | 判定 |
+|---|---|---|
+| 统一事实 | 订单头/行、交付单、库存余额/流水/预留、退货单、价格快照 | 一套 |
+| 统一 + 扩展 | 履约单（头统一，行新增）、客户/伙伴（party 统一） | 一套 + 扩展 |
+| 策略分叉 | 渠道、订单类型、承诺方式、拆单、寻源、促销、支付、退货规则 | 配置/策略 |
+| 独立应用 | 电商前台、OMS 编排、分析与报表 | 可独立部署，但事实回主库 |
+
+---
+
+## 4. 现有对象统一矩阵
+
+| 对象 | 现有实现 | 复用判断 | 缺口 |
+|---|---|---|---|
+| 销售订单 | `sales_orders` + `sales_order_lines` | 直接复用 | 缺 `channel` / `order_type` / `order_source` |
+| 订单履约状态 | `sales_order_fulfillment_service` 聚合 | 直接复用 | 无 |
+| 履约单头 | `fulfillment_orders`（客户/站点/交付方式） | 骨架复用 | 无行子对象、无数量 |
+| 履约行 | 无（需求在 `wave_line` / 预留） | **新建** | `fulfillment_order_lines` |
+| 订单拆分 | 无独立决策服务 | **新建策略** | 行级拆分与数量分配 |
+| 寻源/选址 | `fulfillment_routing_service` 仅选工作流模板 | 扩展 | 未按库存可用性/距离/成本选址 |
+| 交付/发运 | `deliveries`（`doc_type` 统一） | 直接复用 | 缺包裹/箱维度 |
+| 库存余额 | `inventory_balances` | 直接复用 | 缺安全库存/冻结字段口径 |
+| 库存流水 | `inventory_transactions` + 过账服务 | 直接复用 | 无 |
+| 库存预留 | `inventory_reservations`（硬/软、TTL、状态机） | 高度复用 | 需确认过期自动释放任务 |
+| 可用量/ATP | `stock_availability_service` | 扩展 | 未扣安全库存/冻结；在途默认不计 |
+| 波次/拣货 | `wave_allocation_service`（FEFO/FIFO 等） | 直接复用 | 无 |
+| 发运/签收 | `shipment_service` + `deliveries` | 直接复用 | 无 |
+| 退货 | 销售退走订单 + `sales_return` 交付单 | **新建 RMA** | `return_orders` + 行 |
+| 自提 | `fulfillment_type=pickup` + `site_id` | 扩展 | 提货单/核销码/门店备货 |
+| 价格/促销 | `pricing_determinations` + 行内折扣 | 扩展 | 促销主数据与价格快照 |
+| 客户/伙伴 | `parties` + `party_relations` | 直接复用 | B2C 消费者用 `party_type=person` |
+
+---
+
+## 5. 目标架构
+
+```text
+┌──────────────── 渠道前台（可独立） ────────────────┐
+│  B2B 销售单 / 门店 POS / 电商网站·小程序·平台      │
+└───────────────────────┬────────────────────────────┘
+                        │ 统一订单入口（幂等键 + 来源号）
+┌───────────────────────▼────────────────────────────┐
+│ 订单层：sales_orders / sales_order_lines            │
+│  channel · order_type · order_source · 价格快照     │
+└───────────────────────┬────────────────────────────┘
+                        │ 拆单 / 承诺
+┌───────────────────────▼────────────────────────────┐
+│ 履约决策层（OMS 语义）                              │
+│  fulfillment_orders（头：客户/地点/方式/收货人）    │
+│  fulfillment_order_lines（行：订单行/物料/数量）    │
+│  sourcing decision（可用量·距离·成本·单点优先）     │
+└──────────┬────────────────────────────┬────────────┘
+           │ 分配                        │ 例外
+┌──────────▼──────────┐        ┌────────▼─────────┐
+│ 库存层（唯一账本）   │        │ 异常队列          │
+│ balances / ledger   │        │ 短拣·拒单·超时    │
+│ reservations(TTL)   │        └──────────────────┘
+│ 可用量口径          │
+└──────────┬──────────┘
+           │ 波次/拣货/打包
+┌──────────▼────────────────────────────────────────┐
+│ 执行层：wave / tasks → deliveries（发运/收货）      │
+└──────────┬────────────────────────────────────────┘
+           │ 逆向
+┌──────────▼────────────────────────────────────────┐
+│ 逆向层：return_orders / return_order_lines          │
+│  → deliveries(doc_type=sales_return) → 库存流水     │
+└───────────────────────────────────────────────────┘
+```
+
+**架构约束**
+- 库存只有一套账本；任何渠道不得直写余额，只能通过库存流水。
+- 订单事实只有一个入口；前台订单必须先落 `sales_orders`（或渠道暂存后转换），不得直接生成交付单。
+- 履约单只做分组与状态，执行仍由工作流驱动。
+- 退货必须有退货单；交付单只是退货的执行载体。
+
+---
+
+## 6. 对象细化
+
+### 6.1 `sales_orders` 扩展
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `channel` | enum | `b2b` / `retail` / `ecommerce` |
+| `order_type` | string | 订单类型（标准/退货/换货/自提/预售），对齐 SAP 单据类型语义 |
+| `order_source` | string? | 来源系统/平台（网站、POS、第三方平台） |
+| `source_order_no` | string? | 外部订单号，配合租户内唯一索引做幂等 |
+| `price_snapshot` | json? | 下单时价格/促销快照（B2C 必填，B2B 可选） |
+
+> 不新增 `sales_order_b2c` 表；差异字段可空，由 `order_type` 与服务校验约束。
+
+### 6.2 `fulfillment_orders` + 新增 `fulfillment_order_lines`
+
+**头（复用现有）**：`customer_account_id`、`site_id`（履约地点）、`fulfillment_type`（delivery/pickup/ship_from_store）、`delivery_mode`、`status`。
+
+**行（新建 `fulfillment_order_lines`，SP2 字段契约）**
+
+> 定位：履约行是“可独立分配、发运、核销”的最小执行单位。一条销售订单行可拆成 1..N 条履约行；拆单只拆履约行，**不修改销售订单行数量**。
+
+**A. 标识与关联**
+
+| 字段 | 类型 | 必填 | 约束 / 默认 | 说明 |
+|---|---|---|---|---|
+| `id` | integer | 是 | PK | 技术主键 |
+| `fulfillment_order_id` | integer | 是 | FK → `fulfillment_orders.id` | 所属履约单 |
+| `fulfillment_line_no` | string(40) | 是 | 同履约单内唯一 | 行号，如 `FO-202612-0001-01` |
+| `order_line_id` | integer | 是 | FK → `sales_order_lines.id` | 来源销售订单行 |
+| `parent_line_id` | integer | 否 | 自引用 FK | 拆出父履约行（首拆为空） |
+| `split_seq` | integer | 是 | 默认 1 | 同一订单行下的拆出序号 |
+| `change_version` | integer | 是 | 默认 1 | 变更版本号；变更生成新版本行 |
+| `superseded_by_line_id` | integer | 否 | 自引用 FK | 被哪条新版本行取代（终态行只读） |
+
+**B. 物料与地点**
+
+| 字段 | 类型 | 必填 | 约束 / 默认 | 说明 |
+|---|---|---|---|---|
+| `item_id` | integer | 是 | FK | 物料 |
+| `uom_id` | integer | 是 | FK | 单位 |
+| `location_id` | integer | 否 | 软分配时为空 | 分配地点/仓库；**即履约节点**，不另建 `node_id` |
+| `lot_id` | integer | 否 | 批次管理物料必填 | 批次/序列号维度 |
+
+> **单节点约束**：一条履约行只能有一个非空 `location_id`。需要多地点履约时必须拆成多条履约行（拆单），不得在一行内放多个地点，也不得新增 `fulfillment_node_id` 与 `location_id` 双写。
+
+**C. 数量（核心不变式）**
+
+| 字段 | 类型 | 必填 | 约束 / 默认 | 说明 |
+|---|---|---|---|---|
+| `qty_requested` | numeric(18,4) | 是 | > 0 | 本履约行需求量（拆单后） |
+| `qty_allocated` | numeric(18,4) | 是 | 默认 0，≤ `qty_requested` | 已预留数量 |
+| `qty_shipped` | numeric(18,4) | 是 | 默认 0，≤ `qty_allocated`（负卖配置可放宽） | 已发运数量 |
+| `qty_fulfilled` | numeric(18,4) | 是 | 默认 0，≤ `qty_shipped` | 已完成数量（送货=签收，自提=提货） |
+| `qty_cancelled` | numeric(18,4) | 是 | 默认 0 | 已取消数量 |
+| `qty_backordered` | numeric(18,4) | 是 | 默认 0 | 欠量/待补数量 |
+| `qty_open` | — | 派生 | 不落库 | `qty_requested − qty_fulfilled − qty_cancelled − qty_backordered` |
+
+**数量不变式（服务层强校验）**
+1. `qty_requested = qty_fulfilled + qty_cancelled + qty_backordered + qty_open`
+2. `qty_allocated ≤ qty_requested`；`qty_fulfilled ≤ qty_shipped ≤ qty_allocated`（负卖开启时仅放宽 `qty_shipped`）
+3. 同一订单行下所有**当前版本**履约行的 `qty_requested` 之和 = 原订单行数量
+4. 已发运/已开票的履约行禁止减少 `qty_requested`，只能走退货或补单
+
+**D. 状态与时间戳**
+
+`status` 枚举（只追加时间戳，不覆盖历史）：
+
+`pending` → `allocated` → `released` → `picking` → `packed` → `shipped` → `delivered`
+自提分支：`packed` → `picked_up`
+拒绝分支：`pending` / `allocated` → `rejected`（寻源拒绝或节点拒单，可重派）
+终态：`fulfilled` / `cancelled` / `rejected`；部分完成用 `partially_fulfilled` 标记（不替代终态判定）。
+
+> `rejected` 与 `cancelled` 语义不同：`rejected` = 地点/分派拒绝，原履约行终止但允许按父行重派生成新履约行；`cancelled` = 业务取消，不再重派。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `status` | string(24) | 是 | 默认 `pending`；状态机见下 |
+| `allocated_at` / `shipped_at` / `delivered_at` / `picked_up_at` / `cancelled_at` / `rejected_at` | datetime | 否 | 对应状态首次进入时间 |
+| `short_reason` | string(200) | 否 | 短拣/缺货原因 |
+| `reject_reason` | string(200) | 否 | 寻源拒绝/节点拒单原因（`rejected` 时必填） |
+| `status_reason` | string(200) | 否 | 最近一次状态变更原因 |
+
+**状态迁移与守卫**
+
+| 当前 | 事件 | 目标 | 守卫条件 |
+|---|---|---|---|
+| `pending` | allocate | `allocated` | 可用量足够；无生效 hold |
+| `allocated` | release | `released` | 已生成拣货任务 |
+| `released` | pick | `picking` | 拣货开始 |
+| `picking` | pack | `packed` | 拣货数量 = `qty_allocated` |
+| `packed` | ship | `shipped` | 发运确认成功，库存已扣减 |
+| `shipped` | deliver | `delivered` | 签收确认 |
+| `packed` | pickup | `picked_up` | 自提核销成功 |
+| 任一执行态 | partial | `partially_fulfilled` | `0 < qty_fulfilled < qty_requested` |
+| 任一执行态 | complete | `fulfilled` | `qty_fulfilled + qty_cancelled = qty_requested` |
+| 任一非终态 | cancel | `cancelled` | 仅未发运部分可取消；已发运走退货 |
+| `pending` / `allocated` | reject | `rejected` | 寻源拒绝或节点拒单；记录 `reject_reason` |
+| 终态 | 任意修改 | — | 禁止，只能新建版本行 |
+
+**E. 承诺、拆分与交付**
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `promised_ship_date` | date | 否 | SP3 输出的最早发货日 |
+| `promised_delivery_date` | date | 否 | SP3 输出的最早收货日 |
+| `split_reason` | string(32) | 否 | `insufficient_inventory` / `multi_location` / `partial_promise` / `customer_request` / `channel_rule` |
+| `shipment_id` | integer | 否 | 交付/发运单（FK） |
+| `packing_unit_id` | integer | 否 | 包裹/装箱单元（FK） |
+
+**F. 关联事实（不在本表存字段）**
+
+| 关联 | 方式 | 说明 |
+|---|---|---|
+| 预留 | `inventory_reservations.source_type='fulfillment_line'` + `source_id` | 1:N，不在履约行存 `reservation_id` |
+| 挂起 | 独立表 `fulfillment_line_holds` | `hold_code`、来源、原因、作用域、释放人/时间 |
+| 履约事件 | `task_events` / 审计日志 | 状态迁移、数量变更、拆分、释放 hold |
+| 退货引用 | 退货行引用 `fulfillment_line_id` | 支持按履约行计算可退数量 |
+
+**G. 索引与唯一约束**
+
+- 唯一：`(fulfillment_order_id, fulfillment_line_no)`
+- 普通索引：`order_line_id`、`status`、`location_id`、`shipment_id`、`parent_line_id`
+
+**H. 头状态派生规则（不单独写头状态）**
+
+- 全部履约行 `cancelled` → 头 `cancelled`
+- 全部履约行 `fulfilled` → 头 `completed`
+- 存在 `rejected` 且无其他活跃行 → 头 `exception`（待重派或转欠量）
+- 任一履约行 `partially_fulfilled` → 头 `in_progress`（部分履约）
+- 其余有执行中行 → 头 `in_progress`；无执行中行 → 头 `planned`
+
+> 以上契约同时兼容 §2.6 的两家差异：发运确认与账务过账分开记时间戳（Dynamics 两级），订单头状态由履约行派生（Oracle 取最远行的口径可映射到同一规则）。
+
+### 6.3 可用量口径
+
+```text
+available = on_hand
+          − Σ(未过期 open/partially_fulfilled 的 qty_reserved − qty_fulfilled)
+          − safety_stock
+          − frozen_qty
+```
+
+- `inbound` 默认不计入；需要“可承诺在途”时由调用方显式开启。
+- 安全库存与冻结按 `item × location × segment` 配置，不按渠道建表。
+- 口径实现收敛到 `stock_availability_service`，所有渠道调用同一函数。
+- 口径本身（是否含在途/虚拟/销退、预留扣减范围）由 SP0 配置 `availability_caliber` 决定；服务只读配置，不硬编码，也不允许渠道各写一套。
+
+#### 6.3.1 交易可用量 vs 计划可用量（SP4 / SP10）
+
+| 维度 | 交易可用量（SP4） | 计划可用量（SP10 / SCP） |
+|---|---|---|
+| 回答的问题 | 现在这一单能不能承诺 | 未来某周/某仓能供多少 |
+| 数据 | 余额、预留、冻结、安全库存、在途开关 | 预测、在途、计划订单、产能、多级 BOM |
+| 时效 | 实时 | 批次（小时/天） |
+| 时间形态 | 当前时点 | 时间桶 |
+| 权威性 | 订单承诺唯一依据 | 计划建议，不直接承诺 |
+| 写入 | 写预留 | 写计划版本，不回写余额 |
+
+- **边界**：SCP 不得改写库存余额；ATP 不得内嵌预测逻辑；计划可用量只能作为 ATP 的可选输入（开关 + 版本 + 置信度）。
+- **现有基础**：`inventory_reservation_service` 已有 `available_on_hand()` / `atp()` / `expire_reservations()`；SP4 是补齐口径，不是从零新建。
+- **SP10 触发条件（任意 2 条）**：采购提前期 > 补货周期；多仓 DRP；S&OP/产能约束；CTP/多级 BOM 承诺；预测准确率纳入考核。
+- **接口约定**：交易侧返回 `available_now + available_future[]`；计划侧发布 `planned_supply(item, location, bucket, qty, confidence, version)`。
+
+### 6.4 预留生命周期
+
+- 硬分配：钉 `location/batch`；软分配：只占数量。
+- 必须带 `valid_to`（TTL），到期自动释放并写审计。
+- 状态：`open → partially_fulfilled → fulfilled`；异常分支 `expired` / `cancelled`。
+- 发运过账时核销预留，禁止重复扣减。
+
+### 6.5 寻源决策（新增服务）
+
+输入：履约行、候选地点、实时可用量、运输成本/时效、渠道优先级。
+规则优先级：
+1. 单点满足整单优先；
+2. 可用量充足优先；
+3. 距离/时效最优；
+4. 成本最优；
+5. 拆单仅在收益大于新增运费与体验损失时发生。
+
+输出：履约行 → 地点/数量分配，写预留，不直接写库存余额。
+
+### 6.6 退货（RMA）
+
+> 依据 §2.6.5。退货单同时承载“逆向物流”和“退款”两类事实，因此分两轴，不合并成一个 `status`。
+
+#### 6.6.1 两条状态轴
+
+| 轴 | 字段 | 值域 | 说明 |
+|---|---|---|---|
+| 逆向物流 | `reverse_status` | `draft` → `authorized` → `in_transit` → `received` → `inspected` → `disposed` → `closed`；旁路 `cancelled` / `rejected` | 行级推进，头级派生 |
+| 财务退款 | `refund_status` | `none` / `pending` / `partial` / `refunded` / `rejected` | 由贷项事实驱动，不由收货状态推导 |
+
+- 头 `reverse_status` = 活跃行的最慢进度；全部 `closed` → `closed`；存在 `rejected` 且无活跃行 → `exception`。
+- `refund_mode=credit_only` 允许 `authorized → closed`，不经过 `received / inspected / disposed`。
+- 行 `rejected`（检验/审核不通过）≠ `cancelled`（主动撤销）：前者保留原因与证据，后者只释放占用。
+
+#### 6.6.2 退货单头 `return_orders`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `return_no` | string | 是 | RMA 号，`RT-<yyyyMM>-<seq>`，业务键，生成后不可改 |
+| `return_type` | enum | 是 | `customer_return` / `supplier_return` / `exchange` / `warranty` |
+| `source_channel` | enum | 是 | `b2b` / `retail` / `ecommerce` |
+| `source_order_id` | int | 否 | 原销售订单；空 = 无单退货 |
+| `refund_mode` | enum | 是 | `physical`（收货后退款）/ `credit_only`（仅退款不收货） |
+| `return_reason_code` | string | 是 | 头级原因码，行可覆盖；SP0 配置项 |
+| `valid_until` | datetime | 是 | 退货单整体截止（无原单/手工退货使用）；有原单时以行 `returnable_until` 为准 |
+| `reverse_status` | enum | 是 | 头级派生的逆向物流状态 |
+| `refund_status` | enum | 是 | 财务退款轴 |
+| `credit_note_id` | int | 否 | L1 贷项引用，退款事实的唯一出口 |
+| `replacement_order_id` | int | 否 | 换货生成的独立销售订单 |
+| `return_location_id` | int | 否 | 默认退货收货地点；行可覆盖（跨渠道退货，§6.6.8） |
+| `notes` | string | 否 | 备注 |
+
+#### 6.6.3 退货行 `return_order_lines`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `return_line_no` | string | 行号，唯一约束 `(return_order_id, return_line_no)` |
+| `source_order_line_id` / `source_fulfillment_line_id` | int 可空 | 原订单行/原履约行；可退量与成本回冲的校验依据 |
+| `returnable_until` | datetime 可空 | 行级可退截止：`delivered_at + return_window_days`，叠加排除规则；有原单时以此为准（§6.6.4） |
+| `returnable_until` | datetime 可空 | 行级可退截止：`delivered_at + return_window_days`，叠加排除规则；有原单时以此为准 |
+| `item_id` / `uom_id` | int | 物料/单位；配置物料必须整件退 |
+| `qty_requested` | decimal | 申请数量 |
+| `qty_authorized` | decimal | 批准数量，≤ 可退量；**批准即占用** |
+| `qty_in_transit` | decimal | 已寄出、未收货 |
+| `qty_received` | decimal | 实收数量（只登记，不改库存） |
+| `qty_accepted` / `qty_rejected` | decimal | 检验判定，`qty_received = qty_accepted + qty_rejected` |
+| `credit_action` | enum | `credit` / `no_credit` |
+| `inventory_disposition` | enum | 处置**计划**（默认值，可空）；实际执行落子表 `return_line_dispositions`（§6.6.5） |
+| `return_location_id` | int 可空 | 本行退货收货地点；空 = 取头 |
+| `replacement_action` | enum | `none` / `replace` |
+| `replacement_item_id` | int 可空 | 替换物料，可不同于原物料 |
+| `inspection_required` | bool | 是否需检验；true 时收货先进隔离库位 |
+| `quarantine_location_id` | int 可空 | 检验/隔离库位 |
+| `reverse_status` / `refund_status` | enum | 行级两轴 |
+| `reason_code` | string | 行级原因，默认取头 |
+| `charge_amount` | decimal | 退货运费/手续费快照（正 = 向客户收，负 = 退款加项） |
+| `credit_amount` | decimal | 贷项金额快照（退货价 ± 费用），只由服务计算 |
+| `parent_line_id` / `split_seq` | int / int | 部分收货拆行血缘 |
+| `superseded_by_line_id` | int 可空 | 拆行后原行的替代引用 |
+
+#### 6.6.4 可退量与占用
+
+```text
+qty_returnable(order_line) =
+    qty_shipped(order_line)
+  − Σ qty_authorized(退货行 where reverse_status not in (cancelled, rejected))
+```
+
+- 占用发生在**创建/批准退货行**，不是收货后；否则并发退货会超退（Oracle 口径）。
+- 校验 `qty_authorized ≤ qty_returnable`，违反直接拒绝，不做“自动截断”。
+- 取消退货行、超期关闭、检验全拒，均释放占用。
+- 已开票未发货的取消项：`refund_mode=credit_only`，走 `authorized → closed`，不进入收货。
+- `qty_returnable` 是派生值，不落库；售后页面用只读视图计算。
+- 资格校验 = `returnable_until` 未过期 + 原行已发货/已履约 + 非最终销售/非不可退拆件；规则集由 SP0 `return_eligibility_rules` 配置，窗口从 `delivered_at` 起算（Shopify 口径）。
+
+**数量不变式**
+1. `qty_received ≤ qty_authorized`（超出必须先追加授权）。
+2. `qty_accepted + qty_rejected = qty_received`。
+3. 处置执行子表数量合计 ≤ `qty_accepted`（§6.6.5）。
+4. 行进入 `closed` 后数量只读。
+
+#### 6.6.5 处置模型：三个正交字段
+
+不建 `disposition` 组合枚举（Dynamics 六码会与退货类型、退款方式相乘）。字段语义见 §6.6.3，组合映射如下：
+
+| 业务形态 | `credit_action` | `inventory_disposition` | `replacement_action` | 对应 Dynamics |
+|---|---|---|---|---|
+| 仅退款不收货 | credit | none | none | Credit only |
+| 退款并回库 | credit | restock | none | Credit |
+| 换货并回库 | credit | restock | replace | Replace and credit |
+| 换货并报废 | credit | scrap | replace | Replace and scrap |
+| 原样退回客户 | no_credit | return_to_customer | none | Return to customer |
+| 退款并报废 | credit | scrap | none | Scrap |
+
+- `inventory_disposition=none` 只允许 `credit_only` 或尚未收货；实物退货在收货后必须落具体去向。
+- `replacement_action=replace` 必须带 `replacement_timing`（`advance` / `on_disposition`）并生成独立销售订单。
+- 新增业务形态只允许新增字段值组合，禁止扩组合枚举。
+
+**处置执行子表 `return_line_dispositions`**（行 × 处置 × 数量）
+
+行上的 `inventory_disposition` 只是**计划/默认值**，实际执行必须落子表，否则“部分回库 + 部分报废 + 部分返修”无法表达：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `return_line_id` | int | 退货行引用（必填） |
+| `disposition` | enum | 本次实际处置：`restock` / `scrap` / `repair` / `return_to_vendor` / `return_to_customer` |
+| `qty` | decimal | 本次处置数量（同一行可多条、可多次分批） |
+| `location_id` | int | 处置落地地点（回库仓、报废仓、维修仓等） |
+| `posted_at` | datetime | 过账时间 |
+| `inventory_txn_id` | int | 库存流水引用（每过账一次写一条，唯一） |
+| `notes` | string | 备注（如报废原因、检验结论） |
+
+- 不变式：同一退货行的子表 `qty` 合计 ≤ 该行 `qty_accepted`，且按 `disposition` 分组后仍成立。
+- 每次过账必须经库存过账服务生成 `inventory_txn_id`；已过账的子表行只读，更正靠反向过账 + 新增行，不 UPDATE 原行。
+- 已删除行级 `qty_restocked` / `qty_scrapped` / `qty_returned_to_vendor` / `qty_returned_to_customer` 四个数量列，改用“查询子表聚合”作为只读派生视图。
+
+#### 6.6.6 收货、拆行与检验
+
+1. 收货只写 `qty_received`，不改库存；库存动作在处置过账时发生。
+2. 实收 < 授权：系统拆成 `x`（实收，继续流转）与 `y`（未到，保持 `authorized`）；`y` 可等待、取消或到期关闭。**拆行由系统执行，禁止手工拆**（Oracle 同口径）。
+3. `inspection_required=true` 时，收货入 `quarantine_location_id`，`inventory_disposition` 暂空，检验完成才赋值；隔离期间禁止改处置。
+4. 处置过账按行执行：`restock` 入可用库存、`scrap` 入报废、`repair` 入维修仓、`return_to_vendor` 触发供应商退货、`return_to_customer` 净零。
+5. 未齐数量不允许“先关闭再补退”，只能保留行或拆新行。
+
+#### 6.6.7 换货与贷项
+
+- `replacement_timing` 按 `return_type × source_channel` 在 SP0 配置；替换单是独立 `sales_orders(order_type=exchange)`，用 `replacement_order_id` 引用。
+- `advance` 与 `on_disposition` 互斥；已按提前换货发出后，不得再选 `replace` 处置，切换需取消退货行重建。
+- 退款不建独立单据：`refund_status` 只是进度，金额由行 `credit_amount` 汇总派生；贷项由 L1 生成，`credit_note_id` 回填。
+- `credit_amount` = 退货单价快照 + 行级调整（促销折让/退货手续费/运费退补）+ 税快照（Salesforce `ReturnOrderItemAdjustment` 口径）；补贴/补偿金额明细归 L1，SP5 只汇总。
+- 补偿方式与退款路由分离：即时补偿、优惠券、原路退回互不冲突；`refund_route`（原卡/余额/线下）归支付域与 L1，SP5 只发退款请求，不持有路由规则。
+- 部分退款按行计算；`refund_status=partial` 必须能追溯到具体行。
+
+#### 6.6.8 与交付、库存的接线
+
+- 退货物流复用 `deliveries(doc_type='sales_return')`，行引用 `return_order_line_id`；不新建退货库存表。
+- 库存回补/报废统一走库存过账服务（唯一写入口），退货服务不得直接写余额。
+- 退货占用**不写** `inventory_reservations`：它占用的是“可退量”，不是可售库存，避免污染可用量口径。
+- 跨渠道退货（BORIS/BISRO）：退货地点可以是任一可收退货的门店/仓，不要求等于原发运地点；库存回补记到**实际落地地点**，行级 `return_location_id` 覆盖头默认值。
+- 无单退货用渠道售后单号做幂等：`tenant + source_system + source_return_no` 唯一。
+
+### 6.7 自提（BOPIS）
+
+- `fulfillment_type=pickup`，`site_id` 指向门店；门店库存就是 `inventory_balances` 的一个 location，不建门店库存表。
+- 履约行增 `qty_picked_up`（行级核销数量）；**禁止只做头级一次性核销**（Dynamics POS 整单折叠口径不采用，见 §2.6.4）。
+- 提货扩展表 `fulfillment_pickups`（1:1 履约单）：`pickup_code`（一次性核销码）、`pickup_contact_name` / `pickup_contact_phone`、`ready_at`、`pickup_expires_at`、`picked_up_at`、`pickup_operator_id`。
+- 部分提货按行核销：已提行 `fulfilled`，未提行保持 `packed`；全部行核销后头才 `completed`。部分提货不得把未提行数量置 0。
+- 超时未提：`pickup_expires_at` 到期由任务取消未提行 → 释放预留 → 触发退款/原路退回；不允许无限期占用库存。`pickup_hold_days` 归 SP0 配置。
+- 核销只写履约行与提货记录；库存余额减少由库存过账完成（消耗预留并出库），不在履约行直接改余额。
+- 门店发货（ship-from-store）复用同一履约行，仅 `fulfillment_type=ship_from_store`，不建第二套门店单据。
+
+### 6.8 价格快照
+
+- 下单时把价格、折扣、促销来源写入 `sales_order_lines` 或 `price_snapshot`。
+- B2B 合同价、零售门店价、B2C 促销价走不同定价策略，但落同一价格明细结构。
+
+---
+
+## 7. 复用 / 扩展 / 新建清单
+
+### P0（必须先做）
+
+1. 新增 `fulfillment_order_lines`，打通“订单行 → 履约行 → 预留”。
+2. 可用量口径补齐安全库存/冻结，统一到 `stock_availability_service`。
+3. 预留过期自动释放任务与审计。
+4. 横切（贯穿 P0–P2）：单一事实守卫与状态投影接入（§2.9.7 SSOT-01/02）；元数据声明先行（§2.9.8 MD-01/02/05），无 YAML 声明不写服务代码。
+
+### P1（决策与逆向）
+
+4. 新增寻源决策服务（地点/数量分配），与工作流模板选择解耦。
+5. 新建 `return_orders` / `return_order_lines`，迁移现有退货动作。
+6. 订单增加 `channel` / `order_type` / `order_source` / `source_order_no`。
+
+### P2（体验与对账）
+
+7. 自提核销、门店备货状态。
+8. 包裹/物流单号维度。
+9. 价格快照与促销主数据。
+10. 统一异常队列（短拣、拒单、超时）。
+
+---
+
+## 8. 与现有代码的映射
+
+| 能力 | 现有文件 | 处理方式 |
+|---|---|---|
+| 销售订单 | `meta/schemas/sales_order.yaml` | 加字段，不改状态机骨架 |
+| 履约单 | `meta/schemas/fulfillment_order.yaml` | 保留头，新增行 schema |
+| 履约行 | 新建 `meta/schemas/fulfillment_order_line.yaml` | 先 YAML 声明后建表（§2.9.8） |
+| 履约路由 | `meta/services/fulfillment_routing_service.py` | 保留模板选择；新增寻源服务 |
+| 库存余额/流水 | `meta/schemas/inventory_balance.yaml`、`inventory_transaction.yaml` | 不动 |
+| 预留 | `meta/schemas/inventory_reservation.yaml`、`inventory_reservation_service.py` | 补过期任务，口径复用 |
+| 可用量 | `meta/services/stock_availability_service.py` | 扩展安全库存/冻结 |
+| 波次分配 | `meta/services/wave_allocation_service.py` | 不动 |
+| 交付/发运 | `meta/schemas/delivery.yaml`、`shipment_service.py` | 不动，补包裹维度列 |
+| 退货 | `sales_order_return_actions.py` | 改为调用 `return_orders`；新建 `return_order.yaml` / `return_order_line.yaml` / `return_line_disposition.yaml`（先声明，§2.9.8） |
+| 履约状态回卷 | `sales_order_fulfillment_service.py` | 不动 |
+
+---
+
+## 9. 迁移与兼容
+
+- 所有新增字段可空，存量 B2B 单据不受影响。
+- 新表由 YAML diff 生成迁移并先 dry-run（禁手写 DDL，§2.9.8 MD-02）；不改现有表主键与状态枚举。
+- 新增对象的枚举、状态机、动作、权限必须先于服务代码声明（§2.9.8），否则不允许合入。
+- 状态迁移继续以 YAML `transitions:` 为唯一真源。
+- 旧退货入口保留一个版本，内部转为 `return_orders`，避免前端同时改。
+- 不启用双写；同一事实只允许一个写入路径。
+
+---
+
+## 10. 验收标准（DoD）
+
+1. 同一 SKU 在 B2B 订单、门店自提、电商订单中扣减的是同一套库存余额与流水。
+2. 一个订单行可拆成多个履约行，分别在不同地点履约，状态可回卷到订单。
+3. 可用量查询在扣减安全库存/冻结后，不出现超卖；预留过期能自动释放。
+4. 寻源能在“单点满足”和“拆单”之间按规则决策，并留下决策依据。
+5. B2B 退货、B2C 退货、换货都生成统一退货单，并能驱动退货交付与库存回补。
+6. 自提订单可核销，核销后库存与订单状态一致。
+7. 所有新增对象具备审计、幂等键与状态机，无裸写库存余额。
+8. 单一事实守卫通过：表→写服务白名单无违规、状态全部经投影、每个 `qty_*` 只有一个写入事件、派生量未落库；双写对账零差异（§2.9.7）。
+
+---
+
+## 11. 风险与反模式
+
+| 风险/反模式 | 后果 | 规避 |
+|---|---|---|
+| 为电商单独建库存表 | 双账本、超卖、对账失败 | 统一库存内核，渠道只改口径参数 |
+| 把渠道差异做成大量 nullable 字段 | 表膨胀、状态机分叉 | 四维配置矩阵 + 扩展表 |
+| 履约单没有行 | 无法拆单/部分发货 | 先做 `fulfillment_order_lines` |
+| 寻源与工作流模板混在一起 | 规则不可解释、难调优 | 决策层与执行层解耦 |
+| 退货只做“反向发货” | 无 RMA、无法统计退货率 | 退货单独立 |
+| 可退量用“已收货”扣减 | 并发退货超退 | 用 `qty_authorized` 在批准时占用（§6.6.4） |
+| 退货单只用一个 `status` | 物流与退款进度互相卡死 | 两轴状态（§6.6.1） |
+| 退货处置用单值枚举 + 多个数量列 | 部分回库/部分报废无法表达 | 处置执行子表（§6.6.5） |
+| 多渠道各自写订单 | 订单事实分裂 | 统一订单入口 + 来源号幂等 |
+
+---
+
+## 12. 待决策项
+
+1. 电商前台订单是否先落“渠道暂存表”再转 `sales_orders`，还是直接落主表？
+2. 安全库存的配置粒度：`item × location` 还是 `item × location × segment`？
+3. 拆单经济性阈值（运费/时效/体验）由谁配置、是否按渠道不同？
+4. 退货单与退款单是否合并？（**已定**：不合并，退款是退货单的 `refund_status` 轴 + 贷项 `credit_note_id` 引用，见 §6.6.1 / §6.6.7）
+5. 包裹维度是否 P2 必做，还是等物流对接时再建？
+
+---
+
+## 13. 子项目规划（宏观）
+
+### 13.1 规划原则
+
+1. **先事实、后决策、再体验**：库存与订单事实稳定后，才做寻源、自提、前台接入。
+2. **配置先行**：四维配置矩阵（`channel × order_type × fulfillment_type × return_type`）未冻结，后续子项目不开工。
+3. **一个子项目只改一类事实**：禁止跨子项目双写库存或订单。
+4. **每个子项目独立可验收**：有明确的出口标准，不依赖“大爆炸”上线。
+5. **渠道接入最后做**：前台只做体验，事实必须回主库。
+
+### 13.2 子项目总览
+
+| 编号 | 子项目 | 目标 | 主要交付 | 依赖 | 优先级 |
+|---|---|---|---|---|---|
+| **SP0** | 配置与契约基座 | 冻结四维配置与统一契约 | 字典/校验、幂等键规则、审计字段、迁移脚手架、feature flag、拆单上限 `max_split`、可用量口径 `availability_caliber` | 无 | P0 |
+| **SP1** | 订单统一入口 | 所有渠道订单落同一 `sales_orders` | 字段扩展、渠道适配器接口、来源号幂等、订单变更边界 | SP0 | P0 |
+| **SP2** | 履约行与拆单 | 订单行可拆到多个履约行/地点 | `fulfillment_order_lines`、拆分接口、部分履约、状态回卷 | SP1 | P0 |
+| **SP3** | 寻源与承诺 | 按可用量与规则选地点并承诺 | Sourcing Service、规则优先级、拆单经济性、决策日志、ATP | SP2、SP4 | P1 |
+| **SP4** | 库存可用量口径 | 统一可用量公式与预留生命周期 | 安全库存/冻结、在途开关、TTL 自动释放、统一 API | SP0 | P0 |
+| **SP5** | 退货与逆向 | 统一 RMA，覆盖 B2B/B2C/换货 | `return_orders`/行（两轴状态、可退量占用、处置执行子表、退货资格规则）、贷项/换货引用、复用退货交付单 | SP1、SP4 | P1 |
+| **SP6** | 全渠道履约体验 | 自提、门店发货、包裹追溯 | 行级提货核销、超时释放、门店备货、ship-from-store、包裹/物流号 | SP2、SP4 | P2 |
+| **SP7** | 价格与促销快照 | 历史订单价格可复现 | 快照结构、定价策略接口、促销主数据最小集 | SP1 | P2 |
+| **SP8** | 异常与运营可观测 | 异常可查可重试，指标可看 | 异常队列、决策日志、超卖率/拆单率/履约时效/退货率 | SP2、SP3、SP5 | P2 |
+| **SP9** | 渠道前台接入 | 前台只做体验，事实回主库 | 电商/POS/第三方平台 adapter、契约测试、失败重试队列 | SP1、SP3 | P2 |
+| **SP10** | 供应计划与计划可用量（SCP） | 未来时间桶的预计可供量 | 预测/MRP/DRP、计划供应、future ATP 接口 | SP4、SP3 | 触发后立项 |
+
+### 13.3 阶段与依赖
+
+```text
+阶段 A（基座）      SP0 ──┬──> SP1 ──> SP2 ──> SP3
+                         └──> SP4 ──┘        │
+阶段 B（逆向/体验）                          ├──> SP5
+                                            └──> SP6
+阶段 C（支撑/接入）   SP1 ──> SP7
+                      SP2/SP3/SP5 ──> SP8
+                      SP1/SP3 ──> SP9
+```
+
+- **阶段 A**：SP0 与 SP4 可并行；SP1 依赖 SP0；SP2 依赖 SP1；SP3 依赖 SP2 + SP4。
+- **阶段 B**：SP5、SP6 可并行，均依赖阶段 A 的履约与库存能力。
+- **阶段 C**：SP7 只依赖 SP1，可与阶段 B 并行；SP8 最后做；SP9 放最后，避免前台倒逼内核。
+- **阶段 D（按触发）**：SP10 供应计划在命中触发条件后立项，只消费 SP4/SP3 的事实，不回写库存。
+
+### 13.4 各子项目边界与出口标准
+
+**SP0 配置与契约基座**
+- 范围：四维字典、幂等键与来源号规则、审计字段、迁移脚手架、开关。
+- 不做：业务逻辑、UI。
+- 出口：配置矩阵评审通过；存量单据不受影响；非法组合被校验拦截；单一事实四层守卫（写服务白名单、状态投影、派生清单、配置外置）可用；新增对象 YAML 声明完整（六件套/枚举/状态机/动作/权限/视图），元数据校验器与四集合 CI 通过。
+
+**SP1 订单统一入口**
+- 范围：订单字段扩展、B2B/POS/电商适配器接口、重复提交幂等、取消/改量边界。
+- 不做：履约拆分、寻源。
+- 出口：同一外部单号重复提交不产生重复订单；三渠道样例单可落库。
+
+**SP2 履约行与拆单**
+- 范围：履约行对象、拆分规则接口、部分履约、订单状态回卷、与预留接线。
+- 不做：寻源算法、自提核销。
+- 出口：一单多地 E2E；拆单后订单状态正确；取消未履约行可释放预留；交付累计量单一写入（schedule 转投影）；数量事件单写契约测试通过。
+
+**SP3 寻源与承诺**
+- 范围：地点/数量分配、单点优先、拆单经济性、ATP 承诺、决策日志。
+- 不做：运输路径优化、动态定价。
+- 出口：单点优先生效；拆单有决策依据；超卖为 0。
+
+**SP4 库存可用量口径**
+- 范围：安全库存/冻结、在途开关、预留 TTL 自动释放、统一可用量 API。
+- 不做：新建库存表、WMS 作业算法。
+- 出口：所有渠道调用同一 API；过期释放有审计；账实一致回归通过。
+
+**SP5 退货与逆向**
+- 范围：退货单/行、三类退货、可退量占用、两轴状态、正交处置、换货与贷项引用、退货交付与库存回补、退货率指标。
+- 不做：客服工单系统、售后审批流配置平台、退款结算（沿用 L1 贷项）。
+- 出口：B2B 退、B2C 退、换货三类闭环；并发退货不超退（可退量含在途占用）；部分收货可拆行且处置/回补正确；`credit_only` 无收货可关闭；可退量/处置汇总/两轴状态均为只读派生，无第二来源。
+
+**SP6 全渠道履约体验**
+- 范围：行级提货核销、超时未提释放与退款、门店备货、ship-from-store、包裹/物流单号。
+- 不做：门店 POS 收银、门店排班。
+- 出口：行级核销后订单与库存一致；部分提货不整单完成；超时未提释放预留；包裹可追溯；包裹实装数量（`handling_units`）与履约行差异可对账检出。
+
+**SP7 价格与促销快照**
+- 范围：价格快照结构、合同价/门店价/促销策略接口、促销主数据最小集。
+- 不做：完整促销引擎、优惠券平台。
+- 出口：任一历史订单可还原价格构成。
+
+**SP8 异常与运营可观测**
+- 范围：异常队列、决策日志、超卖率/拆单率/履约时效/退货率/幂等拦截指标。
+- 不做：完整 BI 平台、数仓。
+- 出口：异常可查询可重试；核心指标可看图。
+
+**SP9 渠道前台接入**
+- 范围：电商/POS/第三方平台适配器、契约测试、失败重试与对账。
+- 不做：自建商城前台。
+- 出口：三渠道契约测试通过；重复单/失败单可对账。
+
+**SP10 供应计划与计划可用量（SCP，触发后立项）**
+- 范围：预测、MRP/DRP、计划供应、future ATP 接口、计划版本。
+- 不做：回写库存余额、替代交易 ATP、跨法人内部交易链。
+- 出口：计划可用量可按时间桶查询；计划版本可追溯；不影响现货 ATP 口径。
+
+### 13.5 决策门（Gate）
+
+| Gate | 条件 | 不通过的处理 |
+|---|---|---|
+| **G0** | 四维配置矩阵冻结，非法组合可拦截 | 不进入 SP1 |
+| **G1** | 统一订单入口上线，重复订单率为 0 | 不进入 SP2 |
+| **G2** | 履约行与拆单 E2E 通过（一单多地） | 不进入 SP3 |
+| **G3** | 可用量口径上线，0 超卖，过期预留自动释放 | 不进入 SP3/SP5 |
+| **G4** | 寻源单点优先生效且有决策日志 | 不进入 SP6/SP9 |
+| **G5** | 三类退货闭环，库存回补正确 | 不进入 SP8 验收 |
+| **G6** | 全渠道对账一致（库存唯一账本） | 不宣称全渠道就绪 |
+
+### 13.6 度量指标
+
+| 指标 | 定义 | 目标 |
+|---|---|---|
+| 超卖率 | 超卖订单行 / 总订单行 | 0 |
+| 重复订单率 | 幂等拦截后的重复单 / 总单 | 0 |
+| 拆单率 | 拆成 2 个以上履约行的订单 / 总订单 | 可解释、可配置 |
+| 履约时效 | 下单到发货/核销的时长分布 | 按渠道设阈值 |
+| 退货处理时长 | 退货申请到回补/退款完成 | 按渠道设阈值 |
+| 账实差异 | 库存余额与流水推算值差异 | 0 |
+
+### 13.7 子项目细化模板
+
+每个子项目单独一份 spec，命名 `spec-oms-<sp>-<topic>-<yyyy-mm-dd>.md`，固定章节：
+
+1. 目标与非目标
+2. 对象/字段/状态机（`transitions` 为唯一真源）
+3. 服务与 API 契约（幂等、错误码、权限）
+4. 迁移与兼容（存量数据、开关、回滚）
+5. 测试策略（单测/集成/E2E，入口 `python d:\filework\test.py`）
+6. DoD（可观测、可回滚、可审计）
+7. 风险与待决策
+
+### 13.8 建议的细化顺序
+
+`SP0 → SP4 → SP1 → SP2 → SP3 → SP5 → SP6 → SP7 → SP8 → SP9 → SP10（触发后）`
+
+理由：先冻结配置与可用量口径，再打通订单与履约；逆向与体验建立在履约行之上；支撑与前台接入最后做，避免返工。
+
+---
+
+## 14. 参考来源
+
+- [SAP S/4HANA SD 交货类型与项目类别](https://open-exam-prep.com/study-guides/sap-s4hana-sd/shipping-outbound-delivery/outbound-delivery-documents)
+- [SAP Customer Activity Repository（零售 POS/库存）](https://www.sap.cn/products/crm/customer-activity-repository.html)
+- [SAP Retail / CAR / POS 集成实践](https://rginsys.com/industries/sap-for-retail)
+- [SAP Commerce Cloud 订单复制到 S/4HANA](https://easihub.com/community/t/integrating-sap-commerce-cloud-with-s-4hana-for-orders-and-stock/22882)
+- [SAP 集成异步模式（订单/库存/发货）](https://docs.aws.amazon.com/de_de/sap/latest/general/rise-commerce-cloud.html)
+- [Oracle Retail Order Management Suite 26.2](http://docs.oracle.com/en/industries/retail/retail-oms-suite-cloud/26.2.401.0/index.html)
+- [Oracle Order Management Implementation Manual：ATP](http://docs.oracle.com/cd/E26401_01/doc.122/e48842/T373258T377249.htm)
+- [Salesforce FulfillmentOrder](https://developer.salesforce.com/docs/atlas.en-us.228.0.order_management_developer_guide.meta/order_management_developer_guide/sforce_api_objects_fulfillmentorder.htm)
+- [Salesforce OrderSummary](https://developer.salesforce.com/docs/atlas.en-us.254.0.object_reference.meta/object_reference/sforce_api_objects_ordersummary.htm)
+- [Salesforce ReturnOrder](https://developer.salesforce.com/docs/atlas.en-us.262.0.object_reference.meta/object_reference/sforce_api_objects_returnorder.htm)
+- [Dynamics 365 Commerce 门店订单履约](https://learn.microsoft.com/en-us/dynamics365/commerce/order-fulfillment-overview)
+- [Dynamics 365 Commerce 客户订单/POS](https://learn.microsoft.com/zh-cn/dynamics365/commerce/customer-orders-overview)
+- [Dynamics 365 DOM 跨法人履约](https://learn.microsoft.com/bs-latn-ba/dynamics365/commerce/dom-cross-legal-entity-fulfillment)
+- [NetSuite 履行库存](http://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_N2281951.html)
+- [NetSuite Retail Edition](https://www.netsuite.com/portal/assets/pdf/brochure-retail.pdf)
+- [NetSuite Distributed Order Management](https://www.netsuite.co.uk/portal/uk/products/ecommerce/products/order-management.shtml)
+- [Manhattan ActiveOrder](https://www.manh.com/en-in/our-solutions/omnichannel-software-solutions/activeorder)
+- [Manhattan ActiveStore](https://www.manh.com/solutions/omnichannel-software-solutions/activestore)
+- [Shopify 统一商务（单一订单/库存账本）](https://www.shopify.com/blog/unified-commerce)
+- [Shopify B2B 共享/独立库存](https://www.shopify.com/au/enterprise/blog/b2b-on-shopify)
+- [Oracle Fusion Cloud Order Promising（ATP 规则 / 寻源 / 最小拆分）](https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/24a/fascp/using-order-promising.pdf)
+- [Oracle Order Promising 指南（legacy PDF）](https://docs.oracle.com/cd/G31366_01/trans/G26575-01/using-order-promising.pdf)
+- [Oracle Fusion Order Management：Fulfillment Line Splits](http://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/23b/fauom/fulfillment-line-splits.html)
+- [Oracle Fusion Order Management：REST API 更新与拆分履约行](http://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/25c/faiom/use-rest-api-to-update-and-split-fulfillment-lines.html)
+- [Oracle Fusion Order Management：履约变更管理（change order）](http://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/26c/faiom/overview-of-managing-change-that-occurs-during-order-fulfillment.html)
+- [Dynamics 365：交付日期控制方法（Sales lead time / ATP / CTP）](https://learn.microsoft.com/en-us/dynamics365/supply-chain/sales-marketing/delivery-dates-available-promise-calculations)
+- [Dynamics 365：使用 CTP 计算交付日期](https://learn.microsoft.com/en-us/dynamics365/supply-chain/master-planning/planning-optimization/calculate-delivery-dates-using-ctp)
+- [Dynamics 365 Commerce：DOM 运行与结果](https://learn.microsoft.com/en-us/dynamics365/commerce/dom-runs-results)
+- [Dynamics 365 Commerce：DOM 跨法人履约](https://learn.microsoft.com/en-us/dynamics365/commerce/dom-cross-legal-entity-fulfillment)
+- [Oracle Fusion：Order Management 状态总览](https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/25b/fauom/order-management-statuses.html)
+- [Oracle Fusion：编排过程步骤设置](https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/26a/faiom/guidelines-for-setting-up-orchestration-process-steps.html)
+- [Oracle Fusion：Fulfillment Tasks](https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/23b/faiom/fulfillment-tasks.html)
+- [Oracle Fusion：编排过程分配](https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/26c/faiom/guidelines-for-assigning-orchestration-processes.html)
+- [Oracle Fusion：销售订单挂起（Hold）](https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/26d/fauom/sales-order-hold.html)
+- [Oracle Fusion：Shipments](https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/26c/famlo/shipments.html)
+- [Oracle Fusion：Pack Shipments](https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/26c/famlo/pack-shipments.html)
+- [Oracle Fusion：退货销售订单](https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/26c/fauom/return-sales-orders.html)
+- [Oracle Fusion：RMA（退货授权）](https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/24b/famlo/return-material-authorization.html)
+- [Oracle Fusion：销售订单错误修复](https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/26c/fauom/fix-errors-in-sales-orders.html)
+- [Dynamics 365 Commerce：订单履约总览](https://learn.microsoft.com/en-us/dynamics365/commerce/order-fulfillment-overview)
+- [Dynamics 365 Commerce：POS 履约设置](https://learn.microsoft.com/en-us/dynamics365/commerce/Order-fulfillment-POS-setup)
+- [Dynamics 365 Commerce：订单挂起](https://learn.microsoft.com/en-us/dynamics365/commerce/work-with-order-holds)
+- [Dynamics 365 Commerce：POS 退货](https://learn.microsoft.com/en-us/dynamics365/commerce/pos-returns)
+- [Dynamics 365 Supply Chain：退货处置方式](https://learn.microsoft.com/en-us/dynamics365/supply-chain/sales-marketing/specify-how-to-dispose-of-returned-items)
+- [Dynamics 365 Supply Chain：销售退货流程（RMA/处置码/费用）](https://learn.microsoft.com/zh-cn/dynamics365/supply-chain/sales-marketing/sales-returns)
+- [Oracle Retail OMS：退货管理（原因码/处置）](http://docs.oracle.com/en/industries/retail/retail-oms-suite-cloud/24.1.101.0/romtg/c_managing_returns.htm)
+- [Oracle Retail OMS：退货订单行（原因/处置/仓库）](http://docs.oracle.com/en/industries/retail/retail-oms-suite-cloud/24.1.101.0/rommh/returnOrderLine.htm)
+- [Oracle Fusion：接收退回物料](https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/25c/fauom/receive-returned-items.html)
+- [Salesforce：ReturnOrder 对象](https://developer.salesforce.com/docs/atlas.en-us.262.0.object_reference.meta/object_reference/sforce_api_objects_returnorder.htm)
+- [Salesforce：ReturnOrderLineItem（原因/补偿方式）](https://developer.salesforce.com/docs/atlas.en-us.262.0.object_reference.meta/object_reference/sforce_api_objects_returnorderlineitem.htm)
+- [Salesforce：ReturnOrderItemAdjustment（行级调整）](https://developer.salesforce.com/docs/atlas.en-us.246.0.object_reference.meta/object_reference/sforce_api_objects_returnorderitemadjustment.htm)
+- [SAP S/4HANA：Advanced Returns Management](https://www.sappress.com/introducing-advanced-returns-management-with-sap-s4hana_5908/)
+- [Shopify：退货与取消规则](https://help.shopify.com/en/manual/fulfillment/managing-orders/returns/return-rules)
+- [Shopify：ReturnRestockingFee](https://shopify.dev/docs/api/customer/2026-10/objects/ReturnRestockingFee)
+- [Manhattan：逆向物流与 BORIS/BISRO](https://www.manh.com/our-insights/resources/articles/reverse-logistics-ultimate-guide)
+- [Dynamics 365 Commerce：异步单据框架](https://learn.microsoft.com/en-us/dynamics365/commerce/async-document-framework)
+- [Dynamics 365 Supply Chain：非 WMS 发运销售订单](https://learn.microsoft.com/en-us/dynamics365/supply-chain/sales-marketing/tasks/ship-sales-orders-without-warehousing)
+- [Dynamics 365 Commerce：DOM 处理](https://learn.microsoft.com/en-us/dynamics365/commerce/dom-processing)
+- [IBM Sterling OMS：订单履约 pipeline](https://www.ibm.com/docs/en/order-management-sw/10.0?topic=pipelines-order-fulfillment-pipeline)
+- [IBM Sterling OMS：出库 shipment pipeline](https://www.ibm.com/docs/en/order-management-sw/10.0?topic=shipments-outbound-shipment-pipeline)
+
+**内部规范（本文引用）**
+
+- `.trae/rules/meta-model-schema-sync.md`（YAML 唯一真相源与 DDL 派生）
+- `docs/specs/spec-bo-metadata-single-source-2026-11-11.md`（R1–R8 / E1–E9 / 四集合门禁）
+- [IBM Sterling OMS：sourcing / scheduling rules](https://www.ibm.com/docs/en/order-management-sw/10.0?topic=sourcing-scheduling-rules)
+- [IBM Sterling OMS：组织角色与参与方关联](https://www.ibm.com/docs/en/order-management-sw/10.0?topic=organization-organizations-roles-participant-associations)
+- [IBM Sterling OMS：逆向物流 pipeline](https://www.ibm.com/docs/en/order-management-sw/10.0?topic=overview-reverse-logistics-pipeline)
+- [IBM Sterling：ATP 计算公式](https://www.ibm.com/support/pages/formula-used-atp-calculation)
+- [Fluent Commerce：领域模型](https://docs.fluentcommerce.com/by-type/knowledge_tracks/foundations/domain-model-entities)
+- [Fluent Commerce：销售渠道可用量管理](https://docs.fluentcommerce.com/by-type/sales-channel-availability-management)
+- [Fluent Commerce：Sourcing Criteria 工作方式](https://docs.fluentcommerce.com/by-type/knowledge_tracks/all-about-responsive-sourcing/how-sourcing-criteria-work)
+- [Fluent Commerce：部分履约与寻源配置](https://docs.fluentcommerce.com/building-blocks/createpartialfulfilmentwithsourcingprofile)
+- [Fluent Commerce：拒绝履约](https://docs.fluentcommerce.com/building-blocks/createrejectedfulfilment)
+- [聚水潭开放平台：订单上传](https://openweb.jushuitan.com/dev-doc?docType=4&docId=18)
+- [聚水潭开放平台：库存查询](https://openweb.jushuitan.com/dev-doc?docType=3&docId=15)
+- [聚水潭开放平台：售后上传](https://open.jushuitan.com/document/2176.html)
+- [旺店通开放平台：API 总表](https://open.wangdian.cn/open/apidoc)
+- [旺店通开放平台：创建原始订单](https://open.wangdian.cn/open/apidoc/doc?path=trade_push.php)
+- [旺店通开放平台：库存查询](https://open.wangdian.cn/open/apidoc/doc?path=stock_query.php)
+- [旺店通开放平台：退换管理](https://open.wangdian.cn/open/apidoc/doc?path=refund_query.php)

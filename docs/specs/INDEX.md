@@ -6,8 +6,9 @@
 
 ## （根目录） (370)
 
+- [研究：项目类型的四层对象模型（商务层 / 履约层 / 主数据层 / 结构配置层）](spec-project-type-object-model-research-2026-10-31.md) · 319 行 · 2026-12-06
 - [细化稿：G4 工程 BOM 消费方（工程变更单 + 差异应用）](spec-project-g4-engineering-bom-2026-11-03.md) — v1.7 · 903 行 · 2026-12-06
-- [全渠道供应链对象统一架构（OMS / 零售 / 电商）](spec-oms-supply-chain-unified-architecture-2026-12-06.md) · 1007 行 · 2026-12-06
+- [全渠道供应链对象统一架构（OMS / 零售 / 电商）](spec-oms-supply-chain-unified-architecture-2026-12-06.md) · 1450 行 · 2026-12-06
 - [前端分层执行 Spec（WP1–WP4）](spec-frontend-layering-execution-2026-12-05.md) · 441 行 · 2026-12-06
 - [Siemens Teamcenter PLM 对象模型深化研究](research-teamcenter-plm-object-model-2026-12-06.md) · 704 行 · 2026-12-06
 - [SAP PLM 对象模型深化研究（经典 ECM 主线）](research-sap-plm-object-model-2026-12-06.md) · 575 行 · 2026-12-06
@@ -248,7 +249,6 @@
 - [统一需求—执行体系 里程碑计划](spec-unified-demand-execution-milestone-2026-10-31.md) · 175 行 · 2026-11-07
 - [研究稿：工艺路线（Routing）与流程生产主数据 — Oracle / SAP 对标与后续域细化方案](spec-routing-process-manufacturing-benchmark-2026-11-01.md) — 研究稿 · 1098 行 · 2026-11-07
 - [D5 任务清单：调拨发货侧红冲](spec-reversal-platform-d5-tasks-2026-11-06.md) · 47 行 · 2026-11-07
-- [研究：项目类型的四层对象模型（商务层 / 履约层 / 主数据层 / 结构配置层）](spec-project-type-object-model-research-2026-10-31.md) · 319 行 · 2026-11-07
 - [实施方案：G15 ETO — Oracle 引用式 + SAP 任务轴](spec-project-g15-eto-solution-2026-11-04.md) — P1 · 475 行 · 2026-11-07
 - [研究稿：ETO（按单设计）头部产品研究 — SAP 专题](spec-project-g15-eto-sap-benchmark-2026-11-04.md) — 研究稿（仅研究 · 503 行 · 2026-11-07
 - [研究稿：ETO 双雄深度对比 — Oracle vs SAP](spec-project-g15-eto-oracle-vs-sap-2026-11-04.md) — 研究稿（仅研究 · 389 行 · 2026-11-07
