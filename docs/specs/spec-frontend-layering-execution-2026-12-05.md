@@ -352,7 +352,7 @@ T9 仍未合并（`?? meta/tests/test_code_size_ratchet.py`、`?? meta/tests/cod
 T9 由本工作流直接并入 main（此前为未跟踪文件，无其他分支/会话在合并）：
 
 - 新增 `meta/tests/test_code_size_ratchet.py` + `meta/tests/code_size_baseline.json`；基线按 §5.4 重映射：18 条改名（含 `TaskDetailDrawer`）、删除 4 条已拆小、补登 `src/views/mobile/MobileTaskExecute.vue`（885）。
-- 首次合入时对 12-04 之后 main 上已提交的增长对齐一次（此后只减不增）：`work_execution_service.py` 3007→3614（WMS P2 `a9f33105`…`ea404a25`）、`attachment_service` 900→911、`computation_service` 977→978、`handling_unit_service` 2950→2952、`rebate_settlement_service` 873→874、`rebate_volume_service` 837→838、`serial_number_service` 2680→2681、`work_order_service` 2733→2734；并登记分层拆分产物 `meta/services/manage_service.py`（815）。
+- 首次合入时对 12-04 之后 main 上已提交的增长对齐一次（此后只减不增）：`work_execution_service.py` 3007→3614（WMS P2 `a9f33105`…`ea404a25`）、`attachment_service` 900→911、`computation_service` 977→978、`handling_unit_service` 2950→2952、`rebate_settlement_service` 873→874、`rebate_volume_service` 837→838、`serial_number_service` 2680→2681、`work_order_service` 2733→2734；并登记分层拆分产物 `meta/services/manage_service.py`（815）。该 8 项对齐已于 2026-12-06 确认接受，此后按“只减不增”执行。
 - 验收：`test_code_size_ratchet.py` 2/2 通过；分层守卫 11/11 通过；构建沿用 WP3 结果（`[chunk-cycles] OK: 138 个 chunk`）。
 
 ---
