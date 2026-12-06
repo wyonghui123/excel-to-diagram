@@ -272,8 +272,8 @@ $env:TEST_PROJECT_ROOT='d:\filework\excel-to-diagram'; python d:\filework\test.p
 
 T9 仍未合并（`?? meta/tests/test_code_size_ratchet.py`、`?? meta/tests/code_size_baseline.json`，无任何分支提交）。只读比对当前 `src/**/*.{js,vue}` 与基线，结论：**T9 合并后必须先重映射基线路径**，否则 `test_new_files_under_limit` 会因 18 个「新路径」>800 行而红。
 
-- 当前 src >800 行：38 个；基线 src 条目 46 个；基线命中且超限：0。
-- 基线路径失效：22 个（17 个为改名、5 个已拆小或删除）。
+- 当前 src >800 行：42 个；基线 src 条目 43 个（重映射后）；基线命中且超限：0。
+- 基线路径失效：22 个（18 个为改名、4 个已拆小）。
 - 需改值（同值搬迁，取实测较小值）：
 
 | 基线旧路径（行数） | 当前路径（行数） |
@@ -295,58 +295,63 @@ T9 仍未合并（`?? meta/tests/test_code_size_ratchet.py`、`?? meta/tests/cod
 | `src/views/AADiagramApp/components/LayoutControlPanel.vue`（2077） | `src/components/diagram/LayoutControlPanel.vue`（1892） |
 | `src/views/SystemManagement/components/PermissionConfigPanel.vue`（1105） | `src/components/business/security/PermissionConfigPanel.vue`（1019） |
 | `src/views/SystemManagement/components/ResourceActionMatrix.vue`（2188） | `src/components/business/security/ResourceActionMatrix.vue`（2041） |
+| `src/views/TaskCenter/TaskDetailDrawer.vue`（821） | `src/components/task/TaskDetailDrawer.vue`（821） |
 
-- 需删除条目（文件已不存在或已 ≤800）：`common/DetailPage/DetailPage.vue`、`common/ImportDialog/ImportDialog.vue`、`common/MetaListPage/MetaListPage.vue`、`common/ObjectPage/AssociationSection.vue`、`views/TaskCenter/TaskDetailDrawer.vue`。
-- 需新增条目（基线遗漏的存量 >800 文件）：`src/views/mobile/MobileTaskExecute.vue`（809）。
+- 需删除条目（已拆小到 ≤800）：`common/DetailPage/DetailPage.vue`、`common/ImportDialog/ImportDialog.vue`、`common/MetaListPage/MetaListPage.vue`、`common/ObjectPage/AssociationSection.vue`。
+- 需新增条目（基线遗漏的存量 >800 文件）：`src/views/mobile/MobileTaskExecute.vue`（885）。
 
 ### 5.5 页面容器 >400 行评审清单（2026-12-06）
 
-口径：`src/views/**/*.{vue,js}` + `src/components/**` 中文件名含 `Page` 的容器组件，排除测试文件；仅评审，不作测试失败项。实测 36 个（views 30 + 容器组件 6）。
+口径：`src/views/**/*.{vue,js}` + `src/components/**` 中文件名含 `Page` 的 `.vue` 容器组件，排除测试文件，行数按 `splitlines` 口径（与 T9 一致）；仅评审，不作测试失败项。实测 40 个（views 33 + 容器组件 7）。
 
 | 文件 | 行数 |
 |---|---:|
-| `src/views/ComponentComparison.vue` | 8392 |
-| `src/views/AADiagramApp/composables/useDiagramData.js` | 2388 |
-| `src/views/SystemManagement/components/ArchDataChart/EmbeddedChartView.vue` | 1463 |
-| `src/views/AADiagramApp/components/GroupItem.vue` | 1331 |
-| `src/views/RuleCenterPage.vue` | 1212 |
-| `src/components/business/MultiObjectManagementPage/MultiObjectManagementPage.vue` | 1058 |
-| `src/components/business/ObjectPage/ObjectPageShell.vue` | 977 |
-| `src/views/TaskCenter/TaskRuns.vue` | 967 |
-| `src/views/SystemManagement/PrintPlatform.vue` | 933 |
-| `src/views/AccountSettings/index.vue` | 927 |
-| `src/views/Purchase/SupplierUninvoicedLedger.vue` | 875 |
-| `src/views/SystemManagement/JobSchedules.vue` | 832 |
-| `src/views/SystemManagement/components/DimensionScopePanel.vue` | 816 |
-| `src/views/mobile/MobileTaskExecute.vue` | 809 |
-| `src/views/ObjectDetailPage.vue` | 746 |
-| `src/views/RuleCenter/ApprovalPolicyPanel.vue` | 730 |
-| `src/components/business/ObjectPage/ObjectPageField.vue` | 725 |
-| `src/components/business/MetaListPage/MetaListPage.vue` | 724 |
-| `src/views/dev/NavigationTest.vue` | 675 |
-| `src/views/SystemManagement/AuditLogManagement.vue` | 671 |
-| `src/views/SystemManagement/SystemSettings.vue` | 645 |
-| `src/views/AADiagramApp/components/steps/StepConfig.vue` | 640 |
-| `src/views/SystemManagement/PermissionSetCenter.vue` | 604 |
-| `src/components/business/DetailPage/DetailPage.vue` | 595 |
-| `src/components/business/ObjectPage/ObjectPageContent.vue` | 555 |
-| `src/views/signature/SignRequestPage.vue` | 546 |
-| `src/views/SystemManagement/AddPermissionDialog.vue` | 519 |
-| `src/views/EngineeringChangeDetailPage.vue` | 499 |
-| `src/views/EngineeringChangeDiffPage.vue` | 498 |
-| `src/views/AADiagramApp/components/LayoutSelector.vue` | 496 |
-| `src/views/MasterData/SourcingRuleDetailContent.vue` | 460 |
-| `src/views/NotificationCenter/NotificationCenterPage.vue` | 457 |
-| `src/views/signature/SignatureRequestCreatePage.vue` | 450 |
-| `src/views/Settings/NotificationSettingsPage.vue` | 448 |
-| `src/views/SystemManagement/components/ArchDataChart/ChartMiniToolbar.vue` | 420 |
-| `src/views/AADiagramApp/index.vue` | 412 |
+| `src/views/ComponentComparison.vue` | 9147 |
+| `src/views/AADiagramApp/composables/useDiagramData.js` | 2636 |
+| `src/views/SystemManagement/components/ArchDataChart/EmbeddedChartView.vue` | 1564 |
+| `src/views/AADiagramApp/components/GroupItem.vue` | 1506 |
+| `src/views/RuleCenterPage.vue` | 1326 |
+| `src/components/business/MultiObjectManagementPage/MultiObjectManagementPage.vue` | 1139 |
+| `src/components/business/ObjectPage/ObjectPageShell.vue` | 1089 |
+| `src/views/TaskCenter/TaskRuns.vue` | 1089 |
+| `src/views/AccountSettings/index.vue` | 1057 |
+| `src/views/SystemManagement/PrintPlatform.vue` | 996 |
+| `src/views/Purchase/SupplierUninvoicedLedger.vue` | 957 |
+| `src/views/SystemManagement/JobSchedules.vue` | 930 |
+| `src/views/SystemManagement/components/DimensionScopePanel.vue` | 891 |
+| `src/views/mobile/MobileTaskExecute.vue` | 885 |
+| `src/views/ObjectDetailPage.vue` | 823 |
+| `src/components/business/ObjectPage/ObjectPageField.vue` | 792 |
+| `src/views/RuleCenter/ApprovalPolicyPanel.vue` | 786 |
+| `src/views/dev/NavigationTest.vue` | 756 |
+| `src/components/business/MetaListPage/MetaListPage.vue` | 749 |
+| `src/views/SystemManagement/AuditLogManagement.vue` | 738 |
+| `src/views/SystemManagement/SystemSettings.vue` | 716 |
+| `src/views/AADiagramApp/components/steps/StepConfig.vue` | 711 |
+| `src/views/SystemManagement/PermissionSetCenter.vue` | 683 |
+| `src/components/business/DetailPage/DetailPage.vue` | 638 |
+| `src/components/business/ObjectPage/ObjectPageContent.vue` | 617 |
+| `src/views/signature/SignRequestPage.vue` | 611 |
+| `src/views/SystemManagement/AddPermissionDialog.vue` | 606 |
+| `src/views/EngineeringChangeDiffPage.vue` | 545 |
+| `src/views/EngineeringChangeDetailPage.vue` | 539 |
+| `src/views/AADiagramApp/components/LayoutSelector.vue` | 534 |
+| `src/views/NotificationCenter/NotificationCenterPage.vue` | 516 |
+| `src/views/MasterData/SourcingRuleDetailContent.vue` | 515 |
+| `src/views/Settings/NotificationSettingsPage.vue` | 497 |
+| `src/views/signature/SignatureRequestCreatePage.vue` | 477 |
+| `src/views/SystemManagement/components/ArchDataChart/ChartMiniToolbar.vue` | 467 |
+| `src/views/AADiagramApp/index.vue` | 446 |
+| `src/views/SystemManagement/DataPermissionConfig.vue` | 442 |
+| `src/views/SystemManagement/PermissionSetDetailContent.vue` | 413 |
+| `src/components/business/MetaResourcePage.vue` | 409 |
+| `src/views/Equipment/EquipmentRuntimeBoard.vue` | 403 |
 
 ### 5.6 执行记录（2026-12-06）
 
 T9 由本工作流直接并入 main（此前为未跟踪文件，无其他分支/会话在合并）：
 
-- 新增 `meta/tests/test_code_size_ratchet.py` + `meta/tests/code_size_baseline.json`；基线按 §5.4 重映射：17 条改名、删除 5 条失效、补登 `src/views/mobile/MobileTaskExecute.vue`（885）与 `src/components/task/TaskDetailDrawer.vue`（821）。
+- 新增 `meta/tests/test_code_size_ratchet.py` + `meta/tests/code_size_baseline.json`；基线按 §5.4 重映射：18 条改名（含 `TaskDetailDrawer`）、删除 4 条已拆小、补登 `src/views/mobile/MobileTaskExecute.vue`（885）。
 - 首次合入时对 12-04 之后 main 上已提交的增长对齐一次（此后只减不增）：`work_execution_service.py` 3007→3614（WMS P2 `a9f33105`…`ea404a25`）、`attachment_service` 900→911、`computation_service` 977→978、`handling_unit_service` 2950→2952、`rebate_settlement_service` 873→874、`rebate_volume_service` 837→838、`serial_number_service` 2680→2681、`work_order_service` 2733→2734；并登记分层拆分产物 `meta/services/manage_service.py`（815）。
 - 验收：`test_code_size_ratchet.py` 2/2 通过；分层守卫 11/11 通过；构建沿用 WP3 结果（`[chunk-cycles] OK: 138 个 chunk`）。
 
