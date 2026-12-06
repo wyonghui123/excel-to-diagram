@@ -10,7 +10,15 @@
  * （expandLevel / scaleGuard / diagramConfigStore）已物理迁入本目录。
  */
 export { default as MermaidComponent } from './MermaidComponent.vue'
-export { useDiagnostics } from '@/composables/useMermaid/core/useDiagnostics.js'
-export { CATEGORY_CONFIG } from '@/composables/useMermaid/annotation/annotationConfig'
-export { getArrowSyntax, sanitizeLabel } from '@/composables/useMermaid/syntax/_shared/arrowHelper.js'
-export { preloadEnums } from '@/composables/useMermaid/tooltip/useTooltip.js'
+export { useDiagnostics } from '@/platform/diagram/mermaid/core/useDiagnostics.js'
+export { CATEGORY_CONFIG } from '@/platform/diagram/mermaid/annotation/annotationConfig'
+export { getArrowSyntax, sanitizeLabel } from '@/platform/diagram/mermaid/syntax/_shared/arrowHelper.js'
+export { preloadEnums } from '@/platform/diagram/mermaid/tooltip/useTooltip.js'
+// 分组模型（原 services/groupModel，P1 下沉）：业务侧统一从门面消费
+export { GroupType, createGroupId } from './groupModel/types.js'
+export {
+  buildServiceModuleGroupsFromDomainProducts,
+  extractGroupStates,
+  applyGroupStates,
+  groupStateKey,
+} from './groupModel/layoutPanelAdapter.js'

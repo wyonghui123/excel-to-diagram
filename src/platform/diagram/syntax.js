@@ -7,4 +7,4 @@
 export {
   getArrowSyntax,
   sanitizeLabel,
-} from '@/composables/useMermaid/syntax/_shared/arrowHelper.js'
+} from '@/platform/diagram/mermaid/syntax/_shared/arrowHelper.js'

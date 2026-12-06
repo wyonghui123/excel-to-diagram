@@ -9,7 +9,7 @@
   4. `src/platform/**`（FE-L0 平台能力包）不得 import `views/`、`stores/`、
      `services/`、`router/` 与 `components/business/`；
   5. 业务侧（views / components / services / stores）不得深层 import
-     `composables/useMermaid/**` 或 `platform/diagram/MermaidComponent.vue`，
+     `platform/diagram/mermaid/**` 或 `platform/diagram/MermaidComponent.vue`，
      必须经 `@/platform/diagram`（含 `syntax.js` / `annotation.js` 纯 JS 子入口）消费；
   6. FE-L1 业务平台（services / components/business|common / composables/useMeta*）
      不得 import `views/`（components 由规则 2 覆盖，此规则补齐 services 与 composables）；
@@ -48,10 +48,8 @@ BUSINESS_DIRS = (
 SOURCE_SUFFIXES = frozenset({'.vue', '.js', '.ts'})
 TEST_MARKERS = ('__tests__', '.spec.', '.test.')
 
-#: 生产 view 直连 HTTP 的存量（仅 OrgFunctionPanel.vue，3 处 axios 调用）。
-FROZEN_VIEW_HTTP_FILES = frozenset({
-    'src/views/SystemManagement/components/OrgFunctionPanel.vue',
-})
+#: 生产 view 直连 HTTP 的存量（OrgFunctionPanel.vue 已随死代码清理删除，当前 0）。
+FROZEN_VIEW_HTTP_FILES = frozenset()
 
 #: 生产 components 反向 import views 的存量（WP1a-1 已清零）。
 FROZEN_COMPONENT_VIEW_FILES = frozenset()
@@ -63,11 +61,9 @@ FROZEN_UTILS_UPWARD_FILES = frozenset()
 FROZEN_PLATFORM_UPWARD_FILES = frozenset()
 
 #: 业务侧深层引用图表包内部的存量（只减不增）。
-#: - components/AADiagramApp.vue：已标注 @deprecated 且无生产引用，下轮清理时整体删除。
+#: - components/AADiagramApp.vue 已随死代码清理删除，当前为 0。
 #: - components/MermaidComponent.vue 已于 WP2 迁入 platform/diagram，条目已删除。
-FROZEN_DIAGRAM_INTERNAL_FILES = frozenset({
-    'src/components/AADiagramApp.vue',
-})
+FROZEN_DIAGRAM_INTERNAL_FILES = frozenset()
 
 #: FE-L1 业务平台目录（components/common 由规则 2 覆盖 views 依赖，此处仍算 B 层）。
 BUSINESS_PLATFORM_DIRS = (
@@ -113,7 +109,6 @@ FROZEN_BUSINESS_CROSSCUT_FILES = frozenset({
     'src/composables/useMetaList.js',
     'src/services/platform/DateFormatService.js',
     'src/services/platform/baseService.js',
-    'src/services/platform/graphqlClient.js',
     'src/services/platform/rfLocalState.js',
 })
 
@@ -170,7 +165,7 @@ PRIMITIVE_ENGINE_IMPORT_RE = re.compile(
     ),
 )
 DIAGRAM_INTERNAL_IMPORT_RE = re.compile(
-    r"(?:from|import\()\s*['\"][^'\"]*composables/useMermaid/"
+    r"(?:from|import\()\s*['\"][^'\"]*platform/diagram/mermaid/"
     r"|(?:from|import\()\s*['\"][^'\"]*MermaidComponent\.vue['\"]",
 )
 
@@ -322,7 +317,7 @@ def test_guard_detects_violation(tmp_path):
 
     deep_view = tmp_path / 'views' / 'DeepDiagramView.vue'
     deep_view.write_text(
-        "<script setup>\nimport { useTooltip } from '@/composables/useMermaid/tooltip/useTooltip.js'\n</script>\n",
+        "<script setup>\nimport { useTooltip } from '@/platform/diagram/mermaid/tooltip/useTooltip.js'\n</script>\n",
         encoding='utf-8')
     assert _scan(tmp_path / 'views', DIAGRAM_INTERNAL_IMPORT_RE,
                  base=tmp_path) == {'views/DeepDiagramView.vue'}

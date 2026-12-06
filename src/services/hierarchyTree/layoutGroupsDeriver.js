@@ -12,7 +12,7 @@
  * 包一层 SM subgraph → 复现"同一 SM 既容器又节点"重复渲染。
  */
 
-import { GroupType } from '../groupModel/types.js'
+import { GroupType } from '@/platform/diagram/groupModel/types.js'
 
 const STYLE_BY_LAYER = {
   [GroupType.DOMAIN]: { fill: '#f5f5f5', stroke: '#333333', strokeWidth: 2, strokeDasharray: '' },

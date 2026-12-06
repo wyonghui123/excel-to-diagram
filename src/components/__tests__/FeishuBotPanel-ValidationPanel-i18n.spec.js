@@ -38,28 +38,6 @@ describe('FeishuBotPanel + ValidationPanel i18n 集成 (W5 第 2 批)', () => {
     })
   })
 
-  describe('ValidationPanel', () => {
-    it('包含 5 个 t() 调用（title/errorCount/warningCount/infoCount/filterHint/filteredSummary 插值）', async () => {
-      const fs = await import('fs')
-      const content = fs.readFileSync(path.join(REPO_ROOT, 'src/components/ValidationPanel.vue'), 'utf-8')
-      const matches = content.match(/t\(['"]validationPanel\./g) || []
-      expect(matches.length).toBeGreaterThanOrEqual(5)
-    })
-
-    it('filteredSummary 插值正确工作', async () => {
-      const { t, setLocale } = await import('@/i18n')
-      setLocale('zh-CN')
-      const result = t('validationPanel.filteredSummary', '过滤: {objects}对象/{relations}关系', { objects: 3, relations: 5 })
-      expect(result).toBe('过滤: 3对象/5关系')
-    })
-
-    it('导入 t 函数', async () => {
-      const fs = await import('fs')
-      const content = fs.readFileSync(path.join(REPO_ROOT, 'src/components/ValidationPanel.vue'), 'utf-8')
-      expect(content).toMatch(/import\s+\{\s*t\s*\}\s+from\s+['"]@\/i18n['"]/)
-    })
-  })
-
   describe('i18n 字典完整性', () => {
     it('zh-CN 包含 feishuBot 和 validationPanel 完整 keys', async () => {
       const { default: zh } = await import('@/i18n/locales/zh-CN.json')

@@ -16,7 +16,7 @@ export default [
   {
     path: '/config',
     name: 'config',
-    component: () => import('@/components/ConfigApp.vue'),
+    component: () => import('@/views/ConfigApp.vue'),
     meta: { title: '配置', requiresAuth: true }
   },
   {

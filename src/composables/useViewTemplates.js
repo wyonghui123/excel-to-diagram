@@ -1,4 +1,4 @@
-import { GroupType } from '@/services/groupModel/types.js'
+import { GroupType } from '@/platform/diagram/groupModel/types.js'
 
 /**
  * 视图模板 + 子树多态操作 (FR-005, 2026-08-05, v2.1)

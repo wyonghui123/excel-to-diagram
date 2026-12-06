@@ -106,7 +106,7 @@ import { useDiagramData } from '@/views/AADiagramApp/composables/useDiagramData'
 import { buildBusinessObjectGroups } from '@/services/autoGrouping/businessObjectAutoGrouper.js'
 import { buildAnnotationFilterFromScope } from '@/services/platform/scopeToFilter.js'
 // [FIX 2026-07-30 v8] SM 图分组构建 + 状态迁移共享函数（layoutPanelAdapter.js）
-import { buildServiceModuleGroupsFromDomainProducts, extractGroupStates as sharedExtractGroupStates, applyGroupStates as sharedApplyGroupStates, groupStateKey } from '@/services/groupModel/layoutPanelAdapter.js'
+import { buildServiceModuleGroupsFromDomainProducts, extractGroupStates as sharedExtractGroupStates, applyGroupStates as sharedApplyGroupStates, groupStateKey } from '@/platform/diagram/groupModel/layoutPanelAdapter.js'
 // [优化 2026-08-05] 布局面板编辑 → 渲染树的合并逻辑（纯函数, 可单测）
 import { applyContainerMembership, applyGroupTitlesAndOrder } from '@/services/hierarchyTree/layoutMergeLogic.js'
 // [SCOPE-DEFAULT 2026-08-08] 展开层级共享工具: 用户未显式设置时, 在渲染层按对象范围套用默认展开.

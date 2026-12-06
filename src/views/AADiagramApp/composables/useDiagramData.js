@@ -25,8 +25,8 @@ import {
   enrichGroupModel,
   ColorCalculator,
   UnifiedRenderer
-} from '../../../services/groupModel/index.js'
-import { DataFlowLogger } from '../../../services/groupModel/dataFlowLogger.js'
+} from '@/platform/diagram/groupModel/index.js'
+import { DataFlowLogger } from '@/platform/diagram/groupModel/dataFlowLogger.js'
 import {
   buildRelationCategoryTree,
   getSelectedRelationCodes,

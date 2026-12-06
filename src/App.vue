@@ -46,7 +46,7 @@
 // [FR-014] Options API → <script setup>
 import { inject, ref, onMounted, computed } from 'vue'
 import { useRoute } from 'vue-router'
-import LoginPage from './components/LoginPage.vue'
+import LoginPage from './views/LoginPage.vue'
 import ChangePasswordDialog from './components/ChangePasswordDialog.vue'
 import NotificationContainer from './components/NotificationContainer.vue'
 import TenantNotice from './components/business/TenantNotice.vue'

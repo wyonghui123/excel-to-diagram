@@ -20,7 +20,7 @@
  *       （groupType: 'domain'|'subDomain'|'serviceModule'|'custom'）
  */
 
-import { GroupType, createGroupId } from '@/services/groupModel/types.js'
+import { GroupType, createGroupId } from '@/platform/diagram/groupModel/types.js'
 
 /**
  * 构建业务对象图的自动分组

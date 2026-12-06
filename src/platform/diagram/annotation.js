@@ -10,4 +10,4 @@ export {
   registerCategoryConfig,
   registerCategoryConfigs,
   DEFAULT_CATEGORY,
-} from '@/composables/useMermaid/annotation/annotationConfig'
+} from '@/platform/diagram/mermaid/annotation/annotationConfig'

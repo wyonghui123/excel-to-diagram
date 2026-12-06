@@ -93,7 +93,7 @@ import LayoutGroupNode from './LayoutGroupNode.vue'
 import { Expand, ArrowDown, Plus, Top } from '@element-plus/icons-vue'
 import { AppButton } from '@/components/ui/AppButton'
 import { useDiagramConfigStore } from '@/platform/diagram/diagramConfigStore'
-import { createGroupId, GroupType } from '@/services/groupModel/types.js'
+import { createGroupId, GroupType } from '@/platform/diagram/groupModel/types.js'
 import { setSubtreeEnabled, collapseToNode, showDescendantsOnly } from '@/composables/useViewTemplates'
 // [LEVEL 2026-08-07] 展开层级共享工具: 与 ChartMiniToolbar 共用选项/层级计算/展开逻辑,
 //   store.expandLevel 共享当前层级, 保证工具栏与图表设置抽屉高亮一致.

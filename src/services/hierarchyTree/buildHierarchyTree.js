@@ -7,7 +7,7 @@
  * link 数据单独返回，端点引用原始架构元素 elementRef.id（跨层稳定，不受粒度影响）。
  */
 
-import { GroupType, createGroupId } from '../groupModel/types.js'
+import { GroupType, createGroupId } from '@/platform/diagram/groupModel/types.js'
 
 const LAYERS = {
   DOMAIN: GroupType.DOMAIN,

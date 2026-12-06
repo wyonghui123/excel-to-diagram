@@ -7,7 +7,7 @@ export default [
   {
     path: '/',
     name: 'landing',
-    component: () => import('@/components/ArchWorkspaceNew.vue'),
+    component: () => import('@/views/ArchWorkspaceNew.vue'),
     meta: { title: '工作台' }
   },
   {
@@ -29,18 +29,6 @@ export default [
   {
     path: '/system/relationships',
     redirect: '/system/archdata'
-  },
-  {
-    path: '/test',
-    name: 'test',
-    component: () => import('@/views/ComponentTest.vue'),
-    meta: { title: '组件测试' }
-  },
-  {
-    path: '/component-comparison',
-    name: 'component-comparison',
-    component: () => import('@/views/ComponentComparison.vue'),
-    meta: { title: 'UI组件库对比' }
   },
   // [FR-008] catch-all 404：未知路径展示 404 页而非白屏。
   // Vue Router 按路由评分匹配，catch-all 评分最低，不会抢在动态路由前面。

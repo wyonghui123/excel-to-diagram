@@ -15,7 +15,7 @@
  *   links:      [{ ...link, source: code, target: code }]（已去重）
  */
 
-import { GroupType } from '../groupModel/types.js'
+import { GroupType } from '@/platform/diagram/groupModel/types.js'
 
 export const GLOBAL_TERMINALS = {
   businessObject: () => GroupType.BUSINESS_OBJECT,
