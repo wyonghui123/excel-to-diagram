@@ -228,6 +228,46 @@ fields:
       widget: input
       editable: false
 
+  - id: submitted_at
+    name: 提交时间
+    type: datetime
+    db_column: submitted_at
+    nullable: true
+    description: 提交评审时间（submit 时写入，可空）
+    semantics:
+      meaning: 提交评审时间
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: approved_at
+    name: 批准时间
+    type: datetime
+    db_column: approved_at
+    nullable: true
+    description: 批准时间（approve 时写入，可空）
+    semantics:
+      meaning: 批准时间
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: approved_by
+    name: 批准人
+    type: string
+    db_column: approved_by
+    nullable: true
+    max_length: 40
+    description: 批准人（approve 时写入，可空）
+    semantics:
+      meaning: 批准操作人
+      readonly_always: true
+    ui:
+      widget: input
+      editable: false
+
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：与下方 rules 同口径，
 # 供 TransitionService 做 guard → CAS；rules 保留给通用状态机兜底校验。
 # [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：in_review/approved 锁变更类型与
@@ -295,7 +335,7 @@ rules:
     ui_hints:
       label: 提交评审
       icon: send
-      confirm_message: "提交后明细不可再修改，确定提交评审吗？"
+      confirm_message: "提交后仍可修改明细，修改会自动退回草稿；确定提交评审吗？"
 
   - id: approve_engineering_change
     name: 批准

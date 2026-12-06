@@ -130,7 +130,7 @@ fields:
     type: integer
     db_column: source_structure_line_id
     nullable: true
-    description: 来源工程 BOM 的结构行；add / modify 必填，apply 时从此行复制字段
+    description: 来源工程 BOM 的结构行；add / modify 必填，仅作溯源与存在性校验，新值以明细 new_* 固化列为准
     semantics:
       meaning: 来源工程结构行 id（软引用）
 
@@ -162,13 +162,33 @@ fields:
         value_field: id
         label_field: item_no
 
+  - id: operation_seq
+    name: 工序号
+    type: integer
+    db_column: operation_seq
+    nullable: true
+    description: 匹配键 K 组成列（v1.6 显式化）；apply 写入新行
+    semantics:
+      meaning: 工序号（BOM 行匹配维度）
+
+  - id: substitute_group_code
+    name: 替代料组
+    type: string
+    db_column: substitute_group_code
+    nullable: true
+    max_length: 40
+    description: 匹配键 K 组成列（v1.6 显式化）；apply 写入新行
+    semantics:
+      meaning: 替代料组标识（BOM 行匹配维度）
+      data_category: code
+
   - id: match_key
     name: 匹配键
     type: string
     db_column: match_key
     nullable: true
     max_length: 120
-    description: 匹配键 = component_item_id + substitute_group_code + operation_seq（评审展示用）
+    description: 匹配键 K 的展示形式（K = target_structure_id + component_item_id + substitute_group_code + operation_seq，权威见 spec §5.5）；仅评审展示，不参与 apply
     semantics:
       meaning: BOM 行匹配键
       searchable: true
@@ -207,9 +227,45 @@ fields:
     type: number
     db_column: new_qty_per
     nullable: true
-    description: modify 后来源工程行用量（评审展示）
+    description: add / modify 新用量（创建时固化；apply 写入，不读来源行当前值；与 new_fixed_qty 二选一）
     semantics:
       meaning: 变更后单位用量
+
+  - id: old_fixed_qty
+    name: 旧固定用量
+    type: number
+    db_column: old_fixed_qty
+    nullable: true
+    description: modify 前目标行固定用量（与 old_qty_per 二选一）
+    semantics:
+      meaning: 变更前固定用量
+
+  - id: new_fixed_qty
+    name: 新固定用量
+    type: number
+    db_column: new_fixed_qty
+    nullable: true
+    description: add / modify 新固定用量（创建时固化；apply 写入，不读来源行当前值）
+    semantics:
+      meaning: 变更后固定用量
+
+  - id: old_optional_flag
+    name: 旧可选标记
+    type: boolean
+    db_column: old_optional_flag
+    nullable: true
+    description: modify 前目标行可选件标记
+    semantics:
+      meaning: 变更前是否可选
+
+  - id: new_optional_flag
+    name: 新可选标记
+    type: boolean
+    db_column: new_optional_flag
+    nullable: true
+    description: add / modify 新可选件标记（创建时固化；apply 写入，不读来源行当前值）
+    semantics:
+      meaning: 变更后是否可选
 
   - id: old_valid_to
     name: 旧失效日
@@ -225,7 +281,7 @@ fields:
     type: date
     db_column: new_valid_to
     nullable: true
-    description: 来源工程行失效日（评审展示）
+    description: 新失效日（创建时固化；apply 写入新行 valid_to，不读来源行当前值）
     semantics:
       meaning: 变更后失效日
 

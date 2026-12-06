@@ -6,6 +6,9 @@
  *   GET  /api/v1/engineering-changes/<id>              详情（头 + 明细）
  *   POST /api/v1/engineering-changes/diff              只读差异预览
  *   POST /api/v1/engineering-changes                   创建（draft）
+ *   POST /api/v1/engineering-changes/<id>/lines        新增明细（draft / in_review）
+ *   PUT  /api/v1/engineering-changes/<id>/lines/<lid>  修改明细（in_review 改后回 draft）
+ *   DELETE /api/v1/engineering-changes/<id>/lines/<lid> 删除明细（in_review 改后回 draft）
  *   POST /api/v1/engineering-changes/<id>/submit       提交评审
  *   POST /api/v1/engineering-changes/<id>/approve      批准
  *   POST /api/v1/engineering-changes/<id>/reject       驳回
@@ -55,6 +58,34 @@ export async function diffStructures(payload) {
  */
 export async function createChange(payload) {
   return apiV1.post('/engineering-changes', payload)
+}
+
+/**
+ * 新增明细（仅 draft / in_review；in_review 修改后自动回 draft）。
+ * @param {number|string} changeId
+ * @param {object} line
+ */
+export async function addLine(changeId, line) {
+  return apiV1.post(_idPath(changeId, '/lines'), line)
+}
+
+/**
+ * 修改明细（整体替换该行；仅 draft / in_review）。
+ * @param {number|string} changeId
+ * @param {number|string} lineId
+ * @param {object} line
+ */
+export async function updateLine(changeId, lineId, line) {
+  return apiV1.put(_idPath(changeId, `/lines/${encodeURIComponent(lineId)}`), line)
+}
+
+/**
+ * 删除明细（仅 draft / in_review）。
+ * @param {number|string} changeId
+ * @param {number|string} lineId
+ */
+export async function deleteLine(changeId, lineId) {
+  return apiV1.delete(_idPath(changeId, `/lines/${encodeURIComponent(lineId)}`))
 }
 
 /**
@@ -114,6 +145,9 @@ export default {
   getChange,
   diffStructures,
   createChange,
+  addLine,
+  updateLine,
+  deleteLine,
   submitChange,
   approveChange,
   rejectChange,

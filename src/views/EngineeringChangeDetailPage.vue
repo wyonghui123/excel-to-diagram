@@ -6,6 +6,14 @@
   >
     <template #title-bar-actions>
       <AppButton
+        v-if="canEditLines"
+        variant="secondary"
+        data-test="ec-line-add"
+        @click="openAddLine"
+      >
+        新增明细
+      </AppButton>
+      <AppButton
         v-if="canSubmit"
         variant="primary"
         data-test="ec-action-submit"
@@ -126,6 +134,16 @@
           <el-table-column label="新用量" width="100">
             <template #default="{ row }">{{ fmt(row.new_qty_per) }}</template>
           </el-table-column>
+          <el-table-column label="固定用量（旧 → 新）" width="160">
+            <template #default="{ row }">
+              {{ fmt(row.old_fixed_qty) }} → {{ fmt(row.new_fixed_qty) }}
+            </template>
+          </el-table-column>
+          <el-table-column label="可选件（旧 → 新）" width="150">
+            <template #default="{ row }">
+              {{ optionalLabel(row.old_optional_flag) }} → {{ optionalLabel(row.new_optional_flag) }}
+            </template>
+          </el-table-column>
           <el-table-column label="旧失效日" width="120">
             <template #default="{ row }">{{ fmt(row.old_valid_to) }}</template>
           </el-table-column>
@@ -139,6 +157,26 @@
             <template #default="{ row }">{{ row.source_structure_id ?? '—' }}</template>
           </el-table-column>
           <el-table-column prop="note" label="备注" min-width="120" show-overflow-tooltip />
+          <el-table-column v-if="canEditLines" label="操作" width="130" fixed="right">
+            <template #default="{ row }">
+              <el-button
+                link
+                type="primary"
+                data-test="ec-line-edit"
+                @click="openEditLine(row)"
+              >
+                编辑
+              </el-button>
+              <el-button
+                link
+                type="danger"
+                data-test="ec-line-delete"
+                @click="handleDeleteLine(row)"
+              >
+                删除
+              </el-button>
+            </template>
+          </el-table-column>
           <template #empty>
             <span data-test="ec-lines-empty">暂无明细</span>
           </template>
@@ -241,6 +279,132 @@
           </div>
         </div>
       </AppCard>
+
+      <el-dialog
+        v-model="lineDialogVisible"
+        :title="lineDialogMode === 'add' ? '新增变更明细' : '编辑变更明细'"
+        width="620px"
+        data-test="ec-line-dialog"
+        @closed="resetLineForm"
+      >
+        <el-form :model="lineForm" label-width="150px">
+          <el-form-item label="变更动作">
+            <el-select v-model="lineForm.line_type" data-test="ec-line-form-type">
+              <el-option
+                v-for="item in lineTypeOptions"
+                :key="item.value"
+                :label="item.label"
+                :value="item.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="组件物料 ID">
+            <el-input-number
+              v-model="lineForm.component_item_id"
+              :controls="false"
+              :min="1"
+              data-test="ec-line-form-component"
+            />
+          </el-form-item>
+          <el-form-item label="目标结构 ID">
+            <el-input-number
+              v-model="lineForm.target_structure_id"
+              :controls="false"
+              :min="1"
+              :disabled="Boolean(lines.length)"
+              data-test="ec-line-form-target-structure"
+            />
+            <span class="ec-line-form__hint">同一变更单内必须一致，已有明细时不可改</span>
+          </el-form-item>
+          <el-form-item v-if="lineForm.line_type !== 'remove'" label="来源工程结构 ID">
+            <el-input-number
+              v-model="lineForm.source_structure_id"
+              :controls="false"
+              :min="1"
+              data-test="ec-line-form-source-structure"
+            />
+          </el-form-item>
+          <el-form-item v-if="lineForm.line_type !== 'remove'" label="来源结构行 ID">
+            <el-input-number
+              v-model="lineForm.source_structure_line_id"
+              :controls="false"
+              :min="1"
+              data-test="ec-line-form-source-line"
+            />
+          </el-form-item>
+          <el-form-item v-if="lineForm.line_type !== 'add'" label="目标结构行 ID">
+            <el-input-number
+              v-model="lineForm.structure_line_id"
+              :controls="false"
+              :min="1"
+              data-test="ec-line-form-target-line"
+            />
+          </el-form-item>
+          <el-form-item v-if="lineForm.line_type !== 'remove'" label="新单位用量">
+            <el-input-number
+              v-model="lineForm.new_qty_per"
+              :controls="false"
+              :min="0"
+              :precision="4"
+              data-test="ec-line-form-qty"
+            />
+            <span class="ec-line-form__hint">与固定用量恰填一个</span>
+          </el-form-item>
+          <el-form-item v-if="lineForm.line_type !== 'remove'" label="新固定用量">
+            <el-input-number
+              v-model="lineForm.new_fixed_qty"
+              :controls="false"
+              :min="0"
+              :precision="4"
+              data-test="ec-line-form-fixed-qty"
+            />
+          </el-form-item>
+          <el-form-item v-if="lineForm.line_type !== 'remove'" label="新失效日">
+            <el-date-picker
+              v-model="lineForm.new_valid_to"
+              type="date"
+              value-format="YYYY-MM-DD"
+              placeholder="留空表示长期有效"
+              data-test="ec-line-form-valid-to"
+            />
+          </el-form-item>
+          <el-form-item v-if="lineForm.line_type !== 'remove'" label="可选件">
+            <el-select
+              v-model="lineForm.new_optional_flag"
+              clearable
+              placeholder="跟随来源行"
+              data-test="ec-line-form-optional"
+            >
+              <el-option label="是" :value="true" />
+              <el-option label="否" :value="false" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="工序号">
+            <el-input-number
+              v-model="lineForm.operation_seq"
+              :controls="false"
+              data-test="ec-line-form-operation-seq"
+            />
+          </el-form-item>
+          <el-form-item label="替代组编码">
+            <el-input v-model="lineForm.substitute_group_code" data-test="ec-line-form-sub-group" />
+          </el-form-item>
+          <el-form-item label="备注">
+            <el-input v-model="lineForm.note" type="textarea" :rows="2" />
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="lineDialogVisible = false">取消</el-button>
+          <el-button
+            type="primary"
+            :loading="lineFormSubmitting"
+            data-test="ec-line-form-submit"
+            @click="submitLineForm"
+          >
+            保存
+          </el-button>
+        </template>
+      </el-dialog>
     </div>
   </PageShell>
 </template>
@@ -257,6 +421,9 @@ import { useEnumOptions } from '@/composables/useEnumOptions'
 import {
   getChange,
   getImpact,
+  addLine,
+  updateLine,
+  deleteLine,
   submitChange,
   approveChange,
   rejectChange,
@@ -289,6 +456,18 @@ const impactError = ref('')
 const acting = ref('')
 const actionMessage = ref('')
 
+const lineDialogVisible = ref(false)
+const lineDialogMode = ref('add')
+const lineFormSubmitting = ref(false)
+const editingLineId = ref(null)
+const lineForm = ref(defaultLineForm())
+
+const lineTypeOptions = [
+  { value: 'add', label: '新增' },
+  { value: 'modify', label: '修改' },
+  { value: 'remove', label: '移除' }
+]
+
 const changeId = computed(() => String(route.params.id ?? '').trim())
 const pageTitle = computed(() => change.value?.change_no || '工程变更详情')
 const lines = computed(() => change.value?.lines || [])
@@ -319,6 +498,10 @@ const canCancel = computed(
   () => ['draft', 'in_review', 'approved'].includes(status.value) && hasCreate.value
 )
 const canApply = computed(() => status.value === 'approved' && hasApply.value)
+// AC-G4-19：仅 draft / in_review 可增删改明细；in_review 修改后后端自动回 draft。
+const canEditLines = computed(
+  () => ['draft', 'in_review'].includes(status.value) && hasCreate.value
+)
 
 function statusLabel(value) {
   return statusLabelMap.value[value] || value || '—'
@@ -342,6 +525,160 @@ function lineTypeTagType(value) {
 
 function fmt(value) {
   return value === null || value === undefined || value === '' ? '—' : value
+}
+
+function optionalLabel(value) {
+  if (value === true || value === 1) return '是'
+  if (value === false || value === 0) return '否'
+  return '—'
+}
+
+function defaultLineForm() {
+  return {
+    line_type: 'add',
+    component_item_id: null,
+    target_structure_id: null,
+    source_structure_id: null,
+    source_structure_line_id: null,
+    structure_line_id: null,
+    new_qty_per: null,
+    new_fixed_qty: null,
+    new_valid_to: '',
+    new_optional_flag: null,
+    operation_seq: null,
+    substitute_group_code: '',
+    note: ''
+  }
+}
+
+function resetLineForm() {
+  lineForm.value = defaultLineForm()
+  editingLineId.value = null
+  lineDialogMode.value = 'add'
+}
+
+function openAddLine() {
+  resetLineForm()
+  lineForm.value.target_structure_id =
+    change.value?.target_structure_id
+    ?? lines.value[0]?.target_structure_id
+    ?? null
+  lineDialogVisible.value = true
+}
+
+function openEditLine(row) {
+  lineDialogMode.value = 'edit'
+  editingLineId.value = row.id
+  lineForm.value = {
+    line_type: row.line_type || 'add',
+    component_item_id: row.component_item_id ?? null,
+    target_structure_id: row.target_structure_id ?? null,
+    source_structure_id: row.source_structure_id ?? null,
+    source_structure_line_id: row.source_structure_line_id ?? null,
+    structure_line_id: row.structure_line_id ?? null,
+    new_qty_per: row.new_qty_per ?? null,
+    new_fixed_qty: row.new_fixed_qty ?? null,
+    new_valid_to: row.new_valid_to || '',
+    new_optional_flag: row.new_optional_flag ?? null,
+    operation_seq: row.operation_seq ?? null,
+    substitute_group_code: row.substitute_group_code || '',
+    note: row.note || ''
+  }
+  lineDialogVisible.value = true
+}
+
+function buildLinePayload() {
+  const form = lineForm.value
+  const payload = {
+    line_type: form.line_type,
+    component_item_id: form.component_item_id
+  }
+  if (form.target_structure_id != null) {
+    payload.target_structure_id = form.target_structure_id
+  }
+  if (form.line_type !== 'add' && form.structure_line_id != null) {
+    payload.structure_line_id = form.structure_line_id
+  }
+  if (form.line_type !== 'remove') {
+    if (form.source_structure_id != null) {
+      payload.source_structure_id = form.source_structure_id
+    }
+    if (form.source_structure_line_id != null) {
+      payload.source_structure_line_id = form.source_structure_line_id
+    }
+    if (form.new_qty_per !== null && form.new_qty_per !== '') {
+      payload.new_qty_per = form.new_qty_per
+    }
+    if (form.new_fixed_qty !== null && form.new_fixed_qty !== '') {
+      payload.new_fixed_qty = form.new_fixed_qty
+    }
+    if (form.new_valid_to) payload.new_valid_to = form.new_valid_to
+    if (form.new_optional_flag !== null) {
+      payload.new_optional_flag = form.new_optional_flag
+    }
+  }
+  if (form.operation_seq !== null && form.operation_seq !== '') {
+    payload.operation_seq = form.operation_seq
+  }
+  if (form.substitute_group_code) {
+    payload.substitute_group_code = form.substitute_group_code
+  }
+  if (form.note) payload.note = form.note
+  return payload
+}
+
+async function submitLineForm() {
+  const form = lineForm.value
+  if (!form.line_type) {
+    loadError.value = '请选择变更动作'
+    return
+  }
+  if (form.component_item_id == null) {
+    loadError.value = '请填写组件物料 ID'
+    return
+  }
+  if (lineDialogMode.value === 'add' && !lines.value.length
+    && form.target_structure_id == null) {
+    loadError.value = '请填写目标结构 ID'
+    return
+  }
+  lineFormSubmitting.value = true
+  loadError.value = ''
+  actionMessage.value = ''
+  try {
+    const payload = buildLinePayload()
+    const result = lineDialogMode.value === 'add'
+      ? await addLine(changeId.value, payload)
+      : await updateLine(changeId.value, editingLineId.value, payload)
+    if (!result.success) {
+      loadError.value = errorMessage(result, '明细保存失败')
+      return
+    }
+    actionMessage.value = lineDialogMode.value === 'add' ? '已新增明细' : '已更新明细'
+    lineDialogVisible.value = false
+    await reload()
+  } catch (e) {
+    loadError.value = e?.message || '明细保存失败'
+  } finally {
+    lineFormSubmitting.value = false
+  }
+}
+
+async function handleDeleteLine(row) {
+  try {
+    await ElMessageBox.confirm(`确认删除第 ${row.line_no} 行明细吗？`, '删除明细', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+  } catch (e) {
+    return
+  }
+  runAction(
+    'delete-line',
+    () => deleteLine(changeId.value, row.id),
+    `已删除第 ${row.line_no} 行明细`
+  )
 }
 
 function componentsLabel(row) {
@@ -421,11 +758,15 @@ async function runAction(action, fn, successText) {
 
 async function handleSubmit() {
   try {
-    await ElMessageBox.confirm('提交后明细不可再修改，确定提交评审吗？', '提交评审', {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
+    await ElMessageBox.confirm(
+      '提交后仍可修改明细，修改会自动退回草稿；确定提交评审吗？',
+      '提交评审',
+      {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        type: 'warning'
+      }
+    )
   } catch (e) {
     return
   }

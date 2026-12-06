@@ -926,6 +926,8 @@
     "employee_shift_assignment.day_mask_thu",
     "employee_shift_assignment.day_mask_tue",
     "employee_shift_assignment.day_mask_wed",
+    "engineering_change_line.new_optional_flag",
+    "engineering_change_line.old_optional_flag",
     "equipment.low_value_flag",
     "fulfillment_routing_rule.enabled",
     "group_data_permission.inherit_to_children",

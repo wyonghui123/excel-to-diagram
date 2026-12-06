@@ -39,6 +39,7 @@ from meta.core.task_state_machine import (  # noqa: E402
     check_meta_object_status_update,
 )
 from meta.migrations import v200__engineering_change as v200  # noqa: E402
+from meta.migrations import v461__engineering_change_v16_fields as v461  # noqa: E402
 from meta.services.engineering_change_service import (  # noqa: E402
     EngineeringChangeError,
     EngineeringChangeService,
@@ -230,6 +231,7 @@ def _build_db(tmp_path):
     conn.commit()
     conn.close()
     assert v200.migrate(path), 'v200 迁移失败'
+    assert v461.migrate(path), 'v461 迁移失败'
     return path, sqlite3.connect(str(path))
 
 
@@ -255,8 +257,10 @@ def _rows(conn, sql, params=()):
 def _diff_lines(diff):
     keys = ('line_type', 'target_structure_id', 'source_structure_id',
             'source_structure_line_id', 'structure_line_id',
-            'component_item_id', 'match_key', 'old_qty_per', 'new_qty_per',
-            'old_valid_to', 'new_valid_to')
+            'component_item_id', 'match_key', 'operation_seq',
+            'substitute_group_code', 'old_qty_per', 'new_qty_per',
+            'old_fixed_qty', 'new_fixed_qty', 'old_optional_flag',
+            'new_optional_flag', 'old_valid_to', 'new_valid_to')
     return [{k: row.get(k) for k in keys} for row in diff['rows']]
 
 
@@ -500,7 +504,7 @@ class TestApply:
         conn.execute("UPDATE item_structures SET revision = 'PROD-1X' WHERE id = 20")
         conn.commit()
         with pytest.raises(EngineeringChangeError) as exc:
-            service.apply(change['id'], actor='manager')
+            service.apply(change['id'], actor='applier')
         assert exc.value.rule == 'EC_REVISION_DRIFT'
         # 失败不写任何结构行 / 不迁移状态
         assert _rows(conn, 'SELECT status FROM engineering_changes WHERE id = ?',
@@ -520,11 +524,11 @@ class TestApply:
         service.approve(second['id'], actor='manager')
 
         with pytest.raises(EngineeringChangeError) as exc:
-            service.apply(first['id'], actor='manager')
+            service.apply(first['id'], actor='applier')
         assert exc.value.rule == 'EC_CONFLICT_APPROVED'
 
         service.cancel(second['id'], actor='manager', reason='让位')
-        applied = service.apply(first['id'], actor='manager')
+        applied = service.apply(first['id'], actor='applier')
         assert applied['status'] == 'applied'
 
     def test_apply_add_modify_remove_and_idempotent(self, service, db):
@@ -542,9 +546,12 @@ class TestApply:
         assert change['change_no'].startswith('EC-')
         assert len(change['lines']) == 3
 
-        service.submit(change['id'], actor='tester')
-        service.approve(change['id'], actor='manager', comment='OK')
-        result = service.apply(change['id'], actor='manager')
+        submitted = service.submit(change['id'], actor='tester')
+        assert submitted['submitted_at']
+        approved = service.approve(change['id'], actor='manager', comment='OK')
+        assert approved['approved_at']
+        assert approved['approved_by'] == 'manager'
+        result = service.apply(change['id'], actor='applier')
         assert result['status'] == 'applied'
         assert result['applied_lines'] == 3
         assert result['already_applied'] is False
@@ -592,7 +599,7 @@ class TestApply:
         audit_before = _rows(conn, 'SELECT COUNT(*) AS n FROM change_events '
                                    'WHERE object_type = ?', ('engineering_change',)
                              )[0]['n']
-        again = service.apply(change['id'], actor='manager')
+        again = service.apply(change['id'], actor='applier')
         assert again['already_applied'] is True
         assert _rows(conn, 'SELECT COUNT(*) AS n FROM item_structure_lines '
                           'WHERE structure_id = 20')[0]['n'] == count_before
@@ -616,11 +623,26 @@ class TestApply:
         actions = [json.loads(e['payload'])['action'] for e in events]
         assert actions == ['create', 'submit', 'approve', 'apply']
         payloads = [json.loads(e['payload']) for e in events]
-        assert all(p['actor'] in ('tester', 'manager') for p in payloads)
+        assert all(p['actor'] in ('tester', 'manager', 'applier') for p in payloads)
         assert (payloads[0]['old_status'], payloads[0]['new_status']) == (None, 'draft')
         assert (payloads[-1]['old_status'], payloads[-1]['new_status']) == (
             'approved', 'applied')
         assert all(e['created_at'] for e in events)
+
+    def test_apply_uses_frozen_new_values_after_source_changed(self, service, db):
+        conn, _path = db
+        change = _create(service, service.diff_structures(10, 20))
+        service.submit(change['id'], actor='tester')
+        service.approve(change['id'], actor='manager')
+
+        # 批准后来源工程行被改：component 201 的 qty_per 3 → 99
+        conn.execute('UPDATE item_structure_lines SET qty_per = 99 WHERE id = 2')
+        conn.commit()
+
+        service.apply(change['id'], actor='applier')
+        new_modify = _line_by_component(conn, 20, 201)
+        assert new_modify['qty_per'] == 3  # 固化值，而非来源行现值 99
+        assert new_modify['valid_from'] == EFF
 
     def test_apply_transaction_rolls_back_midway(self, service, db, monkeypatch):
         conn, _path = db
@@ -628,7 +650,7 @@ class TestApply:
         service.submit(change['id'], actor='tester')
         service.approve(change['id'], actor='manager')
 
-        original = service._insert_copied_line
+        original = service._insert_new_line
         calls = {'n': 0}
 
         def boom(*args, **kwargs):
@@ -637,9 +659,9 @@ class TestApply:
                 raise RuntimeError('injected failure')
             return original(*args, **kwargs)
 
-        monkeypatch.setattr(service, '_insert_copied_line', boom)
+        monkeypatch.setattr(service, '_insert_new_line', boom)
         with pytest.raises(RuntimeError):
-            service.apply(change['id'], actor='manager')
+            service.apply(change['id'], actor='applier')
 
         # 第一笔（add）插入必须回滚；旧行未被关闭；头仍 approved
         assert _rows(conn, 'SELECT status FROM engineering_changes WHERE id = ?',
@@ -772,7 +794,7 @@ def api_client(monkeypatch, db):
 
 class TestApi:
 
-    def test_full_route_smoke(self, api_client):
+    def test_full_route_smoke(self, api_client, monkeypatch):
         client, conn = api_client
 
         diff = client.post('/api/v1/engineering-changes/diff',
@@ -784,6 +806,7 @@ class TestApi:
         assert diff_body['data']['summary'] == {'add': 1, 'modify': 1,
                                                 'remove': 1}
 
+        monkeypatch.setattr(ec_api, '_actor', lambda: 'creator')
         create = client.post('/api/v1/engineering-changes', json={
             'change_type': 'revise', 'title': 'API 建模', 'reason': 'r',
             'effective_date': EFF, 'project_id': 10,
@@ -803,7 +826,9 @@ class TestApi:
         assert detail.status_code == 200
         assert len(detail.get_json()['data']['lines']) == 3
 
-        for action in ('submit', 'approve', 'apply'):
+        for action, actor in (('submit', 'creator'), ('approve', 'approver'),
+                              ('apply', 'applier')):
+            monkeypatch.setattr(ec_api, '_actor', lambda a=actor: a)
             resp = client.post('/api/v1/engineering-changes/%s/%s'
                                % (change_id, action), json={}, headers=AUTH)
             assert resp.status_code == 200, action
@@ -837,3 +862,242 @@ class TestApi:
         resp = client.get('/api/v1/engineering-changes/99999', headers=AUTH)
         assert resp.status_code == 404
         assert resp.get_json()['code'] == 'EC_NOT_FOUND'
+
+
+# ======================================================================
+# AC-G4-15 / 18 / 19 / 21：明细增删改 + 职责分离 + 回溯 + 区间重叠
+# ======================================================================
+class TestLineCrudAndRules:
+
+    def _in_review(self, service):
+        change = _create(service, service.diff_structures(10, 20))
+        service.submit(change['id'], actor='tester')
+        return change
+
+    def test_update_line_in_review_reverts_to_draft(self, service, db):
+        change = self._in_review(service)
+        add_row = next(l for l in change['lines'] if l['line_type'] == 'add')
+
+        result = service.update_line(change['id'], add_row['id'], {
+            'line_type': 'add',
+            'component_item_id': add_row['component_item_id'],
+            'target_structure_id': 20,
+            'source_structure_id': add_row['source_structure_id'],
+            'source_structure_line_id': add_row['source_structure_line_id'],
+            'new_qty_per': 5,
+            'note': '评审中改量',
+        }, actor='tester')
+
+        assert result['status'] == 'draft'
+        assert result['submitted_at'] is None
+        row = next(l for l in result['lines'] if l['id'] == add_row['id'])
+        assert row['new_qty_per'] == 5
+        assert row['note'] == '评审中改量'
+
+    def test_add_and_delete_line_only_in_editable_status(self, service, db):
+        change = self._in_review(service)
+        added = service.add_line(change['id'], {
+            'line_type': 'add', 'component_item_id': 202,
+            'target_structure_id': 20, 'source_structure_id': 10,
+            'source_structure_line_id': 1, 'new_qty_per': 2,
+        }, actor='tester')
+        assert added['status'] == 'draft'
+        new_row = next(l for l in added['lines']
+                       if l['component_item_id'] == 202 and l['line_type'] == 'add')
+
+        deleted = service.delete_line(change['id'], new_row['id'], actor='tester')
+        assert all(l['id'] != new_row['id'] for l in deleted['lines'])
+
+        service.submit(change['id'], actor='tester')
+        service.approve(change['id'], actor='manager')
+        with pytest.raises(EngineeringChangeError) as exc:
+            service.delete_line(change['id'], deleted['lines'][0]['id'],
+                                actor='tester')
+        assert exc.value.rule == 'EC_STATE_INVALID'
+
+    def test_qty_per_and_fixed_qty_exclusive(self, service, db):
+        conn, _path = db
+        diff = service.diff_structures(10, 20)
+
+        lines = _diff_lines(diff)
+        add = next(l for l in lines if l['line_type'] == 'add')
+        add['new_qty_per'] = None
+        add['new_fixed_qty'] = None
+        with pytest.raises(EngineeringChangeError) as exc:
+            service.create_change(change_type='revise', title='双空', reason='x',
+                                  effective_date=EFF, lines=lines, actor='tester')
+        assert exc.value.rule == 'EC_QTY_EXCLUSIVE'
+
+        lines = _diff_lines(diff)
+        add = next(l for l in lines if l['line_type'] == 'add')
+        add['new_qty_per'] = 1
+        add['new_fixed_qty'] = 2
+        with pytest.raises(EngineeringChangeError) as exc:
+            service.create_change(change_type='revise', title='双填', reason='x',
+                                  effective_date=EFF, lines=lines, actor='tester')
+        assert exc.value.rule == 'EC_QTY_EXCLUSIVE'
+
+        # apply 前置再校验（历史草稿缺值也不放过）
+        change = _create(service, diff)
+        service.submit(change['id'], actor='tester')
+        service.approve(change['id'], actor='manager')
+        conn.execute(
+            "UPDATE engineering_change_lines SET new_qty_per = NULL, "
+            "new_fixed_qty = NULL WHERE change_id = ? AND line_type = 'add'",
+            (change['id'],))
+        conn.commit()
+        with pytest.raises(EngineeringChangeError) as exc:
+            service.apply(change['id'], actor='applier')
+        assert exc.value.rule == 'EC_QTY_EXCLUSIVE'
+
+    def test_sod_creator_cannot_approve(self, service, db):
+        change = self._in_review(service)
+        with pytest.raises(EngineeringChangeError) as exc:
+            service.approve(change['id'], actor='tester')
+        assert exc.value.rule == 'EC_SOD_APPROVER'
+
+    def test_sod_applier_must_differ_from_approver(self, service, db):
+        change = self._in_review(service)
+        service.approve(change['id'], actor='manager')
+        with pytest.raises(EngineeringChangeError) as exc:
+            service.apply(change['id'], actor='manager')
+        assert exc.value.rule == 'EC_SOD_APPLIER'
+
+        applied = service.apply(change['id'], actor='applier')
+        assert applied['status'] == 'applied'
+
+    def test_apply_rejects_overlapping_effective_range(self, service, db):
+        conn, _path = db
+        change = self._in_review(service)
+        service.approve(change['id'], actor='manager')
+
+        # 目标结构 20 已有同匹配键（组件 203 / 工序 30）且长期有效
+        conn.execute(
+            "INSERT INTO item_structure_lines "
+            "(structure_id, line_no, component_item_id, qty_per, operation_seq, "
+            "valid_from) VALUES (20, 90, 203, 1, 30, '2020-01-01')")
+        conn.commit()
+
+        with pytest.raises(EngineeringChangeError) as exc:
+            service.apply(change['id'], actor='applier')
+        assert exc.value.rule == 'EC_LINE_OVERLAP'
+        assert _rows(conn, 'SELECT status FROM engineering_changes WHERE id = ?',
+                     (change['id'],))[0]['status'] == 'approved'
+
+    def test_backdated_requires_permission(self, service, db):
+        past = (date.today() - timedelta(days=2)).isoformat()
+        diff = service.diff_structures(10, 20)
+
+        with pytest.raises(EngineeringChangeError) as exc:
+            _create(service, diff, effective_date=past)
+        assert exc.value.rule == 'EC_EFFECTIVE_DATE_INVALID'
+
+        change = _create(service, diff, effective_date=past,
+                         allow_backdated=True)
+        assert change['status'] == 'draft'
+
+        service.submit(change['id'], actor='tester')
+        service.approve(change['id'], actor='manager')
+        with pytest.raises(EngineeringChangeError) as exc:
+            service.apply(change['id'], actor='applier')
+        assert exc.value.rule == 'EC_EFFECTIVE_DATE_INVALID'
+
+        applied = service.apply(change['id'], actor='applier',
+                                allow_backdated=True)
+        assert applied['status'] == 'applied'
+
+
+class TestLineApi:
+
+    def test_line_crud_routes(self, api_client, monkeypatch):
+        client, _conn = api_client
+        monkeypatch.setattr(ec_api, '_actor', lambda: 'creator')
+        diff = client.post('/api/v1/engineering-changes/diff',
+                           json={'source_structure_id': 10,
+                                 'target_structure_id': 20}, headers=AUTH)
+        created = client.post('/api/v1/engineering-changes', json={
+            'change_type': 'revise', 'title': '明细 CRUD', 'reason': 'r',
+            'effective_date': EFF,
+            'lines': _diff_lines(diff.get_json()['data']),
+        }, headers=AUTH).get_json()['data']
+        change_id = created['id']
+        add_row = next(l for l in created['lines'] if l['line_type'] == 'add')
+
+        put = client.put('/api/v1/engineering-changes/%s/lines/%s'
+                         % (change_id, add_row['id']), json={
+                             'line_type': 'add',
+                             'component_item_id': add_row['component_item_id'],
+                             'target_structure_id': 20,
+                             'source_structure_id': add_row['source_structure_id'],
+                             'source_structure_line_id':
+                                 add_row['source_structure_line_id'],
+                             'new_qty_per': 6,
+                         }, headers=AUTH)
+        assert put.status_code == 200
+        assert put.get_json()['data']['status'] == 'draft'
+
+        client.post('/api/v1/engineering-changes/%s/submit' % change_id,
+                    json={}, headers=AUTH)
+        put = client.put('/api/v1/engineering-changes/%s/lines/%s'
+                         % (change_id, add_row['id']), json={
+                             'line_type': 'add',
+                             'component_item_id': add_row['component_item_id'],
+                             'target_structure_id': 20,
+                             'source_structure_id': add_row['source_structure_id'],
+                             'source_structure_line_id':
+                                 add_row['source_structure_line_id'],
+                             'new_qty_per': 7,
+                         }, headers=AUTH)
+        assert put.status_code == 200
+        assert put.get_json()['data']['status'] == 'draft'  # in_review 改后回草稿
+
+        deleted = client.delete('/api/v1/engineering-changes/%s/lines/%s'
+                                % (change_id, add_row['id']), headers=AUTH)
+        assert deleted.status_code == 200
+
+        added = client.post('/api/v1/engineering-changes/%s/lines' % change_id,
+                            json={
+                                'line_type': 'add',
+                                'component_item_id': 203,
+                                'target_structure_id': 20,
+                                'source_structure_id': 10,
+                                'source_structure_line_id': 3,
+                                'new_qty_per': 2,
+                            }, headers=AUTH)
+        assert added.status_code == 200
+        assert added.get_json()['data']['status'] == 'draft'
+
+    def test_sod_routes(self, api_client, monkeypatch):
+        client, _conn = api_client
+        monkeypatch.setattr(ec_api, '_actor', lambda: 'creator')
+        diff = client.post('/api/v1/engineering-changes/diff',
+                           json={'source_structure_id': 10,
+                                 'target_structure_id': 20}, headers=AUTH)
+        change_id = client.post('/api/v1/engineering-changes', json={
+            'change_type': 'revise', 'title': 'SoD', 'reason': 'r',
+            'effective_date': EFF,
+            'lines': _diff_lines(diff.get_json()['data']),
+        }, headers=AUTH).get_json()['data']['id']
+        client.post('/api/v1/engineering-changes/%s/submit' % change_id,
+                    json={}, headers=AUTH)
+
+        forbidden = client.post('/api/v1/engineering-changes/%s/approve'
+                                % change_id, json={}, headers=AUTH)
+        assert forbidden.status_code == 403
+        assert forbidden.get_json()['code'] == 'EC_SOD_APPROVER'
+
+        monkeypatch.setattr(ec_api, '_actor', lambda: 'approver')
+        approved = client.post('/api/v1/engineering-changes/%s/approve'
+                               % change_id, json={}, headers=AUTH)
+        assert approved.status_code == 200
+
+        forbidden = client.post('/api/v1/engineering-changes/%s/apply'
+                                % change_id, json={}, headers=AUTH)
+        assert forbidden.status_code == 403
+        assert forbidden.get_json()['code'] == 'EC_SOD_APPLIER'
+
+        monkeypatch.setattr(ec_api, '_actor', lambda: 'applier')
+        applied = client.post('/api/v1/engineering-changes/%s/apply'
+                              % change_id, json={}, headers=AUTH)
+        assert applied.status_code == 200
+        assert applied.get_json()['data']['status'] == 'applied'

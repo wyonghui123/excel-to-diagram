@@ -419,8 +419,14 @@ function buildLines() {
     source_structure_line_id: row.source_structure_line_id,
     structure_line_id: row.structure_line_id,
     match_key: row.match_key,
+    substitute_group_code: row.substitute_group_code,
+    operation_seq: row.operation_seq,
     old_qty_per: row.old_qty_per,
     new_qty_per: row.new_qty_per,
+    old_fixed_qty: row.old_fixed_qty,
+    new_fixed_qty: row.new_fixed_qty,
+    old_optional_flag: row.old_optional_flag,
+    new_optional_flag: row.new_optional_flag,
     old_valid_to: row.old_valid_to,
     new_valid_to: row.new_valid_to
   }))

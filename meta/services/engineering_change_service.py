@@ -23,6 +23,7 @@
   本服务自行开事务（`with self.ds.transaction()`）；调用方再包一层也无害（嵌套空转）。
 """
 import logging
+import os
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -52,17 +53,15 @@ USAGE_ENGINEERING = 'engineering'
 
 IN_FLIGHT_EXCLUDED_STATUSES = ('Closed', 'Cancelled')
 
-# apply 时从来源工程结构行复制到目标生产结构行的字段（structure_id / line_no /
-# valid_from / 审计列单独处理）
-COPY_LINE_FIELDS = (
-    'component_item_id', 'qty_per', 'fixed_qty', 'scrap_rate', 'optional_flag',
-    'default_flag', 'default_qty', 'min_qty', 'max_qty', 'valid_to',
-    'operation_seq', 'phantom_flag', 'substitute_group_code',
-    'included_in_base_price', 'bom_price', 'note',
-)
-
 # diff 判定「修改」的比较字段
 DIFF_COMPARE_FIELDS = ('qty_per', 'fixed_qty', 'valid_to', 'optional_flag')
+
+# 职责分离（AC-G4-21）：默认开启；配置 ENFORCE_SOD=0 可放宽。
+ENFORCE_SOD = os.environ.get('ENGINEERING_CHANGE_ENFORCE_SOD', '1').strip().lower() \
+    not in ('0', 'false', 'off', 'no')
+
+# 明细可增删改的状态（AC-G4-19）
+LINE_EDITABLE_STATUSES = (STATUS_DRAFT, STATUS_IN_REVIEW)
 
 
 class EngineeringChangeError(Exception):
@@ -152,6 +151,35 @@ def _normalize(value: Any) -> Any:
 
 def _prev_day(day: date) -> str:
     return (day - timedelta(days=1)).isoformat()
+
+
+def _date_or_none(value: Any) -> Optional[date]:
+    text = _date_text(value)
+    if not text:
+        return None
+    try:
+        return datetime.strptime(text, '%Y-%m-%d').date()
+    except ValueError:
+        return None
+
+
+def _intervals_overlap(a_start: Optional[date], a_end: Optional[date],
+                       b_start: Optional[date], b_end: Optional[date]) -> bool:
+    """区间重叠判定（AC-G4-15 / e4）。
+
+    a 为既有行 `[valid_from, valid_to]`（valid_to 空 = +∞），
+    b 为新行 `[effective_date, new_valid_to)`（new_valid_to 空 = +∞）。
+    端点相等不算重叠：只要一端的起点 >= 另一端的终点即视为不相交。
+    """
+    if a_end is not None and b_start is not None and b_start >= a_end:
+        return False
+    if b_end is not None and a_start is not None and a_start >= b_end:
+        return False
+    return True
+
+
+def _sod_enforced() -> bool:
+    return ENFORCE_SOD
 
 
 class EngineeringChangeService:
@@ -421,6 +449,12 @@ class EngineeringChangeService:
             'structure_line_id': target_line.get('id') if target_line else None,
             'old_qty_per': target_line.get('qty_per') if target_line else None,
             'new_qty_per': source_line.get('qty_per') if source_line else None,
+            'old_fixed_qty': target_line.get('fixed_qty') if target_line else None,
+            'new_fixed_qty': source_line.get('fixed_qty') if source_line else None,
+            'old_optional_flag': (target_line.get('optional_flag')
+                                  if target_line else None),
+            'new_optional_flag': (source_line.get('optional_flag')
+                                  if source_line else None),
             'old_valid_to': target_line.get('valid_to') if target_line else None,
             'new_valid_to': source_line.get('valid_to') if source_line else None,
             'note': '',
@@ -435,7 +469,8 @@ class EngineeringChangeService:
     def create_change(self, *, change_type: Any, title: Any, reason: Any,
                       effective_date: Any, lines: List[Dict[str, Any]],
                       project_id: Any = None,
-                      actor: Optional[str] = None) -> Dict[str, Any]:
+                      actor: Optional[str] = None,
+                      allow_backdated: bool = False) -> Dict[str, Any]:
         if _text(change_type) not in CHANGE_TYPES:
             raise EngineeringChangeError(
                 f'变更类型非法: {change_type}（允许 {"/".join(CHANGE_TYPES)}）',
@@ -448,10 +483,11 @@ class EngineeringChangeService:
                                          'EC_LINES_REQUIRED', 'lines')
 
         eff_day = _parse_day(effective_date)
-        if eff_day < date.today():
+        backdated = eff_day < date.today()
+        if backdated and not allow_backdated:
             raise EngineeringChangeError(
-                f'生效日 {eff_day.isoformat()} 早于今天', 'EC_EFFECTIVE_DATE_INVALID',
-                'effective_date')
+                f'生效日 {eff_day.isoformat()} 早于今天（补录需 backdated 权限）',
+                'EC_EFFECTIVE_DATE_INVALID', 'effective_date')
 
         if project_id not in (None, ''):
             if not self._fetch_one(*self._tenant_scope(
@@ -462,99 +498,10 @@ class EngineeringChangeService:
                     'project_id')
 
         # 结构 / 行缓存，避免重复查询
-        struct_cache: Dict[Any, Dict] = {}
-        line_cache: Dict[Tuple[Any, Any], Dict] = {}
-
-        def get_struct(sid: Any, usage: str) -> Dict:
-            key = (sid, usage)
-            if key not in struct_cache:
-                struct_cache[key] = self._load_structure(sid, usage)
-            return struct_cache[key]
-
-        def get_line(lid: Any, sid: Any, rule: str) -> Dict:
-            key = (lid, sid)
-            if key not in line_cache:
-                line_cache[key] = self._load_structure_line(lid, sid, rule)
-            return line_cache[key]
-
-        prepared: List[Dict[str, Any]] = []
-        target_ids = set()
-        for index, raw in enumerate(lines, start=1):
-            line_type = _text(raw.get('line_type')).lower()
-            if line_type not in LINE_TYPES:
-                raise EngineeringChangeError(
-                    f'明细第 {index} 行动作非法: {raw.get("line_type")}',
-                    'EC_LINE_INVALID', 'line_type')
-            component_item_id = raw.get('component_item_id')
-            if _blank(component_item_id):
-                raise EngineeringChangeError(
-                    f'明细第 {index} 行 component_item_id 必填',
-                    'EC_LINE_INVALID', 'component_item_id')
-
-            target = get_struct(raw.get('target_structure_id'), USAGE_PRODUCTION)
-            target_ids.add(target['id'])
-            source = None
-            source_line = None
-            target_line = None
-
-            if line_type in ('add', 'modify'):
-                source = get_struct(raw.get('source_structure_id'),
-                                    USAGE_ENGINEERING)
-                if _text(source.get('item_id')) != _text(target.get('item_id')):
-                    raise EngineeringChangeError(
-                        f'明细第 {index} 行来源工程结构 {source.get("id")} 与目标'
-                        f'生产结构 {target.get("id")} 物料不一致',
-                        'EC_STRUCTURE_ITEM_MISMATCH',
-                        details={'source_item_id': source.get('item_id'),
-                                 'target_item_id': target.get('item_id')})
-                source_line = get_line(raw.get('source_structure_line_id'),
-                                       source['id'], 'EC_SOURCE_LINE_INVALID')
-            elif _blank(raw.get('source_structure_id')):
-                source = None
-            else:
-                source = get_struct(raw.get('source_structure_id'),
-                                    USAGE_ENGINEERING)
-                if raw.get('source_structure_line_id') not in (None, ''):
-                    source_line = get_line(raw.get('source_structure_line_id'),
-                                           source['id'], 'EC_SOURCE_LINE_INVALID')
-
-            if line_type == 'add':
-                if raw.get('structure_line_id') not in (None, ''):
-                    raise EngineeringChangeError(
-                        f'明细第 {index} 行 add 不得携带 structure_line_id',
-                        'EC_LINE_INVALID', 'structure_line_id')
-            else:
-                target_line = get_line(raw.get('structure_line_id'), target['id'],
-                                       'EC_TARGET_LINE_INVALID')
-
-            key_source = source_line or target_line or {}
-            match_key = _text(raw.get('match_key')) or _match_key(
-                component_item_id, key_source.get('substitute_group_code'),
-                key_source.get('operation_seq'))
-
-            prepared.append({
-                'line_no': index,
-                'line_type': line_type,
-                'target_structure_id': target['id'],
-                'source_structure_id': source['id'] if source else None,
-                'source_structure_line_id': source_line.get('id')
-                if source_line else None,
-                'structure_line_id': target_line.get('id')
-                if target_line else None,
-                'component_item_id': component_item_id,
-                'match_key': match_key,
-                'target_revision': _text(target.get('revision')),
-                'source_revision': _text(source.get('revision')) if source else None,
-                'old_qty_per': raw.get('old_qty_per', target_line.get('qty_per')
-                                       if target_line else None),
-                'new_qty_per': raw.get('new_qty_per', source_line.get('qty_per')
-                                       if source_line else None),
-                'old_valid_to': raw.get('old_valid_to', target_line.get('valid_to')
-                                        if target_line else None),
-                'new_valid_to': raw.get('new_valid_to', source_line.get('valid_to')
-                                        if source_line else None),
-                'note': raw.get('note'),
-            })
+        get_struct, get_line = self._line_caches()
+        prepared = [self._prepare_line(raw, index, get_struct, get_line)
+                    for index, raw in enumerate(lines, start=1)]
+        target_ids = {row['target_structure_id'] for row in prepared}
 
         if len(target_ids) > 1:
             raise EngineeringChangeError(
@@ -586,7 +533,262 @@ class EngineeringChangeService:
                             'updated_at': now, 'created_by': actor,
                             'updated_by': actor})
                 self._insert(LINE_TABLE, row)
-            self._audit(change_id, 'create', actor, None, STATUS_DRAFT)
+            self._audit(change_id, 'create', actor, None, STATUS_DRAFT,
+                        'backdated' if backdated else None)
+        return self.get_change(change_id)
+
+    # ------------------------------------------------------------------
+    # EC-2 公共：行缓存 / 明细准备 / 明细校验
+    # ------------------------------------------------------------------
+    def _line_caches(self):
+        struct_cache: Dict[Any, Dict] = {}
+        line_cache: Dict[Tuple[Any, Any], Dict] = {}
+
+        def get_struct(sid: Any, usage: str) -> Dict:
+            key = (sid, usage)
+            if key not in struct_cache:
+                struct_cache[key] = self._load_structure(sid, usage)
+            return struct_cache[key]
+
+        def get_line(lid: Any, sid: Any, rule: str) -> Dict:
+            key = (lid, sid)
+            if key not in line_cache:
+                line_cache[key] = self._load_structure_line(lid, sid, rule)
+            return line_cache[key]
+
+        return get_struct, get_line
+
+    def _assert_qty_exclusive(self, line: Dict[str, Any],
+                              index: Optional[int] = None) -> None:
+        """§6.2 #10 / §6.4 前置 6：add / modify 的 qty_per 与 fixed_qty 恰填一个。"""
+        if _text(line.get('line_type')).lower() not in ('add', 'modify'):
+            return
+        qty = _num(line.get('new_qty_per'))
+        fixed = _num(line.get('new_fixed_qty'))
+        if (qty is None) == (fixed is None):
+            prefix = f'明细第 {index} 行' if index else '明细'
+            raise EngineeringChangeError(
+                f'{prefix} new_qty_per 与 new_fixed_qty 必须恰填一个',
+                'EC_QTY_EXCLUSIVE', 'new_qty_per',
+                {'new_qty_per': line.get('new_qty_per'),
+                 'new_fixed_qty': line.get('new_fixed_qty')})
+
+    def _prepare_line(self, raw: Dict[str, Any], index: int,
+                      get_struct, get_line) -> Dict[str, Any]:
+        line_type = _text(raw.get('line_type')).lower()
+        if line_type not in LINE_TYPES:
+            raise EngineeringChangeError(
+                f'明细第 {index} 行动作非法: {raw.get("line_type")}',
+                'EC_LINE_INVALID', 'line_type')
+        component_item_id = raw.get('component_item_id')
+        if _blank(component_item_id):
+            raise EngineeringChangeError(
+                f'明细第 {index} 行 component_item_id 必填',
+                'EC_LINE_INVALID', 'component_item_id')
+
+        target = get_struct(raw.get('target_structure_id'), USAGE_PRODUCTION)
+        source = None
+        source_line = None
+        target_line = None
+
+        if line_type in ('add', 'modify'):
+            source = get_struct(raw.get('source_structure_id'), USAGE_ENGINEERING)
+            if _text(source.get('item_id')) != _text(target.get('item_id')):
+                raise EngineeringChangeError(
+                    f'明细第 {index} 行来源工程结构 {source.get("id")} 与目标'
+                    f'生产结构 {target.get("id")} 物料不一致',
+                    'EC_STRUCTURE_ITEM_MISMATCH',
+                    details={'source_item_id': source.get('item_id'),
+                             'target_item_id': target.get('item_id')})
+            source_line = get_line(raw.get('source_structure_line_id'),
+                                   source['id'], 'EC_SOURCE_LINE_INVALID')
+        elif _blank(raw.get('source_structure_id')):
+            source = None
+        else:
+            source = get_struct(raw.get('source_structure_id'), USAGE_ENGINEERING)
+            if raw.get('source_structure_line_id') not in (None, ''):
+                source_line = get_line(raw.get('source_structure_line_id'),
+                                       source['id'], 'EC_SOURCE_LINE_INVALID')
+
+        if line_type == 'add':
+            if raw.get('structure_line_id') not in (None, ''):
+                raise EngineeringChangeError(
+                    f'明细第 {index} 行 add 不得携带 structure_line_id',
+                    'EC_LINE_INVALID', 'structure_line_id')
+        else:
+            target_line = get_line(raw.get('structure_line_id'), target['id'],
+                                   'EC_TARGET_LINE_INVALID')
+
+        key_source = source_line or target_line or {}
+        match_key = _text(raw.get('match_key')) or _match_key(
+            component_item_id, key_source.get('substitute_group_code'),
+            key_source.get('operation_seq'))
+        # 显式传了任一 new_qty_per / new_fixed_qty 时，另一个不再从来源行补齐，
+        # 否则「只填 fixed_qty」会被来源行的 qty_per 污染成两个都填。
+        explicit_qty = 'new_qty_per' in raw or 'new_fixed_qty' in raw
+
+        prepared = {
+            'line_no': index,
+            'line_type': line_type,
+            'target_structure_id': target['id'],
+            'source_structure_id': source['id'] if source else None,
+            'source_structure_line_id': source_line.get('id')
+            if source_line else None,
+            'structure_line_id': target_line.get('id') if target_line else None,
+            'component_item_id': component_item_id,
+            'match_key': match_key,
+            'operation_seq': raw.get('operation_seq',
+                                     key_source.get('operation_seq')),
+            'substitute_group_code': raw.get(
+                'substitute_group_code', key_source.get('substitute_group_code')),
+            'target_revision': _text(target.get('revision')),
+            'source_revision': _text(source.get('revision')) if source else None,
+            'old_qty_per': raw.get('old_qty_per', target_line.get('qty_per')
+                                   if target_line else None),
+            'new_qty_per': raw.get('new_qty_per') if explicit_qty else (
+                source_line.get('qty_per') if source_line else None),
+            'old_fixed_qty': raw.get(
+                'old_fixed_qty',
+                target_line.get('fixed_qty') if target_line else None),
+            'new_fixed_qty': raw.get('new_fixed_qty') if explicit_qty else (
+                source_line.get('fixed_qty') if source_line else None),
+            'old_optional_flag': raw.get(
+                'old_optional_flag',
+                target_line.get('optional_flag') if target_line else None),
+            'new_optional_flag': raw.get(
+                'new_optional_flag',
+                source_line.get('optional_flag') if source_line else None),
+            'old_valid_to': raw.get('old_valid_to', target_line.get('valid_to')
+                                    if target_line else None),
+            'new_valid_to': raw.get('new_valid_to', source_line.get('valid_to')
+                                    if source_line else None),
+            'note': raw.get('note'),
+        }
+        self._assert_qty_exclusive(prepared, index)
+        return prepared
+
+    def _assert_lines_editable(self, change: Dict[str, Any]) -> None:
+        current = _text(change.get('status'))
+        if current not in LINE_EDITABLE_STATUSES:
+            raise EngineeringChangeError(
+                f'仅草稿 / 评审中可增删改明细，当前状态 {current}',
+                'EC_STATE_INVALID', 'status',
+                {'current_status': current,
+                 'allowed_from': list(LINE_EDITABLE_STATUSES)})
+
+    def _resolve_line_target(self, lines: List[Dict[str, Any]],
+                             raw: Dict[str, Any]) -> Any:
+        """P1：明细 target_structure_id 必须与变更单既有明细一致。"""
+        existing = _text(lines[0].get('target_structure_id')) if lines else ''
+        raw_target = _text(raw.get('target_structure_id'))
+        if existing:
+            if raw_target and raw_target != existing:
+                raise EngineeringChangeError(
+                    'P1 限制：明细 target_structure_id 必须与变更单一致',
+                    'EC_TARGET_STRUCTURE_MISMATCH', 'target_structure_id',
+                    {'expected': existing, 'actual': raw_target})
+            return lines[0].get('target_structure_id')
+        if not raw_target:
+            raise EngineeringChangeError(
+                '新增明细必须提供 target_structure_id', 'EC_LINE_INVALID',
+                'target_structure_id')
+        return raw.get('target_structure_id')
+
+    def _revert_in_review_to_draft(self, change: Dict[str, Any],
+                                   actor: Optional[str]) -> Tuple[str, str]:
+        """AC-G4-19：in_review 修改明细后自动回到 draft 并清 submitted_at。"""
+        current = _text(change.get('status'))
+        if current != STATUS_IN_REVIEW:
+            return current, current
+        sql, params = self._tenant_scope(
+            HEADER_TABLE,
+            'UPDATE %s SET status = ?, submitted_at = NULL, updated_at = ?, '
+            'updated_by = ? WHERE id = ? AND status = ?' % HEADER_TABLE,
+            [STATUS_DRAFT, _now(), _text(actor) or None, change['id'],
+             STATUS_IN_REVIEW])
+        self.ds.execute(sql, params)
+        return current, STATUS_DRAFT
+
+    def _find_line(self, lines: List[Dict[str, Any]], line_id: Any) -> Dict[str, Any]:
+        for row in lines:
+            if _text(row.get('id')) == _text(line_id):
+                return row
+        raise EngineeringChangeError(
+            f'变更明细不存在: {line_id}', 'EC_LINE_NOT_FOUND', 'line_id',
+            {'change_line_id': line_id})
+
+    # ------------------------------------------------------------------
+    # EC-2b 明细增删改（仅 draft / in_review；in_review 改后回 draft）
+    # ------------------------------------------------------------------
+    def add_line(self, change_id: Any, line: Dict[str, Any],
+                 actor: Optional[str] = None) -> Dict[str, Any]:
+        change = self._load_change(change_id)
+        self._assert_lines_editable(change)
+        raw = dict(line or {})
+        lines = self._load_lines(change_id)
+        raw['target_structure_id'] = self._resolve_line_target(lines, raw)
+        get_struct, get_line = self._line_caches()
+        next_no = max([int(row.get('line_no') or 0) for row in lines] or [0]) + 1
+        prepared = self._prepare_line(raw, next_no, get_struct, get_line)
+        prepared['line_no'] = next_no
+        now = _now()
+        actor = _text(actor) or None
+        with self._transaction():
+            prepared.update({'change_id': change_id, 'created_at': now,
+                             'updated_at': now, 'created_by': actor,
+                             'updated_by': actor})
+            self._insert(LINE_TABLE, prepared)
+            old_status, new_status = self._revert_in_review_to_draft(change, actor)
+            self._audit(change_id, 'add_line', actor, old_status, new_status,
+                        'line_no=%s' % next_no)
+        return self.get_change(change_id)
+
+    def update_line(self, change_id: Any, line_id: Any, line: Dict[str, Any],
+                    actor: Optional[str] = None) -> Dict[str, Any]:
+        change = self._load_change(change_id)
+        self._assert_lines_editable(change)
+        lines = self._load_lines(change_id)
+        existing = self._find_line(lines, line_id)
+        raw = dict(line or {})
+        raw['target_structure_id'] = existing.get('target_structure_id')
+        get_struct, get_line = self._line_caches()
+        line_no = int(existing.get('line_no') or 0)
+        prepared = self._prepare_line(raw, line_no, get_struct, get_line)
+        prepared['line_no'] = existing.get('line_no')
+        now = _now()
+        actor = _text(actor) or None
+        columns = [c for c in prepared
+                   if c not in ('created_at', 'created_by')]
+        sql, params = self._tenant_scope(
+            LINE_TABLE,
+            'UPDATE %s SET %s, updated_at = ?, updated_by = ? '
+            'WHERE id = ? AND change_id = ?' % (
+                LINE_TABLE, ', '.join('%s = ?' % c for c in columns)),
+            [prepared[c] for c in columns] + [now, actor, existing['id'],
+                                              change_id])
+        with self._transaction():
+            self.ds.execute(sql, params)
+            old_status, new_status = self._revert_in_review_to_draft(change, actor)
+            self._audit(change_id, 'update_line', actor, old_status, new_status,
+                        'line_id=%s' % line_id)
+        return self.get_change(change_id)
+
+    def delete_line(self, change_id: Any, line_id: Any,
+                    actor: Optional[str] = None) -> Dict[str, Any]:
+        change = self._load_change(change_id)
+        self._assert_lines_editable(change)
+        lines = self._load_lines(change_id)
+        existing = self._find_line(lines, line_id)
+        actor = _text(actor) or None
+        sql, params = self._tenant_scope(
+            LINE_TABLE,
+            'DELETE FROM %s WHERE id = ? AND change_id = ?' % LINE_TABLE,
+            [existing['id'], change_id])
+        with self._transaction():
+            self.ds.execute(sql, params)
+            old_status, new_status = self._revert_in_review_to_draft(change, actor)
+            self._audit(change_id, 'delete_line', actor, old_status, new_status,
+                        'line_id=%s' % line_id)
         return self.get_change(change_id)
 
     def _next_change_no(self) -> str:
@@ -714,7 +916,8 @@ class EngineeringChangeService:
         if not lines:
             raise EngineeringChangeError('变更单至少需要 1 条明细',
                                          'EC_LINES_REQUIRED', 'lines')
-        return self._transition(change, STATUS_IN_REVIEW, 'submit', actor, note)
+        return self._transition(change, STATUS_IN_REVIEW, 'submit', actor, note,
+                                extra_sets={'submitted_at': _now()})
 
     def approve(self, change_id: Any, actor: Optional[str] = None,
                 comment: Optional[str] = None) -> Dict[str, Any]:
@@ -730,7 +933,16 @@ class EngineeringChangeService:
             raise EngineeringChangeError('变更单至少需要 1 条明细',
                                          'EC_LINES_REQUIRED', 'lines')
         self._assert_lines_intact(lines)
-        return self._transition(change, STATUS_APPROVED, 'approve', actor, comment)
+        if _sod_enforced():
+            creator = _text(change.get('created_by'))
+            if creator and creator == _text(actor):
+                raise EngineeringChangeError(
+                    '职责分离：创建人不得审批自己创建的变更单',
+                    'EC_SOD_APPROVER', 'actor',
+                    {'created_by': change.get('created_by'), 'actor': actor})
+        return self._transition(change, STATUS_APPROVED, 'approve', actor, comment,
+                                extra_sets={'approved_at': _now(),
+                                            'approved_by': _text(actor) or None})
 
     def reject(self, change_id: Any, reason: Any,
                actor: Optional[str] = None) -> Dict[str, Any]:
@@ -760,15 +972,18 @@ class EngineeringChangeService:
                                 _text(reason) or None)
 
     def _transition(self, change: Dict, to_status: str, action: str,
-                    actor: Optional[str], note: Optional[str]) -> Dict[str, Any]:
+                    actor: Optional[str], note: Optional[str],
+                    extra_sets: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         from_status = _text(change.get('status'))
+        sets = {'updated_by': _text(actor) or None}
+        sets.update(extra_sets or {})
         with self._transaction():
             # [P3-2b] 状态写入统一走 TransitionService（guard → CAS → 审计）
             try:
                 TransitionService(self.ds, 'engineering_change', HEADER_TABLE).apply(
                     action, change['id'], from_state=from_status,
                     to_state=to_status,
-                    extra_sets={'updated_by': _text(actor) or None})
+                    extra_sets=sets)
             except TransitionConflict as error:
                 raise EngineeringChangeError(
                     '状态已被并发修改，请刷新后重试', 'EC_STATE_INVALID', 'status',
@@ -817,7 +1032,8 @@ class EngineeringChangeService:
     # ==================================================================
     # EC-4 apply（显式事务；不建版本、不改 revision）
     # ==================================================================
-    def apply(self, change_id: Any, actor: Optional[str] = None) -> Dict[str, Any]:
+    def apply(self, change_id: Any, actor: Optional[str] = None,
+              allow_backdated: bool = False) -> Dict[str, Any]:
         change = self._load_change(change_id)
         current = _text(change.get('status'))
 
@@ -830,13 +1046,27 @@ class EngineeringChangeService:
                 f'仅已批准可应用，当前状态 {current}', 'EC_STATE_INVALID', 'status',
                 {'current_status': current, 'allowed_from': [STATUS_APPROVED]})
 
+        if _sod_enforced():
+            approver = _text(change.get('approved_by'))
+            if approver and approver == _text(actor):
+                raise EngineeringChangeError(
+                    '职责分离：应用人与审批人不得相同',
+                    'EC_SOD_APPLIER', 'actor',
+                    {'approved_by': change.get('approved_by'), 'actor': actor})
+
         eff_day = _parse_day(change.get('effective_date'))
+        backdated = eff_day < date.today()
+        if backdated and not allow_backdated:
+            raise EngineeringChangeError(
+                f'生效日 {eff_day.isoformat()} 早于今天（补录需 backdated 权限）',
+                'EC_EFFECTIVE_DATE_INVALID', 'effective_date')
 
         lines = self._load_lines(change_id)
         if not lines:
             raise EngineeringChangeError('变更单至少需要 1 条明细',
                                          'EC_LINES_REQUIRED', 'lines')
         self._assert_lines_intact(lines)
+        self._assert_apply_values(lines, eff_day)
         self._assert_no_competing_approved(change, lines)
 
         now = _now()
@@ -863,13 +1093,13 @@ class EngineeringChangeService:
             for line in lines:
                 line_type = line['line_type']
                 if line_type in ('add', 'modify'):
-                    source_line = self._load_structure_line(
+                    self._load_structure_line(
                         line.get('source_structure_line_id'),
                         line.get('source_structure_id'), 'EC_SOURCE_LINE_INVALID')
                 if line_type == 'add':
                     next_line_no += 1
-                    self._insert_copied_line(
-                        source_line, line['target_structure_id'], next_line_no,
+                    self._insert_new_line(
+                        line, line['target_structure_id'], next_line_no,
                         eff_day, now, actor)
                 elif line_type == 'modify':
                     old_line = self._load_structure_line(
@@ -878,8 +1108,8 @@ class EngineeringChangeService:
                     self._close_line(old_line['id'], eff_day, now, actor)
                     # (structure_id, line_no) 唯一：新行取新的行号，不复用旧行号
                     next_line_no += 1
-                    self._insert_copied_line(
-                        source_line, line['target_structure_id'], next_line_no,
+                    self._insert_new_line(
+                        line, line['target_structure_id'], next_line_no,
                         eff_day, now, actor)
                 else:  # remove
                     old_line = self._load_structure_line(
@@ -889,7 +1119,7 @@ class EngineeringChangeService:
                 applied_lines += 1
 
             self._audit(change['id'], 'apply', actor, STATUS_APPROVED,
-                        STATUS_APPLIED)
+                        STATUS_APPLIED, 'backdated' if backdated else None)
 
         result = self._apply_result(change, already_applied=False)
         result['applied_lines'] = applied_lines
@@ -907,6 +1137,52 @@ class EngineeringChangeService:
             'already_applied': already_applied,
             'revision_unchanged': True,
         }
+
+    def _assert_apply_values(self, lines: List[Dict],
+                             eff_day: date) -> None:
+        """apply 前置（§6.4-6 / AC-G4-15）：new_* 完整 + 同键区间不重叠。"""
+        for line in lines:
+            if _text(line.get('line_type')).lower() not in ('add', 'modify'):
+                continue
+            self._assert_qty_exclusive(line, line.get('line_no'))
+        self._assert_no_line_overlap(lines, eff_day)
+
+    def _assert_no_line_overlap(self, lines: List[Dict],
+                                eff_day: date) -> None:
+        for line in lines:
+            if _text(line.get('line_type')).lower() not in ('add', 'modify'):
+                continue
+            new_to = _date_or_none(line.get('new_valid_to'))
+            sub = _text(line.get('substitute_group_code'))
+            op = _text(line.get('operation_seq'))
+            rows = self._fetch_all(*self._tenant_scope(
+                'item_structure_lines',
+                'SELECT id, valid_from, valid_to, substitute_group_code, '
+                'operation_seq FROM item_structure_lines '
+                'WHERE structure_id = ? AND component_item_id = ?',
+                [line.get('target_structure_id'),
+                 line.get('component_item_id')]))
+            for row in rows:
+                # modify 自己要关闭的旧行不算重叠
+                if line.get('structure_line_id') not in (None, '') and \
+                        _text(row.get('id')) == _text(line.get('structure_line_id')):
+                    continue
+                if _text(row.get('substitute_group_code')) != sub or \
+                        _text(row.get('operation_seq')) != op:
+                    continue
+                if _intervals_overlap(_date_or_none(row.get('valid_from')),
+                                      _date_or_none(row.get('valid_to')),
+                                      eff_day, new_to):
+                    raise EngineeringChangeError(
+                        '生效日区间与同匹配键既有结构行重叠',
+                        'EC_LINE_OVERLAP', 'effective_date',
+                        {'structure_id': line.get('target_structure_id'),
+                         'component_item_id': line.get('component_item_id'),
+                         'existing_line_id': row.get('id'),
+                         'existing_valid_from': row.get('valid_from'),
+                         'existing_valid_to': row.get('valid_to'),
+                         'new_valid_from': eff_day.isoformat(),
+                         'new_valid_to': line.get('new_valid_to')})
 
     def _assert_no_competing_approved(self, change: Dict,
                                       lines: List[Dict]) -> None:
@@ -946,20 +1222,27 @@ class EngineeringChangeService:
             [_prev_day(eff_day), now, actor, line_id])
         self.ds.execute(sql, params)
 
-    def _insert_copied_line(self, source_line: Dict, target_structure_id: Any,
-                            line_no: int, eff_day: date, now: str,
-                            actor: Optional[str]) -> int:
+    def _insert_new_line(self, line: Dict, target_structure_id: Any,
+                         line_no: int, eff_day: date, now: str,
+                         actor: Optional[str]) -> int:
+        """按明细 new_* 固化值插入生产结构行（spec §6.4 白名单，不复制来源行）。"""
+        optional_flag = line.get('new_optional_flag')
         row = {
             'structure_id': target_structure_id,
             'line_no': line_no,
+            'component_item_id': line.get('component_item_id'),
+            'operation_seq': line.get('operation_seq'),
+            'substitute_group_code': line.get('substitute_group_code'),
+            'qty_per': line.get('new_qty_per'),
+            'fixed_qty': line.get('new_fixed_qty'),
+            'optional_flag': 0 if optional_flag is None else int(bool(optional_flag)),
             'valid_from': eff_day.isoformat(),
+            'valid_to': line.get('new_valid_to'),
             'created_at': now,
             'created_by': actor,
             'updated_at': now,
             'updated_by': actor,
         }
-        for field in COPY_LINE_FIELDS:
-            row[field] = source_line.get(field)
         return self._insert('item_structure_lines', row)
 
     # ==================================================================

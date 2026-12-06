@@ -5,6 +5,9 @@
     GET    /api/v1/engineering-changes/<id>                 详情
     POST   /api/v1/engineering-changes                      创建（draft）
     POST   /api/v1/engineering-changes/diff                 diff 预览（只读）
+    POST   /api/v1/engineering-changes/<id>/lines           新增明细（draft / in_review）
+    PUT    /api/v1/engineering-changes/<id>/lines/<line_id> 修改明细（in_review 改后回 draft）
+    DELETE /api/v1/engineering-changes/<id>/lines/<line_id> 删除明细（in_review 改后回 draft）
     POST   /api/v1/engineering-changes/<id>/submit          提交评审
     POST   /api/v1/engineering-changes/<id>/approve         批准
     POST   /api/v1/engineering-changes/<id>/reject          驳回
@@ -18,7 +21,8 @@
 口径:
   · 统一响应契约（ok / error_response），禁止直接 jsonify。
   · 权限：view / create / approve / apply 四码；submit/cancel 归 create，
-    reject 归 approve（与 §7 权限表一致）。
+    reject 归 approve（与 §7 权限表一致）。回溯生效另需
+    `engineering_change:backdated`（AC-G4-18，默认拒绝）。
   · 所有业务规则在服务层强制；本层只做参数解包、权限与 HTTP 映射。
 """
 import logging
@@ -27,6 +31,7 @@ from typing import Any, Optional
 from flask import Blueprint, request
 
 from meta.api._response_contract import error_response, ok
+from meta.core.permission_gate import evaluate_code
 from meta.services.auth_middleware import get_current_user, require_permission
 from meta.services.engineering_change_service import (
     EngineeringChangeError,
@@ -69,12 +74,20 @@ def _payload() -> dict:
     return request.get_json(silent=True) or {}
 
 
+def _allow_backdated() -> bool:
+    """AC-G4-18：具备 engineering_change:backdated 才允许回溯生效。"""
+    return bool(evaluate_code(get_current_user(), 'engineering_change:backdated'))
+
+
 def _error(e: EngineeringChangeError):
     status = 400
-    if e.rule == 'EC_NOT_FOUND':
+    if e.rule in ('EC_NOT_FOUND', 'EC_LINE_NOT_FOUND'):
         status = 404
-    elif e.rule in ('EC_CONFLICT_APPROVED', 'EC_REVISION_DRIFT'):
+    elif e.rule in ('EC_CONFLICT_APPROVED', 'EC_REVISION_DRIFT',
+                    'EC_LINE_OVERLAP'):
         status = 409
+    elif e.rule in ('EC_SOD_APPROVER', 'EC_SOD_APPLIER'):
+        status = 403
     details = dict(e.details or {})
     if e.field_name:
         details.setdefault('field', e.field_name)
@@ -172,6 +185,7 @@ def create_engineering_change():
             project_id=payload.get('project_id'),
             lines=lines or [],
             actor=_actor(),
+            allow_backdated=_allow_backdated(),
         )
     except EngineeringChangeError as e:
         return _error(e)
@@ -179,6 +193,56 @@ def create_engineering_change():
         logger.exception('[engineering_change] 创建失败')
         return error_response('工程变更单创建失败',
                               code='ENGINEERING_CHANGE_CREATE_ERROR', status=500,
+                              details=str(e))
+    return ok(result)
+
+
+@engineering_change_bp.route('/<int:change_id>/lines', methods=['POST'])
+@require_permission('engineering_change:create')
+def add_engineering_change_line(change_id):
+    try:
+        result = _get_service().add_line(change_id, _payload(), actor=_actor())
+    except EngineeringChangeError as e:
+        return _error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('[engineering_change] 新增明细失败: id=%s', change_id)
+        return error_response('工程变更明细新增失败',
+                              code='ENGINEERING_CHANGE_LINE_ERROR', status=500,
+                              details=str(e))
+    return ok(result)
+
+
+@engineering_change_bp.route('/<int:change_id>/lines/<int:line_id>',
+                             methods=['PUT'])
+@require_permission('engineering_change:create')
+def update_engineering_change_line(change_id, line_id):
+    try:
+        result = _get_service().update_line(change_id, line_id, _payload(),
+                                            actor=_actor())
+    except EngineeringChangeError as e:
+        return _error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('[engineering_change] 修改明细失败: id=%s line=%s',
+                         change_id, line_id)
+        return error_response('工程变更明细修改失败',
+                              code='ENGINEERING_CHANGE_LINE_ERROR', status=500,
+                              details=str(e))
+    return ok(result)
+
+
+@engineering_change_bp.route('/<int:change_id>/lines/<int:line_id>',
+                             methods=['DELETE'])
+@require_permission('engineering_change:create')
+def delete_engineering_change_line(change_id, line_id):
+    try:
+        result = _get_service().delete_line(change_id, line_id, actor=_actor())
+    except EngineeringChangeError as e:
+        return _error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('[engineering_change] 删除明细失败: id=%s line=%s',
+                         change_id, line_id)
+        return error_response('工程变更明细删除失败',
+                              code='ENGINEERING_CHANGE_LINE_ERROR', status=500,
                               details=str(e))
     return ok(result)
 
@@ -235,7 +299,8 @@ def cancel_engineering_change(change_id):
 @require_permission('engineering_change:apply')
 def apply_engineering_change(change_id):
     try:
-        result = _get_service().apply(change_id, actor=_actor())
+        result = _get_service().apply(change_id, actor=_actor(),
+                                      allow_backdated=_allow_backdated())
     except EngineeringChangeError as e:
         return _error(e)
     except Exception as e:  # noqa: BLE001
