@@ -1,8 +1,3 @@
-import pytest
-pytestmark = pytest.mark.integration
-
-pytestmark = pytest.mark.e2e
-
 # -*- coding: utf-8 -*-
 """
 日志端到端集成测试
@@ -13,7 +8,7 @@ pytestmark = pytest.mark.e2e
 
 import unittest
 import pytest
-pytestmark = pytest.mark.integration
+pytestmark = pytest.mark.unit
 from unittest.mock import MagicMock
 
 from meta.core.interceptors.business_log_interceptor import BusinessLogInterceptor

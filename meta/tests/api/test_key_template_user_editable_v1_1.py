@@ -17,7 +17,7 @@ import pytest
 import os
 from openpyxl import load_workbook
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.api]
 
 
 KT_URL = '/api/v2/key-template'
