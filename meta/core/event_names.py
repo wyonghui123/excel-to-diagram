@@ -113,6 +113,20 @@ EXTERNAL_WORKER_CLASSIFICATION_REVIEW_DUE = (
 #: 全球外派完结、回国计划已执行（GlobalAssignmentCompleted）
 GLOBAL_ASSIGNMENT_COMPLETED = 'global_assignment.completed'
 
+# ── [P1-2 2026-12-06] 流程四态 / 人员旅程 / 编制校验事件（spec-hcm §5.6 / §3.5 / C7）──
+#: 业务流程实例创建
+PROCESS_INSTANCE_CREATED = 'process_instance.created'
+#: 业务流程实例状态变更（四态 approved_waiting / processing / failed / reactivated）
+PROCESS_INSTANCE_STATE_CHANGED = 'process_instance.state_changed'
+#: 人员旅程创建
+JOURNEY_CREATED = 'journey.created'
+#: 人员旅程完成
+JOURNEY_COMPLETED = 'journey.completed'
+#: 旅程任务完成
+JOURNEY_TASK_COMPLETED = 'journey.task_completed'
+#: 编制校验阻断（block 强度下超编；校验服务只读，仅发事件不落上下文表）
+HEADCOUNT_CHECK_BLOCKED = 'headcount.check_blocked'
+
 #: 全部已知事件名（平台保留 + 仓内现存），用于 lint / 文档 / 可观测
 ALL_EVENTS = frozenset({
     BO_STATUS_CHANGED,
@@ -150,6 +164,12 @@ ALL_EVENTS = frozenset({
     PERSON_MERGED,
     EXTERNAL_WORKER_CLASSIFICATION_REVIEW_DUE,
     GLOBAL_ASSIGNMENT_COMPLETED,
+    PROCESS_INSTANCE_CREATED,
+    PROCESS_INSTANCE_STATE_CHANGED,
+    JOURNEY_CREATED,
+    JOURNEY_COMPLETED,
+    JOURNEY_TASK_COMPLETED,
+    HEADCOUNT_CHECK_BLOCKED,
 })
 
 

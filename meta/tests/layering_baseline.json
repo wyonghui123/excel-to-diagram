@@ -366,7 +366,10 @@
           "^employee_",
           "^external_worker",
           "^person_credential_service$",
-          "^party_scope_service"
+          "^party_scope_service",
+          "^journey",
+          "^process_instance",
+          "^headcount"
         ],
         "schema_patterns": [
           "^org_",
@@ -1211,6 +1214,12 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "headcount": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-06"
+      },
       "hierarchy": {
         "domain": "P06",
         "layer": "L0",
@@ -1270,6 +1279,12 @@
         "layer": "L2",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "journey": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-06"
       },
       "labor": {
         "domain": "D04",
@@ -1408,6 +1423,12 @@
         "layer": "L0",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "process_instance": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-06"
       },
       "process_instruction": {
         "domain": "D04",
@@ -2029,6 +2050,9 @@
           "^employee_service",
           "^employee_compliance_service",
           "^employee_mobility_service$",
+          "^journey_service$",
+          "^process_instance_service$",
+          "^headcount_check_service$",
           "^external_worker",
           "^person_credential_service$",
           "^line_type_service$",
