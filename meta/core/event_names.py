@@ -93,10 +93,10 @@ EXTERNAL_WORKER_ACCOUNT_PROVISIONED = 'external_worker.account_provisioned'
 EXTERNAL_WORKER_OFFBOARDED = 'external_worker.offboarded'
 #: 外部人员账号停用（WorkerAccountSuspended）
 EXTERNAL_WORKER_ACCOUNT_SUSPENDED = 'external_worker.account_suspended'
-#: 外部人员离场（ExternalWorkerOffboarded）
-EXTERNAL_WORKER_OFFBOARDED = 'external_worker.offboarded'
-#: 外部人员账号停用（WorkerAccountSuspended）
-EXTERNAL_WORKER_ACCOUNT_SUSPENDED = 'external_worker.account_suspended'
+#: 工时审批通过（TimesheetApproved）
+TIMESHEET_APPROVED = 'external_worker.timesheet_approved'
+#: 外部用工结算单审批通过（ExternalInvoiceApproved）
+EXTERNAL_INVOICE_APPROVED = 'external_worker.invoice_approved'
 
 #: 全部已知事件名（平台保留 + 仓内现存），用于 lint / 文档 / 可观测
 ALL_EVENTS = frozenset({
@@ -128,6 +128,8 @@ ALL_EVENTS = frozenset({
     EXTERNAL_WORKER_ACCOUNT_PROVISIONED,
     EXTERNAL_WORKER_OFFBOARDED,
     EXTERNAL_WORKER_ACCOUNT_SUSPENDED,
+    TIMESHEET_APPROVED,
+    EXTERNAL_INVOICE_APPROVED,
 })
 
 
