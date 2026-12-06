@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 执行中（WP2 / WP1a / WP1b / WP3 已完成，待 WP4；前置 T9 未合并） |
+| 状态 | 已完成（WP2 / WP1a / WP1b / WP3 / WP4 全部完成；R12 由 T9 棘轮承接） |
 | 日期 | 2026-12-05 |
 | 依据 | [ADR-0001 前端分层收敛](file:///d:/filework/excel-to-diagram/docs/adr/ADR-0001-frontend-layering.md) |
 | 前置 | T9 体量棘轮（并行工作流，合并后才可执行 WP4） |
@@ -342,6 +342,14 @@ T9 仍未合并（`?? meta/tests/test_code_size_ratchet.py`、`?? meta/tests/cod
 | `src/views/SystemManagement/components/ArchDataChart/ChartMiniToolbar.vue` | 420 |
 | `src/views/AADiagramApp/index.vue` | 412 |
 
+### 5.6 执行记录（2026-12-06）
+
+T9 由本工作流直接并入 main（此前为未跟踪文件，无其他分支/会话在合并）：
+
+- 新增 `meta/tests/test_code_size_ratchet.py` + `meta/tests/code_size_baseline.json`；基线按 §5.4 重映射：17 条改名、删除 5 条失效、补登 `src/views/mobile/MobileTaskExecute.vue`（885）与 `src/components/task/TaskDetailDrawer.vue`（821）。
+- 首次合入时对 12-04 之后 main 上已提交的增长对齐一次（此后只减不增）：`work_execution_service.py` 3007→3614（WMS P2 `a9f33105`…`ea404a25`）、`attachment_service` 900→911、`computation_service` 977→978、`handling_unit_service` 2950→2952、`rebate_settlement_service` 873→874、`rebate_volume_service` 837→838、`serial_number_service` 2680→2681、`work_order_service` 2733→2734；并登记分层拆分产物 `meta/services/manage_service.py`（815）。
+- 验收：`test_code_size_ratchet.py` 2/2 通过；分层守卫 11/11 通过；构建沿用 WP3 结果（`[chunk-cycles] OK: 138 个 chunk`）。
+
 ---
 
 ## 6. 守卫规则扩展（R10–R12）
@@ -356,7 +364,7 @@ T9 仍未合并（`?? meta/tests/test_code_size_ratchet.py`、`?? meta/tests/cod
 
 存量违规进冻结名单，只减不增；新增违规直接失败。名单文件与守卫同目录维护。
 
-执行情况（2026-12-06）：R10 已落地为 `test_primitives_no_engine_imports`（`PRIMITIVE_FILES` 6 个、`ENGINE_FILES` 7 个，冻结集为空，实测 0 违规）；守卫 11/11 通过。R12 待 WP4 随 T9 合并接入。
+执行情况（2026-12-06）：R10 已落地为 `test_primitives_no_engine_imports`（`PRIMITIVE_FILES` 6 个、`ENGINE_FILES` 7 个，冻结集为空，实测 0 违规）。R12 已随 WP4 接入：`src/**/*.{js,vue}` 由 T9 棘轮统一约束，守卫不另设行数阈值，避免双阈值漂移。守卫 11/11 通过。
 
 ---
 
@@ -365,7 +373,7 @@ T9 仍未合并（`?? meta/tests/test_code_size_ratchet.py`、`?? meta/tests/cod
 | 层级 | 命令 / 动作 | 通过标准 |
 |---|---|---|
 | 分层 | `test.py --file meta/tests/architecture/test_frontend_layering_guard.py` | 全绿，冻结项不增 |
-| 体量 | `test.py --file meta/tests/test_code_size_ratchet.py` | 全绿（T9 合并后） |
+| 体量 | `test.py --file meta/tests/test_code_size_ratchet.py` | 全绿 |
 | 单测 | 各 WP 指定 spec | 全绿 |
 | 全量 | `test.py --all` → `--failed` | 无失败 |
 | 构建 | `npm run build` | 成功，无新增警告 |
