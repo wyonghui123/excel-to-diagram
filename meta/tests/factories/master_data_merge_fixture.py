@@ -3,13 +3,13 @@
 
 
 def seed_parties(conn):
-    """三条 active 往来单位：id=1/2/3 → uid-A/uid-B/uid-C。"""
+    """三条 active 人员 party：id=1/2/3 → uid-A/uid-B/uid-C。"""
     conn.executemany(
-        'INSERT INTO parties (uid, name, status, tenant_id) '
-        'VALUES (?, ?, ?, 1)',
-        [('uid-A', 'A', 'active'),
-         ('uid-B', 'B', 'active'),
-         ('uid-C', 'C', 'active')])
+        'INSERT INTO parties (uid, name, party_type, status, tenant_id) '
+        'VALUES (?, ?, ?, ?, 1)',
+        [('uid-A', 'A', 'person', 'active'),
+         ('uid-B', 'B', 'person', 'active'),
+         ('uid-C', 'C', 'person', 'active')])
     conn.commit()
 
 
@@ -63,4 +63,63 @@ def seed_account_for_relation(conn, table, account_id, relation_id):
 def delete_party_relation(conn, relation_id):
     """删除关系行，制造孤儿 / 缺少目标关系的场景。"""
     conn.execute('DELETE FROM party_relations WHERE id = ?', [relation_id])
+    conn.commit()
+
+
+def seed_person_references(conn):
+    """源 party(1) 的人员域事实：档案 / 联系 / 证件 / 家属 / 资质 / 用工记录。"""
+    conn.executemany(
+        'INSERT INTO person_profiles (id, party_id, email, tenant_id) '
+        'VALUES (?, ?, ?, 1)',
+        [(51, 1, 'a@x.com')])
+    conn.executemany(
+        'INSERT INTO person_contacts (id, person_id, contact_type, value, tenant_id) '
+        'VALUES (?, ?, ?, ?, 1)',
+        [(61, 1, 'mobile', '13800000001')])
+    conn.executemany(
+        'INSERT INTO person_identifications '
+        '(id, person_id, id_type, id_number_hash, issuing_country, tenant_id) '
+        'VALUES (?, ?, ?, ?, ?, 1)',
+        [(71, 1, 'passport', 'HASH-A', 'CN')])
+    conn.executemany(
+        'INSERT INTO dependents (id, person_id, dependent_person_id, '
+        'full_name, birth_date, tenant_id) VALUES (?, ?, ?, ?, ?, 1)',
+        [(81, 1, None, '张小明', '2015-01-01')])
+    conn.executemany(
+        'INSERT INTO qualification_holdings '
+        '(id, holder_party_id, qualification_code, issue_date, tenant_id) '
+        'VALUES (?, ?, ?, ?, 1)',
+        [(91, 1, 'WELD', '2026-01-01')])
+    conn.executemany(
+        'INSERT INTO do_not_rehires (id, person_id, external_worker_id, tenant_id) '
+        'VALUES (?, ?, ?, 1)',
+        [(95, 1, None)])
+    conn.executemany(
+        'INSERT INTO external_workers (id, person_id, supplier_party_id, tenant_id) '
+        'VALUES (?, ?, ?, 1)',
+        [(97, 1, 3)])
+    conn.executemany(
+        'INSERT INTO employees (id, person_profile_id, tenant_id) '
+        'VALUES (?, ?, 1)',
+        [(99, 51)])
+    conn.commit()
+
+
+def seed_target_person_profile(conn, profile_id=52, party_id=2):
+    """目标 party 已有 1:1 人员档案（合并时源档案保留、employee 改挂）。"""
+    conn.execute(
+        'INSERT INTO person_profiles (id, party_id, email, tenant_id) '
+        'VALUES (?, ?, ?, 1)',
+        [profile_id, party_id, 'b@x.com'])
+    conn.commit()
+
+
+def seed_target_identification(conn, identification_id, party_id,
+                               id_type='passport', id_number_hash='HASH-A'):
+    """目标 party 已有同一证件事实（合并时源证件行保留、按冲突记账）。"""
+    conn.execute(
+        'INSERT INTO person_identifications '
+        '(id, person_id, id_type, id_number_hash, issuing_country, tenant_id) '
+        'VALUES (?, ?, ?, ?, ?, 1)',
+        [identification_id, party_id, id_type, id_number_hash, 'CN'])
     conn.commit()

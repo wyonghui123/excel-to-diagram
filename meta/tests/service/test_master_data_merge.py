@@ -34,7 +34,10 @@ from meta.tests.factories.master_data_merge_fixture import (
     seed_account_for_relation,
     seed_parties,
     seed_party_references,
+    seed_person_references,
     seed_sales_order,
+    seed_target_identification,
+    seed_target_person_profile,
     set_party_status,
 )
 
@@ -65,6 +68,8 @@ class MasterDataMergeTest(unittest.TestCase):
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 uid VARCHAR(40),
                 name VARCHAR(200),
+                party_type VARCHAR(20),
+                merged_into_party_id INTEGER,
                 status VARCHAR(20) NOT NULL DEFAULT 'active'
                     CHECK (status IN ('active', 'inactive')),
                 tenant_id INTEGER NOT NULL DEFAULT 1
@@ -138,6 +143,59 @@ class MasterDataMergeTest(unittest.TestCase):
                 registration_number VARCHAR(50),
                 tenant_id INTEGER NOT NULL DEFAULT 1
             );
+            CREATE TABLE person_profiles (
+                id INTEGER PRIMARY KEY,
+                party_id INTEGER NOT NULL UNIQUE,
+                email VARCHAR(200),
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE person_contacts (
+                id INTEGER PRIMARY KEY,
+                person_id INTEGER NOT NULL,
+                contact_type VARCHAR(20),
+                value VARCHAR(200),
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE person_identifications (
+                id INTEGER PRIMARY KEY,
+                person_id INTEGER NOT NULL,
+                id_type VARCHAR(20),
+                id_number_hash VARCHAR(200),
+                issuing_country VARCHAR(10),
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE dependents (
+                id INTEGER PRIMARY KEY,
+                person_id INTEGER NOT NULL,
+                dependent_person_id INTEGER,
+                full_name VARCHAR(200),
+                birth_date TEXT,
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE qualification_holdings (
+                id INTEGER PRIMARY KEY,
+                holder_party_id INTEGER NOT NULL,
+                qualification_code VARCHAR(50),
+                issue_date TEXT,
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE do_not_rehires (
+                id INTEGER PRIMARY KEY,
+                person_id INTEGER,
+                external_worker_id INTEGER,
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE external_workers (
+                id INTEGER PRIMARY KEY,
+                person_id INTEGER NOT NULL,
+                supplier_party_id INTEGER,
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE employees (
+                id INTEGER PRIMARY KEY,
+                person_profile_id INTEGER,
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
             """
         )
         self.ds = _DS(self.conn)
@@ -145,6 +203,7 @@ class MasterDataMergeTest(unittest.TestCase):
         seed_parties(self.conn)
         seed_sales_order(self.conn, 1)
         seed_party_references(self.conn)
+        seed_person_references(self.conn)
 
     def tearDown(self):
         self.conn.close()
@@ -354,6 +413,94 @@ class MasterDataMergeTest(unittest.TestCase):
         conflicts = {(c['table'], c['reason']) for c in plan['conflicts']}
         self.assertIn(('vendor_accounts', 'target_relation_missing'),
                       conflicts)
+
+    # ── MergePerson：人员域引用迁移（spec §15.5） ───────────────────────
+    def test_preview_reports_person_reference_migration(self):
+        result = preview_merge('party', 1, 2, data_source=self.ds,
+                               meta_obj=self.meta)
+        plan = result['references']['person_reference_migration']
+        self.assertEqual(plan['conflicts'], [])
+        self.assertEqual(plan['tables']['person_profiles']['disposition'],
+                         'move_profile')
+        for table in ('person_contacts', 'person_identifications', 'dependents',
+                      'qualification_holdings', 'do_not_rehires',
+                      'external_workers'):
+            self.assertEqual(plan['tables'][table]['count'], 1)
+            self.assertEqual(plan['tables'][table]['disposition'],
+                             'migrate_to_target')
+
+    def test_merge_migrates_person_references(self):
+        result = execute_merge(self._plan(), actor='tester',
+                               data_source=self.ds, meta_obj=self.meta)
+
+        migration = result['person_reference_migration']
+        self.assertEqual(migration['skipped_rows'], 0)
+        self.assertEqual(
+            self.ds.query('SELECT party_id FROM person_profiles '
+                          'WHERE id = 51')[0]['party_id'], 2)
+        for table, column in (('person_contacts', 'person_id'),
+                              ('person_identifications', 'person_id'),
+                              ('dependents', 'person_id'),
+                              ('qualification_holdings', 'holder_party_id'),
+                              ('do_not_rehires', 'person_id'),
+                              ('external_workers', 'person_id')):
+            self.assertEqual(
+                self.ds.query('SELECT {0} FROM {1}'.format(column, table))[0][column],
+                2, table)
+        # employee 随档案一起归到目标 party（档案搬迁）
+        self.assertEqual(
+            self.ds.query('SELECT person_profile_id FROM employees '
+                          'WHERE id = 99')[0]['person_profile_id'], 51)
+        # merged_into_party_id 列存在时写归并映射
+        self.assertTrue(result['merged_into_recorded'])
+        self.assertEqual(self._row('uid-A')['merged_into_party_id'], 2)
+        self.assertTrue(result['consistency']['checks']
+                        ['person_profile_unique']['ok'])
+
+    def test_merge_keeps_source_profile_when_target_has_one(self):
+        seed_target_person_profile(self.conn)
+
+        result = execute_merge(self._plan(), actor='tester',
+                               data_source=self.ds, meta_obj=self.meta)
+
+        migration = result['person_reference_migration']
+        profile_plan = migration['tables']['person_profiles']
+        self.assertEqual(profile_plan['disposition'], 'target_profile_exists')
+        self.assertEqual(profile_plan['employees_repointed'], 1)
+        # 源档案保留在原 party（不拆 1:1），employee 改挂目标档案
+        self.assertEqual(
+            self.ds.query('SELECT party_id FROM person_profiles '
+                          'WHERE id = 51')[0]['party_id'], 1)
+        self.assertEqual(
+            self.ds.query('SELECT person_profile_id FROM employees '
+                          'WHERE id = 99')[0]['person_profile_id'], 52)
+
+    def test_merge_skips_duplicate_identification(self):
+        seed_target_identification(self.conn, 72, 2)
+
+        result = execute_merge(self._plan(), actor='tester',
+                               data_source=self.ds, meta_obj=self.meta)
+
+        migration = result['person_reference_migration']
+        self.assertEqual(
+            self.ds.query('SELECT person_id FROM person_identifications '
+                          'WHERE id = 71')[0]['person_id'], 1)
+        reasons = [c['reason'] for c in migration['conflicts']]
+        self.assertIn('duplicate_identification', reasons)
+
+    def test_direct_employee_merge_rejected(self):
+        meta = SimpleNamespace(table_name='employees', id='employee')
+        with self.assertRaises(MergeError) as ctx:
+            validate_merge('employee', 1, 2, data_source=self.ds,
+                           meta_obj=meta)
+        self.assertEqual(ctx.exception.code, 'MERGE_PERSON_LEVEL_REQUIRED')
+
+    def test_direct_external_worker_merge_rejected(self):
+        meta = SimpleNamespace(table_name='external_workers', id='external_worker')
+        with self.assertRaises(MergeError) as ctx:
+            validate_merge('external_worker', 97, 98, data_source=self.ds,
+                           meta_obj=meta)
+        self.assertEqual(ctx.exception.code, 'MERGE_PERSON_LEVEL_REQUIRED')
 
 
 if __name__ == '__main__':

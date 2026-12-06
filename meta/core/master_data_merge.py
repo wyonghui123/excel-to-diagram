@@ -48,6 +48,39 @@ ACCOUNT_TABLE_ROLES = {
     'vendor_accounts': 'vendor',
 }
 
+#: 人员合并（MergePerson）只允许 party 级；类型记录不得直接合并。
+#: spec §15.5：禁止 employee-to-employee；external_worker 同理（历史记录只改挂）。
+PERSON_DIRECT_MERGE_FORBIDDEN_TABLES = frozenset({'employees', 'external_workers'})
+
+#: 人员合并时必须改挂目标 party 的 HCM 子表（表缺失时自动跳过）。
+#: person_profiles 由 1:1 唯一键决定是否搬迁；employees 随 person_profile_id 改挂。
+PERSON_REFERENCE_TABLES = (
+    ('person_contacts', 'person_id'),
+    ('person_identifications', 'person_id'),
+    ('dependents', 'person_id'),
+    ('dependents', 'dependent_person_id'),
+    ('qualification_holdings', 'holder_party_id'),
+    ('do_not_rehires', 'person_id'),
+    ('external_workers', 'person_id'),
+)
+
+#: 子表自然键：目标 party 已存在相同事实时保留源行（不物理删除、不制造重复真源）。
+PERSON_CONFLICT_KEYS = {
+    'person_contacts': ('contact_type', 'value'),
+    'person_identifications': ('id_type', 'id_number_hash'),
+    'dependents': ('full_name', 'birth_date'),
+    'qualification_holdings': ('qualification_code', 'issue_date'),
+    'do_not_rehires': ('external_worker_id',),
+}
+
+PERSON_CONFLICT_REASONS = {
+    'person_contacts': 'duplicate_contact',
+    'person_identifications': 'duplicate_identification',
+    'dependents': 'duplicate_dependent',
+    'qualification_holdings': 'duplicate_qualification',
+    'do_not_rehires': 'duplicate_do_not_rehire',
+}
+
 
 class MergeError(Exception):
     """合并校验/执行失败。"""
@@ -72,6 +105,13 @@ def validate_merge(object_type: str, source_id: Any, target_id: Any, *,
     table = getattr(meta, 'table_name', None)
     if not table:
         raise MergeError('MERGE_OBJECT_UNSUPPORTED', '对象缺少物理表: %s' % object_type)
+
+    # spec §15.5：人员合并只能在 party 级执行；类型记录（employee /
+    # external_worker）合并会丢失「同人双类型记录」事实，必须拒绝。
+    if table in PERSON_DIRECT_MERGE_FORBIDDEN_TABLES:
+        raise MergeError(
+            'MERGE_PERSON_LEVEL_REQUIRED',
+            '人员合并只允许 party 级，禁止直接合并 %s' % table, 409)
 
     if source_id in (None, '') or target_id in (None, ''):
         raise MergeError('MERGE_ARGUMENT_MISSING', 'source_id / target_id 不能为空')
@@ -121,6 +161,11 @@ def validate_merge(object_type: str, source_id: Any, target_id: Any, *,
         'physical_status': MERGED_STATUS,
         'effective_status': EFFECTIVE_RETIRED,
         'history_rewrite': False,
+        # spec §15.5「源记录处置」：merged_into_party_id 为待评审新增列；
+        # 列未落地时仍以 uid_alias 表达归并关系（不阻塞合并）。
+        'merged_into_supported': (table == 'parties'
+                                  and _column_present(ds, 'parties',
+                                                      'merged_into_party_id')),
     }
 
 
@@ -133,6 +178,9 @@ def preview_merge(object_type: str, source_id: Any, target_id: Any, *,
     migration = (_plan_party_references(ds, plan)
                  if plan.get('object_type') == 'party'
                  else _empty_reference_plan())
+    person_migration = (_plan_person_references(ds, plan)
+                        if table_is_person_scope(plan)
+                        else _empty_reference_plan())
     return {
         'plan': plan,
         'references': {
@@ -143,6 +191,8 @@ def preview_merge(object_type: str, source_id: Any, target_id: Any, *,
             'note': 'historical rows keep original id/snapshot; reverse lookup via uid_alias',
             # 主数据子集（地址 / 税号 / 客商档案）需要迁移到主记录（可解释的差异来源）。
             'party_reference_migration': migration,
+            # 人员域：联系 / 证件 / 家属 / 资质 / 不再录用 / 外部用工记录改挂主记录。
+            'person_reference_migration': person_migration,
         },
     }
 
@@ -189,6 +239,12 @@ def execute_merge(plan: Dict[str, Any], actor: str = '',
     migration = (_migrate_party_references(ds, fresh)
                  if fresh.get('object_type') == 'party'
                  else _empty_reference_plan())
+    person_migration = (_migrate_person_references(ds, fresh)
+                        if table_is_person_scope(fresh)
+                        else _empty_reference_plan())
+    merged_into_recorded = (_record_merged_into(ds, fresh)
+                            if fresh.get('object_type') == 'party'
+                            else False)
 
     _write_audit_merge(ds, fresh['object_type'], source_id, actor,
                        old_status=SOURCE_REQUIRED_STATUS,
@@ -196,7 +252,8 @@ def execute_merge(plan: Dict[str, Any], actor: str = '',
                        source_uid=source_uid, target_uid=target_uid,
                        action='MERGE', reason=plan.get('reason') or '')
 
-    consistency = _verify_merge_consistency(ds, fresh, migration)
+    consistency = _verify_merge_consistency(ds, fresh, migration,
+                                            person_migration)
 
     return {
         'new_status': EFFECTIVE_RETIRED,
@@ -207,7 +264,9 @@ def execute_merge(plan: Dict[str, Any], actor: str = '',
         'target_id': fresh['target_id'],
         'target_uid': target_uid,
         'history_rewrite': False,
+        'merged_into_recorded': merged_into_recorded,
         'reference_migration': migration,
+        'person_reference_migration': person_migration,
         'consistency': consistency,
     }
 
@@ -289,6 +348,15 @@ def record_rejection(plan: Dict[str, Any], actor: str = '',
 def _empty_reference_plan() -> Dict[str, Any]:
     return {'tables': {}, 'total_rows': 0, 'migrated_rows': 0,
             'skipped_rows': 0, 'conflicts': [], 'target_id': None}
+
+
+def table_is_person_scope(plan: Dict[str, Any]) -> bool:
+    """人员域合并范围：party 物理表即人员/往来单位共用主记录。"""
+    return str(plan.get('table') or '') == 'parties'
+
+
+def _column_present(ds, table: str, column: str) -> bool:
+    return _try_query(ds, 'SELECT {1} FROM {0} LIMIT 1'.format(table, column)) is not None
 
 
 def _try_query(ds, sql: str, params=None):
@@ -448,8 +516,194 @@ def _migrate_party_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
     return result
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# 人员域引用迁移（spec §15.5 MergePerson）
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _detect_person_conflict(ds, table: str, column: str,
+                            row: Dict[str, Any], target_id: Any) -> str:
+    """目标 party 已有同一事实时返回冲突原因；空串表示可迁移。"""
+    keys = PERSON_CONFLICT_KEYS.get(table)
+    if not keys or any(key not in row for key in keys):
+        return ''
+    condition = ' AND '.join('{0} IS ?'.format(key) for key in keys)
+    params = [target_id] + [row.get(key) for key in keys]
+    hit = _try_query(
+        ds,
+        'SELECT id FROM {0} WHERE {1} = ? AND {2}'.format(table, column, condition),
+        params)
+    return PERSON_CONFLICT_REASONS.get(table, 'duplicate_row') if hit else ''
+
+
+def _profile_rows(ds, party_id: Any):
+    return _try_query(
+        ds, 'SELECT id FROM person_profiles WHERE party_id = ?', [party_id])
+
+
+def _plan_person_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
+    """只读计算人员域迁移行数与冲突；表缺失时按 not_present 记账。"""
+    result = _empty_reference_plan()
+    result['target_id'] = plan.get('target_id')
+    source_id = plan.get('source_id')
+    target_id = plan.get('target_id')
+
+    profiles = _profile_rows(ds, source_id)
+    target_profiles = _profile_rows(ds, target_id)
+    if profiles is None:
+        result['tables']['person_profiles'] = {'count': 0,
+                                              'disposition': 'not_present'}
+    elif not profiles:
+        result['tables']['person_profiles'] = {'count': 0,
+                                              'disposition': 'none'}
+    elif target_profiles:
+        # 目标已有 1:1 档案：源档案保留（历史），employee 改挂目标档案。
+        employees = _try_query(
+            ds, 'SELECT id FROM employees WHERE person_profile_id = ?',
+            [profiles[0].get('id')])
+        repointed = len(employees) if employees is not None else 0
+        result['tables']['person_profiles'] = {
+            'count': len(profiles), 'disposition': 'target_profile_exists',
+            'employees_repointed': repointed}
+        result['total_rows'] += repointed
+    else:
+        result['tables']['person_profiles'] = {
+            'count': len(profiles), 'disposition': 'move_profile'}
+        result['total_rows'] += len(profiles)
+
+    for table, column in PERSON_REFERENCE_TABLES:
+        rows = _try_query(
+            ds, 'SELECT * FROM {0} WHERE {1} = ?'.format(table, column),
+            [source_id])
+        if rows is None:
+            result['tables'].setdefault(table, {'count': 0,
+                                                'disposition': 'not_present'})
+            continue
+        entry = result['tables'].setdefault(
+            table, {'count': 0, 'columns': [],
+                    'disposition': 'migrate_to_target'})
+        entry['count'] += len(rows)
+        entry['columns'].append(column)
+        entry['disposition'] = 'migrate_to_target'
+        result['total_rows'] += len(rows)
+        for row in rows:
+            reason = _detect_person_conflict(
+                ds, table, column, row, target_id)
+            if reason:
+                result['conflicts'].append(
+                    {'table': table, 'id': row.get('id'), 'reason': reason})
+    return result
+
+
+def _migrate_person_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
+    """人员域迁移：档案 / 联系 / 证件 / 家属 / 资质 / 不再录用 / 外部用工。"""
+    result = _empty_reference_plan()
+    result['target_id'] = plan.get('target_id')
+    source_id = plan.get('source_id')
+    target_id = plan.get('target_id')
+
+    profiles = _profile_rows(ds, source_id)
+    target_profiles = _profile_rows(ds, target_id)
+    if not profiles:
+        result['tables']['person_profiles'] = {
+            'migrated': 0, 'skipped': 0,
+            'disposition': 'not_present' if profiles is None else 'none'}
+    elif target_profiles:
+        source_profile_id = profiles[0].get('id')
+        kept = {'migrated': 0, 'skipped': 0,
+                'disposition': 'target_profile_exists',
+                'employees_repointed': 0}
+        employees = _try_query(
+            ds, 'SELECT id FROM employees WHERE person_profile_id = ?',
+            [source_profile_id])
+        for employee in employees or []:
+            sql, params = _scope(
+                'UPDATE employees SET person_profile_id = ? WHERE id = ?',
+                [target_profiles[0].get('id'), employee.get('id')],
+                'employees', ds)
+            try:
+                ds.execute(sql, params)
+                kept['employees_repointed'] += 1
+                result['migrated_rows'] += 1
+            except Exception as e:  # noqa: BLE001 - 单行失败不阻断合并
+                kept['skipped'] += 1
+                result['skipped_rows'] += 1
+                result['conflicts'].append(
+                    {'table': 'employees', 'id': employee.get('id'),
+                     'reason': 'update_failed: %s' % e})
+        result['tables']['person_profiles'] = kept
+    else:
+        moved = {'migrated': 0, 'skipped': 0, 'disposition': 'move_profile'}
+        for profile in profiles:
+            sql, params = _scope(
+                'UPDATE person_profiles SET party_id = ? WHERE id = ?',
+                [target_id, profile.get('id')], 'person_profiles', ds)
+            try:
+                ds.execute(sql, params)
+                moved['migrated'] += 1
+                result['migrated_rows'] += 1
+            except Exception as e:  # noqa: BLE001 - 单行失败不阻断合并
+                moved['skipped'] += 1
+                result['skipped_rows'] += 1
+                result['conflicts'].append(
+                    {'table': 'person_profiles', 'id': profile.get('id'),
+                     'reason': 'update_failed: %s' % e})
+        result['tables']['person_profiles'] = moved
+
+    for table, column in PERSON_REFERENCE_TABLES:
+        rows = _try_query(
+            ds, 'SELECT * FROM {0} WHERE {1} = ?'.format(table, column),
+            [source_id])
+        if rows is None:
+            continue
+        entry = result['tables'].setdefault(
+            table, {'migrated': 0, 'skipped': 0,
+                    'disposition': 'migrate_to_target'})
+        for row in rows:
+            reason = _detect_person_conflict(
+                ds, table, column, row, target_id)
+            if reason:
+                result['skipped_rows'] += 1
+                entry['skipped'] += 1
+                result['conflicts'].append(
+                    {'table': table, 'id': row.get('id'), 'reason': reason})
+                continue
+            sql, params = _scope(
+                'UPDATE {0} SET {1} = ? WHERE id = ?'.format(table, column),
+                [target_id, row.get('id')], table, ds)
+            try:
+                ds.execute(sql, params)
+            except Exception as e:  # noqa: BLE001 - 单行失败不阻断整体合并
+                result['skipped_rows'] += 1
+                entry['skipped'] += 1
+                result['conflicts'].append(
+                    {'table': table, 'id': row.get('id'),
+                     'reason': 'update_failed: %s' % e})
+                continue
+            result['migrated_rows'] += 1
+            entry['migrated'] += 1
+    return result
+
+
+def _record_merged_into(ds, plan: Dict[str, Any]) -> bool:
+    """源 party 记录 merged_into_party_id（列存在时）；否则由 uid_alias 表达。"""
+    table = plan.get('table')
+    if table != 'parties' or not _column_present(
+            ds, table, 'merged_into_party_id'):
+        return False
+    sql, params = _scope(
+        'UPDATE parties SET merged_into_party_id = ? WHERE id = ?',
+        [plan.get('target_id'), plan.get('source_id')], 'parties', ds)
+    ds.execute(sql, params)
+    return True
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 合并后一致性（FR-005）
+# ─────────────────────────────────────────────────────────────────────────────
+
 def _verify_merge_consistency(ds, plan: Dict[str, Any],
-                              migration: Dict[str, Any]) -> Dict[str, Any]:
+                              migration: Dict[str, Any],
+                              person_migration: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """合并后校验：关系唯一键 / 租户列 / 审计留痕。"""
     checks: Dict[str, Any] = {}
     issues = []
@@ -512,12 +766,27 @@ def _verify_merge_consistency(ds, plan: Dict[str, Any],
         if not audit_ok:
             issues.append('缺少合并审计记录')
 
+    person_migration = person_migration or _empty_reference_plan()
+    profile_dups = _try_query(
+        ds,
+        'SELECT party_id, COUNT(*) AS cnt FROM person_profiles '
+        'GROUP BY party_id HAVING COUNT(*) > 1')
+    checks['person_profile_unique'] = {
+        'ok': profile_dups is None or not profile_dups,
+        'duplicates': 0 if profile_dups is None else len(profile_dups),
+        'available': profile_dups is not None,
+    }
+    if profile_dups:
+        issues.append('person_profiles 1:1 唯一键冲突 %d 组' % len(profile_dups))
+
     ok = all((not c.get('available', True)) or c.get('ok')
              for c in checks.values())
     return {'ok': ok, 'checks': checks, 'issues': issues,
             'target_id': plan.get('target_id'),
             'migrated_rows': migration.get('migrated_rows', 0),
-            'skipped_rows': migration.get('skipped_rows', 0)}
+            'skipped_rows': migration.get('skipped_rows', 0),
+            'person_migrated_rows': person_migration.get('migrated_rows', 0),
+            'person_skipped_rows': person_migration.get('skipped_rows', 0)}
 
 
 def _load_row(ds, table: str, row_id: Any) -> Optional[Dict[str, Any]]:
