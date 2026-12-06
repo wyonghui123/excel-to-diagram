@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import sqlite3
@@ -14,7 +15,12 @@ import pytest
 
 from meta.core.key_template_engine import _CREATE_TABLE_SQL
 from meta.core.sql_adapters import SQLiteAdapter
+from meta.services.evaluation_action_adapters import (
+    ERROR_ACTION_PAYLOAD_INVALID,
+    get_adapter,
+)
 from meta.services.evaluation_action_service import (
+    ERROR_ACTION_UNAVAILABLE,
     ERROR_EXECUTE_FAILED,
     ERROR_NEEDS_APPROVAL,
     ERROR_RESULT_NOT_CONFIRMED,
@@ -32,6 +38,14 @@ from meta.services.evaluation_plan_service import (
     EvaluationPlanService,
 )
 from meta.services.evaluation_result_service import EvaluationResultService
+from meta.services.evaluation_provider_registry import (
+    ERROR_PROVIDER_NOT_FOUND,
+    MetricContext,
+    ProviderError,
+    fetch_metric,
+    fetch_values,
+    list_providers,
+)
 from meta.services.evaluation_scoring_service import (
     EvaluationScoringService,
     evaluate,
@@ -612,3 +626,256 @@ def test_action_execute_failure_marks_failed(ds):
     assert failed["status"] == "failed"
     assert failed["error_message"]
     assert "boom" in failed["error_message"]
+
+
+# --------------------------------------------------------------------- 8. 动作适配器（M3）
+def _make_relation(ds, party_id=101, stage="temporary"):
+    return ds.insert("party_relations", {
+        "party1_id": 1,
+        "party2_id": party_id,
+        "role": "vendor",
+        "internal_mark": "external",
+        "status": "active",
+        "lifecycle_stage": stage,
+        "temporary_valid_to": "2099-12-31",
+    })
+
+
+def _seed_supplier_chain(ds, party_id=101, item_id=None):
+    relation_id = _make_relation(ds, party_id=party_id, stage="qualified")
+    order_id = ds.insert("purchase_orders", {
+        "order_no": "PO-1",
+        "order_date": "2026-02-10",
+        "status": "closed",
+        "supplier_party_id": party_id,
+        "org_id": 1,
+        "purchase_org_id": 1,
+        "currency_id": 1,
+    })
+    line_id = ds.insert("purchase_order_lines", {
+        "order_id": order_id,
+        "line_no": "10",
+        "line_type_id": 1,
+        "item_id": item_id,
+        "qty": 10,
+        "net_amount": 1000,
+    })
+    schedule_id = ds.insert("purchase_order_schedules", {
+        "order_id": order_id,
+        "line_id": line_id,
+        "schedule_no": 1,
+        "promised_date": "2026-02-15",
+        "promised_qty": 10,
+        "status": "confirmed",
+    })
+    delivery_id = ds.insert("deliveries", {
+        "delivery_no": "RCV-1",
+        "doc_type": "purchase_delivery",
+        "direction": "inbound",
+        "status": "posted",
+        "from_party_id": party_id,
+        "planned_date": "2026-02-14",
+    })
+    ds.insert("delivery_lines", {
+        "delivery_id": delivery_id,
+        "line_no": 1,
+        "schedule_id": schedule_id,
+        "item_id": item_id,
+        "planned_qty": 10,
+        "arrived_qty": 10,
+        "rejected_qty": 1,
+    })
+    ds.insert("vendor_invoices", {
+        "invoice_no": "VI-1",
+        "document_type_id": 1,
+        "document_category": "invoice",
+        "direction": 1,
+        "supplier_account_id": 1,
+        "supplier_party_id": party_id,
+        "currency_id": 1,
+        "org_id": 1,
+        "invoice_date": "2026-02-16",
+        "status": "posted",
+        "match_status": "exception",
+    })
+    return relation_id
+
+
+def _supplier_ctx(relation_id):
+    return MetricContext(
+        object_type="supplier",
+        period_start="2026-01-01",
+        period_end="2026-03-31",
+        supplier_relation_id=relation_id,
+    )
+
+
+def _item_ctx(item_id):
+    return MetricContext(
+        object_type="item",
+        period_start="2026-01-01",
+        period_end="2026-03-31",
+        item_id=item_id,
+    )
+
+
+def _lifecycle_stage(ds, relation_id):
+    rows = ds.query(
+        "SELECT lifecycle_stage FROM party_relations WHERE id = ?",
+        [relation_id])
+    return rows[0]["lifecycle_stage"]
+
+
+def _abc_class(ds, item_id):
+    rows = ds.query("SELECT abc_class FROM items WHERE id = ?", [item_id])
+    return rows[0]["abc_class"]
+
+
+def test_action_catalog_covers_three_object_types(ds):
+    catalog = EvaluationActionService(ds).catalog()
+    assert {"suspend", "downgrade", "revoke_asl"} <= set(catalog)
+    assert {"downgrade_tier", "credit_hold"} <= set(catalog)
+    assert {"set_abc", "set_planning_strategy"} <= set(catalog)
+    assert catalog["suspend"]["target_type"] == "supplier"
+    assert catalog["credit_hold"]["available"] is False
+    assert catalog["credit_hold"]["unavailable_reason"]
+    assert catalog["set_abc"]["required_payload"] == ["abc_class"]
+
+    assert "suspend" in get_adapter("supplier", ds).specs()
+    assert "downgrade_tier" in get_adapter("customer", ds).specs()
+    assert "set_abc" in get_adapter("item", ds).specs()
+
+
+def test_action_adapter_reports_missing_required_payload(ds):
+    issues = get_adapter("supplier", ds).validate({
+        "action_code": "revoke_asl",
+        "payload": {},
+    })
+    assert [issue.code for issue in issues] == [ERROR_ACTION_PAYLOAD_INVALID]
+    assert issues[0].field_name == "vendor_category_id"
+
+
+def test_action_suggest_rejects_unavailable_code(ds):
+    actions = EvaluationActionService(ds)
+    with pytest.raises(EvaluationActionError) as excinfo:
+        actions.suggest(1, "credit_hold", {})
+    assert excinfo.value.code == ERROR_ACTION_UNAVAILABLE
+
+
+def test_item_set_abc_preview_execute_rollback(ds):
+    item_id = _make_item(ds, code="IT-M3-1", abc_class="A")
+    _results, result = _confirmed_result(ds, "item", item_id, code="M3A")
+    actions = EvaluationActionService(ds)
+    action = actions.suggest(result["id"], "set_abc", {"abc_class": "B"})
+
+    preview = actions.preview(action["id"])
+    assert preview["executable"] is True
+    assert preview["reversible"] is True
+    assert preview["changes"]["abc_class"] == "B"
+
+    actions.approve(action["id"])
+    assert actions.execute(action["id"])["status"] == "executed"
+    assert _abc_class(ds, item_id) == "B"
+
+    rolled = actions.rollback(action["id"])
+    assert _abc_class(ds, item_id) == "A"
+    ref = json.loads(rolled["rollback_ref"])
+    assert ref["outcome"]["changed"] is True
+
+
+def test_supplier_suspend_preview_execute_rollback(ds):
+    relation_id = _make_relation(ds, party_id=301, stage="temporary")
+    _results, result = _confirmed_result(ds, "supplier", relation_id,
+                                         code="M3S")
+    actions = EvaluationActionService(ds)
+    action = actions.suggest(result["id"], "suspend", {"reason": "绩效冻结"})
+    assert action["mode"] == "blocking"
+
+    preview = actions.preview(action["id"])
+    assert preview["executable"] is True
+    assert preview["changes"]["lifecycle_stage"] == "suspended"
+
+    actions.approve(action["id"])
+    assert actions.execute(action["id"])["status"] == "executed"
+    assert _lifecycle_stage(ds, relation_id) == "suspended"
+
+    actions.rollback(action["id"])
+    assert _lifecycle_stage(ds, relation_id) == "temporary"
+
+
+# --------------------------------------------------------------------- 9. 取数适配器（M3）
+def test_provider_catalog_and_unknown_code(ds):
+    assert set(list_providers()) == {
+        "supplier.otd",
+        "supplier.quality_reject_rate",
+        "supplier.invoice_exception_rate",
+        "item.spend",
+    }
+    assert set(list_providers("item")) == {"item.spend"}
+    assert set(list_providers("supplier")) == {
+        "supplier.otd",
+        "supplier.quality_reject_rate",
+        "supplier.invoice_exception_rate",
+    }
+
+    with pytest.raises(ProviderError) as excinfo:
+        fetch_metric("supplier.unknown", _supplier_ctx(9001), ds)
+    assert excinfo.value.code == ERROR_PROVIDER_NOT_FOUND
+
+
+def test_provider_supplier_and_item_metrics(ds):
+    item_id = _make_item(ds, code="IT-M3-2", abc_class="A")
+    relation_id = _seed_supplier_chain(ds, party_id=101, item_id=item_id)
+    ctx = _supplier_ctx(relation_id)
+
+    otd = fetch_metric("supplier.otd", ctx, ds)
+    assert otd["value"] == pytest.approx(100.0)
+    assert otd["as_of"] == "2026-02-14"
+    assert otd["source_doc_type"] == "receipt"
+    assert otd["source_doc_no"] == "RCV-1"
+
+    reject = fetch_metric("supplier.quality_reject_rate", ctx, ds)
+    assert reject["value"] == pytest.approx(10.0)
+    assert reject["source_doc_type"] == "receipt"
+
+    invoice = fetch_metric("supplier.invoice_exception_rate", ctx, ds)
+    assert invoice["value"] == pytest.approx(100.0)
+    assert invoice["as_of"] == "2026-02-16"
+    assert invoice["source_doc_type"] == "vendor_invoice"
+    assert invoice["source_doc_no"] == "VI-1"
+
+    spend = fetch_metric("item.spend", _item_ctx(item_id), ds)
+    assert spend["value"] == pytest.approx(1000.0)
+    assert spend["as_of"] == "2026-02-10"
+    assert spend["source_doc_type"] == "purchase_order"
+    assert spend["source_doc_no"] == "PO-1"
+
+
+def test_provider_missing_data_returns_none(ds):
+    item_id = _make_item(ds, code="IT-M3-3", abc_class="B")
+    relation_id = _make_relation(ds, party_id=202, stage="qualified")
+    ctx = _supplier_ctx(relation_id)
+
+    for code in ("supplier.otd", "supplier.quality_reject_rate",
+                 "supplier.invoice_exception_rate"):
+        metric = fetch_metric(code, ctx, ds)
+        assert metric["value"] is None
+        assert metric["quality_flag"] == "missing"
+
+    spend = fetch_metric("item.spend", _item_ctx(item_id), ds)
+    assert spend["value"] is None
+    assert spend["quality_flag"] == "missing"
+
+
+def test_provider_fetch_values_skips_manual_indicators(ds):
+    item_id = _make_item(ds, code="IT-M3-4", abc_class="A")
+    relation_id = _seed_supplier_chain(ds, party_id=101, item_id=item_id)
+    values = fetch_values([
+        {"id": 1, "provider_code": "supplier.otd"},
+        {"id": 2, "provider_code": None},
+        {"id": 3, "provider_code": "  "},
+        {"id": 4, "provider_code": "supplier.quality_reject_rate"},
+    ], _supplier_ctx(relation_id), ds)
+    assert sorted(values) == [1, 4]
+    assert values[1]["value"] == pytest.approx(100.0)
+    assert values[4]["value"] == pytest.approx(10.0)

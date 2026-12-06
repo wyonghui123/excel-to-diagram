@@ -19,7 +19,12 @@ from meta.core.parameter_reader import read_parameter
 from meta.core.state_action import apply_state
 from meta.core.transition_service import TransitionConflict
 
-from meta.services.supplier_lifecycle_service import SupplierLifecycleService
+from meta.services.evaluation_action_adapters import (
+    ACTION_SPECS,
+    catalog as adapter_catalog,
+    get_adapter,
+    get_spec,
+)
 
 TABLE = 'evaluation_actions'
 RESULT_TABLE = 'evaluation_results'
@@ -29,24 +34,8 @@ OBJECT = 'evaluation_action'
 AUTO_EXECUTE_PARAM = 'evaluation.action.auto_execute'
 DEFAULT_AUTO_EXECUTE = False
 
-#: 动作目录（M2 只登记已有域服务支撑的动作；其余在 M3 适配器补全）
-ACTION_CATALOG: Dict[str, Dict[str, Any]] = {
-    'suspend': {
-        'target_type': 'supplier',
-        'mode': 'blocking',
-        'description': '暂停供应商（经生命周期状态机）',
-    },
-    'recommend_remediation': {
-        'target_type': 'supplier',
-        'mode': 'recommend',
-        'description': '发起整改建议（不直接改业务状态）',
-    },
-    'set_abc': {
-        'target_type': 'item',
-        'mode': 'recommend',
-        'description': '调整物料 ABC 分类配置',
-    },
-}
+#: 动作目录真源在 ``evaluation_action_adapters.ACTION_SPECS``（三类对象统一登记）
+ACTION_CATALOG: Dict[str, Dict[str, Any]] = adapter_catalog()
 
 ERROR_NOT_FOUND = 'EVALUATION_ACTION_NOT_FOUND'
 ERROR_RESULT_NOT_FOUND = 'EVALUATION_ACTION_RESULT_NOT_FOUND'
@@ -56,6 +45,9 @@ ERROR_NEEDS_APPROVAL = 'EVALUATION_ACTION_NEEDS_APPROVAL'
 ERROR_NO_HANDLER = 'EVALUATION_ACTION_NO_HANDLER'
 ERROR_EXECUTE_FAILED = 'EVALUATION_ACTION_EXECUTE_FAILED'
 ERROR_TRANSITION = 'EVALUATION_ACTION_TRANSITION_INVALID'
+ERROR_ACTION_UNAVAILABLE = 'EVALUATION_ACTION_UNAVAILABLE'
+ERROR_NOT_EXECUTED = 'EVALUATION_ACTION_NOT_EXECUTED'
+ERROR_NOT_REVERSIBLE = 'EVALUATION_ACTION_NOT_REVERSIBLE'
 
 
 class EvaluationActionError(ValueError):
@@ -98,13 +90,24 @@ class EvaluationActionService:
     def __init__(self, data_source,
                  handlers: Optional[Dict[str, Callable]] = None):
         self.ds = data_source
-        self._handlers: Dict[str, Callable] = {
-            'suspend': self._handle_suspend,
-            'recommend_remediation': self._handle_recommend_remediation,
-            'set_abc': self._handle_set_abc,
-        }
+        self._adapters: Dict[str, Any] = {}
+        self._handlers: Dict[str, Callable] = {}
+        for code, spec in ACTION_SPECS.items():
+            if not spec.available:
+                continue
+            adapter = self._adapter(spec.target_type)
+            self._handlers[code] = (
+                lambda action, actor, _adapter=adapter:
+                _adapter.execute(action, actor))
         if handlers:
             self._handlers.update(handlers)
+
+    def _adapter(self, target_type: str):
+        adapter = self._adapters.get(target_type)
+        if adapter is None:
+            adapter = get_adapter(target_type, self.ds)
+            self._adapters[target_type] = adapter
+        return adapter
 
     # ------------------------------------------------------------------ 读取
     def catalog(self) -> Dict[str, Dict[str, Any]]:
@@ -141,6 +144,11 @@ class EvaluationActionService:
         if not meta:
             raise EvaluationActionError(
                 ERROR_INVALID_FIELD, '未知动作编码: %s' % action_code,
+                'action_code')
+        if not meta.get('available', True):
+            raise EvaluationActionError(
+                ERROR_ACTION_UNAVAILABLE,
+                meta.get('unavailable_reason') or '动作当前不可用',
                 'action_code')
         result = self._load_result(result_id)
         if result.get('status') != 'confirmed':
@@ -226,6 +234,16 @@ class EvaluationActionService:
             raise EvaluationActionError(
                 ERROR_NO_HANDLER,
                 '动作 %s 暂无执行器' % action['action_code'], 'action_code')
+        spec = get_spec(action['action_code'])
+        if spec is not None:
+            if not spec.available:
+                raise EvaluationActionError(
+                    ERROR_ACTION_UNAVAILABLE,
+                    spec.unavailable_reason or '动作当前不可用', 'action_code')
+            issues = self._adapter(spec.target_type).validate(action)
+            if issues:
+                raise EvaluationActionError(
+                    issues[0].code, issues[0].message, issues[0].field_name)
 
         before = self._before_snapshot(action)
         try:
@@ -248,53 +266,56 @@ class EvaluationActionService:
                         'executed_at': _now(),
                         'before_snapshot': _dumps(before),
                         'after_snapshot': _dumps(after),
-                        'rollback_ref': outcome.get('rollback_ref'),
+                        'rollback_ref': _dumps(outcome.get('rollback_ref')),
                         'updated_by': actor,
                     },
                     error_factory=_transition_error)
         return self.get(action_id)
 
-    # ------------------------------------------------------------------ 执行器
-    def _handle_suspend(self, action: Dict[str, Any],
-                        actor: Any) -> Dict[str, Any]:
-        payload = action.get('payload') or {}
-        service = SupplierLifecycleService(self.ds)
-        service.suspend(
-            action['supplier_relation_id'],
-            actor=actor,
-            reason=payload.get('reason') or '绩效评估触发暂停',
-            reason_code=payload.get('reason_code') or 'evaluation.suspend',
-        )
-        return {
-            'lifecycle_stage': 'suspended',
-            'relation_id': action['supplier_relation_id'],
-        }
-
-    def _handle_recommend_remediation(self, action: Dict[str, Any],
-                                      actor: Any) -> Dict[str, Any]:
-        """整改建议不直接改业务状态，只回写动作快照。"""
-        payload = action.get('payload') or {}
-        return {
-            'remediation': payload.get('message') or '请按评估结论提交整改计划',
-            'result_id': action.get('result_id'),
-        }
-
-    def _handle_set_abc(self, action: Dict[str, Any],
-                        actor: Any) -> Dict[str, Any]:
-        payload = action.get('payload') or {}
-        abc_class = str(payload.get('abc_class') or '').strip().upper()
-        if abc_class not in ('A', 'B', 'C'):
+    # ------------------------------------------------------------------ 预览 / 回滚
+    def preview(self, action_id: Any) -> Dict[str, Any]:
+        """返回动作执行前的适配器预览（目标、可逆性、校验问题、变更项）。"""
+        action = self.get(action_id)
+        spec = get_spec(action['action_code'])
+        if spec is None:
             raise EvaluationActionError(
-                ERROR_INVALID_FIELD, 'abc_class 必须为 A/B/C', 'abc_class')
-        item_id = action.get('item_id')
-        rows = self.ds.query('SELECT id FROM items WHERE id = ?', [item_id])
-        if not rows:
-            raise EvaluationActionError(
-                ERROR_INVALID_FIELD, '物料 id=%s 不存在' % item_id, 'item_id')
-        self.ds.update('items', item_id, {'abc_class': abc_class,
-                                          'updated_by': actor})
-        return {'item_id': item_id, 'abc_class': abc_class}
+                ERROR_INVALID_FIELD,
+                '未知动作编码: %s' % action['action_code'], 'action_code')
+        before = action.get('before_snapshot') or self._before_snapshot(action)
+        enriched = dict(action)
+        enriched['before_snapshot'] = before
+        data = self._adapter(spec.target_type).preview(enriched).as_dict()
+        data['action_id'] = action.get('id')
+        data['status'] = action.get('status')
+        return data
 
+    def rollback(self, action_id: Any, actor: Any = None) -> Dict[str, Any]:
+        """回滚已执行且可逆的动作；回滚结果写入 ``rollback_ref``。"""
+        action = self.get(action_id)
+        if action.get('status') != 'executed':
+            raise EvaluationActionError(
+                ERROR_NOT_EXECUTED,
+                '仅已执行动作可回滚（当前 %s）' % action.get('status'),
+                'status')
+        spec = get_spec(action['action_code'])
+        if spec is None or not spec.reversible:
+            raise EvaluationActionError(
+                ERROR_NOT_REVERSIBLE,
+                '动作 %s 不可回滚' % action['action_code'], 'action_code')
+        before = action.get('before_snapshot') or {}
+        outcome = self._adapter(spec.target_type).rollback(
+            action, before, actor) or {}
+        ref = _loads(action.get('rollback_ref'), {}) or {}
+        ref.update({
+            'rolled_back_at': _now(),
+            'rolled_back_by': actor,
+            'outcome': outcome,
+        })
+        self.ds.update(TABLE, action_id,
+                       {'rollback_ref': _dumps(ref), 'updated_by': actor})
+        return self.get(action_id)
+
+    # ------------------------------------------------------------------ 快照
     def _before_snapshot(self, action: Dict[str, Any]) -> Dict[str, Any]:
         target_type = action.get('target_type')
         try:
