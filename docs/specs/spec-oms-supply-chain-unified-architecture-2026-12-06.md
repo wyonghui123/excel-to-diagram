@@ -1,6 +1,6 @@
 # 全渠道供应链对象统一架构（OMS / 零售 / 电商）
 
-> 状态：**评审稿 v11（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证与 C2、v11 C3 期初快照定稿）**
+> 状态：**评审稿 v12（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等）**
 > 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据、v4 逆向与拒收、v5 二次深入、v6 横向研究）
 > 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
 > 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
@@ -992,6 +992,94 @@ C2 把建行提前到确认，只是把混合态概率从 100% 降到“确认�
 4. 其余不变：`fulfillment_line_id` 仍可空、仍不全量回填、仍不改 `_refresh_schedule_delivery`。
 
 **§12 第 15 条改判为采纳 C3。**
+
+##### 2.7.9.4 三次核查：C3 自身有一个会“双算”的缺陷（修正为 C3.1）
+
+**缺陷：`opening_shipped_qty` 不能无条件快照**
+
+K2 原文写“建行时写 `opening_shipped_qty` = 该计划行 `delivered_qty` 快照”。这在**拆分行**上是错的：
+
+| 场景 | 计划行已发 | 建行动作 | 按 K2 会给 | 正确应为 | 后果 |
+|---|---|---|---|---|---|
+| 首行（首次编排） | 40 | 建 A | 40 | 40 | 正确 |
+| A 已发 20 后再拆出 B | 60（40 历史 + A 的 20） | 建 B | **60** | **0** | A(20) + B(60) = 80 > 计划行 60 → **双算 20** |
+
+原因：拆分行承接的是“**尚未分配的剩余量**”，历史与已分配量都已经属于**其他有效履约行**，不能再做一次期初。
+
+**修正后的通用规则（C3.1）**
+
+```
+opening_shipped_qty = max(0, 计划行.delivered_qty − Σ(其他 active 履约行.qty_shipped))
+```
+
+| 建行类型 | opening | 说明 |
+|---|---|---|
+| 首行（无其他 active 行） | = 计划行已发量 | 历史交付全部归它 |
+| 拆分行（已有 active 行） | 0（公式自动得出） | 剩余量不含历史 |
+| 重开行（原行全部取消后再建） | = 计划行已发量 | 取消行的发运不计入分母，历史重新归位 |
+
+**配套：`qty_requested` 的建行规则**
+
+- 首行 / 重开行：`qty_requested = promised_qty − opening_shipped_qty − Σ(其他 active 行.qty_requested)`；
+- 拆分行：只承接拆出部分，`qty_requested` = 拆出量；
+- 计划行后续增量（客户加量）：**不允许改已有行的 opening**，只能新增行或追加行的 `qty_requested`，并把增量纳入守恒。
+
+**新发现 2：`opening_shipped_qty` 是“永不重算”的快照，必须与对账任务隔离**
+
+现有对账/派生字段修复任务（`repair_strategy: recompute`）会把缓存字段刷成当前值。若把 `opening_shipped_qty` 当派生量重算，它会随着 `delivered_qty` 增长而变大 → **与已挂行交付重复计算**。
+
+对策：字段声明为 `derived: false`（快照语义，非派生），只允许建行时写一次；对账任务白名单排除；DDL 注释写明“历史快照，禁止重算”。登记为 **R18**。
+
+**新发现 3：由此得到一条可自动化的对账恒等式**
+
+```
+计划行.delivered_qty
+  = Σ(active 履约行.opening_shipped_qty)
+  + Σ(delivery_lines.shipped_qty WHERE fulfillment_line_id IS NOT NULL AND 属于该计划行)
+```
+
+该等式**同时覆盖“直发期”与“编排期”**，可作为 §10 DoD 的自动化校验项；不等即为错账，可定位到具体计划行。
+
+**新发现 4：双 FK 必须跨表一致，否则可挂错行**
+
+OMS 模式下交付行同时有 `schedule_id` 与 `fulfillment_line_id`，跨表一致性无法用单条 CHECK 表达：
+
+- 服务层强校验：`fulfillment_line.schedule_line_id == delivery_line.schedule_id`，不一致拒绝（`FULFILLMENT_SCHEDULE_MISMATCH`）；
+- 巡检 SQL：JOIN 检出不一致行（含采购误挂，与 R10 合并监控）。
+
+**新发现 5：重开场景让“唯一约束”必须是条件唯一**
+
+若用 `UNIQUE(schedule_line_id)`（无条件），行全部取消后就永远无法重开。正确写法是**部分唯一索引**：
+
+```sql
+CREATE UNIQUE INDEX uq_fol_active_schedule
+  ON fulfillment_order_lines(schedule_line_id)
+  WHERE status NOT IN ('cancelled','closed');
+```
+
+若业务允许“同一计划行并行多条 active 行”（拆单后本就应该并行），则该唯一索引**不能存在**——此时并发保护改为**计划行级条件更新**（`orchestration_started_at` 首次写入用 `WHERE orchestration_started_at IS NULL` 的原子更新）。
+
+> 结论：**拆单必然产生同一计划行下多条 active 行，所以不能加“单活跃行”唯一索引；并发去重只能靠计划行级条件更新 + 建行幂等键（如 `(schedule_line_id, generation_no)`）。** 这也是上一版 K4 写错的地方。
+
+**C3.1 最终规则集（替代 C3 的 K1–K6）**
+
+| 规则 | 内容 |
+|---|---|
+| M1 | 建行时机 = 首次编排决策（确认路由，或确认后的拆单/改派/部分取消/自提） |
+| M2 | `opening_shipped_qty = max(0, delivered_qty − Σ其他 active 行.qty_shipped)`；首行/重开行得全量，拆分行得 0 |
+| M3 | `opening_shipped_qty` 为一次性快照，不参与任何 recompute（R18） |
+| M4 | 建行幂等键 `(schedule_line_id, generation_no)`；首个 `generation_no=0`，重开递增；并发由计划行级 `WHERE orchestration_started_at IS NULL` 条件更新保护 |
+| M5 | 不加“单活跃行”唯一索引（拆单需要多活跃行）；`orchestration_started_at` 仅记录首次，不随重开变化 |
+| M6 | 锁门：`created_at > orchestration_started_at` 的新交付必须挂 `fulfillment_line_id`，且跨表校验 `fulfillment_line.schedule_line_id == delivery_line.schedule_id` |
+| M7 | 对账恒等式（新发现 3）纳入 DoD 自动化校验 |
+
+**对 v464 的影响（相对 C3 再 +2 项）**
+
+1. `fulfillment_order_lines` 增 `opening_shipped_qty`（快照、只读、不重算）与 `generation_no`（默认 0）；
+2. `sales_order_schedules` 增 `orchestration_started_at`（可空，仅首次写）；
+3. **不加** `UNIQUE(schedule_line_id)`；改为 `UNIQUE(schedule_line_id, generation_no)` + 计划行条件更新；
+4. 新增跨表一致性校验与对账恒等式校验（SP2）；
+5. 其余不变：`fulfillment_line_id` 可空、不全量回填、不改 `_refresh_schedule_delivery`。
 
 ### 2.8 其他头部产品的补充研究（第一部分 / 第二部分）
 
@@ -2062,7 +2150,7 @@ purchase_order_line(line_type=service, service_start/end)
 12. 履约单分组键是否固定为 `location + delivery_method + recipient`？（**暂定**：是，与 Salesforce/Shopify/Fluent 对齐，避免同一门店同一收件人产生多个头，见 §2.7.7.10）
 13. 履约行是否补 `allocated_available_qty` 分配时可供量只读快照？（**暂定**：是，v464 增加，用于解释“为何只分这么多”，见 §2.7.7.10）
 14. 承诺层是否在 v466 折叠进履约行（Fusion 式，删计划行）？（**暂定**：不折叠，v464 保留计划行；触发条件见 §2.7.7.11）
-15. 是否采纳双模式兼容（`erp_direct` / `oms_orchestrated`，见 §2.7.9）？（**已改判三次**：① 不用人工模式枚举；② 不用“首次拆单才建行”；③ **采纳 §2.7.9.3 的 C3**——建行时机=首次编排决策（确认路由或确认后拆单），建行写 `opening_shipped_qty` 期初快照、不回填历史交付 FK、计划行落 `orchestration_started_at` 作派生标识与锁门边界；v464 增这两个字段 + 计划行级唯一保护）
+15. 是否采纳双模式兼容（`erp_direct` / `oms_orchestrated`，见 §2.7.9）？（**已改判四次**：① 不用人工模式枚举；② 不“首次拆单才建行”；③ 采纳 C3 期初快照；④ **采纳 §2.7.9.4 的 C3.1**——`opening_shipped_qty = max(0, delivered − Σ其他 active 行已发)`、快照永不重算（R18）、幂等键 `(schedule_line_id, generation_no)`、**不加单活跃行唯一索引**、双 FK 跨表一致性校验）
 
 ---
 
