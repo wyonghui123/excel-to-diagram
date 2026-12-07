@@ -699,6 +699,28 @@ SAP SD 的相关实体是：销售订单头 `VBAK` → 行 `VBAP` → **计划�
 
 **v466 触发条件**（全部满足才折叠）：服务与开票彻底独立；履约行“确认即建”的行数与性能压测通过；`unallocated` 状态机经业务验证；迁移双读比对无差异。
 
+##### 2.7.7.12 谁与我们同构：没有单一同构者，我们是“SAP 承诺 + OMS 执行”的混合
+
+**逐层找最像的产品**
+
+| 我方层 | 职能 | 最像的产品与对象 | 同构度 |
+|---|---|---|---|
+| 订单行 | 商业条款（价格/折扣/客户） | 全体 | 高 |
+| 计划行 | 承诺量 / 日期 / 多批次 | SAP `VBEP` 计划行；D365 delivery schedule | 高（仅 ERP 有） |
+| 履约头 | 按 `location + delivery_method + recipient` 分组 | Salesforce `FulfillmentOrder`；Shopify `FulfillmentOrder` | 高 |
+| 履约行 | 分派 / 拆分 / 改派单元 | IBM Sterling `Order Release`；Oracle `DOO_FULFILL_LINES_ALL` | 高 |
+| 交付行 | 实发 / 实收物理事实 | 全体（`LIPS` / `ShipmentItem` / `Item Fulfillment`） | 高 |
+
+**结论**
+
+1. **没有任何一家同时具备“计划行 + 履约行”**：ERP 有承诺、无执行行（SAP / D365 / NetSuite）；OMS 有执行行、无承诺行（Oracle / Salesforce / Shopify / Sterling / Fluent）。我们的 4 段模型是独一份。
+2. **整体形状最接近：IBM Sterling OMS**。`Order Line → Order Release → Shipment Line` 与“计划行之后”的链路完全一致，只差显式承诺层；它的 `Release` 就是我们的履约行。
+3. **“履约头 + 行”最接近：Salesforce OMS**。`FulfillmentOrder` 按 location + delivery method + recipient 分组，正是 `fulfillment_orders` 应采用的分组键。
+4. **“承诺层”最接近：SAP SD**。`VBEP` 的多日期/多数量承诺，就是 `sales_order_schedules(kind=delivery)` 的原型。
+5. 因此我们是**四段拼装**：SAP 的承诺 + Salesforce 的组头 + Sterling 的执行行 + 全行业的交付行。不是“抄错”，而是同时要“ERP 级承诺”和“OMS 级编排”，单一产品覆盖不了。
+
+**如果要对外解释一句话**：*“我们的履约模型 = SAP 的计划行承诺 + Sterling 的 Release 执行 + Salesforce 的履约分组，再加统一的物理交付层。”*
+
 ### 2.8 其他头部产品的补充研究（第一部分 / 第二部分）
 
 > 检查对象：IBM Sterling OMS、Fluent Commerce、中国电商 OMS（聚水潭 / 旺店通）。
