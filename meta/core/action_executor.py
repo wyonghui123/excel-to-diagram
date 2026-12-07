@@ -33,6 +33,8 @@ from meta.core.hook_registry import get_hook
 from meta.core.revision_errors import RevisionError
 from meta.core.metadata_driven_validator import MetadataDrivenValidator
 from meta.core.validation_messages import ValidationMessageRegistry
+# [PII 2026-12-07] 写路径统一计算密文/哈希/末四位（子规格 D-PII-04）
+from meta.core.pii_field_guard import PiiFieldGuard, PiiGuardError
 # [FIX v1.2.20 2026-06-20] 写路径 dim scope 校验: 防止 ManageService 绕过 BOFramework 拦截器链
 # 根因: ManageService 直接持有 ActionExecutor, 不走 BOFramework.execute() → 写操作无权限检查
 # 修复: 在 _do_create/_do_update/_do_delete 入口显式调用 WriteScopeInterceptor.before_action()
@@ -579,6 +581,8 @@ class ActionExecutor:
         self._write_guard = WriteGuard(data_source, redundancy_registry)
         self._cascade_guard = CascadeGuard(data_source, redundancy_registry)
         self._computed_field_handler = ComputedFieldHandler(data_source)
+        # [PII 2026-12-07] 无状态守卫，按 YAML semantics.pii 计算 PII 三件套
+        self._pii_guard = PiiFieldGuard()
         self._field_perm_checker = get_field_permission_checker()
         self._validator = MetadataDrivenValidator(data_source)
 
@@ -1659,7 +1663,8 @@ class ActionExecutor:
     def _do_create(self, meta_object: MetaObject, params: Dict[str, Any],
                    skip_rules: bool = False) -> ActionResult:
         """执行创建操作"""
-        logger.info(f"[ActionExecutor] _do_create START: object={meta_object.id}, params={params}")
+        logger.info(f"[ActionExecutor] _do_create START: object={meta_object.id}, "
+                    f"params={PiiFieldGuard.sanitize_for_log(meta_object, params)}")
 
         # [FIX v1.2.35 2026-06-21] 预解析 FK，确保 params 中包含 sub_domain_id 等 FK 字段
         # 之前 _check_write_scope 在 _resolve_foreign_keys 之前调用，
@@ -1679,6 +1684,13 @@ class ActionExecutor:
                 error="INVALID_DATA",
                 message="Failed to prepare data for create"
             )
+
+        # [PII 2026-12-07] 虚拟明文 → 密文/哈希/末四位；客户端直写服务端计算列即拒绝
+        try:
+            data = self._pii_guard.prepare_create(meta_object, params, data)
+        except PiiGuardError as exc:
+            return ActionResult.fail(
+                error=exc.code, message=exc.message, status_code=exc.status_code)
 
         # [FIX 2026-06-08] user 对象特殊处理 password 字段（virtual: true）
         # 因为 password 字段在 user.yaml 里 semantics.virtual=true，get_persistent_fields()
@@ -2070,6 +2082,13 @@ class ActionExecutor:
 
         fields = meta_object.get_persistent_fields()
         data = self._prepare_data(fields, params, for_update=True)
+
+        # [PII 2026-12-07] 先算 PII 三件套再判空：仅提交虚拟明文字段也是有效更新
+        try:
+            data = self._pii_guard.prepare_update(meta_object, params, data)
+        except PiiGuardError as exc:
+            return ActionResult.fail(
+                error=exc.code, message=exc.message, status_code=exc.status_code)
 
         if not data:
             return ActionResult.fail(

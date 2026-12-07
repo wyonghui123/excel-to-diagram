@@ -141,19 +141,102 @@ def _mask_change_history(history: Any, plan: Dict[str, str]) -> Any:
     return masked_history
 
 
-def mask_record(object_type: str, record: Any) -> Any:
-    """脱敏单条记录（返回副本，不修改入参）"""
-    if not isinstance(record, dict) or not record:
-        return record
-    plan = _build_plan(object_type)
-    if not plan:
-        return record
+def _build_pii_plan(object_type: str) -> Dict[str, Dict[str, Any]]:
+    """构建 PII 读面规则：{字段键 → {mask, last4_column, conditional_on, plain_field}}
 
+    [PII 2026-12-07] 声明来源 YAML ``semantics.pii``（与写路径守卫同源）。
+    """
+    meta_obj = registry.get(object_type)
+    if meta_obj is None:
+        return {}
+
+    plan: Dict[str, Dict[str, Any]] = {}
+    for meta_field in (getattr(meta_obj, 'fields', None) or []):
+        semantics = getattr(meta_field, 'semantics', None)
+        pii = getattr(semantics, 'pii', None) if semantics is not None else None
+        if not isinstance(pii, dict) or not pii:
+            continue
+        rule = {
+            'mask': pii.get('mask'),
+            'last4_column': pii.get('last4_column'),
+            'conditional_on': pii.get('conditional_on'),
+            'plain_field': pii.get('plain_field'),
+        }
+        if not rule['mask'] and not rule['last4_column']:
+            continue
+        for key in {getattr(meta_field, 'id', ''), getattr(meta_field, 'db_column', '')}:
+            if key:
+                plan[key] = rule
+    return plan
+
+
+def _masked_key(field_key: str, rule: Dict[str, Any]) -> str:
+    """密文列 → 展示键（id_number_encrypted → id_number_masked）。"""
+    base = field_key
+    if base.endswith('_encrypted'):
+        base = base[:-len('_encrypted')]
+    else:
+        plain = rule.get('plain_field') or ''
+        if plain.endswith('_plain'):
+            base = plain[:-len('_plain')]
+        elif plain:
+            base = plain
+    return base + '_masked'
+
+
+def _mask_pii_value(strategy: Optional[str], value: Any) -> Any:
+    """按 pii.mask 策略脱敏；空值保持原样。"""
+    if value is None or value == '':
+        return value
+    text = value if isinstance(value, str) else str(value)
+    if strategy == 'name':
+        # 保留首字符，其余 *（张*）
+        if len(text) <= 1:
+            return text
+        return text[0] + '*' * (len(text) - 1)
+    if strategy == 'last4':
+        compact = re.sub(r'[^0-9A-Za-z]', '', text)
+        if not compact:
+            return REDACTED
+        return '*' * max(len(compact) - 4, 0) + compact[-4:]
+    return REDACTED
+
+
+def _apply_masks(record: Dict[str, Any], plan: Dict[str, str],
+                 pii_plan: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
     masked = dict(record)
     for key, category in plan.items():
         if key in masked:
             masked[key] = _mask_value(category, masked[key])
 
+    for key, rule in pii_plan.items():
+        conditional_on = rule.get('conditional_on')
+        # 行级条件（如 is_sensitive=1）不满足 ⇒ 保持原值
+        if conditional_on and not record.get(conditional_on):
+            continue
+        last4_column = rule.get('last4_column')
+        if last4_column:
+            base = record.get(last4_column)
+            masked[_masked_key(key, rule)] = (
+                '****%s' % base if base not in (None, '') else REDACTED)
+            if key in masked:
+                masked[key] = REDACTED
+            continue
+        if key in masked:
+            masked[key] = _mask_pii_value(rule.get('mask'), record.get(key))
+    return masked
+
+
+def mask_record(object_type: str, record: Any) -> Any:
+    """脱敏单条记录（返回副本，不修改入参）"""
+    if not isinstance(record, dict) or not record:
+        return record
+    plan = _build_plan(object_type)
+    pii_plan = _build_pii_plan(object_type)
+    if not plan and not pii_plan:
+        return record
+
+    masked = _apply_masks(record, plan, pii_plan)
     if 'change_history' in masked:
         masked['change_history'] = _mask_change_history(masked['change_history'], plan)
     return masked
@@ -164,7 +247,8 @@ def mask_records(object_type: str, records: Any) -> Any:
     if not isinstance(records, list) or not records:
         return records
     plan = _build_plan(object_type)
-    if not plan:
+    pii_plan = _build_pii_plan(object_type)
+    if not plan and not pii_plan:
         return records
 
     masked_list: List[Any] = []
@@ -172,9 +256,5 @@ def mask_records(object_type: str, records: Any) -> Any:
         if not isinstance(record, dict):
             masked_list.append(record)
             continue
-        masked = dict(record)
-        for key, category in plan.items():
-            if key in masked:
-                masked[key] = _mask_value(category, masked[key])
-        masked_list.append(masked)
+        masked_list.append(_apply_masks(record, plan, pii_plan))
     return masked_list

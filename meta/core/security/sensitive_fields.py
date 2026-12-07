@@ -131,6 +131,14 @@ EXTRA_LOG_KEYS: FrozenSet[str] = frozenset({
     'cookie',
     'ssn',
     'id_number',
+    # [PII 2026-12-07] 银行账号 / IBAN 与其密文、哈希（末四位属 L2，不脱敏）
+    'id_number_encrypted',
+    'id_number_hash',
+    'account_no',
+    'account_no_encrypted',
+    'account_no_hash',
+    'iban',
+    'iban_plain',
 })
 
 LOG_TEXT_KEYS: FrozenSet[str] = frozenset(
