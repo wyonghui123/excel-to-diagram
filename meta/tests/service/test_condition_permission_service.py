@@ -597,16 +597,11 @@ def test_resolve_employee_scope_condition(svc, ds):
     )
     uid = _insert_user(ds, 'emp_user', dept=dept_id)
     result = svc.resolve_employee_scope_condition(uid, 'self_dept')
-    # 模板应被替换
+    # 模板中的 {user_department_id} 必须被替换为实际部门 ID
     assert result is not None
-    # 注意：当前 ConditionEvaluator.resolve_template 的实际实现可能不替换
-    # 如果没替换，验证至少返回非空字符串
-    if '{user_department_id}' in result:
-        # 模板未替换，提示实现问题
-        pytest.skip("ConditionEvaluator.resolve_template 不替换占位符（已知实现差异）")
-    else:
-        # 模板被正确替换
-        assert str(dept_id) in result
+    assert '{user_department_id}' not in result, \
+        f"占位符未被替换: {result}"
+    assert str(dept_id) in result, f"解析结果应包含部门 ID {dept_id}: {result}"
 
 
 # =========================================================================
@@ -615,13 +610,9 @@ def test_resolve_employee_scope_condition(svc, ds):
 
 def test_get_resource_field_metadata(svc, ds):
     """get_resource_field_metadata: 获取资源的字段元数据"""
-    # 涉及 registry 加载，可能失败
-    try:
-        fields = svc.get_resource_field_metadata('product')
-        # 至少返回 list（即使空）
-        assert isinstance(fields, list)
-    except Exception:
-        pytest.skip("Schema not available")
+    fields = svc.get_resource_field_metadata('product')
+    # 至少返回 list（即使空）
+    assert isinstance(fields, list)
 
 
 # =========================================================================

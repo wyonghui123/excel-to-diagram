@@ -28,6 +28,11 @@ KT_DISABLED_OBJECTS = [
     'domain', 'sub_domain', 'service_module',
     'version',  # 已被 TBD-2 决策移除
 ]
+# 仅有这些对象的 schema 定义了 code 字段；permission/menu/version 无 code 列，
+# 不参与 Excel 编码列底色断言（原实现永假式 skip）。
+KT_DISABLED_OBJECTS_WITH_CODE = [
+    t for t in KT_DISABLED_OBJECTS if t not in ('permission', 'menu', 'version')
+]
 KT_ENABLED_OBJECTS = ['business_object', 'relationship']
 
 
@@ -183,17 +188,35 @@ class TestPreviewAPIE2E:
 class TestExcelVisualE2E:
     """端到端：导出 Excel 验证视觉差异"""
 
-    def _get_code_col_color(self, wb):
-        """提取主 sheet code 列数据行的 fill color"""
+    def _get_code_col_color(self, wb, object_type):
+        """提取对象主 sheet 业务编码列数据行的 fill color
+
+        导出表头使用 schema 字段名（如 '编码' / '关系编码' / '权限编码'），
+        不是字段 id 'code'；且首个 sheet 通常是"说明"页，需按对象名定位主 sheet。
+        """
+        from meta.core.models import registry
         from meta.services.excel_design_system import ExcelDesignSystem
         target_rgb = ExcelDesignSystem.AUTO_GEN_OR_MANUAL_FILL.start_color.rgb
         if target_rgb and len(target_rgb) == 8:
             target_rgb = target_rgb[2:]
-        main_sheet = wb[wb.sheetnames[0]]
-        # 找 code 列
+
+        obj = registry.get(object_type)
+        main_sheet = None
+        if obj and obj.name in wb.sheetnames:
+            main_sheet = wb[obj.name]
+        if main_sheet is None:
+            main_sheet = wb[wb.sheetnames[0]]
+
+        def _is_code_header(value):
+            if not value:
+                return False
+            text = str(value)
+            return text in ('code', '编码', '业务编码', '关系编码') or text.endswith(('编码', '代码'))
+
+        # 找业务编码列（business_key 排在最前，取第一个匹配即可）
         code_col = None
-        for col in range(1, min(main_sheet.max_column + 1, 30)):
-            if main_sheet.cell(row=1, column=col).value == 'code':
+        for col in range(1, min(main_sheet.max_column + 1, 60)):
+            if _is_code_header(main_sheet.cell(row=1, column=col).value):
                 code_col = col
                 break
         if not code_col:
@@ -220,22 +243,18 @@ class TestExcelVisualE2E:
         })
         return result
 
-    @pytest.mark.parametrize('object_type', KT_DISABLED_OBJECTS)
+    @pytest.mark.parametrize('object_type', KT_DISABLED_OBJECTS_WITH_CODE)
     def test_disabled_object_code_no_light_blue_fill(self, ie_service, object_type):
         """
         S4 关键：导出 role / user_group / domain 等时
         code 列**不应**有浅蓝灰底色（这会误导用户认为该字段可自动）
         """
-        try:
-            result = self._export_object(ie_service, object_type)
-        except Exception as e:
-            pytest.skip(f"{object_type} 导出失败: {e}")
-        if not result or not getattr(result, 'file_path', None):
-            pytest.skip(f"{object_type} 无 file_path")
+        result = self._export_object(ie_service, object_type)
+        assert result and getattr(result, 'file_path', None), \
+            f"{object_type} 导出未产出文件: {result}"
         wb = load_workbook(result.file_path)
-        cell_color, target_rgb, _ = self._get_code_col_color(wb)
-        if cell_color is None:
-            pytest.skip(f"{object_type} 主 sheet 无 code 列")
+        cell_color, target_rgb, _ = self._get_code_col_color(wb, object_type)
+        assert cell_color is not None, f"{object_type} 主 sheet 未找到业务编码列"
         assert cell_color != target_rgb, (
             f"{object_type} code 列不应有浅蓝灰底色 (auto_or_manual)，"
             f"实际: {cell_color}。这意味着 _get_key_template_user_editable "
@@ -248,16 +267,12 @@ class TestExcelVisualE2E:
         S5 关键：导出 business_object / relationship 时
         code 列**应有**浅蓝灰底色（auto_or_manual_code）
         """
-        try:
-            result = self._export_object(ie_service, object_type)
-        except Exception as e:
-            pytest.skip(f"{object_type} 导出失败: {e}")
-        if not result or not getattr(result, 'file_path', None):
-            pytest.skip(f"{object_type} 无 file_path")
+        result = self._export_object(ie_service, object_type)
+        assert result and getattr(result, 'file_path', None), \
+            f"{object_type} 导出未产出文件: {result}"
         wb = load_workbook(result.file_path)
-        cell_color, target_rgb, _ = self._get_code_col_color(wb)
-        if cell_color is None:
-            pytest.skip(f"{object_type} 主 sheet 无 code 列")
+        cell_color, target_rgb, _ = self._get_code_col_color(wb, object_type)
+        assert cell_color is not None, f"{object_type} 主 sheet 未找到业务编码列"
         assert cell_color == target_rgb, (
             f"{object_type} code 列应有浅蓝灰底色 ({target_rgb})，"
             f"实际: {cell_color}。这意味着 _get_key_template_user_editable "
@@ -270,8 +285,8 @@ class TestExcelVisualE2E:
         且只列出启用 key_template 的对象
         """
         result = self._export_object(ie_service, 'business_object')
-        if not result or not getattr(result, 'file_path', None):
-            pytest.skip("导出失败")
+        assert result and getattr(result, 'file_path', None), \
+            f"导出未产出文件: {result}"
         wb = load_workbook(result.file_path)
         # 找说明 sheet
         meta_sheet = None
@@ -279,8 +294,7 @@ class TestExcelVisualE2E:
             if '说明' in name or 'meta' in name.lower() or 'instructions' in name.lower():
                 meta_sheet = wb[name]
                 break
-        if not meta_sheet:
-            pytest.skip("找不到说明 sheet")
+        assert meta_sheet is not None, f"导出缺少说明 sheet, 实际: {wb.sheetnames}"
 
         all_text = '\n'.join(
             str(meta_sheet.cell(row=r, column=c).value or '')

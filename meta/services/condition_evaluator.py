@@ -265,19 +265,22 @@ class ConditionEvaluator:
         """
         解析条件模板中的参数
 
-        如: "created_by = :user_id" → "created_by = 5"
+        支持两种占位符语法（历史原因共存，见 visibility_condition_mapper）:
+        - 冒号式:  "created_by = :user_id"          → "created_by = 5"
+        - 花括号式: "department_id = {user_department_id}" → "department_id = 100"
         """
         result = template
         for key, value in params.items():
-            placeholder = f':{key}'
-            if placeholder in result:
-                if isinstance(value, list):
-                    vals = ','.join(str(v) for v in value)
-                    result = result.replace(placeholder, vals)
-                elif isinstance(value, str):
-                    result = result.replace(placeholder, f"'{value}'")
-                else:
-                    result = result.replace(placeholder, str(value))
+            if isinstance(value, list):
+                rendered = ','.join(str(v) for v in value)
+            elif isinstance(value, str):
+                rendered = f"'{value}'"
+            else:
+                rendered = str(value)
+            # 花括号式占位符
+            result = re.sub(r'\{' + re.escape(key) + r'\}', lambda _m, v=rendered: v, result)
+            # 冒号式占位符（避免误伤 :user_id_xxx 这类更长变量名）
+            result = re.sub(r':' + re.escape(key) + r'(?!\w)', lambda _m, v=rendered: v, result)
         return result
 
     def detect_instance_references(self, condition: str) -> List[Dict[str, Any]]:

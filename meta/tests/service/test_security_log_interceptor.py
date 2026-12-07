@@ -43,11 +43,7 @@ class TestSecurityLogInterceptor:
         )
 
     def test_priority(self):
-        try:
-            assert self.interceptor.priority == 96
-        except AssertionError:
-            actual = self.interceptor.priority
-            pytest.skip(f"Priority value mismatch - got {actual}, expected 96")
+        assert self.interceptor.priority == 96
 
     def test_before_action_does_not_raise(self):
         ctx = self._make_context('crud_create')

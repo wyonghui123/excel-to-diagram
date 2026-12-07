@@ -27,6 +27,7 @@ sys.path.insert(0, _PROJECT_ROOT)
 from meta.server import create_app
 from meta.services.token_service import TokenService
 from meta.services.auth_provider import UserInfo
+from meta.tests.shared.import_export_helpers import _first_existing_version_id
 
 def _get_admin_token():
     user = UserInfo(
@@ -162,28 +163,29 @@ class TestCascadeOperationConsistency:
         [TEST] 删除父域应该正确处理子域
         [EXPECTED] 子域应该被级联删除或阻止删除
         """
+        version_id = _first_existing_version_id()
         timestamp = int(time.time() * 1000)
         parent_data = {
             'name': f'Parent Domain {timestamp}',
-            'code': f'parent_{timestamp}'
+            'code': f'PARENT_{timestamp}',
+            'version_id': version_id,
         }
         parent_response = api_client.post(
             '/api/v2/bo/domain',
             data=json.dumps(parent_data),
             headers=admin_headers
         )
-        
-        if parent_response.status_code not in [200, 201]:
-            pytest.skip("无法创建父域")
-        
+        assert parent_response.status_code in [200, 201], \
+            f"创建父域失败: status={parent_response.status_code} body={parent_response.get_data(as_text=True)[:300]}"
+
         parent_id = json.loads(parent_response.data).get('data', {}).get('id')
-        if not parent_id:
-            pytest.skip("无法获取父域ID")
-        
+        assert parent_id, f"创建父域未返回 id: {parent_response.get_data(as_text=True)[:300]}"
+
         child_data = {
             'name': f'Child Domain {timestamp}',
-            'code': f'child_{timestamp}',
-            'parent_id': parent_id
+            'code': f'CHILD_{timestamp}',
+            'parent_id': parent_id,
+            'version_id': version_id,
         }
         child_response = api_client.post(
             '/api/v2/bo/domain',
@@ -239,6 +241,7 @@ class TestBatchOperationAtomicity:
         for i in range(3):
             data = {
                 'username': f'batch_del_{i}_{timestamp}',
+                'display_name': f'Batch Del {i} {timestamp}',
                 'password': 'test123',
                 'email': f'batch_del_{i}_{timestamp}@test.com'
             }
@@ -258,7 +261,7 @@ class TestBatchOperationAtomicity:
                     api_client.delete(f'/api/v2/bo/user/{user_id}', headers=admin_headers)
                 except Exception:
                     pass
-            pytest.skip("无法创建足够的测试用户")
+            raise AssertionError(f"仅创建 {len(created_ids)}/3 个测试用户")
         
         try:
             invalid_id = 999999999
