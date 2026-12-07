@@ -55,15 +55,29 @@ TARGETS: Dict[str, Dict[str, Any]] = {
     },
 }
 
-#: L4 对象：P0 一律要求授权（授权签发在 P1，故当前恒拒绝）
+#: L4 对象：需双人授权后单次揭示（授权签发/消费见 P1）
 L4_OBJECT_TYPES = frozenset({'person_document'})
+
+#: L4 可揭示字段（person_doc 的引用/编号；仅 is_sensitive=1 的文书适用）
+TARGETS['person_document'] = {
+    'table': 'person_documents',
+    'permission': 'person_document:sensitive_read',
+    'level': 'L4',
+    # 文书引用/编号当前未做列加密：授权后直接返回原值
+    'encrypted': False,
+    'fields': {
+        'document_ref': 'document_ref',
+        'document_no': 'document_no',
+    },
+}
 
 
 def resolve_target(object_type: Any, field: Any
                    ) -> Optional[Dict[str, Any]]:
     """解析揭示目标；非法/未声明对象或字段返回 None。
 
-    返回 ``{'table', 'permission', 'level', 'column'}``。
+    返回 ``{'table', 'permission', 'level', 'column', 'encrypted'}``。
+    ``encrypted=False`` 表示该列未做列加密，授权后直接返回原值。
     """
     target = TARGETS.get(str(object_type or ''))
     if not target:
@@ -76,6 +90,7 @@ def resolve_target(object_type: Any, field: Any
         'permission': target['permission'],
         'level': target['level'],
         'column': column,
+        'encrypted': bool(target.get('encrypted', True)),
     }
 
 

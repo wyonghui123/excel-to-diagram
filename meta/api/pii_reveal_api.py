@@ -28,6 +28,19 @@ from meta.core.pii_access_audit import (
     resolve_target,
     write_audit,
 )
+from meta.core.pii_reveal_grant import consume_grant
+from meta.services.pii_reveal_request_service import (
+    CODE_CLOSED,
+    CODE_DECISION_INVALID,
+    CODE_FORBIDDEN,
+    CODE_FOUR_EYES,
+    CODE_INVALID,
+    CODE_NOT_FOUND,
+    CODE_STATE_CONFLICT,
+    PERM_REQUEST,
+    create_reveal_request,
+    decide_reveal_request,
+)
 from meta.core.tenant_context import current_tenant_id
 from meta.services.auth_middleware import login_required
 
@@ -74,6 +87,16 @@ def _coerce_record_id(raw: Any) -> Optional[int]:
     return value if value > 0 else None
 
 
+def _is_sensitive(row: Dict[str, Any]) -> bool:
+    """判断文书是否标记为敏感（is_sensitive 兼容 1/true/yes）。"""
+    value = row.get('is_sensitive')
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    return str(value).strip().lower() in ('1', 'true', 'yes', 'y', 't')
+
+
 @pii_reveal_bp.route('/reveal', methods=['POST'])
 @login_required
 def reveal_pii_field():
@@ -88,7 +111,7 @@ def reveal_pii_field():
         return error_response('record_id 必须是正整数',
                               error_code='PII_FIELD_INVALID', status=400)
     target = resolve_target(object_type, field)
-    if target is None and not is_l4_object(object_type):
+    if target is None:
         return error_response('不支持揭示的对象或字段',
                               error_code='PII_FIELD_INVALID', status=400)
     if purpose_code not in PURPOSE_CODES:
@@ -119,34 +142,216 @@ def reveal_pii_field():
                               error_code='PII_RATE_LIMITED', status=429)
 
     if is_l4_object(object_type):
-        # P0：L4 授权签发在 P1；未持授权一律拒绝（不返回任何明文）
-        return _deny('PII_GRANT_REQUIRED', 403,
-                     '该字段属于 L4 高敏数据，需双人授权后单次揭示')
+        # L4：先校验字段权限与授权令牌，再读取记录并消费授权
+        if not evaluate_code(user, target['permission']):
+            return _deny('PII_FORBIDDEN', 403, '您没有该字段的访问权限')
 
-    if not evaluate_code(user, target['permission']):
-        return _deny('PII_FORBIDDEN', 403, '您没有该字段的解密权限')
+        grant_token = str(payload.get('grant_token') or '').strip()
+        if not grant_token:
+            return _deny('PII_GRANT_REQUIRED', 403,
+                         '该字段属于 L4 高敏数据，需双人授权后单次揭示')
 
-    row = ds.find_by_id(target['table'], record_id)
-    if (not row
-            or (row.get('tenant_id') is not None
-                and int(row['tenant_id']) != tenant_id)):
-        return _deny('not_found', 404, '记录不存在')
+        row = ds.find_by_id(target['table'], record_id)
+        if (not row
+                or (row.get('tenant_id') is not None
+                    and int(row['tenant_id']) != tenant_id)):
+            return _deny('not_found', 404, '记录不存在')
+        if (object_type == 'person_document'
+                and not _is_sensitive(row)):
+            return _deny('PII_NOT_SENSITIVE', 403,
+                         '该文书未被标记为敏感，无需授权揭示')
 
-    try:
-        plaintext = pii_crypto.decrypt_field(
-            row.get(target['column']), tenant_id=tenant_id,
-            table=target['table'], column=target['column'],
-            level=target['level'])
-    except (pii_crypto.PiiDecryptError, pii_crypto.PiiConfigError):
-        logger.warning('[PII] 揭示解密失败 object=%s id=%s field=%s',
-                       object_type, record_id, field)
-        return _deny('PII_DECRYPT_FAILED', 500, '解密失败，已阻断本次读取')
+        consumed = consume_grant(
+            ds, grant_token, tenant_id=tenant_id, user_id=user_id,
+            object_type=object_type, object_id=record_id, field_name=field)
+        if not consumed['ok']:
+            messages = {
+                'PII_GRANT_REQUIRED': '授权无效或不存在',
+                'PII_GRANT_FORBIDDEN': '授权与当前用户或对象不匹配',
+                'PII_GRANT_EXPIRED': '授权已过期，请重新申请',
+                'PII_GRANT_USED': '授权已被使用，请重新申请',
+            }
+            code = consumed['code']
+            return _deny(code, 403, messages.get(code, '授权无效'))
+    else:
+        if not evaluate_code(user, target['permission']):
+            return _deny('PII_FORBIDDEN', 403, '您没有该字段的解密权限')
+
+        row = ds.find_by_id(target['table'], record_id)
+        if (not row
+                or (row.get('tenant_id') is not None
+                    and int(row['tenant_id']) != tenant_id)):
+            return _deny('not_found', 404, '记录不存在')
+
+    if target['encrypted']:
+        try:
+            plaintext = pii_crypto.decrypt_field(
+                row.get(target['column']), tenant_id=tenant_id,
+                table=target['table'], column=target['column'],
+                level=target['level'])
+        except (pii_crypto.PiiDecryptError, pii_crypto.PiiConfigError):
+            logger.warning('[PII] 揭示解密失败 object=%s id=%s field=%s',
+                           object_type, record_id, field)
+            return _deny('PII_DECRYPT_FAILED', 500, '解密失败，已阻断本次读取')
+    else:
+        plaintext = row.get(target['column'])
+        if plaintext is None:
+            plaintext = ''
 
     write_audit(
         ds, tenant_id=tenant_id, user_id=user_id, user_name=user_name,
         object_type=object_type, object_id=record_id, field_name=field,
         purpose_code=purpose_code, reason=reason, result='success', **meta)
     response = ok({'value': plaintext, 'expires_in': 0})
+    response.headers['Cache-Control'] = 'no-store'
+    response.headers['Pragma'] = 'no-cache'
+    return response
+
+
+_DECISION_MESSAGES = {
+    CODE_NOT_FOUND: '揭示申请不存在',
+    CODE_INVALID: '揭示申请类型不正确',
+    CODE_CLOSED: '揭示申请已结束，无法重复审批',
+    CODE_FOUR_EYES: '申请人不得审批自己的申请（四眼原则）',
+    CODE_FORBIDDEN: '您没有 L4 揭示审批权限',
+    CODE_DECISION_INVALID: '审批结论必须是 approve 或 reject',
+    CODE_STATE_CONFLICT: '审批状态冲突，请刷新后重试',
+}
+
+_DECISION_STATUS = {
+    CODE_NOT_FOUND: 404,
+    CODE_FORBIDDEN: 403,
+    CODE_FOUR_EYES: 403,
+    CODE_CLOSED: 409,
+    CODE_STATE_CONFLICT: 409,
+    CODE_DECISION_INVALID: 400,
+    CODE_INVALID: 400,
+}
+
+
+@pii_reveal_bp.route('/reveal-requests', methods=['POST'])
+@login_required
+def create_pii_reveal_request():
+    """发起 L4 揭示申请（双人授权第一步）。"""
+    payload = request.get_json(silent=True) or {}
+    object_type = str(payload.get('object_type') or '').strip()
+    field = str(payload.get('field') or '').strip()
+    purpose_code = str(payload.get('purpose_code') or '').strip()
+    reason = str(payload.get('reason') or '').strip()
+    record_id = _coerce_record_id(payload.get('record_id'))
+
+    if record_id is None:
+        return error_response('record_id 必须是正整数',
+                              error_code='PII_FIELD_INVALID', status=400)
+    if not is_l4_object(object_type):
+        return error_response('仅 L4 高敏字段需要双人授权申请',
+                              error_code='PII_NOT_L4', status=400)
+    target = resolve_target(object_type, field)
+    if target is None:
+        return error_response('不支持揭示的对象或字段',
+                              error_code='PII_FIELD_INVALID', status=400)
+    if purpose_code not in PURPOSE_CODES:
+        return error_response('用途码非法或缺失',
+                              error_code='PII_PURPOSE_INVALID', status=400)
+    if not reason:
+        return error_response('揭示申请必须填写原因',
+                              error_code='PII_REASON_REQUIRED', status=400)
+
+    user = getattr(g, 'current_user', None) or {}
+    user_id = user.get('user_id')
+    user_name = (str(user.get('name') or user.get('username') or '')
+                 if isinstance(user, dict) else '')
+    tenant_id = current_tenant_id()
+    ds = _get_data_source()
+
+    if not evaluate_code(user, PERM_REQUEST):
+        return error_response('您没有发起 L4 揭示申请的权限',
+                              error_code='PII_FORBIDDEN', status=403)
+
+    row = ds.find_by_id(target['table'], record_id)
+    if (not row
+            or (row.get('tenant_id') is not None
+                and int(row['tenant_id']) != tenant_id)):
+        return error_response('记录不存在', error_code='not_found', status=404)
+    if object_type == 'person_document' and not _is_sensitive(row):
+        return error_response('该文书未被标记为敏感，无需授权揭示',
+                              error_code='PII_NOT_SENSITIVE', status=403)
+
+    result = create_reveal_request(
+        ds, user_id=user_id, user_name=user_name,
+        object_type=object_type, record_id=record_id, field=field,
+        purpose_code=purpose_code, reason=reason)
+    write_audit(
+        ds, tenant_id=tenant_id, user_id=user_id, user_name=user_name,
+        object_type=object_type, object_id=record_id, field_name=field,
+        purpose_code=purpose_code, reason=reason, result='denied',
+        deny_reason='requested', approval_instance_id=None,
+        **_request_meta())
+    return ok({
+        'task_id': result['task_id'],
+        'status': result['status'],
+        'created': result['created'],
+    })
+
+
+@pii_reveal_bp.route('/reveal-requests/<task_id>/decision', methods=['POST'])
+@login_required
+def decide_pii_reveal_request(task_id: str):
+    """审批 L4 揭示申请；通过后返回一次性 ``grant_token``。"""
+    payload = request.get_json(silent=True) or {}
+    decision = str(payload.get('decision') or '').strip().lower()
+    comment = str(payload.get('comment') or '').strip()
+
+    user = getattr(g, 'current_user', None) or {}
+    user_id = user.get('user_id') if isinstance(user, dict) else None
+    user_name = (str(user.get('name') or user.get('username') or '')
+                 if isinstance(user, dict) else '')
+    tenant_id = current_tenant_id()
+    ds = _get_data_source()
+    meta = _request_meta()
+
+    result = decide_reveal_request(
+        ds, task_id, decision=decision, comment=comment,
+        approver_id=user_id, approver_user=user if isinstance(user, dict) else {},
+        tenant_id=tenant_id)
+    if not result['ok']:
+        code = result['code']
+        inputs = result.get('inputs') or {}
+        if inputs:
+            write_audit(
+                ds, tenant_id=tenant_id, user_id=user_id, user_name=user_name,
+                object_type=str(inputs.get('object_type') or ''),
+                object_id=inputs.get('record_id'),
+                field_name=str(inputs.get('field') or ''),
+                purpose_code=str(inputs.get('purpose_code') or ''),
+                reason=str(inputs.get('reason') or ''),
+                result='denied', deny_reason=code, **meta)
+        return error_response(
+            _DECISION_MESSAGES.get(code, '审批失败'),
+            error_code=code, status=_DECISION_STATUS.get(code, 400))
+
+    inputs = result['inputs']
+    approved = decision == 'approve'
+    write_audit(
+        ds, tenant_id=tenant_id, user_id=user_id, user_name=user_name,
+        object_type=str(inputs.get('object_type') or ''),
+        object_id=inputs.get('record_id'),
+        field_name=str(inputs.get('field') or ''),
+        purpose_code=str(inputs.get('purpose_code') or ''),
+        reason=str(inputs.get('reason') or ''),
+        result='success' if approved else 'denied',
+        deny_reason='approved' if approved else 'rejected', **meta)
+
+    body = {
+        'task_id': str(task_id),
+        'status': 'done' if approved else 'failed',
+        'decision': 'approve' if approved else 'reject',
+    }
+    grant = result.get('grant')
+    if grant:
+        body['grant_token'] = grant['token']
+        body['expires_in'] = grant['expires_in']
+    response = ok(body)
     response.headers['Cache-Control'] = 'no-store'
     response.headers['Pragma'] = 'no-cache'
     return response
