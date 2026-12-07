@@ -417,8 +417,71 @@ def show_status() -> int:
 # 做法: 主进程用 SQLite backup API 生成 base_test.db 一致性快照并注入
 # SQLITE_DB_PATH / ARCH_DB_PATH / TEST_DB_PATH，再由 conftest 为每个 worker
 # 各复制一份，实现真正的写隔离。
+BASE_DB_TTL_SECONDS = 12 * 3600
+
+
 def _base_db_path() -> Path:
     return RESULTS_DIR / 'base_test.db'
+
+
+def _base_db_stamp_path() -> Path:
+    return RESULTS_DIR / 'base_test.db.stamp.json'
+
+
+def _is_snapshot_reusable(src: Path) -> bool:
+    """源库与快照均未变（快照生成后无测试写入）时才可复用。
+
+    仅比较文件大小/mtime 不够：测试写入后再删除同量页会让大小重新相等，
+    因此记录生成瞬间的快照指纹，任何写入都会让 mtime_ns 变化从而失效。
+    """
+    try:
+        stamp = json.loads(_base_db_stamp_path().read_text(encoding='utf-8'))
+        s_stat = src.stat()
+        d_stat = _base_db_path().stat()
+        return (
+            stamp.get('src_size') == s_stat.st_size
+            and stamp.get('src_mtime_ns') == s_stat.st_mtime_ns
+            and stamp.get('base_size') == d_stat.st_size
+            and stamp.get('base_mtime_ns') == d_stat.st_mtime_ns
+        )
+    except (OSError, ValueError):
+        return False
+
+
+def _stamp_snapshot(src: Path) -> None:
+    """记录「源库 + 快照」指纹（在预热之后调用，预热写库也纳入基准）。"""
+    try:
+        s_stat = src.stat()
+        d_stat = _base_db_path().stat()
+        _base_db_stamp_path().write_text(json.dumps({
+            'src_size': s_stat.st_size,
+            'src_mtime_ns': s_stat.st_mtime_ns,
+            'base_size': d_stat.st_size,
+            'base_mtime_ns': d_stat.st_mtime_ns,
+        }), encoding='utf-8')
+    except OSError:
+        pass
+
+
+def _make_run_copy(template: str) -> str:
+    """复制只读模板 base_test.db 为本轮工作库，测试写入不污染模板指纹。"""
+    import sqlite3
+
+    dst = RESULTS_DIR / 'worker_run.db'
+    try:
+        dst.unlink()
+    except OSError:
+        pass
+    src_conn = sqlite3.connect(f'file:{Path(template).as_posix()}?mode=ro', uri=True, timeout=10)
+    try:
+        dst_conn = sqlite3.connect(str(dst))
+        try:
+            src_conn.backup(dst_conn)
+        finally:
+            dst_conn.close()
+    finally:
+        src_conn.close()
+    return str(dst)
 
 
 def _parallel_workers(cmd: list) -> int:
@@ -466,14 +529,9 @@ def _prepare_shared_db(cmd: list):
     if not src.exists():
         return None
 
-    try:
-        s_stat = src.stat()
-        d_stat = _base_db_path().stat()
-        if d_stat.st_size == s_stat.st_size and d_stat.st_mtime >= s_stat.st_mtime:
-            _warm_schema_guard(str(_base_db_path()))
-            return str(_base_db_path())  # 上一轮中断残留且未过期，直接复用
-    except OSError:
-        pass
+    if _is_snapshot_reusable(src):
+        print('[TEST-DB] 复用 base_test.db 快照（含 schema 预热）')
+        return str(_base_db_path())
 
     _cleanup_shared_db()
     try:
@@ -493,11 +551,12 @@ def _prepare_shared_db(cmd: list):
 
     print(f'[TEST-DB] base_test.db 已生成 ({_base_db_path().stat().st_size // 1048576}MB)')
     _warm_schema_guard(str(_base_db_path()))
+    _stamp_snapshot(src)
     return str(_base_db_path())
 
 
 def _cleanup_shared_db() -> None:
-    """清理 base_test.db 与 worker_*.db (含 -wal/-shm)，避免半成品被下一轮误复用。"""
+    """清理 base_test.db（含指纹）与 worker_*.db (含 -wal/-shm)。"""
     for pattern in ('base_test.db*', 'worker_*.db*'):
         try:
             for p in RESULTS_DIR.glob(pattern):
@@ -507,6 +566,28 @@ def _cleanup_shared_db() -> None:
                     pass
         except OSError:
             pass
+
+
+def _cleanup_worker_dbs() -> None:
+    """只清理本轮 worker 库；base_test.db 留待下一轮按指纹复用。"""
+    try:
+        for p in RESULTS_DIR.glob('worker_*.db*'):
+            try:
+                p.unlink()
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
+def _drop_stale_snapshot() -> None:
+    """超过 TTL 的快照才删除，避免 205MB 长期滞留磁盘。"""
+    try:
+        age = time.time() - _base_db_path().stat().st_mtime
+    except OSError:
+        return
+    if age > BASE_DB_TTL_SECONDS:
+        _cleanup_shared_db()
 
 
 # [TEST-EFF P1-3c] 分段执行: 全量单进程会累积到 ~2GB 基线, 叠加导出类用例的
@@ -805,6 +886,10 @@ def run_pytest(cmd: list, args) -> dict:
     # [TEST-EFF P2-3b] 并行模式注入基础库快照，激活 conftest 的 per-worker 隔离
     base_db = _prepare_shared_db(cmd)
     if base_db:
+        # [TEST-EFF P2-3d] 非并行模式也走「模板 + 本轮副本」：测试写入副本，
+        # 模板指纹得以保留，下一轮可直接复用（原实现写模板导致每轮重建 205MB）。
+        if _parallel_workers(cmd) == 0:
+            base_db = _make_run_copy(base_db)
         env['SQLITE_DB_PATH'] = base_db
         env['ARCH_DB_PATH'] = base_db
         env['TEST_DB_PATH'] = base_db
@@ -888,9 +973,11 @@ def run_pytest(cmd: list, args) -> dict:
     elif aborted:
         exit_code = -1
 
-    # [TEST-EFF P2-3b] 清理本轮 base_test.db 与 worker 库（含被熔断/看门狗杀掉的情况）
+    # [TEST-EFF P2-3c] worker 库每轮必清；base_test.db 未过期则保留，
+    # 下一轮命中指纹即跳过 205MB 快照生成与 schema 预热（纯静态测试省 10s+）。
     if base_db:
-        _cleanup_shared_db()
+        _cleanup_worker_dbs()
+        _drop_stale_snapshot()
 
     duration = time.time() - start
 
