@@ -36,7 +36,7 @@ SCHEMA_DIR = os.path.join(ROOT, "meta", "schemas")
 
 # 建表顺序：先 FK 目标表，再子表（SQLite 允许先建子表，此处仍按依赖排序便于阅读）
 TABLES = ["org", "calendar", "item_group", "uom_group", "uom", "item",
-          "territory", "skill", "resource_group", "resource",
+          "territory", "party", "skill", "resource_group", "resource",
           "shift", "calendar_shift", "work_definition",
           "work_definition_sequence", "work_definition_operation",
           "operation_resource_requirement",
@@ -54,7 +54,9 @@ EXPECTED_FKS = {
         ("definition_id", "work_definitions", "id"),
         ("resource_group_id", "resource_groups", "id"),
         # P4a：sequence_id 可空，空 = 标准序列
-        ("sequence_id", "work_definition_sequences", "id")},
+        ("sequence_id", "work_definition_sequences", "id"),
+        # spec-outsourcing-operation-2026-11-28 §16.3：默认委外供应商真外键
+        ("default_subcontractor_party_id", "parties", "id")},
     "operation_resource_requirements": {
         ("operation_id", "work_definition_operations", "id"),
         ("resource_group_id", "resource_groups", "id"),
@@ -169,9 +171,14 @@ def _reload_quietly():
         logging.disable(logging.NOTSET)
 
 
-@pytest.fixture(scope="module")
-def conn():
+@pytest.fixture(scope="module", autouse=True)
+def _registry():
+    # 全量 schema 每 module 只重载一次（原实现 fk_conn / 声明用例逐测试重载）
     _reload_quietly()
+
+
+@pytest.fixture(scope="module")
+def conn(_registry):
     c = sqlite3.connect(":memory:")
     create_tables(c, TABLES)
     yield c
@@ -179,8 +186,7 @@ def conn():
 
 
 @pytest.fixture()
-def fk_conn():
-    _reload_quietly()
+def fk_conn(_registry):
     c = sqlite3.connect(":memory:")
     c.execute("PRAGMA foreign_keys = ON")
     assert c.execute("PRAGMA foreign_keys").fetchone()[0] == 1
@@ -204,7 +210,6 @@ def _fk_set(conn, table):
 class TestDeclaration:
 
     def test_objects_registered(self):
-        _reload_quietly()
         expected = {
             "shift": "shifts",
             "calendar_shift": "calendar_shifts",

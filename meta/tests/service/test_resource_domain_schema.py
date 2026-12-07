@@ -15,7 +15,7 @@
   7. work_order_operation 已改名为 resource_group_id，并新增
      required_skill_id / teardown_minutes；旧 required_skill 只读保留
 
-测试隔离同 `test_territory_schema.py`：内存 SQLite + registry 重载 + 真建表；
+测试隔离同 `test_wave1_master_data_schema.py`：内存 SQLite + registry 重载 + 真建表；
 播种经 factories，本文件不含裸 SQL DML。
 """
 import logging
@@ -99,9 +99,14 @@ def _reload_quietly():
         logging.disable(logging.NOTSET)
 
 
-@pytest.fixture(scope="module")
-def conn():
+@pytest.fixture(scope="module", autouse=True)
+def _registry():
+    # 全量 schema 每 module 只重载一次（原实现 fk_conn / 声明用例逐测试重载）
     _reload_quietly()
+
+
+@pytest.fixture(scope="module")
+def conn(_registry):
     c = sqlite3.connect(":memory:")
     create_tables(c, TABLES)
     yield c
@@ -109,8 +114,7 @@ def conn():
 
 
 @pytest.fixture()
-def fk_conn():
-    _reload_quietly()
+def fk_conn(_registry):
     c = sqlite3.connect(":memory:")
     c.execute("PRAGMA foreign_keys = ON")
     assert c.execute("PRAGMA foreign_keys").fetchone()[0] == 1
@@ -134,7 +138,6 @@ def _fk_set(conn, table):
 class TestDeclaration:
 
     def test_objects_registered(self):
-        _reload_quietly()
         expected = {
             "skill": "skills",
             "resource": "resources",

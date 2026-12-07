@@ -12,7 +12,7 @@
   5. 客户详情已挂「客户区域分配」子表；两侧删除保护就位
   6. v133：索引补齐 / 菜单改名 / 复跑 SKIP / 缺表终止 / 回滚
 
-测试隔离同 `test_territory_schema.py`：内存 SQLite + registry 重载 + 真建表；
+测试隔离同 `test_wave1_master_data_schema.py`：内存 SQLite + registry 重载 + 真建表；
 迁移部分用开发库表结构克隆到临时库，不写真实开发库。
 """
 import logging
