@@ -728,11 +728,11 @@ SAP SD 的相关实体是：销售订单头 `VBAK` → 行 `VBAP` → **计划�
 | # | 风险 | 触发条件 | 影响 | 概率 | 护栏 |
 |---|---|---|---|---|---|
 | R1 | **数量多源漂移**：履约行有 6 个 `qty_*`（requested/allocated/shipped/fulfilled/cancelled/backordered），交付行还有 `shipped_qty` 聚合 | 任一写入路径绕过唯一入口；重试/补数据 | 超发、少发、对账不平 | 高 | 每个 `qty_*` 单一事件写者（SSOT-03）；`qty_shipped` 仅缓存且同事务重算；日对账任务 |
-| R2 | **交付行反向 FK 可空期过长** | v464 回填后忘记加 NOT NULL | 聚合静默漏行，数量偏小且无报错 | 中高 | 回填后加 NOT NULL + `CHECK`；采购行用 `doc_type` 条件部分索引 |
+| R2 | **交付行反向 FK 空值语义失控**（方案 C 下 `fulfillment_line_id` 长期可空） | 计划行已建履约行后，新交付行漏挂 `fulfillment_line_id`，或误把 ERP 直发单填入 | 履约行发货量为 0、数量双算 | 中 | 不加 NOT NULL，改为部分索引 + 锁门巡检（计划行有履约行则新交付行必须挂行）+ `CHECK (fulfillment_line_id IS NULL OR doc_type IN ('sales_delivery','sales_return'))` |
 | R3 | **多套状态投影乱序**：订单行/计划行/履约行/交付行/订单头 | 事件乱序、重复消费 | 状态回退、已发货显示待发货 | 中高 | 事件带单调 `seq`；消费幂等；状态只前进（逆向走显式动作） |
 | R4 | **履约头分组键未固化** | 同门店同收件人产生多个头 | 拆合单失控、拣货批次碎 | 高 | 固化 `location + delivery_method + recipient` + 唯一约束 |
 | R5 | **跨单头的组织/权限冲突** | 不同销售组织的行进同一头 | 行被权限过滤隐藏或越权可见 | 中 | 头不承载权限过滤，`org_scope` 以订单行为准；跨组织禁止同头 |
-| R6 | **v464 回填规则不全** | 无计划行、已发运、已取消、拆行、合并行存量单 | 履约行与交付行错配 | 高 | 五类映射矩阵 + dry-run + 双读比对 + 先加列不删列（可回滚） |
+| R6 | **回填规则不全** | 若日后对存量补建履约行 | 履约行与交付行错配 | 中（按 §2.7.9.1 方案 C 不做全量回填，风险降级） | 仅按业务触发补建 + dry-run + 双读比对 + 先加列不删列 |
 | R7 | **v465 保留 id 与 sequence 冲突** | 新表自增从 1 开始 | 发票行串到别的开票计划 | 中 | `setval` 到 `max(old_id)+1`；迁移脚本显式校验 |
 | R8 | **模型独特性带来的认知风险** | 无同构产品可参照；新人/外包按各自经验理解 | 实现偏差、review 失效、交付周期长 | 高 | 术语表 + 决策记录 + 示例订单全链路 walkthrough + 禁止新增第 5 段 |
 | R9 | **行数与查询放大** | 大促 10 倍峰值；报表 5 跳 join | P95 超时、写放大 | 中 | 读模型/物化视图 + 分区 + 归档；压测门槛进 DoD |
@@ -744,7 +744,7 @@ SAP SD 的相关实体是：销售订单头 `VBAK` → 行 `VBAP` → **计划�
 
 **现在必须补的三项（其余进 SP2/压测）**
 
-1. **R1 + R2**：v464 落地时必须同时给出“每个 `qty_*` 的唯一事件写者表 + 回填后 NOT NULL/CHECK”，否则模型第一天就漂。
+1. **R1 + R2**：v464 落地时必须同时给出“每个 `qty_*` 的唯一事件写者表 + `_refresh_schedule_delivery` 为唯一聚合入口 + 锁门巡检 SQL + 按 `doc_type` 的 `CHECK`”，否则模型第一天就漂。
 2. **R4 + R5**：`fulfillment_orders` 的分组键与组织归属先定死，再写服务；这两个不是实现细节，是数据契约。
 3. **R6 + R7**：两个迁移脚本各自 dry-run + 双读比对通过后才允许提交，禁止“先上线再补数据”。
 
@@ -791,6 +791,8 @@ SAP SD 的相关实体是：销售订单头 `VBAK` → 行 `VBAP` → **计划�
 |---|---|---|---|
 | `erp_direct`（ERP 直发） | 订单行 → 计划行 → 交付行 | `delivery_line.schedule_id` | 1:1 直发、单仓、无需拆单/改派；与 SAP/D365 口径一致 |
 | `oms_orchestrated`（OMS 编排） | 订单行 → 计划行 → 履约行 → 交付行 | `delivery_line.fulfillment_line_id`（+ `schedule_id` 可空） | 多仓拆分、欠量重派、门店自提、跨渠道编排 |
+
+> ⚠️ 下表的“`schedule_id` 可空”与“模式枚举”已被 **§2.7.9.1 方案 C** 推翻：`schedule_id` 恒必填、不设模式字段。表格保留仅作决策留痕。
 
 **模式判定与硬约束**
 
@@ -1411,7 +1413,7 @@ SAP SD 的相关实体是：销售订单头 `VBAK` → 行 `VBAP` → **计划�
 
 > 以上契约同时兼容 §2.6 的两家差异：发运确认与账务过账分开记时间戳（Dynamics 两级），订单头状态由履约行派生（Oracle 取最远行的口径可映射到同一规则）。
 
-**I. 三层基数与交付行反向引用（v464 落地，仅适用于销售实物履约；若采纳 §2.7.9 双模式，则仅适用于 `oms_orchestrated` 订单行）**
+**I. 三层基数与交付行反向引用（v464 落地，仅适用于销售实物履约；按 §2.7.9.1 方案 C：仅对“已生成履约行”的计划行生效，`delivery_line.schedule_id` 恒必填，`fulfillment_line_id` 可空）**
 
 ```
 sales_order_line        1 ── N  sales_order_schedule (delivery)     承诺
@@ -1902,7 +1904,7 @@ purchase_order_line(line_type=service, service_start/end)
 
 **本轮两步迁移（分开提交）**
 
-- **v464（履约行落库）**：建 `fulfillment_order_lines`；`delivery_line` 增 `fulfillment_line_id`（可空）；履约行增 `schedule_line_id`（可空）。存量交付行暂不回填，按 `order_line_id` 兜底追溯；回填任务在 SP2 内完成后再收紧 `schedule_line_id` 必填。若采纳 §2.7.9 双模式：仅对 `oms_orchestrated` 订单建履约行并回填 `fulfillment_line_id`，`erp_direct` 订单保持 `schedule_id` 直挂、不回填。
+- **v464（履约行落库，按 §2.7.9.1 方案 C）**：① 建 `fulfillment_order_lines`（含 `schedule_line_id`，履约行必须挂计划行）；② `delivery_lines` 增 `fulfillment_line_id`，**可空、不加 NOT NULL**；③ 建部分索引 `delivery_lines(fulfillment_line_id) WHERE fulfillment_line_id IS NOT NULL`；④ **不做全量回填**、不加 `fulfillment_mode`、不改 `_refresh_schedule_delivery`；⑤ 新增巡检 SQL：计划行已存在履约行时，其后续新建交付行必须挂 `fulfillment_line_id`（存量历史白名单）。
 - **采购侧不新增挂载列**：`delivery_lines.schedule_id` 已挂采购计划行；销售侧新增 `fulfillment_line_id` 后，两域各自单一挂载，不双写。
 - **v465（开票计划拆分）**：建 `sales_order_billing_plans`；按 id 原值复制 `sales_order_schedules(kind='billing')`；`customer_invoice_line.schedule_id` 不改值；`sales_order_schedules` 收缩为 `delivery / service`。
 - 每一步都要有 dry-run 输出（行数 + 金额合计对账）与回滚脚本；两步不得合并为一个 commit。
@@ -1919,11 +1921,11 @@ purchase_order_line(line_type=service, service_start/end)
 6. 自提订单可核销，核销后库存与订单状态一致。
 7. 所有新增对象具备审计、幂等键与状态机，无裸写库存余额。
 8. 单一事实守卫通过：表→写服务白名单无违规、状态全部经投影、每个 `qty_*` 只有一个写入事件、派生量未落库；双写对账零差异（§2.9.7）。
-9. 三层数量守恒：订单行 qty = Σ 计划行 `promised_qty`；计划行 `promised_qty` ≥ Σ 履约行 `qty_requested`；履约行 `qty_shipped` = Σ 交付行 `shipped_qty`（按 `fulfillment_line_id`）。
+9. 三层数量守恒（**条件成立**：仅对存在履约行的计划行）：订单行 qty = Σ 计划行 `promised_qty`（无条件成立）；计划行 `promised_qty` ≥ Σ 履约行 `qty_requested`；履约行 `qty_shipped` = Σ 交付行 `shipped_qty`（按 `fulfillment_line_id`）。无履约行的计划行按 `schedule_id` 聚合 `shipped_qty`，两条路径互斥且不得同时为真。
 10. 开票计划拆分后，`customer_invoice_line.schedule_id` 不改值即可解析到 `sales_order_billing_plans`；按计划开票用例全绿；`sales_order_schedules` 不再产生 billing 行。
 11. 缓存字段唯一重算：`sales_order_billing_plan.billed_amount` 与 `purchase_order_schedules.received_qty/rejected_qty` 只能由各自唯一入口重算，手工写入被拒，重算结果与物理事实恒等（SSOT-11 / SSOT-12）。
 12. 逆向与拒收闭环：三类拒收各有唯一数量落点且互不回写；客户拒收必须生成退货单；来货拒收 `return_to_supplier` 必须生成采购退货出库；采购退货不新建 `returned_qty` 缓存，且出库不回冲 `received_qty`（仅红字收货回冲）。
-13. 风险护栏可验证：§2.7.8 的 R1/R2/R3/R10/R11 均有自动化校验（数量对账任务、NOT NULL/CHECK 约束、事件 seq 幂等测试、按 doc_type 的挂载约束），不依赖人工巡检。
+13. 风险护栏可验证：§2.7.8 的 R1/R2/R3/R10/R11 均有自动化校验（数量对账任务、`qty_*` 唯一写者单测、锁门巡检 SQL、部分索引、事件 seq 幂等测试、按 `doc_type` 的挂载 CHECK），不依赖人工巡检。
 
 ---
 
