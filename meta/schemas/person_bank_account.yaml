@@ -117,6 +117,25 @@ fields:
     ui:
       widget: input
 
+  # [PII 2026-12-07] 虚拟明文字段：仅用于写入，服务端加密后落
+  # account_no_encrypted / account_no_hash / account_no_last4；本身不落库。
+  - id: account_no
+    name: 银行账号（明文输入）
+    type: string
+    db_column: account_no
+    nullable: true
+    max_length: 64
+    description: 虚拟明文字段，仅用于写入；不落库、不出现在读响应
+    semantics:
+      meaning: 银行账号（明文输入）
+      virtual: true
+      sensitivity: restricted
+      pii:
+        level: L3
+        plain_field: true
+    ui:
+      widget: input
+
   - id: account_no_encrypted
     name: 账号（密文）
     type: text
@@ -126,6 +145,12 @@ fields:
     semantics:
       meaning: 银行账号密文
       sensitivity: restricted
+      pii:
+        level: L3
+        encrypted: true
+        plain_field: account_no
+        mask: last4
+        last4_column: account_no_last4
     ui:
       visible: false
 
@@ -140,6 +165,24 @@ fields:
     semantics:
       meaning: 银行账号哈希
       sensitivity: restricted
+      pii:
+        level: L3
+        hash_of: account_no
+        hash_normalizer: bank_account
+    ui:
+      visible: false
+
+  # [PII 2026-12-07] 末四位派生列（L2）：列表/详情不触发解密
+  - id: account_no_last4
+    name: 账号末四位
+    type: string
+    db_column: account_no_last4
+    nullable: true
+    max_length: 8
+    description: 银行账号末四位（由服务端写入时派生）
+    semantics:
+      meaning: 银行账号末四位
+      sensitivity: internal
     ui:
       visible: false
 
@@ -156,18 +199,56 @@ fields:
     ui:
       widget: input
 
-  - id: iban
-    name: IBAN
+  # [PII 2026-12-07] IBAN 虚拟明文字段（仅写入）；密文落 iban 列
+  - id: iban_plain
+    name: IBAN（明文输入）
     type: string
-    db_column: iban
+    db_column: iban_plain
     nullable: true
     max_length: 64
-    description: 国际银行账号
+    description: 虚拟明文字段，仅用于写入；不落库、不出现在读响应
     semantics:
-      meaning: IBAN
+      meaning: IBAN（明文输入）
+      virtual: true
       sensitivity: restricted
+      pii:
+        level: L3
+        plain_field: true
     ui:
       widget: input
+
+  - id: iban
+    name: IBAN（密文）
+    type: text
+    db_column: iban
+    nullable: true
+    max_length: 512
+    description: 国际银行账号密文（明文仅授权角色可见）
+    semantics:
+      meaning: IBAN 密文
+      sensitivity: restricted
+      pii:
+        level: L3
+        encrypted: true
+        plain_field: iban_plain
+        mask: last4
+        last4_column: iban_last4
+    ui:
+      visible: false
+
+  # [PII 2026-12-07] IBAN 末四位派生列（L2）
+  - id: iban_last4
+    name: IBAN 末四位
+    type: string
+    db_column: iban_last4
+    nullable: true
+    max_length: 8
+    description: IBAN 末四位（由服务端写入时派生）
+    semantics:
+      meaning: IBAN 末四位
+      sensitivity: internal
+    ui:
+      visible: false
 
   - id: swift
     name: SWIFT/BIC

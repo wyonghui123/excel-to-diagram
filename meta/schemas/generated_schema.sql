@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-07 09:21:45.658626
+-- 生成时间: 2026-12-07 13:28:25.587510
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -4757,8 +4757,10 @@ CREATE TABLE IF NOT EXISTS person_bank_accounts (
     bank_name VARCHAR(200) NOT NULL,
     account_no_encrypted TEXT NOT NULL,
     account_no_hash VARCHAR(64) NOT NULL,
+    account_no_last4 VARCHAR(8),
     routing_no VARCHAR(64),
-    iban VARCHAR(64),
+    iban TEXT,
+    iban_last4 VARCHAR(8),
     swift VARCHAR(64),
     currency_code VARCHAR(3) NOT NULL,
     account_purpose VARCHAR(16) DEFAULT 'salary' CHECK (account_purpose IN ('salary', 'reimbursement', 'allowance')),
@@ -4821,6 +4823,7 @@ CREATE TABLE IF NOT EXISTS person_identifications (
     id_type VARCHAR(32) NOT NULL CHECK (id_type IN ('national_id', 'passport', 'driver_license', 'work_permit', 'residence_permit', 'visa')),
     id_number_encrypted TEXT NOT NULL,
     id_number_hash VARCHAR(64) NOT NULL,
+    id_number_last4 VARCHAR(8),
     issuing_country VARCHAR(3) NOT NULL,
     issue_date DATETIME NOT NULL,
     expiry_date DATETIME,
@@ -8738,6 +8741,8 @@ CREATE TABLE IF NOT EXISTS vendor_accounts (
     relation_id INTEGER NOT NULL,
     name VARCHAR(200) NOT NULL,
     description TEXT,
+    supplier_type VARCHAR(16) CHECK (supplier_type IN ('staffing_agency', 'consulting', 'sow_vendor', 'individual')),
+    performance_score REAL,
     tax_classification_id INTEGER,
     default_payment_term_id INTEGER,
     default_outsourcing_location_id INTEGER,

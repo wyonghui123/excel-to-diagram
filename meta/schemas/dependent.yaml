@@ -141,6 +141,11 @@ fields:
     semantics:
       meaning: 受抚养人姓名
       searchable: true
+      # [PII 2026-12-07] 家庭成员姓名：字段级权限 + 读面掩码（P0 不加密）
+      sensitivity: restricted
+      pii:
+        level: L3
+        mask: name
     ui:
       widget: input
 
@@ -168,6 +173,11 @@ fields:
     description: 出生日期
     semantics:
       meaning: 出生日期
+      # [PII 2026-12-07] 家庭成员生日：字段级权限 + 读面脱敏（P0 不加密）
+      sensitivity: restricted
+      pii:
+        level: L3
+        mask: redacted
     ui:
       widget: date
 

@@ -487,6 +487,8 @@ def parse_semantics(data: Dict[str, Any]) -> SemanticAnnotation:
         # import_export_service 的 getattr(field.semantics, 'sensitivity', None)
         # 恒为 None（死标记）。此处补齐透传，标记才真正生效。
         sensitivity=data.get("sensitivity", ""),
+        # [PII 2026-12-07] pii 声明必须透传，否则 pii_field_guard 读不到加密契约
+        pii=data.get("pii", {}) or {},
         read_permission=data.get("read_permission", ""),
         write_permission=data.get("write_permission", ""),
         data_category=data.get("data_category", ""),

@@ -120,6 +120,11 @@ fields:
     semantics:
       meaning: 文档编号
       data_category: code
+      # [PII 2026-12-07] is_sensitive=1 的文书按 L4 处理（读面脱敏，导出由 P1 闸门阻断）
+      pii:
+        level: L4
+        mask: redacted
+        conditional_on: is_sensitive
     ui:
       widget: input
 
@@ -167,6 +172,11 @@ fields:
     semantics:
       meaning: 附件引用
       data_category: code
+      # [PII 2026-12-07] is_sensitive=1 的附件引用按 L4 处理（下载另需审计，P1）
+      pii:
+        level: L4
+        mask: redacted
+        conditional_on: is_sensitive
     ui:
       widget: input
 

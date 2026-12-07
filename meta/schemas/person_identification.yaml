@@ -125,6 +125,25 @@ fields:
     ui:
       widget: select
 
+  # [PII 2026-12-07] 虚拟明文字段：仅用于写入，服务端加密后落
+  # id_number_encrypted / id_number_hash / id_number_last4；本身不落库。
+  - id: id_number
+    name: 证件号码（明文输入）
+    type: string
+    db_column: id_number
+    nullable: true
+    max_length: 128
+    description: 虚拟明文字段，仅用于写入；不落库、不出现在读响应
+    semantics:
+      meaning: 证件号码（明文输入）
+      virtual: true
+      sensitivity: restricted
+      pii:
+        level: L3
+        plain_field: true
+    ui:
+      widget: input
+
   - id: id_number_encrypted
     name: 证件号（密文）
     type: text
@@ -134,6 +153,12 @@ fields:
     semantics:
       meaning: 证件号码密文
       sensitivity: restricted
+      pii:
+        level: L3
+        encrypted: true
+        plain_field: id_number
+        mask: last4
+        last4_column: id_number_last4
     ui:
       visible: false
 
@@ -148,6 +173,24 @@ fields:
     semantics:
       meaning: 证件号码哈希
       sensitivity: restricted
+      pii:
+        level: L3
+        hash_of: id_number
+        hash_normalizer: national_id
+    ui:
+      visible: false
+
+  # [PII 2026-12-07] 末四位派生列（L2）：列表/详情不触发解密
+  - id: id_number_last4
+    name: 证件号末四位
+    type: string
+    db_column: id_number_last4
+    nullable: true
+    max_length: 8
+    description: 证件号末四位（由服务端写入时派生）
+    semantics:
+      meaning: 证件号末四位
+      sensitivity: internal
     ui:
       visible: false
 

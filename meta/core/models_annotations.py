@@ -115,6 +115,12 @@ class SemanticAnnotation:
     # 注意：sensitivity 不是权限位，不改变写面脱敏 / UI 可见性 / 日志脱敏
     sensitivity: str = ""
 
+    # [PII 2026-12-07] L3/L4 字段加密与审计声明（子规格 D-PII-04）
+    # 结构示例: {level: L3, encrypted: true, plain_field: id_number,
+    #            hash_of: id_number, mask: last4, last4_column: id_number_last4}
+    # 唯一消费点: pii_field_guard（写路径）/ field_masking_service（读面）
+    pii: Dict[str, Any] = field(default_factory=dict)
+
     # [P3 2026-10-29] 字段级权限位（可选，缺省空串 = 不受限，行为与未声明完全一致）
     # 当前无任何消费点（D3b 不做 / TBD-9）；仅作声明位，禁止据此宣称已实现字段级鉴权
     read_permission: str = ""
