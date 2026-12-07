@@ -1854,6 +1854,29 @@ def _doctor_balance_drift(problems):
         print(f"  (跳过) 巡检失败: {exc}")
 
 
+def _doctor_pii_crypto(problems):
+    """[12] PII 加密配置（AC10）：只报 configured 状态，不打印密钥值。"""
+    print("\n[12] PII 加密配置")
+    try:
+        from meta.core.pii_crypto import config_status  # noqa: WPS433
+        status = config_status()
+    except Exception as exc:  # noqa: BLE001 - 体检不阻断
+        print(f"  (跳过) 无法读取 PII 配置: {exc}")
+        return
+    print(f"  环境={status.get('environment')} 非生产={status.get('non_production')} "
+          f"key_id={status.get('key_id')}")
+    print(f"  KEK configured={status.get('kek_configured')}  "
+          f"HASH_PEPPER configured={status.get('pepper_configured')}")
+    if status.get('ok'):
+        return
+    details = '；'.join(status.get('errors') or [])
+    print(f"  [WARN] {details}")
+    problems.append(_doctor_problem(
+        'doctor_pii_key_missing',
+        f"PII 加密密钥配置不完整: {details}",
+        '配置 HCM_PII_KEK / HCM_PII_HASH_PEPPER（base64 32 字节）后重启后端'))
+
+
 def _doctor_instances(problems):
     """[8] 实例声明与冲突（§3.3.6）：.env 实例键 / 声明清单 / 跨会话冲突。"""
     print("\n[8] 实例声明与冲突 (deploy_topology.yaml)")
@@ -2043,6 +2066,9 @@ def doctor_command(fix: bool = False) -> int:
 
     # 11. 容器-余额漂移 (FR-006)
     _doctor_balance_drift(problems)
+
+    # 12. PII 加密配置 (AC10)
+    _doctor_pii_crypto(problems)
 
     # 结论
     print("\n" + "=" * 64)
