@@ -81,6 +81,9 @@ def parse_args() -> argparse.Namespace:
                         help='允许 --all 不分段执行 (默认拒绝: 单进程全量会累积 2GB+ 并可能拖死 IDE)')
     parser.add_argument('--durations', type=int, default=10, metavar='N',
                         help='报告最慢 N 个用例 (默认 10; 0=不报告)')
+    parser.add_argument('--strict', action='store_true',
+                        help='诊断模式: 把 pytest.skip 转为 FAIL, 暴露被 skip 掩盖的真实问题 '
+                             '(等价 TEST_STRICT=1, 会把合理环境 skip 也判失败, 不要用于日常回归)')
     return parser.parse_args()
 
 
@@ -1140,6 +1143,11 @@ def main() -> int:
     except Exception:
         pass
     args = parse_args()
+    if args.strict:
+        # [TEST-EFF P0-1] 诊断模式: conftest._setup_strict_mode() 读 TEST_STRICT,
+        # 把 pytest.skip 猴补为 pytest.fail, 用于定位 except→skip 的假绿。
+        os.environ['TEST_STRICT'] = '1'
+        print('[STRICT] TEST_STRICT=1: pytest.skip 将转为 FAIL (诊断模式, 不适合日常回归)')
     if args.root:
         PROJECT_ROOT = Path(args.root)
         TEST_DIR = PROJECT_ROOT / 'meta' / 'tests'

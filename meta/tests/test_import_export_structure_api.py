@@ -260,39 +260,40 @@ class TestExcelFileContent:
                 f"ID 列应为灰色(E0E0E0)，实际: {fill_rgb}"
 
     def test_10_child_sheet_business_key_fill(self):
-        """子对象 Sheet：business_key 字段填充色为浅黄（FFF2CC）"""
-        wb, _ = self._make_child_sheet_wb()
+        """子对象 Sheet：business_key 字段填充色为浅黄（FFF2CC）
+
+        annotation 是标签型子对象，本身没有 business_key（旧实现在此 skip，
+        等于该断言从未执行过）。改用 code 为业务键的 enum_value 子对象验证。
+        """
+        from meta.core.models import registry
+        child_meta = registry.get('enum_value')
+        bk_fields = [
+            f for f in child_meta.fields
+            if getattr(f.semantics, 'business_key', False)
+            and f.storage.value != 'virtual'
+            and not getattr(f.semantics, 'virtual', False)
+        ]
+        assert bk_fields, "enum_value 应有非 virtual 的 business_key 字段"
+        bk_field = bk_fields[0]
+
+        wb, _ = self._make_child_sheet_wb('enum_value', data=[{
+            'id': 1,
+            'enum_type_id': 1,
+            'code': 'TEST_VALUE',
+            'name': '测试枚举值',
+        }])
         ws = wb.worksheets[0]
         headers_row = [cell.value for cell in ws[1]]
         col_map = {str(h): idx + 1 for idx, h in enumerate(headers_row) if h}
 
-        from meta.core.models import registry
-        child_meta = registry.get('annotation')
-        bk_field_id = None
-        for f in child_meta.fields:
-            if getattr(f.semantics, 'business_key', False):
-                bk_field_id = f.id
-                break
-
-        if not bk_field_id:
-            pytest.skip("annotation 无 business_key 字段")
-
-        bk_col = None
-        for f in child_meta.fields:
-            if f.id == bk_field_id and f.name:
-                bk_col = col_map.get(f.name)
-                break
-
-        if not bk_col:
-            pytest.skip(f"找不到 business_key 列 ({bk_field_id})")
+        bk_col = col_map.get(bk_field.name)
+        assert bk_col, \
+            f"找不到 business_key 列 {bk_field.name}，表头: {headers_row}"
 
         cell = ws.cell(row=2, column=bk_col)
-        fill_rgb = cell.fill.start_color.rgb if cell.fill and cell.fill.start_color else None
-        if fill_rgb:
-            is_yellow = fill_rgb.endswith("FFF2CC")
-            is_green = fill_rgb.endswith("E6F7E6")
-            assert is_yellow or is_green, \
-                f"business_key 列应为浅黄(FFF2CC)或浅绿(E6F7E6)，实际: {fill_rgb}"
+        from meta.tests.test_utils import get_cell_fill_rgb
+        assert get_cell_fill_rgb(cell) == "FFF2CC", \
+            f"business_key 列应为浅黄(FFF2CC)，实际: {get_cell_fill_rgb(cell)}"
 
     def test_11_child_sheet_value_help_dv_formula(self):
         """子对象 Sheet：value_help 字段的数据验证 formula1 包含枚举值"""
@@ -400,29 +401,30 @@ class TestExcelFileContent:
                     f"列 {col_letter} 宽度 {width} 超出范围 [8, 50]"
 
     def test_17_main_export_sheet_readonly_fill(self):
-        """主导出 Sheet（domain）：只读字段（如 ID）为灰色"""
+        """主导出 Sheet（domain）：只读列（层级路径）为灰色
+
+        主导出默认 exclude id/version_id 等系统字段，ID 列根本不出现
+        （旧实现断言 ID 列，只在 skip 中"通过"）。include_hierarchy_path=True
+        注入的"层级路径"是只读列，用它验证只读底色。
+        """
         wb, _ = self._make_main_sheet_wb('domain')
         domain_sheet = None
         for name in ['领域', 'domain']:
             if name in wb.sheetnames:
                 domain_sheet = wb[name]
                 break
-        if not domain_sheet:
-            pytest.skip("找不到领域 Sheet")
+        assert domain_sheet, f"找不到领域 Sheet，实际: {wb.sheetnames}"
 
         headers_row = [cell.value for cell in domain_sheet[1]]
         col_map = {str(h): idx + 1 for idx, h in enumerate(headers_row) if h}
 
-        id_col = col_map.get('ID')
-        if not id_col:
-            pytest.skip("找不到 ID 列")
+        readonly_col = col_map.get('层级路径')
+        assert readonly_col, f"主导出应包含只读列'层级路径'，表头: {headers_row}"
 
         from meta.tests.test_utils import get_cell_fill_rgb
-        id_cell = domain_sheet.cell(row=2, column=id_col)
-        id_fill = get_cell_fill_rgb(id_cell)
-        if id_fill:
-            assert id_fill == "E0E0E0", \
-                f"ID 列应为灰色(E0E0E0)，实际: {id_fill}"
+        cell = domain_sheet.cell(row=2, column=readonly_col)
+        assert get_cell_fill_rgb(cell) == "E0E0E0", \
+            f"层级路径列应为灰色(E0E0E0)，实际: {get_cell_fill_rgb(cell)}"
 
     def test_18_meta_sheet_structure(self):
         """说明 Sheet：结构验证（包含导出信息、上下文、颜色图例）"""
@@ -1030,39 +1032,60 @@ class TestRelationshipCUD:
         return rows
 
     def _create_test_relationship(self):
-        import uuid
+        """创建一条 relationship 供 record_exists / delete 用例使用。
+
+        relationships 关联的是 business_objects（source_bo_id / target_bo_id），
+        旧实现用 domains 的 id 填 source_id / target_id —— 这两列不存在，
+        异常被 except→skip 吞掉，等于用例从未真正执行。code 由 key_template
+        （{source_code}-{target_code}-{SEQ}）自动生成，这里回查后返回。
+        """
         from meta.core.datasource import get_data_source
         from meta.tests.test_utils import get_test_db_path
         ds = get_data_source('sqlite', database=get_test_db_path())
 
-        domains = self._get_domain_ids()
-        if len(domains) < 2:
-            pytest.skip("需要至少 2 个 domain 数据")
+        bos = self._get_bo_ids()
+        if len(bos) < 2:
+            pytest.skip("需要至少 2 个 business_object 数据")
 
         version_id = self._get_version_id()
-        source_id, source_code = domains[0][0], domains[0][1]
-        target_id, target_code = domains[1][0], domains[1][1]
-        rel_type = 'DEPENDENCY'
+        source_id, target_id = bos[0][0], bos[1][0]
+        row = ds.execute(
+            "SELECT relation_type FROM relationships "
+            "WHERE relation_type IS NOT NULL AND relation_type != '' LIMIT 1"
+        ).fetchone()
+        rel_type = row[0] if row else None
 
-        cursor = ds.execute(
-            "SELECT id FROM relationships WHERE source_id = ? AND target_id = ? AND relation_type = ? AND version_id = ?",
-            [source_id, target_id, rel_type, version_id]
-        )
-        if cursor.fetchone():
-            pytest.skip("测试关系已存在，跳过")
+        import uuid
+        # code 是关系实例的业务键，生产链路由 key_template / 拦截器生成；
+        # 直接调用 ManageService.create 不会经过该链路，需显式给值。
+        code = 'TST' + uuid.uuid4().hex[:10].upper()
 
         from meta.services.manage_service import ManageService, CreateRequest
         ms = ManageService(ds)
         create_result = ms.create(CreateRequest(object_type='relationship', data={
-            'source_id': source_id,
-            'target_id': target_id,
-            'source_code': source_code,
-            'target_code': target_code,
+            'source_bo_id': source_id,
+            'target_bo_id': target_id,
+            'code': code,
             'relation_type': rel_type,
             'version_id': version_id,
             'relation_direction': 'forward',
         }))
-        return create_result, ds, version_id, source_code, target_code, rel_type
+        assert getattr(create_result, 'success', False), \
+            f"创建测试关系失败: {getattr(create_result, 'message', create_result)}"
+
+        row = ds.execute(
+            "SELECT id FROM relationships WHERE code = ? AND version_id = ?",
+            [code, version_id]
+        ).fetchone()
+        assert row, f"创建后未查到关系: code={code}, version_id={version_id}"
+        return {
+            'ds': ds,
+            'version_id': version_id,
+            'code': code,
+            'source_bo_id': source_id,
+            'target_bo_id': target_id,
+            'relation_type': rel_type,
+        }
 
     def test_01_relationship_upsert_create(self):
         """relationship upsert：验证 record_exists 对 relationship 的查找逻辑"""
@@ -1104,41 +1127,37 @@ class TestRelationshipCUD:
         assert exists_fake is False, "不存在的关系不应被找到"
 
     def test_02_relationship_record_exists(self):
-        """relationship record_exists：检查关系是否存在"""
-        try:
-            create_result, ds, version_id, source_code, target_code, rel_type = self._create_test_relationship()
-        except Exception:
-            pytest.skip("无法创建测试关系")
+        """relationship record_exists：按业务键 code 检查关系是否存在"""
+        rel = self._create_test_relationship()
 
         from meta.services.import_export_service import ImportExportConfig
         config = ImportExportConfig()
         exists = self.ie._record_exists('relationship', {
-            'source_code': source_code,
-            'target_code': target_code,
-            'relation_type': rel_type,
-            'version_id': version_id,
+            'code': rel['code'],
+            'version_id': rel['version_id'],
         }, config)
-        assert exists is True, "已创建的关系应存在"
+        assert exists is True, f"已创建的关系应存在: code={rel['code']}"
+
+        exists_fake = self.ie._record_exists('relationship', {
+            'code': 'FAKE_CODE_NOT_EXIST',
+            'version_id': rel['version_id'],
+        }, config)
+        assert exists_fake is False, "不存在的关系不应被找到"
 
     def test_03_relationship_delete(self):
-        """relationship delete：删除已有关系"""
-        try:
-            create_result, ds, version_id, source_code, target_code, rel_type = self._create_test_relationship()
-        except Exception:
-            pytest.skip("无法创建测试关系")
+        """relationship delete：按业务键 code 删除已有关系"""
+        rel = self._create_test_relationship()
 
         from meta.services.import_export_service import ImportExportConfig
         config = ImportExportConfig()
         self.ie._delete_record('relationship', {
-            'source_code': source_code,
-            'target_code': target_code,
-            'relation_type': rel_type,
-            'version_id': version_id,
+            'code': rel['code'],
+            'version_id': rel['version_id'],
         }, config)
 
-        cursor = ds.execute(
-            "SELECT id FROM relationships WHERE source_code = ? AND target_code = ? AND relation_type = ? AND version_id = ?",
-            [source_code, target_code, rel_type, version_id]
+        cursor = rel['ds'].execute(
+            "SELECT id FROM relationships WHERE code = ? AND version_id = ?",
+            [rel['code'], rel['version_id']]
         )
         assert cursor.fetchone() is None, "删除后关系不应存在"
 

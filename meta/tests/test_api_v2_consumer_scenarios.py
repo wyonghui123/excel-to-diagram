@@ -80,8 +80,7 @@ class TestActionEndpoint:
     def test_execute_action_nonexistent_action(self):
         """POST /{type}/{id}/actions/{action} — 不存在的 action 返回错误"""
         uid = self._create_user()
-        if not uid:
-            pytest.skip("用户创建失败 - 测试环境下无法创建用户")
+        assert uid, "用户创建失败 - 测试环境下无法创建用户"
         resp = self.client.post(f'/api/v2/bo/user/{uid}/actions/nonexistent_action',
             data=json.dumps({}), headers=self.h)
         assert resp.status_code in [200, 400, 401, 404]
@@ -89,8 +88,7 @@ class TestActionEndpoint:
     def test_execute_action_without_body(self):
         """POST /{type}/{id}/actions/{action} — 无请求体应正常处理"""
         uid = self._create_user()
-        if not uid:
-            pytest.skip("用户创建失败 - 测试环境下无法创建用户")
+        assert uid, "用户创建失败 - 测试环境下无法创建用户"
         resp = self.client.post(f'/api/v2/bo/user/{uid}/actions/activate',
             data='null', headers=self.h)
         assert resp.status_code in [200, 201, 400, 401, 404]
@@ -98,8 +96,7 @@ class TestActionEndpoint:
     def test_execute_action_response_format(self):
         """POST /{type}/{id}/actions/{action} — 响应包含 success/data/message"""
         uid = self._create_user()
-        if not uid:
-            pytest.skip("用户创建失败 - 测试环境下无法创建用户")
+        assert uid, "用户创建失败 - 测试环境下无法创建用户"
         resp = self.client.post(f'/api/v2/bo/user/{uid}/actions/activate',
             data=json.dumps({'id': uid}), headers=self.h)
         if resp.status_code in [200, 201, 400]:
@@ -110,8 +107,7 @@ class TestActionEndpoint:
     def test_execute_action_id_in_params(self):
         """POST /{type}/{id}/actions/{action} — action 执行时 id 被正确注入"""
         uid = self._create_user()
-        if not uid:
-            pytest.skip("用户创建失败 - 测试环境下无法创建用户")
+        assert uid, "用户创建失败 - 测试环境下无法创建用户"
         resp = self.client.post(f'/api/v2/bo/user/{uid}/actions/deactivate',
             data=json.dumps({}), headers=self.h)
         assert resp.status_code in [200, 201, 400, 401, 404]
