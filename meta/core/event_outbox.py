@@ -35,6 +35,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.app_loader import EVENT_TRIGGERS
 from meta.core.event_names import EventNameError, validate_event_name
+from meta.core.tenant_sql_guard import apply_tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -687,10 +688,14 @@ def replay_dead_range(data_source, *, from_at: Any = None, to_at: Any = None,
     if to_at is not None:
         conditions.append("COALESCE(dead_at, created_at) < ?")
         params.append(_iso(_parse_time_bound(to_at, "to_at")))
+    # outbox 表按发布方库隔离：无 tenant_id 列时 apply_tenant_scope 原样返回，
+    # 有列时自动补谓词（统一走租户分发器，避免静态口径漏检）。
+    sql = f"SELECT id FROM {OUTBOX_TABLE} WHERE {' AND '.join(conditions)}"
+    sql, scoped_params = apply_tenant_scope(
+        sql, params, OUTBOX_TABLE, data_source=data_source)
     rows = data_source.execute(
-        f"SELECT id FROM {OUTBOX_TABLE} WHERE {' AND '.join(conditions)} "
-        "ORDER BY id ASC LIMIT ?",
-        (*params, max(int(limit), 1)),
+        sql + " ORDER BY id ASC LIMIT ?",
+        (*scoped_params, max(int(limit), 1)),
     ).fetchall()
     replayed: List[int] = []
     for row in rows:
