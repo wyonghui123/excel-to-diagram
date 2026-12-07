@@ -1,6 +1,6 @@
 # 全渠道供应链对象统一架构（OMS / 零售 / 电商）
 
-> 状态：**评审稿 v10（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查与方案 C、v10 执行行生成时机头部产品实证与 C2 修正）**
+> 状态：**评审稿 v11（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证与 C2、v11 C3 期初快照定稿）**
 > 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据、v4 逆向与拒收、v5 二次深入、v6 横向研究）
 > 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
 > 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
@@ -940,6 +940,58 @@ SAP 交付单、NetSuite Item Fulfillment、D365 Shipment 都是“要发货才�
 - C2 的路由钩子属于**订单确认链路改造**，落在 SP2，不在 v464；
 - 在钩子上线前，行为等同“全部 ERP 直发”，安全；
 - §12 第 15 条改判为“采纳 C2，触发点在订单确认，不在首次拆单”。
+
+##### 2.7.9.3 二次核查：C2 只降低了混合态频率，没有消除它（修正为 C3）
+
+**实证一：头部产品对执行对象只有 split / merge / move，没有 create-after-the-fact**
+
+| 产品 | 运行期拆分方式 | 原文 |
+|---|---|---|
+| Shopify | 部分履约时**把原履约单拆成两张**，不是新建 | “Shopify splits the original fulfillment order into two: one with the submitted items and another with the remaining unsubmitted items.” |
+| Oracle | 发运行支持 split action，原行减量、新行复制 | “Splits a shipment line. When splitting a shipment line, a new line is created... and the quantity in the original line is reduced.” |
+| Salesforce | FulfillmentOrderLineItem 建单时随头生成，运行期做 move/split | 托管订单创建履约单时同步生成行 |
+
+即：**执行对象先存在，之后只变形不新增**。这正是它们能避免“历史事实无归属”的原因。
+
+**实证二：拆单决策确实会发生在确认之后**
+Shopify 官方场景：某商品缺货 → 把它拆出去单独发。这说明“确认时判定 1:1”是**预测**，不是保证。
+
+**由此得出 C2 的缺陷**
+C2 把建行提前到确认，只是把混合态概率从 100% 降到“确认后发生拆分的那部分”，**并没有消除**。确认后才拆的单，仍然要在**中途建行**——这是业界没有的操作，R15（此前已发运量无处归属）与 R16（同计划行混合态）原样存在。
+
+**C3（最终建议）：C2 触发点 + 建行即“期初快照”，不回填 FK**
+
+| 规则 | 内容 |
+|---|---|
+| K1 | 建行时机 = **首次编排决策发生的那一刻**（确认时命中路由规则，或确认后的拆单/改派/部分取消/自提）。二者同一套逻辑，不区分“提前”与“中途” |
+| K2 | 建行时**不迁移、不回填**任何历史 `delivery_line`；改为在履约行写 `opening_shipped_qty` = 建行时该计划行 `delivered_qty` 的快照 |
+| K3 | 履约行累计发运 = `opening_shipped_qty + Σ(该行下 delivery_line.shipped_qty)`；对外语义连续，历史交付零改动 |
+| K4 | 建行是**一次性原子动作**：同一计划行由 `schedule_line_id` 唯一保护，并发下重复触发只成功一次（`UNIQUE(schedule_line_id) WHERE status <> 'cancelled'` 或计划行级 `orchestration_started_at` 条件更新） |
+| K5 | 建行后锁门：该计划行新交付必须挂 `fulfillment_line_id`；历史交付按 K2 白名单（`created_at < orchestration_started_at`） |
+| K6 | 计划行 `orchestration_started_at` 落库（可空），作为“直发/编排”的**唯一派生标识**，替代模式枚举 |
+
+**为什么 K2/K3 比“回填 FK”更好**
+
+| 方案 | 历史交付 | 履约行显示 | 风险 |
+|---|---|---|---|
+| 回填 `fulfillment_line_id` | 改历史行 | 正确 | 改存量、不可回滚、错配（原 R6） |
+| 不回填 + 兜底展示 | 不改 | 0，靠展示层解释 | 语义含糊，报表与履约行不一致（原 R15） |
+| **K2 期初快照** | **不改** | **正确** | 只需一个新字段；与会计“期初余额 + 本期发生”同构 |
+
+**与方案的最终取舍**
+
+- 不采用“全量恒建”（Oracle/Shopify 式）：它们没有计划行锚点，必须恒建；我们有锚点，恒建等于为 1:1 场景白白多一层行。
+- 不采用原 C2（确认时判定、中途另建）：它没解决混合态。
+- **采用 C3**：锚点保证“无行时账仍然对”，期初快照保证“有行时账也连续”，锁门保证“变形态唯一”。
+
+**对 v464 的影响（新增 3 项）**
+
+1. `fulfillment_order_lines` 增 `opening_shipped_qty`（默认 0，只读，建行时快照）；
+2. `sales_order_schedules` 增 `orchestration_started_at`（可空，落库，仅作派生标识与锁门边界）；
+3. 唯一约束：`UNIQUE(schedule_line_id) WHERE status <> 'cancelled'`（或等价的条件更新保护）；
+4. 其余不变：`fulfillment_line_id` 仍可空、仍不全量回填、仍不改 `_refresh_schedule_delivery`。
+
+**§12 第 15 条改判为采纳 C3。**
 
 ### 2.8 其他头部产品的补充研究（第一部分 / 第二部分）
 
@@ -2010,7 +2062,7 @@ purchase_order_line(line_type=service, service_start/end)
 12. 履约单分组键是否固定为 `location + delivery_method + recipient`？（**暂定**：是，与 Salesforce/Shopify/Fluent 对齐，避免同一门店同一收件人产生多个头，见 §2.7.7.10）
 13. 履约行是否补 `allocated_available_qty` 分配时可供量只读快照？（**暂定**：是，v464 增加，用于解释“为何只分这么多”，见 §2.7.7.10）
 14. 承诺层是否在 v466 折叠进履约行（Fusion 式，删计划行）？（**暂定**：不折叠，v464 保留计划行；触发条件见 §2.7.7.11）
-15. 是否采纳双模式兼容（`erp_direct` / `oms_orchestrated`，见 §2.7.9）？（**已改判两次**：① 不采用人工模式枚举；② 采纳 §2.7.9.1/§2.7.9.2 的 **C2**——履约行在**订单确认时按规则判定生成**，`schedule_id` 恒必填，模式为派生标识；v464 不做全量回填、不加 `fulfillment_mode` 字段；路由钩子落 SP2）
+15. 是否采纳双模式兼容（`erp_direct` / `oms_orchestrated`，见 §2.7.9）？（**已改判三次**：① 不用人工模式枚举；② 不用“首次拆单才建行”；③ **采纳 §2.7.9.3 的 C3**——建行时机=首次编排决策（确认路由或确认后拆单），建行写 `opening_shipped_qty` 期初快照、不回填历史交付 FK、计划行落 `orchestration_started_at` 作派生标识与锁门边界；v464 增这两个字段 + 计划行级唯一保护）
 
 ---
 
