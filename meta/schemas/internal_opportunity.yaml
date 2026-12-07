@@ -1,0 +1,425 @@
+# ============================================
+# 内部机会（internal_opportunity）— HCM P2 内部人才市场
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md
+#       §10（新增 internal_opportunity / gig_assignment）/ §13 P2
+#       研究报告 §21.3 修正 6「内部机会 + Gig，与技能/资质匹配」
+#
+# 定位: 内部机会（内部岗位、短任务 Gig、项目）的发布与关闭。机会只声明
+#   「需要什么」（技能/资质要求），不保存候选人清单或匹配结果——匹配由服务
+#   实时读取 person_skills / qualification_holdings 计算，避免第二真源。
+#
+# 实施偏差登记（spec 仅一行定义，无字段级设计；按平台惯例补最小设计）:
+#   ① 主键 uuid → integer（平台惯例）。
+#   ② opportunity_no 为平台补充的唯一业务编号，用于列表/引用辨识。
+#   ③ 技能要求以 JSON 存 `[{skill_id, min_level}]`（不新增要求表，避免
+#      spec 未定义的第二张表；读取方只认本列，不落冗余匹配结果）。
+#   ④ 资质要求以 JSON 存 qualification_def.code 列表，匹配时只读
+#      qualification_holdings 的有效持有（SS9 资质唯一真源）。
+#   ⑤ 无审批流：draft → published 由具备权限的调用方直接发布；是否接审批
+#      属平台流程配置，不在本期表结构内固化（避免再造流程真源）。
+#   ⑥ 名额 slots 只存上限；已承接数以 gig_assignments 实时统计，不落计数器。
+# ============================================
+
+id: internal_opportunity
+name: 内部机会
+table_name: internal_opportunities
+description: 内部机会发布（内部岗位 / Gig / 项目，含技能与资质要求、名额与状态）
+display_name_field: title
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 内部机会
+  category: transactional
+  aliases:
+    - 内部机会
+    - 内部岗位
+    - 内部人才市场
+    - internal opportunity
+    - gig
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: gig_assignments
+      foreign_key: opportunity_id
+      message: 该机会已有承接记录，请先处理承接记录后再删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: opportunity_no
+    name: 机会编号
+    type: string
+    db_column: opportunity_no
+    required: true
+    unique: true
+    max_length: 64
+    description: 内部机会的唯一业务编号
+    semantics:
+      meaning: 机会唯一编号
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: title
+    name: 机会标题
+    type: string
+    db_column: title
+    required: true
+    max_length: 300
+    description: 内部机会标题（列表展示与辨识）
+    semantics:
+      meaning: 机会标题
+      display_name: true
+      searchable: true
+      data_category: text
+    ui:
+      widget: input
+
+  - id: opportunity_type
+    value_help:
+      source:
+        type: enum
+        enum_type_id: internal_opportunity_type
+    name: 机会类型
+    type: string
+    db_column: opportunity_type
+    required: true
+    max_length: 16
+    default: gig
+    description: 内部机会类型
+    enum_values:
+      - value: internal_job
+        label: 内部岗位
+        color: primary
+      - value: gig
+        label: 短任务 Gig
+        color: success
+        is_initial: true
+      - value: project
+        label: 项目
+        color: info
+    semantics:
+      meaning: 内部机会类型
+      filterable: true
+      filter_type: enum
+      filter_label: 机会类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: owner_party_id
+    name: 发布人
+    type: integer
+    db_column: owner_party_id
+    required: true
+    description: 机会发布人/用工经理（party_type='person'）
+    semantics:
+      meaning: 发布人引用（party，person）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: person
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 身份编号
+            width: 160
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: party
+
+  - id: required_skills
+    name: 技能要求
+    type: json
+    db_column: required_skills
+    nullable: true
+    description: '技能要求 JSON 数组 [{"skill_id": 1, "min_level": 3}]；匹配只读 person_skills'
+    semantics:
+      meaning: 机会技能要求
+    ui:
+      widget: textarea
+      clearable: true
+
+  - id: required_qualifications
+    name: 资质要求
+    type: json
+    db_column: required_qualifications
+    nullable: true
+    description: 资质编码 JSON 数组（qualification_defs.code）；匹配只读 qualification_holdings
+    semantics:
+      meaning: 机会资质要求
+    ui:
+      widget: textarea
+      clearable: true
+
+  - id: slots
+    name: 名额
+    type: integer
+    db_column: slots
+    required: true
+    default: 1
+    description: 可承接名额上限（已承接数按 gig_assignments 实时统计）
+    constraints:
+      - type: numeric_range
+        gte: 1
+        decimal_places: 0
+    semantics:
+      meaning: 名额上限
+      analytics:
+        category: measure
+    ui:
+      widget: number
+
+  - id: start_date
+    name: 开始日期
+    type: date
+    db_column: start_date
+    nullable: true
+    description: 机会计划开始日期
+    semantics:
+      meaning: 机会开始日期
+    ui:
+      widget: date
+      clearable: true
+
+  - id: end_date
+    name: 结束日期
+    type: date
+    db_column: end_date
+    nullable: true
+    description: 机会计划结束日期
+    semantics:
+      meaning: 机会结束日期
+    ui:
+      widget: date
+      clearable: true
+
+  - id: status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: internal_opportunity_status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: draft
+    description: 机会状态
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        is_initial: true
+      - value: published
+        label: 已发布
+        color: primary
+      - value: closed
+        label: 已关闭
+        color: success
+    semantics:
+      meaning: 机会状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: published_at
+    name: 发布时间
+    type: datetime
+    db_column: published_at
+    nullable: true
+    description: 机会发布时间（status=published 时填写）
+    semantics:
+      meaning: 机会发布时刻
+    ui:
+      widget: datetime
+      clearable: true
+
+  - id: closed_at
+    name: 关闭时间
+    type: datetime
+    db_column: closed_at
+    nullable: true
+    description: 机会关闭时间（status=closed 时填写）
+    semantics:
+      meaning: 机会关闭时刻
+    ui:
+      widget: datetime
+      clearable: true
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+    description: 机会范围、特殊说明或关闭原因
+    semantics:
+      meaning: 机会备注
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [opportunity_no]
+    unique: true
+    name: uq_internal_opportunity_no
+  - fields: [owner_party_id]
+    name: idx_internal_opportunity_owner
+  - fields: [opportunity_type]
+    name: idx_internal_opportunity_type
+  - fields: [status]
+    name: idx_internal_opportunity_status
+
+ui_view_config:
+  # 菜单由迁移手工声明，不让自动生成器产出孤儿行
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 内部机会
+    columns:
+      - field: opportunity_no
+        width: 170
+        sortable: true
+      - field: title
+        width: 260
+        sortable: true
+      - field: opportunity_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: owner_party_id
+        width: 180
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: party
+        display_field: name
+      - field: slots
+        width: 90
+      - field: start_date
+        width: 120
+      - field: end_date
+        width: 120
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [opportunity_no, title]
+    actions:
+      - id: create
+        label: 新建机会
+        icon: plus
+        type: primary
+        permission: internal_opportunity:create
+    defaultSort:
+      field: opportunity_no
+      order: desc
+  form:
+    title: 内部机会
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [opportunity_no, title]
+          - fields: [opportunity_type, owner_party_id]
+          - fields: [slots, status]
+          - fields: [start_date, end_date]
+      - title: 匹配要求
+        columns:
+          - fields: [required_skills]
+          - fields: [required_qualifications]
+      - title: 其他
+        columns:
+          - fields: [remark]
+  detail:
+    layout: tabs
+    title: "{record.title} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [opportunity_no, title, opportunity_type, owner_party_id, slots, start_date, end_date, status, published_at, closed_at, remark]
+      - id: requirements
+        label: 匹配要求
+        type: fields
+        fields: [required_skills, required_qualifications]
+
+category_config:
+  create_permission: internal_opportunity:create
+  update_permission: internal_opportunity:update
+  delete_permission: internal_opportunity:delete
+  owner_auto_permission: false

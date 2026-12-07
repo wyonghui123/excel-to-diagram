@@ -369,7 +369,9 @@
           "^party_scope_service",
           "^journey",
           "^process_instance",
-          "^headcount"
+          "^headcount",
+          "^internal_opportunity",
+          "^gig_"
         ],
         "schema_patterns": [
           "^org_",
@@ -391,6 +393,8 @@
           "^repatriation_plan",
           "^journey",
           "^process_instance",
+          "^internal_opportunity",
+          "^gig_",
           "^external_worker",
           "^external_work_order",
           "^engagement",
@@ -1202,6 +1206,12 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "gig": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-07"
+      },
       "grir": {
         "domain": "D08",
         "layer": "L5",
@@ -1261,6 +1271,12 @@
         "layer": "L4",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "internal_opportunity": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-07"
       },
       "internal_trade": {
         "domain": "D03",
@@ -2053,6 +2069,8 @@
           "^journey_service$",
           "^process_instance_service$",
           "^headcount_check_service$",
+          "^internal_opportunity_service$",
+          "^gig_assignment_service$",
           "^external_worker",
           "^person_credential_service$",
           "^line_type_service$",

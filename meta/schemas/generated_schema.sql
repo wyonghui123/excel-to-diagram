@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-06 19:27:55.627839
+-- 生成时间: 2026-12-07 08:08:01.438746
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -2951,6 +2951,29 @@ CREATE TABLE IF NOT EXISTS fulfillment_routing_rules (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
+-- Gig 承接: 内部机会承接记录（承接人、状态、匹配快照与起止日期）
+CREATE TABLE IF NOT EXISTS gig_assignments (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    assignment_no VARCHAR(64) NOT NULL,
+    opportunity_id INTEGER NOT NULL,
+    assignee_party_id INTEGER NOT NULL,
+    assignee_ref_id INTEGER,
+    match_score INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed', 'cancelled')),
+    start_date DATETIME,
+    end_date DATETIME,
+    completed_at DATETIME,
+    cancelled_at DATETIME,
+    remark TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, assignment_no)
+)
+
 -- 外派主记录: 全球外派主记录（短期派驻 / 长期派遣 / 本地化 / 通勤；关联 home/host 两段雇佣）
 CREATE TABLE IF NOT EXISTS global_assignments (
     created_by VARCHAR(200),
@@ -3332,6 +3355,31 @@ CREATE TABLE IF NOT EXISTS integration_connection (
     created_at DATETIME NOT NULL,
     updated_at DATETIME NOT NULL,
     tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 内部机会: 内部机会发布（内部岗位 / Gig / 项目，含技能与资质要求、名额与状态）
+CREATE TABLE IF NOT EXISTS internal_opportunities (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    opportunity_no VARCHAR(64) NOT NULL,
+    title VARCHAR(300) NOT NULL,
+    opportunity_type VARCHAR(16) NOT NULL DEFAULT 'gig' CHECK (opportunity_type IN ('internal_job', 'gig', 'project')),
+    owner_party_id INTEGER NOT NULL,
+    required_skills TEXT,
+    required_qualifications TEXT,
+    slots INTEGER NOT NULL DEFAULT 1,
+    start_date DATETIME,
+    end_date DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'closed')),
+    published_at DATETIME,
+    closed_at DATETIME,
+    remark TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, opportunity_no)
 )
 
 -- 库存调整单: 库存调整单头（数量调整 / 报废 / 状态变更 / 盘点差异）
@@ -10412,6 +10460,14 @@ CREATE INDEX IF NOT EXISTS idx_fulfillment_routing_lookup ON fulfillment_routing
 CREATE INDEX IF NOT EXISTS idx_fulfillment_routing_workflow ON fulfillment_routing_rules(workflow_key)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_routing_rules_tenant ON fulfillment_routing_rules(tenant_id)
 
+-- Indexes for Gig 承接
+CREATE UNIQUE INDEX IF NOT EXISTS uq_gig_assignment_no ON gig_assignments(tenant_id, assignment_no)
+CREATE INDEX IF NOT EXISTS idx_gig_assignment_opportunity_status ON gig_assignments(opportunity_id, status)
+CREATE INDEX IF NOT EXISTS idx_gig_assignment_assignee ON gig_assignments(assignee_party_id)
+CREATE INDEX IF NOT EXISTS idx_gig_assignment_pair ON gig_assignments(opportunity_id, assignee_party_id)
+CREATE INDEX IF NOT EXISTS idx_gig_assignments_tenant ON gig_assignments(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_gig_assignments_uid ON gig_assignments(uid)
+
 -- Indexes for 外派主记录
 CREATE INDEX IF NOT EXISTS idx_global_assignment_person_status ON global_assignments(person_id, status)
 CREATE INDEX IF NOT EXISTS idx_global_assignment_person ON global_assignments(person_id)
@@ -10532,6 +10588,15 @@ CREATE INDEX IF NOT EXISTS idx_integration_connection_channel ON integration_con
 CREATE UNIQUE INDEX IF NOT EXISTS uq_integration_connection_peer ON integration_connection(tenant_id, peer_instance_code) WHERE peer_instance_code IS NOT NULL AND enabled = 1
 CREATE INDEX IF NOT EXISTS idx_integration_connection_updated_at ON integration_connection(updated_at)
 CREATE INDEX IF NOT EXISTS idx_integration_connection_tenant ON integration_connection(tenant_id)
+
+-- Indexes for 内部机会
+CREATE UNIQUE INDEX IF NOT EXISTS uq_internal_opportunity_no ON internal_opportunities(tenant_id, opportunity_no)
+CREATE INDEX IF NOT EXISTS idx_internal_opportunity_owner ON internal_opportunities(owner_party_id)
+CREATE INDEX IF NOT EXISTS idx_internal_opportunity_type ON internal_opportunities(opportunity_type)
+CREATE INDEX IF NOT EXISTS idx_internal_opportunity_status ON internal_opportunities(status)
+CREATE INDEX IF NOT EXISTS idx_internal_opportunities_title ON internal_opportunities(title)
+CREATE INDEX IF NOT EXISTS idx_internal_opportunities_tenant ON internal_opportunities(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_internal_opportunities_uid ON internal_opportunities(uid)
 
 -- Indexes for 库存调整单
 CREATE INDEX IF NOT EXISTS idx_inventory_adjustments_org_id ON inventory_adjustments(org_id)

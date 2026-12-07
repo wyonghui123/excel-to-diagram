@@ -127,6 +127,20 @@ JOURNEY_TASK_COMPLETED = 'journey.task_completed'
 #: 编制校验阻断（block 强度下超编；校验服务只读，仅发事件不落上下文表）
 HEADCOUNT_CHECK_BLOCKED = 'headcount.check_blocked'
 
+# ── [P2 2026-12-07] 内部机会 / Gig 承接事件（spec-hcm §10 / §13）──
+#: 内部机会创建（草稿）
+INTERNAL_OPPORTUNITY_CREATED = 'internal_opportunity.created'
+#: 内部机会发布
+INTERNAL_OPPORTUNITY_PUBLISHED = 'internal_opportunity.published'
+#: 内部机会关闭
+INTERNAL_OPPORTUNITY_CLOSED = 'internal_opportunity.closed'
+#: Gig 承接生效
+GIG_ASSIGNMENT_ASSIGNED = 'gig_assignment.assigned'
+#: Gig 承接完成
+GIG_ASSIGNMENT_COMPLETED = 'gig_assignment.completed'
+#: Gig 承接取消
+GIG_ASSIGNMENT_CANCELLED = 'gig_assignment.cancelled'
+
 #: 全部已知事件名（平台保留 + 仓内现存），用于 lint / 文档 / 可观测
 ALL_EVENTS = frozenset({
     BO_STATUS_CHANGED,
@@ -170,6 +184,12 @@ ALL_EVENTS = frozenset({
     JOURNEY_COMPLETED,
     JOURNEY_TASK_COMPLETED,
     HEADCOUNT_CHECK_BLOCKED,
+    INTERNAL_OPPORTUNITY_CREATED,
+    INTERNAL_OPPORTUNITY_PUBLISHED,
+    INTERNAL_OPPORTUNITY_CLOSED,
+    GIG_ASSIGNMENT_ASSIGNED,
+    GIG_ASSIGNMENT_COMPLETED,
+    GIG_ASSIGNMENT_CANCELLED,
 })
 
 

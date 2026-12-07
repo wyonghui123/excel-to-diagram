@@ -1,0 +1,380 @@
+# ============================================
+# Gig 承接（gig_assignment）— HCM P2 内部人才市场
+# 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md
+#       §10（新增 internal_opportunity / gig_assignment）/ §13 P2
+#       研究报告 §21.3 修正 6「内部机会 + Gig，与技能/资质匹配」
+#
+# 定位: 记录「谁承接了哪个内部机会」及其流转状态；机会的已承接数由本表
+#   实时统计（internal_opportunity 不存计数器），人员技能/资质仍以
+#   person_skills / qualification_holdings 为唯一真源。
+#
+# 实施偏差登记（spec 仅一行定义，无字段级设计；按平台惯例补最小设计）:
+#   ① 主键 uuid → integer（平台惯例）。
+#   ② assignment_no 为平台补充的唯一业务编号，用于列表/引用辨识。
+#   ③ status 取 active / completed / cancelled 三态：承接即生效（无审批/接受
+#      两步）；如需「邀约-接受」属流程配置，不在本期固化。
+#   ④ match_score 为承接时的匹配快照（0–100），仅作审计参考，不参与后续校验。
+#   ⑤ assignee_ref_id 仅为查询冗余（employee.id），不参与唯一性（同 SS9 口径）。
+# ============================================
+
+id: gig_assignment
+name: Gig 承接
+table_name: gig_assignments
+description: 内部机会承接记录（承接人、状态、匹配快照与起止日期）
+display_name_field: assignment_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: Gig 承接
+  category: transactional
+  aliases:
+    - Gig 承接
+    - 内部承接
+    - gig assignment
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: assignment_no
+    name: 承接编号
+    type: string
+    db_column: assignment_no
+    required: true
+    unique: true
+    max_length: 64
+    description: Gig 承接的唯一业务编号
+    semantics:
+      meaning: 承接唯一编号
+      searchable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: opportunity_id
+    name: 内部机会
+    type: integer
+    db_column: opportunity_id
+    required: true
+    description: 所承接的内部机会（internal_opportunities.id）
+    semantics:
+      meaning: 内部机会引用
+      display:
+        type: association
+        target_type: internal_opportunity
+        display_field: title
+    value_help:
+      source:
+        type: bo
+        target_bo: internal_opportunity
+        value_field: id
+        display_field: title
+        code_field: opportunity_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{opportunity_no} - {title}"
+        columns:
+          - field: opportunity_no
+            label: 机会编号
+            width: 170
+          - field: title
+            label: 机会标题
+            width: 260
+    ui:
+      widget: select
+      relation: internal_opportunity
+
+  - id: assignee_party_id
+    name: 承接人
+    type: integer
+    db_column: assignee_party_id
+    required: true
+    description: 承接人（party_type='person'）
+    semantics:
+      meaning: 承接人引用（party，person）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: person
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 身份编号
+            width: 160
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: party
+
+  - id: assignee_ref_id
+    name: 承接人员工ID
+    type: integer
+    db_column: assignee_ref_id
+    nullable: true
+    description: 冗余关联 employee.id，仅供查询，不参与唯一性
+    semantics:
+      meaning: 承接人员工记录引用（查询冗余）
+    ui:
+      widget: number
+      hidden_in_list: true
+
+  - id: match_score
+    name: 匹配分
+    type: integer
+    db_column: match_score
+    nullable: true
+    description: 承接时匹配快照（0–100，按技能/资质要求命中比例计算）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 100
+        decimal_places: 0
+    semantics:
+      meaning: 承接匹配分（快照）
+      analytics:
+        category: measure
+    ui:
+      widget: number
+      clearable: true
+
+  - id: status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: gig_assignment_status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: active
+    description: 承接状态
+    enum_values:
+      - value: active
+        label: 进行中
+        color: primary
+        is_initial: true
+      - value: completed
+        label: 已完成
+        color: success
+      - value: cancelled
+        label: 已取消
+        color: info
+    semantics:
+      meaning: 承接状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: start_date
+    name: 开始日期
+    type: date
+    db_column: start_date
+    nullable: true
+    description: 承接开始日期（默认取机会开始日期）
+    semantics:
+      meaning: 承接开始日期
+    ui:
+      widget: date
+      clearable: true
+
+  - id: end_date
+    name: 结束日期
+    type: date
+    db_column: end_date
+    nullable: true
+    description: 承接结束日期（默认取机会结束日期）
+    semantics:
+      meaning: 承接结束日期
+    ui:
+      widget: date
+      clearable: true
+
+  - id: completed_at
+    name: 完成时间
+    type: datetime
+    db_column: completed_at
+    nullable: true
+    description: 承接完成时间（status=completed 时填写）
+    semantics:
+      meaning: 承接完成时刻
+    ui:
+      widget: datetime
+      clearable: true
+
+  - id: cancelled_at
+    name: 取消时间
+    type: datetime
+    db_column: cancelled_at
+    nullable: true
+    description: 承接取消时间（status=cancelled 时填写）
+    semantics:
+      meaning: 承接取消时刻
+    ui:
+      widget: datetime
+      clearable: true
+
+  - id: remark
+    name: 备注
+    type: text
+    db_column: remark
+    nullable: true
+    description: 承接范围、交付说明或取消原因
+    semantics:
+      meaning: 承接备注
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [assignment_no]
+    unique: true
+    name: uq_gig_assignment_no
+  - fields: [opportunity_id, status]
+    name: idx_gig_assignment_opportunity_status
+  - fields: [assignee_party_id]
+    name: idx_gig_assignment_assignee
+  - fields: [opportunity_id, assignee_party_id]
+    name: idx_gig_assignment_pair
+
+ui_view_config:
+  # 菜单由迁移手工声明，不让自动生成器产出孤儿行
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: Gig 承接
+    columns:
+      - field: assignment_no
+        width: 170
+        sortable: true
+      - field: opportunity_id
+        width: 240
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: internal_opportunity
+        display_field: title
+      - field: assignee_party_id
+        width: 180
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: party
+        display_field: name
+      - field: match_score
+        width: 100
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: start_date
+        width: 120
+      - field: end_date
+        width: 120
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [assignment_no]
+    defaultSort:
+      field: assignment_no
+      order: desc
+  form:
+    title: Gig 承接
+    layout: vertical
+    sections:
+      - title: 承接信息
+        columns:
+          - fields: [assignment_no, opportunity_id]
+          - fields: [assignee_party_id, status]
+          - fields: [start_date, end_date]
+          - fields: [match_score]
+      - title: 其他
+        columns:
+          - fields: [remark]
+  detail:
+    layout: tabs
+    title: "{record.assignment_no} 详情"
+    tabs:
+      - id: basic
+        label: 承接信息
+        type: fields
+        fields: [assignment_no, opportunity_id, assignee_party_id, status, match_score, start_date, end_date, completed_at, cancelled_at, remark]
+
+category_config:
+  create_permission: gig_assignment:create
+  update_permission: gig_assignment:update
+  delete_permission: gig_assignment:delete
+  owner_auto_permission: false
