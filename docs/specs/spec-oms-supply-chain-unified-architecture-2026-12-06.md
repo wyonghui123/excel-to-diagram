@@ -1,7 +1,7 @@
 # 全渠道供应链对象统一架构（OMS / 零售 / 电商）
 
-> 状态：**评审稿 v3（2026-12-07 修订：三层锚点 / 开票计划拆分 / 单一事实与元数据合规复核，评审通过后分步实施）**
-> 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据复核）
+> 状态：**评审稿 v4（2026-12-07 修订：v3 单一事实与元数据复核 + v4 逆向与拒收异常闭环）**
+> 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据复核、v4 逆向与拒收）
 > 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
 > 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
 > 代码依据：
@@ -1299,7 +1299,7 @@ qty_returnable(order_line) =
 
 **若要补，最小方案（后续 SP）**：采购交付启用 `shipped` 里程碑并允许 `transit_mode=inventory|memo`；`purchase_order` 增 `pickup_method`（supplier_delivery / self_pickup / third_party）或复用 `dispatch_source` 并补写入；建立 incoterm → `title_transfer_point` 映射；ASN 视供应商协同需求再评估是否升级为单据。
 
-**采购退货**：`purchase_order(document_category=return)` + `purchase_return` 交付，复用同一 `receipt` 视图；不建独立退货单。
+**采购退货**：`purchase_order(document_category=return)` + `purchase_return` 交付（`direction=outbound`），复用同一 `receipt` 视图；不建独立退货单。完整链路、拒收衔接与数量回冲口径见 **§6.12.2**。
 
 **风险记录**：`delivery_ledger.yaml` 的 `doc_type` 枚举缺 `purchase_return`，与 `delivery.yaml` 不一致，需单独修正。
 
@@ -1347,6 +1347,64 @@ purchase_order_line(line_type=service, service_start/end)
 | 生产/委外 | 销售计划行或独立需求 | `work_order(production)` | 报工 / 入库 | 已有 |
 
 共同抽象只有一层：**承诺行 → 执行单元 → 事实**。执行单元分域落地，不建万能执行表。
+
+### 6.12 逆向与拒收异常闭环（销售退货 / 采购退货 / 三类拒收）
+
+**结论：逆向只有两个事实入口——销售退货单（§6.6）与采购退货交付（复用 `receipt` 视图）；拒收是逆向的触发点，不是独立单据；短拣 / 拒单 / 超时 / 超收 / 短收只走状态 + 原因码 + 异常队列，不建单。**
+
+#### 6.12.1 逆向全景
+
+| 逆向类型 | 触发 | 单据 / 事实 | 执行载体 | 库存影响 | 金额影响 | 现状 |
+|---|---|---|---|---|---|---|
+| 销售退货 | 客户申请 / 签收拒收 | `return_orders` + lines（§6.6） | `deliveries(doc_type=sales_return, source_doc_type=sales_return)`，经 `receipt` 视图收货 | 检验后按处置：restock 回可用 / scrap / repair / return_to_vendor / return_to_customer | 行 `credit_amount` 快照；贷项由 L1 生成 | §6.6 已覆盖 |
+| 采购退货 | 来货拒收 / 入库后不合格 / 质量退货 | `purchase_order(document_category=return)` | `deliveries(doc_type=purchase_return, direction=outbound)`；`delivery_lines.schedule_id` 回指原采购计划行 | 出库扣减（在库 / 隔离 / 待退区） | 应付 debit note 冲减（归应付域） | 本轮只记录，见 6.12.2 |
+| 换货 | 销售退货处置 `replace` | 独立 `sales_orders(order_type=exchange)` | 正常销售履约 | 替换发出；退回按退货处置 | 退货贷项 + 新单应收 | §6.6.7 已覆盖 |
+| 红冲 | 错单 / 重复收货 / 重复退货 | 红字单据（`document_category=red`，`reversal_of_id`） | 红字收货 / 红字退货交付 | 反向过账 | 贷项反向 | 复用既有红冲机制 |
+
+#### 6.12.2 采购退货链路（补齐 §6.10 的一句话）
+
+1. **单据形态**：不建独立采购退货单。头 = `purchase_orders(document_category=return)`；执行 = `deliveries(doc_type=purchase_return, direction=outbound)`；沿用 `receipt` 视图展示与过账（写锚 `purchase_receipt_delivery`）。
+2. **行挂载**：`delivery_lines.schedule_id` 指向原采购计划行（而非退货 PO 行），保证“退的是哪次承诺”可追溯；计划行**不新增** `returned_qty` 缓存，退货量按 `delivery_lines` 聚合派生。
+3. **触发衔接**：收货拒收 `rejection_disposition='return_to_supplier'` 时**必须生成采购退货出库**（否则货权 / 库存悬空）；`scrap` / `rework` / `concession` 不生成退货。
+4. **数量口径**：退货出库**不回冲** `received_qty` / `rejected_qty`（货确实到过）；只有红字收货才回冲。净收 = `received_qty − rejected_qty`，与 R-RC-5 一致。
+5. **金额口径**：退货不产生应付；冲减由应付侧 debit note / 贷项完成，3-way match 用“已收 − 已退”净额。本 spec 只要求退货数量与贷项引用可追溯。
+6. **流水风险**：`delivery_ledger` 的 `doc_type` CASE 目前把 `purchase_return` 归到 `purchase_delivery`，退货在流水里不可区分；修枚举 + CASE 映射列为 SP2 前置项（§6.10 已记录）。
+
+#### 6.12.3 三类拒收对照（同一个词，三个判定点）
+
+| 拒收类型 | 判定点 | 数量落点 | 处置字段 | 库存动作 | 后续单据 |
+|---|---|---|---|---|---|
+| 供应商来货拒收 | 收货过账 | `receipt_line.qty_rejected`（=`delivery_lines.rejected_qty`）；`qty_received = accepted + rejected` | `rejection_reason_code` + `rejection_disposition` ∈ `return_to_supplier` / `concession` / `scrap` / `rework` | 不入可用；进隔离 / 待退 / 报废区 | `return_to_supplier` → 采购退货出库 |
+| 客户签收拒收 | 交付确认 | `delivery_line.rejected_qty`（同一物理列，销售语义为“客户拒收”） | 必须生成退货单，拒收原因写退货行 | 已出库：退回经 `sales_return` 收货；未出库：直接解预留 | 销售退货单（+ 可选换货） |
+| 退货检验拒收 | 退货收货检验 | `return_order_line.qty_rejected`；`qty_accepted + qty_rejected = qty_received` | 处置子表 `return_line_dispositions`：`scrap` / `repair` / `return_to_customer` / `return_to_vendor` | 检验期在隔离库位，处置过账才动库存 | 不生成新单据；`return_to_vendor` 触发供应商退货 |
+
+规则：
+- 三处 `qty_rejected` 同名不同域，**禁止互相回写**；每处只由本域过账事件写（SSOT-03）。
+- 客户拒收不允许只改订单 / 交付状态了事：必须落 `delivery_line.rejected_qty` 并生成退货单，否则可退量与库存对不上。
+- 退货处置 `return_to_vendor` 落地需要 `deliveries.source_doc_type` 支持退货单来源；当前枚举不含，见 6.12.5 缺口 2。
+
+#### 6.12.4 异常流程矩阵
+
+| 异常 | 触发点 | 落点 | 处置 | 是否建单 |
+|---|---|---|---|---|
+| 超收 | 收货过账 | 计划行重算 + 容差参数 `receipt_over_tolerance_percent`（R-RC-5） | 容差内接受；超容差拒收或改单 | 否 |
+| 短收 | 收货过账 / 到期 | 计划行 `promised_qty − received_qty` | 延期、拆批、短关闭（R-RC-17） | 否 |
+| 短拣 | 拣货 | `fulfillment_order_lines.short_reason` + `partially_fulfilled` | 补发、退款、欠量转新履约行 | 否 |
+| 拒单 / 拒绝履约 | 寻源 / 节点 | 履约行 `rejected` + `reject_reason` + 头 `exception` | 重派新履约行（不是取消） | 否 |
+| 超时 | 承诺 / 发运 / SLA | 异常队列 + 超时预警（SP8） | 升级、改派、补偿 | 否 |
+| 红冲 | 错单 / 重复 | 红字单据（`reversal_of_id`） | 反向过账，不 UPDATE 原单 | 是（红字单） |
+| 客户拒收 | 交付确认 | `delivery_line.rejected_qty` | 生成退货单 | 是（退货单） |
+| 来货拒收 | 收货过账 | `qty_rejected` + disposition | `return_to_supplier` 时生成采购退货 | 是（采购退货） |
+
+原则：**只有“产生逆向物流或金额反转”的异常才建单；其余异常一律状态 + 原因码 + 异常队列**，避免异常单据爆炸。
+
+#### 6.12.5 待补缺口（本轮只记录）
+
+1. 采购退货无供应商退货授权（RMA）单号字段；暂用 `reason_code` + 备注，后续评估 `supplier_return_auth_no`。
+2. `return_to_vendor` 处置落地缺少 `deliveries.source_doc_type='return_order'`（枚举不含），当前只能“先入库，再走独立采购退货”。
+3. `delivery_ledger.doc_type` 缺 `purchase_return`（§6.10 已记录），退货在库存流水中被误归为采购入库。
+4. 应付 debit note 与采购退货的引用字段归应付域，本 spec 不建。
+5. 销售交付确认动作目前只展示签收数量，需补“拒收数量”输入并联动退货单（SP2 前端接线）。
 
 ---
 
@@ -1428,6 +1486,7 @@ purchase_order_line(line_type=service, service_start/end)
 9. 三层数量守恒：订单行 qty = Σ 计划行 `promised_qty`；计划行 `promised_qty` ≥ Σ 履约行 `qty_requested`；履约行 `qty_shipped` = Σ 交付行 `shipped_qty`（按 `fulfillment_line_id`）。
 10. 开票计划拆分后，`customer_invoice_line.schedule_id` 不改值即可解析到 `sales_order_billing_plans`；按计划开票用例全绿；`sales_order_schedules` 不再产生 billing 行。
 11. 缓存字段唯一重算：`sales_order_billing_plan.billed_amount` 与 `purchase_order_schedules.received_qty/rejected_qty` 只能由各自唯一入口重算，手工写入被拒，重算结果与物理事实恒等（SSOT-11 / SSOT-12）。
+12. 逆向与拒收闭环：三类拒收各有唯一数量落点且互不回写；客户拒收必须生成退货单；来货拒收 `return_to_supplier` 必须生成采购退货出库；采购退货不新建 `returned_qty` 缓存，且出库不回冲 `received_qty`（仅红字收货回冲）。
 
 ---
 
@@ -1459,6 +1518,7 @@ purchase_order_line(line_type=service, service_start/end)
 8. 服务采购验收落在哪：扩展 `acceptance` 的 `doc_ref` 支持 `purchase_order_line`，还是新建服务验收对象？
 9. 销售服务工单自动接线（`work_order.dispatch` 在 api/src 无调用点）放在哪个 SP？
 10. 采购在途与提货方式是否本轮建模？（**暂定**：不建模；若需要，最小方案见 §6.10）
+11. 采购退货的供应商 RMA 单号与 debit note 归属？（**暂定**：RMA 不建字段，用原因码 + 备注；贷项归应付域；`return_to_vendor` 暂走“先入库再退”，见 §6.12.5）
 
 ---
 
