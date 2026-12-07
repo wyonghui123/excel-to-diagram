@@ -16,6 +16,7 @@ from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.currency_convert import CurrencyRateMissing, resolve_rate
+from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.supplier_negotiation_service import (
     NEGOTIATION_LINE_TABLE,
     RESPONSE_LINE_TABLE,

@@ -22,6 +22,7 @@ from meta.core.datasource import get_data_source
 from meta.core.db_path import get_meta_db_path
 from meta.core.query_spec import parse_query_spec
 from meta.core.task_assignment import is_candidate
+from meta.core.tenant_context import current_tenant_id
 from meta.core.task_inbox import _visible
 from meta.services.auth_middleware import (
     get_current_user, is_admin, login_required,
@@ -307,7 +308,8 @@ def _mobile_admitted_kinds(ds) -> set:
     try:
         rows = ds.query(
             'SELECT kind FROM task_kind_profiles '
-            'WHERE tenant_id = 1 AND is_mobile_enabled = 1 AND is_enabled = 1')
+            'WHERE tenant_id = ? AND is_mobile_enabled = 1 AND is_enabled = 1',
+            [current_tenant_id()])
     except Exception as e:  # noqa: BLE001 - 老库缺列/缺表时 fail-closed
         logger.warning('[task-board] 手持准入配置读取失败: %s', e)
         return set()

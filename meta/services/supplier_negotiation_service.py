@@ -455,7 +455,8 @@ def create_from_requisition(ds, payload: Dict[str, Any], *,
     placeholders = ','.join('?' for _ in line_ids)
     rows = ds.query(
         'SELECT * FROM requisition_lines WHERE requisition_id = ? '
-        'AND id IN ({0})'.format(placeholders), [requisition_id] + line_ids)
+        'AND id IN ({0}) AND tenant_id = ?'.format(placeholders),
+        [requisition_id] + line_ids + [current_tenant_id()])
     if len(rows) != len(line_ids):
         raise _invalid('line_ids', '请购行不存在或不属于该请购单')
     mapping = {int(row['id']): dict(row) for row in rows}
@@ -465,8 +466,9 @@ def create_from_requisition(ds, payload: Dict[str, Any], *,
     duplicated = ds.query(
         'SELECT l.requisition_line_id AS rid FROM supplier_negotiation_lines l '
         'JOIN supplier_negotiations n ON n.id = l.negotiation_id '
-        'WHERE l.requisition_line_id IN ({0}) AND n.status <> ?'
-        .format(placeholders), line_ids + ['cancelled'])
+        'WHERE l.requisition_line_id IN ({0}) AND l.tenant_id = ? '
+        'AND n.tenant_id = ? AND n.status <> ?'
+        .format(placeholders), line_ids + [current_tenant_id(), current_tenant_id(), 'cancelled'])
     if duplicated:
         raise _invalid('line_ids', '请购行已被其他询价单占用')
 
@@ -522,13 +524,14 @@ def publish(ds, negotiation_id: Any, *, user_id: Any = None,
                                     hint='请先填写 due_at')
     line_count = _count(
         ds, 'SELECT COUNT(1) AS cnt FROM {0} WHERE negotiation_id = ? '
-            "AND status = 'open'".format(NEGOTIATION_LINE_TABLE), [negotiation_id])
+            "AND status = 'open' AND tenant_id = ?".format(NEGOTIATION_LINE_TABLE),
+        [negotiation_id, current_tenant_id()])
     if line_count < 1:
         raise SupplierSourcingError('NO_NEGOTIATION_LINES', '发布前至少需要 1 条报价行')
     supplier_count = _count(
         ds, 'SELECT COUNT(1) AS cnt FROM {0} WHERE negotiation_id = ? '
-            "AND invitation_status <> 'withdrawn'".format(SUPPLIER_TABLE),
-        [negotiation_id])
+            "AND invitation_status <> 'withdrawn' AND tenant_id = ?".format(SUPPLIER_TABLE),
+        [negotiation_id, current_tenant_id()])
     if supplier_count < 1:
         raise SupplierSourcingError('NO_INVITED_SUPPLIERS', '发布前至少需要 1 家受邀供应商')
 
@@ -569,8 +572,8 @@ def close(ds, negotiation_id: Any, *, user_id: Any = None,
     unawarded_ids: List[int] = []
     if no_award:
         lines = ds.query(
-            'SELECT id, status FROM {0} WHERE negotiation_id = ?'.format(
-                NEGOTIATION_LINE_TABLE), [negotiation_id])
+            'SELECT id, status FROM {0} WHERE negotiation_id = ? AND tenant_id = ?'.format(
+                NEGOTIATION_LINE_TABLE), [negotiation_id, current_tenant_id()])
         unawarded_ids = [
             int(row['id']) for row in lines
             if str(row.get('status')) != 'cancelled'
@@ -585,8 +588,8 @@ def close(ds, negotiation_id: Any, *, user_id: Any = None,
             placeholders = ', '.join('?' * len(unawarded_ids))
             ds.execute(
                 'UPDATE {0} SET status = ?, updated_at = ? '
-                'WHERE id IN ({1})'.format(NEGOTIATION_LINE_TABLE, placeholders),
-                ['cancelled', stamp] + unawarded_ids)
+                'WHERE id IN ({1}) AND tenant_id = ?'.format(NEGOTIATION_LINE_TABLE, placeholders),
+                ['cancelled', stamp] + unawarded_ids + [current_tenant_id()])
         if no_award:
             released = _release_sourcing_edges(
                 ds, negotiation_id, ref_id='close:{0}:{1}'.format(
@@ -624,9 +627,10 @@ def start_evaluation(ds, negotiation_id: Any, *, user_id: Any = None,
             placeholders = ', '.join('?' * len(ids))
             ds.execute(
                 'UPDATE {0} SET status = ?, updated_at = ? '
-                'WHERE negotiation_id = ? AND status = ? AND id IN ({1})'.format(
-                    RESPONSE_TABLE, placeholders),
-                ['shortlisted', stamp, negotiation_id, 'submitted'] + ids)
+                'WHERE negotiation_id = ? AND status = ? AND id IN ({1}) '
+                'AND tenant_id = ?'.format(RESPONSE_TABLE, placeholders),
+                ['shortlisted', stamp, negotiation_id, 'submitted'] + ids
+                + [current_tenant_id()])
             shortlisted = ids
         write_business_audit(ds, AUDIT_OBJECT_TYPE, negotiation_id, 'start_evaluation',
                      user_id=user_id,
@@ -654,8 +658,10 @@ def cancel(ds, negotiation_id: Any, *, user_id: Any = None,
             ds, negotiation, 'cancel',
             extra_sets={'updated_at': stamp})
         ds.execute(
-            'UPDATE {0} SET status = ?, updated_at = ? WHERE negotiation_id = ?'
-            .format(NEGOTIATION_LINE_TABLE), ['cancelled', stamp, negotiation_id])
+            'UPDATE {0} SET status = ?, updated_at = ? '
+            'WHERE negotiation_id = ? AND tenant_id = ?'
+            .format(NEGOTIATION_LINE_TABLE),
+            ['cancelled', stamp, negotiation_id, current_tenant_id()])
         released = _release_sourcing_edges(
             ds, negotiation_id, ref_id='cancel:{0}:{1}'.format(
                 negotiation_id, stamp))
@@ -716,8 +722,9 @@ def convert_to_rfq(ds, negotiation_id: Any, *, user_id: Any = None) -> Dict[str,
         new_id = _inserted_id(cursor)
 
         lines = ds.query(
-            'SELECT * FROM {0} WHERE negotiation_id = ? ORDER BY line_no'.format(
-                NEGOTIATION_LINE_TABLE), [negotiation_id])
+            'SELECT * FROM {0} WHERE negotiation_id = ? AND tenant_id = ? '
+            'ORDER BY line_no'.format(NEGOTIATION_LINE_TABLE),
+            [negotiation_id, current_tenant_id()])
         for line in lines:
             ds.execute(
                 'INSERT INTO {0} (negotiation_id, line_no, line_type, item_id, '
@@ -751,18 +758,20 @@ def effective_responses(ds, negotiation_id: Any, *,
       · 头级 `valid_to` 早于当前日期时排除（空值视为长期有效）。
     """
     stamp = _now_text(now)
+    tid = current_tenant_id()
     return ds.query(
         'SELECT r.* FROM {0} r '
         '  JOIN (SELECT supplier_party_id, MAX(revision_no) AS max_revision '
-        '          FROM {0} WHERE negotiation_id = ? '
+        '          FROM {0} WHERE negotiation_id = ? AND tenant_id = ? '
         '         GROUP BY supplier_party_id) latest '
         '    ON latest.supplier_party_id = r.supplier_party_id '
         '   AND latest.max_revision = r.revision_no '
-        " WHERE r.negotiation_id = ? AND r.status NOT IN ('withdrawn', 'expired') "
+        " WHERE r.negotiation_id = ? AND r.tenant_id = ? "
+        "   AND r.status NOT IN ('withdrawn', 'expired') "
         "   AND (r.valid_to IS NULL OR r.valid_to = '' "
         '        OR date(r.valid_to) >= date(?)) '
         ' ORDER BY r.supplier_party_id ASC, r.id ASC'.format(RESPONSE_TABLE),
-        [negotiation_id, negotiation_id, stamp])
+        [negotiation_id, tid, negotiation_id, tid, stamp])
 
 
 def line_awarded_qty(ds, negotiation_id: Any) -> Dict[int, float]:
@@ -771,8 +780,9 @@ def line_awarded_qty(ds, negotiation_id: Any) -> Dict[int, float]:
         'SELECT l.negotiation_line_id AS negotiation_line_id, '
         '       SUM(l.awarded_qty) AS awarded '
         '  FROM {0} l JOIN {1} r ON r.id = l.response_id '
-        " WHERE r.negotiation_id = ? AND l.award_status = 'awarded' "
+        " WHERE r.negotiation_id = ? AND r.tenant_id = ? "
+        "   AND l.award_status = 'awarded' "
         ' GROUP BY l.negotiation_line_id'.format(RESPONSE_LINE_TABLE, RESPONSE_TABLE),
-        [negotiation_id])
+        [negotiation_id, current_tenant_id()])
     return {int(row.get('negotiation_line_id')): float(row.get('awarded') or 0)
             for row in rows}

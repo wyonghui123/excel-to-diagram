@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional
 from openpyxl import load_workbook
 
 from meta.core.models import registry
+from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.import_export_service import ImportExportService
 from meta.services.supplier_negotiation_service import (
     SupplierSourcingError,
@@ -81,9 +82,10 @@ def _resolve_code(ds, object_type: str, code: Any) -> Optional[int]:
     if not table:
         return None
     try:
-        rows = ds.query(
+        sql, params = apply_tenant_scope(
             'SELECT id FROM {0} WHERE code = ?'.format(table),
-            [str(code).strip()])
+            [str(code).strip()], table, data_source=ds)
+        rows = ds.query(sql, params)
     except Exception:  # noqa: BLE001 - 主数据表缺失按未命中处理
         return None
     return int(rows[0]['id']) if rows else None

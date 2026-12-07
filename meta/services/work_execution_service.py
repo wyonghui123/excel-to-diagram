@@ -33,6 +33,7 @@ from typing import Any, Dict, Iterable, List, NamedTuple, Optional
 from meta.core.meta_repository import MetaRepository
 from meta.core.state_action import apply_state
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.tenant_context import current_tenant_id
 from meta.core.asset_rule_codes import (
     LOC_CAPACITY_EXCEEDED, LOC_DG_SEGREGATION_VIOLATION, LOC_MIX_FORBIDDEN,
     LOC_STORAGE_CONDITION_MISMATCH, PACK_MIXING_VIOLATION, RULES)
@@ -927,8 +928,8 @@ class WorkExecutionService:
             return {'is_warehouse_task_required': 0,
                     'transaction_profile': 'none'}
         rows = self.ds.query(
-            'SELECT * FROM task_kind_profiles WHERE tenant_id = 1 AND kind = ?',
-            [kind])
+            'SELECT * FROM task_kind_profiles WHERE tenant_id = ? AND kind = ?',
+            [current_tenant_id(), kind])
         if not rows:
             raise InventoryError('TASK_KIND_UNKNOWN', '未注册的作业类型',
                                  {'task_kind': kind})

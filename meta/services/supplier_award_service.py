@@ -61,7 +61,7 @@ _PO_SEQUENCE_SQL = (
     '  FROM number_sequences seq '
     '  JOIN type_definitions t ON t.number_sequence_id = seq.id '
     " WHERE t.scope_bo = 'purchase_order' AND t.level = 'header' "
-    "   AND t.status = 'active' "
+    "   AND t.status = 'active' AND seq.tenant_id = ? "
     " ORDER BY (CASE WHEN t.code = 'PO_STD' THEN 0 ELSE 1 END), t.id LIMIT 1")
 
 _CONTRACT_SEQUENCE_SQL = (
@@ -70,7 +70,7 @@ _CONTRACT_SEQUENCE_SQL = (
     '  FROM number_sequences seq '
     '  JOIN type_definitions t ON t.number_sequence_id = seq.id '
     " WHERE t.scope_bo = 'purchase_contract' AND t.level = 'header' "
-    "   AND t.status = 'active' "
+    "   AND t.status = 'active' AND seq.tenant_id = ? "
     " ORDER BY (CASE WHEN t.code = 'PC' THEN 0 ELSE 1 END), t.id LIMIT 1")
 
 
@@ -87,7 +87,8 @@ def _currency_code(ds, currency_id: Any) -> Optional[str]:
     """币种 id → code；主数据缺失时返回 None。"""
     if currency_id in (None, ''):
         return None
-    row = _first(ds, 'SELECT code FROM currencies WHERE id = ?', [currency_id])
+    row = _first(ds, 'SELECT code FROM currencies WHERE id = ? AND tenant_id = ?',
+                 [currency_id, current_tenant_id()])
     return row.get('code') if row else None
 
 
@@ -124,11 +125,11 @@ def _resolve_tax_rate(ds, tax_code_id: Any, on_date: str) -> Optional[float]:
     try:
         rows = ds.query(
             'SELECT rate_percent FROM tax_rates '
-            ' WHERE tax_code_id = ? '
+            ' WHERE tax_code_id = ? AND tenant_id = ? '
             '   AND (effective_from IS NULL OR date(effective_from) <= date(?)) '
             '   AND (effective_to IS NULL OR date(effective_to) >= date(?)) '
             ' ORDER BY effective_from DESC, id DESC LIMIT 1',
-            [tax_code_id, on_date, on_date])
+            [tax_code_id, current_tenant_id(), on_date, on_date])
     except Exception:  # noqa: BLE001 - 税率表缺失按无税处理
         return None
     if not rows:
@@ -153,7 +154,7 @@ def _amounts(qty: float, unit_price: float,
 
 def _allocate_po_numbers(ds, supplier_ids: List[Any]) -> Dict[int, str]:
     """为一组供应商各分配一个 PO 号；序列缺失抛错（不静默生成假号）。"""
-    rows = ds.query(_PO_SEQUENCE_SQL, [])
+    rows = ds.query(_PO_SEQUENCE_SQL, [current_tenant_id()])
     if not rows:
         raise SupplierSourcingError(
             'PO_SEQUENCE_MISSING',
@@ -171,7 +172,7 @@ def _allocate_po_numbers(ds, supplier_ids: List[Any]) -> Dict[int, str]:
 
 def _allocate_contract_numbers(ds, supplier_ids: List[Any]) -> Dict[int, str]:
     """为一组供应商各分配一个合同号；PC 序列缺失抛错。"""
-    rows = ds.query(_CONTRACT_SEQUENCE_SQL, [])
+    rows = ds.query(_CONTRACT_SEQUENCE_SQL, [current_tenant_id()])
     if not rows:
         raise SupplierSourcingError(
             'CONTRACT_SEQUENCE_MISSING',
@@ -472,8 +473,8 @@ def _refresh_response_statuses(ds, negotiation_id: Any, stamp: str, *,
         '       COUNT(1) AS total, '
         "       SUM(CASE WHEN award_status = 'awarded' THEN 1 ELSE 0 END) AS awarded_lines, "
         "       SUM(CASE WHEN award_status = 'awarded' THEN awarded_qty ELSE 0 END) AS awarded_qty "
-        '  FROM {0} WHERE response_id IN ({1}) GROUP BY response_id'.format(
-            RESPONSE_LINE_TABLE, placeholders), response_ids)
+        '  FROM {0} WHERE response_id IN ({1}) AND tenant_id = ? GROUP BY response_id'.format(
+            RESPONSE_LINE_TABLE, placeholders), response_ids + [current_tenant_id()])
     by_response = {int(row['response_id']): row for row in stats}
     for response in responses:
         status = str(response.get('status'))
@@ -738,7 +739,8 @@ def _resolve_rate_refs(ds) -> tuple:
     """解析 key_schema_id / rate_type_id；缺失返回 (0, 0)。"""
     key_row = _first(ds, 'SELECT id FROM key_schemas ORDER BY id LIMIT 1', [])
     type_row = _first(
-        ds, "SELECT id FROM rate_types WHERE rate_class = 'price' ORDER BY id LIMIT 1", [])
+        ds, "SELECT id FROM rate_types WHERE rate_class = 'price' "
+            'AND tenant_id = ? ORDER BY id LIMIT 1', [current_tenant_id()])
     return (int(key_row['id']) if key_row else 0,
             int(type_row['id']) if type_row else 0)
 
@@ -883,8 +885,9 @@ def create_po_drafts(ds, negotiation: Dict[str, Any],
         'SELECT l.source_quotation_line_id '
         '  FROM purchase_order_lines l '
         '  JOIN purchase_orders po ON po.id = l.order_id '
-        ' WHERE l.source_quotation_line_id IN ({0}) '
-        "   AND po.status <> 'cancelled'".format(placeholders), row_ids)
+        ' WHERE l.source_quotation_line_id IN ({0}) AND l.tenant_id = ? '
+        "   AND po.status <> 'cancelled'".format(placeholders),
+        row_ids + [current_tenant_id()])
     existing = {int(row['source_quotation_line_id']) for row in existing_rows
                 if row.get('source_quotation_line_id') is not None}
 
@@ -1032,7 +1035,8 @@ def _resolve_contract_type_ids(ds, required_lines: set) -> tuple:
 
 def _supplier_label(ds, supplier_id: int) -> str:
     try:
-        row = _first(ds, 'SELECT name FROM parties WHERE id = ?', [supplier_id])
+        row = _first(ds, 'SELECT name FROM parties WHERE id = ? AND tenant_id = ?',
+                     [supplier_id, current_tenant_id()])
     except Exception:
         row = None
     return (row or {}).get('name') or '供应商 {0}'.format(supplier_id)
