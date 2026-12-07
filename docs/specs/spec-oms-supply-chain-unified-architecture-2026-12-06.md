@@ -1,7 +1,7 @@
 # 全渠道供应链对象统一架构（OMS / 零售 / 电商）
 
-> 状态：**评审稿 v5（2026-12-07 修订：v3 单一事实与元数据复核、v4 逆向与拒收闭环、v5 履约行 vs SAP 模式二次深入）**
-> 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据、v4 逆向与拒收、v5 二次深入）
+> 状态：**评审稿 v6（2026-12-07 修订：v3 单一事实与元数据复核、v4 逆向与拒收闭环、v5 履约行 vs SAP 二次深入、v6 其他头部产品横向对照）**
+> 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据、v4 逆向与拒收、v5 二次深入、v6 横向研究）
 > 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
 > 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
 > 代码依据：
@@ -626,6 +626,30 @@ SAP SD 的相关实体是：销售订单头 `VBAK` → 行 `VBAP` → **计划�
 2. **可借鉴**：Oracle 的履约行拆分语义与状态对外契约；SAP 的交付 due list + BOP 作为**兜底批处理**（我们缺这个“批处理兜底”，全部实时推进，异常时没有降级通道）。
 3. **必须补的短板**（与 §6.10 / §6.11 / §12 一致）：ATP/寻源规则、履约头写入边界（防第二写入口）、采购在途与提货、服务工单接线、规模压测与归档策略。
 4. **不追的部分**：Oracle 的 GOP 级调度引擎与 SAP 的财务成本核算，本 spec 不做，靠集成边界划清。
+
+##### 2.7.7.10 横向：其他头部 OMS / ERP 的履约层建模
+
+| 产品 | 承诺层 | 执行层（分配单元） | 物理层 | 拆分 / 改派 | 退货 | 与我们最像的点 |
+|---|---|---|---|---|---|---|
+| **Salesforce OMS** | `OrderSummary / OrderItemSummary`（聚合视图，非独立承诺对象） | `FulfillmentOrder`（按 **location + delivery method + recipient** 分组）+ `FulfillmentOrderLineItem` | `Shipment / ShipmentItem` | 按地点自动建多个 FO；未履约可行级改派 | `ReturnOrder / ReturnOrderLineItem` | **组头 + 行**双层执行，与我们 `fulfillment_orders` + line 同构 |
+| **Shopify** | `Order / LineItem`（承诺弱） | `FulfillmentOrder`（每个 location 一个）+ line item（带 `assigned_location`） | `Fulfillment` | 结账按库存自动拆 FO；已履约行不可改派，未履约可 move | `Return / Refund` | 按地点拆分 + 行级数量（`remaining_quantity`） |
+| **IBM Sterling OMS** | `Order / OrderLine` | **`Order Release`**（按 ship node 拆，可 split/改派） | `Shipment / ShipmentLine` | Release 级拆分、改派；DOM 输出分派结果 | Return Order | **与我们同构度最高**：Release 就是“履约行”，且是 DOM 核心对象 |
+| **Fluent OMS** | `Order / OrderItem` | `Fulfillment`（location + delivery type）+ `Fulfillment Item` | `Article`（包裹） | 部分履约；行上有 `requested / available / filled / rejectedQty` | Return | **行上四量**（含 rejectedQty）与我们 `qty_requested/qty_shipped` + 拒收口径一致 |
+| **Dynamics 365** | 销售订单 + **delivery schedule**（多批次承诺） | 无独立履约行；Commerce POS 的 order fulfillment 只是门店作业台 | `Shipment / Load / 仓库作业` | 部分履约、门店自提、POS 接单/发货 | Return Order | 与 SAP 同类的“两层 ERP + 门店作业台” |
+| **NetSuite** | 销售订单（commitment） | 无履约行 | `Item Fulfillment` | 部分履约；无寻源/改派对象 | RMA + Item Receipt | 纯两层：订单 → 发货 |
+
+**六条结论**
+
+1. **分界线是“是否做跨渠道寻源/拆单”**：SAP / D365 / NetSuite 不做行级寻源，因此两层够用；Salesforce / Shopify / Sterling / Fluent 做寻源与拆单，因此都有独立执行对象。**没有例外。**
+2. **执行对象有两种形态**：① 行级执行行（Sterling Release、Oracle FL），挂在订单行下；② 组级履约单 + 行（Salesforce FO、Shopify FO、Fluent Fulfillment），按地点/交付方式/收件人分组。**我方是②，不是自创**。
+3. **承诺层只有 ERP 显式建**（SAP 计划行、D365 delivery schedule）；OMS 产品普遍不建独立承诺对象。我方保留计划行是“ERP 承诺 + OMS 执行”的混合形态，属于三者中唯一双显式，需靠守恒校验兜住成本。
+4. **改派规则业界一致**：Shopify 明确“已履约行不可改派、未履约可 move”；Sterling Release 可 split；Salesforce 可重建 FO。我方“未接单/未发运可改派、`rejected` 后重派新行”已覆盖（§6.2/§6.9 状态机），无缺口。
+5. **退货全部独立成单**：Salesforce `ReturnOrder`、Shopify `Return`、NetSuite RMA、Sterling Return——**没有任何产品把退货塞进正向履约行**，佐证 §6.12 的逆向独立建模。
+6. **可借鉴的两点**：
+   - Fluent 的 `available_qty`（分配时点的可供量快照）：我方向导源结果只有 `qty_requested`，缺“当时该仓可供多少”的快照，事后无法解释为何只分这么多 → 建议 v464 补 `allocated_available_qty`（只读快照，非事实）。
+   - Salesforce/Shopify/Fluent 的履约单分组键统一为 **location + delivery method + recipient**；我方 `fulfillment_orders` 只写了“跨订单分组头”，**分组键未定义** → 建议在 §6.2 明确为同一组键，否则同一门店同一收件人会产生多个头，拆合单不可控。
+
+**不追**：Manhattan 的 AI 寻源/承诺引擎（能力层，靠集成）；Shopify 的 checkout 级库存拆分（我们不在下单时锁仓，走分配时拆分）。
 
 ### 2.8 其他头部产品的补充研究（第一部分 / 第二部分）
 
@@ -1692,6 +1716,8 @@ purchase_order_line(line_type=service, service_start/end)
 9. 销售服务工单自动接线（`work_order.dispatch` 在 api/src 无调用点）放在哪个 SP？
 10. 采购在途与提货方式是否本轮建模？（**暂定**：不建模；若需要，最小方案见 §6.10）
 11. 采购退货的供应商 RMA 单号与 debit note 归属？（**暂定**：RMA 不建字段，用原因码 + 备注；贷项归应付域；`return_to_vendor` 暂走“先入库再退”，见 §6.12.5）
+12. 履约单分组键是否固定为 `location + delivery_method + recipient`？（**暂定**：是，与 Salesforce/Shopify/Fluent 对齐，避免同一门店同一收件人产生多个头，见 §2.7.7.10）
+13. 履约行是否补 `allocated_available_qty` 分配时可供量只读快照？（**暂定**：是，v464 增加，用于解释“为何只分这么多”，见 §2.7.7.10）
 
 ---
 
