@@ -418,11 +418,12 @@ def _create_person_party_id(conn, object_id: str,
 
 def _person_strong_identity(conn, party_id: int):
     """取人员最新一条证件的 (id_type, id_number_hash)；无证件返回 (None, None)。"""
-    row = _fetch_one(
+    sql, params = _scoped(
         conn,
         'SELECT id_type, id_number_hash FROM person_identifications '
         'WHERE person_id = ? ORDER BY id DESC LIMIT 1',
-        (party_id,))
+        [party_id], 'person_identifications')
+    row = _fetch_one(conn, sql, params)
     if not row:
         return None, None
     return row.get('id_type'), row.get('id_number_hash')

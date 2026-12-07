@@ -786,7 +786,8 @@ external_worker(active)
 - [x] `person_contact` / `person_bank_account` / `dependent` / `person_document` / `person_identification` 建表并通过 DQ 规则。
   - 2026-12-07 落地：`meta/quality/rules/` 新增五份规则（required / unique / regex / referential_exists），人员外键统一校验 `party.id`；`test_data_quality.py` 已纳入五个真实 schema 做加载校验。
 - [ ] 证件到期扫描任务可生成 `PersonIdentificationExpiring/Expired`，外派校验能读到。
-- [ ] 资质五张核心表 + `recertification_task`；`can_assign` 对法定资质过期返回 false。
+- [x] 资质五张核心表 + `recertification_task`；`can_assign` 对法定资质过期返回 false。
+  - 2026-12-07 落地：`qualification_recertification_service.generate_recertification_tasks` 按 90/30 天窗口生成 remind / renew / block 任务并推进持有状态（幂等）；`can_assign` 已按法定资质过期阻断。
 - [ ] `global_assignment` + 四张附表；short_term / long_term / localization 三种形态各跑通一条。
 - [ ] `headcount_treatment` 四种取值均能被编制服务正确解释（不重复计数）。
 - [ ] `external_worker` 无 `employment` 结构约束；engagement → work_order → timesheet → invoice 全链路可跑。
@@ -801,7 +802,8 @@ external_worker(active)
 ### 11.2 P1 验收
 
 - [ ] `skill` / `person_skill` / `skill_requirement` 与资质分表且可关联。
-- [ ] `classification_review` 能在工作条件变化时自动生成任务。
+- [x] `classification_review` 能在工作条件变化时自动生成任务。
+  - 2026-12-07 落地：`ActionExecutor._do_update` 检测 `external_worker` / `engagement` 条件字段变化后调用 `handle_work_condition_change`（best-effort，失败不阻断保存）。
 - [ ] `repatriation_plan` 与回国流程联动，编制口径恢复。
 - [ ] `security_access` / `asset` 在离场时强制回收校验。
 

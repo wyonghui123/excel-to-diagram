@@ -975,6 +975,58 @@ class ActionExecutor:
             }],
         )
 
+    #: [P1 §11.2 2026-12-07] 工作条件字段：变更后需自动生成分类复核待办
+    _CLASSIFICATION_CONDITION_FIELDS = {
+        'external_worker': frozenset({
+            'worker_category', 'engagement_id', 'work_location_id',
+            'start_date', 'end_date',
+        }),
+        'engagement': frozenset({
+            'engagement_type', 'start_date', 'end_date', 'location_id',
+            'billing_model', 'budget_amount', 'currency_code',
+        }),
+    }
+
+    def _trigger_classification_review(self, object_id: str, record_id: Any,
+                                       original_data: Optional[Dict[str, Any]],
+                                       data: Dict[str, Any],
+                                       cr_ctx: Optional[Dict[str, Any]] = None) -> None:
+        """[P1 §11.2 2026-12-07] 工作条件变更后自动生成分类复核待办。
+
+        best-effort：复核任务生成失败不阻断主保存（与创建期查重同为 fail-open）。
+        仅当条件字段真实变化时触发；幂等由服务层（在途任务检查）保证。
+        """
+        condition_fields = self._CLASSIFICATION_CONDITION_FIELDS.get(object_id)
+        if not condition_fields or not original_data:
+            return
+        changed = sorted(
+            field for field in condition_fields
+            if field in data
+            and (original_data.get(field) or '') != (data.get(field) or '')
+        )
+        if not changed:
+            return
+        actor = (cr_ctx or {}).get('user')
+        if not actor:
+            current = _current_actor() or {}
+            actor = (current.get('username') or current.get('name')
+                     or current.get('id'))
+        requested_by = str(actor) if actor not in (None, '') else 'system'
+        try:
+            from meta.services.external_worker_classification_service import (
+                handle_work_condition_change,
+            )
+            if object_id == 'external_worker':
+                handle_work_condition_change(
+                    self.ds, external_worker_id=record_id,
+                    changed_fields=changed, requested_by=requested_by)
+            else:
+                handle_work_condition_change(
+                    self.ds, engagement_id=record_id,
+                    changed_fields=changed, requested_by=requested_by)
+        except Exception:
+            return
+
     def _check_unique_constraint(self, meta_object: MetaObject, field: MetaField, field_value: Any) -> bool:
         """检查唯一性约束是否冲突
 
@@ -2347,7 +2399,11 @@ class ActionExecutor:
                 )
             
             updated_data = self.ds.find_by_id(meta_object.table_name, id_value)
-            
+
+            # [P1 §11.2 2026-12-07] 工作条件变更 → 自动生成分类复核待办（失败不阻断保存）
+            self._trigger_classification_review(
+                meta_object.id, id_value, original_data, data, cr_ctx)
+
             result = ActionResult.ok(
                 data=updated_data,
                 message="{0} updated successfully".format(meta_object.name)

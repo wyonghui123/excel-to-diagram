@@ -501,6 +501,93 @@ def test_create_allows_unique_person_identity(tmp_path):
     assert ds.query("SELECT COUNT(*) AS c FROM external_workers")[0]["c"] == 1
 
 
+def _setup_worker_condition_db(ds):
+    """[P1 §11.2] 工作条件变更触发分类复核所需的最小表结构。"""
+    ds.execute("""CREATE TABLE IF NOT EXISTS external_workers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER DEFAULT 1,
+        person_id INTEGER, name TEXT, worker_category TEXT,
+        engagement_id INTEGER, work_location_id INTEGER,
+        start_date TEXT, end_date TEXT, status TEXT)""")
+    ds.insert('external_workers', {
+        'id': 1, 'tenant_id': 1, 'person_id': 100, 'name': '张三',
+        'worker_category': 'contractor', 'engagement_id': 10,
+        'work_location_id': 20, 'start_date': '2026-01-01',
+        'end_date': '2026-12-31', 'status': 'active',
+    })
+    register_table_name('external_workers')
+
+
+def _external_worker_update_object():
+    return MetaObject(
+        id="external_worker",
+        name="外部人员",
+        table_name="external_workers",
+        fields=[
+            MetaField(id="id", name="ID", field_type=FieldType.INTEGER,
+                      db_column="id", required=True, unique=True),
+            MetaField(id="name", name="姓名", field_type=FieldType.STRING,
+                      db_column="name"),
+            MetaField(id="worker_category", name="用工类别",
+                      field_type=FieldType.STRING, db_column="worker_category"),
+            MetaField(id="engagement_id", name="用工单",
+                      field_type=FieldType.INTEGER, db_column="engagement_id"),
+        ],
+        actions=[
+            MetaAction(id="crud_update", name="更新", action_type=ActionType.CRUD,
+                       method="PUT", path="/api/external_workers/{id}"),
+        ],
+    )
+
+
+def test_update_work_condition_triggers_classification_review(
+        tmp_path, monkeypatch):
+    """[P1 §11.2] 工作条件字段变化 → 自动生成分类复核待办。"""
+    from meta.services import external_worker_classification_service as svc
+
+    calls = []
+    monkeypatch.setattr(
+        svc, 'handle_work_condition_change',
+        lambda data_source, **kwargs: calls.append(kwargs) or {'requested': 1})
+
+    ds = SQLiteAdapter()
+    ds.connect(path=str(tmp_path / "worker_review.db"))
+    create_audit_logs(ds)
+    _setup_worker_condition_db(ds)
+    executor = ActionExecutor(ds, RuleEngine(ds), audit_enabled=True)
+    obj = _external_worker_update_object()
+
+    result = executor.execute(obj, "crud_update", {
+        "id": 1, "worker_category": "employee"})
+
+    assert result.success, result.message
+    assert len(calls) == 1
+    assert calls[0]['external_worker_id'] == 1
+    assert calls[0]['changed_fields'] == ['worker_category']
+    assert calls[0]['requested_by'] == 'system'
+
+
+def test_update_without_condition_change_skips_review(tmp_path, monkeypatch):
+    """[P1 §11.2] 非工作条件字段变化不触发复核。"""
+    from meta.services import external_worker_classification_service as svc
+
+    calls = []
+    monkeypatch.setattr(
+        svc, 'handle_work_condition_change',
+        lambda data_source, **kwargs: calls.append(kwargs) or {'requested': 1})
+
+    ds = SQLiteAdapter()
+    ds.connect(path=str(tmp_path / "worker_no_review.db"))
+    create_audit_logs(ds)
+    _setup_worker_condition_db(ds)
+    executor = ActionExecutor(ds, RuleEngine(ds), audit_enabled=True)
+
+    result = executor.execute(_external_worker_update_object(), "crud_update", {
+        "id": 1, "name": "张三改名"})
+
+    assert result.success, result.message
+    assert calls == []
+
+
 def run_all_tests():
     print("=" * 60)
     print("ActionExecutor 集成测试")
