@@ -1,0 +1,40 @@
+# 数据质量规则：人员证明文书（person_document）
+# 真源：spec-hcm-person-qualification-mobility-outsourcing-2026-12-05 §9.2
+# 闭集 check：required / unique / referential_exists；只读扫描，不阻断写入，不落表。
+# document_no 可空（有制式编号才填），unique 检查器自动跳过 null / '' 行。
+version: 1
+rules:
+  - id: person_document_person_required
+    object: person_document
+    severity: error
+    check: required
+    field: person_id
+
+  - id: person_document_type_required
+    object: person_document
+    severity: error
+    check: required
+    field: document_type_code
+
+  - id: person_document_ref_required
+    object: person_document
+    severity: error
+    check: required
+    field: document_ref
+
+  - id: person_document_person_ref
+    object: person_document
+    severity: error
+    check: referential_exists
+    field: person_id
+    params:
+      target_object: party
+      target_field: id
+
+  - id: person_document_no_unique
+    object: person_document
+    severity: warning
+    check: unique
+    field: document_no
+    params:
+      group: [person_id, document_type_code]

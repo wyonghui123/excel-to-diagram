@@ -162,7 +162,9 @@ class TestLoadRules:
         schemas = Path(PROJECT_ROOT) / 'meta' / 'schemas'
         metas = {}
         for object_id in ('party', 'item_uom_conversion', 'sales_order_line',
-                          'purchase_order_line', 'item_xref'):
+                          'purchase_order_line', 'item_xref',
+                          'person_contact', 'person_bank_account', 'dependent',
+                          'person_document', 'person_identification'):
             raw = yaml.safe_load(
                 (schemas / '{0}.yaml'.format(object_id)).read_text(encoding='utf-8'))
             metas[object_id] = parse_meta_object(raw, object_id + '.yaml')
@@ -175,6 +177,14 @@ class TestLoadRules:
             'item_uom_factor_positive',
             'sales_line_customer_item_code_snapshot',
             'purchase_line_supplier_item_code_snapshot',
+            'person_contact_person_ref',
+            'person_contact_value_unique',
+            'person_bank_account_no_hash_unique',
+            'person_bank_account_no_hash_format',
+            'dependent_member_person_ref',
+            'person_document_no_unique',
+            'person_identification_no_hash_unique',
+            'person_identification_person_ref',
         } <= {rule.id for rule in rules}
 
 

@@ -1,0 +1,40 @@
+# 数据质量规则：人员家庭成员（dependent）
+# 真源：spec-hcm-person-qualification-mobility-outsourcing-2026-12-05 §9.2
+# 闭集 check：required / referential_exists；只读扫描，不阻断写入，不落表。
+version: 1
+rules:
+  - id: dependent_person_required
+    object: dependent
+    severity: error
+    check: required
+    field: person_id
+
+  - id: dependent_full_name_required
+    object: dependent
+    severity: error
+    check: required
+    field: full_name
+
+  - id: dependent_start_required
+    object: dependent
+    severity: error
+    check: required
+    field: effective_start_date
+
+  - id: dependent_person_ref
+    object: dependent
+    severity: error
+    check: referential_exists
+    field: person_id
+    params:
+      target_object: party
+      target_field: id
+
+  - id: dependent_member_person_ref
+    object: dependent
+    severity: error
+    check: referential_exists
+    field: dependent_person_id
+    params:
+      target_object: party
+      target_field: id

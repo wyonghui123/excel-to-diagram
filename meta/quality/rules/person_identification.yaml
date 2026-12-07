@@ -1,0 +1,57 @@
+# 数据质量规则：人员证件（person_identification）
+# 真源：spec-hcm-person-qualification-mobility-outsourcing-2026-12-05 §9.2（DQ3 同类型证件 hash 全历史不重复）
+# 闭集 check：required / unique / regex / referential_exists；只读扫描，不阻断写入，不落表。
+version: 1
+rules:
+  - id: person_identification_person_required
+    object: person_identification
+    severity: error
+    check: required
+    field: person_id
+
+  - id: person_identification_type_required
+    object: person_identification
+    severity: error
+    check: required
+    field: id_type
+
+  - id: person_identification_no_required
+    object: person_identification
+    severity: error
+    check: required
+    field: id_number_hash
+
+  - id: person_identification_country_required
+    object: person_identification
+    severity: error
+    check: required
+    field: issuing_country
+
+  - id: person_identification_issue_date_required
+    object: person_identification
+    severity: error
+    check: required
+    field: issue_date
+
+  - id: person_identification_person_ref
+    object: person_identification
+    severity: error
+    check: referential_exists
+    field: person_id
+    params:
+      target_object: party
+      target_field: id
+
+  - id: person_identification_no_hash_unique
+    object: person_identification
+    severity: error
+    check: unique
+    field: id_number_hash
+
+  - id: person_identification_no_hash_format
+    object: person_identification
+    severity: warning
+    check: regex
+    field: id_number_hash
+    params:
+      pattern: '^[0-9a-fA-F]{64}$'

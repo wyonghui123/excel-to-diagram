@@ -783,7 +783,8 @@ external_worker(active)
 
 ### 11.1 P0 验收
 
-- [ ] `person_contact` / `person_bank_account` / `dependent` / `person_document` / `person_identification` 建表并通过 DQ 规则。
+- [x] `person_contact` / `person_bank_account` / `dependent` / `person_document` / `person_identification` 建表并通过 DQ 规则。
+  - 2026-12-07 落地：`meta/quality/rules/` 新增五份规则（required / unique / regex / referential_exists），人员外键统一校验 `party.id`；`test_data_quality.py` 已纳入五个真实 schema 做加载校验。
 - [ ] 证件到期扫描任务可生成 `PersonIdentificationExpiring/Expired`，外派校验能读到。
 - [ ] 资质五张核心表 + `recertification_task`；`can_assign` 对法定资质过期返回 false。
 - [ ] `global_assignment` + 四张附表；short_term / long_term / localization 三种形态各跑通一条。

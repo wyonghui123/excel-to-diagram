@@ -1,0 +1,51 @@
+# 数据质量规则：人员银行账户（person_bank_account）
+# 真源：spec-hcm-person-qualification-mobility-outsourcing-2026-12-05 §9.2（DQ8 同币种仅一条 primary 见服务层）
+# 闭集 check：required / unique / regex / referential_exists；只读扫描，不阻断写入，不落表。
+version: 1
+rules:
+  - id: person_bank_account_person_required
+    object: person_bank_account
+    severity: error
+    check: required
+    field: person_id
+
+  - id: person_bank_account_no_required
+    object: person_bank_account
+    severity: error
+    check: required
+    field: account_no_hash
+
+  - id: person_bank_account_currency_required
+    object: person_bank_account
+    severity: error
+    check: required
+    field: currency_code
+
+  - id: person_bank_account_start_required
+    object: person_bank_account
+    severity: error
+    check: required
+    field: effective_start_date
+
+  - id: person_bank_account_person_ref
+    object: person_bank_account
+    severity: error
+    check: referential_exists
+    field: person_id
+    params:
+      target_object: party
+      target_field: id
+
+  - id: person_bank_account_no_hash_unique
+    object: person_bank_account
+    severity: error
+    check: unique
+    field: account_no_hash
+
+  - id: person_bank_account_no_hash_format
+    object: person_bank_account
+    severity: warning
+    check: regex
+    field: account_no_hash
+    params:
+      pattern: '^[0-9a-fA-F]{64}$'
