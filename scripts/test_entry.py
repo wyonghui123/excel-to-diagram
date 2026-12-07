@@ -431,19 +431,48 @@ def _base_db_stamp_path() -> Path:
     return RESULTS_DIR / 'base_test.db.stamp.json'
 
 
-def _is_snapshot_reusable(src: Path) -> bool:
-    """源库与快照均未变（快照生成后无测试写入）时才可复用。
+def _src_schema_fingerprint(src: Path) -> str:
+    """源库 DDL + YAML 声明指纹；任一步失败返回空串（视为不可复用）。
 
-    仅比较文件大小/mtime 不够：测试写入后再删除同量页会让大小重新相等，
-    因此记录生成瞬间的快照指纹，任何写入都会让 mtime_ns 变化从而失效。
+    [TEST-EFF P1-2] 旧实现对比源库 mtime_ns：开发服务只要提交一条业务数据，
+    快照就失效，每轮重做 205MB 备份 + ~2.6s schema 预热。测试依赖的是表结构
+    与用例自建数据，不是开发库里的业务行，所以指纹只覆盖 DDL 与 YAML 声明
+    （YAML 变更会改变期望结构，需重建模板并重新预热）。
     """
+    import hashlib
+    import sqlite3
+
+    parts = []
+    try:
+        conn = sqlite3.connect(f'file:{src.as_posix()}?mode=ro', uri=True, timeout=10)
+        try:
+            for row in conn.execute(
+                    'SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name'):
+                parts.append('|'.join('' if c is None else str(c) for c in row))
+        finally:
+            conn.close()
+        schema_dir = PROJECT_ROOT / 'meta' / 'schemas'
+        for p in sorted(schema_dir.rglob('*.yaml')):
+            st = p.stat()
+            parts.append(f'{p.relative_to(schema_dir).as_posix()}:{st.st_size}:{st.st_mtime_ns}')
+    except (OSError, sqlite3.Error):
+        return ''
+    return hashlib.sha256('\n'.join(parts).encode('utf-8')).hexdigest()
+
+
+def _is_snapshot_reusable(src: Path, src_fp: str) -> bool:
+    """源库 schema 指纹与快照文件均未变时才可复用。
+
+    快照本身的 size/mtime 必须与落盘时一致（测试写入会让 mtime_ns 变化），
+    源库则只比 schema 指纹，避免开发库的数据写入把模板判废。
+    """
+    if not src_fp:
+        return False
     try:
         stamp = json.loads(_base_db_stamp_path().read_text(encoding='utf-8'))
-        s_stat = src.stat()
         d_stat = _base_db_path().stat()
         return (
-            stamp.get('src_size') == s_stat.st_size
-            and stamp.get('src_mtime_ns') == s_stat.st_mtime_ns
+            stamp.get('src_fp') == src_fp
             and stamp.get('base_size') == d_stat.st_size
             and stamp.get('base_mtime_ns') == d_stat.st_mtime_ns
         )
@@ -451,14 +480,14 @@ def _is_snapshot_reusable(src: Path) -> bool:
         return False
 
 
-def _stamp_snapshot(src: Path) -> None:
-    """记录「源库 + 快照」指纹（在预热之后调用，预热写库也纳入基准）。"""
+def _stamp_snapshot(src_fp: str) -> None:
+    """记录「源库 schema 指纹 + 快照」指纹（在瘦身/预热之后调用）。"""
+    if not src_fp:
+        return
     try:
-        s_stat = src.stat()
         d_stat = _base_db_path().stat()
         _base_db_stamp_path().write_text(json.dumps({
-            'src_size': s_stat.st_size,
-            'src_mtime_ns': s_stat.st_mtime_ns,
+            'src_fp': src_fp,
             'base_size': d_stat.st_size,
             'base_mtime_ns': d_stat.st_mtime_ns,
         }), encoding='utf-8')
@@ -466,15 +495,48 @@ def _stamp_snapshot(src: Path) -> None:
         pass
 
 
+# [TEST-EFF P1-2] 开发/历史运行累积的日志类数据：用例只依赖 schema 和自建数据，
+# 带进模板只会让每个 worker 多复制 180MB+（实测 205MB -> 19MB，复制 1.9s -> 0.2s）。
+# change_events 通过外键引用 audit_logs，一并清空以保持引用完整。
+_PRUNE_TABLES = ('audit_logs', 'change_events', 'task_events', 'import_staging_rows')
+
+
+def _prune_template_db(db_path: Path) -> None:
+    """清空模板中的运行残留并 VACUUM 回收空间；失败只降级为「模板偏大」。"""
+    import sqlite3
+
+    try:
+        conn = sqlite3.connect(str(db_path), timeout=60)
+    except sqlite3.Error as e:
+        print(f'[TEST-DB] 模板瘦身跳过 ({e})')
+        return
+    try:
+        conn.execute('PRAGMA foreign_keys=OFF')
+        removed = 0
+        for table in _PRUNE_TABLES:
+            try:
+                removed += conn.execute(f'DELETE FROM "{table}"').rowcount
+            except sqlite3.Error:
+                continue
+        conn.commit()
+        if removed:
+            conn.execute('VACUUM')
+    except sqlite3.Error as e:
+        print(f'[TEST-DB] 模板瘦身跳过 ({e})')
+    finally:
+        conn.close()
+
+
 def _make_run_copy(template: str) -> str:
     """复制只读模板 base_test.db 为本轮工作库，测试写入不污染模板指纹。"""
     import sqlite3
 
     dst = RESULTS_DIR / 'worker_run.db'
-    try:
-        dst.unlink()
-    except OSError:
-        pass
+    for suffix in ('', '-wal', '-shm'):
+        try:
+            Path(f'{dst}{suffix}').unlink()
+        except OSError:
+            pass
     src_conn = sqlite3.connect(f'file:{Path(template).as_posix()}?mode=ro', uri=True, timeout=10)
     try:
         dst_conn = sqlite3.connect(str(dst))
@@ -532,7 +594,8 @@ def _prepare_shared_db(cmd: list):
     if not src.exists():
         return None
 
-    if _is_snapshot_reusable(src):
+    src_fp = _src_schema_fingerprint(src)
+    if _is_snapshot_reusable(src, src_fp):
         print('[TEST-DB] 复用 base_test.db 快照（含 schema 预热）')
         return str(_base_db_path())
 
@@ -552,9 +615,12 @@ def _prepare_shared_db(cmd: list):
         _cleanup_shared_db()
         return None
 
-    print(f'[TEST-DB] base_test.db 已生成 ({_base_db_path().stat().st_size // 1048576}MB)')
+    before_mb = _base_db_path().stat().st_size // 1048576
+    _prune_template_db(_base_db_path())
+    after_mb = _base_db_path().stat().st_size // 1048576
+    print(f'[TEST-DB] base_test.db 已生成 ({before_mb}MB -> {after_mb}MB)')
     _warm_schema_guard(str(_base_db_path()))
-    _stamp_snapshot(src)
+    _stamp_snapshot(src_fp)
     return str(_base_db_path())
 
 

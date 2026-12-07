@@ -640,17 +640,11 @@ def _snapshot_db(src, dst):
     `Connection.backup()` 由 SQLite 按页加锁复制，得到的是一致性快照，
     且同样只读源库；失败（非 SQLite 文件 / 权限 / 独占锁）再回落 copy2。
 
-    另外做一次幂等短路：上一轮中断残留的 worker 库若与源库同尺寸且不比源旧，
-    直接复用，省掉一次 164MB 复制（懒复制的最小可用形态）。
+    [TEST-EFF P1-2] 不再按 size/mtime 短路复用上一轮残留的 worker 库：
+    被测试写过的库同样"尺寸相近且更新"，无法与干净副本区分，复用会把上
+    一轮的数据带进新进程。模板已瘦身到 ~19MB，复制开销不再是瓶颈。
     """
     dst_path = Path(dst)
-    try:
-        d_stat, s_stat = dst_path.stat(), Path(src).stat()
-        if d_stat.st_size == s_stat.st_size and d_stat.st_mtime >= s_stat.st_mtime:
-            return
-    except OSError:
-        pass
-
     for suffix in ('', '-wal', '-shm'):
         stale = Path(str(dst_path) + suffix)
         try:
