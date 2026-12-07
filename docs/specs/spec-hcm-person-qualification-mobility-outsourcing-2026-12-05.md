@@ -791,7 +791,8 @@ external_worker(active)
 - [ ] `external_worker` 无 `employment` 结构约束；engagement → work_order → timesheet → invoice 全链路可跑。
 - [ ] `external_worker.person_id NOT NULL` 生效；无 `party(person)` 不得建 worker。
 - [ ] 外部人员入场默认建 `user`，只授外部人员权限集；离场停用账号、保留 party。
-- [ ] 建 `employee` / `external_worker` 前调用 `person_match_check`；重复证件不得新建 party。
+- [x] 建 `employee` / `external_worker` 前调用 `person_match_check`；重复证件不得新建 party。
+  - 2026-12-07 落地：`ActionExecutor._do_create` → `check_create_person_duplicate`，强匹配（同证件已挂其它 party）阻断创建并提示复用已有人员。
 - [ ] `MergePerson` 可迁移联系、证件、资质与类型记录；`employee` 之间不可合并。
 - [ ] 事件 outbox 支持幂等消费与按区间重放。
 - [ ] L3/L4 字段加密与访问审计生效。

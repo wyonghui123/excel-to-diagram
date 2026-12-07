@@ -410,6 +410,97 @@ class TestReadonlyAlwaysOnCreate:
         assert 'lifecycle_status' not in data
 
 
+def _setup_person_duplicate_db(ds):
+    """[P0-4 §3.6] 建人前置查重所需的最小表结构。"""
+    ds.execute("""CREATE TABLE IF NOT EXISTS parties (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, name TEXT,
+        party_type TEXT, status TEXT)""")
+    ds.execute("""CREATE TABLE IF NOT EXISTS person_profiles (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, party_id INTEGER, email TEXT)""")
+    ds.execute("""CREATE TABLE IF NOT EXISTS person_identifications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER,
+        id_type TEXT, id_number_hash TEXT)""")
+    ds.execute("""CREATE TABLE IF NOT EXISTS employees (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, person_profile_id INTEGER)""")
+    ds.execute("""CREATE TABLE IF NOT EXISTS external_workers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER,
+        birth_date TEXT, name TEXT)""")
+    ds.insert('parties', {'id': 100, 'code': 'P100', 'name': '张三',
+                          'party_type': 'person', 'status': 'active'})
+    ds.insert('parties', {'id': 200, 'code': 'P200', 'name': '张三重复',
+                          'party_type': 'person', 'status': 'active'})
+    ds.insert('person_identifications', {'person_id': 100, 'id_type': 'passport',
+                                         'id_number_hash': 'HASH-A'})
+    ds.insert('person_identifications', {'person_id': 200, 'id_type': 'passport',
+                                         'id_number_hash': 'HASH-A'})
+    register_table_name('parties')
+    register_table_name('person_profiles')
+    register_table_name('person_identifications')
+    register_table_name('employees')
+    register_table_name('external_workers')
+
+
+def _external_worker_object():
+    return MetaObject(
+        id="external_worker",
+        name="外部人员",
+        table_name="external_workers",
+        fields=[
+            MetaField(id="id", name="ID", field_type=FieldType.INTEGER,
+                      db_column="id", required=True, unique=True),
+            MetaField(id="person_id", name="人员", field_type=FieldType.INTEGER,
+                      db_column="person_id", required=True),
+            MetaField(id="name", name="姓名", field_type=FieldType.STRING,
+                      db_column="name", required=True),
+        ],
+        actions=[
+            MetaAction(id="crud_create", name="创建", action_type=ActionType.CRUD,
+                       method="POST", path="/api/external_workers"),
+        ],
+    )
+
+
+def test_create_blocks_duplicate_person_identity(tmp_path):
+    """[P0-4 §3.6] 同证件已挂到其它 party 时，建外部人员被阻断。"""
+    ds = SQLiteAdapter()
+    ds.connect(path=str(tmp_path / "person_dup.db"))
+    create_audit_logs(ds)
+    _setup_person_duplicate_db(ds)
+    executor = ActionExecutor(ds, RuleEngine(ds), audit_enabled=True)
+
+    from meta.services.employee_compliance_service import (
+        check_create_person_duplicate,
+    )
+    assert len(ds.query("SELECT id FROM person_identifications")) == 2
+    assert len(ds.query("SELECT id FROM parties")) == 2
+    assert check_create_person_duplicate(
+        ds, 'external_worker', {'person_id': 200}) is not None
+
+    result = executor.execute(_external_worker_object(), "crud_create",
+                              {"person_id": 200, "name": "张三重复"})
+
+    assert not result.success
+    assert result.error == "PERSON_IDENTITY_DUPLICATE"
+    assert ds.query("SELECT COUNT(*) AS c FROM external_workers")[0]["c"] == 0
+
+
+def test_create_allows_unique_person_identity(tmp_path):
+    """[P0-4 §3.6] 无重复证件时正常创建。"""
+    ds = SQLiteAdapter()
+    ds.connect(path=str(tmp_path / "person_ok.db"))
+    create_audit_logs(ds)
+    _setup_person_duplicate_db(ds)
+    ds.insert('parties', {'id': 300, 'code': 'P300', 'name': '王五',
+                          'party_type': 'person', 'status': 'active'})
+    executor = ActionExecutor(ds, RuleEngine(ds), audit_enabled=True)
+
+    result = executor.execute(_external_worker_object(), "crud_create",
+                              {"person_id": 300, "name": "王五"})
+
+    assert result.success, result.message
+    assert ds.query("SELECT COUNT(*) AS c FROM external_workers")[0]["c"] == 1
+
+
 def run_all_tests():
     print("=" * 60)
     print("ActionExecutor 集成测试")

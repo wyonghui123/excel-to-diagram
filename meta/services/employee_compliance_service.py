@@ -392,6 +392,77 @@ def person_match_check(conn, id_type: Optional[str] = None,
     }
 
 
+#: 创建链路需要执行人员查重的对象（§3.6「建人前置」）
+PERSON_MATCH_CREATE_OBJECTS = ('employee', 'external_worker')
+
+
+def _create_person_party_id(conn, object_id: str,
+                            data: Dict[str, Any]) -> Optional[int]:
+    """从待创建记录解析 party(person) id；非目标对象或缺引用返回 None。"""
+    if object_id == 'external_worker':
+        value = data.get('person_id')
+        return int(value) if value not in (None, '') else None
+    if object_id == 'employee':
+        profile_id = data.get('person_profile_id')
+        if profile_id in (None, ''):
+            return None
+        sql, params = _scoped(
+            conn, 'SELECT party_id FROM person_profiles WHERE id = ?',
+            [profile_id], 'person_profiles')
+        row = _fetch_one(conn, sql, params)
+        if not row or row.get('party_id') in (None, ''):
+            return None
+        return int(row['party_id'])
+    return None
+
+
+def _person_strong_identity(conn, party_id: int):
+    """取人员最新一条证件的 (id_type, id_number_hash)；无证件返回 (None, None)。"""
+    row = _fetch_one(
+        conn,
+        'SELECT id_type, id_number_hash FROM person_identifications '
+        'WHERE person_id = ? ORDER BY id DESC LIMIT 1',
+        (party_id,))
+    if not row:
+        return None, None
+    return row.get('id_type'), row.get('id_number_hash')
+
+
+def check_create_person_duplicate(conn, object_id: str,
+                                  data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """建 employee / external_worker 前人员查重（§3.6「建人前置」）。
+
+    口径: 仅**强匹配**（同证件已挂到**其它** party）才阻断，返回拒绝信息；
+    非目标对象、缺少人员引用、无证件或仅弱匹配（邮箱）都不阻断，返回 None。
+    调用方据此避免同一自然人产生第二个 party（复用已有人员建档）。
+    """
+    if object_id not in PERSON_MATCH_CREATE_OBJECTS:
+        return None
+    try:
+        party_id = _create_person_party_id(conn, object_id, data)
+        if party_id is None:
+            return None
+        id_type, id_number_hash = _person_strong_identity(conn, party_id)
+        if not (id_type and id_number_hash):
+            return None
+        result = person_match_check(
+            conn, id_type=id_type, id_number_hash=id_number_hash,
+            exclude_party_id=party_id)
+    except Exception:
+        # 查重是创建前的额外安全网：旧库无相关表/字段时 fail-open，不阻断主流程。
+        return None
+    if not result['matched']:
+        return None
+    duplicate = result['candidates'][0]
+    return {
+        'code': 'PERSON_IDENTITY_DUPLICATE',
+        'message': '证件已关联其它人员（party id={0}），请复用已有人员建档，不得重复建人'.format(
+            duplicate['party_id']),
+        'party_id': party_id,
+        'candidates': result['candidates'],
+    }
+
+
 # ------------------------------------------------ 外派 / 外包 / 供应商准入（§15.2）
 
 #: 已结束的外派状态（§5.3 状态机）

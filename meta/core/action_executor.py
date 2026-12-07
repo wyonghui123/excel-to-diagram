@@ -949,6 +949,32 @@ class ActionExecutor:
             )
         return None
 
+    def _check_person_duplicate(self, object_id: str,
+                                data: Dict[str, Any]) -> Optional[ActionResult]:
+        """[P0-4 §3.6 2026-12-07] 建 employee / external_worker 前人员查重。
+
+        强匹配（同证件已挂到其它 party）时阻断创建，避免同一自然人重复建人；
+        其它对象 / 无证件 / 仅弱匹配都放行。
+        """
+        try:
+            from meta.services.employee_compliance_service import (
+                check_create_person_duplicate,
+            )
+        except Exception:
+            return None
+        duplicate = check_create_person_duplicate(self.ds, object_id, data)
+        if not duplicate:
+            return None
+        return ActionResult.fail(
+            error=duplicate['code'],
+            message=duplicate['message'],
+            errors=[{
+                'field': 'person_id',
+                'code': duplicate['code'],
+                'message': duplicate['message'],
+            }],
+        )
+
     def _check_unique_constraint(self, meta_object: MetaObject, field: MetaField, field_value: Any) -> bool:
         """检查唯一性约束是否冲突
 
@@ -1648,7 +1674,13 @@ class ActionExecutor:
                 error="FOREIGN_KEY_RESOLUTION_FAILED",
                 message=str(e)
             )
-        
+
+        # [P0-4 §3.6 2026-12-07] 建 employee / external_worker 前人员查重：
+        # 同证件已挂到其它 party 时阻断，避免同一自然人重复建人（应复用已有人员建档）。
+        duplicate = self._check_person_duplicate(meta_object.id, data)
+        if duplicate:
+            return duplicate
+
         data = self._write_guard.on_before_save(meta_object.id, data)
         data = self._computed_field_handler.on_before_save(meta_object.id, data)
 

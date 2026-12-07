@@ -20,6 +20,7 @@ pytestmark = pytest.mark.unit
 from meta.services.employee_compliance_service import (
     EmployeeComplianceError,
     can_assign,
+    check_create_person_duplicate,
     external_onboarding_check,
     mobility_readiness,
     person_match_check,
@@ -414,6 +415,83 @@ def test_person_match_check_requires_consistent_input():
 
     with pytest.raises(EmployeeComplianceError):
         person_match_check(conn)
+
+
+# ------------------------------------------- 建人前置查重（创建链路 §3.6）
+
+def _seed_shared_identity(conn):
+    """party 100 / party 200 持有同一证件；用于建人前置查重。"""
+    _add_party(conn, 100, 'P100', '张三')
+    _insert(conn, 'person_profiles', id=5, party_id=100, email='z@x.com')
+    _insert(conn, 'person_identifications', person_id=100,
+            id_type='passport', id_number_hash='HASH-A')
+    _add_party(conn, 200, 'P200', '张三重复')
+    _insert(conn, 'person_profiles', id=6, party_id=200, email='z2@x.com')
+    _insert(conn, 'person_identifications', person_id=200,
+            id_type='passport', id_number_hash='HASH-A')
+
+
+def test_create_person_duplicate_blocks_external_worker_other_party():
+    conn = _connect()
+    _seed_shared_identity(conn)
+
+    result = check_create_person_duplicate(
+        conn, 'external_worker', {'person_id': 200})
+
+    assert result['code'] == 'PERSON_IDENTITY_DUPLICATE'
+    assert result['party_id'] == 200
+    assert result['candidates'][0]['party_id'] == 100
+    assert result['candidates'][0]['strength'] == 'strong'
+
+
+def test_create_person_duplicate_employee_resolves_profile():
+    conn = _connect()
+    _seed_shared_identity(conn)
+    _insert(conn, 'employees', id=7, person_profile_id=5)
+
+    result = check_create_person_duplicate(
+        conn, 'employee', {'person_profile_id': 6})
+
+    assert result['code'] == 'PERSON_IDENTITY_DUPLICATE'
+    assert result['candidates'][0]['party_id'] == 100
+    assert result['candidates'][0]['employee_ids'] == [7]
+
+
+def test_create_person_duplicate_ignores_same_party():
+    conn = _connect()
+    _add_party(conn, 100, 'P100', '张三')
+    _insert(conn, 'person_profiles', id=5, party_id=100, email='z@x.com')
+    _insert(conn, 'person_identifications', person_id=100,
+            id_type='passport', id_number_hash='HASH-A')
+
+    # 排除自身后不再命中，允许为该 party 建档。
+    assert check_create_person_duplicate(
+        conn, 'external_worker', {'person_id': 100}) is None
+    assert check_create_person_duplicate(
+        conn, 'employee', {'person_profile_id': 5}) is None
+
+
+def test_create_person_duplicate_skips_non_target_object():
+    conn = _connect()
+    _seed_shared_identity(conn)
+
+    assert check_create_person_duplicate(
+        conn, 'party', {'person_id': 200}) is None
+
+
+def test_create_person_duplicate_skips_missing_identity_or_reference():
+    conn = _connect()
+    _add_party(conn, 300, 'P300', '王五')
+    _insert(conn, 'person_profiles', id=8, party_id=300, email='w@x.com')
+
+    # 无证件：不阻断。
+    assert check_create_person_duplicate(
+        conn, 'external_worker', {'person_id': 300}) is None
+    # 缺人员引用：不阻断。
+    assert check_create_person_duplicate(
+        conn, 'external_worker', {}) is None
+    assert check_create_person_duplicate(
+        conn, 'employee', {}) is None
 
 
 # ------------------------------------------------------- mobility_readiness
