@@ -7,7 +7,7 @@
 ## （根目录） (372)
 
 - [研究：项目类型的四层对象模型（商务层 / 履约层 / 主数据层 / 结构配置层）](spec-project-type-object-model-research-2026-10-31.md) · 319 行 · 2026-12-07
-- [全渠道供应链对象统一架构（OMS / 零售 / 电商）](spec-oms-supply-chain-unified-architecture-2026-12-06.md) · 1673 行 · 2026-12-07
+- [全渠道供应链对象统一架构（OMS / 零售 / 电商）](spec-oms-supply-chain-unified-architecture-2026-12-06.md) · 1690 行 · 2026-12-07
 - [人员信息、资质、外派与外部用工：实施规格](spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md) · 1023 行 · 2026-12-07
 - [细化稿：G4 工程 BOM 消费方（工程变更单 + 差异应用）](spec-project-g4-engineering-bom-2026-11-03.md) — v1.7 · 903 行 · 2026-12-06
 - [Spec：配置与 effectivity 深度（D5）及 EBOM↔MBOM 双结构对账（D2）细化](spec-plm-config-effectivity-mbom-recon-2026-12-06.md) — 待确认 · 562 行 · 2026-12-06
