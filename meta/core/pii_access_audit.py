@@ -22,6 +22,8 @@ GRANT_TABLE = 'pii_reveal_grants'
 AUDIT_ACTION = 'pii_reveal'
 #: 审计查询动作（§7.2：查了谁的时间段）
 QUERY_ACTION = 'query'
+#: 导出动作（§8：每文件一条，含行数与 SHA-256 指纹）
+EXPORT_ACTION = 'export'
 
 #: 默认限流：60 次/小时/用户（子规格 §5.2）
 RATE_LIMIT_PER_HOUR = 60

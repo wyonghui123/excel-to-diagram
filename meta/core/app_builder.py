@@ -392,6 +392,10 @@ class ApplicationBuilder:
         from meta.api.access_audit_api import (
             access_audit_bp, init_access_audit_api,
         )
+        # [PII P1-d 2026-12-07] /api/v2/person/pii/export（L3 导出闸门）。
+        from meta.api.pii_export_api import (
+            init_pii_export_api, pii_export_bp,
+        )
         from meta.api.rule_center_api import rule_center_bp, rule_trace_bp
         from meta.api.approval_policy_api import approval_policy_bp
         from meta.api.amount_trace_api import amount_trace_bp
@@ -457,6 +461,8 @@ class ApplicationBuilder:
         # [PII P0 2026-12-07] PII 单次揭示（L3 解密权限 + 访问审计；L4 授权在 P1）。
         init_pii_reveal_api(self._data_source)
         app.register_blueprint(pii_reveal_bp)
+        init_pii_export_api(self._data_source)
+        app.register_blueprint(pii_export_bp)
         # [PII P1-b 2026-12-07] 访问审计查询（access_audit:read）。
         init_access_audit_api(self._data_source)
         app.register_blueprint(access_audit_bp)

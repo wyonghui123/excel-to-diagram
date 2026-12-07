@@ -36,6 +36,8 @@ _SYSTEM_TABLES = frozenset({
     'access_audit_logs', 'pii_reveal_grants',
     # [PII P1-c 2026-12-07] 保留清理上下文（受控删除开关，事务内占位）
     'audit_purge_ctx',
+    # [PII P1-d 2026-12-07] L3 导出一次性下载令牌（平台表 / 无 YAML schema）
+    'pii_export_tokens',
     'sqlite_master', 'sqlite_sequence',
 })
 
