@@ -150,6 +150,18 @@ fields:
     ui:
       widget: input
 
+  - id: service_start_date
+    name: 服务起始日
+    type: date
+    db_column: service_start_date
+    nullable: true
+    description: 司龄计算唯一真源（跨法人连续口径，SS15 / T5）；由入职或历史司龄导入写入
+    semantics:
+      meaning: 服务起始日（司龄起点）
+    ui:
+      widget: date
+      hidden_in_list: true
+
   - id: merged_into_party_id
     name: 合并去向
     type: integer

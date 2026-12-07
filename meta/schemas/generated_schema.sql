@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-07 09:16:16.682979
+-- 生成时间: 2026-12-07 09:21:45.658626
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -4466,6 +4466,7 @@ CREATE TABLE IF NOT EXISTS parties (
     party_type VARCHAR(30) NOT NULL DEFAULT 'organization' CHECK (party_type IN ('organization', 'person')),
     source VARCHAR(30),
     org_id INTEGER,
+    service_start_date DATETIME,
     merged_into_party_id INTEGER,
     status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     tenant_id INTEGER NOT NULL DEFAULT 1,
