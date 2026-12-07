@@ -30,7 +30,7 @@
 | 0.13 | 实施顺序 | P0 履约行 + 可用量口径；P1 寻源 + RMA；P2 自提 + 包裹 + 价格快照 |
 | 0.14 | 退货状态 | 逆向物流（`reverse_status`）与退款（`refund_status`）分两轴；可退量含在途退货占用 |
 | 0.15 | 退货处置 | 拆 `credit_action` / `inventory_disposition` / `replacement_action` 三个正交字段，不建组合枚举 |
-| 0.16 | 执行锚点 | **执行 = `fulfillment_order_line`**；计划行只是承诺，不承载执行状态 |
+| 0.16 | 执行锚点 | **销售实物执行 = `fulfillment_order_line`**；计划行只是承诺。服务执行 = `work_order`，采购收货执行 = `receipt_line`（视图），均不复用履约行 |
 | 0.17 | 三层直接关系 | `sales_order_line` 1→N `sales_order_schedule`(承诺) 1→N `fulfillment_order_line`(执行) 1→N `delivery_line`(物理)；`delivery` 1→N `delivery_line` |
 | 0.18 | 交付真源方向 | “哪条履约行发了多少”唯一真源 = `delivery_line.fulfillment_line_id`；履约行 `shipment_id` 降级为“最近一次”展示缓存 |
 | 0.19 | 开票计划 | 从 `sales_order_schedules(kind=billing)` 拆出为新对象 `sales_order_billing_plan`，**挂订单行**，纳入本轮（v465） |
@@ -959,7 +959,7 @@
 
 > 以上契约同时兼容 §2.6 的两家差异：发运确认与账务过账分开记时间戳（Dynamics 两级），订单头状态由履约行派生（Oracle 取最远行的口径可映射到同一规则）。
 
-**I. 三层基数与交付行反向引用（v464 落地）**
+**I. 三层基数与交付行反向引用（v464 落地，仅适用于销售实物履约）**
 
 ```
 sales_order_line        1 ── N  sales_order_schedule (delivery)     承诺
@@ -1238,7 +1238,76 @@ qty_returnable(order_line) =
 | `customer_invoice/lookup_mixin.py` | `_load_source_schedule` / `_require_billing_schedule` 切新表，校验改为“计划行存在” |
 | `guard_mixin.py` / `line_build_mixin.py` | R-SCH-11..15 迁到开票计划表 |
 | `sales_order_fulfillment_service.py` | 确认删除对 `schedule_kind='billing'` 的隐式依赖 |
-| `sales_order_schedule.yaml` | `schedule_kind` 收缩为 `delivery / service`，删除 billing 字段与开关 |
+### 6.10 采购履约（复用 delivery，不建收货表）
+
+**结论：`receipt` 是 `deliveries` 的采购视图面，`receipt_line` 是 `delivery_lines` 的视图面；物理事实仍只有一套。**
+
+| 层 | 采购对象 | 说明 |
+|---|---|---|
+| 承诺 | `purchase_order_schedule`（kind=delivery/service） | `promised_qty`；`received_qty`/`rejected_qty` 为收货过账回写缓存 |
+| 执行 | `receipt_line`（视图，写锚 `purchase_receipt_delivery_line`） | 承担收货执行行：收货量、拒收量、拒收处置、上架库位 |
+| 物理 | `deliveries` + `delivery_lines`（doc_type=purchase_delivery / purchase_return） | 采购交付与退货共用；`receipt` 头是 `FROM deliveries` 的过滤视图，同时覆盖 `sales_return` 与 `internal_transfer(arrival)` |
+| 质检 | `inspection` / `inspection_line` | `source_doc_type=receiving` |
+
+**挂载链已存在**：`delivery_lines.schedule_id` 直接指向 `purchase_order_schedules`，`receipt_line` 视图暴露该列。因此不需要 `purchase_schedule_line_id`，也不需要第二个收货对象。
+
+**与销售侧的对称关系**
+
+| 域 | 承诺行 | 执行单元 | 物理事实 | 挂载列 |
+|---|---|---|---|---|
+| 销售实物 | `sales_order_schedule(delivery)` | `fulfillment_order_line` | `delivery_line` | `fulfillment_line_id`（v464 新增） |
+| 采购实物 | `purchase_order_schedule(delivery)` | `receipt_line`（视图） | `delivery_line` | `schedule_id`（已有） |
+
+**采购侧不需要 `fulfillment_order_line` 的理由**：拆行、分配、拣货、打包发生在供应商侧；我方只有收货、质检、入库、拒收。`receipt_line` 已覆盖这些执行事实。若未来做 VMI、供应商协同、多仓分收的“预先分配”，再单独评估采购执行行，不在本轮范围。
+
+**采购退货**：`purchase_order(document_category=return)` + `purchase_return` 交付，复用同一 `receipt` 视图；不建独立退货单。
+
+**风险记录**：`delivery_ledger.yaml` 的 `doc_type` 枚举缺 `purchase_return`，与 `delivery.yaml` 不一致，需单独修正。
+
+### 6.11 服务履约（销售侧 / 采购侧）
+
+**结论：服务履约的执行锚点是 `work_order` 或验收匹配，不是 `fulfillment_order_line`。**
+
+**销售服务链**
+
+```
+sales_order_line(service_duration)
+  → sales_order_schedule(kind=service, promised_qty, service_visit_no)
+  → work_order(order_type=service/repair/install/maintenance)
+  → task(service_visit / acceptance)
+  → equipment_installation / commission_result
+```
+
+- 工单与生产工单同表 `work_orders`；`_create_service` 要求 `schedule_id`，并生成 SLA。
+- 服务不参与履约行的数量派生：开票量 = `promised_qty × 单价`；服务确认不写 `qty_confirmed`。
+- **缺口 1**：`work_order.dispatch` 调用链存在于 `fulfillment_action_registrations.py`，但 `meta/api` 与 `src` 无调用点，目前仅测试/E2E 触发——服务订单确认后不会自动开工单。
+- **缺口 2**：`acceptance` 任务当前只支持 `equipment_installation`；`doc_ref=delivery` 会报 `TASK_ACCEPTANCE_TARGET_UNSUPPORTED`。
+- 里程碑没有独立对象，= `sales_order_schedule(kind=billing) + milestone_code`；`billing_plan_service` 对 `milestone` 不自动生成开票计划，需人工维护。
+
+**采购服务链**
+
+```
+purchase_order_line(line_type=service, service_start/end)
+  → purchase_order_schedule(kind=service)
+  → 收货（非库存处理，receipt_line）
+  → 3-way / 2-way match
+  → 费用化（expense_account_code）
+```
+
+- 服务采购**不走 `work_order`**；委外（subcontract）是生产工序委外，挂 `work_order_operations`，与销售服务工单隔离。
+- **缺口 3**：`service_acceptance_required` 只是布尔开关，验收结论无对象可落；后续需扩展 `acceptance` 的 `doc_ref` 支持 `purchase_order_line`，或新建服务验收对象。
+
+**五域全景**
+
+| 域 | 承诺行 | 执行单元 | 事实落点 | 现状 |
+|---|---|---|---|---|
+| 销售实物 | `sales_order_schedule(delivery)` | `fulfillment_order_line` | `delivery_line` | v464 建设中 |
+| 销售服务 | `sales_order_schedule(service)` | `work_order(service)` | `task(service_visit/acceptance)` + `equipment_installation` | 链路已有，缺 API 接线 |
+| 采购实物 | `purchase_order_schedule(delivery)` | `receipt_line`（视图） | `delivery_line(purchase_delivery)` + `inspection` | 已通 |
+| 采购服务 | `purchase_order_schedule(service)` | 验收匹配（待建） | 3-way / 2-way match + 费用化 | 缺验收落点 |
+| 生产/委外 | 销售计划行或独立需求 | `work_order(production)` | 报工 / 入库 | 已有 |
+
+共同抽象只有一层：**承诺行 → 执行单元 → 事实**。执行单元分域落地，不建万能执行表。
 
 ---
 
@@ -1284,6 +1353,8 @@ qty_returnable(order_line) =
 | 退货 | `sales_order_return_actions.py` | 改为调用 `return_orders`；新建 `return_order.yaml` / `return_order_line.yaml` / `return_line_disposition.yaml`（先声明，§2.9.8） |
 | 履约状态回卷 | `sales_order_fulfillment_service.py` | SP2 改为按履约行数量聚合；迁移期计划行状态与履约行数量双读比对 |
 | 开票服务 | `billing_plan_service.py`、`customer_invoice/lookup_mixin.py` | 切 `sales_order_billing_plans`；来源校验由 `schedule_kind='billing'` 改为计划行存在 |
+| 采购履约 | `receipt.yaml` / `receipt_line.yaml`（视图）+ `delivery_lines.schedule_id` | **不动**；仅补口径，本轮不扩实现 |
+| 服务履约 | `work_order_service.py`、`fulfillment_action_registrations.py` | 已有链路；补 API 调用点与采购服务验收（后续 SP） |
 
 ---
 
@@ -1299,6 +1370,7 @@ qty_returnable(order_line) =
 **本轮两步迁移（分开提交）**
 
 - **v464（履约行落库）**：建 `fulfillment_order_lines`；`delivery_line` 增 `fulfillment_line_id`（可空）；履约行增 `schedule_line_id`（可空）。存量交付行暂不回填，按 `order_line_id` 兜底追溯；回填任务在 SP2 内完成后再收紧 `schedule_line_id` 必填。
+- **采购侧不新增挂载列**：`delivery_lines.schedule_id` 已挂采购计划行；销售侧新增 `fulfillment_line_id` 后，两域各自单一挂载，不双写。
 - **v465（开票计划拆分）**：建 `sales_order_billing_plans`；按 id 原值复制 `sales_order_schedules(kind='billing')`；`customer_invoice_line.schedule_id` 不改值；`sales_order_schedules` 收缩为 `delivery / service`。
 - 每一步都要有 dry-run 输出（行数 + 金额合计对账）与回滚脚本；两步不得合并为一个 commit。
 
@@ -1343,6 +1415,9 @@ qty_returnable(order_line) =
 4. 退货单与退款单是否合并？（**已定**：不合并，退款是退货单的 `refund_status` 轴 + 贷项 `credit_note_id` 引用，见 §6.6.1 / §6.6.7）
 5. 包裹维度是否 P2 必做，还是等物流对接时再建？
 6. `sales_order_schedules(kind='service')` 是否本轮一并并入履约行？（**暂定**：本轮保留，等 B6 服务工单接线后再评估）
+7. 采购是否需要“执行行”（多仓分收 / VMI / 供应商协同）？（**暂定**：本轮不做，`receipt_line` 已覆盖收货执行）
+8. 服务采购验收落在哪：扩展 `acceptance` 的 `doc_ref` 支持 `purchase_order_line`，还是新建服务验收对象？
+9. 销售服务工单自动接线（`work_order.dispatch` 在 api/src 无调用点）放在哪个 SP？
 
 ---
 
