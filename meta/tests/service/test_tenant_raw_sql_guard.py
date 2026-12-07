@@ -63,6 +63,12 @@ SNAPSHOT_PATH = Path(__file__).with_name("tenant_raw_sql_files.json")
 SNAPSHOT_UPDATE_ENV = "TENANT_RAW_SQL_SNAPSHOT_UPDATE"
 COUNT_KEYS = ("literal", "dynamic", "write")
 
+# 增量缓存：按 (size, mtime_ns) 复用未变文件的 AST 扫描结果（test_temp 已 gitignore）。
+# 护栏源码 / 租户表集合 / ALLOWLIST 任一变化都会让整体指纹失效，强制全量重扫。
+CACHE_PATH = PROJECT_ROOT / "test_temp" / "tenant_guard_cache.json"
+CACHE_VERSION = 1
+_COLLECT_MEMO = {}
+
 # 实测基线；只允许下降（由账本测试强制，禁止抬高）。
 # 2026-12-02：B2 反向默认口径（5daa52bd）把未显式声明的表纳入租户表，
 # 旧基线只覆盖 LEGACY 列表，故按新口径一次性重算（账本 rebaseline 条目）。
@@ -266,20 +272,90 @@ def _write_violations(rel: str, tree: ast.AST, doc_ids, guarded):
     return found
 
 
+def _cache_fingerprint() -> str:
+    """整体失效指纹：护栏源码 + 租户表集合 + 两张 ALLOWLIST。"""
+    parts = [
+        hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        _scope_fingerprint(),
+        repr(sorted(ALLOWLIST)),
+        repr(sorted(WRITE_ALLOWLIST)),
+    ]
+    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
+
+
+def _load_cache(fingerprint: str) -> dict:
+    """读取磁盘缓存；文件缺失/损坏/指纹不符一律返回空（等价于全量重扫）。"""
+    try:
+        data = json.loads(CACHE_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    if data.get("version") != CACHE_VERSION or data.get("fingerprint") != fingerprint:
+        return {}
+    files = data.get("files")
+    return files if isinstance(files, dict) else {}
+
+
+def _write_cache(fingerprint: str, files: dict) -> None:
+    try:
+        CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        CACHE_PATH.write_text(
+            json.dumps({"version": CACHE_VERSION, "fingerprint": fingerprint,
+                        "files": files}, ensure_ascii=False),
+            encoding="utf-8")
+    except OSError:
+        # 缓存只是加速手段，写失败不能影响断言结果
+        pass
+
+
 def _collect():
+    fingerprint = _cache_fingerprint()
+    if _COLLECT_MEMO.get("fingerprint") == fingerprint:
+        return _COLLECT_MEMO["data"]
+    # 快照刷新必须全量重扫，避免把旧缓存当成新结果写进快照
+    force = os.environ.get(SNAPSHOT_UPDATE_ENV) == "1"
+    cached = {} if force else _load_cache(fingerprint)
     literal, dynamic, write = [], [], []
+    files_out = {}
     for base in SCAN_DIRS:
         for path in sorted(base.rglob("*.py")):
             rel = path.relative_to(PROJECT_ROOT).as_posix()
-            tree = _parse(path)
-            if tree is None:
+            try:
+                stat = path.stat()
+            except OSError:
                 continue
-            doc_ids = _docstring_ids(tree)
-            guarded = _guarded_ranges(tree)
-            literal.extend(_literal_violations(rel, tree, doc_ids, guarded))
-            dynamic.extend(_dynamic_violations(rel, tree, doc_ids, guarded))
-            write.extend(_write_violations(rel, tree, doc_ids, guarded))
-    return literal, dynamic, write
+            size, mtime_ns = stat.st_size, stat.st_mtime_ns
+            entry = cached.get(rel)
+            if (not force and isinstance(entry, dict)
+                    and entry.get("size") == size
+                    and entry.get("mtime_ns") == mtime_ns
+                    and all(isinstance(entry.get(k), list) for k in COUNT_KEYS)):
+                kinds = {key: [tuple(item) for item in entry[key]] for key in COUNT_KEYS}
+            else:
+                tree = _parse(path)
+                if tree is None:
+                    kinds = {key: [] for key in COUNT_KEYS}
+                else:
+                    doc_ids = _docstring_ids(tree)
+                    guarded = _guarded_ranges(tree)
+                    kinds = {
+                        "literal": _literal_violations(rel, tree, doc_ids, guarded),
+                        "dynamic": _dynamic_violations(rel, tree, doc_ids, guarded),
+                        "write": _write_violations(rel, tree, doc_ids, guarded),
+                    }
+            files_out[rel] = {
+                "size": size, "mtime_ns": mtime_ns,
+                **{key: [list(item) for item in kinds[key]] for key in COUNT_KEYS},
+            }
+            literal.extend(kinds["literal"])
+            dynamic.extend(kinds["dynamic"])
+            write.extend(kinds["write"])
+    if not force:
+        _write_cache(fingerprint, files_out)
+    result = (literal, dynamic, write)
+    _COLLECT_MEMO.update({"fingerprint": fingerprint, "data": result})
+    return result
 
 
 def _scope_fingerprint() -> str:
