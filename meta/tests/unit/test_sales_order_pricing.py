@@ -152,7 +152,9 @@ def env():
         CREATE TABLE sales_order_lines (
             id INTEGER PRIMARY KEY, order_id INTEGER, line_no TEXT,
             item_id INTEGER, qty REAL, unit_price REAL, price_source TEXT,
-            price_trace TEXT, status TEXT, tax_code_id INTEGER,
+            price_trace TEXT, price_snapshot TEXT, config_snapshot TEXT,
+            config_snapshot_version TEXT, discount_percent REAL,
+            discount_amount REAL, status TEXT, tax_code_id INTEGER,
             header_discount_amount REAL, header_surcharge_amount REAL,
             net_amount REAL, tax_base_amount REAL, tax_rate_percent REAL,
             tax_amount REAL, gross_amount REAL, updated_at TEXT);
