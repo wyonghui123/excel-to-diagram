@@ -1626,7 +1626,6 @@ _SLOW_TEST_FILES = {
     'meta/tests/api/test_permission_set_apis.py',
     'meta/tests/api/test_role_permission_apis.py',
     'meta/tests/test_audit_v1_permission_h1.py',
-    'meta/tests/import_export/test_import_export_apis.py',
     'meta/tests/interceptors/test_validation_interceptors.py',
 }
 
