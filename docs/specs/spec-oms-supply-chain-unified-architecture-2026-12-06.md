@@ -434,7 +434,7 @@
 | ERP 两层 | SAP | SO item → schedule line → outbound delivery item → warehouse task | 否（schedule line 兼作执行队列） |
 | ERP 两层 | Dynamics 365 | SO line → delivery schedule → warehouse work / packing slip | 否 |
 | ERP 两层 | NetSuite | SO line → item fulfillment | 否 |
-| OMS 三层 | Oracle Fusion OM | order line → **fulfillment line** → shipment | 是 |
+| OMS 三层 | Oracle Fusion OM | order line → **fulfillment line**（`DOO_FULFILL_LINES_ALL`）→ shipment line | 部分（承诺量在订单行，调度属性在履约行；无独立计划行） |
 | OMS 三层 | Salesforce OMS | OrderItem → **FulfillmentOrder / FulfillmentOrderLineItem** → Shipment / ShipmentItem | 是 |
 | OMS 三层 | Shopify | Order line item → **FulfillmentOrderLineItem** → Fulfillment | 是 |
 | OMS 三层 | Fluent / Manhattan | order → **fulfilment line** → shipment / consignment | 是 |
@@ -556,6 +556,31 @@ SAP SD 的相关实体是：销售订单头 `VBAK` → 行 `VBAP` → **计划�
 
 1. **按需建行**：简单直发场景一计划行对一履约行的，不额外拆行、不增加状态分支。
 2. **重新评估触发点**：若上线后履约行与计划行长期 ≥ 95% 为 1:1，且拆单/重派/门店履约占比 < 5%，可在下一个大版本评估“履约行降级为计划行的可选扩展”，但**不在此之前改动**——避免在尾部场景未验证前过早优化。
+
+##### 2.7.7.8 Oracle 对照：同构在哪、不同在哪
+
+**同构（我们照的是这部分）**
+
+1. 执行锚点是**履约行**：Oracle Fusion OM 用 `DOO_FULFILL_LINES_ALL`，一条订单行可拆成多条 fulfillment line（Split Fulfillment Line），履约行再生成 shipment request / delivery detail。
+2. 拆分是**行级决策**而非整单动作：官方示例即“订单行 50，Denver 仓 30 + Seattle 仓 40 → 拆成多条分别履约”。
+3. 物理事实留在发运/交付行，履约行只管“分给谁、分多少、什么状态”。
+
+以上三点与 `fulfillment_order_line` 的角色、拆分语义、`delivery_line` 物理层一一对应。
+
+**不同（不能照抄的部分）**
+
+| # | Oracle Fusion OM | 我方 | 影响 |
+|---|---|---|---|
+| 1 | 无独立“承诺层”对象；承诺量在订单行，调度属性（requested/schedule ship date）在履约行 | 计划行 `sales_order_schedules` 独立存在，且承载 `delivery / billing / service` 三种 kind | 我们比 Oracle 多一段显式承诺层；好处是多 kind 共存、承诺可审计，代价是三层守恒多校验一段 |
+| 2 | 履约行直接挂订单行，**无跨订单履约单头**；分组靠 Shipment / Shipment Set / Wave | `fulfillment_orders` 是跨订单分组头 | 我们的头承担“拣货批次 / 门店汇总”，Oracle 放在发运与波次域；需防止头变成第二写入口 |
+| 3 | 拆分对象是 fulfillment line（另有 Split Line 跨仓拆分） | 拆分对象是计划行 → 生成多条履约行 | 语义等价；但“拆分前量在计划行、拆分后量在履约行”，守恒必须强制 |
+| 4 | 计划与执行同属 OM，语义单一 | 计划行同时服务开票/服务 | v465 开票计划拆分正是解除 kind 混用，向 Oracle 的单一语义对象靠拢 |
+
+**结论：执行模型同构，承诺层不同构。** 准确表述不是“我们等于 Oracle”，而是：
+
+> **Oracle = 订单行 + 履约行 + 发运行（无独立计划行）；我方 = 订单行 + 计划行 + 履约行 + 交付行（4 段、执行上仍是 3 层）。**
+
+我们采纳的是 Oracle 的**履约行 + 发运行**执行模型，再叠加自己既有的计划行承诺层；这也是 §2.7.6 把 Oracle 归为“三层”需要加注的原因。
 
 ### 2.8 其他头部产品的补充研究（第一部分 / 第二部分）
 
