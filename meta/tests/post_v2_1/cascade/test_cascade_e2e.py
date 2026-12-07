@@ -19,7 +19,7 @@ class TestCascadeBrowserE2E:
         try:
             urllib.request.urlopen(f'{base}/api/v1/health', timeout=1)
         except Exception:
-            pytest.skip(f"Backend not running at {base}")
+            pytest.skip(f"ENV: Backend not running at {base}")
 
 
     def test_api_batch_delete_endpoint_exists(self):

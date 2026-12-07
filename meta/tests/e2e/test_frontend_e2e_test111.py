@@ -52,7 +52,7 @@ def _login() -> requests.Session:
         r = s.get(f'{BASE_URL}/api/v1/auth/dev-login?username=admin', timeout=10)
     except requests.exceptions.RequestException as e:
         # 真实 HTTP E2E：3010 后端未启动时跳过而非失败
-        pytest.skip(f'后端 {BASE_URL} 不可达，跳过 E2E: {e}')
+        pytest.skip(f'ENV: 后端 {BASE_URL} 不可达，跳过 E2E: {e}')
     assert r.status_code == 200, f"login failed: {r.status_code} {r.text[:200]}"
     assert 'auth_token' in s.cookies, "no auth_token cookie"
     return s

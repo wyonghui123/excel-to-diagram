@@ -57,7 +57,7 @@ class TestProductOwnerIdVisible:
             r = session.get(f"{base}/api/v1/auth/dev-login", params={"username": "admin"}, timeout=5)
             r.raise_for_status()
         except Exception:
-            pytest.skip(f"后端 {base} 不可用, 跳过实际导出测试")
+            pytest.skip(f"ENV: 后端 {base} 不可用, 跳过实际导出测试")
 
         r = session.post(
             f"{base}/api/v1/export",
@@ -121,7 +121,7 @@ class TestVersionOwnerIdHidden:
             r = session.get(f"{base}/api/v1/auth/dev-login", params={"username": "admin"}, timeout=5)
             r.raise_for_status()
         except Exception:
-            pytest.skip(f"后端 {base} 不可用, 跳过实际导出测试")
+            pytest.skip(f"ENV: 后端 {base} 不可用, 跳过实际导出测试")
 
         r = session.post(
             f"{base}/api/v1/export",

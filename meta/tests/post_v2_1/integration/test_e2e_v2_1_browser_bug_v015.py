@@ -18,12 +18,12 @@ class TestBugV015BrowserE2E:
             base = backend_base_url()
             urllib.request.urlopen(f'{base}/api/v1/health', timeout=1)
         except Exception:
-            pytest.skip(f"Backend not running at {backend_base_url()}")
+            pytest.skip(f"ENV: Backend not running at {backend_base_url()}")
 
         try:
             from playwright.sync_api import sync_playwright
         except ImportError:
-            pytest.skip("Playwright not installed")
+            pytest.skip("ENV: Playwright not installed")
 
     def test_create_product_then_view_then_list_refreshed(self):
         source = Path('src/views/ObjectDetailPage.vue').read_text(encoding='utf-8')

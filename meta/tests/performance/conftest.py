@@ -67,11 +67,11 @@ def _synced_schema_db():
     try:
         ds, db_path = cache.initialize()
         if ds is None:
-            pytest.skip("Schema sync failed")
+            pytest.skip("ENV: Schema sync failed")
             return None, None
         return ds, db_path
     except Exception as e:
-        pytest.skip(f"Schema sync failed: {e}")
+        pytest.skip(f"ENV: Schema sync failed: {e}")
         return None, None
 
 
@@ -85,7 +85,7 @@ def perf_db(_synced_schema_db):
     _, master_db_path = _synced_schema_db
     
     if master_db_path is None:
-        pytest.skip("Master schema database not available")
+        pytest.skip("ENV: Master schema database not available")
     
     import shutil
     
@@ -122,7 +122,7 @@ def perf_db_inplace(_synced_schema_db):
     ds, _ = _synced_schema_db
     
     if ds is None:
-        pytest.skip("Master schema database not available")
+        pytest.skip("ENV: Master schema database not available")
     
     try:
         cursor = ds.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='products'")

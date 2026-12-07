@@ -23,7 +23,7 @@ def test_v10_visible_in_version_list():
             allow_redirects=True, timeout=5,
         )
     except requests.exceptions.RequestException as exc:
-        pytest.skip('需要 3010 后端服务：%s' % exc)
+        pytest.skip('ENV: 需要 3010 后端服务：%s' % exc)
     assert login.status_code == 200
 
     list_resp = s.get(_BASE + '/api/v1/versions?page_size=50', timeout=10)

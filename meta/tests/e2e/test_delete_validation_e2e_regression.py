@@ -54,8 +54,8 @@ def _admin_cookie() -> str:
                 if 'auth_token' in c:
                     return c.split('auth_token=')[1].split(';')[0]
     except Exception as e:
-        pytest.skip(f"无法 dev-login: {e}")
-    pytest.skip("无法获取 auth_token cookie")
+        pytest.skip(f"ENV: 无法 dev-login: {e}")
+    pytest.skip("ENV: 无法获取 auth_token cookie")
 
 
 def _http(method: str, path: str, body=None, cookie: str = None):

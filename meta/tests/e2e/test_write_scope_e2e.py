@@ -78,14 +78,14 @@ class TestWriteScopeInterceptorE2E:
     def test_admin_can_update_product(self):
         """[v2.1] admin 走 step 1 跳过, 写操作不受限"""
         if not _check_server():
-            pytest.skip(f'BO Action 测试需 server 在 {BASE_HOST}:{BASE_PORT} 跑')
+            pytest.skip(f'ENV: BO Action 测试需 server 在 {BASE_HOST}:{BASE_PORT} 跑')
 
         # 直接获取 cookie (不依赖 fixture)
         from admin_token import get_admin_cookie
         try:
             cookie = get_admin_cookie()
         except Exception as e:
-            pytest.skip(f'admin cookie 获取失败: {e}')
+            pytest.skip(f'ENV: admin cookie 获取失败: {e}')
 
         # 先查 product 1 的 id (实际有)
         status, list_data = call_action('product.list', {'page_size': 1}, cookie=cookie)
@@ -109,13 +109,13 @@ class TestWriteScopeInterceptorE2E:
     def test_diagnostics_endpoint_includes_write_scope(self):
         """[v2.1] /_diagnostics 端点应包含 write_scope_warnings 字段"""
         if not _check_server():
-            pytest.skip(f'BO Action 测试需 server 在 {BASE_HOST}:{BASE_PORT} 跑')
+            pytest.skip(f'ENV: BO Action 测试需 server 在 {BASE_HOST}:{BASE_PORT} 跑')
 
         from admin_token import get_admin_cookie
         try:
             cookie = get_admin_cookie()
         except Exception as e:
-            pytest.skip(f'admin cookie 获取失败: {e}')
+            pytest.skip(f'ENV: admin cookie 获取失败: {e}')
 
         status, data = get_diagnostics(cookie)
         if status != 200:
@@ -136,13 +136,13 @@ class TestWriteScopeInterceptorE2E:
     def test_no_regression_on_audit_log(self):
         """[v2.1] 不破坏现有 audit_log 功能 (regression)"""
         if not _check_server():
-            pytest.skip(f'BO Action 测试需 server 在 {BASE_HOST}:{BASE_PORT} 跑')
+            pytest.skip(f'ENV: BO Action 测试需 server 在 {BASE_HOST}:{BASE_PORT} 跑')
 
         from admin_token import get_admin_cookie
         try:
             cookie = get_admin_cookie()
         except Exception as e:
-            pytest.skip(f'admin cookie 获取失败: {e}')
+            pytest.skip(f'ENV: admin cookie 获取失败: {e}')
 
         # audit_log 端点 - admin 应通
         status, data = call_action('audit_log.list', {'page_size': 1}, cookie=cookie)
