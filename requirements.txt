@@ -17,6 +17,9 @@ PyJWT>=2.8
 PyYAML>=6.0
 python-dotenv>=1.0
 
+# --- 安全 / 加密（PII 字段列加密，子规格 D-PII-12）---
+cryptography>=42.0
+
 # --- 数据处理 ---
 openpyxl>=3.1
 pydantic>=2.0
