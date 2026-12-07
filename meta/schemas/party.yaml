@@ -150,6 +150,19 @@ fields:
     ui:
       widget: input
 
+  - id: merged_into_party_id
+    name: 合并去向
+    type: integer
+    db_column: merged_into_party_id
+    nullable: true
+    description: 合并源记录指向的目标 party（parties.id）；源记录合并后保留并置 inactive，用于追溯（SS8 / §15.5）
+    semantics:
+      meaning: 合并去向身份主体（parties.id，仅合并源记录有值）
+    ui:
+      widget: input
+      hidden_in_list: true
+      hidden_in_form: true
+
   - id: status
     name: 状态
     type: string
