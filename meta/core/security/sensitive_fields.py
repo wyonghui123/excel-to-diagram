@@ -137,6 +137,7 @@ EXTRA_LOG_KEYS: FrozenSet[str] = frozenset({
     'account_no',
     'account_no_encrypted',
     'account_no_hash',
+    'account_no_last4',
     'iban',
     'iban_plain',
 })
