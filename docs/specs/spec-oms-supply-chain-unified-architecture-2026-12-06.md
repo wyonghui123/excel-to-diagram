@@ -1260,6 +1260,29 @@ qty_returnable(order_line) =
 
 **采购侧不需要 `fulfillment_order_line` 的理由**：拆行、分配、拣货、打包发生在供应商侧；我方只有收货、质检、入库、拒收。`receipt_line` 已覆盖这些执行事实。若未来做 VMI、供应商协同、多仓分收的“预先分配”，再单独评估采购执行行，不在本轮范围。
 
+**提货与在途（现状：有零件，无完整链路）**
+
+| 能力 | 现状 | 结论 |
+|---|---|---|
+| 提货方式 | `purchase_order.incoterm_code` + `deliveries.dispatch_source`（self/counterparty） | `dispatch_source` 仅建列、无业务写入；无 pickup / 送货 / 三方物流枚举 |
+| 在途状态 | 采购交付默认流程 `arrived → posted`，**无 `shipped` 段**；`asn_required` 因无 shipped 被置 0 | 无法区分“已发未到”与“未发” |
+| 在途库存 | `transit_mode`（none/memo/inventory）仅调拨与销售写入 | 采购无写入者，采购在途库存不成立 |
+| 在途量 | 只能派生：计划量 − 净收量 | `purchase_order_schedule.received_qty` 为收货回写缓存 |
+| ASN | 仅 `deliveries.asn_no` 单号，`supplier_delivery_no → asn_no` 映射 | 无独立 ASN 对象，无法承载分批发货明细 |
+| 运输事实 | `transport_handovers`（车牌/司机/承运商/封条/起止时间） | `doc_ref_type=shipment/delivery/transfer_order`，采购销售共用，这是唯一权威 |
+| 物权转移 | `title_transfer_point`：pickup / departure / arrival / acceptance | 仅内部购销 ISO 消费（按发货量或收货量开票）；外部采购不消费，收货固定写 `arrival` |
+
+**与销售自提的差异**：销售自提走 `fulfillment_order.fulfillment_type=pickup` → `packed → picked_up`，不建 delivery、不写 `qty_shipped`；采购没有 pickup 履约字段，收货统一落 `purchase_delivery / inbound / arrival`。两者共用 `deliveries` 表与状态机，但入口与语义不同。
+
+**缺口（本轮只记录，不实现）**
+
+1. 采购在途不可见：无 `shipped` 段、`transit_mode` 无写入，无法做在途库存与在途金额。
+2. 提货方式未建模：EXW / FCA 自提与供应商送货无字段可落，`dispatch_source` 有列无写入。
+3. ASN 只有单号，无供应商发货通知单据，分批发货明细无处承载。
+4. 物权转移不服务外部采购：`incoterm_code` 与 `title_transfer_point` 未联动，在途归属无法按贸易条款判定。
+
+**若要补，最小方案（后续 SP）**：采购交付启用 `shipped` 里程碑并允许 `transit_mode=inventory|memo`；`purchase_order` 增 `pickup_method`（supplier_delivery / self_pickup / third_party）或复用 `dispatch_source` 并补写入；建立 incoterm → `title_transfer_point` 映射；ASN 视供应商协同需求再评估是否升级为单据。
+
 **采购退货**：`purchase_order(document_category=return)` + `purchase_return` 交付，复用同一 `receipt` 视图；不建独立退货单。
 
 **风险记录**：`delivery_ledger.yaml` 的 `doc_type` 枚举缺 `purchase_return`，与 `delivery.yaml` 不一致，需单独修正。
@@ -1418,6 +1441,7 @@ purchase_order_line(line_type=service, service_start/end)
 7. 采购是否需要“执行行”（多仓分收 / VMI / 供应商协同）？（**暂定**：本轮不做，`receipt_line` 已覆盖收货执行）
 8. 服务采购验收落在哪：扩展 `acceptance` 的 `doc_ref` 支持 `purchase_order_line`，还是新建服务验收对象？
 9. 销售服务工单自动接线（`work_order.dispatch` 在 api/src 无调用点）放在哪个 SP？
+10. 采购在途与提货方式是否本轮建模？（**暂定**：不建模；若需要，最小方案见 §6.10）
 
 ---
 
