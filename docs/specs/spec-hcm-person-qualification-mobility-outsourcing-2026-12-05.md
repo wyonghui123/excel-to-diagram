@@ -1007,7 +1007,11 @@ external_worker(active)
 
 ---
 
-## 16. 参考
+## 16. 实施待办
+
+- [ ] 派遣包成本分摊校验（§11.3 / SS6）：`cost_allocation` 目前只存 `host_share_pct`，且只有只读查询（`meta/services/employee_compliance_service.py`），没有 `assignment_package` 的发布/写入服务。待补：保存派遣包时校验各分摊行 `host_share_pct` 合计 = 100，否则拒绝保存，并补单测。
+
+## 17. 参考
 
 - [入转调离对象与流程细化](research-hcm-object-model-hire-transfer-exit-2026-12-05.md)（§16 人员信息、§17 资质、§18 外派、§19 外包、§20 覆盖度、§21 二次研究）
 - [人员模型、组织模型与编制深度分析](research-hcm-person-org-headcount-deep-dive-2026-12-05.md)
