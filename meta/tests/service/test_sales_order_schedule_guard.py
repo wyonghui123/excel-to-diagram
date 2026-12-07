@@ -1,8 +1,16 @@
 # -*- coding: utf-8 -*-
-"""销售订单计划行守卫测试（R-SCH-0 ~ R-SCH-10）
+"""销售订单计划行守卫测试（R-SCH-0 ~ R-SCH-17）
+
+合并自 test_sales_order_schedule_guard.py（delivery/service/状态/删除）
+与 test_sales_order_schedule_billing.py（billing 比例/合计数/冻结）：
+两者测试的是同一个 SalesOrderGuardService，且 `_FakeDS` 的 SQL 分流、
+ORDERS / LINES 数据完全同构，仅 SCHEDULES 与 SUM 查询分支不同。
+合并后 `_FakeDS` 取并集（billing_sum / delivery_sum / edges），
+删除重复的 `test_billing_qty_not_allowed`，其余断言原样保留。
 
 依据: meta/schemas/sales_order_schedule.yaml
       docs/superpowers/specs/2026-10-26-sales-order-schedule-line-spec.md §3
+      docs/superpowers/specs/2026-10-26-sales-order-billing-and-header-discount-spec.md §3.2
 """
 
 import pytest
@@ -17,13 +25,15 @@ from meta.services.sales_order_guard_service import (
 
 
 class _FakeDS:
-    """按 SQL 特征片段分流，只覆盖计划行守卫用到的查询。"""
+    """按 SQL 特征片段分流，覆盖计划行守卫用到的全部查询。"""
 
     def __init__(self, orders=None, lines=None, schedules=None,
-                 delivery_sum=0.0, edges=None, raise_on_query=False):
+                 billing_sum=0.0, delivery_sum=0.0, edges=None,
+                 raise_on_query=False):
         self.orders = orders or {}
         self.lines = lines or {}
         self.schedules = schedules or {}
+        self.billing_sum = billing_sum
         self.delivery_sum = delivery_sum
         self.edges = edges or set()
         self.raise_on_query = raise_on_query
@@ -33,6 +43,8 @@ class _FakeDS:
             raise RuntimeError('db down')
         p = list(params or [])
 
+        if 'COALESCE(SUM(billing_percent)' in sql:
+            return [{'pct': self.billing_sum}]
         if 'COALESCE(SUM(promised_qty)' in sql:
             return [{'qty': self.delivery_sum}]
         if 'FROM doc_flow_edges' in sql:
@@ -87,6 +99,12 @@ SCHEDULES = {
           'promised_qty': 1, 'plant_location_id': 900,
           'milestone_code': None, 'service_visit_no': None,
           'status': 'planned'},
+    # 已提交订单下的 billing 计划行（非草稿冻结场景）
+    300: {'id': 300, 'order_id': 11, 'line_id': 101, 'schedule_no': 20,
+          'schedule_kind': 'billing', 'promised_date': '2026-11-30',
+          'promised_qty': None, 'billing_percent': 30,
+          'plant_location_id': None, 'milestone_code': None,
+          'service_visit_no': None, 'status': 'planned'},
 }
 
 
@@ -110,6 +128,25 @@ def _create(**over):
     return data
 
 
+def _billing(**over):
+    """草稿订单 10 下的一条合法 billing 计划行。"""
+    data = {
+        'schedule_no': 20,
+        'line_id': 100,
+        'order_id': 10,
+        'schedule_kind': 'billing',
+        'promised_date': '2026-11-30',
+        'billing_percent': 30,
+        'promised_qty': None,
+        'plant_location_id': None,
+        'service_visit_no': None,
+        'milestone_code': None,
+        'status': 'planned',
+    }
+    data.update(over)
+    return data
+
+
 def _update(old, **over):
     data = dict(old)
     data.update(over)
@@ -120,7 +157,9 @@ def _rule(excinfo):
     return excinfo.value.rule
 
 
-# ---------------- 单条规则 ----------------
+# =============================================================================
+# 单条规则（delivery / service / 通用）
+# =============================================================================
 
 def test_kind_not_enabled(monkeypatch):
     """R-SCH-10：未启用的 kind 直接拒绝（回退门控到仅 delivery/billing）。"""
@@ -186,16 +225,6 @@ def test_update_promised_date_after_draft_allowed():
     assert SalesOrderGuardService(_ds()).validate_schedule_write(
         _update(old, promised_date='2026-12-01'), old_data=old,
         is_create=False) is None
-
-
-def test_billing_qty_not_allowed(monkeypatch):
-    """R-SCH-2：billing 不承诺数量（先放开 kind 门控才能覆盖该分支）。"""
-    monkeypatch.setattr(guard_module, 'SCHEDULE_KINDS_ENABLED',
-                        ('delivery', 'billing', 'service'))
-    with pytest.raises(SalesOrderGuardError) as exc:
-        SalesOrderGuardService(_ds()).validate_schedule_write(
-            _create(schedule_kind='billing', promised_qty=3))
-    assert _rule(exc) == 'BILLING_QTY_NOT_ALLOWED'
 
 
 # ── R-SCH-17：已开票期次只读 ──────────────────────────────────────────────
@@ -357,3 +386,177 @@ def test_status_unknown_value():
         SalesOrderGuardService(_ds()).validate_schedule_write(
             _create(status='unknown'))
     assert _rule(exc) == 'SCHEDULE_STATUS_INVALID'
+
+
+# =============================================================================
+# billing 守卫（原 test_sales_order_schedule_billing.py）
+# =============================================================================
+
+# ---------------- 合法路径 ----------------
+
+def test_billing_create_allowed():
+    """billing 已启用：带收款比例与收款日即可创建。"""
+    assert SalesOrderGuardService(_ds()).validate_schedule_write(_billing()) is None
+
+
+def test_billing_percent_at_upper_bound_allowed():
+    """R-SCH-11：100 是合法上界。"""
+    assert SalesOrderGuardService(_ds()).validate_schedule_write(
+        _billing(billing_percent=100)) is None
+
+
+# ---------------- R-SCH-11 比例 ----------------
+
+def test_billing_percent_required():
+    """R-SCH-11：收款比例必填。"""
+    with pytest.raises(SalesOrderGuardError) as exc:
+        SalesOrderGuardService(_ds()).validate_schedule_write(
+            _billing(billing_percent=None))
+    assert _rule(exc) == 'BILLING_PERCENT_REQUIRED'
+
+
+def test_billing_percent_range():
+    """R-SCH-11：0 与 101 都越界。"""
+    for bad in (0, 101):
+        with pytest.raises(SalesOrderGuardError) as exc:
+            SalesOrderGuardService(_ds()).validate_schedule_write(
+                _billing(billing_percent=bad))
+        assert _rule(exc) == 'BILLING_PERCENT_RANGE'
+
+
+# ---------------- R-SCH-12 禁止字段 ----------------
+
+def test_billing_plant_location_not_allowed():
+    """R-SCH-12：billing 不得填写发货点。"""
+    with pytest.raises(SalesOrderGuardError) as exc:
+        SalesOrderGuardService(_ds()).validate_schedule_write(
+            _billing(plant_location_id=900))
+    assert _rule(exc) == 'BILLING_FIELD_NOT_ALLOWED'
+
+
+def test_billing_service_visit_no_not_allowed():
+    """R-SCH-12：billing 不得填写服务次数。"""
+    with pytest.raises(SalesOrderGuardError) as exc:
+        SalesOrderGuardService(_ds()).validate_schedule_write(
+            _billing(service_visit_no=1))
+    assert _rule(exc) == 'BILLING_FIELD_NOT_ALLOWED'
+
+
+# ---------------- R-SCH-13 合计上限 ----------------
+
+def test_billing_percent_sum_exceeded():
+    """R-SCH-13：本行已计划 80 + 本次 30 = 110 > 100。"""
+    with pytest.raises(SalesOrderGuardError) as exc:
+        SalesOrderGuardService(_ds(billing_sum=80)).validate_schedule_write(
+            _billing(billing_percent=30))
+    assert _rule(exc) == 'BILLING_PERCENT_SUM_EXCEEDED'
+
+
+def test_billing_percent_sum_exactly_100_allowed():
+    """R-SCH-13：本行已计划 70 + 本次 30 = 100，允许。"""
+    assert SalesOrderGuardService(_ds(billing_sum=70)).validate_schedule_write(
+        _billing(billing_percent=30)) is None
+
+
+# ---------------- R-SCH-14 收款日 ----------------
+
+def test_billing_date_required():
+    """R-SCH-14：billing 的承诺日期（收款日）必填。"""
+    with pytest.raises(SalesOrderGuardError) as exc:
+        SalesOrderGuardService(_ds()).validate_schedule_write(
+            _billing(promised_date=None))
+    assert _rule(exc) == 'BILLING_DATE_REQUIRED'
+
+
+# ---------------- R-SCH-15 非草稿冻结 ----------------
+
+def test_billing_percent_locked_after_draft():
+    """R-SCH-15：非草稿订单修改收款比例被拒。"""
+    old = SCHEDULES[300]
+    data = dict(old)
+    data['billing_percent'] = 40
+    with pytest.raises(SalesOrderGuardError) as exc:
+        SalesOrderGuardService(_ds()).validate_schedule_write(
+            data, old_data=old, is_create=False)
+    assert _rule(exc) == 'BILLING_PERCENT_LOCKED'
+
+
+def test_billing_date_editable_after_draft():
+    """R-SCH-5 收窄：非草稿 billing 仍可改收款日。"""
+    old = SCHEDULES[300]
+    data = dict(old)
+    data['promised_date'] = '2026-12-15'
+    assert SalesOrderGuardService(_ds()).validate_schedule_write(
+        data, old_data=old, is_create=False) is None
+
+
+# ---------------- R-SCH-2 保持不动 ----------------
+
+def test_billing_qty_not_allowed():
+    """R-SCH-2：billing 仍不得携带承诺数量。"""
+    with pytest.raises(SalesOrderGuardError) as exc:
+        SalesOrderGuardService(_ds()).validate_schedule_write(
+            _billing(promised_qty=3))
+    assert _rule(exc) == 'BILLING_QTY_NOT_ALLOWED'
+
+
+# ---------------- V-A3 三期 60 / 40 / 10 ----------------
+
+def test_billing_percent_sum_60_plus_40_allowed():
+    """V-A3：已排 60 + 本次 40 = 100，第二期通过。"""
+    assert SalesOrderGuardService(_ds(billing_sum=60)).validate_schedule_write(
+        _billing(billing_percent=40)) is None
+
+
+def test_billing_percent_sum_60_plus_50_rejected():
+    """V-A3：第三期再排 50 会让合计 150 > 100，被拒。"""
+    with pytest.raises(SalesOrderGuardError) as exc:
+        SalesOrderGuardService(_ds(billing_sum=60)).validate_schedule_write(
+            _billing(billing_percent=50))
+    assert _rule(exc) == 'BILLING_PERCENT_SUM_EXCEEDED'
+
+
+# ---------------- V-A1 同一行 delivery + billing + service ----------------
+
+def test_same_line_delivery_billing_service_all_enabled():
+    """V-A1：同一订单行可同时排 delivery / billing / service（三 kind 全启用）。
+
+    delivery：promised_qty=3（行 qty=10）、显式发货点；
+    billing：收款比例 30、收款日；
+    service：服务次数 1，门控已解禁，合法通过。
+    """
+    guard = SalesOrderGuardService(_ds())
+    line_id = 100
+    order_id = 10
+
+    delivery = {
+        'schedule_no': 20,
+        'line_id': line_id,
+        'order_id': order_id,
+        'schedule_kind': 'delivery',
+        'promised_date': '2026-11-30',
+        'promised_qty': 3,
+        'billing_percent': None,
+        'plant_location_id': 900,
+        'service_visit_no': None,
+        'milestone_code': None,
+        'status': 'planned',
+    }
+    assert guard.validate_schedule_write(delivery) is None
+
+    assert guard.validate_schedule_write(_billing()) is None
+
+    service = {
+        'schedule_no': 21,
+        'line_id': line_id,
+        'order_id': order_id,
+        'schedule_kind': 'service',
+        'promised_date': '2026-11-30',
+        'promised_qty': None,
+        'billing_percent': None,
+        'plant_location_id': None,
+        'service_visit_no': 1,
+        'milestone_code': None,
+        'status': 'planned',
+    }
+    assert guard.validate_schedule_write(service) is None
