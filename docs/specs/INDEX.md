@@ -1,17 +1,19 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 496 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 498 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (370)
+## （根目录） (372)
 
-- [研究：项目类型的四层对象模型（商务层 / 履约层 / 主数据层 / 结构配置层）](spec-project-type-object-model-research-2026-10-31.md) · 319 行 · 2026-12-06
+- [研究：项目类型的四层对象模型（商务层 / 履约层 / 主数据层 / 结构配置层）](spec-project-type-object-model-research-2026-10-31.md) · 319 行 · 2026-12-07
+- [全渠道供应链对象统一架构（OMS / 零售 / 电商）](spec-oms-supply-chain-unified-architecture-2026-12-06.md) · 1574 行 · 2026-12-07
 - [细化稿：G4 工程 BOM 消费方（工程变更单 + 差异应用）](spec-project-g4-engineering-bom-2026-11-03.md) — v1.7 · 903 行 · 2026-12-06
-- [全渠道供应链对象统一架构（OMS / 零售 / 电商）](spec-oms-supply-chain-unified-architecture-2026-12-06.md) · 1450 行 · 2026-12-06
+- [Spec：配置与 effectivity 深度（D5）及 EBOM↔MBOM 双结构对账（D2）细化](spec-plm-config-effectivity-mbom-recon-2026-12-06.md) — 待确认 · 562 行 · 2026-12-06
 - [前端分层执行 Spec（WP1–WP4）](spec-frontend-layering-execution-2026-12-05.md) · 441 行 · 2026-12-06
 - [Siemens Teamcenter PLM 对象模型深化研究](research-teamcenter-plm-object-model-2026-12-06.md) · 704 行 · 2026-12-06
 - [SAP PLM 对象模型深化研究（经典 ECM 主线）](research-sap-plm-object-model-2026-12-06.md) · 575 行 · 2026-12-06
+- [PLM 头部产品能力对比研究](research-plm-leaders-capabilities-2026-12-06.md) · 300 行 · 2026-12-06
 - [P2：验收 / 上门服务移动端执行规范（单一事实 + 元数据模型驱动）](spec-service-acceptance-mobile-execution-2026-12-04.md) — 已实施 · 508 行 · 2026-12-05
 - [设计稿：财务模块边界与过账架构 — 元数据驱动 + 单一事实架构](spec-project-g15-finance-boundary-2026-11-04.md) — 设计稿（仅研究 · 594 行 · 2026-12-05
 - [平台分层与作业执行层架构 Spec（L0–L5 + 作业内核）](spec-platform-layering-execution-kernel-2026-12-01.md) · 1033 行 · 2026-12-05

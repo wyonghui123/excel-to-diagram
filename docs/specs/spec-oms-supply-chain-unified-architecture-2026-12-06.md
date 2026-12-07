@@ -1,7 +1,7 @@
 # 全渠道供应链对象统一架构（OMS / 零售 / 电商）
 
-> 状态：**研究草案 v1（待评审，评审通过前不实施）**
-> 日期：2026-12-06
+> 状态：**评审稿 v2（2026-12-07 修订：确认三层锚点与开票计划拆分，评审通过后分步实施）**
+> 日期：2026-12-06（初稿） / 2026-12-07（v2 修订）
 > 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
 > 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
 > 代码依据：
@@ -30,6 +30,10 @@
 | 0.13 | 实施顺序 | P0 履约行 + 可用量口径；P1 寻源 + RMA；P2 自提 + 包裹 + 价格快照 |
 | 0.14 | 退货状态 | 逆向物流（`reverse_status`）与退款（`refund_status`）分两轴；可退量含在途退货占用 |
 | 0.15 | 退货处置 | 拆 `credit_action` / `inventory_disposition` / `replacement_action` 三个正交字段，不建组合枚举 |
+| 0.16 | 执行锚点 | **执行 = `fulfillment_order_line`**；计划行只是承诺，不承载执行状态 |
+| 0.17 | 三层直接关系 | `sales_order_line` 1→N `sales_order_schedule`(承诺) 1→N `fulfillment_order_line`(执行) 1→N `delivery_line`(物理)；`delivery` 1→N `delivery_line` |
+| 0.18 | 交付真源方向 | “哪条履约行发了多少”唯一真源 = `delivery_line.fulfillment_line_id`；履约行 `shipment_id` 降级为“最近一次”展示缓存 |
+| 0.19 | 开票计划 | 从 `sales_order_schedules(kind=billing)` 拆出为新对象 `sales_order_billing_plan`，**挂订单行**，纳入本轮（v465） |
 
 **一句话**：供应链**事实**只有一套，渠道差异用配置与扩展表表达；当前缺的是履约行、寻源决策、RMA 与可用量口径，而不是重建对象体系。
 
@@ -391,7 +395,10 @@
 | 术语 | 本 spec 定义 | 禁止混用 |
 |---|---|---|
 | 订单行 | 客户业务意图，承载价格与原始数量 | 不承载执行状态 |
-| 履约行 | 可独立分配/发运/核销的最小执行单位 | 不等于包裹 |
+| 计划行 | `sales_order_schedule`，订单行下的**承诺层**（日期、数量、地点） | 不承载 allocated / picking / shipped |
+| 履约行 | 可独立分配/发运/核销的最小执行单位 | 不等于包裹，也不等于计划行 |
+| 交付行 | `delivery_line`，物理移动事实的最小行 | 不等于履约行；一条履约行可对应多条交付行 |
+| 开票计划 | 行级金额分摊计划（里程碑 / 比例），挂订单行 | 不等于发票，也不等于应收期次 |
 | 分配/预占 | 锁定库存数量（写预留） | 与“分派”区分 |
 | 分派 | 选择从哪个地点履约 | 不等于预留 |
 | 承诺 | 对客户的数量与日期应答 | 不等于预留 |
@@ -407,7 +414,7 @@
 - **差异点 2**：Dynamics 部分发运后订单头仍 `Open`，Oracle 头状态取推进最远的履约行。→ §6.2 采用“头状态派生规则”，不单独写头状态，两种口径可映射。
 - **边界确认**：ATP/CTP 公式、DOM 评分算法、跨法人内部单据均不在第一部分（阶段 A）与第二部分落地；SP3 只定义配置形状与输出，SP10 独立立项。
 - **发现的缺口（列入各子项目待细化项）**：
-  1. SP2 尚未定义“履约行 ↔ 包裹/运单”的多对多约束（当前仅 `packing_unit_id` 单值）。
+  1. ~~SP2 尚未定义“履约行 ↔ 包裹/运单”的多对多约束~~（**v2 已定**：由 `delivery_line.fulfillment_line_id` 承载，1 履约行 : N 交付行；包裹用 `handling_units`，`packing_unit_id` 仅保留为“最近一次装箱”的单值缓存）。
   2. SP5 尚未定义“退货行 → 原履约行”的引用规则与部分退货分摊。
   3. SP8 尚未定义异常码字典与两级过账状态枚举。
   4. SP0 尚未定义承诺规则、寻源组、履约流程模板三类配置对象的最小字段。
@@ -419,6 +426,33 @@
 - **SP3**：出口标准新增“三态分派结果 + 双日期输出”；ATP/CTP 算法单独立项，不阻塞 SP3。
 - **SP5**：出口标准新增“处置枚举 + 可退数量口径 + 部分退货分摊”。
 - **SP8**：出口标准新增“异常事实（错误码/重试/报文）+ 发运与过账两级状态”。
+
+#### 2.7.6 执行锚点：ERP 两层 vs OMS 三层（选型依据）
+
+| 形态 | 代表产品 | 链路 | 承诺与执行是否分层 |
+|---|---|---|---|
+| ERP 两层 | SAP | SO item → schedule line → outbound delivery item → warehouse task | 否（schedule line 兼作执行队列） |
+| ERP 两层 | Dynamics 365 | SO line → delivery schedule → warehouse work / packing slip | 否 |
+| ERP 两层 | NetSuite | SO line → item fulfillment | 否 |
+| OMS 三层 | Oracle Fusion OM | order line → **fulfillment line** → shipment | 是 |
+| OMS 三层 | Salesforce OMS | OrderItem → **FulfillmentOrder / FulfillmentOrderLineItem** → Shipment / ShipmentItem | 是 |
+| OMS 三层 | Shopify | Order line item → **FulfillmentOrderLineItem** → Fulfillment | 是 |
+| OMS 三层 | Fluent / Manhattan | order → **fulfilment line** → shipment / consignment | 是 |
+
+**结论**
+
+1. SAP 不需要独立履约行的前提有二：它的 schedule line 是**纯交货语义**的执行队列；且没有跨订单履约单头。我方的 `sales_order_schedules` 同时承载 `delivery / billing / service` 三种 kind，不能直接复用为执行队列。
+2. 我方已有 `fulfillment_orders` 跨订单分组头，属于 OMS 形态。退回 ERP 两层会丢失行级执行粒度（拆行、欠量、取消、多仓并发）。
+3. 因此固定三层：**计划行 = 承诺、履约行 = 执行、交付行 = 物理**。
+
+**计划行不能作为执行锚点的四条结构性理由**
+
+| # | 理由 | 证据 |
+|---|---|---|
+| 1 | 父级是 `sales_order`，行级层级被压平，无法作为“行下可拆子行”的父 | `hierarchy.parent_field: order_id`，经 `line_id` 指向订单行 |
+| 2 | 只有一个数量字段，无 allocated / shipped / backordered / cancelled | 仅 `promised_qty` |
+| 3 | 状态只有四态，无 picking / packed / shipped | `planned / confirmed / completed / cancelled` |
+| 4 | 三种 kind 混用，加执行状态会污染开票与服务链路 | `schedule_kind = delivery / billing / service` |
 
 ### 2.8 其他头部产品的补充研究（第一部分 / 第二部分）
 
@@ -548,13 +582,15 @@
 | 事实 | 唯一权威来源 | 派生视图（只读） | 禁止的第二来源 |
 |---|---|---|---|
 | 订单原始数量/价格 | `sales_order_lines`（价格快照见 SP7） | 履约汇总 | 履约行回写订单行数量 |
+| 承诺数量 / 日期 / 地点 | `sales_order_schedules`（kind=delivery）唯一写 `promised_qty` / `promised_date` / `plant_location_id` | 订单页承诺 | 履约行回写承诺量 |
 | 履约进度数量 | `fulfillment_order_lines` | 订单页进度 | 订单行另存已发/欠量 |
 | 交付累计已发量 | SP2 前：`sales_order_schedules.delivered_qty`（交付确认唯一写入）；SP2 后：`fulfillment_order_lines.qty_shipped`，schedule 降为投影 | 交付进度视图 | 两个服务各自累加 |
 | 订单头 / 履约头状态 | 履约行派生，经 `apply_projection` 落投影缓存（§6.2 H） | 查询视图 | 业务服务直接 `UPDATE ... status` |
 | 库存余额 | `inventory_balances` | 可用量 ATS/ATP | 履约行存库存快照 |
 | 预留 | `inventory_reservations` | 已占用量 | 履约行存 `reservation_id` |
 | 挂起 | `fulfillment_line_holds` | 挂起中列表 | `status = 'on_hold'` |
-| 发运 / 包裹 | `deliveries` + `delivery_line`（物理 SoR）；包裹/容器为 `handling_units`；`shipments` 仅为只读兼容视图（`write_anchor=shipment_delivery`） | 履约行物流信息（只存 FK） | 履约行重复存 `tracking_no`；另建发运事实表 |
+| 发运 / 包裹 | `deliveries` + `delivery_line`（物理 SoR）；**“哪条履约行发了多少”的唯一真源 = `delivery_line.fulfillment_line_id`**；包裹/容器为 `handling_units`；`shipments` 仅为只读兼容视图（`write_anchor=shipment_delivery`） | 履约行物流信息（只存 FK） | 履约行用 `shipment_id` 当数量真源；重复存 `tracking_no`；另建发运事实表 |
+| 开票计划 | 新对象 `sales_order_billing_plans`（挂订单行，v465）；`customer_invoice_schedules` 仍只存过账后的应收分期 | 订单详情“开票计划”区块 | `sales_order_schedules(kind=billing)` 继续承载金额；发票侧另存开票计划 |
 | 提货核销 | `fulfillment_order_lines.qty_picked_up` + `fulfillment_pickups`（核销事件/码） | 自提进度 | 头级一次性核销字段 |
 | 退货可退量 | 原履约行 `qty_shipped − 非取消退货行 qty_authorized` 派生（含在途占用，§6.6.4） | 售后页可退数量 | `return_orders` 存可退余额 |
 | 退货两轴状态 | 由退货行派生（§6.6.1） | 退货单列表 | 头状态手工改 |
@@ -615,7 +651,7 @@
 | **SSOT-01** | 表→允许写入服务白名单：非白名单服务写表即失败 | `meta/tests/architecture/`（扩展现有跨域写表守卫） | 故意从非法服务写 `inventory_balances` / `return_order_lines` 时测试变红 | SP0 |
 | **SSOT-02** | 状态统一走投影：订单头/履约头/退货头/交付头状态经 `apply_projection` + `status_reducers` 写入 | `meta/core/status_projection.py`、`meta/services/status_reducers.py` | 全仓无业务服务直接 `UPDATE ... status`；投影幂等（重复执行结果不变） | SP0 → SP2/SP5 接入 |
 | **SSOT-03** | 数量事件→字段单写映射：每个 `qty_*` 只允许一个事件写 | `fulfillment_order_lines`、`return_order_lines`、`delivery_line` | 契约测试逐字段断言：其它事件执行后该字段不变 | SP2（退货部分 SP5） |
-| **SSOT-04** | 交付累计量单一写入：SP2 前 `sales_order_schedules.delivered_qty` 唯一写；SP2 后履约行唯一写，schedule 转只读投影 | `shipment_service`、`sales_order_schedules`、`fulfillment_order_lines` | 一次交付确认只累加一次；切换后旧字段冻结，回填前后账实一致 | SP2 |
+| **SSOT-04** | 交付累计量单一写入：SP2 前 `sales_order_schedules.delivered_qty` 唯一写；SP2 后按 `delivery_line.fulfillment_line_id` 聚合写履约行，schedule 转只读投影 | `shipment_service`、`sales_order_schedules`、`fulfillment_order_lines`、`delivery_line` | 一次交付确认只累加一次；部分发运（60 + 40）累计正确；切换后旧字段冻结，回填前后账实一致 | SP2 |
 | **SSOT-05** | 只读视图复用 `shipments` 模式（`object_type: view` + `write_anchor`）：订单头状态、可退量、处置汇总 | `shipments` 现有实现为模板 | 视图不可直接写；写请求必达唯一服务入口 | SP2 / SP5 |
 | **SSOT-06** | 派生量不落库清单 + “时点快照”例外登记 | schema 评审；清单纳入 §2.9.2 | `qty_open` / `qty_returnable` / 退款进度不建列；快照类（`credit_amount`、价格、地址、承诺日期）必须注明“授权时快照” | SP0 |
 | **SSOT-07** | 口径配置外置：可用量口径、拆单阈值、退货窗口/资格、提货超时 | SP0 配置（`availability_caliber` / `max_split` / `return_eligibility_rules` / `pickup_hold_days`） | 配置缺失时调用直接失败，不允许代码兜底默认值 | SP0 |
@@ -818,6 +854,7 @@
 | `fulfillment_order_id` | integer | 是 | FK → `fulfillment_orders.id` | 所属履约单 |
 | `fulfillment_line_no` | string(40) | 是 | 同履约单内唯一 | 行号，如 `FO-202612-0001-01` |
 | `order_line_id` | integer | 是 | FK → `sales_order_lines.id` | 来源销售订单行 |
+| `schedule_line_id` | integer | 否（SP2 后必填） | FK → `sales_order_schedules.id`（kind=delivery） | 来源**承诺计划行**；迁移期为空，回填后收紧为必填 |
 | `parent_line_id` | integer | 否 | 自引用 FK | 拆出父履约行（首拆为空） |
 | `split_seq` | integer | 是 | 默认 1 | 同一订单行下的拆出序号 |
 | `change_version` | integer | 是 | 默认 1 | 变更版本号；变更生成新版本行 |
@@ -895,7 +932,7 @@
 | `promised_ship_date` | date | 否 | SP3 输出的最早发货日 |
 | `promised_delivery_date` | date | 否 | SP3 输出的最早收货日 |
 | `split_reason` | string(32) | 否 | `insufficient_inventory` / `multi_location` / `partial_promise` / `customer_request` / `channel_rule` |
-| `shipment_id` | integer | 否 | 交付/发运单（FK） |
+| `shipment_id` | integer | 否 | **仅“最近一次发运”展示缓存**（指向交付单）；多批发运的数量真源是 `delivery_line.fulfillment_line_id`，禁止据此反算已发量 |
 | `packing_unit_id` | integer | 否 | 包裹/装箱单元（FK） |
 
 **F. 关联事实（不在本表存字段）**
@@ -921,6 +958,31 @@
 - 其余有执行中行 → 头 `in_progress`；无执行中行 → 头 `planned`
 
 > 以上契约同时兼容 §2.6 的两家差异：发运确认与账务过账分开记时间戳（Dynamics 两级），订单头状态由履约行派生（Oracle 取最远行的口径可映射到同一规则）。
+
+**I. 三层基数与交付行反向引用（v464 落地）**
+
+```
+sales_order_line        1 ── N  sales_order_schedule (delivery)     承诺
+sales_order_schedule    1 ── N  fulfillment_order_line              执行
+fulfillment_order       1 ── N  fulfillment_order_line
+fulfillment_order_line  1 ── N  delivery_line                       物理
+delivery                1 ── N  delivery_line
+```
+
+数量守恒：
+
+```
+订单行 qty           = Σ 计划行 promised_qty
+计划行 promised_qty  ≥ Σ 履约行 qty_requested        （差额 = 未分配 / 欠量）
+履约行 qty_shipped   = Σ 交付行 shipped_qty          （按 fulfillment_line_id 聚合）
+```
+
+落地约束：
+
+- `delivery_line` 新增 `fulfillment_line_id`（可空，FK → `fulfillment_order_lines.id`）。1 履约行 : N 交付行；部分发运（如 60 + 40）用两条交付行表达。
+- `fulfillment_order_line.shipment_id` 只保留“最近一次发运”语义，**禁止作为数量真源**；已发量一律按 `SUM(delivery_line.shipped_qty) WHERE fulfillment_line_id = ?` 聚合。
+- `delivery_line.order_line_id` 保留（用于订单维度追溯），不替代 `fulfillment_line_id`。
+- 写入矩阵：`promised_*` 只由订单变更写；`qty_allocated / qty_cancelled / qty_backordered` 只由履约行服务写；`delivery_line.shipped_qty` 只由交付过账写。禁止跨层回写。
 
 ### 6.3 可用量口径
 
@@ -1128,13 +1190,63 @@ qty_returnable(order_line) =
 - 下单时把价格、折扣、促销来源写入 `sales_order_lines` 或 `price_snapshot`。
 - B2B 合同价、零售门店价、B2C 促销价走不同定价策略，但落同一价格明细结构。
 
+### 6.9 开票计划（billing plan）从计划行拆出
+
+**现状**：`sales_order_schedules(schedule_kind='billing')` 实际是**开票计划**，不是发票。把计划层与单据层混在同一对象，是项目已承认的语义债（见 `spec-sales-order-billing-object-model-2026-11-07.md`）。本轮拆出。
+
+**新对象 `sales_order_billing_plan`（挂订单行）**
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | integer | 是 | 迁移时**保留原 `sales_order_schedules.id`** |
+| `order_line_id` | integer | 是 | FK → `sales_order_lines.id`（父级是行，不是订单） |
+| `plan_no` | integer | 是 | 行内期次号，`(order_line_id, plan_no)` 唯一 |
+| `milestone_code` | string(64) | 否 | 里程碑口径的节点编码 |
+| `billing_basis` | string(32) | 是 | `percent` / `fixed_amount`，决定金额来源 |
+| `billing_percent` | number(18,4) | 否 | 与 `billing_fixed_amount` 互斥 |
+| `billing_fixed_amount` | number | 否 | 固定金额期次 |
+| `billing_amount` | number | 否 | 派生：`percent × 行净额` 或固定额；落库仅供查询 |
+| `due_date` | date | 是 | 计划开票日 |
+| `billing_status` | string(16) | 是 | `planned / billed / cancelled` |
+| `billed_amount` | number | 是 | 已开票金额，由发票过账回写 |
+
+开票来源仍由订单行 `billing_relevance` 二选一：`delivery → shipment_line_id`、`plan → billing_plan.id`。`customer_invoice_schedules` 是发票过账后的应收分期，**保持不动**。
+
+**为什么不挂计划行 / 履约行**
+
+| 维度 | 计划行 | 履约行 | 订单行（选定） |
+|---|---|---|---|
+| 口径 | 按数量分摊 | 按执行数量分摊 | 按**行净额比例**，与 R-INV 系列一致 |
+| 生命周期 | 随变更反复调整 | 随执行不断拆并 | 确认时一次性生成，基本不变 |
+| 权限 | 供应链 / 仓储 | 供应链 / 仓储 | 金额字段，财务管控 |
+
+挂计划行会导致“改交期误触发开票重算”；挂履约行会导致“拆行时金额被重复分摊”。
+
+**迁移（v465，保留 id）**
+
+1. 建表 `sales_order_billing_plans`。
+2. 把 `sales_order_schedules WHERE schedule_kind='billing'` 全量复制，`id` 原值带入，`line_id → order_line_id`。
+3. `customer_invoice_line.schedule_id` **不改值**，通过同 id 穿透到新表；`lookup_mixin._load_source_schedule` 改为先查新表。
+4. `sales_order_schedules` 收缩为 `delivery / service` 两种 kind；billing 专属字段在 SP2 后删除（service 本轮暂留）。
+5. 迁移脚本必须幂等：按 id upsert，重复执行不产生重复行。
+
+**服务改造点**
+
+| 文件 | 改动 |
+|---|---|
+| `billing_plan_service.py` | `_load_billing_schedules` → `_load_billing_plans`，读写新表 |
+| `customer_invoice/lookup_mixin.py` | `_load_source_schedule` / `_require_billing_schedule` 切新表，校验改为“计划行存在” |
+| `guard_mixin.py` / `line_build_mixin.py` | R-SCH-11..15 迁到开票计划表 |
+| `sales_order_fulfillment_service.py` | 确认删除对 `schedule_kind='billing'` 的隐式依赖 |
+| `sales_order_schedule.yaml` | `schedule_kind` 收缩为 `delivery / service`，删除 billing 字段与开关 |
+
 ---
 
 ## 7. 复用 / 扩展 / 新建清单
 
 ### P0（必须先做）
 
-1. 新增 `fulfillment_order_lines`，打通“订单行 → 履约行 → 预留”。
+1. 新增 `fulfillment_order_lines`（含 `schedule_line_id`），打通“订单行 → 计划行 → 履约行 → 预留 → 交付行”。
 2. 可用量口径补齐安全库存/冻结，统一到 `stock_availability_service`。
 3. 预留过期自动释放任务与审计。
 4. 横切（贯穿 P0–P2）：单一事实守卫与状态投影接入（§2.9.7 SSOT-01/02）；元数据声明先行（§2.9.8 MD-01/02/05），无 YAML 声明不写服务代码。
@@ -1160,15 +1272,18 @@ qty_returnable(order_line) =
 |---|---|---|
 | 销售订单 | `meta/schemas/sales_order.yaml` | 加字段，不改状态机骨架 |
 | 履约单 | `meta/schemas/fulfillment_order.yaml` | 保留头，新增行 schema |
-| 履约行 | 新建 `meta/schemas/fulfillment_order_line.yaml` | 先 YAML 声明后建表（§2.9.8） |
+| 计划行 | `meta/schemas/sales_order_schedule.yaml` | 收缩为 `delivery / service`；退回纯承诺层，不承载执行状态 |
+| 履约行 | 新建 `meta/schemas/fulfillment_order_line.yaml` | 先 YAML 声明后建表（§2.9.8）；增 `schedule_line_id`；`shipment_id` 降级为展示缓存 |
+| 开票计划 | 新建 `meta/schemas/sales_order_billing_plan.yaml` | 挂订单行；v465 迁移**保留原 id** |
 | 履约路由 | `meta/services/fulfillment_routing_service.py` | 保留模板选择；新增寻源服务 |
 | 库存余额/流水 | `meta/schemas/inventory_balance.yaml`、`inventory_transaction.yaml` | 不动 |
 | 预留 | `meta/schemas/inventory_reservation.yaml`、`inventory_reservation_service.py` | 补过期任务，口径复用 |
 | 可用量 | `meta/services/stock_availability_service.py` | 扩展安全库存/冻结 |
 | 波次分配 | `meta/services/wave_allocation_service.py` | 不动 |
-| 交付/发运 | `meta/schemas/delivery.yaml`、`shipment_service.py` | 不动，补包裹维度列 |
+| 交付/发运 | `meta/schemas/delivery.yaml`、`shipment_service.py` | `delivery.yaml` 不动；`delivery_line.yaml` 增 `fulfillment_line_id`，补包裹维度列 |
 | 退货 | `sales_order_return_actions.py` | 改为调用 `return_orders`；新建 `return_order.yaml` / `return_order_line.yaml` / `return_line_disposition.yaml`（先声明，§2.9.8） |
-| 履约状态回卷 | `sales_order_fulfillment_service.py` | 不动 |
+| 履约状态回卷 | `sales_order_fulfillment_service.py` | SP2 改为按履约行数量聚合；迁移期计划行状态与履约行数量双读比对 |
+| 开票服务 | `billing_plan_service.py`、`customer_invoice/lookup_mixin.py` | 切 `sales_order_billing_plans`；来源校验由 `schedule_kind='billing'` 改为计划行存在 |
 
 ---
 
@@ -1180,6 +1295,12 @@ qty_returnable(order_line) =
 - 状态迁移继续以 YAML `transitions:` 为唯一真源。
 - 旧退货入口保留一个版本，内部转为 `return_orders`，避免前端同时改。
 - 不启用双写；同一事实只允许一个写入路径。
+
+**本轮两步迁移（分开提交）**
+
+- **v464（履约行落库）**：建 `fulfillment_order_lines`；`delivery_line` 增 `fulfillment_line_id`（可空）；履约行增 `schedule_line_id`（可空）。存量交付行暂不回填，按 `order_line_id` 兜底追溯；回填任务在 SP2 内完成后再收紧 `schedule_line_id` 必填。
+- **v465（开票计划拆分）**：建 `sales_order_billing_plans`；按 id 原值复制 `sales_order_schedules(kind='billing')`；`customer_invoice_line.schedule_id` 不改值；`sales_order_schedules` 收缩为 `delivery / service`。
+- 每一步都要有 dry-run 输出（行数 + 金额合计对账）与回滚脚本；两步不得合并为一个 commit。
 
 ---
 
@@ -1193,6 +1314,8 @@ qty_returnable(order_line) =
 6. 自提订单可核销，核销后库存与订单状态一致。
 7. 所有新增对象具备审计、幂等键与状态机，无裸写库存余额。
 8. 单一事实守卫通过：表→写服务白名单无违规、状态全部经投影、每个 `qty_*` 只有一个写入事件、派生量未落库；双写对账零差异（§2.9.7）。
+9. 三层数量守恒：订单行 qty = Σ 计划行 `promised_qty`；计划行 `promised_qty` ≥ Σ 履约行 `qty_requested`；履约行 `qty_shipped` = Σ 交付行 `shipped_qty`（按 `fulfillment_line_id`）。
+10. 开票计划拆分后，`customer_invoice_line.schedule_id` 不改值即可解析到 `sales_order_billing_plans`；按计划开票用例全绿；`sales_order_schedules` 不再产生 billing 行。
 
 ---
 
@@ -1219,6 +1342,7 @@ qty_returnable(order_line) =
 3. 拆单经济性阈值（运费/时效/体验）由谁配置、是否按渠道不同？
 4. 退货单与退款单是否合并？（**已定**：不合并，退款是退货单的 `refund_status` 轴 + 贷项 `credit_note_id` 引用，见 §6.6.1 / §6.6.7）
 5. 包裹维度是否 P2 必做，还是等物流对接时再建？
+6. `sales_order_schedules(kind='service')` 是否本轮一并并入履约行？（**暂定**：本轮保留，等 B6 服务工单接线后再评估）
 
 ---
 
@@ -1278,9 +1402,9 @@ qty_returnable(order_line) =
 - 出口：同一外部单号重复提交不产生重复订单；三渠道样例单可落库。
 
 **SP2 履约行与拆单**
-- 范围：履约行对象、拆分规则接口、部分履约、订单状态回卷、与预留接线。
+- 范围：履约行对象（含 `schedule_line_id`）、拆分规则接口、部分履约、订单状态回卷、与预留接线。
 - 不做：寻源算法、自提核销。
-- 出口：一单多地 E2E；拆单后订单状态正确；取消未履约行可释放预留；交付累计量单一写入（schedule 转投影）；数量事件单写契约测试通过。
+- 出口：一单多地 E2E；拆单后订单状态正确；取消未履约行可释放预留；交付累计量单一写入（按 `delivery_line.fulfillment_line_id` 聚合，schedule 转投影）；部分发运（60 + 40）可追溯；数量事件单写契约测试通过。
 
 **SP3 寻源与承诺**
 - 范围：地点/数量分配、单点优先、拆单经济性、ATP 承诺、决策日志。
