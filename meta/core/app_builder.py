@@ -388,6 +388,10 @@ class ApplicationBuilder:
         from meta.api.rf_telemetry_api import rf_telemetry_bp
         # [PII P0 2026-12-07] /api/v2/person/pii/reveal（单次揭示 + 访问审计）。
         from meta.api.pii_reveal_api import init_pii_reveal_api, pii_reveal_bp
+        # [PII P1-b 2026-12-07] /api/v2/security/access-audit（审计查询）。
+        from meta.api.access_audit_api import (
+            access_audit_bp, init_access_audit_api,
+        )
         from meta.api.rule_center_api import rule_center_bp, rule_trace_bp
         from meta.api.approval_policy_api import approval_policy_bp
         from meta.api.amount_trace_api import amount_trace_bp
@@ -453,6 +457,9 @@ class ApplicationBuilder:
         # [PII P0 2026-12-07] PII 单次揭示（L3 解密权限 + 访问审计；L4 授权在 P1）。
         init_pii_reveal_api(self._data_source)
         app.register_blueprint(pii_reveal_bp)
+        # [PII P1-b 2026-12-07] 访问审计查询（access_audit:read）。
+        init_access_audit_api(self._data_source)
+        app.register_blueprint(access_audit_bp)
         app.register_blueprint(meta_util_bp)
         app.register_blueprint(key_template_bp)
         app.register_blueprint(test_bp)

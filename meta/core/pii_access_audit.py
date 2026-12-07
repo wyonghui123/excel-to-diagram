@@ -20,6 +20,8 @@ GRANT_TABLE = 'pii_reveal_grants'
 
 #: 揭示动作标识（审计表 action 列）
 AUDIT_ACTION = 'pii_reveal'
+#: 审计查询动作（§7.2：查了谁的时间段）
+QUERY_ACTION = 'query'
 
 #: 默认限流：60 次/小时/用户（子规格 §5.2）
 RATE_LIMIT_PER_HOUR = 60
@@ -116,13 +118,17 @@ def write_audit(ds, *, tenant_id: int, user_id: Any, user_name: str,
                 deny_reason: str = '', ip_address: str = '',
                 user_agent: str = '', trace_id: str = '',
                 request_id: str = '',
-                approval_instance_id: Optional[int] = None) -> Any:
-    """写入一条访问审计（只追加表，禁止 UPDATE/DELETE）。"""
+                approval_instance_id: Optional[int] = None,
+                action: str = AUDIT_ACTION) -> Any:
+    """写入一条访问审计（只追加表，禁止 UPDATE/DELETE）。
+
+    ``action`` 默认 ``pii_reveal``；查询/清理等动作显式传入（§7.2）。
+    """
     row = {
         'tenant_id': int(tenant_id),
         'user_id': user_id,
         'user_name': (user_name or '')[:128],
-        'action': AUDIT_ACTION,
+        'action': action or AUDIT_ACTION,
         'object_type': object_type,
         'object_id': object_id,
         'field_name': field_name or '',
