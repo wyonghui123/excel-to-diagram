@@ -67,7 +67,7 @@ def delete_party_relation(conn, relation_id):
 
 
 def seed_person_references(conn):
-    """源 party(1) 的人员域事实：档案 / 联系 / 证件 / 家属 / 资质 / 用工记录。"""
+    """源 party(1) 的人员域事实：档案 / 联系 / 证件 / 银行账户 / 文书 / 家属 / 资质 / 用工记录。"""
     conn.executemany(
         'INSERT INTO person_profiles (id, party_id, email, tenant_id) '
         'VALUES (?, ?, ?, 1)',
@@ -81,6 +81,15 @@ def seed_person_references(conn):
         '(id, person_id, id_type, id_number_hash, issuing_country, tenant_id) '
         'VALUES (?, ?, ?, ?, ?, 1)',
         [(71, 1, 'passport', 'HASH-A', 'CN')])
+    conn.executemany(
+        'INSERT INTO person_bank_accounts (id, person_id, account_no_hash, tenant_id) '
+        'VALUES (?, ?, ?, 1)',
+        [(72, 1, 'ACCT-HASH-A')])
+    conn.executemany(
+        'INSERT INTO person_documents '
+        '(id, person_id, document_type_code, document_no, tenant_id) '
+        'VALUES (?, ?, ?, ?, 1)',
+        [(73, 1, 'work_permit', 'WP-0001')])
     conn.executemany(
         'INSERT INTO dependents (id, person_id, dependent_person_id, '
         'full_name, birth_date, tenant_id) VALUES (?, ?, ?, ?, ?, 1)',

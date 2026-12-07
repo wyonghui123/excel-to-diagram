@@ -64,6 +64,8 @@ PERSON_DIRECT_MERGE_FORBIDDEN_TABLES = frozenset({'employees', 'external_workers
 PERSON_REFERENCE_TABLES = (
     ('person_contacts', 'person_id'),
     ('person_identifications', 'person_id'),
+    ('person_bank_accounts', 'person_id'),
+    ('person_documents', 'person_id'),
     ('dependents', 'person_id'),
     ('dependents', 'dependent_person_id'),
     ('qualification_holdings', 'holder_party_id'),
@@ -75,6 +77,8 @@ PERSON_REFERENCE_TABLES = (
 PERSON_CONFLICT_KEYS = {
     'person_contacts': ('contact_type', 'value'),
     'person_identifications': ('id_type', 'id_number_hash'),
+    'person_bank_accounts': ('account_no_hash',),
+    'person_documents': ('document_type_code', 'document_no'),
     'dependents': ('full_name', 'birth_date'),
     'qualification_holdings': ('qualification_code', 'issue_date'),
     'do_not_rehires': ('external_worker_id',),
@@ -83,6 +87,8 @@ PERSON_CONFLICT_KEYS = {
 PERSON_CONFLICT_REASONS = {
     'person_contacts': 'duplicate_contact',
     'person_identifications': 'duplicate_identification',
+    'person_bank_accounts': 'duplicate_bank_account',
+    'person_documents': 'duplicate_document',
     'dependents': 'duplicate_dependent',
     'qualification_holdings': 'duplicate_qualification',
     'do_not_rehires': 'duplicate_do_not_rehire',

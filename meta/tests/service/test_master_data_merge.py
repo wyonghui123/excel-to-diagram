@@ -164,6 +164,19 @@ class MasterDataMergeTest(unittest.TestCase):
                 issuing_country VARCHAR(10),
                 tenant_id INTEGER NOT NULL DEFAULT 1
             );
+            CREATE TABLE person_bank_accounts (
+                id INTEGER PRIMARY KEY,
+                person_id INTEGER NOT NULL,
+                account_no_hash VARCHAR(200),
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE person_documents (
+                id INTEGER PRIMARY KEY,
+                person_id INTEGER NOT NULL,
+                document_type_code VARCHAR(50),
+                document_no VARCHAR(100),
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
             CREATE TABLE dependents (
                 id INTEGER PRIMARY KEY,
                 person_id INTEGER NOT NULL,
@@ -422,9 +435,10 @@ class MasterDataMergeTest(unittest.TestCase):
         self.assertEqual(plan['conflicts'], [])
         self.assertEqual(plan['tables']['person_profiles']['disposition'],
                          'move_profile')
-        for table in ('person_contacts', 'person_identifications', 'dependents',
-                      'qualification_holdings', 'do_not_rehires',
-                      'external_workers'):
+        for table in ('person_contacts', 'person_identifications',
+                      'person_bank_accounts', 'person_documents',
+                      'dependents', 'qualification_holdings',
+                      'do_not_rehires', 'external_workers'):
             self.assertEqual(plan['tables'][table]['count'], 1)
             self.assertEqual(plan['tables'][table]['disposition'],
                              'migrate_to_target')
@@ -440,6 +454,8 @@ class MasterDataMergeTest(unittest.TestCase):
                           'WHERE id = 51')[0]['party_id'], 2)
         for table, column in (('person_contacts', 'person_id'),
                               ('person_identifications', 'person_id'),
+                              ('person_bank_accounts', 'person_id'),
+                              ('person_documents', 'person_id'),
                               ('dependents', 'person_id'),
                               ('qualification_holdings', 'holder_party_id'),
                               ('do_not_rehires', 'person_id'),
