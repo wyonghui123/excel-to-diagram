@@ -1,6 +1,6 @@
 # 全渠道供应链对象统一架构（OMS / 零售 / 电商）
 
-> 状态：**评审稿 v9（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查与方案 C）**
+> 状态：**评审稿 v10（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查与方案 C、v10 执行行生成时机头部产品实证与 C2 修正）**
 > 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据、v4 逆向与拒收、v5 二次深入、v6 横向研究）
 > 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
 > 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
@@ -848,7 +848,7 @@ SAP SD 的相关实体是：销售订单头 `VBAK` → 行 `VBAP` → **计划�
 1. **`schedule_id` 不该可空。** 原文写“`fulfillment_line_id`（+ `schedule_id` 可空）”，会让 OMS 模式下交付行失去计划行维度，导致：所有按计划行的报表/对账失效、聚合键必须写成 `COALESCE(fulfillment_line_id, schedule_id)`（SQL 无法用单一索引优化）、两套口径彻底分叉。
 2. **不该用人工维护的 `fulfillment_mode` 枚举。** 一旦有枚举，就要回答“谁决定模式、渠道默认值、能否人工改、改错怎么回滚”——治理成本高于收益（对应 U10 的结构性问题）。
 
-**修正后的方案 C（推荐）：履约行按需生成，模式降级为派生标识**
+**修正后的方案 C（推荐；触发点已按 §2.7.9.2 修正为“订单确认时路由判定”= C2，而非“首次拆单”）**
 
 | 规则 | 内容 |
 |---|---|
@@ -891,6 +891,55 @@ SAP SD 的相关实体是：销售订单头 `VBAK` → 行 `VBAP` → **计划�
 - **不做全量回填**，不做模式字段，不改 `_refresh_schedule_delivery`；
 - 新增二级聚合（履约行 `qty_shipped`）与巡检 SQL（R3 锁门违例）；
 - §9 迁移步骤与 §10 DoD 按本方案收敛，§12 第 15 条改判为“采纳方案 C”。
+
+##### 2.7.9.2 头部产品对“执行行何时生成”的实际做法（方案 C 的反证与修正）
+
+**核查：五家头部产品，没有一家把执行行做成“可选的”**
+
+| 产品 | 执行对象 | 生成时机 | 原文依据 |
+|---|---|---|---|
+| Oracle Fusion | Fulfillment Line | **订单提交流程中，每条订单行都被转成履约行**（默认 1:1，跨仓/跨日期再拆） | “Order Management transforms each order line into a fulfillment line” |
+| Shopify | Fulfillment Order | **下单后由后台 routing worker 自动生成**，按地点一个或多个；**不允许手工创建** | “Shopify creates fulfillment orders automatically when an order is created. It is not possible to manually create fulfillment orders.” |
+| Salesforce OMS | FulfillmentOrder | 路由步骤中按 **location + delivery method + recipient** 分组自动生成；托管订单由 Apex/Connect API/flow 创建并置 `Allocated` | Routing Step 1 创建 fulfillment orders；API 创建时同步生成行 |
+| SAP | Delivery（物理）/ 无编排行 | 计划行 `VBEP` 恒存在；**交付单按 due list 按需生成** | 见 §2.7.7 |
+| NetSuite / D365 | Item Fulfillment / Shipment（物理） | 按需生成；无编排行 | 纯两层 |
+
+**结论一：方案 C 在“编排行”层面是业界孤例。**
+Oracle/Shopify/Salesforce 都是**订单激活（提交/路由）时就建执行行**，不是等到第一次拆单才建。原因正是我们登记过的 R15/R16：中途建行会让此前已发运的交付行失去归属、并产生同计划行内混合态。它们宁可建一批“暂时 1:1 的空履约行”，也不接受混合态。
+
+**结论二：真正的“按需”只发生在物理层。**
+SAP 交付单、NetSuite Item Fulfillment、D365 Shipment 都是“要发货才建”。所以业界实际是**两层按需（物理）+ 一层恒建（编排）**，不是三层全部按需。
+
+**结论三：方案 C 必须改触发点——从“首次拆单”提前到“订单确认路由”。**
+否则就是拿业界明确规避的混合态去换行数，属于用错代价。
+
+**修正后的两个变体**
+
+| 变体 | 触发 | 优点 | 缺点 |
+|---|---|---|---|
+| C1 纯按需（原方案 C） | 首次拆单/改派/自提时才建行 | 行数最省 | **混合态 R15/R16、历史交付孤儿、无同行参照**；不推荐 |
+| **C2 确认时路由（推荐）** | 订单确认时按规则判定：命中编排条件即建行（含 1:1），否则永不建 | 无混合态；与 Oracle/Shopify/Salesforce 一致；`schedule_id` 恒必填仍成立 | 需要一个“确认时路由判定”钩子；命中单仍有一层空行成本 |
+
+**C2 的判定规则（替代人工模式枚举，仍不引入 `fulfillment_mode` 字段）**
+
+订单确认时对每个订单行求值，**任一命中即建履约行**：
+
+1. 该订单行有 >1 条 `delivery` 计划行（多批次承诺）；
+2. 交付方式 ≠ 标准配送（`pickup` / `onsite` / `remote`）；
+3. 需要跨仓/跨库位分配（分配结果命中 >1 个 location）；
+4. 渠道属于编排白名单（电商、门店、跨渠道）；
+5. 客户要求分批发运或部分取消。
+
+全部不命中 → **ERP 直发**，不建行，`delivered_qty` 仍由 `_refresh_schedule_delivery` 按 `schedule_id` 聚合（零改造）。
+
+**与方案 A（人工模式枚举）的关键差异**：模式不是人选的，是**规则算出来的**；因此没有“谁改模式”的治理问题，规则本身可配置、可审计、可回放。
+
+**对 v464 的影响（无变化，仍是加列不加约束）**
+
+- v464 仍只建表 + 加可空列 + 部分索引 + 锁门巡检；
+- C2 的路由钩子属于**订单确认链路改造**，落在 SP2，不在 v464；
+- 在钩子上线前，行为等同“全部 ERP 直发”，安全；
+- §12 第 15 条改判为“采纳 C2，触发点在订单确认，不在首次拆单”。
 
 ### 2.8 其他头部产品的补充研究（第一部分 / 第二部分）
 
@@ -1961,7 +2010,7 @@ purchase_order_line(line_type=service, service_start/end)
 12. 履约单分组键是否固定为 `location + delivery_method + recipient`？（**暂定**：是，与 Salesforce/Shopify/Fluent 对齐，避免同一门店同一收件人产生多个头，见 §2.7.7.10）
 13. 履约行是否补 `allocated_available_qty` 分配时可供量只读快照？（**暂定**：是，v464 增加，用于解释“为何只分这么多”，见 §2.7.7.10）
 14. 承诺层是否在 v466 折叠进履约行（Fusion 式，删计划行）？（**暂定**：不折叠，v464 保留计划行；触发条件见 §2.7.7.11）
-15. 是否采纳双模式兼容（`erp_direct` / `oms_orchestrated`，见 §2.7.9）？（**已改判**：不采用模式枚举，改采纳 §2.7.9.1 方案 C——履约行按需生成、`schedule_id` 恒必填、模式为派生标识；v464 不做全量回填、不加 `fulfillment_mode` 字段）
+15. 是否采纳双模式兼容（`erp_direct` / `oms_orchestrated`，见 §2.7.9）？（**已改判两次**：① 不采用人工模式枚举；② 采纳 §2.7.9.1/§2.7.9.2 的 **C2**——履约行在**订单确认时按规则判定生成**，`schedule_id` 恒必填，模式为派生标识；v464 不做全量回填、不加 `fulfillment_mode` 字段；路由钩子落 SP2）
 
 ---
 
