@@ -34,6 +34,8 @@ _SYSTEM_TABLES = frozenset({
     'employee_data_scopes',
     # [PII P0 2026-12-07] 访问审计（只追加）与揭示授权令牌（平台表 / 无 YAML schema）
     'access_audit_logs', 'pii_reveal_grants',
+    # [PII P1-c 2026-12-07] 保留清理上下文（受控删除开关，事务内占位）
+    'audit_purge_ctx',
     'sqlite_master', 'sqlite_sequence',
 })
 

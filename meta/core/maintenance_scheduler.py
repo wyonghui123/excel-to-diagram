@@ -123,6 +123,10 @@ DEFAULT_JOBS: List[Dict] = [
     {'code': 'person_credential_expiry',
      'handler': 'person_credential_expiry',
      'schedule': '5 3 * * *', 'trigger_mode': 'cron', 'enabled': True},
+    # ── HCM PII P1-c：访问审计保留清理（3 年保留，单次 ≤1000 行，写清理审计）──
+    {'code': 'pii_audit_retention', 'handler': 'pii_audit_retention',
+     'schedule': '20 3 * * *', 'trigger_mode': 'cron', 'enabled': True,
+     'handler_config': {'batch_size': 1000}},
 ]
 
 #: 任务域专属作业 —— **不由本调度器管辖**。

@@ -130,14 +130,13 @@ def create_reveal_request(ds, *, user_id: Any, user_name: str,
 
 def load_request_task(ds, task_id: Any, tenant_id: int) -> Optional[Dict[str, Any]]:
     """按 ID 读取揭示申请任务；非本租户或非本单据类型返回 None。"""
-    rows = ds.query('SELECT * FROM tasks WHERE id = ?', (str(task_id),))
+    rows = ds.query(
+        'SELECT * FROM tasks WHERE id = ? AND (tenant_id = ? OR tenant_id IS NULL)',
+        (str(task_id), int(tenant_id)))
     if not rows:
         return None
     row = rows[0]
     if str(row.get('doc_ref_type') or '') != REQUEST_DOC_TYPE:
-        return None
-    if (row.get('tenant_id') is not None
-            and int(row['tenant_id']) != int(tenant_id)):
         return None
     return row
 

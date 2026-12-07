@@ -178,7 +178,7 @@ from meta.handlers.system_handlers import (
 )
 from meta.handlers.audit_handlers import (
     AuditLogArchiveHandler, AuditLogCleanupHandler,
-    AuditFailureRetryHandler
+    AuditFailureRetryHandler, PiiAuditRetentionHandler
 )
 from meta.handlers.import_handlers import ImportQueueHandler
 from meta.handlers.collab_handlers import CollabHoldExpireHandler
@@ -751,6 +751,7 @@ def create_app(db_path=None):
             'audit_failure_retry': AuditFailureRetryHandler(),
             'audit_log_cleanup': AuditLogCleanupHandler(),
             'audit_log_archive': AuditLogArchiveHandler(),
+            'pii_audit_retention': PiiAuditRetentionHandler(),
             'import_queue_processor': ImportQueueHandler(),
             'change_event_archive': ChangeEventArchiveHandler(),
             'notification_shadow_reconcile': NotificationShadowReconcileHandler(),

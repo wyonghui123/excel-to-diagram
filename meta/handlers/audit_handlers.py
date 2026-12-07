@@ -92,3 +92,23 @@ class AuditFailureRetryHandler(TaskHandler):
             return TaskResult(success=True, data={'retried': retried})
         except Exception as e:
             return TaskResult(success=False, error=str(e))
+
+
+class PiiAuditRetentionHandler(TaskHandler):
+    """[PII P1-c 2026-12-07] 访问审计保留清理（单次 ≤1000 行，写清理审计）。"""
+
+    def execute(self, params, context):
+        try:
+            from meta.services.audit_retention_service import purge_expired
+
+            ds = context.get('data_source')
+            config = context.get('handler_config', {}) or {}
+            summary = purge_expired(
+                ds,
+                retention_days=config.get('retention_days'),
+                batch_size=config.get('batch_size'),
+            )
+            return TaskResult(success=True, data=summary)
+        except Exception as e:
+            logger.error('[PiiAuditRetentionHandler] 清理失败: %s', e)
+            return TaskResult(success=False, error=str(e))
