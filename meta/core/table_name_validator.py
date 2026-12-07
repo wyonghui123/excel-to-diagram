@@ -38,6 +38,8 @@ _SYSTEM_TABLES = frozenset({
     'audit_purge_ctx',
     # [PII P1-d 2026-12-07] L3 导出一次性下载令牌（平台表 / 无 YAML schema）
     'pii_export_tokens',
+    # [PII P1-e 2026-12-07] 存量加密回填状态（平台表 / 无 YAML schema）
+    'pii_backfill_state',
     'sqlite_master', 'sqlite_sequence',
 })
 

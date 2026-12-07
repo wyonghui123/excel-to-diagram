@@ -29,6 +29,10 @@ from meta.core.pii_access_audit import (
     write_audit,
 )
 from meta.core.pii_reveal_grant import consume_grant
+from meta.services.pii_backfill_service import (
+    CODE_BACKFILL_IN_PROGRESS,
+    is_backfill_running,
+)
 from meta.services.pii_reveal_request_service import (
     CODE_CLOSED,
     CODE_DECISION_INVALID,
@@ -136,6 +140,10 @@ def reveal_pii_field():
             purpose_code=purpose_code, reason=reason, result='denied',
             deny_reason=code, **meta)
         return error_response(message, error_code=code, status=status)
+
+    if is_backfill_running(ds, target['table']):
+        return _deny(CODE_BACKFILL_IN_PROGRESS, 409,
+                     '该表正在加密回填，请稍后再试')
 
     if recent_reveal_count(ds, tenant_id, user_id) >= RATE_LIMIT_PER_HOUR:
         return error_response('揭示请求过于频繁，请稍后再试',

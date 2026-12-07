@@ -55,6 +55,8 @@ CODE_DECISION_INVALID = 'PII_EXPORT_DECISION_INVALID'
 CODE_STATE_CONFLICT = 'PII_EXPORT_STATE_CONFLICT'
 CODE_FORMAT_INVALID = 'PII_EXPORT_FORMAT_INVALID'
 CODE_DECRYPT_FAILED = 'PII_EXPORT_DECRYPT_FAILED'
+#: 回填期间禁止读取（与 pii_backfill_service 共用错误码口径）
+CODE_BACKFILL_IN_PROGRESS = 'PII_BACKFILL_IN_PROGRESS'
 
 #: 单次导出最大行数（防止内存与审计放大）
 MAX_EXPORT_ROWS = 5000
@@ -389,6 +391,10 @@ def build_export_file(ds, token_row: Dict[str, Any], token: str, *,
     meta_obj = registry.get(object_type)
     if meta_obj is None:
         raise ValueError(CODE_INVALID)
+
+    from meta.services.pii_backfill_service import is_backfill_running
+    if is_backfill_running(ds, meta_obj.table_name):
+        raise ValueError(CODE_BACKFILL_IN_PROGRESS)
 
     classified = classify_export_fields(object_type, payload.get('columns'))
     if not classified['ok']:

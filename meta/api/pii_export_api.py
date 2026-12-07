@@ -38,6 +38,7 @@ from meta.core.pii_export_token import (
 from meta.core.tenant_context import current_tenant_id
 from meta.services.auth_middleware import login_required
 from meta.services.pii_export_service import (
+    CODE_BACKFILL_IN_PROGRESS,
     CODE_CLOSED,
     CODE_DECISION_INVALID,
     CODE_DECRYPT_FAILED,
@@ -309,6 +310,7 @@ _TOKEN_STATUS = {
 _BUILD_STATUS = {
     CODE_L4_FORBIDDEN: 403,
     CODE_DECRYPT_FAILED: 500,
+    CODE_BACKFILL_IN_PROGRESS: 409,
 }
 
 
