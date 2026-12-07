@@ -1,6 +1,6 @@
 # 全渠道供应链对象统一架构（OMS / 零售 / 电商）
 
-> 状态：**评审稿 v12（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等）**
+> 状态：**评审稿 v13（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固）**
 > 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据、v4 逆向与拒收、v5 二次深入、v6 横向研究）
 > 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
 > 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
@@ -1081,6 +1081,143 @@ CREATE UNIQUE INDEX uq_fol_active_schedule
 4. 新增跨表一致性校验与对账恒等式校验（SP2）；
 5. 其余不变：`fulfillment_line_id` 可空、不全量回填、不改 `_refresh_schedule_delivery`。
 
+##### 2.7.9.5 四次核查：头部产品根本不把“期初”放在执行行上（定稿 C4，删两个字段）
+
+**实证一：Shopify 取消履约后，是“为取消的条目新建一张履约单”**
+
+> “After cancelling a fulfillment, a new fulfillment order is created consisting of the line items from the cancelled fulfillment.”
+> “When you cancel a fulfillment, the system creates new fulfillment orders for the cancelled items so they can be fulfilled again.”
+> “If a fulfillment order was entirely fulfilled, then it automatically closes.”
+
+关键点：新履约单**只覆盖被取消的那部分数量**，不包含此前已发运部分，也**没有“期初已发”字段**。
+
+**实证二：Oracle 把“剩余量”留在行级操作上，不搬历史**
+
+> “Cancel Remaining Quantity… cancel the quantity that Order Management hasn't shipped.”
+> “You can't revise the part of the line that Order Management already fulfilled, but you can cancel the remaining quantity that it hasn't fulfilled.”
+
+已履约部分不可改，剩余量单独取消；已履约部分不会作为“期初”注入任何新行。
+
+**实证三：累计量放在父级汇总对象，不放在执行行**
+
+Salesforce 的累计与终态在 `OrderItemSummary` 上，用数量公式派生：
+
+> `FULFILLED — (Quantity > 0) & ((QuantityOrdered - QuantityCancelled) <= QuantityFulfilled)`
+> `CANCELED — (Quantity = 0) & (QuantityCancelled > 0) & (QuantityReturned = 0)`
+
+`FulfillmentOrderLineItem` 只持有**自己作用域内**的数量；跨行的累计由 Summary 承担。
+
+**由实证推出的结论：C3.1 的 `opening_shipped_qty` 是多余的，且是我们自己造出来的问题**
+
+| 我方对象 | 对应头部产品 | 累计量归属 |
+|---|---|---|
+| `sales_order_schedules`（父） | `OrderItemSummary` / 订单行 | **累计在这里**（`delivered_qty` 已存在） |
+| `fulfillment_order_lines`（执行行） | `FulfillmentOrderLineItem` / 新 FulfillmentOrder | **只持自己作用域** |
+
+我们已有父级累计（`delivered_qty` 由 `_refresh_schedule_delivery` 按 `schedule_id` 聚合全部交付行），所以执行行**不需要期初快照**：
+
+- 执行行 `qty_shipped` = Σ(挂在该行下的交付行 `shipped_qty`)，建行即为 0；
+- 计划行 `delivered_qty` = Σ(该计划行全部交付行 `shipped_qty`)，**已有逻辑，一行不改**；
+- 两条口径天然不互相污染，也就不存在“双算”。
+
+**C4 规则集（替代 C3.1 的 M1–M7）**
+
+| 规则 | 内容 |
+|---|---|
+| N1 | 建行时机 = 首次编排决策（确认路由，或确认后拆单/改派/部分取消/自提） |
+| N2 | 执行行作用域**只含本次决策分到的量**：`qty_requested` = 决策分配量；已发运历史**不进执行行** |
+| N3 | 执行行 `qty_shipped` 只按挂在其下的交付行聚合，**无期初字段**；`opening_shipped_qty` 取消 |
+| N4 | 计划行 `delivered_qty` 保持现有语义（按 `schedule_id` 聚合全部交付行），不按履约行聚合 |
+| N5 | **取消 `generation_no`**：重开 = 为剩余量新建一张作用域行，靠 `decided_at` 与状态区分，不需要“代数” |
+| N6 | 幂等键 = `(schedule_line_id, decision_key)`，`decision_key` = 触发该决策的事件标识（拆单请求 id / 路由结果 id / 改派指令 id），重放不会重复建行 |
+| N7 | 锁门：`orchestration_started_at` 之后的新交付必须挂 `fulfillment_line_id`；跨表校验 `fulfillment_line.schedule_line_id == delivery_line.schedule_id` |
+| N8 | 状态派生而非独立存储：`fulfilled` 判定用 `qty_requested − qty_cancelled ≤ qty_shipped`；`cancelled` 用 `qty_requested > 0 且全部取消`（照抄 Salesforce Summary 公式，避免状态与数量不一致） |
+
+**两条守恒/对账公式（替代 C3.1 那条带 opening 的公式）**
+
+```
+① 计划行.delivered_qty = Σ(delivery_line.shipped_qty WHERE schedule_id = 该计划行)   -- 现有逻辑，不改
+② 计划行.promised_qty  ≥ 建行前已发量 + Σ(active 执行行.qty_requested)              -- 预防超分
+```
+
+②中的“建行前已发量”仅在**建行时校验**用，由当次 `delivered_qty` 计算得出，**不落库**。
+
+**为什么 C4 比 C3.1 更好（不是简化偏好，是消除了一整类风险）**
+
+| 项 | C3.1 | C4 |
+|---|---|---|
+| `opening_shipped_qty` | 有 | **无** |
+| R18（快照被重算） | 有 | **消失** |
+| 拆分行双算 | 靠公式修正 | **结构上不可能** |
+| `generation_no` | 有 | **无** |
+| 重开语义 | 代数递增 | 新建作用域行（与 Shopify 一致） |
+| 幂等 | 靠唯一索引 | 靠 `decision_key`（更准，可回放） |
+| 对账公式 | 含 opening，跨两期 | 单条按 schedule 聚合，与现状一致 |
+| 迁移/回填 | 无 | **仍然无** |
+
+**对 v464 的最终影响（比 v12 少 2 个字段）**
+
+| 表 | 新增 | 不新增 |
+|---|---|---|
+| `fulfillment_order_lines` | `schedule_line_id`（必填 FK）、`decision_key`（幂等，unique with schedule_line_id）、`decided_at` | ~~`opening_shipped_qty`~~、~~`generation_no`~~ |
+| `delivery_lines` | `fulfillment_line_id`（可空）+ 部分索引 | — |
+| `sales_order_schedules` | `orchestration_started_at`（可空，仅首次写） | — |
+
+**§12 第 15 条改判为采纳 C4。**
+
+##### 2.7.9.6 五次核查：拆分/部分履行时五家一律“搬量建新行”，SAP 连开方式量都不落表（C4 加固，零字段改动）
+
+上一节只验证了“取消”与“累计归属”。本节专门核查**拆分、部分履行、取消剩余、重开**四种增量动作，看是否有任何一家在原执行行上写“期初已发”。
+
+**实证一：Shopify 拆分 = 把数量“搬进”新履约单（不是改原行）**
+
+> `fulfillmentOrderSplit` — “Splits FulfillmentOrder objects by **moving the specified LineItem objects and quantities into a new fulfillment order**.”
+> “If the original fulfillment order can't be split due to its current state, then the mutation **creates a replacement fulfillment order** instead.”
+> “When requesting partial fulfillment, Shopify **splits the original fulfillment order into two**: one with the submitted items and another with the remaining unsubmitted items.”
+
+即：拆分/部分履行都产生**新的作用域行（新单）**，原单只保留自己那部分；`remainingFulfillmentOrder` 仅在原地点确有剩余条目时返回，状态 `OPEN`。**没有任何“期初已发”字段。**
+
+**实证二：Salesforce 的 `OriginalQuantity` 是“本行最初分到的量”，不是历史已发**
+
+> `FulfillmentOrderLineItem.Quantity` = “Current quantity … equal to the **original quantity minus any canceled quantity**.”
+> `OrderItemSummary.QuantityFulfilled` — “Fulfilled quantity … **This quantity can no longer be canceled**.”
+> `OrderItemSummary.QuantityOrdered` — 含“最初下单量 + 后续追加量”。
+
+对应关系：我方 `qty_requested` ↔ `OriginalQuantity`（作用域原始量），`qty_cancelled` ↔ 已取消量，跨行累计 ↔ `OrderItemSummary`。执行行**从建行起已发量就是 0**，累计只在父级。
+
+**实证三：Oracle 拣货不足量时也是“拆行”，差额另建一行**
+
+> 拣货确认数量小于请求量时，“pick confirm **splits the delivery line**: 原行保留已确认量（Staged / Pick Confirmed），**新行数量为请求量与确认量之差**，状态 Backorder。”
+> “You can't revise the part of the line that Order Management already fulfilled, but you can **cancel the remaining quantity** that it hasn't fulfilled.”
+
+物理层同样是“差量建新行”，不在一行里同时记“已发”和“剩余”。
+
+**实证四：SAP 的开方式量（offene Menge）是算出来的，不落表**
+
+> `VBEP` 计划行主键 = `VBELN + POSNR + ETENR`（销售凭证 + 行 + 计划行号），交货单按 due list 从计划行生成。
+> 实务口径：开方式量由“订单量 − 已交量”**实时计算，不存表**（SAP 社区一致口径）。
+
+这正是 C4 的“累计归父级、执行行只持作用域”的 SAP 版本；也解释了为什么 `delivery_line.schedule_id` 必须恒必填——物理行必须指回承诺行才能算出 open qty。
+
+**五家增量动作横向对照**
+
+| 动作 | SAP | Oracle | Salesforce | Shopify | 我方 C4 |
+|---|---|---|---|---|---|
+| 部分履行 | 交货单按计划行部分交付，open 由计算得出 | 拆交付行，差额 Backorder 新行 | 新 FulfillmentOrder / 行，`OriginalQuantity` 留原行 | 拆成两张履约单 | **新建作用域行**，`qty_requested` = 本次分配量 |
+| 拆分 | 新交货单，不改订单行 | REST split，生成新行 | 新 FO + 新行 | `fulfillmentOrderSplit` 搬量 | 同上 |
+| 取消剩余 | 拒绝/删除未交计划行 | Cancel Remaining Quantity | 取消量写 Summary，行数量减少 | 取消后为取消条目**新建**履约单 | 执行行 `qty_cancelled` 累加，超 `qty_requested − qty_shipped` 拒绝 |
+| 重开 | 新建计划行/新交货 | 新拆分行 | 新 FO | 新建履约单 | **新建作用域行**（N5） |
+| 期初已发字段 | 无（计算） | 无 | 无 | 无 | **无** |
+
+**结论：C4 与五家头部产品同构，字段零改动。只新增两条实现注意**
+
+| 编号 | 注意点 | 依据 |
+|---|---|---|
+| I1 | `qty_requested` 语义固定为“本次作用域最初分到的量”（对应 SF `OriginalQuantity`）；`qty_cancelled` 只能在 `qty_requested − qty_shipped` 内累加，已发部分不可取消 | SF：“QuantityFulfilled … can no longer be canceled”；Oracle：“已履约部分不可改” |
+| I2 | 拆分/部分取消/重开一律“新建作用域行 + 原行保留自身作用域”，**禁止原地改 `qty_requested`**，否则 `decision_key` 幂等与审计链失效 | Shopify：split 是 move into a new FO；Oracle：拆行不改原行 |
+
+> 证据来源：Shopify `fulfillmentOrderSplit`（shopify.dev）、Shopify “Build fulfillment solutions”、Salesforce `OrderItemSummary` / `FulfillmentOrderLineItem` 对象参考、Oracle “Cancel Sales Orders”、Oracle Shipping Execution “pick confirm splits the delivery line”、SAP `VBEP` 表结构。
+
 ### 2.8 其他头部产品的补充研究（第一部分 / 第二部分）
 
 > 检查对象：IBM Sterling OMS、Fluent Commerce、中国电商 OMS（聚水潭 / 旺店通）。
@@ -2150,7 +2287,7 @@ purchase_order_line(line_type=service, service_start/end)
 12. 履约单分组键是否固定为 `location + delivery_method + recipient`？（**暂定**：是，与 Salesforce/Shopify/Fluent 对齐，避免同一门店同一收件人产生多个头，见 §2.7.7.10）
 13. 履约行是否补 `allocated_available_qty` 分配时可供量只读快照？（**暂定**：是，v464 增加，用于解释“为何只分这么多”，见 §2.7.7.10）
 14. 承诺层是否在 v466 折叠进履约行（Fusion 式，删计划行）？（**暂定**：不折叠，v464 保留计划行；触发条件见 §2.7.7.11）
-15. 是否采纳双模式兼容（`erp_direct` / `oms_orchestrated`，见 §2.7.9）？（**已改判四次**：① 不用人工模式枚举；② 不“首次拆单才建行”；③ 采纳 C3 期初快照；④ **采纳 §2.7.9.4 的 C3.1**——`opening_shipped_qty = max(0, delivered − Σ其他 active 行已发)`、快照永不重算（R18）、幂等键 `(schedule_line_id, generation_no)`、**不加单活跃行唯一索引**、双 FK 跨表一致性校验）
+15. 是否采纳双模式兼容（`erp_direct` / `oms_orchestrated`，见 §2.7.9）？（**已改判五次**：① 不用人工模式枚举；② 不“首次拆单才建行”；③ 采纳 C3 期初快照；④ 采纳 §2.7.9.4 的 C3.1；⑤ **采纳 §2.7.9.5 的 C4（定稿）**——**无** `opening_shipped_qty`、**无** `generation_no`；执行行只持本作用域 `qty_requested`/`qty_shipped`，累计归父级计划行 `delivered_qty`；幂等键 `(schedule_line_id, decision_key)`；`delivery_line.schedule_id` 恒必填、`fulfillment_line_id` 可空；`orchestration_started_at` 仅作锁门边界；跨表一致性校验保留）
 
 ---
 
