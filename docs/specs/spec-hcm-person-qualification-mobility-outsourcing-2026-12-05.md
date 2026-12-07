@@ -799,6 +799,7 @@ external_worker(active)
 - [x] 事件 outbox 支持幂等消费与按区间重放。
   - 2026-12-07 落地：幂等消费沿用 `dedupe_key` 唯一索引；按区间重放由 `event_outbox.replay_dead_range` / `replay_dead_range_any` 提供（口径 `COALESCE(dead_at, created_at)` 左闭右开），并暴露 `POST /api/v2/jobs/outbox/replay`（`job_admin` 权限，至少一个时间边界，limit 1–1000，逐行审计）。
 - [ ] L3/L4 字段加密与访问审计生效。
+  - 2026-12-07 细化：拆为独立子规格 [L3/L4 字段加密与 PII 访问审计](./spec-hcm-pii-encryption-access-audit-2026-12-07.md)（密钥体系、`enc:v1` 信封、HMAC 归一化、`PiiFieldGuard`、`access_audit_logs`、L4 双人授权、导出闸门、AC1–AC12）。验收仍以本项为准，实施后勾选。
 
 ### 11.2 P1 验收
 
