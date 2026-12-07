@@ -781,6 +781,51 @@ SAP SD 的相关实体是：销售订单头 `VBAK` → 行 `VBAP` → **计划�
 - U2 / U3 / U4 挂监控指标与退出条件；U5 / U6 / U9 写进运维手册；U1 / U7 / U8 / U10 写进开发规约与接口契约；
 - 若 U2 的指标显示“履约行与计划行长期 ≥95% 为 1:1 且拆单/重派 <5%”，按 §2.7.7.11 启动 v466 折叠评估，而不是继续加层。
 
+#### 2.7.9 双模式兼容：ERP 直发模式 vs OMS 编排模式（提案，待确认）
+
+> 复核结论：业界确实是**两种履约模式**（ERP 两层 / OMS 三层），我方此前把销售实物**全部**压成三层，属于“单一模式假设”。改为**模式可选**后，可同时兼容两种口径，并显著降低 v464 回填风险。
+
+**两种模式**
+
+| 模式 | 链路 | 交付行挂载 | 适用 |
+|---|---|---|---|
+| `erp_direct`（ERP 直发） | 订单行 → 计划行 → 交付行 | `delivery_line.schedule_id` | 1:1 直发、单仓、无需拆单/改派；与 SAP/D365 口径一致 |
+| `oms_orchestrated`（OMS 编排） | 订单行 → 计划行 → 履约行 → 交付行 | `delivery_line.fulfillment_line_id`（+ `schedule_id` 可空） | 多仓拆分、欠量重派、门店自提、跨渠道编排 |
+
+**模式判定与硬约束**
+
+1. 模式是**订单行级**属性（`sales_order_line.fulfillment_mode`，新增枚举）；同一订单可一行直发、一行编排。
+2. **同一计划行内禁止混用**：要么其交付行全部直挂计划行（ERP 模式），要么全部经履约行（OMS 模式）。跨表一致性由服务层校验 + 定时巡检兜底。
+3. **单向升级**：`erp_direct → oms_orchestrated` 允许（升级动作 = 为该订单行补履约行并回填 `fulfillment_line_id`）；反向不允许（履约行可能已拆/已改派，回退会丢决策历史）。
+4. 交付行约束：`CHECK (fulfillment_line_id IS NOT NULL OR schedule_id IS NOT NULL)`；采购行仍走 `schedule_id` 且 `fulfillment_line_id` 必空（见 §2.7.8 R10）。
+5. 守恒公式分模式：
+   - ERP 模式：计划行 `promised_qty` ≥ Σ `delivery_line.shipped_qty`（按 `schedule_id`）；
+   - OMS 模式：计划行 `promised_qty` ≥ Σ 履约行 `qty_requested`；履约行 `qty_shipped` = Σ `delivery_line.shipped_qty`（按 `fulfillment_line_id`）。
+6. 聚合真源不变：**物理事实永远是 `delivery_line`**；聚合键 = `fulfillment_line_id ?? schedule_id`（按模式取值）。
+
+**收益**
+
+- 存量与 1:1 直发单**零改造**，不必为它们强行建履约行（缓解 U2 / U3 / R6）；
+- 与集团 ERP（SAP / D365）口径直接对齐，集成时不需要翻译履约行；
+- OMS 能力按需启用，v464 回填范围从“全部存量”缩到“OMS 模式订单”；
+- 未来若全量走 OMS，可再评估收口为单一模式（并入 v466 讨论）。
+
+**代价（必须一起接受）**
+
+- 两套口径长期并存（放大 U9）：所有聚合服务、报表、对账必须按模式分支，**漏一处就错**；
+- 模式升级是一次数据迁移动作（补行 + 回填 FK），需要工具与审计留痕；
+- 同一客户可能同时存在两种模式的订单，运营/客服理解成本上升；
+- 必须有**模式治理规则**（谁决定模式、渠道默认值、能否人工改），否则会退化成“随手建履约行”的混乱；
+- 跨表一致性无法用单条 `CHECK` 表达，只能服务层 + 巡检，校验器复杂度上升。
+
+**建议（待确认）**
+
+1. 采纳“模式可选 + 单向升级 + 计划行内禁止混用”；
+2. 默认值按渠道/订单类型配置：默认 `erp_direct`；门店自提、多仓、需拆单/改派、跨渠道编排 → `oms_orchestrated`；
+3. **v464 改为只对 OMS 模式订单建履约行**，ERP 模式订单的交付行保持 `schedule_id` 挂载、不回填 `fulfillment_line_id`；
+4. 提供统一读模型 `v_sales_fulfillment_progress`（按模式归一），禁止下游各自写分支；
+5. 模式占比纳入监控：若 `oms_orchestrated` 长期 <5%，说明三层收益不足，应并入 v466 一起评估。
+
 ### 2.8 其他头部产品的补充研究（第一部分 / 第二部分）
 
 > 检查对象：IBM Sterling OMS、Fluent Commerce、中国电商 OMS（聚水潭 / 旺店通）。
@@ -986,7 +1031,7 @@ SAP SD 的相关实体是：销售订单头 `VBAK` → 行 `VBAP` → **计划�
 | **SSOT-01** | 表→允许写入服务白名单：非白名单服务写表即失败 | `meta/tests/architecture/`（扩展现有跨域写表守卫） | 故意从非法服务写 `inventory_balances` / `return_order_lines` 时测试变红 | SP0 |
 | **SSOT-02** | 状态统一走投影：订单头/履约头/退货头/交付头状态经 `apply_projection` + `status_reducers` 写入 | `meta/core/status_projection.py`、`meta/services/status_reducers.py` | 全仓无业务服务直接 `UPDATE ... status`；投影幂等（重复执行结果不变） | SP0 → SP2/SP5 接入 |
 | **SSOT-03** | 数量事件→字段单写映射：每个 `qty_*` 只允许一个事件写 | `fulfillment_order_lines`、`return_order_lines`、`delivery_line` | 契约测试逐字段断言：其它事件执行后该字段不变 | SP2（退货部分 SP5） |
-| **SSOT-04** | 交付累计量单一写入：SP2 前 `sales_order_schedules.delivered_qty` 唯一写；SP2 后按 `delivery_line.fulfillment_line_id` 聚合写履约行，schedule 转只读投影 | `shipment_service`、`sales_order_schedules`、`fulfillment_order_lines`、`delivery_line` | 一次交付确认只累加一次；部分发运（60 + 40）累计正确；切换后旧字段冻结，回填前后账实一致 | SP2 |
+| **SSOT-04** | 交付累计量单一写入：SP2 前 `sales_order_schedules.delivered_qty` 唯一写；SP2 后按 `delivery_line.fulfillment_line_id` 聚合写履约行，schedule 转只读投影；双模式下聚合键 = `fulfillment_line_id ?? schedule_id`（见 §2.7.9） | `shipment_service`、`sales_order_schedules`、`fulfillment_order_lines`、`delivery_line` | 一次交付确认只累加一次；部分发运（60 + 40）累计正确；切换后旧字段冻结，回填前后账实一致 | SP2 |
 | **SSOT-05** | 只读视图复用 `shipments` 模式（`object_type: view` + `write_anchor`）：订单头状态、可退量、处置汇总 | `shipments` 现有实现为模板 | 视图不可直接写；写请求必达唯一服务入口 | SP2 / SP5 |
 | **SSOT-06** | 派生量不落库清单 + “时点快照”例外登记 | schema 评审；清单纳入 §2.9.2 | `qty_open` / `qty_returnable` / 退款进度不建列；快照类（`credit_amount`、价格、地址、承诺日期）必须注明“授权时快照” | SP0 |
 | **SSOT-07** | 口径配置外置：可用量口径、拆单阈值、退货窗口/资格、提货超时 | SP0 配置（`availability_caliber` / `max_split` / `return_eligibility_rules` / `pickup_hold_days`） | 配置缺失时调用直接失败，不允许代码兜底默认值 | SP0 |
@@ -1302,7 +1347,7 @@ SAP SD 的相关实体是：销售订单头 `VBAK` → 行 `VBAP` → **计划�
 
 > 以上契约同时兼容 §2.6 的两家差异：发运确认与账务过账分开记时间戳（Dynamics 两级），订单头状态由履约行派生（Oracle 取最远行的口径可映射到同一规则）。
 
-**I. 三层基数与交付行反向引用（v464 落地，仅适用于销售实物履约）**
+**I. 三层基数与交付行反向引用（v464 落地，仅适用于销售实物履约；若采纳 §2.7.9 双模式，则仅适用于 `oms_orchestrated` 订单行）**
 
 ```
 sales_order_line        1 ── N  sales_order_schedule (delivery)     承诺
@@ -1793,7 +1838,7 @@ purchase_order_line(line_type=service, service_start/end)
 
 **本轮两步迁移（分开提交）**
 
-- **v464（履约行落库）**：建 `fulfillment_order_lines`；`delivery_line` 增 `fulfillment_line_id`（可空）；履约行增 `schedule_line_id`（可空）。存量交付行暂不回填，按 `order_line_id` 兜底追溯；回填任务在 SP2 内完成后再收紧 `schedule_line_id` 必填。
+- **v464（履约行落库）**：建 `fulfillment_order_lines`；`delivery_line` 增 `fulfillment_line_id`（可空）；履约行增 `schedule_line_id`（可空）。存量交付行暂不回填，按 `order_line_id` 兜底追溯；回填任务在 SP2 内完成后再收紧 `schedule_line_id` 必填。若采纳 §2.7.9 双模式：仅对 `oms_orchestrated` 订单建履约行并回填 `fulfillment_line_id`，`erp_direct` 订单保持 `schedule_id` 直挂、不回填。
 - **采购侧不新增挂载列**：`delivery_lines.schedule_id` 已挂采购计划行；销售侧新增 `fulfillment_line_id` 后，两域各自单一挂载，不双写。
 - **v465（开票计划拆分）**：建 `sales_order_billing_plans`；按 id 原值复制 `sales_order_schedules(kind='billing')`；`customer_invoice_line.schedule_id` 不改值；`sales_order_schedules` 收缩为 `delivery / service`。
 - 每一步都要有 dry-run 输出（行数 + 金额合计对账）与回滚脚本；两步不得合并为一个 commit。
@@ -1850,6 +1895,7 @@ purchase_order_line(line_type=service, service_start/end)
 12. 履约单分组键是否固定为 `location + delivery_method + recipient`？（**暂定**：是，与 Salesforce/Shopify/Fluent 对齐，避免同一门店同一收件人产生多个头，见 §2.7.7.10）
 13. 履约行是否补 `allocated_available_qty` 分配时可供量只读快照？（**暂定**：是，v464 增加，用于解释“为何只分这么多”，见 §2.7.7.10）
 14. 承诺层是否在 v466 折叠进履约行（Fusion 式，删计划行）？（**暂定**：不折叠，v464 保留计划行；触发条件见 §2.7.7.11）
+15. 是否采纳双模式兼容（`erp_direct` / `oms_orchestrated`，见 §2.7.9）？（**暂定**：采纳；影响 v464 回填范围、聚合分支与模式治理规则，需确认后再改 §6.2 I 基数图与 §9 迁移步骤）
 
 ---
 
