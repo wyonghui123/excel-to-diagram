@@ -656,6 +656,88 @@ def _next_attempts(data_source, row_id: int) -> int:
     return int(current or 0) + 1
 
 
+def _parse_time_bound(value: Any, name: str) -> datetime:
+    """解析 ISO 时间边界（支持 ``date`` 形式，按 UTC 零点处理）。"""
+    if isinstance(value, datetime):
+        return value
+    text = str(value or "").strip()
+    if not text:
+        raise ValueError("%s 不能为空" % name)
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError("%s 不是合法 ISO 时间: %s" % (name, text))
+
+
+def replay_dead_range(data_source, *, from_at: Any = None, to_at: Any = None,
+                      limit: int = 100) -> List[int]:
+    """按死信时间区间批量重放（D-PC-12），返回本次重放的行 id。
+
+    口径：以 ``COALESCE(dead_at, created_at)`` 为区间依据，左闭右开
+    ``[from_at, to_at)``；两端至少提供一个（单边过滤允许）。
+    单次最多 ``limit`` 行；批量补跑时调用方循环调用直到返回空列表。
+    """
+    if from_at is None and to_at is None:
+        raise ValueError("from_at / to_at 至少提供一个")
+    conditions = ["status = ?"]
+    params: List[Any] = [STATUS_DEAD]
+    if from_at is not None:
+        conditions.append("COALESCE(dead_at, created_at) >= ?")
+        params.append(_iso(_parse_time_bound(from_at, "from_at")))
+    if to_at is not None:
+        conditions.append("COALESCE(dead_at, created_at) < ?")
+        params.append(_iso(_parse_time_bound(to_at, "to_at")))
+    rows = data_source.execute(
+        f"SELECT id FROM {OUTBOX_TABLE} WHERE {' AND '.join(conditions)} "
+        "ORDER BY id ASC LIMIT ?",
+        (*params, max(int(limit), 1)),
+    ).fetchall()
+    replayed: List[int] = []
+    for row in rows:
+        row_id = int(row[0])
+        if replay_dead(data_source, row_id):
+            replayed.append(row_id)
+    return replayed
+
+
+def replay_dead_range_any(*, from_at: Any = None, to_at: Any = None,
+                          limit: int = 100,
+                          registry: Optional[EventContractRegistry] = None
+                          ) -> List[Dict[str, Any]]:
+    """在全部发布方库中按时间区间批量重放死信。
+
+    Returns:
+        ``[{'id': 行 id, 'source_app': 'platform' | app_id}, ...]``；
+        单库不可用不拖垮其它库。
+    """
+    if from_at is None and to_at is None:
+        raise ValueError("from_at / to_at 至少提供一个")
+    # 先校验时间格式，避免被单库异常吞掉后静默返回空列表
+    if from_at is not None:
+        _parse_time_bound(from_at, "from_at")
+    if to_at is not None:
+        _parse_time_bound(to_at, "to_at")
+
+    registry = registry or get_event_contract_registry()
+    replayed: List[Dict[str, Any]] = []
+    for app_id in (registry.publisher_app_ids or [None]):
+        try:
+            if app_id:
+                data_source = resolve_event_data_source(app_id)
+            else:
+                from meta.core.datasource import get_platform_data_source
+                data_source = get_platform_data_source()
+            row_ids = replay_dead_range(
+                data_source, from_at=from_at, to_at=to_at, limit=limit)
+        except Exception as exc:  # noqa: BLE001 - 单库不可用不拖垮整体
+            logger.warning(
+                "[EventOutbox] 区间重放 @%s 失败: %s", app_id, exc)
+            continue
+        for row_id in row_ids:
+            replayed.append({"id": row_id, "source_app": app_id or "platform"})
+    return replayed
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Dispatcher
 # ─────────────────────────────────────────────────────────────────────────────

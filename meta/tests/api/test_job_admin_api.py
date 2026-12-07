@@ -326,3 +326,56 @@ def test_audit_covers_run_trigger_and_definition(client, conn, monkeypatch):
     assert calls[-1][1]['data']['job_code'] == 'db_analyze'
     assert calls[-1][1]['data']['params_override'] == {
         'password': '***', 'account': 'bob'}
+
+
+# ── outbox 按时间区间重放（D-PC-12）──────────────────────────────────────
+
+def test_outbox_replay_range_requires_bound(client):
+    resp = client.post('/api/v2/jobs/outbox/replay', headers=AUTH, json={})
+    assert resp.status_code == 400
+    assert 'from' in resp.get_json()['message']
+
+
+def test_outbox_replay_range_rejects_invalid_limit(client):
+    resp = client.post('/api/v2/jobs/outbox/replay', headers=AUTH,
+                       json={'from': '2026-12-01T00:00:00', 'limit': 0})
+    assert resp.status_code == 400
+    resp = client.post('/api/v2/jobs/outbox/replay', headers=AUTH,
+                       json={'from': '2026-12-01T00:00:00', 'limit': 'x'})
+    assert resp.status_code == 400
+
+
+def test_outbox_replay_range_reports_replayed_rows(client, monkeypatch):
+    from meta.core import event_outbox
+
+    calls = []
+
+    def _fake(**kwargs):
+        calls.append(kwargs)
+        return [{'id': 7, 'source_app': 'platform'},
+                {'id': 9, 'source_app': 'demo'}]
+
+    monkeypatch.setattr(event_outbox, 'replay_dead_range_any', _fake)
+    resp = client.post('/api/v2/jobs/outbox/replay', headers=AUTH,
+                       json={'from': '2026-12-01T00:00:00',
+                             'to': '2026-12-08T00:00:00', 'limit': 50})
+    assert resp.status_code == 200
+    data = resp.get_json()['data']
+    assert data['replayed'] == 2
+    assert data['rows'] == [{'id': 7, 'source_app': 'platform'},
+                            {'id': 9, 'source_app': 'demo'}]
+    assert calls == [{'from_at': '2026-12-01T00:00:00',
+                      'to_at': '2026-12-08T00:00:00', 'limit': 50}]
+
+
+def test_outbox_replay_range_rejects_invalid_time(client, monkeypatch):
+    from meta.core import event_outbox
+
+    def _raise(**kwargs):
+        raise ValueError('from_at 不是合法 ISO 时间: bad')
+
+    monkeypatch.setattr(event_outbox, 'replay_dead_range_any', _raise)
+    resp = client.post('/api/v2/jobs/outbox/replay', headers=AUTH,
+                       json={'from': 'bad'})
+    assert resp.status_code == 400
+    assert 'ISO' in resp.get_json()['message']

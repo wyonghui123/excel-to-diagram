@@ -796,7 +796,8 @@ external_worker(active)
 - [x] 建 `employee` / `external_worker` 前调用 `person_match_check`；重复证件不得新建 party。
   - 2026-12-07 落地：`ActionExecutor._do_create` → `check_create_person_duplicate`，强匹配（同证件已挂其它 party）阻断创建并提示复用已有人员。
 - [ ] `MergePerson` 可迁移联系、证件、资质与类型记录；`employee` 之间不可合并。
-- [ ] 事件 outbox 支持幂等消费与按区间重放。
+- [x] 事件 outbox 支持幂等消费与按区间重放。
+  - 2026-12-07 落地：幂等消费沿用 `dedupe_key` 唯一索引；按区间重放由 `event_outbox.replay_dead_range` / `replay_dead_range_any` 提供（口径 `COALESCE(dead_at, created_at)` 左闭右开），并暴露 `POST /api/v2/jobs/outbox/replay`（`job_admin` 权限，至少一个时间边界，limit 1–1000，逐行审计）。
 - [ ] L3/L4 字段加密与访问审计生效。
 
 ### 11.2 P1 验收

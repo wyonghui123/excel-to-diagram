@@ -803,6 +803,47 @@ def job_outbox_replay(row_id):
                              'source_app': location}})
 
 
+@job_admin_bp.route('/api/v2/jobs/outbox/replay', methods=['POST'])
+@require_permission('job_admin')
+def job_outbox_replay_range():
+    """按时间区间批量重放死信（D-PC-12）。
+
+    请求（JSON body 或 query 均可）：``from`` / ``to``（ISO 时间，左闭右开
+    ``[from, to)``，至少提供一个）、``limit``（1-1000，默认 100）。
+    区间依据为 ``COALESCE(dead_at, created_at)``；批量补跑可循环调用。
+    """
+    from meta.core.event_outbox import replay_dead_range_any
+
+    payload = request.get_json(silent=True) or {}
+    from_at = payload.get('from', request.args.get('from'))
+    to_at = payload.get('to', request.args.get('to'))
+    if not from_at and not to_at:
+        return jsonify({
+            'success': False, 'message': 'from / to 至少提供一个'}), 400
+    try:
+        limit = int(payload.get('limit', request.args.get('limit', 100)))
+    except (TypeError, ValueError):
+        return jsonify({
+            'success': False, 'message': 'limit 必须是整数'}), 400
+    if not 1 <= limit <= 1000:
+        return jsonify({
+            'success': False, 'message': 'limit 必须在 1-1000'}), 400
+
+    try:
+        rows = replay_dead_range_any(
+            from_at=from_at, to_at=to_at, limit=limit)
+    except ValueError as exc:
+        return jsonify({'success': False, 'message': str(exc)}), 400
+    for item in rows:
+        _write_audit('UPDATE', 'event_outbox', item['id'],
+                     data={'action': 'replay_range', 'status': 'pending',
+                           'source_app': item['source_app']},
+                     old_data={'status': 'dead'})
+    return jsonify({'success': True,
+                    'data': {'replayed': len(rows), 'rows': rows,
+                             'from': from_at, 'to': to_at, 'limit': limit}})
+
+
 # ── 执行记录（IF-003 / IF-011 / IF-012）─────────────────────────────────
 
 @job_admin_bp.route('/api/v2/jobs/runs', methods=['GET'])

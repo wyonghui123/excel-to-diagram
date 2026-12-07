@@ -27,6 +27,7 @@ from meta.core.event_outbox import (
     mark_failed,
     outbox_stats,
     replay_dead,
+    replay_dead_range,
 )
 from meta.core.models import AuditConfig, MetaObject
 from meta.core.yaml_loader import parse_audit_config
@@ -80,6 +81,49 @@ def test_outbox_backoff_dead_and_replay(monkeypatch):
     assert replay_dead(conn, 1) is True
     assert len(fetch_pending(conn, now=T0)) == 1
     assert replay_dead(conn, 1) is False
+
+
+def test_outbox_replay_dead_range_by_dead_at(monkeypatch):
+    """按 dead_at 时间区间重放：左闭右开，单边过滤与 limit 均生效。"""
+    monkeypatch.setenv('OUTBOX_RETRY_BACKOFF', '0')
+    conn = _outbox_ds()
+    for entity_id in (1, 2, 3):
+        _enqueue(conn, entity_id=entity_id, transaction_id='txn-%s' % entity_id)
+
+    t1 = T0
+    t2 = T0 + timedelta(hours=1)
+    t3 = T0 + timedelta(hours=2)
+    mark_failed(conn, 1, 'boom', max_attempts=1, now=t1)
+    mark_failed(conn, 2, 'boom', max_attempts=1, now=t2)
+    mark_failed(conn, 3, 'boom', max_attempts=1, now=t3)
+
+    # [t1, t3) → 仅 1、2（右开区间不含 t3）
+    assert replay_dead_range(conn, from_at=t1, to_at=t3) == [1, 2]
+    # 已重放的不再命中；单边下界命中 3
+    assert replay_dead_range(conn, from_at=t3) == [3]
+    # 区间外 → 空列表
+    assert replay_dead_range(conn, from_at=t3 + timedelta(hours=1)) == []
+
+
+def test_outbox_replay_dead_range_limit_and_validation(monkeypatch):
+    """limit 限制单批行数；缺少时间边界 / 非法时间 → ValueError。"""
+    monkeypatch.setenv('OUTBOX_RETRY_BACKOFF', '0')
+    conn = _outbox_ds()
+    for entity_id in (1, 2):
+        _enqueue(conn, entity_id=entity_id, transaction_id='txn-%s' % entity_id)
+    mark_failed(conn, 1, 'boom', max_attempts=1, now=T0)
+    mark_failed(conn, 2, 'boom', max_attempts=1,
+                now=T0 + timedelta(minutes=1))
+
+    assert replay_dead_range(conn, from_at=T0, to_at=T0 + timedelta(hours=1),
+                             limit=1) == [1]
+    assert replay_dead_range(conn, from_at=T0, to_at=T0 + timedelta(hours=1),
+                             limit=1) == [2]
+
+    with pytest.raises(ValueError):
+        replay_dead_range(conn)
+    with pytest.raises(ValueError):
+        replay_dead_range(conn, from_at='not-a-date')
 
 
 def test_outbox_backoff_disabled_retries_immediately(monkeypatch):
