@@ -62,6 +62,10 @@ def _enable_contract_flow(db_path, ds):
     ds.execute(v231.CONSUMED_VIEW_DDL)
     ds.execute(v286.CONTRACT_DDL)
     ds.execute(v286.LINE_DDL)
+    for _table in ('purchase_contracts', 'purchase_contract_lines'):
+        ds.execute(
+            'ALTER TABLE {0} ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1'
+            .format(_table))
     for _name, ddl in v286.INDEXES:
         ds.execute(ddl)
 

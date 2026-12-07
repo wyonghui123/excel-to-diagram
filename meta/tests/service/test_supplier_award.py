@@ -261,7 +261,8 @@ def test_award_writes_tax_amounts_and_price_validity(tmp_path):
             'CREATE TABLE tax_rates ('
             ' id INTEGER PRIMARY KEY AUTOINCREMENT,'
             ' tax_code_id INTEGER, rate_percent REAL,'
-            ' effective_from TEXT, effective_to TEXT)')
+            ' effective_from TEXT, effective_to TEXT,'
+            ' tenant_id INTEGER NOT NULL DEFAULT 1)')
         ds.execute("INSERT INTO tax_rates (tax_code_id, rate_percent, "
                    " effective_from) VALUES (1, 13, '2020-01-01')")
         line_a = response_line_id_of(ds, response_a, line_ids[0])

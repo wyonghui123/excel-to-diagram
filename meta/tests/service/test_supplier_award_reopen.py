@@ -161,7 +161,8 @@ def test_reopen_blocked_by_receipts(tmp_path):
         ds.execute(
             'CREATE TABLE purchase_order_schedules ('
             ' id INTEGER PRIMARY KEY AUTOINCREMENT, '
-            ' line_id INTEGER, received_qty REAL DEFAULT 0)')
+            ' line_id INTEGER, received_qty REAL DEFAULT 0,'
+            ' tenant_id INTEGER NOT NULL DEFAULT 1)')
         ds.execute(
             'INSERT INTO purchase_order_schedules (line_id, received_qty) '
             'VALUES (?, ?)', [po_line['id'], 1])

@@ -95,7 +95,8 @@ CREATE TABLE rate_records (
     hit_policy TEXT,
     distribution_basis TEXT,
     created_at TEXT,
-    updated_at TEXT
+    updated_at TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE purchase_orders (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -111,7 +112,8 @@ CREATE TABLE purchase_orders (
     description TEXT,
     created_by TEXT,
     created_at TEXT,
-    updated_at TEXT
+    updated_at TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE purchase_order_lines (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -132,7 +134,8 @@ CREATE TABLE purchase_order_lines (
     price_source TEXT,
     created_by TEXT,
     created_at TEXT,
-    updated_at TEXT
+    updated_at TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE type_definitions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -163,7 +166,8 @@ CREATE TABLE number_sequences (
     preview TEXT,
     status TEXT DEFAULT 'active',
     description TEXT,
-    created_at TEXT
+    created_at TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE permissions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -237,7 +241,8 @@ CREATE TABLE parties (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code TEXT,
     name TEXT,
-    status TEXT DEFAULT 'active'
+    status TEXT DEFAULT 'active',
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE uoms (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -247,7 +252,8 @@ CREATE TABLE uoms (
 CREATE TABLE currencies (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code TEXT,
-    name TEXT
+    name TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE key_schemas (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -258,7 +264,8 @@ CREATE TABLE rate_types (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code TEXT,
     name TEXT,
-    rate_class TEXT
+    rate_class TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 """
 
