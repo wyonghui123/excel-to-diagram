@@ -769,18 +769,65 @@ def _map_changed_to_tests(changed, test_files, impact_files=None):
     return sorted(str(p) for p in picked), rows, unmapped
 
 
+def _load_durations() -> dict:
+    """[TEST-EFF P0-1] 读取上轮落盘的文件耗时画像 (相对路径 -> 秒)。"""
+    path = RESULTS_DIR / 'test_durations.json'
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    raw = data.get('files', data) if isinstance(data, dict) else {}
+    if not isinstance(raw, dict):
+        return {}
+    durations = {}
+    for key, value in raw.items():
+        if isinstance(value, (int, float)) and value > 0:
+            durations[str(key).replace('\\', '/')] = float(value)
+    return durations
+
+
+def _rel_to_root(path: str) -> str:
+    """把绝对路径转成相对 PROJECT_ROOT 的 posix 形式 (与 pytest nodeid 对齐)。"""
+    try:
+        return Path(path).resolve().relative_to(PROJECT_ROOT.resolve()).as_posix()
+    except (ValueError, OSError):
+        return Path(path).as_posix()
+
+
 def _chunk_plan(files: list, chunks: int) -> list:
-    """把文件列表切成连续 chunks 批, 批间文件数尽量均衡。"""
+    """把文件切成 chunks 批。
+
+    [TEST-EFF P0-1] 有耗时画像时用 LPT 贪心（按耗时降序放入当前最轻的桶），
+    批次墙钟更均衡；无画像时退化为按文件数均分（旧行为）。
+    """
     n = max(1, min(chunks, len(files) or 1))
-    base, extra = divmod(len(files), n)
-    plan, idx = [], 0
-    for i in range(n):
-        size = base + (1 if i < extra else 0)
-        if size <= 0:
-            continue
-        plan.append(files[idx:idx + size])
-        idx += size
-    return plan
+    if not files:
+        return []
+    durations = _load_durations()
+    if not durations:
+        base, extra = divmod(len(files), n)
+        plan, idx = [], 0
+        for i in range(n):
+            size = base + (1 if i < extra else 0)
+            if size <= 0:
+                continue
+            plan.append(files[idx:idx + size])
+            idx += size
+        return plan
+    known = sorted(durations.values())
+    fallback = known[len(known) // 2] if known else 1.0
+    weighted = []
+    for f in files:
+        seconds = durations.get(_rel_to_root(f), 0.0) or fallback
+        weighted.append((seconds, str(f), f))
+    weighted.sort(key=lambda row: (-row[0], row[1]))
+    buckets = [[] for _ in range(n)]
+    loads = [0.0] * n
+    for seconds, _, f in weighted:
+        bucket = loads.index(min(loads))
+        buckets[bucket].append(f)
+        loads[bucket] += seconds
+    return [bucket for bucket in buckets if bucket]
 
 
 def run_chunked(args) -> dict:
@@ -1221,6 +1268,9 @@ def main() -> int:
             return 2
         group = plan[i - 1]
         print(f'[SHARD] 分片 {i}/{n}: {len(group)} 个文件 (全量 {len(files)} 文件)')
+        # [TEST-EFF P0-1] 冻结耗时画像: 各分片必须基于同一份画像选文件，
+        # 否则分片 1 跑完刷新画像会改变后续分片计划，造成覆盖遗漏/重复。
+        os.environ['TEST_DURATIONS_NO_WRITE'] = '1'
         cmd = [sys.executable, '-m', 'pytest'] + group + [
             '-n', '0', '-q', '--tb=short', f'--durations={args.durations}']
         result = run_pytest(cmd, args)

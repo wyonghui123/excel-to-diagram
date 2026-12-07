@@ -298,6 +298,17 @@ _COUNTED = set()  # 进程内去重（controller 独占，替代原 .counted 文
 _SESSION = None
 _PROGRESS_TOTAL_SEEDED = False
 
+# [TEST-EFF P0-3] 进度计数先在内存累加，0.5s 时间窗才落盘一次。
+# 旧实现每条 report 都走 文件锁 + 读整份 JSON + 原子写，1.5 万用例 =
+# 1.5 万次锁/读/写，是纯 I/O 放大。
+_PENDING_UPDATES = {}
+_PENDING_LAST_FLUSH = time.time()
+
+# [TEST-EFF P0-1] 收集每个测试文件的真实耗时（setup+call+teardown 累加），
+# sessionfinish 落盘到 test_temp/test_durations.json，供 test.py 做
+# 耗时感知分片（LPT 贪心），替代按文件数均分。
+_FILE_DURATIONS = {}
+
 
 def _seed_total_from_session():
     """兜底补写 total：collection_finish 拿不到总数时，首个 report 前补一次。
@@ -508,6 +519,61 @@ def _update_progress(**updates):
             os.close(lock_fd)
         except Exception:
             pass
+
+
+def _flush_progress_updates(force: bool = False):
+    """[TEST-EFF P0-3] 把内存里累积的计数合并成一次落盘。
+
+    force=True 用于终态（失败/会话结束）立即刷新；否则受 0.5s 时间窗约束。
+    """
+    global _PENDING_LAST_FLUSH
+    if not _PENDING_UPDATES:
+        _PENDING_LAST_FLUSH = time.time()
+        return
+    now = time.time()
+    if not force and now - _PENDING_LAST_FLUSH < _PROGRESS_UPDATE_INTERVAL:
+        return
+    updates = dict(_PENDING_UPDATES)
+    _PENDING_UPDATES.clear()
+    _PENDING_LAST_FLUSH = now
+    _update_progress(**updates)
+
+
+def _persist_durations():
+    """[TEST-EFF P0-1] 落盘本会话各测试文件耗时，供下一轮分片调度使用。
+
+    合并语义：分段/分片多进程依次跑，每轮只覆盖自己跑到的文件，其余保留，
+    这样一次全量后即可积累完整画像。TEST_DURATIONS_NO_WRITE=1 时只读不写
+    （--shard 场景需冻结画像，保证各分片计划一致）。
+    """
+    if os.environ.get('TEST_DURATIONS_NO_WRITE') == '1':
+        return
+    if not _FILE_DURATIONS:
+        return
+    project_root = os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))))
+    path = Path(project_root) / 'test_temp' / 'test_durations.json'
+    try:
+        merged = {}
+        if path.exists():
+            data = json.loads(path.read_text(encoding='utf-8'))
+            raw = data.get('files', data) if isinstance(data, dict) else {}
+            if isinstance(raw, dict):
+                merged = {k: v for k, v in raw.items()
+                          if isinstance(v, (int, float)) and v > 0}
+        for key, seconds in _FILE_DURATIONS.items():
+            if seconds > 0:
+                merged[key] = round(seconds, 3)
+        payload = {
+            'generated_at': datetime.now().isoformat(),
+            'files': merged,
+        }
+        tmp = path.with_suffix('.tmp')
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2),
+                       encoding='utf-8')
+        tmp.replace(path)
+    except Exception:
+        pass
 
 
 def _setup_strict_mode():
@@ -768,6 +834,14 @@ def pytest_runtest_logreport(report):
     # [TEST-EFF P2] 首个 report 到达时 controller 已拿到 worker 上报的
     # testscollected；若 collection_finish 没写成功，这里补一次（幂等）。
     _seed_total_from_session()
+
+    # [TEST-EFF P0-1] 按文件累计耗时（controller 汇总全部 worker 的 report）
+    try:
+        _file_key = report.nodeid.split('::', 1)[0].replace('\\', '/')
+        _FILE_DURATIONS[_file_key] = _FILE_DURATIONS.get(_file_key, 0.0) + float(
+            getattr(report, 'duration', 0.0) or 0.0)
+    except Exception:
+        pass
     
     updates = {}
     is_failure = False
@@ -808,7 +882,11 @@ def pytest_runtest_logreport(report):
         is_failure = True
     
     if progress_file and updates:
-        _update_progress(**updates)
+        # [TEST-EFF P0-3] 内存累加，交给时间窗统一落盘；失败立即刷新
+        for key, value in updates.items():
+            _PENDING_UPDATES[key] = _PENDING_UPDATES.get(key, 0) + value
+        if is_failure:
+            _flush_progress_updates(force=True)
     
     if is_failure:
         failed_file = _get_failed_tests_file()
@@ -859,6 +937,7 @@ def pytest_runtest_logreport(report):
     current = time.time()
     if current - _PROGRESS_LAST_UPDATE >= _PROGRESS_UPDATE_INTERVAL:
         _PROGRESS_LAST_UPDATE = current
+        _flush_progress_updates(force=True)
         _write_progress("running")
 
         progress = _read_progress()
@@ -876,6 +955,8 @@ def pytest_sessionfinish(session, exitstatus):
     # [TEST-EFF P2] 只有 controller 写 completed/看板；worker 的 sessionfinish
     # 也曾整份覆盖 progress（lost update）。worker 仍需各自清理 worker_db。
     if not _IS_XDIST_WORKER:
+        # [TEST-EFF P0-3] 终态前强制刷新未落盘的计数，避免最后几条 report 丢失
+        _flush_progress_updates(force=True)
         progress = _read_progress()
         if progress:
             progress_info = progress.get("progress", {})
@@ -885,6 +966,8 @@ def pytest_sessionfinish(session, exitstatus):
             _write_live_dashboard_from_hook(
                 "completed", progress_info, elapsed, message=msg
             )
+        # [TEST-EFF P0-1] 落盘本会话文件耗时画像（仅经 test.py 入口时有效）
+        _persist_durations()
 
     # [DECORATIVE] v3.18: 清理 worker_db 并执行 WAL checkpoint（防止 DB 损坏）
     _cleanup_worker_dbs()
@@ -1554,16 +1637,32 @@ _SLOW_TEST_FILES = {
 }
 
 
+# [TEST-EFF P0-2] 实测整体偏慢的目录组（按前缀匹配，覆盖目录内全部文件）。
+# e2e/bo_action 依赖后端服务、migrations/post_v2_1/m8 为重量级集成用例，
+# --fast（-m 'not slow'）时应整组跳过，而不是逐个登记。
+_SLOW_TEST_DIRS = (
+    'meta/tests/e2e/bo_action/',
+    'meta/tests/m8/',
+    'meta/tests/migrations/',
+    'meta/tests/post_v2_1/',
+)
+
+
 def _mark_slow_files(items):
-    """给 _SLOW_TEST_FILES 中的文件统一加 slow 标记 (幂等)。"""
-    if not _SLOW_TEST_FILES:
+    """给 _SLOW_TEST_FILES / _SLOW_TEST_DIRS 中的测试统一加 slow 标记 (幂等)。"""
+    if not _SLOW_TEST_FILES and not _SLOW_TEST_DIRS:
         return
     slow_paths = {
         os.path.normcase(os.path.join(_PROJECT_ROOT, rel))
         for rel in _SLOW_TEST_FILES
     }
+    slow_dirs = tuple(
+        os.path.normcase(os.path.join(_PROJECT_ROOT, rel))
+        for rel in _SLOW_TEST_DIRS
+    )
     for item in items:
-        if os.path.normcase(str(item.fspath)) in slow_paths:
+        filepath = os.path.normcase(str(item.fspath))
+        if filepath in slow_paths or (slow_dirs and filepath.startswith(slow_dirs)):
             item.add_marker(pytest.mark.slow)
 
 
