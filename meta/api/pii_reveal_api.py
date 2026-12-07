@@ -1,0 +1,152 @@
+# -*- coding: utf-8 -*-
+"""PII 单次揭示接口（子规格 D-PII-05 / §5.2）。
+
+路由: ``POST /api/v2/person/pii/reveal``
+
+契约:
+  · 权限码按对象取 ``<bo>:decrypt``（单段式，v249 口径）；
+  · 必须携带 ``purpose_code`` 与 ``reason``（``system_job`` 允许空原因）；
+  · L4 对象在 P0 一律返回 ``PII_GRANT_REQUIRED``（授权签发在 P1）；
+  · 成功与拒绝都写 ``access_audit_logs``；成功响应禁止缓存；
+  · 明文只出现在本接口响应体，禁止批量揭示与在列表/导出中复用。
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Dict, Optional
+
+from flask import Blueprint, g, request
+
+from meta.api._response_contract import error_response, ok
+from meta.core import pii_crypto
+from meta.core.permission_gate import evaluate_code
+from meta.core.pii_access_audit import (
+    PURPOSE_CODES,
+    RATE_LIMIT_PER_HOUR,
+    is_l4_object,
+    recent_reveal_count,
+    resolve_target,
+    write_audit,
+)
+from meta.core.tenant_context import current_tenant_id
+from meta.services.auth_middleware import login_required
+
+logger = logging.getLogger(__name__)
+
+pii_reveal_bp = Blueprint('pii_reveal', __name__,
+                          url_prefix='/api/v2/person/pii')
+
+_data_source = None
+
+
+def init_pii_reveal_api(data_source=None) -> None:
+    """注入应用数据源（app_builder 调用）；未注入时回落到元数据库。"""
+    global _data_source
+    _data_source = data_source
+
+
+def _get_data_source():
+    if _data_source is not None:
+        return _data_source
+    from meta.core.datasource import get_data_source
+    from meta.core.db_path import get_meta_db_path
+    return get_data_source('sqlite', database=get_meta_db_path())
+
+
+def _request_meta() -> Dict[str, str]:
+    return {
+        'ip_address': request.remote_addr or '',
+        'user_agent': request.headers.get('User-Agent', ''),
+        'trace_id': str(getattr(g, 'trace_id', '') or ''),
+        'request_id': request.headers.get('X-Request-ID', ''),
+    }
+
+
+def _coerce_record_id(raw: Any) -> Optional[int]:
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw if raw > 0 else None
+    try:
+        value = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
+@pii_reveal_bp.route('/reveal', methods=['POST'])
+@login_required
+def reveal_pii_field():
+    payload = request.get_json(silent=True) or {}
+    object_type = str(payload.get('object_type') or '').strip()
+    field = str(payload.get('field') or '').strip()
+    purpose_code = str(payload.get('purpose_code') or '').strip()
+    reason = str(payload.get('reason') or '').strip()
+    record_id = _coerce_record_id(payload.get('record_id'))
+
+    if record_id is None:
+        return error_response('record_id 必须是正整数',
+                              error_code='PII_FIELD_INVALID', status=400)
+    target = resolve_target(object_type, field)
+    if target is None and not is_l4_object(object_type):
+        return error_response('不支持揭示的对象或字段',
+                              error_code='PII_FIELD_INVALID', status=400)
+    if purpose_code not in PURPOSE_CODES:
+        return error_response('用途码非法或缺失',
+                              error_code='PII_PURPOSE_INVALID', status=400)
+    if purpose_code != 'system_job' and not reason:
+        return error_response('揭示敏感字段必须填写原因',
+                              error_code='PII_REASON_REQUIRED', status=400)
+
+    user = getattr(g, 'current_user', None) or {}
+    user_id = user.get('user_id')
+    user_name = (str(user.get('name') or user.get('username') or '')
+                 if isinstance(user, dict) else '')
+    tenant_id = current_tenant_id()
+    ds = _get_data_source()
+    meta = _request_meta()
+
+    def _deny(code: str, status: int, message: str):
+        write_audit(
+            ds, tenant_id=tenant_id, user_id=user_id, user_name=user_name,
+            object_type=object_type, object_id=record_id, field_name=field,
+            purpose_code=purpose_code, reason=reason, result='denied',
+            deny_reason=code, **meta)
+        return error_response(message, error_code=code, status=status)
+
+    if recent_reveal_count(ds, tenant_id, user_id) >= RATE_LIMIT_PER_HOUR:
+        return error_response('揭示请求过于频繁，请稍后再试',
+                              error_code='PII_RATE_LIMITED', status=429)
+
+    if is_l4_object(object_type):
+        # P0：L4 授权签发在 P1；未持授权一律拒绝（不返回任何明文）
+        return _deny('PII_GRANT_REQUIRED', 403,
+                     '该字段属于 L4 高敏数据，需双人授权后单次揭示')
+
+    if not evaluate_code(user, target['permission']):
+        return _deny('PII_FORBIDDEN', 403, '您没有该字段的解密权限')
+
+    row = ds.find_by_id(target['table'], record_id)
+    if (not row
+            or (row.get('tenant_id') is not None
+                and int(row['tenant_id']) != tenant_id)):
+        return _deny('not_found', 404, '记录不存在')
+
+    try:
+        plaintext = pii_crypto.decrypt_field(
+            row.get(target['column']), tenant_id=tenant_id,
+            table=target['table'], column=target['column'],
+            level=target['level'])
+    except (pii_crypto.PiiDecryptError, pii_crypto.PiiConfigError):
+        logger.warning('[PII] 揭示解密失败 object=%s id=%s field=%s',
+                       object_type, record_id, field)
+        return _deny('PII_DECRYPT_FAILED', 500, '解密失败，已阻断本次读取')
+
+    write_audit(
+        ds, tenant_id=tenant_id, user_id=user_id, user_name=user_name,
+        object_type=object_type, object_id=record_id, field_name=field,
+        purpose_code=purpose_code, reason=reason, result='success', **meta)
+    response = ok({'value': plaintext, 'expires_in': 0})
+    response.headers['Cache-Control'] = 'no-store'
+    response.headers['Pragma'] = 'no-cache'
+    return response
