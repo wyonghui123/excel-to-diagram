@@ -1,6 +1,6 @@
 # 全渠道供应链对象统一架构（OMS / 零售 / 电商）
 
-> 状态：**评审稿 v8（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册）**
+> 状态：**评审稿 v9（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查与方案 C）**
 > 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据、v4 逆向与拒收、v5 二次深入、v6 横向研究）
 > 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
 > 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
@@ -820,11 +820,75 @@ SAP SD 的相关实体是：销售订单头 `VBAK` → 行 `VBAP` → **计划�
 
 **建议（待确认）**
 
+> ⚠️ 本节 1–5 的“模式枚举”方案已被 **§2.7.9.1 方案 C** 取代；保留原文仅作决策留痕。以下条款不再执行。
+
 1. 采纳“模式可选 + 单向升级 + 计划行内禁止混用”；
 2. 默认值按渠道/订单类型配置：默认 `erp_direct`；门店自提、多仓、需拆单/改派、跨渠道编排 → `oms_orchestrated`；
 3. **v464 改为只对 OMS 模式订单建履约行**，ERP 模式订单的交付行保持 `schedule_id` 挂载、不回填 `fulfillment_line_id`；
 4. 提供统一读模型 `v_sales_fulfillment_progress`（按模式归一），禁止下游各自写分支；
 5. 模式占比纳入监控：若 `oms_orchestrated` 长期 <5%，说明三层收益不足，应并入 v466 一起评估。
+
+##### 2.7.9.1 深入核查后的修正：现行就是 ERP 直发，双模式真正该怎么做
+
+**核查结论一：现在的生产路径 100% 是 ERP 直发模式**
+
+| 证据 | 位置 | 含义 |
+|---|---|---|
+| `shipment_lines.schedule_id` 存在 | `meta/schemas/shipment_line.yaml#L125-L128` | 发运行直接挂计划行 |
+| `delivered_qty` 唯一写入口按 `schedule_id` 聚合 `Σ shipment_lines.qty` | `meta/services/shipment_service.py#L1115-L1169` | 承诺层直接汇总物理事实，中间没有履约行 |
+| `sales_order_line` 无任何模式字段 | `meta/schemas/sales_order_line.yaml` | 不存在模式概念，也没人需要选 |
+| `fulfillment_type` 是 delivery/pickup/onsite/remote | `meta/schemas/fulfillment_order.yaml#L197` | 这是**交付方式**，不是履约模式，禁止混用 |
+
+所以三层（履约行）**从未在写入路径上生效**。v464 不是“给全量加一层”，而是“加一个可选层”。
+
+**核查结论二：§2.7.9 原方案有两个错误**
+
+1. **`schedule_id` 不该可空。** 原文写“`fulfillment_line_id`（+ `schedule_id` 可空）”，会让 OMS 模式下交付行失去计划行维度，导致：所有按计划行的报表/对账失效、聚合键必须写成 `COALESCE(fulfillment_line_id, schedule_id)`（SQL 无法用单一索引优化）、两套口径彻底分叉。
+2. **不该用人工维护的 `fulfillment_mode` 枚举。** 一旦有枚举，就要回答“谁决定模式、渠道默认值、能否人工改、改错怎么回滚”——治理成本高于收益（对应 U10 的结构性问题）。
+
+**修正后的方案 C（推荐）：履约行按需生成，模式降级为派生标识**
+
+| 规则 | 内容 |
+|---|---|
+| R1 | **`delivery_line.schedule_id` 永远必填**（销售与采购一致），`fulfillment_line_id` 可选 |
+| R2 | 履约行**按业务动作按需创建**：拆单、改派、多仓分配、欠量重派、门店自提、跨渠道编排时创建；1:1 直发永不创建 |
+| R3 | **计划行级锁门**：某计划行一旦存在履约行，其后续新建交付行必须挂 `fulfillment_line_id`（存量已挂计划行的历史交付不回填） |
+| R4 | 不新增 `fulfillment_mode` 字段；“模式”= `EXISTS(fulfillment_order_lines WHERE schedule_line_id=?)` 的派生结果，仅供展示与统计 |
+| R5 | 聚合键固定为 `schedule_id`（永远可用）；履约行维度的 `qty_shipped` 为二级聚合，按 `fulfillment_line_id` |
+| R6 | 索引：`delivery_lines(schedule_id)` 主用，`delivery_lines(fulfillment_line_id)` 部分索引 `WHERE fulfillment_line_id IS NOT NULL` |
+
+**方案 A（模式枚举）与方案 C（按需生成）对比**
+
+| 维度 | 方案 A：`fulfillment_mode` 枚举 | 方案 C：按需生成 + 派生标识 |
+|---|---|---|
+| 是否需要人工选模式 | 是 | **否** |
+| 模式治理规则 | 必须制定（谁改、默认值、审计） | **不需要** |
+| 升级动作 | 一次迁移（补行 + 回填 FK） | 建行即升级，无需迁移 |
+| 报表/聚合分支 | 按模式分支，漏一处就错 | **零分支**（schedule 恒可用） |
+| 混合态风险 | 低 | 中（需 R3 锁门约束） |
+| 与现行代码兼容 | 需改造 `_refresh_schedule_delivery` | **不改造，只加二级聚合** |
+| 与 Oracle/Salesforce 一致性 | 低（它们没有模式枚举） | 高（履约行按需拆出） |
+
+**结论：推翻 §2.7.9 的枚举方案，改为方案 C。** 三条理由：
+
+1. **零分支**：`schedule_id` 恒存在，所有存量聚合、报表、对账、守恒校验器**一行不用改**，OMS 模式只是多一个可选维度；
+2. **零治理**：没有枚举就没有“谁选模式”的问题，也不会出现“订单行选了 OMS 但其实没拆单”这种空转；
+3. **风险面更小**：R2（FK 可空失控）降级为“可空 + 部分索引”，R6（全量回填）消失，R1（多源漂移）不增加。
+
+**方案 C 引入的新风险（R15）与对策**
+
+| 风险 | 说明 | 对策 |
+|---|---|---|
+| R15 历史交付不挂履约行 | 计划行中途启用履约行后，此前交付行 `fulfillment_line_id` 为空，履约行显示“已发 0” | R3 明确“历史不回填”；履约行 `qty_shipped` 展示时按 `schedule_id` 兜底并标注“含启用前交付”；报表以计划行为准 |
+| R16 计划行内混合态 | 同一计划行下部分交付挂行、部分不挂 | R3 锁门：有履约行后新交付必须挂行；巡检 SQL 检出违例；历史存量白名单 |
+| R17 履约行拆分后原行归属 | 拆行后原交付行仍指旧履约行 | 拆分动作只作用于“未发运部分”；已发运部分的履约行不可拆，必须新行 |
+
+**对 v464 的最终影响**
+
+- v464 只做三件事：建 `fulfillment_order_lines`（补 `schedule_line_id`）、`delivery_lines` 加 `fulfillment_line_id`（**可空，不加 NOT NULL**）、建部分索引；
+- **不做全量回填**，不做模式字段，不改 `_refresh_schedule_delivery`；
+- 新增二级聚合（履约行 `qty_shipped`）与巡检 SQL（R3 锁门违例）；
+- §9 迁移步骤与 §10 DoD 按本方案收敛，§12 第 15 条改判为“采纳方案 C”。
 
 ### 2.8 其他头部产品的补充研究（第一部分 / 第二部分）
 
@@ -1895,7 +1959,7 @@ purchase_order_line(line_type=service, service_start/end)
 12. 履约单分组键是否固定为 `location + delivery_method + recipient`？（**暂定**：是，与 Salesforce/Shopify/Fluent 对齐，避免同一门店同一收件人产生多个头，见 §2.7.7.10）
 13. 履约行是否补 `allocated_available_qty` 分配时可供量只读快照？（**暂定**：是，v464 增加，用于解释“为何只分这么多”，见 §2.7.7.10）
 14. 承诺层是否在 v466 折叠进履约行（Fusion 式，删计划行）？（**暂定**：不折叠，v464 保留计划行；触发条件见 §2.7.7.11）
-15. 是否采纳双模式兼容（`erp_direct` / `oms_orchestrated`，见 §2.7.9）？（**暂定**：采纳；影响 v464 回填范围、聚合分支与模式治理规则，需确认后再改 §6.2 I 基数图与 §9 迁移步骤）
+15. 是否采纳双模式兼容（`erp_direct` / `oms_orchestrated`，见 §2.7.9）？（**已改判**：不采用模式枚举，改采纳 §2.7.9.1 方案 C——履约行按需生成、`schedule_id` 恒必填、模式为派生标识；v464 不做全量回填、不加 `fulfillment_mode` 字段）
 
 ---
 
