@@ -23,8 +23,9 @@ from meta.api._response_contract import error_response, ok
 from meta.core import pii_crypto
 from meta.core.permission_gate import evaluate_code
 from meta.core.pii_access_audit import (
+    CODE_POLICY_UNAVAILABLE,
     PURPOSE_CODES,
-    RATE_LIMIT_PER_HOUR,
+    rate_limit_per_hour,
     recent_reveal_count,
     write_audit,
 )
@@ -142,7 +143,12 @@ def reveal_pii_field():
         return _deny(CODE_BACKFILL_IN_PROGRESS, 409,
                      '该表正在加密回填，请稍后再试')
 
-    if recent_reveal_count(ds, tenant_id, user_id) >= RATE_LIMIT_PER_HOUR:
+    limit = rate_limit_per_hour(ds)
+    if limit is None:
+        # [P2-②] 参数不可用 → fail-closed，禁止无上限放行
+        return error_response('揭示策略参数不可用，请检查控制参数配置',
+                              error_code=CODE_POLICY_UNAVAILABLE, status=503)
+    if recent_reveal_count(ds, tenant_id, user_id) >= limit:
         return error_response('揭示请求过于频繁，请稍后再试',
                               error_code='PII_RATE_LIMITED', status=429)
 
@@ -220,6 +226,8 @@ _DECISION_MESSAGES = {
     CODE_FORBIDDEN: '您没有 L4 揭示审批权限',
     CODE_DECISION_INVALID: '审批结论必须是 approve 或 reject',
     CODE_STATE_CONFLICT: '审批状态冲突，请刷新后重试',
+    # [P2-②] 授权有效期参数不可用（缺失 / 非法）→ fail-closed
+    CODE_POLICY_UNAVAILABLE: '授权策略参数不可用，请检查控制参数配置',
 }
 
 # [P2-①] 策略存在但无法安全执行 → 创建即拒绝（fail-closed）
@@ -236,6 +244,7 @@ _DECISION_STATUS = {
     CODE_STATE_CONFLICT: 409,
     CODE_DECISION_INVALID: 400,
     CODE_INVALID: 400,
+    CODE_POLICY_UNAVAILABLE: 503,
 }
 
 

@@ -47,6 +47,28 @@ IDENT_DDL = (
     'id_number_hash TEXT,'
     'id_number_last4 TEXT)'
 )
+# [P2-②] 控制参数最小结构：定义（默认值唯一真源）+ 全局零维取值
+PARAM_DEF_DDL = (
+    'CREATE TABLE IF NOT EXISTS control_parameter_defs ('
+    'id INTEGER PRIMARY KEY AUTOINCREMENT,'
+    'code TEXT UNIQUE,'
+    'name TEXT,'
+    'domain TEXT,'
+    'value_type TEXT,'
+    'target_bo TEXT,'
+    'default_value TEXT,'
+    'status TEXT,'
+    'description TEXT,'
+    'created_at TEXT)'
+)
+PARAM_VALUE_DDL = (
+    'CREATE TABLE IF NOT EXISTS control_parameter_values ('
+    'id INTEGER PRIMARY KEY AUTOINCREMENT,'
+    'control_parameter_id INTEGER,'
+    'value TEXT,'
+    'status TEXT,'
+    'specificity_rank INTEGER)'
+)
 
 
 class _FakeBlacklist:
@@ -74,8 +96,9 @@ def _patch_auth(monkeypatch):
 
 @pytest.fixture()
 def ds(tmp_path):
-    """临时库 + v464 迁移 + 两名人员表。"""
+    """临时库 + v464/v470 迁移 + 两名人员表。"""
     from meta.migrations.v464__access_audit_log import migrate
+    from meta.migrations.v470__pii_policy_parameters import migrate as migrate_v470
     from meta.core.table_name_validator import register_table_name
 
     register_table_name('person_bank_accounts')
@@ -85,10 +108,13 @@ def ds(tmp_path):
     try:
         conn.execute(BANK_DDL)
         conn.execute(IDENT_DDL)
+        conn.execute(PARAM_DEF_DDL)
+        conn.execute(PARAM_VALUE_DDL)
         conn.commit()
     finally:
         conn.close()
     assert migrate(str(db_path)) is True
+    assert migrate_v470(str(db_path)) is True
 
     adapter = SQLiteAdapter()
     adapter.connect(path=str(db_path))
@@ -222,6 +248,61 @@ class TestRevealDenied:
                            headers=AUTH)
         assert resp.status_code == 429
         assert resp.get_json()['error_code'] == 'PII_RATE_LIMITED'
+
+
+class TestRevealPolicyParameters:
+    """[P2-②] 限流阈值来自控制参数：改值生效、缺失 503、非法值回退默认。"""
+
+    CODE = 'pii_reveal_rate_limit_per_hour'
+
+    def _set_default(self, ds, value):
+        ds.execute(
+            'UPDATE control_parameter_defs SET default_value = ? WHERE code = ?',
+            (value, self.CODE))
+        ds.commit()
+
+    def test_limit_comes_from_parameter(self, ds, client):
+        self._set_default(ds, '1')
+        record_id = _insert_bank(ds)
+        first = client.post('/api/v2/person/pii/reveal',
+                            json=_body(record_id=record_id), headers=AUTH)
+        assert first.status_code == 200
+
+        second = client.post('/api/v2/person/pii/reveal',
+                             json=_body(record_id=record_id), headers=AUTH)
+        assert second.status_code == 429
+        assert second.get_json()['error_code'] == 'PII_RATE_LIMITED'
+
+    def test_missing_definition_fails_closed(self, ds, client):
+        ds.execute('DELETE FROM control_parameter_defs WHERE code = ?',
+                   (self.CODE,))
+        ds.commit()
+        record_id = _insert_bank(ds)
+        resp = client.post('/api/v2/person/pii/reveal',
+                           json=_body(record_id=record_id), headers=AUTH)
+
+        assert resp.status_code == 503
+        assert resp.get_json()['error_code'] == 'PII_POLICY_UNAVAILABLE'
+        assert _audit_rows(ds) == []
+
+    @pytest.mark.parametrize('bad_value', ['0', '-5', '601'])
+    def test_invalid_value_falls_back_to_definition_default(self, ds, client,
+                                                            bad_value):
+        row = ds.execute(
+            'SELECT id FROM control_parameter_defs WHERE code = ?',
+            (self.CODE,)).fetchone()
+        ds.insert('control_parameter_values', {
+            'control_parameter_id': row[0],
+            'value': bad_value,
+            'status': 'active',
+            'specificity_rank': 0,
+        })
+        record_id = _insert_bank(ds)
+        resp = client.post('/api/v2/person/pii/reveal',
+                           json=_body(record_id=record_id), headers=AUTH)
+
+        # 定义默认值仍为 60 → 回退后正常放行（未变成 503 / 429）
+        assert resp.status_code == 200
 
 
 class TestRevealValidation:

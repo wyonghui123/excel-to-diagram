@@ -23,7 +23,8 @@ from typing import Any, Dict, Optional
 
 from meta.core.child_task import ensure_task
 from meta.core.permission_gate import evaluate_code
-from meta.core.pii_reveal_grant import issue_grant
+from meta.core.pii_access_audit import CODE_POLICY_UNAVAILABLE
+from meta.core.pii_reveal_grant import grant_ttl_seconds, issue_grant
 from meta.core.state_action import apply_state
 from meta.core.task_state_machine import (
     TaskTransitionError,
@@ -343,6 +344,15 @@ def decide_reveal_request(ds, task_id: Any, *, decision: str,
             result['code'] = CODE_FORBIDDEN
             return result
 
+    # [P2-②] 授权有效期来自控制参数；参数不可用时 fail-closed，
+    # 不得以任何硬编码默认值签发（也不推进任务状态）。
+    grant_ttl = None
+    if decision == 'approve':
+        grant_ttl = grant_ttl_seconds(ds)
+        if grant_ttl is None:
+            result['code'] = CODE_POLICY_UNAVAILABLE
+            return result
+
     ctx = TransitionContext(
         actor=actor,
         actor_has_review_permission=True,
@@ -388,6 +398,7 @@ def decide_reveal_request(ds, task_id: Any, *, decision: str,
             object_id=inputs.get('record_id'),
             field_name=str(inputs.get('field') or ''),
             purpose_code=str(inputs.get('purpose_code') or ''),
+            ttl_seconds=grant_ttl,
         )
         result['grant'] = grant
     if not getattr(ds, 'in_transaction', False):

@@ -116,6 +116,28 @@ POLICY_STEP_DDL = (
     'routing_json TEXT,'
     'sla_hours REAL)'
 )
+# [P2-②] 控制参数最小结构（定义默认值 + 全局零维取值）
+PARAM_DEF_DDL = (
+    'CREATE TABLE IF NOT EXISTS control_parameter_defs ('
+    'id INTEGER PRIMARY KEY AUTOINCREMENT,'
+    'code TEXT UNIQUE,'
+    'name TEXT,'
+    'domain TEXT,'
+    'value_type TEXT,'
+    'target_bo TEXT,'
+    'default_value TEXT,'
+    'status TEXT,'
+    'description TEXT,'
+    'created_at TEXT)'
+)
+PARAM_VALUE_DDL = (
+    'CREATE TABLE IF NOT EXISTS control_parameter_values ('
+    'id INTEGER PRIMARY KEY AUTOINCREMENT,'
+    'control_parameter_id INTEGER,'
+    'value TEXT,'
+    'status TEXT,'
+    'specificity_rank INTEGER)'
+)
 
 
 class _FakeBlacklist:
@@ -145,6 +167,7 @@ def ds(tmp_path):
     from meta.core.table_name_validator import register_table_name
     from meta.migrations.v464__access_audit_log import migrate as migrate_v464
     from meta.migrations.v465__pii_reveal_request import migrate as migrate_v465
+    from meta.migrations.v470__pii_policy_parameters import migrate as migrate_v470
 
     register_table_name('tasks')
     register_table_name('person_documents')
@@ -161,11 +184,14 @@ def ds(tmp_path):
         conn.execute(POLICY_DDL)
         conn.execute(POLICY_CONDITION_DDL)
         conn.execute(POLICY_STEP_DDL)
+        conn.execute(PARAM_DEF_DDL)
+        conn.execute(PARAM_VALUE_DDL)
         conn.commit()
     finally:
         conn.close()
     assert migrate_v464(str(db_path)) is True
     assert migrate_v465(str(db_path)) is True
+    assert migrate_v470(str(db_path)) is True
 
     adapter = SQLiteAdapter()
     adapter.connect(path=str(db_path))
@@ -389,6 +415,32 @@ def test_approver_issues_single_use_grant_and_reveal_succeeds(client, ds):
     rows = _audit_rows(ds)
     assert {'result': 'success', 'deny_reason': 'approved'} in rows
     assert rows[-1]['deny_reason'] == 'PII_GRANT_USED'
+
+
+def test_grant_ttl_comes_from_parameter(client, ds):
+    ds.execute(
+        'UPDATE control_parameter_defs SET default_value = ? WHERE code = ?',
+        ('60', 'pii_reveal_grant_ttl_seconds'))
+    ds.commit()
+    _doc_id, data = _create_request(client, ds)
+
+    resp = _approve(client, data['task_id'])
+    assert resp.status_code == 200, resp.get_json()
+    assert resp.get_json()['data']['expires_in'] == 60
+
+
+def test_grant_ttl_missing_fails_closed(client, ds):
+    ds.execute('DELETE FROM control_parameter_defs WHERE code = ?',
+               ('pii_reveal_grant_ttl_seconds',))
+    ds.commit()
+    _doc_id, data = _create_request(client, ds)
+
+    resp = _approve(client, data['task_id'])
+    assert resp.status_code == 503
+    assert resp.get_json()['error_code'] == 'PII_POLICY_UNAVAILABLE'
+    # 参数不可用不得签发授权，也不得推进任务状态
+    assert _task(ds, data['task_id'])['status'] == 'waiting_approval'
+    assert ds.query('SELECT * FROM pii_reveal_grants') == []
 
 
 def test_reject_marks_task_failed_without_grant(client, ds):

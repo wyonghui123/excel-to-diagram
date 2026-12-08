@@ -3,7 +3,9 @@
 
 口径:
   · 授权令牌只存 SHA-256 哈希，明文令牌仅在签发响应出现一次；
-  · TTL 默认 300 秒；消费用条件 UPDATE（``used_at IS NULL``）保证并发只成功一次；
+  · [P2-②] TTL 由控制参数 ``pii_reveal_grant_ttl_seconds`` 决定，
+    本模块不保留默认值常量，调用方必须先解析出合法秒数再签发；
+  · 消费用条件 UPDATE（``used_at IS NULL``）保证并发只成功一次；
   · 授权绑定 租户 / 用户 / 对象 / 记录 / 字段，任一不匹配即拒绝；
   · 本模块只做校验与置位，不写审计；拒绝码由调用方落 ``access_audit_logs``。
 """
@@ -13,10 +15,16 @@ import secrets
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 
-from meta.core.pii_access_audit import GRANT_TABLE, token_hash
+from meta.core.pii_access_audit import (
+    GRANT_TABLE,
+    read_bounded_int_param,
+    token_hash,
+)
 
-#: 授权有效期（秒）
-GRANT_TTL_SECONDS = 300
+#: [P2-②] L4 授权有效期控制参数（全局零维，秒）
+GRANT_TTL_PARAM = 'pii_reveal_grant_ttl_seconds'
+#: 合法范围（默认值由参数定义 ``default_value`` 播种，代码不留第二份）
+GRANT_TTL_BOUNDS = (60, 3600)
 
 CODE_OK = ''
 CODE_REQUIRED = 'PII_GRANT_REQUIRED'
@@ -47,10 +55,15 @@ def _same_user(left: Any, right: Any) -> bool:
         right if right is not None else '')
 
 
+def grant_ttl_seconds(ds) -> Optional[int]:
+    """授权有效期（秒）；None = 参数不可用（调用方 fail-closed）。"""
+    return read_bounded_int_param(ds, GRANT_TTL_PARAM, *GRANT_TTL_BOUNDS)
+
+
 def issue_grant(ds, *, tenant_id: int, user_id: Any, object_type: str,
                 object_id: Any, field_name: str, purpose_code: str,
-                approval_instance_id: Optional[int] = None,
-                ttl_seconds: int = GRANT_TTL_SECONDS) -> Dict[str, Any]:
+                ttl_seconds: int,
+                approval_instance_id: Optional[int] = None) -> Dict[str, Any]:
     """签发一次性授权，返回明文 ``token``（只此一次）。"""
     token = secrets.token_urlsafe(32)
     now = datetime.now()

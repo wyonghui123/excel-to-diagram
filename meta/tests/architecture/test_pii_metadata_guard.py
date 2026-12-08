@@ -2,11 +2,15 @@
 # ALLOW_RAW_SQL: 本文件为架构守卫，需构造权限表并按迁移播种结果校验派生权限码
 """PII 揭示目标元数据化守卫（spec D-PT-07）。
 
-两道闸门:
+三道闸门:
   1. 揭示链路源码不得再出现对象名 / 字段名 / 敏感标记等清单字面量；
-  2. 派生出的权限码必须存在于 v464 迁移播种的权限表（新增目标不得悬空权限）。
+  2. 派生出的权限码必须存在于 v464 迁移播种的权限表（新增目标不得悬空权限）；
+  3. [P2-②] 策略参数只在 ``control_parameter_defs.default_value`` 定义一次，
+     代码不得保留 ``RATE_LIMIT_PER_HOUR`` / ``GRANT_TTL_SECONDS`` 默认值常量。
 """
+import ast
 import os
+import re
 import sqlite3
 import sys
 
@@ -17,13 +21,26 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 from meta.core import pii_targets  # noqa: E402
+from meta.core.pii_access_audit import (  # noqa: E402
+    RATE_LIMIT_BOUNDS,
+    RATE_LIMIT_PARAM,
+)
+from meta.core.pii_reveal_grant import (  # noqa: E402
+    GRANT_TTL_BOUNDS,
+    GRANT_TTL_PARAM,
+)
 from meta.migrations.v464__access_audit_log import migrate as migrate_v464  # noqa: E402
 from meta.migrations.v469__dependent_pii_reveal_permission import (  # noqa: E402
     migrate as migrate_v469,
 )
+from meta.migrations.v470__pii_policy_parameters import (  # noqa: E402
+    migrate as migrate_v470,
+    verify as verify_v470,
+)
 
 _GUARDED_FILES = (
     os.path.join('meta', 'core', 'pii_access_audit.py'),
+    os.path.join('meta', 'core', 'pii_reveal_grant.py'),
     os.path.join('meta', 'api', 'pii_reveal_api.py'),
 )
 
@@ -82,3 +99,79 @@ def test_derived_permissions_are_seeded(tmp_path):
     }
     missing = sorted(derived - seeded)
     assert not missing, '派生权限码未播种: %s' % missing
+
+
+def _read_source(relative_path):
+    with open(os.path.join(_PROJECT_ROOT, relative_path), 'r',
+              encoding='utf-8') as handle:
+        return handle.read()
+
+
+_PARAM_DEF_DDL = (
+    'CREATE TABLE control_parameter_defs ('
+    'id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, name TEXT, '
+    'domain TEXT, value_type TEXT, target_bo TEXT, default_value TEXT, '
+    'status TEXT, description TEXT, created_at TEXT)'
+)
+_PARAM_VALUE_DDL = (
+    'CREATE TABLE control_parameter_values ('
+    'id INTEGER PRIMARY KEY AUTOINCREMENT, control_parameter_id INTEGER, '
+    'value TEXT, status TEXT, specificity_rank INTEGER)'
+)
+
+
+def test_policy_parameters_are_seeded_with_valid_defaults(tmp_path):
+    """[P2-②] 两条参数定义存在，默认值 60/300 且在代码声明的合法范围内。"""
+    db_path = str(tmp_path / 'pii_policy_params.db')
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(_PARAM_DEF_DDL)
+        conn.execute(_PARAM_VALUE_DDL)
+        conn.commit()
+    finally:
+        conn.close()
+
+    assert migrate_v470(db_path) is True
+    assert verify_v470(db_path) is True
+
+    conn = sqlite3.connect(db_path)
+    try:
+        rows = dict(conn.execute(
+            'SELECT code, default_value FROM control_parameter_defs'))
+    finally:
+        conn.close()
+
+    assert int(rows[RATE_LIMIT_PARAM]) == 60
+    assert int(rows[GRANT_TTL_PARAM]) == 300
+    low, high = RATE_LIMIT_BOUNDS
+    assert low <= int(rows[RATE_LIMIT_PARAM]) <= high
+    low, high = GRANT_TTL_BOUNDS
+    assert low <= int(rows[GRANT_TTL_PARAM]) <= high
+
+
+def test_policy_modules_have_no_duplicated_defaults():
+    """[P2-②] 默认值只存在于参数定义，模块不得保留同名常量或参数默认值。"""
+    for relative_path in _GUARDED_FILES:
+        source = _read_source(relative_path)
+        assert 'RATE_LIMIT_PER_HOUR' not in source, relative_path
+        assert 'GRANT_TTL_SECONDS' not in source, relative_path
+
+    grant_source = _read_source(os.path.join('meta', 'core',
+                                             'pii_reveal_grant.py'))
+    assert not re.search(r'ttl_seconds\s*:\s*int\s*=', grant_source), (
+        'issue_grant 不得再提供 ttl_seconds 默认值')
+
+    # 函数默认参数里也不得再出现 60 / 300 这类硬编码策略值
+    for relative_path in ('meta/core/pii_access_audit.py',
+                          'meta/core/pii_reveal_grant.py'):
+        tree = ast.parse(_read_source(relative_path))
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            defaults = list(node.args.defaults)
+            defaults += [item for item in node.args.kw_defaults if item]
+            for default in defaults:
+                if isinstance(default, ast.Constant):
+                    assert default.value not in (60, 300), (
+                        '%s.%s 存在硬编码策略默认值 %r'
+                        % (relative_path, node.name, default.value))
