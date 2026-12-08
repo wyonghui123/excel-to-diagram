@@ -1,24 +1,16 @@
 # -*- coding: utf-8 -*-
-"""销售订单行数量约束 + 默认单位测试。
+"""销售订单行测试集合：数量/单位约束 + 项目任务 + 状态机声明
 
-合并自 test_sales_order_item_qty_rules.py（E9 / R-QTY-1~6）与
-test_sales_order_uom_default.py（R-SU-1 ~ R-SU-5 / V-SU-3 / V-SU-4）。
+合并自:
+  · test_sales_order_line_uom_qty_all.py（E9 / R-QTY-1~6、R-SU-1~5 / V-SU-3 / V-SU-4）
+  · test_sales_order_line_project_task.py（G15 P2-1 R1-R5 项目任务守卫）
+  · test_sales_order_line_state_transition.py（Spec §10 TBD-4 / §0 C3 / §4.8 INV）
 
 依据: docs/superpowers/specs/2026-10-26-sales-order-master-data-gap-spec.md §11 / §2.4-2.8
+      docs/specs/spec-project-g15-eto-solution-2026-11-04.md §4.1
+      docs/superpowers/specs/2026-10-28-sales-order-fulfillment-status-writeback-spec.md
       meta/schemas/items.yaml（min_order_qty / order_multiple）
       meta/migrations/v143__item_order_quantity_rules.py
-
-覆盖:
-  - 最小订单量：低于拒绝 / 等于通过 / 空 sales_uom 退回 base_uom
-  - 订单倍数：非整数倍拒绝 / 整数倍通过 / 两项同时先拒最小量
-  - 锚单位换算：锚 KG 行 BOX、锚 BOX 行 KG 双向
-  - fail-open：物料读不到 / 未知单位 / convert 返回 None
-  - 更新：qty / item_id / uom_id 均未变跳过；任一变化触发
-  - 豁免：退货单 / 退货行 / 服务物料 / 两限制为空
-  - 迁移：缺列补齐、复跑 SKIP、verify 可空、脏值只报告、rollback 保留列
-  - 默认单位：sales_uom 优先 / 退回 base_uom / 显式单位不覆盖
-  - 单位兼容：不可换算拒绝 / 换算数据缺失放行 / 仅改描述跳过
-  - 服务物料：仍补服务字段
 """
 
 import importlib.util
@@ -27,13 +19,19 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 pytestmark = pytest.mark.unit
 
+from meta.core.models import MetaStateTransition, RuleTrigger, RuleType
+from meta.core.yaml_loader import parse_rule
 from meta.services.sales_order_guard_interceptor import (
     SalesOrderGuardInterceptor,
 )
 from meta.services.sales_order_guard_service import (
+    SO_LINE_PROJECT_MISMATCH,
+    SO_LINE_SEGMENT_TASK_CONFLICT,
+    SO_LINE_TASK_PROJECT_REQUIRED,
     SalesOrderGuardError,
     SalesOrderGuardService,
 )
@@ -637,3 +635,299 @@ class TestServiceItemDefaults:
             'service_duration': 8,
             'duration_type': 'hour',
         }
+
+
+# ============================================================================
+# 行项目任务守卫（G15 P2-1 R1-R5）
+# 来源 test_sales_order_line_project_task.py
+#   依据: docs/specs/spec-project-g15-eto-solution-2026-11-04.md §4.1
+#         docs/specs/spec-project-g15-eto-P2-tasks.md 阶段 A
+# ============================================================================
+
+class _PTFakeDS:
+    """只覆盖行项目任务判定用到的查询。"""
+
+    def __init__(self, orders=None, tasks=None, items=None, tables=None):
+        self.orders = orders or {}
+        self.tasks = tasks or {}
+        self.items = items or {}
+        #: 存在的表；缺省含 project_tasks / items / sales_orders
+        self.tables = tables if tables is not None else {
+            'project_tasks', 'items', 'sales_orders'}
+
+    def query(self, sql, params=None):
+        p = list(params or [])
+        if "FROM sqlite_master WHERE type='table'" in sql:
+            return [{'name': p[0]}] if p[0] in self.tables else []
+        if 'FROM project_tasks WHERE id' in sql:
+            row = self.tasks.get(p[0])
+            return [row] if row else []
+        if 'SELECT so_segment_enabled FROM items WHERE id' in sql:
+            row = self.items.get(p[0])
+            return [{'so_segment_enabled': row.get('so_segment_enabled', 0)}] \
+                if row else []
+        if 'FROM items WHERE id' in sql:
+            row = self.items.get(p[0])
+            return [row] if row else []
+        if 'FROM sales_orders WHERE id' in sql:
+            row = self.orders.get(p[0])
+            return [row] if row else []
+        raise AssertionError('unexpected sql: %s' % sql)
+
+    def execute(self, sql, params=None):
+        raise AssertionError('unexpected write: %s' % sql)
+
+
+PT_ORDERS = {
+    20: {'id': 20, 'order_no': 'SO-1', 'document_type_id': None,
+         'status': 'draft', 'project_id': 9001},
+    # 抬头未归集项目：行挂任务时无法归一化
+    21: {'id': 21, 'order_no': 'SO-2', 'document_type_id': None,
+         'status': 'draft', 'project_id': None},
+}
+
+PT_TASKS = {
+    5001: {'id': 5001, 'project_id': 9001, 'task_type': 'activity',
+           'status': 'planned'},
+    5002: {'id': 5002, 'project_id': 9002, 'task_type': 'activity',
+           'status': 'planned'},
+    5003: {'id': 5003, 'project_id': 9001, 'task_type': 'activity',
+           'status': 'done'},
+    5004: {'id': 5004, 'project_id': 9001, 'task_type': 'phase',
+           'status': 'planned'},
+    5005: {'id': 5005, 'project_id': 9001, 'task_type': 'activity',
+           'status': 'in_progress'},
+}
+
+PT_ITEMS = {
+    7: {'id': 7, 'item_type': 'goods', 'status': 'active', 'base_uom': 1,
+        'so_segment_enabled': 0},
+    8: {'id': 8, 'item_type': 'goods', 'status': 'active', 'base_uom': 1,
+        'so_segment_enabled': 1},
+}
+
+
+def _pt_ds(**kwargs):
+    return _PTFakeDS(orders=PT_ORDERS, tasks=PT_TASKS, items=PT_ITEMS, **kwargs)
+
+
+def _pt_line(**overrides):
+    data = {'order_id': 20, 'qty': 1, 'uom_id': 1, 'description': '行描述'}
+    data.update(overrides)
+    return data
+
+
+def _pt_validate(data, ds=None, old_data=None):
+    return SalesOrderGuardService(ds or _pt_ds()).validate_line_write(
+        data, old_data=old_data, is_create=True)
+
+
+class TestProjectTaskLink:
+
+    def test_task_with_line_project_ok(self):
+        assert _pt_validate(_pt_line(project_id=9001, project_task_id=5001)) is None
+
+    def test_task_normalized_from_header_project_ok(self):
+        # 行项目为空 → 取抬头项目归一化后判定
+        assert _pt_validate(_pt_line(project_task_id=5001)) is None
+
+    def test_in_progress_task_ok(self):
+        assert _pt_validate(_pt_line(project_task_id=5005)) is None
+
+    def test_task_without_any_project_rejected(self):
+        with pytest.raises(SalesOrderGuardError) as e:
+            _pt_validate({'order_id': 21, 'qty': 1, 'uom_id': 1,
+                          'description': '行描述', 'project_task_id': 5001})
+        assert e.value.rule == SO_LINE_TASK_PROJECT_REQUIRED
+        assert e.value.field_name == 'project_task_id'
+
+    def test_task_of_other_project_rejected(self):
+        with pytest.raises(SalesOrderGuardError) as e:
+            _pt_validate(_pt_line(project_id=9001, project_task_id=5002))
+        assert e.value.rule == 'PROJECT_TASK_PROJECT_MISMATCH'
+        assert e.value.field_name == 'project_task_id'
+
+    def test_task_missing_rejected(self):
+        with pytest.raises(SalesOrderGuardError) as e:
+            _pt_validate(_pt_line(project_id=9001, project_task_id=9999))
+        assert e.value.rule == 'PROJECT_TASK_PROJECT_MISMATCH'
+
+    def test_done_task_rejected(self):
+        with pytest.raises(SalesOrderGuardError) as e:
+            _pt_validate(_pt_line(project_id=9001, project_task_id=5003))
+        assert e.value.rule == 'PROJECT_TASK_NOT_EXECUTABLE'
+
+    def test_phase_task_rejected(self):
+        with pytest.raises(SalesOrderGuardError) as e:
+            _pt_validate(_pt_line(project_id=9001, project_task_id=5004))
+        assert e.value.rule == 'PROJECT_TASK_NOT_EXECUTABLE'
+
+    def test_line_and_header_project_mismatch_rejected(self):
+        with pytest.raises(SalesOrderGuardError) as e:
+            _pt_validate(_pt_line(project_id=9002))
+        assert e.value.rule == SO_LINE_PROJECT_MISMATCH
+        assert e.value.field_name == 'project_id'
+
+    def test_segment_item_with_task_rejected(self):
+        with pytest.raises(SalesOrderGuardError) as e:
+            _pt_validate(_pt_line(item_id=8, project_id=9001, project_task_id=5001))
+        assert e.value.rule == SO_LINE_SEGMENT_TASK_CONFLICT
+        assert e.value.field_name == 'project_task_id'
+
+    def test_segment_item_without_task_ok(self):
+        # R5 只拒绝「SO 段 + 任务」组合，单独各行不受影响
+        assert _pt_validate(_pt_line(item_id=8, project_id=9001)) is None
+
+    def test_mts_line_without_task_unaffected(self):
+        assert _pt_validate(_pt_line(item_id=7)) is None
+
+    def test_task_table_missing_is_fail_open(self):
+        assert _pt_validate(_pt_line(project_id=9001, project_task_id=5001),
+                            ds=_pt_ds(tables={'items', 'sales_orders'})) is None
+
+    def test_update_retarget_to_terminal_task_rejected(self):
+        old = {'id': 1, 'order_id': 20, 'project_id': 9001,
+               'project_task_id': 5001}
+        data = dict(old, project_task_id=5003, qty=1, uom_id=1,
+                    description='行描述')
+        with pytest.raises(SalesOrderGuardError) as e:
+            SalesOrderGuardService(_pt_ds()).validate_line_write(
+                data, old_data=old, is_create=False)
+        assert e.value.rule == 'PROJECT_TASK_NOT_EXECUTABLE'
+
+
+# ============================================================================
+# 行状态机声明（Spec §10 TBD-4 / §0 C3 / §4.8 INV）
+# 来源 test_sales_order_line_state_transition.py
+#   验收要点:
+#     · 恰好 3 条 state_transition，全部作用于 status 字段
+#     · 合法单向边只有 open→closed / open→cancelled / closed→cancelled
+#     · cancelled 是终态，无出边；不声明 closed→open（重开）
+#     · 不得对 fulfillment_status（派生字段）声明任何状态机
+#     · 行状态机不复制抬头状态机（不含 draft / submitted / confirmed）
+#     · YAML 能被真实解析器 parse_rule 解析为 MetaStateTransition
+# ============================================================================
+
+SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schemas" / "sales_order_line.yaml"
+
+# 设计口径：3 条合法单向边
+EXPECTED_EDGES = {
+    ("open", "closed"),
+    ("open", "cancelled"),
+    ("closed", "cancelled"),
+}
+
+LINE_STATES = {"open", "closed", "cancelled"}
+
+
+@pytest.fixture(scope="module")
+def schema() -> dict:
+    with SCHEMA_PATH.open("r", encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
+@pytest.fixture(scope="module")
+def state_rules(schema) -> list:
+    return [r for r in (schema.get("rules") or []) if r.get("type") == "state_transition"]
+
+
+# ---------------- 声明结构 ----------------
+
+def test_rules_section_exists(schema):
+    """订单行 YAML 必须声明 rules 段（C3 零校验层已补齐）"""
+    assert schema.get("rules"), "sales_order_line.yaml 缺少 rules 段"
+
+
+def test_exactly_three_state_transitions(state_rules):
+    assert len(state_rules) == 3, f"期望 3 条 state_transition，实际 {len(state_rules)}"
+
+
+def test_all_state_transitions_target_status_field(state_rules):
+    for r in state_rules:
+        assert r.get("state_field") == "status", f"{r['id']} 的 state_field 必须是 status"
+
+
+def test_rule_ids_unique(state_rules):
+    ids = [r["id"] for r in state_rules]
+    assert len(ids) == len(set(ids)), f"规则 id 重复: {ids}"
+
+
+def test_each_rule_has_triggers_and_ui_hints(state_rules):
+    for r in state_rules:
+        assert r.get("triggers") == ["before_update"], f"{r['id']} 必须以 before_update 触发"
+        hints = r.get("ui_hints") or {}
+        assert hints.get("label"), f"{r['id']} 缺少 ui_hints.label"
+        assert hints.get("icon"), f"{r['id']} 缺少 ui_hints.icon"
+        assert hints.get("confirm_message"), f"{r['id']} 缺少 ui_hints.confirm_message"
+
+
+# ---------------- 转移边 ----------------
+
+def test_transition_edges_match_design(state_rules):
+    edges = {(f, r["to_state"]) for r in state_rules for f in r.get("from_states", [])}
+    assert edges == EXPECTED_EDGES, f"转移边不符设计，实际 {sorted(edges)}"
+
+
+def test_cancelled_is_terminal(state_rules):
+    """cancelled 为终态：不得作为任何规则 from_states"""
+    for r in state_rules:
+        assert "cancelled" not in r.get("from_states", []), f"{r['id']} 从 cancelled 出发，违反终态约束"
+
+
+def test_no_reopen_edge(state_rules):
+    """closed → open（重开）本轮不声明"""
+    for r in state_rules:
+        if r["to_state"] == "open":
+            pytest.fail(f"{r['id']} 声明了回到 open 的边，本轮不支持重开")
+
+
+def test_states_belong_to_status_enum(schema, state_rules):
+    """from_states / to_state 必须是 status 字段声明的枚举值"""
+    status_field = next(f for f in schema["fields"] if f["id"] == "status")
+    enum_values = {e["value"] for e in status_field["enum_values"]}
+
+    assert enum_values == LINE_STATES
+    for r in state_rules:
+        assert r["to_state"] in enum_values, f"{r['id']} 的 to_state 不在枚举内"
+        for f in r.get("from_states", []):
+            assert f in enum_values, f"{r['id']} 的 from_states 含非法值 {f}"
+
+
+# ---------------- 与抬头状态机隔离 ----------------
+
+def test_line_machine_does_not_copy_header_machine(state_rules):
+    """行状态极简，不复制抬头的 draft/submitted/confirmed"""
+    header_only = {"draft", "submitted", "confirmed"}
+    for r in state_rules:
+        touched = set(r.get("from_states", [])) | {r["to_state"]}
+        assert not (touched & header_only), f"{r['id']} 引入了抬头状态 {touched & header_only}"
+
+
+def test_fulfillment_status_never_declared(schema, state_rules):
+    """§4.8 INV：派生字段禁止纳入状态机（否则人工转移与事实回写互相覆盖）"""
+    for r in state_rules:
+        assert r.get("state_field") != "fulfillment_status"
+        touched = set(r.get("from_states", [])) | {r["to_state"]}
+        assert "fulfillment_status" not in touched
+    # 全文兜底：任何 rules 条目都不得以 fulfillment_* 为状态字段
+    for r in schema.get("rules") or []:
+        assert not str(r.get("state_field", "")).startswith("fulfillment_")
+
+
+# ---------------- 真实解析器 ----------------
+
+def test_parse_rule_produces_meta_state_transition(state_rules):
+    parsed = [parse_rule(r) for r in state_rules]
+
+    for obj, raw in zip(parsed, state_rules):
+        assert isinstance(obj, MetaStateTransition), f"{raw['id']} 未解析为 MetaStateTransition"
+        assert obj.id == raw["id"]
+        assert obj.state_field == "status"
+        assert obj.to_state == raw["to_state"]
+        assert obj.from_states == raw["from_states"]
+        assert RuleTrigger.BEFORE_UPDATE in obj.triggers
+        assert obj.enabled is True
+        assert obj.ui_hints is not None and obj.ui_hints.label
+
+    assert all(isinstance(obj.rule_type, RuleType) for obj in parsed)
+    assert {obj.rule_type for obj in parsed} == {RuleType.STATE_TRANSITION}
