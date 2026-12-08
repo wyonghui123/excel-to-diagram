@@ -1,6 +1,6 @@
 # 全渠道供应链对象统一架构（OMS / 零售 / 电商）
 
-> 状态：**评审稿 v31（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6、v21 B1–B3 架构调整方案、v22 头部高并发工程范式（异步建行/预留 TTL/分组批量）、v23 合单为事实层缺口（订单↔包裹 M:N）、v24 B2C 场景全量扫描 G1–G10、v25 G1/G2 调整、v26 定稿 G1 展开在订单行父子层（复用 parent_line_id）、v27 缺口依赖分层与独立项细化、v28 头部产品对照（五项范式验证 + 四处升级：G5 原子配额 / G9 箱归属 / G10 时段实体 / G4 定金归开票计划）、v29 相关缺口细化（G3 闸门顺序 / G4 日期必填冲突 / G5 配额账 / G7 换货单链 / G8 门店判定）、v30 全局一致性修订（退货/换货归一销售订单、预留零新增列 TTL、箱归属归一 handling_unit、净增量唯一清单、V1–V8 结案）、v31 单一事实规约复审（库存总账/交付累计/承诺日期/状态投影/退款进度口径统一））**
+> 状态：**评审稿 v32（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6、v21 B1–B3 架构调整方案、v22 头部高并发工程范式（异步建行/预留 TTL/分组批量）、v23 合单为事实层缺口（订单↔包裹 M:N）、v24 B2C 场景全量扫描 G1–G10、v25 G1/G2 调整、v26 定稿 G1 展开在订单行父子层（复用 parent_line_id）、v27 缺口依赖分层与独立项细化、v28 头部产品对照（五项范式验证 + 四处升级：G5 原子配额 / G9 箱归属 / G10 时段实体 / G4 定金归开票计划）、v29 相关缺口细化（G3 闸门顺序 / G4 日期必填冲突 / G5 配额账 / G7 换货单链 / G8 门店判定）、v30 全局一致性修订（退货/换货归一销售订单、预留零新增列 TTL、箱归属归一 handling_unit、净增量唯一清单、V1–V8 结案）、v31 单一事实规约复审（库存总账/交付累计/承诺日期/状态投影/退款进度口径统一）、v32 退款 L1 契约与 v464/v465 同批方案）**
 > 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据、v4 逆向与拒收、v5 二次深入、v6 横向研究）
 > 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
 > 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
@@ -33,7 +33,7 @@
 | 0.16 | 执行锚点 | **销售实物执行 = `fulfillment_order_line`**；计划行只是承诺。服务执行 = `work_order`，采购收货执行 = `receipt_line`（视图），均不复用履约行 |
 | 0.17 | 三层直接关系 | `sales_order_line` 1→N `sales_order_schedule`(承诺) 1→N `fulfillment_order_line`(执行) 1→N `delivery_line`(物理)；`delivery` 1→N `delivery_line` |
 | 0.18 | 交付真源方向 | “哪条履约行发了多少”唯一真源 = `delivery_line.fulfillment_line_id`（该列随 `fulfillment_order_lines` 新建，属**待建列**）；履约行 `shipment_id` 降级为“最近一次”展示缓存 |
-| 0.19 | 开票计划 | 从 `sales_order_schedules(schedule_kind='billing')` 拆出为新对象 `sales_order_billing_plan`，**挂订单行**，纳入本轮（v465） |
+| 0.19 | 开票计划 | 从 `sales_order_schedules(schedule_kind='billing')` 拆出为新对象 `sales_order_billing_plan`，**挂订单行**，纳入本轮（v465），与 v464 同批发布（§9.1） |
 
 **一句话**：供应链**事实**只有一套，渠道差异用配置与扩展表表达；当前缺的是履约行、寻源决策、RMA 与可用量口径，而不是重建对象体系。
 
@@ -2392,6 +2392,7 @@ SELECT DISTINCT ol.order_id
 - **本轮已细化**：退货可退量与在途占用（§6.6.4）、退货两轴状态与正交处置（§6.6.1 / §6.6.5）、`qty_fulfilled` 事件单写、退货金额快照口径（§6.6.7）。
 - **v3 复核新增**：采购收货累计（SSOT-12）、开票已开金额（SSOT-11）、服务执行进度（SSOT-13）三类“看起来可存、实为缓存”的量已入矩阵；元数据现状改为实测基线（存量有声明、新增零声明），并补 `sales_order_billing_plan` 的 YAML/MD-09。
 - **v31 单一事实复审**：库存总账归 `inventory_transactions`（balances/分桶表为缓存）、交付累计归 `delivery_lines.shipped_qty`、对客承诺只落计划行（履约行日期为执行排程）、头状态统一为“投影缓存”、提货核销事件归 `fulfillment_pickups`、补“退款进度”外部 SoR 行；删除旧列名 `delivery_lines.qty` 与旧表名 `packing_unit`。
+- **v32 闭环两处外部依赖**：退款进度 → L1 契约（§6.6.9：事实清单 / 事件 / 映射 / 对账 / 验收）；V5 → v464+v465 同批发布编排（§9.1：依赖图 / 切换序列 / 回滚 / 门禁）。
 - **待细化**：包裹实装数量与履约行差异（SP6）、交付累计量迁移切换（SP2）、异常码字典（SP8）。
 
 #### 2.9.7 单一事实落地实现方案（任务分解）
@@ -2817,7 +2818,7 @@ available = on_hand
 | 轴 | 字段 | 值域 | 说明 |
 |---|---|---|---|
 | 逆向物流 | `reverse_status` | `draft` → `authorized` → `in_transit` → `received` → `inspected` → `disposed` → `closed`；旁路 `cancelled` / `rejected` | 行级推进，头级派生 |
-| 财务退款 | `refund_status` | `none` / `pending` / `partial` / `refunded` / `rejected` | 由贷项事实驱动，不由收货状态推导 |
+| 财务退款 | `refund_status` | `none` / `pending` / `partial` / `refunded` / `rejected` | 由 L1 贷项/退款事实驱动（契约见 §6.6.9），不由收货状态推导 |
 
 - 两轴都**派生**：`reverse_status` 由退货计划行 → 退货交付 → `arrived_qty` → 处置流水聚合；`refund_status` 由贷项/退款事实聚合。头状态只派生，不落 `sales_orders` 列（与 §2.9.2 一致）。
 - 头 `reverse_status` = 活跃行的最慢进度；全部 `closed` → `closed`；存在 `rejected` 且无活跃行 → `exception`。
@@ -2936,6 +2937,49 @@ qty_returnable(order_line) =
 - 退货占用**不写** `inventory_reservations`：它占用的是“可退量”，不是可售库存，避免污染可用量口径。
 - 跨渠道退货（BORIS/BISRO）：入库地点取 `deliveries.return_to`，可为任一可收退货的门店/仓，不要求等于原发运地点；门店判定 = `location_type='warehouse' + warehouse_role='store'`（§2.7.17.5）；库存回补记到实际落地地点。
 - 无单退货用渠道售后单号做幂等：外部单号落 `sales_orders.source_order_no`（与订单同列、由 `order_source` 区分来源），唯一键 `tenant + order_source + source_order_no`（v464 新增列）。
+
+#### 6.6.9 退款进度 × L1 支付域契约（SP5 前置）
+
+**边界**：OMS 持有“该退多少、退哪几行”；L1（支付/财务域）持有“贷项是否过账、退款是否成功、走哪条支付路由”。OMS 不建退款流水、不存支付凭证、不落 `refund_status` 列——该字段为**读时派生**（60s 只读缓存），避免第二事实源。
+
+**外部事实（L1 侧，唯一 SoR）**
+
+| 事实 | 必需字段 | 说明 |
+|---|---|---|
+| 贷项 `credit_note` | id、状态（draft/posted/void）、金额、币种、过账时间 | 仅 `posted` 计入退款金额事实 |
+| 贷项行 | `source_document_type='sales_order_line'` + `source_document_id`、金额 | 反查退货行的**契约键**；OMS 不新增 `credit_note_id` 指针列 |
+| 退款执行 `refund_execution` | id、贷项行 id、金额、状态（requested/processing/succeeded/failed）、`external_ref`、`error_code`、更新时间 | 成功/失败的唯一事实；重试由 L1 幂等负责 |
+
+**接口与事件（形态二选一，SP5 与 L1 对齐后锁定）**
+
+| 方向 | 名称 | 载荷 | 幂等键 |
+|---|---|---|---|
+| OMS → L1 | 退款请求 | `return_order_id`、`return_line_id`、金额、币种、`refund_seq`、授权额度依据 | `tenant + return_order_id + return_line_id + refund_seq` |
+| L1 → OMS | `credit.posted` / `refund.succeeded` / `refund.failed` | 贷项 id、贷项行 id、金额、`external_ref`、`error_code` | `external_ref + event_type`（重复投递忽略） |
+
+- 同步 API 兜底：事件缺失时按 `return_order_id` 主动查询 L1；T+1 未回调必须查询，T+3 仍失败进异常队列。
+- 请求额度上限 = 行 `qty_authorized × 授权时单价快照`，超出直接拒绝；`replacement_action=replace` 的行 `credit_action=none`，不产生退款请求。
+- 支付路由（原卡/余额/线下）与补偿形式（即时/优惠券）由支付域决定，OMS 不回传、不存储。
+
+**`refund_status` 派生映射（行级优先，头级聚合）**
+
+| 条件（按行） | 行 `refund_status` |
+|---|---|
+| 无贷项 | `none` |
+| 仅有 draft 贷项，或 posted 后执行中 | `pending` |
+| Σ 成功金额 < Σ posted 贷项金额（容差 0.01） | `partial` |
+| Σ 成功金额 = Σ posted 贷项金额 | `refunded` |
+| 整笔失败且 L1 标记不可重试 | `rejected` |
+
+- 头级聚合：全部 `none` → `none`；全部 `refunded` → `refunded`；全 `rejected` → `rejected`；有 `partial` → `partial`；其余未完成 → `pending`。
+- 轴间隔离：`refund_status` 变化**不得**修改 `reverse_status`，不得触发库存回补/报废（两者正交，§6.6.1）。
+
+**对账与验收（SP5 Gate）**
+
+1. 每日三方对账：退货行应退（行金额汇总）= L1 posted 贷项金额 = L1 成功退款金额（±0.01/币种），差异进异常队列并告警。
+2. 端到端用例：全额退款、部分退款、失败后重试成功、`credit_only` 不收货直退，各 1 条。
+3. 守卫：OMS 禁止写支付状态/退款金额列；L1 禁止回写退货行金额；两域只经 `source_document_id` 关联。
+4. 数据留存：OMS 不建退款事件账本；如需审计摘要，落 `annotations`（只读），不建第二账。
 
 ### 6.7 自提（BOPIS）
 
@@ -3218,6 +3262,37 @@ purchase_order_line(line_type=service, service_start/end)
 - **v465（开票计划拆分）**：建 `sales_order_billing_plan`；按 id 原值复制 `sales_order_schedules(schedule_kind='billing')`；`customer_invoice_line.schedule_id` 不改值；`sales_order_schedules` 收缩为 `delivery / service`。
 - 每一步都要有 dry-run 输出（行数 + 金额合计对账）与回滚脚本；两步不得合并为一个 commit。
 
+### 9.1 v464 / v465 同批落地方案（V5 结项）
+
+**V5 结项：`sales_order_billing_plan` 与 v464/v465 同批发布**
+
+**为什么必须同批**：v464 给计划行加 `promise_type`，把 `sales_order_schedules` 收紧为“承诺事实”；v465 要把其中 `schedule_kind='billing'` 的行整体搬出。v465 单独发布，v464 之后新写的 billing 计划行会落回已收缩的模型；v464 单独发布，billing 行继续占用承诺表、`promise_type` 语义被污染。只有同窗口，“计划行只剩 delivery/service”才能一次成立。
+
+| 步骤 | 内容 | 依赖 | 可单独回滚 |
+|---|---|---|---|
+| S0 | v464 窗口内**先建空表** `sales_order_billing_plan`（仅 DDL，flag `oms_split_billing=off`） | — | 是（删空表） |
+| S1 | v464：履约行、`promise_type`、渠道/退货/换货列、`handling_units`、`delivery_slots` 等净增量（§2.7.16.3） | S0 | 是 |
+| S2 | v465：按 id 原值 copy billing 行 → 新表；`setval(max(id)+1)`；`customer_invoice_line.schedule_id` 不改值 | S1 全绿 | 是（旧行保留） |
+| S3 | 切换读写：新代码只读新表；旧代码经只读兼容视图 `sales_order_schedules_billing_compat` 过渡一个版本 | S2 对账通过 | 是（flag off） |
+| S4 | 观察 24h 后清理：`sales_order_schedules` 中 billing 行归零、兼容视图下线 | S3 稳定 | 否（清理前须备份） |
+
+**S2/S3 切换序列**
+1. dry-run：行数、金额合计、被发票引用计数三方对账，全部相等才继续。
+2. 冻结 billing 计划行写入（停写标志，不用长事务锁）。
+3. copy → 校验（id / 金额 / 引用计数）→ 切读写 → 解冻。
+4. 兼容视图只读、禁止写入，上线后一个版本移除。
+
+**回滚**
+- S2 失败：清空新表即可重跑；`schedules` 未删、`customer_invoice_line` 未改。
+- S3 失败：`oms_split_billing=off` 即回旧读写路径；新表保留但只读。
+- S4 之后回滚：备份 + 反向脚本，须单独演练，不纳入首发窗口。
+
+**门禁与验收**
+1. `customer_invoice_line.schedule_id` 解析率 100%，新旧两路逐行一致。
+2. 新写入的 billing 行在 `sales_order_schedules` 为 0；`sales_order_billing_plan.billed_amount` 重算 = 发票行聚合（DoD 11）。
+3. v464 与 v465 的回归必须在**同一次**测试批次通过（`python d:\filework\test.py --all`；假失败用 `--failed` 串行确认）。
+4. 禁止：v465 单独发布；两步合并为一个 commit（保留分步回滚能力）；在 v465 中加入 v464 未声明的列。
+
 ---
 
 ## 10. 验收标准（DoD）
@@ -3231,7 +3306,7 @@ purchase_order_line(line_type=service, service_start/end)
 7. 所有新增对象具备审计、幂等键与状态机，无裸写库存余额。
 8. 单一事实守卫通过：表→写服务白名单无违规、状态全部经投影、每个 `qty_*` 只有一个写入事件、派生量未落库；双写对账零差异（§2.9.7）。
 9. 三层数量守恒（**条件成立**：仅对存在履约行的计划行）：订单行 qty = Σ 计划行 `promised_qty`（无条件成立）；计划行 `promised_qty` ≥ Σ 履约行 `qty_requested`；履约行 `qty_shipped` = Σ 交付行 `shipped_qty`（按 `fulfillment_line_id`）。无履约行的计划行按 `schedule_id` 聚合 `shipped_qty`，两条路径互斥且不得同时为真。
-10. 开票计划拆分后，`customer_invoice_line.schedule_id` 不改值即可解析到 `sales_order_billing_plan`；按计划开票用例全绿；`sales_order_schedules` 不再产生 billing 行。
+10. 开票计划拆分后，`customer_invoice_line.schedule_id` 不改值即可解析到 `sales_order_billing_plan`；按计划开票用例全绿；`sales_order_schedules` 不再产生 billing 行；v465 与 v464 同一发布窗口（§9.1），单独发布视为验收失败。
 11. 缓存字段唯一重算：`sales_order_billing_plan.billed_amount` 与 `purchase_order_schedules.received_qty/rejected_qty` 只能由各自唯一入口重算，手工写入被拒，重算结果与物理事实恒等（SSOT-11 / SSOT-12）。
 12. 逆向与拒收闭环：三类拒收各有唯一数量落点且互不回写；客户拒收必须生成退货单；来货拒收 `return_to_supplier` 必须生成采购退货出库；采购退货不新建 `returned_qty` 缓存，且出库不回冲 `received_qty`（仅红字收货回冲）。
 13. 风险护栏可验证：§2.7.8 的 R1/R2/R3/R10/R11 均有自动化校验（数量对账任务、`qty_*` 唯一写者单测、锁门巡检 SQL、部分索引、事件 seq 幂等测试、按 `doc_type` 的挂载 CHECK），不依赖人工巡检。
@@ -3263,6 +3338,7 @@ purchase_order_line(line_type=service, service_start/end)
 5. 包裹维度是否 P2 必做，还是等物流对接时再建？（**已定**：不建 `delivery_packages`；`handling_units.delivery_id` / `handling_unit_items.delivery_line_id` 随 v464，箱级回传规则 P2，见 §2.7.13.7）
 6. `sales_order_schedules(schedule_kind='service')` 是否本轮一并并入履约行？（**暂定**：本轮保留，等 B6 服务工单接线后再评估）
 7. 采购是否需要“执行行”（多仓分收 / VMI / 供应商协同）？（**暂定**：本轮不做，`receipt_line` 已覆盖收货执行）
+8. SP5 退款接口形态：同步请求 + 事件回调，还是纯事件总线？（**暂定**：请求走同步 API、结果走事件，契约见 §6.6.9）
 8. 服务采购验收落在哪：扩展 `acceptance` 的 `doc_ref` 支持 `purchase_order_line`，还是新建服务验收对象？
 9. 销售服务工单自动接线（`work_order.dispatch` 在 api/src 无调用点）放在哪个 SP？
 10. 采购在途与提货方式是否本轮建模？（**暂定**：不建模；若需要，最小方案见 §6.10）
