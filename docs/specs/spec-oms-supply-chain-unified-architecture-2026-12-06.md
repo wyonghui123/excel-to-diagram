@@ -2149,7 +2149,7 @@ SELECT DISTINCT ol.order_id
 #### 2.7.17.7 新增待确认（V4–V8）
 
 - **V4** `sales_order_schedules.status` 枚举是否含 `expired`（否则预售到期用 `cancelled`）。
-- **V5** `sales_order_billing_plan` 是否与 v464/v465 同批落地（否则定金无落点，G4 只能降级为“到期不释放”）。
+- **V5** `sales_order_billing_plan` 是否与 v464/v465 同批落地（**已结案**：纳入 v472，与 v471 同批，见 §9.1/§9.2）。
 - **V6** 配额是否需要 `location_group_id` 维度（当前设计可空，先不做）。
 - **V7** 替换单是否需要独立 `order_type`（结论：不需要，用 `replacement_of_order_id` 判定）。
 - **V8** BORIS 是否允许跨法人门店（结论：P2 不做，先拒绝）。
@@ -2185,14 +2185,14 @@ SELECT DISTINCT ol.order_id
 | V2 | `rule_hold.object_type` 是否够用 | **结案**：自由文本 string，可直接取 `sales_order` / `sales_order_line` / `sales_order_schedule` / `delivery` | §2.7.17.1 |
 | V3 | 箱是否必须归属交付单 | **结案**：`handling_units` 必加 `delivery_id`；一行跨箱由 `handling_unit_items.delivery_line_id` 表达 | §2.7.15.3 |
 | V4 | 计划行是否有 `expired` 状态 | **结案**：无；预售到期用 `cancelled`，不扩枚举 | `sales_order_schedule.yaml` status 枚举 |
-| V5 | `sales_order_billing_plan` 落地批次 | **风险未消**：必须与 v464/v465 同批；不同批则 G4 定金降级为“到期不释放” | §6.9 / §9 |
+| V5 | `sales_order_billing_plan` 落地批次 | **已闭环（v32 §9.1）**：纳入 v472，与 v471 同批发布，G4 定金不再降级 | §6.9 / §9.1 / §9.2 |
 | V6 | 配额是否加 `location_group_id` | **决定**：本轮不加，设计保留可空扩展点 | §2.7.17.3 |
 | V7 | 替换单是否独立 `order_type` | **决定**：不需要；`document_category=exchange` + `replacement_of_order_id` 判定 | §6.6.7 |
 | V8 | BORIS 是否允许跨法人门店 | **决定**：P2 不做，先拒绝并返回配置错误 | §6.6.8 |
 
 #### 2.7.18.3 剩余风险（v30 收口时）
 
-1. **V5 是唯一未关闭的结构性风险**：`sales_order_billing_plan` 未落地前，G4 的定金不能进开票计划层。
+1. ~~**V5 是唯一未关闭的结构性风险**~~ **已于 v32 关闭**：`sales_order_billing_plan` 纳入 v472，与 v471 同批（§9.1）；仅在取消同批时才会回退为“到期不释放”。
 2. 三处置列与 `qty_authorized` 属 v464 增列，必须与 `document_category=exchange` 同一次迁移发布，否则出现“类型存在、列不存在”。
 3. §6.6.3 的派生数量依赖退货交付行 `order_line_id` 回指；该列已存在于 `delivery_line.yaml`，迁移无需新增。
 
