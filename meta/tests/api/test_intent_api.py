@@ -26,11 +26,9 @@ class TestIntentAPI:
             json={'user_id': 1, 'bo_id': 'user', 'action_name': 'read'},
             headers=admin_headers,
         )
-        # 200 (成功) 或 500 (IntentPermissionChecker 初始化失败)
-        assert resp.status_code in (200, 500)
+        assert resp.status_code == 200
         body = resp.get_json()
-        if resp.status_code == 200:
-            assert body.get('success') is True
+        assert body.get('success') is True
 
     def test_check_intent_missing_fields_400(self, api_client, admin_headers):
         """POST /check_intent 缺 user_id/bo_id → 400"""
@@ -87,12 +85,10 @@ class TestIntentAPI:
     def test_list_role_intents_v1(self, api_client, admin_headers):
         """GET /api/v1/roles/<id>/intents 角色 Intent 列表"""
         resp = api_client.get('/api/v1/roles/1/intents', headers=admin_headers)
-        # 200 (RoleIntentDAO 正常) 或 500 (DAO 初始化失败)
-        assert resp.status_code in (200, 500)
+        assert resp.status_code == 200
         body = resp.get_json()
-        if resp.status_code == 200:
-            assert body.get('success') is True
-            assert isinstance(body['data'], list)
+        assert body.get('success') is True
+        assert isinstance(body['data'], list)
 
     def test_grant_intent_v2(self, api_client, admin_headers):
         """PUT /api/v2/roles/<id>/intents/<bo>/<action> 授予 Intent"""
@@ -101,9 +97,7 @@ class TestIntentAPI:
             json={'granted': True, 'source': 'test'},
             headers=admin_headers,
         )
-        # 200 (DAO 正常) 或 500 (DAO 初始化失败)
-        assert resp.status_code in (200, 500)
+        assert resp.status_code == 200
         body = resp.get_json()
-        if resp.status_code == 200:
-            assert body.get('success') is True
-            assert body['data']['granted'] is True
+        assert body.get('success') is True
+        assert body['data']['granted'] is True

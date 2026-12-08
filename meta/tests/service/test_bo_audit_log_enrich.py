@@ -189,7 +189,7 @@ class TestV2BOAuditLogDetail:
         _, client = get_shared_app()
 
         resp = client.get('/api/v2/bo/audit_log/99999', headers=admin_headers)
-        assert resp.status_code in (404, 500), (
+        assert resp.status_code == 404, (
             f"不存在的 log_id 应返回 404, 实际: {resp.status_code} body={resp.data}"
         )
 
