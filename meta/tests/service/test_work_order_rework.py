@@ -21,7 +21,7 @@ from meta.services.work_order_service import (
     WorkOrderError,
     WorkOrderService,
 )
-from meta.tests.service.test_work_order_production import _SCHEMA
+from meta.tests.service.test_work_order_creation_all import _SCHEMA
 from meta.tests.shared.mocks import MemDataSource
 
 SOURCE_WO = 900
