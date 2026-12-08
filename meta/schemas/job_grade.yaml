@@ -1,0 +1,80 @@
+# 职级（HCM M1，spec-hcm-core-master-data-hire-transfer-exit-2026-12-08 §3.3）
+#
+# 平台偏差：规格主键 UUID → integer（与全库惯例一致）。
+# level 用于排序与后续薪酬带宽；M1 只做主数据。
+id: job_grade
+name: 职级
+table_name: job_grade
+tenancy: tenant
+description: 职级主数据（岗位分级维度，level 提供排序）
+display_name_field: name
+
+semantics:
+  meaning: 职级
+  business_key: [code]
+  display_name_field: name
+  aliases:
+    - 职级
+    - JobGrade
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+
+  - id: code
+    name: 职级编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 64
+    description: 业务唯一编码
+
+  - id: name
+    name: 职级名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 200
+    description: 职级名称
+
+  - id: level
+    name: 职级序号
+    type: integer
+    db_column: level
+    required: true
+    description: 排序序号（数值越大职级越高，供排序与薪酬带宽使用）
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 16
+    enum_values: [active, retired]
+    description: 启用 / 退役（退役不参与新岗位选择，历史保留）
+    value_help:
+      source:
+        type: enum
+        enum_type_id: hcm_job_master_status
+        sort_by: sort_order
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: idx_job_grade_code
+  - fields: [level]
+    name: idx_job_grade_level
+  - fields: [status]
+    name: idx_job_grade_status
+
+relations: []
+actions: []
+
+ui_view_config:
+  skip_auto_menu: true

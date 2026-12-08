@@ -36,6 +36,10 @@ from meta.services.external_worker_account_service import (
 
 EMPLOYEE_TABLE = 'employees'
 ASSIGNMENT_TABLE = 'global_assignments'
+#: HCM 主数据任职表（M2 编制校验口径：按岗位占用）
+HCM_ASSIGNMENT_TABLE = 'assignment'
+HCM_POSITION_TABLE = 'position'
+POSITION_BUDGET_TABLE = 'position_budget'
 EVENT_APP_ID = 'platform'
 EVENT_ENTITY = 'headcount'
 EVENT_MODE_ENV = 'HCM_HEADCOUNT_CHECK_MODE'
@@ -114,6 +118,121 @@ def _active_assignments(ds, tenant_id: int, as_of: str) -> List[Dict[str, Any]]:
     return _tenant_scoped_query(ds, sql, params, ASSIGNMENT_TABLE)
 
 
+def _table_exists(ds, table: str) -> bool:
+    try:
+        rows = ds.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+            (table,)).fetchall()
+    except Exception:  # noqa: BLE001 - 探针失败视为不存在
+        return False
+    return bool(rows)
+
+
+def _has_column(ds, table: str, column: str) -> bool:
+    try:
+        rows = ds.execute('PRAGMA table_info(%s)' % table).fetchall()
+    except Exception:  # noqa: BLE001
+        return False
+    return any(row[1] == column for row in rows)
+
+
+def resolve_position_capacity(
+        data_source, position_id: int, *,
+        as_of_date: Optional[str] = None,
+        tenant_id: Optional[int] = None) -> Dict[str, Any]:
+    """解析岗位编制容量（M2 C7：入职 / 调动按岗位口径校验）。
+
+    取数优先级：``position_budget.budgeted_headcount``（基准日有效预算）>
+    ``position.headcount_limit``。平台暂无预算表时自动回落岗位限额。
+    """
+    tenant = tenant_id or current_tenant_id()
+    as_of = (_parse_date(as_of_date) or date.today()).isoformat()
+
+    sql = 'SELECT fte_capacity, headcount_limit FROM position WHERE id = ?'
+    params: List[Any] = [position_id]
+    if _has_column(data_source, HCM_POSITION_TABLE, 'tenant_id'):
+        sql += ' AND tenant_id = ?'
+        params.append(tenant)
+    rows = data_source.execute(sql, params).fetchall()
+    if not rows:
+        raise ValueError('岗位不存在: %s' % position_id)
+
+    fte_capacity, headcount_limit = rows[0][0], rows[0][1]
+    capacity = headcount_limit if headcount_limit is not None else fte_capacity
+    source = 'position.headcount_limit'
+    allow_overlap = False
+
+    if _table_exists(data_source, POSITION_BUDGET_TABLE) and _has_column(
+            data_source, POSITION_BUDGET_TABLE, 'budgeted_headcount'):
+        budget_sql = ('SELECT budgeted_headcount'
+                      ' FROM position_budget WHERE position_id = ?')
+        budget_params: List[Any] = [position_id]
+        if _has_column(data_source, POSITION_BUDGET_TABLE, 'tenant_id'):
+            budget_sql += ' AND tenant_id = ?'
+            budget_params.append(tenant)
+        if _has_column(data_source, POSITION_BUDGET_TABLE, 'effective_start_date'):
+            budget_sql += ' AND date(effective_start_date) <= date(?)'
+            budget_params.append(as_of)
+        if _has_column(data_source, POSITION_BUDGET_TABLE, 'effective_end_date'):
+            budget_sql += (' AND (effective_end_date IS NULL'
+                           ' OR date(effective_end_date) >= date(?))')
+            budget_params.append(as_of)
+        budget_sql += ' ORDER BY id DESC LIMIT 1'
+        budget_rows = data_source.execute(
+            budget_sql, budget_params).fetchall()
+        if budget_rows and budget_rows[0][0] is not None:
+            capacity = budget_rows[0][0]
+            source = 'position_budget.budgeted_headcount'
+        if _has_column(data_source, POSITION_BUDGET_TABLE, 'allow_overlap'):
+            allow_rows = data_source.execute(
+                'SELECT allow_overlap FROM position_budget'
+                ' WHERE position_id = ? ORDER BY id DESC LIMIT 1',
+                [position_id]).fetchall()
+            if allow_rows and allow_rows[0][0] is not None:
+                allow_overlap = bool(allow_rows[0][0])
+
+    return {
+        'position_id': position_id,
+        'as_of_date': as_of,
+        'capacity': capacity,
+        'fte_capacity': fte_capacity,
+        'headcount_limit': headcount_limit,
+        'source': source,
+        'allow_overlap': allow_overlap,
+    }
+
+
+def count_position_occupancy(
+        data_source, position_id: int, *,
+        as_of_date: Optional[str] = None,
+        tenant_id: Optional[int] = None,
+        exclude_assignment_id: Optional[int] = None) -> Dict[str, Any]:
+    """统计岗位在基准日的在途占用（active / planned 且生效区间覆盖基准日）。"""
+    tenant = tenant_id or current_tenant_id()
+    as_of = (_parse_date(as_of_date) or date.today()).isoformat()
+
+    sql = ('SELECT id FROM assignment WHERE position_id = ? '
+           "AND status IN ('active', 'planned') "
+           'AND date(effective_start_date) <= date(?) '
+           'AND (effective_end_date IS NULL OR date(effective_end_date) >= date(?))')
+    params: List[Any] = [position_id, as_of, as_of]
+    if _has_column(data_source, HCM_ASSIGNMENT_TABLE, 'tenant_id'):
+        sql += ' AND tenant_id = ?'
+        params.append(tenant)
+    if exclude_assignment_id is not None:
+        sql += ' AND id <> ?'
+        params.append(exclude_assignment_id)
+
+    rows = data_source.execute(sql, params).fetchall()
+    assignment_ids = [int(row[0]) for row in rows]
+    return {
+        'position_id': position_id,
+        'as_of_date': as_of,
+        'occupied': len(assignment_ids),
+        'assignment_ids': assignment_ids,
+    }
+
+
 def count_occupied(
         data_source, *, org_id: Optional[int] = None,
         position: Optional[str] = None,
@@ -178,8 +297,12 @@ def headcount_check(
         mode: Optional[str] = None,
         budgeted_fte: Optional[float] = None,
         tenant_id: Optional[int] = None,
-        checkpoint: Optional[str] = None) -> Dict[str, Any]:
+        checkpoint: Optional[str] = None,
+        occupied_override: Optional[int] = None) -> Dict[str, Any]:
     """编制校验（只读）：``occupied + delta`` 是否超出 ``budgeted_fte``。
+
+    ``occupied_override`` 供按岗位口径的调用方（入职 / 调动）直接传入已算好的
+    占用数，跳过 ``count_occupied`` 的全局 assignment 口径。
 
     Returns:
         ``{'ok', 'mode', 'detail'}``；``detail`` 含 ``occupied`` / ``delta`` /
@@ -187,9 +310,22 @@ def headcount_check(
         仅在 block 强度判超编时发 ``headcount.check_blocked`` 事件。
     """
     resolved_mode = _resolve_mode(mode, checkpoint)
-    counts = count_occupied(
-        data_source, org_id=org_id, position=position,
-        as_of_date=as_of_date, tenant_id=tenant_id)
+    if occupied_override is not None:
+        as_of = (_parse_date(as_of_date) or date.today()).isoformat()
+        counts: Dict[str, Any] = {
+            'org_id': org_id,
+            'position': position,
+            'as_of_date': as_of,
+            'home_employees': None,
+            'dropped_home': None,
+            'added_host': None,
+            'occupied': int(occupied_override),
+            'treatment_counts': {},
+        }
+    else:
+        counts = count_occupied(
+            data_source, org_id=org_id, position=position,
+            as_of_date=as_of_date, tenant_id=tenant_id)
 
     detail: Dict[str, Any] = dict(counts)
     detail.update({

@@ -1,0 +1,132 @@
+# 试用期（HCM M1，spec-hcm-core-master-data-hire-transfer-exit-2026-12-08 §3.7 / §4.4）
+#
+# 平台偏差：
+#   - 规格主键 UUID → integer（与全库惯例一致）。
+#   - 延期 = 新 review 周期：同一 assignment 可有多条 probation，
+#     以 effective_start_date 区分版本；旧版本封口 effective_end_date。
+#     start_date / review_date / end_date 描述本周期，effective_* 用于序列唯一。
+#   - process_instance_id 规格为 UUID，平台统一 integer。
+id: probation
+name: 试用期
+table_name: probation
+tenancy: tenant
+description: 任职试用期记录（评审 / 延期 / 不通过），挂 assignment
+
+semantics:
+  meaning: 试用期
+  aliases:
+    - 试用期
+    - Probation
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+
+  - id: assignment_id
+    name: 任职
+    type: integer
+    db_column: assignment_id
+    required: true
+    description: 所属任职（assignment.id）
+
+  - id: start_date
+    name: 试用开始日
+    type: date
+    db_column: start_date
+    required: true
+    description: 本周期试用期开始日
+
+  - id: review_date
+    name: 评审日
+    type: date
+    db_column: review_date
+    required: true
+    description: 本周期评审日（延期时重算）
+
+  - id: end_date
+    name: 试用结束日
+    type: date
+    db_column: end_date
+    description: 本周期试用期结束日（未结束时为空）
+
+  - id: outcome
+    name: 试用结论
+    type: string
+    db_column: outcome
+    required: true
+    default: pending
+    max_length: 16
+    enum_values: [pending, passed, extended, failed]
+    description: 待评审 / 通过 / 延长 / 未通过
+    value_help:
+      source:
+        type: enum
+        enum_type_id: hcm_probation_status
+        sort_by: sort_order
+
+  - id: extended_count
+    name: 延长次数
+    type: integer
+    db_column: extended_count
+    required: true
+    default: 0
+    description: 累计延长次数（上限由试用期政策配置）
+
+  - id: reviewer_employee_id
+    name: 评审人
+    type: integer
+    db_column: reviewer_employee_id
+    description: 评审人员工 ID（employees.id）
+
+  - id: process_instance_id
+    name: 流程实例
+    type: integer
+    db_column: process_instance_id
+    description: 关联流程实例 ID（process_instances.id）
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    max_length: 512
+    description: 评审结论说明
+
+  - id: effective_start_date
+    name: 生效起始日
+    type: date
+    db_column: effective_start_date
+    required: true
+    description: 本条试用期记录生效起始日（版本锚点）
+
+  - id: effective_end_date
+    name: 生效终止日
+    type: date
+    db_column: effective_end_date
+    description: 本条记录生效终止日（延期产生新版本时封口）
+
+  - id: effective_sequence
+    name: 生效序号
+    type: integer
+    db_column: effective_sequence
+    default: 1
+    description: 同一任职多个试用周期 / 同日变更的排序号
+
+indexes:
+  - fields: [assignment_id, effective_start_date]
+    unique: true
+    name: idx_probation_assignment_start
+  - fields: [outcome]
+    name: idx_probation_outcome
+  - fields: [review_date]
+    name: idx_probation_review_date
+
+relations: []
+actions: []
+
+ui_view_config:
+  skip_auto_menu: true

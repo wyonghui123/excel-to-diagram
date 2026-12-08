@@ -141,6 +141,22 @@ GIG_ASSIGNMENT_COMPLETED = 'gig_assignment.completed'
 #: Gig 承接取消
 GIG_ASSIGNMENT_CANCELLED = 'gig_assignment.cancelled'
 
+# ── [M2 2026-12-08] 入转调离生命周期事件（spec-hcm-core-master-data §7）──
+#: 员工入职（雇佣 + 主职 + 试用期落账后）
+EMPLOYEE_HIRED = 'employee.hired'
+#: 员工调动（同法人 / 跨法人 / 借调统一事件）
+EMPLOYEE_TRANSFERRED = 'employee.transferred'
+#: 员工离职（雇佣结束）
+EMPLOYEE_TERMINATED = 'employee.terminated'
+#: 试用期结论确认（passed / extended / failed）
+EMPLOYEE_PROBATION_CONFIRMED = 'employee.probation_confirmed'
+#: 任职创建
+ASSIGNMENT_CREATED = 'assignment.created'
+#: 任职结束
+ASSIGNMENT_ENDED = 'assignment.ended'
+#: 雇佣结束
+EMPLOYMENT_ENDED = 'employment.ended'
+
 #: 全部已知事件名（平台保留 + 仓内现存），用于 lint / 文档 / 可观测
 ALL_EVENTS = frozenset({
     BO_STATUS_CHANGED,
@@ -190,6 +206,13 @@ ALL_EVENTS = frozenset({
     GIG_ASSIGNMENT_ASSIGNED,
     GIG_ASSIGNMENT_COMPLETED,
     GIG_ASSIGNMENT_CANCELLED,
+    EMPLOYEE_HIRED,
+    EMPLOYEE_TRANSFERRED,
+    EMPLOYEE_TERMINATED,
+    EMPLOYEE_PROBATION_CONFIRMED,
+    ASSIGNMENT_CREATED,
+    ASSIGNMENT_ENDED,
+    EMPLOYMENT_ENDED,
 })
 
 

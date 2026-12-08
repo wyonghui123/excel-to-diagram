@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-09 00:09:20.606418
+-- 生成时间: 2026-12-09 00:45:52.112233
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -4046,6 +4046,25 @@ CREATE TABLE IF NOT EXISTS item_xrefs (
     FOREIGN KEY (item_id) REFERENCES items(id)
 )
 
+-- 职务族: 职务族主数据（岗位分类维度）
+CREATE TABLE IF NOT EXISTS job_family (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(64) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'retired')),
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 职级: 职级主数据（岗位分级维度，level 提供排序）
+CREATE TABLE IF NOT EXISTS job_grade (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(64) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    level INTEGER NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'retired')),
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
 -- 人员旅程: 跨部门任务容器（入职/离职/调动/外派旅程，含负责人、状态与截止日）
 CREATE TABLE IF NOT EXISTS journeys (
     created_by VARCHAR(200),
@@ -4495,6 +4514,27 @@ CREATE TABLE IF NOT EXISTS number_sequences (
     UNIQUE (tenant_id, code)
 )
 
+-- 对象变更日志: HCM 对象字段级变更留痕（创建 / 修改 / 结束 / 更正），双时间戳
+CREATE TABLE IF NOT EXISTS object_change_log (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entity_type VARCHAR(32) NOT NULL CHECK (entity_type IN ('employment', 'assignment', 'position', 'org_unit', 'probation')),
+    entity_id INTEGER NOT NULL,
+    change_type VARCHAR(16) NOT NULL CHECK (change_type IN ('create', 'update', 'end', 'correct')),
+    field_name VARCHAR(64),
+    before_value TEXT,
+    after_value TEXT,
+    effective_date DATETIME NOT NULL,
+    effective_sequence INTEGER NOT NULL DEFAULT 1,
+    applied_at DATETIME NOT NULL,
+    actor VARCHAR(64) NOT NULL,
+    reason_code VARCHAR(32),
+    process_instance_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
 -- 工序资源要求: 工序的资源要求（组/资源 + 角色 + 数量 + 技能等级 + 提前期）
 CREATE TABLE IF NOT EXISTS operation_resource_requirements (
     created_by VARCHAR(200),
@@ -4553,6 +4593,18 @@ CREATE TABLE IF NOT EXISTS org_data_permissions (
     permission_level VARCHAR(200) NOT NULL,
     inherit_to_children INTEGER DEFAULT 1,
     created_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 人事组织层级: 人事组织祖先-后代闭包关系，按生效日保留组织重组历史
+CREATE TABLE IF NOT EXISTS org_hierarchy (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ancestor_id INTEGER NOT NULL,
+    descendant_id INTEGER NOT NULL,
+    depth INTEGER NOT NULL DEFAULT 0,
+    effective_start_date DATETIME NOT NULL,
+    effective_end_date DATETIME,
+    effective_sequence INTEGER DEFAULT 1,
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
@@ -5192,6 +5244,24 @@ CREATE TABLE IF NOT EXISTS print_templates (
     published_at DATETIME,
     archived_at DATETIME,
     field_set VARCHAR(200) NOT NULL DEFAULT '',
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 试用期: 任职试用期记录（评审 / 延期 / 不通过），挂 assignment
+CREATE TABLE IF NOT EXISTS probation (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    assignment_id INTEGER NOT NULL,
+    start_date DATETIME NOT NULL,
+    review_date DATETIME NOT NULL,
+    end_date DATETIME,
+    outcome VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (outcome IN ('pending', 'passed', 'extended', 'failed')),
+    extended_count INTEGER NOT NULL DEFAULT 0,
+    reviewer_employee_id INTEGER,
+    process_instance_id INTEGER,
+    remark VARCHAR(512),
+    effective_start_date DATETIME NOT NULL,
+    effective_end_date DATETIME,
+    effective_sequence INTEGER DEFAULT 1,
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
@@ -11065,6 +11135,17 @@ CREATE INDEX IF NOT EXISTS idx_item_xref_partner ON item_xrefs(partner_type, par
 CREATE INDEX IF NOT EXISTS idx_item_xref_part_no ON item_xrefs(part_no)
 CREATE INDEX IF NOT EXISTS idx_item_xrefs_tenant ON item_xrefs(tenant_id)
 
+-- Indexes for 职务族
+CREATE UNIQUE INDEX IF NOT EXISTS idx_job_family_code ON job_family(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_job_family_status ON job_family(status)
+CREATE INDEX IF NOT EXISTS idx_job_family_tenant ON job_family(tenant_id)
+
+-- Indexes for 职级
+CREATE UNIQUE INDEX IF NOT EXISTS idx_job_grade_code ON job_grade(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_job_grade_level ON job_grade(level)
+CREATE INDEX IF NOT EXISTS idx_job_grade_status ON job_grade(status)
+CREATE INDEX IF NOT EXISTS idx_job_grade_tenant ON job_grade(tenant_id)
+
 -- Indexes for 人员旅程
 CREATE UNIQUE INDEX IF NOT EXISTS uq_journey_no ON journeys(tenant_id, journey_no)
 CREATE INDEX IF NOT EXISTS idx_journey_process ON journeys(process_instance_id)
@@ -11189,6 +11270,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_number_sequence_code ON number_sequences(t
 CREATE INDEX IF NOT EXISTS idx_number_sequences_name ON number_sequences(name)
 CREATE INDEX IF NOT EXISTS idx_number_sequences_tenant ON number_sequences(tenant_id)
 
+-- Indexes for 对象变更日志
+CREATE INDEX IF NOT EXISTS idx_change_log_entity ON object_change_log(entity_type, entity_id, effective_date, effective_sequence)
+CREATE INDEX IF NOT EXISTS idx_change_log_applied_at ON object_change_log(applied_at)
+CREATE INDEX IF NOT EXISTS idx_change_log_actor ON object_change_log(actor)
+CREATE INDEX IF NOT EXISTS idx_object_change_log_tenant ON object_change_log(tenant_id)
+
 -- Indexes for 工序资源要求
 CREATE INDEX IF NOT EXISTS idx_operation_resource_requirement_operation ON operation_resource_requirements(operation_id)
 CREATE INDEX IF NOT EXISTS idx_operation_resource_requirement_group ON operation_resource_requirements(resource_group_id)
@@ -11210,6 +11297,12 @@ CREATE INDEX IF NOT EXISTS idx_orgs_tenant ON orgs(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_org_data_perm_unique ON org_data_permissions(tenant_id, org_id, resource_type, resource_id)
 CREATE INDEX IF NOT EXISTS idx_org_data_perm_org ON org_data_permissions(org_id)
 CREATE INDEX IF NOT EXISTS idx_org_data_permissions_tenant ON org_data_permissions(tenant_id)
+
+-- Indexes for 人事组织层级
+CREATE UNIQUE INDEX IF NOT EXISTS idx_org_hierarchy_ancestor_descendant ON org_hierarchy(tenant_id, ancestor_id, descendant_id, effective_start_date)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_descendant_depth ON org_hierarchy(descendant_id, depth)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_effective_end ON org_hierarchy(effective_end_date)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_tenant ON org_hierarchy(tenant_id)
 
 -- Indexes for 组织成员
 CREATE UNIQUE INDEX IF NOT EXISTS idx_org_member_unique ON org_members(tenant_id, user_id, org_id, source)
@@ -11374,6 +11467,12 @@ CREATE INDEX IF NOT EXISTS idx_print_runs_tenant ON print_runs(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_print_template_version ON print_templates(tenant_id, bo_code, type_code, code, version)
 CREATE INDEX IF NOT EXISTS idx_print_templates_bo_status ON print_templates(bo_code, status)
 CREATE INDEX IF NOT EXISTS idx_print_templates_tenant ON print_templates(tenant_id)
+
+-- Indexes for 试用期
+CREATE UNIQUE INDEX IF NOT EXISTS idx_probation_assignment_start ON probation(tenant_id, assignment_id, effective_start_date)
+CREATE INDEX IF NOT EXISTS idx_probation_outcome ON probation(outcome)
+CREATE INDEX IF NOT EXISTS idx_probation_review_date ON probation(review_date)
+CREATE INDEX IF NOT EXISTS idx_probation_tenant ON probation(tenant_id)
 
 -- Indexes for 业务流程实例
 CREATE UNIQUE INDEX IF NOT EXISTS uq_process_instance_no ON process_instances(tenant_id, process_no)

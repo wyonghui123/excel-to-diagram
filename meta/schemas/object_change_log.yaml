@@ -1,0 +1,145 @@
+# 对象变更日志（HCM M1，spec-hcm-core-master-data-hire-transfer-exit-2026-12-08 §3.8）
+#
+# 双时间戳：
+#   - effective_date（业务生效日）+ effective_sequence：支持按「何时生效」回放；
+#   - applied_at（录入 / 批准时刻）：支持按「当时所知」回放。
+# 只由生命周期服务追加写；不做自动 CRUD、不允许物理删除与就地更新。
+id: object_change_log
+name: 对象变更日志
+table_name: object_change_log
+tenancy: tenant
+description: HCM 对象字段级变更留痕（创建 / 修改 / 结束 / 更正），双时间戳
+persistent: false
+
+import_export:
+  import_enabled: false
+  auto_crud: false
+
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 对象变更日志
+  category: system_entity
+  aliases:
+    - 对象变更日志
+    - ObjectChangeLog
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+
+  - id: entity_type
+    name: 对象类型
+    type: string
+    db_column: entity_type
+    required: true
+    max_length: 32
+    enum_values: [employment, assignment, position, org_unit, probation]
+    description: 变更对象类型
+    value_help:
+      source:
+        type: enum
+        enum_type_id: hcm_change_entity
+        sort_by: sort_order
+
+  - id: entity_id
+    name: 对象ID
+    type: integer
+    db_column: entity_id
+    required: true
+    description: 变更对象主键
+
+  - id: change_type
+    name: 变更类型
+    type: string
+    db_column: change_type
+    required: true
+    max_length: 16
+    enum_values: [create, update, end, correct]
+    description: 创建 / 修改 / 结束 / 更正
+    value_help:
+      source:
+        type: enum
+        enum_type_id: hcm_change_type
+        sort_by: sort_order
+
+  - id: field_name
+    name: 字段名
+    type: string
+    db_column: field_name
+    max_length: 64
+    description: 变更字段（create / end 时为空）
+
+  - id: before_value
+    name: 变更前值
+    type: text
+    db_column: before_value
+    description: 变更前值（JSON 或标量文本）
+
+  - id: after_value
+    name: 变更后值
+    type: text
+    db_column: after_value
+    description: 变更后值（JSON 或标量文本）
+
+  - id: effective_date
+    name: 业务生效日
+    type: date
+    db_column: effective_date
+    required: true
+    description: 业务生效日（与生效型表的 effective_start_date 对齐）
+
+  - id: effective_sequence
+    name: 生效序号
+    type: integer
+    db_column: effective_sequence
+    required: true
+    default: 1
+    description: 同日多次变更的排序号
+
+  - id: applied_at
+    name: 录入时刻
+    type: datetime
+    db_column: applied_at
+    required: true
+    description: 变更被录入 / 批准的时刻（与 effective_date 分离）
+
+  - id: actor
+    name: 操作人
+    type: string
+    db_column: actor
+    required: true
+    max_length: 64
+    description: 操作人账号或姓名
+
+  - id: reason_code
+    name: 变更原因
+    type: string
+    db_column: reason_code
+    max_length: 32
+    description: 变更原因编码（码表 change_reason）
+
+  - id: process_instance_id
+    name: 流程实例
+    type: integer
+    db_column: process_instance_id
+    description: 关联流程实例 ID（process_instances.id）
+
+indexes:
+  - fields: [entity_type, entity_id, effective_date, effective_sequence]
+    name: idx_change_log_entity
+  - fields: [applied_at]
+    name: idx_change_log_applied_at
+  - fields: [actor]
+    name: idx_change_log_actor
+
+relations: []
+actions: []
+
+ui_view_config:
+  skip_auto_menu: true

@@ -1,0 +1,85 @@
+# 人事组织层级闭包表（HCM M1，spec-hcm-core-master-data-hire-transfer-exit-2026-12-08 §3.2）
+#
+# 平台偏差：
+#   - 规格主键 UUID → integer（与全库惯例一致）。
+#   - 规格唯一键 (ancestor_id, descendant_id) 与「按生效日重组」冲突：
+#     重组需要保留旧版本并封口 effective_end_date，因此唯一键扩为
+#     (ancestor_id, descendant_id, effective_start_date)。
+#   - 自身行 depth = 0；闭包重算由组织服务统一维护，业务方不得直写。
+id: org_hierarchy
+name: 人事组织层级
+table_name: org_hierarchy
+tenancy: tenant
+description: 人事组织祖先-后代闭包关系，按生效日保留组织重组历史
+
+semantics:
+  meaning: 人事组织层级闭包
+  aliases:
+    - 人事组织层级
+    - OrgHierarchy
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+
+  - id: ancestor_id
+    name: 祖先组织
+    type: integer
+    db_column: ancestor_id
+    required: true
+    description: 祖先人事组织 ID（org_units.id）
+
+  - id: descendant_id
+    name: 后代组织
+    type: integer
+    db_column: descendant_id
+    required: true
+    description: 后代人事组织 ID（org_units.id）
+
+  - id: depth
+    name: 层级深度
+    type: integer
+    db_column: depth
+    required: true
+    default: 0
+    description: 祖先到后代的层级深度（自身行 depth = 0）
+
+  - id: effective_start_date
+    name: 生效起始日
+    type: date
+    db_column: effective_start_date
+    required: true
+    description: 该层级关系生效起始日
+
+  - id: effective_end_date
+    name: 生效终止日
+    type: date
+    db_column: effective_end_date
+    description: 该层级关系生效终止日（当前有效为空）
+
+  - id: effective_sequence
+    name: 生效序号
+    type: integer
+    db_column: effective_sequence
+    default: 1
+    description: 同日多次重组的排序号
+
+indexes:
+  - fields: [ancestor_id, descendant_id, effective_start_date]
+    unique: true
+    name: idx_org_hierarchy_ancestor_descendant
+  - fields: [descendant_id, depth]
+    name: idx_org_hierarchy_descendant_depth
+  - fields: [effective_end_date]
+    name: idx_org_hierarchy_effective_end
+
+relations: []
+actions: []
+
+ui_view_config:
+  skip_auto_menu: true

@@ -1,7 +1,7 @@
 # HCM 基础主数据与入转调离：实施规格
 
 > v1.4 · 2026-12-08 · 性质：**实现规格（以本文为准）**
-> 状态：草案（待评审；Q1–Q10 拍板前不进入编码，Q11–Q13 已于 2026-12-08 确认采纳默认建议）
+> 状态：已评审（Q1–Q13 已于 2026-12-08 确认，可进入编码）
 > 变更：v1.4 将 Q11–Q13 标记为已定，补 §11.7 组织映射（M1-0）与交接期只读字段，新增可执行任务分解 [权限投影与席位绑定任务分解](tasks-hcm-permission-projection-2026-12-08.md)，并修正影子比对验收口径（首轮按已知缺陷分类签认，之后新增差异为 0）与静态测试路径（`meta/tests/architecture/`）；v1.3 补 §9 Q11–Q13（安全成员派生 / 职位维度 / 席位绑定）与 C13「权限事实单一解析」，新增 §11.7 权限投影与绑定接线（P0 统一解析器 + 四段任务与验收），§12 增补 6 处权限重复事实与 3 条写入禁令；v1.2 新增 §11 实现方案细化（模块落点 / 四命令事务边界 / 读写路径 / 事件 / 灰度回滚 / 测试矩阵）与 §12 单一事实审计（16 处重复事实的权威源与写入禁令），并补 C11 / C12 与 §9 Q8–Q10；v1.1 回填 §10 头部产品对标结论，按研究建议修正 `position_budget` 字段（`period` / `budgeted_headcount` / `allow_overlap`）、`object_change_log` 补双时间戳、「组织级上限为二层软约束」；v1.0 首版基于既有人员 / 资质 / 外派 / 外部用工的落地盘点（`spec-hcm-person-qualification-mobility-outsourcing` v1.3）与头部产品对标，定义基础主数据、雇佣任职三层、试用期与入转调离的分期实现。
 > 上游研究：
 > - [入转调离对象与流程细化](research-hcm-object-model-hire-transfer-exit-2026-12-05.md)
@@ -315,19 +315,45 @@ terminate(data_source, *, person_id, last_working_date, termination_type,
 
 ## 7. 迁移方案（`employees` → `employment` / `assignment`）
 
-1. **建表与 DQ**：新增 §3 各表与 YAML schema；对 `org_unit.code`、`position.code`、`assignment` 主职唯一等加 DQ 规则。
-2. **回填作业** `meta/jobs/hcm_backfill_employment_assignment.py`：每条 `employees` 生成 1 条 `employment` + 1 条主职 `assignment`；`org_id → org_unit` 映射；旧 `position` 字符串写入 `legacy_position_title`，`position_id` 暂空。
-3. **双读校验**：对比旧表与新表的人数、法人、组织分布，差异必须为 0 才进入下一步。
+1. **建表与 DQ**：新增 §3 各表与 YAML schema（`org_hierarchy` / `job_family` / `job_grade` / `probation` / `object_change_log`），由 `meta/migrations/v480__hcm_m1_master_data_rollout.py` 建表并注册 `hcm_job_master_status` / `hcm_change_entity` / `hcm_change_type` 枚举；M1 既有四表（`org_unit` / `position` / `employment` / `assignment`）在同一迁移做存在性兜底，不回收、不改列。对 `org_unit.code`、`position.code`、`assignment` 主职唯一等加 DQ 规则。
+2. **回填作业** `meta/jobs/backfill_employment_assignment.py`：每条 `employees` 生成 1 条 `employment` + 1 条主职 `assignment`；`org_id → org_unit` 映射优先走 `position.org_unit_id`，其次 `security_org_id` 唯一映射，最后 `--default-legal-entity-id`；旧 `position` 字符串写入 `legacy_position_title`；contractor / dispatched 走 external_worker 计入 `excluded`；默认 dry-run，`--apply` 才写。
+3. **双读校验**：报告 `employees` / `employment` / `assignment` 计数与逐员工缺口（`employees_without_employment`），差异必须为 0 才进入下一步。
 4. **切换读路径**：`headcount_check_service` 的容量改读 `position.headcount_limit`、占用改读 active `assignment`；无职位时回退入参 `budgeted_fte`（兼容）。
 5. **投影期**：`employees` 仅由生命周期服务写入，业务方只读；保留两个版本后评估下线。
 
 回滚：新表与回填作业均可重复执行（幂等）；切换前保留开关 `HCM_ASSIGNMENT_READ_MODE=legacy|shadow|new`。
+
+### 7.1 M2 落地补充（2026-12-08）
+
+落地文件：
+
+- `meta/services/employee_lifecycle_service.py`：`hire / transfer / confirm_probation /
+  terminate / expire_due_assignments` 编排。
+- `meta/services/employee_lifecycle_support.py`：读写、幂等、事件、旅程、主数据工具，
+  避免单文件超 800 行棘轮。
+- `meta/services/headcount_check_service.py`：新增 `resolve_position_capacity` /
+  `count_position_occupancy`，`headcount_check` 增加可选 `occupied_override`；旧调用路径不变。
+- `meta/core/event_names.py`：登记 `employee.hired/transferred/terminated/probation_confirmed`、
+  `assignment.created/ended`、`employment.ended`。
+
+与 §6 / §11 的实现期差异：
+
+1. 新表未登记 `_tenant_scoped_*` 白名单，支撑件按表列自适应追加 `tenant_id`（有列才加），
+   未直接复用 `external_worker_account_service`。
+2. 编制校验由生命周期服务先算岗位容量与 active/planned 占用，再以 `occupied_override`
+   注入 `headcount_check`，保持存量函数默认行为不变。
+3. 旅程为尽力而为：流程实例 / 旅程创建失败不回滚主数据事务，返回 `journey_id=None`。
+4. 幂等以 `request_id` 为准（`build_key` + `task_idempotency`），重放返回首次结果。
+5. `hire` 以 `probation_months` 表达试用期（0 表示不启用），未实现 §6 的
+   `probation_policy` 对象；`confirm_probation` 延期仅递增 `extended_count`，不新建周期行。
 
 ---
 
 ## 8. 分期与验收
 
 ### M1 基础主数据地基
+
+状态：**已完成（2026-12-08）** — 5 张新表 + YAML 已建（v480 迁移 migrate / verify / rollback 与幂等性已验证）；回填作业 dry-run / apply / 幂等 / 双读报告已验证；核心 4 个验收测试全通过（未提交）。
 
 交付：§3.1–3.8 表 + YAML schema + 回填作业 + 双读报告 + DQ 规则。
 
@@ -342,6 +368,11 @@ terminate(data_source, *, person_id, last_working_date, termination_type,
 - `python d:\filework\test.py --file meta/tests/service/test_employment_assignment_model.py` 通过。
 
 ### M2 入转调离编排
+
+状态：**已完成（2026-12-08）** — `employee_lifecycle_service.py`（652 行门面）+
+`employee_lifecycle_support.py`（402 行工具）落地，7 个生命周期事件已登记；6 个新增 E2E
+用例全部通过（未提交）。`test_code_size_ratchet.py` 中本模块已合规，剩余失败项均为他人
+in-flight 文件。
 
 交付：四命令 + 生命周期事件 + 入职 / 调动 / 离职 journey 模板 + 编制校验接线。
 
@@ -358,7 +389,7 @@ terminate(data_source, *, person_id, last_working_date, termination_type,
 ### M3 后续重点能力
 
 1. 技能域独立服务与单测（补齐现有 schema + gig 消费的缺口）。
-2. `position_budget` / `headcount_ledger` 与四口径人数报表，超编告警与阻断分离。
+2. `position_budget` / `headcount_ledger` 与四口径人数报表，超编告警与阻断分离。**（2026-12-08 调整：预算与账本随财务模块规划，HCM 不建表，只消费只读预算）**
 3. 合规子域：背景调查、职业健康、安全许可。
 4. 员工自助与审批门户（复用 `process_instance`）。
 5. 下游适配：薪酬、排班、权限中心（只给契约与事件）。
@@ -371,16 +402,16 @@ terminate(data_source, *, person_id, last_working_date, termination_type,
 
 | # | 决策 | 选项 | 影响 |
 |---|---|---|---|
-| Q1 | 是否允许一人多法人同时任职 | 允许 → `employment` 必须多段；不允许 → 可简化 | 三层模型是否必须 |
-| Q2 | 是否支持兼岗 / 多任职（含按任职授权） | 支持 → assignment 多段 + 权限按 assignment；不支持 → 单任职 | `assignment_type` 与权限模型 |
-| Q3 | 编制是预算驱动还是岗位驱动 | 预算 → M1 即建 `position_budget`；岗位 → M1 只用 `headcount_limit` | M1 / M3 范围 |
-| Q4 | 跨法人调动语义 | 历史分段（终止 + 新建） / 保留单一 worker | 工龄与合同连续性 |
-| Q5 | 试用期不通过是否自动发起离职 | 自动 `terminate` / 仅结束 assignment 由人工决定 | 命令编排 |
-| Q6 | 招聘 / Offer 是否纳入自建 | 纳入 → 需扩 ATS；不纳入 → 只消费已录用 | 项目边界 |
-| Q7 | `employees` 长期保留为投影还是迁移后下线 | 保留 / 两版本后下线 | 迁移与兼容成本 |
-| Q8 | 职位控制运行模式 | `required` / `optional` / `disabled`（租户级 `position_mode`） | `assignment.position_id` 必填性；`disabled` 时编制校验降级为组织级软警告 |
-| Q9 | 编制预算是否允许外部来源 | 内部维护 / 外部财务同步（`source` + `external_ref`） | `position_budget` 是否 M3 增列；外部源时金额只读 |
-| Q10 | 外派编制口径的载体 | 沿用 `global_assignment.headcount_treatment` / 迁到 `assignment` 单字段 | 是否新增 `assignment.headcount_primary`（见 §12 第 7 行） |
+| Q1 | 是否允许一人多法人同时任职 | **已定（2026-12-08）：允许**；`employment` 多段 | 三层模型成立；报表按 `employment` 口径 |
+| Q2 | 是否支持兼岗 / 多任职（含按任职授权） | **已定（2026-12-08）：支持**；`assignment` 多段 + 权限按 assignment | `assignment_type` 区分 primary/secondary/secondment；主职唯一 |
+| Q3 | 编制是预算驱动还是岗位驱动 | **已定（2026-12-08）：随财务模块规划**；HCM M1 走岗位驱动（`headcount_limit`），不建 `position_budget` / `headcount_ledger` | HCM 范围收缩；预算由财务模块提供，HCM 保留 `resolve_position_capacity` 只读契约 |
+| Q4 | 跨法人调动语义 | **已定（2026-12-08）：历史分段**（终止旧 employment + 新建）；工龄连续性放人员级字段 | 保留合同与审计历史；不合并 `employment` |
+| Q5 | 试用期不通过是否自动发起离职 | **已定（2026-12-08）：仅结束 assignment**，不自动 terminate；由流程显式触发 | 发 `probation.failed` 事件；terminate 可带原因 |
+| Q6 | 招聘 / Offer 是否纳入自建 | **已定（2026-12-08）：不纳入**；只消费已录用数据 | `hire` 以已录用数据为输入，保留事件订阅口 |
+| Q7 | `employees` 长期保留为投影还是迁移后下线 | **已定（2026-12-08）：保留只读投影**，不设硬下线日期 | 写入口收敛；引用清零后再评审 |
+| Q8 | 职位控制运行模式 | **已定（2026-12-08）：默认 `optional`**，租户可配 `required`；`disabled` 仅降级软警告 | 存量 `position_id` 缺失兼容；G5 要求非 `disabled` |
+| Q9 | 编制预算是否允许外部来源 | **已定（2026-12-08）：随财务模块规划**；HCM 只读消费财务预算，不建 `source` / `external_ref` | 不在 HCM 建预算表，避免双写 |
+| Q10 | 外派编制口径的载体 | **已定（2026-12-08）：沿用 `global_assignment.headcount_treatment`**，不新增 `headcount_primary` | 避免双写；报表层统一解析 |
 | Q11 | 安全成员（`org_members`）是否由 primary assignment 派生 | 否（保持手工） / M1 只对账、M2 派生 + 例外 | 不派生则 Q12/Q13 建在漂移数据上；派生则 `org_members` 降为投影，写入收敛到生命周期事务 |
 | Q12 | 是否引入 `position` 行级 scope 维度 | 不引入 / 只读维度、与 org 取交集（M2） | 依赖 Q8 ≠ `disabled` 与 `position.reports_to_position_id`；维度注册走 `dimension_object_mapping.yaml` |
 | Q13 | 权限是否绑定任职 | 绑定 assignment / 绑定 position（席位） / 不绑定 | 绑定 position 才能「人走权限留」；assignment 只承载带到期日的临时授权 |
@@ -389,7 +420,7 @@ terminate(data_source, *, person_id, last_working_date, termination_type,
 
 以上默认建议与 §10 头部产品对标结论一致（Oracle/SAP 均以「结束旧雇佣 + 新建雇佣」表达跨法人；Oracle Position Budget 同时管 FTE 与 Headcount；试用期均挂任职侧）。Q3 若选「预算驱动」，`position_budget` 需提前到 M1，并按 §3.9 的 `period` / `budgeted_headcount` / `allow_overlap` 三维建表；组织级上限始终只是第二层软约束。Q10 若改为由 `assignment` 承载外派口径，必须整列迁移并删除 `global_assignment` 侧字段，禁止两边同时可写。
 
-**2026-12-08 已确认**：Q11–Q13 采纳上述默认建议（Q11 M1 对账 / M2 派生 + 例外；Q12 默认不引入、触发后只读且与 org 取交集；Q13 席位绑定 + 临时授权）；Q1–Q10 仍待拍板。实现顺序与任务见 §11.7 及 [任务分解](tasks-hcm-permission-projection-2026-12-08.md)。
+**2026-12-08 已确认**：Q1–Q13 全部拍板——Q1 允许、Q2 支持、Q3/Q9 预算随财务模块、Q4 历史分段 + 人员级连续工龄、Q5 仅结束 assignment、Q6 不纳入、Q7 保留只读投影、Q8 默认 `optional`、Q10 沿用 `headcount_treatment`；Q11 M1 对账 / M2 派生 + 例外；Q12 默认不引入、触发后只读且与 org 取交集；Q13 席位绑定 + 临时授权。可进入编码，实现顺序见 §11.7 及 [任务分解](tasks-hcm-permission-projection-2026-12-08.md)。
 
 ---
 
