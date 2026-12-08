@@ -43,6 +43,7 @@ from meta.core.yaml_loader import (
 )
 from meta.services.deletion_service import DeletionService
 from meta.tests.shared import transition_event_fixtures as fixtures
+from meta.tests.shared.db_schema import create_audit_logs
 from meta.tools import transition_conformance
 from meta.tools import transition_conformance as conformance
 
@@ -476,31 +477,7 @@ def ds(tmp_path_factory):
     db_path = tmp_path_factory.mktemp("test_state_preconditions") / "test.db"
     data_source.connect(path=str(db_path))
 
-    data_source.execute("""
-        CREATE TABLE IF NOT EXISTS audit_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            object_type TEXT NOT NULL,
-            object_id INTEGER,
-            action TEXT NOT NULL,
-            field_name TEXT,
-            old_value TEXT,
-            new_value TEXT,
-            user_id INTEGER,
-            user_name TEXT,
-            ip_address TEXT,
-            user_agent TEXT,
-            created_at TEXT,
-            extra_data TEXT,
-            trace_id TEXT,
-            transaction_id TEXT,
-            status TEXT,
-            retry_count INTEGER DEFAULT 0,
-            agent_id TEXT,
-            agent_session_id TEXT,
-            tool_call_id TEXT,
-            agent_reasoning TEXT
-        )
-    """)
+    create_audit_logs(data_source)
 
     data_source.execute("""
         CREATE TABLE IF NOT EXISTS pc_items (
