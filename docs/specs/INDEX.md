@@ -8,12 +8,12 @@
 
 - [研究：项目类型的四层对象模型（商务层 / 履约层 / 主数据层 / 结构配置层）](spec-project-type-object-model-research-2026-10-31.md) · 319 行 · 2026-12-08
 - [PII 可揭示目标元数据化（去硬编码）：实施规格](spec-pii-metadata-driven-targets-2026-12-08.md) · 390 行 · 2026-12-08
-- [全渠道供应链对象统一架构（OMS / 零售 / 电商）](spec-oms-supply-chain-unified-architecture-2026-12-06.md) · 3930 行 · 2026-12-08
+- [全渠道供应链对象统一架构（OMS / 零售 / 电商）](spec-oms-supply-chain-unified-architecture-2026-12-06.md) · 3950 行 · 2026-12-08
 - [HCM L3/L4 字段加密与 PII 访问审计：实施规格（子规格）](spec-hcm-pii-encryption-access-audit-2026-12-07.md) · 433 行 · 2026-12-08
 - [人员信息、资质、外派与外部用工：实施规格](spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md) · 1039 行 · 2026-12-08
 - [HCM 基础主数据与入转调离：实施规格](spec-hcm-core-master-data-hire-transfer-exit-2026-12-08.md) · 536 行 · 2026-12-08
 - [SAP SuccessFactors EC 与 Workday HCM 深度拆解（M0 专项）](research-hcm-m0-sap-workday-deep-dive-2026-12-08.md) · 365 行 · 2026-12-08
-- [职位、组织与权限的关系研究（M0 专项）](research-hcm-m0-position-org-permission-2026-12-08.md) · 200 行 · 2026-12-08
+- [职位、组织与权限的关系研究（M0 专项）](research-hcm-m0-position-org-permission-2026-12-08.md) · 275 行 · 2026-12-08
 - [HCM 基础主数据与入转调离：头部产品对标研究](research-hcm-m0-core-master-data-benchmark-2026-12-08.md) · 206 行 · 2026-12-08
 - [细化稿：G4 工程 BOM 消费方（工程变更单 + 差异应用）](spec-project-g4-engineering-bom-2026-11-03.md) — v1.7 · 903 行 · 2026-12-06
 - [Spec：配置与 effectivity 深度（D5）及 EBOM↔MBOM 双结构对账（D2）细化](spec-plm-config-effectivity-mbom-recon-2026-12-06.md) — 待确认 · 562 行 · 2026-12-06
