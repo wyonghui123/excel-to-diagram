@@ -23,6 +23,7 @@ from types import SimpleNamespace
 import pytest
 
 from meta.core.asset_rule_codes import (
+    RULES,
     WO_CANCEL_MATERIAL_OPEN,
     WO_CLOSE_MATERIAL_OPEN,
     WO_CLOSE_OPERATION_PENDING,
@@ -31,15 +32,28 @@ from meta.core.asset_rule_codes import (
     WO_CLOSE_TASK_PENDING,
     WO_ISSUE_COST_FINALIZED,
     WO_ISSUE_STATUS_LOCKED,
+    WO_PERMIT_NOT_FOUND,
+    WO_PERMIT_STATUS_INVALID,
+    WO_PERMIT_TYPE_REQUIRED,
+    WO_RELEASE_PERMIT_REQUIRED,
     WO_STATUS_WRITE_FORBIDDEN,
 )
+from meta.core.asset_rule_params import PARAM_ALLOW_PERMIT_BYPASS
 from meta.core.exceptions import StateMachineViolationError
 from meta.core.interceptors.work_order_lifecycle_guard_interceptor import (
     INTERNAL_LIFECYCLE_KEY,
     WorkOrderLifecycleGuardInterceptor,
 )
+from meta.core.sql_adapters import SQLiteAdapter
 from meta.services.work_order_closure_service import WorkOrderClosureService
-from meta.services.work_order_service import WorkOrderError, WorkOrderService
+from meta.services.work_order_service import (
+    PERMIT_BYPASS_EVENT,
+    STATUS_IN_PROGRESS,
+    WorkOrderError,
+    WorkOrderService,
+)
+from meta.tests.factories._raw_sql_bridge import insert
+from meta.tests.shared import work_order_cost_fixtures as fx
 from meta.tests.shared.mocks import MemDataSource
 from meta.tests.shared.schema_subset import create_tables
 
@@ -493,3 +507,230 @@ def test_command_routes_hold_resume_resolve_and_blockers(ds, monkeypatch):
         assert cancel_view.get_json()['data']['blockers'] == []
     finally:
         wo_api._service = None
+
+
+# =====================================================================
+# 工作许可门禁（批次 4 / v391）
+#
+# 覆盖:
+#   ① 无许可 → 阻断（reason=missing）
+#   ② 许可未签发 → 阻断（reason=not_issued）
+#   ③ 许可已过期 → 阻断（reason=expired）
+#   ④ 有效期内已签发 → 放行
+#   ⑤ 旁路需 allow_permit_bypass + release_override_reason 同时满足
+#
+# 口径: `work_order_permits` 表结构取自 generated_schema.sql（create_tables），
+#       不手搓 DDL；许可类型码值来自 PERMIT_TYPE 字典，测试直接写码值。
+# =====================================================================
+
+PERMIT_TABLES = (
+    'work_orders',
+    'work_order_operations',
+    'work_order_permits',
+    'service_events',
+    'change_events',
+    'number_sequences',
+    'rule_traces',
+    # work_orders / change_events 的外键父表：连接池强制 PRAGMA foreign_keys=ON，
+    # 父表缺失时 INSERT 会报 "no such table"（与业务无关，只为满足引用完整性）
+    'type_definitions',
+    'sales_order_schedules',
+    'sales_orders',
+    'sales_order_lines',
+    'customer_accounts',
+    'sla_coverages',
+    'equipment',
+    'skills',
+    'resource_groups',
+    'cases',
+    'work_plans',
+    'work_plan_lines',
+    'work_plan_forecasts',
+    'audit_logs',
+    # work_order_operations.planned_subcontractor_party_id 外键父表（并发工序外协）
+    'parties',
+)
+NOW = '2026-06-01 10:00:00'
+
+
+@pytest.fixture()
+def ds_adapter(tmp_path):
+    adapter = SQLiteAdapter()
+    adapter.connect(path=str(tmp_path / 'work_order_permit.db'))
+    create_tables(adapter, PERMIT_TABLES, with_indexes=True)
+    return adapter
+
+
+def _permit_work_order(ds, required=1):
+    cursor = insert(ds, 'work_orders', work_order_no='WO-PT-1',
+                    order_type='service', status='New',
+                    is_permit_required=required)
+    wo_id = cursor.lastrowid
+    insert(ds, 'work_order_operations', work_order_id=wo_id, seq=1,
+           operation_name='拆检', count_point=0, status='completed')
+    return wo_id
+
+
+def _release(svc, wo_id, **kwargs):
+    return svc.start_work_order(wo_id, now=NOW, actor='tester', **kwargs)
+
+
+def _events(ds, wo_id):
+    return [row['event_type'] for row in ds.query(
+        'SELECT event_type FROM service_events WHERE work_order_id = ?',
+        [wo_id])]
+
+
+def test_release_blocked_without_permit(ds_adapter):
+    """无任何许可：阻断并给出 reason=missing。"""
+    ds = ds_adapter
+    wo_id = _permit_work_order(ds)
+    svc = WorkOrderService(ds)
+
+    with pytest.raises(WorkOrderError) as exc:
+        _release(svc, wo_id)
+
+    assert exc.value.rule == WO_RELEASE_PERMIT_REQUIRED
+    assert exc.value.details['reason'] == 'missing'
+    assert ds.query('SELECT status FROM work_orders WHERE id = ?',
+                    [wo_id])[0]['status'] == 'New'
+
+
+def test_release_blocked_when_permit_not_issued(ds_adapter):
+    """许可申请中（未签发）：阻断并给出 reason=not_issued。"""
+    ds = ds_adapter
+    wo_id = _permit_work_order(ds)
+    svc = WorkOrderService(ds)
+    svc.record_permit(wo_id, {'permit_type': 'electrical',
+                              'status': 'requested', 'permit_no': 'PT-T-001'})
+
+    with pytest.raises(WorkOrderError) as exc:
+        _release(svc, wo_id)
+
+    assert exc.value.rule == WO_RELEASE_PERMIT_REQUIRED
+    assert exc.value.details['reason'] == 'not_issued'
+
+
+def test_release_blocked_when_permit_expired(ds_adapter):
+    """已签发但有效期已过：阻断并给出 reason=expired。"""
+    ds = ds_adapter
+    wo_id = _permit_work_order(ds)
+    svc = WorkOrderService(ds)
+    svc.record_permit(wo_id, {
+        'permit_type': 'thermal', 'permit_no': 'PT-T-002',
+        'valid_from': '2026-01-01 00:00:00',
+        'valid_to': '2026-05-31 23:59:59',
+    })
+
+    with pytest.raises(WorkOrderError) as exc:
+        _release(svc, wo_id)
+
+    assert exc.value.details['reason'] == 'expired'
+
+
+def test_release_passes_with_valid_permit(ds_adapter):
+    """有效期内已签发：放行并写 released_at。"""
+    ds = ds_adapter
+    wo_id = _permit_work_order(ds)
+    svc = WorkOrderService(ds)
+    svc.record_permit(wo_id, {
+        'permit_type': 'confined_space', 'permit_no': 'PT-T-003',
+        'valid_from': '2026-05-01 00:00:00',
+        'valid_to': '2026-06-30 23:59:59',
+    })
+
+    out = _release(svc, wo_id)
+
+    assert out['status'] == STATUS_IN_PROGRESS
+    assert ds.query('SELECT released_at FROM work_orders WHERE id = ?',
+                    [wo_id])[0]['released_at'] == NOW
+
+
+def test_permit_guards_emit_block_traces(ds_adapter):
+    """3 条许可入参/查无阻断：各落 1 行 block trace，rule_key 来自 RULES。"""
+    ds = ds_adapter
+    wo_id = _permit_work_order(ds)
+    svc = WorkOrderService(ds)
+
+    with pytest.raises(WorkOrderError):
+        svc.record_permit(wo_id, {'permit_type': ''})
+    with pytest.raises(WorkOrderError):
+        svc.record_permit(wo_id, {'permit_type': 'electrical',
+                                  'status': 'bogus'})
+    with pytest.raises(WorkOrderError):
+        svc.revoke_permit(999999)
+
+    rows = ds.query(
+        "SELECT violation_code, rule_key, decision, object_type "
+        "FROM rule_traces WHERE decision = 'block' ORDER BY id")
+    assert [row['violation_code'] for row in rows] == [
+        WO_PERMIT_TYPE_REQUIRED, WO_PERMIT_STATUS_INVALID, WO_PERMIT_NOT_FOUND]
+    for row in rows:
+        assert row['rule_key'] == RULES[row['violation_code']]['rule_key']
+        assert row['object_type'] == 'work_order_permit'
+
+
+def test_permit_bypass_requires_reason(ds_adapter, monkeypatch):
+    """旁路：参数开启但无原因仍阻断；原因齐备才放行并留痕。"""
+    ds = ds_adapter
+    wo_id = _permit_work_order(ds)
+    svc = WorkOrderService(ds)
+    monkeypatch.setattr(
+        svc, '_rule_parameter_with_dims',
+        lambda code, default, dims: True
+        if code == PARAM_ALLOW_PERMIT_BYPASS else default)
+
+    with pytest.raises(WorkOrderError):
+        _release(svc, wo_id)
+
+    out = _release(svc, wo_id, release_override_reason='抢修放行')
+
+    assert out['status'] == STATUS_IN_PROGRESS
+    assert PERMIT_BYPASS_EVENT in _events(ds, wo_id)
+    row = ds.query('SELECT release_override_reason FROM work_orders WHERE id = ?',
+                   [wo_id])[0]
+    assert row['release_override_reason'] == '抢修放行'
+
+
+# =====================================================================
+# [工序委外 P2] work_order_cost 外协实际金额聚合
+#
+# 对应 spec §9 / §17.8（T8）：
+#   外协实际 = vendor_invoice_line.net_amount
+#     → (order_line_id / receipt_line_id) → purchase_order_line
+#     → work_order_operation → work_order
+#   仅统计 line_category='subcontract' 的 PO 行；扣款行以负金额自然抵减。
+# =====================================================================
+
+def _cost(conn):
+    cursor = conn.execute(
+        'SELECT * FROM work_order_cost WHERE work_order_id = 1')
+    row = cursor.fetchone()
+    return dict(zip([col[0] for col in cursor.description], row))
+
+
+def test_outsourced_amount_sums_processing_fee_and_deduction():
+    """加工费 + 扣款（负金额）净额 = 80，并计入直接成本合计。"""
+    conn = fx.build()
+    fx.add_invoice(conn, 1, 100, order_line_id=602)
+    fx.add_invoice(conn, 2, -20, order_line_id=602)
+    # 非委外 PO 行不计入
+    fx.add_invoice(conn, 3, 999, order_line_id=604, line_type_id=702)
+
+    cost = _cost(conn)
+    assert cost['material_actual_amount'] == 1000.0
+    assert cost['outsourced_actual_amount'] == pytest.approx(80.0)
+    assert cost['total_actual_amount'] == pytest.approx(1080.0)
+    conn.close()
+
+
+def test_outsourced_amount_resolves_receipt_line():
+    """发票行只挂收货行时，经 receipt_line.order_line_id 回溯委外 PO 行。"""
+    conn = fx.build()
+    fx.add_receipt_line(conn, 900, 602)
+    fx.add_invoice(conn, 1, 50, receipt_line_id=900)
+
+    cost = _cost(conn)
+    assert cost['outsourced_actual_amount'] == pytest.approx(50.0)
+    assert cost['total_actual_amount'] == pytest.approx(1050.0)
+    conn.close()
