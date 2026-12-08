@@ -522,6 +522,55 @@ fields:
       fieldGroup: 来源
       fieldGroupPosition: 210
 
+  # [v471/T07] 手容器 ↔ 交付 / 承运信息（可空，存量箱留空）
+  - id: delivery_id
+    name: 所属交付单
+    type: integer
+    db_column: delivery_id
+    nullable: true
+    description: 箱所属交付单（deliveries）
+    semantics:
+      meaning: 手容器归属的交付单
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 来源
+      fieldGroupPosition: 220
+
+  - id: tracking_no
+    name: 物流单号
+    type: string
+    db_column: tracking_no
+    nullable: true
+    max_length: 64
+    description: 承运商物流单号
+    semantics:
+      meaning: 承运商运单号
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 来源
+      fieldGroupPosition: 230
+
+  - id: carrier_name
+    name: 承运商
+    type: string
+    db_column: carrier_name
+    nullable: true
+    max_length: 80
+    description: 承运商名称（快照）
+    semantics:
+      meaning: 承运商名称
+      filterable: true
+      filter_type: text
+      filter_label: 承运商
+      filter_scope: local
+    ui:
+      widget: input
+      fieldGroup: 来源
+      fieldGroupPosition: 240
+
   - id: created_at
     name: 创建时间
     type: datetime

@@ -278,12 +278,47 @@ fields:
     ui:
       widget: select
 
+  # [v471/T04] 承诺类型：现售 / 预售 / 缺货补发（仅承诺语义，不另建对象）
+  - id: promise_type
+    name: 承诺类型
+    type: string
+    db_column: promise_type
+    nullable: true
+    max_length: 20
+    description: 承诺类型（现货 / 预售 / 缺货补发）；存量行留空
+    enum_values:
+      - value: stock
+        label: 现货承诺
+        color: success
+      - value: preorder
+        label: 预售承诺
+        color: warning
+      - value: backorder
+        label: 缺货补发
+        color: danger
+    semantics:
+      meaning: 计划行的承诺性质
+      filterable: true
+      filter_type: enum
+      filter_label: 承诺类型
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: sales_order_schedule_promise_type
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+
   - id: promised_date
     name: 承诺日期
     type: date
     db_column: promised_date
-    required: true
-    description: 承诺日期（交货日 / 开票日 / 服务日，语义由 kind 限定）
+    nullable: true
+    description: 承诺日期（交货日 / 开票日 / 服务日，语义由 kind 限定）；预售可暂空白
     semantics:
       meaning: 对客户的承诺日期
       filterable: true
@@ -308,6 +343,27 @@ fields:
       filterable: false
     ui:
       widget: number
+
+  # [v471/T04] 补声明 v160 已存在但未声明的 delivered_qty 派生列
+  - id: delivered_qty
+    name: 已交付数量
+    type: number
+    db_column: delivered_qty
+    required: true
+    default: 0
+    description: 已交付数量（交付行回写派生，只读）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 计划行累计已交付数量
+      derived: true
+      readonly: true
+      import_visible: false
+    ui:
+      widget: number
+      editable: false
+      readonly: true
 
   - id: billing_percent
     name: 开票比例(%)

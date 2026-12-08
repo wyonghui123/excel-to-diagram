@@ -412,6 +412,20 @@ fields:
     semantics:
       meaning: 备注
 
+  # [v471/T06] 交付真源：哪条履约行发了多少（可空，存量裸交付行留空）
+  - id: fulfillment_line_id
+    name: 来源履约行
+    type: integer
+    db_column: fulfillment_line_id
+    nullable: true
+    description: 来源履约行（fulfillment_order_lines）；交付事实唯一真源
+    semantics:
+      meaning: 交付行对应的履约执行行
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+
   - id: created_at
     name: 创建时间
     type: datetime
@@ -436,6 +450,11 @@ indexes:
   # 按工序归集收货（spec-outsourcing-operation-2026-11-28 §16.2）
   - fields: [work_order_operation_id]
     name: idx_delivery_line_wo_operation
+  # [v471/T06] 履约行 → 交付行反查（空值不入索引）
+  - fields: [fulfillment_line_id]
+    type: partial
+    condition: "fulfillment_line_id IS NOT NULL"
+    name: idx_delivery_line_fulfillment
 
 relations:
   - id: delivery_line_to_delivery

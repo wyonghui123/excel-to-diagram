@@ -1404,6 +1404,130 @@ fields:
       widget: number
       editable: false
 
+  # [v471/T03] 逆向处置三轴（正交拆解，不建组合枚举；仅退货/换货行使用）
+  - id: qty_authorized
+    name: 授权数量
+    type: number
+    db_column: qty_authorized
+    nullable: true
+    description: 售后授权数量（可空，不写 0 以免与"未授权"混淆）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 退款/换货授权数量
+      data_category: number
+      import_visible: false
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+
+  - id: credit_action
+    name: 信用处理
+    type: string
+    db_column: credit_action
+    nullable: true
+    max_length: 20
+    description: 退款/信用处理动作（credit / no_credit）
+    enum_values:
+      - value: credit
+        label: 退款
+        color: warning
+      - value: no_credit
+        label: 不退款
+        color: info
+    semantics:
+      meaning: 信用处理动作
+      filterable: true
+      filter_type: enum
+      filter_label: 信用处理
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: sales_order_line_credit_action
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+
+  - id: inventory_disposition
+    name: 库存处置
+    type: string
+    db_column: inventory_disposition
+    nullable: true
+    max_length: 30
+    description: 退货入库后的库存处置（重上架 / 报废 / 维修 / 退供 / 退客 / 不处置）
+    enum_values:
+      - value: restock
+        label: 重上架
+        color: success
+      - value: scrap
+        label: 报废
+        color: danger
+      - value: repair
+        label: 维修
+        color: warning
+      - value: return_to_vendor
+        label: 退回供应商
+        color: info
+      - value: return_to_customer
+        label: 退回客户
+        color: info
+      - value: none
+        label: 不处置
+        color: default
+    semantics:
+      meaning: 退货实物的库存处置方式
+      filterable: true
+      filter_type: enum
+      filter_label: 库存处置
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: sales_order_line_inventory_disposition
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+
+  - id: replacement_action
+    name: 换货动作
+    type: string
+    db_column: replacement_action
+    nullable: true
+    max_length: 20
+    description: 换货动作（replace 补发同品 / none 不换货）
+    enum_values:
+      - value: replace
+        label: 补发换货
+        color: primary
+      - value: none
+        label: 不换货
+        color: info
+    semantics:
+      meaning: 换货执行动作
+      filterable: true
+      filter_type: enum
+      filter_label: 换货动作
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: sales_order_line_replacement_action
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+
 # 状态机（C3 小改，独立验收）：open → closed；open / closed → cancelled
 # 与抬头 sales_order 的 4 条状态机刻意不同 —— 行状态极简，不复制抬头状态机。
 # 合法单向边只 3 条：

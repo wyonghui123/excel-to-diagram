@@ -194,6 +194,9 @@ fields:
       - value: return
         label: 退货
         color: danger
+      - value: exchange
+        label: 换货
+        color: warning
       - value: credit_memo
         label: 贷项凭证
         color: info

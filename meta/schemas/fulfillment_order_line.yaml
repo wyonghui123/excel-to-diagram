@@ -687,6 +687,36 @@ fields:
       multiple: false
       editable: false
 
+  # [v471/T05] 执行锚点：承诺计划行 → 履约行的直连与分配快照
+  - id: schedule_line_id
+    name: 承诺计划行
+    type: integer
+    db_column: schedule_line_id
+    nullable: true
+    description: 来源承诺计划行（sales_order_schedules），存量行留空
+    semantics:
+      meaning: 履约行对应的承诺计划行
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+
+  - id: allocated_available_qty
+    name: 分配可用量
+    type: number
+    db_column: allocated_available_qty
+    nullable: true
+    description: 分配时的可用量快照（可空；审计与超卖判定用）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 分配动作发生时的可用量
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+
   - id: created_at
     name: 创建时间
     type: datetime
@@ -911,6 +941,9 @@ indexes:
     name: idx_fulfillment_order_line_shipment
   - fields: [parent_line_id]
     name: idx_fulfillment_order_line_parent
+  # [v471/T05] 承诺计划行 → 履约行反查
+  - fields: [schedule_line_id]
+    name: idx_fulfillment_order_line_schedule
 
 relations:
   - id: fulfillment_order_line_to_fulfillment_order

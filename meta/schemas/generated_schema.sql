@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-08 19:11:47.640594
+-- 生成时间: 2026-12-08 19:51:26.274976
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -2148,6 +2148,7 @@ CREATE TABLE IF NOT EXISTS delivery_lines (
     reversal_of_line_id INTEGER,
     status VARCHAR(20) NOT NULL DEFAULT 'draft',
     remark TEXT,
+    fulfillment_line_id INTEGER,
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -2993,6 +2994,8 @@ CREATE TABLE IF NOT EXISTS fulfillment_order_lines (
     split_reason VARCHAR(32) CHECK (split_reason IN ('insufficient_inventory', 'multi_location', 'partial_promise', 'customer_request', 'channel_rule')),
     shipment_id INTEGER,
     packing_unit_id INTEGER,
+    schedule_line_id INTEGER,
+    allocated_available_qty REAL,
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -3199,6 +3202,9 @@ CREATE TABLE IF NOT EXISTS handling_units (
     source_doc_type VARCHAR(50),
     source_doc_id INTEGER,
     remark VARCHAR(255),
+    delivery_id INTEGER,
+    tracking_no VARCHAR(64),
+    carrier_name VARCHAR(80),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -3221,6 +3227,7 @@ CREATE TABLE IF NOT EXISTS handling_unit_items (
     child_hu_id INTEGER,
     qty REAL NOT NULL DEFAULT 0,
     uom_id INTEGER,
+    delivery_line_id INTEGER,
     created_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (hu_id) REFERENCES handling_units(id),
@@ -3552,6 +3559,25 @@ CREATE TABLE IF NOT EXISTS inventory_adjustment_lines (
     FOREIGN KEY (uom_id) REFERENCES uoms(id)
 )
 
+-- 库存分配规则: 渠道/品类/物料粒度的库存配额规则（原子配额，缺配置视为不限量）
+CREATE TABLE IF NOT EXISTS inventory_allocation_rules (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel VARCHAR(20) NOT NULL CHECK (channel IN ('b2b', 'retail', 'ecommerce')),
+    scope_level VARCHAR(20) NOT NULL CHECK (scope_level IN ('item', 'category', 'channel')),
+    scope_id INTEGER,
+    location_group_id INTEGER,
+    cap_qty REAL,
+    used_qty REAL NOT NULL DEFAULT 0,
+    priority INTEGER NOT NULL DEFAULT 100,
+    valid_from DATETIME NOT NULL,
+    valid_to DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
 -- 库存余额: 库存余额投影——按组织/库位/物料/批次/状态维护在手数量
 CREATE TABLE IF NOT EXISTS inventory_balances (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -3723,6 +3749,21 @@ CREATE TABLE IF NOT EXISTS inventory_locks (
     FOREIGN KEY (batch_id) REFERENCES batches(id),
     FOREIGN KEY (location_id) REFERENCES locations(id),
     FOREIGN KEY (hu_id) REFERENCES handling_units(id)
+)
+
+-- 库存配额台账: 配额占用/释放流水（只追加，seq 在规则内唯一）
+CREATE TABLE IF NOT EXISTS inventory_quota_ledger (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    rule_id INTEGER NOT NULL,
+    schedule_id INTEGER,
+    seq INTEGER NOT NULL,
+    qty REAL NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'released', 'consumed')),
+    expires_at DATETIME,
+    created_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
 -- 库存预留: 库存预留与 ATP 占用（需求节点 × 库存段 × 硬软钉）
@@ -6835,6 +6876,13 @@ CREATE TABLE IF NOT EXISTS sales_orders (
     billing_derived_at DATETIME,
     revision_no INTEGER NOT NULL DEFAULT 1,
     version INTEGER NOT NULL DEFAULT 0,
+    channel VARCHAR(20) CHECK (channel IN ('b2b', 'retail', 'ecommerce')),
+    order_source VARCHAR(40),
+    source_order_no VARCHAR(64),
+    source_order_id INTEGER,
+    refund_mode VARCHAR(20) CHECK (refund_mode IN ('physical', 'credit_only')),
+    refund_channel VARCHAR(30) CHECK (refund_channel IN ('original_payment', 'store_credit', 'none')),
+    exchange_mode VARCHAR(20) CHECK (exchange_mode IN ('advance', 'after_receipt')),
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
@@ -6919,6 +6967,10 @@ CREATE TABLE IF NOT EXISTS sales_order_lines (
     billing_proration VARCHAR(8) DEFAULT 'none' CHECK (billing_proration IN ('none', 'daily')),
     billed_qty REAL NOT NULL DEFAULT 0,
     billed_amount REAL NOT NULL DEFAULT 0,
+    qty_authorized REAL,
+    credit_action VARCHAR(20) CHECK (credit_action IN ('credit', 'no_credit')),
+    inventory_disposition VARCHAR(30) CHECK (inventory_disposition IN ('restock', 'scrap', 'repair', 'return_to_vendor', 'return_to_customer', 'none')),
+    replacement_action VARCHAR(20) CHECK (replacement_action IN ('replace', 'none')),
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (order_id) REFERENCES sales_orders(id),
     FOREIGN KEY (line_type_id) REFERENCES type_definitions(id),
@@ -6944,8 +6996,10 @@ CREATE TABLE IF NOT EXISTS sales_order_schedules (
     plant_location_id INTEGER,
     schedule_no INTEGER NOT NULL,
     schedule_kind VARCHAR(20) NOT NULL CHECK (schedule_kind IN ('delivery', 'billing', 'service')),
-    promised_date DATETIME NOT NULL,
+    promise_type VARCHAR(20) CHECK (promise_type IN ('stock', 'preorder', 'backorder')),
+    promised_date DATETIME,
     promised_qty REAL,
+    delivered_qty REAL NOT NULL DEFAULT 0,
     billing_percent REAL,
     billing_fixed_amount REAL,
     billed_amount REAL NOT NULL DEFAULT 0,
@@ -8777,7 +8831,7 @@ CREATE TABLE IF NOT EXISTS type_definitions (
     name VARCHAR(50) NOT NULL,
     scope_bo VARCHAR(40) NOT NULL,
     level VARCHAR(200) NOT NULL CHECK (level IN ('header', 'line')),
-    document_category VARCHAR(200) DEFAULT 'standard' CHECK (document_category IN ('standard', 'rush', 'return', 'credit_memo', 'debit_memo', 'consignment', 'loan', 'prepayment', 'invoice', 'cancellation')),
+    document_category VARCHAR(200) DEFAULT 'standard' CHECK (document_category IN ('standard', 'rush', 'return', 'exchange', 'credit_memo', 'debit_memo', 'consignment', 'loan', 'prepayment', 'invoice', 'cancellation')),
     document_role VARCHAR(32),
     direction INTEGER NOT NULL DEFAULT 1,
     reversal_type_id INTEGER,
@@ -8907,8 +8961,6 @@ CREATE TABLE IF NOT EXISTS vendor_accounts (
     relation_id INTEGER NOT NULL,
     name VARCHAR(200) NOT NULL,
     description TEXT,
-    supplier_type VARCHAR(16) CHECK (supplier_type IN ('staffing_agency', 'consulting', 'sow_vendor', 'individual')),
-    performance_score REAL,
     tax_classification_id INTEGER,
     default_payment_term_id INTEGER,
     default_outsourcing_location_id INTEGER,
@@ -10396,6 +10448,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_deliveries_uid ON deliveries(uid)
 CREATE INDEX IF NOT EXISTS idx_delivery_line_delivery ON delivery_lines(delivery_id)
 CREATE INDEX IF NOT EXISTS idx_delivery_line_order_line ON delivery_lines(order_line_id)
 CREATE INDEX IF NOT EXISTS idx_delivery_line_wo_operation ON delivery_lines(work_order_operation_id)
+CREATE INDEX IF NOT EXISTS idx_delivery_line_fulfillment ON delivery_lines(fulfillment_line_id) WHERE fulfillment_line_id IS NOT NULL
 CREATE INDEX IF NOT EXISTS idx_delivery_lines_tenant ON delivery_lines(tenant_id)
 
 -- Indexes for 配送时段
@@ -10652,6 +10705,7 @@ CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_status ON fulfillment_orde
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_location ON fulfillment_order_lines(location_id)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_shipment ON fulfillment_order_lines(shipment_id)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_parent ON fulfillment_order_lines(parent_line_id)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_schedule ON fulfillment_order_lines(schedule_line_id)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_lines_tenant ON fulfillment_order_lines(tenant_id)
 
 -- Indexes for 提货单
@@ -10725,6 +10779,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_handling_units_uid ON handling_units(uid)
 CREATE INDEX IF NOT EXISTS idx_handling_unit_items_item_id ON handling_unit_items(item_id)
 CREATE INDEX IF NOT EXISTS idx_handling_unit_items_batch_id ON handling_unit_items(batch_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_hu_serial ON handling_unit_items(tenant_id, hu_id, serial_id) WHERE serial_id IS NOT NULL
+CREATE INDEX IF NOT EXISTS idx_hu_item_delivery_line ON handling_unit_items(delivery_line_id) WHERE delivery_line_id IS NOT NULL
 CREATE UNIQUE INDEX IF NOT EXISTS uq_serial_in_hu ON handling_unit_items(tenant_id, serial_id) WHERE serial_id IS NOT NULL
 CREATE UNIQUE INDEX IF NOT EXISTS uq_hu_child ON handling_unit_items(tenant_id, hu_id, child_hu_id) WHERE child_hu_id IS NOT NULL
 CREATE INDEX IF NOT EXISTS idx_hu_item_item ON handling_unit_items(item_id, batch_id)
@@ -10828,6 +10883,11 @@ CREATE INDEX IF NOT EXISTS idx_inventory_adjustment_lines_batch_id ON inventory_
 CREATE INDEX IF NOT EXISTS idx_inventory_adjustment_lines_uom_id ON inventory_adjustment_lines(uom_id)
 CREATE INDEX IF NOT EXISTS idx_inventory_adjustment_lines_tenant ON inventory_adjustment_lines(tenant_id)
 
+-- Indexes for 库存分配规则
+CREATE INDEX IF NOT EXISTS idx_inventory_allocation_rule_scope ON inventory_allocation_rules(channel, scope_level, scope_id)
+CREATE INDEX IF NOT EXISTS idx_inventory_allocation_rule_location_group ON inventory_allocation_rules(location_group_id) WHERE location_group_id IS NOT NULL
+CREATE INDEX IF NOT EXISTS idx_inventory_allocation_rules_tenant ON inventory_allocation_rules(tenant_id)
+
 -- Indexes for 库存余额
 CREATE INDEX IF NOT EXISTS idx_inventory_balances_org_id ON inventory_balances(org_id)
 CREATE INDEX IF NOT EXISTS idx_inventory_balances_location_id ON inventory_balances(location_id)
@@ -10887,6 +10947,11 @@ CREATE INDEX IF NOT EXISTS idx_inventory_lock_location ON inventory_locks(locati
 CREATE INDEX IF NOT EXISTS idx_inventory_lock_hu ON inventory_locks(hu_id, status)
 CREATE INDEX IF NOT EXISTS idx_inventory_locks_tenant ON inventory_locks(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_inventory_locks_uid ON inventory_locks(uid)
+
+-- Indexes for 库存配额台账
+CREATE UNIQUE INDEX IF NOT EXISTS uq_inventory_quota_ledger_seq ON inventory_quota_ledger(tenant_id, rule_id, seq)
+CREATE INDEX IF NOT EXISTS idx_inventory_quota_ledger_schedule ON inventory_quota_ledger(rule_id, schedule_id)
+CREATE INDEX IF NOT EXISTS idx_inventory_quota_ledger_tenant ON inventory_quota_ledger(tenant_id)
 
 -- Indexes for 库存预留
 CREATE INDEX IF NOT EXISTS idx_inventory_reservations_org_id ON inventory_reservations(org_id)
@@ -11770,6 +11835,7 @@ CREATE INDEX IF NOT EXISTS idx_sales_order_territory ON sales_orders(territory_i
 CREATE INDEX IF NOT EXISTS idx_sales_order_project ON sales_orders(project_id)
 CREATE INDEX IF NOT EXISTS idx_sales_order_contract ON sales_orders(contract_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_order_source_po ON sales_orders(tenant_id, source_purchase_order_id) WHERE source_purchase_order_id IS NOT NULL
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_order_source_no ON sales_orders(tenant_id, order_source, source_order_no) WHERE source_order_no IS NOT NULL
 CREATE INDEX IF NOT EXISTS idx_sales_orders_tenant ON sales_orders(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_sales_orders_uid ON sales_orders(uid)
 

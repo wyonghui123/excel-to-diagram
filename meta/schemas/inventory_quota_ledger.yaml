@@ -1,0 +1,165 @@
+# 库存配额台账（G5 原子配额）
+# 依据: docs/specs/spec-oms-supply-chain-unified-architecture-2026-12-06.md
+#       §2.7.13.3 / §9.2.3 T09
+#
+# 口径:
+#   · 只追加（append-only）：禁 UPDATE / DELETE（迁移内建触发器拦截）
+#   · 唯一约束含 tenant_id：(tenant_id, rule_id, seq)
+#   · 释放/消耗以追加新流水表达，不修改历史行
+
+id: inventory_quota_ledger
+name: 库存配额台账
+description: 配额占用/释放流水（只追加，seq 在规则内唯一）
+table_name: inventory_quota_ledger
+display_name_field: id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 库存配额占用流水
+  category: business_document_line
+  business_key: []
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: rule_id
+    name: 配额规则
+    type: integer
+    db_column: rule_id
+    required: true
+    description: 所属配额规则（inventory_allocation_rules）
+    semantics:
+      meaning: 配额规则引用
+      data_category: number
+      import_visible: false
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+
+  - id: schedule_id
+    name: 承诺计划行
+    type: integer
+    db_column: schedule_id
+    nullable: true
+    description: 关联承诺计划行（可空；用于释放与对账）
+    semantics:
+      meaning: 占用对应的承诺计划行
+      data_category: number
+      import_visible: false
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+
+  - id: seq
+    name: 规则内序号
+    type: integer
+    db_column: seq
+    required: true
+    description: 规则内单调递增序号（追加序）
+    constraints:
+      - type: numeric_range
+        gte: 1
+    semantics:
+      meaning: 追加序
+      data_category: number
+      import_visible: false
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+
+  - id: qty
+    name: 数量
+    type: number
+    db_column: qty
+    required: true
+    description: 本次占用/释放数量（释放为负）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 配额变动数量
+      data_category: number
+      import_visible: false
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+
+  - id: status
+    name: 流水状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 20
+    description: 流水状态（占用生效 / 已释放 / 已消耗）
+    enum_values:
+      - value: active
+        label: 占用中
+        color: warning
+      - value: released
+        label: 已释放
+        color: info
+      - value: consumed
+        label: 已消耗
+        color: success
+    semantics:
+      meaning: 配额流水状态
+      filterable: true
+      filter_type: enum
+      filter_label: 流水状态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: inventory_quota_ledger_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+
+  - id: expires_at
+    name: 过期时间
+    type: datetime
+    db_column: expires_at
+    nullable: true
+    description: 占用过期时间（可空；过期由服务层按 TTL 释放）
+    semantics:
+      meaning: 配额占用失效时间
+      filterable: true
+      filter_type: datetime
+      filter_label: 过期时间
+      filter_scope: local
+    ui:
+      widget: datetime
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+indexes:
+  # [T09] seq 在规则内唯一（唯一约束含 tenant_id）
+  - fields: [tenant_id, rule_id, seq]
+    unique: true
+    name: uq_inventory_quota_ledger_seq
+  - fields: [rule_id, schedule_id]
+    name: idx_inventory_quota_ledger_schedule

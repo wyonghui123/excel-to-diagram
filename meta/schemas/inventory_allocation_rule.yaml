@@ -1,0 +1,233 @@
+# 库存分配规则（G5 原子配额）
+# 依据: docs/specs/spec-oms-supply-chain-unified-architecture-2026-12-06.md
+#       §2.7.13.3 / §9.2.3 T09
+#
+# 口径:
+#   · 规则粒度 = channel × scope_level × scope_id（可再按 location_group 收窄）
+#   · cap_qty 为空 = 不限量；used_qty 由配额台账核销后回写（服务层派生）
+#   · 运行时占用事实以 inventory_quota_ledger 为准，本表只是配置
+
+id: inventory_allocation_rule
+name: 库存分配规则
+description: 渠道/品类/物料粒度的库存配额规则（原子配额，缺配置视为不限量）
+table_name: inventory_allocation_rules
+display_name_field: id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 库存分配配额规则
+  category: configuration
+  business_key: []
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: channel
+    name: 销售渠道
+    type: string
+    db_column: channel
+    required: true
+    max_length: 20
+    description: 适用渠道（B2B / 门店零售 / 电商）
+    enum_values:
+      - value: b2b
+        label: B2B
+        color: primary
+      - value: retail
+        label: 门店零售
+        color: success
+      - value: ecommerce
+        label: 电商
+        color: info
+    semantics:
+      meaning: 配额适用的销售渠道
+      filterable: true
+      filter_type: enum
+      filter_label: 销售渠道
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: sales_order_channel
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+
+  - id: scope_level
+    name: 作用层级
+    type: string
+    db_column: scope_level
+    required: true
+    max_length: 20
+    description: 配额作用层级（物料 / 品类 / 渠道）
+    enum_values:
+      - value: item
+        label: 物料
+        color: primary
+      - value: category
+        label: 品类
+        color: success
+      - value: channel
+        label: 渠道
+        color: info
+    semantics:
+      meaning: 配额规则的作用层级
+      filterable: true
+      filter_type: enum
+      filter_label: 作用层级
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: inventory_allocation_rule_scope_level
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+
+  - id: scope_id
+    name: 作用对象
+    type: integer
+    db_column: scope_id
+    nullable: true
+    description: 作用对象主键（物料 / 品类 ID；渠道层级留空）
+    semantics:
+      meaning: 配额作用对象主键
+      data_category: number
+    ui:
+      widget: number
+
+  - id: location_group_id
+    name: 地点组
+    type: integer
+    db_column: location_group_id
+    nullable: true
+    description: 限定地点组（可空 = 全部地点）
+    semantics:
+      meaning: 配额适用的地点组
+      data_category: number
+    ui:
+      widget: number
+
+  - id: cap_qty
+    name: 配额上限
+    type: number
+    db_column: cap_qty
+    nullable: true
+    description: 周期内可占用量上限（可空 = 不限量）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 配额上限数量
+      data_category: number
+    ui:
+      widget: number
+
+  - id: used_qty
+    name: 已占用数量
+    type: number
+    db_column: used_qty
+    required: true
+    default: 0
+    description: 当前已占用数量（配额台账核销后回写，只读）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 当前已占用配额
+      derived: true
+      readonly: true
+      import_visible: false
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+
+  - id: priority
+    name: 优先级
+    type: integer
+    db_column: priority
+    required: true
+    default: 100
+    description: 规则匹配优先级（数值小者优先）
+    constraints:
+      - type: numeric_range
+        gte: 0
+    semantics:
+      meaning: 规则优先级
+      data_category: number
+    ui:
+      widget: number
+
+  - id: valid_from
+    name: 生效日期
+    type: date
+    db_column: valid_from
+    required: true
+    description: 规则生效日期
+    semantics:
+      meaning: 规则生效起始日
+      filterable: true
+      filter_type: date
+      filter_label: 生效日期
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: valid_to
+    name: 失效日期
+    type: date
+    db_column: valid_to
+    nullable: true
+    description: 规则失效日期（可空 = 长期有效）
+    semantics:
+      meaning: 规则失效日
+      filterable: true
+      filter_type: date
+      filter_label: 失效日期
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [channel, scope_level, scope_id]
+    name: idx_inventory_allocation_rule_scope
+  - fields: [location_group_id]
+    type: partial
+    condition: "location_group_id IS NOT NULL"
+    name: idx_inventory_allocation_rule_location_group

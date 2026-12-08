@@ -218,6 +218,20 @@ fields:
       fieldGroup: 数量
       fieldGroupPosition: 80
 
+  # [v471/T07] 箱内明细 → 交付行（可空，存量明细留空）
+  - id: delivery_line_id
+    name: 交付行
+    type: integer
+    db_column: delivery_line_id
+    nullable: true
+    description: 明细对应的交付行（delivery_lines）
+    semantics:
+      meaning: 箱内明细归属的交付行
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+
   - id: created_at
     name: 创建时间
     type: datetime
@@ -233,6 +247,11 @@ indexes:
     type: partial
     name: uq_hu_serial
     condition: "serial_id IS NOT NULL"
+  # [v471/T07] 交付行 → 箱内明细反查
+  - fields: [delivery_line_id]
+    type: partial
+    condition: "delivery_line_id IS NOT NULL"
+    name: idx_hu_item_delivery_line
     description: 同一容器内同一序列号唯一
   - fields: [serial_id]
     unique: true

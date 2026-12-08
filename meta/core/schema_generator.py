@@ -305,7 +305,8 @@ def _replace_column_type(definition: str, column: str, target_type: str) -> str:
 
 def rebuild_table_with_checks(db_path: str, table: str, checks: Dict[str, List[str]],
                               types: Optional[Dict[str, str]] = None,
-                              conn: Optional[sqlite3.Connection] = None) -> bool:
+                              conn: Optional[sqlite3.Connection] = None,
+                              nullable_columns: Optional[List[str]] = None) -> bool:
     """SQLite：重建表，同时对齐列类型并补齐列级 CHECK。
 
     类型/CHECK 在同一次 CREATE ... __new 中完成，避免同一张表重建两遍。
@@ -316,6 +317,7 @@ def rebuild_table_with_checks(db_path: str, table: str, checks: Dict[str, List[s
         checks: {列名: 允许值列表}；已带 CHECK 且值域一致时跳过，值域不同则替换
         types: {列名: 目标类型}；归一化后与现类型相同则不替换
         conn: 可选复用连接（须为 autocommit：isolation_level=None）
+        nullable_columns: 需放宽为可空的列名；已无可放宽的 NOT NULL 时跳过
 
     Returns:
         是否发生重建
@@ -348,6 +350,7 @@ def rebuild_table_with_checks(db_path: str, table: str, checks: Dict[str, List[s
         changed = False
         updated = []
         types = types or {}
+        nullable = set(nullable_columns or ())
         for definition in definitions:
             name, info = parse_column_definition(definition)
             if not name:
@@ -358,6 +361,12 @@ def rebuild_table_with_checks(db_path: str, table: str, checks: Dict[str, List[s
                 replaced = _replace_column_type(definition, name, target_type)
                 if replaced != definition:
                     definition = replaced
+                    changed = True
+            if name in nullable and re.search(r"\bNOT\s+NULL\b", definition, flags=re.IGNORECASE):
+                relaxed = re.sub(r"\s+NOT\s+NULL\b", "", definition, count=1,
+                                 flags=re.IGNORECASE)
+                if relaxed != definition:
+                    definition = relaxed
                     changed = True
             if name in checks:
                 want = checks[name]

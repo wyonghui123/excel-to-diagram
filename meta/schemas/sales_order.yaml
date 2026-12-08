@@ -1696,6 +1696,184 @@ fields:
       editable: false
       hidden_in_form: true
 
+  # [v471/T01-T02] 全渠道统一：渠道差异走配置矩阵，不另建订单对象
+  - id: channel
+    name: 销售渠道
+    type: string
+    db_column: channel
+    nullable: true
+    max_length: 20
+    description: 销售渠道（B2B / 门店零售 / 电商）；存量单留空
+    enum_values:
+      - value: b2b
+        label: B2B
+        color: primary
+      - value: retail
+        label: 门店零售
+        color: success
+      - value: ecommerce
+        label: 电商
+        color: info
+    semantics:
+      meaning: 订单所属销售渠道
+      filterable: true
+      filter_type: enum
+      filter_label: 销售渠道
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: sales_order_channel
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+
+  - id: order_source
+    name: 订单来源
+    type: string
+    db_column: order_source
+    nullable: true
+    max_length: 40
+    description: 来源系统/平台编码（网站、POS、第三方平台等）；与 source_order_no 组成幂等键
+    semantics:
+      meaning: 来源系统或平台的编码
+      filterable: true
+      filter_type: text
+      filter_label: 订单来源
+      filter_scope: local
+    ui:
+      widget: input
+
+  - id: source_order_no
+    name: 外部单号
+    type: string
+    db_column: source_order_no
+    nullable: true
+    max_length: 64
+    description: 外部平台/渠道订单号（非空时与 tenant_id + order_source 组合唯一）
+    semantics:
+      meaning: 外部来源单号
+      searchable: true
+      import_visible: false
+    ui:
+      widget: input
+      editable: false
+      readonly: true
+
+  - id: source_order_id
+    name: 原订单
+    type: integer
+    db_column: source_order_id
+    nullable: true
+    description: 原订单/原退货单引用（仅退货、换货单可填）
+    semantics:
+      meaning: 逆向单据回指的原订单
+      data_category: number
+      import_visible: false
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+
+  - id: refund_mode
+    name: 退款形态
+    type: string
+    db_column: refund_mode
+    nullable: true
+    max_length: 20
+    description: 退款是否物理收货（physical 物理退货 / credit_only 仅信用）；仅退货、换货单可填
+    enum_values:
+      - value: physical
+        label: 物理退货
+        color: warning
+      - value: credit_only
+        label: 仅信用
+        color: info
+    semantics:
+      meaning: 退款对应的实物处理形态
+      filterable: true
+      filter_type: enum
+      filter_label: 退款形态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: sales_order_refund_mode
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+
+  - id: refund_channel
+    name: 退款去向
+    type: string
+    db_column: refund_channel
+    nullable: true
+    max_length: 30
+    description: 退款去向（原路退回 / 店铺信用 / 不退款）；与退款形态正交
+    enum_values:
+      - value: original_payment
+        label: 原路退回
+        color: primary
+      - value: store_credit
+        label: 店铺信用
+        color: success
+      - value: none
+        label: 不退款
+        color: info
+    semantics:
+      meaning: 退款资金去向
+      filterable: true
+      filter_type: enum
+      filter_label: 退款去向
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: sales_order_refund_channel
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+
+  - id: exchange_mode
+    name: 换货模式
+    type: string
+    db_column: exchange_mode
+    nullable: true
+    max_length: 20
+    description: 换货发货时点（advance 先发后收 / after_receipt 先收后发）；仅换货单可填
+    enum_values:
+      - value: advance
+        label: 先发后收
+        color: warning
+      - value: after_receipt
+        label: 先收后发
+        color: success
+    semantics:
+      meaning: 换货补发的发货时点
+      filterable: true
+      filter_type: enum
+      filter_label: 换货模式
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: sales_order_exchange_mode
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+
 # 状态机（波次 0）：draft → submitted → confirmed → closed；任意态可 cancelled
 # 迁移由平台状态接口按 PUT status 执行；本波次不引入额外 action 权限码，
 # 写权限仍由 sales_order:update 收口。
@@ -1794,6 +1972,12 @@ indexes:
     type: partial
     condition: "source_purchase_order_id IS NOT NULL"
     name: uidx_sales_order_source_po
+  # [v471/T01] 渠道幂等键：同一来源平台的外部单号唯一（空值不入唯一键）
+  - fields: [tenant_id, order_source, source_order_no]
+    unique: true
+    type: partial
+    condition: "source_order_no IS NOT NULL"
+    name: uidx_sales_order_source_no
 
 relations:
   - id: sales_order_to_type_definition
