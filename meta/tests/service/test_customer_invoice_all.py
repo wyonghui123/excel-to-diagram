@@ -536,7 +536,8 @@ def test_reverse_creates_red_invoice_and_rolls_back_progress():
     conn = build_conn()
     service, original = _posted_invoice(conn)
 
-    reversed_result = service.reverse(original['id'], '客户退货')
+    reversed_result = service.reverse(original['id'], '客户退货',
+                                     invoice_date=INVOICE_DATE)
 
     assert reversed_result['red_invoice_no'] == 'SRV-202611-00001'
     assert reversed_result['status'] == 'reversed'
@@ -615,7 +616,8 @@ def test_create_credit_from_invoice_copies_negative_lines():
     service, original = _posted_invoice(conn)
 
     credit = service.create_credit_from_invoice(
-        {'source_invoice_id': original['id'], 'reason': '价格调整'})
+        {'source_invoice_id': original['id'], 'reason': '价格调整',
+         'invoice_date': INVOICE_DATE})
 
     assert credit['invoice_no'] == 'SCR-202611-00001'
     assert credit['status'] == 'draft'
