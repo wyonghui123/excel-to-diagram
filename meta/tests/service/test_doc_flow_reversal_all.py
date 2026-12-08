@@ -1,20 +1,34 @@
 # -*- coding: utf-8 -*-
-"""[单据流 Phase 2] DOC_FLOW 冲销引擎三档测试（契约 = 数量语义主文档 §7）
+"""[单据流 Phase 2/阶段 3] DOC_FLOW 冲销引擎与收货红冲统一验收。
 
-覆盖（task-model §12.1 E6 验收）:
+合并自:
+  · test_doc_flow_reversal.py（冲销引擎三档：数量语义 §7）
+  · test_doc_flow_stage3_reversal.py（收货整单红冲 / 边表降级 / 按源按目标批量）
+
+覆盖:
 - A 全冲销: 状态翻转 / 额度回弹 / 幂等重放 / 级联红字子边 / 缺失边拒绝
 - B 部分冲销: 反向边落库（方向/锚/退货单）/ 同退货单重放 / 超退拒绝 /
               原边失活拒绝 / 规则错配拒绝
 - C 数量调整: 红字边落库（sign/锚定 rule_id/derive_key）/ 同红字单重放 /
               多笔累计 / 超原量拒绝 / 非正向边拒绝 / 原量额度回弹给 derive
 - 聚合口径: 视图（§7.6）与引擎 Σ 校验一致（reversed 不计、red 减项、级联后归零）
+- 阶段 3: 收货红冲原边 active + 补偿边 reversal；边表缺失降级；
+          reverse_edges_by_source / by_target 幂等且消耗视图归零。
 
-对应方案: docs/superpowers/specs/2026-09-08-doc-flow-quantity-semantics.md §7
+对应方案: docs/superpowers/specs/2026-09-08-doc-flow-quantity-semantics.md §7 /
+         docs/specs/spec-doc-flow-end-to-end-2026-11-05.md §3.4/§5.4/§6
 """
+import os
+
 import pytest
+
+os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 from meta.core.datasource import (
     _clear_data_source_cache_for_testing, get_data_source,
+)
+from meta.core.doc_flow_attach import (
+    reverse_edges_by_source, reverse_edges_by_target,
 )
 from meta.core.doc_flow_derive_engine import DocFlowDeriveError, derive
 from meta.core.doc_flow_reversal import (
@@ -25,6 +39,9 @@ from meta.core.doc_flow_rule_store import (
 )
 from meta.core.doc_flow_schema import ensure_doc_flow_edge_tables
 from meta.core.models import FieldType
+from meta.migrations import v215__doc_flow_stage2_rules as v215
+from meta.services.receipt_service import ReceiptError, ReceiptService
+from meta.tests.receipt_test_doubles import MemDS, seeded_db
 
 # ---------------------------------------------------------------------------
 # 公共夹具：库隔离 + 三 BO 注册（销行 → 交货 → 退货）
@@ -446,3 +463,168 @@ class TestCounterEdge:
             counter_edge(app_ds, platform_ds, edge.edge_id,
                          return_rule_id=RET_RULE_ID, quantity=1, ref_id="")
         assert exc2.value.code == "REF_ID_REQUIRED"
+
+
+# ---------------------------------------------------------------------------
+# 阶段 3：收货整单红冲 / 批量反冲（stage3_reversal）
+# ---------------------------------------------------------------------------
+
+DOC_TYPE_STD = 1
+STAGE3_RULE_ID = 'receipt_line_to_inventory_txn'
+
+
+class _DS(MemDS):
+    """补 insert：红字冲销引擎写边走 DataSource.insert。"""
+
+    def insert(self, table, data):
+        cols = list(data)
+        cur = self.conn.execute(
+            'INSERT INTO %s (%s) VALUES (%s)'
+            % (table, ', '.join(cols), ', '.join('?' * len(cols))),
+            [data[c] for c in cols])
+        return cur.lastrowid
+
+
+def _flow_tables(conn):
+    conn.execute(v215.EDGE_TABLE_DDL)
+    for _, ddl in v215.EDGE_INDEXES:
+        conn.execute(ddl)
+    conn.execute(v215.CONSUMED_VIEW_DDL)
+
+
+def _post_receipt(conn, qty=100.0):
+    svc = _DS(conn)
+    receipt = ReceiptService(svc).create_receipt(
+        {'document_type_id': DOC_TYPE_STD, 'receipt_date': '2026-11-01',
+         'source_doc_id': 1}, [{'schedule_id': 1, 'qty_received': qty}])
+    ReceiptService(svc).post(receipt['id'])
+    return receipt
+
+
+def _insert_edge(conn, edge_id, source_id, target_id, qty,
+                 status='active', sign='normal', rule_id=STAGE3_RULE_ID):
+    conn.execute(
+        'INSERT INTO doc_flow_edges (id, source_bo, source_id, source_item, '
+        'target_bo, target_id, target_item, quantity, amount, currency, unit, '
+        'quantity_sign, rule_id, derived_at, derived_by, status, pool, '
+        'source_instance_id, target_instance_id, derive_key) VALUES '
+        '(?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [edge_id, 'receipt_line', str(source_id), '', 'inventory_transaction',
+         str(target_id), str(source_id), qty, '', '3', sign, rule_id,
+         '2026-11-01', 'tester', status, 'inventory_receipt', '', '', ''])
+
+
+def _edge_rows(conn):
+    return _DS(conn).query('SELECT * FROM doc_flow_edges ORDER BY id')
+
+
+def _stage3_consumed(conn, source_id):
+    rows = _DS(conn).query(
+        'SELECT consumed_qty FROM v_doc_flow_consumed_qty '
+        "WHERE source_bo='receipt_line' AND source_id=? AND source_item='' "
+        "AND pool='inventory_receipt'", [str(source_id)])
+    return float(rows[0]['consumed_qty']) if rows else 0.0
+
+
+def test_reverse_marks_edge_reversed_and_writes_red_edge():
+    conn = seeded_db()
+    _flow_tables(conn)
+    original = _post_receipt(conn)
+    line_id = _DS(conn).query(
+        'SELECT id FROM receipt_lines WHERE receipt_id = ?',
+        [original['id']])[0]['id']
+    _insert_edge(conn, 'edge-1', line_id, 900, 100.0)
+
+    result = ReceiptService(_DS(conn)).reverse(original['id'])
+    red_id = result['reversal_receipt_id']
+
+    rows = _edge_rows(conn)
+    assert len(rows) == 2
+    by_id = {row['id']: row for row in rows}
+    # 单一事实模型：原边保持 active，冲销以补偿边追加
+    assert by_id['edge-1']['status'] == 'active'
+
+    comp = [row for row in rows if row['edge_kind'] == 'reversal']
+    assert len(comp) == 1
+    assert comp[0]['rule_id'] == '%s#rev:%s' % (STAGE3_RULE_ID, red_id)
+    assert comp[0]['derive_key'] == 'rev:edge-1:%s' % red_id
+    assert comp[0]['quantity'] == pytest.approx(100.0)
+    assert comp[0]['quantity_sign'] == 'red'
+    assert comp[0]['status'] == 'active'
+    assert _stage3_consumed(conn, line_id) == 0.0
+
+    # 原单已置 reversed：状态守卫先于红字单守卫拒绝重复冲销
+    with pytest.raises(ReceiptError) as exc:
+        ReceiptService(_DS(conn)).reverse(original['id'])
+    assert exc.value.rule == 'RC_STATE_INVALID'
+
+
+def test_reverse_degrades_without_edge_table():
+    conn = seeded_db()
+    original = _post_receipt(conn)
+
+    result = ReceiptService(_DS(conn)).reverse(original['id'])
+
+    assert result['status'] == 'reversed'
+
+
+def test_reverse_edges_by_source_is_idempotent_and_resets_view():
+    conn = seeded_db()
+    _flow_tables(conn)
+    _insert_edge(conn, 'edge-a', 7, 900, 10.0)
+    _insert_edge(conn, 'edge-b', 7, 901, 20.0)
+    assert _stage3_consumed(conn, 7) == pytest.approx(30.0)
+
+    count = reverse_edges_by_source(
+        _DS(conn), STAGE3_RULE_ID, 'receipt_line', 7, ref_id='RED-1',
+        derived_by='receipt_service')
+
+    assert count == 2
+    assert _stage3_consumed(conn, 7) == 0.0
+    assert len(_edge_rows(conn)) == 4
+    assert all(row['status'] == 'active' for row in _edge_rows(conn))
+    assert len([row for row in _edge_rows(conn)
+                if row['edge_kind'] == 'reversal']) == 2
+
+    # 同一 ref 重放 → 0 新增、0 变更（幂等）
+    assert reverse_edges_by_source(
+        _DS(conn), STAGE3_RULE_ID, 'receipt_line', 7, ref_id='RED-1') == 0
+    assert len(_edge_rows(conn)) == 4
+
+
+def test_reverse_edges_by_target_is_idempotent_and_resets_view():
+    """反冲方向对称：按下游行归还上游额度（订单行改量 / 删行的基础能力）。"""
+    conn = seeded_db()
+    _flow_tables(conn)
+    # 两条边来自不同源行（11 / 12），但都消耗同一个下游行（900）
+    _insert_edge(conn, 'edge-t1', 11, 900, 10.0)
+    _insert_edge(conn, 'edge-t2', 12, 900, 20.0)
+    assert _stage3_consumed(conn, 11) == pytest.approx(10.0)
+    assert _stage3_consumed(conn, 12) == pytest.approx(20.0)
+
+    count = reverse_edges_by_target(
+        _DS(conn), STAGE3_RULE_ID, 'inventory_transaction', 900,
+        ref_id='SO-EDIT-1', derived_by='sales_order_service')
+
+    assert count == 2
+    assert _stage3_consumed(conn, 11) == 0.0
+    assert _stage3_consumed(conn, 12) == 0.0
+    assert len(_edge_rows(conn)) == 4
+    assert all(row['status'] == 'active' for row in _edge_rows(conn))
+    assert len([row for row in _edge_rows(conn)
+                if row['edge_kind'] == 'reversal']) == 2
+
+    # 同一 ref 重放 → 0 新增、0 变更（幂等）
+    assert reverse_edges_by_target(
+        _DS(conn), STAGE3_RULE_ID, 'inventory_transaction', 900,
+        ref_id='SO-EDIT-1') == 0
+    assert len(_edge_rows(conn)) == 4
+
+
+def test_reverse_edges_by_target_degrades_without_edge_table():
+    """边表缺失时与 attach 同口径：只告警，返回 0，不抛错。"""
+    conn = seeded_db()
+
+    assert reverse_edges_by_target(
+        _DS(conn), STAGE3_RULE_ID, 'inventory_transaction', 900,
+        ref_id='SO-EDIT-1') == 0
