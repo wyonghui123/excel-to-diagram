@@ -1,6 +1,6 @@
 # 全渠道供应链对象统一架构（OMS / 零售 / 电商）
 
-> 状态：**评审稿 v13（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6、v21 B1–B3 架构调整方案）**
+> 状态：**评审稿 v13（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6、v21 B1–B3 架构调整方案、v22 头部产品高并发工程范式（异步建行/预留 TTL/分组批量））**
 > 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据、v4 逆向与拒收、v5 二次深入、v6 横向研究）
 > 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
 > 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
@@ -1661,6 +1661,86 @@ VALUES (...);
 `delivered_qty` 是**毛发量**（含后续被退货的部分）。因此“可发量 = promised − delivered”在退货后仍然正确（退货不重发），但**净销售/净履约报表必须另算**（减退货），不能直接拿 `delivered_qty` 当净额。
 
 **结论**：对象层的单一事实成立；真正的漏洞集中在**派生列的写入口纪律**与**跨域共用表的过滤条件**。优先级：T1（先写测试验证）> T3/T2（约束）> T4/T5（并发与残留）> T6（快照）。
+
+### 2.7.12 头部产品在高并发履约上的工程范式（细化并部分修正 §2.7.10.3）
+
+> 前几节解决“对象怎么建”，本节回答“B2C 峰值下怎么跑”。结论先行：**三家头部不靠更重的对象模型，而靠三件工程件——异步建执行行、预留 TTL、分组批量过账。**
+
+#### 2.7.12.1 六家做法对照
+
+| 厂商 | 执行行何时建 | 建行方式 | 预留有效期 | 批量能力 | 并发写控制 |
+|---|---|---|---|---|---|
+| **Shopify** | 订单创建后，**后台 worker 跑完 order routing 才建**；且**不允许手工创建** | 自动，异步 | **10–15 分钟**（checkout 占用，未支付自动释放） | 批量履约最多 250 单/批，后台异步跑 | 库存按 location 原子扣减 |
+| **Salesforce** | `OrderSummaryCreatedEvent` 触发 Flow/Apex 建 `FulfillmentOrder`，初始 `Draft → Allocated` | 事件驱动，可 Bulk API 2.0 | 由 OMS 预留策略控制 | Bulk API 2.0 批量建单与建行 | **对象级锁**：两个作业并发写同一订单，后到者抛 stale-data，靠幂等标志重试 |
+| **SAP** | 计划行不存在时就绪，交货单由 **VL10 / VL10BATCH 后台作业**按到期清单批量创建 | 批量作业 | 无（交期驱动） | 按 shipping point + route + ship-to **组合合单**；条件不同则拆单 | 后台批处理 + 交货单独立对象 |
+| **Oracle** | 提交后生成履约行，编排过程的采购/预留/发运任务是**异步任务** | 异步任务链 | 预留可配置 | 计划进程批处理 | 编排任务串行 |
+| **Manhattan** | 波次规划时批量分配 | 波次级批量 | 分配有效期 | 波次批量分配/释放 | 节点级预留 |
+| **我方（现状）** | L2 在**确认事务内同步**建行 | 同步 | **无 TTL** | 单笔过账 | 行锁 |
+
+#### 2.7.12.2 五个校准（对前文方案的修正）
+
+**校准 1：L2 的执行行应异步创建，不塞进确认事务。**
+
+Shopify 的原文是“订单创建后由后台 worker 完成路由，然后创建一个或多个履约单”；Salesforce 也是事件触发建 FO。这说明**“承诺即时可见、执行行秒级后到”是行业常态**，而我们原方案把路由评估 + 建行放在确认事务里，正好制造 B4（长事务）。
+
+调整为：
+
+```
+确认事务：写承诺（promised_qty/date） + 写 outbox 事件（decision_key = event_id）
+          → 立即返回 202 / orchestration_status=pending
+worker：消费 outbox → 路由评估 → 建执行行（幂等键 = event_id）
+```
+
+- 不新增状态字段：`orchestration_started_at IS NULL` 且承诺已确认 = pending，可直接派生。
+- 所有“剩余量”查询**必须以计划行为准**，不得假设执行行已存在（与 P1 口径一致）。
+- 建行延迟目标：P99 < 5s；超时进补偿扫描队列。
+
+**校准 2：预留必须有 TTL，这是 B2C 标配而非可选项。**
+
+Shopify 的 checkout 预留在 10–15 分钟内自动释放；我们目前没有 `expires_at`，中断即产生幽灵预留（T5）。落地：
+
+```sql
+ALTER TABLE inventory_reservations ADD COLUMN expires_at TIMESTAMP NULL;
+ALTER TABLE inventory_reservations ADD COLUMN reservation_type TEXT NOT NULL DEFAULT 'hard'; -- soft / hard
+CREATE INDEX idx_resv_expire ON inventory_reservations (status, expires_at);
+```
+
+- `soft`：下单未支付/未确认，`expires_at = now + 15min`，由每分钟扫描作业释放。
+- `hard`：确认后 / B2B 长交期，`expires_at = NULL`（永久）或不早于承诺交期。
+- 与 §2.7.9.10 的 A3 合并：`reservation_type` 一次性加到 v464，避免二次迁移。
+
+**校准 3：批量过账按“分组键”批，不是按波次一刀切。**
+
+SAP 的 collective processing 是按 `shipping point + route + ship-to` 组合；条件不同则拆单。对应我们的接口形状应改为：
+
+```
+ship_confirm_batch(group_key, deliveries[])
+-- group_key = (ship_from_location_id, carrier_id, ship_to_party_id)
+```
+
+同组一次事务，跨组分开；避免大波次单事务锁范围过大，也避免把不同承运商混在一个事务里。
+
+**校准 4：订单级投影要乐观并发 + 幂等重试，不要行锁。**
+
+Salesforce 的对象级锁经验：两个作业写同一订单的不同字段也会失败，靠幂等标志重试。我们的 `order_fulfillment_view` upsert 与交付确认并发时同理：加 `version` 列，`WHERE version = :expected`，失败重试，不升级为行锁（否则把 B1 的吞吐问题搬回 B4）。
+
+**校准 5：合单是缺口，记录但不做。**
+
+SAP 支持把同一 ship-to / route 的多张订单合成一张交货。B2C 同客户多单合并包裹是真实诉求，但我们一单一交付，短期不做；列入 §12 待办（不在 v464）。
+
+#### 2.7.12.3 落地清单（可直接转任务）
+
+| 项 | 内容 | 阶段 |
+|---|---|---|
+| 1 | `inventory_reservations` 加 `expires_at` / `reservation_type` / `idempotency_key`（唯一）+ 过期索引 | v464 |
+| 2 | 确认路径改“写承诺 + outbox”，返回 202；新增 `orchestration_worker` | P0.5 |
+| 3 | `ship_confirm_batch(group_key, deliveries[])`，替代逐单过账 | P0.5 |
+| 4 | `order_fulfillment_view` 带 `version` 乐观并发 | P0.5 |
+| 5 | 定时作业：`expire_reservations`、`rebuild_qty_shipped`、`reconcile_delivered_qty`（T1 对账） | P0.5 |
+| 6 | 余额分桶 / 波次池、按月分区 | P1 |
+| 7 | 同客户多单合单交付 | §12 待办 |
+
+**结论**：三家头部的证据一致——高并发下它们**没有加对象，只加了工程件**：异步建行（Shopify/SF）、预留 TTL（Shopify）、分组批处理（SAP）。我们的四段模型不需要因此改动，v464 只需把 `expires_at` / `reservation_type` 一并带上。
 
 ### 2.8 其他头部产品的补充研究（第一部分 / 第二部分）
 
