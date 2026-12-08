@@ -1,13 +1,17 @@
+# ALLOW_RAW_SQL: write_guard 源文件内联 SQL 均为检查器夹具字符串，不连库执行
 # -*- coding: utf-8 -*-
-"""FR-011 平台模块 import 门禁 + NFR-005 三个回滚开关。
+"""平台门禁单测合并版（无 pytestmark）。
 
-覆盖：
-- 白名单精确 / 前缀 / `from 包 import 子模块` 命中
-- 越界 import（含函数内嵌套 import）在加载期失败，信息含 app 名与模块名
-- 真实 apps/ 目录全部通过门禁（现有 3 个声明应用不受影响）
-- register_apps 启动期拒绝违规应用
-- 三开关默认值 / 取值解析 / 相互独立
+覆盖:
+- FR-011 平台模块 import 门禁 + NFR-005 三个回滚开关
+  （白名单精确 / 前缀 / `from 包 import 子模块` 命中；越界 import 加载期失败；
+  真实 apps/ 全部通过；register_apps 启动期拒绝；三开关取值与独立性）
 - 响应契约、事务守卫、权限 gate 的 strict / shadow / off 行为
+- [P4-6 2026-11-24] 绕过平台层写入检查（repo_audit / raw_sql / raw_write）
+- [P4-3 2026-11-23] G6 taxonomy 约束检查（spec-p4 §3）
+
+合并来源: test_platform_boundary.py / test_platform_write_guard.py /
+          test_platform_taxonomy.py
 """
 import pytest
 import yaml
@@ -39,9 +43,12 @@ from meta.core.platform_flags import (
     permission_gate_mode,
     tx_guard_mode,
 )
+from meta.tools import platform_check
 
 FLAGS = (ENV_STRICT_CONTRACT, ENV_TX_GUARD, ENV_PERMISSION_GATE)
 
+
+# ── 来源 test_platform_boundary.py：FR-011 import 门禁 + NFR-005 回滚开关 ──
 
 def _clear_flags(monkeypatch):
     for name in FLAGS:
@@ -250,3 +257,211 @@ class TestPermissionGate:
     def test_granted_user_passes_in_strict_mode(self, monkeypatch):
         _clear_flags(monkeypatch)
         assert evaluate_code({"permissions": ["user:read"]}, "user:read") is True
+
+
+# ── 来源 test_platform_write_guard.py：绕过平台层写入检查 ──
+
+def _write(root, relative, source):
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source, encoding='utf-8')
+    return path
+
+
+def test_repo_audit_flags_insert_without_audit_off(tmp_path):
+    _write(tmp_path, 'migrations/v999__demo.py',
+           'from meta.core.meta_repository import MetaRepository\n'
+           'def run(ds):\n'
+           '    MetaRepository(ds, "item").insert({"code": "A"})\n')
+
+    issues = platform_check.collect_repo_audit(tmp_path)
+
+    assert len(issues) == 1
+    assert issues[0]['mechanism'] == 'repo_audit'
+    assert issues[0]['level'] == platform_check.ERROR
+    assert issues[0]['item'] == 'insert'
+
+
+def test_repo_audit_accepts_audit_false(tmp_path):
+    _write(tmp_path, 'migrations/v999__demo.py',
+           'from meta.core.meta_repository import MetaRepository\n'
+           'def run(ds):\n'
+           '    MetaRepository(ds, "item").insert({"code": "A"}, audit=False)\n')
+
+    assert platform_check.collect_repo_audit(tmp_path) == []
+
+
+def test_repo_audit_flags_receiver_variable(tmp_path):
+    _write(tmp_path, 'migrations/v999__demo.py',
+           'from meta.core.meta_repository import MetaRepository\n'
+           'def run(ds):\n'
+           '    repo = MetaRepository(ds, "item")\n'
+           '    repo.update_allowed(1, {"code": "B"})\n')
+
+    issues = platform_check.collect_repo_audit(tmp_path)
+
+    assert [issue['item'] for issue in issues] == ['update_allowed']
+
+
+def test_raw_sql_flags_service_write_without_platform_call(tmp_path):
+    _write(tmp_path, 'services/demo_service.py',
+           'def write(ds):\n'
+           '    ds.execute("UPDATE demo_items SET code = ? WHERE id = ?", ["A", 1])\n')
+
+    issues = platform_check.collect_raw_sql(tmp_path)
+
+    assert len(issues) == 1
+    assert issues[0]['mechanism'] == 'raw_sql'
+    assert issues[0]['bo'] == 'demo_service'
+    assert issues[0]['item'] == 'write'
+
+
+def test_raw_sql_skips_function_using_apply_state(tmp_path):
+    _write(tmp_path, 'services/demo_service.py',
+           'from meta.core.state_action import apply_state\n'
+           'def approve(ds, record_id):\n'
+           '    ds.execute("UPDATE demo_items SET note = ? WHERE id = ?", ["x", record_id])\n'
+           '    apply_state(ds, "demo", "demo_items", "submit", record_id)\n')
+
+    assert platform_check.collect_raw_sql(tmp_path) == []
+
+
+def test_raw_sql_ignores_select_only(tmp_path):
+    _write(tmp_path, 'services/demo_service.py',
+           'def load(ds):\n'
+           '    return ds.query("SELECT * FROM demo_items WHERE id = ?", [1])\n')
+
+    assert platform_check.collect_raw_sql(tmp_path) == []
+
+
+def test_raw_sql_skips_audit_service(tmp_path):
+    _write(tmp_path, 'services/audit_service.py',
+           'def log(ds):\n'
+           '    ds.execute("INSERT INTO audit_logs (action) VALUES (?)", ["x"])\n')
+
+    assert platform_check.collect_raw_sql(tmp_path) == []
+
+
+# ── [G-E] raw_write：禁自带 _now / _inserted_id、禁手写单据状态 UPDATE ──
+
+
+def test_raw_write_flags_local_now(tmp_path):
+    _write(tmp_path, 'services/demo_service.py',
+           'def _now():\n    return "2026-01-01 00:00:00"\n')
+
+    issues = platform_check.collect_raw_write(tmp_path)
+
+    assert [(issue['mechanism'], issue['item']) for issue in issues] == [
+        ('raw_write', '_now')]
+    assert issues[0]['level'] == platform_check.ERROR
+
+
+def test_raw_write_flags_inserted_id(tmp_path):
+    _write(tmp_path, 'services/demo_service.py',
+           'def _inserted_id(cursor):\n    return cursor.lastrowid\n')
+
+    assert [issue['item'] for issue in
+            platform_check.collect_raw_write(tmp_path)] == ['_inserted_id']
+
+
+def test_raw_write_flags_document_status_update(tmp_path):
+    _write(tmp_path, 'services/demo_service.py',
+           'def close(ds):\n'
+           '    ds.execute("UPDATE demo_docs SET status = ? WHERE id = ?", ["closed", 1])\n')
+
+    issues = platform_check.collect_raw_write(tmp_path)
+
+    assert [issue['item'] for issue in issues] == ['close']
+    assert 'demo_docs' in issues[0]['message']
+
+
+def test_raw_write_allows_non_document_status_update(tmp_path):
+    _write(tmp_path, 'services/demo_service.py',
+           'def touch(ds):\n'
+           '    ds.execute("UPDATE tasks SET status = ? WHERE id = ?", ["done", 1])\n')
+
+    assert platform_check.collect_raw_write(tmp_path) == []
+
+
+def test_raw_write_accepts_repository_now(tmp_path):
+    _write(tmp_path, 'services/demo_service.py',
+           'from meta.core.meta_repository import MetaRepository\n'
+           'def stamp():\n'
+           '    return MetaRepository.now()\n')
+
+    assert platform_check.collect_raw_write(tmp_path) == []
+
+
+# ── 来源 test_platform_taxonomy.py：G6 taxonomy 约束检查（spec-p4 §3） ──
+
+def _doc(object_id, category=None, **extra):
+    data = {'id': object_id}
+    if category is not None:
+        data['semantics'] = {'category': category}
+    data.update(extra)
+    return data
+
+
+def _run(monkeypatch, documents):
+    monkeypatch.setattr(platform_check, '_schema_documents', lambda: documents)
+    return platform_check.collect_taxonomy()
+
+
+def test_classified_document_with_valid_states_passes(monkeypatch):
+    documents = [_doc('ok_master', 'core_entity',
+                      fields=[{'id': 'status', 'enum_values': [
+                          {'value': 'active'}, {'value': 'inactive'}]}])]
+
+    assert _run(monkeypatch, documents) == []
+
+
+def test_missing_category_is_error(monkeypatch):
+    issues = _run(monkeypatch, [_doc('no_category')])
+
+    assert [issue['item'] for issue in issues] == ['category']
+    assert issues[0]['level'] == platform_check.ERROR
+
+
+def test_unknown_category_is_error(monkeypatch):
+    issues = _run(monkeypatch, [_doc('weird', 'not_a_category')])
+
+    assert issues and issues[0]['item'] == 'category'
+
+
+def test_master_data_with_extra_state_is_error(monkeypatch):
+    documents = [_doc('bad_master', 'core_entity',
+                      fields=[{'id': 'status', 'enum_values': [
+                          {'value': 'active'}, {'value': 'draft'}]}])]
+
+    issues = _run(monkeypatch, documents)
+
+    assert [issue['item'] for issue in issues] == ['status_enum']
+    assert 'draft' in issues[0]['message']
+
+
+def test_document_line_with_transitions_is_error(monkeypatch):
+    documents = [_doc('bad_line', 'business_document_line',
+                      transitions=[{'action': 'submit', 'from': ['draft'],
+                                    'to': 'submitted'}])]
+
+    items = {issue['item'] for issue in _run(monkeypatch, documents)}
+    assert 'transitions' in items
+
+
+def test_config_flow_and_effects_are_enforced(monkeypatch):
+    documents = [_doc('bad_config', 'business_config',
+                      transitions=[{'action': 'archive', 'from': ['published'],
+                                    'to': 'draft'}])]
+
+    items = {issue['item'] for issue in _run(monkeypatch, documents)}
+    assert 'allowed_flows' in items
+    assert 'transitions.archive.effects' in items
+
+
+def test_document_rules_require_document_and_transitions(monkeypatch):
+    documents = [_doc('bad_doc', 'business_document',
+                      rules=[{'id': 'r1', 'type': 'state_transition',
+                              'from_states': ['draft'], 'to_state': 'submitted'}])]
+
+    items = {issue['item'] for issue in _run(monkeypatch, documents)}
+    assert 'document' in items
