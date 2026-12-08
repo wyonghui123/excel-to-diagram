@@ -332,6 +332,11 @@ class FulfillmentOrderLineService:
             'decision_key': (str(payload.get('decision_key'))
                              if not _blank(payload.get('decision_key')) else None),
             'decided_at': payload.get('decided_at'),
+            # [T16] 寻源决策时的可用量快照，供单点/拆单审计回溯
+            'allocated_available_qty': (
+                float(payload.get('allocated_available_qty'))
+                if payload.get('allocated_available_qty') not in (None, '')
+                else None),
         }
 
     def _assert_order_line_capacity(self, header: Dict[str, Any],
@@ -409,6 +414,9 @@ class FulfillmentOrderLineService:
                 'created_at': now,
                 'updated_at': now,
             }
+            # [T16] 寻源可用量快照仅在提供时写入，存量调用方不受影响
+            if item.get('allocated_available_qty') is not None:
+                row['allocated_available_qty'] = item.get('allocated_available_qty')
             # [v481/T15] 仅编排建行时写幂等三元组，存量调用方不受影响
             if item.get('decision_key'):
                 row['schedule_line_id'] = item.get('schedule_line_id')
