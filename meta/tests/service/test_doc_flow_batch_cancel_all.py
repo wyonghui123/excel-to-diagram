@@ -1,7 +1,12 @@
 # -*- coding: utf-8 -*-
-"""[单据流 Phase 2] DOC_FLOW 映射模型 + 拆合层 测试
+"""[单据流 Phase 2/S4] DOC_FLOW 批量映射 + 下游取消释放 + 事件触发验收。
 
-覆盖（spec 2026-09-29-doc-flow-phase2-spec.md §8）:
+合并自:
+  · test_doc_flow_batch.py（映射模型 / 拆合层 / 原子性 / 边界）
+  · test_doc_flow_cancel.py（下游取消 → 释放上游占用）
+  · test_doc_flow_event_trigger.py（doc_flow.created 事件 → Workflow Run）
+
+覆盖（spec 2026-09-29-doc-flow-phase2-spec.md §8 / §9.3.13 S4）:
 - 规则/迁移: 新列建表 / 存量表幂等加列 / upsert 写新列且不覆盖 status /
   app.yaml 非法声明被拒
 - 映射: field_map 改名生效 / 优先级链（直拷 < 改名 < 覆盖）/ 数量字段例外 /
@@ -10,9 +15,13 @@
   头字段取自首行 / 明细行 FK 指向单头
 - 原子性/幂等: 组内超额 → 整批回滚 / 整批重放零新增 / 空 items 拒绝
 - 错误/边界: SPLIT_KEY_FIELD_MISSING / HEAD_FK_NOT_FOUND / TARGET_LINE_BO_MISSING
+- 取消: release_target_edges 同事务释放活跃 normal 边并收集 replay
+- 事件: 命中起 Run / when 不命中不起 / trace_id 幂等 / 触发异常不阻断 derive
 
-对应方案: docs/superpowers/specs/2026-09-29-doc-flow-phase2-spec.md §8
+对应方案: docs/superpowers/specs/2026-09-29-doc-flow-phase2-spec.md §8、§9.3.13
 """
+import contextlib
+import json
 from pathlib import Path
 
 import pytest
@@ -23,12 +32,19 @@ from meta.core.datasource import (
 )
 from meta.core.doc_flow_batch_engine import BatchDeriveResult, derive_batch
 from meta.core.doc_flow_derive_engine import DocFlowDeriveError
+from meta.core.doc_flow_reversal import release_target_edges
 from meta.core.doc_flow_rule_store import (
     ensure_doc_flow_rule_table, get_rule, set_rule_status, upsert_rules,
 )
 from meta.core.doc_flow_schema import ensure_doc_flow_edge_tables
-from meta.core.models import FieldType
+from meta.core.models import FieldType, MetaField, MetaObject, registry
 from meta.core.models_annotations import SemanticAnnotation
+from meta.core.schema_generator import sync_schema_from_meta
+from meta.core.table_name_validator import invalidate_cache
+from meta.core.task_event_schema import ensure_task_event_tables
+from meta.core.task_schema import ensure_task_tables
+from meta.core.workflow_store import publish_workflow
+from meta.services.doc_flow_service import DocFlowService, init_doc_flow_service
 
 # ---------------------------------------------------------------------------
 # 演示 BO：订单行（源） → 交货单头 + 交货行（目标，头行两级）
@@ -743,3 +759,272 @@ def _load_manifest_rule(tmp_path: Path, rule: dict):
     (tmp_path / "demoapp").mkdir(parents=True, exist_ok=True)
     app_dir = _write_manifest(tmp_path / "demoapp", rule)
     return load_manifest(app_dir)
+
+
+# ---------------------------------------------------------------------------
+# 下游取消 → 释放上游占用（cancel / release_target_edges）
+# ---------------------------------------------------------------------------
+
+class _Cursor:
+    def __init__(self, rows=None):
+        self._rows = rows or []
+        self.rowcount = 0
+
+    def fetchall(self):
+        return self._rows
+
+
+class _ReversalResult:
+    def __init__(self, replay=False):
+        self.replay = replay
+
+
+class FakeDS:
+    def __init__(self, edge_rows=None, line_rows=None):
+        self._edge_rows = edge_rows or []
+        self._line_rows = line_rows or []
+        self.sql = []
+        self.transactions = 0
+
+    def execute(self, sql, params=()):
+        self.sql.append(('execute', sql, tuple(params)))
+        return _Cursor(self._edge_rows)
+
+    def query(self, sql, params=()):
+        self.sql.append(('query', sql, tuple(params)))
+        return self._line_rows
+
+    @contextlib.contextmanager
+    def transaction(self):
+        self.transactions += 1
+        yield
+
+
+def test_release_requires_target_bo_and_ids():
+    assert release_target_edges(FakeDS(), '', ['1']) == {'released': [], 'replay': []}
+    assert release_target_edges(FakeDS(), 'shipment_line', []) == \
+        {'released': [], 'replay': []}
+
+
+def test_release_queries_active_normal_edges(monkeypatch):
+    calls = []
+
+    def fake_reverse(ds, edge_id, **kwargs):
+        calls.append((edge_id, kwargs))
+        return _ReversalResult(replay=False)
+
+    monkeypatch.setattr('meta.core.doc_flow_reversal.reverse_edge', fake_reverse)
+    ds = FakeDS(edge_rows=[{'id': 'e1'}, {'id': 'e2'}])
+    result = release_target_edges(ds, 'shipment_line', [11, 12],
+                                  reversed_by='shipment_service.cancel')
+    assert result['released'] == ['e1', 'e2']
+    assert result['replay'] == []
+    assert [call[0] for call in calls] == ['e1', 'e2']
+    sql = ds.sql[0][1]
+    assert "target_bo" in sql and "status='active'" in sql \
+        and "quantity_sign='normal'" in sql
+
+
+def test_release_collects_replay(monkeypatch):
+    monkeypatch.setattr(
+        'meta.core.doc_flow_reversal.reverse_edge',
+        lambda ds, edge_id, **kw: _ReversalResult(replay=True))
+    ds = FakeDS(edge_rows=[{'id': 'e1'}])
+    result = release_target_edges(ds, 'receipt_line', [1], reversed_by='test')
+    assert result == {'released': [], 'replay': ['e1']}
+
+
+def test_release_runs_in_one_transaction(monkeypatch):
+    monkeypatch.setattr(
+        'meta.core.doc_flow_reversal.reverse_edge',
+        lambda ds, edge_id, **kw: _ReversalResult(replay=False))
+    ds = FakeDS()
+    release_target_edges(ds, 'receipt_line', [1], reversed_by='test')
+    assert ds.transactions == 1
+
+
+def test_shipment_cancel_releases_lines(monkeypatch):
+    released = []
+    monkeypatch.setattr(
+        'meta.services.shipment_service.release_target_edges',
+        lambda ds, bo, ids, **kw: released.append((bo, list(ids))))
+    from meta.services.shipment_service import ShipmentService
+
+    service = ShipmentService(data_source=FakeDS(line_rows=[{'id': 11}, {'id': 12}]))
+    monkeypatch.setattr(service, '_require_header',
+                        lambda _id: {'id': _id, 'status': 'draft'})
+    service.cancel(7)
+    assert released == [('shipment_line', [11, 12])]
+
+
+# ---------------------------------------------------------------------------
+# S4 接缝：`doc_flow.created` 事件 → Workflow Run（event_trigger）
+#
+# 覆盖 spec §9.3.13 S4:
+# - 事件命中：payload 成为 Run inputs，`doc_ref` 取自 `target_id`
+# - when 不命中：不起 Run
+# - 幂等：同一 trace_id 重复事件不重复起 Run
+# - 触发异常不阻断 derive（业务事务已提交）
+# ---------------------------------------------------------------------------
+
+EVT_SOURCE_BO = "df_evt_sales_line"
+EVT_TARGET_BO = "df_evt_delivery"
+EVT_RULE_ID = "df-evt-sales-to-delivery-v1"
+WORKFLOW_KEY = "wf-doc-flow-created"
+_EVT_REGISTERED_BOS = (EVT_SOURCE_BO, EVT_TARGET_BO)
+
+
+def _evt_field(fid, ftype, **kw):
+    return MetaField(id=fid, name=fid, field_type=ftype, db_column=fid, **kw)
+
+
+def _metas():
+    source = MetaObject(
+        id=EVT_SOURCE_BO, name="事件触发测试销售行", table_name="df_evt_sales_lines",
+        fields=[
+            _evt_field("id", FieldType.INTEGER, required=True, unique=True),
+            _evt_field("order_no", FieldType.STRING, required=True),
+            _evt_field("item_name", FieldType.STRING),
+            _evt_field("quantity", FieldType.FLOAT, required=True),
+            _evt_field("unit", FieldType.STRING),
+            _evt_field("status", FieldType.STRING, default="open"),
+        ],
+    )
+    target = MetaObject(
+        id=EVT_TARGET_BO, name="事件触发测试交货单", table_name="df_evt_deliveries",
+        fields=[
+            _evt_field("id", FieldType.INTEGER, required=True, unique=True),
+            _evt_field("delivery_no", FieldType.STRING),
+            _evt_field("item_name", FieldType.STRING),
+            _evt_field("quantity", FieldType.FLOAT, required=True),
+            _evt_field("unit", FieldType.STRING),
+            _evt_field("created_at", FieldType.DATETIME),
+        ],
+    )
+    return source, target
+
+
+@pytest.fixture(autouse=True)
+def evt_isolated_env(tmp_path, monkeypatch):
+    monkeypatch.setenv("SQLITE_DB_DIR", str(tmp_path / "db"))
+    monkeypatch.delenv("APP_DB_ROUTING", raising=False)
+    monkeypatch.delenv("ENABLED_APPS", raising=False)
+    _clear_data_source_cache_for_testing()
+    yield
+    for bo_id in _EVT_REGISTERED_BOS:
+        registry._objects.pop(bo_id, None)
+    _clear_data_source_cache_for_testing()
+
+
+@pytest.fixture()
+def env(tmp_path):
+    app_ds = get_data_source("sqlite", database=str(tmp_path / "biz.db"))
+    platform_ds = get_data_source("sqlite", database=str(tmp_path / "platform.db"))
+    source, target = _metas()
+    registry.register(source)
+    registry.register(target)
+    invalidate_cache()
+    sync_schema_from_meta(app_ds, [source, target])
+    ensure_doc_flow_edge_tables(app_ds)
+    ensure_doc_flow_rule_table(platform_ds)
+    with platform_ds.transaction():
+        ensure_task_tables(platform_ds)
+        ensure_task_event_tables(platform_ds)
+    upsert_rules(platform_ds, [
+        {"rule_id": EVT_RULE_ID, "source_bo": EVT_SOURCE_BO,
+         "target_bo": EVT_TARGET_BO},
+    ])
+    app_ds.insert("df_evt_sales_lines", {
+        "id": 1, "order_no": "SO-EVT-1", "item_name": "物料A",
+        "quantity": 100.0, "unit": "PCS", "status": "open",
+    })
+    init_doc_flow_service(DocFlowService(app_ds, platform_ds))
+    return app_ds, platform_ds
+
+
+def _publish(platform_ds, when="target_bo == 'df_evt_delivery'"):
+    return publish_workflow(
+        platform_ds, workflow_key=WORKFLOW_KEY, name="单据流触发",
+        nodes=[{"node_id": "n1", "title": "处理下游单据",
+                "executor_type": "human", "step_number": 1}],
+        trigger_kind="event",
+        trigger_expr=json.dumps({
+            "event": "doc_flow.created", "when": when, "doc_ref": "target_id",
+        }),
+    )
+
+
+def _derive(trace_id, quantity=10.0):
+    from meta.services.doc_flow_service import get_doc_flow_service
+    return get_doc_flow_service().derive(
+        {"rule_id": EVT_RULE_ID,
+         "sources": [{"source_id": 1, "quantity": quantity}],
+         "target": {"mode": "create", "data": {"delivery_no": "DN-EVT"}}},
+        derived_by="tester", trace_id=trace_id)
+
+
+def _runs(platform_ds):
+    rows = platform_ds.execute(
+        "SELECT id, trigger_kind, inputs, meta, idempotency_key"
+        " FROM workflow_runs ORDER BY created_at").fetchall()
+    return [{"run_id": row[0], "trigger_kind": row[1],
+             "inputs": json.loads(row[2]) if row[2] else None,
+             "meta": json.loads(row[3]) if row[3] else {},
+             "idempotency_key": row[4]} for row in rows]
+
+
+class TestDocFlowCreatedTrigger:
+
+    def test_event_starts_run_with_inputs_and_doc_ref(self, env):
+        _, platform_ds = env
+        _publish(platform_ds)
+
+        view = _derive("trace-evt-1")
+
+        runs = _runs(platform_ds)
+        assert len(runs) == 1
+        run = runs[0]
+        assert run["trigger_kind"] == "event"
+        assert run["inputs"]["rule_id"] == EVT_RULE_ID
+        assert run["inputs"]["source_bo"] == EVT_SOURCE_BO
+        assert run["inputs"]["target_bo"] == EVT_TARGET_BO
+        assert run["inputs"]["target_id"] == view["target"]["ids"][0]
+        assert run["inputs"]["row_count"] == 1
+        assert run["inputs"]["trace_id"] == "trace-evt-1"
+        assert run["meta"]["doc_ref"] == str(view["target"]["ids"][0])
+        assert run["idempotency_key"] == (
+            "doc_flow.created:trace-evt-1:{0}".format(WORKFLOW_KEY))
+
+    def test_when_not_matched_starts_nothing(self, env):
+        _, platform_ds = env
+        _publish(platform_ds, when="target_bo == 'other_bo'")
+
+        _derive("trace-evt-2")
+
+        assert _runs(platform_ds) == []
+
+    def test_duplicate_event_does_not_start_second_run(self, env):
+        _, platform_ds = env
+        _publish(platform_ds)
+
+        _derive("trace-evt-3", quantity=10.0)
+        _derive("trace-evt-3", quantity=10.0)
+
+        runs = _runs(platform_ds)
+        assert len(runs) == 1
+        assert runs[0]["inputs"]["trace_id"] == "trace-evt-3"
+
+    def test_trigger_failure_does_not_block_derive(self, env, monkeypatch):
+        from meta.core import workflow_trigger
+
+        _, platform_ds = env
+        _publish(platform_ds)
+
+        def boom(*args, **kwargs):
+            raise RuntimeError("trigger down")
+
+        monkeypatch.setattr(workflow_trigger, "start_runs_for_event", boom)
+
+        view = _derive("trace-evt-4")
+        assert len(view["created"]) == 1
+        assert _runs(platform_ds) == []
