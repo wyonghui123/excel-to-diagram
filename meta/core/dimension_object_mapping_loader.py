@@ -12,10 +12,13 @@ Dimension Object Mapping Loader — 加载管理维度 → BO 字段映射配置
   - get_dimension_type(dimension_code) → business | generic
   - get_value_table(dimension_code) → 通用维度的值表
   - is_filter_through_hierarchy(dimension_code) → 选中值是否自动含子孙子树 (P4-Org-01)
+  - get_parent_field(dimension_code) → generic 自引用父字段 (Q12 M3-1a)
+  - is_read_only(dimension_code) → 是否只读维度: 只过滤读, 不参与写 (Q12 M3-1a)
   - get_combination_policy() → scope_combination (AND/OR), owner_always_visible
 
 缓存策略: LRU + TTL (5min)，避免每次请求都读 YAML。
-fallback: 加载失败时返回空配置, DimensionScopeEngine 会 fallback 到硬编码 MAP.
+fallback: I/O / 解析失败时返回空配置, DimensionScopeEngine 会 fallback 到硬编码 MAP;
+配置语义错误（如 parent_field 不在白名单）→ 加载期抛 ValueError（启动即失败）。
 """
 import os
 import time
@@ -27,6 +30,10 @@ from typing import Dict, List, Optional, Any
 logger = logging.getLogger(__name__)
 
 _DEFAULT_TTL = 300  # 5 minutes
+
+# [Q12 M3-1a] generic 维度自引用父字段白名单（禁止拼接 YAML 任意列）
+_ALLOWED_PARENT_FIELDS = ('parent_id', 'reports_to_position_id')
+_DEFAULT_PARENT_FIELD = 'parent_id'
 
 
 class DimensionObjectMappingLoader:
@@ -66,6 +73,10 @@ class DimensionObjectMappingLoader:
             try:
                 with open(yaml_path, 'r', encoding='utf-8') as f:
                     raw = yaml.safe_load(f) or {}
+                # [Q12 M3-1a] 非法 parent_field 在加载期报错（不进入运行期）
+                self._validate_parent_fields(
+                    raw.get('dimension_object_mappings', [])
+                )
                 self._config = {
                     'mappings': self._index_mappings(
                         raw.get('dimension_object_mappings', [])
@@ -83,6 +94,9 @@ class DimensionObjectMappingLoader:
                     f'{len(self._config["mappings"])} dimension mappings'
                 )
                 return self._config
+            except ValueError:
+                # 配置语义错误: 向上抛出, 由调用方启动失败（不静默降级）
+                raise
             except Exception as e:
                 logger.error(
                     f'[DimensionObjectMappingLoader] load failed: {e}',
@@ -103,6 +117,24 @@ class DimensionObjectMappingLoader:
                 continue
             result[code] = m
         return result
+
+    @staticmethod
+    def _validate_parent_fields(mappings_list: List[Dict[str, Any]]) -> None:
+        """[Q12 M3-1a] 校验 generic 维度 parent_field 白名单
+
+        非法值在加载期直接抛 ValueError（启动即失败），避免运行期拼接任意列。
+        """
+        for m in mappings_list or []:
+            parent_field = m.get('parent_field')
+            if parent_field is None:
+                continue
+            if parent_field not in _ALLOWED_PARENT_FIELDS:
+                raise ValueError(
+                    f"[DimensionObjectMappingLoader] invalid parent_field "
+                    f"'{parent_field}' for dimension "
+                    f"'{m.get('dimension_code')}'; allowed: "
+                    f"{list(_ALLOWED_PARENT_FIELDS)}"
+                )
 
     # ────────────────────────────────────────
     # 查询接口
@@ -161,6 +193,26 @@ class DimensionObjectMappingLoader:
         if not m:
             return False
         return bool(m.get('filter_through_hierarchy', False))
+
+    def get_parent_field(self, dimension_code: str) -> str:
+        """[Q12 M3-1a] 获取 generic 维度自引用父字段，默认 'parent_id'
+
+        仅支持白名单字段（加载期已校验）；未登记 / 维度不存在 → 'parent_id'。
+        """
+        m = self.get_mapping(dimension_code)
+        if not m:
+            return _DEFAULT_PARENT_FIELD
+        return m.get('parent_field') or _DEFAULT_PARENT_FIELD
+
+    def is_read_only(self, dimension_code: str) -> bool:
+        """[Q12 M3-1a] 该维度是否为只读维度
+
+        只读维度仅参与读范围过滤，写路径跳过；缺省 False，保持既有维度行为不变。
+        """
+        m = self.get_mapping(dimension_code)
+        if not m:
+            return False
+        return bool(m.get('read_only', False))
 
     def get_priority(self, dimension_code: str) -> int:
         """获取维度优先级（数值越小越高）"""

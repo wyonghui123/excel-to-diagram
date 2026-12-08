@@ -18,7 +18,11 @@
 #   value_table: (仅 generic) 维度值存储表
 #   value_field: (仅 generic) 维度值表的 ID 字段
 #   filter_through_hierarchy: (仅 generic) 选中值是否自动含子孙子树
-#     沿 value_table 自引用树 (parent_id) BFS 展开, 防环（P4-Org-01 org 维度启用）
+#     沿 value_table 自引用树 BFS 展开, 防环（P4-Org-01 org 维度启用）
+#   parent_field: (仅 generic) 自引用父字段, 默认 parent_id; 白名单
+#     ['parent_id', 'reports_to_position_id'], 非法值加载期报错（Q12 position）
+#   read_only: (仅 generic) 只读维度: 参与读范围过滤, 不参与写范围判定;
+#     缺省 false, 保持既有维度行为不变（Q12 position）
 #
 # 兼容性:
 #   - 默认从该文件加载; 加载失败时 fallback 到硬编码 RESOURCE_TABLE_MAP/PARENT_FIELD_MAP
@@ -135,6 +139,26 @@ dimension_object_mappings:
         field: org_id
         filter_type: direct
 
+  # [Q12 M3-1a 2026-12-08] position 维度登记（generic，只读）:
+  #   选中职位自动含汇报子树（position.reports_to_position_id 自引用树 BFS 展开，防环）；
+  #   只读: 仅参与读范围过滤，写路径跳过（不能仅凭职位越权写）。
+  #   value_table 用实际表名 position（规格示例写 positions，实际 schema table_name=position）。
+  - dimension_code: position
+    dimension_type: generic
+    description: 职位维度（只读；选中职位自动含汇报子树）
+    value_table: position
+    value_field: id
+    filter_through_hierarchy: true
+    parent_field: reports_to_position_id
+    read_only: true
+    applies_to:
+      - bo: employee
+        field: position_id
+        filter_type: direct
+      - bo: assignment
+        field: position_id
+        filter_type: direct
+
   # [TER-M4 2026-10-26] territory 维度激活（generic，销售责任田）:
   #   选中区域自动含其子区域（territories.parent_id 自引用树 BFS 展开，防环）。
   #   与 org 正交: org 管组织边界, territory 管客户/订单的责任归属;
@@ -205,6 +229,7 @@ dimension_priority:
   domain: 30
   sub_domain: 40
   org: 50            # [P4-Org-01 已激活] 组织维度（generic，数据范围维度）
+  position: 55       # [Q12 M3-1a 已激活] 职位维度（generic，只读）
   territory: 60      # [TER-M4 已激活] 销售区域维度（generic，责任田）
   # region: 5       # 通用维度优先级通常更高
   # department: 6

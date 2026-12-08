@@ -107,15 +107,32 @@ def test_position_source_ignores_secondary_and_inactive():
     assert resolve_permission_set_ids(conn, 7, as_of='2026-06-01', include=('position',)) == []
 
 
-def test_assignment_grant_expiry():
+def test_assignment_grant_requires_active_assignment_and_unexpired_grant():
     conn = _make_ds(with_assignment=True)
+    h.seed(conn, 'employees', [{'id': 1, 'user_id': 7}])
+    h.seed(conn, 'employment', [{'id': 1, 'employee_id': 1, 'status': 'active'}])
+    h.seed(conn, 'assignment', [
+        # 主职、有效
+        {'id': 1, 'employment_id': 1, 'position_id': 10, 'is_primary': 1,
+         'status': 'active', 'effective_start_date': '2026-01-01', 'effective_end_date': None},
+        # 兼岗：临时授权可挂兼岗（M3-2c），但 position 席位角色不触发
+        {'id': 2, 'employment_id': 1, 'position_id': 11, 'is_primary': 0,
+         'status': 'active', 'effective_start_date': '2026-01-01', 'effective_end_date': None},
+        # 已结束任职：人走 / 调岗后旧授权失效
+        {'id': 3, 'employment_id': 1, 'position_id': 12, 'is_primary': 1,
+         'status': 'ended', 'effective_start_date': '2026-01-01',
+         'effective_end_date': '2026-06-30'},
+    ])
     h.seed(conn, 'assignment_permission_grant', [
-        {'id': 1, 'user_id': 7, 'permission_set_id': 301, 'expires_at': '2026-12-31 23:59:59'},
-        {'id': 2, 'user_id': 7, 'permission_set_id': 302, 'expires_at': '2026-12-01 00:00:00'},
-        {'id': 3, 'user_id': 7, 'permission_set_id': 303, 'expires_at': '2026-12-08 00:00:00'},
+        {'id': 1, 'assignment_id': 1, 'permission_set_id': 301, 'expires_at': '2026-12-31 23:59:59'},
+        {'id': 2, 'assignment_id': 1, 'permission_set_id': 302, 'expires_at': '2026-12-01 00:00:00'},
+        # 到期边界：expires_at 等于 as_of 当日即失效
+        {'id': 3, 'assignment_id': 1, 'permission_set_id': 303, 'expires_at': '2026-12-08 00:00:00'},
+        {'id': 4, 'assignment_id': 2, 'permission_set_id': 304, 'expires_at': '2026-12-31 23:59:59'},
+        {'id': 5, 'assignment_id': 3, 'permission_set_id': 305, 'expires_at': '2026-12-31 23:59:59'},
     ])
 
-    assert resolve_permission_set_ids(conn, 7, as_of='2026-12-08', include=('assignment',)) == [301]
+    assert resolve_permission_set_ids(conn, 7, as_of='2026-12-08', include=('assignment',)) == [301, 304]
 
 
 def test_missing_tables_fail_closed():

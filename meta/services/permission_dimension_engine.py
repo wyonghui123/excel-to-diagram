@@ -118,11 +118,13 @@ def expand_generic_dimension_subtree(
     value_table: str,
     value_field: str,
     value_ids: Iterable[int],
+    parent_field: str = 'parent_id',
 ) -> Set[int]:
     """[P4-Org-01] generic 维度值子树展开（沿 value_table 自引用树逐层 BFS）
 
     - 返回 {选中值} ∪ {全部子孙}; visited 防环（环上节点仅入队一次）
-    - 典型用法: org 维度 `filter_through_hierarchy: true` → orgs.parent_id 树
+    - 典型用法: org 维度 `filter_through_hierarchy: true` → orgs.parent_id 树；
+      [Q12 M3-1b] position 维度 → position.reports_to_position_id 树
     - 语义先例: OrgAdminScopeService.expand_org_scope（orgs 树 BFS + 防环）;
       本函数表名/字段名由 dimension_object_mapping.yaml 驱动，不绑定具体表
     - 查询失败 → 返回已展开部分（仅根集合），不放大范围（fail-closed）
@@ -132,10 +134,17 @@ def expand_generic_dimension_subtree(
         value_table: 维度值表（YAML value_table，如 'orgs'）
         value_field: 值表取值字段（YAML value_field，默认 'id'）
         value_ids: 选中的维度值 ID 列表
+        parent_field: 自引用父字段（YAML parent_field，默认 'parent_id'）;
+            仅允许白名单列，非法值抛 ValueError（禁止拼接任意列）
 
     Returns:
         展开后的 ID 集合（含根）
     """
+    # [Q12 M3-1b] SQL 列名白名单校验，禁止拼接来自 YAML 的任意列
+    if parent_field not in ('parent_id', 'reports_to_position_id'):
+        raise ValueError(
+            f"[Q12] invalid generic dimension parent_field: {parent_field!r}"
+        )
     result: Set[int] = set()
     current: List[int] = []
     for vid in value_ids or []:
@@ -152,7 +161,7 @@ def expand_generic_dimension_subtree(
         try:
             rows = ds.execute(
                 f"SELECT {value_field} FROM {value_table} "
-                f"WHERE parent_id IN ({ph})",
+                f"WHERE {parent_field} IN ({ph})",
                 current,
             ).fetchall()
         except Exception as e:
@@ -559,7 +568,8 @@ class PermissionDimensionEngine:
             return list(value_ids)
         expanded = expand_generic_dimension_subtree(
             self.ds, value_table,
-            loader.get_value_field(dimension_code), value_ids)
+            loader.get_value_field(dimension_code), value_ids,
+            parent_field=loader.get_parent_field(dimension_code))
         if len(expanded) > len(set(value_ids)):
             logger.debug(
                 f"[P4-Org-01] generic 维度子树展开: dimension={dimension_code}, "

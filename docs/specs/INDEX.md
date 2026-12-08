@@ -6,9 +6,9 @@
 
 ## （根目录） (379)
 
+- [HCM 权限投影与席位绑定：实现任务分解](tasks-hcm-permission-projection-2026-12-08.md) · 643 行 · 2026-12-09
 - [研究：项目类型的四层对象模型（商务层 / 履约层 / 主数据层 / 结构配置层）](spec-project-type-object-model-research-2026-10-31.md) · 319 行 · 2026-12-09
 - [HCM 基础主数据与入转调离：实施规格](spec-hcm-core-master-data-hire-transfer-exit-2026-12-08.md) · 646 行 · 2026-12-09
-- [HCM 权限投影与席位绑定：实现任务分解](tasks-hcm-permission-projection-2026-12-08.md) · 625 行 · 2026-12-08
 - [PII 可揭示目标元数据化（去硬编码）：实施规格](spec-pii-metadata-driven-targets-2026-12-08.md) · 390 行 · 2026-12-08
 - [全渠道供应链对象统一架构（OMS / 零售 / 电商）](spec-oms-supply-chain-unified-architecture-2026-12-06.md) · 4123 行 · 2026-12-08
 - [HCM L3/L4 字段加密与 PII 访问审计：实施规格（子规格）](spec-hcm-pii-encryption-access-audit-2026-12-07.md) · 433 行 · 2026-12-08

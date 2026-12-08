@@ -163,19 +163,35 @@ def _source_position(ds: Any, user_id: int, as_of_expr: str,
 
 def _source_assignment(ds: Any, user_id: int, as_of_expr: str,
                        as_of_params: Sequence[Any]) -> Set[int]:
-    if not _table_exists(ds, 'assignment_permission_grant'):
+    """临时授权来源：授权行挂 ``assignment_id``，经有效任职映射到用户。
+
+    任职本身必须在 ``as_of`` 有效；任职结束（人走 / 调岗）后，该任职下的
+    历史授权自动不再生效，避免「人走权限留」。按规格 M3-2c，临时授权可挂
+    兼岗 assignment，故不限制 ``is_primary``。
+    """
+    required = ('employees', 'employment', 'assignment', 'assignment_permission_grant')
+    if not all(_table_exists(ds, table) for table in required):
         return set()
     clause, params = _tenant_guard_clause('assignment_permission_grant', ds)
     sql = (
-        'SELECT DISTINCT permission_set_id FROM assignment_permission_grant'
+        'SELECT DISTINCT apg.permission_set_id '
+        'FROM employees e '
+        'JOIN employment emp ON emp.employee_id = e.id '
+        'JOIN assignment a ON a.employment_id = emp.id '
+        'JOIN assignment_permission_grant apg ON apg.assignment_id = a.id'
         + _where([
-            'user_id = ?',
-            'expires_at IS NOT NULL',
-            f'date(expires_at) > {as_of_expr}',
+            'e.user_id = ?',
+            "emp.status = 'active'",
+            "a.status = 'active'",
+            f'date(a.effective_start_date) <= {as_of_expr}',
+            f'(a.effective_end_date IS NULL OR date(a.effective_end_date) >= {as_of_expr})',
+            'apg.expires_at IS NOT NULL',
+            f'date(apg.expires_at) > {as_of_expr}',
             clause,
         ])
     )
-    return _fetch_ids(ds, sql, [user_id, *as_of_params, *params])
+    return _fetch_ids(ds, sql, [user_id, *as_of_params, *as_of_params,
+                                *as_of_params, *params])
 
 
 def resolve_permission_set_ids_by_source(

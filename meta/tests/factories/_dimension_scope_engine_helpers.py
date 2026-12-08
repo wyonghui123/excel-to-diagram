@@ -236,6 +236,30 @@ def seed_territory_tree(ds) -> None:
         )
 
 
+def seed_position_tree(ds) -> None:
+    """种子: position 汇报树（Q12 M3-1b position 只读维度子树展开）.
+
+    干净树: 1(CEO) → 2(VP-ENG) → 3(Director); 1 → 4(VP-FIN)
+    自引用字段: reports_to_position_id（YAML parent_field）
+    """
+    ds.execute(
+        "CREATE TABLE IF NOT EXISTS position ("
+        "id INTEGER PRIMARY KEY, title TEXT, reports_to_position_id INTEGER)"
+    )
+    rows = [
+        (1, 'CEO', None),
+        (2, 'VP-ENG', 1),
+        (3, 'Director', 2),
+        (4, 'VP-FIN', 1),
+    ]
+    for pid, title, parent in rows:
+        ds.execute(
+            "INSERT INTO position (id, title, reports_to_position_id) "
+            "VALUES (?, ?, ?)",
+            [pid, title, parent],
+        )
+
+
 def seed_v101_upward_expansion(ds) -> None:
     """种子: ps=1803, version=[2,11,12] (复刻 v1.0.1 向上/向下展开测试拓扑).
 

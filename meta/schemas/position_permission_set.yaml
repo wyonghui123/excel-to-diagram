@@ -1,0 +1,83 @@
+# ============================================
+# 岗位权限集绑定（HCM Q13 席位绑定）
+# 说明: 以 position.id 与 permission_set.id 的多对多关联表达「角色挂席位」。
+#       归属授权事实，随席位生效/失效；平台约定不写入 position 表的字段。
+#       DDL 由 meta/tools/sync_schema.py 生成，禁止手工建表。
+# ============================================
+
+id: position_permission_set
+name: 岗位权限集绑定
+table_name: position_permission_sets
+tenancy: tenant
+description: 岗位与权限集的多对多绑定（席位即权限来源）
+
+semantics:
+  meaning: 岗位权限集绑定
+  category: security_entity
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+
+  - id: position_id
+    name: 岗位ID
+    type: integer
+    db_column: position_id
+    required: true
+    description: 岗位ID（position.id）
+
+  - id: permission_set_id
+    name: 权限集ID
+    type: integer
+    db_column: permission_set_id
+    required: true
+    description: 权限集ID（permission_sets.id）
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+
+  - id: created_by
+    name: 创建人
+    type: integer
+    db_column: created_by
+    description: 创建人ID
+
+indexes:
+  # 同一岗位同一权限集只允许一行（生成器自动前置 tenant_id）
+  - fields: [position_id, permission_set_id]
+    unique: true
+    name: idx_position_permission_set_unique
+
+relations: []
+actions: []
+
+ui_view_config:
+  skip_auto_menu: true
+
+# ============================================
+# 9 模式 UI 测试配置 (auto-completed by enrich_schemas.py)
+# ============================================
+
+routes:
+  detail: /detail/position_permission_set/position_permission_set-detail
+  list: /position_permission_set-management
+
+list:
+  pagination:
+    default_page_size: 20
+    page_size_options: [10, 20, 50, 100]
+
+nested:
+  enabled: False
+
+persistence:
+  strategy: audit_log
+  survive_reload: True

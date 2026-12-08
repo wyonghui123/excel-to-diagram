@@ -147,3 +147,28 @@ actions: []
 
 ui_view_config:
   skip_auto_menu: true
+
+# Q13 席位绑定：岗位与权限集的多对多（through 表由 position_permission_set.yaml 生成 DDL）
+associations:
+  permission_sets:
+    name: permission_sets
+    label: 权限集
+    plural_label: 权限集列表
+    type: many_to_many
+    through: position_permission_sets
+    source_key: position_id
+    target_entity: permission_set
+    target_key: permission_set_id
+    description: 岗位绑定的权限集（席位即权限来源）
+    display:
+      label: 权限集
+      plural_label: 权限集
+      target_display_field: name
+      target_code_field: code
+      columns:
+        - id: code
+          label: 权限集编码
+          width: 150
+        - id: name
+          label: 权限集名称
+          width: 180

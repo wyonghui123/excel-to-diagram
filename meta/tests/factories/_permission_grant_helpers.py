@@ -26,7 +26,7 @@ CREATE TABLE permission_set_permissions (permission_set_id INTEGER, permission_i
 CREATE TABLE users (id INTEGER PRIMARY KEY{user_tenant});
 """
 
-_POSITION_DDL = """
+_EMPLOYMENT_DDL = """
 CREATE TABLE employees (id INTEGER PRIMARY KEY, user_id INTEGER);
 CREATE TABLE employment (id INTEGER PRIMARY KEY, employee_id INTEGER, status TEXT);
 CREATE TABLE assignment (
@@ -38,15 +38,19 @@ CREATE TABLE assignment (
     effective_start_date TEXT,
     effective_end_date TEXT
 );
+"""
+
+_POSITION_DDL = """
 CREATE TABLE position_permission_sets (position_id INTEGER, permission_set_id INTEGER);
 """
 
+# 真实 schema（v479）：授权行挂 assignment_id，不再有 user_id
 _ASSIGNMENT_GRANT_DDL = """
 CREATE TABLE assignment_permission_grant (
     id INTEGER PRIMARY KEY,
-    user_id INTEGER,
+    assignment_id INTEGER,
     permission_set_id INTEGER,
-    expires_at TEXT
+    expires_at TEXT{grant_tenant}
 );
 """
 
@@ -60,10 +64,12 @@ def create_grant_schema(conn: sqlite3.Connection, *, with_position: bool = False
         member_tenant=tenant_col,
         user_tenant=tenant_col,
     )
+    if with_position or with_assignment:
+        script += _EMPLOYMENT_DDL
     if with_position:
         script += _POSITION_DDL
     if with_assignment:
-        script += _ASSIGNMENT_GRANT_DDL
+        script += _ASSIGNMENT_GRANT_DDL.format(grant_tenant=tenant_col)
     conn.executescript(script)
 
 

@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-09 00:57:16.378378
+-- 生成时间: 2026-12-09 01:00:44.647113
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -190,6 +190,20 @@ CREATE TABLE IF NOT EXISTS assignment_packages (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40)
+)
+
+-- 任职临时授权: 带到期日的任职临时授权（代理 / 项目授权）：在派生席位权限之外，按 assignment 追加权限集，不物化为组织成员。到期由解析器按 expires_at > as_of 实时判定。 依据：docs/specs/tasks-hcm-permission-projection-2026-12-08.md §3 M3-2b（Q13）。
+CREATE TABLE IF NOT EXISTS assignment_permission_grant (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    assignment_id INTEGER NOT NULL,
+    permission_set_id INTEGER NOT NULL,
+    expires_at DATETIME NOT NULL,
+    reason VARCHAR(512) NOT NULL,
+    approved_by VARCHAR(64) NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
 -- 附件: 平台级附件内容，1 行 = 1 个不可变文件；业务对象经 attachment_links 多态挂接。
@@ -5127,6 +5141,16 @@ CREATE TABLE IF NOT EXISTS position (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
+-- 岗位权限集绑定: 岗位与权限集的多对多绑定（席位即权限来源）
+CREATE TABLE IF NOT EXISTS position_permission_sets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    position_id INTEGER NOT NULL,
+    permission_set_id INTEGER NOT NULL,
+    created_at DATETIME,
+    created_by INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
 -- 定价确定规则: 定价确定规则——按销售组织 / 单据类型 / 基准日决定价目表、定价过程与查找序列
 CREATE TABLE IF NOT EXISTS pricing_determinations (
     created_by VARCHAR(200),
@@ -9999,6 +10023,11 @@ CREATE INDEX IF NOT EXISTS idx_assignment_package_assignment ON assignment_packa
 CREATE INDEX IF NOT EXISTS idx_assignment_packages_tenant ON assignment_packages(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_assignment_packages_uid ON assignment_packages(uid)
 
+-- Indexes for 任职临时授权
+CREATE INDEX IF NOT EXISTS idx_assignment_permission_grant_assignment_set ON assignment_permission_grant(assignment_id, permission_set_id)
+CREATE INDEX IF NOT EXISTS idx_assignment_permission_grant_expires_at ON assignment_permission_grant(expires_at)
+CREATE INDEX IF NOT EXISTS idx_assignment_permission_grant_tenant ON assignment_permission_grant(tenant_id)
+
 -- Indexes for 附件
 CREATE INDEX IF NOT EXISTS idx_attachments_tenant ON attachments(tenant_id)
 
@@ -11442,6 +11471,10 @@ CREATE INDEX IF NOT EXISTS idx_position_org_unit ON position(org_unit_id)
 CREATE INDEX IF NOT EXISTS idx_position_reports_to ON position(reports_to_position_id)
 CREATE INDEX IF NOT EXISTS idx_position_status ON position(status)
 CREATE INDEX IF NOT EXISTS idx_position_tenant ON position(tenant_id)
+
+-- Indexes for 岗位权限集绑定
+CREATE UNIQUE INDEX IF NOT EXISTS idx_position_permission_set_unique ON position_permission_sets(tenant_id, position_id, permission_set_id)
+CREATE INDEX IF NOT EXISTS idx_position_permission_sets_tenant ON position_permission_sets(tenant_id)
 
 -- Indexes for 定价确定规则
 CREATE INDEX IF NOT EXISTS idx_pricing_determinations_rate_table_id ON pricing_determinations(rate_table_id)

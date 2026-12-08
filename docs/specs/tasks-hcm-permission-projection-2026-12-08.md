@@ -623,3 +623,21 @@ associations:
 1. 交接期「只读」的载体：本任务采用 `org_members.access_mode`；若平台后续引入独立「授权模式」表，再迁移。
 2. `employees.position_id` 投影列：若 HCM M2 决定不扩展 `employees`，Q12 的 `applies_to` 先只登记 `assignment`，员工列表维度延后。
 3. 席位绑定表的扩展列：若 schema 生成器的 through 表不含 `created_by`，优先补生成器能力，不以手写 DDL 绕过。
+
+---
+
+## 9. M3 落地记录（2026-12-09）
+
+M3 代码已落地并通过单测；position 维度**默认不登记**，`PERMISSION_RESOLVER_MODE` 默认 `legacy`，须待 G4（shadow 7 日差异 0）、G5（Q8 ≠ `disabled` 且 `reports_to_position_id` 非空率 ≥ 95%）、G6（M3-2c 矩阵签认）后再启用。
+
+| 任务 | 落点 | 测试 |
+|---|---|---|
+| M3-1a | `meta/schemas/dimension_object_mapping.yaml`（position：`reports_to_position_id` 父字段、`filter_through_hierarchy`、只读）+ `meta/core/dimension_object_mapping_loader.py` | `meta/tests/core/test_dimension_mapping_position.py` |
+| M3-1b | `meta/services/permission_dimension_engine.py`（子树父字段）、`meta/services/dimension_scope_engine.py`（`drop_read_only_dimensions`，写路径跳过只读维度） | `meta/tests/service/test_position_scope_readonly.py` |
+| M3-2a | `meta/schemas/position_permission_set.yaml`、`meta/schemas/position.yaml` 关联 | `meta/tests/service/test_position_permission_set_schema.py` |
+| M3-2b | `meta/schemas/assignment_permission_grant.yaml`、`meta/services/assignment_permission_grant_service.py`、`meta/migrations/v479__assignment_permission_grant.py` | `meta/tests/service/test_assignment_permission_grant.py` |
+| M3-2c | `meta/core/permission_grant_resolver.py`（position / assignment 来源、`as_of` 生效期） | `meta/tests/service/test_position_permission_binding.py`、`meta/tests/core/test_permission_grant_resolver.py` |
+
+**验证（2026-12-09）**：上述 6 个 M3 测试文件 51 passed；架构禁令 `test_permission_single_source.py` 2 passed；相关回归（维度引擎 / 写范围 / 权限维度 API / auth）82 passed。
+
+**生成物**：`meta/schemas/generated_schema.sql` 与 `meta/core/tenant_tables_generated.py` 已在仅含 M3 schema 的干净 worktree 重新生成（未带入并行会话的 `vendor_account` 等改动）。

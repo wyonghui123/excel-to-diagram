@@ -8,7 +8,7 @@
     + outbox 事件在同一调用内完成；事件名统一登记在 ``meta.core.event_names``。
   · 编制校验复用 ``headcount_check_service``，按岗位口径取容量与占用（C7）。
   · 投影接线复用 ``org_membership_projection_service``，主职变更后即时重算
-    ``org_members``；员工无 user_id 时投影自行跳过。
+    成员投影；员工无 user_id 时投影自行跳过。
   · 旅程为**尽力而为**：流程 / 旅程创建失败不影响主数据事务，返回 ``journey_id=None``。
   · ``request_id`` 提供时按 ``meta.core.idempotency.build_key`` 去重，重放返回首次结果。
   · 读写 / 幂等 / 事件 / 旅程等无业务工具在 ``employee_lifecycle_support``。

@@ -200,6 +200,26 @@ ALWAYS_VISIBLE_BOS = {
 }
 
 
+def drop_read_only_dimensions(
+    expanded: Dict[str, Set[int]]
+) -> Dict[str, Set[int]]:
+    """[Q12 M3-1b] 剔除只读维度（写路径专用）
+
+    YAML 标记 read_only=true 的维度（如 position）只参与读范围过滤，
+    写路径不得据其放行：剔除后 expanded 不含该维度键，写校验分支自然跳过。
+
+    返回新 dict，不修改入参；非只读维度原样保留。
+    """
+    if not expanded:
+        return expanded
+    loader = get_dimension_object_mapping_loader()
+    return {
+        code: values
+        for code, values in expanded.items()
+        if not loader.is_read_only(code)
+    }
+
+
 class DimensionScopeEngine:
 
     def __init__(self, data_source):
@@ -428,7 +448,8 @@ class DimensionScopeEngine:
             return set()
         return expand_generic_dimension_subtree(
             self._ds, value_table,
-            loader.get_value_field(dimension_code), value_ids)
+            loader.get_value_field(dimension_code), value_ids,
+            parent_field=loader.get_parent_field(dimension_code))
 
     def derive_data_conditions(self, role_id: int) -> Dict[str, str]:
         """派生每个 BO 的数据权限条件
