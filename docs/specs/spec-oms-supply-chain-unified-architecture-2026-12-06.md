@@ -1,6 +1,6 @@
 # 全渠道供应链对象统一架构（OMS / 零售 / 电商）
 
-> 状态：**评审稿 v13（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6、v21 B1–B3 架构调整方案、v22 头部高并发工程范式（异步建行/预留 TTL/分组批量）、v23 合单为事实层缺口（订单↔包裹 M:N））**
+> 状态：**评审稿 v13（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6、v21 B1–B3 架构调整方案、v22 头部高并发工程范式（异步建行/预留 TTL/分组批量）、v23 合单为事实层缺口（订单↔包裹 M:N）、v24 B2C 场景全量扫描 G1–G10）**
 > 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据、v4 逆向与拒收、v5 二次深入、v6 横向研究）
 > 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
 > 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
@@ -1822,6 +1822,86 @@ SELECT DISTINCT ol.order_id
 | **P2** | 一票多箱（`delivery_packages`） |
 
 **判断修正**：上一节写的“合单记录不做”是错的。正确结论是——**结构现在预留（成本极低，仅一次 ALTER + 校验放宽），规则放 P1**。若等到有需求再改，存量交货单抬头都要迁移，且合单事实无法追溯。
+
+### 2.7.14 B2C 场景全量扫描：10 个遗漏（G1–G10）
+
+> 按“是否影响数量账 / 是否影响完成度判定 / 是否只是缺字段”排序。前 4 个是结构性问题，其余是缺字段或缺对象。
+
+| # | 场景 | 现模型 | 缺口性质 | 等级 |
+|---|---|---|---|---|
+| **G1** | **组合品/捆绑履约** | `item_structure_explode_service` 已存在，但**销售履约未接入**；执行行会指向组合品本身 | 执行行粒度错：仓库拣不到货、库存扣不到成分 | 高 |
+| **G2** | **虚拟/服务行**（充值、服务、备注行） | `line_type_id` 有 service/text，但完成度按计划行聚合 | 服务行若进分母，订单永远“未发完” | 高（待核查 V1） |
+| **G3** | **风控挂起（hold）** | 无 hold 字段 | “确认即路由”会在风控未过时错误建行/占库存 | 高 |
+| **G4** | **预售/定金** | 无 `promise_type`；预留只有短 TTL | 定金单预留无法跨 15–30 天；尾款支付无触发点 | 高 |
+| **G5** | **渠道库存配额** | 可用量只有物理口径 | 大促缺“线上/门店/B2B 各留多少”的控制层 | 高 |
+| G6 | 发货后改地址/拦截 | 无在途指令对象 | 只能人工线下处理，无回执与审计 | 中 |
+| G7 | 换货 | `return_type=exchange` 有值，但无“换货单→新履约”关联 | 易重复计销量/收入 | 中 |
+| G8 | 退货到店（BORIS）/ 缺货补发 | 退货入库地点未限制类型；补发靠新行 | 门店退货的货权与库存归属不清 | 中 |
+| G9 | 一票多箱 | `waybill_no` 在抬头 | 已在 §2.7.13.7 记录 | 中 |
+| G10 | 大件预约配送时段 | 交付无时间窗字段 | 家具/家电类无法承诺时段 | 低 |
+
+#### 2.7.14.1 G1 组合品：必须在“计划行 → 执行行”之间展开
+
+对标证据：
+
+- **SAP** 在**销售订单层**展开销售 BOM（usage 5，项目类别 TAQ），交货单 1:1 继承，**交付层不再展开**。
+- **Shopify 原生 bundle** 按成分品记账：可用量 = 最缺成分可凑套数，售卖时扣成分库存；用“bundle SKU + 事后翻译给 3PL”的模式是超卖高发区。
+- 我方已有 `item_structure_explode_service`，能力齐备，只差在履约路径调用。
+
+方案：
+
+| 项 | 做法 |
+|---|---|
+| 展开位置 | 首次编排决策时展开：组合品计划行 → 按 BOM 生成**成分品执行行** |
+| 字段 | 执行行加 `parent_order_line_id`、`component_item_id`、`bom_qty_per`（均可空，非组合品为空） |
+| 数量 | `qty_requested` 用成分的 base UOM；组合品数量 × 用量 = 成分数量，公式 ② 比较前先换算 |
+| 订单行 | `sales_order_line.item_id` **仍是组合品**（销售、开票、退货口径不变） |
+| 可用量 | 组合品自身无库存；可用套数 = `min(成分可用 / 用量)` |
+| 阶段 | P0.5 接线；v464 只加 3 个可空列 |
+
+#### 2.7.14.2 G2 虚拟/服务行：完成度分母必须剔除
+
+需先核查（V1）：服务行当前是否也生成 `kind='delivery'` 计划行。若是，则含服务行的订单永远无法达到 `fulfilled`。
+
+方案：`sales_order_lines.fulfillment_required`（默认 true，service/text 置 false）；不建计划行/执行行；订单完成度分母只算 required 行；`free_of_charge` 赠品行仍需履约（除非是虚拟品）。
+
+#### 2.7.14.3 G3 风控挂起：在编排前置一道闸
+
+方案：`sales_orders.hold_status`（none / review / released / rejected）+ `hold_reason`；worker 取事件时先判 hold：`review` 不建行、预留保持 `soft` 并延长 TTL；`released` 重新入队；`rejected` 走取消。**禁止 hold 期间直接取消订单**（会丢真实订单）。
+
+#### 2.7.14.4 G4 预售/定金：TTL 与触发点都要变
+
+方案：计划行加 `promise_type`（stock / preorder / backorder）；preorder 的 soft 预留 `expires_at = 尾款截止时间`；尾款支付事件写入 outbox 触发编排；**未付尾款禁与现货合单**（已在 §2.7.13.5 约束）。`backorder` 用同一枚举表达“缺货待补”，不再单独建状态。
+
+#### 2.7.14.5 G5 渠道配额：在可用量之上加一层“配额”
+
+方案（P1，新表不动核心对象）：
+
+```sql
+CREATE TABLE inventory_allocation_rules (
+  tenant_id, scope_type,      -- channel / order_type / customer_group
+  scope_value, location_group_id,
+  cap_qty,                    -- 静态上限
+  ratio,                      -- 或按比例
+  effective_from, effective_to
+);
+-- available_for_sale(channel) = min(物理可用, 配额剩余)
+```
+
+Oracle 把这类规则放在 Order Promising 下的 Allocation Rules，与 ATP / Sourcing 并列——与 §2.7.9.11 的“规则分离、决策分档”一致。
+
+#### 2.7.14.6 其余四项（P1/P2，简述）
+
+- **G6 改地址/拦截**：不修改已发交付行；新增 `delivery_change_request`（reroute / intercept / return_to_sender）记录指令与承运商回执，不影响数量账。
+- **G7 换货**：`return_orders` + 新执行行（或替换单），`replacement_of_order_id` 关联，来源标记 `replacement` 不计二次销量。
+- **G8 BORIS**：`return_orders.receiving_location_id` 允许门店；入库仍走 `inventory_transactions`，货权不变。
+- **G10 预约时段**：交付加 `delivery_window_start/end`，P2。
+
+#### 2.7.14.7 对 v464 的净增量
+
+新增可空列：`parent_order_line_id`、`component_item_id`、`bom_qty_per`、`fulfillment_required`、`hold_status`、`promise_type`；改可空：`deliveries.order_id`。均为加列/放宽，**不动存量语义**。
+
+**总结**：B2C 真正的结构性漏洞只有两个——**组合品没有在执行行展开**、**服务行可能卡住完成度**；其余八项是缺字段或缺辅助对象。这也解释了为什么“头部产品的对象数量并不比我们多”：它们把这些差异放在**展开、配额、挂起、预售**四个配置层，而不是新增主干对象。
 
 ### 2.8 其他头部产品的补充研究（第一部分 / 第二部分）
 
