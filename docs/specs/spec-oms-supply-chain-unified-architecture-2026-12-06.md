@@ -1,6 +1,6 @@
 # 全渠道供应链对象统一架构（OMS / 零售 / 电商）
 
-> 状态：**评审稿 v13（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6、v21 B1–B3 架构调整方案、v22 头部高并发工程范式（异步建行/预留 TTL/分组批量）、v23 合单为事实层缺口（订单↔包裹 M:N）、v24 B2C 场景全量扫描 G1–G10）**
+> 状态：**评审稿 v13（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6、v21 B1–B3 架构调整方案、v22 头部高并发工程范式（异步建行/预留 TTL/分组批量）、v23 合单为事实层缺口（订单↔包裹 M:N）、v24 B2C 场景全量扫描 G1–G10、v25 修正 G1 展开点到计划行层并复用 G2 的 delivery_relevant）**
 > 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据、v4 逆向与拒收、v5 二次深入、v6 横向研究）
 > 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
 > 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
@@ -1825,12 +1825,12 @@ SELECT DISTINCT ol.order_id
 
 ### 2.7.14 B2C 场景全量扫描：10 个遗漏（G1–G10）
 
-> 按“是否影响数量账 / 是否影响完成度判定 / 是否只是缺字段”排序。前 4 个是结构性问题，其余是缺字段或缺对象。
+> 按“是否影响数量账 / 是否影响完成度判定 / 是否只是缺字段”排序。G1 是唯一的结构性项（展开层级）；G2–G5 是配置闸门；其余是缺字段或缺对象。
 
 | # | 场景 | 现模型 | 缺口性质 | 等级 |
 |---|---|---|---|---|
-| **G1** | **组合品/捆绑履约** | `item_structure_explode_service` 已存在，但**销售履约未接入**；执行行会指向组合品本身 | 执行行粒度错：仓库拣不到货、库存扣不到成分 | 高 |
-| **G2** | **虚拟/服务行**（充值、服务、备注行） | `line_type_id` 有 service/text，但完成度按计划行聚合 | 服务行若进分母，订单永远“未发完” | 高（待核查 V1） |
+| **G1** | **组合品/捆绑履约** | `item_structure_explode_service` 已存在但**只放行 production 用途**、且无业务调用方；若在执行行展开会污染 `delivered_qty` 汇总单位 | 展开点错（应在**计划行层**） | 高 |
+| **G2** | **虚拟/服务行**（充值、服务、备注行） | 开关 `type_definitions.delivery_relevant` 已存在且完成度已尊重，缺的是**数据配置 + 编排闸门** | 编排上线后若不判，服务行会卡完成度 | 中（V1 已闭环） |
 | **G3** | **风控挂起（hold）** | 无 hold 字段 | “确认即路由”会在风控未过时错误建行/占库存 | 高 |
 | **G4** | **预售/定金** | 无 `promise_type`；预留只有短 TTL | 定金单预留无法跨 15–30 天；尾款支付无触发点 | 高 |
 | **G5** | **渠道库存配额** | 可用量只有物理口径 | 大促缺“线上/门店/B2B 各留多少”的控制层 | 高 |
@@ -1840,30 +1840,55 @@ SELECT DISTINCT ol.order_id
 | G9 | 一票多箱 | `waybill_no` 在抬头 | 已在 §2.7.13.7 记录 | 中 |
 | G10 | 大件预约配送时段 | 交付无时间窗字段 | 家具/家电类无法承诺时段 | 低 |
 
-#### 2.7.14.1 G1 组合品：必须在“计划行 → 执行行”之间展开
+#### 2.7.14.1 G1 组合品：展开点在「计划行」，不在「执行行」（v25 修正）
 
-对标证据：
+**代码事实（本轮核查，直接决定展开位置）**
 
-- **SAP** 在**销售订单层**展开销售 BOM（usage 5，项目类别 TAQ），交货单 1:1 继承，**交付层不再展开**。
-- **Shopify 原生 bundle** 按成分品记账：可用量 = 最缺成分可凑套数，售卖时扣成分库存；用“bundle SKU + 事后翻译给 3PL”的模式是超卖高发区。
-- 我方已有 `item_structure_explode_service`，能力齐备，只差在履约路径调用。
+- `sales_order_schedules` 的数量口径绑 `line_id`，表上**没有 `item_id` / `uom_id`**；`delivered_qty` 只有两个写入口，且都按计划行整行聚合：
+  - `shipment_service._refresh_schedule_delivery`（L1139–1142）：`delivered_qty = Σ shipment_lines.qty WHERE schedule_id = ?`；
+  - 超交 R-DN-1（`shipment_service.py` L1505–1506）：`remaining = promised_qty − delivered_qty`，状态 `completed` 由 `delivered_qty >= promised_qty` 自动置位。
+- 因此**若按 v24 在执行行展开**（N 条成分执行行共用组合品的 1 条计划行），`delivered_qty` 会变成“螺丝 20 + 木板 4 + 螺丝刀 1”的混合和：单位错、成分互相污染，R-DN-1 与自动完成判定同时失真。要修就得把上述两个唯一写入口改成 BOM 感知的单位换算 + min 语义，直接违反 R-SF-05「禁止增量算术」。
+- 结论：**展开必须发生在计划行层**。与 SAP 子项（sub-item）同构——订单层展开销售 BOM，交货层 1:1 继承，交付层不再展开。
 
-方案：
+**修正后的方案**
 
 | 项 | 做法 |
 |---|---|
-| 展开位置 | 首次编排决策时展开：组合品计划行 → 按 BOM 生成**成分品执行行** |
-| 字段 | 执行行加 `parent_order_line_id`、`component_item_id`、`bom_qty_per`（均可空，非组合品为空） |
-| 数量 | `qty_requested` 用成分的 base UOM；组合品数量 × 用量 = 成分数量，公式 ② 比较前先换算 |
-| 订单行 | `sales_order_line.item_id` **仍是组合品**（销售、开票、退货口径不变） |
-| 可用量 | 组合品自身无库存；可用套数 = `min(成分可用 / 用量)` |
-| 阶段 | P0.5 接线；v464 只加 3 个可空列 |
+| 展开位置 | 首次编排：组合品计划行 → 按 `usage='sales'` 的生效 BOM 生成**成分计划行**（`schedule_kind='delivery'`，`line_id` 仍指向组合品订单行） |
+| 新增列 | `sales_order_schedules.item_id` / `uom_id` / `bom_qty_per`（+ 可选 `parent_schedule_id`）；为空即历史行为，不改语义 |
+| 数量 | 成分 `promised_qty` = 组合品承诺套数 × BOM 的 `total_qty`（已含 per 与 fixed，展开服务直接给出）；UOM = 成分 base UOM |
+| 规则改动 | 只改 R-SCH-3（同一行 delivery 合计 ≤ 行 qty）：`bom_qty_per` 非空时按 `Σ(promised_qty / bom_qty_per) ≤ line.qty` 折算，判空退化为原式 |
+| 公式 ①/② | 零改动：汇总对象变成成分计划行，汇总方式不变 |
+| 超交 / 完成度 | 零改动：R-DN-1 按成分计划行判定；`sales_order_fulfillment_service`（L254–264、L299）看到 N 条成分计划行，全部 completed 即订单行 `fulfilled` |
+| 组合品承诺展示 | 不落库：套数 = `min(floor(promised_qty / qty_per))`，日期 = `max(成分 promised_date)`，走视图/接口派生 |
+| 组合品可用量 | `min(floor(成分可用 / qty_per))`；替代料用展开结果的 `substitutes[]`，P1 启用 |
+| 不做什么 | 不建组合品自身的“套”级交付计划行——否则 `_line_status` 的 `active_cnt` 多一条永不完成的行，订单永远 `partial` |
 
-#### 2.7.14.2 G2 虚拟/服务行：完成度分母必须剔除
+**必须一并修的前置能力缺口**
 
-需先核查（V1）：服务行当前是否也生成 `kind='delivery'` 计划行。若是，则含服务行的订单永远无法达到 `fulfilled`。
+- `item_structure_explode_service.explode_item` 目前 `usage != 'production'` 直接返回空集合（L125–145），而 `meta/schemas/item_structure.yaml` L128 写“销售用途已接入订单展开”——**文档与实现不一致**；该服务全库无业务调用方（仅 `engineering_change_service` 复用其日期函数 `_covers`）。
+- 放开 `usage='sales'`（结构行本就允许存 sales，见 yaml L136），以 `explode_item(item_id, usage='sales', qty=套数)` 为唯一入口，`total_qty` 直接作为成分 `promised_qty`，编排层不重写数量公式。
+- BOM 组件允许是服务（`item_structure.yaml` L13，R11/R16）→ 服务成分同样受 G2 的 `delivery_relevant` 约束，只承载次数、不建交付计划行。
 
-方案：`sales_order_lines.fulfillment_required`（默认 true，service/text 置 false）；不建计划行/执行行；订单完成度分母只算 required 行；`free_of_charge` 赠品行仍需履约（除非是虚拟品）。
+**实施顺序**：P0 放开 sales usage + 计划行 3 列 + R-SCH-3 折算 → 编排 worker 接线 → P0.5 套数视图派生 → P1 `substitutes` / `fixed_qty` 边界。
+
+#### 2.7.14.2 G2 虚拟/服务行：开关已存在，缺的是数据与编排闸门（v25 修正）
+
+**核查结论（V1 已闭环）**
+
+- 开关已存在：`type_definitions.delivery_relevant`（`meta/schemas/line_type.yaml` L143–147，等价 SAP TVAP-LFREL），读取时 `COALESCE(...,1)` 默认真。
+- 完成度已尊重它：`sales_order_fulfillment_service._line_status`（L254–256）无交付计划行时，`delivery_relevant=false → not_applicable`；`_order_status`（L271–285）只统计 fulfilled / not_started / partial，`not_applicable` 天然不进分子分母。
+- 建单已拦截：`sales_order_guard_service` R-SCH-16（L117、L2021–2028）禁止对 `delivery_relevant=false` 的行建 delivery 计划行。
+- **现网无风险**：全库无生产代码自动生成 delivery 计划行（只自动生成 billing，`sales_order_guard_interceptor` L341–367），delivery 计划行一直靠子表手工录入。G2 是编排上线后的**前摄闸门**，不是现网 bug。
+
+**修正后的调整（比 v24 更小）**
+
+1. **不加** `sales_order_lines.fulfillment_required`——与 `delivery_relevant` 重复，v464 净增少 1 列。
+2. 数据配置：service / text / freight / misc 行类型置 `delivery_relevant=false`；material / free_of_charge 保持 true（赠品仍要发货）。
+3. 编排闸门：worker 建计划行/执行行前复用同一判定；把 `sales_order_guard_service._load_line_schedule_context`（L2128–2139）的取值抽成 core 单点（如 `meta/core/line_type_policy.py`），避免第二份 SQL。
+4. 执行行服务加不变式：`FulfillmentOrderLineService.create_lines` 对 `delivery_relevant=false` 的行拒绝（该服务目前无生产调用方，零迁移成本）。
+5. 历史巡检：列出 `type=service/text` 却存在 `schedule_kind='delivery'` 计划行的订单，人工确认后 cancel 计划行（不动 `delivered_qty` 口径）。
+6. 行级覆盖（同行类型部分要发）留 P2，现在不加。
 
 #### 2.7.14.3 G3 风控挂起：在编排前置一道闸
 
@@ -1897,11 +1922,11 @@ Oracle 把这类规则放在 Order Promising 下的 Allocation Rules，与 ATP /
 - **G8 BORIS**：`return_orders.receiving_location_id` 允许门店；入库仍走 `inventory_transactions`，货权不变。
 - **G10 预约时段**：交付加 `delivery_window_start/end`，P2。
 
-#### 2.7.14.7 对 v464 的净增量
+#### 2.7.14.7 对 v464 的净增量（v25 修正）
 
-新增可空列：`parent_order_line_id`、`component_item_id`、`bom_qty_per`、`fulfillment_required`、`hold_status`、`promise_type`；改可空：`deliveries.order_id`。均为加列/放宽，**不动存量语义**。
+新增可空列：`sales_order_schedules.item_id` / `uom_id` / `bom_qty_per`、`sales_orders.hold_status`、`sales_order_schedules.promise_type`；改可空：`deliveries.order_id`。规则改动仅 1 处（R-SCH-3 折算）。取消 v24 的 `parent_order_line_id` / `component_item_id` / `sales_order_lines.fulfillment_required`（分别由计划行 `line_id` + `item_id`、`delivery_relevant` 覆盖）。均为加列/放宽，**不动存量语义**。
 
-**总结**：B2C 真正的结构性漏洞只有两个——**组合品没有在执行行展开**、**服务行可能卡住完成度**；其余八项是缺字段或缺辅助对象。这也解释了为什么“头部产品的对象数量并不比我们多”：它们把这些差异放在**展开、配额、挂起、预售**四个配置层，而不是新增主干对象。
+**总结**（v25 修正）：B2C 真正的结构性漏洞只剩一个——**组合品的展开点放错层**（必须在计划行层，否则污染 `delivered_qty` 与超交判定）；G2 服务行经代码核查是**配置 + 闸门问题**（`delivery_relevant` 与完成度聚合都已就绪，现网无自动建计划行路径）。其余八项是缺字段或缺辅助对象。这也解释了为什么“头部产品的对象数量并不比我们多”：它们把这些差异放在**展开、配额、挂起、预售**四个配置层，而不是新增主干对象。
 
 ### 2.8 其他头部产品的补充研究（第一部分 / 第二部分）
 
