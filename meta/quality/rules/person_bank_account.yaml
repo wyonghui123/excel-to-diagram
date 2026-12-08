@@ -44,7 +44,7 @@ rules:
 
   - id: person_bank_account_no_hash_format
     object: person_bank_account
-    severity: warning
+    severity: error
     check: regex
     field: account_no_hash
     params:

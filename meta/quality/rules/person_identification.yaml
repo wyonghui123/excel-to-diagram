@@ -50,7 +50,7 @@ rules:
 
   - id: person_identification_no_hash_format
     object: person_identification
-    severity: warning
+    severity: error
     check: regex
     field: id_number_hash
     params:
