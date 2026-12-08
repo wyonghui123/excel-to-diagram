@@ -1,42 +1,26 @@
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造 key template 拦截器测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
-"""
-test_key_template_interceptor_rel.py
-[NEW 2026-06-10] BUG-1 回归测试
+# -*- coding: utf-8 -*-
+"""key template 拦截器测试合集（unit）。
 
-BUG 描述：
-  关系（relationship）创建时，key template pattern 形如
-  `{source_code}-{target_code}-{SEQ:2}`，但 interceptor 解析
-  source_code/target_code 时，base_type='source'/'target'，
-  对应的物理表是 business_objects，导致解析失败，code 生成
-  成 "--02"（只有分隔符 + 序号）。
+合并来源（测试体原样保留）：
+- meta/tests/service/test_key_template_interceptor.py（14 tests，类 TestKeyTemplateInterceptor）
+- meta/tests/service/test_key_template_interceptor_rel.py（8 tests，类 TestRelationshipKeyTemplate）
 
-修复：
-  1. 兼容 `source_bo_id` / `target_bo_id` 字段（替换 `_code` 后再加 `_bo_id`）
-  2. 对 source_bo_id/target_bo_id 强制查 business_objects 表
-
-覆盖矩阵（8 个用例）：
-
-  基本解析
-   1. test_resolve_source_code_from_business_objects
-   2. test_resolve_target_code_from_business_objects
-   3. test_resolve_both_source_and_target
-
-  端到端 code 生成
-   4. test_relationship_code_ends_with_sequence
-   5. test_relationship_sequence_increments_per_pair
-   6. test_relationship_priority_value_unchanged
-
-  边界
-   7. test_relationship_skips_when_code_provided
-   8. test_relationship_skips_when_bo_id_invalid
+原 rel 文件头部说明：
+[Bug 回归] 关系（relationship）创建时，key template pattern 形如
+`{source_code}-{target_code}-{SEQ:2}`，但 interceptor 解析 source_code/target_code
+时，base_type='source'/'target' 对应的物理表是 business_objects，导致解析失败，
+code 生成为 "--02"（只有分隔符 + 序号）。修复：兼容 source_bo_id / target_bo_id，
+并强制查 business_objects 表。
 """
 
-import pytest
 import os
 import tempfile
 
+import pytest
+
 from meta.core.datasource import get_data_source
-from meta.core.models import MetaObject
+from meta.core.models import MetaObject, MetaField, registry
 from meta.core.action_context import ActionContext
 from meta.core.key_template_engine import KeyTemplateEngine
 from meta.core.interceptors.key_template_interceptor import KeyTemplateInterceptor
@@ -44,6 +28,188 @@ from meta.core.interceptors.key_template_interceptor import KeyTemplateIntercept
 
 pytestmark = pytest.mark.unit
 
+
+# ===== 来源：test_key_template_interceptor.py =====
+
+class TestKeyTemplateInterceptor:
+
+    def setup_method(self):
+        self.db_path = os.path.join(tempfile.gettempdir(), f"test_kt_int_{os.getpid()}.db")
+        self.ds = get_data_source("sqlite", database=self.db_path)
+        self.engine = KeyTemplateEngine(self.ds)
+        self.interceptor = KeyTemplateInterceptor(engine=self.engine)
+
+    def teardown_method(self):
+        try:
+            self.ds.disconnect()
+            os.unlink(self.db_path)
+        except Exception:
+            pass
+
+    def _make_context(self, object_type, action, params):
+        meta_object = MetaObject(
+            id=object_type,
+            name=object_type,
+            table_name=object_type,
+            key_template={
+                "enabled": True,
+                "auto_suggest": True,
+                "pattern": "{service_module_code}_{SEQ:4}",
+                "separator": "_",
+                "segments": [
+                    {"type": "parent_field", "source": "service_module_code"},
+                    {"type": "separator", "value": "_"},
+                    {"type": "sequence", "name": "bo_seq", "scope": "service_module_code",
+                     "auto_detect": False, "padding": 4, "start": 1}
+                ]
+            }
+        )
+        return ActionContext(
+            meta_object=meta_object,
+            action=action,
+            params=params,
+            data_source=self.ds
+        )
+
+    def test_priority_value(self):
+        assert self.interceptor.priority == 45
+
+    def test_should_execute_create_with_kt(self):
+        ctx = self._make_context("test_obj", "crud_create", {"name": "test"})
+        assert self.interceptor.should_execute(ctx) is True
+
+    def test_should_execute_update_with_kt(self):
+        ctx = self._make_context("test_obj", "crud_update", {"name": "test"})
+        assert self.interceptor.should_execute(ctx) is False
+
+    def test_should_execute_delete_with_kt(self):
+        ctx = self._make_context("test_obj", "crud_delete", {"id": 1})
+        assert self.interceptor.should_execute(ctx) is False
+
+    def test_should_execute_create_no_kt(self):
+        meta_object = MetaObject(
+            id="no_kt_obj",
+            name="no_kt_obj",
+            table_name="no_kt_obj",
+        )
+        ctx = ActionContext(
+            meta_object=meta_object,
+            action="crud_create",
+            params={"name": "test"},
+            data_source=self.ds
+        )
+        assert self.interceptor.should_execute(ctx) is False
+
+    def test_before_action_generates_code_when_empty(self):
+        ctx = self._make_context("test_obj", "crud_create", {
+            "name": "Test Object",
+            "service_module_code": "ORDER_SVC",
+            "code": ""
+        })
+        self.interceptor.before_action(ctx)
+        assert "code" in ctx.params
+        assert ctx.params["code"].startswith("ORDER_SVC_")
+
+    def test_before_action_skips_when_code_provided(self):
+        ctx = self._make_context("test_obj", "crud_create", {
+            "name": "Test Object",
+            "service_module_code": "ORDER_SVC",
+            "code": "MY_CUSTOM_CODE"
+        })
+        self.interceptor.before_action(ctx)
+        assert ctx.params["code"] == "MY_CUSTOM_CODE"
+
+    def test_before_action_does_not_generate_on_update(self):
+        ctx = self._make_context("test_obj", "crud_update", {
+            "name": "Updated Name",
+            "code": ""
+        })
+        self.interceptor.before_action(ctx)
+        assert ctx.params["code"] == ""
+
+    def test_before_action_no_kt_config(self):
+        meta_object = MetaObject(
+            id="no_kt_obj",
+            name="no_kt_obj",
+            table_name="no_kt_obj",
+        )
+        ctx = ActionContext(
+            meta_object=meta_object,
+            action="crud_create",
+            params={"name": "test", "code": ""},
+            data_source=self.ds
+        )
+        self.interceptor.before_action(ctx)
+        assert ctx.params["code"] == ""
+
+    def test_before_action_kt_disabled(self):
+        meta_object = MetaObject(
+            id="disabled_obj",
+            name="disabled_obj",
+            table_name="disabled_obj",
+            key_template={"enabled": False, "pattern": "{code}_{SEQ:4}"}
+        )
+        ctx = ActionContext(
+            meta_object=meta_object,
+            action="crud_create",
+            params={"name": "test", "code": ""},
+            data_source=self.ds
+        )
+        self.interceptor.before_action(ctx)
+        assert ctx.params["code"] == ""
+
+    def test_before_action_auto_suggest_off(self):
+        meta_object = MetaObject(
+            id="no_suggest_obj",
+            name="no_suggest_obj",
+            table_name="no_suggest_obj",
+            key_template={
+                "enabled": True,
+                "auto_suggest": False,
+                "pattern": "{code}_{SEQ:4}"
+            }
+        )
+        ctx = ActionContext(
+            meta_object=meta_object,
+            action="crud_create",
+            params={"name": "test", "code": ""},
+            data_source=self.ds
+        )
+        self.interceptor.before_action(ctx)
+        assert ctx.params["code"] == ""
+
+    def test_before_action_no_code_key(self):
+        ctx = self._make_context("test_obj", "crud_create", {
+            "name": "Test",
+            "service_module_code": "SCM"
+        })
+        self.interceptor.before_action(ctx)
+        assert "code" in ctx.params
+        assert ctx.params["code"].startswith("SCM_")
+
+    def test_after_action_does_nothing(self):
+        ctx = self._make_context("test_obj", "crud_create", {"name": "test"})
+        assert self.interceptor.after_action(ctx) is None
+
+    def test_before_action_increments_sequence(self):
+        ctx1 = self._make_context("test_obj", "crud_create", {
+            "name": "Obj1",
+            "service_module_code": "MOD_A",
+            "code": ""
+        })
+        ctx2 = self._make_context("test_obj", "crud_create", {
+            "name": "Obj2",
+            "service_module_code": "MOD_A",
+            "code": ""
+        })
+        self.interceptor.before_action(ctx1)
+        self.interceptor.before_action(ctx2)
+        num1 = int(ctx1.params["code"].split("_")[-1])
+        num2 = int(ctx2.params["code"].split("_")[-1])
+        assert num2 == num1 + 1
+
+
+# ===== 来源：test_key_template_interceptor_rel.py =====
 
 class TestRelationshipKeyTemplate:
     """BUG-1 回归测试：REL key template 解析 source_bo_id/target_bo_id"""
