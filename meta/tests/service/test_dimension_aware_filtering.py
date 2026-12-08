@@ -218,6 +218,12 @@ class TestExportWithLeafDomains:
     def setup(self):
         self.ds = get_data_source("sqlite", database=get_test_db_path())
         init_services(self.ds)
+        # 导出路径不在 Flask 请求上下文中执行，需以 admin 线程用户绕过数据权限；
+        # 本类用例只验证层级过滤（空叶子域不被排除），与数据权限无关。
+        from meta.services.query_service import set_thread_user, clear_thread_user_id
+        set_thread_user({'user_id': 1, 'username': 'export-test', 'permissions': ['*']})
+        yield
+        clear_thread_user_id()
 
     def test_export_domain_includes_leaf_domains(self):
         """
