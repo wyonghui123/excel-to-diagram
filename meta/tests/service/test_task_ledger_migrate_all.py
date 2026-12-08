@@ -1,17 +1,25 @@
 # -*- coding: utf-8 -*-
-"""账本统一 Phase 2 测试（v165 冻结 / 跨库投影 / v166 退役）
+"""旧执行账本退役 / 跨库投影 / 决策-生效对账 CLI（ledger_migrate / decision_reconcile）。
+
+ALLOW_RAW_SQL：迁移与投影工具直连临时 SQLite 库，需 raw SQL escape hatch（conftest 按文件声明放行）。
 
 覆盖:
-  TC-LEDGER-001 v165：pending/running → cancelled，completed/failed 不动
-  TC-LEDGER-002 v165：二次执行幂等（更新 0 行）
-  TC-LEDGER-003 v165：rollback 把带标记的 cancelled 恢复为 pending
-  TC-LEDGER-004 投影工具：task_executions + task_execution_archive → task_events
-  TC-LEDGER-005 投影工具：二次执行 0 新增（幂等）
-  TC-LEDGER-006 投影工具：--dry-run 不写库；--strict 未完成退出码 1
-  TC-LEDGER-007 投影工具：库/表不可用退出码 2
-  TC-LEDGER-008 v166：有行且未授权 → 拒绝删表
-  TC-LEDGER-009 v166：授权后删表 + verify 通过
-  TC-LEDGER-010 v166：表已不存在 → 幂等 True；rollback 重建空表
+  A. 账本统一 Phase 2（v165 冻结 / 跨库投影 / v166 退役）
+     TC-LEDGER-001 v165：pending/running → cancelled，completed/failed 不动
+     TC-LEDGER-002 v165：二次执行幂等（更新 0 行）
+     TC-LEDGER-003 v165：rollback 把带标记的 cancelled 恢复为 pending
+     TC-LEDGER-004 投影工具：task_executions + task_execution_archive → task_events
+     TC-LEDGER-005 投影工具：二次执行 0 新增（幂等）
+     TC-LEDGER-006 投影工具：--dry-run 不写库；--strict 未完成退出码 1
+     TC-LEDGER-007 投影工具：库/表不可用退出码 2
+     TC-LEDGER-008 v166：有行且未授权 → 拒绝删表
+     TC-LEDGER-009 v166：授权后删表 + verify 通过
+     TC-LEDGER-010 v166：表已不存在 → 幂等 True；rollback 重建空表
+  B. 决策-生效跨库对账 CLI（B3 接线点②跨库分支）
+     1. 库文件不存在 → 退出码 2（不静默新建空库）
+     2. 干净库 → 退出码 0
+     3. 存在 findings + --strict → 退出码 1
+     4. 注入参数非法 JSON / 类型不符 → 退出码 2
 """
 import json
 import os
@@ -22,13 +30,13 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-# 迁移/投影工具直连临时 SQLite 库，需 raw SQL escape hatch（conftest 按文件声明放行）。
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 from meta.core.task_infra_schema import TASK_EXECUTION_DDL  # noqa: E402
 from meta.migrations import v165__freeze_task_executions as v165  # noqa: E402
 from meta.migrations import v166__retire_task_execution_ledger as v166  # noqa: E402
 from meta.tools import task_execution_ledger_migrate as ledger  # noqa: E402
+from meta.tools.task_decision_reconcile import main
 
 ARCHIVE_TABLE = 'task_execution_archive'
 ARCHIVE_DDL = TASK_EXECUTION_DDL.replace(
@@ -373,3 +381,55 @@ def test_v166_rollback_recreates_empty_table(tmp_path, monkeypatch):
     assert _scalar(db, 'SELECT COUNT(*) FROM "{0}"'.format(v165.TABLE)) == 0
     # archive 不回滚（结构与数据均由 v158 负责）
     assert not _table_exists(db, ARCHIVE_TABLE)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# B. 决策-生效对账 CLI（B3）
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _build_db(tmp_path, name="b3_cli.db", *, with_done_task=False):
+    from meta.core.datasource import get_data_source
+    from meta.core.task_schema import ensure_task_tables
+
+    path = str(tmp_path / name)
+    ds = get_data_source("sqlite", database=path)
+    with ds.transaction():
+        ensure_task_tables(ds)
+        if with_done_task:
+            from datetime import datetime
+
+            now = datetime.now().isoformat(timespec="seconds")
+            ds.execute(
+                "INSERT INTO tasks (id, title, type, status, executor_type, "
+                "created_at, updated_at) VALUES (?, ?, 'approval', 'done', 'system', ?, ?)",
+                ("T-BAD", "审批任务", now, now),
+            )
+    return path
+
+
+def test_TC_B3CLI_001_库不存在退出2(tmp_path):
+    assert main(["--db", str(tmp_path / "missing.db")]) == 2
+
+
+def test_TC_B3CLI_002_干净库退出0(tmp_path, capsys):
+    db = _build_db(tmp_path)
+
+    assert main(["--db", db]) == 0
+    assert "[OK] 无发现" in capsys.readouterr().out
+
+
+def test_TC_B3CLI_003_strict有发现退出1(tmp_path, capsys):
+    db = _build_db(tmp_path, with_done_task=True)
+    capsys.readouterr()          # 丢弃建库阶段的 datasource 写告警，避免污染 JSON 解析
+
+    assert main(["--db", db, "--strict", "--json"]) == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["count"] == 1
+    assert payload["findings"][0]["kind"] == "done_without_effect"
+
+
+def test_TC_B3CLI_004_注入参数非法退出2(tmp_path, capsys):
+    db = _build_db(tmp_path)
+
+    assert main(["--db", db, "--current-statuses-json", "{not json"]) == 2
+    assert "[ERROR]" in capsys.readouterr().out
