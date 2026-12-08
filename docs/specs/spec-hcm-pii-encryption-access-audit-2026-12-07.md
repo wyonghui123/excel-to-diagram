@@ -1,7 +1,7 @@
 # HCM L3/L4 字段加密与 PII 访问审计：实施规格（子规格）
 
 > v0.1 · 2026-12-07 · 性质：**实现规格（子规格）**
-> 状态：P0 / P1 已实现（v464–v469，2026-12-08）；P2 运维加固待做；AC2 的 DQ 升级待做
+> 状态：P0 / P1 已实现（v464–v469，2026-12-08）；AC2 已完成（2026-12-08，平台以 `severity: error` 作为 block）；P2 运维加固待做
 > 上游：[人员信息、资质、外派与外部用工：实施规格](./spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md) C10 / §8.2 / §8.3 / §9 / §11
 > 现状基线：2026-12-07 仓库快照（`d:\filework\excel-to-diagram`）
 > 定位：主规格只声明了「L3/L4 走字段加密 + 独立权限 + 访问审计 + 双人授权」，本子规格把**密钥、密文格式、写入/读取链路、审计表、导出闸门、验收与迁移**细化到可实现、可测试。
@@ -22,7 +22,7 @@
 | D-PII-07 | 新增只追加的 `access_audit_logs` 表 | 迁移 `v464__access_audit_log.py`（以提交时实际最大版本 +1 为准）；成功与拒绝都写；禁止 UPDATE/DELETE |
 | D-PII-08 | 权限码按仓库单段规范落地 | `{bo}:{action}`（v249 收敛口径）；主规格 §8.1 的 `person.bank.decrypt` 等点号名为逻辑名 |
 | D-PII-09 | 导出：L3 审批 + 水印 + 一次性下载；L4 禁止 | 复用审批内核；下载 token TTL 24h；L4 只允许聚合/脱敏结果 |
-| D-PII-10 | 哈希 DQ 规则从 warning 升为 block 有前置条件 | 完成存量回填 + 全链路写入唯一入口后升级 `person_bank_account.yaml` / `person_identification.yaml` 的 regex 严重度 |
+| D-PII-10 | 哈希 DQ 规则从 warning 升为 block 有前置条件（已完成 2026-12-08） | 存量回填完成 + 写入入口唯一后，已将 `person_bank_account.yaml` / `person_identification.yaml` 的 regex 严重度升为 `error`（平台 `SEVERITIES` 不含 `block`，`error` 即阻断级） |
 | D-PII-11 | 开发/测试可用内置密钥，生产缺失即启动失败 | `APP_ENV in {dev,test}` 才降级；`doctor` 校验 KEK 长度/存在性 |
 | D-PII-12 | 新增运行期依赖 `cryptography` | 先改根 `requirements.txt`（唯一真源），同步部署最小集 `meta/requirements.txt` |
 
@@ -60,6 +60,8 @@
 | 双人授权 | `meta/core/task_state_machine.py:115` `requires_four_eyes`；`type=approval` 时强制 | 可复用；尚未与 PII 揭示流程接线 |
 | 日志脱敏 | `meta/core/security/sensitive_fields.py` 单一声明表（`id_number` 已列入日志文本键） | 未覆盖 `*_encrypted` / `*_hash` / `iban` 字段 id |
 | 导出 | 读面脱敏与导出链路共用 `sensitivity` 声明（`field_masking_service` 注释所述） | 无敏感导出审批、水印、有效期、下载审计 |
+
+> 上表为 2026-12-07 起草时的差距快照；当前实施状态以 §12 验收与 §13 里程碑为准（P0/P1 已闭环，AC2 已于 2026-12-08 完成）。
 
 ---
 
@@ -358,7 +360,7 @@ GET /api/v2/security/access-audit?from=&to=&user_id=&object_type=&object_id=&fie
 
 1. **v464**：建 `access_audit_logs`、`pii_reveal_grants`、触发器与索引；播种权限码；补齐五表 `*_last4` 列（`PRAGMA table_info` 判列，幂等）。
 2. **回填**：扫描 `*_encrypted` 非空且**不以 `enc:` 开头**的行 ⇒ 视为明文，分批（500 行）加密并写回，同时计算哈希与末四位；回填期间该表读取拦截（返回 `PII_BACKFILL_IN_PROGRESS`）。当前仓库为新表，预期回填 0 行，但保留守门逻辑。
-3. **升级 DQ**：回填完成且写入入口唯一后，把两表哈希 regex 规则 severity 由 `warning` 升为 `block`（D-PII-10）。
+3. **升级 DQ（已完成 2026-12-08）**：回填完成且写入入口唯一后，两表哈希 regex 规则 severity 已由 `warning` 升为 `error`（D-PII-10；平台阻断级即 `error`）。
 4. **回滚**：列保留（SQLite 删列需重建表）；审计表与触发器**不删除**；加密开关可用 `PII_ENCRYPTION_ENABLED=0` 临时关闭写入加密（读取仍兼容明文），仅限故障处置并写审计。
 
 ---
@@ -384,7 +386,7 @@ GET /api/v2/security/access-audit?from=&to=&user_id=&object_type=&object_id=&fie
 ## 12. 验收标准
 
 - [x] AC1 已标注表的密文列写入后 DB 中不存在明文，`enc:v1:` 前缀 100% 覆盖（实际加密列 3 个：`id_number_encrypted` / `account_no_encrypted` / `iban`；`dependents` 按 §2.2 决策 P0 不加密；测试：`test_pii_field_guard.py` / `test_pii_crypto.py`）。
-- [ ] AC2 哈希列均为 64 位小写十六进制、同值跨入口稳定（已满足）；**DQ regex 仍为 `warning`，尚未升 `block`**。
+- [x] AC2 哈希列均为 64 位小写十六进制、同值跨入口稳定；DQ regex 已由 `warning` 升为阻断级（2026-12-08，`severity: error`；平台严重度枚举为 error/warning/info，无字面 `block`）。
 - [x] AC3 列表/详情默认只返回掩码；响应中无 `*_encrypted` / `*_hash` 原值（测试：`test_field_masking.py` 23 passed）。
 - [x] AC4 无 `*:decrypt` 权限调揭示接口 ⇒ 403 且 `access_audit_logs` 有 denied 记录（测试：`test_pii_reveal_api.py` 18 passed）。
 - [x] AC5 揭示成功 ⇒ 明文仅一次返回，响应头 `no-store`，审计 success（同上）。
@@ -427,5 +429,5 @@ GET /api/v2/security/access-audit?from=&to=&user_id=&object_type=&object_id=&fie
 
 - 主规格 C10 / §8.2 / §8.3 的落地细节以本子规格为准；字段命名冲突时以本子规格 §2 的列级矩阵为准。
 - 主规格 §11「L3/L4 字段加密与访问审计生效」保持未勾选，按本规格 P0/P1 完成后逐条勾选（对应 §12 AC1–AC12）。
-- DQ：本规格完成后，`meta/quality/rules/person_bank_account.yaml` 与 `person_identification.yaml` 的哈希 regex 严重度升级为 block（与主规格 DQ3 对齐）。
+- DQ：`meta/quality/rules/person_bank_account.yaml` 与 `person_identification.yaml` 的哈希 regex 严重度已升为 `error`（阻断级，2026-12-08；与主规格 DQ3 对齐）。
 - 与平台通用能力规格的边界：审计保留策略沿用 D-PC-16；幂等键沿用 D-PC-07/14；审批复用既有审批内核，不新建流程引擎。
