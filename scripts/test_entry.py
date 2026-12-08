@@ -160,7 +160,8 @@ def build_pytest_cmd(args) -> list:
         # [TEST-EFF P1-9] 全量改 -q: 1.5 万条用例的 -v 输出本身是可观的 I/O/渲染开销
         # [TEST-EFF P2] 并行度默认 2: 4 个 worker 曾在 32GB 机器上把整机推到
         # "can't start new thread" 临界, 连带拖死 IDE。可用 TEST_MAX_WORKERS 覆盖(1..8)
-        cmd += [str(TEST_DIR), '-n', str(_max_workers()), '-q', '--tb=short']
+        cmd += [str(TEST_DIR), '-n', str(_max_workers()), '-q', '--tb=short',
+                f'--durations={args.durations}']
     elif args.failed:
         # [TEST-EFF P1-6] 只按上一轮落盘的 failed nodeid 精确重跑; 清单由
         # _resolve_failed_scope() 在 main() 里解析, 空清单已提前返回。
@@ -662,15 +663,26 @@ def _drop_stale_snapshot() -> None:
 # [TEST-EFF P1-3c] 分段执行: 全量单进程会累积到 ~2GB 基线, 叠加导出类用例的
 # 1.3GB 尖峰后, 在 ~35% 处触发 4GB 熔断 (exit -3)。把文件切成 N 批, 每批独立
 # pytest 进程 (并行度仍由 TEST_MAX_WORKERS 决定), 跑完即退出把内存还给系统, 最后汇总各批 P/F/E/S。
+_TEST_FILES_CACHE = (None, [])
+
+
 def _collect_test_files() -> list:
-    """收集待跑测试文件 (与 conftest 的 collect_ignore 对齐)。"""
+    """收集待跑测试文件 (与 conftest 的 collect_ignore 对齐)。
+
+    单轮内被多处调用 (分段/分片/全量守卫), 按 TEST_DIR 缓存避免重复 rglob。
+    """
+    global _TEST_FILES_CACHE
+    key = str(TEST_DIR)
+    if _TEST_FILES_CACHE[0] == key:
+        return list(_TEST_FILES_CACHE[1])
     ignored = {'test_export_e2e.py'}
     files = []
     for p in sorted(TEST_DIR.rglob('test_*.py')):
         if '__pycache__' in p.parts or p.name in ignored:
             continue
         files.append(str(p))
-    return files
+    _TEST_FILES_CACHE = (key, files)
+    return list(files)
 
 
 _GENERIC_TOKENS = {
@@ -1267,8 +1279,6 @@ def main() -> int:
         RESULTS_DIR = PROJECT_ROOT / 'test_temp'
         RESULTS_DIR.mkdir(exist_ok=True)
 
-    _cleanup_stale_temp_dirs()
-
     # [P0] 自动分配 AGENT_PORT (避免 3010 默认冲突)
     if args.port is None:
         if not os.environ.get('AGENT_PORT'):
@@ -1283,6 +1293,9 @@ def main() -> int:
 
     if args.status:
         return show_status()
+
+    # 状态查询不需要清理临时目录: 放到 status 分支之后, 避免纯查询也扫描/删除
+    _cleanup_stale_temp_dirs()
 
     # [TEST-LAYER B2] 执行画像与分片/全量的互斥校验
     selector_flags = ('all', 'unit', 'integration', 'fast', 'failed', 'skip',
