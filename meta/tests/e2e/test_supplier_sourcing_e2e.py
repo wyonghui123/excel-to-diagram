@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# ALLOW_RAW_SQL: 复用 test_supplier_sourcing 的临时库夹具，在临时库补请购 /
+# ALLOW_RAW_SQL: 复用 test_supplier_sourcing_all 的临时库夹具，在临时库补请购 /
 #   单据流 / 汇率 / UOM 换算表；不触碰生产库。
 """供应商寻源端到端与负例（spec §17.6 / §19.2）
 
@@ -42,7 +42,7 @@ from meta.services.supplier_negotiation_service import (
 )
 from meta.services.supplier_response_service import submit_response
 from meta.tests.inventory_test_doubles import MemDS
-from meta.tests.service.test_supplier_sourcing import (
+from meta.tests.service.test_supplier_sourcing_all import (
     DUE_FUTURE,
     DUE_PAST,
     STAMP,

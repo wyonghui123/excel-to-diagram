@@ -1,12 +1,18 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 本文件用裸 sqlite3 构造最小平台底座表 + 直接插入测试数据，
-#   v325 迁移函数本身以裸连接读写，测试必须复用同一临时库；不触碰生产库。
-"""供应商寻源 P0：迁移 / 发布 / 关闭 / 取消 / 转 RFQ / 报价修订（spec §11）
+#   v325/v327 迁移函数本身以裸连接读写，测试必须复用同一临时库；不触碰生产库。
+"""供应商寻源全链路验收（spec §11 / §16.2 / §17.3.3 / §18.3.1 / §19.3）
+
+合并自:
+  · test_supplier_sourcing.py（P0 迁移 / 发布 / 关闭 / 取消 / 转 RFQ / 报价修订 / 请购转寻源）
+  · test_supplier_sourcing_flow.py（v327 单据流规则与边回填）
+  · test_supplier_sourcing_import.py（受限 Excel 导入 I1-I6 + 端点上传）
 
 依据：
   - `meta/migrations/v325__supplier_sourcing.py`（表 / 列 / 索引 / 种子）
+  - `meta/migrations/v327__supplier_sourcing_flow.py`（单据流规则 / 边回填）
   - `meta/services/supplier_negotiation_service.py` / `supplier_response_service.py`
-  - spec.md §6.1 / §6.2 / §11
+  - spec.md §6.1 / §6.2 / §11 / §16.2 / §19.3
 
 口径：
   · 每个用例独立临时库（`tmp_path`），先建最小平台底座表再跑真实 `migrate`；
@@ -14,8 +20,8 @@
   · 报价修订 N-24：同供应商 `revision_no` 递增，有效响应只取最新且排除 withdrawn。
 
 本文件同时提供 `build_db / create_negotiation / add_response` 等夹具函数，
-供 `test_supplier_compare_api.py` 与 `test_supplier_award.py` 复用，避免
-三份 DDL 漂移。
+供 `test_supplier_compare_api.py` 与 `test_supplier_award_all.py` 复用，避免
+多份 DDL 漂移。
 """
 
 import io
@@ -26,10 +32,22 @@ from contextlib import redirect_stdout
 from types import SimpleNamespace
 
 import pytest
+from flask import Flask
+from openpyxl import Workbook
 
+import meta.api.decorators as api_decorators
+import meta.services.auth_middleware as auth_mw
+from meta.api.supplier_sourcing_api import (
+    init_supplier_sourcing_services,
+    supplier_sourcing_bp,
+)
+from meta.core.doc_flow_rule_store import ensure_doc_flow_rule_table
+from meta.migrations import v231__doc_flow_transfer_doc_rules as v231
 from meta.migrations import v325__supplier_sourcing as v325
-from meta.tests.shared.db_schema import create_audit_logs
+from meta.migrations import v327__supplier_sourcing_flow as v327
+from meta.services.doc_flow_service import DocFlowService
 from meta.services.stage_indicator_service import describe_stages
+from meta.services.supplier_award_service import award
 from meta.services.supplier_negotiation_service import (
     SupplierSourcingError,
     cancel,
@@ -39,12 +57,19 @@ from meta.services.supplier_negotiation_service import (
     create_from_requisition as create_from_requisition_record,
     effective_responses,
     publish,
+    start_evaluation,
 )
 from meta.services.supplier_response_service import (
     submit_response,
     withdraw_response,
 )
+from meta.services.supplier_sourcing_import_service import (
+    LINE_OBJECT,
+    SUPPLIER_OBJECT,
+    import_children,
+)
 from meta.tests.inventory_test_doubles import MemDS
+from meta.tests.shared.db_schema import create_audit_logs
 
 pytestmark = pytest.mark.integration
 
@@ -885,3 +910,479 @@ def test_create_from_requisition_rejects_duplicate_sourcing(tmp_path):
 
     assert exc.value.code == 'VALIDATION_FAILED'
     assert exc.value.extra.get('field') == 'line_ids'
+
+
+# -------------------------------------- 来源: test_supplier_sourcing_flow
+
+class _FlowDS(MemDS):
+    """MemDS + insert（派生引擎写边走 ds.insert）。"""
+
+    def insert(self, table, data):
+        cols = list(data)
+        cur = self.conn.execute(
+            'INSERT INTO %s (%s) VALUES (%s)'
+            % (table, ', '.join(cols), ', '.join('?' * len(cols))),
+            [data[c] for c in cols])
+        return cur.lastrowid
+
+
+def _ensure_registry():
+    """单文件运行时不依赖 conftest 的 schema 加载。"""
+    from meta.core.models import registry
+    if not registry._initialized:
+        from meta.core.yaml_loader import (
+            get_yaml_schema_dir, register_from_directory,
+        )
+        schema_dir = get_yaml_schema_dir()
+        if schema_dir:
+            register_from_directory(schema_dir)
+
+
+def _enable_flow(db_path, ds):
+    """临时库补 doc_flow 表 / 视图 + 跑 v327 迁移（规则 + 回填）。"""
+    ensure_doc_flow_rule_table(ds)
+    ds.execute(v231.EDGE_TABLE_DDL)
+    for _name, ddl in v231.EDGE_INDEXES:
+        ds.execute(ddl)
+    ds.execute(v231.CONSUMED_VIEW_DDL)
+    ds.commit()
+    assert v327.migrate(str(db_path)) is True
+
+
+@pytest.fixture(autouse=True)
+def _platform_is_app(monkeypatch):
+    """attach_edge 的平台库回退到应用库（单库测试口径）。"""
+    from meta.core import datasource
+    monkeypatch.setattr(datasource, 'get_platform_data_source', lambda: None)
+    _ensure_registry()
+    yield
+
+
+def _edges(ds, rule_id):
+    return ds.query(
+        'SELECT * FROM doc_flow_edges WHERE rule_id = ? ORDER BY id', [rule_id])
+
+
+def _insert_v327_requisition(ds):
+    ds.execute(
+        'CREATE TABLE IF NOT EXISTS requisitions ('
+        ' id INTEGER PRIMARY KEY AUTOINCREMENT, requisition_no TEXT,'
+        " status TEXT DEFAULT 'draft', requester_org_id INTEGER,"
+        ' deliver_to_org_id INTEGER, need_date TEXT, created_at TEXT,'
+        ' updated_at TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')
+    ds.execute(
+        'CREATE TABLE IF NOT EXISTS requisition_lines ('
+        ' id INTEGER PRIMARY KEY AUTOINCREMENT, requisition_id INTEGER,'
+        ' line_no TEXT, line_type TEXT, item_id INTEGER, description TEXT,'
+        ' qty REAL, uom_id INTEGER, need_date TEXT,'
+        " status TEXT DEFAULT 'open', created_at TEXT, updated_at TEXT,"
+        ' tenant_id INTEGER NOT NULL DEFAULT 1)')
+    cursor = ds.execute(
+        'INSERT INTO requisitions (requisition_no, status, requester_org_id, '
+        ' deliver_to_org_id, need_date, created_at, updated_at) '
+        "VALUES ('REQ-V327', 'approved', 1, 1, ?, ?, ?)",
+        [DUE_FUTURE, STAMP, STAMP])
+    requisition_id = cursor.lastrowid
+    line_ids = []
+    for line_no, qty in (('10', 3), ('20', 4)):
+        line_cursor = ds.execute(
+            'INSERT INTO requisition_lines (requisition_id, line_no, line_type, '
+            ' description, qty, uom_id, status, created_at, updated_at) '
+            "VALUES (?, ?, 'goods', ?, ?, 3, 'open', ?, ?)",
+            [requisition_id, line_no, '需求 {0}'.format(line_no), qty,
+             STAMP, STAMP])
+        line_ids.append(line_cursor.lastrowid)
+    ds.commit()
+    return requisition_id, line_ids
+
+
+def test_migration_registers_rules_and_params_idempotently(tmp_path):
+    db_path = tmp_path / 'platform.db'
+    conn = sqlite3.connect(str(db_path))
+    ensure_doc_flow_rule_table(MemDS(conn))
+    conn.execute(v231.EDGE_TABLE_DDL)
+    for _name, ddl in v231.EDGE_INDEXES:
+        conn.execute(ddl)
+    conn.execute(v231.CONSUMED_VIEW_DDL)
+    conn.execute(
+        'CREATE TABLE control_parameter_defs ('
+        ' id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, name TEXT,'
+        ' domain TEXT, value_type TEXT, target_bo TEXT, default_value TEXT,'
+        ' description TEXT, status TEXT, created_at TEXT)')
+    conn.commit()
+
+    assert v327.migrate(str(db_path)) is True
+    assert v327.migrate(str(db_path)) is True  # 幂等重放
+    result = v327.verify(str(db_path))
+    assert result['ok'] is True
+    assert result['checks']['rules_active'] is True
+
+    rows = conn.execute(
+        'SELECT rule_id, source_bo, target_bo, source_qty_field, '
+        'target_qty_field, pool, status FROM doc_flow_rule '
+        'WHERE rule_id IN (?, ?, ?) ORDER BY rule_id',
+        [rule['rule_id'] for rule in v327.RULES]).fetchall()
+    assert rows == [
+        ('REQ_TO_SOURCING', 'requisition_line', 'supplier_negotiation_line',
+         'qty', 'qty', 'sourcing', 'active'),
+        ('SOURCING_TO_CONTRACT', 'supplier_negotiation_line',
+         'purchase_contract_line', 'qty', 'contract_qty', 'contract', 'active'),
+        ('SOURCING_TO_PO', 'supplier_negotiation_line', 'purchase_order_line',
+         'qty', 'qty', 'po', 'active'),
+    ]
+    params = dict(conn.execute(
+        'SELECT code, default_value FROM control_parameter_defs').fetchall())
+    assert params == {
+        'supplier_sourcing.allow_expired_award': '0',
+        'supplier_sourcing.fx_rate_type': 'spot',
+    }
+    conn.close()
+
+
+def test_create_from_requisition_writes_sourcing_edge(tmp_path):
+    conn, base = build_db(tmp_path, 'req_flow.db')
+    ds = _FlowDS(conn)
+    _enable_flow(tmp_path / 'req_flow.db', ds)
+    requisition_id, requisition_line_ids = _insert_v327_requisition(ds)
+
+    result = create_from_requisition_record(ds, {
+        'requisition_id': requisition_id,
+        'line_ids': requisition_line_ids,
+        'buyer_user_id': 1,
+        'due_at': DUE_FUTURE,
+        'supplier_ids': [SUPPLIER_A],
+    }, user_id='tester', now=STAMP)
+
+    edges = _edges(ds, 'REQ_TO_SOURCING')
+    assert len(edges) == len(requisition_line_ids) == 2
+    assert {edge['source_id'] for edge in edges} == {
+        str(line_id) for line_id in requisition_line_ids}
+    assert {edge['target_id'] for edge in edges} == {
+        str(line_id) for line_id in result['line_ids']}
+    assert {edge['pool'] for edge in edges} == {'sourcing'}
+    assert {edge['status'] for edge in edges} == {'active'}
+
+    trace = DocFlowService(ds, ds).list_edges(
+        source_bo='requisition_line', source_id=requisition_line_ids[0])
+    assert trace['total'] == 1
+    assert trace['items'][0]['target_bo'] == 'supplier_negotiation_line'
+
+    # 迁移重复回填：运行时边已存在 → 7 元组幂等，零新增
+    assert v327.migrate(str(tmp_path / 'req_flow.db')) is True
+    assert len(_edges(ds, 'REQ_TO_SOURCING')) == 2
+    conn.close()
+
+
+def test_award_po_writes_sourcing_to_po_edge(tmp_path):
+    conn, base = build_db(tmp_path, 'award_flow.db')
+    ds = _FlowDS(conn)
+    _enable_flow(tmp_path / 'award_flow.db', ds)
+
+    negotiation_id, line_ids = create_negotiation(
+        ds, line_qtys=(100, 50), supplier_ids=(SUPPLIER_A,),
+        due_at=DUE_FUTURE, award_outcome='po')
+    publish(ds, negotiation_id, user_id=1)
+    close(ds, negotiation_id, user_id=1)
+    start_evaluation(ds, negotiation_id, user_id=1)
+    response_id = submit_response(
+        ds, negotiation_id,
+        {'supplier_party_id': SUPPLIER_A,
+         'lines': [
+             {'negotiation_line_id': line_ids[0], 'qty': 60, 'unit_price': 10},
+             {'negotiation_line_id': line_ids[1], 'qty': 50, 'unit_price': 20},
+         ]},
+        user_id=1)['response_id']
+
+    award(ds, negotiation_id, [
+        {'response_line_id': response_line_id_of(ds, response_id, line_ids[0]),
+         'awarded_qty': 60},
+        {'response_line_id': response_line_id_of(ds, response_id, line_ids[1]),
+         'awarded_qty': 50},
+    ], user_id=1)
+
+    po_lines = ds.query(
+        'SELECT id, qty FROM purchase_order_lines ORDER BY id')
+    assert len(po_lines) == 2
+    edges = _edges(ds, 'SOURCING_TO_PO')
+    assert len(edges) == 2
+    assert {edge['source_id'] for edge in edges} == {
+        str(line_id) for line_id in line_ids}
+    assert {edge['target_id'] for edge in edges} == {
+        str(row['id']) for row in po_lines}
+    assert {edge['pool'] for edge in edges} == {'po'}
+    assert sum(float(edge['quantity']) for edge in edges) == pytest.approx(110.0)
+    conn.close()
+
+
+# ------------------------------------ 来源: test_supplier_sourcing_import
+
+AUTH_HEADERS = {'Authorization': 'Bearer supplier-import-test'}
+
+
+class _ImportDS(MemDS):
+    """MemDS + insert/update/find_by_id（导入内核经 ActionExecutor 写库）。"""
+
+    def insert(self, table, data):
+        cols = list(data)
+        cur = self.conn.execute(
+            'INSERT INTO %s (%s) VALUES (%s)'
+            % (table, ', '.join(cols), ', '.join('?' * len(cols))),
+            [data[c] for c in cols])
+        return cur.lastrowid
+
+    def update(self, table, record_id, data):
+        cols = list(data)
+        self.conn.execute(
+            'UPDATE %s SET %s WHERE id = ?'
+            % (table, ', '.join('{0} = ?'.format(c) for c in cols)),
+            [data[c] for c in cols] + [record_id])
+        self.conn.commit()
+        return True
+
+    def find_by_id(self, table, record_id):
+        rows = self.query(
+            'SELECT * FROM {0} WHERE id = ?'.format(table), [record_id])
+        return rows[0] if rows else None
+
+
+class _StubTokenService:
+    @staticmethod
+    def verify_token(token):
+        return {'user_id': 1, 'username': 'tester', 'token_version': 0}
+
+
+class _StubBlacklist:
+    @staticmethod
+    def is_blacklisted(token):
+        return False
+
+
+@pytest.fixture(autouse=True)
+def _platform_is_app_import(monkeypatch):
+    from meta.core import datasource
+    monkeypatch.setattr(datasource, 'get_platform_data_source', lambda: None)
+    from meta.core.models import registry
+    if not registry._initialized:
+        from meta.core.yaml_loader import (
+            get_yaml_schema_dir, register_from_directory,
+        )
+        schema_dir = get_yaml_schema_dir()
+        if schema_dir:
+            register_from_directory(schema_dir)
+    yield
+
+
+def _ds_for(tmp_path, name):
+    conn, _base = build_db(tmp_path, name)
+    return conn, _ImportDS(conn)
+
+
+def _write_xlsx(tmp_path, name, headers, rows):
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(headers)
+    for row in rows:
+        sheet.append(row)
+    path = tmp_path / name
+    workbook.save(str(path))
+    return str(path)
+
+
+def _draft_negotiation(ds):
+    negotiation_id, line_ids = create_negotiation(
+        ds, line_qtys=(10,), supplier_ids=(SUPPLIER_A,), due_at=DUE_FUTURE)
+    return negotiation_id, line_ids
+
+
+# ---------------------------------------------------------------------------
+# I1 draft 导入 2 行 + upsert
+# ---------------------------------------------------------------------------
+@pytest.mark.api
+def test_import_lines_into_draft_and_upsert(tmp_path):
+    conn, ds = _ds_for(tmp_path, 'import_lines.db')
+    negotiation_id, line_ids = _draft_negotiation(ds)
+    path = _write_xlsx(
+        tmp_path, 'lines.xlsx',
+        ['行号', '描述', '数量', '单位', '备注'],
+        [[30, '新增行 A', 5, 3, '首轮'], [40, '新增行 B', 6, 3, '首轮']])
+
+    result = import_children(ds, negotiation_id, LINE_OBJECT, path,
+                             mode='execute', user_id=1)
+    assert result['success'] == 2
+    assert result['failed'] == 0
+    assert result['created'] == 2
+    assert result['rolled_back'] is False
+    assert ds.query(
+        'SELECT COUNT(*) AS n FROM supplier_negotiation_lines '
+        'WHERE negotiation_id = ?', [negotiation_id])[0]['n'] == 3
+
+    # 重复导入 → upsert 更新，不新增
+    again = import_children(ds, negotiation_id, LINE_OBJECT, path,
+                            mode='execute', user_id=1)
+    assert again['success'] == 2
+    assert again['created'] == 0
+    assert again['updated'] == 2
+    assert ds.query(
+        'SELECT COUNT(*) AS n FROM supplier_negotiation_lines '
+        'WHERE negotiation_id = ?', [negotiation_id])[0]['n'] == 3
+    conn.close()
+
+
+# ---------------------------------------------------------------------------
+# I2 published 谈判拒绝
+# ---------------------------------------------------------------------------
+@pytest.mark.api
+def test_import_rejected_when_not_draft(tmp_path):
+    conn, ds = _ds_for(tmp_path, 'import_published.db')
+    negotiation_id, _ = _draft_negotiation(ds)
+    publish(ds, negotiation_id, user_id=1)
+    path = _write_xlsx(
+        tmp_path, 'published.xlsx', ['行号', '描述', '数量', '单位'],
+        [[50, '不应写入', 1, 3]])
+
+    with pytest.raises(SupplierSourcingError) as exc:
+        import_children(ds, negotiation_id, LINE_OBJECT, path,
+                        mode='execute', user_id=1)
+    assert exc.value.code == 'NEGOTIATION_NOT_DRAFT'
+    assert exc.value.status_code == 409
+    assert ds.query(
+        "SELECT COUNT(*) AS n FROM supplier_negotiation_lines "
+        "WHERE negotiation_id = ? AND line_no = '50'",
+        [negotiation_id])[0]['n'] == 0
+    conn.close()
+
+
+# ---------------------------------------------------------------------------
+# I3 物料编码不存在 → 行级 CODE_NOT_FOUND，整批不写
+# ---------------------------------------------------------------------------
+@pytest.mark.api
+def test_import_unknown_item_code_rolls_back(tmp_path):
+    conn, ds = _ds_for(tmp_path, 'import_code.db')
+    negotiation_id, _ = _draft_negotiation(ds)
+    path = _write_xlsx(
+        tmp_path, 'code.xlsx',
+        ['行号', '物料编码', '描述', '数量', '单位'],
+        [[60, 'NOPE-001', '不存在物料', 1, 3]])
+
+    with pytest.raises(SupplierSourcingError) as exc:
+        import_children(ds, negotiation_id, LINE_OBJECT, path,
+                        mode='execute', user_id=1)
+    assert exc.value.code == 'IMPORT_VALIDATION_FAILED'
+    assert exc.value.status_code == 422
+    errors = (exc.value.extra or {}).get('errors') or []
+    assert errors and errors[0]['code'] == 'CODE_NOT_FOUND'
+    assert ds.query(
+        "SELECT COUNT(*) AS n FROM supplier_negotiation_lines "
+        "WHERE negotiation_id = ? AND line_no = '60'",
+        [negotiation_id])[0]['n'] == 0
+    conn.close()
+
+
+# ---------------------------------------------------------------------------
+# I4 不支持的对象
+# ---------------------------------------------------------------------------
+@pytest.mark.api
+def test_import_disabled_for_response_line(tmp_path):
+    conn, ds = _ds_for(tmp_path, 'import_disabled.db')
+    negotiation_id, _ = _draft_negotiation(ds)
+    path = _write_xlsx(
+        tmp_path, 'resp.xlsx', ['行号', '描述', '数量', '单位'],
+        [[70, 'x', 1, 3]])
+
+    with pytest.raises(SupplierSourcingError) as exc:
+        import_children(ds, negotiation_id, 'supplier_response_line', path,
+                        mode='execute', user_id=1)
+    assert exc.value.code == 'IMPORT_DISABLED'
+    assert exc.value.status_code == 400
+    conn.close()
+
+
+# ---------------------------------------------------------------------------
+# I5 授标列被丢弃
+# ---------------------------------------------------------------------------
+@pytest.mark.api
+def test_award_columns_are_dropped(tmp_path):
+    conn, ds = _ds_for(tmp_path, 'import_award_cols.db')
+    negotiation_id, _ = _draft_negotiation(ds)
+    path = _write_xlsx(
+        tmp_path, 'award.xlsx',
+        ['行号', '描述', '数量', '单位', '授标状态', '授标数量'],
+        [[80, '带授标列', 2, 3, 'awarded', 99]])
+
+    result = import_children(ds, negotiation_id, LINE_OBJECT, path,
+                             mode='execute', user_id=1)
+    assert result['success'] == 1
+    assert result['failed'] == 0
+    columns = {row['name'] for row in ds.query(
+        'PRAGMA table_info(supplier_negotiation_lines)')}
+    assert 'award_status' not in columns
+    assert 'awarded_qty' not in columns
+    conn.close()
+
+
+# ---------------------------------------------------------------------------
+# I6 供应商导入 + upsert
+# ---------------------------------------------------------------------------
+@pytest.mark.api
+def test_import_suppliers_by_code(tmp_path):
+    conn, ds = _ds_for(tmp_path, 'import_supplier.db')
+    negotiation_id, _ = _draft_negotiation(ds)
+    ds.execute('CREATE TABLE IF NOT EXISTS parties '
+               '(id INTEGER PRIMARY KEY, code TEXT, name TEXT)')
+    ds.execute("INSERT INTO parties (id, code, name) VALUES (9, 'SUP-9', '测试供应商')")
+    ds.commit()
+
+    path = _write_xlsx(
+        tmp_path, 'suppliers.xlsx', ['供应商编码', '备注'],
+        [['SUP-9', '首轮邀请']])
+
+    result = import_children(ds, negotiation_id, SUPPLIER_OBJECT, path,
+                             mode='execute', user_id=1)
+    assert result['success'] == 1
+    assert ds.query(
+        'SELECT COUNT(*) AS n FROM supplier_negotiation_suppliers '
+        'WHERE negotiation_id = ? AND supplier_party_id = 9',
+        [negotiation_id])[0]['n'] == 1
+
+    again = import_children(ds, negotiation_id, SUPPLIER_OBJECT, path,
+                            mode='execute', user_id=1)
+    assert again['success'] == 1
+    assert again['created'] == 0
+    assert again['updated'] == 1
+    conn.close()
+
+
+# ---------------------------------------------------------------------------
+# 端点：multipart 上传
+# ---------------------------------------------------------------------------
+@pytest.mark.api
+def test_import_endpoint_accepts_upload(tmp_path, monkeypatch):
+    conn, ds = _ds_for(tmp_path, 'import_api.db')
+    negotiation_id, _ = _draft_negotiation(ds)
+    path = _write_xlsx(
+        tmp_path, 'api.xlsx', ['行号', '描述', '数量', '单位'],
+        [[90, '端点导入', 3, 3]])
+
+    monkeypatch.setattr(auth_mw, 'TokenService', _StubTokenService)
+    monkeypatch.setattr(auth_mw, 'token_blacklist_service', _StubBlacklist)
+    monkeypatch.setattr(api_decorators, 'evaluate_code',
+                        lambda user_info, permission_code: True)
+
+    app = Flask(__name__)
+    app.config.update(TESTING=True)
+    app.register_blueprint(supplier_sourcing_bp)
+    init_supplier_sourcing_services(ds)
+
+    with open(path, 'rb') as handle:
+        payload = io.BytesIO(handle.read())
+    with app.test_client() as client:
+        response = client.post(
+            '/api/v2/supplier-sourcing/negotiations/{0}/lines/import'.format(
+                negotiation_id),
+            headers=AUTH_HEADERS,
+            data={'file': (payload, 'api.xlsx'), 'mode': 'execute'},
+            content_type='multipart/form-data')
+    assert response.status_code == 200
+    body = response.get_json()['data']
+    assert body['success'] == 1
+    conn.close()

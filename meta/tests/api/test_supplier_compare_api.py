@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# ALLOW_RAW_SQL: 复用 test_supplier_sourcing 的临时库夹具（裸 sqlite3 DDL/DML），
+# ALLOW_RAW_SQL: 复用 test_supplier_sourcing_all 的临时库夹具（裸 sqlite3 DDL/DML），
 #   不触碰生产库；本文件自身无内联 SQL。
 """供应商寻源比价 API（spec §6.3 / §11）
 
@@ -23,7 +23,7 @@ from meta.api.supplier_sourcing_api import (
     init_supplier_sourcing_services,
     supplier_sourcing_bp,
 )
-from meta.tests.service.test_supplier_sourcing import (
+from meta.tests.service.test_supplier_sourcing_all import (
     DUE_FUTURE,
     DUE_PAST,
     SUPPLIER_A,
