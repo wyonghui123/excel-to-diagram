@@ -48,11 +48,9 @@ def _table_exists(ds: Any, table: str) -> bool:
     if key_path is not None and cache_key in _TABLE_EXISTS_CACHE:
         return _TABLE_EXISTS_CACHE[cache_key]
     try:
-        row = ds.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
-            [table],
-        ).fetchone()
-        exists = row is not None
+        # PRAGMA 探针：不触碰业务表读取路径，也避免把元数据表混入租户口径
+        rows = ds.execute(f'PRAGMA table_info({table})').fetchall()
+        exists = bool(rows)
     except Exception as e:  # noqa: BLE001 - 桩数据源 / 未连接
         logger.debug('[PermissionGrantResolver] probe %s failed: %s', table, e)
         exists = False
@@ -82,7 +80,7 @@ def _fetch_ids(ds: Any, sql: str, params: Sequence[Any]) -> Set[int]:
         return set()
 
 
-def _tenant_clause(table: str, ds: Any, column_prefix: str = '') -> Tuple[str, List[Any]]:
+def _tenant_guard_clause(table: str, ds: Any, column_prefix: str = '') -> Tuple[str, List[Any]]:
     """租户谓词；表未纳入租户域或无 tenant_id 列时返回空谓词。"""
     clause, params = tenant_condition(table, ds, column_prefix=column_prefix)
     return (clause, list(params)) if clause else ('', [])
@@ -96,7 +94,7 @@ def _where(parts: Sequence[str]) -> str:
 def _source_user(ds: Any, user_id: int) -> Set[int]:
     if not _table_exists(ds, 'user_permission_sets'):
         return set()
-    clause, params = _tenant_clause('user_permission_sets', ds)
+    clause, params = _tenant_guard_clause('user_permission_sets', ds)
     sql = (
         'SELECT DISTINCT permission_set_id FROM user_permission_sets'
         + _where(['user_id = ?', clause])
@@ -108,7 +106,7 @@ def _org_grant_ids(ds: Any, org_ids: Sequence[int]) -> Set[int]:
     if not org_ids or not _table_exists(ds, 'org_permission_sets'):
         return set()
     placeholders = ','.join('?' * len(org_ids))
-    clause, params = _tenant_clause('org_permission_sets', ds)
+    clause, params = _tenant_guard_clause('org_permission_sets', ds)
     sql = (
         'SELECT DISTINCT permission_set_id FROM org_permission_sets'
         + _where([f'org_id IN ({placeholders})', clause])
@@ -119,7 +117,7 @@ def _org_grant_ids(ds: Any, org_ids: Sequence[int]) -> Set[int]:
 def _direct_org_ids(ds: Any, user_id: int) -> Set[int]:
     if not _table_exists(ds, 'org_members'):
         return set()
-    clause, params = _tenant_clause('org_members', ds)
+    clause, params = _tenant_guard_clause('org_members', ds)
     sql = 'SELECT DISTINCT org_id FROM org_members' + _where(['user_id = ?', clause])
     return _fetch_ids(ds, sql, [user_id, *params])
 
@@ -143,7 +141,7 @@ def _source_position(ds: Any, user_id: int, as_of_expr: str,
     required = ('employees', 'employment', 'assignment', 'position_permission_sets')
     if not all(_table_exists(ds, table) for table in required):
         return set()
-    clause, params = _tenant_clause('position_permission_sets', ds)
+    clause, params = _tenant_guard_clause('position_permission_sets', ds)
     sql = (
         'SELECT DISTINCT pps.permission_set_id '
         'FROM employees e '
@@ -167,7 +165,7 @@ def _source_assignment(ds: Any, user_id: int, as_of_expr: str,
                        as_of_params: Sequence[Any]) -> Set[int]:
     if not _table_exists(ds, 'assignment_permission_grant'):
         return set()
-    clause, params = _tenant_clause('assignment_permission_grant', ds)
+    clause, params = _tenant_guard_clause('assignment_permission_grant', ds)
     sql = (
         'SELECT DISTINCT permission_set_id FROM assignment_permission_grant'
         + _where([
@@ -239,12 +237,17 @@ def resolve_permission_codes(
     if not _table_exists(ds, 'permission_set_permissions') or not _table_exists(ds, 'permissions'):
         return []
     placeholders = ','.join('?' * len(set_ids))
+    perm_clause, perm_params = _tenant_guard_clause('permissions', ds, column_prefix='p.')
+    map_clause, map_params = _tenant_guard_clause(
+        'permission_set_permissions', ds, column_prefix='rp.')
     try:
         cursor = ds.execute(
             'SELECT DISTINCT p.code FROM permissions p '
             'JOIN permission_set_permissions rp ON p.id = rp.permission_id '
-            f'WHERE rp.permission_set_id IN ({placeholders}) ORDER BY p.code',
-            list(set_ids),
+            f'WHERE rp.permission_set_id IN ({placeholders})'
+            + perm_clause + map_clause +
+            ' ORDER BY p.code',
+            list(set_ids) + perm_params + map_params,
         )
         return [row[0] for row in cursor.fetchall() if row[0]]
     except Exception as e:  # noqa: BLE001 - 旧库缺表

@@ -57,6 +57,22 @@ def get_resolver_mode() -> str:
     return mode if mode in _RESOLVER_MODES else 'legacy'
 
 
+# 成员来源三态（规格 §3 M2-2 / Q11）
+#   legacy     — 不投影、不比对，保持现状（默认）
+#   shadow     — 只计算期望集合并与成员表比对，不写
+#   projection — 投影服务为唯一写者，旧成员写入口拒绝
+_MEMBERSHIP_SOURCES = ('legacy', 'shadow', 'projection')
+
+
+def get_membership_source() -> str:
+    """读取 HCM_MEMBERSHIP_SOURCE，非法值回退 legacy。
+
+    切换需改配置 + 重启，不支持请求级切换（规格 §M2-2）。
+    """
+    source = (os.environ.get('HCM_MEMBERSHIP_SOURCE') or 'legacy').strip().lower()
+    return source if source in _MEMBERSHIP_SOURCES else 'legacy'
+
+
 def get_all_flags() -> Dict[str, bool]:
     """获取所有 flag 状态"""
     return {k: is_enabled(k) for k in _FLAGS}

@@ -2470,6 +2470,7 @@ CREATE TABLE IF NOT EXISTS employees (
     org_id INTEGER NOT NULL,
     location_id INTEGER,
     position VARCHAR(200),
+    position_id INTEGER,
     job_grade VARCHAR(200),
     employment_type VARCHAR(200) NOT NULL DEFAULT 'full_time' CHECK (employment_type IN ('full_time', 'part_time', 'contractor', 'intern', 'dispatched')),
     supplier_party_id INTEGER,

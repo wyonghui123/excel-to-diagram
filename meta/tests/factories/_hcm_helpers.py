@@ -84,11 +84,46 @@ def create_hcm_core_schema(conn: sqlite3.Connection, *,
             id INTEGER PRIMARY KEY,
             user_id INTEGER,
             org_id INTEGER,
+            position_id INTEGER,
             status TEXT{tenant_col}
         );
         CREATE TABLE org_members (
-            user_id INTEGER,
-            org_id INTEGER{tenant_col}
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            org_id INTEGER NOT NULL,
+            is_manager INTEGER DEFAULT 0,
+            joined_at DATETIME,
+            source TEXT NOT NULL DEFAULT 'manual',
+            source_assignment_id INTEGER,
+            effective_from DATE,
+            effective_to DATE,
+            access_mode TEXT NOT NULL DEFAULT 'write'{tenant_col}
+        );
+        '''
+    )
+    tenant_index = 'tenant_id, ' if with_tenant else ''
+    conn.executescript(
+        f'''
+        CREATE UNIQUE INDEX idx_org_member_source_unique
+            ON org_members({tenant_index}user_id, org_id, source);
+        '''
+    )
+
+
+def create_membership_projection_schema(conn: sqlite3.Connection, *,
+                                        with_tenant: bool = False) -> None:
+    """M2-1b 投影测试：HCM 主数据 + org_members(M2-1a) + 安全成员例外。"""
+    create_hcm_core_schema(conn, with_tenant=with_tenant)
+    tenant_col = ', tenant_id INTEGER' if with_tenant else ''
+    conn.executescript(
+        f'''
+        CREATE TABLE security_member_exception (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            org_id INTEGER NOT NULL,
+            reason TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            created_by TEXT{tenant_col}
         );
         '''
     )
@@ -162,3 +197,13 @@ def seed(conn: sqlite3.Connection, table: str,
 def seed_many(conn: sqlite3.Connection, table: str,
               rows: Iterable[Dict[str, Any]]) -> None:
     seed(conn, table, list(rows))
+
+
+def update_row(conn: sqlite3.Connection, table: str,
+               values: Dict[str, Any], where: Dict[str, Any]) -> None:
+    """按键值条件更新一行（测试内禁止内联 UPDATE，统一走工厂）。"""
+    set_sql = ', '.join(f'{col} = ?' for col in values)
+    where_sql = ' AND '.join(f'{col} = ?' for col in where)
+    conn.execute(
+        f'UPDATE {table} SET {set_sql} WHERE {where_sql}',
+        list(values.values()) + list(where.values()))

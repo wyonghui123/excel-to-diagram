@@ -120,9 +120,9 @@ class SecurityMemberExceptionService:
         tenant = _tenant_id(tenant_id)
         user_id = int(user_id)
         org_id = int(org_id)
-        if not self._exists('users', user_id, tenant):
+        if not self._tenant_scoped_exists('users', user_id, tenant):
             raise SecurityMemberExceptionError('user_not_found', f'用户不存在: {user_id}')
-        if not self._exists('orgs', org_id, tenant):
+        if not self._tenant_scoped_exists('orgs', org_id, tenant):
             raise SecurityMemberExceptionError('org_not_found', f'组织不存在: {org_id}')
 
         if self._find_active_id(user_id, org_id, now_text, tenant) is not None:
@@ -173,7 +173,7 @@ class SecurityMemberExceptionService:
         return True
 
     # ------------------------------------------------------------------ 内部
-    def _exists(self, table: str, row_id: int, tenant: int) -> bool:
+    def _tenant_scoped_exists(self, table: str, row_id: int, tenant: int) -> bool:
         clause, params = tenant_condition(table, self.ds, tenant_id=tenant)
         sql = f'SELECT 1 FROM {table} WHERE id = ?'
         query_params: List[Any] = [row_id]

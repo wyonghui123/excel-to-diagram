@@ -22,6 +22,8 @@ from typing import Callable, List, Dict, Any, Optional
 import logging
 
 from meta.core.hierarchy_loader import get_table_map
+from meta.core.permission_flags import get_membership_source
+from meta.services.org_membership_projection_service import MembershipWriteForbidden
 from meta.core.org_scope import (
     ancestor_org_ids,
     descendant_org_ids,
@@ -72,6 +74,17 @@ def find_ancestor_org(org_id: Any,
         current = org.get('parent_id')
         depth += 1
     return None
+
+
+def _ensure_membership_write_allowed() -> None:
+    """[M2-2] projection 模式下旧成员写入口直接拒绝（不写任何行）。
+
+    规格 §M2-2：``HCM_MEMBERSHIP_SOURCE=projection`` 时 ``org_members`` 只能由
+    ``org_membership_projection_service`` 写入；其它入口抛业务异常，由 API 层
+    映射为 4xx。切换需重启，不支持请求级切换。
+    """
+    if get_membership_source() == 'projection':
+        raise MembershipWriteForbidden()
 
 
 class OrgService:
@@ -190,6 +203,7 @@ class OrgService:
           - P3 (2027-Q1 v09x): DROP COLUMN
         受托管理员授权已切换为资源矩阵 org 行级规则 (OrgAdminScopeService).
         """
+        _ensure_membership_write_allowed()
         if is_manager:
             import logging
             logging.getLogger(__name__).warning(
@@ -210,6 +224,7 @@ class OrgService:
 
     def remove_member(self, org_id: int, user_id: int) -> bool:
         """从组织移除成员"""
+        _ensure_membership_write_allowed()
         try:
             _tc, _tp = self._tenant_scope('org_members')
             self.ds.execute(

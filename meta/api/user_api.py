@@ -25,6 +25,7 @@ from meta.core.interceptors.context_interceptor import ContextInterceptor
 from meta.core.datasource import get_data_source
 from meta.core.yaml_loader import register_from_directory, get_yaml_schema_dir
 from meta.core.db_path import get_meta_db_path
+from meta.core.permission_flags import get_membership_source
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 
 logger = logging.getLogger(__name__)
@@ -186,6 +187,23 @@ def _set_user_context():
         user_name=current_user.get('display_name', current_user.get('username', 'unknown')),
         ip_address=request.remote_addr,
     )
+
+
+def _guard_membership_projection(org_ids):
+    """[M2-2] projection 模式下禁止人员接口直写 org_members。
+
+    规格 §M2-2：``HCM_MEMBERSHIP_SOURCE=projection`` 时成员关系由 HCM 投影服务
+    唯一写入。拦截放在事务开始前，避免「用户已创建、成员部分写入」的脏状态。
+
+    Returns:
+        错误响应（Flask Response）或 None（允许继续）。
+    """
+    if org_ids and get_membership_source() == 'projection':
+        return error_response(
+            '成员关系由 HCM 投影服务维护，人员接口不再直接写入组织成员；请通过任职/调动流程变更',
+            status=400,
+        )
+    return None
 
 
 @user_bp.route('', methods=['GET'])
@@ -389,6 +407,11 @@ def create_user():
                     interceptor='user_api.create_user',
                 )
                 return error_response(f'组织 #{oid} 不在受托范围内（{reason}）', status=403)
+
+    # [M2-2] projection 模式：成员关系由 HCM 投影服务写，接口在事务前拒绝
+    guard_error = _guard_membership_projection(org_ids)
+    if guard_error:
+        return guard_error
 
     sql, params = _tenant_scoped_user_sql('users', "SELECT id FROM users WHERE username = ?", [username])
     cursor = _data_source.execute(sql, params)

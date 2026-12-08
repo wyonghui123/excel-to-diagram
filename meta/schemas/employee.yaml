@@ -304,6 +304,20 @@ fields:
       fieldGroup: 雇佣
       fieldGroupPosition: 70
 
+  # [v476 2026-12-08 Q11 M2-1b] 投影列：由主职 assignment 在同事务刷新，供 Q12 职位维度只读使用。
+  - id: position_id
+    name: 岗位ID
+    type: integer
+    db_column: position_id
+    nullable: true
+    description: 岗位主数据引用（主职 assignment 投影刷新，只读维度来源）
+    semantics:
+      meaning: 岗位引用
+    ui:
+      widget: input
+      fieldGroup: 雇佣
+      fieldGroupPosition: 75
+
   - id: job_grade
     name: 职级
     type: string

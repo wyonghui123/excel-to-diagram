@@ -363,6 +363,7 @@
         "kind": "business",
         "module_patterns": [
           "^org_",
+          "^security_member_exception_service$",
           "^employee_",
           "^external_worker",
           "^person_credential_service$",
@@ -383,6 +384,10 @@
           "^person_profile",
           "^person_",
           "^dependent",
+          "^assignment",
+          "^employment",
+          "^position",
+          "^security_member",
           "^qualification_",
           "^skill_requirement",
           "^recertification_task",
@@ -1566,6 +1571,12 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "security_member_exception_service": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-08"
+      },
       "serial": {
         "domain": "D09",
         "layer": "L2",
@@ -2052,6 +2063,8 @@
         ],
         "module_patterns": [
           "^org_(service|function|scope|admin_scope|context|party_mirror)",
+          "^org_membership_projection_service$",
+          "^security_member_exception_service$",
           "^party_scope_service",
           "^project_",
           "^approval_",
