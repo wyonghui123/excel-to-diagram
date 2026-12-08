@@ -1,16 +1,19 @@
 # -*- coding: utf-8 -*-
-"""[S7.1 2026-11-06] 事实单据六件套声明（document: 段）解析与校验测试。
+"""单据服务合并测试：生命周期推导 / 取号 / 过账快照 / document profile 解析。
 
-纯元数据层，不依赖 DB：
-  · 合法声明可解析为 MetaDocumentProfile；
-  · 未声明 ⇒ None（零影响）；
-  · number_field / posting_state / snapshot_fields 校验 fail-fast；
-  · 跨对象 line_object 校验；
-  · purchase_order.yaml 试点声明可解析。
+合并覆盖四块（原四个文件已由本文件取代）：
+  ① 事实单据生命周期默认推导（state policy / deletability / FieldPolicyEngine 兜底）；
+  ② 单据取号唯一入口（序列解析 / 幂等 / 失败策略 / 租户隔离）；
+  ③ 过账时点强制快照（_document_posting_entry / record(forced=True)）；
+  ④ document: 六件套声明解析与校验（含 numbering / reversal_profile 字段级消费）。
 """
 
+import json
+import os
 import sys
 from pathlib import Path
+
+os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
 
@@ -18,6 +21,19 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from meta.core.action_executor import _document_posting_entry  # noqa: E402
+from meta.core.models import (  # noqa: E402
+    FieldType,
+    MetaDocumentProfile,
+    MetaField,
+    MetaObject,
+    MetaStateDefinition,
+    registry,
+)
+from meta.core.sql_adapters import SQLiteAdapter  # noqa: E402
+from meta.core.table_name_validator import register_table_name  # noqa: E402
+from meta.core.tenant_context import tenant_scope  # noqa: E402
+from meta.core.tenant_sql_guard import reset_tenant_column_cache  # noqa: E402
 from meta.core.yaml_loader import (  # noqa: E402
     load_yaml_file,
     parse_aspects_yaml,
@@ -25,7 +41,404 @@ from meta.core.yaml_loader import (  # noqa: E402
     parse_shared_properties,
     validate_document_profiles,
 )
+from meta.services.document_invariants import (  # noqa: E402
+    derive_default_state_policy,
+    derive_deletability,
+)
+from meta.services.document_number_service import (  # noqa: E402
+    DocumentNumberError,
+    DocumentNumberService,
+)
+from meta.services.field_policy_engine import (  # noqa: E402
+    FieldPolicyEngine,
+    PolicyContext,
+)
+from meta.services.revision_service import (  # noqa: E402
+    CHANGES_TABLE,
+    REVISIONS_TABLE,
+    record,
+)
+from meta.tests.inventory_test_doubles import MemDS, build_db  # noqa: E402
 
+# ===========================================================================
+# ① 事实单据生命周期默认推导（纯元数据层）
+# ===========================================================================
+
+def _f(field_id, name):
+    return MetaField(id=field_id, name=name, field_type="string", db_column=field_id)
+
+
+def _inv_obj(object_id, profile):
+    obj = MetaObject(
+        id=object_id,
+        name=object_id,
+        table_name=object_id,
+        fields=[_f("order_no", "单号"), _f("amount", "金额"), _f("remark", "备注")],
+        states=[
+            MetaStateDefinition(code="draft", label="草稿", category="initial", seq=1),
+            MetaStateDefinition(code="confirmed", label="已确认", seq=2),
+        ],
+    )
+    obj.document_profile = profile
+    return obj
+
+
+@pytest.fixture(autouse=True)
+def temp_registry():
+    """保存 / 恢复全局 registry，避免污染其他测试。"""
+    saved = dict(registry._objects)
+    try:
+        yield
+    finally:
+        registry._objects = saved
+
+
+def test_derive_default_state_policy():
+    registry.register(_inv_obj("inv_doc", MetaDocumentProfile(
+        number_field="order_no",
+        state_field="status",
+        posting_state="confirmed",
+        snapshot_fields=["amount"],
+    )))
+    derived = derive_default_state_policy("inv_doc")
+    assert derived == {"confirmed": {"readonly": ["order_no", "amount"]}}
+
+
+def test_derive_default_state_policy_without_posting_state():
+    registry.register(_inv_obj("inv_plain", MetaDocumentProfile(
+        number_field="order_no",
+        snapshot_fields=["amount"],
+    )))
+    assert derive_default_state_policy("inv_plain") == {}
+
+
+def test_derive_default_state_policy_unknown_object():
+    assert derive_default_state_policy("not_registered_at_all") == {}
+
+
+def test_derive_deletability():
+    registry.register(_inv_obj("inv_del", MetaDocumentProfile(
+        number_field="order_no", posting_state="confirmed",
+    )))
+    assert derive_deletability("inv_del", "draft") is True
+    assert derive_deletability("inv_del", "confirmed") is False
+    # 未声明对象恒可删（不猜业务）
+    assert derive_deletability("not_registered_at_all", "confirmed") is True
+
+
+def test_engine_uses_derived_policy_when_no_matrix():
+    obj = _inv_obj("inv_engine", MetaDocumentProfile(
+        number_field="order_no",
+        state_field="status",
+        posting_state="confirmed",
+        snapshot_fields=["amount"],
+    ))
+    registry.register(obj)
+    engine = FieldPolicyEngine(obj)
+    ctx = PolicyContext(row={"status": "confirmed"}, state="confirmed", action="update")
+    assert engine.is_field_editable("order_no", ctx) is False
+    assert engine.is_field_editable("amount", ctx) is False
+    # 未在推导集合中的字段仍可编辑
+    assert engine.is_field_editable("remark", ctx) is True
+
+
+def test_engine_no_profile_keeps_legacy_behavior():
+    obj = _inv_obj("inv_legacy", None)
+    registry.register(obj)
+    engine = FieldPolicyEngine(obj)
+    ctx = PolicyContext(row={"status": "confirmed"}, state="confirmed", action="update")
+    assert engine.is_field_editable("order_no", ctx) is True
+
+
+# ===========================================================================
+# ② 单据取号唯一入口（解析序列 / 幂等 / 失败策略 / 租户隔离）
+# ===========================================================================
+
+def _number_ds(with_sequence=True, tenants=None):
+    conn = build_db()
+    conn.execute(
+        'CREATE TABLE IF NOT EXISTS type_definitions '
+        '(id INTEGER PRIMARY KEY, number_sequence_id INTEGER, '
+        'scope_bo TEXT, level TEXT)')
+    conn.execute(
+        'CREATE TABLE IF NOT EXISTS number_sequences '
+        '(id INTEGER PRIMARY KEY, code TEXT, pattern TEXT, '
+        'scope_fields TEXT, date_field TEXT, start_value INTEGER, '
+        'on_exhaust TEXT)')
+    if tenants is not None:
+        conn.execute('ALTER TABLE number_sequences '
+                     'ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1')
+        for tenant_id in tenants:
+            conn.execute(
+                'INSERT INTO number_sequences '
+                '(code, pattern, scope_fields, date_field, start_value, '
+                'on_exhaust, status, tenant_id) VALUES '
+                "('TRS', 'TS-{SEQ:4}', '', 'ship_date', 1, 'error', 'active', ?)",
+                [tenant_id])
+        conn.commit()
+        reset_tenant_column_cache()
+        return MemDS(conn)
+    if with_sequence:
+        conn.execute('INSERT INTO type_definitions '
+                     '(id, number_sequence_id) VALUES (1, 11)')
+        conn.execute(
+            'INSERT INTO number_sequences '
+            '(id, code, pattern, scope_fields, date_field, start_value, '
+            'on_exhaust) VALUES '
+            "(11, 'TO', 'TO-{SEQ:4}', '', 'transfer_date', 1, 'error')")
+    conn.commit()
+    return MemDS(conn)
+
+
+def test_allocate_is_idempotent_when_number_present():
+    service = DocumentNumberService(_number_ds(with_sequence=False))
+    assert service.allocate_for(
+        'transfer_order', {'transfer_order_no': 'TO-1'}, required=True) is None
+
+
+def test_allocate_uses_type_sequence():
+    number = DocumentNumberService(_number_ds()).allocate_for(
+        'transfer_order',
+        {'document_type_id': 1, 'transfer_date': '2026-11-06'})
+    assert number.startswith('TO-')
+
+
+def test_missing_sequence_is_silent_by_default():
+    service = DocumentNumberService(_number_ds(with_sequence=False))
+    assert service.allocate_for(
+        'transfer_order',
+        {'document_type_id': 9, 'transfer_date': '2026-11-06'}) is None
+
+
+def test_missing_sequence_raises_when_required():
+    service = DocumentNumberService(_number_ds(with_sequence=False))
+    with pytest.raises(DocumentNumberError) as exc:
+        service.allocate_for(
+            'transfer_order',
+            {'document_type_id': 9, 'transfer_date': '2026-11-06'},
+            required=True)
+    assert exc.value.rule == 'NUMBER_SEQUENCE_UNAVAILABLE'
+    assert exc.value.field_name == 'transfer_order_no'
+
+
+def test_missing_date_never_hits_sequence():
+    service = DocumentNumberService(_number_ds())
+    assert service.allocate_for('transfer_order', {'document_type_id': 1}) is None
+
+
+def test_shipment_falls_back_to_sequence_code():
+    ds = _number_ds(with_sequence=False)
+    ds.execute(
+        'INSERT INTO number_sequences '
+        '(id, code, pattern, scope_fields, date_field, start_value, '
+        'on_exhaust) VALUES '
+        "(21, 'TRS', 'TS-{SEQ:4}', '', 'ship_date', 1, 'error')")
+    ds.commit()
+    number = DocumentNumberService(ds).allocate_for(
+        'transfer_shipment', {'ship_date': '2026-11-06'}, required=True)
+    assert number.startswith('TS-')
+
+
+def test_unknown_object_raises():
+    with pytest.raises(DocumentNumberError):
+        DocumentNumberService(_number_ds()).allocate_for('no_such_doc', {})
+
+
+def test_sequence_counters_are_isolated_per_tenant():
+    service = DocumentNumberService(_number_ds(tenants=(1, 2)))
+
+    with tenant_scope(2):
+        first = service.allocate_for(
+            'transfer_shipment', {'ship_date': '2026-11-06'}, required=True)
+        second = service.allocate_for(
+            'transfer_shipment', {'ship_date': '2026-11-06'}, required=True)
+
+    with tenant_scope(1):
+        other = service.allocate_for(
+            'transfer_shipment', {'ship_date': '2026-11-06'}, required=True)
+
+    assert first == 'TS-0001'
+    assert second == 'TS-0002'
+    assert other == 'TS-0001'
+
+
+def test_external_number_uniqueness_is_tenant_scoped(monkeypatch):
+    ds = _number_ds(tenants=(1, 2))
+    ds.execute('CREATE TABLE demo_docs '
+               '(id INTEGER PRIMARY KEY, doc_no TEXT, '
+               'tenant_id INTEGER NOT NULL DEFAULT 1)')
+    ds.execute("INSERT INTO demo_docs (id, doc_no, tenant_id) "
+               "VALUES (1, 'TS-0001', 1)")
+    ds.commit()
+    reset_tenant_column_cache()
+
+    import meta.core.tenant_sql_guard as guard
+    monkeypatch.setattr(guard, 'TENANT_SCOPED_TABLES',
+                        set(guard.TENANT_SCOPED_TABLES) | {'demo_docs'})
+
+    service = DocumentNumberService(ds)
+    config = {'no_field': 'doc_no'}
+
+    with tenant_scope(1):
+        with pytest.raises(DocumentNumberError) as excinfo:
+            service._assert_unique('demo_docs', 'doc_no', 'TS-0001', None, config)
+        assert excinfo.value.rule == 'NUMBER_DUPLICATE'
+
+    with tenant_scope(2):
+        service._assert_unique('demo_docs', 'doc_no', 'TS-0001', None, config)
+
+
+# ===========================================================================
+# ③ 过账时点强制快照（纯函数 + 临时 SQLite）
+# ===========================================================================
+
+DDL = {
+    "posting_order": """
+        CREATE TABLE IF NOT EXISTS posting_order (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            order_no TEXT,
+            status TEXT,
+            revision_no INTEGER DEFAULT 1
+        )
+    """,
+    REVISIONS_TABLE: """
+        CREATE TABLE IF NOT EXISTS document_revisions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            object_type TEXT NOT NULL,
+            object_id TEXT NOT NULL,
+            revision_no INTEGER NOT NULL,
+            snapshot TEXT,
+            change_request_id TEXT,
+            reason_code TEXT,
+            change_set_id TEXT,
+            created_by TEXT,
+            created_at TEXT
+        )
+    """,
+    CHANGES_TABLE: """
+        CREATE TABLE IF NOT EXISTS document_revision_changes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            revision_id INTEGER NOT NULL,
+            line_key TEXT,
+            field_name TEXT NOT NULL,
+            old_value TEXT,
+            new_value TEXT
+        )
+    """,
+}
+
+
+def _rev_obj(with_profile=True):
+    obj = MetaObject(
+        id="posting_order",
+        name="过账单据",
+        table_name="posting_order",
+        fields=[
+            MetaField(id="id", name="ID", field_type=FieldType.INTEGER,
+                      db_column="id", required=True),
+            MetaField(id="order_no", name="单号", field_type=FieldType.STRING,
+                      db_column="order_no"),
+            MetaField(id="status", name="状态", field_type=FieldType.STRING,
+                      db_column="status"),
+            MetaField(id="revision_no", name="版本号", field_type=FieldType.INTEGER,
+                      db_column="revision_no"),
+        ],
+    )
+    obj.document_profile = (
+        MetaDocumentProfile(
+            number_field="order_no",
+            state_field="status",
+            posting_state="confirmed",
+            snapshot_fields=["order_no"],
+        ) if with_profile else None
+    )
+    return obj
+
+
+def test_posting_entry_detected():
+    obj = _rev_obj()
+    assert _document_posting_entry(obj, {"status": "draft"}, {"status": "confirmed"}) is True
+
+
+def test_non_entry_not_detected():
+    obj = _rev_obj()
+    # 已在过账态 → 不是「跨入」
+    assert _document_posting_entry(obj, {"status": "confirmed"}, {"status": "confirmed"}) is False
+    # 离开过账态 → 不是「跨入」
+    assert _document_posting_entry(obj, {"status": "confirmed"}, {"status": "closed"}) is False
+    # 普通状态变化 → 不是「跨入」
+    assert _document_posting_entry(obj, {"status": "draft"}, {"status": "submitted"}) is False
+
+
+def test_no_profile_returns_false():
+    obj = _rev_obj(with_profile=False)
+    assert _document_posting_entry(obj, {"status": "draft"}, {"status": "confirmed"}) is False
+
+
+@pytest.fixture
+def ds(tmp_path):
+    data_source = SQLiteAdapter()
+    data_source.connect(path=str(tmp_path / "posting.db"))
+    for name, ddl in DDL.items():
+        data_source.execute(ddl)
+        register_table_name(name)
+    yield data_source
+    data_source.disconnect()
+
+
+def test_forced_record_writes_revision_without_policy(ds):
+    obj = _rev_obj()
+    row_id = ds.insert("posting_order", {
+        "order_no": "PO-1", "status": "confirmed", "revision_no": 1,
+    })
+
+    with ds.transaction():
+        result = record(
+            ds, obj, row_id,
+            before={"status": "draft"},
+            after={"status": "confirmed", "order_no": "PO-1"},
+            changed_fields=[],
+            revision_no=2,
+            reason_code="POST",
+            forced=True,
+        )
+
+    assert result == 2
+    rows = ds.find(REVISIONS_TABLE, {
+        "object_type": "posting_order", "object_id": str(row_id),
+    })
+    assert len(rows) == 1
+    assert rows[0]["revision_no"] == 2
+    assert rows[0]["reason_code"] == "POST"
+    snapshot = json.loads(rows[0]["snapshot"])
+    assert snapshot["header"]["status"] == "confirmed"
+    assert snapshot["header"]["order_no"] == "PO-1"
+
+
+def test_non_forced_record_is_noop_without_policy(ds):
+    obj = _rev_obj()
+    row_id = ds.insert("posting_order", {
+        "order_no": "PO-2", "status": "confirmed", "revision_no": 1,
+    })
+
+    with ds.transaction():
+        result = record(
+            ds, obj, row_id,
+            before={"status": "draft"},
+            after={"status": "confirmed"},
+            changed_fields=[],
+            revision_no=2,
+            reason_code="POST",
+            forced=False,
+        )
+
+    assert result == 2
+    assert ds.find(REVISIONS_TABLE, {"object_type": "posting_order"}) == []
+
+
+# ===========================================================================
+# ④ document: 六件套声明解析与校验（纯元数据层，不依赖 DB）
+# ===========================================================================
 
 def _base(**overrides):
     data = {

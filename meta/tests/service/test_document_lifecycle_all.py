@@ -1,13 +1,29 @@
 # -*- coding: utf-8 -*-
-"""[C3 2026-11-21] DocumentLifecycleService：9 步管线各 1 用例（含钩子缺省）。"""
+"""单据生命周期合并测试：9 步确认管线 / 确认骨架 / 审批委托接线。
+
+合并覆盖三块（原三个文件已由本文件取代）：
+  ① DocumentLifecycleService 9 步管线（加载 / 校验 / 状态守卫 / 计算 / 过账 /
+     迁移 / 边 / 快照 / 审计 + 钩子缺省）；
+  ② Confirmation 确认骨架（顺序 / 事务 / 幂等 / 失败语义）；
+  ③ 审批委托接线（委托不改写 executor_candidates，建单不写第二份委托事实）。
+"""
+
+import json
+import os
+import sqlite3
+from contextlib import contextmanager
 from types import SimpleNamespace
+
+os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
 
 pytestmark = pytest.mark.unit
 
-from contextlib import contextmanager
-
+from meta.core.document_confirmation import (
+    Confirmation,
+    ConfirmationStateError,
+)
 from meta.core.document_lifecycle import (
     STEP_AUDIT,
     STEP_GUARD,
@@ -19,6 +35,11 @@ from meta.core.document_lifecycle import (
 )
 from meta.core.models import (
     MetaDocumentProfile, MetaObject, RuleType, registry)
+from meta.services.approval_task_service import ApprovalTaskService
+
+# ===========================================================================
+# ① DocumentLifecycleService：9 步管线各 1 用例（含钩子缺省）
+# ===========================================================================
 
 BO = 'lifecycle_demo'
 LINE_BO = 'lifecycle_demo_line'
@@ -309,3 +330,253 @@ def test_post_hook_failure_rolls_back_via_transaction(demo_object):
     assert rolled_back == [True]
     assert committed == []
     assert ds.updates == []
+
+
+# ===========================================================================
+# ② 确认骨架：顺序、事务、幂等与失败语义
+# ===========================================================================
+
+class _Transaction:
+    def __init__(self, log):
+        self.log = log
+
+    def __enter__(self):
+        self.log.append('begin')
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.log.append('rollback' if exc_type else 'commit')
+        return False
+
+
+class _DataSource:
+    def __init__(self):
+        self.log = []
+
+    def transaction(self):
+        return _Transaction(self.log)
+
+
+def _confirm(ds, **overrides):
+    params = {
+        'record_id': 1,
+        'to_status': 'posted',
+        'load': lambda: {'id': 1, 'status': 'draft'},
+    }
+    params.update(overrides)
+    return Confirmation(ds, params.pop('record_id'), params.pop('to_status'),
+                        params.pop('load'), **params)
+
+
+def test_replay_short_circuits_without_transaction():
+    ds = _DataSource()
+    seen = []
+
+    outcome = _confirm(
+        ds,
+        load=lambda: {'id': 1, 'status': 'posted'},
+        replay=lambda row: {'already': True},
+        work=lambda row, ctx: seen.append('work'),
+    ).run()
+
+    assert outcome.replayed is True
+    assert outcome.payload == {'already': True}
+    assert ds.log == []
+    assert seen == []
+
+
+def test_missing_replay_raises_state_error():
+    with pytest.raises(ConfirmationStateError):
+        _confirm(_DataSource(), load=lambda: {'id': 1, 'status': 'posted'}).run()
+
+
+def test_from_status_gate_uses_error_factory():
+    class _Boom(Exception):
+        pass
+
+    with pytest.raises(_Boom) as caught:
+        _confirm(
+            _DataSource(),
+            load=lambda: {'id': 1, 'status': 'cancelled'},
+            from_status=('draft',),
+            error=lambda message, current: _Boom('{0}|{1}'.format(message, current)),
+        ).run()
+
+    assert 'cancelled' in str(caught.value)
+
+
+def test_hooks_run_in_declared_order():
+    ds = _DataSource()
+    order = []
+
+    outcome = _confirm(
+        ds,
+        precheck=lambda row: order.append('precheck') or {'ctx': 1},
+        work=lambda row, ctx: order.append('work') or {'result': ctx},
+        apply_status=lambda row, ctx: order.append('status'),
+        after_write=lambda row, result: order.append('after_write'),
+        after_commit=lambda row, result: order.append('after_commit'),
+    ).run()
+
+    assert order == ['precheck', 'work', 'status', 'after_write', 'after_commit']
+    assert ds.log == ['begin', 'commit']
+    assert outcome.work == {'result': {'ctx': 1}}
+
+
+def test_failure_rolls_back_and_skips_after_commit():
+    ds = _DataSource()
+    seen = []
+
+    def _fail(row, context):
+        raise RuntimeError('boom')
+
+    with pytest.raises(RuntimeError):
+        _confirm(ds, work=_fail,
+                 after_commit=lambda row, result: seen.append('after')).run()
+
+    assert ds.log == ['begin', 'rollback']
+    assert seen == []
+
+
+def test_after_write_runs_before_commit():
+    ds = _DataSource()
+    seen = []
+
+    _confirm(ds, after_write=lambda row, result: seen.append('write')).run()
+
+    assert ds.log == ['begin', 'commit']
+    assert seen == ['write']
+
+
+# ===========================================================================
+# ③ 审批委托接线（on-behalf 口径：建单不写第二份委托事实）
+# ===========================================================================
+
+_SCHEMA = """
+CREATE TABLE purchase_orders (
+    id INTEGER PRIMARY KEY, order_no TEXT, org_id INTEGER, document_type_id INTEGER,
+    status TEXT, approval_status TEXT, gross_amount REAL, net_amount REAL
+);
+CREATE TABLE tasks (
+    id TEXT PRIMARY KEY, code TEXT UNIQUE, title TEXT NOT NULL, type TEXT NOT NULL,
+    status TEXT NOT NULL, priority TEXT, app_id TEXT, executor_type TEXT NOT NULL,
+    assign_policy TEXT, executor_candidates TEXT, executor_config TEXT,
+    inputs TEXT, doc_ref TEXT, doc_ref_type TEXT, doc_ref_id TEXT,
+    created_by TEXT, created_at TEXT, attempt INTEGER
+);
+CREATE TABLE task_delegations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    delegator TEXT NOT NULL, delegate TEXT NOT NULL,
+    scope_type TEXT NOT NULL DEFAULT 'any', scope_value TEXT,
+    effective_from TEXT, effective_to TEXT,
+    status TEXT NOT NULL DEFAULT 'active', reason TEXT,
+    created_by TEXT, created_at TEXT, updated_at TEXT
+);
+CREATE TABLE users (username TEXT PRIMARY KEY, status TEXT);
+"""
+
+
+class _MemDS:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def query(self, sql, params=None):
+        cur = self.conn.execute(sql, list(params or []))
+        cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, row)) for row in cur.fetchall()]
+
+    def execute(self, sql, params=None):
+        return self.conn.execute(sql, list(params or []))
+
+
+@pytest.fixture
+def conn():
+    connection = sqlite3.connect(':memory:')
+    connection.executescript(_SCHEMA)
+    yield connection
+    connection.close()
+
+
+@pytest.fixture
+def ds(conn):
+    return _MemDS(conn)
+
+
+def _insert_order(conn, order_id=1):
+    conn.execute(
+        'INSERT INTO purchase_orders (id, order_no, org_id, document_type_id, '
+        'status, approval_status, gross_amount) '
+        "VALUES (?, 'PO-202611-000001', 1, 1, 'draft', 'not_required', 12000.0)",
+        [order_id])
+
+
+def _insert_delegation(conn, delegation_id=1, delegator='manager', delegate='alice',
+                       scope_type='any', scope_value=None,
+                       effective_from=None, effective_to=None, status='active'):
+    conn.execute(
+        'INSERT INTO task_delegations (id, delegator, delegate, scope_type, '
+        'scope_value, effective_from, effective_to, status) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [delegation_id, delegator, delegate, scope_type, scope_value,
+         effective_from, effective_to, status])
+
+
+def _snapshot(approver='manager', stage_no=1, step_no=1):
+    return {
+        'policy_code': 'PO_AMOUNT',
+        'steps': [{
+            'step_no': step_no,
+            'stage_no': stage_no,
+            'approver_type': 'user',
+            'approver_ref': approver,
+            'approve_mode': 'any',
+            'action_type': 'approve',
+        }],
+    }
+
+
+def _created_task(ds, task_id):
+    return ds.query('SELECT * FROM tasks WHERE id = ?', [task_id])[0]
+
+
+def test_active_delegation_does_not_rewrite_candidates(conn, ds):
+    """有效委托不参与建单取人：候选池仍是策略解析出的原审批人。"""
+    _insert_order(conn)
+    _insert_delegation(conn)
+    task_id = ApprovalTaskService(ds).create_task(
+        'purchase_order', 1, policy_snapshot=_snapshot(), actor='tester')
+
+    row = _created_task(ds, task_id)
+    assert json.loads(row['executor_candidates']) == ['manager']
+    assert 'delegation' not in json.loads(row['executor_config'])
+
+
+def test_expired_delegation_has_no_effect_on_candidates(conn, ds):
+    _insert_order(conn)
+    _insert_delegation(conn, effective_to='2020-01-01')
+    task_id = ApprovalTaskService(ds).create_task(
+        'purchase_order', 1, policy_snapshot=_snapshot(), actor='tester')
+
+    row = _created_task(ds, task_id)
+    assert json.loads(row['executor_candidates']) == ['manager']
+
+
+def test_scope_mismatch_has_no_effect_on_candidates(conn, ds):
+    _insert_order(conn)
+    _insert_delegation(conn, scope_type='doc_ref_type', scope_value='sales_order')
+    task_id = ApprovalTaskService(ds).create_task(
+        'purchase_order', 1, policy_snapshot=_snapshot(), actor='tester')
+
+    row = _created_task(ds, task_id)
+    assert json.loads(row['executor_candidates']) == ['manager']
+
+
+def test_missing_delegation_table_does_not_block_creation(conn, ds):
+    """委托表缺失（未迁移）是 fail-open：建单照常，候选池不变。"""
+    _insert_order(conn)
+    conn.execute('DROP TABLE task_delegations')
+    task_id = ApprovalTaskService(ds).create_task(
+        'purchase_order', 1, policy_snapshot=_snapshot(), actor='tester')
+
+    row = _created_task(ds, task_id)
+    assert json.loads(row['executor_candidates']) == ['manager']
