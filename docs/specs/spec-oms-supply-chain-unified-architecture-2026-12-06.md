@@ -1,6 +1,6 @@
 # 全渠道供应链对象统一架构（OMS / 零售 / 电商）
 
-> 状态：**评审稿 v35（2026-12-08 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6、v21 B1–B3 架构调整方案、v22 头部高并发工程范式（异步建行/预留 TTL/分组批量）、v23 合单为事实层缺口（订单↔包裹 M:N）、v24 B2C 场景全量扫描 G1–G10、v25 G1/G2 调整、v26 定稿 G1 展开在订单行父子层（复用 parent_line_id）、v27 缺口依赖分层与独立项细化、v28 头部产品对照（五项范式验证 + 四处升级：G5 原子配额 / G9 箱归属 / G10 时段实体 / G4 定金归开票计划）、v29 相关缺口细化（G3 闸门顺序 / G4 日期必填冲突 / G5 配额账 / G7 换货单链 / G8 门店判定）、v30 全局一致性修订（退货/换货归一销售订单、预留零新增列 TTL、箱归属归一 handling_unit、净增量唯一清单、V1–V8 结案）、v31 单一事实规约复审（库存总账/交付累计/承诺日期/状态投影/退款进度口径统一）、v32 退款 L1 契约与 v464/v465 同批方案、v33 元数据模型驱动审视（对象现状核查、漂移纠正、迁移编号更正）与 M0–M5/T01–T22 实施任务分解、v34 门店零售履约场景全量扫描 R01–R20，补 3 组提货字段与 5 条规则缺口、v35 头部产品门店履约能力对照（Manhattan/Fluent/Oracle），补到期未取“回库先于退款”顺序与备货优先级）**
+> 状态：**评审稿 v35（2026-12-08 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6、v21 B1–B3 架构调整方案、v22 头部高并发工程范式（异步建行/预留 TTL/分组批量）、v23 合单为事实层缺口（订单↔包裹 M:N）、v24 B2C 场景全量扫描 G1–G10、v25 G1/G2 调整、v26 定稿 G1 展开在订单行父子层（复用 parent_line_id）、v27 缺口依赖分层与独立项细化、v28 头部产品对照（五项范式验证 + 四处升级：G5 原子配额 / G9 箱归属 / G10 时段实体 / G4 定金归开票计划）、v29 相关缺口细化（G3 闸门顺序 / G4 日期必填冲突 / G5 配额账 / G7 换货单链 / G8 门店判定）、v30 全局一致性修订（退货/换货归一销售订单、预留零新增列 TTL、箱归属归一 handling_unit、净增量唯一清单、V1–V8 结案）、v31 单一事实规约复审（库存总账/交付累计/承诺日期/状态投影/退款进度口径统一）、v32 退款 L1 契约与 v464/v465 同批方案、v33 元数据模型驱动审视（对象现状核查、漂移纠正、迁移编号更正）与 M0–M5/T01–T22 实施任务分解、v34 门店零售履约场景全量扫描 R01–R20，补 3 组提货字段与 5 条规则缺口、v35 头部产品门店履约能力对照（Manhattan/Fluent/Oracle），补到期未取“回库先于退款”顺序与备货优先级、v36 头部产品电商履约对照（Shopify/Salesforce/IBM/Fluent/Adobe），补组合品成品优先与三级发运模式、预授权窗口、改址三阶段门禁）**
 > 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据、v4 逆向与拒收、v5 二次深入、v6 横向研究）
 > 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
 > 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
@@ -2312,6 +2312,76 @@ SELECT DISTINCT ol.order_id
 - **加盟 / 联营多货主**：超出单法人模型（与 §2.7.19.4 一致）。
 - **履约健康度计分卡强制化**：只做指标观测，不做准入门槛，避免门店因评分被系统锁死。
 
+### 2.7.21 头部产品电商履约能力对照（v36）
+
+> 检查对象：Shopify、Salesforce Order Management、IBM Sterling OMS、Fluent Commerce、Adobe Commerce（MSI）、Manhattan Active Order。
+> 目的：验证 §2.7.14 的 G1–G10 在 **B2C 电商**场景是否仍有缺口；与 §2.7.20（门店）互补，不重复提货/门店内容。
+
+#### 2.7.21.1 能力 × 产品对照
+
+| 缺口 | Shopify | Salesforce OMS | IBM Sterling | Fluent Commerce | Adobe Commerce | 我方结论 |
+|---|---|---|---|---|---|---|
+| **G1 组合品** | 组合品由应用托管；订单提交后不可加量/新增 | 仅按“地点+方式+收件人”分组，组合品不单独建模 | Bundle 三种模式：Ship Independent / Ship Together / Deliver Together | **成品库存优先，耗尽才拆成分** | `Ship Bundle Items` = Together / Separately；Together 必须同源 | **需补**：成品优先 + 发运模式（U4） |
+| **G2 虚拟/服务行** | 数字商品不产生履约 | `FulfillmentOrder` 只含实物行 | 服务行走独立履约/工单 | 服务项不进履约工作流 | Virtual 不扣库存、不发货；无实物时不显示配送 | 已对齐，补“纯虚拟单零交付”闸门（U5） |
+| **G3 风控挂起** | fraud analysis → hold / cancel；可 Hold fulfillment | 履约前取消/改单，变更聚合到订单摘要 | 信用/风控检查是 pipeline 一步 | 工作流状态含 `Check Fraud`，在履约前 | 支付/风控前置 | 已对齐，补原因分类与释放责任（U6） |
+| **G4 预售/定金** | 原生 pre-order + Hold fulfillment | `PaymentAuthorization` 授权→捕获，支持部分捕获 | preorder/backorder 走不同 pipeline | pre-order 独立工作流，HOLD 状态向**虚拟地点**预留；**预授权仅 5–7 天** | 无原生定金 | **需补**：预授权窗口 + 虚拟地点占位（U7） |
+| **G5 渠道配额** | 多 location，无渠道配额 | 靠 location/规则，无显式配额对象 | allocation rule / node group | sourcing profile + max split | 按 source 分配 | 已对齐，无需新对象 |
+| **G6 改址/拦截** | 未履约直接改；已出面单作废重建；已交接只能承运商拦截 | Change Shipping Address / Change Order Summary（履约前） | change order 管线，已发运走 return/intercept | Order Revision | 履约前可改 | **需补**：三阶段门禁（U8） |
+| **G7 换货** | 原生换货（Plus）/应用；门店即时换 | exchange order creation（尺码/颜色） | 门店建替换单，可复价原单 | Returns & Exchanges 模块 | RMA 换货 | 已对齐（memo 差价），补资格校验 |
+| **G8 BORIS** | POS 统一栈，任意渠道退货 | BORIS 走 DOM | 门店盲退 + 退货政策校验 | 门店退货/换货 | 较弱 | 已对齐（§2.7.17.5） |
+| **G9 一票多箱** | split / **merge fulfillment**；结账显示预计包裹数 | FulfillmentOrder 可按包裹拆 | 一单多 shipment/package + ship-complete 约束 | partial fulfillment + re-sourcing | 部分发货 | 已对齐，补合箱与分运粒度（U9） |
+| **G10 预约时段** | 原生无时段，靠应用（容量/截单/准备时间/黑名单） | delivery group 无时段 | 安装/大件预约 | delivery options | 无 | 方向正确，补准备时间与黑名单（U10） |
+
+#### 2.7.21.2 七条机制结论
+
+1. **对象数量不增加**：六家头部产品同样只有 order / fulfillment / return / inventory 四类主干；差异全在“展开策略、发运模式、挂起、配额、时段”配置层。§2.7.14 的结论成立，v36 仍为**零新增主干对象**。
+2. **组合品有两种库存形态**：Fluent 明确“成品库存优先，耗尽才拆成分”；Adobe 用 `Ship Bundle Items`、IBM 用三种 Ship Mode 表达“能否分开发”。我方 G1 只写了“展开成分”，缺“成品优先”与“发运约束”。
+3. **履约前挂起是标准步骤，不是异常**：Shopify / Fluent 都把 fraud check 作为工作流状态；挂起只阻断履约动作，不阻断支付与订单存在。G3 方向正确，需补原因分类与释放责任。
+4. **预售的瓶颈是支付授权窗口，不是预留**：Fluent 明示预授权仅 5–7 天，延迟发货必须在履约时重新授权，或改用“定金 + 尾款”。G4 只写了预留 TTL，需补捕获时点规则。
+5. **改址不是改字段，是按履约阶段分流**：未拣货=直接改；已出面单=作废重建；已交接=承运商拦截。G6 只写了 `cutoff_at`，需补阶段判定。
+6. **多箱的难点是“合”不是“拆”**：Shopify 支持 merge fulfillment，IBM 区分 ship together / deliver together；G9 只写了箱归属，需补合箱重打面单与分运策略。
+7. **时段是容量 + 截单 + 准备时间三件套**：Shopify 应用生态普遍提供 slot capacity / cutoff / prep time / blackout；我方 `delivery_slots` 已有容量与截单，缺准备时间与黑名单。
+
+#### 2.7.21.3 七处升级（U4–U10）
+
+| 编号 | 升级 | 依据 | 落点 |
+|---|---|---|---|
+| **U4** | **组合品双策略**：① `item_structure` 头增 `bundle_fulfillment_policy`（`pre_packed_first` 默认 / `explode_only`）与 `bundle_ship_mode`（`ship_independent` / `ship_together` / `deliver_together`）；② 寻源先查组合品 SKU 可用量，有则整件履约不展开，无则按 BOM 展开子行；③ `ship_together` 要求所有成分同源，`deliver_together` 允许异源但需合流点；④ 订单提交后组合品行不可加量/新增，编辑走取消重下 | Fluent 成品优先；Adobe Together/Separately；IBM 三种 Ship Mode；Shopify 编辑限制 | §2.7.14.1；T15；§12 Q19 |
+| **U5** | **纯虚拟单零交付**：订单全部行 `delivery_relevant=false` ⇒ 不建履约单/交付单，直接开票并完成；混合单只为实物行建组 | Salesforce 只含实物行；Adobe 无实物不显示配送 | §2.7.14.2；T11 |
+| **U6** | **挂起原因分类与释放**：`rule_key` 最小集 `fraud_review` / `credit_check` / `payment_pending` / `compliance_review` / `manual`；`fraud_review`、`compliance_review` 仅人工或规则引擎可释放，`payment_pending` 可由支付事件自动释放；挂起期间允许取消/改单，禁止建执行行与拣货 | Shopify fraud hold；Fluent `Check Fraud` 状态 | §2.7.17.1；T11 |
+| **U7** | **预授权窗口 + 虚拟地点占位**：① 承诺日期 − 下单日 > 支付渠道授权有效期（默认 7 天）⇒ 必须拆“定金 + 尾款”，禁止单次预授权跨期；② `preorder` 的 soft 预留可指向虚拟/在途地点，到货转 hard 并改绑实物地点，未到货到期释放；③ 捕获由开票计划的定金/尾款行驱动，不在履约完成时一次性捕获 | Fluent 预授权 5–7 天 + 虚拟地点预留；Salesforce PaymentAuthorization | §2.7.17.2；T04；T12/T13 |
+| **U8** | **改址三阶段门禁**：A 未拣货/未出面单=直接改，重校地址/税费/运费；B 已出面单未交接=先 hold、作废旧面单、新地址重建后 release，旧面单必须显式作废防误扫；C 已交接=只允许 `intercept`/`reroute`，写 `external_ref_no`/`external_status`，禁止本地改地址与数量 | Shopify 三段路径；Salesforce pre-fulfillment 边界 | §2.7.15.3 G6；T17 |
+| **U9** | **合箱与分运粒度**：① 同一 `delivery` 内多 HU 可合并，合并后必须重打面单并更新 `tracking_no`，跨 `delivery` 不合箱；② 交付单级 `ship_complete` 与组合品级 `ship_together`/`deliver_together` 分开配置，禁止同一履约行混用；③ 承诺层可输出只读 `expected_package_count`，不落列 | Shopify merge fulfillment / 预计包裹数；IBM ship/deliver together | §2.7.15.3 G9；T07；§6.7 |
+| **U10** | **时段三件套**：`delivery_slots` 增 `lead_time_minutes`（准备时间）与 `is_blackout`（不可约日期/时段）；容量扣减沿用条件 UPDATE；承诺时点即占容量，超容拒绝承诺，不允许“先承诺后改期”；大件安装时段仍与仓库月台 `transport_appointment` 分离 | Shopify 应用生态（容量/截单/准备时间/黑名单）；Manhattan appointment | §2.7.15.3 G10；T08 |
+
+#### 2.7.21.4 已对齐、无需变更
+
+- **G5**：Manhattan Available to Commerce、Adobe 库存预留（append-only + 补偿）与我们的“规则表 + 原子配额账”同构；`channel` 维度已在 `inventory_allocation_rules`。
+- **G7**：Shopify / Salesforce / IBM 都用“退货单 + 替换单”表达换货，差价用 memo；与 §2.7.17.4 一致。IBM 的“复价原单”不采纳（会改历史收入），继续用 credit/debit memo。
+- **G8**：Shopify POS 统一栈、IBM 盲退策略与 §2.7.17.5 一致；盲退默认拒绝 + policy 允许时仅 store_credit。
+
+#### 2.7.21.5 不照搬项
+
+- **Shopify 组合品提交后完全不可编辑**：我们允许“取消重下”，不实现行内加量。
+- **IBM 复价原单**：不改历史订单金额，只用 memo 表达差价。
+- **Adobe SSA 源算法与优先级打分**：已有寻源决策层，不引入第二套算法。
+- **Fluent 规则代码化工作流**：保持配置 + 服务，不让业务写代码。
+- **Shopify 时段靠应用生态**：我们把容量/截单/准备时间做成内核表，前台只做选择器。
+
+#### 2.7.21.6 修订落点
+
+| 落点 | 修订 |
+|---|---|
+| §2.7.14.1 / G1 | 补成品优先与三级发运模式（U4） |
+| §2.7.14.2 / G2 | 补纯虚拟单零交付闸门（U5） |
+| §2.7.17.1 / G3 | 补挂起原因分类与释放责任（U6） |
+| §2.7.17.2 / G4 | 补预授权窗口与虚拟地点占位（U7） |
+| §2.7.15.3 G6 | 补三阶段门禁与面单作废（U8） |
+| §2.7.15.3 G9 | 补合箱与分运策略粒度（U9） |
+| §2.7.15.3 G10 | 补准备时间与黑名单（U10） |
+| §9.2 T04/T07/T08/T11/T15/T17 | 验收补上述规则 |
+| §12 | 新增 Q19：组合品默认发运模式与成品优先的适用范围 |
+
 ### 2.8 其他头部产品的补充研究（第一部分 / 第二部分）
 
 > 检查对象：IBM Sterling OMS、Fluent Commerce、中国电商 OMS（聚水潭 / 旺店通）。
@@ -3511,20 +3581,20 @@ purchase_order_line(line_type=service, service_start/end)
 | **T01** | 字典冻结：`document_category` 增 `exchange`；`channel` / `order_source` / `refund_mode` / `refund_channel` / `exchange_mode` 枚举定稿 | YAML + 种子 | `type_definition.yaml`、`sales_order.yaml` | — | 枚举被 `message_catalog --check` 覆盖；无裸字符串 | v471 |
 | **T02** | `sales_orders` 渠道/来源/退货/换货 7 列 + `guards:`（来源号必填、退货字段限定、换货互换约束） | YAML | `sales_order.yaml` | T01 | 非法组合被 guard 拦截；部分唯一索引生效 | v471 |
 | **T03** | `sales_order_lines` 补 `qty_authorized` + 三处置列 + 终态 `field_policies` | YAML | `sales_order_line.yaml` | T01 | 超退被拒；批准后只读 | v471 |
-| **T04** | 承诺层：`promise_type`；`promised_date` 放宽可空；补声明 `delivered_qty`（漂移收口） | YAML + 表重建 | `sales_order_schedule.yaml` | T01 | delivery 行缺日期被拒；billing 不受影响 | v471 |
+| **T04** | 承诺层：`promise_type`；`promised_date` 放宽可空；补声明 `delivered_qty`（漂移收口） | YAML + 表重建 | `sales_order_schedule.yaml` | T01 | delivery 行缺日期被拒；billing 不受影响；preorder 跨授权窗口须拆定金+尾款 | v471 |
 | **T05** | 履约行补 `schedule_line_id` + `allocated_available_qty` + 索引（**不重建表**） | YAML + ALTER | `fulfillment_order_line.yaml` | T04 | 新行必挂承诺行；唯一键不冲突 | v471 |
 | **T06** | 交付行补 `fulfillment_line_id` + 部分索引 + 挂载排他守卫 | YAML + ALTER | `delivery_line.yaml` | T05 | `schedule_id` / `fulfillment_line_id` 二选一被强制 | v471 |
-| **T07** | 箱归属：`handling_units` 3 列 + `handling_unit_items.delivery_line_id` + 同交付校验 | YAML + ALTER | `handling_unit*.yaml` | T06 | 跨交付挂箱被拒 | v471 |
-| **T08** | 时段：`delivery_slots` 建表 + 容量扣减服务守卫 | YAML + 新表 | `delivery_slot.yaml` | T01 | 超额预约被拒；并发不超卖 | v471 |
+| **T07** | 箱归属：`handling_units` 3 列 + `handling_unit_items.delivery_line_id` + 同交付校验 | YAML + ALTER | `handling_unit*.yaml` | T06 | 跨交付挂箱被拒；同交付箱可合并并重打面单 | v471 |
+| **T08** | 时段：`delivery_slots` 建表 + 容量扣减服务守卫 | YAML + 新表 | `delivery_slot.yaml` | T01 | 超额预约被拒；并发不超卖；slot 含准备时间与黑名单 | v471 |
 | **T09** | 配额：`inventory_allocation_rules` 扩展 + `inventory_quota_ledger` 追加账本 + 触发器 | YAML + 新表 + DB | 两份 YAML | T01 | 账本不可 UPDATE；seq 唯一 | v471 |
 | **T10** | 提货：`fulfillment_pickups` 建表（含 `pickup_mode` / `pickup_location_id` / 代提授权两列）+ `pickup_code` 取号 + 核销 transitions | YAML + 新表 | `fulfillment_pickup.yaml` | T01 | 幂等核销；重复核销被拒；curbside/智能柜提货点可为空门店地址；代提双因子缺失被拒 | v471 |
-| **T11** | 履约单状态机/动作收敛：`split` / `reject` / `hold` / `release` | YAML | `fulfillment_order.yaml`、`fulfillment_order_line.yaml` | T05 | 非法转移被拦；动作过审计 | — |
+| **T11** | 履约单状态机/动作收敛：`split` / `reject` / `hold` / `release` | YAML | `fulfillment_order.yaml`、`fulfillment_order_line.yaml` | T05 | 非法转移被拦；动作过审计；fraud/compliance hold 仅人工或规则可释放 | — |
 | **T12** | 开票计划：`sales_order_billing_plan.yaml` + 空表（flag off） | YAML + 新表 | `sales_order_billing_plan.yaml` | T04 | YAML 评审通过；空表可删可回滚 | v471 S0 |
 | **T13** | 开票搬迁：copy → 对账 → 切读写 → 兼容视图 | 迁移 + 服务 | `sales_order_billing_plan`、`billing_plan_service` | T12、S1 全绿 | `schedule_id` 解析 100%；`billed_amount` 重算恒等 | v472 |
 | **T14** | 预留适配：零新增列，按 `demand_object_*` 挂载；TTL 过期任务 | 服务 | `inventory_reservation_service.py` | T05 | 过期自动释放；幂等键不重复 | — |
-| **T15** | 异步建行/拆行：`(schedule_line_id, decision_key)` 幂等；建行行锁防超分 | 服务 | `sales_order_fulfillment_service.py` | T14 | 重放不重复建行；并发不超分 | — |
+| **T15** | 异步建行/拆行：`(schedule_line_id, decision_key)` 幂等；建行行锁防超分 | 服务 | `sales_order_fulfillment_service.py` | T14 | 重放不重复建行；并发不超分；组合品成品优先、耗尽才展开 | — |
 | **T16** | 寻源决策层：规则求值 + 决策依据留痕，与工作流模板解耦 | 服务 | 新 sourcing service | T15 | 单点/拆单可解释；决策可审计 | — |
-| **T17** | 变更窗口：复用 `change_requests`，已发货行禁改 | 服务 | `change_request` 接线 | T06 | 已发货修改被拒；变更单可追溯 | — |
+| **T17** | 变更窗口：复用 `change_requests`，已发货行禁改 | 服务 | `change_request` 接线 | T06 | 已发货修改被拒；变更单可追溯；已出面单须作废后重建 | — |
 | **T18** | 退款 L1 契约：请求 API + 结果事件 + 三方对账任务（§6.6.9） | API + 事件 + 任务 | `refund_status` 投影 | T03、T19 | T+1/T+3 内收敛；对账零差异 | — |
 | **T19** | 退货生命周期：`receive` / `inspect` / `post_disposition` / `cancel` 四动作 + 三轴过账 | 服务 | `sales_order_return_actions.py` | T03 | 部分回库/部分报废可表达；流水唯一 | — |
 | **T20** | 自提核销 + 门店 role 判定（G8）+ 跨店提货两段式 + 门店能力（截单/暂停/拒单改派）+ 到期未取回收 | 服务 | pickup 动作接线 | T10 | 门店角色越权被拒；跨店提货走“调拨交付 → 到店 → 提货”两段；闭店/超截单被拒；拒单超时自动改派；到期未取按“宽限期 → 回可售 → 退款”顺序执行；备货波次按 `pickup_expires_at` 升序 | — |
@@ -3628,6 +3698,7 @@ purchase_order_line(line_type=service, service_start/end)
 16. 迁移编号冲突：历史章节的 v464/v465 已被 PII 迁移占用，实际固定为 **v471/v472**（**已定**，v33，见 §2.9.8/§9）。
 17. 实施任务以哪份清单为准：§9.2 的 **M0–M5 / T01–T22**（**已定**，v33）；编码期不再另起计划文档，避免双真源。
 18. **Q1（v34）**：POS 即时销售（walk-in）是否纳入 OMS 履约链？（**建议**：不纳入——只记 `inventory_transactions` + POS 单据；OMS 仅承接“有承诺/需履约”的门店订单。若为统一渠道统计而纳入，则建 `sales_orders(channel=retail)` 且确认即完成。影响 GMV 与履约率分母口径，需业务拍板；不阻塞 M0–M3，M4 前定。）
+19. **Q19（v36）**：组合品默认发运模式取 `pre_packed_first`（成品优先）还是 `explode_only`（强制拆成分）？`ship_together` / `deliver_together` 按品类还是渠道配置？（**建议**：默认成品优先；`ship_together` 仅用于安装/成套交付类目，按 `item_structure` 配置，不按渠道分叉。）
 
 ---
 
