@@ -171,6 +171,71 @@ def test_expire_reservations():
     assert service.expire_reservations(now='2026-06-01 00:00:00') == 0
 
 
+def test_expire_only_soft_and_audit_is_idempotent(monkeypatch):
+    """T14：TTL 过期只释放 soft；无 valid_to 不过期；审计不重复写。"""
+    conn = _conn(10)
+    conn.execute('CREATE TABLE audit_logs (id INTEGER PRIMARY KEY)')
+    conn.commit()
+    service = _service(conn)
+    audit_calls = []
+
+    import meta.core.audit_service as audit_module
+    monkeypatch.setattr(
+        audit_module, 'write_business_audit',
+        lambda ds, object_type, object_id, action, **kwargs:
+            audit_calls.append((object_type, object_id, action)) or True)
+
+    soft = service.create_reservation(
+        _payload('RSV-TTL-S', 2, valid_to='2026-01-01 00:00:00'))
+    hard = service.create_reservation(
+        _payload('RSV-TTL-H', 2, peg_type='hard', demand_id=2,
+                 valid_to='2026-01-01 00:00:00'))
+    no_ttl = service.create_reservation(
+        _payload('RSV-TTL-N', 1, demand_id=3, valid_to=''))
+
+    assert service.expire_reservations(now='2026-06-01 00:00:00') == 1
+    assert service._load(soft['reservation']['id'])['status'] == 'expired'
+    assert service._load(hard['reservation']['id'])['status'] == 'open'
+    assert service._load(no_ttl['reservation']['id'])['status'] == 'open'
+    assert audit_calls == [
+        ('inventory_reservation', soft['reservation']['id'], 'EXPIRE')]
+
+    # 幂等：再次运行不重复释放、不重复写审计
+    assert service.expire_reservations(now='2026-06-01 00:00:00') == 0
+    assert audit_calls == [
+        ('inventory_reservation', soft['reservation']['id'], 'EXPIRE')]
+
+
+def test_schedule_and_fulfillment_line_demand_nodes():
+    """T14：预留可按承诺行 / 履约执行行挂载，行需求量作为上限。"""
+    conn = _conn(10)
+    conn.execute('CREATE TABLE sales_order_schedules '
+                 '(id INTEGER PRIMARY KEY, promised_qty REAL)')
+    conn.execute('CREATE TABLE fulfillment_order_lines '
+                 '(id INTEGER PRIMARY KEY, qty_requested REAL)')
+    conn.execute('INSERT INTO sales_order_schedules (id, promised_qty) '
+                 'VALUES (88, 3)')
+    conn.execute('INSERT INTO fulfillment_order_lines (id, qty_requested) '
+                 'VALUES (77, 5)')
+    conn.commit()
+    service = _service(conn)
+
+    schedule = service.create_reservation(_payload(
+        'RSV-SCH', 3, demand_object_type='sales_order_schedule',
+        demand_id=60, demand_line_id=88))
+    assert schedule['created'] is True
+    fulfillment = service.create_reservation(_payload(
+        'RSV-FL', 5, demand_object_type='fulfillment_line',
+        demand_id=70, demand_line_id=77))
+    assert fulfillment['created'] is True
+
+    with pytest.raises(InventoryError) as exc:
+        service.create_reservation(_payload(
+            'RSV-FL2', 1, demand_object_type='fulfillment_line',
+            demand_id=70, demand_line_id=77))
+    assert exc.value.code == 'INV_RESERVATION_EXCEEDS_DEMAND'
+
+
 def test_available_on_hand_include_inbound_unsupported():
     conn = _conn(10)
     service = _service(conn)

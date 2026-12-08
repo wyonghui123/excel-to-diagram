@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-08 20:39:28.089848
+-- 生成时间: 2026-12-09 00:09:20.606418
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -3774,7 +3774,7 @@ CREATE TABLE IF NOT EXISTS inventory_reservations (
     org_id INTEGER NOT NULL,
     item_id INTEGER NOT NULL,
     uom_id INTEGER NOT NULL,
-    demand_object_type VARCHAR(30) NOT NULL CHECK (demand_object_type IN ('sales_order_line', 'project_task', 'work_order', 'service_order', 'forecast', 'stock_display', 'stock_safety', 'quality_hold')),
+    demand_object_type VARCHAR(30) NOT NULL CHECK (demand_object_type IN ('sales_order_line', 'project_task', 'work_order', 'service_order', 'forecast', 'sales_order_schedule', 'fulfillment_line', 'stock_display', 'stock_safety', 'quality_hold')),
     demand_object_id INTEGER NOT NULL,
     demand_line_id INTEGER NOT NULL DEFAULT 0,
     location_id INTEGER,

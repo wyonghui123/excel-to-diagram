@@ -191,6 +191,13 @@ fields:
       - value: forecast
         label: 预测
         color: default
+      # [T14 v39] 承诺行 / 履约执行行作为需求节点（零新增列，demand_line_id 指向行）
+      - value: sales_order_schedule
+        label: 交付承诺行
+        color: primary
+      - value: fulfillment_line
+        label: 履约执行行
+        color: success
       # [v471 T25] 门店冻结口径：陈列 / 安全库存 / 质量冻结均占用可用量（零新增列）
       - value: stock_display
         label: 陈列占用

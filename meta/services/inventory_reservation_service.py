@@ -17,6 +17,9 @@
      available_on_hand 的含在途分支仍未实现（报 ATP_INBOUND_UNSUPPORTED）。
   ⑧ 工单组件以 work_order_component 为需求节点建 soft 预留；组件是独立
      物料需求，与来源 SO 行（成品）的预留不重复计量。
+  ⑨ T14：TTL 过期释放只作用于 soft 钉（hard 钉是客户/工单承诺，不随 TTL 丢弃）；
+     需求节点可挂 sales_order_schedule / fulfillment_line（零新增列），
+     过期释放逐条写业务审计，重复运行幂等。
 """
 
 import logging
@@ -64,6 +67,9 @@ ADJUSTABLE_STATUSES = (STATUS_OPEN, STATUS_PARTIALLY_FULFILLED,
 
 DEMAND_WORK_ORDER_COMPONENT = 'work_order_component'
 DEMAND_WAVE_LINE = 'wave_line'
+#: T14：承诺行 / 履约执行行作为预留需求节点（零新增列，demand_line_id 指向行）
+DEMAND_SALES_ORDER_SCHEDULE = 'sales_order_schedule'
+DEMAND_FULFILLMENT_LINE = 'fulfillment_line'
 WO_COMPONENT_KEY_PREFIX = 'WO-COMP'
 #: 工单进入这两个终态后不再需要投料，组件承诺全部释放
 WO_COMPONENT_RELEASE_STATUSES = ('Cancelled', 'Closed')
@@ -85,6 +91,9 @@ DEMAND_QTY_SOURCES = {
     DEMAND_SERVICE_ORDER: ('service_request_lines', 'qty'),
     # A5/B1：波次需求行按 qty_requested 设上限，防止跨次分配超量（S4）
     DEMAND_WAVE_LINE: ('wave_lines', 'qty_requested'),
+    # T14：承诺行按 promised_qty、履约行按 qty_requested 设预留上限
+    DEMAND_SALES_ORDER_SCHEDULE: ('sales_order_schedules', 'promised_qty'),
+    DEMAND_FULFILLMENT_LINE: ('fulfillment_order_lines', 'qty_requested'),
 }
 
 #: 需求量必须按行解析的节点类型（demand_line_id 缺失时不猜）
@@ -628,26 +637,56 @@ class InventoryReservationService:
         return min(qty_reserved, qty_required * ratio)
 
     def expire_reservations(self, now: Optional[str] = None) -> int:
-        """把已过有效期的活跃预留置为 expired，返回处理行数。"""
+        """把已过有效期的 soft 活跃预留置为 expired，返回处理行数。
+
+        T14：hard 钉是客户/工单承诺，不随 TTL 自动释放；未带 valid_to 的行
+        不接受过期判定。重复调用无匹配行即 0，审计不重复写（幂等）。
+        """
+        if not self._table_ready():
+            return 0
         moment = now or _now()
+        cond = ("status IN (?, ?) AND peg_type = ? "
+                "AND valid_to IS NOT NULL AND valid_to <> '' "
+                "AND valid_to < ?")
         rows = self.ds.query(
-            'SELECT id, org_id FROM %s WHERE status IN (?, ?) '
-            'AND valid_to IS NOT NULL AND valid_to < ?' % RESERVATION_TABLE,
-            [STATUS_OPEN, STATUS_PARTIALLY_FULFILLED, moment])
+            'SELECT id, org_id FROM %s WHERE %s' % (RESERVATION_TABLE, cond),
+            [STATUS_OPEN, STATUS_PARTIALLY_FULFILLED, PEG_SOFT, moment])
         if not rows:
             return 0
         org_ids = sorted({_to_int(row.get('org_id')) for row in rows})
+        expired_ids = [_to_int(row.get('id')) for row in rows]
         with self.ds.transaction():
             self.ds.execute(
-                'UPDATE %s SET status = ?, updated_at = ? '
-                'WHERE status IN (?, ?) AND valid_to IS NOT NULL '
-                'AND valid_to < ?' % RESERVATION_TABLE,
+                'UPDATE %s SET status = ?, updated_at = ? WHERE %s'
+                % (RESERVATION_TABLE, cond),
                 [STATUS_EXPIRED, _now(), STATUS_OPEN,
-                 STATUS_PARTIALLY_FULFILLED, moment])
+                 STATUS_PARTIALLY_FULFILLED, PEG_SOFT, moment])
             for org_id in org_ids:
                 self._rebuild_projection(org_id)
+        if self._audit_ready():
+            for reservation_id in expired_ids:
+                self._audit_expired(reservation_id, moment)
         logger.info('[inv2] 预留过期处理 %s 条 (now=%s)', len(rows), moment)
         return len(rows)
+
+    def _audit_ready(self) -> bool:
+        try:
+            return bool(self.ds.query(
+                "SELECT name FROM sqlite_master WHERE type='table' "
+                "AND name='audit_logs'"))
+        except Exception:
+            return False
+
+    def _audit_expired(self, reservation_id: int, moment: str) -> None:
+        """过期释放业务审计（T14）；审计失败不影响已完成的释放。"""
+        try:
+            from meta.core.audit_service import write_business_audit
+            write_business_audit(
+                self.ds, 'inventory_reservation', reservation_id, 'EXPIRE',
+                extra={'reason': 'ttl_expired', 'expired_at': moment})
+        except Exception as error:  # noqa: BLE001 - 审计失败不阻断业务
+            logger.warning('[inv2] 预留过期审计写入失败 id=%s: %s',
+                           reservation_id, error)
 
     # ------------------------------------------------------------------
     # 关单前置校验
