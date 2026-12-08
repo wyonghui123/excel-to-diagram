@@ -1,0 +1,197 @@
+# 配送时段 (Delivery Slot) — v471 / T28
+# 依据: docs/specs/spec-oms-supply-chain-unified-architecture-2026-12-06.md §2.7.21.9 D
+#
+# 定位: 门店 / 配送中心的预约时段与容量事实。
+#   ① 黑名单 = capacity 0（不建 status 列）。
+#   ② reserved_qty ≤ capacity 由服务守卫保证（reserve / release 动作）。
+#   ③ cutoff_at 是时段唯一真源，deliveries 只读引用。
+
+id: delivery_slot
+name: 配送时段
+table_name: delivery_slots
+description: 门店/配送中心的预约时段与容量（黑名单 = capacity 0）
+aspects: [audit_aspect]
+
+semantics:
+  category: business_object
+  meaning: 配送时段容量
+  business_key: [location_id, window_start, window_end]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: location_id
+    name: 地点
+    type: integer
+    db_column: location_id
+    required: true
+    description: 门店 / 配送中心（locations.id）
+    semantics:
+      meaning: 时段所属地点
+    ui:
+      widget: select
+
+  - id: window_start
+    name: 时段开始
+    type: datetime
+    db_column: window_start
+    required: true
+    description: 时段开始时刻
+    semantics:
+      meaning: 可预约窗口开始
+    ui:
+      widget: datetime
+
+  - id: window_end
+    name: 时段结束
+    type: datetime
+    db_column: window_end
+    required: true
+    description: 时段结束时刻
+    semantics:
+      meaning: 可预约窗口结束
+    ui:
+      widget: datetime
+
+  - id: capacity
+    name: 容量
+    type: integer
+    db_column: capacity
+    required: true
+    default: 0
+    description: 时段容量；0 表示黑名单（不接单）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 时段可预约容量
+    ui:
+      widget: input
+
+  - id: reserved_qty
+    name: 已预留
+    type: integer
+    db_column: reserved_qty
+    required: true
+    default: 0
+    description: 已预留数量（守卫要求 ≤ capacity）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 已预留时段容量
+      import_visible: false
+    ui:
+      widget: input
+      readonly: true
+
+  - id: cutoff_at
+    name: 截单时间
+    type: datetime
+    db_column: cutoff_at
+    nullable: true
+    description: 截单时间（时段级唯一真源；deliveries 只读派生）
+    semantics:
+      meaning: 该时段的截单时刻
+    ui:
+      widget: datetime
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [location_id, window_start]
+    name: idx_delivery_slots_location_window
+  - fields: [location_id, window_start, window_end]
+    unique: true
+    name: uq_delivery_slots_window
+
+relations:
+  - id: delivery_slot_to_location
+    name: 地点
+    type: reference
+    target: location
+    source_field: location_id
+    target_field: id
+    cardinality: N:1
+    description: 时段所属门店 / 配送中心
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 配送时段
+    columns:
+      - field: location_id
+        width: 160
+        filterable: true
+        filter_type: select
+      - field: window_start
+        width: 160
+        sortable: true
+      - field: window_end
+        width: 160
+        sortable: true
+      - field: capacity
+        width: 100
+      - field: reserved_qty
+        width: 100
+      - field: cutoff_at
+        width: 160
+    defaultSort:
+      field: window_start
+      order: asc
+  form:
+    title: 配送时段信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [location_id, window_start, window_end]
+          - fields: [capacity, reserved_qty, cutoff_at]
+  detail:
+    showChangeHistory: true
+    showRelations: true
+    facets:
+      - title: 基本信息
+        id: delivery_slot_basic
+        type: fieldGroup
+        fields:
+          - location_id
+          - window_start
+          - window_end
+          - capacity
+          - reserved_qty
+          - cutoff_at
+      - title: 系统信息
+        id: delivery_slot_system
+        type: fieldGroup
+        fields:
+          - created_at
+          - updated_at

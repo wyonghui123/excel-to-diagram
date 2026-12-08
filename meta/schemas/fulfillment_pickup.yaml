@@ -1,0 +1,428 @@
+# 提货头 (Fulfillment Pickup) — v471 / T23
+# 依据: docs/specs/spec-oms-supply-chain-unified-architecture-2026-12-06.md §2.7.21.9 D / §6.7
+#
+# 定位: 履约单 1:1 提货头，承载一次性提货码、提货形态、授权代提与到期回收。
+#   ① pickup_code 一次性核销码；picked_up_at 是首提时间只读投影。
+#   ② 多次部分提货由 fulfillment_pickup_lines 承载（头状态由服务层派生）。
+#   ③ confirm_pickup / expire 为状态迁移；到期回收顺序由服务层执行。
+
+id: fulfillment_pickup
+name: 提货单
+table_name: fulfillment_pickups
+description: 履约单 1:1 提货头（一次性提货码 + 授权代提 + 提货时段）
+display_name_field: pickup_code
+aspects: [audit_aspect]
+
+document:
+  number_field: pickup_code
+  business_date_field: ready_at
+  state_field: status
+  line_object: fulfillment_pickup_line
+  line_parent_field: fulfillment_pickup_id
+  line_sequence_field: seq
+
+semantics:
+  category: business_document
+  meaning: 到店提货头
+  business_key: [fulfillment_order_id]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: fulfillment_order_id
+    name: 履约单
+    type: integer
+    db_column: fulfillment_order_id
+    required: true
+    description: 履约单（1:1，fulfillment_orders.id）
+    semantics:
+      meaning: 所属履约单
+      import_visible: false
+    ui:
+      widget: select
+      readonly: true
+
+  - id: pickup_code
+    name: 提货码
+    type: string
+    db_column: pickup_code
+    required: true
+    unique: true
+    max_length: 40
+    description: 一次性提货核销码
+    semantics:
+      meaning: 提货核销码（一次性）
+      import_visible: false
+    ui:
+      widget: input
+      readonly: true
+
+  - id: pickup_mode
+    name: 提货形态
+    type: string
+    db_column: pickup_mode
+    required: true
+    default: in_store
+    max_length: 20
+    description: 提货形态（到店 / 车内取货 / 智能柜）
+    enum_values:
+      - value: in_store
+        label: 到店提货
+        color: default
+        is_initial: true
+      - value: curbside
+        label: 车内取货
+        color: primary
+      - value: locker
+        label: 智能柜
+        color: info
+    semantics:
+      meaning: 提货形态
+      filterable: true
+      filter_type: enum
+      filter_label: 提货形态
+    value_help:
+      source:
+        type: enum
+        enum_type_id: fulfillment_pickup_mode
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+
+  - id: pickup_location_id
+    name: 提货点
+    type: integer
+    db_column: pickup_location_id
+    nullable: true
+    description: 提货点（locations.id；空 = 门店主地址，非到店形态必填）
+    semantics:
+      meaning: 提货点引用
+    ui:
+      widget: select
+
+  - id: authorized_pickup_name
+    name: 授权提货人
+    type: string
+    db_column: authorized_pickup_name
+    nullable: true
+    max_length: 60
+    description: 代提授权人姓名（与手机同空或同非空）
+    semantics:
+      meaning: 授权代提人姓名
+    ui:
+      widget: input
+
+  - id: authorized_pickup_phone
+    name: 授权手机号
+    type: string
+    db_column: authorized_pickup_phone
+    nullable: true
+    max_length: 30
+    description: 代提授权人手机号（后四位参与核销双因子校验）
+    semantics:
+      meaning: 授权代提人手机号
+    ui:
+      widget: input
+
+  - id: ready_at
+    name: 备货完成时间
+    type: datetime
+    db_column: ready_at
+    nullable: true
+    description: 备货完成、可提货时间
+    semantics:
+      meaning: 可提货开始时间
+    ui:
+      widget: datetime
+
+  - id: pickup_expires_at
+    name: 提货截止时间
+    type: datetime
+    db_column: pickup_expires_at
+    nullable: true
+    description: 提货截止时间（到期按宽限期 → 回可售 → 退款回收）
+    semantics:
+      meaning: 提货有效期截止
+    ui:
+      widget: datetime
+
+  - id: picked_up_at
+    name: 首次提货时间
+    type: datetime
+    db_column: picked_up_at
+    nullable: true
+    description: 首次核销完成时间（只读投影，由核销明细派生）
+    semantics:
+      meaning: 首次提货时间（只读）
+      import_visible: false
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: pickup_operator_id
+    name: 核销操作人
+    type: string
+    db_column: pickup_operator_id
+    nullable: true
+    max_length: 60
+    description: 核销操作人（只由核销动作写入）
+    semantics:
+      meaning: 提货核销操作账号
+      import_visible: false
+    ui:
+      widget: input
+      readonly: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: pending
+    max_length: 20
+    description: 提货头状态（唯一状态列）
+    enum_values:
+      - value: pending
+        label: 待备货
+        color: info
+        category: active
+        is_initial: true
+      - value: ready
+        label: 待提货
+        color: primary
+        category: active
+      - value: completed
+        label: 已提货
+        color: success
+        category: inactive
+      - value: expired
+        label: 已过期
+        color: warning
+        category: inactive
+      - value: cancelled
+        label: 已取消
+        color: danger
+        category: inactive
+    semantics:
+      meaning: 提货头状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+      import_visible: false
+    value_help:
+      source:
+        type: enum
+        enum_type_id: fulfillment_pickup_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      readonly: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+transitions:
+  - action: mark_ready
+    from: [pending]
+    to: ready
+  - action: confirm_pickup
+    from: [ready]
+    to: completed
+  - action: expire
+    from: [pending, ready]
+    to: expired
+    permission: "fulfillment_pickup:expire"
+  - action: cancel
+    from: [pending, ready]
+    to: cancelled
+
+rules:
+  - id: mark_fulfillment_pickup_ready
+    name: 备货完成
+    type: state_transition
+    state_field: status
+    from_states: [pending]
+    to_state: ready
+    triggers: [before_update]
+    action_ref: "fulfillment_pickup:mark_ready"
+    ui_hints:
+      label: 备货完成
+      icon: check_circle
+
+  - id: confirm_fulfillment_pickup
+    name: 确认提货
+    type: state_transition
+    state_field: status
+    from_states: [ready]
+    to_state: completed
+    triggers: [before_update]
+    action_ref: "fulfillment_pickup:confirm_pickup"
+    ui_hints:
+      label: 确认提货
+      icon: check
+      highlight: true
+
+  - id: expire_fulfillment_pickup
+    name: 到期回收
+    type: state_transition
+    state_field: status
+    from_states: [pending, ready]
+    to_state: expired
+    triggers: [before_update]
+    action_ref: "fulfillment_pickup:expire"
+    ui_hints:
+      label: 到期回收
+      icon: clock
+      hidden: true
+
+  - id: cancel_fulfillment_pickup
+    name: 取消提货
+    type: state_transition
+    state_field: status
+    from_states: [pending, ready]
+    to_state: cancelled
+    triggers: [before_update]
+    action_ref: "fulfillment_pickup:cancel"
+    ui_hints:
+      label: 取消提货
+      icon: cancel
+
+indexes:
+  - fields: [fulfillment_order_id]
+    unique: true
+    name: uq_fulfillment_pickups_order
+  - fields: [pickup_code]
+    unique: true
+    name: uq_fulfillment_pickups_code
+  - fields: [status, pickup_expires_at]
+    name: idx_fulfillment_pickups_expiry
+
+relations:
+  - id: fulfillment_pickup_to_order
+    name: 履约单
+    type: reference
+    target: fulfillment_order
+    source_field: fulfillment_order_id
+    target_field: id
+    cardinality: 1:1
+    description: 履约单 1:1 提货头
+  - id: fulfillment_pickup_to_location
+    name: 提货点
+    type: reference
+    target: location
+    source_field: pickup_location_id
+    target_field: id
+    cardinality: N:1
+    description: 提货点引用（可空 = 门店主地址）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 提货单
+    columns:
+      - field: pickup_code
+        width: 160
+        sortable: true
+      - field: fulfillment_order_id
+        width: 160
+        filterable: true
+        filter_type: select
+      - field: pickup_mode
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: ready_at
+        width: 160
+      - field: pickup_expires_at
+        width: 160
+    defaultSort:
+      field: pickup_expires_at
+      order: asc
+  form:
+    title: 提货单信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [fulfillment_order_id, pickup_code, status]
+          - fields: [pickup_mode, pickup_location_id]
+          - fields: [authorized_pickup_name, authorized_pickup_phone]
+          - fields: [ready_at, pickup_expires_at]
+      - title: 核销
+        columns:
+          - fields: [picked_up_at, pickup_operator_id]
+  detail:
+    showChangeHistory: true
+    showRelations: true
+    facets:
+      - title: 基本信息
+        id: fulfillment_pickup_basic
+        type: fieldGroup
+        fields:
+          - fulfillment_order_id
+          - pickup_code
+          - pickup_mode
+          - pickup_location_id
+          - status
+          - ready_at
+          - pickup_expires_at
+      - title: 授权与核销
+        id: fulfillment_pickup_verify
+        type: fieldGroup
+        fields:
+          - authorized_pickup_name
+          - authorized_pickup_phone
+          - picked_up_at
+          - pickup_operator_id
+      - title: 系统信息
+        id: fulfillment_pickup_system
+        type: fieldGroup
+        fields:
+          - created_at
+          - updated_at
+  child_sections:
+    - object: fulfillment_pickup_line
+      title: 核销明细
+      relation_field: fulfillment_pickup_id
+      display_field: seq
+      order_by: seq
+      order: asc
+      editable: false
+      allow_create: false
+      allow_delete: false

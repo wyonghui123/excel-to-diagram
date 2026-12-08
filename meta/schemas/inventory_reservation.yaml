@@ -191,6 +191,16 @@ fields:
       - value: forecast
         label: 预测
         color: default
+      # [v471 T25] 门店冻结口径：陈列 / 安全库存 / 质量冻结均占用可用量（零新增列）
+      - value: stock_display
+        label: 陈列占用
+        color: info
+      - value: stock_safety
+        label: 安全库存
+        color: warning
+      - value: quality_hold
+        label: 质量冻结
+        color: danger
     semantics:
       meaning: 需求节点类型
       filterable: true

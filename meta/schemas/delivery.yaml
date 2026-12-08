@@ -344,6 +344,20 @@ fields:
     semantics:
       meaning: 计划交付日
 
+  # [v471 T28] 预约配送时段引用（只读投影，cutoff 实时读时段，不双写）
+  - id: delivery_slot_id
+    name: 配送时段
+    type: integer
+    db_column: delivery_slot_id
+    nullable: true
+    description: 预约配送时段（delivery_slots.id；只读投影）
+    semantics:
+      meaning: 预约配送时段引用
+      import_visible: false
+    ui:
+      widget: select
+      readonly: true
+
   - id: shipped_at
     name: 发货时刻
     type: datetime

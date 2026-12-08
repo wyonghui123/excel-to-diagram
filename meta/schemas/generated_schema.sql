@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-07 13:28:25.587510
+-- 生成时间: 2026-12-08 18:40:31.208522
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -653,6 +653,23 @@ CREATE TABLE IF NOT EXISTS carriers (
     FOREIGN KEY (default_currency_id) REFERENCES currencies(id)
 )
 
+-- 承运商能力: 承运商 × 服务等级的能力配置（缺配置视为不可拦截）
+CREATE TABLE IF NOT EXISTS carrier_capability (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    carrier_name VARCHAR(80) NOT NULL,
+    service_level VARCHAR(40) NOT NULL,
+    capability VARCHAR(40) NOT NULL,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
 -- 承运商外部编码: 承运商外部编码（SCAC / DOT / EDI / 其他）
 CREATE TABLE IF NOT EXISTS carrier_external_codes (
     created_by VARCHAR(200),
@@ -887,6 +904,8 @@ CREATE TABLE IF NOT EXISTS change_requests (
     applied_revision_no INTEGER,
     fail_reason VARCHAR(200),
     change_set_id VARCHAR(40),
+    external_ref_no VARCHAR(64),
+    external_status VARCHAR(20) CHECK (external_status IN ('requested', 'accepted', 'completed', 'rejected', 'expired')),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -1915,6 +1934,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
     asn_no VARCHAR(40),
     title_transfer_point VARCHAR(16) NOT NULL DEFAULT 'departure',
     planned_date DATETIME,
+    delivery_slot_id INTEGER,
     shipped_at DATETIME,
     arrived_at DATETIME,
     posted_at DATETIME,
@@ -2111,6 +2131,24 @@ CREATE TABLE IF NOT EXISTS delivery_lines (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (delivery_id) REFERENCES deliveries(id)
+)
+
+-- 配送时段: 门店/配送中心的预约时段与容量（黑名单 = capacity 0）
+CREATE TABLE IF NOT EXISTS delivery_slots (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    location_id INTEGER NOT NULL,
+    window_start DATETIME NOT NULL,
+    window_end DATETIME NOT NULL,
+    capacity INTEGER NOT NULL DEFAULT 0,
+    reserved_qty INTEGER NOT NULL DEFAULT 0,
+    cutoff_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (location_id) REFERENCES locations(id)
 )
 
 -- 需求分配: 需求分配行（需求行与执行行之间的数量分配与成本归属）
@@ -2934,6 +2972,49 @@ CREATE TABLE IF NOT EXISTS fulfillment_order_lines (
     FOREIGN KEY (packing_unit_id) REFERENCES handling_units(id)
 )
 
+-- 提货单: 履约单 1:1 提货头（一次性提货码 + 授权代提 + 提货时段）
+CREATE TABLE IF NOT EXISTS fulfillment_pickups (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fulfillment_order_id INTEGER NOT NULL,
+    pickup_code VARCHAR(40) NOT NULL,
+    pickup_mode VARCHAR(20) NOT NULL DEFAULT 'in_store' CHECK (pickup_mode IN ('in_store', 'curbside', 'locker')),
+    pickup_location_id INTEGER,
+    authorized_pickup_name VARCHAR(60),
+    authorized_pickup_phone VARCHAR(30),
+    ready_at DATETIME,
+    pickup_expires_at DATETIME,
+    picked_up_at DATETIME,
+    pickup_operator_id VARCHAR(60),
+    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'ready', 'completed', 'expired', 'cancelled')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, pickup_code),
+    FOREIGN KEY (pickup_location_id) REFERENCES locations(id)
+)
+
+-- 提货核销明细: 提货核销流水（多次部分提货逐行插入）
+CREATE TABLE IF NOT EXISTS fulfillment_pickup_lines (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fulfillment_pickup_id INTEGER NOT NULL,
+    fulfillment_line_id INTEGER NOT NULL,
+    seq INTEGER NOT NULL DEFAULT 1,
+    qty_picked REAL NOT NULL,
+    picked_at DATETIME NOT NULL,
+    operator_id VARCHAR(60),
+    idempotency_key VARCHAR(80) NOT NULL,
+    created_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, idempotency_key),
+    FOREIGN KEY (fulfillment_pickup_id) REFERENCES fulfillment_pickups(id),
+    FOREIGN KEY (fulfillment_line_id) REFERENCES fulfillment_order_lines(id)
+)
+
 -- 履约路由规则: 履约路由判定策略（匹配键 → workflow_key，按 priority 优先）
 CREATE TABLE IF NOT EXISTS fulfillment_routing_rules (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -3617,7 +3698,7 @@ CREATE TABLE IF NOT EXISTS inventory_reservations (
     org_id INTEGER NOT NULL,
     item_id INTEGER NOT NULL,
     uom_id INTEGER NOT NULL,
-    demand_object_type VARCHAR(30) NOT NULL CHECK (demand_object_type IN ('sales_order_line', 'project_task', 'work_order', 'service_order', 'forecast')),
+    demand_object_type VARCHAR(30) NOT NULL CHECK (demand_object_type IN ('sales_order_line', 'project_task', 'work_order', 'service_order', 'forecast', 'stock_display', 'stock_safety', 'quality_hold')),
     demand_object_id INTEGER NOT NULL,
     demand_line_id INTEGER NOT NULL DEFAULT 0,
     location_id INTEGER,
@@ -3804,6 +3885,8 @@ CREATE TABLE IF NOT EXISTS item_structures (
     base_uom_id INTEGER NOT NULL,
     min_select INTEGER,
     max_select INTEGER,
+    bundle_fulfillment_policy VARCHAR(30) NOT NULL DEFAULT 'explode_only' CHECK (bundle_fulfillment_policy IN ('explode_only', 'pre_packed_or_explode', 'pre_packed_or_backorder')),
+    bundle_ship_mode VARCHAR(20) NOT NULL DEFAULT 'ship_independent' CHECK (bundle_ship_mode IN ('ship_independent', 'ship_together')),
     status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'inactive')),
     valid_from DATETIME NOT NULL,
     valid_to DATETIME,
@@ -8741,8 +8824,6 @@ CREATE TABLE IF NOT EXISTS vendor_accounts (
     relation_id INTEGER NOT NULL,
     name VARCHAR(200) NOT NULL,
     description TEXT,
-    supplier_type VARCHAR(16) CHECK (supplier_type IN ('staffing_agency', 'consulting', 'sow_vendor', 'individual')),
-    performance_score REAL,
     tax_classification_id INTEGER,
     default_payment_term_id INTEGER,
     default_outsourcing_location_id INTEGER,
@@ -9824,6 +9905,12 @@ CREATE INDEX IF NOT EXISTS idx_carriers_network ON carriers(network_ref)
 CREATE INDEX IF NOT EXISTS idx_carriers_tenant ON carriers(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_carriers_uid ON carriers(uid)
 
+-- Indexes for 承运商能力
+CREATE UNIQUE INDEX IF NOT EXISTS uq_carrier_capability ON carrier_capability(tenant_id, carrier_name, service_level, capability, effective_from)
+CREATE INDEX IF NOT EXISTS idx_carrier_capability_window ON carrier_capability(status, effective_from, effective_to)
+CREATE INDEX IF NOT EXISTS idx_carrier_capability_tenant ON carrier_capability(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_carrier_capability_uid ON carrier_capability(uid)
+
 -- Indexes for 承运商外部编码
 CREATE INDEX IF NOT EXISTS idx_carrier_external_codes_carrier_id ON carrier_external_codes(carrier_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_carrier_external_code ON carrier_external_codes(tenant_id, carrier_id, code_type, code_value)
@@ -10219,6 +10306,13 @@ CREATE INDEX IF NOT EXISTS idx_delivery_line_order_line ON delivery_lines(order_
 CREATE INDEX IF NOT EXISTS idx_delivery_line_wo_operation ON delivery_lines(work_order_operation_id)
 CREATE INDEX IF NOT EXISTS idx_delivery_lines_tenant ON delivery_lines(tenant_id)
 
+-- Indexes for 配送时段
+CREATE INDEX IF NOT EXISTS idx_delivery_slots_location_id ON delivery_slots(location_id)
+CREATE INDEX IF NOT EXISTS idx_delivery_slots_location_window ON delivery_slots(location_id, window_start)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_delivery_slots_window ON delivery_slots(tenant_id, location_id, window_start, window_end)
+CREATE INDEX IF NOT EXISTS idx_delivery_slots_tenant ON delivery_slots(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_delivery_slots_uid ON delivery_slots(uid)
+
 -- Indexes for 需求分配
 CREATE INDEX IF NOT EXISTS idx_demand_allocations_project_id ON demand_allocations(project_id)
 CREATE INDEX IF NOT EXISTS idx_demand_allocations_uom_id ON demand_allocations(uom_id)
@@ -10461,6 +10555,20 @@ CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_location ON fulfillment_or
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_shipment ON fulfillment_order_lines(shipment_id)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_parent ON fulfillment_order_lines(parent_line_id)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_lines_tenant ON fulfillment_order_lines(tenant_id)
+
+-- Indexes for 提货单
+CREATE UNIQUE INDEX IF NOT EXISTS uq_fulfillment_pickups_order ON fulfillment_pickups(tenant_id, fulfillment_order_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_fulfillment_pickups_code ON fulfillment_pickups(tenant_id, pickup_code)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_pickups_expiry ON fulfillment_pickups(status, pickup_expires_at)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_pickups_tenant ON fulfillment_pickups(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_fulfillment_pickups_uid ON fulfillment_pickups(uid)
+
+-- Indexes for 提货核销明细
+CREATE INDEX IF NOT EXISTS idx_fulfillment_pickup_lines_fulfillment_pickup_id ON fulfillment_pickup_lines(fulfillment_pickup_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_fulfillment_pickup_lines_seq ON fulfillment_pickup_lines(tenant_id, fulfillment_pickup_id, fulfillment_line_id, seq)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_fulfillment_pickup_lines_idem ON fulfillment_pickup_lines(tenant_id, idempotency_key)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_pickup_lines_picked_at ON fulfillment_pickup_lines(picked_at)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_pickup_lines_tenant ON fulfillment_pickup_lines(tenant_id)
 
 -- Indexes for 履约路由规则
 CREATE INDEX IF NOT EXISTS idx_fulfillment_routing_lookup ON fulfillment_routing_rules(enabled, priority)

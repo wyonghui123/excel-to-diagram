@@ -274,6 +274,69 @@ fields:
     ui:
       widget: input
 
+  # [v471 T26] 组合品履约策略：仅组合类结构有效；DDL 默认 explode_only（存量零回填）
+  - id: bundle_fulfillment_policy
+    name: 组合品履约策略
+    type: string
+    db_column: bundle_fulfillment_policy
+    required: true
+    default: explode_only
+    max_length: 30
+    description: 组合品的履约展开策略（预包优先 / 仅展开子件 / 不足缺货）
+    enum_values:
+      - value: explode_only
+        label: 仅展开子件
+        color: default
+        is_initial: true
+      - value: pre_packed_or_explode
+        label: 预包优先，不足展开
+        color: primary
+      - value: pre_packed_or_backorder
+        label: 预包优先，不足缺货
+        color: warning
+    semantics:
+      meaning: 组合品履约展开策略
+    value_help:
+      source:
+        type: enum
+        enum_type_id: bundle_fulfillment_policy
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+
+  # [v471 T26] 组合品发运方式：ship_together 要求策略非 explode_only（服务守卫）
+  - id: bundle_ship_mode
+    name: 组合品发运方式
+    type: string
+    db_column: bundle_ship_mode
+    required: true
+    default: ship_independent
+    max_length: 20
+    description: 组合品发运方式（子件独立发运 / 整包同发）
+    enum_values:
+      - value: ship_independent
+        label: 子件独立发运
+        color: default
+        is_initial: true
+      - value: ship_together
+        label: 整包同发
+        color: primary
+    semantics:
+      meaning: 组合品发运方式
+    value_help:
+      source:
+        type: enum
+        enum_type_id: bundle_ship_mode
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+
   - id: status
     name: 状态
     type: string

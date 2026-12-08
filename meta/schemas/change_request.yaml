@@ -253,6 +253,60 @@ fields:
       widget: input
       editable: false
 
+  # [v471 T29] 外部回执字段：均可空，只由回执写入；不新增 cutoff_at（单一事实）
+  - id: external_ref_no
+    name: 外部单号
+    type: string
+    db_column: external_ref_no
+    nullable: true
+    max_length: 64
+    description: 外部系统回执单号（只由回执写入）
+    semantics:
+      meaning: 外部系统（如电商平台）回执单号
+      import_visible: false
+    ui:
+      widget: input
+      readonly: true
+
+  - id: external_status
+    name: 外部状态
+    type: string
+    db_column: external_status
+    nullable: true
+    max_length: 20
+    description: 外部系统状态镜像（只由回执写入，不参与主状态机）
+    enum_values:
+      - value: requested
+        label: 已请求
+        color: info
+        is_initial: true
+      - value: accepted
+        label: 已受理
+        color: primary
+      - value: completed
+        label: 已完成
+        color: success
+      - value: rejected
+        label: 已拒绝
+        color: danger
+      - value: expired
+        label: 已过期
+        color: warning
+    semantics:
+      meaning: 外部系统状态镜像
+      import_visible: false
+    value_help:
+      source:
+        type: enum
+        enum_type_id: change_request_external_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      readonly: true
+
   - id: created_at
     name: 创建时间
     type: datetime
