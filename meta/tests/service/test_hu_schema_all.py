@@ -112,7 +112,7 @@ def test_columns_and_yaml_definition_match():
     columns = [row[1] for row in
                conn.execute('PRAGMA table_info(%s)' % VIEW).fetchall()]
     assert columns == V220.EXPECTED_COLUMNS
-    assert len(columns) == 18
+    assert len(columns) == 19
 
     definition = yaml.safe_load(SCHEMA_PATH.read_text(encoding='utf-8'))
     assert definition['object_type'] == 'view'

@@ -43,7 +43,8 @@ VIEW_SQL = """SELECT
   l.tentative AS tentative,
   l.qty AS qty,
   l.org_id AS org_id,
-  l.created_at AS created_at
+  l.created_at AS created_at,
+  l.tenant_id AS tenant_id
 FROM document_hu_links l
 LEFT JOIN handling_units h ON h.id = l.hu_id
 LEFT JOIN receipts r ON l.doc_type = 'receipt' AND r.id = l.doc_id
@@ -56,7 +57,7 @@ LEFT JOIN transfer_order_lines tl
 EXPECTED_COLUMNS = [
     'id', 'hu_id', 'hu_no', 'hu_status', 'hu_type', 'doc_type', 'doc_id',
     'doc_no', 'doc_status', 'doc_date', 'line_id', 'line_no', 'direction',
-    'link_type', 'tentative', 'qty', 'org_id', 'created_at',
+    'link_type', 'tentative', 'qty', 'org_id', 'created_at', 'tenant_id',
 ]
 
 

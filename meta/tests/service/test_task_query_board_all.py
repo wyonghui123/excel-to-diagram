@@ -573,7 +573,7 @@ def _approval_task(ds, **kw):
 
 def test_TC_P1_051_提交人撤回审批且单据回退(ds, monkeypatch):
     import meta.api.task_inbox_api as api
-    import meta.core.task_withdraw as tw
+    import meta.core.hook_registry as hook_registry
 
     monkeypatch.setattr(api, "_platform_ds", lambda: ds)
     calls = []
@@ -583,7 +583,7 @@ def test_TC_P1_051_提交人撤回审批且单据回退(ds, monkeypatch):
         return {"success": True,
                 "data": {"new_status": "draft", "purchase_order_id": record_id}}
 
-    monkeypatch.setattr(tw, "withdraw_approval", fake_withdraw)
+    monkeypatch.setattr(hook_registry, "get_hook", lambda name: fake_withdraw)
     _approval_task(ds, task_id="T-1", doc_ref_id="7")
 
     payload, code = api.task_withdraw_service(
@@ -618,12 +618,12 @@ def test_TC_P1_052_非提交人不可撤回(ds, monkeypatch):
 
 def test_TC_P1_053_已有通过审批时禁止撤回(ds, monkeypatch):
     import meta.api.task_inbox_api as api
-    import meta.core.task_withdraw as tw
+    import meta.core.hook_registry as hook_registry
 
     monkeypatch.setattr(api, "_platform_ds", lambda: ds)
     called = []
-    monkeypatch.setattr(tw, "withdraw_approval",
-                        lambda *a: called.append(a) or {"success": True, "data": {}})
+    monkeypatch.setattr(hook_registry, "get_hook",
+                        lambda name: lambda *a: called.append(a) or {"success": True, "data": {}})
     _approval_task(ds, task_id="T-1", doc_ref_id="1")
     _task(ds, task_id="T-0", type_="approval", status="done",
           created_by="u-submitter", assignee="u-reviewer",
@@ -659,7 +659,7 @@ def test_TC_P1_054_非审批任务不能撤回(ds, monkeypatch):
 def test_TC_P1_055_单据回退失败不取消任务且可重试(ds, monkeypatch):
     """幂等键在失败时回滚：重试会再次尝试单据回退（不会把失败当成功）。"""
     import meta.api.task_inbox_api as api
-    import meta.core.task_withdraw as tw
+    import meta.core.hook_registry as hook_registry
 
     monkeypatch.setattr(api, "_platform_ds", lambda: ds)
     state = {"ok": False, "calls": 0}
@@ -670,7 +670,7 @@ def test_TC_P1_055_单据回退失败不取消任务且可重试(ds, monkeypatch
             return {"success": False, "message": "撤回未生效", "code": "EFFECT_NOT_APPLIED"}
         return {"success": True, "data": {"new_status": "draft"}}
 
-    monkeypatch.setattr(tw, "withdraw_approval", fake_withdraw)
+    monkeypatch.setattr(hook_registry, "get_hook", lambda name: fake_withdraw)
     _approval_task(ds, task_id="T-1", doc_ref_id="7")
     user = {"user_id": "u-submitter"}
 

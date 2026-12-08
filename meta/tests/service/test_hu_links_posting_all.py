@@ -45,7 +45,8 @@ CREATE TABLE IF NOT EXISTS document_hu_links (
     created_at TEXT NOT NULL,
     created_by TEXT,
     updated_at TEXT,
-    remark TEXT
+    remark TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 )
 """
 
