@@ -1,6 +1,6 @@
 # 全渠道供应链对象统一架构（OMS / 零售 / 电商）
 
-> 状态：**评审稿 v38（2026-12-08 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6、v21 B1–B3 架构调整方案、v22 头部高并发工程范式（异步建行/预留 TTL/分组批量）、v23 合单为事实层缺口（订单↔包裹 M:N）、v24 B2C 场景全量扫描 G1–G10、v25 G1/G2 调整、v26 定稿 G1 展开在订单行父子层（复用 parent_line_id）、v27 缺口依赖分层与独立项细化、v28 头部产品对照（五项范式验证 + 四处升级：G5 原子配额 / G9 箱归属 / G10 时段实体 / G4 定金归开票计划）、v29 相关缺口细化（G3 闸门顺序 / G4 日期必填冲突 / G5 配额账 / G7 换货单链 / G8 门店判定）、v30 全局一致性修订（退货/换货归一销售订单、预留零新增列 TTL、箱归属归一 handling_unit、净增量唯一清单、V1–V8 结案）、v31 单一事实规约复审（库存总账/交付累计/承诺日期/状态投影/退款进度口径统一）、v32 退款 L1 契约与 v464/v465 同批方案、v33 元数据模型驱动审视（对象现状核查、漂移纠正、迁移编号更正）与 M0–M5/T01–T22 实施任务分解、v34 门店零售履约场景全量扫描 R01–R20，补 3 组提货字段与 5 条规则缺口、v35 头部产品门店履约能力对照（Manhattan/Fluent/Oracle），补到期未取“回库先于退款”顺序与备货优先级、v36 头部产品电商履约对照（Shopify/Salesforce/IBM/Fluent/Adobe），补组合品成品优先与三级发运模式、预授权窗口、改址三阶段门禁、v37 缺口方案细化匹配核查（组合品三值策略与确认时点、挂起释放责任矩阵、在途虚拟仓、改址阶段谓词、合箱复用 HU 状态、时段零新增列）、v38 Q19 与外部依赖头部产品研究（组合品策略按 item 分层默认、缺件部分履约/整包等待、承运商拦截 capability、合箱面单边界））**
+> 状态：**评审稿 v39（2026-12-08 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6、v21 B1–B3 架构调整方案、v22 头部高并发工程范式（异步建行/预留 TTL/分组批量）、v23 合单为事实层缺口（订单↔包裹 M:N）、v24 B2C 场景全量扫描 G1–G10、v25 G1/G2 调整、v26 定稿 G1 展开在订单行父子层（复用 parent_line_id）、v27 缺口依赖分层与独立项细化、v28 头部产品对照（五项范式验证 + 四处升级：G5 原子配额 / G9 箱归属 / G10 时段实体 / G4 定金归开票计划）、v29 相关缺口细化（G3 闸门顺序 / G4 日期必填冲突 / G5 配额账 / G7 换货单链 / G8 门店判定）、v30 全局一致性修订（退货/换货归一销售订单、预留零新增列 TTL、箱归属归一 handling_unit、净增量唯一清单、V1–V8 结案）、v31 单一事实规约复审（库存总账/交付累计/承诺日期/状态投影/退款进度口径统一）、v32 退款 L1 契约与 v464/v465 同批方案、v33 元数据模型驱动审视（对象现状核查、漂移纠正、迁移编号更正）与 M0–M5/T01–T22 实施任务分解、v34 门店零售履约场景全量扫描 R01–R20，补 3 组提货字段与 5 条规则缺口、v35 头部产品门店履约能力对照（Manhattan/Fluent/Oracle），补到期未取“回库先于退款”顺序与备货优先级、v36 头部产品电商履约对照（Shopify/Salesforce/IBM/Fluent/Adobe），补组合品成品优先与三级发运模式、预授权窗口、改址三阶段门禁、v37 缺口方案细化匹配核查（组合品三值策略与确认时点、挂起释放责任矩阵、在途虚拟仓、改址阶段谓词、合箱复用 HU 状态、时段零新增列）、v38 Q19 与外部依赖头部产品研究（组合品策略按 item 分层默认、缺件部分履约/整包等待、承运商拦截 capability、合箱面单边界）、v39 门店×电商单一事实与元数据驱动审视（漂移 D1–D7 修正、共用事实/策略参数分离、T23–T30 细化任务））**
 > 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据、v4 逆向与拒收、v5 二次深入、v6 横向研究）
 > 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
 > 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
@@ -27,7 +27,7 @@
 | 0.10 | 自提 | `fulfillment_type=pickup` + 提货核销，不新建订单类型 |
 | 0.11 | 差异表达 | 用 `channel × document_category × fulfillment_type × refund_mode` 四维配置矩阵，不用 nullable 字段堆叠 |
 | 0.12 | 行业共识 | SAP 为“同一内核 + 单据类型配置 + 独立前台”；Oracle/Salesforce/D365/NetSuite/Manhattan/Shopify 均为统一事实层 |
-| 0.13 | 实施顺序 | M0 元数据骨架 → M1 履约执行层 → M2 编排闸门 → M3 承诺与开票 → M4 逆向/门店 → M5 收尾；任务 T01–T22 见 §9.2。`fulfillment_order_lines` 为**已存在待补列**；`sales_order_billing_plan` 为**待建** |
+| 0.13 | 实施顺序 | M0 元数据骨架 → M1 履约执行层 → M2 编排闸门 → M3 承诺与开票 → M4 逆向/门店 → M5 收尾；任务 T01–T30 见 §9.2。`fulfillment_order_lines` 为**已存在待补列**；`sales_order_billing_plan` 为**待建** |
 | 0.14 | 退货状态 | 逆向物流（`reverse_status`）与退款（`refund_status`）分两轴；可退量含在途退货占用 |
 | 0.15 | 退货处置 | 拆 `credit_action` / `inventory_disposition` / `replacement_action` 三个正交字段，不建组合枚举 |
 | 0.16 | 执行锚点 | **销售实物执行 = `fulfillment_order_line`**；计划行只是承诺。服务执行 = `work_order`，采购收货执行 = `receipt_line`（视图），均不复用履约行 |
@@ -1912,7 +1912,7 @@ SELECT DISTINCT ol.order_id
 
 #### 2.7.14.6 其余四项（P1/P2，简述）
 
-- **G6 改地址/拦截**：不修改已发交付行；复用 `change_requests`（`target_object_type='delivery'` + `reason_code`），补 `external_ref_no` / `external_status` / `cutoff_at` 三个语义字段；承运商回执与截止见 §2.7.16.1。
+- **G6 改地址/拦截**：不修改已发交付行；复用 `change_requests`（`target_object_type='delivery'` + `reason_code`），补 `external_ref_no` / `external_status` 两个回执字段；**不新增 `cutoff_at`**（窗口判定实时读 `delivery_slots` / `calendar_shift`，v39 D4）。承运商回执与截止见 §2.7.16.1。
 - **G7 换货**：退货单（`sales_orders`，`document_category=return`）行带 `replacement_action`；替换单为 `sales_orders(document_category=exchange)`，头 `replacement_of_order_id` 指回退货单，退货单头 `exchange_mode`（advance / after_receipt）；差价走已有 `credit_memo` / `debit_memo`。
 - **G8 BORIS**：退货复用销售订单 + `deliveries(doc_type='sales_return')`；入库地点取 `deliveries.return_to`（可门店），门店判定 = `location_type='warehouse' + warehouse_role='store'`；原行引用 `sales_order_lines.reference_line_id`（已存在）。**跨店提货（同法人，下单店≠提货店）不属于 BORIS，须走“调拨交付 → 到店 → 提货”两段（§2.7.19.3）；跨法人仍不做（V8）。**
 - **G10 预约时段**：新增 `delivery_slots`（location / window_start / window_end / capacity / reserved_qty / cutoff_at）+ `deliveries.delivery_slot_id`；`delivery_window_start/end` 仅作下单快照冗余。
@@ -2024,7 +2024,7 @@ SELECT DISTINCT ol.order_id
 | **G3** 风控挂起 | SAP 交货冻结是**单据上的 block 字段**，可落订单头/行/计划行；Oracle/IBM 用**独立 hold 表 + hold type**，按单据配类型 | 复用 `holds`（`object_type`+`record_id`+`rule_key`，active=`released_at IS NULL`） | **成立**（Oracle/IBM 范式，优于 SAP 字段式：可多规则并存、历史可追溯）。补两点：① `object_type` 取值须覆盖 `sales_order` / `sales_order_line` / `sales_order_schedule` / `delivery`；② **行级挂起必须让建行判定与完成度判定都按行生效**，不能只判头 |
 | **G4** 预售/定金 | Shopify 把预售拆成 `billingPolicy`（收款节奏：定金/尾款/发货时扣款）与 `deliveryPolicy`（履约时间未知），挂商品变体/订单行 | 计划行加 `promise_type`，定金靠它 + 预留 TTL | **需归位**：定金是**收款节奏**问题，不是承诺语义。定金/尾款走 §0.19 的 `sales_order_billing_plan`（v465，deposit / balance 两个 milestone）；`promise_type` 只表达 stock / preorder / backorder。零新增列，但 **v465 开票计划范围必须含定金/尾款** |
 | **G5** 渠道配额 | Manhattan `protection level`（渠道/品牌/区域/客群，可按品类/单品覆盖）；Oracle ATP 规则按物料→物料组织→组织/品类，**越具体越优先** | 静态 `cap_qty` + `available = min(物理可用, 配额剩余)` | **需升级**：静态上限在并发下必超卖，且无层级覆盖。规则表加 `scope_level`（channel/category/item）+ `priority`（具体优先）；新增 `inventory_quota_ledger` 做**原子占用/释放**（`UPDATE ... WHERE used_qty + n <= cap_qty`），promise 时扣、取消/超时释放 |
-| **G6** 发货后改址/拦截 | Oracle 只在**未发货**时接受 ship-to 变更并保留原/新地址；发货后只能走**承运商拦截**（UPS Delivery Intercept，须派送前） | 复用 `change_requests`（`target_object_type='delivery'`+`reason_code`） | **成立**，补三个语义字段：`external_ref_no`（承运商请求号）、`external_status`（pending/success/failed）、`cutoff_at`（拦截截止，超时即拒）。`applied` 前禁止直改原地址；失败必须回退 |
+| **G6** 发货后改址/拦截 | Oracle 只在**未发货**时接受 ship-to 变更并保留原/新地址；发货后只能走**承运商拦截**（UPS Delivery Intercept，须派送前） | 复用 `change_requests`（`target_object_type='delivery'`+`reason_code`） | **成立**，补两个回执字段：`external_ref_no`（承运商请求号）、`external_status`（pending/success/failed）；`cutoff_at` 不落本表（v39 D4：拦截截止实时读 `delivery_slots.cutoff_at` / `calendar_shift`，避免双源）。`applied` 前禁止直改原地址；失败必须回退 |
 | **G7** 换货 | Salesforce 用 `ReturnOrder` + exchange order，支持**非等价换货**；SAP ARM 支持未收货先发（先发后收，第三方资料未验证） | `sales_orders.replacement_of_order_id` + `document_type` 增 `exchange` | **方向对但不够**：补 `exchange_mode`（advance / after_receipt）。差价用已有 `credit_memo` / `debit_memo` 结算，**零新增对象**；`exchange` 需在 `type_definitions` 增 `document_category='exchange'` 枚举值 + 一条单据类型数据 |
 | **G8** 退货到店 | Xstore 凭 Web Order ID 查原单、记录 Dropoff 门店；OMS 退货单带退款方式与处置 | 复用退货单，只校验入库地点类型 | **不充分**：还需①原单/原行引用（`sales_orders.source_order_id` + 已存在 `sales_order_lines.reference_line_id`）；②退款去向 `refund_channel` 与退货形态 `refund_mode`；③可售/残损处置走 `inventory_transactions`；④盲退（无原单）策略配置。入库地点复用 `deliveries.return_to` |
 | **G9** 一票多箱 | Oracle **LPN 必须分配给 delivery** 才能装车；SAP HU 挂交货单；Shopify 一个 fulfillment 可有多个 tracking，但**无 package 对象** | 复用 `handling_unit` + `delivery_line.hu_no`，箱级加 `tracking_no` | **v27 的 V3 结论翻转为“必须”**：箱必须有交付归属 → `handling_units.delivery_id`（可空）；一行跨多箱用 `handling_unit_items.delivery_line_id` 关联，`delivery_line.hu_no` 降为“主箱”展示。**仍不建 delivery_packages 表** |
@@ -2047,7 +2047,7 @@ SELECT DISTINCT ol.order_id
 | `sales_orders.refund_channel`（可空） | G8 | 退款去向 original_payment / store_credit / none；与 `refund_mode`（是否物理收货）正交 |
 | `sales_order_lines.qty_authorized` + `credit_action` / `inventory_disposition` / `replacement_action` | G8 | 批准量（授权后只读）+ 三轴正交；处置实际执行落 `inventory_transactions` |
 | `type_definitions`：`document_category` 增枚举值 `exchange` + 一条 exchange 单据类型数据 | G7 | 数据配置，非新增列；`sales_orders.document_type_id` 指向该行 |
-| `change_requests.external_ref_no` / `external_status` / `cutoff_at` | G6 | 承运商回执、截止时点 |
+| `change_requests.external_ref_no` / `external_status` | G6 | 承运商回执；截止时点读 `delivery_slots.cutoff_at`（v39 D4，不加列） |
 | `handling_units.delivery_id` / `tracking_no` / `carrier_name`；`handling_unit_items.delivery_line_id` | G9 | 箱归属 + 箱级回传 + 行箱关联 |
 | `item_structure.bundle_fulfillment_policy` / `bundle_ship_mode`（可空，默认 `explode_only` / `ship_independent`） | G1 | 成品优先/展开策略 + 三级发运模式；存量不变 |
 | `delivery_slots` 新表 + `deliveries.delivery_slot_id` | G10 | 容量/已占/截止；`delivery_window_start/end` 保留为快照 |
@@ -2241,10 +2241,10 @@ SELECT DISTINCT ol.order_id
 
 #### 2.7.19.3 规则缺口（写入服务/闸门，不改对象）
 
-1. **跨店提货两段式（R07）**：① 生成 `deliveries(doc_type=internal_transfer)` 调拨至提货店；② 到店入库后按原 `reservation_key` 重建预留；③ `pickup` 只核销第二段。约束：调拨出库即释放原店预留，**禁止两地同时预留**；跨法人不做（V8）。
+1. **跨店提货两段式（R07）**：① 生成 `deliveries(doc_type=internal_transfer)` 调拨至提货店；② 到店入库后以新 `reservation_key`（`{demand}:{line}:{location}:{seq}`）重建预留，旧预留置 `released` 并保留审计行（v39 D2：`uq_reservation_key` 唯一索引不允许复用原 key）；③ `pickup` 只核销第二段。约束：调拨出库即释放原店预留，同一 demand 行同时最多一个 `active` 预留（服务守卫；DB 部分唯一索引待 M5 存量多活清零后再加），**禁止两地同时预留**；跨法人不做（V8）。
 2. **截单与容量（R10/R11）**：`cutoff = calendar_shift 结束时间 − 处理 SLA`；日容量写 `inventory_quota_ledger(location_id, business_date)`，维度留空即全店。承诺层只读派生结果，不新增字段。
 3. **暂停接单与拒单改派（R12/R13）**：`locations.status≠active` 时路由跳过；`accept_deadline = 承诺时间 − store_accept_sla`，超时自动 `reject(reason=timeout)`；仅未拣货行可改派。
-4. **门店 ATS 口径（R14/R15）**：陈列/样品/安全库存用冻结预留表达（原因码 `display` / `safety`），**不给 `inventory_balances` 加列**；查询参数 `max_staleness_minutes`，库存快照超时返回可售 0（宁可少卖不超卖）。
+4. **门店 ATS 口径（R14/R15）**：陈列/样品/安全库存用冻结预留表达（v39 D6：`demand_object_type` 枚举 `stock_display` / `stock_safety` / `quality_hold`，`demand_object_id` 指 item、`location_id` 定门店；不新增 reason 列），**不给 `inventory_balances` 加列**；查询参数 `max_staleness_minutes`，库存快照超时返回可售 0（宁可少卖不超卖）。
 5. **同店换货（R18）**：允许“一退一卖”两张单在门店前端原子提交，OMS 只校验 `replacement_of_order_id` 关联与 `qty_authorized`；不建“换货单”新对象、不做 POS 事务代理。
 
 #### 2.7.19.4 明确不做（P2 边界）
@@ -2394,7 +2394,7 @@ SELECT DISTINCT ol.order_id
 | **G3** | §2.7.17.1 六个 `rule_key`、闸门顺序、行级作用域 | U6：释放责任矩阵，**不新增枚举** | `rule_hold` 服务；T11 | 释放角色复用 RBAC，不新增 |
 | **G4** | §2.7.17.2 `promise_type`、`valid_to`、尾款 outbox、日期放宽 | U7：授权窗口、`location.is_virtual` 在途仓、milestone 捕获 | `billing_plan` + 编排；T04/T12 | 各渠道授权有效期配置字典 |
 | **G5** | §2.7.17.3 规则表 + 原子配额账 | 无需变更（Manhattan/Adobe 验证同构） | 原子账；T14 | 无 |
-| **G6** | §2.7.15.3 G6 `external_ref_no`/`external_status`/`cutoff_at` | U8：三阶段谓词（`tracking_no` / `shipped_at`）、面单作废留痕 | `change_request`；T17 | 承运商拦截差异已量化（§2.7.21.8 D），按 capability 配置 |
+| **G6** | §2.7.15.3 G6 `external_ref_no`/`external_status`（v39 去 `cutoff_at`） | U8：三阶段谓词（`tracking_no` / `shipped_at`）、面单作废留痕 | `change_request`；T17 | 承运商拦截差异已量化（§2.7.21.8 D），按 capability 配置 |
 | **G7** | §2.7.17.4 `replacement_of_order_id`、`exchange_mode`、memo 差价 | 无需变更（三家产品验证同构） | T18 | 无 |
 | **G8** | §2.7.17.5 `return_to`、门店判定、盲退 policy | 无需变更 | T18/T20 | 无 |
 | **G9** | §2.7.15.3 G9 `handling_units.delivery_id`/`tracking_no` + 行箱关联 | U9：合箱复用 `hu_status=voided`/`parent_hu_id`，不新增列；分运两级配置 | `handling_unit_service`；T07 | 合箱窗口与面单边界已定（§2.7.21.8 E） |
@@ -2490,6 +2490,69 @@ SELECT DISTINCT ol.order_id
 | 合箱 | `cutoff_at` 前且未出面单 | IBM / Manhattan / Shopify | `handling_unit` + `delivery` | 合箱前后 HU 状态用例 |
 
 > 来源（2026-12 检索）：Adobe Commerce Bundle product；IBM Sterling Configured items / Scheduling rules / Ship Complete；Fluent Bundled Product Handling / Partial Fulfillments and Re-Sourcing；Shopify Bundles inventory / Request partial fulfillment / Editing customer details；UPS Delivery Intercept；USPS Package Intercept 2026 费用；Manhattan 25.4 release notes；Salesforce Order Management Standard Objects。
+
+#### 2.7.21.9 门店×电商场景的单一事实与元数据驱动审视（v39）
+
+> 判据：§2.9.1 五条（唯一 SoR / 无存储冗余 / 派生只读 / 状态单轴 / 配置与事实分离）+ §2.9.8（YAML 唯一真源、`guards:`、`transitions:`、默认值声明）。核查时间 2026-12-08，核查对象为 R01–R20 / G1–G10 的落点与 v471 净增量。
+> 结论：门店与电商**没有新增事实类别**，全部可映射到既有事实表；但发现 **7 处漂移/冲突（D1–D7）**：2 处引用了不存在的字段（D1/D6）、1 处规则不可实现（D2）、1 处事件承载不足（D3）、1 处双源（D4）、1 处三处可写（D5）、1 处净增量漏登记（D7）。
+
+**A. 共用事实 × 策略参数矩阵**
+
+| 事实类别 | 门店（R） | 电商（G） | 唯一事实源（SoR） | 策略参数（配置载体） |
+|---|---|---|---|---|
+| 库存与可售量 | R14/R15 | G5 | `inventory_transactions` → `inventory_balances`（缓存） | `availability_caliber`、`max_staleness_minutes` |
+| 预留 / 配额 | R10/R11/R14 | G5 | `inventory_reservations` + `inventory_quota_ledger` | `inventory_allocation_rules` |
+| 履约执行 | R01–R19 | G1/G2/G8 | `fulfillment_order_lines` | `item_structure` 组合品策略 |
+| 交付 / 箱 | R07/R16 | G3/G9/G10 | `delivery_lines` + `handling_units` | `delivery_slots`、`carrier_capability` |
+| 提货 | R01–R07/R19 | G8 | `fulfillment_pickups` + `fulfillment_pickup_lines` | `pickup_grace_days`、`pickup_mode` |
+| 改址 / 拦截 | R12/R13 | G6 | `change_requests` + `handling_units` | `carrier_capability` |
+| 退货 / 换货 | R18/R19 | G7/G8 | `sales_orders(return / exchange)` + 退货行 | `return_eligibility_rules`、`refund_mode` |
+| 组合品展开 | — | G1/G2 | `sales_order_lines(parent_line_id)` | `item_structure.bundle_*` |
+| 承诺 / 时段 | R10/R11 | G10 | `sales_order_schedules` + `delivery_slots` | `promise_type`、`calendar_shift` |
+
+**结论**：同一 SKU 的库存、预留、交付行、箱、退货在门店与电商只走一套表；渠道差异只在“阈值 / 顺序 / 能力开关”，不落事实列。
+
+**B. 漂移与冲突（D1–D7）**
+
+| # | 漂移 / 冲突 | 证据 | 修正 | 落点 | 迁移 |
+|---|---|---|---|---|---|
+| **D1** | 文档引用 `fulfillment_order_lines.qty_picked_up`，实际 YAML 只有 `qty_fulfilled` | §2.9.2、§6.7 原文 vs `meta/schemas/fulfillment_order_line.yaml` | 提货行级已提量**复用 `qty_fulfilled`**；`fulfillment_type=pickup` 时只由核销事件写，`delivery` 时只由签收写，按履约方式互斥（同一行不会两条路径都走），不构成双写 | §2.9.2 / §6.7 | 无（文档纠正） |
+| **D2** | R07“按原 `reservation_key` 重建预留”不可实现 | `uq_reservation_key` 唯一索引 + 释放需保留审计行 | 调拨出库时旧预留置 `released`（保留行与 key）；到店入库后以新 key `{demand}:{line}:{location}:{seq}` 重建。同一 demand 行同时最多一个 `active` 由**服务守卫**保证；DB 部分唯一索引待 M5 存量多活清零后再加（避免 v471 失败） | §2.7.19.3 R07 | v471（服务）/ M5（索引） |
+| **D3** | `fulfillment_pickups` 1:1 头 + 单 `picked_up_at` 无法承载“分两次提 60/40” | §6.7、T10 | 头保留 1:1（授权 / 取件码 / 到期 / 首次核销时间=投影）；新增明细 `fulfillment_pickup_lines`（每行每次一条：`qty_picked` / `picked_at` / `operator_id` / `idempotency_key`）；`qty_fulfilled = Σ qty_picked`；头 `completed` 由行派生 | §6.7 / §2.9.2 / T10 | v471（新表） |
+| **D4** | `change_requests.cutoff_at` 与 `delivery_slots.cutoff_at`（及 `calendar_shift` 截单）形成双源 | §2.7.15.3 G6、§2.7.21.8 D | **不新增 `change_requests.cutoff_at`**；窗口判定实时读 `delivery_slot_id → cutoff_at`；需留痕写 `summary` / `annotations` 快照且不参与判定。保留 `external_ref_no` / `external_status`（回执事实） | §2.7.15.3 / §9.2.3 | v471（2 列） |
+| **D5** | `deliveries.tracking_no`、`delivery_line.hu_no`、`handling_units.tracking_no` 三处可写 | §2.7.16 G9 / v30 箱归属 | 唯一可写 = `handling_units.tracking_no`；`deliveries.tracking_no` 仅“单箱未拆箱”时由发运服务投影写入，多箱必须 NULL；`delivery_line.hu_no` 降为只读投影（SoR = `handling_unit_items.delivery_line_id`） | §2.9.2 / T07 / SSOT-01 | 无（守卫） |
+| **D6** | R14 用“原因码 `display` / `safety`”表达门店冻结，但 `inventory_reservations` 无 reason 列（仅 `remark`），不可查询不可守卫 | §2.7.19.3 R14 vs `inventory_reservation.yaml` | 扩展 `demand_object_type` 枚举 `stock_display` / `stock_safety` / `quality_hold`，`demand_object_id` 指 item（配合 `location_id`），**零新增列**；ATS 统一扣减 | §2.7.19.3 R14 | v471（枚举 + 种子） |
+| **D7** | v471 净增量漏登记 `item_structure` 2 列、`change_requests` 2 列、`carrier_capability` / `fulfillment_pickup_lines` 两张新表 | §2.7.15.3 / §2.7.21.8 已定 vs §9.2.3 | 补入 §9.2.3；`bundle_*` 列用 DDL 默认（`explode_only` / `ship_independent`），存量随默认值生效、**不做数据回填**；B2C 分层默认由 `item_category` 建档模板赋值 | §9.2.3 | v471 |
+
+**C. 单一写入路径守卫**
+
+| 表 / 字段 | 唯一写服务 | 只读投影 | 守卫断言 |
+|---|---|---|---|
+| `fulfillment_order_lines.qty_fulfilled` | 收货签收 / 提货核销（按 `fulfillment_type` 互斥） | 订单页进度 | 其它事件执行后字段不变（SSOT-03） |
+| `fulfillment_pickup_lines` | 提货核销服务 | — | 幂等键唯一；`Σ qty_picked ≤` 行可提量 |
+| `inventory_reservations` | 预留服务 | 可售量 / 已占用 | 同 demand 行 `active ≤ 1`（服务守卫） |
+| `inventory_quota_ledger` | 配额服务 | 日容量占用 | 仅 INSERT，禁 UPDATE / DELETE |
+| `handling_units.tracking_no` | 发运服务 | 履约行物流信息（只存 FK） | 其它服务写被拒 |
+| `deliveries.tracking_no` / `delivery_line.hu_no` | 发运服务（仅投影） | 交付单 / 行展示 | 多箱时 `deliveries.tracking_no IS NULL` |
+| `delivery_lines.shipped_qty` | 交付确认服务 | 交付进度 | 单次确认只累加一次 |
+| `sales_order_billing_plan.billed_amount` | 发票过账后重算 | 开票计划 | 手工写被拒（SSOT-11） |
+
+**D. 元数据驱动落点（YAML 唯一真源）**
+
+| 对象 | 增量 | guards / transitions | 默认与兼容 | 迁移 |
+|---|---|---|---|---|
+| `item_structure` | `bundle_fulfillment_policy`（`explode_only` / `pre_packed_or_explode` / `pre_packed_or_backorder`）、`bundle_ship_mode`（`ship_independent` / `ship_together`） | `ship_together ⇒ policy ≠ explode_only` | DDL 默认 `explode_only` / `ship_independent`；新建 B2C 组合由建档模板写 `pre_packed_or_explode`；存量零回填 | v471 |
+| `fulfillment_pickups`（新） | 1:1 头 + `pickup_mode` / `pickup_location_id` / `authorized_*` / `ready_at` / `pickup_expires_at` | `confirm_pickup`（`qty ≤` 可提、幂等）、`expire`（宽限 → 回库 → 退款） | 头 `picked_up_at` 只读（首提时间） | v471 |
+| `fulfillment_pickup_lines`（新） | `fulfillment_pickup_id` / `fulfillment_line_id` / `seq` / `qty_picked` / `picked_at` / `operator_id` / `idempotency_key` | 唯一 `(pickup_id, line_id, seq)` + `idempotency_key` | 只 INSERT；冲销走反向行，不改历史 | v471 |
+| `change_requests` | `external_ref_no` / `external_status`（均可空）；**不加 `cutoff_at`** | `requested → accepted → completed / rejected / expired`；`external_*` 只由回执写 | 无回执留空，不阻断主流程 | v471 |
+| `delivery_slots`（新） | location / window_start / window_end / capacity / reserved_qty / cutoff_at | `reserved_qty ≤ capacity`；reserve / release | 黑名单 = capacity 0 | v471 |
+| `carrier_capability`（新，配置） | carrier / service_level / capability / effective_from / effective_to / status | 业务只读引用 | 缺配置视为**不可拦截**（显式失败，不兜底） | v471 |
+| `inventory_reservations` | `demand_object_type` 增 `stock_display` / `stock_safety` / `quality_hold` | 冻结预留不计可售 | 零新增列 | v471 |
+| `handling_units` / `handling_unit_items` | `delivery_id` / `tracking_no` / `carrier_name` / `delivery_line_id` | 同交付校验；`sealed/shipped` 禁合并 | 运单唯一写 `handling_units` | v471 |
+
+**E. 漂移 → 任务映射**
+
+D1 → T23（字段纠正）/ T30（契约断言）；D2 → T24；D3 → T23；D4 → T29；D5 → T28；D6 → T25；D7 → T26 / T27。任务明细见 §9.2.2 T23–T30。
 
 ### 2.8 其他头部产品的补充研究（第一部分 / 第二部分）
 
@@ -2628,7 +2691,7 @@ SELECT DISTINCT ol.order_id
 | 挂起 | 通用 `holds`（`object_type` + `record_id` + `rule_key`，active = `released_at IS NULL`） | 挂起中列表 | `status = 'on_hold'` |
 | 发运 / 包裹 | `deliveries` + `delivery_line`（物理 SoR）；**“哪条履约行发了多少”的唯一真源 = `delivery_line.fulfillment_line_id`**；包裹/容器为 `handling_units`；`shipments` 仅为只读兼容视图（`write_anchor=shipment_delivery`） | 履约行物流信息（只存 FK） | 履约行用 `shipment_id` 当数量真源；重复存 `tracking_no`；另建发运事实表 |
 | 开票计划 | 新对象 `sales_order_billing_plan`（挂订单行，v465）；`customer_invoice_schedules` 仍只存过账后的应收分期 | 订单详情“开票计划”区块 | `sales_order_schedules(schedule_kind='billing')` 继续承载金额；发票侧另存开票计划 |
-| 提货核销 | 事件事实 = `fulfillment_pickups`（核销事件/码）；`fulfillment_order_lines.qty_picked_up` 为派生缓存，仅由核销事件写 | 自提进度 | 头级一次性核销字段；核销事件与数量字段各自维护 |
+| 提货核销 | 事件事实 = `fulfillment_pickups`（1:1 头：授权 / 取件码 / 到期）+ `fulfillment_pickup_lines`（按行按次核销明细，唯一幂等键）；`fulfillment_order_lines.qty_fulfilled` 为派生缓存（`Σ qty_picked`），仅由核销事件写 | 自提进度 | 头级一次性核销字段；核销事件与数量字段各自维护；另建 `qty_picked_up` 列 |
 | 退货可退量 | 原履约行 `qty_shipped − 非取消退货行 qty_authorized` 派生（含在途占用，§6.6.4）；SP2 前以 `sales_order_schedules.delivered_qty` 代替 `qty_shipped`（双模式同 SSOT-04） | 售后页可退数量 | 退货行存可退余额（应为派生） |
 | 退货两轴状态 | 由退货行派生（§6.6.1） | 退货单列表 | 头状态手工改 |
 | 退货处置执行 | `inventory_transactions`（按 `sales_order_line_id` 聚合，处置=流水类型） | 退货行处置汇总 | 行上多个 `qty_*` 处置列 |
@@ -2665,6 +2728,9 @@ SELECT DISTINCT ol.order_id
 | 18 | 采购收货累计可能在 `receipt_service` 与 `delivery_lines` 两处累加 | 与销售侧 SSOT-04 同类，重复计数 | 物理事实 = `delivery_lines.arrived_qty`；计划行 `received_qty` 仅为缓存，只由过账后重算写（SSOT-12） | 新增 |
 | 19 | 开票计划 `billed_amount` 与发票行可能双写 | 已开金额漂移、超额开票 | 金额事实 = `customer_invoice_lines`；`billed_amount` 只读投影（SSOT-11） | 新增 |
 | 20 | 服务计划行可能另存“已执行量” | 与工单报工双份进度 | 执行事实 = `work_orders` / `work_order_operations`；计划行只做完成度视图（SSOT-13） | 新增 |
+| 21 | 文档引用 `fulfillment_order_lines.qty_picked_up`，YAML 实际只有 `qty_fulfilled` | 按字段名写代码会直接失败；提货量无落点 | 提货已提量复用 `qty_fulfilled`，由核销事件写（与签收按 `fulfillment_type` 互斥） | 已修（v39 D1） |
+| 22 | `fulfillment_pickups` 1:1 + 单 `picked_up_at` 无法承载多次部分提货 | 第二次核销覆盖或丢失 | 新增 `fulfillment_pickup_lines` 明细（按行按次）；头字段降为投影 | 已修（v39 D3） |
+| 23 | `change_requests.cutoff_at` 与 `delivery_slots.cutoff_at` 双源 | 改期后窗口判定不一致 | 删除前者，实时读时段截止；保留回执字段 | 已修（v39 D4） |
 
 #### 2.9.4 字段与命名规范
 
@@ -2689,6 +2755,7 @@ SELECT DISTINCT ol.order_id
 - **v31 单一事实复审**：库存总账归 `inventory_transactions`（balances/分桶表为缓存）、交付累计归 `delivery_lines.shipped_qty`、对客承诺只落计划行（履约行日期为执行排程）、头状态统一为“投影缓存”、提货核销事件归 `fulfillment_pickups`、补“退款进度”外部 SoR 行；删除旧列名 `delivery_lines.qty` 与旧表名 `packing_unit`。
 - **v32 闭环两处外部依赖**：退款进度 → L1 契约（§6.6.9：事实清单 / 事件 / 映射 / 对账 / 验收）；V5 → v464+v465 同批发布编排（§9.1：依赖图 / 切换序列 / 回滚 / 门禁）。
 - **v33 元数据模型驱动审视**：核实 `fulfillment_order_lines` 已存在（只补列，不建表）、`deliveries.order_id` 已可空（移除迁移项）；纠正 `validations:` 旧写法为 `guards:`；发现迁移号 v464/v465 已被 PII 迁移占用，实际改为 **v471/v472**；新增 T01–T22 任务分解（§9.2）。
+- **v39 门店×电商审视**：R01–R20 / G1–G10 无新增事实类别，差异全部归配置；纠正 7 处漂移 D1–D7（`qty_picked_up`→`qty_fulfilled`、R07 新 key 重建、提货明细事件化、去 `change_requests.cutoff_at` 双源、运单单写投影、门店冻结改枚举、净增量补登记），新增 T23–T30（§2.7.21.9 / §9.2）。
 - **待细化**：包裹实装数量与履约行差异（SP6）、交付累计量迁移切换（SP2）、异常码字典（SP8）。
 
 #### 2.9.7 单一事实落地实现方案（任务分解）
@@ -2754,9 +2821,12 @@ SELECT DISTINCT ol.order_id
 | `sales_order_schedule` | 有 | 有 | `promised_date` 当前 `required: true`；status 仅 `planned/confirmed/completed/cancelled`；**无** `promise_type` | 增 `promise_type` + 放宽日期 |
 | `inventory_reservation` | 有 | 有 | 已有 `valid_to` / `peg_type` / `demand_object_type` / `demand_object_id` / `demand_line_id`；`reservation_key` 唯一键存在 | **零新增列** |
 | `inventory_transaction` | 有 | 有 | 已有 `sales_order_line_id`（L308），处置流水可回指退货行 | **零新增列** |
-| `change_request` | 有 | 有 | 已有 `target_object_type/id`、`revision_no`、`change_set_id`、`applied_at` 等 | **零新增列**（G6 复用） |
+| `change_request` | 有 | 有 | 已有 `target_object_type/id`、`revision_no`、`change_set_id`、`applied_at` 等；**无** `external_ref_no` / `external_status` | ALTER 补 2 列（v39 去 `cutoff_at`） |
+| `item_structure` | 有 | 有 | **无** `bundle_fulfillment_policy` / `bundle_ship_mode` | ALTER 补 2 列（DDL 默认） |
 | `delivery_slot` | 无 | 无 | 待建 | 新建 YAML + 表 |
-| `fulfillment_pickup` | 无 | 无 | 待建 | 新建 YAML + 表 |
+| `fulfillment_pickup` | 无 | 无 | 待建（头 1:1） | 新建 YAML + 表 |
+| `fulfillment_pickup_line` | 无 | 无 | 待建（核销明细，v39 D3） | 新建 YAML + 表 |
+| `carrier_capability` | 无 | 无 | 待建（配置对象，v39） | 新建 YAML + 表 |
 | `sales_order_billing_plan` | 无 | 无 | 待建（v472） | 新建 YAML + 表 + 搬迁 |
 | `inventory_allocation_rule` / `inventory_quota_ledger` | 无 | 无 | 待建/扩展 | 新建或扩展 |
 
@@ -2777,9 +2847,11 @@ SELECT DISTINCT ol.order_id
 | 开票计划 | 新建 `sales_order_billing_plan.yaml`：`numbering`、`billing_status transitions`、`computed billing_amount`、`derived billed_amount` | 全量声明 | v472 建表 + copy + 兼容视图 | MD-09；`billed_amount` 只读投影 |
 | 时段 | 新建 `delivery_slot.yaml`：容量/已占/窗口 | 字段 | v471 | 容量扣减服务守卫 |
 | 配额 | 扩展 `inventory_allocation_rule.yaml`；新建 `inventory_quota_ledger.yaml` | 字段 + 枚举 | v471 | 追加式：DB 触发器 + 唯一 seq；原子扣减服务 |
-| 提货核销 | 新建 `fulfillment_pickup.yaml`：`pickup_code numbering` + 核销状态 | 字段 + `numbering` + `transitions` | v471 | 核销动作过 `actions` 审计 |
-| 预留 TTL | 无 YAML 变更（`valid_to` / `peg_type` / `reservation_key` 已有） | 不涉及 | 无 | 仅补 `peg_type=soft` 过滤 |
-| 变更窗口 | 无 YAML 变更（`change_requests` 已有字段） | 不涉及 | 无 | G6；服务守卫判可改窗口 |
+| 提货核销 | 新建 `fulfillment_pickup.yaml`（头 1:1）+ `fulfillment_pickup_line.yaml`（按行按次明细）：`pickup_code numbering` + 核销状态 | 字段 + `numbering` + `transitions` | v471 | 核销动作过 `actions` 审计；明细唯一 `(pickup_id, line_id, seq)` + `idempotency_key` |
+| 预留 TTL | 无 YAML 变更（`valid_to` / `peg_type` / `reservation_key` 已有）；`demand_object_type` 增 `stock_display` / `stock_safety` / `quality_hold` | 枚举扩展 | v471 种子 | 仅补 `peg_type=soft` 过滤；冻结不计可售 |
+| 变更窗口 | `change_request.yaml`：`external_ref_no` / `external_status`（可空；无 `cutoff_at`） | 字段 + `transitions` | v471 | G6；窗口实时读 `delivery_slots`，服务守卫判可改阶段 |
+| 组合品策略 | `item_structure.yaml`：`bundle_fulfillment_policy` / `bundle_ship_mode` | 字段 + 枚举 + `guards:` | v471 ADD COLUMN（DDL 默认 `explode_only` / `ship_independent`） | `guards:`：`ship_together ⇒ policy ≠ explode_only`；零回填 |
+| 承运商能力 | 新建 `carrier_capability.yaml`：carrier / service_level / capability / 有效期 | 字段 + 枚举（配置对象） | v471 | 只读引用；缺配置视为不可拦截 |
 
 **元模型表达方式**：`guards:` 承载跨字段/跨状态校验（`validations:` 顶层已废弃）；`transitions:` 是状态机唯一真源；`actions:` 承载业务动作；`field_policies` 承载状态相关只读；`computed` / `derived` 承载派生只读；`aspects` 承载横切（审计）；`document.line_object` 绑定头行关系；`numbering` 承载取号。
 
@@ -2789,7 +2861,7 @@ SELECT DISTINCT ol.order_id
 
 | 维度 | 规范要求（单一来源） | 本 spec 新增对象现状 | 判定 | 必须补的声明 / 约束 |
 |---|---|---|---|---|
-| 形状 / DDL | YAML 唯一源，`sync_schema` diff → dry-run → execute | 存量对象已有 YAML/SQL；本轮增量 = 3 个新对象/表 + 12 处补列 | 部分覆盖 | 先改 YAML 再 `--generate`；禁手写建表/加列迁移 |
+| 形状 / DDL | YAML 唯一源，`sync_schema` diff → dry-run → execute | 存量对象已有 YAML/SQL；本轮增量 = 6 个新对象/表 + 24 处补列（v471） | 部分覆盖 | 先改 YAML 再 `--generate`；禁手写建表/加列迁移 |
 | 单据六件套 | `document.{number_field,business_date_field,state_field}` | 履约头已有；退货复用 `sales_orders`，document 块已存在 | 已覆盖 | 退货类型只需补 `number_sequence_id` 指向 |
 | 枚举 | `enum_values`（`label/color/category/is_initial`） | 两轴/处置/提货状态散在正文 | 缺失 | 全量枚举声明，禁 Python 字面量 |
 | 状态机 | `transitions` + `rules`（`action_ref/state_field/from_states/to_state/triggers/ui_hints`） | 履约行已有 `transitions`；退货两轴仍为派生；新对象待声明（存量已用 103 处） | 部分覆盖 | 每个**主状态机**一个 transitions 块；退货两轴不落状态列 |
@@ -3356,9 +3428,9 @@ qty_returnable(order_line) =
 ### 6.7 自提（BOPIS）
 
 - `fulfillment_type=pickup`，`site_id` 指向门店；门店库存就是 `inventory_balances` 的一个 location，不建门店库存表。
-- 履约行增 `qty_picked_up`（行级核销数量）；**禁止只做头级一次性核销**（Dynamics POS 整单折叠口径不采用，见 §2.6.4）。
-- 提货扩展表 `fulfillment_pickups`（1:1 履约单）：`pickup_code`（一次性核销码）、`pickup_contact_name` / `pickup_contact_phone`、`pickup_mode`（`in_store` / `curbside` / `locker`）、`pickup_location_id`（提货点，空=门店主地址）、`authorized_pickup_name` / `authorized_pickup_phone`（代提授权）、`ready_at`、`pickup_expires_at`、`picked_up_at`、`pickup_operator_id`（v34 补 3 组字段，§2.7.19）。
-- 部分提货按行核销：已提行 `fulfilled`，未提行保持 `packed`；全部行核销后头才 `completed`。部分提货不得把未提行数量置 0。
+- 履约行已提量复用 `fulfillment_order_lines.qty_fulfilled`（**不新增 `qty_picked_up` 列**；`fulfillment_type=pickup` 时只由提货核销事件写，与签收路径按履约方式互斥）；**禁止只做头级一次性核销**（Dynamics POS 整单折叠口径不采用，见 §2.6.4）。
+- 提货扩展表 `fulfillment_pickups`（1:1 履约单）：`pickup_code`（一次性核销码）、`pickup_contact_name` / `pickup_contact_phone`、`pickup_mode`（`in_store` / `curbside` / `locker`）、`pickup_location_id`（提货点，空=门店主地址）、`authorized_pickup_name` / `authorized_pickup_phone`（代提授权）、`ready_at`、`pickup_expires_at`、`picked_up_at`（首次核销时间，只读投影）、`pickup_operator_id`（v34 补 3 组字段，§2.7.19）；核销明细 `fulfillment_pickup_lines`（N 行，按行按次，v39 D3）。
+- 部分提货按行核销：每次核销插入 `fulfillment_pickup_lines` 明细行，行级 `qty_fulfilled = Σ qty_picked`；已提行 `fulfilled`，未提行保持 `packed`；全部行核销后头才 `completed`。部分提货不得把未提行数量置 0。
 - 超时未提（v35 对齐 Fluent 老化回收）：`pickup_expires_at` 到期 → 进入宽限期 `pickup_grace_days`（SP0 配置）→ 宽限结束仍未核销，取消未提行 → **已拣货入提货暂存的先反向入库回可售（`sellable`），未拣货的直接释放预留** → 再触发退款/原路退回（L1 异步，§6.6.4）。回库先于退款，保证库存可再售；不允许无限期占用库存。
 - **备货优先级**：波次/备货按 `pickup_expires_at` **升序**组织（临期优先），同到期按承诺时间排序；不得按下单时间 FIFO，避免临期单压在队尾（v35，对齐 Fluent 到期升序 wave）。
 - 核销只写履约行与提货记录；库存余额减少由库存过账完成（消耗预留并出库），不在履约行直接改余额。
@@ -3668,7 +3740,7 @@ purchase_order_line(line_type=service, service_start/end)
 3. v471 与 v472 的回归必须在**同一次**测试批次通过（`python d:\filework\test.py --all`；假失败用 `--failed` 串行确认）。
 4. 禁止：v472 单独发布；两步合并为一个 commit（保留分步回滚能力）；在 v472 中加入 v471 未声明的列。
 
-### 9.2 实施方案与任务分解（M0–M5 / T01–T22）
+### 9.2 实施方案与任务分解（M0–M5 / T01–T30）
 
 > 本节是编码期的唯一任务清单。原则：① YAML 先行，服务代码不得先于声明；② 迁移由 `sync_schema` diff 生成，禁手写 DDL；③ 新列全部可空、零回填；④ 每个里程碑以 `python d:\filework\test.py --all` + `--failed` 收口；⑤ `generated_schema.sql` 只生成不手改。
 
@@ -3709,6 +3781,14 @@ purchase_order_line(line_type=service, service_start/end)
 | **T20** | 自提核销 + 门店 role 判定（G8）+ 跨店提货两段式 + 门店能力（截单/暂停/拒单改派）+ 到期未取回收 | 服务 | pickup 动作接线 | T10 | 门店角色越权被拒；跨店提货走“调拨交付 → 到店 → 提货”两段；闭店/超截单被拒；拒单超时自动改派；到期未取按“宽限期 → 回可售 → 退款”顺序执行；备货波次按 `pickup_expires_at` 升序 | — |
 | **T21** | 测试：每个里程碑的单元 / 契约 / E2E；退货、换货、自提、开票四条主链；门店补 R05（curbside/代提）、R07（跨店提货）、R18（同店换货） | 测试 | `tests/` | 各里程碑 | `test.py --all` 后 `--failed` 补齐 | — |
 | **T22** | 门禁与取证：七道守卫 + 迁移演练 + 回滚脚本 + DoD 证据 | CI/发布 | §2.9.8.3 | 全部 | 双 check 绿；回滚演练通过 | — |
+| **T23** | 提货核销事件化：`fulfillment_pickup_lines` 新表 + 幂等键 + `qty_fulfilled` 派生（替代文档中的 `qty_picked_up`） | YAML + 新表 + 服务 | `fulfillment_pickup.yaml` / `pickup_service` | T10 | 两次部分提货 60+40 后 `qty_fulfilled=100`；重复核销被拒；头 `picked_up_at` 只读 | v471 |
+| **T24** | 跨店提货预留重建：旧预留释放留痕 + 新 `reservation_key` + 同 demand 单活守卫 | 服务 + 守卫 | `inventory_reservation_service.py` | T14、T20 | 调拨出库后原店 ATS 回升；同 demand 无两条 `active`；`uq_reservation_key` 不冲突 | v471（索引 M5） |
+| **T25** | 门店冻结口径：`demand_object_type` 增 `stock_display` / `stock_safety` / `quality_hold`，ATS 统一扣减 | YAML + 种子 | `inventory_reservation.yaml`、`stock_availability_service` | T01 | 陈列/安全冻结计入可用量；无新增列；快照超时可售 0 | v471 |
+| **T26** | 组合品策略落 YAML：2 列 + DDL 默认 + 建档模板分层默认 | YAML + 种子 | `item_structure.yaml` | T01、T15 | 存量行为不变（`explode_only`）；新建 B2C 成品优先；`ship_together` 整包等待 | v471 |
+| **T27** | 承运商能力配置：`carrier_capability` 新表 + 拦截校验 + 成功计费 | YAML + 新表 + 服务 | `carrier_capability.yaml`、T17 接线 | T01、T17 | 不可拦截服务被拒；缺配置显式失败；失败不计费 | v471 |
+| **T28** | 合箱与运单投影：`cutoff_at` 实时读时段、唯一写 `handling_units.tracking_no`、多箱 `deliveries.tracking_no` 必空 | 服务 + 守卫 | `shipment_service`、`handling_unit*` | T07、T08 | 已出运单禁合并；多箱抬头运单为空；`delivery_line.hu_no` 不可直接写 | — |
+| **T29** | 改址窗口去双源：不新增 `change_requests.cutoff_at`，阶段谓词 + 回执字段 | YAML + 服务 | `change_request.yaml`、T17 | T17 | 全仓无第二 cutoff 列；未拣货 / 已出面单 / 已交接三阶段判定正确 | v471（2 列） |
+| **T30** | 守卫与契约补齐：表→服务白名单扩展（pickup_lines / handling_units / deliveries 投影）、SSOT-03 逐字段断言 | 测试 | `meta/tests/architecture/`、契约测试 | T22、SSOT-01/03 | 非法服务写投影字段变红；提货/交付数量断言通过 | — |
 
 #### 9.2.3 迁移归属（严格按实际号）
 
@@ -3721,8 +3801,12 @@ purchase_order_line(line_type=service, service_start/end)
 5. `fulfillment_order_line.yaml`：`schedule_line_id` / `allocated_available_qty`（ALTER）。
 6. `delivery_line.yaml`：`fulfillment_line_id`（ALTER + 部分索引）。
 7. `handling_unit.yaml` / `handling_unit_item.yaml`：`delivery_id` / `tracking_no` / `carrier_name` / `delivery_line_id`。
-8. 新表：`delivery_slots`、`fulfillment_pickups`、`inventory_quota_ledger`；扩展 `inventory_allocation_rules`。
+8. 新表：`delivery_slots`、`fulfillment_pickups`、`fulfillment_pickup_lines`、`inventory_quota_ledger`、`carrier_capability`；扩展 `inventory_allocation_rules`；`deliveries.delivery_slot_id`（ALTER）。
 9. `sales_order_billing_plan.yaml`：**仅建空表**（S0，flag off）。
+10. `item_structure.yaml`：`bundle_fulfillment_policy` / `bundle_ship_mode`（DDL 默认 `explode_only` / `ship_independent`，零回填；分层默认由 `item_category` 建档模板赋值）。
+11. `change_request.yaml`：`external_ref_no` / `external_status`（可空；**不含 `cutoff_at`**，v39 D4）。
+12. 新表：`fulfillment_pickup_lines`（核销明细，随 `fulfillment_pickups` 同批）、`carrier_capability`（配置）。
+13. `inventory_reservations.demand_object_type` 枚举扩展 `stock_display` / `stock_safety` / `quality_hold`（数据配置，零新增列）。
 
 **v472（有数据搬迁）**
 
@@ -3737,8 +3821,8 @@ purchase_order_line(line_type=service, service_start/end)
 
 #### 9.2.4 关键路径与并行
 
-- **关键路径**：T01 → T02/T03/T04 → T05/T06 → **v471 执行** → T14/T15 → T16/T17 → T18/T19 → T22。
-- **可并行**：T07/T08/T09/T10 在 T01 后并行；T20 依赖 T10；T21 随里程碑滚动。
+- **关键路径**：T01 → T02/T03/T04 → T05/T06 → **v471 执行** → T14/T15 → T23/T24 → T16/T17 → T18/T19 → T22。
+- **可并行**：T07/T08/T09/T10 在 T01 后并行；T25/T26/T27/T29 在 T01 后并行；T28 依赖 T07/T08；T24 依赖 T14/T20；T30 随 T22 收口；T21 随里程碑滚动。
 - **文件级互斥**：同一 YAML 同时只允许一个任务修改；`generated_schema.sql` 只允许 `--generate` 写；迁移文件按号段预占（T12 占 v471 S0，T13 占 v472，M5 占 v473）。
 
 #### 9.2.5 回归与发布门禁
@@ -3766,7 +3850,7 @@ purchase_order_line(line_type=service, service_start/end)
 11. 缓存字段唯一重算：`sales_order_billing_plan.billed_amount` 与 `purchase_order_schedules.received_qty/rejected_qty` 只能由各自唯一入口重算，手工写入被拒，重算结果与物理事实恒等（SSOT-11 / SSOT-12）。
 12. 逆向与拒收闭环：三类拒收各有唯一数量落点且互不回写；客户拒收必须生成退货单；来货拒收 `return_to_supplier` 必须生成采购退货出库；采购退货不新建 `returned_qty` 缓存，且出库不回冲 `received_qty`（仅红字收货回冲）。
 13. 风险护栏可验证：§2.7.8 的 R1/R2/R3/R10/R11 均有自动化校验（数量对账任务、`qty_*` 唯一写者单测、锁门巡检 SQL、部分索引、事件 seq 幂等测试、按 `doc_type` 的挂载 CHECK），不依赖人工巡检。
-14. 元数据闭环（v33）：§9.2 的 T01–T22 全部完成；所有新增列/表均在 YAML 声明并由 `sync_schema --generate` 产出；`--check --against snapshot` 与 `--against db` 双绿；`message_catalog` / `gen_tenant_tables` / `declaration_gate` / `validate_ui_view_config` 全绿；迁移编号与仓库现有号段无冲突（v471/v472）。
+14. 元数据闭环（v33，v39 扩至 T30）：§9.2 的 T01–T30 全部完成；所有新增列/表均在 YAML 声明并由 `sync_schema --generate` 产出；`--check --against snapshot` 与 `--against db` 双绿；`message_catalog` / `gen_tenant_tables` / `declaration_gate` / `validate_ui_view_config` 全绿；迁移编号与仓库现有号段无冲突（v471/v472）。
 
 ---
 
@@ -3805,7 +3889,7 @@ purchase_order_line(line_type=service, service_start/end)
 14. 承诺层是否在 **v473** 折叠进履约行（Fusion 式，删计划行）？（**暂定**：不折叠，**v471** 保留计划行；触发条件见 §2.7.7.11）
 15. 是否采纳双模式兼容（`erp_direct` / `oms_orchestrated`，见 §2.7.9）？（**已改判五次**：① 不用人工模式枚举；② 不“首次拆单才建行”；③ 采纳 C3 期初快照；④ 采纳 §2.7.9.4 的 C3.1；⑤ **采纳 §2.7.9.5 的 C4（定稿）**——**无** `opening_shipped_qty`、**无** `generation_no`；执行行只持本作用域 `qty_requested`/`qty_shipped`，累计归父级计划行 `delivered_qty`；幂等键 `(schedule_line_id, decision_key)`；`delivery_line.schedule_id` 恒必填、`fulfillment_line_id` 可空；`orchestration_started_at` 仅作锁门边界；跨表一致性校验保留；副作用审查与 S1–S14 场景推演见 §2.7.9.7，补 P1（整行完成度看 `delivered_qty`）/P2（建行行锁防超分）/P3（锁门巡检纳入条件））
 16. 迁移编号冲突：历史章节的 v464/v465 已被 PII 迁移占用，实际固定为 **v471/v472**（**已定**，v33，见 §2.9.8/§9）。
-17. 实施任务以哪份清单为准：§9.2 的 **M0–M5 / T01–T22**（**已定**，v33）；编码期不再另起计划文档，避免双真源。
+17. 实施任务以哪份清单为准：§9.2 的 **M0–M5 / T01–T30**（**已定**，v33 定 T01–T22，v39 追加 T23–T30）；编码期不再另起计划文档，避免双真源。
 18. **Q1（v34）**：POS 即时销售（walk-in）是否纳入 OMS 履约链？（**建议**：不纳入——只记 `inventory_transactions` + POS 单据；OMS 仅承接“有承诺/需履约”的门店订单。若为统一渠道统计而纳入，则建 `sales_orders(channel=retail)` 且确认即完成。影响 GMV 与履约率分母口径，需业务拍板；不阻塞 M0–M3，M4 前定。）
 19. **Q19（v36 提出，v38 已定）**：组合品策略已由 §2.7.21.8 的头部产品研究定档——存量 `explode_only`；新建 B2C 标品/组合 `pre_packed_or_explode`；礼盒/成套/安装类 `pre_packed_or_backorder` + `ship_together`。缺件处理：可拆模式部分履约、余量 backorder；`ship_together` 整行 backorder。作用域固定 `item_structure`（item 级），渠道只提供默认模板，不设渠道级开关（`item × channel` 覆盖默认关闭）。
 
