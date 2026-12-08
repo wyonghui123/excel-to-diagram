@@ -14,7 +14,7 @@
 [裁决 2026-11-29] 规范原文要求「分摊必须复用 allocation_service.plan（最大余数法）」，
   但存量 CI / VI 的「末期吸收尾差」与最大余数法在尾部舍入边界上结果不同
   （例：JPY 113001 按 40/30/30 → 存量 45200/33900/33901，最大余数法 45201/33900/33900，
-  已被 `test_customer_invoice_amount_precision.py` 锁定）。本模块以“金额零变更”为
+  已被 `test_customer_invoice_amount_schedule_all.py` 锁定）。本模块以“金额零变更”为
   最高约束，保留存量算法并把两处复制收敛到唯一实现；差异已记入规范 §12.3 裁决 3。
 """
 from decimal import Decimal, InvalidOperation
