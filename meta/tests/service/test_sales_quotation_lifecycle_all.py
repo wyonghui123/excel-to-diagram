@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
-"""销售报价状态推进 / 审批决策 Action 验收
+"""销售报价状态推进 / 审批决策 / P2 动作验收
+
+合并自 test_sales_quotation_actions.py + test_sales_quotation_p2_actions.py。
 
 依据 docs/specs/spec-sales-quotation-object-model-2026-11-17.md v1.4
-      §5.1 状态机 · §15.3 详情动作 · §4.8 / R-SQ-8 审批 · R-SQ-17 撤回
+      §5.1 状态机 · §15.3 详情动作 · §4.8 / R-SQ-8 审批 · R-SQ-17 撤回 · §12 P2
 
 覆盖:
   · submit / accept / cancel 正常推进与非法来源态
@@ -11,6 +13,7 @@
   · approve / approval_reject 只改 approval_status
   · 详情页 source_doc_id 入参兼容
   · v301 reject_reason 列迁移
+  · P2：行拒绝 / 批量过期 / 毛利预览 / accept 预检 / convert dry_run
 """
 
 import os
@@ -36,7 +39,22 @@ CREATE TABLE sales_quotations (
     quote_no TEXT,
     status TEXT,
     approval_status TEXT,
+    org_id INTEGER,
+    document_type_id INTEGER,
+    valid_to TEXT,
+    updated_at TEXT,
     reject_reason TEXT
+);
+CREATE TABLE sales_quotation_lines (
+    id INTEGER PRIMARY KEY,
+    quote_id INTEGER,
+    line_no TEXT,
+    status TEXT,
+    reject_reason TEXT,
+    line_type_id INTEGER,
+    item_id INTEGER,
+    qty REAL,
+    unit_price REAL
 );
 CREATE TABLE tasks (
     id TEXT PRIMARY KEY,
@@ -44,25 +62,50 @@ CREATE TABLE tasks (
     doc_ref TEXT,
     status TEXT
 );
+CREATE TABLE type_definitions (
+    id INTEGER PRIMARY KEY,
+    scope_bo TEXT,
+    level TEXT,
+    code TEXT,
+    name TEXT,
+    line_category TEXT,
+    delivery_relevant INTEGER,
+    status TEXT
+);
+CREATE TABLE calc_results (
+    id INTEGER PRIMARY KEY,
+    document_type TEXT,
+    document_id INTEGER,
+    document_line_id INTEGER,
+    result_semantic TEXT,
+    status TEXT,
+    sign TEXT,
+    amount REAL
+);
 """
 
 
 class _Result:
-    success = True
-    message = None
-    error = None
+    def __init__(self, success=True, message=None):
+        self.success = success
+        self.message = message
+        self.error = None
 
 
 class _Framework:
+    """按 bo 后缀分流：_line → 行表，其余 → 头表。"""
+
     def __init__(self, ds):
         self.ds = ds
 
     def execute(self, bo, action, payload):
+        table = 'sales_quotation_lines' if str(bo).endswith('line') \
+            else 'sales_quotations'
         fields = [key for key in payload if key != 'id']
         if fields:
             self.ds.execute(
-                'UPDATE sales_quotations SET %s WHERE id = ?'
-                % ', '.join('%s = ?' % f for f in fields),
+                'UPDATE %s SET %s WHERE id = ?'
+                % (table, ', '.join('%s = ?' % f for f in fields)),
                 [payload[f] for f in fields] + [payload['id']])
         return _Result()
 
@@ -81,12 +124,14 @@ def env(monkeypatch):
     return conn, ds
 
 
-def _quote(conn, status='draft', approval='not_required', quote_id=1,
-           reject_reason=None):
+def _quote(conn, quote_id=1, status='draft', approval='not_required',
+           reject_reason=None, valid_to='2026-12-31'):
     conn.execute(
         'INSERT INTO sales_quotations (id, quote_no, status, approval_status, '
-        'reject_reason) VALUES (?, ?, ?, ?, ?)',
-        [quote_id, 'SQ-202611-00001', status, approval, reject_reason])
+        'org_id, document_type_id, valid_to, reject_reason) '
+        'VALUES (?, ?, ?, ?, 1, 1, ?, ?)',
+        [quote_id, 'SQ-202611-%05d' % quote_id, status, approval, valid_to,
+         reject_reason])
 
 
 def _row(conn, quote_id=1):
@@ -283,3 +328,176 @@ def test_v301_adds_reject_reason_is_idempotent(tmp_path):
     conn.close()
     assert 'reject_reason' in columns
     assert v301.rollback(path) is True
+
+
+# ============================================================================
+# P2 Action：行拒绝 / 批量过期 / 毛利预览（Spec §12 P2）
+# ============================================================================
+
+def _line(conn, line_id=11, quote_id=1, status='open', line_type_id=1,
+          item_id=1, qty=2, unit_price=100, reject_reason=None):
+    conn.execute(
+        'INSERT INTO sales_quotation_lines (id, quote_id, line_no, status, '
+        'reject_reason, line_type_id, item_id, qty, unit_price) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [line_id, quote_id, str(line_id * 10), status, reject_reason,
+         line_type_id, item_id, qty, unit_price])
+
+
+def _types(conn):
+    conn.execute("INSERT INTO type_definitions (id, scope_bo, level, code, "
+                 "name, line_category, delivery_relevant, status) VALUES "
+                 "(1, 'sales_quotation', 'line', 'SQL_STD', '标准行', "
+                 "'material', 1, 'active')")
+    conn.execute("INSERT INTO type_definitions (id, scope_bo, level, code, "
+                 "name, line_category, delivery_relevant, status) VALUES "
+                 "(2, 'sales_quotation', 'line', 'SQL_TXT', '文本行', "
+                 "'text', 0, 'active')")
+
+
+# ---------------------------------------------------------------- 行拒绝
+def test_reject_line_sets_cancelled_and_reason(env):
+    conn, _ds = env
+    _quote(conn)
+    _line(conn)
+
+    result = actions.reject_line_handler(
+        {'sales_quotation_line_id': 11, 'reason': '客户不要这一项'})
+
+    assert result['success'] is True
+    row = conn.execute(
+        'SELECT status, reject_reason FROM sales_quotation_lines WHERE id = 11'
+    ).fetchone()
+    assert row == ('cancelled', '客户不要这一项')
+
+
+def test_reject_line_requires_reason(env):
+    conn, _ds = env
+    _quote(conn)
+    _line(conn)
+
+    result = actions.reject_line_handler({'sales_quotation_line_id': 11})
+
+    assert result['success'] is False
+    assert result.get('code') == 'SQ_ERR_REJECT_REASON_REQUIRED'
+
+
+def test_reject_line_blocked_for_accepted_quote(env):
+    conn, _ds = env
+    _quote(conn, status='accepted')
+    _line(conn)
+
+    result = actions.reject_line_handler(
+        {'sales_quotation_line_id': 11, 'reason': '迟到'})
+
+    assert result['success'] is False
+    assert result.get('code') == 'SQ_ERR_LINE_LOCKED'
+
+
+def test_reject_line_is_idempotent(env):
+    conn, _ds = env
+    _quote(conn)
+    _line(conn, status='cancelled', reject_reason='已拒')
+
+    result = actions.reject_line_handler(
+        {'sales_quotation_line_id': 11, 'reason': '重复'})
+
+    assert result['success'] is True
+    assert result['data']['new_status'] == 'cancelled'
+
+
+# ---------------------------------------------------------------- 批量过期
+def test_expire_stale_dry_run_then_execute(env):
+    conn, _ds = env
+    _quote(conn, quote_id=1, status='submitted', valid_to='2026-01-01')
+    _quote(conn, quote_id=2, status='accepted', valid_to='2026-01-01')
+
+    preview = actions.expire_stale_handler({'dry_run': True})
+    assert preview['success'] is True
+    assert preview['data']['count'] == 1
+    assert conn.execute(
+        'SELECT status FROM sales_quotations WHERE id = 1').fetchone()[0] \
+        == 'submitted'
+
+    executed = actions.expire_stale_handler({'dry_run': False})
+    assert executed['success'] is True
+    assert [row['quote_no'] for row in executed['data']['quotes']] \
+        == ['SQ-202611-00001']
+    statuses = dict(conn.execute(
+        'SELECT id, status FROM sales_quotations').fetchall())
+    assert statuses == {1: 'expired', 2: 'accepted'}
+
+
+# ---------------------------------------------------------------- 毛利预览
+def test_margin_preview_reads_cost_and_skips_text_lines(env):
+    conn, _ds = env
+    _quote(conn)
+    _types(conn)
+    _line(conn, line_id=11, line_type_id=1, qty=2, unit_price=100)
+    _line(conn, line_id=12, line_type_id=2, item_id=None)
+    conn.execute(
+        "INSERT INTO calc_results (document_type, document_id, "
+        "document_line_id, result_semantic, status, sign, amount) VALUES "
+        "('sales_quotation', 1, 11, 'cost', 'active', '+', 150)")
+
+    result = actions.margin_preview_handler({'sales_quotation_id': 1})
+
+    assert result['success'] is True
+    lines = result['data']['lines']
+    assert len(lines) == 1
+    assert lines[0]['line_id'] == 11
+    assert lines[0]['revenue'] == 200.0
+    assert lines[0]['cost'] == 150.0
+    assert lines[0]['margin_percent'] == 25.0
+    assert result['data']['total_margin_percent'] == 25.0
+
+
+# ---------------------------------------------------------------- 动作预检
+def test_accept_validate_does_not_change_status(env):
+    conn, _ds = env
+    _quote(conn, status='submitted')
+    _line(conn)
+
+    result = actions.accept_quotation_handler(
+        {'sales_quotation_id': 1, 'mode': 'validate'})
+
+    assert result['success'] is True
+    assert result['data']['dry_run'] is True
+    assert result['data']['new_status'] == 'accepted'
+    assert conn.execute(
+        'SELECT status FROM sales_quotations WHERE id = 1').fetchone()[0] \
+        == 'submitted'
+
+
+def test_accept_validate_rejects_illegal_state(env):
+    conn, _ds = env
+    _quote(conn, status='draft')
+    _line(conn)
+
+    result = actions.accept_quotation_handler(
+        {'sales_quotation_id': 1, 'mode': 'validate'})
+
+    assert result['success'] is False
+    assert result['code'] == 'SQ_ERR_STATE_TRANSITION'
+
+
+def test_convert_handler_passes_dry_run(monkeypatch):
+    from meta.services import sales_quotation_conversion_service as conv
+
+    captured = {}
+
+    class _Service:
+        def convert(self, quote_id, header, lines, price_mode=None,
+                    dry_run=False):
+            captured['dry_run'] = dry_run
+            return {'dry_run': dry_run, 'line_count': 2, 'order_no': None}
+
+    monkeypatch.setattr(conv, 'SalesQuotationConversionService', _Service)
+    monkeypatch.setattr(conv, '_set_user_context', lambda: None)
+
+    result = conv.convert_quotation_handler(
+        {'quote_id': 1, 'mode': 'validate'})
+
+    assert captured['dry_run'] is True
+    assert result['success'] is True
+    assert '预检' in result['message']
