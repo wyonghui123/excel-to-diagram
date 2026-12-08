@@ -13,6 +13,7 @@ pytestmark = pytest.mark.unit
 from meta.core.action_context import ActionResult
 from meta.core.bo_action_registry import BoActionRegistry
 from meta.core.exceptions import ValidationFailedError
+from meta.core.feature_flags import set_flag
 from meta.services.sales_order_guard_interceptor import (
     SalesOrderGuardInterceptor,
 )
@@ -82,6 +83,36 @@ def test_non_confirm_update_skips_generation():
     SalesOrderGuardInterceptor().after_action(ctx)
 
     assert list_schedules(conn, LINE_TM) == []
+
+
+def test_generic_bo_write_blocked_for_billing_when_split_on():
+    """T13b：flag on 后通用 BO 不得再写旧表 billing 行（唯一 owner 是新表）。"""
+    set_flag('oms_split_billing', True)
+    try:
+        ctx = _ctx(make_ds(build_conn()), action='crud_create',
+                   params={'schedule_kind': 'billing', 'line_id': LINE_TM})
+        ctx.meta_object = SimpleNamespace(id='sales_order_schedule')
+        ctx.object_id = None
+        with pytest.raises(ValidationFailedError) as exc:
+            SalesOrderGuardInterceptor().before_action(ctx)
+        assert exc.value.details[0]['rule'] == 'SCHEDULE_BILLING_SPLIT'
+    finally:
+        set_flag('oms_split_billing', False)
+
+
+def test_generic_bo_delete_blocked_for_billing_when_split_on():
+    """T13b：flag on 时删除旧表 billing 行同样 fail-closed（保留回退数据）。"""
+    set_flag('oms_split_billing', True)
+    try:
+        ctx = _ctx(make_ds(build_conn()), action='crud_delete', params={},
+                   old_data={'id': 5, 'schedule_kind': 'billing'})
+        ctx.meta_object = SimpleNamespace(id='sales_order_schedule')
+        ctx.object_id = 5
+        with pytest.raises(ValidationFailedError) as exc:
+            SalesOrderGuardInterceptor().before_action(ctx)
+        assert exc.value.details[0]['rule'] == 'SCHEDULE_BILLING_SPLIT'
+    finally:
+        set_flag('oms_split_billing', False)
 
 
 def test_confirm_generation_failure_rejects_order():

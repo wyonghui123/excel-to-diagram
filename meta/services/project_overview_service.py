@@ -20,9 +20,16 @@
   · shipments               按 shipments.project_id（G6 新增列）
 """
 
+import re
 from typing import Any, Dict, List, Optional
 
-from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.feature_flags import is_enabled
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
+
+# T13b：billing 期次切新表后，本投影需按 flag 合并两个来源
+SPLIT_BILLING_FLAG = 'oms_split_billing'
+
+_LIMIT_PLACEHOLDER = re.compile(r'LIMIT\s+\?', re.IGNORECASE)
 
 PROJECT_SQL = (
     "SELECT id, project_no, name, project_type_id, status, org_id, "
@@ -108,10 +115,67 @@ class ProjectOverviewService:
         self.ds = data_source
 
     def _fetch(self, table: str, sql: str, params: tuple) -> List[Any]:
-        """单表只读查询追加租户谓词（列探针 fail-open）。"""
+        """单表只读查询追加租户谓词（列探针 fail-open）。
+
+        ``apply_tenant_scope`` 把租户谓词插在 LIMIT 之前、租户参数却追加在参数
+        列表末尾，与 ``LIMIT ?`` 冲突；这里先把 limit 落成字面量（调用方已做
+        int 归一化），保证「WHERE 参数 → 租户参数」的顺序一致。
+        """
+        params = list(params)
+        if params and _LIMIT_PLACEHOLDER.search(sql):
+            sql = _LIMIT_PLACEHOLDER.sub(
+                'LIMIT {0}'.format(int(params.pop())), sql, count=1)
         sql, params = apply_tenant_scope(
-            sql, list(params), table, data_source=self.ds)
+            sql, params, table, data_source=self.ds)
         return self.ds.execute(sql, params).fetchall()
+
+    def _split_billing_section(self, project_id: int,
+                               limit: int) -> Dict[str, Any]:
+        """flag on：旧表仅取非 billing 行，billing 期次从新表经订单行归集。
+
+        新表只挂 ``order_line_id``，项目归集依赖 ``sales_order_lines.project_id``
+        （兼容视图没有 project_id，不能直接替换单表查询）。
+        """
+        old_cond, old_params = tenant_condition(
+            'sales_order_schedules', self.ds, column_prefix='s.')
+        plan_cond, plan_params = tenant_condition(
+            'sales_order_billing_plans', self.ds, column_prefix='p.')
+        line_cond, line_params = tenant_condition(
+            'sales_order_lines', self.ds, column_prefix='l.')
+        old_extra = (' AND ' + old_cond) if old_cond else ''
+        plan_extra = ''.join(
+            ' AND ' + cond for cond in (plan_cond, line_cond) if cond)
+
+        source = (
+            "SELECT s.id, s.order_id, s.line_id, s.schedule_no, "
+            "s.schedule_kind, s.promised_date, s.promised_qty, "
+            "s.billing_percent, s.billing_fixed_amount, s.status "
+            "FROM sales_order_schedules s "
+            "WHERE s.project_id = ? AND s.schedule_kind <> 'billing'"
+            + old_extra +
+            " UNION ALL "
+            "SELECT p.id, l.order_id, p.order_line_id, p.plan_no, 'billing', "
+            "p.due_date, NULL, p.billing_percent, p.billing_fixed_amount, "
+            "CASE p.billing_status WHEN 'cancelled' THEN 'cancelled' "
+            "ELSE 'planned' END "
+            "FROM sales_order_billing_plans p "
+            "JOIN sales_order_lines l ON l.id = p.order_line_id "
+            "WHERE l.project_id = ?" + plan_extra
+        )
+        base_params = ([project_id] + old_params + [project_id]
+                       + plan_params + line_params)
+
+        columns = SECTION_SPECS['sales_order_schedules']['columns']
+        rows = self.ds.execute(
+            "SELECT * FROM (" + source + ") ORDER BY promised_date, id LIMIT ?",
+            base_params + [limit],
+        ).fetchall()
+        total_row = self.ds.execute(
+            "SELECT COUNT(*) FROM (" + source + ")", base_params).fetchone()
+        return {
+            'items': [dict(zip(columns, row)) for row in rows],
+            'total': int(total_row[0]) if total_row else 0,
+        }
 
     def overview(self, project_id: int, limit: int = 20) -> Dict[str, Any]:
         limit = max(1, min(int(limit or 20), 100))
@@ -123,6 +187,10 @@ class ProjectOverviewService:
 
         sections: Dict[str, Any] = {}
         for key, spec in SECTION_SPECS.items():
+            if key == 'sales_order_schedules' and is_enabled(SPLIT_BILLING_FLAG):
+                sections[key] = self._split_billing_section(
+                    int(project_id), limit)
+                continue
             items = [
                 dict(zip(spec['columns'], row))
                 for row in self._fetch(

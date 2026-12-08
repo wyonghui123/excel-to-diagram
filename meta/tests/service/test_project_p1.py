@@ -32,6 +32,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 sys.path.insert(0, ROOT)
 
 from meta.core.datasource import get_data_source  # noqa: E402
+from meta.core.feature_flags import set_flag  # noqa: E402
 from meta.core.models import registry  # noqa: E402
 from meta.core.schema_generator import SchemaGenerator  # noqa: E402
 from meta.migrations.v172__project_object_p1 import (  # noqa: E402
@@ -439,8 +440,12 @@ def _build_project_db(path):
     """真实 YAML 建表 + 播种：1 个项目有单，1 个项目空，3 张未归集单据。"""
     conn = sqlite3.connect(str(path))
     try:
+        # shipment 自 2026-11-19 起是 deliveries 的只读视图（视图内引用
+        # type_definitions），因此先建物理表 delivery 与 type_definition。
         create_tables(conn, ['project', 'sales_order', 'sales_order_line',
-                             'sales_order_schedule', 'work_order', 'shipment'])
+                             'sales_order_schedule', 'sales_order_billing_plan',
+                             'work_order', 'type_definition', 'delivery',
+                             'shipment'])
         seed_row(conn, 'projects', id=1, project_no='PRJ-001', name='项目甲',
                  project_type_id=7, status='active', org_id=3,
                  customer_account_id=5, budget_amount=1000.5)
@@ -476,6 +481,16 @@ def _build_project_db(path):
                  promised_date='2026-02-20', promised_qty=1,
                  billing_percent=100, project_id=None)
 
+        # T13b：flag on 时 billing 期次来自新表（项目归集经订单行 project_id）
+        seed_row(conn, 'sales_order_billing_plans', id=61, order_line_id=21,
+                 plan_no=1, billing_basis='percent', billing_percent=50,
+                 billing_amount=6172.835, due_date='2026-02-05',
+                 billing_status='planned', billed_amount=0, tenant_id=1)
+        seed_row(conn, 'sales_order_billing_plans', id=62, order_line_id=23,
+                 plan_no=1, billing_basis='percent', billing_percent=100,
+                 billing_amount=555.55, due_date='2026-02-25',
+                 billing_status='planned', billed_amount=0, tenant_id=1)
+
         # P2 B1：工单按 project_id 进入 360（空值不归集）
         seed_row(conn, 'work_orders', id=41, work_order_no='WO-001',
                  order_type='service', order_id=11, order_line_id=21,
@@ -490,13 +505,18 @@ def _build_project_db(path):
                  status='New', severity='low', project_id=None,
                  opened_at='2026-02-10 09:00:00')
 
-        # G6：交货单按 project_id 进入 360（空值不归集），planned_ship_date 倒序
-        seed_row(conn, 'shipments', id=51, delivery_no='DN-001', order_id=11,
-                 project_id=1, status='draft', planned_ship_date='2026-02-10')
-        seed_row(conn, 'shipments', id=52, delivery_no='DN-002', order_id=11,
-                 project_id=1, status='shipped', planned_ship_date='2026-01-15')
-        seed_row(conn, 'shipments', id=53, delivery_no='DN-003', order_id=13,
-                 project_id=None, status='draft', planned_ship_date='2026-03-05')
+        # G6：交货单按 project_id 进入 360（空值不归集），planned_date 倒序。
+        # 物理表是 deliveries（doc_type='sales_delivery'），shipments 视图映射
+        # planned_date → planned_ship_date。
+        seed_row(conn, 'deliveries', id=51, delivery_no='DN-001', order_id=11,
+                 doc_type='sales_delivery', project_id=1, status='draft',
+                 planned_date='2026-02-10')
+        seed_row(conn, 'deliveries', id=52, delivery_no='DN-002', order_id=11,
+                 doc_type='sales_delivery', project_id=1, status='released',
+                 planned_date='2026-01-15')
+        seed_row(conn, 'deliveries', id=53, delivery_no='DN-003', order_id=13,
+                 doc_type='sales_delivery', project_id=None, status='draft',
+                 planned_date='2026-03-05')
         conn.commit()
     finally:
         conn.close()
@@ -511,6 +531,15 @@ def overview(tmp_path):
         yield ProjectOverviewService(ds), path
     finally:
         ds.disconnect()
+
+
+@pytest.fixture()
+def split_billing_on():
+    set_flag('oms_split_billing', True)
+    try:
+        yield
+    finally:
+        set_flag('oms_split_billing', False)
 
 
 class TestProjectOverview:
@@ -559,6 +588,34 @@ class TestProjectOverview:
         assert 32 not in {s['id'] for s in data['sales_order_schedules']['items']}
         assert 43 not in {w['id'] for w in data['work_orders']['items']}
         assert 53 not in {s['id'] for s in data['shipments']['items']}
+
+    def test_split_billing_flag_off_ignores_new_table(self, overview):
+        """T13b：flag off 时仍只读旧表，新表期次不进入 360。"""
+        svc, _path = overview
+        section = svc.overview(1)['sales_order_schedules']
+        assert section['total'] == 1
+        assert {s['id'] for s in section['items']} == {31}
+
+    def test_split_billing_flag_on_reads_plans_from_new_table(
+            self, overview, split_billing_on):
+        """T13b：flag on 时旧表仅保留非 billing 行，billing 期次经订单行归集。"""
+        svc, _path = overview
+        section = svc.overview(1)['sales_order_schedules']
+        assert section['total'] == 2
+        by_id = {s['id']: s for s in section['items']}
+        assert set(by_id) == {31, 61}
+        assert by_id[31]['schedule_kind'] == 'delivery'
+        plan = by_id[61]
+        assert plan['schedule_kind'] == 'billing'
+        assert plan['order_id'] == 11
+        assert plan['line_id'] == 21
+        assert plan['schedule_no'] == 1
+        assert plan['promised_date'] == '2026-02-05'
+        assert plan['promised_qty'] is None
+        assert plan['billing_percent'] == pytest.approx(50)
+        assert plan['status'] == 'planned'
+        # 未归集（行 project_id 为空）的新表期次不进入 360
+        assert 62 not in by_id
 
     def test_work_orders_filtered_by_project_and_sorted(self, overview):
         """P2 B1：工单段按 project_id 归集，opened_at 倒序，金额字段一个都不透传。"""

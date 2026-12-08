@@ -22,6 +22,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from meta.core.interceptors.base import Interceptor
+from meta.core.feature_flags import is_enabled
 from meta.services.document_approval_gate import (
     DocumentApprovalGate,
     DocumentApprovalGateError,
@@ -65,6 +66,8 @@ _PRICE_LINE_FIELDS = ('item_id', 'qty', 'uom_id')
 _ORDER_STATUS_CANCELLED = 'cancelled'
 # Wave C T38：抬头确认 → 自动生成 billing 开票计划期次
 _ORDER_STATUS_CONFIRMED = 'confirmed'
+# T13b：billing 期次切新表后，通用 BO 写入口必须 fail-closed
+_SPLIT_BILLING_FLAG = 'oms_split_billing'
 
 #: 提交审批闸门（公共实现见 document_approval_gate）
 _SO_APPROVAL_FLAG = 'so_approval'
@@ -150,10 +153,11 @@ class SalesOrderGuardInterceptor(Interceptor):
                 return
 
             if object_id == SCHEDULE_OBJECT:
+                data, old_data = self._effective_data(context)
+                self._reject_split_billing_write(data, old_data)
                 if context.action == 'crud_delete':
                     guard.validate_schedule_delete(context.object_id)
                     return
-                data, old_data = self._effective_data(context)
                 guard.validate_schedule_write(
                     data, old_data=old_data,
                     is_create=context.action == 'crud_create')
@@ -484,6 +488,21 @@ class SalesOrderGuardInterceptor(Interceptor):
         merged = dict(context.old_data or {})
         merged.update(params)
         return merged, context.old_data
+
+    @staticmethod
+    def _reject_split_billing_write(data, old_data) -> None:
+        """flag on：billing 期次唯一 owner 是新表，旧表写入 fail-closed。"""
+        if not is_enabled(_SPLIT_BILLING_FLAG):
+            return
+        kinds = (str((data or {}).get('schedule_kind') or ''),
+                 str((old_data or {}).get('schedule_kind') or ''))
+        if 'billing' not in kinds:
+            return
+        raise SalesOrderGuardError(
+            '开票计划已迁移至 sales_order_billing_plans（oms_split_billing），'
+            '请通过开票计划服务维护，禁止通用接口写 sales_order_schedules '
+            '的 billing 行',
+            field_name='schedule_kind', rule='SCHEDULE_BILLING_SPLIT')
 
     @staticmethod
     def _merge_result(context: 'ActionContext', values) -> None:
