@@ -1,7 +1,7 @@
 # PII 可揭示目标元数据化（去硬编码）：实施规格
 
 > v0.2 · 2026-12-08 · 性质：**实现规格（子规格）**
-> 状态：P1.5 已实现（`82bbddd0`）；§8 为 P2 必要性复核与细化（2026-12-08）
+> 状态：P1.5 已实现（`82bbddd0`）；P2-② 已实现（`770cb2b2`）；P2-③ 已实现（`fe5c3b38`）
 > 上游：[HCM L3/L4 字段加密与 PII 访问审计](./spec-hcm-pii-encryption-access-audit-2026-12-07.md) §5.2 / §7 / §13
 > 现状基线：2026-12-08 仓库快照（P1-a ~ P1-e 已完成，提交 `030314d2` / `091365ca`）
 > 定位：把「哪些对象/字段可揭示、什么级别、需要什么权限、在什么条件下揭示」从 Python 常量迁回 BO YAML 单一事实源，消除第二份手写清单与已发生的口径漂移。
@@ -24,7 +24,7 @@
 | D-PT-09 | 新增两类守卫测试：禁止对象字面量、YAML 权限码必须已播种 | 防第二真源回潮 |
 | D-PT-10 | P1.5 不改变用途码、限流、导出闸门行为 | P2 设计见 §8，本规格不改导出闸门行为 |
 | D-PT-11 | P2 审批范围/时限的唯一真源 = `approval_policies` | 复用候选池与 `sla_hours`；PII 不自建角色清单（§8.1） |
-| D-PT-12 | P2 可调阈值的唯一真源 = `control_parameter_def` | 仅限流与 grant TTL；代码不留同名默认值（§8.2） |
+| D-PT-12 | P2 可调阈值的唯一真源 = `control_parameter_defs.default_value` | 仅限流与 grant TTL；代码不留同名默认值（§8.2） |
 | D-PT-13 | P2 权限码派生的唯一入口 = `derive_object_permissions` | 纳入 `semantics.pii.reveal_permission`；迁移仅存量补种（§8.3） |
 | D-PT-14 | 用途码字典化归 P3；自动分级打标不做 | 前者用 `enum_type`，后者改一致性报表（§8.4 / §8.5） |
 
@@ -335,24 +335,24 @@ def reset_cache() -> None                              # 测试/热重载
 
 ### 8.2 P2-② 阈值参数化（中低）
 
-只参数化 2 个：
+只参数化 2 个（参数码受 `^[a-z][a-z0-9_]*$` 约束，**不允许点号**，故用下划线）：
 
 | 参数码 | 类型 | 默认值 | 取值范围 | 使用点 |
 |---|---|---|---|---|
-| `pii.reveal.rate_limit_per_hour` | int | 60 | 1–600 | 揭示 / 导出限流 |
-| `pii.reveal.grant_ttl_seconds` | int | 300 | 60–3600 | L4 一次性授权 |
+| `pii_reveal_rate_limit_per_hour` | int | 60 | 1–600 | 揭示限流（导出当前未接限流） |
+| `pii_reveal_grant_ttl_seconds` | int | 300 | 60–3600 | L4 一次性授权 |
 
 契约：
 
-1. **唯一默认值**：默认值只写在 `control_parameter_def.yaml`（解析器已支持“全不命中回落 `default_value`”，见 [control_parameter_service.py](../../meta/core/control_parameter_service.py#L136-L170)）。
-2. **删除同名常量**：移除 `pii_access_audit.RATE_LIMIT_PER_HOUR`、`pii_reveal_grant.GRANT_TTL_SECONDS`；统一 `read_parameter(ds, code)`，代码不留第二份默认值。
+1. **唯一默认值**：默认值只存在于 `control_parameter_defs.default_value`（DB 行），由迁移 `meta/migrations/v470__pii_policy_parameters.py` 播种；`meta/schemas/control_parameter_def.yaml` 只是该表的 BO 模型定义，不含参数行。解析器已支持“全不命中回落 `default_value`”（见 [control_parameter_service.py](../../meta/core/control_parameter_service.py#L136-L170)）。
+2. **删除同名常量**：移除 `pii_access_audit.RATE_LIMIT_PER_HOUR`、`pii_reveal_grant.GRANT_TTL_SECONDS`；统一经 `read_bounded_int_param(ds, code, low, high)` 读取，代码不留第二份默认值。
 3. **fail-closed**：解析结果为 `None`（参数定义缺失 / 库未迁移）→ 返回 503 `PII_POLICY_UNAVAILABLE`，不做“无上限放行”。
 4. **不做维度分叉**：统一走全局零维；不按租户/组织覆写（参数系统本身支持，但本规格不启用，避免语义扩散）。
 5. **架构测试**：断言两条参数定义存在且默认值/范围合法；断言 PII 代码不再出现 60/300 字面量默认值。
 
 验收：参数改 1 → 第二次揭示 429；参数缺失 → 503；非法值（0 / 负数 / 超上限）回退默认并告警。
 
-### 8.3 P2-③ 权限码自动播种（可选）
+### 8.3 P2-③ 权限码自动播种（已实施 `fe5c3b38`）
 
 契约：
 
@@ -384,7 +384,7 @@ def reset_cache() -> None                              # 测试/热重载
 |---|---|---|---|
 | P2-①-a | 策略匹配 + 候选池 + SLA 接入 | `pii_reveal_request_service`、复用 `approval_task_service` | 候选池来自策略；`due_at` 由 `sla_hours` 决定 |
 | P2-①-b | fail-closed + 审计固化 | 同上 | 空池不可审批；outputs 固化策略快照；四眼保持 |
-| P2-② | 参数定义 + 迁移 + 常量移除 | `control_parameter_def.yaml`、`vNNN__pii_policy_parameters.py`、`pii_access_audit`、`pii_reveal_grant` | 两个常量删除；缺参 503；架构测试拦截定义缺失 |
+| P2-② | 参数定义 + 迁移 + 常量移除 | `v470__pii_policy_parameters.py`、`pii_access_audit`、`pii_reveal_grant` | 两个常量删除；缺参 503；架构测试拦截定义缺失 |
 | P2-③ | 派生来源收敛 | `permission_sync_service.derive_object_permissions` | 新对象零迁移；默认不授权 |
 | P3-① | 用途码字典化 | `enum_type` + 校验服务 | 满足启动条件再开工 |
 | P3-② | 分级口径差异报表（替代自动打标） | 架构测试或只读报表 | 列出差异字段，人工补 YAML |
