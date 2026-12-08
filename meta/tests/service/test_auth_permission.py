@@ -29,6 +29,7 @@ from meta.services.auth_provider import LocalAuthProvider, UserInfo
 from meta.services.token_service import TokenService
 from meta.services.permission_service import PermissionService
 from meta.services.data_permission_service import DataPermissionService
+from meta.tests.shared.db_schema import create_audit_logs
 
 
 def create_test_db():
@@ -206,34 +207,7 @@ def create_test_db():
         )
     """)
     
-    ds.execute("""
-        CREATE TABLE IF NOT EXISTS audit_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            object_type TEXT NOT NULL,
-            object_id INTEGER,
-            action TEXT NOT NULL,
-            field_name TEXT,
-            old_value TEXT,
-            new_value TEXT,
-            user_id TEXT,
-            user_name TEXT,
-            ip_address TEXT,
-            user_agent TEXT,
-            created_at TEXT,
-            extra_data TEXT,
-            trace_id TEXT,
-            transaction_id TEXT,
-            status TEXT DEFAULT 'written',
-            retry_count INTEGER DEFAULT 0,
-            error_message TEXT,
-            agent_id TEXT,
-            agent_session_id TEXT,
-            tool_call_id TEXT,
-            agent_reasoning TEXT,
-            parent_object_type TEXT,
-            parent_object_id TEXT
-        )
-    """)
+    create_audit_logs(ds)
     
     password_hash = hashlib.sha256('test123'.encode('utf-8')).hexdigest()
     ds.execute(

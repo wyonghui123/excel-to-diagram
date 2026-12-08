@@ -38,6 +38,7 @@ from meta.services.sales_order_guard_service import (
     SalesOrderGuardError,
     SalesOrderGuardService,
 )
+from meta.tests.shared.db_schema import create_audit_logs
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -79,15 +80,6 @@ CREATE TABLE sales_order_schedules (
     status TEXT,
     updated_at TEXT
 );
-CREATE TABLE audit_logs (
-    id INTEGER PRIMARY KEY,
-    object_type TEXT,
-    object_id INTEGER,
-    action TEXT,
-    parent_object_type TEXT,
-    parent_object_id INTEGER,
-    created_at TEXT
-);
 """
 
 
@@ -109,6 +101,7 @@ class _MemDS:
 def _db():
     conn = sqlite3.connect(':memory:')
     conn.executescript(_SCHEMA)
+    create_audit_logs(conn)
     return conn
 
 

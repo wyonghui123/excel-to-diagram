@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirna
 
 from meta.core.datasource import get_data_source
 from meta.services.query_service import QueryService, SearchRequest
+from meta.tests.shared.db_schema import create_audit_logs
 
 
 def create_test_db():
@@ -180,25 +181,7 @@ def create_test_db():
 
     # [FIX 2026-06-13] 补建 audit_logs 表，virtual_sort.py 需要此表进行 updated_at 虚拟字段排序
     #  参考 test_audit_service_comprehensive.py:176-191 的 schema
-    ds.execute("""
-        CREATE TABLE IF NOT EXISTS audit_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            object_type TEXT,
-            object_id TEXT,
-            action TEXT,
-            field_name TEXT,
-            old_value TEXT,
-            new_value TEXT,
-            user_id TEXT,
-            user_name TEXT,
-            ip_address TEXT,
-            user_agent TEXT,
-            created_at TEXT,
-            trace_id TEXT,
-            transaction_id TEXT,
-            status TEXT DEFAULT 'written'
-        )
-    """)
+    create_audit_logs(ds)
 
     password_hash = hashlib.sha256('test123'.encode('utf-8')).hexdigest()
     ds.execute(

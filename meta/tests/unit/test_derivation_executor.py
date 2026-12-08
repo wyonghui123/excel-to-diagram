@@ -19,6 +19,7 @@ from datetime import datetime
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 
 from meta.core.derivation_executor import DerivationExecutor, DerivationResult, DerivationRuleParser
+from meta.tests.shared.db_schema import create_audit_logs
 
 
 def _create_test_db():
@@ -28,30 +29,7 @@ def _create_test_db():
     db_file.close()
 
     conn = sqlite3.connect(db_path)
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS audit_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            object_type TEXT NOT NULL,
-            object_id INTEGER,
-            action TEXT NOT NULL,
-            field_name TEXT,
-            old_value TEXT,
-            new_value TEXT,
-            user_id TEXT,
-            user_name TEXT,
-            ip_address TEXT,
-            user_agent TEXT,
-            created_at TEXT,
-            extra_data TEXT,
-            trace_id TEXT,
-            transaction_id TEXT,
-            status TEXT DEFAULT 'written',
-            retry_count INTEGER DEFAULT 0,
-            error_message TEXT,
-            parent_object_type TEXT,
-            parent_object_id TEXT
-        )
-    """)
+    create_audit_logs(conn)
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS users (

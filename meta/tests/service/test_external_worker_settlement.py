@@ -17,6 +17,7 @@ import unittest
 
 from meta.core.event_outbox import OUTBOX_DDL
 from meta.services import external_worker_settlement_service as svc
+from meta.tests.shared.db_schema import create_audit_logs
 from meta.tests.factories.external_worker_settlement_fixture import (
     clear_timesheet_lines,
     seed_engagement,
@@ -125,24 +126,9 @@ class ExternalWorkerSettlementTest(unittest.TestCase):
                 updated_at DATETIME,
                 tenant_id INTEGER NOT NULL DEFAULT 1
             );
-            CREATE TABLE audit_logs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                log_category VARCHAR(20),
-                log_level VARCHAR(20),
-                object_type VARCHAR(64) NOT NULL,
-                object_id VARCHAR(64) NOT NULL,
-                action VARCHAR(64) NOT NULL,
-                field_name VARCHAR(64),
-                old_value TEXT,
-                new_value TEXT,
-                user_id INTEGER,
-                user_name VARCHAR(64),
-                created_at DATETIME,
-                reason_code VARCHAR(64),
-                extra_data TEXT
-            );
             """
         )
+        create_audit_logs(self.conn)
         self.conn.executescript(OUTBOX_DDL)
         self.ds = _DS(self.conn)
         seed_engagement(self.conn)
