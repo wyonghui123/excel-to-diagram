@@ -1,18 +1,18 @@
 # -*- coding: utf-8 -*-
-"""[v446 2026-12-03] 战略合同域示例条款数据测试（EXAMPLE ONLY）。
+"""[v445/v446 2026-12-03] 战略合同条款域契约测试（P2）。
 
-数据来源: Common Paper Mutual NDA Standard Terms v1.0（CC BY 4.0）
+合并自:
+  · test_strategic_contract_clause_triggers.py（条件触发规则）
+  · test_strategic_contract_clause_insight.py（条款检索 / 风险看板）
+  · test_strategic_contract_examples.py（示例条款数据，EXAMPLE ONLY）
+
 覆盖:
-  · 示例夹具完整性（唯一编码 / 必填字段 / 模板引用一致 / 来源标注）；
-  · 示例触发规则驱动条款条件触发；
-  · 示例正文红线比对（diff / compare_versions）；
-  · 示例条款写入内存库后的条款检索与风险看板。
+  · 7 种条件运算符 + 字段缺失/None 不触发 + 规则文件降级；
+  · search_clauses / search_snapshots 过滤分页与租户下推；
+  · risk_dashboard 偏离分布 / 强制条款 / 高风险条款；
+  · 示例夹具完整性、示例规则驱动、红线比对、示例库检索看板。
 
-说明:
-  · 夹具仅为测试/演示数据，不代表真实业务条款库；
-  · 使用内置 sqlite3 轻量替身，不连接项目 DB。
-
-ALLOW_RAW_SQL: 仅内存 sqlite3 夹具建表/插示例行，不触碰项目数据库。
+ALLOW_RAW_SQL: 仅示例条款夹具在内存 sqlite3 建表/插行，不触碰项目数据库。
 """
 
 import sqlite3
@@ -25,8 +25,280 @@ from meta.services.strategic_contract_clause_insight import (
     search_clauses,
     search_snapshots,
 )
-from meta.services.strategic_contract_clause_triggers import evaluate, load_rules
+from meta.services.strategic_contract_clause_triggers import (
+    evaluate,
+    load_rules,
+    rule_snapshot,
+    triggered_clause_codes,
+)
 from meta.services.strategic_contract_redline import compare_versions, diff
+
+
+def test_evaluate_supports_all_operators():
+    contract = {
+        'amount': 100000,
+        'counterparty_type': 'supplier',
+        'title': '年度框架',
+    }
+    rules = [
+        {'id': 'r1', 'when': {'field': 'amount', 'op': '>=', 'value': 50000},
+         'required_clause_codes': ['CL-A']},
+        {'id': 'r2', 'when': {'field': 'amount', 'op': '>', 'value': 200000},
+         'required_clause_codes': ['CL-B']},
+        {'id': 'r3', 'when': {'field': 'amount', 'op': '<=', 'value': 100000},
+         'required_clause_codes': ['CL-C']},
+        {'id': 'r4', 'when': {'field': 'amount', 'op': '<', 'value': 100000},
+         'required_clause_codes': ['CL-D']},
+        {'id': 'r5',
+         'when': {'field': 'counterparty_type', 'op': '==',
+                  'value': 'supplier'},
+         'required_clause_codes': ['CL-E']},
+        {'id': 'r6',
+         'when': {'field': 'counterparty_type', 'op': '!=',
+                  'value': 'customer'},
+         'required_clause_codes': ['CL-F']},
+        {'id': 'r7',
+         'when': {'field': 'counterparty_type', 'op': 'in',
+                  'value': ['supplier', 'partner']},
+         'required_clause_codes': ['CL-G']},
+        {'id': 'r8', 'when': {'field': 'absent_field', 'op': '==',
+                              'value': 'x'},
+         'required_clause_codes': ['CL-H']},
+        {'id': 'r9', 'when': {'field': 'amount', 'op': 'in',
+                              'value': [100000]},
+         'required_clause_codes': ['CL-I']},
+    ]
+
+    assert evaluate(contract, rules) == [
+        'CL-A', 'CL-C', 'CL-E', 'CL-F', 'CL-G', 'CL-I']
+
+
+def test_evaluate_dedupes_and_sorts_codes():
+    contract = {'amount': 10}
+    rules = [
+        {'id': 'r1', 'when': {'field': 'amount', 'op': '>=', 'value': 0},
+         'required_clause_codes': ['CL-2', 'CL-1']},
+        {'id': 'r2', 'when': {'field': 'amount', 'op': '>=', 'value': 0},
+         'required_clause_codes': ['CL-1']},
+    ]
+
+    assert evaluate(contract, rules) == ['CL-1', 'CL-2']
+
+
+def test_evaluate_compares_bool_and_numeric_strings():
+    contract = {'is_external': 1, 'amount': '1000'}
+    rules = [
+        {'id': 'r1', 'when': {'field': 'is_external', 'op': '==',
+                              'value': True},
+         'required_clause_codes': ['CL-BOOL']},
+        {'id': 'r2', 'when': {'field': 'amount', 'op': '>=', 'value': 500},
+         'required_clause_codes': ['CL-NUM']},
+    ]
+
+    assert evaluate(contract, rules) == ['CL-BOOL', 'CL-NUM']
+
+
+def test_evaluate_skips_none_value():
+    contract = {'amount': None}
+    rules = [{'id': 'r1', 'when': {'field': 'amount', 'op': '!=', 'value': 0},
+              'required_clause_codes': ['CL-A']}]
+
+    assert evaluate(contract, rules) == []
+
+
+def test_load_rules_skips_invalid_rules(tmp_path):
+    rule_file = tmp_path / 'rules.yaml'
+    rule_file.write_text(
+        'version: 1\n'
+        'rules:\n'
+        '  - id: bad-when\n'
+        '    required_clause_codes: [CL-X]\n'
+        '  - id: bad-op\n'
+        '    when: {field: amount, op: "~", value: 1}\n'
+        '    required_clause_codes: [CL-X]\n'
+        '  - id: no-codes\n'
+        '    when: {field: amount, op: ">=", value: 1}\n'
+        '    required_clause_codes: []\n'
+        '  - id: ok\n'
+        '    when: {field: amount, op: ">=", value: 1}\n'
+        '    required_clause_codes: [CL-OK]\n',
+        encoding='utf-8')
+
+    rules = load_rules(rule_file)
+
+    assert [rule['id'] for rule in rules] == ['ok']
+
+
+def test_load_rules_missing_file_returns_empty(tmp_path):
+    assert load_rules(tmp_path / 'missing.yaml') == []
+
+
+def test_default_seed_has_no_rules():
+    """默认种子只声明结构，不编造条款编码。"""
+    assert load_rules() == []
+
+
+def test_triggered_clause_codes_uses_given_rules():
+    contract = {'amount': 10}
+    rules = [{'id': 'r1', 'when': {'field': 'amount', 'op': '>', 'value': 5},
+              'required_clause_codes': ['CL-A']}]
+
+    assert triggered_clause_codes(contract, rules) == ['CL-A']
+
+
+def test_rule_snapshot_records_explicit_rules():
+    contract = {'tenant_id': 3, 'contract_type_id': 7, 'amount': 10}
+    rules = [{'id': 'r1', 'rule_key': 'KR-1', 'source_layer': 'tenant',
+              'version': 'v2', 'when': {'field': 'amount', 'op': '>',
+                                        'value': 5},
+              'required_clause_codes': ['CL-A']}]
+
+    snapshot = rule_snapshot(contract, rules)
+
+    assert snapshot['snapshot_version'] == 1
+    assert snapshot['tenant_id'] == 3
+    assert snapshot['contract_type_id'] == 7
+    assert snapshot['no_hit_policy'] == 'allow'
+    assert snapshot['required_clause_codes'] == ['CL-A']
+    assert snapshot['rules'][0]['rule_key'] == 'KR-1'
+    assert snapshot['rules'][0]['version'] == 'v2'
+    assert snapshot['rules'][0]['matched'] is True
+
+
+def test_rule_snapshot_degrades_to_empty_when_no_rules():
+    contract = {'tenant_id': 3}
+
+    snapshot = rule_snapshot(contract, [])
+
+    assert snapshot['snapshot_version'] == 1
+    assert snapshot['rules'] == []
+    assert snapshot['required_clause_codes'] == []
+
+
+# ------------------------------------------------- 条款级检索 / 风险看板（insight）
+
+
+class FakeDS:
+    def __init__(self):
+        self.queries = []
+
+    def query(self, sql, params=None):
+        self.queries.append((sql, list(params or [])))
+        text = ' '.join(sql.lower().split())
+        if 'count(distinct v.contract_id)' in text:
+            return [{'cnt': 2}]
+        if 'group by deviation_level' in text:
+            return [
+                {'deviation_level': 'none', 'cnt': 3, 'mandatory_cnt': 1},
+                {'deviation_level': 'minor', 'cnt': 2, 'mandatory_cnt': 1},
+                {'deviation_level': 'major', 'cnt': 1, 'mandatory_cnt': 1},
+            ]
+        if 'group by clause_code' in text:
+            return [{'clause_code': 'CL-001', 'cnt': 3, 'major_cnt': 2}]
+        if 'count(*) as cnt from contract_clauses' in text:
+            return [{'cnt': 5}]
+        if 'from contract_clauses' in text:
+            return [{'id': 1, 'clause_code': 'CL-001', 'title': '保密',
+                     'category_code': 'legal', 'version_no': 2,
+                     'status': 'active', 'is_mandatory': 1,
+                     'effective_from': '2026-01-01', 'effective_to': None}]
+        if 'from contract_clause_snapshots s' in text:
+            return [{'id': 9, 'version_id': 11, 'clause_code': 'CL-001',
+                     'title': '保密', 'body_text': '正文',
+                     'is_mandatory': 1, 'deviation_level': 'major',
+                     'text_hash': 'a' * 64, 'accepted_by': None,
+                     'accepted_at': None, 'version_no': 2,
+                     'contract_id': 1, 'contract_no': 'SC-0001',
+                     'contract_title': '年度框架'}]
+        raise AssertionError('unexpected query: ' + sql)
+
+    def last_sql(self):
+        return self.queries[-1][0]
+
+    def last_params(self):
+        return self.queries[-1][1]
+
+
+def test_search_clauses_filters_and_paginates():
+    ds = FakeDS()
+
+    result = search_clauses(ds, keyword='保密', status='active',
+                            limit=10, offset=5)
+
+    assert result['count'] == 1
+    assert result['limit'] == 10
+    assert result['offset'] == 5
+    assert result['items'][0]['clause_code'] == 'CL-001'
+    sql = ds.last_sql()
+    assert 'clause_code LIKE ?' in sql
+    assert 'status = ?' in sql
+    assert ds.last_params() == ['%保密%', '%保密%', '%保密%', 'active', 10, 5]
+
+
+def test_search_clauses_without_filters_has_no_where():
+    ds = FakeDS()
+
+    search_clauses(ds)
+
+    assert ' WHERE ' not in ds.last_sql()
+    assert ds.last_params() == [50, 0]
+
+
+def test_search_clauses_clamps_pagination():
+    ds = FakeDS()
+
+    result = search_clauses(ds, limit=9999, offset=-3)
+
+    assert result['limit'] == 500
+    assert result['offset'] == 0
+
+
+def test_search_snapshots_joins_contract_fields():
+    ds = FakeDS()
+
+    result = search_snapshots(ds, keyword='保密', contract_id=1,
+                              deviation_level='major', limit=20, offset=0)
+
+    item = result['items'][0]
+    assert item['contract_no'] == 'SC-0001'
+    assert item['contract_title'] == '年度框架'
+    assert item['deviation_level'] == 'major'
+    sql = ds.last_sql().lower()
+    assert 'join contract_versions v' in sql
+    assert 'join contracts c' in sql
+    assert 'v.contract_id = ?' in sql
+    assert 's.deviation_level = ?' in sql
+    assert ds.last_params() == [
+        '%保密%', '%保密%', '%保密%', 1, 'major', 20, 0]
+
+
+def test_risk_dashboard_aggregates_metrics():
+    ds = FakeDS()
+
+    result = risk_dashboard(ds)
+
+    assert result['clause_count'] == 5
+    assert result['snapshot_count'] == 6
+    assert result['deviation_distribution'] == {
+        'none': 3, 'minor': 2, 'major': 1}
+    assert result['mandatory_with_deviation'] == 2
+    assert result['top_risky_clauses'] == [
+        {'clause_code': 'CL-001', 'deviation_count': 3, 'major_count': 2}]
+    assert result['contracts_with_major'] == 2
+
+
+def test_risk_dashboard_pushes_tenant_filter():
+    ds = FakeDS()
+
+    risk_dashboard(ds, tenant_id=42)
+
+    sqls = [sql for sql, _ in ds.queries]
+    assert any('tenant_id = ?' in sql for sql in sqls)
+    assert any('s.tenant_id = ?' in sql for sql in sqls)
+    assert all(42 in params for _, params in ds.queries)
+
+
+# ------------------------------------------------- 示例条款数据（EXAMPLE ONLY）
 
 FIXTURE = (
     Path(__file__).resolve().parents[1]
