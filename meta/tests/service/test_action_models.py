@@ -99,7 +99,7 @@ class TestConstants:
 class TestSensitiveFieldSingleSource:
     """[P1 2026-10-29] 敏感字段单一声明的一致性锁定
 
-    依据: docs/superpowers/specs/2026-10-29-pii-field-level-security-spec.md §7
+    依据: docs/specs/spec-hcm-pii-encryption-access-audit-2026-12-07.md §7
     三处调用点（写面脱敏 / UI 隐藏 / 日志文本匹配）均为同一张声明表的派生视图，
     任一派生集合漂移即由本组断言拦截。
     """

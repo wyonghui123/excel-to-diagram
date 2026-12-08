@@ -16,7 +16,7 @@
 
 只做「读面输出」的脱敏，不改变落库值、不改变写面脱敏、不改变 UI 可见性。
 
-详见 docs/superpowers/specs/2026-10-29-pii-field-level-security-spec.md §5
+详见 docs/specs/spec-hcm-pii-encryption-access-audit-2026-12-07.md §5
 """
 
 import re

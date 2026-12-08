@@ -1,7 +1,7 @@
 # HCM L3/L4 字段加密与 PII 访问审计：实施规格（子规格）
 
 > v0.1 · 2026-12-07 · 性质：**实现规格（子规格）**
-> 状态：草案（待评审）
+> 状态：P0 / P1 已实现（v464–v469，2026-12-08）；P2 运维加固待做；AC2 的 DQ 升级待做
 > 上游：[人员信息、资质、外派与外部用工：实施规格](./spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md) C10 / §8.2 / §8.3 / §9 / §11
 > 现状基线：2026-12-07 仓库快照（`d:\filework\excel-to-diagram`）
 > 定位：主规格只声明了「L3/L4 走字段加密 + 独立权限 + 访问审计 + 双人授权」，本子规格把**密钥、密文格式、写入/读取链路、审计表、导出闸门、验收与迁移**细化到可实现、可测试。
@@ -383,18 +383,18 @@ GET /api/v2/security/access-audit?from=&to=&user_id=&object_type=&object_id=&fie
 
 ## 12. 验收标准
 
-- [ ] AC1 五表密文列写入后，DB 中不存在明文；`enc:v1:` 前缀 100% 覆盖。
-- [ ] AC2 哈希列均为 64 位小写十六进制，同值跨入口稳定；DQ regex 由 warning 升为 block。
-- [ ] AC3 列表/详情默认只返回掩码；响应中无 `*_encrypted` / `*_hash` 原值。
-- [ ] AC4 无 `*:decrypt` 权限调揭示接口 ⇒ 403 且 `access_audit_logs` 有 denied 记录。
-- [ ] AC5 揭示成功 ⇒ 明文仅一次返回，响应头 `no-store`，审计 success。
-- [ ] AC6 L4 未走双人授权不可揭示；申请人 ≠ 审批人；grant 一次性、TTL 5 分钟。
-- [ ] AC7 审计表禁止 UPDATE/DELETE；保留 3 年清理作业可配置且有清理审计。
-- [ ] AC8 含 L3 的导出必须审批 + 水印 + 24h 一次性下载；L4 导出被硬阻断。
-- [ ] AC9 日志/异常/事件 payload 中无明文（守卫测试通过）。
-- [ ] AC10 生产环境缺少 KEK 启动失败；`doctor` 能识别配置缺失。
-- [ ] AC11 存量回填脚本幂等，重复执行不产生二次加密。
-- [ ] AC12 关键路径测试全绿（crypto/guard/service/api/guard）。
+- [x] AC1 已标注表的密文列写入后 DB 中不存在明文，`enc:v1:` 前缀 100% 覆盖（实际加密列 3 个：`id_number_encrypted` / `account_no_encrypted` / `iban`；`dependents` 按 §2.2 决策 P0 不加密；测试：`test_pii_field_guard.py` / `test_pii_crypto.py`）。
+- [ ] AC2 哈希列均为 64 位小写十六进制、同值跨入口稳定（已满足）；**DQ regex 仍为 `warning`，尚未升 `block`**。
+- [x] AC3 列表/详情默认只返回掩码；响应中无 `*_encrypted` / `*_hash` 原值（测试：`test_field_masking.py` 23 passed）。
+- [x] AC4 无 `*:decrypt` 权限调揭示接口 ⇒ 403 且 `access_audit_logs` 有 denied 记录（测试：`test_pii_reveal_api.py` 18 passed）。
+- [x] AC5 揭示成功 ⇒ 明文仅一次返回，响应头 `no-store`，审计 success（同上）。
+- [x] AC6 L4 未走双人授权不可揭示；申请人 ≠ 审批人；grant 一次性、TTL 默认 5 分钟（已参数化为 `pii_reveal_grant_ttl_seconds`，默认 300；测试：`test_pii_reveal_request_api.py` 23 passed）。
+- [x] AC7 审计表禁止 UPDATE/DELETE；保留 3 年清理作业可配置且有清理审计（测试：`test_audit_retention.py`、`test_pii_access_audit_migration.py`）。
+- [x] AC8 含 L3 的导出必须审批 + 水印 + 24h 一次性下载；L4 导出被硬阻断（测试：`test_pii_export_api.py`）。
+- [x] AC9 日志/异常/事件 payload 中无明文（测试：`test_pii_field_guard.py` + 架构守卫）。
+- [x] AC10 生产环境缺少 KEK 启动失败；`doctor` 能识别配置缺失（`doctor` §[12] PII 加密配置；测试：`test_pii_crypto.py`）。
+- [x] AC11 存量回填脚本幂等，重复执行不产生二次加密（测试：`test_pii_backfill.py`）。
+- [x] AC12 关键路径测试全绿（crypto / guard / masking / audit / reveal / export / backfill / guard）。
 
 ---
 
@@ -402,9 +402,9 @@ GET /api/v2/security/access-audit?from=&to=&user_id=&object_type=&object_id=&fie
 
 | 阶段 | 交付 |
 |---|---|
-| P0（基础闭环） | `cryptography` 依赖；`pii_crypto` + `PiiFieldGuard`；五表 `semantics` 与 `*_last4`；读面掩码；`access_audit_logs` + 揭示接口 + 权限播种；单元/服务/API 测试 |
-| P1（L4 与导出） | L4 双人授权（复用 `requires_four_eyes`）；`pii_reveal_grants`；导出审批/水印/一次性下载；审计查询接口与保留作业 |
-| P2（运维加固） | KEK 轮换与重加密作业；KMS/HSM 适配；哈希 pepper 轮换方案；审计日志对接 SIEM；`dependents` 是否加密的评估 |
+| P0（基础闭环） | 已完成（v464）：`cryptography` 依赖；`pii_crypto` + `PiiFieldGuard`；PII `semantics` 与 `*_last4`；读面掩码；`access_audit_logs` + 揭示接口 + 权限播种；单元/服务/API 测试 |
+| P1（L4 与导出） | 已完成（v465–v469）：L4 双人授权（复用 `requires_four_eyes`）；`pii_reveal_grants`；导出审批/水印/一次性下载；审计查询接口与保留作业 |
+| P2（运维加固） | 待做：KEK 轮换与重加密作业；KMS/HSM 适配；哈希 pepper 轮换方案；审计日志对接 SIEM；`dependents` 是否加密的评估 |
 
 ---
 
@@ -419,7 +419,7 @@ GET /api/v2/security/access-audit?from=&to=&user_id=&object_type=&object_id=&fie
 | R5 | 进程内 DEK 缓存的内存安全 | 不落地、不序列化；租户切换时按 key 失效；进程退出自然释放 |
 | R6 | 多实例部署的密钥一致性 | 所有实例从同一密钥管理源读取；轮换期间保留新旧 key_id |
 | R7 | 审计写入放大（高频列表若逐行解密） | 列表不解密（末四位派生列）；仅揭示/导出/批处理写审计 |
-| R8 | 旧文档 `docs/superpowers/specs/2026-10-29-pii-field-level-security-spec.md` 在仓库中不存在（`sensitive_fields.py` 注释引用） | 本规格承接其读面脱敏内容；实施时修正悬空引用 |
+| R8 | 旧文档 `docs/superpowers/specs/2026-10-29-pii-field-level-security-spec.md` 在仓库中不存在（`sensitive_fields.py` 等注释引用） | 已修正（2026-12-08）：引用改指本规格 §5（读面）/ §7（审计） |
 
 ---
 

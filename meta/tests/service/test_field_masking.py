@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """读面字段脱敏（P2）验收测试 (2026-10-29)
 
-依据: docs/superpowers/specs/2026-10-29-pii-field-level-security-spec.md §5 (P2)
+依据: docs/specs/spec-hcm-pii-encryption-access-audit-2026-12-07.md §5 (P2)
 覆盖:
   A. 服务层: field_masking_service 的分类与脱敏规则
      - secret (LOG_REDACT_IDS)          -> [REDACTED]

@@ -15,7 +15,7 @@ admin 新建用户表单的密码输入框消失）。因此本模块用**一张
 本阶段（P1）成员与收敛前逐元素一致，唯一新增是 `private_key` 进入 UI 隐藏集合
 ——当前全仓无任何字段 id 叫 `private_key`（仅本常量引用），故无行为影响。
 
-详见 docs/superpowers/specs/2026-10-29-pii-field-level-security-spec.md
+详见 docs/specs/spec-hcm-pii-encryption-access-audit-2026-12-07.md
 """
 
 from typing import NamedTuple, FrozenSet
