@@ -1,6 +1,6 @@
 # 全渠道供应链对象统一架构（OMS / 零售 / 电商）
 
-> 状态：**评审稿 v13（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6、v21 B1–B3 架构调整方案、v22 头部高并发工程范式（异步建行/预留 TTL/分组批量）、v23 合单为事实层缺口（订单↔包裹 M:N）、v24 B2C 场景全量扫描 G1–G10、v25 G1/G2 调整、v26 定稿 G1 展开在订单行父子层（复用 parent_line_id）、v27 缺口依赖分层与独立项细化、v28 头部产品对照（五项范式验证 + 四处升级：G5 原子配额 / G9 箱归属 / G10 时段实体 / G4 定金归开票计划））**
+> 状态：**评审稿 v13（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6、v21 B1–B3 架构调整方案、v22 头部高并发工程范式（异步建行/预留 TTL/分组批量）、v23 合单为事实层缺口（订单↔包裹 M:N）、v24 B2C 场景全量扫描 G1–G10、v25 G1/G2 调整、v26 定稿 G1 展开在订单行父子层（复用 parent_line_id）、v27 缺口依赖分层与独立项细化、v28 头部产品对照（五项范式验证 + 四处升级：G5 原子配额 / G9 箱归属 / G10 时段实体 / G4 定金归开票计划）、v29 相关缺口细化（G3 闸门顺序 / G4 日期必填冲突 / G5 配额账 / G7 换货单链 / G8 门店判定））**
 > 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据、v4 逆向与拒收、v5 二次深入、v6 横向研究）
 > 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
 > 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
@@ -2067,6 +2067,94 @@ v26 曾拟新增 `sales_orders.hold_status` 与预留三列，经 §2.7.15.2 核
 - **P1（随编排/逆向链）**：G3 闸门（含行级作用域）、G4 定金归开票计划、G5 配额账、G7 换货模式、G8 退货到店引用与处置。
 - **P2（独立）**：G6 外部回执字段、G9 箱归属、G10 时段实体。
 - **同批建议**：`inventory_quota_ledger` 与 B3 原子扣减、预留 TTL 同一批实现（同一套 `UPDATE ... WHERE` 条件扣减范式），避免两种并发范式并存。
+
+### 2.7.17 相关缺口（G3/G4/G5 + G7/G8）细化方案（v29）
+
+> **为什么不能独立**：这五项共享三样东西——① 同一个编排 worker 的**判定顺序**（hold → 配额 → 预留 → 建行）；② **同一事务边界**（任一失败必须整单回退，不能只回退一半）；③ **同一组回归断言**（建行数、占用量、完成度）。拆开做会出现“先上配额后上 hold ⇒ 被挂起订单仍占配额”这类顺序缺陷，所以按“一个批次、四个里程碑”交付。
+
+#### 2.7.17.1 G3 闸门：对象、顺序、权限
+
+| 项 | 结论（代码已核实） |
+|---|---|
+| 现有能力 | `RuleHoldService` 已有 `apply` / `release` / `is_held` / `active_holds`；active 由 `released_at IS NULL` 派生；`apply` 幂等靠部分唯一索引；**现消费方只有库存盘点与案例 GRC，销售编排路径零消费** ⇒ 工作是“接闸门”，不是“建表” |
+| object_type 取值 | `sales_order`（头级，拦全部行）/ `sales_order_line`（行级，只拦该行）/ `sales_order_schedule`（计划行级，预留用）/ `delivery`（发运前） |
+| rule_key 取值 | `credit_check`、`fraud_review`、`ar_overdue`、`payment_pending`、`exchange_credit`、`compliance` |
+| 判定顺序 | 头级 active hold ⇒ 直接不建行；再判行级 ⇒ 只跳过该行；再判 `sales_order_schedule` 级 ⇒ 不占预留。**顺序不可交换**（头级优先，避免行级漏判） |
+| 完成度口径 | **澄清 v28**：hold **只拦截动作**（建行/预留/发运/开票），**不改变** `delivered_qty` 与完成度公式；行级 hold 只影响该行的“可推进性”展示，不影响分母 |
+| 释放权限 | `released_by` 必填；`credit_check` 需 AR 角色、`fraud_review` 需风控角色、`payment_pending` 允许支付回调自动释放 |
+| 与取消 | hold 期间**禁止取消订单**（会丢真实订单）；先 release 或标记 rejected 再取消 |
+| 观测 | 按 `rule_key` 的 active 数、挂起时长 P95、自动释放率；超时未释放升级为 case |
+| 验收 | ① 头级 hold 时 worker 不产生计划行/执行行；② 行级 hold 只少建该行；③ 并发重复 apply 只有 1 条 active；④ release 后重新入队可正常建行且不重复 |
+
+#### 2.7.17.2 G4 预售/定金：先解决日期必填冲突
+
+| 项 | 结论（代码已核实） |
+|---|---|
+| **硬冲突** | `sales_order_schedules.promised_date` 当前 **`required: true`**（`sales_order_schedule.yaml` L281–L285）。预售“交货日期未知”无法表达 ⇒ 必须先允许空（`required: false`），并同步放宽依赖它的守卫，而不是塞一个远未来日期 |
+| 定金落点 | 定金/尾款不进承诺层：`sales_order_billing_plan`（v465，**文件尚未创建**）+ milestone（deposit / balance / on_shipment），比例、到期日、触发事件 |
+| 现网线索 | 计划行已带 `billing_amount` / `billed_amount`（L722 索引），说明计费字段暂寄在计划行；拆对象时需迁移这两列，不能双写 |
+| 预留 | `valid_to` = 尾款截止 + 宽限；到期由既有 `expire_reservations()` 释放；`promise_type=preorder` 保持，行状态按既有枚举流转（**V4 待确认**是否有 `expired`，否则用 `cancelled`） |
+| 尾款未付 | **不新增闸门**：到发运时点若未付清，`apply(rule_key='payment_pending')`，复用一个 G3 闸门 |
+| 与合单 | preorder 行禁入合单（§2.7.13.5），因为库存未定 |
+| 验收 | ① 定金订单可建行且 `promised_date` 为空；② 到期未付 ⇒ 预留释放、计划行终止、定金退款可发起；③ 付尾款 ⇒ soft→hard 且发运不再被 `payment_pending` 拦；④ 被释放订单不产生执行行 |
+
+#### 2.7.17.3 G5 配额：层级解析 + 原子账
+
+**解析算法**：按 specificity 打分（item=3 > category=2 > channel=1），同分取 `priority` 小者；无命中规则 = 不限额。**只在** `available_qty(channel)` 内做 `min(物理可用, cap − used)`，不落库存、不动预留。
+
+| 对象 | 关键列 |
+|---|---|
+| `inventory_allocation_rules` | `channel`、`scope_level`、`scope_id`、`location_group_id`(可空)、`cap_qty`、`used_qty`、`priority`、`valid_from/to` |
+| `inventory_quota_ledger` | `rule_id`、`schedule_id`、`qty`、`status`(active/released/consumed)、`expires_at`；唯一键 `(rule_id, schedule_id)` 保幂等 |
+
+**原子占用**：`UPDATE ... SET used_qty = used_qty + :n WHERE id = :id AND used_qty + :n <= cap_qty`，`rowcount = 0` 即拒绝；同事务写 ledger。释放路径：订单取消 / 计划行终止 / 超时 / 退货入库后回补。**对账恒等式**：`rules.used_qty = Σ ledger.qty(status='active')`，每日巡检。
+
+**与预留不双扣**：配额是**渠道维度**的抽象上限，预留是**地点维度**的物理占用；配额占用不改变可用量、不产生 `inventory_transactions`。
+
+**验收**：① N 个并发 promise 成功数 = `floor(cap/qty)`，无超卖；② 取消后 `used_qty` 精确回补；③ 同一 `(rule, schedule)` 重复占不重复加；④ 恒等式巡检恒为 0 差。
+
+#### 2.7.17.4 G7 换货：两张单、一条链
+
+| 项 | 约定 |
+|---|---|
+| 单据链 | 换货单（`sales_orders` + `document_type=exchange`，引用原单/原行）→ 替换单（`sales_orders` + `replacement_of_order_id=换货单 id`）。原行引用已有 `reference_line_id`（退货服务 L198），不必新增 |
+| 模式 | `exchange_mode`：`after_receipt`（默认，收到退货再发）/ `advance`（先发后收，需 `exchange_credit` 挂起或押金） |
+| 状态流 | 换货单 draft → submitted → approved → received → closed；替换单走标准订单流程，但 `after_receipt` 下**收到退货事件才建执行行** |
+| 结算 | 替换单**照常计价**（保留价格与税）；原退货单出 `credit_memo`、替换单出 `debit_memo`，净额 = 差价。**不改 `billing_relevance`，不建新单据类型**（`credit_memo`/`debit_memo` 枚举已有） |
+| 销量口径 | **唯一判定** = `replacement_of_order_id IS NOT NULL` ⇒ 报表排除，不新增 `order_type` 枚举 |
+| 失败补偿 | `advance` 发出后退货超期未到 ⇒ 自动 `apply(rule_key='exchange_credit')` + 生成 case（复用案例中心） |
+| 验收 | ① 换货单不产生二次销量/收入；② advance 模式先发可追溯；③ 差价净额为 0 时两张 memo 对冲；④ 退货超期自动挂起并出 case |
+
+#### 2.7.17.5 G8 退货到店：判定的是 warehouse_role，不是 location_type
+
+| 项 | 结论（代码已核实） |
+|---|---|
+| **关键事实** | `locations.location_type` 枚举只有 `site / warehouse / zone / bin / transit / supplier_site`，**没有 `store`**；门店 = `location_type='warehouse'` + `warehouse_role='store'`（`location.yaml` L451/L462）⇒ v28 的“校验地点类型”具体化为**校验 role** |
+| 原行引用 | 已有 `reference_line_id`（`build_return_line_data` L198），不需要新增 `source_line_id` ⇒ §2.7.16.3 的待复核项可关闭 |
+| 默认入库地点 | `_resolve_plant_location`（L142–152）取原计划行的 `plant_location_id`；BORIS 需允许显式传门店，且先校验 `warehouse_role='store'`，否则拒绝 |
+| 处置 | 三轴：`credit_action` / `inventory_disposition`(sellable/damaged/quarantine) / `replacement_action`；结果落 `inventory_transactions`，地点=门店，可售入门店可用量 |
+| 退款 | `refund_mode`：original_payment / store_credit / none；盲退（无原单）默认拒绝，policy 允许时只给 store_credit |
+| 跨法人 | P2 不做；先拒绝跨法人门店 |
+| 验收 | ① 非 store 地点被拒；② 退货入库后门店可用量增加；③ 残损不进可售；④ 盲退按 policy 拒绝或只发 store_credit |
+
+#### 2.7.17.6 交付里程碑与门禁
+
+| 里程碑 | 内容 | 门禁断言 |
+|---|---|---|
+| **M1 结构** | v464 列 + `inventory_allocation_rules` / `inventory_quota_ledger` + `promised_date` 放宽 + `document_type` 增 `exchange` | 迁移可空、存量不受影响；schema drift 零差 |
+| **M2 编排闸门** | hold → 配额 → 预留 → 建行，单事务；幂等键 `decision_key` | 并发/顺序/幂等三组；配额恒等式 |
+| **M3 预售定金** | billing plan milestone + TTL + 支付事件 | 定金全链路 + 到期释放 + 尾款闸门 |
+| **M4 换货/BORIS** | 换货单链 + 门店处置 | 销量/收入/库存三口径回归 |
+
+**顺序不可调**：M2 必须在 M3/M4 之前，否则预售与换货会绕过闸门直接建行。
+
+#### 2.7.17.7 新增待确认（V4–V8）
+
+- **V4** `sales_order_schedules.status` 枚举是否含 `expired`（否则预售到期用 `cancelled`）。
+- **V5** `sales_order_billing_plan` 是否与 v464/v465 同批落地（否则定金无落点，G4 只能降级为“到期不释放”）。
+- **V6** 配额是否需要 `location_group_id` 维度（当前设计可空，先不做）。
+- **V7** 替换单是否需要独立 `order_type`（结论：不需要，用 `replacement_of_order_id` 判定）。
+- **V8** BORIS 是否允许跨法人门店（结论：P2 不做，先拒绝）。
 
 ### 2.8 其他头部产品的补充研究（第一部分 / 第二部分）
 
