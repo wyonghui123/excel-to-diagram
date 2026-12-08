@@ -83,11 +83,46 @@ CREATE TABLE IF NOT EXISTS repatriation_plans (
 );
 """
 
+ASSIGNMENT_PACKAGE_DDL = """
+CREATE TABLE IF NOT EXISTS assignment_packages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    global_assignment_id INTEGER NOT NULL,
+    component_code VARCHAR(32) NOT NULL,
+    amount NUMERIC NOT NULL DEFAULT 0,
+    currency_code VARCHAR(3) NOT NULL,
+    frequency VARCHAR(16) NOT NULL DEFAULT 'monthly',
+    is_taxable BOOLEAN DEFAULT 0,
+    effective_start DATE NOT NULL,
+    effective_end DATE,
+    created_at DATETIME,
+    updated_at DATETIME,
+    UNIQUE (global_assignment_id, component_code, effective_start)
+);
+"""
+
+COST_ALLOCATION_DDL = """
+CREATE TABLE IF NOT EXISTS cost_allocations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    global_assignment_id INTEGER NOT NULL,
+    cost_bearer VARCHAR(16) NOT NULL DEFAULT 'home',
+    host_share_pct NUMERIC,
+    home_cost_center_id INTEGER,
+    host_cost_center_id INTEGER,
+    settlement_currency VARCHAR(3),
+    settlement_cycle VARCHAR(16),
+    created_at DATETIME,
+    updated_at DATETIME
+);
+"""
+
 
 def create_schema(conn) -> None:
     conn.executescript(
         EXTERNAL_WORKER_DDL + TASKS_DDL + GLOBAL_ASSIGNMENT_DDL
-        + REPATRIATION_PLAN_DDL)
+        + REPATRIATION_PLAN_DDL + ASSIGNMENT_PACKAGE_DDL
+        + COST_ALLOCATION_DDL)
 
 
 def seed_external_worker(conn, **overrides: Any) -> int:
