@@ -1,8 +1,20 @@
 # -*- coding: utf-8 -*-
-"""内部 PO → 内部 SO 配对服务测试（P2-2 T1 / T3 / T16 / T18）。
+"""内部购销（PO → SO）测试合并文件。
 
-用内存替身覆盖「价格复制 / 快照 / 同法人拒绝 / 幂等」；
-真实 BO 框架与 DB 的集成测试留待 T-2-2 完成后补。
+合并自:
+  - meta/tests/service/test_internal_iso_pairing.py
+  - meta/tests/service/test_internal_iso_policy.py
+  - meta/tests/service/test_internal_iso_match_service.py
+  - meta/tests/service/test_internal_iso_return_service.py
+
+覆盖：
+  · 配对服务（P2-2 T1 / T3 / T16 / T18）：价格复制 / 快照 / 同法人拒绝 / 幂等、
+    变更传播、配对解析、SalesOrder 守卫（内存替身，不连 DB）。
+  · 纯策略（P2-0 A/B/C，spec-intercompany-iso-so-po-2026-11-20.md §1.4）：
+    所有权转移时点与 AR 数量基准 / 直发判定 / 退货折让双腿与数量金额守卫。
+  · 匹配重算与三类清单（P2-4，只读派生）。
+  · pair 退货 / 折让双腿编排（P2-0 尾项）。
+本文件含裸 SQL 构造测试数据，raw-SQL 守卫豁免: ALLOW_RAW_SQL
 """
 
 import contextlib
@@ -13,10 +25,22 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.services.internal_iso_actions import create_internal_so_handler
+from meta.services.internal_iso_match_service import InternalIsoMatchService
 from meta.services.internal_iso_pairing_service import (
     InternalIsoPairingError,
     InternalIsoPairingService,
     build_so_line,
+)
+from meta.services.internal_iso_return_service import InternalIsoReturnService
+from meta.services.internal_trade_policy import (
+    DEFAULT_TITLE_TRANSFER_POINT,
+    InternalTradePolicyError,
+    ReversalAmountError,
+    ReturnQuantityError,
+    ar_quantity_basis,
+    is_drop_ship,
+    plan_return,
+    resolve_title_transfer_point,
 )
 from meta.services.sales_order_guard_service import (
     SO_INTERNAL_PAIR_LOCKED,
@@ -418,3 +442,295 @@ def test_parse_pair_returns_none_without_source_po():
                    'source_purchase_order_line_id': None}])
 
     assert _prop_service(ds).parse_pair({'order_line_id': 41}, side='ar') is None
+
+
+# ================================================================
+# 来源 2: test_internal_iso_policy.py（跨法人内部购销纯策略）
+# ================================================================
+
+# ---------- A. 所有权转移时点 ----------
+
+def test_default_title_transfer_point_is_departure():
+    assert resolve_title_transfer_point() == DEFAULT_TITLE_TRANSFER_POINT
+    assert DEFAULT_TITLE_TRANSFER_POINT == 'departure'
+    assert resolve_title_transfer_point({'title_transfer_point': ''}) == 'departure'
+    assert resolve_title_transfer_point({'other': 'x'}) == 'departure'
+
+
+def test_document_type_attribute_overrides():
+    assert resolve_title_transfer_point(
+        {'title_transfer_point': 'arrival'}) == 'arrival'
+
+
+def test_invalid_title_transfer_point_raises():
+    with pytest.raises(InternalTradePolicyError):
+        resolve_title_transfer_point({'title_transfer_point': 'shipping'})
+
+
+@pytest.mark.parametrize('point,expected', [
+    ('pickup', 'shipped'),
+    ('departure', 'shipped'),
+    ('arrival', 'received'),
+    ('acceptance', 'received'),
+])
+def test_ar_quantity_basis_mapping(point, expected):
+    assert ar_quantity_basis(point) == expected
+
+
+def test_ar_quantity_basis_defaults_to_shipped():
+    assert ar_quantity_basis() == 'shipped'
+    assert ar_quantity_basis(None) == 'shipped'
+
+
+def test_ar_quantity_basis_rejects_invalid_point():
+    with pytest.raises(InternalTradePolicyError):
+        ar_quantity_basis('in_transit')
+
+
+# ---------- B. 直发判定 ----------
+
+def test_drop_ship_when_consignee_is_not_pair_buyer():
+    assert is_drop_ship(to_party_id=501, buyer_party_id=101) is True
+
+
+def test_not_drop_ship_when_consignee_is_pair_buyer():
+    assert is_drop_ship(to_party_id=101, buyer_party_id=101) is False
+
+
+def test_not_drop_ship_when_consignee_missing():
+    assert is_drop_ship(to_party_id=None, buyer_party_id=101) is False
+
+
+def test_drop_ship_requires_pair_buyer():
+    with pytest.raises(InternalTradePolicyError):
+        is_drop_ship(to_party_id=501, buyer_party_id=None)
+
+
+# ---------- C. 退货 / 折让联动 ----------
+
+def test_goods_return_is_buyer_initiated_and_red_on_both_legs():
+    plan = plan_return('goods_return', counterpart_doc_id=9001,
+                       requested_qty=5, received_qty=10, returned_qty=0)
+    assert plan.initiator == 'buyer'
+    assert plan.legs == (('ar', 'credit_memo'), ('ap', 'credit_memo'))
+    assert plan.status == 'paired'
+    assert plan.reason is None
+
+
+def test_price_adjustment_is_seller_initiated_with_ap_debit():
+    plan = plan_return('price_adjustment', counterpart_doc_id=9002,
+                       requested_amount='100.00', invoiced_amount='500.00',
+                       reversed_amount='0')
+    assert plan.initiator == 'seller'
+    assert plan.legs == (('ar', 'credit_memo'), ('ap', 'debit_memo'))
+    assert plan.status == 'paired'
+
+
+def test_missing_counterpart_marks_exception_without_raising():
+    plan = plan_return('goods_return', counterpart_doc_id=None,
+                       requested_qty=1, received_qty=10, returned_qty=0)
+    assert plan.status == 'exception'
+    assert plan.reason == 'counterpart_not_found'
+    assert plan.legs == (('ar', 'credit_memo'), ('ap', 'credit_memo'))
+
+
+def test_invalid_return_kind_raises():
+    with pytest.raises(InternalTradePolicyError):
+        plan_return('refund')
+
+
+def test_return_quantity_guard_allows_exact_remaining():
+    plan = plan_return('goods_return', counterpart_doc_id=1,
+                       requested_qty='7.5', received_qty='10',
+                       returned_qty='2.5')
+    assert plan.status == 'paired'
+
+
+def test_return_quantity_guard_rejects_excess():
+    with pytest.raises(ReturnQuantityError):
+        plan_return('goods_return', counterpart_doc_id=1,
+                    requested_qty='8', received_qty='10', returned_qty='2.5')
+
+
+def test_return_quantity_guard_rejects_non_positive():
+    with pytest.raises(ReturnQuantityError):
+        plan_return('goods_return', counterpart_doc_id=1,
+                    requested_qty=0, received_qty=10, returned_qty=0)
+
+
+def test_return_quantity_guard_rejects_inconsistent_base():
+    with pytest.raises(ReturnQuantityError):
+        plan_return('goods_return', counterpart_doc_id=1,
+                    requested_qty=1, received_qty=2, returned_qty=3)
+
+
+def test_reversal_amount_guard_allows_exact_remaining():
+    plan = plan_return('price_adjustment', counterpart_doc_id=1,
+                       requested_amount='75.00', invoiced_amount='100.00',
+                       reversed_amount='25.00')
+    assert plan.status == 'paired'
+
+
+def test_reversal_amount_guard_rejects_excess():
+    with pytest.raises(ReversalAmountError):
+        plan_return('price_adjustment', counterpart_doc_id=1,
+                    requested_amount='75.01', invoiced_amount='100.00',
+                    reversed_amount='25.00')
+
+
+def test_reversal_amount_guard_rejects_non_positive():
+    with pytest.raises(ReversalAmountError):
+        plan_return('price_adjustment', counterpart_doc_id=1,
+                    requested_amount='-1', invoiced_amount='100.00',
+                    reversed_amount='0')
+
+
+# ================================================================
+# 来源 3: test_internal_iso_match_service.py（匹配重算与三类清单）
+# 重命名: _service → _match_service
+# ================================================================
+
+class _DS:
+    def __init__(self, so=None, invoice_ids=None, line_rows=None):
+        self.so = so
+        self.invoice_ids = invoice_ids or []
+        self.line_rows = line_rows or []
+
+    def query(self, sql, params=None):
+        if 'source_purchase_order_id = ? LIMIT 1' in sql:
+            return [dict(self.so)] if self.so else []
+        if 'DISTINCT' in sql and 'shipment_lines' in sql:
+            return [{'id': i} for i in self.invoice_ids]
+        if 'DISTINCT' in sql:
+            return []
+        if 'FROM sales_order_lines sl' in sql:
+            return [dict(r) for r in self.line_rows]
+        return []
+
+
+class _Match:
+    def __init__(self, fail_ids=()):
+        self.fail_ids = set(fail_ids)
+        self.calls = []
+
+    def match(self, invoice_id):
+        self.calls.append(invoice_id)
+        if invoice_id in self.fail_ids:
+            raise ValueError('boom')
+        return {'invoice_id': invoice_id, 'match_status': 'matched'}
+
+
+def _match_service(ds, match=None):
+    svc = InternalIsoMatchService(data_source=ds, match_service=match or _Match())
+    svc._is_arrival = lambda _pair: False
+    return svc
+
+
+def test_recompute_calls_match_and_collects_failures():
+    match = _Match(fail_ids={2})
+    svc = _match_service(_DS(so={'id': 30, 'org_id': 2}, invoice_ids=[1, 2]), match)
+
+    result = svc.recompute(11)
+
+    assert match.calls == [1, 2]
+    assert [r['invoice_id'] for r in result['invoices']] == [1]
+    assert result['failed'][0]['invoice_id'] == 2
+    assert result['sales_order_id'] == 30
+
+
+def test_list_exceptions_flags_three_categories():
+    svc = _match_service(_DS(
+        so={'id': 30, 'org_id': 2},
+        line_rows=[
+            # 在途：发货 10 > 收货 6
+            {'sales_order_line_id': 41, 'line_no': '0001', 'so_status': 'confirmed',
+             'shipped_qty': 10, 'received_qty': 6,
+             'invoiced_po_qty': 0, 'invoiced_shipment_qty': 0},
+            # 短收：已完结且收货 < 发货
+            {'sales_order_line_id': 42, 'line_no': '0002', 'so_status': 'closed',
+             'shipped_qty': 8, 'received_qty': 5,
+             'invoiced_po_qty': 0, 'invoiced_shipment_qty': 0},
+            # 超开：开票 6 > 发货 5
+            {'sales_order_line_id': 43, 'line_no': '0003', 'so_status': 'confirmed',
+             'shipped_qty': 5, 'received_qty': 5,
+             'invoiced_po_qty': 4, 'invoiced_shipment_qty': 2},
+        ]))
+
+    result = svc.list_exceptions(11)
+
+    assert [r['sales_order_line_id'] for r in result['in_transit']] == [41, 42]
+    assert [r['sales_order_line_id'] for r in result['short_received']] == [42]
+    over = result['over_invoiced']
+    assert [r['sales_order_line_id'] for r in over] == [43]
+    assert over[0]['delta'] == pytest.approx(1.0)
+
+
+def test_existing_rows_without_pair_are_ignored():
+    svc = _match_service(_DS(so=None, line_rows=[]))
+
+    result = svc.recompute(11)
+
+    assert result['sales_order_id'] is None
+    assert result['invoices'] == []
+    assert svc.list_exceptions(11)['in_transit'] == []
+
+
+# ================================================================
+# 来源 4: test_internal_iso_return_service.py（pair 退货 / 折让双腿编排）
+# 重命名: _service → _return_service
+# ================================================================
+
+class _Invoice:
+    def __init__(self, fail=False):
+        self.fail = fail
+        self.calls = []
+
+    def reverse(self, invoice_id, reason, invoice_date=None, **kwargs):
+        if self.fail:
+            raise RuntimeError('reverse failed')
+        self.calls.append((invoice_id, reason))
+        return {'invoice_id': invoice_id, 'status': 'reversed'}
+
+
+def _return_service(ar=None, ap=None):
+    return InternalIsoReturnService(
+        data_source=object(),
+        customer_invoice_service=ar or _Invoice(),
+        vendor_invoice_service=ap or _Invoice())
+
+
+def test_goods_return_reverses_both_legs():
+    ar, ap = _Invoice(), _Invoice()
+    result = _return_service(ar, ap).reverse_pair(
+        kind='goods_return', ar_invoice_id=801, ap_invoice_id=901,
+        reason='客户退货', requested_qty=2, received_qty=10, returned_qty=3)
+
+    assert result['status'] == 'completed'
+    assert ar.calls == [(801, '客户退货')]
+    assert ap.calls == [(901, '客户退货')]
+
+
+def test_missing_counterpart_goes_exception():
+    result = _return_service().reverse_pair(kind='goods_return', ap_invoice_id=901)
+
+    assert result['status'] == 'exception'
+    assert result['reason'] == 'counterpart_not_found'
+
+
+def test_leg_failure_goes_exception_without_compensation():
+    ar, ap = _Invoice(), _Invoice(fail=True)
+    result = _return_service(ar, ap).reverse_pair(
+        kind='price_adjustment', ar_invoice_id=801, ap_invoice_id=901,
+        reason='价格折让', requested_amount=50, invoiced_amount=100,
+        reversed_amount=10)
+
+    assert result['status'] == 'exception'
+    assert result['reason'] == 'ap_leg_failed'
+    assert result['legs']['ar']['status'] == 'reversed'
+
+
+def test_quantity_guard_still_applies():
+    with pytest.raises(ReturnQuantityError):
+        _return_service().reverse_pair(
+            kind='goods_return', ar_invoice_id=801, ap_invoice_id=901,
+            reason='超退', requested_qty=9, received_qty=10, returned_qty=5)
