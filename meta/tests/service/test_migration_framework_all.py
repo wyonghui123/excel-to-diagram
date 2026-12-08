@@ -1,22 +1,18 @@
 # -*- coding: utf-8 -*-
-"""Config 轨适配器单测（M3-01 ~ M3-06）。
+"""迁移 Config 轨适配器 / 声明版本注册表 合并测试（无 pytestmark）。
 
 覆盖:
-  1. plan 只读（不写 app 目录 / 不写 app_deployments）
-  2. 缺依赖 → DEPENDENCY_MISSING
-  3. 无 compare 的 apply → COMPARE_REQUIRED
-  4. 重复 apply 同版本 → noop 且登记行不重复
-  5. 半安装失败 → 失败应用无 applied 行、前序改 partial
-  6. verify 漂移 → TARGET_DRIFT
-  7. rollback 用 rollback_ref 复原目录并写 rolled_back
-
-DB 用临时 SQLite 文件 + v292 迁移；应用包用 build_package 真实构造。
+  · ConfigAdapter：plan 只读、缺依赖、无 compare 的 apply 拒绝、重复 apply noop、
+    半安装失败清理、verify 漂移、rollback 用 rollback_ref 复原目录；
+  · migration_registry：语义指纹稳定/敏感、register/check 往返、声明变更需复核、
+    未登记对象上报；deprecated_from 宽限期与校验。
 """
 
 import importlib.util
 import sqlite3
 import sys
 import zipfile
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -29,10 +25,14 @@ from meta.core.migration.artifacts import ArtifactStore
 from meta.core.migration.config_adapter import ConfigAdapter
 from meta.core.migration.errors import MigrationError
 from meta.core.migration.kernel import compute_plan_hash
+from meta.core.transition_engine import (
+    Transition,
+    deprecation_notices,
+    validate_schema,
+)
+from meta.tools import migration_registry
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
 
 
 def _load_v292():
@@ -338,3 +338,102 @@ def test_failed_install_restores_backup_and_removes_partial(tmp_path, platform_d
 
     assert not (app_dir / "half.txt").exists()
     assert (app_dir / "old.txt").read_text(encoding="utf-8") == "old"
+
+
+# ── 声明版本 / 迁移注册表 / deprecated_from 宽限期 ─────────────────────
+
+BO_ID = 'demo'
+BASE = Transition(object_type=BO_ID, action='submit', from_states=('draft',),
+                  to_state='submitted')
+
+
+def test_fingerprint_is_stable():
+    assert (migration_registry.transitions_fingerprint([BASE])
+            == migration_registry.transitions_fingerprint([BASE]))
+
+
+def test_fingerprint_changes_with_semantics():
+    changed = Transition(object_type=BO_ID, action='submit',
+                         from_states=('draft', 'legacy'), to_state='submitted')
+
+    assert (migration_registry.transitions_fingerprint([BASE])
+            != migration_registry.transitions_fingerprint([changed]))
+
+
+def test_register_and_check_roundtrip(tmp_path):
+    registry = tmp_path / 'registry.yaml'
+    declared = {BO_ID: [BASE]}
+
+    migration_registry.register(declared, path=registry)
+    assert migration_registry.check(declared, registry) == []
+
+    entry = migration_registry.load_registry(registry)['objects'][BO_ID]
+    assert entry['declaration_version'] == 1
+
+
+def test_declaration_change_requires_review(tmp_path):
+    registry = tmp_path / 'registry.yaml'
+    migration_registry.register({BO_ID: [BASE]}, path=registry)
+
+    changed = {BO_ID: [Transition(object_type=BO_ID, action='submit',
+                                  from_states=('draft', 'legacy'),
+                                  to_state='submitted')]}
+    issues = migration_registry.check(changed, registry)
+
+    assert issues and '已变更' in issues[0]
+
+    migration_registry.register(changed, path=registry)
+    entry = migration_registry.load_registry(registry)['objects'][BO_ID]
+    assert entry['declaration_version'] == 2
+    assert migration_registry.check(changed, registry) == []
+
+
+def test_unregistered_object_is_reported(tmp_path):
+    registry = tmp_path / 'registry.yaml'
+    issues = migration_registry.check({BO_ID: [BASE]}, registry)
+
+    assert issues and '未登记' in issues[0]
+
+
+def test_deprecated_from_within_grace_has_notice():
+    transition = Transition(object_type=BO_ID, action='submit',
+                            from_states=('draft',), to_state='submitted',
+                            deprecated_from=('draft',),
+                            deprecated_until='2999-12-31')
+
+    notices = deprecation_notices([transition], today=date(2026, 11, 23))
+
+    assert notices and '宽限期' in notices[0]
+    assert validate_schema(BO_ID, [transition], ['draft', 'submitted']) == []
+
+
+def test_expired_deprecation_is_error():
+    transition = Transition(object_type=BO_ID, action='submit',
+                            from_states=('draft',), to_state='submitted',
+                            deprecated_from=('draft',),
+                            deprecated_until='2000-01-01')
+
+    problems = validate_schema(BO_ID, [transition], ['draft', 'submitted'])
+
+    assert problems and '宽限期已' in problems[0]
+
+
+def test_deprecated_from_must_be_subset_of_from():
+    transition = Transition(object_type=BO_ID, action='submit',
+                            from_states=('draft',), to_state='submitted',
+                            deprecated_from=('legacy',),
+                            deprecated_until='2999-12-31')
+
+    problems = validate_schema(BO_ID, [transition], ['draft', 'submitted'])
+
+    assert problems and 'deprecated_from 不在 from' in problems[0]
+
+
+def test_deprecated_until_requires_deprecated_from():
+    transition = Transition(object_type=BO_ID, action='submit',
+                            from_states=('draft',), to_state='submitted',
+                            deprecated_until='2999-12-31')
+
+    problems = validate_schema(BO_ID, [transition], ['draft', 'submitted'])
+
+    assert problems and '缺少 deprecated_from' in problems[0]
