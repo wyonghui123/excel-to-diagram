@@ -1621,7 +1621,7 @@ _SLOW_TEST_FILES = {
     'meta/tests/api/test_action_api.py',
     'meta/tests/api/test_api_v2_association_endpoints.py',
     'meta/tests/_consolidated/test_p1_api_domains.py',
-    'meta/tests/api/test_annotation_routes_api.py',
+    'meta/tests/api/test_object_meta_all.py',
     'meta/tests/test_app_table_name_collision_probe.py',
     'meta/tests/api/test_permission_set_all.py',
     'meta/tests/api/test_role_permission_apis.py',
