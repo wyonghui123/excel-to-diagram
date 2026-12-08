@@ -131,7 +131,7 @@ def get_group_members(org_id):
     """
     try:
         service = _get_group_service()
-        members = service.get_group_members(org_id)
+        members = service.get_org_members(org_id)
         return ok(members)
     except Exception as e:
         return error_response(str(e), status=500)
@@ -511,7 +511,7 @@ def get_available_roles_for_group(org_id):
     """获取可分配给该组织的角色列表（未关联的）"""
     try:
         service = _get_group_service()
-        roles = service.get_roles_not_in_group(org_id)
+        roles = service.get_permission_sets_not_in_org(org_id)
         return ok(roles)
     except Exception as e:
         return error_response(str(e), status=500)

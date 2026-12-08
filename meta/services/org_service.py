@@ -391,12 +391,12 @@ class OrgService:
     def get_org_permission_sets(self, org_id: int) -> List[Dict[str, Any]]:
         """获取组织关联的角色列表"""
         cursor = self.ds.execute(
-            """SELECT gr.id, gr.permission_set_id, r.code, r.name, r.description, r.priority, r.is_system,
+            """SELECT gr.id, gr.permission_set_id, r.code, r.name, r.description, r.is_system,
                       gr.created_at
                FROM org_permission_sets gr
                INNER JOIN permission_sets r ON gr.permission_set_id = r.id
                WHERE gr.org_id = ?
-               ORDER BY r.priority DESC, r.name""",
+               ORDER BY r.is_system DESC, r.name""",
             [org_id]
         )
         return self._rows_to_dicts(cursor)
@@ -442,10 +442,10 @@ class OrgService:
     def get_permission_sets_not_in_org(self, org_id: int) -> List[Dict[str, Any]]:
         """获取未关联到该组织的角色列表"""
         cursor = self.ds.execute(
-            """SELECT id, code, name, description, priority, is_system
+            """SELECT id, code, name, description, is_system
                FROM permission_sets
                WHERE id NOT IN (SELECT permission_set_id FROM org_permission_sets WHERE org_id = ?)
-               ORDER BY priority DESC, name""",
+               ORDER BY is_system DESC, name""",
             [org_id]
         )
         return self._rows_to_dicts(cursor)
@@ -506,10 +506,9 @@ class OrgService:
         return self._rows_to_dicts(cursor)
 
     def _get_org_permission_sets(self, org_id: int) -> List[Dict[str, Any]]:
-        """获取组织关联权限集（预览专用，只取现存列）。
+        """获取组织关联权限集（预览专用）。
 
-        不复用 get_org_permission_sets：该共享方法仍引用 Spec16 迁移已删除的 r.priority 列，
-        此处仅选取 permission_sets 现存的 code/name/description/is_system。
+        仅选取 permission_sets 现存的 code/name/description/is_system 列。
         """
         cursor = self.ds.execute(
             """SELECT r.id AS permission_set_id, r.code, r.name, r.description, r.is_system
@@ -1387,8 +1386,8 @@ class OrgService:
 
             if not existing:
                 self.ds.execute(
-                    """INSERT INTO permission_sets (code, name, description, is_system, priority)
-                       VALUES (?, ?, ?, 0, 0)""",
+                    """INSERT INTO permission_sets (code, name, description, is_system)
+                       VALUES (?, ?, ?, 0)""",
                     [migration_role_code, migration_role_name,
                      f"从组织 '{group['name']}' 的直接数据权限自动迁移生成，请手动整理"]
                 )

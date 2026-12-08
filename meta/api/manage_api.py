@@ -469,6 +469,9 @@ def create_record(object_type):
             status=403,
             details={'required_permission': _get_permission_code(object_type, "create")},
         )
+    if registry.get(object_type) is None:
+        return error_response(
+            f'对象类型不存在：{object_type}', error_code='not_found', status=404)
     _set_audit_user()
     data = request.get_json(silent=True) or {}
     
@@ -896,6 +899,9 @@ def update_record(object_type, id):
             status=403,
             details={'required_permission': _get_permission_code(object_type, "update")},
         )
+    if registry.get(object_type) is None:
+        return error_response(
+            f'对象类型不存在：{object_type}', error_code='not_found', status=404)
     _set_audit_user()
     data = request.get_json(silent=True) or {}
     
@@ -954,6 +960,9 @@ def delete_record(object_type, id):
             status=403,
             details={'required_permission': _get_permission_code(object_type, "delete")},
         )
+    if registry.get(object_type) is None:
+        return error_response(
+            f'对象类型不存在：{object_type}', error_code='not_found', status=404)
     _set_audit_user()
     force = request.args.get('force', 'false').lower() in ('true', '1', 'yes')
     cascade = request.args.get('cascade', 'false').lower() in ('true', '1', 'yes')

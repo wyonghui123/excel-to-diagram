@@ -293,13 +293,11 @@ class TestDeleteUserGroupAuditLog:
     ):
         """模拟: 写一条 DELETE user_group 审计日志, 调 v2 BO 端点能解析"""
         # 1. 直接写 DB 一条 DELETE 审计日志 (含 deleted_data)
-        from meta.core.datasource import get_data_source
         from meta.tests.conftest import get_shared_app
+        from meta.api.bo import common as bo_common
         app, client = get_shared_app()
-        # 用生产 DB
-        ds = get_data_source("sqlite", database="meta/architecture.db")
-        if not os.path.exists("meta/architecture.db"):
-            pytest.skip("meta/architecture.db 不存在, 跳过")
+        # 用测试 app 实际使用的数据源, 否则写生产 DB 会导致端点读不到该日志
+        ds = bo_common._get_data_source()
         # 写一条测试日志
         marker = f"_test_delete_{os.urandom(4).hex()}"
         deleted_data = {
