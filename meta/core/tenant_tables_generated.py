@@ -280,6 +280,7 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'sales_contract_lines',
     'sales_contract_schedules',
     'sales_contracts',
+    'sales_order_billing_plans',
     'sales_order_lines',
     'sales_order_schedules',
     'sales_orders',

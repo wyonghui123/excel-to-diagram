@@ -1,0 +1,440 @@
+# 订单行开票计划 (Sales Order Billing Plan)
+# 依据: docs/specs/spec-oms-supply-chain-unified-architecture-2026-12-06.md
+#       §0.19 / §6.9 / §9.2 T12（S0：仅 YAML + 空表，flag oms_split_billing=off）
+#
+# 定位: 订单行附属的开票计划层（按行净额比例或固定金额分期）。
+#   ① 父级是订单行（order_line_id），不是订单头；不挂计划行 / 履约行（§6.9）。
+#   ② 与发票侧 customer_invoice_schedules 分工：本对象是「计划」，
+#      发票期次是「过账后的应收事实」，两者不互为真源。
+#   ③ billed_amount 是发票过账后回写的只读投影（SSOT-11），禁止手工写入。
+#   ④ billing_amount 为派生金额，落库仅供查询（percent × 行净额，或固定额）。
+#   ⑤ plan_no 为行内期次号，由服务层按 MAX(plan_no)+1 生成，
+#      (order_line_id, plan_no) 唯一（T13 搬迁时 id 保留原 sales_order_schedules.id）。
+#   ⑥ billing_basis 决定金额来源：percent 与 fixed_amount 二选一（R-SCH-11 迁入本表）。
+#
+# [T12 2026-12-08] S0：只建 YAML + 空表；数据 copy / 读写切换 / 兼容视图在 T13（v472）。
+
+id: sales_order_billing_plan
+name: 开票计划
+table_name: sales_order_billing_plans
+description: 销售订单行开票计划（按行净额比例或固定金额分期；billed_amount 只读投影）
+parent_object: sales_order_line
+display_name_field: plan_no
+aspects: [audit_aspect]
+hierarchy:
+  enabled: true
+  parent_field: order_line_id
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+semantics:
+  category: business_document_line
+  meaning: 订单行开票计划
+  business_key: []
+  aliases:
+    - 开票计划
+    - 开票期次
+    - Billing Plan
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  # 父键：开票计划挂订单行（不是订单头）。ui.relation 供 metaService.getParentIdField 识别父键。
+  - id: order_line_id
+    name: 订单行
+    type: integer
+    db_column: order_line_id
+    required: true
+    description: 所属订单行（真外键，restrict）
+    semantics:
+      meaning: 所属订单行
+      display:
+        type: association
+        target_type: sales_order_line
+        display_field: line_no
+    value_help:
+      source:
+        type: bo
+        target_bo: sales_order_line
+        value_field: id
+        display_field: line_no
+        code_field: line_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "行 {line_no}"
+        columns:
+          - field: line_no
+            label: 行号
+            width: 100
+    ui:
+      widget: select
+      relation: sales_order_line
+      multiple: false
+
+  - id: plan_no
+    name: 期次号
+    type: integer
+    db_column: plan_no
+    required: true
+    description: 行内期次号（按 order_line_id 从 1 递增；作废后仍占号）
+    semantics:
+      meaning: 开票期次号
+      data_category: code
+      filterable: true
+      filter_type: number
+      filter_label: 期次
+      filter_scope: local
+    ui:
+      widget: number
+
+  - id: milestone_code
+    name: 里程碑
+    type: string
+    db_column: milestone_code
+    nullable: true
+    max_length: 64
+    description: 里程碑口径的节点编码（如 deposit / balance / on_shipment；可空）
+    semantics:
+      meaning: 开票里程碑节点编码
+      filterable: true
+      filter_type: text
+      filter_label: 里程碑
+      filter_scope: local
+    ui:
+      widget: input
+      clearable: true
+
+  - id: billing_basis
+    name: 金额依据
+    type: string
+    db_column: billing_basis
+    required: true
+    default: percent
+    max_length: 32
+    description: 金额依据（percent 按行净额比例 / fixed_amount 固定金额）
+    enum_values:
+      - value: percent
+        label: 按比例
+        color: primary
+        category: active
+        is_initial: true
+      - value: fixed_amount
+        label: 固定金额
+        color: info
+        category: active
+    semantics:
+      meaning: 开票金额的计算依据
+      filterable: true
+      filter_type: enum
+      filter_label: 金额依据
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: sales_order_billing_plan_billing_basis
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+
+  - id: billing_percent
+    name: 开票比例(%)
+    type: number
+    db_column: billing_percent
+    nullable: true
+    description: |
+      仅 billing_basis = percent 使用。该期开票金额占所属行分摊后净额的比例。
+      与 billing_fixed_amount 互斥（R-SCH-11）：固定金额期次本字段必须为空。
+    constraints:
+      - type: numeric_range
+        gt: 0
+        lte: 100
+        decimal_places: 4
+    semantics:
+      meaning: 开票计划比例（0 < p ≤ 100）
+      filterable: false
+    ui:
+      widget: number
+      clearable: true
+
+  - id: billing_fixed_amount
+    name: 开票固定金额
+    type: number
+    db_column: billing_fixed_amount
+    nullable: true
+    description: |
+      仅 billing_basis = fixed_amount 使用。该期开票的绝对金额（单据币种）。
+      与 billing_percent 互斥（R-SCH-11）：比例期次本字段必须为空。
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 4
+    semantics:
+      meaning: 开票期次固定金额（0 < amount）
+      filterable: false
+    ui:
+      widget: number
+      clearable: true
+
+  # 派生金额落库仅供查询；不参与任何累计（累计以 customer_invoice_lines 为唯一事实）。
+  - id: billing_amount
+    name: 开票金额(派生)
+    type: number
+    db_column: billing_amount
+    nullable: true
+    description: |
+      派生金额：billing_basis = fixed_amount 时取 billing_fixed_amount；
+      否则 billing_percent / 100 × 所属订单行分摊后净额（sales_order_line.net_amount）。
+      落库仅供查询，由服务层在行净额或比例变化时重算；不接受手工录入。
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 开票计划派生金额
+      derived: true
+      readonly: true
+      import_visible: false
+    ui:
+      widget: number
+      readonly: true
+
+  - id: due_date
+    name: 计划开票日
+    type: date
+    db_column: due_date
+    required: true
+    description: 计划开票日（到期日；T13 搬迁前与 schedule_kind='billing' 的 promised_date 对齐）
+    semantics:
+      meaning: 计划开票日
+      filterable: true
+      filter_type: date
+      filter_label: 计划开票日
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: billing_status
+    name: 开票状态
+    type: string
+    db_column: billing_status
+    required: true
+    default: planned
+    max_length: 16
+    description: 开票状态（planned 计划中 / billed 已开票 / cancelled 已取消）
+    enum_values:
+      - value: planned
+        label: 计划中
+        color: info
+        category: active
+        is_initial: true
+      - value: billed
+        label: 已开票
+        color: success
+        category: inactive
+      - value: cancelled
+        label: 已取消
+        color: danger
+        category: inactive
+    semantics:
+      meaning: 开票计划状态
+      filterable: true
+      filter_type: enum
+      filter_label: 开票状态
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: sales_order_billing_plan_billing_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+
+  # 唯一金额累计真源是 customer_invoice_lines；本列只由发票过账入口重算（SSOT-11）。
+  - id: billed_amount
+    name: 已开票金额
+    type: number
+    db_column: billed_amount
+    required: true
+    default: 0
+    description: |
+      已开票金额（发票过账后重算回写）。只读投影：
+      唯一写入入口是发票过账，手工写被拒；重算结果与发票行聚合恒等。
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 已开票金额（发票侧回写投影）
+      derived: true
+      readonly: true
+      import_visible: false
+    ui:
+      widget: number
+      readonly: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+# 状态迁移（MD-09 一次声明）：billed 由发票过账驱动，cancelled 由计划取消驱动。
+# S0 不建 UI 动作（actions/rules 留待 T13 与 billing_plan_service 一起接线）。
+transitions:
+  - action: bill
+    from: [planned]
+    to: billed
+  - action: cancel
+    from: [planned, billed]
+    to: cancelled
+
+indexes:
+  # 同一订单行内期次号唯一（迁移时保留原 sales_order_schedules.id）
+  - fields: [order_line_id, plan_no]
+    unique: true
+    name: uq_sales_order_billing_plans_line_no
+  # 到期未开票扫描
+  - fields: [billing_status, due_date]
+    name: idx_sales_order_billing_plans_status_due
+
+relations:
+  - id: sales_order_billing_plan_to_line
+    name: 订单行
+    type: reference
+    target: sales_order_line
+    source_field: order_line_id
+    target_field: id
+    cardinality: N:1
+    description: 开票计划挂订单行（不是订单头）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 开票计划
+    columns:
+      - field: plan_no
+        width: 100
+        sortable: true
+      - field: milestone_code
+        width: 140
+      - field: billing_basis
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: billing_percent
+        width: 120
+      - field: billing_fixed_amount
+        width: 140
+      - field: billing_amount
+        width: 140
+      - field: due_date
+        width: 140
+        sortable: true
+      - field: billing_status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: billed_amount
+        width: 140
+    defaultSort:
+      field: plan_no
+      order: asc
+  form:
+    title: 开票计划信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [plan_no, milestone_code, billing_status]
+          - fields: [billing_basis, due_date]
+      - title: 金额
+        columns:
+          - fields: [billing_percent, billing_fixed_amount]
+          - fields: [billing_amount, billed_amount]
+  detail:
+    showChangeHistory: true
+    showRelations: true
+    facets:
+      - title: 基本信息
+        id: sales_order_billing_plan_basic
+        type: fieldGroup
+        fields:
+          - order_line_id
+          - plan_no
+          - milestone_code
+          - billing_basis
+          - due_date
+          - billing_status
+      - title: 金额
+        id: sales_order_billing_plan_amount
+        type: fieldGroup
+        fields:
+          - billing_percent
+          - billing_fixed_amount
+          - billing_amount
+          - billed_amount
+      - title: 系统信息
+        id: sales_order_billing_plan_system
+        type: fieldGroup
+        fields:
+          - created_at
+          - updated_at

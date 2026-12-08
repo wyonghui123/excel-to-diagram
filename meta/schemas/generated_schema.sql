@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-08 19:51:26.274976
+-- 生成时间: 2026-12-08 20:39:28.089848
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -6905,6 +6905,27 @@ CREATE TABLE IF NOT EXISTS sales_orders (
     FOREIGN KEY (quote_id) REFERENCES sales_quotations(id)
 )
 
+-- 开票计划: 销售订单行开票计划（按行净额比例或固定金额分期；billed_amount 只读投影）
+CREATE TABLE IF NOT EXISTS sales_order_billing_plans (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_line_id INTEGER NOT NULL,
+    plan_no INTEGER NOT NULL,
+    milestone_code VARCHAR(64),
+    billing_basis VARCHAR(32) NOT NULL DEFAULT 'percent' CHECK (billing_basis IN ('percent', 'fixed_amount')),
+    billing_percent REAL,
+    billing_fixed_amount REAL,
+    billing_amount REAL,
+    due_date DATETIME NOT NULL,
+    billing_status VARCHAR(16) NOT NULL DEFAULT 'planned' CHECK (billing_status IN ('planned', 'billed', 'cancelled')),
+    billed_amount REAL NOT NULL DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (order_line_id) REFERENCES sales_order_lines(id)
+)
+
 -- 销售订单行: 销售订单行（物料 / 服务 / 文本 / 免费 / 退货行）
 CREATE TABLE IF NOT EXISTS sales_order_lines (
     created_by VARCHAR(200),
@@ -11839,6 +11860,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_order_source_po ON sales_orders(ten
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_sales_order_source_no ON sales_orders(tenant_id, order_source, source_order_no) WHERE source_order_no IS NOT NULL
 CREATE INDEX IF NOT EXISTS idx_sales_orders_tenant ON sales_orders(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_sales_orders_uid ON sales_orders(uid)
+
+-- Indexes for 开票计划
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_order_billing_plans_line_no ON sales_order_billing_plans(tenant_id, order_line_id, plan_no)
+CREATE INDEX IF NOT EXISTS idx_sales_order_billing_plans_status_due ON sales_order_billing_plans(billing_status, due_date)
+CREATE INDEX IF NOT EXISTS idx_sales_order_billing_plans_tenant ON sales_order_billing_plans(tenant_id)
 
 -- Indexes for 销售订单行
 CREATE INDEX IF NOT EXISTS idx_sales_order_lines_uom_id ON sales_order_lines(uom_id)
