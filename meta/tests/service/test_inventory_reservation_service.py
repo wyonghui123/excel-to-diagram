@@ -22,6 +22,7 @@ from meta.tests.inventory_test_doubles import (
     build_db,
     seed,
 )
+from meta.tests.shared.db_schema import create_audit_logs
 
 UOM_ID = 3
 SO_LINE_ID = 501
@@ -171,19 +172,11 @@ def test_expire_reservations():
     assert service.expire_reservations(now='2026-06-01 00:00:00') == 0
 
 
-def test_expire_only_soft_and_audit_is_idempotent(monkeypatch):
+def test_expire_only_soft_and_audit_is_idempotent():
     """T14：TTL 过期只释放 soft；无 valid_to 不过期；审计不重复写。"""
     conn = _conn(10)
-    conn.execute('CREATE TABLE audit_logs (id INTEGER PRIMARY KEY)')
-    conn.commit()
+    create_audit_logs(conn)
     service = _service(conn)
-    audit_calls = []
-
-    import meta.core.audit_service as audit_module
-    monkeypatch.setattr(
-        audit_module, 'write_business_audit',
-        lambda ds, object_type, object_id, action, **kwargs:
-            audit_calls.append((object_type, object_id, action)) or True)
 
     soft = service.create_reservation(
         _payload('RSV-TTL-S', 2, valid_to='2026-01-01 00:00:00'))
@@ -197,13 +190,18 @@ def test_expire_only_soft_and_audit_is_idempotent(monkeypatch):
     assert service._load(soft['reservation']['id'])['status'] == 'expired'
     assert service._load(hard['reservation']['id'])['status'] == 'open'
     assert service._load(no_ttl['reservation']['id'])['status'] == 'open'
-    assert audit_calls == [
-        ('inventory_reservation', soft['reservation']['id'], 'EXPIRE')]
+
+    def _expire_audits():
+        return conn.execute(
+            "SELECT object_type, object_id, action FROM audit_logs "
+            "WHERE object_type = 'inventory_reservation'").fetchall()
+
+    expected = ('inventory_reservation', soft['reservation']['id'], 'EXPIRE')
+    assert _expire_audits() == [expected]
 
     # 幂等：再次运行不重复释放、不重复写审计
     assert service.expire_reservations(now='2026-06-01 00:00:00') == 0
-    assert audit_calls == [
-        ('inventory_reservation', soft['reservation']['id'], 'EXPIRE')]
+    assert _expire_audits() == [expected]
 
 
 def test_schedule_and_fulfillment_line_demand_nodes():
