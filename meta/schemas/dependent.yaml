@@ -15,6 +15,10 @@ aspects: [audit_aspect]
 semantics:
   meaning: 家庭成员
   category: core_entity
+  # [PII 2026-12-08] 对象级揭示权限：本对象 L3 掩码字段统一按此码授权
+  # （字段级 pii.reveal_permission 优先级更高；由 pii_targets 派生）
+  pii:
+    reveal_permission: dependent:decrypt
 
 deletion_policy:
   mode: restrict

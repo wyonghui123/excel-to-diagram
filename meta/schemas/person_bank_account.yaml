@@ -151,6 +151,8 @@ fields:
         plain_field: account_no
         mask: last4
         last4_column: account_no_last4
+        # 揭示权限码（pii_targets 派生；缺省回落到 <object>:decrypt）
+        reveal_permission: person_bank_account:decrypt
     ui:
       visible: false
 
@@ -233,6 +235,8 @@ fields:
         plain_field: iban_plain
         mask: last4
         last4_column: iban_last4
+        # 揭示权限码（pii_targets 派生；缺省回落到 <object>:decrypt）
+        reveal_permission: person_bank_account:decrypt
     ui:
       visible: false
 

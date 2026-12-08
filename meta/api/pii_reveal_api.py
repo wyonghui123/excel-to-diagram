@@ -4,9 +4,11 @@
 路由: ``POST /api/v2/person/pii/reveal``
 
 契约:
-  · 权限码按对象取 ``<bo>:decrypt``（单段式，v249 口径）；
+  · 揭示目标与权限码由 ``meta.core.pii_targets`` 从 YAML ``semantics.pii`` 派生
+    （权限码优先级：字段 > 对象 > ``<bo>:decrypt``）；
   · 必须携带 ``purpose_code`` 与 ``reason``（``system_job`` 允许空原因）；
-  · L4 对象在 P0 一律返回 ``PII_GRANT_REQUIRED``（授权签发在 P1）；
+  · L4 对象返回 ``PII_GRANT_REQUIRED``，需双人授权后单次揭示；
+  · ``conditional_on`` 声明的字段（如文书仅敏感件）按行判断，未命中不揭示；
   · 成功与拒绝都写 ``access_audit_logs``；成功响应禁止缓存；
   · 明文只出现在本接口响应体，禁止批量揭示与在列表/导出中复用。
 """
@@ -23,10 +25,13 @@ from meta.core.permission_gate import evaluate_code
 from meta.core.pii_access_audit import (
     PURPOSE_CODES,
     RATE_LIMIT_PER_HOUR,
-    is_l4_object,
     recent_reveal_count,
-    resolve_target,
     write_audit,
+)
+from meta.core.pii_targets import (
+    is_conditional_hit,
+    is_l4_object,
+    resolve_target,
 )
 from meta.core.pii_reveal_grant import consume_grant
 from meta.services.pii_backfill_service import (
@@ -89,16 +94,6 @@ def _coerce_record_id(raw: Any) -> Optional[int]:
     except (TypeError, ValueError):
         return None
     return value if value > 0 else None
-
-
-def _is_sensitive(row: Dict[str, Any]) -> bool:
-    """判断文书是否标记为敏感（is_sensitive 兼容 1/true/yes）。"""
-    value = row.get('is_sensitive')
-    if isinstance(value, bool):
-        return value
-    if value is None:
-        return False
-    return str(value).strip().lower() in ('1', 'true', 'yes', 'y', 't')
 
 
 @pii_reveal_bp.route('/reveal', methods=['POST'])
@@ -164,10 +159,9 @@ def reveal_pii_field():
                 or (row.get('tenant_id') is not None
                     and int(row['tenant_id']) != tenant_id)):
             return _deny('not_found', 404, '记录不存在')
-        if (object_type == 'person_document'
-                and not _is_sensitive(row)):
+        if not is_conditional_hit(target, row):
             return _deny('PII_NOT_SENSITIVE', 403,
-                         '该文书未被标记为敏感，无需授权揭示')
+                         '该记录未标记为敏感，无需授权揭示')
 
         consumed = consume_grant(
             ds, grant_token, tenant_id=tenant_id, user_id=user_id,
@@ -281,8 +275,8 @@ def create_pii_reveal_request():
             or (row.get('tenant_id') is not None
                 and int(row['tenant_id']) != tenant_id)):
         return error_response('记录不存在', error_code='not_found', status=404)
-    if object_type == 'person_document' and not _is_sensitive(row):
-        return error_response('该文书未被标记为敏感，无需授权揭示',
+    if not is_conditional_hit(target, row):
+        return error_response('该记录未标记为敏感，无需授权揭示',
                               error_code='PII_NOT_SENSITIVE', status=403)
 
     result = create_reveal_request(

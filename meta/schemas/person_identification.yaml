@@ -159,6 +159,8 @@ fields:
         plain_field: id_number
         mask: last4
         last4_column: id_number_last4
+        # 揭示权限码（pii_targets 派生；缺省回落到 <object>:decrypt）
+        reveal_permission: person_identification:decrypt
     ui:
       visible: false
 
