@@ -1,24 +1,37 @@
-import pytest
+# -*- coding: utf-8 -*-
+"""任务读路径 + 作业看板聚合（query_read / board / board_mobile）。
 
-pytestmark = pytest.mark.unit
-
-# 平台内部表（tasks / task_events 等）暂无 Factory；按仓库既有惯例走 raw SQL escape hatch。
-import os
-os.environ.setdefault('ALLOW_RAW_SQL', '1')
-
-"""
-后端测试套件 - P1 任务读路径（活动流 / 单任务可见性 / 监控列表）
+ALLOW_RAW_SQL：平台内部表（tasks / task_events 等）暂无 Factory；按仓库既有惯例走 raw SQL escape hatch。
 
 覆盖目标：
-  1. list_task_events：按 occurred_at 升序、limit 生效、payload/line_refs JSON 还原、空 task_id 拒绝
-  2. task_detail：actor 可见（assignee / creator / candidate）→ dict；不可见 / 不存在 → None（fail-closed）
-  3. list_tasks：分页 + 过滤（status / type / app_id / executor_type / doc_ref_*）+ total 口径
-     + actor 行级可见性收敛（§9.13.4.1 单据侧只读投影）
+  A. 任务读路径（meta.core.task_event_schema / task_inbox / task_query）
+     1. list_task_events：按 occurred_at 升序、limit 生效、payload/line_refs JSON 还原、空 task_id 拒绝
+     2. task_detail：actor 可见（assignee / creator / candidate）→ dict；不可见 / 不存在 → None（fail-closed）
+     3. list_tasks：分页 + 过滤（status / type / app_id / executor_type / doc_ref_*）+ total 口径
+        + actor 行级可见性收敛（§9.13.4.1 单据侧只读投影）
+  B. REST 服务函数（task_inbox_api，不经 Flask 全栈）：事件流 / 详情 / 认领 / 监控 / 动作 / 取消 / 挂起 / 撤回
+  C. 作业层任务看板（task-board）只读聚合视图：
+     - 管理员全量返回移动类任务 + 物理事实快照 + 显示字段
+     - task_kind / status 筛选
+     - 边界：task_kind 为空的任务不进看板
+     - 非管理员行级可见性收敛（executor_assignee / created_by / 候选）
+  D. task-board RF 扩展（scope / sort / 已确认量批量回填）：
+     pool = status='ready' AND assign_policy='claim' AND is_candidate(actor)
+     mine = (status IN ('claimed','in_progress')
+             OR (status='ready' AND assign_policy='direct')) AND executor_assignee=actor
+     exceptions = 存在未处置异常（status IN ('open','pending_review','escalated')），与 tasks.status 解耦
 """
+import os
+os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import json
 from datetime import datetime
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
+from meta.api.task_board_api import task_board_list
 from meta.core.task_event_schema import (
     ensure_task_event_tables, list_task_events, record_task_event, record_transition,
 )
@@ -26,6 +39,13 @@ from meta.core.task_idempotency import ensure_idempotency_table
 from meta.core.task_inbox import task_detail
 from meta.core.task_query import list_tasks
 from meta.core.task_schema import ensure_task_tables
+from meta.tests.inventory_test_doubles import ORG_ID, MemDS
+from meta.tests.shared.schema_subset import create_tables
+from meta.tests.shared.work_execution_fixtures import (
+    TASK_ID, add_manual_review_exception, add_plain_task, build_work_execution_db,
+    drop_task_kind_profiles, set_profile_mobile, set_task_assignee, set_task_kind,
+    set_task_policy,
+)
 
 
 @pytest.fixture()
@@ -78,7 +98,7 @@ def _task(ds, *, task_id="T-1", status="ready", type_="story",
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 1. 事件账读取
+# A1. 事件账读取
 # ─────────────────────────────────────────────────────────────────────────────
 
 class TestListTaskEvents:
@@ -124,7 +144,7 @@ class TestListTaskEvents:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 2. 单任务可见性
+# A2. 单任务可见性
 # ─────────────────────────────────────────────────────────────────────────────
 
 class TestTaskDetail:
@@ -150,7 +170,7 @@ class TestTaskDetail:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 3. 监控列表
+# A3. 监控列表
 # ─────────────────────────────────────────────────────────────────────────────
 
 class TestListTasks:
@@ -228,7 +248,7 @@ class TestListTasks:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# REST 服务函数（不经 Flask 全栈）
+# B. REST 服务函数（不经 Flask 全栈）
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _admin():
@@ -354,7 +374,7 @@ def test_TC_P1_038_非管理员缺单据参数403(ds, monkeypatch):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 4. 任务动作端点（spec §9.13.4.2 / D-AP-17）
+# B2. 任务动作端点（spec §9.13.4.2 / D-AP-17）
 # ─────────────────────────────────────────────────────────────────────────────
 
 def test_TC_P1_040_候选池成员ready可认领(ds, monkeypatch):
@@ -428,7 +448,7 @@ def test_TC_P1_044_管理员可见启动与决策(ds, monkeypatch):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 5. 控制动作端点（spec §9.13.4.2 第 3/5 条 / §9.13.6 第 2 步）
+# B3. 控制动作端点（spec §9.13.4.2 第 3/5 条 / §9.13.6 第 2 步）
 # ─────────────────────────────────────────────────────────────────────────────
 
 def test_TC_P1_045_创建人可取消任务(ds, monkeypatch):
@@ -538,7 +558,7 @@ def test_TC_P1_050_挂起缺hold_code返回400(ds, monkeypatch):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 6. 审批撤回（withdraw）：单据回退 + 任务取消（§9.13.4.2 第 4 条）
+# B4. 审批撤回（withdraw）：单据回退 + 任务取消（§9.13.4.2 第 4 条）
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _approval_task(ds, **kw):
@@ -664,3 +684,260 @@ def test_TC_P1_055_单据回退失败不取消任务且可重试(ds, monkeypatch
     assert code == 200
     assert state["calls"] == 2                             # 失败未被幂等账记住
     assert payload["data"]["status"] == "cancelled"
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# C. 作业层任务看板（task-board）只读聚合视图
+# ─────────────────────────────────────────────────────────────────────────────
+
+@pytest.fixture()
+def db():
+    conn = build_work_execution_db(planned=10.0)
+    # task-board 联查需要 waves / task_groups / handling_units（可为空表）
+    create_tables(conn, ['waves', 'task_groups', 'handling_units'])
+    conn.commit()
+    yield conn
+
+
+def _user(uid='u-1'):
+    return {'user_id': uid, 'permissions': []}
+
+
+class TestTaskBoard:
+    def test_管理员全量返回移动类任务与物理事实快照(self, db):
+        payload, code = task_board_list(user=_admin(), data_source=db)
+        assert code == 200
+        assert payload['success'] is True
+        items = payload['data']['items']
+        assert payload['data']['total'] == 1
+        row = items[0]
+        assert row['task_id'] == TASK_ID
+        assert row['task_kind'] == 'wms_pick'
+        # 物理事实快照（W-06 计划值，不参与对账）
+        assert row['qty_planned'] == 10.0
+        assert row['from_location_code'] is not None
+        assert row['to_location_code'] == 'LOC9'
+        assert row['item_code'] is not None
+        assert row['stock_status'] == 'unrestricted'
+
+    def test_task_kind筛选命中与未命中(self, db):
+        hit, _ = task_board_list(user=_admin(), data_source=db, task_kind='wms_pick')
+        assert hit['data']['total'] == 1
+        miss, _ = task_board_list(user=_admin(), data_source=db, task_kind='wms_count')
+        assert miss['data']['total'] == 0
+
+    def test_status筛选(self, db):
+        hit, _ = task_board_list(user=_admin(), data_source=db, status='ready')
+        assert hit['data']['total'] == 1
+        miss, _ = task_board_list(user=_admin(), data_source=db, status='done')
+        assert miss['data']['total'] == 0
+
+    def test_边界_task_kind为空不进看板(self, db):
+        add_plain_task(db)
+        payload, _ = task_board_list(user=_admin(), data_source=db)
+        # 只有原 wms_pick 一条；plain task（task_kind 空）被排除
+        assert payload['data']['total'] == 1
+        assert all(i['task_kind'] for i in payload['data']['items'])
+
+    def test_非管理员按行级可见性收敛(self, db):
+        # build_work_execution_db 的任务无 assignee / created_by / 候选，
+        # 非执行人 u-1 应不可见（fail-closed）
+        payload, _ = task_board_list(user=_user('u-1'), data_source=db)
+        assert payload['data']['total'] == 0
+
+    def test_非管理员执行人可见(self, db):
+        db.execute('UPDATE tasks SET executor_assignee = ? WHERE id = ?',
+                   ['u-1', TASK_ID])
+        db.commit()
+        payload, _ = task_board_list(user=_user('u-1'), data_source=db)
+        assert payload['data']['total'] == 1
+        assert payload['data']['items'][0]['task_id'] == TASK_ID
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# D. task-board 的 RF 扩展（scope / sort / 已确认量批量回填）
+# ─────────────────────────────────────────────────────────────────────────────
+
+USER = {'user_id': 'tester', 'permissions': []}
+
+
+def _setup():
+    conn = build_work_execution_db(planned=10.0)
+    create_tables(conn, ['waves', 'task_groups', 'handling_units'])
+    conn.commit()
+    return conn, MemDS(conn)
+
+
+def _items(payload):
+    assert payload['success'] is True
+    return payload['data']['items']
+
+
+class TestScope:
+    def test_pool要求候选池命中(self):
+        conn, ds = _setup()
+        set_task_policy(conn, TASK_ID, 'claim', ['tester'])
+        items = _items(task_board_list(user=USER, data_source=ds, scope='pool')[0])
+        assert [i['task_id'] for i in items] == [TASK_ID]
+
+    def test_pool排除非候选(self):
+        conn, ds = _setup()
+        set_task_policy(conn, TASK_ID, 'claim', ['someone-else'])
+        items = _items(task_board_list(user=USER, data_source=ds, scope='pool')[0])
+        assert items == []
+
+    def test_pool排除direct派工(self):
+        conn, ds = _setup()
+        set_task_policy(conn, TASK_ID, 'direct', ['tester'])
+        items = _items(task_board_list(user=USER, data_source=ds, scope='pool')[0])
+        assert items == []
+
+    def test_mine按领取人与活跃状态(self):
+        conn, ds = _setup()
+        set_task_assignee(conn, TASK_ID, 'tester', status='in_progress')
+        items = _items(task_board_list(user=USER, data_source=ds, scope='mine')[0])
+        assert [i['task_id'] for i in items] == [TASK_ID]
+
+    def test_mine排除他人任务(self):
+        conn, ds = _setup()
+        set_task_assignee(conn, TASK_ID, 'other-user', status='claimed')
+        items = _items(task_board_list(user=USER, data_source=ds, scope='mine')[0])
+        assert items == []
+
+    def test_mine包含direct待执行任务(self):
+        conn, ds = _setup()
+        # direct 指派给本人且仍为 ready（未领取）→ 也要进「我的」
+        set_task_assignee(conn, TASK_ID, 'tester', status='ready')
+        set_task_policy(conn, TASK_ID, 'direct', ['tester'])
+        items = _items(task_board_list(
+            user=USER, data_source=ds, scope='mine')[0])
+        assert [i['task_id'] for i in items] == [TASK_ID]
+
+    def test_exceptions按未处置异常反查(self):
+        conn, ds = _setup()
+        set_task_assignee(conn, TASK_ID, 'tester', status='blocked')
+        # 仅 blocked、无未处置异常行 → 不进异常 Tab
+        assert _items(task_board_list(
+            user=USER, data_source=ds, scope='exceptions')[0]) == []
+        add_manual_review_exception(conn, TASK_ID)
+        items = _items(task_board_list(
+            user=USER, data_source=ds, scope='exceptions')[0])
+        assert [i['task_id'] for i in items] == [TASK_ID]
+
+    def test_exceptions与任务状态解耦(self):
+        conn, ds = _setup()
+        # 任务非 blocked（ready）但存在待审核异常 → 仍进异常 Tab（v387 口径）
+        set_task_assignee(conn, TASK_ID, 'tester', status='ready')
+        add_manual_review_exception(conn, TASK_ID)
+        items = _items(task_board_list(
+            user=USER, data_source=ds, scope='exceptions')[0])
+        assert [i['task_id'] for i in items] == [TASK_ID]
+
+    def test_无scope保持全量(self):
+        conn, ds = _setup()
+        set_task_assignee(conn, TASK_ID, 'tester')
+        items = _items(task_board_list(user=USER, data_source=ds)[0])
+        assert len(items) == 1
+
+
+class TestTaskKindsWhitelist:
+    def test_白名单内保留_白名单外过滤(self):
+        conn, ds = _setup()
+        set_task_assignee(conn, TASK_ID, 'tester')
+        hit = _items(task_board_list(
+            user=USER, data_source=ds, task_kinds=['wms_pick'])[0])
+        assert [i['task_id'] for i in hit] == [TASK_ID]
+        miss = _items(task_board_list(
+            user=USER, data_source=ds, task_kinds=['wms_replenish'])[0])
+        assert miss == []
+
+    def test_与task_kind同时存在取交集(self):
+        conn, ds = _setup()
+        set_task_assignee(conn, TASK_ID, 'tester')
+        hit = _items(task_board_list(
+            user=USER, data_source=ds, task_kind='wms_pick',
+            task_kinds=['wms_pick', 'wms_move'])[0])
+        assert len(hit) == 1
+        miss = _items(task_board_list(
+            user=USER, data_source=ds, task_kind='wms_move',
+            task_kinds=['wms_pick'])[0])
+        assert miss == []
+
+    def test_白名单排除非移动类任务(self):
+        conn, ds = _setup()
+        set_task_assignee(conn, TASK_ID, 'tester')
+        set_task_kind(conn, 'wms_replenish', TASK_ID)
+        assert _items(task_board_list(
+            user=USER, data_source=ds, task_kinds=['wms_pick'])[0]) == []
+
+
+class TestMobileProfileFilter:
+    """P0-1：mobile=1 由 task_kind_profiles.mobile_enabled 唯一决定。"""
+
+    def test_只返回准入kind(self):
+        conn, ds = _setup()
+        set_task_assignee(conn, TASK_ID, 'tester')
+        set_profile_mobile(conn, 'wms_pick', True)
+        hit = _items(task_board_list(
+            user=USER, data_source=ds, mobile=True)[0])
+        assert [i['task_id'] for i in hit] == [TASK_ID]
+
+        set_profile_mobile(conn, 'wms_pick', False, profile='none', offline=False)
+        miss = _items(task_board_list(
+            user=USER, data_source=ds, mobile=True)[0])
+        assert miss == []
+
+    def test_与旧白名单取交集(self):
+        conn, ds = _setup()
+        set_task_assignee(conn, TASK_ID, 'tester')
+        set_profile_mobile(conn, 'wms_pick', True)
+        hit = _items(task_board_list(
+            user=USER, data_source=ds, mobile=True,
+            task_kinds=['wms_pick', 'wms_move'])[0])
+        assert len(hit) == 1
+        miss = _items(task_board_list(
+            user=USER, data_source=ds, mobile=True,
+            task_kinds=['wms_move'])[0])
+        assert miss == []
+
+    def test_与task_kind同时存在为AND(self):
+        conn, ds = _setup()
+        set_task_assignee(conn, TASK_ID, 'tester')
+        set_profile_mobile(conn, 'wms_pick', True)
+        hit = _items(task_board_list(
+            user=USER, data_source=ds, mobile=True,
+            task_kind='wms_pick')[0])
+        assert len(hit) == 1
+        miss = _items(task_board_list(
+            user=USER, data_source=ds, mobile=True,
+            task_kind='wms_move')[0])
+        assert miss == []
+
+    def test_profile表缺失时fail_closed(self):
+        conn, ds = _setup()
+        set_task_assignee(conn, TASK_ID, 'tester')
+        drop_task_kind_profiles(conn)
+        assert _items(task_board_list(
+            user=USER, data_source=ds, mobile=True)[0]) == []
+
+
+class TestSortAndFields:
+    def test_非法sort回落priority(self):
+        conn, ds = _setup()
+        set_task_assignee(conn, TASK_ID, 'tester')
+        payload, code = task_board_list(
+            user=USER, data_source=ds, sort='not-a-sort')
+        assert code == 200
+        assert len(_items(payload)) == 1
+
+    def test_追加字段与已确认量回填(self):
+        conn, ds = _setup()
+        set_task_assignee(conn, TASK_ID, 'tester')
+        row = _items(task_board_list(user=USER, data_source=ds)[0])[0]
+        assert row['assign_policy'] == 'direct'   # 默认值
+        assert row['priority'] is None or isinstance(row['priority'], str)
+        # 未确认 → 0 / 剩余 = 计划量
+        assert row['qty_confirmed'] == 0.0
+        assert row['qty_remaining'] == 10.0
+        # 精简库无 barcode 列 / 无 uoms 行 → 降级 None 而非 500
+        assert 'item_barcode' in row and 'uom_code' in row
