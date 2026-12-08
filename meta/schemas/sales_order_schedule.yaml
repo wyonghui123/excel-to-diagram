@@ -541,6 +541,17 @@ fields:
     ui:
       widget: select
 
+  # [v481/T15] 履约编排水位：首次建行/拆行时写一次，之后只读（锁门判定）
+  - id: orchestration_started_at
+    name: 编排开始时间
+    type: datetime
+    db_column: orchestration_started_at
+    nullable: true
+    description: 该计划行首次进入履约编排的时间（UTC；只写一次，可空）
+    semantics:
+      meaning: 履约编排开始时间
+      readonly_always: true
+
   - id: created_at
     name: 创建时间
     type: datetime

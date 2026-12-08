@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-09 00:45:52.112233
+-- 生成时间: 2026-12-09 00:57:16.378378
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -2997,6 +2997,8 @@ CREATE TABLE IF NOT EXISTS fulfillment_order_lines (
     packing_unit_id INTEGER,
     schedule_line_id INTEGER,
     allocated_available_qty REAL,
+    decision_key VARCHAR(120),
+    decided_at DATETIME,
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -7099,6 +7101,7 @@ CREATE TABLE IF NOT EXISTS sales_order_schedules (
     milestone_code VARCHAR(64),
     service_visit_no INTEGER,
     status VARCHAR(200) NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'confirmed', 'completed', 'cancelled')),
+    orchestration_started_at DATETIME,
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -10798,6 +10801,7 @@ CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_location ON fulfillment_or
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_shipment ON fulfillment_order_lines(shipment_id)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_parent ON fulfillment_order_lines(parent_line_id)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_schedule ON fulfillment_order_lines(schedule_line_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_fulfillment_order_line_decision ON fulfillment_order_lines(tenant_id, schedule_line_id, decision_key) WHERE schedule_line_id IS NOT NULL AND decision_key IS NOT NULL
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_lines_tenant ON fulfillment_order_lines(tenant_id)
 
 -- Indexes for 提货单

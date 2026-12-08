@@ -326,6 +326,12 @@ class FulfillmentOrderLineService:
             'promised_ship_date': payload.get('promised_ship_date'),
             'promised_delivery_date': payload.get('promised_delivery_date'),
             'split_reason': payload.get('split_reason'),
+            # [v481/T15] 异步编排建行：计划行 + 决策键（幂等）+ 决策时间
+            'schedule_line_id': self._optional_positive(
+                payload.get('schedule_line_id'), 'schedule_line_id'),
+            'decision_key': (str(payload.get('decision_key'))
+                             if not _blank(payload.get('decision_key')) else None),
+            'decided_at': payload.get('decided_at'),
         }
 
     def _assert_order_line_capacity(self, header: Dict[str, Any],
@@ -403,6 +409,11 @@ class FulfillmentOrderLineService:
                 'created_at': now,
                 'updated_at': now,
             }
+            # [v481/T15] 仅编排建行时写幂等三元组，存量调用方不受影响
+            if item.get('decision_key'):
+                row['schedule_line_id'] = item.get('schedule_line_id')
+                row['decision_key'] = item.get('decision_key')
+                row['decided_at'] = item.get('decided_at') or now
             created_ids.append(self._insert(LINES_TABLE, row))
             split_seq_by_order_line[order_line_id] += 1
 

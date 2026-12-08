@@ -717,6 +717,31 @@ fields:
       widget: number
       editable: false
 
+  # [v481/T15] 建行幂等键：与 schedule_line_id 组成唯一键，重放不重复建行
+  - id: decision_key
+    name: 建行决策键
+    type: string
+    db_column: decision_key
+    nullable: true
+    max_length: 120
+    description: 触发建行的决策事件标识（拆单请求 / 路由结果 / 改派指令）；存量行留空
+    semantics:
+      meaning: 建行幂等键
+      readonly_always: true
+    ui:
+      widget: input
+      editable: false
+
+  - id: decided_at
+    name: 决策时间
+    type: datetime
+    db_column: decided_at
+    nullable: true
+    description: 建行决策发生时间（UTC；可空，存量行留空）
+    semantics:
+      meaning: 建行决策时间
+      readonly_always: true
+
   - id: created_at
     name: 创建时间
     type: datetime
@@ -944,6 +969,12 @@ indexes:
   # [v471/T05] 承诺计划行 → 履约行反查
   - fields: [schedule_line_id]
     name: idx_fulfillment_order_line_schedule
+  # [v481/T15] 建行幂等：同一计划行的同一决策只允许落一次（空值不入唯一键）
+  - fields: [schedule_line_id, decision_key]
+    unique: true
+    type: partial
+    condition: "schedule_line_id IS NOT NULL AND decision_key IS NOT NULL"
+    name: uidx_fulfillment_order_line_decision
 
 relations:
   - id: fulfillment_order_line_to_fulfillment_order

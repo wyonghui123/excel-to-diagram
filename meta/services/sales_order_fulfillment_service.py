@@ -72,6 +72,36 @@ FULFILL_VOIDED = 'voided'
 
 FULFILLMENT_FIELD = 'fulfillment_status'
 
+# ---- T15 异步建行 / 拆行编排（§2.7.9.5 C4） ----
+FOL_TABLE = 'fulfillment_order_lines'
+FO_TABLE = 'fulfillment_orders'
+ITEM_STRUCTURE_TABLE = 'item_structures'
+ITEM_STRUCTURE_LINE_TABLE = 'item_structure_lines'
+ORCHESTRATION_QTY_EPS = 1e-4
+#: 不占计划行额度的履约行状态（终态中的取消/拒绝）
+FOL_RELEASING_STATUSES = ('cancelled', 'rejected')
+#: 履约单可继续建行的状态边界（与履约行服务一致）
+FO_CLOSED_STATUSES = ('completed', 'cancelled')
+
+BUNDLE_SINGLE = 'single'
+BUNDLE_PRE_PACKED = 'pre_packed'
+BUNDLE_EXPLODE = 'explode'
+BUNDLE_BACKORDER = 'backorder'
+BUNDLE_POLICY_EXPLODE_ONLY = 'explode_only'
+BUNDLE_POLICY_PRE_PACKED_OR_EXPLODE = 'pre_packed_or_explode'
+BUNDLE_POLICY_PRE_PACKED_OR_BACKORDER = 'pre_packed_or_backorder'
+
+
+class FulfillmentOrchestrationError(ValueError):
+    """编排建行 / 拆行守卫拒绝。`rule` 供调用方与前端定位。"""
+
+    def __init__(self, message: str, field_name: str = '', rule: str = '',
+                 details: Optional[Dict[str, Any]] = None):
+        super().__init__(message)
+        self.field_name = field_name
+        self.rule = rule
+        self.details = details or {}
+
 
 def _blank(value: Any) -> bool:
     return value is None or value == ''
@@ -245,6 +275,245 @@ class SalesOrderFulfillmentService:
             'reservations_released': reservations_released,
             'fulfillment_status': status,
         }
+
+    # ---------------- 异步建行 / 拆行编排（T15） ----------------
+
+    def create_fulfillment_lines(self, schedule_line_id: Any, decision_key: Any,
+                                 lines: List[Dict[str, Any]],
+                                 fulfillment_order_id: Any = None
+                                 ) -> Dict[str, Any]:
+        """按决策事件幂等建履约行（§2.7.9.5 C4 / N6 / P2）。
+
+        - 幂等键：`(schedule_line_id, decision_key)`；同键重放直接回放已建行，
+          不重复建行。一个事件产生多行时，行级键派生为 `<decision_key>#<n>`。
+        - 行锁：建行前把计划行 `orchestration_started_at` 置为首次时间（写一次），
+          并读回该行做额度校验，使并发 worker 串行化。
+        - 防超分（公式②）：`promised_qty - delivered_qty >=
+          Σ(未取消履约行 qty_requested) + 本次申请量`。
+        """
+        key = decision_key.strip() if isinstance(decision_key, str) else ''
+        if not key:
+            raise FulfillmentOrchestrationError(
+                '建行必须提供决策键', field_name='decision_key',
+                rule='FOL_DECISION_KEY_REQUIRED')
+        payloads = [dict(x) for x in (lines or [])]
+        if not payloads:
+            raise FulfillmentOrchestrationError(
+                '至少需要一条履约行', field_name='lines',
+                rule='FOL_LINES_REQUIRED')
+
+        schedule = self._load_schedule_line(schedule_line_id)
+        if str(schedule.get('schedule_kind')) != 'delivery':
+            raise FulfillmentOrchestrationError(
+                '仅交付计划行可编排建行：%s' % schedule.get('schedule_kind'),
+                field_name='schedule_line_id',
+                rule='FOL_SCHEDULE_KIND_INVALID')
+
+        replayed = self._fetch_decision_lines(schedule['id'], key)
+        if replayed:
+            return self._replay_result(schedule['id'], key, replayed)
+
+        now = time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime())
+        # 行锁 + 编排水位：COALESCE 保证只写第一次
+        self.ds.execute(
+            'UPDATE %s SET orchestration_started_at = '
+            'COALESCE(orchestration_started_at, ?), updated_at = ? WHERE id = ?'
+            % SCHEDULE_TABLE, [now, now, schedule['id']])
+        schedule = self._load_schedule_line(schedule['id'])
+
+        # 双重检查：并发下另一 worker 可能刚建完
+        replayed = self._fetch_decision_lines(schedule['id'], key)
+        if replayed:
+            return self._replay_result(schedule['id'], key, replayed)
+
+        self._assert_schedule_capacity(schedule, payloads)
+
+        order_line_id = schedule.get('line_id')
+        for index, payload in enumerate(payloads):
+            payload.setdefault('order_line_id', order_line_id)
+            payload['schedule_line_id'] = schedule['id']
+            payload['decision_key'] = (
+                key if len(payloads) == 1 else '%s#%d' % (key, index + 1))
+            payload['decided_at'] = now
+
+        target_fo = fulfillment_order_id or self._resolve_fulfillment_order_id(
+            schedule)
+        from meta.services.fulfillment_order_line_service import (
+            FulfillmentOrderLineService,
+        )
+        try:
+            created = FulfillmentOrderLineService(self.ds).create_lines(
+                target_fo, payloads)
+        except Exception as exc:  # 唯一索引竞态 → 按重放处理
+            if 'unique' in str(exc).lower():
+                replayed = self._fetch_decision_lines(schedule['id'], key)
+                if replayed:
+                    return self._replay_result(schedule['id'], key, replayed)
+            raise
+        return {
+            'replayed': False,
+            'schedule_line_id': schedule['id'],
+            'decision_key': key,
+            'orchestration_started_at': schedule.get('orchestration_started_at'),
+            'lines': created,
+        }
+
+    def resolve_bundle_decision(self, order_line_id: Any,
+                                available_qty: Any = None,
+                                phase: str = 'confirm') -> Dict[str, Any]:
+        """组合品在订单确认时点的处理判定（§2.7.14.1 / U4）。
+
+        - 判定只在 `phase='confirm'` 时按成品可用量 + `bundle_fulfillment_policy`
+          计算：`explode_only` 恒展开；`pre_packed_or_explode` 成品够则不建子行，
+          否则展开；`pre_packed_or_backorder` 成品不够则整行欠量等待。
+        - 履约中（`phase != 'confirm'`）不回看可用量：已有子行 → 沿用展开；
+          否则沿用确认时的成品履约决定，**不二次展开**。
+        """
+        rows = self.ds.query(
+            'SELECT id, order_id, item_id, qty FROM %s WHERE id = ?' % LINE_TABLE,
+            [order_line_id])
+        if not rows:
+            raise FulfillmentOrchestrationError(
+                '销售订单行不存在', field_name='order_line_id',
+                rule='FOL_ORDER_LINE_NOT_FOUND')
+        line = rows[0]
+        children = self._count(
+            'SELECT COUNT(*) AS n FROM %s WHERE parent_line_id = ?' % LINE_TABLE,
+            [order_line_id])
+        components = self._load_bundle_components(line.get('item_id'))
+        result = {
+            'order_line_id': order_line_id,
+            'item_id': line.get('item_id'),
+            'qty': float(line.get('qty') or 0),
+            'phase': phase,
+            'components': components,
+        }
+        if children:
+            result.update(decision=BUNDLE_EXPLODE, reused=True,
+                          reason='children_already_expanded')
+            return result
+        if not components:
+            result.update(decision=BUNDLE_SINGLE, reused=False,
+                          reason='no_sales_structure')
+            return result
+        if phase != 'confirm':
+            # 确认时点已锁定：无子行即当时选了成品履约，履约中不再展开
+            result.update(decision=BUNDLE_PRE_PACKED, reused=True,
+                          reason='decision_locked_at_confirmation')
+            return result
+
+        policy = components[0].get('bundle_fulfillment_policy') \
+            or BUNDLE_POLICY_EXPLODE_ONLY
+        qty = float(line.get('qty') or 0)
+        covered = available_qty is not None and \
+            float(available_qty) + ORCHESTRATION_QTY_EPS >= qty
+        if policy == BUNDLE_POLICY_EXPLODE_ONLY:
+            decision = BUNDLE_EXPLODE
+        elif policy == BUNDLE_POLICY_PRE_PACKED_OR_BACKORDER:
+            decision = BUNDLE_PRE_PACKED if covered else BUNDLE_BACKORDER
+        else:
+            decision = BUNDLE_PRE_PACKED if covered else BUNDLE_EXPLODE
+        result.update(decision=decision, reused=False,
+                      policy=policy, available_qty=available_qty)
+        return result
+
+    # ---------------- 编排内部 ----------------
+
+    def _load_schedule_line(self, schedule_line_id: Any) -> Dict[str, Any]:
+        if _blank(schedule_line_id):
+            raise FulfillmentOrchestrationError(
+                '计划行 id 不能为空', field_name='schedule_line_id',
+                rule='FOL_SCHEDULE_NOT_FOUND')
+        rows = self.ds.query(
+            'SELECT * FROM %s WHERE id = ?' % SCHEDULE_TABLE,
+            [schedule_line_id])
+        if not rows:
+            raise FulfillmentOrchestrationError(
+                '计划行不存在', field_name='schedule_line_id',
+                rule='FOL_SCHEDULE_NOT_FOUND')
+        return rows[0]
+
+    def _fetch_decision_lines(self, schedule_line_id: Any,
+                              decision_key: str) -> List[Dict[str, Any]]:
+        """按事件键取已建行：`key` 或 `key#n`（多行事件）。"""
+        escaped = decision_key.replace('\\', '\\\\').replace(
+            '%', '\\%').replace('_', '\\_')
+        return self.ds.query(
+            'SELECT * FROM %s WHERE schedule_line_id = ? '
+            "AND (decision_key = ? OR decision_key LIKE ? ESCAPE '\\') "
+            'ORDER BY id' % FOL_TABLE,
+            [schedule_line_id, decision_key, escaped + '#%'])
+
+    @staticmethod
+    def _replay_result(schedule_line_id: Any, decision_key: str,
+                       lines: List[Dict[str, Any]]) -> Dict[str, Any]:
+        return {
+            'replayed': True,
+            'schedule_line_id': schedule_line_id,
+            'decision_key': decision_key,
+            'orchestration_started_at': lines[0].get('decided_at'),
+            'lines': lines,
+        }
+
+    def _assert_schedule_capacity(self, schedule: Dict[str, Any],
+                                  payloads: List[Dict[str, Any]]) -> None:
+        promised = float(schedule.get('promised_qty') or 0)
+        delivered = float(schedule.get('delivered_qty') or 0)
+        remaining = promised - delivered
+        used = float(self.ds.query(
+            'SELECT COALESCE(SUM(qty_requested), 0) AS used FROM %s '
+            'WHERE schedule_line_id = ? AND superseded_by_line_id IS NULL '
+            'AND status NOT IN (?, ?)' % FOL_TABLE,
+            [schedule['id'], *FOL_RELEASING_STATUSES])[0].get('used') or 0)
+        requested = sum(float(p.get('qty_requested') or 0) for p in payloads)
+        if used + requested - remaining > ORCHESTRATION_QTY_EPS:
+            raise FulfillmentOrchestrationError(
+                '计划行额度不足：承诺 %s - 已交付 %s - 已占用 %s < 本次 %s'
+                % (promised, delivered, used, requested),
+                field_name='qty_requested',
+                rule='FOL_SCHEDULE_OVER_ALLOCATED',
+                details={'promised_qty': promised, 'delivered_qty': delivered,
+                         'used_qty': used, 'requested_qty': requested})
+
+    def _resolve_fulfillment_order_id(self, schedule: Dict[str, Any]) -> Any:
+        rows = self.ds.query(
+            'SELECT id FROM %s WHERE order_id = ? AND status NOT IN (?, ?) '
+            'ORDER BY id LIMIT 1' % FO_TABLE,
+            [schedule.get('order_id'), *FO_CLOSED_STATUSES])
+        if rows:
+            return rows[0]['id']
+        from meta.services.fulfillment_order_service import (
+            FulfillmentOrderService,
+        )
+        created = FulfillmentOrderService(self.ds).create_fulfillment_order(
+            {'order_id': schedule.get('order_id')})
+        return created['id']
+
+    def _load_bundle_components(self, item_id: Any) -> List[Dict[str, Any]]:
+        if _blank(item_id):
+            return []
+        structures = self.ds.query(
+            "SELECT id, bundle_fulfillment_policy, bundle_ship_mode "
+            "FROM %s WHERE item_id = ? AND usage = 'sales' AND status = 'active' "
+            'ORDER BY id DESC LIMIT 1' % ITEM_STRUCTURE_TABLE, [item_id])
+        if not structures:
+            return []
+        structure = structures[0]
+        rows = self.ds.query(
+            'SELECT component_item_id, qty_per, fixed_qty '
+            'FROM %s WHERE structure_id = ? ORDER BY line_no, id'
+            % ITEM_STRUCTURE_LINE_TABLE, [structure['id']])
+        result = []
+        for row in rows:
+            result.append({
+                'component_item_id': row.get('component_item_id'),
+                'qty_per': row.get('qty_per'),
+                'fixed_qty': row.get('fixed_qty'),
+                'bundle_fulfillment_policy': structure.get(
+                    'bundle_fulfillment_policy'),
+                'bundle_ship_mode': structure.get('bundle_ship_mode'),
+            })
+        return result
 
     # ---------------- 派生规则 ----------------
 

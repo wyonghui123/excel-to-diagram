@@ -155,7 +155,7 @@ _RAW_SQL_BASELINE = {
     'receipt_service.py': 11,
     'rule_config_publish_service.py': 1,
     'rule_hold_service.py': 2,
-    'sales_order_fulfillment_service.py': 5,
+    'sales_order_fulfillment_service.py': 6,
     'sales_quotation_amount_service.py': 2,
     'sales_quotation_pricing_service.py': 2,
     'serial_number_service.py': 21,
