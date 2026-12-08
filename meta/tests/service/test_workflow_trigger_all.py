@@ -1,23 +1,12 @@
 # -*- coding: utf-8 -*-
-"""后端测试套件 - [C3] 编排触发管道（对象事件 → 唤起 Run）
+"""后端测试套件 - 编排运行期触发 / 输入注入（C3 事件触发 + S2 outputs→inputs）
 
-测试 meta.core.workflow_trigger 模块
+本文件由两个来源文件按序合并（分节注释标明来源）:
+  - test_workflow_trigger.py（事件触发管道 C3）
+  - test_workflow_inputs_injection.py（outputs→inputs 注入 S2）
 
-覆盖目标（对齐 §12.1 C3 / 综合缝合 §5.3 / roadmap §6.14.4）:
-  1. 定义期闸门: 非法 trigger_expr（缺 event / 非 JSON / 非对象 / when 非白名单）
-     → WorkflowDefinitionError，不落版本行
-  2. 匹配: 事件名相等 + when 条件命中（复用 evaluate_condition 的 ast 白名单）
-  3. 唤起: 命中 → start_run（doc_ref 由 trigger_expr 指定字段从 payload 取；
-     Run inputs = 事件载荷）
-  4. 只扫最新版: 定义升级后在途 Run 不受影响，触发走新版本
-  5. 同一契约: build_event_handler 生成的 handler 与 app.yaml 订阅契约同形
-  6. **复用幂等**: 经 event_consumer.consume_event 消费 → 同一 idempotency_key
-     重复投递不再唤起第二个 Run（不另建幂等机制）
-  7. 手工 event 事件: manual / api / schedule 不参与事件扫描
-
-注: 平台内部表（tasks / task_events / workflow_*）暂无 Factory；按仓库既有惯例
-走 raw SQL escape hatch（同 test_decision_effect.py 注释），避免整文件被 conftest
-raw-SQL 门控拦跳。本文件 raw 写仅用于**预置任务状态**。
+合并规则: 测试体与断言原样保留；仅合并 import、去重模块级常量 / 夹具 / 助手，
+并为消除重名做机械重命名（inputs 的 ds 夹具改为 ii_ds）。
 """
 
 import os
@@ -29,9 +18,11 @@ from datetime import datetime
 
 import pytest
 
+from meta.core.datasource import get_data_source
 from meta.core.task_event_schema import ensure_task_event_tables
 from meta.core.task_schema import ensure_task_tables
-from meta.core.workflow_engine import list_run_tasks
+from meta.core.workflow_definition import WorkflowDefinitionError
+from meta.core.workflow_engine import advance_run, list_run_tasks, start_run
 from meta.core.workflow_store import publish_workflow
 from meta.core.workflow_trigger import (
     TRIGGER_EVENT,
@@ -48,6 +39,28 @@ from meta.core.workflow_trigger import (
 pytestmark = pytest.mark.unit
 
 EVENT = "outbound_completed"
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# 来源: test_workflow_trigger.py
+# 后端测试套件 - [C3] 编排触发管道（对象事件 → 唤起 Run）
+#
+# 覆盖目标（对齐 §12.1 C3 / 综合缝合 §5.3 / roadmap §6.14.4）:
+#   1. 定义期闸门: 非法 trigger_expr（缺 event / 非 JSON / 非对象 / when 非白名单）
+#      → WorkflowDefinitionError，不落版本行
+#   2. 匹配: 事件名相等 + when 条件命中（复用 evaluate_condition 的 ast 白名单）
+#   3. 唤起: 命中 → start_run（doc_ref 由 trigger_expr 指定字段从 payload 取；
+#      Run inputs = 事件载荷）
+#   4. 只扫最新版: 定义升级后在途 Run 不受影响，触发走新版本
+#   5. 同一契约: build_event_handler 生成的 handler 与 app.yaml 订阅契约同形
+#   6. **复用幂等**: 经 event_consumer.consume_event 消费 → 同一 idempotency_key
+#      重复投递不再唤起第二个 Run（不另建幂等机制）
+#   7. 手工 event 事件: manual / api / schedule 不参与事件扫描
+#
+# 注: 平台内部表（tasks / task_events / workflow_*）暂无 Factory；按仓库既有惯例
+# 走 raw SQL escape hatch（同 test_decision_effect.py 注释），避免整文件被 conftest
+# raw-SQL 门控拦跳。本节 raw 写仅用于**预置任务状态**。
+# ═════════════════════════════════════════════════════════════════════════════
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -423,3 +436,154 @@ class TestHandlerContract:
                           handler=_boom)
         assert _count(ds, "workflow_runs") == 0, "Run 未随事务回滚"
         assert _count(ds, "consumed_events") == 0, "去重标记未随事务回滚"
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# 来源: test_workflow_inputs_injection.py
+# S2 接缝：`outputs → inputs` 注入（spec §9.3.13 S2）。
+#
+# 覆盖:
+# - 整值占位保留原类型（list/dict），字符串内嵌占位按 str() 拼接
+# - `run.inputs.<path>` 在首节点生效
+# - 缺失路径 → 不提升、保持 pending、blocked_reasons 给出路径
+# - 发布期引用非直接上游 / 语法非法 → INPUT_TEMPLATE_INVALID
+# - advance 重复调用幂等
+# ═════════════════════════════════════════════════════════════════════════════
+
+WF_KEY = "wf-s2"
+
+
+@pytest.fixture()
+def ii_ds(tmp_path):
+    source = get_data_source("sqlite", database=str(tmp_path / "s2.db"))
+    with source.transaction():
+        ensure_task_tables(source)
+        ensure_task_event_tables(source)
+    yield source
+
+
+def _publish(ii_ds, *, template, inputs=None, key=WF_KEY):
+    nodes = [
+        {"node_id": "n1", "title": "建单", "step_number": 1,
+         "executor_type": "human"},
+        {"node_id": "n2", "title": "收货", "step_number": 2,
+         "executor_type": "human",
+         "meta": {"inputs_template": template}},
+    ]
+    edges = [{"from": "n1", "to": "n2", "when": "done"}]
+    publish_workflow(ii_ds, workflow_key=key, name="S2 流程", nodes=nodes, edges=edges)
+    return start_run(ii_ds, workflow_key=key, inputs=inputs)
+
+
+def _mark_done(ii_ds, task_id, outputs):
+    ii_ds.update("tasks", task_id, {
+        "status": "done", "outputs": json.dumps(outputs, ensure_ascii=False),
+    })
+
+
+def _read_task(ii_ds, task_id):
+    rows = ii_ds.execute("SELECT status, inputs FROM tasks WHERE id = ?",
+                         (task_id,)).fetchall()
+    status, inputs = rows[0]
+    return status, (json.loads(inputs) if inputs else None)
+
+
+class TestInputsInjection:
+
+    def test_injects_upstream_outputs_and_run_inputs(self, ii_ds):
+        run = _publish(ii_ds, template={
+            "edge_ids": "{{n1.outputs.edge_ids}}",
+            "order_no": "{{run.inputs.order_no}}",
+            "note": "doc-{{n1.outputs.doc_id}}",
+            "keep": 3,
+        }, inputs={"order_no": "SO-1"})
+        _mark_done(ii_ds, run["task_ids"]["n1"],
+                   {"edge_ids": ["e1", "e2"], "doc_id": "T-9"})
+
+        result = advance_run(ii_ds, run["run_id"])
+
+        n2 = run["task_ids"]["n2"]
+        assert n2 in result["promoted"]
+        status, inputs = _read_task(ii_ds, n2)
+        assert status == "ready"
+        assert inputs == {
+            "edge_ids": ["e1", "e2"],
+            "order_no": "SO-1",
+            "note": "doc-T-9",
+            "keep": 3,
+        }
+        assert isinstance(inputs["edge_ids"], list)
+
+    def test_unresolved_path_keeps_pending(self, ii_ds):
+        run = _publish(ii_ds, template={"x": "{{n1.outputs.missing}}"})
+        _mark_done(ii_ds, run["task_ids"]["n1"], {})
+
+        result = advance_run(ii_ds, run["run_id"])
+
+        n2 = run["task_ids"]["n2"]
+        assert result["promoted"] == []
+        assert n2 in result["blocked"]
+        assert result["blocked_reasons"][n2] == (
+            "INPUT_TEMPLATE_UNRESOLVED:n1.outputs.missing")
+        status, inputs = _read_task(ii_ds, n2)
+        assert status == "pending"
+        assert inputs is None
+
+    def test_first_node_template_uses_run_inputs(self, ii_ds):
+        nodes = [{"node_id": "n1", "title": "首节点", "step_number": 1,
+                  "executor_type": "human",
+                  "meta": {"inputs_template": {
+                      "order_no": "{{run.inputs.order_no}}"}}}]
+        publish_workflow(ii_ds, workflow_key="wf-s2-first", name="首节点流程",
+                         nodes=nodes, edges=[])
+        run = start_run(ii_ds, workflow_key="wf-s2-first",
+                        inputs={"order_no": "SO-7"})
+
+        result = advance_run(ii_ds, run["run_id"])
+
+        assert result["promoted"] == [run["task_ids"]["n1"]]
+        status, inputs = _read_task(ii_ds, run["task_ids"]["n1"])
+        assert status == "ready"
+        assert inputs == {"order_no": "SO-7"}
+
+    def test_advance_is_idempotent(self, ii_ds):
+        run = _publish(ii_ds, template={"edge_ids": "{{n1.outputs.edge_ids}}"})
+        _mark_done(ii_ds, run["task_ids"]["n1"], {"edge_ids": ["e1"]})
+
+        first = advance_run(ii_ds, run["run_id"])
+        second = advance_run(ii_ds, run["run_id"])
+
+        assert first["promoted"] == [run["task_ids"]["n2"]]
+        assert second["promoted"] == []
+        _, inputs = _read_task(ii_ds, run["task_ids"]["n2"])
+        assert inputs == {"edge_ids": ["e1"]}
+
+    def test_publish_rejects_non_upstream_ref(self, ii_ds):
+        nodes = [
+            {"node_id": "n1", "title": "A", "step_number": 1},
+            {"node_id": "n2", "title": "B", "step_number": 2},
+            {"node_id": "n3", "title": "C", "step_number": 3,
+             "meta": {"inputs_template": {"x": "{{n1.outputs.x}}"}}},
+        ]
+        edges = [{"from": "n1", "to": "n2", "when": "done"},
+                 {"from": "n2", "to": "n3", "when": "done"}]
+
+        with pytest.raises(WorkflowDefinitionError) as exc:
+            publish_workflow(ii_ds, workflow_key="wf-s2-bad", name="非法引用",
+                             nodes=nodes, edges=edges)
+
+        assert any(f.code == "INPUT_TEMPLATE_INVALID" for f in exc.value.findings)
+
+    def test_publish_rejects_invalid_syntax(self, ii_ds):
+        nodes = [
+            {"node_id": "n1", "title": "A", "step_number": 1},
+            {"node_id": "n2", "title": "B", "step_number": 2,
+             "meta": {"inputs_template": {"x": "{{n1.outputs}}"}}},
+        ]
+        edges = [{"from": "n1", "to": "n2", "when": "done"}]
+
+        with pytest.raises(WorkflowDefinitionError) as exc:
+            publish_workflow(ii_ds, workflow_key="wf-s2-syntax", name="非法语法",
+                             nodes=nodes, edges=edges)
+
+        assert any(f.code == "INPUT_TEMPLATE_INVALID" for f in exc.value.findings)
