@@ -42,6 +42,107 @@ fields:
     required: true
     description: 组织ID
 
+  # [v473 2026-12-08 Q11 M2-1a] 成员关系来源：同一 (user, org) 允许派生 + 例外并存。
+  - id: source
+    name: 来源
+    type: string
+    db_column: source
+    required: true
+    default: manual
+    max_length: 20
+    description: 成员关系来源（derived 人事派生 / manual 手工维护 / exception 显式例外）
+    enum_values:
+      - value: derived
+        label: 派生
+        color: primary
+        category: active
+      - value: manual
+        label: 手工
+        color: info
+        category: active
+        is_initial: true
+      - value: exception
+        label: 例外
+        color: warning
+        category: active
+    value_help:
+      source:
+        type: enum
+        enum_type_id: org_member_source
+        sort_by: sort_order
+    semantics:
+      meaning: 成员关系来源
+      filterable: true
+      filter_type: enum
+      filter_label: 来源
+    ui:
+      widget: select
+
+  # [v473] 仅 source=derived 时非空，回指 assignment.id。
+  - id: source_assignment_id
+    name: 来源任职ID
+    type: integer
+    db_column: source_assignment_id
+    nullable: true
+    description: 派生来源的任职记录ID（仅 source=derived 时非空）
+    semantics:
+      meaning: 来源任职记录
+
+  # [v473] 生效区间 [effective_from, effective_to]；effective_to 空 = 长期有效。
+  - id: effective_from
+    name: 生效开始
+    type: date
+    db_column: effective_from
+    nullable: true
+    description: 生效开始日期（含；空 = 不限起点）
+    semantics:
+      meaning: 成员关系生效起始日期
+    ui:
+      widget: date
+
+  - id: effective_to
+    name: 生效结束
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 生效结束日期（含；空 = 长期有效）
+    semantics:
+      meaning: 成员关系生效截止日期
+    ui:
+      widget: date
+
+  # [v473] access_mode=read 只参与读范围，写作用域拦截器忽略（交接期只读组织）。
+  - id: access_mode
+    name: 访问模式
+    type: string
+    db_column: access_mode
+    required: true
+    default: write
+    max_length: 20
+    description: 访问模式（read 只读 / write 可写）
+    enum_values:
+      - value: read
+        label: 只读
+        color: info
+        category: active
+      - value: write
+        label: 读写
+        color: success
+        category: active
+        is_initial: true
+    value_help:
+      source:
+        type: enum
+        enum_type_id: org_member_access_mode
+        sort_by: sort_order
+    semantics:
+      meaning: 成员访问模式
+      filterable: true
+      filter_type: enum
+      filter_label: 访问模式
+    ui:
+      widget: select
+
   - id: is_manager
     name: 是否管理员
     type: boolean
@@ -63,7 +164,9 @@ fields:
     description: 加入时间
 
 indexes:
-  - fields: [user_id, org_id]
+  # [v473 2026-12-08 Q11 M2-1a] 唯一键扩到来源维度：同一 (user, org) 可同时有
+  # derived（人事派生）与 exception（显式例外），读取侧按 user+org 去重。
+  - fields: [user_id, org_id, source]
     unique: true
     name: idx_org_member_unique
   - fields: [org_id]

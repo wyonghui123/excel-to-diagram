@@ -248,6 +248,23 @@ class LocalAuthProvider(AuthProvider):
         return effective_org_ids(self.ds, user_id)
 
     def _get_user_permission_sets(self, user_id: int) -> List[Dict]:
+        # [P0-2a] PERMISSION_RESOLVER_MODE=new 时统一走 permission_grant_resolver；
+        # legacy / shadow 保留原实现（shadow 额外记录与解析器的差异）。
+        from meta.core.permission_flags import get_resolver_mode
+        if get_resolver_mode() == 'new':
+            from meta.core.permission_grant_resolver import resolve_permission_set_ids
+            set_ids = resolve_permission_set_ids(self.ds, user_id)
+            if not set_ids:
+                return []
+            placeholders = ','.join('?' * len(set_ids))
+            cursor = self.ds.execute(
+                f"SELECT id, code, name FROM permission_sets "
+                f"WHERE id IN ({placeholders}) ORDER BY id",
+                set_ids,
+            )
+            return [{'id': row[0], 'code': row[1], 'name': row[2]}
+                    for row in cursor.fetchall()]
+
         # [FIX 2026-09-17] 同时考虑直接用户授权 (user_permission_sets) 与组织授权 (org_permission_sets),
         # 之前只走 org_permission_sets 导致 admin 的 user_permission_sets=admin → permission_set=admin → '*'
         # 完全失效, /audit/meta/actions 等需要 '*' 的端点全部 403。
@@ -283,9 +300,17 @@ class LocalAuthProvider(AuthProvider):
                     'code': row['code'],
                     'name': row['name'],
                 })
+        from meta.core.permission_grant_resolver import shadow_compare
+        shadow_compare('auth_provider', self.ds, user_id, [r['id'] for r in roles])
         return roles
 
     def _get_user_permissions(self, user_id: int) -> List[str]:
+        # [P0-2a] new 模式由解析后的权限集单次 JOIN 得出权限码。
+        from meta.core.permission_flags import get_resolver_mode
+        if get_resolver_mode() == 'new':
+            from meta.core.permission_grant_resolver import resolve_permission_codes
+            return resolve_permission_codes(self.ds, user_id)
+
         # [FIX 2026-09-17] 同上, 用户直接授权 + 组织授权两条路径都要并入, 才能拿到 '*' 通配。
         org_ids = self._get_user_effective_org_ids(user_id)
         union_clauses = ["(SELECT 1 FROM user_permission_sets WHERE user_id = ? AND permission_set_id = rp.permission_set_id)"]

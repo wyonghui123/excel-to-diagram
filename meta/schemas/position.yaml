@@ -1,0 +1,149 @@
+# 岗位（HCM M1，spec-hcm-core-master-data-hire-transfer-exit-2026-12-08 §3.4）
+#
+# 平台偏差：规格主键 UUID → integer（与全库惯例一致）。
+# 岗位是权限来源锚点：`position_permission_sets` 以本表 id 为外键（Q13）。
+id: position
+name: 岗位
+table_name: position
+tenancy: tenant
+description: 岗位主数据（HCM），任职与权限集绑定的锚点
+display_name_field: title
+
+semantics:
+  meaning: 岗位
+  business_key: [code]
+  display_name_field: title
+  aliases:
+    - 岗位
+    - Position
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: position
+      foreign_key: reports_to_position_id
+      message: 仍有岗位汇报到该岗位，请先调整汇报关系后再删除
+    - table: assignment
+      foreign_key: position_id
+      message: 该岗位仍被任职引用，请先结束任职后再删除
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+
+  - id: code
+    name: 岗位编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 64
+    description: 业务唯一编码
+
+  - id: title
+    name: 岗位名称
+    type: string
+    db_column: title
+    required: true
+    max_length: 200
+    description: 岗位名称
+
+  - id: org_unit_id
+    name: 所属人事组织
+    type: integer
+    db_column: org_unit_id
+    required: true
+    description: 所属人事组织（org_units.id）
+
+  - id: reports_to_position_id
+    name: 汇报岗位
+    type: integer
+    db_column: reports_to_position_id
+    description: 直接汇报岗位 ID（顶层为空）
+
+  - id: job_family_code
+    name: 职位族
+    type: string
+    db_column: job_family_code
+    max_length: 64
+    description: 职位族编码（job_families.code，弱引用）
+
+  - id: job_grade_code
+    name: 职级
+    type: string
+    db_column: job_grade_code
+    max_length: 64
+    description: 职级编码（job_grades.code，弱引用）
+
+  - id: location_id
+    name: 工作地点
+    type: integer
+    db_column: location_id
+    description: 工作地点（locations.id）
+
+  - id: fte_capacity
+    name: 标准工时容量
+    type: float
+    db_column: fte_capacity
+    required: true
+    default: 1.0
+    description: 岗位可容纳的标准 FTE
+
+  - id: headcount_limit
+    name: 编制上限
+    type: integer
+    db_column: headcount_limit
+    required: true
+    default: 1
+    description: 编制上限
+
+  - id: hiring_status
+    name: 招聘状态
+    type: string
+    db_column: hiring_status
+    required: true
+    default: open
+    max_length: 16
+    enum_values: [open, frozen, closed]
+    description: 招聘开关（open 可接新任职）
+    value_help:
+      source:
+        type: enum
+        enum_type_id: hcm_position_hiring_status
+        sort_by: sort_order
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 16
+    enum_values: [active, retired]
+    description: 启用 / 退役（退役冻结新任职，历史保留）
+    value_help:
+      source:
+        type: enum
+        enum_type_id: hcm_position_status
+        sort_by: sort_order
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: idx_position_code
+  - fields: [org_unit_id]
+    name: idx_position_org_unit
+  - fields: [reports_to_position_id]
+    name: idx_position_reports_to
+  - fields: [status]
+    name: idx_position_status
+
+relations: []
+actions: []
+
+ui_view_config:
+  skip_auto_menu: true

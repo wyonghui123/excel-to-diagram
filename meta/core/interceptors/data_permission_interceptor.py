@@ -382,6 +382,11 @@ class DataPermissionInterceptor(Interceptor):
     def _get_role_ids(self, context: 'ActionContext') -> List[int]:
         """从 context 获取当前用户的所有 permission_set_id（含祖先组织继承）"""
         try:
+            from meta.core.permission_flags import get_resolver_mode
+            if get_resolver_mode() == 'new':
+                from meta.core.permission_grant_resolver import resolve_permission_set_ids
+                return resolve_permission_set_ids(context.data_source, context.user_id)
+
             from meta.core.hook_registry import get_hook
             OrgService = get_hook('org.service')
             org_ids = OrgService(context.data_source).get_user_effective_org_ids(context.user_id)
@@ -394,7 +399,11 @@ class DataPermissionInterceptor(Interceptor):
                    WHERE gr.org_id IN ({placeholders})""",
                 org_ids
             )
-            return [row[0] for row in cursor.fetchall()]
+            role_ids = [row[0] for row in cursor.fetchall()]
+            from meta.core.permission_grant_resolver import shadow_compare
+            shadow_compare('data_permission_interceptor', context.data_source,
+                           context.user_id, role_ids)
+            return role_ids
         except Exception as e:
             logger.debug(f'[_get_role_ids] failed: {e}')
             return []

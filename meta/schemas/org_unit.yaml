@@ -1,0 +1,133 @@
+# 人事组织（HCM M1，spec-hcm-core-master-data-hire-transfer-exit-2026-12-08 §3.1）
+#
+# 平台偏差：
+#   - 规格主键 UUID → integer：与平台既有对象惯例保持一致（全库统一自增主键）。
+#   - `security_org_id` 为 Q11 M1-0 新增：人事组织到安全组织（orgs）的唯一换算，
+#     只做映射，不复制权限，也不得挂 `org_permission_sets`。
+#
+# 术语：org_units = 人事树；orgs = 安全树。两者由 org_unit_security_org_backfill 回填。
+id: org_unit
+name: 人事组织
+table_name: org_unit
+tenancy: tenant
+description: 人事组织（HCM 主数据），通过 security_org_id 映射到安全组织 orgs
+display_name_field: name
+
+semantics:
+  meaning: 人事组织
+  business_key: [code]
+  display_name_field: name
+  aliases:
+    - 人事组织
+    - OrgUnit
+    - HCM 组织
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: org_unit
+      foreign_key: parent_id
+      message: 该人事组织下还有子组织，请先调整层级后再删除
+    - table: position
+      foreign_key: org_unit_id
+      message: 该人事组织下还有岗位，请先关闭或迁移岗位后再删除
+    - table: assignment
+      foreign_key: org_unit_id
+      message: 该人事组织仍被任职引用，请先结束任职后再删除
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+
+  - id: code
+    name: 组织编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 64
+    description: 业务唯一编码（人事口径），用于与安全组织 code 精确匹配
+
+  - id: name
+    name: 组织名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 200
+    description: 人事组织名称
+
+  - id: org_type
+    name: 组织类型
+    type: string
+    db_column: org_type
+    required: true
+    max_length: 32
+    enum_values: [company, business_unit, division, department, team]
+    description: 人事组织类型
+    value_help:
+      source:
+        type: enum
+        enum_type_id: hcm_org_unit_type
+        sort_by: sort_order
+
+  - id: parent_id
+    name: 上级组织
+    type: integer
+    db_column: parent_id
+    description: 上级人事组织 ID（顶层为空）
+
+  - id: legal_entity_id
+    name: 法人主体
+    type: integer
+    db_column: legal_entity_id
+    description: 对应法人主体（org_legal_entity）ID
+
+  - id: manager_employee_id
+    name: 负责人
+    type: integer
+    db_column: manager_employee_id
+    description: 组织负责人员工 ID（employees.id）
+
+  - id: security_org_id
+    name: 对应安全组织
+    type: integer
+    db_column: security_org_id
+    description: 该人事组织对应的安全组织（orgs.id）；只做换算，不复制权限
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 16
+    enum_values: [active, inactive]
+    description: 启用 / 停用（停用不参与新引用候选，历史保留）
+    value_help:
+      source:
+        type: enum
+        enum_type_id: hcm_org_unit_status
+        sort_by: sort_order
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: idx_org_unit_code
+  - fields: [parent_id]
+    name: idx_org_unit_parent
+  - fields: [legal_entity_id]
+    name: idx_org_unit_legal
+  - fields: [security_org_id]
+    name: idx_org_unit_security_org
+  - fields: [status]
+    name: idx_org_unit_status
+
+relations: []
+actions: []
+
+ui_view_config:
+  skip_auto_menu: true

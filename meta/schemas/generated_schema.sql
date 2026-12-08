@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-08 18:40:31.208522
+-- 生成时间: 2026-12-08 19:11:47.640594
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -150,6 +150,27 @@ CREATE TABLE IF NOT EXISTS asset_tasks (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, task_id)
+)
+
+-- 任职: 员工在岗位 / 组织上的任职记录（HCM），支持一手多岗与生效区间
+CREATE TABLE IF NOT EXISTS assignment (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employment_id INTEGER NOT NULL,
+    position_id INTEGER,
+    org_unit_id INTEGER NOT NULL,
+    manager_employee_id INTEGER,
+    location_id INTEGER,
+    fte REAL DEFAULT 1.0,
+    assignment_type VARCHAR(32) NOT NULL DEFAULT 'primary' CHECK (assignment_type IN ('primary', 'secondary', 'secondment', 'global')),
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    status VARCHAR(16) NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'active', 'ended')),
+    probation_status VARCHAR(16) NOT NULL DEFAULT 'none' CHECK (probation_status IN ('none', 'pending', 'passed', 'extended', 'failed')),
+    source VARCHAR(16) NOT NULL DEFAULT 'hire' CHECK (source IN ('hire', 'transfer', 'mobility', 'backfill', 'migration')),
+    legacy_position_title VARCHAR(200),
+    effective_start_date DATETIME NOT NULL,
+    effective_end_date DATETIME,
+    effective_sequence INTEGER DEFAULT 1,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
 -- 派遣包: 外派派遣包明细（按组成项与生效期登记金额、币种、频率与应税标记）
@@ -2505,6 +2526,19 @@ CREATE TABLE IF NOT EXISTS employee_shift_assignments (
     FOREIGN KEY (resource_group_id) REFERENCES resource_groups(id)
 )
 
+-- 雇佣关系: 员工与法人主体的雇佣关系（HCM），任职（assignments）的上级
+CREATE TABLE IF NOT EXISTS employment (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    person_id INTEGER NOT NULL,
+    employee_id INTEGER,
+    legal_entity_id INTEGER NOT NULL,
+    employment_type VARCHAR(32) NOT NULL CHECK (employment_type IN ('full_time', 'part_time', 'intern', 'fixed_term')),
+    service_start_date DATETIME NOT NULL,
+    service_end_date DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'active', 'ended')),
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
 -- 用工需求: 外部用工需求 / SOW（供应商、范围、预算、计费模式与状态）
 CREATE TABLE IF NOT EXISTS engagements (
     created_by VARCHAR(200),
@@ -4495,6 +4529,11 @@ CREATE TABLE IF NOT EXISTS org_members (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
     org_id INTEGER NOT NULL,
+    source VARCHAR(20) NOT NULL DEFAULT 'manual' CHECK (source IN ('derived', 'manual', 'exception')),
+    source_assignment_id INTEGER,
+    effective_from DATETIME,
+    effective_to DATETIME,
+    access_mode VARCHAR(20) NOT NULL DEFAULT 'write' CHECK (access_mode IN ('read', 'write')),
     is_manager INTEGER DEFAULT 0,
     joined_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1
@@ -4509,6 +4548,20 @@ WHERE EXISTS (
   WHERE f.org_id = o.id AND f.function_type = 'sales'
 )
 
+
+-- 人事组织: 人事组织（HCM 主数据），通过 security_org_id 映射到安全组织 orgs
+CREATE TABLE IF NOT EXISTS org_unit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(64) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    org_type VARCHAR(32) NOT NULL CHECK (org_type IN ('company', 'business_unit', 'division', 'department', 'team')),
+    parent_id INTEGER,
+    legal_entity_id INTEGER,
+    manager_employee_id INTEGER,
+    security_org_id INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
 
 -- 包装规格: 包装层级规格模板（层级×数量×容器）
 CREATE TABLE IF NOT EXISTS pack_specs (
@@ -4959,6 +5012,23 @@ CREATE TABLE IF NOT EXISTS person_skills (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40)
+)
+
+-- 岗位: 岗位主数据（HCM），任职与权限集绑定的锚点
+CREATE TABLE IF NOT EXISTS position (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(64) NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    org_unit_id INTEGER NOT NULL,
+    reports_to_position_id INTEGER,
+    job_family_code VARCHAR(64),
+    job_grade_code VARCHAR(64),
+    location_id INTEGER,
+    fte_capacity REAL NOT NULL DEFAULT 1.0,
+    headcount_limit INTEGER NOT NULL DEFAULT 1,
+    hiring_status VARCHAR(16) NOT NULL DEFAULT 'open' CHECK (hiring_status IN ('open', 'frozen', 'closed')),
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'retired')),
+    tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
 -- 定价确定规则: 定价确定规则——按销售组织 / 单据类型 / 基准日决定价目表、定价过程与查找序列
@@ -7043,6 +7113,19 @@ CREATE TABLE IF NOT EXISTS security_accesses (
     UNIQUE (tenant_id, access_no)
 )
 
+-- 安全成员例外: 显式成员例外：在派生投影之外，手工把某个用户加入某个安全组织（orgs.id）。 只作为 M2 成员投影的第二权威来源，不替代 HCM 任职关系；行有效期由 expires_at 控制。 依据：docs/specs/spec-hcm-core-master-data-hire-transfer-exit-2026-12-08.md §11.7（Q11 M1-2a）。
+CREATE TABLE IF NOT EXISTS security_member_exception (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    org_id INTEGER NOT NULL,
+    reason VARCHAR(512) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
 -- 序列号: 序列号主档——按号识别的最小库存单位，当前状态是事件账的投影
 CREATE TABLE IF NOT EXISTS serial_numbers (
     created_by VARCHAR(200),
@@ -8824,6 +8907,8 @@ CREATE TABLE IF NOT EXISTS vendor_accounts (
     relation_id INTEGER NOT NULL,
     name VARCHAR(200) NOT NULL,
     description TEXT,
+    supplier_type VARCHAR(16) CHECK (supplier_type IN ('staffing_agency', 'consulting', 'sow_vendor', 'individual')),
+    performance_score REAL,
     tax_classification_id INTEGER,
     default_payment_term_id INTEGER,
     default_outsourcing_location_id INTEGER,
@@ -9754,6 +9839,13 @@ CREATE INDEX IF NOT EXISTS idx_asset_tasks_to_location ON asset_tasks(to_locatio
 CREATE INDEX IF NOT EXISTS idx_asset_tasks_tenant ON asset_tasks(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_asset_tasks_uid ON asset_tasks(uid)
 
+-- Indexes for 任职
+CREATE UNIQUE INDEX IF NOT EXISTS idx_assignment_employment_start ON assignment(tenant_id, employment_id, effective_start_date)
+CREATE INDEX IF NOT EXISTS idx_assignment_position ON assignment(position_id)
+CREATE INDEX IF NOT EXISTS idx_assignment_org_status ON assignment(org_unit_id, status)
+CREATE INDEX IF NOT EXISTS idx_assignment_employment_status ON assignment(employment_id, status)
+CREATE INDEX IF NOT EXISTS idx_assignment_tenant ON assignment(tenant_id)
+
 -- Indexes for 派遣包
 CREATE UNIQUE INDEX IF NOT EXISTS uq_assignment_package ON assignment_packages(tenant_id, global_assignment_id, component_code, effective_start)
 CREATE INDEX IF NOT EXISTS idx_assignment_package_assignment ON assignment_packages(global_assignment_id)
@@ -10408,6 +10500,12 @@ CREATE INDEX IF NOT EXISTS idx_employee_shift_assignment_employee ON employee_sh
 CREATE INDEX IF NOT EXISTS idx_employee_shift_assignment_shift ON employee_shift_assignments(shift_id)
 CREATE INDEX IF NOT EXISTS idx_employee_shift_assignments_tenant ON employee_shift_assignments(tenant_id)
 
+-- Indexes for 雇佣关系
+CREATE INDEX IF NOT EXISTS idx_employment_person ON employment(person_id)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_employment_employee ON employment(tenant_id, employee_id)
+CREATE INDEX IF NOT EXISTS idx_employment_status ON employment(status)
+CREATE INDEX IF NOT EXISTS idx_employment_tenant ON employment(tenant_id)
+
 -- Indexes for 用工需求
 CREATE INDEX IF NOT EXISTS idx_engagement_supplier ON engagements(supplier_party_id)
 CREATE INDEX IF NOT EXISTS idx_engagement_status ON engagements(status)
@@ -11027,10 +11125,18 @@ CREATE INDEX IF NOT EXISTS idx_org_data_perm_org ON org_data_permissions(org_id)
 CREATE INDEX IF NOT EXISTS idx_org_data_permissions_tenant ON org_data_permissions(tenant_id)
 
 -- Indexes for 组织成员
-CREATE UNIQUE INDEX IF NOT EXISTS idx_org_member_unique ON org_members(tenant_id, user_id, org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_org_member_unique ON org_members(tenant_id, user_id, org_id, source)
 CREATE INDEX IF NOT EXISTS idx_org_member_org ON org_members(org_id)
 CREATE INDEX IF NOT EXISTS idx_org_member_user ON org_members(user_id)
 CREATE INDEX IF NOT EXISTS idx_org_members_tenant ON org_members(tenant_id)
+
+-- Indexes for 人事组织
+CREATE UNIQUE INDEX IF NOT EXISTS idx_org_unit_code ON org_unit(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_org_unit_parent ON org_unit(parent_id)
+CREATE INDEX IF NOT EXISTS idx_org_unit_legal ON org_unit(legal_entity_id)
+CREATE INDEX IF NOT EXISTS idx_org_unit_security_org ON org_unit(security_org_id)
+CREATE INDEX IF NOT EXISTS idx_org_unit_status ON org_unit(status)
+CREATE INDEX IF NOT EXISTS idx_org_unit_tenant ON org_unit(tenant_id)
 
 -- Indexes for 包装规格
 CREATE UNIQUE INDEX IF NOT EXISTS uq_pack_specs_code ON pack_specs(tenant_id, code)
@@ -11145,6 +11251,13 @@ CREATE INDEX IF NOT EXISTS idx_person_skill_expiry ON person_skills(expiry_date)
 CREATE UNIQUE INDEX IF NOT EXISTS uk_person_skill_holder_skill_acquired ON person_skills(tenant_id, holder_party_id, skill_id, acquired_date)
 CREATE INDEX IF NOT EXISTS idx_person_skills_tenant ON person_skills(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_person_skills_uid ON person_skills(uid)
+
+-- Indexes for 岗位
+CREATE UNIQUE INDEX IF NOT EXISTS idx_position_code ON position(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_position_org_unit ON position(org_unit_id)
+CREATE INDEX IF NOT EXISTS idx_position_reports_to ON position(reports_to_position_id)
+CREATE INDEX IF NOT EXISTS idx_position_status ON position(status)
+CREATE INDEX IF NOT EXISTS idx_position_tenant ON position(tenant_id)
 
 -- Indexes for 定价确定规则
 CREATE INDEX IF NOT EXISTS idx_pricing_determinations_rate_table_id ON pricing_determinations(rate_table_id)
@@ -11725,6 +11838,11 @@ CREATE INDEX IF NOT EXISTS idx_security_access_status ON security_accesses(statu
 CREATE INDEX IF NOT EXISTS idx_security_access_worker_status ON security_accesses(external_worker_id, status)
 CREATE INDEX IF NOT EXISTS idx_security_accesses_tenant ON security_accesses(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_security_accesses_uid ON security_accesses(uid)
+
+-- Indexes for 安全成员例外
+CREATE INDEX IF NOT EXISTS idx_security_member_exception_user_org ON security_member_exception(user_id, org_id)
+CREATE INDEX IF NOT EXISTS idx_security_member_exception_expires_at ON security_member_exception(expires_at)
+CREATE INDEX IF NOT EXISTS idx_security_member_exception_tenant ON security_member_exception(tenant_id)
 
 -- Indexes for 序列号
 CREATE INDEX IF NOT EXISTS idx_serial_numbers_item_id ON serial_numbers(item_id)

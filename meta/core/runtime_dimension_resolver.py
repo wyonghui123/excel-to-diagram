@@ -293,9 +293,14 @@ class RuntimeDimensionResolver:
 
     def _get_user_permission_sets(self, user_id: int) -> List[int]:
         """获取用户的角色 ID 列表"""
+        from meta.core.permission_flags import get_resolver_mode
         try:
             # [V007.41 BUG-FIX] 用 safe_connect_for_read 统一 L0 入口
             with safe_connect_for_read(self._db_path) as conn:
+                # [P0-2a] new 模式统一走解析器（含用户直授 / 祖先链）。
+                if get_resolver_mode() == 'new':
+                    from meta.core.permission_grant_resolver import resolve_permission_set_ids
+                    return resolve_permission_set_ids(conn, user_id)
                 cursor = conn.cursor()
                 cursor.execute("""
                     SELECT DISTINCT gr.permission_set_id
@@ -304,6 +309,8 @@ class RuntimeDimensionResolver:
                     WHERE ugm.user_id = ?
                 """, (user_id,))
                 roles = [row[0] for row in cursor.fetchall()]
+                from meta.core.permission_grant_resolver import shadow_compare
+                shadow_compare('runtime_dimension_resolver', conn, user_id, roles)
             return roles
         except Exception as e:
             logger.error(f"Failed to get user roles: {e}")

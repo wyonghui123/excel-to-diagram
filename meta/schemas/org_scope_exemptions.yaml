@@ -25,6 +25,8 @@ exemptions:
     reason: 组织数据权限配置表，org_id 是被授权的目标组织，不是行归属组织
   - object: org_member
     reason: 组织成员关系表，org_id 表示成员所属组织；关系行由权限集控制，不参与行级组织边界
+  - object: security_member_exception
+    reason: 安全成员例外，org_id 是例外目标组织（授权指向），不是行归属组织；行访问由权限集控制
 
   # ── 主数据/配置引用 ──
   - object: party_relation

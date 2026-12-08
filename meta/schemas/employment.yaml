@@ -1,0 +1,109 @@
+# 雇佣关系（HCM M1，spec-hcm-core-master-data-hire-transfer-exit-2026-12-08 §3.5）
+#
+# 平台偏差：规格主键 UUID → integer（与全库惯例一致）。
+# 本表是「人 → 员工」与「员工 → 任职」之间的稳定锚点：
+#   一手多岗由 assignments 承载，同一 employee 同一时刻最多一条有效 employment。
+id: employment
+name: 雇佣关系
+table_name: employment
+tenancy: tenant
+description: 员工与法人主体的雇佣关系（HCM），任职（assignments）的上级
+
+semantics:
+  meaning: 雇佣关系
+  aliases:
+    - 雇佣关系
+    - Employment
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: assignment
+      foreign_key: employment_id
+      message: 该雇佣关系下仍有任职记录，请先结束任职后再删除
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+
+  - id: person_id
+    name: 人员
+    type: integer
+    db_column: person_id
+    required: true
+    description: 人员 ID（parties / persons，按自然人唯一）
+
+  - id: employee_id
+    name: 员工
+    type: integer
+    db_column: employee_id
+    description: 员工 ID（employees.id）；未建档时为空，建档后回填
+
+  - id: legal_entity_id
+    name: 法人主体
+    type: integer
+    db_column: legal_entity_id
+    required: true
+    description: 对应法人主体（org_legal_entity）ID
+
+  - id: employment_type
+    name: 雇佣类型
+    type: string
+    db_column: employment_type
+    required: true
+    max_length: 32
+    enum_values: [full_time, part_time, intern, fixed_term]
+    description: 全日制 / 兼职 / 实习 / 固定期限
+    value_help:
+      source:
+        type: enum
+        enum_type_id: hcm_employment_type
+        sort_by: sort_order
+
+  - id: service_start_date
+    name: 服务起始日
+    type: date
+    db_column: service_start_date
+    required: true
+    description: 司龄起算日
+
+  - id: service_end_date
+    name: 服务终止日
+    type: date
+    db_column: service_end_date
+    description: 离职生效日（在岗时为空）
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: planned
+    max_length: 16
+    enum_values: [planned, active, ended]
+    description: 计划 / 在岗 / 已结束
+    value_help:
+      source:
+        type: enum
+        enum_type_id: hcm_employment_status
+        sort_by: sort_order
+
+indexes:
+  - fields: [person_id]
+    name: idx_employment_person
+  - fields: [employee_id]
+    unique: true
+    name: idx_employment_employee
+  - fields: [status]
+    name: idx_employment_status
+
+relations: []
+actions: []
+
+ui_view_config:
+  skip_auto_menu: true

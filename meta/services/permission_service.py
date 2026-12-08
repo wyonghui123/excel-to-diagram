@@ -85,6 +85,21 @@ class PermissionService:
 
     def get_user_permission_sets(self, user_id: int) -> List[Dict[str, Any]]:
         """获取用户的所有角色（仅通过组织路径，含祖先组织继承）"""
+        # [P0-2a] new 模式统一走 permission_grant_resolver（含用户直授）。
+        from meta.core.permission_flags import get_resolver_mode
+        if get_resolver_mode() == 'new':
+            from meta.core.permission_grant_resolver import resolve_permission_set_ids
+            set_ids = resolve_permission_set_ids(self.ds, user_id)
+            if not set_ids:
+                return []
+            placeholders = ','.join('?' * len(set_ids))
+            cursor = self.ds.execute(
+                f"""SELECT id, code, name, description, is_system
+                   FROM permission_sets WHERE id IN ({placeholders}) ORDER BY id""",
+                set_ids,
+            )
+            return self._rows_to_dicts(cursor)
+
         org_ids = self._get_user_effective_org_ids(user_id)
         if not org_ids:
             return []
@@ -96,10 +111,19 @@ class PermissionService:
                WHERE gr.org_id IN ({placeholders})""",
             org_ids
         )
-        return self._rows_to_dicts(cursor)
+        rows = self._rows_to_dicts(cursor)
+        from meta.core.permission_grant_resolver import shadow_compare
+        shadow_compare('permission_service', self.ds, user_id, [r['id'] for r in rows])
+        return rows
 
     def get_user_permissions(self, user_id: int) -> List[str]:
         """获取用户的所有权限编码列表（仅通过组织路径，含祖先组织继承）"""
+        # [P0-2a] new 模式由解析后的权限集单次 JOIN 得出权限码。
+        from meta.core.permission_flags import get_resolver_mode
+        if get_resolver_mode() == 'new':
+            from meta.core.permission_grant_resolver import resolve_permission_codes
+            return resolve_permission_codes(self.ds, user_id)
+
         org_ids = self._get_user_effective_org_ids(user_id)
         if not org_ids:
             return []

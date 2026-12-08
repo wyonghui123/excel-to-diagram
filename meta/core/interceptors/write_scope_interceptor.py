@@ -2230,28 +2230,38 @@ class WriteScopeInterceptor(Interceptor):
         """
         if not user_id:
             return []
+        # [P0-2a] 缓存键区分 legacy / resolver，避免影子结果污染正式缓存。
+        from meta.core.permission_flags import get_resolver_mode
+        mode = get_resolver_mode()
+        cache_key = '_role_ids_cache_resolver' if mode == 'new' else '_role_ids_cache'
         try:
             from flask import g
             if hasattr(g, 'current_user') and g.current_user:
-                cached = g.current_user.get('_role_ids_cache')
+                cached = g.current_user.get(cache_key)
                 if cached is not None:
                     return cached
         except Exception:
             pass
 
         try:
-            from meta.core.hook_registry import get_hook
-            OrgService = get_hook('org.service')
-            org_ids = OrgService(context.data_source).get_user_effective_org_ids(user_id)
-            if not org_ids:
-                return []
-            placeholders = ','.join('?' * len(org_ids))
-            rows = context.data_source.execute(
-                f"SELECT DISTINCT gr.permission_set_id FROM org_permission_sets gr "
-                f"WHERE gr.org_id IN ({placeholders})",
-                org_ids
-            ).fetchall()
-            role_ids = [r[0] for r in rows]
+            if mode == 'new':
+                from meta.core.permission_grant_resolver import resolve_permission_set_ids
+                role_ids = resolve_permission_set_ids(context.data_source, user_id)
+            else:
+                from meta.core.hook_registry import get_hook
+                OrgService = get_hook('org.service')
+                org_ids = OrgService(context.data_source).get_user_effective_org_ids(user_id)
+                if not org_ids:
+                    return []
+                placeholders = ','.join('?' * len(org_ids))
+                rows = context.data_source.execute(
+                    f"SELECT DISTINCT gr.permission_set_id FROM org_permission_sets gr "
+                    f"WHERE gr.org_id IN ({placeholders})",
+                    org_ids
+                ).fetchall()
+                role_ids = [r[0] for r in rows]
+                from meta.core.permission_grant_resolver import shadow_compare
+                shadow_compare('write_scope_interceptor', context.data_source, user_id, role_ids)
         except Exception as e:
             logger.debug(f'_get_user_role_ids failed for user {user_id}: {e}')
             role_ids = []
@@ -2260,7 +2270,7 @@ class WriteScopeInterceptor(Interceptor):
         try:
             from flask import g
             if hasattr(g, 'current_user') and g.current_user:
-                g.current_user['_role_ids_cache'] = role_ids
+                g.current_user[cache_key] = role_ids
         except Exception:
             pass
         return role_ids

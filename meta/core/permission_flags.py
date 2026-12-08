@@ -44,6 +44,19 @@ def set_flag(flag_name: str, value: bool) -> None:
     _FLAGS[flag_name] = value
 
 
+# 有效权限集解析器模式（规格 §11.7 / P0-2a）
+#   legacy — 各入口保留原实现（默认，行为与改造前一致）
+#   shadow — 原实现返回，同时调用解析器比对并记录差异
+#   new    — 五个入口统一走 permission_grant_resolver
+_RESOLVER_MODES = ('legacy', 'shadow', 'new')
+
+
+def get_resolver_mode() -> str:
+    """读取 PERMISSION_RESOLVER_MODE，非法值回退 legacy。"""
+    mode = (os.environ.get('PERMISSION_RESOLVER_MODE') or 'legacy').strip().lower()
+    return mode if mode in _RESOLVER_MODES else 'legacy'
+
+
 def get_all_flags() -> Dict[str, bool]:
     """获取所有 flag 状态"""
     return {k: is_enabled(k) for k in _FLAGS}
