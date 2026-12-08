@@ -43,7 +43,6 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from meta.core import platform_modules  # noqa: E402
 from meta.core.platform_modules import (  # noqa: E402
     CLOSABLE_PLATFORM_MODULES,
     ENV_DISABLED_PLATFORM_MODULES,
