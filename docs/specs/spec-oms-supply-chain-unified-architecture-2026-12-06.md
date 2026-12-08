@@ -1,6 +1,6 @@
 # 全渠道供应链对象统一架构（OMS / 零售 / 电商）
 
-> 状态：**评审稿 v13（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6、v21 B1–B3 架构调整方案、v22 头部高并发工程范式（异步建行/预留 TTL/分组批量）、v23 合单为事实层缺口（订单↔包裹 M:N）、v24 B2C 场景全量扫描 G1–G10、v25 G1/G2 调整、v26 定稿 G1 展开在订单行父子层（复用 parent_line_id））**
+> 状态：**评审稿 v13（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6、v21 B1–B3 架构调整方案、v22 头部高并发工程范式（异步建行/预留 TTL/分组批量）、v23 合单为事实层缺口（订单↔包裹 M:N）、v24 B2C 场景全量扫描 G1–G10、v25 G1/G2 调整、v26 定稿 G1 展开在订单行父子层（复用 parent_line_id）、v27 缺口依赖分层与独立项细化（G3/G4/G9 复用既有对象））**
 > 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据、v4 逆向与拒收、v5 二次深入、v6 横向研究）
 > 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
 > 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
@@ -1831,13 +1831,13 @@ SELECT DISTINCT ol.order_id
 |---|---|---|---|---|
 | **G1** | **组合品/捆绑履约** | `item_structure_explode_service` 只放行 production 用途、且无业务调用方；订单行父子字段（`parent_line_id`/`component_no`）已存在但未接 BOM | 展开点错（应在**订单行父子层**） | 高 |
 | **G2** | **虚拟/服务行**（充值、服务、备注行） | 开关 `type_definitions.delivery_relevant` 已存在且完成度已尊重，缺的是**数据配置 + 编排闸门** | 编排上线后若不判，服务行会卡完成度 | 中（V1 已闭环） |
-| **G3** | **风控挂起（hold）** | 无 hold 字段 | “确认即路由”会在风控未过时错误建行/占库存 | 高 |
+| **G3** | **风控挂起（hold）** | 通用挂起表 `holds`（`rule_hold.yaml`）已存在（`object_type`+`record_id`+`rule_key`，active=`released_at IS NULL`），未接编排闸门 | 缺的是“编排前置判定”，不是字段 | 高 |
 | **G4** | **预售/定金** | 无 `promise_type`；预留只有短 TTL | 定金单预留无法跨 15–30 天；尾款支付无触发点 | 高 |
 | **G5** | **渠道库存配额** | 可用量只有物理口径 | 大促缺“线上/门店/B2B 各留多少”的控制层 | 高 |
-| G6 | 发货后改地址/拦截 | 无在途指令对象 | 只能人工线下处理，无回执与审计 | 中 |
-| G7 | 换货 | `return_type=exchange` 有值，但无“换货单→新履约”关联 | 易重复计销量/收入 | 中 |
-| G8 | 退货到店（BORIS）/ 缺货补发 | 退货入库地点未限制类型；补发靠新行 | 门店退货的货权与库存归属不清 | 中 |
-| G9 | 一票多箱 | `waybill_no` 在抬头 | 已在 §2.7.13.7 记录 | 中 |
+| G6 | 发货后改地址/拦截 | 通用 `change_requests` 已存在（`target_object_type`/`reason_code`/`status`），未接交付域 | 只需把 `target_object_type='delivery'` 接上，不建新对象 | 中 |
+| G7 | 换货 | `document_type` 类别枚举只有 `return`，**无 `exchange`**；也无“换货单→新履约”关联 | 需补枚举值 + `sales_orders.replacement_of_order_id` | 中 |
+| G8 | 退货到店（BORIS）/ 缺货补发 | 退货 = `sales_orders`（`document_type=return`），`deliveries.return_to` 已有；未限制退货入库地点类型 | 缺地点类型校验，不缺对象 | 中 |
+| G9 | 一票多箱 | 抬头 `waybill_no`/`tracking_no` 已有，`handling_unit` + `delivery_line.hu_no` 已有；缺箱级回传 | 只在 `handling_units` 补 `tracking_no`，不建包裹表 | 中 |
 | G10 | 大件预约配送时段 | 交付无时间窗字段 | 家具/家电类无法承诺时段 | 低 |
 
 #### 2.7.14.1 G1 组合品：展开在「订单行（父子）」（v26 定稿）
@@ -1926,13 +1926,100 @@ Oracle 把这类规则放在 Order Promising 下的 Allocation Rules，与 ATP /
 - **G8 BORIS**：`return_orders.receiving_location_id` 允许门店；入库仍走 `inventory_transactions`，货权不变。
 - **G10 预约时段**：交付加 `delivery_window_start/end`，P2。
 
-#### 2.7.14.7 对 v464 的净增量（v26 定稿）
+#### 2.7.14.7 对 v464 的净增量（v27 收敛，明细见 §2.7.15.5）
 
-新增可空列：`sales_orders.hold_status`、`sales_order_schedules.promise_type`；改可空：`deliveries.order_id`。**组合品零新增列**（复用 `sales_order_lines.parent_line_id` / `component_no` / `billing_relevance`）。规则改动 2 处：父行有 active 子行时派生 `not_applicable`；G2 编排闸门复用 `delivery_relevant`。R-SCH-3、公式 ①②、R-DN-1 均不变。
+v26 曾拟新增 `sales_orders.hold_status` 与预留三列，经 §2.7.15.2 核查后**撤销**（`holds` / `valid_to` / `peg_type` / `reservation_key` 均已存在）。收敛后的净增量：新增可空列 `sales_order_schedules.promise_type`、`sales_orders.replacement_of_order_id`、`deliveries.delivery_window_start/end`、`handling_units.tracking_no`/`carrier_name`；`deliveries.order_id` 改可空。**组合品、服务行、风控挂起、退货到店、改址拦截五项零新增主干列**。规则改动 2 处：父行有 active 子行时派生 `not_applicable`；G2 编排闸门复用 `delivery_relevant`。R-SCH-3、公式 ①②、R-DN-1 均不变。
 
 **总结**（v26 定稿）：B2C 真正的结构性漏洞只有一个——**组合品展开**，且落点是**订单行父子层**（字段已存在，只差 BOM 展开接线）；G2 服务行是**配置 + 闸门问题**（`delivery_relevant` 与完成度聚合都已就绪，现网无自动建计划行路径）。其余八项是缺字段或缺辅助对象。这也解释了为什么“头部产品的对象数量并不比我们多”：它们把这些差异放在**展开、配额、挂起、预售**四个配置层，而不是新增主干对象。
 
-### 2.8 其他头部产品的补充研究（第一部分 / 第二部分）
+### 2.7.15 其余缺口的依赖分层与独立项细化（v27）
+
+> 结论：G1/G2 是结构项（已定稿）；**G3/G4/G5 与 G7/G8 强耦合**于编排/承诺链与逆向链，必须随主链一起设计；**G6/G9/G10 相互独立**，可单独立项、单独排期。核查还发现 G3/G4/G6/G9 在 v24 的“新增对象/新增列”假设大部分可以撤销——四项都能挂在既有通用对象上。
+
+#### 2.7.15.1 依赖分层矩阵
+
+| 层 | 缺口 | 为什么在这一层 | 前置依赖 | 能否独立交付 |
+|---|---|---|---|---|
+| **A 编排/承诺链** | G3 风控挂起 | 必须在“建计划行 / 建执行行 / 占预留”之前判定 | 编排 worker（G1/G2 同一入口） | 否 |
+| A | G4 预售/定金 | 改预留有效期与尾款触发点，与编排同一事务边界 | G3 闸门、预留 TTL | 否 |
+| A | G5 渠道配额 | 只改 `available_qty(channel)` 单一聚合点，但口径须与承诺一致 | 可用量 API 单点（SP4） | 部分（规则表可先建） |
+| **B 逆向链** | G7 换货 | 换货 = 退货 + 新履约，需要“替换单”关联与销量口径 | 退货链（`sales_orders` + `document_type=return`） | 否 |
+| B | G8 BORIS | 依赖退货入库地点校验与货权规则 | 同 G7 | 否 |
+| **C 独立** | G6 在途改址/拦截 | 只写 `change_requests`，不碰数量账 | 无（仅需 delivery 存在） | **是** |
+| C | G9 一票多箱 | 只在箱级补回传字段，抬头与数量账不变 | 无（`handling_unit` + `delivery_line.hu_no` 已存在） | **是** |
+| C | G10 预约时段 | 只给交付单加时间窗，承诺/执行链路零改动 | 无 | **是** |
+
+**分层判据**：是否改变**数量账或完成度口径**。改变 ⇒ A/B（必须与主链同批设计、同批回归）；不改变 ⇒ C（可独立排期、独立验证、独立回滚）。
+
+#### 2.7.15.2 四项假设纠错（撤销新增对象/新增列）
+
+| 缺口 | 原假设（v24） | 核查事实 | 修正 |
+|---|---|---|---|
+| **G3** | 新增 `sales_orders.hold_status` + `hold_reason` | 已有通用挂起表 `holds`（`rule_hold.yaml`）：`object_type` + `record_id` + `rule_key`，唯一索引 `uq_holds_active` 只在 `released_at IS NULL` 时生效；文件头 L4 明示“单据侧不落 hold_state 冗余列”，释放 = 写 `released_by`/`released_at` 不删行（历史可追溯） | **零新增列**。以 `object_type='sales_order'` + `rule_key`（如 `credit_check` / `fraud_review`）挂起，编排闸门只查“是否存在 active hold”。待确认 V2：`object_type` 现有取值是否已含 `sales_order`（现仅见 case 用例） |
+| **G4** | 预留新增 `expires_at` / `reservation_type` / `idempotency_key` | `inventory_reservation.yaml` 已有 `valid_from`(L403) / `valid_to`(L412，注释“过期批处理依据”)、`peg_type`(hard/soft, L344)、`reservation_key`(唯一索引 L529)；`expire_reservations()`(L630) 已按 `valid_to` 批处理 | **预留零新增列**。`valid_to` = 尾款截止；`peg_type=soft` 表定金占位；`reservation_key` 作幂等键。唯一新增是计划行 `promise_type`（stock/preorder/backorder） |
+| **G6** | 新增 `delivery_change_request` 对象 | 已有通用 `change_requests`：`target_object_type` / `target_object_id` / `target_revision_no` / `reason_code` / `summary` / `status` / `applied_revision_no`，审批通过后经统一写漏斗生效 | **不建新对象**。`target_object_type='delivery'`，指令类型落 `reason_code`（reroute / intercept / return_to_sender）；只有需要独立查询承运商回执号时才加 `external_ref_no`（可选） |
+| **G9** | 新增 `delivery_packages` 表 | 已有 `handling_unit`（HU/LPN：`handling_units` / `handling_unit_items` / `hu_transactions`），`delivery_line` 已有 `hu_no` / `hu_type`(L363/L372)；抬头 `deliveries.waybill_no` / `tracking_no` 已有 | **不建新表**。箱级回传只在 `handling_units` 补 `tracking_no` / `carrier_name` 可空列；`deliveries.waybill_no` 语义收敛为“主运单号”。待确认 V3：`handling_unit` 当前无 delivery/waybill 外键，关联暂经 `delivery_line.hu_no` 反查；若一个 HU 可跨交付单，才需补 `handling_units.delivery_id` |
+
+#### 2.7.15.3 独立项细化（G6 / G9 / G10）
+
+**G6 在途改址 / 拦截（P1，零新表）**
+
+| 项 | 约定 |
+|---|---|
+| 写入对象 | `change_requests`，`target_object_type='delivery'`，`target_object_id=deliveries.id`，`target_revision_no` 记录受理时的单据版本 |
+| 指令类型 | `reason_code` ∈ reroute / intercept / return_to_sender（配置值，不加枚举列） |
+| 状态流 | submitted → approved → applied / failed；`applied_revision_no` 回写生效版本 |
+| 数量账影响 | **零**。不写 `inventory_transactions`、不改 `delivery_line.qty`、不改 `delivered_qty` |
+| 承运商回执 | 有独立回执号时写 `external_ref_no`（可选列）；无则写 `summary`，不阻断 |
+| 禁止项 | 已 shipped 的交付行禁止直接 UPDATE 地址/数量（与 §2.5.1 change order 口径一致）；拦截后若需退货，走逆向链而不是本地改数 |
+| 验收 | 一张既有表 + 一条状态流，交付单零新增指令字段 |
+
+**G9 一票多箱（P1，零新表）**
+
+| 项 | 约定 |
+|---|---|
+| 箱模型 | 箱 = `handling_units`（HU/LPN）；箱内明细 = `handling_unit_items` |
+| 交付↔箱 | `delivery_line.hu_no` 是“该行货在某箱”的分配；一票多箱 = 1 `delivery` + N `handling_unit` + 按箱拆分的 `delivery_line` |
+| 箱级回传 | `handling_units.tracking_no` / `carrier_name`（可空）；抬头 `waybill_no` = 主运单，`tracking_no` 保留兼容 |
+| 对账 | 箱级件数/重量汇总须等于抬头汇总；不一致只告警，不阻断开单 |
+| 待确认 V3 | 若一个 HU 可能跨交付单，则补 `handling_units.delivery_id`；否则不加列 |
+| 验收 | 零新表；箱级轨迹可查询；抬头 `waybill_no` 语义唯一 |
+
+**G10 大件预约时段（P2，独立）**
+
+| 项 | 约定 |
+|---|---|
+| 字段 | `deliveries.delivery_window_start` / `delivery_window_end`（可空） |
+| 与月台预约的区别 | `transport_appointment` 是**仓库月台**预约（不产账、不建任务、不改单据状态），不能承载“面向收货人的到家时段”；两者不许复用 |
+| 生效范围 | 由配置控制（大件类目 / `delivery_mode=home_delivery`），不新增枚举列、不改 `delivery` 状态机 |
+| 承诺链影响 | 只作为承诺输出的一部分展示；不参与 `promised_qty` 计算、不改 `delivered_qty` |
+| 验收 | 2 个可空列，承诺/执行/对账公式零改动 |
+
+#### 2.7.15.4 强耦合三项的接口约定（G3 / G4 / G5）
+
+1. **G3 闸门位置**：worker 取到编排事件后、创建计划行/执行行之前判定。存在 active hold ⇒ 不建行、预留保持 `soft` 并延长 `valid_to`；hold 释放 ⇒ 事件重新入队；判定为拒绝 ⇒ 走取消。**禁止 hold 期间直接取消订单**（会丢真实订单）。
+2. **G4 触发点**：尾款支付事件写 outbox 后触发编排；`promise_type=preorder` 的 soft 预留 `valid_to` = 尾款截止；未付尾款禁与现货合单（§2.7.13.5）。`backorder` 用同一枚举表达缺货待补，不新增状态。
+3. **G5 接入点唯一**：只在 `available_qty(channel)` 内做 `min(物理可用, 配额剩余)`，只读聚合、不落库存；禁止渠道各自拼 SQL（与 §2.4.3 SP4 一致）。
+4. **同批回归**：三项都改“能否建行/能占多少”，必须与 G1/G2 编排闸门共用同一套回归（建行数、预留量、完成度三组断言）。
+
+#### 2.7.15.5 v464 净增量再收敛（v27 定稿）
+
+**新增可空列（5 组）**
+
+| 列 | 归属缺口 | 说明 |
+|---|---|---|
+| `sales_order_schedules.promise_type` | G4 | stock / preorder / backorder |
+| `sales_orders.replacement_of_order_id` | G7 | 换货替换单指向原单；来源标记 `replacement` 不计二次销量 |
+| `deliveries.delivery_window_start` / `delivery_window_end` | G10 | 到家时段，可空 |
+| `handling_units.tracking_no` / `carrier_name` | G9 | 箱级回传 |
+| `deliveries.order_id` 改可空 | 合单 v23 | 一个交付单可挂多订单行 |
+| `change_requests.external_ref_no`（可选） | G6 | 仅当需要独立查询承运商回执号 |
+
+**撤销的假设**：`sales_orders.hold_status`（复用 `holds`）、预留 `expires_at` / `reservation_type` / `idempotency_key`（复用 `valid_to` / `peg_type` / `reservation_key`）、`delivery_packages` 新表（复用 `handling_unit`）。
+
+**零新增主干列**：G1 组合品（`parent_line_id` / `component_no` / `billing_relevance` 已有）、G2 服务行（`delivery_relevant` 已有）、G3 风控、G8 BORIS（`deliveries.return_to` 已有）。
+
+**仍需单独确认的两点**：V2 `holds.object_type` 是否已含 `sales_order`；V3 `handling_unit` 是否需要 `delivery_id` 外键。两点都不改变上面的列清单，只影响实现方式（加值 vs 加列）。
 
 > 检查对象：IBM Sterling OMS、Fluent Commerce、中国电商 OMS（聚水潭 / 旺店通）。
 > 只记录 Oracle/Dynamics 未覆盖或表达更优的机制，避免与 §2.4–§2.6 重复。结论：**有补充，集中在库存节点组与两级 ATS、拆单上限与拒绝履约行、寻源评分审计、平台接入与售后类型四块。**
