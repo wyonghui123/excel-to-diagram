@@ -31,7 +31,9 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import is_blank as _blank
+from meta.core.feature_flags import is_enabled
 from meta.core.rounding import round_by_mode
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.payment_term_schedule_service import add_months
 from meta.services.sales_order_guard_service import (
     SalesOrderGuardError,
@@ -43,6 +45,10 @@ logger = logging.getLogger(__name__)
 ORDER_TABLE = 'sales_orders'
 LINE_TABLE = 'sales_order_lines'
 SCHEDULE_TABLE = 'sales_order_schedules'
+PLAN_TABLE = 'sales_order_billing_plans'
+
+#: [OMS T13] 开票计划读写切换开关；off 走旧表，on 走新表
+SPLIT_FLAG = 'oms_split_billing'
 
 RELEVANCE_PLAN = 'plan'
 METHOD_FIXED_PRICE = 'fixed_price'
@@ -235,8 +241,11 @@ class BillingPlanService:
         for index, percent in enumerate(percentages):
             row = self._build_row(order, line, first_no + index, index,
                                   anchor, interval, lead_days, percent)
-            self.guard.validate_schedule_write(row, None, True,
-                                               system_generated=True)
+            if is_enabled(SPLIT_FLAG):
+                self.guard.validate_billing_plan_write(row, None, True)
+            else:
+                self.guard.validate_schedule_write(row, None, True,
+                                                   system_generated=True)
             row['id'] = self._insert(row)
             row['created'] = True
             rows.append(row)
@@ -265,11 +274,45 @@ class BillingPlanService:
         return rows
 
     def _load_billing_schedules(self, line_id: Any) -> List[Dict[str, Any]]:
+        if is_enabled(SPLIT_FLAG):
+            return self._load_billing_plans(line_id)
         columns = ', '.join(SCHEDULE_FIELDS)
         return self.ds.query(
             f'SELECT {columns} FROM {SCHEDULE_TABLE} '
             f'WHERE line_id = ? AND schedule_kind = ? '
             f'ORDER BY schedule_no, id', [line_id, KIND_BILLING])
+
+    def _load_billing_plans(self, line_id: Any) -> List[Dict[str, Any]]:
+        """[OMS T13] 新表读取，字段名归一为旧 schedule 形状。"""
+        scope, scope_params = tenant_condition(
+            PLAN_TABLE, self.ds, column_prefix='p.')
+        where = 'p.order_line_id = ?'
+        if scope:
+            where += f' AND {scope}'
+        rows = self.ds.query(
+            f'SELECT p.id, p.order_line_id, p.plan_no, p.billing_percent, '
+            f'p.billing_fixed_amount, p.billing_amount, p.due_date, '
+            f'p.billing_status, p.billed_amount FROM {PLAN_TABLE} p '
+            f'WHERE {where} ORDER BY p.plan_no, p.id',
+            [line_id] + scope_params)
+        return [self._plan_to_schedule(row) for row in rows]
+
+    @staticmethod
+    def _plan_to_schedule(row: Dict[str, Any]) -> Dict[str, Any]:
+        billing_status = str(row.get('billing_status') or '')
+        return {
+            'id': row.get('id'),
+            'line_id': row.get('order_line_id'),
+            'schedule_no': row.get('plan_no'),
+            'promised_date': row.get('due_date'),
+            'promised_qty': None,
+            'billing_percent': row.get('billing_percent'),
+            'billing_fixed_amount': row.get('billing_fixed_amount'),
+            'billed_amount': row.get('billed_amount'),
+            'billing_status': 'full' if billing_status == 'billed' else 'none',
+            'status': 'cancelled' if billing_status == 'cancelled'
+            else STATUS_PLANNED,
+        }
 
     # ------------------------------------------------------------ 判定
 
@@ -362,6 +405,24 @@ class BillingPlanService:
         promised = add_months(anchor, index * interval) \
             + timedelta(days=lead_days)
         now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        if is_enabled(SPLIT_FLAG):
+            net_amount = Decimal(str(line.get('net_amount') or 0))
+            amount = _round(percent / HUNDRED * net_amount)
+            return {
+                'order_line_id': line['id'],
+                'plan_no': schedule_no,
+                'milestone_code': None,
+                # 生成器只产比例期次；固定金额期次由人工维护
+                'billing_basis': 'percent',
+                'billing_percent': float(percent),
+                'billing_fixed_amount': None,
+                'billing_amount': float(amount),
+                'due_date': promised.strftime('%Y-%m-%d'),
+                'billing_status': STATUS_PLANNED,
+                'billed_amount': 0,
+                'created_at': now,
+                'updated_at': now,
+            }
         return {
             'order_id': order['id'],
             'line_id': line['id'],
@@ -383,10 +444,11 @@ class BillingPlanService:
         }
 
     def _insert(self, row: Dict[str, Any]) -> int:
+        table = PLAN_TABLE if is_enabled(SPLIT_FLAG) else SCHEDULE_TABLE
         columns = ', '.join(row)
         placeholders = ', '.join(['?'] * len(row))
         cur = self.ds.execute(
-            f'INSERT INTO {SCHEDULE_TABLE} ({columns}) '
+            f'INSERT INTO {table} ({columns}) '
             f'VALUES ({placeholders})', list(row.values()))
         return int(cur.lastrowid)
 

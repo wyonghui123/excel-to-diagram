@@ -8,6 +8,7 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
+from meta.core.feature_flags import set_flag
 from meta.services.billing_plan_service import (
     BillingPlanError,
     BillingPlanService,
@@ -19,11 +20,23 @@ from meta.tests.factories._billing_plan_helpers import (
     LINE_TM,
     ORDER_ID,
     add_line,
+    add_plan,
     add_schedule,
     build_conn,
+    list_plans,
     list_schedules,
     make_ds,
 )
+
+
+@pytest.fixture
+def split_billing_on():
+    """[OMS T13] 打开新表读写开关，用例结束后恢复 off。"""
+    set_flag('oms_split_billing', True)
+    try:
+        yield
+    finally:
+        set_flag('oms_split_billing', False)
 
 
 def _service(conn):
@@ -190,3 +203,57 @@ def test_generate_returns_empty_without_plan_lines():
 
     assert _service(conn).generate_for_order(ORDER_ID) == []
     assert list_schedules(conn, LINE_DELIVERY) == []
+
+
+# ---------------------------------------------------------------- flag on
+
+def test_generate_with_split_flag_writes_new_table(split_billing_on):
+    conn = build_conn()
+    add_line(conn, LINE_TM, period_count=3, interval=1,
+             anchor='2026-01-15', net_amount=1000.0)
+
+    created = _service(conn).generate_for_order(ORDER_ID)
+
+    plans = list_plans(conn, LINE_TM)
+    assert len(plans) == 3
+    assert len(created) == 3
+    # 旧表不应再新增 billing 行
+    assert list_schedules(conn, LINE_TM) == []
+    assert [row['plan_no'] for row in plans] == [1, 2, 3]
+    assert [row['billing_basis'] for row in plans] == ['percent'] * 3
+    assert [row['due_date'] for row in plans] == [
+        '2026-01-15', '2026-02-15', '2026-03-15']
+    # billing_amount = 比例 × 行净额（1000），末期吸尾差
+    assert [row['billing_amount'] for row in plans] == pytest.approx(
+        [333.333, 333.333, 333.334])
+    assert sum(row['billing_amount'] for row in plans) == pytest.approx(1000.0)
+    for row in plans:
+        assert row['billing_status'] == 'planned'
+        assert row['billed_amount'] == 0
+
+
+def test_generate_with_split_flag_idempotent(split_billing_on):
+    conn = build_conn()
+    add_line(conn, LINE_TM, period_count=3, interval=1, anchor='2026-01-15')
+    service = _service(conn)
+    service.generate_for_order(ORDER_ID)
+
+    created = service.generate_for_order(ORDER_ID)
+
+    assert created == []
+    assert len(list_plans(conn, LINE_TM)) == 3
+    assert list_schedules(conn, LINE_TM) == []
+
+
+def test_generate_with_split_flag_skips_when_plan_billed(split_billing_on):
+    conn = build_conn()
+    add_line(conn, LINE_TM, period_count=3, interval=1, anchor='2026-01-15')
+    add_plan(conn, LINE_TM, plan_no=1, billing_amount=1000,
+             billing_status='billed', billed_amount=400.0)
+
+    created = _service(conn).generate_for_order(ORDER_ID)
+
+    plans = list_plans(conn, LINE_TM)
+    assert created == []
+    assert len(plans) == 1
+    assert plans[0]['billed_amount'] == pytest.approx(400.0)

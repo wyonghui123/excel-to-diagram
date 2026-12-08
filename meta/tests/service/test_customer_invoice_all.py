@@ -13,6 +13,7 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
+from meta.core.feature_flags import set_flag
 from meta.services.customer_invoice_service import (
     CREDIT_DOC_FLOW_RULE_ID,
     PLAN_DOC_FLOW_RULE_ID,
@@ -44,6 +45,8 @@ from meta.tests.factories._customer_invoice_helpers import (
     get_header,
     get_lines,
     get_schedules,
+    delete_schedule,
+    make_billing_plan,
     make_billing_schedule,
     make_ds,
     make_order,
@@ -1209,6 +1212,65 @@ def test_plan_post_derives_full_order_with_other_lines():
     result = service.recompute_order_billing(ORDER_ID)
 
     assert result['billing_status'] == 'full'
+
+
+# ------------------------------------------------ [OMS T13] 切读新表（flag on）
+
+@pytest.fixture
+def split_billing_on():
+    set_flag('oms_split_billing', True)
+    try:
+        yield
+    finally:
+        set_flag('oms_split_billing', False)
+
+
+def _plan_row(conn, plan_id=BILLING_SCHEDULE_ID):
+    return fetch_one(
+        conn, 'SELECT * FROM sales_order_billing_plans WHERE id = ?',
+        [plan_id])
+
+
+def _use_plan_table_only(conn):
+    """删掉旧表 billing 行，改播同 id 的新表行（验证 schedule_id 原值穿透）。"""
+    delete_schedule(conn, BILLING_SCHEDULE_ID)
+    make_billing_plan(conn, BILLING_SCHEDULE_ID, line_id=ORDER_LINE_PLAN,
+                      percent=100, due_date='2026-11-15')
+    conn.commit()
+
+
+def test_split_flag_create_from_schedule_reads_plan_table(split_billing_on):
+    conn = build_conn()
+    _use_plan_table_only(conn)
+
+    result = _from_schedule(conn)
+
+    line = get_lines(conn, result['id'])[0]
+    assert line['schedule_id'] == BILLING_SCHEDULE_ID
+    assert Decimal(str(line['billing_percent'])) == Decimal('100')
+    assert Decimal(str(line['net_amount'])) == Decimal('1000')
+
+
+def test_split_flag_post_and_reverse_write_back_plan_table(split_billing_on):
+    conn = build_conn()
+    _use_plan_table_only(conn)
+
+    service, created = _posted_plan_invoice(conn)
+
+    plan = _plan_row(conn)
+    assert Decimal(str(plan['billed_amount'])) == Decimal('1000')
+    assert plan['billing_status'] == 'billed'
+    # 旧表行没有复活
+    assert _schedule_row(conn) is None
+    order = fetch_one(
+        conn, 'SELECT billing_status FROM sales_orders WHERE id = ?',
+        [ORDER_ID])
+    assert order['billing_status'] == 'partial'
+
+    service.reverse(created['id'], '客户取消')
+    plan = _plan_row(conn)
+    assert Decimal(str(plan['billed_amount'])) == Decimal('0')
+    assert plan['billing_status'] == 'planned'
 
 
 def test_plan_reverse_rolls_back_schedule_billed():

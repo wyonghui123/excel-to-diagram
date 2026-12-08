@@ -16,6 +16,8 @@ SHIPMENT_LINE_TABLE = 'shipment_lines'
 ORDER_TABLE = 'sales_orders'
 ORDER_LINE_TABLE = 'sales_order_lines'
 ORDER_SCHEDULE_TABLE = 'sales_order_schedules'
+#: [OMS T13] 开票计划新表（id 与旧 billing 期次一一对应）
+BILLING_PLAN_TABLE = 'sales_order_billing_plans'
 PAYMENT_TERM_TABLE = 'payment_terms'
 PAYMENT_TERM_LINE_TABLE = 'payment_term_lines'
 TYPE_TABLE = 'type_definitions'

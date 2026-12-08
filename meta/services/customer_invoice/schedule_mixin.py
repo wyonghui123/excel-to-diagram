@@ -9,10 +9,13 @@ from decimal import Decimal
 from typing import Any, Dict, List
 
 from meta.core.billing_readiness import evaluate, first, quantity_check
+from meta.core.feature_flags import is_enabled
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.customer_invoice.constants import (
     ORDER_TABLE,
     ORDER_LINE_TABLE,
     ORDER_SCHEDULE_TABLE,
+    BILLING_PLAN_TABLE,
     SOURCE_PLAN,
     SOURCE_SERVICE,
     BILLING_BASIS_PERCENT,
@@ -37,6 +40,9 @@ from meta.services.customer_invoice.common import (
 )
 
 logger = logging.getLogger('meta.services.customer_invoice_service')
+
+#: [OMS T13] 开票计划新表读写切换开关
+SPLIT_BILLING_FLAG = 'oms_split_billing'
 
 
 class ScheduleSourceMixin:
@@ -248,15 +254,58 @@ class ScheduleSourceMixin:
         "   AND o.status IN ('confirmed', 'closed') "
         % (ORDER_SCHEDULE_TABLE, ORDER_LINE_TABLE, ORDER_TABLE))
 
+    #: [OMS T13] 切读后到期清单改由新表提供（billing_status='planned' 即未开满）
+    _DUE_PLAN_SELECT = (
+        "SELECT o.order_no, ol.line_no, p.id AS schedule_id, "
+        "       p.plan_no AS schedule_no, p.due_date AS promised_date, "
+        "       ol.order_id AS order_id, p.order_line_id AS line_id, "
+        "       NULL AS promised_qty, "
+        "       p.billing_percent AS billing_percent, "
+        "       p.billing_fixed_amount AS billing_fixed_amount, "
+        "       COALESCE(ol.net_amount, 0) AS net_amount, "
+        "       ROUND(COALESCE(p.billing_fixed_amount, "
+        "                   COALESCE(p.billing_percent, 0) / 100.0 "
+        "                   * COALESCE(ol.net_amount, 0)), 4) AS period_amount, "
+        "       COALESCE(p.billed_amount, 0) AS billed_amount, "
+        "       ROUND(COALESCE(p.billing_fixed_amount, "
+        "                   COALESCE(p.billing_percent, 0) / 100.0 "
+        "                   * COALESCE(ol.net_amount, 0)) "
+        "             - COALESCE(p.billed_amount, 0), 4) AS remaining_amount, "
+        "       CASE p.billing_status WHEN 'billed' THEN 'full' "
+        "            ELSE 'none' END AS billing_status, "
+        "       CASE p.billing_status WHEN 'cancelled' THEN 'cancelled' "
+        "            ELSE 'planned' END AS schedule_status, "
+        "       o.status AS order_status "
+        "  FROM %s p "
+        "  JOIN %s ol ON ol.id = p.order_line_id "
+        "  JOIN %s o  ON o.id = ol.order_id "
+        " WHERE p.billing_status = 'planned' "
+        "   AND ol.billing_relevance = 'plan' "
+        "   AND p.due_date <= ? "
+        "   AND o.status IN ('confirmed', 'closed')"
+        % (BILLING_PLAN_TABLE, ORDER_LINE_TABLE, ORDER_TABLE))
+
     def list_due_schedules(self, as_of: Any = None, order_id: Any = None,
                            page: int = 1, page_size: int = 50
                            ) -> Dict[str, Any]:
         """到期开票期次只读清单（不产生任何写操作）。"""
         as_of_text = _date_text(as_of) if not _blank(as_of) else _today()
+        use_plan = is_enabled(SPLIT_BILLING_FLAG)
+        scope, scope_params = ('', [])
+        if use_plan:
+            select = self._DUE_PLAN_SELECT
+            params: List[Any] = [as_of_text]
+            scope, scope_params = tenant_condition(
+                BILLING_PLAN_TABLE, self.ds, column_prefix='p.')
+            if scope:
+                select += ' AND ' + scope
+                params += scope_params
+        else:
+            select = self._DUE_SCHEDULE_SELECT
+            params = [SCHEDULE_BILLING_KIND, as_of_text]
         where = ''
-        params: List[Any] = [SCHEDULE_BILLING_KIND, as_of_text]
         if not _blank(order_id):
-            where = ' AND s.order_id = ?'
+            where = ' AND ol.order_id = ?'
             params.append(order_id)
         try:
             page = max(int(page or 1), 1)
@@ -270,22 +319,39 @@ class ScheduleSourceMixin:
         offset = (page - 1) * page_size
 
         rows = self.ds.query(
-            self._DUE_SCHEDULE_SELECT + where
-            + ' ORDER BY s.promised_date, o.order_no, s.schedule_no'
+            select + where
+            + ' ORDER BY promised_date, order_no, schedule_no'
             + ' LIMIT ? OFFSET ?',
             params + [page_size, offset])
-        count_rows = self.ds.query(
-            'SELECT COUNT(*) AS total FROM %s s '
-            '  JOIN %s ol ON ol.id = s.line_id '
-            '  JOIN %s o  ON o.id = ol.order_id '
-            " WHERE s.schedule_kind = ? "
-            "   AND s.status IN ('planned', 'confirmed') "
-            "   AND COALESCE(s.billing_status, 'none') != 'full' "
-            "   AND ol.billing_relevance = 'plan' "
-            '   AND s.promised_date <= ? '
-            "   AND o.status IN ('confirmed', 'closed')"
-            % (ORDER_SCHEDULE_TABLE, ORDER_LINE_TABLE, ORDER_TABLE)
-            + where, params)
+        if use_plan:
+            count_sql = (
+                'SELECT COUNT(*) AS total FROM %s p '
+                '  JOIN %s ol ON ol.id = p.order_line_id '
+                '  JOIN %s o  ON o.id = ol.order_id '
+                " WHERE p.billing_status = 'planned' "
+                "   AND ol.billing_relevance = 'plan' "
+                '   AND p.due_date <= ? '
+                "   AND o.status IN ('confirmed', 'closed')"
+                % (BILLING_PLAN_TABLE, ORDER_LINE_TABLE, ORDER_TABLE))
+            if scope:
+                count_sql += ' AND ' + scope
+            count_params = [as_of_text] + scope_params + (
+                [order_id] if not _blank(order_id) else [])
+        else:
+            count_sql = (
+                'SELECT COUNT(*) AS total FROM %s s '
+                '  JOIN %s ol ON ol.id = s.line_id '
+                '  JOIN %s o  ON o.id = ol.order_id '
+                " WHERE s.schedule_kind = ? "
+                "   AND s.status IN ('planned', 'confirmed') "
+                "   AND COALESCE(s.billing_status, 'none') != 'full' "
+                "   AND ol.billing_relevance = 'plan' "
+                '   AND s.promised_date <= ? '
+                "   AND o.status IN ('confirmed', 'closed')"
+                % (ORDER_SCHEDULE_TABLE, ORDER_LINE_TABLE, ORDER_TABLE))
+            count_params = [SCHEDULE_BILLING_KIND, as_of_text] + (
+                [order_id] if not _blank(order_id) else [])
+        count_rows = self.ds.query(count_sql + where, count_params)
         total = int((count_rows[0] if count_rows else {}).get('total') or 0)
         items = []
         for row in rows:
@@ -510,11 +576,18 @@ class ScheduleSourceMixin:
             exceeded_rule = 'INVOICE_PLAN_EXCEEDED'
         value = self._db_value(_round(abs(delta), 4))
         period = self._db_value(period_amount)
+        use_plan = (not is_service) and is_enabled(SPLIT_BILLING_FLAG)
+        table = BILLING_PLAN_TABLE if use_plan else ORDER_SCHEDULE_TABLE
+        scope, scope_params = ('', [])
+        if use_plan:
+            scope, scope_params = tenant_condition(table, self.ds)
+        tenant_sql = (' AND %s' % scope) if scope else ''
         if sign > 0:
             cursor = self.ds.execute(
                 'UPDATE %s SET billed_amount = ROUND(COALESCE(billed_amount, 0) + ?, 4) '
-                'WHERE id = ? AND ROUND(COALESCE(billed_amount, 0) + ?, 4) <= ? + 0.0001'
-                % ORDER_SCHEDULE_TABLE, [value, schedule_id, value, period])
+                'WHERE id = ? AND ROUND(COALESCE(billed_amount, 0) + ?, 4) <= ? + 0.0001%s'
+                % (table, tenant_sql),
+                [value, schedule_id, value, period] + scope_params)
             if int(getattr(cursor, 'rowcount', 0) or 0) != 1:
                 raise CustomerInvoiceError(
                     '开票计划期次回写失败：累计开票金额将超过期金额 %s'
@@ -523,23 +596,24 @@ class ScheduleSourceMixin:
         else:
             cursor = self.ds.execute(
                 'UPDATE %s SET billed_amount = ROUND(COALESCE(billed_amount, 0) - ?, 4) '
-                'WHERE id = ? AND ROUND(COALESCE(billed_amount, 0) - ?, 4) >= -0.0001'
-                % ORDER_SCHEDULE_TABLE, [value, schedule_id, value])
+                'WHERE id = ? AND ROUND(COALESCE(billed_amount, 0) - ?, 4) >= -0.0001%s'
+                % (table, tenant_sql),
+                [value, schedule_id, value] + scope_params)
             if int(getattr(cursor, 'rowcount', 0) or 0) != 1:
                 raise CustomerInvoiceError(
                     '开票计划期次红冲回滚失败（id=%s）' % schedule_id,
                     field_name='schedule_id', rule=exceeded_rule)
 
         rows = self.ds.query(
-            'SELECT billed_amount FROM %s WHERE id = ?'
-            % ORDER_SCHEDULE_TABLE, [schedule_id])
+            'SELECT billed_amount FROM %s WHERE id = ?%s'
+            % (table, tenant_sql), [schedule_id] + scope_params)
         billed = _to_decimal((rows[0] if rows else {}).get('billed_amount'))
         if billed >= period_amount - EPSILON:
-            status = 'full'
+            status = 'billed' if use_plan else 'full'
         elif billed > EPSILON:
-            status = 'partial'
+            status = 'planned' if use_plan else 'partial'
         else:
-            status = 'none'
+            status = 'planned' if use_plan else 'none'
         self.ds.execute(
-            'UPDATE %s SET billing_status = ? WHERE id = ?'
-            % ORDER_SCHEDULE_TABLE, [status, schedule_id])
+            'UPDATE %s SET billing_status = ? WHERE id = ?%s'
+            % (table, tenant_sql), [status, schedule_id] + scope_params)

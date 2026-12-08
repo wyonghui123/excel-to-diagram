@@ -70,6 +70,11 @@ DEFAULT_FLAGS = {
     # 默认 true：建任务时校验 doc_ref_type ∈ task_kind_profile.allowed_doc_ref_types。
     # 回滚：EXECUTION_KERNEL_V2=false 恢复到不校验的旧行为。
     'EXECUTION_KERNEL_V2': True,
+    # [OMS 统一架构 T13 2026-12-08] 开票计划搬迁总开关（spec §6.9 S0-S3）。
+    # 默认 false：读写仍走 sales_order_schedules(schedule_kind='billing')。
+    # 打开后：billing_plan_service / 发票服务 / 守卫改读 sales_order_billing_plans；
+    # 关闭即回到旧表（v478 只复制不删旧行，可安全回退）。
+    'oms_split_billing': False,
 }
 
 

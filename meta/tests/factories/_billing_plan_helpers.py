@@ -74,6 +74,22 @@ CREATE TABLE type_definitions (
     id INTEGER PRIMARY KEY,
     delivery_relevant INTEGER DEFAULT 1
 );
+CREATE TABLE sales_order_billing_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_line_id INTEGER NOT NULL,
+    plan_no INTEGER NOT NULL,
+    milestone_code TEXT,
+    billing_basis TEXT NOT NULL DEFAULT 'percent',
+    billing_percent REAL,
+    billing_fixed_amount REAL,
+    billing_amount REAL,
+    due_date TEXT NOT NULL,
+    billing_status TEXT NOT NULL DEFAULT 'planned',
+    billed_amount REAL NOT NULL DEFAULT 0,
+    created_at TEXT,
+    updated_at TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
 """
 
 
@@ -150,6 +166,43 @@ def list_schedules(conn: sqlite3.Connection,
         sql += ' WHERE line_id = ?'
         params.append(line_id)
     sql += ' ORDER BY line_id, schedule_no, id'
+    cur = conn.execute(sql, params)
+    columns = [item[0] for item in cur.description]
+    return [dict(zip(columns, row)) for row in cur.fetchall()]
+
+
+def add_plan(conn: sqlite3.Connection, line_id: int, *,
+             plan_no: int = 1, billing_percent: float = 100.0,
+             billing_fixed_amount: float = None,
+             billing_amount: float = None,
+             due_date: str = '2026-01-10',
+             billing_status: str = 'planned',
+             billed_amount: float = 0.0) -> None:
+    """[OMS T13] 直接播种新表行（flag on 幂等 / 已开票用例）。"""
+    basis = 'fixed_amount' if billing_fixed_amount is not None else 'percent'
+    if billing_amount is None:
+        billing_amount = billing_fixed_amount if basis == 'fixed_amount' \
+            else billing_percent
+    conn.execute(
+        'INSERT INTO sales_order_billing_plans (order_line_id, plan_no, '
+        'billing_basis, billing_percent, billing_fixed_amount, '
+        'billing_amount, due_date, billing_status, billed_amount) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [line_id, plan_no, basis, billing_percent, billing_fixed_amount,
+         billing_amount, due_date, billing_status, billed_amount])
+    conn.commit()
+
+
+def list_plans(conn: sqlite3.Connection, line_id: int = None) -> list:
+    """[OMS T13] 读取新表 sales_order_billing_plans（flag on 用例）。"""
+    sql = ('SELECT id, order_line_id, plan_no, billing_basis, '
+           'billing_percent, billing_fixed_amount, billing_amount, due_date, '
+           'billing_status, billed_amount FROM sales_order_billing_plans')
+    params = []
+    if line_id is not None:
+        sql += ' WHERE order_line_id = ?'
+        params.append(line_id)
+    sql += ' ORDER BY order_line_id, plan_no, id'
     cur = conn.execute(sql, params)
     columns = [item[0] for item in cur.description]
     return [dict(zip(columns, row)) for row in cur.fetchall()]

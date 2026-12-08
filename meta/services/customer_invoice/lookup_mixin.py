@@ -10,7 +10,9 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.billing_readiness import evaluate, first, state_check
 from meta.core.doc_transform import transform
+from meta.core.feature_flags import is_enabled
 from meta.core.line_matcher import available as line_available
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.internal_trade_policy import (
     ar_quantity_basis,
     resolve_title_transfer_point_from_param,
@@ -23,6 +25,7 @@ from meta.services.customer_invoice.constants import (
     ORDER_TABLE,
     ORDER_LINE_TABLE,
     ORDER_SCHEDULE_TABLE,
+    BILLING_PLAN_TABLE,
     PAYMENT_TERM_TABLE,
     PAYMENT_TERM_LINE_TABLE,
     TYPE_TABLE,
@@ -42,6 +45,10 @@ from meta.services.customer_invoice.common import (
 )
 
 logger = logging.getLogger('meta.services.customer_invoice_service')
+
+
+#: [OMS T13] 开票计划新表读写切换开关
+SPLIT_BILLING_FLAG = 'oms_split_billing'
 
 
 class InvoiceLookupMixin:
@@ -181,9 +188,60 @@ class InvoiceLookupMixin:
     def _load_source_schedule(self, schedule_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(schedule_id):
             return None
+        # [OMS T13] 切读后原 id 穿透：flag 关闭时仍以旧表为准，避免复制后旧表回写导致新表陈旧
+        if is_enabled(SPLIT_BILLING_FLAG):
+            plan = self._load_billing_plan(schedule_id)
+            if plan is not None:
+                return plan
         rows = self.ds.query(
             'SELECT * FROM %s WHERE id = ?' % ORDER_SCHEDULE_TABLE, [schedule_id])
         return rows[0] if rows else None
+
+    def _load_billing_plan(self, plan_id: Any) -> Optional[Dict[str, Any]]:
+        """[OMS T13] 新表行归一为旧 schedule 形状；未迁移/不存在返回 None。"""
+        scope, scope_params = tenant_condition(
+            BILLING_PLAN_TABLE, self.ds, column_prefix='p.')
+        where = 'p.id = ?'
+        if scope:
+            where += ' AND %s' % scope
+        try:
+            rows = self.ds.query(
+                'SELECT p.id, p.order_line_id, p.plan_no, p.milestone_code, '
+                '       p.billing_percent, p.billing_fixed_amount, '
+                '       p.billing_amount, p.due_date, p.billing_status, '
+                '       p.billed_amount, p.created_at, p.updated_at, '
+                '       p.tenant_id, l.order_id '
+                'FROM %s p LEFT JOIN %s l ON l.id = p.order_line_id '
+                'WHERE %s' % (BILLING_PLAN_TABLE, ORDER_LINE_TABLE, where),
+                [plan_id] + scope_params)
+        except Exception:  # 新表缺失（未执行 v478）→ 回落旧表
+            return None
+        if not rows:
+            return None
+        row = rows[0]
+        billing_status = str(row.get('billing_status') or '')
+        return {
+            'id': row.get('id'),
+            'order_id': row.get('order_id'),
+            'line_id': row.get('order_line_id'),
+            'schedule_no': row.get('plan_no'),
+            'schedule_kind': SCHEDULE_BILLING_KIND,
+            'promised_date': row.get('due_date'),
+            'promised_qty': None,
+            'plant_location_id': None,
+            'milestone_code': row.get('milestone_code'),
+            'service_visit_no': None,
+            'billing_percent': row.get('billing_percent'),
+            'billing_fixed_amount': row.get('billing_fixed_amount'),
+            'billing_amount': row.get('billing_amount'),
+            'billing_status': 'full' if billing_status == 'billed' else 'none',
+            'billed_amount': row.get('billed_amount'),
+            'status': 'cancelled' if billing_status == 'cancelled'
+            else 'planned',
+            'created_at': row.get('created_at'),
+            'updated_at': row.get('updated_at'),
+            'tenant_id': row.get('tenant_id'),
+        }
 
     # ------------------------------------------------------ Wave B 计划期次
 

@@ -135,6 +135,7 @@ from typing import Any, Dict, Optional
 from meta.core.approval_status import APPROVAL_ACTIVE_ALLOWED
 from meta.core.coercion import as_float, is_blank
 from meta.core.field_freeze import assert_unlocked, policies_for
+from meta.core.feature_flags import is_enabled
 from meta.core.line_items import LineItems
 from meta.core.message_registry import t
 from meta.core.service_guard_base import DomainGuardError, ServiceGuard
@@ -262,6 +263,9 @@ _ONE_HUNDRED = Decimal('100')
 # ---------------- 计划行（R-SCH） ----------------
 SCHEDULE_OBJECT = 'sales_order_schedule'
 SCHEDULE_TABLE = 'sales_order_schedules'
+#: [OMS T13] 开票计划新表 + 读写切换开关
+PLAN_TABLE = 'sales_order_billing_plans'
+SPLIT_BILLING_FLAG = 'oms_split_billing'
 # R-SCH-10：三 kind 全部启用（service 由 B6 服务工单接线解禁）
 SCHEDULE_KINDS = ('delivery', 'billing', 'service')
 SCHEDULE_KINDS_ENABLED = ('delivery', 'billing', 'service')
@@ -1786,11 +1790,20 @@ class SalesOrderGuardService(ServiceGuard):
         if _is_blank(line_id):
             return False
         try:
-            rows = self.ds.query(
-                f'SELECT 1 FROM {SCHEDULE_TABLE} '
-                f"WHERE line_id = ? AND schedule_kind = 'billing' "
-                f"AND COALESCE(status, '') != 'cancelled' LIMIT 1",
-                [line_id])
+            if is_enabled(SPLIT_BILLING_FLAG):
+                sql, params = self._tenant_scope(
+                    PLAN_TABLE,
+                    f'SELECT 1 FROM {PLAN_TABLE} '
+                    f'WHERE order_line_id = ? '
+                    f"AND COALESCE(billing_status, '') != 'cancelled' LIMIT 1",
+                    [line_id], prefix='')
+                rows = self.ds.query(sql, params)
+            else:
+                rows = self.ds.query(
+                    f'SELECT 1 FROM {SCHEDULE_TABLE} '
+                    f"WHERE line_id = ? AND schedule_kind = 'billing' "
+                    f"AND COALESCE(status, '') != 'cancelled' LIMIT 1",
+                    [line_id])
         except Exception as e:  # 查询失败 → fail-open
             logger.warning(
                 f'[sales_order_guard] 读取订单行 {line_id} 开票期次失败: {e}')
@@ -1801,10 +1814,18 @@ class SalesOrderGuardService(ServiceGuard):
         if _is_blank(line_id):
             return False
         try:
-            rows = self.ds.query(
-                f'SELECT COALESCE(SUM(billed_amount), 0) AS billed '
-                f'FROM {SCHEDULE_TABLE} '
-                f"WHERE line_id = ? AND schedule_kind = 'billing'", [line_id])
+            if is_enabled(SPLIT_BILLING_FLAG):
+                sql, params = self._tenant_scope(
+                    PLAN_TABLE,
+                    f'SELECT COALESCE(SUM(billed_amount), 0) AS billed '
+                    f'FROM {PLAN_TABLE} WHERE order_line_id = ?',
+                    [line_id])
+                rows = self.ds.query(sql, params)
+            else:
+                rows = self.ds.query(
+                    f'SELECT COALESCE(SUM(billed_amount), 0) AS billed '
+                    f'FROM {SCHEDULE_TABLE} '
+                    f"WHERE line_id = ? AND schedule_kind = 'billing'", [line_id])
         except Exception as e:  # 查询失败 → fail-open
             logger.warning(
                 f'[sales_order_guard] 读取订单行 {line_id} 期次金额失败: {e}')
@@ -2108,7 +2129,68 @@ class SalesOrderGuardService(ServiceGuard):
                 '该期次已产生开票金额，不可物理删除',
                 field_name='id', rule='BILLING_SCHEDULE_IN_USE')
 
+    def validate_billing_plan_write(self, data: Dict[str, Any],
+                                    old_data: Optional[Dict[str, Any]] = None,
+                                    is_create: bool = True) -> None:
+        """[OMS T13] 新表 billing 计划写入校验。
+
+        把 sales_order_billing_plans 行归一成旧 schedule 形状后复用
+        R-SCH-0 ~ R-SCH-17；自动生成场景一律 system_generated=True。
+        """
+        row = self._billing_plan_to_schedule(data)
+        old = self._billing_plan_to_schedule(old_data) if old_data else None
+        self.validate_schedule_write(row, old, is_create,
+                                     system_generated=True)
+
+    @staticmethod
+    def _billing_plan_to_schedule(data: Dict[str, Any]) -> Dict[str, Any]:
+        billing_status = str(data.get('billing_status') or '')
+        return {
+            'id': data.get('id'),
+            'line_id': data.get('order_line_id'),
+            'schedule_kind': 'billing',
+            'promised_date': data.get('due_date'),
+            'promised_qty': None,
+            'plant_location_id': None,
+            'service_visit_no': None,
+            'milestone_code': data.get('milestone_code'),
+            'billing_percent': data.get('billing_percent'),
+            'billing_fixed_amount': data.get('billing_fixed_amount'),
+            'status': 'cancelled' if billing_status == 'cancelled'
+            else 'planned',
+            'billed_amount': data.get('billed_amount'),
+        }
+
+    def _load_billing_plan(self, plan_id: Any) -> Optional[Dict[str, Any]]:
+        """[OMS T13] 新表行归一为旧 schedule 形状；不存在返回 None。"""
+        try:
+            sql, params = self._tenant_scope(
+                PLAN_TABLE,
+                f'SELECT p.id, l.order_id, p.order_line_id AS line_id, '
+                f'       p.plan_no AS schedule_no, '
+                f"       'billing' AS schedule_kind, "
+                f'       p.due_date AS promised_date, NULL AS promised_qty, '
+                f'       NULL AS plant_location_id, p.milestone_code, '
+                f'       NULL AS service_visit_no, '
+                f'       p.billing_percent, p.billing_fixed_amount, '
+                f'       COALESCE(p.billed_amount, 0) AS billed_amount, '
+                f"       CASE p.billing_status WHEN 'cancelled' THEN 'cancelled' "
+                f"            ELSE 'planned' END AS status "
+                f'FROM {PLAN_TABLE} p '
+                f'LEFT JOIN sales_order_lines l ON l.id = p.order_line_id '
+                f'WHERE p.id = ?', [plan_id], prefix='p.')
+            rows = self.ds.query(sql, params)
+        except Exception as e:  # 查询失败 → fail-open
+            logger.warning(
+                f'[sales_order_guard] 读取开票计划 {plan_id} 失败: {e}')
+            return None
+        return rows[0] if rows else None
+
     def _load_schedule(self, schedule_id: Any) -> Optional[Dict[str, Any]]:
+        if is_enabled(SPLIT_BILLING_FLAG):
+            plan = self._load_billing_plan(schedule_id)
+            if plan is not None:
+                return plan
         try:
             sql, params = self._tenant_scope(
                 SCHEDULE_TABLE,
@@ -2171,6 +2253,23 @@ class SalesOrderGuardService(ServiceGuard):
     def _sum_billing_percent(self, line_id: Any,
                              exclude_id: Any = None) -> float:
         """同一行已排的 billing 开票比例合计（作废行不占比例）。"""
+        if is_enabled(SPLIT_BILLING_FLAG):
+            sql = (f'SELECT COALESCE(SUM(billing_percent), 0) AS pct '
+                   f'FROM {PLAN_TABLE} '
+                   f"WHERE order_line_id = ? "
+                   f"  AND billing_status <> 'cancelled'")
+            params = [line_id]
+            if not _is_blank(exclude_id):
+                sql += ' AND id <> ?'
+                params.append(exclude_id)
+            try:
+                sql, params = self._tenant_scope(PLAN_TABLE, sql, params)
+                rows = self.ds.query(sql, params)
+            except Exception as e:  # 查询失败 → fail-open
+                logger.warning(
+                    f'[sales_order_guard] 汇总计划行比例（订单行 {line_id}）失败: {e}')
+                return 0.0
+            return (_num((rows[0] if rows else {}).get('pct')) or 0.0)
         sql = (f'SELECT COALESCE(SUM(billing_percent), 0) AS pct '
                f'FROM {SCHEDULE_TABLE} '
                f"WHERE line_id = ? AND schedule_kind = 'billing' "
@@ -2193,6 +2292,23 @@ class SalesOrderGuardService(ServiceGuard):
     def _sum_billing_fixed_amount(self, line_id: Any,
                                   exclude_id: Any = None) -> float:
         """同一行已排的 billing 开票固定金额合计（作废行不计）。"""
+        if is_enabled(SPLIT_BILLING_FLAG):
+            sql = (f'SELECT COALESCE(SUM(billing_fixed_amount), 0) AS amt '
+                   f'FROM {PLAN_TABLE} '
+                   f"WHERE order_line_id = ? "
+                   f"  AND billing_status <> 'cancelled'")
+            params = [line_id]
+            if not _is_blank(exclude_id):
+                sql += ' AND id <> ?'
+                params.append(exclude_id)
+            try:
+                sql, params = self._tenant_scope(PLAN_TABLE, sql, params)
+                rows = self.ds.query(sql, params)
+            except Exception as e:  # 查询失败 → fail-open
+                logger.warning(
+                    f'[sales_order_guard] 汇总计划行固定金额（订单行 {line_id}）失败: {e}')
+                return 0.0
+            return (_num((rows[0] if rows else {}).get('amt')) or 0.0)
         sql = (f'SELECT COALESCE(SUM(billing_fixed_amount), 0) AS amt '
                f'FROM {SCHEDULE_TABLE} '
                f"WHERE line_id = ? AND schedule_kind = 'billing' "

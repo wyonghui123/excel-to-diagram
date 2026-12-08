@@ -8,14 +8,17 @@ import logging
 from decimal import Decimal
 from typing import Any, Dict, List
 
+from meta.core.feature_flags import is_enabled
 from meta.core.qty_counter import QtyCounterError, increment
 from meta.core.rounding import normalize_decimals, round_amount
 from meta.core.schedule_generator import plan_periods
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.customer_invoice.constants import (
     SHIPMENT_LINE_TABLE,
     ORDER_TABLE,
     ORDER_LINE_TABLE,
     ORDER_SCHEDULE_TABLE,
+    BILLING_PLAN_TABLE,
     SOURCE_SERVICE,
     SOURCE_RETURN_SHIPMENT,
     SOURCE_CONSIGNMENT_CONSUMPTION,
@@ -39,6 +42,9 @@ from meta.services.customer_invoice.common import (
     _blank,
     _date_text
 )
+
+#: [OMS T13] 开票计划新表读写切换开关
+SPLIT_BILLING_FLAG = 'oms_split_billing'
 
 logger = logging.getLogger('meta.services.customer_invoice_service')
 
@@ -224,14 +230,39 @@ class InvoiceBillingMixin:
         return {'order_id': int(order_id), 'billing_status': order_status}
 
     def _plan_line_billing_status(self, order_line_id: Any) -> str:
-        """plan 行状态由 billing / service 期次聚合：全部 full 才 full。"""
-        rows = self.ds.query(
-            "SELECT COALESCE(billed_amount, 0) AS billed_amount, "
-            "COALESCE(billing_status, 'none') AS billing_status "
-            'FROM %s WHERE line_id = ? AND schedule_kind IN (?, ?) '
-            "AND COALESCE(status, '') != 'cancelled'"
-            % ORDER_SCHEDULE_TABLE,
-            [order_line_id, SCHEDULE_BILLING_KIND, SCHEDULE_SERVICE_KIND])
+        """plan 行状态由 billing / service 期次聚合：全部 full 才 full。
+
+        [OMS T13] flag on：service 期次仍读旧表，billing 期次读新表
+        `sales_order_billing_plans`（billing_status='billed' → full）。
+        """
+        if is_enabled(SPLIT_BILLING_FLAG):
+            service_rows = self.ds.query(
+                "SELECT COALESCE(billed_amount, 0) AS billed_amount, "
+                "COALESCE(billing_status, 'none') AS billing_status "
+                'FROM %s WHERE line_id = ? AND schedule_kind = ? '
+                "AND COALESCE(status, '') != 'cancelled'"
+                % ORDER_SCHEDULE_TABLE,
+                [order_line_id, SCHEDULE_SERVICE_KIND])
+            sql = (
+                "SELECT COALESCE(billed_amount, 0) AS billed_amount, "
+                "CASE billing_status WHEN 'billed' THEN 'full' "
+                "ELSE 'none' END AS billing_status "
+                'FROM %s WHERE order_line_id = ? '
+                "AND COALESCE(billing_status, '') != 'cancelled'"
+                % BILLING_PLAN_TABLE)
+            scope, extra = tenant_condition(BILLING_PLAN_TABLE, self.ds)
+            if scope:
+                sql += ' AND ' + scope
+            plan_rows = self.ds.query(sql, [order_line_id] + list(extra))
+            rows = list(service_rows) + list(plan_rows)
+        else:
+            rows = self.ds.query(
+                "SELECT COALESCE(billed_amount, 0) AS billed_amount, "
+                "COALESCE(billing_status, 'none') AS billing_status "
+                'FROM %s WHERE line_id = ? AND schedule_kind IN (?, ?) '
+                "AND COALESCE(status, '') != 'cancelled'"
+                % ORDER_SCHEDULE_TABLE,
+                [order_line_id, SCHEDULE_BILLING_KIND, SCHEDULE_SERVICE_KIND])
         if not rows:
             return 'none'
         if all((row.get('billing_status') or 'none') == 'full' for row in rows):

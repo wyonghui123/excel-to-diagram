@@ -47,6 +47,26 @@ RETURN_SHIP_LINE_SECOND = 92
 DELIVERY_SCHEDULE_ID = 71
 BILLING_SCHEDULE_ID = 72
 
+# [OMS T13] 开票计划新表（flag on 用例）；最小列，tenant_id 便于租户谓词探测
+BILLING_PLAN_DDL = """
+CREATE TABLE IF NOT EXISTS sales_order_billing_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_line_id INTEGER NOT NULL,
+    plan_no INTEGER NOT NULL,
+    milestone_code VARCHAR(64),
+    billing_basis VARCHAR(16) NOT NULL DEFAULT 'percent',
+    billing_percent NUMERIC(9,4),
+    billing_fixed_amount NUMERIC(18,4),
+    billing_amount NUMERIC(18,4),
+    due_date DATE NOT NULL,
+    billing_status VARCHAR(16) NOT NULL DEFAULT 'planned',
+    billed_amount NUMERIC(18,4) NOT NULL DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+"""
+
 PAYMENT_TERM_ID = 5
 
 _UPSTREAM_DDL = """
@@ -339,7 +359,7 @@ def _init(conn, *, shipment_qty: float = 40.0,
     line_ddl = LINE_DDL_WITH_RETURN if with_return_source else LINE_DDL
     conn.executescript(
         HEADER_DDL + ';' + line_ddl + ';' + SCHEDULE_DDL + ';'
-        + _UPSTREAM_DDL)
+        + BILLING_PLAN_DDL + ';' + _UPSTREAM_DDL)
     # v243：单据方向快照列（真实库由迁移添加，夹具在此补列）
     conn.execute(
         'ALTER TABLE customer_invoices ADD COLUMN direction INTEGER '
@@ -577,6 +597,32 @@ def make_billing_schedule(conn, schedule_id, *, order_id=ORDER_ID,
          schedule_no or 'BS-%03d' % schedule_id, kind, status,
          promised_date, promised_qty, percent, fixed_amount,
          billed_amount, billing_status])
+
+
+def delete_schedule(conn, schedule_id):
+    """物理删除旧表期次行（构造 flag on 时「只存在于新表」的场景）。"""
+    conn.execute('DELETE FROM sales_order_schedules WHERE id = ?',
+                 [schedule_id])
+    conn.commit()
+
+
+def make_billing_plan(conn, plan_id, *, line_id=ORDER_LINE_PLAN,
+                      plan_no=1, percent=100,
+                      fixed_amount=None, billing_amount=None,
+                      due_date='2026-11-15', billing_status='planned',
+                      billed_amount=0):
+    """[OMS T13] 播种新表开票计划行（保留指定 id 以验证 schedule_id 穿透）。"""
+    basis = 'fixed_amount' if fixed_amount is not None else 'percent'
+    if billing_amount is None:
+        billing_amount = fixed_amount if basis == 'fixed_amount' else percent
+    conn.execute(
+        'INSERT INTO sales_order_billing_plans '
+        '(id, order_line_id, plan_no, billing_basis, billing_percent, '
+        ' billing_fixed_amount, billing_amount, due_date, billing_status, '
+        ' billed_amount, tenant_id) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)',
+        [plan_id, line_id, plan_no, basis, percent, fixed_amount,
+         billing_amount, due_date, billing_status, billed_amount])
 
 
 def make_return_shipment(conn, *, shipment_id=RETURN_SHIPMENT_ID,
