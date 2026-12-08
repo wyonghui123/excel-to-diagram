@@ -1,6 +1,6 @@
 # 全渠道供应链对象统一架构（OMS / 零售 / 电商）
 
-> 状态：**评审稿 v30（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6、v21 B1–B3 架构调整方案、v22 头部高并发工程范式（异步建行/预留 TTL/分组批量）、v23 合单为事实层缺口（订单↔包裹 M:N）、v24 B2C 场景全量扫描 G1–G10、v25 G1/G2 调整、v26 定稿 G1 展开在订单行父子层（复用 parent_line_id）、v27 缺口依赖分层与独立项细化、v28 头部产品对照（五项范式验证 + 四处升级：G5 原子配额 / G9 箱归属 / G10 时段实体 / G4 定金归开票计划）、v29 相关缺口细化（G3 闸门顺序 / G4 日期必填冲突 / G5 配额账 / G7 换货单链 / G8 门店判定）、v30 全局一致性修订（退货/换货归一销售订单、预留零新增列 TTL、箱归属归一 handling_unit、净增量唯一清单、V1–V8 结案））**
+> 状态：**评审稿 v31（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6、v21 B1–B3 架构调整方案、v22 头部高并发工程范式（异步建行/预留 TTL/分组批量）、v23 合单为事实层缺口（订单↔包裹 M:N）、v24 B2C 场景全量扫描 G1–G10、v25 G1/G2 调整、v26 定稿 G1 展开在订单行父子层（复用 parent_line_id）、v27 缺口依赖分层与独立项细化、v28 头部产品对照（五项范式验证 + 四处升级：G5 原子配额 / G9 箱归属 / G10 时段实体 / G4 定金归开票计划）、v29 相关缺口细化（G3 闸门顺序 / G4 日期必填冲突 / G5 配额账 / G7 换货单链 / G8 门店判定）、v30 全局一致性修订（退货/换货归一销售订单、预留零新增列 TTL、箱归属归一 handling_unit、净增量唯一清单、V1–V8 结案）、v31 单一事实规约复审（库存总账/交付累计/承诺日期/状态投影/退款进度口径统一））**
 > 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据、v4 逆向与拒收、v5 二次深入、v6 横向研究）
 > 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
 > 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
@@ -271,7 +271,7 @@
 1. 门店履约命令流：`accept / pick / pack / ship / pickup / reject`，未接单前允许改派。
 2. 自提需要“可提数量”+ 提货核销记录；部分提货保持未完成，不做整单核销。
 3. 门店发货与开票解耦，不照搬 Dynamics 的“Ship 即开票”折叠。
-4. 包裹/装箱：`packing_unit` 支持多层（商品→箱→托盘），包裹与运单号绑定到履约行。
+4. 包裹/装箱：`handling_units` 支持多层（商品→箱→托盘），包裹与运单号绑定到履约行。
 
 **对 SP8（异常与可观测）的输入**
 1. 异常事实：错误码、来源步骤、重试次数、原始报文；区分“可恢复错误”与“业务异常”。
@@ -1579,7 +1579,7 @@ CREATE TABLE inventory_balance_buckets (
 
 - 写入：`bucket_no = hash(order_line_id) % N`，每个请求只打一个桶（争用降为 1/N）。
 - 读可用量：`SUM(on_hand − reserved − safety) OVER buckets`，N=8 时是一次小范围聚合，可加 1 秒缓存。
-- 迁移：现有 `inventory_balances` 保留为**汇总视图**，桶表为真源；`inventory_transactions` 仍是不变的总账。
+- 迁移：现有 `inventory_balances` 保留为**汇总视图**；桶表为并发扣减的**缓存层**（可按总账重算）；`inventory_transactions` 仍是不变的总账与唯一真源。
 
 **方案 B：波次预分配池（秒杀/大促峰值）**
 
@@ -1638,7 +1638,7 @@ VALUES (...);
 | `sales_order_schedules.promised_qty` | 承诺量 | 可写（变更单 / P4） |
 | `sales_order_schedules.delivered_qty` | **派生缓存** | 仅 `_refresh_schedule_delivery` |
 | `fulfillment_order_lines.qty_requested / qty_shipped` | 作用域量 / **物化缓存** | 仅首次决策与 ship confirm |
-| `delivery_lines.qty` | **唯一物理真源** | 仅交付单服务 |
+| `delivery_lines.shipped_qty` | **唯一物理真源**（另有 `planned_qty` / `arrived_qty` / `posted_qty` / `rejected_qty` 分语义） | 仅交付单服务 |
 | `inventory_balances.on_hand / reserved` | **派生缓存** | 仅库存过账 + 原子扣减 |
 | `inventory_transactions.qty` | **库存唯一真源** | 仅过账服务 |
 | 退货/拒收数量 | 逆向事实 | 仅逆向服务（不回写正向） |
@@ -1960,7 +1960,7 @@ SELECT DISTINCT ol.order_id
 | 写入对象 | `change_requests`，`target_object_type='delivery'`，`target_object_id=deliveries.id`，`target_revision_no` 记录受理时的单据版本 |
 | 指令类型 | `reason_code` ∈ reroute / intercept / return_to_sender（配置值，不加枚举列） |
 | 状态流 | submitted → approved → applied / failed；`applied_revision_no` 回写生效版本 |
-| 数量账影响 | **零**。不写 `inventory_transactions`、不改 `delivery_line.qty`、不改 `delivered_qty` |
+| 数量账影响 | **零**。不写 `inventory_transactions`、不改 `delivery_line.shipped_qty`、不改 `delivered_qty` |
 | 承运商回执 | 有独立回执号时写 `external_ref_no`（可选列）；无则写 `summary`，不阻断 |
 | 禁止项 | 已 shipped 的交付行禁止直接 UPDATE 地址/数量（与 §2.5.1 change order 口径一致）；拦截后若需退货，走逆向链而不是本地改数 |
 | 验收 | 一张既有表 + 一条状态流，交付单零新增指令字段 |
@@ -2314,7 +2314,7 @@ SELECT DISTINCT ol.order_id
 | # | 标准 | 含义 | 违反信号 |
 |---|---|---|---|
 | 1 | **唯一来源（SoR）** | 每个事实有且只有一个可写表/服务 | 两个表都能改同一数量 |
-| 2 | **无存储冗余** | 可计算的量不落库 | `qty_open` 之类被存成字段 |
+| 2 | **无存储冗余** | 可计算的量默认不落库；**物化缓存是唯一例外**（须登记唯一重算路径 + 对账任务，见 SSOT-06） | `qty_open` 之类被存成字段；未登记的派生列 |
 | 3 | **派生只读** | 头状态、可用量视图、可退数量由事实派生 | 订单头状态被手工 UPDATE |
 | 4 | **状态单轴** | hold / 异常是独立标记，不并入状态枚举 | `status = 'on_hold'` |
 | 5 | **配置与事实分离** | 口径、阈值、优先级属于策略层配置 | 可用量公式写死在渠道代码 |
@@ -2323,22 +2323,23 @@ SELECT DISTINCT ol.order_id
 
 | 事实 | 唯一权威来源 | 派生视图（只读） | 禁止的第二来源 |
 |---|---|---|---|
-| 订单原始数量/价格 | `sales_order_lines`（价格快照见 SP7） | 履约汇总 | 履约行回写订单行数量 |
+| 订单原始数量/价格 | `sales_order_lines`（价格快照见 SP7）；退货/换货行同表（`document_category=return|exchange`），销售净量汇总必须按 `document_category` 过滤或按符号合计 | 履约汇总 | 履约行回写订单行数量；对全表直接 SUM 当销售净量 |
 | 承诺数量 / 日期 / 地点 | `sales_order_schedules`（`schedule_kind='delivery'`）唯一写 `promised_qty` / `promised_date` / `plant_location_id` | 订单页承诺 | 履约行回写承诺量 |
 | 履约进度数量 | `fulfillment_order_lines` | 订单页进度 | 订单行另存已发/欠量 |
-| 交付累计已发量 | SP2 前：`sales_order_schedules.delivered_qty`（交付确认唯一写入）；SP2 后：`fulfillment_order_lines.qty_shipped`，schedule 降为投影 | 交付进度视图 | 两个服务各自累加 |
+| 交付累计已发量 | 物理事实 = `delivery_lines.shipped_qty`（按 `fulfillment_line_id ?? schedule_id` 聚合）；缓存：SP2 前 `sales_order_schedules.delivered_qty`（v160 迁移新增、`shipment_service` 唯一写；YAML/SQL 未声明，schema drift 待补），SP2 后 `fulfillment_order_lines.qty_shipped`（schedule 降只读投影） | 交付进度视图 | 两个服务各自累加；任一缓存被当第二事实源 |
 | 订单头 / 履约头状态 | 履约行派生，经 `apply_projection` 落投影缓存（§6.2 H） | 查询视图 | 业务服务直接 `UPDATE ... status` |
-| 库存余额 | `inventory_balances` | 可用量 ATS/ATP | 履约行存库存快照 |
+| 库存余额 | 数量总账 = `inventory_transactions`（库存唯一真源）；`inventory_balances` 为聚合缓存（原子扣减 + 每日重算对账，T4）；未来分桶表同为缓存 | 可用量 ATS/ATP | 履约行存库存快照；balances 与流水各自独立维护 |
 | 预留 | `inventory_reservations` | 已占用量 | 履约行存 `reservation_id` |
 | 挂起 | 通用 `holds`（`object_type` + `record_id` + `rule_key`，active = `released_at IS NULL`） | 挂起中列表 | `status = 'on_hold'` |
 | 发运 / 包裹 | `deliveries` + `delivery_line`（物理 SoR）；**“哪条履约行发了多少”的唯一真源 = `delivery_line.fulfillment_line_id`**；包裹/容器为 `handling_units`；`shipments` 仅为只读兼容视图（`write_anchor=shipment_delivery`） | 履约行物流信息（只存 FK） | 履约行用 `shipment_id` 当数量真源；重复存 `tracking_no`；另建发运事实表 |
 | 开票计划 | 新对象 `sales_order_billing_plan`（挂订单行，v465）；`customer_invoice_schedules` 仍只存过账后的应收分期 | 订单详情“开票计划”区块 | `sales_order_schedules(schedule_kind='billing')` 继续承载金额；发票侧另存开票计划 |
-| 提货核销 | `fulfillment_order_lines.qty_picked_up` + `fulfillment_pickups`（核销事件/码） | 自提进度 | 头级一次性核销字段 |
-| 退货可退量 | 原履约行 `qty_shipped − 非取消退货行 qty_authorized` 派生（含在途占用，§6.6.4） | 售后页可退数量 | 退货行存可退余额（应为派生） |
+| 提货核销 | 事件事实 = `fulfillment_pickups`（核销事件/码）；`fulfillment_order_lines.qty_picked_up` 为派生缓存，仅由核销事件写 | 自提进度 | 头级一次性核销字段；核销事件与数量字段各自维护 |
+| 退货可退量 | 原履约行 `qty_shipped − 非取消退货行 qty_authorized` 派生（含在途占用，§6.6.4）；SP2 前以 `sales_order_schedules.delivered_qty` 代替 `qty_shipped`（双模式同 SSOT-04） | 售后页可退数量 | 退货行存可退余额（应为派生） |
 | 退货两轴状态 | 由退货行派生（§6.6.1） | 退货单列表 | 头状态手工改 |
 | 退货处置执行 | `inventory_transactions`（按 `sales_order_line_id` 聚合，处置=流水类型） | 退货行处置汇总 | 行上多个 `qty_*` 处置列 |
 | 退货金额 | 退货行 `sales_order_lines.gross_amount` / `net_amount`（授权时负号快照：单价 + 调整 + 税） | 退款/贷项展示 | 每次退款按当前价重算；另存 `credit_amount` 列 |
-| 承诺日期 | SP3 承诺结果（写回履约行两个日期字段） | 订单页展示 | 订单头另存承诺日期 |
+| 退款进度 | L1 贷项/退款事实（支付域，外部 SoR）；`refund_status` 仅派生缓存 | 退货单退款进度 | 退货单另存退款流水或退款金额 |
+| 对客承诺日期/数量/地点 | 订单行级承诺 = `sales_order_schedules.promised_date / promised_qty / plant_location_id`（`schedule_kind='delivery'`，SP3 唯一写者）；拆行后执行级承诺 = 履约行 `promised_ship_date / promised_delivery_date`，属**同一次承诺决策的粒度快照**（同源写入，不得独立编辑） | 订单页承诺；履约行排程参考 | 两处独立改承诺；履约行回写计划行承诺量；订单头另存承诺日期 |
 | 计划可用量 | SP10 计划版本（只读） | future ATP 视图 | 写回库存余额或预留 |
 | 采购收货累计量 | `delivery_lines.arrived_qty`（按 `schedule_id` 聚合，物理事实） | `purchase_order_schedules.received_qty` / `rejected_qty`（只读缓存） | `receipt_service` 与其它服务各自累加；在计划行另存“已发/在途” |
 | 采购在途 / 提货方式 | **本轮不建模**（缺口见 §6.10；规划 ATP-2 时改判为 P1 前置，见 §2.7.9.10 A4）；运输段唯一权威为 `transport_handovers` | 未来在途视图（只读） | 在 `deliveries` 上并行加伪状态字段冒充“在途” |
@@ -2352,8 +2353,8 @@ SELECT DISTINCT ol.order_id
 | 1 | `location_id` 与潜在 `fulfillment_node_id` 会双写 | 同一地点两个来源 | 只保留 `location_id`，新增单节点约束 | 已修 |
 | 2 | `rejected` 曾并入 `cancelled` | 无法区分“可重派”与“业务取消” | 独立终态 + `reject_reason` + 头 `exception` | 已修 |
 | 3 | `qty_fulfilled` 与 `qty_shipped` 并存 | 可能被同时手工改 | 保留双字段，`qty_fulfilled` 仅由签收/提货事件写入 | 已明确 |
-| 4 | 订单头状态可能被直接更新 | 与履约行不一致 | 头状态只派生，不落库、不手工改 | 已符合 |
-| 5 | 配送/包裹信息可能落在履约行 | 与 shipment 双写 | 履约行只存 FK，运单号归 `packing_unit` | 已符合 |
+| 4 | 订单头状态可能被直接更新 | 与履约行不一致 | 头状态只由 `apply_projection` 写入投影缓存（可重算、幂等），无业务服务直写（SSOT-02） | 已符合 |
+| 5 | 配送/包裹信息可能落在履约行 | 与 shipment 双写 | 履约行只存 FK，运单号归 `handling_units` | 已符合 |
 | 6 | 平台状态可能被当内部状态 | 语义折叠 | `source_status` 只读 + `internal_status` 可写 | 已明确 |
 | 7 | 可用量口径可能散落各渠道 | 多渠道口径漂移 | 统一 `stock_availability_service` + SP0 配置 `availability_caliber` | 已修 |
 | 8 | 计划可用量可能回写余额 | 交易/计划混层 | SP10 只读接口，不回写 | 已符合 |
@@ -2390,6 +2391,7 @@ SELECT DISTINCT ol.order_id
 - **本次已修**：`location_id` 单节点约束、`rejected` 独立状态、可用量口径配置化、SP0 配置补齐（`max_split` / `availability_caliber`）、发运事实收敛到 `deliveries`（`shipments` 为视图）、包裹统一命名 `handling_units`。
 - **本轮已细化**：退货可退量与在途占用（§6.6.4）、退货两轴状态与正交处置（§6.6.1 / §6.6.5）、`qty_fulfilled` 事件单写、退货金额快照口径（§6.6.7）。
 - **v3 复核新增**：采购收货累计（SSOT-12）、开票已开金额（SSOT-11）、服务执行进度（SSOT-13）三类“看起来可存、实为缓存”的量已入矩阵；元数据现状改为实测基线（存量有声明、新增零声明），并补 `sales_order_billing_plan` 的 YAML/MD-09。
+- **v31 单一事实复审**：库存总账归 `inventory_transactions`（balances/分桶表为缓存）、交付累计归 `delivery_lines.shipped_qty`、对客承诺只落计划行（履约行日期为执行排程）、头状态统一为“投影缓存”、提货核销事件归 `fulfillment_pickups`、补“退款进度”外部 SoR 行；删除旧列名 `delivery_lines.qty` 与旧表名 `packing_unit`。
 - **待细化**：包裹实装数量与履约行差异（SP6）、交付累计量迁移切换（SP2）、异常码字典（SP8）。
 
 #### 2.9.7 单一事实落地实现方案（任务分解）
