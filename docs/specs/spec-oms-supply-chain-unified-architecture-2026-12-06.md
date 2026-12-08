@@ -1,6 +1,6 @@
 # 全渠道供应链对象统一架构（OMS / 零售 / 电商）
 
-> 状态：**评审稿 v13（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6）**
+> 状态：**评审稿 v13（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6、v21 B1–B3 架构调整方案）**
 > 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据、v4 逆向与拒收、v5 二次深入、v6 横向研究）
 > 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
 > 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
@@ -1534,6 +1534,100 @@ ATP 是“承诺层不能折叠”的最强论据：若按 v7 评估把计划行
 | **B8** | 承诺时区与截止时间缺失 | “当日达/次日达”依赖 cutoff 与仓时区，当前无字段 | 中 | 计划行补 `promised_tz`、`cutoff_at`；承诺日期统一按仓时区计算 |
 
 **结论**：B2C 的主要压力不在对象模型，而在 **B1/B2/B3 三处写入路径**。这三处必须在 v464 之外单独立项（分区、预留分桶、原子扣减），否则对象再正确也扛不住峰值。
+
+#### 2.7.10.1 B3 超卖：用“一条 SQL 判可用”取代“先查后写”
+
+这是三项里唯一**不需要改表**、必须在 v464 就生效的。现行风险来自应用层 `available = on_hand − reserved − safety` 计算后另起一条 INSERT，两步之间被并发穿透。
+
+```sql
+-- 预留写入口：判可用与占用在同一条语句内完成
+UPDATE inventory_balances
+   SET reserved_qty = reserved_qty + :qty,
+       updated_at   = :now
+ WHERE tenant_id = :tenant
+   AND item_id = :item
+   AND location_id = :loc
+   AND on_hand_qty - reserved_qty - safety_stock_qty - frozen_qty >= :qty;
+-- 影响行数 = 0 ⇒ 抛 OUT_OF_STOCK，禁止回退为“再查一次然后插入”
+```
+
+配套三条纪律：
+
+1. **预留插入带幂等键**：`ON CONFLICT (tenant_id, idempotency_key) DO NOTHING`，重试不产生第二条预留。
+2. **多 SKU 按 `(location_id, item_id)` 排序后依次占用**，避免交叉死锁；失败则按已占用清单逆序补偿释放。
+3. **释放幂等**：以预留状态机为准（`active → released/reversed`），`WHERE status='active'` 保护，重复释放影响行数为 0 属正常结果。
+
+> 禁止方案：`SELECT ... FOR UPDATE` + 应用层扣减。它把并发正确性押在事务隔离级别上，且热点行锁持有时间随业务变长，正是 B2 的成因。
+
+#### 2.7.10.2 B2 热点行：分桶（常态）+ 波次预分配池（峰值）
+
+两条路径按峰值形态选择，都只做**加法**，不动现有对象语义：
+
+**方案 A：余额分桶（常态高并发）**
+
+```sql
+CREATE TABLE inventory_balance_buckets (
+  tenant_id    TEXT    NOT NULL,
+  item_id      TEXT    NOT NULL,
+  location_id  TEXT    NOT NULL,
+  bucket_no    SMALLINT NOT NULL,          -- 0..N-1，N 初值 8
+  on_hand_qty  NUMERIC NOT NULL DEFAULT 0,
+  reserved_qty NUMERIC NOT NULL DEFAULT 0,
+  PRIMARY KEY (tenant_id, item_id, location_id, bucket_no)
+);
+```
+
+- 写入：`bucket_no = hash(order_line_id) % N`，每个请求只打一个桶（争用降为 1/N）。
+- 读可用量：`SUM(on_hand − reserved − safety) OVER buckets`，N=8 时是一次小范围聚合，可加 1 秒缓存。
+- 迁移：现有 `inventory_balances` 保留为**汇总视图**，桶表为真源；`inventory_transactions` 仍是不变的总账。
+
+**方案 B：波次预分配池（秒杀/大促峰值）**
+
+```sql
+-- 开波时扣一次总量，波内分配不再碰余额行
+UPDATE inventory_balances SET reserved_qty = reserved_qty + :block_qty
+ WHERE ... AND available >= :block_qty;
+
+INSERT INTO allocation_pools (tenant_id, wave_id, item_id, location_id,
+                              qty_total, qty_used)
+VALUES (...);
+-- 波内每单只做：UPDATE allocation_pools SET qty_used = qty_used + :qty
+--                WHERE wave_id = :w AND qty_used + :qty <= qty_total;
+```
+
+- 争用从“每单一次”降为“每波一次 + 池行自增”；池行仍可用子批次再分片。
+- 波次结束把 `qty_total − qty_used` 退回余额，形成闭环。
+- 秒杀类可加“售罄短路”：售罄后置标记位，请求直接拒绝，不再打 DB。
+
+> 判据：先测量再启用。单 SKU 预留 TPS 或行锁等待 P99 超过阈值时才开分桶；未达阈值走原表，避免过早引入一致性复杂度。两条路径都要求“桶/池只是**占用载体**，物理事实仍在 `inventory_transactions`”。
+
+#### 2.7.10.3 B1 写放大：四个减量的架构动作
+
+| # | 动作 | 做法 | 减量来源 |
+|---|---|---|---|
+| 1 | **波次级批量过账** | 新增 `ship_confirm_batch(wave_id, deliveries[])`，一次事务完成 N 单的状态推进与交付量回写（`WHERE delivery_id IN (...)`），复用同一领域服务 | 每单 1 次事务/1 次 round-trip → 每波 1 次 |
+| 2 | **事务外异步投影** | 订单级状态、搜索索引、通知走 `outbox` 表，由批量消费者提交；主事务只写事实 | 事务内非事实行数 → 0 |
+| 3 | **按时间分区 + 冷热归档** | `delivery_lines`、`fulfillment_order_lines`、`inventory_transactions` 按月分区；热区 90 天，冷区只读 | 单表体量、索引深度 |
+| 4 | **订单履约读模型** | `order_fulfillment_view`（订单级：已发/未发/状态/包裹数），交付确认同事务 upsert；详情页与列表只读此表 | 四层 JOIN → 单表读 |
+
+**不采用的两个“省行”方案**：
+
+- **合并执行行与交付行**：两者生命周期不同（执行行承载决策与取消，交付行承载物理与签收），合并会让“计划内未发”无处表达，等于退回 SAP 两层。
+- **事件溯源替代事实表**：B2C 查询要按状态/时间过滤，事件流无法直接支撑；且运维与重放成本远高于分区。
+
+**落地顺序**（与 v464 解耦）：
+
+| 阶段 | 内容 | 是否改表 |
+|---|---|---|
+| 随 v464 | B3 原子扣减、预留幂等键、`fulfillment_line_id` / `schedule_id` 部分索引 | 否（仅 SQL 与索引） |
+| P0.5 | 波次批量过账、`outbox`、订单履约读模型 | 加 2 张辅助表 |
+| P1 | 余额分桶或预分配池、按月分区与归档 | 加桶/池表 + 分区 DDL |
+
+**验证门槛**（压测断言，不靠感觉）：
+
+1. 同一 SKU 1,000 并发抢占 100 件：`成功数 = 100`、`reserved_qty = 100`、无负可用量。
+2. 同一回调重放 10 次：预留数 = 1、交付量不增、`delivered_qty` 不变。
+3. 波次 500 单批量过账：事务数 = 1，耗时随单数近似线性且无锁超时。
 
 ### 2.7.11 单一事实审计：7 个可写落点与 6 个漏洞（T1–T6）
 
