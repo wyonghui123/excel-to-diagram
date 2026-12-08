@@ -4,7 +4,8 @@
 
 三道闸门:
   1. 揭示链路源码不得再出现对象名 / 字段名 / 敏感标记等清单字面量；
-  2. 派生出的权限码必须存在于 v464 迁移播种的权限表（新增目标不得悬空权限）；
+  2. [P2-③] 派生出的权限码必须经 ``sync_all()`` 自动建码（YAML 声明即入库，
+     不再依赖迁移播种；默认不授予任何角色）；
   3. [P2-②] 策略参数只在 ``control_parameter_defs.default_value`` 定义一次，
      代码不得保留 ``RATE_LIMIT_PER_HOUR`` / ``GRANT_TTL_SECONDS`` 默认值常量。
 """
@@ -13,6 +14,7 @@ import os
 import re
 import sqlite3
 import sys
+from types import SimpleNamespace
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -21,6 +23,8 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 from meta.core import pii_targets  # noqa: E402
+from meta.core.datasource import get_data_source  # noqa: E402
+from meta.core.models import registry  # noqa: E402
 from meta.core.pii_access_audit import (  # noqa: E402
     RATE_LIMIT_BOUNDS,
     RATE_LIMIT_PARAM,
@@ -36,6 +40,11 @@ from meta.migrations.v469__dependent_pii_reveal_permission import (  # noqa: E40
 from meta.migrations.v470__pii_policy_parameters import (  # noqa: E402
     migrate as migrate_v470,
     verify as verify_v470,
+)
+from meta.scripts.init_auth import seed_role_permissions  # noqa: E402
+from meta.services.permission_sync_service import (  # noqa: E402
+    PermissionSyncService,
+    derive_object_permissions,
 )
 
 _GUARDED_FILES = (
@@ -71,8 +80,7 @@ def test_reveal_chain_has_no_hardcoded_targets():
     assert not violations, '\n'.join(violations)
 
 
-def test_derived_permissions_are_seeded(tmp_path):
-    db_path = str(tmp_path / 'pii_guard.db')
+def _create_permissions_table(db_path):
     conn = sqlite3.connect(db_path)
     try:
         conn.execute(
@@ -82,23 +90,120 @@ def test_derived_permissions_are_seeded(tmp_path):
         conn.commit()
     finally:
         conn.close()
-    assert migrate_v464(db_path) is True
-    assert migrate_v469(db_path) is True
 
+
+def _read_permission_codes(db_path):
     conn = sqlite3.connect(db_path)
     try:
-        seeded = {row[0] for row in conn.execute('SELECT code FROM permissions')}
+        return {row[0] for row in conn.execute('SELECT code FROM permissions')}
     finally:
         conn.close()
 
+
+def test_derived_permissions_are_seeded(tmp_path):
+    """[P2-③] 口径：派生 → ``sync_all()`` → 权限表内必须存在。
+
+    YAML 声明即自动建码（新对象零迁移）；存量 v464 / v469 权限只增不删。
+    """
+    db_path = str(tmp_path / 'pii_guard.db')
+    _create_permissions_table(db_path)
+    assert migrate_v464(db_path) is True
+    assert migrate_v469(db_path) is True
+
+    legacy = _read_permission_codes(db_path)
+
+    ds = get_data_source('sqlite', database=db_path)
+    try:
+        PermissionSyncService(ds).sync_all()
+    finally:
+        ds.disconnect()
+    seeded = _read_permission_codes(db_path)
+
     pii_targets.reset_cache()
-    derived = {
+    expected_pii = {
         target.permission
         for fields in pii_targets.get_targets().values()
         for target in fields.values()
     }
-    missing = sorted(derived - seeded)
-    assert not missing, '派生权限码未播种: %s' % missing
+
+    # 1) 派生入口必须纳入 PII 揭示权限码（单一入口，不得旁路）
+    derived_by_entry = {
+        code
+        for obj in registry.all()
+        for code in derive_object_permissions(obj)
+    }
+    missing_entry = sorted(expected_pii - derived_by_entry)
+    assert not missing_entry, '派生入口未纳入 PII 揭示权限码: %s' % missing_entry
+
+    # 2) 同步后表内必须存在（自动建码，无需迁移）
+    missing = sorted(expected_pii - seeded)
+    assert not missing, '派生权限码未自动播种: %s' % missing
+
+    # 3) 存量播种不得被删除
+    dropped = sorted(legacy - seeded)
+    assert not dropped, '存量权限码被删除: %s' % dropped
+
+
+def test_new_pii_field_is_auto_seeded_without_migration(tmp_path):
+    """[P2-③] 验收：临时 PII 字段声明 → 同步后出现 ``probe:decrypt``，且不自动授权。"""
+    db_path = str(tmp_path / 'probe.db')
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute(
+            'CREATE TABLE permissions ('
+            'id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, '
+            'name TEXT, resource_type TEXT, action TEXT)')
+        conn.execute(
+            'CREATE TABLE permission_sets ('
+            'id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE, name TEXT)')
+        conn.execute(
+            'CREATE TABLE permission_set_permissions ('
+            'permission_set_id INTEGER, permission_id INTEGER, '
+            'UNIQUE(permission_set_id, permission_id))')
+        conn.executemany(
+            'INSERT INTO permission_sets (code, name) VALUES (?, ?)',
+            [('admin', '系统管理员'), ('editor', '编辑者'), ('viewer', '查看者')])
+        conn.commit()
+    finally:
+        conn.close()
+
+    probe = SimpleNamespace(
+        id='probe',
+        actions=[],
+        fields=[SimpleNamespace(
+            id='secret',
+            semantics=SimpleNamespace(
+                pii={'reveal_permission': 'probe:decrypt'}))],
+        semantics=SimpleNamespace(pii={}),
+        get_permission_label=lambda suffix: 'probe:%s' % suffix,
+    )
+    assert 'probe:decrypt' in derive_object_permissions(probe)
+
+    ds = get_data_source('sqlite', database=db_path)
+    registry.register(probe)
+    try:
+        result = PermissionSyncService(ds).sync_for_object('probe')
+        assert 'probe:decrypt' in result['created']
+    finally:
+        registry.unregister('probe')
+        ds.disconnect()
+
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        assert conn.execute(
+            "SELECT 1 FROM permissions WHERE code = 'probe:decrypt'").fetchone()
+
+        # 默认拒绝：自动建码不得被角色白名单顺带授予
+        seed_role_permissions(conn)
+        bound = conn.execute(
+            'SELECT 1 FROM permission_set_permissions psp '
+            'JOIN permissions p ON p.id = psp.permission_id '
+            "WHERE p.code = 'probe:decrypt'").fetchone()
+        assert bound is None, 'decrypt 权限不得自动绑定任何角色'
+    finally:
+        conn.close()
 
 
 def _read_source(relative_path):

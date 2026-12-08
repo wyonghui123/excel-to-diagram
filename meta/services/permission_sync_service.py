@@ -37,13 +37,39 @@ logger = logging.getLogger(__name__)
 _STANDARD_CRUD_SUFFIXES = ('create', 'read', 'update', 'delete')
 
 
+def _pii_of(semantics) -> Dict[str, object]:
+    """读取 ``semantics.pii``（与 ``pii_targets._pii_of`` 同口径）。"""
+    pii = getattr(semantics, 'pii', None) if semantics is not None else None
+    return dict(pii) if isinstance(pii, dict) else {}
+
+
+def _collect_pii_permissions(obj: MetaObject) -> List[str]:
+    """收集对象级与字段级 ``semantics.pii.reveal_permission`` 声明的权限码。
+
+    [P2-③] YAML 声明即自动建码（新对象零迁移）；只建码不授权，
+    角色绑定仍由 ``seed_role_permissions`` 的白名单决定（默认拒绝）。
+    """
+    codes: List[str] = []
+    object_code = _pii_of(getattr(obj, 'semantics', None)).get('reveal_permission')
+    if isinstance(object_code, str) and object_code.strip():
+        codes.append(object_code.strip())
+
+    for meta_field in (getattr(obj, 'fields', None) or []):
+        field_code = _pii_of(getattr(meta_field, 'semantics', None)).get('reveal_permission')
+        if isinstance(field_code, str) and field_code.strip():
+            codes.append(field_code.strip())
+    return codes
+
+
 def derive_object_permissions(obj: MetaObject) -> List[str]:
     """推导一个 BO 应入库的全部权限码（E1 单源入口，纯函数）。
 
     口径（统一为单段 ``{bo}:{suffix}``）：
       1. ``authorization.permissions`` 声明的码（运行时优先使用）
       2. 顶层 ``actions`` 的动作码（自定义动作）
-      3. 标准 CRUD 码（create/read/update/delete）始终补齐
+      3. ``semantics.pii.reveal_permission`` 声明的 PII 揭示权限码
+         （对象级 + 字段级，去重；只建码不授权）
+      4. 标准 CRUD 码（create/read/update/delete）始终补齐
 
     脚本、门禁、同步服务都必须走这里，禁止各自复制推导逻辑。
     """
@@ -57,6 +83,8 @@ def derive_object_permissions(obj: MetaObject) -> List[str]:
 
     for action in obj.actions:
         perms.append(action.get_permission_code(obj.id))
+
+    perms.extend(_collect_pii_permissions(obj))
 
     for suffix in _STANDARD_CRUD_SUFFIXES:
         perms.append(f'{obj.id}:{suffix}')
