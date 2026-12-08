@@ -1,19 +1,38 @@
-import pytest
+# -*- coding: utf-8 -*-
+"""任务生命周期：统一状态机 + 阶段推进 + 队列配置（A2 / M5-3 / S2）。
+
+合并自 test_task_state_machine / test_task_stage_advance / test_task_queue_manager。
+三者均为 unit 标记；stage/queue 两组 ds fixture 按来源前缀改名隔离，
+且部分用例直接建 tasks / task_queues / task_slas 表。
+
+ALLOW_RAW_SQL: 测试替身直接建 task_* 表并写 raw SQL；仅豁免本文件。
+"""
+
+import os
+
+os.environ.setdefault('ALLOW_RAW_SQL', '1')
+
+import json  # noqa: E402
+from datetime import datetime  # noqa: E402
+
+import pytest  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
-"""
-后端测试套件 - 统一任务状态机
-测试 meta.core.task_state_machine 模块（A2：11 态迁移表 + 迁移守卫）
 
-覆盖目标（对齐 §12.1 Phase 0 验收「全量迁移表有单测覆盖」）：
-  1. 迁移表与 §7.2 spec 一致（18 条 + §9.13.4.2-3 取消出边 4 条 = 22 条）
-  2. 11×11 全量组合：声明外的迁移一律拒绝
-  3. 终态无出边（dead 除外，可人工重放）
-  4. 每个守卫的通过 / 拒绝 / 缺上下文 fail-closed
-"""
+# ===========================================================================
+# 一、统一任务状态机（原 test_task_state_machine.py）
+#
+# 测试 meta.core.task_state_machine 模块（A2：11 态迁移表 + 迁移守卫）
+#
+# 覆盖目标（对齐 §12.1 Phase 0 验收「全量迁移表有单测覆盖」）：
+#   1. 迁移表与 §7.2 spec 一致（18 条 + §9.13.4.2-3 取消出边 4 条 = 22 条）
+#   2. 11×11 全量组合：声明外的迁移一律拒绝
+#   3. 终态无出边（dead 除外，可人工重放）
+#   4. 每个守卫的通过 / 拒绝 / 缺上下文 fail-closed
+# ===========================================================================
 
-from meta.core.task_state_machine import (
+from meta.core.task_state_machine import (  # noqa: E402
     GUARDS,
     TASK_ACTION_MAP,
     TASK_ACTIONS,
@@ -548,3 +567,278 @@ class TestGuardFieldParsing:
         """TC-TSM-084: 同一条边重复声明同一守卫报错"""
         with pytest.raises(ValueError):
             self._parse(["deps_satisfied", "deps_satisfied"])
+
+
+# ===========================================================================
+# 二、阶段推进（原 test_task_stage_advance.py）
+#
+# 覆盖：两阶段推进（stage_no / 候选人 / 参与流水 / SLA 重开）、末阶段回落
+# 原有完成语义、重复推进幂等（SLA 不重复开单）。
+# ===========================================================================
+
+from meta.core.task_participation import seed_participants  # noqa: E402
+from meta.core.task_sla import open_sla  # noqa: E402
+from meta.services.task_participation import decide_with_participation  # noqa: E402
+from meta.services.task_stage import advance_stage, next_stage  # noqa: E402
+
+T0 = datetime(2026, 11, 15, 9, 0, 0)
+
+
+@pytest.fixture()
+def stage_ds(tmp_path):
+    from meta.core.datasource import get_data_source
+    from meta.core.task_event_schema import ensure_task_event_tables
+    from meta.core.task_participation import ensure_participation_tables
+    from meta.core.task_schema import ensure_task_tables
+    from meta.core.task_sla import ensure_sla_tables
+
+    source = get_data_source('sqlite', database=str(tmp_path / 'stage.db'))
+    with source.transaction():
+        ensure_task_tables(source)
+        ensure_task_event_tables(source)
+        ensure_sla_tables(source)
+        ensure_participation_tables(source)
+    yield source
+
+
+def _snapshot(stages):
+    return {'policy_code': 'PO_TWO_STAGE', 'task_type': 'approval',
+            'steps': [{'step_no': 1, 'stage_no': stage, 'approver_type': 'user',
+                       'approver_ref': ref, 'approve_mode': 'any',
+                       'action_type': 'approve', 'routing_json': None,
+                       'sla_hours': hours, 'min_amount': None,
+                       'max_amount': None}
+                      for stage, ref, hours in stages]}
+
+
+def _seed_task(stage_ds, snapshot, *, candidates=('alice',), stage_no=1,
+               task_type='work_order', sla_hours=None):
+    ts = T0.isoformat(timespec='seconds')
+    stage_ds.execute(
+        'INSERT INTO tasks (id, title, type, status, executor_type, priority, '
+        'executor_candidates, executor_config, inputs, doc_ref_type, doc_ref_id, '
+        'created_by, stage_no, created_at, updated_at, attempt) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ['T-1', '两阶段任务', task_type, 'waiting_approval', 'human', 'P2',
+         json.dumps(list(candidates)),
+         json.dumps({'completion_mode': 'any'}), json.dumps(
+             {'policy_snapshot': snapshot}),
+         'transfer_order', '1', 'alice', stage_no, ts, ts, 0])
+    seed_participants(stage_ds, 'T-1', list(candidates), role='required',
+                      created_by='alice')
+    if sla_hours:
+        open_sla(stage_ds, task_id='T-1', sla_key='resolution', name='首阶段',
+                 target_seconds=sla_hours * 3600, start_at=T0)
+    return 'T-1'
+
+
+def test_next_stage():
+    snapshot = _snapshot([(1, 'alice', None), (2, 'bob', None),
+                          (3, 'carol', None)])
+    assert next_stage(snapshot, 1) == 2
+    assert next_stage(snapshot, 3) is None
+    assert next_stage({}, 1) is None
+
+
+def test_advance_moves_to_next_stage(stage_ds):
+    snapshot = _snapshot([(1, 'alice', 24), (2, 'bob', 48)])
+    _seed_task(stage_ds, snapshot, sla_hours=24)
+
+    result = decide_with_participation(stage_ds, 'T-1', decision='approve',
+                                       actor='alice', now=T0)
+
+    assert result['status'] == 'stage_advanced'
+    assert result['stage_no'] == 2
+    assert result['candidates'] == ['bob']
+
+    row = stage_ds.query('SELECT stage_no, executor_candidates, executor_config '
+                         'FROM tasks WHERE id = ?', ['T-1'])[0]
+    assert row['stage_no'] == 2
+    assert json.loads(row['executor_candidates']) == ['bob']
+    assert json.loads(row['executor_config'])['stage'] == 2
+
+    pending = stage_ds.query("SELECT participant FROM task_participations "
+                             "WHERE task_id = ? AND outcome = 'pending'", ['T-1'])
+    assert [r['participant'] for r in pending] == ['bob']
+
+    slas = stage_ds.query('SELECT sla_key, stage FROM task_slas WHERE task_id = ? '
+                          'ORDER BY created_at', ['T-1'])
+    keys = {r['sla_key']: r['stage'] for r in slas}
+    assert keys['stage-2'] == 'in_progress'
+    assert keys['resolution'] == 'cancelled'
+
+
+def test_advance_is_idempotent_for_sla(stage_ds):
+    snapshot = _snapshot([(1, 'alice', 24), (2, 'bob', 48)])
+    _seed_task(stage_ds, snapshot)
+    assert decide_with_participation(stage_ds, 'T-1', decision='approve',
+                                     actor='alice', now=T0)['status'] == \
+        'stage_advanced'
+    reloaded = stage_ds.query('SELECT * FROM tasks WHERE id = ?', ['T-1'])[0]
+    assert advance_stage(stage_ds, reloaded, actor='bob', now=T0) is None
+    rows = stage_ds.query("SELECT id FROM task_slas WHERE task_id = ? "
+                          "AND sla_key = 'stage-2'", ['T-1'])
+    assert len(rows) == 1
+
+
+def test_last_stage_completes_normally(stage_ds):
+    snapshot = _snapshot([(1, 'alice', None), (2, 'bob', None)])
+    _seed_task(stage_ds, snapshot)
+    decide_with_participation(stage_ds, 'T-1', decision='approve', actor='alice',
+                              now=T0)
+    result = decide_with_participation(stage_ds, 'T-1', decision='approve',
+                                       actor='bob', now=T0)
+    assert result['status'] == 'completed'
+    row = stage_ds.query('SELECT stage_no FROM tasks WHERE id = ?', ['T-1'])[0]
+    assert row['stage_no'] == 2
+
+
+def test_empty_next_stage_pool_keeps_stage_with_reason(stage_ds):
+    snapshot = _snapshot([(1, 'alice', None),
+                          (2, None, None)])  # 第二阶段无取人来源
+    _seed_task(stage_ds, snapshot)
+    result = decide_with_participation(stage_ds, 'T-1', decision='approve',
+                                       actor='alice', now=T0)
+    assert result['status'] == 'stage_advanced'
+    assert result['candidates'] == []
+    assert result['assign_reason'] == 'no_member'
+
+
+def _multi_snapshot(steps):
+    """steps = [(step_no, stage_no, ref, hours, approve_mode)]"""
+    return {'policy_code': 'PO_MULTI_STAGE', 'task_type': 'approval',
+            'steps': [{'step_no': step_no, 'stage_no': stage_no,
+                       'approver_type': 'user', 'approver_ref': ref,
+                       'approve_mode': mode, 'action_type': 'approve',
+                       'routing_json': None, 'sla_hours': hours,
+                       'min_amount': None, 'max_amount': None}
+                      for step_no, stage_no, ref, hours, mode in steps]}
+
+
+def test_stage_sla_uses_min_hours_across_steps(stage_ds):
+    """阶段 SLA = 同阶段各步 sla_hours 最小值（spec §9.4 阶段聚合）。"""
+    snapshot = _multi_snapshot([
+        (1, 1, 'alice', None, 'any'),
+        (2, 2, 'bob', 48, 'any'),
+        (3, 2, 'carol', 12, 'any'),
+    ])
+    _seed_task(stage_ds, snapshot)
+
+    result = advance_stage(stage_ds, stage_ds.query(
+        'SELECT * FROM tasks WHERE id = ?', ['T-1'])[0], actor='alice', now=T0)
+
+    assert result['status'] == 'stage_advanced'
+    sla = stage_ds.query("SELECT target_seconds, due_at FROM task_slas "
+                         "WHERE task_id = ? AND sla_key = 'stage-2'", ['T-1'])[0]
+    assert sla['target_seconds'] == 12 * 3600
+    assert sla['due_at'] == '2026-11-15T21:00:00'
+
+
+def test_stage_completion_mode_all_if_any_step_all(stage_ds):
+    """阶段会签口径：任一步 all ⇒ 整阶段 all。"""
+    snapshot = _multi_snapshot([
+        (1, 1, 'alice', None, 'any'),
+        (2, 2, 'bob', None, 'any'),
+        (3, 2, 'carol', None, 'all'),
+    ])
+    _seed_task(stage_ds, snapshot)
+
+    advance_stage(stage_ds, stage_ds.query(
+        'SELECT * FROM tasks WHERE id = ?', ['T-1'])[0], actor='alice', now=T0)
+
+    row = stage_ds.query('SELECT executor_config FROM tasks WHERE id = ?',
+                         ['T-1'])[0]
+    assert json.loads(row['executor_config'])['completion_mode'] == 'all'
+
+
+def test_advance_cas_skips_when_stage_moved(stage_ds, monkeypatch):
+    """CAS：取人期间阶段已被并发推进 ⇒ 放弃本次 UPDATE（返回 None）。"""
+    snapshot = _multi_snapshot([
+        (1, 1, 'alice', None, 'any'),
+        (2, 2, 'bob', None, 'any'),
+        (3, 3, 'carol', None, 'any'),
+    ])
+    _seed_task(stage_ds, snapshot)
+    loaded = stage_ds.query('SELECT * FROM tasks WHERE id = ?', ['T-1'])[0]
+
+    def _resolve_after_concurrent_move(snapshot_arg, stage_arg, ctx):
+        stage_ds.execute('UPDATE tasks SET stage_no = 2 WHERE id = ?', ['T-1'])
+        return {'action': 'approve', 'candidates': ['bob'], 'notify': [],
+                'explain': [], 'reason': None, 'source': '', 'ctx': ctx}
+
+    monkeypatch.setattr('meta.services.task_stage.resolve_stage',
+                        _resolve_after_concurrent_move)
+
+    assert advance_stage(stage_ds, loaded, actor='alice', now=T0) is None
+    row = stage_ds.query('SELECT stage_no FROM tasks WHERE id = ?', ['T-1'])[0]
+    assert row['stage_no'] == 2     # 未被二次推进到 3
+
+
+# ===========================================================================
+# 三、队列配置（原 test_task_queue_manager.py）
+#
+# TaskQueueManager 队列配置单源 / 同名去重测试（task-two-generation S2）
+#
+# 覆盖目标：
+#   1. 同 config 连续 register_queue 两次 → 同名 executor 只有 1 个（旧池被 shutdown）
+#   2. 临时 SQLite 建 task_queues 并插入 5 行 → load_queues_from_db 后 get_queue_stats 显示 5 队列
+# ===========================================================================
+
+from meta.core.task_queue_manager import TaskQueueManager, QueueConfig  # noqa: E402
+from meta.core.task_infra_schema import ensure_task_infra_tables  # noqa: E402
+
+SEED_QUEUES = (
+    ('critical', 10, 2, 600),
+    ('ai_high', 20, 3, 1200),
+    ('ai_normal', 30, 5, 1800),
+    ('business', 50, 3, 300),
+    ('background', 100, 2, 600),
+)
+
+
+@pytest.fixture()
+def queue_ds(tmp_path):
+    from meta.core.datasource import get_data_source
+
+    source = get_data_source("sqlite", database=str(tmp_path / "queues.db"))
+    ensure_task_infra_tables(source)
+    yield source
+
+
+def test_register_queue_duplicate_no_executor_leak():
+    """同名队列重复注册：executor 被替换且旧池关闭，不新增条目。"""
+    manager = TaskQueueManager()
+    config = QueueConfig(name='business', priority=50, max_workers=3, timeout=300, enabled=True)
+
+    manager.register_queue(config)
+    first_executor = manager._executors['business']
+
+    manager.register_queue(config)
+
+    assert len(manager._executors) == 1
+    assert len(manager._queues) == 1
+    assert manager._executors['business'] is not first_executor
+    # 旧线程池已被 shutdown（_shutdown 为 True）
+    assert first_executor._shutdown is True
+
+    manager.shutdown()
+
+
+def test_load_queues_from_db_registers_five_queues(queue_ds):
+    """DB 播种 5 行 → load_queues_from_db 后 get_queue_stats 有 5 个队列。"""
+    for name, priority, max_workers, timeout in SEED_QUEUES:
+        queue_ds.execute(
+            "INSERT INTO task_queues (name, priority, max_workers, timeout, enabled) "
+            "VALUES (?, ?, ?, ?, 1)",
+            (name, priority, max_workers, timeout),
+        )
+
+    manager = TaskQueueManager(queue_ds)
+    manager.load_queues_from_db()
+
+    stats = manager.get_queue_stats()
+    assert len(stats) == 5
+    assert {s['name'] for s in stats} == {row[0] for row in SEED_QUEUES}
+    assert len(manager._executors) == 5
+
+    manager.shutdown()
