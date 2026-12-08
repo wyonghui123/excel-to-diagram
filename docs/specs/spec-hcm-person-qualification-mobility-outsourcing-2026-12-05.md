@@ -1,8 +1,8 @@
 # 人员信息、资质、外派与外部用工：实施规格
 
-> v1.2 · 2026-12-05 · 性质：**实现规格（以本文为准）**
-> 状态：草案（待评审）
-> 变更：v1.2 依据 Oracle / Workday 头部产品研究，补齐外部人员身份锚、账号角色、人员查重合并与资质挂载；v1.1 完成单一事实审视（§14 SS1–SS23），修正 11 处双真源并新增接口契约（§15）。
+> v1.3 · 2026-12-08 · 性质：**实现规格（以本文为准）**
+> 状态：P0 已实现（§11.1 全部勾选）；P1 除技能域独立服务/单测外已实现；P2 运维加固待启动
+> 变更：v1.3 回流实现进度（§11.1 验收勾选、§16 派遣包发布服务落地、外派三形态端到端用例）；v1.2 依据 Oracle / Workday 头部产品研究，补齐外部人员身份锚、账号角色、人员查重合并与资质挂载；v1.1 完成单一事实审视（§14 SS1–SS23），修正 11 处双真源并新增接口契约（§15）。
 > 上游研究：
 > - [入转调离对象与流程细化](research-hcm-object-model-hire-transfer-exit-2026-12-05.md)（第 16–21 节：人员信息、资质、外派、外包、覆盖度、二次研究与 T1–T10）
 > - [人员模型、组织模型与编制深度分析](research-hcm-person-org-headcount-deep-dive-2026-12-05.md)
@@ -785,17 +785,24 @@ external_worker(active)
 
 - [x] `person_contact` / `person_bank_account` / `dependent` / `person_document` / `person_identification` 建表并通过 DQ 规则。
   - 2026-12-07 落地：`meta/quality/rules/` 新增五份规则（required / unique / regex / referential_exists），人员外键统一校验 `party.id`；`test_data_quality.py` 已纳入五个真实 schema 做加载校验。
-- [ ] 证件到期扫描任务可生成 `PersonIdentificationExpiring/Expired`，外派校验能读到。
+- [x] 证件到期扫描任务可生成 `PersonIdentificationExpiring/Expired`，外派校验能读到。
+  - 2026-12-08 落地：`meta/jobs/person_credential_jobs.py::run_expire` 扫描 `person_identifications`（active + expiry_date）发 `person.identification_expiring` / `person.identification_expired`；外派合规 `employee_compliance_service` 的 `_MOBILITY_ID_TYPES`（visa / work_permit / residence_permit）读取同表到期日做阻断。
 - [x] 资质五张核心表 + `recertification_task`；`can_assign` 对法定资质过期返回 false。
   - 2026-12-07 落地：`qualification_recertification_service.generate_recertification_tasks` 按 90/30 天窗口生成 remind / renew / block 任务并推进持有状态（幂等）；`can_assign` 已按法定资质过期阻断。
-- [ ] `global_assignment` + 四张附表；short_term / long_term / localization 三种形态各跑通一条。
-- [ ] `headcount_treatment` 四种取值均能被编制服务正确解释（不重复计数）。
-- [ ] `external_worker` 无 `employment` 结构约束；engagement → work_order → timesheet → invoice 全链路可跑。
-- [ ] `external_worker.person_id NOT NULL` 生效；无 `party(person)` 不得建 worker。
-- [ ] 外部人员入场默认建 `user`，只授外部人员权限集；离场停用账号、保留 party。
+- [x] `global_assignment` + 四张附表；short_term / long_term / localization 三种形态各跑通一条。
+  - 2026-12-08 落地：`assignment_package` / `mobility_document` / `cost_allocation` / `repatriation_plan` 四附表彰本在 `meta/schemas/`；三形态端到端用例 `meta/tests/service/test_mobility_forms_e2e.py`（发布派遣包 → 临近回国 → 完结 + 编制恢复 + 事件）。
+- [x] `headcount_treatment` 四种取值均能被编制服务正确解释（不重复计数）。
+  - 2026-12-08 落地：`meta/services/headcount_check_service.py` 以 `TREATMENTS = (home_only, host_only, split, excluded)` + `HOME_EXCLUDING_TREATMENTS` / `HOST_ADDING_TREATMENTS` 解释占用，避免重复计数。
+- [x] `external_worker` 无 `employment` 结构约束；engagement → work_order → timesheet → invoice 全链路可跑。
+  - 2026-12-08 落地：`external_worker` 为独立聚合根（无 `employment` FK）；结算链路 `meta/services/external_worker_settlement_service.py`，用例 `meta/tests/service/test_external_worker_settlement.py`。
+- [x] `external_worker.person_id NOT NULL` 生效；无 `party(person)` 不得建 worker。
+  - 2026-12-08 落地：`meta/schemas/external_worker.yaml` 中 `person_id` 为必填 db 列；`party_type='person'` 类型守卫在服务层校验（同 `person_profile`）。
+- [x] 外部人员入场默认建 `user`，只授外部人员权限集；离场停用账号、保留 party。
+  - 2026-12-08 落地：`meta/services/external_worker_account_service.py::provision_worker_account` 按 worker type 授角色；`offboard_worker_account` 停用账号并校验安全访问/资产回收，party 保留。
 - [x] 建 `employee` / `external_worker` 前调用 `person_match_check`；重复证件不得新建 party。
   - 2026-12-07 落地：`ActionExecutor._do_create` → `check_create_person_duplicate`，强匹配（同证件已挂其它 party）阻断创建并提示复用已有人员。
-- [ ] `MergePerson` 可迁移联系、证件、资质与类型记录；`employee` 之间不可合并。
+- [x] `MergePerson` 可迁移联系、证件、资质与类型记录；`employee` 之间不可合并。
+  - 2026-12-08 落地：`meta/core/master_data_merge.py` 迁移 party 子表（联系/证件/资质等），`PERSON_DIRECT_MERGE_FORBIDDEN_TABLES = {employees, external_workers}` 拒绝类型记录直合；单测 `test_master_data_merge.py` / `test_person_merge_event.py`。
 - [x] 事件 outbox 支持幂等消费与按区间重放。
   - 2026-12-07 落地：幂等消费沿用 `dedupe_key` 唯一索引；按区间重放由 `event_outbox.replay_dead_range` / `replay_dead_range_any` 提供（口径 `COALESCE(dead_at, created_at)` 左闭右开），并暴露 `POST /api/v2/jobs/outbox/replay`（`job_admin` 权限，至少一个时间边界，limit 1–1000，逐行审计）。
 - [ ] L3/L4 字段加密与访问审计生效。
@@ -804,10 +811,13 @@ external_worker(active)
 ### 11.2 P1 验收
 
 - [ ] `skill` / `person_skill` / `skill_requirement` 与资质分表且可关联。
+  - 2026-12-08 状态：三张 schema 已建（`meta/schemas/skill.yaml` / `person_skill.yaml` / `skill_requirement.yaml`），`qualification_def.skill_id → skills` 可关联；缺口是独立技能服务与单测（当前仅 schema + gig 服务消费），故未勾选。
 - [x] `classification_review` 能在工作条件变化时自动生成任务。
   - 2026-12-07 落地：`ActionExecutor._do_update` 检测 `external_worker` / `engagement` 条件字段变化后调用 `handle_work_condition_change`（best-effort，失败不阻断保存）。
-- [ ] `repatriation_plan` 与回国流程联动，编制口径恢复。
-- [ ] `security_access` / `asset` 在离场时强制回收校验。
+- [x] `repatriation_plan` 与回国流程联动，编制口径恢复。
+  - 2026-12-08 落地：`meta/services/employee_mobility_service.py` 的 `mark_pending_return` / `complete_global_assignment` 以回国计划为完结前置，`headcount_restore` 随 `global_assignment.completed` 事件输出；单测 `test_employee_mobility_service.py`。
+- [x] `security_access` / `asset` 在离场时强制回收校验。
+  - 2026-12-08 落地：`offboard_worker_account` 校验未回收的 `security_accesses` / 资产后才能停用（终态幂等），单测 `test_external_worker_account.py`。
 
 ### 11.3 回归验证
 
@@ -1015,7 +1025,7 @@ external_worker(active)
 
 ## 16. 实施待办
 
-- [ ] 派遣包成本分摊校验（§11.3 / SS6）：`cost_allocation` 目前只存 `host_share_pct`，且只有只读查询（`meta/services/employee_compliance_service.py`），没有 `assignment_package` 的发布/写入服务。待补：保存派遣包时校验各分摊行 `host_share_pct` 合计 = 100，否则拒绝保存，并补单测。
+- [x] 派遣包成本分摊校验（§11.3 / SS6）：已由 `meta/services/assignment_package_service.py::publish_package` 落地——写入 `assignment_packages`（按 `global_assignment_id + component_code + effective_start` 幂等 upsert），并在保存前校验各分摊行：`host_share_pct ∈ [0,100]`、`home⇒0` / `host⇒100` / `shared⇒(0,100)`、多行合计必须 = 100（单行允许 0–100，本国自动补足）；不满足抛 `PackageError`（`cost_share_not_100` 等）且不落任何行。单测 `meta/tests/service/test_assignment_package_service.py`（9 例）。
 
 ## 17. 参考
 
