@@ -1,6 +1,6 @@
 # 全渠道供应链对象统一架构（OMS / 零售 / 电商）
 
-> 状态：**评审稿 v13（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6、v21 B1–B3 架构调整方案、v22 头部高并发工程范式（异步建行/预留 TTL/分组批量）、v23 合单为事实层缺口（订单↔包裹 M:N）、v24 B2C 场景全量扫描 G1–G10、v25 G1/G2 调整、v26 定稿 G1 展开在订单行父子层（复用 parent_line_id）、v27 缺口依赖分层与独立项细化（G3/G4/G9 复用既有对象））**
+> 状态：**评审稿 v13（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4、v16 七家十二维综合对比与定位、v17 ATP 规划影响评估与 P4 承诺变更规则、v18 承诺与路由的分工/回路/边界、v19 承诺与路由分档 L0–L3、v20 B2C 压力推演与单一事实漏洞审计 T1–T6、v21 B1–B3 架构调整方案、v22 头部高并发工程范式（异步建行/预留 TTL/分组批量）、v23 合单为事实层缺口（订单↔包裹 M:N）、v24 B2C 场景全量扫描 G1–G10、v25 G1/G2 调整、v26 定稿 G1 展开在订单行父子层（复用 parent_line_id）、v27 缺口依赖分层与独立项细化、v28 头部产品对照（五项范式验证 + 四处升级：G5 原子配额 / G9 箱归属 / G10 时段实体 / G4 定金归开票计划））**
 > 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据、v4 逆向与拒收、v5 二次深入、v6 横向研究）
 > 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
 > 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
@@ -1926,7 +1926,7 @@ Oracle 把这类规则放在 Order Promising 下的 Allocation Rules，与 ATP /
 - **G8 BORIS**：`return_orders.receiving_location_id` 允许门店；入库仍走 `inventory_transactions`，货权不变。
 - **G10 预约时段**：交付加 `delivery_window_start/end`，P2。
 
-#### 2.7.14.7 对 v464 的净增量（v27 收敛，明细见 §2.7.15.5）
+#### 2.7.14.7 对 v464 的净增量（v27 收敛；**v28 已修订，以 §2.7.16.3 为准**）
 
 v26 曾拟新增 `sales_orders.hold_status` 与预留三列，经 §2.7.15.2 核查后**撤销**（`holds` / `valid_to` / `peg_type` / `reservation_key` 均已存在）。收敛后的净增量：新增可空列 `sales_order_schedules.promise_type`、`sales_orders.replacement_of_order_id`、`deliveries.delivery_window_start/end`、`handling_units.tracking_no`/`carrier_name`；`deliveries.order_id` 改可空。**组合品、服务行、风控挂起、退货到店、改址拦截五项零新增主干列**。规则改动 2 处：父行有 active 子行时派生 `not_applicable`；G2 编排闸门复用 `delivery_relevant`。R-SCH-3、公式 ①②、R-DN-1 均不变。
 
@@ -2002,7 +2002,7 @@ v26 曾拟新增 `sales_orders.hold_status` 与预留三列，经 §2.7.15.2 核
 3. **G5 接入点唯一**：只在 `available_qty(channel)` 内做 `min(物理可用, 配额剩余)`，只读聚合、不落库存；禁止渠道各自拼 SQL（与 §2.4.3 SP4 一致）。
 4. **同批回归**：三项都改“能否建行/能占多少”，必须与 G1/G2 编排闸门共用同一套回归（建行数、预留量、完成度三组断言）。
 
-#### 2.7.15.5 v464 净增量再收敛（v27 定稿）
+#### 2.7.15.5 v464 净增量再收敛（v27；**v28 修订见 §2.7.16.3**）
 
 **新增可空列（5 组）**
 
@@ -2020,6 +2020,55 @@ v26 曾拟新增 `sales_orders.hold_status` 与预留三列，经 §2.7.15.2 核
 **零新增主干列**：G1 组合品（`parent_line_id` / `component_no` / `billing_relevance` 已有）、G2 服务行（`delivery_relevant` 已有）、G3 风控、G8 BORIS（`deliveries.return_to` 已有）。
 
 **仍需单独确认的两点**：V2 `holds.object_type` 是否已含 `sales_order`；V3 `handling_unit` 是否需要 `delivery_id` 外键。两点都不改变上面的列清单，只影响实现方式（加值 vs 加列）。
+
+### 2.7.16 头部产品对照：G3–G10 的八种范式（v28）
+
+> 调研对象：SAP SD 交货冻结、Oracle Fusion OM Holds / ATP 规则、IBM Sterling hold type、Salesforce OMS Exchanges、Shopify Deferred Purchase Options / Fulfillment、Manhattan 渠道 protection level、Oracle LPN 与 Xstore Returns、Nash Delivery Windows。
+> 只记录**会改变我们结论**的点。总判断：**五项范式验证了 v27 的复用结论（G1/G2/G3/G6/G8），四处需要升级或归位（G4 定金、G5 配额、G9 箱归属、G10 时段）**。四段模型、公式 ①②、R-DN-1 不受影响。
+
+#### 2.7.16.1 逐项对照
+
+| 缺口 | 头部范式 | 我们的做法 | 结论 |
+|---|---|---|---|
+| **G3** 风控挂起 | SAP 交货冻结是**单据上的 block 字段**，可落订单头/行/计划行；Oracle/IBM 用**独立 hold 表 + hold type**，按单据配类型 | 复用 `holds`（`object_type`+`record_id`+`rule_key`，active=`released_at IS NULL`） | **成立**（Oracle/IBM 范式，优于 SAP 字段式：可多规则并存、历史可追溯）。补两点：① `object_type` 取值须覆盖 `sales_order` / `sales_order_line` / `sales_order_schedule` / `shipment`；② **行级挂起必须让建行判定与完成度判定都按行生效**，不能只判头 |
+| **G4** 预售/定金 | Shopify 把预售拆成 `billingPolicy`（收款节奏：定金/尾款/发货时扣款）与 `deliveryPolicy`（履约时间未知），挂商品变体/订单行 | 计划行加 `promise_type`，定金靠它 + 预留 TTL | **需归位**：定金是**收款节奏**问题，不是承诺语义。定金/尾款走 §0.19 的 `sales_order_billing_plan`（v465，deposit / balance 两个 milestone）；`promise_type` 只表达 stock / preorder / backorder。零新增列，但 **v465 开票计划范围必须含定金/尾款** |
+| **G5** 渠道配额 | Manhattan `protection level`（渠道/品牌/区域/客群，可按品类/单品覆盖）；Oracle ATP 规则按物料→物料组织→组织/品类，**越具体越优先** | 静态 `cap_qty` + `available = min(物理可用, 配额剩余)` | **需升级**：静态上限在并发下必超卖，且无层级覆盖。规则表加 `scope_level`（channel/category/item）+ `priority`（具体优先）；新增 `inventory_quota_ledger` 做**原子占用/释放**（`UPDATE ... WHERE used_qty + n <= cap_qty`），promise 时扣、取消/超时释放 |
+| **G6** 发货后改址/拦截 | Oracle 只在**未发货**时接受 ship-to 变更并保留原/新地址；发货后只能走**承运商拦截**（UPS Delivery Intercept，须派送前） | 复用 `change_requests`（`target_object_type='delivery'`+`reason_code`） | **成立**，补三个语义字段：`external_ref_no`（承运商请求号）、`external_status`（pending/success/failed）、`cutoff_at`（拦截截止，超时即拒）。`applied` 前禁止直改原地址；失败必须回退 |
+| **G7** 换货 | Salesforce 用 `ReturnOrder` + exchange order，支持**非等价换货**；SAP ARM 支持未收货先发（先发后收，第三方资料未验证） | `sales_orders.replacement_of_order_id` + `document_type` 增 `exchange` | **方向对但不够**：补 `exchange_mode`（advance / after_receipt）。差价用已有 `credit_memo` / `debit_memo` 结算，**零新增对象**；`exchange` 需补 `document_type` 枚举值 |
+| **G8** 退货到店 | Xstore 凭 Web Order ID 查原单、记录 Dropoff 门店；OMS 退货单带退款方式与处置 | 复用退货单，只校验入库地点类型 | **不充分**：还需①原单/原行引用（现表若无 `source_line_id` 则补一列，待复核）；②退款方式（`refund_mode`）；③可售/残损处置走 `inventory_transactions`；④盲退（无原单）策略配置。入库地点复用 `deliveries.return_to` |
+| **G9** 一票多箱 | Oracle **LPN 必须分配给 delivery** 才能装车；SAP HU 挂交货单；Shopify 一个 fulfillment 可有多个 tracking，但**无 package 对象** | 复用 `handling_unit` + `delivery_line.hu_no`，箱级加 `tracking_no` | **v27 的 V3 结论翻转为“必须”**：箱必须有交付归属 → `handling_units.delivery_id`（可空）；一行跨多箱用 `handling_unit_items.delivery_line_id` 关联，`delivery_line.hu_no` 降为“主箱”展示。**仍不建 delivery_packages 表** |
+| **G10** 大件时段 | Nash 的 delivery window = 地点 + 起止 + `maximumCapacity`，可预占；SAP DAS 按时段容量排程 | 交付单加 `delivery_window_start/end` | **需实体化**：两列无法表达容量与抢占 → 新增 `delivery_slots`（location / window_start / window_end / capacity / reserved_qty / cutoff_at），交付单加 `delivery_slot_id`；`delivery_window_start/end` 仅作下单快照冗余 |
+
+#### 2.7.16.2 三类结论
+
+1. **被验证（零改动）**：G3 独立 hold 表、G6 通用 change_requests、G8 复用退货单、G1 订单行父子展开、G2 `delivery_relevant`。
+2. **被归位**：G4 的定金从“承诺层”移到“开票计划层”（v465 范围扩大），`promise_type` 保留但只做承诺语义。
+3. **被升级（v27 低估）**：G5 需要原子配额账、G9 需要箱→交付外键、G10 需要时段实体、G6 需要外部回执字段、G7 需要换货模式与差价结算。
+
+#### 2.7.16.3 修订后的 v464 净增量（覆盖 §2.7.14.7 与 §2.7.15.5）
+
+| 变更 | 归属 | 说明 |
+|---|---|---|
+| `sales_order_schedules.promise_type` | G4 | stock / preorder / backorder（仅承诺语义） |
+| `sales_orders.replacement_of_order_id` + `exchange_mode` | G7 | 换货关联 + 先发后收/先收后发 |
+| `document_type` 增 `exchange` 枚举值 | G7 | 数据配置，非新增列 |
+| `change_requests.external_ref_no` / `external_status` / `cutoff_at` | G6 | 承运商回执、截止时点 |
+| `handling_units.delivery_id` / `tracking_no` / `carrier_name`；`handling_unit_items.delivery_line_id` | G9 | 箱归属 + 箱级回传 + 行箱关联 |
+| `delivery_slots` 新表 + `deliveries.delivery_slot_id` | G10 | 容量/已占/截止；`delivery_window_start/end` 保留为快照 |
+| `inventory_allocation_rules`（`scope_level` / `priority`）+ `inventory_quota_ledger` 新表 | G5 | 层级配额 + 原子占用/释放 |
+| `deliveries.order_id` 改可空 | 合单 v23 | 一个交付单可挂多订单行 |
+| （待复核）退货单 `source_line_id` | G8 | 若现表已能反查原行则不加 |
+
+**仍然撤销**：`sales_orders.hold_status`、预留 `expires_at`/`reservation_type`/`idempotency_key`、`delivery_packages` 新表、`delivery_change_request` 新对象。
+**零新增列**：G1 组合品、G2 服务行、G3 风控、G8 入库地点（复用 `deliveries.return_to`）。
+
+#### 2.7.16.4 阶段与同批关系
+
+- **P1（随编排/逆向链）**：G3 闸门（含行级作用域）、G4 定金归开票计划、G5 配额账、G7 换货模式、G8 退货到店引用与处置。
+- **P2（独立）**：G6 外部回执字段、G9 箱归属、G10 时段实体。
+- **同批建议**：`inventory_quota_ledger` 与 B3 原子扣减、预留 TTL 同一批实现（同一套 `UPDATE ... WHERE` 条件扣减范式），避免两种并发范式并存。
+
+### 2.8 其他头部产品的补充研究（第一部分 / 第二部分）
 
 > 检查对象：IBM Sterling OMS、Fluent Commerce、中国电商 OMS（聚水潭 / 旺店通）。
 > 只记录 Oracle/Dynamics 未覆盖或表达更优的机制，避免与 §2.4–§2.6 重复。结论：**有补充，集中在库存节点组与两级 ATS、拆单上限与拒绝履约行、寻源评分审计、平台接入与售后类型四块。**
