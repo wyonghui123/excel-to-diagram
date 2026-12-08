@@ -29,6 +29,7 @@ from meta.services import document_approval_decision
 from meta.services.approval_task_service import ApprovalTaskService
 from meta.services.document_approval_decision import withdraw_approval
 from meta.services.document_approval_service import DocumentApprovalResolver
+from meta.tests.shared.mocks import MemDataSource
 
 # ===========================================================================
 # ① 单据审批规则（来源：test_document_approval.py）
@@ -78,19 +79,6 @@ VALUES (1, 'approval_enabled', '启用审批', 'procurement', 'bool',
 """
 
 
-class _ApprovalMemDS:
-    def __init__(self, conn):
-        self.conn = conn
-
-    def query(self, sql, params=None):
-        cur = self.conn.execute(sql, list(params or []))
-        cols = [d[0] for d in cur.description]
-        return [dict(zip(cols, row)) for row in cur.fetchall()]
-
-    def execute(self, sql, params=None):
-        return self.conn.execute(sql, list(params or []))
-
-
 @pytest.fixture
 def da_conn():
     connection = sqlite3.connect(':memory:')
@@ -101,7 +89,7 @@ def da_conn():
 
 @pytest.fixture
 def da_ds(da_conn):
-    return _ApprovalMemDS(da_conn)
+    return MemDataSource(da_conn)
 
 
 def _da_insert_order(da_conn, order_id=1, gross_amount=12000.0, document_type_id=1,
@@ -615,33 +603,11 @@ VALUES (1, 'PO-001', 1, 1, 'draft', 12000.0, 12000.0);
 """
 
 
-class _PolicyAdminMemDS:
-    def __init__(self, conn):
-        self.conn = conn
-
-    def query(self, sql, params=None):
-        cur = self.conn.execute(sql, list(params or []))
-        cols = [d[0] for d in cur.description]
-        return [dict(zip(cols, row)) for row in cur.fetchall()]
-
-    def execute(self, sql, params=None):
-        return self.conn.execute(sql, list(params or []))
-
-    def begin_transaction(self):
-        pass
-
-    def commit(self):
-        self.conn.commit()
-
-    def rollback(self):
-        self.conn.rollback()
-
-
 @pytest.fixture
 def apa_ds():
     conn = sqlite3.connect(':memory:')
     conn.executescript(_POLICY_ADMIN_SCHEMA)
-    yield _PolicyAdminMemDS(conn)
+    yield MemDataSource(conn)
     conn.close()
 
 
