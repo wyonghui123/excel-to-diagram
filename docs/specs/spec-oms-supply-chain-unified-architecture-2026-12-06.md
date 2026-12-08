@@ -1,6 +1,6 @@
 # 全渠道供应链对象统一架构（OMS / 零售 / 电商）
 
-> 状态：**评审稿 v13（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演）**
+> 状态：**评审稿 v13（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演、v15 更正 OMS 侧副作用 O1–O4）**
 > 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据、v4 逆向与拒收、v5 二次深入、v6 横向研究）
 > 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
 > 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
@@ -1155,13 +1155,14 @@ Salesforce 的累计与终态在 `OrderItemSummary` 上，用数量公式派生�
 | 对账公式 | 含 opening，跨两期 | 单条按 schedule 聚合，与现状一致 |
 | 迁移/回填 | 无 | **仍然无** |
 
-**对 v464 的最终影响（比 v12 少 2 个字段）**
+**对 v464 的最终影响（v15 修正：比 v12 少 2 个字段、多 1 个预留 FK）**
 
 | 表 | 新增 | 不新增 |
 |---|---|---|
-| `fulfillment_order_lines` | `schedule_line_id`（必填 FK）、`decision_key`（幂等，unique with schedule_line_id）、`decided_at` | ~~`opening_shipped_qty`~~、~~`generation_no`~~ |
+| `fulfillment_order_lines` | `schedule_line_id`（必填 FK）、`decision_key`（幂等，unique with schedule_line_id）、`decided_at`；`qty_shipped` 语义改为**物化缓存**（见 §2.7.9.8 O1） | ~~`opening_shipped_qty`~~、~~`generation_no`~~ |
 | `delivery_lines` | `fulfillment_line_id`（可空）+ 部分索引 | — |
 | `sales_order_schedules` | `orchestration_started_at`（可空，仅首次写） | — |
+| `inventory_reservations` | `fulfillment_line_id`（可空，有执行行时必填；见 §2.7.9.8 O2） | — |
 
 **§12 第 15 条改判为采纳 C4。**
 
@@ -1274,6 +1275,43 @@ Salesforce 的累计与终态在 `OrderItemSummary` 上，用数量公式派生�
   - **P2**：建行事务内对计划行加行锁 + 校验公式 ②，防并发超分。
   - **P3**：锁门巡检纳入条件 = `doc_type='sales_delivery'` 且交付行创建时间晚于 `orchestration_started_at`；存量、采购、调拨豁免。
 - **总判断**：C4 在两类客户形态下均无结构性副作用；`delivery_line.schedule_id` 字段层面仍不强制 `NOT NULL`（存量兼容），**语义上**对“锁门后的销售交付”恒必填，由部分索引 + 巡检保证。
+
+##### 2.7.9.8 更正：OMS 侧**有**副作用——纯 OMS 产品把“剩余量”做成一等可查询字段
+
+上一节说“只有 ERP 零副作用”，但“OMS 侧是否零副作用”需要单独回答。重新核查纯 OMS 产品的字段设计后，结论要更正：**OMS 侧没有结构副作用，但有实实在在的运行/查询副作用**。
+
+**实证：纯 OMS 把“还剩多少要发”放在执行行上，且可过滤**
+
+| 产品 | 执行行上的数量字段 | 性质 |
+|---|---|---|
+| **Shopify** | `FulfillmentOrderLineItem.totalQuantity` / `remainingQuantity`；REST 对应 `quantity` / `fulfillable_quantity`（“units remaining to be fulfilled”） | 字段暴露、可过滤；社区口径为**递减计数器**，只有实际生成 fulfillment 才减，请求履约不减 |
+| **Salesforce** | `FulfillmentOrderLineItem.OriginalQuantity` / `Quantity`（= 原始量 − 已取消量）；累计已履行在 `OrderItemSummary`，可直接过滤 | 执行行持有本行数量，Summary 持有累计 |
+| **Manhattan / Sterling** | Order Release 行持有 released / allocated 数量，预留绑定在 release 上 | 执行行即分配与预留的载体 |
+| **SKU.io 类 OMS** | 每行区分 fulfilled / submitted（在途未发）/ externally fulfilled | 在途量是行级可查询字段 |
+
+对照 SAP（纯 ERP）：offene Menge 由“订单量 − 已交量”现算、不落表。**分水岭很清楚**：
+- ERP 面向凭证与过账，允许 open qty 现算；
+- OMS 面向“还有多少、分给谁、在途多少”，必须可索引、可过滤、可被路由与仓库列表直接消费。
+
+C4 目前是 SAP 形状（全部派生），所以对 OMS 客户会产生以下 4 个副作用。
+
+**OMS 侧副作用与处置**
+
+| # | 副作用 | 表现 | 严重度 | 处置 |
+|---|---|---|---|---|
+| O1 | “待发量”不可索引 | 路由/波次/仓库列表需 `qty_requested − qty_cancelled − Σdelivery_line` 现算，无法走索引过滤，列表随数据量变慢 | **高** | `fulfillment_order_lines.qty_shipped` **物化为缓存列**：由 ship confirm 单一入口增量维护，提供重算脚本与巡检对账；`delivery_line` 仍是唯一真源，缓存可随时重建 |
+| O2 | 预留未挂执行行 | 拆单/改派/取消后，计划行级预留不随行转移，可能出现“行已取消但库存仍被占” | **高** | `inventory_reservations` 增可空 `fulfillment_line_id`（有执行行时必填）；取消/拆分时按行释放或转移；迁移期以“计划行预留 + 行 `qty_allocated` 之和 ≤ 预留”兜底 |
+| O3 | 物理事实强依赖 delivery | 纯 OMS 部署（外部 WMS/3PL 回传发货）若只更新执行行，`qty_shipped` 恒为 0、状态不推进 | 中 | ship confirm 必须原子创建/关联 `delivery` + `delivery_line`；外部回传走同一入口；**禁止直接写执行行 `qty_shipped`** |
+| O4 | 在途量无行级表达 | 已释放/已备货未发运的量只能靠联表 + 状态过滤 | 低 | 用 `delivery.status ∈ released/staged` 派生；不新增字段，列表走视图 |
+
+**不成立的担心（澄清）**：纯 OMS 场景下不存在 S7（中途启用）——所有订单都走编排，执行行作用域 = 订单行作用域，`qty_shipped` 从 0 开始累计，状态派生无歧义。S7 是**混合模式专有**问题。
+
+**对 C4 的最小修正（不改对象结构，只加一个缓存列 + 一个 FK）**
+
+- C4 的“数量只表达作用域、累计归父级”保持不变；
+- `qty_shipped` 由“纯派生”改为“**物化派生**”（可重建缓存），满足 OMS 的过滤需求；
+- 预留增加 `fulfillment_line_id`，让分配、取消、释放三者同源；
+- 其余字段与 N1–N8 不变。
 
 ### 2.8 其他头部产品的补充研究（第一部分 / 第二部分）
 
