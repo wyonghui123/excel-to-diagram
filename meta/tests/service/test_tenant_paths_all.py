@@ -1,8 +1,13 @@
+# ALLOW_RAW_SQL: 用例在 tmp_path / 内存库自建表与种子（不触碰共享库）；本文件本身枚举写关键字
 # -*- coding: utf-8 -*-
-"""raw SQL 租户绕过基线（只减不增）
+"""租户路径与护栏（读写路径 / raw SQL 棘轮 / 未防护写路径）合并测试
 
-依据: docs/specs/spec-tenant-model-2026-11-17/tasks.md T0.3 / T2.4
+合并来源（断言原样保留，仅共享 import / 常量 / helper / fixture）：
+  - test_tenant_query_paths.py：P2 读写路径补齐（T7.1 / T7.2 / T7.3）
+  - test_tenant_raw_sql_guard.py：raw SQL 租户绕过基线（只减不增）
+  - test_tenant_write_paths.py：4 条未防护写路径的租户谓词最小验证
 
+raw SQL 护栏口径说明：
 本文件本身要枚举 INSERT/UPDATE/DELETE 关键字，故声明 ALLOW_RAW_SQL 自豁免
 （见 conftest._is_raw_sql_allowed）。
 
@@ -35,19 +40,44 @@ test_baseline_ledger_never_increases 会拒绝任何「抬高基线」的改动�
   - ``tenant_raw_sql_files.json``：按文件快照，任何文件计数上升或新文件出现
     绕过 → 失败；刷新只能调低（``TENANT_RAW_SQL_SNAPSHOT_UPDATE=1``）。
 """
+
+from __future__ import annotations
+
 import ast
 import hashlib
 import json
 import os
 import re
+import sqlite3
 from pathlib import Path
+
+os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
 
-from meta.core import tenancy
-
 pytestmark = pytest.mark.unit
 
+from meta.core import tenancy, tenant_sql_guard
+from meta.core.action_executor import ActionExecutor
+from meta.core.models import FieldType, MetaField, MetaObject, registry
+from meta.core.rule_executor import RuleEngine
+from meta.core.sql_adapters import SQLiteAdapter
+from meta.core.table_name_validator import register_table_name
+from meta.core.tenant_context import tenant_scope
+from meta.services.inventory_count_service import InventoryCountService
+from meta.services.query_models import AggregateMeasure, AggregateRequest, SearchRequest
+from meta.services.query_service import (
+    QueryService,
+    clear_thread_user_id,
+    set_thread_user,
+)
+from meta.services.sales_order_header_discount_service import (
+    SalesOrderHeaderDiscountService,
+)
+from meta.services.stock_segment_service import StockSegmentService
+from meta.tests.inventory_test_doubles import MemDS
+
+# 1. raw SQL 租户绕过基线（test_tenant_raw_sql_guard.py）
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 # meta/ 全量生产目录；排除测试与一次性脚本，避免历史迁移/工具污染口径。
 SCAN_DIRS = tuple(
@@ -473,7 +503,7 @@ def test_no_file_regression_or_new_offender():
     assert snapshot, (
         f"缺少按文件快照 {SNAPSHOT_PATH.name}；先运行 "
         f"{SNAPSHOT_UPDATE_ENV}=1 python d:\\filework\\test.py "
-        "--file meta/tests/service/test_tenant_raw_sql_guard.py 生成")
+        "--file meta/tests/service/test_tenant_paths_all.py 生成")
     current = _per_file_counts()
     problems = []
     for rel, cur in sorted(current.items()):
@@ -514,3 +544,352 @@ def test_refresh_file_snapshot_only_lowers():
         "新文件存在 raw SQL 租户绕过，不能写入快照；请先修代码：\n"
         + "\n".join(offenders[:20]))
     _write_snapshot(merged)
+
+
+# 2. P2 读写路径补齐（test_tenant_query_paths.py）
+TABLE = 'annotations'
+OBJECT_ID = 'tenant_query_demo'
+
+
+@pytest.fixture(autouse=True)
+def admin_user():
+    """QueryService._apply_data_permission 无用户上下文时 fail-closed（id = -1），
+    这里注入 admin 线程用户，让用例只验证租户条件。"""
+    set_thread_user({'user_id': 1, 'username': 'tenant-test', 'permissions': ['*']})
+    yield
+    clear_thread_user_id()
+
+
+@pytest.fixture()
+def ds(tmp_path):
+    register_table_name(TABLE)
+    data_source = SQLiteAdapter()
+    data_source.connect(path=str(tmp_path / 'tenant_query.db'))
+    data_source.execute(
+        'CREATE TABLE {0} ('
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, '
+        'name TEXT, '
+        'tenant_id INTEGER NOT NULL DEFAULT 1)'.format(TABLE)
+    )
+    data_source.commit()
+    return data_source
+
+
+@pytest.fixture()
+def meta_obj():
+    obj = MetaObject(
+        id=OBJECT_ID,
+        name='租户查询演示',
+        table_name=TABLE,
+        fields=[
+            MetaField(id='id', name='ID', field_type=FieldType.INTEGER,
+                      db_column='id', required=True, unique=True),
+            MetaField(id='name', name='名称', field_type=FieldType.STRING,
+                      db_column='name'),
+        ],
+    )
+    registry.register(obj)
+    yield obj
+    registry.unregister(OBJECT_ID)
+
+
+def _seed(ds):
+    ds.execute(
+        "INSERT INTO {0} (name, tenant_id) VALUES ('t1-row', 1), ('t2-row', 2)".format(TABLE)
+    )
+    ds.commit()
+
+
+def _names(rows):
+    return [row.get('name') for row in rows]
+
+
+def test_batch_insert_attributes_current_tenant(ds):
+    with tenant_scope(2):
+        count = ds.batch_insert(TABLE, [{'name': 'a'}, {'name': 'b'}])
+
+    assert count == 2
+    rows = ds.execute(
+        "SELECT name, tenant_id FROM {0} ORDER BY id".format(TABLE)
+    ).fetchall()
+    assert rows == [('a', 2), ('b', 2)]
+
+
+def test_export_filters_current_tenant(ds, meta_obj):
+    _seed(ds)
+    executor = ActionExecutor(ds, RuleEngine(ds), audit_enabled=False)
+
+    with tenant_scope(2):
+        result = executor._do_export(meta_obj, {})
+
+    assert result.success
+    assert _names(result.data) == ['t2-row']
+
+
+def test_query_service_search_scoped_to_tenant(ds, meta_obj):
+    _seed(ds)
+    service = QueryService(ds)
+
+    with tenant_scope(2):
+        result = service.search(SearchRequest(object_type=OBJECT_ID))
+
+    assert _names(result.data) == ['t2-row']
+    assert result.total == 1
+
+
+def test_query_service_full_text_search_scoped_to_tenant(ds, meta_obj):
+    _seed(ds)
+    service = QueryService(ds)
+
+    with tenant_scope(2):
+        result = service.full_text_search('row', object_types=[OBJECT_ID])
+
+    assert _names(result[OBJECT_ID]) == ['t2-row']
+
+
+def test_query_service_suggest_scoped_to_tenant(ds, meta_obj):
+    _seed(ds)
+    service = QueryService(ds)
+
+    with tenant_scope(2):
+        values = service.suggest(OBJECT_ID, 'name', 't')
+
+    assert values == ['t2-row']
+
+
+def test_query_service_aggregate_scoped_to_tenant(ds, meta_obj):
+    _seed(ds)
+    service = QueryService(ds)
+
+    with tenant_scope(2):
+        result = service.aggregate(AggregateRequest(
+            object_type=OBJECT_ID,
+            measures=[AggregateMeasure(field='id', aggregation='count')],
+        ))
+
+    assert result.success
+    assert list(result.data[0].values()) == [1]
+
+
+def test_tenant_column_cache_keyed_by_db_path_and_reset(tmp_path):
+    """列探针缓存按库路径共享，且 reset 后能感知新增列（T7.7）。"""
+    from meta.core.tenant_sql_guard import has_tenant_column, reset_tenant_column_cache
+
+    db_file = str(tmp_path / 'plain.db')
+    first = SQLiteAdapter()
+    first.connect(path=db_file)
+    first.execute('CREATE TABLE {0} (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)'.format(TABLE))
+    first.commit()
+
+    assert has_tenant_column(first, TABLE) is False
+
+    # 同库路径的新实例直接命中缓存（不再 PRAGMA）
+    second = SQLiteAdapter()
+    second.connect(path=db_file)
+    assert has_tenant_column(second, TABLE) is False
+
+    # 加列后未 reset：仍是旧的 False（这正是迁移后必须 reset 的原因）
+    second.execute('ALTER TABLE {0} ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1'.format(TABLE))
+    second.commit()
+    assert has_tenant_column(second, TABLE) is False
+
+    reset_tenant_column_cache(TABLE)
+    assert has_tenant_column(second, TABLE) is True
+
+
+# 3. 未防护写路径的租户谓词（test_tenant_write_paths.py）
+@pytest.fixture(autouse=True)
+def _clear_column_cache():
+    tenant_sql_guard.reset_tenant_column_cache()
+    yield
+    tenant_sql_guard.reset_tenant_column_cache()
+
+
+# 通用：记录 SQL 的桩数据源
+
+class _Cursor(object):
+    def __init__(self, rows=None):
+        self._rows = list(rows or [])
+
+    def fetchall(self):
+        return self._rows
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+    @property
+    def lastrowid(self):
+        return 1
+
+
+class _Recorder(object):
+    """记录全部 execute，并按 PRAGMA 探针返回列信息。"""
+
+    def __init__(self, tmp_path, tables_with_tenant):
+        self._db_path = str(tmp_path / 'recorder.db')
+        self.tables_with_tenant = set(tables_with_tenant)
+        self.executed = []
+
+    def execute(self, sql, params=None):
+        self.executed.append((sql, list(params or [])))
+        if sql.lstrip().upper().startswith('PRAGMA TABLE_INFO'):
+            match = re.search(r'"([^"]+)"', sql)
+            table = match.group(1) if match else ''
+            rows = [(0, 'id', 'INTEGER', 0, None, 0)]
+            if table in self.tables_with_tenant:
+                rows.append((1, 'tenant_id', 'INTEGER', 1, '1', 0))
+            return _Cursor(rows)
+        return _Cursor()
+
+    def query(self, sql, params=None):
+        return []
+
+
+def _last_sql(recorder, fragment):
+    for sql, params in reversed(recorder.executed):
+        if fragment in sql:
+            return sql, params
+    raise AssertionError('未找到包含 %r 的 SQL：%s' % (fragment, recorder.executed))
+
+
+# 1. 盘点单取消：DELETE document_serial_links
+
+_COUNT_SCHEMA = """
+CREATE TABLE inventory_counts (
+    id INTEGER PRIMARY KEY, status TEXT, count_no TEXT,
+    org_id INTEGER, location_id INTEGER, updated_at TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE inventory_count_lines (
+    id INTEGER PRIMARY KEY, count_id INTEGER, line_no INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE document_serial_links (
+    id INTEGER PRIMARY KEY, doc_type TEXT, doc_id INTEGER, serial_no TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+"""
+
+
+def test_cancel_deletes_serial_links_scoped_to_tenant():
+    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn.executescript(_COUNT_SCHEMA)
+    conn.execute("INSERT INTO inventory_counts (id, status, count_no) "
+                 "VALUES (1, 'draft', 'CNT-000001')")
+    conn.execute("INSERT INTO document_serial_links (doc_type, doc_id, serial_no, tenant_id) "
+                 "VALUES ('inventory_count', 1, 'SN-1', 1)")
+    conn.execute("INSERT INTO document_serial_links (doc_type, doc_id, serial_no, tenant_id) "
+                 "VALUES ('inventory_count', 1, 'SN-2', 2)")
+    conn.commit()
+
+    service = InventoryCountService(MemDS(conn))
+    service._serial_ready = lambda: True
+
+    service.cancel(1)
+
+    remaining = conn.execute(
+        'SELECT serial_no, tenant_id FROM document_serial_links '
+        'ORDER BY id').fetchall()
+    assert remaining == [('SN-2', 2)]
+    conn.close()
+
+
+# 2. 抬头折扣：UPDATE allocation_results（含 allocation_rules 子查询）
+
+def test_invalidate_traces_scoped_to_tenant(tmp_path):
+    recorder = _Recorder(tmp_path, {'allocation_results', 'allocation_rules'})
+    service = SalesOrderHeaderDiscountService(recorder)
+
+    service._invalidate_traces(7)
+
+    sql, params = _last_sql(recorder, 'UPDATE allocation_results')
+    assert sql.count('tenant_id = ?') == 2      # 规则子查询 + 主表
+    assert params == ['sales_order', 7, 'AR_HDR_DISC_BY_NET', 1, 1]
+
+
+def test_invalidate_traces_keeps_legacy_sql_without_tenant_column(tmp_path):
+    recorder = _Recorder(tmp_path, set())
+    service = SalesOrderHeaderDiscountService(recorder)
+
+    service._invalidate_traces(7)
+
+    sql, params = _last_sql(recorder, 'UPDATE allocation_results')
+    assert 'tenant_id' not in sql
+    assert params == ['sales_order', 7, 'AR_HDR_DISC_BY_NET']
+
+
+# 3. 库存段：prune_empty_balances 只清本租户的余额行
+
+_SEGMENT_SCHEMA = """
+CREATE TABLE inventory_balances (
+    id INTEGER PRIMARY KEY, qty_on_hand REAL, location_id INTEGER,
+    batch_id INTEGER, stock_segment_type TEXT, project_id INTEGER,
+    project_task_id INTEGER, sales_order_line_id INTEGER,
+    owner_party_id INTEGER, custodian_party_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE inventory_reservations (
+    id INTEGER PRIMARY KEY, status TEXT, valid_to TEXT, qty_reserved REAL,
+    qty_fulfilled REAL, location_id INTEGER, batch_id INTEGER,
+    stock_segment_type TEXT, project_id INTEGER, project_task_id INTEGER,
+    sales_order_line_id INTEGER, owner_party_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+"""
+
+
+def _segment_payload():
+    return {
+        'stock_segment_type': 'owned', 'project_id': 0, 'project_task_id': 0,
+        'sales_order_line_id': 0, 'owner_party_id': 0,
+    }
+
+
+def test_prune_empty_balances_scoped_to_tenant():
+    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn.executescript(_SEGMENT_SCHEMA)
+    conn.execute("INSERT INTO inventory_balances "
+                 "(id, qty_on_hand, stock_segment_type, project_id, "
+                 " project_task_id, sales_order_line_id, owner_party_id, "
+                 " custodian_party_id, tenant_id) "
+                 "VALUES (1, 0, 'owned', 0, 0, 0, 0, 0, 1)")
+    conn.execute("INSERT INTO inventory_balances "
+                 "(id, qty_on_hand, stock_segment_type, project_id, "
+                 " project_task_id, sales_order_line_id, owner_party_id, "
+                 " custodian_party_id, tenant_id) "
+                 "VALUES (2, 0, 'owned', 0, 0, 0, 0, 0, 2)")
+    conn.commit()
+
+    service = StockSegmentService(MemDS(conn))
+    removed = service.prune_empty_balances(_segment_payload())
+
+    remaining = conn.execute(
+        'SELECT id, tenant_id FROM inventory_balances ORDER BY id').fetchall()
+    assert removed == 1
+    assert remaining == [(2, 2)]
+    conn.close()
+
+
+# 4. 过滤变体：列探针
+
+def test_filter_variant_tenant_condition_probe(tmp_path, monkeypatch):
+    from meta.api import filter_variant_api as api
+
+    db_path = str(tmp_path / 'filter.db')
+    conn = sqlite3.connect(db_path, isolation_level=None)
+    conn.execute('CREATE TABLE filter_variants (id INTEGER PRIMARY KEY, '
+                 'tenant_id INTEGER NOT NULL DEFAULT 1)')
+    conn.close()
+
+    monkeypatch.setattr(api, '_get_db_path', lambda: db_path)
+    assert api._tenant_condition() == ('tenant_id = ?', [1])
+
+    tenant_sql_guard.reset_tenant_column_cache()
+
+    old_path = str(tmp_path / 'legacy.db')
+    conn = sqlite3.connect(old_path, isolation_level=None)
+    conn.execute('CREATE TABLE filter_variants (id INTEGER PRIMARY KEY)')
+    conn.close()
+
+    monkeypatch.setattr(api, '_get_db_path', lambda: old_path)
+    assert api._tenant_condition() == ('', [])
