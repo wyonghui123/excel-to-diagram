@@ -58,6 +58,10 @@ TASKS_DDL = (
     'created_at TEXT,'
     'finished_at TEXT,'
     'fail_reason TEXT,'
+    'executor_assignee TEXT,'
+    'stage_no INTEGER,'
+    'sla TEXT,'
+    'due_at TEXT,'
     'updated_at TEXT)'
 )
 DOCUMENT_DDL = (
@@ -69,6 +73,48 @@ DOCUMENT_DDL = (
     'document_ref TEXT,'
     'document_no TEXT,'
     'is_sensitive INTEGER NOT NULL DEFAULT 0)'
+)
+# [P2-①] 审批策略唯一真源的最小结构：策略 / 条件 / 步骤（空表 = 无策略回退）
+POLICY_DDL = (
+    'CREATE TABLE IF NOT EXISTS approval_policies ('
+    'id INTEGER PRIMARY KEY AUTOINCREMENT,'
+    'code TEXT,'
+    'name TEXT,'
+    'version INTEGER,'
+    'scope_bo TEXT,'
+    'trigger_action TEXT,'
+    'status TEXT,'
+    'priority INTEGER,'
+    'effective_from TEXT,'
+    'effective_to TEXT,'
+    'task_type TEXT,'
+    'hit_policy TEXT)'
+)
+POLICY_CONDITION_DDL = (
+    'CREATE TABLE IF NOT EXISTS approval_policy_conditions ('
+    'id INTEGER PRIMARY KEY AUTOINCREMENT,'
+    'policy_id INTEGER,'
+    'group_no INTEGER,'
+    'field_id TEXT,'
+    'operator TEXT,'
+    'value_number REAL,'
+    'value_text TEXT,'
+    'value_json TEXT)'
+)
+POLICY_STEP_DDL = (
+    'CREATE TABLE IF NOT EXISTS approval_policy_steps ('
+    'id INTEGER PRIMARY KEY AUTOINCREMENT,'
+    'policy_id INTEGER,'
+    'step_no INTEGER,'
+    'stage_no INTEGER,'
+    'approver_type TEXT,'
+    'approver_ref TEXT,'
+    'min_amount REAL,'
+    'max_amount REAL,'
+    'approve_mode TEXT,'
+    'action_type TEXT,'
+    'routing_json TEXT,'
+    'sla_hours REAL)'
 )
 
 
@@ -102,6 +148,9 @@ def ds(tmp_path):
 
     register_table_name('tasks')
     register_table_name('person_documents')
+    register_table_name('approval_policies')
+    register_table_name('approval_policy_conditions')
+    register_table_name('approval_policy_steps')
 
     db_path = tmp_path / 'pii_reveal_request.db'
     conn = sqlite3.connect(str(db_path))
@@ -109,6 +158,9 @@ def ds(tmp_path):
         conn.execute(PERM_DDL)
         conn.execute(TASKS_DDL)
         conn.execute(DOCUMENT_DDL)
+        conn.execute(POLICY_DDL)
+        conn.execute(POLICY_CONDITION_DDL)
+        conn.execute(POLICY_STEP_DDL)
         conn.commit()
     finally:
         conn.close()
@@ -140,6 +192,38 @@ def _insert_document(ds, sensitive=1, ref='docs/health/2026.pdf',
         'document_no': no,
         'is_sensitive': sensitive,
     })
+
+
+def _insert_policy(ds, steps=None, *, scope_bo='person_document',
+                   trigger_action='pii_reveal'):
+    """插入一条 active 策略及其步骤；步骤缺省 = 指定成员 approver。"""
+    policy_id = ds.insert('approval_policies', {
+        'code': 'PII_REVEAL_TEST',
+        'name': 'PII 揭示审批',
+        'version': 1,
+        'scope_bo': scope_bo,
+        'trigger_action': trigger_action,
+        'status': 'active',
+        'priority': 100,
+        'effective_from': (datetime.now() - timedelta(days=1)).isoformat(),
+        'effective_to': None,
+        'task_type': 'approval',
+        'hit_policy': 'first',
+    })
+    for index, step in enumerate(steps or [{}], start=1):
+        row = {
+            'policy_id': policy_id,
+            'step_no': index,
+            'stage_no': 1,
+            'approver_type': 'user',
+            'approver_ref': 'approver',
+            'approve_mode': 'any',
+            'action_type': 'approve',
+            'sla_hours': None,
+        }
+        row.update(step)
+        ds.insert('approval_policy_steps', row)
+    return policy_id
 
 
 def _request_body(record_id, field='document_no'):
@@ -364,3 +448,109 @@ def test_reveal_without_grant_still_requires_grant(client, ds):
     resp = _reveal(client, doc_id)
     assert resp.status_code == 403
     assert resp.get_json()['error_code'] == 'PII_GRANT_REQUIRED'
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# [P2-①] 审批策略接入：候选池 / SLA / fail-closed / 无策略回退
+# ─────────────────────────────────────────────────────────────────────────────
+
+def test_policy_match_sets_candidates_sla_and_snapshot(client, ds):
+    _insert_policy(ds, [{'approver_ref': 'approver', 'sla_hours': 24}])
+    doc_id, data = _create_request(client, ds)
+    assert data['created'] is True
+
+    task = _task(ds, data['task_id'])
+    assert json.loads(task['executor_candidates']) == ['approver']
+    assert task['executor_assignee'] == 'approver'
+    assert task['stage_no'] == 1
+    assert task['due_at']
+    assert json.loads(task['sla'])['target_seconds'] == 24 * 3600
+
+    inputs = json.loads(task['inputs'])
+    assert inputs['policy_snapshot']['policy_code'] == 'PII_REVEAL_TEST'
+    assert inputs['policy_snapshot']['trigger_action'] == 'pii_reveal'
+
+    config = json.loads(task['executor_config'])
+    assert config['action_type'] == 'approve'
+    assert config['completion_mode'] == 'any'
+
+
+def test_policy_candidate_pool_gates_decision(client, ds):
+    _insert_policy(ds, [{'approver_ref': 'approver'}])
+    doc_id, data = _create_request(client, ds)
+
+    # 持审批权限但不在候选池 → 拒绝
+    _FakeTokenService.user = dict(OTHER)
+    denied = client.post(
+        '/api/v2/person/pii/reveal-requests/%s/decision' % data['task_id'],
+        json={'decision': 'approve'}, headers=AUTH)
+    assert denied.status_code == 403
+    assert denied.get_json()['error_code'] == 'PII_FORBIDDEN'
+    assert _task(ds, data['task_id'])['status'] == 'waiting_approval'
+
+    # 候选池内审批人 → 通过并签发 grant
+    approved = _approve(client, data['task_id'])
+    assert approved.status_code == 200, approved.get_json()
+    assert approved.get_json()['data']['grant_token']
+    assert _task(ds, data['task_id'])['status'] == 'done'
+    outputs = json.loads(_task(ds, data['task_id'])['outputs'])
+    assert outputs['policy_snapshot']['policy_code'] == 'PII_REVEAL_TEST'
+
+
+def test_policy_empty_candidate_pool_fails_closed(client, ds):
+    _insert_policy(ds, [{'approver_ref': ''}])
+    doc_id = _insert_document(ds)
+    resp = client.post('/api/v2/person/pii/reveal-requests',
+                       json=_request_body(doc_id), headers=AUTH)
+    assert resp.status_code == 409
+    assert resp.get_json()['error_code'] == 'PII_NO_APPROVER'
+    assert ds.query('SELECT * FROM tasks') == []
+    assert _audit_rows(ds)[-1]['deny_reason'] == 'PII_NO_APPROVER'
+
+
+def test_policy_multi_stage_is_unsupported(client, ds):
+    _insert_policy(ds, [
+        {'stage_no': 1, 'approver_ref': 'approver'},
+        {'stage_no': 2, 'approver_ref': 'approver'},
+    ])
+    doc_id = _insert_document(ds)
+    resp = client.post('/api/v2/person/pii/reveal-requests',
+                       json=_request_body(doc_id), headers=AUTH)
+    assert resp.status_code == 409
+    assert resp.get_json()['error_code'] == 'PII_POLICY_UNSUPPORTED'
+    assert ds.query('SELECT * FROM tasks') == []
+
+
+def test_policy_meeting_mode_is_unsupported(client, ds):
+    _insert_policy(ds, [{'approver_ref': 'approver', 'approve_mode': 'all'}])
+    doc_id = _insert_document(ds)
+    resp = client.post('/api/v2/person/pii/reveal-requests',
+                       json=_request_body(doc_id), headers=AUTH)
+    assert resp.status_code == 409
+    assert resp.get_json()['error_code'] == 'PII_POLICY_UNSUPPORTED'
+
+
+def test_no_policy_falls_back_to_claim_semantics(client, ds):
+    doc_id, data = _create_request(client, ds)
+    task = _task(ds, data['task_id'])
+    assert json.loads(task['executor_candidates']) == []
+    assert task['due_at'] is None
+    assert 'policy_snapshot' not in json.loads(task['inputs'])
+
+    # 无策略回退：审批人只受权限码 + 四眼约束
+    approved = _approve(client, data['task_id'])
+    assert approved.status_code == 200, approved.get_json()
+    assert approved.get_json()['data']['grant_token']
+
+
+def test_same_record_different_fields_create_separate_tasks(client, ds):
+    _insert_policy(ds, [{'approver_ref': 'approver'}])
+    doc_id = _insert_document(ds)
+    first = client.post('/api/v2/person/pii/reveal-requests',
+                        json=_request_body(doc_id, 'document_no'),
+                        headers=AUTH).get_json()['data']
+    second = client.post('/api/v2/person/pii/reveal-requests',
+                         json=_request_body(doc_id, 'document_ref'),
+                         headers=AUTH).get_json()['data']
+    assert first['task_id'] != second['task_id']
+    assert len(ds.query('SELECT id FROM tasks')) == 2

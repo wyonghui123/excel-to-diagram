@@ -44,7 +44,9 @@ from meta.services.pii_reveal_request_service import (
     CODE_FORBIDDEN,
     CODE_FOUR_EYES,
     CODE_INVALID,
+    CODE_NO_APPROVER,
     CODE_NOT_FOUND,
+    CODE_POLICY_UNSUPPORTED,
     CODE_STATE_CONFLICT,
     PERM_REQUEST,
     create_reveal_request,
@@ -220,6 +222,12 @@ _DECISION_MESSAGES = {
     CODE_STATE_CONFLICT: '审批状态冲突，请刷新后重试',
 }
 
+# [P2-①] 策略存在但无法安全执行 → 创建即拒绝（fail-closed）
+_CREATE_MESSAGES = {
+    CODE_NO_APPROVER: '审批策略未匹配到可用审批人，请先配置审批人',
+    CODE_POLICY_UNSUPPORTED: '揭示审批策略暂不支持多阶段或会签，请调整为单阶段人工审批',
+}
+
 _DECISION_STATUS = {
     CODE_NOT_FOUND: 404,
     CODE_FORBIDDEN: 403,
@@ -279,16 +287,29 @@ def create_pii_reveal_request():
         return error_response('该记录未标记为敏感，无需授权揭示',
                               error_code='PII_NOT_SENSITIVE', status=403)
 
+    meta = _request_meta()
     result = create_reveal_request(
         ds, user_id=user_id, user_name=user_name,
         object_type=object_type, record_id=record_id, field=field,
         purpose_code=purpose_code, reason=reason)
+    if not result.get('ok', True):
+        # [P2-①] 策略存在但形状不安全 / 候选池为空：不建任务，审计留痕
+        code = str(result.get('code') or '')
+        write_audit(
+            ds, tenant_id=tenant_id, user_id=user_id, user_name=user_name,
+            object_type=object_type, object_id=record_id, field_name=field,
+            purpose_code=purpose_code, reason=reason, result='denied',
+            deny_reason=code, approval_instance_id=None, **meta)
+        return error_response(
+            _CREATE_MESSAGES.get(code, '揭示申请未通过审批策略校验'),
+            error_code=code, status=409)
+
     write_audit(
         ds, tenant_id=tenant_id, user_id=user_id, user_name=user_name,
         object_type=object_type, object_id=record_id, field_name=field,
         purpose_code=purpose_code, reason=reason, result='denied',
-        deny_reason='requested', approval_instance_id=None,
-        **_request_meta())
+        deny_reason='requested', approval_instance_id=result['task_id'],
+        **meta)
     return ok({
         'task_id': result['task_id'],
         'status': result['status'],

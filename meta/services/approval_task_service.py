@@ -324,3 +324,28 @@ def _seed_participations(data_source, task_id: str, candidates: list,
     except Exception:  # noqa: BLE001
         logger.warning('[ApprovalTask] 参与流水双写失败（任务已建）：%s',
                        task_id, exc_info=True)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 跨模块复用入口（P2-①：PII 揭示申请等非标准审批建单共用同一口径）
+# ─────────────────────────────────────────────────────────────────────────────
+
+def resolve_sla(policy_snapshot, created_at):
+    """公开入口：按策略快照换算 SLA 配置与到期时间（与审批建任务同口径）。"""
+    return _resolve_sla(policy_snapshot, created_at)
+
+
+def open_task_sla(data_source, task_id, start_at):
+    """公开入口：按任务快照开 SLA 单（缺表 / 缺配置不阻断）。"""
+    _open_sla(data_source, task_id, start_at)
+
+
+def seed_task_participations(data_source, task_id, candidates, actor, *,
+                             notify=None):
+    """公开入口：候选池双写参与流水（表缺失跳过，不阻断建任务）。"""
+    _seed_participations(data_source, task_id, candidates, actor, notify=notify)
+
+
+def has_task_column(data_source, column):
+    """公开入口：tasks 列存在性（旧库兼容检查）。"""
+    return _has_task_column(data_source, column)

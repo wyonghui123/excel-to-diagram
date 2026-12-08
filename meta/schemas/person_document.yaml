@@ -24,6 +24,13 @@ semantics:
   pii:
     reveal_permission: person_document:sensitive_read
 
+# [P2-① 2026-12-08] 声明审批表名，供 approval_policies 配置
+# scope_bo=person_document + trigger_action=pii_reveal 的揭示审批策略；
+# 常规提交链路不因此自动产生审批（无匹配策略即不生效）。
+approval:
+  table: person_documents
+  title_field: document_no
+
 deletion_policy:
   mode: restrict
   restrict_on: []
