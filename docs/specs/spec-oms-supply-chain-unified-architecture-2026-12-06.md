@@ -1,6 +1,6 @@
 # 全渠道供应链对象统一架构（OMS / 零售 / 电商）
 
-> 状态：**评审稿 v13（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固）**
+> 状态：**评审稿 v13（2026-12-07 修订：v3 单一事实、v4 逆向与拒收、v5 SAP 二次深入、v6 横向对照、v7 承诺层折叠评估、v8 风险登记册、v9 双模式核查、v10 生成时机实证、v11 C3 期初快照、v12 C3.1 修双算与幂等、v13 C4 删期初与代数，执行行窄作用域，五次核查加固、v14 双客户形态副作用审查与 14 场景推演）**
 > 日期：2026-12-06（初稿） / 2026-12-07（v2 三层锚点与开票计划、v3 单一事实与元数据、v4 逆向与拒收、v5 二次深入、v6 横向研究）
 > 范围：订单、交付、库存、履约、寻源、退货、自提在 **B2B / 零售门店 / 电商 B2C** 三种场景下的对象统一与分叉
 > 上游研究：本会话对 SAP、Oracle（Fusion OM / Retail OMS）、Salesforce OMS、Microsoft Dynamics 365、NetSuite、Manhattan Active、Shopify 的公开资料调研（2026-12）
@@ -1218,6 +1218,63 @@ Salesforce 的累计与终态在 `OrderItemSummary` 上，用数量公式派生�
 
 > 证据来源：Shopify `fulfillmentOrderSplit`（shopify.dev）、Shopify “Build fulfillment solutions”、Salesforce `OrderItemSummary` / `FulfillmentOrderLineItem` 对象参考、Oracle “Cancel Sales Orders”、Oracle Shipping Execution “pick confirm splits the delivery line”、SAP `VBEP` 表结构。
 
+##### 2.7.9.7 面向“只有 ERP”与“ERP+OMS 并存”两类客户：C4 副作用审查 + 14 场景推演
+
+**一、头部产品按客户形态分三档，C4 正好是三档的公共子集**
+
+| 客户形态 | 代表产品 | 承诺层 | 执行行 | C4 对应行为 |
+|---|---|---|---|---|
+| **只有 ERP**（不建独立 OMS） | NetSuite、D365 SCM、SAP（未上 OMS） | 有（计划行 / 交期行 / delivery schedule） | **不单设**，交货单行即执行锚点 | 不产生独立分配结果 → **不建执行行**，写路径与现状 100% 一致 |
+| **ERP + OMS 并存**（同厂或套装） | Oracle Fusion（OM 内嵌）、SAP + OMS on BTP、D365 + Commerce | 有 | 有（Fusion fulfillment line） | 决策发生在确认/排程 → 按决策建行 |
+| **只有 OMS**（无 ERP 内核） | Salesforce OMS、Manhattan、Sterling、Fluent | 弱（Summary 即承诺） | **必有**（FulfillmentOrder） | 所有订单都建行，因为它没有 ERP 交货单可依赖 |
+
+结论：C4 不是“选一种模式”，而是**按是否产生分配结果自动落档**——ERP-only 客户永不触发、OMS 客户按需触发、并存客户部分触发。这正是三档产品行为的公共子集。
+
+**二、副作用审查（可解法 vs 只能接受）**
+
+| # | 潜在副作用 | 触发条件 | 严重度 | 处置 |
+|---|---|---|---|---|
+| X1 | 锁门巡检误报：存量交付行 `schedule_id` 为空 | 历史手工交付 / 无计划行 | 中 | 巡检只纳入 `doc_type='sales_delivery'` **且**创建时间晚于 `orchestration_started_at` 的行；存量列豁免清单 |
+| X2 | 中途启用编排：锁门前已发的量不在任何执行行 | 先 ERP 直发一部分，再拆单/改派 | **高** | 执行行状态只表达“本作用域”；**整行完成度一律看 `sales_order_schedules.delivered_qty`**，禁止用执行行求和判断已发齐 |
+| X3 | 并发拆单超分 | 两个请求同读 `delivered_qty` 后各自建行 | **高** | 建行事务内对计划行 `SELECT … FOR UPDATE`，校验公式 ② 在同一事务完成 |
+| X4 | 采购/调拨误挂销售执行行 | `delivery_lines` 销售/采购/调拨共用 | 中 | `doc_type` CHECK + 服务层校验；非销售交付 `fulfillment_line_id` 必须为空 |
+| X5 | 报表按履约行求和得到“少发” | 含 X2 场景的订单 | 中 | 报表口径改为 `delivered_qty / promised_qty`；履约行只用于“待发/在途”视图 |
+| X6 | 退货不回冲 `qty_shipped` | 退货/拒收 | 中 | 退货走 `return_orders` + 反向交货，执行行数量不变；重发 = 新作用域行 |
+| X7 | 状态投影分叉（订单/行/交付三套状态） | 常态 | 中 | 保留三轴，但对外只暴露派生状态（N8 公式） |
+| X8 | 全取消后重开 | 取消后又恢复 | 低 | 新建作用域行（N5），`qty_cancelled` 不回收 |
+| X9 | 判断“这单要不要编排”依赖人 | 无模式字段 | 中 | 用“是否产生分配结果”机器判定，不引入配置模式 |
+| X10 | 多一次 JOIN 与一行写入 | 所有编排单 | 低 | 按需建行，ERP-only 零开销 |
+
+**只能接受的固有代价（无解法）**：① 同一订单存在两条路径，认知成本；② 一旦锁门不建议回退为纯 ERP 直发（否则巡检与报表口径要再改一次）；③ 编排单比直发单多一跳 JOIN。
+
+**三、14 场景推演**
+
+| # | 场景 | 路径 | 建执行行 | 关键校验 / 落点 | 结论 |
+|---|---|---|---|---|---|
+| S1 | 标准单、单仓全发 | ERP 直发 | 否 | `delivery_line.schedule_id` | 与现状完全一致 |
+| S2 | 确认时按仓拆 60+40 | OMS | 是 ×2 | 公式 ②；`decision_key=route:*` | 正常 |
+| S3 | 确认后改派换仓 | OMS | 是（新行，原行取消/关闭） | 原行 `qty_cancelled ≤ requested − shipped` | 正常 |
+| S4 | 发 20 后取消剩余 40 | OMS | 否（若已有行则全取消） | `delivered=20`；`cancelled=40` | 不新建，直接取消 |
+| S5 | 发齐 60 后申请补发 10 | 变更单 | 是（新行 10） | 先改 `promised_qty → 70`，再校验 ② | 走变更，不是“重开” |
+| S6 | 取消 40 后重开 40 | OMS | 是（新行 40） | ② 用 `delivered_qty` 现值 | 正常 |
+| S7 | 先 ERP 直发 20，再拆 40+40 | 混合 | 是 ×2 | ②：100 ≥ 20 + 80 ✓ | **执行行 `qty_shipped` 不含那 20；完成度看 `delivered_qty`（X2）** |
+| S8 | 并发两次同单拆 100 | OMS | 只建一次 | 唯一键 + 行锁 | 幂等，无超分 |
+| S9 | 整单退货 | 逆向 | 否 | 退货行挂原交付行 | 执行行不变 |
+| S10 | 部分拒收 5 后重发 | 逆向 + 新决策 | 是（新行 5） | 拒收落 `return_orders`/异常；重发新作用域 | 正常 |
+| S11 | 自提改送货 | OMS | 是（新行，原行取消） | 交付方式变更 = 新决策 | 正常 |
+| S12 | 采购收货复用 `delivery_lines` | 采购 | 否 | `fulfillment_line_id` 必须空 | `doc_type` 约束兜底 |
+| S13 | 全取消不发货 | — | 否（或建后全取消） | `qty_cancelled = qty_requested` | 计划行 `cancelled` |
+| S14 | 退货后换货重发 | 逆向 + 新 | 是（新行） | 独立 `decision_key` | 正常 |
+
+**四、结论与需补的 3 条实现规则**
+
+- **对“只有 ERP”客户：零副作用**。不触发决策 = 不建行 = 现有 `shipment_service` / `_refresh_schedule_delivery` 一行不改，也不产生新巡检项。
+- **对“ERP+OMS 并存”客户：唯一实质副作用是 S7（中途启用）**，且是口径问题而非结构问题。需补三条：
+  - **P1**：执行行数量只表达“作用域”；任何“整行已完成/已发齐”的判断必须用 `sales_order_schedules.delivered_qty`，并写入 `sales_order_fulfillment_service` 的双读比对与报表口径。
+  - **P2**：建行事务内对计划行加行锁 + 校验公式 ②，防并发超分。
+  - **P3**：锁门巡检纳入条件 = `doc_type='sales_delivery'` 且交付行创建时间晚于 `orchestration_started_at`；存量、采购、调拨豁免。
+- **总判断**：C4 在两类客户形态下均无结构性副作用；`delivery_line.schedule_id` 字段层面仍不强制 `NOT NULL`（存量兼容），**语义上**对“锁门后的销售交付”恒必填，由部分索引 + 巡检保证。
+
 ### 2.8 其他头部产品的补充研究（第一部分 / 第二部分）
 
 > 检查对象：IBM Sterling OMS、Fluent Commerce、中国电商 OMS（聚水潭 / 旺店通）。
@@ -2287,7 +2344,7 @@ purchase_order_line(line_type=service, service_start/end)
 12. 履约单分组键是否固定为 `location + delivery_method + recipient`？（**暂定**：是，与 Salesforce/Shopify/Fluent 对齐，避免同一门店同一收件人产生多个头，见 §2.7.7.10）
 13. 履约行是否补 `allocated_available_qty` 分配时可供量只读快照？（**暂定**：是，v464 增加，用于解释“为何只分这么多”，见 §2.7.7.10）
 14. 承诺层是否在 v466 折叠进履约行（Fusion 式，删计划行）？（**暂定**：不折叠，v464 保留计划行；触发条件见 §2.7.7.11）
-15. 是否采纳双模式兼容（`erp_direct` / `oms_orchestrated`，见 §2.7.9）？（**已改判五次**：① 不用人工模式枚举；② 不“首次拆单才建行”；③ 采纳 C3 期初快照；④ 采纳 §2.7.9.4 的 C3.1；⑤ **采纳 §2.7.9.5 的 C4（定稿）**——**无** `opening_shipped_qty`、**无** `generation_no`；执行行只持本作用域 `qty_requested`/`qty_shipped`，累计归父级计划行 `delivered_qty`；幂等键 `(schedule_line_id, decision_key)`；`delivery_line.schedule_id` 恒必填、`fulfillment_line_id` 可空；`orchestration_started_at` 仅作锁门边界；跨表一致性校验保留）
+15. 是否采纳双模式兼容（`erp_direct` / `oms_orchestrated`，见 §2.7.9）？（**已改判五次**：① 不用人工模式枚举；② 不“首次拆单才建行”；③ 采纳 C3 期初快照；④ 采纳 §2.7.9.4 的 C3.1；⑤ **采纳 §2.7.9.5 的 C4（定稿）**——**无** `opening_shipped_qty`、**无** `generation_no`；执行行只持本作用域 `qty_requested`/`qty_shipped`，累计归父级计划行 `delivered_qty`；幂等键 `(schedule_line_id, decision_key)`；`delivery_line.schedule_id` 恒必填、`fulfillment_line_id` 可空；`orchestration_started_at` 仅作锁门边界；跨表一致性校验保留；副作用审查与 S1–S14 场景推演见 §2.7.9.7，补 P1（整行完成度看 `delivered_qty`）/P2（建行行锁防超分）/P3（锁门巡检纳入条件））
 
 ---
 
