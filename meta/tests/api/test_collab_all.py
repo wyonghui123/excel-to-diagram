@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""入站暂存 API（S8-P0）
+"""协同 collab API（合并自 test_collab_inbound_api.py + test_collab_holds_api.py）
 
-覆盖：路由登记、未登录 401、列表过滤参数透传、重放/丢弃响应与接收端未初始化。
-依据: docs/specs/spec-tenant-model-2026-11-17/spec-w1-inbound-hold-2026-11-22.md §3.5
+覆盖跨实例入站路由（成功受理、门禁拒绝、签名失败、报文非法、未配置接收端、未初始化）
+与入站暂存（路由登记、未登录 401、列表过滤参数透传、重放/丢弃响应与接收端未初始化）。
 """
+import types
 
 import pytest
 from flask import Flask
@@ -11,6 +12,99 @@ from flask import Flask
 pytestmark = pytest.mark.unit
 
 from meta.api import integration_module_api as api
+from meta.core.collaboration_port import (
+    ConnectionDenied,
+    InvalidPayload,
+    SignatureInvalid,
+)
+
+
+class _FakeTransport:
+    def __init__(self, outcome=None, error=None):
+        self.outcome = outcome
+        self.error = error
+        self.calls = []
+
+    def receive_http(self, raw_body, headers):
+        self.calls.append((raw_body, dict(headers)))
+        if self.error:
+            raise self.error
+        return self.outcome
+
+
+@pytest.fixture
+def client():
+    app = Flask(__name__)
+    app.register_blueprint(api.integration_module_bp)
+    return app.test_client()
+
+
+def _post(client):
+    return client.post(
+        '/api/v2/collab/inbound',
+        data=b'{"object_type":"purchase_order"}',
+        headers={'X-Instance-Code': 'HQ01', 'Content-Type': 'application/json'},
+    )
+
+
+def test_inbound_accepted(client, monkeypatch):
+    api.init_integration_module_api(object())
+    result = types.SimpleNamespace(business_state='accepted', receipt_id='r-1')
+    transport = _FakeTransport(outcome=result)
+    monkeypatch.setattr(api, '_collab_transport', lambda: transport)
+
+    response = _post(client)
+
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body['data'] == {'business_state': 'accepted', 'receipt_id': 'r-1'}
+    assert transport.calls[0][1]['X-Instance-Code'] == 'HQ01'
+
+
+def test_inbound_denied_returns_403(client, monkeypatch):
+    api.init_integration_module_api(object())
+    monkeypatch.setattr(
+        api, '_collab_transport',
+        lambda: _FakeTransport(error=ConnectionDenied('unknown_peer', 'XX99')),
+    )
+    assert _post(client).status_code == 403
+
+
+def test_inbound_bad_signature_returns_401(client, monkeypatch):
+    api.init_integration_module_api(object())
+    monkeypatch.setattr(
+        api, '_collab_transport',
+        lambda: _FakeTransport(error=SignatureInvalid('签名不匹配')),
+    )
+    assert _post(client).status_code == 401
+
+
+def test_inbound_invalid_payload_returns_400(client, monkeypatch):
+    api.init_integration_module_api(object())
+    monkeypatch.setattr(
+        api, '_collab_transport',
+        lambda: _FakeTransport(error=InvalidPayload('报文缺字段: uid')),
+    )
+    assert _post(client).status_code == 400
+
+
+def test_inbound_without_receiver_returns_501(client, monkeypatch):
+    api.init_integration_module_api(object())
+    monkeypatch.setattr(
+        api, '_collab_transport',
+        lambda: _FakeTransport(error=NotImplementedError('未配置 receiver')),
+    )
+    assert _post(client).status_code == 501
+
+
+def test_inbound_before_init_returns_500(client, monkeypatch):
+    api.init_integration_module_api(None)
+    assert _post(client).status_code == 500
+
+
+# ---------------------------------------------------------------------------
+# 以下合并自 test_collab_holds_api.py（入站暂存 API，S8-P0）
+# ---------------------------------------------------------------------------
 
 HOLDS = '/api/v2/integrations/collab/holds'
 
@@ -30,7 +124,7 @@ def app():
 
 
 @pytest.fixture
-def client(app):
+def client_holds(app):
     return app.test_client()
 
 
@@ -41,10 +135,10 @@ def test_hold_routes_registered(app):
     assert HOLDS + '/<int:hold_id>/discard' in rules
 
 
-def test_unauthenticated_is_rejected(client):
-    assert client.get(HOLDS).status_code == 401
-    assert client.post(HOLDS + '/1/replay').status_code == 401
-    assert client.post(HOLDS + '/1/discard').status_code == 401
+def test_unauthenticated_is_rejected(client_holds):
+    assert client_holds.get(HOLDS).status_code == 401
+    assert client_holds.post(HOLDS + '/1/replay').status_code == 401
+    assert client_holds.post(HOLDS + '/1/discard').status_code == 401
 
 
 def test_list_passes_filters_and_shapes_pagination(app, monkeypatch):
