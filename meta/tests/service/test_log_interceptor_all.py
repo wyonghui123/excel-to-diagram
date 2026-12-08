@@ -25,6 +25,20 @@ import json
 from datetime import datetime, timedelta
 
 
+def _new_temp_db_conn():
+    """创建临时 sqlite 库连接，返回 (conn, db_path)。"""
+    db_fd, db_path = tempfile.mkstemp(suffix='.db')
+    os.close(db_fd)
+    return sqlite3.connect(db_path), db_path
+
+
+def _close_temp_db_conn(conn, db_path):
+    """关闭连接并删除临时库文件。"""
+    conn.close()
+    if os.path.exists(db_path):
+        os.unlink(db_path)
+
+
 # =============================================================================
 # 来源: meta/tests/service/test_log_business_interceptor.py
 # =============================================================================
@@ -38,10 +52,7 @@ class TestBusinessLogInterceptor:
     @pytest.fixture
     def db_connection(self):
         """创建测试数据库连接"""
-        db_fd, db_path = tempfile.mkstemp(suffix='.db')
-        os.close(db_fd)
-
-        conn = sqlite3.connect(db_path)
+        conn, db_path = _new_temp_db_conn()
         cursor = conn.cursor()
 
         cursor.execute('''
@@ -91,9 +102,7 @@ class TestBusinessLogInterceptor:
         )
         conn.commit()
         yield conn
-        conn.close()
-        if os.path.exists(db_path):
-            os.unlink(db_path)
+        _close_temp_db_conn(conn, db_path)
 
     def test_log_on_create_action(self, db_connection):
         """TC-LG-001: 业务操作日志 - 创建"""
@@ -527,10 +536,7 @@ class TestOperationLogInterceptor:
     @pytest.fixture
     def db_connection(self):
         """创建测试数据库连接"""
-        db_fd, db_path = tempfile.mkstemp(suffix='.db')
-        os.close(db_fd)
-
-        conn = sqlite3.connect(db_path)
+        conn, db_path = _new_temp_db_conn()
         cursor = conn.cursor()
 
         cursor.execute('''
@@ -551,9 +557,7 @@ class TestOperationLogInterceptor:
 
         conn.commit()
         yield conn
-        conn.close()
-        if os.path.exists(db_path):
-            os.unlink(db_path)
+        _close_temp_db_conn(conn, db_path)
 
     def test_log_export_action(self, db_connection):
         """TC-LG-026: 操作日志 - 导出"""
@@ -699,10 +703,7 @@ class TestPerformanceLogInterceptor:
     @pytest.fixture
     def db_connection(self):
         """创建测试数据库连接"""
-        db_fd, db_path = tempfile.mkstemp(suffix='.db')
-        os.close(db_fd)
-
-        conn = sqlite3.connect(db_path)
+        conn, db_path = _new_temp_db_conn()
         cursor = conn.cursor()
 
         cursor.execute('''
@@ -720,9 +721,7 @@ class TestPerformanceLogInterceptor:
 
         conn.commit()
         yield conn
-        conn.close()
-        if os.path.exists(db_path):
-            os.unlink(db_path)
+        _close_temp_db_conn(conn, db_path)
 
     def test_log_performance_metric(self, db_connection):
         """TC-LG-033: 操作日志 - 性能监控"""
@@ -769,10 +768,7 @@ class TestLogIntegration:
     @pytest.fixture
     def db_connection(self):
         """创建测试数据库连接"""
-        db_fd, db_path = tempfile.mkstemp(suffix='.db')
-        os.close(db_fd)
-
-        conn = sqlite3.connect(db_path)
+        conn, db_path = _new_temp_db_conn()
         cursor = conn.cursor()
 
         cursor.execute('''
@@ -794,9 +790,7 @@ class TestLogIntegration:
 
         conn.commit()
         yield conn
-        conn.close()
-        if os.path.exists(db_path):
-            os.unlink(db_path)
+        _close_temp_db_conn(conn, db_path)
 
     def test_log_category_field(self, db_connection):
         """TC-LG-036: 日志分类 - category字段"""
@@ -940,10 +934,7 @@ class TestLogExport:
     @pytest.fixture
     def db_connection(self):
         """创建测试数据库连接"""
-        db_fd, db_path = tempfile.mkstemp(suffix='.db')
-        os.close(db_fd)
-
-        conn = sqlite3.connect(db_path)
+        conn, db_path = _new_temp_db_conn()
         cursor = conn.cursor()
 
         cursor.execute('''
@@ -967,9 +958,7 @@ class TestLogExport:
             )
         conn.commit()
         yield conn
-        conn.close()
-        if os.path.exists(db_path):
-            os.unlink(db_path)
+        _close_temp_db_conn(conn, db_path)
 
     def test_log_export_csv_format(self, db_connection):
         """TC-LG-043: 日志导出 - CSV格式"""
