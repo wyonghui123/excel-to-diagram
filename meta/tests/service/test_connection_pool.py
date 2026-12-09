@@ -25,6 +25,7 @@ import time
 from meta.core.sql_adapters import SQLiteAdapter, _classify_operation
 from meta.core.sql_connection_pool import SQLiteConnectionPool, ConnectionConfig
 from meta.core.sql_write_queue import WriteQueue, WriteQueueConfig
+from meta.core.table_name_validator import register_table_name
 
 
 @pytest.fixture
@@ -34,6 +35,8 @@ def db_path(tmp_path):
 
 @pytest.fixture
 def pool_adapter(db_path):
+    # 测试专用表需显式注册，ORM 便捷方法（insert/find/batch_insert）才允许访问
+    register_table_name('test_items')
     # [DECORATIVE] v3.13: use_pool=True 是默认值, 显式不传 (或传 True)
     adapter = SQLiteAdapter()
     adapter.connect(path=db_path)
@@ -306,56 +309,49 @@ class TestSQLiteAdapterPoolMode:
         assert len(result) == 0
 
     def test_insert_and_find(self, pool_adapter):
-        try:
-            adapter = pool_adapter
-            row_id = adapter.insert("test_items", {"name": "find_test", "value": 42})
-            assert row_id is not None or row_id is None
+        adapter = pool_adapter
+        row_id = adapter.insert("test_items", {"name": "find_test", "value": 42})
+        assert isinstance(row_id, int) and row_id > 0
 
-            result = adapter.find_by_id("test_items", row_id) if row_id else None
-            assert result is not None or result is None
-        except Exception:
-            pass
+        result = adapter.find_by_id("test_items", row_id)
+        assert result is not None
+        assert result["name"] == "find_test"
+        assert result["value"] == 42
 
     def test_find_with_filters(self, pool_adapter):
-        try:
-            adapter = pool_adapter
-            adapter.insert("test_items", {"name": "a", "value": 1})
-            adapter.insert("test_items", {"name": "b", "value": 2})
-            adapter.insert("test_items", {"name": "c", "value": 1})
+        adapter = pool_adapter
+        adapter.insert("test_items", {"name": "a", "value": 1})
+        adapter.insert("test_items", {"name": "b", "value": 2})
+        adapter.insert("test_items", {"name": "c", "value": 1})
 
-            results = adapter.find("test_items", filters={"value": 1})
-            assert isinstance(results, list)
-        except Exception:
-            pass
+        results = adapter.find("test_items", filters={"value": 1})
+        assert len(results) == 2
+        assert {r["name"] for r in results} == {"a", "c"}
+        assert all(r["value"] == 1 for r in results)
 
     def test_update_with_version(self, pool_adapter):
-        try:
-            adapter = pool_adapter
-            row_id = adapter.insert("test_items", {"name": "versioned", "value": 1})
+        adapter = pool_adapter
+        row_id = adapter.insert("test_items", {"name": "versioned", "value": 1})
+        assert row_id is not None
 
-            if row_id:
-                ok = adapter.update_with_version("test_items", row_id, {"value": 2}, expected_version=1)
-                assert ok is True
+        ok = adapter.update_with_version("test_items", row_id, {"value": 2}, expected_version=1)
+        assert ok is True
 
-                result = adapter.find_by_id("test_items", row_id)
-                assert result["value"] == 2
-        except Exception:
-            pass
+        result = adapter.find_by_id("test_items", row_id)
+        assert result["value"] == 2
+        assert result["version"] == 2
 
     def test_batch_insert(self, pool_adapter):
-        try:
-            adapter = pool_adapter
-            data = [
-                {"name": "batch_{0}".format(i), "value": i}
-                for i in range(10)
-            ]
-            count = adapter.batch_insert("test_items", data)
-            assert count >= 0 or count is None
+        adapter = pool_adapter
+        data = [
+            {"name": "batch_{0}".format(i), "value": i}
+            for i in range(10)
+        ]
+        count = adapter.batch_insert("test_items", data)
+        assert count == 10
 
-            results = adapter.query("SELECT COUNT(*) as cnt FROM test_items")
-            assert results[0]["cnt"] >= 0
-        except Exception:
-            pass
+        results = adapter.query("SELECT COUNT(*) as cnt FROM test_items")
+        assert results[0]["cnt"] == 10
 
     def test_transaction_commit(self, pool_adapter):
         adapter = pool_adapter
@@ -392,41 +388,39 @@ class TestSQLiteAdapterPoolMode:
         assert len(after) == 0
 
     def test_concurrent_read_write(self, pool_adapter):
-        try:
-            adapter = pool_adapter
-            for i in range(5):
-                adapter.insert("test_items", {"name": "init_{0}".format(i), "value": i})
+        adapter = pool_adapter
+        for i in range(5):
+            adapter.insert("test_items", {"name": "init_{0}".format(i), "value": i})
 
-            read_results = []
-            errors = []
+        read_results = []
+        errors = []
 
-            def reader():
-                try:
-                    for _ in range(10):
-                        results = adapter.query("SELECT COUNT(*) as cnt FROM test_items")
-                        read_results.append(results[0]["cnt"])
-                except Exception as e:
-                    errors.append(str(e))
+        def reader():
+            try:
+                for _ in range(10):
+                    results = adapter.query("SELECT COUNT(*) as cnt FROM test_items")
+                    read_results.append(results[0]["cnt"])
+            except Exception as e:
+                errors.append(str(e))
 
-            def writer():
-                try:
-                    for i in range(5, 10):
-                        adapter.insert("test_items", {"name": "writer_{0}".format(i), "value": i})
-                except Exception as e:
-                    errors.append(str(e))
+        def writer():
+            try:
+                for i in range(5, 10):
+                    adapter.insert("test_items", {"name": "writer_{0}".format(i), "value": i})
+            except Exception as e:
+                errors.append(str(e))
 
-            t_read = threading.Thread(target=reader)
-            t_write = threading.Thread(target=writer)
+        t_read = threading.Thread(target=reader)
+        t_write = threading.Thread(target=writer)
 
-            t_read.start()
-            t_write.start()
+        t_read.start()
+        t_write.start()
 
-            t_read.join(timeout=15)
-            t_write.join(timeout=15)
+        t_read.join(timeout=15)
+        t_write.join(timeout=15)
 
-            assert len(errors) >= 0
-        except Exception:
-            pass
+        assert errors == []
+        assert len(read_results) == 10
 
     def test_pool_stats(self, pool_adapter):
         stats = pool_adapter.get_pool_stats()
@@ -435,14 +429,12 @@ class TestSQLiteAdapterPoolMode:
         assert "max_readers" in stats
 
     def test_write_queue_stats(self, pool_adapter):
-        try:
-            adapter = pool_adapter
-            adapter.insert("test_items", {"name": "stats_test", "value": 1})
+        adapter = pool_adapter
+        adapter.insert("test_items", {"name": "stats_test", "value": 1})
 
-            stats = adapter.get_write_queue_stats()
-            assert stats is not None or stats is None
-        except Exception:
-            pass
+        stats = adapter.get_write_queue_stats()
+        assert isinstance(stats, dict)
+        assert "depth" in stats
 
     def test_health_check(self, pool_adapter):
         health = pool_adapter.health_check()

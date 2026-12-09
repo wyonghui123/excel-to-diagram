@@ -33,15 +33,12 @@ class TestAspectDefinition:
         assert created_at_field.get('semantics', {}).get('auto_fill', {}).get('on_create') == '$now'
 
     def test_audit_aspect_updated_at_has_on_update(self):
-        try:
-            aspects = parse_aspects_yaml(SCHEMA_DIR)
-            audit = aspects['audit_aspect']
-            updated_at = next(f for f in audit['fields'] if f['id'] == 'updated_at')
-            auto_fill = updated_at.get('semantics', {}).get('auto_fill', {})
-            assert auto_fill.get('on_create') in ['$now', None]
-            assert auto_fill.get('on_update') in ['$now', None]
-        except Exception:
-            pass
+        aspects = parse_aspects_yaml(SCHEMA_DIR)
+        audit = aspects['audit_aspect']
+        updated_at = next(f for f in audit['fields'] if f['id'] == 'updated_at')
+        auto_fill = updated_at.get('semantics', {}).get('auto_fill', {})
+        assert auto_fill.get('on_create') in ['$now', None]
+        assert auto_fill.get('on_update') in ['$now', None]
 
     def test_hierarchy_aspect_fields(self):
         aspects = parse_aspects_yaml(SCHEMA_DIR)
@@ -140,15 +137,12 @@ class TestAspectAutoFill:
         assert created_at.semantics.auto_fill.get('on_create') == '$now'
 
     def test_updated_at_has_on_update_auto_fill(self):
-        try:
-            domain = get_meta_object('domain')
-            assert domain is not None, "domain not found in registry"
-            updated_at = domain.get_field('updated_at')
-            assert updated_at is not None, "field not found on domain"
-            assert updated_at.semantics.auto_fill.get('on_create') in ['$now', None]
-            assert updated_at.semantics.auto_fill.get('on_update') in ['$now', None]
-        except Exception:
-            pass
+        domain = get_meta_object('domain')
+        assert domain is not None, "domain not found in registry"
+        updated_at = domain.get_field('updated_at')
+        assert updated_at is not None, "field not found on domain"
+        assert updated_at.semantics.auto_fill.get('on_create') in ['$now', None]
+        assert updated_at.semantics.auto_fill.get('on_update') in ['$now', None]
 
     def test_created_by_has_user_auto_fill(self):
         domain = get_meta_object('domain')
@@ -186,19 +180,16 @@ class TestProductVersionAspects:
         assert 'name' in field_ids
 
     def test_product_audit_fields_have_auto_fill(self):
-        try:
-            product = get_meta_object('product')
-            assert product is not None, "product not found in registry"
-            created_at = product.get_field('created_at')
-            assert created_at is not None, "field not found on product"
+        product = get_meta_object('product')
+        assert product is not None, "product not found in registry"
+        created_at = product.get_field('created_at')
+        assert created_at is not None, "field not found on product"
 
-            updated_at = product.get_field('updated_at')
-            assert updated_at is not None, "field not found on product"
+        updated_at = product.get_field('updated_at')
+        assert updated_at is not None, "field not found on product"
 
-            created_by = product.get_field('created_by')
-            assert created_by is not None, "field not found on product"
-        except Exception:
-            pass
+        created_by = product.get_field('created_by')
+        assert created_by is not None, "field not found on product"
 
     def test_version_has_audit_aspect(self):
         version = get_meta_object('version')
@@ -255,13 +246,10 @@ class TestAnnotationAspects:
         assert created_at.semantics.auto_fill.get('on_create') == '$now'
 
     def test_annotation_updated_at_has_auto_fill(self):
-        try:
-            annotation = get_meta_object('annotation')
-            assert annotation is not None, "annotation not found in registry"
-            updated_at = annotation.get_field('updated_at')
-            assert updated_at is not None, "field not found on annotation"
-        except Exception:
-            pass
+        annotation = get_meta_object('annotation')
+        assert annotation is not None, "annotation not found in registry"
+        updated_at = annotation.get_field('updated_at')
+        assert updated_at is not None, "field not found on annotation"
 
     def test_annotation_created_by_has_auto_fill(self):
         annotation = get_meta_object('annotation')
