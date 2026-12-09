@@ -23,6 +23,7 @@ from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.change_event_emitter import ChangeEventEmitter
+from meta.core.state_action import apply_state
 from meta.services.document_number_service import DocumentNumberService
 
 logger = logging.getLogger(__name__)
@@ -135,10 +136,11 @@ class PickupService:
             return pickup
         self._assert_status(pickup, 'pending', 'mark_ready')
         now = _now()
-        self.ds.execute(
-            'UPDATE %s SET status = ?, ready_at = COALESCE(ready_at, ?), '
-            'updated_at = ?, updated_by = ? WHERE id = ?' % PICKUPS_TABLE,
-            ['ready', now, now, operator_id, pickup['id']])
+        apply_state(
+            self.ds, OBJECT_TYPE, PICKUPS_TABLE, 'mark_ready', pickup['id'],
+            extra_fields={'ready_at': pickup.get('ready_at') or now,
+                          'updated_by': operator_id},
+            record=pickup)
         ChangeEventEmitter(self.ds, OBJECT_TYPE, logger_=logger).emit(
             pickup['id'], 'mark_ready', {'status': ('pending', 'ready')})
         return self._require_pickup(pickup['id'])
@@ -147,13 +149,13 @@ class PickupService:
         """到期回收：pending / ready → expired。"""
         pickup = self._require_pickup(pickup_id)
         self._assert_status(pickup, ('pending', 'ready'), 'expire')
-        return self._simple_transition(pickup, 'expired', 'expire', operator_id)
+        return self._simple_transition(pickup, 'expire', operator_id)
 
     def cancel(self, pickup_id: Any, operator_id: Any = None) -> Dict[str, Any]:
         """取消提货：pending / ready → cancelled。"""
         pickup = self._require_pickup(pickup_id)
         self._assert_status(pickup, ('pending', 'ready'), 'cancel')
-        return self._simple_transition(pickup, 'cancelled', 'cancel', operator_id)
+        return self._simple_transition(pickup, 'cancel', operator_id)
 
     # ------------------------------------------------------------ 核销
 
@@ -370,21 +372,18 @@ class PickupService:
     # ------------------------------------------------------------ 内部：写库
 
     def _insert(self, table: str, row: Dict[str, Any]) -> int:
-        columns = list(row.keys())
-        sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
-            table, ', '.join(columns), ', '.join('?' * len(columns)))
-        cursor = self.ds.execute(sql, [row[c] for c in columns])
-        return int(getattr(cursor, 'lastrowid', 0) or 0)
+        return int(self.ds.insert(table, row) or 0)
 
-    def _simple_transition(self, pickup: Dict[str, Any], to_state: str,
-                           action: str, operator_id: Any) -> Dict[str, Any]:
-        now = _now()
-        self.ds.execute(
-            'UPDATE %s SET status = ?, updated_at = ?, updated_by = ? WHERE id = ?'
-            % PICKUPS_TABLE, [to_state, now, operator_id, pickup['id']])
+    def _simple_transition(self, pickup: Dict[str, Any], action: str,
+                           operator_id: Any) -> Dict[str, Any]:
+        apply_state(
+            self.ds, OBJECT_TYPE, PICKUPS_TABLE, action, pickup['id'],
+            extra_fields={'updated_by': operator_id}, record=pickup)
+        updated = self._require_pickup(pickup['id'])
         ChangeEventEmitter(self.ds, OBJECT_TYPE, logger_=logger).emit(
-            pickup['id'], action, {'status': (pickup.get('status'), to_state)})
-        return self._require_pickup(pickup['id'])
+            pickup['id'], action,
+            {'status': (pickup.get('status'), updated.get('status'))})
+        return updated
 
     def _next_seq(self, pickup_id: Any, line_id: Any) -> int:
         rows = self.ds.query(
@@ -407,21 +406,30 @@ class PickupService:
         open_qty = requested - cancelled
         status = 'fulfilled' if _qty_equal(total, open_qty) or total > open_qty \
             else line.get('status')
-        self.ds.execute(
-            'UPDATE %s SET qty_fulfilled = ?, status = ?, '
-            'picked_up_at = COALESCE(picked_up_at, ?), updated_at = ? WHERE id = ?'
-            % ORDER_LINES_TABLE,
-            [total, status, now, now, line['id']])
+        payload = {
+            'qty_fulfilled': total,
+            'picked_up_at': line.get('picked_up_at') or now,
+            'updated_at': now,
+        }
+        if status != line.get('status'):
+            payload['status'] = status
+        self.ds.update(ORDER_LINES_TABLE, line['id'], payload)
 
     def _refresh_pickup_after_confirm(self, pickup: Dict[str, Any], now: str,
                                       operator_id: Any) -> None:
         done = self._order_all_fulfilled(pickup['fulfillment_order_id'])
-        status = 'completed' if done else pickup.get('status')
-        self.ds.execute(
-            'UPDATE %s SET status = ?, picked_up_at = COALESCE(picked_up_at, ?), '
-            'pickup_operator_id = COALESCE(pickup_operator_id, ?), '
-            'updated_at = ?, updated_by = ? WHERE id = ?' % PICKUPS_TABLE,
-            [status, now, operator_id, now, operator_id, pickup['id']])
+        fields = {
+            'picked_up_at': pickup.get('picked_up_at') or now,
+            'pickup_operator_id': pickup.get('pickup_operator_id') or operator_id,
+            'updated_by': operator_id,
+        }
+        if done:
+            apply_state(
+                self.ds, OBJECT_TYPE, PICKUPS_TABLE, 'confirm_pickup',
+                pickup['id'], extra_fields=fields, record=pickup)
+        else:
+            fields['updated_at'] = now
+            self.ds.update(PICKUPS_TABLE, pickup['id'], fields)
 
     def _derive_order_status(self, order_id: Any) -> None:
         rows = self.ds.query(
@@ -442,9 +450,11 @@ class PickupService:
             derived = 'planned'
         else:
             derived = 'in_progress'
-        self.ds.execute(
-            'UPDATE %s SET status = ?, updated_at = ? WHERE id = ? AND status <> ?'
-            % ORDERS_TABLE, [derived, _now(), order_id, derived])
+        current = self.ds.query(
+            'SELECT status FROM %s WHERE id = ?' % ORDERS_TABLE, [order_id])
+        if current and str(current[0].get('status')) != derived:
+            self.ds.update(ORDERS_TABLE, order_id,
+                           {'status': derived, 'updated_at': _now()})
 
     def _order_all_fulfilled(self, order_id: Any) -> bool:
         rows = self.ds.query(

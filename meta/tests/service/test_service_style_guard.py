@@ -125,6 +125,8 @@ _RAW_SQL_BASELINE = {
     'customer_invoice_service.py': 8,
     'data_permission_service.py': 1,
     'deletion_service.py': 4,
+    # 预占/释放为条件更新（WHERE reserved_qty + ? <= capacity），依赖单条 SQL 原子性
+    'delivery_slot_service.py': 2,
     'demand_trace_service.py': 3,
     'enum_type_crud.py': 3,
     'handling_unit_service.py': 29,

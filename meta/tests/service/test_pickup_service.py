@@ -111,6 +111,19 @@ class _MemDS:
     def execute(self, sql, params=None):
         return self.conn.execute(sql, params or [])
 
+    def insert(self, table, data):
+        columns = list(data.keys())
+        sql = 'INSERT INTO %s (%s) VALUES (%s)' % (
+            table, ', '.join(columns), ', '.join('?' * len(columns)))
+        return self.conn.execute(sql, [data[c] for c in columns]).lastrowid
+
+    def update(self, table, id_value, data):
+        columns = list(data.keys())
+        sql = 'UPDATE %s SET %s WHERE id = ?' % (
+            table, ', '.join('%s = ?' % column for column in columns))
+        self.conn.execute(sql, [data[c] for c in columns] + [id_value])
+        return True
+
     @contextmanager
     def transaction(self):
         try:
