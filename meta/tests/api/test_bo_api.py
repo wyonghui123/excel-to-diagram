@@ -242,11 +242,27 @@ class TestBoAPIV2CRUD:
 
 class TestBoAPIV2Meta:
 
-    def test_ui_config_returns_success(self, app_client, admin_headers):
+    @pytest.mark.parametrize(
+        'path, expected_status, check_success',
+        [
+            ('/api/v2/meta/user/ui-config', [200, 401, 404], True),
+            ('/api/v2/meta/user/schema', [200, 401, 404], False),
+            ('/api/v2/meta/user/view-config', [200, 401, 404], False),
+            ('/api/v2/meta/user/view-config/default', [200, 401, 404], False),
+            ('/api/v2/meta/user/views', [200, 401, 404], False),
+            ('/api/v2/meta/xyz_unknown/ui-config', [401, 404], False),
+            ('/api/v2/meta/xyz_unknown/schema', [401, 404], False),
+        ],
+        ids=['ui_config_returns_success', 'schema_returns_data', 'view_config',
+             'view_config_with_name', 'views_list', 'ui_config_unknown_object',
+             'schema_unknown_object'],
+    )
+    def test_meta_endpoints(self, app_client, admin_headers, path,
+                            expected_status, check_success):
         app, client = app_client
-        resp = client.get('/api/v2/meta/user/ui-config', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404]
-        if resp.status_code == 200:
+        resp = client.get(path, headers=admin_headers)
+        assert resp.status_code in expected_status
+        if check_success and resp.status_code == 200:
             d = json.loads(resp.data)
             assert d.get('success')
 
@@ -287,107 +303,62 @@ class TestBoAPIV2Meta:
                         .get('value_filter') or {})
         assert 'VENDOR_INVOICE_ADJUSTMENT' in (value_filter.get('code__notin') or [])
 
-    def test_schema_returns_data(self, app_client, admin_headers):
-        app, client = app_client
-        resp = client.get('/api/v2/meta/user/schema', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404]
-
-    def test_view_config(self, app_client, admin_headers):
-        app, client = app_client
-        resp = client.get('/api/v2/meta/user/view-config', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404]
-
-    def test_view_config_with_name(self, app_client, admin_headers):
-        app, client = app_client
-        resp = client.get('/api/v2/meta/user/view-config/default', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404]
-
-    def test_views_list(self, app_client, admin_headers):
-        app, client = app_client
-        resp = client.get('/api/v2/meta/user/views', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404]
-
-    def test_ui_config_unknown_object(self, app_client, admin_headers):
-        app, client = app_client
-        resp = client.get('/api/v2/meta/xyz_unknown/ui-config', headers=admin_headers)
-        assert resp.status_code in [401, 404]
-
-    def test_schema_unknown_object(self, app_client, admin_headers):
-        app, client = app_client
-        resp = client.get('/api/v2/meta/xyz_unknown/schema', headers=admin_headers)
-        assert resp.status_code in [401, 404]
-
 class TestBoAPIV2RolePermissions:
 
-    def test_get_unified_permissions(self, app_client, admin_headers):
+    @pytest.mark.parametrize(
+        'method, path, body, expected_status',
+        [
+            ('get', '/api/v2/roles/1/unified-permissions', None, [200, 401, 404]),
+            ('get', '/api/v2/permission-rules', None, [200, 401, 404]),
+            ('get', '/api/v2/permission-rules?role_id=1', None, [200, 401, 404]),
+            ('post', '/api/v2/permission-rules',
+             {'role_id': 1, 'object_type': 'user', 'action': 'create', 'resource_id': 0},
+             [200, 201, 400, 401]),
+            ('get', '/api/v2/permission-rules/1', None, [200, 401, 404, 405]),
+            ('put', '/api/v2/permission-rules/1', {'action': 'edit'}, [200, 401, 404]),
+            ('put', '/api/v2/roles/1/menu-permissions', {'menu_ids': [1, 2, 3]},
+             [200, 400, 401, 404]),
+        ],
+        ids=['get_unified_permissions', 'list_permission_rules',
+             'list_permission_rules_by_role', 'create_permission_rule',
+             'get_single_permission_rule', 'update_permission_rule',
+             'menu_permissions_update'],
+    )
+    def test_role_permission_endpoints(self, app_client, admin_headers, method,
+                                       path, body, expected_status):
         app, client = app_client
-        resp = client.get('/api/v2/roles/1/unified-permissions', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404]
-
-    def test_list_permission_rules(self, app_client, admin_headers):
-        app, client = app_client
-        resp = client.get('/api/v2/permission-rules', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404]
-
-    def test_list_permission_rules_by_role(self, app_client, admin_headers):
-        app, client = app_client
-        resp = client.get('/api/v2/permission-rules?role_id=1', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404]
-
-    def test_create_permission_rule(self, app_client, admin_headers):
-        app, client = app_client
-        resp = client.post('/api/v2/permission-rules',
-                           data=json.dumps({'role_id': 1, 'object_type': 'user', 'action': 'create', 'resource_id': 0}),
-                           headers=admin_headers)
-        assert resp.status_code in [200, 201, 400, 401]
-
-    def test_get_single_permission_rule(self, app_client, admin_headers):
-        app, client = app_client
-        resp = client.get('/api/v2/permission-rules/1', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404, 405]
-
-    def test_update_permission_rule(self, app_client, admin_headers):
-        app, client = app_client
-        resp = client.put('/api/v2/permission-rules/1', data=json.dumps({'action': 'edit'}), headers=admin_headers)
-        assert resp.status_code in [200, 401, 404]
-
-    def test_menu_permissions_update(self, app_client, admin_headers):
-        app, client = app_client
-        resp = client.put('/api/v2/roles/1/menu-permissions', data=json.dumps({'menu_ids': [1, 2, 3]}), headers=admin_headers)
-        assert resp.status_code in [200, 400, 401, 404]
+        kwargs = {'headers': admin_headers}
+        if body is not None:
+            kwargs['data'] = json.dumps(body)
+        resp = getattr(client, method)(path, **kwargs)
+        assert resp.status_code in expected_status
 
 class TestBoAPIV2AuthRequired:
 
-    def test_create_without_token(self, app_client, auth_headers):
+    @pytest.mark.parametrize(
+        'method, path, body, override_token, expected_status',
+        [
+            ('post', '/api/v2/bo/user', {'name': 't'}, None,
+             [200, 302, 400, 401, 403, 422]),
+            ('get', '/api/v2/bo/user/1', None, None, [200, 302, 401, 403, 404]),
+            ('get', '/api/v2/bo/user', None, None, [200, 302, 401, 403]),
+            ('get', '/api/v2/meta/user/ui-config', None, None, [200, 302, 401, 403]),
+            ('get', '/api/v2/roles/1/unified-permissions', None, None,
+             [200, 302, 401, 403]),
+            ('get', '/api/v2/bo/user', None, 'Bearer invalid.token', [200, 401, 403]),
+        ],
+        ids=['create_without_token', 'read_without_token', 'list_without_token',
+             'meta_without_token', 'roles_without_token', 'invalid_token'],
+    )
+    def test_auth_required(self, app_client, auth_headers, method, path, body,
+                           override_token, expected_status):
         app, client = app_client
-        resp = client.post('/api/v2/bo/user', data=json.dumps({'name': 't'}), headers=auth_headers)
-        assert resp.status_code in [200, 302, 400, 401, 403, 422]
-
-    def test_read_without_token(self, app_client, auth_headers):
-        app, client = app_client
-        resp = client.get('/api/v2/bo/user/1', headers=auth_headers)
-        assert resp.status_code in [200, 302, 401, 403, 404]
-
-    def test_list_without_token(self, app_client, auth_headers):
-        app, client = app_client
-        resp = client.get('/api/v2/bo/user', headers=auth_headers)
-        assert resp.status_code in [200, 302, 401, 403]
-
-    def test_meta_without_token(self, app_client, auth_headers):
-        app, client = app_client
-        resp = client.get('/api/v2/meta/user/ui-config', headers=auth_headers)
-        assert resp.status_code in [200, 302, 401, 403]
-
-    def test_roles_without_token(self, app_client, auth_headers):
-        app, client = app_client
-        resp = client.get('/api/v2/roles/1/unified-permissions', headers=auth_headers)
-        assert resp.status_code in [200, 302, 401, 403]
-
-    def test_invalid_token(self, app_client, auth_headers):
-        app, client = app_client
-        h = {**auth_headers, 'Authorization': 'Bearer invalid.token'}
-        resp = client.get('/api/v2/bo/user', headers=h)
-        assert resp.status_code in [200, 401, 403]
+        headers = {**auth_headers, 'Authorization': override_token} if override_token else auth_headers
+        kwargs = {'headers': headers}
+        if body is not None:
+            kwargs['data'] = json.dumps(body)
+        resp = getattr(client, method)(path, **kwargs)
+        assert resp.status_code in expected_status
 
 class TestBoAPIV2ResponseFormat:
 
