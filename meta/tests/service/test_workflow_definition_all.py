@@ -454,16 +454,26 @@ def test_assert_definition_raises_on_cycle():
 # ═════════════════════════════════════════════════════════════════════════════
 
 
-@pytest.fixture()
-def ds(tmp_path):
-    """独立临时平台库：仅需定义层两表（workflows / task_templates）。"""
-    from meta.core.datasource import get_data_source
+def _prepare_workflow_store_schema(source):
+    """定义层两表（workflows / task_templates）及其依赖的任务表（模板只建一次）。"""
     from meta.core.task_schema import ensure_task_tables
 
-    source = get_data_source("sqlite", database=str(tmp_path / "c1_store.db"))
-    with source.transaction():
-        ensure_task_tables(source)
-    yield source
+    ensure_task_tables(source)
+
+
+@pytest.fixture(scope="module")
+def _workflow_store_db_template(tmp_path_factory):
+    from meta.tests.shared.db_schema import build_sqlite_template
+    return build_sqlite_template(
+        tmp_path_factory, "workflow_definition_tpl", _prepare_workflow_store_schema)
+
+
+@pytest.fixture()
+def ds(tmp_path, _workflow_store_db_template):
+    """独立临时平台库（复制模板，用例间仍完全隔离）。"""
+    from meta.tests.shared.db_schema import copy_sqlite_template
+    return copy_sqlite_template(
+        _workflow_store_db_template, tmp_path / "c1_store.db")
 
 
 def _st_node(node_id, step=None, *, parent=None, group=None,

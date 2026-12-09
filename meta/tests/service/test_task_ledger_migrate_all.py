@@ -75,18 +75,43 @@ def _make_app_db(path: Path, executions=(), archive=()) -> Path:
     return path
 
 
-def _make_platform_db(path: Path) -> Path:
-    """用真实 schema 建 task_events / task_worklogs（再释放连接池）。"""
-    from meta.core.datasource import (
-        _clear_data_source_cache_for_testing, get_data_source,
-    )
+def _prepare_platform_schema(source):
+    """用真实 schema 建 task_events / task_worklogs（模板只建一次）。"""
     from meta.core.task_event_schema import ensure_task_event_tables
 
-    source = get_data_source('sqlite', database=str(path))
-    with source.transaction():
-        ensure_task_event_tables(source)
+    ensure_task_event_tables(source)
+
+
+def _prepare_task_schema(source):
+    from meta.core.task_schema import ensure_task_tables
+
+    ensure_task_tables(source)
+
+
+@pytest.fixture(scope="module")
+def _platform_db_template(tmp_path_factory):
+    from meta.tests.shared.db_schema import build_sqlite_template
+    return build_sqlite_template(
+        tmp_path_factory, "ledger_platform_tpl", _prepare_platform_schema)
+
+
+@pytest.fixture(scope="module")
+def _task_db_template(tmp_path_factory):
+    from meta.tests.shared.db_schema import build_sqlite_template
+    return build_sqlite_template(
+        tmp_path_factory, "ledger_task_tpl", _prepare_task_schema)
+
+
+@pytest.fixture()
+def platform_db(tmp_path, _platform_db_template):
+    """独立平台库文件（复制模板，用例间完全隔离）。"""
+    from meta.core.datasource import _clear_data_source_cache_for_testing
+    from meta.tests.shared.db_schema import copy_sqlite_template
+
+    dest = tmp_path / 'platform.db'
+    copy_sqlite_template(_platform_db_template, dest)
     _clear_data_source_cache_for_testing()
-    return path
+    return dest
 
 
 def _scalar(path: Path, sql: str, params=()):
@@ -224,10 +249,10 @@ def test_v165_verify_passes_when_table_retired(tmp_path):
 # 跨库投影（Phase 2b）
 # ─────────────────────────────────────────────────────────────────────────────
 
-def test_projection_copies_both_sources(tmp_path):
+def test_projection_copies_both_sources(tmp_path, platform_db):
     app_db = _make_app_db(tmp_path / 'app.db',
                           executions=_exec_rows(), archive=_archive_rows())
-    plat_db = _make_platform_db(tmp_path / 'platform.db')
+    plat_db = platform_db
 
     report = ledger.project(str(app_db), str(plat_db))
 
@@ -260,10 +285,10 @@ def test_projection_copies_both_sources(tmp_path):
     assert by_id['gen1-archive:1']['occurred_at'] == '2026-08-01 00:00:00'
 
 
-def test_projection_is_idempotent(tmp_path):
+def test_projection_is_idempotent(tmp_path, platform_db):
     app_db = _make_app_db(tmp_path / 'app.db',
                           executions=_exec_rows(), archive=_archive_rows())
-    plat_db = _make_platform_db(tmp_path / 'platform.db')
+    plat_db = platform_db
 
     first = ledger.project(str(app_db), str(plat_db))
     assert first['projected'] == 7
@@ -275,10 +300,10 @@ def test_projection_is_idempotent(tmp_path):
     assert len(_events(plat_db)) == 7
 
 
-def test_projection_dry_run_does_not_write(tmp_path):
+def test_projection_dry_run_does_not_write(tmp_path, platform_db):
     app_db = _make_app_db(tmp_path / 'app.db',
                           executions=_exec_rows(), archive=_archive_rows())
-    plat_db = _make_platform_db(tmp_path / 'platform.db')
+    plat_db = platform_db
 
     report = ledger.project(str(app_db), str(plat_db), dry_run=True)
     assert report['dry_run'] is True
@@ -287,9 +312,9 @@ def test_projection_dry_run_does_not_write(tmp_path):
     assert _events(plat_db) == []
 
 
-def test_projection_strict_exit_code(tmp_path):
+def test_projection_strict_exit_code(tmp_path, platform_db):
     app_db = _make_app_db(tmp_path / 'app.db', executions=_exec_rows())
-    plat_db = _make_platform_db(tmp_path / 'platform.db')
+    plat_db = platform_db
 
     base = ['--app-db', str(app_db), '--platform-db', str(plat_db)]
     assert ledger.main(base + ['--dry-run', '--strict']) == 1
@@ -298,8 +323,8 @@ def test_projection_strict_exit_code(tmp_path):
     assert len(_events(plat_db)) == 5
 
 
-def test_projection_errors_return_exit_2(tmp_path):
-    plat_db = _make_platform_db(tmp_path / 'platform.db')
+def test_projection_errors_return_exit_2(tmp_path, platform_db):
+    plat_db = platform_db
     missing_app = tmp_path / 'not-exists.db'
 
     assert ledger.main(
@@ -312,10 +337,10 @@ def test_projection_errors_return_exit_2(tmp_path):
         ['--app-db', str(app_db), '--platform-db', str(bare_plat)]) == 2
 
 
-def test_projection_handles_missing_source_tables(tmp_path):
+def test_projection_handles_missing_source_tables(tmp_path, platform_db):
     app_db = tmp_path / 'empty.db'
     sqlite3.connect(str(app_db)).close()
-    plat_db = _make_platform_db(tmp_path / 'platform.db')
+    plat_db = platform_db
 
     report = ledger.project(str(app_db), str(plat_db))
     assert report['found'] == 0
@@ -340,10 +365,10 @@ def test_v166_refuses_drop_when_rows_remain(tmp_path, monkeypatch):
     assert _table_exists(db, ARCHIVE_TABLE)
 
 
-def test_v166_drops_tables_after_projection(tmp_path, monkeypatch):
+def test_v166_drops_tables_after_projection(tmp_path, monkeypatch, platform_db):
     app_db = _make_app_db(tmp_path / 'app.db',
                           executions=_exec_rows(), archive=_archive_rows())
-    plat_db = _make_platform_db(tmp_path / 'platform.db')
+    plat_db = platform_db
 
     assert ledger.project(str(app_db), str(plat_db))['projected'] == 7
 
@@ -387,39 +412,48 @@ def test_v166_rollback_recreates_empty_table(tmp_path, monkeypatch):
 # B. 决策-生效对账 CLI（B3）
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _build_db(tmp_path, name="b3_cli.db", *, with_done_task=False):
-    from meta.core.datasource import get_data_source
-    from meta.core.task_schema import ensure_task_tables
+@pytest.fixture()
+def build_task_db(tmp_path, _task_db_template):
+    """任务库工厂：复制模板，可按需注入一条已完成任务行。"""
+    from meta.core.datasource import _clear_data_source_cache_for_testing
+    from meta.tests.shared.db_schema import copy_sqlite_template
 
-    path = str(tmp_path / name)
-    ds = get_data_source("sqlite", database=path)
-    with ds.transaction():
-        ensure_task_tables(ds)
+    def _build(*, with_done_task=False):
+        dest = tmp_path / 'b3_cli.db'
+        copy_sqlite_template(_task_db_template, dest)
+        _clear_data_source_cache_for_testing()
         if with_done_task:
             from datetime import datetime
 
             now = datetime.now().isoformat(timespec="seconds")
-            ds.execute(
-                "INSERT INTO tasks (id, title, type, status, executor_type, "
-                "created_at, updated_at) VALUES (?, ?, 'approval', 'done', 'system', ?, ?)",
-                ("T-BAD", "审批任务", now, now),
-            )
-    return path
+            conn = sqlite3.connect(str(dest))
+            try:
+                conn.execute(
+                    "INSERT INTO tasks (id, title, type, status, executor_type, "
+                    "created_at, updated_at) VALUES (?, ?, 'approval', 'done', 'system', ?, ?)",
+                    ("T-BAD", "审批任务", now, now),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+        return str(dest)
+
+    return _build
 
 
 def test_TC_B3CLI_001_库不存在退出2(tmp_path):
     assert main(["--db", str(tmp_path / "missing.db")]) == 2
 
 
-def test_TC_B3CLI_002_干净库退出0(tmp_path, capsys):
-    db = _build_db(tmp_path)
+def test_TC_B3CLI_002_干净库退出0(tmp_path, capsys, build_task_db):
+    db = build_task_db()
 
     assert main(["--db", db]) == 0
     assert "[OK] 无发现" in capsys.readouterr().out
 
 
-def test_TC_B3CLI_003_strict有发现退出1(tmp_path, capsys):
-    db = _build_db(tmp_path, with_done_task=True)
+def test_TC_B3CLI_003_strict有发现退出1(tmp_path, capsys, build_task_db):
+    db = build_task_db(with_done_task=True)
     capsys.readouterr()          # 丢弃建库阶段的 datasource 写告警，避免污染 JSON 解析
 
     assert main(["--db", db, "--strict", "--json"]) == 1
@@ -428,8 +462,8 @@ def test_TC_B3CLI_003_strict有发现退出1(tmp_path, capsys):
     assert payload["findings"][0]["kind"] == "done_without_effect"
 
 
-def test_TC_B3CLI_004_注入参数非法退出2(tmp_path, capsys):
-    db = _build_db(tmp_path)
+def test_TC_B3CLI_004_注入参数非法退出2(tmp_path, capsys, build_task_db):
+    db = build_task_db()
 
     assert main(["--db", db, "--current-statuses-json", "{not json"]) == 2
     assert "[ERROR]" in capsys.readouterr().out
