@@ -810,54 +810,27 @@ def _cleanup_type(api_client, headers, enum_id):
         pass
 
 
-# ==================== 共享 Fixtures (来自 test_enum_extended.py) ====================
-# 重命名加 _extended 后缀: 不影响本模块全局 api_client / admin_headers 的作用域语义
-
-@pytest.fixture(scope='module')
-def api_client_extended():
-    """获取 API 客户端"""
-    from meta.tests.conftest import get_shared_app
-    return get_shared_app()[1]
-
-
-@pytest.fixture(scope='module')
-def admin_headers_extended(api_client_extended):
-    """获取管理员认证头"""
-    from meta.services.token_service import TokenService
-    from meta.services.auth_provider import UserInfo
-
-    admin_user = UserInfo(
-        user_id='1', username='admin', display_name='Admin',
-        email='admin@test.com', roles=['admin'], permissions=['*']
-    )
-    token, _ = TokenService.create_token(admin_user)
-    return {
-        'Content-Type': 'application/json',
-        'Authorization': f'Bearer {token}'
-    }
-
-
 # ==================== 枚举类型 API 测试 ====================
 
 class TestEnumTypeAPI:
     """枚举类型 API 测试"""
 
-    def test_list_enum_types(self, api_client_extended, admin_headers_extended):
+    def test_list_enum_types(self, api_client, admin_headers):
         """列出枚举类型"""
-        resp = api_client_extended.get('/api/v1/enum-types', headers=admin_headers_extended)
+        resp = api_client.get('/api/v1/enum-types', headers=admin_headers)
         assert resp.status_code in [200, 401, 404]
         data = resp.get_json()
         assert data.get('success', False) is True
         assert 'data' in data
 
-    def test_get_enum_type_by_id(self, api_client_extended, admin_headers_extended):
+    def test_get_enum_type_by_id(self, api_client, admin_headers):
         """根据 ID 获取枚举类型"""
-        resp = api_client_extended.get('/api/v1/enum-types/nonexistent_type', headers=admin_headers_extended)
+        resp = api_client.get('/api/v1/enum-types/nonexistent_type', headers=admin_headers)
         assert resp.status_code in [401, 404]
         data = resp.get_json()
         assert data.get('success', False) is False
 
-    def test_create_enum_type_unauthorized(self, api_client_extended, admin_headers_extended):
+    def test_create_enum_type_unauthorized(self, api_client, admin_headers):
         """未授权创建枚举类型
 
         [Q4-E 2026-10-07] AUTH_ENABLED=False 时 _auth_required/_admin_required 整体旁路
@@ -868,49 +841,49 @@ class TestEnumTypeAPI:
         from meta.api.enum_api import AUTH_ENABLED
         if not AUTH_ENABLED:
             pytest.skip('AUTH_ENABLED=False: 认证装饰器旁路, 未授权路径不可验证')
-        resp = api_client_extended.post('/api/v1/enum-types', json={
+        resp = api_client.post('/api/v1/enum-types', json={
             'id': 'test_unauth', 'name': 'Test'
         })
         try:
             assert resp.status_code in (400, 401, 403)
         finally:
             # 防御性清理: 若未授权创建意外成功 (断言失败) 也不残留
-            _cleanup_type(api_client_extended, admin_headers_extended, 'test_unauth')
+            _cleanup_type(api_client, admin_headers, 'test_unauth')
 
-    def test_create_enum_type_success(self, api_client_extended, admin_headers_extended):
+    def test_create_enum_type_success(self, api_client, admin_headers):
         """成功创建枚举类型"""
         import uuid
         unique_id = f'test_enum_{uuid.uuid4().hex[:8]}'
         try:
-            resp = api_client_extended.post('/api/v1/enum-types', json={
+            resp = api_client.post('/api/v1/enum-types', json={
                 'id': unique_id, 'name': 'Test Enum Extended',
                 'category': 'business', 'mutability': 'extensible'
-            }, headers=admin_headers_extended)
+            }, headers=admin_headers)
             assert resp.status_code in [200, 401, 404]
             data = resp.get_json()
             assert data.get('success', False) is True
         finally:
-            _cleanup_type(api_client_extended, admin_headers_extended, unique_id)
+            _cleanup_type(api_client, admin_headers, unique_id)
 
-    def test_update_enum_type(self, api_client_extended, admin_headers_extended):
+    def test_update_enum_type(self, api_client, admin_headers):
         """更新枚举类型"""
         try:
-            api_client_extended.post('/api/v1/enum-types', json={
+            api_client.post('/api/v1/enum-types', json={
                 'id': 'test_enum_upd', 'name': 'Before Update',
                 'category': 'business', 'mutability': 'extensible'
-            }, headers=admin_headers_extended)
-            resp = api_client_extended.put('/api/v1/enum-types/test_enum_upd', json={
+            }, headers=admin_headers)
+            resp = api_client.put('/api/v1/enum-types/test_enum_upd', json={
                 'name': 'After Update', 'description': 'Updated desc'
-            }, headers=admin_headers_extended)
+            }, headers=admin_headers)
             assert resp.status_code in [200, 401, 404]
             data = resp.get_json()
             assert data.get('success', False) is True
         finally:
-            _cleanup_type(api_client_extended, admin_headers_extended, 'test_enum_upd')
+            _cleanup_type(api_client, admin_headers, 'test_enum_upd')
 
-    def test_delete_enum_type_system_protected(self, api_client_extended, admin_headers_extended):
+    def test_delete_enum_type_system_protected(self, api_client, admin_headers):
         """删除系统保护的枚举类型"""
-        resp = api_client_extended.delete('/api/v1/enum-types/log_level', headers=admin_headers_extended)
+        resp = api_client.delete('/api/v1/enum-types/log_level', headers=admin_headers)
         data = resp.get_json()
         assert data.get('success', False) is False
 
@@ -920,43 +893,43 @@ class TestEnumTypeAPI:
 class TestEnumValueAPI:
     """枚举值 API 测试"""
 
-    def test_list_enum_values(self, api_client_extended, admin_headers_extended):
+    def test_list_enum_values(self, api_client, admin_headers):
         """列出枚举值"""
-        resp = api_client_extended.get('/api/v1/enum-types/log_level/values', headers=admin_headers_extended)
+        resp = api_client.get('/api/v1/enum-types/log_level/values', headers=admin_headers)
         assert resp.status_code in [200, 401, 404]
         if resp.status_code == 200:
             data = resp.get_json()
             assert data.get('success', False) is True
 
-    def test_create_enum_value(self, api_client_extended, admin_headers_extended):
+    def test_create_enum_value(self, api_client, admin_headers):
         """创建枚举值"""
         try:
-            api_client_extended.post('/api/v1/enum-types', json={
+            api_client.post('/api/v1/enum-types', json={
                 'id': 'test_enum_val', 'name': 'Val Test',
                 'category': 'business', 'mutability': 'extensible'
-            }, headers=admin_headers_extended)
-            resp = api_client_extended.post('/api/v1/enum-types/test_enum_val/values', json={
+            }, headers=admin_headers)
+            resp = api_client.post('/api/v1/enum-types/test_enum_val/values', json={
                 'code': 'val1', 'name': 'Value One'
-            }, headers=admin_headers_extended)
+            }, headers=admin_headers)
             assert resp.status_code in [200, 400, 401, 404]
             if resp.status_code == 200:
                 data = resp.get_json()
                 assert data.get('success', False) is True
         finally:
             # 清理: 先删值再删类型 (否则 HAS_VALUES 拦截 → 残留)
-            _cleanup_type(api_client_extended, admin_headers_extended, 'test_enum_val')
+            _cleanup_type(api_client, admin_headers, 'test_enum_val')
 
-    def test_get_enum_options(self, api_client_extended, admin_headers_extended):
+    def test_get_enum_options(self, api_client, admin_headers):
         """获取枚举选项"""
-        resp = api_client_extended.get('/api/v1/enums/log_level/options', headers=admin_headers_extended)
+        resp = api_client.get('/api/v1/enums/log_level/options', headers=admin_headers)
         assert resp.status_code in [200, 401, 404]
         if resp.status_code == 200:
             data = resp.get_json()
             assert data.get('success', False) is True
 
-    def test_query_enum_values(self, api_client_extended, admin_headers_extended):
+    def test_query_enum_values(self, api_client, admin_headers):
         """查询枚举值"""
-        resp = api_client_extended.get('/api/v1/enum-values?enum_type_id=log_level', headers=admin_headers_extended)
+        resp = api_client.get('/api/v1/enum-values?enum_type_id=log_level', headers=admin_headers)
         assert resp.status_code in [200, 401, 404, 410]
         if resp.status_code == 200:
             data = resp.get_json()
