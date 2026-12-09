@@ -62,86 +62,37 @@ def _persist_line(conn, lid, oid, values):
 # ---------------------------------------------------------------------------
 # 头：类型 / 日期 / 组织 / 法人 / 库位
 # ---------------------------------------------------------------------------
-def test_create_requires_header_type():
+# (overrides, 需弹出字段, 期望规则, 期望字段) —— 头校验拒绝矩阵
+HEADER_ERROR_CASES = [
+    ({}, ('document_type_id',), 'TO_DOCUMENT_TYPE_REQUIRED', None),
+    ({'document_type_id': 999}, (), 'TO_DOCUMENT_TYPE_NOT_FOUND', None),
+    # 收货单头类型（scope_bo=receipt）不得用于调拨单
+    ({'document_type_id': 1}, (), 'TO_HEADER_TYPE_INVALID', 'document_type_id'),
+    ({'document_type_id': TO_GOODS_TYPE_ID}, (), 'TO_HEADER_TYPE_INVALID', None),
+    ({}, ('transfer_date',), 'TO_DATE_REQUIRED', None),
+    ({}, ('to_org_id',), 'TO_ORG_REQUIRED', 'to_org_id'),
+    ({'to_org_id': 2}, (), 'TO_ORG_SAME', 'to_org_id'),
+    ({'from_org_id': 999}, (), 'TO_ORG_NOT_FOUND', 'from_org_id'),
+    ({'from_org_id': 4}, (), 'TO_ORG_INACTIVE', None),
+    ({'from_org_id': 5}, (), 'TO_ORG_NOT_INVENTORY', None),
+    ({'to_org_id': 11}, (), 'TO_CROSS_LEGAL_ENTITY', 'to_org_id'),
+    ({'from_org_id': 6}, (), 'TO_LEGAL_ENTITY_UNRESOLVED', 'from_org_id'),
+    ({'from_location_id': 7, 'to_location_id': 7}, (), 'TO_LOCATION_SAME',
+     'to_location_id'),
+]
+
+
+@pytest.mark.parametrize("overrides,pops,rule,field", HEADER_ERROR_CASES)
+def test_create_rejects_invalid_header(overrides, pops, rule, field):
     conn = seeded_db()
-    data = _header_data()
-    data.pop('document_type_id')
+    data = _header_data(**overrides)
+    for key in pops:
+        data.pop(key)
     with pytest.raises(TransferOrderError) as exc:
         to_guard(conn).validate_create(data)
-    assert exc.value.rule == 'TO_DOCUMENT_TYPE_REQUIRED'
-
-
-def test_create_rejects_unknown_header_type():
-    conn = seeded_db()
-    with pytest.raises(TransferOrderError) as exc:
-        to_guard(conn).validate_create(_header_data(document_type_id=999))
-    assert exc.value.rule == 'TO_DOCUMENT_TYPE_NOT_FOUND'
-
-
-def test_create_rejects_non_transfer_order_type():
-    """收货单头类型（scope_bo=receipt）不得用于调拨单。"""
-    conn = seeded_db()
-    with pytest.raises(TransferOrderError) as exc:
-        to_guard(conn).validate_create(_header_data(document_type_id=1))
-    assert exc.value.rule == 'TO_HEADER_TYPE_INVALID'
-    assert exc.value.field_name == 'document_type_id'
-
-
-def test_create_rejects_line_type_as_header():
-    conn = seeded_db()
-    with pytest.raises(TransferOrderError) as exc:
-        to_guard(conn).validate_create(
-            _header_data(document_type_id=TO_GOODS_TYPE_ID))
-    assert exc.value.rule == 'TO_HEADER_TYPE_INVALID'
-
-
-def test_create_requires_transfer_date():
-    conn = seeded_db()
-    data = _header_data()
-    data.pop('transfer_date')
-    with pytest.raises(TransferOrderError) as exc:
-        to_guard(conn).validate_create(data)
-    assert exc.value.rule == 'TO_DATE_REQUIRED'
-
-
-def test_create_requires_both_orgs():
-    conn = seeded_db()
-    data = _header_data()
-    data.pop('to_org_id')
-    with pytest.raises(TransferOrderError) as exc:
-        to_guard(conn).validate_create(data)
-    assert exc.value.rule == 'TO_ORG_REQUIRED'
-    assert exc.value.field_name == 'to_org_id'
-
-
-def test_create_rejects_same_org():
-    conn = seeded_db()
-    with pytest.raises(TransferOrderError) as exc:
-        to_guard(conn).validate_create(_header_data(to_org_id=2))
-    assert exc.value.rule == 'TO_ORG_SAME'
-    assert exc.value.field_name == 'to_org_id'
-
-
-def test_create_rejects_missing_org():
-    conn = seeded_db()
-    with pytest.raises(TransferOrderError) as exc:
-        to_guard(conn).validate_create(_header_data(from_org_id=999))
-    assert exc.value.rule == 'TO_ORG_NOT_FOUND'
-    assert exc.value.field_name == 'from_org_id'
-
-
-def test_create_rejects_inactive_org():
-    conn = seeded_db()
-    with pytest.raises(TransferOrderError) as exc:
-        to_guard(conn).validate_create(_header_data(from_org_id=4))
-    assert exc.value.rule == 'TO_ORG_INACTIVE'
-
-
-def test_create_rejects_org_without_inventory_function():
-    conn = seeded_db()
-    with pytest.raises(TransferOrderError) as exc:
-        to_guard(conn).validate_create(_header_data(from_org_id=5))
-    assert exc.value.rule == 'TO_ORG_NOT_INVENTORY'
+    assert exc.value.rule == rule
+    if field:
+        assert exc.value.field_name == field
 
 
 def test_create_resolves_same_legal_entity():
@@ -150,88 +101,33 @@ def test_create_resolves_same_legal_entity():
     assert header['legal_entity_id'] == 1
 
 
-def test_create_rejects_cross_legal_entity():
-    conn = seeded_db()
-    with pytest.raises(TransferOrderError) as exc:
-        to_guard(conn).validate_create(_header_data(to_org_id=11))
-    assert exc.value.rule == 'TO_CROSS_LEGAL_ENTITY'
-    assert exc.value.field_name == 'to_org_id'
-
-
-def test_create_rejects_unresolved_legal_entity():
-    conn = seeded_db()
-    with pytest.raises(TransferOrderError) as exc:
-        to_guard(conn).validate_create(_header_data(from_org_id=6))
-    assert exc.value.rule == 'TO_LEGAL_ENTITY_UNRESOLVED'
-    assert exc.value.field_name == 'from_org_id'
-
-
-def test_create_rejects_same_location():
-    conn = seeded_db()
-    with pytest.raises(TransferOrderError) as exc:
-        to_guard(conn).validate_create(
-            _header_data(from_location_id=7, to_location_id=7))
-    assert exc.value.rule == 'TO_LOCATION_SAME'
-    assert exc.value.field_name == 'to_location_id'
-
-
 # ---------------------------------------------------------------------------
 # 行：类型 / 物料 / 数量 / 状态
 # ---------------------------------------------------------------------------
-def test_line_requires_line_type():
+# (overrides, 需弹出字段, 期望规则, 期望字段) —— 行校验拒绝矩阵
+LINE_ERROR_CASES = [
+    ({}, ('line_type_id',), 'TO_LINE_TYPE_REQUIRED', None),
+    ({'line_type_id': 10}, (), 'TO_LINE_TYPE_INVALID', None),
+    ({'item_id': 901}, (), 'TO_ITEM_TYPE_INVALID', 'item_id'),
+    ({'item_id': 902}, (), 'TO_ITEM_INACTIVE', None),
+    ({'qty': 0}, (), 'TO_LINE_QTY_POSITIVE', 'qty'),
+    ({'qty': -5}, (), 'TO_LINE_QTY_POSITIVE', 'qty'),
+    ({'qty_shipped': 120}, (), 'TO_LINE_SHIPPED_RANGE', None),
+    ({'qty_shipped': 10, 'qty_received': 20}, (), 'TO_LINE_RECEIVED_RANGE', None),
+]
+
+
+@pytest.mark.parametrize("overrides,pops,rule,field", LINE_ERROR_CASES)
+def test_line_rejects_invalid_line(overrides, pops, rule, field):
     conn = seeded_db()
-    data = _line_data()
-    data.pop('line_type_id')
+    data = _line_data(**overrides)
+    for key in pops:
+        data.pop(key)
     with pytest.raises(TransferOrderError) as exc:
         to_guard(conn).validate_line(data, ORDER_ID)
-    assert exc.value.rule == 'TO_LINE_TYPE_REQUIRED'
-
-
-def test_line_rejects_po_line_type():
-    conn = seeded_db()
-    with pytest.raises(TransferOrderError) as exc:
-        to_guard(conn).validate_line(_line_data(line_type_id=10), ORDER_ID)
-    assert exc.value.rule == 'TO_LINE_TYPE_INVALID'
-
-
-def test_line_rejects_service_item():
-    conn = seeded_db()
-    with pytest.raises(TransferOrderError) as exc:
-        to_guard(conn).validate_line(_line_data(item_id=901), ORDER_ID)
-    assert exc.value.rule == 'TO_ITEM_TYPE_INVALID'
-    assert exc.value.field_name == 'item_id'
-
-
-def test_line_rejects_inactive_item():
-    conn = seeded_db()
-    with pytest.raises(TransferOrderError) as exc:
-        to_guard(conn).validate_line(_line_data(item_id=902), ORDER_ID)
-    assert exc.value.rule == 'TO_ITEM_INACTIVE'
-
-
-@pytest.mark.parametrize('qty', [0, -5])
-def test_line_rejects_non_positive_qty(qty):
-    conn = seeded_db()
-    with pytest.raises(TransferOrderError) as exc:
-        to_guard(conn).validate_line(_line_data(qty=qty), ORDER_ID)
-    assert exc.value.rule == 'TO_LINE_QTY_POSITIVE'
-    assert exc.value.field_name == 'qty'
-
-
-def test_line_rejects_shipped_over_qty():
-    conn = seeded_db()
-    with pytest.raises(TransferOrderError) as exc:
-        to_guard(conn).validate_line(
-            _line_data(qty_shipped=120), ORDER_ID)
-    assert exc.value.rule == 'TO_LINE_SHIPPED_RANGE'
-
-
-def test_line_rejects_received_over_shipped():
-    conn = seeded_db()
-    with pytest.raises(TransferOrderError) as exc:
-        to_guard(conn).validate_line(
-            _line_data(qty_shipped=10, qty_received=20), ORDER_ID)
-    assert exc.value.rule == 'TO_LINE_RECEIVED_RANGE'
+    assert exc.value.rule == rule
+    if field:
+        assert exc.value.field_name == field
 
 
 def test_line_only_editable_on_draft_header():
