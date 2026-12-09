@@ -460,12 +460,11 @@ class TestUomGuards:
         payload.update(data)
         return self.svc.validate_structure_write(payload)
 
-    def test_r17_same_uom_passes(self):
-        assert self._write_structure(base_uom_id=1) is None
-
-    def test_r17_same_group_conversion_passes(self):
-        # 1 箱 = 12 个，组内标准换算
-        assert self._write_structure(base_uom_id=15) is None
+    @pytest.mark.parametrize('base_uom_id', [1, 15],
+                             ids=['same_uom', 'same_group_conversion'])
+    def test_r17_compatible_uom_passes(self, base_uom_id):
+        # 1 个同单位；1 箱 = 12 个，组内标准换算
+        assert self._write_structure(base_uom_id=base_uom_id) is None
 
     def test_r17_cross_group_rejected(self):
         with pytest.raises(ItemStructureGuardError) as e:
@@ -688,18 +687,21 @@ class TestExplode:
         # 虚拟件穿透后的下层结构按自身 base_qty 再缩放
         assert rows['10.1']['total_qty'] == pytest.approx(8)
 
-    def test_inactive_component_warns(self):
-        self.conn.execute("UPDATE items SET status='inactive' WHERE id=3")
+    @pytest.mark.parametrize(
+        'mutation, rule, match',
+        [
+            ("UPDATE items SET status='inactive' WHERE id=3",
+             'item_structure_component_inactive', ('line_no', 20)),
+            ("DELETE FROM items WHERE id=3",
+             'item_structure_component_missing', ('component_item_id', 3)),
+        ],
+        ids=['inactive', 'missing'],
+    )
+    def test_component_warns(self, mutation, rule, match):
+        self.conn.execute(mutation)
         result = self.svc.explode_structure(100, qty=1, as_of='2026-06-01')
-        assert any(w['rule'] == 'item_structure_component_inactive'
-                   and w['line_no'] == 20 for w in result['warnings'])
-        assert 3 in [r['component_item_id'] for r in result['lines']]
-
-    def test_missing_component_warns(self):
-        self.conn.execute("DELETE FROM items WHERE id=3")
-        result = self.svc.explode_structure(100, qty=1, as_of='2026-06-01')
-        assert any(w['rule'] == 'item_structure_component_missing'
-                   and w['component_item_id'] == 3 for w in result['warnings'])
+        assert any(w['rule'] == rule and w[match[0]] == match[1]
+                   for w in result['warnings'])
         assert 3 in [r['component_item_id'] for r in result['lines']]
 
     def test_ambiguous_active_version(self):
@@ -776,13 +778,16 @@ class TestManualSelect:
         result = self.svc.select(100, selections=[12])
         assert [c['component_item_id'] for c in result['components']] == [10, 22]
 
-    def test_cardinality_too_few(self):
-        assert self._rule(100, selections=[]) == (
-            'item_structure_select_too_few', 'selections')
-
-    def test_cardinality_too_many(self):
-        assert self._rule(100, selections={11, 12}) == (
-            'item_structure_select_too_many', 'selections')
+    @pytest.mark.parametrize(
+        'selections, rule',
+        [
+            (set(), 'item_structure_select_too_few'),
+            ({11, 12}, 'item_structure_select_too_many'),
+        ],
+        ids=['too_few', 'too_many'],
+    )
+    def test_cardinality(self, selections, rule):
+        assert self._rule(100, selections=selections) == (rule, 'selections')
 
     def test_default_child_counts_toward_cardinality(self):
         self.conn.execute(
@@ -851,18 +856,22 @@ class TestManualSelect:
         assert self._rule(100, selections={11, 31}) == (
             'item_structure_select_line_unknown', 'selections')
 
-    def test_missing_component_warns(self):
-        self.conn.execute("DELETE FROM items WHERE id=10")
+    @pytest.mark.parametrize(
+        'mutation, rule',
+        [
+            ("DELETE FROM items WHERE id=10",
+             'item_structure_component_missing'),
+            ("UPDATE items SET status='inactive' WHERE id=10",
+             'item_structure_component_inactive'),
+        ],
+        ids=['missing', 'inactive'],
+    )
+    def test_component_warns(self, mutation, rule):
+        self.conn.execute(mutation)
         result = self.svc.select(100, selections={11})
-        assert any(w['rule'] == 'item_structure_component_missing'
-                   and w['component_item_id'] == 10 for w in result['warnings'])
+        assert any(w['rule'] == rule and w['component_item_id'] == 10
+                   for w in result['warnings'])
         assert 10 in [c['component_item_id'] for c in result['components']]
-
-    def test_inactive_component_warns(self):
-        self.conn.execute("UPDATE items SET status='inactive' WHERE id=10")
-        result = self.svc.select(100, selections={11})
-        assert any(w['rule'] == 'item_structure_component_inactive'
-                   and w['component_item_id'] == 10 for w in result['warnings'])
 
     def test_cycle_detected(self):
         # 选项类 20 内再挂 20 自身（必选行使之必被遍历）
