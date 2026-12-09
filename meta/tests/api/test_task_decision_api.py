@@ -32,19 +32,28 @@ def _now():
     return datetime.now().isoformat(timespec="seconds")
 
 
-@pytest.fixture()
-def ds(tmp_path):
-    from meta.core.datasource import get_data_source
+def _prepare_decision_api_schema(source):
     from meta.core.task_event_schema import ensure_task_event_tables
     from meta.core.task_idempotency import ensure_idempotency_table
     from meta.core.task_schema import ensure_task_tables
 
-    source = get_data_source("sqlite", database=str(tmp_path / "decision_api.db"))
-    with source.transaction():
-        ensure_task_tables(source)
-        ensure_task_event_tables(source)
-        ensure_idempotency_table(source)
-    yield source
+    ensure_task_tables(source)
+    ensure_task_event_tables(source)
+    ensure_idempotency_table(source)
+
+
+@pytest.fixture(scope="module")
+def _decision_api_db_template(tmp_path_factory):
+    from meta.tests.shared.db_schema import build_sqlite_template
+    return build_sqlite_template(
+        tmp_path_factory, "task_decision_api_tpl", _prepare_decision_api_schema)
+
+
+@pytest.fixture()
+def ds(tmp_path, _decision_api_db_template):
+    from meta.tests.shared.db_schema import copy_sqlite_template
+    return copy_sqlite_template(
+        _decision_api_db_template, tmp_path / "decision_api.db")
 
 
 @pytest.fixture()

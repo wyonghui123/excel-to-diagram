@@ -584,21 +584,29 @@ from meta.services.task_stage import advance_stage, next_stage  # noqa: E402
 T0 = datetime(2026, 11, 15, 9, 0, 0)
 
 
-@pytest.fixture()
-def stage_ds(tmp_path):
-    from meta.core.datasource import get_data_source
+def _prepare_stage_schema(source):
     from meta.core.task_event_schema import ensure_task_event_tables
     from meta.core.task_participation import ensure_participation_tables
     from meta.core.task_schema import ensure_task_tables
     from meta.core.task_sla import ensure_sla_tables
 
-    source = get_data_source('sqlite', database=str(tmp_path / 'stage.db'))
-    with source.transaction():
-        ensure_task_tables(source)
-        ensure_task_event_tables(source)
-        ensure_sla_tables(source)
-        ensure_participation_tables(source)
-    yield source
+    ensure_task_tables(source)
+    ensure_task_event_tables(source)
+    ensure_sla_tables(source)
+    ensure_participation_tables(source)
+
+
+@pytest.fixture(scope="module")
+def _stage_db_template(tmp_path_factory):
+    from meta.tests.shared.db_schema import build_sqlite_template
+    return build_sqlite_template(
+        tmp_path_factory, "task_lifecycle_stage_tpl", _prepare_stage_schema)
+
+
+@pytest.fixture()
+def stage_ds(tmp_path, _stage_db_template):
+    from meta.tests.shared.db_schema import copy_sqlite_template
+    return copy_sqlite_template(_stage_db_template, tmp_path / 'stage.db')
 
 
 def _snapshot(stages):
@@ -796,13 +804,21 @@ SEED_QUEUES = (
 )
 
 
-@pytest.fixture()
-def queue_ds(tmp_path):
-    from meta.core.datasource import get_data_source
-
-    source = get_data_source("sqlite", database=str(tmp_path / "queues.db"))
+def _prepare_queue_schema(source):
     ensure_task_infra_tables(source)
-    yield source
+
+
+@pytest.fixture(scope="module")
+def _queue_db_template(tmp_path_factory):
+    from meta.tests.shared.db_schema import build_sqlite_template
+    return build_sqlite_template(
+        tmp_path_factory, "task_lifecycle_queue_tpl", _prepare_queue_schema)
+
+
+@pytest.fixture()
+def queue_ds(tmp_path, _queue_db_template):
+    from meta.tests.shared.db_schema import copy_sqlite_template
+    return copy_sqlite_template(_queue_db_template, tmp_path / "queues.db")
 
 
 def test_register_queue_duplicate_no_executor_leak():
