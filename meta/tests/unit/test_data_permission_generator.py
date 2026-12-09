@@ -37,31 +37,6 @@ def app_client():
     return get_shared_app()
 
 
-@pytest.fixture
-def admin_token():
-    from meta.services.token_service import TokenService
-    from meta.services.auth_provider import UserInfo
-    
-    user = UserInfo(
-        user_id='1',
-        username='admin',
-        display_name='Admin',
-        email='admin@test.com',
-        roles=['admin'],
-        permissions=['*']
-    )
-    token, _ = TokenService.create_token(user)
-    return token
-
-
-@pytest.fixture
-def admin_headers(admin_token):
-    return {
-        'Content-Type': 'application/json',
-        'Authorization': f'Bearer {admin_token}'
-    }
-
-
 class TestDataPermissionGenerator:
     """DataPermissionGenerator 服务测试"""
 

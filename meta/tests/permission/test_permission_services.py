@@ -54,23 +54,6 @@ def api_client():
     return get_shared_app()[1]
 
 
-@pytest.fixture(scope='module')
-def admin_headers(api_client):
-    """获取管理员认证头"""
-    from meta.services.token_service import TokenService
-    from meta.services.auth_provider import UserInfo
-    
-    admin_user = UserInfo(
-        user_id='1', username='admin', display_name='Admin',
-        email='admin@test.com', roles=['admin'], permissions=['*']
-    )
-    token, _ = TokenService.create_token(admin_user)
-    return {
-        'Content-Type': 'application/json',
-        'Authorization': f'Bearer {token}'
-    }
-
-
 # ==================== 权限服务测试 ====================
 
 class TestPermissionService:
