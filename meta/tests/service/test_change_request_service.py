@@ -145,17 +145,47 @@ def _sales_order():
     return obj
 
 
-@pytest.fixture
-def ds(tmp_path):
-    data_source = SQLiteAdapter()
-    data_source.connect(path=str(tmp_path / 'm3_service.db'))
+def _prepare_change_request_schema(data_source):
+    """变更单三表 + 任务表（模板只建一次）。"""
     from meta.core.task_schema import ensure_task_tables
 
-    for name, ddl in DDL.items():
+    for ddl in DDL.values():
         data_source.execute(ddl)
-        register_table_name(name)
-    register_table_name('tasks')
     ensure_task_tables(data_source)
+
+
+@pytest.fixture(scope="module")
+def _change_request_db_template(tmp_path_factory):
+    path = tmp_path_factory.mktemp("change_request_tpl") / 'template.db'
+    data_source = SQLiteAdapter()
+    data_source.connect(path=str(path))
+    try:
+        _prepare_change_request_schema(data_source)
+    finally:
+        data_source.disconnect()
+    return path
+
+
+@pytest.fixture
+def ds(tmp_path, _change_request_db_template):
+    import sqlite3
+
+    dest = tmp_path / 'm3_service.db'
+    src = sqlite3.connect(str(_change_request_db_template))
+    try:
+        dst = sqlite3.connect(str(dest))
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+    finally:
+        src.close()
+
+    for name in list(DDL) + ['tasks']:
+        register_table_name(name)
+
+    data_source = SQLiteAdapter()
+    data_source.connect(path=str(dest))
     yield data_source
     data_source.disconnect()
 
