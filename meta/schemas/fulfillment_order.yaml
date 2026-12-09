@@ -549,3 +549,45 @@ action_runtime:
     requires_auth: true
     idempotent: false
     success_message: "履约行已拆分"
+
+  - action_ref: fulfillment_order.verify_pickup
+    description: "提货核销（行级核销流水；幂等键默认 pickup_code；代提需姓名+手机后四位双因子）"
+    service: "meta.services.pickup_service:PickupService"
+    method: confirm_pickup
+    arg_map:
+      order_id: "{id}"
+      request_id: "{params.request_id}"
+      lines: "{params.lines}"
+      pickup_code: "{params.pickup_code}"
+      verify_name: "{params.verify_name}"
+      verify_phone_tail: "{params.verify_phone_tail}"
+      operator_id: "{actor}"
+    input_schema:
+      type: object
+      required: [lines]
+      properties:
+        request_id:
+          type: string
+        pickup_code:
+          type: string
+        verify_name:
+          type: string
+        verify_phone_tail:
+          type: string
+        lines:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [fulfillment_line_id, qty_picked]
+            properties:
+              fulfillment_line_id:
+                type: integer
+              qty_picked:
+                type: number
+    permission: fulfillment_order:pickup
+    category: fulfillment
+    governance: audit
+    requires_auth: true
+    idempotent: true
+    success_message: "提货核销成功"

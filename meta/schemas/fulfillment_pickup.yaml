@@ -20,6 +20,9 @@ document:
   line_object: fulfillment_pickup_line
   line_parent_field: fulfillment_pickup_id
   line_sequence_field: seq
+  # 取号走 E6 统一门面（PKU 序列），服务内不拼号
+  numbering:
+    fallback_sequence_code: PKU
 
 semantics:
   category: business_document
