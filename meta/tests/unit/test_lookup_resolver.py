@@ -414,21 +414,20 @@ class TestFR004槽位与回放:
 class TestFR008度量显式化:
     """FR-008 AC：Best Price 绝不隐式默认。"""
 
-    def test_best_without_measure_raises(self):
-        with pytest.raises(ResolutionError, match="必须显式定义度量"):
-            resolve_candidates(_tr006_candidates(), RESOLUTION_BEST)
-
-    def test_best_max_amount(self):
-        r = resolve_candidates(_tr006_candidates(), RESOLUTION_BEST, measure="max_amount")
-        assert r[0].value == 300.0
-
-    def test_unknown_resolution_raises(self):
-        with pytest.raises(ResolutionError, match="未知的消解范式"):
-            resolve_candidates(_tr006_candidates(), "random_way")
-
-    def test_unknown_measure_raises(self):
-        with pytest.raises(ResolutionError, match="未知的度量"):
-            resolve_candidates(_tr006_candidates(), RESOLUTION_BEST, measure="whatever")
+    @pytest.mark.parametrize('resolution, measure, error_match, expected_value', [
+        (RESOLUTION_BEST, None, "必须显式定义度量", None),
+        (RESOLUTION_BEST, "max_amount", None, 300.0),
+        ("random_way", None, "未知的消解范式", None),
+        (RESOLUTION_BEST, "whatever", "未知的度量", None),
+    ], ids=['best_without_measure_raises', 'best_max_amount',
+            'unknown_resolution_raises', 'unknown_measure_raises'])
+    def test_resolve_measure_rules(self, resolution, measure, error_match, expected_value):
+        if error_match:
+            with pytest.raises(ResolutionError, match=error_match):
+                resolve_candidates(_tr006_candidates(), resolution, measure=measure)
+        else:
+            assert resolve_candidates(
+                _tr006_candidates(), resolution, measure=measure)[0].value == expected_value
 
 
 class TestCandidate构造:
