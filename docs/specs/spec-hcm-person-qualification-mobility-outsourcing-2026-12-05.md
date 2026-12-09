@@ -810,8 +810,9 @@ external_worker(active)
 
 ### 11.2 P1 验收
 
-- [ ] `skill` / `person_skill` / `skill_requirement` 与资质分表且可关联。
-  - 2026-12-08 状态：三张 schema 已建（`meta/schemas/skill.yaml` / `person_skill.yaml` / `skill_requirement.yaml`），`qualification_def.skill_id → skills` 可关联；缺口是独立技能服务与单测（当前仅 schema + gig 服务消费），故未勾选。
+- [x] `skill` / `person_skill` / `skill_requirement` 与资质分表且可关联。
+  - 2026-12-08 状态：三张 schema 已建（`meta/schemas/skill.yaml` / `person_skill.yaml` / `skill_requirement.yaml`），`qualification_def.skill_id → skills` 可关联。
+  - 2026-12-09 落地：新增独立技能域服务 `meta/services/skill_service.py`（技能生命周期 / 层级≤3 与防环、人员技能持有与唯一键错误码、技能要求作用域存在性校验、`evaluate_skill_match` 按 mandatory/等级/过期分类），单测 `meta/tests/service/test_skill_service.py`（9 passed）。
 - [x] `classification_review` 能在工作条件变化时自动生成任务。
   - 2026-12-07 落地：`ActionExecutor._do_update` 检测 `external_worker` / `engagement` 条件字段变化后调用 `handle_work_condition_change`（best-effort，失败不阻断保存）。
 - [x] `repatriation_plan` 与回国流程联动，编制口径恢复。
