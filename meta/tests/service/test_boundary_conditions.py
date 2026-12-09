@@ -18,28 +18,6 @@ import pytest
 import json
 import os
 
-from meta.services.token_service import TokenService
-from meta.services.auth_provider import UserInfo
-
-
-@pytest.fixture(scope='class')
-def admin_headers():
-    user = UserInfo(
-        user_id='1',
-        username='admin',
-        display_name='Admin',
-        email='admin@test.com',
-        roles=['admin'],
-        permissions=['*']
-    )
-    token, _ = TokenService.create_token(user)
-    return {
-        'Content-Type': 'application/json',
-        'Authorization': f'Bearer {token}',
-        'X-User-Id': '1',
-        'X-User-Name': 'admin',
-    }
-
 
 @pytest.fixture(scope='class')
 def app_client():

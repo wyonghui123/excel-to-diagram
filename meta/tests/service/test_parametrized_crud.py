@@ -16,19 +16,12 @@ import pytest
 import json
 import time
 
-from meta.tests.conftest import admin_headers as conftest_admin_headers
-
 pytestmark = pytest.mark.integration
 
 
 @pytest.fixture(scope='class')
 def api_client(shared_client):
     return shared_client
-
-
-@pytest.fixture(scope='class')
-def admin_headers(conftest_admin_headers):
-    return conftest_admin_headers
 
 
 BO_OBJECTS = [
