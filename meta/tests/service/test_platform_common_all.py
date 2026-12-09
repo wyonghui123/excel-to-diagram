@@ -342,48 +342,24 @@ def clean_env(monkeypatch):
 class TestIsModuleEnabled:
     """黑名单语义：不在黑名单中即启用（默认全开）。"""
 
-    def test_default_all_enabled(self):
-        assert is_module_enabled('tasks') is True
-        assert is_module_enabled('rules') is True
-
-    def test_blacklist_hit_disables(self, monkeypatch):
-        monkeypatch.setenv(ENV_DISABLED_PLATFORM_MODULES, 'tasks')
-        clear_cache()
-        assert is_module_enabled('tasks') is False
-        assert is_module_enabled('rules') is True   # 只关命中的
-
-    def test_blank_value_treated_as_unset(self, monkeypatch):
-        """.env 里写了空值（`DISABLED_PLATFORM_MODULES=`）必须视为未设置。"""
-        monkeypatch.setenv(ENV_DISABLED_PLATFORM_MODULES, '')
-        clear_cache()
-        assert is_module_enabled('tasks') is True
-
-    def test_whitespace_only_treated_as_unset(self, monkeypatch):
-        monkeypatch.setenv(ENV_DISABLED_PLATFORM_MODULES, '  ,  , ')
-        clear_cache()
-        assert is_module_enabled('tasks') is True
-
-    def test_multi_value_parsed(self, monkeypatch):
-        monkeypatch.setenv(ENV_DISABLED_PLATFORM_MODULES, 'tasks,rules')
-        clear_cache()
-        assert is_module_enabled('tasks') is False
-        assert is_module_enabled('rules') is False
-
-    def test_spaces_around_comma_tolerated(self, monkeypatch):
-        monkeypatch.setenv(ENV_DISABLED_PLATFORM_MODULES, ' tasks , rules ')
-        clear_cache()
-        assert is_module_enabled('tasks') is False
-        assert is_module_enabled('rules') is False
-
-    def test_unknown_module_id_defaults_enabled(self):
-        """未登记的 id 也默认启用 —— 不因没登记就意外关闭。"""
-        assert is_module_enabled('not_a_real_module') is True
-
-    def test_id_matching_is_case_sensitive(self, monkeypatch):
-        """大小写不匹配 ⇒ 不命中黑名单（避免 'Tasks' 静默失效）。"""
-        monkeypatch.setenv(ENV_DISABLED_PLATFORM_MODULES, 'TASKS')
-        clear_cache()
-        assert is_module_enabled('tasks') is True
+    @pytest.mark.parametrize('env_value, checks', [
+        (None, [('tasks', True), ('rules', True)]),          # 默认全开
+        ('tasks', [('tasks', False), ('rules', True)]),      # 只关命中的
+        ('', [('tasks', True)]),                             # 空值视为未设置
+        ('  ,  , ', [('tasks', True)]),                      # 纯空白视为未设置
+        ('tasks,rules', [('tasks', False), ('rules', False)]),
+        (' tasks , rules ', [('tasks', False), ('rules', False)]),  # 逗号两侧空格
+        (None, [('not_a_real_module', True)]),               # 未登记 id 默认启用
+        ('TASKS', [('tasks', True)]),                        # 大小写敏感不命中
+    ], ids=['default_all_enabled', 'blacklist_hit', 'blank_as_unset',
+            'whitespace_as_unset', 'multi_value', 'spaces_around_comma',
+            'unknown_module_id', 'case_sensitive'])
+    def test_is_module_enabled(self, monkeypatch, env_value, checks):
+        if env_value is not None:
+            monkeypatch.setenv(ENV_DISABLED_PLATFORM_MODULES, env_value)
+            clear_cache()
+        for module_id, expected in checks:
+            assert is_module_enabled(module_id) is expected
 
 
 class TestParsing:
