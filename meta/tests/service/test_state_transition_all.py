@@ -419,48 +419,35 @@ class TestSideEffectExpressions:
         value = evaluate_side_effect_value("NOW()", lambda field: None)
         assert isinstance(value, datetime)
 
-    def test_arithmetic_uses_current_value(self):
-        assert evaluate_side_effect_value("retry_count + 1",
-                                          lambda field: 2) == 3
-        assert evaluate_side_effect_value("retry_count - 1",
-                                          lambda field: 2) == 1
+    @pytest.mark.parametrize('exprs, base, expected', [
+        (['retry_count + 1', 'retry_count - 1'], 2, [3, 1]),  # 算术基于当前值
+        (['retry_count + 1'], None, [1]),                     # None 视为 0
+        ([''], None, ['']),                                   # 空串是字面量
+        (['已完成'], None, ['已完成']),                        # 纯文本字面量
+        (['-5'], None, [-5]),                                 # 负数数字字面量
+        ([5, None], None, [5, None]),                         # 非字符串原样透传
+    ], ids=['arithmetic', 'arithmetic_none_zero', 'empty_literal',
+            'plain_text', 'negative_number', 'non_string_passthrough'])
+    def test_evaluate_value(self, exprs, base, expected):
+        assert [evaluate_side_effect_value(e, lambda field: base)
+                for e in exprs] == expected
 
-    def test_arithmetic_none_treated_as_zero(self):
-        assert evaluate_side_effect_value("retry_count + 1",
-                                          lambda field: None) == 1
-
-    def test_empty_string_is_literal(self):
-        assert evaluate_side_effect_value("", lambda field: None) == ""
-
-    def test_plain_text_is_literal(self):
-        assert evaluate_side_effect_value("已完成", lambda field: None) == "已完成"
-
-    def test_negative_number_literal(self):
-        assert evaluate_side_effect_value("-5", lambda field: None) == -5
-
-    def test_non_string_value_passthrough(self):
-        assert evaluate_side_effect_value(5, lambda field: None) == 5
-        assert evaluate_side_effect_value(None, lambda field: None) is None
-
-    def test_call_expression_rejected(self):
+    @pytest.mark.parametrize('expr, base', [
+        ("os.system('rm')", None),
+        ('retry_count + other', None),
+        ('retry_count + 1', 'abc'),
+    ], ids=['call_expression', 'two_fields', 'non_numeric_base'])
+    def test_evaluate_rejected(self, expr, base):
         with pytest.raises(SideEffectDeclarationError):
-            evaluate_side_effect_value("os.system('rm')", lambda field: None)
+            evaluate_side_effect_value(expr, lambda field: base)
 
-    def test_arithmetic_between_fields_rejected(self):
+    @pytest.mark.parametrize('effects', [
+        [{"type": "send_email", "target": "x", "value": "a"}],
+        [{"type": "set_field", "value": "NOW()"}],
+    ], ids=['unsupported_type', 'missing_target'])
+    def test_declaration_rejected(self, effects):
         with pytest.raises(SideEffectDeclarationError):
-            evaluate_side_effect_value("retry_count + other", lambda field: None)
-
-    def test_unsupported_type_rejected(self):
-        with pytest.raises(SideEffectDeclarationError):
-            validate_side_effects([{"type": "send_email", "target": "x", "value": "a"}])
-
-    def test_missing_target_rejected(self):
-        with pytest.raises(SideEffectDeclarationError):
-            validate_side_effects([{"type": "set_field", "value": "NOW()"}])
-
-    def test_non_numeric_base_raises(self):
-        with pytest.raises(SideEffectDeclarationError):
-            evaluate_side_effect_value("retry_count + 1", lambda field: "abc")
+            validate_side_effects(effects)
 
 
 # ---- flat 执行器 ----
