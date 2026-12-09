@@ -38,23 +38,6 @@ def api_client():
     return get_shared_app()[1]
 
 
-@pytest.fixture(scope='module')
-def admin_headers(api_client):
-    from meta.services.auth_provider import UserInfo
-    from meta.services.token_service import TokenService
-
-    admin_user = UserInfo(
-        user_id='1',
-        username='admin',
-        display_name='Admin',
-        email='admin@test.com',
-        roles=['admin'],
-        permissions=['*'],
-    )
-    token, _ = TokenService.create_token(admin_user)
-    return {'Content-Type': 'application/json', 'Authorization': f'Bearer {token}'}
-
-
 def test_validate_response_exposes_messages(api_client, admin_headers):
     """闸 1：校验接口必须暴露 messages[]，且每项符合统一 Message DTO。"""
     resp = api_client.post(
