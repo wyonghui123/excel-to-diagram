@@ -251,6 +251,7 @@
           "^transfer_",
           "^transport_",
           "^delivery_",
+          "^pickup_",
           "^fulfillment_",
           "^wave_",
           "^stock_",
@@ -272,6 +273,7 @@
           "^transfer_",
           "^transport_",
           "^delivery_",
+          "^pickup_",
           "^fulfillment_",
           "^wave_",
           "^stock_",
@@ -1476,6 +1478,18 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "pickup": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-09"
+      },
+      "pickup": {
+        "domain": "D03",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-09"
+      },
       "preview": {
         "domain": "P06",
         "layer": "L0",
@@ -2284,6 +2298,7 @@
           "^receipt",
           "^transfer_",
           "^delivery_",
+          "^pickup_",
           "^fulfillment_(?!routing_service$|templates$)",
           "^subcontract_",
           "^customer_invoice",
