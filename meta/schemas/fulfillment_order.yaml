@@ -228,13 +228,18 @@ fields:
     ui:
       widget: select
 
+  # [T11 2026-12-09] 头状态派生规则（spec §6.2 H：不单独写头状态）：
+  #   全部行 pending → draft；全部行 allocated → planned；
+  #   任一行 picking/packed/shipped/in_transit → in_progress；
+  #   全部行 fulfilled/delivered/picked_up → completed；
+  #   任一行 rejected → exception；全部行 cancelled → cancelled。
   - id: status
     name: 状态
     type: string
     db_column: status
     required: true
     default: draft
-    description: 履约单状态（业务锚状态，非执行状态）
+    description: 履约单状态（由履约行状态派生，§6.2 H；不单独写入）
     enum_values:
       - value: draft
         label: 草稿
@@ -252,6 +257,10 @@ fields:
       - value: completed
         label: 已完成
         color: success
+        category: active
+      - value: exception
+        label: 异常
+        color: danger
         category: active
       - value: cancelled
         label: 已取消
@@ -501,3 +510,42 @@ ui_view_config:
       allow_create: true
       allow_delete: true
       show_summary: true
+
+# [T11 2026-12-09] 履约动作收敛（spec §6.2 / §2.9.7 动作矩阵）
+#   · split：只拆履约行，不修改销售订单行数量；非法拆分由 split_line 守卫拦截。
+#   · hold / release：独立事实（holds 表），不改履约单/行状态；声明见 fulfillment_order_line.yaml。
+#   · reject：行级状态迁移，已由 fulfillment_order_line.yaml 的 transitions + rules 收敛。
+action_runtime:
+  - action_ref: fulfillment_order.split
+    description: "拆分履约行（拆分数量须等于原行未履约量，须留原因）"
+    service: "meta.services.fulfillment_order_line_service:FulfillmentOrderLineService"
+    method: split_line
+    arg_map:
+      line_id: "{params.line_id}"
+      splits: "{params.splits}"
+      reason: "{params.reason}"
+    input_schema:
+      type: object
+      required: [line_id, splits]
+      properties:
+        line_id:
+          type: integer
+        splits:
+          type: array
+          minItems: 2
+          items:
+            type: object
+            required: [qty_requested]
+            properties:
+              qty_requested:
+                type: number
+              location_id:
+                type: integer
+        reason:
+          type: string
+    permission: fulfillment_order:split
+    category: fulfillment
+    governance: audit
+    requires_auth: true
+    idempotent: false
+    success_message: "履约行已拆分"

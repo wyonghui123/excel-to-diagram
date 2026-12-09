@@ -1169,3 +1169,85 @@ ui_view_config:
         fields:
           - created_at
           - updated_at
+
+# [T11 2026-12-09] 履约行动作收敛（spec §6.2 / §2.9.7 动作矩阵）
+#   · reject：拒绝履约行（地点/分派拒绝，可重派）；必须留原因；
+#     非法状态迁移由 `transitions` 单一真源拦截（select_transition → FOL_TRANSITION_INVALID）。
+#   · hold / release_hold：复用 holds 独立事实，只拦动作，不改履约行状态。
+#     释放必须提供操作人（人工动作）；规则/系统自动释放走 RuleHoldService 直接调用，
+#     因此 fraud_review / compliance_review 只能“人工释放”或“规则释放”，不允许静默批量释放。
+action_runtime:
+  - action_ref: fulfillment_order_line.reject
+    description: "拒绝履约行（须填写原因；非法状态迁移被拦截）"
+    service: "meta.services.fulfillment_order_line_service:FulfillmentOrderLineService"
+    method: transition
+    arg_map:
+      line_id: "{id}"
+      action: reject
+      reason: "{params.reason}"
+    input_schema:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+    permission: fulfillment_order:update
+    category: fulfillment
+    governance: audit
+    requires_auth: true
+    idempotent: false
+    success_message: "履约行已拒绝"
+
+  - action_ref: fulfillment_order_line.hold
+    description: "挂起履约行（写入 holds 独立事实，不改变履约行状态）"
+    service: "meta.services.rule_hold_service:RuleHoldService"
+    method: apply
+    arg_map:
+      object_type: fulfillment_order_line
+      record_id: "{id}"
+      rule_key: "{params.rule_key}"
+      code: "{params.code}"
+      reason: "{params.reason}"
+      applied_by: "{actor}"
+    input_schema:
+      type: object
+      required: [rule_key]
+      properties:
+        rule_key:
+          type: string
+          enum: [credit_check, fraud_review, ar_overdue, payment_pending, exchange_credit, compliance]
+        code:
+          type: string
+        reason:
+          type: string
+    permission: fulfillment_order:update
+    category: fulfillment
+    governance: audit
+    requires_auth: true
+    idempotent: true
+    success_message: "履约行已挂起"
+
+  - action_ref: fulfillment_order_line.release_hold
+    description: "释放履约行挂起（须提供操作人；仅人工或规则可释放）"
+    service: "meta.services.rule_hold_service:RuleHoldService"
+    method: release
+    arg_map:
+      object_type: fulfillment_order_line
+      record_id: "{id}"
+      rule_key: "{params.rule_key}"
+      released_by: "{actor}"
+    input_schema:
+      type: object
+      required: [rule_key]
+      properties:
+        rule_key:
+          type: string
+          enum: [credit_check, fraud_review, ar_overdue, payment_pending, exchange_credit, compliance]
+        reason:
+          type: string
+    permission: fulfillment_order:update
+    category: fulfillment
+    governance: audit
+    requires_auth: true
+    idempotent: true
+    success_message: "履约行挂起已释放"
