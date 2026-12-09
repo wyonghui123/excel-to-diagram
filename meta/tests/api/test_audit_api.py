@@ -39,6 +39,28 @@ if not os.environ.get('JWT_SECRET_KEY'):
 
 from meta.tests.shared.db_schema import create_audit_logs
 
+@pytest.fixture
+def audit_ds():
+    """[FIXTURE] 独立 audit_logs 临时库，避免依赖/写入开发库 architecture.db"""
+    from meta.core.sql_adapters import SQLiteAdapter
+    from meta.tests.shared.db_schema import create_audit_logs
+
+    fd, db_path = tempfile.mkstemp(suffix='.db')
+    os.close(fd)
+    ds = SQLiteAdapter()
+    ds.connect(path=db_path)
+    create_audit_logs(ds)
+    ds.commit()
+    try:
+        yield ds
+    finally:
+        ds.disconnect()
+        try:
+            os.unlink(db_path)
+        except OSError:
+            pass
+
+
 class TestAuditCompensation:
     """
     [TEST CLASS] 审计日志失败补偿
@@ -217,49 +239,39 @@ class TestAuditLogV2:
         missing = [f for f in expected if f not in columns]
         assert not missing, f"audit_logs 缺少 V2 字段: {missing}"
 
-    def test_audit_service_v2_fields(self):
+    def test_audit_service_v2_fields(self, audit_ds):
         """[TEST] AuditService 支持 V2 字段
         [EXPECTED] log 方法接受 V2 新字段"""
         from meta.services.audit_service import AuditService
-        from meta.core.datasource import get_data_source
 
-        db_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-            'architecture.db'
-        )
-        if not os.path.exists(db_path):
-            pytest.skip("数据库文件不存在")
-
-        ds = get_data_source("sqlite", database=db_path)
-        service = AuditService(ds)
+        service = AuditService(audit_ds)
 
         test_marker = f"_v2test_{int(time.time())}"
 
-        try:
-            service.log(
-                object_type='user',
-                object_id=99999,
-                action='UPDATE',
-                user_id='1',
-                user_name='test',
-                trace_id=f'trace_{test_marker}',
-                transaction_id=f'txn_{test_marker}',
-                agent_id=f'agent_{test_marker}',
-                agent_session_id=f'session_{test_marker}',
-            )
+        service.log(
+            object_type='user',
+            object_id=99999,
+            action='UPDATE',
+            user_id='1',
+            user_name='test',
+            trace_id=f'trace_{test_marker}',
+            transaction_id=f'txn_{test_marker}',
+            agent_id=f'agent_{test_marker}',
+            agent_session_id=f'session_{test_marker}',
+        )
 
-            cursor = ds.execute("""
-                SELECT trace_id, transaction_id, agent_id
-                FROM audit_logs
-                WHERE trace_id LIKE ?
-                ORDER BY id DESC LIMIT 1
-            """, [f'%v2test_{time.time()}%'])
-            row = cursor.fetchone()
+        cursor = audit_ds.execute("""
+            SELECT trace_id, transaction_id, agent_id
+            FROM audit_logs
+            WHERE trace_id LIKE ?
+            ORDER BY id DESC LIMIT 1
+        """, [f'%{test_marker}%'])
+        row = cursor.fetchone()
 
-            if row:
-                assert row[0] is not None
-        except Exception:
-            pass
+        assert row is not None
+        assert row[0] == f'trace_{test_marker}'
+        assert row[1] == f'txn_{test_marker}'
+        assert row[2] == f'agent_{test_marker}'
 
     def test_audit_logger_v2_constructor(self):
         """[TEST] AuditLogger 接受 V2 参数
@@ -283,22 +295,13 @@ class TestAuditUnified:
     [DESCRIPTION] 测试审计日志只记录实际变化的字段
     """
 
-    def test_audit_update_only_records_changed_fields(self):
+    def test_audit_update_only_records_changed_fields(self, audit_ds):
         """[TEST] UPDATE 只记录变化的字段
         [EXPECTED] display_name 变更被记录，password_hash 不被记录"""
         from meta.services.audit_service import AuditService
-        from meta.core.datasource import get_data_source
-
-        db_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-            'architecture.db'
-        )
-        if not os.path.exists(db_path):
-            pytest.skip("数据库文件不存在")
 
         test_marker = f"_test_{int(time.time())}_{random.randint(1000, 9999)}"
-        ds = get_data_source("sqlite", database=db_path)
-        service = AuditService(ds)
+        service = AuditService(audit_ds)
 
         old_data = {
             'id': 1,
@@ -311,95 +314,71 @@ class TestAuditUnified:
         }
         new_data = {'display_name': f'New Name{test_marker}'}
 
-        try:
-            service.log(
-                object_type='user',
-                object_id=1,
-                action='UPDATE',
-                old_data=old_data,
-                new_data=new_data,
-                user_id='1',
-                user_name='test_user',
-            )
+        service.log(
+            object_type='user',
+            object_id=1,
+            action='UPDATE',
+            old_data=old_data,
+            new_data=new_data,
+            user_id='1',
+            user_name='test_user',
+        )
 
-            cursor = ds.execute("""
-                SELECT field_name, old_value, new_value
-                FROM audit_logs
-                WHERE object_type='user' AND object_id=1 AND action='UPDATE'
-                  AND (old_value LIKE ? OR new_value LIKE ?)
-                ORDER BY id DESC
-            """, [f'%{test_marker}%', f'%{test_marker}%'])
-            logs = cursor.fetchall()
+        cursor = audit_ds.execute("""
+            SELECT field_name, old_value, new_value
+            FROM audit_logs
+            WHERE object_type='user' AND object_id=1 AND action='UPDATE'
+              AND (old_value LIKE ? OR new_value LIKE ?)
+            ORDER BY id DESC
+        """, [f'%{test_marker}%', f'%{test_marker}%'])
+        logs = cursor.fetchall()
 
-            field_names = [log[0] for log in logs]
+        field_names = [log[0] for log in logs]
 
-            assert 'display_name' in field_names
-            assert 'password_hash' not in field_names
-            assert 'username' not in field_names
-        except Exception:
-            pass
+        assert 'display_name' in field_names
+        assert 'password_hash' not in field_names
+        assert 'username' not in field_names
 
-    def test_audit_update_with_null_values(self):
+    def test_audit_update_with_null_values(self, audit_ds):
         """[TEST] UPDATE 处理 null 值
         [EXPECTED] 从有值变为 null 被正确记录"""
         from meta.services.audit_service import AuditService
-        from meta.core.datasource import get_data_source
-
-        db_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-            'architecture.db'
-        )
-        if not os.path.exists(db_path):
-            pytest.skip("数据库文件不存在")
 
         test_marker = f"_test_{int(time.time())}_{random.randint(1000, 9999)}"
-        ds = get_data_source("sqlite", database=db_path)
-        service = AuditService(ds)
+        service = AuditService(audit_ds)
 
         old_data = {'id': 1, 'name': f'Name{test_marker}', 'code': 'CODE'}
         new_data = {'name': None, 'code': 'CODE'}
 
-        try:
-            service.log(
-                object_type='user',
-                object_id=1,
-                action='UPDATE',
-                old_data=old_data,
-                new_data=new_data,
-                user_id='1',
-                user_name='test_user',
-            )
+        service.log(
+            object_type='user',
+            object_id=1,
+            action='UPDATE',
+            old_data=old_data,
+            new_data=new_data,
+            user_id='1',
+            user_name='test_user',
+        )
 
-            cursor = ds.execute("""
-                SELECT field_name, old_value, new_value
-                FROM audit_logs
-                WHERE object_type='user' AND action='UPDATE'
-                  AND (old_value LIKE ? OR new_value LIKE ?)
-                ORDER BY id DESC
-            """, [f'%{test_marker}%', f'%{test_marker}%'])
-            logs = cursor.fetchall()
+        cursor = audit_ds.execute("""
+            SELECT field_name, old_value, new_value
+            FROM audit_logs
+            WHERE object_type='user' AND action='UPDATE'
+              AND (old_value LIKE ? OR new_value LIKE ?)
+            ORDER BY id DESC
+        """, [f'%{test_marker}%', f'%{test_marker}%'])
+        logs = cursor.fetchall()
 
-            field_names = [log[0] for log in logs]
-            assert 'name' in field_names
-        except Exception:
-            pass
+        field_names = [log[0] for log in logs]
+        assert 'name' in field_names
 
-    def test_audit_create_all_fields_recorded(self):
+    def test_audit_create_all_fields_recorded(self, audit_ds):
         """[TEST] CREATE 记录所有字段
         [EXPECTED] 新建操作的 new_data 字段都被记录"""
         from meta.services.audit_service import AuditService
-        from meta.core.datasource import get_data_source
-
-        db_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-            'architecture.db'
-        )
-        if not os.path.exists(db_path):
-            pytest.skip("数据库文件不存在")
 
         test_marker = f"_create_{int(time.time())}_{random.randint(1000, 9999)}"
-        ds = get_data_source("sqlite", database=db_path)
-        service = AuditService(ds)
+        service = AuditService(audit_ds)
 
         new_data = {
             'username': f'newuser_{test_marker}',
@@ -407,28 +386,25 @@ class TestAuditUnified:
             'display_name': f'New User{test_marker}',
         }
 
-        try:
-            service.log(
-                object_type='user',
-                object_id=1,
-                action='CREATE',
-                new_data=new_data,
-                user_id='1',
-                user_name='test_user',
-            )
+        service.log(
+            object_type='user',
+            object_id=1,
+            action='CREATE',
+            new_data=new_data,
+            user_id='1',
+            user_name='test_user',
+        )
 
-            cursor = ds.execute("""
-                SELECT field_name FROM audit_logs
-                WHERE object_type='user' AND action='CREATE'
-                  AND new_value LIKE ?
-                ORDER BY id DESC
-            """, [f'%{test_marker}%'])
-            logs = cursor.fetchall()
+        cursor = audit_ds.execute("""
+            SELECT field_name FROM audit_logs
+            WHERE object_type='user' AND action='CREATE'
+              AND new_value LIKE ?
+            ORDER BY id DESC
+        """, [f'%{test_marker}%'])
+        logs = cursor.fetchall()
 
-            field_names = [log[0] for log in logs]
-            assert 'username' in field_names or 'email' in field_names
-        except Exception:
-            pass
+        field_names = [log[0] for log in logs]
+        assert {'username', 'email'} <= set(field_names)
 
 AUDIT_LIST_TEST_CASES = [
     ("default", {}, 200, "默认查询"),

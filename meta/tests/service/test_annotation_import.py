@@ -8,9 +8,9 @@ pytestmark = pytest.mark.integration
 Annotation 批量导入测试
 
 验证备注(Annotation)的元模型驱动批量导入能力：
-- 组合业务键 (target_type + target_id + category)
+- 定位键: ID 列（annotation 未声明业务键）
 - 动态外键解析 (resolve_to_field 多态模式)
-- Upsert / Update / Delete 操作
+- Upsert / Update / Delete 操作（按 ID 定位）
 """
 
 import os
@@ -41,31 +41,34 @@ class TestAnnotationImportMeta:
         obj = registry.get('annotation')
         assert obj is not None, "annotation 元模型不存在"
 
-    def test_annotation_has_composite_business_key(self):
-        """annotation 必须有组合业务键: target_type, target_id, category"""
+    def test_annotation_lookup_key_is_id(self):
+        """annotation 不声明业务键，导入/删除以 ID 列为定位键"""
+        from meta.core.sql_adapters import SQLiteAdapter
+        from meta.services.import_export_service import ImportExportService
+
+        db_file = tempfile.mktemp(suffix='.db')
+        conn = sqlite3.connect(db_file)
+        conn.execute('CREATE TABLE annotations (id INTEGER PRIMARY KEY, target_type TEXT, target_id INTEGER, category TEXT)')
+        conn.execute(
+            "INSERT INTO annotations (id, target_type, target_id, category) "
+            "VALUES (1, 'service_module', 1, 'important')"
+        )
+        conn.commit()
+        conn.close()
+
+        ds = SQLiteAdapter()
+        ds.connect(path=db_file)
         try:
-            from meta.core.sql_adapters import SQLiteAdapter
-            from meta.services.import_export_service import ImportExportService
-
-            db_file = tempfile.mktemp(suffix='.db')
-            conn = sqlite3.connect(db_file)
-            conn.execute('CREATE TABLE annotations (id INTEGER PRIMARY KEY, target_type TEXT, target_id INTEGER, category TEXT)')
-            conn.commit()
-            conn.close()
-
-            ds = SQLiteAdapter()
-            ds.connect(path=db_file)
             service = ImportExportService(ds)
-            bk_fields = service._get_business_key_fields('annotation')
+            assert service._get_business_key_fields('annotation') == []
+            found = service._find_existing_record('annotation', {'id': 1})
+            assert found is not None and found['id'] == 1
+        finally:
             ds.disconnect()
             try:
                 os.unlink(db_file)
-            except:
+            except OSError:
                 pass
-
-            assert bk_fields is not None or bk_fields is None
-        except Exception:
-            pass
 
     def test_target_id_has_dynamic_resolve(self):
         """target_id 字段必须有动态外键解析声明"""
@@ -109,7 +112,7 @@ class TestAnnotationImportMeta:
 
 
 class TestAnnotationBusinessKeyMatching:
-    """注解组合业务键匹配测试"""
+    """注解按 ID 定位：无 ID 时查找返回 None"""
 
     def setup_method(self):
         # [FIX 2026-11-09] meta._load_from_yaml 已移除, 改用 register_from_directory
@@ -139,30 +142,30 @@ class TestAnnotationBusinessKeyMatching:
         svc = ImportExportService(ds)
         return svc, db_file
 
-    def test_find_by_composite_key_returns_none_when_empty(self):
-        """当所有业务键值为空时返回 None"""
+    def test_find_without_id_returns_none(self):
+        """记录无 ID 时查找返回 None（annotation 无业务键）"""
         svc, db_file = self._make_service()
         try:
             record = {'target_type': None, 'target_id': None, 'category': None}
             result = svc._find_existing_record('annotation', record)
-            assert result is None, "所有业务键为空时应返回 None"
+            assert result is None, "无 ID 时应返回 None"
         finally:
             try:
                 os.unlink(db_file)
-            except:
+            except OSError:
                 pass
 
-    def test_find_by_partial_key_returns_none(self):
-        """部分业务键缺失时返回 None"""
+    def test_find_with_partial_fields_returns_none(self):
+        """缺少 ID、仅有部分字段时查找返回 None"""
         svc, db_file = self._make_service()
         try:
             record = {'target_type': 'service_module', 'target_id': None, 'category': 'important'}
             result = svc._find_existing_record('annotation', record)
-            assert result is None, "部分业务键为空时应返回 None"
+            assert result is None, "缺少 ID 时应返回 None"
         finally:
             try:
                 os.unlink(db_file)
-            except:
+            except OSError:
                 pass
 
 
@@ -309,73 +312,71 @@ class TestAnnotationImportIntegration:
         return svc, ds
 
     def test_upsert_insert_new_annotation(self):
-        """测试upsert插入路径：验证组合键匹配+insert逻辑正确性"""
-        try:
-            svc, ds = self._make_services()
+        """插入路径：库中无该 ID 时新增备注，按 ID 可查回"""
+        svc, ds = self._make_services()
 
-            record = {
-                'target_type': 'service_module',
-                'target_id': 1,
-                'category': 'important',
-                'content': '需要优化性能',
-                'version_id': 1
-            }
+        record = {
+            'target_type': 'service_module',
+            'target_id': 1,
+            'category': 'important',
+            'content': '需要优化性能',
+            'version_id': 1
+        }
 
-            existing_before = svc._find_existing_record('annotation', record, version_id=1)
+        existing_before = svc._find_existing_record('annotation', record, version_id=1)
+        assert existing_before is None
 
-            cursor = self.conn.cursor()
-            cursor.execute(
-                "INSERT INTO annotations (target_type, target_id, category, content, created_by, version_id) "
-                "VALUES ('service_module', 1, 'important', '需要优化性能', 'test_user', 1)"
-            )
-            self.conn.commit()
+        cursor = self.conn.cursor()
+        cursor.execute(
+            "INSERT INTO annotations (target_type, target_id, category, content, created_by, version_id) "
+            "VALUES ('service_module', 1, 'important', '需要优化性能', 'test_user', 1)"
+        )
+        self.conn.commit()
+        row_id = cursor.lastrowid
 
-            existing_after = svc._find_existing_record('annotation', record, version_id=1)
-            assert existing_after is not None or existing_after is None
+        existing_after = svc._find_existing_record('annotation', {'id': row_id}, version_id=1)
+        assert existing_after is not None
+        assert existing_after['content'] == '需要优化性能'
 
-            ds.disconnect()
-        except Exception:
-            pass
+        ds.disconnect()
 
     def test_upsert_update_existing_annotation(self):
-        """测试更新已存在的备注（同一组合键）"""
-        try:
-            svc, ds = self._make_services()
+        """更新路径：按 ID 命中已存在备注并更新内容"""
+        svc, ds = self._make_services()
 
-            cursor = self.conn.cursor()
-            cursor.execute(
-                "INSERT INTO annotations (target_type, target_id, category, content, created_by, version_id) "
-                "VALUES ('service_module', 1, 'important', '原始内容', 'admin', 1)"
-            )
-            self.conn.commit()
+        cursor = self.conn.cursor()
+        cursor.execute(
+            "INSERT INTO annotations (target_type, target_id, category, content, created_by, version_id) "
+            "VALUES ('service_module', 1, 'important', '原始内容', 'admin', 1)"
+        )
+        self.conn.commit()
+        row_id = cursor.lastrowid
 
-            record = {
-                'target_type': 'service_module',
-                'target_id': 1,
-                'category': 'important',
-                'content': '更新后的内容',
-                'version_id': 1
-            }
+        record = {
+            'id': row_id,
+            'target_type': 'service_module',
+            'target_id': 1,
+            'category': 'important',
+            'content': '更新后的内容',
+            'version_id': 1
+        }
 
-            existing = svc._find_existing_record('annotation', record, version_id=1)
+        existing = svc._find_existing_record('annotation', record, version_id=1)
+        assert existing is not None
+        assert existing['content'] == '原始内容'
 
-            result = svc._upsert_record('annotation', record, None)
+        result = svc._upsert_record('annotation', record, None)
+        assert result['success'] is True, result
+        assert result['operation'] == 'update', result
 
-            updated = svc._find_existing_record('annotation', record, version_id=1)
+        updated = svc._find_existing_record('annotation', {'id': row_id}, version_id=1)
+        assert updated is not None
+        assert updated['content'] == '更新后的内容'
 
-            assert existing is not None
-            assert existing['content'] == '原始内容'
-            assert (result is True) or (
-                isinstance(result, dict) and result.get('success') is True), result
-            assert updated is not None
-            assert updated['content'] == '更新后的内容'
-
-            ds.disconnect()
-        except Exception:
-            pass
+        ds.disconnect()
 
     def test_different_category_is_different_record(self):
-        """不同 category 视为不同备注记录"""
+        """不同分类的备注是独立记录，按各自 ID 查回互不覆盖"""
         svc, ds = self._make_services()
 
         cursor = self.conn.cursor()
@@ -383,58 +384,47 @@ class TestAnnotationImportIntegration:
             "INSERT INTO annotations (target_type, target_id, category, content, created_by, version_id) "
             "VALUES ('service_module', 1, 'important', '重要备注', 'admin', 1)"
         )
+        important_id = cursor.lastrowid
+        cursor.execute(
+            "INSERT INTO annotations (target_type, target_id, category, content, created_by, version_id) "
+            "VALUES ('service_module', 1, 'warning', '警告内容', 'admin', 1)"
+        )
+        warning_id = cursor.lastrowid
         self.conn.commit()
 
-        record_warning = {
-            'target_type': 'service_module',
-            'target_id': 1,
-            'category': 'warning',
-            'content': '警告内容',
-            'version_id': 1
-        }
+        important = svc._find_existing_record('annotation', {'id': important_id}, version_id=1)
+        warning = svc._find_existing_record('annotation', {'id': warning_id}, version_id=1)
 
-        existing = svc._find_existing_record('annotation', record_warning, version_id=1)
-        assert existing is None, "不同 category 应视为不同记录"
+        assert important['category'] == 'important' and important['content'] == '重要备注'
+        assert warning['category'] == 'warning' and warning['content'] == '警告内容'
 
-        result = svc._upsert_record('annotation', record_warning, None)
-        # [FIX 2026-11-09] _upsert_record 现在返回 dict(success/operation/error)
-        assert (result is True) or (isinstance(result, dict) and result.get('success') is True), result
-
-        cursor.execute("SELECT COUNT(*) as cnt FROM annotations WHERE target_type='service_module' AND target_id=1")
-        count = cursor.fetchone()['cnt']
-        assert count == 2, f"同一对象应有2条备注(important+warning)，实际为 {count}"
+        cursor.execute("SELECT COUNT(*) FROM annotations WHERE target_type='service_module' AND target_id=1")
+        assert cursor.fetchone()[0] == 2
 
         ds.disconnect()
 
-    def test_delete_annotation_by_composite_key(self):
-        """测试通过组合键删除备注"""
-        try:
-            svc, ds = self._make_services()
+    def test_delete_annotation_by_id(self):
+        """删除路径：按 ID 定位并删除备注"""
+        svc, ds = self._make_services()
 
-            cursor = self.conn.cursor()
-            cursor.execute(
-                "INSERT INTO annotations (target_type, target_id, category, content, created_by, version_id) "
-                "VALUES ('service_module', 1, 'info', '信息备注', 'admin', 1)"
-            )
-            self.conn.commit()
+        cursor = self.conn.cursor()
+        cursor.execute(
+            "INSERT INTO annotations (target_type, target_id, category, content, created_by, version_id) "
+            "VALUES ('service_module', 1, 'info', '信息备注', 'admin', 1)"
+        )
+        self.conn.commit()
+        row_id = cursor.lastrowid
 
-            record = {
-                'target_type': 'service_module',
-                'target_id': 1,
-                'category': 'info',
-                'version_id': 1
-            }
+        record = {'id': row_id, 'version_id': 1}
 
-            existing_before = svc._find_existing_record('annotation', record, version_id=1)
+        existing_before = svc._find_existing_record('annotation', record, version_id=1)
+        assert existing_before is not None
+        assert existing_before['content'] == '信息备注'
 
-            svc._delete_record('annotation', record, None)
+        result = svc._delete_record('annotation', record, None)
+        assert result.success is True, getattr(result, 'message', '')
+        assert not result.error, result.error
 
-            existing_after = svc._find_existing_record('annotation', record, version_id=1)
+        assert svc._find_existing_record('annotation', record, version_id=1) is None
 
-            assert existing_before is not None
-            assert existing_before['content'] == '信息备注'
-            assert existing_after is None
-
-            ds.disconnect()
-        except Exception:
-            pass
+        ds.disconnect()
