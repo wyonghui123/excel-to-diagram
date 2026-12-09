@@ -820,12 +820,6 @@ def register_all_bo_actions(registry=None):
     )
     register_customer_consignment_actions(registry)
 
-    # [SUPPLIER_UNINVOICED 2026-11-29] 待开票台账 → 草稿采购发票（M2）
-    from meta.services.supplier_uninvoiced_actions import (
-        register_supplier_uninvoiced_actions,
-    )
-    register_supplier_uninvoiced_actions(registry)
-
     # ==================== MDM-P1: 主数据整单合并审批（FR-7） ====================
     # 2 个动作已迁至 party.yaml 的 action_runtime 声明（P2-M2-B5）。
 

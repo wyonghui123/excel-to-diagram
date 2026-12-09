@@ -459,3 +459,16 @@ ui_view_config:
       - line_count
     chart: bar
     export_filename: 未开票台账汇总
+
+# [T22 2026-12-09] 待开票台账 → 草稿采购发票：声明化，替代 bo_action_registrations.py 中的 Python 注册块
+action_runtime:
+  - action_ref: supplier_uninvoiced.generate_invoice
+    object_type: supplier_uninvoiced
+    handler: meta.services.supplier_uninvoiced_actions:supplier_uninvoiced_generate_invoice_handler
+    description: 从待开票台账锚点生成草稿采购发票（不写回源单）
+    category: procurement
+    permission: vendor_invoice:create
+    governance: audit
+    requires_auth: true
+    idempotent: false
+    reason: 需按台账口径聚合多来源行并校验合同/收货锚点，通用 CRUD 执行器无法承接
