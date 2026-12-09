@@ -1,0 +1,340 @@
+# ============================================
+# 职业健康检查（occupational_health_exam）— HCM 合规子域 M3-3
+# 依据: docs/specs/spec-hcm-compliance-subdomain-2026-12-09.md §3.4 / §7
+# 定位: 职业健康检查头（体检类型 / 日期 / 有效期 / 准入结论 fitness）。
+#   危害因素行为 occupational_health_exam_factors（头 + 行，同一事务写入）。
+# 边界: fitness 是唯一准入结论；is_occupational_disease 仅是医学事实，不参与上岗判断。
+# ============================================
+
+id: occupational_health_exam
+name: 职业健康检查
+table_name: occupational_health_exams
+description: 职业健康检查头（含准入结论）
+display_name_field: exam_type
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 职业健康检查记录
+  category: core_entity
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: holder_party_id
+    name: 受检人
+    type: integer
+    db_column: holder_party_id
+    required: true
+    description: 受检人身份主体（parties.id，party_type='person'）；内部员工与外部人员共用
+    semantics:
+      meaning: 持有人身份主体引用（party，person）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: person
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 主体编码
+            width: 160
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: party
+
+  - id: exam_type
+    value_help:
+      source:
+        type: enum
+        enum_type_id: health_exam_type
+    name: 体检类型
+    type: string
+    db_column: exam_type
+    required: true
+    max_length: 16
+    description: 上岗前 / 在岗期间 / 转岗 / 离岗
+    enum_values:
+      - value: pre_employment
+        label: 上岗前
+      - value: periodic
+        label: 在岗期间
+      - value: post_transfer
+        label: 转岗
+      - value: exit
+        label: 离岗
+    semantics:
+      meaning: 职业健康检查类型
+      filterable: true
+      filter_type: enum
+      filter_label: 体检类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: exam_date
+    name: 检查日期
+    type: date
+    db_column: exam_date
+    required: true
+    description: 检查实施日期（含）
+    semantics:
+      meaning: 检查日期
+    ui:
+      widget: date
+
+  - id: valid_until
+    name: 有效期至
+    type: date
+    db_column: valid_until
+    required: true
+    description: 有效期止（含）；按危害因素周期确定
+    semantics:
+      meaning: 检查结论有效期止
+    ui:
+      widget: date
+
+  - id: fitness
+    value_help:
+      source:
+        type: enum
+        enum_type_id: health_exam_fitness
+    name: 准入结论
+    type: string
+    db_column: fitness
+    required: true
+    max_length: 24
+    description: 唯一准入结论（fit / fit_with_restriction / unfit）
+    enum_values:
+      - value: fit
+        label: 合格
+      - value: fit_with_restriction
+        label: 带限制合格
+      - value: unfit
+        label: 不合格
+    semantics:
+      meaning: 职业健康准入结论
+      filterable: true
+      filter_type: enum
+      filter_label: 准入结论
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: restriction_note
+    name: 限制说明
+    type: string
+    db_column: restriction_note
+    nullable: true
+    max_length: 256
+    description: 带限制合格时的限制说明（L3，按权限裁剪）
+    semantics:
+      meaning: 上岗限制说明
+      sensitivity: restricted
+      pii:
+        level: L3
+        mask: redacted
+    ui:
+      widget: textarea
+      hidden_in_list: true
+
+  - id: institution
+    name: 体检机构
+    type: string
+    db_column: institution
+    nullable: true
+    max_length: 128
+    description: 体检机构
+    semantics:
+      meaning: 体检机构
+    ui:
+      widget: input
+
+  - id: is_occupational_disease
+    name: 职业病标记
+    type: boolean
+    db_column: is_occupational_disease
+    default: false
+    description: 医学事实标记，不作为上岗准入判断
+    semantics:
+      meaning: 职业病医学事实标记
+    ui:
+      widget: switch
+
+  - id: document_id
+    name: 体检报告
+    type: integer
+    db_column: document_id
+    nullable: true
+    description: 报告文件（person_documents.id）
+    semantics:
+      meaning: 人员文档引用
+      display:
+        type: association
+        target_type: person_document
+        display_field: document_no
+    value_help:
+      source:
+        type: bo
+        target_bo: person_document
+        value_field: id
+        display_field: document_no
+        code_field: document_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 1
+      presentation:
+        result_type: dialog
+        display_format: "{document_no}"
+        columns:
+          - field: document_no
+            label: 文档编号
+            width: 180
+    ui:
+      widget: select
+      relation: person_document
+      clearable: true
+
+  - id: process_instance_id
+    name: 流程实例
+    type: integer
+    db_column: process_instance_id
+    nullable: true
+    description: 关联流程实例（process_instances.id）
+    semantics:
+      meaning: 流程实例引用
+      display:
+        type: association
+        target_type: process_instance
+        display_field: id
+    ui:
+      widget: input
+      hidden_in_list: true
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    nullable: true
+    max_length: 512
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      hidden_in_list: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [holder_party_id, exam_type, exam_date]
+    unique: true
+    name: uk_occupational_health_exam_holder_type_date
+  - fields: [holder_party_id, fitness, valid_until]
+    name: idx_occupational_health_exam_holder_fitness
+  - fields: [valid_until]
+    name: idx_occupational_health_exam_valid
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 职业健康检查
+    columns:
+      - field: holder_party_id
+        width: 180
+      - field: exam_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: exam_date
+        width: 120
+      - field: valid_until
+        width: 120
+      - field: fitness
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: institution
+        width: 160
+    searchFields: [institution]
+  form:
+    title: 职业健康检查
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [holder_party_id, exam_type]
+          - fields: [exam_date, valid_until]
+          - fields: [institution, document_id]
+      - title: 结论
+        columns:
+          - fields: [fitness, is_occupational_disease]
+          - fields: [restriction_note, remark]

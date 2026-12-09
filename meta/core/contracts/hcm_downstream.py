@@ -21,6 +21,11 @@ from typing import Any, Dict, List, Optional
 from meta.core.event_names import (
     ASSIGNMENT_CREATED,
     ASSIGNMENT_ENDED,
+    COMPLIANCE_BACKGROUND_CHECK_COMPLETED,
+    COMPLIANCE_HEALTH_EXAM_COMPLETED,
+    COMPLIANCE_PERMIT_EXPIRED,
+    COMPLIANCE_PERMIT_ISSUED,
+    COMPLIANCE_PERMIT_REVOKED,
     EMPLOYEE_HIRED,
     EMPLOYEE_PROBATION_CONFIRMED,
     EMPLOYEE_TERMINATED,
@@ -32,6 +37,7 @@ from meta.core.tenant_sql_guard import apply_tenant_scope
 
 QUALIFICATION_SERVICE = 'meta.services.employee_compliance_service'
 SKILL_SERVICE = 'meta.services.skill_service'
+COMPLIANCE_SERVICE = 'meta.services.compliance_record_service'
 
 #: 规格 §5 最小 payload（字段必须出现；值允许为 None，如无岗位的任职）
 EVENT_PAYLOAD_FIELDS: Dict[str, tuple] = {
@@ -50,15 +56,34 @@ EVENT_PAYLOAD_FIELDS: Dict[str, tuple] = {
                        'org_unit_id', 'effective_date'),
     EMPLOYMENT_ENDED: ('employment_id', 'person_id', 'legal_entity_id',
                        'end_date', 'reason_code'),
+    COMPLIANCE_BACKGROUND_CHECK_COMPLETED: (
+        'person_id', 'check_id', 'compliance_code', 'result', 'completed_at',
+        'valid_until'),
+    COMPLIANCE_HEALTH_EXAM_COMPLETED: (
+        'person_id', 'exam_id', 'exam_type', 'fitness', 'exam_date',
+        'valid_until'),
+    COMPLIANCE_PERMIT_ISSUED: (
+        'person_id', 'permit_id', 'compliance_code', 'scope_type', 'scope_id',
+        'valid_from', 'valid_to'),
+    COMPLIANCE_PERMIT_REVOKED: (
+        'person_id', 'permit_id', 'compliance_code', 'revoked_at',
+        'reason_code'),
+    COMPLIANCE_PERMIT_EXPIRED: (
+        'person_id', 'permit_id', 'compliance_code', 'expired_at'),
 }
 
-#: 排班订阅：入转调离 + 任职变化（用于刷新可排班人员池）
+#: 排班订阅：入转调离 + 任职变化 + 合规事实变化（刷新可排班人员池）
 SCHEDULING_EVENTS = (
     EMPLOYEE_HIRED,
     EMPLOYEE_TRANSFERRED,
     EMPLOYEE_TERMINATED,
     ASSIGNMENT_CREATED,
     ASSIGNMENT_ENDED,
+    COMPLIANCE_BACKGROUND_CHECK_COMPLETED,
+    COMPLIANCE_HEALTH_EXAM_COMPLETED,
+    COMPLIANCE_PERMIT_ISSUED,
+    COMPLIANCE_PERMIT_REVOKED,
+    COMPLIANCE_PERMIT_EXPIRED,
 )
 
 #: 薪酬订阅：雇佣与任职事实变化（不订阅审批类事件）
@@ -138,9 +163,9 @@ def _rows(conn, sql: str, params: List[Any]) -> List[Dict[str, Any]]:
 
 def staffing_gate(conn, person_id: int, scope_type: str, scope_id: int,
                   as_of_date: Any = None) -> Dict[str, Any]:
-    """排班上岗闸门：资质 + 技能合并判定（只读）。
+    """排班上岗闸门：资质 + 技能 + 合规合并判定（只读）。
 
-    技能表尚未落地（旧库 / 精简库）时自动跳过技能评估，保持存量行为。
+    技能 / 合规表尚未落地（旧库 / 精简库）时自动跳过对应评估，保持存量行为。
 
     :return: {'allowed': bool, 'reasons': [{code, domain, blocking, ...}]}
     """
@@ -158,8 +183,18 @@ def staffing_gate(conn, person_id: int, scope_type: str, scope_id: int,
         reasons.extend(
             dict(item, domain='skill') for item in skill.get('reasons', []))
 
+    compliance_allowed = True
+    if _table_exists(conn, 'compliance_requirements'):
+        compliance = import_module(COMPLIANCE_SERVICE).evaluate_compliance(
+            conn, person_id, scope_type, scope_id, as_of_date)
+        compliance_allowed = bool(compliance.get('allowed'))
+        reasons.extend(
+            dict(item, domain='compliance')
+            for item in compliance.get('reasons', []))
+
     return {
-        'allowed': bool(qualification.get('allowed')) and skill_allowed,
+        'allowed': (bool(qualification.get('allowed')) and skill_allowed
+                    and compliance_allowed),
         'reasons': reasons,
     }
 

@@ -1,0 +1,256 @@
+# ============================================
+# 合规要求（compliance_requirement）— HCM 合规子域 M3-3
+# 依据: docs/specs/spec-hcm-compliance-subdomain-2026-12-09.md §3.2 / §7
+# 定位: 要求层：把合规定义挂到岗位 / 任职 / 组织 / 场站 / 项目。
+#   类型经 compliance_def.compliance_type 读取，本表不重复存类型。
+# 约束: (compliance_code, scope_type, scope_id, effective_start_date) 唯一。
+# ============================================
+
+id: compliance_requirement
+name: 合规要求
+table_name: compliance_requirements
+description: 合规要求（按作用域挂载，可随时间变化）
+parent_object: compliance_def
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 合规要求
+  category: core_entity
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: compliance_code
+    name: 合规项
+    type: string
+    db_column: compliance_code
+    required: true
+    max_length: 64
+    description: 合规编码（compliance_defs.code）
+    semantics:
+      meaning: 合规定义引用（按编码）
+      data_category: code
+      display:
+        type: association
+        target_type: compliance_def
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: compliance_def
+        value_field: code
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 合规编码
+            width: 160
+          - field: name
+            label: 合规名称
+            width: 200
+    ui:
+      widget: select
+      relation: compliance_def
+
+  - id: scope_type
+    value_help:
+      source:
+        type: enum
+        enum_type_id: compliance_requirement_scope_type
+    name: 作用域类型
+    type: string
+    db_column: scope_type
+    required: true
+    max_length: 16
+    description: 要求挂载的作用域类型
+    enum_values:
+      - value: position
+        label: 岗位
+      - value: assignment
+        label: 任职
+      - value: org_unit
+        label: 组织
+      - value: site
+        label: 场站
+      - value: project
+        label: 项目
+    semantics:
+      meaning: 作用域类型
+      filterable: true
+      filter_type: enum
+      filter_label: 作用域类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: scope_id
+    name: 作用域对象ID
+    type: integer
+    db_column: scope_id
+    required: true
+    description: 与 scope_type 组合指向具体对象（跨域引用，不建外键）
+    semantics:
+      meaning: 作用域对象 ID
+    ui:
+      widget: input
+      hidden_in_list: true
+
+  - id: is_mandatory
+    name: 是否强制
+    type: boolean
+    db_column: is_mandatory
+    default: true
+    description: 强制 / 可选；非强制只提示 gap 不阻断
+    semantics:
+      meaning: 强制要求标记
+    ui:
+      widget: switch
+
+  - id: is_restriction_allowed
+    name: 允许体检限制
+    type: boolean
+    db_column: is_restriction_allowed
+    default: false
+    description: 体检结论 fit_with_restriction 是否放行
+    semantics:
+      meaning: 允许带限制上岗标记
+    ui:
+      widget: switch
+
+  - id: is_conditional_allowed
+    name: 允许背调附条件
+    type: boolean
+    db_column: is_conditional_allowed
+    default: true
+    description: 背调结论 conditional 是否放行
+    semantics:
+      meaning: 允许背调附条件通过标记
+    ui:
+      widget: switch
+
+  - id: is_valid_required
+    name: 要求有效
+    type: boolean
+    db_column: is_valid_required
+    default: true
+    description: 是否要求评估时点仍在有效期内
+    semantics:
+      meaning: 要求有效标记
+    ui:
+      widget: switch
+
+  - id: effective_start_date
+    name: 生效起始日
+    type: date
+    db_column: effective_start_date
+    required: true
+    description: 要求生效起始日（含）
+    semantics:
+      meaning: 生效起始日
+    ui:
+      widget: date
+
+  - id: effective_end_date
+    name: 生效结束日
+    type: date
+    db_column: effective_end_date
+    nullable: true
+    description: 要求结束日（含）；空表示长期有效
+    semantics:
+      meaning: 生效结束日
+    ui:
+      widget: date
+
+  - id: effective_sequence
+    name: 生效序号
+    type: integer
+    db_column: effective_sequence
+    nullable: true
+    default: 1
+    description: 同起始日的先后序号
+    semantics:
+      meaning: 生效序号
+    ui:
+      widget: number
+      hidden_in_list: true
+
+  - id: reason_code
+    name: 配置原因
+    type: string
+    db_column: reason_code
+    nullable: true
+    max_length: 32
+    description: 配置该要求的原因（展示口径见 compliance_reason_code 枚举）
+    semantics:
+      meaning: 配置原因编码
+    ui:
+      widget: input
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [compliance_code, scope_type, scope_id, effective_start_date]
+    unique: true
+    name: uk_compliance_requirement_scope
+  - fields: [scope_type, scope_id]
+    name: idx_compliance_requirement_scope
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true

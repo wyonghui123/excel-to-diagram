@@ -365,6 +365,7 @@
           "^org_",
           "^security_member_exception_service$",
           "^employee_",
+          "^compliance_record_service$",
           "^external_worker",
           "^person_credential_service$",
           "^party_scope_service",
@@ -394,6 +395,10 @@
           "^probation",
           "^security_member",
           "^qualification_",
+          "^compliance_",
+          "^background_check",
+          "^occupational_health",
+          "^safety_permit",
           "^skill_requirement",
           "^recertification_task",
           "^global_assignment",
@@ -983,6 +988,12 @@
         "layer": "L4",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "compliance_record_service": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-09"
       },
       "compliance_reporter": {
         "domain": "P03",
@@ -2117,6 +2128,7 @@
           "^rule_",
           "^employee_service",
           "^employee_compliance_service",
+          "^compliance_record_service$",
           "^employee_mobility_service$",
           "^employee_lifecycle",
           "^assignment_package_service$",

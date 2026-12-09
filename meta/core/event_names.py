@@ -157,6 +157,18 @@ ASSIGNMENT_ENDED = 'assignment.ended'
 #: 雇佣结束
 EMPLOYMENT_ENDED = 'employment.ended'
 
+# ── [M3-3b 2026-12-09] HCM 合规子域事件（spec-hcm-compliance-subdomain §6）──
+#: 背景调查结论完成（completed）
+COMPLIANCE_BACKGROUND_CHECK_COMPLETED = 'compliance.background_check_completed'
+#: 职业健康检查完成（头 + 危害因素行落账后）
+COMPLIANCE_HEALTH_EXAM_COMPLETED = 'compliance.health_exam_completed'
+#: 安全作业许可签发
+COMPLIANCE_PERMIT_ISSUED = 'compliance.permit_issued'
+#: 安全作业许可撤销
+COMPLIANCE_PERMIT_REVOKED = 'compliance.permit_revoked'
+#: 安全作业许可到期（scan_expiring 只读返回，事件由订阅方按扫描结果触发）
+COMPLIANCE_PERMIT_EXPIRED = 'compliance.permit_expired'
+
 #: 全部已知事件名（平台保留 + 仓内现存），用于 lint / 文档 / 可观测
 ALL_EVENTS = frozenset({
     BO_STATUS_CHANGED,
@@ -213,6 +225,11 @@ ALL_EVENTS = frozenset({
     ASSIGNMENT_CREATED,
     ASSIGNMENT_ENDED,
     EMPLOYMENT_ENDED,
+    COMPLIANCE_BACKGROUND_CHECK_COMPLETED,
+    COMPLIANCE_HEALTH_EXAM_COMPLETED,
+    COMPLIANCE_PERMIT_ISSUED,
+    COMPLIANCE_PERMIT_REVOKED,
+    COMPLIANCE_PERMIT_EXPIRED,
 })
 
 

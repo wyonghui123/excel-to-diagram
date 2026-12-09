@@ -1,0 +1,390 @@
+# ============================================
+# 安全作业许可（safety_permit）— HCM 合规子域 M3-3
+# 依据: docs/specs/spec-hcm-compliance-subdomain-2026-12-09.md §3.6 / §5 / §7
+# 定位: 场站 / 组织 / 岗位层面的安全作业许可事实。
+# 关键: 无 status 列；有效 / 过期 / 撤销 / 暂停全部由日期事实在读取时派生（K4）。
+#   特种作业操作证归 qualification_holding，不在此重复建许可。
+# ============================================
+
+id: safety_permit
+name: 安全作业许可
+table_name: safety_permits
+description: 安全作业许可（场站 / 组织 / 岗位范围，日期驱动状态）
+display_name_field: permit_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 安全作业许可
+  category: core_entity
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: holder_party_id
+    name: 持有人
+    type: integer
+    db_column: holder_party_id
+    required: true
+    description: 持有人身份主体（parties.id，party_type='person'）；内部员工与外部人员共用
+    semantics:
+      meaning: 持有人身份主体引用（party，person）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: person
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 主体编码
+            width: 160
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: party
+
+  - id: compliance_code
+    name: 许可类型
+    type: string
+    db_column: compliance_code
+    required: true
+    max_length: 64
+    description: 许可类型（compliance_defs.code，compliance_type=permit）
+    semantics:
+      meaning: 合规定义引用（按编码）
+      data_category: code
+      display:
+        type: association
+        target_type: compliance_def
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: compliance_def
+        value_field: code
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+          compliance_type: permit
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 许可编码
+            width: 160
+          - field: name
+            label: 许可名称
+            width: 200
+    ui:
+      widget: select
+      relation: compliance_def
+
+  - id: permit_no
+    name: 许可编号
+    type: string
+    db_column: permit_no
+    nullable: true
+    max_length: 64
+    description: 签发机构授予的许可编号
+    semantics:
+      meaning: 许可编号
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+
+  - id: scope_type
+    value_help:
+      source:
+        type: enum
+        enum_type_id: safety_permit_scope_type
+    name: 许可范围类型
+    type: string
+    db_column: scope_type
+    required: true
+    max_length: 16
+    description: 许可覆盖的作用域类型
+    enum_values:
+      - value: site
+        label: 场站
+      - value: org_unit
+        label: 组织
+      - value: position
+        label: 岗位
+    semantics:
+      meaning: 许可范围类型
+      filterable: true
+      filter_type: enum
+      filter_label: 范围类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: scope_id
+    name: 范围对象ID
+    type: integer
+    db_column: scope_id
+    required: true
+    description: 与 scope_type 组合指向具体对象（跨域引用，不建外键）
+    semantics:
+      meaning: 范围对象 ID
+    ui:
+      widget: input
+      hidden_in_list: true
+
+  - id: valid_from
+    name: 生效日期
+    type: date
+    db_column: valid_from
+    required: true
+    description: 生效日期（含）
+    semantics:
+      meaning: 生效日期
+    ui:
+      widget: date
+
+  - id: valid_to
+    name: 失效日期
+    type: date
+    db_column: valid_to
+    required: true
+    description: 失效日期（不含）
+    semantics:
+      meaning: 失效日期
+    ui:
+      widget: date
+
+  - id: revoked_at
+    name: 撤销日期
+    type: date
+    db_column: revoked_at
+    nullable: true
+    description: 撤销事实日期；有值即表示该日及以后失效
+    semantics:
+      meaning: 撤销日期
+    ui:
+      widget: date
+
+  - id: revoked_reason
+    name: 撤销原因
+    type: string
+    db_column: revoked_reason
+    nullable: true
+    max_length: 256
+    description: 撤销原因
+    semantics:
+      meaning: 撤销原因
+    ui:
+      widget: textarea
+      hidden_in_list: true
+
+  - id: suspended_at
+    name: 暂停日期
+    type: date
+    db_column: suspended_at
+    nullable: true
+    description: 暂停事实日期
+    semantics:
+      meaning: 暂停日期
+    ui:
+      widget: date
+
+  - id: resumed_at
+    name: 恢复日期
+    type: date
+    db_column: resumed_at
+    nullable: true
+    description: 恢复事实日期；晚于暂停日期且不晚于评估时点即视为已恢复
+    semantics:
+      meaning: 恢复日期
+    ui:
+      widget: date
+
+  - id: document_id
+    name: 许可证据
+    type: integer
+    db_column: document_id
+    nullable: true
+    description: 许可证明材料（person_documents.id）
+    semantics:
+      meaning: 人员文档引用
+      display:
+        type: association
+        target_type: person_document
+        display_field: document_no
+    value_help:
+      source:
+        type: bo
+        target_bo: person_document
+        value_field: id
+        display_field: document_no
+        code_field: document_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 1
+      presentation:
+        result_type: dialog
+        display_format: "{document_no}"
+        columns:
+          - field: document_no
+            label: 文档编号
+            width: 180
+    ui:
+      widget: select
+      relation: person_document
+      clearable: true
+
+  - id: process_instance_id
+    name: 流程实例
+    type: integer
+    db_column: process_instance_id
+    nullable: true
+    description: 关联流程实例（process_instances.id）
+    semantics:
+      meaning: 流程实例引用
+      display:
+        type: association
+        target_type: process_instance
+        display_field: id
+    ui:
+      widget: input
+      hidden_in_list: true
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    nullable: true
+    max_length: 512
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      hidden_in_list: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [holder_party_id, compliance_code, scope_type, scope_id, valid_from]
+    unique: true
+    name: uk_safety_permit_holder_code_scope_from
+  - fields: [holder_party_id, compliance_code]
+    name: idx_safety_permit_holder_code
+  - fields: [scope_type, scope_id]
+    name: idx_safety_permit_scope
+  - fields: [valid_to]
+    name: idx_safety_permit_valid_to
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 安全作业许可
+    columns:
+      - field: holder_party_id
+        width: 180
+      - field: compliance_code
+        width: 160
+      - field: permit_no
+        width: 140
+      - field: scope_type
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: valid_from
+        width: 120
+      - field: valid_to
+        width: 120
+      - field: revoked_at
+        width: 120
+    searchFields: [permit_no]
+  form:
+    title: 安全作业许可
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [holder_party_id, compliance_code]
+          - fields: [permit_no, scope_type]
+          - fields: [scope_id, document_id]
+      - title: 有效期
+        columns:
+          - fields: [valid_from, valid_to]
+          - fields: [revoked_at, revoked_reason]
+          - fields: [suspended_at, resumed_at]

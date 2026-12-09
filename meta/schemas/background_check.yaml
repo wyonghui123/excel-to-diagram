@@ -1,0 +1,378 @@
+# ============================================
+# 背景调查（background_check）— HCM 合规子域 M3-3
+# 依据: docs/specs/spec-hcm-compliance-subdomain-2026-12-09.md §3.3 / §7
+# 定位: 背调事实记录（请求 / 进行 / 结论）；类型经 compliance_defs.compliance_code 读取。
+# 边界: 报告文件统一挂 person_documents（document_id），本表不存报告编号 / 附件串；
+#   有效期（valid_until）为权威事实，过期状态由 compliance_record_service 读时派生。
+# ============================================
+
+id: background_check
+name: 背景调查
+table_name: background_checks
+description: 背景调查报告与结论（事实记录）
+display_name_field: compliance_code
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 背景调查记录
+  category: core_entity
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: holder_party_id
+    name: 被调查人
+    type: integer
+    db_column: holder_party_id
+    required: true
+    description: 被调查人身份主体（parties.id，party_type='person'）；内部员工与外部人员共用
+    semantics:
+      meaning: 持有人身份主体引用（party，person）
+      display:
+        type: association
+        target_type: party
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          party_type: person
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 主体编码
+            width: 160
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: party
+
+  - id: compliance_code
+    name: 背调类型
+    type: string
+    db_column: compliance_code
+    required: true
+    max_length: 64
+    description: 背调类型（compliance_defs.code，compliance_type=background）
+    semantics:
+      meaning: 合规定义引用（按编码）
+      data_category: code
+      display:
+        type: association
+        target_type: compliance_def
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: compliance_def
+        value_field: code
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+          compliance_type: background
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 背调编码
+            width: 160
+          - field: name
+            label: 背调名称
+            width: 200
+    ui:
+      widget: select
+      relation: compliance_def
+
+  - id: provider
+    name: 服务商
+    type: string
+    db_column: provider
+    nullable: true
+    max_length: 128
+    description: 背调服务商（仅留痕，不做系统对接）
+    semantics:
+      meaning: 服务商名称
+    ui:
+      widget: input
+
+  - id: status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: background_check_status
+    name: 流程状态
+    type: string
+    db_column: status
+    max_length: 16
+    default: requested
+    description: 流程事实状态（与结论 result 分离）
+    enum_values:
+      - value: requested
+        label: 已发起
+      - value: in_progress
+        label: 进行中
+      - value: completed
+        label: 已完成
+      - value: cancelled
+        label: 已取消
+    semantics:
+      meaning: 背调流程状态
+      filterable: true
+      filter_type: enum
+      filter_label: 流程状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: result
+    value_help:
+      source:
+        type: enum
+        enum_type_id: background_check_result
+    name: 调查结论
+    type: string
+    db_column: result
+    nullable: true
+    max_length: 16
+    description: 完成时必填
+    enum_values:
+      - value: pass
+        label: 通过
+      - value: conditional
+        label: 有条件通过
+      - value: fail
+        label: 不通过
+    semantics:
+      meaning: 背调结论
+      filterable: true
+      filter_type: enum
+      filter_label: 调查结论
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: conditions
+    name: 附条件说明
+    type: string
+    db_column: conditions
+    nullable: true
+    max_length: 512
+    description: result=conditional 时的附条件
+    semantics:
+      meaning: 附条件说明
+    ui:
+      widget: textarea
+      hidden_in_list: true
+
+  - id: requested_at
+    name: 发起日期
+    type: date
+    db_column: requested_at
+    nullable: true
+    description: 背调发起日期
+    semantics:
+      meaning: 发起日期
+    ui:
+      widget: date
+
+  - id: completed_at
+    name: 完成日期
+    type: date
+    db_column: completed_at
+    nullable: true
+    description: 结论形成日期（评估时点的权威依据）
+    semantics:
+      meaning: 完成日期
+    ui:
+      widget: date
+
+  - id: valid_until
+    name: 有效期至
+    type: date
+    db_column: valid_until
+    nullable: true
+    description: 结论有效期；空表示长期有效
+    semantics:
+      meaning: 结论有效期止
+    ui:
+      widget: date
+
+  - id: document_id
+    name: 报告文档
+    type: integer
+    db_column: document_id
+    nullable: true
+    description: 报告文件（person_documents.id），文件掩码与审计由文档域统一处理
+    semantics:
+      meaning: 人员文档引用
+      display:
+        type: association
+        target_type: person_document
+        display_field: document_no
+    value_help:
+      source:
+        type: bo
+        target_bo: person_document
+        value_field: id
+        display_field: document_no
+        code_field: document_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 1
+      presentation:
+        result_type: dialog
+        display_format: "{document_no}"
+        columns:
+          - field: document_no
+            label: 文档编号
+            width: 180
+    ui:
+      widget: select
+      relation: person_document
+      clearable: true
+
+  - id: process_instance_id
+    name: 流程实例
+    type: integer
+    db_column: process_instance_id
+    nullable: true
+    description: 关联流程实例（process_instances.id）
+    semantics:
+      meaning: 流程实例引用
+      display:
+        type: association
+        target_type: process_instance
+        display_field: id
+    ui:
+      widget: input
+      hidden_in_list: true
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    nullable: true
+    max_length: 512
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      hidden_in_list: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [holder_party_id, compliance_code, requested_at]
+    unique: true
+    name: uk_background_check_holder_code_requested
+  - fields: [holder_party_id, compliance_code, status]
+    name: idx_background_check_holder_code_status
+  - fields: [status, valid_until]
+    name: idx_background_check_status_valid
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 背景调查
+    columns:
+      - field: holder_party_id
+        width: 180
+      - field: compliance_code
+        width: 160
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: result
+        width: 120
+      - field: completed_at
+        width: 120
+      - field: valid_until
+        width: 120
+    searchFields: [compliance_code, provider]
+  form:
+    title: 背景调查
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [holder_party_id, compliance_code]
+          - fields: [provider, status]
+      - title: 结论与有效期
+        columns:
+          - fields: [result, conditions]
+          - fields: [requested_at, completed_at]
+          - fields: [valid_until, document_id]

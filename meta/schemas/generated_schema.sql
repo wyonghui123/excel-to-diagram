@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-09 01:00:44.647113
+-- 生成时间: 2026-12-09 17:26:07.642442
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -415,6 +415,29 @@ CREATE TABLE IF NOT EXISTS automation_tasks (
     uid TEXT(40),
     UNIQUE (tenant_id, task_no),
     FOREIGN KEY (equipment_id) REFERENCES equipment(id)
+)
+
+-- 背景调查: 背景调查报告与结论（事实记录）
+CREATE TABLE IF NOT EXISTS background_checks (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    holder_party_id INTEGER NOT NULL,
+    compliance_code VARCHAR(64) NOT NULL,
+    provider VARCHAR(128),
+    status VARCHAR(16) DEFAULT 'requested' CHECK (status IN ('requested', 'in_progress', 'completed', 'cancelled')),
+    result VARCHAR(16) CHECK (result IN ('pass', 'conditional', 'fail')),
+    conditions VARCHAR(512),
+    requested_at DATETIME,
+    completed_at DATETIME,
+    valid_until DATETIME,
+    document_id INTEGER,
+    process_instance_id INTEGER,
+    remark VARCHAR(512),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
 )
 
 -- 批次: 批次主数据——最小批次身份、生命周期、质量状态与单父亲来源
@@ -1030,6 +1053,48 @@ CREATE TABLE IF NOT EXISTS collab_inbound_hold (
     last_error TEXT,
     created_at DATETIME NOT NULL,
     tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 合规定义: 合规类型码表：背景调查 / 职业健康危害因素 / 安全作业许可
+CREATE TABLE IF NOT EXISTS compliance_defs (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(64) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    compliance_type VARCHAR(16) NOT NULL CHECK (compliance_type IN ('background', 'health_factor', 'permit')),
+    default_validity_months INTEGER,
+    is_evidence_required INTEGER DEFAULT 0,
+    is_legally_required INTEGER DEFAULT 0,
+    status VARCHAR(16) DEFAULT 'active' CHECK (status IN ('active', 'retired')),
+    description VARCHAR(512),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code)
+)
+
+-- 合规要求: 合规要求（按作用域挂载，可随时间变化）
+CREATE TABLE IF NOT EXISTS compliance_requirements (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    compliance_code VARCHAR(64) NOT NULL,
+    scope_type VARCHAR(16) NOT NULL CHECK (scope_type IN ('position', 'assignment', 'org_unit', 'site', 'project')),
+    scope_id INTEGER NOT NULL,
+    is_mandatory INTEGER DEFAULT 1,
+    is_restriction_allowed INTEGER DEFAULT 0,
+    is_conditional_allowed INTEGER DEFAULT 1,
+    is_valid_required INTEGER DEFAULT 1,
+    effective_start_date DATETIME NOT NULL,
+    effective_end_date DATETIME,
+    effective_sequence INTEGER DEFAULT 1,
+    reason_code VARCHAR(32),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
 )
 
 -- 配置实例: 配置实例头（模型版本 / 状态 / hash / 求解上下文）
@@ -4551,6 +4616,42 @@ CREATE TABLE IF NOT EXISTS object_change_log (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
+-- 职业健康检查: 职业健康检查头（含准入结论）
+CREATE TABLE IF NOT EXISTS occupational_health_exams (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    holder_party_id INTEGER NOT NULL,
+    exam_type VARCHAR(16) NOT NULL CHECK (exam_type IN ('pre_employment', 'periodic', 'post_transfer', 'exit')),
+    exam_date DATETIME NOT NULL,
+    valid_until DATETIME NOT NULL,
+    fitness VARCHAR(24) NOT NULL CHECK (fitness IN ('fit', 'fit_with_restriction', 'unfit')),
+    restriction_note VARCHAR(256),
+    institution VARCHAR(128),
+    is_occupational_disease INTEGER DEFAULT 0,
+    document_id INTEGER,
+    process_instance_id INTEGER,
+    remark VARCHAR(512),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
+-- 职业健康检查危害因素: 职业健康检查的暴露危害因素行
+CREATE TABLE IF NOT EXISTS occupational_health_exam_factors (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    exam_id INTEGER NOT NULL,
+    factor_code VARCHAR(64) NOT NULL,
+    result VARCHAR(16),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
 -- 工序资源要求: 工序的资源要求（组/资源 + 角色 + 数量 + 技能等级 + 提前期）
 CREATE TABLE IF NOT EXISTS operation_resource_requirements (
     created_by VARCHAR(200),
@@ -6782,6 +6883,31 @@ CREATE TABLE IF NOT EXISTS rule_traces (
     actor VARCHAR(64),
     created_at DATETIME NOT NULL DEFAULT 'NOW()',
     tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 安全作业许可: 安全作业许可（场站 / 组织 / 岗位范围，日期驱动状态）
+CREATE TABLE IF NOT EXISTS safety_permits (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    holder_party_id INTEGER NOT NULL,
+    compliance_code VARCHAR(64) NOT NULL,
+    permit_no VARCHAR(64),
+    scope_type VARCHAR(16) NOT NULL CHECK (scope_type IN ('site', 'org_unit', 'position')),
+    scope_id INTEGER NOT NULL,
+    valid_from DATETIME NOT NULL,
+    valid_to DATETIME NOT NULL,
+    revoked_at DATETIME,
+    revoked_reason VARCHAR(256),
+    suspended_at DATETIME,
+    resumed_at DATETIME,
+    document_id INTEGER,
+    process_instance_id INTEGER,
+    remark VARCHAR(512),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
 )
 
 -- 销售员: 销售员字典——编码、姓名及可选的人员 / 账号绑定
@@ -9080,6 +9206,8 @@ CREATE TABLE IF NOT EXISTS vendor_accounts (
     relation_id INTEGER NOT NULL,
     name VARCHAR(200) NOT NULL,
     description TEXT,
+    supplier_type VARCHAR(16) CHECK (supplier_type IN ('staffing_agency', 'consulting', 'sow_vendor', 'individual')),
+    performance_score REAL,
     tax_classification_id INTEGER,
     default_payment_term_id INTEGER,
     default_outsourcing_location_id INTEGER,
@@ -10083,6 +10211,13 @@ CREATE INDEX IF NOT EXISTS ix_automation_task_source_ref ON automation_tasks(sou
 CREATE INDEX IF NOT EXISTS idx_automation_tasks_tenant ON automation_tasks(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_automation_tasks_uid ON automation_tasks(uid)
 
+-- Indexes for 背景调查
+CREATE UNIQUE INDEX IF NOT EXISTS uk_background_check_holder_code_requested ON background_checks(tenant_id, holder_party_id, compliance_code, requested_at)
+CREATE INDEX IF NOT EXISTS idx_background_check_holder_code_status ON background_checks(holder_party_id, compliance_code, status)
+CREATE INDEX IF NOT EXISTS idx_background_check_status_valid ON background_checks(status, valid_until)
+CREATE INDEX IF NOT EXISTS idx_background_checks_tenant ON background_checks(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_background_checks_uid ON background_checks(uid)
+
 -- Indexes for 批次
 CREATE UNIQUE INDEX IF NOT EXISTS uq_batch_item_org_no ON batches(tenant_id, item_id, org_id, batch_no)
 CREATE INDEX IF NOT EXISTS idx_batch_item ON batches(item_id)
@@ -10271,6 +10406,19 @@ CREATE INDEX IF NOT EXISTS idx_inbound_hold_expiry ON collab_inbound_hold(status
 CREATE INDEX IF NOT EXISTS idx_inbound_hold_uid_version ON collab_inbound_hold(uid, doc_version)
 CREATE INDEX IF NOT EXISTS idx_collab_inbound_hold_id ON collab_inbound_hold(id)
 CREATE INDEX IF NOT EXISTS idx_collab_inbound_hold_tenant ON collab_inbound_hold(tenant_id)
+
+-- Indexes for 合规定义
+CREATE INDEX IF NOT EXISTS idx_compliance_def_type ON compliance_defs(compliance_type)
+CREATE INDEX IF NOT EXISTS idx_compliance_def_status ON compliance_defs(status)
+CREATE INDEX IF NOT EXISTS idx_compliance_defs_name ON compliance_defs(name)
+CREATE INDEX IF NOT EXISTS idx_compliance_defs_tenant ON compliance_defs(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_compliance_defs_uid ON compliance_defs(uid)
+
+-- Indexes for 合规要求
+CREATE UNIQUE INDEX IF NOT EXISTS uk_compliance_requirement_scope ON compliance_requirements(tenant_id, compliance_code, scope_type, scope_id, effective_start_date)
+CREATE INDEX IF NOT EXISTS idx_compliance_requirement_scope ON compliance_requirements(scope_type, scope_id)
+CREATE INDEX IF NOT EXISTS idx_compliance_requirements_tenant ON compliance_requirements(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_compliance_requirements_uid ON compliance_requirements(uid)
 
 -- Indexes for 配置实例
 CREATE INDEX IF NOT EXISTS idx_configuration_structure_hash ON configurations(structure_id, config_hash)
@@ -11309,6 +11457,19 @@ CREATE INDEX IF NOT EXISTS idx_change_log_applied_at ON object_change_log(applie
 CREATE INDEX IF NOT EXISTS idx_change_log_actor ON object_change_log(actor)
 CREATE INDEX IF NOT EXISTS idx_object_change_log_tenant ON object_change_log(tenant_id)
 
+-- Indexes for 职业健康检查
+CREATE UNIQUE INDEX IF NOT EXISTS uk_occupational_health_exam_holder_type_date ON occupational_health_exams(tenant_id, holder_party_id, exam_type, exam_date)
+CREATE INDEX IF NOT EXISTS idx_occupational_health_exam_holder_fitness ON occupational_health_exams(holder_party_id, fitness, valid_until)
+CREATE INDEX IF NOT EXISTS idx_occupational_health_exam_valid ON occupational_health_exams(valid_until)
+CREATE INDEX IF NOT EXISTS idx_occupational_health_exams_tenant ON occupational_health_exams(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_occupational_health_exams_uid ON occupational_health_exams(uid)
+
+-- Indexes for 职业健康检查危害因素
+CREATE UNIQUE INDEX IF NOT EXISTS uk_occupational_health_factor_exam_code ON occupational_health_exam_factors(tenant_id, exam_id, factor_code)
+CREATE INDEX IF NOT EXISTS idx_occupational_health_factor_code ON occupational_health_exam_factors(factor_code)
+CREATE INDEX IF NOT EXISTS idx_occupational_health_exam_factors_tenant ON occupational_health_exam_factors(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_occupational_health_exam_factors_uid ON occupational_health_exam_factors(uid)
+
 -- Indexes for 工序资源要求
 CREATE INDEX IF NOT EXISTS idx_operation_resource_requirement_operation ON operation_resource_requirements(operation_id)
 CREATE INDEX IF NOT EXISTS idx_operation_resource_requirement_group ON operation_resource_requirements(resource_group_id)
@@ -11938,6 +12099,14 @@ CREATE INDEX IF NOT EXISTS idx_rule_traces_rule_created ON rule_traces(rule_key,
 CREATE INDEX IF NOT EXISTS idx_rule_traces_object ON rule_traces(object_type, object_id)
 CREATE INDEX IF NOT EXISTS idx_rule_traces_trace_id ON rule_traces(trace_id)
 CREATE INDEX IF NOT EXISTS idx_rule_traces_tenant ON rule_traces(tenant_id)
+
+-- Indexes for 安全作业许可
+CREATE UNIQUE INDEX IF NOT EXISTS uk_safety_permit_holder_code_scope_from ON safety_permits(tenant_id, holder_party_id, compliance_code, scope_type, scope_id, valid_from)
+CREATE INDEX IF NOT EXISTS idx_safety_permit_holder_code ON safety_permits(holder_party_id, compliance_code)
+CREATE INDEX IF NOT EXISTS idx_safety_permit_scope ON safety_permits(scope_type, scope_id)
+CREATE INDEX IF NOT EXISTS idx_safety_permit_valid_to ON safety_permits(valid_to)
+CREATE INDEX IF NOT EXISTS idx_safety_permits_tenant ON safety_permits(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_safety_permits_uid ON safety_permits(uid)
 
 -- Indexes for 销售员
 CREATE INDEX IF NOT EXISTS idx_salespersons_party_id ON salespersons(party_id)

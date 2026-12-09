@@ -1,0 +1,172 @@
+# ============================================
+# 职业健康检查危害因素（occupational_health_exam_factor）— HCM 合规子域 M3-3
+# 依据: docs/specs/spec-hcm-compliance-subdomain-2026-12-09.md §3.5 / §7
+# 定位: 检查头下的危害因素行（头 + 行第一范式），factor_code 引用 compliance_defs(code)。
+#   单因素结论缺省继承头 fitness；由 compliance_record_service 在同一事务写入。
+# ============================================
+
+id: occupational_health_exam_factor
+name: 职业健康检查危害因素
+table_name: occupational_health_exam_factors
+description: 职业健康检查的暴露危害因素行
+parent_object: occupational_health_exam
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 职业健康检查危害因素行
+  category: core_entity
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: exam_id
+    name: 检查头
+    type: integer
+    db_column: exam_id
+    required: true
+    description: 职业健康检查头（occupational_health_exams.id）
+    semantics:
+      meaning: 检查头引用
+      display:
+        type: association
+        target_type: occupational_health_exam
+        display_field: exam_type
+    value_help:
+      source:
+        type: bo
+        target_bo: occupational_health_exam
+        value_field: id
+        display_field: exam_type
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{exam_type} / {exam_date}"
+        columns:
+          - field: exam_type
+            label: 体检类型
+            width: 120
+          - field: exam_date
+            label: 检查日期
+            width: 120
+    ui:
+      widget: select
+      relation: occupational_health_exam
+
+  - id: factor_code
+    name: 危害因素
+    type: string
+    db_column: factor_code
+    required: true
+    max_length: 64
+    description: 危害因素编码（compliance_defs.code，compliance_type=health_factor）
+    semantics:
+      meaning: 合规定义引用（按编码）
+      data_category: code
+      display:
+        type: association
+        target_type: compliance_def
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: compliance_def
+        value_field: code
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+          compliance_type: health_factor
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 因素编码
+            width: 160
+          - field: name
+            label: 因素名称
+            width: 200
+    ui:
+      widget: select
+      relation: compliance_def
+
+  - id: result
+    name: 单因素结论
+    type: string
+    db_column: result
+    nullable: true
+    max_length: 16
+    description: 单因素结论；空表示继承头 fitness
+    semantics:
+      meaning: 单因素结论
+    ui:
+      widget: input
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [exam_id, factor_code]
+    unique: true
+    name: uk_occupational_health_factor_exam_code
+  - fields: [factor_code]
+    name: idx_occupational_health_factor_code
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true
