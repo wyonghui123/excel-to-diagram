@@ -8,6 +8,7 @@
 """
 
 import os
+from datetime import datetime
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
@@ -125,3 +126,76 @@ def test_eligible_batches_respects_segment():
     rows = _service(conn).eligible_batches(ORG_ID, ITEM_ID)
     assert [row['batch_id'] for row in rows] == [BATCH_ID]
     assert rows[0]['available'] == pytest.approx(5)
+
+
+def _reserve_frozen(conn, key, demand_type, qty):
+    InventoryReservationService(MemDS(conn)).create_reservation({
+        'reservation_key': key,
+        'org_id': ORG_ID,
+        'item_id': ITEM_ID,
+        'uom_id': UOM_ID,
+        'location_id': LOCATION_ID,
+        'batch_id': BATCH_ID,
+        'qty_reserved': qty,
+        'peg_type': 'soft',
+        'demand_object_type': demand_type,
+        'demand_object_id': 700,
+        'demand_line_id': 700,
+        'source_doc_type': 'store_stock',
+        'source_doc_id': 1,
+        'source_line_id': 700,
+    })
+
+
+def test_store_frozen_demand_types_deduct_from_ats():
+    """T25：陈列/安全库存/质检冻结与销售预留共用同一 ATS 扣减。"""
+    conn = seed(build_db())
+    _balance(MemDS(conn), 20)
+    _reserve(conn, 4)
+    _reserve_frozen(conn, 'RSV-DISPLAY', 'stock_display', 2)
+    _reserve_frozen(conn, 'RSV-SAFETY', 'stock_safety', 3)
+    _reserve_frozen(conn, 'RSV-HOLD', 'quality_hold', 1)
+
+    result = _service(conn).available_qty(ORG_ID, ITEM_ID)
+
+    assert result['reserved'] == pytest.approx(10)
+    assert result['available'] == pytest.approx(10)
+
+
+def test_stale_snapshot_forces_zero_available():
+    """T25：快照超时（余额 updated_at 过旧）可售量归零。"""
+    conn = seed(build_db())
+    _balance(MemDS(conn), 10, updated_at='2026-01-01 00:00:00')
+
+    result = _service(conn).available_qty(
+        ORG_ID, ITEM_ID, max_staleness_minutes=30)
+
+    assert result['snapshot_stale'] is True
+    assert result['available'] == 0
+
+
+def test_fresh_snapshot_keeps_available():
+    conn = seed(build_db())
+    now_text = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    _balance(MemDS(conn), 10, updated_at=now_text)
+    _reserve(conn, 4)
+
+    result = _service(conn).available_qty(
+        ORG_ID, ITEM_ID, max_staleness_minutes=30)
+
+    assert result['snapshot_stale'] is False
+    assert result['available'] == pytest.approx(6)
+
+
+def test_staleness_passthrough_from_reservation_query():
+    conn = seed(build_db())
+    _balance(MemDS(conn), 10, updated_at='2026-01-01 00:00:00')
+
+    result = InventoryReservationService(MemDS(conn)).available_on_hand({
+        'org_id': ORG_ID,
+        'item_id': ITEM_ID,
+        'max_staleness_minutes': 30,
+    })
+
+    assert result['snapshot_stale'] is True
+    assert result['available_on_hand'] == 0

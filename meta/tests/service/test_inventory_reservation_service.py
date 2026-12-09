@@ -17,6 +17,7 @@ from meta.tests.inventory_test_doubles import (
     ITEM_ID,
     LOCATION_ID,
     ORG_ID,
+    OTHER_LOCATION_ID,
     OTHER_ORG_ID,
     MemDS,
     build_db,
@@ -906,3 +907,66 @@ def test_row_demand_engine_drives_service_request():
     result = _service(conn).sync_document_row_demands('service_request', 1)
     assert result['created'] == 1
     assert result['skipped'] == 0
+
+
+def test_cross_store_rebuild_releases_old_and_creates_new():
+    """T24：跨店提货重建——旧预留释放留痕，新 key 重建，旧店 ATS 回升。"""
+    conn = _conn(10)
+    service = _service(conn)
+    demand_id = SO_LINE_ID + 10
+    old = service.create_reservation(_payload('RSV-CROSS-OLD', 4,
+                                              demand_id=demand_id))
+    assert old['created'] is True
+
+    result = service.rebuild_reservation(
+        _payload('RSV-CROSS-NEW', 4, demand_id=demand_id,
+                 location_id=OTHER_LOCATION_ID),
+        reason='跨店提货')
+
+    assert result['created'] is True
+    assert result['reservation']['reservation_key'] == 'RSV-CROSS-NEW'
+    assert result['released_ids'] == [old['reservation']['id']]
+    old_row = service._load(old['reservation']['id'])
+    assert old_row['status'] == 'cancelled'
+    assert '跨店提货' in (old_row.get('remark') or '')
+    # 旧店预留释放后 ATS 回升；新店承担 4
+    old_store = service.available_on_hand({
+        'org_id': ORG_ID, 'item_id': ITEM_ID, 'location_id': LOCATION_ID})
+    new_store = service.available_on_hand({
+        'org_id': ORG_ID, 'item_id': ITEM_ID,
+        'location_id': OTHER_LOCATION_ID})
+    assert old_store['reserved'] == 0
+    assert old_store['available_on_hand'] == 10
+    assert new_store['reserved'] == 4
+
+
+def test_cross_store_rebuild_is_idempotent():
+    conn = _conn(10)
+    service = _service(conn)
+    demand_id = SO_LINE_ID + 11
+    service.create_reservation(_payload('RSV-CROSS-OLD2', 4,
+                                        demand_id=demand_id))
+    payload = _payload('RSV-CROSS-NEW2', 4, demand_id=demand_id,
+                       location_id=OTHER_LOCATION_ID)
+
+    first = service.rebuild_reservation(payload, reason='跨店提货')
+    second = service.rebuild_reservation(payload, reason='跨店提货')
+
+    assert first['created'] is True
+    assert second['created'] is False
+    assert second['released_ids'] == []
+    active = service._active_by_demand('sales_order_line', demand_id)
+    assert [row['reservation_key'] for row in active] == ['RSV-CROSS-NEW2']
+
+
+def test_single_active_guard_rejects_two_active_reservations():
+    conn = _conn(10)
+    service = _service(conn)
+    demand_id = SO_LINE_ID + 12
+    service.create_reservation(_payload('RSV-DUP-A', 1, demand_id=demand_id))
+    service.create_reservation(_payload('RSV-DUP-B', 1, demand_id=demand_id))
+
+    with pytest.raises(InventoryError) as ei:
+        service.assert_single_active('sales_order_line', demand_id)
+
+    assert ei.value.code == 'INV_RESERVATION_DUPLICATE_ACTIVE'

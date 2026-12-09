@@ -342,6 +342,75 @@ class InventoryReservationService:
         logger.info('[inv2] 预留释放 id=%s reason=%s', reservation_id, reason)
         return updated
 
+    # ------------------------------------------------------------------
+    # T24 跨店提货：旧预留释放留痕 + 新 key 重建 + 同 demand 单活
+    # ------------------------------------------------------------------
+    def rebuild_reservation(self, payload: Dict[str, Any],
+                            reason: str = '跨店提货重建') -> Dict[str, Any]:
+        """跨店提货重建预留（spec T24）。
+
+        顺序：释放同 demand 的旧活跃预留（remark 留痕）→ 单活守卫 →
+        按新 `reservation_key` / 新地点创建。旧店 ATS 在释放后自然回升；
+        同一 demand 不允许残留两条 active。
+        """
+        data = dict(payload or {})
+        demand_type = str(data.get('demand_object_type') or '').strip()
+        demand_id = _to_int(data.get('demand_object_id'))
+        new_key = str(data.get('reservation_key') or '').strip()
+        if not demand_type or not demand_id:
+            raise InventoryError(
+                'INV_ENTRY_INVALID', '跨店重建缺少需求节点类型或对象',
+                {'demand_object_type': demand_type,
+                 'demand_object_id': demand_id})
+        if not new_key:
+            raise InventoryError(
+                'INV_SOURCE_REQUIRED', '跨店重建缺少新 reservation_key')
+
+        released = []
+        for row in self._active_by_demand(demand_type, demand_id):
+            if str(row.get('reservation_key') or '') == new_key:
+                continue
+            self.release_reservation(
+                row['id'],
+                '%s：释放旧预留 %s（新 key=%s）' % (
+                    reason, row.get('reservation_key') or row.get('id'), new_key))
+            released.append(row['id'])
+
+        remaining = [
+            row for row in self._active_by_demand(demand_type, demand_id)
+            if str(row.get('reservation_key') or '') != new_key]
+        self._assert_single_active(demand_type, demand_id, remaining)
+        result = self.create_reservation(data)
+        result['released_ids'] = released
+        return result
+
+    def assert_single_active(self, demand_type: str,
+                             demand_id: Any) -> None:
+        """同 demand 只允许一条活跃预留；供跨店/调拨调用方显式校验。"""
+        self._assert_single_active(
+            demand_type, _to_int(demand_id),
+            self._active_by_demand(demand_type, _to_int(demand_id)))
+
+    def _active_by_demand(self, demand_type: str,
+                          demand_id: int) -> list:
+        return self.ds.query(
+            'SELECT id, reservation_key, location_id, batch_id, status '
+            'FROM %s WHERE demand_object_type = ? AND demand_object_id = ? '
+            'AND status IN (?, ?) ORDER BY id' % RESERVATION_TABLE,
+            [demand_type, demand_id, STATUS_OPEN,
+             STATUS_PARTIALLY_FULFILLED])
+
+    @staticmethod
+    def _assert_single_active(demand_type: str, demand_id: int,
+                              rows: list) -> None:
+        if len(rows) > 1:
+            raise InventoryError(
+                'INV_RESERVATION_DUPLICATE_ACTIVE',
+                '同一需求存在多条活跃预留',
+                {'demand_object_type': demand_type,
+                 'demand_object_id': demand_id,
+                 'reservation_ids': [row.get('id') for row in rows]})
+
     def close_reservation(self, reservation_id: int,
                           reason: str = '') -> Dict[str, Any]:
         """终止履行并保留历史（closed）；已核销量与链路不变。"""
@@ -759,14 +828,17 @@ class InventoryReservationService:
         # P3-1：可用量公式唯一来源 = StockAvailabilityService（数值与旧实现一致）
         availability = self._availability().available_qty(
             org_id, item_id, stock_status=stock_status, segment=segment,
-            location_id=location_id, batch_id=batch_id)
+            location_id=location_id, batch_id=batch_id,
+            max_staleness_minutes=data.get('max_staleness_minutes'))
         on_hand = availability['on_hand']
         reserved = availability['reserved']
+        available = availability['available']
         return {
             'on_hand': on_hand,
             'reserved': reserved,
-            'available_on_hand': on_hand - reserved,
-            'shortage': max(0.0, reserved - on_hand),
+            'available_on_hand': available,
+            'shortage': max(0.0, reserved - available),
+            'snapshot_stale': availability.get('snapshot_stale', False),
             'expected_receipts': 0.0,
             'stock_segment_type': segment['stock_segment_type'],
             'project_id': segment['project_id'],

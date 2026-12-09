@@ -49,6 +49,22 @@ def _to_int(value: Any) -> int:
         return 0
 
 
+def _parse_dt(value: Any) -> Optional[datetime]:
+    text = str(value or '').strip()
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(text.replace('Z', '+00:00')).replace(tzinfo=None)
+    except ValueError:
+        pass
+    for fmt in ('%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M', '%Y-%m-%d'):
+        try:
+            return datetime.strptime(text[:19], fmt)
+        except ValueError:
+            continue
+    return None
+
+
 def _num(value: Any) -> float:
     if value is None or value == '':
         return 0.0
@@ -118,22 +134,62 @@ class StockAvailabilityService:
                       stock_status: Any = None,
                       segment: Optional[Dict[str, Any]] = None,
                       location_id: Any = 0,
-                      batch_id: Any = 0) -> Dict[str, float]:
-        """段内可用量：on_hand − 活跃预留未核销。"""
+                      batch_id: Any = 0,
+                      max_staleness_minutes: Any = None) -> Dict[str, float]:
+        """段内可用量：on_hand − 活跃预留未核销。
+
+        T25 门店冻结口径：`stock_display` / `stock_safety` / `quality_hold`
+        等冻结预留同样落在 `inventory_reservations`，本函数统一扣减，
+        门店与电商共用同一 ATS，不允许渠道各自拼 SQL。
+        `max_staleness_minutes` 是门店库存快照最大容忍时延；
+        快照（余额 updated_at）超时或缺失则可售量直接归零。
+        """
         org = _to_int(org_id)
         item = _to_int(item_id)
         seg = dict(segment or DEFAULT_SEGMENT)
         statuses = _as_statuses(stock_status)
-        on_hand = self._sum_on_hand(org, item, statuses, seg,
-                                    _to_int(location_id),
-                                    _to_int(batch_id))
-        reserved = self._sum_active_reservations(
-            org, item, seg, _to_int(location_id), _to_int(batch_id))
+        loc = _to_int(location_id)
+        batch = _to_int(batch_id)
+        on_hand = self._sum_on_hand(org, item, statuses, seg, loc, batch)
+        reserved = self._sum_active_reservations(org, item, seg, loc, batch)
+        snapshot_stale = self._is_snapshot_stale(
+            org, item, statuses, seg, loc, batch, max_staleness_minutes)
+        available = on_hand - reserved
+        if snapshot_stale:
+            available = 0.0
         return {
             'on_hand': on_hand,
             'reserved': reserved,
-            'available': on_hand - reserved,
+            'available': available,
+            'snapshot_stale': snapshot_stale,
         }
+
+    def _is_snapshot_stale(self, org_id: int, item_id: int,
+                           statuses: Iterable[str], segment: Dict[str, Any],
+                           location_id: int, batch_id: int,
+                           max_staleness_minutes: Any) -> bool:
+        """余额快照新鲜度检查；未配置容忍时延时不判定。"""
+        minutes = _num(max_staleness_minutes)
+        if minutes <= 0:
+            return False
+        placeholders, status_params = stock_status_policy.in_clause(statuses)
+        clause, params = self._segment_clause(segment, prefix='')
+        scope_sql, scope_params = self._scope_clause(location_id, batch_id)
+        try:
+            rows = self.ds.query(
+                'SELECT MAX(updated_at) AS last_at FROM %s '
+                'WHERE org_id = ? AND item_id = ? '
+                'AND stock_status IN (%s) ' % (BAL_TABLE, placeholders)
+                + clause + scope_sql,
+                [org_id, item_id] + status_params + params + scope_params)
+        except Exception as exc:  # noqa: BLE001 - 无法判定时按过期处理
+            logger.debug('[stock_availability] 快照新鲜度查询失败: %s', exc)
+            return True
+        last_at = _parse_dt(rows[0].get('last_at')) if rows else None
+        if last_at is None:
+            return True
+        age_seconds = (datetime.now() - last_at).total_seconds()
+        return age_seconds > minutes * 60
 
     def _sum_on_hand(self, org_id: int, item_id: int,
                      statuses: Iterable[str], segment: Dict[str, Any],
