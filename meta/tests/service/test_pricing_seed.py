@@ -278,55 +278,28 @@ def test_inventory_layers(db, decl, tmp_path):
 
 # ── 声明校验拒绝 ─────────────────────────────────────────────────────────────
 
-def test_validation_rejects_runtime_object(raw):
-    raw['records']['calc_result'] = []
-    with pytest.raises(ValueError, match='D 类'):
-        validate(raw)
+# (变异函数, 期望报错片段) —— 声明校验拒绝矩阵；raw 为每个用例独立 deepcopy
+VALIDATION_ERROR_CASES = [
+    (lambda r: r['records'].__setitem__('calc_result', []), 'D 类'),
+    (lambda r: r['records'].__setitem__('rate_record', []), 'rate_record'),
+    (lambda r: r['records']['rate_type'][0].__setitem__(
+        'lookup_sequence', 1), r'\{bo, code\}'),
+    (lambda r: r['records']['pricing_determination'][0].pop('valid_from'),
+     'valid_from'),
+    (lambda r: r['records']['rate_table'][0].__setitem__('status', 'draft'),
+     'approved'),
+    (lambda r: r['records']['calc_procedure'][0]['steps'][0].__setitem__(
+        'element_type', 'bogus'), '算子'),
+    (lambda r: r['records'].__setitem__(
+        'allocation_rule', [{'code': 'AR_X'}]), '显式空'),
+    (lambda r: r['records']['rate_table'].append(
+        dict(r['records']['rate_table'][0])), '自然键重复'),
+    (lambda r: r.pop('declared_at'), 'declared_at'),
+]
 
 
-def test_validation_rejects_rate_record(raw):
-    raw['records']['rate_record'] = []
-    with pytest.raises(ValueError, match='rate_record'):
-        validate(raw)
-
-
-def test_validation_rejects_numeric_reference(raw):
-    raw['records']['rate_type'][0]['lookup_sequence'] = 1
-    with pytest.raises(ValueError, match=r'\{bo, code\}'):
-        validate(raw)
-
-
-def test_validation_requires_valid_from(raw):
-    raw['records']['pricing_determination'][0].pop('valid_from')
-    with pytest.raises(ValueError, match='valid_from'):
-        validate(raw)
-
-
-def test_validation_rejects_draft_rate_table(raw):
-    raw['records']['rate_table'][0]['status'] = 'draft'
-    with pytest.raises(ValueError, match='approved'):
-        validate(raw)
-
-
-def test_validation_rejects_unknown_operator(raw):
-    raw['records']['calc_procedure'][0]['steps'][0]['element_type'] = 'bogus'
-    with pytest.raises(ValueError, match='算子'):
-        validate(raw)
-
-
-def test_validation_rejects_non_empty_empty_only(raw):
-    raw['records']['allocation_rule'] = [{'code': 'AR_X'}]
-    with pytest.raises(ValueError, match='显式空'):
-        validate(raw)
-
-
-def test_validation_rejects_duplicate_natural_key(raw):
-    raw['records']['rate_table'].append(dict(raw['records']['rate_table'][0]))
-    with pytest.raises(ValueError, match='自然键重复'):
-        validate(raw)
-
-
-def test_validation_requires_declared_at(raw):
-    raw.pop('declared_at')
-    with pytest.raises(ValueError, match='declared_at'):
+@pytest.mark.parametrize("mutate,match", VALIDATION_ERROR_CASES)
+def test_validation_rejects(raw, mutate, match):
+    mutate(raw)
+    with pytest.raises(ValueError, match=match):
         validate(raw)
