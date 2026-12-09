@@ -36,25 +36,7 @@ def client():
     return client
 
 
-@pytest.fixture
-def auth_headers():
-    """获取认证 headers"""
-    from meta.services.token_service import TokenService
-    from meta.services.auth_provider import UserInfo
 
-    user = UserInfo(
-        user_id='1',
-        username='admin',
-        display_name='Admin',
-        email='admin@test.com',
-        roles=['admin'],
-        permissions=['*']
-    )
-    token, _ = TokenService.create_token(user)
-    return {
-        'Content-Type': 'application/json',
-        'Authorization': f'Bearer {token}'
-    }
 
 
 class TestMenuAutoGenerator:
@@ -136,19 +118,19 @@ class TestMenuAutoGenerator:
 class TestMenuAPI:
     """Menu API 测试"""
 
-    def test_get_menu_tree(self, client, auth_headers):
+    def test_get_menu_tree(self, client, admin_headers):
         """获取菜单树"""
         response = client.get(
             '/api/v1/menu-permission/visible',
-            headers=auth_headers
+            headers=admin_headers
         )
         assert response.status_code in [200, 401, 403, 404]
 
-    def test_get_menu_categories(self, client, auth_headers):
+    def test_get_menu_categories(self, client, admin_headers):
         """获取菜单分类"""
         response = client.get(
             '/api/v1/menu-permission/menus',
-            headers=auth_headers
+            headers=admin_headers
         )
         assert response.status_code in [200, 401, 403, 404]
 

@@ -20,8 +20,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirna
 
 from meta.core.datasource import get_data_source
 from meta.tests.test_utils import get_test_db_path
-from meta.services.auth_provider import UserInfo
-from meta.services.token_service import TokenService
 
 
 @pytest.fixture(scope='module')
@@ -31,17 +29,7 @@ def app():
     return _app
 
 
-@pytest.fixture(scope='module')
-def auth_headers():
-    test_user = UserInfo(
-        user_id='1', username='test_user', display_name='Test User',
-        email='test@test.com', roles=['admin'], permissions=['*']
-    )
-    token, _ = TokenService.create_token(test_user)
-    return {
-        'Content-Type': 'application/json',
-        'Authorization': f'Bearer {token}'
-    }
+
 
 
 def _extract_list_data(resp_json):
@@ -68,7 +56,7 @@ def _pick_version_id():
 class TestTreeNodeSelectionToList:
     """端到端：树节点选择 -> 列表过滤"""
 
-    def test_01_domain_selection_shows_domains(self, app, auth_headers):
+    def test_01_domain_selection_shows_domains(self, app, admin_headers):
         client = app.test_client()
         vid = _pick_version_id()
         if vid is None:
@@ -84,7 +72,7 @@ class TestTreeNodeSelectionToList:
 
         qs = f"version_id={vid}&page_size=100"
 
-        resp = client.get(f"/api/v2/bo/domain?{qs}", headers=auth_headers)
+        resp = client.get(f"/api/v2/bo/domain?{qs}", headers=admin_headers)
         data = resp.get_json()
 
         assert data.get('success'), "API should succeed"
@@ -96,7 +84,7 @@ class TestTreeNodeSelectionToList:
         for did in [int(d) for d in domain_ids]:
             assert did in returned_ids, f"Domain {did} should be in results"
 
-    def test_02_sub_domain_selection_shows_sub_domains(self, app, auth_headers):
+    def test_02_sub_domain_selection_shows_sub_domains(self, app, admin_headers):
         client = app.test_client()
         vid = _pick_version_id()
         if vid is None:
@@ -123,7 +111,7 @@ class TestTreeNodeSelectionToList:
 
         qs = f"domain_id={domain_id}&page_size=100"
 
-        resp = client.get(f"/api/v2/bo/sub_domain?{qs}", headers=auth_headers)
+        resp = client.get(f"/api/v2/bo/sub_domain?{qs}", headers=admin_headers)
         data = resp.get_json()
 
         assert data.get('success'), "API should succeed"
@@ -135,7 +123,7 @@ class TestTreeNodeSelectionToList:
         for sdid in [int(d) for d in sub_domain_ids]:
             assert sdid in returned_ids, f"SubDomain {sdid} should be in results"
 
-    def test_03_sub_domain_selection_filters_business_objects(self, app, auth_headers):
+    def test_03_sub_domain_selection_filters_business_objects(self, app, admin_headers):
         client = app.test_client()
         ds = get_data_source("sqlite", database=get_test_db_path())
 
@@ -152,12 +140,12 @@ class TestTreeNodeSelectionToList:
         sm_id, sub_domain_id = sm_with_bo
         vid = _pick_version_id()
 
-        resp = client.get(f"/api/v2/bo/business_object?version_id={vid}&sub_domain_id={sub_domain_id}", headers=auth_headers)
+        resp = client.get(f"/api/v2/bo/business_object?version_id={vid}&sub_domain_id={sub_domain_id}", headers=admin_headers)
         data = resp.get_json()
 
         assert data.get('success'), "API should succeed"
 
-    def test_04_mixed_selection_domain_tab(self, app, auth_headers):
+    def test_04_mixed_selection_domain_tab(self, app, admin_headers):
         client = app.test_client()
         ds = get_data_source("sqlite", database=get_test_db_path())
         vid = _pick_version_id()
@@ -182,7 +170,7 @@ class TestTreeNodeSelectionToList:
 
         qs = f"version_id={vid}&page_size=100"
 
-        resp = client.get(f"/api/v2/bo/domain?{qs}", headers=auth_headers)
+        resp = client.get(f"/api/v2/bo/domain?{qs}", headers=admin_headers)
         data = resp.get_json()
 
         assert data.get('success'), "API should succeed"
@@ -193,7 +181,7 @@ class TestTreeNodeSelectionToList:
         assert domain_id in returned_ids, \
             f"Domain {domain_id} should be in results"
 
-    def test_05_leaf_domain_included(self, app, auth_headers):
+    def test_05_leaf_domain_included(self, app, admin_headers):
         client = app.test_client()
         ds = get_data_source("sqlite", database=get_test_db_path())
         vid = _pick_version_id()
@@ -217,7 +205,7 @@ class TestTreeNodeSelectionToList:
 
         qs = f"version_id={vid}&page_size=100"
 
-        resp = client.get(f"/api/v2/bo/domain?{qs}", headers=auth_headers)
+        resp = client.get(f"/api/v2/bo/domain?{qs}", headers=admin_headers)
         data = resp.get_json()
 
         items, total = _extract_list_data(data)
@@ -228,7 +216,7 @@ class TestTreeNodeSelectionToList:
             assert leaf_id in returned_ids, \
                 f"Leaf domain {leaf_id} (no sub_domains) should be in results"
 
-    def test_06_service_module_selection(self, app, auth_headers):
+    def test_06_service_module_selection(self, app, admin_headers):
         client = app.test_client()
         ds = get_data_source("sqlite", database=get_test_db_path())
         vid = _pick_version_id()
@@ -245,7 +233,7 @@ class TestTreeNodeSelectionToList:
 
         qs = f"version_id={vid}&" + "&".join([f"service_module_id={sid}" for sid in sm_ids])
 
-        resp = client.get(f"/api/v2/bo/service_module?{qs}", headers=auth_headers)
+        resp = client.get(f"/api/v2/bo/service_module?{qs}", headers=admin_headers)
         data = resp.get_json()
 
         assert data.get('success'), "API should succeed"
@@ -253,7 +241,7 @@ class TestTreeNodeSelectionToList:
         assert total >= len(sm_ids), \
             f"Expected at least {len(sm_ids)} service_modules, got {total}"
 
-    def test_07_full_flow_simulation(self, app, auth_headers):
+    def test_07_full_flow_simulation(self, app, admin_headers):
         client = app.test_client()
         ds = get_data_source("sqlite", database=get_test_db_path())
         vid = _pick_version_id()
@@ -269,7 +257,7 @@ class TestTreeNodeSelectionToList:
 
         domain_id, domain_name = domain
 
-        resp1 = client.get(f"/api/v2/bo/domain?version_id={vid}&page_size=100", headers=auth_headers)
+        resp1 = client.get(f"/api/v2/bo/domain?version_id={vid}&page_size=100", headers=admin_headers)
         data1 = resp1.get_json()
         assert data1.get('success')
         _, total1 = _extract_list_data(data1)
@@ -283,10 +271,10 @@ class TestTreeNodeSelectionToList:
         if sub_domain:
             sub_domain_id, sub_domain_name = sub_domain
 
-            resp2 = client.get(f"/api/v2/bo/sub_domain?version_id={vid}&sub_domain_id={sub_domain_id}", headers=auth_headers)
+            resp2 = client.get(f"/api/v2/bo/sub_domain?version_id={vid}&sub_domain_id={sub_domain_id}", headers=admin_headers)
             data2 = resp2.get_json()
             assert data2.get('success')
 
-            resp3 = client.get(f"/api/v2/bo/business_object?version_id={vid}&sub_domain_id={sub_domain_id}", headers=auth_headers)
+            resp3 = client.get(f"/api/v2/bo/business_object?version_id={vid}&sub_domain_id={sub_domain_id}", headers=admin_headers)
             data3 = resp3.get_json()
             assert data3.get('success')

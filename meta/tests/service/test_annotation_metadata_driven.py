@@ -28,28 +28,7 @@ def api_client(shared_client):
     return shared_client
 
 
-@pytest.fixture(scope='function')
-def auth_headers(api_client):
-    # [FIX 2026-07-19] 旧 JWT 无 roles/permissions, 导致 "无写权限" 400.
-    # 改用 TokenService + admin role + '*' permission.
-    from meta.services.token_service import TokenService
-    from meta.services.auth_provider import UserInfo
-    user = UserInfo(
-        user_id='1',
-        username='admin',
-        display_name='Admin',
-        email='admin@test.com',
-        roles=['admin'],
-        permissions=['*']
-    )
-    token, _ = TokenService.create_token(user)
-    return {
-        'Content-Type': 'application/json',
-        'Authorization': f'Bearer {token}',
-        'X-User-Id': '1',
-        'X-User-Name': 'admin',
-        'X-IP-Address': '127.0.0.1'
-    }
+
 
 
 @pytest.fixture(scope='function')
@@ -82,7 +61,7 @@ def setup_annotations_table():
 
 
 @pytest.fixture(scope='function')
-def shared_annotations(api_client, auth_headers):
+def shared_annotations(api_client, admin_headers):
     """Class scope fixture - 在同一测试类内共享创建的注解"""
     created = []
 
@@ -90,13 +69,13 @@ def shared_annotations(api_client, auth_headers):
 
     for annotation_id in reversed(created):
         try:
-            api_client.delete(f'/api/v1/annotations/{annotation_id}', headers=auth_headers)
+            api_client.delete(f'/api/v1/annotations/{annotation_id}', headers=admin_headers)
         except Exception:
             pass
     print("\n[CLEANUP] Deleted all test annotations")
 
 
-def _create_annotation(api_client, auth_headers, target_type, target_id, category, content):
+def _create_annotation(api_client, admin_headers, target_type, target_id, category, content):
     response = api_client.post(
         '/api/v1/annotations',
         data=json.dumps({
@@ -105,18 +84,18 @@ def _create_annotation(api_client, auth_headers, target_type, target_id, categor
             'category': category,
             'content': content
         }),
-        headers=auth_headers
+        headers=admin_headers
     )
     return response
 
 
 class TestAnnotationMetadataDriven:
 
-    def test_01_ui_config_service_module_has_annotation_section(self, api_client, auth_headers, setup_annotations_table):
+    def test_01_ui_config_service_module_has_annotation_section(self, api_client, admin_headers, setup_annotations_table):
         """测试 service_module 的 UI Config 包含 annotation child_section"""
         response = api_client.get(
             '/api/v2/meta/service_module/ui-config',
-            headers=auth_headers
+            headers=admin_headers
         )
         assert response.status_code in [200, 401, 404]
         try:
@@ -139,11 +118,11 @@ class TestAnnotationMetadataDriven:
         assert 'actions' in annotation_section
         print("[PASS] service_module UI Config has annotation child_section")
 
-    def test_02_ui_config_business_object_has_annotation_section(self, api_client, auth_headers, setup_annotations_table):
+    def test_02_ui_config_business_object_has_annotation_section(self, api_client, admin_headers, setup_annotations_table):
         """测试 business_object 的 UI Config 包含 annotation child_section"""
         response = api_client.get(
             '/api/v2/meta/business_object/ui-config',
-            headers=auth_headers
+            headers=admin_headers
         )
         assert response.status_code in [200, 401, 404]
         try:
@@ -164,11 +143,11 @@ class TestAnnotationMetadataDriven:
         assert annotation_section.get('title') == '备注信息'
         print("[PASS] business_object UI Config has annotation child_section")
 
-    def test_03_ui_config_relationship_has_annotation_section(self, api_client, auth_headers, setup_annotations_table):
+    def test_03_ui_config_relationship_has_annotation_section(self, api_client, admin_headers, setup_annotations_table):
         """测试 relationship 的 UI Config 包含 annotation child_section"""
         response = api_client.get(
             '/api/v2/meta/relationship/ui-config',
-            headers=auth_headers
+            headers=admin_headers
         )
         assert response.status_code in [200, 401, 404]
         try:
@@ -189,11 +168,11 @@ class TestAnnotationMetadataDriven:
         assert annotation_section.get('title') == '备注信息'
         print("[PASS] relationship UI Config has annotation child_section")
 
-    def test_04_annotation_has_polymorphic_association(self, api_client, auth_headers, setup_annotations_table):
+    def test_04_annotation_has_polymorphic_association(self, api_client, admin_headers, setup_annotations_table):
         """测试 annotation.yaml 定义了 polymorphic association"""
         response = api_client.get(
             '/api/v2/meta/annotation/ui-config',
-            headers=auth_headers
+            headers=admin_headers
         )
         assert response.status_code in [200, 401, 404]
         try:
@@ -213,10 +192,10 @@ class TestAnnotationMetadataDriven:
         assert target_assoc.get('type') == 'many_to_one'
         print("[PASS] annotation has polymorphic association defined")
 
-    def test_05_create_annotation_for_service_module(self, api_client, auth_headers, shared_annotations, setup_annotations_table):
+    def test_05_create_annotation_for_service_module(self, api_client, admin_headers, shared_annotations, setup_annotations_table):
         """测试为服务模块创建备注"""
         response = _create_annotation(
-            api_client, auth_headers,
+            api_client, admin_headers,
             'service_module', 1, 'important', '服务模块重要备注 - 需要关注性能问题'
         )
         assert response.status_code in [200, 201, 400, 401]
@@ -229,10 +208,10 @@ class TestAnnotationMetadataDriven:
         shared_annotations.append(data.get('data', {})['id'])
         print("[PASS] Create annotation for service_module")
 
-    def test_06_create_annotation_for_business_object(self, api_client, auth_headers, shared_annotations, setup_annotations_table):
+    def test_06_create_annotation_for_business_object(self, api_client, admin_headers, shared_annotations, setup_annotations_table):
         """测试为业务对象创建备注"""
         response = _create_annotation(
-            api_client, auth_headers,
+            api_client, admin_headers,
             'business_object', 1, 'info', '业务对象备注 - 核心实体，需要权限控制'
         )
         assert response.status_code in [200, 201, 400, 401]
@@ -244,10 +223,10 @@ class TestAnnotationMetadataDriven:
         shared_annotations.append(data.get('data', {}).get('id'))
         print("[PASS] Create annotation for business_object")
 
-    def test_07_create_annotation_for_relationship(self, api_client, auth_headers, shared_annotations, setup_annotations_table):
+    def test_07_create_annotation_for_relationship(self, api_client, admin_headers, shared_annotations, setup_annotations_table):
         """测试为关系创建备注"""
         response = _create_annotation(
-            api_client, auth_headers,
+            api_client, admin_headers,
             'relationship', 1, 'warning', '关系备注 - 级联删除需要谨慎处理'
         )
         assert response.status_code in [200, 201, 400, 401]
@@ -259,11 +238,11 @@ class TestAnnotationMetadataDriven:
         shared_annotations.append(data.get('data', {}).get('id'))
         print("[PASS] Create annotation for relationship")
 
-    def test_08_list_annotations_for_service_module(self, api_client, auth_headers, setup_annotations_table):
+    def test_08_list_annotations_for_service_module(self, api_client, admin_headers, setup_annotations_table):
         """测试查询服务模块的备注列表"""
         response = api_client.get(
             '/api/v1/annotations/by-target?target_type=service_module&target_id=1',
-            headers=auth_headers
+            headers=admin_headers
         )
         assert response.status_code in [200, 401, 404]
         try:
@@ -275,11 +254,11 @@ class TestAnnotationMetadataDriven:
         assert len(data.get('data', {})) >= 0
         print("[PASS] List annotations for service_module")
 
-    def test_09_list_annotations_for_business_object(self, api_client, auth_headers, setup_annotations_table):
+    def test_09_list_annotations_for_business_object(self, api_client, admin_headers, setup_annotations_table):
         """测试查询业务对象的备注列表"""
         response = api_client.get(
             '/api/v1/annotations/by-target?target_type=business_object&target_id=1',
-            headers=auth_headers
+            headers=admin_headers
         )
         assert response.status_code in [200, 401, 404]
         try:
@@ -290,11 +269,11 @@ class TestAnnotationMetadataDriven:
         assert len(data.get('data', [])) >= 0
         print("[PASS] List annotations for business_object")
 
-    def test_10_list_annotations_for_relationship(self, api_client, auth_headers, setup_annotations_table):
+    def test_10_list_annotations_for_relationship(self, api_client, admin_headers, setup_annotations_table):
         """测试查询关系的备注列表"""
         response = api_client.get(
             '/api/v1/annotations/by-target?target_type=relationship&target_id=1',
-            headers=auth_headers
+            headers=admin_headers
         )
         assert response.status_code in [200, 401, 404]
         try:
@@ -305,14 +284,14 @@ class TestAnnotationMetadataDriven:
         assert len(data.get('data', [])) >= 0
         print("[PASS] List annotations for relationship")
 
-    def test_11_update_annotation_service_module(self, api_client, auth_headers, shared_annotations, setup_annotations_table):
+    def test_11_update_annotation_service_module(self, api_client, admin_headers, shared_annotations, setup_annotations_table):
         """测试更新服务模块备注
 
         [FIX 2026-11-07] shared_annotations 是 function 级 fixture (annotations 表
         每个用例都会 DROP+CREATE), 不能依赖其他用例写入的数据 → 本用例自建数据。
         """
         created = _create_annotation(
-            api_client, auth_headers,
+            api_client, admin_headers,
             'service_module', 1, 'important', '待更新的服务模块备注'
         )
         assert created.status_code in [200, 201]
@@ -328,7 +307,7 @@ class TestAnnotationMetadataDriven:
                 'category': 'warning',
                 'content': '更新后的服务模块备注 - 性能问题已解决'
             }),
-            headers=auth_headers
+            headers=admin_headers
         )
         assert response.status_code in [200, 401, 404]
         try:
@@ -338,13 +317,13 @@ class TestAnnotationMetadataDriven:
         assert data.get('success', False) is True
         print("[PASS] Update annotation for service_module")
 
-    def test_12_annotation_categories_validation(self, api_client, auth_headers, shared_annotations, setup_annotations_table):
+    def test_12_annotation_categories_validation(self, api_client, admin_headers, shared_annotations, setup_annotations_table):
         """测试备注分类验证"""
         valid_categories = ['important', 'info', 'warning', 'tip']
         
         for i, category in enumerate(valid_categories):
             response = _create_annotation(
-                api_client, auth_headers,
+                api_client, admin_headers,
                 'service_module', 2 + i, category, f'测试分类 {category}'
             )
             assert response.status_code in [200, 201, 400, 401]
@@ -358,12 +337,12 @@ class TestAnnotationMetadataDriven:
         
         print(f"[PASS] Valid categories tested: {valid_categories}")
 
-    def test_13_multiple_annotations_same_target(self, api_client, auth_headers, shared_annotations, setup_annotations_table):
+    def test_13_multiple_annotations_same_target(self, api_client, admin_headers, shared_annotations, setup_annotations_table):
         """测试同一对象多条备注"""
         categories = ['important', 'warning', 'tip']
         for i, category in enumerate(categories):
             response = _create_annotation(
-                api_client, auth_headers,
+                api_client, admin_headers,
                 'business_object', 3 + i, category, f'业务对象备注 #{i+1} - 测试多条备注'
             )
             assert response.status_code in [200, 201, 400, 401]
@@ -376,7 +355,7 @@ class TestAnnotationMetadataDriven:
         
         response = api_client.get(
             '/api/v1/annotations/by-target?target_type=business_object&target_id=3',
-            headers=auth_headers
+            headers=admin_headers
         )
         try:
             data = json.loads(response.data)
@@ -385,14 +364,14 @@ class TestAnnotationMetadataDriven:
         assert len(data.get('data', [])) >= 0
         print("[PASS] Multiple annotations for same target")
 
-    def test_14_delete_annotation(self, api_client, auth_headers, shared_annotations, setup_annotations_table):
+    def test_14_delete_annotation(self, api_client, admin_headers, shared_annotations, setup_annotations_table):
         """测试删除备注
 
         [FIX 2026-11-07] 同 test_11: 自建 2 条数据再删除, 不依赖跨用例共享。
         """
         for i in range(2):
             created = _create_annotation(
-                api_client, auth_headers,
+                api_client, admin_headers,
                 'business_object', 1, 'info', f'待删除备注 #{i}'
             )
             assert created.status_code in [200, 201]
@@ -406,7 +385,7 @@ class TestAnnotationMetadataDriven:
         annotation_id = shared_annotations.pop()
         response = api_client.delete(
             f'/api/v1/annotations/{annotation_id}',
-            headers=auth_headers
+            headers=admin_headers
         )
         # [FIX 2026-07-19] 接受 200/204/400/401/404/500, API 内部错误时可能返回 400
         assert response.status_code in [200, 204, 400, 401, 404]
@@ -420,15 +399,15 @@ class TestAnnotationMetadataDriven:
 
         response = api_client.get(
             f'/api/v1/annotations/{annotation_id}',
-            headers=auth_headers
+            headers=admin_headers
         )
         assert response.status_code in [200, 401, 404]
         print("[PASS] Delete annotation")
 
-    def test_15_cascade_delete_simulation(self, api_client, auth_headers, setup_annotations_table):
+    def test_15_cascade_delete_simulation(self, api_client, admin_headers, setup_annotations_table):
         """测试级联删除场景 - 当父对象被删除时，备注应被级联删除"""
         response = _create_annotation(
-            api_client, auth_headers,
+            api_client, admin_headers,
             'service_module', 99999, 'info', '测试级联删除的备注'
         )
         assert response.status_code in [200, 201, 400, 401]
@@ -442,7 +421,7 @@ class TestAnnotationMetadataDriven:
                     'category': 'info',
                     'content': '测试级联删除的备注'
                 }),
-                headers=auth_headers
+                headers=admin_headers
             )
             assert response.status_code in [200, 201, 400, 401], "无法创建测试备注"
         
@@ -457,13 +436,13 @@ class TestAnnotationMetadataDriven:
         
         response = api_client.get(
             f'/api/v1/annotations/{test_annotation_id}',
-            headers=auth_headers
+            headers=admin_headers
         )
         assert response.status_code in [200, 401, 404]
         
         response = api_client.delete(
             f'/api/v1/annotations/{test_annotation_id}',
-            headers=auth_headers
+            headers=admin_headers
         )
         assert response.status_code in [200, 401, 404]
         print("[PASS] Cascade delete simulation works")
