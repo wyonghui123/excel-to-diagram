@@ -35,15 +35,36 @@ pytestmark = pytest.mark.unit
 NOW = datetime(2026, 6, 1, 12, 0, 0)
 
 
-@pytest.fixture()
-def db_path(tmp_path):
-    path = tmp_path / 'retention.db'
+def _prepare_retention_schema(path):
+    """v464 + v466 迁移链（模板只跑一次）。"""
     sqlite3.connect(str(path)).close()
     from meta.migrations.v464__access_audit_log import migrate as migrate_v464
 
     assert migrate_v464(str(path)) is True
     assert migrate_v466(str(path)) is True
+
+
+@pytest.fixture(scope="module")
+def _retention_db_template(tmp_path_factory):
+    path = tmp_path_factory.mktemp("audit_retention_tpl") / 'retention.db'
+    _prepare_retention_schema(path)
     return path
+
+
+@pytest.fixture()
+def db_path(tmp_path, _retention_db_template):
+    """独立迁移后库副本（用例间完全隔离）。"""
+    dest = tmp_path / 'retention.db'
+    src = sqlite3.connect(str(_retention_db_template))
+    try:
+        dst = sqlite3.connect(str(dest))
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+    finally:
+        src.close()
+    return dest
 
 
 @pytest.fixture()
