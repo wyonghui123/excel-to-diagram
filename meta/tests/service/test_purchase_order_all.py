@@ -171,78 +171,48 @@ def _insert_order(conn, **overrides):
 
 # ---------------- 头 ----------------
 
-def test_create_requires_order_no(ds):
+@pytest.mark.parametrize(
+    'overrides, rule',
+    [
+        ({'order_no': None}, 'PO_ORDER_NO_MISSING'),
+        ({'document_type_id': None}, 'PO_DOCUMENT_TYPE_REQUIRED'),
+        ({'document_type_id': 2}, 'PO_TYPE_SCOPE_MISMATCH'),
+        ({'supplier_party_id': None}, 'PO_REQUIRED_MISSING'),
+        ({'exchange_rate': 7.2}, 'PO_EXCHANGE_RATE_DATE_REQUIRED'),
+    ],
+    ids=['order_no', 'document_type', 'type_scope', 'supplier',
+         'exchange_rate_date'],
+)
+def test_create_validation(ds, overrides, rule):
     guard = PurchaseOrderGuardService(ds)
     _expect_rule(lambda: guard.validate_order_write(
-        _order(order_no=None), is_create=True), 'PO_ORDER_NO_MISSING')
-
-
-def test_create_requires_document_type(ds):
-    guard = PurchaseOrderGuardService(ds)
-    _expect_rule(lambda: guard.validate_order_write(
-        _order(document_type_id=None), is_create=True), 'PO_DOCUMENT_TYPE_REQUIRED')
-
-
-def test_create_rejects_header_type_other_scope(ds):
-    guard = PurchaseOrderGuardService(ds)
-    _expect_rule(lambda: guard.validate_order_write(
-        _order(document_type_id=2), is_create=True), 'PO_TYPE_SCOPE_MISMATCH')
-
-
-def test_create_requires_supplier_org_currency(ds):
-    guard = PurchaseOrderGuardService(ds)
-    _expect_rule(lambda: guard.validate_order_write(
-        _order(supplier_party_id=None), is_create=True), 'PO_REQUIRED_MISSING')
-
-
-def test_exchange_rate_needs_date_when_not_one(ds):
-    guard = PurchaseOrderGuardService(ds)
-    _expect_rule(lambda: guard.validate_order_write(
-        _order(exchange_rate=7.2), is_create=True),
-        'PO_EXCHANGE_RATE_DATE_REQUIRED')
-
-
-def test_order_no_is_immutable(conn, ds):
-    guard = PurchaseOrderGuardService(ds)
-    old = _order()
-    _expect_rule(lambda: guard.validate_order_write(
-        dict(old, order_no='PO-OTHER'), old_data=old), 'PO_ORDER_NO_IMMUTABLE')
+        _order(**overrides), is_create=True), rule)
 
 
 # R-PO-2 / R-PO-7 的头字段冻结已收敛到 purchase_order.yaml 的声明式守卫，
 # 等价断言见 test_declarative_guard.py（test_purchase_order_yaml_*）。
 
 
-def test_invalid_status_transition(conn, ds):
+@pytest.mark.parametrize(
+    'old_overrides, new_overrides, rule',
+    [
+        ({}, {'order_no': 'PO-OTHER'}, 'PO_ORDER_NO_IMMUTABLE'),
+        ({}, {'status': 'confirmed'}, 'PO_STATUS_TRANSITION_INVALID'),
+        ({'status': 'submitted', 'approval_status': 'pending'},
+         {'status': 'confirmed'}, 'PO_APPROVAL_PENDING'),
+        ({'supplier_party_id': 99}, {'status': 'submitted'},
+         'PO_SUPPLIER_VENDOR_RELATION_MISSING'),
+        ({'purchase_org_id': 9}, {'status': 'submitted'},
+         'PO_PURCHASE_ORG_FUNCTION_MISSING'),
+    ],
+    ids=['order_no_immutable', 'status_transition', 'approval_pending',
+         'vendor_relation', 'purchase_org'],
+)
+def test_order_write_guard(conn, ds, old_overrides, new_overrides, rule):
     guard = PurchaseOrderGuardService(ds)
-    old = _order()
+    old = _order(**old_overrides)
     _expect_rule(lambda: guard.validate_order_write(
-        dict(old, status='confirmed'), old_data=old),
-        'PO_STATUS_TRANSITION_INVALID')
-
-
-def test_confirm_blocked_when_approval_pending(conn, ds):
-    """R-PO-12：approval_status=pending 时禁止 confirm。"""
-    guard = PurchaseOrderGuardService(ds)
-    old = _order(status='submitted', approval_status='pending')
-    _expect_rule(lambda: guard.validate_order_write(
-        dict(old, status='confirmed'), old_data=old), 'PO_APPROVAL_PENDING')
-
-
-def test_submit_requires_vendor_relation(conn, ds):
-    guard = PurchaseOrderGuardService(ds)
-    old = _order(supplier_party_id=99)
-    _expect_rule(lambda: guard.validate_order_write(
-        dict(old, status='submitted'), old_data=old),
-        'PO_SUPPLIER_VENDOR_RELATION_MISSING')
-
-
-def test_submit_requires_purchasing_org(conn, ds):
-    guard = PurchaseOrderGuardService(ds)
-    old = _order(purchase_org_id=9)
-    _expect_rule(lambda: guard.validate_order_write(
-        dict(old, status='submitted'), old_data=old),
-        'PO_PURCHASE_ORG_FUNCTION_MISSING')
+        dict(old, **new_overrides), old_data=old), rule)
 
 
 def test_delete_only_draft(conn, ds):
@@ -304,11 +274,21 @@ def _line(**overrides):
     return row
 
 
-def test_line_qty_must_be_positive(conn, ds):
+@pytest.mark.parametrize(
+    'overrides, rule',
+    [
+        ({'qty': 0}, 'PO_LINE_QTY_POSITIVE'),
+        ({'line_type_id': 112, 'item_id': None, 'uom_id': None,
+          'description': None}, 'PO_LINE_DESCRIPTION_REQUIRED'),
+        ({'line_type_id': 114}, 'PO_TYPE_SCOPE_MISMATCH'),
+    ],
+    ids=['qty_positive', 'non_material_description', 'line_type_scope'],
+)
+def test_line_create_validation(conn, ds, overrides, rule):
     _insert_order(conn)
     guard = PurchaseOrderGuardService(ds)
     _expect_rule(lambda: guard.validate_line_write(
-        _line(qty=0), is_create=True), 'PO_LINE_QTY_POSITIVE')
+        _line(**overrides), is_create=True), rule)
 
 
 def test_material_line_requires_item_and_uom(conn, ds):
@@ -318,21 +298,6 @@ def test_material_line_requires_item_and_uom(conn, ds):
         _line(item_id=None), is_create=True), 'PO_LINE_ITEM_REQUIRED')
     _expect_rule(lambda: guard.validate_line_write(
         _line(uom_id=None), is_create=True), 'PO_LINE_UOM_REQUIRED')
-
-
-def test_non_material_line_requires_description(conn, ds):
-    _insert_order(conn)
-    guard = PurchaseOrderGuardService(ds)
-    _expect_rule(lambda: guard.validate_line_write(
-        _line(line_type_id=112, item_id=None, uom_id=None, description=None),
-        is_create=True), 'PO_LINE_DESCRIPTION_REQUIRED')
-
-
-def test_line_type_must_belong_to_purchase_order(conn, ds):
-    _insert_order(conn)
-    guard = PurchaseOrderGuardService(ds)
-    _expect_rule(lambda: guard.validate_line_write(
-        _line(line_type_id=114), is_create=True), 'PO_TYPE_SCOPE_MISMATCH')
 
 
 def test_line_create_only_draft_order(conn, ds):
@@ -534,20 +499,20 @@ def test_schedule_qty_not_below_consumed_allowed(billing_conn):
         dict(old, promised_qty=6.0), old_data=old, is_create=False) is None
 
 
-def test_non_recoverable_tax_requires_tax_code(conn, ds):
+@pytest.mark.parametrize(
+    'overrides, rule',
+    [
+        ({'tax_recoverable': 0, 'tax_code_id': None}, 'PO_TAX_CODE_REQUIRED'),
+        ({'price_source': 'agreement', 'price_trace': None},
+         'PO_PRICE_TRACE_REQUIRED'),
+    ],
+    ids=['tax_code', 'price_trace'],
+)
+def test_line_pricing_validation(conn, ds, overrides, rule):
     _insert_order(conn)
     guard = PurchaseOrderGuardService(ds)
     _expect_rule(lambda: guard.validate_line_write(
-        _line(tax_recoverable=0, tax_code_id=None), is_create=True),
-        'PO_TAX_CODE_REQUIRED')
-
-
-def test_price_source_requires_trace(conn, ds):
-    _insert_order(conn)
-    guard = PurchaseOrderGuardService(ds)
-    _expect_rule(lambda: guard.validate_line_write(
-        _line(price_source='agreement', price_trace=None), is_create=True),
-        'PO_PRICE_TRACE_REQUIRED')
+        _line(**overrides), is_create=True), rule)
 
 
 def test_source_structure_must_match_item(conn, ds):
