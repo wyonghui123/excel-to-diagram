@@ -55,14 +55,11 @@ class TestAPIPerformance:
         with test_app.test_client() as client:
             yield client
     
-    @pytest.fixture
-    def auth_headers(self, perf_auth_headers):
-        """认证头（真实 JWT，v2 API 只接受可验证 token）"""
-        return perf_auth_headers
+    
     
     @pytest.mark.performance
     @pytest.mark.api_perf
-    def test_list_api_performance(self, api_client, auth_headers, performance_timer):
+    def test_list_api_performance(self, api_client, perf_auth_headers, performance_timer):
         """测试列表 API 性能"""
         timer = performance_timer("list_api")
         
@@ -70,7 +67,7 @@ class TestAPIPerformance:
             timer.start()
             response = api_client.get(
                 "/api/v1/business_objects",
-                headers=auth_headers,
+                headers=perf_auth_headers,
                 query_string={"page": 1, "page_size": 20}
             )
             timer.stop()
@@ -86,7 +83,7 @@ class TestAPIPerformance:
     
     @pytest.mark.performance
     @pytest.mark.api_perf
-    def test_detail_api_performance(self, api_client, auth_headers, performance_timer):
+    def test_detail_api_performance(self, api_client, perf_auth_headers, performance_timer):
         """测试详情 API 性能"""
         timer = performance_timer("detail_api")
         
@@ -94,7 +91,7 @@ class TestAPIPerformance:
             timer.start()
             response = api_client.get(
                 "/api/v1/business_objects/1",
-                headers=auth_headers
+                headers=perf_auth_headers
             )
             timer.stop()
         
@@ -108,7 +105,7 @@ class TestAPIPerformance:
     
     @pytest.mark.performance
     @pytest.mark.api_perf
-    def test_create_api_performance(self, api_client, auth_headers, performance_timer, perf_db_with_user):
+    def test_create_api_performance(self, api_client, perf_auth_headers, performance_timer, perf_db_with_user):
         """测试创建 API 性能"""
         timer = performance_timer("create_api")
         
@@ -132,7 +129,7 @@ class TestAPIPerformance:
             timer.start()
             response = api_client.post(
                 "/api/v1/business_objects",
-                headers=auth_headers,
+                headers=perf_auth_headers,
                 json=data
             )
             timer.stop()
@@ -146,7 +143,7 @@ class TestAPIPerformance:
     
     @pytest.mark.performance
     @pytest.mark.api_perf
-    def test_update_api_performance(self, api_client, auth_headers, performance_timer):
+    def test_update_api_performance(self, api_client, perf_auth_headers, performance_timer):
         """测试更新 API 性能"""
         timer = performance_timer("update_api")
         
@@ -159,7 +156,7 @@ class TestAPIPerformance:
             timer.start()
             response = api_client.put(
                 "/api/v1/business_objects/{0}".format((i % 10) + 1),
-                headers=auth_headers,
+                headers=perf_auth_headers,
                 json=data
             )
             timer.stop()
@@ -173,7 +170,7 @@ class TestAPIPerformance:
     
     @pytest.mark.performance
     @pytest.mark.api_perf
-    def test_filter_api_performance(self, api_client, auth_headers, performance_timer, perf_db_with_user):
+    def test_filter_api_performance(self, api_client, perf_auth_headers, performance_timer, perf_db_with_user):
         """测试筛选 API 性能"""
         timer = performance_timer("filter_api")
         
@@ -192,7 +189,7 @@ class TestAPIPerformance:
                 timer.start()
                 response = api_client.get(
                     "/api/v2/bo/business_object",
-                    headers=auth_headers,
+                    headers=perf_auth_headers,
                     query_string=params
                 )
                 timer.stop()
@@ -208,7 +205,7 @@ class TestAPIPerformance:
     
     @pytest.mark.performance
     @pytest.mark.api_perf
-    def test_search_api_performance(self, api_client, auth_headers, performance_timer):
+    def test_search_api_performance(self, api_client, perf_auth_headers, performance_timer):
         """测试搜索 API 性能"""
         timer = performance_timer("search_api")
         
@@ -219,7 +216,7 @@ class TestAPIPerformance:
                 timer.start()
                 response = api_client.get(
                     "/api/v2/bo/business_object",
-                    headers=auth_headers,
+                    headers=perf_auth_headers,
                     query_string={"keyword": term}
                 )
                 timer.stop()
@@ -268,21 +265,18 @@ class TestAPIBenchmark:
         with test_app.test_client() as client:
             yield client
     
-    @pytest.fixture
-    def auth_headers(self, perf_auth_headers):
-        """认证头（真实 JWT，v2 API 只接受可验证 token）"""
-        return perf_auth_headers
+    
     
     @pytest.mark.performance
     @pytest.mark.benchmark
-    def test_api_benchmark(self, api_client, auth_headers, performance_benchmark):
+    def test_api_benchmark(self, api_client, perf_auth_headers, performance_benchmark):
         """API 性能基准测试"""
         benchmark = performance_benchmark("api_benchmark")
         responses = []
         
         probe = api_client.get(
             "/api/v2/bo/business_object",
-            headers=auth_headers,
+            headers=perf_auth_headers,
             query_string={"page": 1, "page_size": 1}
         )
         assert probe.status_code == 200, probe.data[:200]
@@ -292,7 +286,7 @@ class TestAPIBenchmark:
         def _list(page_size):
             response = api_client.get(
                 "/api/v2/bo/business_object",
-                headers=auth_headers,
+                headers=perf_auth_headers,
                 query_string={"page": 1, "page_size": page_size}
             )
             responses.append(response)
@@ -301,7 +295,7 @@ class TestAPIBenchmark:
         def _detail():
             response = api_client.get(
                 "/api/v2/bo/business_object/{0}".format(detail_id),
-                headers=auth_headers
+                headers=perf_auth_headers
             )
             responses.append(response)
             return response
@@ -360,14 +354,11 @@ class TestBatchAPIPerformance:
         with test_app.test_client() as client:
             yield client
     
-    @pytest.fixture
-    def auth_headers(self, perf_auth_headers):
-        """认证头（真实 JWT，v2 API 只接受可验证 token）"""
-        return perf_auth_headers
+    
     
     @pytest.mark.performance
     @pytest.mark.api_perf
-    def test_batch_create_performance(self, api_client, auth_headers, performance_timer, perf_db_with_user):
+    def test_batch_create_performance(self, api_client, perf_auth_headers, performance_timer, perf_db_with_user):
         """测试批量创建性能"""
         cursor = perf_db_with_user.execute("SELECT id FROM versions LIMIT 1")
         version_row = cursor.fetchone()
@@ -400,7 +391,7 @@ class TestBatchAPIPerformance:
                 timer.start()
                 response = api_client.post(
                     "/api/v2/bo/business_object/batch-create",
-                    headers=auth_headers,
+                    headers=perf_auth_headers,
                     json={"data_list": items}
                 )
                 timer.stop()
@@ -424,7 +415,7 @@ class TestBatchAPIPerformance:
     
     @pytest.mark.performance
     @pytest.mark.api_perf
-    def test_batch_update_performance(self, api_client, auth_headers, performance_timer, perf_db_with_user):
+    def test_batch_update_performance(self, api_client, perf_auth_headers, performance_timer, perf_db_with_user):
         """测试批量更新性能"""
         timer = performance_timer("batch_update")
         
@@ -443,7 +434,7 @@ class TestBatchAPIPerformance:
             timer.start()
             response = api_client.post(
                 "/api/v2/bo/business_object/batch-update",
-                headers=auth_headers,
+                headers=perf_auth_headers,
                 json={"updates": updates}
             )
             timer.stop()
