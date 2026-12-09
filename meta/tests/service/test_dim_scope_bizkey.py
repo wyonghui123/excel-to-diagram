@@ -270,104 +270,30 @@ class TestApiPreflight:
 # ============================================================================
 
 class TestConditionAnchorExpansion:
-    def test_in_mixed_expansion(self, ds, monkeypatch):
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '1')
+    @pytest.mark.parametrize('flag, cond, expected, resource', [
+        ('1', "domain_id IN (64, 'SCM')", 'domain_id IN (64, 88, 90)', 'domain'),
+        ('1', "domain_id NOT IN ('SCM')", 'domain_id NOT IN (64, 88, 90)', 'domain'),
+        ('1', "id IN ('SCM')", 'id IN (64, 88, 90)', 'domain'),          # 自引用字段
+        ('1', "domain_id = 'SCM'", 'domain_id IN (64, 88, 90)', 'domain'),
+        ('1', "domain_id != 'SCM'", 'domain_id NOT IN (64, 88, 90)', 'domain'),
+        ('1', 'domain_id IN (SCM)', 'domain_id IN (64, 88, 90)', 'domain'),  # 裸 token
+        ('1', "domain_id IN (64, 'TYPO')", 'domain_id IN (64)', 'domain'),
+        ('1', "domain_id IN ('TYPO')", '1=0', 'domain'),
+        ('1', "domain_id NOT IN ('TYPO')", '1=1', 'domain'),
+        ('1', "domain_id IN ('SCM') AND status = 'active'",
+         "domain_id IN (64, 88, 90) AND status = 'active'", 'domain'),
+        ('1', "code IN ('SCM')", "code IN ('SCM')", 'business_object'),  # code 原生匹配
+        ('1', "owner_id IN ('X')", "owner_id IN ('X')", 'domain'),       # 非维度字段
+        ('1', "domain_id IN ('SCM') OR status = 'active'",
+         "domain_id IN ('SCM') OR status = 'active'", 'domain'),         # OR 保守跳过
+        ('0', "domain_id IN ('SCM')", '1=0', 'domain'),
+        ('0', 'domain_id IN (64, 88)', 'domain_id IN (64, 88)', 'domain'),
+        ('1', 'domain_id IN (64, 88)', 'domain_id IN (64, 88)', 'domain'),
+    ])
+    def test_expand_condition_anchors(self, ds, monkeypatch, flag, cond, expected, resource):
+        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', flag)
         from meta.services.condition_permission_service import _expand_condition_anchors
-        out = _expand_condition_anchors(ds, "domain_id IN (64, 'SCM')", 'domain')
-        assert out == 'domain_id IN (64, 88, 90)'
-
-    def test_not_in_expansion(self, ds, monkeypatch):
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '1')
-        from meta.services.condition_permission_service import _expand_condition_anchors
-        out = _expand_condition_anchors(ds, "domain_id NOT IN ('SCM')", 'domain')
-        assert out == 'domain_id NOT IN (64, 88, 90)'
-
-    def test_self_reference_id_field(self, ds, monkeypatch):
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '1')
-        from meta.services.condition_permission_service import _expand_condition_anchors
-        out = _expand_condition_anchors(ds, "id IN ('SCM')", 'domain')
-        assert out == 'id IN (64, 88, 90)'
-
-    def test_eq_single_anchor(self, ds, monkeypatch):
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '1')
-        from meta.services.condition_permission_service import _expand_condition_anchors
-        out = _expand_condition_anchors(ds, "domain_id = 'SCM'", 'domain')
-        assert out == 'domain_id IN (64, 88, 90)'
-
-    def test_neq_single_anchor(self, ds, monkeypatch):
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '1')
-        from meta.services.condition_permission_service import _expand_condition_anchors
-        out = _expand_condition_anchors(ds, "domain_id != 'SCM'", 'domain')
-        assert out == 'domain_id NOT IN (64, 88, 90)'
-
-    def test_bare_token_without_quotes(self, ds, monkeypatch):
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '1')
-        from meta.services.condition_permission_service import _expand_condition_anchors
-        out = _expand_condition_anchors(ds, 'domain_id IN (SCM)', 'domain')
-        assert out == 'domain_id IN (64, 88, 90)'
-
-    def test_zero_hit_anchor_dropped_keep_numeric(self, ds, monkeypatch):
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '1')
-        from meta.services.condition_permission_service import _expand_condition_anchors
-        out = _expand_condition_anchors(ds, "domain_id IN (64, 'TYPO')", 'domain')
-        assert out == 'domain_id IN (64)'
-
-    def test_all_zero_hit_in_becomes_false(self, ds, monkeypatch):
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '1')
-        from meta.services.condition_permission_service import _expand_condition_anchors
-        out = _expand_condition_anchors(ds, "domain_id IN ('TYPO')", 'domain')
-        assert out == '1=0'
-
-    def test_all_zero_hit_not_in_drops_predicate(self, ds, monkeypatch):
-        # NOT IN (0命中) = 恒真 → 谓词删除; 全条件删空 → 1=1
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '1')
-        from meta.services.condition_permission_service import _expand_condition_anchors
-        out = _expand_condition_anchors(ds, "domain_id NOT IN ('TYPO')", 'domain')
-        assert out == '1=1'
-
-    def test_and_composite(self, ds, monkeypatch):
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '1')
-        from meta.services.condition_permission_service import _expand_condition_anchors
-        out = _expand_condition_anchors(
-            ds, "domain_id IN ('SCM') AND status = 'active'", 'domain')
-        assert out == "domain_id IN (64, 88, 90) AND status = 'active'"
-
-    def test_code_field_native_no_expansion(self, ds, monkeypatch):
-        # field=code 自引用: resource.code 字符串原生匹配, 无需展开 (保持动态)
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '1')
-        from meta.services.condition_permission_service import _expand_condition_anchors
-        out = _expand_condition_anchors(ds, "code IN ('SCM')", 'business_object')
-        assert out == "code IN ('SCM')"
-
-    def test_non_dimension_field_untouched(self, ds, monkeypatch):
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '1')
-        from meta.services.condition_permission_service import _expand_condition_anchors
-        out = _expand_condition_anchors(ds, "owner_id IN ('X')", 'domain')
-        assert out == "owner_id IN ('X')"
-
-    def test_top_level_or_skipped(self, ds, monkeypatch):
-        # OR 组合不展开 (保守: 保持现状, 不引入语义漂移)
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '1')
-        from meta.services.condition_permission_service import _expand_condition_anchors
-        cond = "domain_id IN ('SCM') OR status = 'active'"
-        assert _expand_condition_anchors(ds, cond, 'domain') == cond
-
-    def test_flag_off_with_anchors_fail_closed(self, ds, monkeypatch):
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '0')
-        from meta.services.condition_permission_service import _expand_condition_anchors
-        assert _expand_condition_anchors(ds, "domain_id IN ('SCM')", 'domain') == '1=0'
-
-    def test_flag_off_without_anchors_unchanged(self, ds, monkeypatch):
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '0')
-        from meta.services.condition_permission_service import _expand_condition_anchors
-        cond = 'domain_id IN (64, 88)'
-        assert _expand_condition_anchors(ds, cond, 'domain') == cond
-
-    def test_no_anchor_numeric_only_unchanged(self, ds, monkeypatch):
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '1')
-        from meta.services.condition_permission_service import _expand_condition_anchors
-        cond = 'domain_id IN (64, 88)'
-        assert _expand_condition_anchors(ds, cond, 'domain') == cond
+        assert _expand_condition_anchors(ds, cond, resource) == expected
 
 
 class TestDimensionCodesQuery:
@@ -456,17 +382,18 @@ class TestFkCodeFieldMap:
 class TestFkCodeExpansion:
     """version_code 谓词: 值域纯业务键 → 数字 token 也按 code 解析 + 左值改写"""
 
-    def test_in_left_value_rewritten(self, ds, monkeypatch):
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '1')
+    @pytest.mark.parametrize('flag, cond, expected', [
+        ('1', "version_code IN ('v01')", 'version_id IN (10, 20)'),
+        ('1', "version_code IN ('v01', 'v02')", 'version_id IN (10, 11, 20)'),
+        ('1', "version_code IN ('TYPO')", '1=0'),
+        ('0', "version_code IN ('v01')", '1=0'),
+        ('1', "version_code = 'v01'", 'version_id IN (10, 20)'),
+        ('1', "version_id IN ('v01')", 'version_id IN (10, 20)'),  # FK id 旧语义回归
+    ])
+    def test_expand_fk_code(self, ds, monkeypatch, flag, cond, expected):
+        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', flag)
         from meta.services.condition_permission_service import _expand_condition_anchors
-        out = _expand_condition_anchors(ds, "version_code IN ('v01')", 'domain')
-        assert out == 'version_id IN (10, 20)'
-
-    def test_in_multi_code(self, ds, monkeypatch):
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '1')
-        from meta.services.condition_permission_service import _expand_condition_anchors
-        out = _expand_condition_anchors(ds, "version_code IN ('v01', 'v02')", 'domain')
-        assert out == 'version_id IN (10, 11, 20)'
+        assert _expand_condition_anchors(ds, cond, 'domain') == expected
 
     def test_numeric_token_parsed_as_code(self, ds, monkeypatch):
         # 数字 code ('123' 是合法 version.code) + 数字字面 token 都按业务键解析
@@ -476,27 +403,6 @@ class TestFkCodeExpansion:
         from meta.services.condition_permission_service import _expand_condition_anchors
         assert _expand_condition_anchors(ds, "version_code IN ('123')", 'domain') == 'version_id IN (13)'
         assert _expand_condition_anchors(ds, 'version_code IN (123)', 'domain') == 'version_id IN (13)'
-
-    def test_zero_hit_fail_closed(self, ds, monkeypatch):
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '1')
-        from meta.services.condition_permission_service import _expand_condition_anchors
-        assert _expand_condition_anchors(ds, "version_code IN ('TYPO')", 'domain') == '1=0'
-
-    def test_flag_off_fail_closed(self, ds, monkeypatch):
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '0')
-        from meta.services.condition_permission_service import _expand_condition_anchors
-        assert _expand_condition_anchors(ds, "version_code IN ('v01')", 'domain') == '1=0'
-
-    def test_cmp_left_value_rewritten(self, ds, monkeypatch):
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '1')
-        from meta.services.condition_permission_service import _expand_condition_anchors
-        assert _expand_condition_anchors(ds, "version_code = 'v01'", 'domain') == 'version_id IN (10, 20)'
-
-    def test_fk_id_regression_unchanged(self, ds, monkeypatch):
-        # FK id 字段 (version_id) 旧语义不变: 非数字解析 + 数字保留
-        monkeypatch.setenv('DIM_SCOPE_BIZKEY_ENABLED', '1')
-        from meta.services.condition_permission_service import _expand_condition_anchors
-        assert _expand_condition_anchors(ds, "version_id IN ('v01')", 'domain') == 'version_id IN (10, 20)'
 
 
 class TestFkCodeFieldMetadata:

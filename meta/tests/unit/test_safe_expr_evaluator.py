@@ -26,53 +26,19 @@ from meta.core.safe_expr_evaluator import (
 
 class TestSafeEvaluateBasicOperators:
 
-    def test_eq_operator(self):
-        result = safe_evaluate("a == 1", {"a": 1})
-        assert result is True
-        result = safe_evaluate("a == 1", {"a": 2})
-        assert result is False
-
-    def test_not_eq_operator(self):
-        result = safe_evaluate("a != 1", {"a": 2})
-        assert result is True
-        result = safe_evaluate("a != 1", {"a": 1})
-        assert result is False
-
-    def test_less_than(self):
-        result = safe_evaluate("a < 10", {"a": 5})
-        assert result is True
-        result = safe_evaluate("a < 10", {"a": 10})
-        assert result is False
-
-    def test_less_than_or_equal(self):
-        result = safe_evaluate("a <= 10", {"a": 10})
-        assert result is True
-        result = safe_evaluate("a <= 10", {"a": 11})
-        assert result is False
-
-    def test_greater_than(self):
-        result = safe_evaluate("a > 10", {"a": 11})
-        assert result is True
-        result = safe_evaluate("a > 10", {"a": 10})
-        assert result is False
-
-    def test_greater_than_or_equal(self):
-        result = safe_evaluate("a >= 10", {"a": 10})
-        assert result is True
-        result = safe_evaluate("a >= 10", {"a": 9})
-        assert result is False
-
-    def test_in_operator(self):
-        result = safe_evaluate("a in [1, 2, 3]", {"a": 2})
-        assert result is True
-        result = safe_evaluate("a in [1, 2, 3]", {"a": 4})
-        assert result is False
-
-    def test_not_in_operator(self):
-        result = safe_evaluate("a not in [1, 2, 3]", {"a": 4})
-        assert result is True
-        result = safe_evaluate("a not in [1, 2, 3]", {"a": 1})
-        assert result is False
+    @pytest.mark.parametrize('expr, ctx_true, ctx_false', [
+        ("a == 1", {"a": 1}, {"a": 2}),
+        ("a != 1", {"a": 2}, {"a": 1}),
+        ("a < 10", {"a": 5}, {"a": 10}),
+        ("a <= 10", {"a": 10}, {"a": 11}),
+        ("a > 10", {"a": 11}, {"a": 10}),
+        ("a >= 10", {"a": 10}, {"a": 9}),
+        ("a in [1, 2, 3]", {"a": 2}, {"a": 4}),
+        ("a not in [1, 2, 3]", {"a": 4}, {"a": 1}),
+    ])
+    def test_compare_operator(self, expr, ctx_true, ctx_false):
+        assert safe_evaluate(expr, ctx_true) is True
+        assert safe_evaluate(expr, ctx_false) is False
 
 
 class TestSafeEvaluateBooleanOperators:
@@ -114,57 +80,25 @@ class TestSafeEvaluateBooleanOperators:
 
 class TestSafeEvaluateInjectionPrevention:
 
-    def test_rejects_import_statement(self):
-        result = safe_evaluate("import os")
-        assert result is False
-
-    def test_rejects_eval_keyword(self):
-        result = safe_evaluate("eval('os.system')")
-        assert result is False
-
-    def test_rejects_exec_keyword(self):
-        result = safe_evaluate("exec('os.system')")
-        assert result is False
-
-    def test_rejects_open_function(self):
-        result = safe_evaluate("open('/etc/passwd')")
-        assert result is False
-
-    def test_rejects_dunder_getattr(self):
-        result = safe_evaluate("getattr(obj, '__class__')")
-        assert result is False
-
-    def test_rejects_setattr(self):
-        result = safe_evaluate("setattr(obj, 'malicious', 'value')")
-        assert result is False
-
-    def test_rejects_builtins(self):
-        result = safe_evaluate("__builtins__")
-        assert result is False
-
-    def test_rejects_dunder_name(self):
-        result = safe_evaluate("__name__")
-        assert result is False
-
-    def test_rejects_function_call(self):
-        result = safe_evaluate("len(items)")
-        assert result is False
-
-    def test_rejects_arithmetic_operator(self):
-        result = safe_evaluate("a + b")
-        assert result is False
-
-    def test_rejects_lambda(self):
-        result = safe_evaluate("lambda x: x")
-        assert result is False
-
-    def test_rejects_list_comprehension(self):
-        result = safe_evaluate("[x for x in items]")
-        assert result is False
-
-    def test_rejects_subscript_access(self):
-        result = safe_evaluate("items[0]")
-        assert result is False
+    @pytest.mark.parametrize('expr', [
+        "import os",
+        "eval('os.system')",
+        "exec('os.system')",
+        "open('/etc/passwd')",
+        "getattr(obj, '__class__')",
+        "setattr(obj, 'malicious', 'value')",
+        "__builtins__",
+        "__name__",
+        "len(items)",
+        "a + b",
+        "lambda x: x",
+        "[x for x in items]",
+        "items[0]",
+    ], ids=['import', 'eval', 'exec', 'open', 'getattr', 'setattr',
+            'builtins', 'dunder_name', 'func_call', 'arithmetic',
+            'lambda', 'list_comprehension', 'subscript'])
+    def test_rejects_unsafe_expression(self, expr):
+        assert safe_evaluate(expr) is False
 
 
 class TestSafeEvaluateEdgeCases:
