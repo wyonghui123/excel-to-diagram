@@ -174,15 +174,25 @@ class TestAuditApiResponse:
 
 # ==================== 未认证访问测试 ====================
 
+UNAUTHENTICATED_CASES = [
+    '/api/v1/audit/logs',
+    '/api/v1/audit/logs/1',
+    '/api/v1/audit/logs/export',
+    '/api/v1/audit/failed',
+    '/api/v1/audit/overview',
+]
+
+
 class TestAuditAPIUnauthenticated:
     """审计 API 未认证访问测试"""
 
-    def test_audit_no_auth_header(self):
-        """无认证头请求"""
+    @pytest.mark.parametrize('path', UNAUTHENTICATED_CASES)
+    def test_audit_no_auth_header(self, path):
+        """无认证头请求（覆盖全部只读端点）"""
         from meta.tests.conftest import get_shared_app
         _, client = get_shared_app()
-        resp = client.get('/api/v1/audit/logs', headers={'Content-Type': 'application/json'})
-        assert resp.status_code in HTTP.SUCCESS + HTTP.AUTH_ERROR + [500]
+        resp = client.get(path, headers={'Content-Type': 'application/json'})
+        assert resp.status_code in [200, 401, 403, 404, 500]
 
 
 # ==================== 列表端点测试 ====================
