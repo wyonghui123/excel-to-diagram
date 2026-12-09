@@ -202,52 +202,25 @@ def test_not_null_and_nullable(conn, table, required, nullable):
         assert info[column][3] == 0, "{0}.{1} 应可空".format(table, column)
 
 
-def test_dangling_customer_sales_org_rejected(fk_conn):
+# (表, 引用不存在目标行的载荷) —— 逐条验证 FK 真生效
+DANGLING_FK_CASES = [
+    ("customer_sales_orgs", {"customer_account_id": 999, "sales_org_id": 999}),
+    ("party_addresses", {"party_id": 999, "address_id": 999, "role": "ship_to"}),
+    ("salespersons", {"code": "SPX", "name": "孤儿",
+                      "party_id": 999, "user_id": 999}),
+    ("customer_salesperson_assignments",
+     {"customer_account_id": 999, "salesperson_id": 999}),
+    ("territories", {"code": "T-ORPHAN", "name": "孤儿", "parent_id": 999}),
+    ("territories", {"code": "T-ORPHAN2", "name": "孤儿2", "owner_org_id": 999}),
+    ("salesperson_territory_assignments",
+     {"salesperson_id": 999, "territory_id": 999}),
+]
+
+
+@pytest.mark.parametrize("table,payload", DANGLING_FK_CASES)
+def test_dangling_fk_rejected(fk_conn, table, payload):
     with pytest.raises(sqlite3.IntegrityError) as exc:
-        seed_row(fk_conn, "customer_sales_orgs",
-                 customer_account_id=999, sales_org_id=999)
-    assert "FOREIGN KEY" in str(exc.value).upper()
-
-
-def test_dangling_party_address_rejected(fk_conn):
-    with pytest.raises(sqlite3.IntegrityError) as exc:
-        seed_row(fk_conn, "party_addresses",
-                 party_id=999, address_id=999, role="ship_to")
-    assert "FOREIGN KEY" in str(exc.value).upper()
-
-
-def test_dangling_salesperson_rejected(fk_conn):
-    with pytest.raises(sqlite3.IntegrityError) as exc:
-        seed_row(fk_conn, "salespersons", code="SPX", name="孤儿",
-                 party_id=999, user_id=999)
-    assert "FOREIGN KEY" in str(exc.value).upper()
-
-
-def test_dangling_salesperson_assignment_rejected(fk_conn):
-    with pytest.raises(sqlite3.IntegrityError) as exc:
-        seed_row(fk_conn, "customer_salesperson_assignments",
-                 customer_account_id=999, salesperson_id=999)
-    assert "FOREIGN KEY" in str(exc.value).upper()
-
-
-def test_dangling_territory_parent_rejected(fk_conn):
-    with pytest.raises(sqlite3.IntegrityError) as exc:
-        seed_row(fk_conn, "territories", code="T-ORPHAN", name="孤儿",
-                 parent_id=999)
-    assert "FOREIGN KEY" in str(exc.value).upper()
-
-
-def test_dangling_territory_owner_org_rejected(fk_conn):
-    with pytest.raises(sqlite3.IntegrityError) as exc:
-        seed_row(fk_conn, "territories", code="T-ORPHAN2", name="孤儿2",
-                 owner_org_id=999)
-    assert "FOREIGN KEY" in str(exc.value).upper()
-
-
-def test_dangling_territory_assignment_rejected(fk_conn):
-    with pytest.raises(sqlite3.IntegrityError) as exc:
-        seed_row(fk_conn, "salesperson_territory_assignments",
-                 salesperson_id=999, territory_id=999)
+        seed_row(fk_conn, table, **payload)
     assert "FOREIGN KEY" in str(exc.value).upper()
 
 

@@ -60,15 +60,41 @@ def _svc(**kw):
 # 定义 lint：L1 / L2 / L3 / L7
 # ─────────────────────────────────────────────────────────────────────────────
 
+# (定义, 服务构造参数, exclude_id, 期望规则, 期望字段) —— 定义 lint 拒绝矩阵
+DEFINITION_LINT_ERRORS = [
+    ({'tenant_id': 0, 'code': 'lead_time_calc', 'status': 'active',
+      'usage_class': 'computed', 'data_type': 'number'},
+     {}, None, 'attribute_usage_class_not_allowed', 'usage_class'),
+    ({'tenant_id': 0, 'code': 'first_use_date', 'status': 'inactive',
+      'usage_class': 'descriptive', 'data_type': 'date',
+      'is_configurable': True},
+     {}, None, 'attribute_configurable_data_type', 'data_type'),
+    ({'tenant_id': 0, 'code': 'paint_color', 'status': 'active',
+      'usage_class': 'descriptive', 'data_type': 'string',
+      'is_configurable': True},
+     {}, None, 'attribute_configurable_requires_scope', None),
+    ({'id': 7, 'tenant_id': 0, 'code': 'paint_color', 'status': 'active',
+      'usage_class': 'descriptive', 'data_type': 'string',
+      'is_configurable': True},
+     {}, 7, 'attribute_configurable_requires_scope', None),
+    ({'tenant_id': 5, 'code': 'paint_color', 'status': 'active',
+      'usage_class': 'descriptive', 'data_type': 'string'},
+     {'platform_codes': ('paint_color',)}, None,
+     'attribute_code_conflict_platform', 'code'),
+]
+
+
 class TestDefinitionLint:
-    def test_usage_class_not_allowed_to_be_active(self):
+    @pytest.mark.parametrize(
+        "definition,kwargs,exclude_id,expected_rule,expected_field",
+        DEFINITION_LINT_ERRORS)
+    def test_definition_lint_rejects(self, definition, kwargs, exclude_id,
+                                     expected_rule, expected_field):
         with pytest.raises(AttributeLintError) as e:
-            _svc().check_definition({
-                'tenant_id': 0, 'code': 'lead_time_calc', 'status': 'active',
-                'usage_class': 'computed', 'data_type': 'number',
-            })
-        assert e.value.rule == 'attribute_usage_class_not_allowed'
-        assert e.value.field_name == 'usage_class'
+            _svc(**kwargs).check_definition(definition, exclude_id=exclude_id)
+        assert e.value.rule == expected_rule
+        if expected_field:
+            assert e.value.field_name == expected_field
 
     def test_usage_class_allowed_when_not_active(self):
         # 未启用 ⇒ 不拦；停用态可作为提升前的暂存
@@ -77,35 +103,6 @@ class TestDefinitionLint:
             'usage_class': 'computed', 'data_type': 'number',
         }) is None
 
-    def test_configurable_rejects_date_type(self):
-        with pytest.raises(AttributeLintError) as e:
-            _svc().check_definition({
-                'tenant_id': 0, 'code': 'first_use_date', 'status': 'inactive',
-                'usage_class': 'descriptive', 'data_type': 'date',
-                'is_configurable': True,
-            })
-        assert e.value.rule == 'attribute_configurable_data_type'
-        assert e.value.field_name == 'data_type'
-
-    def test_configurable_create_active_requires_two_step(self):
-        with pytest.raises(AttributeLintError) as e:
-            _svc().check_definition({
-                'tenant_id': 0, 'code': 'paint_color', 'status': 'active',
-                'usage_class': 'descriptive', 'data_type': 'string',
-                'is_configurable': True,
-            })
-        assert e.value.rule == 'attribute_configurable_requires_scope'
-
-    def test_configurable_activate_requires_item_scope(self):
-        with pytest.raises(AttributeLintError) as e:
-            _svc().check_definition(
-                {'id': 7, 'tenant_id': 0, 'code': 'paint_color', 'status': 'active',
-                 'usage_class': 'descriptive', 'data_type': 'string',
-                 'is_configurable': True},
-                exclude_id=7,
-            )
-        assert e.value.rule == 'attribute_configurable_requires_scope'
-
     def test_configurable_activate_with_item_scope_passes(self):
         assert _svc(scopes={(7, 'object', 'item')}).check_definition(
             {'id': 7, 'tenant_id': 0, 'code': 'paint_color', 'status': 'active',
@@ -113,15 +110,6 @@ class TestDefinitionLint:
              'is_configurable': True},
             exclude_id=7,
         ) is None
-
-    def test_tenant_code_conflicts_platform_code(self):
-        with pytest.raises(AttributeLintError) as e:
-            _svc(platform_codes=('paint_color',)).check_definition({
-                'tenant_id': 5, 'code': 'paint_color', 'status': 'active',
-                'usage_class': 'descriptive', 'data_type': 'string',
-            })
-        assert e.value.rule == 'attribute_code_conflict_platform'
-        assert e.value.field_name == 'code'
 
     def test_platform_code_conflicts_object_field(self, monkeypatch):
         from meta.core.models import registry
