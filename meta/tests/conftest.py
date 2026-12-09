@@ -218,39 +218,6 @@ except ImportError:
     logger.debug("[conftest] test_optimizer not available, using fallback")
 
 
-# ─── Session-scoped 测试资源缓存 ───
-# 优化: 为 unittest.TestCase 测试类提供 session-scoped 资源缓存
-# 避免每个测试类的 setUpClass 都重新创建 app/client/token
-
-_SESSION_TEST_CACHE = {
-    'app': None,
-    'client': None,
-    'token': None,
-    'headers': None,
-    'initialized': False,
-}
-
-
-@pytest.fixture(scope="session", autouse=True)
-def _init_session_test_cache():
-    """初始化 session 级测试缓存（在测试会话开始时执行一次）
-    
-    优化说明：
-    - 避免 21+ 个 unittest.TestCase 测试类各自调用 setUpClass
-    - 减少 app/client 创建次数: 21+ -> 1
-    - 减少 token 生成次数: 21+ -> 1
-    - 预计节省: 20+ 秒初始化时间
-    """
-    yield
-    
-    # Cleanup
-    _SESSION_TEST_CACHE['initialized'] = False
-    _SESSION_TEST_CACHE['app'] = None
-    _SESSION_TEST_CACHE['client'] = None
-    _SESSION_TEST_CACHE['token'] = None
-    _SESSION_TEST_CACHE['headers'] = None
-
-
 @pytest.fixture(scope="function")
 def isolated_token_service():
     """

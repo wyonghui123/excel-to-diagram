@@ -370,6 +370,11 @@ def scan(files, strict=False):
             ]
             if not methods:
                 continue
+            # 定义了 __init__ 的类 pytest 无法收集（会告警），常见于手工编排脚本，
+            # 改名成 Test* 也不会被收集，故不算"静默漏测"。
+            if any(isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))
+                   and m.name == "__init__" for m in node.body):
+                continue
             bases = {_dotted(b).rsplit(".", 1)[-1] for b in node.bases}
             if "TestCase" in bases:
                 continue  # unittest.TestCase 子类不受 python_classes 限制

@@ -7,6 +7,7 @@
 """
 
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -446,11 +447,17 @@ def _load_schema(name):
     return yaml.safe_load((SCHEMAS_DIR / name).read_text(encoding="utf-8")) or {}
 
 
+@lru_cache(maxsize=1)
+def _collect_cached():
+    """全仓 schema 扫描按模块缓存：3 个用例本会重复扫 4 次（只读）。"""
+    return _collect()
+
+
 def test_a_03_1_lint_reports_full_fact_coverage_disclosure():
     violations, _scanned, report = lint_field_policies(_seed_role_codes())
     assert violations == []
 
-    matrix = (_build_payload(*_collect()))
+    matrix = (_build_payload(*_collect_cached()))
     # lint 覆盖度与生成物 coverage 必须同口径（同一套事实单据判定）
     assert report["total"] == matrix["coverage"]["total"]
     assert report["covered"] == matrix["coverage"]["covered"]
@@ -508,8 +515,8 @@ def test_a_03_4_purchase_order_declares_posting_lock():
 
 
 def test_a_03_5_matrix_generation_is_idempotent():
-    first = _render(_build_payload(*_collect()))
-    second = _render(_build_payload(*_collect()))
+    first = _render(_build_payload(*_collect_cached()))
+    second = _render(_build_payload(*_collect_cached()))
     assert first == second
 
     assert MATRIX_PATH.exists()
@@ -621,7 +628,7 @@ _COVERED_BASELINE = frozenset({
 
 def test_a_03_1_state_field_coverage_ratchet():
     """A-03-1 棘轮：事实单据总数不变，已覆盖对象只增不减。"""
-    objects, coverage, errors = _collect()
+    objects, coverage, errors = _collect_cached()
     assert errors == []
     assert coverage["total"] == 36
     covered = set(objects) - set(coverage["uncovered"])
@@ -638,7 +645,7 @@ def test_a_03_4_posting_state_locks_identity_fields():
     )
     from meta.core.yaml_loader import load_yaml_file
 
-    objects, coverage, _errors = _collect()
+    objects, coverage, _errors = _collect_cached()
     covered = set(objects) - set(coverage["uncovered"])
     checked = 0
     for object_id in sorted(covered):

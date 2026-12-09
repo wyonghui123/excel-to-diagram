@@ -20,6 +20,7 @@ AST 化后补录 5 处此前因隐式字符串拼接跨行而漏检的存量（�
 import ast
 import re
 import warnings
+from functools import lru_cache
 from pathlib import Path
 
 import pytest
@@ -95,7 +96,9 @@ def _count(path):
     return sum(len(_STATUS_WRITE.findall(text)) for text in _iter_strings(tree))
 
 
+@lru_cache(maxsize=1)
 def _scan() -> dict:
+    """扫描 meta/services 全量 AST；2 个用例共用一次扫描结果（只读）。"""
     counts = {}
     for path in sorted(_SERVICES_DIR.rglob('*.py')):
         hits = _count(path)
