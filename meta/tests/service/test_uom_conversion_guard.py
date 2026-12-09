@@ -94,37 +94,25 @@ class TestNumericRange:
             constraints=[{'type': 'numeric_range', 'gt': 0, 'decimal_places': 10}],
         )
 
-    def test_accepts_positive_factor(self):
-        errors = MetadataDrivenValidator(None)._check_numeric_range(
-            self._factor_field(), 12.5, '换算率')
-        assert errors == []
-
-    def test_rejects_zero(self):
-        errors = MetadataDrivenValidator(None)._check_numeric_range(
-            self._factor_field(), 0, '换算率')
-        assert len(errors) == 1
-        assert errors[0].rule == 'numeric_range.gt'
-
-    def test_rejects_negative(self):
-        errors = MetadataDrivenValidator(None)._check_numeric_range(
-            self._factor_field(), -1, '换算率')
-        assert len(errors) == 1
-        assert errors[0].rule == 'numeric_range.gt'
-
-    def test_rejects_more_than_ten_decimal_places(self):
-        errors = MetadataDrivenValidator(None)._check_numeric_range(
-            self._factor_field(), 0.3333333333333, '换算率')
-        assert len(errors) == 1
-        assert errors[0].rule == 'numeric_range.decimal_places'
-
-    def test_accepts_exactly_ten_decimal_places(self):
-        errors = MetadataDrivenValidator(None)._check_numeric_range(
-            self._factor_field(), 0.3333333333, '换算率')
-        assert errors == []
-
-    def test_field_without_constraints_is_untouched(self):
-        plain = MetaField(id='x', name='X', field_type=FieldType.FLOAT, db_column='x')
-        assert MetadataDrivenValidator(None)._check_numeric_range(plain, -5, 'X') == []
+    @pytest.mark.parametrize('value, expected_rule, plain_field', [
+        (12.5, None, False),                          # 正整数通过
+        (0.3333333333, None, False),                  # 恰好 10 位小数通过
+        (0, 'numeric_range.gt', False),               # 0 拒绝
+        (-1, 'numeric_range.gt', False),              # 负数拒绝
+        (0.3333333333333, 'numeric_range.decimal_places', False),  # 超过 10 位小数
+        (-5, None, True),                             # 无 constraints 不校验
+    ], ids=['accept_positive', 'accept_ten_decimals', 'reject_zero',
+            'reject_negative', 'reject_over_decimals', 'no_constraints'])
+    def test_numeric_range(self, value, expected_rule, plain_field):
+        field = (MetaField(id='x', name='X', field_type=FieldType.FLOAT, db_column='x')
+                 if plain_field else self._factor_field())
+        label = 'X' if plain_field else '换算率'
+        errors = MetadataDrivenValidator(None)._check_numeric_range(field, value, label)
+        if expected_rule is None:
+            assert errors == []
+        else:
+            assert len(errors) == 1
+            assert errors[0].rule == expected_rule
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -135,44 +123,31 @@ class TestConversionWrite:
     def _service(self, **kwargs):
         return UomConversionGuardService(_FakeDS(**kwargs))
 
-    def test_v2_rejects_uom_equals_base(self):
-        svc = self._service(items={1: ITEM_ACTIVE}, uoms={10: UOM_ACTIVE})
-        with pytest.raises(UomConversionGuardError) as e:
-            svc.validate_conversion_write({'item_id': 1, 'uom_id': 10})
-        assert e.value.rule == 'uom_equals_base'
-
-    def test_v2_allows_other_uom(self):
-        svc = self._service(items={1: ITEM_ACTIVE}, uoms={20: UOM_ACTIVE})
-        assert svc.validate_conversion_write(
-            {'item_id': 1, 'uom_id': 20}) is None
-
-    def test_v4_rejects_inactive_uom(self):
-        svc = self._service(
-            items={1: ITEM_ACTIVE},
-            uoms={20: {'id': 20, 'name': '箱', 'status': 'inactive'}})
-        with pytest.raises(UomConversionGuardError) as e:
-            svc.validate_conversion_write({'item_id': 1, 'uom_id': 20})
-        assert e.value.rule == 'uom_inactive'
-        assert '箱' in str(e.value)
-
-    def test_v5_rejects_draft_item(self):
-        svc = self._service(
-            items={1: {'id': 1, 'base_uom': 10, 'status': 'draft'}},
-            uoms={20: UOM_ACTIVE})
-        with pytest.raises(UomConversionGuardError) as e:
-            svc.validate_conversion_write({'item_id': 1, 'uom_id': 20})
-        assert e.value.rule == 'item_not_issued'
-
-    def test_v5_allows_active_item(self):
-        svc = self._service(items={1: ITEM_ACTIVE}, uoms={20: UOM_ACTIVE})
-        assert svc.validate_conversion_write(
-            {'item_id': 1, 'uom_id': 20}) is None
-
-    def test_missing_item_row_falls_through_to_fk_check(self):
-        """物料行取不到时不在这里拦（由 FK 存在性校验兜底）。"""
-        svc = self._service(uoms={20: UOM_ACTIVE})
-        assert svc.validate_conversion_write(
-            {'item_id': 999, 'uom_id': 20}) is None
+    @pytest.mark.parametrize('items, uoms, payload, expected_rule, message_text', [
+        ({1: ITEM_ACTIVE}, {10: UOM_ACTIVE}, {'item_id': 1, 'uom_id': 10},
+         'uom_equals_base', None),
+        ({1: ITEM_ACTIVE}, {20: UOM_ACTIVE}, {'item_id': 1, 'uom_id': 20},
+         None, None),
+        ({1: ITEM_ACTIVE}, {20: {'id': 20, 'name': '箱', 'status': 'inactive'}},
+         {'item_id': 1, 'uom_id': 20}, 'uom_inactive', '箱'),
+        ({1: {'id': 1, 'base_uom': 10, 'status': 'draft'}}, {20: UOM_ACTIVE},
+         {'item_id': 1, 'uom_id': 20}, 'item_not_issued', None),
+        ({1: ITEM_ACTIVE}, {20: UOM_ACTIVE}, {'item_id': 1, 'uom_id': 20},
+         None, None),
+        ({}, {20: UOM_ACTIVE}, {'item_id': 999, 'uom_id': 20}, None, None),
+    ], ids=['v2_uom_equals_base', 'v2_allows_other_uom', 'v4_inactive_uom',
+            'v5_draft_item', 'v5_active_item', 'missing_item_fk_fallback'])
+    def test_validate_conversion_write(self, items, uoms, payload,
+                                       expected_rule, message_text):
+        svc = self._service(items=items, uoms=uoms)
+        if expected_rule is None:
+            assert svc.validate_conversion_write(payload) is None
+        else:
+            with pytest.raises(UomConversionGuardError) as e:
+                svc.validate_conversion_write(payload)
+            assert e.value.rule == expected_rule
+            if message_text:
+                assert message_text in str(e.value)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -223,55 +198,31 @@ class TestGroupConversionWrite:
     def _service(self, **kwargs):
         return UomConversionGuardService(_FakeDS(**kwargs))
 
-    def test_v9_rejects_uom_from_other_group(self):
-        svc = self._service(
-            groups={1: GROUP_ACTIVE},
-            uoms={20: {**UOM_ACTIVE, 'uom_group_id': 2}})
-        with pytest.raises(UomConversionGuardError) as e:
-            svc.validate_group_conversion_write({'uom_group_id': 1, 'uom_id': 20})
-        assert e.value.rule == 'uom_group_mismatch'
-
-    def test_v10_rejects_group_base_uom(self):
-        svc = self._service(
-            groups={1: GROUP_ACTIVE},
-            uoms={10: {**UOM_ACTIVE, 'id': 10}})
-        with pytest.raises(UomConversionGuardError) as e:
-            svc.validate_group_conversion_write({'uom_group_id': 1, 'uom_id': 10})
-        assert e.value.rule == 'uom_equals_group_base'
-
-    def test_v10_rejects_when_group_has_no_base(self):
-        svc = self._service(
-            groups={1: {**GROUP_ACTIVE, 'base_uom_id': None}},
-            uoms={20: UOM_ACTIVE})
-        with pytest.raises(UomConversionGuardError) as e:
-            svc.validate_group_conversion_write({'uom_group_id': 1, 'uom_id': 20})
-        assert e.value.rule == 'group_base_uom_unset'
-
-    def test_rejects_inactive_uom(self):
-        svc = self._service(
-            groups={1: GROUP_ACTIVE},
-            uoms={20: {**UOM_ACTIVE, 'status': 'inactive'}})
-        with pytest.raises(UomConversionGuardError) as e:
-            svc.validate_group_conversion_write({'uom_group_id': 1, 'uom_id': 20})
-        assert e.value.rule == 'uom_inactive'
-
-    def test_rejects_inactive_group(self):
-        svc = self._service(
-            groups={1: {**GROUP_ACTIVE, 'status': 'inactive'}},
-            uoms={20: UOM_ACTIVE})
-        with pytest.raises(UomConversionGuardError) as e:
-            svc.validate_group_conversion_write({'uom_group_id': 1, 'uom_id': 20})
-        assert e.value.rule == 'group_inactive'
-
-    def test_allows_valid_group_conversion(self):
-        svc = self._service(groups={1: GROUP_ACTIVE}, uoms={20: UOM_ACTIVE})
-        assert svc.validate_group_conversion_write(
-            {'uom_group_id': 1, 'uom_id': 20}) is None
-
-    def test_missing_uom_row_falls_through_to_fk_check(self):
-        svc = self._service(groups={1: GROUP_ACTIVE})
-        assert svc.validate_group_conversion_write(
-            {'uom_group_id': 1, 'uom_id': 999}) is None
+    @pytest.mark.parametrize('groups, uoms, uom_id, expected_rule', [
+        ({1: GROUP_ACTIVE}, {20: {**UOM_ACTIVE, 'uom_group_id': 2}}, 20,
+         'uom_group_mismatch'),
+        ({1: GROUP_ACTIVE}, {10: {**UOM_ACTIVE, 'id': 10}}, 10,
+         'uom_equals_group_base'),
+        ({1: {**GROUP_ACTIVE, 'base_uom_id': None}}, {20: UOM_ACTIVE}, 20,
+         'group_base_uom_unset'),
+        ({1: GROUP_ACTIVE}, {20: {**UOM_ACTIVE, 'status': 'inactive'}}, 20,
+         'uom_inactive'),
+        ({1: {**GROUP_ACTIVE, 'status': 'inactive'}}, {20: UOM_ACTIVE}, 20,
+         'group_inactive'),
+        ({1: GROUP_ACTIVE}, {20: UOM_ACTIVE}, 20, None),
+        ({1: GROUP_ACTIVE}, {}, 999, None),
+    ], ids=['v9_other_group', 'v10_group_base', 'v10_no_base',
+            'inactive_uom', 'inactive_group', 'valid', 'missing_uom_fk_fallback'])
+    def test_validate_group_conversion_write(self, groups, uoms, uom_id,
+                                            expected_rule):
+        svc = self._service(groups=groups, uoms=uoms)
+        payload = {'uom_group_id': 1, 'uom_id': uom_id}
+        if expected_rule is None:
+            assert svc.validate_group_conversion_write(payload) is None
+        else:
+            with pytest.raises(UomConversionGuardError) as e:
+                svc.validate_group_conversion_write(payload)
+            assert e.value.rule == expected_rule
 
 
 # ─────────────────────────────────────────────────────────────────────────────
