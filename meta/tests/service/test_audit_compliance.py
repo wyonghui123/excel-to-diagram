@@ -26,6 +26,8 @@ import threading
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, _PROJECT_ROOT)
 
+from meta.tests.shared.db_schema import create_audit_logs
+
 
 # ============================================================================
 # Fixtures
@@ -40,37 +42,6 @@ def db_for_audit():
     # check_same_thread=False 允许跨线程访问 (P9-T1 thread_safety 测试需要)
     conn = sqlite3.connect(db_path, check_same_thread=False)
     conn.executescript("""
-        CREATE TABLE IF NOT EXISTS audit_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            object_type VARCHAR(200),
-            object_id VARCHAR(200),
-            action VARCHAR(200),
-            field_name VARCHAR(200),
-            old_value TEXT,
-            new_value TEXT,
-            user_id VARCHAR(200),
-            user_name VARCHAR(200),
-            ip_address VARCHAR(200),
-            user_agent VARCHAR(500),
-            created_at VARCHAR(200),
-            trace_id VARCHAR(200),
-            transaction_id VARCHAR(200),
-            agent_id VARCHAR(200),
-            agent_session_id VARCHAR(200),
-            tool_call_id VARCHAR(200),
-            agent_reasoning TEXT,
-            status VARCHAR(100) DEFAULT 'written',
-            extra_data TEXT,
-            parent_object_type VARCHAR(200),
-            parent_object_id VARCHAR(200),
-            log_category VARCHAR(100),
-            log_level VARCHAR(50),
-            outcome VARCHAR(50) DEFAULT 'success',
-            retention_until VARCHAR(200),
-            cascade_root_id VARCHAR(200),
-            cascade_root_action VARCHAR(200),
-            error_message TEXT
-        );
         CREATE TABLE IF NOT EXISTS permission_decisions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id INTEGER,
@@ -114,6 +85,7 @@ def db_for_audit():
             is_active INTEGER DEFAULT 1
         );
     """)
+    create_audit_logs(conn)
     # 测试数据
     conn.execute("INSERT INTO permission_sets (id, name, code) VALUES (1, 'Admin', 'admin')")
     conn.execute("INSERT INTO permission_sets (id, name, code) VALUES (2, 'Auditor', 'auditor')")

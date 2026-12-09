@@ -25,6 +25,8 @@ import json
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 
+from meta.tests.shared.db_schema import create_audit_logs
+
 TEST_TOKEN = 'test-admin-token-for-ops-1234567890'
 
 
@@ -42,21 +44,7 @@ def _create_test_db():
         )
     """)
     conn.execute("INSERT INTO users (username) VALUES ('admin')")
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS audit_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            object_type TEXT NOT NULL,
-            object_id INTEGER,
-            action TEXT NOT NULL,
-            status TEXT DEFAULT 'written',
-            trace_id TEXT,
-            agent_id TEXT,
-            created_at TEXT,
-            error_message TEXT,
-            parent_object_type TEXT,
-            parent_object_id TEXT
-        )
-    """)
+    create_audit_logs(conn)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS schema_migrations (
             version TEXT PRIMARY KEY,

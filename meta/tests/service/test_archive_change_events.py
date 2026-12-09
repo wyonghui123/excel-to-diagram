@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from meta.tests.factories import _raw_sql_bridge as bridge
+from meta.tests.shared.db_schema import create_audit_logs
 
 
 CHANGE_EVENT_COLS = """
@@ -66,17 +67,6 @@ _DELIVERIES_DDL = """
     )
 """
 
-_AUDIT_LOGS_DDL = """
-    CREATE TABLE audit_logs (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        object_type TEXT, object_id TEXT, action TEXT,
-        field_name TEXT, old_value TEXT, new_value TEXT,
-        user_id INTEGER, user_name TEXT, ip_address TEXT, user_agent TEXT,
-        created_at TEXT, action_kind TEXT, outcome TEXT, error_message TEXT,
-        retention_until TEXT, log_category TEXT, log_level TEXT, status TEXT
-    )
-"""
-
 _BROKEN_ARCHIVE_DDL = (
     "CREATE TABLE change_events_archive (id INTEGER PRIMARY KEY, archived_at TEXT NOT NULL)"
 )
@@ -106,7 +96,7 @@ class TestArchiveChangeEvents:
         cur.execute(_ARCHIVE_DDL)
         cur.execute(_INBOX_DDL)
         cur.execute(_DELIVERIES_DDL)
-        cur.execute(_AUDIT_LOGS_DDL)
+        create_audit_logs(conn)
         conn.commit()
         conn.close()
         return p

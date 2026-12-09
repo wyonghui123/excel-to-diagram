@@ -43,6 +43,7 @@ from meta.handlers.audit_handlers import (
 )
 from meta.handlers.import_handlers import ImportQueueHandler
 from meta.core.task_handler import TaskResult
+from meta.tests.shared.db_schema import create_audit_logs
 
 
 class MockDataSource:
@@ -510,18 +511,7 @@ class TestAuditFailureRetryHandler:
         try:
             conn = sqlite3.connect(path)
             conn.row_factory = sqlite3.Row
-            conn.executescript("""
-                CREATE TABLE IF NOT EXISTS audit_logs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    object_type TEXT,
-                    object_id TEXT,
-                    action TEXT,
-                    status TEXT DEFAULT 'written',
-                    retry_count INTEGER DEFAULT 0,
-                    status_entered_at TEXT,
-                    created_at TEXT DEFAULT CURRENT_TIMESTAMP
-                );
-            """)
+            create_audit_logs(conn)
 
             conn.execute("""
                 INSERT INTO audit_logs (object_type, object_id, action, status, retry_count)
@@ -657,16 +647,7 @@ class TestAuditLogCleanupHandler:
         try:
             conn = sqlite3.connect(path)
             conn.row_factory = sqlite3.Row
-            conn.executescript("""
-                CREATE TABLE IF NOT EXISTS audit_logs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    object_type TEXT,
-                    object_id TEXT,
-                    action TEXT,
-                    log_category TEXT DEFAULT 'business',
-                    created_at TEXT
-                );
-            """)
+            create_audit_logs(conn)
 
             old_date = (datetime.now() - timedelta(days=400)).isoformat()
             recent_date = (datetime.now() - timedelta(days=10)).isoformat()

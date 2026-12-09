@@ -28,6 +28,7 @@ from unittest.mock import MagicMock, patch, PropertyMock
 from meta.handlers.audit_handlers import (
     AuditLogArchiveHandler, AuditLogCleanupHandler, AuditFailureRetryHandler
 )
+from meta.tests.shared.db_schema import create_audit_logs
 from meta.core.task_handler import TaskResult
 
 
@@ -463,30 +464,7 @@ class TestAuditHandlersWithRealDatabase:
         os.close(fd)
         conn = sqlite3.connect(path)
         conn.row_factory = sqlite3.Row
-        conn.executescript("""
-            CREATE TABLE IF NOT EXISTS audit_logs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                object_type TEXT,
-                object_id TEXT,
-                action TEXT,
-                field_name TEXT,
-                old_value TEXT,
-                new_value TEXT,
-                user_id TEXT,
-                user_name TEXT,
-                ip_address TEXT,
-                user_agent TEXT,
-                created_at TEXT,
-                trace_id TEXT,
-                transaction_id TEXT,
-                status TEXT DEFAULT 'written',
-                retry_count INTEGER DEFAULT 0,
-                error_message TEXT,
-                log_category TEXT DEFAULT 'business',
-                log_level TEXT DEFAULT 'INFO',
-                status_entered_at TEXT
-            );
-        """)
+        create_audit_logs(conn)
         conn.commit()
         yield conn, path
         conn.close()

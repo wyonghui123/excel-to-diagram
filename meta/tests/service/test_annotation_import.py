@@ -22,6 +22,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 
 from meta import get_meta_object, registry
+from meta.tests.shared.db_schema import create_audit_logs
 
 
 class TestAnnotationImportMeta:
@@ -256,19 +257,6 @@ class TestAnnotationImportIntegration:
                 updated_by TEXT,
                 version_id INTEGER
             );
-            CREATE TABLE audit_logs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                object_type TEXT,
-                object_id INTEGER,
-                action_type TEXT,
-                user_id INTEGER,
-                user_name TEXT,
-                ip_address TEXT,
-                details TEXT,
-                created_at TEXT,
-                parent_object_type TEXT,
-                parent_object_id TEXT
-            );
             CREATE TABLE enum_types (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 code TEXT UNIQUE NOT NULL,
@@ -286,6 +274,7 @@ class TestAnnotationImportIntegration:
                 UNIQUE(enum_type_id, code)
             );
         ''')
+        create_audit_logs(self.conn)
         self.conn.commit()
 
         cursor.execute("INSERT INTO versions (id, code, name) VALUES (1, 'V1', 'Test Version')")

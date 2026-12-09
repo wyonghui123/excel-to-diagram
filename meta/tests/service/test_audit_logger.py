@@ -40,6 +40,8 @@ if _PROJECT_ROOT not in os.environ.get('PYTHONPATH', '').split(os.pathsep):
 if not os.environ.get('JWT_SECRET_KEY'):
     os.environ['JWT_SECRET_KEY'] = 'test-secret-key-for-audit-tests'
 
+from meta.tests.shared.db_schema import create_audit_logs
+
 
 # ==================== 变更检测测试 ====================
 
@@ -234,35 +236,7 @@ class TestAuditCompensation:
         from meta.core.sql_adapters import SQLiteAdapter
         adapter = SQLiteAdapter()
         adapter.connect(path=db_path)
-        adapter.execute("""
-            CREATE TABLE IF NOT EXISTS audit_logs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                object_type TEXT NOT NULL,
-                object_id INTEGER,
-                action TEXT NOT NULL,
-                field_name TEXT,
-                old_value TEXT,
-                new_value TEXT,
-                user_id TEXT,
-                user_name TEXT,
-                ip_address TEXT,
-                user_agent TEXT,
-                created_at TEXT,
-                extra_data TEXT,
-                trace_id TEXT,
-                transaction_id TEXT,
-                status TEXT DEFAULT 'written',
-                retry_count INTEGER DEFAULT 0,
-                error_message TEXT,
-                agent_id TEXT,
-                agent_session_id TEXT,
-                tool_call_id TEXT,
-                agent_reasoning TEXT,
-                parent_object_type TEXT,
-                parent_object_id TEXT
-            )
-        """)
-        adapter.commit()
+        create_audit_logs(adapter)
         return adapter, db_path
 
     def _insert_test_records(self, db_path):
@@ -310,15 +284,12 @@ class TestAuditCompensation:
 
         try:
             conn = sqlite3.connect(db_path)
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS audit_logs (
-                    id INTEGER PRIMARY KEY,
-                    status TEXT,
-                    retry_count INTEGER,
-                    error_message TEXT
-                )
-            """)
-            conn.execute("INSERT INTO audit_logs VALUES (1, 'failed', 3, 'Test error')")
+            create_audit_logs(conn)
+            conn.execute(
+                "INSERT INTO audit_logs "
+                "(id, object_type, object_id, action, status, retry_count, error_message) "
+                "VALUES (1, 'domain', 1, 'CREATE', 'failed', 3, 'Test error')"
+            )
             conn.commit()
             conn.close()
 

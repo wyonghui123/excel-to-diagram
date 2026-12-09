@@ -21,6 +21,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
+from meta.tests.shared.db_schema import create_audit_logs
+
 
 def _create_test_db():
     """构造含 hot + archive 两表的最小测试 DB"""
@@ -29,13 +31,7 @@ def _create_test_db():
     conn = sqlite3.connect(db_path)
     cur = conn.cursor()
 
-    cur.execute("""CREATE TABLE audit_logs (
-        id INTEGER PRIMARY KEY,
-        object_type TEXT,
-        object_id INTEGER,
-        action TEXT,
-        created_at TEXT
-    )""")
+    create_audit_logs(conn)
     cur.execute("""CREATE TABLE audit_logs_archive (
         id INTEGER PRIMARY KEY,
         object_type TEXT,
@@ -53,7 +49,7 @@ def _create_test_db():
 
     # 测试数据: object_type='test_obj'
     cur.executemany(
-        "INSERT INTO audit_logs VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO audit_logs (id, object_type, object_id, action, created_at) VALUES (?, ?, ?, ?, ?)",
         [
             (1, 'test_obj', 100, 'UPDATE', '2026-01-15T10:00:00'),
             (2, 'test_obj', 100, 'INSERT', '2026-01-10T08:00:00'),  # 非 UPDATE 应过滤

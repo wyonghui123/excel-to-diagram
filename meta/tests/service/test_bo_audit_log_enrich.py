@@ -17,6 +17,8 @@ import tempfile
 
 import pytest
 
+from meta.tests.shared.db_schema import create_audit_logs
+
 pytestmark = pytest.mark.integration
 
 
@@ -30,36 +32,7 @@ def audit_db_with_deleted_log():
     fd, path = tempfile.mkstemp(suffix='.db')
     os.close(fd)
     conn = sqlite3.connect(path)
-    conn.executescript("""
-        CREATE TABLE IF NOT EXISTS audit_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            object_type TEXT,
-            object_id TEXT,
-            action TEXT,
-            field_name TEXT,
-            old_value TEXT,
-            new_value TEXT,
-            user_id TEXT,
-            user_name TEXT,
-            ip_address TEXT,
-            user_agent TEXT,
-            created_at TEXT,
-            trace_id TEXT,
-            transaction_id TEXT,
-            status TEXT DEFAULT 'written',
-            retry_count INTEGER DEFAULT 0,
-            error_message TEXT,
-            log_category TEXT DEFAULT 'business',
-            log_level TEXT DEFAULT 'INFO',
-            extra_data TEXT,
-            parent_object_type TEXT,
-            parent_object_id TEXT,
-            agent_id TEXT,
-            agent_session_id TEXT,
-            tool_call_id TEXT,
-            agent_reasoning TEXT
-        );
-    """)
+    create_audit_logs(conn)
     # id=1: DELETE user_group 475 带 deleted_data
     deleted_data = {
         "deleted_data": {

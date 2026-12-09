@@ -21,6 +21,8 @@ import pytest
 import os
 import tempfile
 
+from meta.tests.shared.db_schema import create_audit_logs
+
 
 class TestRoleCRUD:
     """PermissionSet 基本 CRUD 测试"""
@@ -96,20 +98,7 @@ class TestRoleCRUD:
         ds.commit()
 
         # [FIX 2026-06-10] 创建 audit_logs 表（permission_set 启用了 audit_aspect）
-        ds.execute('''CREATE TABLE IF NOT EXISTS audit_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            object_type VARCHAR(100) NOT NULL,
-            object_id INTEGER NOT NULL,
-            action VARCHAR(50) NOT NULL,
-            actor_id INTEGER,
-            actor_name VARCHAR(200),
-            changes TEXT,
-            ip_address VARCHAR(50),
-            user_agent TEXT,
-            trace_id VARCHAR(100),
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-        )''')
-        ds.commit()
+        create_audit_logs(ds)
 
         invalidate_cache()
         yield ds

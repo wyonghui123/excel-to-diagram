@@ -28,6 +28,8 @@ import sqlite3
 import tempfile
 import pytest
 
+from meta.tests.shared.db_schema import create_audit_logs
+
 
 @pytest.fixture
 def fresh_db():
@@ -35,49 +37,8 @@ def fresh_db():
     fd, path = tempfile.mkstemp(suffix='.db')
     os.close(fd)
     conn = sqlite3.connect(path)
+    create_audit_logs(conn)
     conn.executescript("""
-        CREATE TABLE audit_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            object_type TEXT NOT NULL,
-            object_id INTEGER,
-            action TEXT NOT NULL,
-            field_name TEXT,
-            old_value TEXT,
-            new_value TEXT,
-            user_id TEXT,
-            user_name TEXT,
-            ip_address TEXT,
-            user_agent TEXT,
-            created_at TEXT,
-            extra_data TEXT,
-            log_category VARCHAR(200) NOT NULL DEFAULT 'business',
-            log_level VARCHAR(200) NOT NULL DEFAULT 'INFO',
-            parent_object_type VARCHAR(200),
-            parent_object_id INTEGER,
-            trace_id VARCHAR(200),
-            transaction_id VARCHAR(200),
-            status VARCHAR(200) DEFAULT 'written',
-            status_entered_at DATETIME,
-            retry_count INTEGER DEFAULT 0,
-            error_message TEXT,
-            agent_id VARCHAR(200),
-            agent_session_id VARCHAR(200),
-            tool_call_id VARCHAR(200),
-            agent_reasoning TEXT,
-            outcome VARCHAR(20) DEFAULT 'success',
-            cascade_root_id INTEGER,
-            cascade_root_action VARCHAR(50),
-            retention_until DATETIME,
-            prev_hash CHAR(64),
-            row_hash CHAR(64),
-            action_kind VARCHAR(20) DEFAULT 'instance',
-            change_set_id VARCHAR(200),
-            reason_code VARCHAR(200),
-            created_by VARCHAR(200),
-            updated_by VARCHAR(200),
-            updated_at DATETIME,
-            created_at_epoch BIGINT
-        );
         -- 架构数据表 (复数, 跟生产一致)
         CREATE TABLE versions (
             id INTEGER PRIMARY KEY, code TEXT, name TEXT

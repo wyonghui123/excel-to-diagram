@@ -22,6 +22,7 @@ from datetime import datetime
 from unittest.mock import MagicMock, patch, PropertyMock
 
 from meta.tests.shared.polling import wait_until
+from meta.tests.shared.db_schema import create_audit_logs
 
 pytestmark = [
     pytest.mark.skip(reason="[TODO] AsyncAuditWriter requires running worker threads; incompatible with test mode - needs fix")
@@ -131,34 +132,7 @@ class TestAsyncAuditWriterStats:
             ds = get_data_source("sqlite", database=path)
             
             conn = sqlite3.connect(path)
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS audit_logs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    object_type TEXT,
-                    object_id TEXT,
-                    action TEXT,
-                    field_name TEXT,
-                    old_value TEXT,
-                    new_value TEXT,
-                    user_id TEXT,
-                    user_name TEXT,
-                    ip_address TEXT,
-                    user_agent TEXT,
-                    created_at TEXT,
-                    trace_id TEXT,
-                    transaction_id TEXT,
-                    status TEXT DEFAULT 'written',
-                    retry_count INTEGER DEFAULT 0,
-                    error_message TEXT,
-                    log_category TEXT DEFAULT 'business',
-                    log_level TEXT DEFAULT 'INFO',
-                    extra_data TEXT,
-                    agent_id TEXT,
-                    agent_session_id TEXT,
-                    tool_call_id TEXT,
-                    agent_reasoning TEXT
-                );
-            """)
+            create_audit_logs(conn)
             conn.commit()
             conn.close()
             
@@ -211,34 +185,7 @@ class TestAsyncAuditWriterSubmit:
             ds = get_data_source("sqlite", database=path)
             
             conn = sqlite3.connect(path)
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS audit_logs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    object_type TEXT,
-                    object_id TEXT,
-                    action TEXT,
-                    field_name TEXT,
-                    old_value TEXT,
-                    new_value TEXT,
-                    user_id TEXT,
-                    user_name TEXT,
-                    ip_address TEXT,
-                    user_agent TEXT,
-                    created_at TEXT,
-                    trace_id TEXT,
-                    transaction_id TEXT,
-                    status TEXT DEFAULT 'written',
-                    retry_count INTEGER DEFAULT 0,
-                    error_message TEXT,
-                    log_category TEXT DEFAULT 'business',
-                    log_level TEXT DEFAULT 'INFO',
-                    extra_data TEXT,
-                    agent_id TEXT,
-                    agent_session_id TEXT,
-                    tool_call_id TEXT,
-                    agent_reasoning TEXT
-                );
-            """)
+            create_audit_logs(conn)
             conn.commit()
             conn.close()
             
@@ -277,34 +224,7 @@ class TestAsyncAuditWriterSubmit:
             ds = get_data_source("sqlite", database=path)
             
             conn = sqlite3.connect(path)
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS audit_logs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    object_type TEXT,
-                    object_id TEXT,
-                    action TEXT,
-                    field_name TEXT,
-                    old_value TEXT,
-                    new_value TEXT,
-                    user_id TEXT,
-                    user_name TEXT,
-                    ip_address TEXT,
-                    user_agent TEXT,
-                    created_at TEXT,
-                    trace_id TEXT,
-                    transaction_id TEXT,
-                    status TEXT DEFAULT 'written',
-                    retry_count INTEGER DEFAULT 0,
-                    error_message TEXT,
-                    log_category TEXT DEFAULT 'business',
-                    log_level TEXT DEFAULT 'INFO',
-                    extra_data TEXT,
-                    agent_id TEXT,
-                    agent_session_id TEXT,
-                    tool_call_id TEXT,
-                    agent_reasoning TEXT
-                );
-            """)
+            create_audit_logs(conn)
             conn.commit()
             conn.close()
             
@@ -371,34 +291,7 @@ class TestAsyncAuditWriterRetry:
             ds = get_data_source("sqlite", database=path)
             
             conn = sqlite3.connect(path)
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS audit_logs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    object_type TEXT,
-                    object_id TEXT,
-                    action TEXT,
-                    field_name TEXT,
-                    old_value TEXT,
-                    new_value TEXT,
-                    user_id TEXT,
-                    user_name TEXT,
-                    ip_address TEXT,
-                    user_agent TEXT,
-                    created_at TEXT,
-                    trace_id TEXT,
-                    transaction_id TEXT,
-                    status TEXT DEFAULT 'written',
-                    retry_count INTEGER DEFAULT 0,
-                    error_message TEXT,
-                    log_category TEXT DEFAULT 'business',
-                    log_level TEXT DEFAULT 'INFO',
-                    extra_data TEXT,
-                    agent_id TEXT,
-                    agent_session_id TEXT,
-                    tool_call_id TEXT,
-                    agent_reasoning TEXT
-                );
-            """)
+            create_audit_logs(conn)
             conn.commit()
             conn.close()
             
@@ -457,34 +350,7 @@ class TestAsyncAuditWriterFlush:
             ds = get_data_source("sqlite", database=path)
             
             conn = sqlite3.connect(path)
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS audit_logs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    object_type TEXT,
-                    object_id TEXT,
-                    action TEXT,
-                    field_name TEXT,
-                    old_value TEXT,
-                    new_value TEXT,
-                    user_id TEXT,
-                    user_name TEXT,
-                    ip_address TEXT,
-                    user_agent TEXT,
-                    created_at TEXT,
-                    trace_id TEXT,
-                    transaction_id TEXT,
-                    status TEXT DEFAULT 'written',
-                    retry_count INTEGER DEFAULT 0,
-                    error_message TEXT,
-                    log_category TEXT DEFAULT 'business',
-                    log_level TEXT DEFAULT 'INFO',
-                    extra_data TEXT,
-                    agent_id TEXT,
-                    agent_session_id TEXT,
-                    tool_call_id TEXT,
-                    agent_reasoning TEXT
-                );
-            """)
+            create_audit_logs(conn)
             conn.commit()
             conn.close()
             
@@ -556,34 +422,7 @@ class TestAsyncAuditWriterConcurrency:
             ds = get_data_source("sqlite", database=path)
             
             conn = sqlite3.connect(path)
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS audit_logs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    object_type TEXT,
-                    object_id TEXT,
-                    action TEXT,
-                    field_name TEXT,
-                    old_value TEXT,
-                    new_value TEXT,
-                    user_id TEXT,
-                    user_name TEXT,
-                    ip_address TEXT,
-                    user_agent TEXT,
-                    created_at TEXT,
-                    trace_id TEXT,
-                    transaction_id TEXT,
-                    status TEXT DEFAULT 'written',
-                    retry_count INTEGER DEFAULT 0,
-                    error_message TEXT,
-                    log_category TEXT DEFAULT 'business',
-                    log_level TEXT DEFAULT 'INFO',
-                    extra_data TEXT,
-                    agent_id TEXT,
-                    agent_session_id TEXT,
-                    tool_call_id TEXT,
-                    agent_reasoning TEXT
-                );
-            """)
+            create_audit_logs(conn)
             conn.commit()
             conn.close()
             
