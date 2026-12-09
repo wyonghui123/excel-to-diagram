@@ -146,73 +146,33 @@ class TestValidDefinitions:
 
 class TestNodeFindings:
 
-    def test_nodes_not_list(self):
-        """TC-WFD-010: nodes 非数组"""
-        assert _codes(validate_definition("nope")) == ["NODES_NOT_LIST"]
-
-    def test_nodes_empty(self):
-        """TC-WFD-011: nodes 为空"""
-        assert _codes(validate_definition([])) == ["NODES_EMPTY"]
+    @pytest.mark.parametrize('nodes, expected_codes', [
+        ([], ["NODES_EMPTY"]),
+        ("nope", ["NODES_NOT_LIST"]),
+        ([{"title": "t", "executor_type": "human", "step_number": 1}],
+         ["NODE_ID_MISSING"]),
+        ([_node("n1", 1), _node("n1", 2)], ["NODE_ID_DUPLICATE"]),
+        ([_node("n1", 1, title="")], ["NODE_KEY_MISSING"]),
+        ([_node("n1")], ["STEP_NUMBER_INVALID"]),        # 主干必须显式 step_number
+        ([_node("n1", 0)], ["STEP_NUMBER_INVALID"]),     # step_number 必须 ≥1
+        ([_node("n1", 1), _node("n2", 1)], ["STEP_NUMBER_DUPLICATE"]),
+        ([_node("n1", 2, parent=2, group="g")], ["PARENT_SELF_REFERENCE"]),
+        ([_node("n1", 2, group="g")], ["GROUP_PARENT_REQUIRED"]),
+        ([_node("n1", 2, parent=9, group="g")], ["PARENT_NOT_FOUND"]),
+        ([_node("n1", 1), _node("n2", 2),
+          _node("a1", 3, parent=1, group="g"),
+          _node("a2", 4, parent=2, group="g")],
+         ["GROUP_MOUNT_CONFLICT"]),
+    ], ids=['TC-WFD-011', 'TC-WFD-010', 'TC-WFD-013', 'TC-WFD-014',
+            'TC-WFD-015', 'TC-WFD-016', 'TC-WFD-017', 'TC-WFD-018',
+            'TC-WFD-019', 'TC-WFD-020', 'TC-WFD-021', 'TC-WFD-022'])
+    def test_node_findings(self, nodes, expected_codes):
+        assert _codes(validate_definition(nodes)) == expected_codes
 
     def test_node_not_object(self):
         """TC-WFD-012: 节点非对象"""
         findings = validate_definition([_node("n1", 1), "bad"])
         assert "NODE_NOT_OBJECT" in _codes(findings)
-
-    def test_node_id_missing(self):
-        """TC-WFD-013: 缺 node_id"""
-        findings = validate_definition([{"title": "t", "executor_type": "human",
-                                         "step_number": 1}])
-        assert _codes(findings) == ["NODE_ID_MISSING"]
-
-    def test_node_id_duplicate(self):
-        """TC-WFD-014: node_id 重复"""
-        findings = validate_definition([_node("n1", 1), _node("n1", 2)])
-        assert _codes(findings) == ["NODE_ID_DUPLICATE"]
-
-    def test_required_key_missing(self):
-        """TC-WFD-015: 必填键（title / executor_type）缺失"""
-        findings = validate_definition([_node("n1", 1, title="")])
-        assert _codes(findings) == ["NODE_KEY_MISSING"]
-
-    def test_trunk_requires_step_number(self):
-        """TC-WFD-016: 主干节点必须显式提供 step_number"""
-        findings = validate_definition([_node("n1")])
-        assert _codes(findings) == ["STEP_NUMBER_INVALID"]
-
-    def test_step_number_must_be_positive(self):
-        """TC-WFD-017: step_number 必须 ≥1"""
-        findings = validate_definition([_node("n1", 0)])
-        assert _codes(findings) == ["STEP_NUMBER_INVALID"]
-
-    def test_step_number_duplicate(self):
-        """TC-WFD-018: step_number 重复"""
-        findings = validate_definition([_node("n1", 1), _node("n2", 1)])
-        assert _codes(findings) == ["STEP_NUMBER_DUPLICATE"]
-
-    def test_parent_self_reference(self):
-        """TC-WFD-019: parent_step_number 指向自身"""
-        findings = validate_definition([_node("n1", 2, parent=2, group="g")])
-        assert _codes(findings) == ["PARENT_SELF_REFERENCE"]
-
-    def test_group_requires_parent(self):
-        """TC-WFD-020: 分支块节点必须声明挂载点"""
-        findings = validate_definition([_node("n1", 2, group="g")])
-        assert _codes(findings) == ["GROUP_PARENT_REQUIRED"]
-
-    def test_parent_not_found(self):
-        """TC-WFD-021: parent_step_number 不在主干节点中"""
-        findings = validate_definition([_node("n1", 2, parent=9, group="g")])
-        assert _codes(findings) == ["PARENT_NOT_FOUND"]
-
-    def test_group_mount_conflict(self):
-        """TC-WFD-022: 同组挂载点不一致"""
-        nodes = [
-            _node("n1", 1), _node("n2", 2),
-            _node("a1", 3, parent=1, group="g"),
-            _node("a2", 4, parent=2, group="g"),
-        ]
-        assert _codes(validate_definition(nodes)) == ["GROUP_MOUNT_CONFLICT"]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -221,34 +181,19 @@ class TestNodeFindings:
 
 class TestEdgeFindings:
 
+    @pytest.mark.parametrize('edges, expected_codes', [
+        ([{"from": "n1"}], ["EDGE_ENDPOINT_MISSING"]),
+        ([_edge("n1", "n9")], ["EDGE_NODE_UNKNOWN"]),
+        ([_edge("n1", "n2", "bogus")], ["EDGE_WHEN_INVALID"]),
+        ([_edge("n1", "n1")], ["EDGE_SELF_LOOP"]),
+        ([_edge("n1", "n2"), _edge("n1", "n2")], ["EDGE_DUPLICATE"]),
+    ], ids=['TC-WFD-031', 'TC-WFD-032', 'TC-WFD-033', 'TC-WFD-034', 'TC-WFD-035'])
+    def test_edge_findings(self, edges, expected_codes):
+        assert _codes(validate_definition(_trunk(), edges)) == expected_codes
+
     def test_edge_not_object(self):
         """TC-WFD-030: 边非对象"""
         assert "EDGE_NOT_OBJECT" in _codes(validate_definition(_trunk(), ["x"]))
-
-    def test_edge_endpoint_missing(self):
-        """TC-WFD-031: 边缺端点"""
-        findings = validate_definition(_trunk(), [{"from": "n1"}])
-        assert _codes(findings) == ["EDGE_ENDPOINT_MISSING"]
-
-    def test_edge_node_unknown(self):
-        """TC-WFD-032: 边端点不是已知 node_id"""
-        findings = validate_definition(_trunk(), [_edge("n1", "n9")])
-        assert _codes(findings) == ["EDGE_NODE_UNKNOWN"]
-
-    def test_edge_when_invalid(self):
-        """TC-WFD-033: when 不在白名单内"""
-        findings = validate_definition(_trunk(), [_edge("n1", "n2", "bogus")])
-        assert _codes(findings) == ["EDGE_WHEN_INVALID"]
-
-    def test_edge_self_loop(self):
-        """TC-WFD-034: 边自环"""
-        findings = validate_definition(_trunk(), [_edge("n1", "n1")])
-        assert _codes(findings) == ["EDGE_SELF_LOOP"]
-
-    def test_edge_duplicate(self):
-        """TC-WFD-035: 重复边"""
-        findings = validate_definition(_trunk(), [_edge("n1", "n2"), _edge("n1", "n2")])
-        assert _codes(findings) == ["EDGE_DUPLICATE"]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
