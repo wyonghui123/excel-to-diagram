@@ -132,24 +132,14 @@ class TestLockInterceptor:
         interceptor = LockInterceptor()
         assert interceptor.priority == 20
 
-    def test_skips_create_action(self):
+    @pytest.mark.parametrize(
+        'action', ['crud_create', 'crud_read', 'associate'],
+        ids=['create', 'read', 'non_crud'],
+    )
+    def test_skips_non_lockable_actions(self, action):
         from meta.core.interceptors.lock_interceptor import LockInterceptor
         interceptor = LockInterceptor()
-        ctx = _make_context(action='crud_create')
-        interceptor.before_action(ctx)
-        assert ctx.result is None
-
-    def test_skips_read_action(self):
-        from meta.core.interceptors.lock_interceptor import LockInterceptor
-        interceptor = LockInterceptor()
-        ctx = _make_context(action='crud_read')
-        interceptor.before_action(ctx)
-        assert ctx.result is None
-
-    def test_skips_non_crud_action(self):
-        from meta.core.interceptors.lock_interceptor import LockInterceptor
-        interceptor = LockInterceptor()
-        ctx = _make_context(action='associate')
+        ctx = _make_context(action=action)
         interceptor.before_action(ctx)
         assert ctx.result is None
 
@@ -187,24 +177,21 @@ class TestLockInterceptor:
         with pytest.raises(ConcurrentModificationError):
             interceptor.before_action(ctx)
 
-    def test_optimistic_lock_skips_without_version_field(self):
+    @pytest.mark.parametrize(
+        'field_ids, params',
+        [
+            (['name'], {'id': 1, 'version': 1}),
+            (['version'], {'id': 1}),
+        ],
+        ids=['without_version_field', 'without_provided_version'],
+    )
+    def test_optimistic_lock_skips(self, field_ids, params):
         from meta.core.interceptors.lock_interceptor import LockInterceptor
         interceptor = LockInterceptor()
-        meta = _make_meta_object('user', fields=[Mock(id='name')])
+        meta = _make_meta_object('user', fields=[Mock(id=f) for f in field_ids])
         ctx = ActionContext(
             meta_object=meta, action='crud_update',
-            params={'id': 1, 'version': 1}, data_source=Mock(),
-        )
-        interceptor.before_action(ctx)
-        assert ctx.result is None
-
-    def test_optimistic_lock_skips_without_provided_version(self):
-        from meta.core.interceptors.lock_interceptor import LockInterceptor
-        interceptor = LockInterceptor()
-        meta = _make_meta_object('user', fields=[Mock(id='version')])
-        ctx = ActionContext(
-            meta_object=meta, action='crud_update',
-            params={'id': 1}, data_source=Mock(),
+            params=params, data_source=Mock(),
         )
         interceptor.before_action(ctx)
         assert ctx.result is None
@@ -281,26 +268,24 @@ class TestLockInterceptor:
         except Exception:
             pass
 
-    def test_get_lock_type_defaults_to_optimistic(self):
+    @pytest.mark.parametrize(
+        'lock_type, expected',
+        [
+            (LockType.NONE, LockType.OPTIMISTIC),
+            (LockType.PESSIMISTIC, LockType.PESSIMISTIC),
+        ],
+        ids=['defaults_to_optimistic', 'from_context'],
+    )
+    def test_get_lock_type(self, lock_type, expected):
         from meta.core.interceptors.lock_interceptor import LockInterceptor
         interceptor = LockInterceptor()
         meta = _make_meta_object('user')
         ctx = ActionContext(
             meta_object=meta, action='crud_update',
             params={'id': 1}, data_source=Mock(),
+            lock_type=lock_type,
         )
-        assert interceptor._get_lock_type(ctx) == LockType.OPTIMISTIC
-
-    def test_get_lock_type_from_context(self):
-        from meta.core.interceptors.lock_interceptor import LockInterceptor
-        interceptor = LockInterceptor()
-        meta = _make_meta_object('user')
-        ctx = ActionContext(
-            meta_object=meta, action='crud_update',
-            params={'id': 1}, data_source=Mock(),
-            lock_type=LockType.PESSIMISTIC,
-        )
-        assert interceptor._get_lock_type(ctx) == LockType.PESSIMISTIC
+        assert interceptor._get_lock_type(ctx) == expected
 
 
 # ============================================================
@@ -314,32 +299,24 @@ class TestAuditInterceptor:
         interceptor = AuditInterceptor()
         assert interceptor.priority == 90
 
-    def test_before_action_fetches_old_data_on_update(self):
+    @pytest.mark.parametrize(
+        'action, name',
+        [('crud_update', 'old_name'), ('crud_delete', 'to_delete')],
+        ids=['update', 'delete'],
+    )
+    def test_before_action_fetches_old_data(self, action, name):
         from meta.core.interceptors.audit_interceptor import AuditInterceptor
         interceptor = AuditInterceptor()
         ds = Mock()
         cursor = Mock()
-        cursor.fetchone.return_value = {'id': 1, 'name': 'old_name'}
+        cursor.fetchone.return_value = {'id': 1, 'name': name}
         cursor.description = [('id', None), ('name', None)]
         ds.execute.return_value = cursor
 
-        ctx = _make_context(action='crud_update', params={'id': 1}, data_source=ds)
+        ctx = _make_context(action=action, params={'id': 1}, data_source=ds)
         interceptor.before_action(ctx)
         assert ctx.old_data is not None
-        assert ctx.old_data['name'] == 'old_name'
-
-    def test_before_action_fetches_old_data_on_delete(self):
-        from meta.core.interceptors.audit_interceptor import AuditInterceptor
-        interceptor = AuditInterceptor()
-        ds = Mock()
-        cursor = Mock()
-        cursor.fetchone.return_value = {'id': 1, 'name': 'to_delete'}
-        cursor.description = [('id', None), ('name', None)]
-        ds.execute.return_value = cursor
-
-        ctx = _make_context(action='crud_delete', params={'id': 1}, data_source=ds)
-        interceptor.before_action(ctx)
-        assert ctx.old_data is not None
+        assert ctx.old_data['name'] == name
 
     def test_before_action_skips_create(self):
         from meta.core.interceptors.audit_interceptor import AuditInterceptor
@@ -375,41 +352,33 @@ class TestAuditInterceptor:
         assert interceptor._values_equal(1, '1') is True
         assert interceptor._values_equal('a', 'b') is False
 
-    def test_get_fields_to_log_all(self):
+    @pytest.mark.parametrize(
+        'field_ids, config_kwargs, old, new, expected_in, expected_out, exact',
+        [
+            (['id', 'name', 'email'], {'fields': 'all'}, {}, {'name': 'test'},
+             {'id', 'name', 'email'}, set(), True),
+            (['id', 'name', 'email'], {'fields': 'changed_only'},
+             {'name': 'old'}, {'name': 'new', 'email': 'test'},
+             {'name', 'email'}, set(), False),
+            (['id', 'name', 'created_at'], {'fields': 'business_only'}, {}, {},
+             {'name'}, {'id', 'created_at'}, False),
+            (['id', 'name', 'password'],
+             {'fields': 'all', 'exclude': ['password']},
+             {}, {}, {'name'}, {'password'}, False),
+        ],
+        ids=['all', 'changed_only', 'business_only', 'with_exclude'],
+    )
+    def test_get_fields_to_log(self, field_ids, config_kwargs, old, new,
+                               expected_in, expected_out, exact):
         from meta.core.interceptors.audit_interceptor import AuditInterceptor
         interceptor = AuditInterceptor()
-        meta = _make_meta_object('user', fields=[Mock(id='id'), Mock(id='name'), Mock(id='email')])
-        config = AuditActionConfig(enabled=True, fields='all')
-        result = interceptor._get_fields_to_log(meta, {}, {'name': 'test'}, config)
-        assert set(result) == {'id', 'name', 'email'}
-
-    def test_get_fields_to_log_changed_only(self):
-        from meta.core.interceptors.audit_interceptor import AuditInterceptor
-        interceptor = AuditInterceptor()
-        meta = _make_meta_object('user', fields=[Mock(id='id'), Mock(id='name'), Mock(id='email')])
-        config = AuditActionConfig(enabled=True, fields='changed_only')
-        result = interceptor._get_fields_to_log(meta, {'name': 'old'}, {'name': 'new', 'email': 'test'}, config)
-        assert 'name' in result
-        assert 'email' in result
-
-    def test_get_fields_to_log_business_only(self):
-        from meta.core.interceptors.audit_interceptor import AuditInterceptor
-        interceptor = AuditInterceptor()
-        meta = _make_meta_object('user', fields=[Mock(id='id'), Mock(id='name'), Mock(id='created_at')])
-        config = AuditActionConfig(enabled=True, fields='business_only')
-        result = interceptor._get_fields_to_log(meta, {}, {}, config)
-        assert 'id' not in result
-        assert 'created_at' not in result
-        assert 'name' in result
-
-    def test_get_fields_to_log_with_exclude(self):
-        from meta.core.interceptors.audit_interceptor import AuditInterceptor
-        interceptor = AuditInterceptor()
-        meta = _make_meta_object('user', fields=[Mock(id='id'), Mock(id='name'), Mock(id='password')])
-        config = AuditActionConfig(enabled=True, fields='all', exclude=['password'])
-        result = interceptor._get_fields_to_log(meta, {}, {}, config)
-        assert 'password' not in result
-        assert 'name' in result
+        meta = _make_meta_object('user', fields=[Mock(id=f) for f in field_ids])
+        config = AuditActionConfig(enabled=True, **config_kwargs)
+        result = interceptor._get_fields_to_log(meta, old, new, config)
+        assert expected_in <= set(result)
+        assert set(result).isdisjoint(expected_out)
+        if exact:
+            assert set(result) == expected_in
 
 
 # ============================================================
@@ -460,37 +429,23 @@ class TestQueryInterceptor:
         assert items[0]['type'] == 'user'
         assert items[1]['type'] == 'user'
 
-    def test_extract_items_from_list(self):
+    @pytest.mark.parametrize(
+        'data, expected',
+        [
+            ([{'id': 1}], [{'id': 1}]),
+            ({'items': [{'id': 1}]}, [{'id': 1}]),
+            ({'data': [{'id': 1}]}, [{'id': 1}]),
+            (None, []),
+        ],
+        ids=['from_list', 'from_dict_with_items', 'from_dict_with_data',
+             'returns_empty_for_none'],
+    )
+    def test_extract_items(self, data, expected):
         from meta.core.interceptors.query_interceptor import QueryInterceptor
         interceptor = QueryInterceptor()
         ctx = _make_context(action='crud_query')
-        ctx.result = ActionResult(success=True, data=[{'id': 1}])
-        items = interceptor._extract_items(ctx)
-        assert len(items) == 1
-
-    def test_extract_items_from_dict_with_items(self):
-        from meta.core.interceptors.query_interceptor import QueryInterceptor
-        interceptor = QueryInterceptor()
-        ctx = _make_context(action='crud_query')
-        ctx.result = ActionResult(success=True, data={'items': [{'id': 1}]})
-        items = interceptor._extract_items(ctx)
-        assert len(items) == 1
-
-    def test_extract_items_from_dict_with_data(self):
-        from meta.core.interceptors.query_interceptor import QueryInterceptor
-        interceptor = QueryInterceptor()
-        ctx = _make_context(action='crud_query')
-        ctx.result = ActionResult(success=True, data={'data': [{'id': 1}]})
-        items = interceptor._extract_items(ctx)
-        assert len(items) == 1
-
-    def test_extract_items_returns_empty_for_none(self):
-        from meta.core.interceptors.query_interceptor import QueryInterceptor
-        interceptor = QueryInterceptor()
-        ctx = _make_context(action='crud_query')
-        ctx.result = ActionResult(success=True, data=None)
-        items = interceptor._extract_items(ctx)
-        assert items == []
+        ctx.result = ActionResult(success=True, data=data)
+        assert interceptor._extract_items(ctx) == expected
 
 
 # ============================================================
@@ -531,31 +486,28 @@ class TestCascadeInterceptor:
         assert interceptor._cleanup_annotations(ctx) is None
         ds.execute.assert_called_once()
 
-    def test_cleanup_association_tables_with_dict_policy(self):
+    @pytest.mark.parametrize(
+        'object_id, deletion_policy, called',
+        [
+            ('user_group', {'cascade_delete': ['user_group_members']}, True),
+            ('user', None, False),
+        ],
+        ids=['with_dict_policy', 'skips_without_policy'],
+    )
+    def test_cleanup_association_tables(self, object_id, deletion_policy, called):
         from meta.core.interceptors.cascade_interceptor import CascadeInterceptor
         interceptor = CascadeInterceptor()
         ds = Mock()
-        meta = _make_meta_object('user_group', deletion_policy={
-            'cascade_delete': ['user_group_members'],
-        })
+        meta = _make_meta_object(object_id, deletion_policy=deletion_policy)
         ctx = ActionContext(
             meta_object=meta, action='crud_delete',
             params={'id': 1}, data_source=ds,
         )
         interceptor._cleanup_association_tables(ctx)
-        ds.execute.assert_called()
-
-    def test_cleanup_association_tables_skips_without_policy(self):
-        from meta.core.interceptors.cascade_interceptor import CascadeInterceptor
-        interceptor = CascadeInterceptor()
-        ds = Mock()
-        meta = _make_meta_object('user')
-        ctx = ActionContext(
-            meta_object=meta, action='crud_delete',
-            params={'id': 1}, data_source=ds,
-        )
-        interceptor._cleanup_association_tables(ctx)
-        ds.execute.assert_not_called()
+        if called:
+            ds.execute.assert_called()
+        else:
+            ds.execute.assert_not_called()
 
     def test_after_action_does_nothing(self):
         from meta.core.interceptors.cascade_interceptor import CascadeInterceptor
@@ -619,41 +571,39 @@ class TestHierarchyValidationInterceptor:
         interceptor.before_action(ctx)
         assert ctx.result is None
 
-    @patch('meta.services.hierarchy_validation_service.validate_update', create=True)
-    def test_validate_update_adds_violation_on_invalid(self, mock_validate):
+    @pytest.mark.parametrize(
+        'target, action, only_children, message, error_code',
+        [
+            ('meta.services.hierarchy_validation_service.validate_update',
+             'crud_update', False, 'Parent cannot be changed',
+             'PARENT_IMMUTABLE'),
+            ('meta.services.hierarchy_validation_service.validate_delete',
+             'crud_delete', True, 'Has children', 'HAS_CHILDREN'),
+        ],
+        ids=['update_invalid', 'delete_invalid'],
+    )
+    def test_validate_adds_violation_on_invalid(self, target, action,
+                                                only_children, message,
+                                                error_code):
         from meta.core.interceptors.hierarchy_validation_interceptor import HierarchyValidationInterceptor
         mock_result = Mock()
         mock_result.valid = False
-        mock_result.message = 'Parent cannot be changed'
-        mock_result.error_code = 'PARENT_IMMUTABLE'
+        mock_result.message = message
+        mock_result.error_code = error_code
         mock_result.details = {}
-        mock_validate.return_value = mock_result
-
-        interceptor = HierarchyValidationInterceptor()
-        ctx = _make_context(action='crud_update', params={'id': 1}, old_data={'id': 1})
-        interceptor.before_action(ctx)
+        with patch(target, create=True, return_value=mock_result):
+            interceptor = HierarchyValidationInterceptor()
+            if only_children:
+                # BUG-V011: 无 composition 子关联时产品会跳过删除校验；本用例验证违规收集，强制走校验分支
+                interceptor._all_children_cascade_delete = lambda object_type: False
+            ctx = _make_context(
+                action=action, params={'id': 1},
+                old_data=None if only_children else {'id': 1},
+            )
+            interceptor.before_action(ctx)
         assert ctx.extra.get('violations') is not None
         assert len(ctx.extra['violations']) > 0
-        assert ctx.extra['violations'][0]['error_code'] == 'PARENT_IMMUTABLE'
-
-    @patch('meta.services.hierarchy_validation_service.validate_delete', create=True)
-    def test_validate_delete_adds_violation_on_invalid(self, mock_validate):
-        from meta.core.interceptors.hierarchy_validation_interceptor import HierarchyValidationInterceptor
-        mock_result = Mock()
-        mock_result.valid = False
-        mock_result.message = 'Has children'
-        mock_result.error_code = 'HAS_CHILDREN'
-        mock_result.details = {}
-        mock_validate.return_value = mock_result
-
-        interceptor = HierarchyValidationInterceptor()
-        # BUG-V011: 无 composition 子关联时产品会跳过删除校验；本用例验证违规收集，强制走校验分支
-        interceptor._all_children_cascade_delete = lambda object_type: False
-        ctx = _make_context(action='crud_delete', params={'id': 1})
-        interceptor.before_action(ctx)
-        assert ctx.extra.get('violations') is not None
-        assert len(ctx.extra['violations']) > 0
-        assert ctx.extra['violations'][0]['error_code'] == 'HAS_CHILDREN'
+        assert ctx.extra['violations'][0]['error_code'] == error_code
 
     def test_validate_delete_skips_with_force(self):
         from meta.core.interceptors.hierarchy_validation_interceptor import HierarchyValidationInterceptor
@@ -698,86 +648,50 @@ class TestOwnerAutoPermissionInterceptor:
         interceptor.before_action(ctx)
         assert ctx.params['owner_id'] == 1
 
-    def test_before_action_skips_non_create(self):
+    @pytest.mark.parametrize(
+        'action, params, authorization, user_id, user_name',
+        [
+            ('crud_update', {'id': 1}, {'auto_owner': True}, 1, 'admin'),
+            ('crud_create', {}, {}, 1, 'admin'),
+            ('crud_create', {}, {'auto_owner': True}, None, None),
+            ('crud_create', {}, None, 1, 'admin'),
+        ],
+        ids=['non_create', 'without_auto_owner', 'without_user_id',
+             'without_authorization'],
+    )
+    def test_before_action_skips(self, action, params, authorization, user_id,
+                                 user_name):
         from meta.core.interceptors.owner_permission_interceptor import OwnerAutoPermissionInterceptor
         interceptor = OwnerAutoPermissionInterceptor()
-        meta = _make_meta_object('user', authorization={'auto_owner': True})
+        meta = _make_meta_object('user', authorization=authorization)
         ctx = ActionContext(
-            meta_object=meta, action='crud_update',
-            params={'id': 1}, data_source=Mock(),
-            user_id=1, user_name='admin',
+            meta_object=meta, action=action,
+            params=params, data_source=Mock(),
+            user_id=user_id, user_name=user_name,
         )
         interceptor.before_action(ctx)
         assert 'owner_id' not in ctx.params
 
-    def test_before_action_skips_without_auto_owner(self):
+    @pytest.mark.parametrize(
+        'action, authorization, result',
+        [
+            ('crud_update', {'auto_owner': True}, None),
+            ('crud_create', {'auto_permission': 'admin'},
+             ActionResult(success=False, message='Failed')),
+            ('crud_create', {}, ActionResult(success=True, data={'id': 1})),
+        ],
+        ids=['non_create', 'failed_result', 'without_auto_permission'],
+    )
+    def test_after_action_skips(self, action, authorization, result):
         from meta.core.interceptors.owner_permission_interceptor import OwnerAutoPermissionInterceptor
         interceptor = OwnerAutoPermissionInterceptor()
-        meta = _make_meta_object('user', authorization={})
+        meta = _make_meta_object('user', authorization=authorization)
         ctx = ActionContext(
-            meta_object=meta, action='crud_create',
+            meta_object=meta, action=action,
             params={}, data_source=Mock(),
             user_id=1, user_name='admin',
         )
-        interceptor.before_action(ctx)
-        assert 'owner_id' not in ctx.params
-
-    def test_before_action_skips_without_user_id(self):
-        from meta.core.interceptors.owner_permission_interceptor import OwnerAutoPermissionInterceptor
-        interceptor = OwnerAutoPermissionInterceptor()
-        meta = _make_meta_object('user', authorization={'auto_owner': True})
-        ctx = ActionContext(
-            meta_object=meta, action='crud_create',
-            params={}, data_source=Mock(),
-            user_id=None, user_name=None,
-        )
-        interceptor.before_action(ctx)
-        assert 'owner_id' not in ctx.params
-
-    def test_before_action_skips_without_authorization(self):
-        from meta.core.interceptors.owner_permission_interceptor import OwnerAutoPermissionInterceptor
-        interceptor = OwnerAutoPermissionInterceptor()
-        meta = _make_meta_object('user', authorization=None)
-        ctx = ActionContext(
-            meta_object=meta, action='crud_create',
-            params={}, data_source=Mock(),
-            user_id=1, user_name='admin',
-        )
-        interceptor.before_action(ctx)
-        assert 'owner_id' not in ctx.params
-
-    def test_after_action_skips_non_create(self):
-        from meta.core.interceptors.owner_permission_interceptor import OwnerAutoPermissionInterceptor
-        interceptor = OwnerAutoPermissionInterceptor()
-        ctx = _make_context(action='crud_update')
-        with patch('meta.services.data_permission_service.DataPermissionService') as perm_service:
-            assert interceptor.after_action(ctx) is None
-            perm_service.assert_not_called()
-
-    def test_after_action_skips_failed_result(self):
-        from meta.core.interceptors.owner_permission_interceptor import OwnerAutoPermissionInterceptor
-        interceptor = OwnerAutoPermissionInterceptor()
-        meta = _make_meta_object('user', authorization={'auto_permission': 'admin'})
-        ctx = ActionContext(
-            meta_object=meta, action='crud_create',
-            params={}, data_source=Mock(),
-            user_id=1, user_name='admin',
-        )
-        ctx.result = ActionResult(success=False, message='Failed')
-        with patch('meta.services.data_permission_service.DataPermissionService') as perm_service:
-            assert interceptor.after_action(ctx) is None
-            perm_service.assert_not_called()
-
-    def test_after_action_skips_without_auto_permission(self):
-        from meta.core.interceptors.owner_permission_interceptor import OwnerAutoPermissionInterceptor
-        interceptor = OwnerAutoPermissionInterceptor()
-        meta = _make_meta_object('user', authorization={})
-        ctx = ActionContext(
-            meta_object=meta, action='crud_create',
-            params={}, data_source=Mock(),
-            user_id=1, user_name='admin',
-        )
-        ctx.result = ActionResult(success=True, data={'id': 1})
+        ctx.result = result
         with patch('meta.services.data_permission_service.DataPermissionService') as perm_service:
             assert interceptor.after_action(ctx) is None
             perm_service.assert_not_called()
@@ -883,61 +797,31 @@ class TestPersistenceInterceptor:
         ctx = _make_context(action='crud_create')
         assert interceptor.should_execute(ctx) is True
 
-    def test_after_action_delegates_create(self):
+    @pytest.mark.parametrize(
+        'action, method, result_data, params',
+        [
+            ('crud_create', 'create', {'id': 1}, {'name': 'test'}),
+            ('crud_read', 'read', {'id': 1, 'name': 'test'}, {'id': 1}),
+            ('crud_update', 'update', {'id': 1}, {'id': 1, 'name': 'updated'}),
+            ('crud_delete', 'delete', None, {'id': 1}),
+        ],
+        ids=['create', 'read', 'update', 'delete'],
+    )
+    def test_after_action_delegates_crud(self, action, method, result_data,
+                                         params):
         from meta.core.interceptors.persistence_interceptor import PersistenceInterceptor
         interceptor = PersistenceInterceptor()
         mock_registry = Mock()
-        mock_registry.create.return_value = ActionResult(success=True, data={'id': 1})
+        getattr(mock_registry, method).return_value = ActionResult(
+            success=True, data=result_data)
         interceptor._registry = mock_registry
 
-        ctx = _make_context(action='crud_create', params={'name': 'test'})
+        ctx = _make_context(action=action, params=params)
         interceptor.after_action(ctx)
 
         assert ctx.result is not None
         assert ctx.result.success is True
-        mock_registry.create.assert_called_once()
-
-    def test_after_action_delegates_read(self):
-        from meta.core.interceptors.persistence_interceptor import PersistenceInterceptor
-        interceptor = PersistenceInterceptor()
-        mock_registry = Mock()
-        mock_registry.read.return_value = ActionResult(success=True, data={'id': 1, 'name': 'test'})
-        interceptor._registry = mock_registry
-
-        ctx = _make_context(action='crud_read', params={'id': 1})
-        interceptor.after_action(ctx)
-
-        assert ctx.result is not None
-        assert ctx.result.success is True
-        mock_registry.read.assert_called_once()
-
-    def test_after_action_delegates_update(self):
-        from meta.core.interceptors.persistence_interceptor import PersistenceInterceptor
-        interceptor = PersistenceInterceptor()
-        mock_registry = Mock()
-        mock_registry.update.return_value = ActionResult(success=True, data={'id': 1})
-        interceptor._registry = mock_registry
-
-        ctx = _make_context(action='crud_update', params={'id': 1, 'name': 'updated'})
-        interceptor.after_action(ctx)
-
-        assert ctx.result is not None
-        assert ctx.result.success is True
-        mock_registry.update.assert_called_once()
-
-    def test_after_action_delegates_delete(self):
-        from meta.core.interceptors.persistence_interceptor import PersistenceInterceptor
-        interceptor = PersistenceInterceptor()
-        mock_registry = Mock()
-        mock_registry.delete.return_value = ActionResult(success=True, data=None)
-        interceptor._registry = mock_registry
-
-        ctx = _make_context(action='crud_delete', params={'id': 1})
-        interceptor.after_action(ctx)
-
-        assert ctx.result is not None
-        assert ctx.result.success is True
-        mock_registry.delete.assert_called_once()
+        getattr(mock_registry, method).assert_called_once()
 
     def test_after_action_skips_non_crud_non_association(self):
         from meta.core.interceptors.persistence_interceptor import PersistenceInterceptor
