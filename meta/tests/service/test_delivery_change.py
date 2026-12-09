@@ -32,6 +32,7 @@ from meta.services.change_request_service import (
     after_status_change,
 )
 from meta.services.delivery_change_service import (
+    REASON_INTERCEPT,
     REASON_REROUTE,
     REASON_RETURN_TO_SENDER,
     STAGE_EDITABLE,
@@ -52,6 +53,8 @@ DDL = {
             tracking_no      TEXT,
             shipped_at       TEXT,
             delivery_slot_id INTEGER,
+            carrier_name     TEXT,
+            service_level    TEXT,
             updated_at       TEXT
         )
     """,
@@ -98,6 +101,19 @@ DDL = {
             field_name        TEXT NOT NULL,
             old_value         TEXT,
             new_value         TEXT
+        )
+    """,
+    'carrier_capability': """
+        CREATE TABLE IF NOT EXISTS carrier_capability (
+            id             INTEGER PRIMARY KEY AUTOINCREMENT,
+            carrier_name   TEXT NOT NULL,
+            service_level  TEXT NOT NULL DEFAULT 'standard',
+            capability     TEXT NOT NULL,
+            status         TEXT NOT NULL DEFAULT 'active',
+            effective_from TEXT,
+            effective_to   TEXT,
+            created_at     TEXT,
+            updated_at     TEXT
         )
     """,
 }
@@ -168,6 +184,8 @@ def _delivery(ds, **overrides):
         'to_address_text': '旧地址',
         'tracking_no': None,
         'shipped_at': None,
+        'carrier_name': 'SF-EXPRESS',
+        'service_level': 'standard',
         'updated_at': '2026-12-09 10:00:00',
     }
     data.update(overrides)
@@ -213,6 +231,21 @@ def _add_line(ds, cr_id, field_name, *, line_key=None, new_value='新地址'):
         'field_name': field_name,
         'old_value': None,
         'new_value': new_value,
+    })
+
+
+def _capability(ds, *, carrier_name='SF-EXPRESS', service_level='standard',
+                capability='intercept', status='active',
+                effective_from='2026-01-01', effective_to=None):
+    return ds.insert('carrier_capability', {
+        'carrier_name': carrier_name,
+        'service_level': service_level,
+        'capability': capability,
+        'status': status,
+        'effective_from': effective_from,
+        'effective_to': effective_to,
+        'created_at': '2026-12-09 10:00:00',
+        'updated_at': '2026-12-09 10:00:00',
     })
 
 
@@ -396,7 +429,121 @@ class TestBeforeApply:
         updates = DeliveryChangeService(ds).record_carrier_result(
             cr_id, external_ref_no='SF9000', external_status='intercepting')
 
-        assert updates == {'external_ref_no': 'SF9000', 'external_status': 'intercepting'}
+        assert updates['external_ref_no'] == 'SF9000'
+        assert updates['external_status'] == 'intercepting'
+        assert updates['billed'] is False
         cr = ds.find_by_id(CR_TABLE, cr_id)
         assert cr['external_ref_no'] == 'SF9000'
         assert cr['external_status'] == 'intercepting'
+
+
+class TestCarrierCapability:
+    """T27：C 阶段拦截/改派必须命中承运商能力配置，且成功才计费。"""
+
+    def test_c_intercept_allowed_when_capability_active(self, ds):
+        delivery_id = _delivery(ds, status='shipped')
+        _capability(ds, capability='intercept')
+        cr_id = _make_cr(ds, delivery_id, reason_code=REASON_INTERCEPT)
+        _add_line(ds, cr_id, 'summary', new_value='拦截')
+
+        summary = DeliveryChangeService(ds).validate_submission(
+            ds.find_by_id(CR_TABLE, cr_id), ds.find(CRL_TABLE, {'change_request_id': cr_id}))
+
+        assert summary['stage'] == STAGE_INTERCEPT_ONLY
+        assert summary['carrier_capability']['capability'] == 'intercept'
+        _submit(ds, cr_id)
+        assert len(ds.find('tasks')) == 1
+
+    def test_c_intercept_rejected_without_capability(self, ds):
+        delivery_id = _delivery(ds, status='shipped')
+        cr_id = _make_cr(ds, delivery_id, reason_code=REASON_INTERCEPT)
+        _add_line(ds, cr_id, 'summary', new_value='拦截')
+
+        with pytest.raises(ChangeRequestError) as ei:
+            _submit(ds, cr_id)
+
+        assert ei.value.code == 'CARRIER_CAPABILITY_MISSING'
+        assert ds.find('tasks') == []
+
+    def test_c_intercept_rejected_when_capability_inactive(self, ds):
+        delivery_id = _delivery(ds, status='shipped')
+        _capability(ds, capability='intercept', status='inactive')
+        cr_id = _make_cr(ds, delivery_id, reason_code=REASON_INTERCEPT)
+        _add_line(ds, cr_id, 'summary', new_value='拦截')
+
+        with pytest.raises(ChangeRequestError) as ei:
+            _submit(ds, cr_id)
+
+        assert ei.value.code == 'CARRIER_CAPABILITY_MISSING'
+
+    def test_c_intercept_rejected_when_capability_expired(self, ds):
+        delivery_id = _delivery(ds, status='shipped')
+        _capability(ds, capability='intercept',
+                    effective_from='2026-01-01', effective_to='2026-06-30')
+        cr_id = _make_cr(ds, delivery_id, reason_code=REASON_INTERCEPT)
+        _add_line(ds, cr_id, 'summary', new_value='拦截')
+
+        with pytest.raises(ChangeRequestError) as ei:
+            _submit(ds, cr_id)
+
+        assert ei.value.code == 'CARRIER_CAPABILITY_MISSING'
+
+    def test_c_reroute_requires_redirect_capability(self, ds):
+        delivery_id = _delivery(ds, status='shipped')
+        _capability(ds, capability='intercept')
+        cr_id = _make_cr(ds, delivery_id, reason_code=REASON_REROUTE)
+        _add_line(ds, cr_id, 'summary', new_value='改派')
+
+        with pytest.raises(ChangeRequestError) as ei:
+            _submit(ds, cr_id)
+
+        assert ei.value.code == 'CARRIER_CAPABILITY_MISSING'
+
+    def test_c_reroute_allowed_with_redirect_capability(self, ds):
+        delivery_id = _delivery(ds, status='shipped')
+        _capability(ds, capability='redirect')
+        cr_id = _make_cr(ds, delivery_id, reason_code=REASON_REROUTE)
+        _add_line(ds, cr_id, 'summary', new_value='改派')
+
+        _submit(ds, cr_id)
+
+        assert len(ds.find('tasks')) == 1
+
+    def test_c_rejected_when_carrier_missing(self, ds):
+        delivery_id = _delivery(ds, status='shipped', carrier_name=None)
+        _capability(ds, capability='intercept')
+        cr_id = _make_cr(ds, delivery_id, reason_code=REASON_INTERCEPT)
+        _add_line(ds, cr_id, 'summary', new_value='拦截')
+
+        with pytest.raises(ChangeRequestError) as ei:
+            _submit(ds, cr_id)
+
+        assert ei.value.code == 'CARRIER_NOT_ASSIGNED'
+
+    def test_bill_only_on_successful_result(self, ds):
+        delivery_id = _delivery(ds)
+        cr_id = _make_cr(ds, delivery_id, status='approved')
+        service = DeliveryChangeService(ds)
+
+        success = service.record_carrier_result(
+            cr_id, external_ref_no='SF9100', external_status='completed',
+            fee_amount=19.45, currency='CNY')
+        assert success['billed'] is True
+        assert success['fee_amount'] == 19.45
+
+        failed = service.record_carrier_result(
+            cr_id, external_ref_no='SF9100', external_status='rejected',
+            fee_amount=19.45, currency='CNY')
+        assert failed['billed'] is False
+        assert failed['fee_amount'] == 0.0
+
+    def test_accepted_intermediate_not_billed(self, ds):
+        delivery_id = _delivery(ds)
+        cr_id = _make_cr(ds, delivery_id, status='approved')
+
+        result = DeliveryChangeService(ds).record_carrier_result(
+            cr_id, external_ref_no='SF9200', external_status='accepted',
+            fee_amount=8.0)
+
+        assert result['billed'] is False
+        assert result['fee_amount'] == 0.0

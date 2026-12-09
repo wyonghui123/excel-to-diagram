@@ -33,6 +33,17 @@ REASON_INTERCEPT = 'intercept'
 REASON_RETURN_TO_SENDER = 'return_to_sender'
 REASON_CODES = (REASON_REROUTE, REASON_INTERCEPT, REASON_RETURN_TO_SENDER)
 
+# C 阶段承运商能力校验（T27）：intercept / redirect 各查一行有效配置
+CARRIER_CAPABILITY_TABLE = 'carrier_capability'
+CAPABILITY_INTERCEPT = 'intercept'
+CAPABILITY_REDIRECT = 'redirect'
+CAPABILITY_BY_REASON = {
+    REASON_INTERCEPT: CAPABILITY_INTERCEPT,
+    REASON_REROUTE: CAPABILITY_REDIRECT,
+}
+# 成功回执才计费：accepted 只代表承运商受理，完成才算拦截成功
+SUCCESS_CARRIER_STATUSES = frozenset({'completed', 'succeeded', 'success'})
+
 # 地址 / 履约窗口字段：C 阶段本地禁改
 ADDRESS_FIELDS = frozenset({
     'to_party_id', 'to_location_id', 'to_address_text',
@@ -189,6 +200,7 @@ class DeliveryChangeService:
         info = self.classify_stage(delivery_id)
         stage = info['stage']
         fields = {str(field) for field in (changed_fields or ()) if field}
+        carrier_capability = None
         if stage == STAGE_INTERCEPT_ONLY:
             if reason not in (REASON_INTERCEPT, REASON_REROUTE):
                 raise DeliveryChangeError(
@@ -203,6 +215,9 @@ class DeliveryChangeService:
                     '已交接承运商，禁止本地修改 %s；请改由承运商回执 external_status' % (
                         ', '.join(sorted(locked))),
                     field_name=field_name, stage=stage)
+            # T27：拦截/改派属于承运商能力，必须命中有效配置；缺配置显式失败（不兜底）
+            carrier_capability = self._require_carrier_capability(
+                info['header'], reason, stage)
         elif stage == STAGE_VOID_AND_REBUILD:
             qty_locked = fields & QTY_FIELDS
             if qty_locked:
@@ -218,7 +233,51 @@ class DeliveryChangeService:
             'predicate': info['predicate'],
             'reason_code': reason,
             'changed_fields': sorted(fields),
+            'carrier_capability': carrier_capability,
         }
+
+    def _require_carrier_capability(self, header: Dict[str, Any], reason: str,
+                                    stage: str) -> Dict[str, Any]:
+        """命中「承运商 × 服务等级 × 能力」的有效配置；缺配置即不可拦截。
+
+        `effective_from` / `effective_to` 为闭区间；`effective_to` 为空表示长期有效。
+        """
+        capability = CAPABILITY_BY_REASON[reason]
+        carrier_name = _text(header.get('carrier_name'))
+        if not carrier_name:
+            raise DeliveryChangeError(
+                'CARRIER_NOT_ASSIGNED',
+                '已交接承运商但交付单未登记承运商名称，无法执行 %s' % reason,
+                field_name='carrier_name', stage=stage)
+        service_level = _text(header.get('service_level')) or 'standard'
+        try:
+            rows = self.ds.find(CARRIER_CAPABILITY_TABLE, {
+                'carrier_name': carrier_name,
+                'service_level': service_level,
+                'capability': capability,
+                'status': 'active',
+            }) or []
+        except Exception:  # noqa: BLE001 - 旧库无能力表时按缺配置处理
+            rows = []
+        today = datetime.now().strftime('%Y-%m-%d')
+        for row in rows:
+            effective_from = _text(row.get('effective_from'))
+            effective_to = _text(row.get('effective_to'))
+            if effective_from and effective_from > today:
+                continue
+            if effective_to and effective_to < today:
+                continue
+            return {
+                'id': row.get('id'),
+                'carrier_name': carrier_name,
+                'service_level': service_level,
+                'capability': capability,
+            }
+        raise DeliveryChangeError(
+            'CARRIER_CAPABILITY_MISSING',
+            '承运商 %s（服务等级 %s）未配置有效的 %s 能力，不能执行 %s' % (
+                carrier_name, service_level, capability, reason),
+            field_name='carrier_name', stage=stage)
 
     def validate_submission(self, cr_row: Dict[str, Any],
                             lines: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
@@ -298,8 +357,14 @@ class DeliveryChangeService:
 
     def record_carrier_result(self, change_request_id: Any,
                               external_ref_no: Optional[str] = None,
-                              external_status: Optional[str] = None) -> Dict[str, Any]:
-        """承运商回执（C 阶段唯一可写的本地落点）。"""
+                              external_status: Optional[str] = None,
+                              fee_amount: Optional[float] = None,
+                              currency: Optional[str] = None) -> Dict[str, Any]:
+        """承运商回执（C 阶段唯一可写的本地落点）。
+
+        T27 计费口径：只有 `completed` 一类成功回执才 `billed=True`；
+        `accepted` / `rejected` / `expired` 等失败或中间态一律不计费（fee_amount=0）。
+        """
         updates: Dict[str, Any] = {}
         if external_ref_no is not None:
             updates['external_ref_no'] = external_ref_no
@@ -307,7 +372,22 @@ class DeliveryChangeService:
             updates['external_status'] = external_status
         if updates:
             self.ds.update(CR_TABLE, change_request_id, updates)
-        return updates
+
+        status = _text(external_status)
+        if not status:
+            try:
+                row = self.ds.find_by_id(CR_TABLE, change_request_id) or {}
+            except Exception:  # noqa: BLE001
+                row = {}
+            status = _text(row.get('external_status'))
+        billed = status in SUCCESS_CARRIER_STATUSES
+        result = dict(updates)
+        result['billed'] = billed
+        if fee_amount is not None:
+            result['fee_amount'] = float(fee_amount) if billed else 0.0
+            if currency:
+                result['currency'] = currency
+        return result
 
 
 # ---------------------------------------------------------------------- 模块入口
