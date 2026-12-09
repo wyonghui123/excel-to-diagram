@@ -627,31 +627,22 @@ class TestCompensateTask:
 class TestExtractDmlTarget:
     """TC-B4-001~006 DML 目标识别"""
 
-    def test_TC_B4_001_普通写法(self):
-        assert extract_dml_target("INSERT INTO tasks (id) VALUES (?)") == "tasks"
-        assert extract_dml_target("UPDATE tasks SET status = ? WHERE id = ?") == "tasks"
-        assert extract_dml_target("DELETE FROM task_events WHERE id = ?") == "task_events"
-
-    def test_TC_B4_002_insert_or_ignore(self):
-        assert extract_dml_target("INSERT OR IGNORE INTO task_idempotency (k) VALUES (?)") \
-            == "task_idempotency"
-        assert extract_dml_target("INSERT OR REPLACE INTO doc_flow_edges (id) VALUES (?)") \
-            == "doc_flow_edges"
-
-    def test_TC_B4_003_引号包裹(self):
-        assert extract_dml_target('UPDATE "sales_order" SET status = ?') == "sales_order"
-        assert extract_dml_target("[purchase_order] 不用中括号") is None
-
-    def test_TC_B4_004_读语句无目标(self):
-        assert extract_dml_target("SELECT * FROM sales_order") is None
-        assert extract_dml_target("PRAGMA foreign_keys") is None
-
-    def test_TC_B4_005_多语句逐段检查(self):
-        sql = "SELECT 1; UPDATE sales_order SET status = 'x'"
-        assert extract_dml_target(sql) == "sales_order"
-
-    def test_TC_B4_006_大小写不敏感(self):
-        assert extract_dml_target("update TASKS set x = 1") == "tasks"
+    @pytest.mark.parametrize('sqls, expected', [
+        (["INSERT INTO tasks (id) VALUES (?)",
+          "UPDATE tasks SET status = ? WHERE id = ?",
+          "DELETE FROM task_events WHERE id = ?"],
+         ["tasks", "tasks", "task_events"]),
+        (["INSERT OR IGNORE INTO task_idempotency (k) VALUES (?)",
+          "INSERT OR REPLACE INTO doc_flow_edges (id) VALUES (?)"],
+         ["task_idempotency", "doc_flow_edges"]),
+        (['UPDATE "sales_order" SET status = ?', "[purchase_order] 不用中括号"],
+         ["sales_order", None]),
+        (["SELECT * FROM sales_order", "PRAGMA foreign_keys"], [None, None]),
+        (["SELECT 1; UPDATE sales_order SET status = 'x'"], ["sales_order"]),
+        (["update TASKS set x = 1"], ["tasks"]),
+    ], ids=['TC-B4-001', 'TC-B4-002', 'TC-B4-003', 'TC-B4-004', 'TC-B4-005', 'TC-B4-006'])
+    def test_extract_dml_target(self, sqls, expected):
+        assert [extract_dml_target(s) for s in sqls] == expected
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -671,21 +662,20 @@ class TestAssertAllowed:
         ):
             assert_task_write_allowed(sql)      # 不抛即通过
 
-    def test_TC_B4_011_业务对象表拒绝(self):
-        with pytest.raises(WriteChannelViolation):
-            assert_task_write_allowed("UPDATE sales_order SET status = 'approved'")
-
-    def test_TC_B4_012_边表拒绝(self):
-        with pytest.raises(WriteChannelViolation):
-            assert_task_write_allowed("INSERT INTO doc_flow_edges (id) VALUES (?)")
+    @pytest.mark.parametrize('sql, expected_table', [
+        ("UPDATE sales_order SET status = 'approved'", 'sales_order'),
+        ("INSERT INTO doc_flow_edges (id) VALUES (?)", None),
+        ("UPDATE sales_order SET status = 'x'", 'sales_order'),
+    ], ids=['TC-B4-011', 'TC-B4-012', 'TC-B4-014'])
+    def test_business_table_write_rejected(self, sql, expected_table):
+        """业务对象表 / 边表写必须拒绝；违规消息含目标表"""
+        with pytest.raises(WriteChannelViolation) as ei:
+            assert_task_write_allowed(sql)
+        if expected_table:
+            assert expected_table in str(ei.value)
 
     def test_TC_B4_013_读不限(self):
         assert_task_write_allowed("SELECT * FROM sales_order")
-
-    def test_TC_B4_014_违规消息含目标表(self):
-        with pytest.raises(WriteChannelViolation) as ei:
-            assert_task_write_allowed("UPDATE sales_order SET status = 'x'")
-        assert "sales_order" in str(ei.value)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
