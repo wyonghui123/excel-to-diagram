@@ -280,7 +280,7 @@ def load_org_unit(ds, org_unit_id: int, tenant: int) -> Dict[str, Any]:
 def load_active_primary_assignment(ds, tenant: int,
                                    person_id: int) -> Optional[Dict[str, Any]]:
     params: List[Any] = [person_id]
-    sql = ('SELECT a.id, a.employment_id, a.org_unit_id, '
+    sql = ('SELECT a.id, a.employment_id, a.org_unit_id, a.position_id, '
            'emp.legal_entity_id, emp.employee_id '
            'FROM assignment a JOIN employment emp ON emp.id = a.employment_id '
            'WHERE emp.person_id = ? AND emp.status = \'active\' '

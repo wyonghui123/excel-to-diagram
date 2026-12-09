@@ -237,6 +237,7 @@ def hire(data_source, *, person_id: int, org_unit_id: int, position_id: int,
         'position_id': position_id,
         'assignment_type': 'primary',
         'effective_start_date': effective.isoformat(),
+        'effective_date': effective.isoformat(),
     }, '%s:%s' % (assignment_id, effective.isoformat()))
 
     apply_assignment_change(
@@ -322,6 +323,8 @@ def transfer(data_source, *, person_id: int, to_org_unit_id: int,
             'transfer_type': kind,
             'from_org_unit_id': current.get('org_unit_id'),
             'to_org_unit_id': to_org_unit_id,
+            'from_assignment_id': current['id'],
+            'to_assignment_id': new_assignment_id,
             'assignment_id': new_assignment_id,
             'effective_date': effective.isoformat(),
         }, '%s:%s:%s' % (person_id, new_assignment_id, effective.isoformat()))
@@ -329,9 +332,11 @@ def transfer(data_source, *, person_id: int, to_org_unit_id: int,
             'assignment_id': new_assignment_id,
             'employment_id': current['employment_id'],
             'org_unit_id': to_org_unit_id,
+            'position_id': to_position_id,
             'assignment_type': 'secondment',
             'effective_start_date': effective.isoformat(),
             'effective_end_date': date_text(secondment_end_date),
+            'effective_date': effective.isoformat(),
         }, '%s:%s' % (new_assignment_id, effective.isoformat()))
         apply_assignment_change(
             data_source, new_assignment_id, change_type='update',
@@ -360,7 +365,10 @@ def transfer(data_source, *, person_id: int, to_org_unit_id: int,
     emit(data_source, ASSIGNMENT_ENDED, 'assignment', current['id'], {
         'assignment_id': current['id'],
         'employment_id': current['employment_id'],
+        'position_id': current.get('position_id'),
+        'org_unit_id': current.get('org_unit_id'),
         'effective_end_date': previous_day.isoformat(),
+        'effective_date': previous_day.isoformat(),
     }, '%s:%s' % (current['id'], previous_day.isoformat()))
 
     employment_id = current['employment_id']
@@ -376,7 +384,10 @@ def transfer(data_source, *, person_id: int, to_org_unit_id: int,
         emit(data_source, EMPLOYMENT_ENDED, 'employment', employment_id, {
             'employment_id': employment_id,
             'person_id': person_id,
+            'legal_entity_id': current.get('legal_entity_id'),
             'service_end_date': previous_day.isoformat(),
+            'end_date': previous_day.isoformat(),
+            'reason_code': reason_code,
         }, '%s:%s' % (employment_id, previous_day.isoformat()))
         cursor = execute(
             data_source,
@@ -419,16 +430,20 @@ def transfer(data_source, *, person_id: int, to_org_unit_id: int,
         'to_org_unit_id': to_org_unit_id,
         'from_legal_entity_id': current.get('legal_entity_id'),
         'to_legal_entity_id': target_legal,
+        'from_assignment_id': current['id'],
+        'to_assignment_id': new_assignment_id,
         'assignment_id': new_assignment_id,
         'effective_date': effective.isoformat(),
     }, '%s:%s:%s' % (person_id, new_assignment_id, effective.isoformat()))
     emit(data_source, ASSIGNMENT_CREATED, 'assignment', new_assignment_id, {
         'assignment_id': new_assignment_id,
         'employment_id': employment_id,
+        'employee_id': current.get('employee_id'),
         'org_unit_id': to_org_unit_id,
         'position_id': to_position_id,
         'assignment_type': 'primary',
         'effective_start_date': effective.isoformat(),
+        'effective_date': effective.isoformat(),
     }, '%s:%s' % (new_assignment_id, effective.isoformat()))
 
     if kind == 'cross_legal':
@@ -559,7 +574,7 @@ def terminate(data_source, *, person_id: int, last_working_date: Any,
         return replayed
 
     params: List[Any] = [person_id]
-    sql = ('SELECT id, employee_id FROM employment WHERE person_id = ? '
+    sql = ('SELECT id, employee_id, legal_entity_id FROM employment WHERE person_id = ? '
            "AND status = 'active'"
            + tenant_clause(data_source, EMPLOYMENT_TABLE, params, tenant)
            + ' ORDER BY id DESC LIMIT 1')
@@ -571,7 +586,8 @@ def terminate(data_source, *, person_id: int, last_working_date: Any,
     employee_id = employment.get('employee_id')
 
     a_params: List[Any] = [employment_id]
-    a_sql = ('SELECT id FROM assignment WHERE employment_id = ? '
+    a_sql = ('SELECT id, position_id, org_unit_id FROM assignment '
+             'WHERE employment_id = ? '
              "AND status IN ('active', 'planned')"
              + tenant_clause(data_source, ASSIGNMENT_TABLE, a_params, tenant))
     assignments = query(data_source, a_sql, a_params)
@@ -585,7 +601,10 @@ def terminate(data_source, *, person_id: int, last_working_date: Any,
         emit(data_source, ASSIGNMENT_ENDED, 'assignment', assignment['id'], {
             'assignment_id': assignment['id'],
             'employment_id': employment_id,
+            'position_id': assignment.get('position_id'),
+            'org_unit_id': assignment.get('org_unit_id'),
             'effective_end_date': last_day.isoformat(),
+            'effective_date': last_day.isoformat(),
         }, '%s:%s' % (assignment['id'], last_day.isoformat()))
 
     end_employment(data_source, tenant, employment_id, last_day.isoformat(),
@@ -600,7 +619,9 @@ def terminate(data_source, *, person_id: int, last_working_date: Any,
     emit(data_source, EMPLOYMENT_ENDED, 'employment', employment_id, {
         'employment_id': employment_id,
         'person_id': person_id,
+        'legal_entity_id': employment.get('legal_entity_id'),
         'service_end_date': last_day.isoformat(),
+        'end_date': last_day.isoformat(),
         'termination_type': termination_type,
         'reason_code': reason_code,
     }, '%s:%s' % (employment_id, last_day.isoformat()))
@@ -608,6 +629,7 @@ def terminate(data_source, *, person_id: int, last_working_date: Any,
         'employee_id': employee_id,
         'person_id': person_id,
         'employment_id': employment_id,
+        'assignment_id': ended_ids[0] if ended_ids else None,
         'last_working_date': last_day.isoformat(),
         'termination_type': termination_type,
         'reason_code': reason_code,

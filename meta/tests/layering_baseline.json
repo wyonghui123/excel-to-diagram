@@ -1,5 +1,5 @@
 {
-  "core_services_import_lines": 100,
+  "core_services_import_lines": 102,
   "present_blacklisted_modules": [],
   "blacklisted_modules": [
     "receipt_service",
@@ -368,6 +368,9 @@
           "^external_worker",
           "^person_credential_service$",
           "^party_scope_service",
+          "^assignment_",
+          "^qualification_recertification_service$",
+          "^skill_service$",
           "^journey",
           "^process_instance",
           "^headcount",
@@ -387,6 +390,8 @@
           "^assignment",
           "^employment",
           "^position",
+          "^job_",
+          "^probation",
           "^security_member",
           "^qualification_",
           "^skill_requirement",
@@ -571,7 +576,8 @@
           "^token_",
           "^menu_",
           "^write_scope_",
-          "^org_admin_guard"
+          "^org_admin_guard",
+          "^pii_"
         ],
         "schema_patterns": [
           "^permission_",
@@ -600,7 +606,8 @@
           "^async_audit",
           "^structured_logger",
           "^log_filter",
-          "^compliance_reporter"
+          "^compliance_reporter",
+          "^access_audit_query_service$"
         ],
         "schema_patterns": [
           "^audit_",
@@ -737,6 +744,12 @@
       }
     },
     "prefix_registry": {
+      "access_audit_query_service": {
+        "domain": "P03",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-09"
+      },
       "action": {
         "domain": "P06",
         "layer": "L0",
@@ -754,6 +767,12 @@
         "layer": "L2",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "assignment": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-09"
       },
       "allocation": {
         "domain": "X3",
@@ -1186,6 +1205,24 @@
         "layer": "L1",
         "owner": "platform",
         "since": "2026-12-06"
+      },
+      "pii": {
+        "domain": "P02",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-09"
+      },
+      "qualification_recertification_service": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-09"
+      },
+      "skill_service": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-09"
       },
       "field": {
         "domain": "P02",
@@ -1915,7 +1952,7 @@
         "L5": 1
       },
       "P02": {
-        "L1": 1
+        "L1": 4
       },
       "P04": {
         "L3": 1
@@ -1966,6 +2003,7 @@
           "^websocket",
           "^i18n_",
           "^audit_",
+          "^access_audit_query_service$",
           "^document_number",
           "^document_profile",
           "^enum_",
@@ -2069,6 +2107,7 @@
           "^project_",
           "^approval_",
           "^document_approval",
+          "^pii_",
           "^message",
           "^notification",
           "^event_",
@@ -2079,6 +2118,11 @@
           "^employee_service",
           "^employee_compliance_service",
           "^employee_mobility_service$",
+          "^employee_lifecycle",
+          "^assignment_package_service$",
+          "^assignment_permission_grant_service$",
+          "^qualification_recertification_service$",
+          "^skill_service$",
           "^journey_service$",
           "^process_instance_service$",
           "^headcount_check_service$",
