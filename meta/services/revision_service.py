@@ -54,6 +54,7 @@ def ensure_table_names_registered() -> None:
 
 # [跨层收敛 B5 2026-12-03] 异常类型下沉 L0，此处保留同名再导出
 from meta.core.revision_errors import RevisionError
+from meta.core.hook_registry import HookNotRegistered, get_hook
 
 
 def _now() -> str:
@@ -496,10 +497,28 @@ def apply(ds, cr_row: Dict[str, Any], *, actor: str = '') -> Dict[str, Any]:
         _mark_change_request_failed(ds, cr_row, reason)
         raise ChangeRequestError('TARGET_NOT_FOUND', reason, 400)
 
-    if target_row.get('revision_no') != target_revision_no:
+    if 'revision_no' in target_row and target_row.get('revision_no') != target_revision_no:
         reason = '目标已被他人修改，请重新提交申请'
         _mark_change_request_failed(ds, cr_row, reason)
         raise ChangeRequestError('REVISION_CONFLICT', reason, 409)
+
+    # [T17] 交付域变更窗口（G6 / U8）：生效前按当前阶段复核（提交后可能已交接）；
+    # 已出面单未交接的 reroute 先作废源箱并留痕旧面单号，再写新地址。
+    # 通过 hook 反向注入交付变更服务，避免 L1 直接依赖 L4。
+    if meta_object.id == 'delivery':
+        try:
+            hook = get_hook('delivery.change_service')
+        except HookNotRegistered:
+            reason = '交付变更服务未注册'
+            _mark_change_request_failed(ds, cr_row, reason)
+            raise ChangeRequestError('DELIVERY_CHANGE_UNAVAILABLE', reason, 500) from None
+        try:
+            hook.before_change_apply(ds, cr_row)
+        except ValueError as error:
+            _mark_change_request_failed(ds, cr_row, str(error))
+            raise ChangeRequestError(
+                getattr(error, 'code', 'DELIVERY_CHANGE_INVALID'),
+                str(error), 409) from error
 
     from meta.core.action_executor import ActionExecutor
 

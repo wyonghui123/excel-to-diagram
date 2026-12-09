@@ -303,6 +303,7 @@ def register_extension_ports() -> None:
         change_notification_service,
         change_request_service,
         default_resolvers,  # noqa: F401 - L0 manage_service 批量默认值的来源注册
+        delivery_change_service,
         notification_template_service,
         revision_service,
         state_rule_meta,
@@ -341,6 +342,8 @@ def register_extension_ports() -> None:
     register_hook('revision.service', revision_service, replace=True)
     register_hook('revision.guard', RevisionGuard, replace=True)
     register_hook('change.request_service', change_request_service,
+                  replace=True)
+    register_hook('delivery.change_service', delivery_change_service,
                   replace=True)
     register_hook('rule.hold_service', RuleHoldService, replace=True)
     register_hook('document_approval.service', DocumentApprovalResolver,

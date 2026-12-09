@@ -17,6 +17,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
+from meta.core.hook_registry import HookNotRegistered, get_hook
+
 CR_TABLE = 'change_requests'
 CRL_TABLE = 'change_request_lines'
 TASKS_TABLE = 'tasks'
@@ -125,10 +127,29 @@ def after_status_change(ds, before: Dict[str, Any], after: Dict[str, Any],
             '目标对象不存在: %s' % (target_type or '(空)'),
         )
     editable_columns = _editable_db_columns(meta_object)
+    # [T17] 交付域变更窗口（G6 / U8）：阶段门禁由 delivery_change_service 判定，
+    # delivery 无 revision_policy，不走字段白名单。
+    delivery_change = meta_object.id == 'delivery'
+    if delivery_change:
+        # [T17] 交付域变更窗口（G6 / U8）：阶段门禁由已注册的交付变更服务判定，
+        # 通过 hook 反向注入，避免 L1 直接依赖 L4 服务。
+        try:
+            hook = get_hook('delivery.change_service')
+        except HookNotRegistered:
+            raise ChangeRequestError(
+                'DELIVERY_CHANGE_UNAVAILABLE', '交付变更服务未注册') from None
+        try:
+            hook.validate_submission(ds, after or {}, lines)
+        except ValueError as error:
+            raise ChangeRequestError(
+                getattr(error, 'code', 'DELIVERY_CHANGE_INVALID'), str(error)) from error
     # [M4] 行级申请：字段白名单按父 policy.lines 的行类型分档；line_key 必须属于该父单据
-    lines_cfg = getattr(getattr(meta_object, 'revision_policy', None), 'lines', None)
+    lines_cfg = None if delivery_change else getattr(
+        getattr(meta_object, 'revision_policy', None), 'lines', None)
     line_object = registry.get(lines_cfg.child_object) if lines_cfg is not None else None
     for line in lines:
+        if delivery_change:
+            continue
         field_name = (line.get('field_name') or '').strip()
         line_key = line.get('line_key')
         if line_key in (None, ''):
@@ -180,7 +201,7 @@ def after_status_change(ds, before: Dict[str, Any], after: Dict[str, Any],
             'TARGET_NOT_FOUND',
             '目标单据不存在: %s#%s' % (meta_object.id, target_id),
         )
-    if target_row.get('revision_no') != target_revision_no:
+    if 'revision_no' in target_row and target_row.get('revision_no') != target_revision_no:
         raise ChangeRequestError(
             'TARGET_REVISION_STALE',
             '目标已被修改（当前版本 %s，申请冻结版本 %s），请重新提交' % (
