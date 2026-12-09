@@ -2522,6 +2522,97 @@ action_runtime:
         order_no: {type: string}
         lines: {type: array}
 
+  # ===== T19 退货生命周期（receive / inspect / post_disposition / cancel）=====
+  - action_ref: sales_order.receive_return
+    handler: meta.services.sales_order_return_actions:receive_return_handler
+    description: "登记退货实收（只写 delivery_lines.arrived_qty，不动库存）"
+    permission: sales_order:update
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - order_id
+        - lines
+      properties:
+        order_id: {type: integer}
+        delivery_id: {type: integer}
+        lines: {type: array}
+    output_schema:
+      type: object
+      properties:
+        order_id: {type: integer}
+        delivery_id: {type: integer}
+        lines: {type: array}
+
+  - action_ref: sales_order.inspect_return
+    handler: meta.services.sales_order_return_actions:inspect_return_handler
+    description: "登记退货检验结果（写 rejected_qty，accepted = arrived - rejected）"
+    permission: sales_order:update
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - order_id
+        - lines
+      properties:
+        order_id: {type: integer}
+        delivery_id: {type: integer}
+        lines: {type: array}
+    output_schema:
+      type: object
+      properties:
+        order_id: {type: integer}
+        delivery_id: {type: integer}
+        lines: {type: array}
+
+  - action_ref: sales_order.post_return_disposition
+    handler: meta.services.sales_order_return_actions:post_disposition_handler
+    description: "退货处置过账（回库/报废/维修/退供应商/退客户，经库存账服务写流水）"
+    permission: sales_order:update
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required:
+        - order_id
+        - lines
+      properties:
+        order_id: {type: integer}
+        event_key: {type: string}
+        transaction_date: {type: string}
+        lines: {type: array}
+    output_schema:
+      type: object
+      properties:
+        order_id: {type: integer}
+        event_key: {type: string}
+        created: {type: integer}
+        existing: {type: integer}
+        skipped: {type: boolean}
+
+  - action_ref: sales_order.cancel_return
+    handler: meta.services.sales_order_return_actions:cancel_return_handler
+    description: "撤销退货行并释放授权占用（qty_authorized 清零，行 closed）"
+    permission: sales_order:update
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - order_id
+      properties:
+        order_id: {type: integer}
+        line_ids: {type: array}
+        reason: {type: string}
+    output_schema:
+      type: object
+      properties:
+        order_id: {type: integer}
+        released: {type: array}
+        released_qty_total: {type: number}
+
   - action_ref: sales_order.generate_billing_plan
     handler: meta.services.billing_plan_actions:generate_billing_plan_handler
     description: "为已确认订单补生成 billing 开票计划期次（幂等，不重算已开票金额）"

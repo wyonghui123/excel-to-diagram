@@ -15,6 +15,7 @@
 """
 
 import logging
+import uuid
 from contextlib import contextmanager
 from datetime import date as _date
 from decimal import Decimal, InvalidOperation
@@ -457,3 +458,593 @@ def returnable_lines_handler(params: Dict[str, Any],
                 'order_no': order.get('order_no'),
                 'customer_id': order.get('customer_account_id'),
                 'lines': lines}, '可退行 %d 条' % len(lines))
+
+
+# ======================================================================
+# T19 退货生命周期：receive / inspect / post_disposition / cancel
+# ----------------------------------------------------------------------
+# 依据: spec-oms-supply-chain-unified-architecture-2026-12-06.md §6.6.5 / §6.6.6
+#
+# 口径:
+#   · 退货单 = sales_orders(document_category=return)，行 = sales_order_lines；
+#   · 收货只写 delivery_lines.arrived_qty（doc_type='sales_return'），不动库存；
+#   · 检验只写 delivery_lines.rejected_qty，accepted = arrived - rejected（派生，不落列）；
+#   · 处置过账是库存唯一动作：每笔处置写 inventory_transactions，一律经
+#     hook 'posting.ledger'（InventoryPostingService），禁止直接写余额；
+#   · 同一条退货行可多笔、可分批处置，处置累计 ≤ qty_accepted；
+#   · 只允许正向追加流水，更正靠反向过账（REVERSAL 行按原分录扣减累计）；
+#   · 处置与流水类型的映射（T19 不新增迁移，复用既有移动类型）:
+#       restock            → RETURN_IN（in, unrestricted）
+#       scrap              → SCRAP（out, unrestricted）
+#       repair             → STATUS_TRANSFER_OUT（out, unrestricted）
+#                          + STATUS_TRANSFER_IN（in, blocked）
+#       return_to_vendor   → RETURN_TO_VENDOR（out, unrestricted）
+#       return_to_customer → STATUS_TRANSFER_OUT（out, unrestricted）
+#                          + STATUS_TRANSFER_IN（in, unrestricted，净零）
+#     累计口径只看每类处置的“计数腿”（见 _DISPOSITION_COUNT_TYPE），
+#     并用 remark 前缀 return_disposition=<disp> 精确分组（不依赖类型反推）。
+#   · 处置前货物须已在库（收货/交付单过账或回库已发生）；报废/退供应商等出库
+#     腿由库存守卫做负库存校验，本模块不绕过。
+# ======================================================================
+
+RETURN_DOC_TYPE = 'sales_return'
+RETURN_SOURCE_DOC_TYPE = 'sales_order_return'
+_RETURN_CATEGORIES = ('return',)
+_RECEIVABLE_STATUSES = ('confirmed',)
+_CANCELLABLE_STATUSES = ('draft', 'confirmed')
+
+_DISPOSITION_PLANS = {
+    'restock': (
+        {'transaction_type': 'RETURN_IN', 'direction': 'in',
+         'stock_status': 'unrestricted'},
+    ),
+    'scrap': (
+        {'transaction_type': 'SCRAP', 'direction': 'out',
+         'stock_status': 'unrestricted'},
+    ),
+    'repair': (
+        {'transaction_type': 'STATUS_TRANSFER_OUT', 'direction': 'out',
+         'stock_status': 'unrestricted'},
+        {'transaction_type': 'STATUS_TRANSFER_IN', 'direction': 'in',
+         'stock_status': 'blocked'},
+    ),
+    'return_to_vendor': (
+        {'transaction_type': 'RETURN_TO_VENDOR', 'direction': 'out',
+         'stock_status': 'unrestricted'},
+    ),
+    'return_to_customer': (
+        {'transaction_type': 'STATUS_TRANSFER_OUT', 'direction': 'out',
+         'stock_status': 'unrestricted'},
+        {'transaction_type': 'STATUS_TRANSFER_IN', 'direction': 'in',
+         'stock_status': 'unrestricted'},
+    ),
+}
+
+#: 每类处置用于累计校验的“计数腿”（双分录处置只计一侧，避免重复计数）
+_DISPOSITION_COUNT_TYPE = {
+    'restock': 'RETURN_IN',
+    'scrap': 'SCRAP',
+    'repair': 'STATUS_TRANSFER_IN',
+    'return_to_vendor': 'RETURN_TO_VENDOR',
+    'return_to_customer': 'STATUS_TRANSFER_OUT',
+}
+
+_DISPOSITION_REMARK_PREFIX = 'return_disposition='
+
+
+def _disposition_from_remark(remark: Any) -> Optional[str]:
+    text = str(remark or '')
+    if not text.startswith(_DISPOSITION_REMARK_PREFIX):
+        return None
+    return text[len(_DISPOSITION_REMARK_PREFIX):].split(';', 1)[0].strip() or None
+
+
+def _require_return_order(ds, order_id: Any,
+                          statuses=_RECEIVABLE_STATUSES
+                          ) -> Dict[str, Any]:
+    """加载并校验退货单；返回 (order, error_result)。"""
+    order = _load_source_order(ds, order_id)
+    if not order:
+        return None, _fail('退货订单不存在', 'RET_ORIGIN_NOT_FOUND')
+    category = str(order.get('document_category') or '').strip().lower()
+    if category not in _RETURN_CATEGORIES:
+        return None, _fail('订单 %s 不是退货单（document_category=%s）'
+                           % (order_id, category or '空'),
+                           'RET_NOT_RETURN_ORDER')
+    status = str(order.get('status') or '')
+    if statuses and status not in statuses:
+        return None, _fail('退货单 %s 状态为 %s，当前动作只允许 %s'
+                           % (order_id, status, '/'.join(statuses)),
+                           'RET_ORDER_STATUS_INVALID')
+    return order, None
+
+
+def _load_return_line(ds, order_id: Any, line_id: Any
+                      ) -> Optional[Dict[str, Any]]:
+    rows = ds.query(
+        'SELECT id, order_id, line_no, item_id, uom_id, qty, qty_authorized, '
+        'status, plant_location_id, inventory_disposition '
+        'FROM sales_order_lines WHERE id = ? AND order_id = ?',
+        [line_id, order_id])
+    return rows[0] if rows else None
+
+
+def _find_return_delivery(ds, order_id: Any,
+                          delivery_id: Any = None) -> Optional[Dict[str, Any]]:
+    sql = ('SELECT id, order_id, status FROM deliveries '
+           'WHERE order_id = ? AND doc_type = ?')
+    params: List[Any] = [order_id, RETURN_DOC_TYPE]
+    if not _blank(delivery_id):
+        sql += ' AND id = ?'
+        params.append(delivery_id)
+    sql += " AND COALESCE(status, '') <> 'cancelled' ORDER BY id DESC LIMIT 1"
+    rows = ds.query(sql, params)
+    return rows[0] if rows else None
+
+
+def _find_delivery_line(ds, delivery_id: Any,
+                        order_line_id: Any) -> Optional[Dict[str, Any]]:
+    rows = ds.query(
+        'SELECT id, delivery_id, order_line_id, arrived_qty, rejected_qty '
+        'FROM delivery_lines WHERE delivery_id = ? AND order_line_id = ? '
+        'ORDER BY id', [delivery_id, order_line_id])
+    return rows[0] if rows else None
+
+
+def _line_quantities(ds, order_id: Any, line_id: Any) -> Dict[str, Decimal]:
+    """行实收/拒收：只从退货交付行派生（收货仅写 arrived_qty）。"""
+    rows = ds.query(
+        'SELECT COALESCE(SUM(dl.arrived_qty), 0) AS received, '
+        'COALESCE(SUM(dl.rejected_qty), 0) AS rejected '
+        'FROM delivery_lines dl '
+        'JOIN deliveries d ON d.id = dl.delivery_id '
+        "WHERE d.order_id = ? AND d.doc_type = ? "
+        "AND COALESCE(d.status, '') <> 'cancelled' "
+        'AND dl.order_line_id = ?', [order_id, RETURN_DOC_TYPE, line_id])
+    row = rows[0] if rows else {}
+    received = _dec(row.get('received'))
+    rejected = _dec(row.get('rejected'))
+    return {'received': received, 'rejected': rejected,
+            'accepted': received - rejected}
+
+
+def _posted_by_disposition(ds, line_id: Any) -> Dict[str, Decimal]:
+    """退货行已处置量（按处置类型分组），反向过账按原分录扣减。
+
+    段守卫要求自有段 sales_order_line_id 必须为 0，故分录取证落在
+    remark（`return_disposition=<disp>;so_line=<id>`）上。
+    """
+    marker = '%s%%;so_line=%s' % (_DISPOSITION_REMARK_PREFIX, int(line_id))
+    rows = ds.query(
+        'SELECT x.id AS id, x.qty AS qty, x.remark AS remark, '
+        'x.reversal_of_transaction_id AS reversal_of, '
+        't.code AS type_code '
+        'FROM inventory_transactions x '
+        'LEFT JOIN inventory_transaction_types t '
+        'ON t.id = x.transaction_type_id '
+        'WHERE x.remark LIKE ?', [marker])
+    by_id = {row.get('id'): row for row in rows}
+    consumed: Dict[str, Decimal] = {}
+    for row in rows:
+        reversal_of = row.get('reversal_of')
+        if not _blank(reversal_of):
+            origin = by_id.get(reversal_of)
+            if not origin:
+                continue
+            disp = _disposition_from_remark(origin.get('remark'))
+            if disp and origin.get('type_code') == _DISPOSITION_COUNT_TYPE.get(disp):
+                consumed[disp] = consumed.get(disp, Decimal('0')) \
+                    - _dec(origin.get('qty'))
+            continue
+        disp = _disposition_from_remark(row.get('remark'))
+        if disp and row.get('type_code') == _DISPOSITION_COUNT_TYPE.get(disp):
+            consumed[disp] = consumed.get(disp, Decimal('0')) + _dec(row.get('qty'))
+    return consumed
+
+
+def _posting_service(ds):
+    """库存统一写入口（测试可 monkeypatch 本函数注入替身）。"""
+    from meta.core.hook_registry import get_hook
+    return get_hook('posting.ledger')(ds)
+
+
+def _authorized_qty(line: Dict[str, Any]) -> Decimal:
+    """授权量：优先 qty_authorized；未授权（NULL）时回退为订单行数量。
+
+    create_return 目前不写 qty_authorized，HIS 退货单按“申请即授权”处理；
+    一旦收货动作发生会把回退值写回 qty_authorized，后续口径稳定。
+    """
+    authorized = line.get('qty_authorized')
+    if authorized is None:
+        return _dec(line.get('qty'))
+    return _dec(authorized)
+
+
+def receive_return_handler(params: Dict[str, Any],
+                           context=None) -> Dict[str, Any]:
+    """BO Action：`sales_order.receive_return`（登记实收，不动库存）。"""
+    _set_user_context()
+    params = dict(params or {})
+    order_id = params.get('order_id') or params.get('source_order_id')
+    if _blank(order_id):
+        return _fail('缺少 order_id（退货订单 id）', 'INVALID_ARGUMENT')
+    specs: List[Dict[str, Any]] = list(params.get('lines') or [])
+    if not specs:
+        return _fail('缺少收货行 lines', 'INVALID_ARGUMENT')
+
+    ds = _get_data_source()
+    order, error = _require_return_order(ds, order_id)
+    if error:
+        return error
+    if str(order.get('refund_mode') or '').strip().lower() == 'credit_only':
+        return _fail('credit_only 退货没有实物回运，不能登记收货',
+                     'RET_CREDIT_ONLY_NO_RECEIVE')
+
+    delivery = _find_return_delivery(ds, order_id, params.get('delivery_id'))
+    if not delivery:
+        return _fail('未找到退货交付单（doc_type=sales_return），'
+                     '请先创建退货交付单', 'RET_DELIVERY_NOT_FOUND')
+
+    receipts: List[Dict[str, Any]] = []
+    try:
+        with _transaction(ds):
+            for seq, spec in enumerate(specs, start=1):
+                line_id = spec.get('line_id') or spec.get('order_line_id')
+                if _blank(line_id):
+                    raise _ActionAbort(
+                        _fail('第 %s 行缺少 line_id' % seq, 'INVALID_ARGUMENT'))
+                qty = _dec(spec.get('qty'))
+                if qty <= 0:
+                    raise _ActionAbort(
+                        _fail('第 %s 行收货数量必须大于 0' % seq,
+                              'RET_QTY_INVALID'))
+                line = _load_return_line(ds, order_id, line_id)
+                if not line:
+                    raise _ActionAbort(
+                        _fail('退货行 %s 不属于订单 %s' % (line_id, order_id),
+                              'RET_LINE_NOT_FOUND'))
+                if str(line.get('status') or '').lower() in ('cancelled',
+                                                             'closed'):
+                    raise _ActionAbort(
+                        _fail('退货行 %s 已关闭/取消，不能再收货' % line_id,
+                              'RET_LINE_CLOSED'))
+                dl = _find_delivery_line(ds, delivery.get('id'), line_id)
+                if not dl:
+                    raise _ActionAbort(
+                        _fail('退货交付单 %s 缺少订单行 %s 的交付行'
+                              % (delivery.get('id'), line_id),
+                              'RET_DELIVERY_LINE_NOT_FOUND'))
+
+                authorized = _authorized_qty(line)
+                arrived = _dec(dl.get('arrived_qty')) + qty
+                if arrived > authorized:
+                    raise _ActionAbort(
+                        _fail('退货行 %s 实收累计 %s 超出授权 %s'
+                              % (line_id, arrived, authorized),
+                              'RET_RECEIVE_EXCEEDS_AUTHORIZED'))
+
+                ds.execute(
+                    'UPDATE delivery_lines SET arrived_qty = ? WHERE id = ?',
+                    [float(arrived), dl.get('id')])
+                if line.get('qty_authorized') is None:
+                    ds.execute(
+                        'UPDATE sales_order_lines SET qty_authorized = ? '
+                        'WHERE id = ?', [float(authorized), line_id])
+                receipts.append({'line_id': line_id,
+                                 'arrived_qty': float(arrived),
+                                 'qty_authorized': float(authorized)})
+    except _ActionAbort as exc:
+        return exc.result
+
+    return _ok({'order_id': order_id, 'delivery_id': delivery.get('id'),
+                'lines': receipts},
+               '登记收货 %d 行' % len(receipts))
+
+
+def _apply_rejected(ds, delivery_id, order_line_id, desired: Decimal) -> Decimal:
+    """把拒收量按交付行 FIFO 落库，返回实际写入量。"""
+    rows = ds.query(
+        'SELECT id, arrived_qty, rejected_qty FROM delivery_lines '
+        'WHERE delivery_id = ? AND order_line_id = ? ORDER BY id',
+        [delivery_id, order_line_id])
+    remaining = desired
+    written = Decimal('0')
+    for row in rows:
+        arrived = _dec(row.get('arrived_qty'))
+        assign = arrived if remaining > arrived else remaining
+        if assign < 0:
+            assign = Decimal('0')
+        ds.execute('UPDATE delivery_lines SET rejected_qty = ? WHERE id = ?',
+                   [float(assign), row.get('id')])
+        written += assign
+        remaining -= assign
+    return written
+
+
+def inspect_return_handler(params: Dict[str, Any],
+                           context=None) -> Dict[str, Any]:
+    """BO Action：`sales_order.inspect_return`（登记检验拒收，accepted 派生）。"""
+    _set_user_context()
+    params = dict(params or {})
+    order_id = params.get('order_id') or params.get('source_order_id')
+    if _blank(order_id):
+        return _fail('缺少 order_id（退货订单 id）', 'INVALID_ARGUMENT')
+    specs: List[Dict[str, Any]] = list(params.get('lines') or [])
+    if not specs:
+        return _fail('缺少检验行 lines', 'INVALID_ARGUMENT')
+
+    ds = _get_data_source()
+    order, error = _require_return_order(ds, order_id)
+    if error:
+        return error
+    delivery = _find_return_delivery(ds, order_id, params.get('delivery_id'))
+    if not delivery:
+        return _fail('未找到退货交付单，无法登记检验结果',
+                     'RET_DELIVERY_NOT_FOUND')
+
+    results: List[Dict[str, Any]] = []
+    try:
+        with _transaction(ds):
+            for seq, spec in enumerate(specs, start=1):
+                line_id = spec.get('line_id') or spec.get('order_line_id')
+                if _blank(line_id):
+                    raise _ActionAbort(
+                        _fail('第 %s 行缺少 line_id' % seq, 'INVALID_ARGUMENT'))
+                line = _load_return_line(ds, order_id, line_id)
+                if not line:
+                    raise _ActionAbort(
+                        _fail('退货行 %s 不属于订单 %s' % (line_id, order_id),
+                              'RET_LINE_NOT_FOUND'))
+                if str(line.get('status') or '').lower() in ('cancelled',
+                                                             'closed'):
+                    raise _ActionAbort(
+                        _fail('退货行 %s 已关闭/取消，不能检验' % line_id,
+                              'RET_LINE_CLOSED'))
+                quantities = _line_quantities(ds, order_id, line_id)
+                received = quantities['received']
+                if 'rejected_qty' in spec:
+                    rejected = _dec(spec.get('rejected_qty'))
+                elif 'accepted_qty' in spec:
+                    rejected = received - _dec(spec.get('accepted_qty'))
+                else:
+                    raise _ActionAbort(
+                        _fail('第 %s 行缺少 rejected_qty / accepted_qty' % seq,
+                              'INVALID_ARGUMENT'))
+                if rejected < 0 or rejected > received:
+                    raise _ActionAbort(
+                        _fail('退货行 %s 拒收量 %s 超出实收 %s'
+                              % (line_id, rejected, received),
+                              'RET_INSPECT_QTY_INVALID'))
+
+                written = _apply_rejected(ds, delivery.get('id'), line_id,
+                                          rejected)
+                if written != rejected:
+                    raise _ActionAbort(
+                        _fail('退货行 %s 拒收量超出交付行可登记容量' % line_id,
+                              'RET_INSPECT_QTY_INVALID'))
+                accepted = received - rejected
+                ds.execute(
+                    "UPDATE sales_order_lines SET inventory_disposition = ? "
+                    "WHERE id = ? AND (inventory_disposition IS NULL "
+                    "OR inventory_disposition = '')",
+                    ['pending' if accepted > 0 else 'none', line_id])
+                results.append({'line_id': line_id,
+                                'received_qty': float(received),
+                                'rejected_qty': float(rejected),
+                                'accepted_qty': float(accepted)})
+    except _ActionAbort as exc:
+        return exc.result
+
+    return _ok({'order_id': order_id, 'delivery_id': delivery.get('id'),
+                'lines': results}, '登记检验 %d 行' % len(results))
+
+
+def post_disposition_handler(params: Dict[str, Any],
+                             context=None) -> Dict[str, Any]:
+    """BO Action：`sales_order.post_return_disposition`（按行三轴处置过账）。"""
+    _set_user_context()
+    params = dict(params or {})
+    order_id = params.get('order_id') or params.get('source_order_id')
+    if _blank(order_id):
+        return _fail('缺少 order_id（退货订单 id）', 'INVALID_ARGUMENT')
+    specs: List[Dict[str, Any]] = list(
+        params.get('lines') or params.get('dispositions') or [])
+    if not specs:
+        return _fail('缺少处置行 lines', 'INVALID_ARGUMENT')
+
+    ds = _get_data_source()
+    order, error = _require_return_order(ds, order_id)
+    if error:
+        return error
+
+    event_key = params.get('event_key') or (
+        'sales_order.return_disposition:%s:%s' % (order_id, uuid.uuid4().hex))
+    try:
+        already = ds.query(
+            'SELECT id FROM inventory_transactions '
+            'WHERE source_doc_type = ? AND source_event_key = ?',
+            [RETURN_SOURCE_DOC_TYPE, event_key])
+    except Exception:  # noqa: BLE001 - 精简夹具可能无库存流水表
+        already = []
+    if already:
+        return _ok({'order_id': order_id, 'event_key': event_key,
+                    'created': 0, 'existing': len(already),
+                    'skipped': False},
+                   '处置事件 %s 已过账（幂等重放）' % event_key)
+
+    # 1) 汇总本次请求（同一行同一处置可分批/多笔，合计校验）
+    requested: Dict[Any, Dict[str, Decimal]] = {}
+    line_ctx: Dict[Any, Dict[str, Any]] = {}
+    locations: Dict[Any, Any] = {}
+    for seq, spec in enumerate(specs, start=1):
+        line_id = spec.get('line_id') or spec.get('order_line_id')
+        if _blank(line_id):
+            return _fail('第 %s 行缺少 line_id' % seq, 'INVALID_ARGUMENT')
+        disp = str(spec.get('disposition') or '').strip().lower()
+        if disp not in _DISPOSITION_PLANS:
+            return _fail('第 %s 行处置类型 %s 非法（允许：%s）'
+                         % (seq, spec.get('disposition') or '空',
+                            '/'.join(_DISPOSITION_PLANS)), 'RET_DISPOSITION_INVALID')
+        qty = _dec(spec.get('qty'))
+        if qty <= 0:
+            return _fail('第 %s 行处置数量必须大于 0' % seq, 'RET_QTY_INVALID')
+        line = line_ctx.get(line_id) or _load_return_line(ds, order_id, line_id)
+        if not line:
+            return _fail('退货行 %s 不属于订单 %s' % (line_id, order_id),
+                         'RET_LINE_NOT_FOUND')
+        if str(line.get('status') or '').lower() in ('cancelled', 'closed'):
+            return _fail('退货行 %s 已关闭/取消，处置只读' % line_id,
+                         'RET_LINE_CLOSED')
+        line_ctx[line_id] = line
+        bucket = requested.setdefault(line_id, {})
+        bucket[disp] = bucket.get(disp, Decimal('0')) + qty
+        if not _blank(spec.get('location_id')):
+            locations[line_id] = spec.get('location_id')
+
+    # 2) 累计校验：处置总量与分组量都不得超过 qty_accepted
+    for line_id, bucket in requested.items():
+        quantities = _line_quantities(ds, order_id, line_id)
+        accepted = quantities['accepted']
+        if accepted <= 0:
+            return _fail('退货行 %s 可处置数量为 0（实收 %s，拒收 %s）'
+                         % (line_id, quantities['received'],
+                            quantities['rejected']),
+                         'RET_DISPOSITION_NO_ACCEPTED')
+        consumed = _posted_by_disposition(ds, line_id)
+        new_total = sum(bucket.values(), Decimal('0'))
+        old_total = sum(consumed.values(), Decimal('0'))
+        if old_total + new_total > accepted:
+            return _fail('退货行 %s 处置累计 %s 超出可处置 %s'
+                         % (line_id, old_total + new_total, accepted),
+                         'RET_DISPOSITION_EXCEEDED')
+        for disp, qty in bucket.items():
+            if consumed.get(disp, Decimal('0')) + qty > accepted:
+                return _fail('退货行 %s 处置 %s 累计 %s 超出可处置 %s'
+                             % (line_id, disp,
+                                consumed.get(disp, Decimal('0')) + qty, accepted),
+                             'RET_DISPOSITION_EXCEEDED')
+
+    # 3) 生成库存分录并统一过账
+    entries: List[Dict[str, Any]] = []
+    allow_non_unrestricted = False
+    index = 0
+    for line_id, bucket in requested.items():
+        line = line_ctx[line_id]
+        location_id = locations.get(line_id) or line.get('plant_location_id') \
+            or order.get('default_inventory_location_id')
+        if _blank(location_id):
+            return _fail('退货行 %s 缺少处置库位（plant_location_id）' % line_id,
+                         'RET_LOCATION_REQUIRED')
+        for disp, qty in bucket.items():
+            for leg in _DISPOSITION_PLANS[disp]:
+                index += 1
+                # 段守卫禁止自有段携带 sales_order_line_id（G8），
+                # 退货行溯源落在 remark + 唯一 source_line_id 上。
+                remark = '%s%s;so_line=%s' % (
+                    _DISPOSITION_REMARK_PREFIX, disp, line_id)
+                entries.append({
+                    'transaction_type': leg['transaction_type'],
+                    'direction': leg['direction'],
+                    'stock_status': leg['stock_status'],
+                    'qty': float(qty),
+                    'item_id': line.get('item_id'),
+                    'uom_id': line.get('uom_id'),
+                    'org_id': order.get('org_id'),
+                    'location_id': location_id,
+                    # 幂等键（source_event_key, source_line_id）要求分录级唯一
+                    'source_line_id': '%s:%s' % (line_id, index),
+                    'source_event_key': '%s:%s' % (event_key, index),
+                    'remark': remark,
+                })
+                if leg['stock_status'] != 'unrestricted':
+                    allow_non_unrestricted = True
+
+    if not entries:  # 防御：处置计划为空（不应发生）
+        return _fail('没有可过账的处置分录', 'RET_DISPOSITION_EMPTY')
+
+    try:
+        service = _posting_service(ds)
+        with _transaction(ds):
+            result = service.post(
+                entries,
+                {'source_event_key': event_key,
+                 'source_doc_type': RETURN_SOURCE_DOC_TYPE,
+                 'source_doc_id': order_id,
+                 'transaction_date': params.get('transaction_date')
+                 or _date.today().isoformat(),
+                 'remark': 'sales_order_return_disposition:%s' % order_id},
+                allow_non_unrestricted=allow_non_unrestricted,
+            )
+    except Exception as exc:  # noqa: BLE001 - InventoryError 等统一转业务失败
+        code = getattr(exc, 'rule', None) or getattr(exc, 'code', None) \
+            or 'RET_DISPOSITION_POST_FAILED'
+        return _fail(str(exc), str(code))
+
+    return _ok({'order_id': order_id,
+                'event_key': event_key,
+                'created': result.get('created', 0),
+                'existing': len(result.get('existing') or []),
+                'skipped': bool(result.get('skipped'))},
+               '处置过账 %d 条' % result.get('created', 0))
+
+
+def cancel_return_handler(params: Dict[str, Any],
+                          context=None) -> Dict[str, Any]:
+    """BO Action：`sales_order.cancel_return`（撤销退货行并释放授权占用）。"""
+    _set_user_context()
+    params = dict(params or {})
+    order_id = params.get('order_id') or params.get('source_order_id')
+    if _blank(order_id):
+        return _fail('缺少 order_id（退货订单 id）', 'INVALID_ARGUMENT')
+
+    ds = _get_data_source()
+    order, error = _require_return_order(ds, order_id,
+                                         statuses=_CANCELLABLE_STATUSES)
+    if error:
+        return error
+
+    raw_ids = list(params.get('line_ids') or [])
+    rows = ds.query(
+        'SELECT id, line_no, status, qty, qty_authorized '
+        'FROM sales_order_lines WHERE order_id = ? '
+        "AND COALESCE(status, '') NOT IN ('cancelled', 'closed') "
+        'ORDER BY line_no', [order_id])
+    if not rows:
+        return _fail('退货单 %s 没有可取消的行' % order_id, 'RET_NO_OPEN_LINE')
+
+    if raw_ids:
+        wanted = {str(x) for x in raw_ids}
+        rows = [row for row in rows if str(row.get('id')) in wanted]
+        if not rows:
+            return _fail('指定的退货行不存在或已关闭', 'RET_LINE_NOT_FOUND')
+
+    released: List[Dict[str, Any]] = []
+    try:
+        with _transaction(ds):
+            for row in rows:
+                line_id = row.get('id')
+                quantities = _line_quantities(ds, order_id, line_id)
+                if quantities['received'] > 0:
+                    raise _ActionAbort(
+                        _fail('退货行 %s 已实收 %s，不能撤销；'
+                              '请走全拒/退客户闭环'
+                              % (line_id, quantities['received']),
+                              'RET_LINE_RECEIVED'))
+                consumed = _posted_by_disposition(ds, line_id)
+                if any(qty > 0 for qty in consumed.values()):
+                    raise _ActionAbort(
+                        _fail('退货行 %s 已有处置流水，不能撤销' % line_id,
+                              'RET_LINE_ALREADY_DISPOSED'))
+                authorized = _authorized_qty(row)
+                ds.execute(
+                    "UPDATE sales_order_lines SET qty_authorized = 0, "
+                    "status = 'closed' WHERE id = ?", [line_id])
+                released.append({'line_id': line_id,
+                                 'released_qty': float(authorized)})
+    except _ActionAbort as exc:
+        return exc.result
+
+    return _ok({'order_id': order_id, 'released': released,
+                'released_qty_total': float(sum(
+                    _dec(item['released_qty']) for item in released))},
+               '撤销退货行 %d 条' % len(released))
