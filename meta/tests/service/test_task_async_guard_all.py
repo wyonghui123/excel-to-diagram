@@ -133,20 +133,16 @@ def _open(ds, **kw):
 class TestReceiptKey:
     """三层归位键 {envelope}:{run}:{task}:{attempt}[:{line}]"""
 
-    def test_key_with_line(self):
-        """TC-TAS-001: 三层齐全（信封 + 任务键 + 行键）"""
-        idem = build_idem_key("R-1", "T-1", 1)
-        assert build_receipt_key("ENV-1", idem, "10") == f"ENV-1:{idem}:10"
-
-    def test_key_without_line(self):
-        """TC-TAS-002: 整体补全无行键"""
-        idem = build_idem_key("R-1", "T-1", 1)
-        assert build_receipt_key("ENV-1", idem) == f"ENV-1:{idem}"
-
-    def test_key_without_envelope(self):
-        """TC-TAS-003: 无信封（单件回执）仅中+行两层"""
-        idem = build_idem_key("", "T-1", 2)
-        assert build_receipt_key("", idem, "L1") == f":{idem}:L1"
+    @pytest.mark.parametrize('envelope, run_id, task_id, attempt, line', [
+        ('ENV-1', 'R-1', 'T-1', 1, '10'),   # TC-TAS-001: 三层齐全
+        ('ENV-1', 'R-1', 'T-1', 1, None),   # TC-TAS-002: 整体补全无行键
+        ('', '', 'T-1', 2, 'L1'),           # TC-TAS-003: 无信封仅中+行两层
+    ])
+    def test_key_composition(self, envelope, run_id, task_id, attempt, line):
+        """三层归位键拼装：行键可选、信封可缺省"""
+        idem = build_idem_key(run_id, task_id, attempt)
+        expected = f"{envelope}:{idem}" + (f":{line}" if line else "")
+        assert build_receipt_key(envelope, idem, line) == expected
 
     def test_empty_idem_rejected(self):
         """TC-TAS-004: 中层任务键不得为空（必须由 A6 算法产出）"""
