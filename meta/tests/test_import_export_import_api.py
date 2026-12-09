@@ -30,33 +30,18 @@ from meta.tests.shared.import_export_helpers import (
 class TestBusinessKeyContext:
     """Business Key 上下文增强测试"""
 
-    def test_01_domain_has_product_code_field(self, api_client):
-        """测试 domain 包含 product_code 字段"""
-        client, headers = api_client
+    @pytest.mark.parametrize('field_id', ['product_code', 'version_code'])
+    def test_01_domain_has_business_key_virtual_field(self, api_client, field_id):
+        """测试 domain 包含 product_code / version_code 字段（business_key 虚拟字段）"""
         from meta.core.models import registry
 
         domain = registry.get('domain')
         assert domain is not None, "domain not found in registry"
-        product_code_field = domain.get_field('product_code')
+        field = domain.get_field(field_id)
 
-        assert product_code_field is not None
-        assert getattr(product_code_field.semantics, 'business_key', False)
-        assert getattr(product_code_field.semantics, 'virtual', False)
-        print("[PASS] domain has product_code field with business_key=true")
-
-    def test_02_domain_has_version_code_field(self, api_client):
-        """测试 domain 包含 version_code 字段"""
-        client, headers = api_client
-        from meta.core.models import registry
-
-        domain = registry.get('domain')
-        assert domain is not None, "domain not found in registry"
-        version_code_field = domain.get_field('version_code')
-
-        assert version_code_field is not None
-        assert getattr(version_code_field.semantics, 'business_key', False)
-        assert getattr(version_code_field.semantics, 'virtual', False)
-        print("[PASS] domain has version_code field with business_key=true")
+        assert field is not None
+        assert getattr(field.semantics, 'business_key', False)
+        assert getattr(field.semantics, 'virtual', False)
 
     def test_03_business_key_import_order(self, api_client):
         """测试 business_key 字段的 import_order 正确"""
@@ -360,32 +345,13 @@ class TestBusinessKeyContext:
 class TestFieldControlModel:
     """字段控制模型测试 - 参考 SAP CDS View 注解体系"""
 
-    def test_01_semantic_annotation_has_immutable(self, api_client):
-        """测试 SemanticAnnotation 包含 immutable 属性"""
-        client, headers = api_client
+    @pytest.mark.parametrize('attr', ['immutable', 'parent_key', 'mandatory'])
+    def test_01_semantic_annotation_attrs(self, api_client, attr):
+        """测试 SemanticAnnotation 包含 immutable / parent_key / mandatory 属性"""
         from meta.core.models import SemanticAnnotation
-        
-        ann = SemanticAnnotation(meaning="test", immutable=True)
-        assert ann.immutable
-        print("[PASS] SemanticAnnotation has immutable attribute")
 
-    def test_02_semantic_annotation_has_parent_key(self, api_client):
-        """测试 SemanticAnnotation 包含 parent_key 属性"""
-        client, headers = api_client
-        from meta.core.models import SemanticAnnotation
-        
-        ann = SemanticAnnotation(meaning="test", parent_key=True)
-        assert ann.parent_key
-        print("[PASS] SemanticAnnotation has parent_key attribute")
-
-    def test_03_semantic_annotation_has_mandatory(self, api_client):
-        """测试 SemanticAnnotation 包含 mandatory 属性"""
-        client, headers = api_client
-        from meta.core.models import SemanticAnnotation
-        
-        ann = SemanticAnnotation(meaning="test", mandatory=True)
-        assert ann.mandatory
-        print("[PASS] SemanticAnnotation has mandatory attribute")
+        ann = SemanticAnnotation(meaning="test", **{attr: True})
+        assert getattr(ann, attr)
 
     def test_04_domain_code_is_immutable(self, api_client):
         """测试 domain.code 字段是 immutable"""

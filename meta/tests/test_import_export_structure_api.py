@@ -764,137 +764,48 @@ class TestValueHelpUnit:
     def _setup(self, ie_service):
         self.ie = ie_service
 
-    def test_01_get_enum_type_id_from_value_help_direct(self):
-        """_get_enum_type_id_from_value_help：字段直接有 value_help"""
+    @pytest.mark.parametrize('obj_type, field_id, expected', [
+        ('annotation', 'target_type', 'arch_object_type'),
+        ('annotation', 'category', 'annotation_category'),
+        ('domain', 'name', None),
+        ('relationship', 'source_bo_id', None),
+    ])
+    def test_01_get_enum_type_id_from_value_help(self, obj_type, field_id, expected):
+        """_get_enum_type_id_from_value_help：直接 value_help / category / 无 value_help / bo source"""
         from meta.core.models import registry
-        ann = registry.get('annotation')
-        if not ann:
-            pytest.skip("找不到 annotation 元模型")
+        meta = registry.get(obj_type)
+        if not meta:
+            pytest.skip(f"找不到 {obj_type} 元模型")
+        field = next((f for f in meta.fields if f.id == field_id), None)
+        if not field:
+            pytest.skip(f"找不到 {field_id} 字段")
 
-        target_type_field = None
-        for f in ann.fields:
-            if f.id == 'target_type':
-                target_type_field = f
-                break
-        if not target_type_field:
-            pytest.skip("找不到 target_type 字段")
+        result = self.ie._get_enum_type_id_from_value_help(field)
+        assert result == expected, \
+            f"{field_id} 的 enum_type_id 应为 {expected}，实际: {result}"
 
-        result = self.ie._get_enum_type_id_from_value_help(target_type_field)
-        assert result == 'arch_object_type', \
-            f"target_type 的 enum_type_id 应为 arch_object_type，实际: {result}"
-
-    def test_02_get_enum_type_id_from_value_help_category(self):
-        """_get_enum_type_id_from_value_help：category 字段"""
+    @pytest.mark.parametrize('obj_type, field_id, expect_any', [
+        ('annotation', 'target_type', ('domain',)),
+        ('annotation', 'category', ('important', '重要')),
+        ('domain', 'name', None),
+    ])
+    def test_02_build_enum_dv_values(self, obj_type, field_id, expect_any):
+        """_build_enum_dv_values：优先 value_help 提供枚举值；无枚举值字段返回 None"""
         from meta.core.models import registry
-        ann = registry.get('annotation')
-        if not ann:
-            pytest.skip("找不到 annotation 元模型")
+        meta = registry.get(obj_type)
+        if not meta:
+            pytest.skip(f"找不到 {obj_type} 元模型")
+        field = next((f for f in meta.fields if f.id == field_id), None)
+        if not field:
+            pytest.skip(f"找不到 {field_id} 字段")
 
-        category_field = None
-        for f in ann.fields:
-            if f.id == 'category':
-                category_field = f
-                break
-        if not category_field:
-            pytest.skip("找不到 category 字段")
-
-        result = self.ie._get_enum_type_id_from_value_help(category_field)
-        assert result == 'annotation_category', \
-            f"category 的 enum_type_id 应为 annotation_category，实际: {result}"
-
-    def test_03_get_enum_type_id_from_value_help_none(self):
-        """_get_enum_type_id_from_value_help：无 value_help 字段返回 None"""
-        from meta.core.models import registry
-        domain = registry.get('domain')
-        if not domain:
-            pytest.skip("找不到 domain 元模型")
-
-        name_field = None
-        for f in domain.fields:
-            if f.id == 'name':
-                name_field = f
-                break
-        if not name_field:
-            pytest.skip("找不到 name 字段")
-
-        result = self.ie._get_enum_type_id_from_value_help(name_field)
-        assert result is None, f"name 字段无 value_help，应返回 None，实际: {result}"
-
-    def test_04_get_enum_type_id_from_value_help_bo_source(self):
-        """_get_enum_type_id_from_value_help：bo 类型 source 返回 None"""
-        from meta.core.models import registry
-        rel = registry.get('relationship')
-        if not rel:
-            pytest.skip("找不到 relationship 元模型")
-
-        source_bo_field = None
-        for f in rel.fields:
-            if f.id == 'source_bo_id':
-                source_bo_field = f
-                break
-        if not source_bo_field:
-            pytest.skip("找不到 source_bo_id 字段")
-
-        result = self.ie._get_enum_type_id_from_value_help(source_bo_field)
-        assert result is None, \
-            f"source_bo_id 的 value_help source type=bo，应返回 None，实际: {result}"
-
-    def test_05_build_enum_dv_values_from_value_help(self):
-        """_build_enum_dv_values：优先从 value_help 获取枚举值"""
-        from meta.core.models import registry
-        ann = registry.get('annotation')
-        if not ann:
-            pytest.skip("找不到 annotation 元模型")
-
-        target_type_field = None
-        for f in ann.fields:
-            if f.id == 'target_type':
-                target_type_field = f
-                break
-        if not target_type_field:
-            pytest.skip("找不到 target_type 字段")
-
-        result = self.ie._build_enum_dv_values(target_type_field)
-        assert result is not None, "target_type 应有枚举下拉值"
-        assert 'domain' in result, f"arch_object_type 应包含 domain，实际: {result}"
-
-    def test_06_build_enum_dv_values_category(self):
-        """_build_enum_dv_values：category 字段枚举下拉"""
-        from meta.core.models import registry
-        ann = registry.get('annotation')
-        if not ann:
-            pytest.skip("找不到 annotation 元模型")
-
-        category_field = None
-        for f in ann.fields:
-            if f.id == 'category':
-                category_field = f
-                break
-        if not category_field:
-            pytest.skip("找不到 category 字段")
-
-        result = self.ie._build_enum_dv_values(category_field)
-        assert result is not None, "category 应有枚举下拉值"
-        assert 'important' in result or '重要' in result, \
-            f"annotation_category 应包含 important/重要，实际: {result}"
-
-    def test_07_build_enum_dv_values_no_enum_field(self):
-        """_build_enum_dv_values：无枚举值的字段返回 None"""
-        from meta.core.models import registry
-        domain = registry.get('domain')
-        if not domain:
-            pytest.skip("找不到 domain 元模型")
-
-        name_field = None
-        for f in domain.fields:
-            if f.id == 'name':
-                name_field = f
-                break
-        if not name_field:
-            pytest.skip("找不到 name 字段")
-
-        result = self.ie._build_enum_dv_values(name_field)
-        assert result is None, f"name 字段无枚举值，应返回 None，实际: {result}"
+        result = self.ie._build_enum_dv_values(field)
+        if expect_any is None:
+            assert result is None, f"{field_id} 字段无枚举值，应返回 None，实际: {result}"
+        else:
+            assert result is not None, f"{field_id} 应有枚举下拉值"
+            assert any(v in result for v in expect_any), \
+                f"{field_id} 应包含 {expect_any} 中任一值，实际: {result}"
 
     def test_08_relationship_relation_type_value_help(self):
         """relationship.relation_type 的 value_help 验证"""
