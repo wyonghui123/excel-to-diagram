@@ -575,46 +575,44 @@ class TestObjectDefinitionFilter:
         from meta.core.yaml_loader import load_yaml_directory
         return load_yaml_directory(str(schemas_path))
 
-    def _copy_real_schemas(self, tmp_path):
-        """把真实 schemas 目录复制到 tmp，避免污染仓库。"""
-        (tmp_path / "schemas").mkdir()
-        for src in self.SCHEMA_DIR.glob("*.yaml"):
-            shutil.copy2(src, tmp_path / "schemas" / src.name)
-        return self._load_dir(tmp_path / "schemas")
+    @pytest.fixture(scope="class")
+    def real_schema_objects(self, tmp_path_factory):
+        """复制真实 schemas 到临时目录并全量加载一次，供本类 4 个只读用例共享。
 
-    def test_real_schemas_have_no_empty_id_object(self):
+        原实现每个用例各自复制 + 解析整个目录（单次≈4.5s，合计≈17s），
+        对象本身只读不改，合并为 class 级缓存不改变断言语义。
+        """
+        schemas = tmp_path_factory.mktemp("real_schemas") / "schemas"
+        schemas.mkdir()
+        for src in self.SCHEMA_DIR.glob("*.yaml"):
+            shutil.copy2(src, schemas / src.name)
+        return self._load_dir(schemas)
+
+    def test_real_schemas_have_no_empty_id_object(self, real_schema_objects):
         """真实 schemas 全量加载后，不得出现空 id 对象。"""
-        with tempfile.TemporaryDirectory() as td:
-            objs = self._copy_real_schemas(Path(td))
-        ids = [o.id for o in objs]
+        ids = [o.id for o in real_schema_objects]
         assert "" not in ids, "存在 id 为空的幽灵对象，说明无 'id:' 的 yaml 漏过判据"
         assert all(ids), f"存在空 id: {[i for i in ids if not i]}"
 
-    def test_config_dict_files_are_skipped(self):
+    def test_config_dict_files_are_skipped(self, real_schema_objects):
         """已知配置字典类文件不应被注册为对象。"""
-        with tempfile.TemporaryDirectory() as td:
-            objs = self._copy_real_schemas(Path(td))
-        ids = {o.id for o in objs}
+        ids = {o.id for o in real_schema_objects}
         # 这些文件的顶层是业务键而非 id，各有专门消费方
         for name in ("shared_properties", "aspects", "_standard_actions",
                      "_action_groups", "_audit_materialization",
                      "audit_log_expectations", "resource_types"):
             assert name not in ids, f"{name}.yaml 是配置字典，不应注册为对象"
 
-    def test_template_file_is_not_registered(self):
+    def test_template_file_is_not_registered(self, real_schema_objects):
         """_template.yaml 是给人复制的模板，不得注册成业务对象。"""
-        with tempfile.TemporaryDirectory() as td:
-            objs = self._copy_real_schemas(Path(td))
-        ids = {o.id for o in objs}
+        ids = {o.id for o in real_schema_objects}
         assert "new_object" not in ids, (
             "_template.yaml 被注册成业务对象 new_object —— 会导致 sync_schema 建表 "
             "new_objects、menu_auto_generator 建菜单、permission_sync 建 5 条权限码")
 
-    def test_object_definitions_still_registered(self):
+    def test_object_definitions_still_registered(self, real_schema_objects):
         """对象定义仍须正常注册（防止判据过严导致漏注册）。"""
-        with tempfile.TemporaryDirectory() as td:
-            objs = self._copy_real_schemas(Path(td))
-        ids = {o.id for o in objs}
+        ids = {o.id for o in real_schema_objects}
         for expected in ("address", "key_schema", "factor_catalog", "item"):
             assert expected in ids, f"对象 {expected} 未被注册，判据可能过严"
 
