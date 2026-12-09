@@ -127,6 +127,10 @@ DEFAULT_JOBS: List[Dict] = [
     {'code': 'pii_audit_retention', 'handler': 'pii_audit_retention',
      'schedule': '20 3 * * *', 'trigger_mode': 'cron', 'enabled': True,
      'handler_config': {'batch_size': 1000}},
+    # ── T18 退款三方对账（spec v39 §6.6.9）：退货应退 = 已过账贷项 = 成功退款 ──
+    {'code': 'sales_refund_reconcile', 'handler': 'sales_refund_reconcile',
+     'schedule': '0 5 * * *', 'trigger_mode': 'cron', 'enabled': True,
+     'handler_config': {'grace_days': 3}},
 ]
 
 #: 任务域专属作业 —— **不由本调度器管辖**。

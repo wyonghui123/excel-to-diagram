@@ -2613,6 +2613,51 @@ action_runtime:
         released: {type: array}
         released_qty_total: {type: number}
 
+  # ===== T18 退款 L1 契约（spec v39 §6.6.9）=====
+  # 退款事实唯一真源在 L1 支付域；OMS 只做授权额度校验 + 读时投影。
+  - action_ref: sales_order.request_refund
+    handler: meta.services.sales_order_refund_service:request_refund_handler
+    description: "发起退款请求（授权额度校验后转发 L1；幂等键 tenant+退货单+退货行+refund_seq）"
+    permission: sales_order:update
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required:
+        - return_order_id
+        - return_line_id
+        - amount
+      properties:
+        return_order_id: {type: integer}
+        return_line_id: {type: integer}
+        amount: {type: number}
+        currency: {type: string}
+        refund_seq: {type: integer}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        message: {type: string}
+
+  - action_ref: sales_order.refund_status
+    handler: meta.services.sales_order_refund_service:refund_status_handler
+    description: "读取退款进度投影（none/pending/partial/refunded/rejected，60s 只读缓存）"
+    permission: sales_order:read
+    governance: none
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        order_id: {type: integer}
+        return_order_id: {type: integer}
+        line_ids: {type: array}
+    output_schema:
+      type: object
+      properties:
+        refund_status: {type: string}
+        lines: {type: array}
+
   - action_ref: sales_order.generate_billing_plan
     handler: meta.services.billing_plan_actions:generate_billing_plan_handler
     description: "为已确认订单补生成 billing 开票计划期次（幂等，不重算已开票金额）"
