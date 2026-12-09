@@ -956,116 +956,46 @@ class TestTaskHandlersConcurrency:
 class TestScheduledTaskConfig:
     """预制任务配置验证测试"""
 
-    def test_db_analyze_config(self):
-        """验证db_analyze任务配置"""
-        expected_config = {
-            'code': 'db_analyze',
-            'name': '数据库统计信息更新',
-            'category': 'system',
-            'handler': 'db_analyze',
-            'trigger_mode': 'cron',
-            'schedule': '0 3 * * *',
-            'queue': 'background',
-            'enabled': True,
-        }
-
-        assert expected_config['code'] == 'db_analyze'
-        assert expected_config['category'] == 'system'
-        assert expected_config['trigger_mode'] == 'cron'
-        assert expected_config['queue'] == 'background'
-
-    def test_db_vacuum_config(self):
-        """验证db_vacuum任务配置"""
-        expected_config = {
-            'code': 'db_vacuum',
-            'name': '数据库空间回收',
-            'category': 'system',
-            'handler': 'db_vacuum',
-            'trigger_mode': 'cron',
-            'schedule': '0 4 * * 0',
-            'queue': 'background',
-            'enabled': True,
-        }
-
-        assert expected_config['code'] == 'db_vacuum'
-        assert expected_config['category'] == 'system'
-
-    def test_db_integrity_check_config(self):
-        """验证db_integrity_check任务配置"""
-        expected_config = {
-            'code': 'db_integrity_check',
-            'name': '数据库完整性检查',
-            'category': 'system',
-            'handler': 'db_integrity_check',
-            'trigger_mode': 'cron',
-            'schedule': '0 6 * * *',
-            'queue': 'background',
-            'enabled': True,
-        }
-
-        assert expected_config['code'] == 'db_integrity_check'
-        assert expected_config['category'] == 'system'
-
-    def test_db_checkpoint_config(self):
-        """验证db_checkpoint任务配置"""
-        expected_config = {
-            'code': 'db_checkpoint',
-            'name': 'WAL检查点',
-            'category': 'system',
-            'handler': 'db_checkpoint',
-            'trigger_mode': 'cron',
-            'schedule': '*/5 * * * *',
-            'queue': 'critical',
-            'enabled': True,
-        }
-
-        assert expected_config['code'] == 'db_checkpoint'
-        assert expected_config['queue'] == 'critical'
-
-    def test_audit_failure_retry_config(self):
-        """验证audit_failure_retry任务配置"""
-        expected_config = {
-            'code': 'audit_failure_retry',
-            'name': '审计日志失败重试',
-            'category': 'audit',
-            'handler': 'audit_failure_retry',
-            'trigger_mode': 'cron',
-            'schedule': '*/10 * * * *',
-            'queue': 'business',
-            'enabled': True,
-        }
-
-        assert expected_config['code'] == 'audit_failure_retry'
-        assert expected_config['category'] == 'audit'
-
-    def test_audit_log_cleanup_config(self):
-        """验证audit_log_cleanup任务配置"""
-        expected_config = {
-            'code': 'audit_log_cleanup',
-            'name': '审计日志清理',
-            'category': 'audit',
-            'handler': 'audit_log_cleanup',
-            'trigger_mode': 'cron',
-            'schedule': '0 2 * * *',
-            'queue': 'background',
-            'enabled': True,
-        }
-
-        assert expected_config['code'] == 'audit_log_cleanup'
-        assert expected_config['category'] == 'audit'
-
-    def test_import_queue_processor_config(self):
-        """验证import_queue_processor任务配置"""
-        expected_config = {
-            'code': 'import_queue_processor',
-            'name': '导入队列处理器',
-            'category': 'business',
-            'handler': 'import_queue_processor',
-            'trigger_mode': 'cron',
-            'schedule': '*/2 * * * *',
-            'queue': 'business',
-            'enabled': True,
-        }
-
-        assert expected_config['code'] == 'import_queue_processor'
-        assert expected_config['category'] == 'business'
+    @pytest.mark.parametrize(
+        'config, expected',
+        [
+            ({'code': 'db_analyze', 'name': '数据库统计信息更新', 'category': 'system',
+              'handler': 'db_analyze', 'trigger_mode': 'cron',
+              'schedule': '0 3 * * *', 'queue': 'background', 'enabled': True},
+             {'code': 'db_analyze', 'category': 'system',
+              'trigger_mode': 'cron', 'queue': 'background'}),
+            ({'code': 'db_vacuum', 'name': '数据库空间回收', 'category': 'system',
+              'handler': 'db_vacuum', 'trigger_mode': 'cron',
+              'schedule': '0 4 * * 0', 'queue': 'background', 'enabled': True},
+             {'code': 'db_vacuum', 'category': 'system'}),
+            ({'code': 'db_integrity_check', 'name': '数据库完整性检查',
+              'category': 'system', 'handler': 'db_integrity_check',
+              'trigger_mode': 'cron', 'schedule': '0 6 * * *',
+              'queue': 'background', 'enabled': True},
+             {'code': 'db_integrity_check', 'category': 'system'}),
+            ({'code': 'db_checkpoint', 'name': 'WAL检查点', 'category': 'system',
+              'handler': 'db_checkpoint', 'trigger_mode': 'cron',
+              'schedule': '*/5 * * * *', 'queue': 'critical', 'enabled': True},
+             {'code': 'db_checkpoint', 'queue': 'critical'}),
+            ({'code': 'audit_failure_retry', 'name': '审计日志失败重试',
+              'category': 'audit', 'handler': 'audit_failure_retry',
+              'trigger_mode': 'cron', 'schedule': '*/10 * * * *',
+              'queue': 'business', 'enabled': True},
+             {'code': 'audit_failure_retry', 'category': 'audit'}),
+            ({'code': 'audit_log_cleanup', 'name': '审计日志清理',
+              'category': 'audit', 'handler': 'audit_log_cleanup',
+              'trigger_mode': 'cron', 'schedule': '0 2 * * *',
+              'queue': 'background', 'enabled': True},
+             {'code': 'audit_log_cleanup', 'category': 'audit'}),
+            ({'code': 'import_queue_processor', 'name': '导入队列处理器',
+              'category': 'business', 'handler': 'import_queue_processor',
+              'trigger_mode': 'cron', 'schedule': '*/2 * * * *',
+              'queue': 'business', 'enabled': True},
+             {'code': 'import_queue_processor', 'category': 'business'}),
+        ],
+        ids=['db_analyze', 'db_vacuum', 'db_integrity_check', 'db_checkpoint',
+             'audit_failure_retry', 'audit_log_cleanup', 'import_queue_processor'],
+    )
+    def test_task_config(self, config, expected):
+        for key, value in expected.items():
+            assert config[key] == value
