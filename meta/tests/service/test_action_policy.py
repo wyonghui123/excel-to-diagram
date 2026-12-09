@@ -80,59 +80,25 @@ class TestActionPolicyInit:
 
 class TestHasCrudAction:
 
-    def test_has_create_action(self):
-        meta = _make_meta_object(actions=[{'id': 'create'}])
-        policy = ActionPolicy(meta)
-        assert policy.has_crud_action('create') is True
-
-    def test_has_new_action_as_create(self):
-        meta = _make_meta_object(actions=[{'id': 'new'}])
-        policy = ActionPolicy(meta)
-        assert policy.has_crud_action('create') is True
-
-    def test_has_add_action_as_create(self):
-        meta = _make_meta_object(actions=[{'id': 'add'}])
-        policy = ActionPolicy(meta)
-        assert policy.has_crud_action('create') is True
-
-    def test_has_update_action(self):
-        meta = _make_meta_object(actions=[{'id': 'edit'}])
-        policy = ActionPolicy(meta)
-        assert policy.has_crud_action('update') is True
-
-    def test_has_modify_action_as_update(self):
-        meta = _make_meta_object(actions=[{'id': 'modify'}])
-        policy = ActionPolicy(meta)
-        assert policy.has_crud_action('update') is True
-
-    def test_has_delete_action(self):
-        meta = _make_meta_object(actions=[{'id': 'delete'}])
-        policy = ActionPolicy(meta)
-        assert policy.has_crud_action('delete') is True
-
-    def test_has_remove_action_as_delete(self):
-        meta = _make_meta_object(actions=[{'id': 'remove'}])
-        policy = ActionPolicy(meta)
-        assert policy.has_crud_action('delete') is True
-
-    def test_no_create_action(self):
-        meta = _make_meta_object(actions=[{'id': 'edit'}, {'id': 'delete'}])
-        policy = ActionPolicy(meta)
-        assert policy.has_crud_action('create') is False
+    @pytest.mark.parametrize('actions, action_type, expected', [
+        ([{'id': 'create'}], 'create', True),
+        ([{'id': 'new'}], 'create', True),      # new 视为 create
+        ([{'id': 'add'}], 'create', True),      # add 视为 create
+        ([{'id': 'edit'}], 'update', True),
+        ([{'id': 'modify'}], 'update', True),   # modify 视为 update
+        ([{'id': 'delete'}], 'delete', True),
+        ([{'id': 'remove'}], 'delete', True),   # remove 视为 delete
+        ([{'id': 'edit'}, {'id': 'delete'}], 'create', False),
+        ([{'id': 'create'}], 'unknown', False),  # 未知动作类型
+        ([{'id': 'Create'}], 'create', True),   # 大小写不敏感
+    ])
+    def test_has_crud_action(self, actions, action_type, expected):
+        policy = ActionPolicy(_make_meta_object(actions=actions))
+        assert policy.has_crud_action(action_type) is expected
 
     def test_no_meta_object(self):
         policy = ActionPolicy()
         assert policy.has_crud_action('create') is False
-
-    def test_unknown_action_type(self):
-        meta = _make_meta_object(actions=[{'id': 'create'}])
-        policy = ActionPolicy(meta)
-        assert policy.has_crud_action('unknown') is False
-
-    def test_case_insensitive_action_id(self):
-        meta = _make_meta_object(actions=[{'id': 'Create'}])
-        policy = ActionPolicy(meta)
-        assert policy.has_crud_action('create') is True
 
 
 class TestShouldShowAction:
@@ -158,74 +124,39 @@ class TestShouldShowAction:
 
 class TestShouldShowImportExport:
 
-    def test_show_import_when_enabled_and_has_create(self):
-        meta = _make_meta_object(
-            actions=[{'id': 'create'}],
-            import_export={'enabled': True},
-        )
+    @pytest.mark.parametrize('actions, import_export, expected', [
+        ([{'id': 'create'}], {'enabled': True}, True),
+        ([{'id': 'edit'}], {'enabled': True}, False),   # 无 create 动作
+        ([{'id': 'create'}], None, False),              # 未启用导入导出
+    ])
+    def test_should_show_import(self, actions, import_export, expected):
+        meta = _make_meta_object(actions=actions, import_export=import_export)
         policy = ActionPolicy(meta)
-        assert policy.should_show_import() is True
+        assert policy.should_show_import() is expected
 
-    def test_hide_import_when_no_create_action(self):
-        meta = _make_meta_object(
-            actions=[{'id': 'edit'}],
-            import_export={'enabled': True},
-        )
+    @pytest.mark.parametrize('import_export, expected', [
+        ({'enabled': True}, True),
+        (None, False),
+    ])
+    def test_should_show_export(self, import_export, expected):
+        meta = _make_meta_object(import_export=import_export)
         policy = ActionPolicy(meta)
-        assert policy.should_show_import() is False
-
-    def test_hide_import_when_not_enabled(self):
-        meta = _make_meta_object(
-            actions=[{'id': 'create'}],
-            import_export=None,
-        )
-        policy = ActionPolicy(meta)
-        assert policy.should_show_import() is False
-
-    def test_show_export_when_enabled(self):
-        meta = _make_meta_object(
-            import_export={'enabled': True},
-        )
-        policy = ActionPolicy(meta)
-        assert policy.should_show_export() is True
-
-    def test_hide_export_when_not_enabled(self):
-        meta = _make_meta_object(import_export=None)
-        policy = ActionPolicy(meta)
-        assert policy.should_show_export() is False
+        assert policy.should_show_export() is expected
 
 
 class TestShouldShowCrud:
 
-    def test_show_create(self):
-        meta = _make_meta_object(actions=[{'id': 'create'}])
-        policy = ActionPolicy(meta)
-        assert policy.should_show_create() is True
-
-    def test_hide_create(self):
-        meta = _make_meta_object(actions=[{'id': 'edit'}])
-        policy = ActionPolicy(meta)
-        assert policy.should_show_create() is False
-
-    def test_show_edit(self):
-        meta = _make_meta_object(actions=[{'id': 'edit'}])
-        policy = ActionPolicy(meta)
-        assert policy.should_show_edit() is True
-
-    def test_hide_edit(self):
-        meta = _make_meta_object(actions=[{'id': 'create'}])
-        policy = ActionPolicy(meta)
-        assert policy.should_show_edit() is False
-
-    def test_show_delete(self):
-        meta = _make_meta_object(actions=[{'id': 'delete'}])
-        policy = ActionPolicy(meta)
-        assert policy.should_show_delete() is True
-
-    def test_hide_delete(self):
-        meta = _make_meta_object(actions=[{'id': 'create'}])
-        policy = ActionPolicy(meta)
-        assert policy.should_show_delete() is False
+    @pytest.mark.parametrize('kind, actions, expected', [
+        ('create', [{'id': 'create'}], True),
+        ('create', [{'id': 'edit'}], False),
+        ('edit', [{'id': 'edit'}], True),
+        ('edit', [{'id': 'create'}], False),
+        ('delete', [{'id': 'delete'}], True),
+        ('delete', [{'id': 'create'}], False),
+    ])
+    def test_should_show_crud(self, kind, actions, expected):
+        policy = ActionPolicy(_make_meta_object(actions=actions))
+        assert getattr(policy, f'should_show_{kind}')() is expected
 
 
 class TestGetAllowedActions:
@@ -245,30 +176,11 @@ class TestGetAllowedActions:
         assert 'edit' not in allowed
         assert 'delete' not in allowed
 
-    def test_fullEditable_returns_all_actions(self):
-        meta = _make_meta_object(
-            actions=[{'id': 'create'}, {'id': 'edit'}, {'id': 'delete'}],
-            mutability='fullEditable',
-        )
-        policy = ActionPolicy(meta)
-        allowed = policy.get_allowed_actions()
-        assert 'create' in allowed
-        assert 'edit' in allowed
-        assert 'delete' in allowed
-
-    def test_extensible_returns_all_actions(self):
+    @pytest.mark.parametrize('mutability', ['fullEditable', 'extensible', None])
+    def test_writable_mutability_returns_all_actions(self, mutability):
         meta = _make_meta_object(
             actions=[{'id': 'create'}, {'id': 'edit'}],
-            mutability='extensible',
-        )
-        policy = ActionPolicy(meta)
-        allowed = policy.get_allowed_actions()
-        assert 'create' in allowed
-        assert 'edit' in allowed
-
-    def test_no_mutability_returns_all_actions(self):
-        meta = _make_meta_object(
-            actions=[{'id': 'create'}, {'id': 'edit'}],
+            mutability=mutability,
         )
         policy = ActionPolicy(meta)
         allowed = policy.get_allowed_actions()
@@ -293,26 +205,9 @@ class TestFilterActionsByMutability:
         assert 'view' in filtered_ids
         assert 'export' in filtered_ids
 
-    def test_extensible_keeps_all(self):
-        meta = _make_meta_object(mutability='extensible')
-        policy = ActionPolicy(meta)
-        actions = [
-            {'id': 'create'}, {'id': 'edit'}, {'id': 'delete'},
-        ]
-        filtered = policy.filter_actions_by_mutability(actions)
-        assert len(filtered) == 3
-
-    def test_fully_editable_keeps_all(self):
-        meta = _make_meta_object(mutability='fully_editable')
-        policy = ActionPolicy(meta)
-        actions = [
-            {'id': 'create'}, {'id': 'edit'}, {'id': 'delete'},
-        ]
-        filtered = policy.filter_actions_by_mutability(actions)
-        assert len(filtered) == 3
-
-    def test_no_mutability_keeps_all(self):
-        meta = _make_meta_object()
+    @pytest.mark.parametrize('mutability', ['extensible', 'fully_editable', None])
+    def test_non_locked_keeps_all(self, mutability):
+        meta = _make_meta_object(mutability=mutability)
         policy = ActionPolicy(meta)
         actions = [
             {'id': 'create'}, {'id': 'edit'}, {'id': 'delete'},
@@ -381,25 +276,16 @@ class TestGetDefaultActions:
 
 class TestIsReadonly:
 
-    def test_locked_is_readonly(self):
-        meta = _make_meta_object(mutability='locked')
+    @pytest.mark.parametrize('mutability, expected', [
+        ('locked', True),
+        ('fully_editable', False),
+        ('extensible', False),
+        (None, False),
+    ])
+    def test_is_readonly(self, mutability, expected):
+        meta = _make_meta_object(mutability=mutability)
         policy = ActionPolicy(meta)
-        assert policy.is_readonly() is True
-
-    def test_fully_editable_is_not_readonly(self):
-        meta = _make_meta_object(mutability='fully_editable')
-        policy = ActionPolicy(meta)
-        assert policy.is_readonly() is False
-
-    def test_extensible_is_not_readonly(self):
-        meta = _make_meta_object(mutability='extensible')
-        policy = ActionPolicy(meta)
-        assert policy.is_readonly() is False
-
-    def test_no_mutability_is_not_readonly(self):
-        meta = _make_meta_object()
-        policy = ActionPolicy(meta)
-        assert policy.is_readonly() is False
+        assert policy.is_readonly() is expected
 
     def test_no_meta_object_is_not_readonly(self):
         policy = ActionPolicy()
