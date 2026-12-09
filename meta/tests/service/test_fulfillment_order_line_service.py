@@ -363,3 +363,58 @@ def test_reject_requires_reason_and_sets_timestamp():
     assert rejected['status'] == 'rejected'
     assert rejected['reject_reason'] == 'node_reject'
     assert rejected['rejected_at']
+
+
+# ------------------------------------------------- SSOT-03 数量单写者（T30）
+
+
+def test_ssot03_qty_fulfilled_ignored_by_non_fulfillment_events():
+    """SSOT-03：配货/释放/拣货/包装/发运都不改 `qty_fulfilled`。"""
+    conn = _db()
+    svc = _svc(conn)
+    line = svc.create_lines(
+        100, [{'order_line_id': 501, 'qty_requested': 10, 'location_id': 301}])[0]
+
+    for action in ('allocate', 'release', 'pick', 'pack', 'ship'):
+        current = svc.transition(line['id'], action)
+        assert current['qty_fulfilled'] == 0, action
+        assert current['qty_shipped'] == (10 if action == 'ship' else 0), action
+
+    delivered = svc.transition(line['id'], 'deliver')
+    assert delivered['qty_fulfilled'] == 10
+    assert delivered['qty_shipped'] == 10  # 签收不回写发运量
+
+    completed = svc.transition(line['id'], 'complete')
+    assert completed['qty_fulfilled'] == 10
+    assert completed['qty_shipped'] == 10
+
+
+def test_ssot03_pickup_updates_fulfilled_not_shipped():
+    """SSOT-03：自提只写 `qty_fulfilled`，`qty_shipped` 恒为 0。"""
+    conn = _db()
+    svc = _svc(conn)
+    line = svc.create_lines(
+        100, [{'order_line_id': 501, 'qty_requested': 3, 'location_id': 301}])[0]
+
+    for action in ('allocate', 'release', 'pick', 'pack'):
+        current = svc.transition(line['id'], action)
+        assert current['qty_fulfilled'] == 0, action
+        assert current['qty_shipped'] == 0, action
+
+    picked_up = svc.transition(line['id'], 'pickup')
+    assert picked_up['qty_fulfilled'] == 3
+    assert picked_up['qty_shipped'] == 0
+
+
+def test_ssot03_cancel_updates_cancelled_not_fulfilled():
+    """SSOT-03：取消只写 `qty_cancelled`，不动已完成/已发运量。"""
+    conn = _db()
+    svc = _svc(conn)
+    line = svc.create_lines(
+        100, [{'order_line_id': 501, 'qty_requested': 4, 'location_id': 301}])[0]
+
+    cancelled = svc.transition(line['id'], 'cancel')
+    assert cancelled['status'] == 'cancelled'
+    assert cancelled['qty_cancelled'] == 4
+    assert cancelled['qty_fulfilled'] == 0
+    assert cancelled['qty_shipped'] == 0
