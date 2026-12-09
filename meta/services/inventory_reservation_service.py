@@ -837,7 +837,7 @@ class InventoryReservationService:
             'on_hand': on_hand,
             'reserved': reserved,
             'available_on_hand': available,
-            'shortage': max(0.0, reserved - available),
+            'shortage': max(0.0, reserved - on_hand),
             'snapshot_stale': availability.get('snapshot_stale', False),
             'expected_receipts': 0.0,
             'stock_segment_type': segment['stock_segment_type'],
