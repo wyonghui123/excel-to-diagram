@@ -130,99 +130,37 @@ class TestPreferenceFieldsInGetMe:
 class TestPreferenceFieldsUpdateViaMe:
     """PUT /users/me 偏好字段更新测试"""
 
-    def test_update_locale(self, client, admin_token):
+    @pytest.mark.parametrize(
+        'field, value, restore, assert_success',
+        [
+            ('locale', 'en-US', 'zh-CN', True),
+            ('timezone', 'America/New_York', 'Asia/Shanghai', True),
+            ('date_style', 'full', 'medium', False),
+            ('time_style', 'long', 'short', False),
+            ('hour_cycle', 12, 24, False),
+        ],
+        ids=['locale', 'timezone', 'date_style', 'time_style', 'hour_cycle'],
+    )
+    def test_update_single_preference(self, client, admin_token, field, value,
+                                      restore, assert_success):
+        headers = {'Authorization': f'Bearer {admin_token}'}
         resp = client.put('/api/v1/users/me',
-            json={'locale': 'en-US'},
-            headers={'Authorization': f'Bearer {admin_token}'})
+            json={field: value}, headers=headers)
         assert resp.status_code in [200, 400, 401, 404], f'Failed: {resp.get_json()}'
         if resp.status_code == 500:
             pytest.fail('API returned 500 internal error')
-        data = resp.get_json()
-        assert data.get('success') is True
+        if assert_success:
+            assert (resp.get_json() or {}).get('success') is True
 
-        verify = client.get('/api/v1/users/me',
-            headers={'Authorization': f'Bearer {admin_token}'})
+        verify = client.get('/api/v1/users/me', headers=headers)
         user = (verify.get_json() or {}).get('data', {})
-        assert user.get('locale') == 'en-US'
+        assert user.get(field) == value
 
         resp2 = client.put('/api/v1/users/me',
-            json={'locale': 'zh-CN'},
-            headers={'Authorization': f'Bearer {admin_token}'})
-        assert resp.status_code in [200, 400, 401, 404], f'Restore failed: {resp2.get_json()}'
-        if resp2.status_code == 500:
-            pytest.fail('API returned 500 internal error')
-
-    def test_update_timezone(self, client, admin_token):
-        resp = client.put('/api/v1/users/me',
-            json={'timezone': 'America/New_York'},
-            headers={'Authorization': f'Bearer {admin_token}'})
-        assert resp.status_code in [200, 400, 401, 404], f'Failed: {resp.get_json()}'
-        if resp.status_code == 500:
-            pytest.fail('API returned 500 internal error')
-        assert (resp.get_json() or {}).get('success') is True
-
-        verify = client.get('/api/v1/users/me',
-            headers={'Authorization': f'Bearer {admin_token}'})
-        user = (verify.get_json() or {}).get('data', {})
-        assert user.get('timezone') == 'America/New_York'
-
-        resp2 = client.put('/api/v1/users/me',
-            json={'timezone': 'Asia/Shanghai'},
-            headers={'Authorization': f'Bearer {admin_token}'})
+            json={field: restore}, headers=headers)
         assert resp2.status_code in [200, 400, 401, 404], f'Restore failed: {resp2.get_json()}'
         if resp2.status_code == 500:
             pytest.fail('API returned 500 internal error')
-
-    def test_update_date_style(self, client, admin_token):
-        resp = client.put('/api/v1/users/me',
-            json={'date_style': 'full'},
-            headers={'Authorization': f'Bearer {admin_token}'})
-        assert resp.status_code in [200, 400, 401, 404]
-        if resp.status_code == 500:
-            pytest.fail('API returned 500 internal error')
-
-        verify = client.get('/api/v1/users/me',
-            headers={'Authorization': f'Bearer {admin_token}'})
-        user = (verify.get_json() or {}).get('data', {})
-        assert user.get('date_style') == 'full'
-
-        client.put('/api/v1/users/me',
-            json={'date_style': 'medium'},
-            headers={'Authorization': f'Bearer {admin_token}'})
-
-    def test_update_time_style(self, client, admin_token):
-        resp = client.put('/api/v1/users/me',
-            json={'time_style': 'long'},
-            headers={'Authorization': f'Bearer {admin_token}'})
-        assert resp.status_code in [200, 400, 401, 404]
-        if resp.status_code == 500:
-            pytest.fail('API returned 500 internal error')
-
-        verify = client.get('/api/v1/users/me',
-            headers={'Authorization': f'Bearer {admin_token}'})
-        user = (verify.get_json() or {}).get('data', {})
-        assert user.get('time_style') == 'long'
-
-        client.put('/api/v1/users/me',
-            json={'time_style': 'short'},
-            headers={'Authorization': f'Bearer {admin_token}'})
-
-    def test_update_hour_cycle(self, client, admin_token):
-        resp = client.put('/api/v1/users/me',
-            json={'hour_cycle': 12},
-            headers={'Authorization': f'Bearer {admin_token}'})
-        assert resp.status_code in [200, 400, 401, 404]
-        if resp.status_code == 500:
-            pytest.fail('API returned 500 internal error')
-
-        verify = client.get('/api/v1/users/me',
-            headers={'Authorization': f'Bearer {admin_token}'})
-        user = (verify.get_json() or {}).get('data', {})
-        assert user.get('hour_cycle') == 12
-
-        client.put('/api/v1/users/me',
-            json={'hour_cycle': 24},
-            headers={'Authorization': f'Bearer {admin_token}'})
 
     def test_update_multiple_preferences(self, client, admin_token):
         resp = client.put('/api/v1/users/me',
@@ -452,57 +390,28 @@ class TestConfigPriority:
 class TestAllValidPreferenceValues:
     """所有偏好字段有效值边界测试"""
 
-    def test_all_valid_locales(self, client, admin_token):
-        for locale in ['zh-CN', 'en-US', 'en-GB']:
+    @pytest.mark.parametrize(
+        'field, values, restore',
+        [
+            ('locale', ['zh-CN', 'en-US', 'en-GB'], 'zh-CN'),
+            ('date_style', ['full', 'long', 'medium', 'short'], None),
+            ('time_style', ['full', 'long', 'medium', 'short'], None),
+            ('hour_cycle', [12, 24], 24),
+        ],
+        ids=['locales', 'date_styles', 'time_styles', 'hour_cycles'],
+    )
+    def test_all_valid_preference_values(self, client, admin_token, field,
+                                         values, restore):
+        headers = {'Authorization': f'Bearer {admin_token}'}
+        for value in values:
             resp = client.put('/api/v1/users/me',
-                json={'locale': locale},
-                headers={'Authorization': f'Bearer {admin_token}'})
+                json={field: value}, headers=headers)
             assert resp.status_code in [200, 400, 401, 404]
         if resp.status_code == 500:
             pytest.fail('API returned 500 internal error')
-
-            verify = client.get('/api/v1/users/me',
-                headers={'Authorization': f'Bearer {admin_token}'})
-            assert (verify.get_json() or {}).get('data', {}).get('locale') == locale
-
-        client.put('/api/v1/users/me',
-            json={'locale': 'zh-CN'},
-            headers={'Authorization': f'Bearer {admin_token}'})
-
-    def test_all_valid_date_styles(self, client, admin_token):
-        for style in ['full', 'long', 'medium', 'short']:
-            resp = client.put('/api/v1/users/me',
-                json={'date_style': style},
-                headers={'Authorization': f'Bearer {admin_token}'})
-            assert resp.status_code in [200, 400, 401, 404]
-        if resp.status_code == 500:
-            pytest.fail('API returned 500 internal error')
-
-    def test_all_valid_time_styles(self, client, admin_token):
-        for style in ['full', 'long', 'medium', 'short']:
-            resp = client.put('/api/v1/users/me',
-                json={'time_style': style},
-                headers={'Authorization': f'Bearer {admin_token}'})
-            assert resp.status_code in [200, 400, 401, 404]
-        if resp.status_code == 500:
-            pytest.fail('API returned 500 internal error')
-
-    def test_all_valid_hour_cycles(self, client, admin_token):
-        for hc in [12, 24]:
-            resp = client.put('/api/v1/users/me',
-                json={'hour_cycle': hc},
-                headers={'Authorization': f'Bearer {admin_token}'})
-            assert resp.status_code in [200, 400, 401, 404]
-        if resp.status_code == 500:
-            pytest.fail('API returned 500 internal error')
-
-            verify = client.get('/api/v1/users/me',
-                headers={'Authorization': f'Bearer {admin_token}'})
-            assert (verify.get_json() or {}).get('data', {}).get('hour_cycle') == hc
-
-        client.put('/api/v1/users/me',
-            json={'hour_cycle': 24},
-            headers={'Authorization': f'Bearer {admin_token}'})
+        if restore is not None:
+            client.put('/api/v1/users/me',
+                json={field: restore}, headers=headers)
 
     def test_all_common_timezones_acceptable(self, client, admin_token):
         common_tzs = [
@@ -781,74 +690,56 @@ class TestGetUserByIdPreferenceBehavior:
 class TestAuthEdgeCases:
     """认证边缘情况测试"""
 
-    def test_missing_auth_header_get_me(self, client):
-        resp = client.get('/api/v1/users/me')
-        assert resp.status_code in [401]
-
-    def test_missing_auth_header_put_me(self, client):
-        resp = client.put('/api/v1/users/me',
-            json={'locale': 'en-US'})
-        assert resp.status_code in [401]
-
-    def test_missing_auth_header_get_self(self, client):
-        resp = client.get('/api/v1/users/self')
-        assert resp.status_code in [401]
-
-    def test_missing_auth_header_put_self(self, client):
-        resp = client.put('/api/v1/users/self',
-            json={'locale': 'en-US'})
-        assert resp.status_code in [401]
-
-    def test_tampered_token(self, client):
-        resp = client.get('/api/v1/users/me',
-            headers={'Authorization': 'Bearer invalid.token.here'})
-        assert resp.status_code in [401]
-
-    def test_empty_token(self, client):
-        resp = client.get('/api/v1/users/me',
-            headers={'Authorization': 'Bearer '})
-        assert resp.status_code in [401]
-
-    def test_no_token_prefix(self, client):
-        resp = client.get('/api/v1/users/me',
-            headers={'Authorization': 'some_invalid_token'})
-        assert resp.status_code in [401]
-
-    def test_tampered_token_put_me(self, client):
-        resp = client.put('/api/v1/users/me',
-            json={'locale': 'en-US'},
-            headers={'Authorization': 'Bearer tampered.token.value'})
+    @pytest.mark.parametrize(
+        'method, path, headers, body',
+        [
+            ('get', '/api/v1/users/me', None, None),
+            ('put', '/api/v1/users/me', None, {'locale': 'en-US'}),
+            ('get', '/api/v1/users/self', None, None),
+            ('put', '/api/v1/users/self', None, {'locale': 'en-US'}),
+            ('get', '/api/v1/users/me',
+             {'Authorization': 'Bearer invalid.token.here'}, None),
+            ('get', '/api/v1/users/me', {'Authorization': 'Bearer '}, None),
+            ('get', '/api/v1/users/me',
+             {'Authorization': 'some_invalid_token'}, None),
+            ('put', '/api/v1/users/me',
+             {'Authorization': 'Bearer tampered.token.value'},
+             {'locale': 'en-US'}),
+        ],
+        ids=['missing_get_me', 'missing_put_me', 'missing_get_self',
+             'missing_put_self', 'tampered_token', 'empty_token',
+             'no_token_prefix', 'tampered_token_put_me'],
+    )
+    def test_auth_edge_cases(self, client, method, path, headers, body):
+        kwargs = {}
+        if headers:
+            kwargs['headers'] = headers
+        if body:
+            kwargs['json'] = body
+        resp = getattr(client, method)(path, **kwargs)
         assert resp.status_code in [401]
 
 
 class TestPreferenceReadConsistency:
     """偏好字段读写一致性测试"""
 
-    def test_write_read_immediate_consistency_locale(self, client, admin_token):
-        for locale in ['zh-CN', 'en-US', 'en-GB']:
-            client.put('/api/v1/users/me',
-                json={'locale': locale},
-                headers={'Authorization': f'Bearer {admin_token}'})
-            resp = client.get('/api/v1/users/me',
-                headers={'Authorization': f'Bearer {admin_token}'})
-            assert (resp.get_json() or {}).get('data', {}).get('locale') == locale
+    @pytest.mark.parametrize(
+        'field, values, restore',
+        [
+            ('locale', ['zh-CN', 'en-US', 'en-GB'], 'zh-CN'),
+            ('hour_cycle', [12, 24], 24),
+        ],
+        ids=['locale', 'hour_cycle'],
+    )
+    def test_write_read_immediate_consistency(self, client, admin_token, field,
+                                              values, restore):
+        headers = {'Authorization': f'Bearer {admin_token}'}
+        for value in values:
+            client.put('/api/v1/users/me', json={field: value}, headers=headers)
+            resp = client.get('/api/v1/users/me', headers=headers)
+            assert (resp.get_json() or {}).get('data', {}).get(field) == value
 
-        client.put('/api/v1/users/me',
-            json={'locale': 'zh-CN'},
-            headers={'Authorization': f'Bearer {admin_token}'})
-
-    def test_write_read_immediate_consistency_hour_cycle(self, client, admin_token):
-        for hc in [12, 24]:
-            client.put('/api/v1/users/me',
-                json={'hour_cycle': hc},
-                headers={'Authorization': f'Bearer {admin_token}'})
-            resp = client.get('/api/v1/users/me',
-                headers={'Authorization': f'Bearer {admin_token}'})
-            assert (resp.get_json() or {}).get('data', {}).get('hour_cycle') == hc
-
-        client.put('/api/v1/users/me',
-            json={'hour_cycle': 24},
-            headers={'Authorization': f'Bearer {admin_token}'})
+        client.put('/api/v1/users/me', json={field: restore}, headers=headers)
 
     def test_update_then_get_self_consistent(self, client, admin_token):
         client.put('/api/v1/users/me',
