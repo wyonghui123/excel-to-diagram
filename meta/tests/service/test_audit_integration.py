@@ -64,28 +64,41 @@ class TestAuditInterceptorStructuredLoggerIntegration:
         interceptor = AuditInterceptor()
         assert isinstance(interceptor._structured_logger, StructuredLogger)
 
-    def test_log_create_uses_business_category(self):
+    @pytest.mark.parametrize(
+        'action, field_ids, old_data, result_data',
+        [
+            ('crud_create', ['username', 'email', 'display_name'], None,
+             {'id': 1, 'username': 'testuser', 'email': 'test@example.com',
+              'display_name': 'Test'}),
+            ('crud_update', ['username', 'email'],
+             {'id': 1, 'username': 'old', 'email': 'old@test.com'},
+             {'id': 1, 'username': 'new', 'email': 'new@test.com'}),
+            ('crud_delete', ['username', 'email'],
+             {'id': 1, 'username': 'deleted_user', 'email': 'del@test.com'},
+             None),
+        ],
+        ids=['create', 'update', 'delete'],
+    )
+    def test_log_crud_uses_business_category(self, action, field_ids,
+                                             old_data, result_data):
         from meta.core.interceptors.audit_interceptor import AuditInterceptor
         logger = StructuredLogger()
         interceptor = AuditInterceptor(structured_logger=logger)
 
-        meta = _make_meta_object('user', fields=[
-            Mock(id='username'), Mock(id='email'), Mock(id='display_name')
-        ])
+        meta = _make_meta_object('user',
+                                 fields=[Mock(id=f) for f in field_ids])
         audit_config = _make_audit_config()
         meta.audit = Mock()
         meta.audit.enabled = True
         meta.audit.get_action_config = Mock(return_value=audit_config)
 
-        ds = Mock()
         ctx = ActionContext(
-            meta_object=meta, action='crud_create',
-            params={'id': 1}, data_source=ds,
+            meta_object=meta, action=action,
+            params={'id': 1}, data_source=Mock(),
             user_id=1, user_name='admin',
+            old_data=old_data,
         )
-        ctx.result = ActionResult(success=True, data={
-            'id': 1, 'username': 'testuser', 'email': 'test@example.com', 'display_name': 'Test'
-        })
+        ctx.result = ActionResult(success=True, data=result_data)
 
         interceptor.AUDIT_CRUD_WRITE_DISABLED = False
         interceptor.AUDIT_ASSOC_WRITE_DISABLED = True
@@ -95,69 +108,8 @@ class TestAuditInterceptorStructuredLoggerIntegration:
         assert stats['total_submitted'] > 0
         assert 'business' in stats['by_category']
 
-    def test_log_update_uses_business_category(self):
-        from meta.core.interceptors.audit_interceptor import AuditInterceptor
-        logger = StructuredLogger()
-        interceptor = AuditInterceptor(structured_logger=logger)
-
-        meta = _make_meta_object('user', fields=[
-            Mock(id='username'), Mock(id='email')
-        ])
-        audit_config = _make_audit_config()
-        meta.audit = Mock()
-        meta.audit.enabled = True
-        meta.audit.get_action_config = Mock(return_value=audit_config)
-
-        ds = Mock()
-        ctx = ActionContext(
-            meta_object=meta, action='crud_update',
-            params={'id': 1}, data_source=ds,
-            user_id=1, user_name='admin',
-            old_data={'id': 1, 'username': 'old', 'email': 'old@test.com'},
-        )
-        ctx.result = ActionResult(success=True, data={
-            'id': 1, 'username': 'new', 'email': 'new@test.com'
-        })
-
-        interceptor.AUDIT_CRUD_WRITE_DISABLED = False
-        interceptor.AUDIT_ASSOC_WRITE_DISABLED = True
-        interceptor.after_action(ctx)
-
-        stats = logger.get_stats()
-        assert stats['total_submitted'] > 0
-        assert 'business' in stats['by_category']
-
-    def test_log_delete_uses_business_category(self):
-        from meta.core.interceptors.audit_interceptor import AuditInterceptor
-        logger = StructuredLogger()
-        interceptor = AuditInterceptor(structured_logger=logger)
-
-        meta = _make_meta_object('user', fields=[
-            Mock(id='username'), Mock(id='email')
-        ])
-        audit_config = _make_audit_config()
-        meta.audit = Mock()
-        meta.audit.enabled = True
-        meta.audit.get_action_config = Mock(return_value=audit_config)
-
-        ds = Mock()
-        ctx = ActionContext(
-            meta_object=meta, action='crud_delete',
-            params={'id': 1}, data_source=ds,
-            user_id=1, user_name='admin',
-            old_data={'id': 1, 'username': 'deleted_user', 'email': 'del@test.com'},
-        )
-        ctx.result = ActionResult(success=True, data=None)
-
-        interceptor.AUDIT_CRUD_WRITE_DISABLED = False
-        interceptor.AUDIT_ASSOC_WRITE_DISABLED = True
-        interceptor.after_action(ctx)
-
-        stats = logger.get_stats()
-        assert stats['total_submitted'] > 0
-        assert 'business' in stats['by_category']
-
-    def test_log_associate_uses_business_category(self):
+    @pytest.mark.parametrize('action', ['associate', 'dissociate'])
+    def test_log_association_uses_business_category(self, action):
         from meta.core.interceptors.audit_interceptor import AuditInterceptor
         logger = StructuredLogger()
         interceptor = AuditInterceptor(structured_logger=logger)
@@ -174,40 +126,9 @@ class TestAuditInterceptorStructuredLoggerIntegration:
         ds.execute.return_value = cursor
 
         ctx = ActionContext(
-            meta_object=meta, action='associate',
-            params={'src_id': 1, 'id': 1, 'tgt_type': 'user', 'tgt_id': 5, 'association_name': 'members'},
-            data_source=ds,
-            user_id=1, user_name='admin',
-        )
-        ctx.result = ActionResult(success=True, data=None)
-
-        interceptor.AUDIT_CRUD_WRITE_DISABLED = True
-        interceptor.AUDIT_ASSOC_WRITE_DISABLED = False
-        interceptor.after_action(ctx)
-
-        stats = logger.get_stats()
-        assert stats['total_submitted'] > 0
-        assert 'business' in stats['by_category']
-
-    def test_log_dissociate_uses_business_category(self):
-        from meta.core.interceptors.audit_interceptor import AuditInterceptor
-        logger = StructuredLogger()
-        interceptor = AuditInterceptor(structured_logger=logger)
-
-        meta = _make_meta_object('user_group')
-        audit_config = _make_audit_config()
-        meta.audit = Mock()
-        meta.audit.enabled = True
-        meta.audit.get_action_config = Mock(return_value=audit_config)
-
-        ds = Mock()
-        cursor = Mock()
-        cursor.fetchone.return_value = ('Test User',)
-        ds.execute.return_value = cursor
-
-        ctx = ActionContext(
-            meta_object=meta, action='dissociate',
-            params={'src_id': 1, 'id': 1, 'tgt_type': 'user', 'tgt_id': 5, 'association_name': 'members'},
+            meta_object=meta, action=action,
+            params={'src_id': 1, 'id': 1, 'tgt_type': 'user', 'tgt_id': 5,
+                    'association_name': 'members'},
             data_source=ds,
             user_id=1, user_name='admin',
         )
@@ -225,217 +146,121 @@ class TestAuditInterceptorStructuredLoggerIntegration:
 class TestStructuredLoggerSecurityIntegration:
     """测试 StructuredLogger 安全日志集成"""
 
-    def test_security_login_event(self):
+    @pytest.mark.parametrize(
+        'kwargs, expected_level',
+        [
+            ({'event_type': 'LOGIN', 'severity': 'INFO', 'user_id': 1,
+              'user_name': 'admin', 'source_ip': '192.168.1.100'}, 'INFO'),
+            ({'event_type': 'LOGOUT', 'severity': 'INFO', 'user_id': 1,
+              'user_name': 'admin'}, None),
+            ({'event_type': 'LOGIN_FAILED', 'severity': 'WARNING',
+              'user_name': 'unknown', 'source_ip': '10.0.0.1',
+              'details': {'reason': 'wrong_password', 'attempts': 3}},
+             'WARNING'),
+            ({'event_type': 'PERMISSION_DENIED', 'severity': 'WARNING',
+              'user_id': 2, 'user_name': 'guest', 'source_ip': '10.0.0.5',
+              'details': {'resource': 'admin_panel',
+                          'required_role': 'admin'}}, None),
+            ({'event_type': 'PASSWORD_CHANGE', 'severity': 'INFO',
+              'user_id': 1, 'user_name': 'admin'}, None),
+            ({'event_type': 'SQL_INJECTION_ATTEMPT', 'severity': 'CRITICAL',
+              'source_ip': '10.0.0.99',
+              'details': {'payload': "'; DROP TABLE users; --"}}, 'CRITICAL'),
+        ],
+        ids=['login', 'logout', 'login_failed', 'permission_denied',
+             'password_change', 'sql_injection'],
+    )
+    def test_security_events(self, kwargs, expected_level):
         logger = StructuredLogger()
-        result = logger.log_security(
-            event_type='LOGIN',
-            severity='INFO',
-            user_id=1,
-            user_name='admin',
-            source_ip='192.168.1.100',
-        )
+        result = logger.log_security(**kwargs)
         assert result is True
         stats = logger.get_stats()
         assert 'security' in stats['by_category']
-        assert stats['by_level']['INFO'] == 1
-
-    def test_security_logout_event(self):
-        logger = StructuredLogger()
-        result = logger.log_security(
-            event_type='LOGOUT',
-            severity='INFO',
-            user_id=1,
-            user_name='admin',
-        )
-        assert result is True
-        stats = logger.get_stats()
-        assert 'security' in stats['by_category']
-
-    def test_security_login_failed_event(self):
-        logger = StructuredLogger()
-        result = logger.log_security(
-            event_type='LOGIN_FAILED',
-            severity='WARNING',
-            user_name='unknown',
-            source_ip='10.0.0.1',
-            details={'reason': 'wrong_password', 'attempts': 3},
-        )
-        assert result is True
-        stats = logger.get_stats()
-        assert 'security' in stats['by_category']
-        assert stats['by_level']['WARNING'] == 1
-
-    def test_security_permission_denied_event(self):
-        logger = StructuredLogger()
-        result = logger.log_security(
-            event_type='PERMISSION_DENIED',
-            severity='WARNING',
-            user_id=2,
-            user_name='guest',
-            source_ip='10.0.0.5',
-            details={'resource': 'admin_panel', 'required_role': 'admin'},
-        )
-        assert result is True
-        stats = logger.get_stats()
-        assert 'security' in stats['by_category']
-
-    def test_security_password_change_event(self):
-        logger = StructuredLogger()
-        result = logger.log_security(
-            event_type='PASSWORD_CHANGE',
-            severity='INFO',
-            user_id=1,
-            user_name='admin',
-        )
-        assert result is True
-        stats = logger.get_stats()
-        assert 'security' in stats['by_category']
-
-    def test_security_sql_injection_attempt(self):
-        logger = StructuredLogger()
-        result = logger.log_security(
-            event_type='SQL_INJECTION_ATTEMPT',
-            severity='CRITICAL',
-            source_ip='10.0.0.99',
-            details={'payload': "'; DROP TABLE users; --"},
-        )
-        assert result is True
-        stats = logger.get_stats()
-        assert 'security' in stats['by_category']
-        assert stats['by_level']['CRITICAL'] == 1
+        if expected_level:
+            assert stats['by_level'][expected_level] == 1
 
 
 class TestStructuredLoggerOperationIntegration:
     """测试 StructuredLogger 运营日志集成"""
 
-    def test_operation_export(self):
+    @pytest.mark.parametrize(
+        'kwargs, expected_level',
+        [
+            ({'operation': 'EXPORT', 'level': 'INFO',
+              'message': '导出数据: user, 100条记录',
+              'source': 'import_export_service'}, None),
+            ({'operation': 'IMPORT', 'level': 'INFO',
+              'message': '导入数据: role, 50条记录',
+              'source': 'import_export_service'}, None),
+            ({'operation': 'CONFIG_CHANGE', 'level': 'WARNING',
+              'message': '系统配置变更', 'source': 'system'}, 'WARNING'),
+            ({'operation': 'SYNC', 'level': 'ERROR', 'message': '同步失败',
+              'source': 'sync_service', 'error': 'Connection timeout'},
+             'ERROR'),
+        ],
+        ids=['export', 'import', 'config_change', 'with_error'],
+    )
+    def test_operation_events(self, kwargs, expected_level):
         logger = StructuredLogger()
-        result = logger.log_operation(
-            operation='EXPORT',
-            level='INFO',
-            message='导出数据: user, 100条记录',
-            source='import_export_service',
-        )
+        result = logger.log_operation(**kwargs)
         assert result is True
         stats = logger.get_stats()
         assert 'operation' in stats['by_category']
-
-    def test_operation_import(self):
-        logger = StructuredLogger()
-        result = logger.log_operation(
-            operation='IMPORT',
-            level='INFO',
-            message='导入数据: role, 50条记录',
-            source='import_export_service',
-        )
-        assert result is True
-        stats = logger.get_stats()
-        assert 'operation' in stats['by_category']
-
-    def test_operation_config_change(self):
-        logger = StructuredLogger()
-        result = logger.log_operation(
-            operation='CONFIG_CHANGE',
-            level='WARNING',
-            message='系统配置变更',
-            source='system',
-        )
-        assert result is True
-        stats = logger.get_stats()
-        assert 'operation' in stats['by_category']
-        assert stats['by_level']['WARNING'] == 1
-
-    def test_operation_with_error(self):
-        logger = StructuredLogger()
-        result = logger.log_operation(
-            operation='SYNC',
-            level='ERROR',
-            message='同步失败',
-            source='sync_service',
-            error='Connection timeout',
-        )
-        assert result is True
-        stats = logger.get_stats()
-        assert 'operation' in stats['by_category']
-        assert stats['by_level']['ERROR'] == 1
+        if expected_level:
+            assert stats['by_level'][expected_level] == 1
 
 
 class TestStructuredLoggerPerformanceIntegration:
     """测试 StructuredLogger 性能日志集成"""
 
-    def test_performance_normal_metric(self):
+    @pytest.mark.parametrize(
+        'kwargs, expected_level',
+        [
+            ({'metric_name': 'api_response_time', 'metric_value': 100,
+              'unit': 'ms'}, 'INFO'),
+            ({'metric_name': 'db_query_time', 'metric_value': 5000,
+              'unit': 'ms', 'threshold': 1000}, 'WARNING'),
+            ({'metric_name': 'api_response_time', 'metric_value': 200,
+              'unit': 'ms',
+              'tags': {'endpoint': '/api/v2/bo/users', 'method': 'GET'}},
+             None),
+        ],
+        ids=['normal_metric', 'slow_query_auto_warning', 'with_tags'],
+    )
+    def test_performance_events(self, kwargs, expected_level):
         logger = StructuredLogger()
-        result = logger.log_performance(
-            metric_name='api_response_time',
-            metric_value=100,
-            unit='ms',
-        )
+        result = logger.log_performance(**kwargs)
         assert result is True
         stats = logger.get_stats()
         assert 'performance' in stats['by_category']
-        assert stats['by_level']['INFO'] == 1
-
-    def test_performance_slow_query_auto_warning(self):
-        logger = StructuredLogger()
-        result = logger.log_performance(
-            metric_name='db_query_time',
-            metric_value=5000,
-            unit='ms',
-            threshold=1000,
-        )
-        assert result is True
-        stats = logger.get_stats()
-        assert 'performance' in stats['by_category']
-        assert stats['by_level']['WARNING'] == 1
-
-    def test_performance_with_tags(self):
-        logger = StructuredLogger()
-        result = logger.log_performance(
-            metric_name='api_response_time',
-            metric_value=200,
-            unit='ms',
-            tags={'endpoint': '/api/v2/bo/users', 'method': 'GET'},
-        )
-        assert result is True
-        stats = logger.get_stats()
-        assert 'performance' in stats['by_category']
+        if expected_level:
+            assert stats['by_level'][expected_level] == 1
 
 
 class TestStructuredLoggerSystemIntegration:
     """测试 StructuredLogger 系统日志集成"""
 
-    def test_system_startup(self):
+    @pytest.mark.parametrize(
+        'kwargs, expected_level',
+        [
+            ({'event': 'STARTUP', 'level': 'INFO',
+              'details': {'version': '2.0.0', 'environment': 'production'}},
+             None),
+            ({'event': 'SHUTDOWN', 'level': 'INFO'}, None),
+            ({'event': 'CONFIG_CHANGE', 'level': 'WARNING',
+              'details': {'key': 'maintenance_mode', 'old': 'false',
+                          'new': 'true'}}, 'WARNING'),
+        ],
+        ids=['startup', 'shutdown', 'config_change'],
+    )
+    def test_system_events(self, kwargs, expected_level):
         logger = StructuredLogger()
-        result = logger.log_system(
-            event='STARTUP',
-            level='INFO',
-            details={'version': '2.0.0', 'environment': 'production'},
-        )
+        result = logger.log_system(**kwargs)
         assert result is True
         stats = logger.get_stats()
         assert 'system' in stats['by_category']
-
-    def test_system_shutdown(self):
-        logger = StructuredLogger()
-        result = logger.log_system(
-            event='SHUTDOWN',
-            level='INFO',
-        )
-        assert result is True
-        stats = logger.get_stats()
-        assert 'system' in stats['by_category']
-
-    def test_system_config_change(self):
-        logger = StructuredLogger()
-        result = logger.log_system(
-            event='CONFIG_CHANGE',
-            level='WARNING',
-            details={'key': 'maintenance_mode', 'old': 'false', 'new': 'true'},
-        )
-        assert result is True
-        stats = logger.get_stats()
-        assert 'system' in stats['by_category']
-        assert stats['by_level']['WARNING'] == 1
+        if expected_level:
+            assert stats['by_level'][expected_level] == 1
 
 
 class TestLogEntryIntegration:
@@ -621,25 +446,27 @@ class TestStructuredLoggerStatsIntegration:
 class TestLogFilterServiceIntegration:
     """测试日志过滤器服务集成"""
 
-    def test_mask_sensitive_password(self):
+    @pytest.mark.parametrize(
+        'field, value',
+        [('password', 'secret123'), ('access_token', 'abc123'),
+         ('api_key', 'key123')],
+        ids=['password', 'token', 'api_key'],
+    )
+    def test_mask_sensitive(self, field, value):
         from meta.services.log_filter_service import mask_sensitive_value
-        assert mask_sensitive_value('password', 'secret123') == '[REDACTED]'
+        assert mask_sensitive_value(field, value) == '[REDACTED]'
 
-    def test_mask_sensitive_token(self):
+    @pytest.mark.parametrize(
+        'field, value, allowed',
+        [
+            ('username', 'admin', ('admin',)),
+            ('email', 'test@example.com', ('admin', 'test@example.com')),
+        ],
+        ids=['normal_field', 'email'],
+    )
+    def test_does_not_mask(self, field, value, allowed):
         from meta.services.log_filter_service import mask_sensitive_value
-        assert mask_sensitive_value('access_token', 'abc123') == '[REDACTED]'
-
-    def test_mask_sensitive_api_key(self):
-        from meta.services.log_filter_service import mask_sensitive_value
-        assert mask_sensitive_value('api_key', 'key123') == '[REDACTED]'
-
-    def test_does_not_mask_normal_field(self):
-        from meta.services.log_filter_service import mask_sensitive_value
-        assert mask_sensitive_value('username', 'admin') == 'admin'
-
-    def test_does_not_mask_email(self):
-        from meta.services.log_filter_service import mask_sensitive_value
-        assert mask_sensitive_value('email', 'test@example.com') == 'admin' or mask_sensitive_value('email', 'test@example.com') == 'test@example.com'
+        assert mask_sensitive_value(field, value) in allowed
 
     def test_filter_dict_masks_nested(self):
         from meta.services.log_filter_service import filter_dict
@@ -669,50 +496,63 @@ class TestLogFilterServiceIntegration:
         assert result['users'][0]['password'] == '[REDACTED]'
         assert result['users'][1]['password'] == '[REDACTED]'
 
-    def test_filter_log_message_bearer_token(self):
+    @pytest.mark.parametrize(
+        'msg, marker, absent',
+        [
+            ("User logged in with Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+             '[TOKEN]', 'eyJhbGciOiJIUzI1NiJ9'),
+            ('User phone: 13812345678', '[PHONE]', '13812345678'),
+            ('ID: 110101199001011234', '[ID_NUMBER]', None),
+        ],
+        ids=['bearer_token', 'phone_number', 'id_number'],
+    )
+    def test_filter_log_message(self, msg, marker, absent):
         from meta.services.log_filter_service import filter_log_message
-        msg = "User logged in with Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
         result = filter_log_message(msg)
-        assert '[TOKEN]' in result
-        assert 'eyJhbGciOiJIUzI1NiJ9' not in result
+        assert marker in result
+        if absent:
+            assert absent not in result
 
-    def test_filter_log_message_phone_number(self):
-        from meta.services.log_filter_service import filter_log_message
-        msg = "User phone: 13812345678"
-        result = filter_log_message(msg)
-        assert '[PHONE]' in result
-        assert '13812345678' not in result
-
-    def test_filter_log_message_id_number(self):
-        from meta.services.log_filter_service import filter_log_message
-        msg = "ID: 110101199001011234"
-        result = filter_log_message(msg)
-        assert '[ID_NUMBER]' in result
-
-    def test_sensitive_data_filter_class(self):
+    @pytest.mark.parametrize(
+        'msg, redacted',
+        [
+            ('password=test123', None),
+            ({'username': 'admin', 'password': 'secret'}, 'secret'),
+        ],
+        ids=['str_msg', 'dict_msg'],
+    )
+    def test_sensitive_data_filter(self, msg, redacted):
         from meta.services.log_filter_service import SensitiveDataFilter
         filter_instance = SensitiveDataFilter()
         record = Mock()
-        record.msg = "password=test123"
+        record.msg = msg
         record.args = None
         result = filter_instance.filter(record)
         assert result is True
-
-    def test_sensitive_data_filter_with_dict_msg(self):
-        from meta.services.log_filter_service import SensitiveDataFilter
-        filter_instance = SensitiveDataFilter()
-        record = Mock()
-        record.msg = {'username': 'admin', 'password': 'secret'}
-        record.args = None
-        result = filter_instance.filter(record)
-        assert result is True
-        assert record.msg['password'] == '[REDACTED]'
+        if redacted:
+            assert record.msg['password'] == '[REDACTED]'
 
 
 class TestAuditInterceptorServiceIntegration:
     """测试 services 层 AuditInterceptor 与 StructuredLogger 集成"""
 
-    def test_service_audit_interceptor_log_create(self):
+    @pytest.mark.parametrize(
+        'kwargs, expected_meta',
+        [
+            ({'object_type': 'user', 'object_id': 1,
+              'data': {'username': 'admin', 'email': 'admin@test.com'},
+              'user_id': 1, 'user_name': 'admin',
+              'trace_id': 'trace-001'}, {'trace_id': 'trace-001'}),
+            ({'object_type': 'user', 'object_id': 1, 'data': {'name': 'test'},
+              'user_id': 42, 'user_name': 'flask_user',
+              'trace_id': 'trace-flask', 'transaction_id': 'tx-flask'},
+             {'trace_id': 'trace-flask', 'transaction_id': 'tx-flask'}),
+            ({'object_type': 'user', 'object_id': 1, 'data': {'name': 'test'},
+              'user_id': 1, 'user_name': 'admin'}, {}),
+        ],
+        ids=['create', 'explicit_context', 'without_flask_context'],
+    )
+    def test_service_audit_interceptor_log_create(self, kwargs, expected_meta):
         from meta.services.audit_interceptor import AuditInterceptor
         interceptor = AuditInterceptor.__new__(AuditInterceptor)
         interceptor.ds = Mock()
@@ -720,20 +560,37 @@ class TestAuditInterceptorServiceIntegration:
         interceptor.async_writer = Mock()
         interceptor.async_writer.submit = Mock()
 
-        interceptor.log_create(
-            object_type='user',
-            object_id=1,
-            data={'username': 'admin', 'email': 'admin@test.com'},
-            user_id=1,
-            user_name='admin',
-            trace_id='trace-001',
-        )
+        interceptor.log_create(**kwargs)
 
         interceptor.async_writer.submit.assert_called_once()
         call_args = interceptor.async_writer.submit.call_args
-        assert call_args[1]['trace_id'] == 'trace-001'
+        for key, value in expected_meta.items():
+            assert call_args[1][key] == value
 
-    def test_service_audit_interceptor_log_update(self):
+    @pytest.mark.parametrize(
+        'method, kwargs',
+        [
+            ('log_update',
+             {'object_type': 'user', 'object_id': 1,
+              'old_data': {'email': 'old@test.com'},
+              'new_data': {'email': 'new@test.com'},
+              'user_id': 1, 'user_name': 'admin'}),
+            ('log_delete',
+             {'object_type': 'user', 'object_id': 1,
+              'data': {'username': 'deleted_user'},
+              'user_id': 1, 'user_name': 'admin'}),
+            ('log_associate',
+             {'object_type': 'user', 'object_id': 1, 'tgt_type': 'role',
+              'tgt_id': 5, 'association_name': 'roles',
+              'user_id': 1, 'user_name': 'admin'}),
+            ('log_dissociate',
+             {'object_type': 'user', 'object_id': 1, 'tgt_type': 'role',
+              'tgt_id': 5, 'association_name': 'roles',
+              'user_id': 1, 'user_name': 'admin'}),
+        ],
+        ids=['update', 'delete', 'associate', 'dissociate'],
+    )
+    def test_service_audit_interceptor_logs(self, method, kwargs):
         from meta.services.audit_interceptor import AuditInterceptor
         interceptor = AuditInterceptor.__new__(AuditInterceptor)
         interceptor.ds = Mock()
@@ -741,153 +598,48 @@ class TestAuditInterceptorServiceIntegration:
         interceptor.async_writer = Mock()
         interceptor.async_writer.submit = Mock()
 
-        interceptor.log_update(
-            object_type='user',
-            object_id=1,
-            old_data={'email': 'old@test.com'},
-            new_data={'email': 'new@test.com'},
-            user_id=1,
-            user_name='admin',
-        )
+        getattr(interceptor, method)(**kwargs)
 
         interceptor.async_writer.submit.assert_called_once()
 
-    def test_service_audit_interceptor_log_delete(self):
+    @pytest.mark.parametrize(
+        'operations, expected_calls',
+        [
+            ([
+                {'object_type': 'user', 'object_id': 1, 'action': 'CREATE',
+                 'new_data': {'name': 'u1'}},
+                {'object_type': 'user', 'object_id': 2, 'action': 'UPDATE',
+                 'old_data': {'name': 'u2'}, 'new_data': {'name': 'u2_new'}},
+                {'object_type': 'user', 'object_id': 3, 'action': 'DELETE',
+                 'old_data': {'name': 'u3'}},
+            ], 3),
+            ([
+                {'object_type': 'user', 'object_id': 1, 'action': 'ASSOCIATE',
+                 'tgt_type': 'role', 'tgt_id': 5,
+                 'association_name': 'roles',
+                 'user_id': 1, 'user_name': 'admin'},
+                {'object_type': 'user', 'object_id': 1, 'action': 'DISSOCIATE',
+                 'tgt_type': 'role', 'tgt_id': 6,
+                 'association_name': 'roles',
+                 'user_id': 1, 'user_name': 'admin'},
+            ], 2),
+        ],
+        ids=['crud_batch', 'assoc_batch'],
+    )
+    def test_service_audit_interceptor_log_batch(self, operations,
+                                                 expected_calls):
         from meta.services.audit_interceptor import AuditInterceptor
         interceptor = AuditInterceptor.__new__(AuditInterceptor)
         interceptor.ds = Mock()
         interceptor.audit_service = Mock()
         interceptor.async_writer = Mock()
         interceptor.async_writer.submit = Mock()
-
-        interceptor.log_delete(
-            object_type='user',
-            object_id=1,
-            data={'username': 'deleted_user'},
-            user_id=1,
-            user_name='admin',
-        )
-
-        interceptor.async_writer.submit.assert_called_once()
-
-    def test_service_audit_interceptor_log_batch(self):
-        from meta.services.audit_interceptor import AuditInterceptor
-        interceptor = AuditInterceptor.__new__(AuditInterceptor)
-        interceptor.ds = Mock()
-        interceptor.audit_service = Mock()
-        interceptor.async_writer = Mock()
-        interceptor.async_writer.submit = Mock()
-
-        operations = [
-            {'object_type': 'user', 'object_id': 1, 'action': 'CREATE', 'new_data': {'name': 'u1'}},
-            {'object_type': 'user', 'object_id': 2, 'action': 'UPDATE', 'old_data': {'name': 'u2'}, 'new_data': {'name': 'u2_new'}},
-            {'object_type': 'user', 'object_id': 3, 'action': 'DELETE', 'old_data': {'name': 'u3'}},
-        ]
 
         interceptor.log_batch(operations)
 
-        assert interceptor.async_writer.submit.call_count == 3
+        assert interceptor.async_writer.submit.call_count == expected_calls
 
-    def test_service_audit_interceptor_with_explicit_context(self):
-        from meta.services.audit_interceptor import AuditInterceptor
-        interceptor = AuditInterceptor.__new__(AuditInterceptor)
-        interceptor.ds = Mock()
-        interceptor.audit_service = Mock()
-        interceptor.async_writer = Mock()
-        interceptor.async_writer.submit = Mock()
-
-        interceptor.log_create(
-            object_type='user',
-            object_id=1,
-            data={'name': 'test'},
-            user_id=42,
-            user_name='flask_user',
-            trace_id='trace-flask',
-            transaction_id='tx-flask',
-        )
-
-        interceptor.async_writer.submit.assert_called_once()
-        call_args = interceptor.async_writer.submit.call_args
-        assert call_args[1]['trace_id'] == 'trace-flask'
-        assert call_args[1]['transaction_id'] == 'tx-flask'
-
-    def test_service_audit_interceptor_without_flask_context(self):
-        from meta.services.audit_interceptor import AuditInterceptor
-        interceptor = AuditInterceptor.__new__(AuditInterceptor)
-        interceptor.ds = Mock()
-        interceptor.audit_service = Mock()
-        interceptor.async_writer = Mock()
-        interceptor.async_writer.submit = Mock()
-
-        interceptor.log_create(
-            object_type='user',
-            object_id=1,
-            data={'name': 'test'},
-            user_id=1,
-            user_name='admin',
-        )
-
-        interceptor.async_writer.submit.assert_called_once()
-
-    def test_service_audit_interceptor_log_associate(self):
-        from meta.services.audit_interceptor import AuditInterceptor
-        interceptor = AuditInterceptor.__new__(AuditInterceptor)
-        interceptor.ds = Mock()
-        interceptor.audit_service = Mock()
-        interceptor.async_writer = Mock()
-        interceptor.async_writer.submit = Mock()
-
-        interceptor.log_associate(
-            object_type='user',
-            object_id=1,
-            tgt_type='role',
-            tgt_id=5,
-            association_name='roles',
-            user_id=1,
-            user_name='admin',
-        )
-
-        interceptor.async_writer.submit.assert_called_once()
-
-    def test_service_audit_interceptor_log_dissociate(self):
-        from meta.services.audit_interceptor import AuditInterceptor
-        interceptor = AuditInterceptor.__new__(AuditInterceptor)
-        interceptor.ds = Mock()
-        interceptor.audit_service = Mock()
-        interceptor.async_writer = Mock()
-        interceptor.async_writer.submit = Mock()
-
-        interceptor.log_dissociate(
-            object_type='user',
-            object_id=1,
-            tgt_type='role',
-            tgt_id=5,
-            association_name='roles',
-            user_id=1,
-            user_name='admin',
-        )
-
-        interceptor.async_writer.submit.assert_called_once()
-
-    def test_service_audit_interceptor_log_batch_with_associate(self):
-        from meta.services.audit_interceptor import AuditInterceptor
-        interceptor = AuditInterceptor.__new__(AuditInterceptor)
-        interceptor.ds = Mock()
-        interceptor.audit_service = Mock()
-        interceptor.async_writer = Mock()
-        interceptor.async_writer.submit = Mock()
-
-        operations = [
-            {'object_type': 'user', 'object_id': 1, 'action': 'ASSOCIATE',
-             'tgt_type': 'role', 'tgt_id': 5, 'association_name': 'roles',
-             'user_id': 1, 'user_name': 'admin'},
-            {'object_type': 'user', 'object_id': 1, 'action': 'DISSOCIATE',
-             'tgt_type': 'role', 'tgt_id': 6, 'association_name': 'roles',
-             'user_id': 1, 'user_name': 'admin'},
-        ]
-
-        interceptor.log_batch(operations)
-        assert interceptor.async_writer.submit.call_count == 2
+    
 
 
 class TestAuditInterceptorSplitFlags:
@@ -922,7 +674,8 @@ class TestAuditInterceptorSplitFlags:
 
         assert after_stats['total_submitted'] == before_stats['total_submitted']
 
-    def test_associate_action_logged_when_crud_disabled(self):
+    @pytest.mark.parametrize('action', ['associate', 'dissociate'])
+    def test_association_action_logged_when_crud_disabled(self, action):
         from meta.core.interceptors.audit_interceptor import AuditInterceptor
         logger = StructuredLogger()
         interceptor = AuditInterceptor(structured_logger=logger)
@@ -942,41 +695,7 @@ class TestAuditInterceptorSplitFlags:
         ds.execute.return_value = cursor
 
         ctx = ActionContext(
-            meta_object=meta, action='associate',
-            params={'src_id': 1, 'id': 1, 'tgt_type': 'user', 'tgt_id': 5,
-                    'association_name': 'members'},
-            data_source=ds,
-            user_id=1, user_name='admin',
-        )
-        ctx.result = ActionResult(success=True, data=None)
-
-        interceptor.after_action(ctx)
-
-        stats = logger.get_stats()
-        assert stats['total_submitted'] > 0
-        assert 'business' in stats['by_category']
-
-    def test_dissociate_action_logged_when_crud_disabled(self):
-        from meta.core.interceptors.audit_interceptor import AuditInterceptor
-        logger = StructuredLogger()
-        interceptor = AuditInterceptor(structured_logger=logger)
-
-        interceptor.AUDIT_CRUD_WRITE_DISABLED = True
-        interceptor.AUDIT_ASSOC_WRITE_DISABLED = False
-
-        meta = _make_meta_object('user_group')
-        audit_config = _make_audit_config()
-        meta.audit = Mock()
-        meta.audit.enabled = True
-        meta.audit.get_action_config = Mock(return_value=audit_config)
-
-        ds = Mock()
-        cursor = Mock()
-        cursor.fetchone.return_value = ('Test User',)
-        ds.execute.return_value = cursor
-
-        ctx = ActionContext(
-            meta_object=meta, action='dissociate',
+            meta_object=meta, action=action,
             params={'src_id': 1, 'id': 1, 'tgt_type': 'user', 'tgt_id': 5,
                     'association_name': 'members'},
             data_source=ds,
