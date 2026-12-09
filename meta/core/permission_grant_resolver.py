@@ -141,7 +141,8 @@ def _source_position(ds: Any, user_id: int, as_of_expr: str,
     required = ('employees', 'employment', 'assignment', 'position_permission_sets')
     if not all(_table_exists(ds, table) for table in required):
         return set()
-    clause, params = _tenant_guard_clause('position_permission_sets', ds)
+    clause, params = _tenant_guard_clause(
+        'position_permission_sets', ds, column_prefix='pps.')
     sql = (
         'SELECT DISTINCT pps.permission_set_id '
         'FROM employees e '
@@ -172,7 +173,8 @@ def _source_assignment(ds: Any, user_id: int, as_of_expr: str,
     required = ('employees', 'employment', 'assignment', 'assignment_permission_grant')
     if not all(_table_exists(ds, table) for table in required):
         return set()
-    clause, params = _tenant_guard_clause('assignment_permission_grant', ds)
+    clause, params = _tenant_guard_clause(
+        'assignment_permission_grant', ds, column_prefix='apg.')
     sql = (
         'SELECT DISTINCT apg.permission_set_id '
         'FROM employees e '
