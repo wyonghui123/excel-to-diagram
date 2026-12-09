@@ -67,24 +67,6 @@ def audit_db_with_deleted_log():
         pass
 
 
-def _mk_tok():
-    from meta.tests.shared.fixtures import make_token
-    return make_token(
-        username='bo_audit', display_name='BO Audit Tester', email='b@test.com',
-        roles=['admin'], permissions=['*'],
-    )
-
-
-@pytest.fixture(scope='class')
-def admin_headers():
-    return {
-        'Content-Type': 'application/json',
-        'Authorization': f'Bearer {_mk_tok()}',
-        'X-User-Id': '1',
-        'X-User-Name': 'bo_audit',
-    }
-
-
 def _patch_data_source(audit_db_path, monkeypatch):
     """同时 patch audit_api._data_source 和 bo_api._data_source"""
     from meta.core.datasource import get_data_source

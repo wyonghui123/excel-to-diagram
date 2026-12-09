@@ -140,22 +140,6 @@ def inserted_audit_logs():
         print(f"[cleanup] 删除测试日志失败: {e}")
 
 
-def _mk_tok():
-    from meta.tests.shared.fixtures import make_token
-    return make_token(
-        username='poq_test', display_name='POQ Test', email='p@test.com',
-        roles=['admin'], permissions=['*'],
-    )
-
-
-@pytest.fixture(scope='class')
-def admin_headers():
-    return {
-        'Content-Type': 'application/json',
-        'Authorization': f'Bearer {_mk_tok()}',
-    }
-
-
 # ============================================================
 # T2  parent_object 查询
 # ============================================================
