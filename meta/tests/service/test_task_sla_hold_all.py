@@ -74,24 +74,34 @@ NOW = datetime(2026, 11, 15, 10, 0, 0)
 # 共用夹具
 # ─────────────────────────────────────────────────────────────────────────────
 
-@pytest.fixture()
-def ds(tmp_path):
-    """独立临时平台库（任务四表 + 事件账 + hold 视图 + SLA/参与/委派/幂等表）。"""
-    from meta.core.datasource import get_data_source
+def _prepare_sla_hold_schema(source):
+    """任务四表 + 事件账 + hold 视图 + SLA/参与/委派/幂等表（模板只建一次）。"""
     from meta.core.task_delegation import ensure_delegation_tables
     from meta.core.task_idempotency import ensure_idempotency_table
     from meta.core.task_participation import ensure_participation_tables
 
-    source = get_data_source("sqlite", database=str(tmp_path / "task_sla_hold.db"))
-    with source.transaction():
-        ensure_task_tables(source)
-        ensure_task_event_tables(source)
-        ensure_hold_view(source)
-        ensure_idempotency_table(source)
-        ensure_participation_tables(source)
-        ensure_delegation_tables(source)
-        ensure_sla_tables(source)
-    yield source
+    ensure_task_tables(source)
+    ensure_task_event_tables(source)
+    ensure_hold_view(source)
+    ensure_idempotency_table(source)
+    ensure_participation_tables(source)
+    ensure_delegation_tables(source)
+    ensure_sla_tables(source)
+
+
+@pytest.fixture(scope="module")
+def _sla_hold_db_template(tmp_path_factory):
+    from meta.tests.shared.db_schema import build_sqlite_template
+    return build_sqlite_template(
+        tmp_path_factory, "task_sla_hold_tpl", _prepare_sla_hold_schema)
+
+
+@pytest.fixture()
+def ds(tmp_path, _sla_hold_db_template):
+    """独立临时平台库（复制模板，用例间仍完全隔离）。"""
+    from meta.tests.shared.db_schema import copy_sqlite_template
+    return copy_sqlite_template(
+        _sla_hold_db_template, tmp_path / "task_sla_hold.db")
 
 
 # ===========================================================================

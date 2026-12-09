@@ -76,3 +76,40 @@ def create_audit_logs(target):
     else:
         target.execute(AUDIT_LOGS_DDL)
     target.commit()
+
+
+def build_sqlite_template(tmp_path_factory, tag, prepare, filename="template.db"):
+    """建空表结构模板库：``prepare(source)`` 只执行一次，用例复制使用。
+
+    适用「每个用例都重跑同一套建表 DDL」的 unit 夹具（实测单次 setup
+    约 1s → 复制后数 ms）。被测对象本身就是 DDL/迁移时**不得**使用，
+    此时建表语句正是断言对象。
+    """
+    from meta.core.datasource import get_data_source
+
+    path = tmp_path_factory.mktemp(tag) / filename
+    source = get_data_source("sqlite", database=str(path))
+    try:
+        with source.transaction():
+            prepare(source)
+    finally:
+        source.disconnect()
+    return path
+
+
+def copy_sqlite_template(template, dest):
+    """复制模板库到 ``dest`` 并返回其 DataSource（用例间仍完全隔离）。"""
+    import sqlite3
+
+    from meta.core.datasource import get_data_source
+
+    src = sqlite3.connect(str(template))
+    try:
+        dst = sqlite3.connect(str(dest))
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+    finally:
+        src.close()
+    return get_data_source("sqlite", database=str(dest))

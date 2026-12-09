@@ -48,16 +48,24 @@ from meta.tests.shared.work_execution_fixtures import (
 )
 
 
-@pytest.fixture()
-def ds(tmp_path):
-    from meta.core.datasource import get_data_source
+def _prepare_query_board_schema(source):
+    ensure_task_tables(source)
+    ensure_task_event_tables(source)
+    ensure_idempotency_table(source)
 
-    source = get_data_source("sqlite", database=str(tmp_path / "p1read.db"))
-    with source.transaction():
-        ensure_task_tables(source)
-        ensure_task_event_tables(source)
-        ensure_idempotency_table(source)
-    yield source
+
+@pytest.fixture(scope="module")
+def _query_board_db_template(tmp_path_factory):
+    from meta.tests.shared.db_schema import build_sqlite_template
+    return build_sqlite_template(
+        tmp_path_factory, "task_query_board_tpl", _prepare_query_board_schema)
+
+
+@pytest.fixture()
+def ds(tmp_path, _query_board_db_template):
+    from meta.tests.shared.db_schema import copy_sqlite_template
+    return copy_sqlite_template(
+        _query_board_db_template, tmp_path / "p1read.db")
 
 
 def _now():

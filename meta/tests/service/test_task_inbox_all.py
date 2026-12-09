@@ -39,10 +39,8 @@ def _at(seconds: float) -> datetime:
     return T0 + timedelta(seconds=seconds)
 
 
-@pytest.fixture()
-def ds(tmp_path):
-    """独立临时平台库（任务/事件/SLA/幂等/参与/委托表并集）。"""
-    from meta.core.datasource import get_data_source
+def _prepare_task_schema(source):
+    """任务/事件/SLA/幂等/参与/委托表并集（模板只建一次）。"""
     from meta.core.task_delegation import ensure_delegation_tables
     from meta.core.task_event_schema import ensure_task_event_tables
     from meta.core.task_idempotency import ensure_idempotency_table
@@ -50,15 +48,26 @@ def ds(tmp_path):
     from meta.core.task_schema import ensure_task_tables
     from meta.core.task_sla import ensure_sla_tables
 
-    source = get_data_source("sqlite", database=str(tmp_path / "task_inbox.db"))
-    with source.transaction():
-        ensure_task_tables(source)
-        ensure_task_event_tables(source)
-        ensure_sla_tables(source)
-        ensure_idempotency_table(source)
-        ensure_participation_tables(source)
-        ensure_delegation_tables(source)
-    yield source
+    ensure_task_tables(source)
+    ensure_task_event_tables(source)
+    ensure_sla_tables(source)
+    ensure_idempotency_table(source)
+    ensure_participation_tables(source)
+    ensure_delegation_tables(source)
+
+
+@pytest.fixture(scope="module")
+def _task_db_template(tmp_path_factory):
+    from meta.tests.shared.db_schema import build_sqlite_template
+    return build_sqlite_template(
+        tmp_path_factory, "task_inbox_tpl", _prepare_task_schema)
+
+
+@pytest.fixture()
+def ds(tmp_path, _task_db_template):
+    """独立临时平台库（复制模板，用例间仍完全隔离）。"""
+    from meta.tests.shared.db_schema import copy_sqlite_template
+    return copy_sqlite_template(_task_db_template, tmp_path / "task_inbox.db")
 
 
 # ===========================================================================

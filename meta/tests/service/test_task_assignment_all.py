@@ -47,24 +47,34 @@ from meta.core.task_assignment import (  # noqa: E402
     resolve_assignment,
 )
 
-@pytest.fixture()
-def ds(tmp_path):
-    """独立临时平台库（任务/事件/幂等/参与/委托表并集）。"""
-    from meta.core.datasource import get_data_source
+def _prepare_assignment_schema(source):
+    """任务/事件/幂等/参与/委托表并集（模板只建一次）。"""
     from meta.core.task_delegation import ensure_delegation_tables
     from meta.core.task_event_schema import ensure_task_event_tables
     from meta.core.task_idempotency import ensure_idempotency_table
     from meta.core.task_participation import ensure_participation_tables
     from meta.core.task_schema import ensure_task_tables
 
-    source = get_data_source("sqlite", database=str(tmp_path / "task_assignment.db"))
-    with source.transaction():
-        ensure_task_tables(source)
-        ensure_task_event_tables(source)
-        ensure_idempotency_table(source)
-        ensure_participation_tables(source)
-        ensure_delegation_tables(source)
-    yield source
+    ensure_task_tables(source)
+    ensure_task_event_tables(source)
+    ensure_idempotency_table(source)
+    ensure_participation_tables(source)
+    ensure_delegation_tables(source)
+
+
+@pytest.fixture(scope="module")
+def _assignment_db_template(tmp_path_factory):
+    from meta.tests.shared.db_schema import build_sqlite_template
+    return build_sqlite_template(
+        tmp_path_factory, "task_assignment_tpl", _prepare_assignment_schema)
+
+
+@pytest.fixture()
+def ds(tmp_path, _assignment_db_template):
+    """独立临时平台库（复制模板，用例间仍完全隔离）。"""
+    from meta.tests.shared.db_schema import copy_sqlite_template
+    return copy_sqlite_template(
+        _assignment_db_template, tmp_path / "task_assignment.db")
 
 
 T0 = datetime(2026, 10, 2, 9, 0, 0)
