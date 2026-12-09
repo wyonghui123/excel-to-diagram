@@ -20,6 +20,7 @@ from meta.tests.shared.mocks import MemDataSource
 
 RETURN_TYPE_ID = 501
 STANDARD_TYPE_ID = 502
+EXCHANGE_TYPE_ID = 503
 AS_OF = date(2026, 2, 1)
 
 _DDL = """
@@ -289,6 +290,43 @@ def test_status_rejects_non_return_order(port):
     result = _status(order_id=104)
     assert result['success'] is False
     assert result['code'] == 'RETURN_ORDER_NOT_FOUND'
+
+
+def test_exchange_order_follows_return_refund_contract(conn, port):
+    """R18：换货单（document_category=exchange）复用退货退款契约。
+
+    换货行 replacement_action=replace 不产生退款腿，其余行按退货口径派生。
+    建单与 source_order_id 关联流程未实现（gap），此处只锁契约边界。
+    """
+    conn.execute(
+        'INSERT INTO type_definitions (id, code, name, level, scope_bo, '
+        'document_category) VALUES (?, ?, ?, ?, ?, ?)',
+        [EXCHANGE_TYPE_ID, 'EX', '换货订单', 'header', 'sales_order', 'exchange'])
+    conn.execute(
+        'INSERT INTO sales_orders (id, order_no, document_type_id, status, '
+        'refund_mode, currency_code, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [106, 'SO-EX-106', EXCHANGE_TYPE_ID, 'confirmed', 'physical', 'CNY', 1])
+    conn.executemany(
+        'INSERT INTO sales_order_lines (id, order_id, line_no, qty, '
+        'qty_authorized, unit_price, gross_amount, status, credit_action, '
+        'replacement_action, tenant_id, created_at) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [(212, 106, '0010', 1, 1, 80, -80, 'open', 'credit', 'replace', 1,
+          '2026-01-01'),
+         (213, 106, '0020', 1, 1, 80, -80, 'open', 'credit', 'none', 1,
+          '2026-01-01')])
+    port.facts = _make_facts([{'line': 213, 'credited': 80,
+                               'exec_status': 'succeeded'}])
+
+    result = _status(order_id=106)
+
+    assert result['success'] is True, result
+    assert result['data']['order_id'] == 106
+    lines = {row['line_id']: row for row in result['data']['lines']}
+    # 换货行（replace）不退款
+    assert lines[212]['refund_status'] == 'none'
+    # 普通行按退货口径派生
+    assert lines[213]['refund_status'] == 'refunded'
 
 
 # ── 60s 缓存 ────────────────────────────────────────────────────────────────
