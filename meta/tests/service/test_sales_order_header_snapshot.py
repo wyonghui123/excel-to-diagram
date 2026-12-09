@@ -332,42 +332,39 @@ class TestContactSnapshotLocked:
         return SalesOrderGuardService(_BrokenDS()).validate_order_write(
             data, old_data=old, is_create=False)
 
-    def test_submitted_rejects_snapshot_change(self):
+    @pytest.mark.parametrize(
+        'data, old, expected_rule, expected_field',
+        [
+            ({'contact_name_text': '李四'},
+             {'status': 'submitted', 'contact_name_text': '张三'},
+             'contact_snapshot_locked', 'contact_name_text'),
+            ({'contact_phone_text': '13900000000'},
+             {'status': 'confirmed', 'contact_phone_text': '13800000000'},
+             'contact_snapshot_locked', None),
+            ({'contact_name_text': '李四'},
+             {'status': 'draft', 'contact_name_text': '张三'}, None, None),
+            ({'status': 'confirmed', 'contact_name_text': '张三'},
+             {'status': 'submitted', 'contact_name_text': None}, None, None),
+            ({'status': 'confirmed', 'contact_name_text': None},
+             {'status': 'submitted', 'contact_name_text': '张三'},
+             'contact_snapshot_locked', None),
+            ({'contact_name_text': '张三'},
+             {'status': 'confirmed', 'contact_name_text': '张三'}, None, None),
+        ],
+        ids=['submitted_rejects_snapshot_change', 'confirmed_rejects_snapshot_change',
+             'draft_allows_snapshot_change',
+             'confirming_with_non_blank_snapshot_allowed',
+             'confirming_clearing_snapshot_rejected', 'same_value_allowed'],
+    )
+    def test_snapshot_locked(self, data, old, expected_rule, expected_field):
+        if expected_rule is None:
+            assert self._validate(data, old) is None
+            return
         with pytest.raises(SalesOrderGuardError) as exc:
-            self._validate({"contact_name_text": "李四"},
-                           {"status": "submitted",
-                            "contact_name_text": "张三"})
-        assert exc.value.rule == 'contact_snapshot_locked'
-        assert exc.value.field_name == 'contact_name_text'
-
-    def test_confirmed_rejects_snapshot_change(self):
-        with pytest.raises(SalesOrderGuardError) as exc:
-            self._validate({"contact_phone_text": "13900000000"},
-                           {"status": "confirmed",
-                            "contact_phone_text": "13800000000"})
-        assert exc.value.rule == 'contact_snapshot_locked'
-
-    def test_draft_allows_snapshot_change(self):
-        assert self._validate(
-            {"contact_name_text": "李四"},
-            {"status": "draft", "contact_name_text": "张三"}) is None
-
-    def test_confirming_with_non_blank_snapshot_allowed(self):
-        assert self._validate(
-            {"status": "confirmed", "contact_name_text": "张三"},
-            {"status": "submitted", "contact_name_text": None}) is None
-
-    def test_confirming_clearing_snapshot_rejected(self):
-        with pytest.raises(SalesOrderGuardError) as exc:
-            self._validate({"status": "confirmed", "contact_name_text": None},
-                           {"status": "submitted",
-                            "contact_name_text": "张三"})
-        assert exc.value.rule == 'contact_snapshot_locked'
-
-    def test_same_value_allowed(self):
-        assert self._validate(
-            {"contact_name_text": "张三"},
-            {"status": "confirmed", "contact_name_text": "张三"}) is None
+            self._validate(data, old)
+        assert exc.value.rule == expected_rule
+        if expected_field:
+            assert exc.value.field_name == expected_field
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -380,40 +377,31 @@ class TestContactClearOnCustomerChange:
         return SalesOrderGuardService(_BrokenDS()).contact_clear_on_customer_change(
             data, old_data=old)
 
-    def test_draft_customer_change_clears_three_columns(self):
-        cleared = self._clear(
-            {"customer_account_id": 2, "contact_party_id": 7,
-             "contact_name_text": "张三", "contact_phone_text": "13800000000"},
-            {"status": "draft", "customer_account_id": 1,
-             "contact_party_id": 7, "contact_name_text": "张三",
-             "contact_phone_text": "13800000000"})
-        assert cleared == {
-            "contact_party_id": None,
-            "contact_name_text": None,
-            "contact_phone_text": None}
-
-    def test_draft_customer_unchanged_keeps_columns(self):
-        assert self._clear(
-            {"customer_account_id": 1, "contact_party_id": 7},
-            {"status": "draft", "customer_account_id": 1,
-             "contact_party_id": 7}) == {}
-
-    def test_non_draft_customer_change_does_not_clear(self):
-        """冻结优先：已离开草稿的订单不清空（NFR-004）。"""
-        assert self._clear(
-            {"customer_account_id": 2, "contact_party_id": 7},
-            {"status": "submitted", "customer_account_id": 1,
-             "contact_party_id": 7}) == {}
-
-    def test_create_does_not_clear(self):
-        assert self._clear(
-            {"customer_account_id": 2, "contact_party_id": 7}, None) == {}
-
-    def test_missing_customer_field_keeps_columns(self):
-        assert self._clear(
-            {"contact_party_id": 7},
-            {"status": "draft", "customer_account_id": 1,
-             "contact_party_id": 7}) == {}
+    @pytest.mark.parametrize(
+        'data, old, expected',
+        [
+            ({'customer_account_id': 2, 'contact_party_id': 7,
+              'contact_name_text': '张三', 'contact_phone_text': '13800000000'},
+             {'status': 'draft', 'customer_account_id': 1, 'contact_party_id': 7,
+              'contact_name_text': '张三', 'contact_phone_text': '13800000000'},
+             {'contact_party_id': None, 'contact_name_text': None,
+              'contact_phone_text': None}),
+            ({'customer_account_id': 1, 'contact_party_id': 7},
+             {'status': 'draft', 'customer_account_id': 1, 'contact_party_id': 7}, {}),
+            ({'customer_account_id': 2, 'contact_party_id': 7},
+             {'status': 'submitted', 'customer_account_id': 1,
+              'contact_party_id': 7}, {}),
+            ({'customer_account_id': 2, 'contact_party_id': 7}, None, {}),
+            ({'contact_party_id': 7},
+             {'status': 'draft', 'customer_account_id': 1, 'contact_party_id': 7}, {}),
+        ],
+        ids=['draft_customer_change_clears_three_columns',
+             'draft_customer_unchanged_keeps_columns',
+             'non_draft_customer_change_does_not_clear', 'create_does_not_clear',
+             'missing_customer_field_keeps_columns'],
+    )
+    def test_clear_on_customer_change(self, data, old, expected):
+        assert self._clear(data, old) == expected
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -626,32 +614,30 @@ class TestTerritoryLocked:
         return SalesOrderGuardService(_BrokenDS()).validate_order_write(
             data, old_data=old, is_create=False)
 
-    def test_confirmed_rejects_change(self):
+    @pytest.mark.parametrize(
+        'data, old, expected_rule, expected_field',
+        [
+            ({'territory_id': 2}, {'status': 'confirmed', 'territory_id': 1},
+             'order_territory_locked', 'territory_id'),
+            ({'territory_id': 2}, {'status': 'closed', 'territory_id': 1},
+             'order_territory_locked', None),
+            ({'territory_id': 1}, {'status': 'confirmed', 'territory_id': 1}, None, None),
+            ({'territory_id': 2}, {'status': 'draft', 'territory_id': 1}, None, None),
+            ({'territory_id': 2}, {'status': 'submitted', 'territory_id': 1}, None, None),
+        ],
+        ids=['confirmed_rejects_change', 'closed_rejects_change',
+             'confirmed_allows_same_value', 'draft_allows_change',
+             'submitted_allows_change'],
+    )
+    def test_territory_locked(self, data, old, expected_rule, expected_field):
+        if expected_rule is None:
+            assert self._validate(data, old) is None
+            return
         with pytest.raises(SalesOrderGuardError) as exc:
-            self._validate({"territory_id": 2},
-                           {"status": "confirmed", "territory_id": 1})
-        assert exc.value.rule == 'order_territory_locked'
-        assert exc.value.field_name == 'territory_id'
-
-    def test_closed_rejects_change(self):
-        with pytest.raises(SalesOrderGuardError) as exc:
-            self._validate({"territory_id": 2},
-                           {"status": "closed", "territory_id": 1})
-        assert exc.value.rule == 'order_territory_locked'
-
-    def test_confirmed_allows_same_value(self):
-        assert self._validate({"territory_id": 1},
-                              {"status": "confirmed",
-                               "territory_id": 1}) is None
-
-    def test_draft_allows_change(self):
-        assert self._validate({"territory_id": 2},
-                              {"status": "draft", "territory_id": 1}) is None
-
-    def test_submitted_allows_change(self):
-        assert self._validate({"territory_id": 2},
-                              {"status": "submitted",
-                               "territory_id": 1}) is None
+            self._validate(data, old)
+        assert exc.value.rule == expected_rule
+        if expected_field:
+            assert exc.value.field_name == expected_field
 
 
 # ─────────────────────────────────────────────────────────────────────────────
