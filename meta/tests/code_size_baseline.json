@@ -66,7 +66,7 @@
     "meta/services/inventory_adjustment_service.py": 896,
     "meta/services/inventory_count_service.py": 938,
     "meta/services/inventory_issue_service.py": 1030,
-    "meta/services/inventory_reservation_service.py": 1427,
+    "meta/services/inventory_reservation_service.py": 1538,
     "meta/services/item_structure_config_service.py": 950,
     "meta/services/org_service.py": 1438,
     "meta/services/permission_dimension_engine.py": 1043,
