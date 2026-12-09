@@ -77,21 +77,30 @@ from meta.core.workflow_store import publish_workflow
 WF_KEY = "wf-c4"
 
 
-@pytest.fixture()
-def ds(tmp_path):
-    """独立临时平台库（任务四表 + 事件账两表 + 幂等/异步表 + legacy 表）。"""
-    from meta.core.datasource import get_data_source
+def _prepare_async_guard_schema(source):
+    """任务四表 + 事件账两表 + 幂等/异步表 + legacy 表（模板只建一次）。"""
+    source.execute(
+        "CREATE TABLE IF NOT EXISTS a7_legacy (id INTEGER PRIMARY KEY, name TEXT)"
+    )
+    ensure_task_tables(source)
+    ensure_task_event_tables(source)
+    ensure_idempotency_table(source)
+    ensure_async_tables(source)
 
-    source = get_data_source("sqlite", database=str(tmp_path / "a7_b4.db"))
-    with source.transaction():
-        source.execute(
-            "CREATE TABLE IF NOT EXISTS a7_legacy (id INTEGER PRIMARY KEY, name TEXT)"
-        )
-        ensure_task_tables(source)
-        ensure_task_event_tables(source)
-        ensure_idempotency_table(source)
-        ensure_async_tables(source)
-    yield source
+
+@pytest.fixture(scope="module")
+def _async_guard_db_template(tmp_path_factory):
+    from meta.tests.shared.db_schema import build_sqlite_template
+    return build_sqlite_template(
+        tmp_path_factory, "task_async_guard_tpl", _prepare_async_guard_schema)
+
+
+@pytest.fixture()
+def ds(tmp_path, _async_guard_db_template):
+    """独立临时平台库（复制模板，用例间仍完全隔离）。"""
+    from meta.tests.shared.db_schema import copy_sqlite_template
+    return copy_sqlite_template(
+        _async_guard_db_template, tmp_path / "a7_b4.db")
 
 
 def _now():

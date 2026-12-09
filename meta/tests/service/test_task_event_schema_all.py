@@ -77,28 +77,39 @@ FAKE_META = {
 }
 
 
-@pytest.fixture()
-def ds(tmp_path):
-    """独立临时库（不碰 architecture.db），预置两张 legacy 表用于验证不破坏。"""
-    from meta.core.datasource import get_data_source
+def _prepare_event_schema(source):
+    """任务/事件/SLA/参与/幂等表 + 两张 legacy 表（模板只建一次）。"""
+    from meta.core.task_idempotency import ensure_idempotency_table
     from meta.core.task_participation import ensure_participation_tables
     from meta.core.task_sla import ensure_sla_tables
     from meta.core.task_schema import ensure_task_tables
 
-    source = get_data_source('sqlite', database=str(tmp_path / 'p1_event.db'))
-    with source.transaction():
-        source.execute(
-            "CREATE TABLE IF NOT EXISTS a3_legacy (id INTEGER PRIMARY KEY, name TEXT)"
-        )
-        source.execute(
-            "CREATE TABLE IF NOT EXISTS a6_legacy (id INTEGER PRIMARY KEY, name TEXT)"
-        )
-        ensure_task_tables(source)
-        ensure_task_event_tables(source)
-        ensure_sla_tables(source)
-        ensure_participation_tables(source)
-        ensure_idempotency_table(source)
-    yield source
+    source.execute(
+        "CREATE TABLE IF NOT EXISTS a3_legacy (id INTEGER PRIMARY KEY, name TEXT)"
+    )
+    source.execute(
+        "CREATE TABLE IF NOT EXISTS a6_legacy (id INTEGER PRIMARY KEY, name TEXT)"
+    )
+    ensure_task_tables(source)
+    ensure_task_event_tables(source)
+    ensure_sla_tables(source)
+    ensure_participation_tables(source)
+    ensure_idempotency_table(source)
+
+
+@pytest.fixture(scope="module")
+def _event_schema_db_template(tmp_path_factory):
+    from meta.tests.shared.db_schema import build_sqlite_template
+    return build_sqlite_template(
+        tmp_path_factory, "task_event_schema_tpl", _prepare_event_schema)
+
+
+@pytest.fixture()
+def ds(tmp_path, _event_schema_db_template):
+    """独立临时库（复制模板，用例间仍完全隔离）。"""
+    from meta.tests.shared.db_schema import copy_sqlite_template
+    return copy_sqlite_template(
+        _event_schema_db_template, tmp_path / 'p1_event.db')
 
 
 @pytest.fixture()

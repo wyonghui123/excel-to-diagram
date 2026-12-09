@@ -67,18 +67,27 @@ EVENT = "outbound_completed"
 # 夹具 / 助手
 # ─────────────────────────────────────────────────────────────────────────────
 
-@pytest.fixture()
-def ds(tmp_path):
-    """独立临时平台库（任务四表 + 事件账两表 + 幂等去重表）。"""
-    from meta.core.datasource import get_data_source
+def _prepare_wf_trigger_schema(source):
+    """任务四表 + 事件账两表 + 幂等去重表（模板只建一次）。"""
     from meta.core.event_consumer import ensure_consumed_table
 
-    source = get_data_source("sqlite", database=str(tmp_path / "c3.db"))
-    with source.transaction():
-        ensure_task_tables(source)
-        ensure_task_event_tables(source)
-        ensure_consumed_table(source)
-    yield source
+    ensure_task_tables(source)
+    ensure_task_event_tables(source)
+    ensure_consumed_table(source)
+
+
+@pytest.fixture(scope="module")
+def _wf_trigger_db_template(tmp_path_factory):
+    from meta.tests.shared.db_schema import build_sqlite_template
+    return build_sqlite_template(
+        tmp_path_factory, "wf_trigger_tpl", _prepare_wf_trigger_schema)
+
+
+@pytest.fixture()
+def ds(tmp_path, _wf_trigger_db_template):
+    """独立临时平台库（复制模板，用例间仍完全隔离）。"""
+    from meta.tests.shared.db_schema import copy_sqlite_template
+    return copy_sqlite_template(_wf_trigger_db_template, tmp_path / "c3.db")
 
 
 def _now():
