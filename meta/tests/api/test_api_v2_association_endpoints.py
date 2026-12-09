@@ -31,18 +31,15 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(_
 sys.path.insert(0, PROJECT_ROOT)
 
 from meta.server import create_app
-from meta.services.token_service import TokenService
-from meta.services.auth_provider import UserInfo
+from meta.tests.shared.fixtures import make_token
 
 
 def _mk_token(user_id='1', roles=None, permissions=None):
-    user = UserInfo(
-        user_id=user_id, username='test_api_user',
-        display_name='Test API User', email='api@test.com',
-        roles=roles or ['admin'], permissions=permissions or ['*']
+    return make_token(
+        user_id=user_id, username='test_api_user', display_name='Test API User',
+        email='api@test.com', roles=roles or ['admin'],
+        permissions=permissions or ['*'],
     )
-    token, _ = TokenService.create_token(user)
-    return token
 
 
 class TestAssociationV1Endpoints:

@@ -24,18 +24,15 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PROJECT_ROOT)
 
 from meta.server import create_app
-from meta.services.token_service import TokenService
-from meta.services.auth_provider import UserInfo
+from meta.tests.shared.fixtures import make_token
 
 
 def _mk_token(user_id='1', roles=None, permissions=None):
-    user = UserInfo(
+    return make_token(
         user_id=user_id, username='test_scenario_user',
         display_name='Test Scenario User', email='scenario@test.com',
-        roles=roles or ['admin'], permissions=permissions or ['*']
+        roles=roles or ['admin'], permissions=permissions or ['*'],
     )
-    token, _ = TokenService.create_token(user)
-    return token
 
 
 class TestActionEndpoint:

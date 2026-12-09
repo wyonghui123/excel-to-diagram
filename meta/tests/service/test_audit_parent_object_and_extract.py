@@ -141,14 +141,11 @@ def inserted_audit_logs():
 
 
 def _mk_tok():
-    from meta.services.token_service import TokenService
-    from meta.services.auth_provider import UserInfo
-    u = UserInfo(
-        user_id='1', username='poq_test', display_name='POQ Test',
-        email='p@test.com', roles=['admin'], permissions=['*']
+    from meta.tests.shared.fixtures import make_token
+    return make_token(
+        username='poq_test', display_name='POQ Test', email='p@test.com',
+        roles=['admin'], permissions=['*'],
     )
-    token, _ = TokenService.create_token(u)
-    return token
 
 
 @pytest.fixture(scope='class')

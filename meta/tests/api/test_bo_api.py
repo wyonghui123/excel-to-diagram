@@ -28,14 +28,14 @@ import os
 
 from meta.services.token_service import TokenService
 from meta.services.auth_provider import UserInfo
+from meta.tests.shared.fixtures import make_token
+
 
 def _mk_tok(roles=None, permissions=None):
-    user = UserInfo(
-        user_id='1', username='test_user', display_name='Test User',
-        email='test@test.com', roles=roles or ['admin'], permissions=permissions or ['*']
+    return make_token(
+        username='test_user', display_name='Test User', email='test@test.com',
+        roles=roles or ['admin'], permissions=permissions or ['*'],
     )
-    token, _ = TokenService.create_token(user)
-    return token
 
 def _rand_suffix():
     return os.urandom(4).hex()

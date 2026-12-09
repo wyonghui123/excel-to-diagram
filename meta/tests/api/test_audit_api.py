@@ -37,14 +37,6 @@ sys.path.insert(0, _PROJECT_ROOT)
 if not os.environ.get('JWT_SECRET_KEY'):
     os.environ['JWT_SECRET_KEY'] = 'test-secret-key-for-audit-tests'
 
-def _mk_token(roles=None, perms=None):
-    from meta.services.token_service import TokenService
-    from meta.services.auth_provider import UserInfo
-    u = UserInfo(user_id='1', username='audit_test', display_name='Audit Tester',
-                 email='a@test.com', roles=roles or ['admin'], permissions=perms or ['*'])
-    t, _ = TokenService.create_token(u)
-    return t
-
 class TestAuditCompensation:
     """
     [TEST CLASS] 审计日志失败补偿

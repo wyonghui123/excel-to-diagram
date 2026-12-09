@@ -18,15 +18,14 @@ import pytest
 import json
 import os
 
-from meta.services.token_service import TokenService
-from meta.services.auth_provider import UserInfo
+from meta.tests.shared.fixtures import make_token
 
 
 def _mk_token(roles=None, perms=None, user_id='1', username='mw_test'):
-    u = UserInfo(user_id=user_id, username=username, display_name='MW Tester',
-                 email='mw@test.com', roles=roles or ['admin'], permissions=perms or ['*'])
-    t, _ = TokenService.create_token(u)
-    return t
+    return make_token(
+        user_id=user_id, username=username, display_name='MW Tester',
+        email='mw@test.com', roles=roles or ['admin'], permissions=perms or ['*'],
+    )
 
 
 @pytest.fixture(scope='class')

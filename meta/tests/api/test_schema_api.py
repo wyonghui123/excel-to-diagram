@@ -23,17 +23,16 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
 sys.path.insert(0, _PROJECT_ROOT)
 
 from meta.server import create_app
-from meta.services.token_service import TokenService
-from meta.services.auth_provider import UserInfo
+from meta.tests.shared.fixtures import make_token
 
 pytestmark = pytest.mark.integration
 
 
 def _mk_token(roles=None, perms=None):
-    u = UserInfo(user_id='1', username='schema_test', display_name='Schema Tester',
-                 email='s@test.com', roles=roles or ['admin'], permissions=perms or ['*'])
-    t, _ = TokenService.create_token(u)
-    return t
+    return make_token(
+        username='schema_test', display_name='Schema Tester', email='s@test.com',
+        roles=roles or ['admin'], permissions=perms or ['*'],
+    )
 
 
 @pytest.fixture(scope='class')

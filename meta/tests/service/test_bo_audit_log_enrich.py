@@ -95,14 +95,11 @@ def audit_db_with_deleted_log():
 
 
 def _mk_tok():
-    from meta.services.token_service import TokenService
-    from meta.services.auth_provider import UserInfo
-    u = UserInfo(
-        user_id='1', username='bo_audit', display_name='BO Audit Tester',
-        email='b@test.com', roles=['admin'], permissions=['*']
+    from meta.tests.shared.fixtures import make_token
+    return make_token(
+        username='bo_audit', display_name='BO Audit Tester', email='b@test.com',
+        roles=['admin'], permissions=['*'],
     )
-    token, _ = TokenService.create_token(u)
-    return token
 
 
 @pytest.fixture(scope='class')
