@@ -373,7 +373,7 @@
 | late_count / early_count / absent_days | integer | 异常统计 |
 | leave_days | decimal | 请假天数 |
 | comp_time_earned / comp_time_used | integer | 调休 |
-| ot_cap_exceeded | boolean | 是否有周期加班超上限（只预警，§5.2） |
+| is_ot_cap_exceeded | boolean | 是否有周期加班超上限（只预警，§5.2） |
 | status | enum | OPEN / CLOSED / EXPORTED |
 | closed_at | datetime | 关账时间 |
 
@@ -561,7 +561,7 @@ for each employee, work_date:
 | 休息日 | 全天按 2.0（或调休） |
 | 法定节假日 | 全天按 3.0，且“另外支付” |
 | 跨夜班 | 按 `day_start_time` 与班次切分，跨节假日按 0 点拆分 |
-| 加班上限 | 超 `ot_cap_minutes_per_day/_week/_month/_quarter` 只预警不阻断（`attendance_period_summary.ot_cap_exceeded=true`）；未审批默认不计薪 |
+| 加班上限 | 超 `ot_cap_minutes_per_day/_week/_month/_quarter` 只预警不阻断（`attendance_period_summary.is_ot_cap_exceeded=true`）；未审批默认不计薪 |
 
 ### 5.3 假期额度
 
@@ -748,7 +748,7 @@ available = balance - Σ pending_requests(quantity) - Σ approved_not_posted
 | AC13 | 同一员工当月第 4 次补签（上限 3 次） | 超出 `makeup_max_times_per_month` 被阻断或按 `makeup_escalate_after` 升级审批 |
 | AC14 | 员工离线打卡 3 条后联网补传 | 按 `client_uuid` 幂等入库，不重复；`is_offline=true`、`synced_at` 有值 |
 | AC15 | 配置做二休二（cycle_days=4）模式生成一个月排班 | 按 `anchor_date` 推算循环，休息日不生成实例 |
-| AC16 | 综合工时月加班超 2160 分钟 | 不阻断结算，`attendance_period_summary.ot_cap_exceeded=true` 并提示 |
+| AC16 | 综合工时月加班超 2160 分钟 | 不阻断结算，`attendance_period_summary.is_ot_cap_exceeded=true` 并提示 |
 | AC17 | 直连 API 写派生字段（`attendance_daily_result.ot_minutes` / `attendance_period_summary.worked_minutes` / `overtime_record.rate`） | 均被拒（`semantics.readonly_always`），只有对应服务可写 |
 | AC18 | 扫描全部新增 schema | 每个业务枚举都有 `enum_values` + `enum_type_id`，且 `enum_types` 种子存在；service 内 0 处硬编码字符串集合 |
 | AC19 | `pattern_json` 缺 `day_index` / `allowance_rules.basis` 非法 | 保存被拒，返回 `SHIFT_PATTERN_INVALID` / `ALLOWANCE_RULE_INVALID` 并指出位置 |
@@ -919,7 +919,7 @@ available = balance - Σ pending_requests(quantity) - Σ approved_not_posted
 | `overtime_record` | `overtime_records` | U(employee_id, work_date, source, request_id) | rate, approved_minutes, ot_type, comp_type | overtime_source, overtime_record_status | — |
 | `comp_time_ledger` | `comp_time_ledgers` | U(source_type, source_id, event_type)；append-only；status 派生不落库 | — | comp_time_event_type, comp_time_source_type, comp_time_ledger_status（派生） | — |
 | `attendance_daily_result` | `attendance_daily_results` | U(employee_id, work_date)；重算递增版本 | first_in_at, last_out_at, worked_minutes, late_minutes, early_leave_minutes, absent_minutes, ot_minutes, leave_minutes, result_status, calc_version, calc_at | attendance_result_status | — |
-| `attendance_period_summary` | `attendance_period_summaries` | U(employee_id, period_start, period_end) | 全部指标（scheduled_days … comp_time_used）+ ot_cap_exceeded + status + closed_at | period_type, period_status | — |
+| `attendance_period_summary` | `attendance_period_summaries` | U(employee_id, period_start, period_end) | 全部指标（scheduled_days … comp_time_used）+ is_ot_cap_exceeded + status + closed_at | period_type, period_status | — |
 | `attendance_payroll_input` | `attendance_payroll_inputs` | U(period_start, period_end, group_id, version)；`status=EXPORTED ⇔ exported_at≠null` | status, exported_at, exported_by | payroll_input_status | — |
 | `attendance_payroll_input_line` | `attendance_payroll_input_lines` | U(batch_id, employee_id, item_code) | amount（计算型必须空，服务校验） | payroll_item_code, payroll_line_unit | — |
 
