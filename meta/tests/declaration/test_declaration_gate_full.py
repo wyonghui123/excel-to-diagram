@@ -3,12 +3,11 @@
 
 新增 YAML 会被自动纳入参数化，无需补用例。
 """
+from collections import defaultdict
 from pathlib import Path
 
 import pytest
-import yaml
 
-from meta.core.declaration_schema import ERROR, validate_declaration
 from meta.core.yaml_loader import get_yaml_schema_dir
 from meta.tools.declaration_gate import (
     collect_consumer_errors, collect_errors, main)
@@ -16,19 +15,29 @@ from meta.tools.declaration_gate import (
 SCHEMA_DIR = Path(get_yaml_schema_dir())
 
 
+@pytest.fixture(scope="module")
+def errors_by_file():
+    """全量扫描只做一次（约 460 个 YAML，重复扫描是该文件最大开销）。"""
+    grouped = defaultdict(list)
+    for name, path, message in collect_errors():
+        grouped[name].append((path, message))
+    return grouped
+
+
 @pytest.mark.parametrize(
     'path', sorted(SCHEMA_DIR.glob('*.yaml')), ids=lambda p: p.name)
-def test_schema_declaration_clean(path):
-    """每个 schema 文件的声明键都必须合法（0 ERROR）。"""
-    data = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
-    errors = [i for i in validate_declaration(data, source=path.name)
-              if i.level == ERROR]
-    assert not errors, [(e.path, e.message) for e in errors]
+def test_schema_declaration_clean(path, errors_by_file):
+    """每个 schema 文件的声明键都必须合法（0 ERROR）。
+
+    复用 ``collect_errors()`` 的单次全量扫描结果，不再逐用例重新解析 YAML。
+    """
+    errors = errors_by_file.get(path.name, [])
+    assert not errors, errors
 
 
-def test_collect_errors_is_empty():
+def test_collect_errors_is_empty(errors_by_file):
     """当前仓库全量扫描应为零错误。"""
-    assert collect_errors() == []
+    assert not errors_by_file
 
 
 def test_collect_consumer_errors_is_empty():

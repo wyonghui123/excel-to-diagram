@@ -151,7 +151,7 @@ class TestBoDensityExclusion:
         client, headers = api_client
         status, fp = self._do_export(client, headers, 'domain', 'cascade')
         if status != 200 or fp is None:
-            pytest.skip("Export not available or failed")
+            pytest.fail("Export 调用失败，无法校验导出列")
         try:
             self._assert_header_not_in(fp, '领域', 'BO密度')
             print("[PASS] domain 导出不包含 BO密度")
@@ -164,7 +164,7 @@ class TestBoDensityExclusion:
         client, headers = api_client
         status, fp = self._do_export(client, headers, 'domain', 'cascade')
         if status != 200 or fp is None:
-            pytest.skip("Export not available or failed")
+            pytest.fail("Export 调用失败，无法校验导出列")
         try:
             self._assert_header_not_in(fp, '子领域', 'BO密度')
             print("[PASS] sub_domain 导出不包含 BO密度")
@@ -177,7 +177,7 @@ class TestBoDensityExclusion:
         client, headers = api_client
         status, fp = self._do_export(client, headers, 'domain', 'cascade')
         if status != 200 or fp is None:
-            pytest.skip("Export not available or failed")
+            pytest.fail("Export 调用失败，无法校验导出列")
         try:
             self._assert_header_not_in(fp, '服务模块', 'BO密度')
             print("[PASS] service_module 导出不包含 BO密度")
@@ -244,7 +244,7 @@ class TestRelationshipExportHeaders:
         client, headers = api_client
         status, fp = self._do_export(client, headers)
         if status != 200 or fp is None:
-            pytest.skip("Export failed")
+            pytest.fail("Export 调用失败，无法校验导出内容")
         try:
             headers = self._get_sheet_headers(fp, '业务关系')
             assert headers is not None, "'业务关系' sheet not found"
@@ -266,7 +266,7 @@ class TestRelationshipExportHeaders:
         client, headers = api_client
         status, fp = self._do_export(client, headers)
         if status != 200 or fp is None:
-            pytest.skip("Export failed")
+            pytest.fail("Export 调用失败，无法校验导出内容")
         try:
             headers = self._get_sheet_headers(fp, '业务关系')
             assert headers is not None, "'业务关系' sheet not found"
@@ -288,7 +288,7 @@ class TestRelationshipExportHeaders:
         client, headers = api_client
         status, fp = self._do_export(client, headers)
         if status != 200 or fp is None:
-            pytest.skip("Export failed")
+            pytest.fail("Export 调用失败，无法校验导出内容")
         try:
             headers = self._get_sheet_headers(fp, '业务关系')
             assert headers is not None, "'业务关系' sheet not found"
@@ -317,7 +317,7 @@ class TestRelationshipExportHeaders:
         client, headers = api_client
         status, fp = self._do_export(client, headers)
         if status != 200 or fp is None:
-            pytest.skip("Export failed")
+            pytest.fail("Export 调用失败，无法校验导出内容")
         try:
             headers = self._get_sheet_headers(fp, '业务关系')
             rows = self._get_data_rows(fp, '业务关系')
@@ -349,7 +349,7 @@ class TestRelationshipExportHeaders:
         client, headers = api_client
         status, fp = self._do_export(client, headers)
         if status != 200 or fp is None:
-            pytest.skip("Export failed")
+            pytest.fail("Export 调用失败，无法校验导出内容")
         try:
             headers = self._get_sheet_headers(fp, '业务关系')
             rows = self._get_data_rows(fp, '业务关系')
@@ -422,7 +422,7 @@ class TestAnnotationEnumLabelExport:
         client, headers = api_client
         status, fp = self._do_cascade_export(client, headers)
         if status != 200 or fp is None:
-            pytest.skip("Cascade export failed")
+            pytest.fail("Cascade export 调用失败，无法校验枚举标签")
         try:
             headers, rows = self._get_annotation_sheet_data(fp)
             if headers is None:
@@ -463,7 +463,7 @@ class TestAnnotationEnumLabelExport:
         client, headers = api_client
         status, fp = self._do_cascade_export(client, headers)
         if status != 200 or fp is None:
-            pytest.skip("Cascade export failed")
+            pytest.fail("Cascade export 调用失败，无法校验枚举标签")
         try:
             headers, rows = self._get_annotation_sheet_data(fp)
             if headers is None:
@@ -541,7 +541,7 @@ class TestRelationshipEnumLabelExport:
         client, headers = api_client
         status, fp = self._do_export(client, headers)
         if status != 200 or fp is None:
-            pytest.skip("Export failed")
+            pytest.fail("Export 调用失败，无法校验导出内容")
         try:
             headers, rows = self._get_data_rows(fp, '业务关系')
 
@@ -586,7 +586,7 @@ class TestRelationshipEnumLabelExport:
         client, headers = api_client
         status, fp = self._do_export(client, headers)
         if status != 200 or fp is None:
-            pytest.skip("Export failed")
+            pytest.fail("Export 调用失败，无法校验导出内容")
         try:
             headers, rows = self._get_data_rows(fp, '业务关系')
 
@@ -659,7 +659,7 @@ class TestExportAssertionStrengthening:
         elif response.status_code == 401:
             print("[SKIP] 需要认证，跳过")
         else:
-            pytest.skip(f"Export 返回 {response.status_code}，跳过")
+            pytest.fail(f"Export 返回 {response.status_code}，应返回 200 或 401")
 
     def test_export_file_is_valid_xlsx(self, api_client):
         """[G-09] 导出文件应为有效的 xlsx 格式"""
@@ -674,14 +674,16 @@ class TestExportAssertionStrengthening:
             headers=headers
         )
 
+        if response.status_code == 401:
+            pytest.skip("Export 需要认证（401），跳过")
         if response.status_code != 200:
-            pytest.skip(f"Export 返回 {response.status_code}")
+            pytest.fail(f"Export 返回 {response.status_code}，应返回 200")
 
         try:
             data = json.loads(response.data)
             fp = data.get('data', {}).get('file_path')
             if not fp:
-                pytest.skip("Export file_path 为空")
+                pytest.fail("Export 响应成功但 file_path 为空")
 
             assert os.path.exists(fp), f"Export 文件应存在: {fp}"
 

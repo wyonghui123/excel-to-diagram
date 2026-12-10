@@ -241,7 +241,7 @@ class TestP13T4UIPermissionSetAPI:
         )
         ps_id = (create_resp.get_json() or {}).get('data', {}).get('id')
         if not ps_id:
-            pytest.skip("Permission Set 创建失败, 跳过分配测试")
+            pytest.fail("Permission Set 创建失败")
         resp = api_client.post(
             f'/api/v2/permission-sets/{ps_id}/assign',
             json={'user_id': 1},

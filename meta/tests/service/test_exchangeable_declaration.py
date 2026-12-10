@@ -24,9 +24,18 @@ def _load_tool():
     return module
 
 
-def test_declared_objects_are_all_valid():
-    tool = _load_tool()
-    schemas = tool.load_schemas()
+@pytest.fixture(scope="module")
+def tool():
+    """工具模块只加载一次（load_schemas 解析 ~460 个 YAML）。"""
+    return _load_tool()
+
+
+@pytest.fixture(scope="module")
+def schemas(tool):
+    return tool.load_schemas()
+
+
+def test_declared_objects_are_all_valid(tool, schemas):
     children = tool._children_index(schemas)
     import yaml
 
@@ -39,25 +48,22 @@ def test_declared_objects_are_all_valid():
         assert tool.evaluate(doc, children, registry) == [], doc.get("file")
 
 
-def test_purchase_order_is_declared():
-    tool = _load_tool()
-    doc = next(d for d in tool.load_schemas() if d.get("id") == "purchase_order")
+def test_purchase_order_is_declared(schemas):
+    doc = next(d for d in schemas if d.get("id") == "purchase_order")
     assert doc.get("exchangeable") is True
 
 
-def test_delivery_is_declared():
+def test_delivery_is_declared(tool, schemas):
     """收货面以 delivery 承载（receipt 视图与写锚共享该表）。"""
-    tool = _load_tool()
-    doc = next(d for d in tool.load_schemas() if d.get("id") == "delivery")
+    doc = next(d for d in schemas if d.get("id") == "delivery")
     assert doc.get("exchangeable") is True
     assert "delivery" in tool.BOUNDARY_CANDIDATES
     assert "receipt" not in tool.BOUNDARY_CANDIDATES
     assert "purchase_receipt_delivery" not in tool.BOUNDARY_CANDIDATES
 
 
-def test_view_anchor_cannot_be_exchangeable():
+def test_view_anchor_cannot_be_exchangeable(tool):
     """写锚没有自有物理表，声明 exchangeable 必须被拒绝。"""
-    tool = _load_tool()
     doc = {
         "id": "probe_anchor",
         "table_name": "probe_table",
@@ -68,6 +74,5 @@ def test_view_anchor_cannot_be_exchangeable():
     assert any("视图" in p for p in problems)
 
 
-def test_main_returns_zero():
-    tool = _load_tool()
+def test_main_returns_zero(tool):
     assert tool.main([]) == 0

@@ -852,9 +852,9 @@ class BOFramework:
         from meta.core.audit_async_queue import get_global_queue
         queue = get_global_queue()
         if queue is None:
-            # 队列未初始化 (单测 / 早期启动), 走原同步路径
+            # 队列未初始化 (单测 / 早期启动), 走原同步路径; DS 解析见 for_business_context
             from meta.services.structured_logger import StructuredLogger
-            structured_logger = StructuredLogger(async_writer=None)
+            structured_logger = StructuredLogger.for_business_context(context.data_source)
             flushed = 0
             for audit_params in pending:
                 try:

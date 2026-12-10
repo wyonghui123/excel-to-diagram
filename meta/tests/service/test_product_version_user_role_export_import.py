@@ -53,7 +53,7 @@ class TestProductVersionExportImport:
             'include_metadata_sheet': True,
         })
         if not result or not result.file_path:
-            pytest.skip("导出失败")
+            pytest.fail("导出失败")
 
         from openpyxl import load_workbook
         wb = load_workbook(result.file_path)
@@ -76,7 +76,7 @@ class TestProductVersionExportImport:
             'include_child_objects': True,
         })
         if not result or not result.file_path:
-            pytest.skip("导出失败")
+            pytest.fail("导出失败")
 
         from openpyxl import load_workbook
         wb = load_workbook(result.file_path)
@@ -99,7 +99,7 @@ class TestProductVersionExportImport:
             'include_metadata_sheet': True,
         })
         if not result or not result.file_path:
-            pytest.skip("导出失败")
+            pytest.fail("导出失败")
 
         from openpyxl import load_workbook
         wb = load_workbook(result.file_path)
@@ -175,7 +175,7 @@ class TestProductVersionExportImport:
             'empty_rows_for_new': 1,
         })
         if not result or not result.file_path:
-            pytest.skip("导出失败")
+            pytest.fail("导出失败")
 
         from openpyxl import load_workbook
         wb = load_workbook(result.file_path)
@@ -225,7 +225,7 @@ class TestUserRoleUserGroupExportImport:
             'include_metadata_sheet': True,
         })
         if not result or not result.file_path:
-            pytest.skip("导出失败")
+            pytest.fail("导出失败")
 
         from openpyxl import load_workbook
         wb = load_workbook(result.file_path)
@@ -244,7 +244,7 @@ class TestUserRoleUserGroupExportImport:
             'include_metadata_sheet': True,
         })
         if not result or not result.file_path:
-            pytest.skip("导出失败")
+            pytest.fail("导出失败")
 
         from openpyxl import load_workbook
         wb = load_workbook(result.file_path)
@@ -263,7 +263,7 @@ class TestUserRoleUserGroupExportImport:
             'include_metadata_sheet': True,
         })
         if not result or not result.file_path:
-            pytest.skip("导出失败")
+            pytest.fail("导出失败")
 
         from openpyxl import load_workbook
         wb = load_workbook(result.file_path)
@@ -349,7 +349,7 @@ class TestUserRoleUserGroupExportImport:
         cursor = ds.execute("SELECT id FROM orgs WHERE code = ?", [parent_code])
         parent_row = cursor.fetchone()
         if not parent_row:
-            pytest.skip("父组创建失败")
+            pytest.fail("父组创建失败，层级测试无法进行")
 
         parent_id = parent_row[0]
         self.ie._upsert_record('org', {'code': child_code, 'name': f'子组_{child_code}', 'parent_id': parent_id}, config)
@@ -654,7 +654,7 @@ class TestValueHelpForObjects:
             'include_metadata_sheet': True,
         })
         if not result or not result.file_path:
-            pytest.skip("导出失败")
+            pytest.fail("导出失败")
 
         from openpyxl import load_workbook
         wb = load_workbook(result.file_path)
@@ -699,7 +699,7 @@ class TestValueHelpForObjects:
             'include_metadata_sheet': True,
         })
         if not result or not result.file_path:
-            pytest.skip("导出失败")
+            pytest.fail("导出失败")
 
         from openpyxl import load_workbook
         wb = load_workbook(result.file_path)
@@ -744,7 +744,7 @@ class TestValueHelpForObjects:
             'include_metadata_sheet': True,
         })
         if not result or not result.file_path:
-            pytest.skip("导出失败")
+            pytest.fail("导出失败")
 
         from openpyxl import load_workbook
         wb = load_workbook(result.file_path)
@@ -835,7 +835,7 @@ class TestRelatedObjectsValueHelp:
             'include_metadata_sheet': True,
         })
         if not result or not result.file_path:
-            pytest.skip("导出失败")
+            pytest.fail("导出失败")
 
         from openpyxl import load_workbook
         wb = load_workbook(result.file_path)
@@ -911,7 +911,7 @@ class TestRelatedObjectsValueHelp:
             'include_metadata_sheet': True,
         })
         if not result or not result.file_path:
-            pytest.skip("导出失败")
+            pytest.fail("导出失败")
 
         from openpyxl import load_workbook
         wb = load_workbook(result.file_path)

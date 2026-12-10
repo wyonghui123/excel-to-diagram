@@ -278,7 +278,7 @@ class TestDeleteUserGroupAuditLog:
         """)
         row = cursor.fetchone()
         if not row:
-            pytest.skip("写日志失败, 跳过")
+            pytest.fail("写日志失败")
         log_id = row[0]
         try:
             # 3. 调 v2 BO 端点

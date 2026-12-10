@@ -267,14 +267,17 @@ class StructuredLogger:
         structured_logger.log(entry)
     """
     
-    def __init__(self, async_writer=None):
+    def __init__(self, async_writer=None, data_source=None):
         """
         初始化 StructuredLogger
         
         Args:
             async_writer: 异步写入器实例，用于异步写入审计日志
+            data_source: 显式指定的审计数据源；为 None 时按全局路由解析
+                        (async_audit_writer → 全局 bo_framework → 默认库)
         """
         self._async_writer = async_writer
+        self._data_source = data_source
         self._stats = {
             'total_submitted': 0,
             'total_written': 0,
@@ -283,7 +286,22 @@ class StructuredLogger:
             'by_level': {},
             'by_action': {}
         }
-    
+
+    @classmethod
+    def for_business_context(cls, context_data_source, async_writer=None):
+        """按业务事务的数据源构造记录器（审计读写恒走平台库）。
+
+        [FIX 2026-12-10] 同步回退写审计日志时，全局
+        bo_framework / async_audit_writer 的数据源可能指向另一套库
+        （如测试 worker DB），导致审计日志写丢。
+        resolve_audit_data_source 保持"审计读写恒走平台库"的路由语义。
+        """
+        from meta.core.datasource import resolve_audit_data_source
+        return cls(
+            async_writer=async_writer,
+            data_source=resolve_audit_data_source(context_data_source),
+        )
+
     def log(self, entry: LogEntry) -> bool:
         """
         统一日志入口方法
@@ -600,7 +618,9 @@ class StructuredLogger:
     def _write_to_audit_logs(self, entry: LogEntry) -> bool:
         try:
             from meta.services.async_audit_writer import async_audit_writer
-            ds = getattr(async_audit_writer, '_ds', None)
+            ds = self._data_source
+            if ds is None:
+                ds = getattr(async_audit_writer, '_ds', None)
             if ds is None:
                 try:
                     from meta.core.bo_framework import bo_framework

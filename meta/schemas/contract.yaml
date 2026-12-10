@@ -25,7 +25,6 @@ object_type: entity
 description: 战略合同主档（文本 / 条款 / 版本 / 签署 / 归档）
 tenancy: tenant
 aspects: [audit_aspect]
-exchangeable: true
 
 semantics:
   meaning: 战略合同
