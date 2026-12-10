@@ -92,19 +92,43 @@ def _service(ds):
     return svc
 
 
+@pytest.fixture(scope="module")
+def _contact_schema_template(tmp_path_factory):
+    """parties / person_profiles 建表只建一次，用例复制模板后种子。"""
+    path = tmp_path_factory.mktemp("so_contact_tpl") / "template.db"
+    conn = sqlite3.connect(str(path))
+    create_tables(conn, ['party', 'person_profile'])
+    conn.commit()
+    conn.close()
+    return path
+
+
+@pytest.fixture(scope="module")
+def _territory_schema_template(tmp_path_factory):
+    """territories / 分配表建表只建一次，用例复制模板后种子。"""
+    path = tmp_path_factory.mktemp("so_territory_tpl") / "template.db"
+    conn = sqlite3.connect(str(path))
+    create_tables(conn, ['territory', 'territory_account_assignment'])
+    conn.commit()
+    conn.close()
+    return path
+
+
 @pytest.fixture()
-def make_contact_service(tmp_path):
+def make_contact_service(tmp_path, _contact_schema_template):
     """造 parties / person_profiles 库并返回守卫服务。
 
     `people` 每项形如 {'id': 1, 'name': '张三', 'mobile': '138...', 'party_type': 'person'}
     `mobile` 为 None 表示不建 person_profiles 档案。
     """
+    from meta.tests.shared.db_schema import copy_sqlite_file
+
     opened = []
 
     def _factory(people=()):
         path = tmp_path / ('contact_%d.db' % len(opened))
+        copy_sqlite_file(_contact_schema_template, path)
         conn = sqlite3.connect(str(path))
-        create_tables(conn, ['party', 'person_profile'])
         for p in people:
             seed_row(conn, 'parties', id=p['id'], code='P%d' % p['id'],
                      name=p['name'], party_type=p.get('party_type', 'person'),
@@ -124,17 +148,19 @@ def make_contact_service(tmp_path):
 
 
 @pytest.fixture()
-def make_territory_service(tmp_path):
+def make_territory_service(tmp_path, _territory_schema_template):
     """按给定的客户分配行造库并返回守卫服务。
 
     `rows` 每项是分配行，第 i 行自动配 territory_id = 100 + i，返回值用于断言。
     """
+    from meta.tests.shared.db_schema import copy_sqlite_file
+
     opened = []
 
     def _factory(rows=(), customer_id=1):
         path = tmp_path / ('territory_default_%d.db' % len(opened))
+        copy_sqlite_file(_territory_schema_template, path)
         conn = sqlite3.connect(str(path))
-        create_tables(conn, ['territory', 'territory_account_assignment'])
         for i, row in enumerate(rows):
             territory_id = 100 + i
             seed_row(conn, 'territories', id=territory_id,
