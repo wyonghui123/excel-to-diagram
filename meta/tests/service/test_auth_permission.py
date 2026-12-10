@@ -32,10 +32,12 @@ from meta.services.data_permission_service import DataPermissionService
 from meta.tests.shared.db_schema import create_audit_logs
 
 
-def create_test_db():
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_path = db_file.name
-    db_file.close()
+_TEMPLATE_PATH = None
+
+
+def _build_template_db():
+    """完整 schema + 基础种子数据只建一次，用例复制模板。"""
+    db_path = tempfile.mktemp(suffix='.db')
     
     ds = get_data_source("sqlite", database=db_path)
     
@@ -263,7 +265,24 @@ def create_test_db():
     
     ds.commit()
     
-    return ds, db_path
+    ds.disconnect()
+    return db_path
+
+
+def _get_template_db():
+    global _TEMPLATE_PATH
+    if _TEMPLATE_PATH is None:
+        _TEMPLATE_PATH = _build_template_db()
+    return _TEMPLATE_PATH
+
+
+def create_test_db():
+    """复制模块级模板库，返回每用例独立的 DataSource 与路径。"""
+    from meta.tests.shared.db_schema import copy_sqlite_file
+
+    db_path = tempfile.mktemp(suffix='.db')
+    copy_sqlite_file(_get_template_db(), db_path)
+    return get_data_source("sqlite", database=db_path), db_path
 
 
 def cleanup_db(db_path):
