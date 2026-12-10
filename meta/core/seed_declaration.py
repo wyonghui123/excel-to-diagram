@@ -77,9 +77,27 @@ def _normalize_numberings(value: Any) -> Tuple[Dict[str, Any], ...]:
     return ()
 
 
+_LOAD_CACHE: Dict[Tuple[str, int, int], Dict[str, SeedDeclaration]] = {}
+
+
+def _schema_stamp(directory: Path) -> Optional[Tuple[str, int, int]]:
+    """(目录, 文件数, 最新 mtime_ns)：文件增删改即失效，避免读到旧声明。"""
+    try:
+        files = list(directory.glob('*.yaml'))
+        return (str(directory.resolve()), len(files),
+                max((p.stat().st_mtime_ns for p in files), default=0))
+    except OSError:
+        return None
+
+
 def load_declarations(schema_dir: Optional[Path] = None) -> Dict[str, SeedDeclaration]:
     """扫描 schema 目录，返回 {bo: SeedDeclaration}（无 seeds 的 YAML 自动跳过）。"""
     directory = Path(schema_dir) if schema_dir else Path(get_yaml_schema_dir())
+    stamp = _schema_stamp(directory)
+    if stamp is not None:
+        cached = _LOAD_CACHE.get(stamp)
+        if cached is not None:
+            return dict(cached)
     declarations: Dict[str, SeedDeclaration] = {}
     for path in sorted(directory.glob('*.yaml')):
         try:
@@ -103,6 +121,8 @@ def load_declarations(schema_dir: Optional[Path] = None) -> Dict[str, SeedDeclar
             menus=tuple(dict(item) for item in seeds.get('menus') or () if item),
             approval=tuple(dict(item) for item in seeds.get('approval') or () if item),
         )
+    if stamp is not None:
+        _LOAD_CACHE[stamp] = dict(declarations)
     return declarations
 
 

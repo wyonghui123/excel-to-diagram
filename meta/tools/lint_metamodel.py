@@ -930,6 +930,21 @@ L1_ONLY_FIELD_KEYS = (
 L2_FORBIDDEN_KEYS = ("audit", "numbering", "posting", "state_machine")
 
 
+_FIELD_POLICY_CACHE = {}
+
+
+def _field_policy_stamp(valid_roles, matrix_path):
+    """(schema 目录, 文件数, 最新 mtime, 角色集合, 矩阵 mtime)：任一变化即失效。"""
+    try:
+        files = [p for p in SCHEMAS_DIR.glob("*.yaml") if not p.name.startswith("_")]
+        matrix_mtime = matrix_path.stat().st_mtime_ns if matrix_path.exists() else 0
+        return (str(SCHEMAS_DIR.resolve()), len(files),
+                max((p.stat().st_mtime_ns for p in files), default=0),
+                tuple(sorted(valid_roles)), matrix_mtime)
+    except OSError:
+        return None
+
+
 def lint_field_policies(role_codes=None):
     """R-MM-03：字段策略声明 lint + 覆盖度披露。
 
@@ -951,6 +966,12 @@ def lint_field_policies(role_codes=None):
     )
 
     valid_roles = set(role_codes or ())
+    stamp = _field_policy_stamp(valid_roles, MATRIX_PATH)
+    if stamp is not None:
+        cached = _FIELD_POLICY_CACHE.get(stamp)
+        if cached is not None:
+            violations, scanned, coverage = cached
+            return list(violations), scanned, dict(coverage)
     # 切面字段按对象 `aspects:` 逐对象取并集（与 yaml_loader S1 ⑤ 校验同口径）；
     # 不能取全局并集，否则任何对象都被视作拥有所有切面字段（假绿）。
     aspect_index = _aspect_field_index()
@@ -1097,6 +1118,8 @@ def lint_field_policies(role_codes=None):
         "uncovered": coverage["uncovered"],
         "declared_objects": scanned,
     }
+    if stamp is not None:
+        _FIELD_POLICY_CACHE[stamp] = (list(violations), scanned, dict(report))
     return violations, scanned, report
 
 

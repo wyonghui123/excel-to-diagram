@@ -15,7 +15,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Any, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import yaml
 
@@ -153,9 +153,27 @@ def scan_approval_block(data: Dict[str, Any], source: str = '',
     return issues
 
 
+_ERROR_CACHE: Dict[Tuple[str, int, int], List[Tuple[str, str, str]]] = {}
+
+
+def _schema_stamp(directory: Path) -> Optional[Tuple[str, int, int]]:
+    """(目录, 文件数, 最新 mtime_ns)：文件增删改即失效，避免复用旧校验结果。"""
+    try:
+        files = list(directory.glob('*.yaml'))
+        return (str(directory.resolve()), len(files),
+                max((p.stat().st_mtime_ns for p in files), default=0))
+    except OSError:
+        return None
+
+
 def collect_errors(schema_dir: Optional[str] = None) -> List[Tuple[str, str, str]]:
     """遍历 schema 目录，返回 [(文件名, 键路径, 说明), ...]。"""
     directory = Path(schema_dir) if schema_dir else Path(get_yaml_schema_dir())
+    stamp = _schema_stamp(directory)
+    if stamp is not None:
+        cached = _ERROR_CACHE.get(stamp)
+        if cached is not None:
+            return list(cached)
     errors: List[Tuple[str, str, str]] = []
     docs: List[Tuple[Path, Dict[str, Any]]] = []
     for path in sorted(directory.glob('*.yaml')):
@@ -176,6 +194,8 @@ def collect_errors(schema_dir: Optional[str] = None) -> List[Tuple[str, str, str
                 errors.append((path.name, item.path, item.message))
         errors.extend(scan_plaintext_secrets(data, source=path.name))
         errors.extend(scan_approval_block(data, path.name, known_object_ids))
+    if stamp is not None:
+        _ERROR_CACHE[stamp] = list(errors)
     return errors
 
 
