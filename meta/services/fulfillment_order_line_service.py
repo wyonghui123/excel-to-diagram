@@ -17,6 +17,7 @@ from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.change_event_emitter import ChangeEventEmitter
+from meta.core.fulfillment_qty_materializer import shadow_compare
 from meta.core.transition_engine import select_transition
 
 logger = logging.getLogger(__name__)
@@ -34,6 +35,9 @@ SPLITTABLE_STATES = frozenset({'pending', 'allocated', 'released'})
 CLOSED_HEADER_STATES = frozenset({'completed', 'cancelled'})
 
 QTY_EPS = 1e-4
+
+#: 物化器接管的数量字段（仅这些字段变动时触发影子比对）
+MATERIALIZED_QTY_FIELDS = frozenset({'qty_shipped', 'qty_fulfilled'})
 
 
 class FulfillmentOrderLineError(ValueError):
@@ -522,3 +526,6 @@ class FulfillmentOrderLineService:
         self.ds.execute(
             'UPDATE %s SET %s WHERE id = ?' % (LINES_TABLE, assignments),
             [updates[c] for c in columns] + [line_id])
+        # P1 影子比对：旧写路径已落库，仅数量字段变动时只读重算对账，不写库
+        if MATERIALIZED_QTY_FIELDS & set(updates):
+            shadow_compare(self.ds, [line_id], reason='line_service_update')
