@@ -1,10 +1,11 @@
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造用户测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
-"""用户 / 用户组管理 API 集成测试（合并自两个同域测试文件，2026-12-08）。
+"""用户 / 权限集管理 API 集成测试（合并自两个同域测试文件，2026-12-08）。
 
 - 用户管理用例（17 例）：原 meta/tests/api/test_user_api_extended.py
-- 用户组管理用例（12 例）：原 meta/tests/api/test_user_group_api_extended.py
+- 权限集管理用例（13 例）：原 meta/tests/api/test_user_group_api_extended.py
+  （2026-12-10：user_group 对象退役，同域覆盖迁移到 permission_set）
 
-两文件同为用户 / 用户组管理 API、同为 pytest.mark.integration、共用同一套
+两文件同为用户管理域 API、同为 pytest.mark.integration、共用同一套
 Flask 测试脚手架（app/client/admin_token/regular_token），断言逐字保留。
 """
 import pytest
@@ -220,141 +221,184 @@ def test_list_users_with_keyword_search(client, admin_token):
 
 
 @pytest.fixture
-def created_group(client, admin_token):
+def created_permission_set(client, admin_token):
+    """创建一个 permission_set 供 CRUD / 关联用例使用。
+
+    [2026-12-10] user_group 对象已从 schema 退役（POST /api/v2/bo/user_group
+    返回 4xx），用仍存活的 permission_set 承接同域 CRUD + 关联覆盖。
+    """
     headers = {'Authorization': f'Bearer {admin_token}'}
-    code = f'grp_{uuid.uuid4().hex[:8]}'
-    # v1.4 P8 Sunset: POST /api/v1/user-groups 已废弃, 使用 v2 API
-    resp = client.post('/api/v2/bo/user_group',
-        json={'name': 'Test Group', 'code': code},
+    code = f'PS_{uuid.uuid4().hex[:8].upper()}'
+    resp = client.post('/api/v2/bo/permission_set',
+        json={'name': 'Test PermissionSet', 'code': code},
         headers=headers)
-    if resp.status_code not in (200, 201):
-        return None
-    data = resp.get_json()
-    if not data:
-        return None
-    group_id = data.get('data', {}).get('id') if isinstance(data, dict) else None
-    return group_id
+    assert resp.status_code in (200, 201), resp.get_data(as_text=True)
+    body = resp.get_json() or {}
+    ps_id = (body.get('data') or {}).get('id')
+    assert ps_id, f'创建 permission_set 未返回 id: {body}'
+    yield ps_id
+    client.delete(f'/api/v2/bo/permission_set/{ps_id}', headers=headers)
 
 
-def test_get_user_groups_unauthenticated(client):
-    resp = client.get('/api/v1/user-groups')
-    assert resp.status_code in [401, 410]
+def _first_permission_ids(limit=2):
+    """从测试库读取可用的 permission id（$associations/permissions 的 target）。"""
+    from meta.core.datasource import get_data_source
+    from meta.tests.test_utils import get_test_db_path
+    ds = get_data_source('sqlite', database=get_test_db_path())
+    rows = ds.query(f'SELECT id FROM permissions ORDER BY id LIMIT {limit}') or []
+    return [row['id'] for row in rows]
 
 
-def test_get_user_groups_authenticated(client, admin_token):
-    resp = client.get('/api/v1/user-groups',
+def test_list_permission_sets_unauthenticated(client):
+    resp = client.get('/api/v2/bo/permission_set')
+    assert resp.status_code in [401, 403]
+
+
+def test_list_permission_sets_authenticated(client, admin_token):
+    resp = client.get('/api/v2/bo/permission_set?page=1&page_size=5',
         headers={'Authorization': f'Bearer {admin_token}'})
-    assert resp.status_code in [200, 401, 404, 410]
-    if resp.status_code != 410:
-        data = resp.get_json()
-        assert data.get('success') is True
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data.get('success') is True
+    payload = data.get('data') or {}
+    assert 'items' in payload
+    assert isinstance(payload.get('items'), list)
 
 
-def test_create_user_group_missing_fields(client, admin_token):
-    resp = client.post('/api/v1/user-groups',
+def test_create_permission_set_missing_fields(client, admin_token):
+    resp = client.post('/api/v2/bo/permission_set',
         json={'name': ''},
         headers={'Authorization': f'Bearer {admin_token}'})
-    assert resp.status_code in [400, 401, 410]
-    if resp.status_code != 410:
-        data = resp.get_json()
-        assert data.get('success') is False
+    assert resp.status_code == 400
+    data = resp.get_json()
+    assert data.get('success') is False
 
 
-def test_create_user_group_success(client, admin_token):
-    code = f'new_{uuid.uuid4().hex[:8]}'
-    resp = client.post('/api/v1/user-groups',
-        json={'name': 'New Group', 'code': code},
+def test_create_permission_set_success(client, admin_token):
+    headers = {'Authorization': f'Bearer {admin_token}'}
+    code = f'PS_{uuid.uuid4().hex[:8].upper()}'
+    resp = client.post('/api/v2/bo/permission_set',
+        json={'name': 'New PermissionSet', 'code': code, 'description': 'created by test'},
+        headers=headers)
+    assert resp.status_code in (200, 201), resp.get_data(as_text=True)
+    data = resp.get_json() or {}
+    assert data.get('success') is True
+    created = data.get('data') or {}
+    created_id = created.get('id')
+    assert created_id
+    # v2 BO 创建响应只回传主键，需回查确认 code 落库
+    fetched = client.get(f'/api/v2/bo/permission_set/{created_id}', headers=headers)
+    assert fetched.status_code == 200
+    fetched_data = (fetched.get_json() or {}).get('data') or {}
+    assert fetched_data.get('code') == code
+    client.delete(f'/api/v2/bo/permission_set/{created_id}', headers=headers)
+
+
+def test_get_permission_set_by_id(client, admin_token, created_permission_set):
+    resp = client.get(f'/api/v2/bo/permission_set/{created_permission_set}',
         headers={'Authorization': f'Bearer {admin_token}'})
-    assert resp.status_code in [200, 201, 400, 401, 410]
-    if resp.status_code in (200, 201):
-        data = resp.get_json()
-        assert data.get('success') is True
+    assert resp.status_code == 200
+    data = resp.get_json() or {}
+    assert data.get('success') is True
+    assert (data.get('data') or {}).get('id') == created_permission_set
 
 
-def test_get_user_group_by_id(client, admin_token, created_group):
-    if created_group is None:
-        pytest.skip('Group creation failed')
-    # v1.4 P8 Sunset: GET /api/v1/user-groups/{id} 已废弃, 使用 v2 API
-    resp = client.get(f'/api/v2/bo/user_group/{created_group}',
-        headers={'Authorization': f'Bearer {admin_token}'})
-    assert resp.status_code in [200, 401, 404, 410]
-    if resp.status_code != 410:
-        data = resp.get_json() or {}
-        assert (data or {}).get('success') is True
-
-
-def test_update_user_group(client, admin_token, created_group):
-    if created_group is None:
-        pytest.skip('Group creation failed')
-    # v1.4 P8 Sunset: PUT /api/v1/user-groups/{id} 已废弃, 使用 v2 API
-    resp = client.put(f'/api/v2/bo/user_group/{created_group}',
+def test_update_permission_set(client, admin_token, created_permission_set):
+    resp = client.put(f'/api/v2/bo/permission_set/{created_permission_set}',
         json={'description': 'Updated description'},
         headers={'Authorization': f'Bearer {admin_token}'})
-    assert resp.status_code in [200, 401, 404, 410]
-    if resp.status_code != 410:
-        data = resp.get_json() or {}
-        assert (data or {}).get('success') is True
+    assert resp.status_code == 200
+    data = resp.get_json() or {}
+    assert data.get('success') is True
+    assert (data.get('data') or {}).get('description') == 'Updated description'
 
 
-def test_delete_user_group_unauthorized(client, regular_token, created_group):
-    if created_group is None:
-        pytest.skip('Group creation failed')
-    # v1.4 P8 Sunset: DELETE /api/v1/user-groups/{id} 已废弃, 使用 v2 API
-    resp = client.delete(f'/api/v2/bo/user_group/{created_group}',
+def test_delete_permission_set_unauthorized(client, regular_token, created_permission_set):
+    resp = client.delete(f'/api/v2/bo/permission_set/{created_permission_set}',
         headers={'Authorization': f'Bearer {regular_token}'})
-    assert resp.status_code in [401, 403, 410]
+    assert resp.status_code in [401, 403]
 
 
-def test_get_group_members(client, admin_token, created_group):
-    if created_group is None:
-        pytest.skip('Group creation failed')
-    resp = client.get(f'/api/v1/user-groups/{created_group}/members',
+def test_get_permission_set_permissions(client, admin_token, created_permission_set):
+    """关联查询：新建权限集默认没有任何 permission 关联。"""
+    resp = client.get(
+        f'/api/v2/bo/permission_set/{created_permission_set}/$associations/permissions',
         headers={'Authorization': f'Bearer {admin_token}'})
-    assert resp.status_code in [200, 401, 404]
+    assert resp.status_code == 200
     data = resp.get_json() or {}
-    assert (data or {}).get('success') is True
+    assert data.get('success') is True
+    payload = data.get('data') or {}
+    assert payload.get('items') == []
+    assert payload.get('total', 0) == 0
 
 
-def test_set_group_members(client, admin_token, created_group):
-    if created_group is None:
-        pytest.skip('Group creation failed')
-    resp = client.put(f'/api/v1/user-groups/{created_group}/members',
-        json={'user_ids': [1]},
+def test_get_permission_set_permissions_count(client, admin_token, created_permission_set):
+    resp = client.get(
+        f'/api/v2/bo/permission_set/{created_permission_set}/$associations/permissions/count',
         headers={'Authorization': f'Bearer {admin_token}'})
-    assert resp.status_code in [200, 401, 404]
+    assert resp.status_code == 200
     data = resp.get_json() or {}
-    assert (data or {}).get('success') is True
+    assert data.get('success') is True
+    assert (data.get('data') or {}).get('count') == 0
 
 
-def test_remove_group_member(client, admin_token, created_group):
-    if created_group is None:
-        pytest.skip('Group creation failed')
-    client.put(f'/api/v1/user-groups/{created_group}/members',
-        json={'user_ids': [1]},
+def test_assign_permission_to_set(client, admin_token, created_permission_set):
+    target_ids = _first_permission_ids(1)
+    assert target_ids, '测试库 permissions 表为空，无法验证关联分配'
+
+    resp = client.post(
+        f'/api/v2/bo/permission_set/{created_permission_set}/$associations/permissions/assign',
+        json={'target_id': target_ids[0]},
         headers={'Authorization': f'Bearer {admin_token}'})
-    resp = client.delete(f'/api/v1/user-groups/{created_group}/members/1',
+    assert resp.status_code == 204
+
+    count_resp = client.get(
+        f'/api/v2/bo/permission_set/{created_permission_set}/$associations/permissions/count',
         headers={'Authorization': f'Bearer {admin_token}'})
-    assert resp.status_code in [200, 401, 404]
+    assert (count_resp.get_json().get('data') or {}).get('count') == 1
+
+
+def test_unassign_permission_from_set(client, admin_token, created_permission_set):
+    target_ids = _first_permission_ids(1)
+    assert target_ids, '测试库 permissions 表为空，无法验证关联解除'
+
+    headers = {'Authorization': f'Bearer {admin_token}'}
+    assign_resp = client.post(
+        f'/api/v2/bo/permission_set/{created_permission_set}/$associations/permissions/assign',
+        json={'target_id': target_ids[0]}, headers=headers)
+    assert assign_resp.status_code == 204
+
+    resp = client.post(
+        f'/api/v2/bo/permission_set/{created_permission_set}/$associations/permissions/unassign',
+        json={'target_id': target_ids[0]}, headers=headers)
+    assert resp.status_code == 204
+
+    count_resp = client.get(
+        f'/api/v2/bo/permission_set/{created_permission_set}/$associations/permissions/count',
+        headers=headers)
+    assert (count_resp.get_json().get('data') or {}).get('count') == 0
+
+
+def test_batch_assign_permissions(client, admin_token, created_permission_set):
+    target_ids = _first_permission_ids(2)
+    assert target_ids, '测试库 permissions 表为空，无法验证批量关联'
+
+    resp = client.post(
+        f'/api/v2/bo/permission_set/{created_permission_set}/$associations/permissions/batch_assign',
+        json={'target_ids': target_ids},
+        headers={'Authorization': f'Bearer {admin_token}'})
+    assert resp.status_code == 200
     data = resp.get_json() or {}
-    assert (data or {}).get('success') is True
+    assert data.get('success') is True
+    assert (data.get('data') or {}).get('success_count') == len(target_ids)
 
 
-def test_get_group_roles(client, admin_token, created_group):
-    if created_group is None:
-        pytest.skip('Group creation failed')
-    resp = client.get(f'/api/v1/user-groups/{created_group}/roles',
-        headers={'Authorization': f'Bearer {admin_token}'})
-    assert resp.status_code in [200, 401, 404]
+def test_delete_permission_set_admin(client, admin_token, created_permission_set):
+    headers = {'Authorization': f'Bearer {admin_token}'}
+    resp = client.delete(f'/api/v2/bo/permission_set/{created_permission_set}', headers=headers)
+    assert resp.status_code == 200
     data = resp.get_json() or {}
-    assert (data or {}).get('success') is True
+    assert data.get('success') is True
 
-
-def test_set_group_roles(client, admin_token, created_group):
-    if created_group is None:
-        pytest.skip('Group creation failed')
-    resp = client.put(f'/api/v1/user-groups/{created_group}/roles',
-        json={'role_ids': []},
-        headers={'Authorization': f'Bearer {admin_token}'})
-    assert resp.status_code in [200, 401, 404]
-    data = resp.get_json() or {}
-    assert (data or {}).get('success') is True
+    follow = client.get(f'/api/v2/bo/permission_set/{created_permission_set}', headers=headers)
+    assert follow.status_code == 404

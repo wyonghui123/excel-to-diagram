@@ -77,13 +77,15 @@ class TestExcelFieldControlVisual:
         headers_row = [cell.value for cell in domain_sheet[1]]
         col_map = {str(h): idx + 1 for idx, h in enumerate(headers_row) if h}
 
-        id_col = col_map.get('ID')
-        if not id_col:
-            pytest.skip("找不到 ID 列")
+        # [2026-12-10] 导出不再输出内部 ID 列（设计变更），改用同样只读的
+        # 层级路径列（virtual，含子对象层级信息）验证锁定效果。
+        readonly_col = col_map.get('层级路径')
+        if not readonly_col:
+            pytest.skip("找不到层级路径列")
 
-        id_cell = domain_sheet.cell(row=2, column=id_col)
-        assert id_cell.protection.locked is True, \
-            "ID 列（只读）应为 locked=True"
+        readonly_cell = domain_sheet.cell(row=2, column=readonly_col)
+        assert readonly_cell.protection.locked is True, \
+            "层级路径列（只读）应为 locked=True"
 
     def test_03_sheet_protection_editable_cell_unlocked(self):
         """Sheet 保护：可编辑字段单元格应为 unlocked"""
@@ -298,40 +300,45 @@ class TestExcelFieldControlVisual:
         from meta.core.models import registry
         from meta.tests.test_utils import create_test_workbook, get_cell_fill_rgb
 
-        ann = registry.get('annotation')
-        if not ann:
-            pytest.skip("找不到 annotation 元模型")
+        # [2026-12-10] annotation 的 immutable 字段全部是 parent_key，会被
+        # _classify_field 归为 parent_key 分类；改用 attachment 的真 immutable
+        # 业务字段（原始文件名）验证编辑行灰底。
+        attach = registry.get('attachment')
+        if not attach:
+            pytest.skip("找不到 attachment 元模型")
 
         immutable_fields = []
-        for f in ann.fields:
-            if getattr(f.semantics, 'immutable', False) and not getattr(f.semantics, 'parent_key', False):
+        for f in attach.fields:
+            if getattr(f.semantics, 'immutable', False) \
+                    and not getattr(f.semantics, 'parent_key', False) \
+                    and not getattr(f.semantics, 'business_key', False):
                 immutable_fields.append(f)
         if not immutable_fields:
-            pytest.skip("annotation 无 immutable 非 parent_key 字段")
+            pytest.skip("attachment 无 immutable 非 parent_key 非业务键字段")
 
-        wb, _ = create_test_workbook('annotation')
+        wb, _ = create_test_workbook('attachment', data=[{
+            'id': 1,
+            'original_file_name': 'probe.pdf',
+            'display_name': 'probe.pdf',
+        }])
         ws = wb.worksheets[0]
 
         headers_row = [cell.value for cell in ws[1]]
+        checked = 0
         for imf in immutable_fields:
-            header_name = None
-            if hasattr(imf, 'ui') and hasattr(imf.ui, 'label'):
-                header_name = imf.ui.label
-            if not header_name:
+            # 导出表头取字段 name（UIAnnotation 无 label/title 属性）
+            header_name = getattr(imf, 'name', None)
+            if not header_name or header_name not in headers_row:
                 continue
 
-            col_idx = None
-            for idx, h in enumerate(headers_row):
-                if h == header_name:
-                    col_idx = idx + 1
-                    break
-            if col_idx is None:
-                continue
-
+            col_idx = headers_row.index(header_name) + 1
             cell = ws.cell(row=2, column=col_idx)
             fill = get_cell_fill_rgb(cell)
             assert fill == "E0E0E0", \
                 f"immutable 字段 {imf.id} 在编辑行应为灰色(E0E0E0)，实际: {fill}"
+            checked += 1
+
+        assert checked > 0, "attachment 的 immutable 字段未出现在导出表头中"
 
     def test_11_operation_mode_create_row_required_fill(self):
         """操作模式为 create 的行：create_required 字段为浅黄"""
@@ -363,33 +370,41 @@ class TestExcelFieldControlVisual:
                 break
 
     def test_12_operation_mode_update_row_immutable_readonly(self):
-        """操作模式为 update 的行：immutable 字段为灰色"""
-        wb, _ = self._make_main_sheet_wb_with_protection('domain')
-        domain_sheet = None
-        for name in ['领域', 'domain']:
-            if name in wb.sheetnames:
-                domain_sheet = wb[name]
-                break
-        if not domain_sheet:
-            pytest.skip("找不到领域 Sheet")
+        """操作模式为 update 的行：readonly_always 字段为灰色，业务键保持浅黄"""
+        # [2026-12-10] 导出不再输出 ID 列，且当前环境导出查询无 update 数据行；
+        # 改为写入一条显式数据行（_write_child_sheet 数据行固定为 update），
+        # 校验 readonly_always 与业务键的差异化着色。
+        from meta.tests.test_utils import create_test_workbook, get_cell_fill_rgb
+        wb, _ = create_test_workbook('permission_set', data=[{
+            'id': 1,
+            'code': 'PS_UPDATE_ROW',
+            'name': '更新行权限集',
+            'description': 'update row probe',
+            'is_active': 1,
+            'is_system': 1,
+        }])
+        ws = wb.worksheets[0]
 
-        headers_row = [cell.value for cell in domain_sheet[1]]
+        headers_row = [cell.value for cell in ws[1]]
         col_map = {str(h): idx + 1 for idx, h in enumerate(headers_row) if h}
 
         op_col = col_map.get('操作模式')
-        id_col = col_map.get('ID')
-        if not op_col or not id_col:
-            pytest.skip("缺少操作模式或 ID 列")
+        readonly_col = col_map.get('系统权限集')
+        code_col = col_map.get('权限集编码')
+        if not op_col or not readonly_col or not code_col:
+            pytest.skip("缺少操作模式/系统权限集/权限集编码列")
 
-        from meta.tests.test_utils import get_cell_fill_rgb
-        for row in range(2, domain_sheet.max_row + 1):
-            op_val = domain_sheet.cell(row=row, column=op_col).value
-            if op_val and 'update' in str(op_val):
-                id_cell = domain_sheet.cell(row=row, column=id_col)
-                id_fill = get_cell_fill_rgb(id_cell)
-                assert id_fill == "E0E0E0", \
-                    f"update 行 ID 列应为灰色(E0E0E0)，实际: {id_fill}"
-                break
+        op_val = ws.cell(row=2, column=op_col).value
+        assert op_val and 'update' in str(op_val), \
+            f"数据行操作模式应为 update，实际: {op_val}"
+
+        readonly_fill = get_cell_fill_rgb(ws.cell(row=2, column=readonly_col))
+        assert readonly_fill == "E0E0E0", \
+            f"update 行 readonly_always 列应为灰色(E0E0E0)，实际: {readonly_fill}"
+
+        code_fill = get_cell_fill_rgb(ws.cell(row=2, column=code_col))
+        assert code_fill == "FFF2CC", \
+            f"业务键列应保持新增必填浅黄(FFF2CC)，实际: {code_fill}"
 
     def test_13_child_sheet_no_protection(self):
         """子对象 Sheet（annotation）当前不支持 protect_sheet（已知限制）"""
@@ -402,13 +417,13 @@ class TestExcelFieldControlVisual:
 
 
 class TestProductVersionUserRoleReadonlyMandatory:
-    """product/version/user/role/user_group 的 readonly/mandatory 测试"""
+    """product/version/role/permission_set 的 readonly/mandatory 测试"""
 
     @pytest.fixture(autouse=True)
     def _setup(self, ie_service):
         self.ie = ie_service
 
-    def _export_and_get_sheet(self, object_type, sheet_names):
+    def _export_workbook(self, object_type):
         from meta.core.datasource import get_data_source
         from meta.tests.test_utils import get_test_db_path
         from meta.services.query_service import QueryService
@@ -425,7 +440,12 @@ class TestProductVersionUserRoleReadonlyMandatory:
         if not result or not result.file_path:
             return None
         from openpyxl import load_workbook
-        wb = load_workbook(result.file_path)
+        return load_workbook(result.file_path)
+
+    def _export_and_get_sheet(self, object_type, sheet_names):
+        wb = self._export_workbook(object_type)
+        if not wb:
+            return None
         for name in sheet_names:
             if name in wb.sheetnames:
                 return wb[name]
@@ -503,73 +523,99 @@ class TestProductVersionUserRoleReadonlyMandatory:
         readonly_always = getattr(is_system_field.semantics, 'readonly_always', False)
         assert readonly_always is True, "role.is_system 应为 readonly_always"
 
-    def test_05_user_group_code_immutable(self):
-        """user_group.code: immutable 字段验证"""
+    def test_05_permission_set_code_immutable(self):
+        """permission_set.code: immutable 字段验证（user_group 对象已退役）"""
         from meta.core.models import registry
-        user_group = registry.get('user_group')
-        if not user_group:
-            pytest.skip("找不到 user_group 元模型")
+        permission_set = registry.get('permission_set')
+        if not permission_set:
+            pytest.skip("找不到 permission_set 元模型")
 
         code_field = None
-        for f in user_group.fields:
+        for f in permission_set.fields:
             if f.id == 'code':
                 code_field = f
                 break
         if not code_field:
-            pytest.skip("找不到 user_group.code 字段")
+            pytest.skip("找不到 permission_set.code 字段")
 
         immutable = getattr(code_field.semantics, 'immutable', False)
-        assert immutable is True, "user_group.code 应为 immutable"
+        assert immutable is True, "permission_set.code 应为 immutable"
 
-    def test_06_product_export_code_locked_in_update(self):
-        """导出产品：code 列在 update 行应为灰色（immutable）"""
-        ws = self._export_and_get_sheet('product', ['产品', 'product'])
-        if not ws:
-            pytest.skip("找不到产品 Sheet")
+    def test_06_product_export_cascade_sheets(self):
+        """导出产品：级联输出领域/子领域/服务模块/业务对象 Sheet（Sheet 名演进）"""
+        wb = self._export_workbook('product')
+        if not wb:
+            pytest.skip("产品导出失败")
 
+        # [2026-12-10] 产品级联导出不再单列「产品」Sheet，只输出层级实体 Sheet
+        assert '产品' not in wb.sheetnames, \
+            "产品级联导出不应再出现「产品」Sheet"
+        for expected in ('领域', '子领域', '服务模块', '业务对象'):
+            assert expected in wb.sheetnames, \
+                f"产品级联导出缺少「{expected}」Sheet"
+
+        ws = wb['业务对象']
         headers_row = [cell.value for cell in ws[1]]
         col_map = {str(h): idx + 1 for idx, h in enumerate(headers_row) if h}
 
         op_col = col_map.get('操作模式')
-        code_col = col_map.get('编码') or col_map.get('产品编码')
-        if not op_col or not code_col:
-            pytest.skip("缺少操作模式或编码列")
+        code_col = col_map.get('编码')
+        path_col = col_map.get('层级路径')
+        if not op_col or not code_col or not path_col:
+            pytest.skip("业务对象 Sheet 缺少操作模式/编码/层级路径列")
 
         from meta.tests.test_utils import get_cell_fill_rgb
+        create_row = None
         for row in range(2, ws.max_row + 1):
             op_val = ws.cell(row=row, column=op_col).value
-            if op_val and 'update' in str(op_val):
-                code_cell = ws.cell(row=row, column=code_col)
-                code_fill = get_cell_fill_rgb(code_cell)
-                assert code_fill == "E0E0E0", \
-                    f"update 行编码列应为灰色(E0E0E0)，实际: {code_fill}"
+            if op_val and 'create' in str(op_val):
+                create_row = row
                 break
+        assert create_row is not None, "业务对象 Sheet 应包含 create 新增行"
 
-    def test_07_role_export_is_system_readonly(self):
-        """导出角色：is_system 列应为灰色（readonly_always）"""
+        code_cell = ws.cell(row=create_row, column=code_col)
+        code_fill = get_cell_fill_rgb(code_cell)
+        assert code_fill == "FFF2CC", \
+            f"create 行编码列（业务键）应为浅黄(FFF2CC)，实际: {code_fill}"
+        assert code_cell.protection.locked is False, \
+            "create 行业务键列应可编辑(locked=False)"
+
+        path_cell = ws.cell(row=create_row, column=path_col)
+        path_fill = get_cell_fill_rgb(path_cell)
+        assert path_fill == "E0E0E0", \
+            f"层级路径列（只读）应为灰色(E0E0E0)，实际: {path_fill}"
+        assert path_cell.protection.locked is True, \
+            "层级路径列（只读）应为 locked=True"
+
+    def test_07_permission_set_export_is_system_readonly(self):
+        """导出权限集：系统权限集列应为灰色（readonly_always）"""
         from meta.core.datasource import get_data_source
         from meta.tests.test_utils import get_test_db_path
         ds = get_data_source('sqlite', database=get_test_db_path())
         cursor = ds.execute("SELECT id FROM permission_sets WHERE is_system = 1 LIMIT 1")
         if not cursor.fetchone():
-            pytest.skip("数据库中无系统角色")
+            pytest.skip("数据库中没有系统权限集")
 
-        ws = self._export_and_get_sheet('role', ['角色', 'role'])
+        # [2026-12-10] role 的导出 Sheet 名已不叫「角色」，权限集（permission_set）
+        # 表头为「系统权限集」，是当前真实存在的同级只读语义列。
+        ws = self._export_and_get_sheet('permission_set', ['权限集'])
         if not ws:
-            pytest.skip("找不到角色 Sheet")
+            pytest.skip("找不到权限集 Sheet")
 
         headers_row = [cell.value for cell in ws[1]]
         col_map = {str(h): idx + 1 for idx, h in enumerate(headers_row) if h}
 
-        is_system_col = col_map.get('系统角色') or col_map.get('是否系统')
+        is_system_col = col_map.get('系统权限集')
         if not is_system_col:
-            pytest.skip("找不到系统角色列")
+            pytest.skip("找不到系统权限集列")
+
+        assert ws.max_row >= 2, "权限集 Sheet 应至少包含数据/新增行"
 
         from meta.tests.test_utils import get_cell_fill_rgb
         for row in range(2, ws.max_row + 1):
             is_system_cell = ws.cell(row=row, column=is_system_col)
-            if is_system_cell.value == 1 or is_system_cell.value == True:
-                fill = get_cell_fill_rgb(is_system_cell)
-                assert fill == "E0E0E0", \
-                    f"系统角色列应为灰色(E0E0E0)，实际: {fill}"
-                break
+            fill = get_cell_fill_rgb(is_system_cell)
+            assert fill == "E0E0E0", \
+                f"第 {row} 行系统权限集列应为灰色(E0E0E0)，实际: {fill}"
+            assert is_system_cell.protection.locked is True, \
+                f"第 {row} 行系统权限集列应为 locked=True"
