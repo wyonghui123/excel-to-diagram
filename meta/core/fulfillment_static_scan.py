@@ -115,6 +115,15 @@ M6_2_OWNERS: Dict[str, Dict[str, str]] = {
     'fulfillment_derived_at': {
         'meta/core/derived_rollup.py': '派生水位（唯一写入口）',
     },
+    'ot_minutes': {
+        'meta/services/labor_service.py': 'HCM 认定回填（唯一写入口，P7）',
+    },
+    'approval_status': {
+        'meta/services/labor_service.py': 'HCM 审批投影（唯一写入口，P7）',
+    },
+    'approval_ref': {
+        'meta/services/labor_service.py': 'HCM 审批投影（唯一写入口，P7）',
+    },
 }
 
 #: M6-③ YAML `enum_values` ↔ 代码常量 比对表
@@ -160,6 +169,18 @@ ENUM_CHECKS: Tuple[Dict[str, str], ...] = (
         'field': 'service_progress_basis',
         'module': 'meta/services/purchase_order_guard_service.py',
         'constant': 'SERVICE_PROGRESS_BASES',
+    },
+    {
+        'yaml': 'meta/schemas/time_entry.yaml',
+        'field': 'source_system',
+        'module': 'meta/services/labor_service.py',
+        'constant': 'SOURCE_SYSTEMS',
+    },
+    {
+        'yaml': 'meta/schemas/time_entry.yaml',
+        'field': 'approval_status',
+        'module': 'meta/services/labor_service.py',
+        'constant': 'APPROVAL_STATUSES',
     },
 )
 

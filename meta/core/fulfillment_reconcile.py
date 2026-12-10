@@ -23,6 +23,9 @@ from meta.core.fulfillment_qty_materializer import (
 )
 
 EPS = 1e-6
+# 工时对账容差（C20，分钟 / 人 / 日）：两级对账 + 默认 5 分钟
+# 依据 docs/specs/decision-hcm-fulfillment-boundary-2026-12-10.md §4
+RECONCILIATION_TOLERANCE_MINUTES = 5
 
 #: 任务仍会推进的状态之外，均视为“不再是活跃引用”
 INACTIVE_TASK_STATUSES = ('completed', 'cancelled', 'failed', 'skipped', 'closed')
@@ -887,7 +890,7 @@ def _check_c20(ds: Any, include_p7: bool) -> CheckResult:
         '                    WHERE te.resource_id = h.resource_id '
         '                      AND te.work_date = h.work_date), 0)) > ? '
         'ORDER BY h.resource_id, h.work_date' % table)
-    for row in _fetch(ds, sql, (EPS,)):
+    for row in _fetch(ds, sql, (RECONCILIATION_TOLERANCE_MINUTES,)):
         result.scanned += 1
         result.add(resource_id=row.get('resource_id'),
                    work_date=row.get('work_date'),
@@ -896,14 +899,11 @@ def _check_c20(ds: Any, include_p7: bool) -> CheckResult:
     return result
 
 
-def _check_c21(ds: Any, include_p7: bool) -> CheckResult:
+def _check_c21(ds: Any) -> CheckResult:
     result = CheckResult('C21', TITLES['C21'])
     required = (('time_entries', 'started_at'), ('time_entries', 'ended_at'),
                 ('time_entries', 'source_system'))
     missing = _missing_columns(ds, required)
-    if not include_p7:
-        result.skip('P7 未启用（使用 --include-p7 开启跨来源双录检查）')
-        return result
     if missing:
         result.skip('缺少列：%s（P7 时间切片字段未就绪）' % ','.join(missing))
         return result
@@ -987,6 +987,6 @@ def run(data_source: Any, *, org: Optional[int] = None, page_size: int = 500,
     if 'C20' in checks:
         checks['C20'] = _check_c20(data_source, include_p7)
     if 'C21' in checks:
-        checks['C21'] = _check_c21(data_source, include_p7)
+        checks['C21'] = _check_c21(data_source)
 
     return ReconcileReport(checks=[checks[cid] for cid in requested], org=org)

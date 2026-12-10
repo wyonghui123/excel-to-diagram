@@ -13,9 +13,17 @@
   · R-TE-4 传资源分配时须与工序、资源一致（首期只校验，不回写计划量）。
   · R-TE-5 `minutes` 必须 1–1440 的整数；`work_date` 不得晚于今天。
   · R-TE-6 资源必须 `is_active=1`；不限制 `resource_kind`。
+  · R-TE-7 `origin_key` 格式 `{source_system}:{biz_object}:{object_id}:{event_seq}`
+    （≤120 字符）；非空唯一，重复写入返回原 `id`（幂等，不新增行）。
+  · R-TE-8 `started_at` / `ended_at` 必须成对；与 `minutes` 偏差 ≤1 分钟。
+  · R-TE-9 `ot_minutes` / `approval_status` / `approval_ref` 仅允许
+    `source_system='hcm'` 写入（HCM 认定投影，F-2 六态）。
+  · R-TE-10 `hcm_time_sync` 三级开关：`off`（默认，拒绝投影写入）/ `read` /
+    `authoritative`（结算口径只认 `approval_status='approved'`）。
 
 只写 `time_entries` 一行；**事务边界由调用方控制**（本服务不自行开事务）。
 """
+import os
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
 
@@ -36,7 +44,29 @@ RESOURCE_LABOR_DAILY_VIEW = 'v_resource_labor_daily'
 MIN_MINUTES = 1
 MAX_MINUTES = 1440
 
+#: §13.11.3 / 决策文档 C5：来源枚举（设备打卡统一 hcm_device）
+SOURCE_SYSTEMS = ('erp', 'hcm', 'hcm_device', 'device', 'supplier')
+DEFAULT_SOURCE_SYSTEM = 'erp'
+#: F-2 六态审批词表（approved = HCM 日结果冻结）
+APPROVAL_STATUSES = ('not_submitted', 'submitted', 'approved', 'rejected',
+                     'cancelled', 'expired')
+ORIGIN_KEY_MAX_LEN = 120
+#: 起止时间与 minutes 的最大偏差（分钟）
+TIME_WINDOW_TOLERANCE_MINUTES = 1
+#: hcm_time_sync 三级开关（环境变量 HCM_TIME_SYNC）
+HCM_TIME_SYNC_MODES = ('off', 'read', 'authoritative')
+HCM_TIME_SYNC_ENV = 'HCM_TIME_SYNC'
+
 _ONE_DAY = timedelta(days=1)
+
+
+def hcm_time_sync_mode() -> str:
+    """读取 `hcm_time_sync` 三级开关（off / read / authoritative）。
+
+    默认 `off`（行为与 P7 前一致）；非法值按 `off` 处理，避免配置笔误放宽口径。
+    """
+    mode = str(os.getenv(HCM_TIME_SYNC_ENV, '') or '').strip().lower()
+    return mode if mode in HCM_TIME_SYNC_MODES else 'off'
 
 
 class LaborError(ValueError):
@@ -101,6 +131,38 @@ def _as_id(value: Any) -> Optional[int]:
         return int(value)
     except (TypeError, ValueError):
         return None
+
+
+def _parse_datetime(value: Any, field_name: str) -> datetime:
+    """接受 datetime / 'YYYY-MM-DD HH:MM[:SS]' / ISO8601（T 分隔）。"""
+    if isinstance(value, datetime):
+        return value
+    text = str(value).strip().replace('T', ' ')
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        raise LaborError('时间格式非法：%s' % value, field_name=field_name,
+                         rule='ST_TIME_WINDOW_INVALID')
+    return parsed
+
+
+def _parse_ot_minutes(value: Any) -> int:
+    """加班分钟：0–1440 整数（由 HCM 认定，允许 0 与等于 minutes）。"""
+    minutes = None
+    if isinstance(value, bool):
+        minutes = None
+    elif isinstance(value, int):
+        minutes = value
+    elif isinstance(value, float) and value.is_integer():
+        minutes = int(value)
+    elif isinstance(value, str) and value.strip().isdigit():
+        minutes = int(value.strip())
+    if minutes is None or minutes < 0 or minutes > MAX_MINUTES:
+        raise LaborError('加班分钟必须为 0–%d 的整数（当前：%s）'
+                         % (MAX_MINUTES, value),
+                         field_name='ot_minutes', rule='ST_TIME_INVALID',
+                         details={'min': 0, 'max': MAX_MINUTES})
+    return minutes
 
 
 class LaborService:
@@ -232,6 +294,96 @@ class LaborService:
         elif isinstance(billable, str):
             billable = billable.strip().lower() in ('1', 'true', 'yes', 'y')
 
+        # ---- P7：来源 / 幂等键 / 起止时间 / HCM 认定投影（R-TE-7 … R-TE-10）
+        sync_mode = hcm_time_sync_mode()
+        origin_key = None
+        source_system = str(payload.get('source_system') or '').strip().lower()
+        if not _blank(payload.get('origin_key')):
+            origin_key = str(payload.get('origin_key')).strip()
+            parts = origin_key.split(':', 3)
+            if (len(origin_key) > ORIGIN_KEY_MAX_LEN or len(parts) != 4
+                    or not all(part.strip() for part in parts)):
+                raise LaborError(
+                    'origin_key 须为 {source_system}:{biz_object}:{object_id}:'
+                    '{event_seq} 且不超过 %d 字符（当前：%s）'
+                    % (ORIGIN_KEY_MAX_LEN, origin_key),
+                    field_name='origin_key', rule='ST_ORIGIN_KEY_INVALID')
+            key_source = parts[0].strip().lower()
+            if key_source not in SOURCE_SYSTEMS:
+                raise LaborError('origin_key 来源前缀非法：%s' % key_source,
+                                 field_name='origin_key',
+                                 rule='ST_ORIGIN_KEY_INVALID')
+            if _blank(source_system):
+                source_system = key_source
+            elif source_system != key_source:
+                raise LaborError('source_system 与 origin_key 前缀不一致：%s ≠ %s'
+                                 % (source_system, key_source),
+                                 field_name='source_system',
+                                 rule='ST_ORIGIN_KEY_INVALID')
+        if _blank(source_system):
+            source_system = DEFAULT_SOURCE_SYSTEM
+        elif source_system not in SOURCE_SYSTEMS:
+            raise LaborError('来源系统非法：%s（可选 %s）'
+                             % (source_system, '/'.join(SOURCE_SYSTEMS)),
+                             field_name='source_system',
+                             rule='ST_SOURCE_INVALID')
+        if origin_key is not None:
+            existing = self._find_by_origin_key(origin_key)
+            if existing is not None:
+                return {'id': int(existing.get('id') or 0), 'idempotent': True}
+
+        started_at = _parse_datetime(payload.get('started_at'), 'started_at') \
+            if not _blank(payload.get('started_at')) else None
+        ended_at = _parse_datetime(payload.get('ended_at'), 'ended_at') \
+            if not _blank(payload.get('ended_at')) else None
+        if (started_at is None) != (ended_at is None):
+            raise LaborError('开始时间与结束时间必须成对填写',
+                             field_name='started_at',
+                             rule='ST_TIME_WINDOW_INVALID')
+        if started_at is not None:
+            if ended_at <= started_at:
+                raise LaborError('结束时间必须晚于开始时间',
+                                 field_name='ended_at',
+                                 rule='ST_TIME_WINDOW_INVALID')
+            span_minutes = int(
+                (ended_at - started_at).total_seconds() // 60)
+            if abs(span_minutes - minutes) > TIME_WINDOW_TOLERANCE_MINUTES:
+                raise LaborError(
+                    '起止时间跨度 %d 分钟与工时 %d 分钟偏差超过 %d 分钟'
+                    % (span_minutes, minutes, TIME_WINDOW_TOLERANCE_MINUTES),
+                    field_name='started_at', rule='ST_TIME_WINDOW_MISMATCH',
+                    details={'span_minutes': span_minutes, 'minutes': minutes,
+                             'tolerance': TIME_WINDOW_TOLERANCE_MINUTES})
+
+        ot_minutes = None
+        if not _blank(payload.get('ot_minutes')):
+            ot_minutes = _parse_ot_minutes(payload.get('ot_minutes'))
+        approval_status = payload.get('approval_status')
+        if not _blank(approval_status):
+            approval_status = str(approval_status).strip().lower()
+            if approval_status not in APPROVAL_STATUSES:
+                raise LaborError('审批状态非法：%s（可选 %s）'
+                                 % (approval_status, '/'.join(APPROVAL_STATUSES)),
+                                 field_name='approval_status',
+                                 rule='ST_APPROVAL_STATUS_INVALID')
+        else:
+            approval_status = None
+        approval_ref = payload.get('approval_ref')
+        approval_ref = str(approval_ref).strip() if not _blank(approval_ref) else None
+
+        has_projection = (ot_minutes is not None or approval_status is not None
+                          or approval_ref is not None)
+        if has_projection and sync_mode == 'off':
+            raise LaborError(
+                'hcm_time_sync=off 时不允许写入 HCM 认定投影'
+                '（ot_minutes / approval_status / approval_ref）',
+                field_name='approval_status', rule='ST_HCM_SYNC_DISABLED')
+        if has_projection and source_system != 'hcm':
+            raise LaborError(
+                'ot_minutes / approval_* 仅允许 source_system=hcm 写入（当前：%s）'
+                % source_system,
+                field_name='source_system', rule='ST_HCM_PROJECTION_FORBIDDEN')
+
         now = _now()
         row = {
             'work_date': work_date.strftime('%Y-%m-%d'),
@@ -243,12 +395,32 @@ class LaborService:
             'resource_assignment_id': assignment_id,
             'entry_type': entry_type,
             'billable': 1 if billable else 0,
+            'source_system': source_system,
+            'origin_key': origin_key,
+            'started_at': started_at.strftime('%Y-%m-%d %H:%M:%S')
+            if started_at is not None else None,
+            'ended_at': ended_at.strftime('%Y-%m-%d %H:%M:%S')
+            if ended_at is not None else None,
+            'ot_minutes': ot_minutes,
+            'approval_status': approval_status,
+            'approval_ref': approval_ref,
             'note': payload.get('note'),
             'created_at': now,
             'updated_at': now,
         }
         entry_id = self._insert(TIME_ENTRY_TABLE, row)
         return {'id': entry_id}
+
+    def effective_billable(self, entry: Dict[str, Any]) -> bool:
+        """结算口径：`authoritative` 时只认 HCM `approved`（日结果冻结）。
+
+        `off` / `read` 保持原 `billable` 标记；`billable` 本身不改写。
+        """
+        if not int(entry.get('billable') or 0):
+            return False
+        if hcm_time_sync_mode() != 'authoritative':
+            return True
+        return entry.get('approval_status') == 'approved'
 
     # ------------------------------------------------------------ 聚合只读查询
     def project_task_labor(self, project_id: Optional[Any] = None,
@@ -360,6 +532,13 @@ class LaborService:
                 return conn
         raise LaborError('当前数据源不支持原生连接，无法计算可用产能',
                          rule='RESOURCE_NOT_FOUND')
+
+    def _find_by_origin_key(self, origin_key: str) -> Optional[Dict[str, Any]]:
+        """按非空唯一 `origin_key` 查已有行（幂等重放）。"""
+        rows = self.ds.query(
+            'SELECT id FROM %s WHERE origin_key = ? LIMIT 1'
+            % TIME_ENTRY_TABLE, [origin_key])
+        return rows[0] if rows else None
 
     def _load_one(self, record_id: int, sql: str) -> Optional[Dict[str, Any]]:
         rows = self.ds.query(sql, [record_id])

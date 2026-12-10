@@ -38,7 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--check', default=None,
                         help='只跑指定编号，逗号分隔，如 C1,C5,C10（默认全部 C1–C21）')
     parser.add_argument('--include-p7', action='store_true',
-                        help='开启 C20 / C21（需要 P7 前置字段）')
+                        help='开启 C20 外部工时汇总对账（C21 默认启用，不受此开关控制）')
     parser.add_argument('--json', action='store_true', help='输出机读 JSON')
     parser.add_argument('--strict', action='store_true',
                         help='存在漂移 / 异常 / skipped 时退出码 1')

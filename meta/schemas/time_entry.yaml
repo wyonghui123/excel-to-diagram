@@ -404,6 +404,178 @@ fields:
     ui:
       widget: select
 
+  # §13.11.3 / 决策文档 C5：采集来源 + 幂等键 + 时间切片 + HCM 认定投影
+  - id: source_system
+    name: 来源系统
+    type: string
+    db_column: source_system
+    nullable: true
+    max_length: 20
+    description: 工时采集来源（erp / hcm / hcm_device / device / supplier）；缺省按 erp
+    enum_values:
+      - value: erp
+        label: 本平台
+        color: primary
+        category: active
+        is_initial: true
+      - value: hcm
+        label: HCM 认定
+        color: info
+        category: active
+      - value: hcm_device
+        label: HCM 考勤设备
+        color: warning
+        category: active
+      - value: device
+        label: 外部设备
+        color: warning
+        category: active
+      - value: supplier
+        label: 供应商报送
+        color: success
+        category: active
+    value_help:
+      source:
+        type: enum
+        enum_type_id: source_system
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 工时来源系统
+      filterable: true
+      filter_type: enum
+      filter_label: 来源系统
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: origin_key
+    name: 源系统幂等键
+    type: string
+    db_column: origin_key
+    nullable: true
+    max_length: 120
+    description: "{source_system}:{biz_object}:{object_id}:{event_seq}；非空唯一，防双写 / 重放"
+    semantics:
+      meaning: 源系统幂等键
+      searchable: true
+    ui:
+      widget: text
+
+  - id: started_at
+    name: 开始时间
+    type: datetime
+    db_column: started_at
+    nullable: true
+    description: 工时段开始（与结束时间成对；与 minutes 偏差 ≤ 1 分钟）
+    semantics:
+      meaning: 工时开始时间
+    ui:
+      widget: datetime
+
+  - id: ended_at
+    name: 结束时间
+    type: datetime
+    db_column: ended_at
+    nullable: true
+    description: 工时段结束（跨夜允许；归属日由 HCM day_start_time 判定）
+    semantics:
+      meaning: 工时结束时间
+    ui:
+      widget: datetime
+
+  - id: ot_minutes
+    name: 加班分钟
+    type: integer
+    db_column: ot_minutes
+    nullable: true
+    description: HCM 认定加班分钟（休息日/节假日允许等于 minutes；履约不做 ≤ minutes 校验）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 1440
+        decimal_places: 0
+    semantics:
+      meaning: HCM 认定加班分钟
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+
+  - id: approval_status
+    name: 审批状态
+    type: string
+    db_column: approval_status
+    nullable: true
+    max_length: 20
+    description: HCM 考勤审批状态（六态）；source_system≠hcm 时为空
+    enum_values:
+      - value: not_submitted
+        label: 未提交
+        color: primary
+        category: active
+        is_initial: true
+      - value: submitted
+        label: 已提交
+        color: info
+        category: active
+      - value: approved
+        label: 已认定
+        color: success
+        category: active
+      - value: rejected
+        label: 申诉驳回
+        color: danger
+        category: active
+      - value: cancelled
+        label: 已撤销
+        color: warning
+        category: active
+      - value: expired
+        label: 超期未处理
+        color: warning
+        category: active
+    value_help:
+      source:
+        type: enum
+        enum_type_id: approval_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: HCM 考勤审批状态
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 审批状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+
+  - id: approval_ref
+    name: 审批外部引用
+    type: string
+    db_column: approval_ref
+    nullable: true
+    max_length: 120
+    description: HCM 审批实例弱引用（不建外键）；source_system≠hcm 时为空
+    semantics:
+      meaning: HCM 审批实例引用
+      readonly_always: true
+    ui:
+      widget: text
+      editable: false
+
   - id: note
     name: 备注
     type: string
@@ -446,6 +618,11 @@ indexes:
     name: idx_time_entry_operation
   - fields: [resource_assignment_id]
     name: idx_time_entry_assignment
+  - fields: [origin_key]
+    name: uq_time_entry_origin_key
+    unique: true
+  - fields: [resource_id, started_at]
+    name: idx_time_entry_resource_started
 
 relations:
   - id: time_entry_to_resource

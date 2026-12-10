@@ -7,6 +7,7 @@
   · C9 / C13 服务验收累计（INNER vs LEFT 口径）
   · C10 验收事件流与物化值一致
   · C15 / C16 / C18 / C20 / C21 缺快照 / 缺列 / 未启用时降级 skipped
+  · C20 默认 5 分钟容差；C21 默认启用（跨来源时段重叠）
 
 ALLOW_RAW_SQL: 纯内存 sqlite 建表/插数，不触碰应用库；按 conftest raw-SQL
 守卫的「文件自身声明放行」约定豁免。
@@ -273,14 +274,79 @@ def test_c18_skips_without_detail_table():
     assert 'external_worker_invoices' in check.note
 
 
-def test_c20_c21_skipped_unless_p7_enabled():
+def test_c20_c21_skip_when_precondition_missing():
     report = run(_ds('CREATE TABLE dummy (id INTEGER);'),
                  check_ids=['C20', 'C21'])
 
     checks = _by_id(report)
     assert checks['C20'].status == 'skipped'
-    assert checks['C21'].status == 'skipped'
     assert 'P7' in checks['C20'].note
+    assert checks['C21'].status == 'skipped'
+    assert '缺少列' in checks['C21'].note, 'C21 默认启用，仅因缺列降级'
+
+
+# --------------------------------------------------------------------------
+# C20 / C21（P7）
+# --------------------------------------------------------------------------
+
+TIME_ENTRY_DDL = """
+CREATE TABLE time_entries (
+    id INTEGER PRIMARY KEY,
+    resource_id INTEGER,
+    work_date TEXT,
+    minutes INTEGER,
+    started_at TEXT,
+    ended_at TEXT,
+    source_system TEXT
+);
+"""
+
+
+def test_c20_two_level_reconciliation_tolerance():
+    ds = _ds(TIME_ENTRY_DDL + """
+    CREATE TABLE hcm_time_summaries (
+        resource_id INTEGER, work_date TEXT, approved_minutes INTEGER
+    );
+    """, (
+        ('INSERT INTO hcm_time_summaries VALUES (1, ?, 60)',
+         ('2026-12-09',)),
+        ('INSERT INTO time_entries (id, resource_id, work_date, minutes) '
+         'VALUES (1, 1, ?, 64)', ('2026-12-09',)),
+        ('INSERT INTO hcm_time_summaries VALUES (2, ?, 60)',
+         ('2026-12-09',)),
+        ('INSERT INTO time_entries (id, resource_id, work_date, minutes) '
+         'VALUES (2, 2, ?, 66)', ('2026-12-09',)),
+    ))
+
+    check = _by_id(run(ds, include_p7=True, check_ids=['C20']))['C20']
+
+    assert check.status == 'drift'
+    assert [item['resource_id'] for item in check.findings] == [2], \
+        '±5 分钟内不报警，超过才报警'
+
+
+def test_c21_cross_source_overlap_default_enabled():
+    ds = _ds(TIME_ENTRY_DDL, (
+        ('INSERT INTO time_entries VALUES '
+         "(1, 1, NULL, 120, '2026-12-09 08:00:00', '2026-12-09 10:00:00', 'erp')",
+         ()),
+        ('INSERT INTO time_entries VALUES '
+         "(2, 1, NULL, 120, '2026-12-09 09:00:00', '2026-12-09 11:00:00', 'hcm')",
+         ()),
+        ('INSERT INTO time_entries VALUES '
+         "(3, 1, NULL, 60, '2026-12-09 12:00:00', '2026-12-09 13:00:00', 'erp')",
+         ()),
+        ('INSERT INTO time_entries VALUES '
+         "(4, 1, NULL, 60, '2026-12-09 12:30:00', '2026-12-09 13:30:00', 'erp')",
+         ()),
+    ))
+
+    check = _by_id(run(ds, check_ids=['C21']))['C21']
+
+    assert check.status == 'drift'
+    assert len(check.findings) == 1, '同来源重叠不报警'
+    finding = check.findings[0]
+    assert (finding['left_entry_id'], finding['right_entry_id']) == (1, 2)
 
 
 def test_unknown_check_id_raises():

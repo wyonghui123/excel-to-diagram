@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-10 22:06:47.423119
+-- 生成时间: 2026-12-10 22:39:19.333732
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -9491,6 +9491,13 @@ CREATE TABLE IF NOT EXISTS time_entries (
     entry_type VARCHAR(200) NOT NULL DEFAULT 'manual' CHECK (entry_type IN ('manual', 'timer', 'import')),
     billable INTEGER NOT NULL DEFAULT 1,
     labor_type VARCHAR(200) NOT NULL DEFAULT 'work' CHECK (labor_type IN ('work', 'travel', 'standby', 'training')),
+    source_system VARCHAR(20) CHECK (source_system IN ('erp', 'hcm', 'hcm_device', 'device', 'supplier')),
+    origin_key VARCHAR(120),
+    started_at DATETIME,
+    ended_at DATETIME,
+    ot_minutes INTEGER,
+    approval_status VARCHAR(20) CHECK (approval_status IN ('not_submitted', 'submitted', 'approved', 'rejected', 'cancelled', 'expired')),
+    approval_ref VARCHAR(120),
     note VARCHAR(500),
     created_at DATETIME,
     updated_at DATETIME,
@@ -13521,6 +13528,8 @@ CREATE INDEX IF NOT EXISTS idx_time_entry_resource_date ON time_entries(resource
 CREATE INDEX IF NOT EXISTS idx_time_entry_wo ON time_entries(work_order_id)
 CREATE INDEX IF NOT EXISTS idx_time_entry_operation ON time_entries(work_order_operation_id)
 CREATE INDEX IF NOT EXISTS idx_time_entry_assignment ON time_entries(resource_assignment_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_time_entry_origin_key ON time_entries(tenant_id, origin_key)
+CREATE INDEX IF NOT EXISTS idx_time_entry_resource_started ON time_entries(resource_id, started_at)
 CREATE INDEX IF NOT EXISTS idx_time_entries_tenant ON time_entries(tenant_id)
 
 -- Indexes for 调拨单

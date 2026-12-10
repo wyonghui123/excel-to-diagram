@@ -1,17 +1,25 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 511 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 519 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (385)
+## （根目录） (393)
 
 - [任务分解 — HCM 员工自助门户 P1](tasks-hcm-self-service-portal-p1-2026-12-10.md) · 139 行 · 2026-12-10
 - [HCM 权限投影与席位绑定：实现任务分解](tasks-hcm-permission-projection-2026-12-08.md) · 655 行 · 2026-12-10
 - [研究：项目类型的四层对象模型（商务层 / 履约层 / 主数据层 / 结构配置层）](spec-project-type-object-model-research-2026-10-31.md) · 319 行 · 2026-12-10
-- [通用履约执行体系（多态来源 · 任务编排 · 通道适配）](spec-oms-generic-fulfillment-execution-2026-12-10.md) · 1692 行 · 2026-12-10
+- [通用履约执行体系（多态来源 · 任务编排 · 通道适配）](spec-oms-generic-fulfillment-execution-2026-12-10.md) · 1693 行 · 2026-12-10
 - [HCM 员工自助门户 P1：资质续期 · 收入/离职证明 · 水印与二维码核验](spec-hcm-self-service-portal-p1-2026-12-10.md) · 618 行 · 2026-12-10
 - [HCM 基础主数据与入转调离：实施规格](spec-hcm-core-master-data-hire-transfer-exit-2026-12-08.md) · 646 行 · 2026-12-10
+- [HCM 考勤与假勤（Attendance & Leave）：实施规格](spec-hcm-attendance-leave-2026-12-10.md) · 1004 行 · 2026-12-10
+- [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 192 行 · 2026-12-10
+- [Workday 考勤深研：Time Tracking / Absence / Scheduling](research-workday-attendance-2026-12-10.md) · 445 行 · 2026-12-10
+- [全球与亚洲头部考勤产品研究：能力对标与遗漏补充](research-global-attendance-products-2026-12-10.md) · 153 行 · 2026-12-10
+- [Oracle Fusion 考勤深研：Absence / Time & Labor / Scheduling](research-fusion-attendance-2026-12-10.md) · 363 行 · 2026-12-10
+- [中国头部考勤/假勤产品方案研究](research-cn-attendance-products-2026-12-10.md) · 354 行 · 2026-12-10
+- [HCM 考勤 ↔ 履约执行：跨域契约决策](decision-hcm-fulfillment-boundary-2026-12-10.md) · 160 行 · 2026-12-10
+- [考勤与假勤：Fusion / Workday 对标与八项拍板建议](decision-hcm-attendance-2026-12-10.md) · 229 行 · 2026-12-10
 - [HCM 员工自助与审批门户：实现任务分解](tasks-hcm-self-service-portal-2026-12-09.md) · 325 行 · 2026-12-09
 - [人员信息、资质、外派与外部用工：实施规格](spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md) · 1040 行 · 2026-12-09
 - [HCM 员工自助与审批门户：实施规格](spec-hcm-employee-self-service-portal-2026-12-09.md) · 524 行 · 2026-12-09

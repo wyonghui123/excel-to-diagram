@@ -92,7 +92,7 @@ class TestTimeEntrySchema:
         assert constraint['lte'] == 1440
         assert constraint['decimal_places'] == 0
 
-    def test_five_indexes(self):
+    def test_indexes(self):
         raw = _load_raw('time_entry')
         expected = {
             'idx_time_entry_task_date': ['project_task_id', 'work_date'],
@@ -100,11 +100,14 @@ class TestTimeEntrySchema:
             'idx_time_entry_wo': ['work_order_id'],
             'idx_time_entry_operation': ['work_order_operation_id'],
             'idx_time_entry_assignment': ['resource_assignment_id'],
+            'uq_time_entry_origin_key': ['origin_key'],
+            'idx_time_entry_resource_started': ['resource_id', 'started_at'],
         }
         for name, fields in expected.items():
             index = _index(raw, name)
             assert index is not None, name
             assert index['fields'] == fields, name
+        assert _index(raw, 'uq_time_entry_origin_key')['unique'] is True
 
     def test_five_true_foreign_keys(self):
         raw = _load_raw('time_entry')
@@ -127,7 +130,11 @@ class TestTimeEntrySchema:
                        'work_order_id INTEGER', 'work_order_operation_id INTEGER',
                        'resource_assignment_id INTEGER',
                        "entry_type VARCHAR(200) NOT NULL DEFAULT 'manual'",
-                       'billable INTEGER NOT NULL DEFAULT 1', 'note VARCHAR(200)'):
+                       'billable INTEGER NOT NULL DEFAULT 1',
+                       'source_system VARCHAR(20)', 'origin_key VARCHAR(120)',
+                       'started_at DATETIME', 'ended_at DATETIME',
+                       'ot_minutes INTEGER', 'approval_status VARCHAR(20)',
+                       'approval_ref VARCHAR(120)', 'note VARCHAR(500)'):
             assert column in sql, column
         for fk in ('FOREIGN KEY (resource_id) REFERENCES resources(id)',
                    'FOREIGN KEY (project_task_id) REFERENCES project_tasks(id)',
@@ -191,6 +198,13 @@ CREATE TABLE time_entries (
     resource_assignment_id INTEGER,
     entry_type TEXT DEFAULT 'manual',
     billable INTEGER DEFAULT 1,
+    source_system TEXT,
+    origin_key TEXT,
+    started_at TEXT,
+    ended_at TEXT,
+    ot_minutes INTEGER,
+    approval_status TEXT,
+    approval_ref TEXT,
     note TEXT,
     created_at TEXT,
     updated_at TEXT
@@ -338,3 +352,139 @@ class TestLaborServiceRules:
         assert row['created_at'] and row['updated_at']
         assert row['work_date'] == _payload()['work_date']
         assert row['minutes'] == 60
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# P7 / 验收 47–52：来源幂等、时间切片、HCM 投影、三级开关
+# ─────────────────────────────────────────────────────────────────────────────
+
+class TestP7HcmTimeSync:
+
+    def test_验收47_origin_key_重复写入幂等(self):
+        conn = _db()
+        svc = _svc(conn)
+        key = 'erp:work_order:21:e1'
+        first = svc.record_time(_payload(origin_key=key))
+        assert first['id'] > 0
+        second = svc.record_time(_payload(origin_key=key, minutes=120))
+        assert second == {'id': first['id'], 'idempotent': True}
+        assert conn.execute('SELECT COUNT(*) FROM time_entries').fetchone()[0] == 1
+
+    def test_验收47_origin_key_格式校验(self):
+        conn = _db()
+        for bad in ('a:b:c', ':b:c:d', 'erp::c:d', 'x' * 121):
+            with pytest.raises(LaborError) as err:
+                _svc(conn).record_time(_payload(origin_key=bad))
+            assert err.value.rule == 'ST_ORIGIN_KEY_INVALID', bad
+
+    def test_来源系统缺省与前缀一致性(self):
+        conn = _db()
+        svc = _svc(conn)
+        row = _row(conn, svc.record_time(_payload())['id'])
+        assert row['source_system'] == 'erp'
+        assert row['origin_key'] is None
+
+        row = _row(conn, svc.record_time(
+            _payload(origin_key='hcm:attendance:88:e1'))['id'])
+        assert row['source_system'] == 'hcm', '缺省时按 origin_key 前缀推导'
+
+        with pytest.raises(LaborError) as err:
+            svc.record_time(_payload(source_system='devices'))
+        assert err.value.rule == 'ST_SOURCE_INVALID'
+
+        with pytest.raises(LaborError) as err:
+            svc.record_time(_payload(source_system='erp',
+                                     origin_key='hcm:attendance:88:e1'))
+        assert err.value.rule == 'ST_ORIGIN_KEY_INVALID'
+
+    def test_验收48_起止时间与分钟偏差(self):
+        conn = _db()
+        svc = _svc(conn)
+        row = _row(conn, svc.record_time(_payload(
+            minutes=60, started_at='2026-12-09 08:00:00',
+            ended_at='2026-12-09 09:01:00'))['id'])
+        assert row['started_at'] == '2026-12-09 08:00:00'
+        assert row['ended_at'] == '2026-12-09 09:01:00'
+
+        with pytest.raises(LaborError) as err:
+            svc.record_time(_payload(
+                minutes=60, started_at='2026-12-09 08:00:00',
+                ended_at='2026-12-09 09:02:00'))
+        assert err.value.rule == 'ST_TIME_WINDOW_MISMATCH'
+
+        with pytest.raises(LaborError) as err:
+            svc.record_time(_payload(started_at='2026-12-09 08:00:00'))
+        assert err.value.rule == 'ST_TIME_WINDOW_INVALID'
+
+        with pytest.raises(LaborError) as err:
+            svc.record_time(_payload(
+                minutes=60, started_at='2026-12-09 09:00:00',
+                ended_at='2026-12-09 08:00:00'))
+        assert err.value.rule == 'ST_TIME_WINDOW_INVALID'
+
+    def test_验收49_off_默认拒绝投影写入(self, monkeypatch):
+        monkeypatch.delenv('HCM_TIME_SYNC', raising=False)
+        conn = _db()
+        with pytest.raises(LaborError) as err:
+            _svc(conn).record_time(_payload(source_system='hcm', ot_minutes=30))
+        assert err.value.rule == 'ST_HCM_SYNC_DISABLED'
+
+    def test_验收49_read_仅允许_hcm_投影(self, monkeypatch):
+        monkeypatch.setenv('HCM_TIME_SYNC', 'read')
+        conn = _db()
+        svc = _svc(conn)
+        with pytest.raises(LaborError) as err:
+            svc.record_time(_payload(source_system='erp', ot_minutes=30))
+        assert err.value.rule == 'ST_HCM_PROJECTION_FORBIDDEN'
+
+        row = _row(conn, svc.record_time(_payload(
+            source_system='hcm', ot_minutes=30,
+            approval_status='approved', approval_ref='HCM-AP-1'))['id'])
+        assert row['ot_minutes'] == 30
+        assert row['approval_status'] == 'approved'
+        assert row['approval_ref'] == 'HCM-AP-1'
+
+    def test_验收49_审批状态六态词表(self, monkeypatch):
+        monkeypatch.setenv('HCM_TIME_SYNC', 'read')
+        conn = _db()
+        with pytest.raises(LaborError) as err:
+            _svc(conn).record_time(_payload(
+                source_system='hcm', approval_status='done'))
+        assert err.value.rule == 'ST_APPROVAL_STATUS_INVALID'
+
+    def test_验收50_休息日加班允许等于分钟(self, monkeypatch):
+        monkeypatch.setenv('HCM_TIME_SYNC', 'read')
+        conn = _db()
+        row = _row(conn, _svc(conn).record_time(_payload(
+            source_system='hcm', minutes=480, ot_minutes=480))['id'])
+        assert row['ot_minutes'] == 480, '不做 ot_minutes ≤ minutes 硬校验'
+
+        with pytest.raises(LaborError) as err:
+            _svc(conn).record_time(_payload(source_system='hcm', ot_minutes=1441))
+        assert err.value.rule == 'ST_TIME_INVALID'
+
+    def test_验收51_authoritative_只认已认定(self, monkeypatch):
+        conn = _db()
+        svc = _svc(conn)
+        monkeypatch.setenv('HCM_TIME_SYNC', 'authoritative')
+        assert svc.effective_billable(
+            {'billable': 1, 'approval_status': 'approved'}) is True
+        assert svc.effective_billable(
+            {'billable': 1, 'approval_status': 'submitted'}) is False
+        assert svc.effective_billable(
+            {'billable': 0, 'approval_status': 'approved'}) is False
+
+        monkeypatch.setenv('HCM_TIME_SYNC', 'read')
+        assert svc.effective_billable(
+            {'billable': 1, 'approval_status': 'submitted'}) is True
+
+    def test_验收52_off_新字段为空(self, monkeypatch):
+        monkeypatch.delenv('HCM_TIME_SYNC', raising=False)
+        conn = _db()
+        row = _row(conn, _svc(conn).record_time(_payload(
+            started_at='2026-12-09 08:00:00',
+            ended_at='2026-12-09 09:00:00'))['id'])
+        assert row['source_system'] == 'erp'
+        assert row['ot_minutes'] is None
+        assert row['approval_status'] is None
+        assert row['approval_ref'] is None

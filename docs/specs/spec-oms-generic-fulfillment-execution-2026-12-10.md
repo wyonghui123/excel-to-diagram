@@ -904,7 +904,7 @@ back-to-back 示例：创建 PO → 为需求预留 PO → 收货入仓。结论
 | C17 | 工时单与工时明细不符 | `timesheet.total_hours ≠ Σ time_entry.minutes / 60`（同一 `external_work_order_id` 下） |
 | C18 | 外包结算金额与明细不符 | `external_worker_invoice.amount ≠ Σ(明细行金额)`（`source_timesheet_ids` 仅索引） |
 | C19 | 开票投影与发票行不符 | `billing_plan.billed_qty / billed_amount ≠ Σ customer_invoice_lines`（字段存在时） |
-| C20 | 薪酬 / 考勤侧工时汇总与本平台工时不符 | HCM 侧工时汇总（外部口径）`Σ approved_minutes ≠ Σ time_entry.minutes`（同 `resource_id` / `work_date` 区间）；随 P7 启用 |
+| C20 | 薪酬 / 考勤侧工时汇总与本平台工时两级对账 | ①原始对账：`Σ raw_punch_minutes ≈ Σ time_entry.minutes`（发现漏打卡/重复报工）；②认定对账：`Σ approved_minutes = Σ time_entry.minutes - break - rounding`（发薪与计费一致性）。两级容差默认 5 分钟/人/日（`reconciliation_tolerance_minutes`），净工时不再要求等于原始分钟；随 P7 启用 |
 | C21 | 同人时段重叠跨来源双录 | 存在两条 `time_entry`：`resource_id` 相同、`started_at/ended_at` 区间重叠、`source_system` 不同（见 §13.11.5） |
 
 > 新增巡检必须先在本表登记编号，再在所属章节写判据；已有编号不得重排（跨章节引用稳定性优先）。
@@ -957,7 +957,7 @@ back-to-back 示例：创建 PO → 为需求预留 PO → 收货入仓。结论
 33. 数量 / 状态 / 验收 / 开票 / 工时五类写入口在静态扫描白名单外零写入（§13.8.1）。
 34. C1–C19 聚合巡检在影子期与切换后均恒为 0。
 35. 采购实收只经 `receipt_lines`；`delivery_lines` 无新增采购写入路径（存量仅只读兼容，F1）。
-36. 工时与外包结算恒等式成立（C17 / C18）；差旅工时是否计费由参数决定，默认不计入可计费工时。
+36. 工时与外包结算恒等式成立（C17 / C18）；差旅工时是否计费由参数决定，默认不计入可计费工时；C20 采用「原始 / 认定两级对账 + 默认 5 分钟容差」，不要求净工时等于原始分钟。
 
 ### 13.9 内外工时与执行对象：统一边界
 
@@ -1099,12 +1099,12 @@ back-to-back 示例：创建 PO → 为需求预留 PO → 收货入仓。结论
 
 | 字段 | 类型 | 说明 | 必要性 |
 |---|---|---|---|
-| `source_system` | string | `erp`（本平台）/ `hcm` / `device` / `supplier` | 区分采集方，供归一与对账 |
-| `origin_key` | string | 源系统唯一键（`{source_system}:{source_id}`），唯一索引（非空时） | 防双写 / 重放（落实 F12） |
+| `source_system` | string | `erp`（本平台）/ `hcm` / `hcm_device` / `device` / `supplier`（设备打卡统一 `hcm_device`） | 区分采集方，供归一与对账 |
+| `origin_key` | string | 源系统唯一键（`{source_system}:{biz_object}:{object_id}:{event_seq}`，≤ 120 字符），唯一索引（非空时） | 防双写 / 重放（落实 F12） |
 | `started_at` / `ended_at` | datetime | 起止时刻；与 `minutes` 同时存在时校验 `minutes ≈ (ended-started)/60` | 考勤时段判定、重叠检测（F13） |
 | `labor_type` | string | `work` / `travel` / `standby` / `training`（G-13b） | 差旅与待命口径 |
-| `ot_minutes` | number | 加班分钟数（≤ `minutes`），由 HCM 认定回填；未接入时为空 | 加班成本与合规（F14） |
-| `approval_status` / `approval_ref` | string | HCM 考勤审批状态与外部实例弱引用；`source_system≠hcm` 时为空 | 只读投影，不自建审批（F15） |
+| `ot_minutes` | number | 加班分钟数，**HCM 认定值**（休息日/节假日/跨夜班允许 `ot_minutes = minutes`，不做 `≤ minutes` 硬校验）；未接入时为空 | 加班成本与合规（F14） |
+| `approval_status` / `approval_ref` | string | HCM 考勤审批状态（`not_submitted/submitted/approved/rejected/cancelled/expired`）与外部实例弱引用；`source_system≠hcm` 时为空 | 只读投影，不自建审批（F15） |
 
 不新增：费率列（F10）、请假工时行（请假只走 `resource_availability`）、第二张工时表。
 
@@ -1120,7 +1120,7 @@ back-to-back 示例：创建 PO → 为需求预留 PO → 收货入仓。结论
 
 - **不改变**：§13.9 的 A/B/C 分治、§13.8 的五类写入口红线、`time_entry` 仍是工时唯一事实、`timesheet` 仍是外部劳务结算。
 - **改变**：`time_entry` 从"只记日期+分钟"升级为"**时间事件**"（起止 + 来源 + 加班 + 审批投影），G-13b 的 `labor_type` 与 `ot_minutes` 正交。
-- **新增巡检 C21**：同一 `resource_id` 的 `time_entry` 时段重叠（`started_at < 另一条.ended_at AND ended_at > 另一条.started_at`），且 `source_system` 不同 → 疑似双录。
+- **新增巡检 C21**：同一 `resource_id` 的 `time_entry` 时段重叠（`started_at < 另一条.ended_at AND ended_at > 另一条.started_at`），且 `source_system` 不同 → 疑似双录（实装后**默认启用**，不依赖 `--include-p7`）。
 - **开关**：`hcm_time_sync` = `off`（默认，全量本地）| `read`（L2 只读投影：带回加班与审批状态）| `authoritative`（计费/成本只认 L2 已认定工时）。迁移不阻断：`off` 时新字段为空，行为与现状一致。
 
 ##### 13.11.6 验收（编号 47–52）
@@ -1128,7 +1128,7 @@ back-to-back 示例：创建 PO → 为需求预留 PO → 收货入仓。结论
 47. `source_system` + `origin_key` 唯一：同键重复导入幂等返回原记录，不新增行。
 48. 有 `started_at/ended_at` 的记录，`minutes` 与时长偏差 ≤ 1 分钟；缺失时按 `minutes` 正常记账。
 49. 同一人员同一时段存在两条不同 `source_system` 的工时 → C21 报警，不自动合并。
-50. `ot_minutes ≤ minutes`；`ot_minutes` 只能由 `source_system='hcm'` 的回填或人工审批写入。
+50. `ot_minutes` 由 HCM 回填（`source_system='hcm'`）；履约不做 `ot_minutes ≤ minutes` 硬校验，上限由 HCM 当日认定工时决定（休息日/节假日允许 `ot_minutes = minutes`）。
 51. `hcm_time_sync=authoritative` 时，未获 HCM 认定的工时不计费（`billable` 保留但不进计费汇总）。
 52. 请假不产生 `time_entry`；`resource_availability(source='hr')` 与休假时段一致。
 
@@ -1152,12 +1152,13 @@ back-to-back 示例：创建 PO → 为需求预留 PO → 收货入仓。结论
 | 薪酬发放 | **主**（本方案不涉及） | 不参与 | 无 |
 | 对账巡检 | 提供 HCM 侧工时汇总口径 | C20 / C21 | 差异处理流程 |
 
-##### 13.12.2 HCM 侧应交付的 4 个能力
+##### 13.12.2 HCM 侧应交付的 5 个能力
 
-1. **工时认定结果回传**（HCM → 履约）：按 `origin_key` 回填 `approved_minutes`、`ot_minutes`、`approval_status`（`not_submitted / submitted / approved / rejected`）、`approval_ref`、`decided_at`、`revision`。语义：**只回填认定结果，不新建工时**；`revision` 递增表示修正，历史版本保留。
+1. **工时认定结果回传**（HCM → 履约）：按 `origin_key` 回填 `approved_minutes`、`ot_minutes`、`approval_status`（`not_submitted / submitted / approved / rejected / cancelled / expired`）、`approval_ref`、`decided_at`、`revision`。语义：**只回填认定结果，不新建工时**；`revision` 递增表示修正，历史版本保留。
 2. **可用性 / 缺勤投影**（HCM → 履约）：`resource_id`、`start_at`、`end_at`、`availability_type='unavailable'`、`reason_code`（假别）、`source='hr'`、`external_ref`。语义：按 `(resource_id, start_at, availability_type, external_ref)` 幂等 upsert；撤销用缩短 `end_at`，不物理删。
 3. **人员主数据与状态变更**（HCM → 履约）：员工入离职 / 调岗 → `resource` 状态与可用性；外协 `external_worker.status`（onboarding / active / offboarding / terminated）→ 必须联动停用 `resource` 派工资格。
 4. **（可选）考勤终端时间接入**（HCM/终端 → 履约 L1）：若打卡需要落到工序成本，以 `source_system='hcm_device'` 写入 `time_entry` 并携带作业锚点；**无作业锚点的打卡只留 HCM**（考勤口径），不进履约域。
+5. **证据源标注与日结果冻结回传**（HCM → 履约）：`attendance_daily_result` 增 `evidence_source`（`PUNCH / TIME_ENTRY / MIXED / MANUAL`）与 `review_status`（`OPEN / FROZEN / DISPUTED / CANCELLED`）。语义：`approved` = 日结果冻结（`calc_version` 定版）、`rejected` = 异常申诉驳回、`cancelled` = 申请撤销、`expired` = 超期未处理；事件补 `attendance.daily.frozen` / `attendance.daily.disputed`。无打卡时按 `punch > time_entry > MANUAL` 优先级回退。
 
 HCM **不需要**做：任务 / 工序状态、`time_entry` 记录、成本归集、服务计费、`timesheet` 审批、任何 pay rate 输出。
 
@@ -1203,7 +1204,7 @@ HCM **不需要**做：任务 / 工序状态、`time_entry` 记录、成本归�
 P7 开工前与 HCM Agent 书面确认的 3 个冻结点：
 
 - **F-1 `origin_key` 格式**：`{source_system}:{业务对象}:{对象id}:{事件序号}`，全局唯一，长度 ≤ 120（与 `tasks.origin_key` 对齐）。
-- **F-2 审批状态词表**：`not_submitted / submitted / approved / rejected`；与 `timesheet.status`（劳务结算）不复用。
+- **F-2 审批状态词表**：`not_submitted / submitted / approved / rejected / cancelled / expired`；`approved` = 日结果冻结、`rejected` = 异常申诉驳回、`cancelled` = 申请撤销、`expired` = 超期未处理；与 `timesheet.status`（劳务结算）不复用。
 - **F-3 假别映射**：HCM 假别 → `resource_availability.reason_code` + `availability_type='unavailable'`。
 
 ##### 13.13.2 本轮整体复核结论
