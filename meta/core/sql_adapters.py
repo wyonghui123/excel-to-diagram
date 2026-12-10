@@ -821,6 +821,9 @@ class SQLiteAdapter(SQLDataSource):
         self._write_queue = None
         self._db_path = None
         self._slow_query_logger = None
+        # [TEST-EFF P1-5] 惰性重连的实例锁: 防止并发线程在 _pool 为 None 时
+        # 各自 _connect_pool 建出两个池（check-then-act 双建）。
+        self._ensure_pool_lock = threading.Lock()
 
     @property
     def slow_query_logger(self):
@@ -940,14 +943,31 @@ class SQLiteAdapter(SQLDataSource):
         实例被移出缓存并 disconnect 后，下一次 execute/batch_insert/
         begin_transaction 不能直接抛 ``'NoneType' object has no attribute``。
         重连只恢复连接，不改变缓存归属；下次 get_data_source 按需创建规范实例。
+
+        [TEST-EFF P1-5 加固] 并发安全 + 收尾守卫:
+        - 实例锁 + 双重检查: 两个线程同时发现 ``_pool is None`` 时只有先拿锁的
+          线程会建池，另一个直接复用，避免双建连接池 / 双起写线程。
+        - shutdown 守卫: 进程收尾后残留 daemon 线程不得再复活连接池（否则重新
+          占句柄，引发退出阶段泄漏 / WinError 32）；需由 get_data_source 建新
+          实例时复位标志后才能重连。
         """
         if self._pool is not None:
             return
-        if not self._db_path:
-            raise RuntimeError("SQLite adapter disconnected and no db_path recorded")
-        logger.warning("[datasource] reconnect evicted SQLite adapter: %s", self._db_path)
-        self._connect_pool(self._db_path)
-        self._last_used = time.time()
+        with self._ensure_pool_lock:
+            if self._pool is not None:  # 双重检查: 等锁期间可能已被其它线程建好
+                return
+            from meta.core.datasource import is_data_sources_shutdown
+
+            if is_data_sources_shutdown():
+                raise RuntimeError(
+                    "data sources already shut down; refusing lazy reconnect "
+                    "for {0}".format(self._db_path)
+                )
+            if not self._db_path:
+                raise RuntimeError("SQLite adapter disconnected and no db_path recorded")
+            logger.warning("[datasource] reconnect evicted SQLite adapter: %s", self._db_path)
+            self._connect_pool(self._db_path)
+            self._last_used = time.time()
         try:
             from meta.core.datasource import (
                 DataSourceType as _DST,

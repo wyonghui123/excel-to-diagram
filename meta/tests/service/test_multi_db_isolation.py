@@ -172,8 +172,10 @@ class TestShutdownOrchestration:
         assert set(summary["db_paths"]) == {platform, app_a}
         assert summary["errors"] == []
         # 两个库的写线程都必须被停掉 —— 改造前只有平台库会被处理
-        assert not ds_platform._write_queue.is_running
-        assert not ds_app._write_queue.is_running
+        # 注: 收尾会调用 adapter.disconnect() 清空引用（c666cf8a 修 WinError 32），
+        # 因此 _write_queue 也可能已是 None —— 与「已停止」等价。
+        assert ds_platform._write_queue is None or not ds_platform._write_queue.is_running
+        assert ds_app._write_queue is None or not ds_app._write_queue.is_running
 
     def test_primary_already_in_cache_is_not_double_processed(
         self, enable_write_queue, two_db_paths

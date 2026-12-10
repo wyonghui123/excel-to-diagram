@@ -32,6 +32,19 @@ _data_source_cache_stats = {
     "boot_time": time.time(),
 }
 
+# [TEST-EFF P1-5] 收尾窗口守卫: shutdown_all_data_sources() 置 True 后，
+# 残留 daemon 线程（run_server / run_connection）不得再经 _ensure_pool
+# 惰性重连复活已关闭的连接池 —— 否则会在进程退出阶段重新占句柄，
+# 导致「service 已收尾、句柄又出现」的泄漏 / WinError 32。
+# get_data_source() 建新实例时复位为 False，保证同一进程内
+# 「中途 shutdown → 后续合法重建」场景（如多库隔离测试）仍可工作。
+_data_sources_shutdown = False
+
+
+def is_data_sources_shutdown() -> bool:
+    """是否已进入数据源收尾窗口（供 _ensure_pool 守卫使用）。"""
+    return _data_sources_shutdown
+
 # [V007.24] 异常类型: 检测 fd 泄漏
 class DataSourceLeakError(RuntimeError):
     """[V007.24] 多个 data_source instance 共存 - 可能 fd 泄漏"""
@@ -603,6 +616,10 @@ def get_data_source(source_type: str, **kwargs) -> DataSource:
 
         if hit_instance is None:
             _data_source_cache_stats["misses"] += 1
+            # 有新实例创建 = 明确的业务重连需求，复位收尾窗口守卫，
+            # 避免「测试中途 shutdown 后同进程后续合法建连被永久拒绝」。
+            global _data_sources_shutdown
+            _data_sources_shutdown = False
             new_instance = DataSourceFactory.create(dst, **kwargs)
             # [V007.24] 自动 connect (确保 is_connected=True, 才能 cache)
             try:
@@ -672,6 +689,7 @@ def list_data_source_instances() -> list:
 # [V007.24] 新增函数: 清空缓存 (仅测试用)
 def _clear_data_source_cache_for_testing() -> None:
     """[V007.24] 清空缓存 (仅测试用)"""
+    global _data_sources_shutdown
     with _data_source_cache_lock:
         for ds in _data_source_cache.values():
             try:
@@ -680,6 +698,8 @@ def _clear_data_source_cache_for_testing() -> None:
                 pass
         _data_source_cache.clear()
         _data_source_cache_stats["instance_count"] = 0
+        # 重置收尾守卫: 测试间隔离，允许后续用例重新建连
+        _data_sources_shutdown = False
 
 
 # [V007.24] 新增函数: 获取缓存统计
@@ -887,6 +907,11 @@ def shutdown_all_data_sources(timeout: float = 30.0,
         —— 返回结构可断言，便于测试与运维日志。
     """
     import sqlite3
+
+    # 进入收尾窗口：此后残留 daemon 线程不得再经 _ensure_pool 复活连接池。
+    # 由 get_data_source 新建实例时复位（见 miss 分支）。
+    global _data_sources_shutdown
+    _data_sources_shutdown = True
 
     with _data_source_cache_lock:
         targets = [(key[1], ds) for key, ds in _data_source_cache.items()]

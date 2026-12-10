@@ -1013,10 +1013,11 @@ def _build_env(args, trace_id: str) -> dict:
     env.setdefault('META_LOG_LEVEL', 'WARNING')  # 测试时降噪: 服务端 INFO 日志不进终端
     env['PROGRESS_FILE'] = str(_progress_path(trace_id))
     # [TEST-EFF P1-5] 有界数据源缓存：每个测试文件一个临时库，连接池不设上限时
-    # 内存随模块数线性增长（4 worker 实测 4.1GB 被内存熔断）。只淘汰空闲超过
-    # DS_CACHE_IDLE_SEC 且不在事务中的实例，活跃模块的库不受影响。
+    # 内存随模块数线性增长（4 worker 实测 4.1GB 被内存熔断）。内存上限由
+    # DS_CACHE_MAX=8 决定；空闲阈值只控制额外淘汰频率 —— 设大（30s）可减少
+    # 「淘汰→外部持有者惰性重连」的抖动，对 SQLite 更温和（改动前 5s 过于激进）。
     env.setdefault('DS_CACHE_MAX', '8')
-    env.setdefault('DS_CACHE_IDLE_SEC', '5')
+    env.setdefault('DS_CACHE_IDLE_SEC', '30')
     # [TEST-EFF P1-6] 本轮 failed nodeid 明细, 供 --failed 精确重跑
     env['FAILED_TESTS_FILE'] = str(_failed_path(trace_id))
     if args.json:
@@ -1057,10 +1058,11 @@ def run_pytest(cmd: list, args) -> dict:
 
     # [TEST-EFF P2] 内存熔断 + 整体超时: 用 Popen 轮询进程树 RSS, 超限即定向终止,
     # 避免测试把整机内存/commit 吃光导致 IDE 卡死。关闭: TEST_MEM_LIMIT_MB=0
+    # 默认 6144MB: 4 worker 实测峰值 3.81GB，4096 只余 ~300MB 缓冲过紧，易误熔断。
     try:
-        mem_limit_mb = int(os.environ.get('TEST_MEM_LIMIT_MB', '4096') or 0)
+        mem_limit_mb = int(os.environ.get('TEST_MEM_LIMIT_MB', '6144') or 0)
     except ValueError:
-        mem_limit_mb = 4096
+        mem_limit_mb = 6144
     # [TEST-EFF P2-2 R10] 卡死看门狗: pytest.ini 已移除全局 --timeout (每用例一个
     # Timer 线程, 资源紧张时 timer.start() 抛 can't start new thread 直接整轮崩)。
     # 这里改为看进度文件心跳: 超过 TEST_STALL_TIMEOUT 秒没有新 report 即判卡死,
