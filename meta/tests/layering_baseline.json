@@ -145,7 +145,8 @@
           "^supplier_",
           "^sourcing_",
           "^requisition_",
-          "^subcontract_"
+          "^subcontract_",
+          "^outsourcing_"
         ],
         "schema_patterns": [
           "^purchase_",
@@ -1516,12 +1517,6 @@
         "owner": "platform",
         "since": "2026-12-09"
       },
-      "pickup": {
-        "domain": "D03",
-        "layer": "L4",
-        "owner": "platform",
-        "since": "2026-12-09"
-      },
       "preview": {
         "domain": "P06",
         "layer": "L0",
@@ -1690,11 +1685,23 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "service": {
+        "domain": "D07",
+        "layer": "L1",
+        "owner": "platform",
+        "since": "2026-12-10"
+      },
       "sourcing": {
         "domain": "D02",
         "layer": "L4",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "outsourcing": {
+        "domain": "D02",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-10"
       },
       "stage_indicator": {
         "domain": "P06",
@@ -1917,6 +1924,18 @@
         "layer": "L0",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "attendance": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-10"
+      },
+      "absence": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-10"
       }
     },
     "schema_domain_exceptions": [],
@@ -1995,6 +2014,9 @@
       "D06": {
         "L1": 16,
         "L2": 1
+      },
+      "D07": {
+        "L4": 1
       },
       "D08": {
         "L5": 2
@@ -2184,6 +2206,11 @@
           "^employee_service",
           "^employee_compliance_service",
           "^compliance_record_service$",
+          "^attendance_",
+          "^absence_",
+          "^overtime_",
+          "^comp_time_",
+          "^payroll_input_",
           "^employee_mobility_service$",
           "^employee_lifecycle",
           "^employee_self_service_service$",
@@ -2211,6 +2238,7 @@
           "^revision_guard$",
           "^fulfillment_routing_service$",
           "^fulfillment_templates$",
+          "^service_acceptance_facts$",
           "^commitment_policies$",
           "^sales_config_guard_service$",
           "^sales_config_guard_interceptor$",
@@ -2220,7 +2248,8 @@
           "^contract_clause_rule",
           "^master_data_change_interceptor$",
           "^user_group_service$",
-          "^task_"
+          "^task_",
+          "^service_coverage_service$"
         ],
         "may_import": [
           "L0",
@@ -2348,6 +2377,8 @@
           "^requisition_",
           "^sourcing_",
           "^allocation_",
+          "^outsourcing_guard_service$",
+          "^service_acceptance_service$",
           "^stock_",
           "^wave_",
           "^demand_",
