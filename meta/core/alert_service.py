@@ -135,6 +135,8 @@ class AlertService:
         self._groups: Dict[str, AlertGroup] = {}
         self._platform_sends: List[float] = []
         self._flusher_started = False
+        self._flusher_thread: Optional[threading.Thread] = None
+        self._stop_event = threading.Event()
         self._last_cleanup = 0.0
         self._table_ready = False
 
@@ -494,16 +496,29 @@ class AlertService:
             if self._flusher_started:
                 return
             self._flusher_started = True
+        self._stop_event.clear()
         thread = threading.Thread(target=self._flusher_loop, name='alert-flusher', daemon=True)
+        self._flusher_thread = thread
         thread.start()
 
+    def _stop_flusher(self) -> None:
+        """停止后台线程并等待退出（测试/应用关闭用）。"""
+        with self._lock:
+            self._stop_event.set()
+            self._flusher_started = False
+            thread = self._flusher_thread
+            self._flusher_thread = None
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2.0)
+
     def _flusher_loop(self) -> None:
-        while True:
+        while not self._stop_event.is_set():
             try:
                 self.flush()
             except Exception as e:  # pragma: no cover
                 logger.warning('[Alert] flush loop error: %s', e)
-            time.sleep(FLUSH_INTERVAL_SECONDS)
+            if self._stop_event.wait(FLUSH_INTERVAL_SECONDS):
+                break
 
     # ── 运维查询 ──────────────────────────────────────────────────────────
     def list_alerts(self, status: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
@@ -646,8 +661,21 @@ def start_alert_flusher() -> None:
         logger.warning('[Alert] start flusher failed: %s', e)
 
 
+def stop_alert_flusher() -> None:
+    """停止后台聚合/重试线程（测试/应用关闭用）。"""
+    service = _service
+    if service is None:
+        return
+    try:
+        service._stop_flusher()
+    except Exception as e:  # pragma: no cover
+        logger.warning('[Alert] stop flusher failed: %s', e)
+
+
 def reset_alert_service() -> None:
-    """仅测试使用：清空内存状态。"""
+    """仅测试使用：停止旧线程并清空内存状态。"""
     global _service
     with _service_lock:
+        if _service is not None:
+            _service._stop_flusher()
         _service = AlertService()

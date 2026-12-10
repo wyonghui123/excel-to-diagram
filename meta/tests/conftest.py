@@ -979,8 +979,21 @@ def _shutdown_test_resources():
     """[TEST-EFF P0-3] 显式收尾：顺序与 server._cleanup_resources 一致。
 
     P0-2 之后测试进程不再注册生产 atexit，因此这里必须自己关：
-    先停事件投递（内部 set + join(5s) + 置 None），再关所有数据源。
+    先停后台轮询线程（它们持有 DB 句柄，不停会阻塞 worker_db 删除），
+    再停事件投递（内部 set + join(5s) + 置 None），最后关所有数据源。
     """
+    # [TEST-EFF P1-3] 后台轮询线程必须在关数据源之前停止，
+    # 否则 worker_db 删除报 WinError 32，且长跑 worker 内持续累积。
+    for _label, _mod, _fn in (
+        ('alert_flusher', 'meta.core.alert_service', 'stop_alert_flusher'),
+        ('monitor_runner', 'meta.core.monitor_runner', 'stop_monitor_runner'),
+        ('audit_retry_worker', 'meta.services.audit_retry_worker', 'stop_audit_retry_worker'),
+    ):
+        try:
+            import importlib
+            getattr(importlib.import_module(_mod), _fn)()
+        except Exception as e:  # noqa: BLE001 - 收尾失败不阻塞退出
+            logger.warning("[TEST-EFF] stop_%s failed: %s", _label, e)
     try:
         from meta.core.event_outbox import stop_event_dispatcher
         stop_event_dispatcher()
@@ -1003,6 +1016,15 @@ def _report_leaked_threads():
         return
     logger.warning("[TEST-EFF] 残留线程 %d 个: %s", len(leaked),
                    [(t.name, t.daemon, t.is_alive()) for t in leaked[:10]])
+    if os.environ.get('TEST_DUMP_THREAD_STACKS') == '1':
+        import sys
+        import traceback
+        frames = sys._current_frames()
+        for t in leaked:
+            frame = frames.get(t.ident)
+            if frame is not None:
+                logger.warning("[TEST-EFF] thread %s stack:\n%s", t.name,
+                               ''.join(traceback.format_stack(frame)[-8:]))
     for t in leaked:
         if not t.daemon:
             t.join(timeout=1.0)

@@ -40,6 +40,7 @@ class AuditRetryWorker:
         self._batch_size = batch_size
         self._running = False
         self._thread: Optional[threading.Thread] = None
+        self._stop_event = threading.Event()
         self._stats = {
             'scanned': 0,
             'retried': 0,
@@ -55,6 +56,7 @@ class AuditRetryWorker:
             logger.warning("AuditRetryWorker already running")
             return
         self._running = True
+        self._stop_event.clear()
         self._thread = threading.Thread(target=self._worker, daemon=True, name='audit-retry-worker')
         self._thread.start()
         logger.info("AuditRetryWorker started: interval=%ds batch_size=%d", self._interval, self._batch_size)
@@ -62,6 +64,7 @@ class AuditRetryWorker:
     def stop(self):
         """停止后台 thread"""
         self._running = False
+        self._stop_event.set()
         if self._thread:
             self._thread.join(timeout=5)
         logger.info("AuditRetryWorker stopped")
@@ -78,7 +81,8 @@ class AuditRetryWorker:
                 self._scan_and_retry()
             except Exception as e:
                 logger.error("AuditRetryWorker scan error: %s", str(e))
-            time.sleep(self._interval)
+            if self._stop_event.wait(self._interval):
+                break
 
     def _scan_and_retry(self):
         """扫一批 AUDIT_WRITE_FAILED, 重试"""

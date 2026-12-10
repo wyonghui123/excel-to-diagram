@@ -192,15 +192,20 @@ def get_monitor_snapshot() -> Dict[str, Any]:
         }
 
 
+_stop_event = threading.Event()
+
+
 def _loop() -> None:
     # 启动后先等 60s，避免与启动自检/测试争抢 DB
-    time.sleep(float(os.environ.get('MONITOR_START_DELAY', '60')))
-    while True:
+    if _stop_event.wait(float(os.environ.get('MONITOR_START_DELAY', '60'))):
+        return
+    while not _stop_event.is_set():
         try:
             run_monitor_cycle()
         except Exception as e:  # pragma: no cover
             logger.warning('[Monitor] cycle failed: %s', e)
-        time.sleep(DB_INTERVAL)
+        if _stop_event.wait(DB_INTERVAL):
+            break
 
 
 def start_monitor_runner() -> None:
@@ -213,15 +218,25 @@ def start_monitor_runner() -> None:
             return
         _started = True
         _snapshot['started'] = True
+    _stop_event.clear()
     _thread = threading.Thread(target=_loop, name='monitor-runner', daemon=True)
     _thread.start()
 
 
-def reset_monitor_runner() -> None:
-    """仅测试使用。"""
+def stop_monitor_runner() -> None:
+    """停止后台线程并等待退出（测试/应用关闭用）。"""
     global _thread, _started
     with _lock:
+        _stop_event.set()
+        thread = _thread
         _thread = None
         _started = False
         _snapshot.clear()
         _snapshot.update({'started': False, 'last_run': {}})
+    if thread is not None and thread.is_alive():
+        thread.join(timeout=2.0)
+
+
+def reset_monitor_runner() -> None:
+    """仅测试使用。"""
+    stop_monitor_runner()
