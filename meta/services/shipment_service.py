@@ -25,6 +25,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
 from meta.core.doc_flow_reversal import release_target_edges
+from meta.core.fulfillment_qty_materializer import shadow_compare
 from meta.core.line_items import LineItems
 from meta.core.rollup import sum_by_key
 from meta.core.tenant_sql_guard import tenant_condition
@@ -97,6 +98,9 @@ RETURN_CATEGORY = 'return'
 RETURN_TXN_TYPE = 'RETURN_IN'
 RETURN_DOC_FLOW_RULE_ID = 'shipment_line_to_return_in_txn'
 TYPE_TABLE = 'type_definitions'
+
+#: 履约行数量影子比对锚点表（`shipment_lines` 是视图，物理行在 delivery_lines）
+FULFILLMENT_LINK_TABLE = 'delivery_lines'
 
 #: 退货交货逆向契约判别键（line_bo + doc_type），方向/事务类型/边规则以契约为真源
 REVERSE_LINE_BO = 'shipment_line'
@@ -395,6 +399,8 @@ class ShipmentService:
                 'WHERE id = ?' % _header_table(),
                 [STATUS_SHIPPED, now, now, delivery_id])
         self._refresh_schedule_delivery(grouped.keys())
+        # P1 影子比对：旧事实已落库，只读重算履约行数量对账，不写库、不阻断发运
+        self._shadow_fulfillment_qty(delivery_id, 'ship_confirm')
 
         # 退货入库不推进 HU/序列号出库状态，也不核销履约预留（P0.5 边界）
         if not is_return:
@@ -1013,6 +1019,8 @@ class ShipmentService:
             'UPDATE %s SET status = ?, updated_at = ? WHERE delivery_id = ? '
             'AND status <> ?' % _line_table(),
             [STATUS_DELIVERED, now, delivery_id, STATUS_CANCELLED])
+        # P1 影子比对：签收后重算到货数量，只读对账
+        self._shadow_fulfillment_qty(delivery_id, 'ship_receive')
         return {'id': header['id'],
                 'status': self._view_status(delivery_id) if self._unified()
                 else STATUS_DELIVERED,
@@ -1111,6 +1119,24 @@ class ShipmentService:
             failed_rule='DN_REVERSE_FAILED',
             field_name_default='status',
             raw_message=True)
+
+    def _shadow_fulfillment_qty(self, delivery_id: Any, reason: str) -> None:
+        """P1 影子比对：对本交货单挂载了履约行的交付行重算数量，只读不写。
+
+        锚点走物理表 `delivery_lines`（`shipment_lines` 只是兼容视图，不含
+        `fulfillment_line_id`）；老库无该表或未接线时静默跳过。
+        """
+        try:
+            rows = self.ds.query(
+                'SELECT DISTINCT fulfillment_line_id FROM %s '
+                'WHERE delivery_id = ? AND fulfillment_line_id IS NOT NULL'
+                % FULFILLMENT_LINK_TABLE, [delivery_id])
+        except Exception as exc:  # noqa: BLE001 —— 影子阶段不阻断业务
+            logger.debug('[shipment] 影子比对跳过 delivery=%s: %s', delivery_id, exc)
+            return
+        line_ids = [row.get('fulfillment_line_id') for row in rows or []]
+        if line_ids:
+            shadow_compare(self.ds, line_ids, reason=reason)
 
     def _refresh_schedule_delivery(self, schedule_ids) -> None:
         """按交货行事实重算计划行交付量（R-SF-05：唯一权威，禁止增量算术）。

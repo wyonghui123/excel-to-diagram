@@ -25,6 +25,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from meta.core.change_event_emitter import ChangeEventEmitter
 from meta.core.derived_rollup import RollupSpec
 from meta.core.derived_rollup import recompute as rollup_recompute
+from meta.core.fulfillment_qty_materializer import shadow_compare
 from meta.core.state_action import apply_state
 from meta.services.document_number_service import DocumentNumberService
 
@@ -227,6 +228,10 @@ class PickupService:
                 self._update_line_fulfilled(item['line_id'], total, now)
             self._refresh_pickup_after_confirm(pickup, now, operator_id)
             self._derive_order_status(header['id'])
+
+        # P1 影子比对：旧写路径已回写 qty_fulfilled，这里只读重算对账、不写库
+        shadow_compare(self.ds, [item['line_id'] for item in items],
+                       reason='pickup_confirm')
 
         for item, key in zip(items, keys):
             emitter.emit(item['line_id'], 'pickup_confirmed',

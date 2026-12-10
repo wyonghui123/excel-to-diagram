@@ -22,7 +22,7 @@ sys.path.insert(0, str(_REPO_ROOT))
 
 from meta.core.fulfillment_qty_materializer import (
     ENV_MODE, ERR_CHANNEL_UNRESOLVED, ERR_LINK_MISSING, ERR_WRITE_NOT_ENABLED,
-    FulfillmentQtyError, current_mode, recompute_line,
+    FulfillmentQtyError, current_mode, recompute_line, shadow_compare,
 )
 
 DDL = """
@@ -247,6 +247,46 @@ class FulfillmentQtyMaterializerTest(unittest.TestCase):
     def test_invalid_mode_env_falls_back_to_shadow(self):
         with mock.patch.dict(os.environ, {ENV_MODE: 'bogus'}, clear=False):
             self.assertEqual(current_mode(), 'shadow')
+
+
+class ShadowCompareTest(unittest.TestCase):
+    """影子比对包装：批量、去重、异常吞掉（业务不被中断）。"""
+
+    def setUp(self):
+        self.conn = _connect()
+
+    def tearDown(self):
+        self.conn.close()
+
+    def test_dedupes_and_ignores_blank_ids(self):
+        _add_order(self.conn, 1, 'pickup')
+        _add_line(self.conn, 1, 1, qty_fulfilled=5)
+        self.conn.execute(
+            'INSERT INTO fulfillment_pickup_lines'
+            '(fulfillment_pickup_id, fulfillment_line_id, qty_picked) '
+            'VALUES (11, 1, 5)')
+
+        results = shadow_compare(self.conn, [1, 1, None], reason='unit')
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]['status'], 'match')
+        self.assertFalse(results[0]['written'])
+
+    def test_swallows_errors_and_keeps_going(self):
+        """不存在的行只记为 error，不抛异常；同批其它行照常比对。"""
+        _add_order(self.conn, 1, 'pickup')
+        _add_line(self.conn, 1, 1, qty_fulfilled=5)
+        self.conn.execute(
+            'INSERT INTO fulfillment_pickup_lines'
+            '(fulfillment_pickup_id, fulfillment_line_id, qty_picked) '
+            'VALUES (11, 1, 5)')
+
+        results = shadow_compare(self.conn, [999, 1], reason='unit')
+
+        self.assertEqual([item['line_id'] for item in results], [999, 1])
+        self.assertEqual(results[0]['status'], 'error')
+        self.assertIn('999', results[0]['error'])
+        self.assertEqual(results[1]['status'], 'match')
 
 
 if __name__ == '__main__':

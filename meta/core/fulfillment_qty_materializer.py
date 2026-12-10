@@ -304,3 +304,38 @@ def recompute_line(data_source: Any, line_id: Any, reason: str = '',
     else:
         logger.info('[fulfillment_qty_materializer] %s %s', status, payload)
     return outcome
+
+
+def shadow_compare(data_source: Any, line_ids: Any,
+                   reason: str = '') -> List[Dict[str, Any]]:
+    """影子比对批量入口：逐行重算并对比现值，异常只记日志、绝不打断业务。
+
+    供业务服务在旧写路径落库后调用（§13.8.3 第 2 条）。`line_ids` 去重并忽略
+    空值；无法归一的行以 `status='error'` 返回，调用方无需 try/except。
+    """
+    results: List[Dict[str, Any]] = []
+    seen = set()
+    for line_id in line_ids or ():
+        if line_id is None:
+            continue
+        marker = str(line_id)
+        if marker in seen:
+            continue
+        seen.add(marker)
+        try:
+            results.append(recompute_line(data_source, line_id, reason=reason))
+        except Exception as exc:  # noqa: BLE001 —— 影子阶段以业务不中断为最高优先级
+            logger.warning(
+                '[fulfillment_qty_materializer] shadow_error line=%s reason=%s err=%s',
+                line_id, reason, exc)
+            results.append({
+                'line_id': line_id,
+                'status': 'error',
+                'reason': reason or '',
+                'mode': current_mode(),
+                'fields': [],
+                'skip_reason': None,
+                'error': str(exc),
+                'written': False,
+            })
+    return results
