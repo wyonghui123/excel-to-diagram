@@ -25,18 +25,7 @@ from typing import Dict, Any, List
 # 目标 API（待实现，RED 阶段全部 import 应失败 / 调用应 raise NotImplementedError）
 # ---------------------------------------------------------------------------
 
-def _try_import(module_path: str, attr: str = None):
-    """
-    Helper: 允许在 RED 阶段导入失败时跳过，
-    但更推荐显式标记为 xfail 以表达意图。
-    """
-    try:
-        mod = __import__(module_path, fromlist=["*"])
-        if attr:
-            return getattr(mod, attr)
-        return mod
-    except (ImportError, AttributeError):
-        pytest.skip(f"目标模块尚未实现: {module_path}.{attr or ''}")
+
 
 
 # ===========================================================================

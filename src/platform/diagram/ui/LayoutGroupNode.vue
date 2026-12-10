@@ -14,7 +14,7 @@
         <span v-if="hasChildren" class="caret-arrow">▸</span>
         <span v-else class="caret-placeholder"></span>
       </button>
-      <!-- [ICON-REMOVE 2026-08-20] 分组行类型图标已移除 (用户确认不需要), 仅保留叶子图标 -->
+      <!-- [ICON-REMOVE 2026-08-20] 分组行类型图标已移除, 用户确认不需要, 仅保留叶子图标 -->
       <!-- [COLOR 2026-08-05] 分组级色点：展示当前分组色（与图表一致），点击弹出调色板选色
            写入 store.customColors[分组key]，经增量 updateColorsOnly 即时变色 -->
       <el-color-picker
@@ -103,7 +103,7 @@
         <AppIcon name="file" size="xs" />
         <span class="leaf-name">{{ getContainerName(container) }}</span>
         <div class="lgn-leaf-actions">
-          <!-- [ALIGN 2026-08-19] 操作按钮与分组行按钮同尺寸(22px), 右侧对齐 -->
+          <!-- [ALIGN 2026-08-19] 操作按钮与分组行按钮同尺寸 22px, 右侧对齐 -->
           <button v-if="showAdvancedSettings" class="lgn-leaf-toggle" :class="{ off: container.enabled === false }"
             :title="container.enabled !== false ? '点击禁用（禁用即从图表移除）' : '点击启用'"
             @click.stop="toggleContainerEnabled(container)">

@@ -58,10 +58,6 @@ def _codes(ds, item_ids):
     return {row['id']: row['code'] for row in rows}
 
 
-def _by_no(result):
-    return {line['line_no']: line for line in result['lines']}
-
-
 def _components(result):
     return {row['component_key']: row for row in result['components']}
 

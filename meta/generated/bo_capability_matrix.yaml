@@ -1,11 +1,11 @@
 # 由 meta/tools/gen_capability_matrix.py 生成，请勿手工编辑（Spec §12.4 R27）。
 # 只读生成物，不是运行期判定源；重新生成请执行 --check 之外的默认模式。
-version: 5cb8dc26cbe5
-generated_at: '2026-12-05T06:25:42Z'
+version: 2bed877ca5ff
+generated_at: '2026-12-06T00:35:11Z'
 scan:
   schemas_dir: meta/schemas
-  yaml_scanned: 361
-  classified: 361
+  yaml_scanned: 394
+  classified: 394
   unclassified: 0
   errors: 0
   basis: 装载后对象属性；不读 category_config 模板（避免隐式能力扩散）
@@ -449,7 +449,7 @@ archetypes:
   business_document:
     bo_category: transactional
     bo_category_breakdown:
-      transactional: 54
+      transactional: 64
       master_data: 1
     objects:
     - adjustment
@@ -460,14 +460,19 @@ archetypes:
     - calc_result
     - case
     - change_request
+    - classification_review
     - cumulative_usage
     - customer_invoice
     - delivery
     - demand_allocation
     - device_event
+    - engagement
     - engineering_change
     - equipment_downtime
     - equipment_installation
+    - external_work_order
+    - external_worker_asset
+    - external_worker_invoice
     - fulfillment_order
     - hu_transaction
     - inspection
@@ -476,7 +481,10 @@ archetypes:
     - inventory_count
     - inventory_issue
     - inventory_reservation
+    - journey
+    - journey_task
     - measurement_record
+    - process_instance
     - production_task
     - project_structure_baseline
     - purchase_contract
@@ -489,6 +497,7 @@ archetypes:
     - sales_order
     - sales_quotation
     - sales_quotation_conversion
+    - security_access
     - service_request
     - shipment
     - signature_request
@@ -497,6 +506,7 @@ archetypes:
     - supplier_response
     - task_exception
     - task_group
+    - timesheet
     - transfer_order
     - transfer_shipment
     - transport_appointment
@@ -509,35 +519,35 @@ archetypes:
     - workflow_run
     capabilities:
       audit:
-        enabled: 55
-        declared: 47
-        total: 55
-        coverage: 55/55
+        enabled: 65
+        declared: 57
+        total: 65
+        coverage: 65/65
       numbering:
         enabled: 16
         declared: 16
-        total: 55
-        coverage: 16/55
+        total: 65
+        coverage: 16/65
       state_machine:
         enabled: 20
         declared: 20
-        total: 55
-        coverage: 20/55
+        total: 65
+        coverage: 20/65
       posting:
         enabled: 10
         declared: 10
-        total: 55
-        coverage: 10/55
+        total: 65
+        coverage: 10/65
       soft_delete:
         enabled: 0
-        declared: 43
-        total: 55
-        coverage: 0/55
+        declared: 53
+        total: 65
+        coverage: 0/65
       revision:
         enabled: 1
         declared: 1
-        total: 55
-        coverage: 1/55
+        total: 65
+        coverage: 1/65
     gaps:
       numbering:
       - adjustment
@@ -548,22 +558,31 @@ archetypes:
       - calc_result
       - case
       - change_request
+      - classification_review
       - cumulative_usage
       - delivery
       - demand_allocation
       - device_event
+      - engagement
       - engineering_change
       - equipment_downtime
       - equipment_installation
+      - external_work_order
+      - external_worker_asset
+      - external_worker_invoice
       - fulfillment_order
       - hu_transaction
       - inventory_adjustment
       - inventory_count
+      - journey
+      - journey_task
       - measurement_record
+      - process_instance
       - production_task
       - project_structure_baseline
       - requisition
       - sales_quotation_conversion
+      - security_access
       - service_request
       - shipment
       - signature_request
@@ -572,6 +591,7 @@ archetypes:
       - supplier_response
       - task_exception
       - task_group
+      - timesheet
       - transport_appointment
       - transport_handover
       - warehouse_task
@@ -587,26 +607,36 @@ archetypes:
       - calc_detail
       - calc_result
       - case
+      - classification_review
       - cumulative_usage
       - customer_invoice
       - delivery
       - demand_allocation
       - device_event
+      - engagement
       - equipment_downtime
       - equipment_installation
+      - external_work_order
+      - external_worker_asset
+      - external_worker_invoice
       - fulfillment_order
       - hu_transaction
       - inventory_issue
       - inventory_reservation
+      - journey
+      - journey_task
       - measurement_record
+      - process_instance
       - production_task
       - project_structure_baseline
       - requisition
       - sales_order
       - sales_quotation_conversion
+      - security_access
       - service_request
       - signature_request
       - supplier_response
+      - timesheet
       - transfer_order
       - transport_appointment
       - transport_handover
@@ -624,18 +654,26 @@ archetypes:
       - calc_result
       - case
       - change_request
+      - classification_review
       - cumulative_usage
       - delivery
       - demand_allocation
       - device_event
+      - engagement
       - engineering_change
       - equipment_downtime
       - equipment_installation
+      - external_work_order
+      - external_worker_asset
+      - external_worker_invoice
       - fulfillment_order
       - inspection
       - inspection_plan
       - inventory_reservation
+      - journey
+      - journey_task
       - measurement_record
+      - process_instance
       - production_task
       - project_structure_baseline
       - purchase_contract
@@ -646,6 +684,7 @@ archetypes:
       - sales_order
       - sales_quotation
       - sales_quotation_conversion
+      - security_access
       - service_request
       - signature_request
       - supplier_form_response
@@ -653,6 +692,7 @@ archetypes:
       - supplier_response
       - task_exception
       - task_group
+      - timesheet
       - transport_appointment
       - transport_handover
       - warehouse_task
@@ -669,14 +709,19 @@ archetypes:
       - calc_result
       - case
       - change_request
+      - classification_review
       - cumulative_usage
       - customer_invoice
       - delivery
       - demand_allocation
       - device_event
+      - engagement
       - engineering_change
       - equipment_downtime
       - equipment_installation
+      - external_work_order
+      - external_worker_asset
+      - external_worker_invoice
       - fulfillment_order
       - hu_transaction
       - inspection
@@ -685,7 +730,10 @@ archetypes:
       - inventory_count
       - inventory_issue
       - inventory_reservation
+      - journey
+      - journey_task
       - measurement_record
+      - process_instance
       - production_task
       - project_structure_baseline
       - purchase_contract
@@ -698,6 +746,7 @@ archetypes:
       - sales_order
       - sales_quotation
       - sales_quotation_conversion
+      - security_access
       - service_request
       - shipment
       - signature_request
@@ -706,6 +755,7 @@ archetypes:
       - supplier_response
       - task_exception
       - task_group
+      - timesheet
       - transfer_order
       - transfer_shipment
       - transport_appointment
@@ -725,14 +775,19 @@ archetypes:
       - calc_result
       - case
       - change_request
+      - classification_review
       - cumulative_usage
       - customer_invoice
       - delivery
       - demand_allocation
       - device_event
+      - engagement
       - engineering_change
       - equipment_downtime
       - equipment_installation
+      - external_work_order
+      - external_worker_asset
+      - external_worker_invoice
       - fulfillment_order
       - hu_transaction
       - inspection
@@ -741,7 +796,10 @@ archetypes:
       - inventory_count
       - inventory_issue
       - inventory_reservation
+      - journey
+      - journey_task
       - measurement_record
+      - process_instance
       - production_task
       - project_structure_baseline
       - purchase_contract
@@ -753,6 +811,7 @@ archetypes:
       - sales_contract
       - sales_quotation
       - sales_quotation_conversion
+      - security_access
       - service_request
       - shipment
       - signature_request
@@ -761,6 +820,7 @@ archetypes:
       - supplier_response
       - task_exception
       - task_group
+      - timesheet
       - transfer_order
       - transfer_shipment
       - transport_appointment
@@ -1172,7 +1232,7 @@ archetypes:
   business_object:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 27
+      master_data: 28
       transactional: 2
       configuration: 1
       analytical: 1
@@ -1201,6 +1261,7 @@ archetypes:
     - rebate_settlement_calendar
     - rebate_settlement_run
     - rebate_volume_snapshot
+    - recertification_task
     - supplier_form_answer
     - supplier_form_template
     - supplier_form_template_version
@@ -1210,35 +1271,35 @@ archetypes:
     - task
     capabilities:
       audit:
-        enabled: 31
-        declared: 31
-        total: 31
-        coverage: 31/31
+        enabled: 32
+        declared: 32
+        total: 32
+        coverage: 32/32
       numbering:
         enabled: 4
         declared: 4
-        total: 31
-        coverage: 4/31
+        total: 32
+        coverage: 4/32
       state_machine:
         enabled: 19
         declared: 19
-        total: 31
-        coverage: 19/31
+        total: 32
+        coverage: 19/32
       posting:
         enabled: 3
         declared: 3
-        total: 31
-        coverage: 3/31
+        total: 32
+        coverage: 3/32
       soft_delete:
         enabled: 0
-        declared: 30
-        total: 31
-        coverage: 0/31
+        declared: 31
+        total: 32
+        coverage: 0/32
       revision:
         enabled: 0
         declared: 0
-        total: 31
-        coverage: 0/31
+        total: 32
+        coverage: 0/32
     gaps:
       numbering:
       - contract_clause
@@ -1261,6 +1322,7 @@ archetypes:
       - rebate_settlement_calendar
       - rebate_settlement_run
       - rebate_volume_snapshot
+      - recertification_task
       - supplier_form_answer
       - supplier_form_template
       - supplier_form_template_version
@@ -1277,6 +1339,7 @@ archetypes:
       - project_task
       - project_task_dependency
       - rebate_volume_snapshot
+      - recertification_task
       - supplier_form_answer
       - supplier_negotiation
       - supplier_process_participant
@@ -1303,6 +1366,7 @@ archetypes:
       - rebate_contract_type
       - rebate_settlement_calendar
       - rebate_volume_snapshot
+      - recertification_task
       - supplier_form_answer
       - supplier_form_template
       - supplier_form_template_version
@@ -1335,6 +1399,7 @@ archetypes:
       - rebate_settlement_calendar
       - rebate_settlement_run
       - rebate_volume_snapshot
+      - recertification_task
       - supplier_form_answer
       - supplier_form_template
       - supplier_form_template_version
@@ -1367,6 +1432,7 @@ archetypes:
       - rebate_settlement_calendar
       - rebate_settlement_run
       - rebate_volume_snapshot
+      - recertification_task
       - supplier_form_answer
       - supplier_form_template
       - supplier_form_template_version
@@ -1378,9 +1444,10 @@ archetypes:
   core_entity:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 90
+      master_data: 112
     objects:
     - address
+    - assignment_package
     - attribute_definition
     - attribute_scope
     - batch
@@ -1393,18 +1460,23 @@ archetypes:
     - case_type
     - container_type
     - control_parameter_def
+    - cost_allocation
     - currency
     - currency_rate
     - customer_account
     - customer_sales_org
     - customer_salesperson_assignment
     - dangerous_goods
+    - dependent
     - device_signal_mapping
     - division
+    - do_not_rehire
     - document_type
     - domain
     - employee
     - equipment
+    - external_worker
+    - global_assignment
     - handling_unit
     - incoterm
     - inspection_characteristic
@@ -1421,6 +1493,7 @@ archetypes:
     - location_format
     - lock_code
     - measuring_point
+    - mobility_document
     - number_sequence
     - party
     - party_address
@@ -1428,13 +1501,26 @@ archetypes:
     - party_group
     - party_tax_registration
     - payment_term
+    - person_bank_account
+    - person_contact
+    - person_document
+    - person_identification
     - person_profile
+    - person_skill
     - product
     - production_version
+    - qualification_def
+    - qualification_evidence
+    - qualification_holding
+    - qualification_requirement
+    - qualification_verification
+    - rate_card
+    - rate_card_line
     - reason_code
     - rebate_condition
     - rebate_eligibility
     - region
+    - repatriation_plan
     - resource
     - resource_capability
     - resource_capacity
@@ -1449,6 +1535,7 @@ archetypes:
     - service_module
     - shift
     - skill
+    - skill_requirement
     - sla_coverage
     - sla_coverage_rule
     - sla_milestone
@@ -1459,6 +1546,7 @@ archetypes:
     - tax_rate
     - territory
     - territory_account_assignment
+    - timesheet_line
     - transport_lane
     - transport_service
     - type_definition
@@ -1472,38 +1560,39 @@ archetypes:
     - work_plan
     capabilities:
       audit:
-        enabled: 90
-        declared: 87
-        total: 90
-        coverage: 90/90
+        enabled: 112
+        declared: 109
+        total: 112
+        coverage: 112/112
       numbering:
         enabled: 0
         declared: 0
-        total: 90
-        coverage: 0/90
+        total: 112
+        coverage: 0/112
       state_machine:
         enabled: 1
         declared: 1
-        total: 90
-        coverage: 1/90
+        total: 112
+        coverage: 1/112
       posting:
         enabled: 0
         declared: 0
-        total: 90
-        coverage: 0/90
+        total: 112
+        coverage: 0/112
       soft_delete:
         enabled: 0
-        declared: 78
-        total: 90
-        coverage: 0/90
+        declared: 100
+        total: 112
+        coverage: 0/112
       revision:
         enabled: 1
         declared: 1
-        total: 90
-        coverage: 1/90
+        total: 112
+        coverage: 1/112
     gaps:
       numbering:
       - address
+      - assignment_package
       - attribute_definition
       - attribute_scope
       - batch
@@ -1516,18 +1605,23 @@ archetypes:
       - case_type
       - container_type
       - control_parameter_def
+      - cost_allocation
       - currency
       - currency_rate
       - customer_account
       - customer_sales_org
       - customer_salesperson_assignment
       - dangerous_goods
+      - dependent
       - device_signal_mapping
       - division
+      - do_not_rehire
       - document_type
       - domain
       - employee
       - equipment
+      - external_worker
+      - global_assignment
       - handling_unit
       - incoterm
       - inspection_characteristic
@@ -1544,6 +1638,7 @@ archetypes:
       - location_format
       - lock_code
       - measuring_point
+      - mobility_document
       - number_sequence
       - party
       - party_address
@@ -1551,13 +1646,26 @@ archetypes:
       - party_group
       - party_tax_registration
       - payment_term
+      - person_bank_account
+      - person_contact
+      - person_document
+      - person_identification
       - person_profile
+      - person_skill
       - product
       - production_version
+      - qualification_def
+      - qualification_evidence
+      - qualification_holding
+      - qualification_requirement
+      - qualification_verification
+      - rate_card
+      - rate_card_line
       - reason_code
       - rebate_condition
       - rebate_eligibility
       - region
+      - repatriation_plan
       - resource
       - resource_capability
       - resource_capacity
@@ -1572,6 +1680,7 @@ archetypes:
       - service_module
       - shift
       - skill
+      - skill_requirement
       - sla_coverage
       - sla_coverage_rule
       - sla_milestone
@@ -1582,6 +1691,7 @@ archetypes:
       - tax_rate
       - territory
       - territory_account_assignment
+      - timesheet_line
       - transport_lane
       - transport_service
       - type_definition
@@ -1595,6 +1705,7 @@ archetypes:
       - work_plan
       state_machine:
       - address
+      - assignment_package
       - attribute_definition
       - attribute_scope
       - batch
@@ -1607,18 +1718,23 @@ archetypes:
       - case_type
       - container_type
       - control_parameter_def
+      - cost_allocation
       - currency
       - currency_rate
       - customer_account
       - customer_sales_org
       - customer_salesperson_assignment
       - dangerous_goods
+      - dependent
       - device_signal_mapping
       - division
+      - do_not_rehire
       - document_type
       - domain
       - employee
       - equipment
+      - external_worker
+      - global_assignment
       - handling_unit
       - incoterm
       - inspection_characteristic
@@ -1635,6 +1751,7 @@ archetypes:
       - location_format
       - lock_code
       - measuring_point
+      - mobility_document
       - number_sequence
       - party
       - party_address
@@ -1642,13 +1759,26 @@ archetypes:
       - party_group
       - party_tax_registration
       - payment_term
+      - person_bank_account
+      - person_contact
+      - person_document
+      - person_identification
       - person_profile
+      - person_skill
       - product
       - production_version
+      - qualification_def
+      - qualification_evidence
+      - qualification_holding
+      - qualification_requirement
+      - qualification_verification
+      - rate_card
+      - rate_card_line
       - reason_code
       - rebate_condition
       - rebate_eligibility
       - region
+      - repatriation_plan
       - resource
       - resource_capability
       - resource_capacity
@@ -1662,6 +1792,7 @@ archetypes:
       - service_module
       - shift
       - skill
+      - skill_requirement
       - sla_coverage
       - sla_coverage_rule
       - sla_milestone
@@ -1672,6 +1803,7 @@ archetypes:
       - tax_rate
       - territory
       - territory_account_assignment
+      - timesheet_line
       - transport_lane
       - transport_service
       - type_definition
@@ -1685,6 +1817,7 @@ archetypes:
       - work_plan
       posting:
       - address
+      - assignment_package
       - attribute_definition
       - attribute_scope
       - batch
@@ -1697,18 +1830,23 @@ archetypes:
       - case_type
       - container_type
       - control_parameter_def
+      - cost_allocation
       - currency
       - currency_rate
       - customer_account
       - customer_sales_org
       - customer_salesperson_assignment
       - dangerous_goods
+      - dependent
       - device_signal_mapping
       - division
+      - do_not_rehire
       - document_type
       - domain
       - employee
       - equipment
+      - external_worker
+      - global_assignment
       - handling_unit
       - incoterm
       - inspection_characteristic
@@ -1725,6 +1863,7 @@ archetypes:
       - location_format
       - lock_code
       - measuring_point
+      - mobility_document
       - number_sequence
       - party
       - party_address
@@ -1732,13 +1871,26 @@ archetypes:
       - party_group
       - party_tax_registration
       - payment_term
+      - person_bank_account
+      - person_contact
+      - person_document
+      - person_identification
       - person_profile
+      - person_skill
       - product
       - production_version
+      - qualification_def
+      - qualification_evidence
+      - qualification_holding
+      - qualification_requirement
+      - qualification_verification
+      - rate_card
+      - rate_card_line
       - reason_code
       - rebate_condition
       - rebate_eligibility
       - region
+      - repatriation_plan
       - resource
       - resource_capability
       - resource_capacity
@@ -1753,6 +1905,7 @@ archetypes:
       - service_module
       - shift
       - skill
+      - skill_requirement
       - sla_coverage
       - sla_coverage_rule
       - sla_milestone
@@ -1763,6 +1916,7 @@ archetypes:
       - tax_rate
       - territory
       - territory_account_assignment
+      - timesheet_line
       - transport_lane
       - transport_service
       - type_definition
@@ -1776,6 +1930,7 @@ archetypes:
       - work_plan
       soft_delete:
       - address
+      - assignment_package
       - attribute_definition
       - attribute_scope
       - batch
@@ -1788,18 +1943,23 @@ archetypes:
       - case_type
       - container_type
       - control_parameter_def
+      - cost_allocation
       - currency
       - currency_rate
       - customer_account
       - customer_sales_org
       - customer_salesperson_assignment
       - dangerous_goods
+      - dependent
       - device_signal_mapping
       - division
+      - do_not_rehire
       - document_type
       - domain
       - employee
       - equipment
+      - external_worker
+      - global_assignment
       - handling_unit
       - incoterm
       - inspection_characteristic
@@ -1816,6 +1976,7 @@ archetypes:
       - location_format
       - lock_code
       - measuring_point
+      - mobility_document
       - number_sequence
       - party
       - party_address
@@ -1823,13 +1984,26 @@ archetypes:
       - party_group
       - party_tax_registration
       - payment_term
+      - person_bank_account
+      - person_contact
+      - person_document
+      - person_identification
       - person_profile
+      - person_skill
       - product
       - production_version
+      - qualification_def
+      - qualification_evidence
+      - qualification_holding
+      - qualification_requirement
+      - qualification_verification
+      - rate_card
+      - rate_card_line
       - reason_code
       - rebate_condition
       - rebate_eligibility
       - region
+      - repatriation_plan
       - resource
       - resource_capability
       - resource_capacity
@@ -1844,6 +2018,7 @@ archetypes:
       - service_module
       - shift
       - skill
+      - skill_requirement
       - sla_coverage
       - sla_coverage_rule
       - sla_milestone
@@ -1854,6 +2029,7 @@ archetypes:
       - tax_rate
       - territory
       - territory_account_assignment
+      - timesheet_line
       - transport_lane
       - transport_service
       - type_definition
@@ -1867,6 +2043,7 @@ archetypes:
       - work_plan
       revision:
       - address
+      - assignment_package
       - attribute_definition
       - attribute_scope
       - batch
@@ -1879,18 +2056,23 @@ archetypes:
       - case_type
       - container_type
       - control_parameter_def
+      - cost_allocation
       - currency
       - currency_rate
       - customer_account
       - customer_sales_org
       - customer_salesperson_assignment
       - dangerous_goods
+      - dependent
       - device_signal_mapping
       - division
+      - do_not_rehire
       - document_type
       - domain
       - employee
       - equipment
+      - external_worker
+      - global_assignment
       - handling_unit
       - incoterm
       - inspection_characteristic
@@ -1906,6 +2088,7 @@ archetypes:
       - location_format
       - lock_code
       - measuring_point
+      - mobility_document
       - number_sequence
       - party
       - party_address
@@ -1913,13 +2096,26 @@ archetypes:
       - party_group
       - party_tax_registration
       - payment_term
+      - person_bank_account
+      - person_contact
+      - person_document
+      - person_identification
       - person_profile
+      - person_skill
       - product
       - production_version
+      - qualification_def
+      - qualification_evidence
+      - qualification_holding
+      - qualification_requirement
+      - qualification_verification
+      - rate_card
+      - rate_card_line
       - reason_code
       - rebate_condition
       - rebate_eligibility
       - region
+      - repatriation_plan
       - resource
       - resource_capability
       - resource_capacity
@@ -1934,6 +2130,7 @@ archetypes:
       - service_module
       - shift
       - skill
+      - skill_requirement
       - sla_coverage
       - sla_coverage_rule
       - sla_milestone
@@ -1944,6 +2141,7 @@ archetypes:
       - tax_rate
       - territory
       - territory_account_assignment
+      - timesheet_line
       - transport_lane
       - transport_service
       - type_definition

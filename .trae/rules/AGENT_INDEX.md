@@ -41,6 +41,7 @@
 | **UI 样式规范** | `.trae/rules/core/ui-standards.md` |
 | **了解项目设计原则** | `.trae/rules/core/agent-roles.md` |
 | **改后端服务先查平台分层（L0–L5）+ 域轴** | `AGENTS.md` §8 + `meta/tests/layering_baseline.json` 的 `layers` 段（管依赖方向）+ `domains` 段（管业务归属） |
+| **改前端 / 图表代码先查前端分层（FE-L0/L1/L2）** | `docs/adr/ADR-0001-frontend-layering.md` §2（层与 `platform/diagram/{mermaid,ui,data}` 归属）+ 守卫 `meta/tests/architecture/test_frontend_layering_guard.py`（11 条，`--all` 必跑）；搬迁须同步重映射 `meta/tests/code_size_baseline.json` |
 
 ---
 

@@ -510,12 +510,4 @@ def patch_registry(objects_dict):
         registry._objects.update(old)
 
 
-@contextlib.contextmanager
-def patch_path(path):
-    import meta.core.yaml_loader as yl
-    old = yl.get_yaml_schema_dir
-    yl.get_yaml_schema_dir = lambda: path
-    try:
-        yield
-    finally:
-        yl.get_yaml_schema_dir = old
+

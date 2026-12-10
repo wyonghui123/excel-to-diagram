@@ -11,8 +11,8 @@ import { useDiagramConfigStore } from '@/platform/diagram/diagramConfigStore.js'
 import { useChartArchDataStore } from '../../../stores/chartArchDataStore'
 import { apiV2 } from '@/utils/httpClient'
 import { extractSubDomains } from '@/services/platform/dataTransformer.js'
-import { buildDiagramData } from '@/services/meta/diagramDataBuilder.js'
-import { buildServiceModuleDiagramData } from '@/services/meta/serviceModuleDiagramBuilder.js'
+import { buildDiagramData } from '@/platform/diagram/data/diagramDataBuilder.js'
+import { buildServiceModuleDiagramData } from '@/platform/diagram/data/serviceModuleDiagramBuilder.js'
 import {
   buildGroupModelFromArchitecture,
   buildNodeIdMap,

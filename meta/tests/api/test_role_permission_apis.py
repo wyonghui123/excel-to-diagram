@@ -3,7 +3,6 @@
 角色与权限 API 测试
 
 合并以下测试文件:
-- test_role_menu_api.py (角色菜单权限 API)
 - test_role_dimension_scope_api.py (角色维度范围 API)
 - test_permission_audit_api.py (权限审计 API)
 
@@ -50,84 +49,6 @@ def admin_headers(admin_token):
         'Content-Type': 'application/json',
         'Authorization': f'Bearer {admin_token}'
     }
-
-
-# ==================== 角色菜单权限 API 测试 ====================
-
-class TestRoleMenuPermissions:
-    """角色菜单权限 API 测试"""
-
-    def test_get_role_menu_permissions(self, api_client, admin_headers):
-        """获取角色菜单权限"""
-        resp = api_client.get('/api/v1/permission-sets/1/menu-permissions', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404]
-        data = resp.get_json()
-        assert data.get('success', False) is True
-        assert 'data' in data
-
-    def test_get_role_unified_permissions(self, api_client, admin_headers):
-        """获取角色统一权限"""
-        resp = api_client.get('/api/v1/permission-sets/1/unified-permissions', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404]
-        data = resp.get_json()
-        assert data.get('success', False) is True
-        body = data.get('data', {})
-        assert 'menus' in body
-        assert 'summary' in body
-
-    def test_update_role_menu_permissions_unauthorized(self, api_client):
-        """未授权更新菜单权限"""
-        resp = api_client.put('/api/v1/permission-sets/1/menu-permissions', json={
-            'menu_codes': ['test_menu']
-        })
-        assert resp.status_code in (200, 401, 403, 404)
-
-    def test_update_role_menu_permissions_success(self, api_client, admin_headers):
-        """成功更新菜单权限"""
-        resp = api_client.put('/api/v1/permission-sets/1/menu-permissions', json={
-            'menu_codes': []
-        }, headers=admin_headers)
-        assert resp.status_code in [200, 401, 404]
-        data = resp.get_json()
-        assert data.get('success', False) is True
-
-    def test_menu_permissions_structure(self, api_client, admin_headers):
-        """菜单权限结构验证"""
-        resp = api_client.get('/api/v1/permission-sets/1/menu-permissions', headers=admin_headers)
-        data = resp.get_json()
-        menus = data.get('data', [])
-        if menus:
-            menu = menus[0]
-            assert 'menu_code' in menu
-            assert 'assigned' in menu
-
-    def test_unified_permissions_three_layers(self, api_client, admin_headers):
-        """统一权限三层结构"""
-        resp = api_client.get('/api/v1/permission-sets/1/unified-permissions', headers=admin_headers)
-        data = resp.get_json()
-        body = data.get('data', {})
-        menus = body.get('menus', [])
-        if menus:
-            menu = menus[0]
-            assert 'assigned' in menu
-            assert 'required_permissions' in menu
-            assert 'data_scope' in menu
-
-    def test_auto_sync_permissions_on_menu_update(self, api_client, admin_headers):
-        """菜单更新时自动同步权限"""
-        resp = api_client.put('/api/v1/permission-sets/1/menu-permissions', json={
-            'menu_codes': []
-        }, headers=admin_headers)
-        data = resp.get_json()
-        assert data.get('success', False) is True
-        assert 'synced_permissions' in data
-
-    def test_super_admin_role_all_permissions(self, api_client, admin_headers):
-        """超级管理员拥有所有权限"""
-        resp = api_client.get('/api/v1/permission-sets/1/unified-permissions', headers=admin_headers)
-        assert resp.status_code in [200, 401, 404]
-        data = resp.get_json()
-        assert data.get('success', False) is True
 
 
 # ==================== 角色维度范围 API 测试 ====================

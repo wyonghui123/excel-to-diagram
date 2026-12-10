@@ -8,7 +8,7 @@
  * - 修复后: buildLinks 输出包含 relationType + relationDirection
  */
 import { describe, it, expect } from 'vitest'
-import { buildLinks } from '@/services/meta/diagramDataBuilder.js'
+import { buildLinks } from '@/platform/diagram/data/diagramDataBuilder.js'
 
 describe('diagramDataBuilder - buildLinks (v34 双向支持数据流)', () => {
   it('透传 relationType (BusinessRelationType code)', () => {

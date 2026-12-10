@@ -1552,11 +1552,6 @@ def _service_schedule_row(conn, schedule_id=SERVICE_SCHEDULE_ID):
         [schedule_id])
 
 
-def _order_line_row(conn, line_id=ORDER_LINE_PLAN):
-    return fetch_one(conn, 'SELECT * FROM sales_order_lines WHERE id = ?',
-                     [line_id])
-
-
 def test_create_from_service_confirmation_builds_quantity_line():
     conn = build_conn()
     _make_service_schedule(conn)

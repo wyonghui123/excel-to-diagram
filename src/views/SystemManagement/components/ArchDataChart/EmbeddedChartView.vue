@@ -44,7 +44,7 @@
       </div>
 
       <div v-else-if="scopeGuardState === 'hard'" class="embedded-chart-view__guard">
-        <!-- [SCALE-GUARD 2026-08-18] 硬线: 阻断渲染, 弹窗引导折叠/返回 -->
+        <!-- [SCALE-GUARD 2026-08-18] 硬线: 阻断渲染, 弹窗引导折叠、返回 -->
         <ScaleGuardDialog
           :nodes="scopeGuardCounts.nodes"
           :relations="scopeGuardCounts.relations"
@@ -108,7 +108,7 @@ import { buildAnnotationFilterFromScope } from '@/services/platform/scopeToFilte
 // [FIX 2026-07-30 v8] SM 图分组构建 + 状态迁移共享函数（layoutPanelAdapter.js）
 import { buildServiceModuleGroupsFromDomainProducts, extractGroupStates as sharedExtractGroupStates, applyGroupStates as sharedApplyGroupStates, groupStateKey } from '@/platform/diagram/groupModel/layoutPanelAdapter.js'
 // [优化 2026-08-05] 布局面板编辑 → 渲染树的合并逻辑（纯函数, 可单测）
-import { applyContainerMembership, applyGroupTitlesAndOrder } from '@/services/hierarchyTree/layoutMergeLogic.js'
+import { applyContainerMembership, applyGroupTitlesAndOrder } from '@/platform/diagram/data/hierarchyTree/layoutMergeLogic.js'
 // [SCOPE-DEFAULT 2026-08-08] 展开层级共享工具: 用户未显式设置时, 在渲染层按对象范围套用默认展开.
 import { applyDefaultExpandByCount, expandGroupsToLevel } from '@/platform/diagram/expandLevel.js'
 // [ELK-GROUP 2026-08-12] 面板"无关系/有关系"系统自动分组注入渲染树 (驱动面板切换).

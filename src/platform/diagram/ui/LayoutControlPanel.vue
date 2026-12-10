@@ -6,7 +6,7 @@
            本面板仅保留未分配节点 + 分组列表。 -->
 
       <div class="lcp-toolbar">
-        <!-- [LEVEL 2026-08-06] 展开层级选择: 替代原"全部展开/收起"切换, 按层级展开容器树 -->
+        <!-- [LEVEL 2026-08-06] 展开层级选择: 替代原"全部展开、收起"切换, 按层级展开容器树 -->
         <el-dropdown trigger="click" @command="handleExpandToLevel">
           <AppButton variant="text" size="sm">
             <el-icon :size="14"><Expand /></el-icon>

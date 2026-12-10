@@ -199,6 +199,63 @@ fields:
     ui:
       widget: textarea
 
+  # [HCM 外部劳动力 2026-12-05] 供应商类型（spec §3.4 supplier.supplier_type）
+  #   用途: 外部用工供应商分类；与已删除的 vendor_type（内部/外部供应方）语义不同，
+  #   值域面向外部劳动力场景。不建独立 supplier 对象（复用 party + 本档案）。
+  - id: supplier_type
+    name: 供应商类型
+    type: string
+    db_column: supplier_type
+    nullable: true
+    max_length: 16
+    description: 外部用工供应商类型（staffing_agency / consulting / sow_vendor / individual）
+    enum_values:
+      - value: staffing_agency
+        label: 人力派遣机构
+        color: primary
+      - value: consulting
+        label: 咨询公司
+        color: info
+      - value: sow_vendor
+        label: SOW 服务商
+        color: success
+      - value: individual
+        label: 个人供应方
+        color: warning
+    semantics:
+      meaning: 供应商类型（外部用工分类）
+      filterable: true
+      filter_type: enum
+      filter_label: 供应商类型
+      filter_scope: local
+    value_help:
+      source:
+        type: enum
+        enum_type_id: vendor_supplier_type
+        sort_by: sort_order
+    ui:
+      widget: select
+      clearable: true
+
+  # [HCM 外部劳动力 2026-12-05] 履约评分（spec §3.4 supplier.performance_score）
+  - id: performance_score
+    name: 履约评分
+    type: number
+    db_column: performance_score
+    nullable: true
+    description: 供应商履约评分（0-100，2 位小数；外部用工准入参考）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 100
+        decimal_places: 2
+    semantics:
+      meaning: 供应商履约评分
+      analytics:
+        category: measure
+    ui:
+      widget: number
+
   # 税务分类挂点（tax_classification，用途轴=supplier）：决定该供应商的默认税码。
   #   候选集在选择层按 applicable_to=supplier 常量收窄；可空 = 按平台默认税码推导。
   - id: tax_classification_id

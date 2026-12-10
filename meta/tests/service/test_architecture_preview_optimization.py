@@ -9,13 +9,6 @@ from unittest.mock import MagicMock, patch
 from flask import Flask
 
 
-def _unwrap(func):
-    """递归解除装饰器"""
-    while hasattr(func, '__wrapped__'):
-        func = func.__wrapped__
-    return func
-
-
 @pytest.fixture
 def app():
     app = Flask(__name__)

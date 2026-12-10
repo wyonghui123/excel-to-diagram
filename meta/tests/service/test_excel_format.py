@@ -2618,11 +2618,6 @@ def _make_excel_from_schema(object_type):
     return buf
 
 
-def _get_export_endpoint(object_type):
-    """根据对象类型返回导出 API 端点"""
-    return '/api/v1/export'
-
-
 class TestProductExcelFormat:
     """product 导出 xlsx 格式测试 (模型驱动)"""
 

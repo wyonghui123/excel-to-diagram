@@ -283,13 +283,6 @@ def _patch_mode(svc, monkeypatch, mode):
     monkeypatch.setattr(svc, '_param', fake)
 
 
-def _open_hu_with_pending(conn, qty=3):
-    svc = service(conn)
-    hu = svc.create_hu({'hu_no': 'HU-P', 'org_id': 1, 'location_id': 7})
-    svc.pack(hu['id'], [{'item_id': 900, 'qty': qty}])
-    return svc, hu['id']
-
-
 def _status(conn, hu_id):
     return ds(conn).query(
         'SELECT status FROM handling_units WHERE id = ?', [hu_id])[0]['status']

@@ -1,4 +1,4 @@
-import AppHeader from './AppHeader.vue'
+
 import ui from '../ui'
 import MetaTable from '../business/MetaTable.vue'
 import MetaForm from '../business/MetaForm.vue'
@@ -35,7 +35,7 @@ export { ImpactPreview } from '../business/ImpactPreview'
 export { ConditionRuleEditor, ValueHelpSelector } from '../business/ConditionRuleEditor'
 export { DetailPage, DetailSection } from '../business/DetailPage'
 export { AssignmentDialog } from '../business/AssignmentDialog'
-export { AppHeader, MetaTable, MetaForm, MetaDialog, EnumSelect, EnumSearchHelp, ValueHelpField, SearchHelpDialog, FilterBar }
+export { MetaTable, MetaForm, MetaDialog, EnumSelect, EnumSearchHelp, ValueHelpField, SearchHelpDialog, FilterBar }
 export { PermissionDimensionSelector } from '../business/PermissionDimensionSelector'
 export { MetaListPage } from '../business/MetaListPage'
 export { default as MetaResourcePage } from '../business/MetaResourcePage.vue'
@@ -54,7 +54,6 @@ export default {
   MetaTable,
   MetaForm,
   MetaDialog,
-  AppHeader,
   FilterBar,
   EnumSearchHelp,
   PermissionDimensionSelector,

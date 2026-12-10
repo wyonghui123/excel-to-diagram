@@ -41,6 +41,7 @@ from meta.services.dimension_scope_engine import (
     _dim_include_values,
     _dim_is_wildcard,
     _dim_exclude_values,
+    drop_read_only_dimensions,
     SYSTEM_LEVEL_BOS,
 )
 
@@ -1117,7 +1118,9 @@ class WriteScopeInterceptor(Interceptor):
                             })
                             continue
 
-                    expanded = engine.expand_dimension_values(permission_set_id)
+                    # [Q12 M3-1b] 只读维度（position）不参与写范围判定
+                    expanded = drop_read_only_dimensions(
+                        engine.expand_dimension_values(permission_set_id))
                     parent_match = self._check_ancestor_dim_scope(
                         context, object_type, record, expanded
                     )
@@ -1184,7 +1187,9 @@ class WriteScopeInterceptor(Interceptor):
                         continue
 
                 # [V1.1.8] 写权限: 只用直接声明的维度
-                expanded = engine.expand_dimension_values(permission_set_id)
+                # [Q12 M3-1b] 只读维度（position）不参与写范围判定
+                expanded = drop_read_only_dimensions(
+                    engine.expand_dimension_values(permission_set_id))
                 # 检查 object_type 是否在直接声明的维度中
                 # [V2.2 2026-07-22] Spec 08: 新结构 Dict[str, Dict[str, Set]]
                 dim_data = expanded.get(object_type)
@@ -1394,7 +1399,9 @@ class WriteScopeInterceptor(Interceptor):
 
         for permission_set_id in role_ids:
             try:
-                expanded = engine.expand_dimension_values(permission_set_id)
+                # [Q12 M3-1b] 只读维度（position）不参与写范围判定
+                expanded = drop_read_only_dimensions(
+                    engine.expand_dimension_values(permission_set_id))
                 # 检查 parent 对象是否在直接声明的维度中
                 # [V2.2 2026-07-22] Spec 08: 新结构
                 dim_data = expanded.get(object_type)
@@ -1491,7 +1498,9 @@ class WriteScopeInterceptor(Interceptor):
                         })
                         continue
 
-                expanded = engine.expand_dimension_values(permission_set_id)
+                # [Q12 M3-1b] 只读维度（position）不参与写范围判定
+                expanded = drop_read_only_dimensions(
+                    engine.expand_dimension_values(permission_set_id))
                 # 检查 parent 对象是否在直接声明的维度中
                 # [V2.2 2026-07-22] Spec 08: 新结构
                 dim_data = expanded.get(object_type)
@@ -2838,7 +2847,9 @@ class WriteScopeInterceptor(Interceptor):
 
         for permission_set_id in role_ids:
             try:
-                expanded = engine.expand_dimension_values(permission_set_id)
+                # [Q12 M3-1b] 只读维度（position）不参与写范围判定
+                expanded = drop_read_only_dimensions(
+                    engine.expand_dimension_values(permission_set_id))
                 dim_data = expanded.get(target_bo)
                 # [V2.2 2026-07-22] Spec 08: 新结构 + wildcard 处理
                 if not _dim_has_any_values(dim_data):

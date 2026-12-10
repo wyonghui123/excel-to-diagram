@@ -29,18 +29,6 @@ from meta.services.token_service import TokenService
 from meta.services.auth_provider import UserInfo
 from meta.tests.shared.import_export_helpers import _first_existing_version_id
 
-def _get_admin_token():
-    user = UserInfo(
-        user_id='1',
-        username='admin',
-        display_name='Admin',
-        email='admin@test.com',
-        roles=['admin'],
-        permissions=['*']
-    )
-    token, _ = TokenService.create_token(user)
-    return token
-
 class TestTransactionRollback:
     """
     [TEST CLASS] 事务回滚测试

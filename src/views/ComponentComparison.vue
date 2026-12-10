@@ -2801,55 +2801,7 @@
         </div>
       </section>
 
-      <!-- ==================== 22. AppHeader ==================== -->
-      <section class="comparison-section">
-        <h2>22. AppHeader 页面头部</h2>
-        <div class="comparison-grid">
-          <div class="comparison-item">
-            <h3>自建组件 AppHeader</h3>
-            <div class="component-demo">
-              <AppHeader title="页面标题" :show-back="true" back-text="返回" />
-            </div>
-            <div class="component-info">
-              <ul>
-                <li>[OK] 标题/返回/插槽</li>
-                <li>[X] 无面包屑</li>
-              </ul>
-              <p class="code-lines">代码量: ~100行</p>
-            </div>
-          </div>
-          <div class="comparison-item">
-            <h3>Element Plus PageHeader</h3>
-            <div class="component-demo">
-              <el-page-header @back="() => {}" content="页面标题" />
-            </div>
-            <div class="component-info">
-              <ul>
-                <li>[OK] 标题/返回</li>
-                <li>[OK] 面包屑</li>
-                <li>[OK] 自定义内容</li>
-                <li>[OK] 图标插槽</li>
-              </ul>
-              <p class="code-lines">代码量: 0行</p>
-            </div>
-          </div>
-          <div class="comparison-item ep-yondesign-item">
-            <h3>Element Plus + YonDesign</h3>
-            <div class="component-demo">
-              <el-page-header @back="() => {}" content="页面标题" class="ep-rounded" />
-            </div>
-            <div class="component-info">
-              <ul>
-                <li>[OK] EP PageHeader 所有功能</li>
-                <li>[OK] 圆润圆角（6px）</li>
-                <li>[OK] YonDesign 主题色</li>
-                <li>[OK] 整体风格统一</li>
-              </ul>
-              <p class="code-lines">代码量: 0行</p>
-            </div>
-          </div>
-        </div>
-      </section>
+      
 
       <!-- ==================== 23. AuditLog ==================== -->
       <section class="comparison-section">
@@ -4756,7 +4708,7 @@ import {
   DateTimePicker, AppButton, AppInput, AppSelect, AppModal, AppTabs,
   AppAlert, AppCard, AppCollapse, AppIcon, Pagination,
   Drawer, EmptyState, ConfirmDialog, EnumSelect, EnumSearchHelp,
-  FilterBar, MetaTable, MetaForm, MetaDialog, AppHeader,
+  FilterBar, MetaTable, MetaForm, MetaDialog,
   AuditLog, MasterDetailLayout, ObjectPage
 } from '@/components/common'
 import { AppSideNav } from '@/layouts/AppSideNav'
@@ -5947,7 +5899,7 @@ const summaryData = [
   { name: 'MetaTable', lines: '~500行', epComponent: 'el-table', compare: 'EP远超', level: 'superior', difficulty: '[DECORATIVE][DECORATIVE]' },
   { name: 'MetaForm', lines: '~400行', epComponent: 'el-form', compare: 'EP远超', level: 'superior', difficulty: '[DECORATIVE][DECORATIVE]' },
   { name: 'MetaDialog', lines: '~300行', epComponent: 'el-dialog+el-form', compare: 'EP更强', level: 'superior', difficulty: '[DECORATIVE][DECORATIVE]' },
-  { name: 'AppHeader', lines: '~100行', epComponent: 'el-page-header', compare: 'EP更完善', level: 'superior', difficulty: '[DECORATIVE]' },
+  
   { name: 'AuditLog', lines: '~400行', epComponent: 'el-timeline(组合)', compare: '业务组件，需组合', level: 'equal', difficulty: '[DECORATIVE][DECORATIVE][DECORATIVE]' },
   { name: 'MasterDetailLayout', lines: '~300行', epComponent: 'el-container(组合)', compare: '布局组件，需组合', level: 'equal', difficulty: '[DECORATIVE][DECORATIVE][DECORATIVE]' },
   { name: 'ObjectPage', lines: '~400行', epComponent: '多组件组合', compare: '业务组件，需组合', level: 'equal', difficulty: '[DECORATIVE][DECORATIVE][DECORATIVE]' },

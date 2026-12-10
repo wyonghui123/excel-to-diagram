@@ -20,7 +20,7 @@ setGlobal('getComputedStyle', window.getComputedStyle.bind(window));
 setGlobal('requestAnimationFrame', (cb) => setTimeout(cb, 16));
 setGlobal('cancelAnimationFrame', (id) => clearTimeout(id));
 
-// [V007.51] 镜像 src/composables/useMermaid/syntax/_shared/arrowHelper.js 的 sanitizeMermaidLabel
+// [V007.51] 镜像 src/platform/diagram/mermaid/syntax/_shared/arrowHelper.js 的 sanitizeMermaidLabel
 // 必须与源码保持完全一致
 function sanitizeMermaidLabel(text) {
   if (text === null || text === undefined) return ''

@@ -19,13 +19,13 @@
 | 事实 | 位置 |
 |---|---|
 | 分层口径：FE-L0 技术平台 / FE-L1 业务平台 / FE-L2 领域页面；App Shell 为唯一跨层例外 | domain-axis spec §5 |
-| 前端分层守卫已运行，9 条规则 + 存量冻结名单（components 反向依赖 7 文件、B→X 20 文件等） | [test_frontend_layering_guard.py](file:///d:/filework/excel-to-diagram/meta/tests/architecture/test_frontend_layering_guard.py#L1-L127) |
+| 前端分层守卫已运行，11 条规则 + 存量冻结名单（components 反向依赖 7 文件、B→X 20 文件等） | [test_frontend_layering_guard.py](file:///d:/filework/excel-to-diagram/meta/tests/architecture/test_frontend_layering_guard.py#L1-L127) |
 | `components/common` 第一批 21 个纯 UI 已迁 `components/ui`；`constants/pageTypes.js` 已迁 router（T4/T5） | domain-axis spec §5 |
 | 图表内核已归 `src/platform/diagram`，业务侧深层引用被冻结，统一走 `@/platform/diagram` | 守卫规则 5 |
 | 前端域承载方式已定：动态菜单 + 通用页（T7），**不建按域专用页面目录** | domain-axis spec T7 |
-| 体量棘轮已由并行工作流实现：存量只减不增、新文件默认 ≤800 行 | `meta/tests/test_code_size_ratchet.py`（未跟踪，待合并） |
+| 体量棘轮已由并行工作流实现：存量只减不增、新文件默认 ≤800 行 | `meta/tests/test_code_size_ratchet.py` + 基线 `meta/tests/code_size_baseline.json`（已入库） |
 
-### 1.2 仍然存在的缺口
+### 1.2 初版记录的执行前缺口（历史背景；现状以 D1–D6 与守卫为准）
 
 1. `components/common` 第二批业务组件未拆分（T5 待授权）；`MetaForm.vue` 564 行仍位于 `common`，未拆分。
 2. `MermaidComponent.vue` 6,308 行仍物理位于 `components/`，只是在守卫里被冻结，尚未迁入 `platform/diagram`。
@@ -82,6 +82,7 @@ FE-L0 技术平台        platform / utils / constants / styles / components/ui
 - 新文件 ≤800 行；存量文件只减不增，基线冲突取较小值。
 - 页面文件（`views/**` 与页面级组件）目标 ≤400 行，先作为评审口径，不设硬门槛。
 - **不新建第二份基线**；T9 的 `code_size_baseline.json` 合并入库后作为唯一真源。
+- **搬迁必须同步重映射基线**：基线按相对路径记账，`git mv` / 改路径后须把旧路径条目改为新路径（限值不变），否则大文件会被 `test_new_files_under_limit` 判为“新增超限”。
 
 ### D5：图表能力按既有方向收尾，不另起切片
 
@@ -89,9 +90,21 @@ FE-L0 技术平台        platform / utils / constants / styles / components/ui
 - `MermaidComponent.vue` 迁入 `platform/diagram` 后从冻结名单删除；`AADiagramApp.vue` 是已注册路由的在用页面，保持不动。
 - 不再提议 `features/diagram`。
 
+### D6：图表能力在 `platform/diagram` 内的子目录归属
+
+| 子目录 | 内容 | 约束 |
+|---|---|---|
+| `platform/diagram/mermaid/` | Mermaid 渲染内核（renderer / layout / annotation / style / tooltip / syntax） | 仅经 `@/platform/diagram` 门面对外，业务侧禁止深层 import（守卫规则 5） |
+| `platform/diagram/ui/` | 图专用 UI（`LayoutControlPanel`、`LayoutGroupNode`） | 只依赖 FE-L0/FE-L1 能力，不得向上 import views/stores/services |
+| `platform/diagram/data/` | 纯数据转换（`hierarchyTree/**`、`diagramDataBuilder`、`serviceModuleDiagramBuilder`） | 只做纯函数转换，**不得发起 HTTP** |
+| 留在 `services/meta/` | `archDataConverter.js` | 内含 `apiV2.get('/bo/architecture/preview')` 取数，属 FE-L1 服务层，不下沉 |
+
+新增图表代码的落位判据：发请求 → `services/`；纯转换 → `platform/diagram/data`；图专用组件 → `platform/diagram/ui`；渲染内核 → `platform/diagram/mermaid`。
+注意：守卫只校验 **import 方向**，不校验文件落位；落位正确性靠本 D6 + 代码评审保证。
+
 ---
 
-## 3. 需要新增的守卫规则（在既有 9 条之上）
+## 3. 需要新增的守卫规则（在初版 9 条之上，现共 11 条）
 
 | 编号 | 规则 | 说明 |
 |---|---|---|
@@ -170,7 +183,7 @@ FE-L0 技术平台        platform / utils / constants / styles / components/ui
 
 ## 9. 参考
 
-- [test_frontend_layering_guard.py](file:///d:/filework/excel-to-diagram/meta/tests/architecture/test_frontend_layering_guard.py) — 既有 9 条守卫与冻结名单
+- [test_frontend_layering_guard.py](file:///d:/filework/excel-to-diagram/meta/tests/architecture/test_frontend_layering_guard.py) — 既有守卫（11 条）与冻结名单
 - [spec-platform-layering-execution-kernel-2026-12-01.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-platform-layering-execution-kernel-2026-12-01.md) — TR-006 前端分层
 - [spec-platform-layering-domain-axis-refinement-2026-12-04.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-platform-layering-domain-axis-refinement-2026-12-04.md) — §5 前端分层、T4/T5/T7
 - [spec-platform-layering-code-slimming-2026-12-04.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-platform-layering-code-slimming-2026-12-04.md) — T9 体量棘轮

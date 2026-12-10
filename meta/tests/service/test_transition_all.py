@@ -582,10 +582,6 @@ def _execute_deactivate(ds, obj, rule, data=None, original_data=None):
     return StateTransitionExecutor().execute(rule, ctx), ctx
 
 
-def _insert_uom_line(ds, status=None):
-    ds.execute("INSERT INTO pc_uom (item_id) VALUES (?)", [ITEM_ID])
-
-
 def _insert_pc_line(ds, status):
     ds.execute("INSERT INTO pc_lines (item_id, status) VALUES (?, ?)", [ITEM_ID, status])
 

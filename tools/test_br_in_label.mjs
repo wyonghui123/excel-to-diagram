@@ -5,7 +5,7 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const arrowHelperPath = join(__dirname, '..', 'src', 'composables', 'useMermaid', 'syntax', '_shared', 'arrowHelper.js');
+const arrowHelperPath = join(__dirname, '..', 'src', 'platform', 'diagram', 'mermaid', 'syntax', '_shared', 'arrowHelper.js');
 
 // 用 VM 提取 sanitizeMermaidLabel 函数 (避免依赖其他模块)
 import vm from 'vm';

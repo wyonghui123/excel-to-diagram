@@ -6,7 +6,7 @@ import { dirname, join } from 'path';
 import vm from 'vm';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const arrowHelperPath = join(__dirname, '..', 'src', 'composables', 'useMermaid', 'syntax', '_shared', 'arrowHelper.js');
+const arrowHelperPath = join(__dirname, '..', 'src', 'platform', 'diagram', 'mermaid', 'syntax', '_shared', 'arrowHelper.js');
 const src = readFileSync(arrowHelperPath, 'utf-8');
 
 // 提取 sanitizeLabel

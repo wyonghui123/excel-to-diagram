@@ -641,3 +641,15 @@ M3 代码已落地并通过单测；position 维度**默认不登记**，`PERMIS
 **验证（2026-12-09）**：上述 6 个 M3 测试文件 51 passed；架构禁令 `test_permission_single_source.py` 2 passed；相关回归（维度引擎 / 写范围 / 权限维度 API / auth）82 passed。
 
 **生成物**：`meta/schemas/generated_schema.sql` 与 `meta/core/tenant_tables_generated.py` 已在仅含 M3 schema 的干净 worktree 重新生成（未带入并行会话的 `vendor_account` 等改动）。
+
+### 9.1 闸门验证记录（G2 / G3 / G6，2026-12-09）
+
+| 闸门 | 条件 | 结果 | 证据 |
+|---|---|---|---|
+| G3 | M2-1b 事务回滚测试通过（失败注入后无残留行） | **通过** | `meta/tests/service/test_membership_projection.py` 12 passed，含 `test_failure_rollback_leaves_no_residual_rows` |
+| G6 | M3-2c 测试矩阵通过（人走权限留 / 到期失效 / transfer 不继承） | **通过** | `meta/tests/service/test_position_permission_binding.py` 6 passed（调岗后旧权限消失、继任者获得、transfer 不继承、旧授权到期、secondary 不触发 position 角色、shadow 无未解释增益）+ `meta/tests/core/test_permission_grant_resolver.py` 9 passed |
+| G2 | M1-1 差异全部分类并签认（缺失 / 孤儿 / 未映射 / 无账号） | **通过（签认保留）** | `membership_reconcile`（tenant=1，as_of=2026-12-09）：`missing_in_members=0`、`unmapped_org_unit=0`、`employee_without_user=0`、`orphan_in_members=12`、`unexplained=0` |
+
+**G2 签认结论**：12 条 `orphan_in_members` 全部为 `source='manual'`、`source_assignment_id=NULL`、`access_mode='write'` 的存量手工成员（user/org：1/1、1/260、1/348、1/491、1/511、3/1、1046/1、1047/1、1048/1、1049/249、1164/344、1164/345），签认为**保留、不纳入派生投影**；投影作业只对 `source='derived'` 行增删，不清理手工行。取证输出：`test_temp/g2_reconcile_2026-12-09.json`、`test_temp/g2_orphan_inspect.json`（本地，gitignore）。
+
+**仍未通过**：G0/G4 需连续 7 个工作日影子证据（当前无调度，只能手动积累）；G5 需真实组织数据下 `reports_to_position_id` 非空率 ≥ 95% 且 Q8 ≠ `disabled`。

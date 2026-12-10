@@ -42,12 +42,6 @@ def get_auth_headers():
     }
 
 
-def _check_data_exists(ds, table_name):
-    cursor = ds.execute(f"SELECT COUNT(*) as cnt FROM {table_name}")
-    row = cursor.fetchone()
-    return (row[0] if isinstance(row, tuple) else row["cnt"]) > 0
-
-
 def _check_business_objects_exist(ds):
     cursor = ds.execute("SELECT COUNT(*) as cnt FROM business_objects")
     row = cursor.fetchone()
@@ -72,16 +66,7 @@ def _check_service_modules_exist(ds):
     return (row[0] if isinstance(row, tuple) else row["cnt"]) > 0
 
 
-def _check_complete_hierarchy_exists(ds):
-    cursor = ds.execute("""
-        SELECT COUNT(*) as cnt
-        FROM business_objects bo
-        JOIN service_modules sm ON bo.service_module_id = sm.id
-        JOIN sub_domains sd ON sm.sub_domain_id = sd.id
-        JOIN domains d ON sd.domain_id = d.id
-    """)
-    row = cursor.fetchone()
-    return (row[0] if isinstance(row, tuple) else row["cnt"]) > 0
+
 
 
 class TestListFilterAPI:

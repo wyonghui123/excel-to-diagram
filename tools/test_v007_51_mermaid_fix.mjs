@@ -1,5 +1,5 @@
 // [V007.51 P0] mermaid 11.13 实际解析测试 - 模拟 useBusinessObjectSyntax 输出
-import { sanitizeMermaidLabel } from '../src/composables/useMermaid/syntax/_shared/arrowHelper.js';
+import { sanitizeMermaidLabel } from '../src/platform/diagram/mermaid/syntax/_shared/arrowHelper.js';
 
 // 模拟 useBusinessObjectSyntax.js 的 subgraph 生成
 function genSubgraphTitle(groupName, centerMark, type, parent, grandparent) {

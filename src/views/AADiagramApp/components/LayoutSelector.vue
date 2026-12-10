@@ -122,7 +122,7 @@
 </template>
 
 <script>
-import LayoutControlPanel from '@/components/diagram/LayoutControlPanel.vue'
+import LayoutControlPanel from '@/platform/diagram/ui/LayoutControlPanel.vue'
 import { AppIcon } from '@/components/ui/AppIcon'
 import { useDiagramConfigStore } from '@/platform/diagram/diagramConfigStore'
 

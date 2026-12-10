@@ -151,7 +151,7 @@
 | G1 | ~~无 `project` 对象与 `project_id` 挂载~~ **已落（P1）** | P0 | `project` 一等对象 + SO / 行 / 计划行 / 工单 / 交货单挂载，项目 360 五段按 `project_id` 原生过滤 |
 | G2 | ~~`work_center_id` 悬空（无对象/无表）~~ **已落（P2a）** | P0 | 改为 `resource_group_id`，工单工序归集到资源组，消除悬空引用 |
 | G3 | ~~无 `routing` 工艺路线主数据~~ **已落（v176，以 `work_definition` / `work_definition_operation` 落地）** | P0 | 工序可复用标准工时与资源组；改版不回冲已发工单 |
-| G4 | `usage=engineering` 无消费方（项目 BOM 快照已裁决不建，D5 撤销）；**已拆分为独立专题（ECM），细化稿见 [spec-project-g4-engineering-bom-2026-11-03.md](./spec-project-g4-engineering-bom-2026-11-03.md)（待评审）**；project 轨无硬依赖，非阻塞项 | P2（独立专题） | 工程变更不可表达；原「项目实例化 BOM」部分已由 `configuration.project_id`（v178）+ 工单展开快照（AC-07）覆盖 |
+| G4 | `usage=engineering` 无消费方（项目 BOM 快照已裁决不建，D5 撤销）；**已拆分为独立专题（ECM），细化稿见 [spec-project-g4-engineering-bom-2026-11-03.md](./spec-project-g4-engineering-bom-2026-11-03.md)（已实现：P1-1~P1-4 + P2-1/P2-2；P1-5 与 P3 延后）**；project 轨无硬依赖，非阻塞项 | P2（独立专题） | 工程变更不可表达；原「项目实例化 BOM」部分已由 `configuration.project_id`（v178）+ 工单展开快照（AC-07）覆盖 |
 | G5 | ~~资源只有 3 值枚举，无实例/日历/技能/费率~~ **已落（P2，v175 / v176 / v180）** | P1 | `resource` / `resource_group` / `resource_capability` / `skill` / `shift` / `calendar_shift` / `resource_rate` 已落库 |
 | G6 | ~~`fulfillment_order/shipment` 与 `work_order` 两条履约链未共用项目锚点~~ **已落（v177 + v183），口径定案（v2.4）**：`shipment.project_id` / `fulfillment_order.project_id` 均已落库，三条履约链按 `project_id` 归集 | P1 | 项目 360 **保持五段**（2026-11-03 决策：不新增「履约分组单」段；分组层经工单 / 交货单详情反查） |
 | G7 | ~~Gen2 任务六表不在 YAML 元模型内~~ **已落（2026-11-02）** | P1 | 六表进 `meta/schemas/*.yaml` + `skip_generic_api` 屏蔽通用 CRUD / agent 工具，不改运行时语义 |
@@ -197,9 +197,9 @@
 | 阶段 | 内容 | 行为变更 |
 |---|---|---|
 | Phase 0 | 一手产品口径核验（SAP PS / Oracle PPM / 用友项目云 / Dynamics PSA / NetSuite project）；字段与不变量评审 | 无 |
-| Phase 1 | `project` 对象 + `type_definition(scope_bo='project')` + SO/line/schedule 挂载 + 项目 360 只读视图 | 新增对象，旧单据可空 |
+| Phase 1 | `project` 对象 + `type_definition(scope_bo='project')` + SO/line/schedule 挂载 + 项目 360 只读视图（**已落**，G1） | 新增对象，旧单据可空 |
 | Phase 1.5 | `project_task` + `project_task_dependency`（**已落，v179**）；`source_demand_type` 扩 `project_task`（**已落**）；工时回聚派生视图（**已落，v182**：`time_entry` + 三视图 + 查询 API） | 新增计划层对象，执行链路不变 |
-| Phase 2 | `work_center / resource / resource_capability / routing(+operation)`；`work_order.project_id`；工序溯源 | 新增主数据，工单可空挂载 |
+| Phase 2 | `work_center / resource / resource_capability / routing(+operation)`；`work_order.project_id`；工序溯源（**已落**：G2 `resource_group` / G3 `work_definition` / G5 资源体系） | 新增主数据，工单可空挂载 |
 | Phase 3 | `configuration.project_id`（**已落，v178**）+ `context_json` 承载项目上下文；项目配置物化联动（**不建项目级 BOM 快照**，D5 撤销） | 配置层挂载，履约链路不变 |
 | Phase 4 | 项目预算/收入确认；`project` generic 权限维度评估 | 按需 |
 

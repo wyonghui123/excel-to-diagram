@@ -391,7 +391,7 @@ in-flight 文件。
 1. 技能域独立服务与单测（补齐现有 schema + gig 消费的缺口）。**（2026-12-09 已完成：`meta/services/skill_service.py` + 9 项单测）**
 2. `position_budget` / `headcount_ledger` 与四口径人数报表，超编告警与阻断分离。**（2026-12-08 调整：预算与账本随财务模块规划，HCM 不建表，只消费只读预算）**
 3. 合规子域：背景调查、职业健康、安全许可。**（2026-12-09 已完成 M3-3a/b/c：[合规子域实施规格](spec-hcm-compliance-subdomain-2026-12-09.md) 标「已实现」，34 项服务单测通过）**
-4. 员工自助与审批门户（复用 `process_instance`）。
+4. 员工自助与审批门户（复用 `process_instance` 与统一审批收件箱）。**（2026-12-09 已评审：[员工自助与审批门户实施规格](spec-hcm-employee-self-service-portal-2026-12-09.md) v1.3，Q1–Q7 已定，实现方案见该文 §10，任务分解见 [tasks-hcm-self-service-portal](tasks-hcm-self-service-portal-2026-12-09.md)；边界为「复用 service_request / tasks / 消息，仅新增档案变更明细表」）**
 5. 下游适配：薪酬、排班、权限中心（只给契约与事件）。**（2026-12-09 已完成：`meta/core/contracts/hcm_downstream.py`；排班 `staffing_gate` 合并资质与技能，强制技能缺失阻断上岗；薪酬 `payroll_snapshot` 只读快照；权限中心订阅事件声明；`validate_event_payload` 按 §5 校验；13 项契约单测）**
 
 验收：技能匹配校验可阻断上岗；编制账本可按日回放且能解释差额；报表口径与 §0 C1 一致；权限侧 `test_position_scope_readonly.py`（只读、与 org 交集）与 `test_position_permission_binding.py`（人走权限留、到期失效、transfer 不继承）通过（见 §11.7 M3-1/M3-2）。
