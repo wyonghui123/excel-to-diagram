@@ -12,8 +12,6 @@
 
 import pytest
 import time
-import tempfile
-import os
 import math
 import threading
 import queue
@@ -25,63 +23,76 @@ from meta.tests.performance.performance_base import (
     PerformanceTimer, PerformanceBenchmark, performance_context
 )
 from meta.core.datasource import get_data_source
-from meta.core.schema_generator import sync_schema_from_meta
-from meta.core.models import registry
 from meta.core.index_management_service import IndexManagementService
+from meta.tests.shared.db_schema import copy_sqlite_file, copy_sqlite_template
+
+
+def _seed_concurrent_data(ds, count, prefix, description):
+    """建索引 + 灌业务对象（模板只做一次）。"""
+    IndexManagementService(ds).create_all_indexes()
+
+    now = int(time.time())
+    ds.execute("INSERT INTO products (id, name, code, created_at) VALUES (1, 'P1', 'P01', ?)", (now,))
+    # [FIX 2026-11-09] versions.code 已废弃（2026-06-13，name 为唯一业务键）
+    ds.execute("INSERT INTO versions (id, name, product_id, created_at) VALUES (1, 'V1', 1, ?)", (now,))
+    ds.execute("INSERT INTO domains (id, name, code, version_id, created_at) VALUES (1, 'D1', 'D01', 1, ?)", (now,))
+    ds.execute("INSERT INTO sub_domains (id, name, code, domain_id, version_id, created_at) VALUES (1, 'SD1', 'SD01', 1, 1, ?)", (now,))
+    ds.execute("INSERT INTO service_modules (id, name, code, sub_domain_id, version_id, created_at) VALUES (1, 'SM1', 'SM01', 1, 1, ?)", (now,))
+
+    test_data = [
+        {
+            "name": "{0}{1:05d}".format(description, i),
+            "code": "{0}{1:05d}".format(prefix, i),
+            "description": description,
+            "version_id": 1,
+            "service_module_id": 1,
+            "created_at": now,
+        }
+        for i in range(count)
+    ]
+    ds.batch_insert("business_objects", test_data)
+    ds.commit()
+
+
+def _build_template(_synced_schema_db, tmp_path_factory, tag, count, prefix, description):
+    """复用会话级 schema 库复制模板，避免每个用例重跑全量 DDL。"""
+    _, master_db_path = _synced_schema_db
+    if master_db_path is None:
+        pytest.skip("ENV: Master schema database not available")
+    path = tmp_path_factory.mktemp(tag) / "template.db"
+    copy_sqlite_file(master_db_path, path)
+    ds = get_data_source("sqlite", database=str(path))
+    try:
+        _seed_concurrent_data(ds, count, prefix, description)
+    finally:
+        ds.disconnect()
+    return path
+
+
+@pytest.fixture(scope="session")
+def _concurrent_template(_synced_schema_db, tmp_path_factory):
+    return _build_template(_synced_schema_db, tmp_path_factory,
+                           "concurrent_tpl", 1000, "CONC", "并发对象")
+
+
+@pytest.fixture(scope="session")
+def _pool_template(_synced_schema_db, tmp_path_factory):
+    return _build_template(_synced_schema_db, tmp_path_factory,
+                           "thread_pool_tpl", 500, "POOL", "线程池对象")
 
 
 class TestConcurrentPerformance:
     """并发性能测试"""
-    
+
     @pytest.fixture
-    def concurrent_db(self):
-        """并发测试数据库"""
-        import meta.core.table_name_validator as tnv
-        tnv._VALID_TABLES_CACHE = None
-        
-        with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
-            db_path = f.name
-        
-        ds = get_data_source("sqlite", database=db_path)
-        
+    def concurrent_db(self, _concurrent_template, tmp_path):
+        """并发测试数据库（复制会话模板；用例间仍隔离）"""
+        ds = copy_sqlite_template(_concurrent_template, tmp_path / "concurrent.db")
         try:
-            meta_objects = [registry.get(obj_id) for obj_id in registry.list_objects()]
-            meta_objects = [obj for obj in meta_objects if obj is not None]
-            sync_schema_from_meta(ds, meta_objects)
-            
-            service = IndexManagementService(ds)
-            service.create_all_indexes()
-            
-            now = int(time.time())
-            ds.execute("INSERT INTO products (id, name, code, created_at) VALUES (1, 'P1', 'P01', ?)", (now,))
-            # [FIX 2026-11-09] versions.code 已废弃（2026-06-13，name 为唯一业务键）
-            ds.execute("INSERT INTO versions (id, name, product_id, created_at) VALUES (1, 'V1', 1, ?)", (now,))
-            ds.execute("INSERT INTO domains (id, name, code, version_id, created_at) VALUES (1, 'D1', 'D01', 1, ?)", (now,))
-            ds.execute("INSERT INTO sub_domains (id, name, code, domain_id, version_id, created_at) VALUES (1, 'SD1', 'SD01', 1, 1, ?)", (now,))
-            ds.execute("INSERT INTO service_modules (id, name, code, sub_domain_id, version_id, created_at) VALUES (1, 'SM1', 'SM01', 1, 1, ?)", (now,))
-            
-            test_data = [
-                {
-                    "name": "并发对象{0:05d}".format(i),
-                    "code": "CONC{0:05d}".format(i),
-                    "description": "并发描述",
-                    "version_id": 1,
-                    "service_module_id": 1,
-                    "created_at": now,
-                }
-                for i in range(1000)
-            ]
-            ds.batch_insert("business_objects", test_data)
-            ds.commit()
-            
-            yield db_path
+            yield str(tmp_path / "concurrent.db")
         finally:
             try:
                 ds.disconnect()
-            except Exception:
-                pass
-            try:
-                os.remove(db_path)
             except Exception:
                 pass
     
@@ -303,47 +314,14 @@ class TestThreadPoolBenchmark:
     """线程池基准测试"""
     
     @pytest.fixture
-    def pool_db(self):
-        """线程池测试数据库"""
-        with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
-            db_path = f.name
-        
-        ds = get_data_source("sqlite", database=db_path)
-        
+    def pool_db(self, _pool_template, tmp_path):
+        """线程池测试数据库（复制会话模板；用例间仍隔离）"""
+        ds = copy_sqlite_template(_pool_template, tmp_path / "pool.db")
         try:
-            meta_objects = [registry.get(obj_id) for obj_id in registry.list_objects()]
-            sync_schema_from_meta(ds, meta_objects)
-            
-            now = int(time.time())
-            ds.execute("INSERT INTO products (id, name, code, created_at) VALUES (1, 'P1', 'P01', ?)", (now,))
-            # [FIX 2026-11-09] versions.code 已废弃（2026-06-13，name 为唯一业务键）
-            ds.execute("INSERT INTO versions (id, name, product_id, created_at) VALUES (1, 'V1', 1, ?)", (now,))
-            ds.execute("INSERT INTO domains (id, name, code, version_id, created_at) VALUES (1, 'D1', 'D01', 1, ?)", (now,))
-            ds.execute("INSERT INTO sub_domains (id, name, code, domain_id, version_id, created_at) VALUES (1, 'SD1', 'SD01', 1, 1, ?)", (now,))
-            ds.execute("INSERT INTO service_modules (id, name, code, sub_domain_id, version_id, created_at) VALUES (1, 'SM1', 'SM01', 1, 1, ?)", (now,))
-            
-            test_data = [
-                {
-                    "name": "线程池对象{0:05d}".format(i),
-                    "code": "POOL{0:05d}".format(i),
-                    "description": "线程池描述",
-                    "version_id": 1,
-                    "service_module_id": 1,
-                    "created_at": now,
-                }
-                for i in range(500)
-            ]
-            ds.batch_insert("business_objects", test_data)
-            ds.commit()
-            
-            yield db_path
+            yield str(tmp_path / "pool.db")
         finally:
             try:
                 ds.disconnect()
-            except Exception:
-                pass
-            try:
-                os.remove(db_path)
             except Exception:
                 pass
     
