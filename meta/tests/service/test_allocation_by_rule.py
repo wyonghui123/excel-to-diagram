@@ -153,21 +153,27 @@ def _child_meta():
     )
 
 
+@pytest.fixture(scope='module', autouse=True)
+def _fresh_registry():
+    """[TEST-EFF] registry 全量 YAML 解析每用例约 1s；本模块不注册新对象，
+    改为模块级重载一次。"""
+    import logging
+    logging.disable(logging.CRITICAL)
+    try:
+        registry.reload(os.path.join(ROOT, "meta", "schemas"))
+    finally:
+        logging.disable(logging.NOTSET)
+
+
 @pytest.fixture
 def env(tmp_path):
     """独立 sqlite + 注入 registry；calc_results 按 yaml 真实建表。"""
-    import logging
     ds = SQLiteAdapter()
     ds.connect(path=str(tmp_path / 'alloc.db'))
     ds.execute(ORDERS_DDL)
     ds.execute(LINES_DDL)
 
     # calc_results 走 yaml 建表（验证 schema 新列真的存在）
-    logging.disable(logging.CRITICAL)
-    try:
-        registry.reload(os.path.join(ROOT, "meta", "schemas"))
-    finally:
-        logging.disable(logging.NOTSET)
     gen = SchemaGenerator("sqlite")
     # 【2026-10-07 拆表】分摊留痕已迁至独立表 allocation_results，
     #   不再写 calc_results（共用导致定价重算作废留痕 / write_back 写两遍）。

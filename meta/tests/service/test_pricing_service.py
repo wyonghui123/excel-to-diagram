@@ -494,9 +494,15 @@ class TestErrorHandling:
             _price(ds)
 
     def test_unregistered_operator_raises(self, ds):
-        """C5：element_type 未注册 → 报错，不静默跳过"""
+        """C5：element_type 未注册 → 报错，不静默跳过
+
+        [2026-12 基线同步] 落库新增 element_type CHECK 枚举（含全部已注册算子），
+        先关闭 CHECK 注入非法类型，以验证执行器侧"未注册"守卫仍生效。
+        """
         _seed(ds)
+        ds.execute("PRAGMA ignore_check_constraints=ON")
         _set_steps(ds, [{"seq": 1, "element_type": "no_such_op"}])
+        ds.execute("PRAGMA ignore_check_constraints=OFF")
         with pytest.raises(CalculationError, match="未注册的 element_type"):
             _price(ds)
 

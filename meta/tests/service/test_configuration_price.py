@@ -79,8 +79,10 @@ class _SqliteDS:
             self.conn.commit()
 
 
-@pytest.fixture()
-def env():
+@pytest.fixture(scope='module', autouse=True)
+def _fresh_registry():
+    """[TEST-EFF] registry 全量 YAML 解析每用例约 1s；本模块不注册新对象，
+    改为模块级重载一次，用例间仍共享同一份干净注册表。"""
     previous_level = logging.root.manager.disable
     logging.disable(logging.CRITICAL)
     try:
@@ -90,6 +92,9 @@ def env():
     finally:
         logging.disable(previous_level)
 
+
+@pytest.fixture()
+def env():
     conn = sqlite3.connect(':memory:')
     conn.executescript(
         """
