@@ -1058,11 +1058,12 @@ def run_pytest(cmd: list, args) -> dict:
 
     # [TEST-EFF P2] 内存熔断 + 整体超时: 用 Popen 轮询进程树 RSS, 超限即定向终止,
     # 避免测试把整机内存/commit 吃光导致 IDE 卡死。关闭: TEST_MEM_LIMIT_MB=0
-    # 默认 6144MB: 4 worker 实测峰值 3.81GB，4096 只余 ~300MB 缓冲过紧，易误熔断。
+    # 默认 8192MB: 4 worker 实测峰值 6.29GB（2026-12-10，91% 进度处），
+    # 6144 会熔断；8192 留 ~1.9GB 缓冲，内存更大的机器可用 TEST_MEM_LIMIT_MB 上调。
     try:
-        mem_limit_mb = int(os.environ.get('TEST_MEM_LIMIT_MB', '6144') or 0)
+        mem_limit_mb = int(os.environ.get('TEST_MEM_LIMIT_MB', '8192') or 0)
     except ValueError:
-        mem_limit_mb = 6144
+        mem_limit_mb = 8192
     # [TEST-EFF P2-2 R10] 卡死看门狗: pytest.ini 已移除全局 --timeout (每用例一个
     # Timer 线程, 资源紧张时 timer.start() 抛 can't start new thread 直接整轮崩)。
     # 这里改为看进度文件心跳: 超过 TEST_STALL_TIMEOUT 秒没有新 report 即判卡死,
