@@ -69,9 +69,14 @@ PARTIES = {
         'explicit_fields': {
             'id', 'relation_id', 'name', 'description',
             'tax_classification_id', 'default_payment_term_id', 'created_at',
+            # 外部用工 / 工序委外（subcontract T1-T9）
+            'supplier_type', 'performance_score', 'default_outsourcing_location_id',
+            # 供应商发票匹配口径覆盖（vendor-invoice M3，v408）
+            'invoice_match_mode', 'invoice_price_tolerance_override',
+            'invoice_qty_tolerance_override',
         },
-        'explicit_count': 7,
-        'loaded_count': 10,
+        'explicit_count': 13,
+        'loaded_count': 16,
         'name_max_length': 200,
         'restrict_on': set(),
         'menu_code': 'vendor-account-management',
@@ -609,26 +614,40 @@ class TestVendorPermissions:
 class TestSymmetryWithCustomerAccount:
     """供应商侧与客户侧「核心字段严格对称 + 差异点显式锁定」
 
-    核心字段（id/relation_id/name/description/tax_classification_id/created_at 及
-    audit_aspect 展开）两侧一致；客户侧独有 3 个商务默认字段
-    （default_payment_term_id / default_incoterm_code / default_rate_table_id），
-    供应商侧本期不做 —— 差异点必须显式断言，防止静默漂移。
+    核心字段（id/relation_id/name/description/tax_classification_id/
+    default_payment_term_id/created_at 及 audit_aspect 展开）两侧一致。
+    差异点必须显式断言，防止静默漂移：
+      - 客户侧独有：default_incoterm_code / default_rate_table_id
+      - 供应商侧独有：外部用工（supplier_type / performance_score /
+        default_outsourcing_location_id）+ 发票匹配覆盖（invoice_match_mode /
+        invoice_price_tolerance_override / invoice_qty_tolerance_override）
     """
 
+    _VENDOR_ONLY_FIELDS = {
+        'supplier_type', 'performance_score', 'default_outsourcing_location_id',
+        'invoice_match_mode', 'invoice_price_tolerance_override',
+        'invoice_qty_tolerance_override',
+    }
+    _CUSTOMER_ONLY_FIELDS = {'default_incoterm_code', 'default_rate_table_id'}
+
     def test_field_id_mapping(self):
-        """供应商字段集 ⊂ 客户字段集（去 vendor/customer 前缀后比对）"""
+        """核心字段对称，两侧独有字段集必须与锁定集合一致"""
         v = {fid.replace('vendor_', '') for fid in _field_ids('vendor')}
         c = {fid.replace('customer_', '')
              for fid in {f['id'] for f in (_raw(_CUSTOMER_YAML_PATH).get('fields') or [])}}
-        assert v <= c, f'供应商字段应为客户侧子集：vendor-customer={v - c}'
-        assert c - v == {
-            'default_incoterm_code', 'default_rate_table_id',
-        }, f'客户侧独有字段意外变化：{c - v}'
+        # 客户核心字段（去掉客户侧独有）必须全部仍在供应商侧
+        assert (c - self._CUSTOMER_ONLY_FIELDS) <= v, \
+            f'客户核心字段在供应商侧缺失：{(c - self._CUSTOMER_ONLY_FIELDS) - v}'
+        assert v - c == self._VENDOR_ONLY_FIELDS, \
+            f'供应商侧独有字段意外变化：{v - c}'
+        assert c - v == self._CUSTOMER_ONLY_FIELDS, \
+            f'客户侧独有字段意外变化：{c - v}'
 
     def test_field_count_explicit(self):
-        """显式字段数：供应商 7（5 基础 + tax + 付款条件）；客户 9（6 + 3 商务默认）"""
+        """显式字段数：供应商 13（7 基础 + 3 外部用工 + 3 发票匹配）；
+        客户 9（6 + 3 商务默认）"""
         vc = _raw(_CUSTOMER_YAML_PATH)
-        assert len(_raw(_VENDOR_YAML_PATH)['fields']) == 7
+        assert len(_raw(_VENDOR_YAML_PATH)['fields']) == 13
         assert len(vc['fields']) == 9
 
     def test_same_index_count_and_uniqueness(self):
@@ -708,13 +727,13 @@ class TestSymmetryWithCustomerAccount:
 
     def test_loaded_field_count(self):
         """目录级加载：显式字段 + audit_aspect 展开净增 3
-        供应商 7 + 3 = 10；客户 9 + 3 = 12
+        供应商 13 + 3 = 16；客户 9 + 3 = 12
         （[2026-10-23] 删 customer_type / vendor_type 后各减 1）"""
         from meta.core.yaml_loader import load_yaml_file, parse_aspects_yaml
         aspects = parse_aspects_yaml(_SCHEMA_DIR)
         vo = load_yaml_file(_VENDOR_YAML_PATH, aspects_defs=aspects)
         co = load_yaml_file(_CUSTOMER_YAML_PATH, aspects_defs=aspects)
-        assert len(vo.fields) == 10
+        assert len(vo.fields) == 16
         assert len(co.fields) == 12
 
 
@@ -802,12 +821,17 @@ class TestNoSiteLevelFields:
         assert 'site_assignments' not in _field_ids('vendor')
         assert 'client_bu_id' not in _field_ids('vendor')
 
-    def test_only_tax_classification_relation(self):
-        """[税务分类挂点] 供应商仅一条引用关系；不做 site 级/商务默认关联"""
+    def test_only_tax_and_outsourcing_location_relations(self):
+        """[税务分类挂点 + 委外地点] 供应商仅两条引用关系；不做 site 级/商务默认关联"""
         rels = _raw(_VENDOR_YAML_PATH).get('relations') or []
-        assert [r['id'] for r in rels] == ['vendor_account_to_tax_classification']
+        assert [r['id'] for r in rels] == [
+            'vendor_account_to_tax_classification',
+            'vendor_account_to_default_outsourcing_location',
+        ]
         assert rels[0]['target'] == 'tax_classification'
         assert rels[0]['source_field'] == 'tax_classification_id'
+        assert rels[1]['target'] == 'location'
+        assert rels[1]['source_field'] == 'default_outsourcing_location_id'
 
     def test_no_le_org_id_field(self):
         """法人粒度由 party_relation.le_org_id 承载，不重复落列"""

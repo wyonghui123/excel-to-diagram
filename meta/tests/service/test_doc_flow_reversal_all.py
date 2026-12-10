@@ -584,10 +584,11 @@ def test_reverse_marks_edge_reversed_and_writes_red_edge():
     assert comp[0]['status'] == 'active'
     assert _stage3_consumed(conn, line_id) == 0.0
 
-    # 原单已置 reversed：状态守卫先于红字单守卫拒绝重复冲销
+    # 原单已置 reversed 但 posted_at 事实保留 ⇒ 命中"已有红字单"守卫
+    # （与 test_receipt_reversal.py::test_reverse_rejects_second_reversal 口径一致）
     with pytest.raises(ReceiptError) as exc:
         ReceiptService(_DS(conn)).reverse(original['id'])
-    assert exc.value.rule == 'RC_STATE_INVALID'
+    assert exc.value.rule == 'RC_REVERSAL_EXISTS'
 
 
 def test_reverse_degrades_without_edge_table():

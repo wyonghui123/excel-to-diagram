@@ -879,6 +879,9 @@ def test_shipment_cancel_releases_lines(monkeypatch):
     service = ShipmentService(data_source=FakeDS(line_rows=[{'id': 11}, {'id': 12}]))
     monkeypatch.setattr(service, '_require_header',
                         lambda _id: {'id': _id, 'status': 'draft'})
+    # FakeDS 无 deliveries 物理表/里程碑 UPDATE 行数语义，走旧库兼容分支；
+    # 本用例只锁"取消后释放上游边"这一接缝
+    monkeypatch.setattr(service, '_unified', lambda: False)
     service.cancel(7)
     assert released == [('shipment_line', [11, 12])]
 
