@@ -21,6 +21,9 @@ import sqlite3
 from datetime import date, datetime, time, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
+from meta.core.event_names import ATTENDANCE_DAILY_RESULT_CALCULATED
+from meta.core.event_outbox import emit_platform_event
+
 # result_status 取值（与 enum_type_id attendance_result_status 对齐）
 STATUS_NORMAL = 'NORMAL'
 STATUS_LATE = 'LATE'
@@ -389,10 +392,24 @@ def calculate_daily_result(conn: sqlite3.Connection, tenant_id: int,
     )
 
     row = conn.execute(
-        'SELECT calc_version FROM attendance_daily_results '
+        'SELECT id, calc_version FROM attendance_daily_results '
         'WHERE tenant_id=? AND employee_id=? AND work_date=? LIMIT 1',
         (tenant_id, employee_id, str(work_date)),
     ).fetchone()
     result = dict(payload)
-    result['calc_version'] = int(row[0]) if row else 1
+    result['calc_version'] = int(row[1]) if row else 1
+    # §11 事件：日结果派生完成（含重算）；calc_version 作为幂等后缀
+    if row:
+        emit_platform_event(
+            conn, ATTENDANCE_DAILY_RESULT_CALCULATED, 'attendance_daily_result',
+            row[0],
+            {'employee_id': employee_id, 'work_date': str(work_date),
+             'result_status': result_status, 'worked_minutes': worked_minutes,
+             'late_minutes': late_minutes,
+             'early_leave_minutes': early_leave_minutes,
+             'absent_minutes': absent_minutes, 'ot_minutes': ot_minutes,
+             'leave_minutes': leave_minutes,
+             'calc_version': result['calc_version']},
+            dedupe_suffix=result['calc_version'],
+        )
     return result

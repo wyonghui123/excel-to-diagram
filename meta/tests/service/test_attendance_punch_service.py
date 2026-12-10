@@ -298,3 +298,51 @@ def test_tenant_id_used_for_hard_duplicate(conn):
         'SELECT COUNT(*) FROM attendance_punch_records WHERE external_id=?',
         ('EXT-1',)
     ).fetchone()[0] == 2
+
+
+# ---------------------------------------------------------------------------
+# P1：[§11] 事件发布接线 + H4 raw_payload 脱敏
+# ---------------------------------------------------------------------------
+
+def _with_outbox(conn):
+    from meta.core.event_outbox import OUTBOX_DDL
+    conn.execute(OUTBOX_DDL)
+    return conn
+
+
+def test_record_punch_emits_event(conn):
+    _with_outbox(conn)
+    r = record_punch(conn, TENANT, _payload())
+    rows = conn.execute(
+        'SELECT event_name, source_app, entity, entity_id, status '
+        'FROM event_outbox'
+    ).fetchall()
+    assert len(rows) == 1
+    event_name, source_app, entity, entity_id, status = rows[0]
+    assert event_name == 'attendance.punch_recorded'
+    assert source_app == 'platform'
+    assert entity == 'attendance_punch_record'
+    assert entity_id == r['record_id']
+    assert status == 'pending'
+
+
+def test_record_punch_without_outbox_table_is_noop(conn):
+    # 默认 fixture 无 event_outbox 表 → 业务写不受影响
+    r = record_punch(conn, TENANT, _payload())
+    assert r['status'] == _STATUS_VALID
+
+
+def test_raw_payload_masked_and_size_checked(conn):
+    import json
+    payload = json.dumps({
+        'contact': '13812341234',
+        'id_card': '110101199003071234',
+    })
+    record_punch(conn, TENANT, _payload(raw_payload=payload))
+    stored = conn.execute(
+        'SELECT raw_payload FROM attendance_punch_records LIMIT 1'
+    ).fetchone()[0]
+    assert '13812341234' not in stored
+    assert '110101199003071234' not in stored
+    assert '138****1234' in stored
+    assert '110***********1234' in stored

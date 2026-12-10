@@ -20,6 +20,9 @@ import sqlite3
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
+from meta.core.event_names import ATTENDANCE_PUNCH_RECORDED
+from meta.core.event_outbox import emit_platform_event
+from meta.core.json_contract import sanitize_raw_payload
 from meta.core.tenant_sql_guard import apply_tenant_scope
 
 #: 服务层软去重时间窗（秒）；§2.2 第三档判定
@@ -225,7 +228,6 @@ def record_punch(
     status = _STATUS_VALID if valid else _STATUS_INVALID
 
     # --- 构造 INSERT dict ---
-    import json as _json
     insert = {
         'tenant_id': tenant_id,
         'employee_id': employee_id,
@@ -249,10 +251,8 @@ def record_punch(
         'photo_document_id': payload.get('photo_document_id'),
         'consent_id': payload.get('consent_id'),
         'org_id': payload.get('org_id'),
-        'raw_payload': (
-            _json.dumps(payload.get('raw_payload'), ensure_ascii=False)
-            if payload.get('raw_payload') is not None else None
-        ),
+        # H4：≤64KB + 证件号 / 手机号脱敏后再落库
+        'raw_payload': sanitize_raw_payload(payload.get('raw_payload')),
     }
 
     cols = ', '.join(insert.keys())
@@ -271,9 +271,17 @@ def record_punch(
             'raw_error': str(exc),
         }
 
+    record_id = cur.lastrowid
+    # §11 事件：打卡落账（含离线补卡）——同事务写 outbox，无表时自动短路
+    emit_platform_event(
+        conn, ATTENDANCE_PUNCH_RECORDED, 'attendance_punch_record', record_id,
+        {'employee_id': employee_id, 'punch_time': str(punch_time),
+         'punch_type': punch_type, 'method': method, 'source': source,
+         'status': status},
+    )
     return {
         'status': status,
-        'record_id': cur.lastrowid,
+        'record_id': record_id,
         'duplicate_channel': None,
         'raw_error': None,
     }

@@ -21,6 +21,9 @@ import sqlite3
 from datetime import datetime
 from typing import Any, Dict, Optional
 
+from meta.core.event_names import ABSENCE_BALANCE_GRANTED, ABSENCE_REQUEST_APPROVED
+from meta.core.event_outbox import emit_platform_event
+
 
 # ---------------------------------------------------------------------------
 # 事件常量（与 enum absence_event_type 保持一致）
@@ -210,6 +213,13 @@ def on_request_approved(
         notes=f'absence_request#{request_id} APPROVED',
     )
     result['total_quantity'] = total_quantity
+    # §11 事件：请假审批通过（余额扣减触发点）——同事务写 outbox
+    emit_platform_event(
+        conn, ABSENCE_REQUEST_APPROVED, 'absence_request', request_id,
+        {'request_id': request_id, 'employee_id': employee_id,
+         'plan_id': plan_id, 'total_quantity': total_quantity,
+         'ledger_id': result['ledger_id']},
+    )
     return result
 
 
@@ -226,7 +236,7 @@ def grant_accrual(
     run_date: Optional[str] = None,
 ) -> Dict[str, Any]:
     """执行应计任务：写入 absence_ledger.GRANT。"""
-    return append_event(
+    result = append_event(
         conn=conn,
         tenant_id=tenant_id,
         employee_id=employee_id,
@@ -236,3 +246,11 @@ def grant_accrual(
         source_type='ACCRUAL_JOB',
         run_date=run_date,
     )
+    # §11 事件：假勤余额发放
+    emit_platform_event(
+        conn, ABSENCE_BALANCE_GRANTED, 'absence_ledger', result['ledger_id'],
+        {'ledger_id': result['ledger_id'], 'employee_id': employee_id,
+         'plan_id': plan_id, 'quantity': float(quantity),
+         'source_type': 'ACCRUAL_JOB'},
+    )
+    return result

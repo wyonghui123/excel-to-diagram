@@ -17,6 +17,8 @@ import sqlite3
 from datetime import date
 from typing import Any, Dict, Optional
 
+from meta.core.event_names import COMP_TIME_EARNED, OVERTIME_RECORD_CONFIRMED
+from meta.core.event_outbox import emit_platform_event
 from meta.services.attendance_comp_time_service import (
     EVENT_EARN,
     EVENT_REVERSE,
@@ -196,6 +198,21 @@ def confirm_overtime(
             org_id=org_id,
         )
         ledger_id = result['ledger_id']
+
+    # §11 事件：加班认定确认；COMP_TIME 额外发布调休额度入账
+    emit_platform_event(
+        conn, OVERTIME_RECORD_CONFIRMED, 'overtime_record', record_id,
+        {'record_id': record_id, 'request_id': request_id,
+         'employee_id': employee_id, 'approved_minutes': int(minutes),
+         'ot_type': ot_type, 'rate': rate, 'comp_type': comp_type},
+    )
+    if ledger_id is not None:
+        emit_platform_event(
+            conn, COMP_TIME_EARNED, 'comp_time_ledger', ledger_id,
+            {'ledger_id': ledger_id, 'record_id': record_id,
+             'employee_id': employee_id, 'minutes': int(minutes),
+             'source_type': SOURCE_OVERTIME},
+        )
 
     return {
         'record_id': record_id,

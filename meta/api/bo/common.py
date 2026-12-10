@@ -202,6 +202,10 @@ def _validate_value_helps(object_type: str, data: dict, mode: str = 'create') ->
     errors = validate_value_helps(_get_data_source(), anchor, data)
     from meta.core.record_validations import validate_record
     errors.extend(validate_record(anchor, data, mode=mode))
+    # [H4] 配置类 JSON 字段结构契约（methods/ot_rates/pattern_json 等）
+    from meta.core.json_contract import validate_object_json
+    errors.extend(validate_object_json(
+        getattr(anchor, 'name', object_type), data, _get_data_source()))
     return errors
 
 
