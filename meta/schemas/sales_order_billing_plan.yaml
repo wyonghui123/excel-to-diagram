@@ -313,6 +313,7 @@ fields:
       meaning: 已开票金额（发票侧回写投影）
       derived: true
       readonly: true
+      readonly_always: true
       import_visible: false
     ui:
       widget: number

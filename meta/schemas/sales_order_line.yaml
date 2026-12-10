@@ -1382,6 +1382,7 @@ fields:
       meaning: 已过账发票累计数量（delivery 分支）
       derived: true
       readonly: true
+      readonly_always: true
     ui:
       widget: number
       editable: false
@@ -1400,6 +1401,7 @@ fields:
       meaning: 已过账发票累计净额（delivery 分支）
       derived: true
       readonly: true
+      readonly_always: true
     ui:
       widget: number
       editable: false

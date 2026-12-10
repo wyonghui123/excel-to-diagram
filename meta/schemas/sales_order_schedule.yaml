@@ -443,6 +443,7 @@ fields:
       meaning: 期次已开票累计金额（plan 分支唯一真源）
       derived: true
       readonly: true
+      readonly_always: true
     ui:
       widget: number
       editable: false

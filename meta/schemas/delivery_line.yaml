@@ -215,6 +215,7 @@ fields:
     nullable: true
     semantics:
       meaning: 已开票数量（发票冲抵累计）
+      readonly_always: true
 
   - id: item_id
     name: 物料

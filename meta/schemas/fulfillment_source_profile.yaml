@@ -189,7 +189,7 @@ indexes:
   - fields: [profile_key]
     unique: true
     name: uidx_fulfillment_source_profile_key
-  - fields: [source_object_type, enabled]
+  - fields: [source_object_type, is_enabled]
     name: idx_fulfillment_source_profile_type
 
 relations: []

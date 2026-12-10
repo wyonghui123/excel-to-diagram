@@ -286,6 +286,7 @@ fields:
     semantics:
       meaning: 派生确认时间，非人工维护
       audit_field: true
+      readonly_always: true
 
   # 由 4b 编排批次回填；本批只留字段，不写 workflow_runs
   - id: workflow_run_id

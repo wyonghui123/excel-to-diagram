@@ -115,6 +115,9 @@ fields:
     type: number
     db_column: billed_qty
     nullable: true
+    semantics:
+      meaning: 已开票数量（发票侧回写投影，只读）
+      readonly_always: true
 
   - id: status
     name: 行状态
