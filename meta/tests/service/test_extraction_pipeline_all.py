@@ -81,9 +81,10 @@ MASTER_DDL = (
 )
 
 
-@pytest.fixture
-def ds(tmp_path):
-    path = tmp_path / 'extraction_pipeline.db'
+@pytest.fixture(scope="module")
+def _extraction_db_template(tmp_path_factory):
+    """枚举/主数据表 + v269/v430 迁移只建一次，用例复制模板。"""
+    path = tmp_path_factory.mktemp("extraction_tpl") / "template.db"
     conn = sqlite3.connect(str(path))
     try:
         conn.executescript(ENUM_DDL)
@@ -93,6 +94,15 @@ def ds(tmp_path):
         conn.close()
     assert v269.migrate(path) is True
     assert v430.migrate(path) is True
+    return path
+
+
+@pytest.fixture
+def ds(tmp_path, _extraction_db_template):
+    from meta.tests.shared.db_schema import copy_sqlite_file
+
+    path = tmp_path / 'extraction_pipeline.db'
+    copy_sqlite_file(_extraction_db_template, path)
     return get_data_source('sqlite', database=str(path))
 
 
