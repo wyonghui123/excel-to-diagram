@@ -1003,6 +1003,45 @@ class TestExportImportRoundTrip:
                 os.unlink(tmp_path)
 
 
+# [TEST-EFF P0-2 2026-12-10] 导出一次、5 个用例共享。
+# 这 5 个用例各自 POST /api/v1/export（payload 完全一致，都要生成 5 类对象的
+# Excel，单次 10s 级），再 load_workbook 校验。改成 class 级 fixture 后由 pytest
+# 保证同一个 TestAnnotationImportAPI 内只导出/加载一次；用例共用同一只读
+# Workbook（只读校验不写回）。注意 scope 必须是 class：admin_headers 是 class
+# 级 fixture，module 级 fixture 引用它会触发 ScopeMismatch。
+@pytest.fixture(scope='class')
+def annotation_export_wb(admin_headers):
+    """导出一次含备注的 5 类对象 Excel，返回只读 Workbook。"""
+    from meta.tests.conftest import get_shared_app
+    from openpyxl import load_workbook
+    _, client = get_shared_app()
+    resp = client.post(
+        '/api/v1/export',
+        data=json.dumps({
+            'object_type': 'domain',
+            'scope': 'selected',
+            'selected_types': ['domain', 'sub_domain', 'service_module', 'business_object', 'relationship'],
+            'options': {
+                'include_hierarchy_path': True,
+                'include_hierarchy_ids': True,
+                'include_metadata_sheet': True,
+                'include_child_objects': True,
+                'include_operation_mode': True,
+            }
+        }),
+        headers=admin_headers,
+    )
+    if resp.status_code != 200:
+        pytest.skip(f"导出失败（HTTP {resp.status_code}），跳过")
+    data = json.loads(resp.data)
+    if not data.get('success'):
+        pytest.skip("导出失败，跳过")
+    file_path = (data.get('data') or {}).get('file_path')
+    if not file_path or not os.path.exists(file_path):
+        pytest.skip("导出未生成文件，跳过")
+    return load_workbook(file_path)
+
+
 class TestAnnotationImportAPI:
     """备注（annotation）子对象导入 API 测试
 
@@ -1015,43 +1054,9 @@ class TestAnnotationImportAPI:
     5. 验证 header comment 说明
     """
 
-    def _export_with_annotations(self, client, headers):
-        """导出包含备注的 Excel（使用 selected scope 传入多个类型，触发子对象收集）"""
-        resp = client.post(
-            '/api/v1/export',
-            data=json.dumps({
-                'object_type': 'domain',
-                'scope': 'selected',
-                'selected_types': ['domain', 'sub_domain', 'service_module', 'business_object', 'relationship'],
-                'options': {
-                    'include_hierarchy_path': True,
-                    'include_hierarchy_ids': True,
-                    'include_metadata_sheet': True,
-                    'include_child_objects': True,
-                    'include_operation_mode': True,
-                }
-            }),
-            headers=headers
-        )
-        if resp.status_code != 200:
-            return None, None
-        data = json.loads(resp.data)
-        if not data.get('success'):
-            return None, None
-        file_path = data.get('data', {}).get('file_path')
-        if not file_path or not os.path.exists(file_path):
-            return None, None
-        from openpyxl import load_workbook
-        wb = load_workbook(file_path)
-        return file_path, wb
-
-    def test_01_export_with_annotations_has_annotation_sheet(self, api_client):
+    def test_01_export_with_annotations_has_annotation_sheet(self, annotation_export_wb):
         """导出包含备注 → 验证备注 sheet 存在且结构正确"""
-        client, headers = api_client
-
-        file_path, wb = self._export_with_annotations(client, headers)
-        if not file_path or not wb:
-            pytest.skip("导出失败，跳过")
+        wb = annotation_export_wb
 
         assert '备注信息' in wb.sheetnames, f"导出应包含'备注信息' sheet，实际: {wb.sheetnames}"
 
@@ -1065,13 +1070,9 @@ class TestAnnotationImportAPI:
 
         print(f"[PASS] Annotation sheet has correct structure: {headers_row}")
 
-    def test_02_annotation_sheet_has_data_validations(self, api_client):
+    def test_02_annotation_sheet_has_data_validations(self, annotation_export_wb):
         """导出包含备注 → 验证备注 sheet 有数据验证（操作模式下拉、枚举下拉）"""
-        client, headers = api_client
-
-        file_path, wb = self._export_with_annotations(client, headers)
-        if not file_path or not wb:
-            pytest.skip("导出失败，跳过")
+        wb = annotation_export_wb
 
         ws = wb['备注信息']
         dvs = ws.data_validations.dataValidation if ws.data_validations else []
@@ -1083,13 +1084,9 @@ class TestAnnotationImportAPI:
 
         print(f"[PASS] Annotation sheet has {len(dvs)} data validations")
 
-    def test_03_annotation_sheet_parent_key_not_gray_in_new_rows(self, api_client):
+    def test_03_annotation_sheet_parent_key_not_gray_in_new_rows(self, annotation_export_wb):
         """导出包含备注 → 验证新行中 parent_key 字段不是灰色"""
-        client, headers = api_client
-
-        file_path, wb = self._export_with_annotations(client, headers)
-        if not file_path or not wb:
-            pytest.skip("导出失败，跳过")
+        wb = annotation_export_wb
 
         ws = wb['备注信息']
         headers_row = [cell.value for cell in ws[1]]
@@ -1124,13 +1121,9 @@ class TestAnnotationImportAPI:
 
         print("[PASS] Annotation new rows: parent_key fields are not grayed out")
 
-    def test_04_annotation_sheet_has_value_help(self, api_client):
+    def test_04_annotation_sheet_has_value_help(self, annotation_export_wb):
         """导出包含备注 → 验证关联对象类型和备注分类有 value help 下拉"""
-        client, headers = api_client
-
-        file_path, wb = self._export_with_annotations(client, headers)
-        if not file_path or not wb:
-            pytest.skip("导出失败，跳过")
+        wb = annotation_export_wb
 
         ws = wb['备注信息']
         headers_row = [cell.value for cell in ws[1]]
@@ -1166,13 +1159,9 @@ class TestAnnotationImportAPI:
 
         print(f"[PASS] Annotation sheet value help: target_type={target_type_has_dv}, category={category_has_dv}")
 
-    def test_05_annotation_sheet_header_comments(self, api_client):
+    def test_05_annotation_sheet_header_comments(self, annotation_export_wb):
         """导出包含备注 → 验证 parent_key 字段有 header comment 说明"""
-        client, headers = api_client
-
-        file_path, wb = self._export_with_annotations(client, headers)
-        if not file_path or not wb:
-            pytest.skip("导出失败，跳过")
+        wb = annotation_export_wb
 
         ws = wb['备注信息']
         headers_row = [cell.value for cell in ws[1]]

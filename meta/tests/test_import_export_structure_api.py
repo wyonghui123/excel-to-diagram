@@ -25,6 +25,32 @@ from meta.tests.shared.import_export_helpers import (
     _first_existing_version_id,
 )
 
+# [TEST-EFF P0-2 2026-12-10] 6 个主导出用例共用一次 export_cascade。
+# 它们都调 _make_main_sheet_wb('domain')，每次都要查库并生成完整工作簿，参数
+# 完全相同。改成模块级 fixture 后由 pytest 保证只导出/加载一次；这 6 个用例
+# 均为只读校验，共用同一 Workbook 不会互相污染。
+@pytest.fixture(scope='module')
+def main_export_wb():
+    from openpyxl import load_workbook
+    from meta.core.datasource import get_data_source
+    from meta.services.query_service import QueryService
+    from meta.services.manage_service import ManageService
+    from meta.services.import_export_service import ImportExportService
+    ds = get_data_source('sqlite', database=get_test_db_path())
+    ie = ImportExportService(ds, ManageService(ds), QueryService(ds))
+    options = {
+        'include_operation_mode': True,
+        'include_hierarchy_path': True,
+        'include_hierarchy_ids': True,
+        'include_metadata_sheet': True,
+        'include_child_objects': True,
+        'empty_rows_for_new': 3,
+    }
+    result = ie.export_cascade('domain', options=options)
+    if not result or not result.file_path:
+        pytest.skip("domain 导出失败，跳过主导出测试")
+    return load_workbook(result.file_path)
+
 
 class TestExcelFileContent:
     """Excel 文件内容验证测试（服务层 + openpyxl 回读）
@@ -69,30 +95,6 @@ class TestExcelFileContent:
             wb, child_type, child_meta, data, sheets_info,
             options={'empty_rows_for_new': 3})
         return wb, child_meta
-
-    def _make_main_sheet_wb(self, object_type='domain'):
-        from meta.core.datasource import get_data_source
-        from meta.services.query_service import QueryService
-        from meta.services.manage_service import ManageService
-        ds = get_data_source('sqlite', database=get_test_db_path())
-        qs = QueryService(ds)
-        ms = ManageService(ds)
-        from meta.services.import_export_service import ImportExportService
-        ie = ImportExportService(ds, ms, qs)
-        options = {
-            'include_operation_mode': True,
-            'include_hierarchy_path': True,
-            'include_hierarchy_ids': True,
-            'include_metadata_sheet': True,
-            'include_child_objects': True,
-            'empty_rows_for_new': 3,
-        }
-        result = ie.export_cascade(object_type, options=options)
-        if not result or not result.file_path:
-            pytest.skip(f"{object_type} 导出失败，跳过主导出测试")
-        from openpyxl import load_workbook
-        wb = load_workbook(result.file_path)
-        return wb, object_type
 
     def test_01_main_sheet_header_style(self):
         """主导出：表头样式验证（蓝色底、白色粗体字、居中对齐、细边框）"""
@@ -348,9 +350,9 @@ class TestExcelFileContent:
                 has_border = (cell.border and cell.border.left and cell.border.left.style is not None)
                 assert has_border, f"单元格 ({row},{col}) 应有边框"
 
-    def test_14_main_export_sheet_header_style(self):
+    def test_14_main_export_sheet_header_style(self, main_export_wb):
         """主导出 Sheet（domain）：表头样式验证"""
-        wb, _ = self._make_main_sheet_wb('domain')
+        wb = main_export_wb
         domain_sheet = None
         for name in ['领域', 'domain']:
             if name in wb.sheetnames:
@@ -366,9 +368,9 @@ class TestExcelFileContent:
         assert header_cell.font.color.rgb == "00FFFFFF", \
             f"主导出表头字体颜色应为白色，实际: {header_cell.font.color.rgb}"
 
-    def test_15_main_export_sheet_operation_mode_dv(self):
+    def test_15_main_export_sheet_operation_mode_dv(self, main_export_wb):
         """主导出 Sheet（domain）：操作模式列有数据验证"""
-        wb, _ = self._make_main_sheet_wb('domain')
+        wb = main_export_wb
         domain_sheet = None
         for name in ['领域', 'domain']:
             if name in wb.sheetnames:
@@ -381,9 +383,9 @@ class TestExcelFileContent:
         has_op_dv = any('create' in (dv.formula1 or '') for dv in dvs)
         assert has_op_dv, "主导出 Sheet 应有操作模式下拉数据验证"
 
-    def test_16_main_export_sheet_column_width(self):
+    def test_16_main_export_sheet_column_width(self, main_export_wb):
         """主导出 Sheet（domain）：列宽在合理范围内"""
-        wb, _ = self._make_main_sheet_wb('domain')
+        wb = main_export_wb
         domain_sheet = None
         for name in ['领域', 'domain']:
             if name in wb.sheetnames:
@@ -400,14 +402,14 @@ class TestExcelFileContent:
                 assert 8 <= width <= 50, \
                     f"列 {col_letter} 宽度 {width} 超出范围 [8, 50]"
 
-    def test_17_main_export_sheet_readonly_fill(self):
+    def test_17_main_export_sheet_readonly_fill(self, main_export_wb):
         """主导出 Sheet（domain）：只读列（层级路径）为灰色
 
         主导出默认 exclude id/version_id 等系统字段，ID 列根本不出现
         （旧实现断言 ID 列，只在 skip 中"通过"）。include_hierarchy_path=True
         注入的"层级路径"是只读列，用它验证只读底色。
         """
-        wb, _ = self._make_main_sheet_wb('domain')
+        wb = main_export_wb
         domain_sheet = None
         for name in ['领域', 'domain']:
             if name in wb.sheetnames:
@@ -426,9 +428,9 @@ class TestExcelFileContent:
         assert get_cell_fill_rgb(cell) == "E0E0E0", \
             f"层级路径列应为灰色(E0E0E0)，实际: {get_cell_fill_rgb(cell)}"
 
-    def test_18_meta_sheet_structure(self):
+    def test_18_meta_sheet_structure(self, main_export_wb):
         """说明 Sheet：结构验证（包含导出信息、上下文、颜色图例）"""
-        wb, _ = self._make_main_sheet_wb('domain')
+        wb = main_export_wb
         meta_sheet = None
         for name in ['说明', '导出说明', 'meta']:
             if name in wb.sheetnames:
@@ -451,9 +453,9 @@ class TestExcelFileContent:
         assert has_export_info or has_context or has_legend, \
             f"说明 Sheet 应包含导出信息/上下文/颜色图例，实际内容: {combined[:200]}"
 
-    def test_19_main_export_new_row_create_required_fill(self):
+    def test_19_main_export_new_row_create_required_fill(self, main_export_wb):
         """主导出 Sheet（domain）：新增行必填字段为浅黄（FFF2CC）"""
-        wb, _ = self._make_main_sheet_wb('domain')
+        wb = main_export_wb
         domain_sheet = None
         for name in ['领域', 'domain']:
             if name in wb.sheetnames:
