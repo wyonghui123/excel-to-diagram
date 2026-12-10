@@ -19,8 +19,15 @@
 import sqlite3
 from typing import Any, Dict, Optional
 
-from meta.services.absence_calc_service import on_request_approved
-from meta.services.attendance_overtime_service import confirm_overtime
+from meta.services.absence_calc_service import (
+    on_request_approved,
+    on_request_cancelled,
+)
+from meta.services.attendance_overtime_service import (
+    RECORD_CONFIRMED,
+    confirm_overtime,
+    reverse_overtime,
+)
 
 ABSENCE_TABLE = 'absence_requests'
 OVERTIME_TABLE = 'overtime_requests'
@@ -29,6 +36,7 @@ STATUS_DRAFT = 'DRAFT'
 STATUS_SUBMITTED = 'SUBMITTED'
 STATUS_APPROVED = 'APPROVED'
 STATUS_REJECTED = 'REJECTED'
+STATUS_CANCELLED = 'CANCELLED'
 
 
 def _load_status(
@@ -160,6 +168,57 @@ def reject_absence_request(
     }
 
 
+def cancel_absence_request(
+    conn: sqlite3.Connection,
+    tenant_id: int,
+    request_id: int,
+) -> Dict[str, Any]:
+    """取消请假申请：SUBMITTED / APPROVED → CANCELLED（CAS；已取消幂等）。
+
+    依据 §4.5-5：未扣减的直接关闭；已通过的写 ledger.REVERSE 回补余额。
+
+    Returns:
+        {'request_id', 'new_status', 'already_applied',
+         'ledger_id', 'balance_after', 'reversed'}（仅 APPROVED 来源含后三项）
+    """
+    status = _load_status(conn, ABSENCE_TABLE, tenant_id, request_id)
+    if status is None:
+        raise ValueError('ABSENCE_REQUEST_NOT_FOUND')
+    if status == STATUS_CANCELLED:
+        return {
+            'request_id': request_id,
+            'new_status': STATUS_CANCELLED,
+            'already_applied': True,
+        }
+    if status not in (STATUS_SUBMITTED, STATUS_APPROVED):
+        raise _invalid_state('ABSENCE_REQUEST_STATE_INVALID', status)
+
+    cur = conn.execute(
+        "UPDATE absence_requests SET status='CANCELLED', "
+        "updated_at=datetime('now') "
+        "WHERE tenant_id=? AND id=? AND status=?",
+        (tenant_id, request_id, status),
+    )
+    if cur.rowcount == 0:
+        latest = _load_status(conn, ABSENCE_TABLE, tenant_id, request_id)
+        if latest == STATUS_CANCELLED:
+            return {
+                'request_id': request_id,
+                'new_status': STATUS_CANCELLED,
+                'already_applied': True,
+            }
+        raise _invalid_state('ABSENCE_REQUEST_STATE_INVALID', latest)
+
+    result = {
+        'request_id': request_id,
+        'new_status': STATUS_CANCELLED,
+        'already_applied': False,
+    }
+    if status == STATUS_APPROVED:
+        result.update(on_request_cancelled(conn, tenant_id, request_id))
+    return result
+
+
 # ---------------------------------------------------------------------------
 # 加班申请
 # ---------------------------------------------------------------------------
@@ -272,6 +331,74 @@ def reject_overtime_request(
         'new_status': STATUS_REJECTED,
         'already_applied': False,
     }
+
+
+def cancel_overtime_request(
+    conn: sqlite3.Connection,
+    tenant_id: int,
+    request_id: int,
+) -> Dict[str, Any]:
+    """取消加班申请：SUBMITTED / APPROVED → CANCELLED（CAS；已取消幂等）。
+
+    依据 §4.5-5：未认定的直接关闭；已认定的冲销加班记录（reverse_overtime，
+    调休额度同步 REVERSE）。
+
+    Returns:
+        {'request_id', 'new_status', 'already_applied',
+         'reversed', 'record_id', 'comp_time_ledger_id'}（仅 APPROVED 来源含后三项）
+    """
+    status = _load_status(conn, OVERTIME_TABLE, tenant_id, request_id)
+    if status is None:
+        raise ValueError('OVERTIME_REQUEST_NOT_FOUND')
+    if status == STATUS_CANCELLED:
+        return {
+            'request_id': request_id,
+            'new_status': STATUS_CANCELLED,
+            'already_applied': True,
+        }
+    if status not in (STATUS_SUBMITTED, STATUS_APPROVED):
+        raise _invalid_state('OVERTIME_REQUEST_STATE_INVALID', status)
+
+    cur = conn.execute(
+        "UPDATE overtime_requests SET status='CANCELLED', "
+        "updated_at=datetime('now') "
+        "WHERE tenant_id=? AND id=? AND status=?",
+        (tenant_id, request_id, status),
+    )
+    if cur.rowcount == 0:
+        latest = _load_status(conn, OVERTIME_TABLE, tenant_id, request_id)
+        if latest == STATUS_CANCELLED:
+            return {
+                'request_id': request_id,
+                'new_status': STATUS_CANCELLED,
+                'already_applied': True,
+            }
+        raise _invalid_state('OVERTIME_REQUEST_STATE_INVALID', latest)
+
+    result = {
+        'request_id': request_id,
+        'new_status': STATUS_CANCELLED,
+        'already_applied': False,
+    }
+    if status == STATUS_APPROVED:
+        record = conn.execute(
+            'SELECT id FROM overtime_records '
+            'WHERE tenant_id=? AND request_id=? AND status=? '
+            'ORDER BY id DESC LIMIT 1',
+            (tenant_id, request_id, RECORD_CONFIRMED),
+        ).fetchone()
+        if record:
+            reversal = reverse_overtime(
+                conn, tenant_id, int(record[0]),
+                remark=f'overtime_request#{request_id} CANCELLED')
+            result['reversed'] = True
+            result['record_id'] = reversal['record_id']
+            result['comp_time_ledger_id'] = reversal['comp_time_ledger_id']
+        else:
+            result['reversed'] = False
+            result['record_id'] = None
+            result['comp_time_ledger_id'] = None
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -418,5 +545,27 @@ def overtime_request_reject_handler(params, context=None):
                 lambda ds: reject_overtime_request(ds, tenant_id, request_id)),
             '加班申请已驳回',
         )
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+
+
+def absence_request_cancel_handler(params, context=None):
+    try:
+        tenant_id = _tenant_id()
+        request_id = _record_id(params, 'absence_request_id')
+        result = _run_in_transaction(
+            lambda ds: cancel_absence_request(ds, tenant_id, request_id))
+        return _ok(result, '请假申请已取消')
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+
+
+def overtime_request_cancel_handler(params, context=None):
+    try:
+        tenant_id = _tenant_id()
+        request_id = _record_id(params, 'overtime_request_id')
+        result = _run_in_transaction(
+            lambda ds: cancel_overtime_request(ds, tenant_id, request_id))
+        return _ok(result, '加班申请已取消')
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)

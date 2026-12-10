@@ -99,8 +99,8 @@ from meta.core.work_order_status import (
     WORK_ORDER_STATUS_RESOLVED,
     WORK_ORDER_STATUS_WAITING,
 )
+from meta.core.execution_modes import EXECUTION_MODES
 from meta.services import project_task_guard
-from meta.services.outsourcing_guard_service import EXECUTION_MODES
 from meta.services.work_order_dims import dims_for_work_order
 
 logger = logging.getLogger(__name__)

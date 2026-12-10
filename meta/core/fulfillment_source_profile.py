@@ -17,16 +17,18 @@ import logging
 import sqlite3
 from pathlib import Path
 
+from meta.core.document_object_refs import RECEIPT, SALES_ORDER
+
 logger = logging.getLogger(__name__)
 
 TABLE = 'fulfillment_source_profiles'
 
-CHANNELS = ('ship', 'pickup', 'receipt', 'acceptance', 'onsite', 'remote')
+CHANNELS = ('ship', 'pickup', RECEIPT, 'acceptance', 'onsite', 'remote')
 DIRECTIONS = ('outbound', 'inbound')
 COMPLETION_BASES = ('fulfilled_qty', 'delivered_qty', 'accepted_qty')
-ACCEPTANCE_SOURCES = ('none', 'customer_signoff', 'receipt', 'milestone')
+ACCEPTANCE_SOURCES = ('none', 'customer_signoff', RECEIPT, 'milestone')
 SETTLEMENT_MODES = ('per_visit', 'work_hours', 'milestone', 'amount')
-SOURCE_OBJECT_TYPES = ('sales_order', 'transfer_order', 'sales_return', 'service_order')
+SOURCE_OBJECT_TYPES = (SALES_ORDER, 'transfer_order', 'sales_return', 'service_order')
 SOURCE_LINE_OBJECT_TYPES = (
     'sales_order_line', 'transfer_order_line', 'sales_return_line', 'service_order_line')
 

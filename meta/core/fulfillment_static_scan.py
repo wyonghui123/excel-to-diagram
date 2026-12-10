@@ -35,6 +35,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 import yaml
 
+from meta.core.document_object_refs import SALES_ORDER, SALES_ORDERS
 from meta.core.fulfillment_source_profile import (
     SOURCE_LINE_OBJECT_TYPES,
     SOURCE_OBJECT_TYPES,
@@ -63,9 +64,9 @@ M6_1_ALLOWLIST: Dict[Tuple[str, str, str], str] = {
         '收货域存量来源分支（收货冲销来源，非履约来源配置域；P6 基线）',
     ('meta/services/customer_invoice/common.py', 'source_type', 'transfer_order_line'):
         '开票行来源推导（发票行来源，非履约来源配置域；P6 基线）',
-    ('meta/services/customer_invoice/common.py', 'source_type', 'sales_order'):
+    ('meta/services/customer_invoice/common.py', 'source_type', SALES_ORDER):
         '开票行来源推导（发票行来源，非履约来源配置域；P6 基线）',
-    ('meta/services/demand_trace_service.py', 'source_type', 'sales_order'):
+    ('meta/services/demand_trace_service.py', 'source_type', SALES_ORDER):
         '需求追溯的本地变量别名（非履约来源配置域；P6 基线）',
 }
 
@@ -81,7 +82,7 @@ DERIVED_COLUMNS: Dict[str, frozenset] = {
     'open_qty_at_build': frozenset({'fulfillment_order_lines'}),
     'fulfillment_derived_at': frozenset({
         'fulfillment_orders', 'fulfillment_order_lines',
-        'sales_orders', 'sales_order_lines',
+        SALES_ORDERS, 'sales_order_lines',
     }),
 }
 
@@ -199,7 +200,7 @@ ENUM_CHECKS: Tuple[Dict[str, str], ...] = (
     {
         'yaml': 'meta/schemas/work_order.yaml',
         'field': 'execution_mode',
-        'module': 'meta/services/outsourcing_guard_service.py',
+        'module': 'meta/core/execution_modes.py',
         'constant': 'EXECUTION_MODES',
     },
     # [v495] 多态来源 / 通道 / 方向枚举（验收 61）

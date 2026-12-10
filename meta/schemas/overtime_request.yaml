@@ -491,6 +491,10 @@ transitions:
   - action: reject
     from: [SUBMITTED]
     to: REJECTED
+  - action: cancel
+    from: [SUBMITTED, APPROVED]
+    to: CANCELLED
+    permission: overtime_request:cancel
 
 rules:
   - id: submit_overtime_request
@@ -532,6 +536,19 @@ rules:
       label: 审批驳回
       icon: cancel
       confirm_message: "驳回后该申请不再认定加班，确定要驳回吗？"
+
+  - id: cancel_overtime_request
+    name: 取消加班
+    type: state_transition
+    state_field: status
+    from_states: [SUBMITTED, APPROVED]
+    to_state: CANCELLED
+    triggers: [before_update]
+    action_ref: "overtime_request:cancel"
+    ui_hints:
+      label: 取消
+      icon: cancel
+      confirm_message: "审批中取消直接关闭；已通过的取消将冲销加班认定与调休额度，确定要取消吗？"
 
 action_runtime:
   - action_ref: overtime_request.submit
@@ -600,3 +617,31 @@ action_runtime:
         id: {type: integer}
         comment: {type: string}
     output_schema: *overtime_approval_envelope
+
+  - action_ref: overtime_request.cancel
+    handler: meta.services.attendance_approval_service:overtime_request_cancel_handler
+    description: "取消加班申请（SUBMITTED/APPROVED → CANCELLED，回执 new_status=CANCELLED；已认定的同事务冲销加班记录与调休额度，幂等）"
+    reason: "取消需在同事务内冲销加班认定（reverse_overtime）并 CAS 幂等推进，通用 CRUD 无法原子完成"
+    permission: overtime_request:cancel
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        overtime_request_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data:
+          type: object
+          properties:
+            new_status: {type: string}
+            request_id: {type: integer}
+            already_applied: {type: boolean}
+            reversed: {type: boolean}
+            record_id: {type: integer}
+            comp_time_ledger_id: {type: integer}
+        message: {type: string}

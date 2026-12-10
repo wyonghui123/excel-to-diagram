@@ -5,7 +5,8 @@ spec-platform-l1-governance-2026-12-03 FR-001）。
 
 规则：
   1. L1/L2/L3 服务不得 INSERT/UPDATE/DELETE L4 表（inventory_balances、
-     sales_order*、purchase_order*、*_invoice*、shipment*）；
+     sales_order*、purchase_order*、*_invoice*、shipment*；D10 自有
+     external_worker_invoices 除外，见 SAME_DOMAIN_EXEMPT）；
   2. L3 对 inventory_balances 只允许 SELECT，写入必须经 L4 的
      inventory_posting_service（唯一过账端口）；
   3. L1 的 `ds.insert/update/delete` 表名 MUST 静态可解析（字符串字面量、
@@ -38,6 +39,9 @@ FORBIDDEN_PREFIX = (
     'sales_order', 'purchase_order', 'shipment',
     'customer_invoice', 'vendor_invoice',
 )
+#: 同域自有表：D10 外部用工结算单（external_worker_invoices）由 L1 本域服务
+#: 直接维护，命名命中 ``*_invoices`` 后缀但并非 L4 财务发票表，不计跨层写。
+SAME_DOMAIN_EXEMPT = frozenset({'external_worker_invoices'})
 
 #: 受写边界约束的来源层。
 WRITE_SCAN_LAYERS = ('L1', 'L2', 'L3')
@@ -87,6 +91,8 @@ def _module_rel(path):
 
 def _forbidden_table(name):
     low = name.lower()
+    if low in SAME_DOMAIN_EXEMPT:
+        return False
     return (low in FORBIDDEN_EXACT
             or low.startswith(FORBIDDEN_PREFIX)
             or low.endswith(('_invoice', '_invoices')))

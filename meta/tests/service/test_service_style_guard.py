@@ -112,7 +112,9 @@ _RAW_SQL_BASELINE = {
     # 原子性（WHERE status=... 非主键、COALESCE 保留原值、SUM 派生余额），
     # ds.update 无法表达条件写，逐条登记现状快照。
     'absence_calc_service.py': 2,
-    'attendance_approval_service.py': 6,
+    # 2026-12-11：新增 cancel 动作 2 条 CAS 写（来源状态 SUBMITTED/APPROVED →
+    # CANCELLED，需 WHERE status=? 条件推进 + 幂等判定），ds.update 无法表达；6 → 8
+    'attendance_approval_service.py': 8,
     'attendance_comp_time_service.py': 1,
     'attendance_daily_result_calculator.py': 1,
     'attendance_overtime_service.py': 2,

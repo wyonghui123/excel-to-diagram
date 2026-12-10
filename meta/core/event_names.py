@@ -194,6 +194,8 @@ ATTENDANCE_PERIOD_CLOSED = 'attendance.period_closed'
 ATTENDANCE_PAYROLL_EXPORTED = 'attendance.payroll_exported'
 #: 请假申请审批通过（假勤余额扣减触发点）
 ABSENCE_REQUEST_APPROVED = 'absence.request_approved'
+#: 请假申请取消（已通过的回补余额）
+ABSENCE_REQUEST_CANCELLED = 'absence.request_cancelled'
 #: 假勤余额发放
 ABSENCE_BALANCE_GRANTED = 'absence.balance_granted'
 #: 加班申请审批通过（认定记录生成触发点）
@@ -275,6 +277,7 @@ ALL_EVENTS = frozenset({
     ATTENDANCE_PERIOD_CLOSED,
     ATTENDANCE_PAYROLL_EXPORTED,
     ABSENCE_REQUEST_APPROVED,
+    ABSENCE_REQUEST_CANCELLED,
     ABSENCE_BALANCE_GRANTED,
     OVERTIME_REQUEST_APPROVED,
     OVERTIME_RECORD_CONFIRMED,

@@ -79,6 +79,12 @@ def _print_human(report) -> None:
         ','.join(report.failed_checks) or '-'))
 
 
+def _pickup_rollup_spec(ds):
+    """C5 派生规格来源：由工具层注入（core 不反向依赖服务层）。"""
+    from meta.services.pickup_service import PickupService
+    return PickupService(ds)._rollup_spec()
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
 
@@ -92,7 +98,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         from meta.core.datasource import get_data_source
         ds = get_data_source('sqlite', database=args.db)
         report = run(ds, org=args.org, page_size=args.page_size,
-                     include_p7=args.include_p7, check_ids=check_ids)
+                     include_p7=args.include_p7, check_ids=check_ids,
+                     rollup_spec_provider=_pickup_rollup_spec)
     except Exception as exc:  # noqa: BLE001 —— 库不可读 / 参数非法 / 注入异常
         print('[ERROR] 巡检失败: {0}'.format(exc), file=sys.stderr)
         return 2

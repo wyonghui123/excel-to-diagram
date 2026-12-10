@@ -84,7 +84,7 @@
       "table": "absence_plans"
     },
     "absence_request": {
-      "hash": "633fe86f4f625e41ca523d9786741928",
+      "hash": "8806f430e57027241c0881e3dec586ff",
       "fields": [
         "created_by",
         "updated_by",
@@ -3350,7 +3350,7 @@
       "table": "filter_variants"
     },
     "fulfillment_order": {
-      "hash": "135879a95a4518473356ab22d117597f",
+      "hash": "1153c0039a56c087d8b583241c91355f",
       "fields": [
         "created_by",
         "updated_by",
@@ -3361,6 +3361,11 @@
         "customer_account_id",
         "site_id",
         "project_id",
+        "source_object_type",
+        "source_object_id",
+        "execution_channel",
+        "direction",
+        "source_profile_key",
         "fulfillment_type",
         "status",
         "fulfillment_derived_at",
@@ -3373,7 +3378,7 @@
       "table": "fulfillment_orders"
     },
     "fulfillment_order_line": {
-      "hash": "402a5001fa375e3246b01efe3f5bf590",
+      "hash": "00830200da73e570ed0c7566e49f2998",
       "fields": [
         "created_by",
         "updated_by",
@@ -3381,6 +3386,8 @@
         "fulfillment_order_id",
         "fulfillment_line_no",
         "order_line_id",
+        "source_line_object_type",
+        "source_line_id",
         "parent_line_id",
         "split_seq",
         "change_version",
@@ -3393,6 +3400,7 @@
         "qty_allocated",
         "qty_shipped",
         "qty_fulfilled",
+        "open_qty_at_build",
         "qty_cancelled",
         "qty_backordered",
         "status",
@@ -5108,7 +5116,7 @@
       "table": "overtime_records"
     },
     "overtime_request": {
-      "hash": "5caa991d5bedde0c41a6bf3577d56aff",
+      "hash": "936f0edf696b14fccb43f583cb54ee98",
       "fields": [
         "created_by",
         "updated_by",
@@ -10310,5 +10318,5 @@
       "table": "work_plan_targets"
     }
   },
-  "last_sync": "2026-12-11T00:43:38.013233"
+  "last_sync": "2026-12-11T06:38:37.759160"
 }

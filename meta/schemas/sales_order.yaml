@@ -2526,6 +2526,7 @@ action_runtime:
   - action_ref: sales_order.receive_return
     handler: meta.services.sales_order_return_actions:receive_return_handler
     description: "登记退货实收（只写 delivery_lines.arrived_qty，不动库存）"
+    reason: "退货实收需按退货行回写 delivery_lines.arrived_qty 并联动退货状态，非单表单行状态迁移"
     permission: sales_order:update
     governance: audit
     idempotent: false
@@ -2548,6 +2549,7 @@ action_runtime:
   - action_ref: sales_order.inspect_return
     handler: meta.services.sales_order_return_actions:inspect_return_handler
     description: "登记退货检验结果（写 rejected_qty，accepted = arrived - rejected）"
+    reason: "检验结果需按行计算 accepted = arrived - rejected 并触发可用量重算，通用执行器不支持行级投影"
     permission: sales_order:update
     governance: audit
     idempotent: true
@@ -2570,6 +2572,7 @@ action_runtime:
   - action_ref: sales_order.post_return_disposition
     handler: meta.services.sales_order_return_actions:post_disposition_handler
     description: "退货处置过账（回库/报废/维修/退供应商/退客户，经库存账服务写流水）"
+    reason: "处置需按方式经库存账服务写库存流水（跨域写入），不是单表状态更新"
     permission: sales_order:update
     governance: audit
     idempotent: false
@@ -2595,6 +2598,7 @@ action_runtime:
   - action_ref: sales_order.cancel_return
     handler: meta.services.sales_order_return_actions:cancel_return_handler
     description: "撤销退货行并释放授权占用（qty_authorized 清零，行 closed）"
+    reason: "撤销需按行释放授权占用（qty_authorized 清零并关闭行），涉及多行级联，通用执行器无法表达"
     permission: sales_order:update
     governance: audit
     idempotent: true
@@ -2618,6 +2622,7 @@ action_runtime:
   - action_ref: sales_order.request_refund
     handler: meta.services.sales_order_refund_service:request_refund_handler
     description: "发起退款请求（授权额度校验后转发 L1；幂等键 tenant+退货单+退货行+refund_seq）"
+    reason: "退款事实唯一真源在 L1 支付域；OMS 仅做授权额度校验并转发跨域调用，无法通用执行"
     permission: sales_order:update
     governance: audit
     idempotent: true
@@ -2643,6 +2648,7 @@ action_runtime:
   - action_ref: sales_order.refund_status
     handler: meta.services.sales_order_refund_service:refund_status_handler
     description: "读取退款进度投影（none/pending/partial/refunded/rejected，60s 只读缓存）"
+    reason: "退款进度是 L1 事件的读时投影（60s 缓存），不是本表状态字段，无法用通用状态迁移实现"
     permission: sales_order:read
     governance: none
     idempotent: true

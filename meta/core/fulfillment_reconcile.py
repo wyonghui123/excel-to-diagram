@@ -14,9 +14,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import (
+    Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple)
 
 from meta.core import derived_rollup
+from meta.core.document_object_refs import CUSTOMER_INVOICES, VENDOR_INVOICES
 from meta.core.fulfillment_qty_materializer import (
     FulfillmentQtyError,
     recompute_line,
@@ -344,15 +346,20 @@ def _check_c6(ds: Any, org: Optional[int], page_size: int) -> CheckResult:
 # C5：头状态派生对账（复用 derived_rollup + PickupService 规格）
 # --------------------------------------------------------------------------
 
-def _check_c5(ds: Any) -> CheckResult:
+def _check_c5(ds: Any,
+              rollup_spec_provider: Optional[Callable[[Any], Any]] = None,
+              ) -> CheckResult:
     result = CheckResult('C5', TITLES['C5'])
     missing = _missing_tables(ds, ('fulfillment_orders', 'fulfillment_order_lines'))
     if missing:
         result.skip('缺少表：%s' % ','.join(missing))
         return result
+    if rollup_spec_provider is None:
+        # 派生规格来源在服务层（PickupService），由调用方注入，core 不反向依赖
+        result.skip('未注入派生规格来源（rollup_spec_provider）')
+        return result
     try:
-        from meta.services.pickup_service import PickupService
-        spec = PickupService(ds)._rollup_spec()
+        spec = rollup_spec_provider(ds)
         report = derived_rollup.scan(ds, spec, limit=None)
     except Exception as exc:  # noqa: BLE001 —— 规格依赖的列缺失等
         result.skip('派生规格不可用：%s' % exc)
@@ -365,7 +372,7 @@ def _check_c5(ds: Any) -> CheckResult:
         result.add(row_id=item.get('id'), field=item.get('field'),
                    stored=item.get('stored'), expected=item.get('expected'))
     if not header_drift:
-        result.note = '按 PickupService 规格扫描 %s 个履约头' % result.scanned
+        result.note = '按派生规格扫描 %s 个履约头' % result.scanned
     return result
 
 
@@ -570,7 +577,7 @@ def _service_po_line_ids_sql() -> str:
 def _check_c12(ds: Any) -> CheckResult:
     result = CheckResult('C12', TITLES['C12'])
     missing = _missing_tables(ds, ('purchase_order_schedules', 'receipt_lines',
-                                   'vendor_invoice_lines', 'vendor_invoices'))
+                                   'vendor_invoice_lines', VENDOR_INVOICES))
     if missing:
         result.skip('缺少表：%s' % ','.join(missing))
         return result
@@ -787,7 +794,7 @@ def _split_billing_enabled() -> bool:
 
 def _check_c19(ds: Any, org: Optional[int]) -> CheckResult:
     result = CheckResult('C19', TITLES['C19'])
-    missing = _missing_tables(ds, ('customer_invoice_lines', 'customer_invoices'))
+    missing = _missing_tables(ds, ('customer_invoice_lines', CUSTOMER_INVOICES))
     if missing:
         result.skip('缺少表：%s' % ','.join(missing))
         return result
@@ -935,7 +942,9 @@ def _check_c21(ds: Any) -> CheckResult:
 
 def run(data_source: Any, *, org: Optional[int] = None, page_size: int = 500,
         include_p7: bool = False,
-        check_ids: Optional[Iterable[str]] = None) -> ReconcileReport:
+        check_ids: Optional[Iterable[str]] = None,
+        rollup_spec_provider: Optional[Callable[[Any], Any]] = None,
+        ) -> ReconcileReport:
     """执行只读巡检，返回报告（不抛业务异常）。"""
     requested = [cid.upper() for cid in (check_ids or CHECK_ORDER)]
     unknown = [cid for cid in requested if cid not in TITLES]
@@ -955,7 +964,7 @@ def run(data_source: Any, *, org: Optional[int] = None, page_size: int = 500,
     if 'C4' in checks:
         checks['C4'] = _check_c4(data_source, org, page_size)
     if 'C5' in checks:
-        checks['C5'] = _check_c5(data_source)
+        checks['C5'] = _check_c5(data_source, rollup_spec_provider)
     if 'C6' in checks:
         checks['C6'] = _check_c6(data_source, org, page_size)
     if 'C7' in checks:

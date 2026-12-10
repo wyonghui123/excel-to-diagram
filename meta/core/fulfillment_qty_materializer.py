@@ -25,6 +25,7 @@ import os
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from meta.core.document_object_refs import RECEIPT
 from meta.core.fulfillment_source_profile import (
     CHANNEL_BY_FULFILLMENT_TYPE,
     CHANNELS,
@@ -86,8 +87,8 @@ CHANNEL_REGISTRY: Dict[str, ChannelSpec] = {
                         '交付行实发 / 签收事实'),
     'pickup': ChannelSpec('pickup', ('qty_shipped', 'qty_fulfilled'),
                           '提货核销流水（shipped 恒为 0）'),
-    'receipt': ChannelSpec('receipt', ('qty_fulfilled',),
-                           '收货行过账实收（qty_received - qty_rejected）'),
+    RECEIPT: ChannelSpec(RECEIPT, ('qty_fulfilled',),
+                         '收货行过账实收（qty_received - qty_rejected）'),
     'acceptance': ChannelSpec('acceptance', ('qty_fulfilled',),
                               '销售服务计划行 accepted_qty 汇总'),
     'onsite': ChannelSpec('onsite', (), '现场服务：不产生数量事实'),
@@ -229,7 +230,7 @@ def _resolve_none(data_source: Any,
 RESOLVERS: Dict[str, Resolver] = {
     'ship': _resolve_ship,
     'pickup': _resolve_pickup,
-    'receipt': _resolve_receipt,
+    RECEIPT: _resolve_receipt,
     'acceptance': _resolve_acceptance,
     'onsite': _resolve_none,
     'remote': _resolve_none,

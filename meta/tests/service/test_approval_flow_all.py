@@ -689,8 +689,10 @@ def test_list_policies_returns_summary(apa_ds):
 # 校验（fail-closed）
 # ---------------------------------------------------------------------------
 def test_non_approvable_scope_rejected(apa_ds):
+    # employee 未声明 approval.table，作为「不可配置审批」的真实 BO 样本
+    # （sales_order 已声明 approval.table，不再是反例）。
     with pytest.raises(ValueError):
-        policy_admin_service.save_policy(apa_ds, _apa_payload(scope_bo='sales_order'))
+        policy_admin_service.save_policy(apa_ds, _apa_payload(scope_bo='employee'))
 
 
 def test_invalid_operator_rejected(apa_ds):
@@ -750,8 +752,9 @@ def test_preview_no_policy_returns_not_required(apa_ds):
 
 
 def test_preview_unknown_object_rejected(apa_ds):
+    # 未声明 approval.table 的对象一律 fail-closed（employee 无审批声明）。
     with pytest.raises(ValueError):
-        policy_admin_service.preview(apa_ds, 'sales_order', 1)
+        policy_admin_service.preview(apa_ds, 'employee', 1)
 
 
 # ---------------------------------------------------------------------------

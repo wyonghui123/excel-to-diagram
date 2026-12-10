@@ -79,6 +79,14 @@ CREATE TABLE overtime_requests (
     status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
     updated_at DATETIME
 );
+
+CREATE TABLE overtime_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    employee_id INTEGER NOT NULL DEFAULT 0,
+    request_id INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'CONFIRMED'
+);
 """
 
 T = 1
@@ -424,3 +432,137 @@ def test_handler_missing_record_id(handler_env):
 
     assert result['success'] is False
     assert result['code'] == 'REQUEST_ID_REQUIRED'
+
+
+# ---------------------------------------------------------------------------
+# 取消（SUBMITTED / APPROVED → CANCELLED）
+# ---------------------------------------------------------------------------
+
+from meta.services.absence_calc_service import read_balance  # noqa: E402
+
+
+def _use_ledger_count(conn, request_id):
+    return conn.execute(
+        "SELECT COUNT(*) FROM absence_ledgers WHERE source_type='REQUEST' "
+        "AND source_id=? AND event_type='REVERSE'", (request_id,)).fetchone()[0]
+
+
+def test_cancel_submitted_absence_closes_without_ledger(conn):
+    request_id = _insert_absence_request(conn)
+
+    result = svc.cancel_absence_request(conn, T, request_id)
+
+    assert result == {
+        'request_id': request_id,
+        'new_status': 'CANCELLED',
+        'already_applied': False,
+    }
+    assert conn.execute(
+        'SELECT status FROM absence_requests WHERE id=?', (request_id,)).fetchone()[0] == 'CANCELLED'
+    assert _use_ledger_count(conn, request_id) == 0
+
+
+def test_cancel_approved_absence_reverses_balance(conn):
+    request_id = _insert_absence_request(conn)
+    svc.approve_absence_request(conn, T, request_id)
+    assert read_balance(conn, T, E, 1) == 8.0
+
+    result = svc.cancel_absence_request(conn, T, request_id)
+
+    assert result['new_status'] == 'CANCELLED'
+    assert result['already_applied'] is False
+    assert result['reversed'] is True
+    assert result['ledger_id']
+    assert read_balance(conn, T, E, 1) == 10.0
+    row = conn.execute(
+        "SELECT event_type, quantity FROM absence_ledgers "
+        "WHERE source_type='REQUEST' AND source_id=? AND event_type='REVERSE'",
+        (request_id,)).fetchone()
+    assert row == ('REVERSE', -2.0)
+
+
+def test_cancel_absence_is_idempotent(conn):
+    request_id = _insert_absence_request(conn)
+    svc.approve_absence_request(conn, T, request_id)
+
+    first = svc.cancel_absence_request(conn, T, request_id)
+    second = svc.cancel_absence_request(conn, T, request_id)
+
+    assert first['already_applied'] is False
+    assert second['already_applied'] is True
+    assert _use_ledger_count(conn, request_id) == 1
+    assert read_balance(conn, T, E, 1) == 10.0
+
+
+@pytest.mark.parametrize('status', ['DRAFT', 'REJECTED'])
+def test_cancel_absence_rejects_other_states(conn, status):
+    request_id = _insert_absence_request(conn, status=status)
+    with pytest.raises(ValueError, match='ABSENCE_REQUEST_STATE_INVALID'):
+        svc.cancel_absence_request(conn, T, request_id)
+
+
+def test_cancel_absence_not_found(conn):
+    with pytest.raises(ValueError, match='ABSENCE_REQUEST_NOT_FOUND'):
+        svc.cancel_absence_request(conn, T, 999)
+
+
+def test_cancel_submitted_overtime_closes_without_reversal(conn, monkeypatch):
+    request_id = _insert_overtime_request(conn)
+    calls = []
+    monkeypatch.setattr(svc, 'reverse_overtime',
+                        lambda *args, **kwargs: calls.append(args) or {})
+
+    result = svc.cancel_overtime_request(conn, T, request_id)
+
+    assert result['new_status'] == 'CANCELLED'
+    assert result['already_applied'] is False
+    assert calls == []
+    assert conn.execute(
+        'SELECT status FROM overtime_requests WHERE id=?', (request_id,)).fetchone()[0] == 'CANCELLED'
+
+
+def test_cancel_approved_overtime_reverses_record(conn, monkeypatch):
+    request_id = _insert_overtime_request(conn, status='APPROVED')
+    conn.execute(
+        "INSERT INTO overtime_records (tenant_id, employee_id, request_id, status) "
+        "VALUES (?, ?, ?, 'CONFIRMED')", (T, E, request_id))
+    conn.commit()
+    calls = []
+
+    def fake_reverse(c, tenant_id, record_id, remark=None):
+        calls.append((tenant_id, record_id, remark))
+        return {'record_id': record_id, 'comp_time_ledger_id': 88}
+
+    monkeypatch.setattr(svc, 'reverse_overtime', fake_reverse)
+
+    result = svc.cancel_overtime_request(conn, T, request_id)
+    again = svc.cancel_overtime_request(conn, T, request_id)
+
+    assert result['new_status'] == 'CANCELLED'
+    assert result['reversed'] is True
+    assert result['record_id'] is not None
+    assert result['comp_time_ledger_id'] == 88
+    assert calls[0][0] == T
+    assert 'CANCELLED' in (calls[0][2] or '')
+    assert len(calls) == 1
+    assert again['already_applied'] is True
+
+
+def test_absence_cancel_handler_envelope(handler_env):
+    request_id = _insert_absence_request(handler_env, status='APPROVED')
+
+    result = svc.absence_request_cancel_handler({'id': request_id})
+
+    assert result['success'] is True
+    assert result['data']['new_status'] == 'CANCELLED'
+    assert result['data']['request_id'] == request_id
+
+
+def test_overtime_cancel_handler_envelope(handler_env):
+    request_id = _insert_overtime_request(handler_env)
+
+    result = svc.overtime_request_cancel_handler(
+        {'overtime_request_id': request_id})
+
+    assert result['success'] is True
+    assert result['data']['new_status'] == 'CANCELLED'
