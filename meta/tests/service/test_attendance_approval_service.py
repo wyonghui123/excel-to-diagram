@@ -268,3 +268,159 @@ def test_overtime_invalid_state_rejected(conn):
 def test_overtime_not_found(conn):
     with pytest.raises(ValueError, match='OVERTIME_REQUEST_NOT_FOUND'):
         svc.reject_overtime_request(conn, T, 999)
+
+
+# ---------------------------------------------------------------------------
+# 提交（DRAFT → SUBMITTED）
+# ---------------------------------------------------------------------------
+
+def test_submit_absence_request_transitions_draft(conn):
+    request_id = _insert_absence_request(conn, status='DRAFT')
+
+    result = svc.submit_absence_request(conn, T, request_id)
+    again = svc.submit_absence_request(conn, T, request_id)
+
+    assert result == {
+        'request_id': request_id,
+        'new_status': 'SUBMITTED',
+        'already_applied': False,
+    }
+    assert again['already_applied'] is True
+    status = conn.execute(
+        'SELECT status FROM absence_requests WHERE id=?', (request_id,)).fetchone()[0]
+    assert status == 'SUBMITTED'
+
+
+def test_submit_absence_request_rejects_non_draft(conn):
+    request_id = _insert_absence_request(conn, status='APPROVED')
+    with pytest.raises(ValueError, match='ABSENCE_REQUEST_STATE_INVALID'):
+        svc.submit_absence_request(conn, T, request_id)
+
+
+def test_submit_absence_request_not_found(conn):
+    with pytest.raises(ValueError, match='ABSENCE_REQUEST_NOT_FOUND'):
+        svc.submit_absence_request(conn, T, 999)
+
+
+def test_submit_overtime_request_transitions_draft(conn):
+    request_id = _insert_overtime_request(conn, status='DRAFT')
+
+    result = svc.submit_overtime_request(conn, T, request_id)
+    again = svc.submit_overtime_request(conn, T, request_id)
+
+    assert result['new_status'] == 'SUBMITTED'
+    assert result['already_applied'] is False
+    assert again['already_applied'] is True
+    status = conn.execute(
+        'SELECT status FROM overtime_requests WHERE id=?', (request_id,)).fetchone()[0]
+    assert status == 'SUBMITTED'
+
+
+def test_submit_overtime_request_rejects_non_draft(conn):
+    request_id = _insert_overtime_request(conn, status='APPROVED')
+    with pytest.raises(ValueError, match='OVERTIME_REQUEST_STATE_INVALID'):
+        svc.submit_overtime_request(conn, T, request_id)
+
+
+# ---------------------------------------------------------------------------
+# handler 适配层：审批平台信封（data.new_status / 失败码）
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def handler_env(conn, monkeypatch):
+    """把 handler 的事务与租户上下文替换为内存库（免平台单例）。"""
+    monkeypatch.setattr(svc, '_run_in_transaction', lambda work: work(conn))
+    monkeypatch.setattr(svc, '_tenant_id', lambda: T)
+    return conn
+
+
+def test_absence_submit_handler_envelope(handler_env):
+    request_id = _insert_absence_request(handler_env, status='DRAFT')
+
+    result = svc.absence_request_submit_handler(
+        {'id': request_id, 'absence_request_id': request_id})
+
+    assert result['success'] is True
+    assert result['data']['new_status'] == 'SUBMITTED'
+    assert result['data']['request_id'] == request_id
+
+
+def test_absence_submit_handler_uses_id_key_fallback(handler_env):
+    request_id = _insert_absence_request(handler_env, status='DRAFT')
+
+    result = svc.absence_request_submit_handler({'absence_request_id': request_id})
+
+    assert result['success'] is True
+    assert result['data']['new_status'] == 'SUBMITTED'
+
+
+def test_absence_approve_handler_passes_approver(handler_env, monkeypatch):
+    request_id = _insert_absence_request(handler_env)
+    monkeypatch.setattr(svc, '_approver_employee_id', lambda c, t: 9)
+
+    result = svc.absence_request_approve_handler({'id': request_id})
+
+    assert result['success'] is True
+    assert result['data']['new_status'] == 'APPROVED'
+    assert result['data']['ledger_id']
+    approver = handler_env.execute(
+        'SELECT approver_id FROM absence_requests WHERE id=?',
+        (request_id,)).fetchone()[0]
+    assert approver == 9
+
+
+def test_absence_reject_handler_envelope(handler_env):
+    request_id = _insert_absence_request(handler_env)
+
+    result = svc.absence_request_reject_handler({'id': request_id})
+
+    assert result['success'] is True
+    assert result['data']['new_status'] == 'REJECTED'
+
+
+def test_overtime_submit_handler_envelope(handler_env):
+    request_id = _insert_overtime_request(handler_env, status='DRAFT')
+
+    result = svc.overtime_request_submit_handler({'id': request_id})
+
+    assert result['success'] is True
+    assert result['data']['new_status'] == 'SUBMITTED'
+
+
+def test_overtime_approve_handler_envelope(handler_env, monkeypatch):
+    request_id = _insert_overtime_request(handler_env)
+    monkeypatch.setattr(
+        svc, 'confirm_overtime',
+        lambda *args, **kwargs: {'record_id': 77, 'rate': 1.5,
+                                 'comp_time_ledger_id': None})
+
+    result = svc.overtime_request_approve_handler({'id': request_id})
+
+    assert result['success'] is True
+    assert result['data']['new_status'] == 'APPROVED'
+    assert result['data']['record_id'] == 77
+
+
+def test_overtime_reject_handler_envelope(handler_env):
+    request_id = _insert_overtime_request(handler_env)
+
+    result = svc.overtime_request_reject_handler({'id': request_id})
+
+    assert result['success'] is True
+    assert result['data']['new_status'] == 'REJECTED'
+
+
+def test_handler_failure_envelope_keeps_business_code(handler_env):
+    request_id = _insert_absence_request(handler_env, status='DRAFT')
+
+    result = svc.absence_request_approve_handler({'id': request_id})
+
+    assert result['success'] is False
+    assert result['code'] == 'ABSENCE_REQUEST_STATE_INVALID'
+
+
+def test_handler_missing_record_id(handler_env):
+    result = svc.absence_request_submit_handler({})
+
+    assert result['success'] is False
+    assert result['code'] == 'REQUEST_ID_REQUIRED'

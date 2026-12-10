@@ -108,6 +108,18 @@ _AMOUNT_PRECISION_NAMES = {
 # 存量裸写基线：{文件名: 允许的最大 .execute 字面量写次数}
 # 生成方式见模块说明；数值为引入守卫时的现状快照（2026-11-27）。
 _RAW_SQL_BASELINE = {
+    # HCM 假勤域（2026-12-10 引入）：状态 CAS / 条件更新 / 跨表聚集均依赖单条 SQL
+    # 原子性（WHERE status=... 非主键、COALESCE 保留原值、SUM 派生余额），
+    # ds.update 无法表达条件写，逐条登记现状快照。
+    'absence_calc_service.py': 2,
+    'attendance_approval_service.py': 6,
+    'attendance_comp_time_service.py': 1,
+    'attendance_daily_result_calculator.py': 1,
+    'attendance_overtime_service.py': 2,
+    'attendance_payroll_export_service.py': 5,
+    'attendance_period_summary_service.py': 2,
+    'attendance_punch_service.py': 1,
+    'attendance_schedule_generator.py': 1,
     'approval_policy_admin_service.py': 6,
     'asset_task_service.py': 3,
     'association_service.py': 1,

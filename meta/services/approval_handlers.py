@@ -40,4 +40,7 @@ SUBMIT_HANDLERS: Dict[str, Callable[..., Dict[str, Any]]] = {
     'vendor_invoice': submit_via_bo('vendor_invoice', 'submit'),
     'sales_quotation': submit_via_bo('sales_quotation', 'submit'),
     'transfer_order': submit_via_bo('transfer_order', 'submit'),
+    # HCM 假勤：submit 动作由 action_runtime 声明 → attendance_approval_service
+    'absence_request': submit_via_bo('absence_request', 'submit'),
+    'overtime_request': submit_via_bo('overtime_request', 'submit'),
 }

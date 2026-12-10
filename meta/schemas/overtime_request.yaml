@@ -463,3 +463,140 @@ category_config:
   update_permission: overtime_request:update
   delete_permission: overtime_request:delete
   owner_auto_permission: false
+
+# ============================================
+# 审批接线（§12.8 S19：status 为审批实例投影，唯一写者 = 审批回调）
+# 决策动作 → action_runtime handler → CAS 推进（attendance_approval_service）
+# ============================================
+approval:
+  table: overtime_requests
+  amount_fields: []          # 加班不参与金额分段审批
+  title_prefix: 加班审批
+  id_key: overtime_request_id
+  approve_permission: overtime_request:approve
+  context_object:
+    object_type: overtime_request
+  decision_actions:
+    approve: overtime_request.approve
+    reject: overtime_request.reject
+
+transitions:
+  - action: submit
+    from: [DRAFT]
+    to: SUBMITTED
+    permission: overtime_request:submit
+  - action: approve
+    from: [SUBMITTED]
+    to: APPROVED
+  - action: reject
+    from: [SUBMITTED]
+    to: REJECTED
+
+rules:
+  - id: submit_overtime_request
+    name: 提交加班
+    type: state_transition
+    state_field: status
+    from_states: [DRAFT]
+    to_state: SUBMITTED
+    triggers: [before_update]
+    action_ref: "overtime_request:submit"
+    ui_hints:
+      label: 提交
+      icon: send
+      confirm_message: "提交后将创建审批任务，确定要提交吗？"
+
+  - id: approve_overtime_request
+    name: 审批通过
+    type: state_transition
+    state_field: status
+    from_states: [SUBMITTED]
+    to_state: APPROVED
+    triggers: [before_update]
+    action_ref: "overtime_request:approve"
+    ui_hints:
+      label: 审批通过
+      icon: check_circle
+      highlight: true
+      confirm_message: "通过后将认定加班并写入补偿台账，确定要通过吗？"
+
+  - id: reject_overtime_request
+    name: 审批驳回
+    type: state_transition
+    state_field: status
+    from_states: [SUBMITTED]
+    to_state: REJECTED
+    triggers: [before_update]
+    action_ref: "overtime_request:reject"
+    ui_hints:
+      label: 审批驳回
+      icon: cancel
+      confirm_message: "驳回后该申请不再认定加班，确定要驳回吗？"
+
+action_runtime:
+  - action_ref: overtime_request.submit
+    handler: meta.services.attendance_approval_service:overtime_request_submit_handler
+    description: "提交加班申请（DRAFT → SUBMITTED；幂等）"
+    reason: "status 为审批实例投影（readonly_always），提交须走 CAS 幂等推进，通用 CRUD 更新一律拒绝写状态"
+    permission: overtime_request:submit
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        overtime_request_id: {type: integer}
+        id: {type: integer}
+    output_schema: &overtime_approval_envelope
+      type: object
+      properties:
+        success: {type: boolean}
+        data:
+          type: object
+          properties:
+            new_status: {type: string}
+            request_id: {type: integer}
+            already_applied: {type: boolean}
+        message: {type: string}
+
+  - action_ref: overtime_request.approve
+    handler: meta.services.attendance_approval_service:overtime_request_approve_handler
+    description: "加班审批通过（SUBMITTED → APPROVED，回执 new_status=APPROVED；同事务认定加班）"
+    reason: "生效需在同事务内写加班记录与补偿台账（confirm_overtime）并保证幂等，通用 CRUD 无法原子完成"
+    permission: overtime_request:approve
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        overtime_request_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data:
+          type: object
+          properties:
+            new_status: {type: string}
+            request_id: {type: integer}
+            already_applied: {type: boolean}
+            record_id: {type: integer}
+            rate: {type: number}
+            comp_time_ledger_id: {type: integer}
+        message: {type: string}
+
+  - action_ref: overtime_request.reject
+    handler: meta.services.attendance_approval_service:overtime_request_reject_handler
+    description: "加班审批驳回（SUBMITTED → REJECTED，回执 new_status=REJECTED；不认定加班）"
+    reason: "status 为审批实例投影（readonly_always），驳回同样须走 CAS 幂等推进"
+    permission: overtime_request:reject
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        overtime_request_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema: *overtime_approval_envelope
