@@ -1285,7 +1285,7 @@ def _preflight_schema_drift() -> None:
 
 
 def main() -> int:
-    global PROJECT_ROOT, TEST_DIR, RESULTS_DIR
+    global PROJECT_ROOT, TEST_DIR, RESULTS_DIR, PERF_DIR
     try:
         sys.stdout.reconfigure(line_buffering=True)  # detached 重定向时也能实时看到进度
     except Exception:
@@ -1299,6 +1299,10 @@ def main() -> int:
     if args.root:
         PROJECT_ROOT = Path(args.root)
         TEST_DIR = PROJECT_ROOT / 'meta' / 'tests'
+        # [TEST-EFF P0-1b] PERF_DIR 原先只在模块导入期算一次，--root 指向 worktree 时
+        # 仍指向主工作树，--ignore/--perf 全部打偏（worktree 里 performance/ 会被
+        # 当普通用例收集）。这里跟随 --root 一起重算。
+        PERF_DIR = TEST_DIR / 'performance'
         RESULTS_DIR = PROJECT_ROOT / 'test_temp'
         RESULTS_DIR.mkdir(exist_ok=True)
 

@@ -1642,14 +1642,66 @@ _SLOW_TEST_DIRS = (
 _SLOW_DURATION_THRESHOLD = 5.0
 _SLOW_TOP_N = 150
 _DURATION_PROFILE_FILE = os.path.join('test_temp', 'test_durations.json')
+# [TEST-EFF P0-1b 2026-12-11] 仓内耗时基线。
+# test_temp/test_durations.json 是运行时产物，干净 worktree / CI 首次跑必然缺失，
+# 此时 --fast 只剩静态清单（96 文件 / 321s），相对 1258 文件 / 6309s 的全量只省 5%，
+# 等于退化成全量。基线把一次全量实测结果入库，保证 --fast 在任何干净检出上
+# 都跳过同一批慢文件；运行时画像继续叠加，用于吸收本机最新变化。
+_DURATION_BASELINE_FILE = os.path.join('meta', 'tests', 'duration_baseline.json')
+_BASELINE_MAX_AGE_DAYS = 60
 _MEASURED_SLOW_CACHE = None
+_BASELINE_AGE_WARNED = False
+
+
+def _slow_files_from_profile(path):
+    """从一份耗时画像取「>=阈值 或 Top-N」的文件，返回相对路径集合（正斜杠）。
+
+    画像缺失/损坏/格式不符时返回空集合（不抛异常，不影响另一份画像）。
+    """
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+    except Exception:
+        return set()
+    raw = data.get('files', data) if isinstance(data, dict) else {}
+    measured = {
+        str(k).replace('\\', '/'): float(v)
+        for k, v in raw.items()
+        if isinstance(v, (int, float)) and v > 0
+    }
+    slow = {rel for rel, seconds in measured.items()
+            if seconds >= _SLOW_DURATION_THRESHOLD}
+    for rel, _ in sorted(measured.items(), key=lambda kv: kv[1],
+                         reverse=True)[:_SLOW_TOP_N]:
+        slow.add(rel)
+    return slow
+
+
+def _warn_baseline_age():
+    """基线超过 _BASELINE_MAX_AGE_DAYS 天时提示刷新（每个进程只提示一次）。"""
+    global _BASELINE_AGE_WARNED
+    if _BASELINE_AGE_WARNED:
+        return
+    _BASELINE_AGE_WARNED = True
+    try:
+        with open(os.path.join(_PROJECT_ROOT, _DURATION_BASELINE_FILE),
+                  'r', encoding='utf-8') as f:
+            generated_at = json.load(f).get('generated_at')
+        age_days = (datetime.now() - datetime.fromisoformat(generated_at)).days
+    except Exception:
+        return
+    if age_days > _BASELINE_MAX_AGE_DAYS:
+        _safe_stderr_print(
+            f'[TEST-EFF] 耗时基线已 {age_days} 天未更新: {_DURATION_BASELINE_FILE} '
+            f'(阈值 {_BASELINE_MAX_AGE_DAYS} 天; 重跑全量后重新生成)'
+        )
 
 
 def _load_measured_slow_files():
-    """读取实测耗时画像，返回需标记 slow 的相对路径集合（正斜杠）。
+    """返回需标记 slow 的相对路径集合：仓内基线 ∪ 运行时实测画像。
 
-    画像文件缺失/损坏/被禁用时返回空集合，调用方回退到静态 _SLOW_TEST_FILES。
-    TEST_SLOW_DYNAMIC=0 可关闭动态清单（仅用静态集合）。
+    基线保证干净检出也有可复现的跳过清单；运行时画像叠加吸收本机变化。
+    TEST_SLOW_DYNAMIC=0 可整体关闭动态清单（仅用静态集合）。
     """
     global _MEASURED_SLOW_CACHE
     if _MEASURED_SLOW_CACHE is not None:
@@ -1657,23 +1709,12 @@ def _load_measured_slow_files():
     _MEASURED_SLOW_CACHE = set()
     if os.environ.get('TEST_SLOW_DYNAMIC') == '0':
         return _MEASURED_SLOW_CACHE
-    path = os.path.join(_PROJECT_ROOT, _DURATION_PROFILE_FILE)
-    try:
-        with open(path, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-        raw = data.get('files', data) if isinstance(data, dict) else {}
-        measured = {
-            str(k).replace('\\', '/'): float(v)
-            for k, v in raw.items()
-            if isinstance(v, (int, float)) and v > 0
-        }
-    except Exception:
-        return _MEASURED_SLOW_CACHE
-    slow = {rel for rel, seconds in measured.items()
-            if seconds >= _SLOW_DURATION_THRESHOLD}
-    for rel, _ in sorted(measured.items(), key=lambda kv: kv[1],
-                         reverse=True)[:_SLOW_TOP_N]:
-        slow.add(rel)
+    slow = _slow_files_from_profile(
+        os.path.join(_PROJECT_ROOT, _DURATION_BASELINE_FILE))
+    if slow:
+        _warn_baseline_age()
+    slow |= _slow_files_from_profile(
+        os.path.join(_PROJECT_ROOT, _DURATION_PROFILE_FILE))
     _MEASURED_SLOW_CACHE = slow
     return _MEASURED_SLOW_CACHE
 
