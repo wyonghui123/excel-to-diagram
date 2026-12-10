@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""履约静态扫描 CLI（spec-oms-generic-fulfillment-execution §13.14 M6-①②③）。
+"""履约静态扫描 CLI（spec-oms-generic-fulfillment-execution §13.14 M6-①②③④）。
 
 契约与 `task_decision_reconcile.py` / `doc_flow_reconcile.py` 同形：
 
@@ -25,15 +25,15 @@ if str(ROOT) not in sys.path:
 
 from meta.core.fulfillment_static_scan import REPO_ROOT, run  # noqa: E402
 
-RULE_CHOICES = ('M6-1', 'M6-2', 'M6-3')
+RULE_CHOICES = ('M6-1', 'M6-2', 'M6-3', 'M6-4')
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description='履约静态扫描（M6-①②③）')
+    parser = argparse.ArgumentParser(description='履约静态扫描（M6-①②③④）')
     parser.add_argument('--root', default=str(REPO_ROOT),
                         help='仓库根目录（默认按模块位置推导）')
     parser.add_argument('--rule', action='append', choices=RULE_CHOICES,
-                        help='只跑指定规则（可重复；默认三条全跑）')
+                        help='只跑指定规则（可重复；默认四条全跑）')
     parser.add_argument('--json', action='store_true', help='输出机读 JSON')
     parser.add_argument('--strict', action='store_true',
                         help='存在 findings 时退出码 1')
@@ -41,7 +41,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _print_human(payload: dict, roots: str) -> None:
-    print('=== 履约静态扫描（M6-①②③）===')
+    print('=== 履约静态扫描（M6-①②③④）===')
     print('根目录: {0}'.format(roots))
     scanned = payload.get('scanned') or {}
     print('扫描范围: {0}'.format(scanned))

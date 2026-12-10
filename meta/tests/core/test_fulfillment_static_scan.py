@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""履约静态扫描 M6-①②③ 单元测试（spec §13.14）。
+"""履约静态扫描 M6-①②③④ 单元测试（spec §13.14）。
 
-用临时目录构造最小源码 / YAML，验证三条规则的正反例与白名单收敛；
+用临时目录构造最小源码 / YAML，验证四条规则的正反例与白名单收敛；
 最后一条用例直接扫描真实仓库，作为 CI 之外的本地基线守卫。
 
 ALLOW_RAW_SQL: 本文件把 SQL 当作「待扫描字符串数据」写入临时源码，自身不执行 SQL。
@@ -171,6 +171,45 @@ def test_m6_3_missing_field_or_constant(tmp_path, monkeypatch):
 
     assert len(findings) == 1
     assert '缺少 enum_values' in findings[0].message
+
+
+# --------------------------------------------------------------------------
+# M6-④ 履约域薪资 / 费率字段
+# --------------------------------------------------------------------------
+
+def test_m6_4_detects_payroll_fields(tmp_path, monkeypatch):
+    _write(tmp_path / 'meta/schemas/time_entry.yaml', (
+        'fields:\n'
+        '  - id: hourly_rate\n'
+        '    db_column: hourly_rate\n'
+        '  - id: minutes\n'
+        '    db_column: minutes\n'
+    ))
+    monkeypatch.setattr(
+        scan, 'PAYROLL_SCAN_YAMLS', ('meta/schemas/time_entry.yaml',))
+
+    findings, scanned = scan.scan_m6_4(tmp_path)
+
+    assert scanned == 1
+    assert len(findings) == 1
+    assert findings[0].rule == 'M6-4'
+    assert 'hourly_rate' in findings[0].message
+
+
+def test_m6_4_silent_for_non_payroll_fields(tmp_path, monkeypatch):
+    _write(tmp_path / 'meta/schemas/time_entry.yaml', (
+        'fields:\n'
+        '  - id: minutes\n'
+        '    db_column: minutes\n'
+        '  - id: labor_type\n'
+        '    db_column: labor_type\n'
+    ))
+    monkeypatch.setattr(
+        scan, 'PAYROLL_SCAN_YAMLS', ('meta/schemas/time_entry.yaml',))
+
+    findings, _ = scan.scan_m6_4(tmp_path)
+
+    assert findings == []
 
 
 # --------------------------------------------------------------------------

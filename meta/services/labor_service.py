@@ -36,6 +36,8 @@ ASSIGNMENT_TABLE = 'resource_assignments'
 
 ENTRY_TYPES = ('manual', 'timer', 'import')
 DEFAULT_ENTRY_TYPE = 'manual'
+#: paper 45：第三方 / HCM / 设备 / 供应商只能以 import 写入
+MANUAL_ENTRY_TYPES = ('manual', 'timer')
 
 PROJECT_TASK_LABOR_VIEW = 'v_project_task_labor'
 PROJECT_LABOR_VIEW = 'v_project_labor'
@@ -288,6 +290,12 @@ class LaborService:
         entry_type = payload.get('entry_type')
         if _blank(entry_type):
             entry_type = DEFAULT_ENTRY_TYPE
+        entry_type = str(entry_type).strip().lower()
+        if entry_type not in ENTRY_TYPES:
+            raise LaborError('entry_type 非法：%s（可选 %s）'
+                             % (entry_type, '/'.join(ENTRY_TYPES)),
+                             field_name='entry_type',
+                             rule='ST_ENTRY_TYPE_INVALID')
         billable = payload.get('billable')
         if _blank(billable):
             billable = True
@@ -383,6 +391,15 @@ class LaborService:
                 'ot_minutes / approval_* 仅允许 source_system=hcm 写入（当前：%s）'
                 % source_system,
                 field_name='source_system', rule='ST_HCM_PROJECTION_FORBIDDEN')
+
+        # 验收 45：非 ERP 的采集方（HCM / 设备 / 供应商）只能以 import 写入
+        if source_system != DEFAULT_SOURCE_SYSTEM and entry_type != 'import':
+            raise LaborError(
+                '来源系统 %s 仅允许 entry_type=import 写入（当前：%s）'
+                % (source_system, entry_type),
+                field_name='entry_type', rule='ST_IMPORT_ADAPTER_REQUIRED',
+                details={'source_system': source_system,
+                         'entry_type': entry_type})
 
         now = _now()
         row = {

@@ -11,6 +11,8 @@
     唯一写入口由白名单声明（数量物化器 / 开票回写 owner / P1 影子期 legacy）。
   · M6-③ YAML 枚举与代码常量一致：schema 的 `enum_values` 必须与代码内
     硬编码集合完全相同（如 `SOURCE_OBJECT_TYPES`、`SERVICE_PROGRESS_BASES`）。
+  · M6-④ 履约域禁止薪资类字段：工时 / 工单 / 结算相关 YAML 的字段
+    `id` / `db_column` 命中薪资词表即失败（验收 46，薪资口径只在 HCM）。
 
 误报收敛口径:
   · M6-① 只有「比较值命中履约来源枚举」才算违规，其它域的
@@ -182,7 +184,42 @@ ENUM_CHECKS: Tuple[Dict[str, str], ...] = (
         'module': 'meta/services/labor_service.py',
         'constant': 'APPROVAL_STATUSES',
     },
+    {
+        'yaml': 'meta/schemas/time_entry.yaml',
+        'field': 'labor_type',
+        'module': 'meta/services/outsourcing_guard_service.py',
+        'constant': 'LABOR_TYPES',
+    },
+    {
+        'yaml': 'meta/schemas/timesheet_line.yaml',
+        'field': 'labor_type',
+        'module': 'meta/services/outsourcing_guard_service.py',
+        'constant': 'LABOR_TYPES',
+    },
+    {
+        'yaml': 'meta/schemas/work_order.yaml',
+        'field': 'execution_mode',
+        'module': 'meta/services/outsourcing_guard_service.py',
+        'constant': 'EXECUTION_MODES',
+    },
 )
+
+#: M6-④ 履约域 YAML（工时 / 工单 / 外协 / 结算）——薪资类字段禁止出现
+PAYROLL_SCAN_YAMLS = (
+    'meta/schemas/time_entry.yaml',
+    'meta/schemas/timesheet.yaml',
+    'meta/schemas/timesheet_line.yaml',
+    'meta/schemas/work_order.yaml',
+    'meta/schemas/work_order_operation.yaml',
+    'meta/schemas/external_worker.yaml',
+    'meta/schemas/external_worker_invoice.yaml',
+    'meta/schemas/external_worker_asset.yaml',
+)
+
+#: 薪资 / 费率类字段词表（命中字段 id 或 db_column 即违规）
+PAYROLL_FIELD_RE = re.compile(
+    r'(salary|wage|pay[_]?rate|hourly[_]?rate|payroll|compensation|薪资|工资|时薪)',
+    re.IGNORECASE)
 
 
 @dataclass
@@ -550,16 +587,41 @@ def scan_m6_3(root: Path) -> Tuple[List[Finding], int]:
     return findings, len(ENUM_CHECKS)
 
 
+def scan_m6_4(root: Path) -> Tuple[List[Finding], int]:
+    """M6-④：履约域 YAML 不得出现薪资 / 费率类字段（验收 46）。"""
+    findings: List[Finding] = []
+    for rel in PAYROLL_SCAN_YAMLS:
+        path = root / rel
+        if not path.exists():
+            continue
+        try:
+            data = yaml.safe_load(_read(path)) or {}
+        except Exception:  # noqa: BLE001 —— 坏 YAML 由 schema 校验负责
+            continue
+        for field_def in data.get('fields') or []:
+            if not isinstance(field_def, dict):
+                continue
+            markers = (str(field_def.get('id') or ''),
+                       str(field_def.get('db_column') or ''))
+            if any(PAYROLL_FIELD_RE.search(marker) for marker in markers):
+                findings.append(Finding(
+                    'M6-4', rel, 0,
+                    '履约域禁止薪资类字段：%s（db_column=%s）'
+                    % (field_def.get('id') or '?',
+                       field_def.get('db_column') or '-')))
+    return findings, len(PAYROLL_SCAN_YAMLS)
+
+
 # --------------------------------------------------------------------------
 # 入口
 # --------------------------------------------------------------------------
 
 def run(root: Optional[Path] = None,
         rules: Optional[Sequence[str]] = None) -> ScanReport:
-    """执行静态扫描；`rules` 为空表示三条规则全跑。"""
+    """执行静态扫描；`rules` 为空表示四条规则全跑。"""
     base = Path(root) if root is not None else REPO_ROOT
-    selected = set(rules or ('M6-1', 'M6-2', 'M6-3'))
-    unknown = selected - {'M6-1', 'M6-2', 'M6-3'}
+    selected = set(rules or ('M6-1', 'M6-2', 'M6-3', 'M6-4'))
+    unknown = selected - {'M6-1', 'M6-2', 'M6-3', 'M6-4'}
     if unknown:
         raise ValueError('未知规则：%s' % ', '.join(sorted(unknown)))
 
@@ -576,6 +638,10 @@ def run(root: Optional[Path] = None,
         findings, scanned = scan_m6_3(base)
         report.findings.extend(findings)
         report.scanned['M6-3_pairs'] = scanned
+    if 'M6-4' in selected:
+        findings, scanned = scan_m6_4(base)
+        report.findings.extend(findings)
+        report.scanned['M6-4_files'] = scanned
 
     report.findings.sort(key=lambda item: (item.rule, item.file, item.line))
     return report
@@ -588,4 +654,5 @@ __all__ = [
     'scan_m6_1',
     'scan_m6_2',
     'scan_m6_3',
+    'scan_m6_4',
 ]

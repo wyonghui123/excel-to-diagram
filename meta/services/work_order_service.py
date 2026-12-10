@@ -100,6 +100,7 @@ from meta.core.work_order_status import (
     WORK_ORDER_STATUS_WAITING,
 )
 from meta.services import project_task_guard
+from meta.services.outsourcing_guard_service import EXECUTION_MODES
 from meta.services.work_order_dims import dims_for_work_order
 
 logger = logging.getLogger(__name__)
@@ -401,7 +402,7 @@ class WorkOrderService:
 
         # P4 G-13a：执行模式 + 外包供应商约束（v492 迁移新增列，旧库缺列时 fail-open）
         execution_mode = payload.get('execution_mode') or 'internal'
-        if execution_mode not in ('internal', 'supplier', 'mixed'):
+        if execution_mode not in EXECUTION_MODES:
             raise WorkOrderError('执行模式非法: %s' % execution_mode,
                                  field_name='execution_mode',
                                  rule='ST_EXECUTION_MODE_INVALID')
