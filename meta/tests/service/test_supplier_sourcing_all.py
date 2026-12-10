@@ -352,14 +352,35 @@ def seed_master_data(conn):
     conn.commit()
 
 
-def build_db(tmp_path, name='supplier_sourcing.db'):
-    """临时库 + 真实 v325 迁移 + 主数据；返回 (conn, MemDS)。"""
-    path = tmp_path / name
+_TEMPLATE_PATH = None
+
+
+def _build_template_db():
+    """底座表 + 真实 v325 迁移 + 主数据，只建一次，用例复制模板。"""
+    import tempfile
+
+    path = tempfile.mktemp(suffix='.db')
     make_base_db(path)
     ok, _output = migrate_quietly(path)
     assert ok is True, 'v325 迁移失败'
     conn = sqlite3.connect(str(path), isolation_level=None)
-    seed_master_data(conn)
+    try:
+        seed_master_data(conn)
+    finally:
+        conn.close()
+    return path
+
+
+def build_db(tmp_path, name='supplier_sourcing.db'):
+    """复制模板库（底座 + v325 迁移 + 主数据）到 tmp_path；返回 (conn, MemDS)。"""
+    global _TEMPLATE_PATH
+    from meta.tests.shared.db_schema import copy_sqlite_file
+
+    if _TEMPLATE_PATH is None:
+        _TEMPLATE_PATH = _build_template_db()
+    path = tmp_path / name
+    copy_sqlite_file(_TEMPLATE_PATH, path)
+    conn = sqlite3.connect(str(path), isolation_level=None)
     return conn, MemDS(conn)
 
 
