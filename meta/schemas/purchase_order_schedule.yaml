@@ -281,21 +281,60 @@ fields:
     ui:
       widget: date
 
+  # G-11：口径由订单行 service_progress_basis 决定；
+  # qty 口径必填且 > 0，金额 / 百分比口径可空（不按数量承诺）。
   - id: promised_qty
     name: 承诺数量
     type: number
     db_column: promised_qty
-    required: true
-    description: 承诺量（单位 = 订单行 uom_id）；必须大于 0
+    nullable: true
+    description: 承诺量（单位 = 订单行 uom_id）；数量口径必填 > 0，金额/百分比口径可空
     constraints:
       - type: numeric_range
-        gt: 0
+        gte: 0
         decimal_places: 4
     semantics:
       meaning: 承诺到货数量
       filterable: false
     ui:
       widget: number
+
+  # G-11：金额口径的承诺金额（服务进度付款），Σ ≤ 行金额。
+  - id: promised_amount
+    name: 承诺金额
+    type: number
+    db_column: promised_amount
+    nullable: true
+    description: 金额口径的承诺金额；Σ promised_amount 不得超过订单行金额
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 2
+    semantics:
+      meaning: 承诺金额
+      filterable: false
+    ui:
+      widget: number
+      clearable: true
+
+  # G-11：百分比口径的承诺比例（0, 100]，Σ ≤ 100。
+  - id: promised_percent
+    name: 承诺比例
+    type: number
+    db_column: promised_percent
+    nullable: true
+    description: 百分比口径的承诺比例（%）；Σ promised_percent 不得超过 100
+    constraints:
+      - type: numeric_range
+        gt: 0
+        lte: 100
+        decimal_places: 2
+    semantics:
+      meaning: 承诺比例
+      filterable: false
+    ui:
+      widget: number
+      clearable: true
 
   - id: status
     name: 计划状态

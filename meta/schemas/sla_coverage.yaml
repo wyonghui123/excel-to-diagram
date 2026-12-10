@@ -161,6 +161,79 @@ fields:
     ui:
       widget: switch
 
+  # ---- G-5：权益覆盖比例 / 额度（作为定价输入，不改发票主流程）----
+  #   口径：按费用类型折算覆盖金额 = 费用金额 × 覆盖比例；
+  #   未配置覆盖组但合同覆盖时默认 100%（字段可空，服务层按 100 兜底）。
+  - id: labor_coverage_percent
+    name: 人工覆盖比例
+    type: number
+    db_column: labor_coverage_percent
+    nullable: true
+    default: 100
+    description: 人工费用（labor）的权益覆盖比例（%），空按 100 处理
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 100
+        decimal_places: 2
+    semantics:
+      meaning: 人工费用覆盖比例
+    ui:
+      widget: number
+      clearable: true
+
+  - id: parts_coverage_percent
+    name: 备件覆盖比例
+    type: number
+    db_column: parts_coverage_percent
+    nullable: true
+    default: 100
+    description: 备件费用（parts）的权益覆盖比例（%），空按 100 处理
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 100
+        decimal_places: 2
+    semantics:
+      meaning: 备件费用覆盖比例
+    ui:
+      widget: number
+      clearable: true
+
+  - id: freight_coverage_percent
+    name: 运费覆盖比例
+    type: number
+    db_column: freight_coverage_percent
+    nullable: true
+    default: 100
+    description: 运费（freight）的权益覆盖比例（%），空按 100 处理
+    constraints:
+      - type: numeric_range
+        gte: 0
+        lte: 100
+        decimal_places: 2
+    semantics:
+      meaning: 运费覆盖比例
+    ui:
+      widget: number
+      clearable: true
+
+  - id: coverage_limit_amount
+    name: 覆盖额度上限
+    type: number
+    db_column: coverage_limit_amount
+    nullable: true
+    description: 权益覆盖额度上限（空 = 不限；覆盖金额累计不得超过该额度）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 2
+    semantics:
+      meaning: 权益覆盖额度上限
+    ui:
+      widget: number
+      clearable: true
+
   - id: created_at
     name: 创建时间
     type: datetime

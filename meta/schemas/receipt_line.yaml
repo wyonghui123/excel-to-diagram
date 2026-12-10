@@ -46,6 +46,7 @@ view_definition: |
          l.uom_id,
          COALESCE(l.arrived_qty, 0) AS qty_received,
          COALESCE(l.rejected_qty, 0) AS qty_rejected,
+         l.accepted_amount AS accepted_amount,
          l.rejection_reason_code,
          l.rejection_disposition,
          l.work_order_operation_id,
@@ -516,6 +517,25 @@ fields:
       filterable: false
     ui:
       widget: number
+
+  # G-11：金额口径服务行的验收金额（累计 Σ ≤ 订单行 service_value_limit，C14）。
+  #   数量口径可不填；金额口径验收必填（服务层守卫）。
+  - id: accepted_amount
+    name: 验收金额
+    type: number
+    db_column: accepted_amount
+    nullable: true
+    description: 服务验收金额（金额口径必填；累计不得超过订单行验收金额上限）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 2
+    semantics:
+      meaning: 本行验收金额
+      filterable: false
+    ui:
+      widget: number
+      clearable: true
 
   # ---- 工序委外（spec-outsourcing-operation-2026-11-28 §3.7）----
   #   结算档位：只承担「取哪一档价」；具体原因归 rejection_reason_code，

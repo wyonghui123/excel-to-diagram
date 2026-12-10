@@ -774,6 +774,52 @@ fields:
       widget: number
       clearable: true
 
+  # G-11：服务进度口径（采购侧服务进度付款的唯一开关）。
+  #   qty      → 按承诺数量 / 收货数量推进（默认，兼容存量）
+  #   amount   → 按承诺金额 / 验收金额推进（schedule.promised_amount / receipt_line.accepted_amount 必填）
+  #   percent  → 按承诺比例推进（schedule.promised_percent 必填，Σ ≤ 100）
+  #   已有收货或已验收的行禁止切换口径（append-only，C15）。
+  - id: service_progress_basis
+    name: 服务进度口径
+    type: string
+    db_column: service_progress_basis
+    required: true
+    default: qty
+    description: 服务进度付款口径（按数量 / 按金额 / 按百分比）
+    enum_values:
+      - value: qty
+        label: 按数量
+        color: primary
+        category: active
+        is_initial: true
+      - value: amount
+        label: 按金额
+        color: success
+        category: active
+      - value: percent
+        label: 按百分比
+        color: info
+        category: active
+    value_help:
+      source:
+        type: enum
+        enum_type_id: service_progress_basis
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 服务进度付款口径
+      filterable: true
+      filter_type: enum
+      filter_label: 服务进度口径
+      filter_scope: local
+    ui:
+      widget: select
+
   - id: expense_account_code
     type: string
     db_column: expense_account_code

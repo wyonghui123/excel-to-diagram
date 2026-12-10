@@ -98,7 +98,8 @@ class ReceiptLineMixin:
         merged = dict(line)
         merged.update({k: v for k, v in patch.items()
                        if k in ('schedule_id', 'source_line_id', 'qty_received',
-                                'qty_rejected', 'rejection_reason_code',
+                                'qty_rejected', 'accepted_amount',
+                                'rejection_reason_code',
                                 'rejection_disposition', 'lot_no', 'serial_no',
                                 'putaway_location_id')})
         doc_type = self._require_document_type(header.get('document_type_id'))

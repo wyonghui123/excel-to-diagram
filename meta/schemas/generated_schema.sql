@@ -1,4 +1,4 @@
--- 自动生成的 Schema
+﻿-- 自动生成的 Schema
 -- 生成时间: 2026-12-10 16:41:16.923754
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
@@ -2214,6 +2214,7 @@ CREATE TABLE IF NOT EXISTS delivery_lines (
     arrived_qty REAL,
     posted_qty REAL,
     rejected_qty REAL,
+    accepted_amount REAL,
     rejection_reason_code VARCHAR(32),
     rejection_disposition VARCHAR(32),
     work_order_operation_id INTEGER,
@@ -5879,6 +5880,7 @@ CREATE TABLE IF NOT EXISTS purchase_order_lines (
     capitalization_date DATETIME,
     service_acceptance_required INTEGER NOT NULL DEFAULT 1,
     service_value_limit REAL,
+    service_progress_basis VARCHAR(200) NOT NULL DEFAULT 'qty' CHECK (service_progress_basis IN ('qty', 'amount', 'percent')),
     expense_account_code VARCHAR(32),
     cost_center_id INTEGER,
     price_source VARCHAR(20) CHECK (price_source IN ('manual', 'agreement', 'quotation', 'rate_table', 'last_po', 'standard_cost')),
@@ -5923,7 +5925,9 @@ CREATE TABLE IF NOT EXISTS purchase_order_schedules (
     schedule_kind VARCHAR(20) NOT NULL DEFAULT 'delivery' CHECK (schedule_kind IN ('delivery', 'service')),
     deliver_to_location_id INTEGER,
     promised_date DATETIME NOT NULL,
-    promised_qty REAL NOT NULL,
+    promised_qty REAL,
+    promised_amount REAL,
+    promised_percent REAL,
     status VARCHAR(20) NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'confirmed', 'completed', 'cancelled')),
     received_qty REAL,
     rejected_qty REAL DEFAULT 0,
@@ -6565,6 +6569,7 @@ CREATE VIEW IF NOT EXISTS receipt_lines AS SELECT l.id,
        l.uom_id,
        COALESCE(l.arrived_qty, 0) AS qty_received,
        COALESCE(l.rejected_qty, 0) AS qty_rejected,
+       l.accepted_amount AS accepted_amount,
        l.rejection_reason_code,
        l.rejection_disposition,
        l.work_order_operation_id,
@@ -7958,6 +7963,10 @@ CREATE TABLE IF NOT EXISTS sla_coverages (
     start_date DATETIME,
     end_date DATETIME,
     active INTEGER NOT NULL DEFAULT 1,
+    labor_coverage_percent REAL DEFAULT 100,
+    parts_coverage_percent REAL DEFAULT 100,
+    freight_coverage_percent REAL DEFAULT 100,
+    coverage_limit_amount REAL,
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -12396,6 +12405,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_service_catalog_items_uid ON service_catalo
 
 -- Indexes for 服务事件
 CREATE INDEX IF NOT EXISTS idx_service_events_work_order_id ON service_events(work_order_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_service_event_dedupe ON service_events(tenant_id, dedupe_key)
 CREATE INDEX IF NOT EXISTS idx_service_event_work_order ON service_events(work_order_id, occurred_at)
 CREATE INDEX IF NOT EXISTS idx_service_events_tenant ON service_events(tenant_id)
 

@@ -283,10 +283,11 @@ class ReceiptCreationMixin:
             'INSERT INTO %s (delivery_id, line_no, schedule_id, source_line_id, '
             'order_id, order_line_id, item_id, project_task_id, uom_id, '
             'planned_qty, arrived_qty, '
-            'rejected_qty, rejection_reason_code, rejection_disposition, lot_no, '
+            'rejected_qty, accepted_amount, '
+            'rejection_reason_code, rejection_disposition, lot_no, '
             'serial_no, putaway_location_id, status, reversal_of_line_id, '
             'created_at, updated_at) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             % _write_line_table(),
             [receipt_id, item.get('line_no'), item.get('schedule_id'),
              item.get('source_line_id'), item.get('order_id'),
@@ -294,6 +295,7 @@ class ReceiptCreationMixin:
              item.get('project_task_id'), item.get('uom_id'),
              qty_received, qty_received,
              float(item.get('qty_rejected') or 0),
+             item.get('accepted_amount'),
              item.get('rejection_reason_code'), item.get('rejection_disposition'),
              item.get('lot_no'), item.get('serial_no'),
              item.get('putaway_location_id'), item.get('status') or STATUS_DRAFT,
@@ -312,6 +314,7 @@ class ReceiptCreationMixin:
             'uom_id': order_line.get('uom_id'),
             'qty_received': float(line.get('qty_received')),
             'qty_rejected': float(line.get('qty_rejected') or 0),
+            'accepted_amount': line.get('accepted_amount'),
             'rejection_reason_code': line.get('rejection_reason_code'),
             'rejection_disposition': line.get('rejection_disposition'),
             'lot_no': line.get('lot_no'),

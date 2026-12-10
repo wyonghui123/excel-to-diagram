@@ -2385,7 +2385,7 @@ class WorkOrderService:
             # [P3/§15.5-§15.6] 工单 resolve 不再无条件解锁开票：
             # 仅当来源配置要求客户签字验收（acceptance_source=customer_signoff）时，
             # 必须 accepted_qty ≥ promised_qty 才置 completed；否则保留当前状态。
-            from meta.services.service_acceptance_service import (
+            from meta.services.service_acceptance_facts import (
                 requires_customer_signoff)
             schedule = {}
             accepted = promised = 0.0

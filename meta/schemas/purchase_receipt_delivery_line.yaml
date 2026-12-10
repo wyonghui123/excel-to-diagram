@@ -106,6 +106,13 @@ fields:
     nullable: true
     max_length: 32
 
+  - id: accepted_amount
+    name: 验收金额
+    type: number
+    db_column: accepted_amount
+    nullable: true
+    description: 服务验收金额（金额口径必填；累计不得超过订单行验收额度）
+
   - id: lot_no
     name: 批次号
     type: string

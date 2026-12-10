@@ -55,6 +55,8 @@ SCOPE_BO = 'purchase_order'
 ORDER_STATUSES = ('draft', 'submitted', 'confirmed', 'closed', 'cancelled')
 LINE_STATUSES = ('open', 'closed', 'cancelled')
 SCHEDULE_STATUSES = ('planned', 'confirmed', 'completed', 'cancelled')
+#: G-11 服务进度口径：数量 / 金额 / 百分比（订单行 service_progress_basis）
+SERVICE_PROGRESS_BASES = ('qty', 'amount', 'percent')
 ALLOCATION_STATUSES = ('active', 'reversed')
 #: 项目任务守卫（G15 G1-G3）：只有可执行的 activity 任务允许挂分配
 TASK_TABLE = 'project_tasks'
@@ -400,6 +402,7 @@ class PurchaseOrderGuardService(ServiceGuard):
         self._validate_component_issue(data, category)
         self._validate_tax_recoverable(data)
         self._validate_price_trace(data)
+        self._validate_progress_basis(data, old, is_create)
 
     def validate_line_delete(self, line_id: Any) -> None:
         if not self._load_line(line_id):
@@ -551,7 +554,21 @@ class PurchaseOrderGuardService(ServiceGuard):
                 '到货计划行必须填写承诺日期',
                 field_name='promised_date', rule='PO_SCHEDULE_DATE_REQUIRED')
         promised_qty = _num(data.get('promised_qty'))
-        if promised_qty is None or promised_qty <= 0:
+        promised_amount = _num(data.get('promised_amount'))
+        promised_percent = _num(data.get('promised_percent'))
+        # G-11：承诺值按订单行口径必填（qty 数量 / amount 金额 / percent 比例）
+        basis = self._line_progress_basis(line_id)
+        if basis == 'amount':
+            if promised_amount is None or promised_amount <= 0:
+                raise PurchaseOrderGuardError(
+                    '金额口径下承诺金额必须大于 0',
+                    field_name='promised_amount', rule='PO_SCHEDULE_AMOUNT_POSITIVE')
+        elif basis == 'percent':
+            if promised_percent is None or not 0 < promised_percent <= 100:
+                raise PurchaseOrderGuardError(
+                    '百分比口径下承诺比例必须大于 0 且不超过 100',
+                    field_name='promised_percent', rule='PO_SCHEDULE_PERCENT_RANGE')
+        elif promised_qty is None or promised_qty <= 0:
             raise PurchaseOrderGuardError(
                 '承诺数量必须大于 0',
                 field_name='promised_qty', rule='PO_SCHEDULE_QTY_POSITIVE')
@@ -576,12 +593,25 @@ class PurchaseOrderGuardService(ServiceGuard):
                 field_name='schedule_no', rule='PO_SCHEDULE_NO_DUPLICATED')
 
         self._validate_schedule_status(data, old)
-        self._validate_schedule_qty_cap(line, promised_qty, old.get('id'))
+        if basis == 'amount':
+            self._validate_schedule_amount_cap(line, promised_amount, old.get('id'))
+        elif basis == 'percent':
+            self._validate_schedule_percent_cap(line, promised_percent, old.get('id'))
+        else:
+            self._validate_schedule_qty_cap(line, promised_qty, old.get('id'))
 
-        # R-VI-54：已被供应商发票占用的计划行，承诺数量不得低于已消耗量
+        # R-VI-54：已被供应商发票占用的计划行，承诺值不得低于已消耗量
         if old.get('id'):
             consumed = self._billing_consumed([old.get('id')])
-            if consumed > promised_qty:
+            if basis == 'amount':
+                unit_price = _num((line or {}).get('unit_price')) or 0.0
+                if consumed * unit_price > promised_amount + 1e-4:
+                    raise PurchaseOrderGuardError(
+                        '计划行已被供应商发票占用 {0}，承诺金额不得低于该消耗'.format(
+                            consumed * unit_price),
+                        field_name='promised_amount',
+                        rule='PO_CONSUMED_BY_VENDOR_INVOICE')
+            elif basis == 'qty' and consumed > promised_qty:
                 raise PurchaseOrderGuardError(
                     '计划行已被供应商发票占用 {0}，承诺数量不得低于该消耗'.format(consumed),
                     field_name='promised_qty', rule='PO_CONSUMED_BY_VENDOR_INVOICE')
@@ -653,6 +683,82 @@ class PurchaseOrderGuardService(ServiceGuard):
                 '计划行承诺数量合计 {0} 超过订单行数量 {1}'.format(
                     (total or 0.0) + promised_qty, line_qty),
                 field_name='promised_qty', rule='PO_SCHEDULE_QTY_EXCEEDED')
+
+    def _line_progress_basis(self, line_id: Any) -> str:
+        """订单行服务进度口径；缺列（旧库）/ 无行按 qty 兜底。"""
+        try:
+            rows = self._query(
+                'SELECT service_progress_basis FROM purchase_order_lines WHERE id = ?',
+                [line_id])
+        except Exception as error:  # noqa: BLE001 - 旧库无 v493 列
+            logger.warning('[po-guard] 读取服务进度口径失败（按 qty 兜底）: %s', error)
+            return 'qty'
+        if not rows:
+            return 'qty'
+        basis = str(rows[0].get('service_progress_basis') or 'qty')
+        return basis if basis in SERVICE_PROGRESS_BASES else 'qty'
+
+    def _validate_schedule_amount_cap(self, line: Optional[Dict[str, Any]],
+                                      promised_amount: float, current_id: Any) -> None:
+        """金额口径：Σ promised_amount ≤ 订单行金额（net_amount，缺失时 qty×单价）。"""
+        if not line:
+            return
+        rows = self._query(
+            "SELECT COALESCE(SUM(promised_amount), 0) AS total "
+            "  FROM purchase_order_schedules "
+            " WHERE line_id = ? AND status <> 'cancelled' AND id <> ?",
+            [line.get('id'), current_id or -1])
+        total = _num(rows[0].get('total')) if rows else 0.0
+        line_amount = _num(line.get('net_amount'))
+        if line_amount is None:
+            line_amount = ((_num(line.get('qty')) or 0.0)
+                           * (_num(line.get('unit_price')) or 0.0))
+        if (total or 0.0) + promised_amount > line_amount + 1e-4:
+            raise PurchaseOrderGuardError(
+                '计划行承诺金额合计 {0:.2f} 超过订单行金额 {1:.2f}'.format(
+                    (total or 0.0) + promised_amount, line_amount),
+                field_name='promised_amount', rule='PO_SCHEDULE_AMOUNT_EXCEEDED')
+
+    def _validate_schedule_percent_cap(self, line: Optional[Dict[str, Any]],
+                                       promised_percent: float, current_id: Any) -> None:
+        """百分比口径：Σ promised_percent ≤ 100。"""
+        if not line:
+            return
+        rows = self._query(
+            "SELECT COALESCE(SUM(promised_percent), 0) AS total "
+            "  FROM purchase_order_schedules "
+            " WHERE line_id = ? AND status <> 'cancelled' AND id <> ?",
+            [line.get('id'), current_id or -1])
+        total = _num(rows[0].get('total')) if rows else 0.0
+        if (total or 0.0) + promised_percent > 100 + 1e-4:
+            raise PurchaseOrderGuardError(
+                '计划行承诺比例合计 {0:.2f}% 超过 100%'.format(
+                    (total or 0.0) + promised_percent),
+                field_name='promised_percent', rule='PO_SCHEDULE_PERCENT_EXCEEDED')
+
+    def _validate_progress_basis(self, data: Dict[str, Any], old: Dict[str, Any],
+                                 is_create: bool) -> None:
+        """G-11 / C15：口径白名单 + 已有计划行时禁止切换（append-only）。"""
+        basis = str(data.get('service_progress_basis')
+                    or old.get('service_progress_basis') or 'qty')
+        if basis not in SERVICE_PROGRESS_BASES:
+            raise PurchaseOrderGuardError(
+                '非法的服务进度口径 {0}'.format(basis),
+                field_name='service_progress_basis',
+                rule='PO_PROGRESS_BASIS_INVALID')
+        if is_create or not old.get('id') or 'service_progress_basis' not in data:
+            return
+        old_basis = str(old.get('service_progress_basis') or 'qty')
+        if basis == old_basis:
+            return
+        rows = self._query(
+            "SELECT id FROM purchase_order_schedules "
+            " WHERE line_id = ? AND status <> 'cancelled' LIMIT 1", [old.get('id')])
+        if rows:
+            raise PurchaseOrderGuardError(
+                '订单行已有计划行，禁止切换服务进度口径（先删除计划行）',
+                field_name='service_progress_basis',
+                rule='PO_PROGRESS_BASIS_LOCKED')
 
     def _next_schedule_no(self, line_id: Any, current_id: Any) -> int:
         rows = self._query(
@@ -970,7 +1076,7 @@ class PurchaseOrderGuardService(ServiceGuard):
         return LineItems(self.ds, 'purchase_order').load_one(
             line_id,
             columns=('id, order_id, line_type_id, item_id, uom_id, qty, '
-                     'unit_price, tax_code_id, tax_rate_percent, '
+                     'unit_price, net_amount, tax_code_id, tax_rate_percent, '
                      'tax_recoverable, parent_line_id, pricing_mode'))
 
     def _load_type(self, type_id: Any) -> Optional[Dict[str, Any]]:

@@ -274,6 +274,14 @@ fields:
     semantics:
       meaning: 拒收数量
 
+  - id: accepted_amount
+    name: 验收金额
+    type: number
+    db_column: accepted_amount
+    nullable: true
+    semantics:
+      meaning: 服务验收金额（金额口径必填；累计不得超过订单行验收额度）
+
   - id: rejection_reason_code
     name: 拒收原因
     type: string
