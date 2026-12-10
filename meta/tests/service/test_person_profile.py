@@ -62,42 +62,57 @@ def _exclude(mode):
 # ────────────────────────────────────────
 # 夹具（aspects 按平台路径解析，沿 F4 先例）
 # ────────────────────────────────────────
-@pytest.fixture()
-def pp_ds(tmp_path):
-    """临时库: 仅建 person_profiles 表 + 索引"""
-    from meta.core.datasource import (
-        _clear_data_source_cache_for_testing, get_data_source,
-    )
+_PROFILE_DB_TEMPLATES = {}
+
+
+def _prepare_profile_db(source, schema_name):
+    """模板库：单个对象表 + 索引（沿 F4 先例按平台路径解析 aspects）。"""
     from meta.core.schema_generator import sync_schema_from_meta
     from meta.core.yaml_loader import load_yaml_file, parse_aspects_yaml
 
     aspects = parse_aspects_yaml(_SCHEMA_DIR)
-    obj = load_yaml_file(os.path.join(_SCHEMA_DIR, 'person_profile.yaml'),
+    obj = load_yaml_file(os.path.join(_SCHEMA_DIR, schema_name),
                          aspects_defs=aspects)
-    assert obj is not None, 'person_profile.yaml 加载失败'
+    assert obj is not None, '{0} 加载失败'.format(schema_name)
+    sync_schema_from_meta(source, [obj])
 
-    ds = get_data_source("sqlite", database=str(tmp_path / 'person_profile.db'))
-    sync_schema_from_meta(ds, [obj])
+
+@pytest.fixture(scope='module', autouse=True)
+def _profile_db_templates(tmp_path_factory):
+    """两套表结构只建一次（模板），用例复制使用。"""
+    from meta.tests.shared.db_schema import build_sqlite_template
+
+    for tag, schema_name in (('person_profile', 'person_profile.yaml'),
+                             ('user_party', 'user.yaml')):
+        _PROFILE_DB_TEMPLATES[tag] = build_sqlite_template(
+            tmp_path_factory, tag,
+            lambda source, n=schema_name: _prepare_profile_db(source, n))
+    try:
+        yield
+    finally:
+        _PROFILE_DB_TEMPLATES.clear()
+
+
+@pytest.fixture()
+def pp_ds(tmp_path):
+    """临时库: 仅建 person_profiles 表 + 索引（复制模板）"""
+    from meta.core.datasource import _clear_data_source_cache_for_testing
+    from meta.tests.shared.db_schema import copy_sqlite_template
+
+    ds = copy_sqlite_template(_PROFILE_DB_TEMPLATES['person_profile'],
+                              tmp_path / 'person_profile.db')
     yield ds
     _clear_data_source_cache_for_testing()
 
 
 @pytest.fixture()
 def user_ds(tmp_path):
-    """临时库: 仅建 users 表 + 索引"""
-    from meta.core.datasource import (
-        _clear_data_source_cache_for_testing, get_data_source,
-    )
-    from meta.core.schema_generator import sync_schema_from_meta
-    from meta.core.yaml_loader import load_yaml_file, parse_aspects_yaml
+    """临时库: 仅建 users 表 + 索引（复制模板）"""
+    from meta.core.datasource import _clear_data_source_cache_for_testing
+    from meta.tests.shared.db_schema import copy_sqlite_template
 
-    aspects = parse_aspects_yaml(_SCHEMA_DIR)
-    obj = load_yaml_file(os.path.join(_SCHEMA_DIR, 'user.yaml'),
-                         aspects_defs=aspects)
-    assert obj is not None, 'user.yaml 加载失败'
-
-    ds = get_data_source("sqlite", database=str(tmp_path / 'user_party.db'))
-    sync_schema_from_meta(ds, [obj])
+    ds = copy_sqlite_template(_PROFILE_DB_TEMPLATES['user_party'],
+                              tmp_path / 'user_party.db')
     yield ds
     _clear_data_source_cache_for_testing()
 

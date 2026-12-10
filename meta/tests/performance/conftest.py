@@ -137,6 +137,49 @@ def perf_db_inplace(_synced_schema_db):
         pass
 
 
+@pytest.fixture(scope="session")
+def _perf_data_template(_synced_schema_db, tmp_path_factory):
+    """[TEST-EFF] 索引 + 测试数据只准备一次，用例复制模板。
+
+    原链路每个用例都复制 master → 建全量索引 → 灌 1000 BO / 2000 关系
+    （单次 setup 约 30s），改为会话级模板后单例复制仅数毫秒-数十毫秒。
+    """
+    _, master_db_path = _synced_schema_db
+
+    if master_db_path is None:
+        pytest.skip("ENV: Master schema database not available")
+
+    import shutil
+
+    path = tmp_path_factory.mktemp("perf_data_tpl") / "perf_data.db"
+    shutil.copy2(master_db_path, path)
+    ds = get_data_source("sqlite", database=str(path))
+    try:
+        cursor = ds.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='products'")
+        if not cursor.fetchone():
+            pytest.skip("products table not found in schema database")
+        IndexManagementService(ds).create_all_indexes()
+        _populate_test_data(ds)
+    finally:
+        ds.disconnect()
+    return path
+
+
+@pytest.fixture(scope="session")
+def _perf_user_template(_perf_data_template, tmp_path_factory):
+    """[TEST-EFF] 在数据模板上预置测试用户，同样只做一次。"""
+    from meta.tests.shared.db_schema import copy_sqlite_file
+
+    path = tmp_path_factory.mktemp("perf_user_tpl") / "perf_user.db"
+    copy_sqlite_file(_perf_data_template, path)
+    ds = get_data_source("sqlite", database=str(path))
+    try:
+        _create_test_user(ds)
+    finally:
+        ds.disconnect()
+    return path
+
+
 @pytest.fixture(scope="function")
 def perf_db_with_indexes(perf_db):
     """带索引的性能测试数据库"""
@@ -146,10 +189,18 @@ def perf_db_with_indexes(perf_db):
 
 
 @pytest.fixture(scope="function")
-def perf_db_with_data(perf_db_with_indexes):
-    """带测试数据的性能测试数据库"""
-    _populate_test_data(perf_db_with_indexes)
-    return perf_db_with_indexes
+def perf_db_with_data(_perf_data_template, tmp_path):
+    """带测试数据的性能测试数据库（复制会话模板，用例间仍隔离）"""
+    from meta.tests.shared.db_schema import copy_sqlite_template
+
+    ds = copy_sqlite_template(_perf_data_template, tmp_path / "perf_data.db")
+    try:
+        yield ds
+    finally:
+        try:
+            ds.disconnect()
+        except Exception:
+            pass
 
 
 def _populate_test_data(ds, scale: str = "medium"):
@@ -432,10 +483,18 @@ def _create_test_user(ds, username: str = "admin", password: str = "admin123"):
 
 
 @pytest.fixture(scope="function")
-def perf_db_with_user(perf_db_with_data):
-    """带测试用户的性能测试数据库"""
-    _create_test_user(perf_db_with_data)
-    return perf_db_with_data
+def perf_db_with_user(_perf_user_template, tmp_path):
+    """带测试用户的性能测试数据库（复制会话模板，用例间仍隔离）"""
+    from meta.tests.shared.db_schema import copy_sqlite_template
+
+    ds = copy_sqlite_template(_perf_user_template, tmp_path / "perf_user.db")
+    try:
+        yield ds
+    finally:
+        try:
+            ds.disconnect()
+        except Exception:
+            pass
 
 
 @pytest.fixture(scope="function")

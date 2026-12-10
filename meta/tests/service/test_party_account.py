@@ -125,13 +125,15 @@ def _load_loaded_fields(party):
     return {f.id: f for f in obj.fields}
 
 
-def _make_ds(tmp_path, filename, party):
-    """建临时库：主对象 + 税务分类 FK 目标；其余 FK 目标建桩表。
+_PARTY_DB_TEMPLATES = {}
+
+
+def _prepare_party_db(source, party):
+    """建模板库：主对象 + 税务分类；其余 FK 目标建桩表。
 
     SQLite 允许建表时引用不存在表，但 INSERT 准备阶段会报
     `no such table: main.payment_terms` ⇒ 落库测试先补桩。
     """
-    from meta.core.datasource import get_data_source
     from meta.core.schema_generator import sync_schema_from_meta
     from meta.core.yaml_loader import load_yaml_file, parse_aspects_yaml
 
@@ -139,15 +141,35 @@ def _make_ds(tmp_path, filename, party):
     obj = load_yaml_file(PARTIES[party]['yaml'], aspects_defs=aspects)
     tax = load_yaml_file(os.path.join(_SCHEMA_DIR, 'tax_classification.yaml'),
                          aspects_defs=aspects)
-    ds = get_data_source('sqlite', database=str(tmp_path / filename))
-    sync_schema_from_meta(ds, [obj, tax])
+    sync_schema_from_meta(source, [obj, tax])
     # 除已真实加载的 tax_classification 外，其余关系目标建桩表
     for rel in (_party(party).get('relations') or []):
         target = rel.get('target')
         if target == 'tax_classification':
             continue
-        ds.execute(f'CREATE TABLE IF NOT EXISTS {target}s (id INTEGER PRIMARY KEY)')
-    return ds
+        source.execute(f'CREATE TABLE IF NOT EXISTS {target}s (id INTEGER PRIMARY KEY)')
+
+
+@pytest.fixture(scope='module', autouse=True)
+def _party_db_templates(tmp_path_factory):
+    """两套落库 schema 只建一次（模板），用例按需复制，避免重复 DDL。"""
+    from meta.tests.shared.db_schema import build_sqlite_template
+
+    for party in _PARTIES:
+        _PARTY_DB_TEMPLATES[party] = build_sqlite_template(
+            tmp_path_factory, 'party_account_{0}_tpl'.format(party),
+            lambda source, p=party: _prepare_party_db(source, p))
+    try:
+        yield
+    finally:
+        _PARTY_DB_TEMPLATES.clear()
+
+
+def _make_ds(tmp_path, filename, party):
+    """复制模板库到 tmp_path（每个用例仍是独立库）。"""
+    from meta.tests.shared.db_schema import copy_sqlite_template
+
+    return copy_sqlite_template(_PARTY_DB_TEMPLATES[party], tmp_path / filename)
 
 
 # ────────────────────────────────────────
