@@ -138,28 +138,48 @@ def isolated_env(tmp_path, monkeypatch):
     _clear_data_source_cache_for_testing()
 
 
+@pytest.fixture(scope="module")
+def _doc_flow_templates(tmp_path_factory):
+    """三 BO 建表 + 边表/视图 + 规则表/两条规则只建一次，用例复制模板。"""
+    base = tmp_path_factory.mktemp("doc_flow_reversal_tpl")
+    app_path, platform_path = base / "biz.db", base / "platform.db"
+    source, delivery, ret = _register_demo_bos()
+    from meta.core.schema_generator import sync_schema_from_meta
+    app_ds = get_data_source("sqlite", database=str(app_path))
+    platform_ds = get_data_source("sqlite", database=str(platform_path))
+    try:
+        sync_schema_from_meta(app_ds, [source, delivery, ret])
+        ensure_doc_flow_edge_tables(app_ds)
+        ensure_doc_flow_rule_table(platform_ds)
+        upsert_rules(platform_ds, [
+            {"rule_id": RULE_ID, "source_bo": SOURCE_BO, "target_bo": TARGET_BO,
+             "copied_fields": ["item_name", "unit"]},
+            {"rule_id": RET_RULE_ID, "source_bo": TARGET_BO, "target_bo": RETURN_BO},
+        ])
+    finally:
+        app_ds.disconnect()
+        platform_ds.disconnect()
+    return app_path, platform_path
+
+
 @pytest.fixture
-def dbs(tmp_path):
-    """(应用业务库, 平台库) —— 两个独立 SQLite 文件。"""
-    app_ds = get_data_source("sqlite", database=str(tmp_path / "biz.db"))
-    platform_ds = get_data_source("sqlite", database=str(tmp_path / "platform.db"))
-    return app_ds, platform_ds
+def dbs(tmp_path, _doc_flow_templates):
+    """(应用业务库, 平台库) —— 从模板复制两个独立 SQLite 文件。"""
+    from meta.tests.shared.db_schema import copy_sqlite_file
+
+    app_path, platform_path = _doc_flow_templates
+    biz, plat = tmp_path / "biz.db", tmp_path / "platform.db"
+    copy_sqlite_file(app_path, biz)
+    copy_sqlite_file(platform_path, plat)
+    return (get_data_source("sqlite", database=str(biz)),
+            get_data_source("sqlite", database=str(plat)))
 
 
 @pytest.fixture
 def ready_env(dbs):
-    """三 BO 建表 + 边表/视图 + 规则表 + 两条规则（正向 + 回流）。"""
+    """复制模板后注册 BO（规则已含在模板中），返回 (app_ds, platform_ds)。"""
     app_ds, platform_ds = dbs
-    source, delivery, ret = _register_demo_bos()
-    from meta.core.schema_generator import sync_schema_from_meta
-    sync_schema_from_meta(app_ds, [source, delivery, ret])
-    ensure_doc_flow_edge_tables(app_ds)
-    ensure_doc_flow_rule_table(platform_ds)
-    upsert_rules(platform_ds, [
-        {"rule_id": RULE_ID, "source_bo": SOURCE_BO, "target_bo": TARGET_BO,
-         "copied_fields": ["item_name", "unit"]},
-        {"rule_id": RET_RULE_ID, "source_bo": TARGET_BO, "target_bo": RETURN_BO},
-    ])
+    _register_demo_bos()
     return app_ds, platform_ds
 
 

@@ -148,18 +148,11 @@ def isolated_env(tmp_path, monkeypatch):
     _clear_data_source_cache_for_testing()
 
 
-@pytest.fixture
-def dbs(tmp_path):
-    """(应用业务库, 平台库) —— 两个独立 SQLite 文件。"""
-    app_ds = get_data_source("sqlite", database=str(tmp_path / "biz.db"))
-    platform_ds = get_data_source("sqlite", database=str(tmp_path / "platform.db"))
-    return app_ds, platform_ds
-
-
-@pytest.fixture
-def ready_env(dbs):
-    """演示 BO 建表 + 边表 + 规则表，返回 (app_ds, platform_ds)。"""
-    app_ds, platform_ds = dbs
+@pytest.fixture(scope="module")
+def _doc_flow_templates(tmp_path_factory):
+    """演示 BO 建表 + 边表 + 规则表只建一次，用例复制模板。"""
+    base = tmp_path_factory.mktemp("doc_flow_batch_tpl")
+    app_path, platform_path = base / "biz.db", base / "platform.db"
     from meta.core.models import registry
     from meta.core.schema_generator import sync_schema_from_meta
     from meta.core.table_name_validator import invalidate_cache
@@ -168,9 +161,41 @@ def ready_env(dbs):
     for m in metas:
         registry.register(m)
     invalidate_cache()
-    sync_schema_from_meta(app_ds, list(metas))
-    ensure_doc_flow_edge_tables(app_ds)
-    ensure_doc_flow_rule_table(platform_ds)
+    app_ds = get_data_source("sqlite", database=str(app_path))
+    platform_ds = get_data_source("sqlite", database=str(platform_path))
+    try:
+        sync_schema_from_meta(app_ds, list(metas))
+        ensure_doc_flow_edge_tables(app_ds)
+        ensure_doc_flow_rule_table(platform_ds)
+    finally:
+        app_ds.disconnect()
+        platform_ds.disconnect()
+    return app_path, platform_path
+
+
+@pytest.fixture
+def dbs(tmp_path, _doc_flow_templates):
+    """(应用业务库, 平台库) —— 从模板复制两个独立 SQLite 文件。"""
+    from meta.tests.shared.db_schema import copy_sqlite_file
+
+    app_path, platform_path = _doc_flow_templates
+    biz, plat = tmp_path / "biz.db", tmp_path / "platform.db"
+    copy_sqlite_file(app_path, biz)
+    copy_sqlite_file(platform_path, plat)
+    return (get_data_source("sqlite", database=str(biz)),
+            get_data_source("sqlite", database=str(plat)))
+
+
+@pytest.fixture
+def ready_env(dbs):
+    """复制模板后注册演示 BO，返回 (app_ds, platform_ds)。"""
+    app_ds, platform_ds = dbs
+    from meta.core.models import registry
+    from meta.core.table_name_validator import invalidate_cache
+
+    for m in _demo_metas():
+        registry.register(m)
+    invalidate_cache()
     return app_ds, platform_ds
 
 
@@ -219,6 +244,7 @@ class TestRuleSchemaPhase2:
     def test_legacy_table_migrated_idempotently(self, dbs):
         """存量 Phase 1 旧表（无新列）→ ensure 幂等加列。"""
         _, platform_ds = dbs
+        platform_ds.execute("DROP TABLE IF EXISTS doc_flow_rule")
         platform_ds.execute("""
             CREATE TABLE IF NOT EXISTS doc_flow_rule (
                 rule_id TEXT PRIMARY KEY, source_bo TEXT NOT NULL,
