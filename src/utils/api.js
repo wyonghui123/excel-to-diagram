@@ -8,10 +8,25 @@
  *   apiV2.post('/action/login', { username, password })
  */
 
-import { setOnUnauthorized as httpClientSetOnUnauthorized } from '@/utils/httpClient'
+import { setOnUnauthorized as httpClientSetOnUnauthorized, apiV1 } from '@/utils/httpClient'
 
 export const API_BASE = '/api/v1'
 export const API_BASE_V2 = '/api/v2'
+
+/**
+ * 员工自助门户（P0）7 个端点
+ * 依据: docs/specs/spec-hcm-employee-self-service-portal-2026-12-09.md §5
+ */
+export const selfServiceApi = {
+  listCatalog: () => apiV1.get('/self/catalog'),
+  getProfile: () => apiV1.get('/self/profile'),
+  createRequest: (payload) => apiV1.post('/self/requests', payload),
+  listRequests: (params = {}) => apiV1.get('/self/requests', { params }),
+  getRequest: (id) => apiV1.get(`/self/requests/${id}`),
+  cancelRequest: (id) => apiV1.post(`/self/requests/${id}/cancel`),
+  downloadDocument: (id, documentId) =>
+    apiV1.download(`/self/requests/${id}/documents/${documentId}/download`)
+}
 
 export function setOnUnauthorized(callback) {
   // 同步到 httpClient

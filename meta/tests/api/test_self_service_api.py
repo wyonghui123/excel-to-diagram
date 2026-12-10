@@ -1,0 +1,364 @@
+# -*- coding: utf-8 -*-
+"""T5: 员工自助门户 HTTP 契约（/api/v1/self/*）与越权矩阵。
+
+覆盖: 403/403/409 身份解析、目录过滤、档案 L2 掩码、
+      提交/列表（键集）/详情/撤销/下载归属、读接口不改状态。
+"""
+# ALLOW_RAW_SQL: 本测试用隔离临时库直接建表与造数。
+
+import io
+import sqlite3
+from types import SimpleNamespace
+
+import pytest
+from flask import Flask
+
+from meta.api import self_service_api
+from meta.api.self_service_api import self_service_bp, init_self_service_api
+from meta.core.sql_adapters import SQLiteAdapter
+from meta.services import attachment_storage
+from meta.services import auth_middleware as auth_mw
+from meta.tests.shared.schema_subset import create_tables
+
+pytestmark = pytest.mark.unit
+
+DEFAULT_USER = {'user_id': 1, 'username': 'zhangsan', 'display_name': '张三'}
+
+TABLES = [
+    'users', 'person_profiles', 'employees', 'assignment',
+    'person_contacts', 'dependents', 'person_identifications',
+    'qualification_holdings', 'service_catalog_items', 'service_requests',
+    'service_request_lines', 'person_change_request_lines', 'tasks',
+    'person_documents', 'background_checks', 'occupational_health_exams',
+    'safety_permits',
+]
+
+_HR_CHANGE = 'HR_PROFILE_CHANGE'
+_HR_CERT = 'HR_EMPLOYMENT_CERT'
+
+
+class _FakeTokenService:
+    user = dict(DEFAULT_USER)
+
+    @classmethod
+    def verify_token(cls, token):
+        return dict(cls.user)
+
+
+class _FakeBlacklist:
+    @staticmethod
+    def is_blacklisted(token):
+        return False
+
+
+@pytest.fixture(autouse=True)
+def _patch_auth(monkeypatch):
+    _FakeTokenService.user = dict(DEFAULT_USER)
+    monkeypatch.setattr(auth_mw, 'TokenService', _FakeTokenService)
+    monkeypatch.setattr(auth_mw, 'token_blacklist_service', _FakeBlacklist)
+    # 绕过 HTTP 头解析：测试客户端统一携带固定 token
+    monkeypatch.setattr(auth_mw, '_extract_token', lambda: 'test-token')
+    monkeypatch.setenv('APP_ENV', 'test')
+    # 审批任务创建不涉及本次被测链路
+    monkeypatch.setattr(
+        'meta.services.approval_task_service.ApprovalTaskService.create_task',
+        lambda self, *args, **kwargs: 'task-1')
+
+
+def _seed(conn):
+    conn.execute(
+        "INSERT INTO users (id, username, email, display_name, party_id, "
+        "tenant_id) VALUES (1, 'zhangsan', 'z@example.com', '张三', 101, 1)")
+    conn.execute(
+        "INSERT INTO person_profiles (id, party_id, mobile, email, tenant_id) "
+        "VALUES (11, 101, '13800001234', 'me@example.com', 1)")
+    conn.execute(
+        "INSERT INTO employees (id, employee_no, name, person_profile_id, "
+        "user_id, org_id, location_id, position, job_grade, employment_type, "
+        "status, hire_date, tenant_id) VALUES (21, 'E0001', '张三', 11, 1, 9, "
+        "5, '工程师', 'P5', 'full_time', 'active', '2020-01-01', 1)")
+    conn.execute(
+        "INSERT INTO assignment (id, employment_id, org_unit_id, "
+        "location_id, assignment_type, is_primary, status, "
+        "effective_start_date, tenant_id) VALUES (31, 21, 7, 5, 'primary', "
+        "1, 'active', '2020-01-01', 1)")
+    conn.execute(
+        "INSERT INTO person_contacts (id, person_id, contact_type, value, "
+        "is_primary, is_verified, effective_start_date, tenant_id) "
+        "VALUES (41, 101, 'mobile', '13900002222', 1, 1, '2024-01-01', 1)")
+    conn.execute(
+        "INSERT INTO person_identifications (id, person_id, id_type, "
+        "id_number_encrypted, id_number_hash, id_number_last4, "
+        "issuing_country, issue_date, status, tenant_id) VALUES (51, 101, "
+        "'national_id', 'cipher', 'hash', '1234', 'CHN', '2010-01-01', "
+        "'active', 1)")
+    conn.executemany(
+        "INSERT INTO service_catalog_items (id, code, name, status, "
+        "default_provider_org_id, requires_approval, tenant_id) "
+        "VALUES (?, ?, ?, ?, 55, ?, 1)",
+        [
+            (61, _HR_CHANGE, '个人信息变更', 'active', 1),
+            (62, _HR_CERT, '在职证明', 'active', 1),
+            (63, 'IT_EQUIPMENT', 'IT 设备申领', 'active', 1),
+            (64, 'HR_ARCHIVED', '已下线服务', 'inactive', 1),
+        ])
+    # 他人申请（不可见）
+    conn.execute(
+        "INSERT INTO service_requests (id, request_no, title, status, "
+        "requester_org_id, provider_org_id, requester_party_id, tenant_id) "
+        "VALUES (71, 'SR-OTHER', '他人申请', 'submitted', 7, 55, 999, 1)")
+    conn.commit()
+
+
+@pytest.fixture()
+def world(tmp_path, monkeypatch):
+    db_path = tmp_path / 'self_service.db'
+    conn = sqlite3.connect(str(db_path))
+    create_tables(conn, TABLES)
+    _seed(conn)
+    conn.close()
+
+    monkeypatch.setenv('ATTACHMENT_STORAGE_ROOT', str(tmp_path / 'uploads'))
+    attachment_storage.reset()
+    adapter = SQLiteAdapter()
+    adapter.connect(path=str(db_path))
+    # 隔离库只建被测表：关闭外键解析，避免引用表缺失干扰
+    adapter.execute('PRAGMA foreign_keys=OFF')
+
+    app = Flask(__name__)
+    app.config['TESTING'] = True
+    init_self_service_api(adapter)
+    app.register_blueprint(self_service_bp)
+
+    yield SimpleNamespace(client=app.test_client(), ds=adapter,
+                          db_path=str(db_path))
+    adapter.disconnect()
+    attachment_storage.reset()
+
+
+def _sql(db_path, sql, params=()):
+    conn = sqlite3.connect(db_path)
+    try:
+        cur = conn.execute(sql, params)
+        conn.commit()
+        return cur.fetchall()
+    finally:
+        conn.close()
+
+
+def _submit(world, code=_HR_CHANGE, changes=None):
+    return world.client.post('/api/v1/self/requests', json={
+        'catalog_code': code,
+        'changes': changes if changes is not None else [{
+            'target_object': 'person_contact',
+            'change_action': 'create',
+            'new_value': {'contact_type': 'mobile', 'value': '13700001111',
+                          'is_primary': True},
+        }],
+    })
+
+
+# --------------------------------------------------------------- 身份解析
+
+def test_no_party_returns_403(world):
+    _sql(world.db_path, 'UPDATE users SET party_id = NULL WHERE id = 1')
+    resp = world.client.get('/api/v1/self/catalog')
+    assert resp.status_code == 403
+    assert resp.get_json()['code'] == 'SELF_NO_PARTY'
+
+
+def test_not_employed_returns_403(world):
+    _sql(world.db_path,
+         "UPDATE employees SET status = 'terminated' WHERE id = 21")
+    resp = world.client.get('/api/v1/self/profile')
+    assert resp.status_code == 403
+    assert resp.get_json()['code'] == 'SELF_NOT_EMPLOYED'
+
+
+def test_ambiguous_assignment_returns_409(world):
+    _sql(world.db_path,
+         "INSERT INTO assignment (id, employment_id, org_unit_id, "
+         "assignment_type, is_primary, status, effective_start_date, "
+         "tenant_id) VALUES (32, 21, 8, 'primary', 1, 'active', "
+         "'2021-01-01', 1)")
+    resp = world.client.get('/api/v1/self/catalog')
+    assert resp.status_code == 409
+    assert resp.get_json()['code'] == 'SELF_ASSIGNMENT_AMBIGUOUS'
+
+
+# --------------------------------------------------------------- 目录/档案
+
+def test_catalog_only_active_with_handler(world):
+    resp = world.client.get('/api/v1/self/catalog')
+    assert resp.status_code == 200
+    codes = [item['code'] for item in resp.get_json()['data']['items']]
+    assert codes == [_HR_CHANGE, _HR_CERT]
+
+
+def test_profile_masks_l2_and_hides_l3(world):
+    resp = world.client.get('/api/v1/self/profile')
+    assert resp.status_code == 200
+    data = resp.get_json()['data']
+    assert data['profile']['mobile'] == '13800001234'
+    assert data['contacts'][0]['value'] == '13900002222'
+    ident = data['identifications'][0]
+    assert 'id_number_encrypted' not in ident
+    assert 'id_number_hash' not in ident
+    assert str(ident['id_number_masked']).endswith('1234')
+
+
+# --------------------------------------------------------------- 提交/列表
+
+def test_submit_returns_submitted_with_task(world):
+    resp = _submit(world)
+    assert resp.status_code == 200
+    data = resp.get_json()['data']
+    assert data['status'] == 'submitted'
+    assert data['approval_task_id'] == 'task-1'
+    rows = _sql(world.db_path,
+                'SELECT status, requester_party_id FROM service_requests '
+                'WHERE id = ?', (data['request_id'],))
+    assert rows == [('submitted', 101)]
+    details = _sql(world.db_path,
+                   'SELECT target_object, change_action, apply_status '
+                   'FROM person_change_request_lines')
+    assert details == [('person_contact', 'create', 'pending')]
+
+
+def test_submit_inactive_catalog_rejected(world):
+    resp = _submit(world, code='HR_ARCHIVED', changes=[])
+    assert resp.status_code == 422
+    assert resp.get_json()['code'] == 'SELF_CATALOG_INACTIVE'
+
+
+def test_submit_non_hr_catalog_rejected(world):
+    resp = _submit(world, code='IT_EQUIPMENT', changes=[])
+    assert resp.status_code == 422
+    assert resp.get_json()['code'] == 'SELF_HANDLER_UNSUPPORTED'
+
+
+def test_list_requests_only_mine_and_keyset(world):
+    first = _submit(world).get_json()['data']['request_id']
+    second = _submit(world).get_json()['data']['request_id']
+
+    resp = world.client.get('/api/v1/self/requests?limit=1')
+    data = resp.get_json()['data']
+    assert [item['id'] for item in data['items']] == [second]
+    assert data['next_cursor'] == second
+
+    resp = world.client.get(
+        '/api/v1/self/requests?limit=1&cursor=%d' % second)
+    data = resp.get_json()['data']
+    assert [item['id'] for item in data['items']] == [first]
+
+    ids = [item['id'] for item in
+           world.client.get('/api/v1/self/requests').get_json()['data']['items']]
+    assert ids == [second, first]  # 不含他人申请 71
+
+
+def test_detail_other_request_404(world):
+    resp = world.client.get('/api/v1/self/requests/71')
+    assert resp.status_code == 404
+    assert resp.get_json()['code'] == 'SELF_REQUEST_NOT_FOUND'
+
+
+def test_detail_includes_line_catalog_and_current_value(world):
+    created = _submit(world).get_json()['data']['request_id']
+    # 追加一条 update 明细（目标为本人既有联系方式），验证前值批量取受控行
+    line_id = _sql(world.db_path,
+                   'SELECT id FROM service_request_lines WHERE request_id = ?',
+                   (created,))[0][0]
+    _sql(world.db_path,
+         "INSERT INTO person_change_request_lines (request_line_id, seq, "
+         "target_object, target_id, change_action, field_name, new_value, "
+         "apply_status, tenant_id) VALUES (?, 2, 'person_contact', 41, "
+         "'update', 'value', '13911113333', 'pending', 1)", (line_id,))
+
+    resp = world.client.get('/api/v1/self/requests/%d' % created)
+    assert resp.status_code == 200
+    data = resp.get_json()['data']
+    line = data['lines'][0]
+    assert line['catalog_code'] == _HR_CHANGE
+    assert len(line['details']) == 2
+    update = [item for item in line['details']
+              if item['change_action'] == 'update'][0]
+    assert update['current_value'] == '13900002222'
+    assert data['documents'] == []
+
+
+# --------------------------------------------------------------- 撤销
+
+def test_cancel_submitted_then_conflict(world):
+    request_id = _submit(world).get_json()['data']['request_id']
+
+    resp = world.client.post('/api/v1/self/requests/%d/cancel' % request_id)
+    assert resp.status_code == 200
+    assert resp.get_json()['data']['status'] == 'cancelled'
+
+    resp = world.client.post('/api/v1/self/requests/%d/cancel' % request_id)
+    assert resp.status_code == 409
+    assert resp.get_json()['code'] == 'SELF_REQUEST_CANNOT_CANCEL'
+
+
+def test_cancel_approved_rejected(world):
+    request_id = _submit(world).get_json()['data']['request_id']
+    _sql(world.db_path,
+         "UPDATE service_requests SET status = 'approved' WHERE id = ?",
+         (request_id,))
+
+    resp = world.client.post('/api/v1/self/requests/%d/cancel' % request_id)
+    assert resp.status_code == 409
+
+
+# --------------------------------------------------------------- 下载
+
+def _seed_document(world, *, person_id=101):
+    storage = attachment_storage.get_storage()
+    blob = storage.save(io.BytesIO(b'<html>certificate</html>'),
+                        max_bytes=1024, tenant_id=1)
+    _sql(world.db_path,
+         "INSERT INTO person_documents (id, person_id, document_type_code, "
+         "document_no, document_ref, status, tenant_id) VALUES (81, ?, "
+         "'employment_certificate', 'EC-0001', ?, 'active', 1)",
+         (person_id, blob.storage_key))
+    return 81
+
+
+def test_download_requires_ownership(world):
+    request_id = _submit(world).get_json()['data']['request_id']
+    doc_id = _seed_document(world)
+
+    resp = world.client.get(
+        '/api/v1/self/requests/%d/documents/%d/download'
+        % (request_id, doc_id))
+    assert resp.status_code == 200
+    assert b'certificate' in resp.data
+    assert resp.headers['Cache-Control'] == 'no-store'
+
+    # 他人文书：伪造 person_id 归属他人 → 404
+    _sql(world.db_path,
+         'UPDATE person_documents SET person_id = 999 WHERE id = ?', (doc_id,))
+    resp = world.client.get(
+        '/api/v1/self/requests/%d/documents/%d/download'
+        % (request_id, doc_id))
+    assert resp.status_code == 404
+    assert resp.get_json()['code'] == 'SELF_DOCUMENT_NOT_FOUND'
+
+
+# --------------------------------------------------------------- 读不写
+
+def test_read_endpoints_do_not_change_status(world):
+    request_id = _submit(world).get_json()['data']['request_id']
+    before = _sql(world.db_path,
+                  'SELECT status, updated_at FROM service_requests '
+                  'WHERE id = ?', (request_id,))
+
+    world.client.get('/api/v1/self/catalog')
+    world.client.get('/api/v1/self/profile')
+    world.client.get('/api/v1/self/requests')
+    world.client.get('/api/v1/self/requests/%d' % request_id)
+
+    after = _sql(world.db_path,
+                 'SELECT status, updated_at FROM service_requests '
+                 'WHERE id = ?', (request_id,))
+    assert after == before

@@ -365,6 +365,7 @@
           "^org_",
           "^security_member_exception_service$",
           "^employee_",
+          "^self_service_",
           "^compliance_record_service$",
           "^external_worker",
           "^person_credential_service$",
@@ -1625,6 +1626,12 @@
         "owner": "platform",
         "since": "2026-12-08"
       },
+      "self_service": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-09"
+      },
       "serial": {
         "domain": "D09",
         "layer": "L2",
@@ -2131,6 +2138,8 @@
           "^compliance_record_service$",
           "^employee_mobility_service$",
           "^employee_lifecycle",
+          "^employee_self_service_service$",
+          "^self_service_",
           "^assignment_package_service$",
           "^assignment_permission_grant_service$",
           "^qualification_recertification_service$",

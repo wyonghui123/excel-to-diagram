@@ -8,6 +8,7 @@ import masterDataRoutes from './modules/masterData'
 import systemRoutes from './modules/system'
 import devRoutes from './modules/dev'
 import mobileRoutes from './modules/mobile'
+import selfServiceRoutes from './modules/selfService'
 
 /**
  * 合并所有静态路由
@@ -24,7 +25,8 @@ export function buildStaticRoutes(options = {}) {
     ...signatureRoutes,
     ...masterDataRoutes,
     ...systemRoutes,
-    ...mobileRoutes
+    ...mobileRoutes,
+    ...selfServiceRoutes
   ]
   if (includeDev) {
     routes.push(...devRoutes)

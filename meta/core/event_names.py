@@ -169,6 +169,18 @@ COMPLIANCE_PERMIT_REVOKED = 'compliance.permit_revoked'
 #: 安全作业许可到期（scan_expiring 只读返回，事件由订阅方按扫描结果触发）
 COMPLIANCE_PERMIT_EXPIRED = 'compliance.permit_expired'
 
+# ── [HCM 自助门户 2026-12-09] 员工自助申请事件（spec-hcm-employee-self-service-portal §5.5）──
+#: 自助申请提交（目录项 requires_approval=true 时附带审批任务号）
+SERVICE_REQUEST_SUBMITTED = 'service.request_submitted'
+#: 自助申请审批通过（履约前）
+SERVICE_REQUEST_APPROVED = 'service.request_approved'
+#: 自助申请审批驳回
+SERVICE_REQUEST_REJECTED = 'service.request_rejected'
+#: 自助申请履约完成（人员表已落账）
+SERVICE_REQUEST_COMPLETED = 'service.request_completed'
+#: 自助申请撤销（仅 draft / submitted）
+SERVICE_REQUEST_CANCELLED = 'service.request_cancelled'
+
 #: 全部已知事件名（平台保留 + 仓内现存），用于 lint / 文档 / 可观测
 ALL_EVENTS = frozenset({
     BO_STATUS_CHANGED,
@@ -230,6 +242,11 @@ ALL_EVENTS = frozenset({
     COMPLIANCE_PERMIT_ISSUED,
     COMPLIANCE_PERMIT_REVOKED,
     COMPLIANCE_PERMIT_EXPIRED,
+    SERVICE_REQUEST_SUBMITTED,
+    SERVICE_REQUEST_APPROVED,
+    SERVICE_REQUEST_REJECTED,
+    SERVICE_REQUEST_COMPLETED,
+    SERVICE_REQUEST_CANCELLED,
 })
 
 

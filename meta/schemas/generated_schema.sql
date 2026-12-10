@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-09 17:26:07.642442
+-- 生成时间: 2026-12-09 21:57:35.403758
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -5119,6 +5119,28 @@ CREATE TABLE IF NOT EXISTS person_bank_accounts (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, account_no_hash)
+)
+
+-- 档案变更明细: 员工档案变更申请的字段级明细（对象 / 字段 / 新值 / 并发令牌）
+CREATE TABLE IF NOT EXISTS person_change_request_lines (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_line_id INTEGER NOT NULL,
+    seq INTEGER NOT NULL,
+    target_object VARCHAR(32) NOT NULL CHECK (target_object IN ('person_profile', 'person_contact', 'dependent')),
+    target_id INTEGER,
+    change_action VARCHAR(16) NOT NULL CHECK (change_action IN ('create', 'update')),
+    field_name VARCHAR(64),
+    new_value TEXT,
+    base_version INTEGER,
+    apply_status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (apply_status IN ('pending', 'applied', 'failed')),
+    applied_at DATETIME,
+    remark VARCHAR(256),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (request_line_id) REFERENCES service_request_lines(id)
 )
 
 -- 联系方式: 自然人联系方式（多值 + 生效区间；PII 载体）
@@ -11593,6 +11615,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_person_bank_account_no_hash ON person_bank_
 CREATE INDEX IF NOT EXISTS idx_person_bank_account_person ON person_bank_accounts(person_id)
 CREATE INDEX IF NOT EXISTS idx_person_bank_accounts_tenant ON person_bank_accounts(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_person_bank_accounts_uid ON person_bank_accounts(uid)
+
+-- Indexes for 档案变更明细
+CREATE INDEX IF NOT EXISTS idx_person_change_request_lines_request_line_id ON person_change_request_lines(request_line_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_person_change_request_line_seq ON person_change_request_lines(tenant_id, request_line_id, seq)
+CREATE INDEX IF NOT EXISTS idx_person_change_request_line_apply_status ON person_change_request_lines(request_line_id, apply_status)
+CREATE INDEX IF NOT EXISTS idx_person_change_request_lines_tenant ON person_change_request_lines(tenant_id)
 
 -- Indexes for 联系方式
 CREATE INDEX IF NOT EXISTS idx_person_contact_person ON person_contacts(person_id)

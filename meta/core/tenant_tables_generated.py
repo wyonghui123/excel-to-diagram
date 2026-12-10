@@ -221,6 +221,7 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'permission_sets',
     'permissions',
     'person_bank_accounts',
+    'person_change_request_lines',
     'person_contacts',
     'person_documents',
     'person_identifications',

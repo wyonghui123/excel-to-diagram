@@ -1,0 +1,276 @@
+# ============================================
+# 档案变更明细（person_change_request_line）— HCM 员工自助门户 P0
+# 依据: docs/specs/spec-hcm-employee-self-service-portal-2026-12-09.md §4.2 / §10.9
+#       docs/specs/tasks-hcm-self-service-portal-2026-12-09.md §2 T1
+#
+# 定位: 「档案变更类」员工申请的唯一字段级明细（一行一字段变更），
+#       挂在 service_request_lines 之下；旧值不落表（K12），读取时按
+#       target_id 取受控行的当日有效值并按 PII 规范掩码。
+#
+# 边界:
+#   ① 仅档案变更使用；证明开具等申请不产生明细行。
+#   ② apply_status 只保留 pending / applied / failed；rejected / cancelled
+#      由请求头 status 派生，不落第二套状态（K9）。
+#   ③ 不暴露通用 CRUD 写入口（skip_generic_api），不生成菜单（skip_auto_menu）。
+# ============================================
+
+id: person_change_request_line
+name: 档案变更明细
+table_name: person_change_request_lines
+description: 员工档案变更申请的字段级明细（对象 / 字段 / 新值 / 并发令牌）
+parent_object: service_request_line
+display_name_field: seq
+aspects: [audit_aspect]
+skip_generic_api: true
+skip_auto_menu: true
+
+hierarchy:
+  enabled: true
+  parent_field: request_line_id
+
+deletion_policy:
+  mode: cascade
+  restrict_on: []
+  cascade_delete: []
+
+semantics:
+  category: business_document_line
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: request_line_id
+    name: 所属申请项
+    type: integer
+    db_column: request_line_id
+    required: true
+    description: 所属服务请求行（父字段；真外键，级联删除）
+    semantics:
+      meaning: 所属服务请求行
+      parent_key: true
+      display:
+        type: association
+        target_type: service_request_line
+        display_field: line_no
+    ui:
+      widget: select
+      relation: service_request_line
+      hidden_in_form: true
+
+  - id: seq
+    name: 行内序号
+    type: integer
+    db_column: seq
+    required: true
+    description: 行内序号（1 / 2 …），仅表达顺序；创建后不可修改
+    semantics:
+      meaning: 行内变更序号
+      business_key: true
+      immutable: true
+    ui:
+      widget: number
+
+  - id: target_object
+    name: 变更对象
+    type: string
+    db_column: target_object
+    required: true
+    max_length: 32
+    description: 变更对象的对象标识（P0：person_profile / person_contact / dependent）
+    value_help:
+      source:
+        type: enum
+        enum_type_id: person_change_target
+    enum_values:
+      - value: person_profile
+        label: 人员档案
+      - value: person_contact
+        label: 联系方式
+      - value: dependent
+        label: 家庭信息
+    semantics:
+      meaning: 变更目标对象类型
+      filterable: true
+      filter_type: enum
+      filter_label: 变更对象
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: target_id
+    name: 受控行
+    type: integer
+    db_column: target_id
+    nullable: true
+    description: 受控行 ID（change_action=update 时必填；空 = 新增）
+    semantics:
+      meaning: 目标对象的受控行主键
+    ui:
+      widget: number
+
+  - id: change_action
+    name: 变更动作
+    type: string
+    db_column: change_action
+    required: true
+    max_length: 16
+    description: 变更动作（P0 仅 create / update；delete 留 P1）
+    value_help:
+      source:
+        type: enum
+        enum_type_id: person_change_action
+    enum_values:
+      - value: create
+        label: 新增
+      - value: update
+        label: 修改
+    semantics:
+      meaning: 变更动作
+      filterable: true
+      filter_type: enum
+      filter_label: 变更动作
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: field_name
+    name: 字段名
+    type: string
+    db_column: field_name
+    nullable: true
+    max_length: 64
+    description: 字段名（change_action=update 时必填；create 时为空）
+    semantics:
+      meaning: 变更字段名
+    ui:
+      widget: input
+
+  - id: new_value
+    name: 变更后值
+    type: text
+    db_column: new_value
+    nullable: true
+    description: 变更意图值；敏感字段按 PII 规范加密（P1）
+    semantics:
+      meaning: 变更后的目标值（PII 载体）
+      sensitivity: restricted
+    ui:
+      widget: textarea
+
+  - id: base_version
+    name: 并发令牌
+    type: integer
+    db_column: base_version
+    nullable: true
+    description: 提交时受控行的版本号；仅用于履约冲突检测，不对外展示
+    semantics:
+      meaning: 履约并发令牌
+    ui:
+      widget: number
+      hidden_in_list: true
+
+  - id: apply_status
+    name: 履约状态
+    type: string
+    db_column: apply_status
+    required: true
+    default: pending
+    max_length: 16
+    description: 履约状态（pending / applied / failed；rejected / cancelled 由请求头派生）
+    value_help:
+      source:
+        type: enum
+        enum_type_id: person_change_apply_status
+    enum_values:
+      - value: pending
+        label: 待履约
+        color: info
+        category: active
+        is_initial: true
+      - value: applied
+        label: 已履约
+        color: success
+        category: active
+      - value: failed
+        label: 履约失败
+        color: danger
+        category: active
+    semantics:
+      meaning: 明细履约状态
+      filterable: true
+      filter_type: enum
+      filter_label: 履约状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: applied_at
+    name: 履约时间
+    type: datetime
+    db_column: applied_at
+    nullable: true
+    description: 履约写入完成时间
+    semantics:
+      meaning: 履约写入时间
+      filterable: true
+      filter_type: date
+      filter_label: 履约时间
+      filter_scope: local
+    ui:
+      widget: datetime
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    nullable: true
+    max_length: 256
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: input
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [request_line_id, seq]
+    unique: true
+    name: uidx_person_change_request_line_seq
+  - fields: [request_line_id, apply_status]
+    name: idx_person_change_request_line_apply_status
+
+relations:
+  - id: person_change_request_line_to_request_line
+    name: 所属申请项
+    type: reference
+    target: service_request_line
+    source_field: request_line_id
+    target_field: id
+    cardinality: N:1
+    description: 所属服务请求行引用（真外键，ON DELETE CASCADE）

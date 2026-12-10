@@ -1,0 +1,40 @@
+/**
+ * 员工自助门户路由（P0）
+ *  - /self-service/profile             我的信息（脱敏档案）
+ *  - /self-service/requests            我的申请（键集分页）
+ *  - /self-service/requests/create     发起申请
+ *  - /self-service/requests/:id        申请详情
+ *
+ * 入口可见性由 GET /api/v1/self/catalog 决定：目录为空时页面不展示发起入口。
+ */
+export default [
+  {
+    path: '/self-service',
+    redirect: '/self-service/profile'
+  },
+  {
+    path: '/self-service/profile',
+    name: 'self-service-profile',
+    component: () => import('@/views/self-service/ProfileView.vue'),
+    meta: { title: '我的信息', requiresAuth: true }
+  },
+  {
+    path: '/self-service/requests',
+    name: 'self-service-requests',
+    component: () => import('@/views/self-service/RequestsView.vue'),
+    meta: { title: '我的申请', requiresAuth: true }
+  },
+  {
+    // 必须放在 :id 之前，避免 "create" 被当作 id 匹配
+    path: '/self-service/requests/create',
+    name: 'self-service-request-create',
+    component: () => import('@/views/self-service/RequestCreateView.vue'),
+    meta: { title: '发起申请', requiresAuth: true, hiddenFromMenu: true }
+  },
+  {
+    path: '/self-service/requests/:id',
+    name: 'self-service-request-detail',
+    component: () => import('@/views/self-service/RequestDetailView.vue'),
+    meta: { title: '申请详情', requiresAuth: true, hiddenFromMenu: true }
+  }
+]

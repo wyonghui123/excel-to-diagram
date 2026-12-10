@@ -79,6 +79,13 @@ def register_bo_actions(registry=None) -> None:
 
     register_all_bo_actions(registry)
     register_fulfillment_actions(registry)
+    # [HCM-SELF-SERVICE 2026-12-09] 审批 approve 动作后同事务履约（仅 HR 目录项）。
+    from meta.services.self_service_fulfill_interceptor import (
+        wrap_service_request_approve,
+    )
+    if registry is None:
+        from meta.core.bo_action_registry import bo_action_registry as registry
+    wrap_service_request_approve(registry)
 
 
 def register_domain_interceptors(bo_framework=None) -> None:
@@ -219,6 +226,11 @@ def register_domain_interceptors(bo_framework=None) -> None:
     # [DEMAND_ENTRY 2026-10-31] 需求入口守卫（M1）。
     from meta.services.demand_entry_guard_interceptor import DemandEntryGuardInterceptor
     bo_framework.register_interceptor(DemandEntryGuardInterceptor())
+    # [HCM-SELF-SERVICE 2026-12-09] 员工自助：审批通过后同事务履约（T4）。
+    from meta.services.self_service_fulfill_interceptor import (
+        SelfServiceFulfillInterceptor,
+    )
+    bo_framework.register_interceptor(SelfServiceFulfillInterceptor())
     # [BO-PLATFORM 2026-11-06] 行语义通用守卫（P54）。
     from meta.core.interceptors.line_guard_interceptor import LineGuardInterceptor
     bo_framework.register_interceptor(LineGuardInterceptor())

@@ -396,6 +396,10 @@ class ApplicationBuilder:
         from meta.api.pii_export_api import (
             init_pii_export_api, pii_export_bp,
         )
+        # [HCM 自助门户 P0 2026-12-09] /api/v1/self/*（仅登录态；档案/申请/证明）。
+        from meta.api.self_service_api import (
+            self_service_bp, init_self_service_api,
+        )
         from meta.api.rule_center_api import rule_center_bp, rule_trace_bp
         from meta.api.approval_policy_api import approval_policy_bp
         from meta.api.amount_trace_api import amount_trace_bp
@@ -466,6 +470,9 @@ class ApplicationBuilder:
         # [PII P1-b 2026-12-07] 访问审计查询（access_audit:read）。
         init_access_audit_api(self._data_source)
         app.register_blueprint(access_audit_bp)
+        # [HCM 自助门户 P0 2026-12-09] 员工自助端点（身份一次解析后下传）。
+        init_self_service_api(self._data_source)
+        app.register_blueprint(self_service_bp)
         app.register_blueprint(meta_util_bp)
         app.register_blueprint(key_template_bp)
         app.register_blueprint(test_bp)
