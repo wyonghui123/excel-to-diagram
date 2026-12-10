@@ -9,8 +9,8 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
 sys.path.insert(0, _PROJECT_ROOT)
 
 import pytest
-import jwt as pyjwt
 from meta.server import create_app
+from meta.tests.shared.fixtures import make_token
 
 
 DEFAULT_ADMIN_PREFS = {
@@ -44,30 +44,19 @@ def client(app):
 
 @pytest.fixture(scope='function')
 def admin_token(app, isolated_token_service):
-    secret = app.config.get('SECRET_KEY') or os.environ.get('JWT_SECRET_KEY', 'dev-only-secret-key-not-for-production-use')
-    token = pyjwt.encode({
-        'user_id': 1,
-        'username': 'admin',
-        'display_name': '系统管理员',
-        'roles': [{'name': '超级管理员', 'code': 'super_admin'}],
-        'permissions': ['*'],
-        'exp': 9999999999,
-    }, secret, algorithm='HS256')
-    return token
+    return make_token(
+        user_id=1, username='admin', display_name='系统管理员',
+        roles=[{'name': '超级管理员', 'code': 'super_admin'}],
+        permissions=['*'],
+    )
 
 
 @pytest.fixture(scope='function')
 def regular_token(app, isolated_token_service):
-    secret = app.config.get('SECRET_KEY') or os.environ.get('JWT_SECRET_KEY', 'dev-only-secret-key-not-for-production-use')
-    token = pyjwt.encode({
-        'user_id': 9999,
-        'username': 'regular_user',
-        'display_name': 'Regular User',
-        'permissions': ['user:read'],
-        'roles': ['viewer'],
-        'exp': 9999999999,
-    }, secret, algorithm='HS256')
-    return token
+    return make_token(
+        user_id=9999, username='regular_user', display_name='Regular User',
+        roles=['viewer'], permissions=['user:read'],
+    )
 
 
 @pytest.fixture(scope='function', autouse=True)

@@ -8,10 +8,10 @@ permission_rules API 测试（合并自 test_permission_rule_api.py 与 test_per
 import os
 import sys
 
-import jwt as pyjwt
 import pytest
 
 from meta.tests.shared.assertions import expect, HTTPStatus
+from meta.tests.shared.fixtures import make_token
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, _PROJECT_ROOT)
@@ -128,16 +128,11 @@ def client(app):
 
 @pytest.fixture
 def admin_token(app):
-    secret = app.config.get('SECRET_KEY') or os.environ.get('JWT_SECRET_KEY', 'dev-only-secret-key-not-for-production-use')
-    token = pyjwt.encode({
-        'user_id': 1,
-        'username': 'admin',
-        'display_name': '系统管理员',
-        'roles': [{'name': '超级管理员', 'code': 'super_admin'}],
-        'permissions': ['*'],
-        'exp': 9999999999,
-    }, secret, algorithm='HS256')
-    return token
+    return make_token(
+        user_id=1, username='admin', display_name='系统管理员',
+        roles=[{'name': '超级管理员', 'code': 'super_admin'}],
+        permissions=['*'],
+    )
 
 
 @pytest.fixture
