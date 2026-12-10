@@ -7,6 +7,7 @@
 import logging
 from functools import wraps
 from typing import Any, Dict
+from urllib.parse import quote
 
 from flask import Blueprint, Response, g, request, stream_with_context
 
@@ -16,7 +17,9 @@ from meta.services.employee_self_service_service import (
     SelfServiceError,
     cancel_request,
     document_for_download,
+    empty_profile_shell,
     list_catalog,
+    list_qualifications,
     list_requests,
     profile_snapshot,
     request_detail,
@@ -45,12 +48,13 @@ def _get_data_source():
     return get_data_source('sqlite', database=get_meta_db_path())
 
 
-def _current_context(ds):
+def _current_context(ds, allow_terminated: bool = False):
     user = getattr(g, 'current_user', None) or {}
     user_id = user.get('user_id') if isinstance(user, dict) else None
     if not user_id:
         raise SelfServiceError('登录态缺少用户标识', 'SELF_NO_USER', 401)
-    return resolve_self_context(ds, int(user_id))
+    return resolve_self_context(
+        ds, int(user_id), allow_terminated=allow_terminated)
 
 
 def _handle(fn):
@@ -75,8 +79,8 @@ def _handle(fn):
 @_handle
 def get_catalog():
     ds = _get_data_source()
-    _current_context(ds)
-    return ok({'items': list_catalog(ds)})
+    ctx = _current_context(ds)
+    return ok({'items': list_catalog(ds, ctx)})
 
 
 @self_service_bp.route('/api/v1/self/profile', methods=['GET'])
@@ -84,8 +88,19 @@ def get_catalog():
 @_handle
 def get_profile():
     ds = _get_data_source()
-    ctx = _current_context(ds)
+    ctx = _current_context(ds, allow_terminated=True)
+    if (ctx.employment_status or 'active') == 'terminated':
+        return ok(empty_profile_shell())
     return ok(profile_snapshot(ds, ctx))
+
+
+@self_service_bp.route('/api/v1/self/qualifications', methods=['GET'])
+@login_required
+@_handle
+def get_qualifications():
+    ds = _get_data_source()
+    ctx = _current_context(ds, allow_terminated=True)
+    return ok({'items': list_qualifications(ds, ctx)})
 
 
 @self_service_bp.route('/api/v1/self/requests', methods=['POST'])
@@ -93,15 +108,11 @@ def get_profile():
 @_handle
 def post_request():
     ds = _get_data_source()
-    ctx = _current_context(ds)
+    ctx = _current_context(ds, allow_terminated=True)
     body = request.get_json(silent=True) or {}
-    result = submit_request(
-        ds, ctx, body.get('catalog_code'), {
-            'title': body.get('title'),
-            'description': body.get('description'),
-            'need_date': body.get('need_date'),
-            'changes': body.get('changes'),
-        })
+    payload = dict(body)
+    catalog_code = payload.pop('catalog_code', None)
+    result = submit_request(ds, ctx, catalog_code, payload)
     return ok(result, '申请已提交')
 
 
@@ -110,7 +121,7 @@ def post_request():
 @_handle
 def get_my_requests():
     ds = _get_data_source()
-    ctx = _current_context(ds)
+    ctx = _current_context(ds, allow_terminated=True)
     cursor = request.args.get('cursor')
     limit = request.args.get('limit')
     result = list_requests(
@@ -127,7 +138,7 @@ def get_my_requests():
 @_handle
 def get_request_detail(request_id: int):
     ds = _get_data_source()
-    ctx = _current_context(ds)
+    ctx = _current_context(ds, allow_terminated=True)
     return ok(request_detail(ds, ctx, request_id))
 
 
@@ -152,21 +163,30 @@ def download_document(request_id: int, document_id: int):
     from meta.services import attachment_storage
 
     ds = _get_data_source()
-    ctx = _current_context(ds)
+    ctx = _current_context(ds, allow_terminated=True)
     document = document_for_download(ds, ctx, request_id, document_id)
     storage = attachment_storage.get_storage()
     key = document['document_ref']
     if not storage.exists(key):
         raise SelfServiceError('文书文件不存在', 'SELF_DOCUMENT_NOT_FOUND', 404)
-    filename = 'employment-certificate-%s.html' % (
-        document.get('document_no') or document_id)
+    base_name = ''.join(
+        ch for ch in str(document.get('type_name') or
+                         document.get('document_type_code') or 'document')
+        if ch not in '\\/:*?"<>|\r\n').strip() or 'document'
+    filename = '%s-%s.html' % (
+        base_name, document.get('document_no') or document_id)
+    headers = {
+        'Content-Disposition':
+            "attachment; filename=\"document-%d.html\"; filename*=UTF-8''%s"
+            % (int(document_id), quote(filename)),
+        'Cache-Control': 'no-store',
+    }
+    if document.get('legacy'):
+        headers['X-Document-Legacy'] = 'true'
     return Response(
         stream_with_context(storage.iter_chunks(key)),
         mimetype='text/html; charset=utf-8',
-        headers={
-            'Content-Disposition': 'attachment; filename="%s"' % filename,
-            'Cache-Control': 'no-store',
-        })
+        headers=headers)
 
 
 def register_self_service_blueprint(app) -> None:

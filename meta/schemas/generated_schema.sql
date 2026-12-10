@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-10 10:02:46.623356
+-- 生成时间: 2026-12-10 10:35:07.512562
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -1610,7 +1610,7 @@ CREATE TABLE IF NOT EXISTS control_parameter_defs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code VARCHAR(60) NOT NULL,
     name VARCHAR(100) NOT NULL,
-    domain VARCHAR(200) NOT NULL DEFAULT 'sales' CHECK (domain IN ('sales', 'procurement', 'inventory', 'tolerance', 'platform', 'demand', 'billing')),
+    domain VARCHAR(200) NOT NULL DEFAULT 'sales' CHECK (domain IN ('sales', 'procurement', 'inventory', 'tolerance', 'platform', 'demand', 'billing', 'document')),
     value_type VARCHAR(200) NOT NULL DEFAULT 'string' CHECK (value_type IN ('bool', 'enum', 'int', 'decimal', 'number', 'string', 'ref')),
     enum_type_id INTEGER,
     target_bo VARCHAR(60),
@@ -5178,10 +5178,35 @@ CREATE TABLE IF NOT EXISTS person_documents (
     status VARCHAR(16) DEFAULT 'active' CHECK (status IN ('draft', 'active', 'expired', 'revoked')),
     approval_instance_id INTEGER,
     is_sensitive INTEGER DEFAULT 0,
+    verify_code VARCHAR(32),
+    template_code VARCHAR(64),
+    source_request_id INTEGER,
+    issued_for_purpose VARCHAR(64),
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
+    uid TEXT(40),
+    UNIQUE (tenant_id, source_request_id)
+)
+
+-- 人员文档类型: 人员文档类型注册表（编号前缀 / 有效期 / 模板 / 分类 / 自助可用性）
+CREATE TABLE IF NOT EXISTS person_document_types (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(64) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    category VARCHAR(32) NOT NULL DEFAULT 'certificate' CHECK (category IN ('certificate', 'contract', 'other')),
+    number_prefix VARCHAR(16) NOT NULL,
+    validity_months INTEGER,
+    template_code VARCHAR(64) NOT NULL,
+    is_self_service INTEGER NOT NULL DEFAULT 0,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code)
 )
 
 -- 人员证件: 自然人专用证件（加密存储 + 到期管理）
@@ -7448,6 +7473,22 @@ CREATE TABLE IF NOT EXISTS security_member_exception (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
+-- 自助申请载荷: 员工自助申请的表单载荷与履约产物引用
+CREATE TABLE IF NOT EXISTS self_service_request_payloads (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_line_id INTEGER NOT NULL,
+    payload_json TEXT NOT NULL,
+    schema_version INTEGER NOT NULL DEFAULT 1,
+    result_ref VARCHAR(64),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, request_line_id),
+    FOREIGN KEY (request_line_id) REFERENCES service_request_lines(id)
+)
+
 -- 序列号: 序列号主档——按号识别的最小库存单位，当前状态是事件账的投影
 CREATE TABLE IF NOT EXISTS serial_numbers (
     created_by VARCHAR(200),
@@ -7531,6 +7572,7 @@ CREATE TABLE IF NOT EXISTS service_catalog_items (
     default_provider_org_id INTEGER,
     requires_approval INTEGER NOT NULL DEFAULT 0,
     approval_policy TEXT,
+    payload_schema TEXT,
     description TEXT,
     created_at DATETIME,
     updated_at DATETIME,
@@ -11632,8 +11674,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_person_contacts_uid ON person_contacts(uid)
 -- Indexes for 人员文档
 CREATE INDEX IF NOT EXISTS idx_person_document_person ON person_documents(person_id)
 CREATE INDEX IF NOT EXISTS idx_person_document_expiry ON person_documents(expiry_date)
+CREATE UNIQUE INDEX IF NOT EXISTS uk_person_document_verify_code ON person_documents(tenant_id, verify_code)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_person_document_source_request ON person_documents(tenant_id, source_request_id)
 CREATE INDEX IF NOT EXISTS idx_person_documents_tenant ON person_documents(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_person_documents_uid ON person_documents(uid)
+
+-- Indexes for 人员文档类型
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_person_document_type_code ON person_document_types(tenant_id, code)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_person_document_type_number_prefix ON person_document_types(tenant_id, number_prefix)
+CREATE INDEX IF NOT EXISTS idx_person_document_type_status ON person_document_types(status)
+CREATE INDEX IF NOT EXISTS idx_person_document_types_name ON person_document_types(name)
+CREATE INDEX IF NOT EXISTS idx_person_document_types_tenant ON person_document_types(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_person_document_types_uid ON person_document_types(uid)
 
 -- Indexes for 人员证件
 CREATE UNIQUE INDEX IF NOT EXISTS uk_person_identification_no_hash ON person_identifications(tenant_id, id_number_hash)
@@ -12270,6 +12322,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_security_accesses_uid ON security_accesses(
 CREATE INDEX IF NOT EXISTS idx_security_member_exception_user_org ON security_member_exception(user_id, org_id)
 CREATE INDEX IF NOT EXISTS idx_security_member_exception_expires_at ON security_member_exception(expires_at)
 CREATE INDEX IF NOT EXISTS idx_security_member_exception_tenant ON security_member_exception(tenant_id)
+
+-- Indexes for 自助申请载荷
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_self_service_request_payload_line ON self_service_request_payloads(tenant_id, request_line_id)
+CREATE INDEX IF NOT EXISTS idx_self_service_request_payloads_tenant ON self_service_request_payloads(tenant_id)
 
 -- Indexes for 序列号
 CREATE INDEX IF NOT EXISTS idx_serial_numbers_item_id ON serial_numbers(item_id)

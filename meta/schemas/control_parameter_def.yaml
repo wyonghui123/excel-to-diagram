@@ -132,6 +132,9 @@ fields:
       - value: billing
         label: 开票
         color: primary
+      - value: document
+        label: 文档
+        color: info
     semantics:
       meaning: 参数字典的作用域
       filterable: true

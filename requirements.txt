@@ -39,6 +39,9 @@ Pillow>=10.0
 rapidocr-onnxruntime>=1.3
 onnxruntime>=1.17
 
+# --- 文档渲染（证明类二维码，纯 Python 无二进制）---
+qrcode>=7.4
+
 # --- 可选依赖（按需安装，缺省时代码有降级分支）---
 # gevent>=24.0            # gevent_server.py 替代 waitress 时
 # PyMySQL>=1.1            # --source mysql

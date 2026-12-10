@@ -400,6 +400,10 @@ class ApplicationBuilder:
         from meta.api.self_service_api import (
             self_service_bp, init_self_service_api,
         )
+        # [HCM 自助门户 P1 2026-12-10] 公开核验（零 PII）。
+        from meta.api.public_verify_api import (
+            public_verify_bp, init_public_verify_api,
+        )
         from meta.api.rule_center_api import rule_center_bp, rule_trace_bp
         from meta.api.approval_policy_api import approval_policy_bp
         from meta.api.amount_trace_api import amount_trace_bp
@@ -473,6 +477,8 @@ class ApplicationBuilder:
         # [HCM 自助门户 P0 2026-12-09] 员工自助端点（身份一次解析后下传）。
         init_self_service_api(self._data_source)
         app.register_blueprint(self_service_bp)
+        init_public_verify_api(self._data_source)
+        app.register_blueprint(public_verify_bp)
         app.register_blueprint(meta_util_bp)
         app.register_blueprint(key_template_bp)
         app.register_blueprint(test_bp)

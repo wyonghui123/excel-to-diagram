@@ -224,6 +224,8 @@ from meta.api.wms_task_confirm_api import wms_task_confirm_bp   # [A15 2026-11-2
 from meta.api.wms_mobile_api import wms_mobile_bp   # [P3-B2 2026-11-27] RF/移动端执行详情（只读）
 from meta.api.self_service_api import (   # [HCM 自助门户 P0 2026-12-09] /api/v1/self/*
     self_service_bp, init_self_service_api)
+from meta.api.public_verify_api import (   # [HCM 自助门户 P1 2026-12-10] 公开核验
+    public_verify_bp, init_public_verify_api)
 from meta.core.platform_modules import is_module_enabled   # [roadmap v1.32.0 §6.2.4] 平台模块部署级启停
 from meta.api.key_template_api import key_template_bp, set_engine as set_kt_engine
 from meta.api.test_api import test_bp
@@ -1105,6 +1107,9 @@ def create_app(db_path=None):
     # [HCM 自助门户 P0 2026-12-09] /api/v1/self/*（app_builder 同址补齐）。
     init_self_service_api(data_source)
     app.register_blueprint(self_service_bp)
+    # [HCM 自助门户 P1 2026-12-10] 公开核验（零 PII，未装配注册表 → 503）。
+    init_public_verify_api(data_source)
+    app.register_blueprint(public_verify_bp)
     # [单据流 Phase 3 2026-11-08] 通用服务 API（规则/上游/派生/追溯）。
     #   app_builder 已登记，生产入口（waitress → create_app）必须同址补齐。
     from meta.api.doc_flow_api import doc_flow_bp

@@ -243,6 +243,90 @@ fields:
     ui:
       widget: switch
 
+  # [P1 2026-12-10] 证明签发快照四列（spec §3.1 / P1-K6 / K21 / K23）
+  - id: verify_code
+    name: 核验码
+    type: string
+    db_column: verify_code
+    nullable: true
+    max_length: 32
+    description: 公开核验码（16 位 Crockford Base32）；非证明类文档为空
+    semantics:
+      meaning: 公开核验码，一次生成、永不修改
+      data_category: code
+      immutable: true
+      hint: 不参与列表过滤；核验端点只按此码取白名单字段
+    ui:
+      widget: input
+      visible: false
+
+  - id: template_code
+    name: 模板快照
+    type: string
+    db_column: template_code
+    nullable: true
+    max_length: 64
+    description: 已解析的渲染模板快照（如 employment_certificate.v1.zh）
+    semantics:
+      meaning: 签发时的模板标识快照（provenance），不随模板升级回写
+      data_category: code
+      hint: 不设 value_help（模板版本随发布前进，引用会失真）
+    ui:
+      widget: input
+      visible: false
+
+  - id: source_request_id
+    name: 来源申请单
+    type: integer
+    db_column: source_request_id
+    nullable: true
+    unique: true
+    description: 产出来源申请单；证明类幂等键（唯一索引 uidx_person_document_source_request）
+    semantics:
+      meaning: 履约产出来源申请单引用
+      hint: 履约写入且唯一；证明类以本列关联申请，result_ref 必须为空
+    value_help:
+      source:
+        type: bo
+        target_bo: service_request
+        value_field: id
+        display_field: request_no
+        code_field: request_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: false
+        binding_strength: loose
+      presentation:
+        result_type: dialog
+        display_format: "{request_no}"
+    ui:
+      widget: input
+      visible: false
+
+  - id: issued_for_purpose
+    name: 签发用途
+    type: string
+    db_column: issued_for_purpose
+    nullable: true
+    max_length: 64
+    description: 用途码（enum_type cert_purpose）；签发快照，不反向解析
+    semantics:
+      meaning: 证明签发用途快照
+      hint: 只写一次；水印与展示从快照派生，不覆盖
+    value_help:
+      source:
+        type: enum
+        enum_type_id: cert_purpose
+      behavior:
+        validation: false
+        binding_strength: loose
+      presentation:
+        result_type: dropdown
+    ui:
+      widget: select
+      visible: false
+
   - id: created_at
     name: 创建时间
     type: datetime
@@ -266,6 +350,12 @@ indexes:
     name: idx_person_document_person
   - fields: [expiry_date]
     name: idx_person_document_expiry
+  - fields: [verify_code]
+    unique: true
+    name: uk_person_document_verify_code
+  - fields: [source_request_id]
+    unique: true
+    name: uidx_person_document_source_request
 
 relations: []
 

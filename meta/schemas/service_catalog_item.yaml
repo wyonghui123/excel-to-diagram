@@ -239,6 +239,19 @@ fields:
     ui:
       widget: textarea
 
+  - id: payload_schema
+    name: 表单 Schema
+    type: json
+    db_column: payload_schema
+    nullable: true
+    description: 申请表单字段清单与字段级校验声明（JSON）；后端校验与前端渲染共用此记录
+    semantics:
+      meaning: 申请表单契约的单一真源（P1-K20）
+      hint: 字段清单、类型、必填、枚举与默认值只在此声明；handler 只保留需查库的跨字段规则
+    ui:
+      widget: textarea
+      visible: false
+
   - id: description
     name: 描述
     type: text

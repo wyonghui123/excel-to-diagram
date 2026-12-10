@@ -40,7 +40,9 @@ WATERMARK_NONE = 'NONE'
 WATERMARK_PREVIEW = 'PREVIEW'
 WATERMARK_DRAFT = 'DRAFT'
 WATERMARK_REPRINT = 'REPRINT'
-WATERMARKS = (WATERMARK_NONE, WATERMARK_PREVIEW, WATERMARK_DRAFT, WATERMARK_REPRINT)
+WATERMARK_CUSTOM = 'CUSTOM'
+WATERMARKS = (WATERMARK_NONE, WATERMARK_PREVIEW, WATERMARK_DRAFT,
+              WATERMARK_REPRINT, WATERMARK_CUSTOM)
 
 #: 测试占位 PDF（`PRINT_ENGINE=stub`），不参与真实归档
 STUB_PDF = b'%PDF-1.4\n% print-stub\n%%EOF\n'
@@ -67,6 +69,11 @@ BASE_CSS = """
 .print-watermark { position: fixed; top: 45%; left: 50%; z-index: 9999;
   transform: translate(-50%, -50%) rotate(-30deg); font-size: 64px;
   letter-spacing: 8px; color: rgba(0, 0, 0, 0.10); pointer-events: none; }
+.print-watermark-tiled { position: fixed; inset: 0; z-index: 9999;
+  pointer-events: none; overflow: hidden; }
+.print-watermark-tiled span { position: absolute; transform: rotate(-30deg);
+  white-space: nowrap; font-size: 20px; letter-spacing: 4px;
+  color: rgba(0, 0, 0, 0.08); }
 """
 
 _TOKEN_RE = re.compile(r'\{\{\s*(.*?)\s*\}\}', re.S)
@@ -378,20 +385,41 @@ def watermark_text(watermark: str) -> str:
     return ''
 
 
+def _tiled_watermark(text: str) -> str:
+    """平铺对角水印：5 行 × 3 列，``aria-hidden``，不拦截交互。"""
+    spans = []
+    for row, top in enumerate((8, 26, 44, 62, 80)):
+        for col, left in enumerate((4, 36, 68)):
+            spans.append(
+                '<span style="top:{0}%;left:{1}%">{2}</span>'.format(
+                    top, left + (row % 2) * 4, html_lib.escape(text)))
+    return ('<div class="print-watermark-tiled" aria-hidden="true">{0}</div>'
+            .format(''.join(spans)))
+
+
 def build_document(body_html: str, *, css: str = '', paper_size: str = 'A4',
                    orientation: str = 'portrait', margin_top: float = 10,
                    margin_right: float = 10, margin_bottom: float = 10,
                    margin_left: float = 10, title: str = '',
-                   watermark: str = WATERMARK_NONE) -> str:
-    """拼装完整打印 HTML；@page 只在此处注入。"""
+                   watermark: str = WATERMARK_NONE,
+                   watermark_custom: str = '') -> str:
+    """拼装完整打印 HTML；@page 只在此处注入。
+
+    ``watermark_custom`` 非空时优先使用（平铺对角、渲染期派生不落库）；
+    为空时回退原 ``watermark`` 枚举（PREVIEW/DRAFT/REPRINT）行为。
+    """
     style = page_css(paper_size, orientation, margin_top, margin_right,
                      margin_bottom, margin_left) + BASE_CSS
     if css:
         style += '\n' + css
+    custom = str(watermark_custom or '').strip()
     overlay = ''
-    text = watermark_text(watermark)
-    if text:
-        overlay = '<div class="print-watermark">{0}</div>'.format(html_lib.escape(text))
+    if custom:
+        overlay = _tiled_watermark(custom)
+    else:
+        text = watermark_text(watermark)
+        if text:
+            overlay = '<div class="print-watermark">{0}</div>'.format(html_lib.escape(text))
     return (
         '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">'
         '<title>{0}</title><style>{1}</style></head>'

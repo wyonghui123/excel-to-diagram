@@ -1,0 +1,140 @@
+# ============================================
+# 自助申请载荷（self_service_request_payload）— HCM 员工自助门户 P1
+# 依据: docs/specs/spec-hcm-self-service-portal-p1-2026-12-10.md §3.2 / P1-K3 / K21
+#
+# 定位: 非变更类申请（证明 / 资质续期）的申请意图唯一载体，一行一申请项，
+#       挂 service_request_lines 之下。提交时经 payload_schema 校验后规范化写入。
+#
+# 边界:
+#   ① 证明类只写 source_request_id（person_documents），本表 result_ref 必须为 NULL。
+#   ② 仅产物表无回指列时（资质续期）才写 result_ref。
+#   ③ 不暴露通用 CRUD 入口（skip_generic_api），不生成菜单（skip_auto_menu）。
+# ============================================
+
+id: self_service_request_payload
+name: 自助申请载荷
+table_name: self_service_request_payloads
+description: 员工自助申请的表单载荷与履约产物引用
+parent_object: service_request_line
+display_name_field: request_line_id
+aspects: [audit_aspect]
+skip_generic_api: true
+skip_auto_menu: true
+
+hierarchy:
+  enabled: true
+  parent_field: request_line_id
+
+deletion_policy:
+  mode: cascade
+  restrict_on: []
+  cascade_delete: []
+
+semantics:
+  category: business_document_line
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: request_line_id
+    name: 所属申请项
+    type: integer
+    db_column: request_line_id
+    required: true
+    unique: true
+    description: 所属服务请求行（父字段；真外键，级联删除；一行一载荷）
+    semantics:
+      meaning: 所属服务请求行
+      parent_key: true
+      display:
+        type: association
+        target_type: service_request_line
+        display_field: line_no
+    ui:
+      widget: select
+      relation: service_request_line
+      hidden_in_form: true
+
+  - id: payload_json
+    name: 申请载荷
+    type: text
+    db_column: payload_json
+    required: true
+    description: 提交时校验后的规范化 JSON（键排序、无未知字段）
+    semantics:
+      meaning: 申请意图（表单值）的唯一真源
+      sensitivity: restricted
+      hint: 列表/详情默认不整段回显，只回显白名单字段
+    ui:
+      widget: textarea
+      visible: false
+
+  - id: schema_version
+    name: 表单版本
+    type: integer
+    db_column: schema_version
+    required: true
+    default: 1
+    description: 写入载荷对应的表单契约版本
+    semantics:
+      meaning: 便于后续字段演进
+    ui:
+      widget: number
+      visible: false
+
+  - id: result_ref
+    name: 履约产物引用
+    type: string
+    db_column: result_ref
+    nullable: true
+    max_length: 64
+    description: 履约产物引用（如 qualification_holding:456）；证明类必须为空
+    semantics:
+      meaning: 仅当产物表无回指列时使用
+      data_category: code
+      hint: 证明类以 person_documents.source_request_id 关联，本列必须为 NULL
+    ui:
+      widget: input
+      visible: false
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [request_line_id]
+    unique: true
+    name: uidx_self_service_request_payload_line
+
+relations:
+  - id: self_service_request_payload_to_request_line
+    name: 所属申请项
+    type: reference
+    target: service_request_line
+    source_field: request_line_id
+    target_field: id
+    cardinality: N:1
+    description: 所属服务请求行引用（真外键，ON DELETE CASCADE）

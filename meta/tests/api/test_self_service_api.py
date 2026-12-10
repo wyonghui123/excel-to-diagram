@@ -8,7 +8,9 @@
 
 import io
 import sqlite3
+from datetime import date, timedelta
 from types import SimpleNamespace
+from urllib.parse import quote
 
 import pytest
 from flask import Flask
@@ -27,10 +29,11 @@ DEFAULT_USER = {'user_id': 1, 'username': 'zhangsan', 'display_name': '张三'}
 TABLES = [
     'users', 'person_profiles', 'employees', 'assignment',
     'person_contacts', 'dependents', 'person_identifications',
-    'qualification_holdings', 'service_catalog_items', 'service_requests',
+    'qualification_holdings', 'qualification_defs', 'service_catalog_items',
+    'service_requests',
     'service_request_lines', 'person_change_request_lines', 'tasks',
-    'person_documents', 'background_checks', 'occupational_health_exams',
-    'safety_permits',
+    'person_documents', 'person_document_types', 'background_checks',
+    'occupational_health_exams', 'safety_permits',
 ]
 
 _HR_CHANGE = 'HR_PROFILE_CHANGE'
@@ -102,6 +105,11 @@ def _seed(conn):
             (63, 'IT_EQUIPMENT', 'IT 设备申领', 'active', 1),
             (64, 'HR_ARCHIVED', '已下线服务', 'inactive', 1),
         ])
+    conn.execute(
+        "INSERT INTO person_document_types (tenant_id, code, name, category, "
+        "number_prefix, validity_months, template_code, is_self_service, "
+        "status) VALUES (1, 'employment_certificate', '在职证明', "
+        "'certificate', 'EC', 1, 'employment_certificate.v1', 1, 'active')")
     # 他人申请（不可见）
     conn.execute(
         "INSERT INTO service_requests (id, request_no, title, status, "
@@ -169,10 +177,47 @@ def test_no_party_returns_403(world):
 
 def test_not_employed_returns_403(world):
     _sql(world.db_path,
-         "UPDATE employees SET status = 'terminated' WHERE id = 21")
+         "UPDATE employees SET status = 'inactive' WHERE id = 21")
     resp = world.client.get('/api/v1/self/profile')
     assert resp.status_code == 403
     assert resp.get_json()['code'] == 'SELF_NOT_EMPLOYED'
+
+
+def test_terminated_profile_returns_empty_shell(world):
+    _sql(world.db_path,
+         "UPDATE employees SET status = 'terminated', "
+         "termination_date = '2026-12-01' WHERE id = 21")
+    resp = world.client.get('/api/v1/self/profile')
+    assert resp.status_code == 200
+    assert resp.get_json()['data'] == {
+        'basic': {},
+        'profile': {},
+        'contacts': [],
+        'dependents': [],
+        'identifications': [],
+        'qualifications': [],
+        'compliance_overview': {},
+    }
+
+
+def test_terminated_can_read_my_requests(world):
+    _sql(world.db_path,
+         "UPDATE employees SET status = 'terminated', "
+         "termination_date = '2026-12-01' WHERE id = 21")
+    resp = world.client.get('/api/v1/self/requests')
+    assert resp.status_code == 200
+    assert resp.get_json()['data']['items'] == []
+
+
+def test_terminated_submit_non_exit_catalog_rejected(world):
+    _sql(world.db_path,
+         "UPDATE employees SET status = 'terminated', "
+         "termination_date = '2026-12-01' WHERE id = 21")
+    resp = world.client.post(
+        '/api/v1/self/requests',
+        json={'catalog_code': _HR_CERT, 'purpose': 'employment'})
+    assert resp.status_code == 422
+    assert resp.get_json()['code'] == 'SELF_EXIT_ONLY_CERT'
 
 
 def test_ambiguous_assignment_returns_409(world):
@@ -188,11 +233,13 @@ def test_ambiguous_assignment_returns_409(world):
 
 # --------------------------------------------------------------- 目录/档案
 
-def test_catalog_only_active_with_handler(world):
+def test_catalog_lists_active_with_availability(world):
     resp = world.client.get('/api/v1/self/catalog')
     assert resp.status_code == 200
-    codes = [item['code'] for item in resp.get_json()['data']['items']]
-    assert codes == [_HR_CHANGE, _HR_CERT]
+    items = resp.get_json()['data']['items']
+    assert [(item['code'], item['available']) for item in items] == [
+        (_HR_CHANGE, True), (_HR_CERT, True), ('IT_EQUIPMENT', False),
+    ]
 
 
 def test_profile_masks_l2_and_hides_l3(world):
@@ -233,8 +280,8 @@ def test_submit_inactive_catalog_rejected(world):
 
 def test_submit_non_hr_catalog_rejected(world):
     resp = _submit(world, code='IT_EQUIPMENT', changes=[])
-    assert resp.status_code == 422
-    assert resp.get_json()['code'] == 'SELF_HANDLER_UNSUPPORTED'
+    assert resp.status_code == 503
+    assert resp.get_json()['code'] == 'SELF_HANDLER_MISSING'
 
 
 def test_list_requests_only_mine_and_keyset(world):
@@ -312,21 +359,28 @@ def test_cancel_approved_rejected(world):
 
 # --------------------------------------------------------------- 下载
 
-def _seed_document(world, *, person_id=101):
+def _seed_document(world, *, person_id=101, request_id=None, legacy=False):
     storage = attachment_storage.get_storage()
     blob = storage.save(io.BytesIO(b'<html>certificate</html>'),
                         max_bytes=1024, tenant_id=1)
     _sql(world.db_path,
          "INSERT INTO person_documents (id, person_id, document_type_code, "
-         "document_no, document_ref, status, tenant_id) VALUES (81, ?, "
-         "'employment_certificate', 'EC-0001', ?, 'active', 1)",
-         (person_id, blob.storage_key))
+         "document_no, document_ref, source_request_id, status, tenant_id) "
+         "VALUES (81, ?, 'employment_certificate', 'EC-0001', ?, ?, 'active', 1)",
+         (person_id, blob.storage_key, None if legacy else request_id))
     return 81
+
+
+def _complete(world, request_id):
+    _sql(world.db_path,
+         "UPDATE service_requests SET status = 'completed' WHERE id = ?",
+         (request_id,))
 
 
 def test_download_requires_ownership(world):
     request_id = _submit(world).get_json()['data']['request_id']
-    doc_id = _seed_document(world)
+    _complete(world, request_id)
+    doc_id = _seed_document(world, request_id=request_id)
 
     resp = world.client.get(
         '/api/v1/self/requests/%d/documents/%d/download'
@@ -334,6 +388,10 @@ def test_download_requires_ownership(world):
     assert resp.status_code == 200
     assert b'certificate' in resp.data
     assert resp.headers['Cache-Control'] == 'no-store'
+    assert resp.headers['Content-Type'].startswith('text/html')
+    # 文件名取类型 name + 文书编号，且对中文做 RFC 5987 编码
+    assert "filename*=UTF-8''" in resp.headers['Content-Disposition']
+    assert quote('在职证明-EC-0001.html') in resp.headers['Content-Disposition']
 
     # 他人文书：伪造 person_id 归属他人 → 404
     _sql(world.db_path,
@@ -343,6 +401,97 @@ def test_download_requires_ownership(world):
         % (request_id, doc_id))
     assert resp.status_code == 404
     assert resp.get_json()['code'] == 'SELF_DOCUMENT_NOT_FOUND'
+
+
+def test_download_cross_request_returns_404(world):
+    request_a = _submit(world).get_json()['data']['request_id']
+    request_b = _submit(world).get_json()['data']['request_id']
+    _complete(world, request_a)
+    _complete(world, request_b)
+    doc_id = _seed_document(world, request_id=request_b)
+
+    resp = world.client.get(
+        '/api/v1/self/requests/%d/documents/%d/download'
+        % (request_a, doc_id))
+    assert resp.status_code == 404
+    assert resp.get_json()['code'] == 'SELF_DOCUMENT_NOT_FOUND'
+
+
+def test_download_before_completion_returns_404(world):
+    request_id = _submit(world).get_json()['data']['request_id']
+    doc_id = _seed_document(world, request_id=request_id)
+
+    resp = world.client.get(
+        '/api/v1/self/requests/%d/documents/%d/download'
+        % (request_id, doc_id))
+    assert resp.status_code == 404
+    assert resp.get_json()['code'] == 'SELF_DOCUMENT_NOT_FOUND'
+
+
+def test_download_legacy_document_falls_back_and_marks_flag(world):
+    request_id = _submit(world).get_json()['data']['request_id']
+    _complete(world, request_id)
+    doc_id = _seed_document(world, legacy=True)
+
+    resp = world.client.get(
+        '/api/v1/self/requests/%d/documents/%d/download'
+        % (request_id, doc_id))
+    assert resp.status_code == 200
+    assert resp.headers['X-Document-Legacy'] == 'true'
+
+
+def test_download_twice_does_not_rerender(world):
+    request_id = _submit(world).get_json()['data']['request_id']
+    _complete(world, request_id)
+    doc_id = _seed_document(world, request_id=request_id)
+    before = _sql(world.db_path,
+                  'SELECT * FROM person_documents WHERE id = ?', (doc_id,))
+    url = '/api/v1/self/requests/%d/documents/%d/download' % (
+        request_id, doc_id)
+
+    first = world.client.get(url)
+    first_data = first.data
+    second = world.client.get(url)
+    second_data = second.data
+    assert first_data == second_data == b'<html>certificate</html>'
+    after = _sql(world.db_path,
+                 'SELECT * FROM person_documents WHERE id = ?', (doc_id,))
+    assert after == before
+
+
+# --------------------------------------------------------------- 资质
+
+def test_qualifications_lists_own_with_name_and_days(world):
+    expiry = (date.today() + timedelta(days=30)).isoformat()
+    _sql(world.db_path,
+         "INSERT INTO qualification_defs (id, code, name, category, status, "
+         "tenant_id) VALUES (91, 'PMP', '项目管理专业人士', 'certification', "
+         "'active', 1)")
+    _sql(world.db_path,
+         "INSERT INTO qualification_holdings (id, holder_party_id, "
+         "qualification_code, level, issue_date, expiry_date, status, "
+         "tenant_id) VALUES (92, 101, 'PMP', 'senior', '2024-01-01', ?, "
+         "'valid', 1)", (expiry,))
+    _sql(world.db_path,
+         "INSERT INTO qualification_holdings (id, holder_party_id, "
+         "qualification_code, issue_date, status, tenant_id) "
+         "VALUES (93, 999, 'PMP', '2024-01-01', 'valid', 1)")
+
+    resp = world.client.get('/api/v1/self/qualifications')
+    assert resp.status_code == 200
+    items = resp.get_json()['data']['items']
+    assert [(item['id'], item['name'], item['days_to_expiry'])
+            for item in items] == [(92, '项目管理专业人士', 30)]
+
+
+def test_terminated_qualifications_returns_empty(world):
+    _sql(world.db_path,
+         "UPDATE employees SET status = 'terminated', "
+         "termination_date = '2026-12-01' WHERE id = 21")
+
+    resp = world.client.get('/api/v1/self/qualifications')
+    assert resp.status_code == 200
+    assert resp.get_json()['data']['items'] == []
 
 
 # --------------------------------------------------------------- 读不写

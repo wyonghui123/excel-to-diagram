@@ -2,13 +2,25 @@
   <PageShell title="我的信息" subtitle="员工自助 · 个人档案（按字段分级脱敏）">
     <template #title-bar-actions>
       <el-button
-        v-if="catalogCodes.has('HR_PROFILE_CHANGE')"
+        v-if="availableCodes.has('HR_PROFILE_CHANGE')"
         @click="goCreate('HR_PROFILE_CHANGE')"
       >发起信息变更</el-button>
       <el-button
-        v-if="catalogCodes.has('HR_EMPLOYMENT_CERT')"
+        v-if="availableCodes.has('HR_EMPLOYMENT_CERT')"
         @click="goCreate('HR_EMPLOYMENT_CERT')"
       >开具在职证明</el-button>
+      <el-button
+        v-if="availableCodes.has('HR_INCOME_CERT')"
+        @click="goCreate('HR_INCOME_CERT')"
+      >开具收入证明</el-button>
+      <el-button
+        v-if="availableCodes.has('HR_EXIT_CERT')"
+        @click="goCreate('HR_EXIT_CERT')"
+      >开具离职证明</el-button>
+      <el-button
+        v-if="catalogCodes.has('HR_QUALIFICATION_RENEWAL')"
+        @click="goCreate('HR_QUALIFICATION_RENEWAL')"
+      >资质续期</el-button>
       <el-button type="primary" plain @click="router.push('/self-service/requests')">
         我的申请
       </el-button>
@@ -65,14 +77,38 @@
           <el-table-column prop="nationality_code" label="国籍" width="120" />
         </el-table>
         <el-table
-          :data="qualifications"
+          :data="qualificationRows"
           size="small"
           empty-text="暂无资质"
           style="margin-top: 12px"
         >
-          <el-table-column prop="qualification_code" label="资质" />
-          <el-table-column prop="certificate_no" label="证书编号（脱敏）" width="180" />
-          <el-table-column prop="expiry_date" label="有效期至" width="130" />
+          <el-table-column label="资质">
+            <template #default="{ row }">{{ row.name || row.qualification_code }}</template>
+          </el-table-column>
+          <el-table-column prop="level" label="等级" width="100" />
+          <el-table-column prop="issue_date" label="发证日期" width="120" />
+          <el-table-column label="有效期至" width="120">
+            <template #default="{ row }">{{ row.expiry_date || '长期' }}</template>
+          </el-table-column>
+          <el-table-column label="剩余天数" width="110">
+            <template #default="{ row }">
+              <el-tag
+                v-if="row.days_to_expiry !== null && row.days_to_expiry !== undefined"
+                :type="expiryTagType(row.days_to_expiry)"
+                size="small"
+              >{{ row.days_to_expiry }} 天</el-tag>
+              <span v-else>-</span>
+            </template>
+          </el-table-column>
+          <el-table-column
+            v-if="catalogCodes.has('HR_QUALIFICATION_RENEWAL')"
+            label="操作"
+            width="90"
+          >
+            <template #default="{ row }">
+              <el-button link type="primary" @click="goRenew(row)">续期</el-button>
+            </template>
+          </el-table-column>
         </el-table>
       </AppCard>
 
@@ -102,14 +138,20 @@ const message = useMessage()
 const loading = ref(true)
 const loadError = ref('')
 const snapshot = ref({})
-const catalogCodes = ref(new Set())
+const catalogItems = ref([])
+const qualificationRows = ref([])
 
 const basic = computed(() => snapshot.value.basic || {})
 const profile = computed(() => snapshot.value.profile || {})
 const contacts = computed(() => snapshot.value.contacts || [])
 const dependents = computed(() => snapshot.value.dependents || [])
 const identifications = computed(() => snapshot.value.identifications || [])
-const qualifications = computed(() => snapshot.value.qualifications || [])
+const catalogCodes = computed(
+  () => new Set(catalogItems.value.map((item) => item.code))
+)
+const availableCodes = computed(
+  () => new Set(catalogItems.value.filter((item) => item.available).map((item) => item.code))
+)
 const complianceAsOf = computed(
   () => (snapshot.value.compliance_overview || {}).as_of || ''
 )
@@ -127,13 +169,27 @@ function goCreate(code) {
   router.push({ path: '/self-service/requests/create', query: { catalog: code } })
 }
 
+function goRenew(row) {
+  router.push({
+    path: '/self-service/requests/create',
+    query: { catalog: 'HR_QUALIFICATION_RENEWAL', holding: row.id }
+  })
+}
+
+function expiryTagType(days) {
+  if (days < 0) return 'danger'
+  if (days <= 30) return 'warning'
+  return 'success'
+}
+
 async function load() {
   loading.value = true
   loadError.value = ''
   try {
-    const [profileResult, catalogResult] = await Promise.all([
+    const [profileResult, catalogResult, qualifyResult] = await Promise.all([
       selfServiceApi.getProfile(),
-      selfServiceApi.listCatalog()
+      selfServiceApi.listCatalog(),
+      selfServiceApi.listQualifications()
     ])
     if (!profileResult.success) {
       loadError.value = profileResult.message || '档案加载失败'
@@ -141,9 +197,11 @@ async function load() {
     }
     snapshot.value = profileResult.data || {}
     if (catalogResult.success) {
-      const items = catalogResult.data?.items || catalogResult.data || []
-      catalogCodes.value = new Set(items.map((item) => item.code))
+      catalogItems.value = catalogResult.data?.items || catalogResult.data || []
     }
+    qualificationRows.value = qualifyResult.success
+      ? (qualifyResult.data?.items || [])
+      : (snapshot.value.qualifications || [])
   } catch (error) {
     loadError.value = error?.message || '档案加载失败'
     message.error?.(loadError.value)

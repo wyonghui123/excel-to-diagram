@@ -168,29 +168,69 @@ def _ensure_registry():
         register_from_directory(get_yaml_schema_dir())
 
 
+#: v483 上架 + v486 新增（含开闸 HR_QUALIFICATION_RENEWAL）后的 active 目录项
+_ACTIVE_CATALOG_CODES = {
+    'HR_PROFILE_CHANGE', 'HR_EMPLOYMENT_CERT', 'HR_INCOME_CERT',
+    'HR_EXIT_CERT', 'HR_QUALIFICATION_RENEWAL',
+}
+
+#: v486 注册的三类证明文档类型
+_CERT_TYPE_CODES = {
+    'employment_certificate', 'income_certificate', 'exit_certificate',
+}
+
+
 def test_handlers_close_over_active_catalog_codes():
-    from meta.migrations.v483__hcm_self_service_portal import CATALOG_SEEDS
+    from meta.migrations.v483__hcm_self_service_portal import (
+        CATALOG_SEEDS as V483_SEEDS)
+    from meta.migrations.v486__hcm_self_service_portal_p1 import (
+        CATALOG_SEEDS as V486_SEEDS)
     from meta.services.self_service_handlers import HANDLERS
 
-    active = {row[0] for row in CATALOG_SEEDS if row[2] == 'active'}
+    active = {row[0] for row in V483_SEEDS if row[2] == 'active'}
+    active |= {row[0] for row in V486_SEEDS if row[2] == 'active'}
+    # v486 显式把 v483 的 inactive 资质续期开闸
+    active.add('HR_QUALIFICATION_RENEWAL')
+
+    assert active == _ACTIVE_CATALOG_CODES, sorted(active)
     assert set(HANDLERS) == active, {
         'missing_handler': sorted(active - set(HANDLERS)),
         'unexpected_handler': sorted(set(HANDLERS) - active),
     }
 
 
-def test_profile_handler_targets_match_detail_enum():
+def test_handlers_close_over_document_type_registry():
+    """三层闭合：active 目录项 ↔ handler ↔ 注册表中的 active 证明类型。"""
+    from meta.migrations.v486__hcm_self_service_portal_p1 import (
+        DOCUMENT_TYPE_SEEDS)
     from meta.services.self_service_handlers import HANDLERS, get_handler
 
-    handler = get_handler('HR_PROFILE_CHANGE')
-    assert handler is not None and handler.change_targets
-    assert set(handler.change_targets) <= _EXPECTED_ENUMS['target_object']
-    assert handler.document_type_code == ''
+    profile = get_handler('HR_PROFILE_CHANGE')
+    assert profile is not None and profile.change_targets
+    assert set(profile.change_targets) <= _EXPECTED_ENUMS['target_object']
+    assert profile.document_type_code == ''
 
-    cert = get_handler('HR_EMPLOYMENT_CERT')
-    assert cert is not None
-    assert cert.change_targets == {}
-    assert cert.document_type_code == 'employment_certificate'
+    bound_types = {handler.document_type_code
+                   for handler in HANDLERS.values()
+                   if handler.document_type_code}
+    assert bound_types == _CERT_TYPE_CODES, sorted(bound_types)
+    assert bound_types <= {row[0] for row in DOCUMENT_TYPE_SEEDS}
+
+    for handler in HANDLERS.values():
+        if handler.document_type_code:
+            assert handler.change_targets == {}, handler.catalog_code
+
+
+def test_certificate_handlers_have_no_hardcoded_type_attributes():
+    """属性（前缀 / 有效期 / 模板）只能来自注册表：handler 源码不得出现常量或渲染。"""
+    import inspect
+
+    from meta.services import self_service_handlers
+
+    source = inspect.getsource(self_service_handlers)
+    for token in ('DOC_TYPE_', '_render_certificate_html', '_add_one_year',
+                  'person_documents', 'EC-'):
+        assert token not in source, token
 
 
 def test_whitelist_fields_exist_and_are_writable():

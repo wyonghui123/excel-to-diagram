@@ -9,6 +9,19 @@
  */
 export default [
   {
+    // 公开核验页：免登录、无导航壳（二维码指向 /verify/<code>）
+    path: '/verify/:code?',
+    name: 'document-verify',
+    component: () => import('@/views/self-service/VerifyView.vue'),
+    meta: {
+      title: '证明文书核验',
+      public: true,
+      layout: 'blank',
+      openInNewTab: false,
+      hiddenFromMenu: true
+    }
+  },
+  {
     path: '/self-service',
     redirect: '/self-service/profile'
   },

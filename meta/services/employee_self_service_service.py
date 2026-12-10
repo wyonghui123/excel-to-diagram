@@ -17,13 +17,17 @@
     L3/L4 判定读元数据 semantics.pii.level（get_meta_object），不在本模块硬编码。
   · 合规总览复用 compliance_record_service.compliance_overview（唯一真源）。
 """
+import io
 import json
+import logging
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.services.resource_matching_service import _fetch_all, _fetch_one
+
+_LOGGER = logging.getLogger(__name__)
 
 #: L3 / L4 字段一律不进入自助响应（P0 无查看申请入口）
 _DENY_LEVELS = ('L3', 'L4')
@@ -72,6 +76,8 @@ class SelfContext:
     location_id: Optional[int] = None
     manager_employee_id: Optional[int] = None
     assignment_type: Optional[str] = None
+    employment_status: str = 'active'
+    termination_date: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -136,8 +142,13 @@ def _project_rows(object_id: str, rows: List[Dict[str, Any]]) -> List[Dict[str, 
 # 身份解析（唯一入口）
 # ---------------------------------------------------------------------------
 
-def resolve_self_context(conn, user_id: int) -> SelfContext:
-    """解析登录员工自助上下文；失败不静默择一。"""
+def resolve_self_context(conn, user_id: int,
+                         allow_terminated: bool = False) -> SelfContext:
+    """解析登录员工自助上下文；失败不静默择一。
+
+    ``allow_terminated=True`` 时接受 ``employees.status='terminated'``
+    （仅离职证明与本人文档入口使用，P1-K11）。
+    """
     sql, params = _scoped(
         conn, 'SELECT id, party_id FROM users WHERE id = ?', (user_id,), 'users')
     user = _fetch_one(conn, sql, params)
@@ -146,12 +157,15 @@ def resolve_self_context(conn, user_id: int) -> SelfContext:
         raise SelfServiceError(
             '当前账号未绑定自然人身份', 'SELF_NO_PARTY', 403)
 
-    # employment: 同一自然人仅取 status='active' 的雇佣关系
+    # employment: 复用同一自然人；离职入口额外接受 terminated
     emp_cond, emp_params = tenant_condition(
         'employees', conn, column_prefix='e.')
     prof_cond, prof_params = tenant_condition(
         'person_profiles', conn, column_prefix='pp.')
-    where = ['pp.party_id = ?', "e.status = 'active'"]
+    if allow_terminated:
+        where = ['pp.party_id = ?', "e.status IN ('active', 'terminated')"]
+    else:
+        where = ['pp.party_id = ?', "e.status = 'active'"]
     emp_query_params: List[Any] = [party_id]
     if emp_cond:
         where.append(emp_cond)
@@ -164,7 +178,7 @@ def resolve_self_context(conn, user_id: int) -> SelfContext:
         """
         SELECT e.id, e.employee_no, e.name, e.org_id, e.location_id,
                e.position, e.job_grade, e.employment_type,
-               e.manager_employee_id, e.hire_date, e.status,
+               e.manager_employee_id, e.hire_date, e.termination_date, e.status,
                pp.id AS person_profile_id
         FROM employees e
         JOIN person_profiles pp ON pp.id = e.person_profile_id
@@ -173,7 +187,12 @@ def resolve_self_context(conn, user_id: int) -> SelfContext:
         tuple(emp_query_params))
     if not employees:
         raise SelfServiceError(
-            '当前账号没有在职雇佣关系', 'SELF_NOT_EMPLOYED', 403)
+            '当前账号没有在职或离职雇佣记录', 'SELF_NOT_EMPLOYED', 403)
+    if allow_terminated and len(employees) > 1:
+        # 再入职场景：优先唯一在职记录，其次唯一离职记录；仍不唯一则拒绝。
+        actives = [row for row in employees if row.get('status') == 'active']
+        employees = actives or [
+            row for row in employees if row.get('status') == 'terminated']
     if len(employees) > 1:
         raise SelfServiceError(
             '在职雇佣关系不唯一，需人工确认', 'SELF_EMPLOYMENT_AMBIGUOUS', 409)
@@ -189,6 +208,18 @@ def resolve_self_context(conn, user_id: int) -> SelfContext:
         """,
         (employee['id'],), 'assignment')
     assignments = _fetch_all(conn, sql, params)
+    if not assignments and allow_terminated:
+        # 离职后主职通常已结束：退化为「最近一条主职」，仅用于离职证明上下文
+        sql, params = _scoped(
+            conn,
+            """
+            SELECT id, org_unit_id, assignment_type, location_id
+            FROM assignment
+            WHERE employment_id = ? AND is_primary = 1
+            ORDER BY id DESC
+            """,
+            (employee['id'],), 'assignment')
+        assignments = _fetch_all(conn, sql, params)
     if len(assignments) != 1:
         raise SelfServiceError(
             '主职任职记录不唯一，需人工确认', 'SELF_ASSIGNMENT_AMBIGUOUS', 409)
@@ -214,6 +245,8 @@ def resolve_self_context(conn, user_id: int) -> SelfContext:
                      or employee.get('location_id')),
         manager_employee_id=employee.get('manager_employee_id'),
         assignment_type=assignment.get('assignment_type'),
+        employment_status=employee.get('status') or 'active',
+        termination_date=employee.get('termination_date'),
     )
 
 
@@ -322,6 +355,19 @@ def profile_snapshot(conn, ctx: SelfContext) -> Dict[str, Any]:
     }
 
 
+def empty_profile_shell() -> Dict[str, Any]:
+    """离职员工的只读空壳（§4.2）：不返回任何档案明细。"""
+    return {
+        'basic': {},
+        'profile': {},
+        'contacts': [],
+        'dependents': [],
+        'identifications': [],
+        'qualifications': [],
+        'compliance_overview': {},
+    }
+
+
 # ---------------------------------------------------------------------------
 # 申请提交 / 撤销 / 履约（T3b）
 # ---------------------------------------------------------------------------
@@ -371,6 +417,53 @@ def _scoped_execute(ds, sql: str, params, table: str):
 
 def _error(message: str, code: str, status_code: int = 422) -> SelfServiceError:
     return SelfServiceError(message, code=code, status_code=status_code)
+
+
+#: 离职证明目录项（唯一非在职入口，P1-K11）
+EXIT_CERT_CATALOG_CODE = 'HR_EXIT_CERT'
+
+#: 资质续期目录项
+RENEWAL_CATALOG_CODE = 'HR_QUALIFICATION_RENEWAL'
+
+#: 离职证明申请窗口（天）；0 = 关闭
+_EXIT_WINDOW_PARAM = 'hcm.exit_cert.window_days'
+_DEFAULT_EXIT_WINDOW_DAYS = 365
+
+
+def _exit_window_days(ds) -> int:
+    """读取离职证明窗口天数；参数不可用时回退默认值。"""
+    from meta.core.pii_access_audit import read_bounded_int_param
+
+    value = read_bounded_int_param(ds, _EXIT_WINDOW_PARAM, 0, 3650)
+    return _DEFAULT_EXIT_WINDOW_DAYS if value is None else value
+
+
+def exit_cert_window_open(ds, ctx: SelfContext) -> bool:
+    """离职证明是否在可申请窗口内（不含在职判定）。"""
+    window = _exit_window_days(ds)
+    if window <= 0 or not ctx.termination_date:
+        return False
+    try:
+        terminated_on = _parse_date(ctx.termination_date, 'termination_date')
+    except SelfServiceError:
+        return False
+    if terminated_on is None:
+        return False
+    return (date.today() - terminated_on).days <= window
+
+
+def assert_catalog_allowed(ds, ctx: SelfContext, catalog_code: str) -> None:
+    """在职/离职上下文准入（P1-K11）：不合规一律 422。"""
+    if (ctx.employment_status or 'active') == 'terminated':
+        if catalog_code != EXIT_CERT_CATALOG_CODE:
+            raise _error('离职账号仅可申请离职证明', 'SELF_EXIT_ONLY_CERT')
+        if _exit_window_days(ds) <= 0:
+            raise _error('离职证明申请窗口已关闭', 'SELF_EXIT_WINDOW_CLOSED')
+        if not exit_cert_window_open(ds, ctx):
+            raise _error('已超出离职证明申请窗口', 'SELF_EXIT_WINDOW_EXCEEDED')
+        return
+    if catalog_code == EXIT_CERT_CATALOG_CODE:
+        raise _error('离职证明仅限离职员工申请', 'SELF_EXIT_REQUIRES_TERMINATED')
 
 
 def _parse_date(value: Any, path: str) -> Optional[date]:
@@ -591,12 +684,27 @@ def _target_table(target_object: str) -> str:
     return table
 
 
+def _parse_payload_schema(raw: Any) -> Dict[str, Any]:
+    """目录项 payload_schema（JSON 文本）→ dict；空值/非法值按空 schema 处理。"""
+    if isinstance(raw, dict):
+        return raw
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        _LOGGER.error('目录项 payload_schema 不是合法 JSON，按空 schema 处理')
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
 def _resolve_catalog(ds, catalog_code: str) -> Dict[str, Any]:
     catalog = _scoped_one(
         ds,
         """
         SELECT id, code, name, status, default_priority,
-               default_provider_org_id, requires_approval, approval_policy
+               default_provider_org_id, requires_approval, approval_policy,
+               payload_schema
         FROM service_catalog_items
         WHERE code = ?
         """,
@@ -607,6 +715,7 @@ def _resolve_catalog(ds, catalog_code: str) -> Dict[str, Any]:
     if catalog.get('status') != 'active':
         raise _error('服务目录项未启用: %s' % catalog_code,
                      'SELF_CATALOG_INACTIVE')
+    catalog['payload_schema'] = _parse_payload_schema(catalog.get('payload_schema'))
     return catalog
 
 
@@ -722,6 +831,116 @@ def _allocate_request_no(ds) -> str:
     return number
 
 
+def _enum_values_resolver(ds):
+    """``enum_type_id -> 可选值集合``（K20 schema 层的 enum_type 值域）。
+
+    枚举不可用时抛错由 ``payload_schema.validate`` 内部降级为「不校验值域」。
+    """
+
+    def resolve(enum_type_id: str) -> List[str]:
+        rows = _scoped_query(
+            ds,
+            'SELECT code FROM enum_values WHERE enum_type_id = ? AND is_active = 1',
+            [enum_type_id], 'enum_values')
+        return [str(row.get('code')) for row in rows if row.get('code')]
+
+    return resolve
+
+
+def _validate_request_payload(ds, catalog: Dict[str, Any],
+                              payload: Dict[str, Any]
+                              ) -> Tuple[Dict[str, Any], int]:
+    """schema 层校验（K20/§2.3 第 1 层）：返回 ``(normalized, schema_version)``。
+
+    失败抛 422 ``SELF_<FIELD>_INVALID``（无字段时 ``SELF_PAYLOAD_INVALID``）。
+    领域跨字段/查库规则仍由 handler 在履约时执行（第 2 层）。
+    """
+    from meta.core import payload_schema
+
+    schema = catalog.get('payload_schema') or {}
+    normalized, errors = payload_schema.validate(
+        payload, schema, enum_resolver=_enum_values_resolver(ds))
+    if errors:
+        first = errors[0]
+        field = str(first.get('field') or '').strip()
+        code = ('SELF_%s_INVALID' % field.upper()) if field else 'SELF_PAYLOAD_INVALID'
+        messages = '; '.join(
+            str(err.get('message') or '') for err in errors if err.get('message'))
+        raise _error(messages or '申请表单校验失败', code, 422)
+    version = schema.get('version') if isinstance(schema, dict) else None
+    return normalized, int(version or 1)
+
+
+def _validate_income_period(payload: Dict[str, Any]) -> None:
+    """收入区间领域规则（§2.3 第 2 层）：先后 / ≤12 个月 / 不晚于当月。"""
+    start = _parse_date(payload.get('period_start'), 'period_start')
+    end = _parse_date(payload.get('period_end'), 'period_end')
+    if start is None or end is None:
+        raise _error('收入证明需提供收入区间', 'SELF_PERIOD_INVALID')
+    if end < start:
+        raise _error('收入区间结束日期不得早于开始日期',
+                     'SELF_PERIOD_INVALID')
+    months = (end.year - start.year) * 12 + (end.month - start.month)
+    if end.day > start.day:
+        months += 1
+    if months > 12:
+        raise _error('收入区间跨度不得超过 12 个月', 'SELF_PERIOD_TOO_LONG')
+    today = date.today()
+    if (end.year, end.month) > (today.year, today.month):
+        raise _error('收入区间不得晚于当月', 'SELF_PERIOD_FUTURE')
+
+
+def _validate_renewal_payload(ds, ctx: SelfContext,
+                              payload: Dict[str, Any]) -> None:
+    """资质续期领域规则（§2.3 第 2 层）：归属 / 日期先后 / 重复持有。"""
+    holding_id = payload.get('holding_id')
+    if not holding_id:
+        raise _error('缺少资质持有记录', 'SELF_QUALIFICATION_REQUIRED')
+    holding = _scoped_one(
+        ds,
+        """
+        SELECT id, qualification_code, issue_date
+        FROM qualification_holdings
+        WHERE id = ? AND holder_party_id = ?
+        """,
+        [int(holding_id), ctx.party_id], 'qualification_holdings')
+    if holding is None:
+        raise _error('资质持有记录不存在或不属于本人',
+                     'SELF_QUALIFICATION_FORBIDDEN', 403)
+
+    issue = _parse_date(payload.get('issue_date'), 'issue_date')
+    expiry = _parse_date(payload.get('expiry_date'), 'expiry_date')
+    if issue is None or expiry is None:
+        raise _error('资质续期需提供发证日期与到期日期',
+                     'SELF_INVALID_DATE_RANGE')
+    if expiry <= issue:
+        raise _error('到期日期必须晚于发证日期', 'SELF_INVALID_DATE_RANGE')
+    original_issue = _parse_date(holding.get('issue_date'), 'issue_date')
+    if original_issue and issue < original_issue:
+        raise _error('发证日期不得早于原持有记录', 'SELF_INVALID_ISSUE_DATE')
+
+    duplicate = _scoped_one(
+        ds,
+        """
+        SELECT id FROM qualification_holdings
+        WHERE holder_party_id = ? AND qualification_code = ? AND issue_date = ?
+        """,
+        [ctx.party_id, holding['qualification_code'], issue.isoformat()],
+        'qualification_holdings')
+    if duplicate is not None:
+        raise _error('同一资质在相同发证日期已存在',
+                     'SELF_QUALIFICATION_DUPLICATE')
+
+
+def _validate_domain_payload(ds, ctx: SelfContext, catalog_code: str,
+                             payload: Dict[str, Any]) -> None:
+    """提交期领域规则（schema 层之后、落库之前）。"""
+    if catalog_code == 'HR_INCOME_CERT':
+        _validate_income_period(payload)
+    elif catalog_code == RENEWAL_CATALOG_CODE:
+        _validate_renewal_payload(ds, ctx, payload)
+
+
 def submit_request(ds, ctx: SelfContext, catalog_code: str,
                    payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """发起自助申请：请求头 + 行 + 明细 + 审批任务 + 事件，全有或全无。"""
@@ -729,16 +948,25 @@ def submit_request(ds, ctx: SelfContext, catalog_code: str,
 
     payload = payload or {}
     catalog = _resolve_catalog(ds, catalog_code)
+    assert_catalog_allowed(ds, ctx, catalog_code)
     handler = get_handler(catalog_code)
     if handler is None:
         raise _error('服务目录项缺少履约执行器: %s' % catalog_code,
-                     'SELF_HANDLER_UNSUPPORTED')
+                     'SELF_HANDLER_MISSING', 503)
+    if not handler.is_available(ds, ctx):
+        raise _error('服务目录项当前不可用: %s' % catalog_code,
+                     'SELF_CATALOG_UNAVAILABLE')
 
     changes = payload.get('changes')
     if handler.change_targets:
         detail_rows = _validate_changes(ds, ctx, handler, changes)
+        request_payload = None
+        payload_version = 1
     else:
         detail_rows = []
+        request_payload, payload_version = _validate_request_payload(
+            ds, catalog, payload)
+        _validate_domain_payload(ds, ctx, catalog_code, request_payload)
 
     provider_org_id = _resolve_provider_org(ds, catalog, ctx)
     need_date = _parse_date(payload.get('need_date'), 'need_date')
@@ -769,6 +997,15 @@ def submit_request(ds, ctx: SelfContext, catalog_code: str,
             'description': title,
             'status': 'open',
         })
+        if request_payload is not None:
+            ds.insert('self_service_request_payloads', {
+                'request_line_id': line_id,
+                'payload_json': json.dumps(
+                    request_payload, ensure_ascii=False, sort_keys=True),
+                'schema_version': payload_version,
+                'created_at': now,
+                'updated_at': now,
+            })
         for seq, row in enumerate(detail_rows, start=1):
             ds.insert('person_change_request_lines', {
                 'request_line_id': line_id,
@@ -888,6 +1125,7 @@ def _build_handler_changes(pending: List[Dict[str, Any]]) -> List[Dict[str, Any]
 
 
 def _scoped_employee_identity(ds, party_id: int) -> tuple:
+    """姓名 / 工号；离职员工（P1-K11）也需可读。"""
     profile = _scoped_one(
         ds, 'SELECT id FROM person_profiles WHERE party_id = ?',
         [party_id], 'person_profiles')
@@ -897,7 +1135,8 @@ def _scoped_employee_identity(ds, party_id: int) -> tuple:
         ds,
         """
         SELECT name, employee_no FROM employees
-        WHERE person_profile_id = ? AND status = 'active'
+        WHERE person_profile_id = ? AND status IN ('active', 'terminated')
+        ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, id DESC
         """,
         [profile['id']], 'employees')
     if not row:
@@ -905,11 +1144,389 @@ def _scoped_employee_identity(ds, party_id: int) -> tuple:
     return row.get('name') or '', row.get('employee_no') or ''
 
 
+# ------------------------------------------------------- 证明履约（T8 / §4.4）
+
+_CERT_LANGUAGES = ('zh', 'en')
+_VERIFY_CODE_ATTEMPTS = 3
+
+_CERTIFICATE_CSS = """
+.certificate { font-family: "Songti SC", "SimSun", serif; line-height: 1.9; }
+.certificate h1 { text-align: center; font-size: 22pt; letter-spacing: 4px; }
+.certificate .issuer { text-align: right; margin-top: 36px; }
+.certificate .issue-date, .certificate .document-no { font-size: 10pt; }
+.certificate .verify { margin-top: 24px; text-align: center; font-size: 9pt; }
+.certificate .verify svg { width: 96px; height: 96px; }
+"""
+
+
+def _cert_subject(ds, party_id: int) -> Dict[str, Any]:
+    """证明抬头取数：姓名 / 工号 / 职位 / 入离职日期 / 雇主 org。"""
+    profile = _scoped_one(
+        ds, 'SELECT id FROM person_profiles WHERE party_id = ?',
+        [party_id], 'person_profiles')
+    if not profile:
+        raise _error('员工档案不存在', 'SELF_EMPLOYEE_NOT_FOUND', 404)
+    row = _scoped_one(
+        ds,
+        """
+        SELECT name, employee_no, position, hire_date, termination_date, org_id
+        FROM employees
+        WHERE person_profile_id = ? AND status IN ('active', 'terminated')
+        ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, id DESC
+        """,
+        [profile['id']], 'employees')
+    if not row:
+        raise _error('员工雇佣记录不存在', 'SELF_EMPLOYEE_NOT_FOUND', 404)
+    return row
+
+
+def _issuer_name(ds, org_id: Any) -> str:
+    if not org_id:
+        return ''
+    row = _scoped_one(
+        ds, 'SELECT name, code FROM orgs WHERE id = ?', [org_id], 'orgs')
+    if not row:
+        return ''
+    return str(row.get('name') or row.get('code') or '')
+
+
+def _purpose_label(ds, purpose: Any) -> str:
+    """用途标签 = cert_purpose 枚举的 name（K7）；未命中回退原始 code。"""
+    code = str(purpose or '').strip()
+    if not code:
+        return ''
+    row = _scoped_one(
+        ds,
+        """
+        SELECT name FROM enum_values
+        WHERE enum_type_id = 'cert_purpose' AND code = ?
+        """,
+        [code], 'enum_values')
+    if row and row.get('name'):
+        return str(row['name'])
+    return code
+
+
+def _verify_base_url(ds) -> str:
+    """公开核验页基础地址（控制参数 document.verify.base_url）。"""
+    from meta.core.parameter_reader import read_parameter
+
+    value = read_parameter(ds, 'document.verify.base_url', '')
+    return str(value or '').strip().rstrip('/')
+
+
+def _days_in_month(year: int, month: int) -> int:
+    if month == 12:
+        following = date(year + 1, 1, 1)
+    else:
+        following = date(year, month + 1, 1)
+    return (following - date(year, month, 1)).days
+
+
+def _add_months(start: date, months: int) -> date:
+    """按自然月加月份；日超出目标月天数时取月末。"""
+    index = start.month - 1 + int(months)
+    year = start.year + index // 12
+    month = index % 12 + 1
+    day = min(start.day, _days_in_month(year, month))
+    return date(year, month, day)
+
+
+def _payload_row(ds, line_id: int) -> Optional[Dict[str, Any]]:
+    return _scoped_one(
+        ds,
+        """
+        SELECT id, payload_json, result_ref
+        FROM self_service_request_payloads
+        WHERE request_line_id = ?
+        """,
+        [int(line_id)], 'self_service_request_payloads')
+
+
+def _load_request_payload(ds, line_id: int) -> Dict[str, Any]:
+    row = _payload_row(ds, line_id)
+    if not row or not row.get('payload_json'):
+        return {}
+    try:
+        parsed = json.loads(row['payload_json'])
+    except (TypeError, ValueError):
+        raise _error('申请表单快照损坏', 'SELF_PAYLOAD_CORRUPT', 500)
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _unique_verify_code(ds) -> str:
+    """生成未被占用的核验码；冲突重试 ≤3 次。"""
+    from meta.core.document_verify_code import new_code
+
+    for _ in range(_VERIFY_CODE_ATTEMPTS):
+        code = new_code()
+        exists = _scoped_one(
+            ds, 'SELECT id FROM person_documents WHERE verify_code = ?',
+            [code], 'person_documents')
+        if not exists:
+            return code
+    raise _error('核验码生成冲突', 'SELF_VERIFY_CODE_CONFLICT', 500)
+
+
+def _statement_value(statement: Any, key: str) -> Any:
+    if statement is None:
+        return None
+    if isinstance(statement, dict):
+        return statement.get(key)
+    return getattr(statement, key, None)
+
+
+def _income_statement(ds, subject: Dict[str, Any],
+                      payload: Dict[str, Any]) -> Any:
+    """收入证明取数：只经 ``IncomeStatementProvider`` 端口（K13），未接入 422。"""
+    from meta.services.income_statement_provider import (
+        IncomeSourceUnavailable, get_income_provider)
+
+    provider = get_income_provider(ds)
+    if not provider.is_available():
+        raise _error('收入证明数据源未接入',
+                     'SELF_INCOME_SOURCE_UNAVAILABLE', 422)
+    try:
+        statement = provider.fetch(
+            ds,
+            party_id=int(subject.get('party_id') or 0),
+            period_start=payload.get('period_start'),
+            period_end=payload.get('period_end'))
+    except IncomeSourceUnavailable:
+        raise _error('收入证明数据源不可用',
+                     'SELF_INCOME_SOURCE_UNAVAILABLE', 422)
+    if statement is None:
+        raise _error('收入证明数据不可用',
+                     'SELF_INCOME_SOURCE_UNAVAILABLE', 422)
+    return statement
+
+
+def _fulfill_certificate(ds, request: Dict[str, Any], line_id: int,
+                         document_type_code: str, effective: date,
+                         storage=None) -> int:
+    """证明履约（§4.4）：幂等 → 快照 → 渲染 → 存文件 → 写 person_documents。"""
+    from meta.core.document_qr import svg_for_url
+    from meta.services.attachment_storage import get_storage, max_file_bytes
+    from meta.services.certificate_templates import render_body
+    from meta.services.document_seal import get_seal_provider
+    from meta.services.person_document_type_registry import (
+        DocumentTypeUnavailable, get_document_type)
+    from meta.services.print_renderer import build_document
+
+    request_id = int(request['id'])
+    existing = _scoped_one(
+        ds,
+        """
+        SELECT id FROM person_documents
+        WHERE source_request_id = ? ORDER BY id LIMIT 1
+        """,
+        [request_id], 'person_documents')
+    if existing:
+        # 幂等键 = source_request_id（K21/K23）：重复履约返回既有产物
+        return 0
+
+    try:
+        spec = get_document_type(ds, document_type_code)
+    except DocumentTypeUnavailable as exc:
+        raise _error(str(exc), 'SELF_DOCUMENT_TYPE_UNAVAILABLE', 500)
+
+    payload = _load_request_payload(ds, line_id)
+    subject = _cert_subject(ds, int(request['requester_party_id']))
+    purpose_code = str(payload.get('purpose') or '')
+    purpose_label = _purpose_label(ds, purpose_code)
+    issuer_name = _issuer_name(ds, subject.get('org_id'))
+
+    issue_date = effective
+    expiry = None
+    if spec.validity_months:
+        expiry = _add_months(issue_date, int(spec.validity_months))
+
+    document_no = '%s-%s' % (spec.number_prefix, request['request_no'])
+    verify_code = _unique_verify_code(ds)
+
+    base_url = _verify_base_url(ds)
+    if not base_url:
+        raise _error('未配置文档核验地址，拒绝出证',
+                     'SELF_VERIFY_BASE_URL_MISSING', 500)
+    verify_url = '%s/verify/%s' % (base_url, verify_code)
+
+    language = str(payload.get('language') or 'zh').strip().lower()
+    if language not in _CERT_LANGUAGES:
+        language = 'zh'
+    resolved = '%s.%s' % (spec.template_code, language)
+
+    values: Dict[str, Any] = {
+        'employee_name': subject.get('name') or '',
+        'employee_no': subject.get('employee_no') or '',
+        'position': subject.get('position') or '',
+        'hire_date': subject.get('hire_date') or '',
+        'termination_date': subject.get('termination_date') or '',
+        'issuer_name': issuer_name,
+        'issue_date': issue_date.isoformat(),
+        'document_no': document_no,
+        'verify_code': verify_code,
+        'verify_url': verify_url,
+        'qr_svg': svg_for_url(verify_url),
+        'purpose_label': purpose_label,
+        'purpose_note': payload.get('purpose_note') or '',
+    }
+    if document_type_code == 'income_certificate':
+        statement = _income_statement(
+            ds, dict(subject, party_id=request['requester_party_id']), payload)
+        values.update({
+            'period_start': _statement_value(statement, 'period_start') or '',
+            'period_end': _statement_value(statement, 'period_end') or '',
+            'months': _statement_value(statement, 'months') or '',
+            'currency': _statement_value(statement, 'currency') or '',
+            'monthly_taxable_amount': _statement_value(
+                statement, 'monthly_taxable_amount') or '',
+        })
+
+    try:
+        body_html = render_body(resolved, values)
+    except KeyError as exc:
+        raise _error(str(exc), 'SELF_CERT_TEMPLATE_MISSING', 500)
+    watermark = ' · '.join(part for part in (
+        subject.get('name'), issue_date.isoformat(), purpose_label) if part)
+    html = build_document(body_html, title=spec.name,
+                          watermark_custom=watermark, css=_CERTIFICATE_CSS)
+    issuer_org_id = int(subject.get('org_id') or 0)
+    sealed = get_seal_provider(ds).apply(
+        html.encode('utf-8'), document_no=document_no,
+        issuer_org_id=issuer_org_id)
+
+    backend = storage or get_storage()
+    blob = backend.save(io.BytesIO(sealed), max_bytes=max_file_bytes())
+
+    now = _now()
+    ds.insert('person_documents', {
+        'person_id': int(request['requester_party_id']),
+        'document_type_code': document_type_code,
+        'document_no': document_no,
+        'issue_date': issue_date.isoformat(),
+        'expiry_date': expiry.isoformat() if expiry else None,
+        'issuing_authority': issuer_name,
+        'document_ref': blob.storage_key,
+        'status': 'active',
+        'is_sensitive': 0,
+        'verify_code': verify_code,
+        'template_code': resolved,
+        'source_request_id': request_id,
+        'issued_for_purpose': purpose_code,
+        'created_at': now,
+        'updated_at': now,
+    })
+    return 1
+
+
+def _employee_id_for_party(ds, party_id: int) -> Optional[int]:
+    profile = _scoped_one(
+        ds, 'SELECT id FROM person_profiles WHERE party_id = ?',
+        [int(party_id)], 'person_profiles')
+    if profile is None:
+        return None
+    employee = _scoped_one(
+        ds,
+        """
+        SELECT id FROM employees
+        WHERE person_profile_id = ? AND status IN ('active', 'terminated')
+        ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, id DESC
+        """,
+        [int(profile['id'])], 'employees')
+    return int(employee['id']) if employee else None
+
+
+def _fulfill_qualification_renewal(ds, request: Dict[str, Any],
+                                   line_id: int) -> int:
+    """资质续期履约（§4.5）：新增未核验持有 + 证据；旧行不改。
+
+    幂等键 = ``self_service_request_payloads.result_ref``（已写则跳过）；
+    成功写 ``qualification_holding:{id}``。
+    """
+    payload_row = _payload_row(ds, line_id)
+    if payload_row and payload_row.get('result_ref'):
+        return 0
+    payload = _load_request_payload(ds, line_id)
+    party_id = int(request['requester_party_id'])
+
+    holding_id = payload.get('holding_id')
+    if not holding_id:
+        raise _error('缺少资质持有记录', 'SELF_QUALIFICATION_REQUIRED')
+    holding = _scoped_one(
+        ds,
+        """
+        SELECT id, qualification_code, certificate_no, level, issue_date
+        FROM qualification_holdings
+        WHERE id = ? AND holder_party_id = ?
+        """,
+        [int(holding_id), party_id], 'qualification_holdings')
+    if holding is None:
+        raise _error('资质持有记录不存在或不属于本人',
+                     'SELF_QUALIFICATION_NOT_FOUND')
+
+    issue = _parse_date(payload.get('issue_date'), 'issue_date')
+    expiry = _parse_date(payload.get('expiry_date'), 'expiry_date')
+    if issue is None or expiry is None:
+        raise _error('资质续期需提供发证日期与到期日期',
+                     'SELF_INVALID_DATE_RANGE')
+    if expiry <= issue:
+        raise _error('到期日期必须晚于发证日期', 'SELF_INVALID_DATE_RANGE')
+    original_issue = _parse_date(holding.get('issue_date'), 'issue_date')
+    if original_issue and issue < original_issue:
+        raise _error('发证日期不得早于原持有记录', 'SELF_INVALID_ISSUE_DATE')
+
+    evidence_ref = str(payload.get('evidence_ref') or '').strip()
+    if not evidence_ref:
+        raise _error('缺少证明材料', 'SELF_EVIDENCE_REQUIRED')
+
+    duplicate = _scoped_one(
+        ds,
+        """
+        SELECT id FROM qualification_holdings
+        WHERE holder_party_id = ? AND qualification_code = ? AND issue_date = ?
+        """,
+        [party_id, holding['qualification_code'], issue.isoformat()],
+        'qualification_holdings')
+    if duplicate is not None:
+        raise _error('同一资质在相同发证日期已存在',
+                     'SELF_QUALIFICATION_DUPLICATE')
+
+    now = _now()
+    new_id = ds.insert('qualification_holdings', {
+        'holder_party_id': party_id,
+        'holder_ref_id': _employee_id_for_party(ds, party_id),
+        'qualification_code': holding['qualification_code'],
+        'certificate_no': payload.get('certificate_no')
+        or holding.get('certificate_no'),
+        'level': payload.get('level') or holding.get('level'),
+        'issue_date': issue.isoformat(),
+        'expiry_date': expiry.isoformat(),
+        'status': 'unverified',
+        'verification_status': 'pending',
+        'verification_source': 'self',
+        'next_review_date': expiry.isoformat(),
+        'source': 'self_report',
+        'created_at': now,
+        'updated_at': now,
+    })
+    ds.insert('qualification_evidences', {
+        'holding_id': int(new_id),
+        'evidence_type': 'certificate_scan',
+        'document_ref': evidence_ref,
+        'captured_at': now,
+        'created_at': now,
+        'updated_at': now,
+    })
+    ds.update('self_service_request_payloads', int(payload_row['id']),
+              {'result_ref': 'qualification_holding:%d' % int(new_id)})
+    return 1
+
+
 def fulfill_request(ds, request_id: int, *, approved_at: Optional[date] = None,
                     storage=None) -> Dict[str, Any]:
     """按明细履约并置 completed；已 applied 的明细跳过（幂等）。"""
     from meta.services.self_service_handlers import (
-        fulfill_employment_certificate, fulfill_profile_change, get_handler)
+        fulfill_profile_change, get_handler)
 
     with ds.transaction():
         request = _scoped_one(
@@ -954,7 +1571,7 @@ def fulfill_request(ds, request_id: int, *, approved_at: Optional[date] = None,
             if handler is None:
                 raise _error('目录项缺少履约执行器: %s'
                              % (catalog.get('code') or '-'),
-                             'SELF_HANDLER_UNSUPPORTED')
+                             'SELF_HANDLER_MISSING', 503)
             if handler.change_targets:
                 if not pending:
                     continue
@@ -963,13 +1580,12 @@ def fulfill_request(ds, request_id: int, *, approved_at: Optional[date] = None,
                     _build_handler_changes(pending), effective)
                 written += int(result.get('target_rows_written') or 0)
             elif handler.document_type_code:
-                name, employee_no = _scoped_employee_identity(
-                    ds, int(request['requester_party_id']))
-                fulfill_employment_certificate(
-                    ds, request, approved_at=approved,
-                    employee_name=name, employee_no=employee_no,
-                    storage=storage)
-                written += 1
+                written += _fulfill_certificate(
+                    ds, request, int(line['line_id']),
+                    handler.document_type_code, effective, storage)
+            elif handler.catalog_code == RENEWAL_CATALOG_CODE:
+                written += _fulfill_qualification_renewal(
+                    ds, request, int(line['line_id']))
             applied_at = _now()
             for row in pending:
                 _scoped_execute(
@@ -991,20 +1607,46 @@ def fulfill_request(ds, request_id: int, *, approved_at: Optional[date] = None,
 
 # ---------------------------------------------------------------- 读接口（T5）
 
-def list_catalog(ds) -> List[Dict[str, Any]]:
-    """上架且具备履约执行器的自助目录项（P0 = HR 两项）。"""
-    from meta.services.self_service_handlers import HANDLERS
+def list_catalog(ds, ctx: Optional[SelfContext] = None) -> List[Dict[str, Any]]:
+    """上架目录项 + 可用性标记（不再静默过滤缺失 handler 的项）。
+
+    available = handler 存在 且 handler.is_available(ds, ctx)；
+    active 但无 handler 的目录项记 ERROR 日志并置 available=false。
+    """
+    from meta.services.self_service_handlers import get_handler
 
     rows = _scoped_query(
         ds,
         """
-        SELECT id, code, name, requires_approval, default_priority
+        SELECT id, code, name, requires_approval, default_priority,
+               payload_schema
         FROM service_catalog_items
         WHERE status = 'active'
         ORDER BY id
         """,
         [], 'service_catalog_items')
-    return [row for row in rows if row.get('code') in HANDLERS]
+    items: List[Dict[str, Any]] = []
+    terminated = (ctx is not None
+                  and (ctx.employment_status or 'active') == 'terminated')
+    for row in rows:
+        code = row.get('code') or ''
+        handler = get_handler(code)
+        if handler is None:
+            _LOGGER.error('自助目录项缺少履约执行器: %s', code)
+            available = False
+        else:
+            available = bool(handler.is_available(ds, ctx))
+        if ctx is not None:
+            if terminated:
+                available = (code == EXIT_CERT_CATALOG_CODE
+                             and exit_cert_window_open(ds, ctx))
+            elif code == EXIT_CERT_CATALOG_CODE:
+                available = False
+        item = dict(row)
+        item['payload_schema'] = _parse_payload_schema(row.get('payload_schema'))
+        item['available'] = available
+        items.append(item)
+    return items
 
 
 def list_requests(ds, ctx: SelfContext, *, status: Optional[str] = None,
@@ -1034,6 +1676,55 @@ def list_requests(ds, ctx: SelfContext, *, status: Optional[str] = None,
         params, 'service_requests')
     next_cursor = rows[-1]['id'] if len(rows) == size else None
     return {'items': rows, 'next_cursor': next_cursor}
+
+
+def list_qualifications(ds, ctx: SelfContext) -> List[Dict[str, Any]]:
+    """本人资质持有列表（只读）；离职上下文返回空列表（§4.2）。"""
+    if (ctx.employment_status or 'active') != 'active':
+        return []
+
+    holding_cond, holding_params = tenant_condition(
+        'qualification_holdings', ds, column_prefix='h.')
+    def_cond, def_params = tenant_condition(
+        'qualification_defs', ds, column_prefix='d.')
+    where = ['h.holder_party_id = ?']
+    params: List[Any] = [ctx.party_id]
+    if holding_cond:
+        where.append(holding_cond)
+        params.extend(holding_params)
+    if def_cond:
+        where.append(def_cond)
+        params.extend(def_params)
+    rows = _fetch_all(
+        ds,
+        """
+        SELECT h.id, h.qualification_code, h.level, h.issue_date,
+               h.expiry_date, h.status, d.name AS name
+        FROM qualification_holdings h
+        LEFT JOIN qualification_defs d ON d.code = h.qualification_code
+        WHERE %s
+        ORDER BY h.expiry_date IS NULL, h.expiry_date, h.id DESC
+        """ % ' AND '.join(where),
+        tuple(params))
+
+    today = date.today()
+    items: List[Dict[str, Any]] = []
+    for row in rows:
+        try:
+            expiry = _parse_date(row.get('expiry_date'), 'expiry_date')
+        except SelfServiceError:
+            expiry = None
+        items.append({
+            'id': int(row['id']),
+            'qualification_code': row.get('qualification_code'),
+            'name': row.get('name') or row.get('qualification_code'),
+            'level': row.get('level'),
+            'issue_date': row.get('issue_date'),
+            'expiry_date': row.get('expiry_date'),
+            'status': row.get('status'),
+            'days_to_expiry': (expiry - today).days if expiry else None,
+        })
+    return items
 
 
 def _current_values(ds, details: List[Dict[str, Any]]) -> None:
@@ -1123,19 +1814,16 @@ def request_detail(ds, ctx: SelfContext,
         """,
         [_SERVICE_REQUEST_OBJECT, int(request_id)], 'tasks')
 
-    from meta.services.self_service_handlers import (
-        DOC_TYPE_EMPLOYMENT_CERTIFICATE)
-
     documents = _scoped_query(
         ds,
         """
         SELECT id, document_type_code, document_no, issue_date,
                expiry_date, status
         FROM person_documents
-        WHERE person_id = ? AND document_type_code = ?
+        WHERE person_id = ? AND source_request_id = ?
         ORDER BY id DESC
         """,
-        [int(ctx.party_id), DOC_TYPE_EMPLOYMENT_CERTIFICATE],
+        [int(ctx.party_id), int(request_id)],
         'person_documents')
 
     return {'request': request, 'lines': lines, 'tasks': tasks,
@@ -1144,24 +1832,43 @@ def request_detail(ds, ctx: SelfContext,
 
 def document_for_download(ds, ctx: SelfContext, request_id: int,
                           document_id: int) -> Dict[str, Any]:
-    """下载前校验：申请归属本人 + 文书归属本人，返回存储引用。"""
+    """下载前校验：申请归属本人 + 文档归属本人 + 文档↔申请强归属（§7.3）。
+
+    历史文档 ``source_request_id`` 为空时退回人员归属校验，并标记 ``legacy``。
+    """
     request = _scoped_one(
         ds,
         """
-        SELECT id, requester_party_id FROM service_requests WHERE id = ?
+        SELECT id, requester_party_id, status FROM service_requests WHERE id = ?
         """,
         [int(request_id)], 'service_requests')
     if request is None or int(request.get('requester_party_id') or 0) != \
             int(ctx.party_id):
         raise _error('申请不存在', 'SELF_REQUEST_NOT_FOUND', 404)
+    if request.get('status') != 'completed':
+        # 未完成申请不提供文书下载（任务卡 T10），按不存在处理避免泄露状态
+        raise _error('文书不存在', 'SELF_DOCUMENT_NOT_FOUND', 404)
     document = _scoped_one(
         ds,
         """
-        SELECT id, person_id, document_no, document_ref
+        SELECT id, person_id, document_no, document_ref, document_type_code,
+               source_request_id
         FROM person_documents WHERE id = ?
         """,
         [int(document_id)], 'person_documents')
     if document is None or int(document.get('person_id') or 0) != \
             int(ctx.party_id) or not document.get('document_ref'):
         raise _error('文书不存在', 'SELF_DOCUMENT_NOT_FOUND', 404)
+    source_request_id = document.get('source_request_id')
+    legacy = source_request_id in (None, '')
+    if not legacy and int(source_request_id) != int(request_id):
+        raise _error('文书不存在', 'SELF_DOCUMENT_NOT_FOUND', 404)
+    type_row = _scoped_one(
+        ds,
+        """
+        SELECT name FROM person_document_types WHERE code = ?
+        """,
+        [document.get('document_type_code')], 'person_document_types')
+    document['type_name'] = (type_row or {}).get('name')
+    document['legacy'] = legacy
     return document

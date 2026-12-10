@@ -24,8 +24,18 @@ export const selfServiceApi = {
   listRequests: (params = {}) => apiV1.get('/self/requests', { params }),
   getRequest: (id) => apiV1.get(`/self/requests/${id}`),
   cancelRequest: (id) => apiV1.post(`/self/requests/${id}/cancel`),
+  listQualifications: () => apiV1.get('/self/qualifications'),
   downloadDocument: (id, documentId) =>
     apiV1.download(`/self/requests/${id}/documents/${documentId}/download`)
+}
+
+/**
+ * 公开文书核验（无需登录，零 PII）
+ * 依据: P1 规格 §6 / GET /api/v1/public/documents/verify/<code>
+ */
+export const publicVerifyApi = {
+  verifyDocument: (code) =>
+    apiV1.get(`/public/documents/verify/${encodeURIComponent(code)}`)
 }
 
 export function setOnUnauthorized(callback) {

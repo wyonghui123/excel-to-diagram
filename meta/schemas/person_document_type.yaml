@@ -1,0 +1,252 @@
+# ============================================
+# 人员文档类型（person_document_type）— HCM 员工自助门户 P1
+# 依据: docs/specs/spec-hcm-self-service-portal-p1-2026-12-10.md §1.5 / P1-K19 / §2.2
+#       docs/specs/tasks-hcm-self-service-portal-p1-2026-12-10.md §2 T1
+#
+# 定位: 文档类型的**唯一真源**（number_prefix / validity_months / template_code / category /
+#       is_self_service / status）。服务目录项、handler、模板解析与
+#       person_documents.document_type_code 一律引用本对象 code。
+#
+# 边界:
+#   ① 禁止在 Python 常量、目录项或模板文件另存类型属性（P1-K19）。
+#   ② person_documents.document_type_code 为 loose 引用；不建物理外键。
+#   ③ is_self_service=false 的类型不允许被自助目录项引用（防 HR 内部文书误开）。
+#   ④ 典型行由 v484 迁移按业务键幂等播种，不在代码内硬编码默认属性。
+# ============================================
+
+id: person_document_type
+name: 人员文档类型
+table_name: person_document_types
+description: 人员文档类型注册表（编号前缀 / 有效期 / 模板 / 分类 / 自助可用性）
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 人员文档类型
+  category: core_entity
+  business_key: [code]
+  display_name_field: name
+  aliases:
+    - 人员文档类型
+    - 证明类型
+    - Person Document Type
+    - Document Type Registry
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: person_documents
+      foreign_key: document_type_code
+      message: 该文档类型已被人员文档引用，请停用类型而不是删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 类型编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 64
+    pattern: "^[a-z][a-z0-9_]*$"
+    description: 文档类型唯一编码（小写蛇形，如 employment_certificate）
+    semantics:
+      meaning: 文档类型业务编码；全系统引用此值
+      business_key: true
+      immutable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: name
+    name: 类型名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 100
+    description: 文档类型显示名称（证书标题与下载文件名同源）
+    semantics:
+      meaning: 文档类型显示名称
+      display_name: true
+      searchable: true
+      data_category: text
+    ui:
+      widget: input
+
+  - id: category
+    name: 类型分类
+    type: string
+    db_column: category
+    required: true
+    default: certificate
+    max_length: 32
+    description: 类型分类（certificate=可自助出具的证明 / contract=合同类 / other=其他）
+    value_help:
+      source:
+        type: enum
+        enum_type_id: person_document_type_category
+    enum_values:
+      - value: certificate
+        label: 证明
+        color: primary
+        is_initial: true
+      - value: contract
+        label: 合同
+        color: success
+      - value: other
+        label: 其他
+        color: info
+    semantics:
+      meaning: 文档类型分类
+      filterable: true
+      filter_type: enum
+      filter_label: 类型分类
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: number_prefix
+    name: 编号前缀
+    type: string
+    db_column: number_prefix
+    required: true
+    max_length: 16
+    description: 证明编号前缀（document_no = 前缀-申请编号）；全表唯一
+    semantics:
+      meaning: 证明编号前缀；与申请编号拼接且同申请重复履约产出同一编号
+      data_category: code
+      hint: 只用于出证编号派生，不参与列表过滤
+    ui:
+      widget: input
+
+  - id: validity_months
+    name: 有效期（月）
+    type: integer
+    db_column: validity_months
+    nullable: true
+    description: 自签发日起的有效月数；空表示长期有效
+    semantics:
+      meaning: 类型级有效期规则；已签发文档的 expiry_date 是签发快照，不按此回算
+    ui:
+      widget: number
+
+  - id: template_code
+    name: 模板编码
+    type: string
+    db_column: template_code
+    required: true
+    max_length: 64
+    description: 基础模板标识（如 employment_certificate.v1），渲染时按语言解析为 {template_code}.{language}
+    semantics:
+      meaning: 渲染模板基础标识；模板文本集中在 certificate_templates
+      data_category: code
+      hint: 不设 value_help（模板版本随发布前进，引用会失真）
+    ui:
+      widget: input
+
+  - id: is_self_service
+    name: 允许自助申请
+    type: boolean
+    db_column: is_self_service
+    required: true
+    default: false
+    description: 是否允许被员工自助目录项引用；false 仅限 HR 内部使用
+    semantics:
+      meaning: 自助服务可用性开关
+    ui:
+      widget: switch
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 16
+    description: 类型启停状态（inactive 不可被新申请引用，历史文档保留）
+    value_help:
+      source:
+        type: enum
+        enum_type_id: person_document_type_status
+    enum_values:
+      - value: active
+        label: 启用
+        color: success
+        category: active
+        is_initial: true
+      - value: inactive
+        label: 停用
+        color: info
+        category: inactive
+    semantics:
+      meaning: 文档类型启停状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: uidx_person_document_type_code
+  - fields: [number_prefix]
+    unique: true
+    name: uidx_person_document_type_number_prefix
+  - fields: [status]
+    name: idx_person_document_type_status
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true

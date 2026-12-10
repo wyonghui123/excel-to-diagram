@@ -371,6 +371,7 @@
           "^compliance_record_service$",
           "^external_worker",
           "^person_credential_service$",
+          "^person_document_type_registry$",
           "^party_scope_service",
           "^assignment_",
           "^qualification_recertification_service$",
@@ -390,6 +391,7 @@
           "^hierarchies",
           "^person_profile",
           "^person_",
+          "^self_service_request_payload$",
           "^dependent",
           "^assignment",
           "^employment",
@@ -1219,6 +1221,12 @@
         "layer": "L1",
         "owner": "platform",
         "since": "2026-12-06"
+      },
+      "person_document_type_registry": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-10"
       },
       "pii": {
         "domain": "P02",
@@ -2078,8 +2086,10 @@
           "^doc_flow_",
           "^document_extraction",
           "^document_invariants$",
+          "^document_seal$",
           "^document_text_normalize$",
           "^document_type_guard_service$",
+          "^document_verification_service$",
           "^draft_batch_save$",
           "^field_",
           "^function_",
@@ -2153,6 +2163,7 @@
           "^employee_mobility_service$",
           "^employee_lifecycle",
           "^employee_self_service_service$",
+          "^person_document_type_registry$",
           "^self_service_",
           "^assignment_package_service$",
           "^assignment_permission_grant_service$",

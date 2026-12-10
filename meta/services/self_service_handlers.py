@@ -1,8 +1,10 @@
-"""员工自助申请处理器（P0）。
+"""员工自助申请处理器（P1）。
 
-依据: docs/specs/spec-hcm-employee-self-service-portal-2026-12-09.md §4.2 / §10.6
-      docs/specs/tasks-hcm-self-service-portal-2026-12-09.md T3b
-定位: 目录项 code → 履约执行器的注册表。P0 只支持档案变更与在职证明两类。
+依据: docs/specs/spec-hcm-self-service-portal-p1-2026-12-10.md §2.2
+      docs/specs/tasks-hcm-self-service-portal-p1-2026-12-10.md T5
+定位: 目录项 code → 履约绑定（变更目标 / 文档类型）+ 可用性谓词。
+      handler 只做「绑定 + 可用性」：类型属性（前缀 / 有效期 / 模板）一律读
+      person_document_type 注册表（K19），字段校验走 payload_schema（K20）。
 
 口径:
   ① 白名单是**业务配置**（员工允许自助修改的字段），来自本文件；
@@ -14,18 +16,14 @@
 
 from __future__ import annotations
 
-import html
-import io
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any, Dict, Mapping, Optional, Tuple
 
+from meta.core.metadata_resolver import MetadataResolver
 from meta.core.tenant_sql_guard import apply_tenant_scope
 
-#: 在职证明文档类型码（P0 平台无 person_document_type 码表，先登记常量）
-DOC_TYPE_EMPLOYMENT_CERTIFICATE = 'employment_certificate'
-
-#: 档案变更 P0 白名单：target_object → {动作 → 允许字段}
+#: 档案变更 P1 白名单：target_object → {动作 → 允许字段}
 PROFILE_CHANGE_TARGETS: Dict[str, Dict[str, Tuple[str, ...]]] = {
     'person_contact': {
         'create': ('contact_type', 'value', 'country_code', 'is_primary'),
@@ -58,22 +56,28 @@ _EFFECTIVE_COLUMNS: Dict[str, Tuple[str, ...]] = {
     ),
 }
 
+#: 表名静态可解析（L1 护栏）：MetadataResolver 声明优先，否则回退字面量。
+_CONTACT_TABLE = MetadataResolver.table_name('person_contact', 'person_contacts')
+_DEPENDENT_TABLE = MetadataResolver.table_name('dependent', 'dependents')
+
 _TARGET_TABLES = {
-    'person_contact': 'person_contacts',
-    'dependent': 'dependents',
+    'person_contact': _CONTACT_TABLE,
+    'dependent': _DEPENDENT_TABLE,
 }
 
 
 @dataclass(frozen=True)
 class HandlerSpec:
-    """目录项履约契约。"""
+    """目录项履约契约：绑定 + 可用性。"""
 
     catalog_code: str
     #: target_object → {动作 → 允许字段}；空 = 非变更类
     change_targets: Mapping[str, Mapping[str, Tuple[str, ...]]] = field(
         default_factory=dict)
-    #: 非变更类履约产出的文档类型码（空 = 不产出文档）
+    #: 非空 = 产证明；指向 person_document_type.code（类型属性只来自注册表）
     document_type_code: str = ''
+    #: 收入证明：依赖外部收入数据源端口，未接入即目录不可用（P1-K13）
+    requires_income_provider: bool = False
 
     def allowed_fields(self, target_object: str, action: str) -> Tuple[str, ...]:
         return tuple(self.change_targets.get(target_object, {}).get(action, ()))
@@ -83,11 +87,32 @@ class HandlerSpec:
             self.change_targets.get(target_object, {}).get(
                 'required_on_create', ()))
 
+    def is_available(self, ds, ctx) -> bool:
+        """可用性谓词：证明类要求类型注册 / 启用 / 开放自助；其余恒可用。"""
+        if self.requires_income_provider:
+            from meta.services.income_statement_provider import (
+                get_income_provider)
+
+            if not get_income_provider(ds).is_available():
+                return False
+        if not self.document_type_code:
+            return True
+        from meta.services.person_document_type_registry import (
+            is_document_type_usable)
+
+        return is_document_type_usable(ds, self.document_type_code)
+
 
 HANDLERS: Dict[str, HandlerSpec] = {
     'HR_PROFILE_CHANGE': HandlerSpec('HR_PROFILE_CHANGE', PROFILE_CHANGE_TARGETS),
     'HR_EMPLOYMENT_CERT': HandlerSpec(
-        'HR_EMPLOYMENT_CERT', {}, DOC_TYPE_EMPLOYMENT_CERTIFICATE),
+        'HR_EMPLOYMENT_CERT', {}, 'employment_certificate'),
+    'HR_INCOME_CERT': HandlerSpec(
+        'HR_INCOME_CERT', {}, 'income_certificate',
+        requires_income_provider=True),
+    'HR_EXIT_CERT': HandlerSpec(
+        'HR_EXIT_CERT', {}, 'exit_certificate'),
+    'HR_QUALIFICATION_RENEWAL': HandlerSpec('HR_QUALIFICATION_RENEWAL'),
 }
 
 
@@ -136,6 +161,22 @@ def _scoped(ds, sql: str, params, table: str) -> Tuple[str, list]:
     return apply_tenant_scope(sql, params, table, data_source=ds)
 
 
+def _end_effective(ds, target_object: str, target_id: int, end: str) -> None:
+    """结束旧生效行（表名走模块常量，保证静态可解析）。"""
+    if target_object == 'person_contact':
+        ds.update(_CONTACT_TABLE, target_id, {'effective_end_date': end})
+    else:
+        ds.update(_DEPENDENT_TABLE, target_id, {'effective_end_date': end})
+
+
+def _insert_effective(ds, target_object: str, row: Dict[str, Any]) -> None:
+    """插入新生效行（表名走模块常量，保证静态可解析）。"""
+    if target_object == 'person_contact':
+        ds.insert(_CONTACT_TABLE, row)
+    else:
+        ds.insert(_DEPENDENT_TABLE, row)
+
+
 # --------------------------------------------------------------- 履约执行器
 
 def fulfill_profile_change(
@@ -172,7 +213,7 @@ def fulfill_profile_change(
                 _fail('变更目标不存在或不属于当前员工: %s#%s'
                       % (target_object, target_id),
                       'SELF_CHANGE_TARGET_NOT_FOUND', 404)
-            ds.update(table, target_id, {'effective_end_date': end})
+            _end_effective(ds, target_object, target_id, end)
             row = {name: old.get(name) for name in columns}
             row.update(patch)
             row['effective_start_date'] = start
@@ -180,11 +221,10 @@ def fulfill_profile_change(
             if target_object == 'person_contact':
                 # 自助修改后需 HR 重新核验
                 row['is_verified'] = 0
-            ds.insert(table, row)
+            _insert_effective(ds, target_object, row)
             written += 1
 
     for target_object, rows in creates.items():
-        table = _TARGET_TABLES[target_object]
         columns = _EFFECTIVE_COLUMNS[target_object]
         for data in rows:
             row = {name: data.get(name) for name in columns if name in data}
@@ -193,66 +233,6 @@ def fulfill_profile_change(
             row['effective_end_date'] = None
             if target_object == 'person_contact':
                 row['is_verified'] = 0
-            ds.insert(table, row)
+            _insert_effective(ds, target_object, row)
             written += 1
     return {'target_rows_written': written}
-
-
-def _add_one_year(value: date) -> date:
-    try:
-        return value.replace(year=value.year + 1)
-    except ValueError:  # 2 月 29 日
-        return value.replace(year=value.year + 1, day=28)
-
-
-def _render_certificate_html(request: Dict[str, Any],
-                             employee_name: str, employee_no: str,
-                             issued_on: date) -> bytes:
-    body = """<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8">
-<title>在职证明</title></head><body>
-<h1>在职证明</h1>
-<p>兹证明 {name}（工号 {no}）目前在本单位在职，特此证明。</p>
-<p>证明编号：{request_no}</p>
-<p>开具日期：{issued}</p>
-</body></html>""".format(
-        name=html.escape(employee_name or ''),
-        no=html.escape(employee_no or ''),
-        request_no=html.escape(request.get('request_no') or ''),
-        issued=issued_on.isoformat(),
-    )
-    return body.encode('utf-8')
-
-
-def fulfill_employment_certificate(
-        ds, request: Dict[str, Any], *,
-        approved_at: date,
-        employee_name: str = '',
-        employee_no: str = '',
-        storage=None) -> Dict[str, Any]:
-    """在职证明履约：生成文书并写入 person_documents（document_ref = 存储 key）。"""
-    from meta.services.attachment_storage import get_storage
-
-    backend = storage or get_storage()
-    content = _render_certificate_html(
-        request, employee_name, employee_no, approved_at)
-    blob = backend.save(io.BytesIO(content), max_bytes=2 * 1024 * 1024)
-    person_id = request.get('requester_party_id')
-    if not person_id:
-        _fail('申请缺少请求人，无法开具证明',
-              'SELF_CERT_MISSING_REQUESTER', 422)
-    document_id = ds.insert('person_documents', {
-        'person_id': person_id,
-        'document_type_code': DOC_TYPE_EMPLOYMENT_CERTIFICATE,
-        'document_no': 'EC-%s' % (request.get('request_no') or request['id']),
-        'issue_date': approved_at.isoformat(),
-        'expiry_date': _add_one_year(approved_at).isoformat(),
-        'document_ref': blob.storage_key,
-        'status': 'active',
-        'is_sensitive': 0,
-    })
-    return {
-        'document_id': document_id,
-        'document_type_code': DOC_TYPE_EMPLOYMENT_CERTIFICATE,
-        'document_ref': blob.storage_key,
-    }

@@ -37,6 +37,64 @@
         <el-form-item label="期望完成日">
           <el-date-picker v-model="form.need_date" type="date" value-format="YYYY-MM-DD" style="width: 220px" />
         </el-form-item>
+
+        <!-- 证明/续期表单：字段定义来自目录 payload_schema，前端不写字段常量 -->
+        <template v-if="hasPayload">
+          <el-divider content-position="left">证明信息</el-divider>
+          <el-form-item
+            v-for="field in visibleFields"
+            :key="field.key"
+            :label="field.label"
+            :required="isFieldRequired(field)"
+          >
+            <el-select
+              v-if="isEnumField(field)"
+              v-model="form.payload[field.key]"
+              placeholder="请选择"
+              style="width: 320px"
+            >
+              <el-option
+                v-for="option in enumOptions(field)"
+                :key="option.value"
+                :label="option.label"
+                :value="option.value"
+              />
+            </el-select>
+            <el-select
+              v-else-if="field.type === 'ref'"
+              v-model="form.payload[field.key]"
+              placeholder="请选择"
+              style="width: 360px"
+            >
+              <el-option
+                v-for="row in holdings"
+                :key="row.id"
+                :label="holdingLabel(row)"
+                :value="row.id"
+              />
+            </el-select>
+            <el-date-picker
+              v-else-if="field.type === 'date'"
+              v-model="form.payload[field.key]"
+              type="date"
+              value-format="YYYY-MM-DD"
+              style="width: 220px"
+            />
+            <el-switch
+              v-else-if="field.type === 'bool'"
+              v-model="form.payload[field.key]"
+            />
+            <el-input
+              v-else
+              v-model="form.payload[field.key]"
+              :maxlength="field.max_length || undefined"
+              :type="field.type === 'text' ? 'textarea' : 'text'"
+              :rows="3"
+              :placeholder="field.pattern ? '附件存储路径（attachments/...）' : ''"
+              style="width: 420px"
+            />
+          </el-form-item>
+        </template>
       </el-form>
     </AppCard>
 
@@ -125,12 +183,26 @@ const UPDATE_FIELDS = {
   ]
 }
 
+// 仅枚举展示文案；字段定义/必填/长度仍以后端 payload_schema 为唯一真源
+const ENUM_LABELS = {
+  cert_purpose: {
+    housing_fund: '公积金',
+    visa: '签证',
+    rental: '租房',
+    schooling: '入学',
+    background_check: '背景调查',
+    other: '其他'
+  },
+  language: { zh: '中文', en: 'English' }
+}
+
 const route = useRoute()
 const router = useRouter()
 const { success: showSuccess, error: showError } = useMessage()
 
 const catalog = ref([])
 const profile = ref({})
+const holdings = ref([])
 const loadingCatalog = ref(true)
 const catalogError = ref('')
 const submitting = ref(false)
@@ -140,10 +212,87 @@ const form = ref({
   title: '',
   description: '',
   need_date: '',
+  payload: {},
   changes: []
 })
 
 const needsChanges = computed(() => form.value.catalog_code === 'HR_PROFILE_CHANGE')
+
+const activeItem = computed(
+  () => catalog.value.find((entry) => entry.code === form.value.catalog_code) || null
+)
+
+const payloadFields = computed(() => activeItem.value?.payload_schema?.fields || [])
+
+const hasPayload = computed(() => payloadFields.value.length > 0)
+
+const visibleFields = computed(
+  () => payloadFields.value.filter((field) => isFieldVisible(field))
+)
+
+function isFieldVisible(field) {
+  const rule = field.required_when
+  if (!rule) return true
+  return String(form.value.payload?.[rule.field] ?? '') === String(rule.eq)
+}
+
+function isFieldRequired(field) {
+  return Boolean(field.required || field.required_when)
+}
+
+function isEnumField(field) {
+  return field.type === 'enum' || field.type === 'enum_type'
+}
+
+function enumLabel(field, value) {
+  const labels = ENUM_LABELS[field.enum_type] || {}
+  if (labels[value]) return labels[value]
+  if (value === 'other') return '其他'
+  return value
+}
+
+function enumOptions(field) {
+  const values = Array.isArray(field.enum)
+    ? field.enum
+    : Object.keys(ENUM_LABELS[field.enum_type] || {})
+  const options = values.map((value) => ({ value, label: enumLabel(field, value) }))
+  if (field.allow_other && !options.some((option) => option.value === 'other')) {
+    options.push({ value: 'other', label: '其他' })
+  }
+  return options
+}
+
+function holdingLabel(row) {
+  const name = row.name || row.qualification_code
+  const extra = [row.level, row.expiry_date ? `至 ${row.expiry_date}` : '长期']
+    .filter(Boolean)
+    .join(' · ')
+  return extra ? `${name}（${extra}）` : name
+}
+
+function initPayload() {
+  const payload = {}
+  payloadFields.value.forEach((field) => {
+    if (field.default !== undefined) payload[field.key] = field.default
+    else if (field.type === 'bool') payload[field.key] = false
+  })
+  form.value.payload = payload
+}
+
+async function loadHoldings() {
+  const result = await selfServiceApi.listQualifications()
+  if (result.success) holdings.value = result.data?.items || []
+}
+
+function buildPayload() {
+  const payload = {}
+  visibleFields.value.forEach((field) => {
+    const value = form.value.payload?.[field.key]
+    if (value === null || value === undefined || value === '') return
+    payload[field.key] = field.type === 'ref' ? Number(value) : value
+  })
+  return payload
+}
 
 function targetOptions(targetObject) {
   if (targetObject === 'person_contact') {
@@ -197,6 +346,8 @@ function onCatalogChange() {
   const item = catalog.value.find((entry) => entry.code === form.value.catalog_code)
   if (item) form.value.title = form.value.title || item.name
   if (!needsChanges.value) form.value.changes = []
+  initPayload()
+  if (payloadFields.value.some((field) => field.type === 'ref')) loadHoldings()
 }
 
 function buildChanges() {
@@ -231,6 +382,13 @@ async function submit() {
     showError('请至少添加一条变更明细')
     return
   }
+  for (const field of visibleFields.value) {
+    const value = form.value.payload?.[field.key]
+    if (isFieldRequired(field) && (value === undefined || value === null || value === '')) {
+      showError(`请填写${field.label}`)
+      return
+    }
+  }
   submitting.value = true
   try {
     const result = await selfServiceApi.createRequest({
@@ -238,6 +396,7 @@ async function submit() {
       title: form.value.title,
       description: form.value.description || null,
       need_date: form.value.need_date || null,
+      payload: hasPayload.value ? buildPayload() : undefined,
       changes: needsChanges.value ? buildChanges() : []
     })
     if (!result.success) {
@@ -278,6 +437,10 @@ async function load() {
       form.value.catalog_code = catalog.value[0].code
     }
     onCatalogChange()
+    const presetHolding = Number(route.query.holding || 0)
+    if (presetHolding && payloadFields.value.some((field) => field.key === 'holding_id')) {
+      form.value.payload.holding_id = presetHolding
+    }
   } catch (error) {
     catalogError.value = error?.message || '服务目录加载失败'
   } finally {
