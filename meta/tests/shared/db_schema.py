@@ -97,11 +97,9 @@ def build_sqlite_template(tmp_path_factory, tag, prepare, filename="template.db"
     return path
 
 
-def copy_sqlite_template(template, dest):
-    """复制模板库到 ``dest`` 并返回其 DataSource（用例间仍完全隔离）。"""
+def copy_sqlite_file(template, dest):
+    """复制模板库文件到 ``dest``（不打开 DataSource，供裸 ``sqlite3`` 夹具使用）。"""
     import sqlite3
-
-    from meta.core.datasource import get_data_source
 
     src = sqlite3.connect(str(template))
     try:
@@ -112,4 +110,12 @@ def copy_sqlite_template(template, dest):
             dst.close()
     finally:
         src.close()
+    return dest
+
+
+def copy_sqlite_template(template, dest):
+    """复制模板库到 ``dest`` 并返回其 DataSource（用例间仍完全隔离）。"""
+    from meta.core.datasource import get_data_source
+
+    copy_sqlite_file(template, dest)
     return get_data_source("sqlite", database=str(dest))

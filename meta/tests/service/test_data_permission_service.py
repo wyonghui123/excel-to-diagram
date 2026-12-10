@@ -13,7 +13,6 @@ pytestmark = pytest.mark.integration
 import sys
 import os
 import sqlite3
-import tempfile
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, _PROJECT_ROOT)
@@ -23,15 +22,7 @@ from meta.services.data_permission_service import DataPermissionService
 
 # ============== Schema Fixtures ==============
 
-@pytest.fixture
-def ds():
-    """完整 schema（含 hierarchy 6 张表 + 权限 3 张表）"""
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_path = db_file.name
-    db_file.close()
-    conn = sqlite3.connect(db_path)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.executescript("""
+_SCHEMA_SQL = """
         -- 用户/组/角色
         CREATE TABLE users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -143,29 +134,50 @@ def ds():
             ('sub_domain', '子领域', 'sub_domain_id'),
             ('service_module', '服务模块', 'service_module_id'),
             ('business_object', '业务对象', 'business_object_id');
-    """)
-    conn.commit()
+    """
 
-    class MockDS:
-        def __init__(self, connection):
-            self._conn = connection
-        def execute(self, sql, params=None):
-            cursor = self._conn.cursor()
-            if params:
-                cursor.execute(sql, params)
-            else:
-                cursor.execute(sql)
-            self._conn.commit()
-            return cursor
-        def commit(self):
-            self._conn.commit()
 
-    yield MockDS(conn)
-    conn.close()
+class _MockDS:
+    def __init__(self, connection):
+        self._conn = connection
+
+    def execute(self, sql, params=None):
+        cursor = self._conn.cursor()
+        if params:
+            cursor.execute(sql, params)
+        else:
+            cursor.execute(sql)
+        self._conn.commit()
+        return cursor
+
+    def commit(self):
+        self._conn.commit()
+
+
+@pytest.fixture(scope="module")
+def _data_permission_db_template(tmp_path_factory):
+    """完整 schema（含 hierarchy 6 张表 + 权限 3 张表）建一次，用例复制使用。"""
+    path = tmp_path_factory.mktemp("data_permission_tpl") / "template.db"
+    conn = sqlite3.connect(str(path))
     try:
-        os.unlink(db_path)
-    except OSError:
-        pass
+        conn.executescript(_SCHEMA_SQL)
+        conn.commit()
+    finally:
+        conn.close()
+    return path
+
+
+@pytest.fixture
+def ds(tmp_path, _data_permission_db_template):
+    from meta.tests.shared.db_schema import copy_sqlite_file
+
+    db_path = tmp_path / "data_permission.db"
+    copy_sqlite_file(_data_permission_db_template, db_path)
+    conn = sqlite3.connect(str(db_path))
+    try:
+        yield _MockDS(conn)
+    finally:
+        conn.close()
 
 
 @pytest.fixture

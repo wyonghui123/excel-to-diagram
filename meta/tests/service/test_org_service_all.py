@@ -13,7 +13,6 @@ pytestmark = pytest.mark.integration
 import sys
 import os
 import sqlite3
-import tempfile
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, _PROJECT_ROOT)
@@ -21,15 +20,7 @@ sys.path.insert(0, _PROJECT_ROOT)
 from meta.services.org_service import OrgService
 
 
-@pytest.fixture
-def ds():
-    """完整的真实 schema（参考 meta/schemas/org.yaml）"""
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_path = db_file.name
-    db_file.close()
-    conn = sqlite3.connect(db_path)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.executescript("""
+_SCHEMA_SQL = """
         CREATE TABLE users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT UNIQUE NOT NULL,
@@ -100,31 +91,50 @@ def ds():
             is_denied INTEGER DEFAULT 0,
             permission_level TEXT DEFAULT 'read'
         );
-    """)
-    conn.commit()
+    """
 
-    class MockDS:
-        def __init__(self, connection):
-            self._conn = connection
 
-        def execute(self, sql, params=None):
-            cursor = self._conn.cursor()
-            if params:
-                cursor.execute(sql, params)
-            else:
-                cursor.execute(sql)
-            self._conn.commit()
-            return cursor
+class _MockDS:
+    def __init__(self, connection):
+        self._conn = connection
 
-        def commit(self):
-            self._conn.commit()
+    def execute(self, sql, params=None):
+        cursor = self._conn.cursor()
+        if params:
+            cursor.execute(sql, params)
+        else:
+            cursor.execute(sql)
+        self._conn.commit()
+        return cursor
 
-    yield MockDS(conn)
-    conn.close()
+    def commit(self):
+        self._conn.commit()
+
+
+@pytest.fixture(scope="module")
+def _org_db_template(tmp_path_factory):
+    """建一次完整 schema 模板库（参考 meta/schemas/org.yaml），用例复制使用。"""
+    path = tmp_path_factory.mktemp("org_service_tpl") / "template.db"
+    conn = sqlite3.connect(str(path))
     try:
-        os.unlink(db_path)
-    except OSError:
-        pass
+        conn.executescript(_SCHEMA_SQL)
+        conn.commit()
+    finally:
+        conn.close()
+    return path
+
+
+@pytest.fixture
+def ds(tmp_path, _org_db_template):
+    from meta.tests.shared.db_schema import copy_sqlite_file
+
+    db_path = tmp_path / "org_service.db"
+    copy_sqlite_file(_org_db_template, db_path)
+    conn = sqlite3.connect(str(db_path))
+    try:
+        yield _MockDS(conn)
+    finally:
+        conn.close()
 
 
 @pytest.fixture
