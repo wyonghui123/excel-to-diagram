@@ -369,6 +369,16 @@ class SQLiteConnectionPool:
             self._readers.clear()
             self._available.clear()
 
+            # [TEST-EFF P1-4] 线程本地读连接可能已从 _readers 摘除（recycle 路径），
+            # 但 _thread_connections 仍持有它 → 文件句柄不释放，worker_db 删除
+            # 报 WinError 32。这里兜底关闭并清空映射。
+            for pc in self._thread_connections.values():
+                try:
+                    pc.connection.close()
+                except Exception:
+                    pass
+            self._thread_connections.clear()
+
             if self._writer_conn:
                 try:
                     self._writer_conn.connection.close()

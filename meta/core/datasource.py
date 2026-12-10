@@ -826,6 +826,15 @@ def shutdown_all_data_sources(timeout: float = 30.0,
             except Exception as exc:  # noqa: BLE001
                 result["errors"].append({"db_path": db_path, "error": f"pool: {exc}"})
 
+        # [TEST-EFF P1-4] 适配器级收尾：清空 _connection/_cursor 等引用。
+        # 仅 shutdown 连接池不够 —— 适配器仍持有已关闭连接对象，缓存里
+        # is_connected 仍为 True，且 SQLite 文件句柄可能残留 -> worker_db
+        # 删除报 WinError 32。disconnect() 内部幂等（队列/池已停时直接跳过）。
+        try:
+            ds.disconnect()
+        except Exception as exc:  # noqa: BLE001
+            result["errors"].append({"db_path": db_path, "error": f"disconnect: {exc}"})
+
     _v007_24_logger.info(
         "[§6.5] shutdown orchestration: %d data source(s), %d error(s)",
         result["total"], len(result["errors"]),

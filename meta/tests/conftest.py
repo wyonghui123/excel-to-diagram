@@ -930,8 +930,9 @@ def pytest_sessionfinish(session, exitstatus):
         # [TEST-EFF P0-1] 落盘本会话文件耗时画像（仅经 test.py 入口时有效）
         _persist_durations()
 
-    # [DECORATIVE] v3.18: 清理 worker_db 并执行 WAL checkpoint（防止 DB 损坏）
-    _cleanup_worker_dbs()
+    # [TEST-EFF P1-4] 不在 sessionfinish 清理 worker_db：此时数据源/连接池仍开着，
+    # os.remove 必然 WinError 32（旧实现靠"删不掉就算了"掩盖）。统一挪到
+    # pytest_unconfigure 的 _shutdown_test_resources() 之后清理。
 
 
 def _cleanup_worker_dbs():
