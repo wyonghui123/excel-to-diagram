@@ -216,11 +216,19 @@ def _price(ds, **kwargs):
         item_id=1, qty=1, currency="CNY", **kwargs)
 
 
-@pytest.fixture()
-def db_path(tmp_path):
-    path = tmp_path / "pricing_org.db"
+@pytest.fixture(scope="module")
+def _pricing_schema_template(tmp_path_factory):
+    """定价链路 12 表按 yaml 真建表只建一次（含 registry 重载），用例复制模板。"""
+    path = tmp_path_factory.mktemp("pricing_org_tpl") / "template.db"
     _build_schema(path)
     return path
+
+
+@pytest.fixture()
+def db_path(tmp_path, _pricing_schema_template):
+    from meta.tests.shared.db_schema import copy_sqlite_file
+
+    return copy_sqlite_file(_pricing_schema_template, tmp_path / "pricing_org.db")
 
 
 @pytest.fixture()
@@ -351,9 +359,12 @@ class TestMigrationIdempotency:
         _seed_record(path, record_id=2, table_id=org_table, schema_id=1,
                      keys={"item_id": 1}, rate=50.0)
 
-    def test_two_runs_are_idempotent(self, tmp_path, capsys):
-        db = tmp_path / "migrate_v152.db"
-        _build_schema(db)
+    def test_two_runs_are_idempotent(self, tmp_path, capsys,
+                                     _pricing_schema_template):
+        from meta.tests.shared.db_schema import copy_sqlite_file
+
+        db = copy_sqlite_file(_pricing_schema_template,
+                              tmp_path / "migrate_v152.db")
         self._seed_pre_migration(db)
 
         assert migrate(db) is True
