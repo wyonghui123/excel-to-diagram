@@ -573,6 +573,8 @@ class TestExcelFileContent:
                     content_type='multipart/form-data'
                 )
             assert import_resp.status_code == 200, f"导入 API 返回 {import_resp.status_code}"
+            import_result = json.loads(import_resp.data)
+            assert import_result.get('success') is True, f"导入失败: {import_result}"
         finally:
             if os.path.exists(tmp_path):
                 os.unlink(tmp_path)

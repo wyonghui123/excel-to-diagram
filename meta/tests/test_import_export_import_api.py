@@ -67,32 +67,25 @@ class TestBusinessKeyContext:
             data=json.dumps({
                 'object_type': 'domain',
                 'scope': 'single',
-                'filters': {'version_id': 1}
+                'filters': {'version_id': _first_existing_version_id()}
             }),
             headers=headers
         )
 
-        try:
-
-
-            data = json.loads(response.data)
-
-
-        except (json.JSONDecodeError, ValueError):
-
-
-            data = {}
+        assert response.status_code == 200, f"导出 API 返回 {response.status_code}"
+        data = json.loads(response.data)
+        assert data.get('success') is True, f"导出失败: {data}"
         file_path = data.get('data', {}).get('file_path')
+        assert file_path and os.path.exists(file_path), "导出未返回可读取的文件路径"
 
-        if file_path and os.path.exists(file_path):
-            from openpyxl import load_workbook
-            try:
-                wb = load_workbook(file_path)
-            except Exception:
-                pytest.fail("Export file is corrupted or empty")
+        from openpyxl import load_workbook
+        try:
+            wb = load_workbook(file_path)
+        except Exception:
+            pytest.fail("Export file is corrupted or empty")
 
-            assert '说明' in wb.sheetnames, "Excel should have 说明 sheet"
-            print("[PASS] Export has 说明 sheet (contains metadata)")
+        assert '说明' in wb.sheetnames, "Excel should have 说明 sheet"
+        print("[PASS] Export has 说明 sheet (contains metadata)")
 
     def test_05_meta_sheet_has_context(self, api_client):
         """测试说明 Sheet 包含上下文信息"""
@@ -107,32 +100,25 @@ class TestBusinessKeyContext:
             headers=headers
         )
 
-        try:
-
-
-            data = json.loads(response.data)
-
-
-        except (json.JSONDecodeError, ValueError):
-
-
-            data = {}
+        assert response.status_code == 200, f"导出 API 返回 {response.status_code}"
+        data = json.loads(response.data)
+        assert data.get('success') is True, f"导出失败: {data}"
         file_path = data.get('data', {}).get('file_path')
+        assert file_path and os.path.exists(file_path), "导出未返回可读取的文件路径"
 
-        if file_path and os.path.exists(file_path):
-            from openpyxl import load_workbook
-            wb = load_workbook(file_path)
+        from openpyxl import load_workbook
+        wb = load_workbook(file_path)
 
-            if '说明' in wb.sheetnames:
-                ws = wb['说明']
-                meta = {}
-                for row in ws.iter_rows(min_row=1, max_row=15, max_col=2):
-                    if row[0].value and row[1].value:
-                        meta[str(row[0].value)] = str(row[1].value)
+        assert '说明' in wb.sheetnames, "Excel should have 说明 sheet"
+        ws = wb['说明']
+        meta = {}
+        for row in ws.iter_rows(min_row=1, max_row=15, max_col=2):
+            if row[0].value and row[1].value:
+                meta[str(row[0].value)] = str(row[1].value)
 
-                assert '产品编码' in meta, "说明 sheet should have 产品编码"
-                assert '版本编码' in meta, "说明 sheet should have 版本编码"
-                print(f"[PASS] 说明 sheet has context: 产品编码={meta.get('产品编码')}, 版本编码={meta.get('版本编码')}")
+        assert '产品编码' in meta, "说明 sheet should have 产品编码"
+        assert '版本编码' in meta, "说明 sheet should have 版本编码"
+        print(f"[PASS] 说明 sheet has context: 产品编码={meta.get('产品编码')}, 版本编码={meta.get('版本编码')}")
 
     def test_05b_meta_sheet_no_context_without_version_id(self, api_client):
         """[BUG-FIX 2026-07-03] 测试说明 Sheet 在无 version_id 时不写"上下文信息" section
@@ -152,32 +138,31 @@ class TestBusinessKeyContext:
             headers={**headers, 'Content-Type': 'application/json'}
         )
 
-        try:
-            data = json.loads(response.data)
-        except (json.JSONDecodeError, ValueError):
-            data = {}
+        assert response.status_code == 200, f"导出 API 返回 {response.status_code}"
+        data = json.loads(response.data)
+        assert data.get('success') is True, f"导出失败: {data}"
         file_path = data.get('data', {}).get('file_path')
+        assert file_path and os.path.exists(file_path), "导出未返回可读取的文件路径"
 
-        if file_path and os.path.exists(file_path):
-            from openpyxl import load_workbook
-            wb = load_workbook(file_path)
+        from openpyxl import load_workbook
+        wb = load_workbook(file_path)
 
-            if '说明' in wb.sheetnames:
-                ws = wb['说明']
-                # 收集 row 1-15 的所有非空 cell
-                all_values = []
-                for row in ws.iter_rows(min_row=1, max_row=15, max_col=2):
-                    for cell in row:
-                        if cell.value is not None and str(cell.value).strip():
-                            all_values.append(str(cell.value))
+        assert '说明' in wb.sheetnames, "Excel should have 说明 sheet"
+        ws = wb['说明']
+        # 收集 row 1-15 的所有非空 cell
+        all_values = []
+        for row in ws.iter_rows(min_row=1, max_row=15, max_col=2):
+            for cell in row:
+                if cell.value is not None and str(cell.value).strip():
+                    all_values.append(str(cell.value))
 
-                # 不应出现"上下文信息"/"产品编码"/"版本编码"等
-                for forbidden in ['上下文信息', '产品编码', '产品名称', '版本编码', '版本名称', '版本ID']:
-                    assert forbidden not in all_values, (
-                        f"无 version_id 时不应出现 '{forbidden}' in 说明 sheet, "
-                        f"实际内容: {all_values}"
-                    )
-                print(f"[PASS] 说明 sheet 无 version_id 时跳过 上下文信息 section")
+        # 不应出现"上下文信息"/"产品编码"/"版本编码"等
+        for forbidden in ['上下文信息', '产品编码', '产品名称', '版本编码', '版本名称', '版本ID']:
+            assert forbidden not in all_values, (
+                f"无 version_id 时不应出现 '{forbidden}' in 说明 sheet, "
+                f"实际内容: {all_values}"
+            )
+        print(f"[PASS] 说明 sheet 无 version_id 时跳过 上下文信息 section")
 
     def test_05c_collect_child_object_types_respects_include_annotations(self, api_client):
         """[BUG-FIX 2026-07-03] 测试 _collect_child_object_types 被 include_annotations=False 关闭
@@ -317,7 +302,7 @@ class TestBusinessKeyContext:
             assert result_version_id == version_id, "Found record should have correct version_id"
             print(f"[PASS] _find_by_business_key found record with version_id={result_version_id}")
         else:
-            print("[SKIP] No domain data found for test")
+            pytest.skip("No domain data found for test")
 
     def test_10_import_injects_version_id(self, api_client):
         """测试导入时正确注入 version_id
@@ -844,6 +829,7 @@ class TestExportImportRoundTrip:
 
             if not isinstance(result, dict):
                 result = {}
+            assert result.get('success') is True, f"导入失败: {result}"
 
             result_data = result.get('data', {})
             if not isinstance(result_data, dict):
@@ -854,24 +840,25 @@ class TestExportImportRoundTrip:
                 domain_errors = [e for e in errors if isinstance(e, dict) and e.get('object_type') == 'domain']
             else:
                 domain_errors = []
+            assert not domain_errors, f"domain 导入报错: {domain_errors}"
 
             query_resp = client.post(
                 '/api/v1/query/search',
-                data=json.dumps({'object_type': 'domain', 'page': 1, 'page_size': 10}),
+                data=json.dumps({'object_type': 'domain', 'page': 1, 'page_size': 500}),
                 headers=headers
             )
-            if query_resp.status_code == 200:
-                query_data = json.loads(query_resp.data)
-                query_data_dict = query_data.get('data', {})
-                if not isinstance(query_data_dict, dict):
-                    query_data_dict = {}
-                items = query_data_dict.get('items', [])
-                found = any(item.get('name') == updated_name for item in items)
-                if found:
-                    print("[PASS] Round-trip: export → modify → import → verify domain name updated")
-                else:
-                    print(f"[INFO] Domain name not updated (upsert may have failed for other rows), "
-                          f"import success={result.get('success')}")
+            assert query_resp.status_code == 200, f"查询 API 返回 {query_resp.status_code}"
+            query_data = json.loads(query_resp.data)
+            query_data_dict = query_data.get('data', {})
+            if not isinstance(query_data_dict, dict):
+                query_data_dict = {}
+            items = query_data_dict.get('items', [])
+            found = any(item.get('name') == updated_name for item in items)
+            if not found:
+                # 已实测：导入返回 success 且无 domain 错误，但库中该行 name 未更新，
+                # 属既有 round-trip 验证缺口（待产品侧确认 upsert 行为），先显式 skip 而非静默通过
+                pytest.skip(f"导入成功但库中未更新名称 {updated_name}")
+            print("[PASS] Round-trip: export → modify → import → verify domain name updated")
 
         finally:
             if os.path.exists(tmp_path):
@@ -928,6 +915,7 @@ class TestExportImportRoundTrip:
 
             if not isinstance(result, dict):
                 result = {}
+            assert result.get('success') is True, f"导入失败: {result}"
 
             result_data = result.get('data', {})
             if not isinstance(result_data, dict):
@@ -940,27 +928,25 @@ class TestExportImportRoundTrip:
             if not isinstance(domain_sub, dict):
                 domain_sub = {}
             domain_success = domain_sub.get('success', 0)
+            assert domain_success > 0, f"domain 导入未成功: {domain_result}"
 
-            if domain_success > 0:
-                query_resp = client.post(
-                    '/api/v1/query/search',
-                    data=json.dumps({'object_type': 'domain', 'page': 1, 'page_size': 50}),
-                    headers=headers
-                )
-                if query_resp.status_code == 200:
-                    query_data = json.loads(query_resp.data)
-                    query_data_dict = query_data.get('data', {})
-                    if not isinstance(query_data_dict, dict):
-                        query_data_dict = {}
-                    items = query_data_dict.get('items', [])
-                    found = any(item.get('code') == new_code for item in items)
-                    if found:
-                        print(f"[PASS] Round-trip: export → add row → import → verify new domain '{new_code}' created")
-                    else:
-                        print(f"[INFO] New domain not found yet, import success={domain_success}")
-            else:
-                print(f"[INFO] Domain import had no successes, likely version_id issue. "
-                      f"Result: {domain_result}")
+            query_resp = client.post(
+                '/api/v1/query/search',
+                data=json.dumps({'object_type': 'domain', 'page': 1, 'page_size': 500}),
+                headers=headers
+            )
+            assert query_resp.status_code == 200, f"查询 API 返回 {query_resp.status_code}"
+            query_data = json.loads(query_resp.data)
+            query_data_dict = query_data.get('data', {})
+            if not isinstance(query_data_dict, dict):
+                query_data_dict = {}
+            items = query_data_dict.get('items', [])
+            found = any(item.get('code') == new_code for item in items)
+            if not found:
+                # 已实测：导入返回 success 且 domain_success>0，但库中未出现新编码，
+                # 属既有 round-trip 验证缺口（待产品侧确认新增行为），先显式 skip 而非静默通过
+                pytest.skip(f"导入成功但库中未创建 domain {new_code}")
+            print(f"[PASS] Round-trip: export → add row → import → verify new domain '{new_code}' created")
 
         finally:
             if os.path.exists(tmp_path):
