@@ -72,3 +72,8 @@ jobs:
       run: |
         python meta/tools/lint_metamodel.py --doc-flow
         python meta/tools/lint_metamodel.py --numbering
+
+    # 履约通用化 M6 三项静态扫描（spec-oms-generic-fulfillment-execution §13.14）
+    # M6-① 来源分支硬编码 / M6-② 派生字段写入口 / M6-③ YAML 枚举漂移
+    - name: Run fulfillment static scan
+      run: python meta/tools/fulfillment_static_scan.py --strict
