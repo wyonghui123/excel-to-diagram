@@ -792,6 +792,10 @@ transitions:
   - action: complete
     from: [pending, allocated, released, picking, packed, shipped, delivered, picked_up, partially_fulfilled]
     to: fulfilled
+    # [P2 2026-12-10] complete 只用于提货核销与验收通道；发运/收货由各自动作推进，
+    # 避免发运通道绕过实发数量直接置 fulfilled（spec §13.5-18 / §13.8.2）。
+    applies_to:
+      channels: [pickup, acceptance]
   - action: cancel
     from: [pending, allocated, released, picking, packed, shipped, delivered, picked_up, partially_fulfilled]
     to: cancelled

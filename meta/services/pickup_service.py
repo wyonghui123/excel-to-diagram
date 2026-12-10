@@ -26,7 +26,10 @@ from meta.core.change_event_emitter import ChangeEventEmitter
 from meta.core.derived_rollup import RollupSpec
 from meta.core.derived_rollup import recompute as rollup_recompute
 from meta.core.fulfillment_qty_materializer import shadow_compare
+from meta.core.fulfillment_source_profile import FulfillmentProfileError
+from meta.core.fulfillment_source_profile import resolve_profile
 from meta.core.state_action import apply_state
+from meta.core.transition_engine import select_transition
 from meta.services.document_number_service import DocumentNumberService
 
 logger = logging.getLogger(__name__)
@@ -44,6 +47,13 @@ FULFILLED_STATES = frozenset({'fulfilled', 'delivered', 'picked_up'})
 CANCELLED_STATES = frozenset({'cancelled'})
 INITIAL_STATES = frozenset({'pending'})
 PLANNED_STATES = frozenset({'allocated', 'released'})
+#: [P2] 旧单没有 execution_channel 列，按 fulfillment_type 还原通道
+CHANNEL_BY_FULFILLMENT_TYPE = {
+    'delivery': 'ship',
+    'pickup': 'pickup',
+    'onsite': 'onsite',
+    'remote': 'remote',
+}
 
 
 class PickupError(ValueError):
@@ -139,7 +149,7 @@ class PickupService:
         pickup = self._require_pickup(pickup_id)
         if pickup.get('status') == 'ready':
             return pickup
-        self._assert_status(pickup, 'pending', 'mark_ready')
+        self._assert_status(pickup, 'mark_ready')
         now = _now()
         apply_state(
             self.ds, OBJECT_TYPE, PICKUPS_TABLE, 'mark_ready', pickup['id'],
@@ -153,13 +163,13 @@ class PickupService:
     def expire(self, pickup_id: Any, operator_id: Any = None) -> Dict[str, Any]:
         """到期回收：pending / ready → expired。"""
         pickup = self._require_pickup(pickup_id)
-        self._assert_status(pickup, ('pending', 'ready'), 'expire')
+        self._assert_status(pickup, 'expire')
         return self._simple_transition(pickup, 'expire', operator_id)
 
     def cancel(self, pickup_id: Any, operator_id: Any = None) -> Dict[str, Any]:
         """取消提货：pending / ready → cancelled。"""
         pickup = self._require_pickup(pickup_id)
-        self._assert_status(pickup, ('pending', 'ready'), 'cancel')
+        self._assert_status(pickup, 'cancel')
         return self._simple_transition(pickup, 'cancel', operator_id)
 
     # ------------------------------------------------------------ 核销
@@ -190,7 +200,7 @@ class PickupService:
             raise PickupError('履约单已结束，不能提货',
                               field_name='fulfillment_order_id',
                               rule='PICKUP_ORDER_CLOSED')
-        self._assert_status(pickup, 'ready', 'confirm_pickup')
+        self._assert_status(pickup, 'confirm_pickup')
 
         if not _blank(pickup_code) and str(pickup_code) != str(pickup.get('pickup_code')):
             raise PickupError('提货码不匹配', field_name='pickup_code',
@@ -270,9 +280,9 @@ class PickupService:
         return rows[0] if rows else None
 
     @staticmethod
-    def _assert_status(pickup: Dict[str, Any], allowed, action: str) -> None:
-        allowed_set = {allowed} if isinstance(allowed, str) else set(allowed)
-        if str(pickup.get('status')) not in allowed_set:
+    def _assert_status(pickup: Dict[str, Any], action: str) -> None:
+        """[P2] 前置断言：动作是否可用以 YAML transitions 为唯一真源，本方法不写状态。"""
+        if select_transition(OBJECT_TYPE, pickup.get('status'), action, pickup) is None:
             raise PickupError(
                 '当前提货单状态不允许 %s：%s' % (action, pickup.get('status')),
                 field_name='status', rule='PICKUP_STATE_INVALID')
@@ -430,9 +440,11 @@ class PickupService:
         else:
             action, target = None, None
         if action and str(line.get('status')) != target:
+            # [P2] 提货通道上下文：complete 仅在 pickup / acceptance 通道可用
             apply_state(
                 self.ds, LINE_OBJECT_TYPE, ORDER_LINES_TABLE, action, line['id'],
-                extra_fields=fields, record=line,
+                extra_fields=fields,
+                record=dict(line, execution_channel='pickup'),
                 error_factory=lambda exc: PickupError(
                     '履约行当前状态不允许核销：%s' % line.get('status'),
                     field_name='fulfillment_line_id',
@@ -470,17 +482,67 @@ class PickupService:
             line_derived_at_field=None,
             derived_at_field='fulfillment_derived_at',
             line_filter='superseded_by_line_id IS NULL',
-            derive_header=lambda header, lines: self._derive_header_status(lines),
+            derive_header=lambda header, lines: self._derive_header_status(header, lines),
         )
 
+    def _completion_basis(self, header: Dict[str, Any]) -> str:
+        """[P2] 完成口径由来源配置决定；旧单（无来源/通道）沿用 fulfilled_qty。
+
+        建单侧的配置缺失由 fulfillment_source_profile.resolve_profile fail-closed
+        拦截；这里只做派生，配置不可用时不阻断在途履约单，降级为数量/状态口径。
+        """
+        source_type = str(header.get('source_object_type') or '').strip()
+        if not source_type and not _blank(header.get('order_id')):
+            source_type = 'sales_order'
+        if not source_type:
+            return 'fulfilled_qty'
+        channel = str(header.get('execution_channel') or '').strip()
+        if not channel:
+            channel = CHANNEL_BY_FULFILLMENT_TYPE.get(
+                str(header.get('fulfillment_type') or '').strip(), '')
+        if not channel:
+            return 'fulfilled_qty'
+        try:
+            profile = resolve_profile(
+                self.ds, source_type, channel,
+                profile_key=header.get('source_profile_key') or None)
+        except FulfillmentProfileError as exc:
+            logger.warning('履约来源配置不可用 order=%s，完成口径沿用 fulfilled_qty：%s',
+                           header.get('id'), exc)
+            return 'fulfilled_qty'
+        return str(profile.get('completion_basis') or 'fulfilled_qty')
+
     @staticmethod
-    def _derive_header_status(lines: List[Dict[str, Any]]) -> Dict[str, Any]:
-        """§6.2 H：头状态只由未取代行状态派生，不单独写入。"""
+    def _qty_closed(lines: List[Dict[str, Any]]) -> bool:
+        """验收口径：未取消行的已履约数量是否已覆盖应履约数量。"""
+        active = [row for row in lines
+                  if str(row.get('status')) not in CANCELLED_STATES]
+        if not active:
+            return True
+        for row in active:
+            requested = float(row.get('qty_requested') or 0)
+            cancelled = float(row.get('qty_cancelled') or 0)
+            fulfilled = float(row.get('qty_fulfilled') or 0)
+            if fulfilled + cancelled < requested - QTY_EPS:
+                return False
+        return True
+
+    def _derive_header_status(self, header: Dict[str, Any],
+                              lines: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """§6.2 H：头状态只由未取代行状态派生，不单独写入。
+
+        [P2] 完成口径参数化：accepted_qty 来源还需数量闭合，避免行状态先行而
+        验收数量未齐就置 completed。
+        """
         statuses = [str(row.get('status')) for row in lines]
         if not statuses:
             return {}
         if all(state in FULFILLED_STATES for state in statuses):
-            derived = 'completed'
+            if self._completion_basis(header) == 'accepted_qty' \
+                    and not self._qty_closed(lines):
+                derived = 'in_progress'
+            else:
+                derived = 'completed'
         elif any(state == 'rejected' for state in statuses):
             derived = 'exception'
         elif all(state in CANCELLED_STATES for state in statuses):

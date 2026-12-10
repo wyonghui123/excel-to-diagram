@@ -128,6 +128,60 @@ def test_real_schema_delivery_edges_load():
     assert edge is not None and edge.to_state == 'released'
 
 
+# ── [P2 2026-12-10] applies_to：通道/来源过滤 ──
+
+
+def test_applies_to_channels_filters_by_context(tmp_path):
+    _write(tmp_path / 'i.yaml', """
+id: demo
+transitions:
+  - action: complete
+    from: [packed]
+    to: fulfilled
+    applies_to:
+      channels: [pickup, acceptance]
+      source_types: [sales_order]
+""")
+    transitions = engine.load_transitions(tmp_path)['demo']
+    assert engine.select_transition(
+        'demo', 'packed', 'complete',
+        {'execution_channel': 'pickup', 'source_object_type': 'sales_order'},
+        transitions) is not None
+    # 发运通道不允许 complete
+    assert engine.select_transition(
+        'demo', 'packed', 'complete',
+        {'execution_channel': 'ship', 'source_object_type': 'sales_order'},
+        transitions) is None
+    # 来源类型缺失时 fail-closed
+    assert engine.select_transition(
+        'demo', 'packed', 'complete', {'execution_channel': 'pickup'},
+        transitions) is None
+
+
+def test_applies_to_requires_record_context():
+    from meta.core.transition_service import TransitionConflict
+    transitions = [engine.Transition(
+        object_type='demo', action='complete', from_states=('packed',),
+        to_state='fulfilled', applies_to_channels=('pickup',))]
+    with pytest.raises(TransitionConflict) as captured:
+        engine.select_transition('demo', 'packed', 'complete', None, transitions)
+    assert captured.value.code == 'E_TRANSITION_CONTEXT_MISSING'
+
+
+def test_applies_to_unknown_key_raises(tmp_path):
+    _write(tmp_path / 'j.yaml', """
+id: demo
+transitions:
+  - action: complete
+    from: [packed]
+    to: fulfilled
+    applies_to:
+      channel: [pickup]
+""")
+    with pytest.raises(engine.TransitionError):
+        engine.load_transitions(tmp_path)
+
+
 # ── [P3-2b] TransitionService：guard → CAS → effect（假数据源，无 DB） ──
 
 class _Cursor:

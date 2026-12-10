@@ -34,6 +34,7 @@ CREATE TABLE fulfillment_orders (
     customer_account_id INTEGER,
     site_id INTEGER,
     fulfillment_type TEXT,
+    execution_channel TEXT,
     status TEXT,
     workflow_run_id INTEGER,
     planned_date TEXT,
@@ -142,8 +143,8 @@ def _db():
         "INSERT INTO sales_order_lines (id, order_id, line_no, item_id, uom_id, qty, status) "
         "VALUES (501, 10, '10', 9001, 11, 10, 'open')")
     conn.execute(
-        "INSERT INTO fulfillment_orders (id, fulfillment_no, order_id, status) "
-        "VALUES (100, 'FO-202612-0001', 10, 'planned')")
+        "INSERT INTO fulfillment_orders (id, fulfillment_no, order_id, fulfillment_type, status) "
+        "VALUES (100, 'FO-202612-0001', 10, 'delivery', 'planned')")
     return conn
 
 
@@ -289,9 +290,10 @@ def test_delivery_state_flow_updates_quantities_and_timestamps():
     assert delivered['qty_fulfilled'] == 10
     assert delivered['delivered_at']
 
-    done = svc.transition(line['id'], 'complete')
-    assert done['status'] == 'fulfilled'
-    assert done['qty_fulfilled'] == 10
+    # [P2] 发运通道不允许 complete，完成只能由提货核销/验收推进
+    with pytest.raises(FulfillmentOrderLineError) as exc:
+        svc.transition(line['id'], 'complete')
+    assert exc.value.rule == 'FOL_TRANSITION_INVALID'
 
 
 def test_pickup_flow_fulfills_without_shipment():
@@ -307,6 +309,35 @@ def test_pickup_flow_fulfills_without_shipment():
     assert picked_up['qty_fulfilled'] == 3
     assert picked_up['qty_shipped'] == 0
     assert picked_up['picked_up_at']
+
+
+def test_complete_applies_only_to_pickup_and_acceptance_channels():
+    """§13.5-18：complete 仅在 pickup / acceptance 通道可用。"""
+    for channel, fulfillment_type in (('pickup', 'pickup'), ('acceptance', 'delivery')):
+        conn = _db()
+        conn.execute(
+            "UPDATE fulfillment_orders SET fulfillment_type = ?, execution_channel = ? "
+            "WHERE id = 100", [fulfillment_type, channel])
+        svc = _svc(conn)
+        line = svc.create_lines(
+            100, [{'order_line_id': 501, 'qty_requested': 3, 'location_id': 301}])[0]
+        for action in ('allocate', 'release', 'pick', 'pack'):
+            svc.transition(line['id'], action)
+
+        done = svc.transition(line['id'], 'complete')
+        assert done['status'] == 'fulfilled', channel
+
+    # 收货通道不得复用 complete
+    conn = _db()
+    conn.execute("UPDATE fulfillment_orders SET execution_channel = 'receipt' WHERE id = 100")
+    svc = _svc(conn)
+    line = svc.create_lines(
+        100, [{'order_line_id': 501, 'qty_requested': 3, 'location_id': 301}])[0]
+    for action in ('allocate', 'release', 'pick', 'pack'):
+        svc.transition(line['id'], action)
+    with pytest.raises(FulfillmentOrderLineError) as exc:
+        svc.transition(line['id'], 'complete')
+    assert exc.value.rule == 'FOL_TRANSITION_INVALID'
 
 
 def test_invalid_transition_rejected():
@@ -384,9 +415,10 @@ def test_ssot03_qty_fulfilled_ignored_by_non_fulfillment_events():
     assert delivered['qty_fulfilled'] == 10
     assert delivered['qty_shipped'] == 10  # 签收不回写发运量
 
-    completed = svc.transition(line['id'], 'complete')
-    assert completed['qty_fulfilled'] == 10
-    assert completed['qty_shipped'] == 10
+    # [P2] 发运通道不能用 complete 复用核销动作
+    with pytest.raises(FulfillmentOrderLineError) as exc:
+        svc.transition(line['id'], 'complete')
+    assert exc.value.rule == 'FOL_TRANSITION_INVALID'
 
 
 def test_ssot03_pickup_updates_fulfilled_not_shipped():

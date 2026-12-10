@@ -34,6 +34,14 @@ SPLITTABLE_STATES = frozenset({'pending', 'allocated', 'released'})
 #: 父履约单处于这些状态时不允许再建行
 CLOSED_HEADER_STATES = frozenset({'completed', 'cancelled'})
 
+#: [P2] 兼容映射：旧单没有 execution_channel 列，按 fulfillment_type 还原通道
+CHANNEL_BY_FULFILLMENT_TYPE = {
+    'delivery': 'ship',
+    'pickup': 'pickup',
+    'onsite': 'onsite',
+    'remote': 'remote',
+}
+
 QTY_EPS = 1e-4
 
 #: 物化器接管的数量字段（仅这些字段变动时触发影子比对）
@@ -180,7 +188,8 @@ class FulfillmentOrderLineService:
         `quantity` 用于 ship / deliver / pickup 的部分数量；缺省为剩余可执行量。
         """
         line = self._require_line(line_id)
-        transition = select_transition(OBJECT_TYPE, line.get('status'), action, line)
+        transition = select_transition(OBJECT_TYPE, line.get('status'), action,
+                                       self._transition_context(line))
         if transition is None:
             raise FulfillmentOrderLineError(
                 '当前状态 %s 不允许动作 %s' % (line.get('status'), action),
@@ -458,10 +467,29 @@ class FulfillmentOrderLineService:
 
     # ------------------------------------------------------------ 内部：校验/写库
 
+    def _transition_context(self, line: Dict[str, Any]) -> Dict[str, Any]:
+        """[P2] 为 applies_to 过滤补充头部通道/来源上下文（缺失即视为不命中）。"""
+        context = dict(line or {})
+        order_id = context.get('fulfillment_order_id')
+        if not _blank(order_id):
+            rows = self.ds.query(
+                'SELECT * FROM %s WHERE id = ?' % ORDERS_TABLE, [order_id])
+            header = rows[0] if rows else {}
+            channel = str(header.get('execution_channel') or '').strip()
+            if not channel:
+                channel = CHANNEL_BY_FULFILLMENT_TYPE.get(
+                    str(header.get('fulfillment_type') or '').strip(), '')
+            source_type = str(header.get('source_object_type') or '').strip()
+            if not source_type and not _blank(header.get('order_id')):
+                source_type = 'sales_order'
+            context['execution_channel'] = channel
+            context['source_object_type'] = source_type
+        return context
+
     def _require_header(self, fulfillment_order_id: Any) -> Dict[str, Any]:
         rows = self.ds.query(
-            'SELECT id, fulfillment_no, order_id, status FROM %s WHERE id = ?'
-            % ORDERS_TABLE, [fulfillment_order_id])
+            'SELECT * FROM %s WHERE id = ?' % ORDERS_TABLE,
+            [fulfillment_order_id])
         if not rows:
             raise FulfillmentOrderLineError(
                 '履约单不存在', field_name='fulfillment_order_id',

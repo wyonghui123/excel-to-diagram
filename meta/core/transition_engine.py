@@ -47,6 +47,8 @@ ALLOWED_KEYS = frozenset({
     'deprecated_from', 'deprecated_until',
     # [P4-5c 2026-11-23] 状态机变体：在同 (from, action) 的多条声明中选出唯一一条
     'applies_when',
+    # [P2 2026-12-10] 通道/来源过滤：complete 只允许在提货、验收通道使用
+    'applies_to',
 })
 
 #: gate 条件允许的运算符（受限表达式：只做字段比较，不允许 eval / 函数调用）
@@ -96,6 +98,10 @@ class Transition:
     deprecated_until: str = ''
     #: [P4-5c] 变体判别条件：同 (from, action) 多条声明时用于选出唯一一条
     applies_when: Tuple[Dict[str, Any], ...] = ()
+    #: [P2] 通道过滤：调用方记录的 `execution_channel` 必须命中（空 = 不限）
+    applies_to_channels: Tuple[str, ...] = ()
+    #: [P2] 来源过滤：调用方记录的 `source_object_type` 必须命中（空 = 不限）
+    applies_to_source_types: Tuple[str, ...] = ()
     source: str = ''
 
     def matches(self, from_state: Any, action: str) -> bool:
@@ -152,6 +158,24 @@ def _parse_gate(where: str, raw: Any) -> Tuple[Dict[str, Any], ...]:
     return _parse_conditions(where, raw, 'gate', GATE_OPS)
 
 
+def _parse_applies_to(where: str, raw: Any) -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
+    """[P2] 解析通道/来源过滤声明：`{channels: [...], source_types: [...]}`。"""
+    if raw in (None, ''):
+        return (), ()
+    if not isinstance(raw, dict):
+        raise TransitionError('{0}: applies_to 必须是映射'.format(where))
+    unknown = set(raw) - {'channels', 'source_types'}
+    if unknown:
+        raise TransitionError('{0}: applies_to 含未知键 {1}'.format(
+            where, ', '.join(sorted(unknown))))
+    channels = _as_tuple(raw.get('channels'))
+    source_types = _as_tuple(raw.get('source_types'))
+    if not channels and not source_types:
+        raise TransitionError(
+            '{0}: applies_to 至少声明 channels / source_types 之一'.format(where))
+    return channels, source_types
+
+
 def _parse_determinations(where: str, raw: Any) -> Tuple[Dict[str, Any], ...]:
     """解析派生计算：`{field, op, inputs}`，按声明顺序执行（不用表达式字符串）。"""
     if raw in (None, ''):
@@ -200,6 +224,8 @@ def _parse_item(object_id: str, where: str, item: Any) -> Transition:
     if not from_states:
         raise TransitionError('{0}: from 不能为空（无源状态的动作不属于迁移）'.format(where))
 
+    applies_to_channels, applies_to_source_types = _parse_applies_to(
+        where, item.get('applies_to'))
     return Transition(
         object_type=object_id,
         action=action,
@@ -219,6 +245,8 @@ def _parse_item(object_id: str, where: str, item: Any) -> Transition:
         deprecated_until=str(item.get('deprecated_until') or ''),
         applies_when=_parse_conditions(where, item.get('applies_when'),
                                        'applies_when', APPLIES_WHEN_OPS),
+        applies_to_channels=applies_to_channels,
+        applies_to_source_types=applies_to_source_types,
         source=where,
     )
 
@@ -354,6 +382,25 @@ def _predicate_matches(transition: Transition, record: Any) -> bool:
     return True
 
 
+def _applies_to_matches(transition: Transition, record: Any) -> bool:
+    """[P2] 通道/来源过滤是否命中；未声明恒为 True，声明但上下文缺失视为不命中。"""
+    if not transition.applies_to_channels and not transition.applies_to_source_types:
+        return True
+    if record is None or not hasattr(record, 'get'):
+        return False
+    if transition.applies_to_channels:
+        channel = record.get('execution_channel')
+        if channel in (None, ''):
+            channel = record.get('channel')
+        if str(channel) not in transition.applies_to_channels:
+            return False
+    if transition.applies_to_source_types:
+        source_type = record.get('source_object_type')
+        if str(source_type) not in transition.applies_to_source_types:
+            return False
+    return True
+
+
 def check_applies_when(object_id: str, data: Dict[str, Any],
                        transitions: Sequence[Transition]) -> List[str]:
     """[P4-5c] 加载期校验状态机变体声明；返回问题列表（空 = 通过）。
@@ -450,11 +497,14 @@ def select_transition(object_type: str, from_state: Any, action: str, record: An
     candidates = build_index(object_type, transitions).get((str(from_state), action)) or []
     if not candidates:
         return None
-    if record is None and any(item.applies_when for item in candidates):
+    if record is None and any(
+            item.applies_when or item.applies_to_channels or item.applies_to_source_types
+            for item in candidates):
         raise _conflict(
             '动作 {0} 需要记录上下文才能选择迁移变体'.format(action),
             CODE_TRANSITION_CONTEXT_MISSING, action, from_state)
-    matched = [item for item in candidates if _predicate_matches(item, record)]
+    matched = [item for item in candidates
+               if _predicate_matches(item, record) and _applies_to_matches(item, record)]
     if not matched:
         return None
     if len(matched) > 1:
