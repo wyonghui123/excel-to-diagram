@@ -10,6 +10,7 @@ from typing import Any, Dict
 from urllib.parse import quote
 
 from flask import Blueprint, Response, g, request, stream_with_context
+from werkzeug.exceptions import RequestEntityTooLarge
 
 from meta.api._response_contract import error_response, ok
 from meta.services.auth_middleware import login_required
@@ -189,5 +190,41 @@ def download_document(request_id: int, document_id: int):
         headers=headers)
 
 
+@self_service_bp.errorhandler(RequestEntityTooLarge)
+def _upload_too_large(_exc):
+    return error_response('文件超过上限 10 MB', code='SELF_FILE_TOO_LARGE',
+                          status=413)
+
+
+@self_service_bp.route('/api/v1/self/attachments', methods=['POST'])
+@login_required
+@_handle
+def post_attachment():
+    """P1-K5 证据扫描件上传：仅传输，不产生业务行 / 事件 / 审计业务表。"""
+    from meta.services.self_service_evidence_storage import (
+        EvidenceUploadError,
+        store_evidence,
+    )
+
+    if 'file' not in request.files:
+        raise SelfServiceError('缺少上传文件 file', 'SELF_FILE_REQUIRED', 400)
+    ds = _get_data_source()
+    ctx = _current_context(ds, allow_terminated=True)
+    upload = request.files['file']
+    try:
+        storage_key = store_evidence(
+            upload.stream,
+            party_id=ctx.party_id,
+            original_filename=upload.filename)
+    except EvidenceUploadError as exc:
+        raise SelfServiceError(exc.message, exc.code, exc.status_code)
+    return ok({'storage_key': storage_key}, '上传成功')
+
+
 def register_self_service_blueprint(app) -> None:
     app.register_blueprint(self_service_bp)
+    # [P1-K17] HCM 侧提供公开核验注册表适配器；通用层保持零 HCM 依赖。
+    from meta.services.self_service_document_registry import (
+        configure_person_document_registry,
+    )
+    configure_person_document_registry()

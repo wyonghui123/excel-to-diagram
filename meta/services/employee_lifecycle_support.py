@@ -135,7 +135,7 @@ def has_column(ds, table: str, column: str) -> bool:
     return any(row[1] == column for row in rows)
 
 
-def tenant_clause(ds, table: str, params: List[Any], tenant: int,
+def tenant_condition(ds, table: str, params: List[Any], tenant: int,
                   alias: str = '') -> str:
     if not has_column(ds, table, 'tenant_id'):
         return ''
@@ -259,7 +259,7 @@ def create_journey_best_effort(ds, journey_type: str, person_id: int, *,
 def load_position(ds, position_id: int, tenant: int) -> Dict[str, Any]:
     params: List[Any] = [position_id]
     sql = ('SELECT id, org_unit_id, title, hiring_status, status FROM position '
-           'WHERE id = ?' + tenant_clause(ds, POSITION_TABLE, params, tenant))
+           'WHERE id = ?' + tenant_condition(ds, POSITION_TABLE, params, tenant))
     position = one(ds, sql, params)
     if position is None:
         raise LifecycleError('position_not_found', '岗位不存在: %s' % position_id)
@@ -270,7 +270,7 @@ def load_org_unit(ds, org_unit_id: int, tenant: int) -> Dict[str, Any]:
     params: List[Any] = [org_unit_id]
     sql = ('SELECT id, code, name, legal_entity_id, security_org_id'
            ' FROM org_unit WHERE id = ?'
-           + tenant_clause(ds, ORG_UNIT_TABLE, params, tenant))
+           + tenant_condition(ds, ORG_UNIT_TABLE, params, tenant))
     org_unit = one(ds, sql, params)
     if org_unit is None:
         raise LifecycleError('org_unit_not_found', '组织不存在: %s' % org_unit_id)
@@ -285,8 +285,8 @@ def load_active_primary_assignment(ds, tenant: int,
            'FROM assignment a JOIN employment emp ON emp.id = a.employment_id '
            'WHERE emp.person_id = ? AND emp.status = \'active\' '
            'AND a.status = \'active\' AND a.is_primary = 1'
-           + tenant_clause(ds, EMPLOYMENT_TABLE, params, tenant, 'emp')
-           + tenant_clause(ds, ASSIGNMENT_TABLE, params, tenant, 'a')
+           + tenant_condition(ds, EMPLOYMENT_TABLE, params, tenant, 'emp')
+           + tenant_condition(ds, ASSIGNMENT_TABLE, params, tenant, 'a')
            + ' ORDER BY a.effective_start_date DESC, a.id DESC LIMIT 1')
     return one(ds, sql, params)
 
@@ -296,7 +296,7 @@ def find_active_employment(ds, tenant: int,
     params: List[Any] = [person_id]
     sql = ("SELECT id, employee_id, legal_entity_id FROM employment "
            "WHERE person_id = ? AND status = 'active'"
-           + tenant_clause(ds, EMPLOYMENT_TABLE, params, tenant)
+           + tenant_condition(ds, EMPLOYMENT_TABLE, params, tenant)
            + ' ORDER BY id DESC LIMIT 1')
     return one(ds, sql, params)
 
@@ -305,7 +305,7 @@ def ensure_person_profile(ds, tenant: int, person_id: int) -> int:
     table = person_profile_table(ds)
     params: List[Any] = [person_id]
     sql = 'SELECT id FROM %s WHERE party_id = ?' % table
-    sql += tenant_clause(ds, table, params, tenant)
+    sql += tenant_condition(ds, table, params, tenant)
     row = one(ds, sql, params)
     if row is not None:
         return int(row['id'])
@@ -328,7 +328,7 @@ def find_user_id(ds, tenant: int, person_id: int) -> Optional[int]:
         return None
     params: List[Any] = [person_id]
     sql = 'SELECT id FROM users WHERE party_id = ?'
-    sql += tenant_clause(ds, USER_TABLE, params, tenant)
+    sql += tenant_condition(ds, USER_TABLE, params, tenant)
     sql += ' ORDER BY id LIMIT 1'
     row = one(ds, sql, params)
     return int(row['id']) if row else None
@@ -338,7 +338,10 @@ def party_name(ds, person_id: int) -> Optional[str]:
     if not table_exists(ds, PARTY_TABLE) or not has_column(
             ds, PARTY_TABLE, 'name'):
         return None
-    row = one(ds, 'SELECT name FROM parties WHERE id = ?', [person_id])
+    params = [person_id]
+    sql = 'SELECT name FROM parties WHERE id = ?'
+    sql += tenant_condition(ds, PARTY_TABLE, params, current_tenant_id())
+    row = one(ds, sql, params)
     return row.get('name') if row else None
 
 
@@ -366,10 +369,11 @@ def insert_assignment(ds, tenant: int, employment_id: int,
 def end_assignment(ds, tenant: int, assignment_id: int, end_date: str, *,
                    actor: str, reason_code: Optional[str] = None,
                    process_instance_id: Optional[int] = None) -> None:
-    execute(
-        ds,
-        "UPDATE assignment SET status = 'ended', effective_end_date = ? "
-        'WHERE id = ?', [end_date, assignment_id])
+    params = [end_date, assignment_id]
+    sql = ("UPDATE assignment SET status = 'ended', effective_end_date = ? "
+           'WHERE id = ?')
+    execute(ds, sql + tenant_condition(ds, ASSIGNMENT_TABLE, params, tenant),
+            params)
     write_change_log(
         ds, tenant, entity_type='assignment', entity_id=assignment_id,
         change_type='end', effective_date=end_date, actor=actor,
@@ -380,10 +384,11 @@ def end_assignment(ds, tenant: int, assignment_id: int, end_date: str, *,
 def end_employment(ds, tenant: int, employment_id: int, end_date: str, *,
                    actor: str, reason_code: Optional[str] = None,
                    process_instance_id: Optional[int] = None) -> None:
-    execute(
-        ds,
-        "UPDATE employment SET status = 'ended', service_end_date = ? "
-        'WHERE id = ?', [end_date, employment_id])
+    params = [end_date, employment_id]
+    sql = ("UPDATE employment SET status = 'ended', service_end_date = ? "
+           'WHERE id = ?')
+    execute(ds, sql + tenant_condition(ds, EMPLOYMENT_TABLE, params, tenant),
+            params)
     write_change_log(
         ds, tenant, entity_type='employment', entity_id=employment_id,
         change_type='end', effective_date=end_date, actor=actor,
@@ -396,7 +401,7 @@ def update_employee_location(ds, tenant: int, employee_id: Optional[int],
                              position_id: Optional[int]) -> None:
     if employee_id is None:
         return
-    execute(
-        ds,
-        'UPDATE employees SET org_id = ?, position_id = ? WHERE id = ?',
-        [security_org_id, position_id, employee_id])
+    params = [security_org_id, position_id, employee_id]
+    sql = 'UPDATE employees SET org_id = ?, position_id = ? WHERE id = ?'
+    execute(ds, sql + tenant_condition(ds, EMPLOYEE_TABLE, params, tenant),
+            params)

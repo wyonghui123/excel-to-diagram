@@ -372,6 +372,8 @@
           "^external_worker",
           "^person_credential_service$",
           "^person_document_type_registry$",
+          "^certificate_templates$",
+          "^income_statement_provider$",
           "^party_scope_service",
           "^assignment_",
           "^qualification_recertification_service$",
@@ -964,6 +966,12 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "certificate_templates": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-10"
+      },
       "chain_owner_resolver": {
         "domain": "P06",
         "layer": "L0",
@@ -1317,6 +1325,12 @@
         "layer": "L0",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "income_statement_provider": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-10"
       },
       "index_generator": {
         "domain": "P06",
@@ -2164,6 +2178,8 @@
           "^employee_lifecycle",
           "^employee_self_service_service$",
           "^person_document_type_registry$",
+          "^certificate_templates$",
+          "^income_statement_provider$",
           "^self_service_",
           "^assignment_package_service$",
           "^assignment_permission_grant_service$",

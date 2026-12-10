@@ -104,9 +104,11 @@ _COLLECT_MEMO = {}
 # 旧基线只覆盖 LEGACY 列表，故按新口径一次性重算（账本 rebaseline 条目）。
 # 2026-12-06：新合入 HCM/战略合同/OMS/WMS 模块改变租户表集合，
 # 修复新增债务后按当前口径重算（账本 rebaseline 条目）。
+# 2026-12-10：HCM 自助服务 P1 新增租户表，且修复生命周期/编制/退货/技能服务
+# 缺失租户谓词、护栏识别 sqlite_master 与 _fetch_first 封装，按当前口径重算。
 BASELINES = {
-    "business": {"literal": 736, "dynamic": 333, "write": 59},
-    "meta_other": {"literal": 247, "dynamic": 324, "write": 52},
+    "business": {"literal": 689, "dynamic": 320, "write": 59},
+    "meta_other": {"literal": 191, "dynamic": 324, "write": 52},
 }
 
 # 允许的例外：(相对路径, 表名, 理由)。新增需在本文件写清理由。
@@ -173,6 +175,10 @@ def is_guard_name(name: str) -> bool:
     return "tenant" in low and any(k in low for k in ("condition", "scope", "guard"))
 
 
+#: 数据库元数据表：不属于任何租户，口径扫描直接排除。
+_SYSTEM_TABLES = {"sqlite_master", "sqlite_sequence", "sqlite_temp_master"}
+
+
 def _is_table_arg(arg: ast.AST) -> bool:
     """识别「把表名交给封装」的实参：``_xxx_table()`` / 变量 table / spec['table']。"""
     if isinstance(arg, ast.Call):
@@ -196,11 +202,17 @@ def _function_uses_guard(fn_node: ast.AST) -> bool:
                 node.attr in _GUARD_NAMES or is_guard_name(node.attr)):
             return True
         # 统一封装模式：self._rows(sql, params, _header_table()) / self._one(..., table)
-        if (isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and node.func.attr in {"_rows", "_one", "_fetch", "_query"}):
-            if any(_is_table_arg(arg) for arg in node.args):
-                return True
+        # 也覆盖模块级同义封装（_fetch(conn, sql, params, SKILL_TABLE)）。
+        if isinstance(node, ast.Call):
+            func_name = None
+            if isinstance(node.func, ast.Attribute):
+                func_name = node.func.attr
+            elif isinstance(node.func, ast.Name):
+                func_name = node.func.id
+            if func_name in {"_rows", "_one", "_fetch", "_fetch_first",
+                             "_query", "_execute"}:
+                if any(_is_table_arg(arg) for arg in node.args):
+                    return True
     return False
 
 
@@ -258,7 +270,8 @@ def _literal_violations(rel: str, tree: ast.AST, doc_ids, guarded):
         if "from" not in sql.lower():
             continue
         tables = {t.lower() for t in _FROM_RE.findall(sql)}
-        hits = sorted(t for t in tables if tenancy.is_tenant_scoped(t))
+        hits = sorted(t for t in tables
+                      if tenancy.is_tenant_scoped(t) and t not in _SYSTEM_TABLES)
         if not hits or "tenant_id" in sql.lower():
             continue
         for table in hits:

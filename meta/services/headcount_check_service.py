@@ -30,6 +30,7 @@ from meta.core.event_outbox import (
     enqueue_event,
 )
 from meta.core.tenant_context import current_tenant_id
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.external_worker_account_service import (
     _tenant_scoped_query,
 )
@@ -150,9 +151,10 @@ def resolve_position_capacity(
 
     sql = 'SELECT fte_capacity, headcount_limit FROM position WHERE id = ?'
     params: List[Any] = [position_id]
-    if _has_column(data_source, HCM_POSITION_TABLE, 'tenant_id'):
-        sql += ' AND tenant_id = ?'
-        params.append(tenant)
+    cond, extra = tenant_condition(HCM_POSITION_TABLE, data_source, tenant)
+    if cond:
+        sql += ' AND ' + cond
+        params.extend(extra)
     rows = data_source.execute(sql, params).fetchall()
     if not rows:
         raise ValueError('岗位不存在: %s' % position_id)
@@ -167,9 +169,11 @@ def resolve_position_capacity(
         budget_sql = ('SELECT budgeted_headcount'
                       ' FROM position_budget WHERE position_id = ?')
         budget_params: List[Any] = [position_id]
-        if _has_column(data_source, POSITION_BUDGET_TABLE, 'tenant_id'):
-            budget_sql += ' AND tenant_id = ?'
-            budget_params.append(tenant)
+        budget_cond, budget_extra = tenant_condition(
+            POSITION_BUDGET_TABLE, data_source, tenant)
+        if budget_cond:
+            budget_sql += ' AND ' + budget_cond
+            budget_params.extend(budget_extra)
         if _has_column(data_source, POSITION_BUDGET_TABLE, 'effective_start_date'):
             budget_sql += ' AND date(effective_start_date) <= date(?)'
             budget_params.append(as_of)
@@ -184,10 +188,17 @@ def resolve_position_capacity(
             capacity = budget_rows[0][0]
             source = 'position_budget.budgeted_headcount'
         if _has_column(data_source, POSITION_BUDGET_TABLE, 'allow_overlap'):
+            allow_params: List[Any] = [position_id]
+            allow_sql = ('SELECT allow_overlap FROM position_budget'
+                         ' WHERE position_id = ?')
+            allow_cond, allow_extra = tenant_condition(
+                POSITION_BUDGET_TABLE, data_source, tenant)
+            if allow_cond:
+                allow_sql += ' AND ' + allow_cond
+                allow_params.extend(allow_extra)
             allow_rows = data_source.execute(
-                'SELECT allow_overlap FROM position_budget'
-                ' WHERE position_id = ? ORDER BY id DESC LIMIT 1',
-                [position_id]).fetchall()
+                allow_sql + ' ORDER BY id DESC LIMIT 1',
+                allow_params).fetchall()
             if allow_rows and allow_rows[0][0] is not None:
                 allow_overlap = bool(allow_rows[0][0])
 
@@ -216,9 +227,10 @@ def count_position_occupancy(
            'AND date(effective_start_date) <= date(?) '
            'AND (effective_end_date IS NULL OR date(effective_end_date) >= date(?))')
     params: List[Any] = [position_id, as_of, as_of]
-    if _has_column(data_source, HCM_ASSIGNMENT_TABLE, 'tenant_id'):
-        sql += ' AND tenant_id = ?'
-        params.append(tenant)
+    cond, extra = tenant_condition(HCM_ASSIGNMENT_TABLE, data_source, tenant)
+    if cond:
+        sql += ' AND ' + cond
+        params.extend(extra)
     if exclude_assignment_id is not None:
         sql += ' AND id <> ?'
         params.append(exclude_assignment_id)

@@ -1322,13 +1322,17 @@ _RENEWAL_SCHEMA = {
         {
             'key': 'evidence_ref', 'label': '证据文件', 'type': 'string',
             'required': True, 'max_length': 256,
-            'pattern': (r'^(?:attachments|tenants/\d+/attachments)/'
-                        r'\d{4}/\d{2}/[0-9a-f]{2}/[0-9a-f]{64}$'),
+            'pattern': (r'^(?:(?:attachments|tenants/\d+/attachments)/'
+                        r'\d{4}/\d{2}/[0-9a-f]{2}/[0-9a-f]{64}'
+                        r'|self/\d+/\d+/\d{6}/[0-9a-f]{32}\.'
+                        r'(?:pdf|jpg|jpeg|png))$'),
         },
     ],
 }
 
 _EVIDENCE_REF = 'attachments/2026/12/ab/' + 'a' * 64
+_SELF_EVIDENCE_REF = 'self/1/101/202612/' + 'b' * 32 + '.pdf'
+_FOREIGN_EVIDENCE_REF = 'self/1/999/202612/' + 'b' * 32 + '.pdf'
 
 
 def _seed_holding(conn, holding_id=41, *, party_id=101,
@@ -1502,6 +1506,36 @@ def test_submit_renewal_rejects_duplicate_holding(request_env):
     assert exc.value.code == 'SELF_QUALIFICATION_DUPLICATE'
     assert exc.value.status_code == 422
     assert len(_holding_rows(conn)) == 1
+
+
+def test_submit_renewal_accepts_self_evidence_ref(request_env):
+    ds, conn, ctx = request_env
+    _renewal_env(conn)
+    _seed_holding(conn)
+
+    submitted = submit_request(
+        ds, ctx, 'HR_QUALIFICATION_RENEWAL',
+        _renewal_payload(evidence_ref=_SELF_EVIDENCE_REF))
+
+    assert submitted['request_id']
+    assert conn.execute(
+        'SELECT COUNT(*) FROM service_requests').fetchone()[0] == 1
+
+
+def test_submit_renewal_rejects_foreign_evidence_ref(request_env):
+    ds, conn, ctx = request_env
+    _renewal_env(conn)
+    _seed_holding(conn)
+
+    with pytest.raises(SelfServiceError) as exc:
+        submit_request(
+            ds, ctx, 'HR_QUALIFICATION_RENEWAL',
+            _renewal_payload(evidence_ref=_FOREIGN_EVIDENCE_REF))
+
+    assert exc.value.code == 'SELF_EVIDENCE_FORBIDDEN'
+    assert exc.value.status_code == 422
+    assert conn.execute(
+        'SELECT COUNT(*) FROM service_requests').fetchone()[0] == 0
 
 
 def test_list_qualifications_returns_name_and_days_to_expiry(request_env):

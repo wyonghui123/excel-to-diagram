@@ -167,7 +167,10 @@ PAYLOAD_SCHEMAS = {
             {
                 'key': 'evidence_ref', 'label': '证据文件', 'type': 'string',
                 'required': True, 'max_length': 256,
-                'pattern': r'^(?:attachments|tenants/\d+/attachments)/\d{4}/\d{2}/[0-9a-f]{2}/[0-9a-f]{64}$',
+                'pattern': (r'^(?:(?:attachments|tenants/\d+/attachments)/'
+                            r'\d{4}/\d{2}/[0-9a-f]{2}/[0-9a-f]{64}'
+                            r'|self/\d+/\d+/\d{6}/[0-9a-f]{32}\.'
+                            r'(?:pdf|jpg|jpeg|png))$'),
             },
         ],
     },

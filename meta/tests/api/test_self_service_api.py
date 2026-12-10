@@ -7,7 +7,10 @@
 # ALLOW_RAW_SQL: 本测试用隔离临时库直接建表与造数。
 
 import io
+import os
+import re
 import sqlite3
+from pathlib import Path
 from datetime import date, timedelta
 from types import SimpleNamespace
 from urllib.parse import quote
@@ -511,3 +514,70 @@ def test_read_endpoints_do_not_change_status(world):
                  'SELECT status, updated_at FROM service_requests '
                  'WHERE id = ?', (request_id,))
     assert after == before
+
+
+# --------------------------------------------------------- P1-K5 证据上传
+
+def _upload(world, filename='proof.pdf', content=b'%PDF-1.4 evidence'):
+    return world.client.post(
+        '/api/v1/self/attachments',
+        data={'file': (io.BytesIO(content), filename)},
+        content_type='multipart/form-data')
+
+
+def test_upload_evidence_returns_self_scoped_key(world):
+    before_requests = _sql(
+        world.db_path, 'SELECT COUNT(*) FROM service_requests')[0][0]
+    before_docs = _sql(
+        world.db_path, 'SELECT COUNT(*) FROM person_documents')[0][0]
+
+    resp = _upload(world)
+
+    assert resp.status_code == 200
+    key = resp.get_json()['data']['storage_key']
+    assert re.fullmatch(r'self/1/101/\d{6}/[0-9a-f]{32}\.pdf', key)
+    path = Path(os.environ['ATTACHMENT_STORAGE_ROOT']) / key
+    assert path.is_file()
+    assert path.read_bytes() == b'%PDF-1.4 evidence'
+    # 仅传输：不产生业务行
+    assert _sql(
+        world.db_path, 'SELECT COUNT(*) FROM service_requests')[0][0] == \
+        before_requests
+    assert _sql(
+        world.db_path, 'SELECT COUNT(*) FROM person_documents')[0][0] == \
+        before_docs
+
+
+def test_upload_evidence_allows_terminated_employee(world):
+    _sql(world.db_path,
+         "UPDATE employees SET status = 'terminated', "
+         "termination_date = '2026-12-01' WHERE id = 21")
+
+    resp = _upload(world, filename='proof.png', content=b'\x89PNG\r\n')
+
+    assert resp.status_code == 200
+    assert resp.get_json()['data']['storage_key'].endswith('.png')
+
+
+def test_upload_evidence_rejects_disallowed_extension(world):
+    resp = _upload(world, filename='proof.exe', content=b'MZ')
+
+    assert resp.status_code == 400
+    assert resp.get_json()['code'] == 'SELF_FILE_TYPE'
+
+
+def test_upload_evidence_rejects_missing_file(world):
+    resp = world.client.post('/api/v1/self/attachments', data={})
+
+    assert resp.status_code == 400
+    assert resp.get_json()['code'] == 'SELF_FILE_REQUIRED'
+
+
+def test_upload_evidence_rejects_oversize(world):
+    too_big = b'x' * (10 * 1024 * 1024 + 1)
+    resp = _upload(world, content=too_big)
+
+    assert resp.status_code == 413
+    assert resp.get_json()['code'] == 'SELF_FILE_TOO_LARGE'
+    root = Path(os.environ['ATTACHMENT_STORAGE_ROOT'])
+    assert not list(root.rglob('*.part'))

@@ -15,6 +15,7 @@
 """
 
 import logging
+import re
 import uuid
 from contextlib import contextmanager
 from datetime import date as _date
@@ -51,6 +52,46 @@ _HEADER_COPY_FIELDS = (
 _LINE_COPY_FIELDS = ('item_id', 'customer_item_code', 'description', 'uom_id',
                      'tax_code_id', 'tax_rate_percent')
 from meta.core.action_kernel import inject_user_context
+from meta.core.tenant_sql_guard import tenant_condition
+
+#: 退货动作涉及的租户表（常量的 ``_table`` 后缀供租户护栏识别统一作用域封装）。
+TYPE_DEFINITIONS_TABLE = 'type_definitions'
+SALES_ORDERS_TABLE = 'sales_orders'
+SALES_ORDER_LINES_TABLE = 'sales_order_lines'
+SALES_ORDER_SCHEDULES_TABLE = 'sales_order_schedules'
+DELIVERIES_TABLE = 'deliveries'
+DELIVERY_LINES_TABLE = 'delivery_lines'
+INVENTORY_TRANSACTIONS_TABLE = 'inventory_transactions'
+
+_SQL_TAIL_RE = re.compile(
+    r'\b(ORDER\s+BY|GROUP\s+BY|LIMIT|OFFSET|HAVING)\b', re.IGNORECASE)
+_SQL_WHERE_RE = re.compile(r'\bWHERE\b', re.IGNORECASE)
+
+
+def _scope_sql(ds, sql: str, params: List[Any], table: str,
+               alias: str = '') -> tuple:
+    """给手写 SQL 追加租户谓词（``alias`` 用于 join 消歧）。"""
+    cond, extra = tenant_condition(
+        table, ds, column_prefix=(alias + '.') if alias else '')
+    if not cond:
+        return sql, list(params)
+    match = _SQL_TAIL_RE.search(sql)
+    if match:
+        head, tail = sql[:match.start()].rstrip(), sql[match.start():]
+    else:
+        head, tail = sql.rstrip(), ''
+    head += (' AND ' if _SQL_WHERE_RE.search(head) else ' WHERE ') + cond
+    return (head + (' ' + tail if tail else '')), list(params) + list(extra)
+
+
+def _query(ds, sql: str, params: List[Any], table: str, alias: str = ''):
+    scoped_sql, scoped_params = _scope_sql(ds, sql, params, table, alias)
+    return ds.query(scoped_sql, scoped_params)
+
+
+def _execute(ds, sql: str, params: List[Any], table: str, alias: str = ''):
+    scoped_sql, scoped_params = _scope_sql(ds, sql, params, table, alias)
+    return ds.execute(scoped_sql, scoped_params)
 
 
 
@@ -108,36 +149,40 @@ def _set_user_context() -> None:
 
 
 def _resolve_type_id(ds, level: str, code: str) -> Optional[Any]:
-    rows = ds.query(
+    rows = _query(
+        ds,
         "SELECT id FROM type_definitions WHERE scope_bo = 'sales_order' "
-        'AND level = ? AND code = ?', [level, code])
+        'AND level = ? AND code = ?', [level, code], TYPE_DEFINITIONS_TABLE)
     return rows[0].get('id') if rows else None
 
 
 def _load_source_order(ds, order_id: Any) -> Optional[Dict[str, Any]]:
-    rows = ds.query(
+    rows = _query(
+        ds,
         'SELECT o.*, t.document_category AS document_category '
         'FROM sales_orders o '
         'LEFT JOIN type_definitions t ON t.id = o.document_type_id '
-        'WHERE o.id = ?', [order_id])
+        'WHERE o.id = ?', [order_id], SALES_ORDERS_TABLE, alias='o')
     return rows[0] if rows else None
 
 
 def _load_source_line(ds, line_id: Any) -> Optional[Dict[str, Any]]:
-    rows = ds.query(
+    rows = _query(
+        ds,
         "SELECT l.*, COALESCE(i.item_type, '') AS item_type "
         'FROM sales_order_lines l LEFT JOIN items i ON i.id = l.item_id '
-        'WHERE l.id = ?', [line_id])
+        'WHERE l.id = ?', [line_id], SALES_ORDER_LINES_TABLE, alias='l')
     return rows[0] if rows else None
 
 
 def _load_order_line_types(ds, order_id: Any) -> List[Dict[str, Any]]:
     """原单全部可退行的物料类型（用于识破「纯服务单」，S-RET-23）。"""
-    return ds.query(
+    return _query(
+        ds,
         "SELECT l.id AS line_id, COALESCE(i.item_type, '') AS item_type "
         'FROM sales_order_lines l LEFT JOIN items i ON i.id = l.item_id '
         "WHERE l.order_id = ? AND (l.status IS NULL OR l.status <> 'cancelled')",
-        [order_id])
+        [order_id], SALES_ORDER_LINES_TABLE, alias='l')
 
 
 def _resolve_plant_location(ds, source_line: Dict[str, Any]) -> Any:
@@ -145,11 +190,12 @@ def _resolve_plant_location(ds, source_line: Dict[str, Any]) -> Any:
     plant = source_line.get('plant_location_id')
     if not _blank(plant):
         return plant
-    rows = ds.query(
+    rows = _query(
+        ds,
         'SELECT plant_location_id FROM sales_order_schedules '
         "WHERE line_id = ? AND schedule_kind = 'delivery' "
         'AND plant_location_id IS NOT NULL ORDER BY id LIMIT 1',
-        [source_line.get('id')])
+        [source_line.get('id')], SALES_ORDER_SCHEDULES_TABLE)
     return rows[0].get('plant_location_id') if rows else None
 
 
@@ -417,7 +463,8 @@ def returnable_lines_handler(params: Dict[str, Any],
     if str(order.get('status') or '') not in SOURCE_STATUSES:
         return _fail('仅已确认 / 已关闭的订单可退货', 'RETURN_SOURCE_STATUS_INVALID')
 
-    rows = ds.query(
+    rows = _query(
+        ds,
         'SELECT l.id AS line_id, l.line_no, l.item_id, l.uom_id, l.description, '
         '       l.customer_item_code, l.qty, l.unit_price, l.tax_code_id, '
         '       l.tax_rate_percent, COALESCE(i.item_type, \'\') AS item_type, '
@@ -429,7 +476,7 @@ def returnable_lines_handler(params: Dict[str, Any],
         'FROM sales_order_lines l '
         'LEFT JOIN items i ON i.id = l.item_id '
         "WHERE l.order_id = ? AND (l.status IS NULL OR l.status <> 'cancelled') "
-        'ORDER BY l.line_no', [order_id])
+        'ORDER BY l.line_no', [order_id], SALES_ORDER_LINES_TABLE, alias='l')
 
     lines = []
     for row in rows:
@@ -561,11 +608,12 @@ def _require_return_order(ds, order_id: Any,
 
 def _load_return_line(ds, order_id: Any, line_id: Any
                       ) -> Optional[Dict[str, Any]]:
-    rows = ds.query(
+    rows = _query(
+        ds,
         'SELECT id, order_id, line_no, item_id, uom_id, qty, qty_authorized, '
         'status, plant_location_id, inventory_disposition '
         'FROM sales_order_lines WHERE id = ? AND order_id = ?',
-        [line_id, order_id])
+        [line_id, order_id], SALES_ORDER_LINES_TABLE)
     return rows[0] if rows else None
 
 
@@ -578,29 +626,32 @@ def _find_return_delivery(ds, order_id: Any,
         sql += ' AND id = ?'
         params.append(delivery_id)
     sql += " AND COALESCE(status, '') <> 'cancelled' ORDER BY id DESC LIMIT 1"
-    rows = ds.query(sql, params)
+    rows = _query(ds, sql, params, DELIVERIES_TABLE)
     return rows[0] if rows else None
 
 
 def _find_delivery_line(ds, delivery_id: Any,
                         order_line_id: Any) -> Optional[Dict[str, Any]]:
-    rows = ds.query(
+    rows = _query(
+        ds,
         'SELECT id, delivery_id, order_line_id, arrived_qty, rejected_qty '
         'FROM delivery_lines WHERE delivery_id = ? AND order_line_id = ? '
-        'ORDER BY id', [delivery_id, order_line_id])
+        'ORDER BY id', [delivery_id, order_line_id], DELIVERY_LINES_TABLE)
     return rows[0] if rows else None
 
 
 def _line_quantities(ds, order_id: Any, line_id: Any) -> Dict[str, Decimal]:
     """行实收/拒收：只从退货交付行派生（收货仅写 arrived_qty）。"""
-    rows = ds.query(
+    rows = _query(
+        ds,
         'SELECT COALESCE(SUM(dl.arrived_qty), 0) AS received, '
         'COALESCE(SUM(dl.rejected_qty), 0) AS rejected '
         'FROM delivery_lines dl '
         'JOIN deliveries d ON d.id = dl.delivery_id '
         "WHERE d.order_id = ? AND d.doc_type = ? "
         "AND COALESCE(d.status, '') <> 'cancelled' "
-        'AND dl.order_line_id = ?', [order_id, RETURN_DOC_TYPE, line_id])
+        'AND dl.order_line_id = ?', [order_id, RETURN_DOC_TYPE, line_id],
+        DELIVERY_LINES_TABLE, alias='dl')
     row = rows[0] if rows else {}
     received = _dec(row.get('received'))
     rejected = _dec(row.get('rejected'))
@@ -615,14 +666,15 @@ def _posted_by_disposition(ds, line_id: Any) -> Dict[str, Decimal]:
     remark（`return_disposition=<disp>;so_line=<id>`）上。
     """
     marker = '%s%%;so_line=%s' % (_DISPOSITION_REMARK_PREFIX, int(line_id))
-    rows = ds.query(
+    rows = _query(
+        ds,
         'SELECT x.id AS id, x.qty AS qty, x.remark AS remark, '
         'x.reversal_of_transaction_id AS reversal_of, '
         't.code AS type_code '
         'FROM inventory_transactions x '
         'LEFT JOIN inventory_transaction_types t '
         'ON t.id = x.transaction_type_id '
-        'WHERE x.remark LIKE ?', [marker])
+        'WHERE x.remark LIKE ?', [marker], INVENTORY_TRANSACTIONS_TABLE, alias='x')
     by_id = {row.get('id'): row for row in rows}
     consumed: Dict[str, Decimal] = {}
     for row in rows:
@@ -723,13 +775,16 @@ def receive_return_handler(params: Dict[str, Any],
                               % (line_id, arrived, authorized),
                               'RET_RECEIVE_EXCEEDS_AUTHORIZED'))
 
-                ds.execute(
+                _execute(
+                    ds,
                     'UPDATE delivery_lines SET arrived_qty = ? WHERE id = ?',
-                    [float(arrived), dl.get('id')])
+                    [float(arrived), dl.get('id')], DELIVERY_LINES_TABLE)
                 if line.get('qty_authorized') is None:
-                    ds.execute(
+                    _execute(
+                        ds,
                         'UPDATE sales_order_lines SET qty_authorized = ? '
-                        'WHERE id = ?', [float(authorized), line_id])
+                        'WHERE id = ?', [float(authorized), line_id],
+                        SALES_ORDER_LINES_TABLE)
                 receipts.append({'line_id': line_id,
                                  'arrived_qty': float(arrived),
                                  'qty_authorized': float(authorized)})
@@ -743,10 +798,11 @@ def receive_return_handler(params: Dict[str, Any],
 
 def _apply_rejected(ds, delivery_id, order_line_id, desired: Decimal) -> Decimal:
     """把拒收量按交付行 FIFO 落库，返回实际写入量。"""
-    rows = ds.query(
+    rows = _query(
+        ds,
         'SELECT id, arrived_qty, rejected_qty FROM delivery_lines '
         'WHERE delivery_id = ? AND order_line_id = ? ORDER BY id',
-        [delivery_id, order_line_id])
+        [delivery_id, order_line_id], DELIVERY_LINES_TABLE)
     remaining = desired
     written = Decimal('0')
     for row in rows:
@@ -754,8 +810,8 @@ def _apply_rejected(ds, delivery_id, order_line_id, desired: Decimal) -> Decimal
         assign = arrived if remaining > arrived else remaining
         if assign < 0:
             assign = Decimal('0')
-        ds.execute('UPDATE delivery_lines SET rejected_qty = ? WHERE id = ?',
-                   [float(assign), row.get('id')])
+        _execute(ds, 'UPDATE delivery_lines SET rejected_qty = ? WHERE id = ?',
+                 [float(assign), row.get('id')], DELIVERY_LINES_TABLE)
         written += assign
         remaining -= assign
     return written
@@ -823,11 +879,13 @@ def inspect_return_handler(params: Dict[str, Any],
                         _fail('退货行 %s 拒收量超出交付行可登记容量' % line_id,
                               'RET_INSPECT_QTY_INVALID'))
                 accepted = received - rejected
-                ds.execute(
+                _execute(
+                    ds,
                     "UPDATE sales_order_lines SET inventory_disposition = ? "
                     "WHERE id = ? AND (inventory_disposition IS NULL "
                     "OR inventory_disposition = '')",
-                    ['pending' if accepted > 0 else 'none', line_id])
+                    ['pending' if accepted > 0 else 'none', line_id],
+                    SALES_ORDER_LINES_TABLE)
                 results.append({'line_id': line_id,
                                 'received_qty': float(received),
                                 'rejected_qty': float(rejected),
@@ -860,10 +918,11 @@ def post_disposition_handler(params: Dict[str, Any],
     event_key = params.get('event_key') or (
         'sales_order.return_disposition:%s:%s' % (order_id, uuid.uuid4().hex))
     try:
-        already = ds.query(
+        already = _query(
+            ds,
             'SELECT id FROM inventory_transactions '
             'WHERE source_doc_type = ? AND source_event_key = ?',
-            [RETURN_SOURCE_DOC_TYPE, event_key])
+            [RETURN_SOURCE_DOC_TYPE, event_key], INVENTORY_TRANSACTIONS_TABLE)
     except Exception:  # noqa: BLE001 - 精简夹具可能无库存流水表
         already = []
     if already:
@@ -1004,11 +1063,12 @@ def cancel_return_handler(params: Dict[str, Any],
         return error
 
     raw_ids = list(params.get('line_ids') or [])
-    rows = ds.query(
+    rows = _query(
+        ds,
         'SELECT id, line_no, status, qty, qty_authorized '
         'FROM sales_order_lines WHERE order_id = ? '
         "AND COALESCE(status, '') NOT IN ('cancelled', 'closed') "
-        'ORDER BY line_no', [order_id])
+        'ORDER BY line_no', [order_id], SALES_ORDER_LINES_TABLE)
     if not rows:
         return _fail('退货单 %s 没有可取消的行' % order_id, 'RET_NO_OPEN_LINE')
 
@@ -1036,9 +1096,11 @@ def cancel_return_handler(params: Dict[str, Any],
                         _fail('退货行 %s 已有处置流水，不能撤销' % line_id,
                               'RET_LINE_ALREADY_DISPOSED'))
                 authorized = _authorized_qty(row)
-                ds.execute(
+                _execute(
+                    ds,
                     "UPDATE sales_order_lines SET qty_authorized = 0, "
-                    "status = 'closed' WHERE id = ?", [line_id])
+                    "status = 'closed' WHERE id = ?", [line_id],
+                    SALES_ORDER_LINES_TABLE)
                 released.append({'line_id': line_id,
                                  'released_qty': float(authorized)})
     except _ActionAbort as exc:

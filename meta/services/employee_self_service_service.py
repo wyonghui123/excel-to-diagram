@@ -908,6 +908,17 @@ def _validate_renewal_payload(ds, ctx: SelfContext,
         raise _error('资质持有记录不存在或不属于本人',
                      'SELF_QUALIFICATION_FORBIDDEN', 403)
 
+    evidence_ref = payload.get('evidence_ref')
+    if evidence_ref:
+        from meta.core.tenant_context import current_tenant_id
+        from meta.services.self_service_evidence_storage import (
+            evidence_ref_belongs_to,
+        )
+        if not evidence_ref_belongs_to(
+                evidence_ref, current_tenant_id(), ctx.party_id):
+            raise _error('证据文件不属于当前员工',
+                         'SELF_EVIDENCE_FORBIDDEN', 422)
+
     issue = _parse_date(payload.get('issue_date'), 'issue_date')
     expiry = _parse_date(payload.get('expiry_date'), 'expiry_date')
     if issue is None or expiry is None:

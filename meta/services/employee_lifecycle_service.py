@@ -28,6 +28,7 @@ from meta.core.event_names import (
 from meta.core.tenant_context import current_tenant_id
 from meta.services.employee_lifecycle_support import (
     ASSIGNMENT_TABLE,
+    EMPLOYEE_TABLE,
     EMPLOYMENT_TABLE,
     PROBATION_TABLE,
     LifecycleError,
@@ -52,7 +53,7 @@ from meta.services.employee_lifecycle_support import (
     party_name,
     query,
     replay,
-    tenant_clause,
+    tenant_condition,
     update_employee_location,
     write_change_log,
 )
@@ -167,13 +168,17 @@ def hire(data_source, *, person_id: int, org_unit_id: int, position_id: int,
         employment_id = cursor.lastrowid
     else:
         employment_id = employment['id']
+        params = ([employee_id, legal, employment_id]
+                  if employment.get('legal_entity_id') is None
+                  else [employee_id, employment_id])
+        sql = ('UPDATE employment SET employee_id = ?%s WHERE id = ?'
+               % (', legal_entity_id = ?'
+                  if employment.get('legal_entity_id') is None else ''))
         execute(
             data_source,
-            'UPDATE employment SET employee_id = ?%s WHERE id = ?'
-            % (', legal_entity_id = ?' if employment.get('legal_entity_id') is None else ''),
-            ([employee_id, legal, employment_id]
-             if employment.get('legal_entity_id') is None
-             else [employee_id, employment_id]))
+            sql + tenant_condition(
+                data_source, EMPLOYMENT_TABLE, params, tenant),
+            params)
 
     probation_pending = 1 if (probation_months or 0) > 0 else 0
     assignment = execute(
@@ -405,10 +410,13 @@ def transfer(data_source, *, person_id: int, to_org_unit_id: int,
             effective_date=effective.isoformat(), actor=actor,
             reason_code=reason_code, process_instance_id=process_instance_id)
     elif target_legal is not None and current.get('legal_entity_id') is not None:
+        params = [target_legal, employment_id]
         execute(
             data_source,
-            'UPDATE employment SET legal_entity_id = ? WHERE id = ?',
-            [target_legal, employment_id])
+            'UPDATE employment SET legal_entity_id = ? WHERE id = ?'
+            + tenant_condition(
+                data_source, EMPLOYMENT_TABLE, params, tenant),
+            params)
 
     new_assignment_id = insert_assignment(
         data_source, tenant, employment_id, to_position_id, to_org_unit_id,
@@ -504,7 +512,7 @@ def confirm_probation(data_source, *, assignment_id: int, outcome: str,
 
     params: List[Any] = [assignment_id]
     sql = ('SELECT * FROM probation WHERE assignment_id = ?'
-           + tenant_clause(data_source, PROBATION_TABLE, params, tenant)
+           + tenant_condition(data_source, PROBATION_TABLE, params, tenant)
            + ' ORDER BY id DESC LIMIT 1')
     probation = one(data_source, sql, params)
     if probation is None:
@@ -517,17 +525,21 @@ def confirm_probation(data_source, *, assignment_id: int, outcome: str,
         extended_count += 1
     end_date = review.isoformat() if outcome in ('passed', 'failed') else None
 
+    params = [outcome, extended_count, review.isoformat(), end_date,
+              reviewer_employee_id, process_instance_id, probation['id']]
     execute(
         data_source,
         'UPDATE probation SET outcome = ?, extended_count = ?, review_date = ?, '
         'end_date = ?, reviewer_employee_id = COALESCE(?, reviewer_employee_id), '
-        'process_instance_id = COALESCE(?, process_instance_id) WHERE id = ?',
-        [outcome, extended_count, review.isoformat(), end_date,
-         reviewer_employee_id, process_instance_id, probation['id']])
+        'process_instance_id = COALESCE(?, process_instance_id) WHERE id = ?'
+        + tenant_condition(data_source, PROBATION_TABLE, params, tenant),
+        params)
+    params = [outcome, assignment_id]
     execute(
         data_source,
-        'UPDATE assignment SET probation_status = ? WHERE id = ?',
-        [outcome, assignment_id])
+        'UPDATE assignment SET probation_status = ? WHERE id = ?'
+        + tenant_condition(data_source, ASSIGNMENT_TABLE, params, tenant),
+        params)
     write_change_log(
         data_source, tenant, entity_type='probation',
         entity_id=probation['id'], change_type='update',
@@ -576,7 +588,7 @@ def terminate(data_source, *, person_id: int, last_working_date: Any,
     params: List[Any] = [person_id]
     sql = ('SELECT id, employee_id, legal_entity_id FROM employment WHERE person_id = ? '
            "AND status = 'active'"
-           + tenant_clause(data_source, EMPLOYMENT_TABLE, params, tenant)
+           + tenant_condition(data_source, EMPLOYMENT_TABLE, params, tenant)
            + ' ORDER BY id DESC LIMIT 1')
     employment = one(data_source, sql, params)
     if employment is None:
@@ -589,7 +601,7 @@ def terminate(data_source, *, person_id: int, last_working_date: Any,
     a_sql = ('SELECT id, position_id, org_unit_id FROM assignment '
              'WHERE employment_id = ? '
              "AND status IN ('active', 'planned')"
-             + tenant_clause(data_source, ASSIGNMENT_TABLE, a_params, tenant))
+             + tenant_condition(data_source, ASSIGNMENT_TABLE, a_params, tenant))
     assignments = query(data_source, a_sql, a_params)
     ended_ids: List[int] = []
     for assignment in assignments:
@@ -611,10 +623,12 @@ def terminate(data_source, *, person_id: int, last_working_date: Any,
                    actor=actor, reason_code=reason_code,
                    process_instance_id=process_instance_id)
     if employee_id is not None:
+        params = ['terminated', last_day.isoformat(), employee_id]
         execute(
             data_source,
-            'UPDATE employees SET status = ?, termination_date = ? WHERE id = ?',
-            ['terminated', last_day.isoformat(), employee_id])
+            'UPDATE employees SET status = ?, termination_date = ? WHERE id = ?'
+            + tenant_condition(data_source, EMPLOYEE_TABLE, params, tenant),
+            params)
 
     emit(data_source, EMPLOYMENT_ENDED, 'employment', employment_id, {
         'employment_id': employment_id,
@@ -668,7 +682,7 @@ def expire_due_assignments(data_source, as_of: Any, *,
            "WHERE status = 'active' AND effective_end_date IS NOT NULL "
            'AND date(effective_end_date) < date(?)')
     params.append(as_of_date.isoformat())
-    sql += tenant_clause(data_source, ASSIGNMENT_TABLE, params, tenant)
+    sql += tenant_condition(data_source, ASSIGNMENT_TABLE, params, tenant)
     cursor = execute(data_source, sql, params)
     return {'as_of': as_of_date.isoformat(),
             'ended': cursor.rowcount if cursor.rowcount >= 0 else 0}

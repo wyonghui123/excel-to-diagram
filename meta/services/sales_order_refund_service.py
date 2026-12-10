@@ -221,7 +221,7 @@ def reset_cache() -> None:
 # 数据读取
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _tenant_clause(table: str, ds, tenant_id: Any,
+def tenant_condition(table: str, ds, tenant_id: Any,
                    prefix: str = '') -> tuple:
     try:
         from meta.core.tenant_sql_guard import tenant_condition
@@ -231,7 +231,7 @@ def _tenant_clause(table: str, ds, tenant_id: Any,
 
 
 def _load_return_order(ds, order_id: Any, tenant_id: Any) -> Optional[Dict]:
-    cond, params = _tenant_clause('sales_orders', ds, tenant_id, 'o.')
+    cond, params = tenant_condition('sales_orders', ds, tenant_id, 'o.')
     where = ' AND ' + cond if cond else ''
     rows = ds.query(
         'SELECT o.*, t.document_category AS document_category '
@@ -249,7 +249,7 @@ def _load_return_order(ds, order_id: Any, tenant_id: Any) -> Optional[Dict]:
 
 def _load_lines(ds, order_id: Any, tenant_id: Any,
                 line_ids: Optional[List] = None) -> List[Dict]:
-    cond, params = _tenant_clause('sales_order_lines', ds, tenant_id, 'l.')
+    cond, params = tenant_condition('sales_order_lines', ds, tenant_id, 'l.')
     sql = ('SELECT l.* FROM sales_order_lines l WHERE l.order_id = ?'
            + (' AND ' + cond if cond else ''))
     args = [order_id] + params
@@ -584,7 +584,7 @@ def _discover_tenants(ds) -> List[Any]:
 def _reconcile_tenant(ds, tenant_id: Any, as_of: _date, grace_days: int,
                       report_sink=None) -> Dict[str, Any]:
     cutoff = (as_of - timedelta(days=grace_days)).isoformat()
-    cond, params = _tenant_clause('sales_order_lines', ds, tenant_id, 'l.')
+    cond, params = tenant_condition('sales_order_lines', ds, tenant_id, 'l.')
     sql = (
         'SELECT l.id, l.order_id, l.qty, l.qty_authorized, l.gross_amount, '
         'l.created_at, l.replacement_action, l.credit_action, o.refund_mode '
