@@ -25,6 +25,11 @@ import os
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from meta.core.fulfillment_source_profile import (
+    CHANNEL_BY_FULFILLMENT_TYPE,
+    CHANNELS,
+)
+
 logger = logging.getLogger(__name__)
 
 LINE_TABLE = 'fulfillment_order_lines'
@@ -40,15 +45,10 @@ MODE_SHADOW = 'shadow'
 MODE_APPLY = 'apply'
 ENV_MODE = 'FULFILLMENT_QTY_MATERIALIZER_MODE'
 
-CHANNELS = ('ship', 'pickup', 'receipt', 'acceptance', 'onsite', 'remote')
+#: 通道全集定义在 profile 模块（多服务共用）
 
-#: v486 之前没有 `execution_channel` 列，按履约类型做兼容映射
-TYPE_TO_CHANNEL = {
-    'delivery': 'ship',
-    'pickup': 'pickup',
-    'onsite': 'onsite',
-    'remote': 'remote',
-}
+#: v486 之前没有 `execution_channel` 列，按履约类型做兼容映射（定义在 profile 模块）
+TYPE_TO_CHANNEL = CHANNEL_BY_FULFILLMENT_TYPE
 
 ERR_LINE_MISSING = 'LINE_NOT_FOUND'
 ERR_ORDER_MISSING = 'ORDER_NOT_FOUND'
@@ -247,7 +247,7 @@ def recompute_line(data_source: Any, line_id: Any, reason: str = '',
           'line_id', 'order_id', 'channel', 'reason', 'mode', 'status',
           'fields': [{'field','current','recomputed','diff','match'}],
           'skip_reason': str | None,
-          'written': False
+          'written': bool  # 仅 apply 模式且发生漂移回写时为 True
         }
     `status` ∈ {match, drift, skipped}；通道无法确定时抛 FulfillmentQtyError。
     """
@@ -287,6 +287,25 @@ def recompute_line(data_source: Any, line_id: Any, reason: str = '',
     else:
         status = 'drift' if drift else 'match'
 
+    # [P1→apply] 仅 apply 模式落库；逐字段过滤缺失列，值相同不写
+    written = False
+    if write and status == 'drift':
+        updates: Dict[str, float] = {}
+        for item in fields:
+            if item['match']:
+                continue
+            if not _column_exists(data_source, LINE_TABLE, item['field']):
+                continue
+            updates[item['field']] = item['recomputed']
+        if updates:
+            columns = sorted(updates)
+            data_source.execute(
+                'UPDATE %s SET %s WHERE id = ?' % (
+                    LINE_TABLE,
+                    ', '.join('%s = ?' % column for column in columns)),
+                [updates[column] for column in columns] + [line_id])
+            written = True
+
     outcome = {
         'line_id': line.get('id'),
         'order_id': order_id,
@@ -296,7 +315,7 @@ def recompute_line(data_source: Any, line_id: Any, reason: str = '',
         'status': status,
         'fields': fields,
         'skip_reason': skip_reason,
-        'written': False,
+        'written': written,
     }
     payload = json.dumps(outcome, ensure_ascii=False, sort_keys=True)
     if status == 'drift':

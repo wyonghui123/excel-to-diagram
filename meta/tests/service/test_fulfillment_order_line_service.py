@@ -61,6 +61,8 @@ CREATE TABLE fulfillment_order_lines (
     fulfillment_order_id INTEGER,
     fulfillment_line_no TEXT,
     order_line_id INTEGER,
+    source_line_object_type TEXT,
+    source_line_id INTEGER,
     parent_line_id INTEGER,
     split_seq INTEGER,
     change_version INTEGER,
@@ -75,6 +77,7 @@ CREATE TABLE fulfillment_order_lines (
     qty_fulfilled REAL,
     qty_cancelled REAL,
     qty_backordered REAL,
+    open_qty_at_build REAL,
     status TEXT,
     allocated_at TEXT,
     shipped_at TEXT,
@@ -450,3 +453,87 @@ def test_ssot03_cancel_updates_cancelled_not_fulfilled():
     assert cancelled['qty_cancelled'] == 4
     assert cancelled['qty_fulfilled'] == 0
     assert cancelled['qty_shipped'] == 0
+
+
+# --------------------------------------------------------------- 行来源 / 快照（v495）
+
+
+def test_create_explicit_non_sales_source_without_sales_line():
+    """显式非销售行来源：来源行不存在也可建行，落库来源字段正确。
+
+    契约要求 order_line_id 对应销售行可以不存在；实现当前仍会做容量校验，
+    该用例用于暴露差异（见最终报告）。
+    """
+    conn = _db()
+    created = _svc(conn).create_lines(100, [{
+        'order_line_id': 777, 'qty_requested': 2, 'item_id': 9001, 'uom_id': 11,
+        'source_line_object_type': 'transfer_order_line', 'source_line_id': 888,
+    }])[0]
+
+    assert created['source_line_object_type'] == 'transfer_order_line'
+    assert created['source_line_id'] == 888
+    row = _line(conn, created['fulfillment_line_no'])
+    assert row['source_line_object_type'] == 'transfer_order_line'
+    assert row['source_line_id'] == 888
+
+
+def test_create_rejects_line_source_pair_mismatch():
+    conn = _db()
+    with pytest.raises(FulfillmentOrderLineError) as exc:
+        _svc(conn).create_lines(100, [{
+            'order_line_id': 501, 'qty_requested': 1,
+            'source_line_object_type': 'transfer_order_line',
+        }])
+    assert exc.value.rule == 'FOL_SOURCE_PAIR_REQUIRED'
+
+
+def test_create_rejects_unknown_line_source_type():
+    conn = _db()
+    with pytest.raises(FulfillmentOrderLineError) as exc:
+        _svc(conn).create_lines(100, [{
+            'order_line_id': 501, 'qty_requested': 1,
+            'source_line_object_type': 'not_a_line_type', 'source_line_id': 888,
+        }])
+    assert exc.value.rule == 'FOL_SOURCE_LINE_TYPE_INVALID'
+
+
+def test_open_qty_at_build_snapshot_deducts_active_lines():
+    """建行快照：销售行 10，已有有效履约行 3 → 新行 open_qty_at_build = 7。"""
+    conn = _db()
+    svc = _svc(conn)
+    first = svc.create_lines(
+        100, [{'order_line_id': 501, 'qty_requested': 3}])[0]
+    second = svc.create_lines(
+        100, [{'order_line_id': 501, 'qty_requested': 4}])[0]
+
+    assert first['open_qty_at_build'] == 10
+    assert second['open_qty_at_build'] == 7
+
+
+def test_split_inherits_open_qty_at_build_from_parent():
+    conn = _db()
+    svc = _svc(conn)
+    parent = svc.create_lines(
+        100, [{'order_line_id': 501, 'qty_requested': 10, 'location_id': 301}])[0]
+
+    children = svc.split_line(parent['id'], [
+        {'qty_requested': 4, 'location_id': 301},
+        {'qty_requested': 6, 'location_id': 302},
+    ])['lines']
+
+    assert parent['open_qty_at_build'] == 10
+    assert [child['open_qty_at_build'] for child in children] == [10, 10]
+
+
+def test_open_qty_at_build_is_readonly_on_update():
+    """验收 62：`open_qty_at_build` 不允许被更新覆盖。"""
+    conn = _db()
+    svc = _svc(conn)
+    line = svc.create_lines(
+        100, [{'order_line_id': 501, 'qty_requested': 1}])[0]
+    before = _line(conn, line['fulfillment_line_no'])['open_qty_at_build']
+
+    with pytest.raises(FulfillmentOrderLineError) as exc:
+        svc._update_line(line['id'], {'open_qty_at_build': 99})
+    assert exc.value.rule == 'FOL_OPEN_QTY_READONLY'
+    assert _line(conn, line['fulfillment_line_no'])['open_qty_at_build'] == before

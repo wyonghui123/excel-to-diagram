@@ -129,6 +129,64 @@ fields:
       relation: sales_order_line
       multiple: false
 
+  # [v495/F17] 行级多态来源（legacy 销售订单行 = sales_order_line）
+  - id: source_line_object_type
+    name: 行来源对象类型
+    type: string
+    db_column: source_line_object_type
+    nullable: true
+    description: 多态行来源对象类型（legacy 销售订单行 = sales_order_line）
+    enum_values:
+      - value: sales_order_line
+        label: 销售订单行
+        color: primary
+        category: active
+        is_initial: true
+      - value: transfer_order_line
+        label: 调拨单行
+        color: info
+        category: active
+      - value: sales_return_line
+        label: 销售退货单行
+        color: warning
+        category: active
+      - value: service_order_line
+        label: 服务工单行
+        color: info
+        category: active
+    value_help:
+      source:
+        type: enum
+        enum_type_id: fulfillment_source_line_object_type
+        sort_by: sort_order
+    semantics:
+      meaning: 行来源对象类型
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 行来源对象类型
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+
+  - id: source_line_id
+    name: 行来源对象ID
+    type: integer
+    db_column: source_line_id
+    nullable: true
+    description: 多态行来源对象主键（与行来源类型同空或同非空）
+    semantics:
+      meaning: 行来源对象主键
+      readonly_always: true
+      filterable: true
+      filter_type: number
+      filter_label: 行来源对象ID
+      filter_scope: local
+    ui:
+      widget: number
+      editable: false
+
   - id: parent_line_id
     name: 父履约行
     type: integer
@@ -342,6 +400,23 @@ fields:
         decimal_places: 4
     semantics:
       meaning: 已完成数量
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+
+  # [v495/F18] 建行敞口快照：来源行数量 − 有效在建量；仅创建时由服务层计算
+  - id: open_qty_at_build
+    name: 建行敞口快照
+    type: number
+    db_column: open_qty_at_build
+    nullable: true
+    description: 建行时来源行敞口快照（仅创建时写入，之后只读；非销售来源为空）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 建行敞口快照
       readonly_always: true
     ui:
       widget: number
@@ -964,6 +1039,9 @@ indexes:
     name: uidx_fulfillment_order_line_no
   - fields: [order_line_id]
     name: idx_fulfillment_order_line_order_line
+  # [v495] 多态行来源反查
+  - fields: [source_line_object_type, source_line_id]
+    name: idx_fulfillment_order_line_source
   - fields: [status]
     name: idx_fulfillment_order_line_status
   - fields: [location_id]

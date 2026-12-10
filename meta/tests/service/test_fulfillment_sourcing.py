@@ -12,6 +12,11 @@ import sqlite3
 
 import pytest
 
+from meta.core.fulfillment_source_profile import FulfillmentProfileError
+from meta.services.fulfillment_order_service import (
+    FulfillmentOrderError,
+    FulfillmentOrderService,
+)
 from meta.services.fulfillment_sourcing_service import (
     DECISION_SINGLE,
     DECISION_SPLIT,
@@ -55,10 +60,35 @@ CREATE TABLE fulfillment_orders (
     customer_account_id INTEGER,
     site_id INTEGER,
     fulfillment_type TEXT DEFAULT 'delivery',
+    source_object_type TEXT,
+    source_object_id INTEGER,
+    execution_channel TEXT,
+    direction TEXT,
+    source_profile_key TEXT,
     status TEXT DEFAULT 'released',
     workflow_run_id INTEGER,
     planned_date TEXT,
     notes TEXT,
+    created_at TEXT,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX uidx_fulfillment_order_source
+    ON fulfillment_orders(source_object_type, source_object_id, execution_channel)
+    WHERE source_object_type IS NOT NULL;
+CREATE TABLE fulfillment_source_profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile_key TEXT NOT NULL,
+    source_object_type TEXT,
+    source_line_object_type TEXT,
+    allowed_channels TEXT,
+    enabled INTEGER DEFAULT 1,
+    default_direction TEXT,
+    completion_basis TEXT,
+    acceptance_source TEXT,
+    service_settlement_mode TEXT,
+    open_qty_action TEXT,
+    validate_action TEXT,
+    writeback_action TEXT,
     created_at TEXT,
     updated_at TEXT
 );
@@ -394,3 +424,116 @@ def test_qty_validation_and_availability_requirement():
     with pytest.raises(SourcingDecisionError) as err:
         svc.decide({'qty': 5})
     assert err.value.rule == 'SRC_CANDIDATES_REQUIRED'
+
+
+# ---------------------------------------------------------------- 履约单来源（v495）
+
+
+def _order_ds():
+    """仅含销售订单与来源配置表的内存库。"""
+    ds = DataSource()
+    ds.execute('INSERT INTO sales_orders (id, customer_account_id) VALUES (1, 7)')
+    return ds
+
+
+def _seed_profile(ds, profile_key='transfer_ship', source_object_type='transfer_order',
+                  channels='["ship"]', direction='outbound'):
+    ds.execute(
+        "INSERT INTO fulfillment_source_profiles "
+        "(profile_key, source_object_type, source_line_object_type, allowed_channels, "
+        " enabled, default_direction, completion_basis, acceptance_source) "
+        "VALUES (?, ?, 'transfer_order_line', ?, 1, ?, 'fulfilled_qty', 'none')",
+        [profile_key, source_object_type, channels, direction])
+
+
+def test_create_order_legacy_double_writes_sales_source_and_channel_mapping():
+    """只传 order_id + fulfillment_type 时双写销售订单来源，通道按类型映射。"""
+    ds = _order_ds()
+    svc = FulfillmentOrderService(ds)
+    cases = (('delivery', 'ship'), ('pickup', 'pickup'),
+             ('onsite', 'onsite'), ('remote', 'remote'))
+
+    for fulfillment_type, channel in cases:
+        result = svc.create_fulfillment_order(
+            {'order_id': 1, 'fulfillment_type': fulfillment_type})
+        assert result['source_object_type'] == 'sales_order'
+        assert result['source_object_id'] == 1
+        assert result['direction'] == 'outbound'
+        assert result['source_profile_key'] is None
+        assert result['execution_channel'] == channel
+
+        row = ds.query(
+            'SELECT * FROM fulfillment_orders WHERE id = ?', [result['id']])[0]
+        assert row['source_object_type'] == 'sales_order'
+        assert row['source_object_id'] == 1
+        assert row['direction'] == 'outbound'
+        assert row['source_profile_key'] is None
+        assert row['execution_channel'] == channel
+
+
+def test_create_order_explicit_source_uses_profile():
+    """显式来源走 profile：profile_key 与 direction 取自配置行。"""
+    ds = _order_ds()
+    _seed_profile(ds, direction='outbound')
+    svc = FulfillmentOrderService(ds)
+
+    result = svc.create_fulfillment_order({
+        'order_id': 1, 'fulfillment_type': 'delivery',
+        'source_object_type': 'transfer_order', 'source_object_id': 9001,
+    })
+
+    assert result['source_object_type'] == 'transfer_order'
+    assert result['source_object_id'] == 9001
+    assert result['execution_channel'] == 'ship'
+    assert result['direction'] == 'outbound'
+    assert result['source_profile_key'] == 'transfer_ship'
+
+
+def test_create_order_unknown_source_fails_closed():
+    """显式来源但 profile 缺失：原样抛 FulfillmentProfileError（不包成 FO 错误）。"""
+    ds = _order_ds()
+    svc = FulfillmentOrderService(ds)
+
+    with pytest.raises(FulfillmentProfileError) as err:
+        svc.create_fulfillment_order({
+            'order_id': 1, 'fulfillment_type': 'delivery',
+            'source_object_type': 'transfer_order', 'source_object_id': 9001,
+        })
+    assert err.value.code == 'SOURCE_PROFILE_MISSING'
+
+
+def test_create_order_source_pair_must_be_both_or_neither():
+    ds = _order_ds()
+    svc = FulfillmentOrderService(ds)
+
+    with pytest.raises(FulfillmentOrderError) as err:
+        svc.create_fulfillment_order({
+            'order_id': 1, 'fulfillment_type': 'delivery',
+            'source_object_type': 'transfer_order',
+        })
+    assert err.value.rule == 'FO_SOURCE_PAIR_REQUIRED'
+
+
+def test_create_order_rejects_inbound_with_ship_or_pickup():
+    ds = _order_ds()
+    _seed_profile(ds)
+    svc = FulfillmentOrderService(ds)
+
+    with pytest.raises(FulfillmentOrderError) as err:
+        svc.create_fulfillment_order({
+            'order_id': 1, 'fulfillment_type': 'delivery',
+            'source_object_type': 'transfer_order', 'source_object_id': 9001,
+            'execution_channel': 'ship', 'direction': 'inbound',
+        })
+    assert err.value.rule == 'FO_SOURCE_CHANNEL_INVALID'
+
+
+def test_create_order_same_source_and_channel_is_duplicate():
+    ds = _order_ds()
+    svc = FulfillmentOrderService(ds)
+    svc.create_fulfillment_order({'order_id': 1, 'fulfillment_type': 'delivery'})
+
+    with pytest.raises(FulfillmentOrderError) as err:
+        svc.create_fulfillment_order(
+            {'order_id': 1, 'fulfillment_type': 'delivery'})
+    assert err.value.rule == 'FO_SOURCE_DUPLICATE'

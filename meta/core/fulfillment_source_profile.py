@@ -30,6 +30,17 @@ SOURCE_OBJECT_TYPES = ('sales_order', 'transfer_order', 'sales_return', 'service
 SOURCE_LINE_OBJECT_TYPES = (
     'sales_order_line', 'transfer_order_line', 'sales_return_line', 'service_order_line')
 
+#: legacy 销售订单行来源类型（取值自行级来源枚举，不另写字面量）
+SALES_LINE_SOURCE_TYPE = SOURCE_LINE_OBJECT_TYPES[0]
+
+#: 兼容映射：旧单没有 execution_channel 列，按 fulfillment_type 还原通道
+CHANNEL_BY_FULFILLMENT_TYPE = {
+    'delivery': 'ship',
+    'pickup': 'pickup',
+    'onsite': 'onsite',
+    'remote': 'remote',
+}
+
 # 错误码（对外可诊断，前端/日志据此提示）
 ERR_MISSING = 'SOURCE_PROFILE_MISSING'
 ERR_DISABLED = 'SOURCE_PROFILE_DISABLED'
@@ -51,6 +62,15 @@ class FulfillmentProfileError(RuntimeError):
         payload = {'code': self.code, 'message': str(self)}
         payload.update(self.detail)
         return payload
+
+
+def is_sales_line_source(source_type):
+    """判定行来源是否为 legacy 销售订单行（行级来源差异判定唯一入口）。
+
+    服务层不得自写 `source_type == 'sales_order_line'` 分支（§13.14 M6-①），
+    行级来源差异统一经本函数判定。
+    """
+    return source_type == SALES_LINE_SOURCE_TYPE
 
 
 def _fetch(data_source, sql, params=()):

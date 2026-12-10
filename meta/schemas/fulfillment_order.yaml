@@ -194,6 +194,152 @@ fields:
       multiple: false
       clearable: true
 
+  # [v495/F16-F17] 多态来源：四类来源对象共用一张履约单，禁止按 source_object_type 分支
+  - id: source_object_type
+    name: 来源对象类型
+    type: string
+    db_column: source_object_type
+    nullable: true
+    description: 多态来源对象类型（legacy 销售订单 = sales_order；未采集为空）
+    enum_values:
+      - value: sales_order
+        label: 销售订单
+        color: primary
+        category: active
+        is_initial: true
+      - value: transfer_order
+        label: 调拨单
+        color: info
+        category: active
+      - value: sales_return
+        label: 销售退货单
+        color: warning
+        category: active
+      - value: service_order
+        label: 服务工单
+        color: info
+        category: active
+    value_help:
+      source:
+        type: enum
+        enum_type_id: fulfillment_source_object_type
+        sort_by: sort_order
+    semantics:
+      meaning: 来源对象类型
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 来源对象类型
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+
+  - id: source_object_id
+    name: 来源对象ID
+    type: integer
+    db_column: source_object_id
+    nullable: true
+    description: 多态来源对象主键（与来源对象类型同空或同非空）
+    semantics:
+      meaning: 来源对象主键
+      readonly_always: true
+      filterable: true
+      filter_type: number
+      filter_label: 来源对象ID
+      filter_scope: local
+    ui:
+      widget: number
+      editable: false
+
+  - id: execution_channel
+    name: 执行通道
+    type: string
+    db_column: execution_channel
+    nullable: true
+    description: 执行通道（数量物化与通道守恒式按此分流）
+    enum_values:
+      - value: ship
+        label: 发运
+        color: primary
+        category: active
+      - value: pickup
+        label: 提货
+        color: info
+        category: active
+      - value: receipt
+        label: 收货
+        color: warning
+        category: active
+      - value: acceptance
+        label: 验收
+        color: warning
+        category: active
+      - value: onsite
+        label: 现场
+        color: info
+        category: active
+      - value: remote
+        label: 远程
+        color: info
+        category: active
+    semantics:
+      meaning: 执行通道
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 执行通道
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+
+  - id: direction
+    name: 方向
+    type: string
+    db_column: direction
+    nullable: true
+    description: 业务方向（outbound 出库 / inbound 入库；inbound 禁发运与提货通道）
+    enum_values:
+      - value: outbound
+        label: 出库
+        color: primary
+        category: active
+        is_initial: true
+      - value: inbound
+        label: 入库
+        color: info
+        category: active
+    value_help:
+      source:
+        type: enum
+        enum_type_id: fulfillment_direction
+        sort_by: sort_order
+    semantics:
+      meaning: 业务方向
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 方向
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+
+  - id: source_profile_key
+    name: 来源配置键
+    type: string
+    db_column: source_profile_key
+    nullable: true
+    max_length: 80
+    description: 命中的 fulfillment_source_profiles.profile_key（未显式指定时由解析结果回填）
+    semantics:
+      meaning: 来源配置键
+      readonly_always: true
+    ui:
+      widget: input
+      editable: false
+
   - id: fulfillment_type
     name: 履约类型
     type: string
@@ -389,6 +535,14 @@ indexes:
   # 项目归集：履约分组单按 project_id 过滤
   - fields: [project_id]
     name: idx_fulfillment_order_project
+  # [v495] 多态来源查询 + 同来源同通道唯一（空值不参与唯一约束）
+  - fields: [source_object_type, source_object_id]
+    name: idx_fulfillment_order_source
+  - fields: [source_object_type, source_object_id, execution_channel]
+    unique: true
+    type: partial
+    condition: "source_object_type IS NOT NULL AND source_object_id IS NOT NULL AND execution_channel IS NOT NULL"
+    name: idx_fulfillment_order_source_channel
 
 relations:
   - id: fulfillment_order_to_document_type

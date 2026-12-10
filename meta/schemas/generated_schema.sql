@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-10 22:39:19.333732
+-- 生成时间: 2026-12-11 04:44:26.016027
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -3524,6 +3524,11 @@ CREATE TABLE IF NOT EXISTS fulfillment_orders (
     customer_account_id INTEGER,
     site_id INTEGER,
     project_id INTEGER,
+    source_object_type VARCHAR(200) CHECK (source_object_type IN ('sales_order', 'transfer_order', 'sales_return', 'service_order')),
+    source_object_id INTEGER,
+    execution_channel VARCHAR(200) CHECK (execution_channel IN ('ship', 'pickup', 'receipt', 'acceptance', 'onsite', 'remote')),
+    direction VARCHAR(200) CHECK (direction IN ('outbound', 'inbound')),
+    source_profile_key VARCHAR(80),
     fulfillment_type VARCHAR(200) NOT NULL DEFAULT 'delivery' CHECK (fulfillment_type IN ('delivery', 'pickup', 'onsite', 'remote')),
     status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'planned', 'in_progress', 'completed', 'exception', 'cancelled')),
     fulfillment_derived_at DATETIME,
@@ -3548,6 +3553,8 @@ CREATE TABLE IF NOT EXISTS fulfillment_order_lines (
     fulfillment_order_id INTEGER NOT NULL,
     fulfillment_line_no VARCHAR(40) NOT NULL,
     order_line_id INTEGER NOT NULL,
+    source_line_object_type VARCHAR(200) CHECK (source_line_object_type IN ('sales_order_line', 'transfer_order_line', 'sales_return_line', 'service_order_line')),
+    source_line_id INTEGER,
     parent_line_id INTEGER,
     split_seq INTEGER NOT NULL DEFAULT 1,
     change_version INTEGER NOT NULL DEFAULT 1,
@@ -3560,6 +3567,7 @@ CREATE TABLE IF NOT EXISTS fulfillment_order_lines (
     qty_allocated REAL NOT NULL DEFAULT 0,
     qty_shipped REAL NOT NULL DEFAULT 0,
     qty_fulfilled REAL NOT NULL DEFAULT 0,
+    open_qty_at_build REAL,
     qty_cancelled REAL NOT NULL DEFAULT 0,
     qty_backordered REAL NOT NULL DEFAULT 0,
     status VARCHAR(200) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'allocated', 'released', 'picking', 'packed', 'shipped', 'delivered', 'picked_up', 'partially_fulfilled', 'fulfilled', 'cancelled', 'rejected')),
@@ -11792,6 +11800,8 @@ CREATE INDEX IF NOT EXISTS idx_fulfillment_order_order ON fulfillment_orders(ord
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_status ON fulfillment_orders(status)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_document_type ON fulfillment_orders(document_type_id)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_project ON fulfillment_orders(project_id)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_order_source ON fulfillment_orders(source_object_type, source_object_id)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_fulfillment_order_source_channel ON fulfillment_orders(tenant_id, source_object_type, source_object_id, execution_channel) WHERE source_object_type IS NOT NULL AND source_object_id IS NOT NULL AND execution_channel IS NOT NULL
 CREATE INDEX IF NOT EXISTS idx_fulfillment_orders_tenant ON fulfillment_orders(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_fulfillment_orders_uid ON fulfillment_orders(uid)
 
@@ -11801,6 +11811,7 @@ CREATE INDEX IF NOT EXISTS idx_fulfillment_order_lines_item_id ON fulfillment_or
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_lines_uom_id ON fulfillment_order_lines(uom_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_fulfillment_order_line_no ON fulfillment_order_lines(tenant_id, fulfillment_order_id, fulfillment_line_no)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_order_line ON fulfillment_order_lines(order_line_id)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_source ON fulfillment_order_lines(source_line_object_type, source_line_id)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_status ON fulfillment_order_lines(status)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_location ON fulfillment_order_lines(location_id)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_shipment ON fulfillment_order_lines(shipment_id)

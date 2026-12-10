@@ -202,6 +202,31 @@ ENUM_CHECKS: Tuple[Dict[str, str], ...] = (
         'module': 'meta/services/outsourcing_guard_service.py',
         'constant': 'EXECUTION_MODES',
     },
+    # [v495] 多态来源 / 通道 / 方向枚举（验收 61）
+    {
+        'yaml': 'meta/schemas/fulfillment_order.yaml',
+        'field': 'source_object_type',
+        'module': 'meta/core/fulfillment_source_profile.py',
+        'constant': 'SOURCE_OBJECT_TYPES',
+    },
+    {
+        'yaml': 'meta/schemas/fulfillment_order.yaml',
+        'field': 'execution_channel',
+        'module': 'meta/core/fulfillment_source_profile.py',
+        'constant': 'CHANNELS',
+    },
+    {
+        'yaml': 'meta/schemas/fulfillment_order.yaml',
+        'field': 'direction',
+        'module': 'meta/core/fulfillment_source_profile.py',
+        'constant': 'DIRECTIONS',
+    },
+    {
+        'yaml': 'meta/schemas/fulfillment_order_line.yaml',
+        'field': 'source_line_object_type',
+        'module': 'meta/core/fulfillment_source_profile.py',
+        'constant': 'SOURCE_LINE_OBJECT_TYPES',
+    },
 )
 
 #: M6-④ 履约域 YAML（工时 / 工单 / 外协 / 结算）——薪资类字段禁止出现

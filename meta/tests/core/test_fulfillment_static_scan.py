@@ -122,6 +122,33 @@ def test_m6_2_dynamic_table_still_requires_owner(tmp_path):
     assert '<动态表>' in findings[0].message
 
 
+def test_m6_2_detects_open_qty_at_build_outside_owner(tmp_path):
+    """open_qty_at_build 由履约行服务独占写入，其它文件直写应报 M6-2。"""
+    _write(tmp_path / 'meta/services/x.py', (
+        "def f(ds):\n"
+        "    ds.execute('INSERT INTO fulfillment_order_lines "
+        "(order_line_id, open_qty_at_build) VALUES (?, ?)', (1, 10))\n"
+    ))
+
+    findings, _ = scan.scan_m6_2(tmp_path)
+
+    assert len(findings) == 1
+    assert findings[0].rule == 'M6-2'
+    assert 'open_qty_at_build' in findings[0].message
+
+
+def test_m6_2_open_qty_at_build_owner_is_silent(tmp_path):
+    _write(tmp_path / 'meta/services/fulfillment_order_line_service.py', (
+        "def f(ds):\n"
+        "    ds.execute('UPDATE fulfillment_order_lines "
+        "SET open_qty_at_build = ? WHERE id = ?', (10, 1))\n"
+    ))
+
+    findings, _ = scan.scan_m6_2(tmp_path)
+
+    assert findings == []
+
+
 # --------------------------------------------------------------------------
 # M6-③ YAML 枚举 ↔ 代码常量
 # --------------------------------------------------------------------------

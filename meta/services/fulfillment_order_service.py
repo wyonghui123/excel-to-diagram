@@ -13,10 +13,17 @@
 """
 
 import logging
+import sqlite3
 from datetime import datetime
 from typing import Any, Dict, Optional
 
 from meta.core.change_event_emitter import ChangeEventEmitter
+from meta.core.fulfillment_source_profile import (
+    CHANNEL_BY_FULFILLMENT_TYPE,
+    DIRECTIONS,
+    resolve_profile,
+)
+from meta.core.sql_columns import existing_columns, filter_columns
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +34,14 @@ CHANGE_EVENT_TABLE = 'change_events'
 
 STATUS_DRAFT = 'draft'
 FULFILLMENT_TYPES = ('delivery', 'pickup', 'onsite', 'remote')
+
+#: [v495] 多态来源字段；显式出现任一即走 profile 解析（fail-closed）
+SOURCE_FIELD_KEYS = ('source_object_type', 'source_object_id',
+                     'execution_channel', 'direction', 'source_profile_key')
+LEGACY_SOURCE_TYPE = 'sales_order'
+OUTBOUND = 'outbound'
+INBOUND = 'inbound'
+INBOUND_FORBIDDEN_CHANNELS = ('ship', 'pickup')
 
 
 class FulfillmentOrderError(ValueError):
@@ -85,6 +100,8 @@ class FulfillmentOrderService:
         if not _blank(planned_date):
             planned_date = self._require_date(planned_date)
 
+        source = self._resolve_source(payload, order_id, str(fulfillment_type))
+
         now = _now()
         fulfillment_no = payload.get('fulfillment_no') \
             or self._allocate_fulfillment_no(payload, planned_date, now)
@@ -102,11 +119,24 @@ class FulfillmentOrderService:
             'created_at': now,
             'updated_at': now,
         }
-        fulfillment_id = self._insert(ORDERS_TABLE, row)
+        row.update(source)
+        row = filter_columns(row, existing_columns(self.ds, ORDERS_TABLE))
+        try:
+            fulfillment_id = self._insert(ORDERS_TABLE, row)
+        except Exception as exc:  # noqa: BLE001 —— 唯一索引冲突转稳定错误码
+            if isinstance(exc, sqlite3.IntegrityError) \
+                    or 'UNIQUE' in str(exc).upper():
+                raise FulfillmentOrderError(
+                    '同一来源与执行通道已存在履约单',
+                    field_name='source_object_id', rule='FO_SOURCE_DUPLICATE',
+                    details={'source_object_type': source.get('source_object_type'),
+                             'source_object_id': source.get('source_object_id'),
+                             'execution_channel': source.get('execution_channel')})
+            raise
 
         self._append_change_event(fulfillment_id, 'state_changed',
                                   {'status': (None, status)})
-        return {
+        result = {
             'id': fulfillment_id,
             'fulfillment_no': fulfillment_no,
             'status': status,
@@ -116,8 +146,68 @@ class FulfillmentOrderService:
             'site_id': site_id,
             'planned_date': planned_date,
         }
+        result.update(source)
+        return result
 
     # -------------------------------------------------------------- 内部
+
+    def _resolve_source(self, payload: Dict[str, Any], order_id: Any,
+                        fulfillment_type: str) -> Dict[str, Any]:
+        """[v495] 解析多态来源；legacy 只传 order_id 时双写销售订单来源。
+
+        显式来源字段走 `resolve_profile`（fail-closed，验收 60）；未命中配置时
+        原样抛 `SOURCE_PROFILE_*`，不吞成默认值。
+        """
+        explicit = any(not _blank(payload.get(key)) for key in SOURCE_FIELD_KEYS)
+        if not explicit:
+            return {
+                'source_object_type': LEGACY_SOURCE_TYPE,
+                'source_object_id': order_id,
+                'execution_channel': CHANNEL_BY_FULFILLMENT_TYPE.get(
+                    fulfillment_type),
+                'direction': OUTBOUND,
+                'source_profile_key': None,
+            }
+
+        source_object_type = payload.get('source_object_type')
+        source_object_id = payload.get('source_object_id')
+        if _blank(source_object_type) != _blank(source_object_id):
+            raise FulfillmentOrderError(
+                '来源对象类型与来源对象必须同空或同非空',
+                field_name='source_object_id', rule='FO_SOURCE_PAIR_REQUIRED')
+
+        execution_channel = payload.get('execution_channel')
+        if _blank(execution_channel):
+            execution_channel = CHANNEL_BY_FULFILLMENT_TYPE.get(fulfillment_type)
+        if _blank(execution_channel):
+            raise FulfillmentOrderError(
+                '无法确定执行通道：%s' % fulfillment_type,
+                field_name='execution_channel',
+                rule='FO_SOURCE_CHANNEL_INVALID')
+
+        profile_key = payload.get('source_profile_key')
+        profile = resolve_profile(self.ds, source_object_type,
+                                  execution_channel, profile_key)
+
+        direction = str(payload.get('direction')
+                        or profile.get('default_direction') or OUTBOUND)
+        if direction not in DIRECTIONS:
+            raise FulfillmentOrderError(
+                '方向非法：%s' % direction, field_name='direction',
+                rule='FO_SOURCE_DIRECTION_INVALID')
+        if direction == INBOUND and execution_channel in INBOUND_FORBIDDEN_CHANNELS:
+            raise FulfillmentOrderError(
+                '入库方向不允许发运/提货通道：%s' % execution_channel,
+                field_name='execution_channel',
+                rule='FO_SOURCE_CHANNEL_INVALID')
+
+        return {
+            'source_object_type': source_object_type,
+            'source_object_id': source_object_id,
+            'execution_channel': execution_channel,
+            'direction': direction,
+            'source_profile_key': profile_key or profile.get('profile_key'),
+        }
 
     def _require_order(self, order_id: Any) -> Dict[str, Any]:
         try:
