@@ -38,13 +38,23 @@ FIELD_SET = 'print_header'
 HTML = '<p>{{ doc.invoice_no }}</p>'
 
 
-@pytest.fixture
-def ds(tmp_path):
-    if not registry.list_objects():
-        register_from_directory(get_yaml_schema_dir())
-    path = tmp_path / 'print_field_set.db'
+@pytest.fixture(scope="module")
+def _print_db_template(tmp_path_factory):
+    """print_templates 建表迁移只跑一次，用例复制模板。"""
+    path = tmp_path_factory.mktemp("print_template_tpl") / "template.db"
     assert v274.migrate(path) is True
     assert v321.migrate(path) is True
+    return path
+
+
+@pytest.fixture
+def ds(tmp_path, _print_db_template):
+    if not registry.list_objects():
+        register_from_directory(get_yaml_schema_dir())
+    from meta.tests.shared.db_schema import copy_sqlite_file
+
+    path = tmp_path / 'print_field_set.db'
+    copy_sqlite_file(_print_db_template, path)
 
     data_source = get_data_source('sqlite', database=str(path))
     repo.init_print_repository(data_source)
@@ -341,11 +351,10 @@ def test_fork_default_unknown_bo():
 # ----------------------------------------------------------------------
 # 合并自 test_print_template_tenant.py
 # ----------------------------------------------------------------------
-@pytest.fixture
-def tenant_ds(tmp_path):
-    if not registry.list_objects():
-        register_from_directory(get_yaml_schema_dir())
-    path = tmp_path / 'print_tenant.db'
+@pytest.fixture(scope="module")
+def _print_tenant_db_template(tmp_path_factory):
+    """print_templates 建表迁移 + tenant_id 改造只跑一次，用例复制模板。"""
+    path = tmp_path_factory.mktemp("print_tenant_tpl") / "template.db"
     assert v274.migrate(path) is True
     assert v321.migrate(path) is True
     conn = sqlite3.connect(str(path))
@@ -361,6 +370,17 @@ def tenant_ds(tmp_path):
         conn.commit()
     finally:
         conn.close()
+    return path
+
+
+@pytest.fixture
+def tenant_ds(tmp_path, _print_tenant_db_template):
+    if not registry.list_objects():
+        register_from_directory(get_yaml_schema_dir())
+    from meta.tests.shared.db_schema import copy_sqlite_file
+
+    path = tmp_path / 'print_tenant.db'
+    copy_sqlite_file(_print_tenant_db_template, path)
     reset_tenant_column_cache()
 
     data_source = get_data_source('sqlite', database=str(path))
