@@ -18,7 +18,6 @@ pytestmark = pytest.mark.unit
 import sys
 import os
 import sqlite3
-import tempfile
 import json
 import time
 import threading
@@ -33,15 +32,7 @@ from meta.tests.shared.db_schema import create_audit_logs
 # Fixtures
 # ============================================================================
 
-@pytest.fixture
-def db_for_audit():
-    """创建含 audit_logs + data_permission_rules 表的测试库"""
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_path = db_file.name
-    db_file.close()
-    # check_same_thread=False 允许跨线程访问 (P9-T1 thread_safety 测试需要)
-    conn = sqlite3.connect(db_path, check_same_thread=False)
-    conn.executescript("""
+_SCHEMA_SQL = """
         CREATE TABLE IF NOT EXISTS permission_decisions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id INTEGER,
@@ -84,81 +75,107 @@ def db_for_audit():
             code VARCHAR(200),
             is_active INTEGER DEFAULT 1
         );
-    """)
-    create_audit_logs(conn)
-    # 测试数据
-    conn.execute("INSERT INTO permission_sets (id, name, code) VALUES (1, 'Admin', 'admin')")
-    conn.execute("INSERT INTO permission_sets (id, name, code) VALUES (2, 'Auditor', 'auditor')")
-    conn.execute("INSERT INTO permission_sets (id, name, code) VALUES (3, 'User', 'user')")
-    conn.execute("INSERT INTO user_permission_sets (user_id, role_id) VALUES (100, 1)")
-    conn.execute("INSERT INTO user_permission_sets (user_id, role_id) VALUES (200, 2)")
-    conn.execute("INSERT INTO user_permission_sets (user_id, role_id) VALUES (300, 3)")
-    conn.commit()
+    """
 
-    class MockDS:
-        def __init__(self, connection):
-            self._conn = connection
-            self.in_transaction = False
+_SEED_SQL = """
+        INSERT INTO permission_sets (id, name, code) VALUES (1, 'Admin', 'admin');
+        INSERT INTO permission_sets (id, name, code) VALUES (2, 'Auditor', 'auditor');
+        INSERT INTO permission_sets (id, name, code) VALUES (3, 'User', 'user');
+        INSERT INTO user_permission_sets (user_id, role_id) VALUES (100, 1);
+        INSERT INTO user_permission_sets (user_id, role_id) VALUES (200, 2);
+        INSERT INTO user_permission_sets (user_id, role_id) VALUES (300, 3);
+"""
 
-        def execute(self, sql, params=None):
-            cursor = self._conn.cursor()
-            if params:
-                cursor.execute(sql, params)
-            else:
-                cursor.execute(sql)
-            self._conn.commit()
-            return cursor
 
-        def insert(self, table, record):
-            cols = list(record.keys())
-            placeholders = ', '.join(['?'] * len(cols))
-            col_str = ', '.join(cols)
-            cursor = self._conn.cursor()
-            cursor.execute(
-                f"INSERT INTO {table} ({col_str}) VALUES ({placeholders})",
-                [record[c] for c in cols]
-            )
-            self._conn.commit()
-            return cursor.lastrowid
+class MockDS:
+    def __init__(self, connection):
+        self._conn = connection
+        self.in_transaction = False
 
-        def find(self, table, filters=None, order_by=None):
-            sql = f"SELECT * FROM {table}"
-            params = []
-            if filters:
-                where_clauses = []
-                for k, v in filters.items():
-                    if isinstance(v, (list, tuple)):
-                        placeholders = ', '.join(['?'] * len(v))
-                        where_clauses.append(f"{k} IN ({placeholders})")
-                        params.extend(v)
-                    else:
-                        where_clauses.append(f"{k} = ?")
-                        params.append(v)
-                sql += " WHERE " + " AND ".join(where_clauses)
-            if order_by:
-                sql += f" ORDER BY {order_by}"
-            cursor = self._conn.cursor()
+    def execute(self, sql, params=None):
+        cursor = self._conn.cursor()
+        if params:
             cursor.execute(sql, params)
-            cols = [desc[0] for desc in cursor.description]
-            return [dict(zip(cols, row)) for row in cursor.fetchall()]
+        else:
+            cursor.execute(sql)
+        self._conn.commit()
+        return cursor
 
-        def update(self, table, record_id, data):
-            set_clauses = []
-            params = []
-            for k, v in data.items():
-                set_clauses.append(f"{k} = ?")
-                params.append(v)
-            params.append(record_id)
-            cursor = self._conn.cursor()
-            cursor.execute(f"UPDATE {table} SET {', '.join(set_clauses)} WHERE id = ?", params)
-            self._conn.commit()
+    def insert(self, table, record):
+        cols = list(record.keys())
+        placeholders = ', '.join(['?'] * len(cols))
+        col_str = ', '.join(cols)
+        cursor = self._conn.cursor()
+        cursor.execute(
+            f"INSERT INTO {table} ({col_str}) VALUES ({placeholders})",
+            [record[c] for c in cols]
+        )
+        self._conn.commit()
+        return cursor.lastrowid
 
-        def commit(self):
-            self._conn.commit()
+    def find(self, table, filters=None, order_by=None):
+        sql = f"SELECT * FROM {table}"
+        params = []
+        if filters:
+            where_clauses = []
+            for k, v in filters.items():
+                if isinstance(v, (list, tuple)):
+                    placeholders = ', '.join(['?'] * len(v))
+                    where_clauses.append(f"{k} IN ({placeholders})")
+                    params.extend(v)
+                else:
+                    where_clauses.append(f"{k} = ?")
+                    params.append(v)
+            sql += " WHERE " + " AND ".join(where_clauses)
+        if order_by:
+            sql += f" ORDER BY {order_by}"
+        cursor = self._conn.cursor()
+        cursor.execute(sql, params)
+        cols = [desc[0] for desc in cursor.description]
+        return [dict(zip(cols, row)) for row in cursor.fetchall()]
 
-    yield MockDS(conn)
-    conn.close()
-    os.unlink(db_path)
+    def update(self, table, record_id, data):
+        set_clauses = []
+        params = []
+        for k, v in data.items():
+            set_clauses.append(f"{k} = ?")
+            params.append(v)
+        params.append(record_id)
+        cursor = self._conn.cursor()
+        cursor.execute(f"UPDATE {table} SET {', '.join(set_clauses)} WHERE id = ?", params)
+        self._conn.commit()
+
+    def commit(self):
+        self._conn.commit()
+
+
+@pytest.fixture(scope="module")
+def _audit_db_template(tmp_path_factory):
+    """audit_logs + 权限表 + 基础种子只建一次，用例复制模板。"""
+    path = tmp_path_factory.mktemp("audit_compliance_tpl") / "template.db"
+    conn = sqlite3.connect(str(path))
+    try:
+        conn.executescript(_SCHEMA_SQL)
+        create_audit_logs(conn)
+        conn.executescript(_SEED_SQL)
+        conn.commit()
+    finally:
+        conn.close()
+    return path
+
+
+@pytest.fixture
+def db_for_audit(tmp_path, _audit_db_template):
+    from meta.tests.shared.db_schema import copy_sqlite_file
+
+    db_path = tmp_path / "audit_compliance.db"
+    copy_sqlite_file(_audit_db_template, db_path)
+    # check_same_thread=False 允许跨线程访问 (P9-T1 thread_safety 测试需要)
+    conn = sqlite3.connect(str(db_path), check_same_thread=False)
+    try:
+        yield MockDS(conn)
+    finally:
+        conn.close()
 
 
 # ============================================================================
