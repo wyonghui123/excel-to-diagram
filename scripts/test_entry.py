@@ -57,6 +57,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument('--integration', action='store_true', help='仅集成测试 (--integration)')
     parser.add_argument('--fast', action='store_true',
                         help='快速回归: 全量但跳过 slow 标记的慢文件 (--fast)')
+    parser.add_argument('--slow', action='store_true',
+                        help='只跑慢文件车道: 与 --fast 互补, 仅执行 conftest 标记为 slow 的'
+                             '文件 (--fast + --slow 两段覆盖全量)')
     parser.add_argument('--file', metavar='PATH', help='单文件或逗号分隔多文件 (--file meta/tests/a.py,b.py)')
     parser.add_argument('--perf', action='store_true',
                         help='只跑 performance/ 性能画像 (默认全量已排除该目录)')
@@ -163,6 +166,13 @@ def build_pytest_cmd(args) -> list:
         # [PERF-SPLIT 2026-12-10] 性能画像独立入口: 串行执行, 保证测量稳定。
         cmd += [str(PERF_DIR), '-n', '0', '-q', '--tb=short',
                 f'--durations={args.durations}']
+    elif args.slow:
+        # [TEST-EFF P0-2] 重文件独立车道: 全量里 53 个 >=20s 文件占 44% 时间, 与常规文件
+        # 同池跑时 --dist=loadfile 的尾部会被单个重文件拖住 (实测 4 worker 跑到 99.9%
+        # 后停滞 13 分钟)。拆成 --fast / --slow 两段, 各自独立并行、独立出结果。
+        cmd += [str(TEST_DIR), '-n', str(_max_workers()), '-q', '--tb=short',
+                '-m', 'slow', f'--durations={args.durations}',
+                f'--ignore={PERF_DIR}']
     elif args.fast:
         # [TEST-EFF P2-3] 快速回归: 跳过 conftest 登记的 slow 文件 (实测 >=55s/文件)
         cmd += [str(TEST_DIR), '-n', str(_max_workers()), '-q', '--tb=short',
@@ -1325,7 +1335,7 @@ def main() -> int:
     _cleanup_stale_temp_dirs()
 
     # [TEST-LAYER B2] 执行画像与分片/全量的互斥校验
-    selector_flags = ('all', 'unit', 'integration', 'fast', 'failed', 'skip',
+    selector_flags = ('all', 'unit', 'integration', 'fast', 'slow', 'failed', 'skip',
                       'file', 'single', 'changed', 'perf')
 
     if args.perf:
