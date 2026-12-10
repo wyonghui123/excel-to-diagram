@@ -122,6 +122,10 @@ class TestWriteGuardIntegration:
                 category_label TEXT,
                 category_type TEXT,
                 version_id INTEGER,
+                source_domain_id INTEGER,
+                source_sub_domain_id INTEGER,
+                source_service_module_id INTEGER,
+                target_service_module_id INTEGER,
                 created_at TEXT,
                 updated_at TEXT,
                 created_by TEXT,
@@ -170,8 +174,6 @@ class TestWriteGuardIntegration:
             })
 
             if not result.success:
-                if 'has no column named' in result.message:
-                    pytest.skip(f"Database schema missing column: {result.message}")
                 pytest.fail(f"创建关系失败: {result.message}")
 
             cursor = self.ds.execute(
@@ -209,8 +211,6 @@ class TestWriteGuardIntegration:
             })
 
             if not create_result.success:
-                if 'has no column named' in create_result.message:
-                    pytest.skip(f"Database schema missing column: {create_result.message}")
                 pytest.fail(f"创建关系失败: {create_result.message}")
 
             relationship_id = create_result.last_insert_id
@@ -332,6 +332,10 @@ class TestCascadeGuardIntegration:
                 relation_code TEXT,
                 relation_type TEXT,
                 version_id INTEGER,
+                source_domain_id INTEGER,
+                source_sub_domain_id INTEGER,
+                source_service_module_id INTEGER,
+                target_service_module_id INTEGER,
                 created_at TEXT,
                 updated_at TEXT,
                 created_by TEXT,
@@ -459,6 +463,10 @@ class TestRedundancyAuditor:
                 relation_code TEXT,
                 relation_type TEXT,
                 version_id INTEGER,
+                source_domain_id INTEGER,
+                source_sub_domain_id INTEGER,
+                source_service_module_id INTEGER,
+                target_service_module_id INTEGER,
                 created_at TEXT,
                 updated_at TEXT,
                 created_by TEXT,

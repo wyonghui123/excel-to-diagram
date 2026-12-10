@@ -158,7 +158,7 @@ class TestUserGroupAssociateAudit:
         )
 
         if not result.success:
-            pytest.skip(f"关联操作失败: {result.message}")
+            pytest.fail(f"关联操作失败: {result.message}")
 
         # [FIX 2026-06-07] 等待审计日志写入完成（最多3秒）
         import time
@@ -182,7 +182,7 @@ class TestUserGroupAssociateAudit:
             time.sleep(0.1)
 
         if log is None:
-            pytest.skip("没有找到关联操作的审计日志 - 审计拦截器可能未启用或写入失败")
+            pytest.fail("没有找到关联操作的审计日志 - 审计拦截器可能未启用或写入失败")
 
         cols = [desc[0] for desc in result.description]
         log_dict = dict(zip(cols, log))

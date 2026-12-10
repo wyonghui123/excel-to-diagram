@@ -29,35 +29,41 @@ pytestmark = [pytest.mark.integration, pytest.mark.permission]
 # ============================================================================
 
 def _ensure_test_role(api_client, admin_headers):
-    """确保存在测试角色, 返回 role_id"""
-    # 先尝试找一个已有角色
-    resp = api_client.get('/api/v1/roles?page=1&page_size=10', headers=admin_headers)
+    """确保存在测试 Permission Set, 返回 permission_set_id
+
+    [FIX 2026-12-10] v2 API 的规则归属外键已统一为 permission_set_id,
+    原 role_id 字段不再被接受 (POST 会以"permission_set_id 是必填字段"400),
+    故此处改为返回 Permission Set id. 函数名沿用旧名以最小化调用点改动.
+    """
+    resp = api_client.get('/api/v2/permission-sets', headers=admin_headers)
     if resp.status_code == 200:
         data = resp.get_json() or {}
-        # 兼容多种响应格式:
-        # 1. {'data': {'items': [...]}}  (分页格式)
-        # 2. {'data': [...]}  (列表格式)
-        # 3. {'data': {'list': [...]}}  (其他分页格式)
-        # 4. [...]  (直接列表)
         raw_data = data.get('data', []) if isinstance(data, dict) else data
-        roles = []
         if isinstance(raw_data, dict):
-            roles = raw_data.get('items') or raw_data.get('list') or raw_data.get('data') or []
-        elif isinstance(raw_data, list):
-            roles = raw_data
-        if roles and len(roles) > 0:
-            role_id = roles[0].get('id') if isinstance(roles[0], dict) else None
-            if role_id:
-                return role_id
-    return 1  # fallback to admin role id=1
+            items = raw_data.get('items') or raw_data.get('list') or []
+        else:
+            items = raw_data or []
+        for item in items:
+            ps_id = item.get('id') if isinstance(item, dict) else None
+            if ps_id:
+                return ps_id
+    # 没有可用 Permission Set 时创建一个, 避免测试依赖库内既有数据
+    create_resp = api_client.post(
+        '/api/v2/permission-sets',
+        data=json.dumps({'code': 'ps_p11_e2e', 'name': 'P11 E2E', 'description': ''}),
+        headers=admin_headers,
+    )
+    created = create_resp.get_json() or {}
+    ps_id = (created.get('data') or {}).get('id') if isinstance(created.get('data'), dict) else None
+    return ps_id or 1
 
 
-def _create_rule_via_api(api_client, admin_headers, role_id, rule_type,
+def _create_rule_via_api(api_client, admin_headers, permission_set_id, rule_type,
                         resource_type='domain', condition='status = "active"',
                         permission_level='read', is_denied=False):
     """通过 POST API 创建一条 data_permission_rule"""
     payload = {
-        'role_id': role_id,
+        'permission_set_id': permission_set_id,
         'resource_type': resource_type,
         'condition': condition,
         'permission_level': permission_level,
@@ -70,10 +76,10 @@ def _create_rule_via_api(api_client, admin_headers, role_id, rule_type,
     return resp
 
 
-def _list_rules_by_type(api_client, admin_headers, role_id, rule_type):
-    """GET /api/v2/permission-rules?role_id=X&rule_type=Y"""
+def _list_rules_by_type(api_client, admin_headers, permission_set_id, rule_type):
+    """GET /api/v2/permission-rules?permission_set_id=X&rule_type=Y"""
     resp = api_client.get(
-        f'/api/v2/permission-rules?role_id={role_id}&rule_type={rule_type}',
+        f'/api/v2/permission-rules?permission_set_id={permission_set_id}&rule_type={rule_type}',
         headers=admin_headers
     )
     return resp
@@ -100,7 +106,7 @@ class TestP11T1DimensionRuleFilter:
         role_id = _ensure_test_role(api_client, admin_headers)
         resp = _list_rules_by_type(api_client, admin_headers, role_id, 'dimension')
         if resp.status_code != 200:
-            pytest.skip(f"API 返回 {resp.status_code}, 跳过业务校验")
+            pytest.fail(f"API 返回 {resp.status_code}, 业务校验无法进行")
         data = resp.get_json() or {}
         rules = data.get('data', []) or []
         # [P11-T1] 所有返回的规则 rule_type 必须为 'dimension'
@@ -125,7 +131,7 @@ class TestP11T2ConditionRuleFilter:
         role_id = _ensure_test_role(api_client, admin_headers)
         resp = _list_rules_by_type(api_client, admin_headers, role_id, 'condition')
         if resp.status_code != 200:
-            pytest.skip(f"API 返回 {resp.status_code}, 跳过业务校验")
+            pytest.fail(f"API 返回 {resp.status_code}, 业务校验无法进行")
         data = resp.get_json() or {}
         rules = data.get('data', []) or []
         for rule in rules:
@@ -149,7 +155,7 @@ class TestP11T3OwnerRuleFilter:
         role_id = _ensure_test_role(api_client, admin_headers)
         resp = _list_rules_by_type(api_client, admin_headers, role_id, 'owner')
         if resp.status_code != 200:
-            pytest.skip(f"API 返回 {resp.status_code}, 跳过业务校验")
+            pytest.fail(f"API 返回 {resp.status_code}, 业务校验无法进行")
         data = resp.get_json() or {}
         rules = data.get('data', []) or []
         for rule in rules:
@@ -173,7 +179,7 @@ class TestP11T4ProhibitionRuleFilter:
         role_id = _ensure_test_role(api_client, admin_headers)
         resp = _list_rules_by_type(api_client, admin_headers, role_id, 'prohibition')
         if resp.status_code != 200:
-            pytest.skip(f"API 返回 {resp.status_code}, 跳过业务校验")
+            pytest.fail(f"API 返回 {resp.status_code}, 业务校验无法进行")
         data = resp.get_json() or {}
         rules = data.get('data', []) or []
         for rule in rules:
@@ -197,7 +203,7 @@ class TestP11T5VisibilityRuleFilter:
         role_id = _ensure_test_role(api_client, admin_headers)
         resp = _list_rules_by_type(api_client, admin_headers, role_id, 'visibility')
         if resp.status_code != 200:
-            pytest.skip(f"API 返回 {resp.status_code}, 跳过业务校验")
+            pytest.fail(f"API 返回 {resp.status_code}, 业务校验无法进行")
         data = resp.get_json() or {}
         rules = data.get('data', []) or []
         for rule in rules:
@@ -267,7 +273,7 @@ class TestP11T7EndToEndIntegration:
             condition='owner_id = ${user.id}',
         )
         if create_resp.status_code not in [200, 201]:
-            pytest.skip(
+            pytest.fail(
                 f"创建规则失败 status={create_resp.status_code}, "
                 f"无法进行端到端验证"
             )

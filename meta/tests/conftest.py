@@ -526,8 +526,12 @@ def _persist_durations():
             data = json.loads(path.read_text(encoding='utf-8'))
             raw = data.get('files', data) if isinstance(data, dict) else {}
             if isinstance(raw, dict):
+                # 剔除已删除文件的陈旧条目：画像里残留的幽灵文件（如已删除的
+                # test_state_field_metamodel.py 仍挂着 113s）会污染 --fast 慢判定
+                # 与 LPT 分片。只在写入时剪枝，不改变合并语义。
                 merged = {k: v for k, v in raw.items()
-                          if isinstance(v, (int, float)) and v > 0}
+                          if isinstance(v, (int, float)) and v > 0
+                          and (Path(project_root) / k).is_file()}
         for key, seconds in _FILE_DURATIONS.items():
             if seconds > 0:
                 merged[key] = round(seconds, 3)

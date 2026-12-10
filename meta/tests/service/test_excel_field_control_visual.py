@@ -44,7 +44,7 @@ class TestExcelFieldControlVisual:
         }
         result = ie.export_cascade(object_type, options=options)
         if not result or not result.file_path:
-            pytest.skip(f"{object_type} 导出失败")
+            pytest.fail(f"{object_type} 导出失败")
         from openpyxl import load_workbook
         wb = load_workbook(result.file_path)
         return wb, object_type
@@ -190,7 +190,7 @@ class TestExcelFieldControlVisual:
             'include_metadata_sheet': True,
         })
         if not result or not result.file_path:
-            pytest.skip("导出失败")
+            pytest.fail("导出失败")
 
         from openpyxl import load_workbook
         wb = load_workbook(result.file_path)
@@ -545,7 +545,7 @@ class TestProductVersionUserRoleReadonlyMandatory:
         """导出产品：级联输出领域/子领域/服务模块/业务对象 Sheet（Sheet 名演进）"""
         wb = self._export_workbook('product')
         if not wb:
-            pytest.skip("产品导出失败")
+            pytest.fail("产品导出失败")
 
         # [2026-12-10] 产品级联导出不再单列「产品」Sheet，只输出层级实体 Sheet
         assert '产品' not in wb.sheetnames, \

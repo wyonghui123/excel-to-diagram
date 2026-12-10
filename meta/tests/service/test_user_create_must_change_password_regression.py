@@ -551,11 +551,11 @@ class TestValidateUpdateRejectsNonEditable:
                     row.get('id') if isinstance(row, dict) else None
                 )
             if not user_id:
-                pytest.skip(f"无法创建测试用户 {unique_name} (lastrowid={user_id})")
+                pytest.fail(f"无法创建测试用户 {unique_name} (lastrowid={user_id})")
             return user_id
         except Exception as e:
             logger.error(f"[_create_test_user] err: {type(e).__name__}: {e}")
-            pytest.skip(f"创建测试用户失败: {e}")
+            pytest.fail(f"创建测试用户失败: {e}")
 
     def _delete_user(self, user_id):
         """清理"""

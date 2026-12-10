@@ -65,7 +65,7 @@ class TestVersionCascadeDelete:
 
         # 真创建失败
         body = resp.get_data(as_text=True)
-        pytest.skip(f"前置 product 创建失败且未找到已有: status={resp.status_code} body={body[:200]}")
+        pytest.fail(f"前置 product 创建失败且未找到已有: status={resp.status_code} body={body[:200]}")
 
     def _make_version(self, api_client, admin_headers, product_id, name_suffix=None):
         """创建测试 version, 返回 id
@@ -131,7 +131,7 @@ class TestVersionCascadeDelete:
         product_id = self._make_product(api_client, admin_headers, '01')
         version_id, _ = self._make_version(api_client, admin_headers, product_id, '01')
         if not version_id:
-            pytest.skip("前置 version 创建失败")
+            pytest.fail("前置 version 创建失败")
 
         # 删除 version
         del_resp = api_client.delete(f'{self.BO_URL}/version/{version_id}', headers=admin_headers)
@@ -154,12 +154,12 @@ class TestVersionCascadeDelete:
         product_id = self._make_product(api_client, admin_headers, '02')
         version_id, _ = self._make_version(api_client, admin_headers, product_id, '02')
         if not version_id:
-            pytest.skip("前置 version 创建失败")
+            pytest.fail("前置 version 创建失败")
 
         # 创建一个 domain
         dom_resp = self._make_domain(api_client, admin_headers, version_id, 'CASC_D_02', '测试领域')
         if dom_resp.status_code not in (200, 201):
-            pytest.skip(f"前置 domain 创建失败: {dom_resp.status_code}")
+            pytest.fail(f"前置 domain 创建失败: {dom_resp.status_code}")
         dom_data = json.loads(dom_resp.get_data(as_text=True))
         domain_id = (dom_data.get('data') or {}).get('id')
 
@@ -193,16 +193,16 @@ class TestVersionCascadeDelete:
         product_id = self._make_product(api_client, admin_headers, '03')
         version_id, _ = self._make_version(api_client, admin_headers, product_id, '03')
         if not version_id:
-            pytest.skip("前置 version 创建失败")
+            pytest.fail("前置 version 创建失败")
 
         # 创建 domain → sub_domain
         dom_resp = self._make_domain(api_client, admin_headers, version_id, 'CASC_D_03', '测试领域')
         if dom_resp.status_code not in (200, 201):
-            pytest.skip(f"前置 domain 创建失败")
+            pytest.fail(f"前置 domain 创建失败")
         dom_data = json.loads(dom_resp.get_data(as_text=True))
         domain_id = (dom_data.get('data') or {}).get('id')
         if not domain_id:
-            pytest.skip("无法获取 domain_id")
+            pytest.fail("无法获取 domain_id")
 
         sub_payload = {'name': '测试子领域', 'code': 'CASC_SD_03', 'domain_id': domain_id, 'version_id': version_id}
         sub_resp = api_client.post(f'{self.BO_URL}/sub_domain', json=sub_payload, headers=admin_headers)
@@ -220,9 +220,9 @@ class TestVersionCascadeDelete:
                 if any(item.get('code') == 'CASC_SD_03' for item in items):
                     pass
                 else:
-                    pytest.skip(f"前置 sub_domain 创建失败: {sub_resp.status_code}")
+                    pytest.fail(f"前置 sub_domain 创建失败: {sub_resp.status_code}")
             else:
-                pytest.skip(f"前置 sub_domain 创建失败: {sub_resp.status_code}")
+                pytest.fail(f"前置 sub_domain 创建失败: {sub_resp.status_code}")
 
         del_resp = api_client.delete(f'{self.BO_URL}/version/{version_id}', headers=admin_headers)
         # 行为契约: 不应出现未处理的 5xx
@@ -235,7 +235,7 @@ class TestVersionCascadeDelete:
         v1_id, _ = self._make_version(api_client, admin_headers, product_id, '04A')
         v2_id, _ = self._make_version(api_client, admin_headers, product_id, '04B')
         if not v1_id or not v2_id:
-            pytest.skip("前置 version 创建失败")
+            pytest.fail("前置 version 创建失败")
 
         # 删 v1
         del_resp = api_client.delete(f'{self.BO_URL}/version/{v1_id}', headers=admin_headers)
@@ -257,7 +257,7 @@ class TestVersionCascadeDelete:
         product_id = self._make_product(api_client, admin_headers, '05')
         version_id, _ = self._make_version(api_client, admin_headers, product_id, '05')
         if not version_id:
-            pytest.skip("前置 version 创建失败")
+            pytest.fail("前置 version 创建失败")
 
         # 删 version
         del_resp = api_client.delete(f'{self.BO_URL}/version/{version_id}', headers=admin_headers)
@@ -318,7 +318,7 @@ class TestVersionCascadeRegressionPrevent:
             headers=admin_headers,
         )
         if prod_resp.status_code not in (200, 201):
-            pytest.skip(f"前置 product 创建失败: {prod_resp.status_code}")
+            pytest.fail(f"前置 product 创建失败: {prod_resp.status_code}")
         prod_data = json.loads(prod_resp.get_data(as_text=True))
         product_id = (prod_data.get('data') or {}).get('id')
 
@@ -329,7 +329,7 @@ class TestVersionCascadeRegressionPrevent:
             headers=admin_headers,
         )
         if ver_resp.status_code not in (200, 201):
-            pytest.skip(f"前置 version 创建失败: {ver_resp.status_code}")
+            pytest.fail(f"前置 version 创建失败: {ver_resp.status_code}")
         ver_data = json.loads(ver_resp.get_data(as_text=True))
         version_id = (ver_data.get('data') or {}).get('id')
 

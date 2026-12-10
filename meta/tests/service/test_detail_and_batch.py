@@ -190,7 +190,7 @@ class TestBatchDelete:
                 print(f"[S016 DEBUG] v2 domain POST status={response.status_code}, body={response.data[:300]!r}")
 
         if len(batch_delete_tracker.created_ids) < 3:
-            pytest.skip(f"v2 域创建失败, 仅创建 {len(batch_delete_tracker.created_ids)}/3")
+            pytest.fail(f"v2 域创建失败, 仅创建 {len(batch_delete_tracker.created_ids)}/3")
         assert len(batch_delete_tracker.created_ids) >= 3
         try:
             data = json.loads(response.data)
