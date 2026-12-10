@@ -27,6 +27,7 @@ _data_source_cache_lock = threading.Lock()
 _data_source_cache_stats = {
     "hits": 0,
     "misses": 0,
+    "evictions": 0,
     "instance_count": 0,
     "boot_time": time.time(),
 }
@@ -449,6 +450,92 @@ class DataSourceFactory:
         return list(cls._adapters.keys())
 
 
+def _cache_max_sources() -> int:
+    """[TEST-EFF P1-5] 有界缓存上限（``DS_CACHE_MAX``，0/未设置 = 不限制）。
+
+    生产默认不淘汰（平台库 + N 个应用库通常 < 10 个，且长期存活）；
+    测试由 test_entry 注入上限，避免每个临时库的连接池永久驻留。
+    """
+    try:
+        return max(0, int(os.environ.get('DS_CACHE_MAX', '0') or 0))
+    except ValueError:
+        return 0
+
+
+def _cache_idle_seconds() -> float:
+    """[TEST-EFF P1-5] 允许淘汰的最小空闲时长（``DS_CACHE_IDLE_SEC``）。"""
+    try:
+        return max(0.0, float(os.environ.get('DS_CACHE_IDLE_SEC', '30') or 0))
+    except ValueError:
+        return 30.0
+
+
+def _evict_idle_sources_locked() -> list:
+    """[TEST-EFF P1-5] 缓存超上限时淘汰最久未使用的**空闲**数据源。
+
+    需在 ``_data_source_cache_lock`` 内调用；返回被淘汰实例，由调用方在锁外
+    disconnect（关闭连接池/写队列可能阻塞，不能占着缓存锁）。
+
+    安全边界：
+    - 只淘汰 ``_last_used`` 早于 ``DS_CACHE_IDLE_SEC`` 的实例；命中/执行会刷新，
+      活跃模块的库不会被误杀；
+    - 事务中的实例一律跳过（回滚/提交不能跨连接池重建）。
+    """
+    max_size = _cache_max_sources()
+    if max_size <= 0 or len(_data_source_cache) <= max_size:
+        return []
+    idle = _cache_idle_seconds()
+    now = time.time()
+    evicted = []
+    for key in list(_data_source_cache.keys()):
+        if len(_data_source_cache) <= max_size:
+            break
+        ds = _data_source_cache[key]
+        try:
+            if getattr(ds, 'in_transaction', False):
+                continue
+        except Exception:  # noqa: BLE001 - 探针失败按「非事务」处理
+            pass
+        try:
+            last_used = float(getattr(ds, '_last_used', 0.0) or 0.0)
+        except (TypeError, ValueError):
+            last_used = 0.0
+        if now - last_used < idle:
+            continue
+        del _data_source_cache[key]
+        evicted.append(ds)
+    if evicted:
+        _data_source_cache_stats["instance_count"] = len(_data_source_cache)
+        _data_source_cache_stats["evictions"] += len(evicted)
+    return evicted
+
+
+def _teardown_evicted_source(ds) -> None:
+    """[TEST-EFF P1-5] 关闭被淘汰实例的连接池/写队列（锁外执行）。"""
+    try:
+        ds.disconnect()
+    except Exception as e:  # noqa: BLE001 - 淘汰失败不影响本次取用
+        _v007_24_logger.warning("[TEST-EFF] evicted data source disconnect failed: %s", e)
+
+
+def _reacquire_data_source_slot(instance, cache_key) -> bool:
+    """[TEST-EFF P1-5] 惰性重连的实例重新登记回缓存（键空闲时）。
+
+    避免「外部持有者重连」与「get_data_source 新建」在同一 db 上留下两个
+    连接池/写队列。缓存键已被新实例占用时不覆盖（该实例仍可独立使用）。
+    """
+    with _data_source_cache_lock:
+        if cache_key in _data_source_cache:
+            return False
+        _data_source_cache[cache_key] = instance
+        _data_source_cache_stats["instance_count"] = len(_data_source_cache)
+        evicted = _evict_idle_sources_locked()
+        admitted = instance in _data_source_cache.values()
+    for stale in evicted:
+        _teardown_evicted_source(stale)
+    return admitted
+
+
 def get_data_source(source_type: str, **kwargs) -> DataSource:
     """
     [V007.24] 获取数据源 (带缓存, 杜绝 fd 泄漏)
@@ -477,48 +564,62 @@ def get_data_source(source_type: str, **kwargs) -> DataSource:
     db_path = str(kwargs.get("database", kwargs.get("path", "")))
     cache_key = (dst, db_path)
 
+    hit_instance = None
+    evicted = []
     with _data_source_cache_lock:
         if cache_key in _data_source_cache:
             cached = _data_source_cache[cache_key]
             _data_source_cache_stats["hits"] += 1
             # [V007.24] 防御性检查: 缓存的 instance 必须是 is_connected
+            healthy = False
             try:
-                if not cached.is_connected:
-                    _v007_24_logger.warning(
-                        "[V007.24] Cached DataSource disconnected, evicting: %s",
-                        cache_key,
-                    )
-                    try:
-                        cached.disconnect()
-                    except Exception as e:
-                        _v007_24_logger.warning("[V007.24] Evict disconnect failed: %s", e)
-                    del _data_source_cache[cache_key]
-                    _data_source_cache_stats["instance_count"] = len(_data_source_cache)
-                else:
-                    return cached
+                healthy = bool(cached.is_connected)
             except Exception as e:
                 # [V007.24] is_connected 抛错视为 disconnected
                 _v007_24_logger.warning(
                     "[V007.24] Cached DataSource is_connected check failed (%s), evicting: %s",
                     e, cache_key,
                 )
+            if healthy:
+                # [TEST-EFF P1-5] LRU: 命中即刷新使用时间并移到队尾
+                try:
+                    cached._last_used = time.time()
+                except Exception:  # noqa: BLE001 - 只影响淘汰顺序
+                    pass
+                _data_source_cache.pop(cache_key, None)
+                _data_source_cache[cache_key] = cached
+                hit_instance = cached
+            else:
+                _v007_24_logger.warning(
+                    "[V007.24] Cached DataSource disconnected, evicting: %s",
+                    cache_key,
+                )
                 try:
                     cached.disconnect()
-                except Exception:
-                    pass
+                except Exception as e:
+                    _v007_24_logger.warning("[V007.24] Evict disconnect failed: %s", e)
                 del _data_source_cache[cache_key]
                 _data_source_cache_stats["instance_count"] = len(_data_source_cache)
 
-        _data_source_cache_stats["misses"] += 1
-        new_instance = DataSourceFactory.create(dst, **kwargs)
-        # [V007.24] 自动 connect (确保 is_connected=True, 才能 cache)
-        try:
-            if not new_instance.is_connected:
-                new_instance.connect(**kwargs)
-        except Exception as e:
-            _v007_24_logger.warning("[V007.24] Initial connect failed: %s", e)
-        _data_source_cache[cache_key] = new_instance
-        _data_source_cache_stats["instance_count"] = len(_data_source_cache)
+        if hit_instance is None:
+            _data_source_cache_stats["misses"] += 1
+            new_instance = DataSourceFactory.create(dst, **kwargs)
+            # [V007.24] 自动 connect (确保 is_connected=True, 才能 cache)
+            try:
+                if not new_instance.is_connected:
+                    new_instance.connect(**kwargs)
+            except Exception as e:
+                _v007_24_logger.warning("[V007.24] Initial connect failed: %s", e)
+            _data_source_cache[cache_key] = new_instance
+            _data_source_cache_stats["instance_count"] = len(_data_source_cache)
+
+        evicted = _evict_idle_sources_locked()
+
+    for stale in evicted:
+        _teardown_evicted_source(stale)
+
+    if hit_instance is not None:
+        return hit_instance
 
     # [V007.24] 上报 metric + sanity check
     try:

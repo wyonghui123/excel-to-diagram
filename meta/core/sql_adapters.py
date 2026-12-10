@@ -60,6 +60,11 @@ class SQLDataSource(DataSource):
     def __init__(self):
         self._connection = None
         self._cursor = None
+        # [TEST-EFF P1-5] 最近一次访问时间，供有界数据源缓存按 LRU 淘汰
+        self._last_used = time.time()
+
+    def _ensure_pool(self) -> None:
+        """确保连接可用 — 基类空实现（池化适配器覆盖）。"""
     
     @property
     def in_transaction(self) -> bool:
@@ -698,6 +703,11 @@ class SQLDataSource(DataSource):
         return True
     
     def batch_insert(self, table_name: str, data_list: List[Dict[str, Any]]) -> int:
+        # [TEST-EFF P1-5] 该路径直接使用 _cursor，缓存淘汰后需先惰性重连。
+        # 用 getattr 兼容测试中复用该方法的轻量桩（无连接池）。
+        ensure_pool = getattr(self, '_ensure_pool', None)
+        if ensure_pool is not None:
+            ensure_pool()
         table_name = validate_table_name(table_name)
         if not data_list:
             return 0
@@ -923,6 +933,31 @@ class SQLiteAdapter(SQLDataSource):
             self._connection = None
             self._cursor = None
 
+    def _ensure_pool(self) -> None:
+        """[TEST-EFF P1-5] 惰性重连：有界缓存淘汰关闭连接池后自动重建。
+
+        外部组件（bo_framework / app_builder）可能长期持有适配器实例，
+        实例被移出缓存并 disconnect 后，下一次 execute/batch_insert/
+        begin_transaction 不能直接抛 ``'NoneType' object has no attribute``。
+        重连只恢复连接，不改变缓存归属；下次 get_data_source 按需创建规范实例。
+        """
+        if self._pool is not None:
+            return
+        if not self._db_path:
+            raise RuntimeError("SQLite adapter disconnected and no db_path recorded")
+        logger.warning("[datasource] reconnect evicted SQLite adapter: %s", self._db_path)
+        self._connect_pool(self._db_path)
+        self._last_used = time.time()
+        try:
+            from meta.core.datasource import (
+                DataSourceType as _DST,
+                _reacquire_data_source_slot,
+            )
+
+            _reacquire_data_source_slot(self, (_DST.SQLITE, self._db_path))
+        except Exception as e:  # noqa: BLE001 - 登记失败不影响本次执行
+            logger.debug("[datasource] reacquire cache slot skipped: %s", e)
+
     def _primary_key_clause(self) -> str:
         return "PRIMARY KEY AUTOINCREMENT"
 
@@ -972,6 +1007,9 @@ class SQLiteAdapter(SQLDataSource):
         return [row[0] for row in cursor.fetchall()]
 
     def execute(self, command: str, params: Optional[tuple] = None) -> Any:
+        # [TEST-EFF P1-5] 缓存淘汰后惰性重连，并刷新 LRU 访问时间
+        self._ensure_pool()
+        self._last_used = time.time()
         # [T5.2/T7.5] 租户谓词改写：分派前一次完成，shadow 模式只记录不改变 SQL；
         # enforce 模式无显式上下文时抛 TenantContextMissingError（system_scope 可旁路）。
         command, params = self._tenant_rewrite_sql(command, params)
@@ -1152,6 +1190,9 @@ class SQLiteAdapter(SQLDataSource):
 
     def begin_transaction(self) -> None:
         """开始显式事务 ([DECORATIVE] v3.13: 池唯一路径)"""
+        # [TEST-EFF P1-5] 缓存淘汰后惰性重连（事务不能在空池上开始）
+        self._ensure_pool()
+        self._last_used = time.time()
         # [DECORATIVE] v3.18: 记录事务开始
         try:
             from meta.core.db_corruption_monitor import get_monitor
@@ -1256,6 +1297,8 @@ class SQLiteAdapter(SQLDataSource):
 
     def get_pool_stats(self) -> Dict[str, Any]:
         """获取连接池统计信息 ([DECORATIVE] v3.13: 池唯一路径)"""
+        if self._pool is None:  # [TEST-EFF P1-5] 被缓存淘汰后不再抛 AttributeError
+            return {}
         return self._pool.get_stats()
 
     def get_write_queue_stats(self) -> Dict[str, Any]:

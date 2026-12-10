@@ -103,16 +103,20 @@ def _parse_shard(spec: str):
 
 
 def _max_workers() -> int:
-    """--all 的并行度 (TEST_MAX_WORKERS, 默认 2, 范围 1..8)。
+    """--all 的并行度 (TEST_MAX_WORKERS, 默认 4, 范围 1..8)。
 
     背景: 4 worker 全量时, 单 worker 会累积到 500MB+ RSS, 叠加 IDE 自身占用后
     Windows 全局 commit 吃紧, worker 内 threading.Timer.start() 抛
     "can't start new thread" -> xdist INTERNALERROR -> 整机卡死/远程断开。
+
+    [TEST-EFF 2026-12-10] 数据源缓存加界 (DS_CACHE_MAX) 后, 4 worker 全量
+    无内存熔断, 同一仓库状态墙钟 372.44s -> 224.29s (1.66x), 失败集与 2
+    worker 一致, 故默认提到 4; 若再遇线程/内存告警可用 TEST_MAX_WORKERS=2 回退。
     """
     try:
-        n = int(os.environ.get('TEST_MAX_WORKERS', '2'))
+        n = int(os.environ.get('TEST_MAX_WORKERS', '4'))
     except ValueError:
-        n = 2
+        n = 4
     return max(1, min(8, n))
 
 
@@ -1008,6 +1012,11 @@ def _build_env(args, trace_id: str) -> dict:
     env['AGENT_TRACE_ID'] = trace_id
     env.setdefault('META_LOG_LEVEL', 'WARNING')  # 测试时降噪: 服务端 INFO 日志不进终端
     env['PROGRESS_FILE'] = str(_progress_path(trace_id))
+    # [TEST-EFF P1-5] 有界数据源缓存：每个测试文件一个临时库，连接池不设上限时
+    # 内存随模块数线性增长（4 worker 实测 4.1GB 被内存熔断）。只淘汰空闲超过
+    # DS_CACHE_IDLE_SEC 且不在事务中的实例，活跃模块的库不受影响。
+    env.setdefault('DS_CACHE_MAX', '8')
+    env.setdefault('DS_CACHE_IDLE_SEC', '5')
     # [TEST-EFF P1-6] 本轮 failed nodeid 明细, 供 --failed 精确重跑
     env['FAILED_TESTS_FILE'] = str(_failed_path(trace_id))
     if args.json:

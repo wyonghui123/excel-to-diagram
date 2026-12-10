@@ -8,11 +8,11 @@ GAP-030: task_api (3 端点)
 """
 import pytest
 from meta.tests.shared.assertions import (
-    expect, HTTPStatus, get_json,
+    expect, get_json,
 )
 
-# 状态码域 (复用 HTTPStatus)
-OK_500 = HTTPStatus.PAGINATION_OK          # (200, 500)
+# 状态码域：未初始化时调度器可能返回 500（已知服务端降级，显式 opt-in）
+OK_500 = [200, 500]
 
 
 class TestTaskAPI:

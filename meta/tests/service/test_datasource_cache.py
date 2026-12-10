@@ -66,6 +66,7 @@ def clean_cache():
 def _reset_cache_stats(datasource_module) -> None:
     datasource_module._data_source_cache_stats["hits"] = 0
     datasource_module._data_source_cache_stats["misses"] = 0
+    datasource_module._data_source_cache_stats["evictions"] = 0
 
 
 class TestGetDataSourceCache:
@@ -275,3 +276,34 @@ class TestMultiAppDataSourceScale:
         ds = get_data_source("sqlite", database=str(tmp_path / "app_5.db"))
         assert ds is not None
         assert get_data_source_cache_stats()["instance_count"] == 6
+
+
+class TestBoundedCache:
+    """[TEST-EFF P1-5] 有界缓存：超上限淘汰空闲实例；活跃实例不动。"""
+
+    def test_evicts_idle_sources_over_cap(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("DS_CACHE_MAX", "2")
+        monkeypatch.setenv("DS_CACHE_IDLE_SEC", "0")
+        ds1 = get_data_source("sqlite", database=str(tmp_path / "a.db"))
+        get_data_source("sqlite", database=str(tmp_path / "b.db"))
+        get_data_source("sqlite", database=str(tmp_path / "c.db"))
+
+        stats = get_data_source_cache_stats()
+        assert stats["instance_count"] == 2
+        assert stats["evictions"] >= 1
+
+        # 被淘汰实例仍被外部持有（bo_framework 等）→ 惰性重连后继续可用
+        try:
+            ds1.execute("CREATE TABLE t AS SELECT 'x' AS v")
+            assert ds1.execute("SELECT v FROM t").fetchone()[0] == "x"
+            assert get_data_source_cache_stats()["instance_count"] == 2
+        finally:
+            ds1.disconnect()
+
+    def test_recently_used_sources_are_kept(self, monkeypatch, tmp_path):
+        """空闲阈值未到 → 即使超上限也不淘汰（避免误杀活跃模块的库）"""
+        monkeypatch.setenv("DS_CACHE_MAX", "1")
+        monkeypatch.setenv("DS_CACHE_IDLE_SEC", "60")
+        get_data_source("sqlite", database=str(tmp_path / "a.db"))
+        get_data_source("sqlite", database=str(tmp_path / "b.db"))
+        assert get_data_source_cache_stats()["instance_count"] == 2
