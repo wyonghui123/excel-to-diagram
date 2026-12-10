@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-10 10:35:07.512562
+-- 生成时间: 2026-12-10 15:42:09.735421
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -3150,6 +3150,26 @@ CREATE TABLE IF NOT EXISTS fulfillment_routing_rules (
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 履约来源配置: 履约来源注册表（允许通道 / 敞口查询 / 回写 / 完成口径）
+CREATE TABLE IF NOT EXISTS fulfillment_source_profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile_key VARCHAR(64) NOT NULL,
+    source_object_type VARCHAR(32) NOT NULL CHECK (source_object_type IN ('sales_order', 'transfer_order', 'sales_return', 'service_order')),
+    source_line_object_type VARCHAR(32) NOT NULL CHECK (source_line_object_type IN ('sales_order_line', 'transfer_order_line', 'sales_return_line', 'service_order_line')),
+    allowed_channels TEXT NOT NULL,
+    default_direction VARCHAR(16) NOT NULL DEFAULT 'outbound' CHECK (default_direction IN ('outbound', 'inbound')),
+    open_qty_action VARCHAR(120),
+    validate_action VARCHAR(120),
+    writeback_action VARCHAR(120),
+    completion_basis VARCHAR(32) NOT NULL DEFAULT 'fulfilled_qty' CHECK (completion_basis IN ('fulfilled_qty', 'delivered_qty', 'accepted_qty')),
+    enabled INTEGER NOT NULL DEFAULT 1,
+    description VARCHAR(500),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, profile_key)
 )
 
 -- Gig 承接: 内部机会承接记录（承接人、状态、匹配快照与起止日期）
@@ -11064,6 +11084,11 @@ CREATE INDEX IF NOT EXISTS idx_fulfillment_pickup_lines_tenant ON fulfillment_pi
 CREATE INDEX IF NOT EXISTS idx_fulfillment_routing_lookup ON fulfillment_routing_rules(enabled, priority)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_routing_workflow ON fulfillment_routing_rules(workflow_key)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_routing_rules_tenant ON fulfillment_routing_rules(tenant_id)
+
+-- Indexes for 履约来源配置
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_fulfillment_source_profile_key ON fulfillment_source_profiles(tenant_id, profile_key)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_source_profile_type ON fulfillment_source_profiles(source_object_type, enabled)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_source_profiles_tenant ON fulfillment_source_profiles(tenant_id)
 
 -- Indexes for Gig 承接
 CREATE UNIQUE INDEX IF NOT EXISTS uq_gig_assignment_no ON gig_assignments(tenant_id, assignment_no)

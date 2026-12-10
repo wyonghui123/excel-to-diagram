@@ -1,0 +1,196 @@
+# 履约来源配置（Fulfillment Source Profile）—— spec-oms-generic-fulfillment-execution §3.3 / §13.14 M1
+#
+# 定位: 元数据注册表。来源单据的差异（允许通道 / 敞口查询 / 回写 / 完成口径）
+#   全部放在本表，服务层不得出现 `if source_object_type == ...` 分支。
+#
+# 口径:
+#   ① 解析顺序：显式 profile_key > (source_object_type, execution_channel) 唯一命中；
+#      未命中即拒绝建单（fail-closed，错误码 SOURCE_PROFILE_MISSING）。
+#   ② allowed_channels 为 JSON 数组；通道取值见 §3.1。
+#   ③ open_qty_action / validate_action / writeback_action 为可空 action_ref；
+#      为空表示当前阶段不启用该动作（P1 接入敞口查询时补齐）。
+#   ④ 本表是配置表，页面上不自动挂菜单（skip_auto_menu）。
+
+id: fulfillment_source_profile
+name: 履约来源配置
+table_name: fulfillment_source_profiles
+tenancy: tenant
+description: 履约来源注册表（允许通道 / 敞口查询 / 回写 / 完成口径）
+display_name_field: profile_key
+skip_auto_menu: true
+
+semantics:
+  meaning: 履约来源配置
+  category: configuration
+  aliases:
+    - 来源配置
+    - 履约来源
+    - Source Profile
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+
+  - id: profile_key
+    name: 配置键
+    type: string
+    db_column: profile_key
+    required: true
+    unique: true
+    max_length: 64
+    description: 来源配置键，如 sales_order.ship / service_order.acceptance
+    semantics:
+      meaning: 来源配置唯一键
+      searchable: true
+    ui:
+      widget: text
+
+  - id: source_object_type
+    name: 来源对象类型
+    type: string
+    db_column: source_object_type
+    required: true
+    max_length: 32
+    enum_values: [sales_order, transfer_order, sales_return, service_order]
+    description: 来源单据对象类型（多态，不建物理外键）
+    value_help:
+      source:
+        type: enum
+        enum_type_id: fulfillment_source_object_type
+        sort_by: sort_order
+    ui:
+      widget: select
+
+  - id: source_line_object_type
+    name: 来源行对象类型
+    type: string
+    db_column: source_line_object_type
+    required: true
+    max_length: 32
+    enum_values: [sales_order_line, transfer_order_line, sales_return_line, service_order_line]
+    description: 来源行对象类型
+    value_help:
+      source:
+        type: enum
+        enum_type_id: fulfillment_source_line_object_type
+        sort_by: sort_order
+    ui:
+      widget: select
+
+  - id: allowed_channels
+    name: 允许通道
+    type: json
+    db_column: allowed_channels
+    required: true
+    description: 允许的执行通道 JSON 数组，如 ["ship","pickup"]
+
+  - id: default_direction
+    name: 默认方向
+    type: string
+    db_column: default_direction
+    required: true
+    default: outbound
+    max_length: 16
+    enum_values: [outbound, inbound]
+    description: 出库 / 入库
+    value_help:
+      source:
+        type: enum
+        enum_type_id: fulfillment_direction
+        sort_by: sort_order
+    ui:
+      widget: select
+
+  - id: open_qty_action
+    name: 敞口查询动作
+    type: string
+    db_column: open_qty_action
+    max_length: 120
+    description: 返回来源行可履约数量的 action_ref（可空，P1 启用）
+    ui:
+      widget: text
+
+  - id: validate_action
+    name: 建单校验动作
+    type: string
+    db_column: validate_action
+    max_length: 120
+    description: 建单前置校验 action_ref（可空）
+
+  - id: writeback_action
+    name: 回写动作
+    type: string
+    db_column: writeback_action
+    max_length: 120
+    description: 履约完成后回写来源的 action_ref（可空）
+
+  - id: completion_basis
+    name: 完成口径
+    type: string
+    db_column: completion_basis
+    required: true
+    default: fulfilled_qty
+    max_length: 32
+    enum_values: [fulfilled_qty, delivered_qty, accepted_qty]
+    description: 头状态派生采用的完成口径
+    value_help:
+      source:
+        type: enum
+        enum_type_id: fulfillment_completion_basis
+        sort_by: sort_order
+    ui:
+      widget: select
+
+  - id: is_enabled
+    name: 启用
+    type: boolean
+    db_column: enabled
+    required: true
+    default: true
+    description: 是否启用该来源配置（字段名遵循布尔 is_ 前缀规范，列名保持 enabled）
+    ui:
+      widget: switch
+
+  - id: description
+    name: 说明
+    type: string
+    db_column: description
+    max_length: 500
+    description: 配置说明
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [profile_key]
+    unique: true
+    name: uidx_fulfillment_source_profile_key
+  - fields: [source_object_type, enabled]
+    name: idx_fulfillment_source_profile_type
+
+relations: []
+actions: []

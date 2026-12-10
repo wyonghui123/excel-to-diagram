@@ -132,6 +132,7 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'fulfillment_pickup_lines',
     'fulfillment_pickups',
     'fulfillment_routing_rules',
+    'fulfillment_source_profiles',
     'gig_assignments',
     'global_assignments',
     'grir_accrual_lines',
