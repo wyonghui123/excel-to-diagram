@@ -1,0 +1,669 @@
+# ============================================
+# 考勤周期汇总（attendance_period_summary）— HCM 考勤与假勤 M5
+# 依据: docs/specs/spec-hcm-attendance-leave-2026-12-10.md §2.6 / §12.4.2 / §12.6 / §12.8 S23
+# 定位: 按周期（月 / 薪资周期 / 自定义）聚合的考勤关账快照，是薪资输入的上游。
+#
+# 口径:
+#   · 本表是**关账快照**，只由关账服务写入；业务端不得直接新增/修改。
+#   · status=CLOSED 后指标冻结；再次关账以新周期记录表达，不回溯修改历史快照。
+#   · 唯一键 (employee_id, period_start, period_end) 保证同一员工同一周期只有一条快照。
+# ============================================
+
+id: attendance_period_summary
+name: 考勤周期汇总
+table_name: attendance_period_summaries
+description: 考勤周期关账快照（出勤天数、工时、异常次数、调休与加班上限预警）
+display_name_field: period_start
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 考勤周期汇总快照
+  category: core_entity
+  aliases:
+    - 周期考勤汇总
+    - 考勤关账快照
+    - period summary
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: employee_id
+    name: 员工
+    type: integer
+    db_column: employee_id
+    required: true
+    description: 汇总归属员工
+    semantics:
+      meaning: 员工引用
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: employee_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{employee_no} - {name}"
+        columns:
+          - field: employee_no
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+      clearable: false
+      fieldGroup: 周期与人员
+      fieldGroupPosition: 10
+
+  - id: period_start
+    name: 周期开始
+    type: date
+    db_column: period_start
+    required: true
+    description: 汇总周期开始日期（YYYY-MM-DD）
+    semantics:
+      meaning: 周期开始日期
+      filterable: true
+      filter_type: date
+      filter_label: 周期开始
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 周期与人员
+      fieldGroupPosition: 20
+
+  - id: period_end
+    name: 周期结束
+    type: date
+    db_column: period_end
+    required: true
+    description: 汇总周期结束日期（YYYY-MM-DD）
+    semantics:
+      meaning: 周期结束日期
+      filterable: true
+      filter_type: date
+      filter_label: 周期结束
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 周期与人员
+      fieldGroupPosition: 30
+
+  - id: period_type
+    name: 周期类型
+    type: string
+    db_column: period_type
+    required: true
+    max_length: 16
+    default: MONTHLY
+    description: 周期类型（自然月 / 薪资周期 / 自定义）
+    enum_values:
+      - value: MONTHLY
+        label: 自然月
+        color: primary
+        is_initial: true
+      - value: PAYROLL_PERIOD
+        label: 薪资周期
+        color: info
+      - value: CUSTOM
+        label: 自定义
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: period_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 考勤周期类型
+      filterable: true
+      filter_type: enum
+      filter_label: 周期类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 周期与人员
+      fieldGroupPosition: 40
+
+  - id: scheduled_days
+    name: 应出勤天数
+    type: integer
+    db_column: scheduled_days
+    required: true
+    default: 0
+    description: 周期内应出勤天数（关账快照）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      readonly_always: true
+      meaning: 应出勤天数
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 出勤统计
+      fieldGroupPosition: 50
+
+  - id: attended_days
+    name: 实际出勤天数
+    type: integer
+    db_column: attended_days
+    required: true
+    default: 0
+    description: 周期内实际出勤天数（关账快照）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      readonly_always: true
+      meaning: 实际出勤天数
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 出勤统计
+      fieldGroupPosition: 60
+
+  - id: worked_minutes
+    name: 出勤分钟数
+    type: integer
+    db_column: worked_minutes
+    required: true
+    default: 0
+    description: 周期内有效出勤分钟数（关账快照）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      readonly_always: true
+      meaning: 周期出勤分钟数
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 出勤统计
+      fieldGroupPosition: 70
+
+  - id: ot_minutes
+    name: 加班分钟数
+    type: integer
+    db_column: ot_minutes
+    required: true
+    default: 0
+    description: 周期内认定加班分钟数（关账快照）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      readonly_always: true
+      meaning: 周期加班分钟数
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 出勤统计
+      fieldGroupPosition: 80
+
+  - id: late_count
+    name: 迟到次数
+    type: integer
+    db_column: late_count
+    required: true
+    default: 0
+    description: 周期内迟到次数（关账快照）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      readonly_always: true
+      meaning: 周期迟到次数
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 出勤统计
+      fieldGroupPosition: 90
+
+  - id: early_count
+    name: 早退次数
+    type: integer
+    db_column: early_count
+    required: true
+    default: 0
+    description: 周期内早退次数（关账快照）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      readonly_always: true
+      meaning: 周期早退次数
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 出勤统计
+      fieldGroupPosition: 100
+
+  - id: absent_days
+    name: 旷工天数
+    type: integer
+    db_column: absent_days
+    required: true
+    default: 0
+    description: 周期内旷工天数（关账快照）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      readonly_always: true
+      meaning: 周期旷工天数
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 出勤统计
+      fieldGroupPosition: 110
+
+  - id: leave_days
+    name: 请假天数
+    type: decimal
+    db_column: leave_days
+    required: true
+    default: 0
+    description: 周期内请假折算天数（关账快照，4 位小数）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      readonly_always: true
+      meaning: 周期请假折算天数
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 出勤统计
+      fieldGroupPosition: 120
+
+  - id: comp_time_earned
+    name: 调休获得（分钟）
+    type: integer
+    db_column: comp_time_earned
+    required: true
+    default: 0
+    description: 周期内调休获得分钟数（关账快照）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      readonly_always: true
+      meaning: 周期调休获得分钟数
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 调休与关账
+      fieldGroupPosition: 130
+
+  - id: comp_time_used
+    name: 调休使用（分钟）
+    type: integer
+    db_column: comp_time_used
+    required: true
+    default: 0
+    description: 周期内调休使用分钟数（关账快照）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      readonly_always: true
+      meaning: 周期调休使用分钟数
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 调休与关账
+      fieldGroupPosition: 140
+
+  - id: is_ot_cap_exceeded
+    name: 加班上限超限
+    type: boolean
+    db_column: is_ot_cap_exceeded
+    required: true
+    default: false
+    description: 周期内加班是否超过上限（仅预警，不阻断）
+    semantics:
+      readonly_always: true
+      meaning: 加班上限是否超限
+      filterable: true
+      filter_type: boolean
+      filter_label: 加班上限超限
+      filter_scope: local
+    ui:
+      widget: switch
+      editable: false
+      readonly: true
+      fieldGroup: 调休与关账
+      fieldGroupPosition: 150
+
+  - id: closed_at
+    name: 关账时间
+    type: datetime
+    db_column: closed_at
+    nullable: true
+    description: 关账完成时间（未关账为空）
+    semantics:
+      readonly_always: true
+      meaning: 关账完成时间
+    ui:
+      widget: datetime
+      editable: false
+      readonly: true
+      fieldGroup: 调休与关账
+      fieldGroupPosition: 160
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 归属组织；空表示全局共享
+    semantics:
+      meaning: 归属组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+        placeholder: "全局共享"
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 200
+
+  - id: status
+    name: 关账状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    description: 周期关账状态（开放 / 已关账 / 已导出）
+    enum_values:
+      - value: OPEN
+        label: 开放
+        color: info
+      - value: CLOSED
+        label: 已关账
+        color: success
+      - value: EXPORTED
+        label: 已导出
+        color: primary
+    value_help:
+      source:
+        type: enum
+        enum_type_id: period_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      readonly_always: true
+      meaning: 考勤周期关账状态
+      filterable: true
+      filter_type: enum
+      filter_label: 关账状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+      readonly: true
+      fieldGroup: 关账
+      fieldGroupPosition: 210
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [employee_id, period_start, period_end]
+    name: uq_attendance_period_summary_period
+    unique: true
+  - fields: [period_start, period_end]
+    name: idx_attendance_period_summary_period
+  - fields: [status]
+    name: idx_attendance_period_summary_status
+
+relations:
+  - id: attendance_period_summary_to_employee
+    name: 员工
+    type: reference
+    target: employee
+    source_field: employee_id
+    target_field: id
+    cardinality: N:1
+    description: 汇总归属员工引用（必填；真外键）
+  - id: attendance_period_summary_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 归属组织引用（可空；真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 考勤周期汇总
+    columns:
+      - field: employee_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: employee
+        display_field: name
+      - field: period_start
+        width: 130
+        sortable: true
+        filterable: true
+        filter_type: date
+      - field: period_end
+        width: 130
+        filterable: true
+        filter_type: date
+      - field: period_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: scheduled_days
+        width: 110
+      - field: attended_days
+        width: 110
+      - field: ot_minutes
+        width: 120
+      - field: is_ot_cap_exceeded
+        width: 130
+        filterable: true
+        filter_type: boolean
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: org_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: org
+        display_field: name
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: []
+    actions:
+      - id: create
+        label: 新建周期汇总
+        icon: plus
+        type: primary
+        permission: attendance_period_summary:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: period_start
+      order: desc
+  form:
+    title: 考勤周期汇总信息
+    layout: vertical
+    sections:
+      - title: 周期与人员
+        columns:
+          - fields: [employee_id, period_type]
+          - fields: [period_start, period_end]
+      - title: 出勤统计
+        columns:
+          - fields: [scheduled_days, attended_days]
+          - fields: [worked_minutes, ot_minutes]
+          - fields: [late_count, early_count]
+          - fields: [absent_days, leave_days]
+      - title: 调休与关账
+        columns:
+          - fields: [comp_time_earned, comp_time_used]
+          - fields: [is_ot_cap_exceeded, closed_at]
+          - fields: [org_id, status]
+  detail:
+    layout: tabs
+    title: 考勤周期汇总详情
+    tabs:
+      - id: period
+        label: 周期概况
+        type: fields
+        fields: [employee_id, period_start, period_end, period_type, org_id, status, closed_at]
+      - id: metrics
+        label: 出勤与调休
+        type: fields
+        fields:
+          - scheduled_days
+          - attended_days
+          - worked_minutes
+          - ot_minutes
+          - late_count
+          - early_count
+          - absent_days
+          - leave_days
+          - comp_time_earned
+          - comp_time_used
+          - is_ot_cap_exceeded
+
+category_config:
+  create_permission: attendance_period_summary:create
+  update_permission: attendance_period_summary:update
+  delete_permission: attendance_period_summary:delete
+  owner_auto_permission: false

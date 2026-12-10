@@ -1,0 +1,612 @@
+# ============================================
+# 打卡规则（attendance_punch_rule）— HCM 考勤与假勤 M1
+# 依据: docs/specs/spec-hcm-attendance-leave-2026-12-10.md §2.1 / §12.4.1 / §12.8 S21
+# 定位: 考勤组的打卡方式、接受窗口、取整、宽限与补签限额配置。
+# 边界:
+#   - allow_before/after_minutes 是打卡「接受窗口」，late/early_grace_minutes 是判定「容差」，
+#     语义不同，不可互相替代（§11 S9）。
+#   - round_to_schedule=true 时先对齐班次边界，忽略断点取整（§11 S8 / R-ATT-8）。
+#   - face_required=true 时 methods 至少包含一个非 FACE 方式（合规替代，§12 H4）。
+# ============================================
+
+id: attendance_punch_rule
+name: 打卡规则
+table_name: attendance_punch_rules
+description: 打卡方式、接受窗口、取整、宽限与补签限额配置
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 打卡规则
+  category: core_entity
+  aliases:
+    - 打卡规则
+    - punch rule
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: attendance_groups
+      foreign_key: punch_rule_id
+      message: 该打卡规则仍被考勤组引用，请先调整考勤组后再删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 规则编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 40
+    pattern: "^[A-Z][A-Z0-9_]*$"
+    description: 规则编码（租户内唯一）
+    semantics:
+      meaning: 打卡规则业务代码
+      business_key: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: name
+    name: 规则名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 128
+    description: 规则名称
+    semantics:
+      meaning: 打卡规则显示名称
+      display_name: true
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: methods
+    name: 打卡方式
+    type: json
+    db_column: methods
+    required: true
+    description: '允许的打卡方式数组（punch_method 枚举值，非空）；契约 §12 H4'
+    semantics:
+      meaning: 允许的打卡方式集合
+      json_contract:
+        type: array
+        min_items: 1
+        items: punch_method
+        unique: true
+    ui:
+      widget: select
+      multiple: true
+      fieldGroup: 打卡方式
+      fieldGroupPosition: 30
+
+  - id: gps_radius_m
+    name: 定位半径（米）
+    type: integer
+    db_column: gps_radius_m
+    required: true
+    default: 100
+    description: GPS 打卡允许半径，默认 100 米
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 定位打卡半径（米）
+    ui:
+      widget: number
+      fieldGroup: 打卡方式
+      fieldGroupPosition: 40
+
+  - id: wifi_bssids
+    name: 允许的 WiFi
+    type: json
+    db_column: wifi_bssids
+    nullable: true
+    description: '允许的 WiFi BSSID 数组（去重，单值 ≤ 64 字符）'
+    semantics:
+      meaning: 允许的 WiFi BSSID 列表
+      json_contract:
+        type: array
+        items: string
+        unique: true
+        max_length: 64
+    ui:
+      widget: textarea
+      fieldGroup: 打卡方式
+      fieldGroupPosition: 50
+      hidden_in_list: true
+
+  - id: device_ids
+    name: 允许的考勤机
+    type: json
+    db_column: device_ids
+    nullable: true
+    description: '允许的考勤机设备编号数组（去重，单值 ≤ 64 字符）'
+    semantics:
+      meaning: 允许的考勤机设备列表
+      json_contract:
+        type: array
+        items: string
+        unique: true
+        max_length: 64
+    ui:
+      widget: textarea
+      fieldGroup: 打卡方式
+      fieldGroupPosition: 60
+      hidden_in_list: true
+
+  - id: allow_before_minutes
+    name: 班前接受窗口（分钟）
+    type: integer
+    db_column: allow_before_minutes
+    required: true
+    default: 0
+    description: 班次开始前允许打卡的分钟数（接受窗口，不是宽限容差）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 班前打卡接受窗口
+    ui:
+      widget: number
+      fieldGroup: 时间规则
+      fieldGroupPosition: 70
+
+  - id: allow_after_minutes
+    name: 班后接受窗口（分钟）
+    type: integer
+    db_column: allow_after_minutes
+    required: true
+    default: 0
+    description: 班次结束后允许打卡的分钟数（接受窗口，不是宽限容差）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 班后打卡接受窗口
+    ui:
+      widget: number
+      fieldGroup: 时间规则
+      fieldGroupPosition: 80
+
+  - id: is_face_required
+    name: 强制人脸
+    type: boolean
+    db_column: is_face_required
+    required: true
+    default: false
+    description: 是否强制人脸验证；为 true 时 methods 必须包含至少一个非 FACE 方式
+    semantics:
+      meaning: 是否强制人脸验证
+    ui:
+      widget: switch
+      fieldGroup: 打卡方式
+      fieldGroupPosition: 90
+
+  - id: is_face_consent_required
+    name: 人脸单独同意
+    type: boolean
+    db_column: is_face_consent_required
+    required: true
+    default: true
+    description: 人脸采集是否要求单独同意（默认要求）
+    semantics:
+      meaning: 人脸采集是否要求单独同意
+    ui:
+      widget: switch
+      fieldGroup: 打卡方式
+      fieldGroupPosition: 100
+
+  - id: rounding_mark_minutes
+    name: 取整标记（分钟）
+    type: integer
+    db_column: rounding_mark_minutes
+    required: true
+    default: 0
+    description: 取整断点标记；≤ 断点向下取整，> 断点向上取整
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 取整断点分钟
+    ui:
+      widget: number
+      fieldGroup: 取整规则
+      fieldGroupPosition: 110
+
+  - id: rounding_break_minutes
+    name: 取整断点（分钟）
+    type: integer
+    db_column: rounding_break_minutes
+    required: true
+    default: 0
+    description: 取整断点分钟（与 rounding_mark_minutes 配合）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 取整断点
+    ui:
+      widget: number
+      fieldGroup: 取整规则
+      fieldGroupPosition: 120
+
+  - id: is_round_to_schedule
+    name: 对齐班次取整
+    type: boolean
+    db_column: is_round_to_schedule
+    required: true
+    default: false
+    description: true 时先把打卡对齐到最近班次边界，再跳过断点取整（R-ATT-8）
+    semantics:
+      meaning: 是否对齐班次边界取整
+    ui:
+      widget: switch
+      fieldGroup: 取整规则
+      fieldGroupPosition: 130
+
+  - id: late_grace_minutes
+    name: 迟到宽限（分钟）
+    type: integer
+    db_column: late_grace_minutes
+    required: true
+    default: 0
+    description: 迟到判定容差（与接受窗口语义不同）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 迟到判定宽限分钟
+    ui:
+      widget: number
+      fieldGroup: 时间规则
+      fieldGroupPosition: 140
+
+  - id: early_grace_minutes
+    name: 早退宽限（分钟）
+    type: integer
+    db_column: early_grace_minutes
+    required: true
+    default: 0
+    description: 早退判定容差（与接受窗口语义不同）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 早退判定宽限分钟
+    ui:
+      widget: number
+      fieldGroup: 时间规则
+      fieldGroupPosition: 150
+
+  - id: makeup_max_days_after
+    name: 补签可追溯天数
+    type: integer
+    db_column: makeup_max_days_after
+    required: true
+    default: 3
+    description: 补签最晚可追溯天数（默认 3）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 补签可追溯天数
+    ui:
+      widget: number
+      fieldGroup: 补签限额
+      fieldGroupPosition: 160
+
+  - id: makeup_max_times_per_month
+    name: 每月补签次数上限
+    type: integer
+    db_column: makeup_max_times_per_month
+    required: true
+    default: 3
+    description: 每人每月补签次数上限（默认 3）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 每人每月补签次数上限
+    ui:
+      widget: number
+      fieldGroup: 补签限额
+      fieldGroupPosition: 170
+
+  - id: makeup_max_minutes
+    name: 每月补签分钟上限
+    type: integer
+    db_column: makeup_max_minutes
+    required: true
+    default: 0
+    description: 每人每月补签累计分钟上限（0=不限制）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 每人每月补签累计分钟上限
+    ui:
+      widget: number
+      fieldGroup: 补签限额
+      fieldGroupPosition: 180
+
+  - id: makeup_escalate_after
+    name: 超标升级层级
+    type: integer
+    db_column: makeup_escalate_after
+    required: true
+    default: 0
+    description: 超过次数上限后升级审批层级（0=不升级，直接阻断）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 补签超标后的升级审批层级
+    ui:
+      widget: number
+      fieldGroup: 补签限额
+      fieldGroupPosition: 190
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 归属组织；空表示全局共享规则
+    semantics:
+      meaning: 归属组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+        placeholder: "全局共享"
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 200
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: ACTIVE
+    description: 启用状态（active_status）
+    enum_values:
+      - value: ACTIVE
+        label: 启用
+        color: success
+        is_initial: true
+      - value: INACTIVE
+        label: 停用
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: active_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 归属
+      fieldGroupPosition: 210
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: uq_attendance_punch_rule_code
+  - fields: [org_id]
+    name: idx_attendance_punch_rule_org
+  - fields: [status]
+    name: idx_attendance_punch_rule_status
+
+relations:
+  - id: attendance_punch_rule_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 归属组织引用（可空；真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 打卡规则
+    columns:
+      - field: code
+        width: 150
+        sortable: true
+      - field: name
+        width: 180
+        sortable: true
+      - field: methods
+        width: 180
+      - field: gps_radius_m
+        width: 120
+      - field: is_face_required
+        width: 100
+      - field: org_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: org
+        display_field: name
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [code, name]
+    actions:
+      - id: create
+        label: 新建打卡规则
+        icon: plus
+        type: primary
+        permission: attendance_punch_rule:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: code
+      order: asc
+  form:
+    title: 打卡规则信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [org_id, status]
+      - title: 打卡方式
+        columns:
+          - fields: [methods, gps_radius_m]
+          - fields: [is_face_required, is_face_consent_required]
+          - fields: [wifi_bssids, device_ids]
+      - title: 时间与取整
+        columns:
+          - fields: [allow_before_minutes, allow_after_minutes]
+          - fields: [late_grace_minutes, early_grace_minutes]
+          - fields: [rounding_mark_minutes, rounding_break_minutes]
+          - fields: [is_round_to_schedule]
+      - title: 补签限额
+        columns:
+          - fields: [makeup_max_days_after, makeup_max_times_per_month]
+          - fields: [makeup_max_minutes, makeup_escalate_after]
+  detail:
+    layout: tabs
+    title: 打卡规则详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, methods, gps_radius_m, status, org_id]
+      - id: rules
+        label: 时间与补签
+        type: fields
+        fields:
+          - allow_before_minutes
+          - allow_after_minutes
+          - late_grace_minutes
+          - early_grace_minutes
+          - rounding_mark_minutes
+          - rounding_break_minutes
+          - is_round_to_schedule
+          - makeup_max_days_after
+          - makeup_max_times_per_month
+          - makeup_max_minutes
+          - makeup_escalate_after
+
+category_config:
+  create_permission: attendance_punch_rule:create
+  update_permission: attendance_punch_rule:update
+  delete_permission: attendance_punch_rule:delete
+  owner_auto_permission: false

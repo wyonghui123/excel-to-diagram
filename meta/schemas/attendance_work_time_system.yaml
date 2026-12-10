@@ -1,0 +1,648 @@
+# ============================================
+# 工时制度（attendance_work_time_system）— HCM 考勤与假勤 M1
+# 依据: docs/specs/spec-hcm-attendance-leave-2026-12-10.md §2.3 / §6.5 / §12.4.1
+# 定位: 标准 / 综合 / 不定时 / 弹性 / 外勤工时制度，承载加班阈值、倍率与上限。
+# 边界:
+#   - 无 status 字段（§12.4.1 状态清单不含工时制度）。
+#   - ot_rates 契约 {WEEKDAY, REST_DAY, HOLIDAY} 数值；allowance_rules 为津贴规则数组。
+# 唯一键: U(tenant_id, code)。
+# ============================================
+
+id: attendance_work_time_system
+name: 工时制度
+table_name: attendance_work_time_systems
+description: 工时制度（类型、周期、标准工时、加班阈值倍率与上限、津贴规则）
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 工时制度
+  category: core_entity
+  aliases:
+    - 工时制度
+    - work time system
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: attendance_groups
+      foreign_key: work_time_system_id
+      message: 该工时制度仍被考勤组引用，请先调整考勤组后再删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 制度编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 40
+    pattern: "^[A-Z][A-Z0-9_]*$"
+    description: 工时制度编码（租户内唯一）
+    semantics:
+      meaning: 工时制度业务代码
+      business_key: true
+      pattern: "^[A-Z][A-Z0-9_]*$"
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: name
+    name: 制度名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 128
+    description: 工时制度名称
+    semantics:
+      meaning: 工时制度显示名称
+      display_name: true
+      data_category: text
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: system_type
+    name: 制度类型
+    type: string
+    db_column: system_type
+    required: true
+    max_length: 16
+    default: STANDARD
+    description: 制度类型（标准 / 综合 / 不定时 / 弹性 / 外勤）
+    enum_values:
+      - value: STANDARD
+        label: 标准工时
+        color: primary
+        is_initial: true
+      - value: COMPREHENSIVE
+        label: 综合工时
+        color: info
+      - value: NON_FIXED
+        label: 不定时工时
+        color: warning
+      - value: FLEXIBLE
+        label: 弹性工时
+        color: success
+      - value: FIELD
+        label: 外勤工时
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: work_time_system_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 工时制度类型
+      filterable: true
+      filter_type: enum
+      filter_label: 制度类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: cycle_type
+    name: 计算周期
+    type: string
+    db_column: cycle_type
+    required: true
+    max_length: 16
+    default: DAY
+    description: 工时与加班上限的计算周期（日 / 周 / 月 / 季 / 年）
+    enum_values:
+      - value: DAY
+        label: 日
+        color: primary
+        is_initial: true
+      - value: WEEK
+        label: 周
+        color: info
+      - value: MONTH
+        label: 月
+        color: success
+      - value: QUARTER
+        label: 季
+        color: warning
+      - value: YEAR
+        label: 年
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: work_time_cycle_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 计算周期
+      filterable: true
+      filter_type: enum
+      filter_label: 计算周期
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: day_start_time
+    name: 日切时间
+    type: string
+    db_column: day_start_time
+    required: true
+    max_length: 5
+    default: "00:00"
+    pattern: "^[0-2][0-9]:[0-5][0-9]$"
+    description: 业务日切时间（HH:MM），用于跨日班次归属
+    semantics:
+      meaning: 业务日切时间
+      data_category: text
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 50
+
+  - id: standard_daily_minutes
+    name: 标准日工时
+    type: integer
+    db_column: standard_daily_minutes
+    required: true
+    default: 480
+    description: 标准日工时（分钟）
+    constraints:
+      numeric_range:
+        gte: 0
+    semantics:
+      meaning: 标准日工时分钟数
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 标准工时
+      fieldGroupPosition: 60
+
+  - id: standard_weekly_minutes
+    name: 标准周工时
+    type: integer
+    db_column: standard_weekly_minutes
+    required: true
+    default: 2400
+    description: 标准周工时（分钟）
+    constraints:
+      numeric_range:
+        gte: 0
+    semantics:
+      meaning: 标准周工时分钟数
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 标准工时
+      fieldGroupPosition: 70
+
+  - id: ot_daily_threshold_minutes
+    name: 日加班起算阈值
+    type: integer
+    db_column: ot_daily_threshold_minutes
+    required: true
+    default: 0
+    description: 日加班起算阈值（分钟），超过标准日工时后按此阈值起算
+    constraints:
+      numeric_range:
+        gte: 0
+    semantics:
+      meaning: 日加班起算阈值分钟数
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 加班阈值
+      fieldGroupPosition: 80
+
+  - id: ot_weekly_threshold_minutes
+    name: 周加班起算阈值
+    type: integer
+    db_column: ot_weekly_threshold_minutes
+    required: true
+    default: 0
+    description: 周加班起算阈值（分钟）
+    constraints:
+      numeric_range:
+        gte: 0
+    semantics:
+      meaning: 周加班起算阈值分钟数
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 加班阈值
+      fieldGroupPosition: 90
+
+  - id: ot_rates
+    name: 加班倍率
+    type: json
+    db_column: ot_rates
+    required: true
+    description: 加班倍率契约（工作日 / 休息日 / 法定节假日）
+    semantics:
+      meaning: 加班倍率配置
+      json_contract:
+        type: object
+        required: [WEEKDAY, REST_DAY, HOLIDAY]
+        properties:
+          WEEKDAY:
+            type: number
+            description: 工作日加班倍率
+          REST_DAY:
+            type: number
+            description: 休息日加班倍率
+          HOLIDAY:
+            type: number
+            description: 法定节假日加班倍率
+    ui:
+      widget: textarea
+      fieldGroup: 加班阈值
+      fieldGroupPosition: 100
+
+  - id: ot_cap_minutes_per_day
+    name: 日加班上限
+    type: integer
+    db_column: ot_cap_minutes_per_day
+    required: true
+    default: 0
+    description: 日加班上限（分钟），0 表示不限制
+    constraints:
+      numeric_range:
+        gte: 0
+    semantics:
+      meaning: 日加班上限分钟数
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 加班上限
+      fieldGroupPosition: 110
+
+  - id: ot_cap_minutes_per_week
+    name: 周加班上限
+    type: integer
+    db_column: ot_cap_minutes_per_week
+    required: true
+    default: 0
+    description: 周加班上限（分钟），0 表示不限制
+    constraints:
+      numeric_range:
+        gte: 0
+    semantics:
+      meaning: 周加班上限分钟数
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 加班上限
+      fieldGroupPosition: 120
+
+  - id: ot_cap_minutes_per_month
+    name: 月加班上限
+    type: integer
+    db_column: ot_cap_minutes_per_month
+    required: true
+    default: 0
+    description: 月加班上限（分钟），0 表示不限制
+    constraints:
+      numeric_range:
+        gte: 0
+    semantics:
+      meaning: 月加班上限分钟数
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 加班上限
+      fieldGroupPosition: 130
+
+  - id: ot_cap_minutes_per_quarter
+    name: 季加班上限
+    type: integer
+    db_column: ot_cap_minutes_per_quarter
+    required: true
+    default: 0
+    description: 季加班上限（分钟），0 表示不限制
+    constraints:
+      numeric_range:
+        gte: 0
+    semantics:
+      meaning: 季加班上限分钟数
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 加班上限
+      fieldGroupPosition: 140
+
+  - id: allowance_rules
+    name: 津贴规则
+    type: json
+    db_column: allowance_rules
+    nullable: true
+    description: 津贴规则数组（编码 / 计发基数 / 金额 / 生效日）
+    semantics:
+      meaning: 工时制度津贴规则
+      json_contract:
+        type: array
+        items:
+          type: object
+          required: [code, basis, amount, effective_from]
+          properties:
+            code:
+              type: string
+              description: 津贴编码
+            basis:
+              type: string
+              enum: [HOUR, SHIFT, DAY]
+              description: 计发基数（小时 / 班次 / 天）
+            amount:
+              type: number
+              description: 单价金额
+            effective_from:
+              type: string
+              format: date
+              description: 生效起始日
+    ui:
+      widget: textarea
+      fieldGroup: 加班上限
+      fieldGroupPosition: 150
+
+  - id: approval_no
+    name: 审批文号
+    type: string
+    db_column: approval_no
+    nullable: true
+    max_length: 64
+    description: 特殊工时制度审批文号（综合工时 / 不定时工时）
+    semantics:
+      meaning: 特殊工时审批文号
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 审批与有效期
+      fieldGroupPosition: 160
+
+  - id: approval_valid_to
+    name: 审批有效期至
+    type: date
+    db_column: approval_valid_to
+    nullable: true
+    description: 特殊工时审批有效期截止日
+    semantics:
+      meaning: 审批有效期截止日期
+    ui:
+      widget: date
+      fieldGroup: 审批与有效期
+      fieldGroupPosition: 170
+
+  - id: effective_from
+    name: 生效起始
+    type: date
+    db_column: effective_from
+    nullable: true
+    description: 生效起始日（含）；空表示立即生效
+    semantics:
+      meaning: 生效起始日期
+    ui:
+      widget: date
+      fieldGroup: 审批与有效期
+      fieldGroupPosition: 180
+
+  - id: effective_to
+    name: 生效截止
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 生效截止日（含）；空表示长期有效
+    semantics:
+      meaning: 生效截止日期
+    ui:
+      widget: date
+      fieldGroup: 审批与有效期
+      fieldGroupPosition: 190
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 归属组织；空表示全局共享
+    semantics:
+      meaning: 归属组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+        placeholder: "全局共享"
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 200
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: uq_attendance_work_time_system_code
+  - fields: [system_type]
+    name: idx_attendance_work_time_system_type
+
+relations:
+  - id: attendance_work_time_system_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 归属组织引用（可空；真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 工时制度
+    columns:
+      - field: code
+        width: 150
+        sortable: true
+      - field: name
+        width: 180
+        sortable: true
+      - field: system_type
+        width: 130
+        filterable: true
+        filter_type: select
+      - field: cycle_type
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: standard_daily_minutes
+        width: 130
+      - field: org_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: org
+        display_field: name
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [code, name]
+    actions:
+      - id: create
+        label: 新建工时制度
+        icon: plus
+        type: primary
+        permission: attendance_work_time_system:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: code
+      order: asc
+  form:
+    title: 工时制度信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [system_type, cycle_type]
+          - fields: [day_start_time]
+      - title: 标准工时与阈值
+        columns:
+          - fields: [standard_daily_minutes, standard_weekly_minutes]
+          - fields: [ot_daily_threshold_minutes, ot_weekly_threshold_minutes]
+          - fields: [ot_rates]
+      - title: 加班上限与津贴
+        columns:
+          - fields: [ot_cap_minutes_per_day, ot_cap_minutes_per_week]
+          - fields: [ot_cap_minutes_per_month, ot_cap_minutes_per_quarter]
+          - fields: [allowance_rules]
+      - title: 审批与有效期
+        columns:
+          - fields: [approval_no, approval_valid_to]
+          - fields: [effective_from, effective_to]
+          - fields: [org_id]
+  detail:
+    layout: tabs
+    title: 工时制度详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, system_type, cycle_type, day_start_time, org_id]
+      - id: overtime
+        label: 加班配置
+        type: fields
+        fields:
+          - standard_daily_minutes
+          - standard_weekly_minutes
+          - ot_daily_threshold_minutes
+          - ot_weekly_threshold_minutes
+          - ot_rates
+          - ot_cap_minutes_per_day
+          - ot_cap_minutes_per_week
+          - ot_cap_minutes_per_month
+          - ot_cap_minutes_per_quarter
+          - allowance_rules
+      - id: approval
+        label: 审批与有效期
+        type: fields
+        fields: [approval_no, approval_valid_to, effective_from, effective_to]
+
+category_config:
+  create_permission: attendance_work_time_system:create
+  update_permission: attendance_work_time_system:update
+  delete_permission: attendance_work_time_system:delete
+  owner_auto_permission: false

@@ -1,0 +1,818 @@
+# ============================================
+# 打卡记录（attendance_punch_record）— HCM 考勤与假勤 M1 — APPEND-ONLY
+# 依据: docs/specs/spec-hcm-attendance-leave-2026-12-10.md §2.4 / §11 S10 / §12.4.1
+# 定位: 原始打卡流水（设备 / 定位 / 离线补传），只追加不修改不删除。
+# 边界:
+#   - 只允许 create，禁止 update / delete；状态由服务层判定后写入。
+#   - group_id 为打卡时的考勤组快照，写入后只读。
+#   - consent_id 无 consent 对象，仅存整数引用，不建关系。
+#   - deletion_policy mode=restrict 且 restrict_on 为空（不挂级联）。
+# 唯一键: U(tenant_id, source, external_id)、U(tenant_id, client_uuid)。
+# ============================================
+
+id: attendance_punch_record
+name: 打卡记录
+table_name: attendance_punch_records
+description: 员工原始打卡流水（只追加，含定位 / 设备 / 离线同步信息）
+display_name_field: employee_id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 打卡流水记录
+  category: core_entity
+  aliases:
+    - 打卡记录
+    - 打卡流水
+    - attendance punch record
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: employee_id
+    name: 员工
+    type: integer
+    db_column: employee_id
+    required: true
+    description: 打卡员工引用（employee）
+    semantics:
+      meaning: 员工引用
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: employee_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{employee_no} - {name}"
+        columns:
+          - field: employee_no
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+      clearable: false
+      fieldGroup: 打卡信息
+      fieldGroupPosition: 10
+
+  - id: punch_time
+    name: 打卡时间
+    type: datetime
+    db_column: punch_time
+    required: true
+    description: 打卡时刻（业务时区）
+    semantics:
+      meaning: 打卡时刻
+      data_category: time
+    ui:
+      widget: datetime
+      fieldGroup: 打卡信息
+      fieldGroupPosition: 20
+
+  - id: punch_type
+    name: 打卡类型
+    type: string
+    db_column: punch_type
+    required: true
+    max_length: 16
+    default: UNKNOWN
+    description: 打卡类型（上班 / 下班 / 未知）
+    enum_values:
+      - value: IN
+        label: 上班
+        color: success
+      - value: OUT
+        label: 下班
+        color: info
+      - value: UNKNOWN
+        label: 未知
+        color: default
+        is_initial: true
+    value_help:
+      source:
+        type: enum
+        enum_type_id: punch_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 打卡类型
+      filterable: true
+      filter_type: enum
+      filter_label: 打卡类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 打卡信息
+      fieldGroupPosition: 30
+
+  - id: method
+    name: 打卡方式
+    type: string
+    db_column: method
+    required: true
+    max_length: 16
+    default: MANUAL
+    description: 打卡方式（GPS / WIFI / BLE / 人脸 / 设备 / 远程 / 人工）
+    enum_values:
+      - value: GPS
+        label: GPS 定位
+        color: primary
+      - value: WIFI
+        label: WIFI 打卡
+        color: info
+      - value: BLE
+        label: 蓝牙打卡
+        color: success
+      - value: FACE
+        label: 人脸识别
+        color: warning
+      - value: DEVICE
+        label: 考勤设备
+        color: info
+      - value: REMOTE
+        label: 远程打卡
+        color: default
+      - value: MANUAL
+        label: 人工补录
+        color: danger
+        is_initial: true
+    value_help:
+      source:
+        type: enum
+        enum_type_id: punch_method
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 打卡方式
+      filterable: true
+      filter_type: enum
+      filter_label: 打卡方式
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 打卡信息
+      fieldGroupPosition: 40
+
+  - id: group_id
+    name: 考勤组
+    type: integer
+    db_column: group_id
+    nullable: true
+    description: 打卡时所属考勤组快照（写入后只读）
+    semantics:
+      meaning: 考勤组快照
+      readonly_always: true
+      display:
+        type: association
+        target_type: attendance_group
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: attendance_group
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 考勤组编码
+            width: 140
+          - field: name
+            label: 考勤组名称
+            width: 200
+    ui:
+      widget: select
+      relation: attendance_group
+      clearable: true
+      editable: false
+      fieldGroup: 归属快照
+      fieldGroupPosition: 50
+
+  - id: location_lat
+    name: 纬度
+    type: decimal
+    db_column: location_lat
+    nullable: true
+    precision: 9
+    scale: 6
+    description: 打卡纬度（WGS84，-90 ~ 90）
+    semantics:
+      meaning: 打卡纬度
+      data_category: number
+      sensitive: true
+    ui:
+      widget: number
+      fieldGroup: 定位与环境
+      fieldGroupPosition: 60
+
+  - id: location_lng
+    name: 经度
+    type: decimal
+    db_column: location_lng
+    nullable: true
+    precision: 9
+    scale: 6
+    description: 打卡经度（WGS84，-180 ~ 180）
+    semantics:
+      meaning: 打卡经度
+      data_category: number
+      sensitive: true
+    ui:
+      widget: number
+      fieldGroup: 定位与环境
+      fieldGroupPosition: 70
+
+  - id: wifi_bssid
+    name: WIFI BSSID
+    type: string
+    db_column: wifi_bssid
+    nullable: true
+    max_length: 64
+    description: 打卡时连接的 WIFI BSSID
+    semantics:
+      meaning: WIFI BSSID
+      data_category: code
+      sensitive: true
+    ui:
+      widget: input
+      fieldGroup: 定位与环境
+      fieldGroupPosition: 80
+
+  - id: device_id
+    name: 设备 ID
+    type: string
+    db_column: device_id
+    nullable: true
+    max_length: 64
+    description: 打卡设备标识
+    semantics:
+      meaning: 打卡设备标识
+      data_category: code
+    ui:
+      widget: input
+      fieldGroup: 定位与环境
+      fieldGroupPosition: 90
+
+  - id: device_fingerprint
+    name: 设备指纹
+    type: string
+    db_column: device_fingerprint
+    nullable: true
+    max_length: 128
+    description: 设备指纹（防代打卡）
+    semantics:
+      meaning: 设备指纹
+      data_category: code
+      sensitive: true
+    ui:
+      widget: input
+      fieldGroup: 定位与环境
+      fieldGroupPosition: 100
+
+  - id: ip_address
+    name: IP 地址
+    type: string
+    db_column: ip_address
+    nullable: true
+    max_length: 64
+    description: 打卡请求来源 IP
+    semantics:
+      meaning: 来源 IP 地址
+      data_category: code
+      sensitive: true
+    ui:
+      widget: input
+      fieldGroup: 定位与环境
+      fieldGroupPosition: 110
+
+  - id: is_mock_location
+    name: 疑似虚拟定位
+    type: boolean
+    db_column: is_mock_location
+    required: true
+    default: false
+    description: 是否检测到虚拟定位
+    semantics:
+      meaning: 疑似虚拟定位标记
+    ui:
+      widget: switch
+      fieldGroup: 定位与环境
+      fieldGroupPosition: 120
+
+  - id: source
+    name: 打卡来源
+    type: string
+    db_column: source
+    required: true
+    max_length: 16
+    default: API
+    description: 打卡来源渠道（APP / 考勤机 / 设备 / API / 人工）
+    enum_values:
+      - value: APP
+        label: 移动端
+        color: primary
+      - value: KIOSK
+        label: 考勤机
+        color: info
+      - value: DEVICE
+        label: 智能设备
+        color: warning
+      - value: API
+        label: 接口
+        color: success
+        is_initial: true
+      - value: MANUAL
+        label: 人工
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: punch_source
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 打卡来源渠道
+      filterable: true
+      filter_type: enum
+      filter_label: 打卡来源
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 来源与同步
+      fieldGroupPosition: 130
+
+  - id: external_id
+    name: 外部记录 ID
+    type: string
+    db_column: external_id
+    nullable: true
+    max_length: 128
+    description: 来源系统打卡记录 ID（与 source 组成幂等唯一键）
+    semantics:
+      meaning: 外部系统记录 ID
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 来源与同步
+      fieldGroupPosition: 140
+
+  - id: client_uuid
+    name: 客户端幂等 UUID
+    type: string
+    db_column: client_uuid
+    nullable: true
+    max_length: 64
+    description: 客户端生成的幂等 UUID（防离线重复上报）
+    semantics:
+      meaning: 客户端幂等 UUID
+      data_category: code
+    ui:
+      widget: input
+      fieldGroup: 来源与同步
+      fieldGroupPosition: 150
+
+  - id: is_offline
+    name: 离线打卡
+    type: boolean
+    db_column: is_offline
+    required: true
+    default: false
+    description: 是否离线打卡后补传
+    semantics:
+      meaning: 离线补传标记
+    ui:
+      widget: switch
+      fieldGroup: 来源与同步
+      fieldGroupPosition: 160
+
+  - id: synced_at
+    name: 同步时间
+    type: datetime
+    db_column: synced_at
+    nullable: true
+    description: 离线记录同步到服务端的时间
+    semantics:
+      meaning: 离线记录同步时间
+      data_category: time
+    ui:
+      widget: datetime
+      fieldGroup: 来源与同步
+      fieldGroupPosition: 170
+
+  - id: photo_document_id
+    name: 打卡照片
+    type: integer
+    db_column: photo_document_id
+    nullable: true
+    description: 人脸打卡照片引用（person_document）
+    semantics:
+      meaning: 打卡照片文档引用
+      display:
+        type: association
+        target_type: person_document
+        display_field: document_no
+    value_help:
+      source:
+        type: bo
+        target_bo: person_document
+        value_field: id
+        display_field: document_no
+        code_field: document_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{document_no}"
+        columns:
+          - field: document_no
+            label: 文档编号
+            width: 160
+          - field: document_type_code
+            label: 文档类型
+            width: 160
+    ui:
+      widget: select
+      relation: person_document
+      clearable: true
+      fieldGroup: 来源与同步
+      fieldGroupPosition: 180
+
+  - id: consent_id
+    name: 授权记录
+    type: integer
+    db_column: consent_id
+    nullable: true
+    description: 定位 / 人脸授权记录 ID（无 consent 对象，仅存整数引用）
+    semantics:
+      meaning: 授权记录引用（弱引用）
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 来源与同步
+      fieldGroupPosition: 190
+
+  - id: raw_payload
+    name: 原始报文
+    type: json
+    db_column: raw_payload
+    nullable: true
+    description: 设备或接口原始打卡报文（排障用）
+    semantics:
+      meaning: 原始打卡报文
+      json_contract:
+        type: object
+        description: 来源渠道原始报文，键随渠道而异，仅用于排障与追溯
+    ui:
+      widget: textarea
+      fieldGroup: 来源与同步
+      fieldGroupPosition: 200
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 归属组织；空表示全局共享
+    semantics:
+      meaning: 归属组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+        placeholder: "全局共享"
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 210
+
+  - id: status
+    name: 打卡状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    description: 记录校验状态（由服务层判定后写入，写入后只读）
+    enum_values:
+      - value: VALID
+        label: 有效
+        color: success
+      - value: INVALID
+        label: 无效
+        color: danger
+      - value: DUPLICATE
+        label: 重复
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: punch_record_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 打卡记录校验状态
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 打卡状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+      fieldGroup: 归属
+      fieldGroupPosition: 220
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [employee_id, punch_time]
+    name: idx_attendance_punch_record_employee_time
+  - fields: [source, external_id]
+    unique: true
+    name: uq_attendance_punch_record_source_external
+  - fields: [client_uuid]
+    unique: true
+    name: uq_attendance_punch_record_client_uuid
+  - fields: [punch_time]
+    name: idx_attendance_punch_record_punch_time
+
+relations:
+  - id: attendance_punch_record_to_employee
+    name: 员工
+    type: reference
+    target: employee
+    source_field: employee_id
+    target_field: id
+    cardinality: N:1
+    description: 打卡员工（真外键）
+  - id: attendance_punch_record_to_group
+    name: 考勤组
+    type: reference
+    target: attendance_group
+    source_field: group_id
+    target_field: id
+    cardinality: N:1
+    description: 考勤组快照（可空；真外键）
+  - id: attendance_punch_record_to_photo_document
+    name: 打卡照片
+    type: reference
+    target: person_document
+    source_field: photo_document_id
+    target_field: id
+    cardinality: N:1
+    description: 人脸打卡照片文档（可空；真外键）
+  - id: attendance_punch_record_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 归属组织引用（可空；真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 打卡记录
+    columns:
+      - field: employee_id
+        width: 180
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: employee
+        display_field: name
+      - field: punch_time
+        width: 170
+        sortable: true
+      - field: punch_type
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: method
+        width: 130
+        filterable: true
+        filter_type: select
+      - field: group_id
+        width: 180
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: attendance_group
+        display_field: name
+      - field: source
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: org_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: org
+        display_field: name
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [external_id]
+    actions:
+      - id: create
+        label: 登记打卡
+        icon: plus
+        type: primary
+        permission: attendance_punch_record:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: punch_time
+      order: desc
+  form:
+    title: 登记打卡记录
+    layout: vertical
+    sections:
+      - title: 打卡信息
+        columns:
+          - fields: [employee_id, punch_time]
+          - fields: [punch_type, method]
+          - fields: [group_id, status]
+      - title: 定位与环境
+        columns:
+          - fields: [location_lat, location_lng]
+          - fields: [wifi_bssid, device_id]
+          - fields: [device_fingerprint, ip_address]
+          - fields: [is_mock_location]
+      - title: 来源与同步
+        columns:
+          - fields: [source, external_id]
+          - fields: [client_uuid, synced_at]
+          - fields: [is_offline, photo_document_id]
+          - fields: [consent_id]
+          - fields: [raw_payload]
+      - title: 归属
+        columns:
+          - fields: [org_id]
+  detail:
+    layout: tabs
+    title: 打卡记录详情
+    tabs:
+      - id: basic
+        label: 打卡信息
+        type: fields
+        fields: [employee_id, punch_time, punch_type, method, group_id, status, org_id]
+      - id: environment
+        label: 定位与环境
+        type: fields
+        fields:
+          - location_lat
+          - location_lng
+          - wifi_bssid
+          - device_id
+          - device_fingerprint
+          - ip_address
+          - is_mock_location
+      - id: source
+        label: 来源与同步
+        type: fields
+        fields:
+          - source
+          - external_id
+          - client_uuid
+          - is_offline
+          - synced_at
+          - photo_document_id
+          - consent_id
+          - raw_payload
+
+category_config:
+  create_permission: attendance_punch_record:create
+  owner_auto_permission: false

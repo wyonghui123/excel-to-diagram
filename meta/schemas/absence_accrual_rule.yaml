@@ -1,0 +1,460 @@
+# ============================================
+# 应计规则（absence_accrual_rule）— HCM 考勤与假勤 M4
+# 依据: docs/specs/spec-hcm-attendance-leave-2026-12-10.md §2.4 / §12.4.2
+# 定位: 假期授予节奏与折算口径（频率、每周期授予量、基数、分档、折算、年度上限）。
+# 口径:
+#   - tenure_bands 仅 basis=TENURE_BAND 时生效，契约为 [{min_years, amount}]。
+#   - 本对象不落余额；授予结果由 absence_ledger(GRANT) 表达。
+#   - 无唯一键：同一频率/基数可存在多条不同有效期的规则。
+# ============================================
+
+id: absence_accrual_rule
+name: 应计规则
+table_name: absence_accrual_rules
+description: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 假期应计规则
+  category: core_entity
+  aliases:
+    - 应计规则
+    - 授予规则
+    - accrual rule
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: absence_plans
+      foreign_key: accrual_rule_id
+      message: 该应计规则仍被假期计划引用，请先处理计划后再删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: name
+    name: 规则名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 128
+    description: 应计规则名称
+    semantics:
+      meaning: 应计规则显示名称
+      display_name: true
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: frequency
+    name: 授予频率
+    type: string
+    db_column: frequency
+    required: true
+    max_length: 16
+    description: 授予频率（absence_accrual_frequency）
+    enum_values:
+      - value: MONTHLY
+        label: 每月
+        color: primary
+        is_initial: true
+      - value: SEMI_MONTHLY
+        label: 每半月
+        color: info
+      - value: BIWEEKLY
+        label: 每两周
+        color: info
+      - value: PAYROLL_PERIOD
+        label: 每个薪资周期
+        color: info
+      - value: YEARLY
+        label: 每年
+        color: primary
+    value_help:
+      source:
+        type: enum
+        enum_type_id: absence_accrual_frequency
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 授予频率
+      filterable: true
+      filter_type: enum
+      filter_label: 授予频率
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: amount
+    name: 每周期授予量
+    type: decimal
+    db_column: amount
+    required: true
+    default: 0
+    precision: 18
+    scale: 4
+    description: 每个周期的授予量（basis=FIXED 时生效；单位随假期类型）
+    semantics:
+      meaning: 每周期授予数量
+    ui:
+      widget: number
+      fieldGroup: 授予
+      fieldGroupPosition: 30
+
+  - id: basis
+    name: 授予基数
+    type: string
+    db_column: basis
+    required: true
+    max_length: 16
+    description: 授予基数（absence_accrual_basis）
+    enum_values:
+      - value: FIXED
+        label: 固定额度
+        color: primary
+        is_initial: true
+      - value: TENURE_BAND
+        label: 工龄分档
+        color: info
+      - value: SERVICE_DAYS
+        label: 服务天数
+        color: info
+      - value: ATTENDANCE
+        label: 出勤天数
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: absence_accrual_basis
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 授予基数口径
+      filterable: true
+      filter_type: enum
+      filter_label: 授予基数
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 授予
+      fieldGroupPosition: 40
+
+  - id: tenure_bands
+    name: 工龄分档
+    type: json
+    db_column: tenure_bands
+    nullable: true
+    description: 工龄分档授予表（仅 basis=TENURE_BAND 生效）；契约 [{min_years, amount}]
+    semantics:
+      meaning: 工龄分档授予表
+      json_contract:
+        type: array
+        items:
+          type: object
+          properties:
+            min_years:
+              type: integer
+            amount:
+              type: decimal
+              precision: 18
+              scale: 4
+    ui:
+      widget: textarea
+      fieldGroup: 授予
+      fieldGroupPosition: 50
+      hidden_in_list: true
+
+  - id: proration
+    name: 折算方式
+    type: string
+    db_column: proration
+    required: true
+    max_length: 16
+    default: NONE
+    description: 折算方式（absence_proration）
+    enum_values:
+      - value: NONE
+        label: 不折算
+        color: info
+        is_initial: true
+      - value: BY_SERVICE_DAYS
+        label: 按服务天数折算
+        color: warning
+      - value: BY_CALENDAR_DAYS
+        label: 按日历天数折算
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: absence_proration
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 按任职时长折算方式
+      filterable: true
+      filter_type: enum
+      filter_label: 折算方式
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 授予
+      fieldGroupPosition: 60
+
+  - id: max_per_year
+    name: 年度上限
+    type: decimal
+    db_column: max_per_year
+    nullable: true
+    precision: 18
+    scale: 4
+    description: 每年授予上限（空=不限制）
+    semantics:
+      meaning: 年度授予上限
+    ui:
+      widget: number
+      fieldGroup: 授予
+      fieldGroupPosition: 70
+
+  - id: effective_from
+    name: 生效日期
+    type: date
+    db_column: effective_from
+    nullable: true
+    description: 生效起始日（含）；空表示立即生效
+    semantics:
+      meaning: 规则生效起始日
+      filterable: true
+      filter_type: date
+      filter_label: 生效日期
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 80
+
+  - id: effective_to
+    name: 失效日期
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 生效截止日（含）；空表示长期有效
+    semantics:
+      meaning: 规则生效截止日
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 90
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 归属组织；空表示全局共享规则
+    semantics:
+      meaning: 归属组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+        placeholder: "全局共享"
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 100
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [frequency]
+    name: idx_absence_accrual_rules_frequency
+  - fields: [basis]
+    name: idx_absence_accrual_rules_basis
+
+relations:
+  - id: absence_accrual_rule_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 归属组织引用（可空；真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 应计规则
+    columns:
+      - field: name
+        width: 200
+        sortable: true
+      - field: frequency
+        width: 130
+        filterable: true
+        filter_type: select
+      - field: amount
+        width: 130
+      - field: basis
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: proration
+        width: 150
+        filterable: true
+        filter_type: select
+      - field: max_per_year
+        width: 120
+      - field: effective_from
+        width: 120
+      - field: org_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: org
+        display_field: name
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [name]
+    actions:
+      - id: create
+        label: 新建应计规则
+        icon: plus
+        type: primary
+        permission: absence_accrual_rule:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: name
+      order: asc
+  form:
+    title: 应计规则信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [name, org_id]
+      - title: 授予
+        columns:
+          - fields: [frequency, amount]
+          - fields: [basis, proration]
+          - fields: [max_per_year]
+      - title: 工龄分档
+        columns:
+          - fields: [tenure_bands]
+      - title: 有效期
+        columns:
+          - fields: [effective_from, effective_to]
+  detail:
+    layout: tabs
+    title: 应计规则详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [name, frequency, amount, basis, proration, max_per_year]
+      - id: scope
+        label: 分档与有效期
+        type: fields
+        fields: [tenure_bands, effective_from, effective_to, org_id]
+
+category_config:
+  create_permission: absence_accrual_rule:create
+  update_permission: absence_accrual_rule:update
+  delete_permission: absence_accrual_rule:delete
+  owner_auto_permission: false

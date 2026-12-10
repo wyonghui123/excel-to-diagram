@@ -1,0 +1,412 @@
+# ============================================
+# 请假按日明细（absence_request_day）— HCM 考勤与假勤 M4
+# 依据: docs/specs/spec-hcm-attendance-leave-2026-12-10.md §2.4 / §12.4.2
+# 定位: 请假申请的按日拆分明细。
+#
+# 【数量真源】quantity 是本模块唯一的请假数量真源：
+#   - absence_request.total_quantity 必须等于本表 quantity 之和（同事务校验）；
+#   - 余额扣减、出勤统计均以本表逐日 quantity 为准，不从申请单头推算。
+#
+# 口径: 同一申请同一日期仅一行（唯一键 request_id + work_date）。
+# ============================================
+
+id: absence_request_day
+name: 请假按日明细
+table_name: absence_request_days
+description: 请假申请的按日明细（逐日数量与日期类型）
+display_name_field: id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 请假按日明细
+  category: core_entity
+  aliases:
+    - 请假明细
+    - 请假按日
+    - absence request day
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: request_id
+    name: 请假申请
+    type: integer
+    db_column: request_id
+    required: true
+    description: 所属请假申请
+    semantics:
+      meaning: 请假申请引用
+      display:
+        type: association
+        target_type: absence_request
+        display_field: id
+    value_help:
+      source:
+        type: bo
+        target_bo: absence_request
+        value_field: id
+        display_field: id
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{id}"
+        columns:
+          - field: id
+            label: 申请 ID
+            width: 120
+          - field: start_at
+            label: 开始时间
+            width: 180
+    ui:
+      widget: select
+      relation: absence_request
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: work_date
+    name: 工作日期
+    type: date
+    db_column: work_date
+    required: true
+    description: 明细所属工作日期
+    semantics:
+      meaning: 明细工作日期
+      filterable: true
+      filter_type: date
+      filter_label: 工作日期
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: quantity
+    name: 数量
+    type: decimal
+    db_column: quantity
+    required: true
+    precision: 18
+    scale: 4
+    description: 当日请假数量（数量真源；单位随申请单）
+    semantics:
+      meaning: 当日请假数量（数量真源）
+    ui:
+      widget: number
+      fieldGroup: 数量
+      fieldGroupPosition: 30
+
+  - id: day_type
+    name: 日期类型
+    type: string
+    db_column: day_type
+    required: true
+    max_length: 16
+    description: 日期类型（absence_day_type）
+    enum_values:
+      - value: WORKDAY
+        label: 工作日
+        color: primary
+        is_initial: true
+      - value: REST
+        label: 休息日
+        color: info
+      - value: HOLIDAY
+        label: 法定节假日
+        color: danger
+      - value: MAKEUP_WORKDAY
+        label: 调休工作日
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: absence_day_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 日期类型
+      filterable: true
+      filter_type: enum
+      filter_label: 日期类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 数量
+      fieldGroupPosition: 40
+
+  - id: is_holiday
+    name: 是否节假日
+    type: boolean
+    db_column: is_holiday
+    required: true
+    default: false
+    description: 是否节假日（含法定节假日与调休来源日）
+    semantics:
+      meaning: 是否节假日
+      filterable: true
+      filter_type: enum
+      filter_label: 是否节假日
+      filter_scope: local
+    ui:
+      widget: switch
+      fieldGroup: 数量
+      fieldGroupPosition: 50
+
+  - id: schedule_id
+    name: 考勤排班
+    type: integer
+    db_column: schedule_id
+    nullable: true
+    description: 对应考勤排班（空=不关联排班）
+    semantics:
+      meaning: 考勤排班引用
+      display:
+        type: association
+        target_type: attendance_schedule
+        display_field: work_date
+    value_help:
+      source:
+        type: bo
+        target_bo: attendance_schedule
+        value_field: id
+        display_field: work_date
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{work_date}"
+        columns:
+          - field: work_date
+            label: 班次日期
+            width: 140
+    ui:
+      widget: select
+      relation: attendance_schedule
+      clearable: true
+      fieldGroup: 排班
+      fieldGroupPosition: 60
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 归属组织；空表示全局
+    semantics:
+      meaning: 归属组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+        placeholder: "全局共享"
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 70
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [request_id, work_date]
+    unique: true
+    name: uq_absence_request_days_request_date
+  - fields: [work_date]
+    name: idx_absence_request_days_work_date
+  - fields: [schedule_id]
+    name: idx_absence_request_days_schedule
+
+relations:
+  - id: absence_request_day_to_request
+    name: 请假申请
+    type: reference
+    target: absence_request
+    source_field: request_id
+    target_field: id
+    cardinality: N:1
+    description: 所属请假申请（真外键）
+  - id: absence_request_day_to_schedule
+    name: 考勤排班
+    type: reference
+    target: attendance_schedule
+    source_field: schedule_id
+    target_field: id
+    cardinality: N:1
+    description: 考勤排班引用（可空；真外键）
+  - id: absence_request_day_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 归属组织引用（可空；真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 请假按日明细
+    columns:
+      - field: request_id
+        width: 140
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: absence_request
+        display_field: id
+      - field: work_date
+        width: 120
+      - field: quantity
+        width: 110
+      - field: day_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: is_holiday
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: schedule_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: attendance_schedule
+        display_field: work_date
+      - field: org_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: org
+        display_field: name
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: []
+    actions:
+      - id: create
+        label: 新增按日明细
+        icon: plus
+        type: primary
+        permission: absence_request_day:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: work_date
+      order: asc
+  form:
+    title: 请假按日明细信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [request_id, work_date]
+          - fields: [org_id]
+      - title: 数量
+        columns:
+          - fields: [quantity, day_type]
+          - fields: [is_holiday, schedule_id]
+  detail:
+    layout: tabs
+    title: 请假按日明细详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [request_id, work_date, quantity, day_type, is_holiday, schedule_id, org_id]
+
+category_config:
+  create_permission: absence_request_day:create
+  update_permission: absence_request_day:update
+  delete_permission: absence_request_day:delete
+  owner_auto_permission: false

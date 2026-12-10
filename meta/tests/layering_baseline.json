@@ -370,6 +370,11 @@
           "^self_service_",
           "^compliance_record_service$",
           "^external_worker",
+          "^attendance_",
+          "^absence_",
+          "^overtime_",
+          "^comp_time_",
+          "^payroll_input_",
           "^person_credential_service$",
           "^person_document_type_registry$",
           "^certificate_templates$",
@@ -423,7 +428,12 @@
           "^timesheet",
           "^security_access",
           "^do_not_rehire",
-          "^classification_review"
+          "^classification_review",
+          "^attendance_",
+          "^absence_",
+          "^overtime_",
+          "^comp_time_",
+          "^payroll_input_"
         ]
       },
       "D09": {

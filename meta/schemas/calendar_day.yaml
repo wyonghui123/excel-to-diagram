@@ -2,10 +2,14 @@
 # 依据: docs/superpowers/specs/2026-10-05-calendar-dictionary-design.md §3 FR-005 / FR-006
 #       docs/superpowers/specs/2026-10-04-foundation-object-model-and-architecture.md §3.7 / §7 步 7
 # 语义: 单个日历的日期级例外，覆盖周工作日模式
-#   - holiday  非工作日（法定节假日 / 企业停产日）
+#   - statutory_holiday  法定节假日（HCM 考勤 3.0 倍率口径，v1.4 追加）
+#   - holiday  非工作日（企业停产日 / 额外休息）
 #   - workday  强制工作日（中国调休：周末上班）
 # 关键语义（P6 Standard 对标）: **无记录即「标准」** —— 删除本表记录即恢复为基准周模式，
-#   故 day_type 只需两值，不设第三种 standard（零成本实现，删除即回归）
+#   故 day_type 只列例外值，不设 standard（零成本实现，删除即回归）
+# HCM 考勤扩展（spec-hcm-attendance-leave-2026-12-10 §2.1 / §11 S2）:
+#   - ot_rate 可空列：例外日倍率覆盖，空时按 attendance_work_time_system.ot_rates 取值
+#   - 派生日类型 WORKDAY/REST/HOLIDAY/MAKEUP_WORKDAY 由服务读时派生，不落存储列
 # 键: 唯一 (calendar_id, date) —— 同一日历同一日期只允许一条例外（防重复计数）
 # date 类型: datetime（ISO 8601 日期串 YYYY-MM-DD），复用平台既有 FieldType.DATETIME，零平台改造
 #   理由: ISO 定长同分隔符无时区，字符串序 = 日期序，范围查询与排序天然正确
@@ -109,8 +113,11 @@ fields:
     type: string
     db_column: day_type
     required: true
-    description: 日期类型 holiday=非工作日 / workday=强制工作日（调休）
+    description: 日期类型 statutory_holiday=法定节假日 / holiday=非工作日 / workday=强制工作日（调休）
     enum_values:
+      - value: statutory_holiday
+        label: 法定节假日
+        color: warning
       - value: holiday
         label: 非工作日
         color: danger
@@ -125,6 +132,26 @@ fields:
       filter_scope: local
     ui:
       widget: select
+
+  - id: ot_rate
+    name: 加班倍率覆盖
+    # HCM 考勤（spec-hcm-attendance-leave-2026-12-10 §2.1 / §11 S2）：
+    #   可空；空时按派生日类型取 attendance_work_time_system.ot_rates。
+    #   仅本列可覆盖倍率，不新增平行日历对象。
+    type: decimal
+    db_column: ot_rate
+    nullable: true
+    precision: 4
+    scale: 2
+    description: 加班倍率覆盖（可空；空时按考勤工时制度 ot_rates 取值）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 2
+    semantics:
+      meaning: 日历例外日的加班倍率覆盖
+    ui:
+      widget: number
 
   - id: note
     name: 备注

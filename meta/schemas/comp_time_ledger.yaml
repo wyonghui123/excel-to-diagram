@@ -1,0 +1,451 @@
+# ============================================
+# 调休台账（comp_time_ledger）— HCM 考勤与假勤 M5
+# 依据: docs/specs/spec-hcm-attendance-leave-2026-12-10.md §2.6 / §12.4.2 / §12.8 S21
+# 定位: 调休额度流水（获得 / 使用 / 过期 / 调整 / 冲销），是调休余额的唯一事实源。
+#
+# 口径:
+#   · 只追加（append-only）：禁 UPDATE / DELETE，历史行不可改；更正以追加 REVERSE/ADJUST 表达。
+#   · 严禁 status 列：余额、是否过期均为**读时派生**（按 effective_date / expire_date 聚合），
+#     不落状态列，避免与流水事实漂移。
+#   · minutes 用正负号表达方向（EARN/ADJUST 通常为正，USE/EXPIRE/REVERSE 为负）。
+#   · 唯一键 (source_type, source_id, event_type) 保证同一来源同向事件幂等（防重复入账）。
+# ============================================
+
+id: comp_time_ledger
+name: 调休台账
+table_name: comp_time_ledgers
+description: 调休额度流水（只追加；正负号表达方向；状态读时派生）
+display_name_field: id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 调休额度流水
+  category: core_entity
+  aliases:
+    - 调休台账
+    - 调休流水
+    - comp time ledger
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: employee_id
+    name: 员工
+    type: integer
+    db_column: employee_id
+    required: true
+    description: 调休归属员工
+    semantics:
+      meaning: 员工引用
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: employee_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{employee_no} - {name}"
+        columns:
+          - field: employee_no
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+      clearable: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: event_type
+    name: 事件类型
+    type: string
+    db_column: event_type
+    required: true
+    max_length: 16
+    description: 调休事件类型（获得 / 使用 / 过期 / 调整 / 冲销）
+    enum_values:
+      - value: EARN
+        label: 获得
+        color: success
+      - value: USE
+        label: 使用
+        color: warning
+      - value: EXPIRE
+        label: 过期
+        color: danger
+      - value: ADJUST
+        label: 调整
+        color: info
+      - value: REVERSE
+        label: 冲销
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: comp_time_event_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 调休事件类型
+      filterable: true
+      filter_type: enum
+      filter_label: 事件类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 流水
+      fieldGroupPosition: 20
+
+  - id: minutes
+    name: 分钟数
+    type: integer
+    db_column: minutes
+    required: true
+    description: 调休分钟数（正负号表达方向：正为增加，负为扣减/冲销）
+    constraints:
+      - type: numeric_range
+        decimal_places: 0
+    semantics:
+      meaning: 调休分钟数（带符号）
+    ui:
+      widget: number
+      fieldGroup: 流水
+      fieldGroupPosition: 30
+
+  - id: effective_date
+    name: 生效日期
+    type: date
+    db_column: effective_date
+    required: true
+    description: 流水生效日期（YYYY-MM-DD）
+    semantics:
+      meaning: 生效日期
+      filterable: true
+      filter_type: date
+      filter_label: 生效日期
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 流水
+      fieldGroupPosition: 40
+
+  - id: expire_date
+    name: 过期日期
+    type: date
+    db_column: expire_date
+    nullable: true
+    description: 额度过期日期（可空；空表示长期有效）
+    semantics:
+      meaning: 额度过期日期
+      filterable: true
+      filter_type: date
+      filter_label: 过期日期
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 流水
+      fieldGroupPosition: 50
+
+  - id: source_type
+    name: 来源类型
+    type: string
+    db_column: source_type
+    required: true
+    max_length: 16
+    description: 流水来源类型（加班 / 审批申请 / 任务 / 手工）
+    enum_values:
+      - value: OVERTIME
+        label: 加班
+        color: primary
+      - value: REQUEST
+        label: 审批申请
+        color: info
+      - value: JOB
+        label: 任务
+        color: warning
+      - value: MANUAL
+        label: 手工
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: comp_time_source_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 调休流水来源类型
+      filterable: true
+      filter_type: enum
+      filter_label: 来源类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 来源
+      fieldGroupPosition: 60
+
+  - id: source_id
+    name: 来源单据 ID
+    type: integer
+    db_column: source_id
+    required: true
+    description: 来源单据 ID（与 source_type 联合定位来源）
+    semantics:
+      meaning: 来源单据标识
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 来源
+      fieldGroupPosition: 70
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    nullable: true
+    max_length: 200
+    description: 流水备注（可空，最长 200 字符）
+    semantics:
+      meaning: 备注
+      data_category: text
+      searchable: true
+    ui:
+      widget: textarea
+      fieldGroup: 来源
+      fieldGroupPosition: 80
+      hidden_in_list: true
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 归属组织；空表示全局共享
+    semantics:
+      meaning: 归属组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+        placeholder: "全局共享"
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 200
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [source_type, source_id, event_type]
+    name: uq_comp_time_ledger_source_event
+    unique: true
+  - fields: [employee_id, expire_date]
+    name: idx_comp_time_ledger_employee_expire
+  - fields: [effective_date]
+    name: idx_comp_time_ledger_effective_date
+
+relations:
+  - id: comp_time_ledger_to_employee
+    name: 员工
+    type: reference
+    target: employee
+    source_field: employee_id
+    target_field: id
+    cardinality: N:1
+    description: 调休归属员工引用（必填；真外键）
+  - id: comp_time_ledger_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 归属组织引用（可空；真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 调休台账
+    columns:
+      - field: employee_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: employee
+        display_field: name
+      - field: event_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: minutes
+        width: 110
+      - field: effective_date
+        width: 130
+        sortable: true
+        filterable: true
+        filter_type: date
+      - field: expire_date
+        width: 130
+        sortable: true
+        filterable: true
+        filter_type: date
+      - field: source_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: org_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: org
+        display_field: name
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [remark]
+    actions:
+      - id: create
+        label: 新增流水
+        icon: plus
+        type: primary
+        permission: comp_time_ledger:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: effective_date
+      order: desc
+  form:
+    title: 调休流水信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [employee_id, event_type]
+          - fields: [minutes, org_id]
+      - title: 生效信息
+        columns:
+          - fields: [effective_date, expire_date]
+          - fields: [source_type, source_id]
+      - title: 备注
+        columns:
+          - fields: [remark]
+  detail:
+    layout: tabs
+    title: 调休流水详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [employee_id, event_type, minutes, org_id]
+      - id: effective
+        label: 生效与来源
+        type: fields
+        fields: [effective_date, expire_date, source_type, source_id, remark]
+
+category_config:
+  create_permission: comp_time_ledger:create
+  owner_auto_permission: false

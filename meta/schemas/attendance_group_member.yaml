@@ -1,0 +1,416 @@
+# ============================================
+# 考勤组成员 / 适用范围（attendance_group_member）— HCM 考勤与假勤 M1
+# 依据: docs/specs/spec-hcm-attendance-leave-2026-12-10.md §2.2 / §12.4.1
+# 定位: 考勤组与员工 / 组织 / 岗位 / 标签的范围绑定。
+# 边界:
+#   - EMPLOYEE 直接按 employee_id 落成员明细；ORG/POSITION/TAG 仅存 scope_id，
+#     由服务层在运行时展开，不在本表落员工明细。
+#   - 统一暴露 employee_id 便于按员工反查，故该列可空。
+# 唯一键: U(tenant_id, group_id, scope_type, scope_id, effective_from)。
+# ============================================
+
+id: attendance_group_member
+name: 考勤组成员
+table_name: attendance_group_members
+description: 考勤组适用范围（员工 / 组织 / 岗位 / 标签，含生效区间）
+display_name_field: employee_id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 考勤组成员或适用范围
+  category: core_entity
+  aliases:
+    - 考勤组成员
+    - 考勤组适用范围
+    - attendance group member
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: group_id
+    name: 考勤组
+    type: integer
+    db_column: group_id
+    required: true
+    description: 考勤组引用（attendance_group）
+    semantics:
+      meaning: 考勤组引用
+      display:
+        type: association
+        target_type: attendance_group
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: attendance_group
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 考勤组编码
+            width: 140
+          - field: name
+            label: 考勤组名称
+            width: 200
+    ui:
+      widget: select
+      relation: attendance_group
+      multiple: false
+      clearable: false
+      fieldGroup: 适用范围
+      fieldGroupPosition: 10
+
+  - id: employee_id
+    name: 员工
+    type: integer
+    db_column: employee_id
+    nullable: true
+    description: 员工引用；scope_type=EMPLOYEE 时必填，ORG/POSITION/TAG 范围为空
+    semantics:
+      meaning: 员工引用
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: employee_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{employee_no} - {name}"
+        columns:
+          - field: employee_no
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+      clearable: true
+      fieldGroup: 适用范围
+      fieldGroupPosition: 20
+
+  - id: scope_type
+    name: 范围类型
+    type: string
+    db_column: scope_type
+    required: true
+    max_length: 16
+    default: EMPLOYEE
+    description: 范围类型（员工 / 组织 / 岗位 / 标签）
+    enum_values:
+      - value: EMPLOYEE
+        label: 员工
+        color: primary
+        is_initial: true
+      - value: ORG
+        label: 组织
+        color: info
+      - value: POSITION
+        label: 岗位
+        color: warning
+      - value: TAG
+        label: 标签
+        color: success
+    value_help:
+      source:
+        type: enum
+        enum_type_id: attendance_group_scope_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 适用范围类型
+      filterable: true
+      filter_type: enum
+      filter_label: 范围类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 适用范围
+      fieldGroupPosition: 30
+
+  - id: scope_id
+    name: 范围对象 ID
+    type: integer
+    db_column: scope_id
+    required: true
+    description: 范围对象 ID（员工 / 组织 / 岗位 / 标签主键，按 scope_type 解释）
+    semantics:
+      meaning: 范围对象主键
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 适用范围
+      fieldGroupPosition: 40
+
+  - id: effective_from
+    name: 生效起始
+    type: date
+    db_column: effective_from
+    required: true
+    description: 生效起始日（含）
+    semantics:
+      meaning: 生效起始日期
+      business_key: true
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 50
+
+  - id: effective_to
+    name: 生效截止
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 生效截止日（含）；空表示长期有效
+    semantics:
+      meaning: 生效截止日期
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 60
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 归属组织；空表示全局共享
+    semantics:
+      meaning: 归属组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+        placeholder: "全局共享"
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 70
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [group_id, scope_type, scope_id, effective_from]
+    unique: true
+    name: uq_attendance_group_member_scope
+  - fields: [employee_id]
+    name: idx_attendance_group_member_employee
+  - fields: [effective_from]
+    name: idx_attendance_group_member_effective_from
+
+relations:
+  - id: attendance_group_member_to_group
+    name: 考勤组
+    type: reference
+    target: attendance_group
+    source_field: group_id
+    target_field: id
+    cardinality: N:1
+    description: 所属考勤组（真外键）
+  - id: attendance_group_member_to_employee
+    name: 员工
+    type: reference
+    target: employee
+    source_field: employee_id
+    target_field: id
+    cardinality: N:1
+    description: 成员员工（可空；真外键）
+  - id: attendance_group_member_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 归属组织引用（可空；真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 考勤组成员
+    columns:
+      - field: group_id
+        width: 200
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: attendance_group
+        display_field: name
+      - field: employee_id
+        width: 180
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: employee
+        display_field: name
+      - field: scope_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: scope_id
+        width: 120
+      - field: effective_from
+        width: 130
+        sortable: true
+      - field: effective_to
+        width: 130
+      - field: org_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: org
+        display_field: name
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: []
+    actions:
+      - id: create
+        label: 新增成员
+        icon: plus
+        type: primary
+        permission: attendance_group_member:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: effective_from
+      order: desc
+  form:
+    title: 考勤组成员
+    layout: vertical
+    sections:
+      - title: 适用范围
+        columns:
+          - fields: [group_id, scope_type]
+          - fields: [employee_id, scope_id]
+      - title: 有效期
+        columns:
+          - fields: [effective_from, effective_to]
+      - title: 归属
+        columns:
+          - fields: [org_id]
+  detail:
+    layout: tabs
+    title: 考勤组成员详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [group_id, employee_id, org_id]
+      - id: scope
+        label: 范围与有效期
+        type: fields
+        fields: [scope_type, scope_id, effective_from, effective_to]
+
+category_config:
+  create_permission: attendance_group_member:create
+  update_permission: attendance_group_member:update
+  delete_permission: attendance_group_member:delete
+  owner_auto_permission: false
