@@ -11,7 +11,9 @@
 
 from __future__ import annotations
 
+import tempfile
 import uuid
+from pathlib import Path
 
 from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.doc_flow_schema import ensure_doc_flow_edge_tables
@@ -414,10 +416,12 @@ LINE_STATUS_CHECK_NEW = (
 LINE_DDL_CURRENT = LINE_DDL.replace(LINE_STATUS_CHECK_OLD, LINE_STATUS_CHECK_NEW)
 
 
-def make_env(tmp_path):
-    """建一个带全部依赖表的临时库，返回已连接的 SQLiteAdapter。"""
-    ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / 'vendor_invoice_match.db'))
+#: 进程级模板库（整套 DDL + 种子只建一次，用例复制后连接）
+_TEMPLATE_PATH = None
+
+
+def _create_schema_and_seed(ds):
+    """在已连接的库上建全部依赖表 + 种子数据。"""
     # v317：生产库由迁移放宽 match_mode CHECK；夹具同步，否则 shipment_based 被拒
     ds.execute(HEADER_DDL.replace(
         "IN ('po_based', 'gr_based')",
@@ -507,6 +511,31 @@ def make_env(tmp_path):
     create_return_open_view(ds)
     create_ledger_view(ds)
     ds.commit()
+
+
+def _build_template():
+    """建一次模板库（DDL + 种子），供后续用例复制。"""
+    path = Path(tempfile.mkdtemp(prefix='vi_tpl_')) / 'template.db'
+    ds = SQLiteAdapter()
+    ds.connect(path=str(path))
+    try:
+        _create_schema_and_seed(ds)
+    finally:
+        ds.disconnect()
+    return path
+
+
+def make_env(tmp_path):
+    """复制模板库到 tmp_path，返回已连接的 SQLiteAdapter。"""
+    global _TEMPLATE_PATH
+    if _TEMPLATE_PATH is None:
+        _TEMPLATE_PATH = _build_template()
+    from meta.tests.shared.db_schema import copy_sqlite_file
+
+    dest = Path(tmp_path) / 'vendor_invoice_match.db'
+    copy_sqlite_file(_TEMPLATE_PATH, dest)
+    ds = SQLiteAdapter()
+    ds.connect(path=str(dest))
     return ds
 
 
