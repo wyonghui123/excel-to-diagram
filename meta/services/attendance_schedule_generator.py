@@ -121,6 +121,54 @@ def _employee_in_group(conn: sqlite3.Connection, tenant_id: int, group_id: int,
     return cur.fetchone() is not None
 
 
+def validate_pattern_json(pattern_json: Any, cycle_days: Any) -> None:
+    """校验 pattern_json 结构（§12.5 H4）：恰好覆盖 [0, cycle_days) 且不重复。
+
+    Raises:
+        ValueError: SHIFT_PATTERN_INVALID
+    """
+    try:
+        cycle = int(cycle_days)
+    except (TypeError, ValueError):
+        raise ValueError('SHIFT_PATTERN_INVALID: cycle_days must be a positive integer')
+    if cycle <= 0:
+        raise ValueError('SHIFT_PATTERN_INVALID: cycle_days must be positive')
+    if not isinstance(pattern_json, list):
+        raise ValueError('SHIFT_PATTERN_INVALID: pattern_json must be a list')
+
+    seen = set()
+    for entry in pattern_json:
+        if not isinstance(entry, dict):
+            raise ValueError('SHIFT_PATTERN_INVALID: pattern entry must be an object')
+        day_index = entry.get('day_index')
+        if not isinstance(day_index, int) or isinstance(day_index, bool):
+            raise ValueError(f'SHIFT_PATTERN_INVALID: day_index {day_index!r} is not an integer')
+        if day_index < 0 or day_index >= cycle:
+            raise ValueError(
+                f'SHIFT_PATTERN_INVALID: day_index {day_index} out of range [0, {cycle})')
+        if day_index in seen:
+            raise ValueError(f'SHIFT_PATTERN_INVALID: duplicate day_index {day_index}')
+        seen.add(day_index)
+        if not entry.get('is_rest') and entry.get('shift_id') is None:
+            raise ValueError(
+                f'SHIFT_PATTERN_INVALID: shift_id required for working day_index {day_index}')
+
+    missing = sorted(set(range(cycle)) - seen)
+    if missing:
+        raise ValueError(f'SHIFT_PATTERN_INVALID: missing day_index {missing}')
+
+
+def _validate_shift_ids(conn: sqlite3.Connection, tenant_id: int,
+                        pattern_json: List[Dict[str, Any]]) -> None:
+    """校验 pattern 引用的班次模板均存在。"""
+    for entry in pattern_json:
+        if entry.get('is_rest'):
+            continue
+        shift_id = entry.get('shift_id')
+        if _load_shift(conn, tenant_id, shift_id) is None:
+            raise ValueError(f'SHIFT_PATTERN_INVALID: shift {shift_id} not found')
+
+
 # ---------------------------------------------------------------------------
 # 主入口
 # ---------------------------------------------------------------------------
@@ -156,6 +204,9 @@ def generate_schedules_from_pattern(
     anchor_date = pattern['anchor_date']
     cycle_days = pattern['cycle_days']
     pattern_json = pattern['pattern_json']
+
+    validate_pattern_json(pattern_json, cycle_days)
+    _validate_shift_ids(conn, tenant_id, pattern_json)
 
     try:
         start = datetime.fromisoformat(date_from).date()
@@ -260,6 +311,31 @@ def publish_schedule(conn: sqlite3.Connection, tenant_id: int, schedule_ids: Ite
     if not ids:
         return 0
     placeholders = ','.join('?' for _ in ids)
+
+    # 冲突检测：同一员工同日不得同时落在多个 ACTIVE 排班模式（SHIFT_PATTERN_CONFLICT）
+    rows = conn.execute(
+        f'SELECT employee_id, work_date, pattern_id FROM attendance_schedules '
+        f'WHERE tenant_id=? AND status=? AND id IN ({placeholders})',
+        (tenant_id, _STATUS_DRAFT, *ids),
+    ).fetchall()
+    active_patterns: Dict[Tuple[Any, str], set] = {}
+    for employee_id, work_date, pattern_id in rows:
+        if pattern_id is None:
+            continue
+        status_row = conn.execute(
+            'SELECT status FROM attendance_shift_patterns '
+            'WHERE tenant_id=? AND id=? LIMIT 1',
+            (tenant_id, pattern_id),
+        ).fetchone()
+        if status_row and str(status_row[0] or '').upper() == 'ACTIVE':
+            key = (employee_id, str(work_date)[:10])
+            active_patterns.setdefault(key, set()).add(pattern_id)
+    for (employee_id, work_date), pattern_ids in active_patterns.items():
+        if len(pattern_ids) > 1:
+            raise ValueError(
+                f'SHIFT_PATTERN_CONFLICT: employee {employee_id} date {work_date} '
+                f'spans active patterns {sorted(pattern_ids)}')
+
     cur = conn.execute(
         f'UPDATE attendance_schedules SET status=?, published_at=datetime(\'now\') '
         f'WHERE tenant_id=? AND status=? AND id IN ({placeholders})',

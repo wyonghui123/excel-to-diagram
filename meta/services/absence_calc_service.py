@@ -152,40 +152,65 @@ def on_request_approved(
     """
     # 查 request 基本信息 → absence_type → absence_plan
     request = conn.execute(
-        'SELECT r.employee_id, r.total_quantity, r.approver_id '
+        'SELECT r.employee_id, r.absence_type_id, r.unit '
         'FROM absence_requests r '
         'WHERE r.tenant_id=? AND r.id=? LIMIT 1',
         (tenant_id, request_id),
     ).fetchone()
     if not request:
         raise ValueError(f'absence_request {request_id} not found')
-    employee_id = request[0]
-    quantity = request[1]
+    employee_id, absence_type_id, request_unit = request
 
-    # 查 absence_plan（用 absence_type_id 匹配 FK → absence_types）
+    # 单位以 absence_type.unit 为准；申请单位不一致即拒（S10 / S25）
+    type_row = conn.execute(
+        'SELECT unit FROM absence_types WHERE tenant_id=? AND id=? LIMIT 1',
+        (tenant_id, absence_type_id),
+    ).fetchone()
+    if not type_row:
+        raise ValueError(f'absence_type {absence_type_id} not found')
+    type_unit = str(type_row[0] or '').upper()
+    if str(request_unit or '').upper() != type_unit:
+        raise ValueError(
+            f'ABSENCE_UNIT_MISMATCH: request unit={request_unit} '
+            f'type unit={type_unit}')
+
+    # 类型必须有可用的用户计划（无计划即拒）
     plan = conn.execute(
         'SELECT p.id FROM absence_plans p '
-        'JOIN absence_requests r ON r.id=? '
-        'WHERE p.tenant_id=? AND p.absence_type_id=r.absence_type_id '
-        'LIMIT 1',
-        (request_id, tenant_id),
+        'WHERE p.tenant_id=? AND p.absence_type_id=? LIMIT 1',
+        (tenant_id, absence_type_id),
     ).fetchone()
     if not plan:
         raise ValueError(
-            f'no absence_plan matches absence_type_id for request={request_id}')
+            f'ABSENCE_PLAN_MISSING: no absence_plan for absence_type_id={absence_type_id}')
     plan_id = plan[0]
 
-    return append_event(
+    # 明细为真源：同事务按 Σ absence_request_days.quantity 回填 total_quantity（S22 / AC29）
+    total_quantity = conn.execute(
+        'SELECT COALESCE(SUM(quantity), 0) FROM absence_request_days '
+        'WHERE tenant_id=? AND request_id=?',
+        (tenant_id, request_id),
+    ).fetchone()[0]
+    total_quantity = float(total_quantity or 0)
+    conn.execute(
+        'UPDATE absence_requests SET total_quantity=? '
+        'WHERE tenant_id=? AND id=?',
+        (total_quantity, tenant_id, request_id),
+    )
+
+    result = append_event(
         conn=conn,
         tenant_id=tenant_id,
         employee_id=employee_id,
         plan_id=plan_id,
         event_type=EVENT_USE,
-        quantity=float(quantity),
+        quantity=total_quantity,
         source_type='REQUEST',
         source_id=request_id,
         notes=f'absence_request#{request_id} APPROVED',
     )
+    result['total_quantity'] = total_quantity
+    return result
 
 
 # ---------------------------------------------------------------------------

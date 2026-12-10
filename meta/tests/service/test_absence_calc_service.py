@@ -55,10 +55,19 @@ CREATE TABLE absence_requests (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     employee_id INTEGER NOT NULL,
     absence_type_id INTEGER NOT NULL,
-    total_quantity REAL NOT NULL,
+    total_quantity REAL NOT NULL DEFAULT 0,
+    unit VARCHAR(16) NOT NULL DEFAULT 'DAY',
     request_status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
     approver_id INTEGER,
     approved_at DATETIME
+);
+
+CREATE TABLE absence_request_days (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    request_id INTEGER NOT NULL,
+    work_date DATE NOT NULL,
+    quantity REAL NOT NULL DEFAULT 1
 );
 """
 
@@ -165,19 +174,61 @@ def test_on_request_approved_writes_use(conn):
     # 先 grant
     grant_accrual(conn, T, E, P, 10.0)
     # 插入一个 APPROVED 的 absence_request（对应 absence_type_id=1 → plan absence_type_id=1 匹配）
+    # total_quantity 故意写脏值 1.0，应以明细 Σ=2.5 重算覆盖（S22 / AC29）
     conn.execute("""INSERT INTO absence_requests
-        (tenant_id, employee_id, absence_type_id, total_quantity,
+        (tenant_id, employee_id, absence_type_id, total_quantity, unit,
          request_status, approver_id, approved_at)
-        VALUES (1, 100, 1, 2.5, 'APPROVED', 50, datetime('now'))""")
+        VALUES (1, 100, 1, 1.0, 'DAY', 'APPROVED', 50, datetime('now'))""")
+    conn.execute("""INSERT INTO absence_request_days
+        (tenant_id, request_id, work_date, quantity)
+        VALUES (1, 1, '2026-12-01', 2.5)""")
     conn.commit()
     r = on_request_approved(conn, T, request_id=1)
     assert r['ledger_id'] is not None
     assert r['balance_after'] == 7.5  # 10 - 2.5
+    assert r['total_quantity'] == 2.5
+    # total_quantity 已按明细回填
+    row = conn.execute(
+        'SELECT total_quantity FROM absence_requests WHERE id=1').fetchone()
+    assert row[0] == 2.5
     # ledger 行 source_type/source_id 正确
     row = conn.execute(
         'SELECT event_type, source_type, source_id FROM absence_ledgers '
         'WHERE id=?', (r['ledger_id'],)).fetchone()
     assert row == ('USE', 'REQUEST', 1)
+
+
+def test_on_request_approved_unit_mismatch_rejected(conn):
+    grant_accrual(conn, T, E, P, 10.0)
+    # absence_type.unit=DAY，申请单位写 HOUR → 拒绝
+    conn.execute("""INSERT INTO absence_requests
+        (tenant_id, employee_id, absence_type_id, total_quantity, unit,
+         request_status, approver_id, approved_at)
+        VALUES (1, 100, 1, 2.0, 'HOUR', 'APPROVED', 50, datetime('now'))""")
+    conn.execute("""INSERT INTO absence_request_days
+        (tenant_id, request_id, work_date, quantity)
+        VALUES (1, 1, '2026-12-01', 2.0)""")
+    conn.commit()
+    with pytest.raises(ValueError) as exc:
+        on_request_approved(conn, T, request_id=1)
+    assert 'ABSENCE_UNIT_MISMATCH' in str(exc.value)
+
+
+def test_on_request_approved_missing_plan_rejected(conn):
+    # absence_type_id=2 无对应 absence_plan
+    conn.execute("""INSERT INTO absence_types (tenant_id, code, name, unit)
+                    VALUES (1, 'COMP', '调休', 'HOUR')""")
+    conn.execute("""INSERT INTO absence_requests
+        (tenant_id, employee_id, absence_type_id, total_quantity, unit,
+         request_status, approver_id, approved_at)
+        VALUES (1, 100, 2, 1.0, 'HOUR', 'APPROVED', 50, datetime('now'))""")
+    conn.execute("""INSERT INTO absence_request_days
+        (tenant_id, request_id, work_date, quantity)
+        VALUES (1, 1, '2026-12-01', 1.0)""")
+    conn.commit()
+    with pytest.raises(ValueError) as exc:
+        on_request_approved(conn, T, request_id=1)
+    assert 'ABSENCE_PLAN_MISSING' in str(exc.value)
 
 
 # ---------------------------------------------------------------------------

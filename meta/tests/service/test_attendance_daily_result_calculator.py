@@ -41,10 +41,28 @@ CREATE TABLE attendance_work_time_systems (
     standard_daily_minutes INTEGER NOT NULL DEFAULT 480,
     tenant_id INTEGER NOT NULL DEFAULT 1
 );
+CREATE TABLE attendance_punch_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
 CREATE TABLE attendance_groups (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     work_time_system_id INTEGER,
     calendar_id INTEGER,
+    punch_rule_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE calendars (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    status VARCHAR(16) NOT NULL DEFAULT 'active',
+    day_mask_mon INTEGER NOT NULL DEFAULT 1,
+    day_mask_tue INTEGER NOT NULL DEFAULT 1,
+    day_mask_wed INTEGER NOT NULL DEFAULT 1,
+    day_mask_thu INTEGER NOT NULL DEFAULT 1,
+    day_mask_fri INTEGER NOT NULL DEFAULT 1,
+    day_mask_sat INTEGER NOT NULL DEFAULT 0,
+    day_mask_sun INTEGER NOT NULL DEFAULT 0,
     tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE attendance_group_members (
@@ -60,6 +78,7 @@ CREATE TABLE calendar_days (
     calendar_id INTEGER NOT NULL,
     date DATE NOT NULL,
     day_type VARCHAR(24) NOT NULL,
+    ot_rate DECIMAL(6, 2),
     tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE attendance_schedules (
@@ -82,10 +101,24 @@ CREATE TABLE attendance_punch_records (
     status VARCHAR(16) NOT NULL,
     tenant_id INTEGER NOT NULL DEFAULT 1
 );
+CREATE TABLE absence_types (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    unit VARCHAR(16) NOT NULL DEFAULT 'DAY',
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
 CREATE TABLE absence_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     employee_id INTEGER NOT NULL,
+    absence_type_id INTEGER NOT NULL,
     unit VARCHAR(16) NOT NULL DEFAULT 'DAY',
+    status VARCHAR(16) NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE attendance_period_summaries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    period_start DATE NOT NULL,
+    period_end DATE NOT NULL,
     status VARCHAR(16) NOT NULL,
     tenant_id INTEGER NOT NULL DEFAULT 1
 );
@@ -141,7 +174,10 @@ def conn():
     # 基础配置：工时制 STANDARD（日标准 480 分钟）、考勤组 1、成员关系
     c.execute("INSERT INTO attendance_work_time_systems (id, day_start_time, standard_daily_minutes) "
               "VALUES (1, '00:00:00', 480)")
-    c.execute("INSERT INTO attendance_groups (id, work_time_system_id, calendar_id) VALUES (1, 1, 1)")
+    c.execute("INSERT INTO attendance_punch_rules (id, status) VALUES (1, 'ACTIVE')")
+    c.execute("INSERT INTO calendars (id, status) VALUES (1, 'active')")
+    c.execute("INSERT INTO attendance_groups "
+              "(id, work_time_system_id, calendar_id, punch_rule_id) VALUES (1, 1, 1, 1)")
     c.execute("INSERT INTO attendance_group_members (group_id, employee_id, effective_from) "
               "VALUES (1, ? , '2026-01-01 00:00:00')", (EMPLOYEE_ID,))
     c.commit()
@@ -169,9 +205,13 @@ def _add_punch(conn, punch_time, punch_type, status='VALID'):
 
 
 def _add_leave(conn, quantity, unit, status='APPROVED'):
+    cur_type = conn.execute(
+        "INSERT INTO absence_types (unit) VALUES (?)", (unit,),
+    )
     cur = conn.execute(
-        "INSERT INTO absence_requests (employee_id, unit, status) VALUES (?, ?, ?)",
-        (EMPLOYEE_ID, unit, status),
+        "INSERT INTO absence_requests (employee_id, absence_type_id, unit, status) "
+        "VALUES (?, ?, ?, ?)",
+        (EMPLOYEE_ID, cur_type.lastrowid, unit, status),
     )
     conn.execute(
         "INSERT INTO absence_request_days (request_id, work_date, quantity) VALUES (?, ?, ?)",
@@ -347,8 +387,78 @@ def test_no_group_raises(conn):
     conn.execute("DELETE FROM attendance_group_members")
     conn.commit()
 
-    with pytest.raises(ValueError, match='NO_ATTENDANCE_GROUP'):
+    with pytest.raises(ValueError, match='ATTENDANCE_GROUP_MISSING'):
         calculate_daily_result(conn, 1, EMPLOYEE_ID, WORK_DATE)
+
+
+# ---------------------------------------------------------------------------
+# 日历周掩码派生
+# ---------------------------------------------------------------------------
+
+def test_weekend_mask_derived_rest(conn):
+    # 2026-12-05 为周六，日历默认 sat/sun=0 → 无例外日时派生 REST
+    result = calculate_daily_result(conn, 1, EMPLOYEE_ID, '2026-12-05')
+
+    assert result['result_status'] == STATUS_REST
+    assert result['absent_minutes'] == 0
+
+
+def test_makeup_workday_exception(conn):
+    # 例外日 workday → MAKEUP_WORKDAY，按工作日判定（无排班无打卡 → ABSENT）
+    conn.execute("INSERT INTO calendar_days (calendar_id, date, day_type) "
+                 "VALUES (1, '2026-12-05', 'workday')")
+    conn.commit()
+
+    result = calculate_daily_result(conn, 1, EMPLOYEE_ID, '2026-12-05')
+
+    assert result['result_status'] == STATUS_ABSENT
+    assert result['absent_minutes'] == 480
+
+
+# ---------------------------------------------------------------------------
+# fail-closed（AC20）
+# ---------------------------------------------------------------------------
+
+def test_calendar_missing_raises(conn):
+    conn.execute("UPDATE calendars SET status='inactive'")
+    conn.commit()
+
+    with pytest.raises(ValueError, match='CALENDAR_MISSING'):
+        calculate_daily_result(conn, 1, EMPLOYEE_ID, WORK_DATE)
+
+
+def test_work_time_system_missing_raises(conn):
+    conn.execute("UPDATE attendance_groups SET work_time_system_id=NULL")
+    conn.commit()
+
+    with pytest.raises(ValueError, match='WORK_TIME_SYSTEM_MISSING'):
+        calculate_daily_result(conn, 1, EMPLOYEE_ID, WORK_DATE)
+
+
+def test_punch_rule_missing_raises(conn):
+    conn.execute("UPDATE attendance_groups SET punch_rule_id=NULL")
+    conn.commit()
+
+    with pytest.raises(ValueError, match='PUNCH_RULE_MISSING'):
+        calculate_daily_result(conn, 1, EMPLOYEE_ID, WORK_DATE)
+
+
+# ---------------------------------------------------------------------------
+# 关账写保护（AC25）
+# ---------------------------------------------------------------------------
+
+def test_period_closed_blocks_write(conn):
+    conn.execute(
+        "INSERT INTO attendance_period_summaries "
+        "(employee_id, period_start, period_end, status) "
+        "VALUES (?, '2026-12-01', '2026-12-31', 'CLOSED')",
+        (EMPLOYEE_ID,))
+    conn.commit()
+
+    with pytest.raises(ValueError, match='PAYROLL_PERIOD_CLOSED'):
+        calculate_daily_result(conn, 1, EMPLOYEE_ID, WORK_DATE)
+    assert conn.execute(
+        "SELECT COUNT(*) FROM attendance_daily_results").fetchone()[0] == 0
 
 
 def test_invalid_punch_ignored(conn):

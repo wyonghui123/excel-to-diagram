@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date, datetime, time, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 # result_status 取值（与 enum_type_id attendance_result_status 对齐）
 STATUS_NORMAL = 'NORMAL'
@@ -35,6 +35,20 @@ STATUS_FIELD = 'FIELD'
 _DAY_TYPE_STATUTORY = 'statutory_holiday'
 _DAY_TYPE_HOLIDAY = 'holiday'
 _DAY_TYPE_WORKDAY = 'workday'
+_DAY_TYPE_MAKEUP_WORKDAY = 'makeup_workday'
+
+# 日历例外日（calendar_day.day_type）→ 派生日类型
+_EXCEPTION_DAY_TYPE_MAP = {
+    _DAY_TYPE_STATUTORY: _DAY_TYPE_STATUTORY,
+    _DAY_TYPE_HOLIDAY: _DAY_TYPE_HOLIDAY,
+    _DAY_TYPE_WORKDAY: _DAY_TYPE_MAKEUP_WORKDAY,
+}
+
+# calendar 周掩码列，按 weekday() 0=周一..6=周日 排列
+_WEEKDAY_MASK_COLUMNS = (
+    'day_mask_mon', 'day_mask_tue', 'day_mask_wed',
+    'day_mask_thu', 'day_mask_fri', 'day_mask_sat', 'day_mask_sun',
+)
 
 _SCHEDULE_STATUSES = ('DRAFT', 'PUBLISHED', 'COMPLETED')
 _DEFAULT_DAY_START = '00:00:00'
@@ -76,7 +90,7 @@ def _resolve_group_id(conn: sqlite3.Connection, tenant_id: int,
         (tenant_id, employee_id, work_date, work_date),
     ).fetchone()
     if not row or row[0] is None:
-        raise ValueError('NO_ATTENDANCE_GROUP: employee has no group on work date')
+        raise ValueError('ATTENDANCE_GROUP_MISSING: employee has no group on work date')
     return int(row[0])
 
 
@@ -90,23 +104,85 @@ def _load_time_system(conn: sqlite3.Connection, tenant_id: int,
         (tenant_id, group_id),
     ).fetchone()
     if not row:
-        return {'day_start_time': _DEFAULT_DAY_START,
-                'standard_daily_minutes': _DEFAULT_STANDARD_MINUTES}
+        # fail-closed：缺制度不得回退默认班次
+        raise ValueError('WORK_TIME_SYSTEM_MISSING: attendance group has no work time system')
     return {
         'day_start_time': row[0] or _DEFAULT_DAY_START,
         'standard_daily_minutes': int(row[1] or _DEFAULT_STANDARD_MINUTES),
     }
 
 
-def _load_day_type(conn: sqlite3.Connection, tenant_id: int,
-                   group_id: int, work_date: str) -> str:
+def _check_punch_rule(conn: sqlite3.Connection, tenant_id: int, group_id: int) -> None:
+    """日结 fail-closed：考勤组必须绑定 ACTIVE 打卡规则。"""
     row = conn.execute(
-        'SELECT cd.day_type FROM calendar_days cd '
-        'JOIN attendance_groups g ON g.calendar_id=cd.calendar_id '
-        'WHERE g.tenant_id=? AND g.id=? AND cd.date=? LIMIT 1',
-        (tenant_id, group_id, work_date),
+        'SELECT p.status FROM attendance_groups g '
+        'JOIN attendance_punch_rules p ON p.id=g.punch_rule_id '
+        'WHERE g.tenant_id=? AND g.id=? LIMIT 1',
+        (tenant_id, group_id),
     ).fetchone()
-    return row[0] if row and row[0] else _DAY_TYPE_WORKDAY
+    if not row or str(row[0] or '').lower() != 'active':
+        raise ValueError('PUNCH_RULE_MISSING: attendance group has no active punch rule')
+
+
+def _assert_period_open(conn: sqlite3.Connection, tenant_id: int,
+                        employee_id: int, work_date: str) -> None:
+    """关账写保护：周期汇总已 CLOSED/EXPORTED 时拒绝写入日结果。"""
+    row = conn.execute(
+        'SELECT 1 FROM attendance_period_summaries '
+        'WHERE tenant_id=? AND employee_id=? '
+        '  AND period_start<=? AND period_end>=? '
+        "  AND status IN ('CLOSED', 'EXPORTED') LIMIT 1",
+        (tenant_id, employee_id, work_date, work_date),
+    ).fetchone()
+    if row:
+        raise ValueError('PAYROLL_PERIOD_CLOSED: period already closed for work date')
+
+
+def _load_day_type(conn: sqlite3.Connection, tenant_id: int,
+                   group_id: int, work_date: str) -> Tuple[str, Optional[float]]:
+    """派生日类型：例外日优先，其次按 calendar 周掩码。
+
+    Returns:
+        (day_type, calendar_day.ot_rate 覆盖值|None)
+
+    Raises:
+        ValueError: 考勤组未绑定日历 / 日历非 ACTIVE / 例外日类型未知。
+    """
+    row = conn.execute(
+        'SELECT c.id, c.day_mask_mon, c.day_mask_tue, c.day_mask_wed, '
+        '       c.day_mask_thu, c.day_mask_fri, c.day_mask_sat, c.day_mask_sun, '
+        '       c.status '
+        'FROM attendance_groups g JOIN calendars c ON c.id=g.calendar_id '
+        'WHERE g.tenant_id=? AND g.id=? LIMIT 1',
+        (tenant_id, group_id),
+    ).fetchone()
+    if not row or str(row[8] or '').lower() != 'active':
+        raise ValueError('CALENDAR_MISSING: attendance group has no active calendar')
+
+    calendar_id = int(row[0])
+    exception = conn.execute(
+        'SELECT cd.day_type, cd.ot_rate FROM calendar_days cd '
+        'WHERE cd.tenant_id=? AND cd.calendar_id=? AND date(cd.date)=? LIMIT 1',
+        (tenant_id, calendar_id, work_date),
+    ).fetchone()
+    if exception:
+        raw_type = str(exception[0] or '').strip().lower()
+        if raw_type not in _EXCEPTION_DAY_TYPE_MAP:
+            raise ValueError(f'CALENDAR_MISSING: unknown calendar day_type {raw_type!r}')
+        ot_rate = float(exception[1]) if exception[1] is not None else None
+        return _EXCEPTION_DAY_TYPE_MAP[raw_type], ot_rate
+
+    day = date.fromisoformat(str(work_date))
+    is_workday = bool(row[1 + day.weekday()])
+    return (_DAY_TYPE_WORKDAY if is_workday else _DAY_TYPE_HOLIDAY), None
+
+
+def resolve_employee_calendar(conn: sqlite3.Connection, tenant_id: int,
+                              employee_id: int, work_date: str) -> Dict[str, Any]:
+    """解析员工当日考勤组与派生日类型（供加班倍率等下游复用）。"""
+    group_id = _resolve_group_id(conn, tenant_id, employee_id, work_date)
+    day_type, ot_rate = _load_day_type(conn, tenant_id, group_id, work_date)
+    return {'group_id': group_id, 'day_type': day_type, 'ot_rate': ot_rate}
 
 
 def _load_schedule(conn: sqlite3.Connection, tenant_id: int,
@@ -148,11 +224,12 @@ def _load_leave_minutes(conn: sqlite3.Connection, tenant_id: int,
                         employee_id: int, work_date: str,
                         standard_daily_minutes: int) -> int:
     rows = conn.execute(
-        'SELECT d.quantity, r.unit FROM absence_request_days d '
+        'SELECT d.quantity, t.unit FROM absence_request_days d '
         'JOIN absence_requests r ON r.id=d.request_id '
-        'WHERE d.tenant_id=? AND r.tenant_id=? AND r.employee_id=? '
-        '  AND d.work_date=? AND r.status=?',
-        (tenant_id, tenant_id, employee_id, work_date, 'APPROVED'),
+        'JOIN absence_types t ON t.id=r.absence_type_id '
+        'WHERE d.tenant_id=? AND r.tenant_id=? AND t.tenant_id=? '
+        '  AND r.employee_id=? AND d.work_date=? AND r.status=?',
+        (tenant_id, tenant_id, tenant_id, employee_id, work_date, 'APPROVED'),
     ).fetchall()
     total = 0.0
     for quantity, unit in rows:
@@ -225,12 +302,15 @@ def calculate_daily_result(conn: sqlite3.Connection, tenant_id: int,
     调用方负责事务提交。
     """
     group_id = _resolve_group_id(conn, tenant_id, employee_id, str(work_date))
+    _assert_period_open(conn, tenant_id, employee_id, str(work_date))
     time_system = _load_time_system(conn, tenant_id, group_id)
+    _check_punch_rule(conn, tenant_id, group_id)
     standard_minutes = time_system['standard_daily_minutes']
     day_start = _parse_day_start(time_system['day_start_time'])
     window_start, window_end = _day_window(str(work_date), day_start)
 
-    day_type = _load_day_type(conn, tenant_id, group_id, str(work_date))
+    day_type, _calendar_ot_rate = _load_day_type(
+        conn, tenant_id, group_id, str(work_date))
     schedule = _load_schedule(conn, tenant_id, employee_id, str(work_date))
     punches = _load_punches(conn, tenant_id, employee_id, window_start, window_end)
 

@@ -267,3 +267,74 @@ def test_inactive_pattern_rejected(conn):
     with pytest.raises(ValueError) as exc:
         _run_gen(conn, '2026-12-07', '2026-12-07')
     assert 'not ACTIVE' in str(exc.value)
+
+
+# ---------------------------------------------------------------------------
+# pattern_json 校验（SHIFT_PATTERN_INVALID）
+# ---------------------------------------------------------------------------
+
+def _set_pattern_json(conn, entries):
+    import json
+    conn.execute(
+        'UPDATE attendance_shift_patterns SET pattern_json=? WHERE id=1',
+        (json.dumps(entries),))
+    conn.commit()
+
+
+def test_pattern_missing_day_index_rejected(conn):
+    _set_pattern_json(conn, _TWO_WEEK_ONE_REST[:3])
+    with pytest.raises(ValueError) as exc:
+        _run_gen(conn, '2026-12-07', '2026-12-07')
+    assert 'SHIFT_PATTERN_INVALID' in str(exc.value)
+
+
+def test_pattern_duplicate_day_index_rejected(conn):
+    bad = list(_TWO_WEEK_ONE_REST)
+    bad[1] = {'day_index': 0, 'shift_id': 1, 'is_rest': False}
+    _set_pattern_json(conn, bad)
+    with pytest.raises(ValueError) as exc:
+        _run_gen(conn, '2026-12-07', '2026-12-07')
+    assert 'SHIFT_PATTERN_INVALID' in str(exc.value)
+
+
+def test_pattern_day_index_out_of_range_rejected(conn):
+    bad = [{'day_index': 0, 'shift_id': 1, 'is_rest': False},
+           {'day_index': 1, 'shift_id': 1, 'is_rest': False},
+           {'day_index': 2, 'shift_id': 1, 'is_rest': False},
+           {'day_index': 4, 'shift_id': 1, 'is_rest': False}]
+    _set_pattern_json(conn, bad)
+    with pytest.raises(ValueError) as exc:
+        _run_gen(conn, '2026-12-07', '2026-12-07')
+    assert 'SHIFT_PATTERN_INVALID' in str(exc.value)
+
+
+def test_pattern_unknown_shift_rejected(conn):
+    conn.execute('DELETE FROM shifts')
+    conn.commit()
+    with pytest.raises(ValueError) as exc:
+        _run_gen(conn, '2026-12-07', '2026-12-07')
+    assert 'SHIFT_PATTERN_INVALID' in str(exc.value)
+
+
+# ---------------------------------------------------------------------------
+# 发布冲突（SHIFT_PATTERN_CONFLICT）
+# ---------------------------------------------------------------------------
+
+def test_publish_conflict_two_active_patterns(conn):
+    import json
+    conn.execute(
+        """INSERT INTO attendance_shift_patterns
+           (tenant_id, group_id, code, name, cycle_days, pattern_json, anchor_date, status)
+           VALUES (1, 1, 'P2', '做一休零', 1, ?, '2026-12-07', 'ACTIVE')""",
+        (json.dumps([{'day_index': 0, 'shift_id': 1, 'is_rest': False}]),))
+    conn.execute("""INSERT INTO attendance_schedules
+        (tenant_id, employee_id, work_date, group_id, shift_id, seq, pattern_id, status)
+        VALUES (1, 100, '2026-12-07', 1, 1, 1, 1, 'DRAFT')""")
+    conn.execute("""INSERT INTO attendance_schedules
+        (tenant_id, employee_id, work_date, group_id, shift_id, seq, pattern_id, status)
+        VALUES (1, 100, '2026-12-07', 1, 1, 2, 2, 'DRAFT')""")
+    conn.commit()
+    ids = [r[0] for r in conn.execute('SELECT id FROM attendance_schedules').fetchall()]
+    with pytest.raises(ValueError) as exc:
+        publish_schedule(conn, 1, ids)
+    assert 'SHIFT_PATTERN_CONFLICT' in str(exc.value)

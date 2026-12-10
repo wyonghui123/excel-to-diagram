@@ -9,6 +9,7 @@
   · 冲销写 REVERSE 并抵扣余额 / 二次冲销拒绝
   · read_approved_ot_minutes 只统计 CONFIRMED
 """
+import json
 import os
 import sqlite3
 
@@ -73,6 +74,54 @@ CREATE TABLE comp_time_ledgers (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE attendance_work_time_systems (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ot_rates TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE calendars (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    status VARCHAR(16) NOT NULL DEFAULT 'active',
+    day_mask_mon INTEGER NOT NULL DEFAULT 1,
+    day_mask_tue INTEGER NOT NULL DEFAULT 1,
+    day_mask_wed INTEGER NOT NULL DEFAULT 1,
+    day_mask_thu INTEGER NOT NULL DEFAULT 1,
+    day_mask_fri INTEGER NOT NULL DEFAULT 1,
+    day_mask_sat INTEGER NOT NULL DEFAULT 1,
+    day_mask_sun INTEGER NOT NULL DEFAULT 1,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE calendar_days (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    calendar_id INTEGER NOT NULL,
+    date DATE NOT NULL,
+    day_type VARCHAR(24) NOT NULL,
+    ot_rate DECIMAL(6, 2),
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE attendance_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    work_time_system_id INTEGER,
+    calendar_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE attendance_group_members (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,
+    employee_id INTEGER NOT NULL,
+    effective_from DATETIME,
+    effective_to DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE attendance_period_summaries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    period_start DATE NOT NULL,
+    period_end DATE NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
 """
 
 
@@ -80,6 +129,14 @@ CREATE TABLE comp_time_ledgers (
 def conn():
     c = sqlite3.connect(':memory:')
     c.executescript(_SCHEMA)
+    c.execute("INSERT INTO attendance_work_time_systems (id, ot_rates) VALUES (1, ?)",
+              (json.dumps(OT_TYPE_RATE),))
+    c.execute("INSERT INTO calendars (id, status) VALUES (1, 'active')")
+    c.execute("INSERT INTO attendance_groups "
+              "(id, work_time_system_id, calendar_id) VALUES (1, 1, 1)")
+    c.execute("INSERT INTO attendance_group_members "
+              "(group_id, employee_id, effective_from) "
+              "VALUES (1, ?, '2020-01-01 00:00:00')", (E,))
     yield c
     c.close()
 
@@ -100,11 +157,18 @@ from meta.services.attendance_comp_time_service import (  # noqa: E402
 T = 1  # tenant_id
 E = 100  # employee_id
 
+# 申请 ot_type → 日历例外日类型（用于构造派生日类型）
+_CALENDAR_DAY_TYPE = {
+    'WEEKDAY': 'workday',
+    'REST_DAY': 'holiday',
+    'HOLIDAY': 'statutory_holiday',
+}
+
 
 def _make_request(conn, *, status='APPROVED', comp_type='COMP_TIME',
                   planned_minutes=120, ot_type='REST_DAY',
                   work_date='2026-01-10', employee_id=E, org_id=9,
-                  tenant_id=T):
+                  tenant_id=T, calendar_day_type=None):
     cur = conn.execute(
         'INSERT INTO overtime_requests '
         '(tenant_id, employee_id, work_date, planned_minutes, ot_type, '
@@ -113,7 +177,17 @@ def _make_request(conn, *, status='APPROVED', comp_type='COMP_TIME',
         (tenant_id, employee_id, work_date, planned_minutes, ot_type,
          comp_type, '生产赶工', org_id, status),
     )
-    return cur.lastrowid
+    request_id = cur.lastrowid
+
+    # 日历例外日：默认按申请 ot_type 映射，也可显式覆盖以验证 AC27
+    day_type = calendar_day_type or _CALENDAR_DAY_TYPE[ot_type]
+    conn.execute(
+        'DELETE FROM calendar_days WHERE calendar_id=1 AND date=?', (work_date,))
+    conn.execute(
+        'INSERT INTO calendar_days (calendar_id, date, day_type) VALUES (1, ?, ?)',
+        (work_date, day_type),
+    )
+    return request_id
 
 
 def _ledger_rows(conn):
@@ -310,3 +384,54 @@ def test_read_approved_ot_minutes_only_confirmed(conn):
     # 区间外不计
     assert read_approved_ot_minutes(
         conn, T, E, '2026-03-05', '2026-03-31') == 90
+
+
+# ---------------------------------------------------------------------------
+# AC27：忽略申请 ot_type，按日历派生日类型映射；倍率优先级
+# ---------------------------------------------------------------------------
+
+def test_confirm_ignores_request_ot_type(conn):
+    # 申请写 REST_DAY，但日历例外日为 statutory_holiday → 落库 HOLIDAY / 3.0
+    rid = _make_request(conn, ot_type='REST_DAY', planned_minutes=60,
+                        work_date='2026-06-01',
+                        calendar_day_type='statutory_holiday')
+    r = confirm_overtime(conn, T, rid)
+    assert r['rate'] == 3.0
+    row = conn.execute(
+        'SELECT ot_type, rate FROM overtime_records WHERE id=?',
+        (r['record_id'],)).fetchone()
+    assert row == ('HOLIDAY', 3.0)
+
+
+def test_calendar_day_ot_rate_overrides_work_time_system(conn):
+    rid = _make_request(conn, ot_type='HOLIDAY', planned_minutes=60,
+                        work_date='2026-06-02',
+                        calendar_day_type='statutory_holiday')
+    conn.execute(
+        "UPDATE calendar_days SET ot_rate=2.5 "
+        "WHERE calendar_id=1 AND date='2026-06-02'")
+    r = confirm_overtime(conn, T, rid)
+    assert r['rate'] == 2.5
+
+
+def test_work_time_system_ot_rates_used(conn):
+    rid = _make_request(conn, ot_type='WEEKDAY', planned_minutes=60,
+                        work_date='2026-06-03')
+    conn.execute(
+        "UPDATE attendance_work_time_systems SET ot_rates=? WHERE id=1",
+        (json.dumps({'WEEKDAY': 1.8}),))
+    r = confirm_overtime(conn, T, rid)
+    assert r['rate'] == 1.8
+
+
+def test_period_closed_blocks_confirm(conn):
+    rid = _make_request(conn, ot_type='REST_DAY', planned_minutes=60,
+                        work_date='2026-06-04')
+    conn.execute(
+        "INSERT INTO attendance_period_summaries "
+        "(employee_id, period_start, period_end, status) "
+        "VALUES (?, '2026-06-01', '2026-06-30', 'CLOSED')", (E,))
+    with pytest.raises(ValueError) as exc:
+        confirm_overtime(conn, T, rid)
+    assert 'PAYROLL_PERIOD_CLOSED' in str(exc.value)
+    assert conn.execute('SELECT COUNT(*) FROM overtime_records').fetchone()[0] == 0

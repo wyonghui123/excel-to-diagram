@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import json as _json
 import sqlite3
 from datetime import date
 from typing import Any, Dict, Optional
@@ -22,6 +23,7 @@ from meta.services.attendance_comp_time_service import (
     SOURCE_OVERTIME,
     append_comp_event,
 )
+from meta.services.attendance_daily_result_calculator import resolve_employee_calendar
 
 
 # ---------------------------------------------------------------------------
@@ -32,6 +34,14 @@ OT_TYPE_RATE = {
     'WEEKDAY': 1.5,
     'REST_DAY': 2.0,
     'HOLIDAY': 3.0,
+}
+
+# 派生日类型（§12.8 S18 / S23）→ overtime_type 枚举键
+DAY_TYPE_TO_OT_TYPE = {
+    'workday': 'WEEKDAY',
+    'makeup_workday': 'WEEKDAY',
+    'holiday': 'REST_DAY',
+    'statutory_holiday': 'HOLIDAY',
 }
 
 RECORD_CONFIRMED = 'CONFIRMED'
@@ -50,6 +60,56 @@ def compute_rate(ot_type: str) -> float:
     if ot_type not in OT_TYPE_RATE:
         raise ValueError('INVALID_OT_TYPE')
     return float(OT_TYPE_RATE[ot_type])
+
+
+def _assert_period_open(conn: sqlite3.Connection, tenant_id: int,
+                        employee_id: int, work_date: str) -> None:
+    """关账写保护：周期已 CLOSED/EXPORTED 时拒绝加班认定。"""
+    row = conn.execute(
+        'SELECT 1 FROM attendance_period_summaries '
+        'WHERE tenant_id=? AND employee_id=? '
+        '  AND period_start<=? AND period_end>=? '
+        "  AND status IN ('CLOSED', 'EXPORTED') LIMIT 1",
+        (tenant_id, employee_id, work_date, work_date),
+    ).fetchone()
+    if row:
+        raise ValueError('PAYROLL_PERIOD_CLOSED: period already closed for work date')
+
+
+def _load_ot_rates(conn: sqlite3.Connection, tenant_id: int, group_id: int) -> Dict[str, float]:
+    """读取考勤组工时制度的 ot_rates JSON；非法/缺失按空处理（回落默认倍率）。"""
+    row = conn.execute(
+        'SELECT wts.ot_rates FROM attendance_work_time_systems wts '
+        'JOIN attendance_groups g ON g.work_time_system_id=wts.id '
+        'WHERE g.tenant_id=? AND g.id=? LIMIT 1',
+        (tenant_id, group_id),
+    ).fetchone()
+    if not row or not row[0]:
+        return {}
+    try:
+        data = _json.loads(row[0])
+    except (TypeError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    result: Dict[str, float] = {}
+    for key, value in data.items():
+        try:
+            result[str(key)] = float(value)
+        except (TypeError, ValueError):
+            continue
+    return result
+
+
+def _effective_rate(conn: sqlite3.Connection, tenant_id: int, group_id: int,
+                    ot_type: str, calendar_ot_rate: Optional[float]) -> float:
+    """倍率优先级：calendar_day.ot_rate 非空 > ot_rates[映射键] > 默认。"""
+    if calendar_ot_rate is not None:
+        return float(calendar_ot_rate)
+    configured = _load_ot_rates(conn, tenant_id, group_id)
+    if ot_type in configured and configured[ot_type] > 0:
+        return configured[ot_type]
+    return compute_rate(ot_type)
 
 
 # ---------------------------------------------------------------------------
@@ -81,7 +141,7 @@ def confirm_overtime(
     if not request:
         raise ValueError('OVERTIME_REQUEST_NOT_FOUND')
 
-    (employee_id, work_date, planned_minutes, ot_type,
+    (employee_id, work_date, planned_minutes, _request_ot_type,
      comp_type, org_id, status) = request
     if status != 'APPROVED':
         raise ValueError('OVERTIME_REQUEST_NOT_APPROVED')
@@ -91,6 +151,9 @@ def confirm_overtime(
             or minutes <= 0 or minutes > planned_minutes):
         raise ValueError('INVALID_APPROVED_MINUTES')
 
+    work_date_str = str(work_date)[:10]
+    _assert_period_open(conn, tenant_id, employee_id, work_date_str)
+
     existing = conn.execute(
         'SELECT 1 FROM overtime_records '
         "WHERE tenant_id=? AND request_id=? AND status='CONFIRMED' LIMIT 1",
@@ -99,7 +162,14 @@ def confirm_overtime(
     if existing:
         raise ValueError('OVERTIME_ALREADY_CONFIRMED')
 
-    rate = compute_rate(ot_type)
+    # AC27：忽略申请入参 ot_type，按员工当日日历派生日类型映射
+    calendar = resolve_employee_calendar(
+        conn, tenant_id, employee_id, work_date_str)
+    ot_type = DAY_TYPE_TO_OT_TYPE.get(calendar['day_type'])
+    if ot_type is None:
+        raise ValueError(f'INVALID_DAY_TYPE: {calendar["day_type"]!r}')
+    rate = _effective_rate(
+        conn, tenant_id, calendar['group_id'], ot_type, calendar['ot_rate'])
 
     cur = conn.execute(
         'INSERT INTO overtime_records '
