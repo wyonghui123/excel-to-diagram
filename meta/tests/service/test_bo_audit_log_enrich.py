@@ -13,7 +13,6 @@ T7 - DELETE 一条 user_group 后, 调 v2 BO /audit_log/<id> 能解析出 delete
 import json
 import os
 import sqlite3
-import tempfile
 
 import pytest
 
@@ -26,12 +25,11 @@ pytestmark = pytest.mark.integration
 # Fixture: 临时 DB 预置 audit_log 数据
 # ============================================================
 
-@pytest.fixture
-def audit_db_with_deleted_log():
-    """建一个含 1 条 DELETE user_group 日志 (带 deleted_data) 的临时 DB"""
-    fd, path = tempfile.mkstemp(suffix='.db')
-    os.close(fd)
-    conn = sqlite3.connect(path)
+@pytest.fixture(scope="module")
+def _audit_db_template(tmp_path_factory):
+    """audit_logs 建表 + 两条种子日志只建一次，用例复制模板。"""
+    path = tmp_path_factory.mktemp("audit_enrich_tpl") / "template.db"
+    conn = sqlite3.connect(str(path))
     create_audit_logs(conn)
     # id=1: DELETE user_group 475 带 deleted_data
     deleted_data = {
@@ -60,11 +58,15 @@ def audit_db_with_deleted_log():
     """)
     conn.commit()
     conn.close()
-    yield path
-    try:
-        os.unlink(path)
-    except Exception:
-        pass
+    return path
+
+
+@pytest.fixture
+def audit_db_with_deleted_log(tmp_path, _audit_db_template):
+    """复制模板：含 1 条 DELETE user_group 日志 (带 deleted_data) 的临时 DB"""
+    from meta.tests.shared.db_schema import copy_sqlite_file
+
+    return str(copy_sqlite_file(_audit_db_template, tmp_path / "audit.db"))
 
 
 def _patch_data_source(audit_db_path, monkeypatch):
