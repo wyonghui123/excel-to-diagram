@@ -26,13 +26,16 @@ spec-platform-metadata-behavior-capabilities-2026-11-18 §15.2。
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import os
+import pickle
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-import yaml
+from meta.core import yaml_compat as yaml
 
 from meta.core.yaml_loader import get_yaml_schema_dir
 
@@ -90,14 +93,75 @@ def _schema_stamp(directory: Path) -> Optional[Tuple[str, int, int]]:
         return None
 
 
+# [TEST-EFF P0-1] 跨进程声明解析缓存
+# 每个测试进程首次调用都要全量解析 schema 目录（460 个 YAML / 约 5.3MB），
+# 解析结果与缓存键（目录 + 文件数 + 最新 mtime_ns + 本模块 mtime）落盘到
+# <schema_dir>/.cache/（.gitignore 已忽略 .cache/，与 yaml_loader 目录缓存同址规则）。
+# 命中后跳过全部 YAML 解析；任何读写/反序列化异常都降级为重新解析，不影响断言。
+_SEED_CACHE_VERSION = 1
+
+
+def _seed_cache_path(directory: Path) -> Path:
+    return directory / '.cache' / 'seed_declarations_v{0}.pkl'.format(
+        _SEED_CACHE_VERSION)
+
+
+def _seed_cache_key(stamp: Tuple[str, int, int]) -> str:
+    """缓存键含本模块 mtime：SeedDeclaration 字段变化后旧 pickle 自动失效。"""
+    try:
+        module_mtime = Path(__file__).stat().st_mtime_ns
+    except OSError:
+        module_mtime = 0
+    raw = 'v{0}|{1}|{2}'.format(_SEED_CACHE_VERSION, module_mtime, stamp)
+    return hashlib.sha256(raw.encode('utf-8')).hexdigest()
+
+
+def _read_seed_cache(
+        directory: Path, key: str) -> Optional[Dict[str, SeedDeclaration]]:
+    try:
+        with _seed_cache_path(directory).open('rb') as handle:
+            payload = pickle.load(handle)
+    except Exception:  # noqa: BLE001 - 缓存只是加速手段，任何异常降级重解析
+        return None
+    if not isinstance(payload, dict):
+        return None
+    if (payload.get('version') != _SEED_CACHE_VERSION
+            or payload.get('key') != key):
+        return None
+    declarations = payload.get('declarations')
+    return declarations if isinstance(declarations, dict) else None
+
+
+def _write_seed_cache(directory: Path, key: str,
+                      declarations: Dict[str, SeedDeclaration]) -> None:
+    try:
+        path = _seed_cache_path(directory)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name('{0}.{1}.tmp'.format(path.name, os.getpid()))
+        with tmp.open('wb') as handle:
+            pickle.dump({'version': _SEED_CACHE_VERSION, 'key': key,
+                         'declarations': declarations},
+                        handle, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(tmp, path)  # 原子替换，避免并发进程读到半成品
+    except OSError:
+        # 缓存写失败不能影响断言结果（只读目录 / 并发抢占均可忽略）
+        pass
+
+
 def load_declarations(schema_dir: Optional[Path] = None) -> Dict[str, SeedDeclaration]:
     """扫描 schema 目录，返回 {bo: SeedDeclaration}（无 seeds 的 YAML 自动跳过）。"""
     directory = Path(schema_dir) if schema_dir else Path(get_yaml_schema_dir())
     stamp = _schema_stamp(directory)
+    cache_key = None
     if stamp is not None:
         cached = _LOAD_CACHE.get(stamp)
         if cached is not None:
             return dict(cached)
+        cache_key = _seed_cache_key(stamp)
+        persisted = _read_seed_cache(directory, cache_key)
+        if persisted is not None:
+            _LOAD_CACHE[stamp] = dict(persisted)
+            return dict(persisted)
     declarations: Dict[str, SeedDeclaration] = {}
     for path in sorted(directory.glob('*.yaml')):
         try:
@@ -123,6 +187,8 @@ def load_declarations(schema_dir: Optional[Path] = None) -> Dict[str, SeedDeclar
         )
     if stamp is not None:
         _LOAD_CACHE[stamp] = dict(declarations)
+        if cache_key is not None:
+            _write_seed_cache(directory, cache_key, declarations)
     return declarations
 
 
