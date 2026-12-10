@@ -365,6 +365,74 @@ fields:
       editable: false
       readonly: true
 
+  # [P3/§15.5] 服务验收事实（四个一组，可空；仅验收服务写入）
+  - id: accepted_qty
+    name: 已验收数量
+    type: number
+    db_column: accepted_qty
+    nullable: true
+    description: 已验收数量（service_events(accept).payload.qty 汇总物化，只读）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 4
+    semantics:
+      meaning: 计划行累计已验收数量
+      derived: true
+      readonly_always: true
+      readonly: true
+      import_visible: false
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+
+  - id: accepted_at
+    name: 验收时间
+    type: datetime
+    db_column: accepted_at
+    nullable: true
+    description: 最近一次客户验收时间（服务端写入）
+    semantics:
+      meaning: 验收事实发生时间
+      readonly: true
+      readonly_always: true
+      import_visible: false
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: accepted_by
+    name: 验收人
+    type: integer
+    db_column: accepted_by
+    nullable: true
+    description: 客户验收人 ID（服务端写入）
+    semantics:
+      meaning: 验收签字人
+      readonly: true
+      readonly_always: true
+      import_visible: false
+    ui:
+      widget: text
+      editable: false
+
+  - id: acceptance_evidence_ref
+    name: 验收凭证
+    type: string
+    db_column: acceptance_evidence_ref
+    nullable: true
+    max_length: 255
+    description: 验收凭证引用（签字单号 / 附件引用；服务端写入）
+    semantics:
+      meaning: 验收证据引用
+      readonly: true
+      readonly_always: true
+      import_visible: false
+    ui:
+      widget: text
+      editable: false
+
   - id: billing_percent
     name: 开票比例(%)
     type: number

@@ -150,6 +150,39 @@ fields:
     ui:
       widget: select
 
+  - id: acceptance_source
+    name: 验收来源
+    type: string
+    db_column: acceptance_source
+    required: true
+    default: none
+    max_length: 32
+    enum_values: [none, customer_signoff, receipt, milestone]
+    description: 验收事实来源（none / customer_signoff / receipt / milestone）
+    value_help:
+      source:
+        type: enum
+        enum_type_id: fulfillment_acceptance_source
+        sort_by: sort_order
+    ui:
+      widget: select
+
+  - id: service_settlement_mode
+    name: 服务结算模式
+    type: string
+    db_column: service_settlement_mode
+    nullable: true
+    max_length: 32
+    enum_values: [per_visit, work_hours, milestone, amount]
+    description: 服务计费口径（按次 / 按工时 / 按里程碑 / 按金额；可空）
+    value_help:
+      source:
+        type: enum
+        enum_type_id: fulfillment_service_settlement_mode
+        sort_by: sort_order
+    ui:
+      widget: select
+
   - id: is_enabled
     name: 启用
     type: boolean

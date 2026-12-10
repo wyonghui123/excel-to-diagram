@@ -117,6 +117,12 @@
   R-SCH-16 行类型 delivery_relevant=false 的订单行禁止建 delivery 计划行
            —— SCHEDULE_NOT_DELIVERY_RELEVANT
 
+服务验收（C15，依据 spec-oms-generic-fulfillment-execution §15.5 / §15.8）:
+  C15-1  accepted_qty / accepted_at / accepted_by / acceptance_evidence_ref
+         物化只读，唯一写方 = ServiceAcceptanceService（service_events 投影）
+  C15-2  已验收后 promised_qty 不得低于 accepted_qty（append-only）
+  C15-3  status='completed' 当且仅当 accepted_qty ≥ promised_qty
+
 履约状态（§4.6 Close 前置，依据 docs/superpowers/specs/
 2026-10-28-sales-order-fulfillment-status-writeback-spec.md）:
   ORDER_NOT_FULFILLED  订单关闭前 fulfillment_status 须为 fulfilled
@@ -282,6 +288,12 @@ SCHEDULE_BILLING_EDITABLE_AFTER_DRAFT = ('promised_date', 'status')
 BILLING_PERCENT_TOLERANCE = 1e-6
 # R-SCH-17：判定「期次已有开票金额」的金额容差
 _BILLING_AMOUNT_TOLERANCE = 1e-9
+# C15（spec §15.5 / §15.8）：验收字段 = service_events 的物化只读投影，
+# 唯一写方 = ServiceAcceptanceService（直接写库，不经本守卫）。
+_SERVICE_ACCEPT_FIELDS = ('accepted_qty', 'accepted_at', 'accepted_by',
+                          'acceptance_evidence_ref')
+# C9 / C10 / C11：验收量比较容差（数量允许 4 位小数）
+_SERVICE_QTY_EPS = 1e-4
 # R-INV-18：订单行开票相关性枚举
 BILLING_RELEVANCES = ('delivery', 'plan')
 
@@ -1861,6 +1873,33 @@ class SalesOrderGuardService(ServiceGuard):
                 f'{"/".join(SCHEDULE_KINDS_ENABLED)}）',
                 field_name='schedule_kind', rule='SCHEDULE_KIND_NOT_ENABLED')
 
+        # C15：验收字段（accepted_*）是 service_events 的物化只读投影，
+        # 业务代码（含表单回传）禁止直接改写；唯一写方 = 验收服务。
+        if not system_generated:
+            for field in _SERVICE_ACCEPT_FIELDS:
+                if field not in data:
+                    continue
+                new_val = data.get(field)
+                old_val = old.get(field)
+                if field == 'accepted_qty':
+                    if abs((_num(new_val) or 0.0)
+                           - (_num(old_val) or 0.0)) > _SERVICE_QTY_EPS:
+                        raise SalesOrderGuardError(
+                            '验收数量由验收动作自动回写，禁止手工修改',
+                            field_name=field,
+                            rule='SERVICE_ACCEPTANCE_READONLY')
+                elif is_create:
+                    if not _is_blank(new_val):
+                        raise SalesOrderGuardError(
+                            '验收字段由验收动作自动回写，禁止手工填写',
+                            field_name=field,
+                            rule='SERVICE_ACCEPTANCE_READONLY')
+                elif str(new_val) != str(old_val):
+                    raise SalesOrderGuardError(
+                        '验收字段由验收动作自动回写，禁止手工修改',
+                        field_name=field,
+                        rule='SERVICE_ACCEPTANCE_READONLY')
+
         # R-SCH-1 / R-SCH-14：承诺日期必填（billing 的承诺日期即开票日）
         if _is_blank(data.get('promised_date')):
             if str(kind) == 'billing':
@@ -2077,6 +2116,25 @@ class SalesOrderGuardService(ServiceGuard):
                     'service 计划行必须填写服务次数',
                     field_name='service_visit_no',
                     rule='SERVICE_VISIT_NO_REQUIRED')
+            accepted = _num(data.get('accepted_qty')) or 0.0
+            promised = _num(data.get('promised_qty'))
+            # C15：已验收后承诺量只能上调（append-only），不得低于已验收量
+            if accepted > _SERVICE_QTY_EPS and promised is not None \
+                    and promised < accepted - _SERVICE_QTY_EPS:
+                raise SalesOrderGuardError(
+                    f'该计划行已验收 {accepted:g}，承诺数量不得低于已验收量',
+                    field_name='promised_qty',
+                    rule='SERVICE_PROMISED_BELOW_ACCEPTED')
+            # §15.5 终验：completed 当且仅当 accepted_qty ≥ promised_qty
+            if str(data.get('status')) == 'completed' \
+                    and str(old.get('status')) != 'completed' \
+                    and promised is not None and promised > _SERVICE_QTY_EPS \
+                    and accepted < promised - _SERVICE_QTY_EPS:
+                raise SalesOrderGuardError(
+                    f'服务计划行验收量不足（已验收 {accepted:g} / '
+                    f'承诺 {promised:g}），不能置为已完成',
+                    field_name='status',
+                    rule='SERVICE_ACCEPT_NOT_COMPLETED')
 
         # R-SCH-9：状态流转须符合 §2.3 图，终态不可回退 / 复活
         # 唯一真源 = sales_order_schedule.yaml 的 states + state_transition 规则

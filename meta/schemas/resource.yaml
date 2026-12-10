@@ -341,6 +341,27 @@ fields:
       fieldGroup: 身份
       fieldGroupPosition: 80
 
+  # §13.9.5 G-13c 混编身份桥：resource 指向 external_worker（弱引用）；
+  # external_worker 管入场/离场/合同，resource 管执行指派与工时。
+  - id: external_worker_id
+    name: 外协档案
+    type: integer
+    db_column: external_worker_id
+    nullable: true
+    description: resource_kind=external 时指向 external_worker 的弱引用（身份桥）
+    semantics:
+      meaning: 外部用工档案引用
+      display:
+        type: association
+        target_type: external_worker
+        display_field: external_worker_no
+    ui:
+      widget: select
+      relation: external_worker
+      clearable: true
+      fieldGroup: 身份
+      fieldGroupPosition: 90
+
   - id: person_ref
     name: 人员档案
     type: integer

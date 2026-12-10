@@ -250,6 +250,9 @@ STATUS_RELEASED = project_task_guard.LOCKED_STATUSES[0]
 PROJECT_TASK_COLUMN = 'project_task_id'
 ITEM_COLUMN = 'item_id'
 PLANNED_QTY_COLUMN = 'planned_qty'
+#: P4 G-13a：外包执行模式（v492 迁移新增列；旧库缺列时 fail-open）
+EXECUTION_MODE_COLUMN = 'execution_mode'
+OUTSOURCED_PARTY_COLUMN = 'outsourced_party_id'
 
 
 class WorkOrderError(ValueError):
@@ -396,6 +399,18 @@ class WorkOrderService:
                                  field_name='severity',
                                  rule='SLA_SEVERITY_REQUIRED')
 
+        # P4 G-13a：执行模式 + 外包供应商约束（v492 迁移新增列，旧库缺列时 fail-open）
+        execution_mode = payload.get('execution_mode') or 'internal'
+        if execution_mode not in ('internal', 'supplier', 'mixed'):
+            raise WorkOrderError('执行模式非法: %s' % execution_mode,
+                                 field_name='execution_mode',
+                                 rule='ST_EXECUTION_MODE_INVALID')
+        outsourced_party_id = payload.get('outsourced_party_id')
+        if execution_mode == 'supplier' and _blank(outsourced_party_id):
+            raise WorkOrderError('供应商整单外包必须填写外包供应商',
+                                 field_name='outsourced_party_id',
+                                 rule='ST_OUTSOURCED_PARTY_REQUIRED')
+
         opened_at = payload.get('opened_at') or _now()
         _parse_dt(opened_at)  # 格式校验（非法直接拒绝）
         scope = self.validate_project_scope(payload)
@@ -407,6 +422,8 @@ class WorkOrderService:
             'work_order_no': work_order_no,
             'order_type': payload.get('order_type') or 'service',
             'schedule_id': schedule.get('id'),
+            EXECUTION_MODE_COLUMN: execution_mode,  # P4 G-13a
+            OUTSOURCED_PARTY_COLUMN: None if _blank(outsourced_party_id) else int(outsourced_party_id),
             'order_id': order_id,
             'order_line_id': order_line_id,
             'customer_account_id': payload.get('customer_account_id'),
@@ -2365,10 +2382,31 @@ class WorkOrderService:
         schedule_id = work_order.get('schedule_id')
         schedule_status = None
         if not _blank(schedule_id):
-            self.ds.execute(
-                "UPDATE %s SET status = 'completed', updated_at = ? WHERE id = ?"
-                % SCHEDULE_TABLE, [occurred, schedule_id])
-            schedule_status = 'completed'
+            # [P3/§15.5-§15.6] 工单 resolve 不再无条件解锁开票：
+            # 仅当来源配置要求客户签字验收（acceptance_source=customer_signoff）时，
+            # 必须 accepted_qty ≥ promised_qty 才置 completed；否则保留当前状态。
+            from meta.services.service_acceptance_service import (
+                requires_customer_signoff)
+            schedule = {}
+            accepted = promised = 0.0
+            signoff = False
+            try:
+                schedule_rows = list(self.ds.query(
+                    'SELECT id, status, accepted_qty, promised_qty FROM %s '
+                    'WHERE id = ?' % SCHEDULE_TABLE, [schedule_id]) or [])
+                schedule = schedule_rows[0] if schedule_rows else {}
+                accepted = as_float(schedule.get('accepted_qty'))
+                promised = as_float(schedule.get('promised_qty'))
+                signoff = requires_customer_signoff(self.ds, schedule_id)
+            except Exception:  # noqa: BLE001 —— 旧库缺 P3 列/表时退回原行为
+                signoff = False
+            if signoff and promised > 0 and accepted < promised - 1e-4:
+                schedule_status = schedule.get('status')
+            else:
+                self.ds.execute(
+                    "UPDATE %s SET status = 'completed', updated_at = ? WHERE id = ?"
+                    % SCHEDULE_TABLE, [occurred, schedule_id])
+                schedule_status = 'completed'
 
         self._append_change_event(work_order.get('id'), 'state_changed',
                                   {'status': (status, STATUS_RESOLVED)})
@@ -2688,7 +2726,8 @@ class WorkOrderService:
         if table in (WORK_ORDER_TABLE, COMPONENT_TABLE):
             guarded = [PROJECT_TASK_COLUMN]
             if table == WORK_ORDER_TABLE:
-                guarded += [ITEM_COLUMN, PLANNED_QTY_COLUMN]
+                guarded += [ITEM_COLUMN, PLANNED_QTY_COLUMN,
+                            EXECUTION_MODE_COLUMN, OUTSOURCED_PARTY_COLUMN]
             missing = [column for column in guarded if column in columns]
             if missing:
                 available = project_task_guard.table_columns(self.ds, table)

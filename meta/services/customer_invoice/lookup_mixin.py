@@ -204,18 +204,27 @@ class InvoiceLookupMixin:
         where = 'p.id = ?'
         if scope:
             where += ' AND %s' % scope
+        base_columns = (
+            'p.id, p.order_line_id, p.plan_no, p.milestone_code, '
+            'p.billing_percent, p.billing_fixed_amount, '
+            'p.billing_amount, p.due_date, p.billing_status, '
+            'p.billed_amount, p.created_at, p.updated_at, '
+            'p.tenant_id, l.order_id')
+        sql = ('SELECT %s FROM %s p LEFT JOIN %s l ON l.id = p.order_line_id '
+               'WHERE %s')
         try:
             rows = self.ds.query(
-                'SELECT p.id, p.order_line_id, p.plan_no, p.milestone_code, '
-                '       p.billing_percent, p.billing_fixed_amount, '
-                '       p.billing_amount, p.due_date, p.billing_status, '
-                '       p.billed_amount, p.created_at, p.updated_at, '
-                '       p.tenant_id, l.order_id '
-                'FROM %s p LEFT JOIN %s l ON l.id = p.order_line_id '
-                'WHERE %s' % (BILLING_PLAN_TABLE, ORDER_LINE_TABLE, where),
+                sql % (base_columns + ', p.acceptance_gate, p.billing_qty',
+                       BILLING_PLAN_TABLE, ORDER_LINE_TABLE, where),
                 [plan_id] + scope_params)
-        except Exception:  # 新表缺失（未执行 v478）→ 回落旧表
-            return None
+        except Exception:  # noqa: BLE001 —— 旧库缺 P3 列时退回基础列
+            try:
+                rows = self.ds.query(
+                    sql % (base_columns, BILLING_PLAN_TABLE,
+                           ORDER_LINE_TABLE, where),
+                    [plan_id] + scope_params)
+            except Exception:  # 新表缺失（未执行 v478）→ 回落旧表
+                return None
         if not rows:
             return None
         row = rows[0]
@@ -236,6 +245,9 @@ class InvoiceLookupMixin:
             'billing_amount': row.get('billing_amount'),
             'billing_status': 'full' if billing_status == 'billed' else 'none',
             'billed_amount': row.get('billed_amount'),
+            # P3：开票验收门禁（默认 none，保持向后兼容）
+            'acceptance_gate': row.get('acceptance_gate') or 'none',
+            'billing_qty': row.get('billing_qty'),
             'status': 'cancelled' if billing_status == 'cancelled'
             else 'planned',
             'created_at': row.get('created_at'),
@@ -266,7 +278,66 @@ class InvoiceLookupMixin:
             raise CustomerInvoiceError(reason['message'],
                                        field_name=reason['field'],
                                        rule=reason['code'])
+        # P3：未验收不得开票（C16；默认 gate=none 不改变既有行为）
+        self._assert_acceptance_gate(schedule)
         return schedule
+
+    # ------------------------------------------------------ P3 验收门禁
+    ACCEPTANCE_GATE_NONE = 'none'
+    ACCEPTANCE_GATE_PLAN_LINE_COMPLETED = 'plan_line_completed'
+    ACCEPTANCE_GATE_ACCEPTED_QTY = 'accepted_qty'
+    ACCEPTANCE_GATE_BLOCKED = 'INVOICE_ACCEPTANCE_GATE_BLOCKED'
+
+    def _assert_acceptance_gate(self, schedule: Dict[str, Any]) -> None:
+        """开票前校验服务验收门禁（spec §15.6 / §16.6 C16）。
+
+        - plan_line_completed：同一订单行下所有 service 计划行必须 completed
+          （该行没有服务计划行时 fail-closed）；
+        - accepted_qty：Σ service 计划行 accepted_qty ≥ billing_qty 快照。
+        门禁列缺失（旧库）按 none 处理，保持向后兼容。
+        """
+        gate = str(schedule.get('acceptance_gate') or self.ACCEPTANCE_GATE_NONE)
+        if gate == self.ACCEPTANCE_GATE_NONE:
+            return
+        line_id = schedule.get('line_id')
+        if _blank(line_id):
+            raise CustomerInvoiceError(
+                '开票计划行未挂订单行，无法校验验收门禁',
+                field_name='schedule_id', rule=self.ACCEPTANCE_GATE_BLOCKED)
+        try:
+            rows = self.ds.query(
+                "SELECT status, COALESCE(accepted_qty, 0) AS accepted_qty "
+                'FROM %s WHERE line_id = ? AND schedule_kind = ?'
+                % ORDER_SCHEDULE_TABLE, [line_id, 'service'])
+        except Exception as error:  # noqa: BLE001 - 旧库缺列时按未验收处理
+            logger.warning('[customer_invoice] 读取服务计划行失败: %s', error)
+            rows = []
+        if gate == self.ACCEPTANCE_GATE_PLAN_LINE_COMPLETED:
+            if not rows:
+                raise CustomerInvoiceError(
+                    '该订单行没有服务计划行，不满足「计划行完成」开票门禁',
+                    field_name='schedule_id', rule=self.ACCEPTANCE_GATE_BLOCKED)
+            pending = [row for row in rows
+                       if str(row.get('status')) != 'completed']
+            if pending:
+                raise CustomerInvoiceError(
+                    '仍有服务计划行未完成（%d/%d），不满足开票门禁'
+                    % (len(pending), len(rows)),
+                    field_name='schedule_id', rule=self.ACCEPTANCE_GATE_BLOCKED)
+            return
+        # accepted_qty：开票数量快照必须存在，且已被累计验收量覆盖
+        try:
+            required = float(schedule.get('billing_qty'))
+        except (TypeError, ValueError):
+            raise CustomerInvoiceError(
+                '验收门禁为 accepted_qty 时必须配置开票数量 billing_qty',
+                field_name='schedule_id', rule=self.ACCEPTANCE_GATE_BLOCKED)
+        accepted = sum(float(row.get('accepted_qty') or 0) for row in rows)
+        if accepted + 1e-4 < required:
+            raise CustomerInvoiceError(
+                '已验收数量 %g 未达到开票数量 %g，禁止开票'
+                % (accepted, required),
+                field_name='schedule_id', rule=self.ACCEPTANCE_GATE_BLOCKED)
 
     def _require_billable_order(self, order_id: Any) -> Dict[str, Any]:
         order = self._require_order(order_id)

@@ -618,6 +618,60 @@ fields:
     ui:
       widget: select
 
+  # §12.10.3 G-13a / §13.9.5 C 模式：整单外包时 supplier；mixed = 内外混编。
+  - id: execution_mode
+    name: 执行模式
+    type: string
+    db_column: execution_mode
+    required: true
+    default: internal
+    description: 工单执行模式（内部 / 供应商整单外包 / 内外部混编）
+    enum_values:
+      - value: internal
+        label: 内部执行
+        color: primary
+        category: active
+        is_initial: true
+      - value: supplier
+        label: 供应商整单外包
+        color: warning
+        category: active
+      - value: mixed
+        label: 内外部混编
+        color: info
+        category: active
+    value_help:
+      source:
+        type: enum
+        enum_type_id: work_order_execution_mode
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 执行主体模式
+      filterable: true
+      filter_type: enum
+      filter_label: 执行模式
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: outsourced_party_id
+    name: 外包供应商
+    type: integer
+    db_column: outsourced_party_id
+    nullable: true
+    description: 执行模式为 supplier 时的供应商 party 引用
+    semantics:
+      meaning: 外包供应商主体
+    ui:
+      widget: select
+      clearable: true
+
   - id: coverage_id
     name: SLA 覆盖
     type: integer

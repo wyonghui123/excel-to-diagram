@@ -24,6 +24,8 @@ TABLE = 'fulfillment_source_profiles'
 CHANNELS = ('ship', 'pickup', 'receipt', 'acceptance', 'onsite', 'remote')
 DIRECTIONS = ('outbound', 'inbound')
 COMPLETION_BASES = ('fulfilled_qty', 'delivered_qty', 'accepted_qty')
+ACCEPTANCE_SOURCES = ('none', 'customer_signoff', 'receipt', 'milestone')
+SETTLEMENT_MODES = ('per_visit', 'work_hours', 'milestone', 'amount')
 SOURCE_OBJECT_TYPES = ('sales_order', 'transfer_order', 'sales_return', 'service_order')
 SOURCE_LINE_OBJECT_TYPES = (
     'sales_order_line', 'transfer_order_line', 'sales_return_line', 'service_order_line')
@@ -134,6 +136,12 @@ def _check_row(row):
     if row.get('completion_basis') not in COMPLETION_BASES:
         issues.append('%s: completion_basis 非法（%s）'
                       % (key, row.get('completion_basis')))
+    if row.get('acceptance_source') not in ACCEPTANCE_SOURCES:
+        issues.append('%s: acceptance_source 非法（%s）'
+                      % (key, row.get('acceptance_source')))
+    mode = row.get('service_settlement_mode')
+    if mode is not None and mode != '' and mode not in SETTLEMENT_MODES:
+        issues.append('%s: service_settlement_mode 非法（%s）' % (key, mode))
     for field in ('open_qty_action', 'validate_action', 'writeback_action'):
         ref = row.get(field)
         if ref and not _action_ref_looks_valid(ref):

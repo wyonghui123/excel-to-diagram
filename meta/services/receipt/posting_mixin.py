@@ -35,6 +35,8 @@ from meta.services.receipt.common import (
     _header_table,
     _line_table,
     _now,
+    _order_line_table,
+    _schedule_table,
     _write_header_table,
     _write_line_table,
 )
@@ -107,6 +109,9 @@ class ReceiptPostingMixin:
 
         # P6a §6.1：序列号录号前置校验（最后一步做写副作用前必须通过）
         self._validate_serial_tracking(header, checked)
+
+        # C14（spec §16.6）：服务采购累计验收金额不得超过订单行额度
+        self._assert_service_value_limit(checked)
 
         order_ids = set()
         for item in checked:
@@ -437,6 +442,74 @@ class ReceiptPostingMixin:
         except Exception as error:  # noqa: BLE001 - 旧库缺列按 0 处理
             logger.warning('[receipt] 汇总工单 %s 完工量失败: %s',
                            work_order_id, error)
+            return 0.0
+        return float(rows[0].get('qty') or 0) if rows else 0.0
+
+    # ------------------------------------------------ 服务采购额度（C14）
+    def _assert_service_value_limit(self, checked: List[Dict[str, Any]]) -> None:
+        """服务采购累计验收金额 ≤ 订单行 `service_value_limit`（spec §16.6）。
+
+        口径：仅有 `schedule_kind='service'` 的验收行参与；累计量 = 已过账
+        净收数量（不含本单）+ 本单净收数量，金额 = 累计量 × 订单行单价。
+        额度列缺失（旧库）/ 未设置额度时 fail-open，不阻断历史数据收货。
+        """
+        for item in checked:
+            schedule = item.get('schedule') or {}
+            if str(schedule.get('schedule_kind') or '') != 'service':
+                continue
+            unit_price, limit = self._service_value_limit(
+                item.get('order_line') or {}, schedule)
+            if unit_price is None or limit is None:
+                continue
+            line_id = ((item.get('order_line') or {}).get('id')
+                       or schedule.get('line_id'))
+            already = self._posted_service_accepted_qty(line_id)
+            total = (already + float(item.get('net') or 0)) * unit_price
+            if total > limit + 1e-4:
+                raise ReceiptError(
+                    f'服务验收累计金额 {total:.2f} 超过订单行额度 {limit:.2f}，'
+                    '请走采购变更追加额度',
+                    field_name='qty_received', rule='RC_SERVICE_VALUE_LIMIT')
+
+    def _service_value_limit(self, order_line: Dict[str, Any],
+                             schedule: Dict[str, Any] = None):
+        """取订单行单价与额度；缺列 / 未启用额度时返回 (None, None)。"""
+        line_id = (order_line or {}).get('id') or (schedule or {}).get('line_id')
+        if _blank(line_id):
+            return None, None
+        try:
+            rows = self.ds.query(
+                'SELECT unit_price, service_value_limit FROM %s WHERE id = ?'
+                % _order_line_table(), [line_id])
+        except Exception as error:  # noqa: BLE001 - 旧库无 service_value_limit 列
+            logger.warning('[receipt] 读取服务额度失败（跳过 C14）: %s', error)
+            return None, None
+        if not rows:
+            return None, None
+        row = rows[0] or {}
+        try:
+            unit_price = float(row.get('unit_price') or 0)
+            limit = float(row.get('service_value_limit'))
+        except (TypeError, ValueError):
+            return None, None
+        return unit_price, limit
+
+    def _posted_service_accepted_qty(self, line_id: Any) -> float:
+        """已过账的服务验收净收数量（不含本单，排除红冲单）。"""
+        if _blank(line_id):
+            return 0.0
+        try:
+            rows = self.ds.query(
+                'SELECT COALESCE(SUM(COALESCE(l.qty_received, 0) '
+                '- COALESCE(l.qty_rejected, 0)), 0) AS qty '
+                'FROM %s l JOIN %s r ON r.id = l.receipt_id '
+                'JOIN %s s ON s.id = l.schedule_id '
+                "WHERE s.line_id = ? AND s.schedule_kind = 'service' "
+                'AND r.status = ? AND r.reversal_of_receipt_id IS NULL'
+                % (_line_table(), _header_table(), _schedule_table()),
+                [line_id, STATUS_POSTED])
+        except Exception as error:  # noqa: BLE001 - 旧库缺列 / 缺表按 0 处理
+            logger.warning('[receipt] 汇总服务验收量失败: %s', error)
             return 0.0
         return float(rows[0].get('qty') or 0) if rows else 0.0
 

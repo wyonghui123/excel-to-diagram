@@ -183,6 +183,18 @@ fields:
       meaning: 事件备注
       data_category: text
 
+  - id: dedupe_key
+    name: 幂等键
+    type: string
+    db_column: dedupe_key
+    nullable: true
+    max_length: 128
+    description: 事件幂等键（验收事件 = {work_order_id}:{schedule_id}:{accept_seq}）
+    semantics:
+      meaning: 事件去重键
+      readonly: true
+      import_visible: false
+
   - id: created_at
     name: 创建时间
     type: datetime
@@ -193,6 +205,9 @@ fields:
       audit_field: true
 
 indexes:
+  - fields: [dedupe_key]
+    unique: true
+    name: uidx_service_event_dedupe
   - fields: [work_order_id, occurred_at]
     name: idx_service_event_work_order
 

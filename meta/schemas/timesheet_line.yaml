@@ -150,6 +150,61 @@ fields:
     ui:
       widget: number
 
+  # §13.9.2 统一枚举：内外同字典；默认 work。
+  - id: labor_type
+    name: 工时类型
+    type: string
+    db_column: labor_type
+    required: true
+    default: work
+    description: 工时类型（作业 / 差旅 / 待命 / 培训）；与 time_entry 共用 labor_type 字典
+    enum_values:
+      - value: work
+        label: 作业
+        color: primary
+        category: active
+        is_initial: true
+      - value: travel
+        label: 差旅
+        color: info
+        category: active
+      - value: standby
+        label: 待命
+        color: warning
+        category: active
+      - value: training
+        label: 培训
+        color: success
+        category: active
+    value_help:
+      source:
+        type: enum
+        enum_type_id: labor_type
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 工时类型
+    ui:
+      widget: select
+
+  # §13.9.5 G-13c 混编桥：有值时 hours 必须等于对应 time_entry.minutes / 60（C17）。
+  - id: time_entry_id
+    name: 混编工时关联
+    type: integer
+    db_column: time_entry_id
+    nullable: true
+    description: 混编用工模式下关联的内部 time_entry；有值时 hours 与 minutes/60 必须恒等
+    semantics:
+      meaning: 混编工时行桥接
+    ui:
+      widget: select
+      clearable: true
+
   - id: task_desc
     name: 任务说明
     type: text
