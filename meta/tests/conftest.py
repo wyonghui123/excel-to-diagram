@@ -1608,13 +1608,57 @@ _SLOW_TEST_DIRS = (
 )
 
 
+# [TEST-EFF P0-1 2026-12-10] 慢文件清单动态化。
+# 静态集合只覆盖了历史报告里的人工条目，实测 Top 慢文件中有 8 个从未被标记，
+# 导致 --fast（-m 'not slow'）仍要付这几分钟。改动：从 test_temp/test_durations.json
+# （_persist_durations 落盘的实测画像）取「>=5s 或 Top150」，与静态集合取并集。
+_SLOW_DURATION_THRESHOLD = 5.0
+_SLOW_TOP_N = 150
+_DURATION_PROFILE_FILE = os.path.join('test_temp', 'test_durations.json')
+_MEASURED_SLOW_CACHE = None
+
+
+def _load_measured_slow_files():
+    """读取实测耗时画像，返回需标记 slow 的相对路径集合（正斜杠）。
+
+    画像文件缺失/损坏/被禁用时返回空集合，调用方回退到静态 _SLOW_TEST_FILES。
+    TEST_SLOW_DYNAMIC=0 可关闭动态清单（仅用静态集合）。
+    """
+    global _MEASURED_SLOW_CACHE
+    if _MEASURED_SLOW_CACHE is not None:
+        return _MEASURED_SLOW_CACHE
+    _MEASURED_SLOW_CACHE = set()
+    if os.environ.get('TEST_SLOW_DYNAMIC') == '0':
+        return _MEASURED_SLOW_CACHE
+    path = os.path.join(_PROJECT_ROOT, _DURATION_PROFILE_FILE)
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        raw = data.get('files', data) if isinstance(data, dict) else {}
+        measured = {
+            str(k).replace('\\', '/'): float(v)
+            for k, v in raw.items()
+            if isinstance(v, (int, float)) and v > 0
+        }
+    except Exception:
+        return _MEASURED_SLOW_CACHE
+    slow = {rel for rel, seconds in measured.items()
+            if seconds >= _SLOW_DURATION_THRESHOLD}
+    for rel, _ in sorted(measured.items(), key=lambda kv: kv[1],
+                         reverse=True)[:_SLOW_TOP_N]:
+        slow.add(rel)
+    _MEASURED_SLOW_CACHE = slow
+    return _MEASURED_SLOW_CACHE
+
+
 def _mark_slow_files(items):
-    """给 _SLOW_TEST_FILES / _SLOW_TEST_DIRS 中的测试统一加 slow 标记 (幂等)。"""
-    if not _SLOW_TEST_FILES and not _SLOW_TEST_DIRS:
+    """给 _SLOW_TEST_FILES / _SLOW_TEST_DIRS / 实测慢文件统一加 slow 标记 (幂等)。"""
+    slow_rels = set(_SLOW_TEST_FILES) | _load_measured_slow_files()
+    if not slow_rels and not _SLOW_TEST_DIRS:
         return
     slow_paths = {
         os.path.normcase(os.path.join(_PROJECT_ROOT, rel))
-        for rel in _SLOW_TEST_FILES
+        for rel in slow_rels
     }
     slow_dirs = tuple(
         os.path.normcase(os.path.join(_PROJECT_ROOT, rel))
