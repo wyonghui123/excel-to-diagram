@@ -229,10 +229,11 @@ fields:
       widget: select
 
   # [T11 2026-12-09] 头状态派生规则（spec §6.2 H：不单独写头状态）：
-  #   全部行 pending → draft；全部行 allocated → planned；
-  #   任一行 picking/packed/shipped/in_transit → in_progress；
-  #   全部行 fulfilled/delivered/picked_up → completed；
-  #   任一行 rejected → exception；全部行 cancelled → cancelled。
+  #   全部行 pending → draft；全部行 allocated/released → planned；
+  #   任一行 rejected → exception；全部行 cancelled → cancelled；
+  #   全部行 fulfilled/delivered/picked_up → completed；其余 → in_progress。
+  # [T11 2026-12-10] 派生统一由 CAP-29 RollupSpec 执行
+  #   （pickup_service._rollup_spec），水位写 fulfillment_derived_at。
   - id: status
     name: 状态
     type: string
@@ -274,6 +275,17 @@ fields:
       filter_scope: local
     ui:
       widget: select
+
+  # FR-011 派生水位：最近一次头状态派生确认时间（UTC），供漂移巡检使用
+  - id: fulfillment_derived_at
+    name: 状态派生时间
+    type: datetime
+    db_column: fulfillment_derived_at
+    nullable: true
+    description: 最近一次头状态派生确认时间（UTC），只读，不可见
+    semantics:
+      meaning: 派生确认时间，非人工维护
+      audit_field: true
 
   # 由 4b 编排批次回填；本批只留字段，不写 workflow_runs
   - id: workflow_run_id

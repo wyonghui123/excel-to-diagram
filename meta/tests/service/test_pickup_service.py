@@ -30,6 +30,7 @@ CREATE TABLE fulfillment_orders (
     fulfillment_no TEXT,
     order_id INTEGER,
     status TEXT,
+    fulfillment_derived_at TEXT,
     created_at TEXT,
     updated_at TEXT
 );
@@ -211,8 +212,13 @@ def test_partial_pickups_accumulate_to_100():
         100, request_id='req-60',
         lines=[{'fulfillment_line_id': 900, 'qty_picked': 60}])
     assert _line(conn)['qty_fulfilled'] == 60
-    assert _line(conn)['status'] == 'packed'
+    assert _line(conn)['status'] == 'partially_fulfilled'
     assert _pickup(conn)['status'] == 'ready'
+    order = _MemDS(conn).query(
+        'SELECT status, fulfillment_derived_at FROM fulfillment_orders '
+        'WHERE id = 100')[0]
+    assert order['status'] == 'in_progress'
+    assert order['fulfillment_derived_at']
     first_picked_at = _pickup(conn)['picked_up_at']
     assert first_picked_at
 

@@ -784,11 +784,13 @@ transitions:
   - action: pickup
     from: [packed]
     to: picked_up
+  # 提货核销通道（§6.7）可在未发运的行上直接部分/全部核销：
+  # 履约行当前状态即允许集合，由 metadata 声明而非服务内白名单。
   - action: partial
-    from: [picking, packed, shipped, delivered, picked_up]
+    from: [pending, allocated, released, picking, packed, shipped, delivered, picked_up, partially_fulfilled]
     to: partially_fulfilled
   - action: complete
-    from: [picking, packed, shipped, delivered, picked_up, partially_fulfilled]
+    from: [pending, allocated, released, picking, packed, shipped, delivered, picked_up, partially_fulfilled]
     to: fulfilled
   - action: cancel
     from: [pending, allocated, released, picking, packed, shipped, delivered, picked_up, partially_fulfilled]
@@ -888,7 +890,7 @@ rules:
     type: state_transition
     action_ref: fulfillment_order_line:partial
     state_field: status
-    from_states: [picking, packed, shipped, delivered, picked_up]
+    from_states: [pending, allocated, released, picking, packed, shipped, delivered, picked_up, partially_fulfilled]
     to_state: partially_fulfilled
     triggers: [before_update]
     ui_hints:
@@ -900,7 +902,7 @@ rules:
     type: state_transition
     action_ref: fulfillment_order_line:complete
     state_field: status
-    from_states: [picking, packed, shipped, delivered, picked_up, partially_fulfilled]
+    from_states: [pending, allocated, released, picking, packed, shipped, delivered, picked_up, partially_fulfilled]
     to_state: fulfilled
     triggers: [before_update]
     ui_hints:

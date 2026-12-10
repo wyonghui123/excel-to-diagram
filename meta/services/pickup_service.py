@@ -23,12 +23,16 @@ from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.change_event_emitter import ChangeEventEmitter
+from meta.core.derived_rollup import RollupSpec
+from meta.core.derived_rollup import recompute as rollup_recompute
 from meta.core.state_action import apply_state
 from meta.services.document_number_service import DocumentNumberService
 
 logger = logging.getLogger(__name__)
 
 OBJECT_TYPE = 'fulfillment_pickup'
+ORDER_OBJECT_TYPE = 'fulfillment_order'
+LINE_OBJECT_TYPE = 'fulfillment_order_line'
 PICKUPS_TABLE = 'fulfillment_pickups'
 PICKUP_LINES_TABLE = 'fulfillment_pickup_lines'
 ORDER_LINES_TABLE = 'fulfillment_order_lines'
@@ -220,7 +224,7 @@ class PickupService:
                     'created_by': operator_id,
                 })
                 total = self._sum_picked(pickup['id'], item['line_id'])
-                self._update_line_fulfilled(item['line'], total, now)
+                self._update_line_fulfilled(item['line_id'], total, now)
             self._refresh_pickup_after_confirm(pickup, now, operator_id)
             self._derive_order_status(header['id'])
 
@@ -399,21 +403,39 @@ class PickupService:
             % PICKUP_LINES_TABLE, [pickup_id, line_id])
         return float(rows[0]['picked'] or 0) if rows else 0.0
 
-    def _update_line_fulfilled(self, line: Dict[str, Any], total: float,
+    def _update_line_fulfilled(self, line_id: Any, total: float,
                                now: str) -> None:
+        """核销后把流水汇总写回履约行；状态迁移走 YAML transitions（§6.2 D）。
+
+        部分核销 → partially_fulfilled（partial），全部核销 → fulfilled（complete）；
+        数量口径仍以流水 SUM 为准，不经状态机累加。
+        """
+        line = self._require_line(line_id)
         requested = float(line.get('qty_requested') or 0)
         cancelled = float(line.get('qty_cancelled') or 0)
         open_qty = requested - cancelled
-        status = 'fulfilled' if _qty_equal(total, open_qty) or total > open_qty \
-            else line.get('status')
-        payload = {
+        fields = {
             'qty_fulfilled': total,
             'picked_up_at': line.get('picked_up_at') or now,
-            'updated_at': now,
         }
-        if status != line.get('status'):
-            payload['status'] = status
-        self.ds.update(ORDER_LINES_TABLE, line['id'], payload)
+        if _qty_equal(total, open_qty) or total > open_qty:
+            action, target = 'complete', 'fulfilled'
+        elif total > QTY_EPS:
+            action, target = 'partial', 'partially_fulfilled'
+        else:
+            action, target = None, None
+        if action and str(line.get('status')) != target:
+            apply_state(
+                self.ds, LINE_OBJECT_TYPE, ORDER_LINES_TABLE, action, line['id'],
+                extra_fields=fields, record=line,
+                error_factory=lambda exc: PickupError(
+                    '履约行当前状态不允许核销：%s' % line.get('status'),
+                    field_name='fulfillment_line_id',
+                    rule='PICKUP_LINE_STATE_INVALID',
+                    details={'status': line.get('status'), 'action': action}))
+        else:
+            fields['updated_at'] = now
+            self.ds.update(ORDER_LINES_TABLE, line['id'], fields)
 
     def _refresh_pickup_after_confirm(self, pickup: Dict[str, Any], now: str,
                                       operator_id: Any) -> None:
@@ -431,13 +453,27 @@ class PickupService:
             fields['updated_at'] = now
             self.ds.update(PICKUPS_TABLE, pickup['id'], fields)
 
-    def _derive_order_status(self, order_id: Any) -> None:
-        rows = self.ds.query(
-            'SELECT id, status FROM %s WHERE fulfillment_order_id = ? '
-            'AND superseded_by_line_id IS NULL' % ORDER_LINES_TABLE, [order_id])
-        statuses = [str(row.get('status')) for row in rows]
+    def _rollup_spec(self) -> RollupSpec:
+        """履约单头状态派生规格（CAP-29）：行事实只读，头状态单一回写点。"""
+        return RollupSpec(
+            header_table=ORDERS_TABLE,
+            line_table=ORDER_LINES_TABLE,
+            parent_field='fulfillment_order_id',
+            status_field='status',
+            # 行状态由核销迁移维护，这里只派生抬头，不回写行
+            line_status_field=None,
+            line_derived_at_field=None,
+            derived_at_field='fulfillment_derived_at',
+            line_filter='superseded_by_line_id IS NULL',
+            derive_header=lambda header, lines: self._derive_header_status(lines),
+        )
+
+    @staticmethod
+    def _derive_header_status(lines: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """§6.2 H：头状态只由未取代行状态派生，不单独写入。"""
+        statuses = [str(row.get('status')) for row in lines]
         if not statuses:
-            return
+            return {}
         if all(state in FULFILLED_STATES for state in statuses):
             derived = 'completed'
         elif any(state == 'rejected' for state in statuses):
@@ -450,11 +486,22 @@ class PickupService:
             derived = 'planned'
         else:
             derived = 'in_progress'
-        current = self.ds.query(
+        return {'status': derived}
+
+    def _derive_order_status(self, order_id: Any) -> None:
+        before = self._order_status(order_id)
+        updates = rollup_recompute(self.ds, self._rollup_spec(), order_id)
+        if not updates:
+            return
+        after = updates.get('status')
+        if after and after != before:
+            ChangeEventEmitter(self.ds, ORDER_OBJECT_TYPE, logger_=logger).emit(
+                order_id, 'state_changed', {'status': (before, after)})
+
+    def _order_status(self, order_id: Any) -> Any:
+        rows = self.ds.query(
             'SELECT status FROM %s WHERE id = ?' % ORDERS_TABLE, [order_id])
-        if current and str(current[0].get('status')) != derived:
-            self.ds.update(ORDERS_TABLE, order_id,
-                           {'status': derived, 'updated_at': _now()})
+        return rows[0].get('status') if rows else None
 
     def _order_all_fulfilled(self, order_id: Any) -> bool:
         rows = self.ds.query(
