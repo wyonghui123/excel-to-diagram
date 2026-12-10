@@ -6,8 +6,8 @@ import json
 import pytest
 from meta.tests.shared.assertions import expect, HTTPStatus
 
-# 端点允许的完整状态码域
-ALLOWED = (200, 401, 400, 500)
+# 端点允许的完整状态码域 (不含 500: 服务端异常必须暴露)
+ALLOWED = (200, 401, 400)
 RESOLVE_NO_VALUE = HTTPStatus.VALIDATION_AUTH
 RESOLVE_OK = HTTPStatus.OK_AUTH
 

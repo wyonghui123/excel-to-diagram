@@ -35,58 +35,63 @@ class HTTPStatus:
     OK_OR_NO_CONTENT = [200, 204]
     SUCCESS_OR_ERROR = [200, 201, 204]
 
+    # [QUALITY 2026-12-10] 通用集合不再包含 500：500 代表服务端异常，
+    # 一旦放进"允许值"就会让回归网永远绿。确需容忍降级的 GAP 用例，
+    # 请显式使用 CLIENT_ERROR_SERVER / NOT_FOUND_500 / SERVER_ERROR。
     CREATED_OK = [201, 200]
-    CREATED_OK_ERROR = [201, 200, 400, 500]
+    CREATED_OK_ERROR = [201, 200, 400]
     CREATED_OK_NOT_FOUND = [201, 200, 404]
-    CREATED_OK_ERROR_NOT_FOUND = [201, 200, 400, 404, 500]
+    CREATED_OK_ERROR_NOT_FOUND = [201, 200, 400, 404]
 
     CLIENT_ERROR = [400, 422]
     CLIENT_ERROR_NOT_FOUND = [400, 404, 422]
+    # 显式 opt-in: 仅"已知服务端降级"的 GAP 型用例可引用
     CLIENT_ERROR_SERVER = [400, 500]
-    CLIENT_ERROR_ALL = [400, 401, 403, 404, 422, 500]
+    CLIENT_ERROR_ALL = [400, 401, 403, 404, 422]
 
     AUTH_ERROR = [401, 403, 302]
-    AUTH_ERROR_ALL = [401, 403, 302, 500]
+    AUTH_ERROR_ALL = [401, 403, 302]
 
     NOT_FOUND = [404]
     NOT_FOUND_OK = [404, 200]
-    NOT_FOUND_ERROR = [404, 400, 500]
+    NOT_FOUND_ERROR = [404, 400]
 
-    META_OK = [200, 404, 410, 500]
-    META_OK_STRICT = [200, 404, 410]
-    PAGINATION_OK = [200, 500]
-    PERMISSION_OK = [200, 404, 500]
+    META_OK = [200, 404, 410]
+    PAGINATION_OK = [200]
+    PERMISSION_OK = [200, 404]
 
     DELETED_OK = [200, 204, 400]
-    BATCH_OK = [200, 204, 400, 404, 500]
+    BATCH_OK = [200, 204, 400, 404]
     UPDATE_OK = [200, 400]
     UPDATE_OK_NOT_FOUND = [200, 400, 404]
 
-    ALL_OK = [200, 201, 400, 404, 500]
+    ALL_OK = [200, 201, 400, 404]
 
     # ==================== 鉴权 + 200/400/404 组合 (2026-06-07 补齐) ====================
-    # 标准 OK_AUTH 三元组 (200/401/500) - 用于未引入 403 的简单认证端点
-    OK_AUTH = [200, 401, 500]
-    # 完整鉴权 OK (200/401/403/500) - 用于 admin 权限可能 403 的端点
-    OK_AUTH_FORBIDDEN = [200, 401, 403, 500]
-    # 校验错误 (400/401/500) - 用于未引入 403 的参数校验
-    VALIDATION_AUTH = [400, 401, 500]
-    # 校验错误 (400/401/403/500) - 用于 admin 权限可能 403 的参数校验
-    VALIDATION_AUTH_FORBIDDEN = [400, 401, 403, 500]
-    # Not Found (404/500) - 无 auth 维度的纯 404
+    # 标准 OK_AUTH 组合 (200/401) - 用于未引入 403 的简单认证端点
+    OK_AUTH = [200, 401]
+    # 完整鉴权 OK (200/401/403) - 用于 admin 权限可能 403 的端点
+    OK_AUTH_FORBIDDEN = [200, 401, 403]
+    # 校验错误 (400/401) - 用于未引入 403 的参数校验
+    VALIDATION_AUTH = [400, 401]
+    # 校验错误 (400/401/403) - 用于 admin 权限可能 403 的参数校验
+    VALIDATION_AUTH_FORBIDDEN = [400, 401, 403]
+    # Not Found (404/500) - 显式 opt-in 的 GAP 用例
     NOT_FOUND_500 = [404, 500]
-    # Not Found (404/401/500) - 带 auth 的 404
-    NOT_FOUND_AUTH = [404, 401, 500]
-    # Not Found (404/401/403/500) - 带 auth+forbidden 的 404
-    NOT_FOUND_AUTH_FORBIDDEN = [404, 401, 403, 500]
-    # Sunset (410/401/500) - 顶层 sunset CRUD
-    SUNSET_AUTH = [410, 401, 500]
-    # Sunset OK (200/401/410/500) - sunset 但允许返回列表
-    SUNSET_OK_AUTH = [200, 401, 410, 500]
-    # Sunset 校验 (400/401/403/500/410) - sunset 端点的参数校验
-    SUNSET_VALIDATION = [400, 401, 403, 500, 410]
-    # Sunset OK (200/403/500/410) - sunset 端点的成功 (admin only → 403)
-    SUNSET_OK = [200, 403, 500, 410]
+    # Not Found (404/401) - 带 auth 的 404
+    NOT_FOUND_AUTH = [404, 401]
+    # Not Found (404/401/403) - 带 auth+forbidden 的 404
+    NOT_FOUND_AUTH_FORBIDDEN = [404, 401, 403]
+    # Sunset (410/401) - 顶层 sunset CRUD
+    SUNSET_AUTH = [410, 401]
+    # Sunset OK (200/401/410) - sunset 但允许返回列表
+    SUNSET_OK_AUTH = [200, 401, 410]
+    # Sunset 校验 (400/401/403/410) - sunset 端点的参数校验
+    SUNSET_VALIDATION = [400, 401, 403, 410]
+    # Sunset OK (200/403/410) - sunset 端点的成功 (admin only → 403)
+    SUNSET_OK = [200, 403, 410]
+    # 显式期望服务端错误 (负面用例专用)
+    SERVER_ERROR = [500]
 
 
 # ==================== HTTP 状态码断言 ====================

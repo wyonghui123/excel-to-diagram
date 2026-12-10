@@ -40,6 +40,7 @@ from datetime import datetime
 # worktree 内测试时用 --root 或 TEST_PROJECT_ROOT 指向该工作树
 PROJECT_ROOT = Path(os.environ.get('TEST_PROJECT_ROOT', 'd:/filework/excel-to-diagram'))
 TEST_DIR = PROJECT_ROOT / 'meta' / 'tests'
+PERF_DIR = TEST_DIR / 'performance'
 RESULTS_DIR = PROJECT_ROOT / 'test_temp'
 RESULTS_DIR.mkdir(exist_ok=True)
 
@@ -57,6 +58,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument('--fast', action='store_true',
                         help='快速回归: 全量但跳过 slow 标记的慢文件 (--fast)')
     parser.add_argument('--file', metavar='PATH', help='单文件或逗号分隔多文件 (--file meta/tests/a.py,b.py)')
+    parser.add_argument('--perf', action='store_true',
+                        help='只跑 performance/ 性能画像 (默认全量已排除该目录)')
     parser.add_argument('--single', metavar='TEST_ID', help='单测快速反馈 (--single path::func)')
     parser.add_argument('--changed', action='store_true',
                         help='变更驱动: 只跑 git diff 命中的测试文件 (--changed)')
@@ -152,16 +155,20 @@ def build_pytest_cmd(args) -> list:
         layer_dirs = [d for d in ('declaration', 'unit') if (TEST_DIR / d).is_dir()]
         targets = [str(TEST_DIR / d) for d in layer_dirs] or [str(TEST_DIR)]
         cmd += targets + ['-n', '0', '-q', '--tb=short', '-m', 'not slow']
+    elif args.perf:
+        # [PERF-SPLIT 2026-12-10] 性能画像独立入口: 串行执行, 保证测量稳定。
+        cmd += [str(PERF_DIR), '-n', '0', '-q', '--tb=short',
+                f'--durations={args.durations}']
     elif args.fast:
         # [TEST-EFF P2-3] 快速回归: 跳过 conftest 登记的 slow 文件 (实测 >=55s/文件)
         cmd += [str(TEST_DIR), '-n', str(_max_workers()), '-q', '--tb=short',
-                '-m', 'not slow']
+                '-m', 'not slow', f'--ignore={PERF_DIR}']
     elif args.all:
         # [TEST-EFF P1-9] 全量改 -q: 1.5 万条用例的 -v 输出本身是可观的 I/O/渲染开销
         # [TEST-EFF P2] 并行度默认 2: 4 个 worker 曾在 32GB 机器上把整机推到
         # "can't start new thread" 临界, 连带拖死 IDE。可用 TEST_MAX_WORKERS 覆盖(1..8)
         cmd += [str(TEST_DIR), '-n', str(_max_workers()), '-q', '--tb=short',
-                f'--durations={args.durations}']
+                f'--durations={args.durations}', f'--ignore={PERF_DIR}']
     elif args.failed:
         # [TEST-EFF P1-6] 只按上一轮落盘的 failed nodeid 精确重跑; 清单由
         # _resolve_failed_scope() 在 main() 里解析, 空清单已提前返回。
@@ -679,6 +686,10 @@ def _collect_test_files() -> list:
     files = []
     for p in sorted(TEST_DIR.rglob('test_*.py')):
         if '__pycache__' in p.parts or p.name in ignored:
+            continue
+        # [PERF-SPLIT 2026-12-10] performance/ 是性能画像而非功能回归,
+        # 默认全量/分片/守卫一律排除, 单独用 `--perf` 运行。
+        if PERF_DIR in p.parents:
             continue
         files.append(str(p))
     _TEST_FILES_CACHE = (key, files)
@@ -1299,7 +1310,17 @@ def main() -> int:
 
     # [TEST-LAYER B2] 执行画像与分片/全量的互斥校验
     selector_flags = ('all', 'unit', 'integration', 'fast', 'failed', 'skip',
-                      'file', 'single', 'changed')
+                      'file', 'single', 'changed', 'perf')
+
+    if args.perf:
+        conflicts = [f'--{f}' for f in selector_flags
+                     if f != 'perf' and getattr(args, f)]
+        if conflicts:
+            print(f'[TEST] --perf 不能与 {" ".join(conflicts)} 同用')
+            return 2
+        if not PERF_DIR.is_dir():
+            print(f'[PERF] 目录不存在: {PERF_DIR}')
+            return 2
 
     if args.changed:
         conflicts = [f'--{f}' for f in selector_flags
