@@ -1,5 +1,173 @@
-﻿-- 自动生成的 Schema
--- 生成时间: 2026-12-10 16:41:16.923754
+-- 自动生成的 Schema
+-- 生成时间: 2026-12-10 22:06:47.423119
+
+-- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
+CREATE TABLE IF NOT EXISTS absence_accrual_rules (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name VARCHAR(128) NOT NULL,
+    frequency VARCHAR(16) NOT NULL CHECK (frequency IN ('MONTHLY', 'SEMI_MONTHLY', 'BIWEEKLY', 'PAYROLL_PERIOD', 'YEARLY')),
+    amount REAL NOT NULL DEFAULT 0,
+    basis VARCHAR(16) NOT NULL CHECK (basis IN ('FIXED', 'TENURE_BAND', 'SERVICE_DAYS', 'ATTENDANCE')),
+    tenure_bands TEXT,
+    proration VARCHAR(16) NOT NULL DEFAULT 'NONE' CHECK (proration IN ('NONE', 'BY_SERVICE_DAYS', 'BY_CALENDAR_DAYS')),
+    max_per_year REAL,
+    effective_from DATETIME,
+    effective_to DATETIME,
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 请假证明: 请假证明材料要求与提交状态
+CREATE TABLE IF NOT EXISTS absence_certifications (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id INTEGER NOT NULL,
+    is_required INTEGER NOT NULL DEFAULT 1,
+    due_date DATETIME,
+    document_id INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'SUBMITTED', 'OVERDUE', 'WAIVED')),
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (request_id) REFERENCES absence_requests(id),
+    FOREIGN KEY (document_id) REFERENCES person_documents(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 假期台账: 假期事实台账（只追加；余额由累计流水派生）
+CREATE TABLE IF NOT EXISTS absence_ledgers (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    plan_id INTEGER NOT NULL,
+    event_type VARCHAR(16) NOT NULL CHECK (event_type IN ('GRANT', 'USE', 'ADJUST', 'EXPIRE', 'ENCASH', 'REVERSE')),
+    quantity REAL NOT NULL,
+    unit VARCHAR(16) NOT NULL CHECK (unit IN ('DAY', 'HOUR')),
+    effective_date DATETIME NOT NULL,
+    expire_date DATETIME,
+    source_type VARCHAR(16) NOT NULL CHECK (source_type IN ('ACCRUAL_JOB', 'REQUEST', 'OVERTIME', 'MANUAL', 'MIGRATION')),
+    source_id INTEGER NOT NULL,
+    remark VARCHAR(200),
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (plan_id) REFERENCES absence_plans(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 假期计划: 假期账户配置（应计规则、余额上限、结转、负余额、资格范围、有效期）
+CREATE TABLE IF NOT EXISTS absence_plans (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    absence_type_id INTEGER NOT NULL,
+    accrual_rule_id INTEGER,
+    ceiling REAL,
+    carryover_limit REAL,
+    carryover_expire_month INTEGER,
+    negative_limit REAL NOT NULL DEFAULT 0,
+    eligibility_scope TEXT,
+    effective_from DATETIME,
+    effective_to DATETIME,
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (absence_type_id) REFERENCES absence_types(id),
+    FOREIGN KEY (accrual_rule_id) REFERENCES absence_accrual_rules(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 请假申请: 请假申请单（明细按日拆分，总量为明细汇总）
+CREATE TABLE IF NOT EXISTS absence_requests (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    absence_type_id INTEGER NOT NULL,
+    plan_id INTEGER,
+    start_at DATETIME NOT NULL,
+    end_at DATETIME NOT NULL,
+    total_quantity REAL NOT NULL,
+    unit VARCHAR(16) NOT NULL CHECK (unit IN ('DAY', 'HOUR')),
+    reason VARCHAR(500),
+    approver_id INTEGER,
+    approved_at DATETIME,
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (absence_type_id) REFERENCES absence_types(id),
+    FOREIGN KEY (plan_id) REFERENCES absence_plans(id),
+    FOREIGN KEY (approver_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 请假按日明细: 请假申请的按日明细（逐日数量与日期类型）
+CREATE TABLE IF NOT EXISTS absence_request_days (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id INTEGER NOT NULL,
+    work_date DATETIME NOT NULL,
+    quantity REAL NOT NULL,
+    day_type VARCHAR(16) NOT NULL CHECK (day_type IN ('WORKDAY', 'REST', 'HOLIDAY', 'MAKEUP_WORKDAY')),
+    is_holiday INTEGER NOT NULL DEFAULT 0,
+    schedule_id INTEGER,
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (request_id) REFERENCES absence_requests(id),
+    FOREIGN KEY (schedule_id) REFERENCES attendance_schedules(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 假期类型: 假期类型字典（单位、带薪、证明、单次上限、薪资影响、性别限制）
+CREATE TABLE IF NOT EXISTS absence_types (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    unit VARCHAR(16) NOT NULL DEFAULT 'DAY' CHECK (unit IN ('DAY', 'HOUR')),
+    is_paid INTEGER NOT NULL DEFAULT 1,
+    is_certification_required INTEGER NOT NULL DEFAULT 0,
+    certification_due_days INTEGER NOT NULL DEFAULT 0,
+    max_days_per_request REAL,
+    min_unit REAL NOT NULL DEFAULT 0.5,
+    payroll_effect VARCHAR(16) NOT NULL DEFAULT 'NONE' CHECK (payroll_effect IN ('NONE', 'PAY', 'DEDUCT')),
+    gender_limit VARCHAR(16) NOT NULL DEFAULT 'ANY' CHECK (gender_limit IN ('ANY', 'MALE', 'FEMALE')),
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
 
 -- 地址: 结构化地址库（支持对象）：国家 / 省 / 市 / 区 / 街道 / 门牌 / 邮编分列 + 格式化全文；只被引用，不承载用途 / 角色
 CREATE TABLE IF NOT EXISTS addresses (
@@ -313,6 +481,316 @@ CREATE TABLE IF NOT EXISTS attachment_links (
     status VARCHAR(200) NOT NULL DEFAULT 'active',
     description TEXT,
     tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 日考勤结果: 员工单日考勤结果（打卡首末、工时指标、结果状态、计算版本）
+CREATE TABLE IF NOT EXISTS attendance_daily_results (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    work_date DATETIME NOT NULL,
+    group_id INTEGER NOT NULL,
+    schedule_id INTEGER,
+    first_in_at DATETIME,
+    last_out_at DATETIME,
+    worked_minutes INTEGER NOT NULL DEFAULT 0,
+    late_minutes INTEGER NOT NULL DEFAULT 0,
+    early_leave_minutes INTEGER NOT NULL DEFAULT 0,
+    absent_minutes INTEGER NOT NULL DEFAULT 0,
+    ot_minutes INTEGER NOT NULL DEFAULT 0,
+    leave_minutes INTEGER NOT NULL DEFAULT 0,
+    calc_version INTEGER NOT NULL DEFAULT 0,
+    calc_at DATETIME,
+    org_id INTEGER,
+    result_status VARCHAR(16) NOT NULL CHECK (result_status IN ('NORMAL', 'LATE', 'EARLY', 'ABSENT', 'MISSING_PUNCH', 'LEAVE', 'HOLIDAY', 'REST', 'FIELD')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
+    FOREIGN KEY (schedule_id) REFERENCES attendance_schedules(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 考勤组: 员工考勤组（类型、工时制度、默认班次、日历与打卡规则绑定）
+CREATE TABLE IF NOT EXISTS attendance_groups (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    group_type VARCHAR(16) NOT NULL DEFAULT 'FIXED' CHECK (group_type IN ('FIXED', 'ROSTER', 'FREE', 'FIELD')),
+    work_time_system_id INTEGER NOT NULL,
+    default_shift_id INTEGER,
+    calendar_id INTEGER,
+    punch_rule_id INTEGER,
+    approval_policy_id INTEGER,
+    effective_from DATETIME,
+    effective_to DATETIME,
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'ACTIVE', 'INACTIVE')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (work_time_system_id) REFERENCES attendance_work_time_systems(id),
+    FOREIGN KEY (default_shift_id) REFERENCES shifts(id),
+    FOREIGN KEY (calendar_id) REFERENCES calendars(id),
+    FOREIGN KEY (punch_rule_id) REFERENCES attendance_punch_rules(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 考勤组成员: 考勤组适用范围（员工 / 组织 / 岗位 / 标签，含生效区间）
+CREATE TABLE IF NOT EXISTS attendance_group_members (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,
+    employee_id INTEGER,
+    scope_type VARCHAR(16) NOT NULL DEFAULT 'EMPLOYEE' CHECK (scope_type IN ('EMPLOYEE', 'ORG', 'POSITION', 'TAG')),
+    scope_id INTEGER NOT NULL,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 薪资输入批次: 考勤薪资输入批次（周期、考勤组、版本、导出状态）
+CREATE TABLE IF NOT EXISTS attendance_payroll_inputs (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    period_start DATETIME NOT NULL,
+    period_end DATETIME NOT NULL,
+    group_id INTEGER,
+    version INTEGER NOT NULL DEFAULT 1,
+    exported_at DATETIME,
+    exported_by INTEGER,
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL CHECK (status IN ('DRAFT', 'READY', 'EXPORTED')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 薪资输入明细: 薪资输入明细行（员工、薪资项、数量、单位、固定金额）
+CREATE TABLE IF NOT EXISTS attendance_payroll_input_lines (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id INTEGER NOT NULL,
+    employee_id INTEGER NOT NULL,
+    item_code VARCHAR(32) NOT NULL CHECK (item_code IN ('ATT_WORK_MINUTES', 'ATT_OT_WEEKDAY', 'ATT_OT_REST_DAY', 'ATT_OT_HOLIDAY', 'ATT_NIGHT_SHIFT_ALLOWANCE', 'ATT_SHIFT_ALLOWANCE', 'ATT_FULL_ATTENDANCE', 'LEAVE_PAID_DAYS', 'LEAVE_UNPAID_DAYS', 'LATE_DEDUCTION')),
+    quantity REAL NOT NULL DEFAULT 0,
+    unit VARCHAR(16) NOT NULL CHECK (unit IN ('MINUTE', 'HOUR', 'DAY', 'AMOUNT')),
+    amount REAL,
+    source_type VARCHAR(32),
+    source_id INTEGER,
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (batch_id) REFERENCES attendance_payroll_inputs(id),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 考勤周期汇总: 考勤周期关账快照（出勤天数、工时、异常次数、调休与加班上限预警）
+CREATE TABLE IF NOT EXISTS attendance_period_summaries (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    period_start DATETIME NOT NULL,
+    period_end DATETIME NOT NULL,
+    period_type VARCHAR(16) NOT NULL DEFAULT 'MONTHLY' CHECK (period_type IN ('MONTHLY', 'PAYROLL_PERIOD', 'CUSTOM')),
+    scheduled_days INTEGER NOT NULL DEFAULT 0,
+    attended_days INTEGER NOT NULL DEFAULT 0,
+    worked_minutes INTEGER NOT NULL DEFAULT 0,
+    ot_minutes INTEGER NOT NULL DEFAULT 0,
+    late_count INTEGER NOT NULL DEFAULT 0,
+    early_count INTEGER NOT NULL DEFAULT 0,
+    absent_days INTEGER NOT NULL DEFAULT 0,
+    leave_days REAL NOT NULL DEFAULT 0,
+    comp_time_earned INTEGER NOT NULL DEFAULT 0,
+    comp_time_used INTEGER NOT NULL DEFAULT 0,
+    is_ot_cap_exceeded INTEGER NOT NULL DEFAULT 0,
+    closed_at DATETIME,
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL CHECK (status IN ('OPEN', 'CLOSED', 'EXPORTED')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 打卡记录: 员工原始打卡流水（只追加，含定位 / 设备 / 离线同步信息）
+CREATE TABLE IF NOT EXISTS attendance_punch_records (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    punch_time DATETIME NOT NULL,
+    punch_type VARCHAR(16) NOT NULL DEFAULT 'UNKNOWN' CHECK (punch_type IN ('IN', 'OUT', 'UNKNOWN')),
+    method VARCHAR(16) NOT NULL DEFAULT 'MANUAL' CHECK (method IN ('GPS', 'WIFI', 'BLE', 'FACE', 'DEVICE', 'REMOTE', 'MANUAL')),
+    group_id INTEGER,
+    location_lat REAL,
+    location_lng REAL,
+    wifi_bssid VARCHAR(64),
+    device_id VARCHAR(64),
+    device_fingerprint VARCHAR(128),
+    ip_address VARCHAR(64),
+    is_mock_location INTEGER NOT NULL DEFAULT 0,
+    source VARCHAR(16) NOT NULL DEFAULT 'API' CHECK (source IN ('APP', 'KIOSK', 'DEVICE', 'API', 'MANUAL')),
+    external_id VARCHAR(128),
+    client_uuid VARCHAR(64),
+    is_offline INTEGER NOT NULL DEFAULT 0,
+    synced_at DATETIME,
+    photo_document_id INTEGER,
+    consent_id INTEGER,
+    raw_payload TEXT,
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL CHECK (status IN ('VALID', 'INVALID', 'DUPLICATE')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
+    FOREIGN KEY (photo_document_id) REFERENCES person_documents(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 打卡规则: 打卡方式、接受窗口、取整、宽限与补签限额配置
+CREATE TABLE IF NOT EXISTS attendance_punch_rules (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    methods TEXT NOT NULL,
+    gps_radius_m INTEGER NOT NULL DEFAULT 100,
+    wifi_bssids TEXT,
+    device_ids TEXT,
+    allow_before_minutes INTEGER NOT NULL DEFAULT 0,
+    allow_after_minutes INTEGER NOT NULL DEFAULT 0,
+    is_face_required INTEGER NOT NULL DEFAULT 0,
+    is_face_consent_required INTEGER NOT NULL DEFAULT 1,
+    rounding_mark_minutes INTEGER NOT NULL DEFAULT 0,
+    rounding_break_minutes INTEGER NOT NULL DEFAULT 0,
+    is_round_to_schedule INTEGER NOT NULL DEFAULT 0,
+    late_grace_minutes INTEGER NOT NULL DEFAULT 0,
+    early_grace_minutes INTEGER NOT NULL DEFAULT 0,
+    makeup_max_days_after INTEGER NOT NULL DEFAULT 3,
+    makeup_max_times_per_month INTEGER NOT NULL DEFAULT 3,
+    makeup_max_minutes INTEGER NOT NULL DEFAULT 0,
+    makeup_escalate_after INTEGER NOT NULL DEFAULT 0,
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 日排班: 员工逐日排班（班次、循环模式、计划时段与状态）
+CREATE TABLE IF NOT EXISTS attendance_schedules (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    work_date DATETIME NOT NULL,
+    group_id INTEGER NOT NULL,
+    shift_id INTEGER NOT NULL,
+    seq INTEGER NOT NULL DEFAULT 1,
+    pattern_id INTEGER,
+    planned_start DATETIME,
+    planned_end DATETIME,
+    break_minutes INTEGER NOT NULL DEFAULT 0,
+    source VARCHAR(16) NOT NULL DEFAULT 'PATTERN' CHECK (source IN ('PATTERN', 'MANUAL', 'TEMPLATE', 'IMPORT', 'SWAP')),
+    published_at DATETIME,
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'PUBLISHED', 'CANCELLED', 'COMPLETED')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
+    FOREIGN KEY (shift_id) REFERENCES shifts(id),
+    FOREIGN KEY (pattern_id) REFERENCES attendance_shift_patterns(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 轮班模式: 考勤组轮班模式（循环天数、每日班次编排、生效区间）
+CREATE TABLE IF NOT EXISTS attendance_shift_patterns (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    cycle_days INTEGER NOT NULL,
+    anchor_date DATETIME NOT NULL,
+    pattern_json TEXT NOT NULL,
+    effective_from DATETIME,
+    effective_to DATETIME,
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'ACTIVE', 'INACTIVE')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 工时制度: 工时制度（类型、周期、标准工时、加班阈值倍率与上限、津贴规则）
+CREATE TABLE IF NOT EXISTS attendance_work_time_systems (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    system_type VARCHAR(16) NOT NULL DEFAULT 'STANDARD' CHECK (system_type IN ('STANDARD', 'COMPREHENSIVE', 'NON_FIXED', 'FLEXIBLE', 'FIELD')),
+    cycle_type VARCHAR(16) NOT NULL DEFAULT 'DAY' CHECK (cycle_type IN ('DAY', 'WEEK', 'MONTH', 'QUARTER', 'YEAR')),
+    day_start_time VARCHAR(5) NOT NULL DEFAULT '00:00',
+    standard_daily_minutes INTEGER NOT NULL DEFAULT 480,
+    standard_weekly_minutes INTEGER NOT NULL DEFAULT 2400,
+    ot_daily_threshold_minutes INTEGER NOT NULL DEFAULT 0,
+    ot_weekly_threshold_minutes INTEGER NOT NULL DEFAULT 0,
+    ot_rates TEXT NOT NULL,
+    ot_cap_minutes_per_day INTEGER NOT NULL DEFAULT 0,
+    ot_cap_minutes_per_week INTEGER NOT NULL DEFAULT 0,
+    ot_cap_minutes_per_month INTEGER NOT NULL DEFAULT 0,
+    ot_cap_minutes_per_quarter INTEGER NOT NULL DEFAULT 0,
+    allowance_rules TEXT,
+    approval_no VARCHAR(64),
+    approval_valid_to DATETIME,
+    effective_from DATETIME,
+    effective_to DATETIME,
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
 -- 属性定义: 属性字典定义层——租户级/平台级可扩展属性的类型、值域与使用分级
@@ -656,7 +1134,8 @@ CREATE TABLE IF NOT EXISTS calendar_days (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     calendar_id INTEGER NOT NULL,
     date DATETIME NOT NULL,
-    day_type VARCHAR(200) NOT NULL CHECK (day_type IN ('holiday', 'workday')),
+    day_type VARCHAR(200) NOT NULL CHECK (day_type IN ('statutory_holiday', 'holiday', 'workday')),
+    ot_rate REAL,
     note VARCHAR(200),
     created_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -1095,6 +1574,28 @@ CREATE TABLE IF NOT EXISTS compliance_requirements (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40)
+)
+
+-- 调休台账: 调休额度流水（只追加；正负号表达方向；状态读时派生）
+CREATE TABLE IF NOT EXISTS comp_time_ledgers (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    event_type VARCHAR(16) NOT NULL CHECK (event_type IN ('EARN', 'USE', 'EXPIRE', 'ADJUST', 'REVERSE')),
+    minutes INTEGER NOT NULL,
+    effective_date DATETIME NOT NULL,
+    expire_date DATETIME,
+    source_type VARCHAR(16) NOT NULL CHECK (source_type IN ('OVERTIME', 'REQUEST', 'JOB', 'MANUAL')),
+    source_id INTEGER NOT NULL,
+    remark VARCHAR(200),
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
 -- 配置实例: 配置实例头（模型版本 / 状态 / hash / 求解上下文）
@@ -4796,6 +5297,51 @@ CREATE TABLE IF NOT EXISTS org_unit (
     security_org_id INTEGER,
     status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 加班认定记录: 加班认定结果（认定分钟数、倍率快照、补偿方式、来源与状态）
+CREATE TABLE IF NOT EXISTS overtime_records (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    work_date DATETIME NOT NULL,
+    request_id INTEGER,
+    approved_minutes INTEGER NOT NULL DEFAULT 0,
+    ot_type VARCHAR(16) NOT NULL CHECK (ot_type IN ('WEEKDAY', 'REST_DAY', 'HOLIDAY')),
+    rate REAL NOT NULL,
+    comp_type VARCHAR(16) NOT NULL CHECK (comp_type IN ('PAY', 'COMP_TIME')),
+    source VARCHAR(16) NOT NULL DEFAULT 'AUTO' CHECK (source IN ('REQUEST', 'AUTO')),
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'CONFIRMED' CHECK (status IN ('CONFIRMED', 'REVERSED')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (request_id) REFERENCES overtime_requests(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 加班申请: 加班申请单（日期、申请时长、加班类型、事由、补偿方式、审批状态）
+CREATE TABLE IF NOT EXISTS overtime_requests (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    work_date DATETIME NOT NULL,
+    planned_minutes INTEGER NOT NULL,
+    ot_type VARCHAR(16) NOT NULL CHECK (ot_type IN ('WEEKDAY', 'REST_DAY', 'HOLIDAY')),
+    comp_type VARCHAR(16) NOT NULL DEFAULT 'PAY' CHECK (comp_type IN ('PAY', 'COMP_TIME')),
+    reason VARCHAR(500),
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
 -- 包装规格: 包装层级规格模板（层级×数量×容器）
@@ -10200,6 +10746,64 @@ CREATE TABLE IF NOT EXISTS relationships (
     FOREIGN KEY (target_bo_id) REFERENCES business_objects(id)
 )
 
+-- Indexes for 应计规则
+CREATE INDEX IF NOT EXISTS idx_absence_accrual_rules_org_id ON absence_accrual_rules(org_id)
+CREATE INDEX IF NOT EXISTS idx_absence_accrual_rules_frequency ON absence_accrual_rules(frequency)
+CREATE INDEX IF NOT EXISTS idx_absence_accrual_rules_basis ON absence_accrual_rules(basis)
+CREATE INDEX IF NOT EXISTS idx_absence_accrual_rules_name ON absence_accrual_rules(name)
+CREATE INDEX IF NOT EXISTS idx_absence_accrual_rules_tenant ON absence_accrual_rules(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_accrual_rules_uid ON absence_accrual_rules(uid)
+
+-- Indexes for 请假证明
+CREATE INDEX IF NOT EXISTS idx_absence_certifications_org_id ON absence_certifications(org_id)
+CREATE INDEX IF NOT EXISTS idx_absence_certifications_request ON absence_certifications(request_id)
+CREATE INDEX IF NOT EXISTS idx_absence_certifications_status ON absence_certifications(status)
+CREATE INDEX IF NOT EXISTS idx_absence_certifications_due_date ON absence_certifications(due_date)
+CREATE INDEX IF NOT EXISTS idx_absence_certifications_tenant ON absence_certifications(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_certifications_uid ON absence_certifications(uid)
+
+-- Indexes for 假期台账
+CREATE INDEX IF NOT EXISTS idx_absence_ledgers_employee_id ON absence_ledgers(employee_id)
+CREATE INDEX IF NOT EXISTS idx_absence_ledgers_org_id ON absence_ledgers(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_absence_ledgers_source_event ON absence_ledgers(tenant_id, source_type, source_id, event_type)
+CREATE INDEX IF NOT EXISTS idx_absence_ledgers_employee_plan ON absence_ledgers(employee_id, plan_id, effective_date)
+CREATE INDEX IF NOT EXISTS idx_absence_ledgers_effective_date ON absence_ledgers(effective_date)
+CREATE INDEX IF NOT EXISTS idx_absence_ledgers_tenant ON absence_ledgers(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_ledgers_uid ON absence_ledgers(uid)
+
+-- Indexes for 假期计划
+CREATE INDEX IF NOT EXISTS idx_absence_plans_org_id ON absence_plans(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_absence_plans_code ON absence_plans(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_absence_plans_type ON absence_plans(absence_type_id)
+CREATE INDEX IF NOT EXISTS idx_absence_plans_name ON absence_plans(name)
+CREATE INDEX IF NOT EXISTS idx_absence_plans_tenant ON absence_plans(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_plans_uid ON absence_plans(uid)
+
+-- Indexes for 请假申请
+CREATE INDEX IF NOT EXISTS idx_absence_requests_absence_type_id ON absence_requests(absence_type_id)
+CREATE INDEX IF NOT EXISTS idx_absence_requests_org_id ON absence_requests(org_id)
+CREATE INDEX IF NOT EXISTS idx_absence_requests_employee ON absence_requests(employee_id)
+CREATE INDEX IF NOT EXISTS idx_absence_requests_status ON absence_requests(status)
+CREATE INDEX IF NOT EXISTS idx_absence_requests_start_at ON absence_requests(start_at)
+CREATE INDEX IF NOT EXISTS idx_absence_requests_tenant ON absence_requests(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_requests_uid ON absence_requests(uid)
+
+-- Indexes for 请假按日明细
+CREATE INDEX IF NOT EXISTS idx_absence_request_days_org_id ON absence_request_days(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_absence_request_days_request_date ON absence_request_days(tenant_id, request_id, work_date)
+CREATE INDEX IF NOT EXISTS idx_absence_request_days_work_date ON absence_request_days(work_date)
+CREATE INDEX IF NOT EXISTS idx_absence_request_days_schedule ON absence_request_days(schedule_id)
+CREATE INDEX IF NOT EXISTS idx_absence_request_days_tenant ON absence_request_days(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_request_days_uid ON absence_request_days(uid)
+
+-- Indexes for 假期类型
+CREATE INDEX IF NOT EXISTS idx_absence_types_org_id ON absence_types(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_absence_types_code ON absence_types(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_absence_types_status ON absence_types(status)
+CREATE INDEX IF NOT EXISTS idx_absence_types_name ON absence_types(name)
+CREATE INDEX IF NOT EXISTS idx_absence_types_tenant ON absence_types(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_types_uid ON absence_types(uid)
+
 -- Indexes for 地址
 CREATE UNIQUE INDEX IF NOT EXISTS idx_address_code ON addresses(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_address_postal_code ON addresses(postal_code)
@@ -10286,6 +10890,104 @@ CREATE INDEX IF NOT EXISTS idx_attachment_extraction_fields_tenant ON attachment
 CREATE INDEX IF NOT EXISTS idx_attachment_links_target_type ON attachment_links(target_type)
 CREATE INDEX IF NOT EXISTS idx_attachment_links_target_id ON attachment_links(target_id)
 CREATE INDEX IF NOT EXISTS idx_attachment_links_tenant ON attachment_links(tenant_id)
+
+-- Indexes for 日考勤结果
+CREATE INDEX IF NOT EXISTS idx_attendance_daily_results_employee_id ON attendance_daily_results(employee_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_daily_results_org_id ON attendance_daily_results(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_daily_result_employee_date ON attendance_daily_results(tenant_id, employee_id, work_date)
+CREATE INDEX IF NOT EXISTS idx_attendance_daily_result_work_date ON attendance_daily_results(work_date, group_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_daily_result_status ON attendance_daily_results(result_status)
+CREATE INDEX IF NOT EXISTS idx_attendance_daily_results_tenant ON attendance_daily_results(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_daily_results_uid ON attendance_daily_results(uid)
+
+-- Indexes for 考勤组
+CREATE INDEX IF NOT EXISTS idx_attendance_groups_calendar_id ON attendance_groups(calendar_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_groups_org_id ON attendance_groups(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_group_code ON attendance_groups(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_attendance_group_type ON attendance_groups(group_type)
+CREATE INDEX IF NOT EXISTS idx_attendance_group_status ON attendance_groups(status)
+CREATE INDEX IF NOT EXISTS idx_attendance_groups_name ON attendance_groups(name)
+CREATE INDEX IF NOT EXISTS idx_attendance_groups_tenant ON attendance_groups(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_groups_uid ON attendance_groups(uid)
+
+-- Indexes for 考勤组成员
+CREATE INDEX IF NOT EXISTS idx_attendance_group_members_org_id ON attendance_group_members(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_group_member_scope ON attendance_group_members(tenant_id, group_id, scope_type, scope_id, effective_from)
+CREATE INDEX IF NOT EXISTS idx_attendance_group_member_employee ON attendance_group_members(employee_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_group_member_effective_from ON attendance_group_members(effective_from)
+CREATE INDEX IF NOT EXISTS idx_attendance_group_members_tenant ON attendance_group_members(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_group_members_uid ON attendance_group_members(uid)
+
+-- Indexes for 薪资输入批次
+CREATE INDEX IF NOT EXISTS idx_attendance_payroll_inputs_org_id ON attendance_payroll_inputs(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_payroll_input_version ON attendance_payroll_inputs(tenant_id, period_start, period_end, group_id, version)
+CREATE INDEX IF NOT EXISTS idx_attendance_payroll_input_status ON attendance_payroll_inputs(status)
+CREATE INDEX IF NOT EXISTS idx_attendance_payroll_input_period ON attendance_payroll_inputs(period_start)
+CREATE INDEX IF NOT EXISTS idx_attendance_payroll_inputs_tenant ON attendance_payroll_inputs(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_payroll_inputs_uid ON attendance_payroll_inputs(uid)
+
+-- Indexes for 薪资输入明细
+CREATE INDEX IF NOT EXISTS idx_attendance_payroll_input_lines_employee_id ON attendance_payroll_input_lines(employee_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_payroll_input_lines_org_id ON attendance_payroll_input_lines(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_payroll_input_line_item ON attendance_payroll_input_lines(tenant_id, batch_id, employee_id, item_code)
+CREATE INDEX IF NOT EXISTS idx_attendance_payroll_input_line_employee ON attendance_payroll_input_lines(batch_id, employee_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_payroll_input_line_item ON attendance_payroll_input_lines(item_code)
+CREATE INDEX IF NOT EXISTS idx_attendance_payroll_input_lines_tenant ON attendance_payroll_input_lines(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_payroll_input_lines_uid ON attendance_payroll_input_lines(uid)
+
+-- Indexes for 考勤周期汇总
+CREATE INDEX IF NOT EXISTS idx_attendance_period_summaries_employee_id ON attendance_period_summaries(employee_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_period_summaries_org_id ON attendance_period_summaries(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_period_summary_period ON attendance_period_summaries(tenant_id, employee_id, period_start, period_end)
+CREATE INDEX IF NOT EXISTS idx_attendance_period_summary_period ON attendance_period_summaries(period_start, period_end)
+CREATE INDEX IF NOT EXISTS idx_attendance_period_summary_status ON attendance_period_summaries(status)
+CREATE INDEX IF NOT EXISTS idx_attendance_period_summaries_tenant ON attendance_period_summaries(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_period_summaries_uid ON attendance_period_summaries(uid)
+
+-- Indexes for 打卡记录
+CREATE INDEX IF NOT EXISTS idx_attendance_punch_records_employee_id ON attendance_punch_records(employee_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_punch_records_org_id ON attendance_punch_records(org_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_punch_record_employee_time ON attendance_punch_records(employee_id, punch_time)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_punch_record_source_external ON attendance_punch_records(tenant_id, source, external_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_punch_record_client_uuid ON attendance_punch_records(tenant_id, client_uuid)
+CREATE INDEX IF NOT EXISTS idx_attendance_punch_record_punch_time ON attendance_punch_records(punch_time)
+CREATE INDEX IF NOT EXISTS idx_attendance_punch_records_tenant ON attendance_punch_records(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_punch_records_uid ON attendance_punch_records(uid)
+
+-- Indexes for 打卡规则
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_punch_rule_code ON attendance_punch_rules(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_attendance_punch_rule_org ON attendance_punch_rules(org_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_punch_rule_status ON attendance_punch_rules(status)
+CREATE INDEX IF NOT EXISTS idx_attendance_punch_rules_name ON attendance_punch_rules(name)
+CREATE INDEX IF NOT EXISTS idx_attendance_punch_rules_tenant ON attendance_punch_rules(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_punch_rules_uid ON attendance_punch_rules(uid)
+
+-- Indexes for 日排班
+CREATE INDEX IF NOT EXISTS idx_attendance_schedules_shift_id ON attendance_schedules(shift_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_schedules_org_id ON attendance_schedules(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_schedule_employee_date_seq ON attendance_schedules(tenant_id, employee_id, work_date, seq)
+CREATE INDEX IF NOT EXISTS idx_attendance_schedule_date_group ON attendance_schedules(work_date, group_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_schedule_employee ON attendance_schedules(employee_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_schedules_tenant ON attendance_schedules(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_schedules_uid ON attendance_schedules(uid)
+
+-- Indexes for 轮班模式
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_attendance_shift_patterns_anchor_date ON attendance_shift_patterns(tenant_id, anchor_date)
+CREATE INDEX IF NOT EXISTS idx_attendance_shift_patterns_org_id ON attendance_shift_patterns(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_shift_pattern_group_code ON attendance_shift_patterns(tenant_id, group_id, code)
+CREATE INDEX IF NOT EXISTS idx_attendance_shift_pattern_group ON attendance_shift_patterns(group_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_shift_pattern_status ON attendance_shift_patterns(status)
+CREATE INDEX IF NOT EXISTS idx_attendance_shift_patterns_name ON attendance_shift_patterns(name)
+CREATE INDEX IF NOT EXISTS idx_attendance_shift_patterns_tenant ON attendance_shift_patterns(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_shift_patterns_uid ON attendance_shift_patterns(uid)
+
+-- Indexes for 工时制度
+CREATE INDEX IF NOT EXISTS idx_attendance_work_time_systems_org_id ON attendance_work_time_systems(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_work_time_system_code ON attendance_work_time_systems(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_attendance_work_time_system_type ON attendance_work_time_systems(system_type)
+CREATE INDEX IF NOT EXISTS idx_attendance_work_time_systems_name ON attendance_work_time_systems(name)
+CREATE INDEX IF NOT EXISTS idx_attendance_work_time_systems_tenant ON attendance_work_time_systems(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_work_time_systems_uid ON attendance_work_time_systems(uid)
 
 -- Indexes for 属性定义
 CREATE UNIQUE INDEX IF NOT EXISTS idx_attribute_definition_tenant_code ON attribute_definitions(tenant_id, code)
@@ -10529,6 +11231,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_compliance_requirement_scope ON compliance_
 CREATE INDEX IF NOT EXISTS idx_compliance_requirement_scope ON compliance_requirements(scope_type, scope_id)
 CREATE INDEX IF NOT EXISTS idx_compliance_requirements_tenant ON compliance_requirements(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_compliance_requirements_uid ON compliance_requirements(uid)
+
+-- Indexes for 调休台账
+CREATE INDEX IF NOT EXISTS idx_comp_time_ledgers_employee_id ON comp_time_ledgers(employee_id)
+CREATE INDEX IF NOT EXISTS idx_comp_time_ledgers_org_id ON comp_time_ledgers(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_comp_time_ledger_source_event ON comp_time_ledgers(tenant_id, source_type, source_id, event_type)
+CREATE INDEX IF NOT EXISTS idx_comp_time_ledger_employee_expire ON comp_time_ledgers(employee_id, expire_date)
+CREATE INDEX IF NOT EXISTS idx_comp_time_ledger_effective_date ON comp_time_ledgers(effective_date)
+CREATE INDEX IF NOT EXISTS idx_comp_time_ledgers_tenant ON comp_time_ledgers(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_comp_time_ledgers_uid ON comp_time_ledgers(uid)
 
 -- Indexes for 配置实例
 CREATE INDEX IF NOT EXISTS idx_configuration_structure_hash ON configurations(structure_id, config_hash)
@@ -11626,6 +12337,23 @@ CREATE INDEX IF NOT EXISTS idx_org_unit_legal ON org_unit(legal_entity_id)
 CREATE INDEX IF NOT EXISTS idx_org_unit_security_org ON org_unit(security_org_id)
 CREATE INDEX IF NOT EXISTS idx_org_unit_status ON org_unit(status)
 CREATE INDEX IF NOT EXISTS idx_org_unit_tenant ON org_unit(tenant_id)
+
+-- Indexes for 加班认定记录
+CREATE INDEX IF NOT EXISTS idx_overtime_records_employee_id ON overtime_records(employee_id)
+CREATE INDEX IF NOT EXISTS idx_overtime_records_org_id ON overtime_records(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_overtime_record_source ON overtime_records(tenant_id, employee_id, work_date, source, request_id)
+CREATE INDEX IF NOT EXISTS idx_overtime_record_employee_date ON overtime_records(employee_id, work_date)
+CREATE INDEX IF NOT EXISTS idx_overtime_record_request ON overtime_records(request_id)
+CREATE INDEX IF NOT EXISTS idx_overtime_records_tenant ON overtime_records(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_overtime_records_uid ON overtime_records(uid)
+
+-- Indexes for 加班申请
+CREATE INDEX IF NOT EXISTS idx_overtime_requests_org_id ON overtime_requests(org_id)
+CREATE INDEX IF NOT EXISTS idx_overtime_request_employee ON overtime_requests(employee_id)
+CREATE INDEX IF NOT EXISTS idx_overtime_request_work_date ON overtime_requests(work_date)
+CREATE INDEX IF NOT EXISTS idx_overtime_request_status ON overtime_requests(status)
+CREATE INDEX IF NOT EXISTS idx_overtime_requests_tenant ON overtime_requests(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_overtime_requests_uid ON overtime_requests(uid)
 
 -- Indexes for 包装规格
 CREATE UNIQUE INDEX IF NOT EXISTS uq_pack_specs_code ON pack_specs(tenant_id, code)

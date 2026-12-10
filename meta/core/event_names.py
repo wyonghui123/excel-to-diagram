@@ -181,6 +181,28 @@ SERVICE_REQUEST_COMPLETED = 'service.request_completed'
 #: 自助申请撤销（仅 draft / submitted）
 SERVICE_REQUEST_CANCELLED = 'service.request_cancelled'
 
+# ── [HCM 考勤与假勤 2026-12-10] 考勤 / 假勤 / 加班事件（spec-hcm-attendance-leave §11）──
+#: 打卡记录落账（含离线补卡）
+ATTENDANCE_PUNCH_RECORDED = 'attendance.punch_recorded'
+#: 排班发布
+ATTENDANCE_SCHEDULE_PUBLISHED = 'attendance.schedule_published'
+#: 日结果派生完成（含重算）
+ATTENDANCE_DAILY_RESULT_CALCULATED = 'attendance.daily_result_calculated'
+#: 考勤周期关账
+ATTENDANCE_PERIOD_CLOSED = 'attendance.period_closed'
+#: 薪资输入批次导出
+ATTENDANCE_PAYROLL_EXPORTED = 'attendance.payroll_exported'
+#: 请假申请审批通过（假勤余额扣减触发点）
+ABSENCE_REQUEST_APPROVED = 'absence.request_approved'
+#: 假勤余额发放
+ABSENCE_BALANCE_GRANTED = 'absence.balance_granted'
+#: 加班申请审批通过（认定记录生成触发点）
+OVERTIME_REQUEST_APPROVED = 'overtime.request_approved'
+#: 加班认定记录确认
+OVERTIME_RECORD_CONFIRMED = 'overtime.record_confirmed'
+#: 调休额度入账
+COMP_TIME_EARNED = 'comp_time.earned'
+
 #: 全部已知事件名（平台保留 + 仓内现存），用于 lint / 文档 / 可观测
 ALL_EVENTS = frozenset({
     BO_STATUS_CHANGED,
@@ -247,6 +269,16 @@ ALL_EVENTS = frozenset({
     SERVICE_REQUEST_REJECTED,
     SERVICE_REQUEST_COMPLETED,
     SERVICE_REQUEST_CANCELLED,
+    ATTENDANCE_PUNCH_RECORDED,
+    ATTENDANCE_SCHEDULE_PUBLISHED,
+    ATTENDANCE_DAILY_RESULT_CALCULATED,
+    ATTENDANCE_PERIOD_CLOSED,
+    ATTENDANCE_PAYROLL_EXPORTED,
+    ABSENCE_REQUEST_APPROVED,
+    ABSENCE_BALANCE_GRANTED,
+    OVERTIME_REQUEST_APPROVED,
+    OVERTIME_RECORD_CONFIRMED,
+    COMP_TIME_EARNED,
 })
 
 

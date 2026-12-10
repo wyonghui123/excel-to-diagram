@@ -1,0 +1,465 @@
+# ============================================
+# 加班申请（overtime_request）— HCM 考勤与假勤 M5
+# 依据: docs/specs/spec-hcm-attendance-leave-2026-12-10.md §2.5 / §12.4.2 / §12.8 S18 / S19
+# 定位: 员工提交的加班申请单据（申请时长 / 事由 / 补偿方式），是审批实例的业务投影。
+# 边界:
+#   - ot_type 由 attendance_day_type 映射快照写入（WORKDAY→WEEKDAY / REST→REST_DAY /
+#     HOLIDAY→HOLIDAY），**不可由申请人手选**（§12.8 S18），故 readonly_always。
+#   - status 唯一写者为审批回调（审批实例投影，CAS 推进），业务端不得直接改状态（§12.8 S19）。
+# ============================================
+
+id: overtime_request
+name: 加班申请
+table_name: overtime_requests
+description: 加班申请单（日期、申请时长、加班类型、事由、补偿方式、审批状态）
+display_name_field: work_date
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 加班申请
+  category: core_entity
+  aliases:
+    - 加班申请
+    - 加班单
+    - overtime request
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: employee_id
+    name: 员工
+    type: integer
+    db_column: employee_id
+    required: true
+    description: 申请人（员工引用）
+    semantics:
+      meaning: 员工引用
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: employee_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{employee_no} - {name}"
+        columns:
+          - field: employee_no
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+      clearable: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: work_date
+    name: 加班日期
+    type: date
+    db_column: work_date
+    required: true
+    description: 加班发生的日期（YYYY-MM-DD）
+    semantics:
+      meaning: 加班日期
+      filterable: true
+      filter_type: date
+      filter_label: 加班日期
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: planned_minutes
+    name: 申请时长（分钟）
+    type: integer
+    db_column: planned_minutes
+    required: true
+    description: 申请加班时长（分钟，不得为负）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 申请加班分钟数
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: ot_type
+    name: 加班类型
+    type: string
+    db_column: ot_type
+    required: true
+    max_length: 16
+    description: 加班类型（由 attendance_day_type 映射写入的快照，不可手选）
+    enum_values:
+      - value: WEEKDAY
+        label: 工作日加班
+        color: primary
+      - value: REST_DAY
+        label: 休息日加班
+        color: warning
+      - value: HOLIDAY
+        label: 法定节假日加班
+        color: danger
+    value_help:
+      source:
+        type: enum
+        enum_type_id: overtime_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      readonly_always: true
+      meaning: 加班类型（日期类型映射快照）
+      filterable: true
+      filter_type: enum
+      filter_label: 加班类型
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+      readonly: true
+      fieldGroup: 加班信息
+      fieldGroupPosition: 40
+
+  - id: comp_type
+    name: 补偿方式
+    type: string
+    db_column: comp_type
+    required: true
+    max_length: 16
+    default: PAY
+    description: 加班补偿方式（加班费 / 调休）
+    enum_values:
+      - value: PAY
+        label: 加班费
+        color: success
+        is_initial: true
+      - value: COMP_TIME
+        label: 调休
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: overtime_comp_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 加班补偿方式
+      filterable: true
+      filter_type: enum
+      filter_label: 补偿方式
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 加班信息
+      fieldGroupPosition: 50
+
+  - id: reason
+    name: 加班事由
+    type: string
+    db_column: reason
+    nullable: true
+    max_length: 500
+    description: 加班事由说明（可空，最长 500 字符）
+    semantics:
+      meaning: 加班事由
+      data_category: text
+      searchable: true
+    ui:
+      widget: textarea
+      fieldGroup: 加班信息
+      fieldGroupPosition: 60
+      hidden_in_list: true
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 归属组织；空表示全局共享
+    semantics:
+      meaning: 归属组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+        placeholder: "全局共享"
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 200
+
+  - id: status
+    name: 审批状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    description: 审批状态（审批实例投影，唯一写者为审批回调，业务端不可直接修改）
+    enum_values:
+      - value: DRAFT
+        label: 草稿
+        color: info
+      - value: SUBMITTED
+        label: 已提交
+        color: warning
+      - value: APPROVED
+        label: 已通过
+        color: success
+      - value: REJECTED
+        label: 已驳回
+        color: danger
+      - value: CANCELLED
+        label: 已取消
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: overtime_request_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      readonly_always: true
+      meaning: 加班申请审批状态
+      filterable: true
+      filter_type: enum
+      filter_label: 审批状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+      readonly: true
+      fieldGroup: 审批
+      fieldGroupPosition: 210
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [employee_id]
+    name: idx_overtime_request_employee
+  - fields: [work_date]
+    name: idx_overtime_request_work_date
+  - fields: [status]
+    name: idx_overtime_request_status
+
+relations:
+  - id: overtime_request_to_employee
+    name: 员工
+    type: reference
+    target: employee
+    source_field: employee_id
+    target_field: id
+    cardinality: N:1
+    description: 申请人引用（必填；真外键）
+  - id: overtime_request_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 归属组织引用（可空；真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 加班申请
+    columns:
+      - field: employee_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: employee
+        display_field: name
+      - field: work_date
+        width: 130
+        sortable: true
+        filterable: true
+        filter_type: date
+      - field: planned_minutes
+        width: 130
+      - field: ot_type
+        width: 140
+        filterable: true
+        filter_type: select
+      - field: comp_type
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: org_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: org
+        display_field: name
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [reason]
+    actions:
+      - id: create
+        label: 新建加班申请
+        icon: plus
+        type: primary
+        permission: overtime_request:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: work_date
+      order: desc
+  form:
+    title: 加班申请信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [employee_id, work_date]
+          - fields: [planned_minutes, comp_type]
+      - title: 加班信息
+        columns:
+          - fields: [ot_type]
+          - fields: [reason]
+      - title: 归属与状态
+        columns:
+          - fields: [org_id, status]
+  detail:
+    layout: tabs
+    title: 加班申请详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - employee_id
+          - work_date
+          - planned_minutes
+          - ot_type
+          - comp_type
+          - reason
+      - id: status
+        label: 归属与状态
+        type: fields
+        fields: [org_id, status]
+
+category_config:
+  create_permission: overtime_request:create
+  update_permission: overtime_request:update
+  delete_permission: overtime_request:delete
+  owner_auto_permission: false

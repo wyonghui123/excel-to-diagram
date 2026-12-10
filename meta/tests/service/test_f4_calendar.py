@@ -343,10 +343,15 @@ class TestBuild:
 # 5. 例外日（FR-005 / FR-006）
 # ────────────────────────────────────────
 class TestCalendarDay:
-    def test_day_type_two_values_only(self):
-        """P6 Standard 语义: 无记录即标准，故只需 holiday/workday 两值"""
+    def test_day_type_three_values_only(self):
+        """无记录即标准；例外值为 statutory_holiday / holiday / workday
+
+        statutory_holiday 由 HCM 考勤 3.0 倍率口径追加
+        （spec-hcm-attendance-leave-2026-12-10 §2.1 / §11 S2）。
+        """
         f = _fields('calendar_day.yaml')['day_type']
-        assert [e['value'] for e in f['enum_values']] == ['holiday', 'workday']
+        assert [e['value'] for e in f['enum_values']] == [
+            'statutory_holiday', 'holiday', 'workday']
         assert f['required'] is True
 
     def test_date_declared_as_pure_date(self):

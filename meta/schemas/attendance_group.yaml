@@ -1,0 +1,609 @@
+# ============================================
+# 考勤组（attendance_group）— HCM 考勤与假勤 M1
+# 依据: docs/specs/spec-hcm-attendance-leave-2026-12-10.md §2.1 / §6.4 / §12.4.1
+# 定位: 员工考勤归属单元，绑定工时制度、默认班次、节假日日历与打卡规则。
+# 边界:
+#   - default_shift_id 只是缺省值，实际排班以 attendance_schedule 为准（§11 S11）。
+#   - approval_policy_id 无 approval_policy 对象，仅存整数引用，不建关系。
+# 唯一键: U(tenant_id, code)；删除被成员 / 日排班 / 轮班模式引用时拒绝。
+# ============================================
+
+id: attendance_group
+name: 考勤组
+table_name: attendance_groups
+description: 员工考勤组（类型、工时制度、默认班次、日历与打卡规则绑定）
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 考勤组
+  category: core_entity
+  aliases:
+    - 考勤组
+    - attendance group
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: attendance_group_members
+      foreign_key: group_id
+      message: 该考勤组仍有成员记录，请先移除成员后再删除
+    - table: attendance_schedules
+      foreign_key: group_id
+      message: 该考勤组仍被日排班引用，请先处理排班后再删除
+    - table: attendance_shift_patterns
+      foreign_key: group_id
+      message: 该考勤组仍被轮班模式引用，请先处理轮班模式后再删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 考勤组编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 40
+    pattern: "^[A-Z][A-Z0-9_]*$"
+    description: 考勤组编码（租户内唯一）
+    semantics:
+      meaning: 考勤组业务代码
+      business_key: true
+      pattern: "^[A-Z][A-Z0-9_]*$"
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: name
+    name: 考勤组名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 128
+    description: 考勤组名称
+    semantics:
+      meaning: 考勤组显示名称
+      display_name: true
+      data_category: text
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: group_type
+    name: 考勤组类型
+    type: string
+    db_column: group_type
+    required: true
+    max_length: 16
+    default: FIXED
+    description: 考勤组类型（固定班制 / 排班制 / 自由班制 / 外勤）
+    enum_values:
+      - value: FIXED
+        label: 固定班制
+        color: primary
+        is_initial: true
+      - value: ROSTER
+        label: 排班制
+        color: info
+      - value: FREE
+        label: 自由班制
+        color: warning
+      - value: FIELD
+        label: 外勤
+        color: success
+    value_help:
+      source:
+        type: enum
+        enum_type_id: attendance_group_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 考勤组类型
+      filterable: true
+      filter_type: enum
+      filter_label: 考勤组类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: work_time_system_id
+    name: 工时制度
+    type: integer
+    db_column: work_time_system_id
+    required: true
+    description: 工时制度引用（attendance_work_time_system）
+    semantics:
+      meaning: 工时制度引用
+      display:
+        type: association
+        target_type: attendance_work_time_system
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: attendance_work_time_system
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 制度编码
+            width: 140
+          - field: name
+            label: 制度名称
+            width: 200
+    ui:
+      widget: select
+      relation: attendance_work_time_system
+      multiple: false
+      clearable: false
+      fieldGroup: 规则引用
+      fieldGroupPosition: 40
+
+  - id: default_shift_id
+    name: 默认班次
+    type: integer
+    db_column: default_shift_id
+    nullable: true
+    description: 默认班次（固定班制使用）；仅缺省值，实际排班以日排班为准
+    semantics:
+      meaning: 默认班次引用
+      display:
+        type: association
+        target_type: shift
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: shift
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 班次编码
+            width: 140
+          - field: name
+            label: 班次名称
+            width: 180
+    ui:
+      widget: select
+      relation: shift
+      multiple: false
+      clearable: true
+      fieldGroup: 规则引用
+      fieldGroupPosition: 50
+
+  - id: calendar_id
+    name: 节假日日历
+    type: integer
+    db_column: calendar_id
+    nullable: true
+    description: 节假日日历引用（复用 calendar）
+    semantics:
+      meaning: 节假日日历引用
+      display:
+        type: association
+        target_type: calendar
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: calendar
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 日历编码
+            width: 140
+          - field: name
+            label: 日历名称
+            width: 200
+    ui:
+      widget: select
+      relation: calendar
+      multiple: false
+      clearable: true
+      fieldGroup: 规则引用
+      fieldGroupPosition: 60
+
+  - id: punch_rule_id
+    name: 打卡规则
+    type: integer
+    db_column: punch_rule_id
+    nullable: true
+    description: 打卡规则引用（attendance_punch_rule）
+    semantics:
+      meaning: 打卡规则引用
+      display:
+        type: association
+        target_type: attendance_punch_rule
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: attendance_punch_rule
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 规则编码
+            width: 140
+          - field: name
+            label: 规则名称
+            width: 200
+    ui:
+      widget: select
+      relation: attendance_punch_rule
+      multiple: false
+      clearable: true
+      fieldGroup: 规则引用
+      fieldGroupPosition: 70
+
+  - id: approval_policy_id
+    name: 审批策略
+    type: integer
+    db_column: approval_policy_id
+    nullable: true
+    description: 审批策略 ID（无 approval_policy 对象，仅存整数引用，不建关系）
+    semantics:
+      meaning: 审批策略引用（弱引用）
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 规则引用
+      fieldGroupPosition: 80
+
+  - id: effective_from
+    name: 生效起始
+    type: date
+    db_column: effective_from
+    nullable: true
+    description: 生效起始日（含）；空表示立即生效
+    semantics:
+      meaning: 生效起始日期
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 90
+
+  - id: effective_to
+    name: 生效截止
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 生效截止日（含）；空表示长期有效
+    semantics:
+      meaning: 生效截止日期
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 100
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 归属组织；空表示全局共享考勤组
+    semantics:
+      meaning: 归属组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+        placeholder: "全局共享"
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 110
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: DRAFT
+    description: 考勤组状态（草稿 / 启用 / 停用）
+    enum_values:
+      - value: DRAFT
+        label: 草稿
+        color: info
+        is_initial: true
+      - value: ACTIVE
+        label: 启用
+        color: success
+      - value: INACTIVE
+        label: 停用
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: attendance_group_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 考勤组状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 归属
+      fieldGroupPosition: 120
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: uq_attendance_group_code
+  - fields: [group_type]
+    name: idx_attendance_group_type
+  - fields: [status]
+    name: idx_attendance_group_status
+
+relations:
+  - id: attendance_group_to_work_time_system
+    name: 工时制度
+    type: reference
+    target: attendance_work_time_system
+    source_field: work_time_system_id
+    target_field: id
+    cardinality: N:1
+    description: 工时制度引用（真外键）
+  - id: attendance_group_to_default_shift
+    name: 默认班次
+    type: reference
+    target: shift
+    source_field: default_shift_id
+    target_field: id
+    cardinality: N:1
+    description: 默认班次引用（可空；真外键）
+  - id: attendance_group_to_calendar
+    name: 节假日日历
+    type: reference
+    target: calendar
+    source_field: calendar_id
+    target_field: id
+    cardinality: N:1
+    description: 节假日日历引用（可空；真外键）
+  - id: attendance_group_to_punch_rule
+    name: 打卡规则
+    type: reference
+    target: attendance_punch_rule
+    source_field: punch_rule_id
+    target_field: id
+    cardinality: N:1
+    description: 打卡规则引用（可空；真外键）
+  - id: attendance_group_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 归属组织引用（可空；真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 考勤组
+    columns:
+      - field: code
+        width: 150
+        sortable: true
+      - field: name
+        width: 180
+        sortable: true
+      - field: group_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: work_time_system_id
+        width: 180
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: attendance_work_time_system
+        display_field: name
+      - field: org_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: org
+        display_field: name
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [code, name]
+    actions:
+      - id: create
+        label: 新建考勤组
+        icon: plus
+        type: primary
+        permission: attendance_group:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: code
+      order: asc
+  form:
+    title: 考勤组信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [group_type, status]
+      - title: 规则引用
+        columns:
+          - fields: [work_time_system_id, default_shift_id]
+          - fields: [calendar_id, punch_rule_id]
+          - fields: [approval_policy_id]
+      - title: 有效期
+        columns:
+          - fields: [effective_from, effective_to]
+      - title: 归属
+        columns:
+          - fields: [org_id]
+  detail:
+    layout: tabs
+    title: 考勤组详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, group_type, status, org_id]
+      - id: rules
+        label: 规则与有效期
+        type: fields
+        fields:
+          - work_time_system_id
+          - default_shift_id
+          - calendar_id
+          - punch_rule_id
+          - approval_policy_id
+          - effective_from
+          - effective_to
+
+category_config:
+  create_permission: attendance_group:create
+  update_permission: attendance_group:update
+  delete_permission: attendance_group:delete
+  owner_auto_permission: false

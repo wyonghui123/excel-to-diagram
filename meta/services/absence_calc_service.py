@@ -1,0 +1,213 @@
+# -*- coding: utf-8 -*-
+"""HCM 假勤账户体系核心服务（M4，S4 — absence_calc）。
+
+依据: docs/specs/spec-hcm-attendance-leave-2026-12-10.md §2.4 / §4.4 / K3 / K10
+      事件驱动 append-only 账本；余额读时 SUM 派生，不建可写余额表
+
+口径:
+  · absence_ledger 是账户事实，唯一写入方式 = 追加事件行。
+  · 事件类型: GRANT(+应计) / USE(-请假) / EXPIRE(-过期) / ADJUST(±调整)
+              / REVERSE(-冲销前一笔) / ENCASH(-折现)
+  · 余额读时 = SELECT SUM(signed_quantity) FROM absence_ledger
+              WHERE plan_id=? AND employee_id=? AND event_type NOT IN ('REVERSE')
+              UNION 再减去 REVERSE 数量（最简实现：正负号直接 SUM）
+  · 审批通过 absence_request APPROVED → 写 absence_ledger.USE
+  · 余额不足时拒绝 USE 事件（返回 INSUFFICIENT_BALANCE）
+  · 纯函数风格，接收 sqlite3.Connection，不建连接、不 commit
+"""
+from __future__ import annotations
+
+import sqlite3
+from datetime import datetime
+from typing import Any, Dict, Optional
+
+
+# ---------------------------------------------------------------------------
+# 事件常量（与 enum absence_event_type 保持一致）
+# ---------------------------------------------------------------------------
+
+EVENT_GRANT = 'GRANT'
+EVENT_USE = 'USE'
+EVENT_EXPIRE = 'EXPIRE'
+EVENT_ADJUST = 'ADJUST'
+EVENT_REVERSE = 'REVERSE'
+EVENT_ENCASH = 'ENCASH'
+
+#: 正数/负数事件量纲（quantity 直接落；读时乘 sign）
+_EVENT_SIGN = {
+    EVENT_GRANT: 1,
+    EVENT_USE: -1,
+    EVENT_EXPIRE: -1,
+    EVENT_ADJUST: None,   # quantity 已带符号
+    EVENT_REVERSE: -1,    # 对冲前一笔
+    EVENT_ENCASH: -1,
+}
+
+
+# ---------------------------------------------------------------------------
+# 余额读时派生（K3 / K10：不建可写余额表）
+# ---------------------------------------------------------------------------
+
+def read_balance(
+    conn: sqlite3.Connection,
+    tenant_id: int,
+    employee_id: int,
+    plan_id: int,
+    event_type: Optional[str] = None,
+) -> float:
+    """读时计算某员工某账户的当前余额。
+
+    Args:
+        event_type: 若非空，只统计特定事件（调试用）。
+
+    Returns:
+        余额（单位 = 计划单位；DAY 或 HOUR，由调用方按 absence_plan.unit 解释）。
+    """
+    sql = (
+        'SELECT COALESCE(SUM('
+        'CASE event_type '
+        f"WHEN '{EVENT_GRANT}' THEN quantity * 1 "
+        f"WHEN '{EVENT_USE}' THEN quantity * -1 "
+        f"WHEN '{EVENT_EXPIRE}' THEN quantity * -1 "
+        f"WHEN '{EVENT_REVERSE}' THEN quantity * -1 "
+        f"WHEN '{EVENT_ENCASH}' THEN quantity * -1 "
+        'ELSE quantity END'
+        '), 0) FROM absence_ledgers '
+        'WHERE tenant_id=? AND employee_id=? AND plan_id=?'
+    )
+    params: list = [tenant_id, employee_id, plan_id]
+    if event_type:
+        sql += ' AND event_type=?'
+        params.append(event_type)
+    cur = conn.execute(sql, params)
+    row = cur.fetchone()
+    return float(row[0]) if row else 0.0
+
+
+# ---------------------------------------------------------------------------
+# 事件追加
+# ---------------------------------------------------------------------------
+
+def append_event(
+    conn: sqlite3.Connection,
+    tenant_id: int,
+    employee_id: int,
+    plan_id: int,
+    event_type: str,
+    quantity: float,
+    source_type: str = 'MANUAL',
+    source_id: Optional[int] = None,
+    notes: Optional[str] = None,
+    run_date: Optional[str] = None,
+) -> Dict[str, Any]:
+    """向 absence_ledger 追加一条事件行。
+
+    Returns:
+        {'ledger_id': n, 'balance_after': float}
+
+    Raises:
+        ValueError: event_type 未知 / 余额不足（USE/EXPIRY 等扣减事件）。
+    """
+    if event_type not in _EVENT_SIGN:
+        raise ValueError(f'unknown event_type: {event_type}')
+
+    # 余额门禁（扣减事件需余额 >= quantity）
+    if _EVENT_SIGN[event_type] == -1:
+        balance = read_balance(conn, tenant_id, employee_id, plan_id)
+        if balance < quantity:
+            raise ValueError(
+                f'INSUFFICIENT_BALANCE: plan={plan_id} '
+                f'employee={employee_id} balance={balance} '
+                f'< {quantity}')
+
+    run_date = run_date or datetime.now().isoformat()
+
+    cur = conn.execute(
+        'INSERT INTO absence_ledgers '
+        '(tenant_id, employee_id, plan_id, event_type, quantity, '
+        ' source_type, source_id, notes, event_date) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        (tenant_id, employee_id, plan_id, event_type, quantity,
+         source_type, source_id, notes, run_date),
+    )
+    ledger_id = cur.lastrowid
+    balance_after = read_balance(conn, tenant_id, employee_id, plan_id)
+    return {'ledger_id': ledger_id, 'balance_after': balance_after}
+
+
+# ---------------------------------------------------------------------------
+# 审批回调：absence_request APPROVED → ledger.USE
+# ---------------------------------------------------------------------------
+
+def on_request_approved(
+    conn: sqlite3.Connection,
+    tenant_id: int,
+    request_id: int,
+) -> Dict[str, Any]:
+    """审批通过回调：从 absence_request + absence_request_day 汇总
+    quantity → 查 absence_plan → 写 ledger.USE。
+
+    Returns:
+        {'ledger_id': n, 'balance_after': float, 'total_quantity': float}
+    """
+    # 查 request 基本信息 → absence_type → absence_plan
+    request = conn.execute(
+        'SELECT r.employee_id, r.total_quantity, r.approver_id '
+        'FROM absence_requests r '
+        'WHERE r.tenant_id=? AND r.id=? LIMIT 1',
+        (tenant_id, request_id),
+    ).fetchone()
+    if not request:
+        raise ValueError(f'absence_request {request_id} not found')
+    employee_id = request[0]
+    quantity = request[1]
+
+    # 查 absence_plan（用 absence_type_id 匹配 FK → absence_types）
+    plan = conn.execute(
+        'SELECT p.id FROM absence_plans p '
+        'JOIN absence_requests r ON r.id=? '
+        'WHERE p.tenant_id=? AND p.absence_type_id=r.absence_type_id '
+        'LIMIT 1',
+        (request_id, tenant_id),
+    ).fetchone()
+    if not plan:
+        raise ValueError(
+            f'no absence_plan matches absence_type_id for request={request_id}')
+    plan_id = plan[0]
+
+    return append_event(
+        conn=conn,
+        tenant_id=tenant_id,
+        employee_id=employee_id,
+        plan_id=plan_id,
+        event_type=EVENT_USE,
+        quantity=float(quantity),
+        source_type='REQUEST',
+        source_id=request_id,
+        notes=f'absence_request#{request_id} APPROVED',
+    )
+
+
+# ---------------------------------------------------------------------------
+# 应计（年/月任务调用）
+# ---------------------------------------------------------------------------
+
+def grant_accrual(
+    conn: sqlite3.Connection,
+    tenant_id: int,
+    employee_id: int,
+    plan_id: int,
+    quantity: float,
+    run_date: Optional[str] = None,
+) -> Dict[str, Any]:
+    """执行应计任务：写入 absence_ledger.GRANT。"""
+    return append_event(
+        conn=conn,
+        tenant_id=tenant_id,
+        employee_id=employee_id,
+        plan_id=plan_id,
+        event_type=EVENT_GRANT,
+        quantity=float(quantity),
+        source_type='ACCRUAL_JOB',
+        run_date=run_date,
+    )

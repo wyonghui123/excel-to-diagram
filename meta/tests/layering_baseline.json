@@ -371,6 +371,11 @@
           "^self_service_",
           "^compliance_record_service$",
           "^external_worker",
+          "^attendance_",
+          "^absence_",
+          "^overtime_",
+          "^comp_time_",
+          "^payroll_input_",
           "^person_credential_service$",
           "^person_document_type_registry$",
           "^certificate_templates$",
@@ -424,7 +429,12 @@
           "^timesheet",
           "^security_access",
           "^do_not_rehire",
-          "^classification_review"
+          "^classification_review",
+          "^attendance_",
+          "^absence_",
+          "^overtime_",
+          "^comp_time_",
+          "^payroll_input_"
         ]
       },
       "D09": {
@@ -1507,12 +1517,6 @@
         "owner": "platform",
         "since": "2026-12-09"
       },
-      "pickup": {
-        "domain": "D03",
-        "layer": "L4",
-        "owner": "platform",
-        "since": "2026-12-09"
-      },
       "preview": {
         "domain": "P06",
         "layer": "L0",
@@ -1920,6 +1924,18 @@
         "layer": "L0",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "attendance": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-10"
+      },
+      "absence": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-10"
       }
     },
     "schema_domain_exceptions": [],
@@ -2190,6 +2206,11 @@
           "^employee_service",
           "^employee_compliance_service",
           "^compliance_record_service$",
+          "^attendance_",
+          "^absence_",
+          "^overtime_",
+          "^comp_time_",
+          "^payroll_input_",
           "^employee_mobility_service$",
           "^employee_lifecycle",
           "^employee_self_service_service$",

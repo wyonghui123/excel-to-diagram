@@ -1,0 +1,446 @@
+# ============================================
+# 轮班模式（attendance_shift_pattern）— HCM 考勤与假勤 M1
+# 依据: docs/specs/spec-hcm-attendance-leave-2026-12-10.md §2.6 / §6.6 / §11 S11 / §12.4.1
+# 定位: 考勤组内按固定天数循环的班次模式，供排班推导生成日排班。
+# 边界:
+#   - pattern_json 必须覆盖 0..cycle_days-1 每个 day_index，且与 cycle_days 一致。
+#   - 同考勤组内 code 唯一。
+# 唯一键: U(tenant_id, group_id, code)。
+# ============================================
+
+id: attendance_shift_pattern
+name: 轮班模式
+table_name: attendance_shift_patterns
+description: 考勤组轮班模式（循环天数、每日班次编排、生效区间）
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 轮班模式
+  category: core_entity
+  aliases:
+    - 轮班模式
+    - 倒班模式
+    - shift pattern
+
+deletion_policy:
+  mode: restrict
+  restrict_on:
+    - table: attendance_schedules
+      foreign_key: pattern_id
+      message: 该轮班模式已生成日排班，请先处理相关排班后再删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: group_id
+    name: 考勤组
+    type: integer
+    db_column: group_id
+    required: true
+    description: 考勤组引用（attendance_group）
+    semantics:
+      meaning: 所属考勤组
+      display:
+        type: association
+        target_type: attendance_group
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: attendance_group
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 考勤组编码
+            width: 140
+          - field: name
+            label: 考勤组名称
+            width: 200
+    ui:
+      widget: select
+      relation: attendance_group
+      multiple: false
+      clearable: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: code
+    name: 模式编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 40
+    pattern: "^[A-Z][A-Z0-9_]*$"
+    description: 轮班模式编码（同一考勤组内唯一）
+    semantics:
+      meaning: 轮班模式业务代码
+      business_key: true
+      pattern: "^[A-Z][A-Z0-9_]*$"
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: name
+    name: 模式名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 128
+    description: 轮班模式名称
+    semantics:
+      meaning: 轮班模式显示名称
+      display_name: true
+      data_category: text
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: cycle_days
+    name: 循环天数
+    type: integer
+    db_column: cycle_days
+    required: true
+    description: 循环周期天数（需与 pattern_json 覆盖的 day_index 数量一致）
+    constraints:
+      numeric_range:
+        gte: 1
+    semantics:
+      meaning: 循环周期天数
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: anchor_date
+    name: 锚定日期
+    type: date
+    db_column: anchor_date
+    required: true
+    description: 循环起点日期（该日对应 day_index = 0）
+    semantics:
+      meaning: 循环锚定日期
+      business_key: true
+    ui:
+      widget: date
+      fieldGroup: 基本信息
+      fieldGroupPosition: 50
+
+  - id: pattern_json
+    name: 循环编排
+    type: json
+    db_column: pattern_json
+    required: true
+    description: 循环编排数组，必须覆盖 0..cycle_days-1 每个 day_index
+    semantics:
+      meaning: 每日班次循环编排
+      json_contract:
+        type: array
+        min_items: 1
+        items:
+          type: object
+          required: [day_index, shift_id, is_rest]
+          properties:
+            day_index:
+              type: integer
+              minimum: 0
+              description: 循环内日序号（0 基，须连续覆盖 0..cycle_days-1）
+            shift_id:
+              type: integer
+              nullable: true
+              description: 班次 ID；休息日为空
+            is_rest:
+              type: boolean
+              description: 是否休息日
+        invariant: "必须覆盖每个 day_index（0..cycle_days-1），且不重复"
+    ui:
+      widget: textarea
+      fieldGroup: 循环编排
+      fieldGroupPosition: 60
+
+  - id: effective_from
+    name: 生效起始
+    type: date
+    db_column: effective_from
+    nullable: true
+    description: 生效起始日（含）；空表示立即生效
+    semantics:
+      meaning: 生效起始日期
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 70
+
+  - id: effective_to
+    name: 生效截止
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 生效截止日（含）；空表示长期有效
+    semantics:
+      meaning: 生效截止日期
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 80
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 归属组织；空表示全局共享
+    semantics:
+      meaning: 归属组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+        placeholder: "全局共享"
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 90
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: DRAFT
+    description: 轮班模式状态（草稿 / 启用 / 停用）
+    enum_values:
+      - value: DRAFT
+        label: 草稿
+        color: info
+        is_initial: true
+      - value: ACTIVE
+        label: 启用
+        color: success
+      - value: INACTIVE
+        label: 停用
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: shift_pattern_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 轮班模式状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 归属
+      fieldGroupPosition: 100
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [group_id, code]
+    unique: true
+    name: uq_attendance_shift_pattern_group_code
+  - fields: [group_id]
+    name: idx_attendance_shift_pattern_group
+  - fields: [status]
+    name: idx_attendance_shift_pattern_status
+
+relations:
+  - id: attendance_shift_pattern_to_group
+    name: 考勤组
+    type: reference
+    target: attendance_group
+    source_field: group_id
+    target_field: id
+    cardinality: N:1
+    description: 所属考勤组（真外键）
+  - id: attendance_shift_pattern_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 归属组织引用（可空；真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 轮班模式
+    columns:
+      - field: group_id
+        width: 200
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: attendance_group
+        display_field: name
+      - field: code
+        width: 150
+        sortable: true
+      - field: name
+        width: 180
+        sortable: true
+      - field: cycle_days
+        width: 110
+      - field: anchor_date
+        width: 130
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: org_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: org
+        display_field: name
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [code, name]
+    actions:
+      - id: create
+        label: 新建轮班模式
+        icon: plus
+        type: primary
+        permission: attendance_shift_pattern:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: code
+      order: asc
+  form:
+    title: 轮班模式信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [group_id, code]
+          - fields: [name, cycle_days]
+          - fields: [anchor_date, status]
+      - title: 循环编排
+        columns:
+          - fields: [pattern_json]
+      - title: 有效期与归属
+        columns:
+          - fields: [effective_from, effective_to]
+          - fields: [org_id]
+  detail:
+    layout: tabs
+    title: 轮班模式详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [group_id, code, name, cycle_days, anchor_date, status, org_id]
+      - id: pattern
+        label: 循环编排
+        type: fields
+        fields: [pattern_json, effective_from, effective_to]
+
+category_config:
+  create_permission: attendance_shift_pattern:create
+  update_permission: attendance_shift_pattern:update
+  delete_permission: attendance_shift_pattern:delete
+  owner_auto_permission: false

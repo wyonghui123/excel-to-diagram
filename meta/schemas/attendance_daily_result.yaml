@@ -1,0 +1,672 @@
+# ============================================
+# 日考勤结果（attendance_daily_result）— HCM 考勤与假勤 M5
+# 依据: docs/specs/spec-hcm-attendance-leave-2026-12-10.md §2.6 / §12.4.2 / §12.8 S22 / S23
+# 定位: 员工单日考勤计算结果（打卡首末、工时指标、结果状态、计算版本）。
+#
+# 口径:
+#   · ot_minutes 只聚合 overtime_records.approved_minutes（status=CONFIRMED），不得由打卡推算。
+#   · leave_minutes 只从 absence_request_day 单点换算（按当日覆盖区间折算分钟）。
+#   · 重算不删行、不重置：同一 (employee_id, work_date) 只递增 calc_version 并刷新 calc_at，
+#     以版本号支撑幂等重算与审计追溯。
+# ============================================
+
+id: attendance_daily_result
+name: 日考勤结果
+table_name: attendance_daily_results
+description: 员工单日考勤结果（打卡首末、工时指标、结果状态、计算版本）
+display_name_field: work_date
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 日考勤计算结果
+  category: core_entity
+  aliases:
+    - 日考勤结果
+    - 每日考勤
+    - daily attendance result
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: employee_id
+    name: 员工
+    type: integer
+    db_column: employee_id
+    required: true
+    description: 考勤员工
+    semantics:
+      meaning: 员工引用
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: employee_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{employee_no} - {name}"
+        columns:
+          - field: employee_no
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+      clearable: false
+      fieldGroup: 人员与日期
+      fieldGroupPosition: 10
+
+  - id: work_date
+    name: 考勤日期
+    type: date
+    db_column: work_date
+    required: true
+    description: 考勤日期（YYYY-MM-DD，按 day_start_time 归属）
+    semantics:
+      meaning: 考勤日期
+      filterable: true
+      filter_type: date
+      filter_label: 考勤日期
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 人员与日期
+      fieldGroupPosition: 20
+
+  - id: group_id
+    name: 考勤组
+    type: integer
+    db_column: group_id
+    required: true
+    description: 当期命中的考勤组
+    semantics:
+      meaning: 考勤组引用
+      display:
+        type: association
+        target_type: attendance_group
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: attendance_group
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组编码
+            width: 140
+          - field: name
+            label: 组名称
+            width: 200
+    ui:
+      widget: select
+      relation: attendance_group
+      multiple: false
+      clearable: false
+      fieldGroup: 人员与日期
+      fieldGroupPosition: 30
+
+  - id: schedule_id
+    name: 排班
+    type: integer
+    db_column: schedule_id
+    nullable: true
+    description: 当日排班实例（自由班制可为空）
+    semantics:
+      meaning: 排班实例引用
+      display:
+        type: association
+        target_type: attendance_schedule
+        display_field: work_date
+        placeholder: "无排班"
+    value_help:
+      source:
+        type: bo
+        target_bo: attendance_schedule
+        value_field: id
+        display_field: work_date
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{work_date}"
+        columns:
+          - field: work_date
+            label: 排班日期
+            width: 130
+    ui:
+      widget: select
+      relation: attendance_schedule
+      multiple: false
+      clearable: true
+      fieldGroup: 人员与日期
+      fieldGroupPosition: 40
+
+  - id: first_in_at
+    name: 首次打卡
+    type: datetime
+    db_column: first_in_at
+    nullable: true
+    description: 当日首次上班打卡时间（服务计算）
+    semantics:
+      readonly_always: true
+      meaning: 首次上班打卡时间
+    ui:
+      widget: datetime
+      editable: false
+      readonly: true
+      fieldGroup: 打卡明细
+      fieldGroupPosition: 50
+
+  - id: last_out_at
+    name: 末次打卡
+    type: datetime
+    db_column: last_out_at
+    nullable: true
+    description: 当日末次下班打卡时间（服务计算）
+    semantics:
+      readonly_always: true
+      meaning: 末次下班打卡时间
+    ui:
+      widget: datetime
+      editable: false
+      readonly: true
+      fieldGroup: 打卡明细
+      fieldGroupPosition: 60
+
+  - id: worked_minutes
+    name: 出勤分钟数
+    type: integer
+    db_column: worked_minutes
+    required: true
+    default: 0
+    description: 有效出勤分钟数（服务计算）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      readonly_always: true
+      meaning: 有效出勤分钟数
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 工时指标
+      fieldGroupPosition: 70
+
+  - id: late_minutes
+    name: 迟到分钟数
+    type: integer
+    db_column: late_minutes
+    required: true
+    default: 0
+    description: 迟到分钟数（服务计算）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      readonly_always: true
+      meaning: 迟到分钟数
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 工时指标
+      fieldGroupPosition: 80
+
+  - id: early_leave_minutes
+    name: 早退分钟数
+    type: integer
+    db_column: early_leave_minutes
+    required: true
+    default: 0
+    description: 早退分钟数（服务计算）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      readonly_always: true
+      meaning: 早退分钟数
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 工时指标
+      fieldGroupPosition: 90
+
+  - id: absent_minutes
+    name: 旷工分钟数
+    type: integer
+    db_column: absent_minutes
+    required: true
+    default: 0
+    description: 旷工分钟数（服务计算）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      readonly_always: true
+      meaning: 旷工分钟数
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 工时指标
+      fieldGroupPosition: 100
+
+  - id: ot_minutes
+    name: 加班分钟数
+    type: integer
+    db_column: ot_minutes
+    required: true
+    default: 0
+    description: 当日加班分钟数（只聚合 overtime_records.approved_minutes，不由打卡推算）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      readonly_always: true
+      meaning: 当日加班分钟数（认定记录聚合）
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 工时指标
+      fieldGroupPosition: 110
+
+  - id: leave_minutes
+    name: 请假分钟数
+    type: integer
+    db_column: leave_minutes
+    required: true
+    default: 0
+    description: 当日请假分钟数（只从 absence_request_day 单点换算）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      readonly_always: true
+      meaning: 当日请假分钟数（假勤日明细换算）
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 工时指标
+      fieldGroupPosition: 120
+
+  - id: calc_version
+    name: 计算版本
+    type: integer
+    db_column: calc_version
+    required: true
+    default: 0
+    description: 计算版本号（重算只递增，不删行）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      readonly_always: true
+      meaning: 结果计算版本号
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 结果
+      fieldGroupPosition: 130
+
+  - id: calc_at
+    name: 计算时间
+    type: datetime
+    db_column: calc_at
+    nullable: true
+    description: 最近一次计算完成时间
+    semantics:
+      readonly_always: true
+      meaning: 最近一次计算时间
+    ui:
+      widget: datetime
+      editable: false
+      readonly: true
+      fieldGroup: 结果
+      fieldGroupPosition: 140
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 归属组织；空表示全局共享
+    semantics:
+      meaning: 归属组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+        placeholder: "全局共享"
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 200
+
+  - id: result_status
+    name: 考勤结果状态
+    type: string
+    db_column: result_status
+    required: true
+    max_length: 16
+    description: 当日考勤结果状态（服务判定）
+    enum_values:
+      - value: NORMAL
+        label: 正常
+        color: success
+      - value: LATE
+        label: 迟到
+        color: warning
+      - value: EARLY
+        label: 早退
+        color: warning
+      - value: ABSENT
+        label: 旷工
+        color: danger
+      - value: MISSING_PUNCH
+        label: 缺卡
+        color: danger
+      - value: LEAVE
+        label: 请假
+        color: info
+      - value: HOLIDAY
+        label: 法定节假日
+        color: primary
+      - value: REST
+        label: 休息日
+        color: default
+      - value: FIELD
+        label: 外勤
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: attendance_result_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      readonly_always: true
+      meaning: 当日考勤结果状态
+      filterable: true
+      filter_type: enum
+      filter_label: 考勤结果状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+      readonly: true
+      fieldGroup: 结果
+      fieldGroupPosition: 210
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [employee_id, work_date]
+    name: uq_attendance_daily_result_employee_date
+    unique: true
+  - fields: [work_date, group_id]
+    name: idx_attendance_daily_result_work_date
+  - fields: [result_status]
+    name: idx_attendance_daily_result_status
+
+relations:
+  - id: attendance_daily_result_to_employee
+    name: 员工
+    type: reference
+    target: employee
+    source_field: employee_id
+    target_field: id
+    cardinality: N:1
+    description: 考勤员工引用（必填；真外键）
+  - id: attendance_daily_result_to_group
+    name: 考勤组
+    type: reference
+    target: attendance_group
+    source_field: group_id
+    target_field: id
+    cardinality: N:1
+    description: 命中考勤组引用（必填；真外键）
+  - id: attendance_daily_result_to_schedule
+    name: 排班
+    type: reference
+    target: attendance_schedule
+    source_field: schedule_id
+    target_field: id
+    cardinality: N:1
+    description: 排班实例引用（可空；真外键）
+  - id: attendance_daily_result_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 归属组织引用（可空；真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 日考勤结果
+    columns:
+      - field: employee_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: employee
+        display_field: name
+      - field: work_date
+        width: 130
+        sortable: true
+        filterable: true
+        filter_type: date
+      - field: group_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: attendance_group
+        display_field: name
+      - field: result_status
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: worked_minutes
+        width: 130
+      - field: ot_minutes
+        width: 120
+      - field: late_minutes
+        width: 120
+      - field: absent_minutes
+        width: 120
+      - field: org_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: org
+        display_field: name
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: []
+    actions:
+      - id: create
+        label: 新建日结果
+        icon: plus
+        type: primary
+        permission: attendance_daily_result:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: work_date
+      order: desc
+  form:
+    title: 日考勤结果信息
+    layout: vertical
+    sections:
+      - title: 人员与日期
+        columns:
+          - fields: [employee_id, work_date]
+          - fields: [group_id, schedule_id]
+      - title: 打卡明细
+        columns:
+          - fields: [first_in_at, last_out_at]
+      - title: 工时与结果
+        columns:
+          - fields: [worked_minutes, ot_minutes]
+          - fields: [late_minutes, leave_minutes]
+          - fields: [absent_minutes, result_status]
+          - fields: [calc_version, calc_at]
+          - fields: [org_id]
+  detail:
+    layout: tabs
+    title: 日考勤结果详情
+    tabs:
+      - id: basic
+        label: 人员与打卡
+        type: fields
+        fields: [employee_id, work_date, group_id, schedule_id, first_in_at, last_out_at]
+      - id: metrics
+        label: 工时与结果
+        type: fields
+        fields:
+          - worked_minutes
+          - late_minutes
+          - early_leave_minutes
+          - absent_minutes
+          - ot_minutes
+          - leave_minutes
+          - result_status
+          - calc_version
+          - calc_at
+          - org_id
+
+category_config:
+  create_permission: attendance_daily_result:create
+  update_permission: attendance_daily_result:update
+  delete_permission: attendance_daily_result:delete
+  owner_auto_permission: false

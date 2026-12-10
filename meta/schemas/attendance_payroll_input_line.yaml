@@ -1,0 +1,498 @@
+# ============================================
+# 薪资输入明细行（attendance_payroll_input_line）— HCM 考勤与假勤 M6
+# 依据: docs/specs/spec-hcm-attendance-leave-2026-12-10.md §2.7 / §12.4.2 / §12.8 S24
+# 定位: 薪资输入批次下的行项目（item_code + quantity + unit [+ amount]），按员工 × 薪资项拆行。
+#
+# 口径:
+#   · amount 仅**固定金额项**可填（ATT_NIGHT_SHIFT_ALLOWANCE / ATT_SHIFT_ALLOWANCE /
+#     ATT_FULL_ATTENDANCE / LATE_DEDUCTION）；计算型项必须为空（PAYROLL_AMOUNT_FORBIDDEN）。
+#   · source_type 为代码串（DAILY_RESULT / PERIOD_SUMMARY / OVERTIME / ABSENCE / MANUAL），
+#     因需可扩展故不用枚举；与 source_id 联合定位来源。
+# ============================================
+
+id: attendance_payroll_input_line
+name: 薪资输入明细
+table_name: attendance_payroll_input_lines
+description: 薪资输入明细行（员工、薪资项、数量、单位、固定金额）
+display_name_field: item_code
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 薪资输入明细行
+  category: core_entity
+  aliases:
+    - 薪资输入明细
+    - 考勤薪资行
+    - payroll input line
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: batch_id
+    name: 输入批次
+    type: integer
+    db_column: batch_id
+    required: true
+    description: 所属薪资输入批次
+    semantics:
+      meaning: 薪资输入批次引用
+      display:
+        type: association
+        target_type: attendance_payroll_input
+        display_field: period_start
+    value_help:
+      source:
+        type: bo
+        target_bo: attendance_payroll_input
+        value_field: id
+        display_field: period_start
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{period_start}"
+        columns:
+          - field: period_start
+            label: 周期开始
+            width: 130
+          - field: period_end
+            label: 周期结束
+            width: 130
+    ui:
+      widget: select
+      relation: attendance_payroll_input
+      multiple: false
+      clearable: false
+      fieldGroup: 批次
+      fieldGroupPosition: 10
+
+  - id: employee_id
+    name: 员工
+    type: integer
+    db_column: employee_id
+    required: true
+    description: 明细归属员工
+    semantics:
+      meaning: 员工引用
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: employee_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{employee_no} - {name}"
+        columns:
+          - field: employee_no
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: employee
+      multiple: false
+      clearable: false
+      fieldGroup: 批次
+      fieldGroupPosition: 20
+
+  - id: item_code
+    name: 薪资项
+    type: string
+    db_column: item_code
+    required: true
+    max_length: 32
+    description: 薪资项目编码（考勤工时 / 加班 / 津贴 / 全勤 / 假期 / 扣款）
+    enum_values:
+      - value: ATT_WORK_MINUTES
+        label: 出勤分钟数
+        color: primary
+      - value: ATT_OT_WEEKDAY
+        label: 工作日加班
+        color: warning
+      - value: ATT_OT_REST_DAY
+        label: 休息日加班
+        color: warning
+      - value: ATT_OT_HOLIDAY
+        label: 法定节假日加班
+        color: danger
+      - value: ATT_NIGHT_SHIFT_ALLOWANCE
+        label: 夜班津贴
+        color: info
+      - value: ATT_SHIFT_ALLOWANCE
+        label: 班次津贴
+        color: info
+      - value: ATT_FULL_ATTENDANCE
+        label: 全勤奖
+        color: success
+      - value: LEAVE_PAID_DAYS
+        label: 带薪假天数
+        color: primary
+      - value: LEAVE_UNPAID_DAYS
+        label: 无薪假天数
+        color: default
+      - value: LATE_DEDUCTION
+        label: 迟到扣款
+        color: danger
+    value_help:
+      source:
+        type: enum
+        enum_type_id: payroll_item_code
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 薪资项目编码
+      filterable: true
+      filter_type: enum
+      filter_label: 薪资项
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 薪资项
+      fieldGroupPosition: 30
+
+  - id: quantity
+    name: 数量
+    type: decimal
+    db_column: quantity
+    required: true
+    default: 0
+    description: 数量（按 unit 解释，4 位小数）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 薪资项数量
+    ui:
+      widget: number
+      fieldGroup: 薪资项
+      fieldGroupPosition: 40
+
+  - id: unit
+    name: 计量单位
+    type: string
+    db_column: unit
+    required: true
+    max_length: 16
+    description: 计量单位（分钟 / 小时 / 天 / 金额）
+    enum_values:
+      - value: MINUTE
+        label: 分钟
+        color: default
+      - value: HOUR
+        label: 小时
+        color: info
+      - value: DAY
+        label: 天
+        color: primary
+      - value: AMOUNT
+        label: 金额
+        color: success
+    value_help:
+      source:
+        type: enum
+        enum_type_id: payroll_line_unit
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 计量单位
+      filterable: true
+      filter_type: enum
+      filter_label: 计量单位
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 薪资项
+      fieldGroupPosition: 50
+
+  - id: amount
+    name: 固定金额
+    type: decimal
+    db_column: amount
+    nullable: true
+    description: 固定金额项金额（计算型项必须为空，PAYROLL_AMOUNT_FORBIDDEN）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      readonly_always: true
+      meaning: 固定金额项金额
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 薪资项
+      fieldGroupPosition: 60
+
+  - id: source_type
+    name: 来源类型
+    type: string
+    db_column: source_type
+    nullable: true
+    max_length: 32
+    description: 来源类型代码串（DAILY_RESULT / PERIOD_SUMMARY / OVERTIME / ABSENCE / MANUAL）
+    semantics:
+      meaning: 明细行来源类型
+      data_category: text
+    ui:
+      widget: input
+      fieldGroup: 来源
+      fieldGroupPosition: 70
+
+  - id: source_id
+    name: 来源 ID
+    type: integer
+    db_column: source_id
+    nullable: true
+    description: 来源记录 ID（与 source_type 联合定位）
+    semantics:
+      meaning: 来源记录标识
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 来源
+      fieldGroupPosition: 80
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 归属组织；空表示全局共享
+    semantics:
+      meaning: 归属组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+        placeholder: "全局共享"
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 200
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [batch_id, employee_id, item_code]
+    name: uq_attendance_payroll_input_line_item
+    unique: true
+  - fields: [batch_id, employee_id]
+    name: idx_attendance_payroll_input_line_employee
+  - fields: [item_code]
+    name: idx_attendance_payroll_input_line_item
+
+relations:
+  - id: attendance_payroll_input_line_to_batch
+    name: 输入批次
+    type: reference
+    target: attendance_payroll_input
+    source_field: batch_id
+    target_field: id
+    cardinality: N:1
+    description: 所属薪资输入批次引用（必填；真外键）
+  - id: attendance_payroll_input_line_to_employee
+    name: 员工
+    type: reference
+    target: employee
+    source_field: employee_id
+    target_field: id
+    cardinality: N:1
+    description: 明细归属员工引用（必填；真外键）
+  - id: attendance_payroll_input_line_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 归属组织引用（可空；真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 薪资输入明细
+    columns:
+      - field: batch_id
+        width: 180
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: attendance_payroll_input
+        display_field: period_start
+      - field: employee_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: employee
+        display_field: name
+      - field: item_code
+        width: 180
+        filterable: true
+        filter_type: select
+      - field: quantity
+        width: 110
+      - field: unit
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: amount
+        width: 120
+      - field: source_type
+        width: 130
+      - field: org_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: org
+        display_field: name
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: []
+    actions:
+      - id: create
+        label: 新增明细行
+        icon: plus
+        type: primary
+        permission: attendance_payroll_input_line:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: item_code
+      order: asc
+  form:
+    title: 薪资输入明细信息
+    layout: vertical
+    sections:
+      - title: 批次与人员
+        columns:
+          - fields: [batch_id, employee_id]
+      - title: 薪资项
+        columns:
+          - fields: [item_code, unit]
+          - fields: [quantity]
+      - title: 来源与归属
+        columns:
+          - fields: [source_type, source_id]
+          - fields: [org_id]
+  detail:
+    layout: tabs
+    title: 薪资输入明细详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [batch_id, employee_id, item_code, quantity, unit, amount, source_type, source_id, org_id]
+
+category_config:
+  create_permission: attendance_payroll_input_line:create
+  update_permission: attendance_payroll_input_line:update
+  delete_permission: attendance_payroll_input_line:delete
+  owner_auto_permission: false
