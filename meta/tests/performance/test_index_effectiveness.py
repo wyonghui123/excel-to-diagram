@@ -12,8 +12,6 @@
 
 import pytest
 import time
-import tempfile
-import os
 import math
 
 pytestmark = pytest.mark.slow
@@ -22,105 +20,105 @@ from meta.tests.performance.performance_base import (
     PerformanceTimer, PerformanceBenchmark, performance_context
 )
 from meta.core.datasource import get_data_source
-from meta.core.schema_generator import sync_schema_from_meta
-from meta.core.models import registry
 from meta.core.index_management_service import IndexManagementService
+from meta.tests.shared.db_schema import copy_sqlite_file, copy_sqlite_template
+
+
+@pytest.fixture(scope="session")
+def _index_schema_template(_synced_schema_db, tmp_path_factory):
+    """[TEST-EFF] 复用 conftest 会话级 schema 库（同为 sync_schema_from_meta 产物），
+    复制一份作为本文件的变体模板，避免每用例重跑全量 DDL（约 130s/次）。"""
+    _, master_db_path = _synced_schema_db
+    if master_db_path is None:
+        pytest.skip("ENV: Master schema database not available")
+    path = tmp_path_factory.mktemp("idx_effect_schema_tpl") / "template.db"
+    copy_sqlite_file(master_db_path, path)
+    return path
+
+
+def _populate_large_data(ds, count: int):
+    """填充大量测试数据"""
+    now = int(time.time())
+
+    ds.execute("INSERT INTO products (id, name, code, created_at) VALUES (1, '测试产品', 'PRD001', ?)", (now,))
+
+    # [FIX 2026-11-09] versions.code 已废弃（2026-06-13，name 为唯一业务键）
+    ds.execute("INSERT INTO versions (id, name, product_id, created_at) VALUES (1, 'V1', 1, ?)", (now,))
+    ds.execute("INSERT INTO versions (id, name, product_id, created_at) VALUES (2, 'V2', 1, ?)", (now,))
+
+    ds.execute("INSERT INTO domains (id, name, code, version_id, created_at) VALUES (1, '领域1', 'DOM001', 1, ?)", (now,))
+    ds.execute("INSERT INTO domains (id, name, code, version_id, created_at) VALUES (2, '领域2', 'DOM002', 1, ?)", (now,))
+
+    ds.execute("INSERT INTO sub_domains (id, name, code, domain_id, version_id, created_at) VALUES (1, 'SD1', 'SD001', 1, 1, ?)", (now,))
+    ds.execute("INSERT INTO sub_domains (id, name, code, domain_id, version_id, created_at) VALUES (2, 'SD2', 'SD002', 2, 1, ?)", (now,))
+
+    ds.execute("INSERT INTO service_modules (id, name, code, sub_domain_id, version_id, created_at) VALUES (1, 'SM1', 'SM001', 1, 1, ?)", (now,))
+    ds.execute("INSERT INTO service_modules (id, name, code, sub_domain_id, version_id, created_at) VALUES (2, 'SM2', 'SM002', 2, 1, ?)", (now,))
+
+    batch_data = []
+    for i in range(count):
+        version_id = 1 if i % 3 == 0 else 2
+        service_module_id = 1 if i % 2 == 0 else 2
+
+        batch_data.append({
+            "name": "业务对象{0:05d}".format(i),
+            "code": "BO{0:05d}".format(i),
+            "description": "业务对象描述{0}，包含一些测试文本内容用于搜索测试。".format(i),
+            "version_id": version_id,
+            "service_module_id": service_module_id,
+            "created_at": now,
+        })
+
+    ds.batch_insert("business_objects", batch_data)
+    ds.commit()
+
+
+def _build_data_template(schema_path, tmp_path_factory, tag, with_indexes):
+    """在会话级 schema 模板副本上建索引/灌数（每个变体只做一次）。"""
+    path = tmp_path_factory.mktemp(tag) / "template.db"
+    copy_sqlite_file(schema_path, path)
+    ds = get_data_source("sqlite", database=str(path))
+    try:
+        if with_indexes:
+            IndexManagementService(ds).create_all_indexes()
+        _populate_large_data(ds, 5000)
+    finally:
+        ds.disconnect()
+    return path
+
+
+@pytest.fixture(scope="session")
+def _index_data_template(_index_schema_template, tmp_path_factory):
+    return _build_data_template(
+        _index_schema_template, tmp_path_factory, "idx_effect_data_idx", True)
+
+
+@pytest.fixture(scope="session")
+def _no_index_data_template(_index_schema_template, tmp_path_factory):
+    return _build_data_template(
+        _index_schema_template, tmp_path_factory, "idx_effect_data_no_idx", False)
 
 
 class TestIndexEffectiveness:
     """索引效果对比测试"""
-    
+
     @pytest.fixture
-    def db_without_indexes(self):
-        """无索引数据库"""
-        with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
-            db_path = f.name
-        
-        ds = get_data_source("sqlite", database=db_path)
-        
+    def db_without_indexes(self, _no_index_data_template, tmp_path):
+        """无索引数据库（复制会话模板，用例间仍隔离）"""
+        ds = copy_sqlite_template(_no_index_data_template, tmp_path / "no_idx.db")
         try:
-            import meta.core.table_name_validator as tnv
-            tnv._VALID_TABLES_CACHE = None
-            meta_objects = [registry.get(obj_id) for obj_id in registry.list_objects()]
-            meta_objects = [obj for obj in meta_objects if obj is not None]
-            sync_schema_from_meta(ds, meta_objects)
-            self._populate_large_data(ds, 5000)
             yield ds
         finally:
-            try:
-                ds.disconnect()
-            except Exception:
-                pass
-            try:
-                os.remove(db_path)
-            except Exception:
-                pass
-    
+            ds.disconnect()
+
     @pytest.fixture
-    def db_with_indexes(self):
-        """有索引数据库"""
-        with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
-            db_path = f.name
-        
-        ds = get_data_source("sqlite", database=db_path)
-        
+    def db_with_indexes(self, _index_data_template, tmp_path):
+        """有索引数据库（复制会话模板，用例间仍隔离）"""
+        ds = copy_sqlite_template(_index_data_template, tmp_path / "with_idx.db")
         try:
-            import meta.core.table_name_validator as tnv
-            tnv._VALID_TABLES_CACHE = None
-            meta_objects = [registry.get(obj_id) for obj_id in registry.list_objects()]
-            meta_objects = [obj for obj in meta_objects if obj is not None]
-            sync_schema_from_meta(ds, meta_objects)
-            
-            service = IndexManagementService(ds)
-            service.create_all_indexes()
-            
-            self._populate_large_data(ds, 5000)
             yield ds
         finally:
-            try:
-                ds.disconnect()
-            except Exception:
-                pass
-            try:
-                os.remove(db_path)
-            except Exception:
-                pass
-    
-    def _populate_large_data(self, ds, count: int):
-        """填充大量测试数据"""
-        now = int(time.time())
-        
-        ds.execute("INSERT INTO products (id, name, code, created_at) VALUES (1, '测试产品', 'PRD001', ?)", (now,))
-        
-        # [FIX 2026-11-09] versions.code 已废弃（2026-06-13，name 为唯一业务键）
-        ds.execute("INSERT INTO versions (id, name, product_id, created_at) VALUES (1, 'V1', 1, ?)", (now,))
-        ds.execute("INSERT INTO versions (id, name, product_id, created_at) VALUES (2, 'V2', 1, ?)", (now,))
-        
-        ds.execute("INSERT INTO domains (id, name, code, version_id, created_at) VALUES (1, '领域1', 'DOM001', 1, ?)", (now,))
-        ds.execute("INSERT INTO domains (id, name, code, version_id, created_at) VALUES (2, '领域2', 'DOM002', 1, ?)", (now,))
-        
-        ds.execute("INSERT INTO sub_domains (id, name, code, domain_id, version_id, created_at) VALUES (1, 'SD1', 'SD001', 1, 1, ?)", (now,))
-        ds.execute("INSERT INTO sub_domains (id, name, code, domain_id, version_id, created_at) VALUES (2, 'SD2', 'SD002', 2, 1, ?)", (now,))
-        
-        ds.execute("INSERT INTO service_modules (id, name, code, sub_domain_id, version_id, created_at) VALUES (1, 'SM1', 'SM001', 1, 1, ?)", (now,))
-        ds.execute("INSERT INTO service_modules (id, name, code, sub_domain_id, version_id, created_at) VALUES (2, 'SM2', 'SM002', 2, 1, ?)", (now,))
-        
-        batch_data = []
-        for i in range(count):
-            version_id = 1 if i % 3 == 0 else 2
-            service_module_id = 1 if i % 2 == 0 else 2
-            
-            batch_data.append({
-                "name": "业务对象{0:05d}".format(i),
-                "code": "BO{0:05d}".format(i),
-                "description": "业务对象描述{0}，包含一些测试文本内容用于搜索测试。".format(i),
-                "version_id": version_id,
-                "service_module_id": service_module_id,
-                "created_at": now,
-            })
-        
-        ds.batch_insert("business_objects", batch_data)
-        ds.commit()
+            ds.disconnect()
     
     @pytest.mark.performance
     @pytest.mark.index_perf
@@ -352,58 +350,55 @@ class TestIndexEffectiveness:
         print("写入开销: {0:.1f}%".format(overhead))
 
 
+def _build_benchmark_template(schema_path, tmp_path_factory):
+    """基准库（建索引 + 3000 行）会话级只准备一次。"""
+    path = tmp_path_factory.mktemp("idx_bench_tpl") / "template.db"
+    copy_sqlite_file(schema_path, path)
+    ds = get_data_source("sqlite", database=str(path))
+    try:
+        IndexManagementService(ds).create_all_indexes()
+
+        now = int(time.time())
+        ds.execute("INSERT INTO products (id, name, code, created_at) VALUES (1, 'P1', 'P01', ?)", (now,))
+        ds.execute("INSERT INTO versions (id, name, product_id, created_at) VALUES (1, 'V1', 1, ?)", (now,))
+        ds.execute("INSERT INTO domains (id, name, code, version_id, created_at) VALUES (1, 'D1', 'D01', 1, ?)", (now,))
+        ds.execute("INSERT INTO sub_domains (id, name, code, domain_id, version_id, created_at) VALUES (1, 'SD1', 'SD01', 1, 1, ?)", (now,))
+        ds.execute("INSERT INTO service_modules (id, name, code, sub_domain_id, version_id, created_at) VALUES (1, 'SM1', 'SM01', 1, 1, ?)", (now,))
+
+        batch_data = [
+            {
+                "name": "基准对象{0:05d}".format(i),
+                "code": "BENCH{0:05d}".format(i),
+                "description": "基准测试描述{0}".format(i),
+                "version_id": 1,
+                "service_module_id": 1,
+                "created_at": now,
+            }
+            for i in range(3000)
+        ]
+        ds.batch_insert("business_objects", batch_data)
+        ds.commit()
+    finally:
+        ds.disconnect()
+    return path
+
+
+@pytest.fixture(scope="session")
+def _benchmark_template(_index_schema_template, tmp_path_factory):
+    return _build_benchmark_template(_index_schema_template, tmp_path_factory)
+
+
 class TestIndexBenchmark:
     """索引基准测试"""
-    
+
     @pytest.fixture
-    def benchmark_db(self):
-        """基准测试数据库"""
-        with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
-            db_path = f.name
-        
-        ds = get_data_source("sqlite", database=db_path)
-        
+    def benchmark_db(self, _benchmark_template, tmp_path):
+        """基准测试数据库（复制会话模板）"""
+        ds = copy_sqlite_template(_benchmark_template, tmp_path / "benchmark.db")
         try:
-            import meta.core.table_name_validator as tnv
-            tnv._VALID_TABLES_CACHE = None
-            meta_objects = [registry.get(obj_id) for obj_id in registry.list_objects()]
-            meta_objects = [obj for obj in meta_objects if obj is not None]
-            sync_schema_from_meta(ds, meta_objects)
-            
-            service = IndexManagementService(ds)
-            service.create_all_indexes()
-            
-            now = int(time.time())
-            ds.execute("INSERT INTO products (id, name, code, created_at) VALUES (1, 'P1', 'P01', ?)", (now,))
-            ds.execute("INSERT INTO versions (id, name, product_id, created_at) VALUES (1, 'V1', 1, ?)", (now,))
-            ds.execute("INSERT INTO domains (id, name, code, version_id, created_at) VALUES (1, 'D1', 'D01', 1, ?)", (now,))
-            ds.execute("INSERT INTO sub_domains (id, name, code, domain_id, version_id, created_at) VALUES (1, 'SD1', 'SD01', 1, 1, ?)", (now,))
-            ds.execute("INSERT INTO service_modules (id, name, code, sub_domain_id, version_id, created_at) VALUES (1, 'SM1', 'SM01', 1, 1, ?)", (now,))
-            
-            batch_data = [
-                {
-                    "name": "基准对象{0:05d}".format(i),
-                    "code": "BENCH{0:05d}".format(i),
-                    "description": "基准测试描述{0}".format(i),
-                    "version_id": 1,
-                    "service_module_id": 1,
-                    "created_at": now,
-                }
-                for i in range(3000)
-            ]
-            ds.batch_insert("business_objects", batch_data)
-            ds.commit()
-            
             yield ds
         finally:
-            try:
-                ds.disconnect()
-            except Exception:
-                pass
-            try:
-                os.remove(db_path)
-            except Exception:
-                pass
+            ds.disconnect()
     
     @pytest.mark.performance
     @pytest.mark.benchmark
