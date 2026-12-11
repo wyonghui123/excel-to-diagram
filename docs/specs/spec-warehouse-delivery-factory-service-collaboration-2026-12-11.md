@@ -325,3 +325,67 @@
 5. ~~`precheck_shipment` 扩参协调~~ **已决策**：直接加 `qty_map=None`（向后兼容）；已核实 `serial_number_service.py` 无未提交改动（末次提交 `a222389c`），无合并顺序风险。
 
 **已决策（记录，不再询问）**：SSOT-1 修复并支持短装（A0）；A2 冲突采用幂等返回 + 请求指纹校验；短装行级录入弹窗本轮同期实现（A4）；序列号预检按实发量校验（`qty_map` 可选参数）。
+
+---
+
+## 10. 阶段 B 实施规格（B1，本轮唯一实施项）
+
+> 决策已冻结（§9 开放项 2 已答复：**不设兼容开关，直接强制**）。本节只覆盖 B1；B2–B6 仍为冻结设计。
+
+### 10.1 不变量
+
+| # | 不变量 |
+|---|---|
+| I-1 | 任何改变 `work_order_components.qty_issued` 的业务动作，都必须在**同一调用内**先落 `inventory_transactions`（`source_doc_type='work_order_component'`）；`qty_issued` 只能由数量投影写入 |
+| I-2 | 过账关闭（`inventory.posting_enabled` 非 `1`）或过账校验失败 → 整体失败，禁止静默跳过（`skipped` 必须转异常） |
+| I-3 | 禁止负数量过账；退料以 `RETURN_FROM_WO`（`direction='in'`）表达，等价于「负数 ISSUE」，净领料 = Σ`ISSUE_TO_WO` − Σ`RETURN_FROM_WO` |
+| I-4 | 委外发料（`ISSUE_TO_SUBCONTRACTOR`）纳入同一 `qty_issued` 事实流：`inventory_issue_lines` 增 `component_id`，委外服务不再增量直写 `qty_issued` |
+
+### 10.2 数据模型（迁移 `v513__work_order_component_issue_projection.py`）
+
+| 变更 | 内容 |
+|---|---|
+| `work_order_components.qty_issued_opening` REAL DEFAULT 0 | 期初已领量：迁移回填 = 当前 `qty_issued`（历史领料无事务事实，按冻结口径固化），之后**只读**，业务代码禁止写 |
+| `inventory_issue_lines.component_id` INTEGER NULL | 委外发料/退料行回指工单组件，作为 `ISSUE_TO_SUBCONTRACTOR` 事实流的分组键 |
+| 事务类型播种子 | `RETURN_FROM_WO`（工单退料，`direction='in'`，`affects_on_hand=1`） |
+| 明确不做 | 不建「补料单/退料单」对象、不建独立在途台账、不新增 ErrorCode 枚举 |
+
+迁移要求：`migrate/verify/down/rollback` 四件套 + 幂等（列已存在跳过、种子 `OR IGNORE`）+ 回填只做一次（`qty_issued_opening=0` 的行按 `qty_issued` 回填）；`down` 删除两列删除种子（仅当无引用行）。
+
+### 10.3 写入口
+
+| 入口 | 行为 |
+|---|---|
+| `work_order_service.record_component_issue` | 新增可选参数 `org_id/location_id/batch_id/stock_status/transaction_date/event_key`（`org_id` 缺省用 `resolve_work_order_org`，`location_id` 缺省由守卫取组织默认库位）→ 既有校验不变 → 过账 `ISSUE_TO_WO`（`source_line_id=component.id`，`qty`，`item_id=component_item_id`）→ 更新 `issue_unit_cost/issue_cost_amount` → 刷新投影 → 回读 `qty_issued` 生成变更事件/返回值。**删除对 `qty_issued` 的增量写与 CAS（`WO_ISSUE_CONFLICT`）** |
+| `work_order_service.record_component_return`（新增） | 不校验锁定状态/预算；校验 `released`、`qty>0`、`qty ≤ 净领料`；过账 `RETURN_FROM_WO`（`direction='in'`，`source_line_id=component.id`）→ 成本按组件 `issue_unit_cost` 回冲 → 刷新投影 → 变更事件 |
+| `subcontract_service.issue_materials` | 发料行的 `inventory_issue_lines` 写入 `component_id`；`_add_projection(qty_issued, +qty)` 改为 `_apply_qty_projection('work_order_component_issue_qty', [component_id])`；委外退料口径不变（仍计入 `qty_returned`，不回冲 `qty_issued`） |
+
+### 10.4 投影定义（`work_order_component_issue_qty`）
+
+- 注册：`table=work_order_components, pk=id, columns=['qty_issued'], stream=work_order_service.component_issue_qty_stream`。
+- 聚合表达式（`opening` = `qty_issued_opening`）：
+
+```
+qty_issued = opening
+  + [ISSUE_TO_WO]        (out +qty / in −qty，in=红冲)
+  − [RETURN_FROM_WO]     (in +qty / out −qty，out=退料红冲)
+  + [ISSUE_TO_SUBCONTRACTOR]  (out +qty / in −qty，经 inventory_issue_lines.component_id 归组)
+```
+
+- 红冲净额：`LEFT JOIN inventory_transactions o ON o.id=t.reversal_of_transaction_id`，类型取 `COALESCE(o.transaction_type_id,t.transaction_type_id)`，符号按上式显式 `CASE`。
+- 手工领料事实必须带 `source_doc_type='work_order_component'` 过滤，避免与 `source_line_id` 数值相同的发料行（`inventory_issue`）互相污染。实现取 `COALESCE(o.source_doc_type, t.source_doc_type)`：红冲分录的 `source_doc_type` 由调用方传入，直接取它会漏掉手工领料红冲，故回退到原分录来源。
+
+### 10.5 验收测试
+
+| 测试 | 覆盖 | 关键断言 |
+|---|---|---|
+| `meta/tests/service/test_work_order_component_issue_posting.py`（新建） | B1 | ① 领料落 1 条 `ISSUE_TO_WO`（`source_doc_type/source_line_id/qty/direction/location` 正确）且余额减、`qty_issued=数量`；② 两次领料投影=事务和；③ 过账关闭 → 抛错且 `qty_issued` 不变、零事务；④ 无法解析组织/库位 → 抛错且零写入；⑤ 期初 `qty_issued_opening` 计入；⑥ 退料落 `RETURN_FROM_WO` 且 `qty_issued` 净减；⑦ 退料超过净领料 → 抛错；⑧ 红冲 ISSUE 事务后投影回退 |
+| `meta/tests/service/test_work_order_service.py`（更新） | 回归 | 夹具补库存表/主数据/默认库位；原「stale qty 冲突」用例改为「投影覆盖越权直写」断言 |
+| `meta/tests/service/test_subcontract_operation.py`（回归） | I-4 | 发料后 `qty_issued=20` 不变（投影结果一致） |
+| `meta/tests/architecture/test_projection_write_owners.py`（更新） | 写归属 | 新增 `('work_order_components','qty_issued')` → 投影内核归属 |
+
+### 10.6 SSOT 验收断言
+
+1. `Grep` 全库：`work_order_components` 上 `qty_issued` 无直接 `UPDATE/SET`（投影内核 `meta/core/aggregate_projection.py` 除外）。
+2. 投影幂等：重复调用 `apply` 结果不变；无事务时投影 = `opening`。
+3. 零写入断言：任一步失败（过账/成本/投影）后，`inventory_transactions`、库存余额、`qty_issued` 均不变（同事务边界）。

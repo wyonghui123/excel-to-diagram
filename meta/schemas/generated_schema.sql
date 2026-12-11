@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-11 12:14:33.437730
+-- 生成时间: 2026-12-11 19:03:31.713432
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -4378,6 +4378,7 @@ CREATE TABLE IF NOT EXISTS inventory_issue_lines (
     from_location_id INTEGER,
     to_location_id INTEGER,
     work_order_operation_id INTEGER,
+    component_id INTEGER,
     batch_id INTEGER,
     unit_cost REAL,
     charge_basis VARCHAR(20) NOT NULL DEFAULT 'inventory' CHECK (charge_basis IN ('inventory', 'project', 'expense', 'asset')),
@@ -10470,6 +10471,7 @@ CREATE TABLE IF NOT EXISTS work_order_components (
     qty_required REAL,
     qty_issued REAL NOT NULL DEFAULT 0,
     qty_returned REAL NOT NULL DEFAULT 0,
+    qty_issued_opening REAL NOT NULL DEFAULT 0,
     operation_seq INTEGER,
     qty_consumed REAL NOT NULL DEFAULT 0,
     deviation_reason VARCHAR(200),
@@ -11835,6 +11837,7 @@ CREATE INDEX IF NOT EXISTS idx_external_worker_supplier ON external_workers(supp
 CREATE INDEX IF NOT EXISTS idx_external_worker_person ON external_workers(person_id)
 CREATE INDEX IF NOT EXISTS idx_external_worker_engagement ON external_workers(engagement_id)
 CREATE INDEX IF NOT EXISTS idx_external_worker_status ON external_workers(status)
+CREATE INDEX IF NOT EXISTS idx_external_workers_start_date ON external_workers(start_date)
 CREATE INDEX IF NOT EXISTS idx_external_workers_tenant ON external_workers(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_external_workers_uid ON external_workers(uid)
 
@@ -12778,6 +12781,7 @@ CREATE INDEX IF NOT EXISTS idx_purchase_order_schedules_tenant ON purchase_order
 CREATE INDEX IF NOT EXISTS idx_qualification_def_status ON qualification_defs(status)
 CREATE INDEX IF NOT EXISTS idx_qualification_def_skill ON qualification_defs(skill_id)
 CREATE INDEX IF NOT EXISTS idx_qualification_defs_name ON qualification_defs(name)
+CREATE INDEX IF NOT EXISTS idx_qualification_defs_code ON qualification_defs(code)
 CREATE INDEX IF NOT EXISTS idx_qualification_defs_tenant ON qualification_defs(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_qualification_defs_uid ON qualification_defs(uid)
 

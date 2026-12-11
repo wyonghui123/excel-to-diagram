@@ -251,6 +251,24 @@ fields:
       widget: select
       clearable: true
 
+  # [B1 2026-12-11] 委外发料/退料行回指工单组件；数量投影按此归组，
+  #   使 ISSUE_TO_SUBCONTRACTOR 事实可进入 work_order_components.qty_issued 投影。
+  - id: component_id
+    name: 工单组件
+    type: integer
+    db_column: component_id
+    nullable: true
+    description: 工单组件引用（委外发料/退料回指 work_order_components.id；用于 qty_issued 事实流归组）
+    semantics:
+      meaning: 工单组件引用
+      display:
+        type: association
+        target_type: work_order_component
+        display_field: line_no
+    ui:
+      widget: select
+      clearable: true
+
   - id: batch_id
     name: 批次
     type: integer

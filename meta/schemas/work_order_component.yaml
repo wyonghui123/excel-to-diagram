@@ -223,7 +223,7 @@ fields:
     required: true
     default: 0
     decimal_places: 4
-    description: 已发出数量（默认 0；工单释放后才可领料）
+    description: 已发出数量（数量投影：qty_issued_opening + ISSUE_TO_WO − RETURN_FROM_WO + ISSUE_TO_SUBCONTRACTOR；业务代码禁止直写）
     constraints:
       - type: numeric_range
         gte: 0
@@ -256,6 +256,27 @@ fields:
       filter_type: number
       filter_label: 已退回数量
       filter_scope: local
+    ui:
+      widget: number
+      editable: false
+
+  # [B1 2026-12-11] qty_issued 事实化的期初快照：迁移一次性回填历史无事务领料量，
+  #   此后只读（投影合计项），业务服务禁止写入。
+  - id: qty_issued_opening
+    name: 期初已发出数量
+    type: number
+    db_column: qty_issued_opening
+    required: true
+    default: 0
+    decimal_places: 4
+    description: 期初已发出数量（B1 迁移回填的历史领料快照，只读；投影 qty_issued 的加项）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 期初已发出数量
+      readonly_always: true
     ui:
       widget: number
       editable: false
