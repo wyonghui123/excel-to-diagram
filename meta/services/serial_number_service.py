@@ -16,6 +16,11 @@ import sqlite3
 from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import is_blank, now_str
+from meta.core.document_status import (
+    DOC_TYPE_RECEIPT as DOC_RECEIPT,
+    DOC_TYPE_SHIPMENT as DOC_SHIPMENT,
+    DOC_TYPE_TRANSFER_ORDER as DOC_TRANSFER,
+)
 from meta.core.hook_registry import get_hook
 from meta.core.asset_rule_params import (
     PARAM_SERIAL_ALLOW_ISSUED_OUTBOUND,
@@ -81,9 +86,6 @@ def _inv_tx_table() -> str:
     return _table_name('inventory_transaction', 'inventory_transactions')
 
 
-DOC_RECEIPT = 'receipt'
-DOC_SHIPMENT = 'shipment'
-DOC_TRANSFER = 'transfer_order'
 DOC_ADJUSTMENT = 'inventory_adjustment'
 DOC_COUNT = 'inventory_count'
 DOC_WORK_ORDER = 'work_order'

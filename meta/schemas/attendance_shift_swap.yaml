@@ -805,7 +805,7 @@ transitions:
     from: [DRAFT]
     to: PENDING_PEER
     permission: attendance_shift_swap:submit
-    note: OPEN 类型无对手方，提交动作直接推进到 PENDING_APPROVAL
+    # note: OPEN 类型无对手方，提交动作直接推进到 PENDING_APPROVAL
   - action: confirm_peer
     from: [PENDING_PEER]
     to: PENDING_APPROVAL

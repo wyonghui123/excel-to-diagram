@@ -22,6 +22,7 @@ from meta.core.event_names import (
     TIMESHEET_APPROVED,
 )
 from meta.core.event_outbox import PublisherContract, enqueue_event
+from meta.core.parameter_reader import read_parameter
 from meta.core.tenant_context import current_tenant_id
 from meta.services.external_worker_account_service import (
     _tenant_scoped_execute,
@@ -319,8 +320,15 @@ def _expected_amount(ds, timesheets: List[Dict[str, Any]]) -> Optional[float]:
     return round(total, 2)
 
 
-def _amount_matches(amount: float, expected: float) -> bool:
-    tolerance = max(AMOUNT_TOLERANCE_ABS, abs(expected) * AMOUNT_TOLERANCE_RATE)
+def _amount_matches(amount: float, expected: float, ds=None) -> bool:
+    """金额对账：绝对 + 相对容差，取值可由控制参数按租户覆盖。"""
+    abs_tolerance = float(read_parameter(
+        ds, 'external_worker_settlement_tolerance_abs',
+        AMOUNT_TOLERANCE_ABS) or AMOUNT_TOLERANCE_ABS)
+    rate = float(read_parameter(
+        ds, 'external_worker_settlement_tolerance_rate',
+        AMOUNT_TOLERANCE_RATE) or AMOUNT_TOLERANCE_RATE)
+    tolerance = max(abs_tolerance, abs(expected) * rate)
     return abs(float(amount) - expected) <= tolerance
 
 
@@ -436,7 +444,7 @@ def create_external_invoice(*, invoice_no: str,
     expected = _expected_amount(ds, timesheets)
     if expected is None:
         match_status = INVOICE_UNMATCHED
-    elif _amount_matches(amount_value, expected):
+    elif _amount_matches(amount_value, expected, ds):
         match_status = INVOICE_MATCHED
     else:
         if not str(variance_reason_code or '').strip():

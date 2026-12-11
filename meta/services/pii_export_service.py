@@ -20,6 +20,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from meta.core import pii_crypto
 from meta.core.child_task import ensure_task
 from meta.core.models import registry
+from meta.core.parameter_reader import read_parameter
 from meta.core.permission_gate import evaluate_code
 from meta.core.state_action import apply_state
 from meta.core.task_state_machine import (
@@ -60,6 +61,15 @@ CODE_BACKFILL_IN_PROGRESS = 'PII_BACKFILL_IN_PROGRESS'
 
 #: 单次导出最大行数（防止内存与审计放大）
 MAX_EXPORT_ROWS = 5000
+
+
+def _max_export_rows(ds) -> int:
+    """读取单次导出行数上限；配置非法 / 不可用时回落常量。"""
+    value = read_parameter(ds, 'pii_export_max_rows', MAX_EXPORT_ROWS)
+    try:
+        return max(1, int(value))
+    except (TypeError, ValueError):
+        return MAX_EXPORT_ROWS
 
 SUPPORTED_FORMATS = ('csv', 'xlsx')
 
@@ -413,12 +423,13 @@ def build_export_file(ds, token_row: Dict[str, Any], token: str, *,
         where_sql += ' AND %s = ?' % column
         params.append(value)
 
+    max_rows = _max_export_rows(ds)
     limit = payload.get('limit')
     try:
-        limit = int(limit) if limit else MAX_EXPORT_ROWS
+        limit = int(limit) if limit else max_rows
     except (TypeError, ValueError):
         raise ValueError(CODE_INVALID)
-    limit = max(1, min(limit, MAX_EXPORT_ROWS))
+    limit = max(1, min(limit, max_rows))
     params.append(limit)
 
     records = ds.query(

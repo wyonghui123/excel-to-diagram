@@ -18,6 +18,11 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import is_blank, now_str
+from meta.core.document_status import (
+    DOC_TYPE_RECEIPT as DOC_RECEIPT,
+    DOC_TYPE_SHIPMENT as DOC_SHIPMENT,
+    DOC_TYPE_TRANSFER_ORDER as DOC_TRANSFER,
+)
 from meta.core.hook_registry import get_hook
 from meta.core.repository_support import require_row
 from meta.core.transition_service import TransitionConflict, TransitionService
@@ -179,10 +184,6 @@ TXN_VOID = 'void'
 TXN_TYPES = (TXN_CREATE, TXN_PACK, TXN_UNPACK, TXN_MOVE, TXN_CONSOLIDATE,
              TXN_SPLIT, TXN_SEAL, TXN_UNSEAL, TXN_SHIP, TXN_REVERSE,
              TXN_REUSE, TXN_VOID)
-
-DOC_RECEIPT = 'receipt'
-DOC_SHIPMENT = 'shipment'
-DOC_TRANSFER = 'transfer_order'
 
 #: 需要校验单据行预留的单据类型（出库侧；收货侧无预留来源，FR-005）。
 PACK_RESERVATION_DOC_TYPES = (DOC_SHIPMENT, DOC_TRANSFER)

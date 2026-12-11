@@ -8,3 +8,8 @@
 
 STATUS_POSTED = 'posted'
 STATUS_SHIPPED = 'shipped'
+
+#: 单据类型字面量：容器 / 序列号等跨单据服务按 doc_type 分派时共用。
+DOC_TYPE_RECEIPT = 'receipt'
+DOC_TYPE_SHIPMENT = 'shipment'
+DOC_TYPE_TRANSFER_ORDER = 'transfer_order'
