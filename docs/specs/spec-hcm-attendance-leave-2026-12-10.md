@@ -1,7 +1,7 @@
 # HCM 考勤与假勤（Attendance & Leave）：实施规格
 
-> v1.4 · 2026-12-10 · 性质：**实现规格（Phase A / A1–A6）**
-> 状态：草案（Q1–Q8 已定稿；P0 对标补充已回填；单一事实审视见 §11；元数据模型驱动审视与实现细化见 §12）
+> v1.6 · 2026-12-11 · 性质：**实现规格（Phase A / A1–A6）**
+> 状态：草案（Q1–Q8 已定稿；P0 对标补充已回填；单一事实审视见 §11；元数据模型驱动审视与实现细化见 §12；实现后复核见 §12.9，未纳入缺口见 §12.10；P1 落地记录见 §12.11）
 > 上游：
 > - [HCM 后续模块路线图](roadmap-hcm-2026-12-10.md) §5 Phase A
 > - [考勤假勤拍板建议](decision-hcm-attendance-2026-12-10.md)（Q1–Q8 决策依据）
@@ -12,7 +12,7 @@
 > - [HCM 合规子域](spec-hcm-compliance-subdomain-2026-12-09.md)（单一事实 / 日期权威 / 状态派生口径）
 > 范围：考勤组、打卡采集、排班、假勤额度、请假审批、加班与调休、日/周期结果、薪资输入导出。
 > 非范围：完整薪税引擎、社保/个税计算、需求预测与运筹排班、考勤硬件固件、门禁闸机控制。
-> 变更：v1.4 实现方案单一事实复核（§12.8，S17–S26）：调休状态改纯派生、`ot_type` 改映射快照、审批状态改回调投影、导出状态加原子不变量、启停枚举去重、请假数量与量纲单点收敛；v1.3 元数据模型驱动审视（§12，H1–H10）+ 实现方案细化（逐 schema / 枚举 / JSON 契约 / 种子 / 迁移 / fail-closed）+ 复用既有 `calendar`；v1.2 回填 P0 对标补充（补签限额 / 宽限与取整 / 周期轮班 / 离线与防作弊 / 加班上限 / 津贴）+ 单一事实审视（§11）；v1.1 收口 Q1–Q8（结论见 §10，依据见 decision-hcm-attendance-2026-12-10.md）；v1.0 首版，对象命名与边界按「复用既有班次资产 + 原始/派生事实分层」确定。
+> 变更：v1.6 落地 P1 缺口 H11–H14 与 S35 / S36（§12.11：批号核销 / 工龄口径 / 取整口径 / 作业状态归一与调休键对齐 / 资格范围未实现键拒绝 / remark 前缀受控）；v1.5 实现后复核补充 S28–S37 与 P1 缺口登记（§12.9 / §12.10）；v1.4 实现方案单一事实复核（§12.8，S17–S26）：调休状态改纯派生、`ot_type` 改映射快照、审批状态改回调投影、导出状态加原子不变量、启停枚举去重、请假数量与量纲单点收敛；v1.3 元数据模型驱动审视（§12，H1–H10）+ 实现方案细化（逐 schema / 枚举 / JSON 契约 / 种子 / 迁移 / fail-closed）+ 复用既有 `calendar`；v1.2 回填 P0 对标补充（补签限额 / 宽限与取整 / 周期轮班 / 离线与防作弊 / 加班上限 / 津贴）+ 单一事实审视（§11）；v1.1 收口 Q1–Q8（结论见 §10，依据见 decision-hcm-attendance-2026-12-10.md）；v1.0 首版，对象命名与边界按「复用既有班次资产 + 原始/派生事实分层」确定。
 
 ---
 
@@ -258,6 +258,8 @@
 | max_per_year | decimal | 年度上限 |
 | effective_from / effective_to | date | 生效区间 |
 
+`basis` 是**声明域**（配置可预先选择的合法取值）；实现域另记能力矩阵（§12.9 S30）：当前只实现 `FIXED` / `TENURE_BAND`。`SERVICE_DAYS` / `ATTENDANCE` **不写台账、不臆造算法**，运行期计入 `skipped(UNSUPPORTED_BASIS)` 并汇总 `unsupported[{rule_id, basis}]`，由动作 / 作业回执提示「口径待定」。
+
 #### `absence_ledger`（假期事实台账，append-only）
 
 | 字段 | 类型 | 说明 |
@@ -273,7 +275,7 @@
 | source_id | integer | 来源单据 ID |
 | remark | string | 备注 |
 
-唯一键：`(source_type, source_id, event_type)` 防重复记账；余额 = `SUM(quantity)` 派生，不落表。
+唯一键（真源见 §12.4.2）：`(source_type, source_id, event_type, employee_id, plan_id, effective_date, batch_id)`。**3 列不足**：应计 / 到期为批量作业，一次写多员工、多计划且 `source_id=0`（无来源单据），3 列会互相覆盖（§12.9 S28）。`batch_id`（H11）：GRANT 行 = 自身 id（授予即批号，0 表示池化/无批号），USE / EXPIRE / ENCASH / REVERSE 记录所核销的 GRANT id；幂等键含批号才能支持同日同员工同计划多批授予。余额 = `SUM(quantity)` 派生，不落表。
 
 #### `absence_request` / `absence_request_day`
 
@@ -426,7 +428,7 @@ absence_request 1 ──< comp_time_ledger（USE / REVERSE）
 | R2 | `attendance_schedule` 唯一 `(employee_id, work_date, seq)`；同日多班次用 seq 区分 |
 | R3 | `attendance_punch_record` 唯一 `(tenant_id, source, external_id)`；`client_uuid` 非空时 `(tenant_id, client_uuid)` 唯一（离线补传）；两者皆空时按人员 + 时间 + 方式去重 |
 | R4 | `attendance_daily_result` 唯一 `(employee_id, work_date)`；重算递增 `calc_version` |
-| R5 | `absence_ledger` / `comp_time_ledger` 唯一 `(source_type, source_id, event_type)`，保证审批重试不重复记账 |
+| R5 | 台账幂等键 = `(source_type, source_id, event_type, employee_id, plan_id, effective_date, batch_id)`（§12.4.2 为真源），保证审批重试与批量作业重跑不重复记账；仅 3 列不足以区分同批多员工（§12.9 S28/S29；`batch_id` 见 H11 / §12.11） |
 | R6 | `absence_request_day` 唯一 `(request_id, work_date)`；按日数量之和必须等于申请总量 |
 | R7 | `ot_minutes` 权威在 `overtime_record`，`attendance_daily_result.ot_minutes` 只是同版本投影（§11 S5）；投影值与源不一致视为计算缺陷 |
 | R8 | 已 CLOSED 的 `attendance_period_summary` 不允许直接改行，只能重开生成新版本 |
@@ -578,7 +580,9 @@ available = balance - Σ pending_requests(quantity) - Σ approved_not_posted
 | R-LEV-4 | 结转不超过 `carryover_limit`，到期由作业追加 `EXPIRE` |
 | R-LEV-5 | 负余额仅在 `negative_limit > 0` 时允许，且不超过 `negative_limit`（`allow_negative` 已删除，§11 S1） |
 | R-LEV-6 | 审批通过才写 `USE`；提交时只做预校验，不预扣 |
-| R-LEV-7 | 同一申请重复审批幂等：`(source_type, source_id, event_type)` 唯一 |
+| R-LEV-7 | 同一申请重复审批幂等：台账唯一键（§12.4.2，含 `employee_id` / `plan_id` / `effective_date`）唯一 |
+| R-LEV-8 | 应计基数为「已声明但未实现」取值（`SERVICE_DAYS` / `ATTENDANCE`）时**不写台账**：计入 `skipped(UNSUPPORTED_BASIS)` 并汇总 `unsupported[]` 由回执提示；禁止静默跳过或臆造算法（§12.9 S30） |
+| R-LEV-9 | 全量动作 / 作业同日重跑为 no-op：由台账事实（已发放量、已过期量差值）收敛，不依赖「只跑一次」的运维约束 |
 
 ### 5.4 调休
 
@@ -657,6 +661,8 @@ available = balance - Σ pending_requests(quantity) - Σ approved_not_posted
 | `attendance_schedule_service` | 排班生成、发布、换班 |
 | `attendance_calc_service` | 日结、加班/请假叠加、重算 |
 | `absence_service` | 类型/计划/应计/台账/申请/证明 |
+| `absence_accrual_service` | 应计 / 结转 / 到期**算法单点**（被单据动作、批量动作、作业共同复用） |
+| `absence_batch_ops_service` | 全量应计 / 全量到期的**批编排与回执**（不含算法，不内嵌 cron；§12.9 S31） |
 | `overtime_service` | 加班申请、认定、调休生成 |
 | `attendance_payroll_service` | 周期汇总、关账、薪资输入导出 |
 | `holiday_calendar_service` | 基于 `calendar` / `calendar_day` 解析日期类型与倍率覆盖（不新建日历表） |
@@ -679,8 +685,8 @@ available = balance - Σ pending_requests(quantity) - Σ approved_not_posted
 - 索引（`indexes` 声明）：
   - `attendance_punch_records(tenant_id, employee_id, punch_time)`；`(tenant_id, source, external_id)` 唯一；`(tenant_id, client_uuid)` 唯一（SQLite 唯一索引允许多个 NULL，可直接 `unique: true`）；
   - `attendance_daily_results(employee_id, work_date)` 唯一；
-  - `absence_ledgers(tenant_id, employee_id, plan_id, effective_date)`；`(source_type, source_id, event_type)` 唯一；
-  - `comp_time_ledgers(tenant_id, employee_id, expire_date)`；`(source_type, source_id, event_type)` 唯一；
+  - `absence_ledgers(tenant_id, employee_id, plan_id, effective_date)`；`(source_type, source_id, event_type, employee_id, plan_id, effective_date, batch_id)` 唯一；`idx_absence_ledgers_batch(batch_id)` 支撑按批核销；
+  - `comp_time_ledgers(tenant_id, employee_id, expire_date)`；`(source_type, source_id, event_type, employee_id, expire_date)` 唯一（与假勤台账同形，理由见 §12.9 S29）；
   - `attendance_schedules(tenant_id, work_date, group_id)`；`(employee_id, work_date, seq)` 唯一；
   - `attendance_shift_patterns(tenant_id, group_id, code)` 唯一；
   - `attendance_period_summaries(tenant_id, employee_id, period_start, period_end)` 唯一。
@@ -910,14 +916,14 @@ available = balance - Σ pending_requests(quantity) - Σ approved_not_posted
 |---|---|---|---|---|---|
 | `absence_type` | `absence_types` | U(tenant_id, code) | — | absence_unit, absence_payroll_effect, absence_gender_limit, active_status | 8 类假期 |
 | `absence_plan` | `absence_plans` | U(tenant_id, code)；单位随 type（S10） | — | — | 与 8 类配套 |
-| `absence_accrual_rule` | `absence_accrual_rules` | tenure_bands JSON 契约 | — | absence_accrual_frequency, absence_accrual_basis, absence_proration | 默认规则 |
-| `absence_ledger` | `absence_ledgers` | U(source_type, source_id, event_type)；append-only | — | absence_event_type, absence_unit, absence_source_type | — |
+| `absence_accrual_rule` | `absence_accrual_rules` | tenure_bands JSON 契约；`basis` 声明域与实现能力矩阵分离（S30） | — | absence_accrual_frequency, absence_accrual_basis, absence_proration | 默认规则 |
+| `absence_ledger` | `absence_ledgers` | **U(source_type, source_id, event_type, employee_id, plan_id, effective_date, batch_id)**；append-only | — | absence_event_type, absence_unit, absence_source_type | — |
 | `absence_request` | `absence_requests` | 状态机 CAS；`total_quantity = Σ days` 校验 | total_quantity, status, approver_id, approved_at | absence_request_status, absence_unit | — |
 | `absence_request_day` | `absence_request_days` | U(request_id, work_date)；Σquantity=total | — | absence_day_type | — |
 | `absence_certification` | `absence_certifications` | — | — | absence_certification_status | — |
 | `overtime_request` | `overtime_requests` | — | status, ot_type | overtime_type, overtime_comp_type, overtime_request_status | — |
 | `overtime_record` | `overtime_records` | U(employee_id, work_date, source, request_id) | rate, approved_minutes, ot_type, comp_type | overtime_source, overtime_record_status | — |
-| `comp_time_ledger` | `comp_time_ledgers` | U(source_type, source_id, event_type)；append-only；status 派生不落库 | — | comp_time_event_type, comp_time_source_type, comp_time_ledger_status（派生） | — |
+| `comp_time_ledger` | `comp_time_ledgers` | **U(source_type, source_id, event_type, employee_id, expire_date)**；append-only；status 派生不落库 | — | comp_time_event_type, comp_time_source_type, comp_time_ledger_status（派生） | — |
 | `attendance_daily_result` | `attendance_daily_results` | U(employee_id, work_date)；重算递增版本 | first_in_at, last_out_at, worked_minutes, late_minutes, early_leave_minutes, absent_minutes, ot_minutes, leave_minutes, result_status, calc_version, calc_at | attendance_result_status | — |
 | `attendance_period_summary` | `attendance_period_summaries` | U(employee_id, period_start, period_end) | 全部指标（scheduled_days … comp_time_used）+ is_ot_cap_exceeded + status + closed_at | period_type, period_status | — |
 | `attendance_payroll_input` | `attendance_payroll_inputs` | U(period_start, period_end, group_id, version)；`status=EXPORTED ⇔ exported_at≠null` | status, exported_at, exported_by | payroll_input_status | — |
@@ -990,6 +996,60 @@ available = balance - Σ pending_requests(quantity) - Σ approved_not_posted
 | HOLIDAY | HOLIDAY | HOLIDAY | 3.0 |
 
 **结论**：S17–S27 全部是「同一事实两处可写 / 两处可读 / 两处声明」，已在 §2 / §6 / §12.4 双向对齐；不新增对象、不新增枚举（仅补 1 处 `active_status` 引用、2 处派生标注、1 处原子不变量、1 条唯一键真源声明）。
+
+### 12.9 实现后单一事实复核（S28–S37）
+
+> 复核对象 = 已落地的假勤额度实现（`absence_accrual_service` / `absence_batch_ops_service` / `v507`–`v512` / 灰名单菜单 `v511`）。
+> 与 §12.8 的区别：§12.8 审**声明之间**，本节审**声明与实现之间**。判据仍为 §12.1，每条给「双源现象 → 单一事实裁定 → 落点」。
+> 收敛方向统一为两条：实现侧**只保留一个可写点**，声明侧**只保留一个读者集合**。
+
+| # | 双源现象 | 裁定（单一事实） | 落点 |
+|---|---|---|---|
+| **S28** | 台账幂等键声明 3 列 `(source_type, source_id, event_type)`，实现为 7 列（多 `tenant_id` 与 `employee_id` / `plan_id` / `effective_date`） | **以实现为准**：应计 / 到期批量作业一次写多员工、多计划且 `source_id=0`（无来源单据），3 列会互相覆盖 ⇒ 真源键 = `(source_type, source_id, event_type, employee_id, plan_id, effective_date)`（`tenant_id` 恒有，按 S27 省略）。**批次 D 结论取 6 列**；PM 若否决须同时回滚 `v507` 索引与 YAML，不允许「声明 3、实现 6」并存 | §2.4 / §3.1 R5 / §5.3 R-LEV-7 / §6.4 / §12.4.2 |
+| **S29** | `comp_time_ledger` 仍声明 3 列，与假勤台账同属「台账幂等」却是两种形状 | **同一事实同一形状**：R-CT-2 到期作业一旦落地，`EXPIRE` 无来源单据、一次写多员工（`source_id=0`）同样会碰撞；当前只是「到期作业未实现」而未暴露。随 R-CT-2 一并改为 `(source_type, source_id, event_type, employee_id, expire_date)` | §5.4 / §6.4 / §12.4.2 |
+| **S30** | `absence_accrual_basis` 枚举 4 值，实现只有 2 值 | **声明域 ≠ 实现域**：枚举是配置可选的合法域，不得为对齐实现而裁值（裁值会让既有配置失效）；实现侧另记能力矩阵。未实现值**不写台账、不臆造算法**，计入 `skipped(UNSUPPORTED_BASIS)` 并汇总 `unsupported[{rule_id,basis}]`，由动作 / 作业回执提示「口径待定」；禁止静默跳过 | §2.4 / §5.3 R-LEV-8 / §12.6 |
+| **S31** | 同一能力三个入口：单据动作 `run` / `expire`、全量动作 `run_all` / `expire_all`、后台作业 | **算法单点** = `absence_accrual_service`（应计 / 结转 / 到期）；`absence_batch_ops_service` 只做批编排与回执；作业只是触发器（`job_definitions` + `job_triggers` **元数据播种**，cron 与算法均不得内嵌代码）。全量动作声明 `visibility: backend`：不生成按钮、不进 `detail.actions`，避免同一能力出现两个 UI 入口 | §6.2 / §6.4 |
+| **S32** | 作业状态三个值：迁移播种 `disabled`、调度器只认 `active`、管理 API 白名单 `active\|paused` | **状态域收敛为 `active\|paused`**；`disabled` 仅作历史值按 `paused` 解释；播种默认 `paused`（只建能力、不改变现网调度）；迁移对已存在作业**只补触发器、不改状态**，不得覆盖运维启停 | §6.4 / §12.10 H14 |
+| **S33** | 菜单有两个写者：迁移写 `menus`，init 脚本按白名单重建 `menu_permissions` | **`menus` 行的唯一写者是迁移；`menu_permissions` 的唯一写者是 init**（步骤 7.5 对白名单外无差别 DELETE，漏登记 = 真实删数据）。迁移新增菜单必须同步登记 `MIGRATION_OWNED_MENUS`，并以守卫测试固化 `v501.DEACTIVATED_MENUS ⊆ MIGRATION_OWNED_MENUS`；`parent_menu` 由 `menu_layering.group_for` 派生，**迁移禁止手写分组码** | §6.5 / 菜单覆盖测试 |
+| **S34** | `group_for` 的兜底 `platform-integration` 被当成合法归位 | **兜底 = 缺陷信号**：新增 BO 必须在 layering 规则显式登记，落兜底即视为归位缺失（`engagement` 已补 `hr-core`）；未登记的新 BO 应在评审阶段拦截，而不是靠兜底静默可看 | §6.5 / 菜单覆盖测试 |
+| **S35** | `eligibility_scope` 契约声明 4 键，实现只读 2 键（`org_ids` / `min_service_days`） | **契约即读者集合**：未实现的键不得允许写入（保存即拒），否则形成「存了不生效」的静默配置。P0 只声明已实现键；`position_ids` / `employment_types` 随实现一起放开 | §2.4 / §12.4.2 |
+| **S36** | 事件子类型寄居 `remark` 前缀，其中两个前缀同时承担幂等判据 | **前缀是受控枚举，不是自由文本**：仅允许下表 4 个，集中为常量并断言，**禁止新增**；幂等判据优先走台账唯一键，`remark LIKE` 只作过渡。同时明确口径：`expire_ledger` **只处理 `source_type=ACCRUAL_JOB` 授予的到期**，结转额到期由 `apply_carryover` 当年处理——这是有意收窄，不是遗漏（批号方案见 H11） | §2.4 / §5.3 / §12.9 |
+| **S37** | 数量精度与单位无声明 | **单位唯一真源 = `absence_type.unit`**（S10）；运算与落库统一 4 位小数（`round(x, 4)`），不引入第二套取整；`tenure_source` / `rounding` 当前**无列**，故配置侧也不得出现这两个键（只加列不实现的键一律禁止，见 H12/H13） | §2.4 / §12.10 |
+
+**S36 remark 前缀表**（全部实现只允许在这 4 个前缀内比较；出现第 5 个即违反单一事实）
+
+| 前缀 | 写入方 | 语义 | 是否承担幂等 |
+|---|---|---|---|
+| `accrual:{rule}:{plan}:{date}` | 周期应计发放 | 周期授予 | 是（重复发放判据） |
+| `expire:{plan}:{employee}:{date}` | 到期作业 | 授予到期 | 是（已过期量统计） |
+| `carryover:{plan}:{employee}:{year}` | 年度结转 | 结转授予 | 是（已结转判据） |
+| `carryover-expire:{plan}:{employee}:{year}` | 年度结转 | 上年余额整笔到期 | 是（与上行联合判据） |
+
+### 12.10 未纳入缺口（H11–H14，P1 登记）
+
+| # | 缺口 | 影响 | 前置 / 触发条件 |
+|---|---|---|---|
+| **H11** | 到期与扣减无批号：`expire_ledger` 用 `SUM(expiring) − SUM(expired)` 反推应过期量，等于用聚合再算一遍余额（第二账本） | 跨年多次授予与结转并行时，「先到期先核销」无法表达，只能按日期聚合近似 | P1：`absence_ledger.source_id` 指向 GRANT 行 id（批号），`EXPIRE` / `USE` 核销批号；届时删除 S36 的 `LIKE` 分支 |
+| **H12** | 无法定年假工龄口径：仅按 `hire_date`（司龄）计算，法定年假应按**累计工龄**（含前雇主） | 法定年假天数偏差（R-LEV-2） | 前置：HCM 主数据补 `work_start_date`，再加 `tenure_source` 列（SENIORITY / WORK_YEARS） |
+| **H13** | 无取整口径：`rounding`（按天 / 半天 / 小时）未声明，当前只保留 4 位小数 | 与「请半天假」类规则对不齐 | P1：先定口径再落列，禁止只加列不实现 |
+| **H14** | 作业 `disabled` 历史值未归一；`comp_time_ledger` 键未对齐 | 见 S29 / S32：前者影响运维能否回到「不可执行态」，后者在 R-CT-2 落地时暴露 | 合并为一次结构迁移（状态归一 + 索引重建），不拆两次 |
+
+**结论**：S28–S37 全部是「声明与实现之间」的双源，已按「实现只留一个可写点、声明只留一个读者集合」双向对齐；不新增对象、不新增枚举、不新增配置键。H11–H14 登记为 P1，**落地前不得在配置中提前暴露字段**（避免第二轮「存了不生效」）。
+
+### 12.11 P1 落地记录（H11–H14 / S35 / S36）
+
+> 本轮（v1.6）已把 §12.10 的 4 项 P1 与 S35 / S36 全部落码；H15（批号模型通用化）明确不做。
+
+| # | 落点 | 实现 |
+|---|---|---|
+| **H14** | `v514__hcm_ledger_key_and_job_status.py`；`comp_time_ledger.yaml` | 作业 `disabled → paused` 归一（`v512.verify` 放宽为 `disabled|paused`）；`comp_time_ledgers` 唯一键重建为 `(tenant_id, source_type, source_id, event_type, employee_id, expire_date)`；重复组硬失败 |
+| **H12** | `employee.yaml`、`absence_accrual_rule.yaml`、`v515`、`absence_accrual_service._tenure_anchor` | `employees.work_start_date`；`absence_accrual_rules.tenure_source`（SENIORITY=入职日 / WORK_YEARS=参加工作日期，空则回退入职日，不臆造） |
+| **H13** | `absence_accrual_rule.yaml`、`v515`、`absence_accrual_service._apply_rounding` | `rounding` = NONE / HALF_DAY / FULL_DAY；**按步长向下取整（不超发）**，作用于折算后、封顶裁剪前；不足一步归零即跳过（ZERO_AMOUNT） |
+| **H11** | `absence_ledger.yaml`、`v516__hcm_absence_ledger_batch.py`、`absence_calc_service`、`absence_accrual_service` | `batch_id NOT NULL DEFAULT 0`：GRANT 行=自身 id，USE/EXPIRE/ENCASH/REVERSE 记录核销批号；FEFO `(expire_date IS NULL, expire_date, effective_date, id)`；跨批扣减自动拆多行；取消按批次 LIFO 回补（quantity 负数）；`v516` 历史回填（按确定性重放）+ 对账（批次剩余≥0、批号必须指向 GRANT）+ 前后余额相等断言；幂等键扩为 8 列并补 `idx_absence_ledgers_batch` |
+| **S35** | `json_contract.ELIGIBILITY_SCOPE_SUPPORTED / _UNSUPPORTED`、`absence_plan.yaml` | 契约只声明 `org_ids` / `min_service_days`；`position_ids` / `employment_types` 保存即拒（`ELIGIBILITY_SCOPE_INVALID: 未实现键`），随实现一起放开 |
+| **S36** | `absence_accrual_service.REMARK_* / _marker` | 4 个前缀集中为常量 + 受控构造（第 5 个前缀直接失败）；按批到期后批号落 `batch_id` 列，**`remark LIKE` 幂等分支已删除**，判据回到「前缀精确匹配 + 唯一键」 |
+
+**测试**：`test_hcm_ledger_key_and_job_status_migration.py`、`test_hcm_absence_tenure_and_rounding_migration.py`、`test_hcm_absence_ledger_batch_migration.py`、`test_absence_calc_service.py`、`test_absence_accrual_service.py`、`test_attendance_approval_service.py`、`test_json_contract.py`。
 
 ---
 

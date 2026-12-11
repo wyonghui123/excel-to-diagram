@@ -251,7 +251,7 @@ fields:
     type: json
     db_column: eligibility_scope
     nullable: true
-    description: 资格范围（组织 / 职位 / 雇佣类型 / 最低服务天数）；空=全员适用
+    description: 资格范围（组织 / 最低服务天数）；空=全员适用
     semantics:
       meaning: 计划适用人群范围
       json_contract:
@@ -260,12 +260,6 @@ fields:
           org_ids:
             type: array
             items: integer
-          position_ids:
-            type: array
-            items: integer
-          employment_types:
-            type: array
-            items: string
           min_service_days:
             type: integer
     ui:

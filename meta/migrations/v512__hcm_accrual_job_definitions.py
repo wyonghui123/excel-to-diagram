@@ -155,7 +155,9 @@ def verify(db_path) -> bool:
                 problems.append('%s(缺作业定义)' % job['code'])
                 continue
             job_id, status, default_params = row
-            if status != 'disabled':
+            # v514 把历史值 disabled 归一为 paused（两者均不可执行）；verify 接受两值，
+            # 避免已执行的 v512 在 v514 之后校验失败（迁移链条不因状态命名翻转）。
+            if status not in ('disabled', 'paused'):
                 problems.append('%s(status=%s)' % (job['code'], status))
             try:
                 action_id = json.loads(default_params or '{}').get('action_id')

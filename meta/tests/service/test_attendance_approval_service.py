@@ -47,6 +47,7 @@ CREATE TABLE absence_ledgers (
     expire_date DATE,
     source_type VARCHAR(24) NOT NULL DEFAULT 'MANUAL',
     source_id INTEGER NOT NULL DEFAULT 0,
+    batch_id INTEGER NOT NULL DEFAULT 0,
     remark VARCHAR(256),
     org_id INTEGER
 );
@@ -108,6 +109,8 @@ def conn():
     c.execute(
         'INSERT INTO absence_ledgers (tenant_id, employee_id, plan_id, '
         "event_type, quantity, source_type) VALUES (1, 100, 1, 'GRANT', 10, 'MANUAL')")
+    # H11：授予行即批号，审批扣减按批核销
+    c.execute('UPDATE absence_ledgers SET batch_id=id')
     c.commit()
     yield c
     c.close()

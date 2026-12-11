@@ -161,26 +161,30 @@ def validate_pattern_json(value: Any, cycle_days: Any) -> None:
         raise ValueError(f'SHIFT_PATTERN_INVALID: missing day_index {missing}')
 
 
+#: 已实现的 eligibility_scope 键（S35：契约即读者集合，未实现键不得写入）
+ELIGIBILITY_SCOPE_SUPPORTED = ('org_ids', 'min_service_days')
+#: 已声明但尚未实现的键：保存即拒，随实现一起放开
+ELIGIBILITY_SCOPE_UNSUPPORTED = ('position_ids', 'employment_types')
+
+
 def validate_eligibility_scope(value: Any) -> None:
-    """`absence_plan.eligibility_scope`：{org_ids[], position_ids[], employment_types[], min_service_days}。"""
+    """`absence_plan.eligibility_scope`：当前仅支持 {org_ids[], min_service_days}。"""
     if not isinstance(value, dict):
         raise ValueError('ELIGIBILITY_SCOPE_INVALID: 必须是对象')
-    allowed = {'org_ids', 'position_ids', 'employment_types', 'min_service_days'}
+    allowed = set(ELIGIBILITY_SCOPE_SUPPORTED) | set(ELIGIBILITY_SCOPE_UNSUPPORTED)
     unknown = sorted(set(value) - allowed)
     if unknown:
         raise ValueError(f'ELIGIBILITY_SCOPE_INVALID: 未知键 {unknown}')
-    for key in ('org_ids', 'position_ids'):
-        items = value.get(key)
-        if items is None:
-            continue
+    unsupported = sorted(set(value) & set(ELIGIBILITY_SCOPE_UNSUPPORTED))
+    if unsupported:
+        raise ValueError(
+            f'ELIGIBILITY_SCOPE_INVALID: 未实现键 {unsupported}'
+            '（当前仅支持 org_ids / min_service_days）')
+    items = value.get('org_ids')
+    if items is not None:
         if not isinstance(items, list) or any(
                 not isinstance(item, int) or isinstance(item, bool) for item in items):
-            raise ValueError(f'ELIGIBILITY_SCOPE_INVALID: {key} 必须是整数数组')
-    types = value.get('employment_types')
-    if types is not None:
-        if not isinstance(types, list) or any(
-                not isinstance(item, str) or not item.strip() for item in types):
-            raise ValueError('ELIGIBILITY_SCOPE_INVALID: employment_types 必须是字符串数组')
+            raise ValueError('ELIGIBILITY_SCOPE_INVALID: org_ids 必须是整数数组')
     days = value.get('min_service_days')
     if days is not None:
         if not isinstance(days, int) or isinstance(days, bool) or days < 0:

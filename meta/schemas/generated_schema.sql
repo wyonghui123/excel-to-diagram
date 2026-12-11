@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-11 19:03:31.713432
+-- 生成时间: 2026-12-11 20:19:54.381692
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -10,8 +10,10 @@ CREATE TABLE IF NOT EXISTS absence_accrual_rules (
     frequency VARCHAR(16) NOT NULL CHECK (frequency IN ('MONTHLY', 'SEMI_MONTHLY', 'BIWEEKLY', 'PAYROLL_PERIOD', 'YEARLY')),
     amount REAL NOT NULL DEFAULT 0,
     basis VARCHAR(16) NOT NULL CHECK (basis IN ('FIXED', 'TENURE_BAND', 'SERVICE_DAYS', 'ATTENDANCE')),
+    tenure_source VARCHAR(16) NOT NULL DEFAULT 'SENIORITY' CHECK (tenure_source IN ('SENIORITY', 'WORK_YEARS')),
     tenure_bands TEXT,
     proration VARCHAR(16) NOT NULL DEFAULT 'NONE' CHECK (proration IN ('NONE', 'BY_SERVICE_DAYS', 'BY_CALENDAR_DAYS')),
+    rounding VARCHAR(16) NOT NULL DEFAULT 'NONE' CHECK (rounding IN ('NONE', 'HALF_DAY', 'FULL_DAY')),
     max_per_year REAL,
     effective_from DATETIME,
     effective_to DATETIME,
@@ -57,6 +59,7 @@ CREATE TABLE IF NOT EXISTS absence_ledgers (
     expire_date DATETIME,
     source_type VARCHAR(16) NOT NULL CHECK (source_type IN ('ACCRUAL_JOB', 'REQUEST', 'OVERTIME', 'MANUAL', 'MIGRATION')),
     source_id INTEGER NOT NULL,
+    batch_id INTEGER NOT NULL DEFAULT 0,
     remark VARCHAR(200),
     org_id INTEGER,
     created_at DATETIME,
@@ -3119,6 +3122,7 @@ CREATE TABLE IF NOT EXISTS employees (
     supplier_party_id INTEGER,
     status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'terminated')),
     hire_date DATETIME NOT NULL,
+    work_start_date DATETIME,
     termination_date DATETIME,
     manager_employee_id INTEGER,
     created_at DATETIME,
@@ -10848,7 +10852,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_certifications_uid ON absence_certi
 -- Indexes for 假期台账
 CREATE INDEX IF NOT EXISTS idx_absence_ledgers_employee_id ON absence_ledgers(employee_id)
 CREATE INDEX IF NOT EXISTS idx_absence_ledgers_org_id ON absence_ledgers(org_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_absence_ledgers_source_event ON absence_ledgers(tenant_id, source_type, source_id, event_type, employee_id, plan_id, effective_date)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_absence_ledgers_source_event ON absence_ledgers(tenant_id, source_type, source_id, event_type, employee_id, plan_id, effective_date, batch_id)
+CREATE INDEX IF NOT EXISTS idx_absence_ledgers_batch ON absence_ledgers(batch_id)
 CREATE INDEX IF NOT EXISTS idx_absence_ledgers_employee_plan ON absence_ledgers(employee_id, plan_id, effective_date)
 CREATE INDEX IF NOT EXISTS idx_absence_ledgers_effective_date ON absence_ledgers(effective_date)
 CREATE INDEX IF NOT EXISTS idx_absence_ledgers_tenant ON absence_ledgers(tenant_id)
@@ -11335,7 +11340,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_compliance_requirements_uid ON compliance_r
 -- Indexes for 调休台账
 CREATE INDEX IF NOT EXISTS idx_comp_time_ledgers_employee_id ON comp_time_ledgers(employee_id)
 CREATE INDEX IF NOT EXISTS idx_comp_time_ledgers_org_id ON comp_time_ledgers(org_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_comp_time_ledger_source_event ON comp_time_ledgers(tenant_id, source_type, source_id, event_type)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_comp_time_ledger_source_event ON comp_time_ledgers(tenant_id, source_type, source_id, event_type, employee_id, expire_date)
 CREATE INDEX IF NOT EXISTS idx_comp_time_ledger_employee_expire ON comp_time_ledgers(employee_id, expire_date)
 CREATE INDEX IF NOT EXISTS idx_comp_time_ledger_effective_date ON comp_time_ledgers(effective_date)
 CREATE INDEX IF NOT EXISTS idx_comp_time_ledgers_tenant ON comp_time_ledgers(tenant_id)

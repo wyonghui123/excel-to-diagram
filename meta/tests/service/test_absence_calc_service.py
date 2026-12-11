@@ -51,6 +51,7 @@ CREATE TABLE absence_ledgers (
     expire_date DATE,
     source_type VARCHAR(24) NOT NULL DEFAULT 'MANUAL',
     source_id INTEGER NOT NULL DEFAULT 0,
+    batch_id INTEGER NOT NULL DEFAULT 0,
     remark VARCHAR(256),
     org_id INTEGER
 );
@@ -93,7 +94,10 @@ def conn():
 from meta.services.absence_calc_service import (  # noqa: E402
     read_balance,
     append_event,
+    consume_balance,
+    open_batches,
     on_request_approved,
+    on_request_cancelled,
     grant_accrual,
     EVENT_GRANT, EVENT_USE, EVENT_EXPIRE,
 )
@@ -273,3 +277,108 @@ def test_append_returns_balance_after(conn):
 def test_invalid_event_type_rejected(conn):
     with pytest.raises(ValueError):
         append_event(conn, T, E, P, 'UNKNOWN_XYZ', 5.0)
+
+
+# ---------------------------------------------------------------------------
+# H11 批号核销：GRANT 即批号 / FEFO / 跨批拆行 / LIFO 回补
+# ---------------------------------------------------------------------------
+
+def _insert_request(conn, quantity, unit='DAY'):
+    cur = conn.execute("""INSERT INTO absence_requests
+        (tenant_id, employee_id, absence_type_id, total_quantity, unit,
+         request_status, approver_id, approved_at)
+        VALUES (1, 100, 1, ?, ?, 'APPROVED', 50, datetime('now'))""",
+                       (quantity, unit))
+    request_id = cur.lastrowid
+    conn.execute("""INSERT INTO absence_request_days
+        (tenant_id, request_id, work_date, quantity)
+        VALUES (1, ?, '2026-12-01', ?)""", (request_id, quantity))
+    conn.commit()
+    return request_id
+
+
+def test_grant_row_is_its_own_batch(conn):
+    """同日同员工/计划两次授予：批号=自身 id，幂等键不互撞。"""
+    first = grant_accrual(conn, T, E, P, 5.0, effective_date='2026-01-01')
+    second = grant_accrual(conn, T, E, P, 5.0, effective_date='2026-01-01')
+
+    assert first['batch_id'] == first['ledger_id']
+    assert second['batch_id'] == second['ledger_id']
+    assert second['ledger_id'] == first['ledger_id'] + 1
+    assert read_balance(conn, T, E, P) == 10.0
+
+
+def test_consume_fefo_prefers_nearest_expiry(conn):
+    """FEFO：先核销到期日最近的批次，跨批自动拆多行。"""
+    early = grant_accrual(conn, T, E, P, 5.0,
+                          effective_date='2026-01-01', expire_date='2026-06-30')
+    late = grant_accrual(conn, T, E, P, 5.0,
+                         effective_date='2026-02-01', expire_date='2026-12-31')
+
+    result = consume_balance(conn, T, E, P, 7.0, source_type='REQUEST',
+                             source_id=1, effective_date='2026-03-01')
+
+    assert result['chunks'] == [(early['batch_id'], 5.0), (late['batch_id'], 2.0)]
+    assert result['total_quantity'] == 7.0
+    rows = conn.execute(
+        'SELECT batch_id, quantity FROM absence_ledgers WHERE event_type=? '
+        'ORDER BY id', (EVENT_USE,)).fetchall()
+    assert rows == [(early['batch_id'], 5.0), (late['batch_id'], 2.0)]
+    assert read_balance(conn, T, E, P) == 3.0
+    # 早到期批次已核销完，只剩后到期批次 3
+    assert open_batches(conn, T, E, P, '2026-03-01') == [(late['batch_id'], 3.0)]
+
+
+def test_consume_exhausts_expiring_batch_before_open_ended(conn):
+    """无到期日批次排在最后核销。"""
+    open_ended = grant_accrual(conn, T, E, P, 5.0, effective_date='2025-01-01')
+    expiring = grant_accrual(conn, T, E, P, 5.0,
+                             effective_date='2025-02-01', expire_date='2026-12-31')
+
+    result = consume_balance(conn, T, E, P, 6.0, source_type='REQUEST',
+                             source_id=1, effective_date='2026-03-01')
+
+    assert result['chunks'] == [(expiring['batch_id'], 5.0),
+                                (open_ended['batch_id'], 1.0)]
+
+
+def test_on_request_approved_is_idempotent(conn):
+    """同一申请重复审批：不重复扣减，返回原 USE 行。"""
+    grant_accrual(conn, T, E, P, 10.0, effective_date='2026-01-01')
+    request_id = _insert_request(conn, 2.5)
+
+    first = on_request_approved(conn, T, request_id=request_id)
+    second = on_request_approved(conn, T, request_id=request_id)
+
+    assert second['already_applied'] is True
+    assert second['ledger_ids'] == first['ledger_ids']
+    assert read_balance(conn, T, E, P) == 7.5
+    assert conn.execute(
+        'SELECT COUNT(*) FROM absence_ledgers WHERE event_type=?',
+        (EVENT_USE,)).fetchone()[0] == 1
+
+
+def test_on_request_cancelled_reverses_batches_lifo(conn):
+    """取消申请：按 USE 批次 LIFO 回补，逐批写 REVERSE，可重复执行收敛。"""
+    early = grant_accrual(conn, T, E, P, 5.0,
+                          effective_date='2026-01-01', expire_date='2026-06-30')
+    late = grant_accrual(conn, T, E, P, 5.0,
+                         effective_date='2026-02-01', expire_date='2026-12-31')
+    request_id = _insert_request(conn, 7.0)
+    on_request_approved(conn, T, request_id=request_id)
+    assert read_balance(conn, T, E, P) == 3.0
+
+    result = on_request_cancelled(conn, T, request_id=request_id)
+
+    assert result['reversed'] is True
+    assert result['quantity'] == 7.0
+    rows = conn.execute(
+        "SELECT batch_id, quantity FROM absence_ledgers WHERE event_type='REVERSE' "
+        'ORDER BY id').fetchall()
+    # LIFO：后核销的后到期批 2 先回补，再回补早到期批 5；回补量为负
+    assert rows == [(late['batch_id'], -2.0), (early['batch_id'], -5.0)]
+    assert read_balance(conn, T, E, P) == 10.0
+
+    again = on_request_cancelled(conn, T, request_id=request_id)
+    assert again['reversed'] is False
+    assert read_balance(conn, T, E, P) == 10.0

@@ -339,6 +339,25 @@ fields:
       fieldGroup: 来源
       fieldGroupPosition: 90
 
+  - id: batch_id
+    name: 批次标识
+    type: integer
+    db_column: batch_id
+    required: true
+    default: 0
+    description: 核销批次（= 该批 GRANT 行 id；0 表示池化/无批号）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 核销批次标识
+    ui:
+      widget: number
+      fieldGroup: 来源
+      fieldGroupPosition: 95
+      hidden_in_list: true
+
   - id: remark
     name: 备注
     type: string
@@ -416,9 +435,13 @@ fields:
       audit_field: true
 
 indexes:
-  - fields: [source_type, source_id, event_type, employee_id, plan_id, effective_date]
+  # 幂等键追加 batch_id（§12.10 H11）：同一次请假按 FEFO 跨批核销会产生多行 USE；
+  # 授予行 batch_id = 自身 id，使同日多批授予（如年度应计 + 结转）不再撞键。
+  - fields: [source_type, source_id, event_type, employee_id, plan_id, effective_date, batch_id]
     unique: true
     name: uq_absence_ledgers_source_event
+  - fields: [batch_id]
+    name: idx_absence_ledgers_batch
   - fields: [employee_id, plan_id, effective_date]
     name: idx_absence_ledgers_employee_plan
   - fields: [effective_date]
@@ -541,7 +564,7 @@ ui_view_config:
       - id: source
         label: 来源
         type: fields
-        fields: [source_type, source_id, remark]
+        fields: [source_type, source_id, batch_id, remark]
 
 category_config:
   create_permission: absence_ledger:create

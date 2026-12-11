@@ -94,6 +94,13 @@ def test_eligibility_scope_ok_and_unknown_key():
         validate_eligibility_scope({'org_id': [1]})
 
 
+def test_eligibility_scope_rejects_unimplemented_keys():
+    # S35：契约即读者集合，未实现键保存即拒（避免「存了不生效」）
+    for key, value in (('position_ids', [1]), ('employment_types', ['FULL_TIME'])):
+        with pytest.raises(ValueError, match='未实现键'):
+            validate_eligibility_scope({key: value})
+
+
 def test_tenure_bands_ascending():
     validate_tenure_bands([{'min_years': 0, 'amount': 5}, {'min_years': 5, 'amount': 10}])
     with pytest.raises(ValueError, match='TENURE_BANDS_INVALID'):

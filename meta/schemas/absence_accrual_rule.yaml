@@ -183,6 +183,44 @@ fields:
       fieldGroup: 授予
       fieldGroupPosition: 40
 
+  - id: tenure_source
+    name: 工龄口径
+    type: string
+    db_column: tenure_source
+    required: true
+    max_length: 16
+    default: SENIORITY
+    description: 工龄起算口径（absence_tenure_source）；仅 basis=TENURE_BAND 生效
+    enum_values:
+      - value: SENIORITY
+        label: 司龄（按入职日期）
+        color: primary
+        is_initial: true
+      - value: WORK_YEARS
+        label: 工龄（按参加工作日期）
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: absence_tenure_source
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 工龄起算口径
+      filterable: true
+      filter_type: enum
+      filter_label: 工龄口径
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 授予
+      fieldGroupPosition: 45
+
   - id: tenure_bands
     name: 工龄分档
     type: json
@@ -248,6 +286,47 @@ fields:
       widget: select
       fieldGroup: 授予
       fieldGroupPosition: 60
+
+  - id: rounding
+    name: 取整口径
+    type: string
+    db_column: rounding
+    required: true
+    max_length: 16
+    default: NONE
+    description: 折算结果取整步长（absence_rounding）；按步长向下取整，不超发
+    enum_values:
+      - value: NONE
+        label: 不取整
+        color: info
+        is_initial: true
+      - value: HALF_DAY
+        label: 按半天取整
+        color: primary
+      - value: FULL_DAY
+        label: 按整天取整
+        color: primary
+    value_help:
+      source:
+        type: enum
+        enum_type_id: absence_rounding
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 授予量取整步长
+      filterable: true
+      filter_type: enum
+      filter_label: 取整口径
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 授予
+      fieldGroupPosition: 65
 
   - id: max_per_year
     name: 年度上限
@@ -432,8 +511,8 @@ ui_view_config:
       - title: 授予
         columns:
           - fields: [frequency, amount]
-          - fields: [basis, proration]
-          - fields: [max_per_year]
+          - fields: [basis, tenure_source, proration]
+          - fields: [rounding, max_per_year]
       - title: 工龄分档
         columns:
           - fields: [tenure_bands]
@@ -447,7 +526,8 @@ ui_view_config:
       - id: basic
         label: 基本信息
         type: fields
-        fields: [name, frequency, amount, basis, proration, max_per_year]
+        fields: [name, frequency, amount, basis, tenure_source, proration,
+                 rounding, max_per_year]
       - id: scope
         label: 分档与有效期
         type: fields

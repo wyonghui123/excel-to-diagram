@@ -335,7 +335,9 @@ fields:
       audit_field: true
 
 indexes:
-  - fields: [source_type, source_id, event_type]
+  # 幂等键与假勤台账同形（§12.9 S29 / H14）：到期作业一次写多员工且 source_id=0，
+  # 仅 3 列会让同批多员工互相覆盖；employee_id / expire_date 必须进键。
+  - fields: [source_type, source_id, event_type, employee_id, expire_date]
     name: uq_comp_time_ledger_source_event
     unique: true
   - fields: [employee_id, expire_date]
