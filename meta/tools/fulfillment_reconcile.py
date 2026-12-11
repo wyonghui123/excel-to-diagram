@@ -29,14 +29,14 @@ from meta.core.fulfillment_reconcile import CHECK_ORDER, run  # noqa: E402
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description='履约 C1–C21 只读聚合巡检')
+    parser = argparse.ArgumentParser(description='履约 C1–C24 只读聚合巡检')
     parser.add_argument('--db', required=True, help='平台库文件路径')
     parser.add_argument('--org', type=int, default=None,
                         help='按销售组织过滤（销售侧检查；采购 / 工时检查不适用）')
     parser.add_argument('--page-size', type=int, default=500,
                         help='分页大小（默认 500）')
     parser.add_argument('--check', default=None,
-                        help='只跑指定编号，逗号分隔，如 C1,C5,C10（默认全部 C1–C21）')
+                        help='只跑指定编号，逗号分隔，如 C1,C5,C10（默认全部 C1–C24）')
     parser.add_argument('--include-p7', action='store_true',
                         help='开启 C20 外部工时汇总对账（C21 默认启用，不受此开关控制）')
     parser.add_argument('--json', action='store_true', help='输出机读 JSON')
@@ -56,7 +56,7 @@ def _parse_checks(raw: Optional[str]) -> Optional[List[str]]:
 
 
 def _print_human(report) -> None:
-    print('=== 履约只读聚合巡检（C1–C21） ===')
+    print('=== 履约只读聚合巡检（C1–C24） ===')
     for item in report.checks:
         line = '[{0}] {1} {2}'.format(item.check_id, item.status.upper(),
                                       item.title)

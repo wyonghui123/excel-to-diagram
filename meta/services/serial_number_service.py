@@ -87,6 +87,8 @@ DOC_TRANSFER = 'transfer_order'
 DOC_ADJUSTMENT = 'inventory_adjustment'
 DOC_COUNT = 'inventory_count'
 DOC_WORK_ORDER = 'work_order'
+#: [§17 G-14b] 履约行序列号预占：计划层只预占，不产生库存占用
+DOC_FULFILLMENT_LINE = 'fulfillment_order_line'
 
 TRANSFER_TABLE = 'transfer_orders'
 TRANSFER_LINE_TABLE = 'transfer_order_lines'

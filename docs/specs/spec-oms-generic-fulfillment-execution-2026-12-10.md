@@ -1255,6 +1255,7 @@ P7 开工前与 HCM Agent 书面确认的 3 个冻结点：
 | **F17** | 新增枚举未声明 | `execution_channel` / `direction` / `source_object_type` / `source_object_line_type` / `labor_type` / `approval_status` / `execution_mode` 均只在正文出现，无 YAML 声明 | 每个新枚举必须在对应 schema 的 `enum_values` 内声明并挂 `value_help.source.enum_type_id`；`labor_type` 随 P4，`approval_status` 随 P7 |
 | **F18** | 派生/投影字段未强制只读声明 | 新字段 `qty_fulfilled`（SUM 派生）、`billed_qty` / `billed_amount`（开票投影）、`open_qty_at_build`（建行快照）、`fulfillment_derived_at`（水位）未在正文要求 `readonly_always` | 一律标 `semantics.readonly_always: true`；`open_qty_at_build` 另需"仅创建时可写"，由服务层在更新路径拒绝 |
 | **F19** | 员工组织/成本归属存在双源风险 | 履约侧 `resource.org_id` / `resource.cost_center_id`；HCM 侧 `assignment.org_unit_id`（`assignment.yaml`）。`resource` **无** `assignment_id` / `employment_id`，两套归属互不引用 | 明确定位分工而非同步：**成本归集只读 `resource.cost_center_id`，人事归属/汇报线只读 `assignment`**；不做双向同步、不在 `resource` 上复制 HCM 字段。需要人事口径时按 `resource.person_ref → employment → assignment` 只读解析，解析失败即降级为空，不落副本 |
+| **F20** | 物料维度（批次 / 序列号 / HU）在履约计划层未声明 | `fulfillment_order_line.lot_id` 为整数占位且注释称「lot 主数据对象尚未落地」（`meta/schemas/batches.yaml` 已存在）；履约行无序列号承诺载体；`packing_unit_id` 语义是「最近一次装箱」缓存但未在 YAML 注明只读；`wave_line` / `work_order_operation` 无三者维度 | 见 §17：批次引用加 `relation`、序列号走 `document_serial_links` 预占（不新增列）、HU 只作执行引用；三者写入口并入 M6-2 白名单，新增巡检 C22–C24 |
 
 补充说明（F19 为何不能靠"同步字段"解决）：`resource` 是**可调度主体**（人/班组/设备/外协），`assignment` 是**雇佣关系的任职切片**；两者基数不同（一个资源可对应多段任职，一段任职也可能对应多个可调度资源如班组）。把 `assignment_id` 塞进 `resource` 会造成"一个人只能有一段任职"的隐性假设，与 HCM 一手多岗冲突。因此本节只固化读口径，不建外键。
 
@@ -1691,3 +1692,101 @@ P7 开工前与 HCM Agent 书面确认的 3 个冻结点：
 - ServiceNow — Order Management 与 FSM 集成（订单建工单）：https://www.servicenow.com/docs/r/order-management/order-mgt-integrating-fsm.html
 
 > SAP 具体字段名、金蝶/用友深链**待核实**；本节结论只依赖"采购验收 = SES/收货、销售验收 = 签字、两端都验收后才结算"这一可核验的共同特征。
+
+---
+
+## 17. 物料维度：批次 / 序列号 / 包装单元（2026-12-11）
+
+> 起因：审计「批次（batch/lot）、序列号（SN）、包装单元（HU）结合履约与作业是否都考虑」。
+> 结论先行：**作业执行层已把三者当硬约束；履约计划层只有批次占位、无 SN 维度；中间执行行只有字符串快照；波次与工单工序完全无维度**。
+> 本节按 Oracle Fusion Inventory Management / Shipping / WMS 的可核验机制补齐口径，**不新建单据族、不改数量守恒式**（§13.5 / §13.7.2 不变）。
+
+### 17.1 维度归属与单一事实（SSOT-6）
+
+判据：维度是**库存/包装事实**，不是履约数量事实。单据侧只允许「引用 + 快照」，主数据属性（效期、等级、层级、状态）一律回读真源。
+
+| 维度 | 主数据真源 | 单据事实载体 | 唯一写入口 | 禁止 |
+|---|---|---|---|---|
+| 批次 | `batches`（`batch_no` / `expiry_date`） | 执行行 `lot_no` **字符串快照**；履约计划行 `lot_id` 引用 | 发运 / 收货过账（`BatchWriteService.resolve`）；履约行建行服务 | 单据行复制效期 / 等级等主数据属性；`lot_id` 与同行 `lot_no` 指向不同批次（同一次写入须同源） |
+| 序列号 | `serial_numbers`（`serial_no` / `batch_id`） | `serial_transactions`（仓内移动事实）+ `document_serial_links`（单据行 ↔ SN） | `serial_number_service`（建链）、`work_execution_service`（仓内移动） | 单据行新增「序列号汇总列」或「SN 数量」字段；计划行存 SN 列表 |
+| HU | `handling_units`（`hu_no` / `hu_type` / `parent_hu_id` / `root_hu_id`） | `handling_units` + `document_hu_link_view`（关联投影）；执行行 `hu_no` 快照；履约行 `packing_unit_id` **仅缓存** | `handling_unit_service`（装箱 / 拆并 / 状态机） | 用 `packing_unit_id` 做数量或状态派生；在单据行上复制 HU 层级 |
+
+三条硬边界：
+
+1. **数量口径不变**：`qty_*` 只由 §13.7.2 四通道守恒式决定，批次 / SN / HU 不得成为第五条数量来源。
+2. **快照只用于追溯**：`lot_no` / `serial_no` / `hu_no` 字符串列是「当时事实」的审计快照，校验以 `id`/`link` 为准；历史行允许快照无对应主数据（不迁移）。
+3. **计划层只承诺、不锁定**：履约行可声明批次（`lot_id`）与 SN 预占（`document_serial_links`），但**锁定发生在发运 / 拣货事务**，计划层不产生库存占用。
+
+### 17.2 Fusion 事实（官方文档可核验）
+
+| # | 机制 | Fusion 事实 | 对我方的含义 |
+|---|---|---|---|
+| 1 | 计划层不持有维度 | OM 销售订单行只带物料 / 数量 / 承诺期；lot / serial 在库存事务与发运确认时采集；仅当物料设置为「Entry at Sales Order / Transfer Order / Work Order Issue」时可在单据提前指定 SN | 与「履约行不存 SN」一致；提前指定走 `document_serial_links(doc_type='fulfillment_order_line')`，不新增列 |
+| 2 | 批次 | lot 受控物料在发运确认 / 收货时必须指定 lot；lot 带效期与专用 UOM 转换 | `lot_id` 引用 + `lot_no` 快照两段式即可，不复制效期 |
+| 3 | 序列号 | serial 受控物料发运必须逐件 SN，且 SN 数 = 发运数量；移动端支持首末号范围录入；存在「SN 差异」视图 | 校验口径与 `work_execution_service` 现有实现一致（齐套 / 重号 / 数量相等） |
+| 4 | HU（Packing Unit） | 装箱支持嵌套（件 → 箱 → 托盘）；可手工或**自动装箱**（按 ship-to 等共享属性分组、按默认装箱配置）；装箱单元有主序列号、封条号、GS1-128；装箱是发运算子 | HU 是执行 / 包装事实，挂在 `handling_units`；单据只存引用与快照 |
+| 5 | 作业 / 拣货 | 拣货确认时可批量录入 lot / SN（Record Lots and Serial Numbers）；发运确认时校验 SN 要求；WMS 提供 SN 仓库视图 | 我方 `warehouse_task` 扫描证据 + `serial_transactions` 已等价，无需新增对象 |
+
+### 17.3 我方现状审计（证据）
+
+| 维度 | 履约计划层 | 履约执行行 | 仓内作业 | 波次 / 工单工序 |
+|---|---|---|---|---|
+| 批次 | `lot_id` 整数占位，无 `relation`（`meta/schemas/fulfillment_order_line.yaml:318-323`） | `lot_no` 快照（`meta/schemas/delivery_line.yaml:354-362`）；发运写入并校验（`meta/services/shipment_service.py:887-913`） | `batch_id` 正式关联（`meta/schemas/warehouse_task.yaml:169-183`）+ 扫描校验 | 无（`wave_line` 仅物料 / 数量） |
+| 序列号 | **无** | `serial_no` 快照（`delivery_line.yaml:363-371`）+ `document_serial_links` 正式关联（`meta/schemas/document_serial_link.yaml:63-106`） | 扫描证据校验齐套 / 重号 / 数量一致（`meta/services/work_execution_service.py:276-336`）+ 移动事实 `serial_transactions`（`:3490`） | 无 |
+| HU | `packing_unit_id` 单值缓存（`fulfillment_order_line.yaml:746-752`） | `hu_no` / `hu_type` 快照（`delivery_line.yaml:372-386`） | `hu_id` 弱引用（`warehouse_task.yaml:219-224`） | 无 |
+
+补充事实：
+
+- `lot_id` 字段注释仍写「lot 主数据对象尚未落地，先存整数」，与 `meta/schemas/batches.yaml` 已存在的事实**不一致**，属于过时注释（F20 的一部分）。
+- `packing_unit_id` 的定位在统一架构规格中已声明为「最近一次装箱」缓存（`docs/specs/spec-oms-supply-chain-unified-architecture-2026-12-06.md:274`），但履约行 YAML 未标注只读，容易被误用为真源。
+- 拣货-发运锁号、托盘 → 箱 → 件与 SN-HU 成员聚合，已登记在序列号域 backlog（`docs/specs/spec-serial-domain-2026-12-01.md:7`、`:42`），本节不重复立项，只固化口径。
+
+### 17.4 缺口与判定（G-14）
+
+| # | 缺口 | 判定 | 处置 |
+|---|---|---|---|
+| **G-14a** | 履约行 `lot_id` 只是整数，无关联、注释过时 | 批次管理物料需要「承诺批次」，非批次管理物料应显式为空 | 改为 `relation: batches`（`display_field: batch_no`），语义 = **承诺批次（可空）**；注释改为「引用批次主数据；非批次管理物料为空」；**不回填历史** |
+| **G-14b** | 履约行无序列号承诺载体 | 计划层确实需要「指定 SN 销售」场景，但不应在行上存 SN 列表或数量 | 用 `document_serial_links(doc_type='fulfillment_order_line', line_id=履约行)` 预占；同一 `serial_id` 不得同时挂两条有效行；不新增列、不改数量 |
+| **G-14c** | 波次 / 工单工序无批次 / SN / HU | 三者是「执行时事实」，波次是计划分组 | **不新增列**：执行时由 `warehouse_task`（`batch_id` / `hu_id`）与扫描证据携带；工单工序需要时经 `tasks.doc_ref` 解析到执行任务 |
+| **G-14d** | 执行行快照与主数据无 id 关联 | 追溯时靠字符串匹配，易断链 | 新写入时**可选**补 `lot_id` / `hu_id` 引用列（仅发货 / 收货过账路径）；读口径优先按 id，缺失时按 `*_no` 只读解析；历史不迁移 |
+| **F20** | 上述维度未进元数据 / 白名单 / 巡检登记 | 靠代码纪律易回退 | 见 §17.5 / §17.6：YAML 声明 `relation` + `readonly_always`，M6-2 白名单登记写入口，新增 C22–C24 |
+
+### 17.5 字段增量与迁移（编号以排期为准）
+
+| 项 | 变更 | 说明 |
+|---|---|---|
+| 履约行批次 | `fulfillment_order_line.lot_id` 补 `semantics.display.target_type: batch` + `ui.relation: batch` | 纯元数据变更，无 DDL；序列化行为不变 |
+| 履约行 HU | `packing_unit_id` 补 `semantics.readonly_always: true` + 注释「最近一次装箱缓存，真源 = handling_units」 | 纯元数据变更，防止被当作真源 |
+| 序列号预占 | 扩展 `document_serial_links.doc_type` 可取值，允许 `fulfillment_order_line` | 需确认该字段是否已有枚举约束；若有则追加值（元数据 + 必要时迁移） |
+| 执行行引用（G-14d） | `delivery_lines` 等新增可空 `lot_id` / `hu_id` | **待排期**，非本轮必需；不在本节承诺迁移编号 |
+| 迁移编号 | 若落 DDL，编号须避开 HCM 在途版本（当前已用到 v495） | 实施期由 PM 统一分配，禁止与在途迁移撞号 |
+
+### 17.6 与 §13 单一事实对齐
+
+1. **M6-2 白名单扩展**（§13.8.1 写入口红线）：`lot_no` / `serial_no` / `hu_no` 属于执行快照，允许写入文件仅限 `shipment_service` / `receipt` 过账 / `work_execution_service`；唯一例外是售后补发单 `case_executors/case_service_grc.py`（按案例行生成 `delivery_lines` 行，发运确认时仍由 `shipment_service` 重新解析批次、校验 SN）；`serial_transactions` 唯一写者为 `work_execution_service`；`document_serial_links` 唯一写者为 `serial_number_service`。
+2. **新增巡检**（编号接 §13.7.3 目录）：
+   - **C22** 批次断链：`fulfillment_order_lines.lot_id` 非空但 `batches` 无对应行（期望 0）；
+   - **C23** 序列号不一致：同一 `doc_type + doc_id + line_id` 的 `document_serial_links` 计数 ≠ 对应 `serial_transactions` 移动计数（期望 0；仅对已发运行）；
+   - **C24** HU 缓存失真：`fulfillment_order_lines.packing_unit_id` 非空但 `handling_units` 无对应行，或该 HU 未关联本履约行来源单据（期望 0，按视图 `document_hu_link_view` 判定）。
+3. **静态扫描**：履约 YAML 中出现 `serial_count` / `sn_qty` 一类字段即失败（禁止把 SN 变数量）；`packing_unit_id` 若被任何 `UPDATE` 语句写入，除物化缓存 owner 外一律违规。
+
+### 17.7 补充验收（编号 65–69，接 §13.14.5）
+
+| # | 验收项 | 判定 |
+|---|---|---|
+| 65 | 批次引用可解析 | 批次管理物料的履约行 `lot_id` 非空时必须解析到 `batches`；非法 id 建行返回 400；非批次管理物料允许为空 |
+| 66 | 序列号预占不重复 | 同一 `serial_id` 不得同时挂在两条有效 `fulfillment_order_line` 行；预占不改变 `qty_requested` |
+| 67 | 发运 SN 守恒 | `serial_tracked` 物料发运确认时 SN 数 = 发运数量；重号 / 缺号 / 未登记 SN 一律拒绝（沿用 `work_execution_service` 校验） |
+| 68 | HU 不参与数量派生 | 修改 / 清空 `packing_unit_id` 不改变 `qty_fulfilled`、行状态与头状态；装箱关系以 `handling_units` 为准 |
+| 69 | 元数据与扫描 | 履约行 YAML 无 SN 汇总字段；M6-2 对 `lot_no` / `serial_no` / `hu_no` 写入口 0 违规；`packing_unit_id` 标 `readonly_always` |
+
+### 17.8 来源
+
+- Oracle — Pack Shipments（装箱单元、嵌套、自动装箱、Packing Unit 维度）：https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/26c/famlo/pack-shipments.html
+- Oracle — Serial Number Generation and Assignment（单据提前指定 SN、发运 / 工单领料时分配）：https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/25c/famml/serial-number-generation-and-assignment.html
+- Oracle — Inventory Organization Parameters（Packing Unit 起始号、GS1-128、lot UOM 转换）：https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/24b/faicf/inventory-organization-parameters.html
+- Oracle — Using Shipping（Manage Lots / Manage Serial Numbers、拣货确认录入多 lot / SN）：https://docs.oracle.com/cd/G24923_01/trans/G17784-01/using-shipping.pdf
+- Oracle — 25D Inventory What's New（移动端 SN 首末号范围、发运确认）：http://docs.oracle.com/en/cloud/saas/readiness/scm/25d/inv25d/25D-inventory-wn-f39916.htm
+- Oracle — Serial Number Repository View（WMS 序列号差异视图）：http://docs.oracle.com/cloud/saas/warehouse-management/26b/owmol/serial-number-repository-view.html
+
+> Fusion 具体「自动装箱默认配置」参数与 GS1 前缀规则**待核实**；本节结论只依赖「计划层不持有维度、发运时校验 lot/SN、装箱为发运子流程」三项可核验事实。

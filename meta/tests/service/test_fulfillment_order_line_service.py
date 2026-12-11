@@ -12,6 +12,7 @@
   · 非法迁移与数量守卫（未分配不能发运、全发运后无剩余可取消）
 """
 
+import contextlib
 import os
 import sqlite3
 
@@ -114,12 +115,37 @@ CREATE TABLE change_events (
     audit_log_id INTEGER,
     retention_until TEXT
 );
+CREATE TABLE batches (
+    id INTEGER PRIMARY KEY,
+    batch_no TEXT,
+    item_id INTEGER,
+    org_id INTEGER
+);
+CREATE TABLE serial_numbers (
+    id INTEGER PRIMARY KEY,
+    serial_no TEXT,
+    item_id INTEGER,
+    usage_status TEXT
+);
+CREATE TABLE document_serial_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_type TEXT,
+    doc_id INTEGER,
+    line_id INTEGER,
+    serial_id INTEGER,
+    direction TEXT,
+    created_at TEXT
+);
 """
 
 
 class _MemDS:
     def __init__(self, conn):
         self.conn = conn
+
+    @contextlib.contextmanager
+    def transaction(self):
+        yield self
 
     def query(self, sql, params=None):
         cursor = self.conn.execute(sql, params or [])
@@ -148,6 +174,11 @@ def _db():
     conn.execute(
         "INSERT INTO fulfillment_orders (id, fulfillment_no, order_id, fulfillment_type, status) "
         "VALUES (100, 'FO-202612-0001', 10, 'delivery', 'planned')")
+    conn.execute("INSERT INTO batches (id, batch_no, item_id) "
+                 "VALUES (7001, 'LOT-001', 9001)")
+    conn.executemany(
+        "INSERT INTO serial_numbers (id, serial_no, item_id) VALUES (?, ?, 9001)",
+        [(8001, 'SN-8001'), (8002, 'SN-8002'), (8003, 'SN-8003')])
     return conn
 
 
@@ -537,3 +568,83 @@ def test_open_qty_at_build_is_readonly_on_update():
         svc._update_line(line['id'], {'open_qty_at_build': 99})
     assert exc.value.rule == 'FOL_OPEN_QTY_READONLY'
     assert _line(conn, line['fulfillment_line_no'])['open_qty_at_build'] == before
+
+
+# --------------------------------------------------------------------------
+# 物料维度（§17）：批次引用 / SN 预占 / HU 缓存
+# --------------------------------------------------------------------------
+
+def test_create_resolves_lot_and_rejects_unknown_lot():
+    """验收 65：lot_id 必须解析到 batches；为空允许（非批次管理物料）。"""
+    conn = _db()
+    svc = _svc(conn)
+
+    line = svc.create_lines(
+        100, [{'order_line_id': 501, 'qty_requested': 1, 'lot_id': 7001}])[0]
+    assert _line(conn, line['fulfillment_line_no'])['lot_id'] == 7001
+
+    with pytest.raises(FulfillmentOrderLineError) as exc:
+        svc.create_lines(
+            100, [{'order_line_id': 501, 'qty_requested': 1, 'lot_id': 9999}])
+    assert exc.value.rule == 'FOL_LOT_NOT_FOUND'
+    assert exc.value.field_name == 'lot_id'
+
+
+def test_link_serials_rejects_cross_line_preemption():
+    """验收 66：同一 serial_id 不得同时挂在两条有效履约行，且不改数量。"""
+    conn = _db()
+    svc = _svc(conn)
+    first, second = svc.create_lines(100, [
+        {'order_line_id': 501, 'qty_requested': 4},
+        {'order_line_id': 501, 'qty_requested': 6},
+    ])
+
+    assert svc.link_serials(first['id'], [8001, 8002])['linked'] == 2
+    links = conn.execute(
+        'SELECT serial_id FROM document_serial_links '
+        "WHERE doc_type = 'fulfillment_order_line' AND line_id = ? "
+        'ORDER BY serial_id', [first['id']]).fetchall()
+    assert [row[0] for row in links] == [8001, 8002]
+
+    with pytest.raises(FulfillmentOrderLineError) as exc:
+        svc.link_serials(second['id'], [8002])
+    assert exc.value.rule == 'FOL_SERIAL_PREEMPTED'
+
+    assert svc.link_serials(second['id'], [8003])['linked'] == 1
+    line = _line(conn, second['fulfillment_line_no'])
+    assert line['qty_fulfilled'] == 0, 'SN 预占不参与数量派生'
+
+
+def test_link_serials_rejects_cancelled_line():
+    conn = _db()
+    svc = _svc(conn)
+    line = svc.create_lines(
+        100, [{'order_line_id': 501, 'qty_requested': 1}])[0]
+    conn.execute("UPDATE fulfillment_order_lines SET status = 'cancelled' "
+                 'WHERE id = ?', [line['id']])
+
+    with pytest.raises(FulfillmentOrderLineError) as exc:
+        svc.link_serials(line['id'], [8001])
+    assert exc.value.rule == 'FOL_LINE_NOT_LINKABLE'
+
+
+def test_packing_unit_cache_does_not_affect_quantities_or_status():
+    """验收 68：修改 / 清空 packing_unit_id 不改数量与行状态。"""
+    conn = _db()
+    svc = _svc(conn)
+    line = svc.create_lines(
+        100, [{'order_line_id': 501, 'qty_requested': 2,
+               'location_id': 301}])[0]
+    svc.transition(line['id'], 'allocate')
+    conn.execute('UPDATE fulfillment_order_lines SET packing_unit_id = 9001 '
+                 'WHERE id = ?', [line['id']])
+    conn.execute('UPDATE fulfillment_order_lines SET packing_unit_id = NULL '
+                 'WHERE id = ?', [line['id']])
+
+    current = _line(conn, line['fulfillment_line_no'])
+    assert (current['qty_requested'], current['qty_allocated'],
+            current['qty_fulfilled'], current['qty_shipped']) == (2, 2, 0, 0)
+    assert current['status'] == 'allocated'
+    header = conn.execute(
+        'SELECT status FROM fulfillment_orders WHERE id = 100').fetchone()
+    assert header[0] == 'planned', 'HU 缓存不触发头状态派生'

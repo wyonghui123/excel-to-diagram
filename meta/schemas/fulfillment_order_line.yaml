@@ -314,21 +314,27 @@ fields:
       multiple: false
       clearable: true
 
-  # 批次/序列号维度：lot 主数据对象尚未落地，先存整数，不声明 relation
+  # 批次维度：引用批次主数据（承诺批次，可空）；数量口径不受批次影响（§17.1）
   - id: lot_id
     name: 批次
     type: integer
     db_column: lot_id
     nullable: true
-    description: 批次/序列号维度（批次管理物料必填；lot 对象落地前仅存整数）
+    description: 承诺批次（引用 batches；非批次管理物料为空，建行时校验存在性）
     semantics:
-      meaning: 批次/序列号
+      meaning: 承诺批次
+      display:
+        type: association
+        target_type: batch
+        display_field: batch_no
       filterable: true
-      filter_type: number
+      filter_type: relation
       filter_label: 批次
       filter_scope: local
     ui:
-      widget: number
+      widget: select
+      relation: batch
+      multiple: false
       clearable: true
 
   # C. 数量（核心不变式，服务层强校验）
@@ -748,9 +754,9 @@ fields:
     type: integer
     db_column: packing_unit_id
     nullable: true
-    description: 包裹/装箱单元（可空；SP6 与实装数量对账）
+    description: 最近一次装箱缓存（真源 = handling_units；仅追溯，不参与数量 / 状态派生）
     semantics:
-      meaning: 包裹/装箱单元
+      meaning: 最近一次装箱缓存
       readonly_always: true
       display:
         type: association

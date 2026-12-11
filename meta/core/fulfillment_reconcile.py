@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """履约只读聚合巡检（spec-oms-generic-fulfillment-execution §13.8.2 P6）。
 
-登记编号 C1–C21（编号目录见 §13.7.3；判据见 §13.4 / §15.8 / §16.6）。
+登记编号 C1–C24（编号目录见 §13.7.3 / §17.6.1；判据见 §13.4 / §15.8 / §16.6）。
 本模块只读，不写任何业务表；缺列 / 缺表 / 缺历史快照一律降级为 skipped，
 并在 note 中写明原因，不允许静默当作通过。
 
@@ -35,7 +35,7 @@ INACTIVE_TASK_STATUSES = ('completed', 'cancelled', 'failed', 'skipped', 'closed
 CHECK_ORDER = (
     'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10',
     'C11', 'C12', 'C13', 'C14', 'C15', 'C16', 'C17', 'C18', 'C19',
-    'C20', 'C21',
+    'C20', 'C21', 'C22', 'C23', 'C24',
 )
 
 TITLES = {
@@ -60,6 +60,9 @@ TITLES = {
     'C19': '开票投影与发票行不符',
     'C20': '薪酬 / 考勤侧工时汇总与本平台不符',
     'C21': '同一人员时段重叠跨来源双录',
+    'C22': '履约行批次引用断链（lot_id 无对应批次）',
+    'C23': '序列号预占登记数与库存事务计数不符',
+    'C24': '履约行装箱缓存失真（HU 不存在或未关联）',
 }
 
 CORE_TABLES = (
@@ -937,6 +940,136 @@ def _check_c21(ds: Any) -> CheckResult:
 
 
 # --------------------------------------------------------------------------
+# C22–C24：物料维度（§17.6.1）
+# --------------------------------------------------------------------------
+
+SERIAL_LINK_TABLE = 'document_serial_links'
+SERIAL_TX_TABLE = 'serial_transactions'
+HU_TABLE = 'handling_units'
+HU_LINK_VIEW = 'document_hu_link_view'
+FULFILLMENT_LINE_LINK_DOC_TYPE = 'shipment'
+
+
+def _check_c22(ds: Any) -> CheckResult:
+    """C22：履约行批次引用必须解析到 `batches`（§17.1 G-14a）。"""
+    result = CheckResult('C22', TITLES['C22'])
+    missing = _missing_columns(ds, (('fulfillment_order_lines', 'lot_id'),
+                                    ('batches', 'id')))
+    if missing:
+        result.skip('缺少列 / 表：%s（批次维度未就绪）' % ','.join(missing))
+        return result
+    sql = (
+        'SELECT l.id AS line_id, l.fulfillment_line_no, l.lot_id '
+        'FROM fulfillment_order_lines l '
+        'LEFT JOIN batches b ON b.id = l.lot_id '
+        'WHERE l.lot_id IS NOT NULL AND l.lot_id <> 0 AND b.id IS NULL '
+        'ORDER BY l.id')
+    for row in _fetch(ds, sql):
+        result.scanned += 1
+        result.add(line_id=row.get('line_id'),
+                   fulfillment_line_no=row.get('fulfillment_line_no'),
+                   lot_id=row.get('lot_id'))
+    return result
+
+
+def _check_c23(ds: Any) -> CheckResult:
+    """C23：序列号预占登记数与库存事务计数不一致（仅已发运行）。
+
+    `document_serial_links` 的 `doc_type='shipment'` 记录只在发运确认时登记，
+    因此该维度天然等价于“已发运行”，不额外关联发运单状态。
+    """
+    result = CheckResult('C23', TITLES['C23'])
+    missing = _missing_columns(ds, (
+        (SERIAL_LINK_TABLE, 'doc_type'), (SERIAL_LINK_TABLE, 'doc_id'),
+        (SERIAL_LINK_TABLE, 'line_id'), (SERIAL_LINK_TABLE, 'serial_id'),
+        (SERIAL_TX_TABLE, 'doc_type'), (SERIAL_TX_TABLE, 'doc_id'),
+        (SERIAL_TX_TABLE, 'line_id'),
+    ))
+    if missing:
+        result.skip('缺少列 / 表：%s（序列号链路未就绪）' % ','.join(missing))
+        return result
+    sql = (
+        'SELECT l.doc_type, l.doc_id, l.line_id, '
+        '       COUNT(DISTINCT l.serial_id) AS link_count, '
+        '       (SELECT COUNT(*) FROM %s t '
+        '         WHERE t.doc_type = l.doc_type AND t.doc_id = l.doc_id '
+        '           AND t.line_id = l.line_id) AS txn_count '
+        'FROM %s l '
+        'WHERE l.doc_type = ? '
+        'GROUP BY l.doc_type, l.doc_id, l.line_id '
+        'HAVING COUNT(DISTINCT l.serial_id) <> ('
+        '  SELECT COUNT(*) FROM %s t '
+        '   WHERE t.doc_type = l.doc_type AND t.doc_id = l.doc_id '
+        '     AND t.line_id = l.line_id) '
+        'ORDER BY l.doc_id, l.line_id'
+        % (SERIAL_TX_TABLE, SERIAL_LINK_TABLE, SERIAL_TX_TABLE))
+    for row in _fetch(ds, sql, (FULFILLMENT_LINE_LINK_DOC_TYPE,)):
+        result.scanned += 1
+        result.add(doc_type=row.get('doc_type'), doc_id=row.get('doc_id'),
+                   line_id=row.get('line_id'),
+                   link_count=row.get('link_count'),
+                   txn_count=row.get('txn_count'))
+    return result
+
+
+def _check_c24(ds: Any) -> CheckResult:
+    """C24：履约行装箱缓存失真（HU 不存在 / 未关联本履约行）。"""
+    result = CheckResult('C24', TITLES['C24'])
+    if not _column_exists(ds, 'fulfillment_order_lines', 'packing_unit_id'):
+        result.skip('缺少列 fulfillment_order_lines.packing_unit_id')
+        return result
+    if not _table_exists(ds, HU_TABLE):
+        result.skip('装箱单元表未接入（%s）' % HU_TABLE)
+        return result
+
+    dangling_sql = (
+        'SELECT l.id AS line_id, l.fulfillment_line_no, l.packing_unit_id '
+        'FROM fulfillment_order_lines l '
+        'LEFT JOIN %s h ON h.id = l.packing_unit_id '
+        'WHERE l.packing_unit_id IS NOT NULL AND l.packing_unit_id <> 0 '
+        '  AND h.id IS NULL '
+        'ORDER BY l.id' % HU_TABLE)
+    for row in _fetch(ds, dangling_sql):
+        result.scanned += 1
+        result.add(line_id=row.get('line_id'),
+                   fulfillment_line_no=row.get('fulfillment_line_no'),
+                   packing_unit_id=row.get('packing_unit_id'),
+                   reason='hu_not_found')
+
+    # 关联校验依赖 HU 关联视图；视图未接入或尚无履约维度记录时只做存在性校验
+    if not (_column_exists(ds, HU_LINK_VIEW, 'hu_id')
+            and _column_exists(ds, HU_LINK_VIEW, 'doc_type')
+            and _column_exists(ds, HU_LINK_VIEW, 'doc_id')):
+        result.note = 'HU 关联视图未接入，仅校验装箱单元存在性'
+        return result
+    linked_rows = _fetch(
+        ds, 'SELECT 1 FROM %s WHERE doc_type IN (?, ?) LIMIT 1' % HU_LINK_VIEW,
+        ('fulfillment_order', 'fulfillment_order_line'))
+    if not linked_rows:
+        result.note = 'HU 关联视图无履约维度记录，仅校验装箱单元存在性'
+        return result
+
+    unlinked_sql = (
+        'SELECT l.id AS line_id, l.fulfillment_line_no, l.packing_unit_id '
+        'FROM fulfillment_order_lines l '
+        'WHERE l.packing_unit_id IS NOT NULL AND l.packing_unit_id <> 0 '
+        '  AND EXISTS (SELECT 1 FROM %s h WHERE h.id = l.packing_unit_id) '
+        '  AND NOT EXISTS ('
+        '    SELECT 1 FROM %s v WHERE v.hu_id = l.packing_unit_id AND ('
+        '      (v.doc_type = ? AND v.doc_id = l.fulfillment_order_id) OR '
+        '      (v.doc_type = ? AND v.doc_id = l.id))) '
+        'ORDER BY l.id' % (HU_TABLE, HU_LINK_VIEW))
+    for row in _fetch(ds, unlinked_sql,
+                      ('fulfillment_order', 'fulfillment_order_line')):
+        result.scanned += 1
+        result.add(line_id=row.get('line_id'),
+                   fulfillment_line_no=row.get('fulfillment_line_no'),
+                   packing_unit_id=row.get('packing_unit_id'),
+                   reason='hu_not_linked')
+    return result
+
+
+# --------------------------------------------------------------------------
 # 入口
 # --------------------------------------------------------------------------
 
@@ -997,5 +1130,11 @@ def run(data_source: Any, *, org: Optional[int] = None, page_size: int = 500,
         checks['C20'] = _check_c20(data_source, include_p7)
     if 'C21' in checks:
         checks['C21'] = _check_c21(data_source)
+    if 'C22' in checks:
+        checks['C22'] = _check_c22(data_source)
+    if 'C23' in checks:
+        checks['C23'] = _check_c23(data_source)
+    if 'C24' in checks:
+        checks['C24'] = _check_c24(data_source)
 
     return ReconcileReport(checks=[checks[cid] for cid in requested], org=org)

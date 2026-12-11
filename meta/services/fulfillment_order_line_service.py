@@ -178,6 +178,65 @@ class FulfillmentOrderLineService:
              'status_reason': (line.get('status_reason'), 'split:%s' % reason)})
         return {'parent_line_id': line.get('id'), 'lines': created}
 
+    # ------------------------------------------------------------ 序列号预占
+
+    def link_serials(self, line_id: Any, serials: Iterable[Any],
+                     direction: str = 'out') -> Dict[str, Any]:
+        """[§17 G-14b] 履约行序列号预占：只引用 `document_serial_links`，不改数量。
+
+        同一 serial_id 不得同时挂在两条有效履约行（已取消 / 已被取代除外）；
+        写入仍由 `SerialNumberService.link_serials` 单点完成，本方法只校验后委派。
+        """
+        line = self._require_line(line_id)
+        if str(line.get('status')) in ('cancelled', 'rejected') \
+                or line.get('superseded_by_line_id'):
+            raise FulfillmentOrderLineError(
+                '已终止或被取代的履约行不能预占序列号',
+                field_name='id', rule='FOL_LINE_NOT_LINKABLE')
+
+        serial_ids: List[Any] = []
+        for ref in serials or []:
+            serial_id = ref.get('serial_id') if isinstance(ref, dict) else ref
+            if _blank(serial_id):
+                raise FulfillmentOrderLineError(
+                    '序列号不能为空', field_name='serial_no',
+                    rule='FOL_SERIAL_REQUIRED')
+            serial_ids.append(serial_id)
+        if not serial_ids:
+            raise FulfillmentOrderLineError(
+                '至少需要一个序列号', field_name='serial_no',
+                rule='FOL_SERIAL_REQUIRED')
+
+        self._assert_serials_not_preempted(serial_ids, line.get('id'))
+        # 延迟导入：serial_number_service 与本服务无顶层依赖，避免循环引用
+        from meta.services.serial_number_service import (
+            DOC_FULFILLMENT_LINE, SerialNumberService)
+
+        header = self._require_header(line.get('fulfillment_order_id'))
+        SerialNumberService(self.ds).link_serials(
+            DOC_FULFILLMENT_LINE, header.get('id'), line.get('id'),
+            serial_ids, direction)
+        return {'line_id': line.get('id'), 'linked': len(serial_ids)}
+
+    def _assert_serials_not_preempted(self, serial_ids: List[Any],
+                                      line_id: Any) -> None:
+        placeholders = ', '.join('?' for _ in serial_ids)
+        rows = self.ds.query(
+            'SELECT dsl.serial_id, l.status, l.superseded_by_line_id '
+            'FROM document_serial_links dsl '
+            'LEFT JOIN %s l ON l.id = dsl.line_id '
+            'WHERE dsl.doc_type = ? AND dsl.serial_id IN (%s) '
+            'AND dsl.line_id <> ?' % (LINES_TABLE, placeholders),
+            ['fulfillment_order_line'] + list(serial_ids) + [line_id])
+        for row in rows:
+            if str(row.get('status')) == 'cancelled' \
+                    or row.get('superseded_by_line_id'):
+                continue
+            raise FulfillmentOrderLineError(
+                '序列号 %s 已被其它有效履约行预占' % row.get('serial_id'),
+                field_name='serial_no', rule='FOL_SERIAL_PREEMPTED',
+                details={'serial_id': row.get('serial_id')})
+
     # ------------------------------------------------------------ 状态推进
 
     def transition(self, line_id: Any, action: str,
@@ -351,6 +410,12 @@ class FulfillmentOrderLineService:
         location_id = self._optional_positive(payload.get('location_id'),
                                               'location_id')
         lot_id = self._optional_positive(payload.get('lot_id'), 'lot_id')
+        if lot_id is not None and not self.ds.query(
+                'SELECT id FROM batches WHERE id = ?', [lot_id]):
+            # [§17 G-14a] 承诺批次必须解析到主数据；非批次管理物料允许为空
+            raise FulfillmentOrderLineError(
+                '批次不存在：%s' % lot_id,
+                field_name='lot_id', rule='FOL_LOT_NOT_FOUND')
         parent_line_id = self._optional_positive(payload.get('parent_line_id'),
                                                  'parent_line_id')
         parent = None

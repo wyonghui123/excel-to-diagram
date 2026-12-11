@@ -149,6 +149,20 @@ def test_m6_2_open_qty_at_build_owner_is_silent(tmp_path):
     assert findings == []
 
 
+def test_m6_2_detects_packing_unit_id_write(tmp_path):
+    """装箱缓存真源 = handling_units，履约行任何直写即 M6-2 违规（§17.6.2）。"""
+    _write(tmp_path / 'meta/services/x.py', (
+        "def f(ds):\n"
+        "    ds.execute('UPDATE fulfillment_order_lines "
+        "SET packing_unit_id = ? WHERE id = ?', (9, 1))\n"
+    ))
+
+    findings, _ = scan.scan_m6_2(tmp_path)
+
+    assert len(findings) == 1
+    assert 'packing_unit_id' in findings[0].message
+
+
 # --------------------------------------------------------------------------
 # M6-③ YAML 枚举 ↔ 代码常量
 # --------------------------------------------------------------------------
@@ -235,6 +249,47 @@ def test_m6_4_silent_for_non_payroll_fields(tmp_path, monkeypatch):
         scan, 'PAYROLL_SCAN_YAMLS', ('meta/schemas/time_entry.yaml',))
 
     findings, _ = scan.scan_m6_4(tmp_path)
+
+    assert findings == []
+
+
+# --------------------------------------------------------------------------
+# M6-⑤ 履约维度 SN 数量字段
+# --------------------------------------------------------------------------
+
+def test_m6_5_detects_serial_qty_fields(tmp_path, monkeypatch):
+    _write(tmp_path / 'meta/schemas/fulfillment_order_line.yaml', (
+        'fields:\n'
+        '  - id: serial_count\n'
+        '    db_column: serial_count\n'
+        '  - id: qty_requested\n'
+        '    db_column: qty_requested\n'
+    ))
+    monkeypatch.setattr(
+        scan, 'SERIAL_QTY_SCAN_YAMLS',
+        ('meta/schemas/fulfillment_order_line.yaml',))
+
+    findings, scanned = scan.scan_m6_5(tmp_path)
+
+    assert scanned == 1
+    assert len(findings) == 1
+    assert findings[0].rule == 'M6-5'
+    assert 'serial_count' in findings[0].message
+
+
+def test_m6_5_silent_without_serial_qty(tmp_path, monkeypatch):
+    _write(tmp_path / 'meta/schemas/fulfillment_order_line.yaml', (
+        'fields:\n'
+        '  - id: lot_id\n'
+        '    db_column: lot_id\n'
+        '  - id: packing_unit_id\n'
+        '    db_column: packing_unit_id\n'
+    ))
+    monkeypatch.setattr(
+        scan, 'SERIAL_QTY_SCAN_YAMLS',
+        ('meta/schemas/fulfillment_order_line.yaml',))
+
+    findings, _ = scan.scan_m6_5(tmp_path)
 
     assert findings == []
 

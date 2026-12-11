@@ -66,7 +66,7 @@ fields:
     db_column: doc_type
     required: true
     max_length: 30
-    description: 单据类型（receipt / shipment / transfer_order / work_order / inventory_count / rma）
+    description: 单据类型（receipt / shipment / transfer_order / work_order / inventory_count / rma / fulfillment_order_line）
     semantics:
       meaning: 单据类型
       filterable: true
