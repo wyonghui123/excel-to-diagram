@@ -37,10 +37,16 @@ SOURCE_TYPES = frozenset(('MES', 'WORK_REPORT', 'MANUAL'))
 PARAM_MIN_HOURLY_WAGE = 'attendance_piece_min_hourly_wage'
 # 预警码（与 v526 播种的 piece_rate_warning_code 枚举一致）
 WARNING_CODE_BELOW_MIN_WAGE = 'PIECE_RATE_BELOW_MIN_WAGE'
+WARNING_CODE_QTY_MISMATCH_OPERATION = 'PIECE_QTY_MISMATCH_OPERATION'
 WARNING_SEVERITY_WARN = 'WARN'
+
+# 报工上限错误码（确认期拦截，DRAFT 不拦）
+ERROR_QTY_EXCEEDS_ASSIGNED = 'PIECE_QTY_EXCEEDS_ASSIGNED'
 
 _AMOUNT_QUANT = Decimal('0.0001')
 _RATE_QUANT = Decimal('0.01')
+# 两表产量偏差容差（小数 4 位口径）
+_QTY_TOLERANCE = Decimal('0.0001')
 
 _OT_RATE_DEFAULT = {
     'WEEKDAY': Decimal('1.5'),
@@ -55,6 +61,23 @@ def _now() -> str:
 
 def _in_clause(values: Sequence[int]) -> str:
     return ', '.join('?' for _ in values)
+
+
+class PieceQtyLimitError(ValueError):
+    """报工超工序应完成量（PIECE_QTY_EXCEEDS_ASSIGNED）。
+
+    回执 `{assigned_qty, used_qty, incoming_qty}` 随失败信封返回，供前端提示
+    "还能报多少"；异常文本保持纯错误码，便于动作层推导错误码。
+    """
+
+    def __init__(self, assigned_qty: float, used_qty: float,
+                 incoming_qty: float) -> None:
+        super().__init__(ERROR_QTY_EXCEEDS_ASSIGNED)
+        self.receipt = {
+            'assigned_qty': float(assigned_qty),
+            'used_qty': float(used_qty),
+            'incoming_qty': float(incoming_qty),
+        }
 
 
 def compute_amount(good_qty: Any, unit_price: Any) -> float:
@@ -178,6 +201,7 @@ def upsert_from_source(conn: sqlite3.Connection, tenant_id: int,
         'item_id': payload.get('item_id'),
         'process_code': payload.get('process_code'),
         'work_order_id': payload.get('work_order_id'),
+        'work_order_operation_id': payload.get('work_order_operation_id'),
         'time_entry_id': payload.get('time_entry_id'),
         'source_type': source_type,
         'good_qty': float(good_qty),
@@ -202,15 +226,16 @@ def upsert_from_source(conn: sqlite3.Connection, tenant_id: int,
         conn.execute(
             'UPDATE piece_rate_records SET '
             'employee_id = ?, work_date = ?, org_id = ?, item_id = ?, '
-            'process_code = ?, work_order_id = ?, time_entry_id = ?, '
-            'source_type = ?, good_qty = ?, defect_qty = ?, unit_price = ?, '
-            'amount = ?, minutes = ?, updated_at = ? '
+            'process_code = ?, work_order_id = ?, work_order_operation_id = ?, '
+            'time_entry_id = ?, source_type = ?, good_qty = ?, defect_qty = ?, '
+            'unit_price = ?, amount = ?, minutes = ?, updated_at = ? '
             'WHERE tenant_id = ? AND id = ?',
             (values['employee_id'], values['work_date'], values['org_id'],
              values['item_id'], values['process_code'], values['work_order_id'],
-             values['time_entry_id'], values['source_type'], values['good_qty'],
-             values['defect_qty'], values['unit_price'], values['amount'],
-             values['minutes'], now, tenant_id, record_id),
+             values['work_order_operation_id'], values['time_entry_id'],
+             values['source_type'], values['good_qty'], values['defect_qty'],
+             values['unit_price'], values['amount'], values['minutes'], now,
+             tenant_id, record_id),
         )
         return {'record_id': record_id, 'created': False,
                 'status': status, 'amount': amount}
@@ -218,17 +243,76 @@ def upsert_from_source(conn: sqlite3.Connection, tenant_id: int,
     cur = conn.execute(
         'INSERT INTO piece_rate_records '
         '(tenant_id, employee_id, work_date, org_id, item_id, process_code, '
-        ' work_order_id, time_entry_id, source_type, origin_key, good_qty, '
-        ' defect_qty, unit_price, amount, minutes, status, created_at, updated_at) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ' work_order_id, work_order_operation_id, time_entry_id, source_type, '
+        ' origin_key, good_qty, defect_qty, unit_price, amount, minutes, status, '
+        ' created_at, updated_at) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         (tenant_id, values['employee_id'], values['work_date'], values['org_id'],
          values['item_id'], values['process_code'], values['work_order_id'],
-         values['time_entry_id'], values['source_type'], origin_key,
-         values['good_qty'], values['defect_qty'], values['unit_price'],
-         values['amount'], values['minutes'], STATUS_DRAFT, now, now),
+         values['work_order_operation_id'], values['time_entry_id'],
+         values['source_type'], origin_key, values['good_qty'],
+         values['defect_qty'], values['unit_price'], values['amount'],
+         values['minutes'], STATUS_DRAFT, now, now),
     )
     return {'record_id': int(cur.lastrowid), 'created': True,
             'status': STATUS_DRAFT, 'amount': amount}
+
+
+def _assigned_qty(conn: sqlite3.Connection, tenant_id: int,
+                  work_order_id: Any,
+                  definition_operation_id: Any) -> Optional[Decimal]:
+    """应完成量 = `work_order.planned_qty × coalesce(qty_per, 1)`。
+
+    缺工单 / 计划量为空 → None（不设上限，不误伤无计划量的工单）。
+    """
+    if work_order_id in (None, ''):
+        return None
+    row = conn.execute(
+        'SELECT planned_qty FROM work_orders WHERE tenant_id = ? AND id = ? LIMIT 1',
+        (tenant_id, int(work_order_id)),
+    ).fetchone()
+    if row is None or row[0] in (None, ''):
+        return None
+    qty_per = Decimal('1')
+    if definition_operation_id not in (None, ''):
+        option = conn.execute(
+            'SELECT qty_per FROM work_definition_operations '
+            'WHERE tenant_id = ? AND id = ? LIMIT 1',
+            (tenant_id, int(definition_operation_id)),
+        ).fetchone()
+        if option is not None and option[0] not in (None, ''):
+            qty_per = Decimal(str(option[0]))
+    return Decimal(str(row[0])) * qty_per
+
+
+def _check_qty_limit(conn: sqlite3.Connection, tenant_id: int,
+                     record: Dict[str, Any]) -> Optional[Dict[str, float]]:
+    """确认期报工上限校验（DRAFT 不拦）。
+
+    生效条件：`work_order_operation_id` 非空；已用量只读
+    `work_order_operations.qty_confirmed`（权威口径 D6，不再 SUM piece_rate_records）。
+    返回回执快照（未生效 / 无上限时返回 None）；超限抛 :class:`PieceQtyLimitError`。
+    """
+    operation_id = record.get('work_order_operation_id')
+    if operation_id in (None, ''):
+        return None
+    row = conn.execute(
+        'SELECT work_order_id, qty_confirmed, work_definition_operation_id '
+        'FROM work_order_operations WHERE tenant_id = ? AND id = ? LIMIT 1',
+        (tenant_id, int(operation_id)),
+    ).fetchone()
+    if row is None:
+        return None
+    assigned = _assigned_qty(conn, tenant_id, row[0], row[2])
+    if assigned is None:
+        return None
+    used = Decimal(str(row[1] or 0))
+    incoming = Decimal(str(record.get('good_qty') or 0))
+    receipt = {'assigned_qty': float(assigned), 'used_qty': float(used),
+               'incoming_qty': float(incoming)}
+    if used + incoming > assigned:
+        raise PieceQtyLimitError(**receipt)
+    return receipt
 
 
 def confirm_records(conn: sqlite3.Connection, tenant_id: int,
@@ -237,6 +321,7 @@ def confirm_records(conn: sqlite3.Connection, tenant_id: int,
 
     Raises:
         ValueError: PIECE_RECORD_NOT_FOUND / PIECE_RECORD_NOT_DRAFT
+        PieceQtyLimitError: PIECE_QTY_EXCEEDS_ASSIGNED（工序实例已用量 + 本次 > 应完成量）
     """
     record_ids = [int(i) for i in ids]
     if not record_ids:
@@ -249,6 +334,7 @@ def confirm_records(conn: sqlite3.Connection, tenant_id: int,
             raise ValueError('PIECE_RECORD_NOT_FOUND')
         if str(record['status']) != STATUS_DRAFT:
             raise ValueError('PIECE_RECORD_NOT_DRAFT')
+        _check_qty_limit(conn, tenant_id, record)
         amount = compute_amount(record['good_qty'], record['unit_price'])
         conn.execute(
             'UPDATE piece_rate_records SET status = ?, amount = ?, updated_at = ? '
@@ -383,13 +469,61 @@ def compute_piece_rate(conn: sqlite3.Connection, tenant_id: int, employee_id: in
     }
 
 
+def _operation_qty_mismatches(conn: sqlite3.Connection, tenant_id: int,
+                              period_start: str, period_end: str) -> List[Dict[str, Any]]:
+    """工序偏差：期间计件净产量（CONFIRMED + REVERSED）≠ 工序 `qty_confirmed`。
+
+    偏差按工序实例聚合，不归属到单个员工（`employee_id` 为 None）；
+    容差 0.0001（4 位小数口径）。工序实例缺失（跨库脏引用）跳过。
+    """
+    rows = conn.execute(
+        'SELECT r.work_order_operation_id, COALESCE(SUM(r.good_qty), 0) '
+        'FROM piece_rate_records r '
+        'WHERE r.tenant_id = ? AND r.work_order_operation_id IS NOT NULL '
+        '  AND r.status IN (?, ?) AND r.work_date BETWEEN ? AND ? '
+        'GROUP BY r.work_order_operation_id',
+        (tenant_id, STATUS_CONFIRMED, STATUS_REVERSED, period_start, period_end),
+    ).fetchall()
+    warnings: List[Dict[str, Any]] = []
+    for operation_id, recorded_qty in rows:
+        operation = conn.execute(
+            'SELECT o.work_order_id, o.qty_confirmed, o.operation_name '
+            'FROM work_order_operations o WHERE o.tenant_id = ? AND o.id = ? LIMIT 1',
+            (tenant_id, int(operation_id)),
+        ).fetchone()
+        if operation is None:
+            continue
+        recorded = Decimal(str(recorded_qty or 0))
+        confirmed = Decimal(str(operation[1] or 0))
+        if abs(recorded - confirmed) <= _QTY_TOLERANCE:
+            continue
+        warnings.append({
+            'code': WARNING_CODE_QTY_MISMATCH_OPERATION,
+            'severity': WARNING_SEVERITY_WARN,
+            'employee_id': None,
+            'actual_value': float(recorded),
+            'threshold_value': float(confirmed),
+            'detail': {
+                'period_start': period_start,
+                'period_end': period_end,
+                'work_order_operation_id': int(operation_id),
+                'work_order_id': int(operation[0]) if operation[0] is not None else None,
+                'operation_name': operation[2],
+                'recorded_qty': float(recorded),
+                'confirmed_qty': float(confirmed),
+            },
+        })
+    return warnings
+
+
 def list_piece_rate_warnings(conn: sqlite3.Connection, tenant_id: int,
                              period_start: str, period_end: str,
                              employee_ids: Optional[Iterable[int]] = None,
                              *, ds=None) -> List[Dict[str, Any]]:
     """期间计件稽核预警（读时派生 DTO，不落库）。
 
-    当前仅最低工资一项（T10 补齐突增 / 重复工序 / 规则歧义 / 工序偏差）。
+    当前覆盖两项：最低工资（员工维度）、工序偏差（工序实例维度，
+    `employee_id` 为 None）。突增 / 重复工序 / 规则歧义留 T10。
     无计件工时的员工（PIECE_OT_RATE_UNAVAILABLE）跳过，不产生预警。
     """
     sql = ('SELECT DISTINCT employee_id FROM piece_rate_records '
@@ -428,7 +562,9 @@ def list_piece_rate_warnings(conn: sqlite3.Connection, tenant_id: int,
                 'minutes_total': result['minutes_total'],
             },
         })
-    warnings.sort(key=lambda w: w['employee_id'])
+    warnings.extend(_operation_qty_mismatches(conn, tenant_id,
+                                              period_start, period_end))
+    warnings.sort(key=lambda w: (w['employee_id'] or 0, w['code']))
     return warnings
 
 
@@ -520,6 +656,9 @@ def confirm_handler(params, context=None):
         result = _run_in_transaction(
             lambda ds: confirm_records(ds, tenant_id, record_ids))
         return success(dict(result), '计件记录已确认')
+    except PieceQtyLimitError as exc:
+        # 超上限回执：assigned_qty / used_qty / incoming_qty 随失败信封返回
+        return failure_from_exception(exc, 'PIECE_RATE_FAILED', receipt=exc.receipt)
     except Exception as exc:  # noqa: BLE001 - 动作统一转失败信封
         return failure_from_exception(exc, 'PIECE_RATE_FAILED')
 

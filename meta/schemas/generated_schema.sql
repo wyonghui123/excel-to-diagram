@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-12 06:52:58.579724
+-- 生成时间: 2026-12-12 07:06:44.239454
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -6020,6 +6020,7 @@ CREATE TABLE IF NOT EXISTS piece_rate_records (
     item_id INTEGER,
     process_code VARCHAR(64),
     work_order_id INTEGER,
+    work_order_operation_id INTEGER,
     time_entry_id INTEGER,
     source_type VARCHAR(16) NOT NULL DEFAULT 'MANUAL' CHECK (source_type IN ('MES', 'WORK_REPORT', 'MANUAL')),
     origin_key VARCHAR(120) NOT NULL,
@@ -6038,6 +6039,7 @@ CREATE TABLE IF NOT EXISTS piece_rate_records (
     FOREIGN KEY (org_id) REFERENCES orgs(id),
     FOREIGN KEY (item_id) REFERENCES items(id),
     FOREIGN KEY (work_order_id) REFERENCES work_orders(id),
+    FOREIGN KEY (work_order_operation_id) REFERENCES work_order_operations(id),
     FOREIGN KEY (time_entry_id) REFERENCES time_entries(id)
 )
 
@@ -12799,6 +12801,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_person_skills_uid ON person_skills(uid)
 CREATE INDEX IF NOT EXISTS idx_piece_rate_records_employee_id ON piece_rate_records(employee_id)
 CREATE INDEX IF NOT EXISTS idx_piece_rate_records_org_id ON piece_rate_records(org_id)
 CREATE INDEX IF NOT EXISTS idx_piece_rate_records_item_id ON piece_rate_records(item_id)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_records_work_order_operation_id ON piece_rate_records(work_order_operation_id)
 CREATE INDEX IF NOT EXISTS idx_piece_rate_records_time_entry_id ON piece_rate_records(time_entry_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_piece_rate_origin ON piece_rate_records(tenant_id, origin_key)
 CREATE INDEX IF NOT EXISTS idx_piece_rate_employee_date ON piece_rate_records(employee_id, work_date)

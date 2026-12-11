@@ -13,6 +13,8 @@
   9 无计件工时 → PIECE_OT_RATE_UNAVAILABLE
   10 导出行 DTO：员工 × 薪资项聚合、负数额自然冲抵
   11 工时口径：time_entry.minutes 优先于入参
+  12 工序实例报工上限：等于上限通过、超 1 件拦截、无工序实例 / 无计划量跳过
+  13 工序偏差预警：Σ 计件净产量 ≠ qty_confirmed → PIECE_QTY_MISMATCH_OPERATION
 """
 import os
 import sqlite3
@@ -26,6 +28,7 @@ from meta.services.piece_rate_service import (
     STATUS_CONFIRMED,
     STATUS_DRAFT,
     STATUS_REVERSED,
+    PieceQtyLimitError,
     build_piece_rate_lines,
     compute_amount,
     compute_overtime_amount,
@@ -73,6 +76,7 @@ CREATE TABLE piece_rate_records (
     item_id INTEGER,
     process_code VARCHAR(64),
     work_order_id INTEGER,
+    work_order_operation_id INTEGER,
     time_entry_id INTEGER,
     source_type VARCHAR(16) NOT NULL DEFAULT 'MANUAL',
     origin_key VARCHAR(120) NOT NULL,
@@ -86,6 +90,29 @@ CREATE TABLE piece_rate_records (
     created_at DATETIME,
     updated_at DATETIME,
     UNIQUE (tenant_id, origin_key)
+);
+CREATE TABLE work_orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    work_order_no VARCHAR(32) NOT NULL,
+    planned_qty REAL
+);
+CREATE TABLE work_order_operations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    work_order_id INTEGER NOT NULL,
+    seq INTEGER NOT NULL,
+    operation_name VARCHAR(100) NOT NULL,
+    qty_confirmed REAL NOT NULL DEFAULT 0,
+    work_definition_operation_id INTEGER
+);
+CREATE TABLE work_definition_operations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    definition_id INTEGER NOT NULL,
+    seq INTEGER NOT NULL,
+    operation_name VARCHAR(128) NOT NULL,
+    qty_per REAL NOT NULL DEFAULT 1
 );
 """
 
@@ -429,3 +456,107 @@ def test_build_piece_rate_lines_aggregates_and_nets(conn):
 def test_build_piece_rate_lines_empty_when_no_confirmed(conn):
     upsert_from_source(conn, TENANT, _payload())
     assert build_piece_rate_lines(conn, TENANT, 1, '2026-12-01', '2026-12-31') == []
+
+
+# ---------------------------------------------------------------------------
+# 12 工序实例报工上限（T6：确认期拦截，读 work_order_operations.qty_confirmed）
+# ---------------------------------------------------------------------------
+
+def _seed_operation(conn, planned_qty=100, qty_per=1, qty_confirmed=0,
+                    operation_id=501, definition_operation_id=77):
+    """工单 planned_qty × 工序 qty_per → 应完成量；工序上带已确认量。"""
+    conn.execute(
+        'INSERT INTO work_orders (id, tenant_id, work_order_no, planned_qty) '
+        'VALUES (900, ?, ?, ?)',
+        (TENANT, 'WO-900', planned_qty))
+    conn.execute(
+        'INSERT INTO work_order_operations '
+        '(id, tenant_id, work_order_id, seq, operation_name, qty_confirmed, '
+        ' work_definition_operation_id) VALUES (?, ?, 900, 10, ?, ?, ?)',
+        (operation_id, TENANT, '车削', qty_confirmed, definition_operation_id))
+    if definition_operation_id is not None:
+        conn.execute(
+            'INSERT INTO work_definition_operations '
+            '(id, tenant_id, definition_id, seq, operation_name, qty_per) '
+            'VALUES (?, ?, 1, 10, ?, ?)',
+            (definition_operation_id, TENANT, '车削', qty_per))
+
+
+def test_qty_limit_equal_passes_on_confirm(conn):
+    _seed_operation(conn, planned_qty=100, qty_confirmed=90)
+    record = upsert_from_source(
+        conn, TENANT, _payload(good_qty=10, work_order_operation_id=501))
+    assert confirm_records(conn, TENANT, [record['record_id']])['confirmed_count'] == 1
+
+
+def test_qty_limit_exceeded_blocks_confirm(conn):
+    _seed_operation(conn, planned_qty=100, qty_confirmed=90)
+    record = upsert_from_source(
+        conn, TENANT, _payload(good_qty=11, work_order_operation_id=501))
+    with pytest.raises(PieceQtyLimitError) as excinfo:
+        confirm_records(conn, TENANT, [record['record_id']])
+    assert str(excinfo.value) == 'PIECE_QTY_EXCEEDS_ASSIGNED'
+    assert excinfo.value.receipt == {
+        'assigned_qty': 100.0, 'used_qty': 90.0, 'incoming_qty': 11.0}
+    status = conn.execute(
+        'SELECT status FROM piece_rate_records WHERE id=?',
+        (record['record_id'],)).fetchone()[0]
+    assert status == STATUS_DRAFT
+
+
+def test_qty_limit_scales_by_qty_per(conn):
+    """应完成量 = planned_qty × qty_per（100 × 2 = 200）。"""
+    _seed_operation(conn, planned_qty=100, qty_per=2, qty_confirmed=150)
+    ok = upsert_from_source(
+        conn, TENANT, _payload(good_qty=50, work_order_operation_id=501,
+                               origin_key='MES:ok'))
+    assert confirm_records(conn, TENANT, [ok['record_id']])['confirmed_count'] == 1
+    over = upsert_from_source(
+        conn, TENANT, _payload(good_qty=51, work_order_operation_id=501,
+                               origin_key='MES:over'))
+    with pytest.raises(PieceQtyLimitError):
+        confirm_records(conn, TENANT, [over['record_id']])
+
+
+def test_qty_limit_skipped_without_operation(conn):
+    record = upsert_from_source(conn, TENANT, _payload(good_qty=9999))
+    assert confirm_records(conn, TENANT, [record['record_id']])['confirmed_count'] == 1
+
+
+def test_qty_limit_skipped_without_planned_qty(conn):
+    """工单计划量为空 → 不设上限，不误伤。"""
+    _seed_operation(conn, planned_qty=None, qty_confirmed=0)
+    record = upsert_from_source(
+        conn, TENANT, _payload(good_qty=9999, work_order_operation_id=501))
+    assert confirm_records(conn, TENANT, [record['record_id']])['confirmed_count'] == 1
+
+
+# ---------------------------------------------------------------------------
+# 13 工序偏差预警（Σ 计件净产量 vs qty_confirmed）
+# ---------------------------------------------------------------------------
+
+def test_operation_qty_mismatch_warning(conn, monkeypatch):
+    _seed_operation(conn, planned_qty=100, qty_confirmed=0)
+    _stub_param(monkeypatch, None)
+    record = upsert_from_source(
+        conn, TENANT, _payload(good_qty=40, work_order_operation_id=501))
+    confirm_records(conn, TENANT, [record['record_id']])
+
+    warnings = list_piece_rate_warnings(conn, TENANT, '2026-12-01', '2026-12-31',
+                                        ds=object())
+    mismatch = [w for w in warnings if w['code'] == 'PIECE_QTY_MISMATCH_OPERATION']
+    assert len(mismatch) == 1
+    assert mismatch[0]['employee_id'] is None
+    assert mismatch[0]['severity'] == 'WARN'
+    assert mismatch[0]['actual_value'] == 40.0
+    assert mismatch[0]['threshold_value'] == 0.0
+    assert mismatch[0]['detail']['work_order_operation_id'] == 501
+    assert mismatch[0]['detail']['work_order_id'] == 900
+    assert mismatch[0]['detail']['operation_name'] == '车削'
+
+    # 4 位小数容差内不预警
+    conn.execute('UPDATE work_order_operations SET qty_confirmed = 40.0001 WHERE id = 501')
+    warnings = list_piece_rate_warnings(conn, TENANT, '2026-12-01', '2026-12-31',
+                                        ds=object())
+    assert [w for w in warnings
+            if w['code'] == 'PIECE_QTY_MISMATCH_OPERATION'] == []

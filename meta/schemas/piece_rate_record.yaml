@@ -267,6 +267,49 @@ fields:
       fieldGroup: 来源与状态
       fieldGroupPosition: 60
 
+  # 工序实例=唯一工序身份（D8）：非空才做报工上限校验，空=未关联（不校验）
+  - id: work_order_operation_id
+    name: 工序实例
+    type: integer
+    db_column: work_order_operation_id
+    nullable: true
+    description: 工单工序实例（报工上限校验与规则匹配的工序身份；空=未关联，不校验上限）
+    semantics:
+      meaning: 工序实例引用
+      display:
+        type: association
+        target_type: work_order_operation
+        display_field: operation_name
+    value_help:
+      source:
+        type: bo
+        target_bo: work_order_operation
+        value_field: id
+        display_field: operation_name
+        code_field: operation_name
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{operation_name}"
+        columns:
+          - field: operation_name
+            label: 工序
+            width: 160
+          - field: seq
+            label: 序号
+            width: 80
+    ui:
+      widget: select
+      relation: work_order_operation
+      clearable: true
+      fieldGroup: 来源与状态
+      fieldGroupPosition: 65
+
   - id: time_entry_id
     name: 报工记录
     type: integer
@@ -573,6 +616,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 工单引用（可空；真外键）
+  - id: piece_rate_record_to_work_order_operation
+    name: 工序实例
+    type: reference
+    target: work_order_operation
+    source_field: work_order_operation_id
+    target_field: id
+    cardinality: N:1
+    description: 工单工序实例引用（可空；空=未关联，不校验报工上限）
   - id: piece_rate_record_to_time_entry
     name: 报工记录
     type: reference
