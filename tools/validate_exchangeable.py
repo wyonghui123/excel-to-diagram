@@ -30,6 +30,15 @@ from pathlib import Path
 
 import yaml
 
+# [perf-2026-12-11] 优先 libyaml C 实现（与 meta/core/yaml_compat.py 一致）：
+# 460 个 schema 全量解析 17.5s → 约 2s，缺失时回退纯 Python SafeLoader。
+_Loader = getattr(yaml, 'CSafeLoader', yaml.SafeLoader)
+
+
+def _safe_load(stream):
+    return yaml.load(stream, Loader=_Loader)
+
+
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_DIR = ROOT / "meta" / "schemas"
 REGISTRY = ROOT / "meta" / "uid_type_codes.yaml"
@@ -58,7 +67,7 @@ def load_schemas() -> list:
     items = []
     for path in sorted(SCHEMA_DIR.glob("*.yaml")):
         try:
-            doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+            doc = _safe_load(path.read_text(encoding="utf-8"))
         except Exception as exc:  # noqa: BLE001 - 单文件损坏单独报错
             items.append({"file": path.name, "error": str(exc)})
             continue
@@ -125,7 +134,7 @@ def main(argv=None) -> int:
     children = _children_index(schemas)
     registry = set()
     if REGISTRY.is_file():
-        registry = set((yaml.safe_load(REGISTRY.read_text(encoding="utf-8")) or {}).keys())
+        registry = set((_safe_load(REGISTRY.read_text(encoding="utf-8")) or {}).keys())
 
     violations = []
     declared = []
