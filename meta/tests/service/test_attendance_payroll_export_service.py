@@ -132,6 +132,30 @@ CREATE TABLE attendance_period_summaries (
     uid TEXT(40),
     UNIQUE (employee_id, period_start, period_end)
 );
+CREATE TABLE piece_rate_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    work_date DATE NOT NULL,
+    item_id INTEGER,
+    process_code VARCHAR(64),
+    work_order_id INTEGER,
+    time_entry_id INTEGER,
+    source_type VARCHAR(16) NOT NULL DEFAULT 'MANUAL',
+    origin_key VARCHAR(120) NOT NULL,
+    good_qty DECIMAL(12, 4) NOT NULL DEFAULT 0,
+    defect_qty DECIMAL(12, 4) NOT NULL DEFAULT 0,
+    unit_price DECIMAL(12, 6) NOT NULL DEFAULT 0,
+    amount DECIMAL(14, 4) NOT NULL DEFAULT 0,
+    minutes INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
+    reversal_of_id INTEGER,
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, origin_key)
+);
 CREATE TABLE employees (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     employee_no VARCHAR(200) NOT NULL,
@@ -200,6 +224,23 @@ def _add_employee(conn, employee_id, employee_no, name, tenant_id=1):
     conn.execute(
         "INSERT INTO employees (id, employee_no, name, tenant_id) VALUES (?, ?, ?, ?)",
         (employee_id, employee_no, name, tenant_id),
+    )
+    conn.commit()
+
+
+def _add_piece(conn, employee_id, work_date, good_qty, unit_price,
+               status='CONFIRMED', amount=None, reversal_of_id=None,
+               origin_key=None):
+    if amount is None:
+        amount = round(good_qty * unit_price, 4)
+    conn.execute(
+        "INSERT INTO piece_rate_records "
+        "(employee_id, work_date, good_qty, unit_price, amount, status, "
+        " origin_key, reversal_of_id, source_type) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'MANUAL')",
+        (employee_id, work_date, good_qty, unit_price, amount, status,
+         origin_key or 'manual:{0}:{1}:{2}'.format(employee_id, work_date, good_qty),
+         reversal_of_id),
     )
     conn.commit()
 
@@ -296,6 +337,86 @@ def test_build_respects_group_members(conn):
     lines = _lines(conn, batch['batch_id'])
     assert (5001, ITEM_WORK_MINUTES) in lines
     assert (5002, ITEM_WORK_MINUTES) not in lines
+
+
+# ---------------------------------------------------------------------------
+# 计件工资接入（T3）
+# ---------------------------------------------------------------------------
+
+def test_build_includes_piece_rate_amount(conn):
+    # 已确认记录按员工 × 薪资项聚合；草稿不计入
+    _add_piece(conn, 6001, '2026-12-02', 10, 3.5, origin_key='mes:A1')
+    _add_piece(conn, 6001, '2026-12-03', 5, 2, origin_key='mes:A2')
+    _add_piece(conn, 6001, '2026-12-04', 99, 9, status='DRAFT', origin_key='mes:A3')
+
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    result = build_payroll_lines(conn, 1, batch['batch_id'])
+
+    assert result['line_count'] == 1
+    assert result['status'] == 'READY'
+    row = _lines(conn, batch['batch_id'])[(6001, ITEM_PIECE_RATE_AMOUNT)]
+    assert row[2] == 15.0
+    assert row[3] == 'PIECE'
+    assert row[4] == 45.0
+    assert row[5] == 'PIECE_RECORD'
+    assert row[6] is not None
+
+
+def test_build_piece_rate_reversal_nets_to_zero(conn):
+    # 同期内确认 + 冲正净额为 0：不写空行，批次保持 DRAFT
+    _add_piece(conn, 6002, '2026-12-02', 10, 3, status='REVERSED',
+               origin_key='mes:B1')
+    _add_piece(conn, 6002, '2026-12-05', -10, 3, amount=-30,
+               reversal_of_id=1, origin_key='reversal:B1')
+
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    result = build_payroll_lines(conn, 1, batch['batch_id'])
+
+    assert _lines(conn, batch['batch_id']) == {}
+    assert result['line_count'] == 0
+    assert result['status'] == 'DRAFT'
+
+
+def test_build_piece_rate_late_reversal_writes_negative(conn):
+    # 原记录在上期（不在本批次周期内），本期只有冲正负数额：照写负数行
+    _add_piece(conn, 6004, '2026-11-28', 8, 2.5, status='REVERSED',
+               origin_key='mes:D1')
+    _add_piece(conn, 6004, '2026-12-02', -8, 2.5, amount=-20,
+               reversal_of_id=1, origin_key='reversal:D1')
+
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+
+    row = _lines(conn, batch['batch_id'])[(6004, ITEM_PIECE_RATE_AMOUNT)]
+    assert row[2] == -8.0
+    assert row[4] == -20.0
+
+
+def test_build_piece_rate_respects_group_members(conn):
+    conn.execute("INSERT INTO attendance_group_members "
+                 "(group_id, employee_id, effective_from, effective_to) "
+                 "VALUES (1, 6005, '2026-01-01 00:00:00', NULL)")
+    conn.commit()
+    _add_piece(conn, 6005, '2026-12-02', 4, 2, origin_key='mes:E1')
+    _add_piece(conn, 6006, '2026-12-02', 4, 2, origin_key='mes:E2')
+
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END, group_id=1)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+
+    lines = _lines(conn, batch['batch_id'])
+    assert (6005, ITEM_PIECE_RATE_AMOUNT) in lines
+    assert (6006, ITEM_PIECE_RATE_AMOUNT) not in lines
+
+
+def test_build_piece_rate_twice_is_idempotent(conn):
+    _add_piece(conn, 6007, '2026-12-02', 3, 4, origin_key='mes:F1')
+
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    first = build_payroll_lines(conn, 1, batch['batch_id'])
+    second = build_payroll_lines(conn, 1, batch['batch_id'])
+
+    assert first['line_count'] == second['line_count'] == 1
+    assert len(_lines(conn, batch['batch_id'])) == 1
 
 
 # ---------------------------------------------------------------------------

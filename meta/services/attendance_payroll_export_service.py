@@ -21,6 +21,8 @@ import sqlite3
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
+from meta.services.piece_rate_service import build_piece_rate_lines
+
 # 薪资项编码
 ITEM_WORK_MINUTES = 'ATT_WORK_MINUTES'
 ITEM_OT_WEEKDAY = 'ATT_OT_WEEKDAY'
@@ -199,8 +201,13 @@ def _employee_scope(conn: sqlite3.Connection, tenant_id: int, period_start: str,
             'UNION '
             'SELECT employee_id FROM absence_requests '
             "WHERE tenant_id = ? AND status = 'APPROVED' "
-            '  AND date(start_at) BETWEEN ? AND ?',
+            '  AND date(start_at) BETWEEN ? AND ? '
+            'UNION '
+            'SELECT employee_id FROM piece_rate_records '
+            "WHERE tenant_id = ? AND status IN ('CONFIRMED', 'REVERSED') "
+            '  AND work_date BETWEEN ? AND ?',
             (tenant_id, period_start, period_end,
+             tenant_id, period_start, period_end,
              tenant_id, period_start, period_end,
              tenant_id, period_start, period_end),
         ).fetchall()
@@ -307,6 +314,25 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
                              item_code, days, 'DAY',
                              source_type='ABSENCE', source_id=None)
             line_count += 1
+
+    # 4) 计件工资：员工 × 薪资项聚合（负数行自然冲抵；金额由计件服务核算）
+    piece_lines = build_piece_rate_lines(
+        conn, tenant_id, batch_id, period_start, period_end)
+    scope = set(employees)
+    for line in piece_lines:
+        employee_id = int(line['employee_id'])
+        if employee_id not in scope:
+            continue
+        quantity = round(float(line['quantity']), 4)
+        amount = round(float(line['amount']), 4)
+        if quantity == 0 and amount == 0:
+            continue
+        add_payroll_line(conn, tenant_id, batch_id, employee_id,
+                         line['item_code'], quantity, line['unit'],
+                         amount=amount,
+                         source_type=line['source_type'],
+                         source_id=line.get('source_id'))
+        line_count += 1
 
     # 就绪门禁：明细非空才置 READY，空批次保持 DRAFT
     status = BATCH_READY if line_count > 0 else BATCH_DRAFT
