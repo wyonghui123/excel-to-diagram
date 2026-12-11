@@ -515,6 +515,20 @@ def test_line_pricing_validation(conn, ds, overrides, rule):
         _line(**overrides), is_create=True), rule)
 
 
+def test_line_price_frozen_after_leave_draft(conn, ds):
+    """R-PO-7：父单非草稿时行价格 / 税字段冻结（真源 = YAML field_freezes）。"""
+    _insert_order(conn, status='confirmed')
+    guard = PurchaseOrderGuardService(ds)
+    old = {'id': 10, 'order_id': 1, 'line_no': '10', 'line_type_id': 111,
+           'item_id': 100, 'uom_id': 1, 'qty': 2, 'unit_price': 10,
+           'tax_code_id': 1, 'tax_rate_percent': 13,
+           'pricing_mode': 'standalone', 'status': 'open'}
+    for field, value in (('unit_price', 11), ('tax_rate_percent', 6),
+                         ('tax_code_id', 2)):
+        _expect_rule(lambda f=field, v=value: guard.validate_line_write(
+            dict(old, **{f: v}), old_data=old, is_create=False), 'R-PO-7')
+
+
 def test_source_structure_must_match_item(conn, ds):
     _insert_order(conn)
     conn.execute(

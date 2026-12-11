@@ -101,6 +101,16 @@ guards:
         crud_create: PO_LINE_ONLY_DRAFT
         crud_delete: PO_LINE_DELETE_ONLY_DRAFT
 
+# [CAP-32] R-PO-7：父单离开草稿后，行价格 / 税字段冻结（变更感知）。
+# 状态口径 = 父单 purchase_order.status（守卫以 context.state 传入）。
+field_freezes:
+  - id: purchase_order_line_priced_locked
+    fields: [unit_price, tax_rate_percent, tax_code_id]
+    when:
+      state: [submitted, confirmed, closed, cancelled]
+    effect: readonly
+    rule: R-PO-7
+
 fields:
   - id: id
     name: ID

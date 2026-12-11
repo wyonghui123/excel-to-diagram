@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.doc_flow_schema import DOC_FLOW_CONSUMED_VIEW, POOL_BILLING
 from meta.core.exceptions import StateMachineViolationError
+from meta.core.field_freeze import assert_unlocked, policies_for
 from meta.core.line_items import LineItems
 from meta.core.service_guard_base import DomainGuardError, ServiceGuard
 from meta.core.state_machine_guard import check_declared_state_transition
@@ -67,8 +68,8 @@ TASK_STATUSES = ('planned', 'in_progress')
 #: [C2 2026-11-29] 头字段冻结 / 离开草稿不可改的唯一真源 =
 #: purchase_order.yaml 的 guards.state_field_immutability（声明式拦截器执行），
 #: 本服务不再复制副本。
-#: 确认后冻结的行字段（R-PO-7；行状态与头状态不同口径，保持本地声明）
-_LINE_FROZEN_FIELDS = ('unit_price', 'tax_rate_percent', 'tax_code_id')
+#: [CAP-32] 确认后冻结的行字段已声明化：真源 = purchase_order_line.yaml
+#: 的 `field_freezes`（rule=R-PO-7），本服务只消费，不再持有字段副本。
 #: 分配载体（M3 至少三种，见 spec §9）
 ALLOCATION_TARGET_BOS = ('purchase_order', 'transfer_order', 'work_order')
 #: 计划行删除只允许 planned
@@ -361,11 +362,14 @@ class PurchaseOrderGuardService(ServiceGuard):
 
         if not is_create and order_status != 'draft':
             # R-PO-7：已确认订单的行价格 / 税字段冻结；行状态变更（取消）仍允许（R-PO-10）
-            for field in _LINE_FROZEN_FIELDS:
-                if _changed(data, old, field):
-                    raise PurchaseOrderGuardError(
-                        '订单已确认，行字段 {0} 已冻结'.format(field),
-                        field_name=field, rule='PO_LINE_FROZEN_AFTER_CONFIRM')
+            assert_unlocked(
+                data, old,
+                policies=policies_for('purchase_order_line', rule='R-PO-7'),
+                context={'state': order_status},
+                error_factory=lambda field, rule: PurchaseOrderGuardError(
+                    '订单已确认，行字段 {0} 已冻结'.format(field),
+                    field_name=field,
+                    rule=rule or 'PO_LINE_FROZEN_AFTER_CONFIRM'))
 
         line_type = self._validate_line_type(data.get('line_type_id'), order)
         category = str(line_type.get('line_category') or '').strip().lower()
