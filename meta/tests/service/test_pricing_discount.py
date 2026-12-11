@@ -18,6 +18,7 @@
 import json
 import logging
 import os
+import shutil
 import sqlite3
 import sys
 
@@ -154,9 +155,14 @@ def _seed_rule(ds):
            created_at=NOW, updated_at=NOW)
 
 
-@pytest.fixture()
-def db_path(tmp_path):
-    path = tmp_path / 'discount.db'
+@pytest.fixture(scope='module')
+def _db_template(tmp_path_factory):
+    """建表 + 三条种子数据的模板库：模块内只跑一次。
+
+    [TEST-EFF 2026-12-11] 原先每个用例重建 schema + 种子（约 0.6s/例 × 13 例），
+    改为模板 + 文件拷贝，用例间仍是独立库文件。
+    """
+    path = tmp_path_factory.mktemp('discount_tpl') / 'discount.db'
     conn = sqlite3.connect(str(path))
     try:
         _create_schema(conn)
@@ -165,6 +171,13 @@ def db_path(tmp_path):
         conn.commit()
     finally:
         conn.close()
+    return path
+
+
+@pytest.fixture()
+def db_path(tmp_path, _db_template):
+    path = tmp_path / 'discount.db'
+    shutil.copyfile(str(_db_template), str(path))
     return path
 
 
