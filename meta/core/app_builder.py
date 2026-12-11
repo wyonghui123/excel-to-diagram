@@ -627,6 +627,16 @@ class ApplicationBuilder:
             logger.error(f"[AppBuilder] AuditRetryWorker init failed: {e}")
             logger.error(traceback.format_exc())
 
+        # 阶段 5b: [P2-2] 启动异常队列有界重试 worker (handler 注册表为空时仅统计)
+        try:
+            from meta.services.hu_exception_retry_worker import init_hu_exception_retry_worker
+            init_hu_exception_retry_worker(self._data_source)
+            logger.info("[AppBuilder] HuExceptionRetryWorker started successfully")
+        except Exception as e:
+            import traceback
+            logger.error(f"[AppBuilder] HuExceptionRetryWorker init failed: {e}")
+            logger.error(traceback.format_exc())
+
         return self._app
 
     # ==================== [FR-5.3-FR-5.7] 内部执行方法 ====================

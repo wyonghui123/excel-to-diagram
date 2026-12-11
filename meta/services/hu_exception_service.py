@@ -219,6 +219,22 @@ class HuExceptionService:
         self.resolve(exception_id, resolved_by='auto-retry')
         return {'ok': True, 'status': 'resolved', 'handled': True}
 
+    def give_up(self, exception_id: int,
+                last_error: Optional[str] = None) -> bool:
+        """重试耗尽：置死信终态 gave_up（TEXT 新值，无 DDL）。"""
+        if not self._table_exists():
+            return False
+        data = {
+            'status': 'gave_up',
+            'resolved_at': now_str(),
+            'resolved_by': 'retry-exhausted',
+            'updated_at': now_str(),
+        }
+        if last_error is not None:
+            data['last_error'] = last_error
+        cursor = self.ds.update(EXC_TABLE, exception_id, data)
+        return bool(getattr(cursor, 'rowcount', 0))
+
     def resolve(self, exception_id: int,
                 resolved_by: Optional[str] = None) -> bool:
         if not self._table_exists():

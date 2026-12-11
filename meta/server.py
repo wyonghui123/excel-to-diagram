@@ -710,6 +710,16 @@ def create_app(db_path=None):
         logging.getLogger(__name__).error(f"[SERVER] AuditRetryWorker init failed: {e}")
         logging.getLogger(__name__).error(traceback.format_exc())
 
+    # [P2-2] 启动异常队列有界重试 worker (handler 注册表为空时仅统计)
+    try:
+        from meta.services.hu_exception_retry_worker import init_hu_exception_retry_worker
+        init_hu_exception_retry_worker(data_source)
+        logging.getLogger(__name__).info("[SERVER] HuExceptionRetryWorker started successfully")
+    except Exception as e:
+        import traceback
+        logging.getLogger(__name__).error(f"[SERVER] HuExceptionRetryWorker init failed: {e}")
+        logging.getLogger(__name__).error(traceback.format_exc())
+
     task_scheduler = TaskScheduler(
         data_source=data_source,
         config={'check_interval': 60}

@@ -993,6 +993,7 @@ def _shutdown_test_resources():
         ('alert_flusher', 'meta.core.alert_service', 'stop_alert_flusher'),
         ('monitor_runner', 'meta.core.monitor_runner', 'stop_monitor_runner'),
         ('audit_retry_worker', 'meta.services.audit_retry_worker', 'stop_audit_retry_worker'),
+        ('hu_exception_retry_worker', 'meta.services.hu_exception_retry_worker', 'stop_hu_exception_retry_worker'),
     ):
         try:
             import importlib
