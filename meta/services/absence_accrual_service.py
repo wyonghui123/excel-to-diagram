@@ -295,6 +295,8 @@ def run_accrual(conn, tenant_id: int, as_of_date=None,
 
     granted: List[Dict[str, Any]] = []
     skipped: List[Dict[str, Any]] = []
+    #: spec L255 只枚举了 SERVICE_DAYS / ATTENDANCE，未定义计算口径 ⇒ 显式回报
+    unsupported: List[Dict[str, Any]] = []
 
     for rule in rules:
         rule_plans = [p for p in plans if p['accrual_rule_id'] == rule['id']]
@@ -303,6 +305,7 @@ def run_accrual(conn, tenant_id: int, as_of_date=None,
         period_start, period_end = _period_bounds(rule['frequency'], as_of)
         basis = str(rule['basis'] or BASIS_FIXED).upper()
         if basis in (BASIS_SERVICE_DAYS, BASIS_ATTENDANCE):
+            unsupported.append({'rule_id': rule['id'], 'basis': basis})
             skipped.append({'rule_id': rule['id'], 'reason': 'UNSUPPORTED_BASIS',
                             'basis': basis})
             continue
@@ -400,6 +403,7 @@ def run_accrual(conn, tenant_id: int, as_of_date=None,
         'skipped_count': len(skipped),
         'granted': granted,
         'skipped': skipped,
+        'unsupported': unsupported,
     }
 
 

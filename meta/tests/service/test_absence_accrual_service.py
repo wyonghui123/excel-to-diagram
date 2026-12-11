@@ -215,6 +215,10 @@ def test_unsupported_basis_skipped(conn):
 
     assert result['granted_count'] == 0
     assert {item['reason'] for item in result['skipped']} == {'UNSUPPORTED_BASIS'}
+    # spec L255 只枚举、未定义算法：回报 rule_id + basis，供动作层提示口径待定
+    assert {item['basis'] for item in result['unsupported']} == {
+        'SERVICE_DAYS', 'ATTENDANCE'}
+    assert all(item['rule_id'] for item in result['unsupported'])
     assert _ledger_rows(conn) == []
 
 
