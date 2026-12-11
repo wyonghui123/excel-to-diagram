@@ -148,6 +148,10 @@ class TestComputedFieldsReadonly:
             json={
                 'object_type': 'business_object',
                 'scope': 'single',
+                # [TEST-EFF 2026-12-11] 列级行为（只读标记 / 层级列）与行数无关，
+                # 只取 5 行：全量导出 business_object 6457 行，单次约 4.7s（openpyxl 写盘占 2.2s）
+                'page': 1,
+                'page_size': 5,
                 'options': {'mark_readonly': True}
             },
             headers=headers
@@ -183,6 +187,9 @@ class TestHierarchyPathControl:
             json={
                 'object_type': 'business_object',
                 'scope': 'single',
+                # [TEST-EFF 2026-12-11] 列级行为与行数无关，只取 5 行（全量 6457 行约 2.6s）
+                'page': 1,
+                'page_size': 5,
                 'options': {
                     'include_hierarchy_path': False,
                     'include_hierarchy_ids': False
@@ -223,6 +230,9 @@ class TestHierarchyPathControl:
             json={
                 'object_type': 'business_object',
                 'scope': 'single',
+                # [TEST-EFF 2026-12-11] 列级行为与行数无关，只取 5 行（全量 6457 行约 2.1s）
+                'page': 1,
+                'page_size': 5,
                 'options': {
                     'include_hierarchy_path': True
                 }
