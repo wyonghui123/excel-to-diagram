@@ -66,6 +66,29 @@ collect_ignore = [
 
 logger = logging.getLogger(__name__)
 
+# [TEST-EFF P0-4] 阶段计时: 默认静默, TEST_PHASE_TIMING=1 时输出子进程内各阶段耗时
+_PROC_START = time.time()
+
+
+def _phase_log(label: str) -> None:
+    if os.environ.get('TEST_PHASE_TIMING') != '1':
+        return
+    print(f'[TEST-PHASE-CHILD] {label}: {time.time() - _PROC_START:.2f}s', flush=True)
+
+
+def _arm_exit_probe() -> None:
+    """[TEST-EFF P0-4] TEST_PHASE_TIMING=1 时注册退出探针。
+
+    atexit 按 LIFO 执行，这里注册得最晚 ⇒ 最先打印，用于把
+    「pytest 结束 → 进程真正退出」拆成 atexit 前 / atexit 及其后两段。
+    """
+    if os.environ.get('TEST_PHASE_TIMING') != '1':
+        return
+    import atexit
+
+    atexit.register(lambda: _phase_log('atexit(解释器退出前)'))
+
+
 # ─── 提前定义 get_shared_app（解决循环导入问题）───
 _SHARED_APP = None
 _SHARED_CLIENT = None
@@ -971,6 +994,7 @@ def pytest_runtest_logreport(report):
 
 
 def pytest_sessionfinish(session, exitstatus):
+    _phase_log("sessionfinish(pytest 会话结束)")
     # [TEST-EFF P2] 只有 controller 写 completed/看板；worker 的 sessionfinish
     # 也曾整份覆盖 progress（lost update）。worker 仍需各自清理 worker_db。
     if not _IS_XDIST_WORKER:
@@ -1095,8 +1119,11 @@ def pytest_unconfigure(config):
     确保所有资源被正确释放。
     """
     _shutdown_test_resources()
+    _phase_log("unconfigure:shutdown_test_resources")
     _report_leaked_threads()
     _cleanup_worker_dbs()
+    _phase_log("unconfigure:leaks+worker_db清理")
+    _arm_exit_probe()
     WorkerAwareSession.clear()
 
 # 确保 admin 用户状态为 active 且密码正确（防止 rate limiter 锁定）
@@ -1875,6 +1902,7 @@ def pytest_sessionstart(session):
     """
     global _SESSION
     _SESSION = session
+    _phase_log("sessionstart(解释器+conftest+插件加载)")
     if not _check_claim_fixed():
         os._exit(1)
 

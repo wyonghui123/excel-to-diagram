@@ -170,9 +170,36 @@ def _kill_tree(pid: int) -> None:
         pass
 
 
+def _detach_rmtree(path: Path) -> None:
+    """[TEST-EFF P0-5] 用分离进程异步删除目录。
+
+    一轮 pytest 的 basetemp 实测有 2000+ 文件/数百 MB, Windows Defender 下删除
+    要数秒; 放到分离进程里做, 不把删除时间算进本轮墙钟。
+    """
+    try:
+        if not path.exists():
+            return
+        subprocess.Popen(
+            ['cmd', '/c', 'rmdir', '/s', '/q', str(path)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, 'DETACHED_PROCESS', 0),
+        )
+    except Exception:
+        pass
+
+
 def build_pytest_cmd(args) -> list:
     """根据 args 构造 pytest 命令"""
     cmd = [sys.executable, '-m', 'pytest']
+
+    # [TEST-EFF P0-6] 默认禁用 pytest-rerunfailures: 本仓库没有任何 --reruns 用法
+    # (全仓 grep 无命中), 但插件一加载就会起一个阻塞在 socket.accept() 的
+    # `Thread-1 (run_server)` 常驻线程 -> 每轮都进「残留线程」告警, 并让本轮
+    # worker_run.db 无法删除 (WinError 32)。需要重跑时显式 TEST_RERUNS=1。
+    if os.environ.get('TEST_RERUNS') != '1':
+        cmd += ['-p', 'no:rerunfailures']
 
     if args.profile == 'smoke':
         # 本地快速反馈: 只跑已迁移的快速契约层目录 (declaration/unit), 跳过 slow。
@@ -1059,6 +1086,18 @@ def run_pytest(cmd: list, args) -> dict:
     trace_id = uuid.uuid4().hex[:32]
     start = time.time()
 
+    # [TEST-EFF P0-4] 阶段计时: 默认静默, TEST_PHASE_TIMING=1 时打印各阶段耗时,
+    # 用于把「单文件墙钟」拆成 主进程准备 / 子进程 / 主进程收尾 三段。
+    _t = time.time()
+
+    def _mark(label):
+        nonlocal _t
+        if os.environ.get('TEST_PHASE_TIMING') != '1':
+            return
+        now = time.time()
+        print(f'[TEST-PHASE] {label}: {now - _t:.2f}s (累计 {now - start:.2f}s)')
+        _t = now
+
     env = _build_env(args, trace_id)
     # [TEST-EFF P2-3b] 并行模式注入基础库快照，激活 conftest 的 per-worker 隔离
     base_db = _prepare_shared_db(cmd)
@@ -1070,6 +1109,15 @@ def run_pytest(cmd: list, args) -> dict:
         env['SQLITE_DB_PATH'] = base_db
         env['ARCH_DB_PATH'] = base_db
         env['TEST_DB_PATH'] = base_db
+    _mark('prepare_db(快照+本轮副本)')
+
+    # [TEST-EFF P0-5] 每轮独立 pytest basetemp。旧实现所有轮次共用一个
+    # pytest-of-<user> 根, 而 pytest 在 sessionfinish 会删除除最近 3 个以外的
+    # 历史 run 目录: 实测积累 21374 文件 / 3.3GB 后, 单次退出光删目录就要 6.2s,
+    # 且随历史持续恶化 (单文件墙钟里 pytest 自己只占 3.4s)。
+    # 改为每轮独立 basetemp 后, 退出尾延迟归零; 目录由分离进程异步回收。
+    run_basetemp = RESULTS_DIR / f'tmp_pytest_{trace_id[:12]}'
+    cmd += [f'--basetemp={run_basetemp}']
 
     print(f'[TEST] cmd: {" ".join(cmd)}')
     print(f'[TEST] cwd: {PROJECT_ROOT}')
@@ -1145,6 +1193,8 @@ def run_pytest(cmd: list, args) -> dict:
     except Exception as e:
         print(f'[TEST] ERROR: {e}')
         exit_code = -2
+    _mark('child(含启动/收集/用例/退出清理)')
+    _detach_rmtree(run_basetemp)
     if aborted and aborted.startswith('MEM_GUARD'):
         exit_code = -3
     elif aborted and aborted.startswith('STALL'):
@@ -1157,6 +1207,7 @@ def run_pytest(cmd: list, args) -> dict:
     if base_db:
         _cleanup_worker_dbs()
         _drop_stale_snapshot()
+    _mark('cleanup_worker_dbs')
 
     duration = time.time() - start
 
