@@ -646,6 +646,42 @@ fields:
     semantics:
       meaning: 在途库存归属组织
 
+  # [P2-a 2026-12-11] 运费估算（只读连接件；实际结算以 freight_order 计费行为准）
+  - id: chargeable_weight
+    name: 计费重量
+    type: number
+    db_column: chargeable_weight
+    nullable: true
+    description: 计费重量（kg，实重与体积重取大者；由发运侧写入，不参与过账）
+    constraints:
+      - type: numeric_range
+        decimal_places: 3
+    semantics:
+      meaning: 运费计费重量
+      data_category: quantity
+
+  - id: trip_count
+    name: 计费趟次
+    type: integer
+    db_column: trip_count
+    nullable: true
+    description: 计费趟次（多点配送时大于 1）
+    semantics:
+      meaning: 运费计费趟次
+
+  - id: estimated_freight_amount
+    name: 预估运费
+    type: number
+    db_column: estimated_freight_amount
+    nullable: true
+    description: 预估运费（估算值，仅用于事前控制；结算以 freight_order 为准）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 预估运费金额
+      data_category: amount
+
   - id: reopen_of_id
     name: 重开原单
     type: integer

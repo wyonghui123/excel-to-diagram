@@ -1,0 +1,396 @@
+# 运费结算单（Freight Order）— 承运商计费 / 发票匹配锚点（P2-b）
+# 依据: docs/specs/research-mto-fulfillment-fusion-2026-12-11.md §4.5.5 / §6:288-292
+#
+# 定位（最小实现，不做运费寻源与自动计费）:
+#   ① 计费事实独立于货物发票：行金额在 rate 时按费率快照写一次，之后不可改；
+#   ② 行带业务匹配键 match_key，供 VI_LINE_FREIGHT 反查（发票只回写引用，不回写金额）；
+#   ③ 状态机 draft → rated → invoiced → closed，全部走声明式 apply_state；
+#   ④ 头合计 total_amount = 行金额之和（rate 时冻结）。
+#
+# 父子关系: 头 + 行两表；行见 freight_order_line，通过 document.line_object 挂载。
+
+id: freight_order
+name: 运费结算单
+table_name: freight_orders
+description: 运费结算单（承运商计费 / 发票匹配锚点）
+display_name_field: freight_no
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 运费结算单
+  category: business_object
+  business_key: [freight_no]
+  aliases:
+    - 运费单
+    - Freight Settlement
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+
+# 单据画像：编号 / 业务日期 / 状态字段 / 行对象（供通用单据能力识别）
+document:
+  number_field: freight_no
+  business_date_field: freight_date
+  state_field: status
+  line_object: freight_order_line
+  line_parent_field: freight_order_id
+  line_sequence_field: line_no
+  numbering:
+    fallback_sequence_code: FRT
+    pattern: 'FRT-{DATE:yyyymmdd}-{SEQ:6}'
+    date_field: freight_date
+
+states:
+  - code: draft
+    label: 草稿
+    category: initial
+    seq: 1
+  - code: rated
+    label: 已计费
+    seq: 2
+  - code: invoiced
+    label: 已开票
+    seq: 3
+  - code: closed
+    label: 已关闭
+    category: terminal
+    seq: 4
+
+numbering:
+  no_field: freight_no
+  date_field: freight_date
+  fallback_sequence_code: FRT
+  pattern: 'FRT-{DATE:yyyymmdd}-{SEQ:6}'
+
+transitions:
+  - action: rate
+    from: [draft]
+    to: rated
+  - action: invoice
+    from: [rated]
+    to: invoiced
+  - action: close
+    from: [invoiced]
+    to: closed
+
+rules:
+  - id: rate_freight_order
+    name: 运费计费
+    type: state_transition
+    action_ref: freight_order:rate
+    state_field: status
+    from_states: [draft]
+    to_state: rated
+    triggers: [before_update]
+    ui_hints:
+      label: 计费
+      icon: calculator
+      confirm_message: "计费后金额冻结，确定计费？"
+
+  - id: invoice_freight_order
+    name: 运费开票
+    type: state_transition
+    action_ref: freight_order:invoice
+    state_field: status
+    from_states: [rated]
+    to_state: invoiced
+    triggers: [before_update]
+    ui_hints:
+      label: 开票
+      icon: send
+      confirm_message: "确认全部计费行已匹配发票？"
+
+  - id: close_freight_order
+    name: 关闭运费单
+    type: state_transition
+    action_ref: freight_order:close
+    state_field: status
+    from_states: [invoiced]
+    to_state: closed
+    triggers: [before_update]
+    ui_hints:
+      label: 关闭
+      icon: archive
+
+indexes:
+  - fields: [freight_no]
+    unique: true
+    name: uidx_freight_order_no
+  - fields: [org_id, status]
+    name: idx_freight_order_org_status
+  - fields: [delivery_id]
+    name: idx_freight_order_delivery
+
+relations:
+  - id: freight_order_to_org
+    name: 库存组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 计费归属组织
+  - id: freight_order_to_delivery
+    name: 交付单
+    type: reference
+    target: delivery
+    source_field: delivery_id
+    target_field: id
+    cardinality: N:1
+    description: 计费来源交付单（可空）
+
+ui_view_config:
+  skip_auto_menu: true
+  showChangeHistory: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: freight_no
+    name: 运费单号
+    type: string
+    db_column: freight_no
+    required: true
+    unique: true
+    max_length: 40
+    description: 运费结算单号（FRT-日期-流水）
+    semantics:
+      meaning: 运费单业务编号
+      display:
+        type: primary
+
+  - id: org_id
+    name: 组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 计费归属组织
+    semantics:
+      meaning: 计费归属组织
+    ui:
+      widget: select
+
+  - id: carrier_party_id
+    name: 承运商
+    type: integer
+    db_column: carrier_party_id
+    nullable: true
+    description: 承运商（party 主键，可空）
+    semantics:
+      meaning: 承运商引用
+    ui:
+      widget: select
+
+  - id: carrier_name
+    name: 承运商名称
+    type: string
+    db_column: carrier_name
+    nullable: true
+    max_length: 120
+    description: 承运商名称（无主数据时手填）
+    semantics:
+      meaning: 承运商名称
+
+  - id: delivery_id
+    name: 交付单
+    type: integer
+    db_column: delivery_id
+    nullable: true
+    description: 计费来源交付单（可空）
+    semantics:
+      meaning: 来源交付单
+      display:
+        type: association
+        target_type: delivery
+        display_field: delivery_no
+    ui:
+      widget: select
+
+  - id: currency_id
+    name: 币种
+    type: integer
+    db_column: currency_id
+    nullable: true
+    description: 结算币种
+    semantics:
+      meaning: 结算币种
+    ui:
+      widget: select
+
+  - id: freight_date
+    name: 计费日期
+    type: datetime
+    db_column: freight_date
+    nullable: true
+    description: 计费业务日期（取号日期位）
+    semantics:
+      meaning: 运费计费日期
+    ui:
+      widget: date
+
+  - id: chargeable_weight
+    name: 计费重量
+    type: number
+    db_column: chargeable_weight
+    nullable: true
+    description: 计费重量（kg）
+    constraints:
+      - type: numeric_range
+        decimal_places: 3
+    semantics:
+      meaning: 运费计费重量
+      data_category: quantity
+
+  - id: trip_count
+    name: 计费趟次
+    type: integer
+    db_column: trip_count
+    nullable: true
+    description: 计费趟次
+    semantics:
+      meaning: 运费计费趟次
+
+  - id: total_amount
+    name: 运费合计
+    type: number
+    db_column: total_amount
+    required: true
+    default: 0
+    description: 运费合计（rate 时按行金额冻结）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 运费合计金额
+      data_category: amount
+    ui:
+      widget: number
+      editable: false
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+    description: 运费单状态（草稿 / 已计费 / 已开票 / 已关闭）
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: default
+        category: initial
+      - value: rated
+        label: 已计费
+        color: primary
+        category: active
+      - value: invoiced
+        label: 已开票
+        color: success
+        category: active
+      - value: closed
+        label: 已关闭
+        color: default
+        category: inactive
+    semantics:
+      meaning: 运费单状态
+      filterable: true
+      filter_type: enum
+    ui:
+      widget: select
+      editable: false
+
+  - id: rated_at
+    name: 计费时间
+    type: datetime
+    db_column: rated_at
+    nullable: true
+    description: 计费冻结时间
+    semantics:
+      meaning: 计费冻结时间
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: invoiced_at
+    name: 开票时间
+    type: datetime
+    db_column: invoiced_at
+    nullable: true
+    description: 全部计费行匹配发票的时间
+    semantics:
+      meaning: 运费开票完成时间
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: closed_at
+    name: 关闭时间
+    type: datetime
+    db_column: closed_at
+    nullable: true
+    description: 关闭时间
+    semantics:
+      meaning: 运费单关闭时间
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    nullable: true
+    max_length: 500
+    description: 备注
+    semantics:
+      meaning: 备注
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true

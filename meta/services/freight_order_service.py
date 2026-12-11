@@ -1,0 +1,270 @@
+# -*- coding: utf-8 -*-
+"""运费结算单 —— 最小计费事实 + 发票匹配锚点（P2-b）。
+
+依据: docs/specs/research-mto-fulfillment-fusion-2026-12-11.md §4.5.5 / §6:288-292
+
+口径:
+  ① 计费事实独立于货物发票：`rate` 按 qty × unit_price 冻结行金额与费率快照，
+     之后任何路径不得回写金额（行更新仅在 draft 允许）；
+  ② 匹配只回写引用：`match_invoice_line` 按业务键 match_key 行级反查，
+     写 matched_invoice_line_id / matched_at 两列，不碰 qty / unit_price / amount；
+  ③ 状态全部走声明式 `apply_state`（draft → rated → invoiced → closed），
+     本服务不维护第二套状态机；
+  ④ 取号走 DocumentNumberService（序列 FRT），必须在事务外执行。
+"""
+
+import json
+import logging
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+from meta.core.meta_repository import MetaRepository
+from meta.core.state_action import apply_state
+from meta.core.tenant_sql_guard import apply_tenant_scope
+
+logger = logging.getLogger(__name__)
+
+HEADER_OBJECT = 'freight_order'
+LINE_OBJECT = 'freight_order_line'
+HEADER_TABLE = 'freight_orders'
+LINE_TABLE = 'freight_order_lines'
+
+STATUS_DRAFT = 'draft'
+STATUS_RATED = 'rated'
+STATUS_INVOICED = 'invoiced'
+STATUS_CLOSED = 'closed'
+
+FREIGHT_STATE_INVALID = 'FRT_STATE_INVALID'
+FREIGHT_NO_LINES = 'FRT_NO_LINES'
+FREIGHT_LINE_LOCKED = 'FRT_LINE_LOCKED'
+FREIGHT_LINE_NOT_FOUND = 'FRT_LINE_NOT_FOUND'
+FREIGHT_LINE_MATCH_CONFLICT = 'FRT_LINE_MATCH_CONFLICT'
+FREIGHT_UNMATCHED = 'FRT_UNMATCHED'
+
+
+def _num(value: Any) -> float:
+    if value is None or value == '':
+        return 0.0
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _now() -> str:
+    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
+
+def _money(value: float) -> float:
+    return round(float(value) + 0.0, 4)
+
+
+class FreightOrderError(ValueError):
+    """运费单守卫拒绝写入。`field_name` / `rule` 供前端定位。"""
+
+    def __init__(self, message: str, field_name: str = '', rule: str = ''):
+        super().__init__(message)
+        self.message = message
+        self.field_name = field_name
+        self.rule = rule
+
+
+class FreightOrderService:
+    """运费单 create / add_line / rate / match_invoice_line / close。"""
+
+    def __init__(self, data_source=None):
+        self._ds = data_source
+
+    @property
+    def ds(self):
+        if self._ds is None:
+            from meta.core.datasource import get_data_source
+            from meta.core.db_path import get_meta_db_path
+            self._ds = get_data_source('sqlite', database=get_meta_db_path())
+        return self._ds
+
+    # ------------------------------------------------------------ 读
+
+    def _header(self, freight_order_id: Any) -> Dict[str, Any]:
+        sql = ('SELECT * FROM %s WHERE id = ?' % HEADER_TABLE)
+        sql, params = apply_tenant_scope(
+            sql, [freight_order_id], HEADER_TABLE, data_source=self.ds)
+        rows = self.ds.query(sql, params)
+        if not rows:
+            raise FreightOrderError('运费单不存在: %s' % freight_order_id,
+                                    field_name='id', rule='RECORD_NOT_FOUND')
+        return dict(rows[0])
+
+    def _lines(self, freight_order_id: Any) -> List[Dict[str, Any]]:
+        sql = ('SELECT * FROM %s WHERE freight_order_id = ? ORDER BY line_no'
+               % LINE_TABLE)
+        sql, params = apply_tenant_scope(
+            sql, [freight_order_id], LINE_TABLE, data_source=self.ds)
+        return [dict(row) for row in self.ds.query(sql, params)]
+
+    def get(self, freight_order_id: Any) -> Dict[str, Any]:
+        header = self._header(freight_order_id)
+        header['lines'] = self._lines(freight_order_id)
+        return header
+
+    # ------------------------------------------------------------ 建单
+
+    def create(self, payload: Dict[str, Any],
+               lines: Optional[List[Dict[str, Any]]] = None,
+               actor: Any = None) -> Dict[str, Any]:
+        """建头 + 可选行；单号按 FRT 序列分配（必须在事务外）。"""
+        data = dict(payload or {})
+        data.setdefault('freight_date', _now())
+        data.setdefault('status', STATUS_DRAFT)
+        data.setdefault('total_amount', 0)
+        if not data.get('freight_no'):
+            from meta.services.document_number_service import (
+                DocumentNumberService)
+            number = DocumentNumberService(self.ds).allocate_for(
+                HEADER_OBJECT, data, required=True)
+            if not number:
+                raise FreightOrderError('运费单取号失败', field_name='freight_no',
+                                        rule='NUMBER_SEQUENCE_UNAVAILABLE')
+            data['freight_no'] = number
+            data['freight_date'] = data.get('freight_date') or _now()
+        data['created_at'] = data.get('created_at') or _now()
+        data['updated_at'] = data.get('updated_at') or data['created_at']
+        freight_order_id = MetaRepository(self.ds, HEADER_OBJECT).insert(data)
+
+        created_lines = []
+        for index, line in enumerate(lines or [], start=1):
+            created_lines.append(
+                self._insert_line(freight_order_id, line, index))
+        return {'id': freight_order_id, 'freight_no': data['freight_no'],
+                'status': data.get('status'), 'lines': created_lines}
+
+    def _insert_line(self, freight_order_id: Any, line: Dict[str, Any],
+                     default_no: int) -> Dict[str, Any]:
+        payload = dict(line or {})
+        payload.setdefault('line_no', default_no)
+        payload.setdefault('qty', 0)
+        payload.setdefault('unit_price', 0)
+        payload['freight_order_id'] = freight_order_id
+        # 金额只在 rate 时冻结：建单阶段一律 0，避免「先有金额后有费率」
+        payload['amount'] = 0
+        payload['created_at'] = _now()
+        payload['updated_at'] = payload['created_at']
+        line_id = MetaRepository(self.ds, LINE_OBJECT).insert(payload)
+        return {'id': line_id, 'line_no': payload['line_no'],
+                'amount': 0}
+
+    def add_line(self, freight_order_id: Any,
+                 line: Dict[str, Any]) -> Dict[str, Any]:
+        """draft 期间追加计费行；rated 之后拒绝（金额已冻结）。"""
+        header = self._header(freight_order_id)
+        if header.get('status') != STATUS_DRAFT:
+            raise FreightOrderError('仅草稿运费单可追加计费行', field_name='status',
+                                    rule=FREIGHT_LINE_LOCKED)
+        next_no = max([int(row.get('line_no') or 0)
+                       for row in self._lines(freight_order_id)] or [0]) + 1
+        return self._insert_line(freight_order_id, line, next_no)
+
+    # ------------------------------------------------------------ 计费
+
+    def rate(self, freight_order_id: Any, actor: Any = None) -> Dict[str, Any]:
+        """draft → rated：冻结费率快照与行金额，汇总表头合计。"""
+        header = self._header(freight_order_id)
+        if header.get('status') != STATUS_DRAFT:
+            raise FreightOrderError('仅草稿运费单可计费', field_name='status',
+                                    rule=FREIGHT_STATE_INVALID)
+        lines = self._lines(freight_order_id)
+        if not lines:
+            raise FreightOrderError('运费单无计费行，不能计费',
+                                    field_name='lines', rule=FREIGHT_NO_LINES)
+        total = 0.0
+        for line in lines:
+            qty = _num(line.get('qty'))
+            price = _num(line.get('unit_price'))
+            amount = _money(qty * price)
+            snapshot = json.dumps(
+                {'rate_record_id': line.get('rate_record_id'),
+                 'qty': qty, 'unit_price': price},
+                ensure_ascii=False, sort_keys=True)
+            match_key = line.get('match_key') or '%s-%s' % (
+                header.get('freight_no'), line.get('line_no'))
+            self.ds.execute(
+                'UPDATE %s SET amount = ?, rate_snapshot = ?, match_key = ?, '
+                'updated_at = ? WHERE id = ?' % LINE_TABLE,
+                [amount, snapshot, match_key, _now(), line.get('id')])
+            total += amount
+        total = _money(total)
+        # 行金额先行落库（同一状态迁移前置），再迁移表头状态
+        self.ds.execute(
+            'UPDATE %s SET total_amount = ?, updated_at = ? WHERE id = ?'
+            % HEADER_TABLE, [total, _now(), freight_order_id])
+        apply_state(self.ds, HEADER_OBJECT, HEADER_TABLE, 'rate',
+                    freight_order_id, extra_fields={'rated_at': _now()})
+        return {'id': freight_order_id, 'status': STATUS_RATED,
+                'total_amount': total, 'line_count': len(lines)}
+
+    # ------------------------------------------------------------ 匹配
+
+    def match_invoice_line(self, match_key: Any,
+                           invoice_line_id: Any) -> Dict[str, Any]:
+        """按业务键行级反查：只写引用与时间，不回写金额。"""
+        if not match_key:
+            raise FreightOrderError('匹配键不能为空', field_name='match_key',
+                                    rule=FREIGHT_LINE_NOT_FOUND)
+        sql = ('SELECT * FROM %s WHERE match_key = ?' % LINE_TABLE)
+        sql, params = apply_tenant_scope(
+            sql, [match_key], LINE_TABLE, data_source=self.ds)
+        rows = self.ds.query(sql, params)
+        if not rows:
+            raise FreightOrderError('匹配键 %s 未命中计费行' % match_key,
+                                    field_name='match_key',
+                                    rule=FREIGHT_LINE_NOT_FOUND)
+        line = dict(rows[0])
+        header = self._header(line.get('freight_order_id'))
+        if header.get('status') not in (STATUS_RATED, STATUS_INVOICED):
+            raise FreightOrderError('运费单未计费，不能匹配发票',
+                                    field_name='status',
+                                    rule=FREIGHT_STATE_INVALID)
+        existing = line.get('matched_invoice_line_id')
+        if existing not in (None, '', 0):
+            if str(existing) == str(invoice_line_id):
+                return {'line_id': line.get('id'), 'status': header.get('status'),
+                        'already_matched': True}
+            raise FreightOrderError('计费行已匹配其他发票行', field_name='match_key',
+                                    rule=FREIGHT_LINE_MATCH_CONFLICT)
+        self.ds.execute(
+            'UPDATE %s SET matched_invoice_line_id = ?, matched_at = ?, '
+            'updated_at = ? WHERE id = ?' % LINE_TABLE,
+            [invoice_line_id, _now(), _now(), line.get('id')])
+        status = header.get('status')
+        freight_order_id = header.get('id')
+        if status == STATUS_RATED and self._all_matched(freight_order_id):
+            apply_state(self.ds, HEADER_OBJECT, HEADER_TABLE, 'invoice',
+                        freight_order_id, extra_fields={'invoiced_at': _now()})
+            status = STATUS_INVOICED
+        return {'line_id': line.get('id'), 'status': status,
+                'already_matched': False}
+
+    def _all_matched(self, freight_order_id: Any) -> bool:
+        lines = self._lines(freight_order_id)
+        return bool(lines) and all(
+            line.get('matched_invoice_line_id') not in (None, '', 0)
+            for line in lines)
+
+    # ------------------------------------------------------------ 关闭
+
+    def close(self, freight_order_id: Any, actor: Any = None) -> Dict[str, Any]:
+        """invoiced → closed：要求全部计费行已匹配发票。"""
+        header = self._header(freight_order_id)
+        if header.get('status') == STATUS_CLOSED:
+            return {'id': freight_order_id, 'status': STATUS_CLOSED,
+                    'already_closed': True}
+        if header.get('status') != STATUS_INVOICED:
+            raise FreightOrderError('仅已开票运费单可关闭', field_name='status',
+                                    rule=FREIGHT_STATE_INVALID)
+        if not self._all_matched(freight_order_id):
+            raise FreightOrderError('存在未匹配发票的计费行', field_name='lines',
+                                    rule=FREIGHT_UNMATCHED)
+        apply_state(self.ds, HEADER_OBJECT, HEADER_TABLE, 'close',
+                    freight_order_id, extra_fields={'closed_at': _now()})
+        return {'id': freight_order_id, 'status': STATUS_CLOSED,
+                'already_closed': False}

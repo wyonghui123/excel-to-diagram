@@ -1,0 +1,221 @@
+# 运费结算行（Freight Order Line）— 费率快照 / 发票匹配键（P2-b）
+# 依据: docs/specs/research-mto-fulfillment-fusion-2026-12-11.md §4.5.5
+#
+# 定位:
+#   ① 金额 = 费率快照只写一次（rate 时冻结），发票匹配不得回写金额；
+#   ② match_key 为业务匹配键（唯一），供 VI_LINE_FREIGHT 行级反查；
+#   ③ 匹配只回写 matched_invoice_line_id / matched_at 两个引用列。
+
+id: freight_order_line
+name: 运费结算行
+table_name: freight_order_lines
+description: 运费结算行（费率快照 + 发票匹配键）
+display_name_field: line_no
+parent_object: freight_order
+aspects: [audit_aspect]
+
+hierarchy:
+  enabled: true
+  parent_field: freight_order_id
+
+semantics:
+  meaning: 运费结算行
+  category: business_document_line
+  business_key: [freight_order_id, line_no]
+
+deletion_policy:
+  mode: cascade
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: freight_order_id
+    name: 所属运费单
+    type: integer
+    db_column: freight_order_id
+    required: true
+    description: 所属运费结算单（父字段）
+    semantics:
+      meaning: 所属运费单
+      display:
+        type: association
+        target_type: freight_order
+        display_field: freight_no
+    ui:
+      widget: select
+
+  - id: line_no
+    name: 行号
+    type: integer
+    db_column: line_no
+    required: true
+    description: 行号（单内唯一）
+    semantics:
+      meaning: 行号
+
+  - id: rate_record_id
+    name: 费率记录
+    type: integer
+    db_column: rate_record_id
+    nullable: true
+    description: 计费所依据的费率记录（可空：手工计价）
+    semantics:
+      meaning: 费率记录引用
+    ui:
+      widget: select
+
+  - id: rate_snapshot
+    name: 费率快照
+    type: string
+    db_column: rate_snapshot
+    nullable: true
+    max_length: 500
+    description: 计费时费率快照（JSON 文本，只写一次）
+    semantics:
+      meaning: 费率快照
+    ui:
+      widget: textarea
+      editable: false
+
+  - id: description
+    name: 计费说明
+    type: string
+    db_column: description
+    nullable: true
+    max_length: 200
+    description: 计费说明（如 重量 120kg × 0.8 元/kg）
+    semantics:
+      meaning: 计费说明
+
+  - id: qty
+    name: 计费数量
+    type: number
+    db_column: qty
+    required: true
+    default: 0
+    description: 计费数量（重量 / 趟次 / 里程，按费率单位）
+    constraints:
+      - type: numeric_range
+        decimal_places: 6
+    semantics:
+      meaning: 计费数量
+      data_category: quantity
+
+  - id: unit_price
+    name: 费率单价
+    type: number
+    db_column: unit_price
+    required: true
+    default: 0
+    description: 费率单价（rate 时快照）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 费率单价
+      data_category: amount
+
+  - id: amount
+    name: 行金额
+    type: number
+    db_column: amount
+    required: true
+    default: 0
+    description: 行金额（rate 时按 qty × unit_price 冻结，之后不可改）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 行金额
+      data_category: amount
+
+  - id: match_key
+    name: 发票匹配键
+    type: string
+    db_column: match_key
+    nullable: true
+    max_length: 80
+    description: 业务匹配键（如 FRT-20261211-000001-1），供 VI_LINE_FREIGHT 行级反查
+    semantics:
+      meaning: 发票匹配键
+
+  - id: matched_invoice_line_id
+    name: 命中发票行
+    type: integer
+    db_column: matched_invoice_line_id
+    nullable: true
+    description: 反查命中的供应商发票行主键（只写引用，不回写金额）
+    semantics:
+      meaning: 命中发票行引用
+    ui:
+      widget: number
+      editable: false
+
+  - id: matched_at
+    name: 匹配时间
+    type: datetime
+    db_column: matched_at
+    nullable: true
+    description: 发票行匹配时间
+    semantics:
+      meaning: 发票匹配时间
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [freight_order_id, line_no]
+    unique: true
+    name: uidx_freight_order_line_no
+  - fields: [match_key]
+    unique: true
+    name: uidx_freight_order_line_match_key

@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-11 23:51:54.014816
+-- 生成时间: 2026-12-12 05:55:27.426410
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -2663,6 +2663,9 @@ CREATE TABLE IF NOT EXISTS deliveries (
     transit_mode VARCHAR(16) NOT NULL DEFAULT 'none',
     transit_location_id INTEGER,
     transit_org_id INTEGER,
+    chargeable_weight REAL,
+    trip_count INTEGER,
+    estimated_freight_amount REAL,
     reopen_of_id INTEGER,
     external_system VARCHAR(40),
     external_ref VARCHAR(80),
@@ -3609,6 +3612,56 @@ CREATE TABLE IF NOT EXISTS filter_variants (
     user_id INTEGER,
     is_shared INTEGER DEFAULT 0,
     is_default INTEGER DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 运费结算单: 运费结算单（承运商计费 / 发票匹配锚点）
+CREATE TABLE IF NOT EXISTS freight_orders (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    freight_no VARCHAR(40) NOT NULL,
+    org_id INTEGER,
+    carrier_party_id INTEGER,
+    carrier_name VARCHAR(120),
+    delivery_id INTEGER,
+    currency_id INTEGER,
+    freight_date DATETIME,
+    chargeable_weight REAL,
+    trip_count INTEGER,
+    total_amount REAL NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'rated', 'invoiced', 'closed')),
+    rated_at DATETIME,
+    invoiced_at DATETIME,
+    closed_at DATETIME,
+    remark VARCHAR(500),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, freight_no),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (delivery_id) REFERENCES deliveries(id)
+)
+
+-- 运费结算行: 运费结算行（费率快照 + 发票匹配键）
+CREATE TABLE IF NOT EXISTS freight_order_lines (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    freight_order_id INTEGER NOT NULL,
+    line_no INTEGER NOT NULL,
+    rate_record_id INTEGER,
+    rate_snapshot VARCHAR(500),
+    description VARCHAR(200),
+    qty REAL NOT NULL DEFAULT 0,
+    unit_price REAL NOT NULL DEFAULT 0,
+    amount REAL NOT NULL DEFAULT 0,
+    match_key VARCHAR(80),
+    matched_invoice_line_id INTEGER,
+    matched_at DATETIME,
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1
@@ -12015,6 +12068,19 @@ CREATE INDEX IF NOT EXISTS idx_filter_variants_user_object ON filter_variants(us
 CREATE INDEX IF NOT EXISTS idx_filter_variants_shared ON filter_variants(is_shared, object_type)
 CREATE INDEX IF NOT EXISTS idx_filter_variants_name ON filter_variants(name)
 CREATE INDEX IF NOT EXISTS idx_filter_variants_tenant ON filter_variants(tenant_id)
+
+-- Indexes for 运费结算单
+CREATE INDEX IF NOT EXISTS idx_freight_orders_org_id ON freight_orders(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_freight_order_no ON freight_orders(tenant_id, freight_no)
+CREATE INDEX IF NOT EXISTS idx_freight_order_org_status ON freight_orders(org_id, status)
+CREATE INDEX IF NOT EXISTS idx_freight_order_delivery ON freight_orders(delivery_id)
+CREATE INDEX IF NOT EXISTS idx_freight_orders_tenant ON freight_orders(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_freight_orders_uid ON freight_orders(uid)
+
+-- Indexes for 运费结算行
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_freight_order_line_no ON freight_order_lines(tenant_id, freight_order_id, line_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_freight_order_line_match_key ON freight_order_lines(tenant_id, match_key)
+CREATE INDEX IF NOT EXISTS idx_freight_order_lines_tenant ON freight_order_lines(tenant_id)
 
 -- Indexes for 履约单
 CREATE INDEX IF NOT EXISTS idx_fulfillment_orders_customer_account_id ON fulfillment_orders(customer_account_id)

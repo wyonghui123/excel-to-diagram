@@ -99,7 +99,8 @@
       "supplier_uninvoiced_actions": "D08",
       "grir_accrual_service": "D08",
       "billing_plan_service": "D08",
-      "consignment_settlement_service": "D08"
+      "consignment_settlement_service": "D08",
+      "freight_order_service": "D08"
     },
     "forbidden_edges": [
       "X3->D01",
@@ -187,7 +188,8 @@
           "^supplier_uninvoiced_",
           "^grir_",
           "^billing_plan",
-          "^consignment_settlement_"
+          "^consignment_settlement_",
+          "^freight_order_"
         ],
         "schema_patterns": [
           "^customer_invoice_",
@@ -200,7 +202,9 @@
           "^vendor_invoice",
           "^grir",
           "^consignment_settlement",
-          "^supplier_uninvoiced"
+          "^supplier_uninvoiced",
+          "^freight_order",
+          "^freight_order$"
         ]
       },
       "X3": {
@@ -943,6 +947,12 @@
         "layer": "L4",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "freight_order": {
+        "domain": "D08",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-11"
       },
       "bo": {
         "domain": "P06",
@@ -2392,6 +2402,7 @@
           "^transport_",
           "^grir_",
           "^billing_plan",
+          "^freight_order",
           "^requisition_",
           "^sourcing_",
           "^allocation_",

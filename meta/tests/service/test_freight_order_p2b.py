@@ -1,0 +1,132 @@
+# -*- coding: utf-8 -*-
+"""P2-b 验收：最小运费结算单（计费冻结 + 发票行级反查 + 状态机）。
+
+验收锚点（spec §4.5.5 / §6:288-292）：
+  · 建单取号走 FRT 序列，不手拼单号；
+  · rate 一次冻结行金额与费率快照，合计 = 行金额之和，之后不可追加/改金额；
+  · 发票匹配按 match_key 行级反查，只写引用与时间，不回写 qty/unit_price/amount；
+  · 全部行匹配后自动 invoiced，close 要求无未匹配行；
+  · 迁移 v523 / v524 幂等 + verify OK。
+"""
+import pytest
+
+from meta.core.datasource import get_data_source
+from meta.migrations import v523__delivery_freight_estimate as v523
+from meta.migrations import v524__freight_order as v524
+from meta.services.freight_order_service import (
+    FreightOrderError,
+    FreightOrderService,
+)
+
+
+@pytest.fixture(scope='module')
+def db_path(tmp_path_factory, platform_migrated_seed):
+    """全量基线库（含 v523/v524 迁移结果）拷贝，避免污染 session 种子。"""
+    from meta.tests.conftest import _snapshot_db
+
+    path = tmp_path_factory.mktemp('freight_order') / 'freight.db'
+    _snapshot_db(platform_migrated_seed, path)
+    return path
+
+
+@pytest.fixture()
+def ds(db_path):
+    return get_data_source('sqlite', path=str(db_path))
+
+
+@pytest.fixture()
+def service(ds):
+    return FreightOrderService(ds)
+
+
+def _create(service, **overrides):
+    payload = {
+        'carrier_name': '顺丰',
+        'freight_date': '2026-12-11 09:00:00',
+        'chargeable_weight': 120,
+        'trip_count': 1,
+    }
+    payload.update(overrides)
+    return service.create(payload, lines=[
+        {'qty': 120, 'unit_price': 0.8, 'description': '重量计费'},
+        {'qty': 1, 'unit_price': 50, 'description': '起步价'},
+    ])
+
+
+def test_create_allocates_frt_number(service):
+    created = _create(service)
+    assert created['freight_no'].startswith('FRT-20261211-')
+    assert created['status'] == 'draft'
+    assert len(created['lines']) == 2
+
+
+def test_rate_freezes_amounts_and_total(service):
+    created = _create(service)
+    result = service.rate(created['id'])
+    assert result['status'] == 'rated'
+    assert result['total_amount'] == pytest.approx(146.0)
+
+    order = service.get(created['id'])
+    amounts = [line['amount'] for line in order['lines']]
+    assert amounts == pytest.approx([96.0, 50.0])
+    assert order['lines'][0]['match_key'] == '%s-1' % created['freight_no']
+    assert '"unit_price": 0.8' in order['lines'][0]['rate_snapshot']
+
+    # 计费后禁止追加行（金额已冻结）
+    with pytest.raises(FreightOrderError) as exc:
+        service.add_line(created['id'], {'qty': 1, 'unit_price': 1})
+    assert exc.value.rule == 'FRT_LINE_LOCKED'
+
+
+def test_match_only_writes_reference(service, ds):
+    created = _create(service)
+    service.rate(created['id'])
+    before = service.get(created['id'])
+    match_key = before['lines'][0]['match_key']
+
+    result = service.match_invoice_line(match_key, invoice_line_id=9001)
+    assert result['status'] == 'rated'
+    after = service.get(created['id'])
+    assert after['lines'][0]['matched_invoice_line_id'] == 9001
+    assert after['lines'][0]['amount'] == before['lines'][0]['amount']
+    assert after['lines'][0]['qty'] == before['lines'][0]['qty']
+    assert after['total_amount'] == before['total_amount']
+
+    # 重复匹配同一发票行 → 幂等；换发票行 → 拒绝
+    again = service.match_invoice_line(match_key, invoice_line_id=9001)
+    assert again['already_matched'] is True
+    with pytest.raises(FreightOrderError) as exc:
+        service.match_invoice_line(match_key, invoice_line_id=9002)
+    assert exc.value.rule == 'FRT_LINE_MATCH_CONFLICT'
+
+
+def test_all_lines_matched_auto_invoices_then_close(service):
+    created = _create(service)
+    service.rate(created['id'])
+    lines = service.get(created['id'])['lines']
+    for index, line in enumerate(lines, start=1):
+        service.match_invoice_line(line['match_key'], invoice_line_id=9100 + index)
+    assert service.get(created['id'])['status'] == 'invoiced'
+
+    closed = service.close(created['id'])
+    assert closed['status'] == 'closed'
+    assert closed['already_closed'] is False
+
+
+def test_close_rejected_when_unmatched(service):
+    created = _create(service)
+    service.rate(created['id'])
+    lines = service.get(created['id'])['lines']
+    service.match_invoice_line(lines[0]['match_key'], invoice_line_id=9201)
+    with pytest.raises(FreightOrderError) as exc:
+        service.close(created['id'])
+    assert exc.value.rule == 'FRT_STATE_INVALID'
+
+
+def test_migrations_v523_v524_verify_and_idempotent(db_path):
+    assert v523.verify(db_path) is True
+    assert v524.verify(db_path) is True
+    assert v523.migrate(db_path) is True
+    assert v524.migrate(db_path) is True
+    assert v523.verify(db_path) is True
+    assert v524.verify(db_path) is True
