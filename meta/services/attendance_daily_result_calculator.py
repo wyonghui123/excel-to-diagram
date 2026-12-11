@@ -45,7 +45,6 @@ STATUS_FIELD = 'FIELD'
 
 _SCHEDULE_STATUSES = ('DRAFT', 'PUBLISHED', 'COMPLETED')
 _DEFAULT_DAY_START = '00:00:00'
-_DEFAULT_STANDARD_MINUTES = 480
 
 
 def _parse_dt(value: Any) -> Optional[datetime]:
@@ -101,7 +100,9 @@ def _load_time_system(conn: sqlite3.Connection, tenant_id: int,
         raise ValueError('WORK_TIME_SYSTEM_MISSING: attendance group has no work time system')
     return {
         'day_start_time': row[0] or _DEFAULT_DAY_START,
-        'standard_daily_minutes': int(row[1] or _DEFAULT_STANDARD_MINUTES),
+        # 默认值真源 = attendance_work_time_system.yaml
+        # `standard_daily_minutes.default: 480`（required + DB NOT NULL 同值）
+        'standard_daily_minutes': int(row[1]),
     }
 
 
