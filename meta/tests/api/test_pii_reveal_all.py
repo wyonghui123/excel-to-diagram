@@ -23,6 +23,7 @@
   5. v465 迁移幂等播种两个权限码。
 """
 import json
+import shutil
 import sqlite3
 from datetime import datetime, timedelta
 
@@ -200,9 +201,13 @@ def _patch_auth(monkeypatch):
     monkeypatch.setenv('APP_ENV', 'test')
 
 
-@pytest.fixture()
-def ds(tmp_path):
-    """临时库 + v464/v465/v470 迁移 + 人员/任务/文书/策略表（合并两侧夹具）。"""
+@pytest.fixture(scope='module')
+def _db_template(tmp_path_factory):
+    """建库模板（DDL + v464/v465/v470 迁移）模块内只跑一次。
+
+    [TEST-EFF 2026-12-11] 原先每个用例重建一次（约 0.3s/例 × 40+ 例），
+    改为模板 + 文件拷贝，用例间仍是独立库文件。
+    """
     from meta.migrations.v464__access_audit_log import migrate as migrate_v464
     from meta.migrations.v465__pii_reveal_request import migrate as migrate_v465
     from meta.migrations.v470__pii_policy_parameters import migrate as migrate_v470
@@ -215,7 +220,7 @@ def ds(tmp_path):
     register_table_name('approval_policies')
     register_table_name('approval_policy_conditions')
     register_table_name('approval_policy_steps')
-    db_path = tmp_path / 'pii_reveal.db'
+    db_path = tmp_path_factory.mktemp('pii_reveal_tpl') / 'pii_reveal.db'
     conn = sqlite3.connect(str(db_path))
     try:
         conn.execute(BANK_DDL)
@@ -234,6 +239,14 @@ def ds(tmp_path):
     assert migrate_v464(str(db_path)) is True
     assert migrate_v465(str(db_path)) is True
     assert migrate_v470(str(db_path)) is True
+    return db_path
+
+
+@pytest.fixture()
+def ds(tmp_path, _db_template):
+    """临时库副本 + 人员/任务/文书/策略表（合并两侧夹具）。"""
+    db_path = tmp_path / 'pii_reveal.db'
+    shutil.copyfile(str(_db_template), str(db_path))
 
     adapter = SQLiteAdapter()
     adapter.connect(path=str(db_path))
