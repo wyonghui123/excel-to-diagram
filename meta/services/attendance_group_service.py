@@ -12,12 +12,14 @@
         TAG      → 平台暂无员工标签模型，fail-closed
   · 同一员工同一日期只能命中一个 ACTIVE 组；命中多个 → ATTENDANCE_GROUP_CONFLICT。
   · 成员 / 组均按生效区间过滤；组状态非 ACTIVE 视为不可命中。
-  · 全读路径（无写库）；原生 SQL 均带 tenant_id；缺失一律 fail-closed。
+  · 全读路径，唯一写路径是调岗换组 ``transfer_group_member``（§4.10）。
+  · 原生 SQL 均带 tenant_id；缺失一律 fail-closed。
 """
 from __future__ import annotations
 
 import json as _json
 import sqlite3
+from datetime import date, timedelta
 from typing import Any, Dict, List, Optional, Sequence
 
 SCOPE_EMPLOYEE = 'EMPLOYEE'
@@ -383,3 +385,92 @@ def _loads_dict(value: Any) -> Dict[str, Any]:
     except (TypeError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
+
+
+# ---------------------------------------------------------------------------
+# 组织变动：调岗换组（§4.10 / S11–S12）
+# ---------------------------------------------------------------------------
+
+def transfer_group_member(conn: sqlite3.Connection, tenant_id: int, employee_id: int,
+                          new_group_id: int, effective_date: Any) -> Dict[str, Any]:
+    """调岗换组：关闭旧直接成员区间，新组自 ``effective_date`` 起生效（幂等）。
+
+    · 历史日结果不回改（组快照已落在日结行上）。
+    · 只关闭 ``EMPLOYEE`` 直接成员行；ORG / POSITION 继承范围由主数据组织变动决定。
+    · 重复调用同一参数不产生新成员行（``inserted=False``）。
+
+    Returns:
+        {'employee_id','group_id','effective_date','closed_member_ids','member_id','inserted'}
+
+    Raises:
+        ValueError: ATTENDANCE_GROUP_MISSING（目标组不存在 / 非 ACTIVE / 超生效区间）。
+    """
+    date_text = _date_text(effective_date)
+    if not date_text:
+        raise ValueError('INVALID_EFFECTIVE_DATE: effective date is required')
+    date.fromisoformat(date_text)
+
+    group = resolve_group_by_id(conn, tenant_id, new_group_id)
+    if str(group.get('status') or '').strip().upper() != STATUS_ACTIVE:
+        raise ValueError('ATTENDANCE_GROUP_MISSING: group %s is not active' % new_group_id)
+    group_start = group.get('effective_from')
+    group_end = group.get('effective_to')
+    if ((group_start and _date_text(group_start) > date_text)
+            or (group_end and _date_text(group_end) < date_text)):
+        raise ValueError(
+            'ATTENDANCE_GROUP_MISSING: group %s not effective on %s' % (new_group_id, date_text))
+
+    close_to = (date.fromisoformat(date_text) - timedelta(days=1)).isoformat()
+
+    rows = conn.execute(
+        "SELECT id FROM attendance_group_members "
+        "WHERE tenant_id = ? AND COALESCE(scope_type, 'EMPLOYEE') = 'EMPLOYEE' "
+        "  AND (employee_id = ? OR scope_id = ?) "
+        "  AND (effective_from IS NULL OR date(effective_from) < ?) "
+        "  AND (effective_to IS NULL OR date(effective_to) >= ?) "
+        "  AND group_id <> ?",
+        (tenant_id, employee_id, employee_id, date_text, date_text, new_group_id),
+    ).fetchall()
+    closed_member_ids = [int(row[0]) for row in rows]
+    for member_id in closed_member_ids:
+        conn.execute(
+            "UPDATE attendance_group_members SET effective_to = ?, "
+            "  updated_at = datetime('now') "
+            "WHERE tenant_id = ? AND id = ?",
+            (close_to, tenant_id, member_id),
+        )
+
+    existing = conn.execute(
+        "SELECT id FROM attendance_group_members "
+        "WHERE tenant_id = ? AND group_id = ? "
+        "  AND COALESCE(scope_type, 'EMPLOYEE') = 'EMPLOYEE' "
+        "  AND (employee_id = ? OR scope_id = ?) "
+        "  AND (effective_from IS NULL OR date(effective_from) <= ?) "
+        "  AND (effective_to IS NULL OR date(effective_to) >= ?) LIMIT 1",
+        (tenant_id, new_group_id, employee_id, employee_id, date_text, date_text),
+    ).fetchone()
+    if existing:
+        return {
+            'employee_id': employee_id,
+            'group_id': new_group_id,
+            'effective_date': date_text,
+            'closed_member_ids': closed_member_ids,
+            'member_id': int(existing[0]),
+            'inserted': False,
+        }
+
+    cur = conn.execute(
+        'INSERT INTO attendance_group_members '
+        '(tenant_id, group_id, employee_id, scope_type, scope_id, effective_from, '
+        ' created_at, updated_at) '
+        "VALUES (?, ?, ?, 'EMPLOYEE', ?, ?, datetime('now'), datetime('now'))",
+        (tenant_id, new_group_id, employee_id, employee_id, date_text),
+    )
+    return {
+        'employee_id': employee_id,
+        'group_id': new_group_id,
+        'effective_date': date_text,
+        'closed_member_ids': closed_member_ids,
+        'member_id': cur.lastrowid,
+        'inserted': True,
+    }

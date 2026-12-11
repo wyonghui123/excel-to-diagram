@@ -117,6 +117,9 @@ _RAW_SQL_BASELINE = {
     'attendance_approval_service.py': 8,
     'attendance_comp_time_service.py': 1,
     'attendance_daily_result_calculator.py': 1,
+    # 2026-12-11：调岗换组（§4.10）关闭旧成员区间需 WHERE 非主键 + 生效区间条件，
+    # 与新增直接成员行共同依赖单条 SQL 原子性；0 → 2
+    'attendance_group_service.py': 2,
     'attendance_overtime_service.py': 2,
     'attendance_payroll_export_service.py': 5,
     'attendance_period_summary_service.py': 2,

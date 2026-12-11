@@ -48,7 +48,9 @@ CREATE TABLE attendance_group_members (
     scope_type VARCHAR(16) NOT NULL DEFAULT 'EMPLOYEE',
     scope_id INTEGER,
     effective_from DATE,
-    effective_to DATE
+    effective_to DATE,
+    created_at DATETIME,
+    updated_at DATETIME
 );
 
 CREATE TABLE attendance_work_time_systems (
@@ -265,3 +267,89 @@ def test_resolve_rules_inactive_punch_rule(conn):
 def test_resolve_group_by_id_missing(conn):
     with pytest.raises(ValueError, match='ATTENDANCE_GROUP_MISSING'):
         svc.resolve_rules(conn, 1, 404)
+
+
+# ---------------------------------------------------------------------------
+# 组织变动：调岗换组（§4.10）
+# ---------------------------------------------------------------------------
+
+def _create_group_2(conn):
+    conn.execute("""INSERT INTO attendance_groups
+                    (id, tenant_id, code, name, work_time_system_id, calendar_id,
+                     punch_rule_id, effective_from, effective_to, status)
+                    VALUES (2, 1, 'G2', '新组', 1, 9, 1, '2026-01-01', '2026-12-31', 'ACTIVE')""")
+    conn.commit()
+
+
+def _add_direct_member(conn, group_id, employee_id):
+    cur = conn.execute(
+        'INSERT INTO attendance_group_members '
+        '(tenant_id, group_id, employee_id, scope_type, scope_id, effective_from) '
+        "VALUES (1, ?, ?, 'EMPLOYEE', ?, '2026-01-01')",
+        (group_id, employee_id, employee_id))
+    conn.commit()
+    return cur.lastrowid
+
+
+def test_transfer_group_member_closes_old_and_opens_new(conn):
+    _create_group_2(conn)
+    old_member_id = _add_direct_member(conn, 1, 104)
+    assert svc.resolve_group_id(conn, 1, 104, '2026-12-14') == 1
+
+    result = svc.transfer_group_member(conn, 1, 104, 2, '2026-12-15')
+
+    assert result['inserted'] is True
+    assert result['closed_member_ids'] == [old_member_id]
+    assert svc.resolve_group_id(conn, 1, 104, '2026-12-14') == 1
+    assert svc.resolve_group_id(conn, 1, 104, '2026-12-15') == 2
+    row = conn.execute(
+        'SELECT effective_to FROM attendance_group_members WHERE id = ?',
+        (old_member_id,)).fetchone()
+    assert row[0] == '2026-12-14'
+
+
+def test_transfer_group_member_is_idempotent(conn):
+    _create_group_2(conn)
+    _add_direct_member(conn, 1, 104)
+
+    first = svc.transfer_group_member(conn, 1, 104, 2, '2026-12-15')
+    second = svc.transfer_group_member(conn, 1, 104, 2, '2026-12-15')
+
+    assert first['inserted'] is True
+    assert second['inserted'] is False
+    assert second['closed_member_ids'] == []
+    assert second['member_id'] == first['member_id']
+    count = conn.execute(
+        'SELECT COUNT(*) FROM attendance_group_members WHERE group_id = 2').fetchone()
+    assert count[0] == 1
+
+
+def test_transfer_group_member_missing_group(conn):
+    with pytest.raises(ValueError, match='ATTENDANCE_GROUP_MISSING'):
+        svc.transfer_group_member(conn, 1, 104, 404, '2026-12-15')
+
+
+def test_transfer_group_member_rejects_inactive_group(conn):
+    _create_group_2(conn)
+    conn.execute("UPDATE attendance_groups SET status = 'DRAFT' WHERE id = 2")
+    conn.commit()
+
+    with pytest.raises(ValueError, match='ATTENDANCE_GROUP_MISSING'):
+        svc.transfer_group_member(conn, 1, 104, 2, '2026-12-15')
+
+
+def test_transfer_group_member_rejects_out_of_window(conn):
+    _create_group_2(conn)
+
+    with pytest.raises(ValueError, match='ATTENDANCE_GROUP_MISSING'):
+        svc.transfer_group_member(conn, 1, 104, 2, '2027-01-05')
+
+
+def test_transfer_group_member_keeps_inherited_scopes(conn):
+    # 103 仅通过 ORG 范围归属；调岗只新增直接成员，不关闭继承范围
+    _create_group_2(conn)
+
+    result = svc.transfer_group_member(conn, 1, 103, 2, '2026-12-15')
+
+    assert result['inserted'] is True
+    assert result['closed_member_ids'] == []
