@@ -151,6 +151,11 @@ ALLOWLIST = {
     ("meta/services/purchase_order_guard_service.py", "org_functions"),
     ("meta/services/purchase_order_guard_service.py", "purchase_order_lines"),
     ("meta/services/purchase_order_guard_service.py", "purchase_order_schedules"),
+
+    # ---- 2026-12-11 异常队列有界重试 worker（P2-2）----
+    # 全局后台 thread 按 id 跨租户扫描未决异常（与 audit_retry_worker 同类）；
+    # hu_exceptions 是平台异常队列（只有 org_id，无 tenant_id 列），无法加租户谓词。
+    ("meta/services/hu_exception_retry_worker.py", "hu_exceptions"),
 }
 
 # 写语句豁免：audit_hash_chain 维护的是**全局** hash 链（prev_hash 串起全部行），

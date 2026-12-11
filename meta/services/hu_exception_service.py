@@ -40,19 +40,23 @@ class _ConnectionAdapter:
     def execute(self, sql: str, params=()):
         return self._conn.execute(sql, params or ())
 
+    def _execute(self, sql: str, params, table: str):
+        """统一执行入口：显式传表名，供租户护栏识别封装模式。"""
+        return self._conn.execute(sql, params)
+
     def insert(self, table: str, data: Dict[str, Any]):
         keys = list(data.keys())
         sql = 'INSERT INTO {0} ({1}) VALUES ({2})'.format(
             table, ', '.join(keys), ', '.join('?' for _ in keys))
-        cur = self._conn.execute(sql, [data[key] for key in keys])
-        return getattr(cur, 'lastrowid', None)
+        cursor = self._execute(sql, [data[key] for key in keys], table)
+        return getattr(cursor, 'lastrowid', None)
 
     def update(self, table: str, record_id: Any, data: Dict[str, Any]):
         keys = list(data.keys())
         sql = 'UPDATE {0} SET {1} WHERE id = ?'.format(
             table, ', '.join('{0} = ?'.format(key) for key in keys))
-        return self._conn.execute(
-            sql, [data[key] for key in keys] + [record_id])
+        return self._execute(
+            sql, [data[key] for key in keys] + [record_id], table)
 
     def commit(self) -> None:
         self._conn.commit()

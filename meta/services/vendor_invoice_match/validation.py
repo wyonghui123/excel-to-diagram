@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+from meta.core.tenant_sql_guard import tenant_condition
+
 from meta.services.vendor_invoice_match.helpers import (
     ANCHOR_FIELDS,
     ANCHOR_SPECS,
@@ -587,10 +589,15 @@ class ValidationMixin:
         if not account_id:
             return
         try:
+            tenant_where, tenant_params = tenant_condition(
+                'vendor_accounts', self.ds, column_prefix='va.')
+            sql = ('SELECT pr.status AS status FROM vendor_accounts va '
+                   'JOIN party_relations pr ON pr.id = va.relation_id '
+                   'WHERE va.id = ?')
+            if tenant_where:
+                sql += ' AND ' + tenant_where
             rows = self.ds.query(
-                'SELECT pr.status AS status FROM vendor_accounts va '
-                'JOIN party_relations pr ON pr.id = va.relation_id '
-                'WHERE va.id = ?', [_int(account_id)])
+                sql, list(tenant_params) + [_int(account_id)])
         except Exception as exc:  # noqa: BLE001 - 读侧异常不阻断过账
             logger.warning('[vendor_invoice] 供应商状态查询失败: %s', exc)
             return

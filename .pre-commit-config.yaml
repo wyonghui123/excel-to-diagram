@@ -129,7 +129,7 @@ repos:
       #     存量债务见 meta/tests/service/tenant_raw_sql_baseline.json（append-only，只降不升）。
       - id: tenant-raw-sql-guard
         name: Tenant raw SQL guard
-        entry: python -m pytest meta/tests/service/test_tenant_raw_sql_guard.py -q --tb=short
+        entry: python -m pytest meta/tests/service/test_tenant_paths_all.py -k raw_sql -q --tb=short
         language: system
         pass_filenames: false
         files: ^meta/.*\.py$
