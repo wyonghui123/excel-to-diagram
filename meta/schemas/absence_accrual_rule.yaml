@@ -494,3 +494,25 @@ action_runtime:
           type: object
         message:
           type: string
+  - action_ref: absence_accrual_rule.run_all
+    handler: meta.services.absence_batch_ops_service:accrual_run_all_handler
+    description: 全量应计：对租户下全部启用规则发放本期额度（作业入口，须无单据 ID）
+    reason: 定时作业跨规则批量发放，无法从单据上下文取 absence_accrual_rule_id
+    permission: absence_accrual_rule:run
+    governance: audit
+    idempotent: true
+    visibility: backend
+    input_schema:
+      type: object
+      properties:
+        as_of_date:
+          type: string
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string

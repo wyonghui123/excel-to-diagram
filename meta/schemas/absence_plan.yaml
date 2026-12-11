@@ -553,3 +553,25 @@ action_runtime:
           type: object
         message:
           type: string
+  - action_ref: absence_plan.expire_all
+    handler: meta.services.absence_batch_ops_service:accrual_expire_all_handler
+    description: 全量到期处理：对租户下全部假期方案的过期授予量追加 EXPIRE（作业入口）
+    reason: 定时作业跨方案批量扣减，无法从单据上下文取 absence_plan_id
+    permission: absence_plan:expire
+    governance: audit
+    idempotent: true
+    visibility: backend
+    input_schema:
+      type: object
+      properties:
+        as_of_date:
+          type: string
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string
