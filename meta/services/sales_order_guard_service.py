@@ -166,8 +166,8 @@ FULFILLMENT_FULFILLED = 'fulfilled'
 #: 允许关闭的履约状态（FR-006：无待履约事实即可关闭；not_applicable 为纯服务 / 文本单）
 CLOSE_ALLOWED_FULFILLMENT = (FULFILLMENT_FULFILLED, 'voided', 'not_applicable')
 
-# W0-R8：非 draft 后不可变的抬头字段
-_FROZEN_AFTER_DRAFT = ('order_no', 'document_type_id', 'currency_id')
+# W0-R8：非 draft 后不可变的抬头字段已声明化（真源 = sales_order.yaml
+# `field_freezes` › sales_order_header_immutable_after_draft），此处只消费。
 #: 确认后冻结的汇率快照字段（W0-R9）
 _EXCHANGE_SNAPSHOT_FIELDS = ('exchange_rate', 'exchange_rate_type', 'exchange_rate_date')
 # W0-R9：确认后冻结的汇率
@@ -351,8 +351,8 @@ class SalesOrderGuardError(DomainGuardError):
     """销售订单守卫拒绝写入。`field_name` / `rule` 供前端定位字段与规则。"""
 
 
-def _schedule_field_same(field: str, old_value: Any, new_value: Any) -> bool:
-    """R-SCH-5 原口径：文本化后比较（与改造前 str(...) 比较逐字一致）。"""
+def _text_same(field: str, old_value: Any, new_value: Any) -> bool:
+    """字段值「未变化」判定：文本化后比较（R-SCH-5 / R8 共用口径）。"""
     return str(old_value) == str(new_value)
 
 
@@ -456,15 +456,19 @@ class SalesOrderGuardService(ServiceGuard):
                     data.get('id'))
 
         # R8：非草稿后禁止改 order_no / document_type_id / currency_id
+        # （声明：sales_order.yaml › field_freezes › field_frozen_after_draft）
         if old_status and old_status != DRAFT:
-            for field in _FROZEN_AFTER_DRAFT:
-                if field not in data:
-                    continue
-                if str(data.get(field)) != str(old.get(field)):
-                    raise SalesOrderGuardError(
-                        t('validation.sales_order.field_frozen_after_draft',
-                          status=old_status, field_name=field),
-                        field_name=field, rule='field_frozen_after_draft')
+            assert_unlocked(
+                data, old,
+                policies=policies_for(
+                    ORDER_OBJECT, rule='field_frozen_after_draft'),
+                context={'state': old_status},
+                comparator=_text_same,
+                error_factory=lambda field, rule: SalesOrderGuardError(
+                    t('validation.sales_order.field_frozen_after_draft',
+                      status=old_status, field_name=field),
+                    field_name=field,
+                    rule=rule or 'field_frozen_after_draft'))
 
         # R9：确认后汇率快照冻结（汇率 / 汇率类型 / 汇率日期）
         if old_status in _CONFIRMED_STATES:
@@ -1981,7 +1985,7 @@ class SalesOrderGuardService(ServiceGuard):
                 policies=policies_for(
                     'sales_order_schedule', policy_id=policy_id),
                 context={'state': parent_status},
-                comparator=_schedule_field_same,
+                comparator=_text_same,
                 error_factory=lambda field, rule: SalesOrderGuardError(
                     f'订单处于 {parent_status} 状态，计划行只允许修改 '
                     f'{"/".join(editable)}',
