@@ -36,7 +36,8 @@ SOURCE_INLINE = "inline"
 
 # 列表形态单条策略允许的键；`when` 只接受 state / role / always 三个维度。
 # [CAP-32 2026-12-01] `rule` 为状态×字段冻结的错误码声明键（由 field_freeze 注入错误）。
-_INLINE_KEYS = ("id", "field", "fields", "when", "effect", "allow_override", "rule")
+_INLINE_KEYS = ("id", "field", "fields", "when", "effect", "allow_override",
+                "rule", "freeze_all_except", "except")
 _INLINE_WHEN_KEYS = ("state", "role", "always")
 
 # `'viewer' in user.roles` / `"admin" in user.roles`
@@ -62,6 +63,10 @@ class NormalizedFieldPolicy:
     # [CAP-32 2026-12-01] 冻结声明的错误码与策略 id（`field_freezes` 专用）。
     rule: str = ""
     policy_id: str = ""
+    # [CAP-32b 2026-12-12] 白名单语义：`freeze_all_except=True` 表示「除
+    # `except_fields` 外其余字段全冻结」，`fields` 为空元组。
+    freeze_all: bool = False
+    except_fields: Tuple[str, ...] = ()
 
 
 @dataclass
@@ -162,7 +167,8 @@ def parse_inline_field_policies(
 ) -> List[NormalizedFieldPolicy]:
     """[R2b 2026-11-21] 解析 `field_policies` 的列表形态（统一语法 + `when` 维度）。
 
-    单条允许的键：`id` / `field` / `fields` / `when` / `effect` / `allow_override`；
+    单条允许的键：`id` / `field` / `fields` / `when` / `effect` / `allow_override`
+    （`field_freezes` 另可用 `freeze_all_except` + `except` 表达白名单语义）；
     `when` 只接受 `state` / `role`，且至少含其一。加载期 fail-fast：
       · `effect` 必须属于 hidden / readonly / required；
       · 字段必须属于对象（`field_ids` 为空时跳过该检查）；
@@ -192,16 +198,47 @@ def parse_inline_field_policies(
                 "{0} 含未知键 {1}（允许 {2}）{3}".format(
                     where, unknown, list(_INLINE_KEYS), suffix))
 
-        raw_fields = item.get("fields")
-        if raw_fields is None:
-            raw_fields = item.get("field")
-        if isinstance(raw_fields, str):
-            raw_fields = [raw_fields]
-        if not isinstance(raw_fields, (list, tuple)) or not raw_fields:
-            raise ValueError("{0} 缺少 field/fields{1}".format(where, suffix))
-        fields = tuple(str(fid) for fid in raw_fields if str(fid))
-        if not fields:
-            raise ValueError("{0} 的 field/fields 不能为空{1}".format(where, suffix))
+        # [CAP-32b 2026-12-12] 白名单语义（`freeze_all_except`）：
+        # 「已过账 / 已确认后仅允许改备注类字段」这类守卫不适合把整张表的字段
+        # 逐个抄进 `fields`（新增字段会静默漏冻结），改为声明例外清单。
+        freeze_all = bool(item.get("freeze_all_except", False))
+        raw_except = item.get("except")
+        except_fields: Tuple[str, ...] = ()
+        if freeze_all:
+            if item.get("fields") is not None or item.get("field") is not None:
+                raise ValueError(
+                    "{0} 不得同时声明 fields 与 freeze_all_except（语义互斥）{1}".format(
+                        where, suffix))
+            if raw_except is None:
+                raise ValueError(
+                    "{0} 使用 freeze_all_except 时必须声明 except（可为空列表）{1}".format(
+                        where, suffix))
+            if isinstance(raw_except, str):
+                raw_except = [raw_except]
+            if not isinstance(raw_except, (list, tuple)):
+                raise ValueError("{0} 的 except 必须是字段列表{1}".format(where, suffix))
+            except_fields = tuple(str(fid) for fid in raw_except if str(fid))
+            missing = [fid for fid in except_fields
+                       if valid_fields and fid not in valid_fields]
+            if missing:
+                raise ValueError(
+                    "{0} 的 except 引用了不存在的字段 {1}{2}".format(
+                        where, missing, suffix))
+            fields: Tuple[str, ...] = ()
+        else:
+            if raw_except is not None:
+                raise ValueError(
+                    "{0} 的 except 只能与 freeze_all_except 同用{1}".format(where, suffix))
+            raw_fields = item.get("fields")
+            if raw_fields is None:
+                raw_fields = item.get("field")
+            if isinstance(raw_fields, str):
+                raw_fields = [raw_fields]
+            if not isinstance(raw_fields, (list, tuple)) or not raw_fields:
+                raise ValueError("{0} 缺少 field/fields{1}".format(where, suffix))
+            fields = tuple(str(fid) for fid in raw_fields if str(fid))
+            if not fields:
+                raise ValueError("{0} 的 field/fields 不能为空{1}".format(where, suffix))
 
         effect = str(item.get("effect") or "")
         if effect not in EFFECT_ORDER:
@@ -253,6 +290,8 @@ def parse_inline_field_policies(
                 SOURCE_INLINE, item.get("id") or index, effect),
             rule=str(item.get("rule") or ""),
             policy_id=str(item.get("id") or ""),
+            freeze_all=freeze_all,
+            except_fields=except_fields,
         ))
 
     return entries

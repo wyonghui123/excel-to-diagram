@@ -127,9 +127,14 @@ def assert_unlocked(
             continue
         if not _ENGINE.matches(entry, ctx):
             continue
-        for field in entry.fields:
-            if field not in payload:
-                continue
+        if entry.freeze_all:
+            # [CAP-32b 2026-12-12] 白名单语义：除 `except` 外，payload 中出现的
+            # 任何已变更字段都视为违规（新增字段默认冻结，不会漏网）。
+            fields = [field for field in payload
+                      if field not in entry.except_fields]
+        else:
+            fields = [field for field in entry.fields if field in payload]
+        for field in fields:
             if same(field, old.get(field), payload.get(field)):
                 continue
             if error_factory is not None:

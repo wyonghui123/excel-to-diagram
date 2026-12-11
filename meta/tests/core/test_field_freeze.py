@@ -112,6 +112,58 @@ class TestAssertUnlocked:
         assert [e.policy_id for e in select_policies(entries, policy_id='a')] == ['a']
 
 
+class TestWhitelistFreeze:
+    """[CAP-32b 2026-12-12] `freeze_all_except`：除白名单外全冻结。"""
+
+    def _whitelist(self, **overrides):
+        policy = {
+            'id': 'receipt_posted_immutable',
+            'freeze_all_except': True,
+            'except': ['status', 'remark'],
+            'when': {'state': ['posted']},
+            'effect': 'readonly',
+            'rule': 'RC_POSTED_IMMUTABLE',
+        }
+        policy.update(overrides)
+        return policy
+
+    def test_except_fields_pass(self):
+        assert_unlocked(
+            {'status': 'posted', 'remark': 'ok'},
+            {'status': 'draft', 'remark': 'x'},
+            policies=[self._whitelist()], context={'state': 'posted'})
+
+    def test_other_changed_fields_are_frozen(self):
+        old = {'receipt_no': 'R1', 'supplier_party_id': 1}
+        for payload in ({'receipt_no': 'R2'}, {'supplier_party_id': 2}):
+            with pytest.raises(FieldFrozenError):
+                assert_unlocked(payload, old, policies=[self._whitelist()],
+                                context={'state': 'posted'})
+        # 声明中从未出现的新字段同样冻结（白名单语义：新增字段默认锁定）
+        with pytest.raises(FieldFrozenError):
+            assert_unlocked({'future_field': 1}, old,
+                            policies=[self._whitelist()],
+                            context={'state': 'posted'})
+
+    def test_unchanged_key_passes(self):
+        assert_unlocked({'receipt_no': 'R1'}, {'receipt_no': 'R1'},
+                        policies=[self._whitelist()], context={'state': 'posted'})
+
+    def test_when_not_matched_passes(self):
+        assert_unlocked({'receipt_no': 'R2'}, {'receipt_no': 'R1'},
+                        policies=[self._whitelist()], context={'state': 'draft'})
+
+    def test_parser_rejects_mixed_shapes(self):
+        mixed = self._whitelist(fields=['receipt_no'])
+        no_except = self._whitelist()
+        no_except.pop('except')
+        orphan = dict(_policy())
+        orphan['except'] = ['quote_no']
+        for payload in (mixed, no_except, orphan):
+            with pytest.raises(ValueError):
+                select_policies([payload])
+
+
 class TestYamlDeclarations:
     """四种单据的字段级 diff：声明覆盖的字段冻结，未声明字段放行。"""
 
@@ -180,3 +232,20 @@ class TestYamlDeclarations:
             {'billing_base_amount': '100.0000001'},
             {'billing_base_amount': '100.0'}, policies=plan,
             comparator=lambda f, o, n: abs(float(o) - float(n)) <= 0.0001)
+
+    def test_receipt_posted_whitelist_declaration(self):
+        """R-RC-6 / R-RC-12：`receipt.yaml` 声明化后仍只放行白名单字段。"""
+        policies = policies_for('receipt', policy_id='receipt_posted_immutable')
+        assert policies and policies[0].freeze_all
+        old = {'receipt_no': 'R1', 'actual_arrival_date': None,
+               'remark': 'a', 'status': 'posted', 'reversed_at': None}
+        with pytest.raises(FieldFrozenError):
+            assert_unlocked({'receipt_no': 'R2'}, old, policies=policies,
+                            context={'state': 'posted'})
+        assert_unlocked(
+            {'actual_arrival_date': '2026-12-12', 'remark': 'b'},
+            old, policies=policies, context={'state': 'posted'})
+        # 冲销状态同样命中
+        with pytest.raises(FieldFrozenError):
+            assert_unlocked({'receipt_no': 'R2'}, old, policies=policies,
+                            context={'state': 'reversed'})
