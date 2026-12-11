@@ -28,6 +28,7 @@ from meta.core.repository_support import require_row
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.hu_event_service import HuEventService
 from meta.core.exception_queue import HuExceptionService
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -232,10 +233,6 @@ class HandlingUnitError(Exception):
 
 def _now() -> str:
     return now_str()
-
-
-def _blank(value: Any) -> bool:
-    return is_blank(value)
 
 
 def _as_float(value: Any) -> float:

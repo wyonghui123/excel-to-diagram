@@ -100,6 +100,7 @@ from meta.core.work_order_status import (
 from meta.core.execution_modes import EXECUTION_MODES
 from meta.services import project_task_guard
 from meta.services.work_order_dims import dims_for_work_order
+from meta.core.guard_support import is_empty as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -277,12 +278,6 @@ class WorkOrderError(ValueError):
 
 def _now() -> str:
     return now_str()
-
-
-def _blank(value: Any) -> bool:
-    # Spec FR-002b 豁免：本文件以「纯空格视为非空」参与建单校验 / SLA 计算，
-    # 改为统一 strip 语义会改变报错路径，故保留本地实现（豁免文件 1/2）。
-    return value is None or value == ''
 
 
 def _fmt(value: datetime) -> str:

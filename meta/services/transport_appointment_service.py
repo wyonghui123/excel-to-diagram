@@ -31,6 +31,7 @@ from meta.core.rule_mode import read_mode
 from meta.core.rule_trace import trace_code, trace_error
 from meta.core.state_machine_loader import get_state_machine
 from meta.services.transport_dims import dims_for_shipment
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -70,10 +71,6 @@ def _to_int(value: Any) -> int:
         return int(value)
     except (TypeError, ValueError):
         return 0
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def _mode_for(ds: Any, dims: Dict[str, Any]) -> str:

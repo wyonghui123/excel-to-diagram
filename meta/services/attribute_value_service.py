@@ -17,6 +17,7 @@
 import importlib
 import logging
 from typing import Any, Dict, List, Optional
+from meta.core.guard_support import is_blank as _is_blank
 
 logger = logging.getLogger(__name__)
 
@@ -262,10 +263,6 @@ class ItemAttributeValueService(AttributeValueService):
                 rule='attribute_code_mismatch',
                 field_name='attr_code',
             )
-
-
-def _is_blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and value.strip() == '')
 
 
 def _as_int(value: Any, default: int = 0) -> int:

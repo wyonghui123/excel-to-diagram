@@ -16,6 +16,7 @@
 
 import logging
 from typing import Any, Dict, List, Optional
+from meta.core.guard_support import is_empty as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -40,10 +41,6 @@ class FulfillmentRoutingError(ValueError):
         self.field_name = field_name
         self.rule = rule
         self.details = details or {}
-
-
-def _blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 class FulfillmentRoutingService:

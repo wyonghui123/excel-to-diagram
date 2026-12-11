@@ -24,12 +24,9 @@ from meta.services.consignment_consumption_service import (
     ConsignmentConsumptionService,
 )
 from meta.services.inventory_guard_service import InventoryError
+from meta.core.guard_support import is_empty as _blank
 
 logger = logging.getLogger(__name__)
-
-
-def _blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 def _consumption_id(params: Dict[str, Any]) -> Any:

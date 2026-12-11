@@ -16,6 +16,7 @@ import logging
 from typing import Any, Dict, Iterable, Optional
 
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -44,10 +45,6 @@ def _po_schedule_table() -> str:
 
 def _receipt_line_table() -> str:
     return _table_name('receipt_line', 'receipt_lines')
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def _int(value: Any) -> Optional[int]:

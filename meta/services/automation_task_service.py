@@ -29,6 +29,7 @@ import logging
 import os
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -108,10 +109,6 @@ def _parse_dt(value: Any, field: str = '时间') -> Optional[datetime]:
 def _stamp(value: Any = None) -> str:
     dt = _parse_dt(value) or datetime.now()
     return dt.strftime('%Y-%m-%d %H:%M:%S')
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def _max_attempts() -> int:

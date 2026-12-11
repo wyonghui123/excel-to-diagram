@@ -40,6 +40,7 @@ from meta.core.delivery.lifecycle import (
 from meta.core.delivery.posting_policy import shipment_plan
 # [跨层收敛 P4 2026-12-03] 状态字面量下沉 L0，供 L0 拦截器复用。
 from meta.core.document_status import STATUS_SHIPPED
+from meta.core.guard_support import is_empty as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -152,10 +153,6 @@ def _to_decimal(value: Any, field_name: str = 'qty') -> Decimal:
     except (InvalidOperation, TypeError, ValueError):
         raise ShipmentError('数量必须是数字', field_name=field_name,
                             rule='DN_QTY_EXCEED')
-
-
-def _blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 def _is_unique_conflict(error: Exception) -> bool:

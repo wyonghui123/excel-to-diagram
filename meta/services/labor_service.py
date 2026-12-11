@@ -26,6 +26,7 @@
 import os
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
+from meta.core.guard_support import is_empty as _blank
 
 TIME_ENTRY_TABLE = 'time_entries'
 RESOURCE_TABLE = 'resources'
@@ -84,10 +85,6 @@ class LaborError(ValueError):
 
 def _now() -> str:
     return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
-def _blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 def _parse_date(value: Any) -> date:

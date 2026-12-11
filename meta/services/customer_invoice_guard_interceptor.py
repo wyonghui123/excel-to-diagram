@@ -39,6 +39,7 @@ from meta.services.customer_invoice_service import (
     CustomerInvoiceError,
     CustomerInvoiceService,
 )
+from meta.core.guard_support import is_empty as _blank
 
 if TYPE_CHECKING:
     from meta.core.action_context import ActionContext
@@ -84,10 +85,6 @@ _TERMINAL_STATUSES = (STATUS_POSTED, STATUS_REVERSED, STATUS_CANCELLED)
 def _object_id(context) -> Any:
     """目标记录 ID：优先 ActionContext 属性，退化到入参 id（SimpleNamespace 场景）。"""
     return getattr(context, 'object_id', None) or (context.params or {}).get('id')
-
-
-def _blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 def _month_of(value: Any) -> str:

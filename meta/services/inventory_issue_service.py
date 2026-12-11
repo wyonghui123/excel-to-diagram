@@ -47,6 +47,7 @@ from meta.services.document_number_service import (
 from meta.services.inventory_guard_service import InventoryError
 from meta.services.serial_number_service import SerialNumberError, SerialNumberService
 from meta.services.trace_link_service import link_serial
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -134,10 +135,6 @@ class InventoryIssueError(ValueError):
 
 def _now() -> str:
     return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def _num(value: Any) -> float:

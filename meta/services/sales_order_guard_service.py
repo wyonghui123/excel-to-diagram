@@ -150,6 +150,7 @@ from meta.core.state_machine_loader import get_state_machine
 from meta.services import project_task_guard
 from meta.services.default_resolvers import apply_grouped_defaults, diff_defaults
 from meta.services.uom_quantity_service import UomQuantityService
+from meta.core.guard_support import is_blank as _is_blank
 
 logger = logging.getLogger(__name__)
 
@@ -321,10 +322,6 @@ def _same_plan_value(field: str, new: Any, old: Any) -> bool:
 
 class SalesOrderGuardError(DomainGuardError):
     """销售订单守卫拒绝写入。`field_name` / `rule` 供前端定位字段与规则。"""
-
-
-def _is_blank(value: Any) -> bool:
-    return is_blank(value)
 
 
 def _schedule_field_same(field: str, old_value: Any, new_value: Any) -> bool:

@@ -18,6 +18,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from meta.services.inventory_guard_service import InventoryError
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -58,10 +59,6 @@ NODE_QTY = {
     'transfer_order_line': ('transfer_order_lines', 'qty'),
     'inventory_balance': ('inventory_balances', 'qty_on_hand'),
 }
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def _to_int(value: Any) -> int:

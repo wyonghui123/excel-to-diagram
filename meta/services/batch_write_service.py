@@ -21,6 +21,7 @@ from meta.services.batch_service import (
     SOURCE_MANUAL, STATUS_PLANNED, QUALITY_UNRESTRICTED, BatchError,
     BatchService,
 )
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -47,14 +48,6 @@ class BatchNotFoundError(BatchError):
 
     def __init__(self, message: str, field_name: str = 'batch_no'):
         super().__init__(message, field_name=field_name, rule='BATCH_NOT_FOUND')
-
-
-def _blank(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
 
 
 def _as_int(value: Any) -> Optional[int]:

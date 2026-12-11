@@ -18,6 +18,7 @@ from meta.core.metadata_resolver import MetadataResolver
 import json
 from datetime import datetime
 from typing import Any, Dict, List, Optional
+from meta.core.guard_support import is_blank as _blank
 
 CONTRACT_TABLE = MetadataResolver.table_name('rebate_contract', 'rebate_contract')
 TYPE_TABLE = MetadataResolver.table_name('rebate_contract_type', 'rebate_contract_type')
@@ -94,10 +95,6 @@ def _date_part(value: Any) -> str:
     if value is None:
         return ''
     return str(value)[:10]
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 class RebateContractError(ValueError):

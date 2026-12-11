@@ -27,6 +27,7 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.line_items import LineItems
+from meta.core import stocking_type_policy
 from meta.core.rule_action_matrix import HOLD
 from meta.core.rule_constraint_evaluator import evaluate_constraint_rule
 from meta.core.rule_dispatcher import RELEASE, dispatch
@@ -44,6 +45,7 @@ from meta.services.inventory_guard_service import (
 )
 from meta.services.inventory_posting_service import InventoryPostingService
 from meta.services.rule_hold_service import RuleHoldService
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -92,14 +94,6 @@ INV_COUNT_ALREADY_CORRECTED = 'INV_COUNT_ALREADY_CORRECTED'
 _CNT_SEQ_PATTERN = 'CNT-{DATE:yyyymm}-{SEQ:6}'
 _ADJ_SEQ_PATTERN = 'ADJ-{DATE:yyyymm}-{SEQ:6}'
 _EPS = 1e-9
-
-
-def _blank(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
 
 
 def _now() -> str:
@@ -278,12 +272,19 @@ class InventoryCountService:
             'SELECT b.id, b.org_id, b.location_id, b.item_id, b.batch_id, '
             '       b.stock_status, b.qty_on_hand, i.base_uom '
             'FROM %s b LEFT JOIN %s i ON i.id = b.item_id '
-            'WHERE b.org_id = ? AND b.qty_on_hand <> 0 ' % (BAL_TABLE, ITEM_TABLE)
+            % (BAL_TABLE, ITEM_TABLE)
         )
+        # P1-a ④：盘点范围按库位用途收窄；未指定用途时默认排除 transit。
+        stocking_scope = stocking_type_policy.count_scope_clause(
+            self.ds, header.get('stocking_type'), column='l.')
+        if stocking_scope:
+            sql += 'LEFT JOIN locations l ON l.id = b.location_id '
+        sql += 'WHERE b.org_id = ? AND b.qty_on_hand <> 0 '
         params: List[Any] = [header['org_id']]
         if not _blank(header.get('location_id')):
             sql += 'AND b.location_id = ? '
             params.append(header['location_id'])
+        sql += stocking_scope
         sql += ('ORDER BY b.location_id, b.item_id, b.batch_id, '
                 'b.stock_status')
         balances = self.ds.query(sql, params)

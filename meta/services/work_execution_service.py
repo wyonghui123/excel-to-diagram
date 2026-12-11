@@ -70,6 +70,7 @@ from meta.services.notification_task_bridge import NotificationTaskBridge
 import meta.services.status_reducers  # noqa: F401 - 触发状态投影注册
 from meta.services.operation_status_projection import operation_ids_for_row
 from meta.core.status_projection import apply_projection
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -201,10 +202,6 @@ RESOLUTION_STATUS = {
 def _now_us() -> str:
     """微秒时间戳：冲销行需避开 `uk_mr_obs`（秒级 observed_at + source_ref）。"""
     return datetime.now().strftime('%Y-%m-%d %H:%M:%S.%f')
-
-
-def _blank(value: Any) -> bool:
-    return is_blank(value)
 
 
 def _parse_client_time(value: Any) -> datetime:

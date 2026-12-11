@@ -17,6 +17,7 @@ from meta.core.meta_repository import MetaRepository
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.feature_flags import is_enabled
 from meta.core.inventory_errors import InventoryError
+from meta.core.guard_support import is_blank as _blank
 
 ASSET_TABLE = MetadataResolver.table_name('asset_task', 'asset_tasks')
 TASK_TABLE = MetadataResolver.table_name('task', 'tasks')
@@ -24,10 +25,6 @@ EVENT_TABLE = MetadataResolver.table_name('task_event', 'task_events')
 EQUIPMENT_TABLE = MetadataResolver.table_name('equipment', 'equipment')
 FEATURE_FLAG = 'ENABLE_WMS_WORK_EXECUTION'
 CONFIRMABLE_STATUSES = ('ready', 'claimed', 'in_progress')
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 class AssetTaskService:

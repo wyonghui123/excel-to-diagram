@@ -38,6 +38,7 @@ from meta.services.transfer_order_service import (
     TransferOrderError,
     resolve_tolerance_ratio,
 )
+from meta.core.guard_support import is_blank as _blank, as_status as _status
 
 logger = logging.getLogger(__name__)
 
@@ -95,18 +96,6 @@ _FROZEN_HEADER_FIELDS = (
 
 #: 行号递增步长（spec §3.2：10 / 20 / 30 …）
 LINE_NO_STEP = 10
-
-
-def _blank(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
-
-
-def _status(value: Any) -> str:
-    return str(value or '').strip().lower()
 
 
 def _is_active(value: Any) -> bool:

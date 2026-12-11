@@ -29,6 +29,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from meta.core.action_kernel import failure as _fail
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -76,13 +77,6 @@ class ProjectStructureBaselineError(ValueError):
 # ─────────────────────────────────────────────────────────────────────────────
 # 哈希格式化
 # ─────────────────────────────────────────────────────────────────────────────
-
-def _blank(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
 
 
 def _format_text(value: Any) -> str:

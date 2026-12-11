@@ -31,14 +31,11 @@ from meta.core.rule_hit_policy import (
 from meta.core.rule_metrics import DEFAULT_METRIC_REGISTRY, MetricSession
 from meta.core.rule_predicate import evaluate_conditions
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
 APPROVAL_ENABLED_PARAM = 'approval_enabled'
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and value.strip() == '')
 
 
 def _num(value: Any) -> Optional[float]:

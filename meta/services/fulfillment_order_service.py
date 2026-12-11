@@ -24,6 +24,7 @@ from meta.core.fulfillment_source_profile import (
     resolve_profile,
 )
 from meta.core.sql_columns import existing_columns, filter_columns
+from meta.core.guard_support import is_empty as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -57,10 +58,6 @@ class FulfillmentOrderError(ValueError):
 
 def _now() -> str:
     return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
-def _blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 class FulfillmentOrderService:

@@ -19,12 +19,12 @@ pytestmark = pytest.mark.unit
 
 SERVICES_DIR = Path(__file__).resolve().parents[2] / 'services'
 
-#: 迁移后实测基线（2026-11-22）；只允许减少
+#: 迁移后实测基线（2026-11-22 建立，2026-12-11 收敛后下调）；只允许减少
 _FROZEN = {
-    'def _blank': 47,
-    'def _is_blank': 18,
-    'def _status': 6,
-    'def _dec': 25,
+    'def _blank': 0,
+    'def _is_blank': 0,
+    'def _status': 2,
+    'def _dec': 14,
     'def _to_decimal': 9,
 }
 

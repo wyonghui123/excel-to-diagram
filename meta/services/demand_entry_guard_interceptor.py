@@ -34,6 +34,7 @@ from meta.services.demand_entry_service import (
     SERVICE_REQUEST_OBJECT,
     DemandEntryService,
 )
+from meta.core.guard_support import is_blank as _blank
 
 if TYPE_CHECKING:
     from meta.core.action_context import ActionContext
@@ -47,10 +48,6 @@ _DELETE_ACTION = 'crud_delete'
 _STATUS_SUBMITTED = 'submitted'
 _STATUS_DRAFT = 'draft'
 _APPROVAL_FLAG = 'demand_entry_approval'
-
-
-def _blank(value) -> bool:
-    return value is None or (isinstance(value, str) and value.strip() == '')
 
 
 class DemandEntryGuardInterceptor(Interceptor):

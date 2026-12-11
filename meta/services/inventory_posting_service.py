@@ -31,6 +31,7 @@ from meta.services.stock_segment_service import (
     BALANCE_SEGMENT_COLUMNS, DEFAULT_SEGMENT, SEGMENT_OWNED,
     SEGMENT_PROJECT_TASK, StockSegmentService,
 )
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -40,14 +41,6 @@ BAL_TABLE = 'inventory_balances'
 SEQUENCE_CODE = 'INV'
 
 TYPE_REVERSAL = 'REVERSAL'
-
-
-def _blank(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
 
 
 def _now() -> str:
@@ -141,6 +134,9 @@ class InventoryPostingService:
             # owned 必须全 0），无论 normalize 是否补默认段都走同一校验入口。
             normalized.update(
                 StockSegmentService(self.ds).validate_segment(normalized))
+            # P1-a：库位用途 × 库存段允许矩阵（配置种子，非代码常量）。
+            # 必须紧跟 validate_segment：此时段类型已归一/补默认段。
+            StockSegmentService(self.ds).assert_stocking_allowed(normalized)
             # G3（放宽）：项目任务段引用任务时，拒绝终态 / 非 activity 任务；
             # 历史段的旧状态值（如 active）保持兼容，不阻断既有 INV-2 链路。
             if normalized.get('stock_segment_type') == SEGMENT_PROJECT_TASK:

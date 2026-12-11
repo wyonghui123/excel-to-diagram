@@ -19,12 +19,9 @@
 
 import logging
 from typing import Any, Optional
+from meta.core.guard_support import is_empty as _is_blank
 
 logger = logging.getLogger(__name__)
-
-
-def _is_blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 class SalespersonService:

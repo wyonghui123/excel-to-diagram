@@ -29,6 +29,7 @@
 import logging
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
+from meta.core.guard_support import is_blank as _is_blank
 
 logger = logging.getLogger(__name__)
 
@@ -45,14 +46,6 @@ class SalesConfigGuardError(ValueError):
         super().__init__(message)
         self.field_name = field_name
         self.rule = rule
-
-
-def _is_blank(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
 
 
 def _same_optional(left: Any, right: Any) -> bool:

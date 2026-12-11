@@ -32,6 +32,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.item_structure_explode_service import _covers
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -141,10 +142,6 @@ class EngineeringChangeError(Exception):
 
 def _now() -> str:
     return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def _text(value: Any) -> str:

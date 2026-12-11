@@ -45,11 +45,7 @@ from meta.core.action_kernel import (
     inject_user_context,
     success as _ok,
 )
-
-
-
-def _blank(value: Any) -> bool:
-    return value is None or value == ''
+from meta.core.guard_support import is_empty as _blank
 
 
 def _transfer_order_id(params: Dict[str, Any]) -> Any:

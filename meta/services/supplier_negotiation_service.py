@@ -23,6 +23,7 @@ from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.services.audit_service import write_business_audit
 from meta.core.state_action import apply_state
+from meta.core.guard_support import is_blank as _is_blank
 
 logger = logging.getLogger(__name__)
 
@@ -96,14 +97,6 @@ def _parse_datetime(value: Any) -> Optional[datetime]:
         except ValueError:
             continue
     return None
-
-
-def _is_blank(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
 
 
 def _first(ds, sql: str, params: List[Any]) -> Optional[Dict[str, Any]]:

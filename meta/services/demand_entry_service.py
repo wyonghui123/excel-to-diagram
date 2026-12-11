@@ -25,6 +25,7 @@ from datetime import datetime
 from typing import Any, Dict, Optional
 
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -49,10 +50,6 @@ _DOC_NO_SPEC = {
 
 #: 「空审批策略」的等价文本（JSON 存空对象/空数组时也视为无策略）
 _EMPTY_POLICY_TEXTS = ('', 'null', '{}', '[]', '""')
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and value.strip() == '')
 
 
 class DemandEntryService:

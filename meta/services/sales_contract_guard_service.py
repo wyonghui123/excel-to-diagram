@@ -59,6 +59,7 @@ from meta.core.field_freeze import assert_unlocked, policies_for
 from meta.core.line_items import LineItems
 from meta.services.control_parameter_service import ControlParameterResolver
 from meta.services.default_resolvers import apply_grouped_defaults, diff_defaults
+from meta.core.guard_support import is_empty as _is_blank
 
 logger = logging.getLogger(__name__)
 
@@ -103,10 +104,6 @@ MEASURES = (MEASURE_QUANTITY, MEASURE_VALUE)
 PREVIOUS_CHAIN_LIMIT = 32
 
 _QTY_EPSILON = 1e-6
-
-
-def _is_blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 def _contract_field_same(field: str, old_value: Any, new_value: Any) -> bool:

@@ -21,6 +21,7 @@ from typing import Any, Dict, Optional
 
 from meta.core.inventory_errors import InventoryError
 from meta.services.quality_gate_service import RELEASABLE_ONLY
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -77,14 +78,6 @@ CONSIGN_SITE_ALLOWED_SOURCES = (
 
 PARAM_ALLOW_NEGATIVE = 'inventory_allow_negative'
 PARAM_POSTING_ENABLED = 'inventory_posting_enabled'
-
-
-def _blank(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
 
 
 def _as_bool(value: Any) -> bool:

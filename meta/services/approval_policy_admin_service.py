@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from meta.core.approval_meta_loader import get_approval_meta
 from meta.core.models import registry
 from meta.core.rule_predicate import OPERATOR_ALIASES, normalize_operator
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -48,10 +49,6 @@ OPERATORS: Tuple[str, ...] = tuple(sorted(set(OPERATOR_ALIASES.values())))
 # ----------------------------------------------------------------------
 def _now() -> str:
     return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and value.strip() == '')
 
 
 def _int(value: Any, default: Optional[int] = None, label: str = '') -> Optional[int]:

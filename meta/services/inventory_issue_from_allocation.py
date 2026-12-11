@@ -34,6 +34,7 @@ from meta.services.inventory_issue_service import (
     LINE_STATUS_DRAFT,
     STATUS_DRAFT,
 )
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -52,10 +53,6 @@ _ISSUE_TYPE_BY_CHARGE_BASIS = {
     'inventory': 'production_issue',
 }
 ISSUE_TYPE_MIXED = 'other_issue'
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def _num(value: Any) -> float:

@@ -18,14 +18,11 @@ from meta.core.meta_repository import MetaRepository
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.workflow_engine import deps_satisfied
 from meta.core.inventory_errors import InventoryError
+from meta.core.guard_support import is_blank as _blank
 
 DEP_TABLE = MetadataResolver.table_name('task_dependency', 'task_dependencies')
 TASK_TABLE = MetadataResolver.table_name('task', 'tasks')
 DEPENDENCY_TYPES = ('FS', 'SS', 'FF', 'SF')
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 class TaskDependencyService:

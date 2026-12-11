@@ -29,6 +29,7 @@ from meta.services.vendor_invoice_match_service import (
     MATCH_UNMATCHED,
     VendorInvoiceMatchService,
 )
+from meta.core.guard_support import is_empty as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -55,10 +56,6 @@ def _num(value: Any) -> Optional[float]:
         return float(value)
     except (TypeError, ValueError):
         return None
-
-
-def _blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 def _get_ds():

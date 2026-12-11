@@ -24,6 +24,7 @@ from typing import Any, Dict, TYPE_CHECKING
 from meta.core.exceptions import ValidationFailedError
 from meta.core.interceptors.service_guard_interceptor import ServiceGuardInterceptor
 from meta.core.inventory_errors import InventoryError
+from meta.core.guard_support import is_empty as _blank
 
 if TYPE_CHECKING:
     from meta.core.action_context import ActionContext
@@ -64,10 +65,6 @@ _STATUS_ACTIONS = {
 def _object_id(context) -> Any:
     """目标记录 ID：优先 ActionContext 属性，退化到入参 id（SimpleNamespace 场景）。"""
     return getattr(context, 'object_id', None) or (context.params or {}).get('id')
-
-
-def _blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 class InventoryCountGuardInterceptor(ServiceGuardInterceptor):

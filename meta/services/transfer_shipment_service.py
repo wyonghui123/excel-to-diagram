@@ -36,6 +36,7 @@ from meta.core.delivery.lifecycle import (
     table_columns,
 )
 from meta.core.delivery.line_rules import add_quantity, assign_line_nos
+from meta.core.guard_support import is_blank as _blank, as_status as _status
 
 logger = logging.getLogger(__name__)
 
@@ -78,18 +79,6 @@ class TransferShipmentError(ValueError):
 
 def _now() -> str:
     return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
-def _blank(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
-
-
-def _status(value: Any) -> str:
-    return str(value or '').strip().lower()
 
 
 def _dec(value: Any, field_name: str = 'qty') -> Decimal:

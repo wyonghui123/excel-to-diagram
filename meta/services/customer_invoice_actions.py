@@ -30,6 +30,7 @@ from meta.services.customer_invoice_service import (
     CustomerInvoiceError,
     CustomerInvoiceService,
 )
+from meta.core.guard_support import is_empty as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -38,10 +39,6 @@ HEADER_KEYS = (
     'invoice_date', 'posting_date', 'document_type_id', 'payment_term_id',
     'incoterm_code', 'remark',
 )
-
-
-def _blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 # [P3-1] 回执 / ID 解析 / 用户上下文收敛到 action_kernel，本文件只留领域逻辑。

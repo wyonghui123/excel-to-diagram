@@ -26,6 +26,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -65,14 +66,6 @@ class WorkDefinitionError(Exception):
         super().__init__(message)
         self.field_name = field_name
         self.rule = rule
-
-
-def _blank(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
 
 
 def _text(value: Any) -> str:

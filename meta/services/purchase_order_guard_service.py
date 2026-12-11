@@ -22,6 +22,7 @@ from meta.core.state_machine_guard import check_declared_state_transition
 from meta.core.tolerance import ToleranceResolver
 from meta.services.sales_order_amount_service import SalesOrderAmountService, _as_float
 from meta.services.state_rule_meta import get_meta_object
+from meta.core.guard_support import is_blank as _is_blank, as_status as _status
 
 logger = logging.getLogger(__name__)
 
@@ -78,10 +79,6 @@ class PurchaseOrderGuardError(DomainGuardError):
     """采购订单 / 计划行 / 分配行守卫拒绝写入。"""
 
 
-def _is_blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and value.strip() == '')
-
-
 def _num(value: Any) -> Optional[float]:
     if _is_blank(value):
         return None
@@ -89,10 +86,6 @@ def _num(value: Any) -> Optional[float]:
         return float(value)
     except (TypeError, ValueError):
         return None
-
-
-def _status(value: Any) -> str:
-    return str(value or '').strip().lower()
 
 
 def _int(value: Any) -> int:

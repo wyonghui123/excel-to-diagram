@@ -12,6 +12,7 @@
 """
 
 from datetime import datetime
+from meta.core.guard_support import is_blank as _blank
 
 SERIAL_LINK_TABLE = 'document_serial_links'
 HU_LINK_TABLE = 'document_hu_links'
@@ -20,10 +21,6 @@ HU_LINK_RANK = {'planned': 0, 'packed': 1, 'shipped': 2}
 
 def _now() -> str:
     return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
-def _blank(value) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def link_serial(ds, doc_type, doc_id, line_id, serial_id, direction) -> bool:

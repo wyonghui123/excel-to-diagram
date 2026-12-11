@@ -50,6 +50,7 @@ from meta.services.stock_availability_service import (
     ACTIVE_STATUSES, BAL_TABLE, RESERVATION_TABLE, STATUS_OPEN,
     STATUS_PARTIALLY_FULFILLED, StockAvailabilityService,
 )
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -106,14 +107,6 @@ TRACE_PEGGING = 'pegging'
 #: 未收货的未来供应：数量只由 hard pegging 陈述
 FUTURE_SUPPLY_TYPES = ('purchase_order_line', 'work_order',
                        'transfer_order_line')
-
-
-def _blank(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
 
 
 def _to_int(value: Any) -> int:

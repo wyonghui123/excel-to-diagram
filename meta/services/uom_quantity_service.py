@@ -20,6 +20,7 @@
 import logging
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
+from meta.core.guard_support import is_blank as _is_blank
 
 logger = logging.getLogger(__name__)
 
@@ -28,14 +29,6 @@ UOM_TABLE = 'uoms'
 GROUP_TABLE = 'uom_groups'
 ITEM_CONV_TABLE = 'item_uom_conversions'
 GROUP_CONV_TABLE = 'uom_conversions'
-
-
-def _is_blank(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
 
 
 def _to_decimal(value: Any) -> Optional[Decimal]:

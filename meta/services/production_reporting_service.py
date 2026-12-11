@@ -53,6 +53,7 @@ from meta.services.inventory_posting_service import InventoryPostingService
 import meta.services.status_reducers  # noqa: F401 - 触发状态投影注册
 from meta.core.status_projection import apply_projection
 from meta.services.work_order_dims import dims_for_work_order
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -88,10 +89,6 @@ def _rule_details(code: str, trace_id: str, task_id: Any,
                'object_type': TRACE_OBJECT_TYPE, 'object_id': task_id}
     details.update(extra)
     return details
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def _num(value: Any) -> float:

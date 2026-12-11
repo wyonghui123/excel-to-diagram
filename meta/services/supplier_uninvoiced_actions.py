@@ -34,6 +34,7 @@ from meta.services.vendor_invoice_match_service import (
     VendorInvoiceError,
     VendorInvoiceMatchService,
 )
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -77,10 +78,6 @@ class SupplierUninvoicedInvoiceError(Exception):
         self.message = message
         self.code = code
         self.details = details or {}
-
-
-def _blank(value):
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def _today():

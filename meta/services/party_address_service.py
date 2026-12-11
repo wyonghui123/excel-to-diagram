@@ -21,6 +21,7 @@
 
 import logging
 from typing import Any, Dict, Optional
+from meta.core.guard_support import is_empty as _is_blank
 
 logger = logging.getLogger(__name__)
 
@@ -32,10 +33,6 @@ ADDRESS_FIELDS = ('ship_to_address_id', 'bill_to_address_id')
 
 #: 抬头变更后需要重算地址的维度
 PARTY_FIELDS = ('customer_account_id', 'ship_to_party_id', 'bill_to_account_id')
-
-
-def _is_blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 class PartyAddressService:

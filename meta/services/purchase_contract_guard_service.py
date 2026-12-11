@@ -34,6 +34,7 @@ from meta.core.doc_flow_schema import POOL_PURCHASE_CONTRACT
 from meta.core.service_guard_base import DomainGuardError, ServiceGuard
 from meta.services.default_resolvers import apply_grouped_defaults, diff_defaults
 from meta.services.purchase_pricing_service import tier_unit_price
+from meta.core.guard_support import is_blank as _is_blank, as_status as _status
 
 logger = logging.getLogger(__name__)
 
@@ -104,9 +105,6 @@ _FROZEN_ALLOWED_FIELDS = {
 
 # --------------------------------------------------------------------- utils
 
-def _is_blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
-
 
 def _num(value: Any) -> Optional[float]:
     if _is_blank(value):
@@ -120,10 +118,6 @@ def _num(value: Any) -> Optional[float]:
 def _to_float(value: Any, default: float = 0.0) -> float:
     number = _num(value)
     return default if number is None else number
-
-
-def _status(value: Any) -> str:
-    return str(value or '').strip().lower()
 
 
 def _changed(data: Dict[str, Any], old: Dict[str, Any], field: str) -> bool:

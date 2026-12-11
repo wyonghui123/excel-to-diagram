@@ -26,6 +26,7 @@ from meta.core.fulfillment_source_profile import (
 )
 from meta.core.sql_columns import existing_columns, filter_columns
 from meta.core.transition_engine import select_transition
+from meta.core.guard_support import is_empty as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -60,10 +61,6 @@ class FulfillmentOrderLineError(ValueError):
 
 def _now() -> str:
     return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
-def _blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 def _num(value: Any, field_name: str, rule: str) -> float:

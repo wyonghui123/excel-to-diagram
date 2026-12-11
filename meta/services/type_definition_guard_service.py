@@ -30,6 +30,7 @@
 
 import logging
 from typing import Any, Dict, Optional
+from meta.core.guard_support import is_blank as _is_blank
 
 logger = logging.getLogger(__name__)
 
@@ -52,14 +53,6 @@ class TypeDefinitionGuardError(ValueError):
         super().__init__(message)
         self.field_name = field_name
         self.rule = rule
-
-
-def _is_blank(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
 
 
 def _text(value: Any) -> str:

@@ -44,6 +44,7 @@ from meta.core.derived_rollup import (
     scan as rollup_scan,
 )
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.guard_support import is_empty as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -101,10 +102,6 @@ class FulfillmentOrchestrationError(ValueError):
         self.field_name = field_name
         self.rule = rule
         self.details = details or {}
-
-
-def _blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 def _chunks(seq: List[Any], size: int):

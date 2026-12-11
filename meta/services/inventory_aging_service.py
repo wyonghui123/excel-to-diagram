@@ -17,6 +17,7 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Sequence
 
 from meta.services.inventory_guard_service import InventoryError
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -40,14 +41,6 @@ MATCH_COLUMNS = (
     'stock_segment_type', 'project_id', 'project_task_id',
     'sales_order_line_id', 'owner_party_id', 'custodian_party_id',
 )
-
-
-def _blank(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
 
 
 def _int_or_zero(value: Any) -> int:

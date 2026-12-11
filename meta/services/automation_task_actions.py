@@ -23,12 +23,9 @@ from meta.services.automation_task_service import (
     AutomationTaskError,
     AutomationTaskService,
 )
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def _task_id(params: Dict[str, Any]) -> Any:

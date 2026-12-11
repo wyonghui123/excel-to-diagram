@@ -40,6 +40,7 @@ from meta.services.shipment_service import (
     ShipmentError,
     ShipmentService,
 )
+from meta.core.guard_support import is_empty as _blank
 
 if TYPE_CHECKING:
     from meta.core.action_context import ActionContext
@@ -56,10 +57,6 @@ _LINE_NORMALIZED_KEYS = ('schedule_id', 'order_line_id', 'item_id', 'uom_id', 'q
 def _object_id(context) -> Any:
     """目标记录 ID：优先 ActionContext 属性，退化到入参 id（SimpleNamespace 场景）。"""
     return getattr(context, 'object_id', None) or (context.params or {}).get('id')
-
-
-def _blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 class ShipmentGuardInterceptor(Interceptor):

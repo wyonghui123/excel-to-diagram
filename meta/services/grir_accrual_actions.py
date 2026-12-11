@@ -20,12 +20,9 @@ from meta.services.grir_accrual_service import (
     GrirAccrualError,
     GrirAccrualService,
 )
+from meta.core.guard_support import is_empty as _blank
 
 logger = logging.getLogger(__name__)
-
-
-def _blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 def _run_id(params: Dict[str, Any]) -> Any:

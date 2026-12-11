@@ -50,6 +50,7 @@ from meta.services.item_structure_config_service import (
 )
 from meta.services.sales_order_amount_service import SalesOrderAmountService
 from meta.services.uom_quantity_service import UomQuantityService
+from meta.core.guard_support import is_blank as _is_blank
 
 logger = logging.getLogger(__name__)
 
@@ -82,14 +83,6 @@ class SalesOrderExpandError(ValueError):
         super().__init__(message)
         self.field_name = field_name
         self.rule = rule
-
-
-def _is_blank(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
 
 
 class SalesOrderExpandService:

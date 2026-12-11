@@ -19,6 +19,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from meta.core.doc_flow_schema import POOL_PURCHASE_CONTRACT
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -33,10 +34,6 @@ CONTRACT_LINE_OBJECT = 'purchase_contract_line'
 
 _QTY_EPSILON = 1e-9
 _FAR_FUTURE = '9999-12-31'
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def _num(value: Any) -> Optional[float]:

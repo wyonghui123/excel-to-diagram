@@ -44,6 +44,7 @@ from meta.services.stock_segment_service import (
     SEGMENT_OWNED, SEGMENT_SUPPLIER_CUSTODY,
 )
 from meta.services.subcontract_pricing_service import SubcontractPricingService
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -77,14 +78,6 @@ REWORK_RESPONSIBILITIES = (REWORK_SUPPLIER, REWORK_INTERNAL,
                            REWORK_CUSTOMER)
 
 _EPS = 1e-6
-
-
-def _blank(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
 
 
 def _day(value: Any = None) -> str:

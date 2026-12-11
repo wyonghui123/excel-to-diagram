@@ -26,15 +26,12 @@ from meta.services.transfer_shipment_service import (
     TransferShipmentError,
     TransferShipmentService,
 )
+from meta.core.guard_support import is_empty as _blank
 
 logger = logging.getLogger(__name__)
 
 # [P3-1] 回执 / ID 解析 / 用户上下文收敛到 action_kernel，本文件只留领域逻辑。
 _SHIPMENT_ID_PARAMS = ('shipment_id', 'transfer_shipment_id', 'id')
-
-
-def _blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 def _shipment_spec(action: str) -> ActionSpec:

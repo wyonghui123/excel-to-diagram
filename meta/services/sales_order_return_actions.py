@@ -60,6 +60,7 @@ from meta.core.action_kernel import (
     success as _ok,
 )
 from meta.core.tenant_sql_guard import tenant_condition
+from meta.core.guard_support import is_empty as _blank
 
 #: 退货动作涉及的租户表（常量的 ``_table`` 后缀供租户护栏识别统一作用域封装）。
 TYPE_DEFINITIONS_TABLE = 'type_definitions'
@@ -99,11 +100,6 @@ def _query(ds, sql: str, params: List[Any], table: str, alias: str = ''):
 def _execute(ds, sql: str, params: List[Any], table: str, alias: str = ''):
     scoped_sql, scoped_params = _scope_sql(ds, sql, params, table, alias)
     return ds.execute(scoped_sql, scoped_params)
-
-
-
-def _blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 def _dec(value: Any) -> Decimal:

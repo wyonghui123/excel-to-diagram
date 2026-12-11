@@ -37,6 +37,7 @@ from meta.core.fulfillment_source_profile import resolve_profile
 from meta.core.state_action import apply_state
 from meta.core.transition_engine import select_transition
 from meta.services.document_number_service import DocumentNumberService
+from meta.core.guard_support import is_empty as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -69,10 +70,6 @@ class PickupError(ValueError):
 
 def _now() -> str:
     return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
-def _blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 def _num(value: Any, field_name: str) -> float:

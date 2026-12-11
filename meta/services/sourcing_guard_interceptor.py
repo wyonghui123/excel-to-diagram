@@ -32,6 +32,7 @@ from meta.services.sourcing_service import (
     SOURCE_SUPPLIER,
     SourcingError,
 )
+from meta.core.guard_support import is_blank as _is_blank
 
 if TYPE_CHECKING:
     from meta.core.action_context import ActionContext
@@ -67,14 +68,6 @@ _HUNDRED = Decimal('100')
 # ---------------------------------------------------------------------------
 # 模块私有辅助：空值 / 数值 / 查询
 # ---------------------------------------------------------------------------
-
-def _is_blank(value: Any) -> bool:
-    """None 与纯空白字符串视为未设置。"""
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
 
 
 def _is_empty_ref(value: Any) -> bool:

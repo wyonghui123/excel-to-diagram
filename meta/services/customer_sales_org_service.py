@@ -25,6 +25,7 @@
 
 import logging
 from typing import Any, Dict, Optional
+from meta.core.guard_support import is_empty as _is_blank
 
 logger = logging.getLogger(__name__)
 
@@ -48,10 +49,6 @@ _ACCOUNT_SOURCE: Dict[str, Optional[str]] = {
     'rate_table_id': 'default_rate_table_id',
     'currency_id': None,
 }
-
-
-def _is_blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 class CustomerSalesOrgService:

@@ -31,6 +31,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.services.org_service import find_ancestor_org
+from meta.core.guard_support import is_blank as _is_blank
 
 logger = logging.getLogger(__name__)
 
@@ -105,14 +106,6 @@ class SourcingError(ValueError):
 # ---------------------------------------------------------------------------
 # 模块私有辅助：日期 / 数值 / 空值口径
 # ---------------------------------------------------------------------------
-
-def _is_blank(value: Any) -> bool:
-    """空值口径：None 与纯空白字符串都视为「未设置」。"""
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
 
 
 def _parse_date(value: Any) -> Optional[date]:

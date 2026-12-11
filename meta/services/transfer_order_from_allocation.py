@@ -46,6 +46,7 @@ _UNASSIGNED_TARGET_BOS = (None, '', 'inventory', 'transfer_order')
 _PEGGED_TARGET_BOS = ('purchase_order', 'receipt', 'work_order', 'sales_order',
                       'inventory_issue')
 from meta.core.action_kernel import inject_user_context
+from meta.core.guard_support import is_blank as _blank
 
 
 
@@ -452,10 +453,6 @@ def _normalize_ids(allocation_ids: Any) -> List[int]:
             raise ConversionError('allocation_ids 含非法 id: %r' % value,
                                   'INVALID_ARGUMENT')
     return ids
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and value.strip() == '')
 
 
 def _empty_target(value: Any) -> bool:

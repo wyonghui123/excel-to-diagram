@@ -41,6 +41,7 @@ from meta.services.document_approval_gate import (
     create_approval_task,
     resolve_submit_policy,
 )
+from meta.core.guard_support import is_blank as _blank, as_status as _status
 
 logger = logging.getLogger(__name__)
 
@@ -91,14 +92,6 @@ class TransferOrderError(DomainGuardError):
 
 def _now() -> str:
     return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and value.strip() == '')
-
-
-def _status(value: Any) -> str:
-    return str(value or '').strip().lower()
 
 
 def _dec(value: Any, field_name: str = 'qty') -> Decimal:

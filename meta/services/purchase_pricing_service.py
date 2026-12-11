@@ -26,6 +26,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.rate_record_match import in_window, select_band
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -55,10 +56,6 @@ class PurchasePricingError(ValueError):
         super().__init__(message)
         self.field_name = field_name
         self.rule = rule
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and value.strip() == '')
 
 
 def _num(value: Any) -> Optional[float]:

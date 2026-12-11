@@ -34,6 +34,7 @@ from meta.core.parameter_reader import read_parameter
 from meta.core.rule_trace import trace_error
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.transport_dims import dims_for_shipment
+from meta.core.guard_support import is_blank as _blank
 
 HANDOVER_TABLE = MetadataResolver.table_name('transport_handover', 'transport_handovers')
 TRACE_OBJECT_TYPE = 'transport_handover'
@@ -87,10 +88,6 @@ def _num(value: Any) -> float:
         return float(value)
     except (TypeError, ValueError):
         return 0.0
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def _truthy(value: Any) -> bool:

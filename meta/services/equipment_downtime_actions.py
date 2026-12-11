@@ -26,12 +26,9 @@ from meta.services.equipment_downtime_service import (
     EquipmentDowntimeService,
     EquipmentRuntimeError,
 )
+from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def _equipment_id(params: Dict[str, Any]) -> Any:

@@ -19,6 +19,7 @@ from meta.services.customer_consignment_service import (
     CustomerConsignmentError,
     CustomerConsignmentService,
 )
+from meta.core.guard_support import is_empty as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -31,10 +32,6 @@ PERMISSION_CREATE = 'customer_consignment_consumption:create'
 PERMISSION_CONFIRM = 'customer_consignment_consumption:confirm'
 PERMISSION_REVERSE = 'customer_consignment_consumption:reverse'
 PERMISSION_GENERATE_INVOICE = 'customer_invoice:create'
-
-
-def _blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 def _ok(data: Any, message: str) -> Dict[str, Any]:

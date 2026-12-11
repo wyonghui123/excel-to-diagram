@@ -19,6 +19,7 @@
 
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
+from meta.core.guard_support import is_blank as _blank
 
 EXECUTABLE_STATUSES = ('planned', 'in_progress')
 TERMINAL_STATUSES = ('draft', 'done', 'cancelled')
@@ -78,10 +79,6 @@ def to_int(value: Any) -> int:
         return int(value)
     except (TypeError, ValueError):
         return 0
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def table_exists(ds, name: str) -> bool:

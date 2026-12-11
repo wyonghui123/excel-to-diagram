@@ -28,6 +28,7 @@ from meta.core.period_calendar import (
     month_end as _month_end,
 )
 from meta.services.payment_term_guard_service import PaymentTermGuardError
+from meta.core.guard_support import is_blank as _is_blank
 
 _HUNDRED = Decimal('100')
 _PCT_TOLERANCE = Decimal('0.0001')
@@ -45,14 +46,6 @@ def _as_date(value: Any) -> date:
         raise PaymentTermGuardError('缺少基准日期，无法推算到期日',
                                     field_name='basis_date_rule', rule='basis_date_missing')
     return datetime.strptime(text[:10], '%Y-%m-%d').date()
-
-
-def _is_blank(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
 
 
 def _last_day(year: int, month: int) -> int:

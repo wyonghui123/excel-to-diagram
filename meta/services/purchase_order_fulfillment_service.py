@@ -41,6 +41,7 @@ from meta.core.derived_rollup import (
     recompute as rollup_recompute,
     recompute_all as rollup_recompute_all,
 )
+from meta.core.guard_support import is_empty as _blank
 
 logger = logging.getLogger(__name__)
 
@@ -79,10 +80,6 @@ FULFILL_DONE = 'received'
 FULFILL_CLOSED = 'closed'
 
 FULFILLMENT_FIELD = 'fulfillment_status'
-
-
-def _blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 def _num(value: Any) -> float:

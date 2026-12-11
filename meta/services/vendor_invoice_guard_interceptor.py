@@ -41,6 +41,7 @@ from meta.services.vendor_invoice_match_service import (
     VendorInvoiceMatchService,
     _line_table,
 )
+from meta.core.guard_support import is_empty as _blank
 
 if TYPE_CHECKING:
     from meta.core.action_context import ActionContext
@@ -61,10 +62,6 @@ _SERVER_SNAPSHOT_KEYS = ('po_unit_price', 'price_source', 'price_trace')
 def _object_id(context) -> Any:
     """目标记录 ID：优先 ActionContext 属性，退化到入参 id（SimpleNamespace 场景）。"""
     return getattr(context, 'object_id', None) or (context.params or {}).get('id')
-
-
-def _blank(value: Any) -> bool:
-    return value is None or value == ''
 
 
 class VendorInvoiceGuardInterceptor(Interceptor):
