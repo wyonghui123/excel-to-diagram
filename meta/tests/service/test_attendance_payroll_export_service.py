@@ -26,6 +26,7 @@ from meta.services.attendance_payroll_export_service import (
     ITEM_OT_HOLIDAY,
     ITEM_OT_REST_DAY,
     ITEM_OT_WEEKDAY,
+    ITEM_PIECE_OT_PREMIUM,
     ITEM_PIECE_RATE_AMOUNT,
     ITEM_SHIFT_ALLOWANCE,
     ITEM_WORK_MINUTES,
@@ -142,6 +143,7 @@ CREATE TABLE piece_rate_records (
     item_id INTEGER,
     process_code VARCHAR(64),
     work_order_id INTEGER,
+    work_order_operation_id INTEGER,
     time_entry_id INTEGER,
     source_type VARCHAR(16) NOT NULL DEFAULT 'MANUAL',
     origin_key VARCHAR(120) NOT NULL,
@@ -159,6 +161,14 @@ CREATE TABLE piece_rate_records (
     uid TEXT(40),
     UNIQUE (tenant_id, origin_key)
 );
+CREATE TABLE work_order_operations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    work_order_id INTEGER,
+    seq INTEGER,
+    operation_name VARCHAR(200),
+    qty_confirmed DECIMAL(12, 4) NOT NULL DEFAULT 0,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
 CREATE TABLE employees (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     employee_no VARCHAR(200) NOT NULL,
@@ -168,6 +178,12 @@ CREATE TABLE employees (
 CREATE TABLE attendance_groups (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code VARCHAR(40) NOT NULL,
+    work_time_system_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE attendance_work_time_systems (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ot_rates TEXT,
     tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE orgs (
@@ -185,6 +201,11 @@ def conn():
     c.executescript(_SCHEMA)
     c.execute("INSERT INTO absence_types (id, is_paid) VALUES (1, 1)")
     c.execute("INSERT INTO absence_types (id, is_paid) VALUES (2, 0)")
+    # 默认考勤组：加班倍率唯一源（attendance_work_time_systems.ot_rates）
+    c.execute("INSERT INTO attendance_work_time_systems (id, ot_rates) "
+              "VALUES (1, '{\"WEEKDAY\": 1.5, \"REST_DAY\": 2, \"HOLIDAY\": 3}')")
+    c.execute("INSERT INTO attendance_groups (id, code, work_time_system_id) "
+              "VALUES (1, 'G1', 1)")
     c.commit()
     yield c
     c.close()
@@ -244,6 +265,17 @@ def _add_piece(conn, employee_id, work_date, good_qty, unit_price,
         (employee_id, work_date, good_qty, unit_price, amount, status,
          origin_key or 'manual:{0}:{1}:{2}'.format(employee_id, work_date, good_qty),
          reversal_of_id, minutes),
+    )
+    conn.commit()
+
+
+def _add_membership(conn, employee_id, group_id=1):
+    """员工加入考勤组（计件加班加成解析当日倍率用）。"""
+    conn.execute(
+        "INSERT INTO attendance_group_members "
+        "(group_id, employee_id, effective_from, effective_to) "
+        "VALUES (?, ?, '2026-01-01 00:00:00', NULL)",
+        (group_id, employee_id),
     )
     conn.commit()
 
@@ -701,3 +733,73 @@ def test_rebuild_overwrites_snapshot_and_keeps_remark(conn, monkeypatch):
         'SELECT remark FROM attendance_payroll_inputs WHERE id = ?',
         (batch['batch_id'],)).fetchone()[0]
     assert remark == '含 1 人补发', '系统重建不得覆盖人工备注'
+
+
+# ---------------------------------------------------------------------------
+# 计件加班加成与非计件工时折算（T7）
+# ---------------------------------------------------------------------------
+
+def _stub_params(monkeypatch, mapping):
+    """按参数 code 分派桩值；未登记的参数回落到调用方默认值。"""
+    def fake(ds, code, default=None):
+        return mapping.get(code, default)
+    monkeypatch.setattr('meta.core.parameter_reader.read_parameter', fake)
+
+
+def test_piece_ot_premium_and_ot_shrink(conn, monkeypatch):
+    # 出勤 480、计件 240 分钟 40 元 → 非计件占比 0.5：
+    #   ATT_OT_WEEKDAY 120 → 60 分钟；加成 = 40 × min(1, 120/480) × (1.5-1) = 5 元
+    _stub_params(monkeypatch, {'attendance_piece_ot_mode': 'UNIT_PRICE_ADJUST'})
+    _add_membership(conn, 9501)
+    _add_result(conn, 9501, '2026-12-05', worked=480)
+    _add_piece(conn, 9501, '2026-12-05', good_qty=10, unit_price=4, minutes=240)
+    _add_ot(conn, 9501, '2026-12-05', 120, 'WEEKDAY')
+
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    result = build_payroll_lines(conn, 1, batch['batch_id'])
+
+    lines = _lines(conn, batch['batch_id'])
+    assert result['line_count'] == 4
+    assert lines[(9501, ITEM_WORK_MINUTES)][2] == 480
+    assert lines[(9501, ITEM_OT_WEEKDAY)][2] == 60
+    assert lines[(9501, ITEM_PIECE_RATE_AMOUNT)][4] == 40.0
+    premium = lines[(9501, ITEM_PIECE_OT_PREMIUM)]
+    assert premium[2] == 1.0
+    assert premium[3] == 'AMOUNT'
+    assert premium[4] == 5.0
+    assert premium[5] == 'PIECE_RECORD'
+
+
+def test_ot_minutes_not_shrunk_in_hourly_rate_mode(conn, monkeypatch):
+    # HOURLY_RATE 口径（回滚开关）：加班分钟保持原值，且不生成计件加成行
+    _stub_params(monkeypatch, {'attendance_piece_ot_mode': 'HOURLY_RATE'})
+    _add_membership(conn, 9502)
+    _add_result(conn, 9502, '2026-12-05', worked=480)
+    _add_piece(conn, 9502, '2026-12-05', good_qty=10, unit_price=4, minutes=240)
+    _add_ot(conn, 9502, '2026-12-05', 120, 'WEEKDAY')
+
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    result = build_payroll_lines(conn, 1, batch['batch_id'])
+
+    lines = _lines(conn, batch['batch_id'])
+    assert result['line_count'] == 3
+    assert lines[(9502, ITEM_OT_WEEKDAY)][2] == 120
+    assert (9502, ITEM_PIECE_OT_PREMIUM) not in lines
+
+
+def test_missing_ot_rate_blocks_build(conn, monkeypatch):
+    # 考勤组倍率缺 WEEKDAY → PIECE_OT_RATE_MISSING 整批 block，禁止静默兜底 1.5
+    _stub_params(monkeypatch, {'attendance_piece_ot_mode': 'UNIT_PRICE_ADJUST'})
+    conn.execute("INSERT INTO attendance_work_time_systems (id, ot_rates) "
+                 "VALUES (2, '{\"REST_DAY\": 2}')")
+    conn.execute("INSERT INTO attendance_groups (id, code, work_time_system_id) "
+                 "VALUES (2, 'G2', 2)")
+    conn.commit()
+    _add_membership(conn, 9503, group_id=2)
+    _add_result(conn, 9503, '2026-12-05', worked=480)
+    _add_piece(conn, 9503, '2026-12-05', good_qty=10, unit_price=4, minutes=240)
+    _add_ot(conn, 9503, '2026-12-05', 120, 'WEEKDAY')
+
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    with pytest.raises(ValueError, match='PIECE_OT_RATE_MISSING'):
+        build_payroll_lines(conn, 1, batch['batch_id'])

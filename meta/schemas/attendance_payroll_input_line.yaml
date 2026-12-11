@@ -187,6 +187,9 @@ fields:
       - value: ATT_PIECE_RATE_AMOUNT
         label: 计件工资
         color: info
+      - value: ATT_PIECE_OT_PREMIUM
+        label: 计件加班加成
+        color: warning
     value_help:
       source:
         type: enum

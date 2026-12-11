@@ -23,8 +23,12 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
 from meta.services.piece_rate_service import (
+    OT_MODE_UNIT_PRICE_ADJUST,
+    build_piece_ot_premium_lines,
     build_piece_rate_lines,
     list_piece_rate_warnings,
+    piece_minutes_by_employee,
+    resolve_piece_ot_mode,
 )
 
 # 薪资项编码
@@ -39,6 +43,7 @@ ITEM_LEAVE_PAID_DAYS = 'LEAVE_PAID_DAYS'
 ITEM_LEAVE_UNPAID_DAYS = 'LEAVE_UNPAID_DAYS'
 ITEM_LATE_DEDUCTION = 'LATE_DEDUCTION'
 ITEM_PIECE_RATE_AMOUNT = 'ATT_PIECE_RATE_AMOUNT'
+ITEM_PIECE_OT_PREMIUM = 'ATT_PIECE_OT_PREMIUM'
 
 ITEM_CODES = frozenset((
     ITEM_WORK_MINUTES,
@@ -52,6 +57,7 @@ ITEM_CODES = frozenset((
     ITEM_LEAVE_UNPAID_DAYS,
     ITEM_LATE_DEDUCTION,
     ITEM_PIECE_RATE_AMOUNT,
+    ITEM_PIECE_OT_PREMIUM,
 ))
 
 UNITS = frozenset(('MINUTE', 'HOUR', 'DAY', 'AMOUNT', 'PIECE'))
@@ -67,6 +73,7 @@ FIXED_AMOUNT_ITEMS = frozenset((
 #: 计算型且必须带金额的项：金额由上游（计件服务）计算，导出只搬运不再舍入
 COMPUTED_WITH_AMOUNT_ITEMS = frozenset((
     ITEM_PIECE_RATE_AMOUNT,
+    ITEM_PIECE_OT_PREMIUM,
 ))
 
 #: 报文固定币种（B1 只对接人民币口径）
@@ -287,7 +294,23 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
                              source_type='PERIOD_SUMMARY', source_id=batch_id)
             line_count += 1
 
-    # 2) 三类加班
+    # 1.5) 计件加班口径切分（spec §12.8.3，防双重计薪）：
+    #      UNIT_PRICE_ADJUST 下计件时段加班改由 ATT_PIECE_OT_PREMIUM 加成计发，
+    #      因此 ATT_OT_* 只保留非计件工时部分（1 - 计件分钟/出勤分钟）；
+    #      HOURLY_RATE 口径（回滚开关）保持原口径，不做折算。
+    ot_mode = resolve_piece_ot_mode()
+    nonpiece_ratio: Dict[int, float] = {}
+    if ot_mode == OT_MODE_UNIT_PRICE_ADJUST:
+        for employee_id, total in work_rows:
+            worked_minutes = float(total or 0)
+            if worked_minutes <= 0:
+                continue
+            piece_minutes = piece_minutes_by_employee(
+                conn, tenant_id, int(employee_id), period_start, period_end)
+            nonpiece_ratio[int(employee_id)] = max(
+                0.0, 1.0 - (piece_minutes / worked_minutes))
+
+    # 2) 三类加班（UNIT_PRICE_ADJUST 口径下按非计件工时占比折算）
     ot_rows = conn.execute(
         'SELECT employee_id, ot_type, COALESCE(SUM(approved_minutes), 0) '
         'FROM overtime_records '
@@ -300,6 +323,9 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
         item_code = _OT_TYPE_ITEM.get(str(ot_type))
         minutes = float(total or 0)
         if item_code and minutes > 0:
+            minutes = round(minutes * nonpiece_ratio.get(int(employee_id), 1.0), 4)
+            if minutes <= 0:
+                continue
             add_payroll_line(conn, tenant_id, batch_id, int(employee_id),
                              item_code, minutes, 'MINUTE',
                              source_type='OVERTIME', source_id=None)
@@ -353,6 +379,22 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
                          source_type=line['source_type'],
                          source_id=line.get('source_id'))
         line_count += 1
+
+    # 5) 计件加班加成（一人一期一行；HOURLY_RATE 口径不生成；
+    #    加班倍率缺失 → PIECE_OT_RATE_MISSING 整批 block）
+    if ot_mode == OT_MODE_UNIT_PRICE_ADJUST:
+        for line in build_piece_ot_premium_lines(
+                conn, tenant_id, period_start, period_end, employees):
+            employee_id = int(line['employee_id'])
+            amount = round(float(line['amount']), 4)
+            if employee_id not in scope or amount <= 0:
+                continue
+            add_payroll_line(conn, tenant_id, batch_id, employee_id,
+                             line['item_code'], 1.0, line['unit'],
+                             amount=amount,
+                             source_type=line['source_type'],
+                             source_id=line.get('source_id'))
+            line_count += 1
 
     # 就绪门禁：明细非空才置 READY，空批次保持 DRAFT
     status = BATCH_READY if line_count > 0 else BATCH_DRAFT

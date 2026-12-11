@@ -1,0 +1,135 @@
+# -*- coding: utf-8 -*-
+# ALLOW_RAW_SQL: 迁移测试在 tmp_path 临时库手写 attendance_payroll_input_lines 最小 DDL。
+"""v527：ATT_PIECE_OT_PREMIUM 放开 item_code 列级 CHECK（整表重建）。"""
+
+import sqlite3
+
+from meta.migrations import v527__hcm_piece_ot_premium_item_code as v527
+
+DDL = [
+    'CREATE TABLE attendance_payroll_inputs ('
+    'id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id INTEGER NOT NULL DEFAULT 1)',
+    # 存量库口径：item_code CHECK 不含 ATT_PIECE_OT_PREMIUM
+    'CREATE TABLE attendance_payroll_input_lines ('
+    'created_by VARCHAR(200), updated_by VARCHAR(200), '
+    'id INTEGER PRIMARY KEY AUTOINCREMENT, '
+    'batch_id INTEGER NOT NULL, employee_id INTEGER NOT NULL, '
+    'item_code VARCHAR(32) NOT NULL CHECK (item_code IN ('
+    "'ATT_WORK_MINUTES', 'ATT_OT_WEEKDAY', 'ATT_OT_REST_DAY', 'ATT_OT_HOLIDAY', "
+    "'ATT_NIGHT_SHIFT_ALLOWANCE', 'ATT_SHIFT_ALLOWANCE', 'ATT_FULL_ATTENDANCE', "
+    "'LEAVE_PAID_DAYS', 'LEAVE_UNPAID_DAYS', 'LATE_DEDUCTION', "
+    "'ATT_PIECE_RATE_AMOUNT')), "
+    'quantity REAL NOT NULL DEFAULT 0, '
+    "unit VARCHAR(16) NOT NULL CHECK (unit IN ('MINUTE', 'HOUR', 'DAY', 'AMOUNT', 'PIECE')), "
+    'amount REAL, source_type VARCHAR(32), source_id INTEGER, org_id INTEGER, '
+    'created_at DATETIME, updated_at DATETIME, '
+    'tenant_id INTEGER NOT NULL DEFAULT 1, uid TEXT(40))',
+    'CREATE INDEX idx_payroll_lines_batch '
+    'ON attendance_payroll_input_lines (tenant_id, batch_id)',
+]
+
+
+def _make_db(tmp_path):
+    db_path = tmp_path / 'meta.db'
+    conn = sqlite3.connect(str(db_path))
+    try:
+        for ddl in DDL:
+            conn.execute(ddl)
+        conn.execute(
+            'INSERT INTO attendance_payroll_inputs (id, tenant_id) VALUES (1, 1)')
+        conn.execute(
+            'INSERT INTO attendance_payroll_input_lines '
+            '(batch_id, employee_id, item_code, quantity, unit, amount, tenant_id) '
+            "VALUES (1, 1001, 'ATT_PIECE_RATE_AMOUNT', 10, 'PIECE', 40.0, 1)")
+        conn.commit()
+    finally:
+        conn.close()
+    return db_path
+
+
+def _exec(db_path, sql, params=()):
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute(sql, params)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _rows(db_path, sql, params=()):
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return conn.execute(sql, params).fetchall()
+    finally:
+        conn.close()
+
+
+def _check_values(db_path):
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return v527._check_values(conn, 'attendance_payroll_input_lines')
+    finally:
+        conn.close()
+
+
+def test_放开CHECK且保留存量行(tmp_path):
+    db_path = _make_db(tmp_path)
+    assert v527.migrate(db_path) is True
+    assert v527.verify(db_path) is True
+
+    values = _check_values(db_path)
+    assert 'ATT_PIECE_OT_PREMIUM' in values
+    assert 'ATT_PIECE_RATE_AMOUNT' in values
+    kept = _rows(
+        db_path,
+        'SELECT item_code, quantity, amount FROM attendance_payroll_input_lines',
+    )
+    assert kept == [('ATT_PIECE_RATE_AMOUNT', 10.0, 40.0)], '重建表不得丢存量明细'
+
+    # 新编码可写入
+    _exec(db_path,
+          'INSERT INTO attendance_payroll_input_lines '
+          '(batch_id, employee_id, item_code, quantity, unit, amount, tenant_id) '
+          "VALUES (1, 1001, 'ATT_PIECE_OT_PREMIUM', 1, 'AMOUNT', 12.5, 1)")
+    assert _rows(
+        db_path,
+        "SELECT amount FROM attendance_payroll_input_lines WHERE item_code=?",
+        ('ATT_PIECE_OT_PREMIUM',)) == [(12.5,)]
+
+
+def test_索引重建(tmp_path):
+    db_path = _make_db(tmp_path)
+    assert v527.migrate(db_path) is True
+    indexes = _rows(
+        db_path,
+        "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=? "
+        'AND sql IS NOT NULL',
+        ('attendance_payroll_input_lines',))
+    assert ('idx_payroll_lines_batch',) in indexes
+
+
+def test_重复执行幂等(tmp_path):
+    db_path = _make_db(tmp_path)
+    assert v527.migrate(db_path) is True
+    assert v527.migrate(db_path) is True
+    assert len(_rows(db_path, 'SELECT id FROM attendance_payroll_input_lines')) == 1
+
+
+def test_回滚再迁移(tmp_path):
+    db_path = _make_db(tmp_path)
+    assert v527.migrate(db_path) is True
+    _exec(db_path,
+          'INSERT INTO attendance_payroll_input_lines '
+          '(batch_id, employee_id, item_code, quantity, unit, amount, tenant_id) '
+          "VALUES (1, 1001, 'ATT_PIECE_OT_PREMIUM', 1, 'AMOUNT', 12.5, 1)")
+    assert v527.rollback(db_path) is True
+
+    assert 'ATT_PIECE_OT_PREMIUM' not in _check_values(db_path)
+    assert _rows(
+        db_path,
+        "SELECT id FROM attendance_payroll_input_lines WHERE item_code=?",
+        ('ATT_PIECE_OT_PREMIUM',)) == []
+    assert _rows(db_path, 'SELECT id FROM attendance_payroll_input_lines') != []
+
+    assert v527.migrate(db_path) is True
+    assert v527.verify(db_path) is True

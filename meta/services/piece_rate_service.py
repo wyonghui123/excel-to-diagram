@@ -11,11 +11,15 @@
   · 冲正 = 原记录置 REVERSED + 生成一条负数 CONFIRMED 行（reversal_of_id 指原记录）；
     一条记录只允许冲正一次，负数行禁止再冲正。
   · 期间计件工资率 rate 读时派生（不落库、不建缓存表）；minutes 为 0 时拒绝生成加班行。
+  · 加班加成（T7）：UNIT_PRICE_ADJUST 口径下按日 × 加班类型切分，倍率唯一源
+    attendance_work_time_systems.ot_rates，缺失即 block（PIECE_OT_RATE_MISSING），
+    禁止代码静默 1.5/2/3；HOURLY_RATE 口径不生成加成行（回滚开关）。
   · 纯函数风格：接收 sqlite3.Connection（或 ds），不建连接、不 commit（事务由调用方控制）。
   · 所有原生 SQL 均带 tenant_id 谓词。
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 import uuid
 from datetime import datetime
@@ -24,7 +28,9 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 # 薪资项 / 单位 / 来源类型（与 attendance_payroll_export_service、枚举种子保持一致）
 ITEM_PIECE_RATE_AMOUNT = 'ATT_PIECE_RATE_AMOUNT'
+ITEM_PIECE_OT_PREMIUM = 'ATT_PIECE_OT_PREMIUM'
 UNIT_PIECE = 'PIECE'
+UNIT_AMOUNT = 'AMOUNT'
 SOURCE_TYPE_PIECE_RECORD = 'PIECE_RECORD'
 
 STATUS_DRAFT = 'DRAFT'
@@ -35,13 +41,18 @@ SOURCE_TYPES = frozenset(('MES', 'WORK_REPORT', 'MANUAL'))
 
 # 控制参数键（禁止代码常量，见 spec §12.2 P0-3）
 PARAM_MIN_HOURLY_WAGE = 'attendance_piece_min_hourly_wage'
+PARAM_OT_MODE = 'attendance_piece_ot_mode'
+# 加班加成口径（参数取值）
+OT_MODE_UNIT_PRICE_ADJUST = 'UNIT_PRICE_ADJUST'
+OT_MODE_HOURLY_RATE = 'HOURLY_RATE'
 # 预警码（与 v526 播种的 piece_rate_warning_code 枚举一致）
 WARNING_CODE_BELOW_MIN_WAGE = 'PIECE_RATE_BELOW_MIN_WAGE'
 WARNING_CODE_QTY_MISMATCH_OPERATION = 'PIECE_QTY_MISMATCH_OPERATION'
 WARNING_SEVERITY_WARN = 'WARN'
 
-# 报工上限错误码（确认期拦截，DRAFT 不拦）
+# 报工上限 / 加班倍率错误码
 ERROR_QTY_EXCEEDS_ASSIGNED = 'PIECE_QTY_EXCEEDS_ASSIGNED'
+ERROR_OT_RATE_MISSING = 'PIECE_OT_RATE_MISSING'
 
 _AMOUNT_QUANT = Decimal('0.0001')
 _RATE_QUANT = Decimal('0.01')
@@ -431,6 +442,25 @@ def resolve_min_hourly_wage(ds=None) -> Optional[float]:
     return threshold if threshold > 0 else None
 
 
+def resolve_piece_ot_mode(ds=None) -> str:
+    """读计件加班口径（UNIT_PRICE_ADJUST / HOURLY_RATE），默认 UNIT_PRICE_ADJUST。
+
+    口径唯一源 = 控制参数 `attendance_piece_ot_mode`；非法取值回退默认口径（不 block），
+    因为口径本身缺省可判定，而加班倍率缺失必须 block（见 compute_piece_ot_premium）。
+    """
+    from meta.core.parameter_reader import read_parameter
+    if ds is None:
+        try:
+            ds = _data_source()
+        except Exception:  # noqa: BLE001 - 配置不可用按默认口径
+            return OT_MODE_UNIT_PRICE_ADJUST
+    raw = read_parameter(ds, PARAM_OT_MODE, OT_MODE_UNIT_PRICE_ADJUST)
+    mode = str(raw or '').strip().upper()
+    if mode not in (OT_MODE_UNIT_PRICE_ADJUST, OT_MODE_HOURLY_RATE):
+        return OT_MODE_UNIT_PRICE_ADJUST
+    return mode
+
+
 def compute_piece_rate(conn: sqlite3.Connection, tenant_id: int, employee_id: int,
                        period_start: str, period_end: str, *,
                        ds=None) -> Dict[str, Any]:
@@ -603,6 +633,193 @@ def build_piece_rate_lines(conn: sqlite3.Connection, tenant_id: int, batch_id: i
             'amount': float(amount or 0),
             'source_type': SOURCE_TYPE_PIECE_RECORD,
             'source_id': int(first_id),
+        })
+    return lines
+
+
+# ---------------------------------------------------------------------------
+# T7 计件加班加成（UNIT_PRICE_ADJUST 口径）
+# ---------------------------------------------------------------------------
+
+def _resolve_attendance_group_id(conn: sqlite3.Connection, tenant_id: int,
+                                 employee_id: int, work_date: str) -> Optional[int]:
+    """员工在该日所属考勤组（按生效区间取最新一条）。"""
+    row = conn.execute(
+        'SELECT gm.group_id FROM attendance_group_members gm '
+        'WHERE gm.tenant_id = ? AND gm.employee_id = ? '
+        '  AND (gm.effective_from IS NULL OR date(gm.effective_from) <= ?) '
+        '  AND (gm.effective_to IS NULL OR date(gm.effective_to) >= ?) '
+        'ORDER BY gm.effective_from DESC, gm.id DESC LIMIT 1',
+        (tenant_id, int(employee_id), work_date, work_date),
+    ).fetchone()
+    return int(row[0]) if row is not None and row[0] is not None else None
+
+
+def _load_ot_rates(conn: sqlite3.Connection, tenant_id: int, employee_id: int,
+                   work_date: str) -> Dict[str, float]:
+    """读员工所属考勤组的加班倍率（ot_rates JSON）；缺失 / 非法 → 空字典。
+
+    空字典由调用方判定为 PIECE_OT_RATE_MISSING，这里不做任何默认值兜底。
+    """
+    group_id = _resolve_attendance_group_id(conn, tenant_id, employee_id, work_date)
+    if group_id is None:
+        return {}
+    row = conn.execute(
+        'SELECT wts.ot_rates FROM attendance_groups g '
+        'JOIN attendance_work_time_systems wts ON wts.id = g.work_time_system_id '
+        '  AND wts.tenant_id = g.tenant_id '
+        'WHERE g.tenant_id = ? AND g.id = ? LIMIT 1',
+        (tenant_id, group_id),
+    ).fetchone()
+    if row is None or row[0] in (None, ''):
+        return {}
+    raw = row[0]
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return {}
+    if not isinstance(raw, dict):
+        return {}
+    rates: Dict[str, float] = {}
+    for key, value in raw.items():
+        try:
+            rates[str(key).strip().upper()] = float(value)
+        except (TypeError, ValueError):
+            continue
+    return rates
+
+
+def piece_minutes_by_employee(conn: sqlite3.Connection, tenant_id: int,
+                              employee_id: int, period_start: str,
+                              period_end: str) -> float:
+    """期间计件工时（分钟）：口径与 compute_piece_rate 一致（CONFIRMED + REVERSED）。"""
+    row = conn.execute(
+        'SELECT COALESCE(SUM(minutes), 0) FROM piece_rate_records '
+        'WHERE tenant_id = ? AND employee_id = ? AND status IN (?, ?) '
+        '  AND work_date BETWEEN ? AND ?',
+        (tenant_id, int(employee_id), STATUS_CONFIRMED, STATUS_REVERSED,
+         period_start, period_end),
+    ).fetchone()
+    return float(row[0] or 0)
+
+
+def compute_piece_ot_premium(conn: sqlite3.Connection, tenant_id: int,
+                             employee_id: int, period_start: str,
+                             period_end: str, *, ds=None) -> Dict[str, Any]:
+    """计件加班加成（按日 × 加班类型切分，只产 DTO）。
+
+    口径（spec §12.8.3）：
+      premium = Σ_日 Σ_类型 当日计件金额 × min(1, 该类加班分钟 / 当日出勤分钟) × (倍率 - 1)
+
+    · 当日计件金额只取 CONFIRMED（冲正对为 REVERSED + 负数 CONFIRMED，自然抵消）；
+    · 出勤分钟取 attendance_daily_results.worked_minutes，加班分钟取
+      overtime_records.approved_minutes（均只看当天，跨天不摊）；
+    · 倍率唯一源 = attendance_work_time_systems.ot_rates；缺失 → ValueError
+      PIECE_OT_RATE_MISSING（block），禁止代码静默 1.5/2/3；
+    · HOURLY_RATE 口径（回滚开关）直接返回 0，不生成加成行。
+
+    Returns:
+        {'mode', 'premium', 'details': [{work_date, ot_type, day_amount,
+         ot_minutes, worked_minutes, factor, premium}]}
+    """
+    mode = resolve_piece_ot_mode(ds)
+    result: Dict[str, Any] = {'mode': mode, 'premium': 0.0, 'details': []}
+    if mode != OT_MODE_UNIT_PRICE_ADJUST:
+        return result
+
+    day_amounts: Dict[str, Decimal] = {}
+    for work_date, amount in conn.execute(
+            'SELECT work_date, COALESCE(SUM(amount), 0) FROM piece_rate_records '
+            'WHERE tenant_id = ? AND employee_id = ? AND status = ? '
+            '  AND work_date BETWEEN ? AND ? GROUP BY work_date',
+            (tenant_id, int(employee_id), STATUS_CONFIRMED,
+             period_start, period_end)).fetchall():
+        value = Decimal(str(amount or 0))
+        if value > 0:
+            day_amounts[str(work_date)] = value
+    if not day_amounts:
+        return result
+
+    worked_map: Dict[str, Decimal] = {}
+    for work_date, minutes in conn.execute(
+            'SELECT work_date, COALESCE(SUM(worked_minutes), 0) '
+            'FROM attendance_daily_results '
+            'WHERE tenant_id = ? AND employee_id = ? AND work_date BETWEEN ? AND ? '
+            'GROUP BY work_date',
+            (tenant_id, int(employee_id), period_start, period_end)).fetchall():
+        worked_map[str(work_date)] = Decimal(str(minutes or 0))
+
+    ot_rows = conn.execute(
+        'SELECT work_date, ot_type, COALESCE(SUM(approved_minutes), 0) '
+        'FROM overtime_records '
+        'WHERE tenant_id = ? AND employee_id = ? AND status = ? '
+        '  AND work_date BETWEEN ? AND ? GROUP BY work_date, ot_type',
+        (tenant_id, int(employee_id), STATUS_CONFIRMED,
+         period_start, period_end)).fetchall()
+
+    details: List[Dict[str, Any]] = []
+    total = Decimal('0')
+    rates_by_day: Dict[str, Dict[str, float]] = {}
+    for work_date, ot_type, ot_minutes in ot_rows:
+        day_key = str(work_date)
+        day_amount = day_amounts.get(day_key)
+        if day_amount is None:
+            continue
+        worked = worked_map.get(day_key, Decimal('0'))
+        if worked <= 0:
+            continue
+        ot_minutes_value = Decimal(str(ot_minutes or 0))
+        if ot_minutes_value <= 0:
+            continue
+        if day_key not in rates_by_day:
+            rates_by_day[day_key] = _load_ot_rates(conn, tenant_id, employee_id, day_key)
+        rates = rates_by_day[day_key]
+        type_key = str(ot_type or '').strip().upper()
+        factor = rates.get(type_key)
+        if factor is None or factor <= 0:
+            raise ValueError(ERROR_OT_RATE_MISSING)
+        share = min(Decimal('1'), ot_minutes_value / worked)
+        premium = day_amount * share * (Decimal(str(factor)) - Decimal('1'))
+        total += premium
+        details.append({
+            'work_date': day_key,
+            'ot_type': type_key,
+            'day_amount': float(day_amount),
+            'ot_minutes': float(ot_minutes_value),
+            'worked_minutes': float(worked),
+            'factor': float(factor),
+            'premium': float(premium.quantize(_AMOUNT_QUANT, rounding=ROUND_HALF_UP)),
+        })
+    result['premium'] = float(total.quantize(_AMOUNT_QUANT, rounding=ROUND_HALF_UP))
+    result['details'] = details
+    return result
+
+
+def build_piece_ot_premium_lines(conn: sqlite3.Connection, tenant_id: int,
+                                 period_start: str, period_end: str,
+                                 employee_ids: Iterable[int], *,
+                                 ds=None) -> List[Dict[str, Any]]:
+    """批量生成 ATT_PIECE_OT_PREMIUM 行 DTO（一人一期一行，只产 DTO）。
+
+    加成 ≤ 0 的员工不出行（含 HOURLY_RATE 口径）；倍率缺失时抛
+    PIECE_OT_RATE_MISSING，整批 block。
+    """
+    lines: List[Dict[str, Any]] = []
+    for employee_id in employee_ids:
+        data = compute_piece_ot_premium(conn, tenant_id, int(employee_id),
+                                        period_start, period_end, ds=ds)
+        amount = float(data['premium'] or 0)
+        if amount <= 0:
+            continue
+        lines.append({
+            'employee_id': int(employee_id),
+            'item_code': ITEM_PIECE_OT_PREMIUM,
+            'quantity': 1.0,
+            'unit': UNIT_AMOUNT,
+            'amount': amount,
+            'source_type': SOURCE_TYPE_PIECE_RECORD,
+            'source_id': None,
         })
     return lines
 

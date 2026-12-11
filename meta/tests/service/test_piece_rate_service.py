@@ -15,6 +15,7 @@
   11 工时口径：time_entry.minutes 优先于入参
   12 工序实例报工上限：等于上限通过、超 1 件拦截、无工序实例 / 无计划量跳过
   13 工序偏差预警：Σ 计件净产量 ≠ qty_confirmed → PIECE_QTY_MISMATCH_OPERATION
+  14 计件加班加成：按日/类型切分、倍率缺失 block、HOURLY_RATE 回滚开关、DRAFT 不计入
 """
 import os
 import sqlite3
@@ -23,19 +24,25 @@ os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
 
+import json
+
 from meta.services.piece_rate_service import (
+    ITEM_PIECE_OT_PREMIUM,
     ITEM_PIECE_RATE_AMOUNT,
     STATUS_CONFIRMED,
     STATUS_DRAFT,
     STATUS_REVERSED,
     PieceQtyLimitError,
+    build_piece_ot_premium_lines,
     build_piece_rate_lines,
     compute_amount,
     compute_overtime_amount,
+    compute_piece_ot_premium,
     compute_piece_rate,
     confirm_records,
     derive_on_create_hook,
     list_piece_rate_warnings,
+    piece_minutes_by_employee,
     reverse_record,
     upsert_from_source,
 )
@@ -113,6 +120,42 @@ CREATE TABLE work_definition_operations (
     seq INTEGER NOT NULL,
     operation_name VARCHAR(128) NOT NULL,
     qty_per REAL NOT NULL DEFAULT 1
+);
+CREATE TABLE attendance_daily_results (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    employee_id INTEGER NOT NULL,
+    work_date DATE NOT NULL,
+    worked_minutes REAL NOT NULL DEFAULT 0
+);
+CREATE TABLE overtime_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    employee_id INTEGER NOT NULL,
+    work_date DATE NOT NULL,
+    ot_type VARCHAR(16) NOT NULL,
+    approved_minutes REAL NOT NULL DEFAULT 0,
+    rate REAL,
+    status VARCHAR(16) NOT NULL DEFAULT 'CONFIRMED'
+);
+CREATE TABLE attendance_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    name VARCHAR(100) NOT NULL,
+    work_time_system_id INTEGER
+);
+CREATE TABLE attendance_work_time_systems (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    ot_rates TEXT
+);
+CREATE TABLE attendance_group_members (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    group_id INTEGER NOT NULL,
+    employee_id INTEGER NOT NULL,
+    effective_from DATETIME,
+    effective_to DATETIME
 );
 """
 
@@ -560,3 +603,134 @@ def test_operation_qty_mismatch_warning(conn, monkeypatch):
                                         ds=object())
     assert [w for w in warnings
             if w['code'] == 'PIECE_QTY_MISMATCH_OPERATION'] == []
+
+
+# ---------------------------------------------------------------------------
+# 14 计件加班加成（T7：UNIT_PRICE_ADJUST，倍率唯一源 ot_rates）
+# ---------------------------------------------------------------------------
+
+def _stub_param_map(monkeypatch, mapping):
+    """按 code 分派参数值（口径与阈值各取所需）。"""
+    monkeypatch.setattr('meta.core.parameter_reader.read_parameter',
+                        lambda ds, code, default=None: mapping.get(code, default))
+
+
+def _seed_ot_config(conn, ot_rates=None, employee_id=1001):
+    """考勤组 → 工时制度（ot_rates JSON） → 员工归属。"""
+    raw = None if ot_rates is None else json.dumps(ot_rates)
+    conn.execute('INSERT INTO attendance_work_time_systems '
+                 '(id, tenant_id, ot_rates) VALUES (701, ?, ?)', (TENANT, raw))
+    conn.execute('INSERT INTO attendance_groups '
+                 '(id, tenant_id, name, work_time_system_id) '
+                 'VALUES (601, ?, ?, 701)', (TENANT, '计件组'))
+    conn.execute('INSERT INTO attendance_group_members '
+                 '(tenant_id, group_id, employee_id, effective_from, effective_to) '
+                 "VALUES (?, 601, ?, '2026-01-01', NULL)", (TENANT, employee_id))
+    conn.execute('INSERT INTO attendance_daily_results '
+                 '(tenant_id, employee_id, work_date, worked_minutes) '
+                 'VALUES (?, ?, ?, ?)', (TENANT, employee_id, '2026-12-05', 600))
+
+
+def _seed_ot_day(conn, day='2026-12-05', ot=None, confirm=True,
+                 employee_id=1001):
+    """当日计件 10 × 10 = 100 元；OT 按类型记 approved_minutes。"""
+    for ot_type, minutes in (ot or {}).items():
+        conn.execute('INSERT INTO overtime_records '
+                     '(tenant_id, employee_id, work_date, ot_type, '
+                     ' approved_minutes, status) '
+                     "VALUES (?, ?, ?, ?, ?, 'CONFIRMED')",
+                     (TENANT, employee_id, day, ot_type, minutes))
+    record = upsert_from_source(
+        conn, TENANT,
+        _payload(employee_id=employee_id, work_date=day, good_qty=10,
+                 unit_price=10, minutes=600,
+                 origin_key='MES:ot:%s:%s' % (employee_id, day)))
+    if confirm:
+        confirm_records(conn, TENANT, [record['record_id']])
+
+
+def test_piece_ot_premium_splits_by_type(conn, monkeypatch):
+    _stub_param_map(monkeypatch, {'attendance_piece_ot_mode': 'UNIT_PRICE_ADJUST'})
+    # 倍率键大小写混写、数值字符串 → 归一化后可用
+    _seed_ot_config(conn, {'weekday': 1.5, 'REST_DAY': '2'})
+    _seed_ot_day(conn, ot={'WEEKDAY': 120, 'REST_DAY': 60})
+
+    result = compute_piece_ot_premium(conn, TENANT, 1001, '2026-12-01',
+                                      '2026-12-31', ds=object())
+    assert result['mode'] == 'UNIT_PRICE_ADJUST'
+    # 工作日 100 × (120/600) × 0.5 + 休息日 100 × (60/600) × 1.0 = 20.0
+    assert result['premium'] == 20.0
+    assert {d['ot_type'] for d in result['details']} == {'WEEKDAY', 'REST_DAY'}
+    assert piece_minutes_by_employee(conn, TENANT, 1001, '2026-12-01', '2026-12-31') == 600
+
+
+def test_piece_ot_premium_share_capped_at_one(conn, monkeypatch):
+    """加班分钟超过出勤分钟 → 占比截到 1（不放大加成）。"""
+    _stub_param_map(monkeypatch, {'attendance_piece_ot_mode': 'UNIT_PRICE_ADJUST'})
+    _seed_ot_config(conn, {'WEEKDAY': 1.5})
+    _seed_ot_day(conn, ot={'WEEKDAY': 600})
+    result = compute_piece_ot_premium(conn, TENANT, 1001, '2026-12-01',
+                                      '2026-12-31', ds=object())
+    assert result['premium'] == 50.0
+
+
+def test_piece_ot_premium_missing_rate_blocks(conn, monkeypatch):
+    """倍率配置缺该加班类型 → block，禁止静默 1.5/2/3。"""
+    _stub_param_map(monkeypatch, {'attendance_piece_ot_mode': 'UNIT_PRICE_ADJUST'})
+    _seed_ot_config(conn, {'WEEKDAY': 1.5})
+    _seed_ot_day(conn, ot={'HOLIDAY': 60})
+    with pytest.raises(ValueError) as excinfo:
+        compute_piece_ot_premium(conn, TENANT, 1001, '2026-12-01',
+                                 '2026-12-31', ds=object())
+    assert str(excinfo.value) == 'PIECE_OT_RATE_MISSING'
+
+
+def test_piece_ot_premium_without_worktime_system_blocks(conn, monkeypatch):
+    _stub_param_map(monkeypatch, {'attendance_piece_ot_mode': 'UNIT_PRICE_ADJUST'})
+    # 只有出勤事实、没有考勤组成员关系 → 解析不到倍率
+    conn.execute('INSERT INTO attendance_daily_results '
+                 '(tenant_id, employee_id, work_date, worked_minutes) '
+                 "VALUES (?, 1001, '2026-12-05', 600)", (TENANT,))
+    _seed_ot_day(conn, ot={'WEEKDAY': 60})
+    with pytest.raises(ValueError) as excinfo:
+        compute_piece_ot_premium(conn, TENANT, 1001, '2026-12-01',
+                                 '2026-12-31', ds=object())
+    assert str(excinfo.value) == 'PIECE_OT_RATE_MISSING'
+
+
+def test_piece_ot_premium_hourly_rate_mode_skips(conn, monkeypatch):
+    """HOURLY_RATE 回滚口径：不生成加成（加班费仍按小时工资口径）。"""
+    _stub_param_map(monkeypatch, {'attendance_piece_ot_mode': 'HOURLY_RATE'})
+    _seed_ot_config(conn, {'WEEKDAY': 1.5})
+    _seed_ot_day(conn, ot={'WEEKDAY': 120})
+    result = compute_piece_ot_premium(conn, TENANT, 1001, '2026-12-01',
+                                      '2026-12-31', ds=object())
+    assert result['mode'] == 'HOURLY_RATE'
+    assert result['premium'] == 0.0
+    assert result['details'] == []
+
+
+def test_piece_ot_premium_ignores_draft(conn, monkeypatch):
+    _stub_param_map(monkeypatch, {'attendance_piece_ot_mode': 'UNIT_PRICE_ADJUST'})
+    _seed_ot_config(conn, {'WEEKDAY': 1.5})
+    _seed_ot_day(conn, ot={'WEEKDAY': 120}, confirm=False)
+    result = compute_piece_ot_premium(conn, TENANT, 1001, '2026-12-01',
+                                      '2026-12-31', ds=object())
+    assert result['premium'] == 0.0
+
+
+def test_build_piece_ot_premium_lines_dto(conn, monkeypatch):
+    _stub_param_map(monkeypatch, {'attendance_piece_ot_mode': 'UNIT_PRICE_ADJUST'})
+    _seed_ot_config(conn, {'WEEKDAY': 1.5})
+    _seed_ot_day(conn, ot={'WEEKDAY': 120})
+    lines = build_piece_ot_premium_lines(conn, TENANT, '2026-12-01', '2026-12-31',
+                                         [1001, 1002], ds=object())
+    assert lines == [{
+        'employee_id': 1001,
+        'item_code': ITEM_PIECE_OT_PREMIUM,
+        'quantity': 1.0,
+        'unit': 'AMOUNT',
+        'amount': 10.0,
+        'source_type': 'PIECE_RECORD',
+        'source_id': None,
+    }]
