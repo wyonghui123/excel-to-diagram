@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-11 20:48:16.447011
+-- 生成时间: 2026-12-11 22:19:00.748648
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -10543,6 +10543,9 @@ CREATE VIEW IF NOT EXISTS work_order_cost AS SELECT
     AS cost_status,
   COALESCE(wo.cost_finalized_at, datetime('now')) AS as_of,
   wo.cost_finalized_at AS cost_finalized_at,
+  s.total_actual_amount AS finalized_total_amount,
+  s.finalized_at AS finalized_at,
+  s.id AS snapshot_id,
   wo.tenant_id AS tenant_id
 FROM work_orders wo
 LEFT JOIN (
@@ -10573,7 +10576,30 @@ LEFT JOIN (
       AND td.line_category = 'subcontract'
     GROUP BY wop.work_order_id
 ) o ON o.work_order_id = wo.id
+LEFT JOIN work_order_cost_snapshot s
+  ON s.id = (
+      SELECT s2.id FROM work_order_cost_snapshot s2
+      WHERE s2.work_order_id = wo.id
+      ORDER BY s2.id DESC
+      LIMIT 1
+  )
 
+
+-- 工单成本终算快照: 只读：工单终算时冻结的直接成本金额（物料 + 人工 + 外协 + 间接）
+CREATE TABLE IF NOT EXISTS work_order_cost_snapshot (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    work_order_id INTEGER NOT NULL,
+    material_actual_amount REAL NOT NULL,
+    labor_actual_amount REAL NOT NULL,
+    outsourced_actual_amount REAL NOT NULL,
+    overhead_actual_amount REAL NOT NULL,
+    total_actual_amount REAL NOT NULL,
+    source_hash VARCHAR(200) NOT NULL,
+    finalized_at DATETIME NOT NULL,
+    finalized_by VARCHAR(200),
+    tenant_id INTEGER,
+    created_at DATETIME
+)
 
 -- 工单设备: 工单覆盖的设备清单（主设备唯一；工序默认继承主设备）
 CREATE TABLE IF NOT EXISTS work_order_equipments (
@@ -13948,6 +13974,10 @@ CREATE INDEX IF NOT EXISTS idx_work_order_component_work_order ON work_order_com
 CREATE INDEX IF NOT EXISTS idx_work_order_component_item ON work_order_components(component_item_id)
 CREATE INDEX IF NOT EXISTS idx_work_order_components_line_no ON work_order_components(line_no)
 CREATE INDEX IF NOT EXISTS idx_work_order_components_tenant ON work_order_components(tenant_id)
+
+-- Indexes for 工单成本终算快照
+CREATE UNIQUE INDEX IF NOT EXISTS uq_work_order_cost_snapshot_wo_time ON work_order_cost_snapshot(work_order_id, finalized_at)
+CREATE INDEX IF NOT EXISTS idx_work_order_cost_snapshot_tenant ON work_order_cost_snapshot(tenant_id, finalized_at)
 
 -- Indexes for 工单设备
 CREATE INDEX IF NOT EXISTS idx_work_order_equipments_work_order_id ON work_order_equipments(work_order_id)

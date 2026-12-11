@@ -29,6 +29,8 @@ _SERVICES_DIR = os.path.join(
 #: 存量豁免：相对 meta/services 的路径 → 允许的违规类别（只减不增）
 _LEGACY_TASK_DERIVATION = {
     'approval_task_service.py': {'insert'},
+    # origin_key 为 time_entries 采集幂等键（非 tasks 派生），R-TE-7 语义
+    'labor_service.py': {'key'},
     'transport_execution_service.py': {'key'},
     'wave_allocation_service.py': {'insert', 'key'},
     'work_execution_service.py': {'insert', 'key'},

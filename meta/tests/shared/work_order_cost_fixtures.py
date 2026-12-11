@@ -58,7 +58,35 @@ CREATE TABLE vendor_invoice_lines (
     line_type_id INTEGER,
     net_amount REAL
 );
+-- v518 起 work_order_cost 视图 LEFT JOIN 终算快照，子集需有该表（列形状与真源一致）
+CREATE TABLE work_order_cost_snapshot (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    work_order_id INTEGER NOT NULL,
+    material_actual_amount REAL NOT NULL,
+    labor_actual_amount REAL NOT NULL,
+    outsourced_actual_amount REAL NOT NULL,
+    overhead_actual_amount REAL NOT NULL,
+    total_actual_amount REAL NOT NULL,
+    source_hash VARCHAR(200) NOT NULL,
+    finalized_at DATETIME NOT NULL,
+    finalized_by VARCHAR(200),
+    tenant_id INTEGER,
+    created_at DATETIME
+);
 """
+
+#: 真实库中是被视图、但 generated_schema 子集无法建表的引用表（最小列形状占位）
+_AUX_TABLES = """
+CREATE TABLE IF NOT EXISTS receipt_lines (
+    id INTEGER PRIMARY KEY,
+    order_line_id INTEGER
+);
+"""
+
+
+def create_aux_tables(conn):
+    """补齐子集快照里不可用的引用表（receipt_lines 真实库为视图）。"""
+    conn.executescript(_AUX_TABLES)
 
 
 def build():

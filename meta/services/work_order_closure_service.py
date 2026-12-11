@@ -11,6 +11,7 @@
 """
 
 import logging
+from hashlib import sha256
 from typing import Any, Dict, List
 from uuid import uuid4
 
@@ -96,11 +97,13 @@ class WorkOrderClosureService(WorkOrderService):
         cost_finalized_at = work_order.get('cost_finalized_at')
         finalized_by = work_order.get('finalized_by')
         extra_sets: Dict[str, Any] = {'closed_at': occurred}
+        finalized_now = False
         if _blank(cost_finalized_at):
             cost_finalized_at = occurred
             finalized_by = str(actor)[:60] if not _blank(actor) else None
             extra_sets['cost_finalized_at'] = cost_finalized_at
             extra_sets['finalized_by'] = finalized_by
+            finalized_now = True
 
         self._trace(trace_id, rule_key, 'allow',
                     object_type='work_order', object_id=work_order.get('id'),
@@ -112,13 +115,78 @@ class WorkOrderClosureService(WorkOrderService):
                            payload, note or reason)
         self._apply_transition('close', work_order, occurred=occurred,
                                extra_sets=extra_sets)
+        snapshot_id = None
+        if finalized_now:
+            snapshot_id = self._write_cost_snapshot(
+                work_order, cost_finalized_at, finalized_by)
         self._append_change_event(work_order.get('id'), 'state_changed',
                                   {'status': (status, STATUS_CLOSED)})
         return {'id': work_order.get('id'), 'status': STATUS_CLOSED,
                 'closed_at': occurred,
                 'cost_finalized_at': cost_finalized_at,
                 'finalized_by': finalized_by,
+                'cost_snapshot_id': snapshot_id,
                 'already_closed': False}
+
+    def _write_cost_snapshot(self, work_order: Dict[str, Any],
+                             finalized_at: Any,
+                             finalized_by: Any) -> Any:
+        """终算时落一行不可变成本快照（与本方法同一事务）。
+
+        金额口径与 work_order_cost 视图一致：物料 = 组件领料成本，
+        外协 = 委外 PO 发票行净额；人工/间接 P0 固定 0。
+        幂等：同工单同 finalized_at 已有快照则复用（不重算、不覆盖）。
+        """
+        work_order_id = work_order.get('id')
+        existing = self.ds.execute(
+            "SELECT id FROM work_order_cost_snapshot "
+            "WHERE work_order_id = ? AND finalized_at = ? "
+            "ORDER BY id DESC LIMIT 1",
+            [work_order_id, finalized_at]).fetchone()
+        if existing:
+            return existing[0]
+
+        material = float(self.ds.execute(
+            "SELECT COALESCE(SUM(COALESCE(issue_cost_amount, 0)), 0) "
+            "FROM work_order_components WHERE work_order_id = ?",
+            [work_order_id]).fetchone()[0] or 0)
+        outsourced = float(self.ds.execute(
+            "SELECT COALESCE(SUM(COALESCE(vil.net_amount, 0)), 0) "
+            "FROM vendor_invoice_lines vil "
+            "LEFT JOIN receipt_lines rl ON rl.id = vil.receipt_line_id "
+            "JOIN purchase_order_lines pol "
+            "ON pol.id = COALESCE(vil.order_line_id, rl.order_line_id) "
+            "JOIN work_order_operations wop "
+            "ON wop.id = pol.work_order_operation_id "
+            "JOIN type_definitions td ON td.id = pol.line_type_id "
+            "WHERE td.scope_bo = 'purchase_order' AND td.level = 'line' "
+            "AND td.line_category = 'subcontract' "
+            "AND wop.work_order_id = ?",
+            [work_order_id]).fetchone()[0] or 0)
+
+        labor = 0.0
+        overhead = 0.0
+        total = material + labor + outsourced + overhead
+        source_hash = sha256(
+            ('%s|%.6f|%.6f|%.6f|%.6f' % (
+                work_order_id, material, labor, outsourced, overhead)
+             ).encode('utf-8')).hexdigest()
+        tenant_id = work_order.get('tenant_id')
+        self.ds.execute(
+            "INSERT INTO work_order_cost_snapshot "
+            "(work_order_id, material_actual_amount, labor_actual_amount, "
+            " outsourced_actual_amount, overhead_actual_amount, "
+            " total_actual_amount, source_hash, "
+            " finalized_at, finalized_by, tenant_id, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [work_order_id, material, labor, outsourced, overhead, total,
+             source_hash, finalized_at, finalized_by, tenant_id, _now()])
+        row = self.ds.execute(
+            "SELECT id FROM work_order_cost_snapshot "
+            "WHERE work_order_id = ? AND finalized_at = ? "
+            "ORDER BY id DESC LIMIT 1",
+            [work_order_id, finalized_at]).fetchone()
+        return row[0] if row else None
 
     # ------------------------------------------------------------ cancel
 

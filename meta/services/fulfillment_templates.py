@@ -10,7 +10,9 @@
   · 节点 `executor_type` 决定执行通道：`system` → BO Action（`executor_config.action_id`）；
     `human` → 任务收件箱。`executor_config` 只声明，不写业务表（写权经 service）。
   · 动态性分层见设计 §3.1：链内不做任意跳转；`ship` 失败走 `exception` 异常节点，
-    `confirm` / `accept` 用 `decision_actions` 成对声明（approve / reject）。
+    `produce` 未就绪走独立 `produce_exception` 节点（定义层禁止跨块合并，
+    不能与 `ship` 共用同一 `exception`），`confirm` / `accept` 用
+    `decision_actions` 成对声明（approve / reject）。
 """
 
 from __future__ import annotations
@@ -88,6 +90,8 @@ MTO_NODES = [
     _system("ship", 3, "发货", "shipment.ship", target_object="shipments"),
     _system("deliver", 4, "签收", "shipment.deliver", target_object="shipments"),
     _human("exception", 5, "发运异常处置", description="承运商改派 / 重试决策"),
+    _human("produce_exception", 6, "生产异常处置",
+           description="未完工 / 缺料 / 入库不足的补救决策"),
 ]
 
 SERVICE_NODES = [
@@ -125,6 +129,7 @@ TEMPLATES: Dict[str, Dict[str, Any]] = {
         "description": "生产完工 → 拣货 → 发货 → 签收（发运失败转异常处置）",
         "nodes": MTO_NODES,
         "edges": _chain("produce", "pick", "ship", "deliver") + [
+            {"from": "produce", "to": "produce_exception", "when": "failed"},
             {"from": "ship", "to": "exception", "when": "failed"},
         ],
     },

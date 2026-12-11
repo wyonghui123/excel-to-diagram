@@ -191,12 +191,46 @@ def assert_cleared(ds: Any, *, org_id: Any, location_id: Any,
             '在途库位仍有残留，禁止推进过账: %s' % residual)
 
 
+def _deferred_ship_confirm_filter(ds: Any) -> str:
+    """B6 延迟过账期间（hu_exceptions stage='ship_confirm' 未清）的单据
+
+    发货事实已成立但库存尚未出库，此时在途余额为 0、派生量 > 0，
+    对账会整片误报。本条件把这些单据排除在派生量之外。
+    表/列不存在（B6 未上线或旧库）时返回空串，保持原行为。
+    """
+    try:
+        rows = ds.query("PRAGMA table_info(hu_exceptions)", []) or []
+    except Exception:  # noqa: BLE001
+        return ''
+    names = set()
+    for row in rows:
+        if isinstance(row, dict):
+            name = row.get('name')
+        else:
+            try:
+                name = row[1]
+            except (TypeError, IndexError):
+                name = None
+        if name:
+            names.add(str(name))
+    if not {'stage', 'status', 'doc_type', 'doc_id'}.issubset(names):
+        return ''
+    return (
+        " AND NOT EXISTS ("
+        "SELECT 1 FROM hu_exceptions he "
+        "WHERE he.doc_id = d.id "
+        "AND he.doc_type IN ('shipment', 'delivery') "
+        "AND he.stage = 'ship_confirm' "
+        "AND he.status NOT IN ('resolved', 'closed', 'cancelled'))")
+
+
 def reconcile(ds: Any, limit: int = 500,
               reconcile_date: Optional[str] = None) -> List[Dict[str, Any]]:
     """日结校验：`in_transit_qty` 派生值 vs 在途库位实际余额。
 
     **按 (org, transit 库位, 物料) 聚合后再比较**：同一物料可能同时有多张
     在途单，逐单比较会把其他单的数量误判成差异。
+    延迟过账（B6 ship_confirm 未清）的单据不参与派生量，避免整片误报。
 
     只读；返回差异清单（`delta <> 0`）。告警日志由本函数写，
     事件由 `enqueue_mismatch` 入 outbox（调用方负责事务边界）。
@@ -211,8 +245,9 @@ def reconcile(ds: Any, limit: int = 500,
         "AND d.arrived_at IS NULL "
         "AND (d.cancelled_at IS NULL OR d.cancelled_at = '') "
         "AND (d.reversed_at IS NULL OR d.reversed_at = '') "
-        "AND (l.status IS NULL OR l.status <> 'cancelled') "
-        "GROUP BY d.org_id, d.transit_location_id, l.item_id "
+        "AND (l.status IS NULL OR l.status <> 'cancelled')"
+        + _deferred_ship_confirm_filter(ds) +
+        " GROUP BY d.org_id, d.transit_location_id, l.item_id "
         "LIMIT ?")
     try:
         rows = ds.query(sql, [limit])

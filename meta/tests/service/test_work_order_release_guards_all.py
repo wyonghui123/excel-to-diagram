@@ -67,6 +67,11 @@ TABLES = [
     'sla_milestones',
     'tasks',
     'inventory_reservations',
+    # v518 终算快照 + 外协金额聚合所需引用表
+    'work_order_cost_snapshot',
+    'type_definitions',
+    'purchase_order_lines',
+    'vendor_invoice_lines',
 ]
 
 
@@ -74,6 +79,8 @@ TABLES = [
 def ds():
     conn = sqlite3.connect(':memory:', isolation_level=None)
     create_tables(conn, TABLES)
+    # receipt_lines 真实库为视图，子集快照取不到，用最小列形状占位
+    fx.create_aux_tables(conn)
     yield MemDataSource(conn)
     conn.close()
 

@@ -1,0 +1,267 @@
+# -*- coding: utf-8 -*-
+"""P0 验收（research-mto-fulfillment-fusion §9）：成本终算快照 / 在途对账 / produce 闸口。
+
+覆盖：
+  1. 终算写入不可变快照，视图暴露 finalized_*，后续领料只改实时值不改冻结值；
+  2. 重复终算幂等（同一工单只落一行快照）；
+  3. 在途日结差异入 outbox + 建 wms_count 任务，同日重跑不重复建；
+  4. cancelled 工单 produce gate=block 且发射 wo.not_ready_to_ship。
+"""
+
+import sqlite3
+
+import pytest
+
+from meta.core.delivery.transit import TRANSIT_MISMATCH_EVENT
+from meta.services import fulfillment_action_registrations as reg
+from meta.services.delivery_transit_reconcile_service import (
+    build_origin_key,
+    run_reconcile,
+)
+from meta.services.work_order_closure_service import WorkOrderClosureService
+from meta.tests.shared import work_order_cost_fixtures as fx
+from meta.tests.shared.mocks import MemDataSource
+from meta.tests.shared.schema_subset import create_tables
+
+pytestmark = pytest.mark.unit
+
+COST_TABLES = [
+    'work_orders',
+    'service_events',
+    'work_order_components',
+    'work_order_operations',
+    'work_order_permits',
+    'sales_order_schedules',
+    'sla_milestones',
+    'tasks',
+    'inventory_reservations',
+    'time_entries',
+    'type_definitions',
+    'purchase_order_lines',
+    'vendor_invoice_lines',
+    'work_order_cost_snapshot',
+]
+
+TRANSIT_TABLES = ['deliveries', 'delivery_lines', 'inventory_balances', 'tasks']
+
+_seq = {'n': 0}
+
+
+def _next() -> int:
+    _seq['n'] += 1
+    return _seq['n']
+
+
+def _create_cost_view(conn) -> None:
+    """按 yaml 声明生成 work_order_cost 视图（不手抄 SQL）。"""
+    from meta.core.schema_generator import SchemaGenerator
+    from meta.tools.sync_schema import get_all_meta_objects
+
+    for obj in get_all_meta_objects():
+        if getattr(obj, 'id', None) == 'work_order_cost':
+            conn.execute(
+                SchemaGenerator('sqlite').generate_create_table(obj))
+            return
+    raise AssertionError('缺 work_order_cost 声明')
+
+
+@pytest.fixture()
+def cost_ds():
+    conn = sqlite3.connect(':memory:', isolation_level=None)
+    create_tables(conn, COST_TABLES)
+    fx.create_aux_tables(conn)
+    _create_cost_view(conn)
+    yield MemDataSource(conn)
+    conn.close()
+
+
+@pytest.fixture()
+def transit_ds():
+    conn = sqlite3.connect(':memory:', isolation_level=None)
+    create_tables(conn, TRANSIT_TABLES)
+    yield MemDataSource(conn)
+    conn.close()
+
+
+def _work_order(ds, status='Resolved', **extra) -> int:
+    n = _next()
+    row = {
+        'work_order_no': 'WO-P0-%04d' % n,
+        'order_type': 'production',
+        'status': status,
+    }
+    row.update(extra)
+    return ds.insert('work_orders', row)
+
+
+def _component(ds, work_order_id, issued=10, returned=10, cost=0) -> int:
+    return ds.insert('work_order_components', {
+        'work_order_id': work_order_id,
+        'component_item_id': 11,
+        'qty_issued': issued,
+        'qty_returned': returned,
+        'issue_cost_amount': cost,
+    })
+
+
+def test_finalize_writes_snapshot_and_view_exposes_finalized(cost_ds):
+    ds = cost_ds
+    wo = _work_order(ds)
+    _component(ds, wo, cost=120)
+
+    result = WorkOrderClosureService(ds).close_work_order(wo, actor='alice')
+    assert result['already_closed'] is False
+    assert result['cost_snapshot_id']
+
+    snapshot = ds.query(
+        "SELECT * FROM work_order_cost_snapshot WHERE work_order_id = ?", [wo])[0]
+    assert snapshot['material_actual_amount'] == pytest.approx(120)
+    assert snapshot['labor_actual_amount'] == pytest.approx(0)
+    assert snapshot['outsourced_actual_amount'] == pytest.approx(0)
+    assert snapshot['total_actual_amount'] == pytest.approx(120)
+    assert snapshot['finalized_at'] == result['cost_finalized_at']
+    assert snapshot['finalized_by'] == 'alice'
+    assert snapshot['source_hash']
+
+    view = ds.query(
+        "SELECT * FROM work_order_cost WHERE work_order_id = ?", [wo])[0]
+    assert view['material_actual_amount'] == pytest.approx(120)
+    assert view['finalized_total_amount'] == pytest.approx(120)
+    assert view['finalized_at'] == result['cost_finalized_at']
+    assert view['snapshot_id'] == result['cost_snapshot_id']
+
+    # 终算后新增领料：视图实时值变化，冻结快照保持不变
+    _component(ds, wo, issued=5, returned=5, cost=80)
+    view_after = ds.query(
+        "SELECT * FROM work_order_cost WHERE work_order_id = ?", [wo])[0]
+    assert view_after['material_actual_amount'] == pytest.approx(200)
+    assert view_after['finalized_total_amount'] == pytest.approx(120)
+    frozen = ds.query(
+        "SELECT total_actual_amount FROM work_order_cost_snapshot "
+        "WHERE work_order_id = ?", [wo])[0]
+    assert frozen['total_actual_amount'] == pytest.approx(120)
+
+
+def test_repeated_close_keeps_single_snapshot(cost_ds):
+    ds = cost_ds
+    wo = _work_order(ds)
+    _component(ds, wo, cost=90)
+    service = WorkOrderClosureService(ds)
+
+    first = service.close_work_order(wo, actor='alice')
+    second = service.close_work_order(wo, actor='bob')
+
+    assert second['already_closed'] is True
+    assert second['cost_finalized_at'] == first['cost_finalized_at']
+    rows = ds.query(
+        "SELECT id FROM work_order_cost_snapshot WHERE work_order_id = ?", [wo])
+    assert len(rows) == 1
+    assert rows[0]['id'] == first['cost_snapshot_id']
+
+
+def _seed_transit(ds) -> None:
+    delivery_id = ds.insert('deliveries', {
+        'delivery_no': 'DLV-P0-1',
+        'doc_type': 'shipment',
+        'direction': 'outbound',
+        'org_id': 1,
+        'transit_location_id': 5,
+        'transit_mode': 'inventory',
+        'shipped_at': '2026-12-10 08:00:00',
+        'status': 'shipped',
+    })
+    ds.insert('delivery_lines', {
+        'delivery_id': delivery_id,
+        'line_no': 1,
+        'item_id': 11,
+        'planned_qty': 10,
+        'status': 'shipped',
+    })
+
+
+def test_transit_reconcile_enqueues_once_and_reuses_task(transit_ds):
+    ds = transit_ds
+    _seed_transit(ds)
+
+    first = run_reconcile(ds, actor='tester', reconcile_date='2026-12-11')
+    data = first['data']
+    assert data['mismatches'] == 1
+    assert data['events_queued'] == 1
+    assert len(data['tasks']) == 1
+
+    item = {
+        'org_id': 1,
+        'transit_location_id': 5,
+        'item_id': 11,
+        'reconcile_date': '2026-12-11',
+    }
+    tasks = ds.query("SELECT * FROM tasks")
+    assert len(tasks) == 1
+    assert tasks[0]['task_kind'] == 'wms_count'
+    assert tasks[0]['origin_key'] == build_origin_key(item)
+    assert tasks[0]['status'] == 'pending'
+
+    events = ds.query(
+        "SELECT * FROM event_outbox WHERE event_name = ?",
+        [TRANSIT_MISMATCH_EVENT])
+    assert len(events) == 1
+
+    # 同日重跑：outbox 幂等吸收（仍只有一行），任务复用
+    again = run_reconcile(ds, actor='tester', reconcile_date='2026-12-11')
+    assert again['data']['mismatches'] == 1
+    assert again['data']['tasks'][0]['task_id'] == data['tasks'][0]['task_id']
+    assert len(ds.query("SELECT * FROM tasks")) == 1
+    assert len(ds.query(
+        "SELECT * FROM event_outbox WHERE event_name = ?",
+        [TRANSIT_MISMATCH_EVENT])) == 1
+
+    # 次日仍不平：每日事件各记一条，但同一差异任务不重复派生
+    run_reconcile(ds, actor='tester', reconcile_date='2026-12-12')
+    assert len(ds.query(
+        "SELECT * FROM event_outbox WHERE event_name = ?",
+        [TRANSIT_MISMATCH_EVENT])) == 2
+    assert len(ds.query("SELECT * FROM tasks")) == 1
+
+
+class _Cursor:
+    def __init__(self, row=None):
+        self._row = row
+
+    def fetchone(self):
+        return self._row
+
+
+class _FakeDS:
+    """按调用顺序吐预置行（produce 闸口用）。"""
+
+    def __init__(self, rows=None):
+        self.rows = list(rows or [])
+
+    def execute(self, sql, params=()):  # noqa: ARG002
+        if sql.lstrip().upper().startswith('PRAGMA'):
+            return _Cursor(None)
+        return _Cursor(self.rows.pop(0) if self.rows else None)
+
+
+def test_produce_gate_blocks_cancelled_and_emits_event(cost_ds, monkeypatch):
+    ds = cost_ds
+    _component(ds, _work_order(ds, status='Cancelled'), cost=0)
+    cancelled_wo = ds.query(
+        "SELECT id FROM work_orders WHERE status = 'Cancelled'")[0]['id']
+
+    gate = reg._produce_gate(ds, cancelled_wo, 'Cancelled')
+    assert gate == {'gate': 'block', 'reasons': ['wo_cancelled']}
+
+    emitted = []
+    monkeypatch.setattr(reg, '_emit_not_ready_to_ship',
+                        lambda _ds, wo_id: emitted.append(wo_id))
+    fake = _FakeDS(rows=[(cancelled_wo, 'Cancelled', None)])
+    monkeypatch.setattr(reg, '_get_ds', lambda: fake)
+
+    result = reg.work_order_produce_handler(
+        {'source_demand_type': 'sales_order_schedule',
+         'source_demand_id': '1'}, {})
+
+    assert result['success'] is False
+    assert '生产未就绪' in result['message']
+    assert emitted == [cancelled_wo]

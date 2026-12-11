@@ -3,14 +3,20 @@
 # 依据: docs/specs/decision-asset-p0-2026-11-22.md §6 R6 / F15
 #       docs/specs/plan-asset-management-p0-implementation-2026-11-22.md §P0-5
 #
-# [为什么是视图]
-#   成本全部由既有事实汇总，不落第二份账：
+# [为什么是视图 + 终算快照]
+#   运行期成本由既有事实实时汇总（单一事实源，不落第二份账）：
 #     物料实际 = work_order_components.issue_cost_amount 求和
 #     人工工时 = time_entries.minutes 求和（P0 无费率，金额固定 0）
 #     外协实际 = vendor_invoice_line.net_amount 经 PO 行（工序）聚合（工序委外 §9）
 #     间接 = P0 未启用，固定 0（R6：只做直接成本，overhead 不摊）
 #   写模型只有 work_order_components / time_entries 两处，本视图只读。
 #   不设 write_anchor ⇒ 写请求由 READ_ONLY_VIEW 护栏拒绝。
+#
+# [终算快照 —— 冻结的是金额，不是状态位]
+#   work_orders.cost_finalized_at 写入时，由 WorkOrderClosureService 在同一事务
+#   写 work_order_cost_snapshot（不可变，含 source_hash）。视图优先展示快照金额：
+#     finalized_total_amount / finalized_at / snapshot_id
+#   未终算（无快照）时三列为空，运行期金额照常实时聚合，报表用 as_of 标注时点。
 #
 # [F15 成本视图滞后]
 #   cost_status=draft 表示未终算（cost_finalized_at 为空），此时金额可能继续变化；
@@ -42,6 +48,9 @@ view_definition: |
       AS cost_status,
     COALESCE(wo.cost_finalized_at, datetime('now')) AS as_of,
     wo.cost_finalized_at AS cost_finalized_at,
+    s.total_actual_amount AS finalized_total_amount,
+    s.finalized_at AS finalized_at,
+    s.id AS snapshot_id,
     wo.tenant_id AS tenant_id
   FROM work_orders wo
   LEFT JOIN (
@@ -72,6 +81,13 @@ view_definition: |
         AND td.line_category = 'subcontract'
       GROUP BY wop.work_order_id
   ) o ON o.work_order_id = wo.id
+  LEFT JOIN work_order_cost_snapshot s
+    ON s.id = (
+        SELECT s2.id FROM work_order_cost_snapshot s2
+        WHERE s2.work_order_id = wo.id
+        ORDER BY s2.id DESC
+        LIMIT 1
+    )
 
 import_export:
   auto_crud: false
@@ -200,6 +216,24 @@ fields:
     type: datetime
     db_column: cost_finalized_at
     description: 来自 work_orders.cost_finalized_at
+
+  - id: finalized_total_amount
+    name: 终算成本合计
+    type: number
+    db_column: finalized_total_amount
+    description: 终算快照金额（work_order_cost_snapshot.total_amount）；未终算为空
+
+  - id: finalized_at
+    name: 快照时间
+    type: datetime
+    db_column: finalized_at
+    description: 终算快照生成时间；未终算为空
+
+  - id: snapshot_id
+    name: 快照ID
+    type: integer
+    db_column: snapshot_id
+    description: 最新终算快照主键；未终算为空
 
   - id: tenant_id
     name: 租户ID
