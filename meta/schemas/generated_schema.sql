@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-12 05:55:27.426410
+-- 生成时间: 2026-12-12 06:42:10.172125
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -637,6 +637,8 @@ CREATE TABLE IF NOT EXISTS attendance_payroll_inputs (
     exported_by INTEGER,
     org_id INTEGER,
     status VARCHAR(16) NOT NULL CHECK (status IN ('DRAFT', 'READY', 'EXPORTED')),
+    remark VARCHAR(2000),
+    warning_snapshot TEXT,
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -2209,7 +2211,7 @@ CREATE TABLE IF NOT EXISTS control_parameter_defs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code VARCHAR(60) NOT NULL,
     name VARCHAR(100) NOT NULL,
-    domain VARCHAR(200) NOT NULL DEFAULT 'sales' CHECK (domain IN ('sales', 'procurement', 'inventory', 'tolerance', 'platform', 'demand', 'billing', 'document')),
+    domain VARCHAR(200) NOT NULL DEFAULT 'sales' CHECK (domain IN ('sales', 'procurement', 'inventory', 'tolerance', 'platform', 'demand', 'billing', 'document', 'hcm')),
     value_type VARCHAR(200) NOT NULL DEFAULT 'string' CHECK (value_type IN ('bool', 'enum', 'int', 'decimal', 'number', 'string', 'ref')),
     enum_type_id INTEGER,
     target_bo VARCHAR(60),

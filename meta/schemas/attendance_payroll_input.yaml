@@ -273,6 +273,42 @@ fields:
       fieldGroup: 状态
       fieldGroupPosition: 210
 
+  # 批次备注：人工说明（如"含 3 人补发"），导出时随批次留存
+  - id: remark
+    name: 备注
+    type: string
+    db_column: remark
+    nullable: true
+    max_length: 2000
+    description: 批次备注（人工填写，导出后仍可查）
+    semantics:
+      meaning: 批次备注
+      searchable: true
+      data_category: text
+    ui:
+      widget: textarea
+      fieldGroup: 状态
+      fieldGroupPosition: 220
+
+  # 稽核快照：build_payroll_export_payload 每次重建时整体覆盖（系统写，只读）
+  # 结构 {"generated_at": ..., "warnings": [{code, severity, employee_id, detail}]}
+  - id: warning_snapshot
+    name: 稽核快照
+    type: text
+    db_column: warning_snapshot
+    nullable: true
+    description: 生成明细时的稽核结果快照（JSON，每次重建覆盖；系统写、只读）
+    semantics:
+      readonly_always: true
+      meaning: 稽核结果快照
+      data_category: text
+    ui:
+      widget: textarea
+      editable: false
+      readonly: true
+      fieldGroup: 状态
+      fieldGroupPosition: 230
+
   - id: created_at
     name: 创建时间
     type: datetime
