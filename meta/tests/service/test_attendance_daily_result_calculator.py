@@ -28,6 +28,7 @@ from meta.services.attendance_daily_result_calculator import (
     STATUS_NORMAL,
     STATUS_REST,
     calculate_daily_result,
+    recalculate_range,
 )
 
 pytestmark = pytest.mark.unit
@@ -457,6 +458,89 @@ def test_period_closed_blocks_write(conn):
 
     with pytest.raises(ValueError, match='PAYROLL_PERIOD_CLOSED'):
         calculate_daily_result(conn, 1, EMPLOYEE_ID, WORK_DATE)
+
+
+# ---------------------------------------------------------------------------
+# 批量重算入口（N5）
+# ---------------------------------------------------------------------------
+
+def test_recalculate_range_covers_all_days(conn):
+    # 2026-11-30(周一) ~ 2026-12-06(周日)：5 个工作日 + 2 个休息日
+    summary = recalculate_range(conn, 1, [EMPLOYEE_ID], '2026-11-30', '2026-12-06')
+
+    assert summary['employee_count'] == 1
+    assert summary['day_count'] == 7
+    assert summary['processed'] == 7
+    assert summary['failed'] == 0
+    assert summary['skipped'] == 0
+    statuses = {row['work_date']: row['result_status'] for row in summary['results']}
+    assert statuses['2026-12-05'] == STATUS_REST
+    assert statuses['2026-12-06'] == STATUS_REST
+    assert statuses['2026-12-01'] == STATUS_ABSENT
+    assert all(row['calc_version'] == 1 for row in summary['results'])
+    rows = conn.execute(
+        "SELECT COUNT(*) FROM attendance_daily_results").fetchone()
+    assert rows[0] == 7
+
+
+def test_recalculate_range_only_workdays(conn):
+    summary = recalculate_range(
+        conn, 1, [EMPLOYEE_ID], '2026-11-30', '2026-12-06', only_workdays=True)
+
+    assert summary['day_count'] == 7
+    assert summary['processed'] == 5
+    dates = [row['work_date'] for row in summary['results']]
+    assert '2026-12-05' not in dates
+    assert '2026-12-06' not in dates
+
+
+def test_recalculate_range_repeats_increment_version(conn):
+    first = recalculate_range(conn, 1, [EMPLOYEE_ID], '2026-12-01', '2026-12-01')
+    second = recalculate_range(conn, 1, [EMPLOYEE_ID], '2026-12-01', '2026-12-01')
+
+    assert first['results'][0]['calc_version'] == 1
+    assert second['results'][0]['calc_version'] == 2
+
+
+def test_recalculate_range_invalid_range_raises(conn):
+    with pytest.raises(ValueError, match='INVALID_DATE_RANGE'):
+        recalculate_range(conn, 1, [EMPLOYEE_ID], '2026-12-07', '2026-12-01')
+
+
+def test_recalculate_range_skips_other_group(conn):
+    conn.execute("INSERT INTO attendance_groups (id, work_time_system_id, calendar_id, punch_rule_id) "
+                 "VALUES (2, 1, 1, 1)")
+    conn.commit()
+
+    summary = recalculate_range(
+        conn, 1, [EMPLOYEE_ID], '2026-12-01', '2026-12-01', group_id=2)
+
+    assert summary['processed'] == 0
+    assert summary['skipped'] == 1
+
+
+def test_recalculate_range_collects_errors_and_continues(conn):
+    # 12-01 已关账 → 该日失败；其余日期仍重算
+    conn.execute(
+        "INSERT INTO attendance_period_summaries "
+        "(employee_id, period_start, period_end, status) "
+        "VALUES (?, '2026-12-01', '2026-12-01', 'CLOSED')",
+        (EMPLOYEE_ID,))
+    conn.commit()
+
+    summary = recalculate_range(conn, 1, [EMPLOYEE_ID], '2026-12-01', '2026-12-02')
+
+    assert summary['processed'] == 1
+    assert summary['failed'] == 1
+    assert 'PAYROLL_PERIOD_CLOSED' in summary['errors'][0]['error']
+    assert summary['errors'][0]['work_date'] == '2026-12-01'
+
+
+def test_recalculate_range_empty_employee_list(conn):
+    summary = recalculate_range(conn, 1, [], '2026-12-01', '2026-12-02')
+
+    assert summary['employee_count'] == 0
+    assert summary['processed'] == 0
     assert conn.execute(
         "SELECT COUNT(*) FROM attendance_daily_results").fetchone()[0] == 0
 

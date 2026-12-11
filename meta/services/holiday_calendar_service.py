@@ -187,6 +187,12 @@ def resolve_group_day(conn: sqlite3.Connection, tenant_id: int,
     return result
 
 
+def resolve_group_calendar_id(conn: sqlite3.Connection, tenant_id: int,
+                              group_id: int) -> int:
+    """返回考勤组绑定的日历 id（缺失 / 非 ACTIVE → CALENDAR_MISSING）。"""
+    return int(_load_group_calendar(conn, tenant_id, group_id)['id'])
+
+
 def resolve_group_day_type(conn: sqlite3.Connection, tenant_id: int,
                            group_id: int, work_date: Any
                            ) -> Tuple[str, Optional[float]]:

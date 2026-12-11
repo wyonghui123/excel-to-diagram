@@ -27,6 +27,8 @@ from meta.services.holiday_calendar_service import (
     DAY_TYPE_HOLIDAY as _DAY_TYPE_HOLIDAY,
     DAY_TYPE_STATUTORY_HOLIDAY as _DAY_TYPE_STATUTORY,
     DAY_TYPE_WORKDAY as _DAY_TYPE_WORKDAY,
+    list_workdays,
+    resolve_group_calendar_id,
     resolve_group_day_type,
 )
 
@@ -375,3 +377,90 @@ def calculate_daily_result(conn: sqlite3.Connection, tenant_id: int,
             dedupe_suffix=result['calc_version'],
         )
     return result
+
+
+# ---------------------------------------------------------------------------
+# 批量 / 增量重算入口（N5：日结支持批量与增量重算）
+# ---------------------------------------------------------------------------
+
+def recalculate_range(conn: sqlite3.Connection, tenant_id: int,
+                      employee_ids: List[int],
+                      work_date_from: Any, work_date_to: Any,
+                      only_workdays: bool = False,
+                      group_id: Optional[int] = None) -> Dict[str, Any]:
+    """批量重算区间内每个员工的日结果（幂等，可反复执行）。
+
+    Args:
+        employee_ids: 员工 id 列表；空列表直接返回零计数。
+        only_workdays: True 时仅重算计薪工作日（普通工作日 + 调休上班日）。
+        group_id: 非空时仅重算解析到该考勤组的员工，其余计入 ``skipped``。
+
+    Returns:
+        {'employee_count', 'day_count', 'processed', 'failed', 'skipped',
+         'results': [{'employee_id','work_date','result_status','calc_version'}],
+         'errors': [{'employee_id','work_date','error'}]}
+
+    单日失败（规则缺失 / 周期已关账等）不中断批量：错误按员工+日期收集，
+    调用方据此重试或人工处理。调用方负责事务提交。
+    """
+    start_text = str(work_date_from)[:10]
+    end_text = str(work_date_to)[:10]
+    start = date.fromisoformat(start_text)
+    end = date.fromisoformat(end_text)
+    if end < start:
+        raise ValueError('INVALID_DATE_RANGE: %s > %s' % (start_text, end_text))
+
+    all_dates = [(start + timedelta(days=offset)).isoformat()
+                 for offset in range((end - start).days + 1)]
+
+    results: List[Dict[str, Any]] = []
+    errors: List[Dict[str, Any]] = []
+    skipped = 0
+
+    for employee_id in employee_ids:
+        try:
+            resolved_group_id = _resolve_group_id(conn, tenant_id, employee_id, start_text)
+        except ValueError as exc:
+            errors.append({'employee_id': employee_id, 'work_date': start_text,
+                           'error': str(exc)})
+            continue
+        if group_id is not None and resolved_group_id != group_id:
+            skipped += 1
+            continue
+
+        dates = all_dates
+        if only_workdays:
+            try:
+                calendar_id = resolve_group_calendar_id(
+                    conn, tenant_id, resolved_group_id)
+                dates = list_workdays(
+                    conn, tenant_id, calendar_id, start_text, end_text)
+            except ValueError as exc:
+                errors.append({'employee_id': employee_id, 'work_date': start_text,
+                               'error': str(exc)})
+                continue
+
+        for work_date in dates:
+            try:
+                row = calculate_daily_result(
+                    conn, tenant_id, employee_id, work_date)
+            except ValueError as exc:
+                errors.append({'employee_id': employee_id, 'work_date': work_date,
+                               'error': str(exc)})
+                continue
+            results.append({
+                'employee_id': employee_id,
+                'work_date': work_date,
+                'result_status': row['result_status'],
+                'calc_version': row['calc_version'],
+            })
+
+    return {
+        'employee_count': len(employee_ids),
+        'day_count': len(all_dates),
+        'processed': len(results),
+        'failed': len(errors),
+        'skipped': skipped,
+        'results': results,
+        'errors': errors,
+    }
