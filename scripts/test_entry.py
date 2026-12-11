@@ -32,6 +32,7 @@ import sys
 import json
 import time
 import argparse
+import shutil
 import subprocess
 from pathlib import Path
 from datetime import datetime
@@ -211,6 +212,48 @@ def _quarantine_files() -> list:
         if path not in files:
             files.append(path)
     return [str(p) for p in files]
+
+
+def _prune_test_temp(results_dir: Path, max_age_hours: float = 6.0) -> None:
+    """[TEST-EFF P2] 清理 test_temp 中上一轮遗留的临时产物（只动 6 小时前的）。
+
+    背景: pytest 每轮的 basetemp 由 ``_detach_rmtree`` 异步回收, 但被强杀 / 看门狗
+    终止的轮次不会走到回收, 于是 ``tmp_pytest_*`` 目录与其内的 ``tmp*.db`` 逐轮
+    累积（实测 2089 文件 / 594MB, 其中 722 个 tmp*.db、178MB 超过 6 小时）。
+    迁移备份 ``*.bak.*`` 与 per-worker 库同理。
+
+    保守策略: 只匹配 tmp* 前缀 / *.bak.* / worker_* 三类, 只删 6 小时前的, 因此
+    不会误删并发会话正在使用的产物; ``base_test.db`` / ``platform_seed_*`` 等可复用
+    基线缓存不在匹配范围内。
+    """
+    cutoff = time.time() - max_age_hours * 3600
+    removed_files = 0
+    freed = 0
+    try:
+        candidates = list(results_dir.iterdir())
+    except OSError:
+        return
+    for p in candidates:
+        try:
+            if p.stat().st_mtime >= cutoff:
+                continue
+            name = p.name
+            if not (name.startswith('tmp') or name.startswith('worker_') or '.bak.' in name):
+                continue
+            if p.is_dir():
+                for f in p.rglob('*'):
+                    if f.is_file():
+                        freed += f.stat().st_size
+                        removed_files += 1
+                shutil.rmtree(p)
+            else:
+                freed += p.stat().st_size
+                p.unlink()
+                removed_files += 1
+        except OSError:
+            continue
+    if removed_files:
+        print(f'[TEST-TEMP] 清理 {removed_files} 个过期临时文件, 释放 {freed // 1048576}MB')
 
 
 def _detach_rmtree(path: Path) -> None:
@@ -1444,6 +1487,9 @@ def main() -> int:
         PERF_DIR = TEST_DIR / 'performance'
         RESULTS_DIR = PROJECT_ROOT / 'test_temp'
         RESULTS_DIR.mkdir(exist_ok=True)
+
+    # [TEST-EFF P2] 每轮开跑前清一次过期临时产物 (只删 6 小时前的, 不碰并发会话)
+    _prune_test_temp(RESULTS_DIR)
 
     # [P0] 自动分配 AGENT_PORT (避免 3010 默认冲突)
     if args.port is None:
