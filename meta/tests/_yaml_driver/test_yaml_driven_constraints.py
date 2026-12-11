@@ -6,14 +6,14 @@ YAML 元模型驱动测试 - 主入口
     python d:\\filework\\test.py --file meta/tests/_yaml_driver/test_yaml_driven_constraints.py
 
 展开规则:
-    - 每个 yaml (38 个) 都自动展开成 5 个 case:
+    - 每个 yaml (442 个) 都自动展开成 6 个 case:
       test_yaml_object_loadable
       test_table_name_declared
       test_has_at_least_one_field
       test_field_ids_unique
       test_db_columns_unique
       test_persistent_fields_have_db_column
-      test_unique_fields_match_index
+    - test_unique_fields_match_index 为单条聚合断言（不再按对象展开，见函数注释）
     - 加上 4 个全局健康指标 case (no parametrize)
 
 筛选:
@@ -60,7 +60,7 @@ def _yaml_driver_obj_ids():
 
 
 def pytest_generate_tests(metafunc):
-    """为 7 个 *_per_object 测试函数做参数化, 跳过 4 个全局 case"""
+    """为 6 个 *_per_object 测试函数做参数化, 跳过全局 case 与聚合 case"""
     per_object_funcs = {
         "test_yaml_object_loadable",
         "test_table_name_declared",
@@ -68,7 +68,6 @@ def pytest_generate_tests(metafunc):
         "test_field_ids_unique",
         "test_db_columns_unique",
         "test_persistent_fields_have_db_column",
-        "test_unique_fields_match_index",
     }
     if metafunc.function.__name__ in per_object_funcs:
         ids = _yaml_driver_obj_ids()
@@ -150,26 +149,42 @@ def test_persistent_fields_have_db_column(meta_object_id, meta_registry):
     )
 
 
-def test_unique_fields_match_index(meta_object_id, meta_registry):
-    """unique=True 字段应在 indexes 中声明"""
-    obj = meta_registry.get(meta_object_id)
-    if not obj:
-        pytest.skip(f"Object '{meta_object_id}' not in registry")
-    indexed_fields = set()
-    for idx in getattr(obj, "indexes", []) or []:
-        for fid in getattr(idx, "fields", []) or []:
-            indexed_fields.add(fid)
-    bad = []
-    unique_ids = [f.id for f in obj.fields if getattr(f, "unique", False)]
-    assert len(unique_ids) == len(set(unique_ids)), (
-        f"Object '{meta_object_id}' has duplicate unique field ids: {unique_ids}"
-    )
-    for f in obj.fields:
-        if getattr(f, "unique", False) and f.id not in indexed_fields:
-            bad.append(f.id)
-    if bad:
+def test_unique_fields_match_index(meta_registry):
+    """unique=True 字段应在 indexes 中声明（单条聚合断言）
+
+    [TEST-EFF 2026-12-11] 原实现按 442 个 yaml 逐个参数化, 实测 437 条 informational
+    skip（459 个字段）里 435 个是主键字段 ``id`` —— 主键本身就是唯一索引, 无需在
+    ``indexes`` 里重复声明, 该分支对绝大多数对象恒为噪声; 一次全量因此产出 437 条
+    skip 记录, 既掩盖真实信号又增加收集期开销。
+
+    改为单条聚合：主键字段不计入, 其余（code / *_no 等业务唯一键）汇总成一条 skip,
+    重复 unique 字段 id 仍作为硬断言（任一对象违反即失败）。
+    """
+    offenders = {}
+    for oid in _yaml_driver_obj_ids():
+        obj = meta_registry.get(oid)
+        if not obj:
+            continue
+        indexed_fields = set()
+        for idx in getattr(obj, "indexes", []) or []:
+            for fid in getattr(idx, "fields", []) or []:
+                indexed_fields.add(fid)
+        unique_ids = [f.id for f in obj.fields if getattr(f, "unique", False)]
+        duplicates = {fid for fid in unique_ids if unique_ids.count(fid) > 1}
+        assert not duplicates, (
+            f"Object '{oid}' has duplicate unique field ids: {duplicates}"
+        )
+        missing = [
+            fid for fid in unique_ids if fid != "id" and fid not in indexed_fields
+        ]
+        if missing:
+            offenders[oid] = missing
+    if offenders:
+        detail = "; ".join(
+            f"{oid}:{','.join(fids)}" for oid, fids in sorted(offenders.items())
+        )
         pytest.skip(
-            f"Object '{meta_object_id}' unique fields not in indexes (informational): {bad}"
+            f"{len(offenders)} 个对象的 unique 字段未在 indexes 声明 (informational): {detail}"
         )
 
 
