@@ -144,6 +144,26 @@ def _slow_workers() -> int:
     return max(1, min(8, n))
 
 
+def _slow_test_timeout() -> int:
+    """慢车道单用例超时秒数 (TEST_SLOW_TEST_TIMEOUT, 默认 240, 0=关闭)。
+
+    [TEST-EFF P0-7 2026-12-11] 慢车道原来只有「600s 无任何 report 才杀整轮」的
+    心跳看门狗: 单个用例卡在 SQLite 锁/C 层时不会产生 report, 整条车道要空等
+    10 分钟才被终止, 且不区分是哪个用例。改为按用例超时后, 卡住的 worker 由
+    thread 方式打印全部线程栈并 os._exit, xdist 按 --max-worker-restart 预算
+    重启 worker 继续跑剩余用例, 卡点用例被明确记成 failed 而不是整轮无结论。
+
+    取值依据: 同机并发 4 worker 的另一工作树全量时, 最重单用例
+    test_runtime_view_config_engine 实测 156.81s; 240s 留 53% 余量, 既不会
+    把「邻居把机器占满」误判成卡死, 又能让真卡死用例在 4 分钟内出结论。
+    """
+    try:
+        n = int(os.environ.get('TEST_SLOW_TEST_TIMEOUT', '240'))
+    except ValueError:
+        n = 240
+    return max(0, n)
+
+
 def _tree_rss_mb(root_pid: int) -> int:
     """统计 pytest 进程树 RSS(MB); psutil 缺失或进程已退出返回 -1 (不熔断)。"""
     try:
@@ -238,9 +258,20 @@ def build_pytest_cmd(args) -> list:
         # [TEST-EFF P0-2] 重文件独立车道: 全量里 53 个 >=20s 文件占 44% 时间, 与常规文件
         # 同池跑时 --dist=loadfile 的尾部会被单个重文件拖住 (实测 4 worker 跑到 99.9%
         # 后停滞 13 分钟)。拆成 --fast / --slow 两段, 各自独立并行、独立出结果。
+        # [TEST-EFF P0-7 2026-12-11] 用例级分片: slow 车道全部是重文件, 沿用全局
+        # --dist=loadfile 时并行度等于「同时打开的文件数」, 单个 200s 文件独自压住
+        # 一个 worker, 尾部只能干等 (实测 2 worker 全量 2229.87s, 而各文件耗时按
+        # LPT 装箱只需 ~1394s)。改为 --dist=load 后由 xdist 动态派发单用例,
+        # 重文件内部也并行; 前提是写隔离 —— 每个 worker 已有独立的 worker_<id>.db
+        # (base_test.db 快照 + backup, 见 conftest.pytest_configure), 不再共库争锁。
+        # 注意: 这里不加 worker 数, 只改分发粒度; 并发上限仍由 TEST_MAX_WORKERS_SLOW
+        # 控制 (历史 4 worker 共库时尾部锁等待曾把整机拖死)。
         cmd += [str(TEST_DIR), '-n', str(_slow_workers()), '-q', '--tb=short',
                 '-m', 'slow', f'--durations={args.durations}',
-                f'--ignore={PERF_DIR}']
+                f'--ignore={PERF_DIR}', '--dist=load']
+        _slow_timeout = _slow_test_timeout()
+        if _slow_timeout:
+            cmd += [f'--timeout={_slow_timeout}', '--timeout-method=thread']
     elif args.fast:
         # [TEST-EFF P2-3] 快速回归: 跳过 conftest 登记的 slow 文件 (实测 >=55s/文件)
         cmd += [str(TEST_DIR), '-n', str(_max_workers()), '-q', '--tb=short',
