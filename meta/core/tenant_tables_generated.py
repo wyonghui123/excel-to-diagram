@@ -29,6 +29,7 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'attachment_links',
     'attachments',
     'attendance_daily_results',
+    'attendance_exception_appeals',
     'attendance_group_members',
     'attendance_groups',
     'attendance_makeup_requests',

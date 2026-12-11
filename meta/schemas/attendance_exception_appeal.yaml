@@ -1,0 +1,737 @@
+# 考勤异常申诉（attendance_exception_appeal）— HCM 考勤与假勤 V1 扩展
+# 依据: docs/specs/spec-hcm-attendance-leave-2026-12-10.md §2.4 / §4.4 / §12.8 S19
+#
+# 【定位】
+#   员工对已生成的日结果（迟到 / 早退）提出申诉；审批通过后该员工当日该类异常整类免罚
+#   （LATE → late_minutes=0；EARLY → early_leave_minutes=0），随后重算当日日结果。
+#   申诉单本身不写日结果，也不带 waive_minutes（V1 口径：整天整类全免，不做分钟级减免）。
+#
+# 【写入者约束】
+#   - status / approver_id / decided_at / decision_note 是审批实例的本地投影，
+#     唯一写者为审批回调处理器（提交动作只写 DRAFT → SUBMITTED），故 status 无默认值。
+#   - group_id 为提交时的考勤组快照（只读），供审批通过时定位重算范围。
+#   - 状态机: DRAFT → SUBMITTED → APPROVED / REJECTED；APPROVED 不可取消（V1），
+#     取消仅允许 SUBMITTED → CANCELLED。
+#   - 关账保护: 周期汇总已 CLOSED / EXPORTED 的日期不允许审批通过（只允许 OPEN 周期申诉）。
+# ============================================
+
+id: attendance_exception_appeal
+name: 考勤异常申诉
+table_name: attendance_exception_appeals
+description: 考勤异常（迟到 / 早退）申诉单（审批通过后当日该类异常整类免罚并重算日结果）
+display_name_field: id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 考勤异常申诉
+  category: core_entity
+  aliases:
+    - 申诉
+    - 考勤申诉
+    - 异常申诉
+    - attendance exception appeal
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: employee_id
+    name: 员工
+    type: integer
+    db_column: employee_id
+    required: true
+    description: 申诉员工
+    semantics:
+      meaning: 员工引用
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: employee_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{employee_no} - {name}"
+        columns:
+          - field: employee_no
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: employee
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: work_date
+    name: 异常日期
+    type: date
+    db_column: work_date
+    required: true
+    description: 发生考勤异常的日期（YYYY-MM-DD）
+    semantics:
+      meaning: 异常考勤日期
+    ui:
+      widget: date
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: exception_type
+    name: 异常类型
+    type: string
+    db_column: exception_type
+    required: true
+    max_length: 16
+    description: 申诉的日结果异常类型（迟到 / 早退）
+    enum_values:
+      - value: LATE
+        label: 迟到
+        color: warning
+        is_initial: true
+      - value: EARLY
+        label: 早退
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: attendance_appeal_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 申诉异常类型
+      filterable: true
+      filter_type: enum
+      filter_label: 异常类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: group_id
+    name: 考勤组快照
+    type: integer
+    db_column: group_id
+    nullable: true
+    description: 提交时解析到的考勤组（快照，写入后只读）
+    semantics:
+      meaning: 考勤组快照
+      readonly_always: true
+      display:
+        type: association
+        target_type: attendance_group
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: attendance_group
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 考勤组编码
+            width: 140
+          - field: name
+            label: 考勤组名称
+            width: 200
+    ui:
+      widget: select
+      relation: attendance_group
+      editable: false
+      fieldGroup: 申诉信息
+      fieldGroupPosition: 50
+
+  - id: reason
+    name: 申诉事由
+    type: string
+    db_column: reason
+    required: true
+    max_length: 500
+    description: 申诉事由（必填，审批人依据）
+    semantics:
+      meaning: 申诉事由
+    ui:
+      widget: textarea
+      fieldGroup: 申诉信息
+      fieldGroupPosition: 60
+      hidden_in_list: true
+
+  - id: evidence_document_id
+    name: 证明材料
+    type: integer
+    db_column: evidence_document_id
+    nullable: true
+    description: 已提交的证明材料（空=未提交）
+    semantics:
+      meaning: 证明材料文档引用
+      display:
+        type: association
+        target_type: person_document
+        display_field: document_no
+    value_help:
+      source:
+        type: bo
+        target_bo: person_document
+        value_field: id
+        display_field: document_no
+        code_field: document_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{document_no}"
+        columns:
+          - field: document_no
+            label: 文档编号
+            width: 160
+    ui:
+      widget: select
+      relation: person_document
+      clearable: true
+      fieldGroup: 申诉信息
+      fieldGroupPosition: 70
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    description: 申诉状态（attendance_request_status；唯一写者为审批回调，无默认值）
+    enum_values:
+      - value: DRAFT
+        label: 草稿
+        color: info
+      - value: SUBMITTED
+        label: 已提交
+        color: primary
+      - value: APPROVED
+        label: 已通过
+        color: success
+      - value: REJECTED
+        label: 已驳回
+        color: danger
+      - value: CANCELLED
+        label: 已取消
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: attendance_request_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 申诉状态
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+      fieldGroup: 审批
+      fieldGroupPosition: 100
+
+  - id: approver_id
+    name: 审批人
+    type: integer
+    db_column: approver_id
+    nullable: true
+    description: 审批人（审批回调写入，只读）
+    semantics:
+      meaning: 审批人引用
+      readonly_always: true
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: employee_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{employee_no} - {name}"
+        columns:
+          - field: employee_no
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: employee
+      editable: false
+      fieldGroup: 审批
+      fieldGroupPosition: 110
+
+  - id: decided_at
+    name: 审批时间
+    type: datetime
+    db_column: decided_at
+    nullable: true
+    description: 审批决定时间（审批回调写入，只读）
+    semantics:
+      meaning: 审批决定时间
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+      fieldGroup: 审批
+      fieldGroupPosition: 120
+
+  - id: decision_note
+    name: 审批意见
+    type: string
+    db_column: decision_note
+    nullable: true
+    max_length: 500
+    description: 审批意见（审批回调写入，只读）
+    semantics:
+      meaning: 审批意见
+      readonly_always: true
+    ui:
+      widget: textarea
+      editable: false
+      fieldGroup: 审批
+      fieldGroupPosition: 130
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 归属组织；空表示全局
+    semantics:
+      meaning: 归属组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+        placeholder: "全局共享"
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 140
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [employee_id]
+    name: idx_attendance_exception_appeals_employee
+  - fields: [status]
+    name: idx_attendance_exception_appeals_status
+  - fields: [work_date]
+    name: idx_attendance_exception_appeals_work_date
+
+relations:
+  - id: attendance_exception_appeal_to_employee
+    name: 员工
+    type: reference
+    target: employee
+    source_field: employee_id
+    target_field: id
+    cardinality: N:1
+    description: 申诉员工（真外键）
+  - id: attendance_exception_appeal_to_group
+    name: 考勤组
+    type: reference
+    target: attendance_group
+    source_field: group_id
+    target_field: id
+    cardinality: N:1
+    description: 考勤组快照引用（可空；真外键）
+  - id: attendance_exception_appeal_to_approver
+    name: 审批人
+    type: reference
+    target: employee
+    source_field: approver_id
+    target_field: id
+    cardinality: N:1
+    description: 审批人引用（可空；真外键）
+  - id: attendance_exception_appeal_to_document
+    name: 证明材料
+    type: reference
+    target: person_document
+    source_field: evidence_document_id
+    target_field: id
+    cardinality: N:1
+    description: 证明材料引用（可空；真外键）
+  - id: attendance_exception_appeal_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 归属组织引用（可空；真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 考勤异常申诉
+    columns:
+      - field: employee_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: employee
+        display_field: name
+      - field: work_date
+        width: 120
+      - field: exception_type
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: org_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: org
+        display_field: name
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [reason]
+    actions:
+      - id: create
+        label: 新建申诉
+        icon: plus
+        type: primary
+        permission: attendance_exception_appeal:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: work_date
+      order: desc
+  form:
+    title: 考勤异常申诉信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [employee_id, work_date]
+          - fields: [exception_type, group_id]
+      - title: 申诉信息
+        columns:
+          - fields: [reason]
+          - fields: [evidence_document_id]
+      - title: 审批
+        columns:
+          - fields: [status, approver_id]
+          - fields: [decided_at, decision_note]
+  detail:
+    layout: tabs
+    title: 考勤异常申诉详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [employee_id, work_date, exception_type, group_id,
+                 reason, evidence_document_id, org_id]
+      - id: approval
+        label: 审批
+        type: fields
+        fields: [status, approver_id, decided_at, decision_note]
+
+category_config:
+  create_permission: attendance_exception_appeal:create
+  update_permission: attendance_exception_appeal:update
+  delete_permission: attendance_exception_appeal:delete
+  owner_auto_permission: false
+
+# ============================================
+# 审批接线（§12.8 S19：status 为审批实例投影，唯一写者 = 审批回调）
+# ============================================
+approval:
+  table: attendance_exception_appeals
+  amount_fields: []          # 申诉不参与金额分段审批
+  title_prefix: 考勤异常申诉审批
+  id_key: appeal_id
+  approve_permission: attendance_exception_appeal:approve
+  context_object:
+    object_type: attendance_exception_appeal
+  decision_actions:
+    approve: attendance_exception_appeal.approve
+    reject: attendance_exception_appeal.reject
+
+transitions:
+  - action: submit
+    from: [DRAFT]
+    to: SUBMITTED
+    permission: attendance_exception_appeal:submit
+  - action: approve
+    from: [SUBMITTED]
+    to: APPROVED
+  - action: reject
+    from: [SUBMITTED]
+    to: REJECTED
+  - action: cancel
+    from: [SUBMITTED]
+    to: CANCELLED
+    permission: attendance_exception_appeal:cancel
+
+rules:
+  - id: submit_attendance_exception_appeal
+    name: 提交申诉
+    type: state_transition
+    state_field: status
+    from_states: [DRAFT]
+    to_state: SUBMITTED
+    triggers: [before_update]
+    action_ref: "attendance_exception_appeal:submit"
+    ui_hints:
+      label: 提交
+      icon: send
+      confirm_message: "提交后进入审批，同一日期同一异常类型不可重复申诉，确定要提交吗？"
+
+  - id: approve_attendance_exception_appeal
+    name: 申诉通过
+    type: state_transition
+    state_field: status
+    from_states: [SUBMITTED]
+    to_state: APPROVED
+    triggers: [before_update]
+    action_ref: "attendance_exception_appeal:approve"
+    ui_hints:
+      label: 审批通过
+      icon: check_circle
+      highlight: true
+      confirm_message: "通过后当日该类异常整类免罚并重算日结果，确定要通过吗？"
+
+  - id: reject_attendance_exception_appeal
+    name: 申诉驳回
+    type: state_transition
+    state_field: status
+    from_states: [SUBMITTED]
+    to_state: REJECTED
+    triggers: [before_update]
+    action_ref: "attendance_exception_appeal:reject"
+    ui_hints:
+      label: 审批驳回
+      icon: cancel
+      confirm_message: "驳回后日结果保持原判，确定要驳回吗？"
+
+  - id: cancel_attendance_exception_appeal
+    name: 取消申诉
+    type: state_transition
+    state_field: status
+    from_states: [SUBMITTED]
+    to_state: CANCELLED
+    triggers: [before_update]
+    action_ref: "attendance_exception_appeal:cancel"
+    ui_hints:
+      label: 取消
+      icon: cancel
+      confirm_message: "审批中取消将直接关闭该申诉；已通过的申诉不可取消，确定要取消吗？"
+
+action_runtime:
+  - action_ref: attendance_exception_appeal.submit
+    handler: meta.services.attendance_approval_service:appeal_submit_handler
+    description: "提交考勤异常申诉（DRAFT → SUBMITTED；校验重复申诉与周期关账状态）"
+    reason: "status 为审批实例投影（readonly_always），提交须走 CAS 幂等推进；重复校验须与状态推进同事务"
+    permission: attendance_exception_appeal:submit
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        appeal_id: {type: integer}
+        id: {type: integer}
+    output_schema: &appeal_approval_envelope
+      type: object
+      properties:
+        success: {type: boolean}
+        data:
+          type: object
+          properties:
+            new_status: {type: string}
+            request_id: {type: integer}
+            already_applied: {type: boolean}
+        message: {type: string}
+
+  - action_ref: attendance_exception_appeal.approve
+    handler: meta.services.attendance_approval_service:appeal_approve_handler
+    description: "申诉审批通过（SUBMITTED → APPROVED；同事务重算当日日结果，豁免迟到 / 早退）"
+    reason: "免罚依赖日结果重算（计算器读取 APPROVED 申诉豁免该类异常），通用 CRUD 无法原子完成"
+    permission: attendance_exception_appeal:approve
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        appeal_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data:
+          type: object
+          properties:
+            new_status: {type: string}
+            request_id: {type: integer}
+            already_applied: {type: boolean}
+            recalculated: {type: boolean}
+        message: {type: string}
+
+  - action_ref: attendance_exception_appeal.reject
+    handler: meta.services.attendance_approval_service:appeal_reject_handler
+    description: "申诉审批驳回（SUBMITTED → REJECTED；不重算）"
+    reason: "status 为审批实例投影（readonly_always），驳回同样须走 CAS 幂等推进并写审批人投影"
+    permission: attendance_exception_appeal:reject
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        appeal_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema: *appeal_approval_envelope
+
+  - action_ref: attendance_exception_appeal.cancel
+    handler: meta.services.attendance_approval_service:appeal_cancel_handler
+    description: "取消申诉（SUBMITTED → CANCELLED；已通过不可取消）"
+    reason: "取消需 CAS 幂等推进且限定来源状态，通用 CRUD 无法表达条件写"
+    permission: attendance_exception_appeal:cancel
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        appeal_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema: *appeal_approval_envelope

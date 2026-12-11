@@ -138,6 +138,14 @@ CREATE TABLE overtime_records (
     status VARCHAR(16) NOT NULL,
     tenant_id INTEGER NOT NULL DEFAULT 1
 );
+CREATE TABLE attendance_exception_appeals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    work_date DATE NOT NULL,
+    exception_type VARCHAR(16) NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
 CREATE TABLE attendance_daily_results (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     employee_id INTEGER NOT NULL,
@@ -230,6 +238,15 @@ def _add_ot(conn, minutes, status='CONFIRMED', work_date=WORK_DATE):
     conn.commit()
 
 
+def _add_appeal(conn, exception_type, status='APPROVED', work_date=WORK_DATE):
+    conn.execute(
+        "INSERT INTO attendance_exception_appeals "
+        "(employee_id, work_date, exception_type, status) VALUES (?, ?, ?, ?)",
+        (EMPLOYEE_ID, work_date, exception_type, status),
+    )
+    conn.commit()
+
+
 # ---------------------------------------------------------------------------
 # 状态判定
 # ---------------------------------------------------------------------------
@@ -267,6 +284,57 @@ def test_early_leave(conn):
 
     assert result['result_status'] == STATUS_EARLY
     assert result['early_leave_minutes'] == 60
+
+
+def test_late_waived_by_approved_appeal(conn):
+    _add_schedule(conn)
+    _add_punch(conn, '09:30:00', 'IN')
+    _add_punch(conn, '18:00:00', 'OUT')
+    _add_appeal(conn, 'LATE', status='APPROVED')
+
+    result = calculate_daily_result(conn, 1, EMPLOYEE_ID, WORK_DATE)
+
+    assert result['late_minutes'] == 0
+    assert result['result_status'] == STATUS_NORMAL
+
+
+def test_early_leave_waived_by_approved_appeal(conn):
+    _add_schedule(conn)
+    _add_punch(conn, '09:00:00', 'IN')
+    _add_punch(conn, '17:00:00', 'OUT')
+    _add_appeal(conn, 'EARLY', status='APPROVED')
+
+    result = calculate_daily_result(conn, 1, EMPLOYEE_ID, WORK_DATE)
+
+    assert result['early_leave_minutes'] == 0
+    assert result['result_status'] == STATUS_NORMAL
+
+
+def test_appeal_type_is_exclusive(conn):
+    """LATE 申诉不影响早退判定（整天整类全免，不是整天全免）。"""
+    _add_schedule(conn)
+    _add_punch(conn, '09:30:00', 'IN')
+    _add_punch(conn, '17:00:00', 'OUT')
+    _add_appeal(conn, 'LATE', status='APPROVED')
+
+    result = calculate_daily_result(conn, 1, EMPLOYEE_ID, WORK_DATE)
+
+    assert result['late_minutes'] == 0
+    assert result['early_leave_minutes'] == 60
+    assert result['result_status'] == STATUS_EARLY
+
+
+@pytest.mark.parametrize('status', ['DRAFT', 'SUBMITTED', 'REJECTED', 'CANCELLED'])
+def test_unapproved_appeal_does_not_waive(conn, status):
+    _add_schedule(conn)
+    _add_punch(conn, '09:30:00', 'IN')
+    _add_punch(conn, '18:00:00', 'OUT')
+    _add_appeal(conn, 'LATE', status=status)
+
+    result = calculate_daily_result(conn, 1, EMPLOYEE_ID, WORK_DATE)
+
+    assert result['late_minutes'] == 30
+    assert result['result_status'] == STATUS_LATE
 
 
 def test_missing_punch(conn):

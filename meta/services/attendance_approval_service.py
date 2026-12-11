@@ -34,6 +34,12 @@ from meta.services.attendance_makeup_service import (
     reject_makeup_request,
     submit_makeup_request,
 )
+from meta.services.attendance_exception_appeal_service import (
+    approve_appeal,
+    cancel_appeal,
+    reject_appeal,
+    submit_appeal,
+)
 
 ABSENCE_TABLE = 'absence_requests'
 OVERTIME_TABLE = 'overtime_requests'
@@ -632,5 +638,62 @@ def makeup_request_cancel_handler(params, context=None):
             lambda ds: cancel_makeup_request(
                 ds, tenant_id, request_id, (params or {}).get('comment')))
         return _ok(result, '补签申请已取消')
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+
+
+# ---------------------------------------------------------------------------
+# 考勤异常申诉（审批通过时同事务重算日结果，计算器豁免该类异常）
+# ---------------------------------------------------------------------------
+
+def appeal_submit_handler(params, context=None):
+    try:
+        tenant_id = _tenant_id()
+        appeal_id = _record_id(params, 'appeal_id')
+        result = _run_in_transaction(
+            lambda ds: submit_appeal(ds, tenant_id, appeal_id))
+        return _ok(result, '考勤异常申诉已提交')
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+
+
+def appeal_approve_handler(params, context=None):
+    try:
+        tenant_id = _tenant_id()
+        appeal_id = _record_id(params, 'appeal_id')
+        comment = (params or {}).get('comment')
+
+        def _work(ds):
+            approver_id = _approver_employee_id(ds, tenant_id)
+            return approve_appeal(ds, tenant_id, appeal_id, approver_id, comment)
+
+        return _ok(_run_in_transaction(_work), '考勤异常申诉已通过')
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+
+
+def appeal_reject_handler(params, context=None):
+    try:
+        tenant_id = _tenant_id()
+        appeal_id = _record_id(params, 'appeal_id')
+        comment = (params or {}).get('comment')
+
+        def _work(ds):
+            approver_id = _approver_employee_id(ds, tenant_id)
+            return reject_appeal(ds, tenant_id, appeal_id, approver_id, comment)
+
+        return _ok(_run_in_transaction(_work), '考勤异常申诉已驳回')
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+
+
+def appeal_cancel_handler(params, context=None):
+    try:
+        tenant_id = _tenant_id()
+        appeal_id = _record_id(params, 'appeal_id')
+        result = _run_in_transaction(
+            lambda ds: cancel_appeal(
+                ds, tenant_id, appeal_id, (params or {}).get('comment')))
+        return _ok(result, '考勤异常申诉已取消')
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)

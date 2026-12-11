@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-11 09:36:23.355006
+-- 生成时间: 2026-12-11 09:45:21.094015
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -514,6 +514,31 @@ CREATE TABLE IF NOT EXISTS attendance_daily_results (
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
+-- 考勤异常申诉: 考勤异常（迟到 / 早退）申诉单（审批通过后当日该类异常整类免罚并重算日结果）
+CREATE TABLE IF NOT EXISTS attendance_exception_appeals (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    work_date DATETIME NOT NULL,
+    exception_type VARCHAR(16) NOT NULL CHECK (exception_type IN ('LATE', 'EARLY')),
+    group_id INTEGER,
+    reason VARCHAR(500) NOT NULL,
+    evidence_document_id INTEGER,
+    status VARCHAR(16) NOT NULL CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED')),
+    approver_id INTEGER,
+    decided_at DATETIME,
+    decision_note VARCHAR(500),
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
+    FOREIGN KEY (approver_id) REFERENCES employees(id),
+    FOREIGN KEY (evidence_document_id) REFERENCES person_documents(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
 -- 考勤组: 员工考勤组（类型、工时制度、默认班次、日历与打卡规则绑定）
 CREATE TABLE IF NOT EXISTS attendance_groups (
     created_by VARCHAR(200),
@@ -584,6 +609,8 @@ CREATE TABLE IF NOT EXISTS attendance_makeup_requests (
     org_id INTEGER,
     created_at DATETIME,
     updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
     FOREIGN KEY (employee_id) REFERENCES employees(id),
     FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
     FOREIGN KEY (approver_id) REFERENCES employees(id),
@@ -10946,6 +10973,12 @@ CREATE INDEX IF NOT EXISTS idx_attendance_daily_result_status ON attendance_dail
 CREATE INDEX IF NOT EXISTS idx_attendance_daily_results_tenant ON attendance_daily_results(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_daily_results_uid ON attendance_daily_results(uid)
 
+-- Indexes for 考勤异常申诉
+CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_org_id ON attendance_exception_appeals(org_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_employee ON attendance_exception_appeals(employee_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_status ON attendance_exception_appeals(status)
+CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_work_date ON attendance_exception_appeals(work_date)
+
 -- Indexes for 考勤组
 CREATE INDEX IF NOT EXISTS idx_attendance_groups_calendar_id ON attendance_groups(calendar_id)
 CREATE INDEX IF NOT EXISTS idx_attendance_groups_org_id ON attendance_groups(org_id)
@@ -10969,6 +11002,8 @@ CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_org_id ON attendance_m
 CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_employee ON attendance_makeup_requests(employee_id)
 CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_status ON attendance_makeup_requests(status)
 CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_work_date ON attendance_makeup_requests(work_date)
+CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_tenant ON attendance_makeup_requests(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_makeup_requests_uid ON attendance_makeup_requests(uid)
 
 -- Indexes for 薪资输入批次
 CREATE INDEX IF NOT EXISTS idx_attendance_payroll_inputs_org_id ON attendance_payroll_inputs(org_id)

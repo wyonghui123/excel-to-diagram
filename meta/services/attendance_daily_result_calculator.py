@@ -210,6 +210,22 @@ def _load_leave_minutes(conn: sqlite3.Connection, tenant_id: int,
     return int(round(total))
 
 
+def _load_waivers(conn: sqlite3.Connection, tenant_id: int, employee_id: int,
+                  work_date: str) -> Tuple[bool, bool]:
+    """读取已通过申诉的免罚类型（整天整类全免；V1 不做分钟级减免）。
+
+    Returns:
+        (waive_late, waive_early_leave)
+    """
+    rows = conn.execute(
+        'SELECT exception_type FROM attendance_exception_appeals '
+        'WHERE tenant_id=? AND employee_id=? AND work_date=? AND status=?',
+        (tenant_id, employee_id, work_date, 'APPROVED'),
+    ).fetchall()
+    types = {str(row[0]).upper() for row in rows}
+    return 'LATE' in types, 'EARLY' in types
+
+
 def _load_ot_minutes(conn: sqlite3.Connection, tenant_id: int,
                      employee_id: int, work_date: str) -> int:
     row = conn.execute(
@@ -306,6 +322,14 @@ def calculate_daily_result(conn: sqlite3.Connection, tenant_id: int,
             late_minutes = int((first_in - planned_start).total_seconds() // 60)
         if planned_end and last_out and last_out < planned_end:
             early_leave_minutes = int((planned_end - last_out).total_seconds() // 60)
+
+    # 申诉免罚：审批通过的申诉对该日该类异常整类免罚（LATE / EARLY）
+    waive_late, waive_early = _load_waivers(
+        conn, tenant_id, employee_id, str(work_date))
+    if waive_late:
+        late_minutes = 0
+    if waive_early:
+        early_leave_minutes = 0
 
     if day_type in (_DAY_TYPE_STATUTORY, _DAY_TYPE_HOLIDAY):
         absent_minutes = 0
