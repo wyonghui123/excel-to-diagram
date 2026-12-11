@@ -873,6 +873,11 @@ def pytest_runtest_logreport(report):
         return
     progress_file = _get_progress_file()
 
+    # [QUARANTINE] --quarantine 模式下记录已恢复通过的条目, sessionfinish 提示清理
+    if _QUARANTINE_ONLY and report.when == 'call' and report.outcome == 'passed':
+        if report.nodeid in _quarantine_map():
+            _QUARANTINE_RECOVERED.append(report.nodeid)
+
     # [TEST-EFF P2] 首个 report 到达时 controller 已拿到 worker 上报的
     # testscollected；若 collection_finish 没写成功，这里补一次（幂等）。
     _seed_total_from_session()
@@ -995,6 +1000,12 @@ def pytest_runtest_logreport(report):
 
 def pytest_sessionfinish(session, exitstatus):
     _phase_log("sessionfinish(pytest 会话结束)")
+    # [QUARANTINE] --quarantine 复跑里已通过 = 该红点可能已修复, 提示从清单移除
+    if _QUARANTINE_RECOVERED:
+        print('[QUARANTINE] %d 条隔离用例本轮已通过, 可从 meta/tests/quarantine.json 删除:'
+              % len(_QUARANTINE_RECOVERED))
+        for nodeid in _QUARANTINE_RECOVERED[:10]:
+            print('  - %s' % nodeid)
     # [TEST-EFF P2] 只有 controller 写 completed/看板；worker 的 sessionfinish
     # 也曾整份覆盖 progress（lost update）。worker 仍需各自清理 worker_db。
     if not _IS_XDIST_WORKER:
@@ -1537,6 +1548,65 @@ def _layer_markers(filepath: str):
     return _LAYER_DIR_MARKERS.get(parts[0], ())
 
 
+# ─── [QUARANTINE 2026-12-11] 已知失败隔离 ───
+# 全量/slow 车道上长期存在 214 条环境红点 (缺 admin / 403 / 跨仓残留 / 缺表等),
+# 让每轮结果恒定显红, 真回归被淹没。这里按 nodeid 精确隔离:
+#   - 默认: 命中的用例标 skip (原因含分类), 仍计入 Total/S, 但不再产生 F;
+#   - --quarantine: 只跑清单内用例, 用于确认是否已恢复;
+#   - --quarantine 下通过的条目会在 sessionfinish 提示从清单删除。
+# 禁止按文件整包静音: 清单必须逐条 nodeid, 否则会掩盖同文件内的真实回归。
+_QUARANTINE_FILE = Path(__file__).with_name('quarantine.json')
+_QUARANTINE_MAP = None
+_QUARANTINE_ONLY = False
+_QUARANTINE_RECOVERED = []
+
+
+def pytest_addoption(parser):
+    parser.addoption(
+        '--quarantine', action='store_true', default=False,
+        help='只跑 meta/tests/quarantine.json 中的已知失败用例 (默认整轮跳过它们)',
+    )
+
+
+def _quarantine_map():
+    global _QUARANTINE_MAP
+    if _QUARANTINE_MAP is None:
+        try:
+            data = json.loads(_QUARANTINE_FILE.read_text(encoding='utf-8'))
+            _QUARANTINE_MAP = {
+                e['nodeid']: e for e in data.get('entries', []) if e.get('nodeid')
+            }
+        except (OSError, ValueError, KeyError) as e:
+            logger.warning('quarantine 清单不可用: %s', e)
+            _QUARANTINE_MAP = {}
+    return _QUARANTINE_MAP
+
+
+def _apply_quarantine(config, items):
+    global _QUARANTINE_ONLY
+    entries = _quarantine_map()
+    if not entries:
+        return
+    _QUARANTINE_ONLY = bool(config.getoption('quarantine'))
+    if _QUARANTINE_ONLY:
+        items[:] = [i for i in items if i.nodeid in entries]
+        print(f'[QUARANTINE] 只跑清单内 {len(items)} 条已知失败用例')
+        return
+    skipped = 0
+    for item in items:
+        entry = entries.get(item.nodeid)
+        if entry is None:
+            continue
+        item.add_marker(pytest.mark.skip(
+            reason="QUARANTINE[%s] %s" % (
+                entry.get('category', 'other'), entry.get('reason', '')
+            )
+        ))
+        skipped += 1
+    if skipped and not hasattr(config, 'workerinput'):
+        print(f'[QUARANTINE] 跳过 {skipped} 条已知失败用例 (test.py --quarantine 单独复跑)')
+
+
 def pytest_collection_modifyitems(config, items):
     """
     自动为测试添加分层标记
@@ -1593,6 +1663,8 @@ def pytest_collection_modifyitems(config, items):
     _check_raw_sql_in_tests(items)
     # [TEST-EFF P2-3] 给实测慢文件统一补 slow 标记 (--fast 用 -m 'not slow' 跳过)
     _mark_slow_files(items)
+    # [QUARANTINE 2026-12-11] 已知失败隔离 (默认 skip / --quarantine 只跑清单)
+    _apply_quarantine(config, items)
 
 
 # ─── [P0 v3.18+] 调试协议硬阻断 ───

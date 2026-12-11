@@ -90,6 +90,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument('--strict', action='store_true',
                         help='诊断模式: 把 pytest.skip 转为 FAIL, 暴露被 skip 掩盖的真实问题 '
                              '(等价 TEST_STRICT=1, 会把合理环境 skip 也判失败, 不要用于日常回归)')
+    parser.add_argument('--quarantine', action='store_true',
+                        help='隔离清单复跑: 只执行 meta/tests/quarantine.json 里的已知失败用例; '
+                             '默认所有模式下这些用例被跳过')
     return parser.parse_args()
 
 
@@ -170,6 +173,26 @@ def _kill_tree(pid: int) -> None:
         pass
 
 
+def _quarantine_files() -> list:
+    """[QUARANTINE] 从 meta/tests/quarantine.json 提取涉及的文件绝对路径。
+
+    只按清单涉及的文件做收集, 避免为 214 条复跑去扫 25000+ 条的收集期。
+    """
+    try:
+        data = json.loads((TEST_DIR / 'quarantine.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return []
+    files = []
+    for entry in data.get('entries', []):
+        rel = (entry.get('nodeid') or '').split('::')[0]
+        if not rel:
+            continue
+        path = (PROJECT_ROOT / rel).resolve()
+        if path not in files:
+            files.append(path)
+    return [str(p) for p in files]
+
+
 def _detach_rmtree(path: Path) -> None:
     """[TEST-EFF P0-5] 用分离进程异步删除目录。
 
@@ -222,6 +245,12 @@ def build_pytest_cmd(args) -> list:
         # [TEST-EFF P2-3] 快速回归: 跳过 conftest 登记的 slow 文件 (实测 >=55s/文件)
         cmd += [str(TEST_DIR), '-n', str(_max_workers()), '-q', '--tb=short',
                 '-m', 'not slow', f'--ignore={PERF_DIR}']
+    elif args.quarantine:
+        # [QUARANTINE 2026-12-11] 复跑已知失败清单, 确认哪些红点已恢复 (跳过的不再计入 F)
+        q_files = _quarantine_files()
+        if not q_files:
+            return None
+        cmd += q_files + ['-n', '0', '-q', '--tb=short', '--quarantine', '-rs']
     elif args.all:
         # [TEST-EFF P1-9] 全量改 -q: 1.5 万条用例的 -v 输出本身是可观的 I/O/渲染开销
         # [TEST-EFF P2] 并行度默认 2: 4 个 worker 曾在 32GB 机器上把整机推到
@@ -1512,6 +1541,9 @@ def main() -> int:
 
     cmd = build_pytest_cmd(args)
     if cmd is None:
+        if args.quarantine:
+            print('[QUARANTINE] 清单为空或不可读, 无需复跑')
+            return 0
         return show_status()
 
     result = run_pytest(cmd, args)

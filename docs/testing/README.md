@@ -28,6 +28,7 @@
 | 本地快速反馈 / 分片 | L1「唯一入口」+ spec v4.8 | `--profile smoke`（已迁移契约层）/ `--profile pr`（分段跳过 slow）/ `--shard 2/8`（按文件分片） |
 | 只跑本次改动相关的测试 | L1「唯一入口」 | `python d:\filework\test.py --changed [--base HEAD]`（合并 `git diff` 与未跟踪文件；优先用 `.runtime/test_import_index.json` 的 import 关系（含一跳）选测，索引缺失/过期时自动增量重建，失败退化为文件名匹配；未映射到测试时会提示补跑 `--fast`） |
 | 只跑一个文件 | L1「唯一入口」 | `python d:\filework\test.py --file meta/tests/<x>.py`（多文件 `--file` 是同进程串行，**不能作为全量证据**） |
+| 已知红点 / 隔离清单 | `meta/tests/quarantine.json`（nodeid 精确清单） | 所有模式下清单内用例标 skip（计入 Total/S，不再产生 F）；复跑用 `python d:\filework\test.py --quarantine`，本轮通过的条目按提示从清单删除。**禁止按文件整包静音** |
 | 新增测试文件 | L1 用例规范 + L1.5 夹具指南 | 写完后跑 `python scripts/lint_tests.py --max-detail 5` |
 | 新增/修改测试态环境开关 | 本文 §3 + `meta/tests/shared/env_flags.py` 头部注释 | 在 `FLAGS` 加一条 → `python meta/tests/shared/env_flags.py --json` 自查 |
 | 新增「声明内容哈希守卫」/缓存 | `meta/core/declaration_guard.py` 头部注释 + spec §11 v4.5 | 跑 `python scripts/debug/verify/startup_breakdown.py --skip-preflight --json docs/testing/startup-baseline.json` 与基线对比 |
