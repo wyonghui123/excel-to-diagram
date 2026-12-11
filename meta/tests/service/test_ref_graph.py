@@ -16,6 +16,29 @@ pytestmark = pytest.mark.unit
 REAL_SCHEMAS = Path(__file__).resolve().parents[2] / "schemas"
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _fast_yaml():
+    """[TEST-EFF P0-3] 把 ref_graph 的 yaml.safe_load 换成 libyaml 等价实现。
+
+    build_ref_graph 内部两次全量 `yaml.safe_load`（纯 Python SafeLoader，459 个
+    yaml 累计约 26s），而 `meta.core.yaml_compat.safe_load` 用 CSafeLoader，语义
+    等价、实测约 7.7x。这里只替换本模块对 yaml 的引用（monkeypatch 模块全局名），
+    不触碰生产代码，也不影响同进程其他测试文件。module 级 autouse 覆盖本文件
+    全部用例（含临时复制全套 schema 再构建的那例）。
+    """
+    from types import SimpleNamespace
+
+    import meta.tools.ref_graph as _ref_graph
+    from meta.core import yaml_compat
+
+    original = _ref_graph.yaml
+    _ref_graph.yaml = SimpleNamespace(safe_load=yaml_compat.safe_load)
+    try:
+        yield
+    finally:
+        _ref_graph.yaml = original
+
+
 def _copy_real_schemas(tmp_path):
     """把真实 schemas 复制到 tmp，避免污染仓库。"""
     dst = tmp_path / "schemas"
