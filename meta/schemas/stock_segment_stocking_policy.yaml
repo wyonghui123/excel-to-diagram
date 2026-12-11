@@ -1,0 +1,117 @@
+# 库位用途 × 库存段允许矩阵（P1-a）
+# 依据: docs/specs/research-mto-fulfillment-fusion-2026-12-11.md §4.5.5
+#
+# 定位: 配置种子元数据（不是代码常量）。矩阵行的唯一真源在本表；
+#       `meta/core/stocking_type_policy.py` 只读取，不在代码里复制 42 行。
+#       过账前置校验 = 当 (库位用途, 库存段类型) 命中 allowed=0 时拒绝。
+#
+# 缺表/缺行 = 放行（fail-open），避免旧库升级前先崩。
+# 平台配置：无租户维度（各租户共用同一套用途口径），故 tenancy=shared。
+id: stock_segment_stocking_policy
+name: 库位用途库存段策略
+table_name: stock_segment_stocking_policies
+description: 库位用途（stocking_type）× 库存段（stock_segment_type）是否允许存放
+display_name_field: stocking_type
+tenancy: shared
+tenancy_reason: 平台级库存用途口径配置，各租户共用，无租户维度
+
+semantics:
+  meaning: 库位用途与库存段的允许矩阵
+  business_key: [stocking_type, stock_segment_type]
+  aliases:
+    - 库位用途策略
+    - 库存段允许矩阵
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+
+  - id: stocking_type
+    name: 库位用途
+    type: string
+    db_column: stocking_type
+    required: true
+    max_length: 20
+    description: 库位用途（与 locations.stocking_type 同枚举）
+    enum_values:
+      - value: standard
+        label: 标准存储
+      - value: transit
+        label: 在途
+      - value: qc_hold
+        label: 质检冻结
+      - value: receiving
+        label: 收货暂存
+      - value: line_side
+        label: 线边
+      - value: service_van
+        label: 服务车
+      - value: returns
+        label: 退货
+
+  - id: stock_segment_type
+    name: 库存段类型
+    type: string
+    db_column: stock_segment_type
+    required: true
+    max_length: 32
+    description: 库存段类型（与 stock_segment_service.SEGMENT_TYPES 同枚举）
+    enum_values:
+      - value: owned
+        label: 自有
+      - value: project_task
+        label: 项目任务
+      - value: sales_order_line
+        label: 销售订单行
+      - value: supplier_consignment
+        label: 供应商寄售
+      - value: supplier_custody
+        label: 供应商保管
+      - value: customer_owned
+        label: 客户所有
+
+  - id: allowed
+    name: 允许
+    type: boolean
+    db_column: allowed
+    required: true
+    default: 1
+    description: 1 = 该用途库位允许存放该段；0 = 过账拒绝
+
+  - id: remark
+    name: 说明
+    type: string
+    db_column: remark
+    nullable: true
+    max_length: 200
+    description: 策略说明（便于运维理解矩阵意图）
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+
+indexes:
+  - fields: [stocking_type, stock_segment_type]
+    unique: true
+    name: uq_stock_segment_stocking_policy
+  - fields: [stocking_type]
+    name: idx_stock_segment_stocking_policy_type
+
+relations: []
+actions: []
+
+ui_view_config:
+  skip_auto_menu: true

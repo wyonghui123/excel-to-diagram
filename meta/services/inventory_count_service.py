@@ -284,7 +284,8 @@ class InventoryCountService:
         if not _blank(header.get('location_id')):
             sql += 'AND b.location_id = ? '
             params.append(header['location_id'])
-        sql += stocking_scope
+        if stocking_scope:
+            sql += stocking_scope + ' '
         sql += ('ORDER BY b.location_id, b.item_id, b.batch_id, '
                 'b.stock_status')
         balances = self.ds.query(sql, params)

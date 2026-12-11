@@ -387,3 +387,94 @@ def install_inventory(conn, enable=True):
     set_param(conn, 'inventory_allow_negative', '0')
     conn.commit()
     return conn
+
+
+# ----------------------------------------------------------------------
+# [P1-a 2026-12-11] 库位用途（stocking_type）测试替身
+#   raw SQL 集中在此（conftest 只扫描 test_*.py，替身模块不受限）
+# ----------------------------------------------------------------------
+def install_stocking_types(conn):
+    """升级测试替身：locations 加 stocking_type 列 + 段×用途矩阵 42 行。"""
+    import io
+    from contextlib import redirect_stdout
+    from meta.migrations import v519__stocking_type_policy as _v519
+    if 'stocking_type' not in _columns(conn, 'locations'):
+        conn.execute(
+            "ALTER TABLE locations ADD COLUMN stocking_type VARCHAR(20) "
+            "NOT NULL DEFAULT 'standard'")
+    with redirect_stdout(io.StringIO()):
+        _v519._create_policy_table(conn)
+        _v519._seed_policy(conn)
+    conn.commit()
+    return conn
+
+
+def set_location_stocking_type(conn, location_id, stocking_type):
+    conn.execute('UPDATE locations SET stocking_type=? WHERE id=?',
+                 [stocking_type, location_id])
+    conn.commit()
+    return conn
+
+
+def stocking_availability_db(with_stocking=True):
+    """可用量用途过滤专用内存库：4 个用途库位各一行余额。
+
+    standard=10 / transit=5 / service_van=2 / line_side=1。
+    ``with_stocking=False`` 时 locations 无 stocking_type（旧库口径）。
+    """
+    conn = sqlite3.connect(':memory:', isolation_level=None)
+    if with_stocking:
+        conn.executescript(
+            'CREATE TABLE locations (id INTEGER PRIMARY KEY, code TEXT, '
+            '  stocking_type VARCHAR(20));'
+            'CREATE TABLE inventory_balances ('
+            '  id INTEGER PRIMARY KEY AUTOINCREMENT, org_id INTEGER, '
+            '  item_id INTEGER, location_id INTEGER, batch_id INTEGER, '
+            '  stock_status TEXT, qty_on_hand REAL, qty_reserved REAL, '
+            '  stock_segment_type TEXT, project_id INTEGER, '
+            '  project_task_id INTEGER, sales_order_line_id INTEGER, '
+            '  owner_party_id INTEGER, custodian_party_id INTEGER, '
+            '  updated_at TEXT);')
+        conn.executemany(
+            'INSERT INTO locations (id, code, stocking_type) VALUES (?, ?, ?)',
+            [(1, 'WH', 'standard'), (2, 'TR', 'transit'),
+             (3, 'VAN', 'service_van'), (4, 'LINE', 'line_side')])
+    else:
+        conn.executescript(
+            'CREATE TABLE locations (id INTEGER PRIMARY KEY, code TEXT);'
+            'CREATE TABLE inventory_balances ('
+            '  id INTEGER PRIMARY KEY AUTOINCREMENT, org_id INTEGER, '
+            '  item_id INTEGER, location_id INTEGER, batch_id INTEGER, '
+            '  stock_status TEXT, qty_on_hand REAL, qty_reserved REAL, '
+            '  stock_segment_type TEXT, project_id INTEGER, '
+            '  project_task_id INTEGER, sales_order_line_id INTEGER, '
+            '  owner_party_id INTEGER, custodian_party_id INTEGER, '
+            '  updated_at TEXT);')
+        conn.executemany(
+            'INSERT INTO locations (id, code) VALUES (?, ?)',
+            [(1, 'WH'), (2, 'TR'), (3, 'VAN'), (4, 'LINE')])
+    conn.executemany(
+        'INSERT INTO inventory_balances (org_id, item_id, location_id, '
+        ' batch_id, stock_status, qty_on_hand, qty_reserved, '
+        ' stock_segment_type, project_id, project_task_id, '
+        ' sales_order_line_id, owner_party_id, custodian_party_id, '
+        " updated_at) VALUES (?, ?, ?, NULL, 'unrestricted', ?, 0, "
+        " 'owned', 0, 0, 0, 0, 0, '2026-12-11 00:00:00')",
+        [(1, ITEM_ID, 1, 10.0), (1, ITEM_ID, 2, 5.0),
+         (1, ITEM_ID, 3, 2.0), (1, ITEM_ID, 4, 1.0)])
+    conn.commit()
+    return conn
+
+
+def stocking_migration_db(path):
+    """迁移 v519 专用文件库：locations（含 transit 库位）+ inventory_counts。"""
+    conn = sqlite3.connect(str(path))
+    conn.executescript(
+        'CREATE TABLE locations (id INTEGER PRIMARY KEY, code TEXT, '
+        '  location_type TEXT);'
+        'CREATE TABLE inventory_counts (id INTEGER PRIMARY KEY, count_no TEXT);'
+        "INSERT INTO locations (id, code, location_type) VALUES "
+        "  (1, 'TR1', 'transit'), (2, 'WH1', 'warehouse');")
+    conn.commit()
+    conn.close()
+    return str(path)

@@ -27,6 +27,7 @@ from meta.core.metadata_resolver import MetadataResolver
 from meta.core.batch_eligibility import build_predicate, resolve_sort, \
     remaining_shelf_life_days
 from meta.core import stock_status_policy
+from meta.core import stocking_type_policy
 from meta.core.inventory_constants import (
     STATUS_OPEN, STATUS_PARTIALLY_FULFILLED)
 from meta.services.stock_segment_service import DEFAULT_SEGMENT, SEGMENT_COLUMNS
@@ -126,6 +127,7 @@ class StockAvailabilityService:
     def __init__(self, data_source):
         self.ds = data_source
         self._columns: Optional[set] = None
+        self._pickable_ready: Optional[bool] = None
 
     # ------------------------------------------------------------------
     # 聚合可用量
@@ -180,7 +182,8 @@ class StockAvailabilityService:
                 'SELECT MAX(updated_at) AS last_at FROM %s '
                 'WHERE org_id = ? AND item_id = ? '
                 'AND stock_status IN (%s) ' % (BAL_TABLE, placeholders)
-                + clause + scope_sql,
+                + clause + scope_sql
+                + self._pickable_clause('location_id'),
                 [org_id, item_id] + status_params + params + scope_params)
         except Exception as exc:  # noqa: BLE001 - 无法判定时按过期处理
             logger.debug('[stock_availability] 快照新鲜度查询失败: %s', exc)
@@ -202,7 +205,8 @@ class StockAvailabilityService:
                 'SELECT COALESCE(SUM(qty_on_hand), 0) AS total FROM %s '
                 'WHERE org_id = ? AND item_id = ? '
                 'AND stock_status IN (%s) ' % (BAL_TABLE, placeholders)
-                + clause + scope_sql,
+                + clause + scope_sql
+                + self._pickable_clause('location_id'),
                 [org_id, item_id] + status_params + params + scope_params)
         except Exception as exc:  # noqa: BLE001 - 余额表未建时按 0
             logger.debug('[stock_availability] 余额汇总失败: %s', exc)
@@ -220,7 +224,8 @@ class StockAvailabilityService:
             'SELECT COALESCE(SUM(qty_reserved - qty_fulfilled), 0) AS total '
             'FROM %s WHERE org_id = ? AND item_id = ? AND status IN (?, ?) '
             'AND (valid_to IS NULL OR valid_to > ?) '
-            % RESERVATION_TABLE + clause + scope_sql,
+            % RESERVATION_TABLE + clause + scope_sql
+            + self._pickable_clause('location_id'),
             [org_id, item_id, STATUS_OPEN, STATUS_PARTIALLY_FULFILLED,
              MetaRepository.now()] + params + scope_params)
         return _num(rows[0].get('total')) if rows else 0.0
@@ -276,6 +281,7 @@ class StockAvailabilityService:
                                             placeholders)
             + seg_clause
             + ' AND ' + pred_sql
+            + self._pickable_clause('b.location_id')
             + ' AND bt.item_id = ? AND bt.org_id = ?'
         )
         params: List[Any] = ([_to_int(org_id), _to_int(item_id)]
@@ -332,6 +338,7 @@ class StockAvailabilityService:
             'FROM %s WHERE org_id = ? AND item_id = ? '
             'AND stock_status IN (%s)' % (BAL_TABLE, placeholders)
             + clause
+            + self._pickable_clause('location_id')
             + ' GROUP BY location_id '
               'HAVING COALESCE(SUM(qty_on_hand - qty_reserved), 0) > 0'
         )
@@ -352,6 +359,19 @@ class StockAvailabilityService:
     # ------------------------------------------------------------------
     # 内部
     # ------------------------------------------------------------------
+    def _pickable_clause(self, column: str) -> str:
+        """P1-a ⑤：可用量/ATP 按库位用途过滤（仅 standard / line_side）。
+
+        无 ``locations.stocking_type`` 列（旧库 / 最小测试库）时返回空串，
+        保持既有行为，不打断存量测试与升级窗口。
+        """
+        if self._pickable_ready is None:
+            self._pickable_ready = stocking_type_policy.supports_stocking_type(
+                self.ds)
+        if not self._pickable_ready:
+            return ''
+        return ' AND ' + stocking_type_policy.pickable_sql(column)
+
     def _segment_clause(self, segment: Dict[str, Any], prefix: str):
         sql = ' AND ' + ' AND '.join(
             '%s%s = ?' % (prefix, col) for col in SEGMENT_COLUMNS)

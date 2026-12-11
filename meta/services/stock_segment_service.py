@@ -17,6 +17,9 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, Optional
 
+from meta.core.stocking_type_policy import (
+    check_stocking_allowed, location_stocking_type,
+)
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.services.inventory_guard_service import InventoryError
 
@@ -67,6 +70,7 @@ INV_SEGMENT_PARTNER_MISMATCH = 'INV_SEGMENT_PARTNER_MISMATCH'
 INV_CROSS_SEGMENT_DENIED = 'INV_CROSS_SEGMENT_DENIED'
 INV_SO_SEGMENT_DISABLED = 'INV_SO_SEGMENT_DISABLED'
 INV_CONSIGNMENT_OWNER_REQUIRED = 'INV_CONSIGNMENT_OWNER_REQUIRED'
+INV_STOCKING_TYPE_DENIED = 'INV_STOCKING_TYPE_DENIED'
 
 
 def _to_int(value: Any) -> int:
@@ -343,6 +347,25 @@ class StockSegmentService:
                     '供应商保管段不允许携带所有权方/项目/任务/销售订单行',
                     {'segment': normalized})
         return normalized
+
+    def assert_stocking_allowed(self, entry: Dict[str, Any]) -> None:
+        """库位用途 × 库存段允许矩阵校验（P1-a 第 ③ 件）。
+
+        矩阵唯一真源 = 元数据种子 `stock_segment_stocking_policies`；
+        缺表 / 缺行 / 未知用途一律放行（升级期旧库 fail-open，不阻断过账）。
+        ``entry`` 需已过 ``validate_segment``（段类型已归一）。
+        """
+        data = dict(entry or {})
+        seg_type = str(data.get('stock_segment_type') or SEGMENT_OWNED)
+        stocking_type = data.get('stocking_type') or location_stocking_type(
+            self.ds, data.get('location_id'))
+        allowed, context = check_stocking_allowed(
+            self.ds, stocking_type, seg_type)
+        if not allowed:
+            raise InventoryError(
+                INV_STOCKING_TYPE_DENIED,
+                '库位用途 %s 不允许存放库存段 %s'
+                % (context.get('stocking_type'), seg_type), context)
 
     def segment_key(self, segment: Dict[str, Any]) -> Dict[str, Any]:
         """生成余额键/查询键（0 哨兵）。调用前应已 validate。"""

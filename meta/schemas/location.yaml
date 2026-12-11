@@ -177,6 +177,50 @@ fields:
       widget: select
       filterable: true
 
+  # [P1-a 2026-12-11] 库位用途（段×用途允许矩阵的用途轴）
+  #   依据: docs/specs/research-mto-fulfillment-fusion-2026-12-11.md §4.5.5
+  #   盘点默认排除 transit；可用量/ATP 默认只统计 standard / line_side。
+  - id: stocking_type
+    name: 库位用途
+    type: string
+    db_column: stocking_type
+    required: true
+    default: standard
+    max_length: 20
+    description: 库位用途（标准存储/在途/质检冻结/收货暂存/线边/服务车/退货）
+    enum_values:
+      - value: standard
+        label: 标准存储
+        color: success
+        is_initial: true
+      - value: transit
+        label: 在途
+        color: info
+      - value: qc_hold
+        label: 质检冻结
+        color: warning
+      - value: receiving
+        label: 收货暂存
+        color: primary
+      - value: line_side
+        label: 线边
+        color: success
+      - value: service_van
+        label: 服务车
+        color: info
+      - value: returns
+        label: 退货
+        color: danger
+    semantics:
+      meaning: 库位承载库存的用途（决定可放置库存段、是否参与盘点与可用量）
+      filterable: true
+      filter_type: enum
+      filter_label: 库位用途
+      filter_scope: local
+    ui:
+      widget: select
+      filterable: true
+
   # [P0-1 2026-11-22] 位置层级深度：父级为空时 level=1；安装目标仅 site / zone（I3/I4）。
   - id: object_level
     name: 层级深度
@@ -723,6 +767,8 @@ indexes:
     name: idx_location_parent
   - fields: [location_type]
     name: idx_location_type
+  - fields: [stocking_type]
+    name: idx_location_stocking_type
   - fields: [status]
     name: idx_location_status
   - fields: [location_class_id]

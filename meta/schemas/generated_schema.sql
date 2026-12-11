@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-11 22:19:00.748648
+-- 生成时间: 2026-12-11 23:25:32.937055
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -652,9 +652,9 @@ CREATE TABLE IF NOT EXISTS attendance_payroll_input_lines (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     batch_id INTEGER NOT NULL,
     employee_id INTEGER NOT NULL,
-    item_code VARCHAR(32) NOT NULL CHECK (item_code IN ('ATT_WORK_MINUTES', 'ATT_OT_WEEKDAY', 'ATT_OT_REST_DAY', 'ATT_OT_HOLIDAY', 'ATT_NIGHT_SHIFT_ALLOWANCE', 'ATT_SHIFT_ALLOWANCE', 'ATT_FULL_ATTENDANCE', 'LEAVE_PAID_DAYS', 'LEAVE_UNPAID_DAYS', 'LATE_DEDUCTION')),
+    item_code VARCHAR(32) NOT NULL CHECK (item_code IN ('ATT_WORK_MINUTES', 'ATT_OT_WEEKDAY', 'ATT_OT_REST_DAY', 'ATT_OT_HOLIDAY', 'ATT_NIGHT_SHIFT_ALLOWANCE', 'ATT_SHIFT_ALLOWANCE', 'ATT_FULL_ATTENDANCE', 'LEAVE_PAID_DAYS', 'LEAVE_UNPAID_DAYS', 'LATE_DEDUCTION', 'ATT_PIECE_RATE_AMOUNT')),
     quantity REAL NOT NULL DEFAULT 0,
-    unit VARCHAR(16) NOT NULL CHECK (unit IN ('MINUTE', 'HOUR', 'DAY', 'AMOUNT')),
+    unit VARCHAR(16) NOT NULL CHECK (unit IN ('MINUTE', 'HOUR', 'DAY', 'AMOUNT', 'PIECE')),
     amount REAL,
     source_type VARCHAR(32),
     source_id INTEGER,
@@ -846,6 +846,8 @@ CREATE TABLE IF NOT EXISTS attendance_shift_swaps (
     org_id INTEGER,
     created_at DATETIME,
     updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
     FOREIGN KEY (requester_employee_id) REFERENCES employees(id),
     FOREIGN KEY (target_employee_id) REFERENCES employees(id),
     FOREIGN KEY (source_schedule_id) REFERENCES attendance_schedules(id),
@@ -4327,6 +4329,7 @@ CREATE TABLE IF NOT EXISTS inventory_counts (
     status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'counting', 'submitted', 'approved', 'posted', 'cancelled')),
     org_id INTEGER NOT NULL,
     location_id INTEGER,
+    stocking_type VARCHAR(20) CHECK (stocking_type IN ('standard', 'transit', 'qc_hold', 'receiving', 'line_side', 'service_van', 'returns')),
     snapshot_at DATETIME,
     posting_block INTEGER NOT NULL DEFAULT 0,
     tolerance_qty_pct REAL NOT NULL DEFAULT 0,
@@ -4866,6 +4869,7 @@ CREATE TABLE IF NOT EXISTS locations (
     code VARCHAR(50) NOT NULL,
     name VARCHAR(100) NOT NULL,
     location_type VARCHAR(200) NOT NULL CHECK (location_type IN ('site', 'warehouse', 'zone', 'bin', 'supplier_site', 'transit')),
+    stocking_type VARCHAR(20) NOT NULL DEFAULT 'standard' CHECK (stocking_type IN ('standard', 'transit', 'qc_hold', 'receiving', 'line_side', 'service_van', 'returns')),
     object_level INTEGER,
     is_virtual INTEGER NOT NULL DEFAULT 0,
     serials_allowed INTEGER NOT NULL DEFAULT 0,
@@ -5948,6 +5952,38 @@ CREATE TABLE IF NOT EXISTS person_skills (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40)
+)
+
+-- 计件记录: 计件产量事实（单价快照 + 服务端计算金额；期间计件工资率读时派生）
+CREATE TABLE IF NOT EXISTS piece_rate_records (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    work_date DATETIME NOT NULL,
+    org_id INTEGER,
+    item_id INTEGER,
+    process_code VARCHAR(64),
+    work_order_id INTEGER,
+    time_entry_id INTEGER,
+    source_type VARCHAR(16) NOT NULL DEFAULT 'MANUAL' CHECK (source_type IN ('MES', 'WORK_REPORT', 'MANUAL')),
+    origin_key VARCHAR(120) NOT NULL,
+    good_qty REAL NOT NULL,
+    defect_qty REAL NOT NULL DEFAULT 0,
+    unit_price REAL NOT NULL,
+    amount REAL NOT NULL,
+    minutes INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'CONFIRMED', 'REVERSED')),
+    reversal_of_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (work_order_id) REFERENCES work_orders(id),
+    FOREIGN KEY (time_entry_id) REFERENCES time_entries(id)
 )
 
 -- 岗位: 岗位主数据（HCM），任职与权限集绑定的锚点
@@ -8758,6 +8794,17 @@ CREATE TABLE IF NOT EXISTS sourcing_rule_lines (
     FOREIGN KEY (supplier_party_id) REFERENCES parties(id)
 )
 
+-- 库位用途库存段策略: 库位用途（stocking_type）× 库存段（stock_segment_type）是否允许存放
+CREATE TABLE IF NOT EXISTS stock_segment_stocking_policies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    stocking_type VARCHAR(20) NOT NULL CHECK (stocking_type IN ('standard', 'transit', 'qc_hold', 'receiving', 'line_side', 'service_van', 'returns')),
+    stock_segment_type VARCHAR(32) NOT NULL CHECK (stock_segment_type IN ('owned', 'project_task', 'sales_order_line', 'supplier_consignment', 'supplier_custody', 'customer_owned')),
+    allowed INTEGER NOT NULL DEFAULT 1,
+    remark VARCHAR(200),
+    created_at DATETIME,
+    updated_at DATETIME
+)
+
 -- 存储条件: 仓储温区与湿度条件模板
 CREATE TABLE IF NOT EXISTS storage_conditions (
     created_by VARCHAR(200),
@@ -11153,6 +11200,8 @@ CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_target ON attendance_shift
 CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_source_schedule ON attendance_shift_swaps(source_schedule_id)
 CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_status ON attendance_shift_swaps(status)
 CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_work_date ON attendance_shift_swaps(work_date)
+CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_tenant ON attendance_shift_swaps(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_shift_swaps_uid ON attendance_shift_swaps(uid)
 
 -- Indexes for 工时制度
 CREATE INDEX IF NOT EXISTS idx_attendance_work_time_systems_org_id ON attendance_work_time_systems(org_id)
@@ -12366,6 +12415,7 @@ CREATE INDEX IF NOT EXISTS idx_locations_calendar_id ON locations(calendar_id)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_location_code ON locations(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_location_parent ON locations(parent_id)
 CREATE INDEX IF NOT EXISTS idx_location_type ON locations(location_type)
+CREATE INDEX IF NOT EXISTS idx_location_stocking_type ON locations(stocking_type)
 CREATE INDEX IF NOT EXISTS idx_location_status ON locations(status)
 CREATE INDEX IF NOT EXISTS idx_locations_class ON locations(location_class_id)
 CREATE INDEX IF NOT EXISTS idx_location_warehouse_role ON locations(warehouse_role, status)
@@ -12663,6 +12713,17 @@ CREATE INDEX IF NOT EXISTS idx_person_skill_expiry ON person_skills(expiry_date)
 CREATE UNIQUE INDEX IF NOT EXISTS uk_person_skill_holder_skill_acquired ON person_skills(tenant_id, holder_party_id, skill_id, acquired_date)
 CREATE INDEX IF NOT EXISTS idx_person_skills_tenant ON person_skills(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_person_skills_uid ON person_skills(uid)
+
+-- Indexes for 计件记录
+CREATE INDEX IF NOT EXISTS idx_piece_rate_records_employee_id ON piece_rate_records(employee_id)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_records_org_id ON piece_rate_records(org_id)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_records_item_id ON piece_rate_records(item_id)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_records_time_entry_id ON piece_rate_records(time_entry_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_piece_rate_origin ON piece_rate_records(tenant_id, origin_key)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_employee_date ON piece_rate_records(employee_id, work_date)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_work_order ON piece_rate_records(work_order_id)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_records_tenant ON piece_rate_records(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_piece_rate_records_uid ON piece_rate_records(uid)
 
 -- Indexes for 岗位
 CREATE UNIQUE INDEX IF NOT EXISTS idx_position_code ON position(tenant_id, code)
@@ -13452,6 +13513,10 @@ CREATE INDEX IF NOT EXISTS idx_sourcing_line_source_org ON sourcing_rule_lines(s
 CREATE INDEX IF NOT EXISTS idx_sourcing_line_supplier ON sourcing_rule_lines(supplier_party_id)
 CREATE INDEX IF NOT EXISTS idx_sourcing_rule_lines_tenant ON sourcing_rule_lines(tenant_id)
 
+-- Indexes for 库位用途库存段策略
+CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_segment_stocking_policy ON stock_segment_stocking_policies(stocking_type, stock_segment_type)
+CREATE INDEX IF NOT EXISTS idx_stock_segment_stocking_policy_type ON stock_segment_stocking_policies(stocking_type)
+
 -- Indexes for 存储条件
 CREATE UNIQUE INDEX IF NOT EXISTS idx_storage_condition_code ON storage_conditions(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_storage_condition_status ON storage_conditions(status)
@@ -13976,8 +14041,9 @@ CREATE INDEX IF NOT EXISTS idx_work_order_components_line_no ON work_order_compo
 CREATE INDEX IF NOT EXISTS idx_work_order_components_tenant ON work_order_components(tenant_id)
 
 -- Indexes for 工单成本终算快照
-CREATE UNIQUE INDEX IF NOT EXISTS uq_work_order_cost_snapshot_wo_time ON work_order_cost_snapshot(work_order_id, finalized_at)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_work_order_cost_snapshot_wo_time ON work_order_cost_snapshot(tenant_id, work_order_id, finalized_at)
 CREATE INDEX IF NOT EXISTS idx_work_order_cost_snapshot_tenant ON work_order_cost_snapshot(tenant_id, finalized_at)
+CREATE INDEX IF NOT EXISTS idx_work_order_cost_snapshot_tenant ON work_order_cost_snapshot(tenant_id)
 
 -- Indexes for 工单设备
 CREATE INDEX IF NOT EXISTS idx_work_order_equipments_work_order_id ON work_order_equipments(work_order_id)

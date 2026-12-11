@@ -253,6 +253,36 @@ fields:
         target_type: location
         display_field: name
 
+  # [P1-a 2026-12-11] 盘点范围按库位用途收窄（矩阵口径见 location.stocking_type）。
+  #   空 = 默认口径：排除 transit（在途库位不参与普通盘点）。
+  - id: stocking_type
+    name: 盘点库位用途
+    type: string
+    db_column: stocking_type
+    nullable: true
+    max_length: 20
+    description: 盘点范围库位用途；空 = 默认排除在途（transit）
+    enum_values:
+      - value: standard
+        label: 标准存储
+      - value: transit
+        label: 在途
+      - value: qc_hold
+        label: 质检冻结
+      - value: receiving
+        label: 收货暂存
+      - value: line_side
+        label: 线边
+      - value: service_van
+        label: 服务车
+      - value: returns
+        label: 退货
+    semantics:
+      meaning: 按库位用途限定盘点范围
+      filterable: true
+      filter_type: enum
+      filter_label: 盘点库位用途
+
   - id: snapshot_at
     name: 快照时间
     type: datetime
