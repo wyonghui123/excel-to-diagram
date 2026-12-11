@@ -19,6 +19,7 @@
 """
 import glob
 import os
+import re
 import sys
 
 import pytest
@@ -40,6 +41,16 @@ def _load(bo_id):
     with open(os.path.join(_SCHEMA_DIR, bo_id + '.yaml'), 'r',
               encoding='utf-8') as f:
         return yaml.safe_load(f)
+
+
+_TABLE_NAME_LINE = re.compile(r'^table_name\s*:\s*([^\s#]+)', re.MULTILINE)
+
+
+def _declared_table_name(path):
+    """只取 schema 顶层 table_name（不整文件 yaml 解析）。"""
+    with open(path, 'r', encoding='utf-8') as f:
+        match = _TABLE_NAME_LINE.search(f.read())
+    return match.group(1).strip('"\'') if match else None
 
 
 def _field(schema, field_id):
@@ -520,7 +531,11 @@ def test_lane_no_duplicate_guard():
 # 不得重复建表
 # ────────────────────────────────────────
 def test_no_duplicate_transport_rate_tables():
-    """运价必须落在 pricing 引擎表上，禁止再建 transport_* 运价表。"""
+    """运价必须落在 pricing 引擎表上，禁止再建 transport_* 运价表。
+
+    [TEST-EFF 2026-12-12] 原先对全量 schemas 逐个 yaml.safe_load（500+ 文件，
+    单例约 26s），改为只读首行 table_name 声明（轻量正则），断言口径不变。
+    """
     forbidden_tables = {
         'transport_charge_types',
         'transport_rate_offerings',
@@ -530,9 +545,7 @@ def test_no_duplicate_transport_rate_tables():
     for path in glob.glob(os.path.join(_SCHEMA_DIR, '*.yaml')):
         if os.path.basename(path).startswith('_'):
             continue
-        with open(path, 'r', encoding='utf-8') as f:
-            schema = yaml.safe_load(f) or {}
-        table = schema.get('table_name')
+        table = _declared_table_name(path)
         if table in forbidden_tables:
             found.add(table)
     assert not found, '运价表重复建设: {0}'.format(sorted(found))

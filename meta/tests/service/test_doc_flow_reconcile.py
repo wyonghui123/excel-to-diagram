@@ -102,31 +102,75 @@ def isolated_env(tmp_path, monkeypatch):
     _clear_data_source_cache_for_testing()
 
 
-@pytest.fixture
-def dbs(tmp_path):
-    """(应用业务库, 平台库) —— 两个独立 SQLite 文件。"""
-    app_ds = get_data_source("sqlite", database=str(tmp_path / "biz.db"))
-    platform_ds = get_data_source("sqlite", database=str(tmp_path / "platform.db"))
-    return app_ds, platform_ds
-
-
-@pytest.fixture
-def ready_env(dbs):
-    """BO 建表 + 边表/视图 + 规则表 + 默认规则 + 源行（qty=100）。"""
-    app_ds, platform_ds = dbs
+@pytest.fixture(scope="module")
+def _doc_flow_bare_templates(tmp_path_factory):
+    """只有两 BO 物理表（未启用 doc_flow）的模板：边表缺失用例的基线。"""
+    base = tmp_path_factory.mktemp("doc_flow_reconcile_bare")
+    app_path, platform_path = base / "biz.db", base / "platform.db"
     source, target = _register_bos()
     from meta.core.schema_generator import sync_schema_from_meta
-    sync_schema_from_meta(app_ds, [source, target])
-    ensure_doc_flow_edge_tables(app_ds)
-    ensure_doc_flow_rule_table(platform_ds)
-    upsert_rules(platform_ds, [{
-        "rule_id": RULE_ID, "source_bo": SOURCE_BO, "target_bo": TARGET_BO,
-    }])
-    app_ds.insert("df_rc_sales_lines", {
-        "id": 1, "order_no": "SO-1", "item_name": "物料A",
-        "quantity": 100.0, "unit": "PCS", "status": "open",
-    })
-    return app_ds, platform_ds
+    app_ds = get_data_source("sqlite", database=str(app_path))
+    platform_ds = get_data_source("sqlite", database=str(platform_path))
+    try:
+        sync_schema_from_meta(app_ds, [source, target])
+        platform_ds.execute("SELECT 1")  # 确保平台库文件落盘
+    finally:
+        app_ds.disconnect()
+        platform_ds.disconnect()
+    return app_path, platform_path
+
+
+@pytest.fixture(scope="module")
+def _doc_flow_templates(tmp_path_factory, _doc_flow_bare_templates):
+    """边表/视图 + 规则表/默认规则 + 源行（qty=100）只建一次，用例复制模板。
+
+    [TEST-EFF 2026-12-12] 原先每个用例重建（setup 约 0.3–0.8s/例 × 33 例），
+    改为模板 + SQLite backup 拷贝，用例间仍是独立库文件。
+    """
+    from meta.tests.shared.db_schema import copy_sqlite_file
+
+    base = tmp_path_factory.mktemp("doc_flow_reconcile_tpl")
+    app_path, platform_path = base / "biz.db", base / "platform.db"
+    bare_app, bare_platform = _doc_flow_bare_templates
+    copy_sqlite_file(bare_app, app_path)
+    copy_sqlite_file(bare_platform, platform_path)
+    app_ds = get_data_source("sqlite", database=str(app_path))
+    platform_ds = get_data_source("sqlite", database=str(platform_path))
+    try:
+        ensure_doc_flow_edge_tables(app_ds)
+        ensure_doc_flow_rule_table(platform_ds)
+        upsert_rules(platform_ds, [{
+            "rule_id": RULE_ID, "source_bo": SOURCE_BO, "target_bo": TARGET_BO,
+        }])
+        app_ds.insert("df_rc_sales_lines", {
+            "id": 1, "order_no": "SO-1", "item_name": "物料A",
+            "quantity": 100.0, "unit": "PCS", "status": "open",
+        })
+    finally:
+        app_ds.disconnect()
+        platform_ds.disconnect()
+    return app_path, platform_path
+
+
+@pytest.fixture
+def dbs(tmp_path, _doc_flow_bare_templates):
+    """(应用业务库, 平台库) —— 从「仅两 BO 表」模板复制两个独立库文件。"""
+    from meta.tests.shared.db_schema import copy_sqlite_template
+
+    app_path, platform_path = _doc_flow_bare_templates
+    return (copy_sqlite_template(app_path, tmp_path / "biz.db"),
+            copy_sqlite_template(platform_path, tmp_path / "platform.db"))
+
+
+@pytest.fixture
+def ready_env(tmp_path, _doc_flow_templates):
+    """(应用业务库, 平台库) —— 从「已启用 doc_flow」模板复制，再注册 BO。"""
+    from meta.tests.shared.db_schema import copy_sqlite_template
+
+    app_path, platform_path = _doc_flow_templates
+    _register_bos()
+    return (copy_sqlite_template(app_path, tmp_path / "biz.db"),
+            copy_sqlite_template(platform_path, tmp_path / "platform.db"))
 
 
 # ---------------------------------------------------------------------------

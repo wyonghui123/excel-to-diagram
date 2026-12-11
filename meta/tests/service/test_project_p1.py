@@ -22,6 +22,7 @@
 """
 import logging
 import os
+import shutil
 import sqlite3
 import sys
 
@@ -523,9 +524,22 @@ def _build_project_db(path):
     return path
 
 
+@pytest.fixture(scope='module')
+def _project_db_template(tmp_path_factory):
+    """9 张表 + 播种的建库模板（模块内只建一次）。
+
+    [TEST-EFF 2026-12-12] 原先每个 360 用例都走一遍 YAML → DDL + 播种
+    （约 0.7–2.0s/例），改为模板 + 文件拷贝，用例间仍是独立库文件。
+    """
+    path = _build_project_db(
+        tmp_path_factory.mktemp('p1_overview_tpl') / 'p1_overview.db')
+    return path
+
+
 @pytest.fixture()
-def overview(tmp_path):
-    path = _build_project_db(tmp_path / 'p1_overview.db')
+def overview(tmp_path, _project_db_template):
+    path = tmp_path / 'p1_overview.db'
+    shutil.copyfile(str(_project_db_template), str(path))
     ds = get_data_source('sqlite', database=str(path))
     try:
         yield ProjectOverviewService(ds), path
