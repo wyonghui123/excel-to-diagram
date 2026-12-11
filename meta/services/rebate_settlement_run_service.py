@@ -18,7 +18,11 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.metadata_resolver import MetadataResolver
-from meta.core.action_kernel import inject_user_context
+from meta.core.action_kernel import (
+    failure as _fail,
+    inject_user_context,
+    success as _ok,
+)
 from meta.services.rebate_accrual_service import RebateAccrualService
 from meta.services.rebate_settlement_service import (
     CALENDAR_TABLE,
@@ -32,14 +36,6 @@ from meta.services.rebate_volume_service import RebateVolumeService
 
 RUN_TABLE = MetadataResolver.table_name('rebate_settlement_run', 'rebate_settlement_run')
 SETTLEMENT_TYPES = ('partial', 'final', 'delta')
-
-
-def _ok(data: Any, message: str) -> Dict[str, Any]:
-    return {'success': True, 'data': data, 'message': message}
-
-
-def _fail(message: str, code: str) -> Dict[str, Any]:
-    return {'success': False, 'data': None, 'message': message, 'code': code}
 
 
 class RebateSettlementRunService:

@@ -20,11 +20,11 @@ from typing import Any, Dict
 from meta.core.action_kernel import (
     ActionSpec,
     consume_confirmation,
-    failure,
+    failure as _fail,
     inject_user_context,
     release_confirmation,
     resolve_target_id,
-    success,
+    success as _ok,
 )
 from meta.services.customer_invoice_service import (
     CustomerInvoiceError,
@@ -51,14 +51,6 @@ _INVOICE_SPEC = ActionSpec(
     id_params=('invoice_id', 'source_doc_id', 'source_id'),
     missing_id_code='INVALID_ARGUMENT',
 )
-
-
-def _ok(data: Any, message: str) -> Dict[str, Any]:
-    return success(data, message)
-
-
-def _fail(message: str, code: str) -> Dict[str, Any]:
-    return failure(message, code)
 
 
 def _domain_failure(exc: CustomerInvoiceError) -> Dict[str, Any]:

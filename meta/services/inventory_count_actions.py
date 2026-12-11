@@ -13,19 +13,15 @@
 import logging
 from typing import Any, Dict
 
-from meta.core.action_kernel import inject_user_context
+from meta.core.action_kernel import (
+    failure as _fail,
+    inject_user_context,
+    success as _ok,
+)
 from meta.services.inventory_count_service import InventoryCountService
 from meta.services.inventory_guard_service import InventoryError
 
 logger = logging.getLogger(__name__)
-
-
-def _ok(data: Any, message: str) -> Dict[str, Any]:
-    return {'success': True, 'data': data, 'message': message}
-
-
-def _fail(message: str, code: str) -> Dict[str, Any]:
-    return {'success': False, 'data': None, 'message': message, 'code': code}
 
 
 def _count_id(params: Dict[str, Any]) -> Any:

@@ -25,25 +25,40 @@ LEVEL_NONE = 'none'
 LEVEL_MINOR = 'minor'
 LEVEL_MAJOR = 'major'
 
-#: minor 上限（含）；超过即 major
+#: minor 上限兜底值（含）；运行期以控制参数 `contract.redline.minor_max_ratio` 为准
 MINOR_MAX_RATIO = 0.1
 
+#: 偏离阈值参数编码（domain=platform，播种见 v510 迁移）
+PARAM_MINOR_MAX_RATIO = 'contract.redline.minor_max_ratio'
+
 _LEVEL_RANK = {LEVEL_NONE: 0, LEVEL_MINOR: 1, LEVEL_MAJOR: 2}
+
+
+def _minor_max_ratio(ds) -> float:
+    """读取 minor 上限；缺表 / 非数字 / 越界（<=0 或 >1）→ 兜底 0.1。"""
+    try:
+        from meta.core.parameter_reader import read_parameter
+        value = float(read_parameter(ds, PARAM_MINOR_MAX_RATIO, MINOR_MAX_RATIO))
+    except Exception:  # noqa: BLE001 - 参数不可用不得阻断红线比对
+        return MINOR_MAX_RATIO
+    return value if 0 < value <= 1 else MINOR_MAX_RATIO
 
 
 def _as_text(value: Any) -> str:
     return '' if value is None else str(value)
 
 
-def _deviation_level(ratio: float) -> str:
+def _deviation_level(ratio: float,
+                     minor_max_ratio: float = MINOR_MAX_RATIO) -> str:
     if ratio <= 0:
         return LEVEL_NONE
-    if ratio <= MINOR_MAX_RATIO:
+    if ratio <= minor_max_ratio:
         return LEVEL_MINOR
     return LEVEL_MAJOR
 
 
-def diff(base_text: Any, target_text: Any) -> Dict[str, Any]:
+def diff(base_text: Any, target_text: Any,
+         minor_max_ratio: float = MINOR_MAX_RATIO) -> Dict[str, Any]:
     """字符级比对，返回 {segments, change_ratio, deviation_level}。"""
     base = _as_text(base_text)
     target = _as_text(target_text)
@@ -65,7 +80,7 @@ def diff(base_text: Any, target_text: Any) -> Dict[str, Any]:
     return {
         'segments': segments,
         'change_ratio': change_ratio,
-        'deviation_level': _deviation_level(change_ratio),
+        'deviation_level': _deviation_level(change_ratio, minor_max_ratio),
     }
 
 
@@ -133,6 +148,7 @@ def compare_versions(ds, contract_id: Any,
     previous = _load_previous_published(ds, contract_id, version.get('id'))
     target_map = _load_snapshots(ds, version.get('id'))
     base_map = _load_snapshots(ds, previous.get('id')) if previous else {}
+    minor_max_ratio = _minor_max_ratio(ds)
 
     clauses: List[Dict[str, Any]] = []
     distribution = {LEVEL_NONE: 0, LEVEL_MINOR: 0, LEVEL_MAJOR: 0}
@@ -149,7 +165,7 @@ def compare_versions(ds, contract_id: Any,
             segments: List[Dict[str, str]] = []
             op = 'unchanged' if clause_code in target_map else 'removed'
         else:
-            result = diff(base_text, target_text)
+            result = diff(base_text, target_text, minor_max_ratio)
             level = result['deviation_level']
             ratio = result['change_ratio']
             segments = result['segments']

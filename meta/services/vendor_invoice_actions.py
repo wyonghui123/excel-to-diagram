@@ -22,11 +22,11 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.action_kernel import (
     ActionSpec,
-    failure,
+    failure as _fail,
     inject_user_context,
     resolve_target_id,
     run as run_action,
-    success,
+    success as _ok,
 )
 from meta.services.vendor_invoice_match_service import (
     VendorInvoiceError,
@@ -43,14 +43,6 @@ _SPEC = ActionSpec(
     id_params=('invoice_id', 'id', 'source_doc_id'),
     missing_id_code='VI_NOT_FOUND',
 )
-
-
-def _ok(data: Any, message: str) -> Dict[str, Any]:
-    return success(data, message)
-
-
-def _fail(message: str, code: str) -> Dict[str, Any]:
-    return failure(message, code)
 
 
 def _invoice_id(params: Dict[str, Any]) -> Any:

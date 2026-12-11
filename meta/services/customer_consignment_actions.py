@@ -11,6 +11,10 @@
 import logging
 from typing import Any, Dict
 
+from meta.core.action_kernel import (
+    failure as _fail,
+    success,
+)
 from meta.services.customer_consignment_service import (
     CustomerConsignmentError,
     CustomerConsignmentService,
@@ -34,11 +38,8 @@ def _blank(value: Any) -> bool:
 
 
 def _ok(data: Any, message: str) -> Dict[str, Any]:
-    return {'success': True, 'data': data, 'message': message, 'code': 'OK'}
-
-
-def _fail(message: str, code: str) -> Dict[str, Any]:
-    return {'success': False, 'data': None, 'message': message, 'code': code}
+    # 薄包装：本模块成功回执固定带 code='OK'，与 action_kernel.success 默认形状不同。
+    return success(data, message, code='OK')
 
 
 def _service() -> CustomerConsignmentService:

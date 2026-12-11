@@ -14,8 +14,7 @@
   · 单日重算  → attendance_daily_result_calculator.calculate_daily_result
 """
 
-from typing import Any, Dict
-
+from meta.core.action_kernel import failure_from_exception, success
 from meta.services.attendance_daily_result_calculator import calculate_daily_result
 from meta.services.attendance_payroll_export_service import (
     build_payroll_lines,
@@ -72,17 +71,6 @@ def _current_user_id() -> int:
         return 0
 
 
-def _ok(result: Dict[str, Any], message: str) -> Dict[str, Any]:
-    return {'success': True, 'data': dict(result), 'message': message}
-
-
-def _fail(exc: Exception) -> Dict[str, Any]:
-    text = str(exc) or exc.__class__.__name__
-    head = text.split(':', 1)[0].strip()
-    code = head if head.isupper() and ' ' not in head else 'ATTENDANCE_OPS_FAILED'
-    return {'success': False, 'message': text, 'code': code}
-
-
 # ---------------------------------------------------------------------------
 # 1) 周期汇总关账
 # ---------------------------------------------------------------------------
@@ -111,9 +99,9 @@ def period_summary_close_handler(params, context=None):
                 org_id=int(row[4]) if row[4] is not None else None,
             )
 
-        return _ok(_run_in_transaction(_work), '考勤周期已关账')
+        return success(dict(_run_in_transaction(_work)), '考勤周期已关账')
     except Exception as exc:  # noqa: BLE001 - 动作统一转失败信封
-        return _fail(exc)
+        return failure_from_exception(exc, 'ATTENDANCE_OPS_FAILED')
 
 
 # ---------------------------------------------------------------------------
@@ -127,9 +115,9 @@ def payroll_batch_build_handler(params, context=None):
         batch_id = _record_id(params, 'attendance_payroll_input_id')
         result = _run_in_transaction(
             lambda ds: build_payroll_lines(ds, tenant_id, batch_id))
-        return _ok(result, '薪资输入明细已生成')
+        return success(dict(result), '薪资输入明细已生成')
     except Exception as exc:  # noqa: BLE001
-        return _fail(exc)
+        return failure_from_exception(exc, 'ATTENDANCE_OPS_FAILED')
 
 
 # ---------------------------------------------------------------------------
@@ -145,9 +133,9 @@ def payroll_batch_export_handler(params, context=None):
             lambda ds: export_payroll_batch(
                 ds, tenant_id, batch_id,
                 exported_by=_current_user_id() or None))
-        return _ok(result, '薪资输入批次已导出')
+        return success(dict(result), '薪资输入批次已导出')
     except Exception as exc:  # noqa: BLE001
-        return _fail(exc)
+        return failure_from_exception(exc, 'ATTENDANCE_OPS_FAILED')
 
 
 # ---------------------------------------------------------------------------
@@ -170,6 +158,6 @@ def daily_result_recalculate_handler(params, context=None):
                 raise ValueError('DAILY_RESULT_NOT_FOUND')
             return calculate_daily_result(ds, tenant_id, int(row[0]), str(row[1]))
 
-        return _ok(_run_in_transaction(_work), '日考勤结果已重算')
+        return success(dict(_run_in_transaction(_work)), '日考勤结果已重算')
     except Exception as exc:  # noqa: BLE001
-        return _fail(exc)
+        return failure_from_exception(exc, 'ATTENDANCE_OPS_FAILED')

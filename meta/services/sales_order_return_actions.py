@@ -54,7 +54,11 @@ _HEADER_COPY_FIELDS = (
 #: 从原行复制的字段（金额与折扣额单独处理）
 _LINE_COPY_FIELDS = ('item_id', 'customer_item_code', 'description', 'uom_id',
                      'tax_code_id', 'tax_rate_percent')
-from meta.core.action_kernel import inject_user_context
+from meta.core.action_kernel import (
+    failure as _fail,
+    inject_user_context,
+    success as _ok,
+)
 from meta.core.tenant_sql_guard import tenant_condition
 
 #: 退货动作涉及的租户表（常量的 ``_table`` 后缀供租户护栏识别统一作用域封装）。
@@ -109,14 +113,6 @@ def _dec(value: Any) -> Decimal:
         return Decimal(str(value))
     except (InvalidOperation, TypeError, ValueError):
         return Decimal('0')
-
-
-def _ok(data: Any, message: str) -> Dict[str, Any]:
-    return {'success': True, 'data': data, 'message': message}
-
-
-def _fail(message: str, code: str) -> Dict[str, Any]:
-    return {'success': False, 'data': None, 'message': message, 'code': code}
 
 
 class _ActionAbort(Exception):

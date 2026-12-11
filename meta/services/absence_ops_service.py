@@ -13,8 +13,9 @@ absence_accrual_service，不重复实现计算逻辑：
   · 到期处理  → expire_ledger
 """
 
-from typing import Any, Dict, Optional
+from typing import Optional
 
+from meta.core.action_kernel import failure_from_exception, success
 from meta.services.absence_accrual_service import (
     apply_carryover,
     expire_ledger,
@@ -76,17 +77,6 @@ def _optional_int(params, key: str) -> Optional[int]:
         return None
 
 
-def _ok(result: Dict[str, Any], message: str) -> Dict[str, Any]:
-    return {'success': True, 'data': dict(result), 'message': message}
-
-
-def _fail(exc: Exception) -> Dict[str, Any]:
-    text = str(exc) or exc.__class__.__name__
-    head = text.split(':', 1)[0].strip()
-    code = head if head.isupper() and ' ' not in head else 'ABSENCE_OPS_FAILED'
-    return {'success': False, 'message': text, 'code': code}
-
-
 # ---------------------------------------------------------------------------
 # 1) 本期应计
 # ---------------------------------------------------------------------------
@@ -103,9 +93,9 @@ def accrual_run_handler(params, context=None):
 
         message = '应计完成：发放 {0} 条，跳过 {1} 条'.format(
             result['granted_count'], result['skipped_count'])
-        return _ok(result, message)
+        return success(dict(result), message)
     except Exception as exc:  # noqa: BLE001 - 动作统一转失败信封
-        return _fail(exc)
+        return failure_from_exception(exc, 'ABSENCE_OPS_FAILED')
 
 
 # ---------------------------------------------------------------------------
@@ -124,9 +114,9 @@ def accrual_carryover_handler(params, context=None):
 
         message = '结转完成：结转 {0} 人，跳过 {1} 人'.format(
             result['carried_count'], result['skipped_count'])
-        return _ok(result, message)
+        return success(dict(result), message)
     except Exception as exc:  # noqa: BLE001 - 动作统一转失败信封
-        return _fail(exc)
+        return failure_from_exception(exc, 'ABSENCE_OPS_FAILED')
 
 
 # ---------------------------------------------------------------------------
@@ -144,6 +134,6 @@ def accrual_expire_handler(params, context=None):
             ds, tenant_id, as_of_date=as_of, plan_ids=[plan_id]))
 
         message = '到期处理完成：过期 {0} 条'.format(result['expired_count'])
-        return _ok(result, message)
+        return success(dict(result), message)
     except Exception as exc:  # noqa: BLE001 - 动作统一转失败信封
-        return _fail(exc)
+        return failure_from_exception(exc, 'ABSENCE_OPS_FAILED')

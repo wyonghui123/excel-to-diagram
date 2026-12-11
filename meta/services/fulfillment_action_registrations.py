@@ -19,6 +19,7 @@ import json
 import logging
 from typing import Any, Dict, Optional
 
+from meta.core.action_kernel import success
 from meta.core.db_path import get_meta_db_path
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 
@@ -65,10 +66,14 @@ def _work_order_service(ds):
 
 
 def _ok(data: Dict[str, Any], message: str = "") -> Dict[str, Any]:
-    return {"success": True, "data": data, "message": message}
+    # 薄包装：始终输出 message 键（含空串），不能直接用 success()（空串会被省略）。
+    payload = success(data)
+    payload["message"] = message
+    return payload
 
 
 def _err(message: str) -> Dict[str, Any]:
+    # 保留原形状：失败回执无 code 键（对外可见），换成 failure() 会新增 code。
     return {"success": False, "data": None, "message": message}
 
 

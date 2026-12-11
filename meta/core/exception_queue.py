@@ -31,7 +31,14 @@ EXC_TABLE = 'hu_exceptions'
 
 PENDING_STATUSES = ('pending', 'retrying')
 
+#: 重试上限兜底值；运行期以控制参数 `platform.exception.max_attempts` 为准
 MAX_ATTEMPTS = 3
+
+#: 单次扫描批量兜底值；运行期以控制参数 `platform.exception.retry_batch_size` 为准
+DEFAULT_RETRY_BATCH_SIZE = 100
+
+PARAM_MAX_ATTEMPTS = 'platform.exception.max_attempts'
+PARAM_RETRY_BATCH_SIZE = 'platform.exception.retry_batch_size'
 
 #: error_code -> handler(row)；写操作一律经 _HANDLERS_LOCK
 HANDLERS: Dict[str, Callable[[Dict[str, Any]], Any]] = {}
@@ -287,13 +294,29 @@ def get_handlers() -> Dict[str, Callable[[Dict[str, Any]], Any]]:
         return dict(HANDLERS)
 
 
+def _read_positive_int(ds, code: str, default: int) -> int:
+    """读取正整数控制参数；缺表 / 非数字 / <=0 → default。
+
+    队列的重试上限与批量属运维口径（spec-reversal-exception-hardening §11），
+    播种在 control_parameter_defs，代码只留兜底值。
+    """
+    try:
+        from meta.core.parameter_reader import read_parameter
+        value = int(read_parameter(ds, code, default))
+    except Exception:  # noqa: BLE001 - 参数不可用不得阻断重试
+        return default
+    return value if value > 0 else default
+
+
 class HuExceptionRetryWorker:
     """后台 daemon thread: 扫 hu_exceptions 未决行，按注册的 handler 有界重试。"""
 
-    def __init__(self, data_source, interval_sec: int = 60, batch_size: int = 100):
+    def __init__(self, data_source, interval_sec: int = 60,
+                 batch_size: Optional[int] = None):
         self._ds = data_source
         self._interval = interval_sec
         self._batch_size = batch_size
+        self._max_attempts: Optional[int] = None
         self._running = False
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
@@ -306,6 +329,15 @@ class HuExceptionRetryWorker:
         }
         self._stats_lock = threading.Lock()
 
+    def _resolve_limits(self):
+        """首次扫描前解析控制参数（拿到即缓存，运行期改参数需重启 worker）。"""
+        if self._batch_size is None:
+            self._batch_size = _read_positive_int(
+                self._ds, PARAM_RETRY_BATCH_SIZE, DEFAULT_RETRY_BATCH_SIZE)
+        if self._max_attempts is None:
+            self._max_attempts = _read_positive_int(
+                self._ds, PARAM_MAX_ATTEMPTS, MAX_ATTEMPTS)
+
     def start(self):
         if self._running:
             logger.warning('HuExceptionRetryWorker already running')
@@ -315,8 +347,8 @@ class HuExceptionRetryWorker:
         self._thread = threading.Thread(
             target=self._worker, daemon=True, name='hu-exception-retry-worker')
         self._thread.start()
-        logger.info('HuExceptionRetryWorker started: interval=%ds batch_size=%d',
-                    self._interval, self._batch_size)
+        logger.info('HuExceptionRetryWorker started: interval=%ds batch_size=%s',
+                    self._interval, self._batch_size or 'auto')
 
     def stop(self):
         self._running = False
@@ -341,10 +373,11 @@ class HuExceptionRetryWorker:
     def _scan_and_retry(self):
         if not self._ds:
             return
+        self._resolve_limits()
         rows = self._ds.query(
             'SELECT * FROM hu_exceptions WHERE status IN (?, ?) '
             'AND retry_count < ? ORDER BY id ASC LIMIT ?',
-            ['pending', 'retrying', MAX_ATTEMPTS, self._batch_size])
+            ['pending', 'retrying', self._max_attempts, self._batch_size])
         if not rows:
             return
 
@@ -363,7 +396,7 @@ class HuExceptionRetryWorker:
             if result.get('ok'):
                 with self._stats_lock:
                     self._stats['resolved'] += 1
-            elif int(row.get('retry_count') or 0) + 1 >= MAX_ATTEMPTS:
+            elif int(row.get('retry_count') or 0) + 1 >= self._max_attempts:
                 HuExceptionService(self._ds).give_up(row['id'], result.get('error'))
                 with self._stats_lock:
                     self._stats['gave_up'] += 1

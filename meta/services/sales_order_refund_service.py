@@ -25,6 +25,10 @@ from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Optional
 
+from meta.core.action_kernel import (
+    failure as _fail,
+    success as _ok,
+)
 from meta.core.tenant_context import current_tenant_id
 
 logger = logging.getLogger(__name__)
@@ -74,14 +78,6 @@ def _dec(value: Any) -> Decimal:
         return Decimal(str(value))
     except (InvalidOperation, TypeError, ValueError):
         return Decimal('0')
-
-
-def _ok(data: Any, message: str) -> Dict[str, Any]:
-    return {'success': True, 'data': data, 'message': message}
-
-
-def _fail(message: str, code: str) -> Dict[str, Any]:
-    return {'success': False, 'data': None, 'message': message, 'code': code}
 
 
 def _tenant() -> int:

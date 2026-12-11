@@ -19,6 +19,7 @@
 import sqlite3
 from typing import Any, Dict, Optional
 
+from meta.core.action_kernel import failure_from_exception, success
 from meta.services.absence_calc_service import (
     on_request_approved,
     on_request_cancelled,
@@ -475,14 +476,12 @@ def _approver_employee_id(conn, tenant_id: int):
 
 
 def _ok(result: Dict[str, Any], message: str) -> Dict[str, Any]:
-    return {'success': True, 'data': dict(result), 'message': message}
+    # 薄包装：保留 dict(result) 复制语义（action_kernel.success 不复制入参）。
+    return success(dict(result), message)
 
 
 def _fail(exc: Exception) -> Dict[str, Any]:
-    text = str(exc) or exc.__class__.__name__
-    head = text.split(':', 1)[0].strip()
-    code = head if head.isupper() and ' ' not in head else 'APPROVAL_FAILED'
-    return {'success': False, 'message': text, 'code': code}
+    return failure_from_exception(exc, 'APPROVAL_FAILED')
 
 
 def absence_request_submit_handler(params, context=None):

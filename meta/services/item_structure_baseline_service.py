@@ -28,6 +28,8 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from meta.core.action_kernel import failure as _fail
+
 logger = logging.getLogger(__name__)
 
 STRUCTURE_TABLE = 'item_structures'
@@ -435,10 +437,6 @@ def _baseline_id(params: Mapping[str, Any]) -> Any:
     if value in (None, ''):
         value = params.get('id')
     return value
-
-
-def _fail(message: str, code: str) -> Dict[str, Any]:
-    return {'success': False, 'data': None, 'message': message, 'code': code}
 
 
 def check_drift_handler(params: Mapping[str, Any],

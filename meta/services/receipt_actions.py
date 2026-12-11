@@ -42,7 +42,11 @@ SCHEDULE_KINDS = ('delivery', 'service')
 #: 服务行判定唯一口径（P-RET-11）：服务退货不走退运，走红字采购发票
 SERVICE_ITEM = 'service'
 PENDING_STATUSES = ('planned', 'confirmed')
-from meta.core.action_kernel import inject_user_context
+from meta.core.action_kernel import (
+    failure as _fail,
+    inject_user_context,
+    success as _ok,
+)
 
 
 
@@ -52,15 +56,6 @@ def _blank(value: Any) -> bool:
 
 def _receipt_id(params: Dict[str, Any]) -> Any:
     return params.get('receipt_id') or params.get('id')
-
-
-def _ok(data: Any, message: str) -> Dict[str, Any]:
-    return {'success': True, 'data': data, 'message': message}
-
-
-def _fail(message: str, code: str) -> Dict[str, Any]:
-    return {'success': False, 'data': None, 'message': message, 'code': code}
-
 
 
 def _set_user_context() -> None:

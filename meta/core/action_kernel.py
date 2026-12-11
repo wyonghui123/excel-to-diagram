@@ -91,6 +91,23 @@ def failure(message: str, code: Optional[str] = None, **extra: Any) -> Dict[str,
     return payload
 
 
+def failure_from_exception(exc: BaseException, fallback: str = DEFAULT_ERROR_CODE,
+                           **extra: Any) -> Dict[str, Any]:
+    """异常 → 失败回执：优先取异常文本首个大写片段作为错误码。
+
+    约定（各领域服务的历史口径）：`str(exc)` 形如 `CODE: 详情` 时，首段全大写
+    且不含空格则视为错误码，否则回退 `fallback`。收拢原 20+ 个服务文件各自
+    复刻的 `_fail(exc)` 推导逻辑，避免兜底码散落。
+    """
+    text = str(exc) or exc.__class__.__name__
+    head = text.split(':', 1)[0].strip()
+    code = head if head.isupper() and ' ' not in head else fallback
+    payload = failure(text, code, **extra)
+    # 历史 `_fail(exc)` 口径只有 success/message/code 三键，保持逐字节等价
+    payload.pop('data', None)
+    return payload
+
+
 def inject_user_context(request_obj: Any = None) -> bool:
     """把当前请求用户写入 BO 框架上下文；无上下文时静默跳过。
 

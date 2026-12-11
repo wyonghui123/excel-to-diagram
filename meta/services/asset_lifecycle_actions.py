@@ -23,7 +23,11 @@
 import logging
 from typing import Any, Dict
 
-from meta.core.action_kernel import inject_user_context
+from meta.core.action_kernel import (
+    failure as _fail,
+    inject_user_context,
+    success as _ok,
+)
 from meta.services.asset_lifecycle_service import (
     AssetLifecycleError,
     AssetLifecycleService,
@@ -57,14 +61,6 @@ def _as_bool(value: Any) -> bool:
     if value is None:
         return False
     return str(value).strip().lower() in ('1', 'true', 'yes', 'y', 'on')
-
-
-def _ok(data: Any, message: str) -> Dict[str, Any]:
-    return {'success': True, 'data': data, 'message': message}
-
-
-def _fail(message: str, code: str) -> Dict[str, Any]:
-    return {'success': False, 'data': None, 'message': message, 'code': code}
 
 
 def _service() -> AssetLifecycleService:

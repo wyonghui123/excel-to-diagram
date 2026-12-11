@@ -11,7 +11,11 @@
 import logging
 from typing import Any, Dict
 
-from meta.core.action_kernel import inject_user_context
+from meta.core.action_kernel import (
+    failure as _fail,
+    inject_user_context,
+    success as _ok,
+)
 from meta.services.grir_accrual_service import (
     GrirAccrualError,
     GrirAccrualService,
@@ -27,14 +31,6 @@ def _blank(value: Any) -> bool:
 def _run_id(params: Dict[str, Any]) -> Any:
     return (params.get('run_id') or params.get('grir_accrual_run_id')
             or params.get('id'))
-
-
-def _ok(data: Any, message: str) -> Dict[str, Any]:
-    return {'success': True, 'data': data, 'message': message}
-
-
-def _fail(message: str, code: str) -> Dict[str, Any]:
-    return {'success': False, 'data': None, 'message': message, 'code': code}
 
 
 def _run(service_call, success_message):
