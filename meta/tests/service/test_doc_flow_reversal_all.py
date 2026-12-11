@@ -710,8 +710,17 @@ def _row(ds, edge_id):
 # 真实 schema 基线：覆盖度 14 个 document 段 / 6 个 reversal 声明 / 0 违规
 # ---------------------------------------------------------------------------
 
-def test_lint_doc_flow_passes_on_real_schemas():
-    violations, scanned, fact_schemas, declared = lint.lint_doc_flow()
+@pytest.fixture(scope='module')
+def real_doc_flow_lint():
+    """[TEST-EFF 2026-12-11] 真实 schema 全量扫描一次，3 个用例共享。
+
+    每次 lint_doc_flow() 约 3.5s（扫描仓库全部 schema），原先 3 个断言各扫一次。
+    """
+    return lint.lint_doc_flow()
+
+
+def test_lint_doc_flow_passes_on_real_schemas(real_doc_flow_lint):
+    violations, scanned, fact_schemas, declared = real_doc_flow_lint
 
     assert violations == []
     assert scanned >= 14
@@ -927,8 +936,8 @@ def test_profiles_cover_three_modes():
 # 闸 2-2：双向闭包（profile -> schema / schema -> profile）
 # ---------------------------------------------------------------------------
 
-def test_reversal_declaration_and_profiles_are_bidirectional():
-    _violations, _scanned, _facts, declared = lint.lint_doc_flow()
+def test_reversal_declaration_and_profiles_are_bidirectional(real_doc_flow_lint):
+    _violations, _scanned, _facts, declared = real_doc_flow_lint
     declared_ids = {name.rsplit('.', 1)[0] for name in declared}
     assert declared_ids - set(REVERSAL_PROFILES) == set(
         lint.ORCHESTRATOR_ONLY_REVERSAL)
@@ -974,10 +983,10 @@ def test_orchestrator_only_whitelist_stale_entry_is_flagged(monkeypatch, tmp_pat
 # R20：编排器无单据类型字面量分支
 # ---------------------------------------------------------------------------
 
-def test_orchestrator_has_no_document_type_literal():
+def test_orchestrator_has_no_document_type_literal(real_doc_flow_lint):
     literals = lint._orchestrator_string_literals()
     assert literals is not None
-    _violations, _scanned, fact_schemas, _declared = lint.lint_doc_flow()
+    _violations, _scanned, fact_schemas, _declared = real_doc_flow_lint
     assert not (set(fact_schemas) & literals)
     assert not (set(REVERSAL_PROFILES) & literals)
 
