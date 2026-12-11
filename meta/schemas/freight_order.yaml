@@ -161,6 +161,67 @@ relations:
     cardinality: N:1
     description: 计费来源交付单（可空）
 
+# ==================== 动作运行期声明（P2-e 2026-12-12） ====================
+# 计费 / 开票 / 关闭 / 发票反查 / 发运生成全部转服务层：
+# 通用状态迁移只改 status，会绕过金额冻结与「全部行已匹配」不变量。
+action_runtime:
+  - action_ref: freight_order:create_from_delivery
+    handler: meta.services.freight_order_actions:create_from_delivery_handler
+    description: "按发运估算（计费重量 × 趟次、估算运费）生成 draft 计费行"
+    permission: freight_order:create_from_delivery
+    idempotent: false
+    input_schema:
+      type: object
+      required: [delivery_id]
+      properties:
+        delivery_id: {type: integer}
+        chargeable_weight: {type: number}
+        trip_count: {type: integer}
+        estimated_freight_amount: {type: number}
+        rate_record_id: {type: integer}
+        freight_date: {type: string}
+  - action_ref: freight_order:rate
+    handler: meta.services.freight_order_actions:rate_handler
+    description: "按行 qty × unit_price 冻结金额与费率快照（之后不可改金额）"
+    permission: freight_order:rate
+    idempotent: false
+    input_schema:
+      type: object
+      required: [freight_order_id]
+      properties:
+        freight_order_id: {type: integer}
+  - action_ref: freight_order:match_invoice
+    handler: meta.services.freight_order_actions:match_invoice_handler
+    description: "发票行按 match_key 反查计费行，只写引用不回写金额"
+    permission: freight_order:match_invoice
+    idempotent: true
+    input_schema:
+      type: object
+      required: [match_key, invoice_line_id]
+      properties:
+        match_key: {type: string}
+        invoice_line_id: {type: integer}
+  - action_ref: freight_order:invoice
+    handler: meta.services.freight_order_actions:invoice_handler
+    description: "rated → invoiced，要求全部计费行已匹配发票"
+    permission: freight_order:invoice
+    idempotent: true
+    input_schema:
+      type: object
+      required: [freight_order_id]
+      properties:
+        freight_order_id: {type: integer}
+  - action_ref: freight_order:close
+    handler: meta.services.freight_order_actions:close_handler
+    description: "invoiced → closed，要求全部计费行已匹配发票"
+    permission: freight_order:close
+    idempotent: true
+    input_schema:
+      type: object
+      required: [freight_order_id]
+      properties:
+        freight_order_id: {type: integer}
+
 ui_view_config:
   skip_auto_menu: true
   showChangeHistory: true

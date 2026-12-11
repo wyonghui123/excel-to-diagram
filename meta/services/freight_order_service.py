@@ -28,6 +28,7 @@ HEADER_OBJECT = 'freight_order'
 LINE_OBJECT = 'freight_order_line'
 HEADER_TABLE = 'freight_orders'
 LINE_TABLE = 'freight_order_lines'
+DELIVERY_TABLE = 'deliveries'
 
 STATUS_DRAFT = 'draft'
 STATUS_RATED = 'rated'
@@ -40,6 +41,11 @@ FREIGHT_LINE_LOCKED = 'FRT_LINE_LOCKED'
 FREIGHT_LINE_NOT_FOUND = 'FRT_LINE_NOT_FOUND'
 FREIGHT_LINE_MATCH_CONFLICT = 'FRT_LINE_MATCH_CONFLICT'
 FREIGHT_UNMATCHED = 'FRT_UNMATCHED'
+FREIGHT_DELIVERY_NOT_FOUND = 'FRT_DELIVERY_NOT_FOUND'
+FREIGHT_DELIVERY_STATE = 'FRT_DELIVERY_STATE'
+
+#: 可生成运费单的交付单状态（已发运及其后续里程碑；取消/红冲不允许计费）
+FREIGHT_DELIVERY_STATUSES = ('shipped', 'arrived', 'posted', 'closed')
 
 
 def _num(value: Any) -> float:
@@ -164,6 +170,77 @@ class FreightOrderService:
                        for row in self._lines(freight_order_id)] or [0]) + 1
         return self._insert_line(freight_order_id, line, next_no)
 
+    # ------------------------------------------------------------ 计费来源
+
+    def _delivery(self, delivery_id: Any) -> Optional[Dict[str, Any]]:
+        sql = 'SELECT * FROM %s WHERE id = ?' % DELIVERY_TABLE
+        sql, params = apply_tenant_scope(
+            sql, [delivery_id], DELIVERY_TABLE, data_source=self.ds)
+        rows = self.ds.query(sql, params)
+        return dict(rows[0]) if rows else None
+
+    def create_from_delivery(self, delivery_id: Any,
+                             payload: Optional[Dict[str, Any]] = None,
+                             actor: Any = None) -> Dict[str, Any]:
+        """发运事实 → draft 运费单计费行（计费来源，spec §7 D3）。
+
+        · 估算三字段（计费重量 / 趟次 / 估算运费）取自交付单，payload 可逐项覆盖；
+        · 行数量 = 计费重量 × 趟次（任一缺失退化为 1），行单价 = 估算运费 ÷ 数量；
+        · 金额仍不预置（amount=0），由 rate 冻结 ⇒ 估算只定数量与费率，
+          不构成结算事实，避免「先有金额后补费率」的倒摊。
+        """
+        data = dict(payload or {})
+        delivery = self._delivery(delivery_id)
+        if delivery is None:
+            raise FreightOrderError('交付单不存在: %s' % delivery_id,
+                                    field_name='delivery_id',
+                                    rule=FREIGHT_DELIVERY_NOT_FOUND)
+        if str(delivery.get('status')) not in FREIGHT_DELIVERY_STATUSES:
+            raise FreightOrderError(
+                '交付单未发运（当前状态：%s），不能生成运费单'
+                % delivery.get('status'), field_name='delivery_id',
+                rule=FREIGHT_DELIVERY_STATE)
+
+        weight = _num(data.get('chargeable_weight')
+                      if data.get('chargeable_weight') is not None
+                      else delivery.get('chargeable_weight'))
+        trips = _num(data.get('trip_count')
+                     if data.get('trip_count') is not None
+                     else delivery.get('trip_count'))
+        estimate = _num(data.get('estimated_freight_amount')
+                        if data.get('estimated_freight_amount') is not None
+                        else delivery.get('estimated_freight_amount'))
+        qty = _money(weight * trips) if weight > 0 and trips > 0 else 1.0
+        unit_price = _money(estimate / qty) if estimate > 0 else 0.0
+
+        header = {
+            'delivery_id': int(delivery['id']),
+            'org_id': delivery.get('org_id'),
+            'currency_id': delivery.get('currency_id'),
+            'chargeable_weight': weight or None,
+            'trip_count': int(trips) if trips else None,
+            'freight_date': data.get('freight_date') or _now(),
+        }
+        header.update({key: value for key, value in data.items()
+                       if key not in ('delivery_id', 'freight_date',
+                                      'estimated_freight_amount',
+                                      'rate_record_id')})
+        line = {
+            'description': '发运 %s 运费（估算 %s）'
+                           % (delivery.get('delivery_no'), estimate or '未给'),
+            'qty': qty,
+            'unit_price': unit_price,
+            'rate_record_id': data.get('rate_record_id'),
+        }
+        created = self.create(header, lines=[line], actor=actor)
+        created['delivery_no'] = delivery.get('delivery_no')
+        created['estimate'] = {
+            'chargeable_weight': weight,
+            'trip_count': trips,
+            'estimated_freight_amount': estimate,
+        }
+        return created
+
     # ------------------------------------------------------------ 计费
 
     def rate(self, freight_order_id: Any, actor: Any = None) -> Dict[str, Any]:
@@ -249,6 +326,23 @@ class FreightOrderService:
         return bool(lines) and all(
             line.get('matched_invoice_line_id') not in (None, '', 0)
             for line in lines)
+
+    def invoice(self, freight_order_id: Any, actor: Any = None) -> Dict[str, Any]:
+        """rated → invoiced：要求全部计费行已匹配发票（与自动开票同口径）。"""
+        header = self._header(freight_order_id)
+        if header.get('status') == STATUS_INVOICED:
+            return {'id': freight_order_id, 'status': STATUS_INVOICED,
+                    'already_invoiced': True}
+        if header.get('status') != STATUS_RATED:
+            raise FreightOrderError('仅已计费运费单可开票', field_name='status',
+                                    rule=FREIGHT_STATE_INVALID)
+        if not self._all_matched(freight_order_id):
+            raise FreightOrderError('存在未匹配发票的计费行', field_name='lines',
+                                    rule=FREIGHT_UNMATCHED)
+        apply_state(self.ds, HEADER_OBJECT, HEADER_TABLE, 'invoice',
+                    freight_order_id, extra_fields={'invoiced_at': _now()})
+        return {'id': freight_order_id, 'status': STATUS_INVOICED,
+                'already_invoiced': False}
 
     # ------------------------------------------------------------ 关闭
 

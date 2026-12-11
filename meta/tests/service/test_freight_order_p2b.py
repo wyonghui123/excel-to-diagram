@@ -7,12 +7,17 @@
   · 发票匹配按 match_key 行级反查，只写引用与时间，不回写 qty/unit_price/amount；
   · 全部行匹配后自动 invoiced，close 要求无未匹配行；
   · 迁移 v523 / v524 幂等 + verify OK。
+
+P2-e 补充（§7 D3 计费来源）：
+  · 发运估算三字段 → draft 计费行（数量 = 计费重量 × 趟次，单价 = 估算 ÷ 数量，金额仍 0）；
+  · 未发运交付单拒绝生成；invoice 动作同样要求全部行已匹配（不能被通用迁移绕过）。
 """
 import pytest
 
 from meta.core.datasource import get_data_source
 from meta.migrations import v523__delivery_freight_estimate as v523
 from meta.migrations import v524__freight_order as v524
+from meta.migrations import v525__freight_order_permissions as v525
 from meta.services.freight_order_service import (
     FreightOrderError,
     FreightOrderService,
@@ -130,3 +135,77 @@ def test_migrations_v523_v524_verify_and_idempotent(db_path):
     assert v524.migrate(db_path) is True
     assert v523.verify(db_path) is True
     assert v524.verify(db_path) is True
+
+
+# ---------------------------------------------------------------- P2-e：计费来源 + 开票守卫
+
+
+def _insert_delivery(ds, *, status='shipped', weight=120, trips=2,
+                     estimate=200, delivery_no='DLV-T-0001'):
+    from meta.core.meta_repository import MetaRepository
+
+    return MetaRepository(ds, 'delivery').insert({
+        'delivery_no': delivery_no,
+        'doc_type': 'sales_delivery',
+        'direction': 'outbound',
+        'title_transfer_point': 'shipment',
+        'status': status,
+        'chargeable_weight': weight,
+        'trip_count': trips,
+        'estimated_freight_amount': estimate,
+        'created_at': '2026-12-11 09:00:00',
+        'updated_at': '2026-12-11 09:00:00',
+    })
+
+
+def test_create_from_delivery_bridges_estimate(service, ds):
+    delivery_id = _insert_delivery(ds)
+    created = service.create_from_delivery(delivery_id)
+
+    assert created['freight_no'].startswith('FRT-')
+    assert created['delivery_no'] == 'DLV-T-0001'
+    assert created['estimate'] == {'chargeable_weight': 120,
+                                   'trip_count': 2,
+                                   'estimated_freight_amount': 200}
+    order = service.get(created['id'])
+    assert order['delivery_id'] == delivery_id
+    assert order['status'] == 'draft'
+    assert order['total_amount'] == 0
+    line = order['lines'][0]
+    assert line['qty'] == pytest.approx(240.0)
+    assert line['unit_price'] == pytest.approx(round(200 / 240, 4))
+    # 金额仍不预置：估算只给数量与费率，rate 才冻结
+    assert line['amount'] == 0
+
+    rated = service.rate(created['id'])
+    # 单价 4 位小数归一 ⇒ 合计 = 数量 × 单价，与估算额相差不超过 0.01
+    assert rated['total_amount'] == pytest.approx(
+        line['qty'] * line['unit_price'], abs=0.01)
+
+
+def test_create_from_delivery_rejects_unshipped(service, ds):
+    delivery_id = _insert_delivery(ds, status='released', delivery_no='DLV-T-0002')
+    with pytest.raises(FreightOrderError) as exc:
+        service.create_from_delivery(delivery_id)
+    assert exc.value.rule == 'FRT_DELIVERY_STATE'
+
+
+def test_invoice_requires_all_lines_matched(service):
+    created = _create(service)
+    service.rate(created['id'])
+    with pytest.raises(FreightOrderError) as exc:
+        service.invoice(created['id'])
+    assert exc.value.rule == 'FRT_UNMATCHED'
+
+    lines = service.get(created['id'])['lines']
+    for index, line in enumerate(lines, start=1):
+        service.match_invoice_line(line['match_key'], invoice_line_id=9300 + index)
+    # 全部匹配后自动开票，invoice 幂等
+    assert service.get(created['id'])['status'] == 'invoiced'
+    assert service.invoice(created['id'])['already_invoiced'] is True
+
+
+def test_migration_v525_permissions_verify_and_idempotent(db_path):
+    assert v525.verify(db_path) is True
+    assert v525.migrate(db_path) is True
+    assert v525.verify(db_path) is True
