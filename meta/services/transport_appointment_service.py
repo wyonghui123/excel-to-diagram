@@ -29,6 +29,7 @@ from meta.core.asset_rule_params import (
 from meta.core.parameter_reader import read_parameter
 from meta.core.rule_mode import read_mode
 from meta.core.rule_trace import trace_code, trace_error
+from meta.core.state_machine_loader import get_state_machine
 from meta.services.transport_dims import dims_for_shipment
 
 logger = logging.getLogger(__name__)
@@ -37,13 +38,20 @@ TABLE = 'transport_appointments'
 TRACE_OBJECT_TYPE = 'transport_appointment'
 HANDOVER_TYPES = ('load', 'unload', 'return')
 
-#: action -> (允许的来源状态, 目标状态)
-TRANSITIONS = {
-    'confirm': (('requested',), 'confirmed'),
-    'check_in': (('confirmed',), 'checked_in'),
-    'complete': (('checked_in',), 'completed'),
-    'cancel': (('requested', 'confirmed', 'checked_in'), 'cancelled'),
-}
+#: 迁移边唯一真源 = meta/schemas/transport_appointment.yaml（rules: state_transition）
+def _load_transitions() -> Dict[str, tuple]:
+    machine = get_state_machine('transport_appointment', 'status')
+    if machine is None:
+        return {}
+    mapping: Dict[str, tuple] = {}
+    for rule in machine.rules:
+        action = str(getattr(rule, 'action_ref', '') or '').replace('.', ':')
+        action = action.rsplit(':', 1)[-1]
+        if not action:
+            continue
+        mapping[action] = (tuple(getattr(rule, 'from_states', ()) or ()),
+                           str(getattr(rule, 'to_state', '') or ''))
+    return mapping
 
 APPOINTMENT_NOT_FOUND = 'APPOINTMENT_NOT_FOUND'
 APPOINTMENT_FIELD_REQUIRED = 'APPOINTMENT_FIELD_REQUIRED'
@@ -315,7 +323,7 @@ class TransportAppointmentService:
                      updates: Dict[str, Any],
                      actor: Optional[str]) -> Dict[str, Any]:
         row = self.get(appointment_id)
-        allowed, target = TRANSITIONS[action]
+        allowed, target = _load_transitions().get(action, ((), ''))
         current = str(row.get('status') or '')
         if current not in allowed:
             raise AppointmentError(

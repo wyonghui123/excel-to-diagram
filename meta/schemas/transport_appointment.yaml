@@ -354,3 +354,40 @@ ui_view_config:
                  dock_resource_id, scheduled_start_at, scheduled_end_at,
                  status, checked_in_at, completed_at, cancelled_reason,
                  org_id, note, created_by, created_at, updated_at]
+
+rules:
+  - id: confirm_transport_appointment
+    name: 确认预约
+    type: state_transition
+    state_field: status
+    from_states: [requested]
+    to_state: confirmed
+    triggers: [before_update]
+    action_ref: "transport_appointment:confirm"
+
+  - id: check_in_transport_appointment
+    name: 签到
+    type: state_transition
+    state_field: status
+    from_states: [confirmed]
+    to_state: checked_in
+    triggers: [before_update]
+    action_ref: "transport_appointment:check_in"
+
+  - id: complete_transport_appointment
+    name: 完成预约
+    type: state_transition
+    state_field: status
+    from_states: [checked_in]
+    to_state: completed
+    triggers: [before_update]
+    action_ref: "transport_appointment:complete"
+
+  - id: cancel_transport_appointment
+    name: 取消预约
+    type: state_transition
+    state_field: status
+    from_states: [requested, confirmed, checked_in]
+    to_state: cancelled
+    triggers: [before_update]
+    action_ref: "transport_appointment:cancel"
