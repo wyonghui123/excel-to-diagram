@@ -1758,10 +1758,23 @@ def _check_raw_sql_in_tests(items):
 
 
 # [TEST-EFF P2-3] 慢文件清单的单一来源 = 耗时画像（见下方 _SLOW_DURATION_THRESHOLD）。
-# 旧的人工登记表 _SLOW_TEST_FILES 已删除：14 条里 2 条文件已不存在、7 条实测 <20s
-# （最慢 12.0s），剩下 5 条 >=20s 的已被 baseline/实测画像全覆盖。人工表只会随
-# 文件改名/拆分腐化，且与画像口径互相冲突（同一文件两处判定）。
-# 需要「与耗时无关、只因依赖外部环境而必须隔离」的整目录豁免，见 _SLOW_TEST_DIRS。
+# 旧的人工登记表 _SLOW_TEST_FILES 已删除：14 条里 2 条文件已不存在、7 条实测 <20s，
+# 剩下 5 条 >=20s 的已被 baseline/实测画像全覆盖。人工表只会随文件改名/拆分腐化，
+# 且与画像口径互相冲突（同一文件两处判定）。
+#
+# [TEST-EFF P2-3b 2026-12-11] 静态表原样删除会把 4 个「环境依赖」重文件也放回 --fast：
+# 它们的用例在本机无数据/无服务时会在 setup 里几百毫秒内 skip 掉，画像因此记成
+# 0.2~19.8s（其中 3 个 <1s，历史登记口径是 >=55s/文件）。这类文件的耗时不可由
+# 画像判定，只能静态豁免；除这 4 条外不再保留任何人工耗时条目。
+_SLOW_TEST_FILES_ENV = {
+    # 全域扫描类: 依赖用例自建数据, 无数据时 0.5~0.3s 全 skip
+    'meta/tests/_consolidated/test_p1_custom_domains.py',
+    'meta/tests/api/test_object_meta_all.py',
+    # BO 数据依赖: 259/286 行 "Business object 1 not found" 直接 skip
+    'meta/tests/interceptors/test_validation_interceptors.py',
+    # 实测 19.8s 贴阈值, 并发下被压低到阈值以下, 属测量噪声而非真快
+    'meta/tests/api/test_action_api.py',
+}
 
 # [TEST-EFF P0-2] 实测整体偏慢的目录组（按前缀匹配，覆盖目录内全部文件）。
 # e2e/bo_action 依赖后端服务、migrations/post_v2_1/m8 为重量级集成用例，
@@ -1873,8 +1886,11 @@ def _load_measured_slow_files():
 
 
 def _mark_slow_files(items):
-    """给耗时画像（>=阈值）与 _SLOW_TEST_DIRS（环境豁免）统一加 slow 标记 (幂等)。"""
-    slow_rels = _load_measured_slow_files()
+    """给耗时画像（>=阈值）+ _SLOW_TEST_FILES_ENV + _SLOW_TEST_DIRS 统一加 slow 标记 (幂等)。
+
+    TEST_SLOW_DYNAMIC=0 只关闭画像部分，环境豁免（静态表/目录）始终生效。
+    """
+    slow_rels = _load_measured_slow_files() | set(_SLOW_TEST_FILES_ENV)
     if not slow_rels and not _SLOW_TEST_DIRS:
         return
     slow_paths = {
