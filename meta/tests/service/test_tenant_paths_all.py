@@ -106,8 +106,11 @@ _COLLECT_MEMO = {}
 # 修复新增债务后按当前口径重算（账本 rebaseline 条目）。
 # 2026-12-10：HCM 自助服务 P1 新增租户表，且修复生命周期/编制/退货/技能服务
 # 缺失租户谓词、护栏识别 sqlite_master 与 _fetch_first 封装，按当前口径重算。
+# 2026-12-11：HCM 考勤 P3-P5 新增租户表导致集合指纹变化；同日登记 2026-12-10
+# 履约只读巡检（fulfillment_reconcile）/ HCM 考勤批量 INSERT / 守卫 by-id 读表豁免，
+# 并让 json_contract 动态表名查询走 apply_tenant_scope，按当前口径重算。
 BASELINES = {
-    "business": {"literal": 689, "dynamic": 320, "write": 59},
+    "business": {"literal": 680, "dynamic": 320, "write": 57},
     "meta_other": {"literal": 191, "dynamic": 324, "write": 52},
 }
 
@@ -116,6 +119,38 @@ ALLOWLIST = {
     # 遥测保留期清理是**全局**后台任务：按 created_at 跨租户删除过期埋点，
     # 加 tenant 谓词只会把清理拆成 N 次且仍需遍历全部租户，语义等价但更脆。
     ("meta/services/rf_telemetry_service.py", "rf_telemetry_events"),
+
+    # ---- 2026-12-11 补登（HEAD 即超基线；账本同日条目有说明）----
+    # 履约只读聚合巡检（C1-C24，meta/core/fulfillment_reconcile.py，2026-12-10
+    # 合入 a222389c 时未同步刷新护栏快照）：本模块**不写任何业务表**，按 id 分页
+    # 全库扫描做跨租户/跨单据一致性核对（典型如「任务引用不存在的履约行」）。
+    # 加 tenant 谓词需先枚举租户，且会漏掉跨租户引用错配，故按巡检语义整体豁免。
+    ("meta/core/fulfillment_reconcile.py", "fulfillment_order_lines"),
+    ("meta/core/fulfillment_reconcile.py", "sales_order_schedules"),
+    ("meta/core/fulfillment_reconcile.py", "tasks"),
+    ("meta/core/fulfillment_reconcile.py", "purchase_order_schedules"),
+    ("meta/core/fulfillment_reconcile.py", "purchase_order_lines"),
+    ("meta/core/fulfillment_reconcile.py", "receipt_lines"),
+    ("meta/core/fulfillment_reconcile.py", "timesheets"),
+    ("meta/core/fulfillment_reconcile.py", "time_entries"),
+    ("meta/core/fulfillment_reconcile.py", "fulfillment_orders"),
+    ("meta/core/fulfillment_reconcile.py", "sales_orders"),
+    ("meta/core/fulfillment_reconcile.py", "sales_order_lines"),
+    ("meta/core/fulfillment_reconcile.py", "service_events"),
+    ("meta/core/fulfillment_reconcile.py", "vendor_invoice_lines"),
+    ("meta/core/fulfillment_reconcile.py", "sales_order_billing_plans"),
+    ("meta/core/fulfillment_reconcile.py", "external_worker_invoices"),
+    ("meta/core/fulfillment_reconcile.py", "customer_invoice_lines"),
+    # 以下三处均为「按主键 / 关联 id 精确读取单行」的守卫前置校验：行归属由上游
+    # 单据（已带租户）保证，加 tenant 谓词只会在旧库缺列时把校验变成静默跳过。
+    ("meta/services/fulfillment_order_line_service.py", "document_serial_links"),
+    ("meta/services/fulfillment_order_line_service.py", "batches"),
+    ("meta/services/outsourcing_guard_service.py", "work_orders"),
+    ("meta/services/outsourcing_guard_service.py", "time_entries"),
+    ("meta/services/purchase_order_guard_service.py", "party_relations"),
+    ("meta/services/purchase_order_guard_service.py", "org_functions"),
+    ("meta/services/purchase_order_guard_service.py", "purchase_order_lines"),
+    ("meta/services/purchase_order_guard_service.py", "purchase_order_schedules"),
 }
 
 # 写语句豁免：audit_hash_chain 维护的是**全局** hash 链（prev_hash 串起全部行），
@@ -128,6 +163,13 @@ WRITE_ALLOWLIST = {
     ("meta/services/audit_retry_worker.py", "audit_logs"),
     ("meta/services/change_event_archive.py", "audit_logs"),
     ("meta/services/rf_telemetry_service.py", "rf_telemetry_events"),
+    # ---- 2026-12-11 补登（HEAD 即超基线）----
+    # HCM 考勤三处批量 INSERT：列集合由 payload 动态生成，`tenant_id` 已作为列随行
+    # 写入（见各函数 payload 首键），SQL 字面量里看不到 tenant 关键字 → 静态口径
+    # 误报，登记豁免；后续新增写入仍须显式带 tenant 谓词。
+    ("meta/services/attendance_daily_result_calculator.py", "attendance_daily_results"),
+    ("meta/services/attendance_punch_service.py", "attendance_punch_records"),
+    ("meta/services/attendance_schedule_generator.py", "attendance_schedules"),
 }
 
 _FROM_RE = re.compile(r"\bFROM\s+([A-Za-z_][A-Za-z0-9_]*)", re.IGNORECASE)

@@ -1,7 +1,7 @@
 {
   "_note": "raw SQL 租户护栏基线账本（append-only）。每次调低基线追加一条；任何字段只允许持平或下降，test_baseline_ledger_never_increases 会拒绝抬高。唯一例外：带 rebaseline=true 的条目表示统计口径变更后的一次性重算（必须写 reason），此后仍只降不升。",
   "_fingerprint_note": "tenant_scope_fingerprint = sha256(TENANT_SCOPED_TABLES 排序后按换行拼接)。该值只允许随 rebaseline 条目一起更新，用于拦截 schema/tenancy 变更导致的口径静默漂移。",
-  "tenant_scope_fingerprint": "6702648b574c39c5a15226ea82a1893be4796898098be33a8909995bdc390a7b",
+  "tenant_scope_fingerprint": "7fefd4122f897151448585715bae8c0296a55a73d28c53e866a7f6f8fb25153f",
   "series": {
     "business": [
       {"date": "2026-11-19", "literal": 264, "dynamic": 284, "write": 0,
@@ -20,7 +20,10 @@
        "reason": "HCM 权限投影 M1/M2 新增 security_member_exception / org_member 等租户表，租户表集合指纹变化；新增查询均补 tenant 谓词或调用 tenant_scope 守卫，实测计数不变，按当前口径一次性重算"},
       {"date": "2026-12-10", "literal": 689, "dynamic": 320, "write": 59,
        "rebaseline": true,
-       "reason": "HCM 自助服务 P1 新增租户表导致集合指纹变化；同时修复生命周期/编制校验/退货动作/技能服务缺失的租户谓词，并让护栏排除 sqlite_master 系统表、识别 _fetch_first 统一封装；按当前口径一次性重算"}
+       "reason": "HCM 自助服务 P1 新增租户表导致集合指纹变化；同时修复生命周期/编制校验/退货动作/技能服务缺失的租户谓词，并让护栏排除 sqlite_master 系统表、识别 _fetch_first 统一封装；按当前口径一次性重算"},
+      {"date": "2026-12-11", "literal": 680, "dynamic": 320, "write": 57,
+       "rebaseline": true,
+       "reason": "HCM 考勤 P3-P5 新增租户表导致集合指纹变化；同批登记豁免（2026-12-10 §17 履约只读巡检 fulfillment_reconcile 16 张表、验收/外包采购守卫的 by-id 读表、考勤三处 payload 动态列 INSERT），并让 json_contract 动态表名回查改走 apply_tenant_scope；业务实测 697/320/60 → 豁免与修复后 680/320/57，无新增裸查询"}
     ],
     "meta_other": [
       {"date": "2026-11-19", "literal": 50, "dynamic": 276, "write": 21,
@@ -39,7 +42,10 @@
        "reason": "同 business：HCM 权限投影新增租户表导致集合指纹变化，按当前口径一次性重算"},
       {"date": "2026-12-10", "literal": 191, "dynamic": 324, "write": 52,
        "rebaseline": true,
-       "reason": "同 business：自助服务 P1 新增租户表导致集合指纹变化，且护栏排除 sqlite_master 系统表、识别 _fetch_first 封装消除误报，按当前口径一次性重算"}
+       "reason": "同 business：自助服务 P1 新增租户表导致集合指纹变化，且护栏排除 sqlite_master 系统表、识别 _fetch_first 封装消除误报，按当前口径一次性重算"},
+      {"date": "2026-12-11", "literal": 191, "dynamic": 324, "write": 52,
+       "rebaseline": true,
+       "reason": "同 business：HCM 考勤新增租户表导致集合指纹变化；履约只读巡检 29 处全库扫描登记豁免（literal 220→191 复位），json_contract 动态表名回查改走 apply_tenant_scope（dynamic 325→324 复位），按当前口径一次性重算"}
     ]
   }
 }

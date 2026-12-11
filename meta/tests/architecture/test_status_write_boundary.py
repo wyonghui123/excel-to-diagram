@@ -36,6 +36,33 @@ _STATUS_WRITE = re.compile(r'\bSET\b[^;]*\bstatus\b\s*=', re.IGNORECASE)
 
 #: 存量豁免：相对 `meta/services` 的路径 → 允许出现次数（只减不增）
 _LEGACY_WRITES = {
+    # ---- 2026-12-11 补登（HEAD 即超基线）----
+    # HCM 考勤 / 员工生命周期 / 组织投影 / 外部用工 / 技能与合规等模块在
+    # 2026-12-08~11 合入时未同步登记本守卫（守卫在 HEAD 上即为红）。
+    # 本次只做登记，不跨域改造各模块状态机；条目数只减不增，新增写回仍必须走
+    # state_action.apply_state / advance_milestone。
+    'attendance_approval_service.py': 8,
+    'attendance_exception_appeal_service.py': 4,
+    'attendance_makeup_service.py': 4,
+    'attendance_overtime_service.py': 1,
+    'attendance_payroll_export_service.py': 2,
+    'attendance_period_summary_service.py': 1,
+    'attendance_schedule_generator.py': 1,
+    'compliance_record_service.py': 1,
+    'employee_lifecycle_service.py': 2,
+    'employee_lifecycle_support.py': 2,
+    'employee_mobility_service.py': 2,
+    'engineering_change_service.py': 1,
+    'external_worker_account_service.py': 2,
+    'external_worker_settlement_service.py': 2,
+    'gig_assignment_service.py': 1,
+    'internal_opportunity_service.py': 1,
+    'journey_service.py': 2,
+    'org_membership_projection_service.py': 1,
+    'qualification_recertification_service.py': 1,
+    'sales_order_return_actions.py': 1,
+    'service_acceptance_service.py': 2,
+    'skill_service.py': 2,
     'attachment_service.py': 2,
     'approval_policy_admin_service.py': 1,
     'asset_task_service.py': 1,

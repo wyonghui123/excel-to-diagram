@@ -16,6 +16,8 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
+from meta.core.tenant_sql_guard import apply_tenant_scope
+
 #: 打卡方式枚举（与 attendance_punch_service._ALLOWED_METHODS 一致）
 PUNCH_METHODS = frozenset({
     'GPS', 'WIFI', 'BLE', 'FACE', 'DEVICE', 'REMOTE', 'MANUAL',
@@ -264,9 +266,11 @@ def _lookup_context(data_source, object_type: str, field: str,
         return None
     table, column = target
     try:
-        row = data_source.execute(
-            f"SELECT {column} FROM {table} WHERE id = ? LIMIT 1", (record_id,)
-        ).fetchone()
+        # 表名来自本模块静态白名单 _CONTEXT_LOOKUP；租户谓词在运行期追加
+        sql, params = apply_tenant_scope(
+            f"SELECT {column} FROM {table} WHERE id = ? LIMIT 1",
+            (record_id,), table=table, data_source=data_source)
+        row = data_source.execute(sql, params).fetchone()
     except Exception:  # noqa: BLE001 - 表不存在 / 查询失败 → 交回字段自身校验
         return None
     return row[0] if row else None

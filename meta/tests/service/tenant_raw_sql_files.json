@@ -1164,7 +1164,7 @@
   "meta/services/hu_exception_service.py": {
    "literal": 4,
    "dynamic": 0,
-   "write": 4
+   "write": 2
   },
   "meta/services/import_export/export_association_mixin.py": {
    "literal": 0,
@@ -1477,7 +1477,7 @@
    "write": 0
   },
   "meta/services/purchase_order_guard_service.py": {
-   "literal": 16,
+   "literal": 7,
    "dynamic": 0,
    "write": 0
   },
