@@ -1807,34 +1807,44 @@ _DURATION_PROFILE_FILE = os.path.join('test_temp', 'test_durations.json')
 # 都跳过同一批慢文件；运行时画像继续叠加，用于吸收本机最新变化。
 _DURATION_BASELINE_FILE = os.path.join('meta', 'tests', 'duration_baseline.json')
 _BASELINE_MAX_AGE_DAYS = 60
+# [TEST-EFF P0-5 2026-12-11] 运行时画像覆盖基线文件数的比例达到该值，视为一轮
+# 完整实测，直接取代历史并集。实测：基线∪历史 6374s 与最新热态画像 4589s 差 28%，
+# 191 个文件已降到基线的一半以下（ref_graph 65.9s→5.7s），但并集把它们永久钉在
+# 慢车道；这就是 --slow 里长期混着「早就不慢」文件的原因。
+_SLOW_RUNTIME_COVERAGE_MIN = 0.8
+# 运行时画像里耗时 < 该值的文件不足以证明「变快」：整文件被 skip / 环境缺省时
+# 也会测出接近 0，若据此从慢车道除名，等环境恢复后它会在 --fast 车道里重新变重。
+# 实测 ref_graph 65.9s→5.7s、auth_granular 36.8s→5.1s 这类真实提速都 >=2s。
+_SLOW_DEMOTION_MIN_SECONDS = 2.0
 _MEASURED_SLOW_CACHE = None
 _BASELINE_AGE_WARNED = False
 
 
-def _slow_files_from_profile(path):
-    """从一份耗时画像取「>=阈值」的文件，返回相对路径集合（正斜杠）。
+def _profile_measurements(path):
+    """读取一份耗时画像，返回 {相对路径: 秒}（正斜杠）。
 
-    _SLOW_TOP_N > 0 时额外并入 Top-N（当前为 0 = 关闭，见其定义处说明）。
-    画像缺失/损坏/格式不符时返回空集合（不抛异常，不影响另一份画像）。
+    画像缺失/损坏/格式不符时返回空字典（不抛异常，不影响另一份画像）。
+    performance/ 不参与 slow 判定：它走 --perf 独立车道（入口已 --ignore），
+    混进来只会白占名额且实际不会在 --slow 里执行。
     """
     try:
         with open(path, 'r', encoding='utf-8') as f:
             data = json.load(f)
     except Exception:
-        return set()
+        return {}
     raw = data.get('files', data) if isinstance(data, dict) else {}
-    measured = {
+    if not isinstance(raw, dict):
+        return {}
+    return {
         str(k).replace('\\', '/'): float(v)
         for k, v in raw.items()
         if isinstance(v, (int, float)) and v > 0
+        and not str(k).replace('\\', '/').startswith('meta/tests/performance/')
     }
-    # [TEST-EFF P0-3] performance/ 走 --perf 独立车道 (入口已 --ignore), 不参与
-    # slow 判定。否则 4 个 40~200s 的 perf 文件会吃掉 Top-N 名额, 把真正需要
-    # 分道的集成文件挤出清单; 且它们出现在 --slow 里属于白跑 (被 ignore 掉)。
-    measured = {
-        rel: seconds for rel, seconds in measured.items()
-        if not rel.startswith('meta/tests/performance/')
-    }
+
+
+def _slow_files_from_measurements(measured):
+    """从 {相对路径: 秒} 取「>=阈值」的文件集合（_SLOW_TOP_N>0 时补 Top-N）。"""
     slow = {rel for rel, seconds in measured.items()
             if seconds >= _SLOW_DURATION_THRESHOLD}
     for rel, _ in sorted(measured.items(), key=lambda kv: kv[1],
@@ -1864,10 +1874,11 @@ def _warn_baseline_age():
 
 
 def _load_measured_slow_files():
-    """返回需标记 slow 的相对路径集合：仓内基线 ∪ 运行时实测画像。
+    """返回需标记 slow 的相对路径集合。
 
-    基线保证干净检出也有可复现的跳过清单；运行时画像叠加吸收本机变化。
-    TEST_SLOW_DYNAMIC=0 可整体关闭动态清单（仅用静态集合）。
+    优先级：覆盖足够广的运行时画像（一轮完整实测）> 仓内基线；运行时画像不足
+    一个完整轮次（局部 --file 跑、刚清理过）时才与基线并集，保证干净检出也有
+    可复现的跳过清单。TEST_SLOW_STALE_BASELINE=1 可强制回到「永远并集」的旧行为。
     """
     global _MEASURED_SLOW_CACHE
     if _MEASURED_SLOW_CACHE is not None:
@@ -1875,12 +1886,28 @@ def _load_measured_slow_files():
     _MEASURED_SLOW_CACHE = set()
     if os.environ.get('TEST_SLOW_DYNAMIC') == '0':
         return _MEASURED_SLOW_CACHE
-    slow = _slow_files_from_profile(
+    baseline = _profile_measurements(
         os.path.join(_PROJECT_ROOT, _DURATION_BASELINE_FILE))
-    if slow:
-        _warn_baseline_age()
-    slow |= _slow_files_from_profile(
+    runtime = _profile_measurements(
         os.path.join(_PROJECT_ROOT, _DURATION_PROFILE_FILE))
+    if baseline:
+        _warn_baseline_age()
+    # 运行时画像覆盖基线 80% 以上 = 至少一轮完整实测，可取代历史并集；
+    # 局部 --file 跑出来的画像不足，退回并集，保证判定不会因采样面小而过窄。
+    coverage_ok = bool(baseline) and (
+        len(set(runtime) & set(baseline))
+        >= _SLOW_RUNTIME_COVERAGE_MIN * len(baseline))
+    if os.environ.get('TEST_SLOW_STALE_BASELINE') == '1' or not coverage_ok:
+        slow = _slow_files_from_measurements(baseline)
+        slow |= _slow_files_from_measurements(runtime)
+    else:
+        slow = _slow_files_from_measurements(runtime)
+        # 画像里 <2s 的文件不当作「已提速」，保留基线里的慢判定（见常量说明）。
+        slow |= {
+            rel for rel, seconds in baseline.items()
+            if seconds >= _SLOW_DURATION_THRESHOLD
+            and runtime.get(rel, 0.0) < _SLOW_DEMOTION_MIN_SECONDS
+        }
     _MEASURED_SLOW_CACHE = slow
     return _MEASURED_SLOW_CACHE
 

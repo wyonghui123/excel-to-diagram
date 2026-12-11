@@ -128,7 +128,7 @@ def _max_workers() -> int:
 
 
 def _slow_workers() -> int:
-    """--slow 车道并行度 (TEST_MAX_WORKERS_SLOW, 默认 2)。
+    """--slow 车道并行度 (TEST_MAX_WORKERS_SLOW, 默认 3)。
 
     [TEST-EFF P0-3] 慢车道 4 worker 曾在跑到 99.8% (13142/13165) 后 600s 无任何
     进度被卡死看门狗终止 —— 尾部 23 个用例并非真卡死: 逐个单进程复跑均为
@@ -136,12 +136,18 @@ def _slow_workers() -> int:
     sqlite 库造成的锁等待, 越是长文件越容易被拖住。
     同时, 同一批文件 4 worker 全量画像 95.2s 的 test_import_export_export_api
     串行实测仅 24.5s (争用把单文件耗时放大近 4 倍), 低成本文件在 4 worker 下
-    排名被系统性虚高。故慢车道默认降到 2 worker: 争用减半, 尾部不再堆积。
+    排名被系统性虚高。
+
+    [TEST-EFF P0-5 2026-12-11] per-worker 库快照 + ``--dist=load`` + 用例级
+    超时 (240s) 落地后, 3 worker 不再复现尾部堆积: 慢名单重算后的 40 个文件
+    (1927 用例) 实测 835.57s / 1760 passed / 167 skipped / 0F0E, 最重用例
+    50.21s, 远低于超时线。故默认由 2 提到 3; 若机器上还有其他并发负载、
+    出现锁等待告警, 用 TEST_MAX_WORKERS_SLOW=2 回到旧口径。
     """
     try:
-        n = int(os.environ.get('TEST_MAX_WORKERS_SLOW', '2'))
+        n = int(os.environ.get('TEST_MAX_WORKERS_SLOW', '3'))
     except ValueError:
-        n = 2
+        n = 3
     return max(1, min(8, n))
 
 
@@ -1071,6 +1077,27 @@ def _load_durations() -> dict:
     return durations
 
 
+def _load_baseline_durations() -> dict:
+    """[TEST-EFF P0-5] 仓内耗时基线兜底（干净 worktree / CI 首次跑没有运行时画像）。
+
+    没有这份兜底时 _chunk_plan 只能按文件数均分，8 批里重的批会更重，
+    分段反而拉长墙钟；基线在仓内已随全量跑更新，直接复用即可。
+    """
+    path = PROJECT_ROOT / 'meta' / 'tests' / 'duration_baseline.json'
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    raw = data.get('files', data) if isinstance(data, dict) else {}
+    if not isinstance(raw, dict):
+        return {}
+    durations = {}
+    for key, value in raw.items():
+        if isinstance(value, (int, float)) and value > 0:
+            durations[str(key).replace('\\', '/')] = float(value)
+    return durations
+
+
 def _rel_to_root(path: str) -> str:
     """把绝对路径转成相对 PROJECT_ROOT 的 posix 形式 (与 pytest nodeid 对齐)。"""
     try:
@@ -1083,12 +1110,13 @@ def _chunk_plan(files: list, chunks: int) -> list:
     """把文件切成 chunks 批。
 
     [TEST-EFF P0-1] 有耗时画像时用 LPT 贪心（按耗时降序放入当前最轻的桶），
-    批次墙钟更均衡；无画像时退化为按文件数均分（旧行为）。
+    批次墙钟更均衡；无运行时画像时退到仓内基线（干净检出同样均衡），
+    两者都没有才按文件数均分。
     """
     n = max(1, min(chunks, len(files) or 1))
     if not files:
         return []
-    durations = _load_durations()
+    durations = _load_durations() or _load_baseline_durations()
     if not durations:
         base, extra = divmod(len(files), n)
         plan, idx = [], 0
