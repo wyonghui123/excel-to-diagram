@@ -56,8 +56,9 @@ SOURCE_CONSIGNMENT_CONSUMPTION = 'consignment_consumption'
 #: 调拨行禁止作为发票行来源（R4：补货 / 回收只走库存事实）
 SOURCE_TRANSFER_ORDER_LINE = 'transfer_order_line'
 
+#: P2-c：服务工单终算 → 客户发票行（source_doc_id = 工单 id，兼作重复开票守卫）
 SOURCE_TYPES = (SOURCE_SHIPMENT, SOURCE_ORDER, SOURCE_MANUAL,
-                SOURCE_CONSIGNMENT_CONSUMPTION)
+                SOURCE_CONSIGNMENT_CONSUMPTION, SOURCE_SERVICE)
 
 #: 发货单允许开票的状态
 SHIPMENT_BILLABLE_STATUSES = ('shipped', 'delivered')

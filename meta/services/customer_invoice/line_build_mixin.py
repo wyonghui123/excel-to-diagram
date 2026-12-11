@@ -13,6 +13,7 @@ from meta.services.customer_invoice.constants import (
     SOURCE_SHIPMENT,
     SOURCE_ORDER,
     SOURCE_MANUAL,
+    SOURCE_SERVICE,
     BILLING_BASES,
     DEFAULT_LINE_TYPE_CODE,
     LINE_CATEGORY_MATERIAL,
@@ -181,14 +182,18 @@ class InvoiceLineBuildMixin:
             raise CustomerInvoiceError('开票数量必须大于 0', field_name='qty',
                                        rule='INVOICE_QTY_EXCEEDED')
 
+        # 服务工单开票（P2-c）沿用本入口，但保留来源身份以便反查 / 防重复开票
+        source_doc_type = row.get('source_doc_type') or SOURCE_MANUAL
+        keep_source = source_doc_type != SOURCE_MANUAL
         return {
             'line_no': row.get('line_no'),
             'line_type_id': (row.get('line_type_id')
                              or self._default_type_id(DEFAULT_LINE_TYPE_CODE,
                                                       'line')),
-            'source_doc_type': SOURCE_MANUAL,
-            'source_doc_id': None,
-            'source_line_id': None,
+            'source_doc_type': source_doc_type,
+            'source_doc_id': row.get('source_doc_id') if keep_source else None,
+            'source_line_id': (row.get('source_line_id') if keep_source
+                               else None),
             'shipment_line_id': None,
             'schedule_id': None,
             'order_line_id': None,
@@ -253,7 +258,9 @@ class InvoiceLineBuildMixin:
                 '非折扣行金额不能为负', field_name='net_amount',
                 rule='INVOICE_LINE_AMOUNT_INVALID')
         source = line.get('source_doc_type')
-        if category != LINE_CATEGORY_SERVICE and source != SOURCE_MANUAL \
+        # 手工行 / 服务工单汇总费用行（人工、备件、运费转收）不带物料
+        if category != LINE_CATEGORY_SERVICE \
+                and source not in (SOURCE_MANUAL, SOURCE_SERVICE) \
                 and _blank(line.get('item_id')):
             raise CustomerInvoiceError(
                 '物料行必须关联物料', field_name='item_id',

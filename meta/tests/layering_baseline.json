@@ -100,7 +100,8 @@
       "grir_accrual_service": "D08",
       "billing_plan_service": "D08",
       "consignment_settlement_service": "D08",
-      "freight_order_service": "D08"
+      "freight_order_service": "D08",
+      "service_invoice_service": "D08"
     },
     "forbidden_edges": [
       "X3->D01",
@@ -189,7 +190,8 @@
           "^grir_",
           "^billing_plan",
           "^consignment_settlement_",
-          "^freight_order_"
+          "^freight_order_",
+          "^service_invoice_"
         ],
         "schema_patterns": [
           "^customer_invoice_",
@@ -953,6 +955,12 @@
         "layer": "L4",
         "owner": "platform",
         "since": "2026-12-11"
+      },
+      "service_invoice": {
+        "domain": "D08",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-12"
       },
       "bo": {
         "domain": "P06",
@@ -2403,6 +2411,7 @@
           "^grir_",
           "^billing_plan",
           "^freight_order",
+          "^service_invoice",
           "^requisition_",
           "^sourcing_",
           "^allocation_",
