@@ -4125,6 +4125,8 @@ _yaml_cache = {}
 _shared_mtimes = {}
 _dir_registry_cache = {}
 _dir_registry_ids = {}
+#: 目录缓存反序列化结果的进程内副本：{(dir_path, decl_hash): [MetaObject]}
+_dir_objects_memo: Dict[tuple, List['MetaObject']] = {}
 
 #: 加载期规则声明校验错误缓存（M7-1）：file_path -> List[DeclarationError]。
 #: 供 CI / 测试直接读取「哪些文件有声明问题」，业务运行期不消费。
@@ -4425,6 +4427,14 @@ def _dir_cache_path(dir_path: Path) -> Path:
 
 
 def _read_dir_cache(dir_path: Path, decl_hash: str) -> Optional[List[MetaObject]]:
+    # [TEST-EFF 2026-12-11] 进程内复用：pickle 约 11MB / 450 对象，反序列化实测
+    # 0.45-0.55s；而测试的每个用例都会 registry.reload() 一次（声明哈希不变）。
+    # 同目录同声明哈希时复用上次反序列化结果（list 浅拷贝，注册表替换容器时
+    # 不影响本缓存）。yaml 内容/解析逻辑变化 -> 哈希变 -> 重新读盘。
+    memo_key = (str(dir_path), decl_hash)
+    memo_hit = _dir_objects_memo.get(memo_key)
+    if memo_hit is not None:
+        return list(memo_hit)
     try:
         with _dir_cache_path(dir_path).open('rb') as f:
             payload = pickle.load(f)
@@ -4432,7 +4442,8 @@ def _read_dir_cache(dir_path: Path, decl_hash: str) -> Optional[List[MetaObject]
                 and payload.get('version') == _DIR_CACHE_VERSION
                 and payload.get('declaration_hash') == decl_hash
                 and isinstance(payload.get('objects'), list)):
-            return payload['objects']
+            _dir_objects_memo[memo_key] = payload['objects']
+            return list(payload['objects'])
     except Exception:
         return None
     return None
@@ -4530,6 +4541,7 @@ def load_yaml_directory(dir_path: str) -> List[MetaObject]:
 
     if decl_hash:
         _write_dir_cache(dir_path, decl_hash, objects)
+        _dir_objects_memo[(str(dir_path), decl_hash)] = objects
 
     return objects
 
