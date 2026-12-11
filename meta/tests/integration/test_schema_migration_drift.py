@@ -20,8 +20,6 @@ pytestmark = [pytest.mark.integration, pytest.mark.slow]
 from meta.core import bo_completeness, doc_flow_rule_store
 from meta.core.datasource import get_data_source
 from meta.core.doc_flow_schema import validate_pool_registry
-from meta.core.migration_runner import run_all_migrations
-from meta.core.schema_generator import sync_schema_from_meta
 from meta.tools.sync_schema import (
     build_expected_schema,
     compare_schema,
@@ -57,18 +55,22 @@ def _drift_lines(report):
 
 
 @pytest.fixture(scope='module')
-def migrated_schema(tmp_path_factory):
-    """临时库：YAML 基线 + 全量迁移 → (库路径, 期望结构, 实际结构)。"""
+def migrated_schema(tmp_path_factory, platform_migrated_seed):
+    """临时库：复用 session 级「YAML 基线 + 全量迁移」种子 → (库路径, 期望结构, 实际结构)。
+
+    [TEST-EFF P0-3] 种子由 conftest 按 schemas/migrations 内容哈希缓存, 避免与
+    test_sales_quotation_flow 各自重复构建同一份全量迁移库 (~110s × 2)。
+    """
+    from meta.tests.conftest import _snapshot_db
+
     db_path = tmp_path_factory.mktemp('migration_drift') / 'drift.db'
+    _snapshot_db(platform_migrated_seed, db_path)
     ds = get_data_source('sqlite', path=str(db_path))
     try:
-        meta_objects = get_all_meta_objects()
-        sync_schema_from_meta(ds, meta_objects)
-        run_all_migrations(ds)
         actual = load_db_schema(ds)
     finally:
         ds.disconnect()
-    return db_path, build_expected_schema(meta_objects), actual
+    return db_path, build_expected_schema(get_all_meta_objects()), actual
 
 
 def test_migrations_do_not_drift_from_yaml(migrated_schema):

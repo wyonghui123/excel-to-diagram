@@ -18,20 +18,19 @@ import pytest
 pytestmark = [pytest.mark.integration, pytest.mark.slow]
 
 from meta.core.datasource import get_data_source
-from meta.core.migration_runner import run_all_migrations
-from meta.core.schema_generator import sync_schema_from_meta
-from meta.tools.sync_schema import get_all_meta_objects
 
 TODAY = '2026-11-18'
 
 
 @pytest.fixture(scope='module')
-def migrated_db(tmp_path_factory):
+def migrated_db(tmp_path_factory, platform_migrated_seed):
+    """[TEST-EFF P0-3] 全量建库+迁移 (~110s) 改由 session 级种子缓存提供, 此处只拷贝。"""
+    from meta.tests.conftest import _snapshot_db
+
     db_path = tmp_path_factory.mktemp('sq_flow') / 'sq_flow.db'
+    _snapshot_db(platform_migrated_seed, db_path)
     ds = get_data_source('sqlite', path=str(db_path))
     try:
-        sync_schema_from_meta(ds, get_all_meta_objects())
-        run_all_migrations(ds)
         yield ds
     finally:
         ds.disconnect()

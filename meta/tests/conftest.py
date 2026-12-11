@@ -601,6 +601,60 @@ def _block_unguarded_entry():
     os._exit(1)
 
 
+def _platform_seed_path():
+    """平台基线库缓存路径: 由 meta/schemas/*.yaml + meta/migrations/*.py 内容哈希决定。"""
+    import hashlib
+
+    root = Path(__file__).resolve().parents[2]
+    h = hashlib.sha256()
+    for sub, pattern in (('meta/schemas', '*.yaml'), ('meta/migrations', '*.py')):
+        for p in sorted((root / sub).glob(pattern)):
+            h.update(p.name.encode('utf-8'))
+            h.update(p.read_bytes())
+    cache_dir = root / 'test_temp'
+    cache_dir.mkdir(exist_ok=True)
+    return cache_dir / ('platform_seed_%s.db' % h.hexdigest()[:16])
+
+
+@pytest.fixture(scope='session')
+def platform_migrated_seed():
+    """[TEST-EFF P0-3] 全量 YAML 基线 + 全量迁移后的库, 按内容哈希落盘缓存。
+
+    构建一次约 110s (sync_schema_from_meta 全量 + run_all_migrations 全量), 而
+    test_sales_quotation_flow 与 test_schema_migration_drift 各自 module 级重复
+    构建同一件东西 (串行实测 129.8s / 119.0s, 且 xdist 下每个 worker 各建一遍)。
+    缓存后每轮只需校验哈希 + SQLite backup 拷贝 (~0.1s); schema 或迁移脚本任一
+    变动 → 哈希变化 → 自动重建, 不会读到过期结构。
+    """
+    from meta.core.datasource import (
+        _clear_data_source_cache_for_testing, get_data_source,
+    )
+    from meta.core.migration_runner import run_all_migrations
+    from meta.core.schema_generator import sync_schema_from_meta
+    from meta.tools.sync_schema import get_all_meta_objects
+
+    seed = _platform_seed_path()
+    ok = seed.with_suffix('.ok')
+    if not (seed.exists() and ok.exists()):
+        import uuid
+
+        # 随机 staging 名: test_temp 里 `.tmp` 后缀会被外部清理器改名, 直接建终态
+        # 文件又可能被并发 worker 读到半成品, 故用一次性名字再原子替换。
+        staging = seed.with_name('build_%s.db' % uuid.uuid4().hex[:8])
+        for suffix in ('', '-wal', '-shm'):
+            Path(str(staging) + suffix).unlink(missing_ok=True)
+        ds = get_data_source('sqlite', database=str(staging))
+        try:
+            sync_schema_from_meta(ds, get_all_meta_objects())
+            run_all_migrations(ds)
+        finally:
+            ds.disconnect()
+        _clear_data_source_cache_for_testing()
+        os.replace(str(staging), str(seed))
+        ok.write_text('1', encoding='utf-8')
+    return str(seed)
+
+
 def _snapshot_db(src, dst):
     """[TEST-EFF P2-3] 为 xdist worker 生成基础库快照，优先用 SQLite backup API。
 
