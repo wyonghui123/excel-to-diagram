@@ -28,6 +28,7 @@ from meta.core.asset_rule_codes import (
 )
 from meta.core.hook_registry import get_hook
 from meta.core.work_order_status import OPERATION_TERMINAL_STATUSES
+from meta.services.service_coverage_service import ServiceCoverageService
 from meta.services.work_order_service import (
     COMPONENT_TABLE,
     OPERATION_TABLE,
@@ -135,6 +136,8 @@ class WorkOrderClosureService(WorkOrderService):
 
         金额口径与 work_order_cost 视图一致：物料 = 组件领料成本，
         外协 = 委外 PO 发票行净额，人工 = 工时行已计价成本之和；间接固定 0。
+        责任方：工单引用了覆盖组时，按 labor/parts 覆盖比例标注保修承担金额，
+        总成本不变，可计费 = 合计 − 覆盖。
         幂等：同工单同 finalized_at 已有快照则复用（不重算、不覆盖）。
         """
         work_order_id = work_order.get('id')
@@ -174,7 +177,10 @@ class WorkOrderClosureService(WorkOrderService):
             # 最小测试库 / 未跑 v521 的旧库没有计价列：人工按 0，不阻断关单
             labor = 0.0
         overhead = 0.0
+        coverage = self._coverage_split(work_order, labor, material)
+        covered = coverage['covered_actual_amount']
         total = material + labor + outsourced + overhead
+        billable = total - covered
         source_hash = sha256(
             ('%s|%.6f|%.6f|%.6f|%.6f' % (
                 work_order_id, material, labor, outsourced, overhead)
@@ -184,10 +190,14 @@ class WorkOrderClosureService(WorkOrderService):
             "INSERT INTO work_order_cost_snapshot "
             "(work_order_id, material_actual_amount, labor_actual_amount, "
             " outsourced_actual_amount, overhead_actual_amount, "
-            " total_actual_amount, source_hash, "
+            " total_actual_amount, coverage_id, covered_labor_amount, "
+            " covered_parts_amount, covered_actual_amount, "
+            " billable_actual_amount, source_hash, "
             " finalized_at, finalized_by, tenant_id, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [work_order_id, material, labor, outsourced, overhead, total,
+             coverage['coverage_id'], coverage['covered_labor_amount'],
+             coverage['covered_parts_amount'], covered, billable,
              source_hash, finalized_at, finalized_by, tenant_id, _now()])
         row = self.ds.execute(
             "SELECT id FROM work_order_cost_snapshot "
@@ -195,6 +205,35 @@ class WorkOrderClosureService(WorkOrderService):
             "ORDER BY id DESC LIMIT 1",
             [work_order_id, finalized_at]).fetchone()
         return row[0] if row else None
+
+    def _coverage_split(self, work_order: Dict[str, Any], labor: float,
+                        material: float) -> Dict[str, Any]:
+        """按工单覆盖组折算保修承担的 labor / parts 金额（fail-open）。
+
+        只按覆盖比例折算，不截断 coverage_limit_amount：额度是跨工单消耗台账
+        （P2 服务结算范围），单工单终算时无法判定已用额度。旧库缺 sla_coverages
+        表/列、覆盖组 ID 失效时按「无覆盖」终算，不阻断关单。
+        """
+        zero = {'coverage_id': None, 'covered_labor_amount': 0.0,
+                'covered_parts_amount': 0.0, 'covered_actual_amount': 0.0}
+        coverage_id = work_order.get('coverage_id')
+        if _blank(coverage_id):
+            return zero
+        try:
+            coverage_service = ServiceCoverageService(self.ds)
+            covered_labor = float(coverage_service.covered_amount(
+                labor, coverage_service.coverage_percent(coverage_id, 'labor')))
+            covered_parts = float(coverage_service.covered_amount(
+                material,
+                coverage_service.coverage_percent(coverage_id, 'parts')))
+        except Exception as error:  # noqa: BLE001 - 覆盖配置不可读不阻断终算
+            logger.warning('[work_order] 覆盖组 %s 折算失败，按无覆盖终算: %s',
+                           coverage_id, error)
+            return dict(zero, coverage_id=coverage_id)
+        return {'coverage_id': coverage_id,
+                'covered_labor_amount': covered_labor,
+                'covered_parts_amount': covered_parts,
+                'covered_actual_amount': covered_labor + covered_parts}
 
     # ------------------------------------------------------------ cancel
 

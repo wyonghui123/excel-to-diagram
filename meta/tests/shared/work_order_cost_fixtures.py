@@ -69,6 +69,12 @@ CREATE TABLE work_order_cost_snapshot (
     outsourced_actual_amount REAL NOT NULL,
     overhead_actual_amount REAL NOT NULL,
     total_actual_amount REAL NOT NULL,
+    -- v522 起快照带责任方：覆盖金额 + 可计费金额（P1-c）
+    coverage_id INTEGER,
+    covered_labor_amount REAL,
+    covered_parts_amount REAL,
+    covered_actual_amount REAL,
+    billable_actual_amount REAL,
     source_hash VARCHAR(200) NOT NULL,
     finalized_at DATETIME NOT NULL,
     finalized_by VARCHAR(200),

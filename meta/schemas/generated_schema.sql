@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-11 23:38:27.526583
+-- 生成时间: 2026-12-11 23:51:54.014816
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -10596,6 +10596,8 @@ CREATE VIEW IF NOT EXISTS work_order_cost AS SELECT
   COALESCE(wo.cost_finalized_at, datetime('now')) AS as_of,
   wo.cost_finalized_at AS cost_finalized_at,
   s.total_actual_amount AS finalized_total_amount,
+  s.covered_actual_amount AS finalized_covered_amount,
+  s.billable_actual_amount AS finalized_billable_amount,
   s.finalized_at AS finalized_at,
   s.id AS snapshot_id,
   wo.tenant_id AS tenant_id
@@ -10647,6 +10649,11 @@ CREATE TABLE IF NOT EXISTS work_order_cost_snapshot (
     outsourced_actual_amount REAL NOT NULL,
     overhead_actual_amount REAL NOT NULL,
     total_actual_amount REAL NOT NULL,
+    coverage_id INTEGER,
+    covered_labor_amount REAL DEFAULT 0,
+    covered_parts_amount REAL DEFAULT 0,
+    covered_actual_amount REAL DEFAULT 0,
+    billable_actual_amount REAL DEFAULT 0,
     source_hash VARCHAR(200) NOT NULL,
     finalized_at DATETIME NOT NULL,
     finalized_by VARCHAR(200),

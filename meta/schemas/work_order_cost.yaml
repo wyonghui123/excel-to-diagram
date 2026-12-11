@@ -6,7 +6,7 @@
 # [为什么是视图 + 终算快照]
 #   运行期成本由既有事实实时汇总（单一事实源，不落第二份账）：
 #     物料实际 = work_order_components.issue_cost_amount 求和
-#     人工工时 = time_entries.minutes 求和（P0 无费率，金额固定 0）
+#     人工工时 = time_entries.minutes 求和（成本 = cost_amount 求和，P1 费率计价）
 #     外协实际 = vendor_invoice_line.net_amount 经 PO 行（工序）聚合（工序委外 §9）
 #     间接 = P0 未启用，固定 0（R6：只做直接成本，overhead 不摊）
 #   写模型只有 work_order_components / time_entries 两处，本视图只读。
@@ -50,6 +50,8 @@ view_definition: |
     COALESCE(wo.cost_finalized_at, datetime('now')) AS as_of,
     wo.cost_finalized_at AS cost_finalized_at,
     s.total_actual_amount AS finalized_total_amount,
+    s.covered_actual_amount AS finalized_covered_amount,
+    s.billable_actual_amount AS finalized_billable_amount,
     s.finalized_at AS finalized_at,
     s.id AS snapshot_id,
     wo.tenant_id AS tenant_id
@@ -173,7 +175,7 @@ fields:
     name: 人工实际成本
     type: number
     db_column: labor_actual_amount
-    description: P0 无费率模型，固定 0（费率与成本快照在 P1 D17）
+    description: time_entries.cost_amount 求和（P1 费率计价；无费率行不计）
 
   - id: outsourced_actual_amount
     name: 外协实际成本
@@ -224,6 +226,18 @@ fields:
     type: number
     db_column: finalized_total_amount
     description: 终算快照金额（work_order_cost_snapshot.total_amount）；未终算为空
+
+  - id: finalized_covered_amount
+    name: 终算覆盖金额
+    type: number
+    db_column: finalized_covered_amount
+    description: 终算快照中被保修覆盖的金额（labor+parts）；未终算为空
+
+  - id: finalized_billable_amount
+    name: 终算可计费金额
+    type: number
+    db_column: finalized_billable_amount
+    description: 终算快照合计 − 覆盖金额；未终算为空
 
   - id: finalized_at
     name: 快照时间

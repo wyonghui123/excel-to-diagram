@@ -11,6 +11,11 @@
 # [写入面]
 #   唯一写者 = WorkOrderClosureService.close_work_order（不开放 CRUD 写）。
 #   auto_crud 仅读；重复终算幂等（同工单同 finalized_at 命中即复用）。
+#
+# [责任方标注（P1-c）]
+#   终算同事务内按 work_orders.coverage_id 读 ServiceCoverageService 的
+#   labor/parts 覆盖比例，落 covered_* / billable_actual_amount：
+#   总成本金额不变，覆盖部分标为保修承担，可计费 = 合计 − 覆盖。
 # ============================================
 
 id: work_order_cost_snapshot
@@ -73,7 +78,7 @@ fields:
     type: number
     db_column: labor_actual_amount
     required: true
-    description: 终算时人工成本（P0 无费率固定 0）
+    description: 终算时人工成本（time_entries.cost_amount 求和；无费率 = 0）
 
   - id: outsourced_actual_amount
     name: 外协金额
@@ -95,6 +100,44 @@ fields:
     db_column: total_actual_amount
     required: true
     description: 物料 + 人工 + 外协 + 间接（终算冻结值）
+
+  # ---- P1-c：保修权益覆盖（责任方标注）----
+  #   覆盖率只作为「责任方」标注，不改变总成本；可计费 = 总成本 − 覆盖金额。
+  #   覆盖上限 coverage_limit_amount 未在本表截断（跨工单额度需要消耗台账，
+  #   属 P2 服务结算范围），这里只按覆盖比例折算。
+  - id: coverage_id
+    name: 覆盖组ID
+    type: integer
+    db_column: coverage_id
+    description: 终算时 work_orders.coverage_id（空 = 无保修覆盖）
+
+  - id: covered_labor_amount
+    name: 覆盖人工金额
+    type: number
+    db_column: covered_labor_amount
+    default: 0
+    description: 人工成本 × labor_coverage_percent
+
+  - id: covered_parts_amount
+    name: 覆盖物料金额
+    type: number
+    db_column: covered_parts_amount
+    default: 0
+    description: 物料成本 × parts_coverage_percent
+
+  - id: covered_actual_amount
+    name: 覆盖合计
+    type: number
+    db_column: covered_actual_amount
+    default: 0
+    description: 覆盖人工 + 覆盖物料（保修承担部分）
+
+  - id: billable_actual_amount
+    name: 可计费金额
+    type: number
+    db_column: billable_actual_amount
+    default: 0
+    description: 快照合计 − 覆盖合计（向客户可结算部分）
 
   - id: source_hash
     name: 来源指纹
