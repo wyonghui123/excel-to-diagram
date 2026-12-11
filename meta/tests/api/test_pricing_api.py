@@ -58,15 +58,25 @@ class _FakeTokenService:
                 "permissions": ["*"]}
 
 
-@pytest.fixture()
-def ds():
-    """内存 SQLite + 按 yaml 声明真实建表（与 test_pricing_service 同口径）。"""
+@pytest.fixture(scope="module")
+def _schemas_loaded():
+    """[TEST-EFF 2026-12-11] registry 全量重载约 0.7s，模块内只做一次。
+
+    表仍在每个用例的 :memory: 库中真实创建，用例隔离不受影响。
+    """
     import logging
+
+    old_level = logging.root.manager.disable
     logging.disable(logging.CRITICAL)
     try:
         registry.reload(os.path.join(ROOT, "meta", "schemas"))
     finally:
-        logging.disable(logging.NOTSET)
+        logging.disable(old_level)
+
+
+@pytest.fixture()
+def ds(_schemas_loaded):
+    """内存 SQLite + 按 yaml 声明真实建表（与 test_pricing_service 同口径）。"""
     conn = sqlite3.connect(":memory:")
     gen = SchemaGenerator("sqlite")
     for name in TABLES:
