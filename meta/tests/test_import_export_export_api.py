@@ -576,6 +576,9 @@ class TestRelationshipExportFields:
                 data=json.dumps({
                     'object_type': 'relationship',
                     'scope': 'single',
+                    # [TEST-EFF 2026-12-11] 断言只看表头/成功标志，取 5 行（全量约 6.1s）
+                    'page': 1,
+                    'page_size': 5,
                     'options': {
                         'include_hierarchy_path': False,
                         'include_hierarchy_ids': False,
@@ -1110,6 +1113,10 @@ class TestAnnotationExport:
                 'object_type': 'business_object',
                 'scope': 'selected',
                 'selected_types': ['domain', 'sub_domain', 'service_module', 'business_object', 'relationship'],
+                # [TEST-EFF 2026-12-11] 断言只校验导出成功（含全部 5 类 sheet）；
+                # 每 sheet 取 5 行即可，全量导出实测 10.6s
+                'page': 1,
+                'page_size': 5,
                 'options': {
                     'include_annotations': True
                 }
@@ -1140,6 +1147,9 @@ class TestExportExcelStructure:
                 'object_type': 'domain',
                 'scope': 'selected',
                 'selected_types': ['domain', 'sub_domain', 'business_object'],
+                # [TEST-EFF 2026-12-11] 断言只校验 sheet 名称集合，每个 sheet 取 5 行
+                'page': 1,
+                'page_size': 5,
                 'filters': {'version_id': 1}
             }),
             headers=headers
@@ -1283,6 +1293,9 @@ class TestExportExcelStructure:
             data=json.dumps({
                 'object_type': 'business_object',
                 'scope': 'single',
+                # [TEST-EFF 2026-12-11] 断言只看表头是否有层级路径列，取 5 行（全量约 2.9s）
+                'page': 1,
+                'page_size': 5,
                 'filters': {'version_id': 1},
                 'options': {'include_hierarchy_path': True}
             }),
@@ -1319,6 +1332,9 @@ class TestExportExcelStructure:
             data=json.dumps({
                 'object_type': 'business_object',
                 'scope': 'single',
+                # [TEST-EFF 2026-12-11] 断言只看表头是否含层级路径列，取 5 行
+                'page': 1,
+                'page_size': 5,
                 'filters': {'version_id': 1},
                 'options': {'include_hierarchy_path': False}
             }),
@@ -1548,6 +1564,9 @@ class TestExportDataIntegrity:
             data=json.dumps({
                 'object_type': 'business_object',
                 'scope': 'single',
+                # [TEST-EFF 2026-12-11] 断言只看「服务模块」列是否存在，取 5 行
+                'page': 1,
+                'page_size': 5,
                 'filters': {'version_id': 1}
             }),
             headers=headers
@@ -1769,6 +1788,9 @@ class TestExportOptions:
             data=json.dumps({
                 'object_type': 'business_object',
                 'scope': 'single',
+                # [TEST-EFF 2026-12-11] 断言只看层级编码列是否存在，取 5 行（全量约 2.8s）
+                'page': 1,
+                'page_size': 5,
                 'filters': {'version_id': 1},
                 'options': {'include_hierarchy_ids': True}
             }),
