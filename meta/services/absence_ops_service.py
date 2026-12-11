@@ -93,6 +93,11 @@ def accrual_run_handler(params, context=None):
 
         message = '应计完成：发放 {0} 条，跳过 {1} 条'.format(
             result['granted_count'], result['skipped_count'])
+        unsupported = result.get('unsupported') or []
+        if unsupported:
+            # spec L255 只枚举了 SERVICE_DAYS / ATTENDANCE，未定义算法
+            message += '；basis 未在 spec 定义口径（{0}）'.format(
+                ', '.join(sorted({item['basis'] for item in unsupported})))
         return success(dict(result), message)
     except Exception as exc:  # noqa: BLE001 - 动作统一转失败信封
         return failure_from_exception(exc, 'ABSENCE_OPS_FAILED')
