@@ -35,17 +35,26 @@ TABLES = ["factor_catalog", "key_schema", "lookup_sequence", "rate_type",
           "allocation_rule", "allocation_result"]
 
 
-@pytest.fixture()
-def ds():
-    """内存 SQLite + 按 yaml 声明真实建表。"""
-    logging_off = None
+@pytest.fixture(scope="module")
+def _schemas_loaded():
+    """[TEST-EFF 2026-12-11] registry 全量重载约 0.6s，模块内只做一次。
+
+    表仍在每个用例的 :memory: 库中真实创建；各用例自行 register 的临时
+    meta 都带 ``registry.get(...) is None`` 守卫，跨用例复用不产生冲突。
+    """
     import logging
-    logging_off = logging.disable(logging.CRITICAL)
+
+    old_level = logging.root.manager.disable
+    logging.disable(logging.CRITICAL)
     try:
         registry.reload(os.path.join(ROOT, "meta", "schemas"))
     finally:
-        if logging_off is not None:
-            logging.disable(logging_off)
+        logging.disable(old_level)
+
+
+@pytest.fixture()
+def ds(_schemas_loaded):
+    """内存 SQLite + 按 yaml 声明真实建表。"""
     conn = sqlite3.connect(":memory:")
     gen = SchemaGenerator("sqlite")
     for name in TABLES:
