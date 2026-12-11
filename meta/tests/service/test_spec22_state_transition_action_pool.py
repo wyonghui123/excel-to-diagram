@@ -60,9 +60,13 @@ def test_standard_actions_excludes_archive_restore():
 
 def test_standard_actions_total_count():
     """[Spec 22 FR-001 + PM 反馈第十七次] action 总数: 16 旧 + 7 新 = 23
-    (原计划 25，因 archive/restore 撤销减 2)"""
+    (原计划 25，因 archive/restore 撤销减 2)
+
+    [G-A 2026-11-24] 单据生命周期 4 个动作入池（submit/withdraw/cancel/close），
+    总数 23 + 4 = 27。
+    """
     actions = StandardActionLoader.get_actions()
-    assert len(actions) == 23, f"期望 23 个 action, 实为 {len(actions)}"
+    assert len(actions) == 27, f"期望 27 个 action, 实为 {len(actions)}"
 
 
 def test_state_transition_actions_instance_scope():
@@ -208,40 +212,34 @@ def test_meta_state_transition_has_allowed_roles():
 # ────────────────────────────────────────────
 
 def test_state_transition_actions_route_registered_before_path_obj_id():
-    """[PM 反馈 2026-09-13 第十四次] 路由顺序校验
+    """[PM 反馈 2026-09-13 第十四次] 路由可达性校验
 
-    根因：bo_api.py 里 '/<object_type>/<path:obj_id>' 会贪婪匹配
+    根因（历史）：bo_api.py 里 '/<object_type>/<path:obj_id>' 会贪婪匹配
       /bo/user/state-transition-actions，把 'state-transition-actions'
       当作 obj_id，导致 endpoint 永远命中 read_bo_by_string_id
       并返回 '用户 with id=state-transition-actions not found'。
 
-    修复：把 /<object_type>/state-transition-actions 移到 path:obj_id 之前。
-    本测试防止未来回归。
+    [T13 拆分 2026-11-xx] 路由实现迁至 `meta/api/bo/` 包，`bo_api` 只剩门面，
+    按源码位置做 proxy 已失效；改为直接校验 url_map 的实际匹配结果
+    （Werkzeug 3 对规则做 match_compare_key 排序，字面量路由不会被 path 路由吞掉）。
     """
-    from meta.api.bo_api import bo_bp
-    # bo_bp 是 Flask Blueprint（Function 注册），它的 url_map 不直接暴露；
-    # 改用模块导入顺序作为 proxy：state-transition-actions 路由的源码位置
-    # 必须早于 read_bo_by_string_id（path:obj_id）
-    import inspect
-    import re
-    from meta.api import bo_api
-    src = inspect.getsource(bo_api)
-    # 精确匹配 @bo_bp.route('...') 单行装饰器
-    sta_matches = [m.start() for m in re.finditer(
-        r"@bo_bp\.route\('([^']*state-transition-actions[^']*)'", src
-    )]
-    path_matches = [m.start() for m in re.finditer(
-        r"@bo_bp\.route\('([^']*<path:obj_id>[^']*)'", src
-    )]
-    assert sta_matches, "state-transition-actions 路由装饰器不应被完全移除"
-    assert path_matches, "path:obj_id 路由装饰器不应被完全移除"
-    idx_sta = sta_matches[0]
-    idx_path = path_matches[0]
-    # state-transition-actions 路由装饰器必须在 path:obj_id 之前
-    assert idx_sta < idx_path, (
-        f"路由顺序错误: state-transition-actions (idx={idx_sta}) 必须在 "
-        f"<path:obj_id> (idx={idx_path}) 之前，否则会被贪婪匹配吞掉"
-    )
+    from flask import Flask
+    from meta.api.bo.blueprints import bo_bp
+
+    app = Flask(__name__)
+    app.register_blueprint(bo_bp)
+    adapter = app.url_map.bind('localhost')
+
+    endpoint, args = adapter.match(
+        '/api/v2/bo/user/state-transition-actions', method='GET')
+    assert endpoint == 'bo_v2.get_state_transition_actions', (
+        f'state-transition-actions 应命中自身 endpoint, 实为 {endpoint}')
+    assert args == {'object_type': 'user'}, f'参数解析异常: {args}'
+
+    # 贪婪路由仍存在（防止有人把 obj_id 路由改名后本测试失去意义）
+    rules = [r.rule for r in app.url_map.iter_rules()]
+    assert any('<path:obj_id>' in r for r in rules), \
+        'path:obj_id 路由装饰器不应被完全移除'
 
 
 def test_action_labels_include_state_transition_actions():

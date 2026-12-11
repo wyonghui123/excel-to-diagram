@@ -545,17 +545,17 @@ ui_view_config:
       field: created_at
       order: desc
     actions:
-      - action: dispatch
+      - action: automation_task.dispatch
         label: 下发
         permission: automation_task:dispatch
         visibleWhen:
           status: [CREATED]
-      - action: cancel
+      - action: automation_task.cancel
         label: 取消
         permission: automation_task:cancel
         visibleWhen:
           status: [CREATED, DISPATCHED, ACCEPTED, IN_PROGRESS]
-      - action: retry
+      - action: automation_task.retry
         label: 重试
         permission: automation_task:retry
         visibleWhen:

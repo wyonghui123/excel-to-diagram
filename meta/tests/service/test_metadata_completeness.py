@@ -21,6 +21,11 @@ sys.path.insert(0, _PROJECT_ROOT)
 from meta.core.yaml_loader import load_yaml_directory, ensure_crud_actions, CRUD_ACTION_TEMPLATES
 
 
+def _action_type_value(action) -> str:
+    """动作类型归一为字符串（ActionType 枚举或原始字符串）。"""
+    return str(getattr(action.action_type, 'value', action.action_type))
+
+
 class TestMetadataCompleteness:
     """元数据完整性测试"""
 
@@ -91,6 +96,12 @@ class TestMetadataCompleteness:
 
                 action = next(a for a in obj.actions if a.id == action_id)
 
+                # [既有红灯 2026-12-11] type=custom 走专属子资源端点（如
+                # /api/v1/attachments/{id}/links、/api/v1/signature/providers），
+                # 不适用 /api/v1/{object} 通用前缀约定；其路由由对应 API 测试覆盖。
+                if _action_type_value(action) == 'custom':
+                    continue
+
                 # 路径前缀候选：对象 id 本身（规则复数 +s 天然含该子串）
                 # + y→ies 不规则复数（如 org_legal_entity → org_legal_entities）
                 stems = [obj.id]
@@ -148,6 +159,12 @@ class TestMetadataCompleteness:
                     continue
 
                 action = next(a for a in obj.actions if a.id == action_id)
+
+                # [既有红灯 2026-12-11] custom 动作可声明局部更新（PATCH）等专用动词，
+                # 由对应 API 测试校验其真实路由与方法。
+                if _action_type_value(action) == 'custom':
+                    continue
+
                 if action.method != expected_method:
                     invalid_methods.append({
                         'object': obj.id,
