@@ -16,8 +16,10 @@
 
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation
 from typing import Iterable, Mapping, Optional, Sequence
+
+from meta.core.rounding import round_by_mode
 
 DATA_TYPES = ('numeric', 'text', 'boolean', 'date')
 RESULTS = ('pass', 'fail')
@@ -28,8 +30,6 @@ FAIL_DISPOSITIONS = ('use_as_is', 'rework', 'scrap', 'return', 'pending_mrb')
 BLOCKING_DISPOSITIONS = ('rework', 'scrap', 'return', 'pending_mrb')
 #: 这些处置让物料可用
 RELEASING_DISPOSITIONS = ('accept', 'use_as_is')
-
-QTY_QUANT = Decimal('0.000001')
 
 TRUE_TOKENS = ('true', '1', 'yes', 'y', '是')
 FALSE_TOKENS = ('false', '0', 'no', 'n', '否')
@@ -84,8 +84,7 @@ def to_decimal(value, field: str = 'value', places: int = 6) -> Decimal:
             'QUALITY_RESULT_INVALID', '不是合法数值: {0!r}'.format(value), field)
     if not number.is_finite():
         raise QualityError('QUALITY_RESULT_INVALID', '不允许 NaN/Infinity', field)
-    quant = Decimal(1).scaleb(-int(places))
-    return number.quantize(quant, rounding=ROUND_HALF_UP)
+    return round_by_mode(number, places, 'round')
 
 
 def decimal_places(text: str) -> int:

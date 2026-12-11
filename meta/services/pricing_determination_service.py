@@ -18,12 +18,13 @@
 import json
 import logging
 from datetime import date
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from meta.core.calc_procedure_executor import CalculationError
 from meta.core.lookup_sequence_validator import normalize_steps
 from meta.core.lookup_resolver import ResolutionError
+from meta.core.rounding import round_by_mode
 from meta.services.pricing_service import PricingError, PricingService
 
 logger = logging.getLogger(__name__)
@@ -41,8 +42,7 @@ REASON_NEGATIVE_AMOUNT = 'NEGATIVE_AMOUNT'
 RATE_TYPE_DISCOUNT = 'RT_DISC_LINE'
 RATE_TYPE_SURCHARGE = 'RT_SURCHARGE_LINE'
 
-#: 单价保留位数（本期只做 CNY / USD，两者均为 2 位）
-PRICE_SCALE = Decimal('0.01')
+
 
 
 def _date_key(value: Any) -> Optional[str]:
@@ -389,8 +389,7 @@ class PricingDeterminationService:
             # 【C2】价目表金额 → 订单币种金额；保留 2 位 ROUND_HALF_UP
             table_amount = amount
             amount = float(
-                (Decimal(str(table_amount)) / Decimal(str(rate))).quantize(
-                    PRICE_SCALE, rounding=ROUND_HALF_UP))
+                round_by_mode(Decimal(str(table_amount)) / Decimal(str(rate)), 2, 'round'))
             trace.update({
                 'exchange_rate': rate,
                 'exchange_rate_type': exchange_rate_type,
@@ -403,9 +402,7 @@ class PricingDeterminationService:
             trace['exchange_rate'] = None
 
         unit_price = float(
-            (Decimal(str(amount)) / Decimal(str(qty_num))).quantize(
-                PRICE_SCALE, rounding=ROUND_HALF_UP)
-        )
+            round_by_mode(Decimal(str(amount)) / Decimal(str(qty_num)), 2, 'round'))
         return {
             'pricing_status': 'determined',
             'reason': None,

@@ -23,7 +23,10 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Dict, Iterable, List, Optional
 
-from meta.core.period_calendar import month_end as _month_end
+from meta.core.period_calendar import (
+    add_months as _period_add_months,
+    month_end as _month_end,
+)
 from meta.services.payment_term_guard_service import PaymentTermGuardError
 
 _HUNDRED = Decimal('100')
@@ -58,12 +61,7 @@ def _last_day(year: int, month: int) -> int:
 
 def add_months(value: date, months: int) -> date:
     """加月并夹取到月末（1/31 + 1 月 = 2/28 或 2/29）。"""
-    if not months:
-        return value
-    index = value.year * 12 + (value.month - 1) + int(months)
-    year, month = divmod(index, 12)
-    month += 1
-    return value.replace(year=year, month=month, day=min(value.day, _last_day(year, month)))
+    return _period_add_months(value, months)
 
 
 def resolve_base_date(term: Dict[str, Any], trigger_date: Any) -> date:

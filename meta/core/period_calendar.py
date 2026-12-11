@@ -65,6 +65,15 @@ def month_end(day: date) -> date:
     return day.replace(day=monthrange(day.year, day.month)[1])
 
 
+def add_months(day: Any, months: Any) -> date:
+    """加/减自然月；目标月无对应日时夹取到月末（1/31 + 1 月 = 2/28 或 2/29）。"""
+    current = as_date(day)
+    total = current.year * 12 + (current.month - 1) + int(months or 0)
+    year, month_index = divmod(total, 12)
+    month = month_index + 1
+    return date(year, month, min(current.day, monthrange(year, month)[1]))
+
+
 def period_bounds(frequency: Any, as_of: Any) -> Tuple[date, date]:
     """as_of 所属期间（闭区间）。返回 (start, end)。
 

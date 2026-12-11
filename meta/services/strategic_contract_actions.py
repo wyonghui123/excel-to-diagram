@@ -19,12 +19,12 @@
 
 from __future__ import annotations
 
-import calendar
 import logging
 from datetime import date, datetime
 from typing import Any, Dict, Optional
 
 from meta.core.metadata_resolver import MetadataResolver
+from meta.core.period_calendar import add_months as _period_add_months
 from meta.core.action_kernel import inject_user_context
 from meta.core.contract_errors import ContractError, ContractErrorCode
 from meta.core.tenant_sql_guard import apply_tenant_scope
@@ -65,11 +65,7 @@ def _as_date(value: Any) -> Optional[date]:
 
 
 def _add_months(value: date, months: int) -> date:
-    index = value.month - 1 + months
-    year = value.year + index // 12
-    month = index % 12 + 1
-    day = min(value.day, calendar.monthrange(year, month)[1])
-    return date(year, month, day)
+    return _period_add_months(value, months)
 
 
 class StrategicContractActions:

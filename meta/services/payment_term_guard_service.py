@@ -24,10 +24,11 @@
 """
 
 import logging
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Optional
 
 from meta.core.guard_support import is_blank
+from meta.core.rounding import round_by_mode
 from meta.core.service_guard_base import DomainGuardError, ServiceGuard
 
 logger = logging.getLogger(__name__)
@@ -100,7 +101,7 @@ class PaymentTermGuardService(ServiceGuard):
         if is_blank(term_id):
             return  # 缺父键交给必填校验兜底
         total = self._sum_percentage(term_id, exclude_id) + _to_decimal(data.get('percentage'))
-        total_q = total.quantize(_PCT_TOLERANCE, rounding=ROUND_HALF_UP)
+        total_q = round_by_mode(total, 4, 'round')
         if total_q > _HUNDRED + _PCT_TOLERANCE:
             raise PaymentTermGuardError(
                 f'分期占比合计为 {total_q}，不能超过 100',
@@ -110,7 +111,7 @@ class PaymentTermGuardService(ServiceGuard):
     def assert_term_complete(self, term_id: Any) -> None:
         """G1（下半）：使用前校验合计 = 100（消费方接线时调用）。"""
         total = self._sum_percentage(term_id)
-        total_q = total.quantize(_PCT_TOLERANCE, rounding=ROUND_HALF_UP)
+        total_q = round_by_mode(total, 4, 'round')
         if abs(total_q - _HUNDRED) > _PCT_TOLERANCE:
             raise PaymentTermGuardError(
                 f'付款条件分期占比合计为 {total_q}，应等于 100',

@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+from meta.core.period_calendar import add_months as _period_add_months
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.services.resource_matching_service import _fetch_all, _fetch_one
 
@@ -1226,21 +1227,9 @@ def _verify_base_url(ds) -> str:
     return str(value or '').strip().rstrip('/')
 
 
-def _days_in_month(year: int, month: int) -> int:
-    if month == 12:
-        following = date(year + 1, 1, 1)
-    else:
-        following = date(year, month + 1, 1)
-    return (following - date(year, month, 1)).days
-
-
 def _add_months(start: date, months: int) -> date:
     """按自然月加月份；日超出目标月天数时取月末。"""
-    index = start.month - 1 + int(months)
-    year = start.year + index // 12
-    month = index % 12 + 1
-    day = min(start.day, _days_in_month(year, month))
-    return date(year, month, day)
+    return _period_add_months(start, months)
 
 
 def _payload_row(ds, line_id: int) -> Optional[Dict[str, Any]]:
