@@ -91,7 +91,8 @@ def _indexed_schema_files() -> List[Path]:
 
 def _tracked_object_ids(paths: List[Path]) -> set:
     """解析索引内 YAML 的顶层 id，作为允许进入校验的对象集合。"""
-    import yaml
+    # [TEST-EFF 2026-12-11] C 实现 libyaml：逐个解析 git 索引内的 schema 取顶层 id。
+    from meta.core import yaml_compat as yaml
 
     ids = set()
     for path in paths:

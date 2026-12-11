@@ -29,7 +29,8 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import yaml
+# [TEST-EFF 2026-12-11] C 实现 libyaml：按 YAML 声明生成服务层。
+from meta.core import yaml_compat as yaml
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_DIR = PROJECT_ROOT / 'meta' / 'schemas'

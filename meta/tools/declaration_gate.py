@@ -17,7 +17,8 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import yaml
+# [TEST-EFF 2026-12-11] C 实现 libyaml：本闸门每次全量解析 meta/schemas/*.yaml。
+from meta.core import yaml_compat as yaml
 
 from meta.core.declaration_consumers import PLANNED, unconsumed_keys
 from meta.core.declaration_schema import ERROR, validate_declaration

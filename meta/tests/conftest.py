@@ -1757,25 +1757,11 @@ def _check_raw_sql_in_tests(items):
     return skipped
 
 
-# [TEST-EFF P2-3] 实测最慢文件清单 (>=55s/文件, 数据源 test_temp/_analysis_report.txt)。
-# 集中登记而非逐文件改 pytestmark, 避免覆盖各文件既有的 unit/integration 标记。
-_SLOW_TEST_FILES = {
-    'meta/tests/import_export/test_export_pagination_and_options.py',
-    'meta/tests/_consolidated/test_p0_other_domains.py',
-    'meta/tests/_yaml_driver/test_yaml_driven_constraints.py',
-    'meta/tests/service/test_annotation_metadata_driven.py',
-    'meta/tests/_consolidated/test_p1_custom_domains.py',
-    'meta/tests/api/test_action_api.py',
-    'meta/tests/api/test_api_v2_association_endpoints.py',
-    'meta/tests/_consolidated/test_p1_api_domains.py',
-    'meta/tests/api/test_object_meta_all.py',
-    'meta/tests/test_app_table_name_collision_probe.py',
-    'meta/tests/api/test_permission_set_all.py',
-    'meta/tests/api/test_role_permission_apis.py',
-    'meta/tests/test_audit_v1_permission_h1.py',
-    'meta/tests/interceptors/test_validation_interceptors.py',
-}
-
+# [TEST-EFF P2-3] 慢文件清单的单一来源 = 耗时画像（见下方 _SLOW_DURATION_THRESHOLD）。
+# 旧的人工登记表 _SLOW_TEST_FILES 已删除：14 条里 2 条文件已不存在、7 条实测 <20s
+# （最慢 12.0s），剩下 5 条 >=20s 的已被 baseline/实测画像全覆盖。人工表只会随
+# 文件改名/拆分腐化，且与画像口径互相冲突（同一文件两处判定）。
+# 需要「与耗时无关、只因依赖外部环境而必须隔离」的整目录豁免，见 _SLOW_TEST_DIRS。
 
 # [TEST-EFF P0-2] 实测整体偏慢的目录组（按前缀匹配，覆盖目录内全部文件）。
 # e2e/bo_action 依赖后端服务、migrations/post_v2_1/m8 为重量级集成用例，
@@ -1887,8 +1873,8 @@ def _load_measured_slow_files():
 
 
 def _mark_slow_files(items):
-    """给 _SLOW_TEST_FILES / _SLOW_TEST_DIRS / 实测慢文件统一加 slow 标记 (幂等)。"""
-    slow_rels = set(_SLOW_TEST_FILES) | _load_measured_slow_files()
+    """给耗时画像（>=阈值）与 _SLOW_TEST_DIRS（环境豁免）统一加 slow 标记 (幂等)。"""
+    slow_rels = _load_measured_slow_files()
     if not slow_rels and not _SLOW_TEST_DIRS:
         return
     slow_paths = {

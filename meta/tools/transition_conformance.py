@@ -23,7 +23,8 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
-import yaml
+# [TEST-EFF 2026-12-11] C 实现 libyaml：默认对全部声明 transitions 的对象逐个解析。
+from meta.core import yaml_compat as yaml
 
 from meta.core import concurrency_policy
 from meta.core.state_action import apply_state

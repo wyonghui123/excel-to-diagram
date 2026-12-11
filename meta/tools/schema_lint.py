@@ -29,7 +29,8 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
-import yaml
+# [TEST-EFF 2026-12-11] C 实现 libyaml：全库 schema 静态扫描。
+from meta.core import yaml_compat as yaml
 
 _SCHEMA_DIR = Path(__file__).resolve().parents[1] / 'schemas'
 _BASELINE_PATH = Path(__file__).resolve().parent / 'schema_lint_baseline.json'
