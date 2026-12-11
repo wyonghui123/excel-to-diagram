@@ -72,8 +72,10 @@
 - 中国头部产品的“算薪闭环”里，计件通常在薪资模块按工序报工结算（与 MES/工单挂钩），考勤只提供出勤天数/工时。
 - 我们的 `time_entry`（项目工时）与外部用工 `timesheet` 已存在，计件若要做，应走“报工 → 薪资”链，而不是塞进打卡链。
 
-**影响**：Phase A 的 `employment_type` 只区分 MONTHLY / HOURLY；`attendance_daily_result` 的 `payable_minutes` 对小时工有值，对月薪工仅作异常判定。
-**可逆性**：高。后续加计件只需新增 `piece_rate_record` 与导出列，不动考勤主链。
+**影响**：**不新增薪资类型枚举**——考勤只产出时间口径（`payable_minutes` / OT / 假期天数），月薪/时薪/计件由薪资侧按各自规则消费；若报表需要“月薪/时薪”标签，从 `employment.employment_type` + 发薪频率派生。`attendance_daily_result` 的 `payable_minutes` 对小时工有值，对月薪工仅作异常判定。
+**可逆性**：高。后续加计件只需新增 `piece_rate_record` 与导出项，不动考勤主链；细化方案见 [spec-hcm-piece-rate-2026-12-11.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-hcm-piece-rate-2026-12-11.md)。
+
+> 2026-12-11 头部产品复核：Workday（Payroll earning type + Time Tracking 录产量）、SAP SuccessFactors（只分 Time Sheet / Time Off / Time Tracking）、UKG（hourly/gig 覆盖，计件走 pay rule）、盖雅（独立“计件工资/阳光绩效”方案，产量来自 MES）、北森（计件归佣金/薪资规则，考勤只管工时制）——**五家一致：产量事实不在考勤域**。据此维持原结论，仅把“`employment_type` 只区分 MONTHLY / HOURLY”修正为“不新增枚举”。
 
 ---
 
