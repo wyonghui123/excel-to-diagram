@@ -125,6 +125,8 @@ repos:
         stages: [pre-commit]
 
       # 11. 租户 raw SQL 护栏（pre-push）：新增/修改查询漏 tenant 谓词即拦截。
+      #     用例已并入 test_tenant_paths_all.py（-k raw_sql）；TEST_ENTRY=1 通过
+      #     conftest 的「直接 pytest 硬阻断」（本 entry 属受控入口）。
       #     四重口径（literal/dynamic/write + 按文件快照），约 75s，故放 pre-push。
       #     存量债务见 meta/tests/service/tenant_raw_sql_baseline.json（append-only，只降不升）。
       - id: tenant-raw-sql-guard
@@ -133,4 +135,6 @@ repos:
         language: system
         pass_filenames: false
         files: ^meta/.*\.py$
+        env:
+          TEST_ENTRY: "1"
         stages: [pre-push]
