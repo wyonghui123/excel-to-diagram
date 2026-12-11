@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-11 09:56:52.151399
+-- 生成时间: 2026-12-11 12:14:33.437730
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -11573,7 +11573,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_invoice_no ON customer_invoices(te
 CREATE INDEX IF NOT EXISTS idx_customer_invoice_status_date ON customer_invoices(status, invoice_date)
 CREATE INDEX IF NOT EXISTS idx_customer_invoice_customer_status ON customer_invoices(customer_account_id, status)
 CREATE INDEX IF NOT EXISTS idx_customer_invoice_document_type ON customer_invoices(document_type_id)
-CREATE INDEX IF NOT EXISTS idx_customer_invoice_reversal_of ON customer_invoices(reversal_of_invoice_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_invoice_reversal_of ON customer_invoices(tenant_id, reversal_of_invoice_id) WHERE reversal_of_invoice_id IS NOT NULL
 CREATE INDEX IF NOT EXISTS idx_customer_invoice_project ON customer_invoices(project_id)
 CREATE INDEX IF NOT EXISTS idx_customer_invoices_tenant ON customer_invoices(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_customer_invoices_uid ON customer_invoices(uid)
@@ -11623,6 +11623,7 @@ CREATE INDEX IF NOT EXISTS idx_data_permissions_tenant ON data_permissions(tenan
 
 -- Indexes for 交付单
 CREATE UNIQUE INDEX IF NOT EXISTS uq_delivery_no ON deliveries(tenant_id, delivery_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_delivery_reversal_of ON deliveries(tenant_id, reversal_of_id) WHERE reversal_of_id IS NOT NULL
 CREATE INDEX IF NOT EXISTS idx_delivery_type_status ON deliveries(doc_type, status)
 CREATE INDEX IF NOT EXISTS idx_delivery_order ON deliveries(order_id)
 CREATE INDEX IF NOT EXISTS idx_delivery_planned_date ON deliveries(planned_date)

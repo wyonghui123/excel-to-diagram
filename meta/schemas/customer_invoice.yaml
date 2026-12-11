@@ -1076,8 +1076,13 @@ indexes:
     name: idx_customer_invoice_customer_status
   - fields: [document_type_id]
     name: idx_customer_invoice_document_type
+  # [spec-reversal-exception-hardening §4 P0-1] 一张原单只能红冲一次；
+  # 租户表唯一索引由生成器前导 tenant_id（同 vendor_invoice.yaml 先例）
   - fields: [reversal_of_invoice_id]
-    name: idx_customer_invoice_reversal_of
+    type: partial
+    unique: true
+    condition: "reversal_of_invoice_id IS NOT NULL"
+    name: uq_customer_invoice_reversal_of
   - fields: [project_id]
     name: idx_customer_invoice_project
 

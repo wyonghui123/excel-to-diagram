@@ -11,7 +11,7 @@
 
 | 项 | 最终口径 | 单一事实源 |
 |---|---|---|
-| 红冲唯一性 | `customer_invoices` / `receipts` 各 1 个 partial unique 索引；YAML 只写 `[reversal_of_*_id]`，`tenant_id` 由生成器前导补齐 | `meta/schemas/*.yaml` + `schema_generator.generate_create_index` |
+| 红冲唯一性 | `customer_invoices` / `deliveries`（receipt 视图的物理表）各 1 个 partial unique 索引；YAML 只写 `[reversal_of_*_id]`，`tenant_id` 由生成器前导补齐 | `meta/schemas/*.yaml` + `schema_generator.generate_create_index` |
 | 退货建单幂等 | 复用 `task_idempotency`（`scope='http'`）；客户端 `Idempotency-Key` 优先，缺省按源单+日期+行指纹派生；**不建表、不加列** | `meta/core/idempotency.py` + `meta/core/task_idempotency.py` |
 | 退货行阻断 | 库存流水按 `source_doc_type` + `source_line_id` 前缀判定，不再依赖 `remark` 文案 | `meta/services/sales_order_return_actions.py` |
 | 重算失败/审计留痕 | 复用 `HuExceptionService.enqueue`（不新增函数）；`AuditLogger.log` 返回 False 时入队 | `hu_exception_service.py`、`action_executor.py:232` |
@@ -28,7 +28,7 @@
 
 ## 1. 背景与问题（均已在 HEAD 复核）
 
-1. **红冲可重复**：`customer_invoice.yaml:1079-1080` 的 `idx_customer_invoice_reversal_of` 非唯一；`receipt.yaml` 无 `indexes:` 段。正确先例是 `vendor_invoice.yaml:1204-1208`（`partial + unique + condition`）。
+1. **红冲可重复**：`customer_invoice.yaml:1079-1080` 的 `idx_customer_invoice_reversal_of` 非唯一；`receipt` 是 `deliveries` 的只读视图、无索引承载，物理列 `deliveries.reversal_of_id` 无唯一约束（`delivery.yaml` 仅声明 `uq_delivery_no`）。正确先例是 `vendor_invoice.yaml:1204-1208`（`partial + unique + condition`）。
 2. **退货建单无幂等**：`sales_order.yaml:2486` 声明 `idempotent: false`；HTTP 动作唯一执行入口是 `POST /api/bo-action/<action_id>`（`meta/api/bo_action_api.py:197-223`），该层**不读请求头**；`action_runtime.idempotent` 全仓 147 处声明、**零执行期消费者**（`bo_action_registry.py:256` 仅输出 OpenAPI）；`idempotency.read_client_key/check_client_key` 生产零调用。
 3. **撤消退货行只靠文案**：`_posted_by_disposition`（`sales_order_return_actions.py:655-700`）以 `remark LIKE 'return_disposition=%;so_line=<id>%'` 判定「已过账处置」，依赖 remark 格式；`_DISPOSITION_REMARK_PREFIX` 在 `:579`。
 4. **重算失败静默**：`attendance_approval_service.py:668` → `approve_appeal` 重算失败无留痕；`HuExceptionService` 在该域零调用。
@@ -78,13 +78,14 @@
 ```
 
 ```yaml
-# meta/schemas/receipt.yaml：新增 root 段（当前无 indexes）
-indexes:
-  - name: uq_receipt_reversal_of
-    fields: [reversal_of_receipt_id]
-    unique: true
-    type: partial
-    condition: "reversal_of_receipt_id IS NOT NULL"
+# meta/schemas/delivery.yaml:696 indexes 段
+# 注：receipt 是 deliveries 的只读视图（object_type: view），视图不承载索引；
+# 其 reversal_of_receipt_id 的真实物理列即本列（实测 2026-12-11）
+- fields: [reversal_of_id]
+  type: partial
+  unique: true
+  condition: "reversal_of_id IS NOT NULL"
+  name: uq_delivery_reversal_of
 ```
 
 **生成口径**：`schema_generator.generate_create_index`（`:750-845`）对 `resolve_tenancy(...)=='tenant'` 的**唯一**索引自动前导 `tenant_id`（`:821-824`），实际 DDL 为：
@@ -93,9 +94,9 @@ indexes:
 CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_invoice_reversal_of
   ON customer_invoices(tenant_id, reversal_of_invoice_id)
   WHERE reversal_of_invoice_id IS NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS uq_receipt_reversal_of
-  ON receipts(tenant_id, reversal_of_receipt_id)
-  WHERE reversal_of_receipt_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_delivery_reversal_of
+  ON deliveries(tenant_id, reversal_of_id)
+  WHERE reversal_of_id IS NOT NULL;
 ```
 
 **`v505` 第一段（`meta/migrations/v505__reversal_unique_and_hu_exception_doc.py`）**
@@ -106,7 +107,7 @@ def upgrade(conn):
     conn.execute('DROP INDEX IF EXISTS idx_customer_invoice_reversal_of')
     # ② 重复数据闸门：fail-loud，列出前 5 组（tenant_id + 值）
     for table, col in (('customer_invoices', 'reversal_of_invoice_id'),
-                       ('receipts', 'reversal_of_receipt_id')):
+                       ('deliveries', 'reversal_of_id')):
         dups = conn.execute(
             'SELECT tenant_id, {0}, COUNT(*) AS c FROM {1} '
             'WHERE {0} IS NOT NULL GROUP BY tenant_id, {0} '
@@ -114,7 +115,7 @@ def upgrade(conn):
         if dups:
             raise RuntimeError('红冲重复数据未清理: {0} {1}'.format(table, dups))
     conn.execute(DDL_CUSTOMER_INVOICE)   # 与上方 SQL 逐字一致
-    conn.execute(DDL_RECEIPT)
+    conn.execute(DDL_DELIVERY)
     _ensure_hu_exception_doc_columns(conn)  # 见 P1-1 与 §5
 ```
 
