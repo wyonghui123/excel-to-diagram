@@ -12,6 +12,7 @@
   · 导出报文 DTO 结构（header / lines）
   · 批次 group 成员范围过滤
 """
+import json
 import os
 import sqlite3
 
@@ -55,6 +56,8 @@ CREATE TABLE attendance_payroll_inputs (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
+    remark TEXT,
+    warning_json TEXT,
     UNIQUE (period_start, period_end, group_id, version)
 );
 CREATE TABLE attendance_payroll_input_lines (
@@ -230,17 +233,17 @@ def _add_employee(conn, employee_id, employee_no, name, tenant_id=1):
 
 def _add_piece(conn, employee_id, work_date, good_qty, unit_price,
                status='CONFIRMED', amount=None, reversal_of_id=None,
-               origin_key=None):
+               origin_key=None, minutes=None):
     if amount is None:
         amount = round(good_qty * unit_price, 4)
     conn.execute(
         "INSERT INTO piece_rate_records "
         "(employee_id, work_date, good_qty, unit_price, amount, status, "
-        " origin_key, reversal_of_id, source_type) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'MANUAL')",
+        " origin_key, reversal_of_id, source_type, minutes) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'MANUAL', ?)",
         (employee_id, work_date, good_qty, unit_price, amount, status,
          origin_key or 'manual:{0}:{1}:{2}'.format(employee_id, work_date, good_qty),
-         reversal_of_id),
+         reversal_of_id, minutes),
     )
     conn.commit()
 
@@ -640,3 +643,61 @@ def test_export_payload_line_count_matches_lines(conn):
 def test_export_payload_missing_batch_raises(conn):
     with pytest.raises(ValueError, match='BATCH_NOT_FOUND'):
         build_payroll_export_payload(conn, 1, 999999)
+
+
+# ---------------------------------------------------------------------------
+# 批次稽核快照（warning_json）+ 人工备注（remark）
+# ---------------------------------------------------------------------------
+
+def _snapshot(conn, batch_id):
+    row = conn.execute(
+        'SELECT warning_json FROM attendance_payroll_inputs WHERE id = ?',
+        (batch_id,)).fetchone()
+    return json.loads(row[0]) if row and row[0] else None
+
+
+def test_build_writes_min_wage_warning_snapshot(conn, monkeypatch):
+    monkeypatch.setattr('meta.core.parameter_reader.read_parameter',
+                        lambda ds, code, default=None: '60')
+    _add_result(conn, 9201, '2026-12-01', worked=480)
+    # 10 件 × 4 元 = 40 元 / 8 小时 = 5 元/时 < 60
+    _add_piece(conn, 9201, '2026-12-01', good_qty=10, unit_price=4, minutes=480)
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+
+    snapshot = _snapshot(conn, batch['batch_id'])
+    assert [w['code'] for w in snapshot['warnings']] == ['PIECE_RATE_BELOW_MIN_WAGE']
+    assert snapshot['warnings'][0]['employee_id'] == 9201
+    assert snapshot['warnings'][0]['severity'] == 'WARN'
+    assert snapshot['generated_at']
+
+
+def test_build_snapshot_empty_when_param_missing(conn, monkeypatch):
+    monkeypatch.setattr('meta.core.parameter_reader.read_parameter',
+                        lambda ds, code, default=None: None)
+    _add_result(conn, 9301, '2026-12-01', worked=480)
+    _add_piece(conn, 9301, '2026-12-01', good_qty=10, unit_price=4, minutes=480)
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+
+    assert _snapshot(conn, batch['batch_id'])['warnings'] == []
+
+
+def test_rebuild_overwrites_snapshot_and_keeps_remark(conn, monkeypatch):
+    monkeypatch.setattr('meta.core.parameter_reader.read_parameter',
+                        lambda ds, code, default=None: '60')
+    _add_result(conn, 9401, '2026-12-01', worked=480)
+    _add_piece(conn, 9401, '2026-12-01', good_qty=10, unit_price=4, minutes=480)
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    conn.execute('UPDATE attendance_payroll_inputs SET remark = ? WHERE id = ?',
+                 ('含 1 人补发', batch['batch_id']))
+    conn.commit()
+
+    build_payroll_lines(conn, 1, batch['batch_id'])
+    build_payroll_lines(conn, 1, batch['batch_id'])
+
+    assert len(_snapshot(conn, batch['batch_id'])['warnings']) == 1, '快照覆盖不得累积'
+    remark = conn.execute(
+        'SELECT remark FROM attendance_payroll_inputs WHERE id = ?',
+        (batch['batch_id'],)).fetchone()[0]
+    assert remark == '含 1 人补发', '系统重建不得覆盖人工备注'

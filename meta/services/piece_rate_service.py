@@ -33,6 +33,12 @@ STATUS_REVERSED = 'REVERSED'
 
 SOURCE_TYPES = frozenset(('MES', 'WORK_REPORT', 'MANUAL'))
 
+# 控制参数键（禁止代码常量，见 spec §12.2 P0-3）
+PARAM_MIN_HOURLY_WAGE = 'attendance_piece_min_hourly_wage'
+# 预警码（与 v526 播种的 piece_rate_warning_code 枚举一致）
+WARNING_CODE_BELOW_MIN_WAGE = 'PIECE_RATE_BELOW_MIN_WAGE'
+WARNING_SEVERITY_WARN = 'WARN'
+
 _AMOUNT_QUANT = Decimal('0.0001')
 _RATE_QUANT = Decimal('0.01')
 
@@ -320,12 +326,33 @@ def reverse_record(conn: sqlite3.Connection, tenant_id: int, record_id: int,
             'already_applied': False, 'reason': str(reason).strip()}
 
 
+def resolve_min_hourly_wage(ds=None) -> Optional[float]:
+    """读最低小时工资阈值（元/小时）；未配置 / ≤0 / 解析失败 → None（不预警）。
+
+    阈值唯一源 = 控制参数 `attendance_piece_min_hourly_wage`，禁止写成代码常量。
+    """
+    from meta.core.parameter_reader import read_parameter
+    if ds is None:
+        try:
+            ds = _data_source()
+        except Exception:  # noqa: BLE001 - 配置不可用不得打断计件核算
+            return None
+    raw = read_parameter(ds, PARAM_MIN_HOURLY_WAGE, None)
+    try:
+        threshold = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return threshold if threshold > 0 else None
+
+
 def compute_piece_rate(conn: sqlite3.Connection, tenant_id: int, employee_id: int,
-                       period_start: str, period_end: str) -> Dict[str, Any]:
+                       period_start: str, period_end: str, *,
+                       ds=None) -> Dict[str, Any]:
     """期间计件工资率：rate = Σamount / (Σminutes / 60)，读时派生不落库。
 
     口径：汇总 CONFIRMED + REVERSED（负数行只冲抵被置 REVERSED 的原记录，
     两者合计为 0；若只取 CONFIRMED 会把已冲正记录重复扣减一次）。
+    最低工资三态：命中 → below_min_wage=True + warning_code；未配置 / ≤0 → 不预警。
 
     Raises:
         ValueError: PIECE_OT_RATE_UNAVAILABLE（期间无计件工时）
@@ -344,8 +371,65 @@ def compute_piece_rate(conn: sqlite3.Connection, tenant_id: int, employee_id: in
         raise ValueError('PIECE_OT_RATE_UNAVAILABLE')
     rate = float((amount_total / (Decimal(minutes_total) / Decimal(60)))
                  .quantize(_RATE_QUANT, rounding=ROUND_HALF_UP))
-    return {'amount_total': float(amount_total), 'minutes_total': minutes_total,
-            'rate': rate}
+    threshold = resolve_min_hourly_wage(ds)
+    below = threshold is not None and rate < threshold
+    return {
+        'amount_total': float(amount_total),
+        'minutes_total': minutes_total,
+        'rate': rate,
+        'min_hourly_wage': threshold,
+        'below_min_wage': below,
+        'warning_code': WARNING_CODE_BELOW_MIN_WAGE if below else None,
+    }
+
+
+def list_piece_rate_warnings(conn: sqlite3.Connection, tenant_id: int,
+                             period_start: str, period_end: str,
+                             employee_ids: Optional[Iterable[int]] = None,
+                             *, ds=None) -> List[Dict[str, Any]]:
+    """期间计件稽核预警（读时派生 DTO，不落库）。
+
+    当前仅最低工资一项（T10 补齐突增 / 重复工序 / 规则歧义 / 工序偏差）。
+    无计件工时的员工（PIECE_OT_RATE_UNAVAILABLE）跳过，不产生预警。
+    """
+    sql = ('SELECT DISTINCT employee_id FROM piece_rate_records '
+           'WHERE tenant_id = ? AND status IN (?, ?) AND work_date BETWEEN ? AND ?')
+    params: List[Any] = [tenant_id, STATUS_CONFIRMED, STATUS_REVERSED,
+                         period_start, period_end]
+    scope = None if employee_ids is None else {int(v) for v in employee_ids}
+    if scope is not None:
+        if not scope:
+            return []
+        sql += '  AND employee_id IN (%s)' % _in_clause(sorted(scope))
+        params.extend(sorted(scope))
+    rows = conn.execute(sql, params).fetchall()
+
+    warnings: List[Dict[str, Any]] = []
+    threshold = resolve_min_hourly_wage(ds)
+    for row in rows:
+        employee_id = int(row[0])
+        try:
+            result = compute_piece_rate(conn, tenant_id, employee_id,
+                                        period_start, period_end, ds=ds)
+        except ValueError:
+            continue
+        if not result['below_min_wage']:
+            continue
+        warnings.append({
+            'code': WARNING_CODE_BELOW_MIN_WAGE,
+            'severity': WARNING_SEVERITY_WARN,
+            'employee_id': employee_id,
+            'actual_value': result['rate'],
+            'threshold_value': threshold,
+            'detail': {
+                'period_start': period_start,
+                'period_end': period_end,
+                'amount_total': result['amount_total'],
+                'minutes_total': result['minutes_total'],
+            },
+        })
+    warnings.sort(key=lambda w: w['employee_id'])
+    return warnings
 
 
 def compute_overtime_amount(hourly_rate: float, ot_minutes: int,

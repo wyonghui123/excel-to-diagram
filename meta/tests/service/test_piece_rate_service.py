@@ -32,6 +32,7 @@ from meta.services.piece_rate_service import (
     compute_piece_rate,
     confirm_records,
     derive_on_create_hook,
+    list_piece_rate_warnings,
     reverse_record,
     upsert_from_source,
 )
@@ -321,6 +322,79 @@ def test_compute_piece_rate_without_minutes_rejected(conn):
     confirm_records(conn, TENANT, [record['record_id']])
     with pytest.raises(ValueError, match='PIECE_OT_RATE_UNAVAILABLE'):
         compute_piece_rate(conn, TENANT, 1001, '2026-12-01', '2026-12-31')
+
+
+# ---------------------------------------------------------------------------
+# 8b 最低工资预警（阈值唯一源 = 控制参数 attendance_piece_min_hourly_wage）
+# ---------------------------------------------------------------------------
+
+def _stub_param(monkeypatch, raw):
+    """替换 read_parameter：只验阈值三态，不依赖真实平台库。"""
+    monkeypatch.setattr('meta.core.parameter_reader.read_parameter',
+                        lambda ds, code, default=None: raw)
+
+
+def _seed_rate_records(conn, unit_price=40, employee_id=1001):
+    """两天 × 100 件 × 4800 分钟 → 4800 元 / 160 小时。"""
+    for day in ('2026-12-01', '2026-12-02'):
+        record = upsert_from_source(
+            conn, TENANT,
+            _payload(employee_id=employee_id, work_date=day, good_qty=100,
+                     unit_price=unit_price, minutes=4800,
+                     origin_key='MES:%s:%s' % (employee_id, day)))
+        confirm_records(conn, TENANT, [record['record_id']])
+
+
+def test_compute_piece_rate_below_min_wage_hit(conn, monkeypatch):
+    _seed_rate_records(conn)
+    _stub_param(monkeypatch, '60')
+    result = compute_piece_rate(conn, TENANT, 1001, '2026-12-01', '2026-12-31',
+                                ds=object())
+    assert result['rate'] == 50.0
+    assert result['min_hourly_wage'] == 60.0
+    assert result['below_min_wage'] is True
+    assert result['warning_code'] == 'PIECE_RATE_BELOW_MIN_WAGE'
+
+
+@pytest.mark.parametrize('raw', [None, '0', '0.00', '', 'abc'])
+def test_compute_piece_rate_min_wage_not_configured(conn, monkeypatch, raw):
+    """缺失 / ≤0 / 非数值 → 阈值不可用，不预警（禁止代码常量）。"""
+    _seed_rate_records(conn)
+    _stub_param(monkeypatch, raw)
+    result = compute_piece_rate(conn, TENANT, 1001, '2026-12-01', '2026-12-31',
+                                ds=object())
+    assert result['min_hourly_wage'] is None
+    assert result['below_min_wage'] is False
+    assert result['warning_code'] is None
+
+
+def test_compute_piece_rate_at_threshold_not_warned(conn, monkeypatch):
+    """边界：等于阈值不算低于。"""
+    _seed_rate_records(conn)
+    _stub_param(monkeypatch, '50')
+    result = compute_piece_rate(conn, TENANT, 1001, '2026-12-01', '2026-12-31',
+                                ds=object())
+    assert result['below_min_wage'] is False
+
+
+def test_list_piece_rate_warnings_scoped(conn, monkeypatch):
+    _seed_rate_records(conn, unit_price=40, employee_id=1001)
+    _seed_rate_records(conn, unit_price=80, employee_id=1002)
+    _stub_param(monkeypatch, '60')
+
+    warnings = list_piece_rate_warnings(conn, TENANT, '2026-12-01', '2026-12-31',
+                                       ds=object())
+    assert [w['employee_id'] for w in warnings] == [1001]
+    assert warnings[0]['code'] == 'PIECE_RATE_BELOW_MIN_WAGE'
+    assert warnings[0]['severity'] == 'WARN'
+    assert warnings[0]['actual_value'] == 50.0
+    assert warnings[0]['threshold_value'] == 60.0
+    assert warnings[0]['detail']['minutes_total'] == 9600
+
+    assert list_piece_rate_warnings(conn, TENANT, '2026-12-01', '2026-12-31',
+                                    [1002], ds=object()) == []
+    assert list_piece_rate_warnings(conn, TENANT, '2026-12-01', '2026-12-31',
+                                    [], ds=object()) == []
 
 
 def test_compute_overtime_amount_uses_rate_and_factor(conn):

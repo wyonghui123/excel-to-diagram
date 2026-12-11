@@ -17,11 +17,15 @@
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
-from meta.services.piece_rate_service import build_piece_rate_lines
+from meta.services.piece_rate_service import (
+    build_piece_rate_lines,
+    list_piece_rate_warnings,
+)
 
 # 薪资项编码
 ITEM_WORK_MINUTES = 'ATT_WORK_MINUTES'
@@ -89,6 +93,17 @@ def _now() -> str:
 
 def _in_clause(values: Sequence[int]) -> str:
     return ', '.join('?' for _ in values)
+
+
+def _write_warning_snapshot(conn: sqlite3.Connection, tenant_id: int,
+                            batch_id: int, warnings: List[Dict[str, Any]]) -> None:
+    """写批次稽核快照（warning_json）：每次 build 全量覆盖，不累积。"""
+    snapshot = {'generated_at': _now(), 'warnings': warnings}
+    conn.execute(
+        'UPDATE attendance_payroll_inputs SET warning_json = ? '
+        'WHERE tenant_id = ? AND id = ?',
+        (json.dumps(snapshot, ensure_ascii=False), tenant_id, batch_id),
+    )
 
 
 def _load_batch(conn: sqlite3.Connection, tenant_id: int,
@@ -244,6 +259,11 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
     )
 
     employees = _employee_scope(conn, tenant_id, period_start, period_end, group_id)
+    # 稽核快照全量覆盖（幂等）：无员工时也要写空快照，避免残留上次结果；
+    # remark 为人工列，重建不触碰（spec §12.2 P0-1/P0-3）。
+    _write_warning_snapshot(
+        conn, tenant_id, batch_id,
+        list_piece_rate_warnings(conn, tenant_id, period_start, period_end, employees))
     if not employees:
         return {'batch_id': batch_id, 'line_count': 0, 'status': BATCH_DRAFT}
 

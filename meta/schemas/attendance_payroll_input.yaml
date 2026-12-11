@@ -292,10 +292,10 @@ fields:
 
   # 稽核快照：build_payroll_export_payload 每次重建时整体覆盖（系统写，只读）
   # 结构 {"generated_at": ..., "warnings": [{code, severity, employee_id, detail}]}
-  - id: warning_snapshot
+  - id: warning_json
     name: 稽核快照
     type: text
-    db_column: warning_snapshot
+    db_column: warning_json
     nullable: true
     description: 生成明细时的稽核结果快照（JSON，每次重建覆盖；系统写、只读）
     semantics:
