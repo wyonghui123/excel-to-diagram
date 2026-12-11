@@ -3009,12 +3009,14 @@ def init_menu_permissions(db_path):
         {
             # [RESOURCE-P3 2026-11-01] 员工 —— 主数据组（v185 交付）
             # employee_shift_assignment 是关系对象 ⇒ 不做独立菜单（收进员工详情页分区）
+            # [v501 2026-12-11] 分层归位后实际挂 hr-core（人事管理），sort 10 置顶：
+            #   员工是主体实体，须先于岗位/职族/职级等主数据出现
             'menu_code': 'employee-list',
             'menu_name': '员工',
             'menu_path': '/master-data/employee',
             'icon': 'User',
             'color': '#0ea5e9',
-            'sort_order': 102,
+            'sort_order': 10,
             'parent_menu': 'master-data',
             'page_type': 'object_list',
             'primary_object_type': 'employee',
