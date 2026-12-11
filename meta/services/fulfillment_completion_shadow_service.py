@@ -28,6 +28,8 @@ from typing import Any, Dict, List, Optional
 from meta.core.tenant_sql_guard import tenant_condition
 
 ACTION_SHADOW_COMPARE = 'fulfillment.completion_shadow_compare'
+#: P2-d：MTO 三方对账（计划 / 完工入库 / 发运），差异必须可归属
+ACTION_TRI_RECONCILE = 'fulfillment.mto_tri_reconcile'
 
 STATUS_OK = 'ok'
 STATUS_OVER_SHIPPED = 'over_shipped'
@@ -36,6 +38,20 @@ STATUS_COMPLETED_NOT_SHIPPED = 'completed_not_shipped'
 STATUS_NO_ACTIVITY = 'no_activity'
 
 EPS = 1e-6
+
+#: 三方对账归属码（差异必须落到其中之一）
+ATTRIB_BALANCED = 'balanced'
+ATTRIB_IN_PROCESS = 'in_process'
+ATTRIB_AWAITING_SHIPMENT = 'awaiting_shipment'
+ATTRIB_OVER_SHIPPED = 'over_shipped'
+ATTRIB_SHORT_COMPLETION = 'short_completion'
+ATTRIB_SHIPPED_BEFORE_COMPLETION = 'shipped_before_completion'
+
+#: 已完成（技术完成/关单）的工单状态
+FINAL_WORK_ORDER_STATUSES = ('Resolved', 'Closed')
+#: 未归属差异：必须走显式调整（超发处理 / 短装处理），不能默认忽略
+UNATTRIBUTED_CODES = (ATTRIB_OVER_SHIPPED, ATTRIB_SHORT_COMPLETION,
+                      ATTRIB_SHIPPED_BEFORE_COMPLETION)
 
 DEFAULT_WINDOW_DAYS = 30
 DEFAULT_LIMIT = 500
@@ -245,6 +261,139 @@ def run_shadow(ds: Any = None, *, as_of: str = None, window_days: int = None,
             'items': items,
         },
     }
+
+
+def _is_final(status: Any) -> bool:
+    return str(status or '').strip() in FINAL_WORK_ORDER_STATUSES
+
+
+def _attribute(planned: float, completed: float, shipped: float,
+               status: Any, tolerance: float) -> str:
+    """三方差异归属：先判异常（需显式调整），再判正常在制/待发。"""
+    if shipped > EPS and completed <= EPS:
+        return ATTRIB_SHIPPED_BEFORE_COMPLETION
+    if shipped > completed + tolerance + EPS:
+        return ATTRIB_OVER_SHIPPED
+    final = _is_final(status)
+    if planned > EPS and completed + tolerance + EPS < planned and final:
+        return ATTRIB_SHORT_COMPLETION
+    if final and completed > shipped + EPS:
+        return ATTRIB_AWAITING_SHIPMENT
+    if not final:
+        return ATTRIB_IN_PROCESS
+    return ATTRIB_BALANCED
+
+
+def _tri_row(wo: Dict[str, Any], completed_qty: float, shipped_qty: float,
+             tolerance: float) -> Dict[str, Any]:
+    planned = float(wo.get('planned_qty') or 0)
+    status = wo.get('status')
+    attribution = _attribute(planned, completed_qty, shipped_qty, status,
+                             tolerance)
+    return {
+        'work_order_id': wo['id'],
+        'work_order_no': wo.get('work_order_no'),
+        'work_order_status': status,
+        'item_id': wo.get('item_id'),
+        'schedule_id': wo.get('source_demand_id'),
+        'planned_qty': planned,
+        'completed_qty': completed_qty,
+        'shipped_qty': shipped_qty,
+        'completion_variance': round(completed_qty - planned, 6)
+        if planned > EPS else 0.0,
+        'shipment_variance': round(shipped_qty - completed_qty, 6),
+        'attribution': attribution,
+        'attributed': attribution not in UNATTRIBUTED_CODES,
+    }
+
+
+def reconcile(ds: Any = None, *, as_of: str = None, window_days: int = None,
+              tolerance: float = 0.0, limit: int = None,
+              include_cancelled: bool = False) -> Dict[str, Any]:
+    """MTO 三方对账（只读）：计划 / 完工入库 / 发运，逐单给出差异归属。
+
+    与影子比对同一数据源与口径（INV-3）：完工入库 = 工单来源已过账收货行
+    posted_qty 之和；发运 = 计划行上的出站交付行 shipped_qty 之和。
+    差异只有落到正常归属（在制 / 完工待发 / 平衡）才算已解释；否则进
+    unattributed，必须走显式调整单，不允许靠「少入库」掩盖。
+    """
+    if ds is None:
+        ds = _get_ds()
+    as_of = as_of or date.today().isoformat()
+    window_days = DEFAULT_WINDOW_DAYS if window_days is None else int(
+        window_days)
+    limit = DEFAULT_LIMIT if limit is None else int(limit)
+    since = _window_start(as_of, window_days)
+
+    work_orders = _load_work_orders(ds, since, limit, include_cancelled)
+    work_order_ids = [int(wo['id']) for wo in work_orders]
+    schedule_ids = sorted({
+        int(wo['source_demand_id']) for wo in work_orders
+        if wo.get('source_demand_id') is not None})
+    completed_map = _completed_by_work_order(ds, work_order_ids)
+    shipped_map = _shipped_by_schedule(ds, schedule_ids)
+
+    items = []
+    for wo in work_orders:
+        schedule_id = wo.get('source_demand_id')
+        shipped = shipped_map.get(int(schedule_id), 0.0) \
+            if schedule_id is not None else 0.0
+        items.append(_tri_row(wo, completed_map.get(int(wo['id']), 0.0),
+                              shipped, tolerance))
+
+    by_attribution: Dict[str, int] = {}
+    for item in items:
+        key = item['attribution']
+        by_attribution[key] = by_attribution.get(key, 0) + 1
+    unattributed = [item for item in items if not item['attributed']]
+
+    return {
+        'success': True,
+        'message': '',
+        'data': {
+            'action': ACTION_TRI_RECONCILE,
+            'as_of': as_of,
+            'window_days': int(window_days),
+            'window_start': since,
+            'tolerance': tolerance,
+            'work_orders': len(items),
+            'total_planned_qty': round(
+                sum(i['planned_qty'] for i in items), 6),
+            'total_completed_qty': round(
+                sum(i['completed_qty'] for i in items), 6),
+            'total_shipped_qty': round(
+                sum(i['shipped_qty'] for i in items), 6),
+            'attributed': len(items) - len(unattributed),
+            'unattributed_count': len(unattributed),
+            'unattributed': unattributed,
+            'by_attribution': by_attribution,
+            'items': items,
+        },
+    }
+
+
+def mto_tri_reconcile_handler(
+        params: Optional[Dict[str, Any]] = None,
+        context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """作业入口（P2-d）：payload 可带 as_of / window_days / tolerance / limit。"""
+    params = params or {}
+    try:
+        limit = int(params.get('limit') or DEFAULT_LIMIT)
+    except (TypeError, ValueError):
+        limit = DEFAULT_LIMIT
+    try:
+        tolerance = float(params.get('tolerance') or 0.0)
+    except (TypeError, ValueError):
+        tolerance = 0.0
+    try:
+        window_days = params.get('window_days')
+        window_days = DEFAULT_WINDOW_DAYS if window_days in (None, '') \
+            else int(window_days)
+    except (TypeError, ValueError):
+        window_days = DEFAULT_WINDOW_DAYS
+    return reconcile(as_of=params.get('as_of') or None,
+                     window_days=window_days, tolerance=tolerance,
+                     limit=limit)
 
 
 def main(argv: Optional[List[str]] = None) -> int:

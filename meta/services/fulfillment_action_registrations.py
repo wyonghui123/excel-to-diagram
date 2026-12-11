@@ -700,4 +700,19 @@ def register_fulfillment_actions(registry=None):
         requires_auth=False,
         idempotent=True,
     )
+
+    # P2-d：MTO 三方对账（计划 / 完工入库 / 发运），只读、差异逐单归属
+    from meta.services.fulfillment_completion_shadow_service import (
+        ACTION_TRI_RECONCILE,
+        mto_tri_reconcile_handler,
+    )
+    registry.register(
+        ACTION_TRI_RECONCILE,
+        mto_tri_reconcile_handler,
+        description="MTO 三方对账（计划/完工入库/发运，差异须可归属）",
+        object_type="work_order",
+        category="fulfillment",
+        requires_auth=False,
+        idempotent=True,
+    )
     return registry
