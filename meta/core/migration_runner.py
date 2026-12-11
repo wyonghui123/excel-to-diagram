@@ -740,18 +740,19 @@ class MigrationRunner:
     # 单个 migration 执行 (增强: checksum + backup + audit)
     # ------------------------------------------------------------------
 
-    def run_migration(self, migration_name: str) -> bool:
+    def run_migration(self, migration_name: str, skip_backup: bool = False) -> bool:
         """
         执行单个迁移
 
         增强 (P0):
         - checksum 验证 (已执行时对比 checksum)
-        - DB 备份 (执行前)
+        - DB 备份 (执行前; 由 run_pending_migrations 整批预备份时可跳过)
         - 支持 .sql 和 .py
         - 审计日志
 
         Args:
             migration_name: 迁移名称（文件名）
+            skip_backup: True 表示调用方已为本批做过一次备份，本迁移不再重复备份
 
         Returns:
             是否执行成功 (True = 成功执行或已执行, False = 失败)
@@ -806,8 +807,8 @@ class MigrationRunner:
         except Exception as e:
             logger.debug("[P1] check_prerequisites error: %s", e)
 
-        # 3. 备份 DB
-        if not self._backup_db():
+        # 3. 备份 DB (整批预备份时由调用方承担)
+        if not skip_backup and not self._backup_db():
             logger.error("Backup failed, abort migration: %s", migration_name)
             self._log_audit(migration_name, "FAILED", error="backup failed")
             return False
@@ -1182,6 +1183,16 @@ class MigrationRunner:
                     logger.info("Skipped %d superseded migration(s): %s",
                                 len(skipped), ', '.join(skipped))
 
+            # [TEST-EFF 2026-12-11] 整批只备份一次: 原实现每执行一个迁移就 copy2
+            # 一次整库, 空库跑全量迁移时库会从 0 长到十几 MB, 等于把库的各阶段历史
+            # 反复复制一遍 (实测构建一次全量基线库 110s 里大半是备份), 还会在库旁
+            # 遗留大量 build_*.db.bak.* 孤儿文件。备份语义不变: 本批执行前仍有一份
+            # 一致的整库备份可回滚。
+            pending = [f for f in migration_files if not self.is_migration_executed(f)]
+            if pending and not self._backup_db():
+                logger.error("Backup failed, abort pending migrations")
+                return 0
+
             for migration_file in migration_files:
                 try:
                     # [FIX 2026-07-15] 提前过滤已执行的 migration, 避免
@@ -1200,7 +1211,7 @@ class MigrationRunner:
                             self._log_audit(migration_file, "FAILED",
                                             error="checksum mismatch: file was modified after execution")
                         continue
-                    if self.run_migration(migration_file):
+                    if self.run_migration(migration_file, skip_backup=True):
                         executed_count += 1
                 except Exception as e:
                     logger.error(
