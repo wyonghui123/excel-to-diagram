@@ -2,7 +2,8 @@
 """资质复审任务生成（HCM 资质合规 P0-2 / §3.2 / §5.2）。
 
 口径：
-  · 到期前 90/60/30 天生成提醒任务；默认 30 天窗口内生成（``remind_days`` 可调）。
+  · 到期前 90/60/30 天生成提醒任务；默认 90 天窗口内生成（窗口由控制参数
+    ``hcm_qualification_expiring_window_days`` 覆盖，``remind_days`` 保留默认值）。
   · 任务类型：已过期且法定资质 → ``block``；已过期且配置了续期规则 → ``renew``；
     窗口内且配置了续期规则 → ``renew``；其余 → ``remind``。
   · 幂等：同一持有记录 + 同 ``task_type`` 已有在途任务
@@ -18,6 +19,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.parameter_reader import read_parameter
 from meta.services.external_worker_account_service import (
     _tenant_scoped_execute,
     _tenant_scoped_query,
@@ -30,10 +32,14 @@ TASK_TABLE = 'recertification_tasks'
 #: 任务在途状态：命中即视为已生成，不再重复建单
 OPEN_TASK_STATUSES = ('open', 'in_progress', 'escalated')
 
-#: 进入 expiring 的默认提前量（§5.2）
+#: 进入 expiring 的默认提前量（§5.2）；可由控制参数
+#: ``hcm_qualification_expiring_window_days`` 按租户 / 组织覆盖
 EXPIRING_WINDOW_DAYS = 90
 #: 默认提醒窗口（到期前 N 天生成任务）
 DEFAULT_REMIND_DAYS = 30
+
+#: 进入 expiring 与控制扫描的提前量参数编码
+PARAM_EXPIRING_WINDOW_DAYS = 'hcm_qualification_expiring_window_days'
 
 #: 需要走续期动作的续期规则（none 表示不续期，仅提醒）
 RENEWAL_RULES = frozenset({'exam', 'training', 'ceu', 'employer_attest'})
@@ -52,6 +58,14 @@ def _parse_date(value: Any) -> Optional[date]:
         return datetime.strptime(text, '%Y-%m-%d').date()
     except ValueError:
         return None
+
+
+def _param_int(data_source, code: str, default: int) -> int:
+    """读取整型控制参数；缺表 / 未定义 / 非法值回退默认。"""
+    try:
+        return int(read_parameter(data_source, code, default))
+    except (TypeError, ValueError):
+        return default
 
 
 def _load_defs(data_source, tenant_id: int) -> Dict[str, Dict[str, Any]]:
@@ -100,13 +114,13 @@ def _insert_task(data_source, tenant_id: int, holding_id,
 
 
 def _sync_holding_status(data_source, tenant_id: int, holding: Dict[str, Any],
-                         days_left: int, now: str) -> bool:
+                         days_left: int, now: str, window_days: int) -> bool:
     """按 §5.2 推进持有状态；返回是否发生变更。"""
     status = str(holding.get('status') or '')
     if days_left < 0:
         target = 'expired'
         applicable = ('unverified', 'valid', 'expiring')
-    elif days_left <= EXPIRING_WINDOW_DAYS:
+    elif days_left <= window_days:
         target = 'expiring'
         applicable = ('unverified', 'valid')
     else:
@@ -141,6 +155,8 @@ def generate_recertification_tasks(
     """
     as_of_date = _parse_date(as_of) or date.today()
     remind_days = max(int(remind_days), 0)
+    window_days = _param_int(
+        data_source, PARAM_EXPIRING_WINDOW_DAYS, EXPIRING_WINDOW_DAYS)
     placeholders = ','.join('?' for _ in SKIPPED_HOLDING_STATUSES)
     holdings = _tenant_scoped_query(
         data_source,
@@ -163,11 +179,11 @@ def generate_recertification_tasks(
             if due_date is None:
                 continue
             days_left = (due_date - as_of_date).days
-            if days_left > EXPIRING_WINDOW_DAYS:
+            if days_left > window_days:
                 continue
 
             if _sync_holding_status(data_source, tenant_id, holding,
-                                    days_left, now):
+                                    days_left, now, window_days):
                 status_updated += 1
 
             definition = defs.get(holding.get('qualification_code')) or {}
