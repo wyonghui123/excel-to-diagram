@@ -1250,6 +1250,7 @@ class SQLiteAdapter(SQLDataSource):
         elif self._connection and self._in_transaction:
             self._connection.commit()
         self._in_transaction = False
+        self._flush_after_transaction()
 
     def rollback(self) -> None:
         """回滚事务 ([DECORATIVE] v3.13: 池唯一路径)"""
@@ -1266,6 +1267,7 @@ class SQLiteAdapter(SQLDataSource):
         elif self._connection and self._in_transaction:
             self._connection.rollback()
         self._in_transaction = False
+        self._flush_after_transaction()
 
     def set_savepoint(self, name: str = None) -> str:
         """设置保存点 ([DECORATIVE] v3.13: 池唯一路径)"""
@@ -1481,11 +1483,13 @@ class MySQLAdapter(SQLDataSource):
         if self._connection and self._in_transaction:
             self._connection.commit()
             self._in_transaction = False
+        self._flush_after_transaction()
 
     def rollback(self) -> None:
         if self._connection and self._in_transaction:
             self._connection.rollback()
             self._in_transaction = False
+        self._flush_after_transaction()
 
     def set_savepoint(self, name: str = None) -> str:
         if not self._in_transaction:
@@ -1660,12 +1664,14 @@ class PostgreSQLAdapter(SQLDataSource):
             self._connection.commit()
             self._connection.autocommit = True
             self._in_transaction = False
+        self._flush_after_transaction()
 
     def rollback(self) -> None:
         if self._connection and self._in_transaction:
             self._connection.rollback()
             self._connection.autocommit = True
             self._in_transaction = False
+        self._flush_after_transaction()
 
     def set_savepoint(self, name: str = None) -> str:
         if not self._in_transaction:

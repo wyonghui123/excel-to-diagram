@@ -391,14 +391,26 @@ class BOFramework:
                 or (params or {}).get('id')
                 or (params or {}).get('object_id')
             )
-            MessageRecorder(ds).record(
-                messages,
-                transaction_id=getattr(context, 'transaction_id', None),
-                source='validation',
-                user_id=getattr(context, 'user_id', None),
-                object_type=getattr(meta_object, 'id', None),
-                object_id=object_id,
-            )
+
+            def _do_record():
+                MessageRecorder(ds).record(
+                    messages,
+                    transaction_id=getattr(context, 'transaction_id', None),
+                    source='validation',
+                    user_id=getattr(context, 'user_id', None),
+                    object_type=getattr(meta_object, 'id', None),
+                    object_id=object_id,
+                )
+
+            # [TEST-EFF 2026-12-11] 嵌套在外层事务里时（如 /deep 的内部 create），
+            # 独立连接会被外层写锁阻塞：每条 E 消息付 SQLITE busy 5s 且落库失败。
+            # 先挂起到外层 commit/rollback 之后再写，语义(回滚后仍可追溯)不变。
+            if getattr(ds, 'in_transaction', False):
+                defer = getattr(ds, 'defer_after_transaction', None)
+                if callable(defer):
+                    defer(_do_record)
+                    return
+            _do_record()
         except Exception as exc:  # noqa: BLE001 - 记录失败不得影响业务
             logger.warning('[BOFramework] message record failed: %s', exc)
 

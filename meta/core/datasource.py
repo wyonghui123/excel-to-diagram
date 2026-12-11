@@ -411,6 +411,32 @@ class DataSource(ABC):
             self.rollback()
             raise
 
+    # [TEST-EFF 2026-12-11] 事务结束后回调
+    # 背景: 业务回滚后仍需落库的 E 消息走独立连接(A24)，但若在**外层事务未结束**时
+    # 就写入，独立连接会被外层写锁阻塞 (SQLite 每次 busy timeout 5s)。实测
+    # /deep 校验失败 3 条 E 消息 ⇒ 3 x 5.6s = 16.8s 且消息全部丢失。
+    # 改为事务内先挂起，commit/rollback 结束后再落库。
+    def defer_after_transaction(self, callback) -> None:
+        """挂起一个事务结束（提交/回滚）后执行的回调。"""
+        callbacks = getattr(self, '_after_txn_callbacks', None)
+        if callbacks is None:
+            callbacks = []
+            self._after_txn_callbacks = callbacks
+        callbacks.append(callback)
+
+    def _flush_after_transaction(self) -> None:
+        """执行并清空挂起回调（由各 adapter 的 commit/rollback 调用）。"""
+        callbacks = getattr(self, '_after_txn_callbacks', None)
+        if not callbacks:
+            return
+        self._after_txn_callbacks = []
+        for callback in callbacks:
+            try:
+                callback()
+            except Exception as exc:  # noqa: BLE001 - 回调失败不得影响事务结果
+                _logging.getLogger(__name__).warning(
+                    '[DataSource] after-transaction callback failed: %s', exc)
+
 
 class DataSourceFactory:
     """数据源工厂"""

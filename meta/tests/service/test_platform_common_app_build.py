@@ -3,8 +3,9 @@
 
 从 test_platform_common_all.py 拆出：真实 ``create_app()`` 单例约 40s
 （完整迁移 + 种子 + 拦截器注册）。此处按 DISABLED_PLATFORM_MODULES 配置
-分 3 桶共享一次构建（默认 / tasks 禁用 / rules 禁用），整体从约 8 次
-构建降到 3 次。加 ``slow`` 标记后 ``--fast`` / ``--profile pr|smoke``
+分 2 桶共享一次构建（默认 / tasks 禁用），整体从约 8 次构建降到 2 次。
+rules 仅探活断言（/health 每次请求实时读 env），复用默认桶换 env 即可，
+无需再付一次 create_app 构建成本。加 ``slow`` 标记后 ``--fast`` / ``--profile pr|smoke``
 （``-m 'not slow'``）跳过，``--all`` / nightly 仍全量覆盖。
 
 注意：同一桶内共享同一个临时库，桶内用例只能做只读断言。
@@ -121,20 +122,6 @@ def app_tasks_off(platform_migrated_seed, tmp_path_factory):
         mp.undo()
 
 
-@pytest.fixture(scope="module")
-def app_rules_off(platform_migrated_seed, tmp_path_factory):
-    """rules 禁用桶：仅探活需要。"""
-    mp = pytest.MonkeyPatch()
-    d = _isolate_db(mp, tmp_path_factory, 'pmod_health_rules', platform_migrated_seed)
-    mp.setenv(ENV_DISABLED_PLATFORM_MODULES, 'rules')
-    clear_cache()
-    try:
-        yield _build_app(), d
-    finally:
-        clear_cache()
-        mp.undo()
-
-
 class TestHealthExposesSwitch:
     """/health 须暴露开关状态（部署后能确认是否真生效）。"""
 
@@ -153,9 +140,17 @@ class TestHealthExposesSwitch:
         assert body['status'] == 'ok'
         assert body['service'] == 'arch-data-manage-api'
 
-    def test_health_flags_ineffective_rules(self, app_rules_off):
-        app, _ = app_rules_off
-        body = app.test_client().get('/health').get_json()
+    def test_health_flags_ineffective_rules(self, app_default, monkeypatch):
+        """[TEST-EFF 2026-12-11] /health 逐请求实时读 env，复用默认桶即可 ——
+        不必为「rules 写了也关不掉」这一条断言再付一次 create_app（约 8s）。"""
+        app, _ = app_default
+        monkeypatch.setenv(ENV_DISABLED_PLATFORM_MODULES, 'rules')
+        clear_cache()
+        try:
+            body = app.test_client().get('/health').get_json()
+        finally:
+            monkeypatch.undo()
+            clear_cache()
         assert body['disabled_platform_modules'] == ['rules']
         assert body['ineffective_platform_modules'] == ['rules'], \
             "写了 rules 但关不掉 —— 探活点须如实报出"
