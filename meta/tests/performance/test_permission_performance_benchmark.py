@@ -25,7 +25,8 @@ import shutil
 
 import pytest
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# meta/tests/performance/ 比 meta/tests/ 深一层，上溯次数随之 +1
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, _PROJECT_ROOT)
 
 os.environ['TEST_ENTRY'] = '1'

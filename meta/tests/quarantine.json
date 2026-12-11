@@ -419,7 +419,7 @@
       "reason": "assert 400 in [200, 201, 401]"
     },
     {
-      "nodeid": "meta/tests/test_permission_performance_benchmark.py::TestEffectiveIntentCheckerPerformance::test_check_single_p95_under_50ms",
+      "nodeid": "meta/tests/performance/test_permission_performance_benchmark.py::TestEffectiveIntentCheckerPerformance::test_check_single_p95_under_50ms",
       "category": "assertion",
       "reason": "AssertionError: P95=97.17ms exceeds 50ms threshold"
     },
@@ -434,7 +434,7 @@
       "reason": "assert 400 in [200, 201, 401]"
     },
     {
-      "nodeid": "meta/tests/test_permission_performance_benchmark.py::TestEffectiveIntentCheckerPerformance::test_check_multi_role_p95_under_100ms",
+      "nodeid": "meta/tests/performance/test_permission_performance_benchmark.py::TestEffectiveIntentCheckerPerformance::test_check_multi_role_p95_under_100ms",
       "category": "assertion",
       "reason": "AssertionError: P95=247.83ms exceeds 100ms threshold"
     },
@@ -674,12 +674,12 @@
       "reason": "AssertionError: audit_logs should have log_category='business' records; assert 0 > 0；库内 audit_logs 无 log_category='business' 基线数据（同文件另 2 条用例在 schema 修复后已跑通，此条依赖运行期业务审计写入）"
     },
     {
-      "nodeid": "meta/tests/test_permission_performance_benchmark.py::TestDerivationPipelinePerformance::test_derive_larger_rule_set_under_threshold",
+      "nodeid": "meta/tests/performance/test_permission_performance_benchmark.py::TestDerivationPipelinePerformance::test_derive_larger_rule_set_under_threshold",
       "category": "assertion",
       "reason": "[TEST-EFF P0-7 2026-12-11] AssertionError: P95=2316.27ms exceeds 2000ms threshold；墙钟型 P95 断言，机器上有并发测试(>2 worker 或另一工作树全量)即越界，单跑同样受邻居负载影响。同文件另有 2 条同类 P95 断言已在清单内。"
     },
     {
-      "nodeid": "meta/tests/test_permission_performance_benchmark.py::TestDerivationPipelinePerformance::test_derive_multi_role_bulk_performance",
+      "nodeid": "meta/tests/performance/test_permission_performance_benchmark.py::TestDerivationPipelinePerformance::test_derive_multi_role_bulk_performance",
       "category": "assertion",
       "reason": "[TEST-EFF P0-7 2026-12-11] AssertionError: P95=3235.17ms exceeds 3000ms threshold；同上，P95 墙钟阈值在并发负载下不可复现，隔离以保持 --slow 结果可判定。"
     }
