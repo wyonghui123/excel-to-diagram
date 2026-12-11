@@ -58,7 +58,7 @@ from meta.core.rule_mode import read_mode
 from meta.core.rule_trace import trace_blocked, trace_code
 from meta.core.task_event_schema import record_task_event
 from meta.services.handling_unit_service import HandlingUnitService
-from meta.services.hu_exception_service import HuExceptionService
+from meta.core.exception_queue import HuExceptionService
 from meta.services.change_notification_service import (
     ChangeEventRequest,
     ChangeNotificationService,

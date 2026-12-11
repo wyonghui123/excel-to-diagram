@@ -276,10 +276,16 @@ class TestInterceptor:
             ic.before_action(ctx)
 
     def test_registered_in_both_boot_paths(self):
+        # [跨层收敛 2026-12-11] 拦截器注册已收口到 meta/api/wiring.py 的
+        #   register_domain_interceptors()，两条启动路径都调用该共享函数；
+        #   此处校验「注册源唯一 + 两条路径均接入」，而非各自内联注册。
         root = Path(__file__).resolve().parents[2]
+        wiring = (root / 'api/wiring.py').read_text(encoding='utf-8')
+        assert 'TaxGuardInterceptor' in wiring, 'api/wiring.py 未注册税务守卫'
         for rel in ('core/app_builder.py', 'server.py'):
             text = (root / rel).read_text(encoding='utf-8')
-            assert 'TaxGuardInterceptor' in text, f'{rel} 未注册税务守卫'
+            assert 'register_domain_interceptors' in text, (
+                f'{rel} 未接入 api/wiring 的共享拦截器注册')
 
 
 # ─────────────────────────────────────────────────────────────────────────────

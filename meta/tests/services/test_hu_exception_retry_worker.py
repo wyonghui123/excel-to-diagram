@@ -14,16 +14,14 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-from meta.services.hu_exception_retry_worker import (  # noqa: E402
+from meta.core.exception_queue import (  # noqa: E402
     HANDLERS,
     MAX_ATTEMPTS,
     RESERVED_ERROR_CODES,
     HuExceptionRetryWorker,
-    register_handler,
-)
-from meta.services.hu_exception_service import (  # noqa: E402
     HuExceptionService,
     ensure_data_source,
+    register_handler,
 )
 
 _SCHEMA = """

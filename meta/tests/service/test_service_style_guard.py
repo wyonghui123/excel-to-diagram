@@ -163,13 +163,6 @@ _RAW_SQL_BASELINE = {
     'handling_unit_service.py': 35,
     # hu_event_service.py 已收敛到 ds.update（回写容器 last_event_id 是 `WHERE id = ?`
     # 单主键单列），不再登记基线。
-    # hu_exception_service.py：异常队列（hu_exceptions，非 BO）——INSERT 待处理行与
-    # last_error 回填已收敛到 ds.insert/ds.update；剩下两条必须原生：
-    # ① `retry_count = retry_count + 1` 是 SQL 自增表达式，ds.update 只能写常量；
-    # ② `resolve()` 用 `cursor.rowcount` 作为返回值（未命中行返回 False），
-    #    ds.update 恒返回 True，无法严格等价。
-    # 2026-12-11 补登存量快照（HEAD 即超基线，非本轮引入）：4 → 2。
-    'hu_exception_service.py': 2,
     # hu_projection_service.py：投影同步删除内容行，条件为
     # `WHERE hu_id=? AND serial_id=?` / `child_hu_id=?`（非主键复合条件），
     # ds.delete 只能按主键删单行，必须原生。

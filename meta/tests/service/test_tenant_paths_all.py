@@ -152,10 +152,10 @@ ALLOWLIST = {
     ("meta/services/purchase_order_guard_service.py", "purchase_order_lines"),
     ("meta/services/purchase_order_guard_service.py", "purchase_order_schedules"),
 
-    # ---- 2026-12-11 异常队列有界重试 worker（P2-2）----
+    # ---- 2026-12-11 异常队列（平台能力，2026-12-11 由 services 迁入 core）----
     # 全局后台 thread 按 id 跨租户扫描未决异常（与 audit_retry_worker 同类）；
     # hu_exceptions 是平台异常队列（只有 org_id，无 tenant_id 列），无法加租户谓词。
-    ("meta/services/hu_exception_retry_worker.py", "hu_exceptions"),
+    ("meta/core/exception_queue.py", "hu_exceptions"),
 }
 
 # 写语句豁免：audit_hash_chain 维护的是**全局** hash 链（prev_hash 串起全部行），
@@ -175,6 +175,10 @@ WRITE_ALLOWLIST = {
     ("meta/services/attendance_daily_result_calculator.py", "attendance_daily_results"),
     ("meta/services/attendance_punch_service.py", "attendance_punch_records"),
     ("meta/services/attendance_schedule_generator.py", "attendance_schedules"),
+    # 异常队列平台模块（meta/core/exception_queue.py，2026-12-11 由 services 迁入）：
+    # 队列只有 org_id、无 tenant_id 列；retry/resolve 按主键 id 精确回写状态，
+    # 加租户谓词在旧库缺列时会静默漏更新，故豁免。
+    ("meta/core/exception_queue.py", "hu_exceptions"),
 }
 
 _FROM_RE = re.compile(r"\bFROM\s+([A-Za-z_][A-Za-z0-9_]*)", re.IGNORECASE)

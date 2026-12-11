@@ -629,7 +629,7 @@ class ApplicationBuilder:
 
         # 阶段 5b: [P2-2] 启动异常队列有界重试 worker (handler 注册表为空时仅统计)
         try:
-            from meta.services.hu_exception_retry_worker import init_hu_exception_retry_worker
+            from meta.core.exception_queue import init_hu_exception_retry_worker
             init_hu_exception_retry_worker(self._data_source)
             logger.info("[AppBuilder] HuExceptionRetryWorker started successfully")
         except Exception as e:

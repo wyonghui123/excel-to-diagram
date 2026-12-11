@@ -1,24 +1,44 @@
 # -*- coding: utf-8 -*-
-"""HU 异常队列（Phase 1，NFR-007）。
+"""平台异常队列（L0）：入队 / 巡检 / 有界重试 worker。
 
-定位：可重试的「投影/冲销未落地」事实集中入队，禁止静默吞掉。
+原 `meta/services/hu_exception_service.py` 与
+`meta/services/hu_exception_retry_worker.py` 合并迁入本模块：
+队列是平台能力（stage/error_code/doc_type/payload 维度与业务域无关），
+放在 core 才能让 L1（HCM 考勤）等上层直接复用，无需越过 FR-003（L1 不得依赖 L2）。
+
+定位：可重试的「投影/冲销/重算/审计未落地」事实集中入队，禁止静默吞掉。
   · 写入方：v421 清障（DUPLICATE_EVENT / DUAL_PARENT / DUPLICATE_REVERSAL）、
-    冲销失败（HU_REVERSE_FAILED）；
-  · 读取方：doctor / 运维巡检（list(status='pending')）。
+    冲销失败（HU_REVERSE_FAILED）、考勤重算失败、审计写入失败；
+  · 读取方：doctor / 运维巡检（list(status='pending')）；
+  · 消费方：本模块内的有界重试 worker（pending -> retrying -> resolved | gave_up）。
 
 表结构见 v421__hu_ssot_hardening.py；缺表时 enqueue 返回 None（旧测试库兼容）。
 """
 
 import json
+import logging
+import os
 import sqlite3
-from typing import Any, Dict, List, Optional
+import threading
+from typing import Any, Callable, Dict, List, Optional
 
 from meta.core.coercion import now_str
+
+logger = logging.getLogger(__name__)
 
 # 表名恒为物理表：未建模为 BO（异常队列流水），平台检查按例外登记基线。
 EXC_TABLE = 'hu_exceptions'
 
 PENDING_STATUSES = ('pending', 'retrying')
+
+MAX_ATTEMPTS = 3
+
+#: error_code -> handler(row)；写操作一律经 _HANDLERS_LOCK
+HANDLERS: Dict[str, Callable[[Dict[str, Any]], Any]] = {}
+_HANDLERS_LOCK = threading.Lock()
+
+#: 由 audit_retry_worker 消费，禁止在此重复注册
+RESERVED_ERROR_CODES = frozenset({'AUDIT_WRITE_FAILED'})
 
 
 class _ConnectionAdapter:
@@ -248,3 +268,137 @@ class HuExceptionService:
             'resolved_by = ?, updated_at = ? WHERE id = ?',
             [now_str(), resolved_by, now_str(), exception_id])
         return bool(getattr(cursor, 'rowcount', 0))
+
+
+# ----------------------------------------------------------------------
+# 有界重试 worker（原 hu_exception_retry_worker）
+# ----------------------------------------------------------------------
+def register_handler(error_code: str, handler: Callable[[Dict[str, Any]], Any]) -> None:
+    """注册某 error_code 的重试处理器（加锁）。"""
+    if error_code in RESERVED_ERROR_CODES:
+        raise ValueError('{0} 由 audit_retry_worker 消费，不得重复注册'.format(error_code))
+    with _HANDLERS_LOCK:
+        HANDLERS[error_code] = handler
+
+
+def get_handlers() -> Dict[str, Callable[[Dict[str, Any]], Any]]:
+    """返回注册表快照（只读用途）。"""
+    with _HANDLERS_LOCK:
+        return dict(HANDLERS)
+
+
+class HuExceptionRetryWorker:
+    """后台 daemon thread: 扫 hu_exceptions 未决行，按注册的 handler 有界重试。"""
+
+    def __init__(self, data_source, interval_sec: int = 60, batch_size: int = 100):
+        self._ds = data_source
+        self._interval = interval_sec
+        self._batch_size = batch_size
+        self._running = False
+        self._thread: Optional[threading.Thread] = None
+        self._stop_event = threading.Event()
+        self._stats = {
+            'scanned': 0,
+            'resolved': 0,
+            'failed': 0,
+            'gave_up': 0,
+            'skipped': 0,
+        }
+        self._stats_lock = threading.Lock()
+
+    def start(self):
+        if self._running:
+            logger.warning('HuExceptionRetryWorker already running')
+            return
+        self._running = True
+        self._stop_event.clear()
+        self._thread = threading.Thread(
+            target=self._worker, daemon=True, name='hu-exception-retry-worker')
+        self._thread.start()
+        logger.info('HuExceptionRetryWorker started: interval=%ds batch_size=%d',
+                    self._interval, self._batch_size)
+
+    def stop(self):
+        self._running = False
+        self._stop_event.set()
+        if self._thread:
+            self._thread.join(timeout=5)
+        logger.info('HuExceptionRetryWorker stopped')
+
+    def get_stats(self) -> dict:
+        with self._stats_lock:
+            return dict(self._stats)
+
+    def _worker(self):
+        while self._running:
+            try:
+                self._scan_and_retry()
+            except Exception as e:  # noqa: BLE001 - 后台线程不允许被单次异常终止
+                logger.error('HuExceptionRetryWorker scan error: %s', str(e))
+            if self._stop_event.wait(self._interval):
+                break
+
+    def _scan_and_retry(self):
+        if not self._ds:
+            return
+        rows = self._ds.query(
+            'SELECT * FROM hu_exceptions WHERE status IN (?, ?) '
+            'AND retry_count < ? ORDER BY id ASC LIMIT ?',
+            ['pending', 'retrying', MAX_ATTEMPTS, self._batch_size])
+        if not rows:
+            return
+
+        with self._stats_lock:
+            self._stats['scanned'] += len(rows)
+
+        handlers = get_handlers()
+        for row in rows:
+            handler = handlers.get(row['error_code'])
+            if handler is None:
+                # 未注册 → 不消耗重试次数，留 pending 供人工处置
+                with self._stats_lock:
+                    self._stats['skipped'] += 1
+                continue
+            result = HuExceptionService(self._ds).retry(row['id'], handler)
+            if result.get('ok'):
+                with self._stats_lock:
+                    self._stats['resolved'] += 1
+            elif int(row.get('retry_count') or 0) + 1 >= MAX_ATTEMPTS:
+                HuExceptionService(self._ds).give_up(row['id'], result.get('error'))
+                with self._stats_lock:
+                    self._stats['gave_up'] += 1
+            else:
+                with self._stats_lock:
+                    self._stats['failed'] += 1
+
+
+# 全局单例
+_hu_exception_retry_worker: Optional[HuExceptionRetryWorker] = None
+
+
+def get_hu_exception_retry_worker() -> Optional[HuExceptionRetryWorker]:
+    return _hu_exception_retry_worker
+
+
+def init_hu_exception_retry_worker(data_source,
+                                   interval_sec: Optional[int] = None
+                                   ) -> Optional[HuExceptionRetryWorker]:
+    """初始化并启动全局 worker；HU_EXCEPTION_RETRY_ENABLED=0 时跳过。"""
+    if os.environ.get('HU_EXCEPTION_RETRY_ENABLED', '1') != '1':
+        logger.info('HuExceptionRetryWorker disabled by HU_EXCEPTION_RETRY_ENABLED')
+        return None
+    global _hu_exception_retry_worker
+    if _hu_exception_retry_worker is None:
+        if interval_sec is None:
+            interval_sec = int(os.environ.get('HU_EXCEPTION_RETRY_INTERVAL_SEC', '60'))
+        _hu_exception_retry_worker = HuExceptionRetryWorker(
+            data_source, interval_sec=interval_sec)
+        _hu_exception_retry_worker.start()
+    return _hu_exception_retry_worker
+
+
+def stop_hu_exception_retry_worker():
+    global _hu_exception_retry_worker
+    if _hu_exception_retry_worker:
+        _hu_exception_retry_worker.stop()
+        _hu_exception_retry_worker = None

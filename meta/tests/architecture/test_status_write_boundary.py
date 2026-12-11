@@ -71,9 +71,6 @@ _LEGACY_WRITES = {
     'configuration_price_service.py': 2,
     'customer_invoice/lifecycle_mixin.py': 1,
     'customer_invoice/persistence_mixin.py': 1,
-    # hu_exceptions 为运维重试队列，无 schema/状态机，无法走 apply_state
-    # （同类先例：audit_retry_worker.py 的重试队列）。
-    'hu_exception_service.py': 2,
     'import_staging_service.py': 2,
     'internal_iso_pairing_service.py': 1,
     'inventory_reservation_service.py': 7,

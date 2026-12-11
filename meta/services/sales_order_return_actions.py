@@ -1107,7 +1107,7 @@ def _audit_cancel_return_line(ds, order_id: Any, line_id: Any, before: Any,
                               params: Dict[str, Any]) -> None:
     """撤销退货行留痕；审计写入失败入队（AUDIT_WRITE_FAILED 唯一补偿点）。"""
     from meta.core.action_executor import AuditLogger
-    from meta.services.hu_exception_service import HuExceptionService
+    from meta.core.exception_queue import HuExceptionService
 
     disposition = params.get('disposition')
     audit = AuditLogger(ds)

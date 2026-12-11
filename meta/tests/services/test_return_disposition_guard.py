@@ -111,7 +111,7 @@ def test_cancel_writes_line_audit_log(conn):
 def test_cancel_audit_failure_enqueues_exception(conn, monkeypatch):
     """审计写入失败：业务仍成功，异常入队 AUDIT_WRITE_FAILED。"""
     from meta.core.action_executor import AuditLogger
-    from meta.services.hu_exception_service import HuExceptionService
+    from meta.core.exception_queue import HuExceptionService
 
     captured = {}
     monkeypatch.setattr(AuditLogger, 'log', lambda self, *a, **k: False)

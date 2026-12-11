@@ -174,7 +174,7 @@ def submit_appeal(
 def _enqueue_recalc_failure(conn, tenant_id: int, appeal: Dict[str, Any],
                             errors: list) -> None:
     """P1-1 重算失败可见：按申诉单入队（单日失败不中断审批推进）。"""
-    from meta.services.hu_exception_service import HuExceptionService
+    from meta.core.exception_queue import HuExceptionService
 
     dates = sorted({str(item.get('work_date')) for item in errors
                     if item.get('work_date')})
@@ -242,7 +242,7 @@ def approve_appeal(
 
     # P1-2 审批留痕：状态推进成功后写审计（对象类型用物理表名）
     from meta.core.action_executor import AuditLogger
-    from meta.services.hu_exception_service import HuExceptionService, ensure_data_source
+    from meta.core.exception_queue import HuExceptionService, ensure_data_source
 
     audit_logger = AuditLogger(ensure_data_source(conn))
     audit_logger.set_user(user_id=approver_id, user_name='attendance_approval')
