@@ -12,7 +12,6 @@
 """
 from __future__ import annotations
 
-import json as _json
 import sqlite3
 from datetime import date
 from typing import Any, Dict, Optional
@@ -26,25 +25,18 @@ from meta.services.attendance_comp_time_service import (
     append_comp_event,
 )
 from meta.services.attendance_daily_result_calculator import resolve_employee_calendar
+from meta.services.holiday_calendar_service import (
+    DAY_TYPE_TO_OT_TYPE,
+    OT_TYPE_RATE,
+    compute_default_rate,
+    load_ot_rates,
+    resolve_effective_rate,
+)
 
 
 # ---------------------------------------------------------------------------
 # 常量
 # ---------------------------------------------------------------------------
-
-OT_TYPE_RATE = {
-    'WEEKDAY': 1.5,
-    'REST_DAY': 2.0,
-    'HOLIDAY': 3.0,
-}
-
-# 派生日类型（§12.8 S18 / S23）→ overtime_type 枚举键
-DAY_TYPE_TO_OT_TYPE = {
-    'workday': 'WEEKDAY',
-    'makeup_workday': 'WEEKDAY',
-    'holiday': 'REST_DAY',
-    'statutory_holiday': 'HOLIDAY',
-}
 
 RECORD_CONFIRMED = 'CONFIRMED'
 RECORD_REVERSED = 'REVERSED'
@@ -58,10 +50,8 @@ def _today() -> str:
 
 
 def compute_rate(ot_type: str) -> float:
-    """按加班类型返回折算系数。"""
-    if ot_type not in OT_TYPE_RATE:
-        raise ValueError('INVALID_OT_TYPE')
-    return float(OT_TYPE_RATE[ot_type])
+    """按加班类型返回折算系数（唯一实现见 holiday_calendar_service）。"""
+    return compute_default_rate(ot_type)
 
 
 def _assert_period_open(conn: sqlite3.Connection, tenant_id: int,
@@ -79,39 +69,14 @@ def _assert_period_open(conn: sqlite3.Connection, tenant_id: int,
 
 
 def _load_ot_rates(conn: sqlite3.Connection, tenant_id: int, group_id: int) -> Dict[str, float]:
-    """读取考勤组工时制度的 ot_rates JSON；非法/缺失按空处理（回落默认倍率）。"""
-    row = conn.execute(
-        'SELECT wts.ot_rates FROM attendance_work_time_systems wts '
-        'JOIN attendance_groups g ON g.work_time_system_id=wts.id '
-        'WHERE g.tenant_id=? AND g.id=? LIMIT 1',
-        (tenant_id, group_id),
-    ).fetchone()
-    if not row or not row[0]:
-        return {}
-    try:
-        data = _json.loads(row[0])
-    except (TypeError, ValueError):
-        return {}
-    if not isinstance(data, dict):
-        return {}
-    result: Dict[str, float] = {}
-    for key, value in data.items():
-        try:
-            result[str(key)] = float(value)
-        except (TypeError, ValueError):
-            continue
-    return result
+    """读取考勤组工时制度的 ot_rates（统一委托 holiday_calendar_service）。"""
+    return load_ot_rates(conn, tenant_id, group_id)
 
 
 def _effective_rate(conn: sqlite3.Connection, tenant_id: int, group_id: int,
                     ot_type: str, calendar_ot_rate: Optional[float]) -> float:
     """倍率优先级：calendar_day.ot_rate 非空 > ot_rates[映射键] > 默认。"""
-    if calendar_ot_rate is not None:
-        return float(calendar_ot_rate)
-    configured = _load_ot_rates(conn, tenant_id, group_id)
-    if ot_type in configured and configured[ot_type] > 0:
-        return configured[ot_type]
-    return compute_rate(ot_type)
+    return resolve_effective_rate(conn, tenant_id, group_id, ot_type, calendar_ot_rate)
 
 
 # ---------------------------------------------------------------------------

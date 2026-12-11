@@ -375,6 +375,7 @@
           "^absence_",
           "^overtime_",
           "^comp_time_",
+          "^holiday_calendar_service$",
           "^payroll_input_",
           "^person_credential_service$",
           "^person_document_type_registry$",
@@ -1319,6 +1320,12 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "holiday_calendar_service": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-11"
+      },
       "hu": {
         "domain": "D03",
         "layer": "L2",
@@ -2210,6 +2217,7 @@
           "^absence_",
           "^overtime_",
           "^comp_time_",
+          "^holiday_calendar_service$",
           "^payroll_input_",
           "^employee_mobility_service$",
           "^employee_lifecycle",

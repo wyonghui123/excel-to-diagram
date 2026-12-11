@@ -23,6 +23,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.event_names import ATTENDANCE_DAILY_RESULT_CALCULATED
 from meta.core.event_outbox import emit_platform_event
+from meta.services.holiday_calendar_service import (
+    DAY_TYPE_HOLIDAY as _DAY_TYPE_HOLIDAY,
+    DAY_TYPE_STATUTORY_HOLIDAY as _DAY_TYPE_STATUTORY,
+    DAY_TYPE_WORKDAY as _DAY_TYPE_WORKDAY,
+    resolve_group_day_type,
+)
 
 # result_status 取值（与 enum_type_id attendance_result_status 对齐）
 STATUS_NORMAL = 'NORMAL'
@@ -34,24 +40,6 @@ STATUS_LEAVE = 'LEAVE'
 STATUS_HOLIDAY = 'HOLIDAY'
 STATUS_REST = 'REST'
 STATUS_FIELD = 'FIELD'
-
-_DAY_TYPE_STATUTORY = 'statutory_holiday'
-_DAY_TYPE_HOLIDAY = 'holiday'
-_DAY_TYPE_WORKDAY = 'workday'
-_DAY_TYPE_MAKEUP_WORKDAY = 'makeup_workday'
-
-# 日历例外日（calendar_day.day_type）→ 派生日类型
-_EXCEPTION_DAY_TYPE_MAP = {
-    _DAY_TYPE_STATUTORY: _DAY_TYPE_STATUTORY,
-    _DAY_TYPE_HOLIDAY: _DAY_TYPE_HOLIDAY,
-    _DAY_TYPE_WORKDAY: _DAY_TYPE_MAKEUP_WORKDAY,
-}
-
-# calendar 周掩码列，按 weekday() 0=周一..6=周日 排列
-_WEEKDAY_MASK_COLUMNS = (
-    'day_mask_mon', 'day_mask_tue', 'day_mask_wed',
-    'day_mask_thu', 'day_mask_fri', 'day_mask_sat', 'day_mask_sun',
-)
 
 _SCHEDULE_STATUSES = ('DRAFT', 'PUBLISHED', 'COMPLETED')
 _DEFAULT_DAY_START = '00:00:00'
@@ -143,7 +131,7 @@ def _assert_period_open(conn: sqlite3.Connection, tenant_id: int,
 
 def _load_day_type(conn: sqlite3.Connection, tenant_id: int,
                    group_id: int, work_date: str) -> Tuple[str, Optional[float]]:
-    """派生日类型：例外日优先，其次按 calendar 周掩码。
+    """派生日类型：统一委托 holiday_calendar_service（单一事实）。
 
     Returns:
         (day_type, calendar_day.ot_rate 覆盖值|None)
@@ -151,33 +139,7 @@ def _load_day_type(conn: sqlite3.Connection, tenant_id: int,
     Raises:
         ValueError: 考勤组未绑定日历 / 日历非 ACTIVE / 例外日类型未知。
     """
-    row = conn.execute(
-        'SELECT c.id, c.day_mask_mon, c.day_mask_tue, c.day_mask_wed, '
-        '       c.day_mask_thu, c.day_mask_fri, c.day_mask_sat, c.day_mask_sun, '
-        '       c.status '
-        'FROM attendance_groups g JOIN calendars c ON c.id=g.calendar_id '
-        'WHERE g.tenant_id=? AND g.id=? LIMIT 1',
-        (tenant_id, group_id),
-    ).fetchone()
-    if not row or str(row[8] or '').lower() != 'active':
-        raise ValueError('CALENDAR_MISSING: attendance group has no active calendar')
-
-    calendar_id = int(row[0])
-    exception = conn.execute(
-        'SELECT cd.day_type, cd.ot_rate FROM calendar_days cd '
-        'WHERE cd.tenant_id=? AND cd.calendar_id=? AND date(cd.date)=? LIMIT 1',
-        (tenant_id, calendar_id, work_date),
-    ).fetchone()
-    if exception:
-        raw_type = str(exception[0] or '').strip().lower()
-        if raw_type not in _EXCEPTION_DAY_TYPE_MAP:
-            raise ValueError(f'CALENDAR_MISSING: unknown calendar day_type {raw_type!r}')
-        ot_rate = float(exception[1]) if exception[1] is not None else None
-        return _EXCEPTION_DAY_TYPE_MAP[raw_type], ot_rate
-
-    day = date.fromisoformat(str(work_date))
-    is_workday = bool(row[1 + day.weekday()])
-    return (_DAY_TYPE_WORKDAY if is_workday else _DAY_TYPE_HOLIDAY), None
+    return resolve_group_day_type(conn, tenant_id, group_id, work_date)
 
 
 def resolve_employee_calendar(conn: sqlite3.Connection, tenant_id: int,
