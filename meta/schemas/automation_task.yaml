@@ -610,3 +610,67 @@ category_config:
   update_permission: automation_task:update
   delete_permission: automation_task:update
   owner_auto_permission: false
+
+rules:
+  - id: dispatch_automation_task
+    name: 下发任务
+    type: state_transition
+    state_field: status
+    from_states: [CREATED]
+    to_state: DISPATCHED
+    triggers: [before_update]
+    action_ref: "automation_task:dispatch"
+
+  - id: accept_automation_task
+    name: 设备受理
+    type: state_transition
+    state_field: status
+    from_states: [DISPATCHED]
+    to_state: ACCEPTED
+    triggers: [before_update]
+    action_ref: "automation_task:accept"
+
+  - id: start_automation_task
+    name: 开始执行
+    type: state_transition
+    state_field: status
+    from_states: [ACCEPTED]
+    to_state: IN_PROGRESS
+    triggers: [before_update]
+    action_ref: "automation_task:start"
+
+  - id: complete_automation_task
+    name: 执行完成
+    type: state_transition
+    state_field: status
+    from_states: [IN_PROGRESS]
+    to_state: COMPLETED
+    triggers: [before_update]
+    action_ref: "automation_task:complete"
+
+  - id: fail_automation_task
+    name: 执行失败
+    type: state_transition
+    state_field: status
+    from_states: [DISPATCHED, ACCEPTED, IN_PROGRESS]
+    to_state: FAILED
+    triggers: [before_update]
+    action_ref: "automation_task:fail"
+
+  - id: cancel_automation_task
+    name: 取消任务
+    type: state_transition
+    state_field: status
+    from_states: [CREATED, DISPATCHED, ACCEPTED, IN_PROGRESS]
+    to_state: CANCELLED
+    triggers: [before_update]
+    action_ref: "automation_task:cancel"
+
+  - id: retry_automation_task
+    name: 重试任务
+    type: state_transition
+    state_field: status
+    from_states: [FAILED]
+    to_state: DISPATCHED
+    triggers: [before_update]
+    action_ref: "automation_task:retry"

@@ -22,6 +22,7 @@
 from __future__ import annotations
 from meta.core.meta_repository import MetaRepository
 from meta.core.metadata_resolver import MetadataResolver
+from meta.core.state_machine_loader import get_state_machine
 
 import json
 import logging
@@ -42,17 +43,21 @@ TASK_TYPES = ('MOVE', 'RETRIEVE', 'STORE', 'SORT', 'CHARGE', 'PROCESS', 'OTHER')
 EXTERNAL_SYSTEMS = ('WCS', 'MES', 'PLC', 'WMS', 'OTHER')
 DEFAULT_MAX_ATTEMPTS = 3
 
-# action -> (允许的当前状态, 目标状态)
-TRANSITIONS = {
-    'dispatch': (('CREATED',), 'DISPATCHED'),
-    'accept': (('DISPATCHED',), 'ACCEPTED'),
-    'start': (('ACCEPTED',), 'IN_PROGRESS'),
-    'complete': (('IN_PROGRESS',), 'COMPLETED'),
-    'fail': (('DISPATCHED', 'ACCEPTED', 'IN_PROGRESS'), 'FAILED'),
-    'cancel': (('CREATED', 'DISPATCHED', 'ACCEPTED', 'IN_PROGRESS'),
-               'CANCELLED'),
-    'retry': (('FAILED',), 'DISPATCHED'),
-}
+#: 迁移边唯一真源 = meta/schemas/automation_task.yaml（rules: type=state_transition）
+def _load_transitions() -> Dict[str, Tuple[Tuple[str, ...], str]]:
+    """从元模型状态机读取 action -> (允许的当前状态, 目标状态)。"""
+    machine = get_state_machine('automation_task', 'status')
+    if machine is None:
+        return {}
+    mapping: Dict[str, Tuple[Tuple[str, ...], str]] = {}
+    for rule in machine.rules:
+        action = str(getattr(rule, 'action_ref', '') or '').replace('.', ':')
+        action = action.rsplit(':', 1)[-1]
+        if not action:
+            continue
+        mapping[action] = (tuple(getattr(rule, 'from_states', ()) or ()),
+                           str(getattr(rule, 'to_state', '') or ''))
+    return mapping
 
 # 入站回报的状态别名 -> action
 REPORT_ACTIONS = {
@@ -299,7 +304,12 @@ class AutomationTaskService:
                     extra: Optional[Dict[str, Any]] = None,
                     at_field: Optional[str] = None,
                     at: Any = None) -> Dict[str, Any]:
-        froms, to_status = TRANSITIONS[action]
+        transitions = _load_transitions()
+        if action not in transitions:
+            raise AutomationTaskError(
+                'AUTOMATION_TASK_TRANSITION_INVALID',
+                '未知动作 {0}'.format(action))
+        froms, to_status = transitions[action]
         current = (task.get('status') or '').upper()
         result = {'from_status': current, 'to_status': to_status,
                   'skipped': None}
