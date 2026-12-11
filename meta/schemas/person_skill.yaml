@@ -423,3 +423,95 @@ indexes:
     name: uk_person_skill_holder_skill_acquired
 
 relations: []
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 人员技能持有
+    columns:
+      - field: holder_party_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: party
+        display_field: name
+      - field: skill_id
+        width: 180
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: skill
+        display_field: name
+      - field: level
+        width: 100
+      - field: acquired_date
+        width: 120
+      - field: expiry_date
+        width: 120
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: verification_status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: next_review_date
+        width: 130
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [evidence_ref]
+    actions:
+      - id: create
+        label: 新建技能持有
+        icon: plus
+        type: primary
+        permission: person_skill:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: expiry_date
+      order: asc
+  form:
+    title: 人员技能持有信息
+    layout: vertical
+    sections:
+      - title: 持有人与技能
+        columns:
+          - fields: [holder_party_id, skill_id]
+          - fields: [level, acquired_date]
+      - title: 有效期
+        columns:
+          - fields: [expiry_date, next_review_date]
+          - fields: [status]
+      - title: 核验
+        columns:
+          - fields: [verification_status, verification_source]
+          - fields: [verified_at, verified_by]
+          - fields: [evidence_ref]
+  detail:
+    layout: tabs
+    title: 人员技能持有详情
+    tabs:
+      - id: basic
+        label: 持有人与技能
+        type: fields
+        fields: [holder_party_id, skill_id, level, acquired_date]
+      - id: validity
+        label: 有效期
+        type: fields
+        fields: [expiry_date, next_review_date, status]
+      - id: verification
+        label: 核验
+        type: fields
+        fields: [verification_status, verification_source, verified_at, verified_by,
+                 evidence_ref, source]
+      - id: audit
+        label: 审计
+        type: fields
+        fields: [created_at, updated_at]

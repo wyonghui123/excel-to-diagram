@@ -664,9 +664,43 @@ ui_view_config:
           - calc_version
           - calc_at
           - org_id
+    # 运维动作：日结果是派生快照，仅支持单日重算（幂等递增 calc_version）
+    actions:
+      - id: recalculate
+        label: 重算
+        icon: refresh
+        variant: default
+        permission: attendance_daily_result:recalculate
+        action: attendance_daily_result.recalculate
+        confirm_message: "将按当前排班与打卡重新计算该员工当日考勤结果，继续吗？"
 
 category_config:
   create_permission: attendance_daily_result:create
   update_permission: attendance_daily_result:update
   delete_permission: attendance_daily_result:delete
   owner_auto_permission: false
+
+action_runtime:
+  - action_ref: attendance_daily_result.recalculate
+    handler: meta.services.attendance_ops_service:daily_result_recalculate_handler
+    description: 按员工与日期重算单日考勤结果（幂等：递增 calc_version）
+    reason: 重算需读取排班/打卡/请假多表并按规则聚合，通用 CRUD 无法表达派生计算
+    permission: attendance_daily_result:recalculate
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        attendance_daily_result_id:
+          type: integer
+        id:
+          type: integer
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string

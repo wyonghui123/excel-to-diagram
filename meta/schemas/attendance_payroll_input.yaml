@@ -399,9 +399,75 @@ ui_view_config:
         label: 导出与状态
         type: fields
         fields: [status, exported_at, exported_by]
+    # 运维动作：生成明细 → 导出（状态与导出时间/导出人原子绑定）
+    actions:
+      - id: build
+        label: 生成明细
+        icon: plus
+        variant: default
+        permission: attendance_payroll_input:build
+        action: attendance_payroll_input.build
+        visible_when: "status == 'DRAFT'"
+        confirm_message: "将按批次周期重建薪资输入明细（同周期重复生成不覆盖历史批次），继续吗？"
+      - id: export
+        label: 导出
+        icon: download
+        variant: primary
+        permission: attendance_payroll_input:export
+        action: attendance_payroll_input.export
+        visible_when: "status in ['DRAFT', 'READY']"
+        confirm_message: "导出后批次只读，且同周期已关账汇总置为已导出，确定导出吗？"
 
 category_config:
   create_permission: attendance_payroll_input:create
   update_permission: attendance_payroll_input:update
   delete_permission: attendance_payroll_input:delete
   owner_auto_permission: false
+
+action_runtime:
+  - action_ref: attendance_payroll_input.build
+    handler: meta.services.attendance_ops_service:payroll_batch_build_handler
+    description: 按批次周期生成薪资输入明细（幂等：先删后建，不改批次状态）
+    reason: 明细需按考勤周期聚合规则生成并整体重建，通用 CRUD 无法表达跨表聚合同事务
+    permission: attendance_payroll_input:build
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        attendance_payroll_input_id:
+          type: integer
+        id:
+          type: integer
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string
+  - action_ref: attendance_payroll_input.export
+    handler: meta.services.attendance_ops_service:payroll_batch_export_handler
+    description: 导出批次：status=EXPORTED 与 exported_at/exported_by 同事务写入
+    reason: 状态与导出时间/导出人存在原子不变量，且需联动同周期汇总置 EXPORTED
+    permission: attendance_payroll_input:export
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      properties:
+        attendance_payroll_input_id:
+          type: integer
+        id:
+          type: integer
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string

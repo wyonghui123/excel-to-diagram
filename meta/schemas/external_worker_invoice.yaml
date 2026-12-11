@@ -364,3 +364,94 @@ indexes:
     name: idx_ewi_period
 
 relations: []
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 外部用工结算单
+    columns:
+      - field: invoice_no
+        width: 160
+      - field: supplier_party_id
+        width: 180
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: party
+        display_field: name
+      - field: engagement_id
+        width: 160
+        render_as: association
+        target_type: engagement
+        display_field: title
+      - field: period_start
+        width: 120
+      - field: period_end
+        width: 120
+      - field: amount
+        width: 120
+      - field: currency_code
+        width: 100
+      - field: match_status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: payment_status
+        width: 110
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [invoice_no]
+    actions:
+      - id: create
+        label: 新建结算单
+        icon: plus
+        type: primary
+        permission: external_worker_invoice:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: period_start
+      order: desc
+  form:
+    title: 外部用工结算单信息
+    layout: vertical
+    sections:
+      - title: 结算单信息
+        columns:
+          - fields: [invoice_no, supplier_party_id]
+          - fields: [engagement_id, currency_code]
+      - title: 结算周期与金额
+        columns:
+          - fields: [period_start, period_end]
+          - fields: [amount, tax_amount]
+      - title: 匹配与付款
+        columns:
+          - fields: [match_status, variance_reason_code]
+          - fields: [payment_status]
+          - fields: [source_timesheet_ids]
+  detail:
+    layout: tabs
+    title: 外部用工结算单详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [invoice_no, supplier_party_id, engagement_id, currency_code]
+      - id: period
+        label: 结算周期与金额
+        type: fields
+        fields: [period_start, period_end, amount, tax_amount]
+      - id: status
+        label: 匹配与付款
+        type: fields
+        fields: [match_status, variance_reason_code, payment_status, source_timesheet_ids]
+      - id: audit
+        label: 审计
+        type: fields
+        fields: [created_at, updated_at]

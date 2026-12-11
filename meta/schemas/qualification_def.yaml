@@ -313,3 +313,88 @@ indexes:
     name: idx_qualification_def_skill
 
 relations: []
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 资质定义
+    columns:
+      - field: code
+        width: 160
+      - field: name
+        width: 180
+      - field: category
+        width: 130
+        filterable: true
+        filter_type: select
+      - field: skill_id
+        width: 160
+        render_as: association
+        target_type: skill
+        display_field: name
+      - field: issuing_authority
+        width: 160
+      - field: validity_months
+        width: 110
+      - field: renewal_rule
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: is_legally_required
+        width: 110
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [code, name]
+    actions:
+      - id: create
+        label: 新建资质定义
+        icon: plus
+        type: primary
+        permission: qualification_def:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: code
+      order: asc
+  form:
+    title: 资质定义信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [category, skill_id]
+      - title: 有效期与复核
+        columns:
+          - fields: [validity_months, reverification_cycle_months]
+          - fields: [renewal_rule, country_code]
+      - title: 合规与状态
+        columns:
+          - fields: [issuing_authority, status]
+          - fields: [is_legally_required]
+          - fields: [level_model]
+  detail:
+    layout: tabs
+    title: 资质定义详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, category, skill_id, issuing_authority, country_code, status]
+      - id: validity
+        label: 有效期与复核
+        type: fields
+        fields: [validity_months, reverification_cycle_months, renewal_rule,
+                 is_legally_required, level_model]
+      - id: audit
+        label: 审计
+        type: fields
+        fields: [created_at, updated_at]

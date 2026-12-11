@@ -377,3 +377,96 @@ indexes:
     name: uk_qh_holder_qual_issue
 
 relations: []
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 资质持有
+    columns:
+      - field: holder_party_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: party
+        display_field: name
+      - field: qualification_code
+        width: 180
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: qualification_def
+        display_field: name
+      - field: certificate_no
+        width: 150
+      - field: level
+        width: 100
+      - field: issue_date
+        width: 120
+      - field: expiry_date
+        width: 120
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: verification_status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: next_review_date
+        width: 130
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [certificate_no]
+    actions:
+      - id: create
+        label: 新建资质持有
+        icon: plus
+        type: primary
+        permission: qualification_holding:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: expiry_date
+      order: asc
+  form:
+    title: 资质持有信息
+    layout: vertical
+    sections:
+      - title: 持有人与资质
+        columns:
+          - fields: [holder_party_id, qualification_code]
+          - fields: [certificate_no, level]
+      - title: 有效期
+        columns:
+          - fields: [issue_date, expiry_date]
+          - fields: [next_review_date]
+      - title: 核验
+        columns:
+          - fields: [status, verification_status]
+          - fields: [verification_source, verified_at]
+          - fields: [verified_by]
+  detail:
+    layout: tabs
+    title: 资质持有详情
+    tabs:
+      - id: basic
+        label: 持有人与资质
+        type: fields
+        fields: [holder_party_id, qualification_code, certificate_no, level]
+      - id: validity
+        label: 有效期
+        type: fields
+        fields: [issue_date, expiry_date, next_review_date, status]
+      - id: verification
+        label: 核验
+        type: fields
+        fields: [verification_status, verification_source, verified_at, verified_by, source]
+      - id: audit
+        label: 审计
+        type: fields
+        fields: [created_at, updated_at]

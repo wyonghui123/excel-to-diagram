@@ -10840,7 +10840,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_certifications_uid ON absence_certi
 -- Indexes for 假期台账
 CREATE INDEX IF NOT EXISTS idx_absence_ledgers_employee_id ON absence_ledgers(employee_id)
 CREATE INDEX IF NOT EXISTS idx_absence_ledgers_org_id ON absence_ledgers(org_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_absence_ledgers_source_event ON absence_ledgers(tenant_id, source_type, source_id, event_type)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_absence_ledgers_source_event ON absence_ledgers(tenant_id, source_type, source_id, event_type, employee_id, plan_id, effective_date)
 CREATE INDEX IF NOT EXISTS idx_absence_ledgers_employee_plan ON absence_ledgers(employee_id, plan_id, effective_date)
 CREATE INDEX IF NOT EXISTS idx_absence_ledgers_effective_date ON absence_ledgers(effective_date)
 CREATE INDEX IF NOT EXISTS idx_absence_ledgers_tenant ON absence_ledgers(tenant_id)

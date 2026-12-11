@@ -452,9 +452,45 @@ ui_view_config:
         label: 分档与有效期
         type: fields
         fields: [tenure_bands, effective_from, effective_to, org_id]
+    # 运维动作：应计只能由应计作业写入 ledger.GRANT（幂等按周期 marker）
+    actions:
+      - id: run
+        label: 执行本期应计
+        icon: refresh
+        variant: primary
+        permission: absence_accrual_rule:run
+        action: absence_accrual_rule.run
+        confirm_message: "将按本规则为适用员工发放本期额度，重复执行不会重复发放，确定执行吗？"
 
 category_config:
   create_permission: absence_accrual_rule:create
   update_permission: absence_accrual_rule:update
   delete_permission: absence_accrual_rule:delete
   owner_auto_permission: false
+
+action_runtime:
+  - action_ref: absence_accrual_rule.run
+    handler: meta.services.absence_ops_service:accrual_run_handler
+    description: 按应计规则计算并发放本期额度（写 absence_ledger.GRANT）
+    reason: 周期边界 / 工龄分档 / 折算 / 年度与账户上限须由服务计算，通用 CRUD 无法完成
+    permission: absence_accrual_rule:run
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        absence_accrual_rule_id:
+          type: integer
+        id:
+          type: integer
+        as_of_date:
+          type: string
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string

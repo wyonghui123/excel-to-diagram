@@ -1,0 +1,560 @@
+# -*- coding: utf-8 -*-
+"""HCM 假勤应计 / 结转 / 到期作业。
+
+依据 docs/specs/spec-hcm-attendance-leave-2026-12-10.md：
+  · §2.5 absence_accrual_rule：frequency / amount / basis / tenure_bands /
+    proration / max_per_year；
+  · R-LEV-3：入职、离职当年按服务天数折算（proration）；
+  · R-LEV-4：结转不超过 `carryover_limit`，到期由作业追加 `EXPIRE`；
+  · R-LEV-5：负余额仅在 `negative_limit > 0` 时放行（由 absence_calc_service 门禁）。
+
+实现口径:
+  · 余额仍为读时派生（K3/K10），本模块只追加 ledger 事件，不建可写余额表；
+  · 幂等：应计以 `remark='accrual:<rule>:<plan>:<period_start>'` 标记，同周期重复执行跳过；
+    结转以 `remark='carryover:<year>'` 标记，到期以 `remark='expire:<date>'` 标记；
+  · 结转是「上年余额 → 先整笔 EXPIRE、再按上限 GRANT 结转额」，
+    避免读时 SUM 把上年余额与结转额重复计入；
+  · basis=SERVICE_DAYS / ATTENDANCE 需要排班或出勤真源，当前仅登记为 skipped，
+    不臆造口径（避免静默错账）。
+"""
+
+import json
+from datetime import date, datetime, timedelta
+from typing import Any, Dict, List, Optional
+
+from meta.services.absence_calc_service import (
+    EVENT_ADJUST,
+    EVENT_ENCASH,
+    EVENT_EXPIRE,
+    EVENT_GRANT,
+    EVENT_REVERSE,
+    EVENT_USE,
+    append_event,
+    grant_accrual,
+    read_balance,
+)
+
+ACCRUAL_SOURCE = 'ACCRUAL_JOB'
+
+FREQ_MONTHLY = 'MONTHLY'
+FREQ_SEMI_MONTHLY = 'SEMI_MONTHLY'
+FREQ_BIWEEKLY = 'BIWEEKLY'
+FREQ_PAYROLL_PERIOD = 'PAYROLL_PERIOD'
+FREQ_YEARLY = 'YEARLY'
+
+BASIS_FIXED = 'FIXED'
+BASIS_TENURE_BAND = 'TENURE_BAND'
+BASIS_SERVICE_DAYS = 'SERVICE_DAYS'
+BASIS_ATTENDANCE = 'ATTENDANCE'
+
+PRORATION_NONE = 'NONE'
+PRORATION_BY_SERVICE_DAYS = 'BY_SERVICE_DAYS'
+PRORATION_BY_CALENDAR_DAYS = 'BY_CALENDAR_DAYS'
+
+_EPSILON = 1e-9
+
+
+# ---------------------------------------------------------------------------
+# 日期与口径辅助
+# ---------------------------------------------------------------------------
+
+def _as_date(value) -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return date.fromisoformat(str(value)[:10])
+
+
+def _month_end(day: date) -> date:
+    nxt = (day.replace(day=28) + timedelta(days=4)).replace(day=1)
+    return nxt - timedelta(days=1)
+
+
+def _period_bounds(frequency: str, as_of: date):
+    """按频率给出本次应计覆盖的周期 [start, end]。"""
+    freq = str(frequency or FREQ_MONTHLY).upper()
+    if freq in (FREQ_MONTHLY, FREQ_PAYROLL_PERIOD):
+        return as_of.replace(day=1), _month_end(as_of)
+    if freq == FREQ_SEMI_MONTHLY:
+        if as_of.day <= 15:
+            return as_of.replace(day=1), as_of.replace(day=15)
+        return as_of.replace(day=16), _month_end(as_of)
+    if freq == FREQ_BIWEEKLY:
+        year_start = date(as_of.year, 1, 1)
+        block = (as_of - year_start).days // 14
+        start = year_start + timedelta(days=block * 14)
+        end = min(start + timedelta(days=13), date(as_of.year, 12, 31))
+        return start, end
+    if freq == FREQ_YEARLY:
+        return date(as_of.year, 1, 1), date(as_of.year, 12, 31)
+    raise ValueError('INVALID_ACCRUAL_FREQUENCY: {0}'.format(frequency))
+
+
+def _tenure_years(hire_date: date, as_of: date) -> int:
+    years = as_of.year - hire_date.year
+    if (as_of.month, as_of.day) < (hire_date.month, hire_date.day):
+        years -= 1
+    return max(0, years)
+
+
+def _band_amount(raw_bands, tenure_years: int, fallback: float) -> float:
+    if not raw_bands:
+        return fallback
+    try:
+        bands = json.loads(raw_bands) if isinstance(raw_bands, str) else raw_bands
+    except (TypeError, ValueError):
+        return fallback
+    if not isinstance(bands, list):
+        return fallback
+    matched = None
+    for band in bands:
+        if not isinstance(band, dict):
+            continue
+        try:
+            min_years = int(band.get('min_years') or 0)
+            amount = float(band.get('amount') or 0)
+        except (TypeError, ValueError):
+            continue
+        if tenure_years >= min_years and (matched is None or min_years >= matched[0]):
+            matched = (min_years, amount)
+    return matched[1] if matched else fallback
+
+
+def _employed_days(start: date, end: date, hire: date,
+                   termination: Optional[date]) -> int:
+    if end < start:
+        return 0
+    actual_start = max(start, hire)
+    actual_end = min(end, termination) if termination else end
+    if actual_end < actual_start:
+        return 0
+    return (actual_end - actual_start).days + 1
+
+
+def _proration_ratio(proration, period_start: date, period_end: date,
+                     hire: date, termination: Optional[date]) -> float:
+    mode = str(proration or PRORATION_NONE).upper()
+    if mode == PRORATION_NONE:
+        return 1.0
+    if mode == PRORATION_BY_SERVICE_DAYS:
+        total = (period_end - period_start).days + 1
+        return _employed_days(period_start, period_end, hire, termination) / total
+    if mode == PRORATION_BY_CALENDAR_DAYS:
+        year_start = date(period_start.year, 1, 1)
+        year_end = date(period_start.year, 12, 31)
+        total = (year_end - year_start).days + 1
+        return _employed_days(year_start, year_end, hire, termination) / total
+    raise ValueError('INVALID_PRORATION: {0}'.format(proration))
+
+
+def _balance_as_of(conn, tenant_id: int, employee_id: int, plan_id: int,
+                   day: date) -> float:
+    row = conn.execute(
+        'SELECT COALESCE(SUM(CASE event_type '
+        "WHEN 'GRANT' THEN quantity WHEN 'USE' THEN -quantity "
+        "WHEN 'EXPIRE' THEN -quantity WHEN 'REVERSE' THEN -quantity "
+        "WHEN 'ENCASH' THEN -quantity ELSE quantity END), 0) "
+        'FROM absence_ledgers WHERE tenant_id=? AND employee_id=? AND plan_id=? '
+        'AND effective_date <= ?',
+        (tenant_id, employee_id, plan_id, day.isoformat()),
+    ).fetchone()
+    return float(row[0]) if row else 0.0
+
+
+def _granted_in_year(conn, tenant_id: int, employee_id: int, plan_id: int,
+                     year: int) -> float:
+    row = conn.execute(
+        "SELECT COALESCE(SUM(quantity), 0) FROM absence_ledgers "
+        "WHERE tenant_id=? AND employee_id=? AND plan_id=? "
+        "AND source_type=? AND event_type IN (?, ?) "
+        "AND effective_date >= ? AND effective_date <= ? "
+        "AND (remark IS NULL OR remark NOT LIKE 'carryover:%')",
+        (tenant_id, employee_id, plan_id, ACCRUAL_SOURCE, EVENT_GRANT,
+         EVENT_ADJUST, '{0}-01-01'.format(year), '{0}-12-31'.format(year)),
+    ).fetchone()
+    return float(row[0]) if row else 0.0
+
+
+# ---------------------------------------------------------------------------
+# 数据加载
+# ---------------------------------------------------------------------------
+
+def _load_rules(conn, tenant_id: int, as_of: date,
+                rule_ids: Optional[List[int]] = None) -> List[Dict[str, Any]]:
+    sql = (
+        'SELECT id, frequency, amount, basis, tenure_bands, proration, max_per_year '
+        'FROM absence_accrual_rules WHERE tenant_id=? '
+        'AND (effective_from IS NULL OR effective_from <= ?) '
+        'AND (effective_to IS NULL OR effective_to = \'\' OR effective_to >= ?)'
+    )
+    params: List[Any] = [tenant_id, as_of.isoformat(), as_of.isoformat()]
+    if rule_ids:
+        sql += ' AND id IN ({0})'.format(','.join('?' * len(rule_ids)))
+        params.extend(int(rule_id) for rule_id in rule_ids)
+    rows = conn.execute(sql, params).fetchall()
+    return [
+        {'id': row[0], 'frequency': row[1], 'amount': float(row[2] or 0),
+         'basis': row[3], 'tenure_bands': row[4], 'proration': row[5],
+         'max_per_year': float(row[6]) if row[6] is not None else None}
+        for row in rows
+    ]
+
+
+def _load_plans(conn, tenant_id: int, as_of: date,
+                plan_ids: Optional[List[int]] = None) -> List[Dict[str, Any]]:
+    sql = (
+        'SELECT p.id, p.absence_type_id, p.accrual_rule_id, p.ceiling, '
+        'p.carryover_limit, p.carryover_expire_month, p.negative_limit, '
+        'p.eligibility_scope, t.unit '
+        'FROM absence_plans p '
+        'JOIN absence_types t ON t.id=p.absence_type_id '
+        'AND t.tenant_id=p.tenant_id '
+        'WHERE p.tenant_id=? '
+        'AND (p.effective_from IS NULL OR p.effective_from <= ?) '
+        'AND (p.effective_to IS NULL OR p.effective_to = \'\' OR p.effective_to >= ?)'
+    )
+    params: List[Any] = [tenant_id, as_of.isoformat(), as_of.isoformat()]
+    if plan_ids:
+        sql += ' AND p.id IN ({0})'.format(','.join('?' * len(plan_ids)))
+        params.extend(int(plan_id) for plan_id in plan_ids)
+    rows = conn.execute(sql, params).fetchall()
+    return [
+        {'id': row[0], 'absence_type_id': row[1], 'accrual_rule_id': row[2],
+         'ceiling': float(row[3]) if row[3] is not None else None,
+         'carryover_limit': float(row[4]) if row[4] is not None else None,
+         'carryover_expire_month': row[5],
+         'negative_limit': float(row[6] or 0),
+         'eligibility_scope': row[7], 'unit': row[8]}
+        for row in rows
+    ]
+
+
+def _load_employees(conn, tenant_id: int,
+                    employee_ids: Optional[List[int]] = None) -> List[Dict[str, Any]]:
+    sql = (
+        'SELECT id, hire_date, termination_date, org_id FROM employees '
+        'WHERE tenant_id=?'
+    )
+    params: List[Any] = [tenant_id]
+    if employee_ids:
+        sql += ' AND id IN ({0})'.format(','.join('?' * len(employee_ids)))
+        params.extend(int(employee_id) for employee_id in employee_ids)
+    rows = conn.execute(sql, params).fetchall()
+    result = []
+    for row in rows:
+        if not row[1]:
+            continue
+        result.append({
+            'id': row[0],
+            'hire_date': _as_date(row[1]),
+            'termination_date': _as_date(row[2]) if row[2] else None,
+            'org_id': row[3],
+        })
+    return result
+
+
+def _parse_scope(raw_scope) -> Dict[str, Any]:
+    if not raw_scope:
+        return {}
+    try:
+        scope = json.loads(raw_scope) if isinstance(raw_scope, str) else raw_scope
+    except (TypeError, ValueError):
+        return {}
+    return scope if isinstance(scope, dict) else {}
+
+
+def _in_scope(scope: Dict[str, Any], employee: Dict[str, Any],
+              as_of: date) -> bool:
+    if not scope:
+        return True
+    org_ids = scope.get('org_ids')
+    if org_ids and employee.get('org_id') not in org_ids:
+        return False
+    min_service_days = scope.get('min_service_days')
+    if min_service_days:
+        service_days = (as_of - employee['hire_date']).days
+        if service_days < int(min_service_days):
+            return False
+    return True
+
+
+# ---------------------------------------------------------------------------
+# 1) 应计
+# ---------------------------------------------------------------------------
+
+def run_accrual(conn, tenant_id: int, as_of_date=None,
+                rule_ids: Optional[List[int]] = None,
+                employee_ids: Optional[List[int]] = None,
+                plan_ids: Optional[List[int]] = None) -> Dict[str, Any]:
+    """按 absence_accrual_rule 计算并发放本期额度（幂等，不提交事务）。"""
+    as_of = _as_date(as_of_date or date.today())
+    rules = _load_rules(conn, tenant_id, as_of, rule_ids)
+    plans = _load_plans(conn, tenant_id, as_of, plan_ids)
+    employees = _load_employees(conn, tenant_id, employee_ids)
+
+    granted: List[Dict[str, Any]] = []
+    skipped: List[Dict[str, Any]] = []
+
+    for rule in rules:
+        rule_plans = [p for p in plans if p['accrual_rule_id'] == rule['id']]
+        if not rule_plans:
+            continue
+        period_start, period_end = _period_bounds(rule['frequency'], as_of)
+        basis = str(rule['basis'] or BASIS_FIXED).upper()
+        if basis in (BASIS_SERVICE_DAYS, BASIS_ATTENDANCE):
+            skipped.append({'rule_id': rule['id'], 'reason': 'UNSUPPORTED_BASIS',
+                            'basis': basis})
+            continue
+
+        for plan in rule_plans:
+            scope = _parse_scope(plan['eligibility_scope'])
+            for employee in employees:
+                if not _in_scope(scope, employee, as_of):
+                    skipped.append({'rule_id': rule['id'], 'plan_id': plan['id'],
+                                    'employee_id': employee['id'],
+                                    'reason': 'OUT_OF_SCOPE'})
+                    continue
+                hired = employee['hire_date']
+                terminated = employee['termination_date']
+                if hired > period_end or (terminated and terminated < period_start):
+                    skipped.append({'rule_id': rule['id'], 'plan_id': plan['id'],
+                                    'employee_id': employee['id'],
+                                    'reason': 'NOT_EMPLOYED_IN_PERIOD'})
+                    continue
+
+                if basis == BASIS_TENURE_BAND:
+                    tenure = _tenure_years(hired, as_of)
+                    base = _band_amount(rule['tenure_bands'], tenure, rule['amount'])
+                else:
+                    base = rule['amount']
+
+                ratio = _proration_ratio(rule['proration'], period_start,
+                                         period_end, hired, terminated)
+                amount = round(base * ratio, 4)
+                if amount <= _EPSILON:
+                    skipped.append({'rule_id': rule['id'], 'plan_id': plan['id'],
+                                    'employee_id': employee['id'],
+                                    'reason': 'ZERO_AMOUNT'})
+                    continue
+
+                if rule['max_per_year'] is not None:
+                    already = _granted_in_year(conn, tenant_id, employee['id'],
+                                               plan['id'], period_start.year)
+                    headroom = max(0.0, rule['max_per_year'] - already)
+                    amount = round(min(amount, headroom), 4)
+                    if amount <= _EPSILON:
+                        skipped.append({'rule_id': rule['id'], 'plan_id': plan['id'],
+                                        'employee_id': employee['id'],
+                                        'reason': 'YEARLY_CAP_REACHED'})
+                        continue
+
+                if plan['ceiling'] is not None:
+                    balance = read_balance(conn, tenant_id, employee['id'],
+                                           plan['id'])
+                    headroom = max(0.0, plan['ceiling'] - balance)
+                    amount = round(min(amount, headroom), 4)
+                    if amount <= _EPSILON:
+                        skipped.append({'rule_id': rule['id'], 'plan_id': plan['id'],
+                                        'employee_id': employee['id'],
+                                        'reason': 'BALANCE_CEILING_REACHED'})
+                        continue
+
+                marker = 'accrual:{0}:{1}:{2}'.format(
+                    rule['id'], plan['id'], period_start.isoformat())
+                existed = conn.execute(
+                    'SELECT 1 FROM absence_ledgers WHERE tenant_id=? '
+                    'AND employee_id=? AND plan_id=? AND source_type=? '
+                    'AND event_type=? AND remark=? LIMIT 1',
+                    (tenant_id, employee['id'], plan['id'], ACCRUAL_SOURCE,
+                     EVENT_GRANT, marker),
+                ).fetchone()
+                if existed:
+                    skipped.append({'rule_id': rule['id'], 'plan_id': plan['id'],
+                                    'employee_id': employee['id'],
+                                    'reason': 'ALREADY_GRANTED'})
+                    continue
+
+                # 本期发放不设硬到期：余额由「年度结转 + carryover_expire_month」
+                # 统一处理（否则同笔额度会被结转与到期作业重复扣减）。
+                result = grant_accrual(
+                    conn, tenant_id, employee['id'], plan['id'], amount,
+                    effective_date=period_start.isoformat(),
+                    expire_date=None,
+                    remark=marker,
+                    unit=plan['unit'],
+                )
+                granted.append({
+                    'rule_id': rule['id'], 'plan_id': plan['id'],
+                    'employee_id': employee['id'], 'quantity': amount,
+                    'period_start': period_start.isoformat(),
+                    'period_end': period_end.isoformat(),
+                    'ledger_id': result['ledger_id'],
+                })
+
+    return {
+        'as_of': as_of.isoformat(),
+        'rule_count': len(rules),
+        'plan_count': len(plans),
+        'granted_count': len(granted),
+        'skipped_count': len(skipped),
+        'granted': granted,
+        'skipped': skipped,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 2) 结转（上一年 → 本年，超过 carryover_limit 的部分到期）
+# ---------------------------------------------------------------------------
+
+def apply_carryover(conn, tenant_id: int, year: Optional[int] = None,
+                    plan_ids: Optional[List[int]] = None,
+                    employee_ids: Optional[List[int]] = None) -> Dict[str, Any]:
+    """年度结转：上年余额整笔 EXPIRE → 按 carryover_limit 重新 GRANT（幂等）。"""
+    target_year = int(year or date.today().year)
+    year_start = date(target_year, 1, 1)
+    prev_end = year_start - timedelta(days=1)
+    plans = [
+        p for p in _load_plans(conn, tenant_id, year_start, plan_ids)
+        if p['carryover_limit'] is not None or p['carryover_expire_month']
+    ]
+    carried: List[Dict[str, Any]] = []
+    skipped: List[Dict[str, Any]] = []
+
+    for plan in plans:
+        sql = (
+            "SELECT DISTINCT employee_id FROM absence_ledgers "
+            "WHERE tenant_id=? AND plan_id=?"
+        )
+        params: List[Any] = [tenant_id, plan['id']]
+        if employee_ids:
+            sql += ' AND employee_id IN ({0})'.format(','.join('?' * len(employee_ids)))
+            params.extend(int(employee_id) for employee_id in employee_ids)
+        employees = [row[0] for row in conn.execute(sql, params).fetchall()]
+
+        for employee_id in employees:
+            marker = 'carryover:{0}:{1}:{2}'.format(
+                plan['id'], employee_id, target_year)
+            expire_marker = 'carryover-expire:{0}:{1}:{2}'.format(
+                plan['id'], employee_id, target_year)
+            # 幂等：授予行或到期行任一存在即视为已结转（否则重跑会再扣一次上年余额）
+            existed = conn.execute(
+                'SELECT 1 FROM absence_ledgers WHERE tenant_id=? '
+                'AND employee_id=? AND plan_id=? AND source_type=? '
+                'AND event_type IN (?, ?) AND remark IN (?, ?) LIMIT 1',
+                (tenant_id, employee_id, plan['id'], ACCRUAL_SOURCE,
+                 EVENT_GRANT, EVENT_EXPIRE, marker, expire_marker),
+            ).fetchone()
+            if existed:
+                skipped.append({'plan_id': plan['id'], 'employee_id': employee_id,
+                                'reason': 'ALREADY_CARRIED'})
+                continue
+
+            prev_balance = _balance_as_of(conn, tenant_id, employee_id,
+                                          plan['id'], prev_end)
+            if prev_balance <= _EPSILON:
+                skipped.append({'plan_id': plan['id'], 'employee_id': employee_id,
+                                'reason': 'NO_POSITIVE_BALANCE'})
+                continue
+
+            # 先整笔到期（否则读时 SUM 会把上年余额与结转额重复计入）
+            append_event(
+                conn, tenant_id, employee_id, plan['id'], EVENT_EXPIRE,
+                prev_balance, source_type=ACCRUAL_SOURCE,
+                remark='carryover-expire:{0}:{1}:{2}'.format(
+                    plan['id'], employee_id, target_year),
+                effective_date=year_start.isoformat(),
+                unit=plan['unit'],
+            )
+            limit = plan['carryover_limit']
+            quantity = prev_balance if limit is None else min(prev_balance, limit)
+            quantity = round(quantity, 4)
+            if quantity <= _EPSILON:
+                skipped.append({'plan_id': plan['id'], 'employee_id': employee_id,
+                                'reason': 'CARRYOVER_LIMIT_ZERO'})
+                continue
+
+            expire_date = None
+            if plan['carryover_expire_month']:
+                expire_date = _month_end(date(
+                    target_year, int(plan['carryover_expire_month']), 1)).isoformat()
+            result = grant_accrual(
+                conn, tenant_id, employee_id, plan['id'], quantity,
+                effective_date=year_start.isoformat(),
+                expire_date=expire_date,
+                remark=marker,
+                unit=plan['unit'],
+            )
+            carried.append({'plan_id': plan['id'], 'employee_id': employee_id,
+                            'quantity': quantity, 'ledger_id': result['ledger_id']})
+
+    return {
+        'year': target_year,
+        'carried_count': len(carried),
+        'skipped_count': len(skipped),
+        'carried': carried,
+        'skipped': skipped,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 3) 到期（expire_date <= as_of 的授予量追加 EXPIRE）
+# ---------------------------------------------------------------------------
+
+def expire_ledger(conn, tenant_id: int, as_of_date=None,
+                  plan_ids: Optional[List[int]] = None) -> Dict[str, Any]:
+    """到期作业：对已过 expire_date 且尚未过期的授予量追加 EXPIRE（幂等）。"""
+    as_of = _as_date(as_of_date or date.today())
+    sql = (
+        "SELECT employee_id, plan_id, "
+        "COALESCE(SUM(CASE WHEN event_type='GRANT' AND expire_date IS NOT NULL "
+        "AND expire_date <= ? THEN quantity ELSE 0 END), 0) AS expiring, "
+        "COALESCE(SUM(CASE WHEN event_type='EXPIRE' AND remark LIKE 'expire:%' "
+        "THEN quantity ELSE 0 END), 0) AS expired "
+        "FROM absence_ledgers WHERE tenant_id=? AND source_type=? {plan_filter} "
+        "GROUP BY employee_id, plan_id"
+    )
+    params: List[Any] = [as_of.isoformat(), tenant_id, ACCRUAL_SOURCE]
+    if plan_ids:
+        sql = sql.format(plan_filter='AND plan_id IN ({0})'.format(
+            ','.join('?' * len(plan_ids))))
+        params.extend(int(plan_id) for plan_id in plan_ids)
+    else:
+        sql = sql.format(plan_filter='')
+
+    expired = []
+    for employee_id, plan_id, expiring, expired_so_far in conn.execute(
+            sql, params).fetchall():
+        delta = round(float(expiring) - float(expired_so_far), 4)
+        if delta <= _EPSILON:
+            continue
+        balance = read_balance(conn, tenant_id, employee_id, plan_id)
+        quantity = round(min(delta, max(0.0, balance)), 4)
+        if quantity <= _EPSILON:
+            continue
+        unit_row = conn.execute(
+            'SELECT t.unit FROM absence_plans p JOIN absence_types t '
+            'ON t.id=p.absence_type_id AND t.tenant_id=p.tenant_id '
+            'WHERE p.tenant_id=? AND p.id=? LIMIT 1', (tenant_id, plan_id)
+        ).fetchone()
+        result = append_event(
+            conn, tenant_id, employee_id, plan_id, EVENT_EXPIRE, quantity,
+            source_type=ACCRUAL_SOURCE,
+            remark='expire:{0}:{1}:{2}'.format(plan_id, employee_id,
+                                               as_of.isoformat()),
+            effective_date=as_of.isoformat(),
+            unit=unit_row[0] if unit_row else None,
+        )
+        expired.append({'employee_id': employee_id, 'plan_id': plan_id,
+                        'quantity': quantity, 'ledger_id': result['ledger_id']})
+
+    return {'as_of': as_of.isoformat(), 'expired_count': len(expired),
+            'expired': expired}
+
+
+# 供测试与调用方按需引用（避免私有常量散落）
+__all__ = [
+    'run_accrual', 'apply_carryover', 'expire_ledger',
+    'ACCRUAL_SOURCE', 'FREQ_MONTHLY', 'FREQ_SEMI_MONTHLY', 'FREQ_BIWEEKLY',
+    'FREQ_PAYROLL_PERIOD', 'FREQ_YEARLY',
+]

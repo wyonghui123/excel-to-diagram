@@ -30,7 +30,9 @@ CREATE TABLE absence_plans (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     code VARCHAR(40) NOT NULL,
-    absence_type_id INTEGER NOT NULL
+    absence_type_id INTEGER NOT NULL,
+    ceiling REAL,
+    negative_limit REAL NOT NULL DEFAULT 0
 );
 
 CREATE TABLE absence_ledgers (
@@ -40,10 +42,13 @@ CREATE TABLE absence_ledgers (
     plan_id INTEGER NOT NULL,
     event_type VARCHAR(24) NOT NULL,
     quantity REAL NOT NULL,
+    unit VARCHAR(16) NOT NULL DEFAULT 'DAY',
+    effective_date DATE,
+    expire_date DATE,
     source_type VARCHAR(24) NOT NULL DEFAULT 'MANUAL',
-    source_id INTEGER,
-    notes VARCHAR(256),
-    event_date DATETIME
+    source_id INTEGER NOT NULL DEFAULT 0,
+    remark VARCHAR(256),
+    org_id INTEGER
 );
 
 CREATE TABLE absence_requests (

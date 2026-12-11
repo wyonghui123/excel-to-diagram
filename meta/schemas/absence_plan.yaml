@@ -479,9 +479,77 @@ ui_view_config:
         type: fields
         fields: [ceiling, carryover_limit, carryover_expire_month,
                  negative_limit, eligibility_scope, effective_from, effective_to]
+    # 运维动作：结转与到期都只能由作业写 ledger（幂等 marker 去重）
+    actions:
+      - id: carryover
+        label: 年度结转
+        icon: refresh
+        variant: default
+        permission: absence_plan:carryover
+        action: absence_plan.carryover
+        confirm_message: "将把本计划上年余额按结转上限转入本年，超出部分到期，确定执行吗？"
+      - id: expire
+        label: 到期处理
+        icon: lock
+        variant: default
+        permission: absence_plan:expire
+        action: absence_plan.expire
+        confirm_message: "将对已过有效期的额度执行到期扣减，可重复执行，确定处理吗？"
 
 category_config:
   create_permission: absence_plan:create
   update_permission: absence_plan:update
   delete_permission: absence_plan:delete
   owner_auto_permission: false
+
+action_runtime:
+  - action_ref: absence_plan.carryover
+    handler: meta.services.absence_ops_service:accrual_carryover_handler
+    description: 年度结转：上年余额到期后按 carryover_limit 重新授予
+    reason: 结转需两笔台账（到期 + 授予）同事务写入并保证幂等，通用 CRUD 无法完成
+    permission: absence_plan:carryover
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        absence_plan_id:
+          type: integer
+        id:
+          type: integer
+        year:
+          type: integer
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string
+  - action_ref: absence_plan.expire
+    handler: meta.services.absence_ops_service:accrual_expire_handler
+    description: 到期处理：对 expire_date 已过的授予量追加 EXPIRE
+    reason: 到期扣减须按员工/计划聚合差额写入，重复执行需收敛，通用 CRUD 无法完成
+    permission: absence_plan:expire
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        absence_plan_id:
+          type: integer
+        id:
+          type: integer
+        as_of_date:
+          type: string
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string

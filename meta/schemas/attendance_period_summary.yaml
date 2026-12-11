@@ -661,9 +661,44 @@ ui_view_config:
           - comp_time_earned
           - comp_time_used
           - is_ot_cap_exceeded
+    # 运维动作：关账只能由关账服务完成（聚合快照 + 状态推进同事务）
+    actions:
+      - id: close
+        label: 关账
+        icon: lock
+        variant: primary
+        permission: attendance_period_summary:close
+        action: attendance_period_summary.close
+        visible_when: "status == 'OPEN'"
+        confirm_message: "关账后本期指标冻结，再次关账不会回溯改写历史快照，确定关账吗？"
 
 category_config:
   create_permission: attendance_period_summary:create
   update_permission: attendance_period_summary:update
   delete_permission: attendance_period_summary:delete
   owner_auto_permission: false
+
+action_runtime:
+  - action_ref: attendance_period_summary.close
+    handler: meta.services.attendance_ops_service:period_summary_close_handler
+    description: 按汇总行关账：聚合周期出勤/工时/异常/调休快照并置 status=CLOSED
+    reason: status=CLOSED 只由关账服务写入；快照聚合与状态推进须同事务，通用 CRUD 无法原子完成
+    permission: attendance_period_summary:close
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        attendance_period_summary_id:
+          type: integer
+        id:
+          type: integer
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string

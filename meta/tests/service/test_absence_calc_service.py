@@ -34,6 +34,8 @@ CREATE TABLE absence_plans (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     code VARCHAR(40) NOT NULL, name VARCHAR(128) NOT NULL,
     absence_type_id INTEGER NOT NULL,
+    ceiling REAL,
+    negative_limit REAL NOT NULL DEFAULT 0,
     UNIQUE (tenant_id, code)
 );
 
@@ -44,10 +46,13 @@ CREATE TABLE absence_ledgers (
     plan_id INTEGER NOT NULL,
     event_type VARCHAR(24) NOT NULL,
     quantity REAL NOT NULL,
+    unit VARCHAR(16) NOT NULL DEFAULT 'DAY',
+    effective_date DATE,
+    expire_date DATE,
     source_type VARCHAR(24) NOT NULL DEFAULT 'MANUAL',
-    source_id INTEGER,
-    notes VARCHAR(256),
-    event_date DATETIME
+    source_id INTEGER NOT NULL DEFAULT 0,
+    remark VARCHAR(256),
+    org_id INTEGER
 );
 
 CREATE TABLE absence_requests (
@@ -160,8 +165,32 @@ def test_use_rejected_when_insufficient(conn):
     assert read_balance(conn, T, E, P) == 0.0
 
 
+def test_negative_limit_allows_overdraft_within_floor(conn):
+    # R-LEV-5：允许负余额至 plan.negative_limit
+    plan_id = conn.execute(
+        "INSERT INTO absence_plans (tenant_id, code, name, absence_type_id, negative_limit) "
+        "VALUES (1, 'PLAN-NEG', '可透支', 1, 2)").lastrowid
+    conn.commit()
+    append_event(conn, T, E, plan_id, EVENT_USE, 2.0)
+    assert read_balance(conn, T, E, plan_id) == -2.0
+    with pytest.raises(ValueError) as exc:
+        append_event(conn, T, E, plan_id, EVENT_USE, 0.5)
+    assert 'INSUFFICIENT_BALANCE' in str(exc.value)
+
+
+def test_ceiling_blocks_grant_over_limit(conn):
+    plan_id = conn.execute(
+        "INSERT INTO absence_plans (tenant_id, code, name, absence_type_id, ceiling) "
+        "VALUES (1, 'PLAN-CAP', '封顶', 1, 5)").lastrowid
+    conn.commit()
+    append_event(conn, T, E, plan_id, EVENT_GRANT, 3.0)
+    with pytest.raises(ValueError) as exc:
+        append_event(conn, T, E, plan_id, EVENT_GRANT, 3.0)
+    assert 'BALANCE_CEILING_EXCEEDED' in str(exc.value)
+
+
 def test_grant_always_succeeds(conn):
-    # GRANT 是 + 事件，无余额门禁
+    # GRANT 是 + 事件，无余额门禁（未设 ceiling）
     r = append_event(conn, T, E, P, EVENT_GRANT, 999.0)
     assert r['balance_after'] == 999.0
 

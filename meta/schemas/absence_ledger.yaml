@@ -5,7 +5,8 @@
 #
 # 【只追加 append-only】
 #   - 禁 UPDATE / DELETE：任何修正都以追加新流水（ADJUST / REVERSE）表达；
-#   - 唯一键 (source_type, source_id, event_type) 防重复记账；
+#   - 唯一键 (source_type, source_id, event_type, employee_id, plan_id, effective_date)
+#     防重复记账；ACCRUAL_JOB 无来源单据，靠员工/计划/生效日区分同一来源的批量发放；
 #   - 因此本对象仅开放 create / export 动作，不声明 update / delete 权限。
 #
 # 口径: quantity 正负号表达方向（授予/冲销为正，使用为负），单位随 unit。
@@ -415,7 +416,7 @@ fields:
       audit_field: true
 
 indexes:
-  - fields: [source_type, source_id, event_type]
+  - fields: [source_type, source_id, event_type, employee_id, plan_id, effective_date]
     unique: true
     name: uq_absence_ledgers_source_event
   - fields: [employee_id, plan_id, effective_date]

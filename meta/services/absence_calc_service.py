@@ -104,38 +104,66 @@ def append_event(
     quantity: float,
     source_type: str = 'MANUAL',
     source_id: Optional[int] = None,
-    notes: Optional[str] = None,
+    remark: Optional[str] = None,
+    effective_date: Optional[str] = None,
+    expire_date: Optional[str] = None,
+    unit: Optional[str] = None,
     run_date: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """向 absence_ledger 追加一条事件行。
+    """向 absence_ledger 追加一条事件行（列名对齐 absence_ledger.yaml）。
 
     Returns:
         {'ledger_id': n, 'balance_after': float}
 
     Raises:
-        ValueError: event_type 未知 / 余额不足（USE/EXPIRY 等扣减事件）。
+        ValueError: event_type 未知 / 余额不足（R-LEV-5 允许负余额至 negative_limit）
+            / 余额超上限（plan.ceiling）。
     """
     if event_type not in _EVENT_SIGN:
         raise ValueError(f'unknown event_type: {event_type}')
 
-    # 余额门禁（扣减事件需余额 >= quantity）
-    if _EVENT_SIGN[event_type] == -1:
+    plan_row = conn.execute(
+        'SELECT p.ceiling, p.negative_limit, t.unit FROM absence_plans p '
+        'JOIN absence_types t ON t.id=p.absence_type_id '
+        'AND t.tenant_id=p.tenant_id '
+        'WHERE p.tenant_id=? AND p.id=? LIMIT 1',
+        (tenant_id, plan_id),
+    ).fetchone()
+    if not plan_row:
+        raise ValueError(f'absence_plan {plan_id} not found')
+    ceiling, negative_limit, plan_unit = plan_row
+    resolved_unit = str(unit or plan_unit or 'DAY').upper()
+
+    sign = _EVENT_SIGN[event_type]
+    direction = sign if sign is not None else (1 if float(quantity) >= 0 else -1)
+    if direction < 0:
+        # R-LEV-5：负余额只允许在 negative_limit 以内
         balance = read_balance(conn, tenant_id, employee_id, plan_id)
-        if balance < quantity:
+        floor = -float(negative_limit or 0)
+        if balance - abs(float(quantity)) < floor - 1e-9:
             raise ValueError(
                 f'INSUFFICIENT_BALANCE: plan={plan_id} '
                 f'employee={employee_id} balance={balance} '
-                f'< {quantity}')
+                f'negative_limit={floor} quantity={quantity}')
+    elif direction > 0 and ceiling is not None:
+        balance = read_balance(conn, tenant_id, employee_id, plan_id)
+        if balance + abs(float(quantity)) > float(ceiling) + 1e-9:
+            raise ValueError(
+                f'BALANCE_CEILING_EXCEEDED: plan={plan_id} '
+                f'employee={employee_id} balance={balance} '
+                f'ceiling={float(ceiling)} quantity={quantity}')
 
-    run_date = run_date or datetime.now().isoformat()
+    if not (effective_date or run_date):
+        effective_date = datetime.now().date().isoformat()
 
     cur = conn.execute(
         'INSERT INTO absence_ledgers '
-        '(tenant_id, employee_id, plan_id, event_type, quantity, '
-        ' source_type, source_id, notes, event_date) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        (tenant_id, employee_id, plan_id, event_type, quantity,
-         source_type, source_id, notes, run_date),
+        '(tenant_id, employee_id, plan_id, event_type, quantity, unit, '
+        ' effective_date, expire_date, source_type, source_id, remark) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        (tenant_id, employee_id, plan_id, event_type, quantity, resolved_unit,
+         effective_date or run_date, expire_date, source_type,
+         int(source_id or 0), remark),
     )
     ledger_id = cur.lastrowid
     balance_after = read_balance(conn, tenant_id, employee_id, plan_id)
@@ -214,7 +242,8 @@ def on_request_approved(
         quantity=total_quantity,
         source_type='REQUEST',
         source_id=request_id,
-        notes=f'absence_request#{request_id} APPROVED',
+        remark=f'absence_request#{request_id} APPROVED',
+        effective_date=datetime.now().date().isoformat(),
     )
     result['total_quantity'] = total_quantity
     # §11 事件：请假审批通过（余额扣减触发点）——同事务写 outbox
@@ -265,7 +294,8 @@ def on_request_cancelled(
         quantity=-float(quantity),
         source_type='REQUEST',
         source_id=request_id,
-        notes=f'absence_request#{request_id} CANCELLED',
+        remark=f'absence_request#{request_id} CANCELLED',
+        effective_date=datetime.now().date().isoformat(),
     )
     result['reversed'] = True
     # §11 事件：请假取消（余额回补触发点）——同事务写 outbox
@@ -289,8 +319,12 @@ def grant_accrual(
     plan_id: int,
     quantity: float,
     run_date: Optional[str] = None,
+    effective_date: Optional[str] = None,
+    expire_date: Optional[str] = None,
+    remark: Optional[str] = None,
+    unit: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """执行应计任务：写入 absence_ledger.GRANT。"""
+    """执行应计任务：写入 absence_ledger.GRANT（幂等由调用方按周期判断）。"""
     result = append_event(
         conn=conn,
         tenant_id=tenant_id,
@@ -299,7 +333,10 @@ def grant_accrual(
         event_type=EVENT_GRANT,
         quantity=float(quantity),
         source_type='ACCRUAL_JOB',
-        run_date=run_date,
+        remark=remark,
+        effective_date=effective_date or run_date,
+        expire_date=expire_date,
+        unit=unit,
     )
     # §11 事件：假勤余额发放
     emit_platform_event(
