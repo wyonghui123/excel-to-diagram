@@ -141,7 +141,8 @@ class ShipmentGuardInterceptor(Interceptor):
             return service.stage(delivery_id)
         if target == STATUS_SHIPPED:
             return service.ship_confirm(
-                delivery_id, actual_ship_date=payload.get('actual_ship_date'))
+                delivery_id, actual_ship_date=payload.get('actual_ship_date'),
+                ship_lines=payload.get('ship_lines'))
         if target == STATUS_DELIVERED:
             return service.receive(
                 delivery_id,

@@ -102,6 +102,13 @@ TYPE_TABLE = 'type_definitions'
 #: 履约行数量影子比对锚点表（`shipment_lines` 是视图，物理行在 delivery_lines）
 FULFILLMENT_LINK_TABLE = 'delivery_lines'
 
+#: 销售交货行过滤（与 `shipment_lines` 视图 v302 的 SHIPMENT_FILTER 同源）：
+#: 统一库直读物理 `delivery_lines` 时复用，排除采购收货 / 调拨 / 服务等行。
+SALES_LINE_FILTER = (
+    "delivery_id IN (SELECT d.id FROM deliveries d WHERE "
+    "(d.doc_type = 'sales_delivery' OR (d.doc_type = 'sales_return' "
+    "AND COALESCE(d.source_doc_type, '') <> 'sales_return')))")
+
 #: 退货交货逆向契约判别键（line_bo + doc_type），方向/事务类型/边规则以契约为真源
 REVERSE_LINE_BO = 'shipment_line'
 RETURN_DOC_TYPE = 'sales_return'
@@ -294,18 +301,24 @@ class ShipmentService:
         return {'id': int(delivery_id), 'status': self._view_status(delivery_id)}
 
     def ship_confirm(self, delivery_id: Any,
-                     actual_ship_date: Optional[str] = None) -> Dict[str, Any]:
+                     actual_ship_date: Optional[str] = None,
+                     ship_lines: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
         """staged → shipped：回写计划行 `delivered_qty` + 计划行状态（R-DN-1/3/4）。
+
+        `ship_lines` 为行级实发量（`[{'line_id': 1, 'shipped_qty': 3}]`），
+        缺省表示逐行按计划量整单发运；显式给出时才允许短装。
 
         返回 `{'id', 'status', 'order_id', 'line_ids'}`，调用方据此触发
         `SalesOrderFulfillmentService.recompute_order(order_id)`（INV-1）。
         全部写面在同一事务域内提交或回滚（R-SF-01）。
         """
         with _atomic(self.ds):
-            return self._ship_confirm_impl(delivery_id, actual_ship_date)
+            return self._ship_confirm_impl(delivery_id, actual_ship_date,
+                                           ship_lines)
 
     def _ship_confirm_impl(self, delivery_id: Any,
-                           actual_ship_date: Optional[str] = None) -> Dict[str, Any]:
+                           actual_ship_date: Optional[str] = None,
+                           ship_lines: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
         header = self._require_header(delivery_id)
         if not self._unified():
             if header['status'] in SHIP_IDEMPOTENT_STATUSES:
@@ -331,6 +344,11 @@ class ShipmentService:
             raise ShipmentError('交货单没有任何行，禁止发运确认',
                                 field_name='lines', rule='DN_EMPTY')
 
+        # A0：行级实发量归一化（短装）。未给出的行按计划量整行发运；
+        # 覆写后的 qty 是本次发运各下游段（计划行回写 / 库存 / 序列号 /
+        # 履约核销 / DOC_FLOW 边）的唯一数量口径。
+        lines, qty_map = self._normalize_ship_qty(lines, ship_lines)
+
         # 方案 A：方向由单据类别决定（return → 退货入库；其余正向出库）
         is_return = self._is_return_shipment(delivery_id, header.get('order_id'))
 
@@ -338,10 +356,10 @@ class ShipmentService:
         if is_return:
             self._assert_return_reasons(header.get('order_id'))
 
-        # P6a §6.1：发运录号前置校验（require_on_issue 时 link 数必须等于 qty）
+        # P6a §6.1：发运录号前置校验（require_on_issue 时 link 数必须等于实发量）
         # 退货为入库方向，不校验出库序列号；P0.5 边界：退货序列号/HU 回收入库后续补
         if not is_return:
-            self._validate_serial_tracking(delivery_id)
+            self._validate_serial_tracking(delivery_id, qty_map)
 
         try:
             grouped = sum_by_key(
@@ -380,10 +398,22 @@ class ShipmentService:
                 header, lines, now, issue_txns, is_return=is_return)
 
         # 先落状态，再按交货行事实重算计划行（R-SF-05：禁止第二套算术）
-        self.ds.execute(
-            'UPDATE %s SET status = ?, updated_at = ? WHERE delivery_id = ? '
-            'AND status <> ?' % _line_table(),
-            [STATUS_SHIPPED, now, delivery_id, STATUS_CANCELLED])
+        if self._unified():
+            # 统一库：逐行写实发量（`shipped_qty` 的唯一生产写入口），
+            # 物理表直写，避免依赖 `shipment_lines` 视图的写穿透触发器。
+            for line in lines:
+                if line.get('status') == STATUS_CANCELLED:
+                    continue
+                self.ds.execute(
+                    'UPDATE %s SET status = ?, shipped_qty = ?, updated_at = ? '
+                    'WHERE id = ?' % FULFILLMENT_LINK_TABLE,
+                    [STATUS_SHIPPED, line['shipped_qty'], now,
+                     int(line['id'])])
+        else:
+            self.ds.execute(
+                'UPDATE %s SET status = ?, updated_at = ? WHERE delivery_id = ? '
+                'AND status <> ?' % _line_table(),
+                [STATUS_SHIPPED, now, delivery_id, STATUS_CANCELLED])
         if self._unified():
             self._guard_header_transition(
                 header, STATUS_SHIPPED, '仅拣货确认后的交货单可发运确认')
@@ -423,6 +453,68 @@ class ShipmentService:
         return {'id': header['id'], 'status': STATUS_SHIPPED,
                 'order_id': header['order_id'], 'line_ids': order_line_ids,
                 'idempotent': False, 'inventory_mode': inventory_mode}
+
+    def _normalize_ship_qty(self, lines: List[Dict[str, Any]],
+                            ship_lines: Optional[List[Dict[str, Any]]]):
+        """A0：行级实发量归一化，返回 `(lines, {line_id: 实发量})`。
+
+        · 未出现在 `ship_lines` 的行按计划量（视图 `qty` = `planned_qty`）整行发运；
+        · `0 < shipped_qty <= planned_qty`，越界拒绝 `DN_SHIP_QTY_EXCEED`；
+        · 行必须属于本交货单且未取消，否则 `DN_LINE_NOT_FOUND`；
+        · 已挂周转箱（`hu_no`）的行整箱发运，不接受短装
+          （`DN_HU_SHORT_SHIP_FORBIDDEN`）。
+        """
+        by_id: Dict[int, Dict[str, Any]] = {}
+        for line in lines:
+            try:
+                by_id[int(line.get('id'))] = line
+            except (TypeError, ValueError):
+                continue
+
+        actual: Dict[int, Decimal] = {}
+        for raw in ship_lines or []:
+            if not isinstance(raw, dict):
+                raise ShipmentError('发运行数量格式无效', field_name='ship_lines',
+                                    rule='DN_LINE_NOT_FOUND')
+            try:
+                line_id = int(raw.get('line_id') or raw.get('id') or 0)
+            except (TypeError, ValueError):
+                line_id = 0
+            line = by_id.get(line_id)
+            if line is None or line.get('status') == STATUS_CANCELLED:
+                raise ShipmentError(
+                    '交货行 %s 不属于本交货单或已取消' % line_id,
+                    field_name='ship_lines', rule='DN_LINE_NOT_FOUND')
+            planned = _to_decimal(line.get('qty'))
+            raw_qty = raw.get('shipped_qty')
+            if raw_qty is None:
+                raw_qty = raw.get('qty')
+            qty = _to_decimal(raw_qty, 'shipped_qty')
+            if qty <= 0 or qty > planned:
+                raise ShipmentError(
+                    '发运数量必须大于 0 且不超过计划量（计划 %s）' % planned,
+                    field_name='shipped_qty', rule='DN_SHIP_QTY_EXCEED')
+            if not _blank(line.get('hu_no')) and qty != planned:
+                raise ShipmentError(
+                    '周转箱 %s 按整箱发运，不支持短装' % line.get('hu_no'),
+                    field_name='shipped_qty',
+                    rule='DN_HU_SHORT_SHIP_FORBIDDEN')
+            actual[line_id] = qty
+
+        result: Dict[int, float] = {}
+        for line in lines:
+            try:
+                line_id = int(line.get('id'))
+            except (TypeError, ValueError):
+                continue
+            planned = _to_decimal(line.get('qty'))
+            qty = actual.get(line_id, planned)
+            # 内存覆写：`qty` 保留实发量供下游沿用，计划量另存备查
+            line['planned_qty'] = float(planned)
+            line['shipped_qty'] = float(qty)
+            line['qty'] = float(qty)
+            result[line_id] = float(qty)
+        return lines, result
 
     def _sales_return_receipt_mode(self) -> str:
         """读取逆向开关；未配置时回落现状（发运确认即入库）。"""
@@ -606,6 +698,18 @@ class ShipmentService:
                                 rule=DLV_TRANSIT_CONFIG_INVALID)
         return int(location_id)
 
+    @staticmethod
+    def _line_ship_qty(line: Dict[str, Any]) -> Any:
+        """行数量口径：内存覆写（发运段）优先，其次实发量，最后计划量兜底。
+
+        物理行（`delivery_lines`）只有 `planned_qty / shipped_qty`，没有视图别名
+        `qty`，因此到货段等在途分录必须按本顺序取值。
+        """
+        for key in ('qty', 'shipped_qty', 'planned_qty'):
+            if line.get(key) is not None:
+                return line.get(key)
+        return 0
+
     def _transit_entries(self, header, lines, *, org_id, location_id,
                          direction, label):
         """在途段单侧分录：`direction='out'` 从库位转出，`'in'` 转入库位。
@@ -787,7 +891,7 @@ class ShipmentService:
         for line in lines:
             if line.get('status') == STATUS_CANCELLED:
                 continue
-            qty = float(_to_decimal(line.get('qty')))
+            qty = float(_to_decimal(self._line_ship_qty(line)))
             if qty <= 0:
                 continue
             txn_id = issue_txns.get(int(line.get('id') or 0))
@@ -1013,12 +1117,22 @@ class ShipmentService:
             if self._transit_inventory(delivery_id):
                 transit_lines = self.ds.query(
                     'SELECT * FROM %s WHERE delivery_id = ? AND status <> ?'
-                    % _line_table(), [delivery_id, STATUS_CANCELLED])
+                    % FULFILLMENT_LINK_TABLE, [delivery_id, STATUS_CANCELLED])
                 self._post_transit_arrival(header, transit_lines, now)
-        self.ds.execute(
-            'UPDATE %s SET status = ?, updated_at = ? WHERE delivery_id = ? '
-            'AND status <> ?' % _line_table(),
-            [STATUS_DELIVERED, now, delivery_id, STATUS_CANCELLED])
+        if self._unified():
+            # A0：签收即写到货量（`arrived_qty` 的唯一生产写入口）。
+            # 短装行按实发量到货；历史行无实发量时回落计划量。
+            self.ds.execute(
+                'UPDATE %s SET status = ?, '
+                'arrived_qty = COALESCE(shipped_qty, planned_qty), '
+                'updated_at = ? WHERE delivery_id = ? AND status <> ?'
+                % FULFILLMENT_LINK_TABLE,
+                [STATUS_DELIVERED, now, delivery_id, STATUS_CANCELLED])
+        else:
+            self.ds.execute(
+                'UPDATE %s SET status = ?, updated_at = ? WHERE delivery_id = ? '
+                'AND status <> ?' % _line_table(),
+                [STATUS_DELIVERED, now, delivery_id, STATUS_CANCELLED])
         # P1 影子比对：签收后重算到货数量，只读对账
         self._shadow_fulfillment_qty(delivery_id, 'ship_receive')
         return {'id': header['id'],
@@ -1141,8 +1255,9 @@ class ShipmentService:
     def _refresh_schedule_delivery(self, schedule_ids) -> None:
         """按交货行事实重算计划行交付量（R-SF-05：唯一权威，禁止增量算术）。
 
-        ``delivered_qty = Σ shipment_lines.qty``，仅计 ``shipped / delivered /
-        closed`` 状态的行；冲销后行转 ``reversed`` 自然退出合计。
+        ``delivered_qty = Σ COALESCE(shipped_qty, planned_qty)``（旧库为视图
+        ``qty``），仅计 ``shipped / delivered / closed`` 状态的行；冲销后行转
+        ``reversed`` 自然退出合计。
         """
         ids: List[int] = []
         for raw in schedule_ids or []:
@@ -1157,20 +1272,29 @@ class ShipmentService:
 
         counted = "'{0}', '{1}', '{2}'".format(
             STATUS_SHIPPED, STATUS_DELIVERED, STATUS_CLOSED)
-        line_table = _line_table()
+        if self._unified():
+            # A0：实发量口径 `COALESCE(shipped_qty, planned_qty)`（与签收写入口一致），
+            # 直读物理行并复用交货面过滤，避免依赖尚未暴露 shipped_qty 的视图。
+            line_table = FULFILLMENT_LINK_TABLE
+            qty_expr = 'COALESCE(shipped_qty, planned_qty)'
+            scope = ' AND ' + SALES_LINE_FILTER
+        else:
+            line_table = _line_table()
+            qty_expr = 'qty'
+            scope = ''
         schedule_table = _schedule_table()
         line_cond, line_params = tenant_condition(line_table, self.ds)
         sched_cond, sched_params = tenant_condition(schedule_table, self.ds)
         line_tenant = (' AND ' + line_cond) if line_cond else ''
         delivered_sum = (
-            '(SELECT COALESCE(SUM(qty), 0) FROM {0} '
-            ' WHERE schedule_id = ?{2} AND status IN ({1}))'.format(
-                line_table, counted, line_tenant))
+            '(SELECT COALESCE(SUM({3}), 0) FROM {0} '
+            ' WHERE schedule_id = ?{2}{4} AND status IN ({1}))'.format(
+                line_table, counted, line_tenant, qty_expr, scope))
         last_delivery = (
             '(SELECT delivery_id FROM {0} '
-            ' WHERE schedule_id = ?{2} AND status IN ({1}) '
+            ' WHERE schedule_id = ?{2}{4} AND status IN ({1}) '
             ' ORDER BY id DESC LIMIT 1)'.format(
-                line_table, counted, line_tenant))
+                line_table, counted, line_tenant, qty_expr, scope))
         now = _now()
         for schedule_id in ids:
             sql = (
@@ -1314,15 +1438,16 @@ class ShipmentService:
             [item_id])
         return rows[0] if rows else {}
 
-    def _validate_serial_tracking(self, delivery_id: Any) -> None:
-        """§6.1 发运前置：require_on_issue 时 link 数必须等于发运数量。"""
+    def _validate_serial_tracking(self, delivery_id: Any,
+                                  qty_map: Optional[Dict[int, Any]] = None) -> None:
+        """§6.1 发运前置：require_on_issue 时 link 数必须等于实发量。"""
         from meta.services.serial_number_service import (
             SerialNumberError, SerialNumberService, serial_schema_ready,
         )
         if not serial_schema_ready(self.ds):
             return
         try:
-            SerialNumberService(self.ds).precheck_shipment(delivery_id)
+            SerialNumberService(self.ds).precheck_shipment(delivery_id, qty_map)
         except SerialNumberError as error:
             raise ShipmentError(str(error),
                                 field_name=error.field_name or 'serial_no',

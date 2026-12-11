@@ -453,8 +453,13 @@ class SerialNumberService:
                     serial.get('serial_no'), actual_batch, batch_id),
                 field_name='serial_no', rule='SERIAL_BATCH_MISMATCH')
 
-    def precheck_shipment(self, shipment_id: Any) -> None:
-        """发运过账前置：零号门禁（R1）+ 逐行快捷录入与 require_on_issue 数量。"""
+    def precheck_shipment(self, shipment_id: Any,
+                          qty_map: Optional[Dict[Any, Any]] = None) -> None:
+        """发运过账前置：零号门禁（R1）+ 逐行快捷录入与 require_on_issue 数量。
+
+        `qty_map` 为本次发运行级实发量（`{line_id: shipped_qty}`）；缺省时按
+        视图 `qty`（计划量）校验，兼容整单发运与既有调用方。
+        """
         header = self._require_row(_shipment_table(), shipment_id, '交货单',
                                    'SERIAL_SHIPMENT_NOT_FOUND')
         org_id = self._shipment_org_id(header)
@@ -462,7 +467,8 @@ class SerialNumberService:
             'SELECT * FROM %s WHERE delivery_id = ? AND status <> ?'
             % _shipment_line_table(), [shipment_id, 'cancelled'])
         for line in lines:
-            self._precheck_line(line, _as_float(line.get('qty')), DOC_SHIPMENT,
+            qty = _as_float((qty_map or {}).get(line.get('id'), line.get('qty')))
+            self._precheck_line(line, qty, DOC_SHIPMENT,
                                 'require_on_issue',
                                 'SERIAL_ISSUE_COUNT_MISMATCH',
                                 org_id=org_id)
