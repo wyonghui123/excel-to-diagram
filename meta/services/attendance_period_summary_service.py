@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
+
+from meta.core.declaration_loader import load_declaration
 
 # 周期类型
 PERIOD_TYPE_MONTHLY = 'MONTHLY'
@@ -32,7 +34,36 @@ STATUS_OPEN = 'OPEN'
 STATUS_CLOSED = 'CLOSED'
 STATUS_EXPORTED = 'EXPORTED'
 
-_DEFAULT_STANDARD_DAILY_MINUTES = 480
+#: 标准日工时兜底：真源 = `attendance_work_time_system.yaml`
+#: › `fields[standard_daily_minutes].default`（required + default: 480）；
+#: 本常量仅在声明缺失 / 非法时兜底，避免第二份业务默认值。
+_FALLBACK_STANDARD_DAILY_MINUTES = 480
+_DECLARED_DEFAULT_CACHE: Dict[Tuple[str, str], Any] = {}
+
+
+def _declared_field_default(object_type: str, field_id: str, fallback: Any) -> Any:
+    """读取 BO 字段声明的 `default`；未声明时回落 fallback（模块级缓存）。"""
+    key = (object_type, field_id)
+    if key not in _DECLARED_DEFAULT_CACHE:
+        value: Any = None
+        declaration = load_declaration(object_type) or {}
+        for item in declaration.get('fields') or ():
+            if isinstance(item, dict) and item.get('id') == field_id:
+                value = item.get('default')
+                break
+        _DECLARED_DEFAULT_CACHE[key] = value
+    cached = _DECLARED_DEFAULT_CACHE[key]
+    return fallback if cached in (None, '') else cached
+
+
+def _default_standard_daily_minutes() -> int:
+    """标准日工时默认分钟数（声明优先，声明缺失时回落兜底值）。"""
+    try:
+        return int(_declared_field_default(
+            'attendance_work_time_system', 'standard_daily_minutes',
+            _FALLBACK_STANDARD_DAILY_MINUTES))
+    except (TypeError, ValueError):
+        return _FALLBACK_STANDARD_DAILY_MINUTES
 
 # 计入 scheduled_days 的结果状态（排除休息 / 节假日）
 _NON_SCHEDULED_STATUSES = ('HOLIDAY', 'REST')
@@ -59,15 +90,16 @@ def _load_time_system(conn: sqlite3.Connection, tenant_id: int,
         'ORDER BY gm.effective_from DESC, gm.id DESC LIMIT 1',
         (tenant_id, employee_id, ref_date, ref_date),
     ).fetchone()
+    default_minutes = _default_standard_daily_minutes()
     if not row:
         return {
-            'standard_daily_minutes': _DEFAULT_STANDARD_DAILY_MINUTES,
+            'standard_daily_minutes': default_minutes,
             'ot_cap_minutes_per_month': 0,
         }
-    standard = int(row[0] or _DEFAULT_STANDARD_DAILY_MINUTES)
+    standard = int(row[0] or default_minutes)
     cap = int(row[1] or 0)
     return {
-        'standard_daily_minutes': standard or _DEFAULT_STANDARD_DAILY_MINUTES,
+        'standard_daily_minutes': standard or default_minutes,
         'ot_cap_minutes_per_month': cap,
     }
 
