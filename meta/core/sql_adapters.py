@@ -757,12 +757,29 @@ class SQLDataSource(DataSource):
         )
         
         param_list = [tuple(d.get(k) for k in columns) for d in data_list]
-        self._cursor.executemany(sql, param_list)
-        count = len(data_list)
-        
-        if not self.in_transaction:
-            self.commit()
-        return count
+        # [TEST-EFF 2026-12-11] 不显式开事务时连接是 autocommit(isolation_level=None)，
+        # executemany 会逐行提交 —— journal=DELETE + synchronous=NORMAL 下每行一次
+        # fsync，实测 1200 行 7.7s（审计保留用例的主要耗时）。整批包进一次事务。
+        # getattr 兼容复用该方法的轻量桩（无事务方法）。
+        begin_transaction = getattr(self, 'begin_transaction', None)
+        commit = getattr(self, 'commit', None)
+        rollback = getattr(self, 'rollback', None)
+        own_transaction = (
+            not self.in_transaction
+            and begin_transaction is not None
+            and commit is not None
+        )
+        if own_transaction:
+            begin_transaction()
+        try:
+            self._cursor.executemany(sql, param_list)
+            if own_transaction:
+                commit()
+        except Exception:
+            if own_transaction and rollback is not None:
+                rollback()
+            raise
+        return len(data_list)
     
     def begin_transaction(self) -> None:
         """开始事务 — 基类空实现，子类覆盖"""
