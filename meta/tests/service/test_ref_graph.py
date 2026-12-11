@@ -67,13 +67,24 @@ class TestKnownEntitiesExcludeUnderscoreFiles:
             assert name in entities, f"{name} 是真实对象，不应被 `_` 前缀判据误伤"
 
     def test_underscore_prefixed_file_is_excluded(self):
-        """`_` 前缀文件即使带合法 id 也不进已知实体集。"""
+        """`_` 前缀文件即使带合法 id 也不进已知实体集。
+
+        [TEST-EFF 2026-12-11] 原实现先把 442 个真实 yaml 全量复制到临时目录再扫描,
+        为验证一条前缀判据额外付出一次完整 build_ref_graph（实测约 100s, 占该文件
+        墙钟近一半）。判据本身只依赖"目录里有 _ 前缀文件 + 有正常文件", 故改为
+        最小目录: 1 个正常对象（正例, 防止判据过宽） + 1 个 _ 前缀对象（反例）。
+        """
         with tempfile.TemporaryDirectory() as td:
-            schemas = _copy_real_schemas(Path(td))
+            schemas = Path(td) / "schemas"
+            schemas.mkdir()
+            (schemas / "real_one.yaml").write_text(
+                "id: real_one\ntable_name: real_ones\n", encoding="utf-8"
+            )
             (schemas / "_tpl.yaml").write_text(
                 "id: totally_real_id\ntable_name: totally_real_table\n", encoding="utf-8"
             )
             entities = self._build(schemas)["all_known_entities"]
+            assert "real_one" in entities, "非 _ 前缀对象应保留（判据不得过宽）"
             assert "totally_real_id" not in entities
             assert "totally_real_table" not in entities
 
