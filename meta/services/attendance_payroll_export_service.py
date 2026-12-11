@@ -6,8 +6,12 @@
 口径:
   · 每次生成批次 = 同 (period_start, period_end, group_id) 的 MAX(version)+1。
   · 明细行由 `build_payroll_lines` 从日结果 / 加班 / 请假事实聚合生成（幂等重建）。
-  · 计算型项 (MINUTE/HOUR/DAY) 禁止携带 amount；固定金额项必须携带 amount。
+  · 薪资项分三类：固定金额项必须携带 amount；计算型项禁止携带 amount；
+    计算型且带金额项（计件）必须携带 amount（金额由上游服务计算，导出不二次舍入）。
+  · 批内状态机：DRAFT --build(明细非空)--> READY --export--> EXPORTED；
+    重建先回 DRAFT 再按明细非空置 READY（同事务）。
   · 导出为单条 UPDATE 原子写 status/exported_at/exported_by，并同步周期汇总状态。
+  · `build_payroll_export_payload` 只产报文 DTO（header/lines），不写库、不 commit。
   · 纯函数风格，接收 sqlite3.Connection，不建连接、不 commit（事务由调用方控制）。
   · 所有原生 SQL 均带 tenant_id 谓词。
 """
@@ -28,6 +32,7 @@ ITEM_FULL_ATTENDANCE = 'ATT_FULL_ATTENDANCE'
 ITEM_LEAVE_PAID_DAYS = 'LEAVE_PAID_DAYS'
 ITEM_LEAVE_UNPAID_DAYS = 'LEAVE_UNPAID_DAYS'
 ITEM_LATE_DEDUCTION = 'LATE_DEDUCTION'
+ITEM_PIECE_RATE_AMOUNT = 'ATT_PIECE_RATE_AMOUNT'
 
 ITEM_CODES = frozenset((
     ITEM_WORK_MINUTES,
@@ -40,9 +45,10 @@ ITEM_CODES = frozenset((
     ITEM_LEAVE_PAID_DAYS,
     ITEM_LEAVE_UNPAID_DAYS,
     ITEM_LATE_DEDUCTION,
+    ITEM_PIECE_RATE_AMOUNT,
 ))
 
-UNITS = frozenset(('MINUTE', 'HOUR', 'DAY', 'AMOUNT'))
+UNITS = frozenset(('MINUTE', 'HOUR', 'DAY', 'AMOUNT', 'PIECE'))
 
 #: 需由外部（薪酬规则）给定金额的项；其余为计算型项，禁止携带 amount
 FIXED_AMOUNT_ITEMS = frozenset((
@@ -51,6 +57,14 @@ FIXED_AMOUNT_ITEMS = frozenset((
     ITEM_FULL_ATTENDANCE,
     ITEM_LATE_DEDUCTION,
 ))
+
+#: 计算型且必须带金额的项：金额由上游（计件服务）计算，导出只搬运不再舍入
+COMPUTED_WITH_AMOUNT_ITEMS = frozenset((
+    ITEM_PIECE_RATE_AMOUNT,
+))
+
+#: 报文固定币种（B1 只对接人民币口径）
+PAYROLL_EXPORT_CURRENCY = 'CNY'
 
 # 批次状态
 BATCH_DRAFT = 'DRAFT'
@@ -129,7 +143,8 @@ def add_payroll_line(conn: sqlite3.Connection, tenant_id: int, batch_id: int,
     if unit not in UNITS:
         raise ValueError('INVALID_UNIT')
 
-    if item_code in FIXED_AMOUNT_ITEMS:
+    if item_code in FIXED_AMOUNT_ITEMS or item_code in COMPUTED_WITH_AMOUNT_ITEMS:
+        # 固定金额项与计件金额项都必须显式携带 amount；quantity 由签名强制传入
         if amount is None:
             raise ValueError('PAYROLL_AMOUNT_REQUIRED')
     elif amount is not None:
@@ -209,16 +224,21 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
     period_end = batch['period_end']
     group_id = batch['group_id']
 
-    # 幂等：先清空该批次全部明细行
+    # 幂等：先清空该批次全部明细行，并回退 DRAFT（重建后按明细非空重新置 READY）
     conn.execute(
         'DELETE FROM attendance_payroll_input_lines '
         'WHERE tenant_id = ? AND batch_id = ?',
         (tenant_id, batch_id),
     )
+    conn.execute(
+        'UPDATE attendance_payroll_inputs SET status = ?, updated_at = ? '
+        'WHERE tenant_id = ? AND id = ?',
+        (BATCH_DRAFT, _now(), tenant_id, batch_id),
+    )
 
     employees = _employee_scope(conn, tenant_id, period_start, period_end, group_id)
     if not employees:
-        return {'batch_id': batch_id, 'line_count': 0}
+        return {'batch_id': batch_id, 'line_count': 0, 'status': BATCH_DRAFT}
 
     marks = _in_clause(employees)
     line_count = 0
@@ -288,7 +308,14 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
                              source_type='ABSENCE', source_id=None)
             line_count += 1
 
-    return {'batch_id': batch_id, 'line_count': line_count}
+    # 就绪门禁：明细非空才置 READY，空批次保持 DRAFT
+    status = BATCH_READY if line_count > 0 else BATCH_DRAFT
+    conn.execute(
+        'UPDATE attendance_payroll_inputs SET status = ?, updated_at = ? '
+        'WHERE tenant_id = ? AND id = ?',
+        (status, _now(), tenant_id, batch_id),
+    )
+    return {'batch_id': batch_id, 'line_count': line_count, 'status': status}
 
 
 def export_payroll_batch(conn: sqlite3.Connection, tenant_id: int, batch_id: int,
@@ -296,13 +323,24 @@ def export_payroll_batch(conn: sqlite3.Connection, tenant_id: int, batch_id: int
     """原子导出批次，并同步同周期已关账汇总为 EXPORTED。
 
     Raises:
-        ValueError: BATCH_NOT_FOUND / BATCH_ALREADY_EXPORTED
+        ValueError: BATCH_NOT_FOUND / BATCH_ALREADY_EXPORTED / BATCH_NOT_READY
+                    / BATCH_EMPTY
     """
     batch = _load_batch(conn, tenant_id, batch_id)
     if batch is None:
         raise ValueError('BATCH_NOT_FOUND')
     if batch['status'] == BATCH_EXPORTED:
         raise ValueError('BATCH_ALREADY_EXPORTED')
+    if batch['status'] != BATCH_READY:
+        raise ValueError('BATCH_NOT_READY')
+
+    line_count = conn.execute(
+        'SELECT COUNT(1) FROM attendance_payroll_input_lines '
+        'WHERE tenant_id = ? AND batch_id = ?',
+        (tenant_id, batch_id),
+    ).fetchone()[0]
+    if not line_count:
+        raise ValueError('BATCH_EMPTY')
 
     now = _now()
     # S20：status/exported_at/exported_by 同一语句原子写入
@@ -320,3 +358,78 @@ def export_payroll_batch(conn: sqlite3.Connection, tenant_id: int, batch_id: int
          batch['period_start'], batch['period_end'], _SUMMARY_STATUS_CLOSED),
     )
     return {'batch_id': batch_id, 'exported_at': now}
+
+
+def _to_number(value: Any) -> Optional[float]:
+    if value is None:
+        return None
+    return float(value)
+
+
+def build_payroll_export_payload(conn: sqlite3.Connection, tenant_id: int,
+                                 batch_id: int) -> Dict[str, Any]:
+    """构建薪资导出报文 DTO（header + lines），不写库、不 commit。
+
+    一行 = 员工 × 薪资项；金额原样搬运（计件金额已由上游按 4 位小数算好，
+    此处不再二次舍入）。序列化（CSV/JSON 渲染）由 API/前端通道负责。
+
+    Raises:
+        ValueError: BATCH_NOT_FOUND
+    """
+    batch = _load_batch(conn, tenant_id, batch_id)
+    if batch is None:
+        raise ValueError('BATCH_NOT_FOUND')
+
+    group_code = None
+    if batch['group_id'] is not None:
+        row = conn.execute(
+            'SELECT code FROM attendance_groups '
+            'WHERE tenant_id = ? AND id = ? LIMIT 1',
+            (tenant_id, batch['group_id']),
+        ).fetchone()
+        group_code = row[0] if row else None
+
+    org_code = None
+    if batch['org_id'] is not None:
+        row = conn.execute(
+            'SELECT code FROM orgs WHERE tenant_id = ? AND id = ? LIMIT 1',
+            (tenant_id, batch['org_id']),
+        ).fetchone()
+        org_code = row[0] if row else None
+
+    rows = conn.execute(
+        'SELECT l.employee_id, e.employee_no, e.name, l.item_code, l.quantity, '
+        '       l.unit, l.amount, l.source_type, l.source_id '
+        'FROM attendance_payroll_input_lines l '
+        'LEFT JOIN employees e ON e.id = l.employee_id '
+        '  AND e.tenant_id = l.tenant_id '
+        'WHERE l.tenant_id = ? AND l.batch_id = ? '
+        'ORDER BY l.employee_id, l.item_code',
+        (tenant_id, batch_id),
+    ).fetchall()
+
+    lines = [{
+        'employee_id': int(r[0]),
+        'employee_no': r[1],
+        'employee_name': r[2],
+        'item_code': r[3],
+        'quantity': _to_number(r[4]),
+        'unit': r[5],
+        'amount': _to_number(r[6]),
+        'source_type': r[7],
+        'source_id': r[8],
+    } for r in rows]
+
+    return {
+        'header': {
+            'batch_id': int(batch_id),
+            'version': int(batch['version'] or 0),
+            'period_start': batch['period_start'],
+            'period_end': batch['period_end'],
+            'group_code': group_code,
+            'org_code': org_code,
+            'exported_at': batch['exported_at'],
+            'currency': PAYROLL_EXPORT_CURRENCY,
+        },
+        'lines': lines,
+    }

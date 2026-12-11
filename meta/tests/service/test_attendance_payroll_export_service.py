@@ -4,10 +4,12 @@
 覆盖:
   · 批次版本号递增（1、2）
   · build 聚合工作分钟 / 三类加班 / 带薪与无薪请假天数
-  · 计算型项禁止 amount、固定金额项必须 amount
+  · build 就绪门禁：明细非空置 READY、空批次保持 DRAFT
+  · 计算型项禁止 amount、固定金额项必须 amount、计件项必须 amount
   · item_code / unit 非法、重复行拒绝
   · 导出一致性（status=EXPORTED、exported_at 非空、同步周期汇总）
-  · 二次导出 / 已导出批次 rebuild 负向
+  · 未就绪导出 / 空明细导出 / 二次导出 / 已导出批次 rebuild 负向
+  · 导出报文 DTO 结构（header / lines）
   · 批次 group 成员范围过滤
 """
 import os
@@ -23,9 +25,11 @@ from meta.services.attendance_payroll_export_service import (
     ITEM_OT_HOLIDAY,
     ITEM_OT_REST_DAY,
     ITEM_OT_WEEKDAY,
+    ITEM_PIECE_RATE_AMOUNT,
     ITEM_SHIFT_ALLOWANCE,
     ITEM_WORK_MINUTES,
     add_payroll_line,
+    build_payroll_export_payload,
     build_payroll_lines,
     export_payroll_batch,
     generate_payroll_batch,
@@ -128,6 +132,22 @@ CREATE TABLE attendance_period_summaries (
     uid TEXT(40),
     UNIQUE (employee_id, period_start, period_end)
 );
+CREATE TABLE employees (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_no VARCHAR(200) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE attendance_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE orgs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(50) NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
 """
 
 
@@ -172,6 +192,14 @@ def _add_absence(conn, employee_id, absence_type_id, quantity, unit,
         "VALUES (?, ?, ?, ?, ?, ?, ?)",
         (employee_id, absence_type_id, start_at, '2026-12-05 18:00:00',
          quantity, unit, status),
+    )
+    conn.commit()
+
+
+def _add_employee(conn, employee_id, employee_no, name, tenant_id=1):
+    conn.execute(
+        "INSERT INTO employees (id, employee_no, name, tenant_id) VALUES (?, ?, ?, ?)",
+        (employee_id, employee_no, name, tenant_id),
     )
     conn.commit()
 
@@ -288,6 +316,19 @@ def test_fixed_item_amount_required(conn):
                          ITEM_SHIFT_ALLOWANCE, 1, 'AMOUNT')
 
 
+def test_piece_rate_amount_required(conn):
+    """计件项属「计算型且带金额」：必须带 amount，带上则放行。"""
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    with pytest.raises(ValueError, match='PAYROLL_AMOUNT_REQUIRED'):
+        add_payroll_line(conn, 1, batch['batch_id'], 6001,
+                         ITEM_PIECE_RATE_AMOUNT, 120, 'PIECE')
+
+    result = add_payroll_line(conn, 1, batch['batch_id'], 6001,
+                              ITEM_PIECE_RATE_AMOUNT, 120, 'PIECE',
+                              amount=41.6666, source_type='PIECE_RECORD')
+    assert result['amount'] == 41.6666
+
+
 def test_invalid_item_code(conn):
     batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
     with pytest.raises(ValueError, match='INVALID_ITEM_CODE'):
@@ -315,12 +356,72 @@ def test_duplicate_line_rejected(conn):
 # 导出
 # ---------------------------------------------------------------------------
 
+def test_build_marks_ready(conn):
+    _add_result(conn, 8001, '2026-12-01', worked=480)
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+
+    result = build_payroll_lines(conn, 1, batch['batch_id'])
+
+    assert result['line_count'] == 1
+    assert result['status'] == 'READY'
+    row = conn.execute(
+        "SELECT status FROM attendance_payroll_inputs WHERE tenant_id = 1 AND id = ?",
+        (batch['batch_id'],)).fetchone()
+    assert row[0] == 'READY'
+
+
+def test_build_empty_stays_draft(conn):
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+
+    result = build_payroll_lines(conn, 1, batch['batch_id'])
+
+    assert result['line_count'] == 0
+    assert result['status'] == 'DRAFT'
+    row = conn.execute(
+        "SELECT status FROM attendance_payroll_inputs WHERE tenant_id = 1 AND id = ?",
+        (batch['batch_id'],)).fetchone()
+    assert row[0] == 'DRAFT'
+
+
+def test_build_twice_is_idempotent(conn):
+    _add_result(conn, 8101, '2026-12-01', worked=480)
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+
+    first = build_payroll_lines(conn, 1, batch['batch_id'])
+    second = build_payroll_lines(conn, 1, batch['batch_id'])
+
+    assert first['line_count'] == second['line_count'] == 1
+    assert second['status'] == 'READY'
+
+
+def test_export_draft_batch_raises_not_ready(conn):
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+
+    with pytest.raises(ValueError, match='BATCH_NOT_READY'):
+        export_payroll_batch(conn, 1, batch['batch_id'])
+
+
+def test_export_empty_ready_batch_raises_batch_empty(conn):
+    _add_result(conn, 8201, '2026-12-01', worked=480)
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+    conn.execute(
+        "DELETE FROM attendance_payroll_input_lines "
+        "WHERE tenant_id = 1 AND batch_id = ?", (batch['batch_id'],))
+    conn.commit()
+
+    with pytest.raises(ValueError, match='BATCH_EMPTY'):
+        export_payroll_batch(conn, 1, batch['batch_id'])
+
+
 def test_export_marks_status_and_time(conn):
     conn.execute("INSERT INTO attendance_period_summaries "
                  "(employee_id, period_start, period_end, status, tenant_id) "
                  "VALUES (7001, ?, ?, 'CLOSED', 1)", (PERIOD_START, PERIOD_END))
     conn.commit()
+    _add_result(conn, 7001, '2026-12-01', worked=480)
     batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
 
     result = export_payroll_batch(conn, 1, batch['batch_id'], exported_by=9)
 
@@ -340,7 +441,9 @@ def test_export_marks_status_and_time(conn):
 
 
 def test_export_twice_raises(conn):
+    _add_result(conn, 8301, '2026-12-01', worked=480)
     batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
     export_payroll_batch(conn, 1, batch['batch_id'])
 
     with pytest.raises(ValueError, match='BATCH_ALREADY_EXPORTED'):
@@ -348,6 +451,7 @@ def test_export_twice_raises(conn):
 
 
 def test_rebuild_exported_batch_raises(conn):
+    _add_result(conn, 8401, '2026-12-01', worked=480)
     batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
     build_payroll_lines(conn, 1, batch['batch_id'])
     export_payroll_batch(conn, 1, batch['batch_id'])
@@ -359,3 +463,59 @@ def test_rebuild_exported_batch_raises(conn):
 def test_build_missing_batch_raises(conn):
     with pytest.raises(ValueError, match='BATCH_NOT_FOUND'):
         build_payroll_lines(conn, 1, 999999)
+
+
+# ---------------------------------------------------------------------------
+# 导出报文 DTO
+# ---------------------------------------------------------------------------
+
+def test_export_payload_structure(conn):
+    _add_employee(conn, 9001, 'E9001', '张三')
+    _add_result(conn, 9001, '2026-12-01', worked=480)
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+    exported = export_payroll_batch(conn, 1, batch['batch_id'], exported_by=9)
+
+    payload = build_payroll_export_payload(conn, 1, batch['batch_id'])
+
+    header = payload['header']
+    assert header['batch_id'] == batch['batch_id']
+    assert header['version'] == 1
+    assert header['period_start'] == PERIOD_START
+    assert header['period_end'] == PERIOD_END
+    assert header['currency'] == 'CNY'
+    assert header['exported_at'] == exported['exported_at']
+    assert header['group_code'] is None
+    assert header['org_code'] is None
+
+    assert len(payload['lines']) == 1
+    line = payload['lines'][0]
+    assert line == {
+        'employee_id': 9001,
+        'employee_no': 'E9001',
+        'employee_name': '张三',
+        'item_code': ITEM_WORK_MINUTES,
+        'quantity': 480.0,
+        'unit': 'MINUTE',
+        'amount': None,
+        'source_type': 'PERIOD_SUMMARY',
+        'source_id': batch['batch_id'],
+    }
+
+
+def test_export_payload_line_count_matches_lines(conn):
+    _add_result(conn, 9101, '2026-12-01', worked=480)
+    _add_ot(conn, 9101, '2026-12-03', 60, 'WEEKDAY')
+    _add_absence(conn, 9101, 1, 2, 'DAY')
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    built = build_payroll_lines(conn, 1, batch['batch_id'])
+
+    payload = build_payroll_export_payload(conn, 1, batch['batch_id'])
+
+    assert len(payload['lines']) == built['line_count'] == 3
+    assert payload['header']['exported_at'] is None
+
+
+def test_export_payload_missing_batch_raises(conn):
+    with pytest.raises(ValueError, match='BATCH_NOT_FOUND'):
+        build_payroll_export_payload(conn, 1, 999999)

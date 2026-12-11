@@ -17,6 +17,7 @@
 from meta.core.action_kernel import failure_from_exception, success
 from meta.services.attendance_daily_result_calculator import calculate_daily_result
 from meta.services.attendance_payroll_export_service import (
+    build_payroll_export_payload,
     build_payroll_lines,
     export_payroll_batch,
 )
@@ -126,14 +127,19 @@ def payroll_batch_build_handler(params, context=None):
 # ---------------------------------------------------------------------------
 
 def payroll_batch_export_handler(params, context=None):
-    """导出批次：status/exported_at/exported_by 原子写入，并同步同周期汇总为 EXPORTED。"""
+    """导出批次：原子置 EXPORTED，并返回报文 DTO（header/lines）作为对接契约。"""
     try:
         tenant_id = _tenant_id()
         batch_id = _record_id(params, 'attendance_payroll_input_id')
-        result = _run_in_transaction(
-            lambda ds: export_payroll_batch(
+
+        def _export(ds):
+            result = export_payroll_batch(
                 ds, tenant_id, batch_id,
-                exported_by=_current_user_id() or None))
+                exported_by=_current_user_id() or None)
+            result['payload'] = build_payroll_export_payload(ds, tenant_id, batch_id)
+            return result
+
+        result = _run_in_transaction(_export)
         return success(dict(result), '薪资输入批次已导出')
     except Exception as exc:  # noqa: BLE001
         return failure_from_exception(exc, 'ATTENDANCE_OPS_FAILED')
