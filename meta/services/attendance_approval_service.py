@@ -20,6 +20,7 @@ import sqlite3
 from typing import Any, Dict, Optional
 
 from meta.core.action_kernel import failure_from_exception, success
+from meta.core.approval_request_flow import apply as apply_request_transition
 from meta.services.absence_calc_service import (
     on_request_approved,
     on_request_cancelled,
@@ -52,23 +53,6 @@ STATUS_REJECTED = 'REJECTED'
 STATUS_CANCELLED = 'CANCELLED'
 
 
-def _load_status(
-    conn: sqlite3.Connection,
-    table: str,
-    tenant_id: int,
-    request_id: int,
-) -> Optional[str]:
-    row = conn.execute(
-        'SELECT status FROM {0} WHERE tenant_id=? AND id=?'.format(table),
-        (tenant_id, request_id),
-    ).fetchone()
-    return str(row[0]) if row else None
-
-
-def _invalid_state(code: str, status: Optional[str]) -> ValueError:
-    return ValueError('{0}: {1}'.format(code, status or '空'))
-
-
 # ---------------------------------------------------------------------------
 # 请假申请
 # ---------------------------------------------------------------------------
@@ -83,28 +67,12 @@ def submit_absence_request(
     Returns:
         {'request_id', 'new_status', 'already_applied'}
     """
-    cur = conn.execute(
-        "UPDATE absence_requests SET status='SUBMITTED', "
-        "updated_at=datetime('now') "
-        "WHERE tenant_id=? AND id=? AND status='DRAFT'",
-        (tenant_id, request_id),
+    return apply_request_transition(
+        conn, ABSENCE_TABLE, tenant_id, request_id,
+        (STATUS_DRAFT,), STATUS_SUBMITTED,
+        not_found_code='ABSENCE_REQUEST_NOT_FOUND',
+        invalid_state_code='ABSENCE_REQUEST_STATE_INVALID',
     )
-    if cur.rowcount == 0:
-        status = _load_status(conn, ABSENCE_TABLE, tenant_id, request_id)
-        if status is None:
-            raise ValueError('ABSENCE_REQUEST_NOT_FOUND')
-        if status != STATUS_SUBMITTED:
-            raise _invalid_state('ABSENCE_REQUEST_STATE_INVALID', status)
-        return {
-            'request_id': request_id,
-            'new_status': STATUS_SUBMITTED,
-            'already_applied': True,
-        }
-    return {
-        'request_id': request_id,
-        'new_status': STATUS_SUBMITTED,
-        'already_applied': False,
-    }
 
 
 def approve_absence_request(
@@ -119,34 +87,26 @@ def approve_absence_request(
         {'request_id', 'new_status', 'already_applied',
          'ledger_id', 'balance_after', 'total_quantity'}
     """
-    cur = conn.execute(
-        "UPDATE absence_requests SET status='APPROVED', "
-        "approver_id=COALESCE(?, approver_id), "
-        "approved_at=datetime('now'), updated_at=datetime('now') "
-        "WHERE tenant_id=? AND id=? AND status='SUBMITTED'",
-        (approver_id, tenant_id, request_id),
-    )
-    if cur.rowcount == 0:
-        status = _load_status(conn, ABSENCE_TABLE, tenant_id, request_id)
-        if status is None:
-            raise ValueError('ABSENCE_REQUEST_NOT_FOUND')
-        if status != STATUS_APPROVED:
-            raise _invalid_state('ABSENCE_REQUEST_STATE_INVALID', status)
+    def _write_ledger(conn_, _previous_status):
+        result = on_request_approved(conn_, tenant_id, request_id)
         return {
-            'request_id': request_id,
-            'new_status': STATUS_APPROVED,
-            'already_applied': True,
+            'ledger_id': result.get('ledger_id'),
+            'balance_after': result.get('balance_after'),
+            'total_quantity': result.get('total_quantity'),
         }
 
-    result = on_request_approved(conn, tenant_id, request_id)
-    return {
-        'request_id': request_id,
-        'new_status': STATUS_APPROVED,
-        'already_applied': False,
-        'ledger_id': result.get('ledger_id'),
-        'balance_after': result.get('balance_after'),
-        'total_quantity': result.get('total_quantity'),
-    }
+    return apply_request_transition(
+        conn, ABSENCE_TABLE, tenant_id, request_id,
+        (STATUS_SUBMITTED,), STATUS_APPROVED,
+        extra_set=(
+            'approver_id=COALESCE(?, approver_id)',
+            "approved_at=datetime('now')",
+        ),
+        extra_params=(approver_id,),
+        on_success=_write_ledger,
+        not_found_code='ABSENCE_REQUEST_NOT_FOUND',
+        invalid_state_code='ABSENCE_REQUEST_STATE_INVALID',
+    )
 
 
 def reject_absence_request(
@@ -156,29 +116,17 @@ def reject_absence_request(
     approver_id: Optional[int] = None,
 ) -> Dict[str, Any]:
     """审批驳回请假申请：SUBMITTED → REJECTED（不写余额）。"""
-    cur = conn.execute(
-        "UPDATE absence_requests SET status='REJECTED', "
-        "approver_id=COALESCE(?, approver_id), "
-        "approved_at=datetime('now'), updated_at=datetime('now') "
-        "WHERE tenant_id=? AND id=? AND status='SUBMITTED'",
-        (approver_id, tenant_id, request_id),
+    return apply_request_transition(
+        conn, ABSENCE_TABLE, tenant_id, request_id,
+        (STATUS_SUBMITTED,), STATUS_REJECTED,
+        extra_set=(
+            'approver_id=COALESCE(?, approver_id)',
+            "approved_at=datetime('now')",
+        ),
+        extra_params=(approver_id,),
+        not_found_code='ABSENCE_REQUEST_NOT_FOUND',
+        invalid_state_code='ABSENCE_REQUEST_STATE_INVALID',
     )
-    if cur.rowcount == 0:
-        status = _load_status(conn, ABSENCE_TABLE, tenant_id, request_id)
-        if status is None:
-            raise ValueError('ABSENCE_REQUEST_NOT_FOUND')
-        if status != STATUS_REJECTED:
-            raise _invalid_state('ABSENCE_REQUEST_STATE_INVALID', status)
-        return {
-            'request_id': request_id,
-            'new_status': STATUS_REJECTED,
-            'already_applied': True,
-        }
-    return {
-        'request_id': request_id,
-        'new_status': STATUS_REJECTED,
-        'already_applied': False,
-    }
 
 
 def cancel_absence_request(
@@ -194,42 +142,18 @@ def cancel_absence_request(
         {'request_id', 'new_status', 'already_applied',
          'ledger_id', 'balance_after', 'reversed'}（仅 APPROVED 来源含后三项）
     """
-    status = _load_status(conn, ABSENCE_TABLE, tenant_id, request_id)
-    if status is None:
-        raise ValueError('ABSENCE_REQUEST_NOT_FOUND')
-    if status == STATUS_CANCELLED:
-        return {
-            'request_id': request_id,
-            'new_status': STATUS_CANCELLED,
-            'already_applied': True,
-        }
-    if status not in (STATUS_SUBMITTED, STATUS_APPROVED):
-        raise _invalid_state('ABSENCE_REQUEST_STATE_INVALID', status)
+    def _reverse_ledger(conn_, previous_status):
+        if previous_status != STATUS_APPROVED:
+            return {}
+        return on_request_cancelled(conn_, tenant_id, request_id)
 
-    cur = conn.execute(
-        "UPDATE absence_requests SET status='CANCELLED', "
-        "updated_at=datetime('now') "
-        "WHERE tenant_id=? AND id=? AND status=?",
-        (tenant_id, request_id, status),
+    return apply_request_transition(
+        conn, ABSENCE_TABLE, tenant_id, request_id,
+        (STATUS_SUBMITTED, STATUS_APPROVED), STATUS_CANCELLED,
+        on_success=_reverse_ledger,
+        not_found_code='ABSENCE_REQUEST_NOT_FOUND',
+        invalid_state_code='ABSENCE_REQUEST_STATE_INVALID',
     )
-    if cur.rowcount == 0:
-        latest = _load_status(conn, ABSENCE_TABLE, tenant_id, request_id)
-        if latest == STATUS_CANCELLED:
-            return {
-                'request_id': request_id,
-                'new_status': STATUS_CANCELLED,
-                'already_applied': True,
-            }
-        raise _invalid_state('ABSENCE_REQUEST_STATE_INVALID', latest)
-
-    result = {
-        'request_id': request_id,
-        'new_status': STATUS_CANCELLED,
-        'already_applied': False,
-    }
-    if status == STATUS_APPROVED:
-        result.update(on_request_cancelled(conn, tenant_id, request_id))
-    return result
 
 
 # ---------------------------------------------------------------------------
@@ -246,28 +170,12 @@ def submit_overtime_request(
     Returns:
         {'request_id', 'new_status', 'already_applied'}
     """
-    cur = conn.execute(
-        "UPDATE overtime_requests SET status='SUBMITTED', "
-        "updated_at=datetime('now') "
-        "WHERE tenant_id=? AND id=? AND status='DRAFT'",
-        (tenant_id, request_id),
+    return apply_request_transition(
+        conn, OVERTIME_TABLE, tenant_id, request_id,
+        (STATUS_DRAFT,), STATUS_SUBMITTED,
+        not_found_code='OVERTIME_REQUEST_NOT_FOUND',
+        invalid_state_code='OVERTIME_REQUEST_STATE_INVALID',
     )
-    if cur.rowcount == 0:
-        status = _load_status(conn, OVERTIME_TABLE, tenant_id, request_id)
-        if status is None:
-            raise ValueError('OVERTIME_REQUEST_NOT_FOUND')
-        if status != STATUS_SUBMITTED:
-            raise _invalid_state('OVERTIME_REQUEST_STATE_INVALID', status)
-        return {
-            'request_id': request_id,
-            'new_status': STATUS_SUBMITTED,
-            'already_applied': True,
-        }
-    return {
-        'request_id': request_id,
-        'new_status': STATUS_SUBMITTED,
-        'already_applied': False,
-    }
 
 
 def approve_overtime_request(
@@ -283,34 +191,22 @@ def approve_overtime_request(
         {'request_id', 'new_status', 'already_applied',
          'record_id', 'rate', 'comp_time_ledger_id'}
     """
-    cur = conn.execute(
-        "UPDATE overtime_requests SET status='APPROVED', "
-        "updated_at=datetime('now') "
-        "WHERE tenant_id=? AND id=? AND status='SUBMITTED'",
-        (tenant_id, request_id),
-    )
-    if cur.rowcount == 0:
-        status = _load_status(conn, OVERTIME_TABLE, tenant_id, request_id)
-        if status is None:
-            raise ValueError('OVERTIME_REQUEST_NOT_FOUND')
-        if status != STATUS_APPROVED:
-            raise _invalid_state('OVERTIME_REQUEST_STATE_INVALID', status)
+    def _confirm(conn_, _previous_status):
+        result = confirm_overtime(
+            conn_, tenant_id, request_id, approved_minutes, source)
         return {
-            'request_id': request_id,
-            'new_status': STATUS_APPROVED,
-            'already_applied': True,
+            'record_id': result.get('record_id'),
+            'rate': result.get('rate'),
+            'comp_time_ledger_id': result.get('comp_time_ledger_id'),
         }
 
-    result = confirm_overtime(
-        conn, tenant_id, request_id, approved_minutes, source)
-    return {
-        'request_id': request_id,
-        'new_status': STATUS_APPROVED,
-        'already_applied': False,
-        'record_id': result.get('record_id'),
-        'rate': result.get('rate'),
-        'comp_time_ledger_id': result.get('comp_time_ledger_id'),
-    }
+    return apply_request_transition(
+        conn, OVERTIME_TABLE, tenant_id, request_id,
+        (STATUS_SUBMITTED,), STATUS_APPROVED,
+        on_success=_confirm,
+        not_found_code='OVERTIME_REQUEST_NOT_FOUND',
+        invalid_state_code='OVERTIME_REQUEST_STATE_INVALID',
+    )
 
 
 def reject_overtime_request(
@@ -322,28 +218,12 @@ def reject_overtime_request(
 
     注：`overtime_requests` 暂无 approver_id / approved_at 字段，故仅推进状态。
     """
-    cur = conn.execute(
-        "UPDATE overtime_requests SET status='REJECTED', "
-        "updated_at=datetime('now') "
-        "WHERE tenant_id=? AND id=? AND status='SUBMITTED'",
-        (tenant_id, request_id),
+    return apply_request_transition(
+        conn, OVERTIME_TABLE, tenant_id, request_id,
+        (STATUS_SUBMITTED,), STATUS_REJECTED,
+        not_found_code='OVERTIME_REQUEST_NOT_FOUND',
+        invalid_state_code='OVERTIME_REQUEST_STATE_INVALID',
     )
-    if cur.rowcount == 0:
-        status = _load_status(conn, OVERTIME_TABLE, tenant_id, request_id)
-        if status is None:
-            raise ValueError('OVERTIME_REQUEST_NOT_FOUND')
-        if status != STATUS_REJECTED:
-            raise _invalid_state('OVERTIME_REQUEST_STATE_INVALID', status)
-        return {
-            'request_id': request_id,
-            'new_status': STATUS_REJECTED,
-            'already_applied': True,
-        }
-    return {
-        'request_id': request_id,
-        'new_status': STATUS_REJECTED,
-        'already_applied': False,
-    }
 
 
 def cancel_overtime_request(
@@ -360,58 +240,37 @@ def cancel_overtime_request(
         {'request_id', 'new_status', 'already_applied',
          'reversed', 'record_id', 'comp_time_ledger_id'}（仅 APPROVED 来源含后三项）
     """
-    status = _load_status(conn, OVERTIME_TABLE, tenant_id, request_id)
-    if status is None:
-        raise ValueError('OVERTIME_REQUEST_NOT_FOUND')
-    if status == STATUS_CANCELLED:
-        return {
-            'request_id': request_id,
-            'new_status': STATUS_CANCELLED,
-            'already_applied': True,
-        }
-    if status not in (STATUS_SUBMITTED, STATUS_APPROVED):
-        raise _invalid_state('OVERTIME_REQUEST_STATE_INVALID', status)
-
-    cur = conn.execute(
-        "UPDATE overtime_requests SET status='CANCELLED', "
-        "updated_at=datetime('now') "
-        "WHERE tenant_id=? AND id=? AND status=?",
-        (tenant_id, request_id, status),
-    )
-    if cur.rowcount == 0:
-        latest = _load_status(conn, OVERTIME_TABLE, tenant_id, request_id)
-        if latest == STATUS_CANCELLED:
-            return {
-                'request_id': request_id,
-                'new_status': STATUS_CANCELLED,
-                'already_applied': True,
-            }
-        raise _invalid_state('OVERTIME_REQUEST_STATE_INVALID', latest)
-
-    result = {
-        'request_id': request_id,
-        'new_status': STATUS_CANCELLED,
-        'already_applied': False,
-    }
-    if status == STATUS_APPROVED:
-        record = conn.execute(
+    def _reverse_if_confirmed(conn_, previous_status):
+        if previous_status != STATUS_APPROVED:
+            return {}
+        record = conn_.execute(
             'SELECT id FROM overtime_records '
             'WHERE tenant_id=? AND request_id=? AND status=? '
             'ORDER BY id DESC LIMIT 1',
             (tenant_id, request_id, RECORD_CONFIRMED),
         ).fetchone()
-        if record:
-            reversal = reverse_overtime(
-                conn, tenant_id, int(record[0]),
-                remark=f'overtime_request#{request_id} CANCELLED')
-            result['reversed'] = True
-            result['record_id'] = reversal['record_id']
-            result['comp_time_ledger_id'] = reversal['comp_time_ledger_id']
-        else:
-            result['reversed'] = False
-            result['record_id'] = None
-            result['comp_time_ledger_id'] = None
-    return result
+        if not record:
+            return {
+                'reversed': False,
+                'record_id': None,
+                'comp_time_ledger_id': None,
+            }
+        reversal = reverse_overtime(
+            conn_, tenant_id, int(record[0]),
+            remark='overtime_request#{0} CANCELLED'.format(request_id))
+        return {
+            'reversed': True,
+            'record_id': reversal['record_id'],
+            'comp_time_ledger_id': reversal['comp_time_ledger_id'],
+        }
+
+    return apply_request_transition(
+        conn, OVERTIME_TABLE, tenant_id, request_id,
+        (STATUS_SUBMITTED, STATUS_APPROVED), STATUS_CANCELLED,
+        on_success=_reverse_if_confirmed,
+        not_found_code='OVERTIME_REQUEST_NOT_FOUND',
+        invalid_state_code='OVERTIME_REQUEST_STATE_INVALID',
+    )
 
 
 # ---------------------------------------------------------------------------

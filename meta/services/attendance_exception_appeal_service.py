@@ -19,6 +19,7 @@ import logging
 import sqlite3
 from typing import Any, Dict, Optional
 
+from meta.core.approval_request_flow import apply as apply_request_transition
 from meta.services.attendance_daily_result_calculator import recalculate_range
 
 logger = logging.getLogger(__name__)
@@ -60,15 +61,6 @@ def _load_appeal(conn: sqlite3.Connection, tenant_id: int,
         'status': str(row[6]),
         'approver_id': row[7],
     }
-
-
-def _load_status(conn: sqlite3.Connection, tenant_id: int,
-                 appeal_id: int) -> Optional[str]:
-    row = conn.execute(
-        'SELECT status FROM {0} WHERE tenant_id=? AND id=?'.format(TABLE),
-        (tenant_id, appeal_id),
-    ).fetchone()
-    return str(row[0]) if row else None
 
 
 def _invalid_state(status: Optional[str]) -> ValueError:
@@ -148,27 +140,19 @@ def submit_appeal(
     group_id = appeal['group_id'] or _resolve_group_id(
         conn, tenant_id, appeal['employee_id'], appeal['work_date'])
 
-    cur = conn.execute(
-        "UPDATE {0} SET status='SUBMITTED', group_id=?, "
-        "updated_at=datetime('now') WHERE tenant_id=? AND id=? AND status='DRAFT'".format(TABLE),
-        (group_id, tenant_id, appeal_id),
+    return apply_request_transition(
+        conn, TABLE, tenant_id, appeal_id,
+        (STATUS_DRAFT,), STATUS_SUBMITTED,
+        extra_set=('group_id=?',),
+        extra_params=(group_id,),
+        on_success=lambda _conn, _previous: {
+            'group_id': group_id,
+            'exception_type': appeal['exception_type'],
+        },
+        not_found_code='APPEAL_NOT_FOUND',
+        invalid_state_code='APPEAL_STATE_INVALID',
+        id_field='appeal_id',
     )
-    if cur.rowcount == 0:
-        latest = _load_status(conn, tenant_id, appeal_id)
-        if latest == STATUS_SUBMITTED:
-            return {
-                'appeal_id': appeal_id,
-                'new_status': STATUS_SUBMITTED,
-                'already_applied': True,
-            }
-        raise _invalid_state(latest)
-    return {
-        'appeal_id': appeal_id,
-        'new_status': STATUS_SUBMITTED,
-        'already_applied': False,
-        'group_id': group_id,
-        'exception_type': appeal['exception_type'],
-    }
 
 
 def _enqueue_recalc_failure(conn, tenant_id: int, appeal: Dict[str, Any],
@@ -213,67 +197,61 @@ def approve_appeal(
 
     _assert_period_open(conn, tenant_id, appeal['employee_id'], appeal['work_date'])
 
-    cur = conn.execute(
-        "UPDATE {0} SET status='APPROVED', "
-        "approver_id=COALESCE(?, approver_id), "
-        "decided_at=datetime('now'), "
-        "decision_note=COALESCE(?, decision_note), "
-        "updated_at=datetime('now') "
-        "WHERE tenant_id=? AND id=? AND status='SUBMITTED'".format(TABLE),
-        (approver_id, comment, tenant_id, appeal_id),
+    def _approve(conn_, previous_status):
+        recalc = recalculate_range(
+            conn_, tenant_id, [appeal['employee_id']],
+            appeal['work_date'], appeal['work_date'])
+        errors = recalc.get('errors') or []
+        if errors:
+            _enqueue_recalc_failure(conn_, tenant_id, appeal, errors)
+
+        # P1-2 审批留痕：状态推进成功后写审计（对象类型用物理表名）
+        from meta.core.action_executor import AuditLogger
+        from meta.core.exception_queue import HuExceptionService, ensure_data_source
+
+        audit_logger = AuditLogger(ensure_data_source(conn_))
+        audit_logger.set_user(user_id=approver_id, user_name='attendance_approval')
+        audit_ok = audit_logger.log(
+            TABLE, appeal_id, 'approve',
+            old_value={'status': previous_status},
+            new_value={'status': STATUS_APPROVED},
+            extra_data={'employee_id': appeal['employee_id'],
+                        'work_date': appeal['work_date'],
+                        'exception_type': appeal['exception_type'],
+                        'recalc_failed': len(errors)})
+        if not audit_ok:
+            HuExceptionService.from_any(conn_).enqueue(
+                stage='audit', error_code='AUDIT_WRITE_FAILED',
+                error_message='审批审计写入失败',
+                org_id=tenant_id,
+                doc_type='attendance_exception_appeal', doc_id=appeal_id,
+                payload={'action': 'approve', 'recalc_failed': len(errors)},
+                severity='medium')
+
+        return {
+            'recalculated': True,
+            'exception_type': appeal['exception_type'],
+            'recalc': {
+                'processed': recalc.get('processed'),
+                'failed': recalc.get('failed'),
+            },
+        }
+
+    return apply_request_transition(
+        conn, TABLE, tenant_id, appeal_id,
+        (STATUS_SUBMITTED,), STATUS_APPROVED,
+        extra_set=(
+            'approver_id=COALESCE(?, approver_id)',
+            "decided_at=datetime('now')",
+            'decision_note=COALESCE(?, decision_note)',
+        ),
+        extra_params=(approver_id, comment),
+        on_success=_approve,
+        on_already_applied=lambda _conn: {'recalculated': False},
+        not_found_code='APPEAL_NOT_FOUND',
+        invalid_state_code='APPEAL_STATE_INVALID',
+        id_field='appeal_id',
     )
-    if cur.rowcount == 0:
-        latest = _load_status(conn, tenant_id, appeal_id)
-        if latest == STATUS_APPROVED:
-            return {
-                'appeal_id': appeal_id,
-                'new_status': STATUS_APPROVED,
-                'already_applied': True,
-                'recalculated': False,
-            }
-        raise _invalid_state(latest)
-
-    recalc = recalculate_range(
-        conn, tenant_id, [appeal['employee_id']],
-        appeal['work_date'], appeal['work_date'])
-    errors = recalc.get('errors') or []
-    if errors:
-        _enqueue_recalc_failure(conn, tenant_id, appeal, errors)
-
-    # P1-2 审批留痕：状态推进成功后写审计（对象类型用物理表名）
-    from meta.core.action_executor import AuditLogger
-    from meta.core.exception_queue import HuExceptionService, ensure_data_source
-
-    audit_logger = AuditLogger(ensure_data_source(conn))
-    audit_logger.set_user(user_id=approver_id, user_name='attendance_approval')
-    audit_ok = audit_logger.log(
-        TABLE, appeal_id, 'approve',
-        old_value={'status': appeal['status']},
-        new_value={'status': STATUS_APPROVED},
-        extra_data={'employee_id': appeal['employee_id'],
-                    'work_date': appeal['work_date'],
-                    'exception_type': appeal['exception_type'],
-                    'recalc_failed': len(errors)})
-    if not audit_ok:
-        HuExceptionService.from_any(conn).enqueue(
-            stage='audit', error_code='AUDIT_WRITE_FAILED',
-            error_message='审批审计写入失败',
-            org_id=tenant_id,
-            doc_type='attendance_exception_appeal', doc_id=appeal_id,
-            payload={'action': 'approve', 'recalc_failed': len(errors)},
-            severity='medium')
-
-    return {
-        'appeal_id': appeal_id,
-        'new_status': STATUS_APPROVED,
-        'already_applied': False,
-        'recalculated': True,
-        'exception_type': appeal['exception_type'],
-        'recalc': {
-            'processed': recalc.get('processed'),
-            'failed': recalc.get('failed'),
-        },
-    }
 
 
 def reject_appeal(
@@ -284,25 +262,19 @@ def reject_appeal(
     comment: Optional[str] = None,
 ) -> Dict[str, Any]:
     """审批驳回：SUBMITTED → REJECTED（不重算，日结果保持原判）。"""
-    cur = conn.execute(
-        "UPDATE {0} SET status='REJECTED', "
-        "approver_id=COALESCE(?, approver_id), "
-        "decided_at=datetime('now'), "
-        "decision_note=COALESCE(?, decision_note), "
-        "updated_at=datetime('now') "
-        "WHERE tenant_id=? AND id=? AND status='SUBMITTED'".format(TABLE),
-        (approver_id, comment, tenant_id, appeal_id),
+    return apply_request_transition(
+        conn, TABLE, tenant_id, appeal_id,
+        (STATUS_SUBMITTED,), STATUS_REJECTED,
+        extra_set=(
+            'approver_id=COALESCE(?, approver_id)',
+            "decided_at=datetime('now')",
+            'decision_note=COALESCE(?, decision_note)',
+        ),
+        extra_params=(approver_id, comment),
+        not_found_code='APPEAL_NOT_FOUND',
+        invalid_state_code='APPEAL_STATE_INVALID',
+        id_field='appeal_id',
     )
-    if cur.rowcount == 0:
-        status = _load_status(conn, tenant_id, appeal_id)
-        if status is None:
-            raise ValueError('APPEAL_NOT_FOUND')
-        if status != STATUS_REJECTED:
-            raise _invalid_state(status)
-        return {'appeal_id': appeal_id, 'new_status': STATUS_REJECTED,
-                'already_applied': True}
-    return {'appeal_id': appeal_id, 'new_status': STATUS_REJECTED,
-            'already_applied': False}
 
 
 def cancel_appeal(
@@ -312,27 +284,13 @@ def cancel_appeal(
     comment: Optional[str] = None,
 ) -> Dict[str, Any]:
     """取消申诉：仅 SUBMITTED → CANCELLED；已通过不可取消（V1）。"""
-    appeal = _load_appeal(conn, tenant_id, appeal_id)
-    if appeal['status'] == STATUS_APPROVED:
-        raise ValueError('APPEAL_CANCEL_FORBIDDEN: 已通过的申诉不可取消')
-    if appeal['status'] == STATUS_CANCELLED:
-        return {'appeal_id': appeal_id, 'new_status': STATUS_CANCELLED,
-                'already_applied': True}
-    if appeal['status'] != STATUS_SUBMITTED:
-        raise _invalid_state(appeal['status'])
-
-    cur = conn.execute(
-        "UPDATE {0} SET status='CANCELLED', "
-        "decision_note=COALESCE(?, decision_note), "
-        "updated_at=datetime('now') "
-        "WHERE tenant_id=? AND id=? AND status='SUBMITTED'".format(TABLE),
-        (comment, tenant_id, appeal_id),
+    return apply_request_transition(
+        conn, TABLE, tenant_id, appeal_id,
+        (STATUS_SUBMITTED,), STATUS_CANCELLED,
+        extra_set=('decision_note=COALESCE(?, decision_note)',),
+        extra_params=(comment,),
+        forbidden={'APPROVED': 'APPEAL_CANCEL_FORBIDDEN: 已通过的申诉不可取消'},
+        not_found_code='APPEAL_NOT_FOUND',
+        invalid_state_code='APPEAL_STATE_INVALID',
+        id_field='appeal_id',
     )
-    if cur.rowcount == 0:
-        latest = _load_status(conn, tenant_id, appeal_id)
-        if latest == STATUS_CANCELLED:
-            return {'appeal_id': appeal_id, 'new_status': STATUS_CANCELLED,
-                    'already_applied': True}
-        raise _invalid_state(latest)
-    return {'appeal_id': appeal_id, 'new_status': STATUS_CANCELLED,
-            'already_applied': False}

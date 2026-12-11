@@ -25,6 +25,7 @@ import sqlite3
 from datetime import date, datetime
 from typing import Any, Dict, Optional, Tuple
 
+from meta.core.approval_request_flow import apply as apply_request_transition
 from meta.services.attendance_punch_service import record_punch
 from meta.services.attendance_daily_result_calculator import recalculate_range
 
@@ -76,15 +77,6 @@ def _load_request(conn: sqlite3.Connection, tenant_id: int,
         'approver_id': row[9],
         'punch_record_id': row[10],
     }
-
-
-def _load_status(conn: sqlite3.Connection, tenant_id: int,
-                 request_id: int) -> Optional[str]:
-    row = conn.execute(
-        'SELECT status FROM {0} WHERE tenant_id=? AND id=?'.format(TABLE),
-        (tenant_id, request_id),
-    ).fetchone()
-    return str(row[0]) if row else None
 
 
 def _invalid_state(status: Optional[str]) -> ValueError:
@@ -318,30 +310,23 @@ def submit_makeup_request(
     if not quota['allowed']:
         raise ValueError('MAKEUP_LIMIT_EXCEEDED: {0}'.format('; '.join(quota['reasons'])))
 
-    cur = conn.execute(
-        "UPDATE {0} SET status='SUBMITTED', group_id=?, duration_minutes=?, "
-        "updated_at=datetime('now') WHERE tenant_id=? AND id=? AND status='DRAFT'".format(TABLE),
-        (group_id, duration, tenant_id, request_id),
+    return apply_request_transition(
+        conn, TABLE, tenant_id, request_id,
+        (STATUS_DRAFT,), STATUS_SUBMITTED,
+        extra_set=('group_id=?', 'duration_minutes=?'),
+        extra_params=(group_id, duration),
+        on_success=lambda _conn, _previous: {
+            'duration_minutes': duration,
+            'escalated': quota['escalated'],
+            'quota_usage': quota['usage'],
+        },
+        on_already_applied=lambda _conn: {
+            'duration_minutes': request['duration_minutes'],
+            'escalated': False,
+        },
+        not_found_code='MAKEUP_REQUEST_NOT_FOUND',
+        invalid_state_code='MAKEUP_REQUEST_STATE_INVALID',
     )
-    if cur.rowcount == 0:
-        latest = _load_status(conn, tenant_id, request_id)
-        if latest == STATUS_SUBMITTED:
-            return {
-                'request_id': request_id,
-                'new_status': STATUS_SUBMITTED,
-                'already_applied': True,
-                'duration_minutes': duration,
-                'escalated': quota['escalated'],
-            }
-        raise _invalid_state(latest)
-    return {
-        'request_id': request_id,
-        'new_status': STATUS_SUBMITTED,
-        'already_applied': False,
-        'duration_minutes': duration,
-        'escalated': quota['escalated'],
-        'quota_usage': quota['usage'],
-    }
 
 
 def _enqueue_recalc_failure(conn: sqlite3.Connection, tenant_id: int,
@@ -374,115 +359,104 @@ def approve_makeup_request(
     today: Optional[date] = None,
 ) -> Dict[str, Any]:
     """审批通过：CAS 到 APPROVED → 同事务复查限额 → 落人工打卡 → 重算当日。"""
-    request = _load_request(conn, tenant_id, request_id)
-    if request['status'] == STATUS_APPROVED:
+    def _already(conn_):
+        reloaded = _load_request(conn_, tenant_id, request_id)
         return {
-            'request_id': request_id,
-            'new_status': STATUS_APPROVED,
-            'already_applied': True,
-            'punch_record_id': request['punch_record_id'],
+            'punch_record_id': reloaded['punch_record_id'],
             'recalculated': False,
         }
-    if request['status'] != STATUS_SUBMITTED:
-        raise _invalid_state(request['status'])
 
-    cur = conn.execute(
-        "UPDATE {0} SET status='APPROVED', "
-        "approver_id=COALESCE(?, approver_id), "
-        "decided_at=datetime('now'), "
-        "decision_note=COALESCE(?, decision_note), "
-        "updated_at=datetime('now') "
-        "WHERE tenant_id=? AND id=? AND status='SUBMITTED'".format(TABLE),
-        (approver_id, comment, tenant_id, request_id),
+    def _approve(conn_, previous_status):
+        request = _load_request(conn_, tenant_id, request_id)
+        # 审批时同事务复查（调用方回滚即可让重试从 SUBMITTED 重新进入）
+        quota = evaluate_makeup_quota(
+            conn_, tenant_id, request['employee_id'], request['work_date'],
+            request['duration_minutes'], group_id=request['group_id'],
+            exclude_request_id=request_id)
+        if not quota['allowed']:
+            raise ValueError(
+                'MAKEUP_LIMIT_EXCEEDED: {0}'.format('; '.join(quota['reasons'])))
+        if today is not None:
+            rule = quota['rule']
+            check_makeup_window(
+                request['work_date'], rule['makeup_max_days_after'], today=today)
+
+        punch = record_punch(conn_, tenant_id, {
+            'employee_id': request['employee_id'],
+            'punch_time': request['requested_punch_time'],
+            'punch_type': request['punch_type'],
+            'method': 'MANUAL',
+            'source': 'MANUAL',
+            'group_id': request['group_id'],
+            'is_offline': False,
+            'is_mock_location': False,
+            'origin_type': ORIGIN_TYPE,
+            'origin_id': request_id,
+        })
+        if punch.get('status') != 'VALID' or not punch.get('record_id'):
+            reason = punch.get('duplicate_channel') or punch.get('status')
+            raise ValueError('MAKEUP_PUNCH_REJECTED: {0}'.format(reason))
+
+        punch_record_id = int(punch['record_id'])
+        conn_.execute(
+            'UPDATE {0} SET punch_record_id=?, updated_at=datetime(\'now\') '
+            'WHERE tenant_id=? AND id=?'.format(TABLE),
+            (punch_record_id, tenant_id, request_id),
+        )
+
+        recalc = recalculate_range(
+            conn_, tenant_id, [request['employee_id']],
+            request['work_date'], request['work_date'])
+        errors = recalc.get('errors') or []
+        if errors:
+            _enqueue_recalc_failure(conn_, tenant_id, request, errors)
+
+        # P1-2 审批留痕：状态推进成功后写审计（对象类型用规格口径）
+        from meta.core.action_executor import AuditLogger
+        from meta.core.exception_queue import HuExceptionService, ensure_data_source
+
+        audit_logger = AuditLogger(ensure_data_source(conn_))
+        audit_logger.set_user(user_id=approver_id, user_name='attendance_approval')
+        audit_ok = audit_logger.log(
+            'attendance_makeup_request', request_id, 'approve',
+            old_value={'status': previous_status},
+            new_value={'status': STATUS_APPROVED},
+            extra_data={'employee_id': request['employee_id'],
+                        'work_date': request['work_date'],
+                        'punch_record_id': punch_record_id,
+                        'recalc_failed': len(errors)})
+        if not audit_ok:
+            HuExceptionService.from_any(conn_).enqueue(
+                stage='audit', error_code='AUDIT_WRITE_FAILED',
+                error_message='审批审计写入失败',
+                org_id=tenant_id,
+                doc_type='attendance_makeup_request', doc_id=request_id,
+                payload={'action': 'approve', 'recalc_failed': len(errors)},
+                severity='medium')
+
+        return {
+            'punch_record_id': punch_record_id,
+            'recalculated': True,
+            'recalc': {
+                'processed': recalc.get('processed'),
+                'failed': recalc.get('failed'),
+            },
+        }
+
+    return apply_request_transition(
+        conn, TABLE, tenant_id, request_id,
+        (STATUS_SUBMITTED,), STATUS_APPROVED,
+        extra_set=(
+            'approver_id=COALESCE(?, approver_id)',
+            "decided_at=datetime('now')",
+            'decision_note=COALESCE(?, decision_note)',
+        ),
+        extra_params=(approver_id, comment),
+        on_success=_approve,
+        on_already_applied=_already,
+        not_found_code='MAKEUP_REQUEST_NOT_FOUND',
+        invalid_state_code='MAKEUP_REQUEST_STATE_INVALID',
     )
-    if cur.rowcount == 0:
-        latest = _load_status(conn, tenant_id, request_id)
-        if latest == STATUS_APPROVED:
-            reloaded = _load_request(conn, tenant_id, request_id)
-            return {
-                'request_id': request_id,
-                'new_status': STATUS_APPROVED,
-                'already_applied': True,
-                'punch_record_id': reloaded['punch_record_id'],
-                'recalculated': False,
-            }
-        raise _invalid_state(latest)
-
-    # 审批时同事务复查（调用方回滚即可让重试从 SUBMITTED 重新进入）
-    quota = evaluate_makeup_quota(
-        conn, tenant_id, request['employee_id'], request['work_date'],
-        request['duration_minutes'], group_id=request['group_id'],
-        exclude_request_id=request_id)
-    if not quota['allowed']:
-        raise ValueError('MAKEUP_LIMIT_EXCEEDED: {0}'.format('; '.join(quota['reasons'])))
-    if today is not None:
-        rule = quota['rule']
-        check_makeup_window(request['work_date'], rule['makeup_max_days_after'], today=today)
-
-    punch = record_punch(conn, tenant_id, {
-        'employee_id': request['employee_id'],
-        'punch_time': request['requested_punch_time'],
-        'punch_type': request['punch_type'],
-        'method': 'MANUAL',
-        'source': 'MANUAL',
-        'group_id': request['group_id'],
-        'is_offline': False,
-        'is_mock_location': False,
-        'origin_type': ORIGIN_TYPE,
-        'origin_id': request_id,
-    })
-    if punch.get('status') != 'VALID' or not punch.get('record_id'):
-        reason = punch.get('duplicate_channel') or punch.get('status')
-        raise ValueError('MAKEUP_PUNCH_REJECTED: {0}'.format(reason))
-
-    punch_record_id = int(punch['record_id'])
-    conn.execute(
-        'UPDATE {0} SET punch_record_id=?, updated_at=datetime(\'now\') '
-        'WHERE tenant_id=? AND id=?'.format(TABLE),
-        (punch_record_id, tenant_id, request_id),
-    )
-
-    recalc = recalculate_range(
-        conn, tenant_id, [request['employee_id']],
-        request['work_date'], request['work_date'])
-    errors = recalc.get('errors') or []
-    if errors:
-        _enqueue_recalc_failure(conn, tenant_id, request, errors)
-
-    # P1-2 审批留痕：状态推进成功后写审计（对象类型用规格口径）
-    from meta.core.action_executor import AuditLogger
-    from meta.core.exception_queue import HuExceptionService, ensure_data_source
-
-    audit_logger = AuditLogger(ensure_data_source(conn))
-    audit_logger.set_user(user_id=approver_id, user_name='attendance_approval')
-    audit_ok = audit_logger.log(
-        'attendance_makeup_request', request_id, 'approve',
-        old_value={'status': request['status']},
-        new_value={'status': STATUS_APPROVED},
-        extra_data={'employee_id': request['employee_id'],
-                    'work_date': request['work_date'],
-                    'punch_record_id': punch_record_id,
-                    'recalc_failed': len(errors)})
-    if not audit_ok:
-        HuExceptionService.from_any(conn).enqueue(
-            stage='audit', error_code='AUDIT_WRITE_FAILED',
-            error_message='审批审计写入失败',
-            org_id=tenant_id,
-            doc_type='attendance_makeup_request', doc_id=request_id,
-            payload={'action': 'approve', 'recalc_failed': len(errors)},
-            severity='medium')
-
-    return {
-        'request_id': request_id,
-        'new_status': STATUS_APPROVED,
-        'already_applied': False,
-        'punch_record_id': punch_record_id,
-        'recalculated': True,
-        'recalc': {
-            'processed': recalc.get('processed'),
-            'failed': recalc.get('failed'),
-        },
-    }
 
 
 def reject_makeup_request(
@@ -493,25 +467,18 @@ def reject_makeup_request(
     comment: Optional[str] = None,
 ) -> Dict[str, Any]:
     """审批驳回：SUBMITTED → REJECTED（不落打卡、不重算）。"""
-    cur = conn.execute(
-        "UPDATE {0} SET status='REJECTED', "
-        "approver_id=COALESCE(?, approver_id), "
-        "decided_at=datetime('now'), "
-        "decision_note=COALESCE(?, decision_note), "
-        "updated_at=datetime('now') "
-        "WHERE tenant_id=? AND id=? AND status='SUBMITTED'".format(TABLE),
-        (approver_id, comment, tenant_id, request_id),
+    return apply_request_transition(
+        conn, TABLE, tenant_id, request_id,
+        (STATUS_SUBMITTED,), STATUS_REJECTED,
+        extra_set=(
+            'approver_id=COALESCE(?, approver_id)',
+            "decided_at=datetime('now')",
+            'decision_note=COALESCE(?, decision_note)',
+        ),
+        extra_params=(approver_id, comment),
+        not_found_code='MAKEUP_REQUEST_NOT_FOUND',
+        invalid_state_code='MAKEUP_REQUEST_STATE_INVALID',
     )
-    if cur.rowcount == 0:
-        status = _load_status(conn, tenant_id, request_id)
-        if status is None:
-            raise ValueError('MAKEUP_REQUEST_NOT_FOUND')
-        if status != STATUS_REJECTED:
-            raise _invalid_state(status)
-        return {'request_id': request_id, 'new_status': STATUS_REJECTED,
-                'already_applied': True}
-    return {'request_id': request_id, 'new_status': STATUS_REJECTED,
-            'already_applied': False}
 
 
 def cancel_makeup_request(
@@ -521,22 +488,12 @@ def cancel_makeup_request(
     comment: Optional[str] = None,
 ) -> Dict[str, Any]:
     """取消补签：仅 SUBMITTED → CANCELLED（已通过不可取消）。"""
-    cur = conn.execute(
-        "UPDATE {0} SET status='CANCELLED', "
-        "decision_note=COALESCE(?, decision_note), "
-        "updated_at=datetime('now') "
-        "WHERE tenant_id=? AND id=? AND status='SUBMITTED'".format(TABLE),
-        (comment, tenant_id, request_id),
+    return apply_request_transition(
+        conn, TABLE, tenant_id, request_id,
+        (STATUS_SUBMITTED,), STATUS_CANCELLED,
+        extra_set=('decision_note=COALESCE(?, decision_note)',),
+        extra_params=(comment,),
+        forbidden={'APPROVED': 'MAKEUP_CANCEL_FORBIDDEN: 已通过的补签不可取消'},
+        not_found_code='MAKEUP_REQUEST_NOT_FOUND',
+        invalid_state_code='MAKEUP_REQUEST_STATE_INVALID',
     )
-    if cur.rowcount == 0:
-        status = _load_status(conn, tenant_id, request_id)
-        if status is None:
-            raise ValueError('MAKEUP_REQUEST_NOT_FOUND')
-        if status == STATUS_CANCELLED:
-            return {'request_id': request_id, 'new_status': STATUS_CANCELLED,
-                    'already_applied': True}
-        if status == STATUS_APPROVED:
-            raise ValueError('MAKEUP_CANCEL_FORBIDDEN: 已通过的补签不可取消')
-        raise _invalid_state(status)
-    return {'request_id': request_id, 'new_status': STATUS_CANCELLED,
-            'already_applied': False}

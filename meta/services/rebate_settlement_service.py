@@ -141,6 +141,31 @@ class RebateSettlementService:
             filters['status'] = status
         return self.ds.find(SETTLEMENT_TABLE, filters) or []
 
+    # ------------------------------------------------------------ 状态迁移
+    def _ensure_declared_transition(self, settlement: Dict[str, Any],
+                                    to_status: str, message: str) -> None:
+        """按 YAML 声明的合法边校验状态迁移（状态机唯一事实源）。
+
+        非法边 → `INVALID_SETTLEMENT_STATUS`（与历史错误码一致）；
+        元数据不可用时 guard fail-open（与平台既有约定一致）。
+        """
+        from meta.core.exceptions import StateMachineViolationError
+        from meta.core.state_machine_guard import check_declared_state_transition
+        from meta.services.state_rule_meta import get_meta_object
+
+        current = settlement.get('status')
+        try:
+            check_declared_state_transition(
+                get_meta_object('rebate_settlement'),
+                {'status': current},
+                {'status': to_status},
+            )
+        except StateMachineViolationError as error:
+            raise RebateSettlementError(
+                'INVALID_SETTLEMENT_STATUS',
+                '{0}: {1}'.format(message, current if current else '空'),
+            ) from error
+
     # ------------------------------------------------------------ 创建
     def create_settlement(self, contract_id: Any, settlement_type: str,
                           period_from: Any = None, period_to: Any = None,
@@ -236,10 +261,8 @@ class RebateSettlementService:
         if settlement.get('status') in ('calculated', 'approved', 'posted',
                                         'closed', 'reversed'):
             return settlement
-        if settlement.get('status') != 'draft':
-            raise RebateSettlementError(
-                'INVALID_SETTLEMENT_STATUS',
-                '结算单状态不可计算: {0}'.format(settlement.get('status')))
+        self._ensure_declared_transition(
+            settlement, 'calculated', '结算单状态不可计算')
 
         contract = self.get_contract(settlement['contract_id'])
         ctype = self.get_contract_type(contract)
@@ -338,10 +361,8 @@ class RebateSettlementService:
         settlement = self.get_settlement(settlement_id)
         if settlement.get('status') == 'approved':
             return settlement
-        if settlement.get('status') != 'calculated':
-            raise RebateSettlementError(
-                'INVALID_SETTLEMENT_STATUS',
-                '仅已计算的结算单可审批，当前: {0}'.format(settlement.get('status')))
+        self._ensure_declared_transition(
+            settlement, 'approved', '仅已计算的结算单可审批，当前')
         now = datetime.now().isoformat(timespec='seconds')
         self.ds.update(SETTLEMENT_TABLE, settlement_id, {
             'status': 'approved',
@@ -360,10 +381,8 @@ class RebateSettlementService:
         settlement = self.get_settlement(settlement_id)
         if settlement.get('status') == 'draft':
             return settlement
-        if settlement.get('status') != 'calculated':
-            raise RebateSettlementError(
-                'INVALID_SETTLEMENT_STATUS',
-                '仅已计算的结算单可驳回，当前: {0}'.format(settlement.get('status')))
+        self._ensure_declared_transition(
+            settlement, 'draft', '仅已计算的结算单可驳回，当前')
         now = datetime.now().isoformat(timespec='seconds')
         self.ds.update(SETTLEMENT_TABLE, settlement_id, {
             'status': 'draft',
@@ -394,10 +413,8 @@ class RebateSettlementService:
             return {'settlement': settlement, 'doc_effect': None,
                     'credit_error': None}
 
-        if settlement.get('status') not in ('calculated', 'approved'):
-            raise RebateSettlementError(
-                'INVALID_SETTLEMENT_STATUS',
-                '结算单状态不可过账: {0}'.format(settlement.get('status')))
+        self._ensure_declared_transition(
+            settlement, 'posted', '结算单状态不可过账')
 
         contract = self.get_contract(settlement['contract_id'])
         ctype = self.get_contract_type(contract)
@@ -441,10 +458,8 @@ class RebateSettlementService:
         settlement = self.get_settlement(settlement_id)
         if settlement.get('status') == 'reversed':
             return {'settlement': settlement, 'doc_effect': None}
-        if settlement.get('status') != 'posted':
-            raise RebateSettlementError(
-                'INVALID_SETTLEMENT_STATUS',
-                '仅已过账结算单可冲回，当前: {0}'.format(settlement.get('status')))
+        self._ensure_declared_transition(
+            settlement, 'reversed', '仅已过账结算单可冲回，当前')
         net = _dec(settlement.get('net_amount'))
         now = datetime.now().isoformat(timespec='seconds')
         self.ds.update(SETTLEMENT_TABLE, settlement_id, {
@@ -468,10 +483,8 @@ class RebateSettlementService:
         settlement = self.get_settlement(settlement_id)
         if settlement.get('status') == 'closed':
             return settlement
-        if settlement.get('status') != 'posted':
-            raise RebateSettlementError(
-                'INVALID_SETTLEMENT_STATUS',
-                '仅已过账结算单可关闭，当前: {0}'.format(settlement.get('status')))
+        self._ensure_declared_transition(
+            settlement, 'closed', '仅已过账结算单可关闭，当前')
         now = datetime.now().isoformat(timespec='seconds')
         self.ds.update(SETTLEMENT_TABLE, settlement_id, {
             'status': 'closed',
@@ -485,10 +498,8 @@ class RebateSettlementService:
         settlement = self.get_settlement(settlement_id)
         if settlement.get('status') == 'cancelled':
             return settlement
-        if settlement.get('status') not in ('draft', 'calculated'):
-            raise RebateSettlementError(
-                'INVALID_SETTLEMENT_STATUS',
-                '仅草稿/已计算结算单可取消，当前: {0}'.format(settlement.get('status')))
+        self._ensure_declared_transition(
+            settlement, 'cancelled', '仅草稿/已计算结算单可取消，当前')
         now = datetime.now().isoformat(timespec='seconds')
         self.ds.update(SETTLEMENT_TABLE, settlement_id, {
             'status': 'cancelled',
