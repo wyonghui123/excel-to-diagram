@@ -15,14 +15,14 @@
     <el-dialog
       v-model="confirmDialogVisible"
       :title="confirmTitle"
-      width="400px"
+      :width="lineField ? '640px' : '400px'"
       :close-on-click-modal="false"
       append-to-body
     >
       <p>{{ confirmMessage }}</p>
       <div v-if="pendingInputFields.length" class="transition-inputs">
         <div
-          v-for="field in pendingInputFields"
+          v-for="field in scalarInputFields"
           :key="field.field"
           class="transition-input"
         >
@@ -37,6 +37,40 @@
             :placeholder="field.placeholder || ''"
             :maxlength="field.max_length || undefined"
           />
+        </div>
+        <!-- [A4 2026-12-11] 行级实发量录入：不改数字的行按计划量全额发运（短装需显式改数）。 -->
+        <div v-if="lineField" class="transition-lines">
+          <label class="transition-input__label">{{ lineField.label || '实发数量' }}</label>
+          <el-table
+            v-loading="lineLoading"
+            :data="lineRows"
+            size="small"
+            max-height="280"
+            border
+          >
+            <el-table-column prop="label" label="行" width="80" />
+            <el-table-column label="容器" width="120">
+              <template #default="{ row }">{{ row.hu_no || '-' }}</template>
+            </el-table-column>
+            <el-table-column prop="planned_qty" label="计划量" width="90" />
+            <el-table-column label="实发量" width="150">
+              <template #default="{ row }">
+                <el-input-number
+                  v-model="row.shipped_qty"
+                  :min="0.01"
+                  :max="row.planned_qty"
+                  :step="1"
+                  :precision="2"
+                  size="small"
+                  controls-position="right"
+                />
+              </template>
+            </el-table-column>
+          </el-table>
+          <p v-if="!lineLoading && lineRows.length === 0" class="transition-input__hint">
+            没有可发运的行（不改数字则按计划量全额发运）。
+          </p>
+          <p v-if="lineError" class="transition-input__error">{{ lineError }}</p>
         </div>
         <p v-if="inputError" class="transition-input__error">{{ inputError }}</p>
       </div>
@@ -93,9 +127,21 @@ const pendingTransition = ref(null)
 const inputValues = ref({})
 const inputError = ref('')
 const transitions = ref([])
+// [A4 2026-12-11] 行级数量录入状态（一次只支持一个 line_quantities 字段）
+const lineRows = ref([])
+const lineLoading = ref(false)
+const lineError = ref('')
 
 const pendingInputFields = computed(() => {
   return pendingTransition.value?.inputFields || []
+})
+
+const scalarInputFields = computed(() => {
+  return pendingInputFields.value.filter(field => field.type !== 'line_quantities')
+})
+
+const lineField = computed(() => {
+  return pendingInputFields.value.find(field => field.type === 'line_quantities') || null
 })
 
 const availableTransitions = computed(() => {
@@ -126,26 +172,103 @@ const loadTransitions = async () => {
   }
 }
 
-const handleTransition = (transition) => {
+const resetLineRows = () => {
+  lineRows.value = []
+  lineError.value = ''
+  lineLoading.value = false
+}
+
+const loadLineQuantities = async (transition) => {
+  const field = (transition.inputFields || []).find(item => item.type === 'line_quantities')
+  if (!field) return
+  const sourceObject = field.source_object
+  if (!sourceObject) {
+    lineError.value = '未声明行级数量来源对象'
+    return
+  }
+  lineLoading.value = true
+  lineError.value = ''
+  try {
+    const data = await apiV2.get(`/bo/${sourceObject}`, {
+      params: {
+        [field.parent_field || 'delivery_id']: props.objectId,
+        page_size: 200
+      }
+    })
+    const payload = data.data
+    const rows = Array.isArray(payload) ? payload : (payload?.items || [])
+    const keyField = field.key_field || 'id'
+    const qtyField = field.qty_field || 'qty'
+    lineRows.value = rows
+      .filter(row => row.status !== 'cancelled' && row.status !== 'reversed')
+      .map(row => ({
+        key: row[keyField],
+        label: row[keyField],
+        hu_no: row.hu_no || '',
+        planned_qty: Number(row[qtyField] ?? 0),
+        shipped_qty: Number(row[qtyField] ?? 0)
+      }))
+  } catch (error) {
+    console.error('[StateTransitionButtons] load line quantities failed:', error)
+    lineError.value = error.message || '加载交货行失败'
+  } finally {
+    lineLoading.value = false
+  }
+}
+
+const handleTransition = async (transition) => {
   inputValues.value = {}
   inputError.value = ''
+  resetLineRows()
   if (transition.confirmMessage || (transition.inputFields || []).length) {
     pendingTransition.value = transition
     confirmDialogVisible.value = true
+    await loadLineQuantities(transition)
   } else {
     executeTransition(transition)
   }
 }
 
+const collectLineQuantities = () => {
+  const field = lineField.value
+  if (!field) return true
+  if (!lineRows.value.length) {
+    return true
+  }
+  for (const row of lineRows.value) {
+    const qty = Number(row.shipped_qty)
+    if (!Number.isFinite(qty) || qty <= 0) {
+      lineError.value = `行 ${row.label} 的实发数量必须大于 0`
+      return false
+    }
+    if (qty > row.planned_qty) {
+      lineError.value = `行 ${row.label} 的实发数量不能超过计划量 ${row.planned_qty}`
+      return false
+    }
+    if (row.hu_no && qty !== row.planned_qty) {
+      lineError.value = `行 ${row.label} 已装箱（${row.hu_no}），必须整行发运`
+      return false
+    }
+  }
+  lineError.value = ''
+  inputValues.value[field.field] = lineRows.value.map(row => ({
+    line_id: row.key,
+    shipped_qty: Number(row.shipped_qty)
+  }))
+  return true
+}
+
 const confirmTransition = () => {
   if (!pendingTransition.value) return
   const missing = (pendingTransition.value.inputFields || []).find(
-    field => field.required && !String(inputValues.value[field.field] ?? '').trim()
+    field => field.type !== 'line_quantities' && field.required &&
+      !String(inputValues.value[field.field] ?? '').trim()
   )
   if (missing) {
     inputError.value = `请填写${missing.label || missing.field}`
     return
   }
+  if (!collectLineQuantities()) return
   inputError.value = ''
   executeTransition(pendingTransition.value)
 }
@@ -164,6 +287,14 @@ const executeTransition = async (transition) => {
     const payload = { [transition.stateField]: transition.toState }
     for (const field of (transition.inputFields || [])) {
       const value = inputValues.value[field.field]
+      if (field.type === 'line_quantities') {
+        // [A4 2026-12-11] 行级数量以数组原样透传（后端 _prepare_data 会过滤，不落库，
+        //   由发货守卫拦截器读取后交给 ship_confirm 行级写 shipped_qty）。
+        if (Array.isArray(value) && value.length) {
+          payload[field.field] = value
+        }
+        continue
+      }
       if (value !== undefined && value !== null && String(value).trim() !== '') {
         payload[field.field] = String(value).trim()
       }
@@ -264,5 +395,15 @@ defineExpose({
   margin: 0;
   font-size: 12px;
   color: var(--el-color-danger, #f56c6c);
+}
+
+.transition-lines {
+  margin-top: 4px;
+}
+
+.transition-input__hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--el-text-color-secondary, #909399);
 }
 </style>
