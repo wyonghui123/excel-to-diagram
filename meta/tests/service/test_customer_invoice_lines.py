@@ -1,0 +1,386 @@
+# -*- coding: utf-8 -*-
+"""销售发票服务测试（合并 test_customer_invoice_service.py + test_customer_invoice_service_confirmation.py）
+—— 建单 / 提交 / 过账 / 红冲 / 派生回写 / 服务确认开票。
+
+依据:
+  docs/specs/s8-customer-invoice-wave-a/spec.md §8.1（服务 14 条）
+  docs/specs/sales-invoice-pricing-spec-2026-11-10.md §11.3.3 缺口①（服务确认开票）
+夹具: meta/tests/factories/_customer_invoice_helpers.py（内存库，raw SQL 在工厂内）
+"""
+from decimal import Decimal
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+from meta.core.feature_flags import set_flag
+from meta.services.customer_invoice_service import (
+    CREDIT_DOC_FLOW_RULE_ID,
+    PLAN_DOC_FLOW_RULE_ID,
+    RETURN_DOC_FLOW_RULE_ID,
+    SERVICE_DOC_FLOW_RULE_ID,
+    SOURCE_RETURN_SHIPMENT,
+    CustomerInvoiceError,
+    CustomerInvoiceService,
+)
+from meta.tests.factories._customer_invoice_helpers import (
+    BILLING_SCHEDULE_ID,
+    CURRENCY_ID,
+    CUSTOMER_ID,
+    INVOICE_DATE,
+    ORDER_ID,
+    ORDER_LINE_DELIVERY,
+    ORDER_LINE_NONE,
+    ORDER_LINE_PLAN,
+    ORG_ID,
+    RETURN_ORDER_LINE_ID,
+    RETURN_SHIPMENT_ID,
+    RETURN_SHIP_LINE_ID,
+    SHIPMENT_ID,
+    SHIP_LINE_ID,
+    add_allocation,
+    build_conn,
+    enable_allocation_table,
+    fetch_one,
+    get_header,
+    get_lines,
+    get_schedules,
+    delete_schedule,
+    make_billing_plan,
+    make_billing_schedule,
+    make_ds,
+    make_order,
+    make_order_line,
+    make_return_shipment,
+    set_header_amounts,
+    set_order_line_billed,
+    set_order_line_item,
+    set_order_status,
+    set_schedule_billed,
+    set_schedule_fields,
+    set_shipment_line_billed,
+    set_shipment_status,
+    shipment_billed,
+    type_id,
+)
+
+BASE_HEADER = {
+    'invoice_date': INVOICE_DATE,
+    'customer_account_id': CUSTOMER_ID,
+    'currency_id': CURRENCY_ID,
+    'org_id': ORG_ID,
+}
+
+
+def _service(conn):
+    return CustomerInvoiceService(make_ds(conn))
+
+
+def _from_shipment(conn, **overrides):
+    payload = dict(BASE_HEADER, shipment_id=SHIPMENT_ID)
+    payload.update(overrides)
+    return _service(conn).create_from_shipment(payload)
+
+
+def _expect(error, rule):
+    assert isinstance(error.value, CustomerInvoiceError)
+    assert error.value.rule == rule
+    return error.value
+
+
+# ---------------------------------------------------------------- 建单
+
+def test_create_from_shipment_takes_number_and_snapshots_lines():
+    conn = build_conn()
+    result = _from_shipment(conn)
+
+    assert result['invoice_no'] == 'SINV-202611-00001'
+    assert result['status'] == 'draft'
+    assert get_header(conn, result['id'])['document_category'] == 'invoice'
+    assert result['amounts'] == {'net_amount': 500.0, 'tax_amount': 65.0,
+                                 'gross_amount': 565.0}
+    lines = get_lines(conn, result['id'])
+    assert [line['shipment_line_id'] for line in lines] == [81, 82]
+    first = lines[0]
+    assert first['source_doc_type'] == 'shipment'
+    assert first['order_line_id'] == ORDER_LINE_DELIVERY
+    assert first['billing_basis'] == 'quantity'
+    assert first['price_source'] == 'order'
+    assert Decimal(str(first['qty'])) == Decimal('40')
+    assert Decimal(str(first['net_amount'])) == Decimal('400')
+
+
+def test_validate_line_write_allows_shipment_line_with_redundant_order_line():
+    """回归：发货行同时带 shipment_line_id 与冗余 order_line_id 时不应被 XOR 拒绝。"""
+    conn = build_conn()
+    result = _from_shipment(conn)
+    service = _service(conn)
+    line = get_lines(conn, result['id'])[0]
+    header = get_header(conn, result['id'])
+
+    normalized = service.validate_line_write(
+        {'id': line['id'], 'qty': 10}, existing=line, invoice=header)
+
+    assert normalized['shipment_line_id'] == SHIP_LINE_ID
+    assert normalized['order_line_id'] == ORDER_LINE_DELIVERY
+    assert Decimal(str(normalized['qty'])) == Decimal('10')
+
+
+def test_line_price_change_requires_reason_and_computes_diff():
+    """D13：草稿行改价必须填写原因，差额按 (单价-订单价)×数量 派生。"""
+    conn = build_conn()
+    result = _from_shipment(conn)
+    service = _service(conn)
+    line = get_lines(conn, result['id'])[0]
+    header = get_header(conn, result['id'])
+
+    with pytest.raises(CustomerInvoiceError) as error:
+        service.validate_line_write(
+            {'id': line['id'], 'unit_price': 12},
+            existing=line, invoice=header)
+    _expect(error, 'INVOICE_PRICE_REASON_REQUIRED')
+
+    normalized = service.validate_line_write(
+        {'id': line['id'], 'unit_price': 12,
+         'price_change_reason': '客户议价'},
+        existing=line, invoice=header)
+    assert normalized['price_source'] == 'manual'
+    assert normalized['price_change_reason'] == '客户议价'
+    assert Decimal(str(normalized['price_diff_amount'])) == Decimal('80')
+
+
+def test_line_qty_update_keeps_price_override():
+    """D13：已改价行只改数量时，保留覆盖价与原因，差额按新数量重算。"""
+    conn = build_conn()
+    result = _from_shipment(conn)
+    service = _service(conn)
+    line = get_lines(conn, result['id'])[0]
+    header = get_header(conn, result['id'])
+
+    overridden = service.validate_line_write(
+        {'id': line['id'], 'unit_price': 12,
+         'price_change_reason': '客户议价'},
+        existing=line, invoice=header)
+    line.update(overridden)
+
+    normalized = service.validate_line_write(
+        {'id': line['id'], 'qty': 10}, existing=line, invoice=header)
+    assert Decimal(str(normalized['unit_price'])) == Decimal('12')
+    assert normalized['price_source'] == 'manual'
+    assert normalized['price_change_reason'] == '客户议价'
+    assert Decimal(str(normalized['price_diff_amount'])) == Decimal('20')
+
+
+def test_service_line_allows_empty_item():
+    """B4：服务行允许 item_id 为空（description 必填兜底）。"""
+    conn = build_conn()
+    result = _service(conn).create_manual(dict(
+        BASE_HEADER,
+        lines=[{'line_type_id': type_id(conn, 'INV_SERVICE'),
+                'description': '安装服务', 'uom_id': 21, 'tax_code_id': 31,
+                'tax_rate_percent': 6, 'billing_basis': 'amount',
+                'net_amount': 800}]))
+
+    line = get_lines(conn, result['id'])[0]
+    assert line['item_id'] is None
+    assert line['line_type_id'] == type_id(conn, 'INV_SERVICE')
+    assert Decimal(str(line['net_amount'])) == Decimal('800')
+
+
+def test_order_line_requires_item_for_material_line():
+    """B4：非手工的物料行必须关联物料。"""
+    conn = build_conn()
+    set_order_line_item(conn, None)
+    with pytest.raises(CustomerInvoiceError) as error:
+        _service(conn).create_manual(dict(
+            BASE_HEADER,
+            lines=[{'order_line_id': ORDER_LINE_DELIVERY, 'qty': 5}]))
+    _expect(error, 'INVOICE_LINE_ITEM_REQUIRED')
+
+
+def test_discount_line_allows_negative_amount():
+    """B4：仅折扣行允许负金额。"""
+    conn = build_conn()
+    result = _service(conn).create_manual(dict(
+        BASE_HEADER,
+        lines=[{'line_type_id': type_id(conn, 'INV_DISCOUNT'),
+                'description': '年度折扣', 'uom_id': 21, 'tax_code_id': 31,
+                'tax_rate_percent': 13, 'billing_basis': 'amount',
+                'net_amount': -50}]))
+
+    line = get_lines(conn, result['id'])[0]
+    assert Decimal(str(line['net_amount'])) == Decimal('-50')
+    assert Decimal(str(line['gross_amount'])) == Decimal('-56.5')
+    assert result['amounts']['gross_amount'] == -56.5
+
+
+def test_discount_line_rejects_non_negative_amount():
+    conn = build_conn()
+    with pytest.raises(CustomerInvoiceError) as error:
+        _service(conn).create_manual(dict(
+            BASE_HEADER,
+            lines=[{'line_type_id': type_id(conn, 'INV_DISCOUNT'),
+                    'description': '折扣', 'uom_id': 21, 'tax_code_id': 31,
+                    'tax_rate_percent': 13, 'billing_basis': 'amount',
+                    'net_amount': 50}]))
+    _expect(error, 'INVOICE_LINE_AMOUNT_INVALID')
+
+
+def test_non_discount_line_rejects_negative_amount():
+    conn = build_conn()
+    with pytest.raises(CustomerInvoiceError) as error:
+        _service(conn).create_manual(dict(
+            BASE_HEADER,
+            lines=[{'description': '负数物料', 'uom_id': 21, 'tax_code_id': 31,
+                    'tax_rate_percent': 13, 'billing_basis': 'amount',
+                    'net_amount': -50}]))
+    _expect(error, 'INVOICE_LINE_AMOUNT_INVALID')
+
+
+def test_line_type_must_belong_to_customer_invoice():
+    conn = build_conn()
+    with pytest.raises(CustomerInvoiceError) as error:
+        _service(conn).create_manual(dict(
+            BASE_HEADER,
+            lines=[{'line_type_id': type_id(conn, 'SINV'),
+                    'description': '错类型', 'uom_id': 21, 'tax_code_id': 31,
+                    'tax_rate_percent': 13, 'billing_basis': 'amount',
+                    'net_amount': 100}]))
+    _expect(error, 'INVOICE_LINE_TYPE_INVALID')
+
+
+def test_create_from_shipment_partial_qty():
+    conn = build_conn()
+    result = _from_shipment(
+        conn, lines=[{'shipment_line_id': SHIP_LINE_ID, 'qty': 15}])
+
+    lines = get_lines(conn, result['id'])
+    assert len(lines) == 1
+    assert Decimal(str(lines[0]['qty'])) == Decimal('15')
+    assert Decimal(str(lines[0]['gross_amount'])) == Decimal('169.5')
+    assert result['amounts']['gross_amount'] == 169.5
+
+
+def test_create_from_shipment_rejects_qty_over_available():
+    conn = build_conn()
+    with pytest.raises(CustomerInvoiceError) as error:
+        _from_shipment(
+            conn, lines=[{'shipment_line_id': SHIP_LINE_ID, 'qty': 41}])
+    _expect(error, 'INVOICE_QTY_EXCEEDED')
+
+
+def test_create_from_shipment_requires_shipped_state():
+    conn = build_conn()
+    set_shipment_status(conn, 'staged')
+    with pytest.raises(CustomerInvoiceError) as error:
+        _from_shipment(conn)
+    _expect(error, 'INVOICE_SHIPMENT_STATE_INVALID')
+
+
+def test_create_from_shipment_rejects_when_all_billed():
+    conn = build_conn()
+    set_shipment_line_billed(conn, 40)
+    set_shipment_line_billed(conn, 10, line_id=82)
+    with pytest.raises(CustomerInvoiceError) as error:
+        _from_shipment(conn)
+    _expect(error, 'INVOICE_SOURCE_INVALID')
+
+
+def test_create_manual_amount_line_derives_unit_price():
+    conn = build_conn()
+    result = _service(conn).create_manual(dict(
+        BASE_HEADER,
+        lines=[{'description': '咨询服务', 'uom_id': 21, 'tax_code_id': 31,
+                'tax_rate_percent': 6, 'billing_basis': 'amount',
+                'net_amount': 1000}]))
+
+    line = get_lines(conn, result['id'])[0]
+    assert line['source_doc_type'] == 'manual'
+    assert line['price_source'] == 'manual'
+    assert Decimal(str(line['qty'])) == Decimal('1')
+    assert Decimal(str(line['unit_price'])) == Decimal('1000')
+    assert Decimal(str(line['tax_amount'])) == Decimal('60')
+    assert result['amounts']['gross_amount'] == 1060.0
+
+
+def test_create_manual_line_requires_tax_code():
+    conn = build_conn()
+    with pytest.raises(CustomerInvoiceError) as error:
+        _service(conn).create_manual(dict(
+            BASE_HEADER,
+            lines=[{'description': '缺税码', 'uom_id': 21,
+                    'tax_rate_percent': 6, 'net_amount': 100}]))
+    _expect(error, 'INVOICE_SOURCE_INVALID')
+
+
+def test_create_manual_plan_schedule_fails_closed():
+    """Wave B：手工开票不允许按计划期次开票，必须走 create_from_schedule。"""
+    conn = build_conn()
+    with pytest.raises(CustomerInvoiceError) as error:
+        _service(conn).create_manual(dict(
+            BASE_HEADER, lines=[{'schedule_id': 72}]))
+    _expect(error, 'INVOICE_SOURCE_MISMATCH')
+
+
+def test_order_line_plan_relevance_fails_closed():
+    """Wave B：plan 行只能按计划期次开票，手工按订单量开票直拒。"""
+    conn = build_conn()
+    with pytest.raises(CustomerInvoiceError) as error:
+        _service(conn).create_manual(dict(
+            BASE_HEADER, lines=[{'order_line_id': 12, 'qty': 5}]))
+    _expect(error, 'INVOICE_SOURCE_MISMATCH')
+
+
+def test_order_line_none_relevance_rejected():
+    conn = build_conn()
+    with pytest.raises(CustomerInvoiceError) as error:
+        _service(conn).create_manual(dict(
+            BASE_HEADER, lines=[{'order_line_id': 13, 'qty': 5}]))
+    _expect(error, 'INVOICE_SOURCE_MISMATCH')
+
+
+def test_line_source_keys_schedule_is_exclusive():
+    conn = build_conn()
+    service = _service(conn)
+    with pytest.raises(CustomerInvoiceError) as error:
+        service.create_manual(dict(
+            BASE_HEADER,
+            lines=[{'shipment_line_id': SHIP_LINE_ID, 'schedule_id': 999,
+                    'qty': 1}]))
+    _expect(error, 'INVOICE_LINE_XOR')
+
+    # 发货行允许携带冗余的 order_line_id（与 v236 CHECK 语义一致）
+    result = service.create_manual(dict(
+        BASE_HEADER,
+        lines=[{'shipment_line_id': SHIP_LINE_ID,
+                'order_line_id': ORDER_LINE_DELIVERY, 'qty': 1}]))
+    line = get_lines(conn, result['id'])[0]
+    assert line['shipment_line_id'] == SHIP_LINE_ID
+    assert line['order_line_id'] == ORDER_LINE_DELIVERY
+
+
+def test_manual_order_line_invoice_uses_order_price():
+    conn = build_conn()
+    result = _service(conn).create_manual(dict(
+        BASE_HEADER,
+        lines=[{'order_line_id': ORDER_LINE_DELIVERY, 'qty': 30}]))
+
+    line = get_lines(conn, result['id'])[0]
+    assert line['source_doc_type'] == 'sales_order'
+    assert line['shipment_line_id'] is None
+    assert Decimal(str(line['net_amount'])) == Decimal('300')
+    assert result['amounts']['gross_amount'] == 339.0
+
+
+# ---------------------------------------------------------------- 提交 / 过账
+
+def test_submit_requires_lines():
+    conn = build_conn()
+    service = _service(conn)
+    header = service.prepare_header(dict(BASE_HEADER))
+    invoice_id = service._insert_header(header)
+
+    with pytest.raises(CustomerInvoiceError) as error:
+        service.submit(invoice_id)
+    _expect(error, 'INVOICE_SOURCE_INVALID')
+
