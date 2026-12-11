@@ -19,6 +19,7 @@
 """
 import json
 import os
+import shutil
 import sqlite3
 import sys
 from contextlib import contextmanager
@@ -307,9 +308,23 @@ def _build_db(tmp_path):
     return path, sqlite3.connect(str(path))
 
 
+@pytest.fixture(scope='module')
+def _db_template(tmp_path_factory):
+    """建库模板（schema + seed + v200/v461/v462/v463 迁移）模块内只跑一次。
+
+    [TEST-EFF 2026-12-11] 原先每个用例重建一次（约 0.6-0.9s/例 × 40+ 例），
+    改为模板 + 文件拷贝，用例间仍是独立库文件，隔离语义不变。
+    """
+    path, conn = _build_db(tmp_path_factory.mktemp('ecm_tpl'))
+    conn.close()
+    return path
+
+
 @pytest.fixture()
-def db(tmp_path):
-    path, conn = _build_db(tmp_path)
+def db(tmp_path, _db_template):
+    path = tmp_path / 'meta.db'
+    shutil.copyfile(str(_db_template), str(path))
+    conn = sqlite3.connect(str(path))
     yield conn, path
     conn.close()
 
