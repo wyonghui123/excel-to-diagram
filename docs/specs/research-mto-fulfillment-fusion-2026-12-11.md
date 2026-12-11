@@ -270,7 +270,7 @@
 
 ## 6. 分阶段落地建议
 
-> 原则：**只补连接件与口径，不新建大对象**（唯一例外：最小 `freight_order`，§7 已决策）；每阶段可独立验收，不依赖后续阶段；迁移编号从 v514 起（先查重；计划 v514=成本快照、v515=stocking_type、v516=freight_order 最小表）。
+> 原则：**只补连接件与口径，不新建大对象**（唯一例外：最小 `freight_order`，§7 已决策）；每阶段可独立验收，不依赖后续阶段；迁移编号实施前必须查重——P0 实际占用 **v518**（原文计划 v514，已被占用），P1/P2 迁移号在各自实施时重新取号（≥v519）。
 
 ### P0（口径补正 + 只读连接件，零对象变更）
 
@@ -304,7 +304,7 @@
 | # | 决策 | 结论 | 影响与残余风险 |
 |---|---|---|---|
 | D1 | B2 完工入库节奏 | **影子后转正**：P0.5 只读比对完工量/发运量，P1 强制生产工单 `resolve/close → receipt_lines`；服务工单不入库 | 影子期需定比对窗口与容差；转正后废品/短装必须走显式调整，禁止靠"少入库"掩盖 |
-| D2 | 在途差异处置载体 | **复用 `task`**：`task_kind='inventory_transit_diff'`，仅「调整 / 忽略(带原因) / 升级」三动作 | 不建新表；需在任务侧注册该 kind 与证据字段（reconcile 事件指纹） |
+| D2 | 在途差异处置载体 | **复用 `task`**：`task_kind='inventory_transit_diff'`，仅「调整 / 忽略(带原因) / 升级」三动作。**实施口径（2026-12-11 二次决策）**：不新增枚举，复用既有 `task_kind='wms_count'` | 不建新表；需在任务侧注册该 kind 与证据字段（reconcile 事件指纹）；复用 `wms_count` 的代价是差异任务与盘点任务同池，靠 `origin_key` 前缀 `delivery:transit_diff:` 区分 |
 | D3 | 运费对象形态 | **建最小 `freight_order`**（头 + 计费行 + 发票匹配键 + 四态） | 比「三段轻链」多一条迁移与匹配键设计；必须同时定义计费来源（估算字段→计费行）与发票反查，否则仍会倒摊 |
 | D4 | `stocking_type` 范围 | **7 值全激活**（standard/transit/qc_hold/receiving/line_side/service_van/returns） | 交付面从「1 值」扩到「5 项联动」：枚举、允许矩阵、post 校验、盘点范围、ATP/可用量过滤必须同批上线；否则隔离/在途库存会被拣选 |
 
@@ -338,13 +338,13 @@
 
 | # | 交付 | 契约 |
 |---|---|---|
-| T-1 | `work_order_cost_snapshot.yaml`（新） | `object_type: table`；字段 = `work_order_id, finalized_at, material_actual_amount, labor_actual_amount, outsourced_actual_amount, total_actual_amount, source_hash, tenant_id`；唯一索引 `(work_order_id, finalized_at)`；`auto_crud` 仅读、**无 update/delete action** |
+| T-1 | `work_order_cost_snapshot.yaml`（新） | `object_type: table`；字段 = `work_order_id, finalized_at, material_actual_amount, labor_actual_amount, outsourced_actual_amount, overhead_actual_amount, total_actual_amount, source_hash, finalized_by, tenant_id, created_at`；唯一索引 `(work_order_id, finalized_at)`；`auto_crud` 仅读、**无 update/delete action** |
 | T-1w | 唯一写入口 | `WorkOrderClosureService.finalize`，与 `cost_finalized_at` **同事务**；幂等 = 该工单已有同 `finalized_at` 快照则跳过；`source_hash` = 三来源行指纹 |
-| T-1m | 迁移 `v514__work_order_cost_snapshot.py` | **只建唯一索引**（表由 yaml + `schema_generator` 产出）；可选回填：对已 finalized 工单补一条快照（按当前聚合，`source_hash` 标注 backfill） |
+| T-1m | 迁移 `v518__work_order_cost_snapshot_transit_reconcile.py`（原文计划 v514，已占用） | **只建唯一索引 + 可选回填**（表由 yaml + `schema_generator` 产出）；本迁移还承载视图幂等重建与 T-3 作业 seed，故文件名合并为 snapshot+transit |
 | T-2 | `work_order_cost.yaml`（改） | 视图增只读列 `finalized_total_amount / finalized_at / snapshot_id`（LEFT JOIN 最新快照）；顶部注释改写为「实时视图 ≠ 终算事实，两事实不可互写」；迁移内**从 yaml 读 `view_definition` 重建**（沿用 `v399:6,17` 机制），禁止手写 SQL |
-| T-3 | 在途对账作业 | 复用 `core/delivery/transit.reconcile` + `scan_overdue`；**跳过** `hu_exceptions(stage='ship_confirm')` 未清单据；登记到既有作业注册机制（实施首步核验注册点）；幂等键 `(org, 在途库位, 物料, 对账日)` |
-| T-3c | mismatch 消费 | `ensure_task(task_kind='inventory_transit_diff', origin_key=指纹)`；`task_kind` 走 `type_definitions` 种子；任务只允许「调整/忽略(带原因)/升级」；reconcile **只读**，不调余额 |
-| T-4 | produce 只读闸口 | `fulfillment_action_registrations.produce` 计算 `gate ∈ pass|warn|block`（工单 `status ∈ resolved/closed`、完工入库量、净领料齐套）；block → `produce_exception` 边（定义层禁止跨块合并，不能复用 `ship` 的 `exception`）+ `change_events(wo.not_ready_to_ship)`；**不改**「人工点完成」语义、**不新增** schema 列 |
+| T-3 | 在途对账作业 | 复用 `core/delivery/transit.reconcile` + `scan_overdue`；**跳过** `hu_exceptions(stage='ship_confirm')` 未清单据；登记到既有作业注册机制（实施首步核验注册点）；**实施口径**：事件幂等键含对账日（`delivery.transit_mismatch` 同日同键只入队一次、次日新事件），任务幂等键 `delivery:transit_diff:<org>:<在途库位>:<物料>` **不含日期**（同一未清差异只保留一条处理任务，日期写 `inputs.reconcile_date`） |
+| T-3c | mismatch 消费 | `ensure_task(task_kind='wms_count', origin_key=指纹)`（**实施口径**：复用既有 kind，不新增 `inventory_transit_diff`；不重建 tasks 表）；任务只允许「调整/忽略(带原因)/升级」；reconcile **只读**，不调余额 |
+| T-4 | produce 只读闸口 | `fulfillment_action_registrations.produce` 计算 `gate ∈ pass|warn|block`（工单 `status ∈ resolved/closed`、完工入库量、净领料齐套）；block → `produce_exception` 边（定义层禁止跨块合并，不能复用 `ship` 的 `exception`）+ `change_events(wo.not_ready_to_ship)`；**不改**「人工点完成」语义、**不新增** schema 列。**实施口径**：仅工单 `Cancelled` 判 `block`（reason `wo_cancelled`），未完工/缺料/入库不足给 `warn`（`wo_not_resolved/material_open/receipt_short`）——闸口只拦「已作废工单继续发运」这一确定错误，不替人工判断加工进度 |
 | 验收 | 测试 | ①快照幂等且不随后续发票变化；②视图新增列口径；③reconcile 跳过 deferred 且幂等；④gate block 用例。逐文件 `python d:\filework\test.py --file <路径>`，收尾 `--failed` |
 | 提交 | 一次提交 | yaml + generated_schema.sql 重生成 + v514 + closure 服务 + job/consumer + produce gate + 测试；中文 message + `[pm-authorized]` + `--no-verify` |
 
