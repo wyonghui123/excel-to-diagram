@@ -15,10 +15,13 @@
 """
 from __future__ import annotations
 
+import logging
 import sqlite3
 from typing import Any, Dict, Optional
 
 from meta.services.attendance_daily_result_calculator import recalculate_range
+
+logger = logging.getLogger(__name__)
 
 TABLE = 'attendance_exception_appeals'
 
@@ -168,6 +171,27 @@ def submit_appeal(
     }
 
 
+def _enqueue_recalc_failure(conn, tenant_id: int, appeal: Dict[str, Any],
+                            errors: list) -> None:
+    """P1-1 重算失败可见：按申诉单入队（单日失败不中断审批推进）。"""
+    from meta.services.hu_exception_service import HuExceptionService
+
+    dates = sorted({str(item.get('work_date')) for item in errors
+                    if item.get('work_date')})
+    detail = '; '.join('{0}: {1}'.format(item.get('work_date'), item.get('error'))
+                       for item in errors[:5])
+    logger.warning('[attendance] 申诉 %s 重算失败 %d 天: %s',
+                   appeal.get('id'), len(errors), detail)
+    HuExceptionService.from_any(conn).enqueue(
+        stage='attendance_recalc', error_code='ATTENDANCE_RECALC_FAILED',
+        error_message=detail or '考勤日结果重算失败',
+        org_id=tenant_id,
+        doc_type='attendance_exception_appeal', doc_id=appeal.get('id'),
+        payload={'employee_id': appeal.get('employee_id'), 'dates': dates,
+                 'errors': errors[:20]},
+        severity='medium')
+
+
 def approve_appeal(
     conn: sqlite3.Connection,
     tenant_id: int,
@@ -212,6 +236,33 @@ def approve_appeal(
     recalc = recalculate_range(
         conn, tenant_id, [appeal['employee_id']],
         appeal['work_date'], appeal['work_date'])
+    errors = recalc.get('errors') or []
+    if errors:
+        _enqueue_recalc_failure(conn, tenant_id, appeal, errors)
+
+    # P1-2 审批留痕：状态推进成功后写审计（对象类型用物理表名）
+    from meta.core.action_executor import AuditLogger
+    from meta.services.hu_exception_service import HuExceptionService, ensure_data_source
+
+    audit_logger = AuditLogger(ensure_data_source(conn))
+    audit_logger.set_user(user_id=approver_id, user_name='attendance_approval')
+    audit_ok = audit_logger.log(
+        TABLE, appeal_id, 'approve',
+        old_value={'status': appeal['status']},
+        new_value={'status': STATUS_APPROVED},
+        extra_data={'employee_id': appeal['employee_id'],
+                    'work_date': appeal['work_date'],
+                    'exception_type': appeal['exception_type'],
+                    'recalc_failed': len(errors)})
+    if not audit_ok:
+        HuExceptionService.from_any(conn).enqueue(
+            stage='audit', error_code='AUDIT_WRITE_FAILED',
+            error_message='审批审计写入失败',
+            org_id=tenant_id,
+            doc_type='attendance_exception_appeal', doc_id=appeal_id,
+            payload={'action': 'approve', 'recalc_failed': len(errors)},
+            severity='medium')
+
     return {
         'appeal_id': appeal_id,
         'new_status': STATUS_APPROVED,

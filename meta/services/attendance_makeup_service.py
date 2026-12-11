@@ -20,12 +20,15 @@
 """
 
 import calendar
+import logging
 import sqlite3
 from datetime import date, datetime
 from typing import Any, Dict, Optional, Tuple
 
 from meta.services.attendance_punch_service import record_punch
 from meta.services.attendance_daily_result_calculator import recalculate_range
+
+logger = logging.getLogger(__name__)
 
 TABLE = 'attendance_makeup_requests'
 ORIGIN_TYPE = 'MAKEUP_REQUEST'
@@ -341,6 +344,27 @@ def submit_makeup_request(
     }
 
 
+def _enqueue_recalc_failure(conn: sqlite3.Connection, tenant_id: int,
+                            request: Dict[str, Any], errors: list) -> None:
+    """P1-1 重算失败可见：按补签单入队（单日失败不中断审批推进）。"""
+    from meta.services.hu_exception_service import HuExceptionService
+
+    dates = sorted({str(item.get('work_date')) for item in errors
+                    if item.get('work_date')})
+    detail = '; '.join('{0}: {1}'.format(item.get('work_date'), item.get('error'))
+                       for item in errors[:5])
+    logger.warning('[attendance] 补签单 %s 重算失败 %d 天: %s',
+                   request.get('id'), len(errors), detail)
+    HuExceptionService.from_any(conn).enqueue(
+        stage='attendance_recalc', error_code='ATTENDANCE_RECALC_FAILED',
+        error_message=detail or '考勤日结果重算失败',
+        org_id=tenant_id,
+        doc_type='attendance_makeup_request', doc_id=request.get('id'),
+        payload={'employee_id': request.get('employee_id'), 'dates': dates,
+                 'errors': errors[:20]},
+        severity='medium')
+
+
 def approve_makeup_request(
     conn: sqlite3.Connection,
     tenant_id: int,
@@ -421,6 +445,33 @@ def approve_makeup_request(
     recalc = recalculate_range(
         conn, tenant_id, [request['employee_id']],
         request['work_date'], request['work_date'])
+    errors = recalc.get('errors') or []
+    if errors:
+        _enqueue_recalc_failure(conn, tenant_id, request, errors)
+
+    # P1-2 审批留痕：状态推进成功后写审计（对象类型用规格口径）
+    from meta.core.action_executor import AuditLogger
+    from meta.services.hu_exception_service import HuExceptionService, ensure_data_source
+
+    audit_logger = AuditLogger(ensure_data_source(conn))
+    audit_logger.set_user(user_id=approver_id, user_name='attendance_approval')
+    audit_ok = audit_logger.log(
+        'attendance_makeup_request', request_id, 'approve',
+        old_value={'status': request['status']},
+        new_value={'status': STATUS_APPROVED},
+        extra_data={'employee_id': request['employee_id'],
+                    'work_date': request['work_date'],
+                    'punch_record_id': punch_record_id,
+                    'recalc_failed': len(errors)})
+    if not audit_ok:
+        HuExceptionService.from_any(conn).enqueue(
+            stage='audit', error_code='AUDIT_WRITE_FAILED',
+            error_message='审批审计写入失败',
+            org_id=tenant_id,
+            doc_type='attendance_makeup_request', doc_id=request_id,
+            payload={'action': 'approve', 'recalc_failed': len(errors)},
+            severity='medium')
+
     return {
         'request_id': request_id,
         'new_status': STATUS_APPROVED,

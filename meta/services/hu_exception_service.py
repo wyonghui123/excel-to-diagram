@@ -10,6 +10,7 @@
 """
 
 import json
+import sqlite3
 from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import now_str
@@ -20,10 +21,62 @@ EXC_TABLE = 'hu_exceptions'
 PENDING_STATUSES = ('pending', 'retrying')
 
 
+class _ConnectionAdapter:
+    """把历史 sqlite3.Connection 适配为 DataSource 最小读写接口。
+
+    只覆盖异常队列 / 审计写入所需方法，不替代完整 DataSource。
+    """
+
+    in_transaction = False
+
+    def __init__(self, conn: sqlite3.Connection):
+        self._conn = conn
+
+    def query(self, sql: str, params=()) -> List[Dict[str, Any]]:
+        cur = self._conn.execute(sql, params or ())
+        cols = [item[0] for item in (cur.description or ())]
+        return [dict(zip(cols, row)) for row in cur.fetchall()]
+
+    def execute(self, sql: str, params=()):
+        return self._conn.execute(sql, params or ())
+
+    def insert(self, table: str, data: Dict[str, Any]):
+        keys = list(data.keys())
+        sql = 'INSERT INTO {0} ({1}) VALUES ({2})'.format(
+            table, ', '.join(keys), ', '.join('?' for _ in keys))
+        cur = self._conn.execute(sql, [data[key] for key in keys])
+        return getattr(cur, 'lastrowid', None)
+
+    def update(self, table: str, record_id: Any, data: Dict[str, Any]):
+        keys = list(data.keys())
+        sql = 'UPDATE {0} SET {1} WHERE id = ?'.format(
+            table, ', '.join('{0} = ?'.format(key) for key in keys))
+        return self._conn.execute(
+            sql, [data[key] for key in keys] + [record_id])
+
+    def commit(self) -> None:
+        self._conn.commit()
+
+
+def ensure_data_source(obj):
+    """把历史 sqlite3.Connection 适配为 DataSource 最小接口（幂等）。"""
+    if obj is None:
+        return None
+    if hasattr(obj, 'query') and hasattr(obj, 'insert'):
+        return obj
+    return _ConnectionAdapter(obj)
+
+
 class HuExceptionService:
     def __init__(self, ds):
         self.ds = ds
         self._exists: Optional[bool] = None
+        self._doc_cols: Optional[bool] = None
+
+    @classmethod
+    def from_any(cls, obj) -> 'HuExceptionService':
+        """兼容 `sqlite3.Connection` 调用方（生产路径一律传 DataSource）。"""
+        return cls(ensure_data_source(obj))
 
     def _table_exists(self) -> bool:
         if self._exists is None:
@@ -35,6 +88,17 @@ class HuExceptionService:
             except Exception:  # noqa: BLE001 - 探测失败按缺表处理
                 self._exists = False
         return self._exists
+
+    def _has_doc_columns(self) -> bool:
+        """v505 是否已给 hu_exceptions 增列 doc_type/doc_id（旧库降级为旧维度）。"""
+        if self._doc_cols is None:
+            try:
+                rows = self.ds.query('PRAGMA table_info(hu_exceptions)')
+                names = {str(row.get('name') or '') for row in rows}
+                self._doc_cols = {'doc_type', 'doc_id'} <= names
+            except Exception:  # noqa: BLE001 - 探测失败按旧库处理
+                self._doc_cols = False
+        return self._doc_cols
 
     # ------------------------------------------------------------------
     # 写入
@@ -48,16 +112,21 @@ class HuExceptionService:
                 hu_txn_id: Optional[int] = None,
                 payload: Optional[Dict[str, Any]] = None,
                 severity: str = 'high') -> Optional[int]:
-        """入队一条异常；同 (error_code, stage, hu_id, hu_txn_id) 的未决项去重。"""
+        """入队一条异常；同 (error_code, stage, hu_id, hu_txn_id, doc) 的未决项去重。"""
         if not self._table_exists():
             return None
-        existing = self.ds.query(
-            'SELECT id FROM hu_exceptions WHERE error_code = ? AND stage = ? '
-            'AND COALESCE(hu_id, -1) = COALESCE(?, -1) '
-            'AND COALESCE(hu_txn_id, -1) = COALESCE(?, -1) '
-            'AND status IN (?, ?)',
-            [error_code, stage, hu_id, hu_txn_id,
-             PENDING_STATUSES[0], PENDING_STATUSES[1]])
+        has_doc_cols = self._has_doc_columns()
+        sql = ('SELECT id FROM hu_exceptions WHERE error_code = ? AND stage = ? '
+               'AND COALESCE(hu_id, -1) = COALESCE(?, -1) '
+               'AND COALESCE(hu_txn_id, -1) = COALESCE(?, -1) ')
+        params: List[Any] = [error_code, stage, hu_id, hu_txn_id]
+        if has_doc_cols:
+            sql += ("AND COALESCE(doc_type, '') = COALESCE(?, '') "
+                    'AND COALESCE(doc_id, -1) = COALESCE(?, -1) ')
+            params += [doc_type, doc_id]
+        sql += 'AND status IN (?, ?)'
+        params += [PENDING_STATUSES[0], PENDING_STATUSES[1]]
+        existing = self.ds.query(sql, params)
         if existing:
             return int(existing[0]['id'])
         body = dict(payload or {})
@@ -67,7 +136,7 @@ class HuExceptionService:
             body.setdefault('doc_id', doc_id)
         if line_id is not None:
             body.setdefault('line_id', line_id)
-        exception_id = self.ds.insert('hu_exceptions', {
+        record = {
             'org_id': org_id,
             'hu_id': hu_id,
             'hu_txn_id': hu_txn_id,
@@ -78,7 +147,11 @@ class HuExceptionService:
             'status': 'pending',
             'last_error': error_message,
             'created_at': now_str(),
-        })
+        }
+        if has_doc_cols:
+            record['doc_type'] = doc_type
+            record['doc_id'] = doc_id
+        exception_id = self.ds.insert(EXC_TABLE, record)
         return int(exception_id or 0)
 
     # ------------------------------------------------------------------
