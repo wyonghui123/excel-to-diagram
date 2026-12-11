@@ -81,6 +81,13 @@ def _install(monkeypatch, ds, *, fail_action=None):
     monkeypatch.setattr(sar, '_get_data_source', lambda: ds)
     monkeypatch.setattr(sar, '_set_user_context', lambda: None)
     monkeypatch.setattr(bo_framework, 'execute', fake_execute)
+    # 幂等包裹在本文件是透传（真实去重语义见 test_sales_order_return_idempotency）
+    monkeypatch.setattr(sar, 'ensure_idempotency_table', lambda _ds: True)
+    monkeypatch.setattr(
+        sar, 'run_idempotent',
+        lambda _ds, _key, _fn, **_kw: {'status': 'executed',
+                                       'result': _fn(_ds),
+                                       'idem_key': _key})
 
     from meta.services.document_number_service import DocumentNumberService
     monkeypatch.setattr(DocumentNumberService, 'allocate_for',

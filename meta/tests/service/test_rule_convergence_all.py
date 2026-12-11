@@ -214,9 +214,9 @@ EXPECTED_SERIAL_STATES = (
 EXPECTED_SERIAL_TRANSITIONS = {
     'defined': ('in_stores', 'scrapped'),
     'in_stores': ('issued', 'in_transit', 'shipped', 'scrapped'),
-    'in_transit': ('in_stores', 'scrapped'),
+    'in_transit': ('in_stores', 'shipped', 'scrapped'),
     'issued': ('shipped', 'consumed', 'returned', 'scrapped'),
-    'shipped': ('scrapped',),
+    'shipped': ('in_stores', 'returned', 'scrapped'),
     'consumed': ('scrapped',),
     'returned': ('in_stores', 'scrapped'),
     'scrapped': (),
@@ -600,8 +600,8 @@ def test_org_scope_candidates_are_derived():
     required = required_org_scope_bos(registry_obj)
     assert required
     assert required.issubset(candidates)
-    assert len(required) == 43
-    # 43 项已声明对象全部来自推导，不存在 Python 常量清单
+    assert len(required) == 111
+    # 111 项已声明对象全部来自推导，不存在 Python 常量清单
     import meta.core.org_scope_validator as validator_module
     assert not hasattr(validator_module, 'REQUIRED_ORG_SCOPE_BOS')
 
@@ -733,7 +733,9 @@ def test_explain_permission_envelope(monkeypatch):
 
 
 def test_explain_approval_envelope(monkeypatch):
-    import meta.services.document_approval_service as approval_service
+    # rule_explainer 通过 hook 注册表解析审批解析器（跨层回调），
+    # 因此测试需替换 hook 实现而非 document_approval_service 模块属性。
+    from meta.core import hook_registry
 
     class _StubResolver:
         def __init__(self, data_source):
@@ -747,8 +749,8 @@ def test_explain_approval_envelope(monkeypatch):
                 'steps': [{'level': 1}],
             }
 
-    monkeypatch.setattr(
-        approval_service, 'DocumentApprovalResolver', _StubResolver)
+    monkeypatch.setitem(
+        hook_registry._HOOKS, 'document_approval.service', _StubResolver)
 
     from meta.core.rule_explainer import explain
     result = explain('purchase_order', 'approval', record_id=1)

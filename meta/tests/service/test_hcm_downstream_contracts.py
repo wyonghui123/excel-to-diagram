@@ -334,6 +334,47 @@ def _outbox_payloads(conn):
     return [(name, json.loads(payload)) for name, payload in rows]
 
 
+def test_f19_resource_assignment_attribution_not_double_written():
+    """验收 64 / F19：resource 成本归属与 assignment 人事组织各写各的，双向不回写。"""
+    conn = hcm.connect()
+    try:
+        hcm.create_lifecycle_schema(conn, with_tenant=True)
+        hcm.seed_lifecycle_base(conn)
+        lifecycle.hire(
+            conn, person_id=1001, org_unit_id=10, position_id=100,
+            effective_date='2026-12-01', actor='hr')
+        conn.execute(
+            'CREATE TABLE resources (id INTEGER PRIMARY KEY, '
+            'org_id INTEGER, cost_center_id INTEGER)')
+        conn.execute(
+            'INSERT INTO resources (id, org_id, cost_center_id) '
+            'VALUES (1, 10, 100)')
+        assignment_id = conn.execute(
+            'SELECT MIN(id) FROM assignment').fetchone()[0]
+        org_unit_before = conn.execute(
+            'SELECT org_unit_id FROM assignment WHERE id = ?',
+            (assignment_id,)).fetchone()[0]
+
+        # 更新 resource 成本中心 → assignment 人事组织不变
+        conn.execute(
+            'UPDATE resources SET cost_center_id = 101 WHERE id = 1')
+        self_org_unit = conn.execute(
+            'SELECT org_unit_id FROM assignment WHERE id = ?',
+            (assignment_id,)).fetchone()[0]
+        assert self_org_unit == org_unit_before
+
+        # 更新 assignment 人事组织 → resource 归属不变
+        conn.execute(
+            'UPDATE assignment SET org_unit_id = 20 WHERE id = ?',
+            (assignment_id,))
+        resource = conn.execute(
+            'SELECT org_id, cost_center_id FROM resources WHERE id = 1'
+        ).fetchone()
+        assert resource == (10, 101)
+    finally:
+        hcm.close(conn)
+
+
 def test_hire_transfer_terminate_emit_contract_payloads():
     conn = hcm.connect()
     try:

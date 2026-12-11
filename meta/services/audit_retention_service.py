@@ -48,7 +48,7 @@ def _open_ctx(ds, now: str) -> None:
 
 
 def _close_ctx(ds) -> None:
-    ds.execute('DELETE FROM %s WHERE id = 1' % PURGE_CTX_TABLE)
+    ds.delete(PURGE_CTX_TABLE, 1)
 
 
 def _delete_batch(ds, tenant_id: int, cutoff: str, limit: int) -> int:

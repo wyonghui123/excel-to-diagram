@@ -8,7 +8,7 @@
   2. `meta/scripts/init_menu_permissions.py` 的步骤 7.6.5 —— 每次启动收敛
 
 规则：
-  · 顶层只保留 14 个分组菜单（show_in_sidebar=1，parent_menu='')
+  · 顶层只保留 GROUPS 声明的分组菜单（show_in_sidebar=1，parent_menu=''；当前 16 个）
   · 其余菜单一律 show_in_sidebar=0，parent_menu=<所属分组>
   · 历史聚合 hub（master-data / pricing-* / user-permission / system /
     warehouse-execution）在子菜单被上提后置为 is_active=0，避免第三层
@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 import re
 
-#: 14 个顶层分组（dashboard 命中工作台；销售/采购复用既有声明菜单 code）
+#: 顶层分组（dashboard 命中工作台；销售/采购复用既有声明菜单 code）
 GROUPS = (
     {'code': 'dashboard', 'name': '工作台', 'sort': 0,
      'icon': 'Home', 'color': '#3b82f6'},
@@ -37,6 +37,12 @@ GROUPS = (
      'icon': 'SetUp', 'color': '#8b5cf6'},
     {'code': 'party-master', 'name': '客商主数据', 'sort': 60,
      'icon': 'User', 'color': '#14b8a6'},
+    # [v501 2026-12-11] HCM 域拆两个顶层分组：人事主体 vs 考勤假勤，
+    #   与 BO 前缀、权限集（HR 专员 / 考勤专员）天然对齐
+    {'code': 'hr-core', 'name': '人事管理', 'sort': 65,
+     'icon': 'User', 'color': '#2563eb'},
+    {'code': 'time-attendance', 'name': '考勤与假勤', 'sort': 66,
+     'icon': 'Timer', 'color': '#8b5cf6'},
     {'code': 'material-bom', 'name': '物料与BOM', 'sort': 70,
      'icon': 'Goods', 'color': '#22c55e'},
     {'code': 'location-warehouse-unit', 'name': '位置与仓储单元', 'sort': 80,
@@ -56,6 +62,15 @@ GROUP_CODES = frozenset(g['code'] for g in GROUPS)
 
 #: BO 前缀 → 分组（有序；先命中先得）
 _BO_RULES = (
+    # [v501 2026-12-11] HCM 域规则必须排在 finance-resource-master 之前：
+    #   后者把 employee|person_profile 归到 L4「财务与资源主数据」
+    ('hr-core', (
+        r'^(employee|employment|probation|position|job_|person_|dependent|'
+        r'background_check|qualification_|occupational_health|mobility_|'
+        r'repatriation_|recertification_|journey_task|external_worker|'
+        r'external_work_order|gig_assignment|assignment)',
+    )),
+    ('time-attendance', (r'^(attendance_|absence_|overtime_|comp_time)',)),
     ('pricing-center', (
         r'^(rate_|calc_|pricing_)',
         r'^(factor_catalog|key_schema|lookup_sequence|exclusion_group|'
@@ -124,6 +139,8 @@ _MENU_OVERRIDES = {
     'integration-imports': 'platform-integration',
     'rule-center': 'platform-integration',
     'business-config': 'platform-integration',
+    # [v501 2026-12-11] 员工自助门户（custom_page，路由为前端静态 /self-service/*）
+    'hr-self-service': 'hr-core',
 }
 
 #: 历史聚合 hub：子菜单上提后自身置 is_active=0（避免三层）
@@ -179,7 +196,7 @@ def _columns(conn, table):
 
 
 def ensure_groups(conn):
-    """创建/校正 14 个分组菜单。返回新建数量。"""
+    """创建/校正 GROUPS 中的分组菜单。返回新建数量。"""
     cols = _columns(conn, 'menus')
     created = 0
     for group in GROUPS:
@@ -217,7 +234,7 @@ def ensure_groups(conn):
 
 
 def apply_layering(conn, dry_run=False):
-    """把全部菜单归位到 14 个分组。返回统计 dict。"""
+    """把全部菜单归位到 GROUPS 分组。返回统计 dict。"""
     if not _columns(conn, 'menus'):
         return {'skipped': 'menus table missing'}
 

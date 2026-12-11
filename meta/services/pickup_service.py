@@ -25,7 +25,13 @@ from typing import Any, Dict, Iterable, List, Optional
 from meta.core.change_event_emitter import ChangeEventEmitter
 from meta.core.derived_rollup import RollupSpec
 from meta.core.derived_rollup import recompute as rollup_recompute
-from meta.core.fulfillment_qty_materializer import shadow_compare
+from meta.core.fulfillment_qty_materializer import (
+    MODE_APPLY,
+    current_mode,
+    recompute_line,
+    shadow_compare,
+)
+from meta.core.fulfillment_source_profile import CHANNEL_BY_FULFILLMENT_TYPE
 from meta.core.fulfillment_source_profile import FulfillmentProfileError
 from meta.core.fulfillment_source_profile import resolve_profile
 from meta.core.state_action import apply_state
@@ -47,13 +53,7 @@ FULFILLED_STATES = frozenset({'fulfilled', 'delivered', 'picked_up'})
 CANCELLED_STATES = frozenset({'cancelled'})
 INITIAL_STATES = frozenset({'pending'})
 PLANNED_STATES = frozenset({'allocated', 'released'})
-#: [P2] 旧单没有 execution_channel 列，按 fulfillment_type 还原通道
-CHANNEL_BY_FULFILLMENT_TYPE = {
-    'delivery': 'ship',
-    'pickup': 'pickup',
-    'onsite': 'onsite',
-    'remote': 'remote',
-}
+#: [P2] 旧单没有 execution_channel 列，按 fulfillment_type 还原通道（定义在 profile 模块）
 
 
 class PickupError(ValueError):
@@ -217,6 +217,7 @@ class PickupService:
             # 重放先于余量校验：首次已把数量计入 qty_fulfilled，再校验会误报超量
             return self._snapshot(header['id'], pickle=replay, idempotent=True)
         items = self._validate_items(header['id'], parsed)
+        apply_mode = current_mode() == MODE_APPLY
 
         now = picked_at or _now()
         emitter = ChangeEventEmitter(self.ds, OBJECT_TYPE, logger_=logger)
@@ -235,13 +236,20 @@ class PickupService:
                     'created_by': operator_id,
                 })
                 total = self._sum_picked(pickup['id'], item['line_id'])
-                self._update_line_fulfilled(item['line_id'], total, now)
+                self._update_line_fulfilled(item['line_id'], total, now,
+                                            write_qty=not apply_mode)
+                if apply_mode:
+                    # apply 期：数量唯一写入口是物化器，同事务内回写
+                    recompute_line(self.ds, item['line_id'],
+                                   reason='pickup_confirm', write=True)
             self._refresh_pickup_after_confirm(pickup, now, operator_id)
             self._derive_order_status(header['id'])
 
-        # P1 影子比对：旧写路径已回写 qty_fulfilled，这里只读重算对账、不写库
-        shadow_compare(self.ds, [item['line_id'] for item in items],
-                       reason='pickup_confirm')
+        # P1 影子期：旧写路径已回写 qty_fulfilled，这里只读重算对账、不写库；
+        # apply 期数量已由物化器回写，无需再比对。
+        if not apply_mode:
+            shadow_compare(self.ds, [item['line_id'] for item in items],
+                           reason='pickup_confirm')
 
         for item, key in zip(items, keys):
             emitter.emit(item['line_id'], 'pickup_confirmed',
@@ -419,20 +427,20 @@ class PickupService:
         return float(rows[0]['picked'] or 0) if rows else 0.0
 
     def _update_line_fulfilled(self, line_id: Any, total: float,
-                               now: str) -> None:
+                               now: str, write_qty: bool = True) -> None:
         """核销后把流水汇总写回履约行；状态迁移走 YAML transitions（§6.2 D）。
 
         部分核销 → partially_fulfilled（partial），全部核销 → fulfilled（complete）；
         数量口径仍以流水 SUM 为准，不经状态机累加。
+        `write_qty=False`（apply 模式）时数量由物化器统一回写，这里只推状态。
         """
         line = self._require_line(line_id)
         requested = float(line.get('qty_requested') or 0)
         cancelled = float(line.get('qty_cancelled') or 0)
         open_qty = requested - cancelled
-        fields = {
-            'qty_fulfilled': total,
-            'picked_up_at': line.get('picked_up_at') or now,
-        }
+        fields = {'picked_up_at': line.get('picked_up_at') or now}
+        if write_qty:
+            fields['qty_fulfilled'] = total
         if _qty_equal(total, open_qty) or total > open_qty:
             action, target = 'complete', 'fulfilled'
         elif total > QTY_EPS:

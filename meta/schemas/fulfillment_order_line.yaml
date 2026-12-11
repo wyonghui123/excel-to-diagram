@@ -129,6 +129,64 @@ fields:
       relation: sales_order_line
       multiple: false
 
+  # [v495/F17] 行级多态来源（legacy 销售订单行 = sales_order_line）
+  - id: source_line_object_type
+    name: 行来源对象类型
+    type: string
+    db_column: source_line_object_type
+    nullable: true
+    description: 多态行来源对象类型（legacy 销售订单行 = sales_order_line）
+    enum_values:
+      - value: sales_order_line
+        label: 销售订单行
+        color: primary
+        category: active
+        is_initial: true
+      - value: transfer_order_line
+        label: 调拨单行
+        color: info
+        category: active
+      - value: sales_return_line
+        label: 销售退货单行
+        color: warning
+        category: active
+      - value: service_order_line
+        label: 服务工单行
+        color: info
+        category: active
+    value_help:
+      source:
+        type: enum
+        enum_type_id: fulfillment_source_line_object_type
+        sort_by: sort_order
+    semantics:
+      meaning: 行来源对象类型
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 行来源对象类型
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+
+  - id: source_line_id
+    name: 行来源对象ID
+    type: integer
+    db_column: source_line_id
+    nullable: true
+    description: 多态行来源对象主键（与行来源类型同空或同非空）
+    semantics:
+      meaning: 行来源对象主键
+      readonly_always: true
+      filterable: true
+      filter_type: number
+      filter_label: 行来源对象ID
+      filter_scope: local
+    ui:
+      widget: number
+      editable: false
+
   - id: parent_line_id
     name: 父履约行
     type: integer
@@ -256,21 +314,27 @@ fields:
       multiple: false
       clearable: true
 
-  # 批次/序列号维度：lot 主数据对象尚未落地，先存整数，不声明 relation
+  # 批次维度：引用批次主数据（承诺批次，可空）；数量口径不受批次影响（§17.1）
   - id: lot_id
     name: 批次
     type: integer
     db_column: lot_id
     nullable: true
-    description: 批次/序列号维度（批次管理物料必填；lot 对象落地前仅存整数）
+    description: 承诺批次（引用 batches；非批次管理物料为空，建行时校验存在性）
     semantics:
-      meaning: 批次/序列号
+      meaning: 承诺批次
+      display:
+        type: association
+        target_type: batch
+        display_field: batch_no
       filterable: true
-      filter_type: number
+      filter_type: relation
       filter_label: 批次
       filter_scope: local
     ui:
-      widget: number
+      widget: select
+      relation: batch
+      multiple: false
       clearable: true
 
   # C. 数量（核心不变式，服务层强校验）
@@ -342,6 +406,23 @@ fields:
         decimal_places: 4
     semantics:
       meaning: 已完成数量
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+
+  # [v495/F18] 建行敞口快照：来源行数量 − 有效在建量；仅创建时由服务层计算
+  - id: open_qty_at_build
+    name: 建行敞口快照
+    type: number
+    db_column: open_qty_at_build
+    nullable: true
+    description: 建行时来源行敞口快照（仅创建时写入，之后只读；非销售来源为空）
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      meaning: 建行敞口快照
       readonly_always: true
     ui:
       widget: number
@@ -673,9 +754,9 @@ fields:
     type: integer
     db_column: packing_unit_id
     nullable: true
-    description: 包裹/装箱单元（可空；SP6 与实装数量对账）
+    description: 最近一次装箱缓存（真源 = handling_units；仅追溯，不参与数量 / 状态派生）
     semantics:
-      meaning: 包裹/装箱单元
+      meaning: 最近一次装箱缓存
       readonly_always: true
       display:
         type: association
@@ -964,6 +1045,9 @@ indexes:
     name: uidx_fulfillment_order_line_no
   - fields: [order_line_id]
     name: idx_fulfillment_order_line_order_line
+  # [v495] 多态行来源反查
+  - fields: [source_line_object_type, source_line_id]
+    name: idx_fulfillment_order_line_source
   - fields: [status]
     name: idx_fulfillment_order_line_status
   - fields: [location_id]

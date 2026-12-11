@@ -81,6 +81,8 @@ class LifecycleMixin:
         self._validate_amounts(header, lines)
         self._validate_exchange_rate(header)
         self._validate_return_credit_limit(header, lines)
+        # R-VI-55：提交时即校验供应商发票号（红字/调整单豁免）
+        self._validate_supplier_invoice_no(header)
 
         result = self.match(invoice_id, user_name=user_name)
         if result.get('match_status') == MATCH_EXCEPTION:
@@ -116,6 +118,11 @@ class LifecycleMixin:
             if not lines:
                 raise VendorInvoiceError('采购发票至少需要一行明细', 'VI_EMPTY', 'lines')
             self._validate_exchange_rate(header)
+            # W12 过账策略：发票号必填 / 期间窗口 / 供应商启用（R-VI-55/56/57）
+            self._validate_supplier_invoice_no(header)
+            self._validate_posting_window(
+                header.get('posting_date') or header.get('invoice_date'), header)
+            self._validate_supplier_active(header)
             return {'lines': lines}
 
         def work(header: Dict[str, Any], context: Dict[str, Any]):

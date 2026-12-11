@@ -247,7 +247,7 @@ class BatchSelectionService:
     def _enqueue_mrsl_short(self, org_id: Any, rows: List[Dict[str, Any]],
                             threshold: int, as_of: Any = None) -> None:
         """warn 模式：剩余保质期不足的候选入队，不影响入选结果。"""
-        from meta.services.hu_exception_service import HuExceptionService
+        from meta.core.exception_queue import HuExceptionService
         service = HuExceptionService(self.ds)
         for row in rows:
             remaining = remaining_shelf_life_days(row.get('expiry_date'), as_of)

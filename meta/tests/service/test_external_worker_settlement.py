@@ -25,6 +25,7 @@ from meta.tests.factories.external_worker_settlement_fixture import (
     seed_rate_card_line,
     seed_timesheet,
     seed_timesheet_line,
+    seed_time_entry,
     seed_work_order,
     set_timesheet_period,
     set_timesheet_status,
@@ -93,10 +94,19 @@ class ExternalWorkerSettlementTest(unittest.TestCase):
                 work_date DATETIME NOT NULL,
                 hours REAL NOT NULL DEFAULT 0,
                 ot_hours REAL DEFAULT 0,
+                labor_type VARCHAR(20),
+                time_entry_id INTEGER,
                 task_desc TEXT,
                 approver_id INTEGER,
                 created_at DATETIME,
                 updated_at DATETIME,
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE time_entries (
+                id INTEGER PRIMARY KEY,
+                work_date DATETIME NOT NULL,
+                minutes INTEGER NOT NULL,
+                labor_type VARCHAR(20),
                 tenant_id INTEGER NOT NULL DEFAULT 1
             );
             CREATE TABLE rate_card_lines (
@@ -248,6 +258,56 @@ class ExternalWorkerSettlementTest(unittest.TestCase):
         result = self._approve()
         self.assertTrue(result['approved'])
         self.assertEqual(result['total_hours'], 39.0)
+
+    # ── 验收 40：混编桥 time_entry 恒等 ──────────────────────────────────
+    def _bridge_line(self, entry_id=301, hours=8, labor_type='work'):
+        clear_timesheet_lines(self.conn)
+        seed_timesheet_line(self.conn, line_id=151, hours=hours,
+                            labor_type=labor_type, time_entry_id=entry_id)
+
+    def test_approve_timesheet_bridge_passes_when_time_entry_matches(self):
+        seed_time_entry(self.conn)
+        self._bridge_line()
+
+        result = self._approve()
+
+        self.assertTrue(result['approved'])
+        self.assertEqual(result['total_hours'], 8.0)
+
+    def test_approve_timesheet_bridge_rejects_hours_mismatch(self):
+        seed_time_entry(self.conn, minutes=240)
+        self._bridge_line(hours=8)
+
+        with self.assertRaises(svc.ExternalWorkerSettlementError) as ctx:
+            self._approve()
+        self.assertEqual(ctx.exception.code,
+                         'WORKER_TIMESHEET_TIME_ENTRY_MISMATCH')
+
+    def test_approve_timesheet_bridge_rejects_missing_time_entry(self):
+        self._bridge_line(entry_id=999)
+
+        with self.assertRaises(svc.ExternalWorkerSettlementError) as ctx:
+            self._approve()
+        self.assertEqual(ctx.exception.code,
+                         'WORKER_TIMESHEET_TIME_ENTRY_MISSING')
+
+    def test_approve_timesheet_bridge_rejects_labor_type_mismatch(self):
+        seed_time_entry(self.conn, labor_type='travel')
+        self._bridge_line(labor_type='work')
+
+        with self.assertRaises(svc.ExternalWorkerSettlementError) as ctx:
+            self._approve()
+        self.assertIn('工时类型', ctx.exception.message)
+
+    def test_approve_timesheet_bridge_does_not_backfill_labor_type(self):
+        seed_time_entry(self.conn, labor_type='travel')
+        self._bridge_line(labor_type=None)
+
+        self._approve()
+
+        line = self.ds.query(
+            'SELECT labor_type FROM timesheet_lines WHERE id = 151')[0]
+        self.assertIsNone(line['labor_type'])
 
     # ── 结算单生成 ──────────────────────────────────────────────────────
     def _approved_two_timesheets(self):

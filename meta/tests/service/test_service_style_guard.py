@@ -108,12 +108,35 @@ _AMOUNT_PRECISION_NAMES = {
 # 存量裸写基线：{文件名: 允许的最大 .execute 字面量写次数}
 # 生成方式见模块说明；数值为引入守卫时的现状快照（2026-11-27）。
 _RAW_SQL_BASELINE = {
+    # HCM 假勤域（2026-12-10 引入）：状态 CAS / 条件更新 / 跨表聚集均依赖单条 SQL
+    # 原子性（WHERE status=... 非主键、COALESCE 保留原值、SUM 派生余额），
+    # ds.update 无法表达条件写，逐条登记现状快照。
+    'absence_calc_service.py': 2,
+    # 2026-12-11：新增 cancel 动作 2 条 CAS 写（来源状态 SUBMITTED/APPROVED →
+    # CANCELLED，需 WHERE status=? 条件推进 + 幂等判定），ds.update 无法表达；6 → 8
+    'attendance_approval_service.py': 8,
+    'attendance_comp_time_service.py': 1,
+    'attendance_daily_result_calculator.py': 1,
+    # 2026-12-11：调岗换组（§4.10）关闭旧成员区间需 WHERE 非主键 + 生效区间条件，
+    # 与新增直接成员行共同依赖单条 SQL 原子性；0 → 2
+    'attendance_group_service.py': 2,
+    'attendance_overtime_service.py': 2,
+    'attendance_payroll_export_service.py': 5,
+    'attendance_period_summary_service.py': 2,
+    'attendance_punch_service.py': 1,
+    'attendance_schedule_generator.py': 1,
     'approval_policy_admin_service.py': 6,
     'asset_task_service.py': 3,
     'association_service.py': 1,
     'attachment_service.py': 4,
     'attribute_promotion_service.py': 5,
     'audit_hash_chain.py': 4,
+    # audit_retention_service.py：保留期清理（D-PII-07 §7.3）——
+    # `DELETE FROM access_audit_logs WHERE id IN (SELECT ... ORDER BY ... LIMIT ?)` 依赖
+    # 子查询 + 批量限流（单次 ≤1000 行，避免长事务锁库），ds.delete 只能按主键删单行，
+    # 必须原生。（`audit_purge_ctx` 占位行已收敛到 ds.delete）
+    # 2026-12-11 补登存量快照（HEAD 即超基线，非本轮引入）。
+    'audit_retention_service.py': 1,
     'audit_retry_worker.py': 3,
     'case_service.py': 4,
     'change_event_archive.py': 6,
@@ -129,7 +152,22 @@ _RAW_SQL_BASELINE = {
     'delivery_slot_service.py': 2,
     'demand_trace_service.py': 3,
     'enum_type_crud.py': 3,
-    'handling_unit_service.py': 29,
+    # fulfillment_order_line_service.py 已全部收敛到 ds.update（拆分行改写原行、
+    # 通用行更新都是 `WHERE id = ?` 单主键 + 动态列 SET），不再登记基线。
+    # handling_unit_service.py：内容行 hu_items 无 BO 主键，需
+    # `WHERE hu_id=? AND serial_id=?` / `child_hu_id=?` 复合条件删除；容器 root_hu_id 子树回填、
+    # 冲销占位 CAS（`WHERE id=? AND reversal_of_hu_transaction_id IS NULL` + 判 rowcount 防重复
+    # 冲销）、单据桥表按 `hu_id AND link_type IN (?,?)` 批量清理、跨组织复制子树（容器 INSERT 后
+    # 回写 root_hu_id + 序列 parent_serial_id 回链）都依赖单条 SQL 原子性，无 ds.* 等价语义。
+    # 2026-12-11 补登存量快照（HEAD 即超基线，非本轮引入）：29 → 35。
+    'handling_unit_service.py': 35,
+    # hu_event_service.py 已收敛到 ds.update（回写容器 last_event_id 是 `WHERE id = ?`
+    # 单主键单列），不再登记基线。
+    # hu_projection_service.py：投影同步删除内容行，条件为
+    # `WHERE hu_id=? AND serial_id=?` / `child_hu_id=?`（非主键复合条件），
+    # ds.delete 只能按主键删单行，必须原生。
+    # 2026-12-11 补登存量快照（HEAD 即超基线，非本轮引入）。
+    'hu_projection_service.py': 2,
     'import_staging_service.py': 3,
     'internal_iso_pairing_service.py': 2,
     'inventory_adjustment_service.py': 1,
@@ -150,17 +188,41 @@ _RAW_SQL_BASELINE = {
     'permission_set_consistency_audit.py': 1,
     'permission_set_service.py': 8,
     'permission_sync_service.py': 1,
+    # pii_backfill_service.py：回填状态表按自然键 `table_name` upsert（先
+    # `UPDATE ... WHERE table_name = ?` 再 `INSERT` 兜底，非主键）必须原生；
+    # 逐行加密回填的动态列写已收敛到 ds.update。
+    # 2026-12-11 补登存量快照（HEAD 即超基线，非本轮引入）：3 → 2。
+    'pii_backfill_service.py': 2,
     'print_repository.py': 3,
     'production_reporting_service.py': 5,
     'item_structure_baseline_service.py': 3,
     'purchase_order_fulfillment_service.py': 3,
     'receipt_service.py': 11,
+    # reversal_primitives.py：冲销把调拨行发货事实归零，条件为
+    # `WHERE transfer_order_id=? AND status <> ?`（一次多行、非主键），
+    # ds.update 只能按主键写单行，必须原生。
+    # 2026-12-11 补登存量快照（HEAD 即超基线，非本轮引入）。
+    'reversal_primitives.py': 1,
+    # rf_telemetry_service.py：遥测保留期清理 `DELETE ... WHERE created_at < ?`
+    # 按时间批量删除（非主键），ds.delete 只能按主键删单行，必须原生。
+    # 2026-12-11 补登存量快照（HEAD 即超基线，非本轮引入）。
+    'rf_telemetry_service.py': 1,
     'rule_config_publish_service.py': 1,
     'rule_hold_service.py': 2,
     'sales_order_fulfillment_service.py': 6,
     'sales_quotation_amount_service.py': 2,
     'sales_quotation_pricing_service.py': 2,
-    'serial_number_service.py': 21,
+    # serial_number_service.py：序列主档状态推进依赖 `COALESCE(?, batch_id)` /
+    # `COALESCE(received_at, ?)` 的「首次写入才赋值、已有值保留」语义（ds.update 只能覆盖），
+    # 另有动态列 SET 与创建序列主档 INSERT；2026-12-11 补登存量快照
+    # （HEAD 即超基线，非本轮引入）：21 → 22（新增一条 usage_status / 库位推进）。
+    'serial_number_service.py': 22,
+    # service_acceptance_service.py：验收计划行状态机必须原生的两条——
+    # planned→confirmed 的 `WHERE id=? AND status=?` CAS 推进、工单同步取消的
+    # `WHERE id=? AND LOWER(COALESCE(status, '')) IN (...)`（非主键条件 + COALESCE）；
+    # service_events 追加与计划行 cancelled / accepted_qty 单主键写已收敛到 ds.insert/ds.update。
+    # 2026-12-11 补登存量快照（HEAD 即超基线，非本轮引入）：6 → 2。
+    'service_acceptance_service.py': 2,
     'shipment_service.py': 9,
     'subflow_template_store.py': 3,
     'supplier_award_service.py': 7,

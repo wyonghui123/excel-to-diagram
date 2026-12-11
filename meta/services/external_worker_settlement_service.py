@@ -132,8 +132,12 @@ def _default_data_source():
 
 
 # ── 工时审批（ApproveTimesheet） ─────────────────────────────────────────
-def _validate_timesheet_lines(lines, period_start, period_end):
-    """工时行完整性 + 期间归属校验，返回聚合工时与周工时。"""
+def _validate_timesheet_lines(lines, period_start, period_end, ds=None):
+    """工时行完整性 + 期间归属 + time_entry 恒等校验，返回聚合工时与周工时。
+
+    验收 40：``timesheet_line.time_entry_id`` 有值时，日期 / 工时 / 工时类型
+    必须与源 ``time_entries`` 行一致，拒绝任何独立篡改。
+    """
     if not lines:
         raise ExternalWorkerSettlementError(
             'WORKER_TIMESHEET_LINES_EMPTY', '工时单没有明细行，无法审批', 422)
@@ -160,6 +164,44 @@ def _validate_timesheet_lines(lines, period_start, period_end):
                 'WORKER_TIMESHEET_DATE_OUT_OF_PERIOD',
                 '工时日期晚于结算期间: %s' % work_date.isoformat(), 422)
         line_hours = float(hours) + float(ot_hours)
+        entry_id = line.get('time_entry_id')
+        if entry_id not in (None, '', 0):
+            if ds is None:
+                raise ExternalWorkerSettlementError(
+                    'WORKER_SETTLEMENT_DATA_SOURCE_UNAVAILABLE',
+                    '缺少数据源，无法校验工时来源', 503)
+            rows = _tenant_scoped_query(
+                ds,
+                'SELECT id, work_date, minutes, labor_type FROM time_entries '
+                'WHERE id = ?',
+                [entry_id], 'time_entries')
+            entry = rows[0] if rows else None
+            if entry is None:
+                raise ExternalWorkerSettlementError(
+                    'WORKER_TIMESHEET_TIME_ENTRY_MISSING',
+                    '工时行引用的 time_entry 不存在: %s' % entry_id, 422)
+            entry_date = _as_date(entry.get('work_date'))
+            if entry_date != work_date:
+                raise ExternalWorkerSettlementError(
+                    'WORKER_TIMESHEET_TIME_ENTRY_MISMATCH',
+                    '工时行日期与 time_entry 不一致: %s vs %s'
+                    % (work_date.isoformat(),
+                       entry_date.isoformat() if entry_date else ''),
+                    422)
+            entry_hours = float(entry.get('minutes') or 0) / 60.0
+            if abs(line_hours - entry_hours) > 1e-4:
+                raise ExternalWorkerSettlementError(
+                    'WORKER_TIMESHEET_TIME_ENTRY_MISMATCH',
+                    '工时行 %s 与 time_entry %s 工时不一致（%s vs %s 小时）'
+                    % (line.get('id'), entry_id, line_hours, entry_hours), 422)
+            line_labor = line.get('labor_type')
+            entry_labor = entry.get('labor_type')
+            if (line_labor not in (None, '') and entry_labor not in (None, '')
+                    and str(line_labor) != str(entry_labor)):
+                raise ExternalWorkerSettlementError(
+                    'WORKER_TIMESHEET_TIME_ENTRY_MISMATCH',
+                    '工时类型与 time_entry 不一致: %s vs %s'
+                    % (line_labor, entry_labor), 422)
         total_hours += line_hours
         week = work_date.isocalendar()[:2]
         week_totals[week] = week_totals.get(week, 0.0) + line_hours
@@ -200,7 +242,7 @@ def approve_timesheet(timesheet_id, *, actor: str = '', data_source=None) -> Dic
     period_end = _as_date(timesheet.get('period_end'))
     lines = _load_timesheet_lines(ds, timesheet.get('id'))
     total_hours, week_totals = _validate_timesheet_lines(
-        lines, period_start, period_end)
+        lines, period_start, period_end, ds)
 
     work_order = _load_work_order(ds, timesheet.get('external_work_order_id'))
     if work_order is None:

@@ -40,6 +40,11 @@ PROJECTION_WRITERS = {
     ('handling_units', 'tracking_no'): {'handling_unit_service.py'},
     # 只读投影：SoR 是 handling_unit_items.delivery_line_id，禁止任何服务写
     ('delivery_lines', 'hu_no'): set(),
+    # [§17] 批次 / 序列号执行快照：SoR 是批次台账与 serial_transactions，
+    # 仅允许售后补发单（case_service_grc：按案例行生成补发交付行，
+    # 发运确认时仍由 shipment_service 重新校验 batch / SN）
+    ('delivery_lines', 'lot_no'): {'case_executors/case_service_grc.py'},
+    ('delivery_lines', 'serial_no'): {'case_executors/case_service_grc.py'},
 }
 
 _UPDATE_RE = re.compile(

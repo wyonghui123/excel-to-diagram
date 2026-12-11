@@ -14,6 +14,7 @@
   · R-RET-8 累计退货量由 `sales_order_line` 守卫兜底，本模块不重复累计算术。
 """
 
+import hashlib
 import logging
 import re
 import uuid
@@ -22,6 +23,8 @@ from datetime import date as _date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
+from meta.core import idempotency as idem
+from meta.core.task_idempotency import ensure_idempotency_table, run_idempotent
 from meta.services.sales_order_amount_service import (
     DEFAULT_DECIMALS,
     compute_line_amounts,
@@ -262,6 +265,25 @@ def build_return_line_data(source_line: Dict[str, Any], *,
     return data
 
 
+def _derive_return_idem_key(order_id: Any, return_date: Any,
+                            specs: List[Dict[str, Any]]) -> str:
+    """内容指纹派生键：同源单 + 同日期 + 同行/数量/处置 → 同键。
+
+    客户端未传 `Idempotency-Key` 时使用，保证重复点击不产生第二张退货单
+    （spec-reversal-exception-hardening §4 P0-2）。
+    """
+    canonical = '|'.join(
+        '%s:%s:%s' % (s.get('source_line_id') or s.get('line_id'),
+                      s.get('qty'), s.get('disposition'))
+        for s in sorted(specs,
+                        key=lambda s: str(s.get('source_line_id')
+                                          or s.get('line_id'))))
+    digest = hashlib.sha1(canonical.encode('utf-8')).hexdigest()[:12]
+    return idem.build_key('sales_return',
+                          '%s.%s.%s' % (int(order_id),
+                                        return_date or 'none', digest))
+
+
 def create_sales_return_handler(params: Dict[str, Any],
                                 context=None) -> Dict[str, Any]:
     """BO Action：`sales_order.create_return`（原销售订单 → 退货订单 + 计划行）。"""
@@ -378,10 +400,17 @@ def create_sales_return_handler(params: Dict[str, Any],
         'header_surcharge_amount': 0,
     })
 
-    created: Dict[str, Any] = {'order_id': None, 'order_no': order_no,
-                               'lines': []}
-    try:
-        with _transaction(ds):
+    idem_key = (params.get('_idempotency_key')
+                or _derive_return_idem_key(source_order_id, return_date, specs))
+    fingerprint = idem.fingerprint_payload({
+        'order_id': source_order_id,
+        'return_date': return_date,
+        'lines': specs,
+    })
+    ensure_idempotency_table(ds)
+
+    def _apply(_ds):
+        with _transaction(_ds):
             order_result = bo_framework.execute(
                 'sales_order', 'crud_create', header_data)
             if not order_result or not order_result.success:
@@ -390,7 +419,8 @@ def create_sales_return_handler(params: Dict[str, Any],
                           % getattr(order_result, 'message', '未知错误'),
                           'RETURN_CREATE_FAILED'))
             order_id = (order_result.data or {}).get('id')
-            created['order_id'] = order_id
+            created: Dict[str, Any] = {'order_id': order_id,
+                                       'order_no': order_no, 'lines': []}
 
             for seq, item in enumerate(planned, start=1):
                 line_data = dict(item['data'], order_id=order_id,
@@ -432,13 +462,30 @@ def create_sales_return_handler(params: Dict[str, Any],
                     'qty': line_data['qty'],
                     'unit_price': line_data['unit_price'],
                 })
+        return _ok(created, '已生成退货订单 %s' % order_no)
+
+    # 写入失败（_ActionAbort / 守卫异常）必须让 run_idempotent 整体回滚：
+    # 幂等键不落库，客户端可用同键安全重试。
+    try:
+        outcome = run_idempotent(
+            ds, idem_key,
+            lambda _ds: {'fingerprint': fingerprint, 'payload': _apply(_ds)},
+            scope=idem.SCOPE_HTTP)
     except _ActionAbort as exc:
         return exc.result
     except Exception as exc:  # noqa: BLE001 - 守卫 / 金额错误统一回滚
-        logger.error('[sales_return] 建单失败: %s', exc)
+        logger.exception('[sales_return] 建单失败')
         return _fail('创建退货订单失败: %s' % exc, 'RETURN_CREATE_FAILED')
 
-    return _ok(created, '已生成退货订单 %s' % order_no)
+    stored = outcome.get('result') or {}
+    if outcome.get('status') == 'duplicate':
+        if stored.get('fingerprint') and stored['fingerprint'] != fingerprint:
+            return _fail('幂等键已用于不同退货请求', idem.KEY_REUSED)
+        payload = dict(stored.get('payload') or {})
+        if isinstance(payload.get('data'), dict):
+            payload['data']['already_applied'] = True
+        return payload or _fail('退货创建失败', 'RET_CREATE_FAILED')
+    return stored.get('payload') or _fail('退货创建失败', 'RET_CREATE_FAILED')
 
 
 def returnable_lines_handler(params: Dict[str, Any],
@@ -536,6 +583,8 @@ def returnable_lines_handler(params: Dict[str, Any],
 
 RETURN_DOC_TYPE = 'sales_return'
 RETURN_SOURCE_DOC_TYPE = 'sales_order_return'
+#: 处置过账事件键前缀（单点构造，见 `_disposition_event_key`）
+RETURN_DISPOSITION_EVENT = 'sales_order.return_disposition'
 _RETURN_CATEGORIES = ('return',)
 _RECEIVABLE_STATUSES = ('confirmed',)
 _CANCELLABLE_STATUSES = ('draft', 'confirmed')
@@ -662,10 +711,10 @@ def _line_quantities(ds, order_id: Any, line_id: Any) -> Dict[str, Decimal]:
 def _posted_by_disposition(ds, line_id: Any) -> Dict[str, Decimal]:
     """退货行已处置量（按处置类型分组），反向过账按原分录扣减。
 
-    段守卫要求自有段 sales_order_line_id 必须为 0，故分录取证落在
-    remark（`return_disposition=<disp>;so_line=<id>`）上。
+    段守卫禁止自有段携带 sales_order_line_id（G8），故分录取证落在
+    `source_doc_type='sales_order_return'` + `source_line_id='<line_id>:<index>'`
+    上；不再依赖 remark 文案（remark 仅用于还原处置类型）。
     """
-    marker = '%s%%;so_line=%s' % (_DISPOSITION_REMARK_PREFIX, int(line_id))
     rows = _query(
         ds,
         'SELECT x.id AS id, x.qty AS qty, x.remark AS remark, '
@@ -674,7 +723,9 @@ def _posted_by_disposition(ds, line_id: Any) -> Dict[str, Decimal]:
         'FROM inventory_transactions x '
         'LEFT JOIN inventory_transaction_types t '
         'ON t.id = x.transaction_type_id '
-        'WHERE x.remark LIKE ?', [marker], INVENTORY_TRANSACTIONS_TABLE, alias='x')
+        'WHERE x.source_doc_type = ? AND x.source_line_id LIKE ?',
+        [RETURN_SOURCE_DOC_TYPE, '%s:%%' % int(line_id)],
+        INVENTORY_TRANSACTIONS_TABLE, alias='x')
     by_id = {row.get('id'): row for row in rows}
     consumed: Dict[str, Decimal] = {}
     for row in rows:
@@ -897,6 +948,12 @@ def inspect_return_handler(params: Dict[str, Any],
                 'lines': results}, '登记检验 %d 行' % len(results))
 
 
+def _disposition_event_key(order_id: Any) -> str:
+    """处置事件键单点构造（缺省值），客户端可显式传 `event_key` 重放。"""
+    return '%s:%s:%s' % (RETURN_DISPOSITION_EVENT, int(order_id),
+                         uuid.uuid4().hex)
+
+
 def post_disposition_handler(params: Dict[str, Any],
                              context=None) -> Dict[str, Any]:
     """BO Action：`sales_order.post_return_disposition`（按行三轴处置过账）。"""
@@ -915,8 +972,7 @@ def post_disposition_handler(params: Dict[str, Any],
     if error:
         return error
 
-    event_key = params.get('event_key') or (
-        'sales_order.return_disposition:%s:%s' % (order_id, uuid.uuid4().hex))
+    event_key = params.get('event_key') or _disposition_event_key(order_id)
     try:
         already = _query(
             ds,
@@ -1047,6 +1103,31 @@ def post_disposition_handler(params: Dict[str, Any],
                '处置过账 %d 条' % result.get('created', 0))
 
 
+def _audit_cancel_return_line(ds, order_id: Any, line_id: Any, before: Any,
+                              params: Dict[str, Any]) -> None:
+    """撤销退货行留痕；审计写入失败入队（AUDIT_WRITE_FAILED 唯一补偿点）。"""
+    from meta.core.action_executor import AuditLogger
+    from meta.core.exception_queue import HuExceptionService
+
+    disposition = params.get('disposition')
+    audit = AuditLogger(ds)
+    audit.set_user(user_id=params.get('user_id'),
+                   user_name=params.get('user_name') or 'system')
+    logged = audit.log(
+        'sales_order_line', line_id, 'cancel_return_line',
+        old_value={'status': before}, new_value={'status': 'closed'},
+        extra_data={'order_id': order_id, 'disposition': disposition})
+    if logged:
+        return
+    logger.error('[sales_return] 撤消退货行审计写入失败，已入队: line=%s',
+                 line_id)
+    HuExceptionService(ds).enqueue(
+        stage='audit', error_code='AUDIT_WRITE_FAILED',
+        doc_type='sales_order', doc_id=order_id, line_id=line_id,
+        payload={'action': 'cancel_return_line', 'status_before': before,
+                 'disposition': disposition})
+
+
 def cancel_return_handler(params: Dict[str, Any],
                           context=None) -> Dict[str, Any]:
     """BO Action：`sales_order.cancel_return`（撤销退货行并释放授权占用）。"""
@@ -1102,11 +1183,21 @@ def cancel_return_handler(params: Dict[str, Any],
                     "status = 'closed' WHERE id = ?", [line_id],
                     SALES_ORDER_LINES_TABLE)
                 released.append({'line_id': line_id,
-                                 'released_qty': float(authorized)})
+                                 'released_qty': float(authorized),
+                                 'status_before': row.get('status')})
     except _ActionAbort as exc:
         return exc.result
 
-    return _ok({'order_id': order_id, 'released': released,
+    # 审计在事务提交后执行：审计走平台库，不能与业务事务同提交，
+    # 提前写会在后续行失败回滚时留下假记录。
+    for item in released:
+        _audit_cancel_return_line(ds, order_id, item['line_id'],
+                                  item.get('status_before'), params)
+
+    payload_lines = [{'line_id': item['line_id'],
+                      'released_qty': item['released_qty']}
+                     for item in released]
+    return _ok({'order_id': order_id, 'released': payload_lines,
                 'released_qty_total': float(sum(
                     _dec(item['released_qty']) for item in released))},
                '撤销退货行 %d 条' % len(released))

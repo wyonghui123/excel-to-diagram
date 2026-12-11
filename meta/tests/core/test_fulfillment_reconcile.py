@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""履约只读聚合巡检（spec §13.8.2 P6，C1–C21）单元测试。
+"""履约只读聚合巡检（spec §13.8.2 P6，C1–C24）单元测试。
 
 覆盖:
   · C4 / C6 行级数量与状态自洽
@@ -8,6 +8,7 @@
   · C10 验收事件流与物化值一致
   · C15 / C16 / C18 / C20 / C21 缺快照 / 缺列 / 未启用时降级 skipped
   · C20 默认 5 分钟容差；C21 默认启用（跨来源时段重叠）
+  · C22 / C23 / C24 物料维度（批次断链 / SN 计数 / HU 缓存）
 
 ALLOW_RAW_SQL: 纯内存 sqlite 建表/插数，不触碰应用库；按 conftest raw-SQL
 守卫的「文件自身声明放行」约定豁免。
@@ -352,3 +353,110 @@ def test_c21_cross_source_overlap_default_enabled():
 def test_unknown_check_id_raises():
     with pytest.raises(ValueError):
         run(_ds('CREATE TABLE dummy (id INTEGER);'), check_ids=['C99'])
+
+
+# --------------------------------------------------------------------------
+# C22 / C23 / C24（物料维度 §17.6.1）
+# --------------------------------------------------------------------------
+
+BATCH_LINES_DDL = """
+CREATE TABLE fulfillment_order_lines (
+    id INTEGER PRIMARY KEY, fulfillment_line_no TEXT, lot_id INTEGER
+);
+CREATE TABLE batches (id INTEGER PRIMARY KEY);
+"""
+
+SERIAL_DDL = """
+CREATE TABLE document_serial_links (
+    doc_type TEXT, doc_id INTEGER, line_id INTEGER, serial_id INTEGER
+);
+CREATE TABLE serial_transactions (
+    doc_type TEXT, doc_id INTEGER, line_id INTEGER
+);
+"""
+
+HU_DDL = """
+CREATE TABLE fulfillment_order_lines (
+    id INTEGER PRIMARY KEY, fulfillment_line_no TEXT,
+    fulfillment_order_id INTEGER, packing_unit_id INTEGER
+);
+CREATE TABLE handling_units (id INTEGER PRIMARY KEY);
+CREATE TABLE document_hu_link_view (hu_id INTEGER, doc_type TEXT, doc_id INTEGER);
+"""
+
+
+def test_c22_missing_batch_is_drift():
+    ds = _ds(BATCH_LINES_DDL, (
+        ('INSERT INTO batches VALUES (7)', ()),
+        ('INSERT INTO fulfillment_order_lines VALUES (1, ?, 7)', ('FO-1-01',)),
+        ('INSERT INTO fulfillment_order_lines VALUES (2, ?, 99)', ('FO-1-02',)),
+        ('INSERT INTO fulfillment_order_lines VALUES (3, ?, NULL)', ('FO-1-03',)),
+    ))
+
+    check = _by_id(run(ds, check_ids=['C22']))['C22']
+
+    assert check.status == 'drift'
+    assert [item['lot_id'] for item in check.findings] == [99], \
+        '空批次与可解析批次不报警'
+
+
+def test_c22_skips_without_lot_column():
+    check = _by_id(run(_ds(LINES_DDL), check_ids=['C22']))['C22']
+
+    assert check.status == 'skipped'
+    assert 'lot_id' in check.note
+
+
+def test_c23_link_and_txn_count_mismatch():
+    ds = _ds(SERIAL_DDL, (
+        ('INSERT INTO document_serial_links VALUES (?,1,10,100)', ('shipment',)),
+        ('INSERT INTO document_serial_links VALUES (?,1,10,101)', ('shipment',)),
+        ('INSERT INTO serial_transactions VALUES (?,1,10)', ('shipment',)),
+        ('INSERT INTO document_serial_links VALUES (?,2,20,200)', ('shipment',)),
+        ('INSERT INTO serial_transactions VALUES (?,2,20)', ('shipment',)),
+        ('INSERT INTO document_serial_links VALUES (?,5,50,500)', ('receipt',)),
+    ))
+
+    check = _by_id(run(ds, check_ids=['C23']))['C23']
+
+    assert check.status == 'drift'
+    assert len(check.findings) == 1, '仅已发运维度（shipment）参与对账'
+    finding = check.findings[0]
+    assert (finding['doc_id'], finding['line_id']) == (1, 10)
+    assert (finding['link_count'], finding['txn_count']) == (2, 1)
+
+
+def test_c24_dangling_and_unlinked_hu():
+    ds = _ds(HU_DDL, (
+        ('INSERT INTO handling_units VALUES (901)', ()),
+        ('INSERT INTO handling_units VALUES (902)', ()),
+        ('INSERT INTO fulfillment_order_lines VALUES (1, ?, 50, 900)',
+         ('FO-1-01',)),
+        ('INSERT INTO fulfillment_order_lines VALUES (2, ?, 50, 901)',
+         ('FO-1-02',)),
+        ('INSERT INTO fulfillment_order_lines VALUES (3, ?, 50, 902)',
+         ('FO-1-03',)),
+        ('INSERT INTO fulfillment_order_lines VALUES (4, ?, 50, NULL)',
+         ('FO-1-04',)),
+        ("INSERT INTO document_hu_link_view VALUES (902, 'fulfillment_order', 50)",
+         ()),
+    ))
+
+    check = _by_id(run(ds, check_ids=['C24']))['C24']
+
+    assert check.status == 'drift'
+    reasons = [(item['line_id'], item['reason']) for item in check.findings]
+    assert reasons == [(1, 'hu_not_found'), (2, 'hu_not_linked')]
+
+
+def test_c24_skips_without_handling_units():
+    ds = _ds("""
+    CREATE TABLE fulfillment_order_lines (
+        id INTEGER PRIMARY KEY, packing_unit_id INTEGER
+    );
+    """)
+
+    check = _by_id(run(ds, check_ids=['C24']))['C24']
+
+    assert check.status == 'skipped'
+    assert 'handling_units' in check.note

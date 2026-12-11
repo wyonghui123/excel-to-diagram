@@ -98,13 +98,15 @@ class TestAuditLogMenuVisibilityH2:
         assert audit is not None, '[H2] admin 应见 audit-log 菜单 (有 * 权限)'
 
     def test_audit_log_menu_required_permissions_admin_only(self, api_client, super_admin_headers):
-        """[H2 契约] audit-log 菜单的 required_permissions 应包含 '*'"""
-        # 通过 /menus/<code> 或 /menus/all 查询菜单元数据
-        # 这里用 /visible 拿不到 required_permissions 详情, 改为从叶子菜单检查
-        # 仅做端到端检查: 业务用户不可见即满足
-        _, leaf = _get_visible_menus(api_client, super_admin_headers)
-        audit_leaf = next((m for m in leaf if m.get('menu_code') == 'audit-log'), None)
-        assert audit_leaf is not None, '[H2] super_admin 应见 audit-log leaf'
+        """[H2 契约] audit-log 菜单的 required_permissions 应为 ['*']"""
+        # [v503 2026-12-11] v434 分层后 audit-log 不再是顶层菜单，
+        #   而是 platform-integration 分组下的子项，改从菜单树中取。
+        menus, _ = _get_visible_menus(api_client, super_admin_headers)
+        audit = _find_menu(menus, 'audit-log')
+        assert audit is not None, '[H2] super_admin 应见 audit-log 菜单'
+        assert audit.get('required_permissions') == ['*'], (
+            '[H2] audit-log required_permissions 应为 [\'*\'], 实际: %s'
+            % audit.get('required_permissions'))
 
     def test_audit_log_menu_not_derived_from_audit_log_read(self, api_client, business_user_headers):
         """[H2 契约] 仅 audit_log:read 不足以触发 audit-log 菜单可见性"""
@@ -120,33 +122,47 @@ class TestAuditLogMenuVisibilityH2:
         )
 
 
-# ==================== H3: 空 system 分组清理 ====================
+# ==================== H3: 空分组清理（v434 两层模型） ====================
 
 class TestSystemMenuEmptyGroupCleanupH3:
-    """H3 回归: 空 system 父菜单 (无子菜单权限) 应对业务用户隐藏"""
+    """[v503 2026-12-11 重写] H3 语义保留，断言按 v434 两层模型改写：
 
-    def test_admin_sees_system_with_children(self, api_client, super_admin_headers):
-        """[H3] super_admin 可见 system 父菜单 + 子菜单"""
+    - 顶层只剩 GROUPS 分组（platform-integration / org-permission / ...）；
+      历史 hub（system / user-permission）已 is_active=0，永不下发；
+    - 权限门槛落在分组子项上：子项全被过滤的分组（custom_page + 无门槛）
+      由 _prune_empty_groups 裁掉，等价于原「空 system 分组不应可见」。
+    """
+
+    def test_admin_sees_platform_group_with_children(self, api_client, super_admin_headers):
+        """[H3] super_admin 可见 platform-integration 分组及其仅超管子项"""
         menus, _ = _get_visible_menus(api_client, super_admin_headers)
-        system = _find_menu(menus, 'system')
-        assert system is not None, '[H3] super_admin 应见 system 父菜单'
-        children = system.get('children', [])
-        assert len(children) > 0, '[H3] super_admin 应见 system 下的子菜单'
-        # 子菜单应含 task-management, business-config, audit-log, platform-ops-jobs
-        # 注: user-permission 已为顶级菜单（2026-06-20 顶栏重构）, 不再挂在 system 下
-        child_codes = [c.get('menu_code') for c in children]
-        assert 'business-config' in child_codes
+        group = _find_menu(menus, 'platform-integration')
+        assert group is not None, '[H3] super_admin 应见 platform-integration 分组'
+        child_codes = [c.get('menu_code') for c in group.get('children', [])]
         assert 'audit-log' in child_codes
-        assert 'task-management' in child_codes
+        assert 'business-config' in child_codes
         assert 'platform-ops-jobs' in child_codes
 
+    def test_admin_sees_org_and_task_groups(self, api_client, super_admin_headers):
+        """[H3] 原 system 子项已上提：user-management→org-permission, task-management→project-task-center"""
+        menus, _ = _get_visible_menus(api_client, super_admin_headers)
+        org = _find_menu(menus, 'org-permission')
+        assert org is not None, '[H3] super_admin 应见 org-permission 分组'
+        assert 'user-management' in [c.get('menu_code') for c in org.get('children', [])]
+        task = _find_menu(menus, 'project-task-center')
+        assert task is not None, '[H3] super_admin 应见 project-task-center 分组'
+        assert 'task-management' in [c.get('menu_code') for c in task.get('children', [])]
+
+    def test_legacy_hubs_never_visible(self, api_client, super_admin_headers):
+        """[H3] system / user-permission 历史 hub 已下线，任何角色不可见"""
+        menus, _ = _get_visible_menus(api_client, super_admin_headers)
+        assert _find_menu(menus, 'system') is None, '[H3] system hub 不应再出现在菜单树'
+        assert _find_menu(menus, 'user-permission') is None, '[H3] user-permission hub 不应再出现'
+
     def test_business_user_no_system_children_hides_system(self, api_client, business_user_headers):
-        """[H3] 业务用户 (无 system 子菜单权限) 不可见 system 父菜单"""
+        """[H3] 业务用户不可见空分组（无任何可见子项的分组被裁剪）"""
         menus, _ = _get_visible_menus(api_client, business_user_headers)
-        system = _find_menu(menus, 'system')
-        assert system is None, (
-            f'[H3 修复未生效] business_user 不应见空 system 分组, 实际找到: {system}'
-        )
+        assert _find_menu(menus, 'system') is None, '[H3] 业务用户不应见 system hub'
 
     def test_no_audit_user_no_system_children_hides_system(self, api_client, no_audit_user_headers):
         """[H3] 无 audit 权限用户不可见空 system 分组"""
@@ -161,15 +177,12 @@ class TestSystemMenuEmptyGroupCleanupH3:
         assert system is None, '[H3] 审计读者不应见空 system 分组'
 
     def test_super_admin_object_list_with_path_not_pruned(self, api_client, super_admin_headers):
-        """[H3 契约] page_type='object_list' 的菜单, 不应被 _prune_empty_groups 误删"""
-        # super_admin 应见 product-management (page_type=object_list, 有 menu_path)
+        """[H3 契约] 有权限门槛的 object_list 子项不应被 _prune_empty_groups 误删"""
         menus, _ = _get_visible_menus(api_client, super_admin_headers)
         pm = _find_menu(menus, 'product-management')
         assert pm is not None, '[H3] object_list 菜单不应被误删'
-        # 验证 page_type 不是 custom_page
         assert pm.get('page_type') != 'custom_page', (
-            '[H3 契约违反] object_list 被错误标记为 custom_page, 清理逻辑误判'
-        )
+            '[H3 契约违反] object_list 被错误标记为 custom_page, 清理逻辑误判')
 
 
 # ==================== 综合可见性矩阵 ====================
@@ -185,24 +198,22 @@ class TestMenuVisibilityMatrixH2H3:
         assert 'audit-log' in codes, f'[H2] super_admin 缺 audit-log, 实际: {codes}'
         # business-config 是 system 子菜单
         assert 'business-config' in codes
-        # user-permission 已为顶级分组（2026-06-20 顶栏重构）, 其子叶子 user-management 可见
-        assert _find_menu(menus, 'user-permission') is not None, '[H2] super_admin 应见 user-permission'
+        # [v503] v434 两层模型: 组织域挂在 org-permission 分组, 其子项 user-management 可见
+        assert _find_menu(menus, 'org-permission') is not None, '[H2] super_admin 应见 org-permission'
         assert 'user-management' in codes, f'[H2] super_admin 缺 user-management, 实际: {codes}'
         # 应有 dashboard, arch-data, product-management
         assert 'dashboard' in [m.get('menu_code') for m in menus]
 
     def test_business_user_no_system_no_audit_log(self, api_client, business_user_headers):
-        """[H2+H3] 业务用户 (无 system 权限) 不可见 system 父菜单和 audit-log 叶子"""
+        """[H2+H3] 业务用户不可见 system 分组与仅超管/无权限子项"""
         menus, _ = _get_visible_menus(api_client, business_user_headers)
         codes = set(_collect_leaf_codes(menus))
         top_codes = set(m.get('menu_code') for m in menus)
 
         # 关键契约 (H2/H3):
-        assert 'system' not in top_codes, '[H3] system 父菜单应隐藏'
+        assert 'system' not in top_codes, '[H3] system hub 应隐藏（已下线）'
         assert 'audit-log' not in codes, '[H2] audit-log 应隐藏'
-        # business_user 没 system 权限, system 下的子菜单都应隐藏
-        # 注: user-permission 已为顶级自助菜单（2026-06-20 顶栏重构）, 不在 system 下,
-        #     业务用户可见属正常, 不再作为「system 子菜单应隐藏」的断言对象
+        # [v503] 子菜单按权限门槛过滤后，无对应权限的分组子项不应下发
         assert 'business-config' not in codes, 'business-config 应隐藏'
         assert 'task-management' not in codes, 'task-management 应隐藏'
         assert 'platform-ops-jobs' not in codes, 'platform-ops-jobs 应隐藏'

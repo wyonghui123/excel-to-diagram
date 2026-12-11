@@ -29,6 +29,8 @@ CREATE TABLE fulfillment_orders (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     fulfillment_no TEXT,
     order_id INTEGER,
+    fulfillment_type TEXT,
+    execution_channel TEXT,
     status TEXT,
     fulfillment_derived_at TEXT,
     created_at TEXT,
@@ -188,7 +190,7 @@ def test_ensure_pickup_is_one_to_one_and_uses_numbering():
 
 def test_full_pickup_fulfills_line_and_completes_order():
     conn = _db()
-    pickup = _ready(conn)
+    _ready(conn)
 
     result = _svc(conn).confirm_pickup(
         100, request_id='req-1',
@@ -316,3 +318,65 @@ def test_expire_requires_open_status():
     with pytest.raises(PickupError) as exc:
         _svc(conn).mark_ready(pickup['id'])
     assert exc.value.rule == 'PICKUP_STATE_INVALID'
+
+
+# ------------------------------------------------- 物化 apply 模式切换（v495）
+
+
+def test_shadow_mode_still_compares_after_legacy_write(monkeypatch):
+    """默认（不设环境变量）保持影子行为：旧写路径 + 调用 shadow_compare。"""
+    import meta.services.pickup_service as pickup_module
+
+    conn = _db()
+    _ready(conn)
+    monkeypatch.delenv('FULFILLMENT_QTY_MATERIALIZER_MODE', raising=False)
+    seen = []
+
+    def spy(ds, line_ids, reason=''):
+        seen.append(list(line_ids))
+        return []
+
+    monkeypatch.setattr(pickup_module, 'shadow_compare', spy)
+
+    _svc(conn).confirm_pickup(
+        100, request_id='req-shadow',
+        lines=[{'fulfillment_line_id': 900, 'qty_picked': 100}])
+
+    assert _line(conn)['qty_fulfilled'] == 100
+    assert seen == [[900]]
+
+
+def test_apply_mode_uses_materializer_and_skips_shadow_compare(monkeypatch):
+    """apply 模式：qty_fulfilled = pickup 流水 SUM，且不再调用 shadow_compare。"""
+    import meta.services.pickup_service as pickup_module
+
+    conn = _db()
+    _ready(conn)
+    conn.execute(
+        "UPDATE fulfillment_orders SET fulfillment_type = 'pickup', "
+        "execution_channel = 'pickup' WHERE id = 100")
+    monkeypatch.setenv('FULFILLMENT_QTY_MATERIALIZER_MODE', 'apply')
+
+    def boom(ds, line_ids, reason=''):
+        raise AssertionError('apply 模式不应调用 shadow_compare')
+
+    monkeypatch.setattr(pickup_module, 'shadow_compare', boom)
+
+    calls = []
+    real_recompute = pickup_module.recompute_line
+
+    def spy(ds, line_id, reason='', write=False):
+        calls.append({'line_id': line_id, 'reason': reason, 'write': write})
+        return real_recompute(ds, line_id, reason=reason, write=write)
+
+    monkeypatch.setattr(pickup_module, 'recompute_line', spy)
+
+    _svc(conn).confirm_pickup(
+        100, request_id='req-apply',
+        lines=[{'fulfillment_line_id': 900, 'qty_picked': 100}])
+
+    picked_sum = _MemDS(conn).query(
+        'SELECT SUM(qty_picked) AS total FROM fulfillment_pickup_lines '
+        'WHERE fulfillment_line_id = 900')[0]['total']
+    assert _line(conn)['qty_fulfilled'] == picked_sum == 100
+    assert calls == [{'line_id': 900, 'reason': 'pickup_confirm', 'write': True}]

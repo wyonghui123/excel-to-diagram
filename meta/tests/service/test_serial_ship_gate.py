@@ -6,6 +6,7 @@
   R2 库位一致性：strict=1 阻断，默认仅告警
   R3 批次一致性：不一致一律阻断
   R4 状态收敛：issued 默认禁发，参数放行后可发
+  R5 SN 数量守恒：发运确认 SN 数 ≠ 发运数量阻断（验收 67）
 """
 
 import importlib
@@ -203,3 +204,30 @@ def test_issued_serial_allowed_when_parameter_on(monkeypatch):
     serial = MemDS(conn).query(
         'SELECT usage_status FROM serial_numbers WHERE id = ?', [serial_id])[0]
     assert serial['usage_status'] == 'shipped'
+
+
+# ------------------------------------------------------------ R5 SN 数量守恒
+
+def test_serial_count_mismatch_blocked():
+    """验收 67：发运数量 2 但只录 1 个 SN → 拒绝发运（不允许缺号过账）。"""
+    conn = _db(require_on_issue=1, qty=2.0)
+    _add_serial(conn, 'SN-C1')
+    with pytest.raises(SerialNumberError) as exc:
+        SerialNumberService(MemDS(conn)).register_shipment(
+            _SHIPMENT_ID, {_LINE_ID: 100})
+    assert exc.value.rule == 'SERIAL_ISSUE_COUNT_MISMATCH'
+
+
+def test_serial_count_equal_passes():
+    """验收 67：SN 数 = 发运数量时正常过账，全部号置 shipped。"""
+    conn = _db(require_on_issue=1, qty=2.0)
+    first = _add_serial(conn, 'SN-C2')
+    second = _add_serial(conn, 'SN-C3')
+    _add_inv_txn(conn)
+    registered = SerialNumberService(MemDS(conn)).register_shipment(
+        _SHIPMENT_ID, {_LINE_ID: 100})
+    assert registered['registered'] == 2
+    rows = MemDS(conn).query(
+        'SELECT usage_status FROM serial_numbers WHERE id IN (?, ?)',
+        [first, second])
+    assert [row['usage_status'] for row in rows] == ['shipped', 'shipped']

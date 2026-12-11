@@ -21,6 +21,13 @@ import sqlite3
 from datetime import datetime
 from typing import Any, Dict, Optional
 
+from meta.core.event_names import (
+    ABSENCE_BALANCE_GRANTED,
+    ABSENCE_REQUEST_APPROVED,
+    ABSENCE_REQUEST_CANCELLED,
+)
+from meta.core.event_outbox import emit_platform_event
+
 
 # ---------------------------------------------------------------------------
 # 事件常量（与 enum absence_event_type 保持一致）
@@ -210,6 +217,64 @@ def on_request_approved(
         notes=f'absence_request#{request_id} APPROVED',
     )
     result['total_quantity'] = total_quantity
+    # §11 事件：请假审批通过（余额扣减触发点）——同事务写 outbox
+    emit_platform_event(
+        conn, ABSENCE_REQUEST_APPROVED, 'absence_request', request_id,
+        {'request_id': request_id, 'employee_id': employee_id,
+         'plan_id': plan_id, 'total_quantity': total_quantity,
+         'ledger_id': result['ledger_id']},
+    )
+    return result
+
+
+# ---------------------------------------------------------------------------
+# 取消回调：absence_request CANCELLED → ledger.REVERSE（回补已扣余额）
+# ---------------------------------------------------------------------------
+
+def on_request_cancelled(
+    conn: sqlite3.Connection,
+    tenant_id: int,
+    request_id: int,
+) -> Dict[str, Any]:
+    """取消回调（§4.5-5）：对冲该申请已写入的 ledger.USE。
+
+    口径：
+      · REVERSE 的读时效果 = ``quantity * -1``（对冲前一笔扣减）；
+      · 取消已通过的请假 = 撤销此前扣减，故 quantity 取负，读时回补余额；
+      · 无 USE 行（审批中即取消）直接返回 ``reversed=False``，不写台账。
+
+    Returns:
+        {'ledger_id', 'balance_after', 'reversed'}
+    """
+    use_row = conn.execute(
+        'SELECT employee_id, plan_id, quantity FROM absence_ledgers '
+        "WHERE tenant_id=? AND source_type='REQUEST' AND source_id=? "
+        "AND event_type=? ORDER BY id LIMIT 1",
+        (tenant_id, request_id, EVENT_USE),
+    ).fetchone()
+    if not use_row:
+        return {'ledger_id': None, 'balance_after': None, 'reversed': False}
+
+    employee_id, plan_id, quantity = use_row
+    result = append_event(
+        conn=conn,
+        tenant_id=tenant_id,
+        employee_id=employee_id,
+        plan_id=plan_id,
+        event_type=EVENT_REVERSE,
+        quantity=-float(quantity),
+        source_type='REQUEST',
+        source_id=request_id,
+        notes=f'absence_request#{request_id} CANCELLED',
+    )
+    result['reversed'] = True
+    # §11 事件：请假取消（余额回补触发点）——同事务写 outbox
+    emit_platform_event(
+        conn, ABSENCE_REQUEST_CANCELLED, 'absence_request', request_id,
+        {'request_id': request_id, 'employee_id': employee_id,
+         'plan_id': plan_id, 'quantity': float(quantity),
+         'ledger_id': result['ledger_id']},
+    )
     return result
 
 
@@ -226,7 +291,7 @@ def grant_accrual(
     run_date: Optional[str] = None,
 ) -> Dict[str, Any]:
     """执行应计任务：写入 absence_ledger.GRANT。"""
-    return append_event(
+    result = append_event(
         conn=conn,
         tenant_id=tenant_id,
         employee_id=employee_id,
@@ -236,3 +301,11 @@ def grant_accrual(
         source_type='ACCRUAL_JOB',
         run_date=run_date,
     )
+    # §11 事件：假勤余额发放
+    emit_platform_event(
+        conn, ABSENCE_BALANCE_GRANTED, 'absence_ledger', result['ledger_id'],
+        {'ledger_id': result['ledger_id'], 'employee_id': employee_id,
+         'plan_id': plan_id, 'quantity': float(quantity),
+         'source_type': 'ACCRUAL_JOB'},
+    )
+    return result

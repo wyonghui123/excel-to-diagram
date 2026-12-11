@@ -13,7 +13,7 @@
 from typing import Any, Dict, List, Mapping, Optional
 
 from meta.core.approval_status import APPROVAL_ACTIVE_ALLOWED
-from meta.services.business_object_names import SALES_ORDER as SALES_ORDER_OBJECT
+from meta.core.document_object_refs import SALES_ORDER as SALES_ORDER_OBJECT
 
 EQUIPMENT_OBJECT = 'equipment'
 SERVICE_PERIOD_RULE = 'EQ_ERR_SERVICE_PERIOD'

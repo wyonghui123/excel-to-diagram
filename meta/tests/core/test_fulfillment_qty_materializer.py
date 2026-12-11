@@ -155,6 +155,56 @@ class FulfillmentQtyMaterializerTest(unittest.TestCase):
                 recompute_line(self.conn, 1, write=True)
         self.assertEqual(ctx.exception.code, ERR_WRITE_NOT_ENABLED)
 
+    # ---------------------------------------------------------- apply
+
+    def test_apply_mode_writes_recomputed_qty(self):
+        """apply：qty_fulfilled=0、流水 SUM=5 → 写库回 5，status=drift/written。"""
+        _add_order(self.conn, 1, 'pickup')
+        _add_line(self.conn, 1, 1, qty_fulfilled=0)
+        self.conn.execute(
+            'INSERT INTO fulfillment_pickup_lines'
+            '(fulfillment_pickup_id, fulfillment_line_id, qty_picked) '
+            'VALUES (11, 1, 5)')
+
+        with mock.patch.dict(os.environ, {ENV_MODE: 'apply'}, clear=False):
+            outcome = recompute_line(self.conn, 1, reason='test', write=True)
+
+        self.assertEqual(outcome['channel'], 'pickup')
+        self.assertEqual(outcome['status'], 'drift')
+        self.assertTrue(outcome['written'])
+        value = self.conn.execute(
+            'SELECT qty_fulfilled FROM fulfillment_order_lines WHERE id = 1'
+        ).fetchone()[0]
+        self.assertAlmostEqual(float(value), 5.0)
+
+    def test_apply_mode_skips_missing_shipped_column(self):
+        """行表缺 qty_shipped 列时，只写 qty_fulfilled，不报错。"""
+        conn = sqlite3.connect(':memory:')
+        try:
+            conn.executescript(
+                DDL.replace('    qty_shipped REAL NOT NULL DEFAULT 0,\n', ''))
+            _add_order(conn, 1, 'pickup')
+            conn.execute(
+                'INSERT INTO fulfillment_order_lines('
+                'id, fulfillment_order_id, order_line_id, qty_requested, qty_fulfilled) '
+                'VALUES (1, 1, 101, 10, 0)')
+            conn.execute(
+                'INSERT INTO fulfillment_pickup_lines'
+                '(fulfillment_pickup_id, fulfillment_line_id, qty_picked) '
+                'VALUES (11, 1, 5)')
+
+            with mock.patch.dict(os.environ, {ENV_MODE: 'apply'}, clear=False):
+                outcome = recompute_line(conn, 1, reason='test', write=True)
+
+            self.assertEqual(outcome['status'], 'drift')
+            self.assertTrue(outcome['written'])
+            value = conn.execute(
+                'SELECT qty_fulfilled FROM fulfillment_order_lines WHERE id = 1'
+            ).fetchone()[0]
+            self.assertAlmostEqual(float(value), 5.0)
+        finally:
+            conn.close()
+
     # ---------------------------------------------------------- ship
 
     def test_ship_channel_sums_delivery_lines(self):

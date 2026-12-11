@@ -15,10 +15,11 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
+from meta.core.execution_modes import EXECUTION_MODES  # noqa: F401 —— 向后兼容再导出
+
 
 #: 两侧统一字典（spec §13.9.2）
 LABOR_TYPES = ('work', 'travel', 'standby', 'training')
-EXECUTION_MODES = ('internal', 'supplier', 'mixed')
 HOURS_EPS = 1e-6
 
 

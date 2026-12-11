@@ -21,6 +21,17 @@ import sqlite3
 from datetime import date, datetime, time, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
+from meta.core.event_names import ATTENDANCE_DAILY_RESULT_CALCULATED
+from meta.core.event_outbox import emit_platform_event
+from meta.services.holiday_calendar_service import (
+    DAY_TYPE_HOLIDAY as _DAY_TYPE_HOLIDAY,
+    DAY_TYPE_STATUTORY_HOLIDAY as _DAY_TYPE_STATUTORY,
+    DAY_TYPE_WORKDAY as _DAY_TYPE_WORKDAY,
+    list_workdays,
+    resolve_group_calendar_id,
+    resolve_group_day_type,
+)
+
 # result_status 取值（与 enum_type_id attendance_result_status 对齐）
 STATUS_NORMAL = 'NORMAL'
 STATUS_LATE = 'LATE'
@@ -31,24 +42,6 @@ STATUS_LEAVE = 'LEAVE'
 STATUS_HOLIDAY = 'HOLIDAY'
 STATUS_REST = 'REST'
 STATUS_FIELD = 'FIELD'
-
-_DAY_TYPE_STATUTORY = 'statutory_holiday'
-_DAY_TYPE_HOLIDAY = 'holiday'
-_DAY_TYPE_WORKDAY = 'workday'
-_DAY_TYPE_MAKEUP_WORKDAY = 'makeup_workday'
-
-# 日历例外日（calendar_day.day_type）→ 派生日类型
-_EXCEPTION_DAY_TYPE_MAP = {
-    _DAY_TYPE_STATUTORY: _DAY_TYPE_STATUTORY,
-    _DAY_TYPE_HOLIDAY: _DAY_TYPE_HOLIDAY,
-    _DAY_TYPE_WORKDAY: _DAY_TYPE_MAKEUP_WORKDAY,
-}
-
-# calendar 周掩码列，按 weekday() 0=周一..6=周日 排列
-_WEEKDAY_MASK_COLUMNS = (
-    'day_mask_mon', 'day_mask_tue', 'day_mask_wed',
-    'day_mask_thu', 'day_mask_fri', 'day_mask_sat', 'day_mask_sun',
-)
 
 _SCHEDULE_STATUSES = ('DRAFT', 'PUBLISHED', 'COMPLETED')
 _DEFAULT_DAY_START = '00:00:00'
@@ -140,7 +133,7 @@ def _assert_period_open(conn: sqlite3.Connection, tenant_id: int,
 
 def _load_day_type(conn: sqlite3.Connection, tenant_id: int,
                    group_id: int, work_date: str) -> Tuple[str, Optional[float]]:
-    """派生日类型：例外日优先，其次按 calendar 周掩码。
+    """派生日类型：统一委托 holiday_calendar_service（单一事实）。
 
     Returns:
         (day_type, calendar_day.ot_rate 覆盖值|None)
@@ -148,33 +141,7 @@ def _load_day_type(conn: sqlite3.Connection, tenant_id: int,
     Raises:
         ValueError: 考勤组未绑定日历 / 日历非 ACTIVE / 例外日类型未知。
     """
-    row = conn.execute(
-        'SELECT c.id, c.day_mask_mon, c.day_mask_tue, c.day_mask_wed, '
-        '       c.day_mask_thu, c.day_mask_fri, c.day_mask_sat, c.day_mask_sun, '
-        '       c.status '
-        'FROM attendance_groups g JOIN calendars c ON c.id=g.calendar_id '
-        'WHERE g.tenant_id=? AND g.id=? LIMIT 1',
-        (tenant_id, group_id),
-    ).fetchone()
-    if not row or str(row[8] or '').lower() != 'active':
-        raise ValueError('CALENDAR_MISSING: attendance group has no active calendar')
-
-    calendar_id = int(row[0])
-    exception = conn.execute(
-        'SELECT cd.day_type, cd.ot_rate FROM calendar_days cd '
-        'WHERE cd.tenant_id=? AND cd.calendar_id=? AND date(cd.date)=? LIMIT 1',
-        (tenant_id, calendar_id, work_date),
-    ).fetchone()
-    if exception:
-        raw_type = str(exception[0] or '').strip().lower()
-        if raw_type not in _EXCEPTION_DAY_TYPE_MAP:
-            raise ValueError(f'CALENDAR_MISSING: unknown calendar day_type {raw_type!r}')
-        ot_rate = float(exception[1]) if exception[1] is not None else None
-        return _EXCEPTION_DAY_TYPE_MAP[raw_type], ot_rate
-
-    day = date.fromisoformat(str(work_date))
-    is_workday = bool(row[1 + day.weekday()])
-    return (_DAY_TYPE_WORKDAY if is_workday else _DAY_TYPE_HOLIDAY), None
+    return resolve_group_day_type(conn, tenant_id, group_id, work_date)
 
 
 def resolve_employee_calendar(conn: sqlite3.Connection, tenant_id: int,
@@ -241,6 +208,22 @@ def _load_leave_minutes(conn: sqlite3.Connection, tenant_id: int,
         else:
             total += qty
     return int(round(total))
+
+
+def _load_waivers(conn: sqlite3.Connection, tenant_id: int, employee_id: int,
+                  work_date: str) -> Tuple[bool, bool]:
+    """读取已通过申诉的免罚类型（整天整类全免；V1 不做分钟级减免）。
+
+    Returns:
+        (waive_late, waive_early_leave)
+    """
+    rows = conn.execute(
+        'SELECT exception_type FROM attendance_exception_appeals '
+        'WHERE tenant_id=? AND employee_id=? AND work_date=? AND status=?',
+        (tenant_id, employee_id, work_date, 'APPROVED'),
+    ).fetchall()
+    types = {str(row[0]).upper() for row in rows}
+    return 'LATE' in types, 'EARLY' in types
 
 
 def _load_ot_minutes(conn: sqlite3.Connection, tenant_id: int,
@@ -340,6 +323,14 @@ def calculate_daily_result(conn: sqlite3.Connection, tenant_id: int,
         if planned_end and last_out and last_out < planned_end:
             early_leave_minutes = int((planned_end - last_out).total_seconds() // 60)
 
+    # 申诉免罚：审批通过的申诉对该日该类异常整类免罚（LATE / EARLY）
+    waive_late, waive_early = _load_waivers(
+        conn, tenant_id, employee_id, str(work_date))
+    if waive_late:
+        late_minutes = 0
+    if waive_early:
+        early_leave_minutes = 0
+
     if day_type in (_DAY_TYPE_STATUTORY, _DAY_TYPE_HOLIDAY):
         absent_minutes = 0
     else:
@@ -389,10 +380,111 @@ def calculate_daily_result(conn: sqlite3.Connection, tenant_id: int,
     )
 
     row = conn.execute(
-        'SELECT calc_version FROM attendance_daily_results '
+        'SELECT id, calc_version FROM attendance_daily_results '
         'WHERE tenant_id=? AND employee_id=? AND work_date=? LIMIT 1',
         (tenant_id, employee_id, str(work_date)),
     ).fetchone()
     result = dict(payload)
-    result['calc_version'] = int(row[0]) if row else 1
+    result['calc_version'] = int(row[1]) if row else 1
+    # §11 事件：日结果派生完成（含重算）；calc_version 作为幂等后缀
+    if row:
+        emit_platform_event(
+            conn, ATTENDANCE_DAILY_RESULT_CALCULATED, 'attendance_daily_result',
+            row[0],
+            {'employee_id': employee_id, 'work_date': str(work_date),
+             'result_status': result_status, 'worked_minutes': worked_minutes,
+             'late_minutes': late_minutes,
+             'early_leave_minutes': early_leave_minutes,
+             'absent_minutes': absent_minutes, 'ot_minutes': ot_minutes,
+             'leave_minutes': leave_minutes,
+             'calc_version': result['calc_version']},
+            dedupe_suffix=result['calc_version'],
+        )
     return result
+
+
+# ---------------------------------------------------------------------------
+# 批量 / 增量重算入口（N5：日结支持批量与增量重算）
+# ---------------------------------------------------------------------------
+
+def recalculate_range(conn: sqlite3.Connection, tenant_id: int,
+                      employee_ids: List[int],
+                      work_date_from: Any, work_date_to: Any,
+                      only_workdays: bool = False,
+                      group_id: Optional[int] = None) -> Dict[str, Any]:
+    """批量重算区间内每个员工的日结果（幂等，可反复执行）。
+
+    Args:
+        employee_ids: 员工 id 列表；空列表直接返回零计数。
+        only_workdays: True 时仅重算计薪工作日（普通工作日 + 调休上班日）。
+        group_id: 非空时仅重算解析到该考勤组的员工，其余计入 ``skipped``。
+
+    Returns:
+        {'employee_count', 'day_count', 'processed', 'failed', 'skipped',
+         'results': [{'employee_id','work_date','result_status','calc_version'}],
+         'errors': [{'employee_id','work_date','error'}]}
+
+    单日失败（规则缺失 / 周期已关账等）不中断批量：错误按员工+日期收集，
+    调用方据此重试或人工处理。调用方负责事务提交。
+    """
+    start_text = str(work_date_from)[:10]
+    end_text = str(work_date_to)[:10]
+    start = date.fromisoformat(start_text)
+    end = date.fromisoformat(end_text)
+    if end < start:
+        raise ValueError('INVALID_DATE_RANGE: %s > %s' % (start_text, end_text))
+
+    all_dates = [(start + timedelta(days=offset)).isoformat()
+                 for offset in range((end - start).days + 1)]
+
+    results: List[Dict[str, Any]] = []
+    errors: List[Dict[str, Any]] = []
+    skipped = 0
+
+    for employee_id in employee_ids:
+        try:
+            resolved_group_id = _resolve_group_id(conn, tenant_id, employee_id, start_text)
+        except ValueError as exc:
+            errors.append({'employee_id': employee_id, 'work_date': start_text,
+                           'error': str(exc)})
+            continue
+        if group_id is not None and resolved_group_id != group_id:
+            skipped += 1
+            continue
+
+        dates = all_dates
+        if only_workdays:
+            try:
+                calendar_id = resolve_group_calendar_id(
+                    conn, tenant_id, resolved_group_id)
+                dates = list_workdays(
+                    conn, tenant_id, calendar_id, start_text, end_text)
+            except ValueError as exc:
+                errors.append({'employee_id': employee_id, 'work_date': start_text,
+                               'error': str(exc)})
+                continue
+
+        for work_date in dates:
+            try:
+                row = calculate_daily_result(
+                    conn, tenant_id, employee_id, work_date)
+            except ValueError as exc:
+                errors.append({'employee_id': employee_id, 'work_date': work_date,
+                               'error': str(exc)})
+                continue
+            results.append({
+                'employee_id': employee_id,
+                'work_date': work_date,
+                'result_status': row['result_status'],
+                'calc_version': row['calc_version'],
+            })
+
+    return {
+        'employee_count': len(employee_ids),
+        'day_count': len(all_dates),
+        'processed': len(results),
+        'failed': len(errors),
+        'skipped': skipped,
+        'results': results,
+        'errors': errors,
+    }

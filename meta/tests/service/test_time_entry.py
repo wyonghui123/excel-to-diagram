@@ -384,8 +384,9 @@ class TestP7HcmTimeSync:
         assert row['source_system'] == 'erp'
         assert row['origin_key'] is None
 
-        row = _row(conn, svc.record_time(
-            _payload(origin_key='hcm:attendance:88:e1'))['id'])
+        row = _row(conn, svc.record_time(_payload(
+            entry_type='import',
+            origin_key='hcm:attendance:88:e1'))['id'])
         assert row['source_system'] == 'hcm', '缺省时按 origin_key 前缀推导'
 
         with pytest.raises(LaborError) as err:
@@ -426,7 +427,8 @@ class TestP7HcmTimeSync:
         monkeypatch.delenv('HCM_TIME_SYNC', raising=False)
         conn = _db()
         with pytest.raises(LaborError) as err:
-            _svc(conn).record_time(_payload(source_system='hcm', ot_minutes=30))
+            _svc(conn).record_time(_payload(
+                source_system='hcm', entry_type='import', ot_minutes=30))
         assert err.value.rule == 'ST_HCM_SYNC_DISABLED'
 
     def test_验收49_read_仅允许_hcm_投影(self, monkeypatch):
@@ -438,7 +440,7 @@ class TestP7HcmTimeSync:
         assert err.value.rule == 'ST_HCM_PROJECTION_FORBIDDEN'
 
         row = _row(conn, svc.record_time(_payload(
-            source_system='hcm', ot_minutes=30,
+            source_system='hcm', entry_type='import', ot_minutes=30,
             approval_status='approved', approval_ref='HCM-AP-1'))['id'])
         assert row['ot_minutes'] == 30
         assert row['approval_status'] == 'approved'
@@ -449,18 +451,21 @@ class TestP7HcmTimeSync:
         conn = _db()
         with pytest.raises(LaborError) as err:
             _svc(conn).record_time(_payload(
-                source_system='hcm', approval_status='done'))
+                source_system='hcm', entry_type='import',
+                approval_status='done'))
         assert err.value.rule == 'ST_APPROVAL_STATUS_INVALID'
 
     def test_验收50_休息日加班允许等于分钟(self, monkeypatch):
         monkeypatch.setenv('HCM_TIME_SYNC', 'read')
         conn = _db()
         row = _row(conn, _svc(conn).record_time(_payload(
-            source_system='hcm', minutes=480, ot_minutes=480))['id'])
+            source_system='hcm', entry_type='import',
+            minutes=480, ot_minutes=480))['id'])
         assert row['ot_minutes'] == 480, '不做 ot_minutes ≤ minutes 硬校验'
 
         with pytest.raises(LaborError) as err:
-            _svc(conn).record_time(_payload(source_system='hcm', ot_minutes=1441))
+            _svc(conn).record_time(_payload(
+                source_system='hcm', entry_type='import', ot_minutes=1441))
         assert err.value.rule == 'ST_TIME_INVALID'
 
     def test_验收51_authoritative_只认已认定(self, monkeypatch):
@@ -477,6 +482,29 @@ class TestP7HcmTimeSync:
         monkeypatch.setenv('HCM_TIME_SYNC', 'read')
         assert svc.effective_billable(
             {'billable': 1, 'approval_status': 'submitted'}) is True
+
+    def test_验收45_外部来源只能_import(self):
+        conn = _db()
+        svc = _svc(conn)
+        with pytest.raises(LaborError) as err:
+            svc.record_time(_payload(source_system='hcm'))
+        assert err.value.rule == 'ST_IMPORT_ADAPTER_REQUIRED'
+
+        row = _row(conn, svc.record_time(_payload(
+            source_system='device', entry_type='import'))['id'])
+        assert row['source_system'] == 'device'
+        assert row['entry_type'] == 'import'
+        assert row['billable'] == 1
+
+    def test_验收45_entry_type_枚举(self):
+        conn = _db()
+        svc = _svc(conn)
+        with pytest.raises(LaborError) as err:
+            _svc(conn).record_time(_payload(entry_type='auto'))
+        assert err.value.rule == 'ST_ENTRY_TYPE_INVALID'
+
+        row = _row(conn, svc.record_time(_payload(entry_type='timer'))['id'])
+        assert row['entry_type'] == 'timer'
 
     def test_验收52_off_新字段为空(self, monkeypatch):
         monkeypatch.delenv('HCM_TIME_SYNC', raising=False)

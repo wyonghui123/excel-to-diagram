@@ -297,7 +297,30 @@ def get_visible_menu_tree():
                 f"WHERE psmp.permission_set_id IN ({mh})", permission_set_ids
             ).fetchall()
             granted_menu_codes = {r[0] for r in menu_grant_rows}
-        
+
+        def _required_perms(m):
+            raw = m.get('required_permissions')
+            if isinstance(raw, str):
+                try:
+                    raw = _json.loads(raw)
+                except Exception:
+                    raw = []
+            return raw if isinstance(raw, list) else []
+
+        def _menu_visible(m):
+            """[v503 2026-12-11] 顶层与子菜单统一按权限门槛判定。
+
+            required_permissions 含 '*' 表示"仅超级管理员"，不得被
+            permission_set_menu_permissions 直授绕过（H2：业务用户误见日志管理）。
+            """
+            code = m.get('menu_code', '')
+            required = _required_perms(m)
+            if '*' in required:
+                return has_super
+            return (has_super or not required
+                    or any(p in user_perms for p in required)
+                    or (code in granted_menu_codes))
+
         menu_rows = ds.execute(
             "SELECT * FROM menus WHERE is_active = 1 AND show_in_sidebar = 1 ORDER BY sort_order"
         ).fetchall()
@@ -322,17 +345,10 @@ def get_visible_menu_tree():
                 'sort_order': row[4] if len(row) > 4 else 0,
             }
             code = m.get('menu_code', '')
-            req_raw = m.get('required_permissions')
-            if isinstance(req_raw, str):
-                try:
-                    req_raw = _json.loads(req_raw)
-                except Exception:
-                    req_raw = []
-            required = req_raw if isinstance(req_raw, list) else []
-            
             # [FIX 2026-06-08] 检查菜单可见性：超级权限 OR 无权限要求 OR 有权限 OR 通过 role_menu_permissions 直接授予
-            visible = has_super or not required or any(p in user_perms for p in required) or (code in granted_menu_codes)
-            if not visible:
+            # [v503 2026-12-11] 顶层不再单独判定：required_permissions 含 '*' 表示"仅超级管理员"，
+            #   不得被 permission_set_menu_permissions 直授绕过（H2：业务用户误见日志管理）
+            if not _menu_visible(m):
                 continue
             
             flat.append({
@@ -346,7 +362,7 @@ def get_visible_menu_tree():
                 'primary_object_type': m.get('primary_object_type', ''),
                 'object_types': _safe_parse_json_list(m.get('object_types')),
                 'bo_bindings': _safe_parse_json_list(m.get('bo_bindings')),
-                'required_permissions': required,
+                'required_permissions': _required_perms(m),
                 'required_any_permission': m.get('required_any_permission', False),
                 'data_permission_hint': _safe_parse_json_obj(m.get('data_permission_hint')),
                 'page_config': _safe_parse_json_obj(m.get('page_config')),
@@ -366,6 +382,11 @@ def get_visible_menu_tree():
             ).fetchall()
             for row in child_rows:
                 m = dict(zip(menu_cols, row))
+                # [v503 2026-12-11] 子菜单同样按权限门槛过滤：此前 show_in_sidebar=0
+                #   的子项不校验 required_permissions，业务用户能经可见分组拿到
+                #   仅超管可见的 audit-log / platform-ops-jobs 等（H2 子项泄漏）。
+                if not _menu_visible(m):
+                    continue
                 code = m.get('menu_code', '')
                 flat.append({
                     'menu_code': code,

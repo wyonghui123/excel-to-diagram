@@ -7,7 +7,10 @@
 #   - group_id 为打卡时的考勤组快照，写入后只读。
 #   - consent_id 无 consent 对象，仅存整数引用，不建关系。
 #   - deletion_policy mode=restrict 且 restrict_on 为空（不挂级联）。
-# 唯一键: U(tenant_id, source, external_id)、U(tenant_id, client_uuid)。
+#   - origin_type / origin_id 为「业务补录溯源」：由补签单审批通过后写入，
+#     与 source=MANUAL 并存；原始打卡两列为空。
+# 唯一键: U(tenant_id, source, external_id)、U(tenant_id, client_uuid)、
+#         U(tenant_id, origin_type, origin_id)（一张单据只落一条打卡）。
 # ============================================
 
 id: attendance_punch_record
@@ -545,6 +548,39 @@ fields:
       fieldGroup: 来源与同步
       fieldGroupPosition: 200
 
+  - id: origin_type
+    name: 溯源类型
+    type: string
+    db_column: origin_type
+    nullable: true
+    max_length: 32
+    description: 业务补录来源单据类型（如 MAKEUP_REQUEST；空=原始打卡）
+    semantics:
+      meaning: 补录来源单据类型
+      data_category: code
+      readonly_always: true
+    ui:
+      widget: input
+      editable: false
+      fieldGroup: 来源与同步
+      fieldGroupPosition: 210
+
+  - id: origin_id
+    name: 溯源单据
+    type: integer
+    db_column: origin_id
+    nullable: true
+    description: 业务补录来源单据 ID（与 origin_type 组成唯一键，防重复补录）
+    semantics:
+      meaning: 补录来源单据 ID
+      data_category: number
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 来源与同步
+      fieldGroupPosition: 220
+
   - id: org_id
     name: 归属组织
     type: integer
@@ -656,6 +692,9 @@ indexes:
   - fields: [client_uuid]
     unique: true
     name: uq_attendance_punch_record_client_uuid
+  - fields: [origin_type, origin_id]
+    unique: true
+    name: uq_attendance_punch_record_origin
   - fields: [punch_time]
     name: idx_attendance_punch_record_punch_time
 
@@ -778,6 +817,7 @@ ui_view_config:
           - fields: [is_offline, photo_document_id]
           - fields: [consent_id]
           - fields: [raw_payload]
+          - fields: [origin_type, origin_id]
       - title: 归属
         columns:
           - fields: [org_id]
@@ -812,6 +852,8 @@ ui_view_config:
           - photo_document_id
           - consent_id
           - raw_payload
+          - origin_type
+          - origin_id
 
 category_config:
   create_permission: attendance_punch_record:create

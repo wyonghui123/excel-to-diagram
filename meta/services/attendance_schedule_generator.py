@@ -19,6 +19,9 @@ import sqlite3
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from meta.core.event_names import ATTENDANCE_SCHEDULE_PUBLISHED
+from meta.core.event_outbox import emit_platform_event
+
 # ---------------------------------------------------------------------------
 # 常量
 # ---------------------------------------------------------------------------
@@ -124,38 +127,13 @@ def _employee_in_group(conn: sqlite3.Connection, tenant_id: int, group_id: int,
 def validate_pattern_json(pattern_json: Any, cycle_days: Any) -> None:
     """校验 pattern_json 结构（§12.5 H4）：恰好覆盖 [0, cycle_days) 且不重复。
 
+    实现统一收敛到 `meta.core.json_contract`（通用 CRUD 保存时同一套规则）。
+
     Raises:
         ValueError: SHIFT_PATTERN_INVALID
     """
-    try:
-        cycle = int(cycle_days)
-    except (TypeError, ValueError):
-        raise ValueError('SHIFT_PATTERN_INVALID: cycle_days must be a positive integer')
-    if cycle <= 0:
-        raise ValueError('SHIFT_PATTERN_INVALID: cycle_days must be positive')
-    if not isinstance(pattern_json, list):
-        raise ValueError('SHIFT_PATTERN_INVALID: pattern_json must be a list')
-
-    seen = set()
-    for entry in pattern_json:
-        if not isinstance(entry, dict):
-            raise ValueError('SHIFT_PATTERN_INVALID: pattern entry must be an object')
-        day_index = entry.get('day_index')
-        if not isinstance(day_index, int) or isinstance(day_index, bool):
-            raise ValueError(f'SHIFT_PATTERN_INVALID: day_index {day_index!r} is not an integer')
-        if day_index < 0 or day_index >= cycle:
-            raise ValueError(
-                f'SHIFT_PATTERN_INVALID: day_index {day_index} out of range [0, {cycle})')
-        if day_index in seen:
-            raise ValueError(f'SHIFT_PATTERN_INVALID: duplicate day_index {day_index}')
-        seen.add(day_index)
-        if not entry.get('is_rest') and entry.get('shift_id') is None:
-            raise ValueError(
-                f'SHIFT_PATTERN_INVALID: shift_id required for working day_index {day_index}')
-
-    missing = sorted(set(range(cycle)) - seen)
-    if missing:
-        raise ValueError(f'SHIFT_PATTERN_INVALID: missing day_index {missing}')
+    from meta.core.json_contract import validate_pattern_json as _validate
+    _validate(pattern_json, cycle_days)
 
 
 def _validate_shift_ids(conn: sqlite3.Connection, tenant_id: int,
@@ -314,12 +292,12 @@ def publish_schedule(conn: sqlite3.Connection, tenant_id: int, schedule_ids: Ite
 
     # 冲突检测：同一员工同日不得同时落在多个 ACTIVE 排班模式（SHIFT_PATTERN_CONFLICT）
     rows = conn.execute(
-        f'SELECT employee_id, work_date, pattern_id FROM attendance_schedules '
+        f'SELECT id, employee_id, work_date, pattern_id FROM attendance_schedules '
         f'WHERE tenant_id=? AND status=? AND id IN ({placeholders})',
         (tenant_id, _STATUS_DRAFT, *ids),
     ).fetchall()
     active_patterns: Dict[Tuple[Any, str], set] = {}
-    for employee_id, work_date, pattern_id in rows:
+    for _sid, employee_id, work_date, pattern_id in rows:
         if pattern_id is None:
             continue
         status_row = conn.execute(
@@ -341,4 +319,11 @@ def publish_schedule(conn: sqlite3.Connection, tenant_id: int, schedule_ids: Ite
         f'WHERE tenant_id=? AND status=? AND id IN ({placeholders})',
         (_STATUS_PUBLISHED, tenant_id, _STATUS_DRAFT, *ids),
     )
+    # §11 事件：排班发布——逐条发布，无 outbox 表时自动短路
+    for schedule_id, employee_id, work_date, pattern_id in rows:
+        emit_platform_event(
+            conn, ATTENDANCE_SCHEDULE_PUBLISHED, 'attendance_schedule', schedule_id,
+            {'employee_id': employee_id, 'work_date': str(work_date)[:10],
+             'pattern_id': pattern_id},
+        )
     return cur.rowcount

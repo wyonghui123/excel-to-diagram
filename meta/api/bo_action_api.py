@@ -216,6 +216,19 @@ def execute_action(action_id: str):
         f"params={params}"
     )
 
+    # [spec-reversal-exception-hardening §4 P0-2] 客户端幂等键透传到 handler：
+    # 本层只读取/校验，去重由 handler 内的 run_idempotent 执行。
+    from meta.core import idempotency as idem
+    if isinstance(params, dict) and idem.is_client_idempotency_enabled():
+        try:
+            client_key = idem.read_client_key(request.headers)
+        except idem.IdempotencyKeyError as exc:
+            return jsonify({'success': False,
+                            'code': 'IDEMPOTENCY_KEY_INVALID',
+                            'message': str(exc)}), 400
+        if client_key:
+            params['_idempotency_key'] = client_key
+
     context = _build_user_context()
 
     # 3. 调用

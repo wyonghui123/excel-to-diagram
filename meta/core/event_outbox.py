@@ -486,6 +486,58 @@ def enqueue_event(
     return event_id
 
 
+def emit_platform_event(
+    conn,
+    event_name: str,
+    entity: str,
+    entity_id: Optional[int],
+    payload: Optional[Dict[str, Any]] = None,
+    dedupe_suffix: Any = None,
+) -> Optional[str]:
+    """业务服务内发布平台事件（HCM 考勤 / 假勤 / 加班）。
+
+    服务层只持有 `sqlite3.Connection`（事务由调用方控制），因此：
+    · 以 `app_id='platform'` 入队，不依赖 app.yaml 契约；
+    · 无 `event_outbox` 表（裁剪库 / 单测 fixture）时**短路返回 None**，不阻断业务写；
+    · 不调用 `validate_event_payload` —— 考勤事件不在 HCM 下游最小字段契约内，
+      事件名合法性已由 `enqueue_event` 内的 `validate_event_name` 保证。
+
+    Args:
+        dedupe_suffix: 业务幂等键后缀（如 daily_result 的 calc_version）；
+            为空则不写 dedupe_key（允许同一业务对象多次发布）。
+
+    Returns:
+        event_id；未入队（无表 / dedupe 命中）时返回 None。
+    """
+    try:
+        has_table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1",
+            (OUTBOX_TABLE,),
+        ).fetchone()
+    except Exception:  # noqa: BLE001 - 非 sqlite 连接或无系统表 → 视为无 outbox
+        return None
+    if not has_table:
+        return None
+
+    data = dict(payload or {})
+    contract = PublisherContract(
+        app_id="platform",
+        name=event_name,
+        entity=entity,
+        trigger="event",
+        payload=tuple(data.keys()),
+    )
+    dedupe_key = (
+        build_dedupe_key(event_name, entity, entity_id, dedupe_suffix)
+        if dedupe_suffix is not None and dedupe_suffix != ""
+        else None
+    )
+    return enqueue_event(
+        conn, contract, entity_id=entity_id, payload=data,
+        transaction_id="", dedupe_key=dedupe_key,
+    )
+
+
 def fetch_pending(
     data_source, limit: int = 100, now: Optional[datetime] = None
 ) -> List[Dict[str, Any]]:

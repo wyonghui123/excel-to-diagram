@@ -558,6 +558,7 @@
     "exclusion_group.resolution",
     "external_rate_source.source",
     "factor_catalog.source_type",
+    "fulfillment_order.execution_channel",
     "fulfillment_order.fulfillment_type",
     "fulfillment_order.status",
     "fulfillment_routing_rule.delivery_mode",

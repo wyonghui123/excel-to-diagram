@@ -23,7 +23,7 @@ from meta.services.hu_event_service import (  # noqa: E402
     reset_stats,
     stats,
 )
-from meta.services.hu_exception_service import HuExceptionService  # noqa: E402
+from meta.core.exception_queue import HuExceptionService  # noqa: E402
 from meta.tests.hu_test_doubles import (  # noqa: E402
     add_item,
     add_serial,

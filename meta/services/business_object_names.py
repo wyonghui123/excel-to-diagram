@@ -6,4 +6,11 @@
 """
 
 SALES_ORDER = 'sales_order'
+SALES_ORDERS = 'sales_orders'
 SHIPMENT = 'shipment'
+RECEIPT = 'receipt'
+RECEIPTS = 'receipts'
+VENDOR_INVOICE = 'vendor_invoice'
+VENDOR_INVOICES = 'vendor_invoices'
+CUSTOMER_INVOICE = 'customer_invoice'
+CUSTOMER_INVOICES = 'customer_invoices'

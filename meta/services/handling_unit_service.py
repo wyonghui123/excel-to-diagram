@@ -22,7 +22,7 @@ from meta.core.hook_registry import get_hook
 from meta.core.repository_support import require_row
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.hu_event_service import HuEventService
-from meta.services.hu_exception_service import HuExceptionService
+from meta.core.exception_queue import HuExceptionService
 
 logger = logging.getLogger(__name__)
 

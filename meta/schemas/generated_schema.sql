@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-10 22:39:19.333732
+-- 生成时间: 2026-12-11 12:14:33.437730
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -514,6 +514,33 @@ CREATE TABLE IF NOT EXISTS attendance_daily_results (
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
+-- 考勤异常申诉: 考勤异常（迟到 / 早退）申诉单（审批通过后当日该类异常整类免罚并重算日结果）
+CREATE TABLE IF NOT EXISTS attendance_exception_appeals (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    work_date DATETIME NOT NULL,
+    exception_type VARCHAR(16) NOT NULL CHECK (exception_type IN ('LATE', 'EARLY')),
+    group_id INTEGER,
+    reason VARCHAR(500) NOT NULL,
+    evidence_document_id INTEGER,
+    status VARCHAR(16) NOT NULL CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED')),
+    approver_id INTEGER,
+    decided_at DATETIME,
+    decision_note VARCHAR(500),
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
+    FOREIGN KEY (approver_id) REFERENCES employees(id),
+    FOREIGN KEY (evidence_document_id) REFERENCES person_documents(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
 -- 考勤组: 员工考勤组（类型、工时制度、默认班次、日历与打卡规则绑定）
 CREATE TABLE IF NOT EXISTS attendance_groups (
     created_by VARCHAR(200),
@@ -560,6 +587,37 @@ CREATE TABLE IF NOT EXISTS attendance_group_members (
     uid TEXT(40),
     FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
     FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 补签申请: 缺卡补签申请单（审批通过后落人工打卡并重算日结果）
+CREATE TABLE IF NOT EXISTS attendance_makeup_requests (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    work_date DATETIME NOT NULL,
+    punch_type VARCHAR(16) NOT NULL CHECK (punch_type IN ('IN', 'OUT')),
+    requested_punch_time DATETIME NOT NULL,
+    group_id INTEGER,
+    duration_minutes INTEGER NOT NULL DEFAULT 0,
+    reason VARCHAR(500),
+    evidence_document_id INTEGER,
+    punch_record_id INTEGER,
+    status VARCHAR(16) NOT NULL CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED')),
+    approver_id INTEGER,
+    decided_at DATETIME,
+    decision_note VARCHAR(500),
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
+    FOREIGN KEY (approver_id) REFERENCES employees(id),
+    FOREIGN KEY (evidence_document_id) REFERENCES person_documents(id),
+    FOREIGN KEY (punch_record_id) REFERENCES attendance_punch_records(id),
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
@@ -663,6 +721,8 @@ CREATE TABLE IF NOT EXISTS attendance_punch_records (
     photo_document_id INTEGER,
     consent_id INTEGER,
     raw_payload TEXT,
+    origin_type VARCHAR(32),
+    origin_id INTEGER,
     org_id INTEGER,
     status VARCHAR(16) NOT NULL CHECK (status IN ('VALID', 'INVALID', 'DUPLICATE')),
     created_at DATETIME,
@@ -3524,6 +3584,11 @@ CREATE TABLE IF NOT EXISTS fulfillment_orders (
     customer_account_id INTEGER,
     site_id INTEGER,
     project_id INTEGER,
+    source_object_type VARCHAR(200) CHECK (source_object_type IN ('sales_order', 'transfer_order', 'sales_return', 'service_order')),
+    source_object_id INTEGER,
+    execution_channel VARCHAR(200) CHECK (execution_channel IN ('ship', 'pickup', 'receipt', 'acceptance', 'onsite', 'remote')),
+    direction VARCHAR(200) CHECK (direction IN ('outbound', 'inbound')),
+    source_profile_key VARCHAR(80),
     fulfillment_type VARCHAR(200) NOT NULL DEFAULT 'delivery' CHECK (fulfillment_type IN ('delivery', 'pickup', 'onsite', 'remote')),
     status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'planned', 'in_progress', 'completed', 'exception', 'cancelled')),
     fulfillment_derived_at DATETIME,
@@ -3548,6 +3613,8 @@ CREATE TABLE IF NOT EXISTS fulfillment_order_lines (
     fulfillment_order_id INTEGER NOT NULL,
     fulfillment_line_no VARCHAR(40) NOT NULL,
     order_line_id INTEGER NOT NULL,
+    source_line_object_type VARCHAR(200) CHECK (source_line_object_type IN ('sales_order_line', 'transfer_order_line', 'sales_return_line', 'service_order_line')),
+    source_line_id INTEGER,
     parent_line_id INTEGER,
     split_seq INTEGER NOT NULL DEFAULT 1,
     change_version INTEGER NOT NULL DEFAULT 1,
@@ -3560,6 +3627,7 @@ CREATE TABLE IF NOT EXISTS fulfillment_order_lines (
     qty_allocated REAL NOT NULL DEFAULT 0,
     qty_shipped REAL NOT NULL DEFAULT 0,
     qty_fulfilled REAL NOT NULL DEFAULT 0,
+    open_qty_at_build REAL,
     qty_cancelled REAL NOT NULL DEFAULT 0,
     qty_backordered REAL NOT NULL DEFAULT 0,
     status VARCHAR(200) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'allocated', 'released', 'picking', 'packed', 'shipped', 'delivered', 'picked_up', 'partially_fulfilled', 'fulfilled', 'cancelled', 'rejected')),
@@ -10907,6 +10975,14 @@ CREATE INDEX IF NOT EXISTS idx_attendance_daily_result_status ON attendance_dail
 CREATE INDEX IF NOT EXISTS idx_attendance_daily_results_tenant ON attendance_daily_results(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_daily_results_uid ON attendance_daily_results(uid)
 
+-- Indexes for 考勤异常申诉
+CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_org_id ON attendance_exception_appeals(org_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_employee ON attendance_exception_appeals(employee_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_status ON attendance_exception_appeals(status)
+CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_work_date ON attendance_exception_appeals(work_date)
+CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_tenant ON attendance_exception_appeals(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_exception_appeals_uid ON attendance_exception_appeals(uid)
+
 -- Indexes for 考勤组
 CREATE INDEX IF NOT EXISTS idx_attendance_groups_calendar_id ON attendance_groups(calendar_id)
 CREATE INDEX IF NOT EXISTS idx_attendance_groups_org_id ON attendance_groups(org_id)
@@ -10924,6 +11000,14 @@ CREATE INDEX IF NOT EXISTS idx_attendance_group_member_employee ON attendance_gr
 CREATE INDEX IF NOT EXISTS idx_attendance_group_member_effective_from ON attendance_group_members(effective_from)
 CREATE INDEX IF NOT EXISTS idx_attendance_group_members_tenant ON attendance_group_members(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_group_members_uid ON attendance_group_members(uid)
+
+-- Indexes for 补签申请
+CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_org_id ON attendance_makeup_requests(org_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_employee ON attendance_makeup_requests(employee_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_status ON attendance_makeup_requests(status)
+CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_work_date ON attendance_makeup_requests(work_date)
+CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_tenant ON attendance_makeup_requests(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_makeup_requests_uid ON attendance_makeup_requests(uid)
 
 -- Indexes for 薪资输入批次
 CREATE INDEX IF NOT EXISTS idx_attendance_payroll_inputs_org_id ON attendance_payroll_inputs(org_id)
@@ -10957,6 +11041,7 @@ CREATE INDEX IF NOT EXISTS idx_attendance_punch_records_org_id ON attendance_pun
 CREATE INDEX IF NOT EXISTS idx_attendance_punch_record_employee_time ON attendance_punch_records(employee_id, punch_time)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_punch_record_source_external ON attendance_punch_records(tenant_id, source, external_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_punch_record_client_uuid ON attendance_punch_records(tenant_id, client_uuid)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_punch_record_origin ON attendance_punch_records(tenant_id, origin_type, origin_id)
 CREATE INDEX IF NOT EXISTS idx_attendance_punch_record_punch_time ON attendance_punch_records(punch_time)
 CREATE INDEX IF NOT EXISTS idx_attendance_punch_records_tenant ON attendance_punch_records(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_punch_records_uid ON attendance_punch_records(uid)
@@ -11488,7 +11573,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_invoice_no ON customer_invoices(te
 CREATE INDEX IF NOT EXISTS idx_customer_invoice_status_date ON customer_invoices(status, invoice_date)
 CREATE INDEX IF NOT EXISTS idx_customer_invoice_customer_status ON customer_invoices(customer_account_id, status)
 CREATE INDEX IF NOT EXISTS idx_customer_invoice_document_type ON customer_invoices(document_type_id)
-CREATE INDEX IF NOT EXISTS idx_customer_invoice_reversal_of ON customer_invoices(reversal_of_invoice_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_invoice_reversal_of ON customer_invoices(tenant_id, reversal_of_invoice_id) WHERE reversal_of_invoice_id IS NOT NULL
 CREATE INDEX IF NOT EXISTS idx_customer_invoice_project ON customer_invoices(project_id)
 CREATE INDEX IF NOT EXISTS idx_customer_invoices_tenant ON customer_invoices(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_customer_invoices_uid ON customer_invoices(uid)
@@ -11538,6 +11623,7 @@ CREATE INDEX IF NOT EXISTS idx_data_permissions_tenant ON data_permissions(tenan
 
 -- Indexes for 交付单
 CREATE UNIQUE INDEX IF NOT EXISTS uq_delivery_no ON deliveries(tenant_id, delivery_no)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_delivery_reversal_of ON deliveries(tenant_id, reversal_of_id) WHERE reversal_of_id IS NOT NULL
 CREATE INDEX IF NOT EXISTS idx_delivery_type_status ON deliveries(doc_type, status)
 CREATE INDEX IF NOT EXISTS idx_delivery_order ON deliveries(order_id)
 CREATE INDEX IF NOT EXISTS idx_delivery_planned_date ON deliveries(planned_date)
@@ -11792,6 +11878,8 @@ CREATE INDEX IF NOT EXISTS idx_fulfillment_order_order ON fulfillment_orders(ord
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_status ON fulfillment_orders(status)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_document_type ON fulfillment_orders(document_type_id)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_project ON fulfillment_orders(project_id)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_order_source ON fulfillment_orders(source_object_type, source_object_id)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_fulfillment_order_source_channel ON fulfillment_orders(tenant_id, source_object_type, source_object_id, execution_channel) WHERE source_object_type IS NOT NULL AND source_object_id IS NOT NULL AND execution_channel IS NOT NULL
 CREATE INDEX IF NOT EXISTS idx_fulfillment_orders_tenant ON fulfillment_orders(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_fulfillment_orders_uid ON fulfillment_orders(uid)
 
@@ -11801,6 +11889,7 @@ CREATE INDEX IF NOT EXISTS idx_fulfillment_order_lines_item_id ON fulfillment_or
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_lines_uom_id ON fulfillment_order_lines(uom_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_fulfillment_order_line_no ON fulfillment_order_lines(tenant_id, fulfillment_order_id, fulfillment_line_no)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_order_line ON fulfillment_order_lines(order_line_id)
+CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_source ON fulfillment_order_lines(source_line_object_type, source_line_id)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_status ON fulfillment_order_lines(status)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_location ON fulfillment_order_lines(location_id)
 CREATE INDEX IF NOT EXISTS idx_fulfillment_order_line_shipment ON fulfillment_order_lines(shipment_id)

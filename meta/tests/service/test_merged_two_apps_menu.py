@@ -1,17 +1,16 @@
 # -*- coding: utf-8 -*-
-"""[多产品平台] Type 2 合并部署：WMS + TMS 同栏可见实测（PoC 3 推迟决策的证据）
+"""多产品平台 Type 2 合并部署：WMS + TMS 同库实测（PoC 证据 + 归一化后的回归）
 
 用户问题: "如果我需要 TMS 与 WMS 一起展示, 是不是可以一起部署在一个 DB?"
 Type 2 的答案 = 单 instance + **一个共享平台库**（用户/角色/权限/菜单）
-              + 各应用**独立业务库**（§6.5.1 F2）。本文件做最小实测, 显式断言:
+              + 各应用**独立业务库**（§6.5.1 F2）。本文件保留两部分断言:
 
-1. 平台库中两个应用根菜单**同时存在**（app_warehouse order 901 / app_tms order 902,
-   portal_mount 声明见各 app.yaml 尾部）, 均 is_active=1 / show_in_sidebar=1
-2. 两者结构位置一致（同一父菜单 → **同栏**）, 且 901 在 902 之前（声明顺序生效）
-3. 同一份菜单 API 响应（/api/v1/menu-permission/visible）的树中同时含两个 code,
-   各自 menu_path 指向自己的应用入口（同栏但各进各的应用）
-4. 各应用业务库按应用隔离（warehouse.db / tms.db）—— 菜单/用户等平台表不进应用库
-5. 两个应用的路由在同一实例共存
+1. 平台库中的 demo 应用根菜单（app_warehouse / app_tms）**已按 v434/v501
+   菜单归一化停用**（is_active=0），入口改由 16 个顶层分组承载；
+   菜单 API 只返回归一化后的分组层
+2. 两者结构位置一致（同一父菜单）, 且 901 在 902 之前（app.yaml 声明顺序生效）
+3. 各应用业务库按应用隔离（warehouse.db / tms.db）—— 菜单/用户等平台表不进应用库
+4. 两个应用的路由在同一实例共存
 
 注意: 本文件会真实调用 `create_app()`, 必须单独运行:
   python d:\\filework\\test.py --file meta/tests/test_merged_two_apps_menu.py
@@ -29,6 +28,7 @@ import warnings
 import pytest
 
 from meta.core.db_path import get_meta_db_path
+from meta.core.menu_layering import DEMO_APP_MENUS, GROUP_CODES
 
 WAREHOUSE = "warehouse"
 TMS = "tms"
@@ -98,8 +98,12 @@ def client(merged_env):
 # ─────────────────────────────────────────────────────────────────────────────
 class TestMergedRootMenus:
 
-    def test_both_root_menus_in_platform_db(self, merged_env):
-        """两个应用根菜单同时落在**同一个平台库**（Type 2 的共享菜单层）。"""
+    def test_demo_app_roots_retired_in_platform_db(self, merged_env):
+        """[v434/v501 2026-12-11] demo 应用根菜单仍留在平台库，但已停用。
+
+        历史（Type 2 PoC）：app_warehouse / app_tms 曾作为同栏应用入口；
+        菜单分层归一化把 DEMO_APP_MENUS 统一置 is_active=0，入口由 16 个顶层分组承载。
+        """
         rows = dict(
             (r[0], (r[1], r[2]))
             for r in _query(
@@ -112,8 +116,9 @@ class TestMergedRootMenus:
         missing = [c for c in ROOT_CODES.values() if c not in rows]
         assert not missing, f"根菜单未创建于平台库: {missing}"
         for code, state in rows.items():
-            assert state == (1, 1), \
-                f"根菜单 {code} 必须 is_active=1 / show_in_sidebar=1, 实际 {state}"
+            assert code in DEMO_APP_MENUS, f"{code} 应为 demo 应用根菜单"
+            assert state[0] == 0, \
+                f"demo 根菜单 {code} 应已停用(is_active=0), 实际 {state}"
 
     def test_roots_share_same_parent(self, merged_env):
         """同栏 = 两行挂在同一个父菜单下（business_apps 缺失时一起降级为顶层）。"""
@@ -148,8 +153,8 @@ class TestMergedRootMenus:
             assert parents == {root_code}, \
                 f"{bo_ids} 的内部菜单应挂在 {root_code} 下, 实际 {parents}"
 
-    def test_menu_api_returns_both_roots_in_one_tree(self, client):
-        """端到端: 同一份菜单响应同时返回两个应用根菜单, 且指向各自入口。"""
+    def test_menu_api_returns_normalized_group_layer(self, client):
+        """端到端: 菜单 API 返回归一化后的 16 个顶层分组，demo 根菜单不再出现。"""
         resp = client.get(MENU_API)
         assert resp.status_code == 200, f"菜单 API 异常: {resp.status_code}"
 
@@ -157,20 +162,12 @@ class TestMergedRootMenus:
         body = payload.get("data", payload) if isinstance(payload, dict) else {}
         tree = (body or {}).get("menus") or []
 
-        locations = {}
-        for app_id, root_code in ROOT_CODES.items():
-            parent, node = _locate(tree, root_code)
-            assert node is not None, \
-                f"菜单 API 未返回根菜单 {root_code}（可能被权限过滤）, tree={_codes(tree)}"
-            locations[app_id] = (parent, node.get("menu_path"))
-
-        # 同栏: 同一父节点（顶层时 parent 均为 None）
-        parents = {loc[0] for loc in locations.values()}
-        assert len(parents) == 1, f"两个根菜单不在同一栏（父节点不同）: {locations}"
-
-        # 同栏但各进各的应用
-        assert locations[WAREHOUSE][1] == "/app/warehouse", locations
-        assert locations[TMS][1] == "/app/tms", locations
+        codes = set(_codes(tree))
+        assert codes == set(GROUP_CODES), \
+            f"顶层分组与 GROUPS 不一致: 缺 {set(GROUP_CODES) - codes} / " \
+            f"多 {codes - set(GROUP_CODES)}"
+        assert not (codes & DEMO_APP_MENUS), \
+            f"demo 应用根菜单仍出现在菜单 API: {codes & DEMO_APP_MENUS}"
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -257,19 +254,6 @@ def _rows_if_table(db_path, table, sql, params=()):
     if not _table_exists(db_path, table):
         return []
     return _query(str(db_path), sql, params)
-
-
-def _locate(nodes, code, parent=None):
-    """在菜单树中定位 menu_code → (父节点 menu_code, 节点); 找不到返回 (None, None)。"""
-    for node in nodes or []:
-        if not isinstance(node, dict):
-            continue
-        if node.get("menu_code") == code:
-            return parent, node
-        found_parent, found = _locate(node.get("children"), code, node.get("menu_code"))
-        if found is not None:
-            return found_parent, found
-    return None, None
 
 
 def _codes(nodes) -> list:

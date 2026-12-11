@@ -47,14 +47,25 @@ def seed_timesheet(conn, timesheet_id=141, external_work_order_id=121,
 
 def seed_timesheet_line(conn, line_id=151, timesheet_id=141,
                         work_date='2026-01-05', hours=8, ot_hours=0,
+                        labor_type=None, time_entry_id=None,
                         task_desc=None, approver_id=None, tenant_id=1):
     task_desc = task_desc or '现场实施'
     conn.execute(
         'INSERT INTO timesheet_lines (id, timesheet_id, work_date, hours, '
-        'ot_hours, task_desc, approver_id, tenant_id) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [line_id, timesheet_id, work_date, hours, ot_hours, task_desc,
-         approver_id, tenant_id])
+        'ot_hours, labor_type, time_entry_id, task_desc, approver_id, '
+        'tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [line_id, timesheet_id, work_date, hours, ot_hours, labor_type,
+         time_entry_id, task_desc, approver_id, tenant_id])
+    conn.commit()
+
+
+def seed_time_entry(conn, entry_id=301, work_date='2026-01-05', minutes=480,
+                    labor_type='work', tenant_id=1):
+    """混编桥源行（验收 40）：timesheet_line.time_entry_id 指向此表。"""
+    conn.execute(
+        'INSERT INTO time_entries (id, work_date, minutes, labor_type, '
+        'tenant_id) VALUES (?, ?, ?, ?, ?)',
+        [entry_id, work_date, minutes, labor_type, tenant_id])
     conn.commit()
 
 

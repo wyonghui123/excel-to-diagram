@@ -697,6 +697,13 @@ indexes:
   - fields: [delivery_no]
     unique: true
     name: uq_delivery_no
+  # [spec-reversal-exception-hardening §4 P0-1] 一张原交付单只能红冲一次。
+  # receipt 视图的 reversal_of_receipt_id 即本列；视图不承载索引，落在物理表。
+  - fields: [reversal_of_id]
+    type: partial
+    unique: true
+    condition: "reversal_of_id IS NOT NULL"
+    name: uq_delivery_reversal_of
   - fields: [doc_type, status]
     name: idx_delivery_type_status
   - fields: [order_id]

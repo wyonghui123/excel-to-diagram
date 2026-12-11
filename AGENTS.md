@@ -50,7 +50,7 @@
 - **租户谓词（硬约束）**：`meta/services/`、`meta/api/` 新增或修改的 raw SQL 查询必须
   带 `tenant_id`，或走 `meta.core.tenant_sql_guard` 的 `apply_tenant_scope` /
   `tenant_condition`（运行期 enforce 默认开启）。新增文件出现绕过会被
-  `meta/tests/service/test_tenant_raw_sql_guard.py` 直接拦下（按文件快照零容忍），
+  `meta/tests/service/test_tenant_paths_all.py`（`-k raw_sql` 用例）直接拦下（按文件快照零容忍），
   存量文件只降不升；**不得**为通过而抬高基线（rebaseline 需写 reason 并人工审）。
 
 ### 8. 平台分层（L0–L5，改 `meta/services/` 前必查）

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""履约静态扫描（spec-oms-generic-fulfillment-execution §13.14 M6-①②③）。
+"""履约静态扫描（spec-oms-generic-fulfillment-execution §13.14 M6-①②③ + §17 M6-④⑤）。
 
-三条规则（只读源码与 YAML，不连库、不 import 服务层）:
+五条规则（只读源码与 YAML，不连库、不 import 服务层）:
 
   · M6-① 来源差异不得硬编码：`meta/services/**` 中禁止出现
     `source_object_type == '<来源类型>'` / `source_type == '<来源类型>'`
@@ -11,6 +11,11 @@
     唯一写入口由白名单声明（数量物化器 / 开票回写 owner / P1 影子期 legacy）。
   · M6-③ YAML 枚举与代码常量一致：schema 的 `enum_values` 必须与代码内
     硬编码集合完全相同（如 `SOURCE_OBJECT_TYPES`、`SERVICE_PROGRESS_BASES`）。
+  · M6-④ 履约域禁止薪资类字段：工时 / 工单 / 结算相关 YAML 的字段
+    `id` / `db_column` 命中薪资词表即失败（验收 46，薪资口径只在 HCM）。
+  · M6-⑤ 履约维度禁止 SN 数量字段：履约单 / 履约行 / 执行行 YAML 的字段
+    `id` / `db_column` 命中序列号数量词表即失败（§17.6.3，数量只认
+    `document_serial_links` + 库存事务，单据行不冗余 SN 汇总）。
 
 误报收敛口径:
   · M6-① 只有「比较值命中履约来源枚举」才算违规，其它域的
@@ -33,6 +38,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 import yaml
 
+from meta.core.document_object_refs import SALES_ORDER, SALES_ORDERS
 from meta.core.fulfillment_source_profile import (
     SOURCE_LINE_OBJECT_TYPES,
     SOURCE_OBJECT_TYPES,
@@ -61,9 +67,9 @@ M6_1_ALLOWLIST: Dict[Tuple[str, str, str], str] = {
         '收货域存量来源分支（收货冲销来源，非履约来源配置域；P6 基线）',
     ('meta/services/customer_invoice/common.py', 'source_type', 'transfer_order_line'):
         '开票行来源推导（发票行来源，非履约来源配置域；P6 基线）',
-    ('meta/services/customer_invoice/common.py', 'source_type', 'sales_order'):
+    ('meta/services/customer_invoice/common.py', 'source_type', SALES_ORDER):
         '开票行来源推导（发票行来源，非履约来源配置域；P6 基线）',
-    ('meta/services/demand_trace_service.py', 'source_type', 'sales_order'):
+    ('meta/services/demand_trace_service.py', 'source_type', SALES_ORDER):
         '需求追溯的本地变量别名（非履约来源配置域；P6 基线）',
 }
 
@@ -77,9 +83,11 @@ DERIVED_COLUMNS: Dict[str, frozenset] = {
         'sales_order_billing_plans', 'shipment_lines',
     }),
     'open_qty_at_build': frozenset({'fulfillment_order_lines'}),
+    # [§17 G-14c] 装箱缓存：真源 = handling_units，履约行只允许物化缓存写入
+    'packing_unit_id': frozenset({'fulfillment_order_lines'}),
     'fulfillment_derived_at': frozenset({
         'fulfillment_orders', 'fulfillment_order_lines',
-        'sales_orders', 'sales_order_lines',
+        SALES_ORDERS, 'sales_order_lines',
     }),
 }
 
@@ -112,6 +120,8 @@ M6_2_OWNERS: Dict[str, Dict[str, str]] = {
     'open_qty_at_build': {
         'meta/services/fulfillment_order_line_service.py': '建行快照（P0 建单）',
     },
+    # 装箱缓存当前无写者：真源 = handling_units，履约行只读（§17.6.2）
+    'packing_unit_id': {},
     'fulfillment_derived_at': {
         'meta/core/derived_rollup.py': '派生水位（唯一写入口）',
     },
@@ -182,7 +192,81 @@ ENUM_CHECKS: Tuple[Dict[str, str], ...] = (
         'module': 'meta/services/labor_service.py',
         'constant': 'APPROVAL_STATUSES',
     },
+    {
+        'yaml': 'meta/schemas/time_entry.yaml',
+        'field': 'labor_type',
+        'module': 'meta/services/outsourcing_guard_service.py',
+        'constant': 'LABOR_TYPES',
+    },
+    {
+        'yaml': 'meta/schemas/timesheet_line.yaml',
+        'field': 'labor_type',
+        'module': 'meta/services/outsourcing_guard_service.py',
+        'constant': 'LABOR_TYPES',
+    },
+    {
+        'yaml': 'meta/schemas/work_order.yaml',
+        'field': 'execution_mode',
+        'module': 'meta/core/execution_modes.py',
+        'constant': 'EXECUTION_MODES',
+    },
+    # [v495] 多态来源 / 通道 / 方向枚举（验收 61）
+    {
+        'yaml': 'meta/schemas/fulfillment_order.yaml',
+        'field': 'source_object_type',
+        'module': 'meta/core/fulfillment_source_profile.py',
+        'constant': 'SOURCE_OBJECT_TYPES',
+    },
+    {
+        'yaml': 'meta/schemas/fulfillment_order.yaml',
+        'field': 'execution_channel',
+        'module': 'meta/core/fulfillment_source_profile.py',
+        'constant': 'CHANNELS',
+    },
+    {
+        'yaml': 'meta/schemas/fulfillment_order.yaml',
+        'field': 'direction',
+        'module': 'meta/core/fulfillment_source_profile.py',
+        'constant': 'DIRECTIONS',
+    },
+    {
+        'yaml': 'meta/schemas/fulfillment_order_line.yaml',
+        'field': 'source_line_object_type',
+        'module': 'meta/core/fulfillment_source_profile.py',
+        'constant': 'SOURCE_LINE_OBJECT_TYPES',
+    },
 )
+
+#: M6-④ 履约域 YAML（工时 / 工单 / 外协 / 结算）——薪资类字段禁止出现
+PAYROLL_SCAN_YAMLS = (
+    'meta/schemas/time_entry.yaml',
+    'meta/schemas/timesheet.yaml',
+    'meta/schemas/timesheet_line.yaml',
+    'meta/schemas/work_order.yaml',
+    'meta/schemas/work_order_operation.yaml',
+    'meta/schemas/external_worker.yaml',
+    'meta/schemas/external_worker_invoice.yaml',
+    'meta/schemas/external_worker_asset.yaml',
+)
+
+#: 薪资 / 费率类字段词表（命中字段 id 或 db_column 即违规）
+PAYROLL_FIELD_RE = re.compile(
+    r'(salary|wage|pay[_]?rate|hourly[_]?rate|payroll|compensation|薪资|工资|时薪)',
+    re.IGNORECASE)
+
+#: M6-⑤ 履约维度 YAML（履约单 / 履约行 / 执行行）——序列号数量字段禁止出现
+SERIAL_QTY_SCAN_YAMLS = (
+    'meta/schemas/fulfillment_order.yaml',
+    'meta/schemas/fulfillment_order_line.yaml',
+    'meta/schemas/delivery_line.yaml',
+    'meta/schemas/shipment_line.yaml',
+    'meta/schemas/receipt_line.yaml',
+)
+
+#: SN 数量汇总字段词表（命中字段 id 或 db_column 即违规）
+SERIAL_QTY_FIELD_RE = re.compile(
+    r'^((serial|sn)[_]?(count|qty|quantity)|(count|qty|quantity)[_]?(serial|sn))$',
+    re.IGNORECASE)
 
 
 @dataclass
@@ -506,10 +590,35 @@ def _yaml_enum_values(path: Path, field_id: str) -> Optional[List[str]]:
     return None
 
 
-def _ast_constant(path: Path, name: str) -> Optional[Set[str]]:
+def _module_consts_deep(path: Path, root: Optional[Path],
+                        seen: Optional[Set[str]] = None,
+                        depth: int = 0) -> Dict[str, Set[str]]:
+    """模块级字符串常量（追 `from meta.x import NAME`，最多 4 层、防环）。
+
+    枚举常量常写成 `(SALES_ORDER, 'transfer_order')`，名字来自同项目模块；
+    不追导入链会把合法枚举误判为缺失（M6-③ 假失败）。
+    """
+    consts: Dict[str, Set[str]] = {}
+    if depth > 4 or root is None or not path.exists():
+        return consts
+    seen = set() if seen is None else seen
+    key = str(path)
+    if key in seen:
+        return consts
+    seen.add(key)
     tree = _parse(_read(path))
     if tree is None:
-        return None
+        return consts
+    for node in tree.body:
+        if (not isinstance(node, ast.ImportFrom) or not node.module
+                or not node.module.startswith('meta.')):
+            continue
+        dep = root / (node.module.replace('.', '/') + '.py')
+        dep_consts = _module_consts_deep(dep, root, seen, depth + 1)
+        for alias in node.names:
+            if alias.name in dep_consts:
+                consts.setdefault(alias.asname or alias.name,
+                                  set()).update(dep_consts[alias.name])
     for node in tree.body:
         if isinstance(node, ast.Assign):
             targets, value = node.targets, node.value
@@ -517,10 +626,18 @@ def _ast_constant(path: Path, name: str) -> Optional[Set[str]]:
             targets, value = [node.target], node.value
         else:
             continue
-        if any(isinstance(target, ast.Name) and target.id == name
-               for target in targets):
-            return _const_strings(value)
-    return None
+        values = _literal_values(value, consts, consts)
+        if not values:
+            continue
+        for target in targets:
+            if isinstance(target, ast.Name):
+                consts.setdefault(target.id, set()).update(values)
+    return consts
+
+
+def _ast_constant(path: Path, name: str,
+                  root: Optional[Path] = None) -> Optional[Set[str]]:
+    return _module_consts_deep(path, root).get(name)
 
 
 def scan_m6_3(root: Path) -> Tuple[List[Finding], int]:
@@ -534,7 +651,7 @@ def scan_m6_3(root: Path) -> Tuple[List[Finding], int]:
                 'M6-3', yaml_rel, 0,
                 '字段 %s 缺少 enum_values（YAML 应显式声明枚举）' % spec['field']))
             continue
-        code_values = _ast_constant(root / module_rel, spec['constant'])
+        code_values = _ast_constant(root / module_rel, spec['constant'], root)
         if code_values is None:
             findings.append(Finding(
                 'M6-3', module_rel, 0,
@@ -550,16 +667,66 @@ def scan_m6_3(root: Path) -> Tuple[List[Finding], int]:
     return findings, len(ENUM_CHECKS)
 
 
+def scan_m6_4(root: Path) -> Tuple[List[Finding], int]:
+    """M6-④：履约域 YAML 不得出现薪资 / 费率类字段（验收 46）。"""
+    findings: List[Finding] = []
+    for rel in PAYROLL_SCAN_YAMLS:
+        path = root / rel
+        if not path.exists():
+            continue
+        try:
+            data = yaml.safe_load(_read(path)) or {}
+        except Exception:  # noqa: BLE001 —— 坏 YAML 由 schema 校验负责
+            continue
+        for field_def in data.get('fields') or []:
+            if not isinstance(field_def, dict):
+                continue
+            markers = (str(field_def.get('id') or ''),
+                       str(field_def.get('db_column') or ''))
+            if any(PAYROLL_FIELD_RE.search(marker) for marker in markers):
+                findings.append(Finding(
+                    'M6-4', rel, 0,
+                    '履约域禁止薪资类字段：%s（db_column=%s）'
+                    % (field_def.get('id') or '?',
+                       field_def.get('db_column') or '-')))
+    return findings, len(PAYROLL_SCAN_YAMLS)
+
+
+def scan_m6_5(root: Path) -> Tuple[List[Finding], int]:
+    """M6-⑤：履约维度 YAML 不得出现序列号数量字段（§17.6.3 / 验收 69）。"""
+    findings: List[Finding] = []
+    for rel in SERIAL_QTY_SCAN_YAMLS:
+        path = root / rel
+        if not path.exists():
+            continue
+        try:
+            data = yaml.safe_load(_read(path)) or {}
+        except Exception:  # noqa: BLE001 —— 坏 YAML 由 schema 校验负责
+            continue
+        for field_def in data.get('fields') or []:
+            if not isinstance(field_def, dict):
+                continue
+            markers = (str(field_def.get('id') or ''),
+                       str(field_def.get('db_column') or ''))
+            if any(SERIAL_QTY_FIELD_RE.match(marker) for marker in markers if marker):
+                findings.append(Finding(
+                    'M6-5', rel, 0,
+                    '履约维度禁止 SN 数量字段：%s（db_column=%s）'
+                    % (field_def.get('id') or '?',
+                       field_def.get('db_column') or '-')))
+    return findings, len(SERIAL_QTY_SCAN_YAMLS)
+
+
 # --------------------------------------------------------------------------
 # 入口
 # --------------------------------------------------------------------------
 
 def run(root: Optional[Path] = None,
         rules: Optional[Sequence[str]] = None) -> ScanReport:
-    """执行静态扫描；`rules` 为空表示三条规则全跑。"""
+    """执行静态扫描；`rules` 为空表示五条规则全跑。"""
     base = Path(root) if root is not None else REPO_ROOT
-    selected = set(rules or ('M6-1', 'M6-2', 'M6-3'))
-    unknown = selected - {'M6-1', 'M6-2', 'M6-3'}
+    selected = set(rules or ('M6-1', 'M6-2', 'M6-3', 'M6-4', 'M6-5'))
+    unknown = selected - {'M6-1', 'M6-2', 'M6-3', 'M6-4', 'M6-5'}
     if unknown:
         raise ValueError('未知规则：%s' % ', '.join(sorted(unknown)))
 
@@ -576,6 +743,14 @@ def run(root: Optional[Path] = None,
         findings, scanned = scan_m6_3(base)
         report.findings.extend(findings)
         report.scanned['M6-3_pairs'] = scanned
+    if 'M6-4' in selected:
+        findings, scanned = scan_m6_4(base)
+        report.findings.extend(findings)
+        report.scanned['M6-4_files'] = scanned
+    if 'M6-5' in selected:
+        findings, scanned = scan_m6_5(base)
+        report.findings.extend(findings)
+        report.scanned['M6-5_files'] = scanned
 
     report.findings.sort(key=lambda item: (item.rule, item.file, item.line))
     return report
@@ -588,4 +763,6 @@ __all__ = [
     'scan_m6_1',
     'scan_m6_2',
     'scan_m6_3',
+    'scan_m6_4',
+    'scan_m6_5',
 ]
