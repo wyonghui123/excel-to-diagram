@@ -9,6 +9,7 @@
   · 业务日历用 `calendars`（周模式）+ `calendar_days`（例外日）两张真表
 """
 
+import contextlib
 import os
 import sqlite3
 
@@ -209,30 +210,13 @@ CREATE TABLE work_order_components (
     qty_required REAL,
     qty_issued REAL NOT NULL DEFAULT 0,
     qty_returned REAL NOT NULL DEFAULT 0,
+    qty_issued_opening REAL NOT NULL DEFAULT 0,
     optional_flag INTEGER NOT NULL DEFAULT 0,
     deviation_reason TEXT,
     issue_unit_cost REAL,
     issue_cost_amount REAL NOT NULL DEFAULT 0,
     over_issue_task_id TEXT,
     updated_at TEXT
-);
-CREATE TABLE inventory_reservations (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    demand_object_type TEXT,
-    demand_object_id INTEGER,
-    qty_reserved REAL DEFAULT 0,
-    qty_fulfilled REAL DEFAULT 0,
-    status TEXT DEFAULT 'open',
-    org_id INTEGER,
-    source_doc_type TEXT,
-    source_doc_id INTEGER,
-    source_line_id INTEGER,
-    remark TEXT,
-    updated_at TEXT
-);
-CREATE TABLE items (
-    id INTEGER PRIMARY KEY,
-    item_group_id INTEGER
 );
 CREATE TABLE enum_types (
     id TEXT PRIMARY KEY,
@@ -297,12 +281,60 @@ class _MemDS:
         )
         return cursor.lastrowid
 
+    @contextlib.contextmanager
+    def transaction(self):
+        """B1：领/退料过账与数量投影同事务；内存库用 SAVEPOINT 模拟嵌套。"""
+        self.conn.execute('SAVEPOINT wo_b1')
+        try:
+            yield self
+        except Exception:
+            self.conn.execute('ROLLBACK TO wo_b1')
+            self.conn.execute('RELEASE wo_b1')
+            raise
+        self.conn.execute('RELEASE wo_b1')
+
 
 def _db():
-    conn = sqlite3.connect(':memory:')
+    # B1（v513）：领/退料强制过账 ⇒ 夹具必须是带库存内核的库；
+    # 主数据/库存表/参数由 inventory_test_doubles 单一来源提供。
+    from meta.tests.inventory_test_doubles import (
+        build_db, seed, seed_wo_issue_types, set_allow_negative)
+
+    conn = build_db()
     conn.executescript(_SCHEMA)
     # 审批待办（超领审批）用 canonical tasks 表，避免手搓列再次漂移
-    create_tables(conn, ('tasks',))
+    create_tables(conn, ('tasks', 'inventory_issue_lines'))
+    conn.execute('ALTER TABLE items ADD COLUMN item_group_id INTEGER')
+    seed_wo_issue_types(conn)
+    seed(conn)
+    # 组件物料：领料用例固定 component_item_id=501（过账需要 base_uom）
+    conn.execute(
+        'INSERT OR IGNORE INTO items (id, code, name, status, base_uom) '
+        "VALUES (501, 'ITEM501', '组件501', 'active', 3)")
+    conn.commit()
+    # 组织兜底：仅保留 1 个活跃组织，领料可自动解析 org（多组织不猜）
+    conn.execute('DELETE FROM orgs WHERE id = 2')
+    # 精简预留表（canonical 版带 reservation_no 等必填列，单测只需要这几个）
+    conn.executescript('''
+DROP TABLE inventory_reservations;
+CREATE TABLE inventory_reservations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    demand_object_type TEXT,
+    demand_object_id INTEGER,
+    qty_reserved REAL DEFAULT 0,
+    qty_fulfilled REAL DEFAULT 0,
+    status TEXT DEFAULT 'open',
+    org_id INTEGER,
+    source_doc_type TEXT,
+    source_doc_id INTEGER,
+    source_line_id INTEGER,
+    remark TEXT,
+    updated_at TEXT
+);
+''')
+    conn.commit()
+    # 领料出库不校验现存（负库存由库存内核自有测试覆盖）
+    set_allow_negative(conn, True)
     return conn
 
 
@@ -942,33 +974,19 @@ def test_over_issue_allowed_after_approval_done(monkeypatch):
         ['work_order.over_issue']) == 1
 
 
-def test_issue_conflict_on_stale_qty():
-    """M3-2：读改写之间被并发覆盖时，CAS 更新 0 行并抛 WO_ISSUE_CONFLICT。"""
-    from meta.core.asset_rule_codes import WO_ISSUE_CONFLICT
-
+def test_issue_qty_projection_overwrites_direct_write():
+    """M3-2 → B1：qty_issued 只有投影写入口；越权直写被下一次领料的事实流纠正。"""
     conn = _db()
     _add_production_work_order(conn)
     _add_component(conn, required=10)
-    svc = _svc(conn)
-    original_execute = svc.ds.execute
-    state = {'staged': False}
+    # 模拟历史/越权直写：qty_issued=5 但没有对应库存事务
+    conn.execute('UPDATE work_order_components SET qty_issued = 5 WHERE id = 900')
+    conn.commit()
 
-    def _stale_execute(sql, params=None):
-        # 在本次 CAS 之前模拟另一并发写入把 qty_issued 推到 5
-        if sql.startswith('UPDATE work_order_components') and not state['staged']:
-            state['staged'] = True
-            conn.execute(
-                'UPDATE work_order_components SET qty_issued = 5 WHERE id = 900')
-        return original_execute(sql, params)
-
-    svc.ds.execute = _stale_execute
-    with pytest.raises(WorkOrderError) as exc:
-        svc.record_component_issue(1, 900, 2)
-    assert exc.value.rule == WO_ISSUE_CONFLICT
-    assert exc.value.details['expected_qty_issued'] == 0
-    # 并发写入方（qty_issued=5）的数据不被本次覆盖
-    assert _component(conn)['qty_issued'] == 5
-    _assert_block_trace(conn, WO_ISSUE_CONFLICT)
+    result = _svc(conn).record_component_issue(1, 900, 2)
+    # 投影按事实流整列覆盖：5（无事实支撑）+ 2 ≠ 7，实际应为 2
+    assert result['qty_issued'] == 2
+    assert _component(conn)['qty_issued'] == 2
 
 
 def test_dims_org_scoped_parameter(monkeypatch):
@@ -1258,7 +1276,8 @@ def test_release_spare_mode_by_item_group_override(monkeypatch):
     conn = _db()
     _with_rule(conn)
     svc, wo_id = _releasable_work_order(conn)
-    conn.execute('INSERT INTO items (id, item_group_id) VALUES (501, 1), (502, 2)')
+    conn.execute('UPDATE items SET item_group_id = 1 WHERE id = 501')
+    conn.execute('INSERT OR REPLACE INTO items (id, item_group_id) VALUES (502, 2)')
     _add_spare_component(conn, wo_id, component_id=900, item_id=501)
     _add_spare_component(conn, wo_id, component_id=901, item_id=502)
     monkeypatch.setattr(

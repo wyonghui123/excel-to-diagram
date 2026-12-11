@@ -203,6 +203,36 @@ def _seed_sequence(conn):
         [row[k] for k in keys])
 
 
+def seed_wo_issue_types(conn):
+    """B1（v513）：补齐工单领/退料（ISSUE_TO_WO / RETURN_FROM_WO）与委外移动类型。
+
+    v201 种子只含 RCV_PO / RCV_TO / ISSUE_TO_SHIP / OPENING / REVERSAL；
+    工单领料事实化依赖 v397（委外 4 码）与 v513（RETURN_FROM_WO）。
+    """
+    from meta.migrations.v397__subcontract_transaction_types import (
+        TRANSACTION_TYPES as SUB_TYPES,
+    )
+    from meta.migrations.v513__work_order_component_issue_projection import (
+        TRANSACTION_TYPES as WO_TYPES,
+    )
+    rows = (
+        ('ISSUE_TO_WO', '工单领料', 'issue', 'out', 1, 60,
+         '工单组件手工领料；source_doc_type=work_order_component'),
+    ) + tuple(SUB_TYPES) + tuple(WO_TYPES)
+    for code, name, category, direction, affects, order, desc in rows:
+        if conn.execute(
+                'SELECT 1 FROM inventory_transaction_types WHERE code=?',
+                [code]).fetchone():
+            continue
+        conn.execute(
+            'INSERT INTO inventory_transaction_types '
+            '(code, name, category, direction, affects_on_hand, '
+            "status, sort_order, description, created_at) "
+            "VALUES (?, ?, ?, ?, ?, 'active', ?, ?, datetime('now'))",
+            [code, name, category, direction, affects, order, desc])
+    conn.commit()
+
+
 def set_param(conn, code, value='0', def_id=None):
     cols = _columns(conn, 'control_parameter_defs')
     if conn.execute(

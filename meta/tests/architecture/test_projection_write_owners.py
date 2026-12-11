@@ -49,6 +49,10 @@ PROJECTION_WRITERS = {
         'shipment_service.py',
     },
     ('delivery_lines', 'serial_no'): {'case_executors/case_service_grc.py'},
+    # [B1 2026-12-11] 工单组件已领量唯一写入口 = 聚合投影
+    # （work_order_component_issue_qty，注册在 work_order_service；委外发料并入
+    #  同一事实流刷新，不再由 subcontract_service 增量直写）
+    ('work_order_components', 'qty_issued'): {'work_order_service.py'},
 }
 
 _UPDATE_RE = re.compile(
