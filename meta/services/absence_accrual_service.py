@@ -26,7 +26,11 @@ import math
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
 
-from meta.core.period_calendar import PeriodError, period_bounds
+from meta.core.period_calendar import (
+    PeriodError,
+    month_end as _month_end,
+    period_bounds,
+)
 from meta.services.absence_calc_service import (
     EVENT_ADJUST,
     EVENT_ENCASH,
@@ -99,11 +103,6 @@ def _as_date(value) -> date:
     if isinstance(value, date):
         return value
     return date.fromisoformat(str(value)[:10])
-
-
-def _month_end(day: date) -> date:
-    nxt = (day.replace(day=28) + timedelta(days=4)).replace(day=1)
-    return nxt - timedelta(days=1)
 
 
 def _period_bounds(frequency: str, as_of: date):

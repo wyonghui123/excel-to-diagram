@@ -19,13 +19,13 @@
     APPROVED 后不可取消（打卡流水 append-only，撤回会破坏审计链，V1 明确禁止）。
 """
 
-import calendar
 import logging
 import sqlite3
 from datetime import date, datetime
 from typing import Any, Dict, Optional, Tuple
 
 from meta.core.approval_request_flow import apply as apply_request_transition
+from meta.core.period_calendar import period_bounds
 from meta.services.attendance_punch_service import record_punch
 from meta.services.attendance_daily_result_calculator import recalculate_range
 
@@ -188,11 +188,8 @@ def check_makeup_window(work_date: str, max_days_after: int,
 
 def _month_range(work_date: str) -> Tuple[str, str]:
     parsed = datetime.strptime(str(work_date)[:10], '%Y-%m-%d').date()
-    last_day = calendar.monthrange(parsed.year, parsed.month)[1]
-    return (
-        parsed.replace(day=1).isoformat(),
-        parsed.replace(day=last_day).isoformat(),
-    )
+    start, end = period_bounds('month', parsed)
+    return start.isoformat(), end.isoformat()
 
 
 def evaluate_makeup_quota(

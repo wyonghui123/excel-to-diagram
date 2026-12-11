@@ -23,6 +23,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Dict, Iterable, List, Optional
 
+from meta.core.period_calendar import month_end as _month_end
 from meta.services.payment_term_guard_service import PaymentTermGuardError
 
 _HUNDRED = Decimal('100')
@@ -53,10 +54,6 @@ def _is_blank(value: Any) -> bool:
 
 def _last_day(year: int, month: int) -> int:
     return calendar.monthrange(year, month)[1]
-
-
-def _month_end(value: date) -> date:
-    return value.replace(day=_last_day(value.year, value.month))
 
 
 def add_months(value: date, months: int) -> date:

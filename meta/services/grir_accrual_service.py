@@ -13,13 +13,13 @@
   ⑥ 红冲走 ReversalOrchestrator：原批次 → reversed，新建次期负数批次。
 """
 
-import calendar
 import logging
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from meta.core.metadata_resolver import MetadataResolver
+from meta.core.period_calendar import bounds_from_period_code
 from meta.core.meta_repository import MetaRepository
 from meta.core.posting_primitives import PostingContext, build_entries
 from meta.core.state_action import apply_state
@@ -71,18 +71,13 @@ def _num(value: Any) -> float:
 
 def _period_end(period_code: str) -> str:
     """`YYYY-MM` → 期末日（该月最后一天）。"""
-    year, month = int(period_code[:4]), int(period_code[5:7])
-    last_day = calendar.monthrange(year, month)[1]
-    return '{0:04d}-{1:02d}-{2:02d}'.format(year, month, last_day)
+    return bounds_from_period_code('month', period_code)[1].isoformat()
 
 
 def _next_period_first_day(period_code: str) -> str:
     """`YYYY-MM` → 次期首日（`YYYY-MM-01`）。"""
-    year, month = int(period_code[:4]), int(period_code[5:7])
-    month += 1
-    if month > 12:
-        year, month = year + 1, 1
-    return '{0:04d}-{1:02d}-01'.format(year, month)
+    end = bounds_from_period_code('month', period_code)[1]
+    return (end + timedelta(days=1)).isoformat()
 
 
 def _normalize_date(value: Any, field_name: str = 'as_of') -> str:

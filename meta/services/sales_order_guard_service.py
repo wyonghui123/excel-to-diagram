@@ -144,6 +144,7 @@ from meta.core.field_freeze import assert_unlocked, policies_for
 from meta.core.feature_flags import is_enabled
 from meta.core.line_items import LineItems
 from meta.core.message_registry import t
+from meta.core.rounding import round_by_mode
 from meta.core.service_guard_base import DomainGuardError, ServiceGuard
 from meta.core.state_machine_loader import get_state_machine
 from meta.services import project_task_guard
@@ -347,7 +348,7 @@ def _to_decimal(value: Any) -> Decimal:
 
 
 def _round_amount(value: Decimal, decimals: int) -> Decimal:
-    return value.quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP)
+    return round_by_mode(value, decimals, 'round')
 
 
 class SalesOrderGuardService(ServiceGuard):

@@ -44,6 +44,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
 
+from meta.core.rounding import round_by_mode
 from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import (
     apply_tenant_scope,
@@ -92,7 +93,7 @@ def _dec(value: Any) -> Decimal:
 
 
 def _round(value: Decimal, decimals: int) -> Decimal:
-    return value.quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP)
+    return round_by_mode(value, decimals, 'round')
 
 
 def _float_or_none(value: Any) -> Optional[float]:
