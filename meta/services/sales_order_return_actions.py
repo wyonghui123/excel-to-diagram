@@ -14,6 +14,7 @@
   · R-RET-8 累计退货量由 `sales_order_line` 守卫兜底，本模块不重复累计算术。
 """
 
+import hashlib
 import logging
 import re
 import uuid
@@ -22,6 +23,8 @@ from datetime import date as _date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
+from meta.core import idempotency as idem
+from meta.core.task_idempotency import ensure_idempotency_table, run_idempotent
 from meta.services.sales_order_amount_service import (
     DEFAULT_DECIMALS,
     compute_line_amounts,
@@ -262,6 +265,25 @@ def build_return_line_data(source_line: Dict[str, Any], *,
     return data
 
 
+def _derive_return_idem_key(order_id: Any, return_date: Any,
+                            specs: List[Dict[str, Any]]) -> str:
+    """内容指纹派生键：同源单 + 同日期 + 同行/数量/处置 → 同键。
+
+    客户端未传 `Idempotency-Key` 时使用，保证重复点击不产生第二张退货单
+    （spec-reversal-exception-hardening §4 P0-2）。
+    """
+    canonical = '|'.join(
+        '%s:%s:%s' % (s.get('source_line_id') or s.get('line_id'),
+                      s.get('qty'), s.get('disposition'))
+        for s in sorted(specs,
+                        key=lambda s: str(s.get('source_line_id')
+                                          or s.get('line_id'))))
+    digest = hashlib.sha1(canonical.encode('utf-8')).hexdigest()[:12]
+    return idem.build_key('sales_return',
+                          '%s.%s.%s' % (int(order_id),
+                                        return_date or 'none', digest))
+
+
 def create_sales_return_handler(params: Dict[str, Any],
                                 context=None) -> Dict[str, Any]:
     """BO Action：`sales_order.create_return`（原销售订单 → 退货订单 + 计划行）。"""
@@ -378,10 +400,17 @@ def create_sales_return_handler(params: Dict[str, Any],
         'header_surcharge_amount': 0,
     })
 
-    created: Dict[str, Any] = {'order_id': None, 'order_no': order_no,
-                               'lines': []}
-    try:
-        with _transaction(ds):
+    idem_key = (params.get('_idempotency_key')
+                or _derive_return_idem_key(source_order_id, return_date, specs))
+    fingerprint = idem.fingerprint_payload({
+        'order_id': source_order_id,
+        'return_date': return_date,
+        'lines': specs,
+    })
+    ensure_idempotency_table(ds)
+
+    def _apply(_ds):
+        with _transaction(_ds):
             order_result = bo_framework.execute(
                 'sales_order', 'crud_create', header_data)
             if not order_result or not order_result.success:
@@ -390,7 +419,8 @@ def create_sales_return_handler(params: Dict[str, Any],
                           % getattr(order_result, 'message', '未知错误'),
                           'RETURN_CREATE_FAILED'))
             order_id = (order_result.data or {}).get('id')
-            created['order_id'] = order_id
+            created: Dict[str, Any] = {'order_id': order_id,
+                                       'order_no': order_no, 'lines': []}
 
             for seq, item in enumerate(planned, start=1):
                 line_data = dict(item['data'], order_id=order_id,
@@ -432,13 +462,30 @@ def create_sales_return_handler(params: Dict[str, Any],
                     'qty': line_data['qty'],
                     'unit_price': line_data['unit_price'],
                 })
+        return _ok(created, '已生成退货订单 %s' % order_no)
+
+    # 写入失败（_ActionAbort / 守卫异常）必须让 run_idempotent 整体回滚：
+    # 幂等键不落库，客户端可用同键安全重试。
+    try:
+        outcome = run_idempotent(
+            ds, idem_key,
+            lambda _ds: {'fingerprint': fingerprint, 'payload': _apply(_ds)},
+            scope=idem.SCOPE_HTTP)
     except _ActionAbort as exc:
         return exc.result
     except Exception as exc:  # noqa: BLE001 - 守卫 / 金额错误统一回滚
-        logger.error('[sales_return] 建单失败: %s', exc)
+        logger.exception('[sales_return] 建单失败')
         return _fail('创建退货订单失败: %s' % exc, 'RETURN_CREATE_FAILED')
 
-    return _ok(created, '已生成退货订单 %s' % order_no)
+    stored = outcome.get('result') or {}
+    if outcome.get('status') == 'duplicate':
+        if stored.get('fingerprint') and stored['fingerprint'] != fingerprint:
+            return _fail('幂等键已用于不同退货请求', idem.KEY_REUSED)
+        payload = dict(stored.get('payload') or {})
+        if isinstance(payload.get('data'), dict):
+            payload['data']['already_applied'] = True
+        return payload or _fail('退货创建失败', 'RET_CREATE_FAILED')
+    return stored.get('payload') or _fail('退货创建失败', 'RET_CREATE_FAILED')
 
 
 def returnable_lines_handler(params: Dict[str, Any],

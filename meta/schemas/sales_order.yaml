@@ -2483,7 +2483,7 @@ action_runtime:
     description: "由已确认原销售订单生成退货订单（复制价格 + 自动建交货计划行）"
     permission: sales_order:create
     governance: audit
-    idempotent: false
+    idempotent: true
     input_schema:
       type: object
       required:
