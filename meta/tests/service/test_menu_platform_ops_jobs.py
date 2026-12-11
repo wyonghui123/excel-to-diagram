@@ -60,13 +60,13 @@ class TestPlatformOpsJobsMenuVisibility:
         )
         assert node.get('menu_path') == '/system/platform-ops-jobs'
 
-    def test_platform_ops_jobs_is_child_of_system(self, api_client, super_admin_headers):
-        """platform-ops-jobs 应挂在 system 分组下"""
+    def test_platform_ops_jobs_is_child_of_platform_group(self, api_client, super_admin_headers):
+        """[v503] platform-ops-jobs 应挂在 platform-integration 分组下（v434 两层模型）"""
         menus = _get_visible_tree(api_client, super_admin_headers)
-        system = _find_menu(menus, 'system')
-        assert system is not None, 'super_admin 应见 system 分组'
-        child_codes = [c.get('menu_code') for c in system.get('children', [])]
-        assert 'platform-ops-jobs' in child_codes, f'system 子菜单缺 platform-ops-jobs, 实际: {child_codes}'
+        group = _find_menu(menus, 'platform-integration')
+        assert group is not None, 'super_admin 应见 platform-integration 分组'
+        child_codes = [c.get('menu_code') for c in group.get('children', [])]
+        assert 'platform-ops-jobs' in child_codes, f'platform-integration 子菜单缺 platform-ops-jobs, 实际: {child_codes}'
 
     def test_business_user_does_not_see_platform_ops_jobs(self, api_client, business_user_headers):
         """business_user 不应见 platform-ops-jobs (required_permissions=['*'])"""
@@ -94,14 +94,14 @@ class TestTaskManagementMenuVisibility:
         )
         assert node.get('menu_path') == '/system/task-management'
 
-    def test_task_management_is_child_of_system(self, api_client, super_admin_headers):
-        """task-management 应挂在 system 分组下"""
+    def test_task_management_is_child_of_task_group(self, api_client, super_admin_headers):
+        """[v503] task-management 应挂在 project-task-center 分组下（v434 两层模型）"""
         menus = _get_visible_tree(api_client, super_admin_headers)
-        system = _find_menu(menus, 'system')
-        assert system is not None, 'super_admin 应见 system 分组'
-        child_codes = [c.get('menu_code') for c in system.get('children', [])]
+        group = _find_menu(menus, 'project-task-center')
+        assert group is not None, 'super_admin 应见 project-task-center 分组'
+        child_codes = [c.get('menu_code') for c in group.get('children', [])]
         assert 'task-management' in child_codes, \
-            f'system 子菜单缺 task-management, 实际: {child_codes}'
+            f'project-task-center 子菜单缺 task-management, 实际: {child_codes}'
 
     def test_business_user_does_not_see_task_management(self, api_client, business_user_headers):
         """business_user 不应见 task-management (required_permissions=['*'])"""

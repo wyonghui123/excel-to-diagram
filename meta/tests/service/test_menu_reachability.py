@@ -41,7 +41,7 @@ def _load_menus():
     try:
         rows = [dict(r) for r in conn.execute(
             'SELECT menu_code, menu_name, primary_object_type, object_types, '
-            'parent_menu, show_in_sidebar, is_active, auto_generated '
+            'parent_menu, show_in_sidebar, is_active, auto_generated, page_type '
             'FROM menus')]
     except sqlite3.OperationalError:
         pytest.skip('menus 表不存在')
@@ -107,6 +107,27 @@ def test_legacy_hubs_inactive():
     active = {r['menu_code'] for r in _load_menus() if r['is_active']}
     leaked = sorted(active & set(HUB_CONTAINERS))
     assert not leaked, '历史聚合 hub 应下架（子级已上提）: %s' % leaked
+
+
+def test_no_duplicate_object_list_entry():
+    """[v503] 同一 BO 不得同时存在自动菜单与手工 object_list 入口。
+
+    MenuAutoGenerator 只插不改、步骤 7.5 只清 auto_generated=0，早期自动菜单
+    会在 BO 补上手工菜单后残留，侧边栏出现两份入口（路径 /x 与 /xs）。
+    """
+    rows = [r for r in _load_menus()
+            if r['is_active'] and r['page_type'] == 'object_list'
+            and r['primary_object_type']]
+    manual = {}
+    for row in rows:
+        if not row['auto_generated']:
+            manual.setdefault(row['primary_object_type'], []).append(row['menu_code'])
+    dup = sorted(
+        (row['menu_code'], row['primary_object_type'], manual[row['primary_object_type']])
+        for row in rows
+        if row['auto_generated'] and row['primary_object_type'] in manual)
+    assert not dup, (
+        '同一 BO 存在自动菜单与手工入口双重入口（自动菜单需下线）: %s' % dup[:10])
 
 
 def test_groups_have_children():

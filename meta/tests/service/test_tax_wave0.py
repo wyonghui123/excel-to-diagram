@@ -327,8 +327,10 @@ class TestMenuPermissions:
             assert by_code['tax-management'][1] == 'object_list'
             assert by_code['tax-management'][2] == 'tax_code'
             assert by_code['tax-classification-management'][2] == 'tax_classification'
+            # [v434 2026-12-11] tax_* 按 menu_layering._BO_RULES 归入
+            #   finance-resource-master 分组；旧聚合 hub master-data 已 is_active=0
             for row in rows:
-                assert row[3] == 'master-data'
+                assert row[3] == 'finance-resource-master'
                 assert row[4] == 0
 
             orphan = conn.execute(

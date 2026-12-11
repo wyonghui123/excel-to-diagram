@@ -51,12 +51,16 @@ def init_task_menus(data_source):
             'object_types': [],
             'bo_bindings': [],
             'required_permissions': ['*'],
-            'parent_menu': 'system',
+            # [v503 2026-12-11] 与 v434 分层保持一致：本页归属「项目与任务」分组，
+            #   不再挂历史 system hub；show_in_sidebar=0 表示由分组承载入口。
+            #   否则每次启动都会把 task-management 顶回侧边栏顶层（system 被
+            #   _prune_empty_groups 裁掉后，子项失去父节点而浮顶）。
+            'parent_menu': 'project-task-center',
             'icon': 'Timer',
             'color': 'blue',
             'description': '任务收件箱与监控（task.v1）',
             'sort_order': 0,
-            'show_in_sidebar': True,
+            'show_in_sidebar': False,
             'auto_generated': False,
             'page_config': {},
         },
@@ -72,12 +76,13 @@ def init_task_menus(data_source):
             'object_types': ['task_run'],
             'bo_bindings': [],
             'required_permissions': ['*'],
-            'parent_menu': 'system',
+            # [v503 2026-12-11] 同 task-management：归「项目与任务」分组，由分组承载入口。
+            'parent_menu': 'project-task-center',
             'icon': 'List',
             'color': 'blue',
             'description': '后台作业执行账本（只读）',
             'sort_order': 1,
-            'show_in_sidebar': True,
+            'show_in_sidebar': False,
             'auto_generated': False,
             'page_config': {},
         },
