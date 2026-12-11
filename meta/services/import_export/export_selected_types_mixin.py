@@ -270,7 +270,7 @@ class ExportSelectedTypesMixin:
                                 value = f"{display_name} ({value})"
 
                     cell = ws.cell(row=row_idx, column=col_idx, value=_safe_cell_value(value))
-                    cell.border = ds.THIN_BORDER
+                    self._set_cell_border(cell, ds.THIN_BORDER)
 
                     actual_col_idx = col_idx - 1 - col_offset
                     # [NEW v1.1 2026-06-11] auto_or_manual_code 差异化底色

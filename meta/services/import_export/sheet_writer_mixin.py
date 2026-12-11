@@ -8,6 +8,7 @@ ImportExportService 通过继承获得这些方法。
 from typing import Any, Dict, List, Optional
 
 from openpyxl.styles import Font
+from openpyxl.styles.cell_style import StyleArray
 from openpyxl.worksheet.datavalidation import DataValidation
 
 from meta.services.excel_design_system import ExcelDesignSystem
@@ -17,6 +18,49 @@ from meta.services.import_export.constants import (
     _make_header_comment,
 )
 from meta.services.import_export_types import _has_cud_actions, _safe_cell_value
+
+# [perf-2026-12-11] 逐格 fill/border 赋值加速
+# openpyxl 的 `cell.fill = x` / `cell.border = x` 每次都会走 IndexedList.add()：
+# 先对样式对象算 hash、再判重，才返回样式索引。导出 20 万格时该路径在 cProfile
+# 里累计 50s+（serialisable.__hash__ 550 万次）。样式对象（ExcelDesignSystem 常量）
+# 在同一 workbook 内的索引稳定，故按 workbook 缓存一次索引，之后直接写 StyleArray 槽位。
+_FILL_SLOT = 1          # StyleArray.fillId
+_BORDER_SLOT = 2        # StyleArray.borderId
+_FILL_CACHE_ATTR = "_export_fill_ids"
+_BORDER_CACHE_ATTR = "_export_border_ids"
+
+# classification → 底色（SSOT，_apply_classification_fill 唯一查表入口）
+_CLASSIFICATION_FILLS = {
+    'parent_key': ExcelDesignSystem.BUSINESS_KEY_FILL,
+    'fk_display_code': ExcelDesignSystem.BUSINESS_KEY_FILL,
+    'auto_or_manual_code': ExcelDesignSystem.AUTO_GEN_OR_MANUAL_FILL,
+    'create_required': ExcelDesignSystem.REQUIRED_FILL,
+    'readonly': ExcelDesignSystem.READONLY_FILL,
+}
+
+
+def _style_index(cell, cache_attr: str, collection, style) -> int:
+    """取 style 在 workbook 样式集合中的索引（每个 workbook × 样式对象只计算一次）。"""
+    wb = cell.parent.parent
+    cache = getattr(wb, cache_attr, None)
+    if cache is None:
+        cache = {}
+        setattr(wb, cache_attr, cache)
+    cached = cache.get(id(style))
+    if cached is not None and cached[0] is style:
+        return cached[1]
+    index = collection.add(style)
+    cache[id(style)] = (style, index)
+    return index
+
+
+def _write_style_slot(cell, slot: int, index: int) -> None:
+    """直接写单元格 StyleArray 的槽位（等价于对应样式描述符的 setter）。"""
+    style = cell._style
+    if style is None:
+        style = StyleArray()
+        cell._style = style
+    style[slot] = index
 
 
 class SheetWriterMixin:
@@ -312,7 +356,7 @@ class SheetWriterMixin:
                 # [FIX 2026-06-24] 操作模式列改为无填充 (白色)
                 # 理由: 操作模式是元数据列, 不是数据字段, 不应该跟 readonly 字段混色
                 # 保留 border 以维持表格视觉一致性
-                cell.border = ds.THIN_BORDER
+                self._set_cell_border(cell, ds.THIN_BORDER)
                 cell.alignment = Alignment(horizontal="center")
                 # [perf-2026-07-02] 延迟 DV.add 到批量范围添加
 
@@ -331,7 +375,7 @@ class SheetWriterMixin:
 
                 safe_val = _safe_cell_value(value)
                 cell = ws.cell(row=row_idx, column=actual_col, value=safe_val)
-                cell.border = ds.THIN_BORDER
+                self._set_cell_border(cell, ds.THIN_BORDER)
 
                 classification = field_classifications[field_id]
                 self._apply_classification_fill(cell, classification)
@@ -352,12 +396,12 @@ class SheetWriterMixin:
                 value = value_map.get(parent_id, "")
                 safe_val = _safe_cell_value(value)
                 cell = ws.cell(row=row_idx, column=actual_col, value=safe_val)
-                cell.border = ds.THIN_BORDER
+                self._set_cell_border(cell, ds.THIN_BORDER)
                 # 与主导出保持一致：parent_key 用 BUSINESS_KEY_FILL（浅绿色），readonly 用 READONLY_FILL（灰色）
                 if col_def['classification'] == 'parent_key':
-                    cell.fill = ds.BUSINESS_KEY_FILL
+                    self._set_cell_fill(cell, ds.BUSINESS_KEY_FILL)
                 else:
-                    cell.fill = ds.READONLY_FILL
+                    self._set_cell_fill(cell, ds.READONLY_FILL)
                 if safe_val is not None:
                     val_len = len(str(safe_val))
                     if val_len > col_max_lengths.get(actual_col, 0):
@@ -378,13 +422,13 @@ class SheetWriterMixin:
                 # [FIX 2026-06-24] 操作模式列改为无填充 (白色)
                 # 理由: 操作模式是元数据列, 不是数据字段, 不应该跟 readonly 字段混色
                 # 保留 border 以维持表格视觉一致性
-                cell.border = ds.THIN_BORDER
+                self._set_cell_border(cell, ds.THIN_BORDER)
                 cell.alignment = Alignment(horizontal="center")
 
                 for col_idx, field_id in enumerate(field_ids):
                     actual_col = col_idx + 1 + col_offset
                     cell = ws.cell(row=row_idx, column=actual_col, value="")
-                    cell.border = ds.THIN_BORDER
+                    self._set_cell_border(cell, ds.THIN_BORDER)
 
                     classification = field_classifications[field_id]
                     self._apply_classification_fill(cell, classification)
@@ -443,18 +487,21 @@ class SheetWriterMixin:
         注意：Protection（locked/unlocked）和 comment 不在本 helper 范围内，
         仍由调用方根据 context 决定（不同出口对 protect_sheet 行为不一致）。
         """
-        if classification == 'parent_key':
-            cell.fill = ExcelDesignSystem.BUSINESS_KEY_FILL
-        elif classification == 'fk_display_code':
-            # [NEW 2026-06-16 BMRD] FK 编码显示字段 - 浅绿色 (与 parent_key 同色, 表示"自动带出")
-            cell.fill = ExcelDesignSystem.BUSINESS_KEY_FILL
-        elif classification == 'auto_or_manual_code':
-            # [NEW v1.1 2026-06-11] 自动/可手动模式底色（浅蓝）
-            cell.fill = ExcelDesignSystem.AUTO_GEN_OR_MANUAL_FILL
-        elif classification == 'create_required':
-            cell.fill = ExcelDesignSystem.REQUIRED_FILL
-        elif classification == 'readonly':
-            cell.fill = ExcelDesignSystem.READONLY_FILL
+        fill = _CLASSIFICATION_FILLS.get(classification)
+        if fill is not None:
+            self._set_cell_fill(cell, fill)
+
+    def _set_cell_fill(self, cell, fill) -> None:
+        """等价于 `cell.fill = fill`，但省去逐格的样式集合查表（导出热路径）。"""
+        wb = cell.parent.parent
+        _write_style_slot(cell, _FILL_SLOT,
+                          _style_index(cell, _FILL_CACHE_ATTR, wb._fills, fill))
+
+    def _set_cell_border(self, cell, border) -> None:
+        """等价于 `cell.border = border`，但省去逐格的样式集合查表（导出热路径）。"""
+        wb = cell.parent.parent
+        _write_style_slot(cell, _BORDER_SLOT,
+                          _style_index(cell, _BORDER_CACHE_ATTR, wb._borders, border))
 
     def _build_bo_display_maps(self, sheet_data: List[Dict[str, Any]],
                                 bo_display_fields: Dict[str, Dict[str, str]]) -> Dict[str, Dict[Any, str]]:
