@@ -239,14 +239,14 @@ fields:
       display:
         type: association
         target_type: work_order
-        display_field: code
+        display_field: work_order_no
     value_help:
       source:
         type: bo
         target_bo: work_order
         value_field: id
-        display_field: code
-        code_field: code
+        display_field: work_order_no
+        code_field: work_order_no
         apply_target_permissions: true
       behavior:
         multiple: false
@@ -255,9 +255,9 @@ fields:
         min_search_length: 0
       presentation:
         result_type: dialog
-        display_format: "{code}"
+        display_format: "{work_order_no}"
         columns:
-          - field: code
+          - field: work_order_no
             label: 工单号
             width: 180
     ui:

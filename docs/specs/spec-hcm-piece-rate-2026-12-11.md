@@ -252,6 +252,8 @@ P0 属 R3 独立遗留项，P1–P4 不得越过后先做导出接入。
 | V3 | MES 推送频率与补推窗口（决定 `origin_key` 保留期与幂等清理策略） | 生产 IT |
 | V4 | 次品是否参与部分计价（部分客户按合格率折算） | 业务 |
 
+> 2026-12-12：V1 / V2 已确认，决策与落点见 §12.1（D1 / D3）。
+
 ---
 
 ## 11. 任务拆解
@@ -303,3 +305,192 @@ P0 属 R3 独立遗留项，P1–P4 不得越过后先做导出接入。
 | T4.3 | 权限码分配到角色（HCM 管理员 / 薪酬专员） | 权限种子或后台配置 | 两角色可见性符合预期 | S |
 
 **提交节奏**：T0 单独提交（R3）；T1+T2 一个提交；T3 一个提交；T4 一个提交。每提交前跑 §8 对应命令，只暂存本轮文件。
+
+---
+
+## 12. v1.2 增补（2026-12-12 采纳竞品对标建议）
+
+> 对标结论见对话记录：头部产品（Workday / SAP SF / 北森 / 盖雅 / 黑湖）的能力收敛为「单价规则化 → 报工防伪 → 集体分摊 → 期间锁定/补发 → 异常预警与算式追溯」。B1 已完成事实层（§2–§7），本节只补**规则层**与**控制层**，不重做事实层。
+
+### 12.1 决策记录（对应 §10）
+
+| # | 决策 | 依据 | 落点 |
+|---|---|---|---|
+| D1 | 批次表新增 `remark`（人工备注，系统不写）+ `warning_json`（系统预警，每次 build 幂等覆盖）；最低工资**只预警不补差** | V2 选「只预警」；两列拆分避免重算覆盖人工备注 | T5 |
+| D2 | 加班改「调计件单价」口径，用参数 `attendance_piece_ot_mode` 切换，默认 `UNIT_PRICE_ADJUST`，保留 `HOURLY_RATE`（=现状）兼容 | 上海/江苏工资支付办法：定额外加班按计件单价 150%/200%/300% | T7 |
+| D3 | `piece_rate_rule` 进入 B2 第一批；记录只存 `rule_id` + 单价快照，历史不回算 | V1 结论（结算永远读快照） | T8 |
+| D4 | 报工上限校验必做，仅在「工单 + 工序」双有值时生效 | 黑湖等 MES 产品标配；避免无工单场景误伤 | T6 |
+| D5 | 集体计件 / 多账套 / 多币种 / AI 异常检测 / 可编排审批 **不在本轮** | 超出 B1 定位，且与现有 approval 模块重复 | 非目标 |
+
+### 12.2 P0 口径（三项，不改事实层结构）
+
+**P0-1 报工上限（T6）**
+- 生效条件：`work_order_id` 与 `process_code` 同时非空；任一为空 → 跳过（不误伤 MES 无工单场景）。
+- 上限值 = `work_order.planned_qty`；已用量 = `Σ good_qty WHERE status='CONFIRMED' AND work_order_id=? AND process_code=?`（冲正负数行参与求和 → 自然释放额度；`REVERSED` 原单不计）。
+- 拦截点：**确认时**（`confirm_records`），DRAFT 暂存不拦（MES 分批推送不得中途失败）；错误码 `PIECE_QTY_EXCEEDS_ASSIGNED`，回执带 `{assigned_qty, used_qty, incoming_qty}`。
+- 不做「上道工序流出量」校验（需工艺路线，属 B2 规则层）。
+
+**P0-2 加班调价（T7）**
+- 参数 `attendance_piece_ot_mode`：`UNIT_PRICE_ADJUST`（默认）| `HOURLY_RATE`（现状口径，回滚开关）。
+- `UNIT_PRICE_ADJUST` 下按人均日切分（产量无小时粒度，按工时占比近似）：
+  ```
+  day_amount  = Σ amount(该员工当日 CONFIRMED)
+  worked      = attendance_daily_result.worked_minutes
+  ot_type_min = Σ overtime_records.approved_minutes（当日按 ot_type 聚合）
+  premium     = Σ_type day_amount × min(1, ot_type_min / worked) × (ot_rate(ot_type) - 1)
+  ```
+  4 位小数，`worked = 0` 或当日无计件 → 该日不加成。
+- 产物：新薪资项 `ATT_PIECE_OT_PREMIUM`（一人一期一行，`source_type=PIECE_RECORD`）。
+- **防双重计薪**：`UNIT_PRICE_ADJUST` 下该员工的 `ATT_OT_*` 仅按非计件工时计算 `ot_nonpiece = ot_minutes × max(0, 1 - piece_minutes/worked)`；T7 验收必须覆盖「两条路径合计 = 只按小时口径一次」的等价算例。
+
+**P0-3 最低工资预警（T5）**
+- `compute_piece_rate` 经 `parameter_reader.read_parameter` 读 `attendance_piece_min_hourly_wage`（缺失/≤0 → 不预警，禁止代码常量）；返回增补 `min_hourly_wage` / `below_min_wage` / `warning_code`。
+- `rate < min_hourly_wage` → 批次 `warning_json` 追加 `PIECE_RATE_BELOW_MIN_WAGE`（含 employee_id / rate / threshold），**金额照算**。
+- `warning_json` 每次 build 全量重算后覆盖写入（幂等，不累积）；`remark` 只由人工维护，系统不写。
+- 列变更：`attendance_payroll_input.yaml` 增两列 → `generated_schema.sql` 增量 + SchemaMigrator 自动补列；drift 基线随生成物更新。
+
+### 12.3 P1 规则层（T8）
+
+新 BO `piece_rate_rule`（`table_name=piece_rate_rules`，HCM 域 L1）：
+
+| 字段 | 取值 |
+|---|---|
+| `org_id` | 可空；非空规则优先于全局规则 |
+| `item_id` / `process_code` | 至少一项非空；双有值 > 仅 item > 仅 process |
+| `difficulty_level` | 默认 1；仅用于区分同 item 同工序的难度系数（单价已含系数，不再二次乘） |
+| `effective_from` / `effective_to` | 按 `work_date` 落在区间内生效；`effective_to` 空 = 长期 |
+| `base_price` | 6 位小数，> 0 |
+| `tier_mode` | `NONE` / `MARGINAL`（超额部分按倍率） |
+| `tiers` | JSON：`[{"from_qty": 800, "factor": 1.2}]`；`from_qty` 递增，仅在 `MARGINAL` 生效 |
+| `priority` / `status` | 默认 100；`DRAFT` / `ACTIVE` / `ARCHIVED` |
+
+- 匹配：`status='ACTIVE'` + 期间覆盖 + 组织优先级 + 规则优先级升序；**仍并列** → 取 `updated_at` 最新，并写 `PIECE_RULE_AMBIGUOUS` 预警（不阻断）。
+- `resolve_unit_price(conn, tenant_id, payload, work_date) -> (price, rule_id)`；无规则 → 用入参；入参也空 → `PIECE_UNIT_PRICE_REQUIRED`（保持 B1 错误码）。
+- 阶梯：`compute_amount_with_tier(qty, price, tiers, prior_qty)`，仅对**超出区间的部分**乘 factor，再 `quantize(0.0001)`；`compute_amount` 保持为无阶梯唯一入口，内部委托。
+- `piece_rate_record` 增 `rule_id`（nullable，索引）+ `price_source`（`RULE` / `MANUAL`，default `MANUAL`）；确认后不回算。
+- 规则只 `ACTIVE → ARCHIVED`，不物理删除（历史记录靠快照，删除会破坏 `rule_id` 追溯）。
+
+### 12.4 P2 控制层（T9 / T10）
+
+- **T9 期间锁 + 补发**：`EXPORTED` 批次的计件记录仍由现有 `PIECE_RECORD_LOCKED` 拦截（反查 line→batch）；跨期差错走 `retro_upsert`：`origin_key='retro:{原id}:{seq}'`，`source_type='RETRO'`（枚举新增），正/负行落在**新期间**，导出新薪资项 `ATT_PIECE_RATE_RETRO`；历史期间不改数。
+- **T10 稽核预警**（只写 `warning_json`，不拦截）：`PIECE_QTY_SPIKE`（当日 > 前 30 日均值 × 3 且 ≥ 20 件）、`PIECE_DUP_PROCESS`（同 employee + work_date + item + process 存在 ≥ 2 条不同 `origin_key` 的 CONFIRMED 行）、`PIECE_RULE_AMBIGUOUS`、`PIECE_RATE_BELOW_MIN_WAGE`。
+
+### 12.5 任务表（T5–T10）
+
+| ID | 任务 | 改动文件 | 验收 | 复杂度 | 依赖 |
+|---|---|---|---|---|---|
+| T5.1 | 批次增 `remark` + `warning_json`；DDL 增量 + 漂移基线 | `meta/schemas/attendance_payroll_input.yaml`、`meta/schemas/generated_schema.sql`、`meta/tests/architecture/layering_baseline.json`（如需） | drift 守卫绿；空库自动补列 | S | — |
+| T5.2 | 读参数 + 预警字段 | `meta/services/piece_rate_service.py`（`compute_piece_rate`） | 单测：阈值命中/缺失/≤0 三态 | S | T5.1 |
+| T5.3 | 导出写 `warning_json`（幂等覆盖）+ 批次重建不残留 | `meta/services/attendance_payroll_export_service.py` | 连跑两次 remark 一致；`remark` 人工值不被改 | M | T5.2 |
+| T6.1 | 上限校验函数 + 错误码 | `piece_rate_service.py`（新增 `_check_qty_limit`） | 单测：刚好等于上限通过、超 1 件拦截、无工单跳过 | M | — |
+| T6.2 | 确认期拦截 | `piece_rate_service.py`（`confirm_records`） | `PIECE_QTY_EXCEEDS_ASSIGNED` 回执字段完整 | S | T6.1 |
+| T7.1 | 加班加成计算（按日/按类型切分） | `piece_rate_service.py`（新增 `compute_piece_ot_premium`） | 算例：80 件×10 元/160h、平日 10h → 加成 375 元 | M | — |
+| T7.2 | 新薪资项 + 参数 + 防双重计薪 | 迁移（枚举 `ATT_PIECE_OT_PREMIUM`）、`attendance_payroll_export_service.py`、`piece_rate_service.py` | 等价算例：两种模式合计金额相同 | L | T7.1 |
+| T8.1 | `piece_rate_rule` YAML + DDL + 域层登记 | `meta/schemas/piece_rate_rule.yaml`（新建）、`generated_schema.sql`、`layering_baseline.json` | YAML 通过；layering 绿 | L | T5.1 |
+| T8.2 | 规则解析 + 记录增 `rule_id`/`price_source` | `piece_rate_service.py`、`piece_rate_record.yaml`、迁移（`piece_rate_price_source` 枚举） | 单测：双有值优先、组织优先、期间不覆盖、歧义预警 | L | T8.1 |
+| T8.3 | 阶梯计算 + 快照不回算 | `piece_rate_service.py`（`compute_amount_with_tier`） | 单测：800 件内原价、超出部分 ×1.2、4 位舍入 | M | T8.2 |
+| T9.1 | `retro_upsert` + `RETRO` 源 + 导出 `ATT_PIECE_RATE_RETRO` | `piece_rate_service.py`、迁移、`attendance_payroll_export_service.py` | 单测：跨期补发不改原期间；两期合计正确 | L | T7.2 |
+| T9.2 | 期间锁回归 | `piece_rate_service.py` | 已导出批次冲正 → `PIECE_RECORD_LOCKED` | S | T9.1 |
+| T10.1 | 稽核预警（4 码） | `piece_rate_service.py`、导出服务 | 单测：突增/重复工序各 1 例，正常数据 0 预警 | M | T5.3 |
+
+### 12.6 验收与提交节奏
+
+每任务跑：
+```
+python d:\filework\test.py --file meta/tests/service/test_piece_rate_service.py
+python d:\filework\test.py --file meta/tests/service/test_attendance_payroll_export_service.py
+python d:\filework\test.py --file meta/tests/integration/test_schema_migration_drift.py
+python d:\filework\test.py --file meta/tests/architecture/test_layering_contract.py
+```
+
+提交粒度：**T5 / T6 / T7 / T8 / T9+T10** 五次提交；T8 含新 BO 单独提交；每次只暂存本轮文件，正文含 `[pm-authorized]`，提交后 `git log --oneline -1` 验证。
+
+### 12.7 风险与回滚
+
+- 加班口径切换用参数（`attendance_piece_ot_mode`），出问题改参数即回滚，不回滚代码/数据。
+- `warning_json` 只增列不改语义；`remark` 人工列系统不写，避免覆盖。
+- 规则层上线前，`price_source` 默认 `MANUAL`，存量记录行为完全不变。
+
+---
+
+## 12.8 v1.3 修订（2026-12-12：单一事实 / 元数据规范 / 规则化审视）
+
+> **覆盖关系**：本节替代 §12.2 的 P0-1、§12.3 全部、§12.4 的 T9 口径、§12.5 任务表；§12.1 的 D1–D5 继续有效，新增 D6–D9。
+
+### 12.8.1 新增决策
+
+| # | 决策 | 理由 |
+|---|---|---|
+| D6 | 产量权威 = `piece_rate_records`（工资口径）；`work_order_operations.qty_confirmed` 只读、不双写，偏差只做预警 `PIECE_QTY_MISMATCH_OPERATION` | 避免两本账 |
+| D7 | 预警落独立表 `piece_rate_warning`，批次表只留展示快照 | 预警是结构化事实（人/期/码/实测/阈值） |
+| D8 | 规则挂 `work_definition_operation_id`（工序主数据），`process_code` 保留为兼容/展示冗余 | 工序身份唯一 |
+| D9 | 计件单价属 `computation`，留域对象，不进规则中心、不新增 `rule_type`/引擎 | FR-001 / FR-005 / FR-009 |
+
+### 12.8.2 元数据增量（全部 nullable / 有默认，兼容存量）
+
+**`piece_rate_record` 增列**
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `work_order_operation_id` | integer | 工序实例；唯一工序身份，空 = 未关联（不校验上限） |
+| `rule_id` / `rule_version` | integer | 命中规则 + 版本快照 |
+| `rule_snapshot_json` | text | **不可变**快照：命中输入、单价、factor、分段、候选数；允许 JSON（只读快照，不参与查询） |
+| `price_origin` | enum `RULE`/`INPUT` | 替代原 `price_source`；手工单价必须 `INPUT` 且留痕 |
+| `retro_of_id` | integer | 补发指向原记录；替代 `origin_key` 前缀语义 |
+
+**规则层（T8）**
+
+- `piece_rate_rule`：`work_definition_operation_id`（优先）+ `item_id`（可空）、`org_id`、`effective_from/to`、`base_price`(6 位)、`tier_mode`(`NONE`/`MARGINAL`)、`version`（每次变更 +1）、`priority`、`status`(`DRAFT`/`ACTIVE`/`ARCHIVED`)。
+- `piece_rate_rule_tier`（新表）：`id, rule_id, from_qty(6), factor(6), sort_order`，唯一 `(rule_id, from_qty)`；仅 `MARGINAL` 生效。
+- 规则只 `ACTIVE → ARCHIVED`，不物理删除。
+
+**预警层（T10）**
+
+- `piece_rate_warning`（新表）：`id, tenant_id, period_start, period_end, batch_id, employee_id, work_date, code, severity(WARN/BLOCK), actual_value, threshold_value, detail_json, created_at`；索引 `(tenant_id, batch_id, code)`。
+
+**枚举登记（迁移播种，代码常量只引用）**
+
+- 新增 `piece_rate_price_origin` = `RULE` / `INPUT`
+- 新增 `piece_rate_warning_code` = `PIECE_QTY_EXCEEDS_ASSIGNED` / `PIECE_RATE_BELOW_MIN_WAGE` / `PIECE_RULE_AMBIGUOUS` / `PIECE_QTY_SPIKE` / `PIECE_DUP_PROCESS` / `PIECE_QTY_MISMATCH_OPERATION` / `PIECE_OT_RATE_MISSING`
+- `piece_rate_source` 追加 `RETRO`
+- `payroll_item_code` 追加 `ATT_PIECE_OT_PREMIUM` / `ATT_PIECE_RATE_RETRO`
+- `control_parameter_def.domain` 枚举追加 `hcm`；登记参数：`attendance_piece_ot_mode`、`attendance_piece_min_hourly_wage`、`attendance_piece_spike_factor`(默认 3)、`attendance_piece_spike_min_qty`(20)、`attendance_piece_spike_window_days`(30)
+
+### 12.8.3 口径修订
+
+**报工上限（替代 §12.2 P0-1）**
+
+- 生效条件：`work_order_operation_id` 非空。
+- 应完成量 = `work_order.planned_qty × coalesce(work_definition_operation.qty_per, 1)`；已用量 = `work_order_operations.qty_confirmed`（D6 只读权威）。
+- **不再 SUM `piece_rate_records`**；两表偏差 → `PIECE_QTY_MISMATCH_OPERATION` 预警。
+- DRAFT 不拦、确认拦；错误码 `PIECE_QTY_EXCEEDS_ASSIGNED`，回执 `{assigned_qty, used_qty, incoming_qty}`。
+
+**单价解析（替代 §12.3）**
+
+- 匹配：`status=ACTIVE` + `effective` 覆盖 `work_date` → `work_definition_operation_id` 精确 > `item_id`；`org_id` 非空优先；`priority` 升序；并列取 `updated_at` 最新 + `PIECE_RULE_AMBIGUOUS`。
+- **无命中 = block**（`PIECE_UNIT_PRICE_REQUIRED`）；不允许"入参静默兜底"。手工单价必须 `price_origin=INPUT`，`rule_snapshot_json` 记录 `{"source":"INPUT","price":...}`。
+- 阶梯：仅 `MARGINAL`，对超出区间部分乘 factor，再 `quantize(0.0001)`；把 factor 与分段写入 `rule_snapshot_json`。
+- `explain_price(conn, tenant_id, payload, work_date)` 返回：候选规则、淘汰原因、最终单价 / factor / version。
+
+**加班倍率**：唯一源 `attendance_work_time_system.ot_rates`；缺失 → `PIECE_OT_RATE_MISSING`（按 block），禁止代码静默 1.5/2/3。
+
+**补发（替代 §12.4 T9）**：`retro_upsert` 用显式 `retro_of_id` + `source_type=RETRO`；`origin_key='retro:{orig_id}:{seq}'` 仅作幂等，不再被解析；新期间落正/负行，导出 `ATT_PIECE_RATE_RETRO`。
+
+### 12.8.4 修订任务表（六批提交）
+
+| 批次 | 任务 | 改动 | 验收 |
+|---|---|---|---|
+| T5 | 元数据底座：`hcm` 域枚举 + 5 个参数登记 + 批次两列 + 枚举（`price_origin`/预警码/RETRO/薪资项） | `control_parameter_def.yaml`、`attendance_payroll_input.yaml`、迁移、`generated_schema.sql`、`layering_baseline.json` | drift 绿；参数可被 `read_parameter` 读到；枚举与 yaml `enum_values` 一致 |
+| T5b | 最低工资预警计算 + 批次快照幂等 | `piece_rate_service.py`、导出服务 | 阈值命中/缺失/≤0 三态；连跑两次 remark 不变 |
+| T6 | 工序实例关联 + 上限校验（读 `qty_confirmed`）+ 确认期拦截 | `piece_rate_record.yaml`、`piece_rate_service.py` | 等于上限通过、超 1 件拦截、无工序实例跳过、偏差预警 |
+| T7 | 加班加成（按日/类型切分）+ `ATT_PIECE_OT_PREMIUM` + 防双重计薪 + 倍率读配置 | `piece_rate_service.py`、导出服务、迁移 | 等价算例：两模式合计相等；倍率缺失 → block |
+| T8 | `piece_rate_rule` + `piece_rate_rule_tier` + 解析 + explain + 快照 + `rule_id/version/price_origin` | 新 YAML×2、`piece_rate_service.py`、`piece_rate_record.yaml`、迁移、layering | 双匹配优先、组织优先、期间不覆盖、无命中 block、阶梯舍入正确 |
+| T9 | `retro_of_id` 补发 + 期间锁回归 | `piece_rate_service.py`、导出服务 | 跨期不改原期间；已导出冲正 → `PIECE_RECORD_LOCKED` |
+| T10 | `piece_rate_warning` 表 + 5 个稽核码（突增/重复工序/规则歧义/最低工资/工序偏差） | 新 YAML、`piece_rate_service.py`、导出服务 | 突增/重复各 1 例，正常数据 0 预警；批次快照与表一致 |
+
+**顺序与提交**：T5 → T5b → T6 → T7 → T8 → T9 → T10（7 次提交，T8 含新 BO 单独提交）。
+每批跑：`test.py --file` 对应服务用例 + `test_schema_migration_drift.py` + `test_layering_contract.py`。
+
+### 12.8.5 存量缺陷修复（随 T5 一起提交）
+
+- `piece_rate_record.yaml` 的 work_order 值帮助原写 `code_field: code` / `display_field: code`，而工单业务键是 `work_order_no`（无 `code` 字段）→ 已改为 `work_order_no`（`display_field` / `code_field` / `display_format` / 列定义同步）。
