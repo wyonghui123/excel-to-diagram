@@ -216,6 +216,8 @@ class AdjustmentMixin:
         if posting_date and red_date < posting_date:
             raise VendorInvoiceError(
                 '红字日期不能早于原发票过账日期', 'VI_REVERSAL_DATE_INVALID', 'invoice_date')
+        # R-VI-56：红字日期同样受开放期间 / 未来日期窗口约束
+        self._validate_posting_window(red_date, header)
 
         red_no = self._allocate_number(red_date, red_type_id)
 
