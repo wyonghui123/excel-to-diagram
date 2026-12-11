@@ -130,9 +130,12 @@ def conn():
 
 
 @pytest.fixture()
-def fk_conn():
-    """FK 强制连接: 每例新建(避免用例间数据串味)。"""
-    _reload_quietly()
+def fk_conn(conn):
+    """FK 强制连接: 每例新建(避免用例间数据串味)。
+
+    [TEST-EFF 2026-12-12] 依赖模块级 ``conn`` 只为保证 registry 已重载一次
+    （原先每例各付一次 yaml 全量加载）。
+    """
     c = sqlite3.connect(":memory:")
     c.execute("PRAGMA foreign_keys = ON")
     assert c.execute("PRAGMA foreign_keys").fetchone()[0] == 1, "FK 未开启, 用例无意义"

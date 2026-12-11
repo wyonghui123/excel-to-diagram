@@ -123,6 +123,24 @@ def _build_db(path, orders=_LEGACY_ORDERS):
     return path
 
 
+@pytest.fixture(scope='module')
+def _legacy_template(tmp_path_factory, _schemas):
+    """迁移基线库模板：建表 + 存量订单只做一次，用例复制库文件。
+
+    [TEST-EFF 2026-12-12] 原每例重建同一套 4 张表 + 6 行存量
+    （setup 0.1~0.3s × 4 例），改为模板 + SQLite backup 拷贝。
+    """
+    return _build_db(tmp_path_factory.mktemp('division_legacy') / 'template.db')
+
+
+@pytest.fixture()
+def legacy_db(tmp_path, _legacy_template):
+    """每个用例一份独立迁移基线库。"""
+    from meta.tests.shared.db_schema import copy_sqlite_file
+
+    return copy_sqlite_file(_legacy_template, tmp_path / 'v137.db')
+
+
 def _query(path, sql, params=()):
     conn = sqlite3.connect(str(path))
     try:
@@ -142,9 +160,9 @@ def _division_rows(path):
 
 
 class TestMigration:
-    def test_first_run_seeds_backfills_and_verifies(self, tmp_path, capsys):
+    def test_first_run_seeds_backfills_and_verifies(self, legacy_db, capsys):
         """T-B-1: DEFAULT 种子 + 去重回填 + 非法 code 清单（不阻断）+ verify。"""
-        db = _build_db(tmp_path / 'v137_first.db')
+        db = legacy_db
         mod = _load_migration()
         assert mod.migrate(db) is True
         out = capsys.readouterr().out
@@ -173,9 +191,9 @@ class TestMigration:
             db, "SELECT COUNT(1) FROM menu_permissions "
                 "WHERE menu_code = 'division-list'") == 1
 
-    def test_second_run_is_all_skip(self, tmp_path, capsys):
+    def test_second_run_is_all_skip(self, legacy_db, capsys):
         """T-B-2: 重复执行幂等 —— 行数不变、只输出 [SKIP]。"""
-        db = _build_db(tmp_path / 'v137_second.db')
+        db = legacy_db
         mod = _load_migration()
         assert mod.migrate(db) is True
         capsys.readouterr()
@@ -193,9 +211,9 @@ class TestMigration:
         assert '[NEW]' not in out
         assert '[SKIP]' in out
 
-    def test_rollback_keeps_table_and_data(self, tmp_path):
+    def test_rollback_keeps_table_and_data(self, legacy_db):
         """rollback 只回收菜单 / 菜单权限 / 补建索引，保留表、数据与权限码。"""
-        db = _build_db(tmp_path / 'v137_rollback.db')
+        db = legacy_db
         mod = _load_migration()
         assert mod.migrate(db) is True
         before = _scalar(db, 'SELECT COUNT(1) FROM divisions')
@@ -214,9 +232,9 @@ class TestMigration:
             db, "SELECT name FROM sqlite_master "
                 "WHERE type = 'index' AND name = 'uidx_division_code'") == []
 
-    def test_legacy_order_values_readable(self, tmp_path):
+    def test_legacy_order_values_readable(self, legacy_db):
         """T-B-6: 迁移不改写订单抬头，存量 division_code 原值可读。"""
-        db = _build_db(tmp_path / 'v137_legacy.db')
+        db = legacy_db
         mod = _load_migration()
         assert mod.migrate(db) is True
 
@@ -231,14 +249,31 @@ class TestMigration:
 
 
 @pytest.fixture()
-def division_ds(tmp_path):
-    """临时库 + 已注入 query_service 的数据源（division 候选集测试用）。"""
+def division_ds(tmp_path, _value_help_template):
+    """临时库（从模板复制）+ 已注入 query_service 的数据源。"""
     from meta.core.datasource import (
         _clear_data_source_cache_for_testing, get_data_source,
     )
     from meta.services import query_service
+    from meta.tests.shared.db_schema import copy_sqlite_file
 
-    db = tmp_path / 'division_vh.db'
+    db = copy_sqlite_file(_value_help_template, tmp_path / 'division_vh.db')
+
+    ds = get_data_source('sqlite', database=str(db))
+    query_service._data_source_instance = ds
+    yield db, ds
+    query_service._data_source_instance = None
+    _clear_data_source_cache_for_testing()
+
+
+@pytest.fixture(scope='module')
+def _value_help_template(tmp_path_factory, _schemas):
+    """候选集基线库模板：2 张业务表 + 4 行种子只做一次。
+
+    [TEST-EFF 2026-12-12] 原每例重跑 create_tables + 4 次 seed_row
+    （setup 0.63~0.82s × 3 例），改为模板 + SQLite backup 拷贝。
+    """
+    db = tmp_path_factory.mktemp('division_vh') / 'template.db'
     conn = sqlite3.connect(str(db))
     try:
         create_tables(conn, ['division', 'sales_order'])
@@ -252,12 +287,7 @@ def division_ds(tmp_path):
         conn.commit()
     finally:
         conn.close()
-
-    ds = get_data_source('sqlite', database=str(db))
-    query_service._data_source_instance = ds
-    yield db, ds
-    query_service._data_source_instance = None
-    _clear_data_source_cache_for_testing()
+    return db
 
 
 def _division_field():

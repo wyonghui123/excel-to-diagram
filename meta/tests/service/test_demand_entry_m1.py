@@ -450,19 +450,18 @@ def _ensure_registry():
         registry.reload(str(_SCHEMA_DIR))
 
 
-@pytest.fixture
-def real_framework(tmp_path):
+@pytest.fixture(scope='module')
+def _pipeline_template(tmp_path_factory):
+    """M1 真实链路库模板：父表/任务表/控制参数 + 5 张业务表只建一次。
+
+    [TEST-EFF 2026-12-12] 原每例重跑 8 张表 DDL + 3 行种子（setup 约
+    0.17s × 4 例），改为模块级模板 + SQLite backup 拷贝；用例仍各自独立。
+    """
     _ensure_registry()
-    from meta.core.bo_framework import BOFramework
-    from meta.core.datasource import get_data_source
-    from meta.core.db_config_detector import detect_runtime_config
     from meta.core.models import registry
-    from meta.core.interceptors.persistence_interceptor import (
-        PersistenceInterceptor,
-    )
     from meta.core.schema_generator import SchemaGenerator
 
-    db_path = tmp_path / 'm1_pipeline.db'
+    db_path = tmp_path_factory.mktemp('m1_pipeline') / 'template.db'
     connection = sqlite3.connect(str(db_path))
     # v168 的 5 张业务表带真外键，SQLite 要求父表存在（父键须 PK/UNIQUE）；
     # 这里只建最小父表，避免依赖 create_app 全量初始化与仓库 DB。
@@ -516,6 +515,21 @@ def real_framework(tmp_path):
             connection.execute(index_sql)
     connection.commit()
     connection.close()
+    return db_path
+
+
+@pytest.fixture
+def real_framework(tmp_path, _pipeline_template):
+    _ensure_registry()
+    from meta.core.bo_framework import BOFramework
+    from meta.core.datasource import get_data_source
+    from meta.core.db_config_detector import detect_runtime_config
+    from meta.core.interceptors.persistence_interceptor import (
+        PersistenceInterceptor,
+    )
+    from meta.tests.shared.db_schema import copy_sqlite_file
+
+    db_path = copy_sqlite_file(_pipeline_template, tmp_path / 'm1_pipeline.db')
 
     # 动作执行器要求运行时 DB 配置已探测（服务启动期的同一前置）
     detect_runtime_config(str(db_path))

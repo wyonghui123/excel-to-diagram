@@ -119,35 +119,53 @@ def _register_alloc_objs():
             registry.register(obj)
 
 
-@pytest.fixture()
-def alloc_ds(tmp_path):
-    """SQLiteAdapter + 分摊所需表；registry / 层级配置按测试夹具惯例 patch。"""
+@pytest.fixture(scope="module")
+def _alloc_template(tmp_path_factory):
+    """分摊 API 库结构模板：registry 重载 + 全部建表只做一次，用例复制文件。
+
+    [TEST-EFF 2026-12-12] 原实现每例重跑 registry.reload + 8 条 DDL
+    （setup 0.14–0.55s × 21 例），改为模块级模板 + SQLite backup 拷贝；
+    用例间仍是各自独立的库文件。
+    """
     import logging
+
+    from meta.tests.shared.db_schema import build_sqlite_template
+
+    def prepare(source):
+        source.execute(ORDERS_DDL)
+        source.execute(LINES_DDL)
+
+        old = logging.root.manager.disable
+        logging.disable(logging.CRITICAL)
+        try:
+            registry.reload(os.path.join(ROOT, "meta", "schemas"))
+        finally:
+            logging.disable(old)
+        gen = SchemaGenerator("sqlite")
+        for name in ALLOC_TABLES:      # calc_result 有 FK → 目标表须先建
+            mo = registry.get(name)
+            assert mo is not None, f"{name} 未注册"
+            source.execute(gen.generate_create_table(mo))
+
+        _register_alloc_objs()
+
+    return build_sqlite_template(tmp_path_factory, "alloc_api", prepare)
+
+
+@pytest.fixture()
+def alloc_ds(_alloc_template, tmp_path):
+    """SQLiteAdapter + 分摊所需表；registry / 层级配置按测试夹具惯例 patch。"""
     from unittest.mock import patch
 
     from meta.core.rule_executor import RuleEngine
     from meta.core.action_executor import ActionExecutor
-    from meta.core.schema_generator import SchemaGenerator
     from meta.core.sql_adapters import SQLiteAdapter
     from meta.services.allocation_service import AllocationService
+    from meta.tests.shared.db_schema import copy_sqlite_file
 
+    db_path = copy_sqlite_file(_alloc_template, tmp_path / "alloc_api.db")
     ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / "alloc_api.db"))
-    ds.execute(ORDERS_DDL)
-    ds.execute(LINES_DDL)
-
-    logging.disable(logging.CRITICAL)
-    try:
-        registry.reload(os.path.join(ROOT, "meta", "schemas"))
-    finally:
-        logging.disable(logging.NOTSET)
-    gen = SchemaGenerator("sqlite")
-    for name in ALLOC_TABLES:          # calc_result 有 FK → 目标表须先建
-        mo = registry.get(name)
-        assert mo is not None, f"{name} 未注册"
-        ds.execute(gen.generate_create_table(mo))
-
-    _register_alloc_objs()
+    ds.connect(path=str(db_path))
 
     def build_executor(self):
         return ActionExecutor(self.ds, RuleEngine(self.ds), audit_enabled=False)

@@ -165,31 +165,48 @@ def _fresh_registry():
         logging.disable(logging.NOTSET)
 
 
-@pytest.fixture
-def env(tmp_path):
-    """独立 sqlite + 注入 registry；calc_results 按 yaml 真实建表。"""
-    ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / 'alloc.db'))
-    ds.execute(ORDERS_DDL)
-    ds.execute(LINES_DDL)
+@pytest.fixture(scope='module')
+def _alloc_template(tmp_path_factory, _fresh_registry):
+    """建表只做一次：orders/order_lines + 5 张 yaml 生成表，用例复制库文件。
 
-    # calc_results 走 yaml 建表（验证 schema 新列真的存在）
-    gen = SchemaGenerator("sqlite")
-    # 【2026-10-07 拆表】分摊留痕已迁至独立表 allocation_results，
-    #   不再写 calc_results（共用导致定价重算作废留痕 / write_back 写两遍）。
-    #   仍需建 calc_result：定价链路同库，且要验证它不再含分摊列。
-    cr_meta = registry.get("calc_result")
-    assert cr_meta is not None, "calc_result 未注册"
-    ar_meta = registry.get("allocation_result")
-    assert ar_meta is not None, "allocation_result 未注册"
-    # calc_result / allocation_result 均有 FK → 目标表须先建
-    for obj_name in ("pricing_period", "external_rate_source",
-                     "allocation_rule"):
-        obj = registry.get(obj_name)
-        assert obj is not None, f"{obj_name} 未注册"
-        ds.execute(gen.generate_create_table(obj))
-    ds.execute(gen.generate_create_table(cr_meta))
-    ds.execute(gen.generate_create_table(ar_meta))
+    [TEST-EFF 2026-12-12] 原每例重跑 7 条 DDL（setup 0.09–0.25s × 34 例），
+    改为模块级模板 + SQLite backup 拷贝；用例间仍是各自的独立库文件。
+    """
+    from meta.tests.shared.db_schema import build_sqlite_template
+
+    def prepare(source):
+        source.execute(ORDERS_DDL)
+        source.execute(LINES_DDL)
+
+        # calc_results 走 yaml 建表（验证 schema 新列真的存在）
+        gen = SchemaGenerator("sqlite")
+        # 【2026-10-07 拆表】分摊留痕已迁至独立表 allocation_results，
+        #   不再写 calc_results（共用导致定价重算作废留痕 / write_back 写两遍）。
+        #   仍需建 calc_result：定价链路同库，且要验证它不再含分摊列。
+        cr_meta = registry.get("calc_result")
+        assert cr_meta is not None, "calc_result 未注册"
+        ar_meta = registry.get("allocation_result")
+        assert ar_meta is not None, "allocation_result 未注册"
+        # calc_result / allocation_result 均有 FK → 目标表须先建
+        for obj_name in ("pricing_period", "external_rate_source",
+                         "allocation_rule"):
+            obj = registry.get(obj_name)
+            assert obj is not None, f"{obj_name} 未注册"
+            source.execute(gen.generate_create_table(obj))
+        source.execute(gen.generate_create_table(cr_meta))
+        source.execute(gen.generate_create_table(ar_meta))
+
+    return build_sqlite_template(tmp_path_factory, "alloc_by_rule", prepare)
+
+
+@pytest.fixture
+def env(tmp_path, _alloc_template):
+    """独立 sqlite（从模板复制）+ 注入 registry 替身。"""
+    from meta.tests.shared.db_schema import copy_sqlite_file
+
+    db_path = copy_sqlite_file(_alloc_template, tmp_path / 'alloc.db')
+    ds = SQLiteAdapter()
+    ds.connect(path=str(db_path))
 
     parent_meta = _parent_meta()
     child_meta = _child_meta()
