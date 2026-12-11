@@ -101,8 +101,6 @@ SCHEDULE_BILLABLE_STATUSES = ('planned', 'confirmed')
 SCHEDULE_SERVICE_KIND = 'service'
 SERVICE_CONFIRMABLE_STATUSES = ('completed',)
 ORDER_BILLABLE_STATUSES = ('confirmed', 'closed')
-#: 按比例开票时吸收尾差的阈值（计算金额与期次剩余金额之差）
-PERCENT_TAIL_TOLERANCE = Decimal('0.01')
 
 #: Wave B：计划行生成后不可变更的身份字段（换绑期次会写错累计）
 PLAN_LINE_LOCKED_FIELDS = (
@@ -134,8 +132,9 @@ DEFAULT_DECIMALS = 2
 #: 不是业务精度；落库边界仍按币种精度舍入一次（spec FR-003 规则 3）。
 TRANSIT_AMOUNT_PLACES = 10
 
-#: 比例合计容差（单位：%，2 位小数）。仅用于比例合计/尾差判断，
-#: 不得用于金额比较；金额比较请使用 EPSILON。
+#: 比例容差（单位：%，2 位小数）：比例合计判断与按比例开票吸收尾差
+#: （计算金额与期次剩余金额之差）共用。仅用于比例，不得用于金额比较；
+#: 金额比较请使用 EPSILON。
 PERCENT_TAIL_TOLERANCE = Decimal('0.01')
 
 #: 可编辑状态
