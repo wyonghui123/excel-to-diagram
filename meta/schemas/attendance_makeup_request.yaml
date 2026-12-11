@@ -640,6 +640,43 @@ ui_view_config:
         label: 结果
         type: fields
         fields: [punch_record_id]
+    # 三态动作组（P5）：按 status 显隐，`action` 指向 action_runtime 动作引用
+    #   DRAFT → 提交；SUBMITTED → 审批通过 / 驳回 / 取消；APPROVED / REJECTED / CANCELLED → 只读
+    actions:
+      - id: submit
+        label: 提交
+        icon: send
+        variant: primary
+        permission: attendance_makeup_request:submit
+        action: attendance_makeup_request.submit
+        visible_when: "status == 'DRAFT'"
+        confirm_message: "提交后进入审批，审批通过将写入人工打卡并重算当日日结果，确定提交吗？"
+      - id: approve
+        label: 审批通过
+        icon: check_circle
+        variant: primary
+        permission: attendance_makeup_request:approve
+        action: attendance_makeup_request.approve
+        visible_when: "status == 'SUBMITTED'"
+        input_fields:
+          - {field: comment, label: 审批意见, type: textarea}
+      - id: reject
+        label: 驳回
+        icon: x_circle
+        variant: danger
+        permission: attendance_makeup_request:reject
+        action: attendance_makeup_request.reject
+        visible_when: "status == 'SUBMITTED'"
+        input_fields:
+          - {field: comment, label: 驳回原因, type: textarea, required: true}
+      - id: cancel
+        label: 取消
+        icon: cancel
+        variant: secondary
+        permission: attendance_makeup_request:cancel
+        action: attendance_makeup_request.cancel
+        visible_when: "status == 'SUBMITTED'"
+        confirm_message: "取消后该补签申请关闭；已通过的补签不可取消，确定取消吗？"
 
 category_config:
   create_permission: attendance_makeup_request:create

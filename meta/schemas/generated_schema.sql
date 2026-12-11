@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-11 09:45:21.094015
+-- 生成时间: 2026-12-11 09:56:52.151399
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -532,6 +532,8 @@ CREATE TABLE IF NOT EXISTS attendance_exception_appeals (
     org_id INTEGER,
     created_at DATETIME,
     updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
     FOREIGN KEY (employee_id) REFERENCES employees(id),
     FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
     FOREIGN KEY (approver_id) REFERENCES employees(id),
@@ -10978,6 +10980,8 @@ CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_org_id ON attendance
 CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_employee ON attendance_exception_appeals(employee_id)
 CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_status ON attendance_exception_appeals(status)
 CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_work_date ON attendance_exception_appeals(work_date)
+CREATE INDEX IF NOT EXISTS idx_attendance_exception_appeals_tenant ON attendance_exception_appeals(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_exception_appeals_uid ON attendance_exception_appeals(uid)
 
 -- Indexes for 考勤组
 CREATE INDEX IF NOT EXISTS idx_attendance_groups_calendar_id ON attendance_groups(calendar_id)

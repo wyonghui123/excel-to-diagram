@@ -563,6 +563,43 @@ ui_view_config:
         label: 审批
         type: fields
         fields: [status, approver_id, decided_at, decision_note]
+    # 三态动作组（P5）：按 status 显隐，`action` 指向 action_runtime 动作引用
+    #   DRAFT → 提交；SUBMITTED → 审批通过 / 驳回 / 取消；APPROVED / REJECTED / CANCELLED → 只读
+    actions:
+      - id: submit
+        label: 提交
+        icon: send
+        variant: primary
+        permission: attendance_exception_appeal:submit
+        action: attendance_exception_appeal.submit
+        visible_when: "status == 'DRAFT'"
+        confirm_message: "提交后进入审批；同一日期同一异常类型不可重复申诉，确定提交吗？"
+      - id: approve
+        label: 审批通过
+        icon: check_circle
+        variant: primary
+        permission: attendance_exception_appeal:approve
+        action: attendance_exception_appeal.approve
+        visible_when: "status == 'SUBMITTED'"
+        input_fields:
+          - {field: comment, label: 审批意见, type: textarea}
+      - id: reject
+        label: 驳回
+        icon: x_circle
+        variant: danger
+        permission: attendance_exception_appeal:reject
+        action: attendance_exception_appeal.reject
+        visible_when: "status == 'SUBMITTED'"
+        input_fields:
+          - {field: comment, label: 驳回原因, type: textarea, required: true}
+      - id: cancel
+        label: 取消
+        icon: cancel
+        variant: secondary
+        permission: attendance_exception_appeal:cancel
+        action: attendance_exception_appeal.cancel
+        visible_when: "status == 'SUBMITTED'"
+        confirm_message: "审批中取消将直接关闭该申诉；已通过的申诉不可取消，确定取消吗？"
 
 category_config:
   create_permission: attendance_exception_appeal:create
