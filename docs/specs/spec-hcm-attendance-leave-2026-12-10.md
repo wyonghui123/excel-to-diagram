@@ -1038,7 +1038,7 @@ available = balance - Σ pending_requests(quantity) - Σ approved_not_posted
 
 ### 12.11 P1 落地记录（H11–H14 / S35 / S36）
 
-> 本轮（v1.6）已把 §12.10 的 4 项 P1 与 S35 / S36 全部落码；H15（批号模型通用化）明确不做。
+> 本轮（v1.6）已把 §12.10 的 4 项 P1 与 S35 / S36 全部落码；H15（批号模型通用化）不做，触发条件见 [roadmap §5.2](roadmap-hcm-2026-12-10.md)。
 
 | # | 落点 | 实现 |
 |---|---|---|
