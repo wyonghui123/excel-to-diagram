@@ -9,6 +9,7 @@
 import io
 import os
 import re
+import shutil
 import sqlite3
 from pathlib import Path
 from datetime import date, timedelta
@@ -121,13 +122,27 @@ def _seed(conn):
     conn.commit()
 
 
+@pytest.fixture(scope='module')
+def _db_template(tmp_path_factory):
+    """建表 + 种数据的模板库：模块内只跑一次。
+
+    [TEST-EFF 2026-12-11] 原先每个用例 create_tables(19 张) + 种子数据（约 0.5s/例），
+    改为模板 + 文件拷贝，用例间仍是独立库文件。
+    """
+    path = tmp_path_factory.mktemp('self_service_tpl') / 'self_service.db'
+    conn = sqlite3.connect(str(path))
+    try:
+        create_tables(conn, TABLES)
+        _seed(conn)
+    finally:
+        conn.close()
+    return path
+
+
 @pytest.fixture()
-def world(tmp_path, monkeypatch):
+def world(tmp_path, monkeypatch, _db_template):
     db_path = tmp_path / 'self_service.db'
-    conn = sqlite3.connect(str(db_path))
-    create_tables(conn, TABLES)
-    _seed(conn)
-    conn.close()
+    shutil.copyfile(str(_db_template), str(db_path))
 
     monkeypatch.setenv('ATTACHMENT_STORAGE_ROOT', str(tmp_path / 'uploads'))
     attachment_storage.reset()
