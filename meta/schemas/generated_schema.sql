@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-11 08:40:48.134497
+-- 生成时间: 2026-12-11 09:14:20.831037
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -663,6 +663,8 @@ CREATE TABLE IF NOT EXISTS attendance_punch_records (
     photo_document_id INTEGER,
     consent_id INTEGER,
     raw_payload TEXT,
+    origin_type VARCHAR(32),
+    origin_id INTEGER,
     org_id INTEGER,
     status VARCHAR(16) NOT NULL CHECK (status IN ('VALID', 'INVALID', 'DUPLICATE')),
     created_at DATETIME,
@@ -10965,6 +10967,7 @@ CREATE INDEX IF NOT EXISTS idx_attendance_punch_records_org_id ON attendance_pun
 CREATE INDEX IF NOT EXISTS idx_attendance_punch_record_employee_time ON attendance_punch_records(employee_id, punch_time)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_punch_record_source_external ON attendance_punch_records(tenant_id, source, external_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_punch_record_client_uuid ON attendance_punch_records(tenant_id, client_uuid)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_punch_record_origin ON attendance_punch_records(tenant_id, origin_type, origin_id)
 CREATE INDEX IF NOT EXISTS idx_attendance_punch_record_punch_time ON attendance_punch_records(punch_time)
 CREATE INDEX IF NOT EXISTS idx_attendance_punch_records_tenant ON attendance_punch_records(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_punch_records_uid ON attendance_punch_records(uid)
