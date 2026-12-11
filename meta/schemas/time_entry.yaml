@@ -404,6 +404,66 @@ fields:
     ui:
       widget: select
 
+  # P1-b：工时计价（费率行 → 单价快照 → 成本金额）。
+  # 口径：命中费率写金额；无可用费率留空（NULL = 未计价），不写 0 冒充已计价。
+  - id: rate_id
+    name: 计价费率行
+    type: integer
+    db_column: rate_id
+    description: 命中的费率卡行 ID（显式指定优先，其次按资源角色自动匹配）
+    semantics:
+      meaning: 计价费率行
+    ui:
+      widget: input
+
+  - id: rate_amount
+    name: 计价单价
+    type: number
+    db_column: rate_amount
+    description: 计价时点单价快照（每小时）；费率后续变更不回溯改写历史成本
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 计价单价
+      analytics:
+        category: measure
+    ui:
+      widget: number
+
+  - id: ot_multiplier
+    name: 加班倍率
+    type: number
+    db_column: ot_multiplier
+    description: 计价时点加班倍率快照；空 = 加班分钟按平价计
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 加班倍率
+      analytics:
+        category: measure
+    ui:
+      widget: number
+
+  - id: cost_amount
+    name: 人工成本金额
+    type: number
+    db_column: cost_amount
+    description: 该条工时的人工成本；空 = 未计价（缺费率），0 = 已计价为零
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 2
+    semantics:
+      meaning: 人工成本金额
+      analytics:
+        category: measure
+    ui:
+      widget: number
+
   # §13.11.3 / 决策文档 C5：采集来源 + 幂等键 + 时间切片 + HCM 认定投影
   - id: source_system
     name: 来源系统

@@ -134,7 +134,7 @@ class WorkOrderClosureService(WorkOrderService):
         """终算时落一行不可变成本快照（与本方法同一事务）。
 
         金额口径与 work_order_cost 视图一致：物料 = 组件领料成本，
-        外协 = 委外 PO 发票行净额；人工/间接 P0 固定 0。
+        外协 = 委外 PO 发票行净额，人工 = 工时行已计价成本之和；间接固定 0。
         幂等：同工单同 finalized_at 已有快照则复用（不重算、不覆盖）。
         """
         work_order_id = work_order.get('id')
@@ -165,6 +165,14 @@ class WorkOrderClosureService(WorkOrderService):
             [work_order_id]).fetchone()[0] or 0)
 
         labor = 0.0
+        try:
+            labor = float(self.ds.execute(
+                "SELECT COALESCE(SUM(COALESCE(cost_amount, 0)), 0) "
+                "FROM time_entries WHERE work_order_id = ?",
+                [work_order_id]).fetchone()[0] or 0)
+        except Exception:  # noqa: BLE001
+            # 最小测试库 / 未跑 v521 的旧库没有计价列：人工按 0，不阻断关单
+            labor = 0.0
         overhead = 0.0
         total = material + labor + outsourced + overhead
         source_hash = sha256(

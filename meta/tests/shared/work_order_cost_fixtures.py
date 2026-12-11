@@ -27,7 +27,9 @@ CREATE TABLE work_order_components (
 CREATE TABLE time_entries (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     work_order_id INTEGER,
-    minutes REAL
+    minutes REAL,
+    -- v521 起视图按 cost_amount 汇总人工（空 = 未计价）
+    cost_amount REAL
 );
 CREATE TABLE work_order_operations (
     id INTEGER PRIMARY KEY,

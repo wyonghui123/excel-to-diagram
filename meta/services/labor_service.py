@@ -27,6 +27,7 @@ import os
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
 from meta.core.guard_support import is_empty as _blank
+from meta.services.labor_costing_service import LaborCostingService
 
 TIME_ENTRY_TABLE = 'time_entries'
 RESOURCE_TABLE = 'resources'
@@ -422,6 +423,12 @@ class LaborService:
             'created_at': now,
             'updated_at': now,
         }
+        # P1-b：落库前按费率卡计价（显式 rate_id 优先，其次资源角色匹配）。
+        # 无可用费率时不写金额字段 —— NULL = 未计价，避免用 0 冒充零成本。
+        pricing = LaborCostingService(self.ds).price(dict(
+            row, rate_id=payload.get('rate_id')))
+        if pricing:
+            row.update(pricing)
         entry_id = self._insert(TIME_ENTRY_TABLE, row)
         return {'id': entry_id}
 

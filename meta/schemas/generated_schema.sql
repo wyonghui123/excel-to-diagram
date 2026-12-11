@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-11 23:25:32.937055
+-- 生成时间: 2026-12-11 23:38:27.526583
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -9650,6 +9650,10 @@ CREATE TABLE IF NOT EXISTS time_entries (
     entry_type VARCHAR(200) NOT NULL DEFAULT 'manual' CHECK (entry_type IN ('manual', 'timer', 'import')),
     billable INTEGER NOT NULL DEFAULT 1,
     labor_type VARCHAR(200) NOT NULL DEFAULT 'work' CHECK (labor_type IN ('work', 'travel', 'standby', 'training')),
+    rate_id INTEGER,
+    rate_amount REAL,
+    ot_multiplier REAL,
+    cost_amount REAL,
     source_system VARCHAR(20) CHECK (source_system IN ('erp', 'hcm', 'hcm_device', 'device', 'supplier')),
     origin_key VARCHAR(120),
     started_at DATETIME,
@@ -10581,10 +10585,11 @@ CREATE VIEW IF NOT EXISTS work_order_cost AS SELECT
   wo.equipment_id AS equipment_id,
   COALESCE(m.material_actual_amount, 0) AS material_actual_amount,
   COALESCE(t.labor_minutes, 0) AS labor_minutes,
-  0 AS labor_actual_amount,
+  COALESCE(t.labor_cost_amount, 0) AS labor_actual_amount,
   COALESCE(o.outsourced_actual_amount, 0) AS outsourced_actual_amount,
   0 AS overhead_allocated,
   COALESCE(m.material_actual_amount, 0)
+    + COALESCE(t.labor_cost_amount, 0)
     + COALESCE(o.outsourced_actual_amount, 0) AS total_actual_amount,
   CASE WHEN wo.cost_finalized_at IS NOT NULL THEN 'finalized' ELSE 'draft' END
     AS cost_status,
@@ -10603,7 +10608,8 @@ LEFT JOIN (
 ) m ON m.work_order_id = wo.id
 LEFT JOIN (
     SELECT work_order_id,
-           SUM(COALESCE(minutes, 0)) AS labor_minutes
+           SUM(COALESCE(minutes, 0)) AS labor_minutes,
+           SUM(COALESCE(cost_amount, 0)) AS labor_cost_amount
     FROM time_entries
     WHERE work_order_id IS NOT NULL
     GROUP BY work_order_id
