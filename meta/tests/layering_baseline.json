@@ -2342,6 +2342,7 @@
           "^equipment_",
           "^device_",
           "^labor_service",
+          "^labor_costing",
           "^asset_lifecycle_",
           "^related_tasks_service$",
           "^asset_card_handlers$",

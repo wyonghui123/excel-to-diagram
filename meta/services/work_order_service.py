@@ -1253,8 +1253,6 @@ class WorkOrderService:
     def _post_component_entries(self, entries: List[Dict[str, Any]],
                                 source: Dict[str, Any]) -> Dict[str, Any]:
         """B1 领/退料过账；过账开关关闭必须抛错，禁止静默跳过（I-2）。"""
-        from meta.services.inventory_guard_service import \
-            INV_POSTING_DISABLED
         from meta.services.inventory_posting_service import \
             InventoryPostingService
         result = InventoryPostingService(self.ds).post(entries, source)
@@ -1262,7 +1260,7 @@ class WorkOrderService:
             raise WorkOrderError(
                 '库存过账开关未开启（inventory.posting_enabled≠1），'
                 '工单领/退料禁止入账', field_name='qty',
-                rule=INV_POSTING_DISABLED,
+                rule='INV_POSTING_DISABLED',
                 details={'source_doc_type': source.get('source_doc_type'),
                          'source_event_key': source.get('source_event_key')})
         return result
