@@ -39,6 +39,14 @@ def test_all_owned_menus_registered_in_init_whitelist():
     assert not missing, '未登记 MIGRATION_OWNED_MENUS: %s' % missing
 
 
+def test_gray_menus_registered_in_init_whitelist():
+    """v501 下线的灰菜单同样要登记：否则 init 步骤 7.5 会删掉其 menu_permissions。"""
+    from meta.scripts.init_menu_permissions import MIGRATION_OWNED_MENUS
+    missing = [code for code in v501.DEACTIVATED_MENUS
+               if code not in MIGRATION_OWNED_MENUS]
+    assert not missing, '未登记 MIGRATION_OWNED_MENUS: %s' % missing
+
+
 def test_object_menus_have_schema_with_skip_auto_menu():
     for entry, _group in _entries():
         bo_id = entry[2]

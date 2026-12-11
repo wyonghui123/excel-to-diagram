@@ -125,6 +125,13 @@ MIGRATION_OWNED_MENUS = (
     'att-absence-ledger-list',
     'att-comp-time-ledger-list',
     'att-overtime-record-list',
+    # [v511 2026-12-11] 灰名单 5 个菜单由 v501 建行、v511 修复并上架；
+    #   不登记时步骤 7.5 会删掉它们的 menu_permissions，菜单从此对角色不可见。
+    'external_worker-list',
+    'external_worker_invoice-list',
+    'qualification_def-list',
+    'qualification_holding-list',
+    'person_skill-list',
 )
 
 

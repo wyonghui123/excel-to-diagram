@@ -68,7 +68,7 @@ _BO_RULES = (
         r'^(employee|employment|probation|position|job_|person_|dependent|'
         r'background_check|qualification_|occupational_health|mobility_|'
         r'repatriation_|recertification_|journey_task|external_worker|'
-        r'external_work_order|gig_assignment|assignment)',
+        r'external_work_order|gig_assignment|assignment|engagement)',
     )),
     ('time-attendance', (r'^(attendance_|absence_|overtime_|comp_time)',)),
     ('pricing-center', (
