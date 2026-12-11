@@ -399,11 +399,8 @@ def _literal_values(node: ast.AST, local: Dict[str, Set[str]],
     return set()
 
 
-def _scan_m6_1_file(rel: str, text: str, local: Dict[str, Set[str]],
+def _scan_m6_1_file(rel: str, tree: ast.AST, local: Dict[str, Set[str]],
                     pool: Dict[str, Set[str]]) -> List[Finding]:
-    tree = _parse(text)
-    if tree is None:
-        return []
     findings: List[Finding] = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Compare):
@@ -431,25 +428,29 @@ def _scan_m6_1_file(rel: str, text: str, local: Dict[str, Set[str]],
 
 
 def scan_m6_1(root: Path) -> Tuple[List[Finding], int]:
+    # [TEST-EFF 2026-12-11] 常量池与逐文件扫描共用一次 _module_consts 结果:
+    # 旧实现对每个文件 ast.parse 三次（常量池、调用点、_scan_m6_1_file 内部各一次），
+    # 真实仓库 609 个文件时白多解析一遍全量源码。
     sources: Dict[str, str] = {}
+    local: Dict[str, Dict[str, Set[str]]] = {}
     for path in _iter_py_files(root / M6_1_SCAN_DIR):
-        sources[path.relative_to(root).as_posix()] = _read(path)
+        rel = path.relative_to(root).as_posix()
+        text = sources[rel] = _read(path)
+        tree = _parse(text)
+        if tree is not None:
+            local[rel] = _module_consts(tree)
 
     pool: Dict[str, Set[str]] = {}
-    for text in sources.values():
-        tree = _parse(text)
-        if tree is None:
-            continue
-        for name, values in _module_consts(tree).items():
+    for consts in local.values():
+        for name, values in consts.items():
             pool.setdefault(name, set()).update(values)
 
     findings: List[Finding] = []
     for rel, text in sources.items():
-        tree = _parse(text)
-        if tree is None:
+        if rel not in local:
             continue
         findings.extend(
-            _scan_m6_1_file(rel, text, _module_consts(tree), pool))
+            _scan_m6_1_file(rel, _parse(text), local[rel], pool))
     return findings, len(sources)
 
 
@@ -495,41 +496,6 @@ def _dict_literal_keys(node: ast.AST) -> Set[str]:
     return keys
 
 
-def _ds_write_targets(tree: ast.AST) -> Iterable[Tuple[Optional[str], Set[str], int]]:
-    for node in ast.walk(tree):
-        if not (isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and node.func.attr in ('insert', 'update')):
-            continue
-        if not node.args:
-            continue
-        first = node.args[0]
-        table = None
-        if isinstance(first, ast.Constant) and isinstance(first.value, str):
-            table = _normalize_table(first.value)
-        keys: Set[str] = set()
-        for arg in node.args[1:]:
-            keys.update(_dict_literal_keys(arg))
-        for keyword in node.keywords:
-            if keyword.arg:
-                keys.add(keyword.arg.lower())
-            else:
-                keys.update(_dict_literal_keys(keyword.value))
-        if keys:
-            yield table, keys, node.lineno
-
-
-def _string_nodes(tree: ast.AST) -> Iterable[Tuple[int, str]]:
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            yield node.lineno, node.value
-        elif isinstance(node, ast.JoinedStr):
-            parts = [part.value for part in node.values
-                     if isinstance(part, ast.Constant) and isinstance(part.value, str)]
-            if parts:
-                yield node.lineno, ''.join(parts)
-
-
 def _check_write(rel: str, table: Optional[str], column: str, line: int,
                  report: ScanReport) -> None:
     tables = DERIVED_COLUMNS.get(column)
@@ -551,13 +517,42 @@ def _scan_m6_2_file(rel: str, text: str) -> List[Finding]:
     if tree is None:
         return []
     local_report = ScanReport()
-    for line, sql in _string_nodes(tree):
-        for table, columns in _sql_write_targets(sql):
-            for column in columns:
-                _check_write(rel, table, column, line, local_report)
-    for table, keys, line in _ds_write_targets(tree):
+    # [TEST-EFF 2026-12-11] 原来 _string_nodes + _ds_write_targets 各走一次全树
+    # ast.walk（1213 个文件 ≈ 550 万节点 × 2），合并成单次遍历：
+    # 同一节点既可能是 SQL 字符串常量，也可能是 ds.xxx.insert()/update() 调用。
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            sql = node.value
+        elif isinstance(node, ast.JoinedStr):
+            sql = ''.join(
+                part.value for part in node.values
+                if isinstance(part, ast.Constant) and isinstance(part.value, str))
+        else:
+            sql = None
+        if sql:
+            for table, columns in _sql_write_targets(sql):
+                for column in columns:
+                    _check_write(rel, table, column, node.lineno, local_report)
+
+        if not (isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in ('insert', 'update')
+                and node.args):
+            continue
+        first = node.args[0]
+        table = None
+        if isinstance(first, ast.Constant) and isinstance(first.value, str):
+            table = _normalize_table(first.value)
+        keys: Set[str] = set()
+        for arg in node.args[1:]:
+            keys.update(_dict_literal_keys(arg))
+        for keyword in node.keywords:
+            if keyword.arg:
+                keys.add(keyword.arg.lower())
+            else:
+                keys.update(_dict_literal_keys(keyword.value))
         for column in keys:
-            _check_write(rel, table, column, line, local_report)
+            _check_write(rel, table, column, node.lineno, local_report)
     return local_report.findings
 
 

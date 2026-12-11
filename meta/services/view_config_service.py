@@ -43,27 +43,34 @@ _SCHEMA_HASH_CACHE: Dict[str, Any] = {"sig": None, "value": None}
 
 
 def _compute_schema_dir_hash() -> Optional[str]:
-    """计算全局 schema hash；schema 目录不可用时返回 None（调用方走退化方案）。"""
+    """计算全局 schema hash；schema 目录不可用时返回 None（调用方走退化方案）。
+
+    [TEST-EFF 2026-12-11] 签名改用 os.scandir + entry.stat()：Windows 上目录枚举
+    已带 stat 信息，330 个 YAML 从「listdir + 660 次 getmtime/getsize」约 55ms
+    降到一次枚举（实测单请求 60~75ms → 18~36ms）。view-config 每个对象一次请求，
+    419 个对象时这是 20s 级别的重复成本。
+    """
     import hashlib
 
     try:
         schema_dir = get_yaml_schema_dir()
         if not schema_dir or not os.path.isdir(schema_dir):
             return None
-        files = sorted(
-            f for f in os.listdir(schema_dir)
-            if f.endswith('.yaml') and not f.startswith('_')
-        )
-        sig = tuple(
-            (f, os.path.getmtime(os.path.join(schema_dir, f)),
-             os.path.getsize(os.path.join(schema_dir, f)))
-            for f in files
-        )
+        entries = []
+        with os.scandir(schema_dir) as it:
+            for entry in it:
+                name = entry.name
+                if not name.endswith('.yaml') or name.startswith('_'):
+                    continue
+                stat = entry.stat()
+                entries.append((name, stat.st_mtime, stat.st_size))
+        entries.sort()
+        sig = tuple(entries)
         if _SCHEMA_HASH_CACHE["sig"] == sig:
             return _SCHEMA_HASH_CACHE["value"]
         hasher = hashlib.md5()
-        for f in files:
-            with open(os.path.join(schema_dir, f), 'rb') as fh:
+        for name, _mtime, _size in entries:
+            with open(os.path.join(schema_dir, name), 'rb') as fh:
                 hasher.update(fh.read())
         value = hasher.hexdigest()[:12]
         _SCHEMA_HASH_CACHE["sig"] = sig

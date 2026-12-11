@@ -738,7 +738,7 @@ class TestUnknownTopLevelKeys:
         }) == []
 
     def test_full_schema_dir_has_no_unknown_keys(self):
-        import yaml
+        from meta.core.yaml_compat import safe_load
 
         from meta.core.yaml_loader import find_unknown_keys
 
@@ -747,7 +747,7 @@ class TestUnknownTopLevelKeys:
         for path in sorted(schema_dir.glob("*.yaml")):
             if path.name.startswith("_"):
                 continue
-            data = yaml.safe_load(path.read_text(encoding="utf-8"))
+            data = safe_load(path.read_text(encoding="utf-8"))
             unknown = find_unknown_keys(data)
             if unknown:
                 offenders[path.name] = unknown
@@ -789,11 +789,11 @@ class TestDetailViewActionsParsing:
         assert config.actions == []
 
     def test_vendor_invoice_yaml_declares_detail_actions(self):
-        import yaml
+        from meta.core.yaml_compat import safe_load
         from meta.core.yaml_loader import parse_ui_view_config
 
         schema_path = Path(__file__).resolve().parents[2] / "schemas" / "vendor_invoice.yaml"
-        raw = yaml.safe_load(schema_path.read_text(encoding="utf-8"))
+        raw = safe_load(schema_path.read_text(encoding="utf-8"))
         detail = parse_ui_view_config(raw["ui_view_config"]).detail
 
         actions = {item["id"]: item for item in detail.actions}

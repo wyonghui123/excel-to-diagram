@@ -419,17 +419,22 @@ def get_view_config(object_type, view_name='default'):
 
         # 先获取原始配置
         original_config = view_config_service.get_view_config(object_type, view_name)
-        logger.info(f"[bo_api] original_config: {original_config}")
-        logger.info(f"[bo_api] original_config.list: {original_config.list if original_config else 'None'}")
-        logger.info(f"[bo_api] original_config.list.actions: {original_config.list.actions if original_config and original_config.list else 'None'}")
+        # [TEST-EFF 2026-12-11] 改用惰性 %s 格式化：INFO 未开启时不再对
+        # 整个视图配置做 __repr__（每个对象一次请求，419 个对象会被放大）。
+        logger.info("[bo_api] original_config: %s", original_config)
+        logger.info("[bo_api] original_config.list: %s",
+                    original_config.list if original_config else 'None')
+        logger.info("[bo_api] original_config.list.actions: %s",
+                    original_config.list.actions
+                    if original_config and original_config.list else 'None')
         
         config = view_config_service.get_or_build_view_config(object_type, view_name)
         
         if not config:
             return error_response(f'View config not found for: {object_type}', status=404)
         
-        logger.info(f"[bo_api] config.list.actions: {config.list.actions}")
-        logger.info(f"[bo_api] config.list.actions length: {len(config.list.actions)}")
+        logger.info("[bo_api] config.list.actions: %s", config.list.actions)
+        logger.info("[bo_api] config.list.actions length: %s", len(config.list.actions))
         
         data = _dataclass_to_dict(config)
 
