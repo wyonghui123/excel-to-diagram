@@ -10,7 +10,8 @@
   · 抬头创建（BO crud_create）复用 `ReceiptService.prepare_header`：来源校验、
     单据类型 R-RC-0、默认值带出、取号（R-RC-8 必须在事务外）。
   · R-RC-6 / R-RC-12：`posted` 之后数量、计划行、行号、批次序列冻结；
-    仅允许补齐 `actual_arrival_date` 与 `remark`。
+    仅允许补齐 `actual_arrival_date` 与 `remark`（白名单真源 =
+    `meta/schemas/receipt.yaml` › `field_freezes`›`receipt_posted_immutable`）。
   · 红字单只能由 `reverse` 产生：标准单不得带 `reversal_of_receipt_id`，
     前端也不得直接把 `document_category` 写成 return 的单据「造」红字单。
 """
@@ -30,10 +31,11 @@ from meta.services.receipt_service import (
     STATUS_REVERSED,
 )
 
+from meta.core.field_freeze import assert_unlocked, policies_for
 from meta.core.guard_support import as_status, is_empty
 
-#: 已过账 / 已冲销后仍允许变更的字段（R-RC-12：时间类字段允许补齐）
-POSTED_EDITABLE_FIELDS = ('status', 'actual_arrival_date', 'remark', 'updated_at')
+#: 收货单对象 id（`field_freezes` 声明的宿主）
+RECEIPT_OBJECT = 'receipt'
 #: 生成后不可变的头字段（R-RC-1 / R-RC-6）
 IMMUTABLE_FIELDS = ('receipt_no', 'document_type_id', 'source_doc_type',
                     'source_doc_id', 'reversal_of_receipt_id')
@@ -91,13 +93,16 @@ class ReceiptGuardService:
                     field_name=field, rule='RC_FIELD_IMMUTABLE')
 
         if old_status in (STATUS_POSTED, STATUS_REVERSED):
-            changed = [key for key in data
-                       if key not in POSTED_EDITABLE_FIELDS
-                       and data.get(key) != old.get(key)]
-            if changed:
-                raise ReceiptError(
+            # R-RC-6 / R-RC-12 声明：meta/schemas/receipt.yaml › field_freezes
+            # （白名单 = status / actual_arrival_date / remark / updated_at）
+            assert_unlocked(
+                data, old,
+                policies=policies_for(
+                    RECEIPT_OBJECT, policy_id='receipt_posted_immutable'),
+                context={'state': old_status},
+                error_factory=lambda field, rule: ReceiptError(
                     '已过账 / 已冲销的收货单仅允许补齐到货时间与备注',
-                    field_name=changed[0], rule='RC_POSTED_IMMUTABLE')
+                    field_name=field, rule=rule or 'RC_POSTED_IMMUTABLE'))
 
         if target != old_status:
             if target not in TRANSITION_TARGETS:

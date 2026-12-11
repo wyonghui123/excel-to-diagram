@@ -860,6 +860,16 @@ field_policies:
     when: {state: [cancelled]}
     effect: readonly
 
+# [CAP-32b 2026-12-12] R-RC-6 / R-RC-12：posted / reversed 后「除白名单外全冻结」
+# （白名单 = 状态迁移键 + 到货时间补齐 + 备注；新增字段默认冻结，无需补声明）。
+field_freezes:
+  - id: receipt_posted_immutable
+    freeze_all_except: true
+    except: [status, actual_arrival_date, remark, updated_at]
+    when: {state: [posted, reversed]}
+    effect: readonly
+    rule: RC_POSTED_IMMUTABLE
+
 transitions:
   - action: post
     from: [draft]
