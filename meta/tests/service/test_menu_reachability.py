@@ -2,7 +2,7 @@
 """[v434 2026-12-03] 菜单可达性守卫（L0–L5 分层）
 
 回归目标：
-  1. 顶层只允许 14 个架构层分组（show_in_sidebar=1）。
+  1. 顶层只允许 GROUPS 声明的架构层分组（show_in_sidebar=1）。
   2. 其余激活菜单必须 show_in_sidebar=0 且 parent_menu 指向一个激活的顶层分组
      —— 与 /menu-permission/visible 的两层下发能力一致。
   3. 激活菜单的 BO 必须仍存在于 meta/schemas/*.yaml。
@@ -64,7 +64,7 @@ def test_top_level_is_layer_groups_only():
     rows = [r for r in _load_menus() if r['is_active']]
     roots = {r['menu_code'] for r in rows if r['show_in_sidebar'] == 1}
     assert roots == GROUP_CODES, (
-        '顶层菜单必须恰好是 14 个架构层分组\n多出: %s\n缺失: %s'
+        '顶层菜单必须恰好是 GROUPS 声明的架构层分组\n多出: %s\n缺失: %s'
         % (sorted(roots - GROUP_CODES), sorted(GROUP_CODES - roots)))
 
 

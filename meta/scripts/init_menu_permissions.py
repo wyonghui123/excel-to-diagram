@@ -32,7 +32,7 @@ _YAML_ERROR = getattr(yaml, 'YAMLError', ValueError)
 if sys.stdout.encoding != 'utf-8':
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 
-# [v434 2026-12-03] 菜单分层归位（L0–L5）：顶层 14 分组，其余按 BO 所属层挂载。
+# [v434 2026-12-03] 菜单分层归位（L0–L5）：顶层仅 GROUPS 声明的分组，其余按 BO 所属层挂载。
 #   只做控制台脚本直接执行时也能 import（脚本目录不在项目根时补 sys.path）。
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _PROJECT_ROOT not in sys.path:
@@ -92,6 +92,39 @@ MIGRATION_OWNED_MENUS = (
     'contract-clauses',
     'contract-revisions',
     'contract-obligations',
+    # [v501 2026-12-11] HCM 人事管理 / 考勤与假勤（2 个顶层分组 + 27 个入口）
+    #   缺登记时步骤 7.6 会把 auto_generated=0 的行当 stale 物理删除
+    'hr-core',
+    'time-attendance',
+    'hr-self-service',
+    # 人事管理
+    'hr-position-list',
+    'hr-job-family-list',
+    'hr-job-grade-list',
+    'hr-background-check-list',
+    'hr-health-exam-list',
+    'hr-journey-task-list',
+    'hr-probation-list',
+    # 考勤与假勤
+    'att-work-time-system-list',
+    'att-group-list',
+    'att-shift-pattern-list',
+    'att-punch-rule-list',
+    'att-absence-type-list',
+    'att-absence-accrual-rule-list',
+    'att-absence-plan-list',
+    'att-schedule-list',
+    'att-punch-record-list',
+    'att-daily-result-list',
+    'att-period-summary-list',
+    'att-payroll-input-list',
+    'att-makeup-request-list',
+    'att-exception-appeal-list',
+    'att-absence-request-list',
+    'att-overtime-request-list',
+    'att-absence-ledger-list',
+    'att-comp-time-ledger-list',
+    'att-overtime-record-list',
 )
 
 
@@ -3446,7 +3479,7 @@ def init_menu_permissions(db_path):
         print(f"  [OK] 清理了 {removed_nav} 条冗余导航菜单")
 
     # ========== 步骤7.6.5：按 L0–L5 架构层归位菜单（v434） ==========
-    # 顶层只保留 14 个分组；其余菜单 show_in_sidebar=0 并挂到所属层分组。
+    # 顶层只保留 GROUPS 声明的分组；其余菜单 show_in_sidebar=0 并挂到所属层分组。
     # 历史聚合 hub / 示例应用 / 指向不存在 BO 的僵尸菜单置 is_active=0。
     # 必须放在 7.6 之后：分组菜单不在 system_menus，先清理再由本步骤重建。
     print("\n[步骤7.6.5] 按架构层归位菜单...")
