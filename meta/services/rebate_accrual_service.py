@@ -20,6 +20,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.datasource import get_data_source
+from meta.core.period_calendar import (
+    PeriodError, bounds_from_period_code, period_bounds, period_code,
+)
 from meta.core.rounding import round_amount
 from meta.services.control_parameter_service import ControlParameterResolver
 from meta.services.rebate_volume_service import (
@@ -420,60 +423,25 @@ class RebateAccrualService:
 
     # ------------------------------------------------------------ 期间
     def period_of(self, frequency: str, as_of: Any) -> Tuple[str, str, str]:
-        """返回 (period_code, start, end)，end 为闭区间末日。"""
-        day = _parse_date(as_of)
-        frequency = frequency or 'month'
-        if frequency == 'day':
-            return day.isoformat(), day.isoformat(), day.isoformat()
-        if frequency == 'week':
-            iso = day.isocalendar()
-            start = day - timedelta(days=iso[2] - 1)
-            end = start + timedelta(days=6)
-            return '{0}-W{1:02d}'.format(iso[0], iso[1]), start.isoformat(), end.isoformat()
-        if frequency == 'month':
-            start = day.replace(day=1)
-            end = (start.replace(year=start.year + 1, month=1)
-                   if start.month == 12 else start.replace(month=start.month + 1))
-            end = end - timedelta(days=1)
-            return start.strftime('%Y-%m'), start.isoformat(), end.isoformat()
-        if frequency == 'quarter':
-            q = (day.month - 1) // 3 + 1
-            start = date(day.year, (q - 1) * 3 + 1, 1)
-            end_month = (q - 1) * 3 + 1
-            end = (date(day.year + 1, 1, 1) if end_month == 10
-                   else date(day.year, end_month + 3, 1)) - timedelta(days=1)
-            return '{0}-Q{1}'.format(day.year, q), start.isoformat(), end.isoformat()
-        if frequency == 'year':
-            start = date(day.year, 1, 1)
-            end = date(day.year, 12, 31)
-            return str(day.year), start.isoformat(), end.isoformat()
-        raise RebateAccrualError(
-            'FREQUENCY_UNSUPPORTED', '不支持的应计频率: {0}'.format(frequency))
+        """返回 (period_code, start, end)，end 为闭区间末日（口径见 period_calendar）。"""
+        try:
+            code = period_code(frequency, as_of)
+            start, end = period_bounds(frequency, as_of)
+        except PeriodError as error:
+            error_code = ('INVALID_DATE' if error.rule == 'PERIOD_DATE_INVALID'
+                          else 'FREQUENCY_UNSUPPORTED')
+            raise RebateAccrualError(error_code, str(error)) from error
+        return code, start.isoformat(), end.isoformat()
 
     def _period_bounds(self, frequency: str, period: str) -> Tuple[str, str]:
         """由期间编码推导 (start, end)；编码格式与 period_of 一致。"""
-        frequency = frequency or 'month'
-        text = str(period)
-        if frequency == 'day':
-            day = _parse_date(text)
-            return day.isoformat(), day.isoformat()
-        if frequency == 'week':
-            year, week = text.split('-W')
-            start = date.fromisocalendar(int(year), int(week), 1)
-            return start.isoformat(), (start + timedelta(days=6)).isoformat()
-        if frequency == 'month':
-            year, month = (int(x) for x in text.split('-'))
-            return self.period_of('month', date(year, month, 1))[1:]
-        if frequency == 'quarter':
-            year, q = text.split('-Q')
-            month = (int(q) - 1) * 3 + 1
-            start = date(int(year), month, 1)
-            return self.period_of('quarter', start)[1:]
-        if frequency == 'year':
-            start = date(int(text), 1, 1)
-            return self.period_of('year', start)[1:]
-        raise RebateAccrualError(
-            'FREQUENCY_UNSUPPORTED', '不支持的应计频率: {0}'.format(frequency))
+        try:
+            start, end = bounds_from_period_code(frequency, period)
+        except PeriodError as error:
+            raise RebateAccrualError(
+                'FREQUENCY_UNSUPPORTED',
+                '不支持的应计频率: {0}'.format(frequency)) from error
+        return start.isoformat(), end.isoformat()
 
     # ------------------------------------------------------------ 计算
     def _round(self, contract: Dict[str, Any], amount: Decimal) -> Decimal:

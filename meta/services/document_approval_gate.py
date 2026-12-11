@@ -170,12 +170,67 @@ class DocumentApprovalGate:
 
 def create_approval_task(data_source, object_type: str, record_id: Any,
                          policy_snapshot: Optional[Dict[str, Any]],
-                         actor: str = '') -> None:
-    """创建审批任务；失败只告警，不阻断已完成的单据提交。"""
+                         actor: str = '') -> Optional[str]:
+    """创建审批任务；失败只告警，不阻断已完成的单据提交。返回任务 id。"""
     try:
-        ApprovalTaskService(data_source).create_task(
+        return ApprovalTaskService(data_source).create_task(
             object_type, record_id,
             policy_snapshot=policy_snapshot, actor=actor)
     except Exception as error:  # noqa: BLE001 - 建任务失败不阻断提交
         logger.warning('[%s] 审批任务创建失败(id=%s): %s',
                        object_type, record_id, error)
+        return None
+
+
+#: 提交解析后延迟建任务的登记键（写前登记 → 落库成功后补建）
+DEFERRED_APPROVAL_KEY = 'deferred_approval_task'
+
+
+def resolve_submit_policy(data_source, object_type: str, record_id: Any,
+                          trigger_action: str = 'submit') -> Dict[str, Any]:
+    """解析单据审批策略，归一为 {'required', 'policy_code', 'policy_snapshot'}。
+
+    与 `DocumentApprovalGate` 的行折扣闸门无关，供无行折扣单据
+    （合同 / 调拨单 / 案件动作等）共用；策略表异常不静默放行。
+    """
+    try:
+        decision = DocumentApprovalResolver(data_source).resolve(
+            object_type, record_id, trigger_action) or {}
+    except Exception as error:  # noqa: BLE001 - 策略表异常不得静默放行
+        raise DocumentApprovalGateError('审批策略解析失败: {0}'.format(error))
+    return {
+        'required': bool(decision.get('required')),
+        'policy_code': decision.get('policy_code'),
+        'policy_snapshot': decision.get('snapshot'),
+    }
+
+
+def defer_approval_task(context, record_id: Any,
+                        policy_snapshot: Optional[Dict[str, Any]]) -> None:
+    """写前登记待建审批任务，落库成功后由 `flush_approval_task` 补建。
+
+    两段式：持久化失败时不会留下孤儿任务（采购订单 / 合同拦截器口径）。
+    """
+    extra = getattr(context, 'extra', None)
+    if extra is None:
+        return
+    extra[DEFERRED_APPROVAL_KEY] = {
+        'record_id': record_id,
+        'policy_snapshot': policy_snapshot,
+    }
+
+
+def flush_approval_task(context, object_type: str) -> Optional[str]:
+    """写后补建登记过的审批任务；未登记 / 写失败则不建。返回任务 id。"""
+    extra = getattr(context, 'extra', None) or {}
+    info = extra.pop(DEFERRED_APPROVAL_KEY, None)
+    if not info:
+        return None
+    result = getattr(context, 'result', None)
+    if result is not None and not getattr(result, 'success', True):
+        return None
+    actor = str(getattr(context, 'user_id', '') or
+                getattr(context, 'user_name', '') or '')
+    return create_approval_task(context.data_source, object_type,
+                                info['record_id'], info.get('policy_snapshot'),
+                                actor)

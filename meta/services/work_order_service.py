@@ -1384,15 +1384,10 @@ class WorkOrderService:
                                 actor: Any = None) -> Optional[str]:
         """创建 WO_OVER_ISSUE 审批任务并回写组件 `over_issue_task_id`。"""
         component_id = component.get('id')
-        try:
-            from meta.services.approval_task_service import ApprovalTaskService
-            task_id = ApprovalTaskService(self.ds).create_task(
-                'work_order_component', component_id,
-                policy_snapshot=self._over_issue_snapshot(),
-                actor=str(actor or 'system'))
-        except Exception as error:  # noqa: BLE001 - 建任务失败仍须阻断入账
-            logger.warning('[work_order] 创建超领审批任务失败: %s', error)
-            return None
+        from meta.services.document_approval_gate import create_approval_task
+        task_id = create_approval_task(
+            self.ds, 'work_order_component', component_id,
+            self._over_issue_snapshot(), str(actor or 'system'))
         if not task_id:
             task_id = self._latest_over_issue_task_id(component_id)
         if task_id:
@@ -1586,15 +1581,10 @@ class WorkOrderService:
     def _ensure_budget_task(self, work_order_id: Any,
                             actor: Any = None) -> Optional[str]:
         """创建 WO_OVER_BUDGET 审批任务并回写 `budget_override_task_id`。"""
-        try:
-            from meta.services.approval_task_service import ApprovalTaskService
-            task_id = ApprovalTaskService(self.ds).create_task(
-                'work_order', work_order_id,
-                policy_snapshot=self._budget_snapshot(),
-                actor=str(actor or 'system'))
-        except Exception as error:  # noqa: BLE001 - 建任务失败仍须阻断入账
-            logger.warning('[work_order] 创建超预算审批任务失败: %s', error)
-            return None
+        from meta.services.document_approval_gate import create_approval_task
+        task_id = create_approval_task(
+            self.ds, 'work_order', work_order_id,
+            self._budget_snapshot(), str(actor or 'system'))
         if not task_id:
             task_id = self._latest_budget_task_id(work_order_id)
         if task_id:

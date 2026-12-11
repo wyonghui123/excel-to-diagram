@@ -245,19 +245,20 @@ class CaseService:
 
     def _resolve_approval(self, action_id: Any) -> Dict[str, Any]:
         """解析动作审批策略（可覆写：测试注入）；懒导入避免顶层重依赖。"""
-        from meta.services.document_approval_service import (
-            DocumentApprovalResolver,
-        )
-        return DocumentApprovalResolver(self._ds).resolve(
-            'case_action', action_id, trigger_action='case_action')
+        from meta.services.document_approval_gate import resolve_submit_policy
+        outcome = resolve_submit_policy(self._ds, 'case_action', action_id,
+                                        trigger_action='case_action')
+        return {'required': outcome['required'],
+                'snapshot': outcome['policy_snapshot'],
+                'policy_code': outcome['policy_code']}
 
     def _create_approval_task(self, action_id: Any,
                               policy_snapshot: Mapping[str, Any],
                               actor: str) -> Optional[str]:
         """建审批待办（可覆写：测试注入）；懒导入避免顶层重依赖。"""
-        from meta.services.approval_task_service import ApprovalTaskService
-        return ApprovalTaskService(self._ds).create_task(
-            'case_action', action_id, policy_snapshot=policy_snapshot, actor=actor)
+        from meta.services.document_approval_gate import create_approval_task
+        return create_approval_task(self._ds, 'case_action', action_id,
+                                    policy_snapshot, actor)
 
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         if line_id in (None, ''):

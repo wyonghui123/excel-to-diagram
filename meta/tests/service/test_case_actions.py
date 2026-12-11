@@ -22,7 +22,7 @@ from meta.tests.shared.schema_subset import create_tables
 
 TABLES = [
     'cases', 'case_lines', 'case_actions', 'case_links',
-    'case_types', 'number_sequences', 'holds',
+    'case_types', 'number_sequences', 'holds', 'work_orders',
 ]
 
 

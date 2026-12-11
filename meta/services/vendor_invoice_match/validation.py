@@ -2,8 +2,7 @@
 """ValidationMixin：校验（自 vendor_invoice_match_service 拆分）。"""
 from __future__ import annotations
 
-from datetime import date, timedelta
-
+from meta.core.period_calendar import posting_window
 from meta.core.tenant_sql_guard import tenant_condition
 
 from meta.services.vendor_invoice_match.helpers import (
@@ -568,8 +567,7 @@ class ValidationMixin:
         forward = int(self.resolve_param(
             'vi_posting_date_forward_days',
             default=float(DEFAULT_POSTING_DATE_FORWARD_DAYS), **dims))
-        lower = _month_start_back(months)
-        upper = _date_plus_days(forward)
+        lower, upper = posting_window(months, forward)
         if date_str < lower:
             raise VendorInvoiceError(
                 '过账日期 {0} 早于开放期间下界 {1}'.format(date_str, lower),
@@ -650,15 +648,3 @@ class ValidationMixin:
                 '行 {0} 单位 {1} 与源单单位 {2} 不一致，请按源单单位开票'.format(
                     line.get('line_no'), line_uom, source_uom),
                 ERR_UOM, 'uom_id')
-
-
-def _month_start_back(months: int) -> str:
-    """当前月往前推 months 个月的月初（R-VI-56 窗口下界口径）。"""
-    today = date.today()
-    total = today.year * 12 + (today.month - 1) - max(int(months), 0)
-    return '{0:04d}-{1:02d}-01'.format(total // 12, total % 12 + 1)
-
-
-def _date_plus_days(days: int) -> str:
-    """系统日 + days 天（R-VI-56 窗口上界口径）。"""
-    return (date.today() + timedelta(days=max(int(days), 0))).strftime('%Y-%m-%d')

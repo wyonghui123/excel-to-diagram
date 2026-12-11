@@ -29,13 +29,14 @@ SSOT 边界：
       gross    = base
 """
 from decimal import Decimal, InvalidOperation
-from typing import Any, Dict, Iterable, Optional
+from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from meta.core.rounding import (
     DEFAULT_AMOUNT_DECIMALS,
     MAX_AMOUNT_DECIMALS,
     is_valid_rounding_mode,
     normalize_decimals,
+    resolve_rounding_mode,
     round_amount,
 )
 
@@ -199,3 +200,58 @@ def rollup(lines: Iterable[Dict[str, Any]], *,
         'gross_amount': round_amount(gross, decimals_value, rounding_value),
         'line_count': count,
     }
+
+
+def allocate(total: Any, weights: Sequence[Any], *,
+             decimals: Any = DEFAULT_AMOUNT_DECIMALS,
+             rounding: Any = 'none') -> List[Decimal]:
+    """按权重把 total 精确划分为 N 份（最大余数法，Σ 分配值 == 总额）。
+
+    分摊 / 拆分的唯一算法实现（原 `allocation_service.plan` 下沉到内核）：
+    权重内部先放大成整数，逐行取整除商，余数按「余数降序 + 序号升序」
+    补足，保证尾差确定且可复现；负总额（红字 / 冲销）同样守恒。
+
+    Args:
+        total: 待分配总额（支持 str / int / float / Decimal）。
+        weights: 每行权重（必须 > 0；支持小数）。
+        decimals: 分配精度（0~MAX_AMOUNT_DECIMALS）。
+        rounding: 总额截断方向（none / round / ceil / floor）。
+
+    Returns:
+        与 weights 等长的 Decimal 列表。
+
+    Raises:
+        AmountError: 权重为空 / 非正 / 非数值、精度或舍入方式非法。
+    """
+    scale = _checked_decimals(decimals)
+    rounding_value = _checked_rounding(rounding)
+    weight_values = list(weights or [])
+    if not weight_values:
+        raise AmountError('权重不能为空', rule='AMOUNT_WEIGHT_EMPTY')
+    weight_decimals = [_decimal(item, 'weight') for item in weight_values]
+    for item in weight_decimals:
+        if item <= _ZERO:
+            raise AmountError('权重必须为正数, 收到: %s' % item,
+                              rule='AMOUNT_WEIGHT_INVALID')
+    weight_scale = max(-item.as_tuple().exponent for item in weight_decimals)
+    weight_ints = [int(item * (Decimal(10) ** weight_scale))
+                   for item in weight_decimals]
+    weight_sum = sum(weight_ints)
+
+    factor = Decimal(10) ** scale
+    mode = resolve_rounding_mode(rounding_value)
+    scaled_total = int((_decimal(total, 'total') * factor).to_integral_value(mode))
+
+    bases, remainders = [], []
+    for item in weight_ints:
+        product = scaled_total * item
+        bases.append(product // weight_sum)
+        remainders.append(product % weight_sum)
+
+    # 余数降序 + 序号升序 ⇒ 尾差分配确定（同权重时靠前的行先补）
+    order = sorted(range(len(weight_ints)),
+                   key=lambda index: (-remainders[index], index))
+    for step in range(scaled_total - sum(bases)):
+        bases[order[step]] += 1
+    quantum = Decimal(10) ** -scale
+    return [(Decimal(item) / factor).quantize(quantum) for item in bases]

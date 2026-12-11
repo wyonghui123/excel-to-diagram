@@ -36,6 +36,11 @@ from meta.core.rollup import sum_values
 from meta.core.service_guard_base import DomainGuardError
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.state_action import apply_state
+from meta.services.document_approval_gate import (
+    DocumentApprovalGateError,
+    create_approval_task,
+    resolve_submit_policy,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -251,18 +256,16 @@ class TransferOrderService:
                     field_name='approval_status',
                     rule='TO_APPROVAL_ALREADY_APPROVED')
 
-            from meta.services.document_approval_service import (
-                DocumentApprovalResolver)
             try:
-                decision = DocumentApprovalResolver(self.ds).resolve(
-                    'transfer_order', header['id'])
-            except Exception as error:  # noqa: BLE001 - 策略表缺失 / 条件求值异常
+                outcome = resolve_submit_policy(self.ds, 'transfer_order',
+                                                header['id'])
+            except DocumentApprovalGateError as error:
                 raise TransferOrderError(
-                    '审批策略解析失败: %s' % error,
+                    str(error),
                     field_name='approval_status',
                     rule='TO_APPROVAL_RESOLVE_FAILED')
 
-            required = bool(decision.get('required'))
+            required = outcome['required']
             target = APPROVAL_PENDING if required else APPROVAL_APPROVED
             now = _now()
             MetaRepository(self.ds, 'transfer_order').update_allowed(
@@ -272,7 +275,7 @@ class TransferOrderService:
             task_id = None
             if required:
                 task_id = self._create_approval_task(
-                    header['id'], decision.get('snapshot'))
+                    header['id'], outcome.get('policy_snapshot'))
             logger.info('[transfer_order] submitted approval id=%s target=%s task=%s',
                         header['id'], target, task_id)
             return {
@@ -280,7 +283,7 @@ class TransferOrderService:
                 'status': header.get('status'),
                 'approval_status': target,
                 'required': required,
-                'policy_code': decision.get('policy_code'),
+                'policy_code': outcome.get('policy_code'),
                 'task_id': task_id,
             }
 
@@ -313,14 +316,8 @@ class TransferOrderService:
     def _create_approval_task(self, transfer_order_id: Any,
                               snapshot: Optional[Dict[str, Any]]) -> Optional[str]:
         """建审批待办；失败只告警，不回滚已落的 approval_status（同 PO 口径）。"""
-        try:
-            from meta.services.approval_task_service import ApprovalTaskService
-            return ApprovalTaskService(self.ds).create_task(
-                'transfer_order', transfer_order_id,
-                policy_snapshot=snapshot, actor='')
-        except Exception as error:  # noqa: BLE001 - 任务表缺失不阻断提交
-            logger.warning('[transfer_order] 建审批任务失败（跳过）: %s', error)
-            return None
+        return create_approval_task(self.ds, 'transfer_order', transfer_order_id,
+                                    snapshot)
 
     def _close_approval_tasks(self, transfer_order_id: Any,
                               target_status: str) -> None:

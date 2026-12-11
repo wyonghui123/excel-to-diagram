@@ -24,8 +24,8 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
 import uuid
 
+from meta.core.amount_kernel import AmountError, allocate
 from meta.core.rounding import ROUNDING_MODES as _PLATFORM_ROUNDING_MODES
-from meta.core.rounding import resolve_rounding_mode
 from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import apply_tenant_scope, has_tenant_column
 
@@ -130,52 +130,12 @@ def plan(total: Any, weights: Sequence[Any], scale: int = 2,
         AllocationError: weights 为空 / 含非正权重 / scale 为负 /
             数值非法 / rounding 非法
     """
-    if scale < 0:
-        raise AllocationError(f'scale 不能为负: {scale}')
-    if rounding not in ROUNDING_MODES:
-        raise AllocationError(
-            f'rounding 非法: {rounding!r}；可选 {sorted(ROUNDING_MODES)}'
-        )
-
-    n = len(weights)
-    if n == 0:
-        raise AllocationError('weights 不能为空')
-
-    w = [_to_decimal(x) for x in weights]
-    for x in w:
-        if x <= 0:
-            raise AllocationError(f'权重必须为正数, 收到: {x}')
-
-    # 权重统一放大为整数 (保持比例): Decimal 的 // 是截断除法而非下取整,
-    # 负总额下会破坏 max-remainder 的 [0, n) 性质, 故用 Python int 运算。
-    w_scale = max(0, max(-x.as_tuple().exponent for x in w))
-    w_int = [int(x * (10 ** w_scale)) for x in w]
-    w_sum = sum(w_int)
-
-    factor = Decimal(10) ** scale
-    total_dec = _to_decimal(total)
-
-    # 转整数最小单位。`none`/`round` 走四舍五入（原有行为）；
-    # `ceil`/`floor` 按配置方向取整总额 —— 守恒仍成立，因为分摊基数就是取整后的 t。
-    # [D 2026-10-27] 映射改用平台级单一真源 meta/core/rounding.py（值域已在上方校验）。
-    mode = resolve_rounding_mode(rounding)
-    t = int((total_dec * factor).to_integral_value(rounding=mode))
-
-    bases: List[int] = []
-    rems: List[int] = []
-    for x in w_int:
-        prod = t * x
-        bases.append(prod // w_sum)
-        rems.append(prod % w_sum)
-
-    # 余数总额必然落在 [0, n) —— 逐份 remainder 均 < W, 合计 < n*W
-    diff = t - sum(bases)
-    order = sorted(range(n), key=lambda i: (-rems[i], i))
-    for k in range(diff):
-        bases[order[k]] += 1
-
-    quant = Decimal(10) ** -scale
-    return [(Decimal(b) / factor).quantize(quant) for b in bases]
+    # 算法已下沉到 meta/core/amount_kernel.allocate（与行金额 / 汇总同居 L0），
+    # 这里只做错误类型适配：内核抛 AmountError，服务层统一转 AllocationError。
+    try:
+        return allocate(total, weights, decimals=scale, rounding=rounding)
+    except AmountError as error:
+        raise AllocationError(str(error)) from error
 
 
 def split_amount(total: Any, ratios: Sequence[Any], *, decimals: int = 2,

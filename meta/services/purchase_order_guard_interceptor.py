@@ -25,8 +25,12 @@ from meta.core.approval_status import (
     STATUS_SUBMITTED as _STATUS_SUBMITTED,
 )
 from meta.core.interceptors.base import Interceptor
-from meta.services.approval_task_service import ApprovalTaskService
-from meta.services.document_approval_service import DocumentApprovalResolver
+from meta.services.document_approval_gate import (
+    DocumentApprovalGateError,
+    defer_approval_task,
+    flush_approval_task,
+    resolve_submit_policy,
+)
 from meta.services.purchase_order_guard_service import (
     PurchaseOrderGuardError,
     PurchaseOrderGuardService,
@@ -49,8 +53,6 @@ ALLOCATION_OBJECT = 'demand_allocation'
 
 _WRITE_ACTIONS = ('crud_create', 'crud_update', 'crud_delete')
 _ORDER_ID_KEY = 'po_parent_order_id'
-#: 提交审批解析结果（after 侧据此建待办，spec §6.3 / §6.4）
-_APPROVAL_FLAG = 'po_approval'
 _STATUS_DRAFT = 'draft'
 #: 抬头变更触发重取价的维度（spec §4.3 取价触发时点）
 _PRICE_HEADER_FIELDS = ('price_date', 'currency_id', 'purchase_org_id',
@@ -234,46 +236,27 @@ class PurchaseOrderGuardInterceptor(Interceptor):
         if record_id in (None, ''):
             return
         try:
-            decision = DocumentApprovalResolver(context.data_source).resolve(
-                ORDER_OBJECT, record_id)
-        except Exception as error:  # noqa: BLE001 - 策略表异常不得静默放行
+            outcome = resolve_submit_policy(context.data_source, ORDER_OBJECT,
+                                            record_id)
+        except DocumentApprovalGateError as error:
             self._raise_validation(PurchaseOrderGuardError(
-                '审批策略解析失败: {0}'.format(error),
+                str(error),
                 field_name='approval_status', rule='PO_APPROVAL_RESOLVE_FAILED'))
             return
 
-        if not decision.get('required'):
+        if not outcome['required']:
             # R4：无命中策略 = 免审批；同时清理上一轮驳回留下的 rejected 缓存
             context.params['approval_status'] = _APPROVAL_NOT_REQUIRED
             return
 
         context.params['approval_status'] = _APPROVAL_PENDING
-        extra = getattr(context, 'extra', None)
-        if extra is not None:
-            extra[_APPROVAL_FLAG] = {
-                'record_id': record_id,
-                'policy_snapshot': decision.get('snapshot'),
-            }
+        defer_approval_task(context, record_id, outcome.get('policy_snapshot'))
         logger.info('[PurchaseOrder] id=%s 命中审批策略 %s，approval_status=pending',
-                    record_id, decision.get('policy_code'))
+                    record_id, outcome.get('policy_code'))
 
     def _create_approval_task(self, context: 'ActionContext') -> None:
         """提交已落库后补建审批待办（避免持久化失败留下孤儿任务）。"""
-        extra = getattr(context, 'extra', None) or {}
-        info = extra.pop(_APPROVAL_FLAG, None)
-        if not info:
-            return
-        result = getattr(context, 'result', None)
-        if result is not None and not getattr(result, 'success', True):
-            return
-        actor = str(getattr(context, 'user_id', '') or
-                    getattr(context, 'user_name', '') or '')
-        try:
-            ApprovalTaskService(context.data_source).create_task(
-                ORDER_OBJECT, info['record_id'],
-                policy_snapshot=info.get('policy_snapshot'), actor=actor)
-        except Exception as error:  # noqa: BLE001 - 建任务失败不阻断已完成的提交
-            logger.warning('[PurchaseOrder] 审批任务创建失败: %s', error)
+        flush_approval_task(context, ORDER_OBJECT)
 
     # ------------------------------------------------------------------
     # 内部

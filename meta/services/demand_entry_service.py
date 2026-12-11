@@ -278,10 +278,9 @@ class DemandEntryService:
                              actor: str = '') -> Optional[str]:
         """提交且需审批 → 落一条审批待办；已有在途任务则不重复建。
 
-        建任务已抽到 `ApprovalTaskService`（M3 与采购订单共用），本方法保留
-        作为 M1 调用入口，行为不变。
+        建任务统一走 `document_approval_gate`（与采购订单共用），本方法保留
+        作为 M1 调用入口。
         """
-        from meta.services.approval_task_service import ApprovalTaskService
+        from meta.services.document_approval_gate import create_approval_task
 
-        return ApprovalTaskService(self._ds).create_task(
-            object_type, record_id, actor=actor)
+        return create_approval_task(self._ds, object_type, record_id, None, actor)
