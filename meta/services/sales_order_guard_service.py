@@ -140,6 +140,7 @@ from typing import Any, Dict, Optional
 
 from meta.core.approval_status import APPROVAL_ACTIVE_ALLOWED
 from meta.core.coercion import as_float, is_blank
+from meta.core.declaration_loader import load_declaration
 from meta.core.field_freeze import assert_unlocked, policies_for
 from meta.core.feature_flags import is_enabled
 from meta.core.line_items import LineItems
@@ -178,8 +179,34 @@ _EXPAND_FIELDS = ('configuration_id', 'parent_line_id', 'component_no')
 _LINE_ADDRESS_SNAPSHOT_FIELDS = ('ship_to_address_text', 'bill_to_address_text')
 # W2-R4：定价模式枚举
 PRICING_MODES = ('standalone', 'bundle_price', 'component_price', 'base_plus_option')
-# W2-R3：配置实例组件键（L0010 / L0010.L0020）
-_COMPONENT_NO_RE = re.compile(r'^L\d{4}(\.L\d{4})*$')
+# W2-R3：配置实例组件键（L0010 / L0010.L0020）；格式正则真源为
+# sales_order_line.yaml `fields[component_no].pattern`，本模块只读取编译。
+_DECLARED_PATTERN_CACHE: Dict[tuple, Optional[re.Pattern]] = {}
+
+
+def _declared_pattern(object_type: str, field_id: str) -> Optional[re.Pattern]:
+    """读取 BO 声明的字段格式正则并编译；未声明 / 非法正则 = None（不校验）。"""
+    key = (object_type, field_id)
+    if key in _DECLARED_PATTERN_CACHE:
+        return _DECLARED_PATTERN_CACHE[key]
+    raw = ''
+    declaration = load_declaration(object_type) or {}
+    for item in declaration.get('fields') or ():
+        if isinstance(item, dict) and item.get('id') == field_id:
+            semantics = item.get('semantics')
+            raw = str(item.get('pattern') or (
+                semantics.get('pattern')
+                if isinstance(semantics, dict) else '') or '')
+            break
+    compiled = None
+    if raw:
+        try:
+            compiled = re.compile(raw)
+        except re.error:
+            logger.warning('[W2-R3] %s.%s 声明正则非法: %r',
+                           object_type, field_id, raw)
+    _DECLARED_PATTERN_CACHE[key] = compiled
+    return compiled
 SERVICE_LINE_CODE = 'SVC'
 SERVICE_ITEM = 'service'
 # W2-A：服务行字段与受控枚举
@@ -950,10 +977,11 @@ class SalesOrderGuardService(ServiceGuard):
                 '展开子行的物料不可修改，请先移除子行后重新展开',
                 field_name='item_id', rule='component_item_immutable')
 
-        # W2-R3：组件号格式
+        # W2-R3：组件号格式（正则真源 = sales_order_line.yaml 字段声明）
         component_no = data.get('component_no')
-        if not _is_blank(component_no) \
-                and not _COMPONENT_NO_RE.match(str(component_no)):
+        component_no_re = _declared_pattern('sales_order_line', 'component_no')
+        if not _is_blank(component_no) and component_no_re is not None \
+                and not component_no_re.match(str(component_no)):
             raise SalesOrderGuardError(
                 f'组件号 {component_no} 不符合配置实例的组件键格式'
                 '（如 L0010 或 L0010.L0020）',

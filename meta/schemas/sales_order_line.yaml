@@ -986,6 +986,8 @@ fields:
     db_column: component_no
     nullable: true
     max_length: 200
+    # 组件键格式真源（守卫 W2-R3 只消费声明，不再内嵌正则）
+    pattern: '^L\d{4}(\.L\d{4})*$'
     description: 配置实例内的组件路径键（如 L0010.L0020），同一父行内唯一
     semantics:
       meaning: 展开组件与配置实例的对账键
