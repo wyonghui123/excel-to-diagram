@@ -747,6 +747,38 @@ def _warm_schema_guard(base_db: str) -> None:
         print(f'[TEST-DB] schema 守卫预热失败 ({e})，回退逐进程全量同步')
 
 
+def _check_source_db_schema(src: Path) -> None:
+    """检测源库是否落后于声明（只做提示，不阻断运行）。
+
+    [TEST-EFF 2026-12-11] worktree 库停在 v072 之前时，``schema_sync_guard`` 只比对
+    "YAML 建表部分"，历史表（如 ``org_permission_sets``）的列落后不会被发现：
+    ``dev_login`` 查 ``org_id``/``permission_set_id`` 直接 500，被测接口全部 401，
+    表现为大批"鉴权类用例失败"（实测 80 条隔离条目都由这一个坏库造成）。
+    这里在快照生成前体检一次，把"几千条 401"换成一行可执行的提示。
+    """
+    import sqlite3
+
+    try:
+        conn = sqlite3.connect(f'file:{src.as_posix()}?mode=ro', uri=True, timeout=10)
+        try:
+            rows = conn.execute('PRAGMA table_info(org_permission_sets)').fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return  # 读不了库就交给下游原有逻辑处理
+    cols = {r[1] for r in rows}
+    if not cols:
+        gap = '缺表 org_permission_sets'
+    elif not {'org_id', 'permission_set_id'} <= cols:
+        gap = f'列落后（现有 {sorted(cols)}）'
+    else:
+        return
+    print(f'[TEST-DB] WARN 源库 {src} 的 org_permission_sets schema {gap}：'
+          f'v072 之前的库会让 dev-login 500、鉴权类用例大面积 401。')
+    print('[TEST-DB] WARN 请先对源库补齐迁移后重跑：'
+          f'python -m meta.core.migration_runner --db-path {src}')
+
+
 def _prepare_shared_db(cmd: list):
     """生成 base_test.db 快照并返回路径；外部已指定库时返回 None。
 
@@ -763,6 +795,8 @@ def _prepare_shared_db(cmd: list):
     src = PROJECT_ROOT / 'meta' / 'architecture.db'
     if not src.exists():
         return None
+
+    _check_source_db_schema(src)
 
     src_fp = _src_schema_fingerprint(src)
     if _is_snapshot_reusable(src, src_fp):
