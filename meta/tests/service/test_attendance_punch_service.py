@@ -90,6 +90,7 @@ CREATE TABLE attendance_punch_records (
     synced_at DATETIME,
     photo_document_id INTEGER, consent_id INTEGER,
     raw_payload TEXT, org_id INTEGER,
+    origin_type VARCHAR(32), origin_id INTEGER,
     status VARCHAR(16) NOT NULL,
     created_at DATETIME, updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -102,6 +103,8 @@ CREATE UNIQUE INDEX uq_spr_external
 CREATE UNIQUE INDEX uq_spr_client
     ON attendance_punch_records(tenant_id, client_uuid)
     WHERE client_uuid IS NOT NULL;
+CREATE UNIQUE INDEX uq_spr_origin
+    ON attendance_punch_records(tenant_id, origin_type, origin_id);
 """
 
 

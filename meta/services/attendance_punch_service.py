@@ -251,6 +251,9 @@ def record_punch(
         'photo_document_id': payload.get('photo_document_id'),
         'consent_id': payload.get('consent_id'),
         'org_id': payload.get('org_id'),
+        # 业务补录溯源（如补签审批通过落的人工打卡）：由调用方服务写入，原始打卡为空
+        'origin_type': payload.get('origin_type'),
+        'origin_id': payload.get('origin_id'),
         # H4：≤64KB + 证件号 / 手机号脱敏后再落库
         'raw_payload': sanitize_raw_payload(payload.get('raw_payload')),
     }

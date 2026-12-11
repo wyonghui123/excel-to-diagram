@@ -28,6 +28,12 @@ from meta.services.attendance_overtime_service import (
     confirm_overtime,
     reverse_overtime,
 )
+from meta.services.attendance_makeup_service import (
+    approve_makeup_request,
+    cancel_makeup_request,
+    reject_makeup_request,
+    submit_makeup_request,
+)
 
 ABSENCE_TABLE = 'absence_requests'
 OVERTIME_TABLE = 'overtime_requests'
@@ -567,5 +573,64 @@ def overtime_request_cancel_handler(params, context=None):
         result = _run_in_transaction(
             lambda ds: cancel_overtime_request(ds, tenant_id, request_id))
         return _ok(result, '加班申请已取消')
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+
+
+# ---------------------------------------------------------------------------
+# 补签申请（审批通过时同事务落人工打卡并重算日结果）
+# ---------------------------------------------------------------------------
+
+def makeup_request_submit_handler(params, context=None):
+    try:
+        tenant_id = _tenant_id()
+        request_id = _record_id(params, 'makeup_request_id')
+        result = _run_in_transaction(
+            lambda ds: submit_makeup_request(ds, tenant_id, request_id))
+        return _ok(result, '补签申请已提交')
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+
+
+def makeup_request_approve_handler(params, context=None):
+    try:
+        tenant_id = _tenant_id()
+        request_id = _record_id(params, 'makeup_request_id')
+        comment = (params or {}).get('comment')
+
+        def _work(ds):
+            approver_id = _approver_employee_id(ds, tenant_id)
+            return approve_makeup_request(
+                ds, tenant_id, request_id, approver_id, comment)
+
+        return _ok(_run_in_transaction(_work), '补签申请已通过')
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+
+
+def makeup_request_reject_handler(params, context=None):
+    try:
+        tenant_id = _tenant_id()
+        request_id = _record_id(params, 'makeup_request_id')
+        comment = (params or {}).get('comment')
+
+        def _work(ds):
+            approver_id = _approver_employee_id(ds, tenant_id)
+            return reject_makeup_request(
+                ds, tenant_id, request_id, approver_id, comment)
+
+        return _ok(_run_in_transaction(_work), '补签申请已驳回')
+    except Exception as exc:  # noqa: BLE001
+        return _fail(exc)
+
+
+def makeup_request_cancel_handler(params, context=None):
+    try:
+        tenant_id = _tenant_id()
+        request_id = _record_id(params, 'makeup_request_id')
+        result = _run_in_transaction(
+            lambda ds: cancel_makeup_request(
+                ds, tenant_id, request_id, (params or {}).get('comment')))
+        return _ok(result, '补签申请已取消')
     except Exception as exc:  # noqa: BLE001
         return _fail(exc)

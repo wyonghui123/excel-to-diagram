@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-11 09:14:20.831037
+-- 生成时间: 2026-12-11 09:36:23.355006
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -560,6 +560,35 @@ CREATE TABLE IF NOT EXISTS attendance_group_members (
     uid TEXT(40),
     FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
     FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 补签申请: 缺卡补签申请单（审批通过后落人工打卡并重算日结果）
+CREATE TABLE IF NOT EXISTS attendance_makeup_requests (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    work_date DATETIME NOT NULL,
+    punch_type VARCHAR(16) NOT NULL CHECK (punch_type IN ('IN', 'OUT')),
+    requested_punch_time DATETIME NOT NULL,
+    group_id INTEGER,
+    duration_minutes INTEGER NOT NULL DEFAULT 0,
+    reason VARCHAR(500),
+    evidence_document_id INTEGER,
+    punch_record_id INTEGER,
+    status VARCHAR(16) NOT NULL CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED')),
+    approver_id INTEGER,
+    decided_at DATETIME,
+    decision_note VARCHAR(500),
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (group_id) REFERENCES attendance_groups(id),
+    FOREIGN KEY (approver_id) REFERENCES employees(id),
+    FOREIGN KEY (evidence_document_id) REFERENCES person_documents(id),
+    FOREIGN KEY (punch_record_id) REFERENCES attendance_punch_records(id),
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
@@ -10934,6 +10963,12 @@ CREATE INDEX IF NOT EXISTS idx_attendance_group_member_employee ON attendance_gr
 CREATE INDEX IF NOT EXISTS idx_attendance_group_member_effective_from ON attendance_group_members(effective_from)
 CREATE INDEX IF NOT EXISTS idx_attendance_group_members_tenant ON attendance_group_members(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_group_members_uid ON attendance_group_members(uid)
+
+-- Indexes for 补签申请
+CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_org_id ON attendance_makeup_requests(org_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_employee ON attendance_makeup_requests(employee_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_status ON attendance_makeup_requests(status)
+CREATE INDEX IF NOT EXISTS idx_attendance_makeup_requests_work_date ON attendance_makeup_requests(work_date)
 
 -- Indexes for 薪资输入批次
 CREATE INDEX IF NOT EXISTS idx_attendance_payroll_inputs_org_id ON attendance_payroll_inputs(org_id)
