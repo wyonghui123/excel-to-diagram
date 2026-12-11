@@ -15,8 +15,8 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import pytest
-import yaml
 
+from meta.core import yaml_compat as yaml  # 454 个 schema 全量扫描走 libyaml
 from meta.core.exceptions import FieldPolicyViolationError
 from meta.core.models import (
     MetaField,

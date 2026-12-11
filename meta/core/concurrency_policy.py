@@ -21,7 +21,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import yaml
+from meta.core import yaml_compat as yaml  # 全量 schema 扫描走 libyaml
 
 SCHEMA_DIR = Path(__file__).resolve().parents[1] / 'schemas'
 

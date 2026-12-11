@@ -18,6 +18,7 @@
   python d:\\filework\\test.py --file meta/tests/test_app_table_name_collision_probe.py
 """
 import os
+import shutil
 import sqlite3
 import warnings
 
@@ -121,8 +122,14 @@ def _restore_env(previous):
 
 
 @pytest.fixture(scope="module")
-def collision_env(tmp_path_factory):
-    """APP_DB_ROUTING=0 + 隔离平台库；全文件唯一一次 create_app（legacy 模式）。"""
+def collision_env(tmp_path_factory, platform_migrated_seed):
+    """APP_DB_ROUTING=0 + 隔离平台库；全文件唯一一次 create_app（legacy 模式）。
+
+    [TEST-EFF] 平台库直接复制 session 级 ``platform_migrated_seed``（同一份
+    schema+迁移哈希缓存），不再从头建平台表与跑全量迁移——本文件验证的是
+    注册期 fail-fast 与「失败前未建表」，平台 bootstrap 由该 fixture 覆盖。
+    实测 create_app 55.68s → 21.04s。
+    """
     keys = ("SQLITE_DB_PATH", "SQLITE_DB_DIR", "APP_DB_ROUTING", "ENABLED_APPS")
     previous = _keep_env(keys)
 
@@ -130,6 +137,7 @@ def collision_env(tmp_path_factory):
     app_root = tmp_path_factory.mktemp("collision_apps")
     data_dir = tmp_path_factory.mktemp("collision_data")
     platform_db = str(db_dir / "architecture.db")
+    shutil.copyfile(platform_migrated_seed, platform_db)
 
     os.environ["SQLITE_DB_PATH"] = platform_db
     os.environ["SQLITE_DB_DIR"] = str(data_dir)

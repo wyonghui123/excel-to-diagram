@@ -17,7 +17,8 @@ import os
 import sys
 
 import pytest
-import yaml
+
+from meta.core import yaml_compat as yaml  # 454 个 schema 全量扫描走 libyaml
 
 _PROJECT_ROOT = os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

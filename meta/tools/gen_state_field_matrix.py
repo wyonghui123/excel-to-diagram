@@ -30,6 +30,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import yaml as _pyyaml  # noqa: E402  # 写盘用 PyYAML
+from meta.core.yaml_compat import safe_load  # noqa: E402  # 读盘走 libyaml
 
 SCHEMAS_DIR = ROOT / "meta" / "schemas"
 OUT_PATH = ROOT / "meta" / "generated" / "state_field_matrix.yaml"
@@ -130,7 +131,7 @@ def _collect():
         if path.name.startswith("_"):
             continue
         try:
-            raw = _pyyaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            raw = safe_load(path.read_text(encoding="utf-8")) or {}
         except Exception as exc:  # noqa: BLE001
             errors.append({"file": path.name, "error": str(exc)})
             continue

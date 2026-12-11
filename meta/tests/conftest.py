@@ -18,6 +18,7 @@ import json
 import logging
 import sqlite3
 import time
+import contextlib
 from pathlib import Path
 from datetime import datetime
 
@@ -624,6 +625,53 @@ def _block_unguarded_entry():
     os._exit(1)
 
 
+@contextlib.contextmanager
+def _platform_seed_build_lock(lock_path, timeout=600.0):
+    """冷缓存时跨进程互斥：只让一个 worker 构建平台种子库。
+
+    [TEST-EFF 2026-12-11] 无锁时 xdist 每个 worker 都各建一遍（~110s × N），
+    冷缓存一轮实测该文件 241.7s。产物按内容哈希命名，等待者拿到锁后重新
+    检查即可直接复用。锁由 OS 持有，进程退出自动释放，不会留下死锁；
+    超时则退化为各建一份（不阻塞整轮）。
+    """
+    fh = open(str(lock_path), 'a+b')
+    if fh.seek(0, os.SEEK_END) == 0:  # 锁需至少 1 字节区域
+        fh.write(b'\0')
+        fh.flush()
+    acquired = False
+    deadline = time.time() + timeout
+    try:
+        while True:
+            try:
+                fh.seek(0)
+                if os.name == 'nt':
+                    import msvcrt
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                acquired = True
+                break
+            except OSError:
+                if time.time() >= deadline:
+                    break
+                time.sleep(0.5)
+        yield acquired
+    finally:
+        if acquired:
+            try:
+                fh.seek(0)
+                if os.name == 'nt':
+                    import msvcrt
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+        fh.close()
+
+
 def _platform_seed_path():
     """平台基线库缓存路径: 由 meta/schemas/*.yaml + meta/migrations/*.py 内容哈希决定。"""
     import hashlib
@@ -661,20 +709,24 @@ def platform_migrated_seed():
     if not (seed.exists() and ok.exists()):
         import uuid
 
-        # 随机 staging 名: test_temp 里 `.tmp` 后缀会被外部清理器改名, 直接建终态
-        # 文件又可能被并发 worker 读到半成品, 故用一次性名字再原子替换。
-        staging = seed.with_name('build_%s.db' % uuid.uuid4().hex[:8])
-        for suffix in ('', '-wal', '-shm'):
-            Path(str(staging) + suffix).unlink(missing_ok=True)
-        ds = get_data_source('sqlite', database=str(staging))
-        try:
-            sync_schema_from_meta(ds, get_all_meta_objects())
-            run_all_migrations(ds)
-        finally:
-            ds.disconnect()
-        _clear_data_source_cache_for_testing()
-        os.replace(str(staging), str(seed))
-        ok.write_text('1', encoding='utf-8')
+        # [TEST-EFF P0-1] 冷缓存下多 worker 互斥, 只有第一个进程真正构建;
+        # 其余进程等在锁上, 拿到后重新检查即可直接复用同一哈希产物。
+        with _platform_seed_build_lock(seed.with_suffix('.lock')):
+            if not (seed.exists() and ok.exists()):
+                # 随机 staging 名: test_temp 里 `.tmp` 后缀会被外部清理器改名, 直接建终态
+                # 文件又可能被并发 worker 读到半成品, 故用一次性名字再原子替换。
+                staging = seed.with_name('build_%s.db' % uuid.uuid4().hex[:8])
+                for suffix in ('', '-wal', '-shm'):
+                    Path(str(staging) + suffix).unlink(missing_ok=True)
+                ds = get_data_source('sqlite', database=str(staging))
+                try:
+                    sync_schema_from_meta(ds, get_all_meta_objects())
+                    run_all_migrations(ds)
+                finally:
+                    ds.disconnect()
+                _clear_data_source_cache_for_testing()
+                os.replace(str(staging), str(seed))
+                ok.write_text('1', encoding='utf-8')
     return str(seed)
 
 
