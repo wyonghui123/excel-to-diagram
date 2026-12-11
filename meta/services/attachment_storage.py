@@ -10,7 +10,8 @@ CAS 布局:  <root>/attachments/yyyy/mm/<sha256[:2]>/<sha256>
 配置（全部在此模块读取，其它模块不得直接读 env）:
   ATTACHMENT_STORAGE_BACKEND     fs（P0 仅 fs；db / s3 占位）
   ATTACHMENT_STORAGE_ROOT        默认 uploads
-  ATTACHMENT_MAX_FILE_SIZE_MB    默认 50
+  ATTACHMENT_MAX_FILE_SIZE_MB    平台硬上限；未设 = 取各 BO YAML
+                                 `attachment.max_size_mb` 的最大值
   ATTACHMENT_MAX_PER_TARGET      默认 200（0 = 不限）
 """
 
@@ -30,7 +31,9 @@ CHUNK = 1024 * 1024
 HEAD_BYTES = 8192
 
 DEFAULT_ROOT = 'uploads'
-DEFAULT_MAX_FILE_SIZE_MB = 50
+#: 平台硬上限的最后兜底：仅当 env 未设且注册表无任何 `attachment.max_size_mb`
+#: 声明时使用（常态下硬上限由 BO 声明派生，见 `_declared_cap_mb`）。
+FALLBACK_MAX_FILE_SIZE_MB = 50
 DEFAULT_MAX_PER_TARGET = 200
 
 
@@ -42,14 +45,36 @@ def storage_root() -> Path:
     return Path(raw).expanduser().resolve()
 
 
-def max_file_bytes() -> int:
-    raw = os.environ.get('ATTACHMENT_MAX_FILE_SIZE_MB')
+def _declared_cap_mb() -> Optional[int]:
+    """平台硬上限的声明来源：所有 BO YAML `attachment.max_size_mb` 的最大值。
+
+    声明分散在各 BO（业务侧按对象收紧），平台硬上限取其最大值，保证
+    「声明了的对象一定不被平台闸门提前挡住」；未声明对象由业务侧回落该上限。
+    """
     try:
-        mb = int(raw) if raw not in (None, '') else DEFAULT_MAX_FILE_SIZE_MB
-    except ValueError:
-        mb = DEFAULT_MAX_FILE_SIZE_MB
-    if mb <= 0:
-        mb = DEFAULT_MAX_FILE_SIZE_MB
+        from meta.core.models import registry
+        objects = registry.get_all() or {}
+    except Exception:
+        return None
+    declared = [int(getattr(obj, 'attachment_max_size_mb', None) or 0)
+                for obj in objects.values()]
+    declared = [mb for mb in declared if mb > 0]
+    return max(declared) if declared else None
+
+
+def max_file_bytes() -> int:
+    """平台硬上限：env 优先；否则取 BO 声明最大值；都没有才兜底。"""
+    mb = None
+    raw = os.environ.get('ATTACHMENT_MAX_FILE_SIZE_MB')
+    if raw not in (None, ''):
+        try:
+            mb = int(raw)
+        except ValueError:
+            mb = None
+    if not mb or mb <= 0:
+        mb = _declared_cap_mb()
+    if not mb or mb <= 0:
+        mb = FALLBACK_MAX_FILE_SIZE_MB
     return mb * 1024 * 1024
 
 

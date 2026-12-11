@@ -307,3 +307,52 @@ def test_tc_at_23_uuid_task_target(db_snapshot, storage_root):
     with pytest.raises(AttachmentError) as exc:
         upload_and_link(_pdf('x.pdf'), 'task', '', user=USER)
     assert exc.value.code == 'data_invalid'
+
+
+# ------------------------------------------------- 声明化附件上限（P7）
+
+def test_declared_max_size_only_tightens_platform_cap(storage_root, monkeypatch):
+    """BO YAML `attachment.max_size_mb` 收紧上限；env 更严时以 env 为准。"""
+    _ensure_registry()
+    monkeypatch.setenv('ATTACHMENT_MAX_FILE_SIZE_MB', '100')
+    cap, allowed = attachment_service._upload_limits('purchase_order')
+    assert cap == 20 * 1024 * 1024
+    assert allowed == ()
+
+    monkeypatch.setenv('ATTACHMENT_MAX_FILE_SIZE_MB', '1')
+    cap, _ = attachment_service._upload_limits('purchase_order')
+    assert cap == 1024 * 1024
+
+    monkeypatch.setenv('ATTACHMENT_MAX_FILE_SIZE_MB', '100')
+    cap, allowed = attachment_service._upload_limits('sales_order')
+    assert cap == 100 * 1024 * 1024
+    assert allowed == ()
+
+
+def test_declared_allowed_types(storage_root):
+    """`attachment.allowed_mime` 生效：声明集合外的类型拒绝。"""
+    _ensure_registry()
+    _, allowed = attachment_service._upload_limits('contract')
+    assert 'pdf' in allowed
+    attachment_service._assert_declared_type(
+        'contract', 'pdf', 'application/pdf', allowed)
+    attachment_service._assert_declared_type(
+        'contract', 'docx', 'application/vnd.openxmlformats-officedocument'
+        '.wordprocessingml.document', allowed)
+    with pytest.raises(AttachmentError) as exc:
+        attachment_service._assert_declared_type(
+            'contract', 'zip', 'application/zip', allowed)
+    assert exc.value.code == 'attachment_invalid_mime'
+
+
+def test_platform_cap_uses_declared_max(monkeypatch):
+    monkeypatch.delenv('ATTACHMENT_MAX_FILE_SIZE_MB', raising=False)
+    monkeypatch.setattr(attachment_storage, '_declared_cap_mb', lambda: 123)
+    assert attachment_storage.max_file_bytes() == 123 * 1024 * 1024
+
+
+def test_platform_cap_falls_back_when_undeclared(monkeypatch):
+    monkeypatch.delenv('ATTACHMENT_MAX_FILE_SIZE_MB', raising=False)
+    monkeypatch.setattr(attachment_storage, '_declared_cap_mb', lambda: None)
+    assert (attachment_storage.max_file_bytes()
+            == attachment_storage.FALLBACK_MAX_FILE_SIZE_MB * 1024 * 1024)

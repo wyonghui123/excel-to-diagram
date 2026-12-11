@@ -242,6 +242,43 @@ def resolve_allowed_targets() -> Dict[str, str]:
     return allowed
 
 
+def _declared_limits(target_type: str) -> tuple:
+    """读取 BO YAML `attachment` 声明：返回 (max_size_mb, allowed_tokens)。
+
+    未声明 / 字段缺省 = (None, ())，即不限，回落平台 env 硬上限。
+    声明只做业务侧收紧，不改变平台硬上限（见 `_upload_limits`）。
+    """
+    from meta.core.models import registry
+    meta = registry.get(target_type)
+    if meta is None:
+        return None, ()
+    max_mb = getattr(meta, 'attachment_max_size_mb', None) or None
+    allowed = tuple(getattr(meta, 'attachment_allowed_mime', None) or ())
+    return (int(max_mb) if max_mb else None), allowed
+
+
+def _upload_limits(target_type: str) -> tuple:
+    """平台硬上限（env）与 BO 声明的交集：声明只能收紧，不能放宽。"""
+    cap = max_file_bytes()
+    declared_mb, allowed = _declared_limits(target_type)
+    if declared_mb:
+        cap = min(cap, declared_mb * 1024 * 1024)
+    return cap, allowed
+
+
+def _assert_declared_type(target_type: str, ext: str, mime_type: str,
+                          allowed) -> None:
+    """校验 BO 声明的允许类型（声明项可为扩展名或完整 MIME）；空 = 不限。"""
+    if not allowed:
+        return
+    tokens = {str(item).strip().lower().lstrip('.') for item in allowed
+              if str(item).strip()}
+    if ext in tokens or (mime_type or '').lower() in tokens:
+        return
+    raise AttachmentError(ErrorCode.ATTACHMENT_INVALID_MIME,
+                          '%s 不允许的文件类型: .%s' % (target_type, ext), 400)
+
+
 def _assert_target(target_type: str) -> str:
     if not target_type:
         raise AttachmentError(ErrorCode.ATTACHMENT_TARGET_INVALID,
@@ -538,12 +575,14 @@ def upload_and_link(file_storage, target_type: str, target_id,
     _assert_quota(target_type, target_id, tenant_id)
     ext = _assert_extension(original, category)
     mime_type = _guess_mime(original, ext, category)
+    max_bytes, allowed = _upload_limits(target_type)
+    _assert_declared_type(target_type, ext, mime_type, allowed)
     _dedupe_check(None, target_type, target_id, link_role, bool(is_primary),
                   tenant_id)
 
     storage = get_storage()
     try:
-        stored = storage.save(file_storage.stream, max_bytes=max_file_bytes(),
+        stored = storage.save(file_storage.stream, max_bytes=max_bytes,
                               tenant_id=tenant_id)
     except AttachmentTooLarge as exc:
         raise AttachmentError(ErrorCode.ATTACHMENT_TOO_LARGE,
