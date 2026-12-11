@@ -18,7 +18,10 @@ import os
 import sys
 from pathlib import Path
 from typing import Dict, List, Any, Set
-import yaml
+
+# [TEST-EFF 2026-12-11] 走 libyaml (CSafeLoader): 本工具对 meta/schemas 做两遍全量
+# 解析 (459 个 yaml, 纯 Python SafeLoader 约 26s), CSafeLoader 语义等价、实测约 7.7x。
+from meta.core.yaml_compat import safe_load
 
 
 REF_GRAPH_FILE = "meta/schemas/.ref_graph.json"
@@ -34,7 +37,7 @@ def scan_yaml_through(yaml_path: Path, all_table_names: Set[str]) -> Dict[str, A
 
     try:
         with open(yaml_path, "r", encoding="utf-8") as f:
-            data = yaml.safe_load(f)
+            data = safe_load(f)
     except Exception as e:
         return {"file": yaml_path.name, "error": str(e), "edges": [], "warnings": []}
 
@@ -131,7 +134,7 @@ def build_ref_graph(yaml_dir: str = "meta/schemas") -> Dict[str, Any]:
             continue
         try:
             with open(yp, "r", encoding="utf-8") as f:
-                d = yaml.safe_load(f)
+                d = safe_load(f)
             if isinstance(d, dict):
                 obj_id = d.get("id") or yp.stem
                 obj_table = d.get("table_name")

@@ -1691,10 +1691,16 @@ _SLOW_TEST_DIRS = (
 
 # [TEST-EFF P0-1 2026-12-10] 慢文件清单动态化。
 # 静态集合只覆盖了历史报告里的人工条目，实测 Top 慢文件中有 8 个从未被标记，
-# 导致 --fast（-m 'not slow'）仍要付这几分钟。改动：从 test_temp/test_durations.json
-# （_persist_durations 落盘的实测画像）取「>=5s 或 Top150」，与静态集合取并集。
-_SLOW_DURATION_THRESHOLD = 5.0
-_SLOW_TOP_N = 150
+# 导致 --fast（-m 'not slow'）仍要付这几分钟。改动：从 baseline/实测画像取重文件。
+#
+# [TEST-EFF P0-4 2026-12-11] 阈值 5s + Top150 会把 slow 车道撑成近似全量。
+# 实测 5s 阈值命中 389/1258 文件（基线总耗时 5688s 的绝大部分），再叠加 4 个慢目录，
+# `--slow` 收集到 13165 条用例、墙钟 88 分钟仍未跑完尾 12 个, 与「重文件独立车道」
+# 的初衷相反（普通 5~10s 文件在 2 worker 下本可被 --fast 高效吸收）。
+# 收紧为明确的重文件口径：只认 >=20s 的文件（基线 52 个 / 2713s，覆盖基线 48% 时间），
+# 取消 Top-N 补齐（Top-N 是「凑数」机制, 会把中等文件也拖进 slow）。
+_SLOW_DURATION_THRESHOLD = 20.0
+_SLOW_TOP_N = 0
 _DURATION_PROFILE_FILE = os.path.join('test_temp', 'test_durations.json')
 # [TEST-EFF P0-1b 2026-12-11] 仓内耗时基线。
 # test_temp/test_durations.json 是运行时产物，干净 worktree / CI 首次跑必然缺失，
@@ -1708,8 +1714,9 @@ _BASELINE_AGE_WARNED = False
 
 
 def _slow_files_from_profile(path):
-    """从一份耗时画像取「>=阈值 或 Top-N」的文件，返回相对路径集合（正斜杠）。
+    """从一份耗时画像取「>=阈值」的文件，返回相对路径集合（正斜杠）。
 
+    _SLOW_TOP_N > 0 时额外并入 Top-N（当前为 0 = 关闭，见其定义处说明）。
     画像缺失/损坏/格式不符时返回空集合（不抛异常，不影响另一份画像）。
     """
     try:
