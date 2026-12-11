@@ -45,7 +45,7 @@
 - 无 `action_runtime`（纯字典，CRUD 四码由派生通道生成，无需迁移播种）。
 - 无 `approval` / `transitions` / `rules`（字典无状态机，仅 ACTIVE/INACTIVE 编辑）。
 
-### 1.4 迁移 `v518__hcm_absence_reason_dictionary.py`
+### 1.4 迁移 `v51x__hcm_absence_reason_dictionary.py`（编号按队列空闲分配；写作时 v518 已被 work_order 快照迁移占用）
 
 1. 建表由 `python -m meta.tools.sync_schema --generate` 落到 `generated_schema.sql`（**迁移内不建表**）。
 2. 迁移只做：`absence_requests` 按 PRAGMA 幂等补列 `reason_id INTEGER`；种子枚举 `absence_reason_status`（ACTIVE / INACTIVE）。
@@ -116,7 +116,7 @@ def build_payroll_export_payload(conn, tenant_id, batch_id) -> dict:
 ### 3.3 迁移
 
 - 无 DDL 变更（`version` / `exported_at` / `exported_by` / `status` 已具备）。
-- 如需修正存量 DRAFT 且有明细的批次：迁移 `v519__hcm_payroll_batch_ready_backfill.py` 将「有明细的 DRAFT」置 READY，可重跑（幂等 UPDATE）。若确认存量库无此类数据，可省略并记录理由。
+- 如需修正存量 DRAFT 且有明细的批次：迁移 `v51x__hcm_payroll_batch_ready_backfill.py`（编号顺延）将「有明细的 DRAFT」置 READY，可重跑（幂等 UPDATE）。若确认存量库无此类数据，可省略并记录理由。
 
 ### 3.4 测试与验收
 
@@ -166,6 +166,6 @@ def build_payroll_export_payload(conn, tenant_id, batch_id) -> dict:
 
 | 风险 | 影响 | 缓解 |
 |---|---|---|
-| 存量 DRAFT 批次被新门禁卡住 | 导出流程中断 | v519 回填（有明细 → READY）；导出报错信息带批次与明细数 |
+| 存量 DRAFT 批次被新门禁卡住 | 导出流程中断 | 就绪回填迁移（有明细 → READY）；导出报错信息带批次与明细数 |
 | `reason_id` 外键引入后历史数据校验失败 | 表单提交被拒 | 可空列 + 仅新数据校验；存量不迁移 |
 | 配置非法值由静默改显式后暴露历史脏数据 | 计算作业失败 | 先在测试库跑一遍 `load_ot_rates` 全量扫描；错误码单列，不打断其他制度 |
