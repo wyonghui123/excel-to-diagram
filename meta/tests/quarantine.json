@@ -4,306 +4,6 @@
   "added": "2026-12-11",
   "entries": [
     {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCompositionCountSortRegression::test_product_child_count_sort_desc",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"ac85c466"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCompositionCountSortRegression::test_product_child_count_sort_asc",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"d2d96832"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCompositionCountSortRegression::test_version_child_count_sort_desc",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"e2a7ca7c"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCompositionCountSortRegression::test_domain_child_count_sort_desc",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"5e299055"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCompositionCountSortRegression::test_sub_domain_child_count_sort_desc",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"aa4715df"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCompositionCountSortRegression::test_service_module_child_count_sort_desc",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"30109afb"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCompositionCountSortRegression::test_enum_type_value_count_sort_desc",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"24e3ea11"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCompositionCountSortRegression::test_product_child_count_sort_pagination_consistent",
-      "category": "other",
-      "reason": "assert (None is not None)"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCompositionCountFilter::test_product_child_count_eq_filter",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"0335139d"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCompositionCountFilter::test_product_child_count_gte_filter",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"0c3d275b"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCompositionCountFilter::test_product_child_count_lte_filter",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"d4f0b6af"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCompositionCountFilter::test_product_child_count_in_filter",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"9a2c06e1"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCompositionCountFilter::test_product_child_count_notin_filter",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"999be69a"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCompositionCountFilter::test_domain_child_count_gte_filter",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"85dde498"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCompositionCountFilter::test_sub_domain_child_count_eq_filter",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"d3c7ac0e"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCompositionCountFilter::test_service_module_child_count_gte_filter",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"8c8c4412"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCompositionCountFilter::test_enum_type_value_count_eq_filter",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"0e01cc03"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCompositionCountFilter::test_filter_int_coercion_for_sqlite_affinity",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"c9708e68"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestManyToManyCountSortFilter::test_business_object_relation_count_sort_desc",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"ea46807a"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestManyToManyCountSortFilter::test_business_object_relation_count_gte_filter",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"7289da52"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestManyToManyCountSortFilter::test_business_object_relation_count_eq_filter",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"5b75ab3e"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestManyToManyCountSortFilter::test_domain_relation_count_gte_filter",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"15724ef3"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountRelationsSortRegression::test_relation_count_sort_desc_monotonic[domain]",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"4d0eca21"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountRelationsSortRegression::test_relation_count_sort_desc_monotonic[sub_domain]",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"5c66c0fc"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountRelationsSortRegression::test_relation_count_sort_desc_monotonic[service_module]",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"21aff5f0"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountRelationsSortRegression::test_relation_count_sort_asc_monotonic[domain]",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"13d2832c"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountRelationsSortRegression::test_relation_count_sort_asc_monotonic[sub_domain]",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"fef2cad9"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountRelationsSortRegression::test_relation_count_sort_asc_monotonic[service_module]",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"25f5bdef"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountRelationsSortRegression::test_relation_count_pagination_consistent[domain]",
-      "category": "other",
-      "reason": "assert (None is not None)"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountRelationsSortRegression::test_relation_count_pagination_consistent[sub_domain]",
-      "category": "other",
-      "reason": "assert (None is not None)"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountRelationsSortRegression::test_relation_count_pagination_consistent[service_module]",
-      "category": "other",
-      "reason": "assert (None is not None)"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountRelationsSortRegression::test_relation_count_returns_valid_integers[domain]",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"822ec34b"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountRelationsSortRegression::test_relation_count_returns_valid_integers[sub_domain]",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"276eecb3"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountRelationsSortRegression::test_relation_count_returns_valid_integers[service_module]",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"483e9fa4"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountRelationsSortRegression::test_relation_count_sort_combined_with_filter",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"c0187167"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestFormulaFieldSortFilter::test_domain_bo_density_sort_desc",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"bbc00f43"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestFormulaFieldSortFilter::test_sub_domain_bo_density_gte_filter",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"bc8da05d"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCategoryAndAuditFieldFilter::test_relationship_category_label_filter",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"7286f7ed"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCategoryAndAuditFieldFilter::test_relationship_category_type_filter",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"9b8b2b79"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCategoryAndAuditFieldFilter::test_business_object_updated_at_gte_filter",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"7d23039c"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCategoryAndAuditFieldFilter::test_business_object_updated_at_lte_filter",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"619f24e4"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestSortFilterCombinations::test_sort_and_filter_combined",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"68f0ced4"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestSortFilterCombinations::test_sort_filter_pagination_combined",
-      "category": "other",
-      "reason": "assert (None is not None)"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestSortFilterCombinations::test_sort_with_keyword",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"de812e73"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestSortFilterCombinations::test_filter_with_keyword",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"9639f4c8"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestSortFilterCombinations::test_combined_all_features",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"813ebadb"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestSortFilterCombinations::test_sort_invalid_field_falls_back",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"81c7f24b"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountChildrenSortRegression::test_child_count_sort_desc_monotonic[domain-child_count]",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"bee02fd7"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountChildrenSortRegression::test_child_count_sort_desc_monotonic[sub_domain-child_count]",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"6bc2060a"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountChildrenSortRegression::test_child_count_sort_desc_monotonic[service_module-child_count]",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"9268975e"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountChildrenSortRegression::test_child_count_sort_asc_monotonic[domain-child_count]",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"be97184c"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountChildrenSortRegression::test_child_count_sort_asc_monotonic[sub_domain-child_count]",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"2bc198f1"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountChildrenSortRegression::test_child_count_sort_asc_monotonic[service_module-child_count]",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"ddd88bee"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountChildrenSortRegression::test_child_count_pagination_consistent[domain]",
-      "category": "other",
-      "reason": "assert (None is not None)"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountChildrenSortRegression::test_child_count_pagination_consistent[sub_domain]",
-      "category": "other",
-      "reason": "assert (None is not None)"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountChildrenSortRegression::test_child_count_pagination_consistent[service_module]",
-      "category": "other",
-      "reason": "assert (None is not None)"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountChildrenSortRegression::test_child_count_returns_valid_integers[domain-child_count]",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"bc60c597"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountChildrenSortRegression::test_child_count_returns_valid_integers[sub_domain-child_count]",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"6a932ed0"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountChildrenSortRegression::test_child_count_returns_valid_integers[service_module-child_count]",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"fb0ebb67"
-    },
-    {
-      "nodeid": "meta/tests/service/test_sorting_capabilities.py::TestCountChildrenSortRegression::test_child_count_sort_combined_with_filter",
-      "category": "env-auth",
-      "reason": "AssertionError: b'{\"code\":\"unauthorized\",\"error_code\":\"unauthorized\",\"message\":\"\\\\u8bf7\\\\u5148\\\\u767b\\\\u5f55\\\\u540e\\\\u518d\\\\u64cd\\\\u4f5c\",\"request_id\":\"5386d208"
-    },
-    {
       "nodeid": "meta/tests/api/test_bo_api.py::TestBoAPIV2CRUD::test_query_list_returns_items_and_pagination",
       "category": "other",
       "reason": "assert 400 in [200, 401, 404]"
@@ -347,16 +47,6 @@
       "nodeid": "meta/tests/api/test_bo_api.py::TestBOAPIResponseFormat::test_list_response_structure",
       "category": "assertion",
       "reason": "AssertionError: 应返回200"
-    },
-    {
-      "nodeid": "meta/tests/api/test_permission_set_all.py::TestPermissionAuditAPI::test_get_audit_report",
-      "category": "env-auth",
-      "reason": "assert 500 in [200, 401, 403, 404]"
-    },
-    {
-      "nodeid": "meta/tests/api/test_permission_set_all.py::TestPermissionAuditAPI::test_find_excessive_permissions",
-      "category": "env-auth",
-      "reason": "assert 500 in [200, 401, 403, 404]"
     },
     {
       "nodeid": "meta/tests/test_import_export_structure_api.py::TestExcelFileContent::test_20_annotation_round_trip_import",
@@ -804,16 +494,6 @@
       "reason": "AssertionError: raw SQL 租户绕过按文件上升（总数可能没变，但责任被挪到了别的文件）："
     },
     {
-      "nodeid": "meta/tests/api/test_role_permission_apis.py::TestPermissionAuditAPI::test_get_audit_report",
-      "category": "env-auth",
-      "reason": "assert 500 in [200, 401, 403, 404]"
-    },
-    {
-      "nodeid": "meta/tests/api/test_role_permission_apis.py::TestPermissionAuditAPI::test_find_excessive_permissions",
-      "category": "env-auth",
-      "reason": "assert 500 in [200, 401, 403, 404]"
-    },
-    {
       "nodeid": "meta/tests/service/test_annotation_metadata_driven.py::TestAnnotationMetadataDriven::test_05_create_annotation_for_service_module",
       "category": "other",
       "reason": "assert False is True"
@@ -879,56 +559,6 @@
       "reason": "AssertionError: 应该存在删除枚举类型的审计日志"
     },
     {
-      "nodeid": "meta/tests/import_export/test_export_pagination_and_options.py::TestExportPagination::test_current_page_export_respects_page_size",
-      "category": "env-auth",
-      "reason": "AssertionError: 导出请求失败: 403"
-    },
-    {
-      "nodeid": "meta/tests/import_export/test_export_pagination_and_options.py::TestExportPagination::test_export_all_when_no_pagination",
-      "category": "env-auth",
-      "reason": "assert 403 in [200, 400, 401]"
-    },
-    {
-      "nodeid": "meta/tests/import_export/test_export_pagination_and_options.py::TestSensitiveFieldsExport::test_user_sensitive_fields_excluded",
-      "category": "env-auth",
-      "reason": "AssertionError: 导出请求失败: 403"
-    },
-    {
-      "nodeid": "meta/tests/import_export/test_export_pagination_and_options.py::TestComputedFieldsReadonly::test_computed_fields_marked_readonly_in_export",
-      "category": "env-auth",
-      "reason": "AssertionError: 导出请求失败: 403"
-    },
-    {
-      "nodeid": "meta/tests/import_export/test_export_pagination_and_options.py::TestHierarchyPathControl::test_hierarchy_path_excluded_when_disabled",
-      "category": "env-auth",
-      "reason": "AssertionError: 导出请求失败: 403"
-    },
-    {
-      "nodeid": "meta/tests/import_export/test_export_pagination_and_options.py::TestHierarchyPathControl::test_hierarchy_path_included_when_enabled",
-      "category": "env-auth",
-      "reason": "AssertionError: 导出请求失败: 403"
-    },
-    {
-      "nodeid": "meta/tests/import_export/test_export_pagination_and_options.py::TestHierarchyPathControl::test_options_always_sent_to_backend",
-      "category": "env-auth",
-      "reason": "assert 403 in [200, 400, 401]"
-    },
-    {
-      "nodeid": "meta/tests/import_export/test_export_pagination_and_options.py::TestEnumDropdownFix::test_relationship_export_has_enum_dropdown",
-      "category": "env-auth",
-      "reason": "AssertionError: 导出请求失败: 403"
-    },
-    {
-      "nodeid": "meta/tests/import_export/test_export_pagination_and_options.py::TestEnumDropdownFix::test_export_no_empty_rows_when_has_data",
-      "category": "env-auth",
-      "reason": "AssertionError: 导出请求失败: 403"
-    },
-    {
-      "nodeid": "meta/tests/import_export/test_export_pagination_and_options.py::TestEnumDropdownFix::test_export_has_empty_rows_when_no_data",
-      "category": "env-auth",
-      "reason": "AssertionError: 导出请求失败: 403"
-    },
-    {
       "nodeid": "meta/tests/service/test_service_style_guard.py::test_no_new_raw_execute_write",
       "category": "assertion",
       "reason": "AssertionError: 检测到新增裸写 SQL（.execute 字面量 INSERT/UPDATE/DELETE），请改走 ds.insert / ds.update；确需原生 SQL（COALESCE / 非主键 WHERE / 跨表聚集）时更新 _RAW_SQL_BASELINE 并注明原因。违规文件(实"
@@ -957,21 +587,6 @@
       "nodeid": "meta/tests/post_v2_1/frontend/test_frontend_bug_v015_list.py::TestRegressionBugV015List::test_drawer_path_provides_coordinator",
       "category": "cross-repo-residual",
       "reason": "AssertionError: src/components/common/MultiObjectManagementPage/MultiObjectManagementPage.vue not found"
-    },
-    {
-      "nodeid": "meta/tests/post_v2_1/audit_help/test_audit_translation.py::TestAuditLogTranslation::test_log_category_business_displayed",
-      "category": "env-schema-drift",
-      "reason": "sqlite3.OperationalError: no such table: audit_logs"
-    },
-    {
-      "nodeid": "meta/tests/post_v2_1/audit_help/test_audit_translation.py::TestAuditLogTranslation::test_workflow_to_business_migration",
-      "category": "env-schema-drift",
-      "reason": "sqlite3.OperationalError: no such table: audit_logs"
-    },
-    {
-      "nodeid": "meta/tests/post_v2_1/audit_help/test_audit_translation.py::TestAuditLogTranslation::test_no_non_standard_log_categories",
-      "category": "env-schema-drift",
-      "reason": "sqlite3.OperationalError: no such table: audit_logs"
     },
     {
       "nodeid": "meta/tests/post_v2_1/audit_help/test_help_drawer_iframe.py::TestHelpCenterIframeEmbed::test_iframe_loads_user_guide",
@@ -1007,26 +622,6 @@
       "nodeid": "meta/tests/architecture/test_pii_metadata_guard.py::test_derived_permissions_are_seeded",
       "category": "assertion",
       "reason": "AssertionError: 派生入口未纳入 PII 揭示权限码: ['occupational_health_exam:decrypt']"
-    },
-    {
-      "nodeid": "meta/tests/e2e/test_2026_08_28_schema_refactor_e2e.py::test_11_old_tables_renamed",
-      "category": "env-schema-drift",
-      "reason": "sqlite3.OperationalError: no such table: orgs"
-    },
-    {
-      "nodeid": "meta/tests/e2e/test_2026_08_28_schema_refactor_e2e.py::test_11_new_tables_exist",
-      "category": "env-schema-drift",
-      "reason": "sqlite3.OperationalError: no such table: orgs"
-    },
-    {
-      "nodeid": "meta/tests/e2e/test_2026_08_28_schema_refactor_e2e.py::test_org_functions_table_exists_with_default_data",
-      "category": "env-schema-drift",
-      "reason": "sqlite3.OperationalError: no such table: orgs"
-    },
-    {
-      "nodeid": "meta/tests/e2e/test_2026_08_28_schema_refactor_e2e.py::test_orgs_table_has_org_type_and_scope",
-      "category": "env-schema-drift",
-      "reason": "sqlite3.OperationalError: no such table: orgs"
     },
     {
       "nodeid": "meta/tests/integration/test_schema_migration_drift.py::test_migrations_do_not_drift_from_yaml",
@@ -1072,6 +667,11 @@
       "nodeid": "meta/tests/post_v2_1/audit_help/test_help_user_menu.py::TestUserMenuSlim3Items::test_top_nav_header_emits_user_command",
       "category": "cross-repo-residual",
       "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\TopNavHeader\\\\TopNavHeader.vue'"
+    },
+    {
+      "nodeid": "meta/tests/post_v2_1/audit_help/test_audit_translation.py::TestAuditLogTranslation::test_log_category_business_displayed",
+      "category": "env-schema-drift",
+      "reason": "AssertionError: audit_logs should have log_category='business' records; assert 0 > 0；库内 audit_logs 无 log_category='business' 基线数据（同文件另 2 条用例在 schema 修复后已跑通，此条依赖运行期业务审计写入）"
     },
     {
       "nodeid": "meta/tests/test_permission_performance_benchmark.py::TestDerivationPipelinePerformance::test_derive_larger_rule_set_under_threshold",
