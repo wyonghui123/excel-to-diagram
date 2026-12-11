@@ -351,3 +351,121 @@ indexes:
     name: idx_process_instance_subject
 
 relations: []
+
+rules:
+  - id: submit_process_instance
+    name: 提交流程
+    type: state_transition
+    state_field: state
+    from_states: [draft]
+    to_state: in_progress
+    triggers: [before_update]
+    action_ref: "process_instance:submit"
+
+  - id: request_approval_process_instance
+    name: 提交审批
+    type: state_transition
+    state_field: state
+    from_states: [in_progress]
+    to_state: pending_approval
+    triggers: [before_update]
+    action_ref: "process_instance:request_approval"
+
+  - id: approve_process_instance
+    name: 审批通过
+    type: state_transition
+    state_field: state
+    from_states: [pending_approval]
+    to_state: approved
+    triggers: [before_update]
+    action_ref: "process_instance:approve"
+
+  - id: reject_process_instance
+    name: 审批驳回
+    type: state_transition
+    state_field: state
+    from_states: [pending_approval]
+    to_state: rejected
+    triggers: [before_update]
+    action_ref: "process_instance:reject"
+
+  - id: schedule_process_instance
+    name: 进入待生效
+    type: state_transition
+    state_field: state
+    from_states: [approved]
+    to_state: approved_waiting
+    triggers: [before_update]
+    action_ref: "process_instance:schedule"
+
+  - id: withdraw_process_instance
+    name: 撤回流程
+    type: state_transition
+    state_field: state
+    from_states: [approved]
+    to_state: withdrawn
+    triggers: [before_update]
+    action_ref: "process_instance:withdraw"
+
+  - id: start_process_instance
+    name: 开始执行
+    type: state_transition
+    state_field: state
+    from_states: [approved_waiting]
+    to_state: processing
+    triggers: [before_update]
+    action_ref: "process_instance:start"
+
+  - id: fail_process_instance
+    name: 执行失败
+    type: state_transition
+    state_field: state
+    from_states: [approved_waiting]
+    to_state: failed
+    triggers: [before_update]
+    action_ref: "process_instance:fail"
+
+  - id: complete_process_instance
+    name: 执行完成
+    type: state_transition
+    state_field: state
+    from_states: [processing]
+    to_state: completed
+    triggers: [before_update]
+    action_ref: "process_instance:complete"
+
+  - id: correct_process_instance
+    name: 更正流程
+    type: state_transition
+    state_field: state
+    from_states: [processing]
+    to_state: corrected
+    triggers: [before_update]
+    action_ref: "process_instance:correct"
+
+  - id: reverse_process_instance
+    name: 冲销流程
+    type: state_transition
+    state_field: state
+    from_states: [processing]
+    to_state: reversed
+    triggers: [before_update]
+    action_ref: "process_instance:reverse"
+
+  - id: reactivate_process_instance
+    name: 恢复流程
+    type: state_transition
+    state_field: state
+    from_states: [failed]
+    to_state: reactivated
+    triggers: [before_update]
+    action_ref: "process_instance:reactivate"
+
+  - id: resume_process_instance
+    name: 恢复后继续执行
+    type: state_transition
+    state_field: state
+    from_states: [reactivated]
+    to_state: processing
+    triggers: [before_update]
+    action_ref: "process_instance:resume"

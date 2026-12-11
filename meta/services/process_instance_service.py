@@ -33,6 +33,7 @@ from meta.core.event_outbox import (
     build_dedupe_key,
     enqueue_event,
 )
+from meta.core.state_machine_loader import get_state_machine
 from meta.core.tenant_context import current_tenant_id
 from meta.services.external_worker_account_service import (
     _tenant_scoped_execute,
@@ -53,17 +54,17 @@ STATES = frozenset({
 #: 终态：不再向外流转
 TERMINAL_STATES = frozenset({'completed', 'rejected', 'withdrawn', 'corrected', 'reversed'})
 
-#: §5.6 允许的流转（唯一真源）
-ALLOWED_TRANSITIONS = {
-    'draft': frozenset({'in_progress'}),
-    'in_progress': frozenset({'pending_approval'}),
-    'pending_approval': frozenset({'approved', 'rejected'}),
-    'approved': frozenset({'approved_waiting', 'withdrawn'}),
-    'approved_waiting': frozenset({'processing', 'failed'}),
-    'processing': frozenset({'completed', 'corrected', 'reversed'}),
-    'failed': frozenset({'reactivated'}),
-    'reactivated': frozenset({'processing'}),
-}
+#: §5.6 允许的流转唯一真源 = meta/schemas/process_instance.yaml（rules: state_transition）
+def _allowed_transitions() -> Dict[str, frozenset]:
+    machine = get_state_machine('process_instance', 'state')
+    if machine is None:
+        return {}
+    mapping: Dict[str, set] = {}
+    for rule in machine.rules:
+        target = str(getattr(rule, 'to_state', '') or '')
+        for source in getattr(rule, 'from_states', ()) or ():
+            mapping.setdefault(str(source), set()).add(target)
+    return {source: frozenset(targets) for source, targets in mapping.items()}
 
 #: 合法流程类型（与 process_instance.process_type 码表一致）
 PROCESS_TYPES = frozenset({
@@ -188,7 +189,7 @@ def transition_state(
             'changed': False,
         }
 
-    allowed = ALLOWED_TRANSITIONS.get(current)
+    allowed = _allowed_transitions().get(current)
     if not allowed or target_state not in allowed:
         raise ProcessStateError(
             'invalid_transition', '不允许的状态流转: %s → %s' % (current, target_state))
