@@ -15,7 +15,6 @@ logger = logging.getLogger(__name__)
 EPS = 1e-9
 
 INVOICE_ACTIVE_STATUSES = ('draft', 'submitted', 'posted')
-SHIPMENT_EFFECTIVE_STATUSES = ('shipped', 'delivered', 'closed')
 SO_CLOSED_STATUS = 'closed'
 
 
@@ -154,11 +153,11 @@ class InternalIsoMatchService:
             '          JOIN purchase_order_schedules ps ON ps.id = rl.schedule_id '
             "         WHERE ps.line_id = sl.source_purchase_order_line_id "
             "           AND r.status = 'posted') AS received_qty, "
-            '       (SELECT COALESCE(SUM(sv.qty), 0) '
+            '       (SELECT COALESCE(SUM(COALESCE(sv.shipped_qty, sv.qty)), 0) '
             '          FROM shipment_lines sv '
             '          JOIN deliveries d ON d.id = sv.delivery_id '
             '         WHERE sv.order_line_id = sl.id '
-            "           AND d.status IN ('shipped', 'delivered', 'closed')) "
+            "           AND d.status IN ('shipped', 'arrived', 'posted', 'closed')) "
             '         AS shipped_qty, '
             '       (SELECT COALESCE(SUM(l.qty), 0) '
             '          FROM vendor_invoice_lines l '

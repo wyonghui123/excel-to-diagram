@@ -84,6 +84,8 @@ view_definition: |
          d.reversed_at,
          d.reversal_reason,
          d.remark,
+         d.external_system,
+         d.external_ref,
          d.created_at,
          d.updated_at,
          d.tenant_id
@@ -611,6 +613,37 @@ fields:
       widget: textarea
       rows: 2
 
+  # [A2 2026-12-11] 外部业务键只读投影：写面在 create_shipment，创建后不可变。
+  - id: external_system
+    name: 外部系统
+    type: string
+    db_column: external_system
+    nullable: true
+    max_length: 40
+    description: 外部来源系统标识（建单写入，创建后不可修改）
+    ui:
+      readonly: true
+      hidden_in_form: true
+    semantics:
+      meaning: 外部来源系统标识
+      data_category: code
+      readonly_always: true
+
+  - id: external_ref
+    name: 外部单号
+    type: string
+    db_column: external_ref
+    nullable: true
+    max_length: 80
+    description: 上游业务单号（建单写入，创建后不可修改）
+    ui:
+      readonly: true
+      hidden_in_form: true
+    semantics:
+      meaning: 外部业务单号
+      data_category: code
+      readonly_always: true
+
   - id: created_at
     name: 创建时间
     type: datetime
@@ -850,6 +883,20 @@ rules:
       icon: send
       highlight: true
       confirm_message: "发运确认将回写计划行已交付量且不可撤销，确定发运吗？"
+      # [A4 2026-12-11] 行级实发量录入：未改动的行按计划量全额发运（短装仅在显式改数时生效）。
+      input_fields:
+        - field: actual_ship_date
+          label: 实际发运时间
+          type: datetime
+          required: false
+        - field: ship_lines
+          label: 实发数量
+          type: line_quantities
+          required: false
+          source_object: shipment_line
+          parent_field: delivery_id
+          key_field: id
+          qty_field: qty
 
   - id: receive_shipment
     name: 签收

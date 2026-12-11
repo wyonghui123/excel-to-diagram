@@ -44,6 +44,10 @@ PROJECTION_WRITERS = {
     # 仅允许售后补发单（case_service_grc：按案例行生成补发交付行，
     # 发运确认时仍由 shipment_service 重新校验 batch / SN）
     ('delivery_lines', 'lot_no'): {'case_executors/case_service_grc.py'},
+    ('delivery_lines', 'shipped_qty'): {
+        # [A0 2026-12-11] 实发量唯一写入口：发运确认（支持短装），视图不映射该列。
+        'shipment_service.py',
+    },
     ('delivery_lines', 'serial_no'): {'case_executors/case_service_grc.py'},
 }
 

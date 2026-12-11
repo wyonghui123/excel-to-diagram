@@ -22,13 +22,14 @@ import logging
 from contextlib import contextmanager
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.doc_flow_reversal import release_target_edges
 from meta.core.fulfillment_qty_materializer import shadow_compare
 from meta.core.line_items import LineItems
 from meta.core.rollup import sum_by_key
-from meta.core.tenant_sql_guard import tenant_condition
+from meta.core.tenant_context import current_tenant_id
+from meta.core.tenant_sql_guard import has_tenant_column, tenant_condition
 from meta.core.delivery.lifecycle import (
     DLV_TRANSIT_CONFIG_INVALID,
     DeliveryStateError,
@@ -157,6 +158,27 @@ def _blank(value: Any) -> bool:
     return value is None or value == ''
 
 
+def _is_unique_conflict(error: Exception) -> bool:
+    """唯一索引冲突（外部业务键并发双写兜底）。"""
+    text = str(error).lower()
+    return 'unique constraint' in text or 'duplicate' in text
+
+
+def _is_view(ds, table: str) -> bool:
+    """`table` 是否为视图（统一库 `shipments` / `shipment_lines` 是兼容视图）。
+
+    INSTEAD OF INSERT 触发器写穿透后 `cursor.lastrowid` 不反映真实新主键
+    （连接上残留的是上一次真实写入的行号），视图写完后必须按业务键回查。
+    """
+    try:
+        rows = ds.execute(
+            'SELECT type FROM sqlite_master WHERE name = ? LIMIT 1',
+            [table]).fetchall()
+    except Exception:  # noqa: BLE001 - 非 SQLite / 测试双桩按物理表处理
+        return False
+    return bool(rows) and str(rows[0][0] or '').lower() == 'view'
+
+
 @contextmanager
 def _atomic(ds):
     """服务层事务包裹：数据源实现 transaction() 时进入，否则透传。
@@ -222,7 +244,27 @@ class ShipmentService:
         # 方案 A：退货交货可显式指定单据类型；未给则按来源订单类型类别解释
         if not _blank(header.get('document_type_id')):
             row['document_type_id'] = header['document_type_id']
-        delivery_id = self._insert_header(row)
+        # [A2 2026-12-11] 外部业务键：仅建单一次性写入（F-8 immutable），不参与取号。
+        external_system = header.get('external_system')
+        external_ref = header.get('external_ref')
+        if not _blank(external_system):
+            row['external_system'] = external_system
+        if not _blank(external_ref):
+            row['external_ref'] = external_ref
+        # [A2 2026-12-11] 统一库 `shipments` 是视图，INSTEAD OF INSERT 触发器直接搬
+        # NEW.tenant_id；服务层直调不显式给租户会被写成 NULL 而撞 NOT NULL（v302 起）。
+        if has_tenant_column(self.ds, _header_table()):
+            row.setdefault('tenant_id', current_tenant_id())
+        try:
+            delivery_id = self._insert_header(row)
+        except Exception as error:  # noqa: BLE001 - 唯一冲突走幂等 / 冲突两分支
+            if _blank(external_system) or _blank(external_ref) \
+                    or not _is_unique_conflict(error):
+                raise
+            existing = self._find_by_external_ref(external_system, external_ref)
+            if existing is None:
+                raise
+            return self._idempotent_creation(existing, order, normalized)
 
         # [T13a] 在途承载模式快照（类型配置 → 单据；显式传参优先）
         apply_transit_defaults(
@@ -243,6 +285,48 @@ class ShipmentService:
         return {'id': delivery_id, 'delivery_no': delivery_no,
                 'status': row['status'], 'order_id': order['id'],
                 'line_ids': [item['order_line']['id'] for item in normalized]}
+
+    # ------------------------------------------------------------------ 外部业务键（A2）
+
+    def _find_by_external_ref(self, external_system: Any,
+                              external_ref: Any) -> Optional[Dict[str, Any]]:
+        """按 `(tenant, external_system, external_ref)` 读既有单（唯一冲突之后才调用）。"""
+        scope, scope_params = tenant_condition('deliveries', self.ds)
+        where = ' AND ' + scope if scope else ''
+        rows = self.ds.query(
+            'SELECT id, delivery_no, order_id FROM deliveries '
+            'WHERE external_system = ? AND external_ref = ?' + where + ' LIMIT 1',
+            [external_system, external_ref] + list(scope_params))
+        return rows[0] if rows else None
+
+    def _request_fingerprint(self, order_id: Any,
+                             normalized: List[Dict[str, Any]]) -> Tuple:
+        """请求指纹：`order_id` + 行多重集 `{(schedule_id, qty)}`。"""
+        return (int(order_id or 0),
+                tuple(sorted((int(item['schedule']['id']), float(item['qty']))
+                             for item in normalized)))
+
+    def _existing_fingerprint(self, existing: Dict[str, Any]) -> Tuple:
+        """既有单指纹：`order_id` + 物理表 `delivery_lines` 的 `{(schedule_id, planned_qty)}`。"""
+        rows = self.ds.query(
+            'SELECT schedule_id, planned_qty FROM delivery_lines WHERE delivery_id = ?',
+            [int(existing['id'])])
+        lines = tuple(sorted((int(row['schedule_id']),
+                              float(row['planned_qty'] or 0)) for row in rows))
+        return (int(existing.get('order_id') or 0), lines)
+
+    def _idempotent_creation(self, existing: Dict[str, Any], order: Dict[str, Any],
+                             normalized: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """唯一冲突后的幂等/冲突分派：指纹一致纯读返回，不一致抛 `DN_EXTERNAL_REF_CONFLICT`。"""
+        if self._existing_fingerprint(existing) != self._request_fingerprint(
+                order['id'], normalized):
+            raise ShipmentError('外部单号相同但内容不一致', field_name='external_ref',
+                                rule='DN_EXTERNAL_REF_CONFLICT')
+        logger.info('[shipment] idempotent hit id=%s no=%s',
+                    existing['id'], existing['delivery_no'])
+        return {'id': int(existing['id']), 'delivery_no': existing['delivery_no'],
+                'status': self._view_status(existing['id']),
+                'order_id': order['id'], 'line_ids': [], 'idempotent': True}
 
     def _write_so_edges(self, created_lines) -> None:
         """销售订单计划行 → 交货行（attach 模式，失败降级不阻断）。
@@ -727,7 +811,7 @@ class ShipmentService:
         for line in lines:
             if line.get('status') == STATUS_CANCELLED:
                 continue
-            qty = float(_to_decimal(line.get('qty')))
+            qty = float(_to_decimal(self._line_ship_qty(line)))
             if qty <= 0:
                 continue
             item_id = int(line.get('item_id') or 0)
@@ -891,7 +975,7 @@ class ShipmentService:
         for line in lines:
             if line.get('status') == STATUS_CANCELLED:
                 continue
-            qty = float(_to_decimal(self._line_ship_qty(line)))
+            qty = float(_to_decimal(line.get('qty')))
             if qty <= 0:
                 continue
             txn_id = issue_txns.get(int(line.get('id') or 0))
@@ -1705,9 +1789,10 @@ class ShipmentService:
             _header_table(), ', '.join(columns), ', '.join('?' * len(columns)))
         cursor = self.ds.execute(sql, [row[c] for c in columns])
         new_id = int(getattr(cursor, 'lastrowid', 0) or 0)
-        if not new_id:
+        if not new_id or _is_view(self.ds, _header_table()):
             # [阶段二 M3] shipments 已降级为兼容视图 + 写穿透触发器，
-            # INSTEAD OF INSERT 不更新 lastrowid，按单号回查。
+            # INSTEAD OF INSERT 不更新 lastrowid（残留的是上一次真实插入的行号），
+            # 视图写入后一律按单号回查，避免把旧行号当成新主键。
             rows = self.ds.query(
                 'SELECT id FROM %s WHERE delivery_no = ? ORDER BY id DESC LIMIT 1'
                 % _header_table(), [row.get('delivery_no')])
@@ -1719,18 +1804,25 @@ class ShipmentService:
         # 注意：当前发运（ship confirm）没有自动库存过账；后续接入出库过账时
         # 必须以 shipment_lines.project_task_id（+ 抬头 project_id）为段维度，
         # 否则会扣错库存段。
+        columns = ['delivery_id', 'schedule_id', 'order_line_id', 'item_id',
+                   'uom_id', 'qty', 'lot_no', 'serial_no', 'project_task_id',
+                   'status', 'created_at', 'updated_at']
+        values = [delivery_id, item['schedule']['id'], item['order_line']['id'],
+                  item['order_line'].get('item_id'),
+                  item['order_line'].get('uom_id'),
+                  float(item['qty']), item.get('lot_no'), item.get('serial_no'),
+                  int(item['order_line'].get('project_task_id') or 0),
+                  STATUS_DRAFT, now, now]
+        # 同抬头：视图写穿透触发器直接搬 NEW.tenant_id，须显式带租户。
+        if has_tenant_column(self.ds, _line_table()):
+            columns.append('tenant_id')
+            values.append(current_tenant_id())
         cursor = self.ds.execute(
-            'INSERT INTO %s (delivery_id, schedule_id, order_line_id, item_id, '
-            'uom_id, qty, lot_no, serial_no, project_task_id, '
-            'status, created_at, updated_at) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)' % _line_table(),
-            [delivery_id, item['schedule']['id'], item['order_line']['id'],
-             item['order_line'].get('item_id'), item['order_line'].get('uom_id'),
-             float(item['qty']), item.get('lot_no'), item.get('serial_no'),
-             int(item['order_line'].get('project_task_id') or 0),
-             STATUS_DRAFT, now, now])
+            'INSERT INTO %s (%s) VALUES (%s)'
+            % (_line_table(), ', '.join(columns), ', '.join('?' * len(columns))),
+            values)
         new_id = int(getattr(cursor, 'lastrowid', 0) or 0)
-        if not new_id:
+        if not new_id or _is_view(self.ds, _line_table()):
             # 同上：视图触发写穿透后 lastrowid 失效，按抬头取最新行。
             rows = self.ds.query(
                 'SELECT id FROM %s WHERE delivery_id = ? ORDER BY id DESC LIMIT 1'

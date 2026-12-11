@@ -654,6 +654,30 @@ fields:
     semantics:
       meaning: 新单重开时关联的旧单（终态不回退）
 
+  # [A2 2026-12-11] 外部业务键：建单一次性写入，创建后不可变（唯一性由 DB partial index 兜底）。
+  - id: external_system
+    name: 外部系统
+    type: string
+    db_column: external_system
+    nullable: true
+    max_length: 40
+    description: 外部来源系统标识（WMS / TMS / ASN），仅用于跨系统对齐，不参与编号
+    semantics:
+      meaning: 外部来源系统标识
+      data_category: code
+
+  - id: external_ref
+    name: 外部单号
+    type: string
+    db_column: external_ref
+    nullable: true
+    max_length: 80
+    description: 上游业务单号（与 external_system 组合唯一），创建后不可修改
+    semantics:
+      meaning: 外部业务单号
+      data_category: code
+      searchable: true
+
   - id: remark
     name: 备注
     type: text
@@ -704,6 +728,12 @@ indexes:
     unique: true
     condition: "reversal_of_id IS NOT NULL"
     name: uq_delivery_reversal_of
+  # [A2 2026-12-11] 外部业务键唯一性真源：并发双写由 DB 索引兜底，服务层只做冲突映射。
+  - fields: [tenant_id, external_system, external_ref]
+    type: partial
+    unique: true
+    condition: "external_system IS NOT NULL AND external_ref IS NOT NULL"
+    name: uq_deliveries_external_ref
   - fields: [doc_type, status]
     name: idx_delivery_type_status
   - fields: [order_id]

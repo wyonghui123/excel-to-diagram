@@ -2626,6 +2626,8 @@ CREATE TABLE IF NOT EXISTS deliveries (
     transit_location_id INTEGER,
     transit_org_id INTEGER,
     reopen_of_id INTEGER,
+    external_system VARCHAR(40),
+    external_ref VARCHAR(80),
     remark TEXT,
     created_at DATETIME,
     updated_at DATETIME,
@@ -8354,6 +8356,8 @@ CREATE VIEW IF NOT EXISTS shipments AS SELECT d.id,
        d.reversed_at,
        d.reversal_reason,
        d.remark,
+       d.external_system,
+       d.external_ref,
        d.created_at,
        d.updated_at,
        d.tenant_id
@@ -8368,9 +8372,11 @@ CREATE VIEW IF NOT EXISTS shipment_lines AS SELECT l.id,
        l.delivery_id,
        l.schedule_id,
        l.order_line_id,
+       l.fulfillment_line_id,
        l.item_id,
        l.uom_id,
        l.planned_qty AS qty,
+       l.shipped_qty,
        l.lot_no,
        l.serial_no,
        l.status,
@@ -11624,6 +11630,7 @@ CREATE INDEX IF NOT EXISTS idx_data_permissions_tenant ON data_permissions(tenan
 -- Indexes for 交付单
 CREATE UNIQUE INDEX IF NOT EXISTS uq_delivery_no ON deliveries(tenant_id, delivery_no)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_delivery_reversal_of ON deliveries(tenant_id, reversal_of_id) WHERE reversal_of_id IS NOT NULL
+CREATE UNIQUE INDEX IF NOT EXISTS uq_deliveries_external_ref ON deliveries(tenant_id, external_system, external_ref) WHERE external_system IS NOT NULL AND external_ref IS NOT NULL
 CREATE INDEX IF NOT EXISTS idx_delivery_type_status ON deliveries(doc_type, status)
 CREATE INDEX IF NOT EXISTS idx_delivery_order ON deliveries(order_id)
 CREATE INDEX IF NOT EXISTS idx_delivery_planned_date ON deliveries(planned_date)

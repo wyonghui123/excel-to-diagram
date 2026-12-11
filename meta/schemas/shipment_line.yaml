@@ -28,9 +28,11 @@ view_definition: |
          l.delivery_id,
          l.schedule_id,
          l.order_line_id,
+         l.fulfillment_line_id,
          l.item_id,
          l.uom_id,
          l.planned_qty AS qty,
+         l.shipped_qty,
          l.lot_no,
          l.serial_no,
          l.status,
@@ -187,6 +189,40 @@ fields:
     ui:
       widget: select
       relation: sales_order_line
+      hidden_in_form: true
+
+  # [A1 2026-12-11] 履约行只读投影：写面在 shipment_delivery_line（建行时写入），不回填存量。
+  - id: fulfillment_line_id
+    name: 履约行
+    type: integer
+    db_column: fulfillment_line_id
+    nullable: true
+    description: 履约行引用（可空：非履约来源或无履约归属；创建后不提供写入口）
+    semantics:
+      meaning: 所属履约行
+      display:
+        type: association
+        target_type: fulfillment_order_line
+        display_field: fulfillment_line_no
+      readonly_always: true
+    ui:
+      widget: select
+      relation: fulfillment_order_line
+      hidden_in_form: true
+
+  # [A1 2026-12-11] 实发量：发运确认时由 ship_confirm 写入；为空 = 未确认（按计划量解释）。
+  - id: shipped_qty
+    name: 实发数量
+    type: number
+    db_column: shipped_qty
+    nullable: true
+    description: 实发量（ship_confirm 写入，未确认行为空；注意 qty 是计划量，不是已发运量）
+    semantics:
+      meaning: 已发运数量
+      data_category: number
+      readonly_always: true
+    ui:
+      readonly: true
       hidden_in_form: true
 
   - id: item_id
