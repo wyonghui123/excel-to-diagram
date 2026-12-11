@@ -1747,6 +1747,8 @@ class ActionExecutor:
 
         data = self._write_guard.on_before_save(meta_object.id, data)
         data = self._computed_field_handler.on_before_save(meta_object.id, data)
+        # 创建期派生（origin_key 幂等键 / 快照金额等）：只创建触发，更新不覆盖
+        data = self._computed_field_handler.on_before_create(meta_object.id, data)
 
         if not skip_rules:
             addability_msg = self._check_addability(meta_object, data)

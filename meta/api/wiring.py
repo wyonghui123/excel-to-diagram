@@ -270,6 +270,11 @@ def register_domain_interceptors(bo_framework=None) -> None:
     # [formatted_address 派生 2026-10-23] 地址全文拼接，同样落 ComputedFieldHandler。
     from meta.services.address_derive_service import derive_formatted_address_hook
     ComputedFieldHandler.register_hook('address', derive_formatted_address_hook)
+    # [piece_rate 创建期派生 2026-12-11] 覆盖 API 创建 / Excel 导入：origin_key 幂等键
+    #   与 amount 快照金额均由服务端派生，前端/模板传入的值一律忽略。
+    from meta.services.piece_rate_service import derive_on_create_hook
+    ComputedFieldHandler.register_create_hook(
+        'piece_rate_record', derive_on_create_hook)
 
     _REGISTERED_FRAMEWORKS.add(bo_framework)
 

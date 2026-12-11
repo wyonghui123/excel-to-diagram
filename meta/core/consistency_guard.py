@@ -326,6 +326,9 @@ class ComputedFieldHandler:
     #: 对象类型 → 派生函数（类级注册，进程内共享）
     _hooks: Dict[str, Any] = {}
 
+    #: 对象类型 → 创建期派生函数（只在创建时触发，更新不动，避免覆盖幂等键）
+    _create_hooks: Dict[str, Any] = {}
+
     def __init__(self, data_source):
         self.ds = data_source
 
@@ -335,9 +338,15 @@ class ComputedFieldHandler:
         cls._hooks[object_type] = hook
 
     @classmethod
+    def register_create_hook(cls, object_type: str, hook) -> None:
+        """注册仅在创建期生效的写前派生函数（如生成幂等键 / 快照金额）。"""
+        cls._create_hooks[object_type] = hook
+
+    @classmethod
     def clear_hooks(cls) -> None:
         """清空已注册的派生函数（测试隔离用）。"""
         cls._hooks.clear()
+        cls._create_hooks.clear()
 
     def on_before_save(
         self,
@@ -354,6 +363,17 @@ class ComputedFieldHandler:
             计算后的数据字典
         """
         hook = self._hooks.get(object_type)
+        if hook is None:
+            return data
+        return hook(self.ds, data)
+
+    def on_before_create(
+        self,
+        object_type: str,
+        data: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """创建前派生字段（仅创建路径调用；更新路径不触发）。"""
+        hook = self._create_hooks.get(object_type)
         if hook is None:
             return data
         return hook(self.ds, data)

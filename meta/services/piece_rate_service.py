@@ -19,7 +19,7 @@ from __future__ import annotations
 import sqlite3
 import uuid
 from datetime import datetime
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 # 薪资项 / 单位 / 来源类型（与 attendance_payroll_export_service、枚举种子保持一致）
@@ -56,6 +56,28 @@ def compute_amount(good_qty: Any, unit_price: Any) -> float:
     qty = Decimal(str(good_qty or 0))
     price = Decimal(str(unit_price or 0))
     return float((qty * price).quantize(_AMOUNT_QUANT, rounding=ROUND_HALF_UP))
+
+
+def derive_on_create_hook(data_source, data: Dict[str, Any]) -> Dict[str, Any]:
+    """创建期派生（覆盖 API 创建 / Excel 导入两条写路径）。
+
+    · origin_key 缺失时生成 `manual:{uuid4}`（幂等键必填，唯一索引兜底去重）；
+    · amount 一律按 good_qty × unit_price 重算，忽略调用方传值（导入列亦被覆盖）。
+    确认动作会按快照再重算一次，见 :func:`confirm_records`。
+    """
+    if not isinstance(data, dict):
+        return data
+    if not data.get('origin_key'):
+        data['origin_key'] = 'manual:{0}'.format(uuid.uuid4())
+    qty = data.get('good_qty')
+    price = data.get('unit_price')
+    if qty is not None and price is not None:
+        try:
+            data['amount'] = compute_amount(qty, price)
+        except (InvalidOperation, ValueError):
+            # 非法数值交由字段校验报错，派生阶段不改变错误语义
+            pass
+    return data
 
 
 def resolve_unit_price(payload: Dict[str, Any]) -> float:

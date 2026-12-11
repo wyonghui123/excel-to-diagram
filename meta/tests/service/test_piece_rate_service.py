@@ -31,6 +31,7 @@ from meta.services.piece_rate_service import (
     compute_overtime_amount,
     compute_piece_rate,
     confirm_records,
+    derive_on_create_hook,
     reverse_record,
     upsert_from_source,
 )
@@ -161,6 +162,25 @@ def test_manual_source_generates_origin_key(conn):
     key = conn.execute(
         'SELECT origin_key FROM piece_rate_records WHERE id=?', (result['record_id'],)).fetchone()[0]
     assert key.startswith('manual:')
+
+
+def test_create_hook_fills_origin_key_and_amount():
+    data = derive_on_create_hook(
+        None, {'good_qty': 12.5, 'unit_price': 3.2, 'amount': 999})
+    assert data['origin_key'].startswith('manual:')
+    assert data['amount'] == 40.0
+
+
+def test_create_hook_keeps_provided_origin_key():
+    data = derive_on_create_hook(
+        None, {'good_qty': 1, 'unit_price': 1, 'origin_key': 'mes:wo:1:1'})
+    assert data['origin_key'] == 'mes:wo:1:1'
+
+
+def test_create_hook_leaves_amount_on_bad_numeric():
+    data = derive_on_create_hook(None, {'good_qty': 'abc', 'unit_price': 2,
+                                        'amount': 5})
+    assert data['amount'] == 5
 
 
 def test_minutes_prefers_time_entry_snapshot(conn):

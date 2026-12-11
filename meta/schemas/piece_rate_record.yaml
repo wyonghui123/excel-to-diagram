@@ -739,7 +739,7 @@ action_runtime:
         piece_rate_record_id: {type: integer}
         id: {type: integer}
         reason: {type: string}
-    required: [reason]
+      required: [reason]
     output_schema:
       type: object
       properties:
