@@ -16,8 +16,9 @@
            + RETURN_FROM_SUBCONTRACTOR(in @本厂 owned)
      耗用 / 报废是保管段内的净出库，单条 out 分录即可，语义与 spec 一致。
   ② §21 数量投影：qty_subcontracted / qty_sent / qty_consumed / qty_returned
-     由 `meta/core/aggregate_projection` 按事实流聚合后整列覆盖写（幂等）；
-     `_add_projection` 仅保留给 qty_issued（发料行无组件键，无事实流可聚合）。
+     / qty_issued 全部由 `meta/core/aggregate_projection` 按事实流聚合后整列
+     覆盖写（幂等）；B1（v513）起发料行写 `inventory_issue_lines.component_id`，
+     qty_issued 并入工单组件事实流，不再有增量直写入口。
   ③ 幂等键严格使用 uq_inv_tx_source_line (tenant, source_event_key,
      source_line_id)。同一条单据行拆成两条分录时，第二条事件键追加
      ':custody' 后缀，避免撞唯一键；冲销逐条使用 'reversal:<原键>'。
@@ -499,6 +500,8 @@ class SubcontractService:
                     'from_location_id': from_loc['id'],
                     'to_location_id': supplier_location['id'],
                     'work_order_operation_id': operation_id,
+                    # B1（v513）：发料行指向工单组件，供 qty_issued 事实流归组
+                    'component_id': component['id'],
                     'batch_id': raw.get('batch_id'),
                     'line_status': 'issued',
                 })
@@ -544,8 +547,10 @@ class SubcontractService:
                     })
                 transactions.extend(posted.get('transactions') or [])
                 transactions.extend(posted_out.get('transactions') or [])
-                self._add_projection('work_order_components',
-                                     component['id'], 'qty_issued', quantity)
+                # B1（v513）：qty_issued 只由事实流投影覆盖写，禁止增量直写；
+                # 投影失败必须回滚（与库存过账同属一个事务边界，spec §10.1 I-1）。
+                apply_projection(self.ds, 'work_order_component_issue_qty',
+                                 [component['id']])
                 result_lines.append({'issue_line_id': issue_line_id,
                                      'component_id': component['id'],
                                      'qty': quantity})
@@ -2019,18 +2024,6 @@ class SubcontractService:
             'remark': remark,
             'created_by': created_by,
         })
-
-    def _add_projection(self, table: str, pk: Any, field: str,
-                        delta: float) -> None:
-        """`qty_issued` 增量写入口（§21 不覆盖该列：发料行无组件键，无事实流）。
-
-        其余 `qty_*` 一律走 `_apply_qty_projection` 的事实流覆盖写。
-        """
-        row = self.ds.find_by_id(table, pk)
-        if not row:
-            return
-        current = _qty(row.get(field))
-        self.ds.update(table, pk, {field: round(current + delta, 6)})
 
     def _apply_qty_projection(self, name: str, parent_ids: List[Any]) -> None:
         """数量投影覆盖写；失败仅告警，不阻断已落账事实（§21 验收 4）。"""

@@ -37,6 +37,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
+from meta.core.aggregate_projection import register as register_projection
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.asset_rule_codes import (
     FAILURE_CODE_ENUM_TYPE,
@@ -44,7 +45,6 @@ from meta.core.asset_rule_codes import (
     WO_COMPONENT_NOT_FOUND,
     WO_FAILURE_CODE_INVALID,
     WO_FAILURE_CODE_REQUIRED,
-    WO_ISSUE_CONFLICT,
     WO_ISSUE_COST_FINALIZED,
     WO_ISSUE_NOT_RELEASED,
     WO_ISSUE_QTY_INVALID,
@@ -78,8 +78,6 @@ from meta.core.change_event_emitter import ChangeEventEmitter
 from meta.core.hook_registry import get_hook
 from meta.core.child_task import ensure_task
 from meta.core.upsert_children import upsert_children
-from meta.core.optimistic_update import (
-    OptimisticUpdateConflict, optimistic_update)
 from meta.core.parameter_reader import read_parameter
 from meta.core.state_action import apply_state
 from meta.core.rule_keys import approval_key, control_parameter_key
@@ -131,6 +129,16 @@ SPARE_STATUS_WARN = 'warn'
 SPARE_STATUS_BLOCK = 'block'
 SPARE_STATUS_SHORT = 'SHORT'
 SPARE_SHORTAGE_EVENT = 'wo.material_shortage'
+
+#: B1（v513）：组件领/退料事实化——库存来源类型 + 移动类型码 + 投影名
+#  · 手工领料事实 source_doc_type 固定为 work_order_component，避免与委外发料行
+#    （inventory_issue）的 source_line_id 数值互串；
+#  · 退料以 RETURN_FROM_WO（direction='in'）表达「负数 ISSUE」，净领料 = ISSUE − RETURN。
+WOC_ISSUE_DOC_TYPE = 'work_order_component'
+TXN_ISSUE_TO_WO = 'ISSUE_TO_WO'
+TXN_RETURN_FROM_WO = 'RETURN_FROM_WO'
+TXN_ISSUE_TO_SUBCONTRACTOR = 'ISSUE_TO_SUBCONTRACTOR'
+ISSUE_PROJECTION = 'work_order_component_issue_qty'
 
 #: 工作许可（G5 / 批次 4）
 PERMIT_TABLE = MetadataResolver.table_name('work_order_permit', 'work_order_permits')
@@ -932,13 +940,21 @@ class WorkOrderService:
     def record_component_issue(self, work_order_id: Any, component_id: Any,
                                qty: Any, *, unit_cost: Any = None,
                                deviation_reason: Any = None,
-                               actor: Any = None) -> Dict[str, Any]:
-        """G6 / I15-I17：工单组件领料入账。
+                               actor: Any = None, org_id: Any = None,
+                               location_id: Any = None, batch_id: Any = None,
+                               stock_status: Any = None,
+                               transaction_date: Any = None,
+                               event_key: Any = None) -> Dict[str, Any]:
+        """G6 / I15-I17：工单组件领料入账（B1 起强制落库存事务）。
 
         · 未释放工单不能领料（released_at 为空即视为未释放）；
         · 累计净领料（qty_issued − qty_returned）不得超过
           ``qty_required × (1 + asset.issue.over_issue_tolerance_pct%)``；
-        · 超出容差必须填写 ``deviation_reason``，并记 change_event 供审批追溯。
+        · 超出容差必须填写 ``deviation_reason``，并记 change_event 供审批追溯；
+        · B1（v513）：同一调用内先落 `ISSUE_TO_WO` 库存事务
+          （`source_doc_type='work_order_component'`，`source_line_id=component.id`），
+          `qty_issued` 只由数量投影 `work_order_component_issue_qty` 写入；
+          过账开关关闭 / 校验失败一律抛错，禁止静默跳过（spec §10.1 I-1/I-2）。
         """
         self._require_work_order(work_order_id)
         trace_id = uuid4().hex
@@ -1021,8 +1037,8 @@ class WorkOrderService:
             CONTROL_PARAM_OVER_ISSUE_TOLERANCE,
             DEFAULT_OVER_ISSUE_TOLERANCE_PCT)) or 0.0
         cap = required * (1 + tolerance / 100.0)
-        new_issued = issued + quantity
-        net_after = new_issued - returned
+        projected_issued = issued + quantity
+        net_after = projected_issued - returned
         over = required > 0 and net_after > cap + 1e-9
         reason = str(deviation_reason or '').strip()
         if over and not reason:
@@ -1057,38 +1073,41 @@ class WorkOrderService:
                             trace_id=trace_id, dims=dims)
 
         cost = _num(unit_cost)
-        changes: Dict[str, Any] = {
-            'qty_issued': new_issued,
-            'qty_returned': returned,
-            'updated_at': _now(),
-        }
+        updates: Dict[str, Any] = {'updated_at': _now()}
         if reason:
-            changes['deviation_reason'] = reason
+            updates['deviation_reason'] = reason
         if cost is not None:
-            changes['issue_unit_cost'] = cost
-            changes['issue_cost_amount'] = _round4(
+            updates['issue_unit_cost'] = cost
+            updates['issue_cost_amount'] = _round4(
                 (_num(component.get('issue_cost_amount')) or 0.0)
                 + cost * quantity)
-        # 单语句 CAS：以读到的旧值做等值条件，避免读改写之间被并发覆盖
-        try:
-            optimistic_update(self.ds, COMPONENT_TABLE, component_id, changes,
-                              {'qty_issued': issued, 'qty_returned': returned})
-        except OptimisticUpdateConflict:
-            self._trace(trace_id, RULES[WO_ISSUE_CONFLICT]['rule_key'],
-                        'block',
-                        object_type='work_order_component',
-                        object_id=component_id,
-                        violation_code=WO_ISSUE_CONFLICT,
-                        inputs={'expected_qty_issued': issued,
-                                'expected_qty_returned': returned,
-                                'qty': quantity},
-                        message='领料并发冲突')
-            raise WorkOrderError(
-                '领料并发冲突，请重试', field_name='component_id',
-                rule=WO_ISSUE_CONFLICT,
-                details={'component_id': component_id,
-                         'expected_qty_issued': issued,
-                         'trace_id': trace_id}) from None
+
+        # B1（v513）：先过账（守卫内解析组织/库位/批次/单位），再更新成本，
+        # 最后由投影覆盖写 qty_issued；任一步失败由同一事务边界回滚（§10.6-3）。
+        entries = [{
+            'transaction_type': TXN_ISSUE_TO_WO,
+            'org_id': self._resolve_issue_org(org_id, work_order_id, head),
+            'location_id': location_id,
+            'item_id': component.get('component_item_id'),
+            'uom_id': self._component_uom(component.get('component_item_id')),
+            'qty': quantity,
+            'batch_id': batch_id,
+            'stock_status': stock_status or 'unrestricted',
+            'stock_segment_type': 'owned',
+            'source_line_id': component_id,
+        }]
+        source = {
+            'source_doc_type': WOC_ISSUE_DOC_TYPE,
+            'source_doc_id': work_order_id,
+            'source_event_key': str(event_key or 'wo-issue:%s:%s'
+                                    % (component_id, uuid4().hex)),
+            'transaction_date': transaction_date,
+            'created_by': actor,
+        }
+        with self.ds.transaction():
+            self._post_component_entries(entries, source)
+            self.ds.update(COMPONENT_TABLE, component_id, updates)
+            new_issued = self._refresh_issue_qty(component_id)
 
         if over:
             self._append_change_event(work_order_id, 'work_order.over_issue', {
@@ -1109,6 +1128,186 @@ class WorkOrderService:
                 'qty_issued': new_issued, 'tolerance_pct': tolerance,
                 'over_tolerance': over, 'approval_required': over,
                 'deviation_reason': reason or None}
+
+    # ------------------------------------------------------------------
+    # B1（v513）：退料与库存过账辅助
+    # ------------------------------------------------------------------
+    def record_component_return(self, work_order_id: Any, component_id: Any,
+                                qty: Any, *, unit_cost: Any = None,
+                                actor: Any = None, org_id: Any = None,
+                                location_id: Any = None, batch_id: Any = None,
+                                stock_status: Any = None,
+                                transaction_date: Any = None,
+                                event_key: Any = None) -> Dict[str, Any]:
+        """B1：工单组件退料，落 `RETURN_FROM_WO`（direction='in'）冲减净领料。
+
+        · 不受「技术完成/关闭禁止领料」限制（退料始终允许），但仍须已释放；
+        · 退料数量 ≤ 净领料（`qty_issued − qty_returned`）；
+        · 成本按组件 `issue_unit_cost` 回冲 `issue_cost_amount`（不小于 0）。
+        """
+        self._require_work_order(work_order_id)
+        trace_id = uuid4().hex
+        rows = self.ds.query(
+            'SELECT * FROM %s WHERE id = ? AND work_order_id = ?'
+            % COMPONENT_TABLE, [component_id, work_order_id])
+        if not rows:
+            self._trace(trace_id, RULES[WO_COMPONENT_NOT_FOUND]['rule_key'],
+                        'block',
+                        object_type='work_order_component',
+                        object_id=component_id,
+                        violation_code=WO_COMPONENT_NOT_FOUND,
+                        message='工单组件不存在')
+            raise WorkOrderError('工单组件不存在或不属于该工单',
+                                 field_name='component_id',
+                                 rule=WO_COMPONENT_NOT_FOUND,
+                                 details={'trace_id': trace_id})
+        component = rows[0]
+        try:
+            head = self.ds.query(
+                'SELECT released_at, project_id, order_id, order_line_id '
+                'FROM %s WHERE id = ?' % WORK_ORDER_TABLE, [work_order_id])
+        except Exception as error:  # noqa: BLE001 - 旧库缺列时放行
+            logger.warning('[work_order] 读取 released_at 失败: %s', error)
+            head = []
+        if head and _blank(head[0].get('released_at')):
+            self._trace(trace_id, RULES[WO_ISSUE_NOT_RELEASED]['rule_key'],
+                        'block',
+                        object_type='work_order_component',
+                        object_id=component_id,
+                        violation_code=WO_ISSUE_NOT_RELEASED,
+                        message='工单未释放')
+            raise WorkOrderError('工单未释放，不能退料',
+                                 field_name='released_at',
+                                 rule=WO_ISSUE_NOT_RELEASED,
+                                 details={'trace_id': trace_id})
+
+        quantity = _num(qty)
+        if quantity is None or quantity <= 0:
+            self._trace(trace_id, RULES[WO_ISSUE_QTY_INVALID]['rule_key'],
+                        'block',
+                        object_type='work_order_component',
+                        object_id=component_id,
+                        violation_code=WO_ISSUE_QTY_INVALID,
+                        inputs={'qty': qty},
+                        message='退料数量非法')
+            raise WorkOrderError('退料数量必须大于 0', field_name='qty',
+                                 rule=WO_ISSUE_QTY_INVALID,
+                                 details={'trace_id': trace_id})
+
+        issued = _num(component.get('qty_issued')) or 0.0
+        returned = _num(component.get('qty_returned')) or 0.0
+        net_issued = issued - returned
+        if quantity > net_issued + 1e-9:
+            self._trace(trace_id, RULES[WO_ISSUE_QTY_INVALID]['rule_key'],
+                        'block',
+                        object_type='work_order_component',
+                        object_id=component_id,
+                        violation_code=WO_ISSUE_QTY_INVALID,
+                        inputs={'qty_issued': issued, 'qty_returned': returned,
+                                'qty': quantity},
+                        message='退料超过净领料')
+            raise WorkOrderError(
+                '退料数量超过净领料（净领料 {0:g}，本次 {1:g}）'
+                .format(max(net_issued, 0.0), quantity),
+                field_name='qty', rule=WO_ISSUE_QTY_INVALID,
+                details={'qty_issued': issued, 'qty_returned': returned,
+                         'net_issued': net_issued, 'qty': quantity,
+                         'trace_id': trace_id})
+
+        cost = _num(unit_cost)
+        if cost is None:
+            cost = _num(component.get('issue_unit_cost')) or 0.0
+        amount = _round4(max(
+            (_num(component.get('issue_cost_amount')) or 0.0)
+            - cost * quantity, 0.0))
+        entries = [{
+            'transaction_type': TXN_RETURN_FROM_WO,
+            'org_id': self._resolve_issue_org(org_id, work_order_id, head),
+            'location_id': location_id,
+            'item_id': component.get('component_item_id'),
+            'uom_id': self._component_uom(component.get('component_item_id')),
+            'qty': quantity,
+            'batch_id': batch_id,
+            'stock_status': stock_status or 'unrestricted',
+            'stock_segment_type': 'owned',
+            'source_line_id': component_id,
+        }]
+        source = {
+            'source_doc_type': WOC_ISSUE_DOC_TYPE,
+            'source_doc_id': work_order_id,
+            'source_event_key': str(event_key or 'wo-return:%s:%s'
+                                    % (component_id, uuid4().hex)),
+            'transaction_date': transaction_date,
+            'created_by': actor,
+        }
+        with self.ds.transaction():
+            self._post_component_entries(entries, source)
+            self.ds.update(COMPONENT_TABLE, component_id,
+                           {'issue_cost_amount': amount, 'updated_at': _now()})
+            new_issued = self._refresh_issue_qty(component_id)
+
+        self._append_change_event(work_order_id, 'work_order.component_return', {
+            'component_id': (None, component_id),
+            'qty': (None, quantity),
+            'qty_issued': (issued, new_issued),
+        })
+        return {'component_id': component_id, 'qty': quantity,
+                'qty_issued': new_issued, 'issue_cost_amount': amount,
+                'trace_id': trace_id}
+
+    def _post_component_entries(self, entries: List[Dict[str, Any]],
+                                source: Dict[str, Any]) -> Dict[str, Any]:
+        """B1 领/退料过账；过账开关关闭必须抛错，禁止静默跳过（I-2）。"""
+        from meta.services.inventory_guard_service import \
+            INV_POSTING_DISABLED
+        from meta.services.inventory_posting_service import \
+            InventoryPostingService
+        result = InventoryPostingService(self.ds).post(entries, source)
+        if result.get('skipped'):
+            raise WorkOrderError(
+                '库存过账开关未开启（inventory.posting_enabled≠1），'
+                '工单领/退料禁止入账', field_name='qty',
+                rule=INV_POSTING_DISABLED,
+                details={'source_doc_type': source.get('source_doc_type'),
+                         'source_event_key': source.get('source_event_key')})
+        return result
+
+    def _refresh_issue_qty(self, component_id: Any) -> float:
+        """按事实流覆盖写 `qty_issued` 并回读（投影失败即抛错回滚）。"""
+        from meta.core.aggregate_projection import apply as apply_projection
+        applied = apply_projection(self.ds, ISSUE_PROJECTION, [component_id])
+        values = applied.get(component_id) \
+            or applied.get(str(component_id)) or {}
+        if 'qty_issued' in values:
+            return float(values['qty_issued'])
+        rows = self.ds.query(
+            'SELECT qty_issued FROM %s WHERE id = ?' % COMPONENT_TABLE,
+            [component_id])
+        return _num(rows[0].get('qty_issued')) if rows else 0.0
+
+    def _resolve_issue_org(self, org_id: Any, work_order_id: Any,
+                           head: Any = None) -> Any:
+        """领/退料组织：显式优先；否则按工单 project→SO→行库位→单一组织推导。"""
+        if not _blank(org_id):
+            return org_id
+        work_order = dict(head[0]) if head else {}
+        work_order['id'] = work_order_id
+        resolved = get_hook('inventory.reservation')(
+            self.ds).resolve_work_order_org(work_order)
+        # 解析失败返回 0 ⇒ 归 None，由库存守卫报 INV_ORG_REQUIRED（不猜组织）
+        return resolved or None
+
+    def _component_uom(self, item_id: Any) -> Any:
+        """组件物料基本单位（过账必备）；物料表缺列时返回 None 由守卫报错。"""
+        if _blank(item_id):
+            return None
+        try:
+            rows = self.ds.query(
+                'SELECT base_uom FROM items WHERE id = ?', [item_id])
+        except Exception as error:  # noqa: BLE001 - 精简夹具缺列
+            logger.warning('[work_order] 读取物料基本单位失败: %s', error)
+            return None
+        return rows[0].get('base_uom') if rows else None
 
     # ------------------------------------------------------------------
     # G6 超领审批（批次 5）：参数开启时，超容差领料须先走 WO_OVER_ISSUE 审批
@@ -2772,3 +2971,85 @@ class WorkOrderService:
         """
         ChangeEventEmitter(self.ds, 'work_order', logger_=logger).emit(
             work_order_id, event_type, changes)
+
+
+# ---------------------------------------------------------------------------
+# B1 数量投影注册（v510）：qty_issued 唯一写入口 = 事实流覆盖写
+#   opening（期初快照）
+#   + ISSUE_TO_WO（out +/in −，in 即红冲）
+#   − RETURN_FROM_WO（in +/out −，out 即退料红冲）
+#   + ISSUE_TO_SUBCONTRACTOR（经 inventory_issue_lines.component_id 归组）
+# 红冲分录按 reversal_of_transaction_id 归到原分录的类型/来源与来源行，
+# 方向取分录行自身 direction（红冲行方向与原始相反），从而自动正负相消。
+# ---------------------------------------------------------------------------
+def component_issue_qty_stream(ds, parent_ids
+                               ) -> Dict[Any, Dict[str, float]]:
+    """组件领料数量流：期初 + 手工领/退料 + 委外发料三段事实。"""
+    ids = [int(value) for value in parent_ids]
+    if not ids:
+        return {}
+    marks = ','.join('?' * len(ids))
+    result = {pid: {'qty_issued': 0.0} for pid in ids}
+    rows = ds.query(
+        'SELECT id AS pid, COALESCE(qty_issued_opening, 0) AS qty '
+        'FROM %s WHERE id IN (%s)' % (COMPONENT_TABLE, marks), ids)
+    for row in rows:
+        pid = int(row['pid'])
+        if pid in result:
+            result[pid]['qty_issued'] = _num(row.get('qty')) or 0.0
+
+    # 手工领料 / 退料：source_doc_type='work_order_component'（红冲行取原单来源）
+    rows = ds.query(
+        'SELECT t.source_line_id AS pid, '
+        'COALESCE(SUM(CASE '
+        "WHEN ty.code = '{issue}' AND t.direction = 'out' THEN t.qty "
+        "WHEN ty.code = '{issue}' AND t.direction = 'in' THEN -t.qty "
+        "WHEN ty.code = '{back}' AND t.direction = 'in' THEN -t.qty "
+        "WHEN ty.code = '{back}' AND t.direction = 'out' THEN t.qty "
+        'ELSE 0 END), 0) AS qty '
+        'FROM inventory_transactions t '
+        'LEFT JOIN inventory_transactions o '
+        'ON o.id = t.reversal_of_transaction_id '
+        'JOIN inventory_transaction_types ty '
+        'ON ty.id = COALESCE(o.transaction_type_id, t.transaction_type_id) '
+        'WHERE t.source_line_id IN ({marks}) '
+        "AND COALESCE(o.source_doc_type, t.source_doc_type) = ? "
+        'GROUP BY t.source_line_id'
+        .format(issue=TXN_ISSUE_TO_WO, back=TXN_RETURN_FROM_WO,
+                marks=marks),
+        ids + [WOC_ISSUE_DOC_TYPE])
+    for row in rows:
+        pid = int(row['pid'])
+        if pid in result:
+            result[pid]['qty_issued'] += _num(row.get('qty')) or 0.0
+
+    # 委外发料：source_line_id = inventory_issue_lines.id → component_id 归组
+    rows = ds.query(
+        'SELECT il.component_id AS pid, '
+        "COALESCE(SUM(CASE WHEN t.direction = 'out' THEN t.qty "
+        'ELSE -t.qty END), 0) AS qty '
+        'FROM inventory_transactions t '
+        'LEFT JOIN inventory_transactions o '
+        'ON o.id = t.reversal_of_transaction_id '
+        'JOIN inventory_transaction_types ty '
+        'ON ty.id = COALESCE(o.transaction_type_id, t.transaction_type_id) '
+        'JOIN inventory_issue_lines il ON il.id = t.source_line_id '
+        'WHERE il.component_id IN ({marks}) '
+        "AND ty.code = '{issue}' "
+        "AND COALESCE(o.source_doc_type, t.source_doc_type) = ? "
+        'GROUP BY il.component_id'
+        .format(issue=TXN_ISSUE_TO_SUBCONTRACTOR, marks=marks), ids + ['inventory_issue'])
+    for row in rows:
+        pid = int(row['pid'])
+        if pid in result:
+            result[pid]['qty_issued'] += _num(row.get('qty')) or 0.0
+    return result
+
+
+register_projection(ISSUE_PROJECTION, {
+    'table': COMPONENT_TABLE,
+    'pk': 'id',
+    'columns': ['qty_issued'],
+    'stream': 'meta.services.work_order_service.component_issue_qty_stream',
+    'updated_at': 'updated_at',
+})
