@@ -11,6 +11,7 @@
 """
 import json
 import os
+import sqlite3
 import warnings
 from pathlib import Path
 
@@ -39,10 +40,14 @@ def _restore_env(previous):
 
 
 @pytest.fixture(scope="module")
-def enabled_app(tmp_path_factory):
+def enabled_app(platform_migrated_seed, tmp_path_factory):
     """启用 hello_world 的 app 实例（全文件唯一一次 create_app, §10.12 教训）。
 
     平台库用 create_app(db_path=...) 参数指向临时目录, 不污染仓库 meta/architecture.db。
+
+    [TEST-EFF 2026-12-11] 先把 conftest 的已迁移基线库复制成该临时库: 空库起建时
+    create_app 现场跑全量迁移+建表约 70s, 预置后 schema 已一致 ⇒ 迁移整段跳过,
+    只付应用加载与落盘成本。
     """
     previous = _keep_env()
     data_dir = tmp_path_factory.mktemp("appdata")
@@ -51,6 +56,19 @@ def enabled_app(tmp_path_factory):
     os.environ["ENABLED_APPS"] = "hello_world"
     os.environ.pop("SQLITE_DB_PATH", None)
     db_path = data_dir / "platform.db"
+    if platform_migrated_seed and Path(platform_migrated_seed).is_file():
+        src_conn = sqlite3.connect(
+            'file:%s?mode=ro' % Path(platform_migrated_seed).as_posix(),
+            uri=True, timeout=10,
+        )
+        try:
+            dst_conn = sqlite3.connect(str(db_path))
+            try:
+                src_conn.backup(dst_conn)
+            finally:
+                dst_conn.close()
+        finally:
+            src_conn.close()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
         from meta.server import create_app
