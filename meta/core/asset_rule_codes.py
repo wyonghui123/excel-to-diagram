@@ -96,6 +96,8 @@ WO_CLOSE_OPERATION_PENDING = 'WO_CLOSE_OPERATION_PENDING'
 WO_CLOSE_PERMIT_OPEN = 'WO_CLOSE_PERMIT_OPEN'
 WO_CLOSE_MATERIAL_OPEN = 'WO_CLOSE_MATERIAL_OPEN'
 WO_CLOSE_RESERVATION_OPEN = 'WO_CLOSE_RESERVATION_OPEN'
+#: P2-d（D1 转正）：生产工单完工入库净量不足计划数量
+WO_CLOSE_COMPLETION_SHORT = 'WO_CLOSE_COMPLETION_SHORT'
 WO_CANCEL_MATERIAL_OPEN = 'WO_CANCEL_MATERIAL_OPEN'
 WO_CANCEL_REASON_REQUIRED = 'WO_CANCEL_REASON_REQUIRED'
 # ---- G8 成本锁账 ----
@@ -255,6 +257,10 @@ RULES = {
     WO_CLOSE_RESERVATION_OPEN: {
         'rule_key': state_machine_key('work_order.close'),
         'severity': 'block', 'message': '存在未清库存预留，禁止关闭'},
+    WO_CLOSE_COMPLETION_SHORT: {
+        'rule_key': state_machine_key('work_order.close'),
+        'severity': 'block',
+        'message': '生产工单完工入库量不足计划数量，禁止关闭'},
     WO_CANCEL_MATERIAL_OPEN: {
         'rule_key': state_machine_key('work_order.cancel'),
         'severity': 'block', 'message': '存在已领未退物料，禁止取消'},

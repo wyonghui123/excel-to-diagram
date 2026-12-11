@@ -12,7 +12,7 @@
 
 import logging
 from hashlib import sha256
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
 from meta.core.metadata_resolver import MetadataResolver
@@ -20,6 +20,7 @@ from meta.core.asset_rule_codes import (
     RULES,
     WO_CANCEL_MATERIAL_OPEN,
     WO_CANCEL_REASON_REQUIRED,
+    WO_CLOSE_COMPLETION_SHORT,
     WO_CLOSE_MATERIAL_OPEN,
     WO_CLOSE_OPERATION_PENDING,
     WO_CLOSE_PERMIT_OPEN,
@@ -93,6 +94,7 @@ class WorkOrderClosureService(WorkOrderService):
         self._assert_permits_closed(work_order, trace_id, rule_key)
         self._assert_materials_closed(work_order, trace_id, rule_key)
         self._assert_reservations_closed(work_order, trace_id, rule_key)
+        self._assert_completion_received(work_order, trace_id, rule_key)
         self._assert_subcontract_cleared(work_order, trace_id, rule_key)
 
         cost_finalized_at = work_order.get('cost_finalized_at')
@@ -310,6 +312,8 @@ class WorkOrderClosureService(WorkOrderService):
                  'open_components', self._open_materials(work_order_id)),
                 (WO_CLOSE_RESERVATION_OPEN, '存在未清库存预留，禁止关闭',
                  'open_reservations', self._open_reservations(work_order_id)),
+                (WO_CLOSE_COMPLETION_SHORT, '生产工单完工入库量不足，禁止关闭',
+                 'completion_short', self._completion_short(work_order)),
             ]
 
         blockers = []
@@ -386,6 +390,52 @@ class WorkOrderClosureService(WorkOrderService):
             self._block(trace_id, rule_key, 'OS_WO_CLOSE_CUSTODY_BALANCE',
                         '委外物料仍有供应商处余额，禁止关闭',
                         {'custody_net_qty': round(float(net), 6)})
+
+    def _assert_completion_received(self, work_order: Dict[str, Any],
+                                    trace_id: str, rule_key: str) -> None:
+        """P2-d（D1 转正）：生产工单完工入库净量必须覆盖计划数量。"""
+        short = self._completion_short(work_order)
+        if not short:
+            return
+        self._block(trace_id, rule_key, WO_CLOSE_COMPLETION_SHORT,
+                    '生产工单完工入库量不足，禁止关闭',
+                    {'completion_short': short})
+
+    def _completion_short(
+            self, work_order: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """仅生产工单 + 有计划数量时判定；服务工单不入库，一律不阻断。"""
+        if str(work_order.get('order_type') or '').strip().lower() \
+                != 'production':
+            return []
+        planned = float(work_order.get('planned_qty') or 0)
+        if planned <= 0:
+            return []
+        received = self._posted_completion_qty(work_order.get('id'))
+        if received is None or received + 1e-6 >= planned:
+            return []
+        return [{'planned_qty': round(planned, 6),
+                 'received_qty': round(received, 6),
+                 'short_qty': round(planned - received, 6)}]
+
+    def _posted_completion_qty(self, work_order_id: Any) -> Optional[float]:
+        """完工入库量 = 工单来源已过账收货行的 posted_qty 之和。
+
+        与 produce 闸口 / 完工-发运影子比对同源；旧库或精简测试库缺
+        deliveries 时返回 None（跳过校验，不误阻断）。
+        """
+        sql = (
+            'SELECT COALESCE(SUM(COALESCE(l.posted_qty, 0)), 0) AS qty '
+            'FROM deliveries d JOIN delivery_lines l ON l.delivery_id = d.id '
+            "WHERE d.doc_type = 'purchase_delivery' "
+            "AND d.source_doc_type = 'work_order' AND d.source_doc_id = ? "
+            "AND d.status = 'posted' "
+            "AND (l.status IS NULL OR l.status <> 'cancelled')")
+        try:
+            rows = self.ds.query(sql, [work_order_id])
+        except Exception as error:  # noqa: BLE001 - 旧库缺表时降级
+            logger.debug('[work_order] 完工入库量查询跳过: %s', error)
+            return None
+        return float(rows[0].get('qty') or 0) if rows else 0.0
 
     # ------------------------------------------------------------ queries
 

@@ -25,6 +25,7 @@ import pytest
 from meta.core.asset_rule_codes import (
     RULES,
     WO_CANCEL_MATERIAL_OPEN,
+    WO_CLOSE_COMPLETION_SHORT,
     WO_CLOSE_MATERIAL_OPEN,
     WO_CLOSE_OPERATION_PENDING,
     WO_CLOSE_PERMIT_OPEN,
@@ -72,6 +73,9 @@ TABLES = [
     'type_definitions',
     'purchase_order_lines',
     'vendor_invoice_lines',
+    # P2-d：完工入库量校验读收货行（工单来源 + 已过账 posted_qty）
+    'deliveries',
+    'delivery_lines',
 ]
 
 
@@ -741,3 +745,84 @@ def test_outsourced_amount_resolves_receipt_line():
     assert cost['outsourced_actual_amount'] == pytest.approx(50.0)
     assert cost['total_actual_amount'] == pytest.approx(1050.0)
     conn.close()
+
+
+# =====================================================================
+# [MTO P2-d] 关单强制完工入库（D1 转正）
+#
+# 口径：完工入库量 = 工单来源、已过账收货行的 posted_qty 之和，与 produce
+#       闸口 / 完工-发运影子比对同源；仅生产工单 + 有计划数量时判定。
+# =====================================================================
+
+def _completion_receipt(ds, work_order_id, qty, status='posted') -> int:
+    delivery_id = ds.insert('deliveries', {
+        'delivery_no': 'RCV-P2D-%04d' % _next(),
+        'doc_type': 'purchase_delivery',
+        'direction': 'internal',
+        'status': status,
+        'source_doc_type': 'work_order',
+        'source_doc_id': work_order_id,
+    })
+    return ds.insert('delivery_lines', {
+        'delivery_id': delivery_id,
+        'line_no': _next(),
+        'item_id': 11,
+        'planned_qty': qty,
+        'arrived_qty': qty,
+        'posted_qty': qty,
+    })
+
+
+def test_close_blocked_when_completion_receipt_short(ds):
+    """生产工单完工入库 6 < 计划 10：预览与实关都阻断。"""
+    work_order_id = _work_order(ds, 'Resolved', order_type='production',
+                                planned_qty=10)
+    _completion_receipt(ds, work_order_id, 6)
+
+    preview = WorkOrderClosureService(ds).list_blockers(
+        work_order_id, 'close')
+    assert preview['closeable'] is False
+    assert [b['code'] for b in preview['blockers']] == [
+        WO_CLOSE_COMPLETION_SHORT]
+    assert preview['blockers'][0]['details']['completion_short'][0][
+        'short_qty'] == pytest.approx(4.0)
+
+    _assert_rule(
+        lambda: WorkOrderClosureService(ds).close_work_order(work_order_id),
+        WO_CLOSE_COMPLETION_SHORT,
+        lambda: ds.find_by_id('work_orders', work_order_id)['status'],
+    )
+
+
+def test_close_allowed_when_completion_receipt_covers_plan(ds):
+    work_order_id = _work_order(ds, 'Resolved', order_type='production',
+                                planned_qty=10)
+    _completion_receipt(ds, work_order_id, 10)
+
+    result = WorkOrderClosureService(ds).close_work_order(
+        work_order_id, actor='alice')
+
+    assert result['status'] == 'Closed'
+
+
+def test_close_ignores_unposted_completion_receipt(ds):
+    """已到货未过账不算完工入库（与 produce 闸口同源）。"""
+    work_order_id = _work_order(ds, 'Resolved', order_type='production',
+                                planned_qty=10)
+    _completion_receipt(ds, work_order_id, 10, status='released')
+
+    _assert_rule(
+        lambda: WorkOrderClosureService(ds).close_work_order(work_order_id),
+        WO_CLOSE_COMPLETION_SHORT,
+        lambda: ds.find_by_id('work_orders', work_order_id)['status'],
+    )
+
+
+def test_close_service_work_order_not_gated_by_completion(ds):
+    """服务工单不入库，关单不受完工入库校验影响。"""
+    work_order_id = _work_order(ds, 'Resolved', planned_qty=10)
+
+    result = WorkOrderClosureService(ds).close_work_order(
+        work_order_id, actor='alice')
+
+    assert result['status'] == 'Closed'

@@ -392,3 +392,16 @@ def test_v204_seeds_rcv_wo_type_idempotently():
         'SELECT COUNT(*) FROM inventory_transaction_types '
         "WHERE code = 'RCV_WO'").fetchone()[0] == 1
 
+
+def test_service_work_order_cannot_complete_into_receipt():
+    """服务工单不入库（P2-d D1）：完工收货仅限生产工单。"""
+    conn = _db()
+    conn.execute("UPDATE work_orders SET order_type = 'service' WHERE id = 1")
+    conn.commit()
+
+    with pytest.raises(ReceiptError) as caught:
+        _make_receipt(conn, [{'item_id': ITEM_FINISHED, 'uom_id': 3,
+                              'qty_received': 1}])
+
+    assert caught.value.rule == 'RC_WORK_ORDER_INVALID'
+
