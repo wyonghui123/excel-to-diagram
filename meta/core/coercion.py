@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
 #: 秒级时间串格式（数据库文本列统一口径）
@@ -43,7 +44,47 @@ def as_float(value: Any) -> Optional[float]:
         return None
 
 
+def as_date(value: Any, default: Optional[date] = None) -> Optional[date]:
+    """宽松解析日期；空值或不可解析时返回 ``default``（默认 None）。
+
+    口径: ``datetime`` / ``date`` 直接取日期部分；字符串只取前 10 位按
+    ISO ``YYYY-MM-DD`` 解析，容忍带时间的写法（``2026-01-02 03:04:05``）。
+    """
+    if is_blank(value):
+        return default
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value).strip()[:10])
+    except (TypeError, ValueError):
+        return default
+
+
+#: 数值近似比较的默认容差（浮点累加噪音量级，业务容差不走这里）
+EPSILON = Decimal('1e-9')
+
+
+def _as_decimal(value: Any) -> Optional[Decimal]:
+    if is_blank(value):
+        return None
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+
+
+def nearly_equal(left: Any, right: Any, tolerance: Any = EPSILON) -> bool:
+    """数值近似相等；任一侧不可转换或容差非法时返回 False（判定不放宽）。"""
+    lhs, rhs = _as_decimal(left), _as_decimal(right)
+    edge = _as_decimal(tolerance)
+    if lhs is None or rhs is None or edge is None:
+        return False
+    return abs(lhs - rhs) <= edge
+
+
 __all__ = [
-    'TIME_FORMAT', 'DATE_FORMAT',
-    'now_str', 'today_str', 'is_blank', 'as_float',
+    'TIME_FORMAT', 'DATE_FORMAT', 'EPSILON',
+    'now_str', 'today_str', 'is_blank', 'as_float', 'as_date', 'nearly_equal',
 ]

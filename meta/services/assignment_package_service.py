@@ -17,10 +17,11 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
+from meta.core.coercion import as_date as _parse_date
 from meta.core.tenant_context import current_tenant_id
 from meta.services.external_worker_account_service import (
     _tenant_scoped_execute,
@@ -62,16 +63,7 @@ class PackageError(ValueError):
         self.message = message
 
 
-def _parse_date(value: Any) -> Optional[date]:
-    if value is None:
-        return None
-    text = str(value).strip()[:10]
-    if not text:
-        return None
-    try:
-        return datetime.strptime(text, '%Y-%m-%d').date()
-    except ValueError:
-        return None
+
 
 
 def _decimal(value: Any, code: str, label: str) -> Decimal:

@@ -21,6 +21,7 @@
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
 
+from meta.core.coercion import as_date as _parse_date
 from meta.core.event_names import GLOBAL_ASSIGNMENT_COMPLETED
 from meta.core.event_outbox import (
     PublisherContract,
@@ -56,16 +57,7 @@ class MobilityError(ValueError):
         self.message = message
 
 
-def _parse_date(value: Any) -> Optional[date]:
-    if value is None:
-        return None
-    text = str(value).strip()[:10]
-    if not text:
-        return None
-    try:
-        return datetime.strptime(text, '%Y-%m-%d').date()
-    except ValueError:
-        return None
+
 
 
 def _as_of_date(value: Any) -> date:

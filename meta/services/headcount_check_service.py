@@ -20,9 +20,10 @@
     未提供时视为「未配置预算」，返回 ok=True 且 ``reason='no_budget'``。
 """
 import os
-from datetime import date, datetime
+from datetime import date
 from typing import Any, Dict, List, Optional
 
+from meta.core.coercion import as_date as _parse_date
 from meta.core.event_names import HEADCOUNT_CHECK_BLOCKED
 from meta.core.event_outbox import (
     PublisherContract,
@@ -68,16 +69,7 @@ HOME_EXCLUDING_TREATMENTS = frozenset({'host_only', 'excluded'})
 HOST_ADDING_TREATMENTS = frozenset({'host_only', 'split'})
 
 
-def _parse_date(value: Any) -> Optional[date]:
-    if value is None:
-        return None
-    text = str(value).strip()[:10]
-    if not text:
-        return None
-    try:
-        return datetime.strptime(text, '%Y-%m-%d').date()
-    except ValueError:
-        return None
+
 
 
 def _resolve_mode(mode: Optional[str], checkpoint: Optional[str]) -> str:

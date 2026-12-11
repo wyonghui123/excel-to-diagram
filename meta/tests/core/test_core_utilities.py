@@ -186,6 +186,33 @@ class TestCoercion:
         assert as_float('  ') is None
         assert as_float('abc') is None
 
+    def test_as_date(self):
+        from datetime import date, datetime
+
+        from meta.core.coercion import as_date
+
+        assert as_date('2026-01-02') == date(2026, 1, 2)
+        assert as_date('2026-01-02 03:04:05') == date(2026, 1, 2)
+        assert as_date(datetime(2026, 1, 2, 3, 4)) == date(2026, 1, 2)
+        assert as_date(date(2026, 1, 2)) == date(2026, 1, 2)
+        assert as_date(None) is None
+        assert as_date('   ') is None
+        assert as_date('abc') is None
+        assert as_date('abc', date(2000, 1, 1)) == date(2000, 1, 1)
+
+    def test_nearly_equal(self):
+        from decimal import Decimal
+
+        from meta.core.coercion import nearly_equal
+
+        assert nearly_equal(Decimal('0.1') + Decimal('0.2'), Decimal('0.3')) is True
+        assert nearly_equal('1.0000000001', 1) is True
+        assert nearly_equal(Decimal('1.01'), Decimal('1.00')) is False
+        assert nearly_equal(Decimal('1.01'), Decimal('1.00'), '0.02') is True
+        assert nearly_equal(None, 0) is False
+        assert nearly_equal('abc', 0) is False
+        assert nearly_equal(1, 1, 'abc') is False
+
 
 class TestTableName:
     """FR-001：表名解析回退。"""

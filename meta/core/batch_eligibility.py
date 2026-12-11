@@ -14,6 +14,8 @@
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from meta.core.coercion import as_date
+
 CLOSED_LIFECYCLE = 'closed'
 QUALITY_UNRESTRICTED = 'unrestricted'
 
@@ -40,20 +42,6 @@ def _blank(value: Any) -> bool:
     if isinstance(value, str):
         return not value.strip()
     return False
-
-
-def as_date(value: Any) -> Optional[date]:
-    """宽松解析日期；失败返回 None。"""
-    if _blank(value):
-        return None
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    try:
-        return date.fromisoformat(str(value).strip()[:10])
-    except (TypeError, ValueError):
-        return None
 
 
 def derive_expiry(produced_at: Any,

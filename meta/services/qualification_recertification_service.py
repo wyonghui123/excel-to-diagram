@@ -19,6 +19,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.coercion import as_date as _parse_date
 from meta.core.parameter_reader import read_parameter
 from meta.services.external_worker_account_service import (
     _tenant_scoped_execute,
@@ -48,16 +49,7 @@ RENEWAL_RULES = frozenset({'exam', 'training', 'ceu', 'employer_attest'})
 SKIPPED_HOLDING_STATUSES = ('revoked', 'suspended')
 
 
-def _parse_date(value: Any) -> Optional[date]:
-    if value is None:
-        return None
-    text = str(value).strip()[:10]
-    if not text:
-        return None
-    try:
-        return datetime.strptime(text, '%Y-%m-%d').date()
-    except ValueError:
-        return None
+
 
 
 def _param_int(data_source, code: str, default: int) -> int:

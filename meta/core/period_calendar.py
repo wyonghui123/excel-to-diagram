@@ -14,6 +14,8 @@ from calendar import monthrange
 from datetime import date, datetime, timedelta
 from typing import Any, Optional, Tuple
 
+from meta.core.coercion import as_date as _as_date
+
 #: 规范频率：day / week / semi_monthly / biweekly / month / quarter / half_year / year
 _FREQUENCY_ALIASES = {
     'day': 'day', 'daily': 'day',
@@ -49,15 +51,11 @@ def resolve_frequency(frequency: Any, default: str = 'month') -> str:
 
 def as_date(value: Any) -> date:
     """str / datetime / date → date（字符串只取前 10 位日期部分）。"""
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    try:
-        return date.fromisoformat(str(value)[:10])
-    except (TypeError, ValueError) as error:
+    parsed = _as_date(value)
+    if parsed is None:
         raise PeriodError('无法解析为日期: {0!r}'.format(value),
-                          rule='PERIOD_DATE_INVALID') from error
+                          rule='PERIOD_DATE_INVALID')
+    return parsed
 
 
 def month_end(day: date) -> date:
