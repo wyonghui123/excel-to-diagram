@@ -142,6 +142,10 @@
 
 H15 不做的理由：平台「授予 → 核销」模式共 4 例（`absence_ledger` / `comp_time_ledger` / `inventory_quota_ledger` / `cumulative_usage`），仅 1 例需要批号；`batch_id` 已有三种语义（薪资单据批次 / HCM 台账批号 / 制造物理批次），通用化与「余额单写者」守卫、域归属 fail、L5 横切约束冲突；Phase B 的薪酬追溯需要的是期间版本（`version` / `reversal_of`），福利需要参保区间，均非批号。届时若要通用，优先「策略配置化」（对齐 `batch_selection_policy.rule_json`），而非新增通用余额表。
 
+### 5.3 Phase A 遗留项规格
+
+A6 收尾（导出就绪门禁 / 报文契约）、规则链配置校验、请假原因字典、多消费方结论，见 [spec-hcm-attendance-residuals-2026-12-11.md](spec-hcm-attendance-residuals-2026-12-11.md)（R1–R4；R2 登记为不做）。
+
 ### Phase B — 薪酬输入与人才基础（P1）
 
 | 编号 | 模块 | 内容 | 依赖 |
