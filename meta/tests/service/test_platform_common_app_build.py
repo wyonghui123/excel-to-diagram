@@ -33,14 +33,38 @@ from meta.core.platform_modules import (  # noqa: E402
 pytestmark = pytest.mark.slow
 
 
-def _isolate_db(mp, tmp_path_factory, tag):
+def _copy_migrated_seed(seed_db, target):
+    """把已迁移基线库复制成桶库（SQLite backup API，避免只拷主文件丢 WAL 尾部）。"""
+    src_conn = sqlite3.connect(
+        'file:%s?mode=ro' % Path(seed_db).as_posix(), uri=True, timeout=10
+    )
+    try:
+        dst_conn = sqlite3.connect(str(target))
+        try:
+            src_conn.backup(dst_conn)
+        finally:
+            dst_conn.close()
+    finally:
+        src_conn.close()
+
+
+def _isolate_db(mp, tmp_path_factory, tag, seed_db=None):
     """隔离平台库：create_app 只认 SQLITE_DB_PATH / ARCH_DB_PATH。
 
     **不认 SQLITE_DB_DIR** —— 必须设 SQLITE_DB_PATH，否则 create_app 会
     对仓库内 meta/architecture.db 跑迁移与种子（污染开发库）。
+
+    [TEST-EFF 2026-12-11] 桶库不再从空库起建：直接复制 conftest 的
+    ``platform_migrated_seed``（全量 YAML + 全量迁移后的基线，按内容哈希缓存），
+    create_app 启动时 schema 已一致 ⇒ 迁移/建表整段跳过，3 个桶各从约 60s
+    降到只付种子写入的成本。种子数据（如 task-management 菜单）仍由 create_app
+    本次写入，故"禁用后不写菜单"的断言语义不变。
     """
     d = tmp_path_factory.mktemp(tag)
-    mp.setenv("SQLITE_DB_PATH", str(Path(d) / "architecture.db"))
+    target = Path(d) / "architecture.db"
+    if seed_db and Path(seed_db).is_file():
+        _copy_migrated_seed(seed_db, target)
+    mp.setenv("SQLITE_DB_PATH", str(target))
     mp.setenv("SQLITE_DB_DIR", str(d))
     return d
 
@@ -71,10 +95,10 @@ def _build_app():
 
 
 @pytest.fixture(scope="module")
-def app_default(tmp_path_factory):
+def app_default(platform_migrated_seed, tmp_path_factory):
     """默认全开桶：health / 路由 / 菜单种子共用一次构建。"""
     mp = pytest.MonkeyPatch()
-    d = _isolate_db(mp, tmp_path_factory, 'pmod_on')
+    d = _isolate_db(mp, tmp_path_factory, 'pmod_on', platform_migrated_seed)
     clear_cache()
     try:
         yield _build_app(), d
@@ -84,10 +108,10 @@ def app_default(tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
-def app_tasks_off(tmp_path_factory):
+def app_tasks_off(platform_migrated_seed, tmp_path_factory):
     """tasks 禁用桶：health / 路由 / 无关路由 / 菜单共用一次构建。"""
     mp = pytest.MonkeyPatch()
-    d = _isolate_db(mp, tmp_path_factory, 'pmod_off')
+    d = _isolate_db(mp, tmp_path_factory, 'pmod_off', platform_migrated_seed)
     mp.setenv(ENV_DISABLED_PLATFORM_MODULES, 'tasks')
     clear_cache()
     try:
@@ -98,10 +122,10 @@ def app_tasks_off(tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
-def app_rules_off(tmp_path_factory):
+def app_rules_off(platform_migrated_seed, tmp_path_factory):
     """rules 禁用桶：仅探活需要。"""
     mp = pytest.MonkeyPatch()
-    d = _isolate_db(mp, tmp_path_factory, 'pmod_health_rules')
+    d = _isolate_db(mp, tmp_path_factory, 'pmod_health_rules', platform_migrated_seed)
     mp.setenv(ENV_DISABLED_PLATFORM_MODULES, 'rules')
     clear_cache()
     try:
