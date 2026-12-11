@@ -184,6 +184,9 @@ fields:
       - value: LATE_DEDUCTION
         label: 迟到扣款
         color: danger
+      - value: ATT_PIECE_RATE_AMOUNT
+        label: 计件工资
+        color: info
     value_help:
       source:
         type: enum
@@ -229,7 +232,7 @@ fields:
     db_column: unit
     required: true
     max_length: 16
-    description: 计量单位（分钟 / 小时 / 天 / 金额）
+    description: 计量单位（分钟 / 小时 / 天 / 金额 / 件）
     enum_values:
       - value: MINUTE
         label: 分钟
@@ -243,6 +246,9 @@ fields:
       - value: AMOUNT
         label: 金额
         color: success
+      - value: PIECE
+        label: 件
+        color: warning
     value_help:
       source:
         type: enum
@@ -290,7 +296,7 @@ fields:
     db_column: source_type
     nullable: true
     max_length: 32
-    description: 来源类型代码串（DAILY_RESULT / PERIOD_SUMMARY / OVERTIME / ABSENCE / MANUAL）
+    description: 来源类型代码串（DAILY_RESULT / PERIOD_SUMMARY / OVERTIME / ABSENCE / PIECE_RECORD / MANUAL）
     semantics:
       meaning: 明细行来源类型
       data_category: text

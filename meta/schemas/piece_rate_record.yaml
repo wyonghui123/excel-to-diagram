@@ -1,0 +1,753 @@
+# ============================================
+# 计件记录（piece_rate_record）— HCM 计件计量 B1
+# 依据: docs/specs/spec-hcm-piece-rate-2026-12-11.md §2 / §5 / §6
+# 定位: 一人 × 一日 × 一工序一行的产量事实；金额 = round(good_qty × unit_price, 4)。
+#
+# 口径:
+#   · 单价唯一源 = 记录上的 unit_price 快照；历史记录不随规则配置回溯。
+#   · amount 只由 piece_rate_service.compute_amount 计算，前端/导入传入一律覆盖。
+#   · origin_key 必填且唯一（幂等键），同键重复推送只更新 DRAFT 行。
+#   · 冲正 = 原记录置 REVERSED + 生成一条负数 CONFIRMED 行（reversal_of_id 指原记录）。
+#   · 不新增 exported_at / batch_id：批内锁定靠反查薪资输入明细 source_id → 批次状态。
+# ============================================
+
+id: piece_rate_record
+name: 计件记录
+table_name: piece_rate_records
+description: 计件产量事实（单价快照 + 服务端计算金额；期间计件工资率读时派生）
+display_name_field: work_date
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 计件记录
+  category: core_entity
+  aliases:
+    - 计件记录
+    - 计件工资明细
+    - piece rate
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: employee_id
+    name: 计件人
+    type: integer
+    db_column: employee_id
+    required: true
+    description: 计件人（员工）
+    semantics:
+      meaning: 员工引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 计件人
+      filter_scope: local
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: employee_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{employee_no} - {name}"
+        columns:
+          - field: employee_no
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: employee
+      fieldGroup: 人员与日期
+      fieldGroupPosition: 10
+
+  - id: work_date
+    name: 产量归属日
+    type: date
+    db_column: work_date
+    required: true
+    description: 产量归属工作日（跨夜按 day_start_time 归属）
+    semantics:
+      meaning: 产量归属工作日
+      filterable: true
+      filter_type: date
+      filter_label: 产量归属日
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 人员与日期
+      fieldGroupPosition: 20
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 归属组织（直接作用域）；空表示全局共享
+    semantics:
+      meaning: 归属组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+        placeholder: "全局共享"
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 人员与日期
+      fieldGroupPosition: 30
+
+  - id: item_id
+    name: 产出物料
+    type: integer
+    db_column: item_id
+    nullable: true
+    description: 产出的物料
+    semantics:
+      meaning: 物料引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 产出物料
+      filter_scope: local
+      display:
+        type: association
+        target_type: item
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: item
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 物料编码
+            width: 160
+          - field: name
+            label: 物料名称
+            width: 220
+    ui:
+      widget: select
+      relation: item
+      clearable: true
+      fieldGroup: 产量与单价
+      fieldGroupPosition: 40
+
+  - id: process_code
+    name: 工序编码
+    type: string
+    db_column: process_code
+    nullable: true
+    max_length: 64
+    description: 工序 / 工位编码（自由编码，供拆分统计）
+    semantics:
+      meaning: 工序工位编码
+      data_category: text
+    ui:
+      widget: input
+      fieldGroup: 产量与单价
+      fieldGroupPosition: 50
+
+  - id: work_order_id
+    name: 工单
+    type: integer
+    db_column: work_order_id
+    nullable: true
+    description: 工单来源（成本归集用）
+    semantics:
+      meaning: 工单引用
+      display:
+        type: association
+        target_type: work_order
+        display_field: code
+    value_help:
+      source:
+        type: bo
+        target_bo: work_order
+        value_field: id
+        display_field: code
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code}"
+        columns:
+          - field: code
+            label: 工单号
+            width: 180
+    ui:
+      widget: select
+      relation: work_order
+      clearable: true
+      fieldGroup: 来源与状态
+      fieldGroupPosition: 60
+
+  - id: time_entry_id
+    name: 报工记录
+    type: integer
+    db_column: time_entry_id
+    nullable: true
+    description: 报工来源（工时追溯用）
+    semantics:
+      meaning: 报工记录引用
+      display:
+        type: association
+        target_type: time_entry
+        display_field: id
+    value_help:
+      source:
+        type: bo
+        target_bo: time_entry
+        value_field: id
+        display_field: id
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "报工 #{id}"
+        columns:
+          - field: work_date
+            label: 工作日期
+            width: 130
+          - field: minutes
+            label: 分钟数
+            width: 110
+    ui:
+      widget: select
+      relation: time_entry
+      clearable: true
+      fieldGroup: 来源与状态
+      fieldGroupPosition: 70
+
+  - id: source_type
+    name: 来源类型
+    type: string
+    db_column: source_type
+    required: true
+    max_length: 16
+    default: MANUAL
+    description: 产量来源（piece_rate_source）
+    enum_values:
+      - value: MES
+        label: MES 报工
+        color: primary
+      - value: WORK_REPORT
+        label: 工时报工
+        color: info
+      - value: MANUAL
+        label: 手工录入
+        color: default
+        is_initial: true
+    value_help:
+      source:
+        type: enum
+        enum_type_id: piece_rate_source
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 产量来源类型
+      filterable: true
+      filter_type: enum
+      filter_label: 来源类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 来源与状态
+      fieldGroupPosition: 80
+
+  - id: origin_key
+    name: 幂等键
+    type: string
+    db_column: origin_key
+    required: true
+    max_length: 120
+    description: 幂等键 {source}:{object}:{id}:{seq}；手工录入由服务生成 manual:{uuid4}
+    semantics:
+      meaning: 产量推送幂等键
+      data_category: text
+    ui:
+      widget: input
+      fieldGroup: 来源与状态
+      fieldGroupPosition: 90
+      hidden_in_list: true
+
+  - id: good_qty
+    name: 良品数
+    type: decimal
+    db_column: good_qty
+    required: true
+    description: 良品数量（4 位小数；冲正行为负数）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 良品数量
+    ui:
+      widget: number
+      fieldGroup: 产量与单价
+      fieldGroupPosition: 100
+
+  - id: defect_qty
+    name: 次品数
+    type: decimal
+    db_column: defect_qty
+    required: true
+    default: 0
+    description: 次品数量（不参与计价，仅统计；4 位小数）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 次品数量
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 产量与单价
+      fieldGroupPosition: 110
+
+  - id: unit_price
+    name: 计件单价
+    type: decimal
+    db_column: unit_price
+    required: true
+    description: 单价快照（元/件，6 位小数）；建单时由规则解析写入，历史不回溯
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 6
+    semantics:
+      meaning: 计件单价快照
+    ui:
+      widget: number
+      fieldGroup: 产量与单价
+      fieldGroupPosition: 120
+
+  - id: amount
+    name: 计件金额
+    type: decimal
+    db_column: amount
+    required: true
+    description: 计件金额 = round(good_qty × unit_price, 4)；服务端唯一计算源
+    constraints:
+      - type: numeric_range
+        decimal_places: 4
+    semantics:
+      readonly_always: true
+      meaning: 计件金额
+    ui:
+      widget: number
+      editable: false
+      readonly: true
+      fieldGroup: 产量与单价
+      fieldGroupPosition: 130
+
+  - id: minutes
+    name: 工序工时
+    type: integer
+    db_column: minutes
+    nullable: true
+    description: 工序工时快照（分钟，加班基数分母）；空不进入分母
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 工序工时快照
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 产量与单价
+      fieldGroupPosition: 140
+      hidden_in_list: true
+
+  - id: status
+    name: 记录状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: DRAFT
+    description: 记录状态（piece_rate_status）
+    enum_values:
+      - value: DRAFT
+        label: 草稿
+        color: default
+        is_initial: true
+      - value: CONFIRMED
+        label: 已确认
+        color: success
+      - value: REVERSED
+        label: 已冲正
+        color: danger
+    value_help:
+      source:
+        type: enum
+        enum_type_id: piece_rate_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 计件记录状态
+      filterable: true
+      filter_type: enum
+      filter_label: 记录状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 来源与状态
+      fieldGroupPosition: 150
+
+  - id: reversal_of_id
+    name: 冲正原记录
+    type: integer
+    db_column: reversal_of_id
+    nullable: true
+    description: 负数冲正行指向的原记录（自引用）
+    semantics:
+      meaning: 冲正原记录引用
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 来源与状态
+      fieldGroupPosition: 160
+      hidden_in_list: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  # 幂等键：origin_key 非空 ⇒ 无需部分索引（UNIQUE 自动带 tenant_id 前缀）
+  - fields: [origin_key]
+    unique: true
+    name: uq_piece_rate_origin
+  - fields: [employee_id, work_date]
+    name: idx_piece_rate_employee_date
+  - fields: [work_order_id]
+    name: idx_piece_rate_work_order
+
+relations:
+  - id: piece_rate_record_to_employee
+    name: 计件人
+    type: reference
+    target: employee
+    source_field: employee_id
+    target_field: id
+    cardinality: N:1
+    description: 计件人引用（必填；真外键）
+  - id: piece_rate_record_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 归属组织引用（可空；真外键）
+  - id: piece_rate_record_to_item
+    name: 产出物料
+    type: reference
+    target: item
+    source_field: item_id
+    target_field: id
+    cardinality: N:1
+    description: 产出物料引用（可空；真外键）
+  - id: piece_rate_record_to_work_order
+    name: 工单
+    type: reference
+    target: work_order
+    source_field: work_order_id
+    target_field: id
+    cardinality: N:1
+    description: 工单引用（可空；真外键）
+  - id: piece_rate_record_to_time_entry
+    name: 报工记录
+    type: reference
+    target: time_entry
+    source_field: time_entry_id
+    target_field: id
+    cardinality: N:1
+    description: 报工记录引用（可空；真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 计件记录
+    columns:
+      - field: work_date
+        width: 130
+        sortable: true
+        filterable: true
+        filter_type: date
+      - field: employee_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: employee
+        display_field: name
+      - field: item_id
+        width: 180
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: item
+        display_field: name
+      - field: process_code
+        width: 130
+      - field: good_qty
+        width: 110
+      - field: amount
+        width: 120
+      - field: source_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [origin_key]
+    actions:
+      - id: create
+        label: 新建计件记录
+        icon: plus
+        type: primary
+        permission: piece_rate_record:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: work_date
+      order: desc
+  form:
+    title: 计件记录信息
+    layout: vertical
+    sections:
+      - title: 人员与日期
+        columns:
+          - fields: [employee_id, work_date]
+          - fields: [org_id]
+      - title: 产量与单价
+        columns:
+          - fields: [item_id, process_code]
+          - fields: [good_qty, defect_qty]
+          - fields: [unit_price, amount]
+          - fields: [minutes]
+      - title: 来源与状态
+        columns:
+          - fields: [work_order_id, time_entry_id]
+          - fields: [source_type, origin_key]
+          - fields: [status, reversal_of_id]
+  detail:
+    layout: tabs
+    title: 计件记录详情
+    tabs:
+      - id: measure
+        label: 计量
+        type: fields
+        fields: [employee_id, work_date, item_id, process_code,
+                 good_qty, defect_qty, unit_price, amount, minutes]
+      - id: source
+        label: 来源
+        type: fields
+        fields: [source_type, origin_key, work_order_id, time_entry_id, org_id]
+      - id: status
+        label: 状态
+        type: fields
+        fields: [status, reversal_of_id]
+    # 状态推进只能由计件服务完成（金额重算 / 负数行生成须同事务）
+    actions:
+      - id: confirm
+        label: 确认
+        icon: check
+        variant: primary
+        permission: piece_rate_record:confirm
+        action: piece_rate_record.confirm
+        visible_when: "status == 'DRAFT'"
+        confirm_message: "确认后记录只读，单价与金额不再变更，确定确认吗？"
+      - id: reverse
+        label: 冲正
+        icon: undo
+        variant: danger
+        permission: piece_rate_record:reverse
+        action: piece_rate_record.reverse
+        visible_when: "status == 'CONFIRMED'"
+        confirm_message: "冲正将置原记录为已冲正并生成负数行；已导出薪资批次的记录需先重建批次，确定冲正吗？"
+
+category_config:
+  create_permission: piece_rate_record:create
+  update_permission: piece_rate_record:update
+  delete_permission: piece_rate_record:delete
+  owner_auto_permission: false
+
+action_runtime:
+  - action_ref: piece_rate_record.confirm
+    handler: meta.services.piece_rate_service:confirm_handler
+    description: 批量确认计件记录（DRAFT → CONFIRMED，金额按快照重算一次）
+    reason: 确认须保证 amount 与服务端计算公式一致且状态 CAS 幂等，通用 CRUD 更新一律拒绝写状态
+    permission: piece_rate_record:confirm
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        piece_rate_record_id: {type: integer}
+        id: {type: integer}
+        ids:
+          type: array
+          items: {type: integer}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data:
+          type: object
+          properties:
+            confirmed_count: {type: integer}
+            skipped_count: {type: integer}
+        message: {type: string}
+
+  - action_ref: piece_rate_record.reverse
+    handler: meta.services.piece_rate_service:reverse_handler
+    description: 冲正计件记录（原记录 → REVERSED + 生成负数 CONFIRMED 行，写审计原因）
+    reason: 冲正须同事务置原记录状态并插入负数行，且须反查薪资输入批次锁定；通用 CRUD 无法原子完成
+    permission: piece_rate_record:reverse
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        piece_rate_record_id: {type: integer}
+        id: {type: integer}
+        reason: {type: string}
+    required: [reason]
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data:
+          type: object
+          properties:
+            reversal_id: {type: integer}
+            new_status: {type: string}
+            already_applied: {type: boolean}
+        message: {type: string}

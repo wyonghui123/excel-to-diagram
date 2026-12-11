@@ -1,0 +1,337 @@
+# -*- coding: utf-8 -*-
+"""HCM 计件计量：piece_rate_service 单元测试。
+
+覆盖（spec-hcm-piece-rate-2026-12-11 §8）:
+  1 金额计算与四位舍入（ROUND_HALF_UP）
+  2 同 origin_key 重复推送只更新不新增
+  3 CONFIRMED 后重复推送 → PIECE_RECORD_CONFIRMED_READONLY
+  4 冲正：原记录 REVERSED、负数行 CONFIRMED、reversal_of_id 正确
+  5 重复冲正 → PIECE_RECORD_ALREADY_REVERSED
+  6 冲正行再冲正 → PIECE_REVERSAL_OF_REVERSAL
+  7 已导出批次的记录冲正 → PIECE_RECORD_LOCKED
+  8 期间计件工资率 = Σamount / (Σminutes/60)，且 rate 不落库
+  9 无计件工时 → PIECE_OT_RATE_UNAVAILABLE
+  10 导出行 DTO：员工 × 薪资项聚合、负数额自然冲抵
+  11 工时口径：time_entry.minutes 优先于入参
+"""
+import os
+import sqlite3
+
+os.environ.setdefault('ALLOW_RAW_SQL', '1')
+
+import pytest
+
+from meta.services.piece_rate_service import (
+    ITEM_PIECE_RATE_AMOUNT,
+    STATUS_CONFIRMED,
+    STATUS_DRAFT,
+    STATUS_REVERSED,
+    build_piece_rate_lines,
+    compute_amount,
+    compute_overtime_amount,
+    compute_piece_rate,
+    confirm_records,
+    reverse_record,
+    upsert_from_source,
+)
+
+pytestmark = pytest.mark.unit
+
+_SCHEMA = """
+CREATE TABLE time_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    minutes INTEGER
+);
+CREATE TABLE attendance_payroll_inputs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
+    period_start DATE,
+    period_end DATE
+);
+CREATE TABLE attendance_payroll_input_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    batch_id INTEGER NOT NULL,
+    employee_id INTEGER,
+    item_code VARCHAR(64),
+    quantity REAL,
+    unit VARCHAR(16),
+    amount REAL,
+    source_type VARCHAR(32),
+    source_id INTEGER
+);
+CREATE TABLE piece_rate_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    employee_id INTEGER NOT NULL,
+    work_date DATE NOT NULL,
+    org_id INTEGER,
+    item_id INTEGER,
+    process_code VARCHAR(64),
+    work_order_id INTEGER,
+    time_entry_id INTEGER,
+    source_type VARCHAR(16) NOT NULL DEFAULT 'MANUAL',
+    origin_key VARCHAR(120) NOT NULL,
+    good_qty REAL NOT NULL,
+    defect_qty REAL NOT NULL DEFAULT 0,
+    unit_price REAL NOT NULL,
+    amount REAL NOT NULL,
+    minutes INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
+    reversal_of_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    UNIQUE (tenant_id, origin_key)
+);
+"""
+
+TENANT = 1
+
+
+@pytest.fixture()
+def conn():
+    connection = sqlite3.connect(':memory:')
+    connection.executescript(_SCHEMA)
+    yield connection
+    connection.close()
+
+
+def _payload(**overrides):
+    payload = {
+        'employee_id': 1001,
+        'work_date': '2026-12-05',
+        'source_type': 'WORK_REPORT',
+        'origin_key': 'MES:work_order:9:1',
+        'good_qty': 12.5,
+        'defect_qty': 0.5,
+        'unit_price': 3.33333,
+        'minutes': 60,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _count(conn):
+    return conn.execute('SELECT COUNT(*) FROM piece_rate_records').fetchone()[0]
+
+
+# ---------------------------------------------------------------------------
+# 1 金额计算
+# ---------------------------------------------------------------------------
+
+def test_compute_amount_rounds_half_up_4_places():
+    assert compute_amount(12.5, 3.33333) == 41.6666
+    assert compute_amount(1, 0.00005) == 0.0001
+    assert compute_amount(3, 0.33335) == 1.0001
+
+
+def test_upsert_ignores_incoming_amount(conn):
+    result = upsert_from_source(conn, TENANT, _payload(amount=999.99))
+    assert result['amount'] == 41.6666
+    row = conn.execute(
+        'SELECT amount FROM piece_rate_records WHERE id=?', (result['record_id'],)).fetchone()
+    assert row[0] == 41.6666
+
+
+def test_upsert_requires_unit_price(conn):
+    with pytest.raises(ValueError, match='PIECE_UNIT_PRICE_REQUIRED'):
+        upsert_from_source(conn, TENANT, _payload(unit_price=None))
+
+
+# ---------------------------------------------------------------------------
+# 2 幂等：同 origin_key 只更新
+# ---------------------------------------------------------------------------
+
+def test_same_origin_key_updates_without_insert(conn):
+    first = upsert_from_source(conn, TENANT, _payload())
+    second = upsert_from_source(conn, TENANT, _payload(good_qty=10, unit_price=2))
+    assert first['record_id'] == second['record_id']
+    assert second['created'] is False
+    assert _count(conn) == 1
+    row = conn.execute(
+        'SELECT good_qty, unit_price, amount, status FROM piece_rate_records '
+        'WHERE id=?', (first['record_id'],)).fetchone()
+    assert row[0] == 10 and row[1] == 2 and row[2] == 20 and row[3] == STATUS_DRAFT
+
+
+def test_manual_source_generates_origin_key(conn):
+    result = upsert_from_source(conn, TENANT, _payload(source_type='MANUAL', origin_key=None))
+    key = conn.execute(
+        'SELECT origin_key FROM piece_rate_records WHERE id=?', (result['record_id'],)).fetchone()[0]
+    assert key.startswith('manual:')
+
+
+def test_minutes_prefers_time_entry_snapshot(conn):
+    conn.execute('INSERT INTO time_entries (id, tenant_id, minutes) VALUES (77, ?, 95)', (TENANT,))
+    result = upsert_from_source(conn, TENANT, _payload(time_entry_id=77, minutes=10))
+    row = conn.execute(
+        'SELECT minutes FROM piece_rate_records WHERE id=?', (result['record_id'],)).fetchone()
+    assert row[0] == 95
+
+
+# ---------------------------------------------------------------------------
+# 3 确认 / 只读
+# ---------------------------------------------------------------------------
+
+def test_confirm_then_push_is_readonly(conn):
+    record = upsert_from_source(conn, TENANT, _payload())
+    confirm_records(conn, TENANT, [record['record_id']])
+    status = conn.execute(
+        'SELECT status FROM piece_rate_records WHERE id=?', (record['record_id'],)).fetchone()[0]
+    assert status == STATUS_CONFIRMED
+    with pytest.raises(ValueError, match='PIECE_RECORD_CONFIRMED_READONLY'):
+        upsert_from_source(conn, TENANT, _payload(good_qty=1))
+
+
+def test_confirm_requires_draft(conn):
+    record = upsert_from_source(conn, TENANT, _payload())
+    confirm_records(conn, TENANT, [record['record_id']])
+    with pytest.raises(ValueError, match='PIECE_RECORD_NOT_DRAFT'):
+        confirm_records(conn, TENANT, [record['record_id']])
+
+
+def test_confirm_missing_record(conn):
+    with pytest.raises(ValueError, match='PIECE_RECORD_NOT_FOUND'):
+        confirm_records(conn, TENANT, [123456])
+
+
+# ---------------------------------------------------------------------------
+# 4-6 冲正
+# ---------------------------------------------------------------------------
+
+def _confirmed_id(conn):
+    record = upsert_from_source(conn, TENANT, _payload())
+    confirm_records(conn, TENANT, [record['record_id']])
+    return record['record_id']
+
+
+def test_reverse_creates_negative_confirmed_row(conn):
+    original_id = _confirmed_id(conn)
+    result = reverse_record(conn, TENANT, original_id, 'MES 重复推送')
+
+    assert result['new_status'] == STATUS_REVERSED
+    original = conn.execute(
+        'SELECT status FROM piece_rate_records WHERE id=?', (original_id,)).fetchone()
+    assert original[0] == STATUS_REVERSED
+
+    reversal = conn.execute(
+        'SELECT good_qty, amount, status, reversal_of_id, origin_key '
+        'FROM piece_rate_records WHERE id=?', (result['reversal_id'],)).fetchone()
+    assert reversal[0] == -12.5
+    assert reversal[1] == -41.6666
+    assert reversal[2] == STATUS_CONFIRMED
+    assert reversal[3] == original_id
+    assert reversal[4] == 'reversal:%s' % original_id
+
+    # 原记录只读：推送与确认都被拒
+    with pytest.raises(ValueError, match='PIECE_RECORD_REVERSED_READONLY'):
+        upsert_from_source(conn, TENANT, _payload(good_qty=1))
+    with pytest.raises(ValueError, match='PIECE_RECORD_NOT_DRAFT'):
+        confirm_records(conn, TENANT, [original_id])
+
+
+def test_reverse_requires_reason(conn):
+    original_id = _confirmed_id(conn)
+    with pytest.raises(ValueError, match='PIECE_REVERSE_REASON_REQUIRED'):
+        reverse_record(conn, TENANT, original_id, '  ')
+
+
+def test_reverse_twice_rejected(conn):
+    original_id = _confirmed_id(conn)
+    reverse_record(conn, TENANT, original_id, '第一次冲正')
+    with pytest.raises(ValueError, match='PIECE_RECORD_ALREADY_REVERSED'):
+        reverse_record(conn, TENANT, original_id, '第二次冲正')
+
+
+def test_reverse_of_reversal_rejected(conn):
+    original_id = _confirmed_id(conn)
+    reversal_id = reverse_record(conn, TENANT, original_id, '冲正')['reversal_id']
+    with pytest.raises(ValueError, match='PIECE_REVERSAL_OF_REVERSAL'):
+        reverse_record(conn, TENANT, reversal_id, '对负数行再冲正')
+
+
+def test_reverse_draft_record_rejected(conn):
+    record = upsert_from_source(conn, TENANT, _payload())
+    with pytest.raises(ValueError, match='PIECE_RECORD_NOT_CONFIRMED'):
+        reverse_record(conn, TENANT, record['record_id'], '未确认不可冲正')
+
+
+def test_reverse_blocked_when_batch_exported(conn):
+    original_id = _confirmed_id(conn)
+    conn.execute(
+        "INSERT INTO attendance_payroll_inputs (id, tenant_id, status, period_start, period_end) "
+        "VALUES (5, ?, 'EXPORTED', '2026-12-01', '2026-12-31')", (TENANT,))
+    conn.execute(
+        'INSERT INTO attendance_payroll_input_lines '
+        '(tenant_id, batch_id, employee_id, item_code, quantity, unit, amount, source_type, source_id) '
+        "VALUES (?, 5, 1001, ?, 12.5, 'PIECE', 41.6666, 'PIECE_RECORD', ?)",
+        (TENANT, ITEM_PIECE_RATE_AMOUNT, original_id))
+    with pytest.raises(ValueError, match='PIECE_RECORD_LOCKED'):
+        reverse_record(conn, TENANT, original_id, '已导出')
+    # 锁定拒绝后原记录状态不变
+    status = conn.execute(
+        'SELECT status FROM piece_rate_records WHERE id=?', (original_id,)).fetchone()[0]
+    assert status == STATUS_CONFIRMED
+
+
+# ---------------------------------------------------------------------------
+# 7-9 期间计件工资率
+# ---------------------------------------------------------------------------
+
+def test_compute_piece_rate_period(conn):
+    for day, qty, minutes in (('2026-12-01', 100, 4800), ('2026-12-02', 100, 4800)):
+        record = upsert_from_source(
+            conn, TENANT, _payload(work_date=day, good_qty=qty, unit_price=40,
+                                   minutes=minutes, origin_key='MES:%s' % day))
+        confirm_records(conn, TENANT, [record['record_id']])
+
+    result = compute_piece_rate(conn, TENANT, 1001, '2026-12-01', '2026-12-31')
+    assert result['amount_total'] == 8000.0
+    assert result['minutes_total'] == 9600
+    assert result['rate'] == 50.0
+    # rate 不落库：表结构无 rate 列
+    columns = {row[1] for row in conn.execute('PRAGMA table_info(piece_rate_records)')}
+    assert 'rate' not in columns
+
+
+def test_compute_piece_rate_without_minutes_rejected(conn):
+    record = upsert_from_source(conn, TENANT, _payload(minutes=None))
+    confirm_records(conn, TENANT, [record['record_id']])
+    with pytest.raises(ValueError, match='PIECE_OT_RATE_UNAVAILABLE'):
+        compute_piece_rate(conn, TENANT, 1001, '2026-12-01', '2026-12-31')
+
+
+def test_compute_overtime_amount_uses_rate_and_factor(conn):
+    assert compute_overtime_amount(50, 600, 'WEEKDAY') == 750.0
+    assert compute_overtime_amount(50, 60, 'REST_DAY') == 100.0
+    assert compute_overtime_amount(50, 60, 'HOLIDAY') == 150.0
+
+
+# ---------------------------------------------------------------------------
+# 10 导出行 DTO
+# ---------------------------------------------------------------------------
+
+def test_build_piece_rate_lines_aggregates_and_nets(conn):
+    first = upsert_from_source(conn, TENANT, _payload(work_date='2026-12-03'))
+    second = upsert_from_source(
+        conn, TENANT, _payload(work_date='2026-12-04', good_qty=7.5, origin_key='MES:2'))
+    confirm_records(conn, TENANT, [first['record_id'], second['record_id']])
+    reverse_record(conn, TENANT, second['record_id'], '重复报工')
+
+    lines = build_piece_rate_lines(conn, TENANT, 1, '2026-12-01', '2026-12-31')
+    assert len(lines) == 1
+    line = lines[0]
+    assert line['item_code'] == ITEM_PIECE_RATE_AMOUNT
+    assert line['unit'] == 'PIECE'
+    assert line['source_type'] == 'PIECE_RECORD'
+    assert line['quantity'] == 12.5
+    # 浮点求和允许末位误差，按 4 位口径比对
+    assert round(line['amount'], 4) == 41.6666
+    assert line['source_id'] == first['record_id']
+
+
+def test_build_piece_rate_lines_empty_when_no_confirmed(conn):
+    upsert_from_source(conn, TENANT, _payload())
+    assert build_piece_rate_lines(conn, TENANT, 1, '2026-12-01', '2026-12-31') == []

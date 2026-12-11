@@ -1,0 +1,432 @@
+# -*- coding: utf-8 -*-
+"""HCM 计件计量服务（piece_rate_record）。
+
+依据: docs/specs/spec-hcm-piece-rate-2026-12-11.md §3 / §4 / §5 / §6
+
+口径:
+  · amount 唯一计算源 = compute_amount(good_qty, unit_price)，4 位小数 ROUND_HALF_UP；
+    导入 / API 传入的 amount 一律忽略并覆盖（避免 MES 精度口径差异导致批量失败）。
+  · 单价只读记录上的 unit_price 快照；resolve_unit_price 在 B1 直接返回入参（预留规则解析位）。
+  · origin_key 必填唯一：同键重复推送只更新 DRAFT；CONFIRMED / REVERSED 只读。
+  · 冲正 = 原记录置 REVERSED + 生成一条负数 CONFIRMED 行（reversal_of_id 指原记录）；
+    一条记录只允许冲正一次，负数行禁止再冲正。
+  · 期间计件工资率 rate 读时派生（不落库、不建缓存表）；minutes 为 0 时拒绝生成加班行。
+  · 纯函数风格：接收 sqlite3.Connection（或 ds），不建连接、不 commit（事务由调用方控制）。
+  · 所有原生 SQL 均带 tenant_id 谓词。
+"""
+from __future__ import annotations
+
+import sqlite3
+import uuid
+from datetime import datetime
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any, Dict, Iterable, List, Optional, Sequence
+
+# 薪资项 / 单位 / 来源类型（与 attendance_payroll_export_service、枚举种子保持一致）
+ITEM_PIECE_RATE_AMOUNT = 'ATT_PIECE_RATE_AMOUNT'
+UNIT_PIECE = 'PIECE'
+SOURCE_TYPE_PIECE_RECORD = 'PIECE_RECORD'
+
+STATUS_DRAFT = 'DRAFT'
+STATUS_CONFIRMED = 'CONFIRMED'
+STATUS_REVERSED = 'REVERSED'
+
+SOURCE_TYPES = frozenset(('MES', 'WORK_REPORT', 'MANUAL'))
+
+_AMOUNT_QUANT = Decimal('0.0001')
+_RATE_QUANT = Decimal('0.01')
+
+_OT_RATE_DEFAULT = {
+    'WEEKDAY': Decimal('1.5'),
+    'REST_DAY': Decimal('2'),
+    'HOLIDAY': Decimal('3'),
+}
+
+
+def _now() -> str:
+    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
+
+def _in_clause(values: Sequence[int]) -> str:
+    return ', '.join('?' for _ in values)
+
+
+def compute_amount(good_qty: Any, unit_price: Any) -> float:
+    """计件金额唯一计算源：round(good_qty × unit_price, 4)，ROUND_HALF_UP。"""
+    qty = Decimal(str(good_qty or 0))
+    price = Decimal(str(unit_price or 0))
+    return float((qty * price).quantize(_AMOUNT_QUANT, rounding=ROUND_HALF_UP))
+
+
+def resolve_unit_price(payload: Dict[str, Any]) -> float:
+    """解析单价快照。B1 直接返回入参单价；后续接入 piece_rate_rule 时在此扩展。
+
+    Raises:
+        ValueError: PIECE_UNIT_PRICE_REQUIRED
+    """
+    raw = payload.get('unit_price')
+    if raw in (None, ''):
+        raise ValueError('PIECE_UNIT_PRICE_REQUIRED')
+    price = Decimal(str(raw))
+    if price <= 0:
+        raise ValueError('PIECE_UNIT_PRICE_REQUIRED')
+    return float(price)
+
+
+def _resolve_minutes(conn: sqlite3.Connection, tenant_id: int,
+                     payload: Dict[str, Any]) -> Optional[int]:
+    """工序工时快照：优先取 time_entry.minutes，其次入参。"""
+    time_entry_id = payload.get('time_entry_id')
+    if time_entry_id not in (None, ''):
+        row = conn.execute(
+            'SELECT minutes FROM time_entries WHERE tenant_id = ? AND id = ? LIMIT 1',
+            (tenant_id, int(time_entry_id)),
+        ).fetchone()
+        if row is not None and row[0] is not None:
+            return int(row[0])
+    raw = payload.get('minutes')
+    if raw in (None, ''):
+        return None
+    minutes = int(raw)
+    if minutes < 0:
+        raise ValueError('PIECE_MINUTES_NEGATIVE')
+    return minutes
+
+
+def _load_record(conn: sqlite3.Connection, tenant_id: int,
+                 record_id: int) -> Optional[Dict[str, Any]]:
+    cur = conn.execute(
+        'SELECT * FROM piece_rate_records WHERE tenant_id = ? AND id = ? LIMIT 1',
+        (tenant_id, record_id),
+    )
+    row = cur.fetchone()
+    if row is None:
+        return None
+    cols = [d[0] for d in cur.description]
+    return dict(zip(cols, row))
+
+
+def upsert_from_source(conn: sqlite3.Connection, tenant_id: int,
+                       payload: Dict[str, Any]) -> Dict[str, Any]:
+    """按 origin_key 幂等写入 / 更新计件记录（只允许更新 DRAFT）。
+
+    Raises:
+        ValueError: PIECE_EMPLOYEE_REQUIRED / PIECE_WORK_DATE_REQUIRED
+                    / PIECE_SOURCE_TYPE_INVALID / PIECE_UNIT_PRICE_REQUIRED
+                    / PIECE_GOOD_QTY_INVALID / PIECE_RECORD_CONFIRMED_READONLY
+                    / PIECE_RECORD_REVERSED_READONLY
+    """
+    employee_id = payload.get('employee_id')
+    if employee_id in (None, ''):
+        raise ValueError('PIECE_EMPLOYEE_REQUIRED')
+    work_date = payload.get('work_date')
+    if work_date in (None, ''):
+        raise ValueError('PIECE_WORK_DATE_REQUIRED')
+
+    source_type = str(payload.get('source_type') or 'MANUAL')
+    if source_type not in SOURCE_TYPES:
+        raise ValueError('PIECE_SOURCE_TYPE_INVALID')
+
+    origin_key = payload.get('origin_key')
+    if not origin_key:
+        # 手工录入不留 NULL（唯一索引要求非空）
+        origin_key = 'manual:%s' % uuid.uuid4()
+
+    good_qty = Decimal(str(payload.get('good_qty') or 0))
+    if good_qty < 0:
+        raise ValueError('PIECE_GOOD_QTY_INVALID')
+    defect_qty = Decimal(str(payload.get('defect_qty') or 0))
+    if defect_qty < 0:
+        raise ValueError('PIECE_DEFECT_QTY_INVALID')
+
+    unit_price = resolve_unit_price(payload)
+    amount = compute_amount(good_qty, unit_price)
+    minutes = _resolve_minutes(conn, tenant_id, payload)
+
+    values = {
+        'employee_id': int(employee_id),
+        'work_date': str(work_date),
+        'org_id': payload.get('org_id'),
+        'item_id': payload.get('item_id'),
+        'process_code': payload.get('process_code'),
+        'work_order_id': payload.get('work_order_id'),
+        'time_entry_id': payload.get('time_entry_id'),
+        'source_type': source_type,
+        'good_qty': float(good_qty),
+        'defect_qty': float(defect_qty),
+        'unit_price': unit_price,
+        'amount': amount,
+        'minutes': minutes,
+    }
+
+    existing = conn.execute(
+        'SELECT id, status FROM piece_rate_records '
+        'WHERE tenant_id = ? AND origin_key = ? LIMIT 1',
+        (tenant_id, origin_key),
+    ).fetchone()
+    now = _now()
+    if existing is not None:
+        record_id, status = int(existing[0]), str(existing[1])
+        if status == STATUS_CONFIRMED:
+            raise ValueError('PIECE_RECORD_CONFIRMED_READONLY')
+        if status == STATUS_REVERSED:
+            raise ValueError('PIECE_RECORD_REVERSED_READONLY')
+        conn.execute(
+            'UPDATE piece_rate_records SET '
+            'employee_id = ?, work_date = ?, org_id = ?, item_id = ?, '
+            'process_code = ?, work_order_id = ?, time_entry_id = ?, '
+            'source_type = ?, good_qty = ?, defect_qty = ?, unit_price = ?, '
+            'amount = ?, minutes = ?, updated_at = ? '
+            'WHERE tenant_id = ? AND id = ?',
+            (values['employee_id'], values['work_date'], values['org_id'],
+             values['item_id'], values['process_code'], values['work_order_id'],
+             values['time_entry_id'], values['source_type'], values['good_qty'],
+             values['defect_qty'], values['unit_price'], values['amount'],
+             values['minutes'], now, tenant_id, record_id),
+        )
+        return {'record_id': record_id, 'created': False,
+                'status': status, 'amount': amount}
+
+    cur = conn.execute(
+        'INSERT INTO piece_rate_records '
+        '(tenant_id, employee_id, work_date, org_id, item_id, process_code, '
+        ' work_order_id, time_entry_id, source_type, origin_key, good_qty, '
+        ' defect_qty, unit_price, amount, minutes, status, created_at, updated_at) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        (tenant_id, values['employee_id'], values['work_date'], values['org_id'],
+         values['item_id'], values['process_code'], values['work_order_id'],
+         values['time_entry_id'], values['source_type'], origin_key,
+         values['good_qty'], values['defect_qty'], values['unit_price'],
+         values['amount'], values['minutes'], STATUS_DRAFT, now, now),
+    )
+    return {'record_id': int(cur.lastrowid), 'created': True,
+            'status': STATUS_DRAFT, 'amount': amount}
+
+
+def confirm_records(conn: sqlite3.Connection, tenant_id: int,
+                    ids: Iterable[int]) -> Dict[str, Any]:
+    """批量确认（DRAFT → CONFIRMED），确认时按快照重算一次金额。
+
+    Raises:
+        ValueError: PIECE_RECORD_NOT_FOUND / PIECE_RECORD_NOT_DRAFT
+    """
+    record_ids = [int(i) for i in ids]
+    if not record_ids:
+        raise ValueError('PIECE_RECORD_IDS_REQUIRED')
+    now = _now()
+    confirmed = 0
+    for record_id in record_ids:
+        record = _load_record(conn, tenant_id, record_id)
+        if record is None:
+            raise ValueError('PIECE_RECORD_NOT_FOUND')
+        if str(record['status']) != STATUS_DRAFT:
+            raise ValueError('PIECE_RECORD_NOT_DRAFT')
+        amount = compute_amount(record['good_qty'], record['unit_price'])
+        conn.execute(
+            'UPDATE piece_rate_records SET status = ?, amount = ?, updated_at = ? '
+            'WHERE tenant_id = ? AND id = ?',
+            (STATUS_CONFIRMED, amount, now, tenant_id, record_id),
+        )
+        confirmed += 1
+    return {'confirmed_count': confirmed, 'skipped_count': 0}
+
+
+def _ensure_not_locked(conn: sqlite3.Connection, tenant_id: int,
+                       record_id: int) -> None:
+    """批内锁定：反查薪资输入明细 source_id → 批次 status=EXPORTED。"""
+    row = conn.execute(
+        'SELECT 1 FROM attendance_payroll_input_lines l '
+        'JOIN attendance_payroll_inputs b ON b.id = l.batch_id '
+        "WHERE l.tenant_id = ? AND l.source_type = 'PIECE_RECORD' "
+        "  AND l.source_id = ? AND b.status = 'EXPORTED' LIMIT 1",
+        (tenant_id, record_id),
+    ).fetchone()
+    if row is not None:
+        raise ValueError('PIECE_RECORD_LOCKED')
+
+
+def reverse_record(conn: sqlite3.Connection, tenant_id: int, record_id: int,
+                   reason: str) -> Dict[str, Any]:
+    """冲正：原记录 → REVERSED，并生成负数 CONFIRMED 行（同事务由调用方保证）。
+
+    Raises:
+        ValueError: PIECE_REVERSE_REASON_REQUIRED / PIECE_RECORD_NOT_FOUND
+                    / PIECE_REVERSAL_OF_REVERSAL / PIECE_RECORD_ALREADY_REVERSED
+                    / PIECE_RECORD_NOT_CONFIRMED / PIECE_RECORD_LOCKED
+    """
+    if not reason or not str(reason).strip():
+        raise ValueError('PIECE_REVERSE_REASON_REQUIRED')
+    record = _load_record(conn, tenant_id, int(record_id))
+    if record is None:
+        raise ValueError('PIECE_RECORD_NOT_FOUND')
+    if record['reversal_of_id'] not in (None, ''):
+        raise ValueError('PIECE_REVERSAL_OF_REVERSAL')
+    status = str(record['status'])
+    if status == STATUS_REVERSED:
+        raise ValueError('PIECE_RECORD_ALREADY_REVERSED')
+    if status != STATUS_CONFIRMED:
+        raise ValueError('PIECE_RECORD_NOT_CONFIRMED')
+
+    _ensure_not_locked(conn, tenant_id, int(record_id))
+
+    now = _now()
+    conn.execute(
+        'UPDATE piece_rate_records SET status = ?, updated_at = ? '
+        'WHERE tenant_id = ? AND id = ?',
+        (STATUS_REVERSED, now, tenant_id, int(record_id)),
+    )
+
+    minutes = record['minutes']
+    cur = conn.execute(
+        'INSERT INTO piece_rate_records '
+        '(tenant_id, employee_id, work_date, org_id, item_id, process_code, '
+        ' work_order_id, time_entry_id, source_type, origin_key, good_qty, '
+        ' defect_qty, unit_price, amount, minutes, status, reversal_of_id, '
+        ' created_at, updated_at) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        (tenant_id, record['employee_id'], record['work_date'], record['org_id'],
+         record['item_id'], record['process_code'], record['work_order_id'],
+         record['time_entry_id'], record['source_type'],
+         'reversal:%s' % record_id,
+         -float(record['good_qty'] or 0),
+         -float(record['defect_qty'] or 0),
+         record['unit_price'], -float(record['amount'] or 0),
+         int(minutes) if minutes is not None else None,
+         STATUS_CONFIRMED, int(record_id), now, now),
+    )
+    return {'reversal_id': int(cur.lastrowid), 'new_status': STATUS_REVERSED,
+            'already_applied': False, 'reason': str(reason).strip()}
+
+
+def compute_piece_rate(conn: sqlite3.Connection, tenant_id: int, employee_id: int,
+                       period_start: str, period_end: str) -> Dict[str, Any]:
+    """期间计件工资率：rate = Σamount / (Σminutes / 60)，读时派生不落库。
+
+    口径：汇总 CONFIRMED + REVERSED（负数行只冲抵被置 REVERSED 的原记录，
+    两者合计为 0；若只取 CONFIRMED 会把已冲正记录重复扣减一次）。
+
+    Raises:
+        ValueError: PIECE_OT_RATE_UNAVAILABLE（期间无计件工时）
+    """
+    row = conn.execute(
+        'SELECT COALESCE(SUM(amount), 0), COALESCE(SUM(minutes), 0) '
+        'FROM piece_rate_records '
+        'WHERE tenant_id = ? AND employee_id = ? AND status IN (?, ?) '
+        '  AND work_date BETWEEN ? AND ?',
+        (tenant_id, int(employee_id), STATUS_CONFIRMED, STATUS_REVERSED,
+         period_start, period_end),
+    ).fetchone()
+    amount_total = Decimal(str(row[0] or 0))
+    minutes_total = int(row[1] or 0)
+    if minutes_total <= 0:
+        raise ValueError('PIECE_OT_RATE_UNAVAILABLE')
+    rate = float((amount_total / (Decimal(minutes_total) / Decimal(60)))
+                 .quantize(_RATE_QUANT, rounding=ROUND_HALF_UP))
+    return {'amount_total': float(amount_total), 'minutes_total': minutes_total,
+            'rate': rate}
+
+
+def compute_overtime_amount(hourly_rate: float, ot_minutes: int,
+                            ot_type: str = 'WEEKDAY') -> float:
+    """加班费 = (ot_minutes / 60) × rate × ot_rate；ot_rate 未配置用内置默认。"""
+    factor = _OT_RATE_DEFAULT.get(str(ot_type or 'WEEKDAY'), _OT_RATE_DEFAULT['WEEKDAY'])
+    amount = (Decimal(int(ot_minutes or 0)) / Decimal(60)) * Decimal(str(hourly_rate)) * factor
+    return float(amount.quantize(_AMOUNT_QUANT, rounding=ROUND_HALF_UP))
+
+
+def build_piece_rate_lines(conn: sqlite3.Connection, tenant_id: int, batch_id: int,
+                           period_start: str, period_end: str) -> List[Dict[str, Any]]:
+    """生成计件导出行 DTO（只产 DTO，不写库）。
+
+    聚合粒度：员工 × 薪资项一行；负数额与金额参与同键求和自然冲抵
+    （汇总 CONFIRMED + REVERSED：被冲正原记录与其负数行互相抵消为 0）。
+    无已确认记录时返回空列表（不定义错误码）。
+    """
+    rows = conn.execute(
+        'SELECT employee_id, COALESCE(SUM(good_qty), 0), COALESCE(SUM(amount), 0), '
+        '       MIN(id) '
+        'FROM piece_rate_records '
+        'WHERE tenant_id = ? AND status IN (?, ?) AND work_date BETWEEN ? AND ? '
+        'GROUP BY employee_id '
+        'ORDER BY employee_id',
+        (tenant_id, STATUS_CONFIRMED, STATUS_REVERSED, period_start, period_end),
+    ).fetchall()
+    lines: List[Dict[str, Any]] = []
+    for employee_id, quantity, amount, first_id in rows:
+        lines.append({
+            'employee_id': int(employee_id),
+            'item_code': ITEM_PIECE_RATE_AMOUNT,
+            'quantity': float(quantity or 0),
+            'unit': UNIT_PIECE,
+            'amount': float(amount or 0),
+            'source_type': SOURCE_TYPE_PIECE_RECORD,
+            'source_id': int(first_id),
+        })
+    return lines
+
+
+# ---------------------------------------------------------------------------
+# action_runtime 适配层（动作信封 → 参数归一 → 事务边界）
+# ---------------------------------------------------------------------------
+
+def _data_source():
+    from meta.core.datasource import get_data_source
+    from meta.core.db_path import get_meta_db_path
+    return get_data_source('sqlite', database=get_meta_db_path())
+
+
+def _run_in_transaction(work):
+    ds = _data_source()
+    ds.begin_transaction()
+    try:
+        result = work(ds)
+        ds.commit()
+        return result
+    except Exception:
+        ds.rollback()
+        raise
+
+
+def _tenant_id() -> int:
+    from meta.core.tenant_context import current_tenant_id
+    return int(current_tenant_id())
+
+
+def _ids_from_params(params) -> List[int]:
+    raw = (params or {}).get('ids')
+    if raw:
+        return [int(i) for i in raw]
+    single = (params or {}).get('id')
+    if single in (None, ''):
+        single = (params or {}).get('piece_rate_record_id')
+    try:
+        return [int(single)]
+    except (TypeError, ValueError):
+        raise ValueError('PIECE_RECORD_IDS_REQUIRED')
+
+
+def confirm_handler(params, context=None):
+    """批量确认计件记录（幂等：仅 DRAFT 可确认，其余报 PIECE_RECORD_NOT_DRAFT）。"""
+    from meta.core.action_kernel import failure_from_exception, success
+    try:
+        tenant_id = _tenant_id()
+        record_ids = _ids_from_params(params)
+        result = _run_in_transaction(
+            lambda ds: confirm_records(ds, tenant_id, record_ids))
+        return success(dict(result), '计件记录已确认')
+    except Exception as exc:  # noqa: BLE001 - 动作统一转失败信封
+        return failure_from_exception(exc, 'PIECE_RATE_FAILED')
+
+
+def reverse_handler(params, context=None):
+    """冲正计件记录（原记录 REVERSED + 生成负数 CONFIRMED 行，写审计原因）。"""
+    from meta.core.action_kernel import failure_from_exception, success
+    try:
+        tenant_id = _tenant_id()
+        record_ids = _ids_from_params(params)
+        reason = (params or {}).get('reason')
+        result = _run_in_transaction(
+            lambda ds: reverse_record(ds, tenant_id, record_ids[0], reason))
+        return success(dict(result), '计件记录已冲正')
+    except Exception as exc:  # noqa: BLE001
+        return failure_from_exception(exc, 'PIECE_RATE_FAILED')
