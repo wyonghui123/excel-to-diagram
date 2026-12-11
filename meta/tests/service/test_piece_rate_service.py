@@ -32,17 +32,21 @@ from meta.services.piece_rate_service import (
     STATUS_CONFIRMED,
     STATUS_DRAFT,
     STATUS_REVERSED,
+    WARNING_CODE_RULE_AMBIGUOUS,
     PieceQtyLimitError,
     build_piece_ot_premium_lines,
     build_piece_rate_lines,
     compute_amount,
+    compute_amount_with_tier,
     compute_overtime_amount,
     compute_piece_ot_premium,
     compute_piece_rate,
     confirm_records,
     derive_on_create_hook,
+    explain_price,
     list_piece_rate_warnings,
     piece_minutes_by_employee,
+    resolve_unit_price,
     reverse_record,
     upsert_from_source,
 )
@@ -94,9 +98,42 @@ CREATE TABLE piece_rate_records (
     minutes INTEGER,
     status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
     reversal_of_id INTEGER,
+    rule_id INTEGER,
+    rule_version INTEGER,
+    price_origin VARCHAR(16) NOT NULL DEFAULT 'INPUT',
+    rule_snapshot_json TEXT,
     created_at DATETIME,
     updated_at DATETIME,
     UNIQUE (tenant_id, origin_key)
+);
+CREATE TABLE piece_rate_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    name VARCHAR(128) NOT NULL,
+    work_definition_operation_id INTEGER,
+    item_id INTEGER,
+    process_code VARCHAR(64),
+    base_price REAL NOT NULL,
+    tier_mode VARCHAR(16) NOT NULL DEFAULT 'NONE',
+    priority INTEGER NOT NULL DEFAULT 100,
+    version INTEGER NOT NULL DEFAULT 1,
+    effective_from DATETIME,
+    effective_to DATETIME,
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
+    created_at DATETIME,
+    updated_at DATETIME
+);
+CREATE TABLE piece_rate_rule_tiers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    rule_id INTEGER NOT NULL,
+    from_qty REAL NOT NULL,
+    factor REAL NOT NULL DEFAULT 1,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    UNIQUE (tenant_id, rule_id, from_qty)
 );
 CREATE TABLE work_orders (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -734,3 +771,237 @@ def test_build_piece_ot_premium_lines_dto(conn, monkeypatch):
         'source_type': 'PIECE_RECORD',
         'source_id': None,
     }]
+
+
+# ---------------------------------------------------------------------------
+# 15 单价规则：匹配优先级 / 期间 / 歧义
+# ---------------------------------------------------------------------------
+
+def _seed_rule(conn, **overrides):
+    """插入一条 piece_rate_rule，返回 rule_id（字段缺省按"全局 ACTIVE 无阶梯"）。"""
+    values = {
+        'tenant_id': TENANT,
+        'name': '默认规则',
+        'work_definition_operation_id': None,
+        'item_id': None,
+        'process_code': None,
+        'base_price': 5,
+        'tier_mode': 'NONE',
+        'priority': 100,
+        'version': 1,
+        'effective_from': None,
+        'effective_to': None,
+        'org_id': None,
+        'status': 'ACTIVE',
+        'created_at': '2026-01-01 00:00:00',
+        'updated_at': '2026-01-01 00:00:00',
+    }
+    values.update(overrides)
+    columns = ', '.join(values)
+    marks = ', '.join('?' for _ in values)
+    cur = conn.execute(
+        'INSERT INTO piece_rate_rules (%s) VALUES (%s)' % (columns, marks),
+        tuple(values.values()))
+    return int(cur.lastrowid)
+
+
+def _seed_tier(conn, rule_id, from_qty, factor, sort_order=0):
+    conn.execute(
+        'INSERT INTO piece_rate_rule_tiers '
+        '(tenant_id, rule_id, from_qty, factor, sort_order) VALUES (?, ?, ?, ?, ?)',
+        (TENANT, rule_id, from_qty, factor, sort_order))
+
+
+def test_resolve_unit_price_input_wins(conn):
+    _seed_rule(conn, work_definition_operation_id=11, base_price=5)
+    result = resolve_unit_price(
+        conn, TENANT, {'unit_price': 3.5, 'work_definition_operation_id': 11})
+    assert result['unit_price'] == 3.5
+    assert result['price_origin'] == 'INPUT'
+    assert result['rule_id'] is None
+    assert result['rule_snapshot'] == {'source': 'INPUT', 'price': 3.5}
+
+    # 非正数手工单价不合法，且不得回落规则
+    with pytest.raises(ValueError, match='PIECE_UNIT_PRICE_REQUIRED'):
+        resolve_unit_price(conn, TENANT, {'unit_price': 0, 'work_definition_operation_id': 11})
+
+
+def test_resolve_unit_price_operation_beats_item(conn):
+    operation_rule = _seed_rule(
+        conn, name='工序规则', work_definition_operation_id=11, base_price=5)
+    _seed_rule(conn, name='物料规则', item_id=5, base_price=7)
+    result = resolve_unit_price(conn, TENANT, {
+        'work_definition_operation_id': 11, 'item_id': 5,
+        'work_date': '2026-12-05', 'good_qty': 10})
+    assert result['rule_id'] == operation_rule
+    assert result['unit_price'] == 5.0
+    assert result['price_origin'] == 'RULE'
+    assert result['rule_snapshot']['source'] == 'RULE'
+    assert result['rule_snapshot']['rule_version'] == 1
+    assert result['rule_snapshot']['candidate_count'] == 2
+    assert result['warning_codes'] == []
+
+
+def test_resolve_unit_price_item_fallback(conn):
+    item_rule = _seed_rule(conn, name='物料规则', item_id=5, base_price=7)
+    # 记录无工序、只带物料 → 物料规则兜底（match_rank 1）
+    result = resolve_unit_price(
+        conn, TENANT, {'item_id': 5, 'work_date': '2026-12-05', 'good_qty': 1})
+    assert result['rule_id'] == item_rule
+    assert result['unit_price'] == 7.0
+
+
+def test_resolve_unit_price_org_rule_wins(conn):
+    _seed_rule(conn, name='全局规则', work_definition_operation_id=11, base_price=5)
+    org_rule = _seed_rule(
+        conn, name='组织专属', work_definition_operation_id=11, base_price=6, org_id=9)
+    result = resolve_unit_price(conn, TENANT, {
+        'work_definition_operation_id': 11, 'org_id': 9, 'work_date': '2026-12-05'})
+    assert result['rule_id'] == org_rule
+    assert result['unit_price'] == 6.0
+
+    # 组织专属规则对无组织记录不命中（ORG_MISMATCH），回落全局规则
+    global_rule = conn.execute(
+        "SELECT id FROM piece_rate_rules WHERE name = '全局规则'").fetchone()[0]
+    fallback = resolve_unit_price(conn, TENANT, {
+        'work_definition_operation_id': 11, 'work_date': '2026-12-05'})
+    assert fallback['rule_id'] == global_rule
+
+
+def test_resolve_unit_price_period_not_covered_blocks(conn):
+    _seed_rule(conn, work_definition_operation_id=11, base_price=5,
+               effective_from='2026-12-10 00:00:00')
+    _seed_rule(conn, name='已失效', work_definition_operation_id=11, base_price=6,
+               effective_to='2026-11-30 00:00:00')
+    with pytest.raises(ValueError, match='PIECE_UNIT_PRICE_REQUIRED'):
+        resolve_unit_price(conn, TENANT, {
+            'work_definition_operation_id': 11, 'work_date': '2026-12-05'})
+
+
+def test_resolve_unit_price_draft_rule_blocks(conn):
+    _seed_rule(conn, work_definition_operation_id=11, base_price=5, status='DRAFT')
+    with pytest.raises(ValueError, match='PIECE_UNIT_PRICE_REQUIRED'):
+        resolve_unit_price(conn, TENANT, {
+            'work_definition_operation_id': 11, 'work_date': '2026-12-05'})
+
+
+def test_resolve_unit_price_ambiguous_rule_warns(conn):
+    _seed_rule(conn, name='旧规则', work_definition_operation_id=11, base_price=5,
+               updated_at='2026-12-01 12:00:00')
+    newer = _seed_rule(conn, name='新规则', work_definition_operation_id=11, base_price=6,
+                       updated_at='2026-12-02 12:00:00')
+    result = resolve_unit_price(conn, TENANT, {
+        'work_definition_operation_id': 11, 'work_date': '2026-12-05', 'good_qty': 10})
+    # 优先级并列 → 取最近更新，并打歧义预警
+    assert result['rule_id'] == newer
+    assert WARNING_CODE_RULE_AMBIGUOUS in result['warning_codes']
+    assert result['rule_snapshot']['candidate_count'] == 2
+
+
+def test_explain_price_reports_candidates_and_eliminations(conn):
+    active = _seed_rule(conn, name='生效规则', work_definition_operation_id=11, base_price=5)
+    _seed_rule(conn, name='草稿规则', work_definition_operation_id=11, base_price=6,
+               status='DRAFT')
+    _seed_rule(conn, name='超期规则', work_definition_operation_id=11, base_price=7,
+               effective_to='2026-11-30 00:00:00')
+    result = explain_price(conn, TENANT, {
+        'work_definition_operation_id': 11, 'work_date': '2026-12-05', 'good_qty': 10})
+    assert result['final']['rule_id'] == active
+    assert result['final']['reason'] == 'RULE_MATCHED'
+    assert result['final']['unit_price'] == 5.0
+    assert [c['rule_id'] for c in result['candidates']] == [active]
+    reasons = {item['name']: item['reason'] for item in result['eliminated']}
+    assert reasons == {'草稿规则': 'STATUS_NOT_ACTIVE', '超期规则': 'PERIOD_NOT_COVERED'}
+    assert result['warning_codes'] == []
+
+
+def test_explain_price_without_rule_returns_none(conn):
+    result = explain_price(conn, TENANT, {
+        'work_definition_operation_id': 99, 'work_date': '2026-12-05'})
+    assert result['final'] is None
+    assert 'PIECE_UNIT_PRICE_REQUIRED' in result['warning_codes']
+
+
+# ---------------------------------------------------------------------------
+# 16 阶梯金额与单价快照
+# ---------------------------------------------------------------------------
+
+def test_compute_amount_with_tier_marginal():
+    tiers = [{'from_qty': 800, 'factor': 1.2}]
+    assert compute_amount_with_tier(1000, 1, tiers) == 1040.0
+    assert compute_amount_with_tier(800, 1, tiers) == 800.0
+    assert compute_amount_with_tier(500, 1, tiers) == 500.0
+    assert compute_amount_with_tier(1000, 1) == 1000.0
+    # 多段：≤800 原价、800-1500 ×1.2、1500 以上 ×1.5
+    tiers2 = [{'from_qty': 800, 'factor': 1.2}, {'from_qty': 1500, 'factor': 1.5}]
+    assert compute_amount_with_tier(2000, 1, tiers2) == 2390.0
+
+
+def test_upsert_rule_marginal_snapshot_and_amount(conn):
+    rule_id = _seed_rule(conn, work_definition_operation_id=11, base_price=1,
+                         tier_mode='MARGINAL', version=3,
+                         effective_from='2026-12-01 00:00:00',
+                         effective_to='2026-12-31 23:59:59')
+    _seed_tier(conn, rule_id, 800, 1.2)
+    result = upsert_from_source(conn, TENANT, _payload(
+        unit_price=None, good_qty=1000, work_definition_operation_id=11))
+    assert result['amount'] == 1040.0
+    assert result['price_origin'] == 'RULE'
+    assert result['rule_id'] == rule_id
+
+    row = conn.execute(
+        'SELECT unit_price, rule_version, price_origin, rule_snapshot_json '
+        'FROM piece_rate_records WHERE id=?', (result['record_id'],)).fetchone()
+    assert row[0] == 1.0
+    assert row[1] == 3
+    assert row[2] == 'RULE'
+    snapshot = json.loads(row[3])
+    assert snapshot['source'] == 'RULE'
+    assert snapshot['tier_mode'] == 'MARGINAL'
+    assert snapshot['tiers'] == [{'from_qty': 800.0, 'factor': 1.2, 'sort_order': 0}]
+    assert snapshot['factor'] == 1.2
+
+
+def test_upsert_input_price_writes_input_snapshot(conn):
+    result = upsert_from_source(conn, TENANT, _payload(unit_price=2.5, good_qty=4))
+    assert result['price_origin'] == 'INPUT'
+    assert result['rule_id'] is None
+    snapshot = json.loads(conn.execute(
+        'SELECT rule_snapshot_json FROM piece_rate_records WHERE id=?',
+        (result['record_id'],)).fetchone()[0])
+    assert snapshot == {'source': 'INPUT', 'price': 2.5}
+
+
+def test_confirm_keeps_rule_tier_amount_after_rule_change(conn):
+    rule_id = _seed_rule(conn, work_definition_operation_id=11, base_price=1,
+                         tier_mode='MARGINAL')
+    _seed_tier(conn, rule_id, 800, 1.2)
+    record = upsert_from_source(conn, TENANT, _payload(
+        unit_price=None, good_qty=1000, work_definition_operation_id=11))
+    assert record['amount'] == 1040.0
+
+    # 规则改价不回溯已生成记录：确认期按快照重算仍是 1040
+    conn.execute('UPDATE piece_rate_rules SET base_price = 5 WHERE id = ?', (rule_id,))
+    confirm_records(conn, TENANT, [record['record_id']])
+    amount = conn.execute(
+        'SELECT amount FROM piece_rate_records WHERE id=?',
+        (record['record_id'],)).fetchone()[0]
+    assert amount == 1040.0
+
+
+def test_reverse_copies_price_snapshot(conn):
+    rule_id = _seed_rule(conn, work_definition_operation_id=11, base_price=1,
+                         tier_mode='MARGINAL')
+    _seed_tier(conn, rule_id, 800, 1.2)
+    record = upsert_from_source(conn, TENANT, _payload(
+        unit_price=None, good_qty=1000, work_definition_operation_id=11))
+    confirm_records(conn, TENANT, [record['record_id']])
+    result = reverse_record(conn, TENANT, record['record_id'], '返工')
+    row = conn.execute(
+        'SELECT rule_id, rule_version, price_origin, rule_snapshot_json, amount '
+        'FROM piece_rate_records WHERE id=?', (result['reversal_id'],)).fetchone()
+    assert row[0] == rule_id
+    assert row[1] == 1
+    assert row[2] == 'RULE'
+    assert json.loads(row[3])['source'] == 'RULE'
+    assert row[4] == -1040.0

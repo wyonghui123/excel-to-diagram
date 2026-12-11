@@ -6,7 +6,11 @@
 口径:
   · amount 唯一计算源 = compute_amount(good_qty, unit_price)，4 位小数 ROUND_HALF_UP；
     导入 / API 传入的 amount 一律忽略并覆盖（避免 MES 精度口径差异导致批量失败）。
-  · 单价只读记录上的 unit_price 快照；resolve_unit_price 在 B1 直接返回入参（预留规则解析位）。
+  · 单价只读记录上的 unit_price 快照；建单时 resolve_unit_price 解析规则（工序 > 物料、
+    组织专属 > 全局、有效期不覆盖即不命中），无命中一律 block PIECE_UNIT_PRICE_REQUIRED；
+    解析结果（rule_id / rule_version / price_origin / rule_snapshot_json）随记录冻结，不回溯。
+  · 阶梯（tier_mode=MARGINAL）按 piece_rate_rule_tiers 分段累进：基数段原价、超出段乘 factor，
+    金额唯一入口 compute_amount_with_tier（4 位小数 ROUND_HALF_UP）。
   · origin_key 必填唯一：同键重复推送只更新 DRAFT；CONFIRMED / REVERSED 只读。
   · 冲正 = 原记录置 REVERSED + 生成一条负数 CONFIRMED 行（reversal_of_id 指原记录）；
     一条记录只允许冲正一次，负数行禁止再冲正。
@@ -25,6 +29,7 @@ import uuid
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Optional, Sequence
+from meta.core.coercion import now_str
 
 # 薪资项 / 单位 / 来源类型（与 attendance_payroll_export_service、枚举种子保持一致）
 ITEM_PIECE_RATE_AMOUNT = 'ATT_PIECE_RATE_AMOUNT'
@@ -48,11 +53,23 @@ OT_MODE_HOURLY_RATE = 'HOURLY_RATE'
 # 预警码（与 v526 播种的 piece_rate_warning_code 枚举一致）
 WARNING_CODE_BELOW_MIN_WAGE = 'PIECE_RATE_BELOW_MIN_WAGE'
 WARNING_CODE_QTY_MISMATCH_OPERATION = 'PIECE_QTY_MISMATCH_OPERATION'
+WARNING_CODE_RULE_AMBIGUOUS = 'PIECE_RULE_AMBIGUOUS'
 WARNING_SEVERITY_WARN = 'WARN'
 
-# 报工上限 / 加班倍率错误码
+# 单价来源（piece_rate_price_origin，v526 已播种）
+PRICE_ORIGIN_RULE = 'RULE'
+PRICE_ORIGIN_INPUT = 'INPUT'
+
+# 阶梯模式（piece_rate_tier_mode，v528 播种）
+TIER_MODE_NONE = 'NONE'
+TIER_MODE_MARGINAL = 'MARGINAL'
+
+RULE_STATUS_ACTIVE = 'ACTIVE'
+
+# 报工上限 / 加班倍率 / 单价解析错误码
 ERROR_QTY_EXCEEDS_ASSIGNED = 'PIECE_QTY_EXCEEDS_ASSIGNED'
 ERROR_OT_RATE_MISSING = 'PIECE_OT_RATE_MISSING'
+ERROR_UNIT_PRICE_REQUIRED = 'PIECE_UNIT_PRICE_REQUIRED'
 
 _AMOUNT_QUANT = Decimal('0.0001')
 _RATE_QUANT = Decimal('0.01')
@@ -64,10 +81,6 @@ _OT_RATE_DEFAULT = {
     'REST_DAY': Decimal('2'),
     'HOLIDAY': Decimal('3'),
 }
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _in_clause(values: Sequence[int]) -> str:
@@ -102,7 +115,10 @@ def derive_on_create_hook(data_source, data: Dict[str, Any]) -> Dict[str, Any]:
     """创建期派生（覆盖 API 创建 / Excel 导入两条写路径）。
 
     · origin_key 缺失时生成 `manual:{uuid4}`（幂等键必填，唯一索引兜底去重）；
-    · amount 一律按 good_qty × unit_price 重算，忽略调用方传值（导入列亦被覆盖）。
+    · amount 一律按 good_qty × unit_price 重算，忽略调用方传值（导入列亦被覆盖）；
+    · 手工单价必须留痕：price_origin=INPUT + 快照 {"source":"INPUT","price":x}。
+    规则解析走 :func:`resolve_unit_price`（同步 API / MES 推送路径），
+    创建钩子拿不到规则匹配所需的稳定连接，不做规则命中。
     确认动作会按快照再重算一次，见 :func:`confirm_records`。
     """
     if not isinstance(data, dict):
@@ -111,7 +127,13 @@ def derive_on_create_hook(data_source, data: Dict[str, Any]) -> Dict[str, Any]:
         data['origin_key'] = 'manual:{0}'.format(uuid.uuid4())
     qty = data.get('good_qty')
     price = data.get('unit_price')
-    if qty is not None and price is not None:
+    if price not in (None, ''):
+        data.setdefault('price_origin', PRICE_ORIGIN_INPUT)
+        if not data.get('rule_snapshot_json'):
+            data['rule_snapshot_json'] = json.dumps(
+                {'source': PRICE_ORIGIN_INPUT, 'price': float(Decimal(str(price)))},
+                ensure_ascii=False, sort_keys=True)
+    if qty is not None and price not in (None, ''):
         try:
             data['amount'] = compute_amount(qty, price)
         except (InvalidOperation, ValueError):
@@ -120,19 +142,317 @@ def derive_on_create_hook(data_source, data: Dict[str, Any]) -> Dict[str, Any]:
     return data
 
 
-def resolve_unit_price(payload: Dict[str, Any]) -> float:
-    """解析单价快照。B1 直接返回入参单价；后续接入 piece_rate_rule 时在此扩展。
+def compute_amount_with_tier(good_qty: Any, base_price: Any,
+                             tiers: Optional[Sequence[Dict[str, Any]]] = None) -> float:
+    """阶梯金额计算（分段累进，唯一入口）。
+
+    口径（spec §12.8.2 阶梯）:
+      · tiers 按 from_qty 升序；某段 factor 作用于 [from_qty, 下一段 from_qty) 的数量；
+      · 首个分段起点之前（含 from_qty=0）的数量按 factor=1 计价 —— 即"基数部分原价"；
+      · 例：base_price=1，tiers=[{from_qty:800, factor:1.2}]，qty=1000 → 800×1 + 200×1.2 = 1040；
+      · 结果 4 位小数 ROUND_HALF_UP（与 compute_amount 同口径）。
+    """
+    qty = Decimal(str(good_qty or 0))
+    price = Decimal(str(base_price or 0))
+    if qty <= 0 or not tiers:
+        return float((qty * price).quantize(_AMOUNT_QUANT, rounding=ROUND_HALF_UP))
+
+    points = sorted(
+        ((Decimal(str(t.get('from_qty') or 0)), Decimal(str(t.get('factor') or 1)))
+         for t in tiers),
+        key=lambda item: item[0],
+    )
+
+    total = Decimal('0')
+    lower = Decimal('0')
+    factor = Decimal('1')
+    for start, seg_factor in points:
+        if start <= 0:
+            factor = seg_factor
+            continue
+        if start >= qty:
+            break
+        total += (start - lower) * price * factor
+        lower = start
+        factor = seg_factor
+    total += (qty - lower) * price * factor
+    return float(total.quantize(_AMOUNT_QUANT, rounding=ROUND_HALF_UP))
+
+
+def _load_rule_rows(conn: sqlite3.Connection, tenant_id: int) -> List[Dict[str, Any]]:
+    """读取租户下全部计件规则（含非 ACTIVE，供 explain 标注淘汰原因）。"""
+    cur = conn.execute(
+        'SELECT * FROM piece_rate_rules WHERE tenant_id = ? ORDER BY id',
+        (tenant_id,),
+    )
+    cols = [d[0] for d in cur.description]
+    return [dict(zip(cols, row)) for row in cur.fetchall()]
+
+
+def _date_str(value: Any) -> Optional[str]:
+    if value in (None, ''):
+        return None
+    return str(value)[:10]
+
+
+def _match_rules(conn: sqlite3.Connection, tenant_id: int,
+                 payload: Dict[str, Any],
+                 work_date: Any) -> Dict[str, Any]:
+    """规则匹配（不抛错）：返回 {candidates, eliminated, warning_codes}。
+
+    排序键: 工序命中(match_rank 0) > 物料命中(1) → 组织专属(0) > 全局(1)
+            → priority 升序 → updated_at 降序（最新优先）。
+    歧义: 前两名在 (match_rank, org_rank, priority) 全部并列时打 PIECE_RULE_AMBIGUOUS。
+    """
+    operation_id = payload.get('work_definition_operation_id')
+    item_id = payload.get('item_id')
+    org_id = payload.get('org_id')
+    wd = _date_str(work_date)
+
+    candidates: List[Dict[str, Any]] = []
+    eliminated: List[Dict[str, Any]] = []
+
+    for rule in _load_rule_rows(conn, tenant_id):
+        rule_id = int(rule['id'])
+        reason = None
+        match_rank = None
+
+        if str(rule.get('status')) != RULE_STATUS_ACTIVE:
+            reason = 'STATUS_NOT_ACTIVE'
+        elif operation_id not in (None, '') and rule.get('work_definition_operation_id') not in (None, ''):
+            if int(rule['work_definition_operation_id']) == int(operation_id):
+                match_rank = 0
+            else:
+                reason = 'TARGET_MISMATCH'
+        elif item_id not in (None, '') and rule.get('item_id') not in (None, ''):
+            # 工序规则（规则带工序但记录无工序）不参与物料兜底；物料规则才可兜底
+            if rule.get('work_definition_operation_id') in (None, ''):
+                if int(rule['item_id']) == int(item_id):
+                    match_rank = 1
+                else:
+                    reason = 'TARGET_MISMATCH'
+            else:
+                reason = 'TARGET_MISMATCH'
+        else:
+            reason = 'TARGET_MISMATCH'
+
+        rule_org = rule.get('org_id')
+        org_rank = None
+        if reason is None:
+            if rule_org in (None, ''):
+                org_rank = 1
+            elif org_id not in (None, '') and int(rule_org) == int(org_id):
+                org_rank = 0
+            else:
+                reason = 'ORG_MISMATCH'
+
+        if reason is None and wd:
+            effective_from = _date_str(rule.get('effective_from'))
+            effective_to = _date_str(rule.get('effective_to'))
+            if effective_from and effective_from > wd:
+                reason = 'PERIOD_NOT_COVERED'
+            elif effective_to and effective_to < wd:
+                reason = 'PERIOD_NOT_COVERED'
+
+        if reason is not None:
+            eliminated.append({
+                'rule_id': rule_id,
+                'name': rule.get('name'),
+                'reason': reason,
+            })
+            continue
+
+        candidates.append({
+            'rule_id': rule_id,
+            'name': rule.get('name'),
+            'base_price': float(rule.get('base_price') or 0),
+            'tier_mode': str(rule.get('tier_mode') or TIER_MODE_NONE),
+            'version': int(rule.get('version') or 1),
+            'priority': int(rule.get('priority') or 0),
+            'updated_at': str(rule.get('updated_at') or ''),
+            'match_rank': int(match_rank),
+            'org_rank': int(org_rank),
+        })
+
+    candidates.sort(key=lambda c: (
+        c['match_rank'], c['org_rank'], c['priority'],
+        _negated_timestamp(c['updated_at']), c['rule_id'],
+    ))
+
+    warning_codes: List[str] = []
+    if len(candidates) >= 2:
+        head, second = candidates[0], candidates[1]
+        if (head['match_rank'], head['org_rank'], head['priority']) == (
+                second['match_rank'], second['org_rank'], second['priority']):
+            warning_codes.append(WARNING_CODE_RULE_AMBIGUOUS)
+
+    return {
+        'candidates': candidates,
+        'eliminated': eliminated,
+        'warning_codes': warning_codes,
+    }
+
+
+def _negated_timestamp(value: str) -> int:
+    """updated_at 降序排序键（解析失败按 0 处理，不阻断匹配）。"""
+    try:
+        return -int(datetime.strptime(value, '%Y-%m-%d %H:%M:%S').timestamp())
+    except (TypeError, ValueError):
+        return 0
+
+
+def _load_rule_tiers(conn: sqlite3.Connection, tenant_id: int,
+                     rule_id: int) -> List[Dict[str, Any]]:
+    rows = conn.execute(
+        'SELECT from_qty, factor, sort_order FROM piece_rate_rule_tiers '
+        'WHERE tenant_id = ? AND rule_id = ? ORDER BY from_qty',
+        (tenant_id, rule_id),
+    ).fetchall()
+    return [
+        {'from_qty': float(row[0] or 0), 'factor': float(row[1] or 0),
+         'sort_order': int(row[2] or 0)}
+        for row in rows
+    ]
+
+
+def _factor_at_qty(good_qty: Any, tiers: Sequence[Dict[str, Any]]) -> float:
+    """当前数量对应的边际 factor（无阶梯命中则 1）。"""
+    qty = Decimal(str(good_qty or 0))
+    factor = Decimal('1')
+    for tier in sorted(tiers, key=lambda t: Decimal(str(t.get('from_qty') or 0))):
+        if Decimal(str(tier.get('from_qty') or 0)) <= qty:
+            factor = Decimal(str(tier.get('factor') or 1))
+    return float(factor)
+
+
+def resolve_unit_price(conn: sqlite3.Connection, tenant_id: int,
+                       payload: Dict[str, Any],
+                       work_date: Any = None,
+                       good_qty: Any = None) -> Dict[str, Any]:
+    """解析单价并生成快照（唯一解析入口）。
+
+    优先级（spec §12.8.2）:
+      1. 入参显式 unit_price → 手工单价，price_origin=INPUT（留痕 {"source":"INPUT"}）；
+      2. 规则命中：工序匹配 > 物料匹配 → 组织专属 > 全局 → priority 升序 → 最新更新；
+      3. 无命中 → block `PIECE_UNIT_PRICE_REQUIRED`（绝不静默兜底）。
+
+    Returns:
+        {unit_price, price_origin, rule_id, rule_version, factor, tier_mode,
+         tiers, rule_snapshot, warning_codes}
 
     Raises:
         ValueError: PIECE_UNIT_PRICE_REQUIRED
     """
+    wd = _date_str(work_date if work_date not in (None, '') else payload.get('work_date'))
     raw = payload.get('unit_price')
-    if raw in (None, ''):
-        raise ValueError('PIECE_UNIT_PRICE_REQUIRED')
-    price = Decimal(str(raw))
-    if price <= 0:
-        raise ValueError('PIECE_UNIT_PRICE_REQUIRED')
-    return float(price)
+    if raw not in (None, ''):
+        price = Decimal(str(raw))
+        if price <= 0:
+            raise ValueError(ERROR_UNIT_PRICE_REQUIRED)
+        return {
+            'unit_price': float(price),
+            'price_origin': PRICE_ORIGIN_INPUT,
+            'rule_id': None,
+            'rule_version': None,
+            'factor': 1.0,
+            'tier_mode': TIER_MODE_NONE,
+            'tiers': [],
+            'rule_snapshot': {
+                'source': PRICE_ORIGIN_INPUT,
+                'price': float(price),
+            },
+            'warning_codes': [],
+        }
+
+    matched = _match_rules(conn, tenant_id, payload, wd)
+    if not matched['candidates']:
+        raise ValueError(ERROR_UNIT_PRICE_REQUIRED)
+
+    chosen = matched['candidates'][0]
+    tiers: List[Dict[str, Any]] = []
+    factor = 1.0
+    if chosen['tier_mode'] == TIER_MODE_MARGINAL:
+        tiers = _load_rule_tiers(conn, tenant_id, chosen['rule_id'])
+        factor = _factor_at_qty(good_qty if good_qty is not None else payload.get('good_qty'), tiers)
+
+    snapshot: Dict[str, Any] = {
+        'source': PRICE_ORIGIN_RULE,
+        'rule_id': chosen['rule_id'],
+        'rule_version': chosen['version'],
+        'base_price': chosen['base_price'],
+        'price': chosen['base_price'],
+        'tier_mode': chosen['tier_mode'],
+        'factor': factor,
+        'tiers': tiers,
+        'candidate_count': len(matched['candidates']),
+        'work_definition_operation_id': payload.get('work_definition_operation_id'),
+        'item_id': payload.get('item_id'),
+        'org_id': payload.get('org_id'),
+        'work_date': wd,
+    }
+    return {
+        'unit_price': chosen['base_price'],
+        'price_origin': PRICE_ORIGIN_RULE,
+        'rule_id': chosen['rule_id'],
+        'rule_version': chosen['version'],
+        'factor': factor,
+        'tier_mode': chosen['tier_mode'],
+        'tiers': tiers,
+        'rule_snapshot': snapshot,
+        'warning_codes': matched['warning_codes'],
+    }
+
+
+def explain_price(conn: sqlite3.Connection, tenant_id: int,
+                  payload: Dict[str, Any], work_date: Any = None) -> Dict[str, Any]:
+    """单价解析解释器（只读）：候选规则 / 淘汰原因 / 最终单价。
+
+    与 :func:`resolve_unit_price` 同源匹配，但无命中不抛错，供前端"为什么是这个价"排查。
+    """
+    wd = _date_str(work_date if work_date not in (None, '') else payload.get('work_date'))
+    matched = _match_rules(conn, tenant_id, payload, wd)
+    warning_codes = list(matched['warning_codes'])
+    final: Optional[Dict[str, Any]] = None
+
+    raw = payload.get('unit_price')
+    if raw not in (None, ''):
+        price = Decimal(str(raw))
+        final = {
+            'unit_price': float(price),
+            'price_origin': PRICE_ORIGIN_INPUT,
+            'rule_id': None,
+            'rule_version': None,
+            'factor': 1.0,
+            'tier_mode': TIER_MODE_NONE,
+            'reason': 'INPUT_PRICE',
+        }
+    elif matched['candidates']:
+        chosen = matched['candidates'][0]
+        tiers: List[Dict[str, Any]] = []
+        factor = 1.0
+        if chosen['tier_mode'] == TIER_MODE_MARGINAL:
+            tiers = _load_rule_tiers(conn, tenant_id, chosen['rule_id'])
+            factor = _factor_at_qty(payload.get('good_qty'), tiers)
+        final = {
+            'unit_price': chosen['base_price'],
+            'price_origin': PRICE_ORIGIN_RULE,
+            'rule_id': chosen['rule_id'],
+            'rule_version': chosen['version'],
+            'factor': factor,
+            'tier_mode': chosen['tier_mode'],
+            'tiers': tiers,
+            'reason': 'RULE_MATCHED',
+        }
+    else:
+        warning_codes.append(ERROR_UNIT_PRICE_REQUIRED)
+
+    return {
+        'work_date': wd,
+        'final': final,
+        'candidates': matched['candidates'],
+        'eliminated': matched['eliminated'],
+        'warning_codes': warning_codes,
+    }
 
 
 def _resolve_minutes(conn: sqlite3.Connection, tenant_id: int,
@@ -201,9 +521,12 @@ def upsert_from_source(conn: sqlite3.Connection, tenant_id: int,
     if defect_qty < 0:
         raise ValueError('PIECE_DEFECT_QTY_INVALID')
 
-    unit_price = resolve_unit_price(payload)
-    amount = compute_amount(good_qty, unit_price)
+    resolution = resolve_unit_price(conn, tenant_id, payload, work_date, good_qty)
+    unit_price = resolution['unit_price']
+    amount = compute_amount_with_tier(good_qty, unit_price, resolution['tiers'])
     minutes = _resolve_minutes(conn, tenant_id, payload)
+    rule_snapshot_json = json.dumps(
+        resolution['rule_snapshot'], ensure_ascii=False, sort_keys=True, default=str)
 
     values = {
         'employee_id': int(employee_id),
@@ -220,6 +543,10 @@ def upsert_from_source(conn: sqlite3.Connection, tenant_id: int,
         'unit_price': unit_price,
         'amount': amount,
         'minutes': minutes,
+        'rule_id': resolution['rule_id'],
+        'rule_version': resolution['rule_version'],
+        'price_origin': resolution['price_origin'],
+        'rule_snapshot_json': rule_snapshot_json,
     }
 
     existing = conn.execute(
@@ -227,7 +554,7 @@ def upsert_from_source(conn: sqlite3.Connection, tenant_id: int,
         'WHERE tenant_id = ? AND origin_key = ? LIMIT 1',
         (tenant_id, origin_key),
     ).fetchone()
-    now = _now()
+    now = now_str()
     if existing is not None:
         record_id, status = int(existing[0]), str(existing[1])
         if status == STATUS_CONFIRMED:
@@ -239,34 +566,45 @@ def upsert_from_source(conn: sqlite3.Connection, tenant_id: int,
             'employee_id = ?, work_date = ?, org_id = ?, item_id = ?, '
             'process_code = ?, work_order_id = ?, work_order_operation_id = ?, '
             'time_entry_id = ?, source_type = ?, good_qty = ?, defect_qty = ?, '
-            'unit_price = ?, amount = ?, minutes = ?, updated_at = ? '
+            'unit_price = ?, amount = ?, minutes = ?, rule_id = ?, '
+            'rule_version = ?, price_origin = ?, rule_snapshot_json = ?, updated_at = ? '
             'WHERE tenant_id = ? AND id = ?',
             (values['employee_id'], values['work_date'], values['org_id'],
              values['item_id'], values['process_code'], values['work_order_id'],
              values['work_order_operation_id'], values['time_entry_id'],
              values['source_type'], values['good_qty'], values['defect_qty'],
-             values['unit_price'], values['amount'], values['minutes'], now,
-             tenant_id, record_id),
+             values['unit_price'], values['amount'], values['minutes'],
+             values['rule_id'], values['rule_version'], values['price_origin'],
+             values['rule_snapshot_json'], now, tenant_id, record_id),
         )
         return {'record_id': record_id, 'created': False,
-                'status': status, 'amount': amount}
+                'status': status, 'amount': amount,
+                'unit_price': unit_price, 'price_origin': resolution['price_origin'],
+                'rule_id': resolution['rule_id'],
+                'warning_codes': resolution['warning_codes']}
 
     cur = conn.execute(
         'INSERT INTO piece_rate_records '
         '(tenant_id, employee_id, work_date, org_id, item_id, process_code, '
         ' work_order_id, work_order_operation_id, time_entry_id, source_type, '
         ' origin_key, good_qty, defect_qty, unit_price, amount, minutes, status, '
+        ' rule_id, rule_version, price_origin, rule_snapshot_json, '
         ' created_at, updated_at) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         (tenant_id, values['employee_id'], values['work_date'], values['org_id'],
          values['item_id'], values['process_code'], values['work_order_id'],
          values['work_order_operation_id'], values['time_entry_id'],
          values['source_type'], origin_key, values['good_qty'],
          values['defect_qty'], values['unit_price'], values['amount'],
-         values['minutes'], STATUS_DRAFT, now, now),
+         values['minutes'], STATUS_DRAFT, values['rule_id'],
+         values['rule_version'], values['price_origin'],
+         values['rule_snapshot_json'], now, now),
     )
     return {'record_id': int(cur.lastrowid), 'created': True,
-            'status': STATUS_DRAFT, 'amount': amount}
+            'status': STATUS_DRAFT, 'amount': amount,
+            'unit_price': unit_price, 'price_origin': resolution['price_origin'],
+            'rule_id': resolution['rule_id'],
+            'warning_codes': resolution['warning_codes']}
 
 
 def _assigned_qty(conn: sqlite3.Connection, tenant_id: int,
@@ -326,6 +664,21 @@ def _check_qty_limit(conn: sqlite3.Connection, tenant_id: int,
     return receipt
 
 
+def _recompute_amount(record: Dict[str, Any]) -> float:
+    """按记录快照重算金额（确认时校验一次；阶梯记录按快照分段走累进）。"""
+    tiers: Sequence[Dict[str, Any]] = ()
+    snapshot_raw = record.get('rule_snapshot_json')
+    if snapshot_raw:
+        try:
+            snapshot = json.loads(snapshot_raw)
+        except (TypeError, ValueError):
+            snapshot = {}
+        if snapshot.get('tier_mode') == TIER_MODE_MARGINAL:
+            tiers = snapshot.get('tiers') or ()
+    return compute_amount_with_tier(
+        record.get('good_qty'), record.get('unit_price'), tiers)
+
+
 def confirm_records(conn: sqlite3.Connection, tenant_id: int,
                     ids: Iterable[int]) -> Dict[str, Any]:
     """批量确认（DRAFT → CONFIRMED），确认时按快照重算一次金额。
@@ -337,7 +690,7 @@ def confirm_records(conn: sqlite3.Connection, tenant_id: int,
     record_ids = [int(i) for i in ids]
     if not record_ids:
         raise ValueError('PIECE_RECORD_IDS_REQUIRED')
-    now = _now()
+    now = now_str()
     confirmed = 0
     for record_id in record_ids:
         record = _load_record(conn, tenant_id, record_id)
@@ -346,7 +699,7 @@ def confirm_records(conn: sqlite3.Connection, tenant_id: int,
         if str(record['status']) != STATUS_DRAFT:
             raise ValueError('PIECE_RECORD_NOT_DRAFT')
         _check_qty_limit(conn, tenant_id, record)
-        amount = compute_amount(record['good_qty'], record['unit_price'])
+        amount = _recompute_amount(record)
         conn.execute(
             'UPDATE piece_rate_records SET status = ?, amount = ?, updated_at = ? '
             'WHERE tenant_id = ? AND id = ?',
@@ -394,7 +747,7 @@ def reverse_record(conn: sqlite3.Connection, tenant_id: int, record_id: int,
 
     _ensure_not_locked(conn, tenant_id, int(record_id))
 
-    now = _now()
+    now = now_str()
     conn.execute(
         'UPDATE piece_rate_records SET status = ?, updated_at = ? '
         'WHERE tenant_id = ? AND id = ?',
@@ -405,19 +758,23 @@ def reverse_record(conn: sqlite3.Connection, tenant_id: int, record_id: int,
     cur = conn.execute(
         'INSERT INTO piece_rate_records '
         '(tenant_id, employee_id, work_date, org_id, item_id, process_code, '
-        ' work_order_id, time_entry_id, source_type, origin_key, good_qty, '
-        ' defect_qty, unit_price, amount, minutes, status, reversal_of_id, '
+        ' work_order_id, work_order_operation_id, time_entry_id, source_type, '
+        ' origin_key, good_qty, defect_qty, unit_price, amount, minutes, status, '
+        ' rule_id, rule_version, price_origin, rule_snapshot_json, reversal_of_id, '
         ' created_at, updated_at) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         (tenant_id, record['employee_id'], record['work_date'], record['org_id'],
          record['item_id'], record['process_code'], record['work_order_id'],
-         record['time_entry_id'], record['source_type'],
+         record.get('work_order_operation_id'), record['time_entry_id'],
+         record['source_type'],
          'reversal:%s' % record_id,
          -float(record['good_qty'] or 0),
          -float(record['defect_qty'] or 0),
          record['unit_price'], -float(record['amount'] or 0),
          int(minutes) if minutes is not None else None,
-         STATUS_CONFIRMED, int(record_id), now, now),
+         STATUS_CONFIRMED, record.get('rule_id'), record.get('rule_version'),
+         record.get('price_origin') or PRICE_ORIGIN_INPUT,
+         record.get('rule_snapshot_json'), int(record_id), now, now),
     )
     return {'reversal_id': int(cur.lastrowid), 'new_status': STATUS_REVERSED,
             'already_applied': False, 'reason': str(reason).strip()}

@@ -480,6 +480,147 @@ fields:
       fieldGroup: 产量与单价
       fieldGroupPosition: 130
 
+  - id: price_origin
+    name: 单价来源
+    type: string
+    db_column: price_origin
+    required: true
+    max_length: 16
+    default: INPUT
+    description: 单价来源（piece_rate_price_origin）；RULE=规则解析，INPUT=手工/入参
+    enum_values:
+      - value: RULE
+        label: 规则解析
+        color: primary
+      - value: INPUT
+        label: 手工录入
+        color: info
+        is_initial: true
+    value_help:
+      source:
+        type: enum
+        enum_type_id: piece_rate_price_origin
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 单价快照来源
+      filterable: true
+      filter_type: enum
+      filter_label: 单价来源
+      filter_scope: local
+    ui:
+      widget: select
+      readonly: true
+      editable: false
+      fieldGroup: 单价来源
+      fieldGroupPosition: 150
+
+  - id: rule_id
+    name: 计件规则
+    type: integer
+    db_column: rule_id
+    nullable: true
+    description: 命中的计件单价规则（手工单价为空）
+    semantics:
+      meaning: 计件规则引用
+      display:
+        type: association
+        target_type: piece_rate_rule
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: piece_rate_rule
+        value_field: id
+        display_field: name
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{name}"
+        columns:
+          - field: name
+            label: 规则名称
+            width: 200
+          - field: base_price
+            label: 基础单价
+            width: 120
+    ui:
+      widget: select
+      relation: piece_rate_rule
+      readonly: true
+      editable: false
+      clearable: true
+      fieldGroup: 单价来源
+      fieldGroupPosition: 160
+      hidden_in_list: true
+
+  - id: rule_version
+    name: 规则版本
+    type: integer
+    db_column: rule_version
+    nullable: true
+    description: 命中规则的版本号（快照冻结；历史不回溯）
+    constraints:
+      - type: numeric_range
+        gte: 1
+        decimal_places: 0
+    semantics:
+      meaning: 命中规则的版本号
+      readonly_always: true
+      data_category: number
+    ui:
+      widget: number
+      readonly: true
+      editable: false
+      fieldGroup: 单价来源
+      fieldGroupPosition: 170
+      hidden_in_list: true
+
+  - id: rule_snapshot_json
+    name: 单价解析快照
+    type: json
+    db_column: rule_snapshot_json
+    nullable: true
+    description: 单价解析快照；INPUT={"source":"INPUT","price":x}，RULE 含命中输入/分段/候选数
+    semantics:
+      meaning: 单价解析快照
+      json_contract:
+        type: object
+        properties:
+          source:
+            type: string
+          price:
+            type: decimal
+          rule_id:
+            type: integer
+          rule_version:
+            type: integer
+          base_price:
+            type: decimal
+          tier_mode:
+            type: string
+          factor:
+            type: decimal
+          candidate_count:
+            type: integer
+    ui:
+      widget: textarea
+      readonly: true
+      editable: false
+      fieldGroup: 单价来源
+      fieldGroupPosition: 180
+      hidden_in_list: true
+
   - id: minutes
     name: 工序工时
     type: integer
@@ -668,6 +809,10 @@ ui_view_config:
         width: 120
         filterable: true
         filter_type: select
+      - field: price_origin
+        width: 110
+        filterable: true
+        filter_type: select
       - field: status
         width: 110
         filterable: true
@@ -717,6 +862,10 @@ ui_view_config:
         type: fields
         fields: [employee_id, work_date, item_id, process_code,
                  good_qty, defect_qty, unit_price, amount, minutes]
+      - id: price_origin
+        label: 单价来源
+        type: fields
+        fields: [price_origin, rule_id, rule_version, rule_snapshot_json]
       - id: source
         label: 来源
         type: fields

@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-12 07:18:28.117578
+-- 生成时间: 2026-12-12 07:37:31.546678
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -6028,6 +6028,10 @@ CREATE TABLE IF NOT EXISTS piece_rate_records (
     defect_qty REAL NOT NULL DEFAULT 0,
     unit_price REAL NOT NULL,
     amount REAL NOT NULL,
+    price_origin VARCHAR(16) NOT NULL DEFAULT 'INPUT' CHECK (price_origin IN ('RULE', 'INPUT')),
+    rule_id INTEGER,
+    rule_version INTEGER,
+    rule_snapshot_json TEXT,
     minutes INTEGER,
     status VARCHAR(16) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'CONFIRMED', 'REVERSED')),
     reversal_of_id INTEGER,
@@ -6041,6 +6045,46 @@ CREATE TABLE IF NOT EXISTS piece_rate_records (
     FOREIGN KEY (work_order_id) REFERENCES work_orders(id),
     FOREIGN KEY (work_order_operation_id) REFERENCES work_order_operations(id),
     FOREIGN KEY (time_entry_id) REFERENCES time_entries(id)
+)
+
+-- 计件单价规则: 计件单价规则（工序优先 > 物料，组织优先，有效期不覆盖即不命中；阶梯按件分段计价）
+CREATE TABLE IF NOT EXISTS piece_rate_rules (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name VARCHAR(128) NOT NULL,
+    work_definition_operation_id INTEGER,
+    item_id INTEGER,
+    process_code VARCHAR(64),
+    base_price REAL NOT NULL,
+    tier_mode VARCHAR(16) NOT NULL DEFAULT 'NONE' CHECK (tier_mode IN ('NONE', 'MARGINAL')),
+    priority INTEGER NOT NULL DEFAULT 100,
+    version INTEGER NOT NULL DEFAULT 1,
+    effective_from DATETIME,
+    effective_to DATETIME,
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'ACTIVE', 'ARCHIVED')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (work_definition_operation_id) REFERENCES work_definition_operations(id),
+    FOREIGN KEY (item_id) REFERENCES items(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 计件单价阶梯: 计件规则的阶梯分段（仅 MARGINAL 模式生效；超出分段按 factor 乘算）
+CREATE TABLE IF NOT EXISTS piece_rate_rule_tiers (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    rule_id INTEGER NOT NULL,
+    from_qty REAL NOT NULL,
+    factor REAL NOT NULL DEFAULT 1,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (rule_id) REFERENCES piece_rate_rules(id)
 )
 
 -- 岗位: 岗位主数据（HCM），任职与权限集绑定的锚点
@@ -12808,6 +12852,22 @@ CREATE INDEX IF NOT EXISTS idx_piece_rate_employee_date ON piece_rate_records(em
 CREATE INDEX IF NOT EXISTS idx_piece_rate_work_order ON piece_rate_records(work_order_id)
 CREATE INDEX IF NOT EXISTS idx_piece_rate_records_tenant ON piece_rate_records(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_piece_rate_records_uid ON piece_rate_records(uid)
+
+-- Indexes for 计件单价规则
+CREATE INDEX IF NOT EXISTS idx_piece_rate_rules_work_definition_operation_id ON piece_rate_rules(work_definition_operation_id)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_rules_item_id ON piece_rate_rules(item_id)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_rules_org_id ON piece_rate_rules(org_id)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_rules_operation ON piece_rate_rules(work_definition_operation_id, status)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_rules_item ON piece_rate_rules(item_id, status)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_rules_org ON piece_rate_rules(org_id, status)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_rules_name ON piece_rate_rules(name)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_rules_priority ON piece_rate_rules(priority)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_rules_tenant ON piece_rate_rules(tenant_id)
+
+-- Indexes for 计件单价阶梯
+CREATE UNIQUE INDEX IF NOT EXISTS uq_piece_rate_rule_tier_rule_from ON piece_rate_rule_tiers(tenant_id, rule_id, from_qty)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_rule_tiers_rule_sort ON piece_rate_rule_tiers(rule_id, sort_order)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_rule_tiers_tenant ON piece_rate_rule_tiers(tenant_id)
 
 -- Indexes for 岗位
 CREATE UNIQUE INDEX IF NOT EXISTS idx_position_code ON position(tenant_id, code)
