@@ -1669,6 +1669,13 @@ def _slow_files_from_profile(path):
         for k, v in raw.items()
         if isinstance(v, (int, float)) and v > 0
     }
+    # [TEST-EFF P0-3] performance/ 走 --perf 独立车道 (入口已 --ignore), 不参与
+    # slow 判定。否则 4 个 40~200s 的 perf 文件会吃掉 Top-N 名额, 把真正需要
+    # 分道的集成文件挤出清单; 且它们出现在 --slow 里属于白跑 (被 ignore 掉)。
+    measured = {
+        rel: seconds for rel, seconds in measured.items()
+        if not rel.startswith('meta/tests/performance/')
+    }
     slow = {rel for rel, seconds in measured.items()
             if seconds >= _SLOW_DURATION_THRESHOLD}
     for rel, _ in sorted(measured.items(), key=lambda kv: kv[1],

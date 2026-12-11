@@ -123,6 +123,24 @@ def _max_workers() -> int:
     return max(1, min(8, n))
 
 
+def _slow_workers() -> int:
+    """--slow 车道并行度 (TEST_MAX_WORKERS_SLOW, 默认 2)。
+
+    [TEST-EFF P0-3] 慢车道 4 worker 曾在跑到 99.8% (13142/13165) 后 600s 无任何
+    进度被卡死看门狗终止 —— 尾部 23 个用例并非真卡死: 逐个单进程复跑均为
+    15~35s 通过。根因是 4 个 worker 同时抢真实 create_app / 全量迁移 / 同一个
+    sqlite 库造成的锁等待, 越是长文件越容易被拖住。
+    同时, 同一批文件 4 worker 全量画像 95.2s 的 test_import_export_export_api
+    串行实测仅 24.5s (争用把单文件耗时放大近 4 倍), 低成本文件在 4 worker 下
+    排名被系统性虚高。故慢车道默认降到 2 worker: 争用减半, 尾部不再堆积。
+    """
+    try:
+        n = int(os.environ.get('TEST_MAX_WORKERS_SLOW', '2'))
+    except ValueError:
+        n = 2
+    return max(1, min(8, n))
+
+
 def _tree_rss_mb(root_pid: int) -> int:
     """统计 pytest 进程树 RSS(MB); psutil 缺失或进程已退出返回 -1 (不熔断)。"""
     try:
@@ -170,7 +188,7 @@ def build_pytest_cmd(args) -> list:
         # [TEST-EFF P0-2] 重文件独立车道: 全量里 53 个 >=20s 文件占 44% 时间, 与常规文件
         # 同池跑时 --dist=loadfile 的尾部会被单个重文件拖住 (实测 4 worker 跑到 99.9%
         # 后停滞 13 分钟)。拆成 --fast / --slow 两段, 各自独立并行、独立出结果。
-        cmd += [str(TEST_DIR), '-n', str(_max_workers()), '-q', '--tb=short',
+        cmd += [str(TEST_DIR), '-n', str(_slow_workers()), '-q', '--tb=short',
                 '-m', 'slow', f'--durations={args.durations}',
                 f'--ignore={PERF_DIR}']
     elif args.fast:
