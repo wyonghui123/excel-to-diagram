@@ -864,6 +864,16 @@ field_policies:
     when: {state: [cancelled]}
     effect: readonly
 
+# [CAP-32] R-TO-5：下达后头字段冻结（变更感知）；状态口径 = 本单 status。
+field_freezes:
+  - id: transfer_order_header_locked_after_release
+    fields: [document_type_id, transfer_date, from_org_id, to_org_id,
+             legal_entity_id]
+    when:
+      state: [released, closed, cancelled, reversed]
+    effect: readonly
+    rule: TO_FIELD_IMMUTABLE
+
 transitions:
   - action: release
     from: [draft]

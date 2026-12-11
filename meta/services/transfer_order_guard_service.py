@@ -38,6 +38,7 @@ from meta.services.transfer_order_service import (
     TransferOrderError,
     resolve_tolerance_ratio,
 )
+from meta.core.field_freeze import assert_unlocked, policies_for
 from meta.core.guard_support import is_blank as _blank, as_status as _status
 
 logger = logging.getLogger(__name__)
@@ -89,11 +90,8 @@ _MAX_ORG_DEPTH = 50
 LEVEL_HEADER = 'header'
 LEVEL_LINE = 'line'
 
-#: released 后冻结的头字段（R-TO-5）
-_FROZEN_HEADER_FIELDS = (
-    'document_type_id', 'transfer_date', 'from_org_id', 'to_org_id',
-    'legal_entity_id')
-
+#: released 后冻结的头字段已声明化（真源 = transfer_order.yaml `field_freezes`
+#: › transfer_order_header_locked_after_release），本模块只消费。
 #: 行号递增步长（spec §3.2：10 / 20 / 30 …）
 LINE_NO_STEP = 10
 
@@ -224,11 +222,15 @@ class TransferOrderGuardService(ServiceGuard):
                 '调拨单已处于终态 %s，禁止修改' % old_status,
                 field_name='status', rule='TO_TERMINAL_IMMUTABLE')
         if old_status != STATUS_DRAFT:
-            for field in _FROZEN_HEADER_FIELDS:
-                if field in patch and patch.get(field) != old.get(field):
-                    raise TransferOrderError(
-                        '调拨单已下达，字段 %s 不可修改' % field,
-                        field_name=field, rule='TO_FIELD_IMMUTABLE')
+            # R-TO-5：冻结字段真源 = transfer_order.yaml `field_freezes`
+            assert_unlocked(
+                patch, old,
+                policies=policies_for(
+                    'transfer_order', rule='TO_FIELD_IMMUTABLE'),
+                context={'state': old_status},
+                error_factory=lambda field, rule: TransferOrderError(
+                    '调拨单已下达，字段 %s 不可修改' % field,
+                    field_name=field, rule=rule or 'TO_FIELD_IMMUTABLE'))
 
         # 状态只能由 release / cancel / close 动作改变
         if 'status' in patch:
