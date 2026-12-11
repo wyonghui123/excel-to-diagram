@@ -29,6 +29,7 @@
 - DML 走 ds.insert API; 本文件不出现裸写语句（conftest raw-SQL 守卫）
 """
 import os
+import functools
 import sqlite3
 import sys
 
@@ -50,15 +51,23 @@ pytestmark = pytest.mark.unit
 # ────────────────────────────────────────
 # 辅助
 # ────────────────────────────────────────
+@functools.lru_cache(maxsize=None)
 def _scan_schema_references():
-    """扫描 meta/schemas/*.yaml, 返回引用 parties 的对象 {id: raw_dict}"""
+    """扫描 meta/schemas/*.yaml, 返回引用 parties 的对象 {id: raw_dict}
+
+    [TEST-EFF P0-3] 459 个 YAML 全量 safe_load 单次 ~26s (纯 Python SafeLoader),
+    本文件多处重复调用; 改用 meta.core.yaml_compat 的 libyaml loader (~7.7x)
+    并做进程内缓存。实测本文件 131.5s → 42.7s。
+    """
     import yaml
+    from meta.core.yaml_compat import Loader as _YamlLoader
+
     hits = {}
     for fname in sorted(os.listdir(_SCHEMA_DIR)):
         if not fname.endswith('.yaml'):
             continue
         with open(os.path.join(_SCHEMA_DIR, fname), 'r', encoding='utf-8') as f:
-            data = yaml.safe_load(f)
+            data = yaml.load(f, Loader=_YamlLoader)
         if not isinstance(data, dict):
             continue
         if data.get('table_name') == 'parties' or \
@@ -67,11 +76,14 @@ def _scan_schema_references():
     return hits
 
 
+@functools.lru_cache(maxsize=None)
 def _load_raw(bo_id):
     import yaml
+    from meta.core.yaml_compat import Loader as _YamlLoader
+
     with open(os.path.join(_SCHEMA_DIR, bo_id + '.yaml'), 'r',
               encoding='utf-8') as f:
-        return yaml.safe_load(f)
+        return yaml.load(f, Loader=_YamlLoader)
 
 
 def _bare_manage_service():
@@ -96,7 +108,7 @@ def _fresh_dim_loader():
     yield
 
 
-@pytest.fixture()
+@pytest.fixture(scope='module')
 def party_objs():
     """加载三个真实 YAML 并注册 registry（teardown 仅清理本次新增项）"""
     from meta.core.models import registry
@@ -123,15 +135,20 @@ def party_objs():
     invalidate_cache()
 
 
-@pytest.fixture()
-def facets_env(tmp_path, party_objs):
-    """临时 SQLite 库: sync_schema_from_meta 真实建表 / 视图 / 部分唯一索引"""
+@pytest.fixture(scope='module')
+def _facets_seed_db(tmp_path_factory, party_objs):
+    """[TEST-EFF P0-3] 真实 schema 只在 module 内建一次, 用例各自拷贝快照。
+
+    原实现是函数级: 每个用例都 sync_schema_from_meta 重建表/视图/部分唯一索引,
+    40 个用例累计 ~100s (单用例 s/用例 3.3s, 而实际断言成本 <0.2s)。
+    """
     from meta.core.datasource import (
         _clear_data_source_cache_for_testing, get_data_source,
     )
     from meta.core.schema_generator import sync_schema_from_meta
 
-    ds = get_data_source("sqlite", database=str(tmp_path / 'party_facets.db'))
+    seed = tmp_path_factory.mktemp('facets_seed') / 'party_facets.db'
+    ds = get_data_source("sqlite", database=str(seed))
     sync_schema_from_meta(ds, list(party_objs))
     # [FK 2026-10-07] parties.org_id 新增真外键 → orgs.id；补最小父表 + 父行
     # （用例中内部行 org_id=1）
@@ -153,6 +170,22 @@ def facets_env(tmp_path, party_objs):
     )
     _raw_insert(ds, 'org_functions',
                 rows=[{'org_id': 1, 'function_type': 'legal_entity'}])
+    ds.disconnect()
+    _clear_data_source_cache_for_testing()
+    return str(seed)
+
+
+@pytest.fixture()
+def facets_env(tmp_path, _facets_seed_db):
+    """临时 SQLite 库: 由 module 级种子库按页快照拷贝 (用例间互不污染)"""
+    from meta.core.datasource import (
+        _clear_data_source_cache_for_testing, get_data_source,
+    )
+    from meta.tests.conftest import _snapshot_db
+
+    db_path = tmp_path / 'party_facets.db'
+    _snapshot_db(_facets_seed_db, db_path)
+    ds = get_data_source("sqlite", database=str(db_path))
     yield ds
     _clear_data_source_cache_for_testing()
 
