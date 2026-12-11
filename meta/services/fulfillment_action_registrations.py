@@ -404,7 +404,10 @@ def _scalar(ds, sql: str, params: tuple):
     try:
         row = ds.execute(sql, params).fetchone()
         return row[0] if row else 0
-    except Exception:  # noqa: BLE001 - 表未就绪 / 测试替身
+    except Exception as error:  # noqa: BLE001 - 表未就绪 / 测试替身
+        # 静默 0 会让闸口假通过（如曾用不存在的 work_orders.qty 列），
+        # 因此降级必须留痕，避免口径回退无法察觉。
+        logger.warning('[fulfillment] 闸口只读查询降级为 0: %s', error)
         return 0
 
 
@@ -435,15 +438,20 @@ def _produce_gate(ds, work_order_id: Any, status: Any) -> Dict[str, Any]:
         gate = "warn"
         reasons.append("material_open")
 
+    # 口径（P2-d）：work_orders 只有 planned_qty，没有 qty 列
     wo_qty = float(_scalar(
-        ds, "SELECT qty FROM work_orders WHERE id = ?", (work_order_id,)) or 0)
+        ds, "SELECT COALESCE(planned_qty, 0) FROM work_orders WHERE id = ?",
+        (work_order_id,)) or 0)
+    # 完工入库量与影子比对（fulfillment_completion_shadow_service）同源：
+    # 以工单为来源、已过账收货单的 posted_qty 之和（已过账即已扣拒收）
     received_qty = float(_scalar(
         ds,
-        "SELECT COALESCE(SUM(COALESCE(rl.qty_received, 0) "
-        "- COALESCE(rl.qty_rejected, 0)), 0) "
-        "FROM receipt_lines rl JOIN receipts r ON r.id = rl.receipt_id "
-        "WHERE r.source_doc_type = 'work_order' AND r.source_doc_id = ? "
-        "AND r.status = 'posted'",
+        "SELECT COALESCE(SUM(COALESCE(l.posted_qty, 0)), 0) "
+        "FROM deliveries d JOIN delivery_lines l ON l.delivery_id = d.id "
+        "WHERE d.doc_type = 'purchase_delivery' "
+        "AND d.source_doc_type = 'work_order' AND d.source_doc_id = ? "
+        "AND d.status = 'posted' "
+        "AND (l.status IS NULL OR l.status <> 'cancelled')",
         (work_order_id,),
     ) or 0)
     if wo_qty and received_qty < wo_qty:
