@@ -6,6 +6,7 @@
 
   · absence_accrual_rule.run_all → run_accrual（不传 rule_ids 即全量）
   · absence_plan.expire_all      → expire_ledger（不传 plan_ids 即全量）
+  · absence_plan.carryover_all   → apply_carryover（不传 plan_ids 即全量）
 
 执行路径：job_dispatcher(handler='bo_action') → bo_action_registry.call
           → action_runtime → 本模块 handler。两处 action 的 visibility 为
@@ -15,7 +16,11 @@
 from typing import Optional
 
 from meta.core.action_kernel import failure, success
-from meta.services.absence_accrual_service import expire_ledger, run_accrual
+from meta.services.absence_accrual_service import (
+    apply_carryover,
+    expire_ledger,
+    run_accrual,
+)
 
 
 def _data_source():
@@ -82,4 +87,21 @@ def accrual_expire_all_handler(params, context=None):
         message = '到期处理完成：过期 {0} 条'.format(result['expired_count'])
         return success(dict(result), message)
     except Exception as exc:  # noqa: BLE001 - 动作统一转失败信封
+        return failure(str(exc), code='ABSENCE_OPS_FAILED')
+
+
+def accrual_carryover_all_handler(params, context=None):
+    """全量年度结转：全部假期方案上年余额到期 + 限额重新授予（幂等）。"""
+    try:
+        tenant_id = _tenant_id()
+        raw_year = (params or {}).get('year')
+        year = int(raw_year) if raw_year not in (None, '') else None
+
+        result = _run_in_transaction(lambda ds: apply_carryover(
+            ds, tenant_id, year=year))
+
+        message = '结转完成：结转 {0} 条，跳过 {1} 条'.format(
+            len(result.get('carried') or []), len(result.get('skipped') or []))
+        return success(dict(result), message)
+    except Exception as exc:  # noqa: BLE001
         return failure(str(exc), code='ABSENCE_OPS_FAILED')

@@ -569,3 +569,26 @@ action_runtime:
           type: object
         message:
           type: string
+
+  - action_ref: absence_plan.carryover_all
+    handler: meta.services.absence_batch_ops_service:accrual_carryover_all_handler
+    description: 全量年度结转：对租户下全部假期方案执行上一年余额到期 + 限额重新授予（作业入口）
+    reason: 定时作业跨方案结转，无法从单据上下文取 absence_plan_id；须两笔台账同事务且幂等
+    permission: absence_plan:carryover
+    governance: audit
+    idempotent: true
+    visibility: backend
+    input_schema:
+      type: object
+      properties:
+        year:
+          type: integer
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string

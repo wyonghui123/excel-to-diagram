@@ -702,3 +702,28 @@ action_runtime:
           type: object
         message:
           type: string
+
+  - action_ref: attendance_period_summary.close_all
+    handler: meta.services.attendance_ops_service:period_summary_close_all_handler
+    description: 批量关账：对指定区间内全部未关账周期汇总行逐条关账（作业入口）
+    reason: 期末定时关账跨员工批量推进，无法从单据上下文取 attendance_period_summary_id
+    permission: attendance_period_summary:close
+    governance: audit
+    idempotent: true
+    visibility: backend
+    input_schema:
+      type: object
+      properties:
+        period_start:
+          type: string
+        period_end:
+          type: string
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string

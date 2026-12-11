@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-11 20:19:54.381692
+-- 生成时间: 2026-12-11 20:48:16.447011
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -824,6 +824,37 @@ CREATE TABLE IF NOT EXISTS attendance_shift_patterns (
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
+-- 换班申请: 换班 / 开放班次申请单（审批通过后改写排班并标记 source=SWAP）
+CREATE TABLE IF NOT EXISTS attendance_shift_swaps (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_type VARCHAR(16) NOT NULL DEFAULT 'SWAP' CHECK (request_type IN ('SWAP', 'OPEN')),
+    requester_employee_id INTEGER NOT NULL,
+    target_employee_id INTEGER,
+    work_date DATETIME NOT NULL,
+    shift_id INTEGER NOT NULL,
+    seq INTEGER NOT NULL DEFAULT 1,
+    source_schedule_id INTEGER NOT NULL,
+    target_schedule_id INTEGER,
+    reason VARCHAR(500),
+    status VARCHAR(16) NOT NULL CHECK (status IN ('DRAFT', 'PENDING_PEER', 'PENDING_APPROVAL', 'APPLIED', 'REJECTED', 'CANCELLED')),
+    peer_confirmed_at DATETIME,
+    approver_id INTEGER,
+    approved_at DATETIME,
+    applied_at DATETIME,
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    FOREIGN KEY (requester_employee_id) REFERENCES employees(id),
+    FOREIGN KEY (target_employee_id) REFERENCES employees(id),
+    FOREIGN KEY (source_schedule_id) REFERENCES attendance_schedules(id),
+    FOREIGN KEY (target_schedule_id) REFERENCES attendance_schedules(id),
+    FOREIGN KEY (shift_id) REFERENCES shifts(id),
+    FOREIGN KEY (approver_id) REFERENCES employees(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
 -- 工时制度: 工时制度（类型、周期、标准工时、加班阈值倍率与上限、津贴规则）
 CREATE TABLE IF NOT EXISTS attendance_work_time_systems (
     created_by VARCHAR(200),
@@ -843,6 +874,8 @@ CREATE TABLE IF NOT EXISTS attendance_work_time_systems (
     ot_cap_minutes_per_week INTEGER NOT NULL DEFAULT 0,
     ot_cap_minutes_per_month INTEGER NOT NULL DEFAULT 0,
     ot_cap_minutes_per_quarter INTEGER NOT NULL DEFAULT 0,
+    min_rest_minutes INTEGER NOT NULL DEFAULT 660,
+    max_weekly_minutes INTEGER NOT NULL DEFAULT 0,
     allowance_rules TEXT,
     approval_no VARCHAR(64),
     approval_valid_to DATETIME,
@@ -11085,6 +11118,15 @@ CREATE INDEX IF NOT EXISTS idx_attendance_shift_pattern_status ON attendance_shi
 CREATE INDEX IF NOT EXISTS idx_attendance_shift_patterns_name ON attendance_shift_patterns(name)
 CREATE INDEX IF NOT EXISTS idx_attendance_shift_patterns_tenant ON attendance_shift_patterns(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_shift_patterns_uid ON attendance_shift_patterns(uid)
+
+-- Indexes for 换班申请
+CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_shift_id ON attendance_shift_swaps(shift_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_org_id ON attendance_shift_swaps(org_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_requester ON attendance_shift_swaps(requester_employee_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_target ON attendance_shift_swaps(target_employee_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_source_schedule ON attendance_shift_swaps(source_schedule_id)
+CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_status ON attendance_shift_swaps(status)
+CREATE INDEX IF NOT EXISTS idx_attendance_shift_swaps_work_date ON attendance_shift_swaps(work_date)
 
 -- Indexes for 工时制度
 CREATE INDEX IF NOT EXISTS idx_attendance_work_time_systems_org_id ON attendance_work_time_systems(org_id)

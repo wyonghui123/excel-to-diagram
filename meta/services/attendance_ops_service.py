@@ -22,6 +22,7 @@ from meta.services.attendance_payroll_export_service import (
 )
 from meta.services.attendance_period_summary_service import (
     PERIOD_TYPE_MONTHLY,
+    close_all_periods,
     close_period,
 )
 
@@ -159,5 +160,24 @@ def daily_result_recalculate_handler(params, context=None):
             return calculate_daily_result(ds, tenant_id, int(row[0]), str(row[1]))
 
         return success(dict(_run_in_transaction(_work)), '日考勤结果已重算')
+    except Exception as exc:  # noqa: BLE001
+        return failure_from_exception(exc, 'ATTENDANCE_OPS_FAILED')
+
+
+# ---------------------------------------------------------------------------
+# 5) 周期汇总：批量关账（作业入口）
+# ---------------------------------------------------------------------------
+
+def period_summary_close_all_handler(params, context=None):
+    """对区间内全部未关账汇总行逐条关账（作业入口，单行失败不阻断其余）。"""
+    try:
+        tenant_id = _tenant_id()
+        period_start = (params or {}).get('period_start') or None
+        period_end = (params or {}).get('period_end') or None
+        result = _run_in_transaction(lambda ds: close_all_periods(
+            ds, tenant_id, period_start, period_end))
+        message = '批量关账完成：关账 {0} 条，失败 {1} 条'.format(
+            result['closed'], len(result['failed']))
+        return success(dict(result), message)
     except Exception as exc:  # noqa: BLE001
         return failure_from_exception(exc, 'ATTENDANCE_OPS_FAILED')

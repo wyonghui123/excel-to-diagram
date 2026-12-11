@@ -1,0 +1,1019 @@
+# ============================================
+# 换班 / 开放班次申请（attendance_shift_swap）— HCM 排班域 Phase A+
+# 依据: docs/specs/spec-hcm-attendance-leave-2026-12-10.md §2.3 L216 / §4.2 L456
+#
+# 【定位】
+#   M3 排班的「班次流转」单据，两种形态：
+#     · SWAP：两名员工互换同日排班 → 两条 attendance_schedule 互换 employee_id，
+#             source 均改写为 SWAP；
+#     · OPEN：员工释放自己的班次供他人认领 → 审批通过后该行 employee_id
+#             改为认领人，source 改写为 SWAP。
+#   审批通过的动作在同事务内完成排班改写并做合规校验（最小班间休息 / 周工时上限），
+#   不合规抛 MIN_REST_VIOLATION / WEEKLY_HOURS_EXCEEDED。
+#
+# 【写入者约束】
+#   · status / approver_id / approved_at / applied_at / peer_confirmed_at 是审批与
+#     生效流程的本地投影，唯一写者为 action_runtime 处理器，故 status 无默认值。
+#   · source_schedule_id 必须是 PUBLISHED 的排班；target_schedule_id 仅 SWAP 必填。
+#   · 状态机: DRAFT → PENDING_PEER（SWAP）→ PENDING_APPROVAL → APPLIED；
+#             OPEN 提交即 PENDING_APPROVAL；PENDING_* 均可 REJECTED / CANCELLED。
+# ============================================
+
+id: attendance_shift_swap
+name: 换班申请
+table_name: attendance_shift_swaps
+description: 换班 / 开放班次申请单（审批通过后改写排班并标记 source=SWAP）
+display_name_field: id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 排班换班申请
+  category: core_entity
+  aliases:
+    - 换班
+    - 换班申请
+    - 开放班次
+    - attendance shift swap
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: request_type
+    name: 单据类型
+    type: string
+    db_column: request_type
+    required: true
+    max_length: 16
+    default: SWAP
+    description: 换班类型（两名员工互换 / 释放班次供他人认领）
+    enum_values:
+      - value: SWAP
+        label: 换班
+        color: primary
+        is_initial: true
+      - value: OPEN
+        label: 开放班次
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: attendance_shift_swap_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 换班单据类型
+      filterable: true
+      filter_type: enum
+      filter_label: 单据类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: requester_employee_id
+    name: 发起人
+    type: integer
+    db_column: requester_employee_id
+    required: true
+    description: 发起换班 / 释放班次的员工
+    semantics:
+      meaning: 发起人员工引用
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: employee_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{employee_no} - {name}"
+        columns:
+          - field: employee_no
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: employee
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: target_employee_id
+    name: 对方 / 认领人
+    type: integer
+    db_column: target_employee_id
+    nullable: true
+    description: 换班对手方；开放班次审批前为空，审批时写入认领人
+    semantics:
+      meaning: 对方员工引用
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: employee_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{employee_no} - {name}"
+        columns:
+          - field: employee_no
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: employee
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: work_date
+    name: 换班日期
+    type: date
+    db_column: work_date
+    required: true
+    description: 涉及班次的排班日期（YYYY-MM-DD）
+    semantics:
+      meaning: 换班日期
+      business_key: true
+      filterable: true
+      filter_type: date
+      filter_label: 换班日期
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: shift_id
+    name: 班次
+    type: integer
+    db_column: shift_id
+    required: true
+    description: 被流转班次（源排班）的班次快照
+    semantics:
+      meaning: 班次引用
+      readonly_always: true
+      display:
+        type: association
+        target_type: shift
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: shift
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 班次编码
+            width: 140
+          - field: name
+            label: 班次名称
+            width: 180
+    ui:
+      widget: select
+      relation: shift
+      editable: false
+      fieldGroup: 排班信息
+      fieldGroupPosition: 50
+
+  - id: seq
+    name: 当日序号
+    type: integer
+    db_column: seq
+    required: true
+    default: 1
+    description: 源排班当日序号（一天多班时定位具体班次）
+    constraints:
+      numeric_range:
+        gte: 1
+    semantics:
+      meaning: 源排班当日序号
+      readonly_always: true
+      data_category: number
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 排班信息
+      fieldGroupPosition: 60
+
+  - id: source_schedule_id
+    name: 源排班
+    type: integer
+    db_column: source_schedule_id
+    required: true
+    description: 发起人名下的 PUBLISHED 排班（被换出 / 被开放的班次）
+    semantics:
+      meaning: 源排班引用
+      display:
+        type: association
+        target_type: attendance_schedule
+        display_field: work_date
+    value_help:
+      source:
+        type: bo
+        target_bo: attendance_schedule
+        value_field: id
+        display_field: work_date
+        code_field: employee_id
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{work_date}"
+        columns:
+          - field: work_date
+            label: 工作日期
+            width: 130
+          - field: planned_start
+            label: 计划上班
+            width: 170
+    ui:
+      widget: select
+      relation: attendance_schedule
+      fieldGroup: 排班信息
+      fieldGroupPosition: 70
+
+  - id: target_schedule_id
+    name: 对方排班
+    type: integer
+    db_column: target_schedule_id
+    nullable: true
+    description: 对方名下的 PUBLISHED 排班（仅 SWAP 必填）
+    semantics:
+      meaning: 对方排班引用
+      display:
+        type: association
+        target_type: attendance_schedule
+        display_field: work_date
+    value_help:
+      source:
+        type: bo
+        target_bo: attendance_schedule
+        value_field: id
+        display_field: work_date
+        code_field: employee_id
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{work_date}"
+        columns:
+          - field: work_date
+            label: 工作日期
+            width: 130
+          - field: planned_start
+            label: 计划上班
+            width: 170
+    ui:
+      widget: select
+      relation: attendance_schedule
+      clearable: true
+      fieldGroup: 排班信息
+      fieldGroupPosition: 80
+
+  - id: reason
+    name: 换班事由
+    type: string
+    db_column: reason
+    nullable: true
+    max_length: 500
+    description: 换班 / 开放班次事由
+    semantics:
+      meaning: 换班事由
+    ui:
+      widget: textarea
+      fieldGroup: 排班信息
+      fieldGroupPosition: 90
+      hidden_in_list: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    description: 申请状态（唯一写者为动作处理器，无默认值）
+    enum_values:
+      - value: DRAFT
+        label: 草稿
+        color: info
+      - value: PENDING_PEER
+        label: 待对方确认
+        color: primary
+      - value: PENDING_APPROVAL
+        label: 待审批
+        color: warning
+      - value: APPLIED
+        label: 已生效
+        color: success
+      - value: REJECTED
+        label: 已驳回
+        color: danger
+      - value: CANCELLED
+        label: 已取消
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: attendance_shift_swap_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 换班申请状态
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+      fieldGroup: 审批
+      fieldGroupPosition: 100
+
+  - id: peer_confirmed_at
+    name: 对方确认时间
+    type: datetime
+    db_column: peer_confirmed_at
+    nullable: true
+    description: 对方员工确认换班的时间（动作处理器写入，只读）
+    semantics:
+      meaning: 对方确认时间
+      readonly_always: true
+      data_category: time
+    ui:
+      widget: datetime
+      editable: false
+      fieldGroup: 审批
+      fieldGroupPosition: 110
+
+  - id: approver_id
+    name: 审批人
+    type: integer
+    db_column: approver_id
+    nullable: true
+    description: 主管审批人（动作处理器写入，只读）
+    semantics:
+      meaning: 审批人引用
+      readonly_always: true
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: employee_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{employee_no} - {name}"
+        columns:
+          - field: employee_no
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: employee
+      editable: false
+      fieldGroup: 审批
+      fieldGroupPosition: 120
+
+  - id: approved_at
+    name: 审批时间
+    type: datetime
+    db_column: approved_at
+    nullable: true
+    description: 审批决定时间（动作处理器写入，只读）
+    semantics:
+      meaning: 审批决定时间
+      readonly_always: true
+      data_category: time
+    ui:
+      widget: datetime
+      editable: false
+      fieldGroup: 审批
+      fieldGroupPosition: 130
+
+  - id: applied_at
+    name: 生效时间
+    type: datetime
+    db_column: applied_at
+    nullable: true
+    description: 排班改写完成时间（动作处理器写入，只读）
+    semantics:
+      meaning: 换班生效时间
+      readonly_always: true
+      data_category: time
+    ui:
+      widget: datetime
+      editable: false
+      fieldGroup: 审批
+      fieldGroupPosition: 140
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 归属组织；空表示全局
+    semantics:
+      meaning: 归属组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+        placeholder: "全局共享"
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 归属
+      fieldGroupPosition: 150
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [requester_employee_id]
+    name: idx_attendance_shift_swaps_requester
+  - fields: [target_employee_id]
+    name: idx_attendance_shift_swaps_target
+  - fields: [source_schedule_id]
+    name: idx_attendance_shift_swaps_source_schedule
+  - fields: [status]
+    name: idx_attendance_shift_swaps_status
+  - fields: [work_date]
+    name: idx_attendance_shift_swaps_work_date
+
+relations:
+  - id: attendance_shift_swap_to_requester
+    name: 发起人
+    type: reference
+    target: employee
+    source_field: requester_employee_id
+    target_field: id
+    cardinality: N:1
+    description: 发起人员工（真外键）
+  - id: attendance_shift_swap_to_target
+    name: 对方 / 认领人
+    type: reference
+    target: employee
+    source_field: target_employee_id
+    target_field: id
+    cardinality: N:1
+    description: 对方员工（可空；真外键）
+  - id: attendance_shift_swap_to_source_schedule
+    name: 源排班
+    type: reference
+    target: attendance_schedule
+    source_field: source_schedule_id
+    target_field: id
+    cardinality: N:1
+    description: 被换出 / 被开放的排班（真外键）
+  - id: attendance_shift_swap_to_target_schedule
+    name: 对方排班
+    type: reference
+    target: attendance_schedule
+    source_field: target_schedule_id
+    target_field: id
+    cardinality: N:1
+    description: 对方排班（可空；真外键）
+  - id: attendance_shift_swap_to_shift
+    name: 班次
+    type: reference
+    target: shift
+    source_field: shift_id
+    target_field: id
+    cardinality: N:1
+    description: 被流转班次（真外键）
+  - id: attendance_shift_swap_to_approver
+    name: 审批人
+    type: reference
+    target: employee
+    source_field: approver_id
+    target_field: id
+    cardinality: N:1
+    description: 审批人（可空；真外键）
+  - id: attendance_shift_swap_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 归属组织（可空；真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 换班申请
+    columns:
+      - field: request_type
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: requester_employee_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: employee
+        display_field: name
+      - field: target_employee_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: employee
+        display_field: name
+      - field: work_date
+        width: 120
+      - field: shift_id
+        width: 160
+        render_as: association
+        target_type: shift
+        display_field: name
+      - field: status
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: org_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: org
+        display_field: name
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [reason]
+    actions:
+      - id: create
+        label: 新建换班申请
+        icon: plus
+        type: primary
+        permission: attendance_shift_swap:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: work_date
+      order: desc
+  form:
+    title: 换班申请信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [request_type, requester_employee_id]
+          - fields: [target_employee_id, work_date]
+      - title: 排班信息
+        columns:
+          - fields: [source_schedule_id, target_schedule_id]
+          - fields: [shift_id, seq]
+          - fields: [reason]
+      - title: 审批
+        columns:
+          - fields: [status, approver_id]
+          - fields: [approved_at, applied_at]
+  detail:
+    layout: tabs
+    title: 换班申请详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [request_type, requester_employee_id, target_employee_id,
+                 work_date, org_id]
+      - id: schedule
+        label: 排班信息
+        type: fields
+        fields: [source_schedule_id, target_schedule_id, shift_id, seq, reason]
+      - id: approval
+        label: 审批与生效
+        type: fields
+        fields: [status, peer_confirmed_at, approver_id, approved_at, applied_at]
+    actions:
+      - id: submit
+        label: 提交
+        icon: send
+        variant: primary
+        permission: attendance_shift_swap:submit
+        action: attendance_shift_swap.submit
+        visible_when: "status == 'DRAFT'"
+        confirm_message: "提交换班后需对方确认并进入主管审批，确定提交吗？"
+      - id: confirm_peer
+        label: 对方确认
+        icon: check
+        variant: primary
+        permission: attendance_shift_swap:confirm_peer
+        action: attendance_shift_swap.confirm_peer
+        visible_when: "status == 'PENDING_PEER'"
+        confirm_message: "确认接受该换班后进入主管审批，确定确认吗？"
+      - id: approve
+        label: 审批通过
+        icon: check_circle
+        variant: primary
+        permission: attendance_shift_swap:approve
+        action: attendance_shift_swap.approve
+        visible_when: "status == 'PENDING_APPROVAL'"
+        confirm_message: "通过后将立即改写两条排班并校验休息与周工时，确定通过吗？"
+      - id: reject
+        label: 驳回
+        icon: x_circle
+        variant: danger
+        permission: attendance_shift_swap:reject
+        action: attendance_shift_swap.reject
+        visible_when: "status == 'PENDING_PEER' or status == 'PENDING_APPROVAL'"
+        input_fields:
+          - {field: comment, label: 驳回原因, type: textarea, required: true}
+      - id: cancel
+        label: 取消
+        icon: cancel
+        variant: secondary
+        permission: attendance_shift_swap:cancel
+        action: attendance_shift_swap.cancel
+        visible_when: "status == 'DRAFT' or status == 'PENDING_PEER' or status == 'PENDING_APPROVAL'"
+        confirm_message: "取消后换班申请关闭，已生效的换班不可取消，确定取消吗？"
+
+category_config:
+  create_permission: attendance_shift_swap:create
+  update_permission: attendance_shift_swap:update
+  delete_permission: attendance_shift_swap:delete
+  owner_auto_permission: false
+
+# ============================================
+# 审批接线（§5 L719：换班复用既有审批，status 为审批实例投影）
+# ============================================
+approval:
+  table: attendance_shift_swaps
+  amount_fields: []
+  title_prefix: 换班审批
+  id_key: shift_swap_id
+  approve_permission: attendance_shift_swap:approve
+  context_object:
+    object_type: attendance_shift_swap
+  decision_actions:
+    approve: attendance_shift_swap.approve
+    reject: attendance_shift_swap.reject
+
+transitions:
+  - action: submit
+    from: [DRAFT]
+    to: PENDING_PEER
+    permission: attendance_shift_swap:submit
+    note: OPEN 类型无对手方，提交动作直接推进到 PENDING_APPROVAL
+  - action: confirm_peer
+    from: [PENDING_PEER]
+    to: PENDING_APPROVAL
+    permission: attendance_shift_swap:confirm_peer
+  - action: approve
+    from: [PENDING_APPROVAL]
+    to: APPLIED
+    permission: attendance_shift_swap:approve
+  - action: reject
+    from: [PENDING_PEER, PENDING_APPROVAL]
+    to: REJECTED
+    permission: attendance_shift_swap:reject
+  - action: cancel
+    from: [DRAFT, PENDING_PEER, PENDING_APPROVAL]
+    to: CANCELLED
+    permission: attendance_shift_swap:cancel
+
+rules:
+  - id: submit_attendance_shift_swap
+    name: 提交换班
+    type: state_transition
+    state_field: status
+    from_states: [DRAFT]
+    to_state: PENDING_PEER
+    triggers: [before_update]
+    action_ref: "attendance_shift_swap:submit"
+    ui_hints:
+      label: 提交
+      icon: send
+      confirm_message: "提交前将校验两条排班均为已发布状态，确定要提交吗？"
+
+  - id: confirm_attendance_shift_swap
+    name: 对方确认
+    type: state_transition
+    state_field: status
+    from_states: [PENDING_PEER]
+    to_state: PENDING_APPROVAL
+    triggers: [before_update]
+    action_ref: "attendance_shift_swap:confirm_peer"
+    ui_hints:
+      label: 对方确认
+      icon: check
+      confirm_message: "确认接受该换班后进入主管审批，确定要确认吗？"
+
+  - id: approve_attendance_shift_swap
+    name: 审批通过
+    type: state_transition
+    state_field: status
+    from_states: [PENDING_APPROVAL]
+    to_state: APPLIED
+    triggers: [before_update]
+    action_ref: "attendance_shift_swap:approve"
+    ui_hints:
+      label: 审批通过
+      icon: check_circle
+      highlight: true
+      confirm_message: "通过后将立即改写排班并校验休息与周工时，确定要通过吗？"
+
+  - id: reject_attendance_shift_swap
+    name: 审批驳回
+    type: state_transition
+    state_field: status
+    from_states: [PENDING_PEER, PENDING_APPROVAL]
+    to_state: REJECTED
+    triggers: [before_update]
+    action_ref: "attendance_shift_swap:reject"
+    ui_hints:
+      label: 驳回
+      icon: x_circle
+      confirm_message: "驳回后该换班申请不再生效，确定要驳回吗？"
+
+  - id: cancel_attendance_shift_swap
+    name: 取消换班
+    type: state_transition
+    state_field: status
+    from_states: [DRAFT, PENDING_PEER, PENDING_APPROVAL]
+    to_state: CANCELLED
+    triggers: [before_update]
+    action_ref: "attendance_shift_swap:cancel"
+    ui_hints:
+      label: 取消
+      icon: cancel
+      confirm_message: "审批中取消将直接关闭该申请；已生效的换班不可取消，确定要取消吗？"
+
+action_runtime:
+  - action_ref: attendance_shift_swap.submit
+    handler: meta.services.attendance_shift_swap_service:shift_swap_submit_handler
+    description: "提交换班/开放班次（SWAP: DRAFT→PENDING_PEER；OPEN: DRAFT→PENDING_APPROVAL）"
+    reason: "提交须校验源/对方排班均为 PUBLISHED 且归属正确，并走 CAS 幂等推进，通用 CRUD 无法完成"
+    permission: attendance_shift_swap:submit
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        shift_swap_id: {type: integer}
+        id: {type: integer}
+        target_employee_id: {type: integer}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data:
+          type: object
+          properties:
+            new_status: {type: string}
+            request_id: {type: integer}
+            already_applied: {type: boolean}
+        message: {type: string}
+
+  - action_ref: attendance_shift_swap.confirm_peer
+    handler: meta.services.attendance_shift_swap_service:shift_swap_confirm_peer_handler
+    description: "对方确认换班（PENDING_PEER → PENDING_APPROVAL）"
+    reason: "确认人必须是对方员工本人，且状态推进须 CAS 幂等，通用 CRUD 无法表达"
+    permission: attendance_shift_swap:confirm_peer
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        shift_swap_id: {type: integer}
+        id: {type: integer}
+        confirmed_by_employee_id: {type: integer}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data:
+          type: object
+          properties:
+            new_status: {type: string}
+            request_id: {type: integer}
+            already_applied: {type: boolean}
+        message: {type: string}
+
+  - action_ref: attendance_shift_swap.approve
+    handler: meta.services.attendance_shift_swap_service:shift_swap_approve_handler
+    description: "审批通过并生效（PENDING_APPROVAL → APPLIED；同事务改写排班并校验合规）"
+    reason: "生效须在同事务内改写两条排班（source=SWAP）并通过最小休息/周工时校验，通用 CRUD 无法原子完成"
+    permission: attendance_shift_swap:approve
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        shift_swap_id: {type: integer}
+        id: {type: integer}
+        claimer_employee_id: {type: integer}
+        comment: {type: string}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data:
+          type: object
+          properties:
+            new_status: {type: string}
+            request_id: {type: integer}
+            already_applied: {type: boolean}
+            applied_schedule_ids: {type: array}
+        message: {type: string}
+
+  - action_ref: attendance_shift_swap.reject
+    handler: meta.services.attendance_shift_swap_service:shift_swap_reject_handler
+    description: "驳回换班（PENDING_PEER / PENDING_APPROVAL → REJECTED）"
+    reason: "驳回须限定来源状态并写审批人投影，通用 CRUD 无法表达条件写"
+    permission: attendance_shift_swap:reject
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        shift_swap_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data:
+          type: object
+          properties:
+            new_status: {type: string}
+            request_id: {type: integer}
+            already_applied: {type: boolean}
+        message: {type: string}
+
+  - action_ref: attendance_shift_swap.cancel
+    handler: meta.services.attendance_shift_swap_service:shift_swap_cancel_handler
+    description: "取消换班（DRAFT / PENDING_* → CANCELLED；已生效不可取消）"
+    reason: "取消须限定来源状态且仅发起人可操作，通用 CRUD 无法表达"
+    permission: attendance_shift_swap:cancel
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        shift_swap_id: {type: integer}
+        id: {type: integer}
+        comment: {type: string}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data:
+          type: object
+          properties:
+            new_status: {type: string}
+            request_id: {type: integer}
+            already_applied: {type: boolean}
+        message: {type: string}

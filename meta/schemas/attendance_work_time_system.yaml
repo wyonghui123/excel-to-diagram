@@ -378,6 +378,42 @@ fields:
       fieldGroup: 加班上限
       fieldGroupPosition: 140
 
+  - id: min_rest_minutes
+    name: 最小班间休息
+    type: integer
+    db_column: min_rest_minutes
+    required: true
+    default: 660
+    description: 相邻两个班次之间的最小休息时长（分钟），0 表示不校验
+    constraints:
+      numeric_range:
+        gte: 0
+    semantics:
+      meaning: 最小班间休息分钟数
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 排班约束
+      fieldGroupPosition: 10
+
+  - id: max_weekly_minutes
+    name: 周计划工时上限
+    type: integer
+    db_column: max_weekly_minutes
+    required: true
+    default: 0
+    description: 单个自然周（周一起）计划工时上限（分钟），0 表示不限制
+    constraints:
+      numeric_range:
+        gte: 0
+    semantics:
+      meaning: 周计划工时上限分钟数
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 排班约束
+      fieldGroupPosition: 20
+
   - id: allowance_rules
     name: 津贴规则
     type: json
@@ -609,6 +645,9 @@ ui_view_config:
           - fields: [ot_cap_minutes_per_day, ot_cap_minutes_per_week]
           - fields: [ot_cap_minutes_per_month, ot_cap_minutes_per_quarter]
           - fields: [allowance_rules]
+      - title: 排班约束
+        columns:
+          - fields: [min_rest_minutes, max_weekly_minutes]
       - title: 审批与有效期
         columns:
           - fields: [approval_no, approval_valid_to]
@@ -636,6 +675,10 @@ ui_view_config:
           - ot_cap_minutes_per_month
           - ot_cap_minutes_per_quarter
           - allowance_rules
+      - id: scheduling
+        label: 排班约束
+        type: fields
+        fields: [min_rest_minutes, max_weekly_minutes]
       - id: approval
         label: 审批与有效期
         type: fields

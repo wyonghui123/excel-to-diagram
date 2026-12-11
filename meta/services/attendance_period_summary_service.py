@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 # 周期类型
 PERIOD_TYPE_MONTHLY = 'MONTHLY'
@@ -218,3 +218,39 @@ def close_period(conn: sqlite3.Connection, tenant_id: int, employee_id: int,
 
     result = _fetch_summary(conn, tenant_id, employee_id, period_start, period_end)
     return result if result is not None else {}
+
+
+def close_all_periods(conn: sqlite3.Connection, tenant_id: int,
+                      period_start: Optional[str] = None,
+                      period_end: Optional[str] = None) -> Dict[str, Any]:
+    """批量关账（作业入口）：逐条关账区间内的未关账汇总行。
+
+    Args:
+        period_start / period_end: 仅处理与区间有交集的汇总行；None 表示不限。
+
+    Returns:
+        {'scanned': n, 'closed': n, 'failed': [...]}；单行失败不阻断其余行。
+    """
+    sql = ('SELECT id, employee_id, period_start, period_end, period_type, org_id '
+           'FROM attendance_period_summaries WHERE tenant_id=? AND status=?')
+    params: List[Any] = [tenant_id, STATUS_OPEN]
+    if period_start:
+        sql += ' AND period_end>=?'
+        params.append(period_start)
+    if period_end:
+        sql += ' AND period_start<=?'
+        params.append(period_end)
+    rows = conn.execute(sql + ' ORDER BY employee_id, period_start', params).fetchall()
+
+    closed = 0
+    failed: List[Dict[str, Any]] = []
+    for _sid, employee_id, ps, pe, ptype, org_id in rows:
+        try:
+            close_period(conn, tenant_id, int(employee_id), str(ps), str(pe),
+                         period_type=str(ptype or PERIOD_TYPE_MONTHLY),
+                         org_id=int(org_id) if org_id is not None else None)
+            closed += 1
+        except ValueError as exc:
+            failed.append({'employee_id': employee_id, 'period_start': str(ps),
+                           'period_end': str(pe), 'error': str(exc)})
+    return {'scanned': len(rows), 'closed': closed, 'failed': failed}

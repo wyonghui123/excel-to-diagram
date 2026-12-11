@@ -276,6 +276,152 @@ def batch_insert_schedules(conn: sqlite3.Connection, inserts: List[Dict[str, Any
 
 
 # ---------------------------------------------------------------------------
+# 排班合规校验（最小班间休息 / 周计划工时上限）
+#   依据: attendance_work_time_system.min_rest_minutes / max_weekly_minutes
+#   复用方: publish_schedule（发布）+ attendance_shift_swap_service（换班生效）
+# ---------------------------------------------------------------------------
+
+DEFAULT_MIN_REST_MINUTES = 660
+DEFAULT_MAX_WEEKLY_MINUTES = 0
+_WINDOW_DAYS = 7
+
+
+def _table_columns(conn: sqlite3.Connection, table: str) -> set:
+    """返回表列名集合；表不存在时返回空集（历史库 / 轻量测试库容忍）。"""
+    try:
+        return {row[1] for row in conn.execute(f'PRAGMA table_info({table})').fetchall()}
+    except sqlite3.Error:
+        return set()
+
+
+def _shift_bounds(planned_start: str, planned_end: str) -> Tuple[datetime, datetime]:
+    """归一计划时段为 (start, end)；end <= start 视为跨日，end 顺延一天。"""
+    start = datetime.fromisoformat(str(planned_start))
+    end = datetime.fromisoformat(str(planned_end))
+    if end <= start:
+        end += timedelta(days=1)
+    return start, end
+
+
+def _planned_minutes(start: datetime, end: datetime, break_minutes: int) -> int:
+    return max(0, int((end - start).total_seconds() // 60) - int(break_minutes or 0))
+
+
+def _resolve_time_system_id(conn: sqlite3.Connection, tenant_id: int, group_id: Optional[int],
+                            employee_id: Optional[int], work_date: Optional[str]) -> Optional[int]:
+    """考勤组 → 工时制度 id；group 缺列 / 无归属时返回 None。"""
+    if group_id is None and employee_id is not None and work_date:
+        group_cols = _table_columns(conn, 'attendance_group_members')
+        if {'employee_id', 'group_id'} <= group_cols:
+            row = conn.execute(
+                'SELECT group_id FROM attendance_group_members '
+                'WHERE tenant_id=? AND employee_id=? AND scope_type="EMPLOYEE" '
+                'AND (effective_from IS NULL OR effective_from<=?) '
+                'AND (effective_to IS NULL OR effective_to>=?) '
+                'ORDER BY id DESC LIMIT 1',
+                (tenant_id, employee_id, work_date, work_date),
+            ).fetchone()
+            if row:
+                group_id = row[0]
+    if group_id is None:
+        return None
+    if 'work_time_system_id' not in _table_columns(conn, 'attendance_groups'):
+        return None
+    row = conn.execute(
+        'SELECT work_time_system_id FROM attendance_groups WHERE tenant_id=? AND id=? LIMIT 1',
+        (tenant_id, group_id),
+    ).fetchone()
+    return int(row[0]) if row and row[0] is not None else None
+
+
+def load_compliance_limits(conn: sqlite3.Connection, tenant_id: int,
+                           group_id: Optional[int] = None,
+                           employee_id: Optional[int] = None,
+                           work_date: Optional[str] = None) -> Dict[str, int]:
+    """读取工时制度的排班约束；缺表 / 缺列时回落默认值（0 = 不校验）。"""
+    limits = {
+        'min_rest_minutes': DEFAULT_MIN_REST_MINUTES,
+        'max_weekly_minutes': DEFAULT_MAX_WEEKLY_MINUTES,
+    }
+    system_id = _resolve_time_system_id(conn, tenant_id, group_id, employee_id, work_date)
+    if system_id is None:
+        return limits
+    cols = _table_columns(conn, 'attendance_work_time_systems')
+    wanted = [c for c in ('min_rest_minutes', 'max_weekly_minutes') if c in cols]
+    if not wanted:
+        return limits
+    row = conn.execute(
+        f'SELECT {", ".join(wanted)} FROM attendance_work_time_systems '
+        f'WHERE tenant_id=? AND id=? LIMIT 1',
+        (tenant_id, system_id),
+    ).fetchone()
+    if row:
+        for idx, col in enumerate(wanted):
+            if row[idx] is not None:
+                limits[col] = int(row[idx])
+    return limits
+
+
+def validate_assignment(conn: sqlite3.Connection, tenant_id: int, employee_id: int,
+                        work_date: str, planned_start: str, planned_end: str,
+                        break_minutes: int = 0, group_id: Optional[int] = None,
+                        exclude_schedule_ids: Iterable[int] = ()) -> Dict[str, int]:
+    """校验候选班次与既有 PUBLISHED 排班的合规性。
+
+    规则（§2.3 / §6.5）:
+      · SHIFT_OVERLAP        候选班次与既有班次时段重叠
+      · MIN_REST_VIOLATION   相邻班次间隔 < min_rest_minutes
+      · WEEKLY_HOURS_EXCEEDED 自然周（周一起）计划工时 > max_weekly_minutes
+
+    Args:
+        exclude_schedule_ids: 视为已失效的排班 id（换班改写前排除原排班）。
+
+    Returns:
+        {'min_rest_minutes': n, 'max_weekly_minutes': n}
+    """
+    limits = load_compliance_limits(conn, tenant_id, group_id, employee_id, work_date)
+    min_rest = int(limits['min_rest_minutes'] or 0)
+    max_weekly = int(limits['max_weekly_minutes'] or 0)
+
+    start, end = _shift_bounds(planned_start, planned_end)
+    week_start = start.date() - timedelta(days=start.date().weekday())
+    week_end = week_start + timedelta(days=6)
+    weekly_minutes = _planned_minutes(start, end, break_minutes)
+
+    rows = conn.execute(
+        'SELECT id, planned_start, planned_end, break_minutes FROM attendance_schedules '
+        "WHERE tenant_id=? AND employee_id=? AND status='PUBLISHED' "
+        "AND work_date BETWEEN date(?, ?) AND date(?, ?)",
+        (tenant_id, employee_id, work_date, f'-{_WINDOW_DAYS} day',
+         work_date, f'+{_WINDOW_DAYS} day'),
+    ).fetchall()
+    excluded = {int(sid) for sid in exclude_schedule_ids}
+
+    for sid, other_start, other_end, other_break in rows:
+        if int(sid) in excluded or not other_start or not other_end:
+            continue
+        s, e = _shift_bounds(other_start, other_end)
+        if s < end and start < e:
+            raise ValueError(
+                f'SHIFT_OVERLAP: schedule {sid} overlaps candidate '
+                f'[{planned_start} ~ {planned_end}] for employee {employee_id}')
+        if min_rest > 0:
+            gap = int(((start - e) if e <= start else (s - end)).total_seconds() // 60)
+            if gap < min_rest:
+                raise ValueError(
+                    f'MIN_REST_VIOLATION: gap {gap}min < {min_rest}min between '
+                    f'schedule {sid} and candidate for employee {employee_id}')
+        if max_weekly > 0 and week_start <= s.date() <= week_end:
+            weekly_minutes += _planned_minutes(s, e, other_break)
+
+    if max_weekly > 0 and weekly_minutes > max_weekly:
+        raise ValueError(
+            f'WEEKLY_HOURS_EXCEEDED: {weekly_minutes}min > {max_weekly}min '
+            f'in week starting {week_start.isoformat()} for employee {employee_id}')
+    return limits
+
+
+# ---------------------------------------------------------------------------
 # 发布
 # ---------------------------------------------------------------------------
 
@@ -292,12 +438,13 @@ def publish_schedule(conn: sqlite3.Connection, tenant_id: int, schedule_ids: Ite
 
     # 冲突检测：同一员工同日不得同时落在多个 ACTIVE 排班模式（SHIFT_PATTERN_CONFLICT）
     rows = conn.execute(
-        f'SELECT id, employee_id, work_date, pattern_id FROM attendance_schedules '
+        f'SELECT id, employee_id, work_date, pattern_id, group_id, '
+        f'planned_start, planned_end, break_minutes FROM attendance_schedules '
         f'WHERE tenant_id=? AND status=? AND id IN ({placeholders})',
         (tenant_id, _STATUS_DRAFT, *ids),
     ).fetchall()
     active_patterns: Dict[Tuple[Any, str], set] = {}
-    for _sid, employee_id, work_date, pattern_id in rows:
+    for _sid, employee_id, work_date, pattern_id, *_rest in rows:
         if pattern_id is None:
             continue
         status_row = conn.execute(
@@ -314,13 +461,25 @@ def publish_schedule(conn: sqlite3.Connection, tenant_id: int, schedule_ids: Ite
                 f'SHIFT_PATTERN_CONFLICT: employee {employee_id} date {work_date} '
                 f'spans active patterns {sorted(pattern_ids)}')
 
+    # 合规校验：发布前逐条校验最小班间休息 / 周计划工时上限
+    # （与换班生效共用 validate_assignment；同批多条按逐条视角校验）
+    for schedule_id, employee_id, work_date, _pattern_id, group_id, \
+            planned_start, planned_end, break_minutes in rows:
+        if not planned_start or not planned_end:
+            continue
+        validate_assignment(
+            conn, tenant_id, employee_id, str(work_date)[:10],
+            planned_start, planned_end, break_minutes=break_minutes or 0,
+            group_id=group_id, exclude_schedule_ids=(schedule_id,),
+        )
+
     cur = conn.execute(
         f'UPDATE attendance_schedules SET status=?, published_at=datetime(\'now\') '
         f'WHERE tenant_id=? AND status=? AND id IN ({placeholders})',
         (_STATUS_PUBLISHED, tenant_id, _STATUS_DRAFT, *ids),
     )
     # §11 事件：排班发布——逐条发布，无 outbox 表时自动短路
-    for schedule_id, employee_id, work_date, pattern_id in rows:
+    for schedule_id, employee_id, work_date, pattern_id, *_rest in rows:
         emit_platform_event(
             conn, ATTENDANCE_SCHEDULE_PUBLISHED, 'attendance_schedule', schedule_id,
             {'employee_id': employee_id, 'work_date': str(work_date)[:10],
