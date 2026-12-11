@@ -79,6 +79,13 @@ def _reload_quietly():
         logging.disable(logging.NOTSET)
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _schema_registered():
+    """整模块只重载一次 registry（原实现每个声明用例内联重载一次）。"""
+    _reload_quietly()
+    
+
+
 class _BrokenDS:
     """读侧异常：守卫必须 fail-open。"""
 
@@ -266,7 +273,7 @@ class TestContactDeclaration:
         assert "contact_name_text" in columns
 
     def test_generated_ddl_has_three_columns(self):
-        _reload_quietly()
+        
         sql = SchemaGenerator("sqlite").generate_create_table(
             registry.get("sales_order"))
         for fid in CONTACT_FIELDS:
@@ -274,7 +281,7 @@ class TestContactDeclaration:
 
     def test_audit_fields_to_log_excludes_snapshot_columns(self):
         """用真实审计实现验证三档字段集均不含两张快照列（不只查 YAML 声明）。"""
-        _reload_quietly()
+        
         mo = registry.get("sales_order")
         interceptor = AuditInterceptor()
         for action, old, new in (
@@ -458,7 +465,7 @@ class TestContactCandidateSet:
         import meta.services.query_service as query_service
         monkeypatch.setattr(query_service, '_data_source_instance', ds)
 
-        _reload_quietly()
+        
         from dataclasses import replace
         from meta.core.value_help_providers import BoValueHelpProvider
         mo = registry.get('sales_order')
@@ -514,7 +521,7 @@ class TestContactInterceptorWiring:
 class TestTerritoryDeclaration:
 
     def test_field_nullable_and_active_candidates(self):
-        _reload_quietly()
+        
         raw = _load_raw("sales_order")
         field = _field(raw, "territory_id")
         assert field is not None
@@ -543,7 +550,7 @@ class TestTerritoryDeclaration:
         assert "territory_id" in form_fields
 
     def test_generated_ddl_has_column(self):
-        _reload_quietly()
+        
         sql = SchemaGenerator("sqlite").generate_create_table(
             registry.get("sales_order"))
         assert "territory_id" in sql

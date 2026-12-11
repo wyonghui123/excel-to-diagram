@@ -427,16 +427,27 @@ def _scan_m6_1_file(rel: str, tree: ast.AST, local: Dict[str, Set[str]],
     return findings
 
 
-def scan_m6_1(root: Path) -> Tuple[List[Finding], int]:
-    # [TEST-EFF 2026-12-11] 常量池与逐文件扫描共用一次 _module_consts 结果:
+def _cached_parse(path: Path, cache: Dict[str, Optional[ast.AST]]) -> Optional[ast.AST]:
+    """同一 ``run()`` 内按路径复用 ast.parse 结果（M6-①/M6-② 扫描目录重叠）。"""
+    key = str(path)
+    if key not in cache:
+        cache[key] = _parse(_read(path))
+    return cache[key]
+
+
+def scan_m6_1(root: Path,
+              trees: Optional[Dict[str, Optional[ast.AST]]] = None
+              ) -> Tuple[List[Finding], int]:
+    # [TEST-EFF 2026-12-11] 常量池与逐文件扫描共用一次 ast.parse 结果:
     # 旧实现对每个文件 ast.parse 三次（常量池、调用点、_scan_m6_1_file 内部各一次），
     # 真实仓库 609 个文件时白多解析一遍全量源码。
-    sources: Dict[str, str] = {}
+    cache: Dict[str, Optional[ast.AST]] = {} if trees is None else trees
+    paths: Dict[str, Path] = {}
     local: Dict[str, Dict[str, Set[str]]] = {}
     for path in _iter_py_files(root / M6_1_SCAN_DIR):
         rel = path.relative_to(root).as_posix()
-        text = sources[rel] = _read(path)
-        tree = _parse(text)
+        paths[rel] = path
+        tree = _cached_parse(path, cache)
         if tree is not None:
             local[rel] = _module_consts(tree)
 
@@ -446,12 +457,12 @@ def scan_m6_1(root: Path) -> Tuple[List[Finding], int]:
             pool.setdefault(name, set()).update(values)
 
     findings: List[Finding] = []
-    for rel, text in sources.items():
+    for rel, path in paths.items():
         if rel not in local:
             continue
         findings.extend(
-            _scan_m6_1_file(rel, _parse(text), local[rel], pool))
-    return findings, len(sources)
+            _scan_m6_1_file(rel, _cached_parse(path, cache), local[rel], pool))
+    return findings, len(paths)
 
 
 # --------------------------------------------------------------------------
@@ -512,10 +523,7 @@ def _check_write(rel: str, table: Optional[str], column: str, line: int,
         % (table or '<动态表>', column, owners)))
 
 
-def _scan_m6_2_file(rel: str, text: str) -> List[Finding]:
-    tree = _parse(text)
-    if tree is None:
-        return []
+def _scan_m6_2_file(rel: str, tree: ast.AST) -> List[Finding]:
     local_report = ScanReport()
     # [TEST-EFF 2026-12-11] 原来 _string_nodes + _ds_write_targets 各走一次全树
     # ast.walk（1213 个文件 ≈ 550 万节点 × 2），合并成单次遍历：
@@ -556,13 +564,18 @@ def _scan_m6_2_file(rel: str, text: str) -> List[Finding]:
     return local_report.findings
 
 
-def scan_m6_2(root: Path) -> Tuple[List[Finding], int]:
+def scan_m6_2(root: Path,
+              trees: Optional[Dict[str, Optional[ast.AST]]] = None
+              ) -> Tuple[List[Finding], int]:
+    cache: Dict[str, Optional[ast.AST]] = {} if trees is None else trees
     findings: List[Finding] = []
     scanned = 0
     for directory in M6_2_SCAN_DIRS:
         for path in _iter_py_files(root / directory):
             rel = path.relative_to(root).as_posix()
-            findings.extend(_scan_m6_2_file(rel, _read(path)))
+            tree = _cached_parse(path, cache)
+            if tree is not None:
+                findings.extend(_scan_m6_2_file(rel, tree))
             scanned += 1
     return findings, scanned
 
@@ -726,12 +739,14 @@ def run(root: Optional[Path] = None,
         raise ValueError('未知规则：%s' % ', '.join(sorted(unknown)))
 
     report = ScanReport()
+    # [TEST-EFF 2026-12-11] M6-①/M6-② 目录重叠（meta/services），共享一次解析
+    trees: Dict[str, Optional[ast.AST]] = {}
     if 'M6-1' in selected:
-        findings, scanned = scan_m6_1(base)
+        findings, scanned = scan_m6_1(base, trees)
         report.findings.extend(findings)
         report.scanned['M6-1_files'] = scanned
     if 'M6-2' in selected:
-        findings, scanned = scan_m6_2(base)
+        findings, scanned = scan_m6_2(base, trees)
         report.findings.extend(findings)
         report.scanned['M6-2_files'] = scanned
     if 'M6-3' in selected:

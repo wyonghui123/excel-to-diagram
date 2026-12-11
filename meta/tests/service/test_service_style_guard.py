@@ -288,14 +288,77 @@ def _parse(path):
         return None
 
 
-_TREE_CACHE = {}
+_FACTS_CACHE = {}
+_WALK_CACHE = None
 
 
-def _tree(name, path):
-    """按文件名缓存 AST，两个用例共享一次解析。"""
-    if name not in _TREE_CACHE:
-        _TREE_CACHE[name] = _parse(path)
-    return _TREE_CACHE[name]
+def _facts(path):
+    """按绝对路径缓存「单次 AST 遍历」产出的全部守卫事实。
+
+    7 个用例原本各自解析 + 全量 ``ast.walk`` 同一批生产文件（同一文件最多解析
+    3 次、被遍历 6 次）；改为一次遍历产出全部事实，用例只做过滤与断言。
+    返回 ``None`` 表示该文件语法解析失败（按未命中处理，与旧行为一致）。
+    """
+    if path not in _FACTS_CACHE:
+        tree = _parse(path)
+        _FACTS_CACHE[path] = None if tree is None else _collect_facts(tree)
+    return _FACTS_CACHE[path]
+
+
+def _collect_facts(tree):
+    facts = {
+        'raw_writes': 0,
+        'parent_status': False,
+        'sequence_state': False,
+        'projection_names': [],
+        'amount_precision': False,
+        'split_amount': False,
+        'number_token_regex': False,
+    }
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            attr = node.func.attr
+            if attr == 'execute' and node.args:
+                text = _literal_sql(node.args[0])
+                if text and _WRITE_RE.search(text):
+                    facts['raw_writes'] += 1
+                try:
+                    call_text = text if isinstance(node.args[0], ast.Constant) \
+                        else ast.unparse(node)
+                except Exception:  # noqa: BLE001 - 无法反解析按未命中处理
+                    call_text = ''
+                if call_text and ('_sequences' in call_text
+                                  or '_SEQUENCES_TABLE' in call_text) \
+                        and _WRITE_RE.search(call_text):
+                    facts['sequence_state'] = True
+            elif attr == 'apply_projection' and len(node.args) >= 2:
+                name = _literal_sql(node.args[1])
+                if name:
+                    facts['projection_names'].append(name)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) \
+                and _PARENT_STATUS_RE.search(node.value):
+            facts['parent_status'] = True
+        if isinstance(node, ast.Assign):
+            if _is_number_constant(node.value) and any(
+                    isinstance(target, ast.Name) and target.id in _AMOUNT_PRECISION_NAMES
+                    for target in node.targets):
+                facts['amount_precision'] = True
+            if isinstance(node.value, ast.Call):
+                func = node.value.func
+                fname = getattr(func, 'attr', None) or getattr(func, 'id', None)
+                if fname == 'compile' and node.value.args:
+                    pattern = _literal_sql(node.value.args[0])
+                    if pattern and ('{DATE:' in pattern or '{SEQ:' in pattern):
+                        facts['number_token_regex'] = True
+        elif isinstance(node, ast.AnnAssign):
+            if node.value is not None and _is_number_constant(node.value) \
+                    and isinstance(node.target, ast.Name) \
+                    and node.target.id in _AMOUNT_PRECISION_NAMES:
+                facts['amount_precision'] = True
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) \
+                and node.name == 'split_amount':
+            facts['split_amount'] = True
+    return facts
 
 
 def _literal_sql(node):
@@ -311,25 +374,6 @@ def _literal_sql(node):
     return None
 
 
-def _count_raw_writes(tree):
-    total = 0
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
-                and node.func.attr == 'execute' and node.args:
-            text = _literal_sql(node.args[0])
-            if text and _WRITE_RE.search(text):
-                total += 1
-    return total
-
-
-def _writes_parent_status(tree):
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            if _PARENT_STATUS_RE.search(node.value):
-                return True
-    return False
-
-
 def _production_files():
     """meta/core + meta/services 的生产代码（不含 tests）。"""
     for directory in (_CORE_DIR, _SERVICES_DIR):
@@ -342,17 +386,22 @@ def _walk_production_files():
     """递归遍历 meta/core + meta/services（跳过 tests / __pycache__）。
 
     产出 ``(相对仓库路径, 绝对路径)``；相对路径统一用 ``/`` 分隔，
-    便于基线按模块路径（含子包）登记。
+    便于基线按模块路径（含子包）登记。目录遍历只在模块生命周期内做一次。
     """
-    for root_dir in (_CORE_DIR, _SERVICES_DIR):
-        for current, dirs, files in os.walk(root_dir):
-            dirs[:] = sorted(d for d in dirs if d not in ('tests', '__pycache__'))
-            for name in sorted(files):
-                if not name.endswith('.py'):
-                    continue
-                path = os.path.join(current, name)
-                rel = os.path.relpath(path, _REPO_DIR).replace(os.sep, '/')
-                yield rel, path
+    global _WALK_CACHE
+    if _WALK_CACHE is None:
+        entries = []
+        for root_dir in (_CORE_DIR, _SERVICES_DIR):
+            for current, dirs, files in os.walk(root_dir):
+                dirs[:] = sorted(d for d in dirs if d not in ('tests', '__pycache__'))
+                for name in sorted(files):
+                    if not name.endswith('.py'):
+                        continue
+                    path = os.path.join(current, name)
+                    entries.append(
+                        (os.path.relpath(path, _REPO_DIR).replace(os.sep, '/'), path))
+        _WALK_CACHE = entries
+    return list(_WALK_CACHE)
 
 
 def _is_number_constant(node):
@@ -361,74 +410,16 @@ def _is_number_constant(node):
         and not isinstance(node.value, bool)
 
 
-def _defines_amount_precision_constant(tree):
-    """是否用数字字面量重新定义了金额精度常量（应 import rounding）。"""
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign) and _is_number_constant(node.value):
-            for target in node.targets:
-                if isinstance(target, ast.Name) \
-                        and target.id in _AMOUNT_PRECISION_NAMES:
-                    return True
-        elif isinstance(node, ast.AnnAssign) \
-                and node.value is not None and _is_number_constant(node.value):
-            target = node.target
-            if isinstance(target, ast.Name) \
-                    and target.id in _AMOUNT_PRECISION_NAMES:
-                return True
-    return False
-
-
-def _defines_split_amount(tree):
-    """是否自定义 ``split_amount`` 分摊实现（应委托 allocation_service）。"""
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) \
-                and node.name == 'split_amount':
-            return True
-    return False
-
-
-def _writes_sequence_state(tree):
-    """``.execute`` 调用同时出现 _sequences 表与写关键字。"""
-    for node in ast.walk(tree):
-        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                and node.func.attr == 'execute' and node.args):
-            continue
-        try:
-            text = ast.unparse(node)
-        except Exception:  # noqa: BLE001 - 无法反解析按未命中处理
-            continue
-        if ('_sequences' in text or '_SEQUENCES_TABLE' in text) \
-                and _WRITE_RE.search(text):
-            return True
-    return False
-
-
-def _defines_number_token_regex(tree):
-    """是否自建 ``{DATE:}`` / ``{SEQ:}`` 正则（应由引擎统一解析）。"""
-    for node in ast.walk(tree):
-        if not (isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)):
-            continue
-        func = node.value.func
-        fname = getattr(func, 'attr', None) or getattr(func, 'id', None)
-        if fname != 'compile' or not node.value.args:
-            continue
-        pattern = _literal_sql(node.value.args[0])
-        if pattern and ('{DATE:' in pattern or '{SEQ:' in pattern):
-            return True
-    return False
-
-
 def test_no_new_raw_execute_write():
     """不允许新增裸 ``.execute`` 字面量写；存量不得超过基线。"""
     offenders = {}
     for name, path in _service_files():
-        tree = _tree(name, path)
-        if tree is None:
+        facts = _facts(path)
+        if facts is None:
             continue
-        count = _count_raw_writes(tree)
         allowed = _RAW_SQL_BASELINE.get(name, 0)
-        if count > allowed:
-            offenders[name] = (count, allowed)
+        if facts['raw_writes'] > allowed:
+            offenders[name] = (facts['raw_writes'], allowed)
     assert not offenders, (
         '检测到新增裸写 SQL（.execute 字面量 INSERT/UPDATE/DELETE），请改走 '
         'ds.insert / ds.update；确需原生 SQL（COALESCE / 非主键 WHERE / 跨表聚集）'
@@ -444,10 +435,10 @@ def test_parent_status_written_only_in_allowlist():
     for name, path in _service_files():
         if name in _PARENT_STATUS_ALLOW:
             continue
-        tree = _tree(name, path)
-        if tree is None:
+        facts = _facts(path)
+        if facts is None:
             continue
-        if _writes_parent_status(tree):
+        if facts['parent_status']:
             offenders.append(name)
     assert not offenders, (
         '检测到绕过投影框架直接写 work_order_operations.status / '
@@ -488,17 +479,11 @@ def test_apply_projection_literal_names_are_registered():
     projection = _status_projection_module()
     offenders = []
     for rel, path in _walk_production_files():
-        tree = _tree(rel, path)
-        if tree is None:
+        facts = _facts(path)
+        if facts is None:
             continue
-        for node in ast.walk(tree):
-            if not (isinstance(node, ast.Call)
-                    and isinstance(node.func, ast.Attribute)
-                    and node.func.attr == 'apply_projection'
-                    and len(node.args) >= 2):
-                continue
-            name = _literal_sql(node.args[1])
-            if name and name not in projection._PROJECTIONS:
+        for name in facts['projection_names']:
+            if name not in projection._PROJECTIONS:
                 offenders.append('%s -> %s' % (rel, name))
     assert not offenders, (
         'apply_projection 使用了未注册的投影名（拼错会静默返回 {}）：\n'
@@ -512,10 +497,10 @@ def test_sequence_state_written_only_by_engine():
     for name, path in _production_files():
         if name in _SEQUENCE_WRITE_ALLOW:
             continue
-        tree = _tree(path, path)
-        if tree is None:
+        facts = _facts(path)
+        if facts is None:
             continue
-        if _writes_sequence_state(tree):
+        if facts['sequence_state']:
             offenders.append(name)
     assert not offenders, (
         '检测到绕过取号引擎直写 _sequences（会漏租户前缀 / 并发自增口径），'
@@ -530,10 +515,10 @@ def test_no_new_amount_precision_constant():
     for rel, path in _walk_production_files():
         if rel in _AMOUNT_PRECISION_ALLOW or rel in _AMOUNT_PRECISION_BASELINE:
             continue
-        tree = _tree(rel, path)
-        if tree is None:
+        facts = _facts(path)
+        if facts is None:
             continue
-        if _defines_amount_precision_constant(tree):
+        if facts['amount_precision']:
             offenders.append(rel)
     assert not offenders, (
         '检测到复制金额精度常量（DEFAULT_DECIMALS / DEFAULT_AMOUNT_DECIMALS / '
@@ -549,10 +534,10 @@ def test_split_amount_only_in_allocation_service():
     for rel, path in _walk_production_files():
         if rel in _SPLIT_AMOUNT_ALLOW:
             continue
-        tree = _tree(rel, path)
-        if tree is None:
+        facts = _facts(path)
+        if facts is None:
             continue
-        if _defines_split_amount(tree):
+        if facts['split_amount']:
             offenders.append(rel)
     assert not offenders, (
         '检测到自定义 split_amount 分摊实现，请改用 '
@@ -567,10 +552,10 @@ def test_no_new_number_token_regex():
     for name, path in _production_files():
         if name in _SEQUENCE_TOKEN_ALLOW:
             continue
-        tree = _tree(path, path)
-        if tree is None:
+        facts = _facts(path)
+        if facts is None:
             continue
-        if _defines_number_token_regex(tree):
+        if facts['number_token_regex']:
             offenders.append(name)
     assert not offenders, (
         '检测到自建取号令牌解析（{DATE:} / {SEQ:}），请委托 '

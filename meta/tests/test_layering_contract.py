@@ -243,8 +243,17 @@ def _is_allowed(src_layer, tgt_layer, target_rel, layers):
     return root in exceptions
 
 
+_LAYER_EDGES_CACHE = {}
+
+
 def _scan_layer_edges(layers):
-    """统计 meta/services 内跨层 import 违例，按 'Lx->Ly' 聚合。"""
+    """统计 meta/services 内跨层 import 违例，按 'Lx->Ly' 聚合。
+
+    三个棘轮 / 验收测试用同一份 ``layers`` 反复调用，结果按 layers 内容缓存。
+    """
+    cache_key = json.dumps(layers, sort_keys=True, default=str)
+    if cache_key in _LAYER_EDGES_CACHE:
+        return dict(_LAYER_EDGES_CACHE[cache_key])
     counts = {}
     for path in SERVICES_DIR.rglob('*.py'):
         if '__pycache__' in path.parts:
@@ -266,7 +275,8 @@ def _scan_layer_edges(layers):
                 continue
             key = '{0}->{1}'.format(src_layer, tgt_layer)
             counts[key] = counts.get(key, 0) + 1
-    return counts
+    _LAYER_EDGES_CACHE[cache_key] = counts
+    return dict(counts)
 
 
 def test_layer_direction_ratchet():
@@ -604,8 +614,17 @@ def test_inventory_posting_port_registered():
         assert _match_domain(module, domains) == port['from'], module
 
 
+_DOMAIN_EDGES_CACHE = {}
+
+
 def _scan_domain_edges(domains):
-    """统计顶层服务间的违例域边（端口模块除外），按 'SRC->TGT' 聚合。"""
+    """统计顶层服务间的违例域边（端口模块除外），按 'SRC->TGT' 聚合。
+
+    X3 无域依赖 / 域依赖棘轮两个测试共用同一份 ``domains``，结果按内容缓存。
+    """
+    cache_key = json.dumps(domains, sort_keys=True, default=str)
+    if cache_key in _DOMAIN_EDGES_CACHE:
+        return dict(_DOMAIN_EDGES_CACHE[cache_key])
     port_modules = set()
     for port in domains.get('ports', []):
         port_modules.update(port.get('modules', []))
@@ -628,7 +647,8 @@ def _scan_domain_edges(domains):
             if src == 'D03' and tgt == 'D08' and root in port_modules:
                 continue
             counts[key] = counts.get(key, 0) + 1
-    return counts
+    _DOMAIN_EDGES_CACHE[cache_key] = counts
+    return dict(counts)
 
 
 def test_x3_has_no_domain_imports():
