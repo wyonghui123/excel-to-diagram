@@ -67,13 +67,19 @@ class HuExceptionService:
             body.setdefault('doc_id', doc_id)
         if line_id is not None:
             body.setdefault('line_id', line_id)
-        cursor = self.ds.execute(
-            'INSERT INTO hu_exceptions (org_id, hu_id, hu_txn_id, error_code, '
-            'severity, stage, payload, status, last_error, created_at) '
-            "VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
-            [org_id, hu_id, hu_txn_id, error_code, severity, stage,
-             json.dumps(body, ensure_ascii=False), error_message, now_str()])
-        return int(getattr(cursor, 'lastrowid', 0) or 0)
+        exception_id = self.ds.insert('hu_exceptions', {
+            'org_id': org_id,
+            'hu_id': hu_id,
+            'hu_txn_id': hu_txn_id,
+            'error_code': error_code,
+            'severity': severity,
+            'stage': stage,
+            'payload': json.dumps(body, ensure_ascii=False),
+            'status': 'pending',
+            'last_error': error_message,
+            'created_at': now_str(),
+        })
+        return int(exception_id or 0)
 
     # ------------------------------------------------------------------
     # 读取
@@ -132,9 +138,10 @@ class HuExceptionService:
         try:
             handler(row)
         except Exception as exc:  # noqa: BLE001 - 重试失败留在队列，不抛出
-            self.ds.execute(
-                'UPDATE hu_exceptions SET last_error = ?, updated_at = ? '
-                'WHERE id = ?', [str(exc), now_str(), exception_id])
+            self.ds.update('hu_exceptions', exception_id, {
+                'last_error': str(exc),
+                'updated_at': now_str(),
+            })
             return {'ok': False, 'status': 'retrying', 'error': str(exc)}
         self.resolve(exception_id, resolved_by='auto-retry')
         return {'ok': True, 'status': 'resolved', 'handled': True}

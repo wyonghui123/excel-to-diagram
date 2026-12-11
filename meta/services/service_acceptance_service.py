@@ -237,13 +237,17 @@ class ServiceAcceptanceService(object):
             'outcome': outcome,
         }
         event_id = str(uuid4())
-        self.ds.execute(
-            'INSERT INTO %s (id, work_order_id, event_type, occurred_at, actor, '
-            'payload, note, dedupe_key, created_at) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)' % EVENT_TABLE,
-            (event_id, work_order_id, ACCEPT_EVENT_TYPE, now,
-             actor or 'system', json.dumps(payload, ensure_ascii=False),
-             evidence_ref or '', dedupe_key, now))
+        self.ds.insert(EVENT_TABLE, {
+            'id': event_id,
+            'work_order_id': work_order_id,
+            'event_type': ACCEPT_EVENT_TYPE,
+            'occurred_at': now,
+            'actor': actor or 'system',
+            'payload': json.dumps(payload, ensure_ascii=False),
+            'note': evidence_ref or '',
+            'dedupe_key': dedupe_key,
+            'created_at': now,
+        })
 
         total = accepted_qty_total(self.ds, schedule_id)
         self._write_back(schedule, total, now, actor, evidence_ref)
@@ -296,18 +300,19 @@ class ServiceAcceptanceService(object):
             'reason': reason or '',
         }
         event_id = str(uuid4())
-        self.ds.execute(
-            'INSERT INTO %s (id, work_order_id, event_type, occurred_at, actor, '
-            'payload, note, dedupe_key, created_at) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)' % EVENT_TABLE,
-            (event_id, work_order_id, CLOSE_EVENT_TYPE, now,
-             actor if actor not in (None, '') else 'system',
-             json.dumps(payload, ensure_ascii=False),
-             evidence_ref or reason or '', dedupe_key, now))
+        self.ds.insert(EVENT_TABLE, {
+            'id': event_id,
+            'work_order_id': work_order_id,
+            'event_type': CLOSE_EVENT_TYPE,
+            'occurred_at': now,
+            'actor': actor if actor not in (None, '') else 'system',
+            'payload': json.dumps(payload, ensure_ascii=False),
+            'note': evidence_ref or reason or '',
+            'dedupe_key': dedupe_key,
+            'created_at': now,
+        })
 
-        self.ds.execute(
-            'UPDATE %s SET status = ? WHERE id = ?' % SCHEDULE_TABLE,
-            ('cancelled', schedule['id']))
+        self.ds.update(SCHEDULE_TABLE, schedule['id'], {'status': 'cancelled'})
         self._cancel_work_order(work_order_id, now)
         return {
             'event_id': event_id, 'duplicate': False,
@@ -365,12 +370,13 @@ class ServiceAcceptanceService(object):
             next_status = 'completed'
         elif status == 'planned':
             next_status = 'confirmed'
-        self.ds.execute(
-            'UPDATE %s SET accepted_qty = ?, accepted_at = ?, accepted_by = ?, '
-            'acceptance_evidence_ref = ?, status = ? '
-            'WHERE id = ?' % SCHEDULE_TABLE,
-            (total, now, actor, evidence_ref or '', next_status,
-             schedule['id']))
+        self.ds.update(SCHEDULE_TABLE, schedule['id'], {
+            'accepted_qty': total,
+            'accepted_at': now,
+            'accepted_by': actor,
+            'acceptance_evidence_ref': evidence_ref or '',
+            'status': next_status,
+        })
 
     def _acceptance_remaining(self, schedule: Dict[str, Any]) -> Optional[float]:
         """履约行剩余可验收量 = qty_requested − qty_cancelled（C9 汇总口径）。"""

@@ -168,10 +168,11 @@ class FulfillmentOrderLineService:
         first_new_id = created[0]['id'] if created else None
 
         now = _now()
-        self.ds.execute(
-            'UPDATE %s SET superseded_by_line_id = ?, status_reason = ?, '
-            'updated_at = ? WHERE id = ?' % LINES_TABLE,
-            [first_new_id, 'split:%s' % reason, now, line.get('id')])
+        self.ds.update(LINES_TABLE, line.get('id'), {
+            'superseded_by_line_id': first_new_id,
+            'status_reason': 'split:%s' % reason,
+            'updated_at': now,
+        })
         ChangeEventEmitter(self.ds, OBJECT_TYPE, logger_=logger).emit(
             line.get('id'), 'updated',
             {'superseded_by_line_id': (None, first_new_id),
@@ -705,11 +706,7 @@ class FulfillmentOrderLineService:
                 'open_qty_at_build 是建行快照，创建后只读',
                 field_name='open_qty_at_build',
                 rule='FOL_OPEN_QTY_READONLY')
-        columns = list(updates.keys())
-        assignments = ', '.join('%s = ?' % column for column in columns)
-        self.ds.execute(
-            'UPDATE %s SET %s WHERE id = ?' % (LINES_TABLE, assignments),
-            [updates[c] for c in columns] + [line_id])
+        self.ds.update(LINES_TABLE, line_id, dict(updates))
         # P1 影子比对：旧写路径已落库，仅数量字段变动时只读重算对账，不写库
         if MATERIALIZED_QTY_FIELDS & set(updates):
             shadow_compare(self.ds, [line_id], reason='line_service_update')

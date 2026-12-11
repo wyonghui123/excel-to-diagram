@@ -163,6 +163,14 @@ class _MemDS:
             [data[c] for c in cols])
         return cursor.lastrowid
 
+    def update(self, table, id_value, data):
+        cols = list(data.keys())
+        self.conn.execute(
+            'UPDATE %s SET %s WHERE id = ?'
+            % (table, ', '.join('%s = ?' % col for col in cols)),
+            [data[c] for c in cols] + [id_value])
+        return True
+
 
 def _db():
     conn = sqlite3.connect(':memory:')

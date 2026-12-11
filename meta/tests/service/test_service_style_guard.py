@@ -132,12 +132,11 @@ _RAW_SQL_BASELINE = {
     'attribute_promotion_service.py': 5,
     'audit_hash_chain.py': 4,
     # audit_retention_service.py：保留期清理（D-PII-07 §7.3）——
-    # ① `DELETE FROM access_audit_logs WHERE id IN (SELECT ... ORDER BY ... LIMIT ?)` 依赖
-    #    子查询 + 批量限流（单次 ≤1000 行，避免长事务锁库），ds.delete 只能按主键删单行；
-    # ② `DELETE FROM audit_purge_ctx WHERE id = 1` 关闭触发器放行占位行（非 BO 运维表，
-    #    需与批量删除同事务提交），等价 ds.delete，可收敛，待所属域处理。
+    # `DELETE FROM access_audit_logs WHERE id IN (SELECT ... ORDER BY ... LIMIT ?)` 依赖
+    # 子查询 + 批量限流（单次 ≤1000 行，避免长事务锁库），ds.delete 只能按主键删单行，
+    # 必须原生。（`audit_purge_ctx` 占位行已收敛到 ds.delete）
     # 2026-12-11 补登存量快照（HEAD 即超基线，非本轮引入）。
-    'audit_retention_service.py': 2,
+    'audit_retention_service.py': 1,
     'audit_retry_worker.py': 3,
     'case_service.py': 4,
     'change_event_archive.py': 6,
@@ -153,11 +152,8 @@ _RAW_SQL_BASELINE = {
     'delivery_slot_service.py': 2,
     'demand_trace_service.py': 3,
     'enum_type_crud.py': 3,
-    # fulfillment_order_line_service.py：两处都是拆分行时改写原行，`WHERE id = ?` 单主键 +
-    # 动态列 SET（superseded_by_line_id / status_reason / updated_at），完全可用 ds.update
-    # 表达；可收敛，待所属域处理。
-    # 2026-12-11 补登存量快照（HEAD 即超基线，非本轮引入）。
-    'fulfillment_order_line_service.py': 2,
+    # fulfillment_order_line_service.py 已全部收敛到 ds.update（拆分行改写原行、
+    # 通用行更新都是 `WHERE id = ?` 单主键 + 动态列 SET），不再登记基线。
     # handling_unit_service.py：内容行 hu_items 无 BO 主键，需
     # `WHERE hu_id=? AND serial_id=?` / `child_hu_id=?` 复合条件删除；容器 root_hu_id 子树回填、
     # 冲销占位 CAS（`WHERE id=? AND reversal_of_hu_transaction_id IS NULL` + 判 rowcount 防重复
@@ -165,15 +161,15 @@ _RAW_SQL_BASELINE = {
     # 回写 root_hu_id + 序列 parent_serial_id 回链）都依赖单条 SQL 原子性，无 ds.* 等价语义。
     # 2026-12-11 补登存量快照（HEAD 即超基线，非本轮引入）：29 → 35。
     'handling_unit_service.py': 35,
-    # hu_event_service.py：追加事件后回写容器「最新事件指针」`last_event_id`，
-    # `WHERE id = ?` 单主键，可用 ds.update 表达；可收敛，待所属域处理。
-    # 2026-12-11 补登存量快照（HEAD 即超基线，非本轮引入）。
-    'hu_event_service.py': 1,
-    # hu_exception_service.py：异常队列（hu_exceptions，非 BO）——INSERT 待处理行、
-    # last_error 回填、status='resolved' 收尾均为主键单表写（可收敛，待所属域处理）；
-    # 但 `retry_count = retry_count + 1` 是 SQL 自增表达式，ds.update 只能写常量，必须原生。
-    # 2026-12-11 补登存量快照（HEAD 即超基线，非本轮引入）。
-    'hu_exception_service.py': 4,
+    # hu_event_service.py 已收敛到 ds.update（回写容器 last_event_id 是 `WHERE id = ?`
+    # 单主键单列），不再登记基线。
+    # hu_exception_service.py：异常队列（hu_exceptions，非 BO）——INSERT 待处理行与
+    # last_error 回填已收敛到 ds.insert/ds.update；剩下两条必须原生：
+    # ① `retry_count = retry_count + 1` 是 SQL 自增表达式，ds.update 只能写常量；
+    # ② `resolve()` 用 `cursor.rowcount` 作为返回值（未命中行返回 False），
+    #    ds.update 恒返回 True，无法严格等价。
+    # 2026-12-11 补登存量快照（HEAD 即超基线，非本轮引入）：4 → 2。
+    'hu_exception_service.py': 2,
     # hu_projection_service.py：投影同步删除内容行，条件为
     # `WHERE hu_id=? AND serial_id=?` / `child_hu_id=?`（非主键复合条件），
     # ds.delete 只能按主键删单行，必须原生。
@@ -200,11 +196,10 @@ _RAW_SQL_BASELINE = {
     'permission_set_service.py': 8,
     'permission_sync_service.py': 1,
     # pii_backfill_service.py：回填状态表按自然键 `table_name` upsert（先
-    # `UPDATE ... WHERE table_name = ?` 再 `INSERT` 兜底，非主键）；逐行加密回填用动态列
-    # `UPDATE %s SET %s WHERE id = ?`（列名由 PII 目标配置推导），该条等价 ds.update，
-    # 可收敛，待所属域处理。
-    # 2026-12-11 补登存量快照（HEAD 即超基线，非本轮引入）。
-    'pii_backfill_service.py': 3,
+    # `UPDATE ... WHERE table_name = ?` 再 `INSERT` 兜底，非主键）必须原生；
+    # 逐行加密回填的动态列写已收敛到 ds.update。
+    # 2026-12-11 补登存量快照（HEAD 即超基线，非本轮引入）：3 → 2。
+    'pii_backfill_service.py': 2,
     'print_repository.py': 3,
     'production_reporting_service.py': 5,
     'item_structure_baseline_service.py': 3,
@@ -229,13 +224,12 @@ _RAW_SQL_BASELINE = {
     # 另有动态列 SET 与创建序列主档 INSERT；2026-12-11 补登存量快照
     # （HEAD 即超基线，非本轮引入）：21 → 22（新增一条 usage_status / 库位推进）。
     'serial_number_service.py': 22,
-    # service_acceptance_service.py：验收计划行状态机——planned→confirmed 的
-    # `WHERE id=? AND status=?` CAS 推进、工单同步取消的
-    # `WHERE id=? AND LOWER(COALESCE(status, '')) IN (...)`（非主键条件 + COALESCE）
-    # 必须原生；两条 service_events 追加与计划行 cancelled / accepted_qty 单主键写
-    # 可走 ds.insert/ds.update（可收敛，待所属域处理）。
-    # 2026-12-11 补登存量快照（HEAD 即超基线，非本轮引入）。
-    'service_acceptance_service.py': 6,
+    # service_acceptance_service.py：验收计划行状态机必须原生的两条——
+    # planned→confirmed 的 `WHERE id=? AND status=?` CAS 推进、工单同步取消的
+    # `WHERE id=? AND LOWER(COALESCE(status, '')) IN (...)`（非主键条件 + COALESCE）；
+    # service_events 追加与计划行 cancelled / accepted_qty 单主键写已收敛到 ds.insert/ds.update。
+    # 2026-12-11 补登存量快照（HEAD 即超基线，非本轮引入）：6 → 2。
+    'service_acceptance_service.py': 2,
     'shipment_service.py': 9,
     'subflow_template_store.py': 3,
     'supplier_award_service.py': 7,

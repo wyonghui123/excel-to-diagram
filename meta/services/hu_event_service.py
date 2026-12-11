@@ -152,7 +152,5 @@ class HuEventService:
                 'SELECT id FROM %s WHERE event_key = ?' % _tx_table(), [key])
             txn_id = int(rows[0]['id']) if rows else 0
         if created and 'last_event_id' in self.hu_columns():
-            self.ds.execute(
-                'UPDATE %s SET last_event_id = ? WHERE id = ?' % _hu_table(),
-                [txn_id, hu_id])
+            self.ds.update(_hu_table(), hu_id, {'last_event_id': txn_id})
         return {'txn_id': txn_id, 'created': created, 'event_key': key}

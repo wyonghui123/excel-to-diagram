@@ -320,6 +320,27 @@ class MemDS:
     def execute(self, sql, params=None):
         return self.conn.execute(sql, list(params or []))
 
+    def insert(self, table, data):
+        cols = list(data.keys())
+        cur = self.conn.execute(
+            'INSERT INTO %s (%s) VALUES (%s)'
+            % (table, ', '.join(cols), ', '.join(['?'] * len(cols))),
+            [data[c] for c in cols])
+        return cur.lastrowid
+
+    def update(self, table, id_value, data):
+        cols = list(data.keys())
+        self.conn.execute(
+            'UPDATE %s SET %s WHERE id = ?'
+            % (table, ', '.join('%s = ?' % col for col in cols)),
+            [data[c] for c in cols] + [id_value])
+        return True
+
+    def delete(self, table, id_value):
+        cur = self.conn.execute(
+            'DELETE FROM %s WHERE id = ?' % table, [id_value])
+        return bool(cur.rowcount)
+
     def commit(self):
         self.conn.commit()
 

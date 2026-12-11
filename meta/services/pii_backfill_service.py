@@ -159,23 +159,17 @@ def backfill_table(ds, target: Dict[str, Any], *,
                 scanned += 1
                 plaintext = row.get(column)
                 if not dry_run:
-                    sets = ['%s = ?' % column]
-                    values: List[Any] = [pii_crypto.encrypt_field(
+                    updates: Dict[str, Any] = {column: pii_crypto.encrypt_field(
                         plaintext,
                         tenant_id=int(row.get('tenant_id') or 1),
-                        table=table, column=column, level=level)]
+                        table=table, column=column, level=level)}
                     if hash_column:
-                        sets.append('%s = ?' % hash_column)
-                        values.append(pii_crypto.hash_field(
+                        updates[hash_column] = pii_crypto.hash_field(
                             plaintext,
-                            field_type=target.get('hash_normalizer')))
+                            field_type=target.get('hash_normalizer'))
                     if last4_column:
-                        sets.append('%s = ?' % last4_column)
-                        values.append(pii_crypto.last4(plaintext))
-                    ds.execute(
-                        'UPDATE %s SET %s WHERE id = ?' % (
-                            table, ', '.join(sets)),
-                        tuple(values) + (row['id'],))
+                        updates[last4_column] = pii_crypto.last4(plaintext)
+                    ds.update(table, row['id'], updates)
                 encrypted += 1
 
             if not dry_run:
