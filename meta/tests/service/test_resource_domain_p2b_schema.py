@@ -185,12 +185,22 @@ def conn(_registry):
     c.close()
 
 
+@pytest.fixture(scope="module")
+def _schema_template(tmp_path_factory, _registry):
+    """22 表结构模板库只建一次；fk_conn 逐用例复制（原实现每例重跑全量 DDL）。"""
+    from meta.tests.shared.db_schema import build_sqlite_template
+    return build_sqlite_template(
+        tmp_path_factory, "p2b_schema",
+        lambda source: create_tables(source, TABLES))
+
+
 @pytest.fixture()
-def fk_conn(_registry):
-    c = sqlite3.connect(":memory:")
+def fk_conn(_schema_template, tmp_path):
+    from meta.tests.shared.db_schema import copy_sqlite_file
+    db = copy_sqlite_file(_schema_template, tmp_path / "fk.db")
+    c = sqlite3.connect(str(db))
     c.execute("PRAGMA foreign_keys = ON")
     assert c.execute("PRAGMA foreign_keys").fetchone()[0] == 1
-    create_tables(c, TABLES)
     yield c
     c.close()
 
