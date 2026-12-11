@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.meta_repository import MetaRepository
 from meta.core.metadata_resolver import MetadataResolver
+from meta.core.parameter_reader import read_parameter
 from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.document_extraction import confidence as confidence_mod
 from meta.services.document_extraction import constants as C
@@ -45,10 +46,18 @@ TYPE_CODE_INVOICE = 'VENDOR_INVOICE'
 DEFAULT_MATCH_MODE = 'po_based'
 DEFAULT_MATCH_PRICING_MODE = 'manual'
 
-#: V-DE-01 / V-DE-02 金额容差
+#: V-DE-01 / V-DE-02 金额容差（默认值；可由控制参数按租户 / 组织覆盖）
 AMOUNT_TOLERANCE = Decimal('0.02')
 LINES_TOLERANCE_RATE = Decimal('0.01')
 LINES_TOLERANCE_MAX = Decimal('0.5')
+
+
+def _param_decimal(ds, code: str, default: Decimal) -> Decimal:
+    """读取容差类控制参数；缺失 / 非法时回退默认值（与原常量行为一致）。"""
+    try:
+        return Decimal(str(read_parameter(ds, code, default) or default))
+    except (InvalidOperation, ValueError):
+        return default
 
 #: V-DE-03 票号长度
 INVOICE_NO_MIN_LENGTH = 8
@@ -294,13 +303,18 @@ def _evaluate(ds, extraction_id: int, tenant_id: int):
 
     # V-DE-01 价税合计 = 金额 + 税额
     if net is not None and tax is not None and gross is not None:
-        if abs(gross - (net + tax)) > AMOUNT_TOLERANCE:
+        amount_tolerance = _param_decimal(
+            ds, 'document_extraction_amount_tolerance', AMOUNT_TOLERANCE)
+        if abs(gross - (net + tax)) > amount_tolerance:
             warn(C.ERROR_AMOUNT_MISMATCH)
     # V-DE-02 Σ 行价税合计 ≈ 头价税合计
     if line_gross and gross is not None:
         total = sum(line_gross, Decimal('0'))
-        tolerance = min(LINES_TOLERANCE_MAX,
-                        _q(abs(gross) * LINES_TOLERANCE_RATE))
+        lines_rate = _param_decimal(
+            ds, 'document_extraction_lines_tolerance_rate', LINES_TOLERANCE_RATE)
+        lines_max = _param_decimal(
+            ds, 'document_extraction_lines_tolerance_max', LINES_TOLERANCE_MAX)
+        tolerance = min(lines_max, _q(abs(gross) * lines_rate))
         if abs(total - gross) > tolerance:
             warn(WARN_LINES_TOTAL)
     if gross is None and line_gross:
