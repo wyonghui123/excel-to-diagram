@@ -8854,6 +8854,25 @@ CREATE TABLE IF NOT EXISTS sla_milestones (
     FOREIGN KEY (work_order_id) REFERENCES work_orders(id)
 )
 
+-- 参保城市: 参保城市字典（城市编码 + 社保参考参数：最低工资、基数上下限）
+CREATE TABLE IF NOT EXISTS social_insurance_cities (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    province VARCHAR(60),
+    min_wage_amount REAL,
+    si_base_lower REAL,
+    si_base_upper REAL,
+    effective_from DATETIME NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
 -- 供应方式策略: 供应方式策略——物料组/物料在目标组织上的自制、采购或调拨基线
 CREATE TABLE IF NOT EXISTS sourcing_mode_policies (
     created_by VARCHAR(200),
@@ -13689,6 +13708,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_sla_milestone ON sla_milestones(tenant_id, 
 CREATE INDEX IF NOT EXISTS idx_sla_milestones_due_at ON sla_milestones(due_at)
 CREATE INDEX IF NOT EXISTS idx_sla_milestones_tenant ON sla_milestones(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_sla_milestones_uid ON sla_milestones(uid)
+
+-- Indexes for 参保城市
+CREATE UNIQUE INDEX IF NOT EXISTS ux_social_insurance_city_code_effective ON social_insurance_cities(tenant_id, code, effective_from)
+CREATE INDEX IF NOT EXISTS idx_social_insurance_city_status ON social_insurance_cities(status)
+CREATE INDEX IF NOT EXISTS idx_social_insurance_cities_name ON social_insurance_cities(name)
+CREATE INDEX IF NOT EXISTS idx_social_insurance_cities_tenant ON social_insurance_cities(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_social_insurance_cities_uid ON social_insurance_cities(uid)
 
 -- Indexes for 供应方式策略
 CREATE INDEX IF NOT EXISTS idx_sourcing_mode_policies_item_group_id ON sourcing_mode_policies(item_group_id)
