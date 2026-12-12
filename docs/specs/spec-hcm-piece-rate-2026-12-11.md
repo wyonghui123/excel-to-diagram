@@ -1,6 +1,7 @@
 # HCM 计件计量（piece_rate_record）实现方案
 
-> v1.1 · 2026-12-11 · 性质：**实现规格（Phase B1，暂不落码）**
+> v1.2 · 2026-12-12 · 性质：**实现规格（Phase B1，T1–T10 已落码）**
+> 落码：T5/T5b/T6/T7（`1c1174ac`、`9b097506`、`6f43d5b7`）、T8（`54e6a8a2`）、T9（`1fccec34`）、T10（`6849302c`、`4a5be467`、`1438120a`）
 > 上游：
 > - [roadmap §8 Q1](file:///d:/filework/excel-to-diagram/docs/specs/roadmap-hcm-2026-12-10.md#L219)（2026-12-11 已定稿）
 > - [考勤假勤拍板建议 §2 Q1](file:///d:/filework/excel-to-diagram/docs/specs/decision-hcm-attendance-2026-12-10.md#L65-L78)
