@@ -405,6 +405,59 @@ def test_raw_write_accepts_repository_now(tmp_path):
     assert platform_check.collect_raw_write(tmp_path) == []
 
 
+# ── [P2] inline_time：内联时间格式表达式应收敛到 coercion 时间源 ──
+
+
+def test_inline_time_flags_now_strftime(tmp_path):
+    _write(tmp_path, 'services/demo_service.py',
+           'from datetime import datetime\n'
+           'def stamp():\n'
+           "    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')\n")
+
+    issues = platform_check.collect_inline_time(tmp_path)
+
+    assert [(issue['mechanism'], issue['item']) for issue in issues] == [
+        ('inline_time', 'now_str@L3')]
+    assert issues[0]['level'] == platform_check.ERROR
+    assert 'meta.core.coercion.now_str' in issues[0]['fix_hint']
+
+
+def test_inline_time_flags_today_strftime(tmp_path):
+    _write(tmp_path, 'services/demo_service.py',
+           'from datetime import date\n'
+           'def today_text():\n'
+           '    return date.today().strftime("%Y-%m-%d")\n')
+
+    assert [issue['item'] for issue in
+            platform_check.collect_inline_time(tmp_path)] == ['today_str@L3']
+
+
+def test_inline_time_flags_iso_seconds(tmp_path):
+    _write(tmp_path, 'api/demo_api.py',
+           'from datetime import datetime\n'
+           'def stamp():\n'
+           "    return datetime.now().isoformat(timespec='seconds')\n")
+
+    assert [issue['item'] for issue in
+            platform_check.collect_inline_time(tmp_path)] == ['now_iso@L3']
+
+
+def test_inline_time_ignores_other_formats(tmp_path):
+    """微秒 ISO、%Y%m%d 等与 coercion 不等价的格式不在闸门判定范围。"""
+    _write(tmp_path, 'services/demo_service.py',
+           'from datetime import datetime, date\n'
+           'def stamps():\n'
+           "    return (datetime.now().strftime('%Y-%m-%d'),\n"
+           '            datetime.now().isoformat(),\n'
+           "            date.today().strftime('%Y%m%d'))\n")
+
+    assert platform_check.collect_inline_time(tmp_path) == []
+
+
+def test_inline_time_real_tree_is_clean():
+    assert platform_check.collect_inline_time() == []
+
+
 # ── 来源 test_platform_taxonomy.py：G6 taxonomy 约束检查（spec-p4 §3） ──
 
 def _doc(object_id, category=None, **extra):

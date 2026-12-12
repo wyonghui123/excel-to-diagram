@@ -41,12 +41,12 @@ ERROR = 'ERROR'
 WARN = 'WARN'
 MECHANISMS = ('schema', 'seeds', 'db', 'subscriptions', 'actions', 'policy',
               'transitions', 'taxonomy', 'errors', 'repo_audit', 'raw_sql',
-              'raw_write', 'table_const')
+              'raw_write', 'table_const', 'inline_time')
 
 #: 不依赖运行库的静态检查项（--strict 发布闸门使用）
 _STATIC_MECHANISMS = ('schema', 'actions', 'policy', 'transitions', 'taxonomy',
                       'errors', 'repo_audit', 'raw_sql', 'raw_write',
-                      'table_const')
+                      'table_const', 'inline_time')
 
 #: [P4-3] 存量问题基线：命中的 ERROR 降级为 WARN（只减不增）。
 #: 新增对象 / 新增条目不会命中基线，仍按 ERROR 阻断。
@@ -90,6 +90,11 @@ TIME_HELPERS = {
     '_now_text': 'now_str',
     '_today': 'today_str',
 }
+#: [P2] 内联时间格式表达式的盘点根：live 代码；migrations / scripts 是一次性脚本，不纳入
+INLINE_TIME_DIRS = ('core', 'services', 'api', 'tools')
+#: [P2] 只有与 coercion 完全等价的格式才算回潮，其它格式（微秒 ISO / %Y%m%d 等）不在判定范围
+INLINE_TIME_NOW_FORMAT = '%Y-%m-%d %H:%M:%S'
+INLINE_TIME_DATE_FORMAT = '%Y-%m-%d'
 
 
 def _issue(mechanism: str, level: str, bo: str, item: str,
@@ -922,6 +927,77 @@ def collect_table_const(root: Optional[Path] = None) -> List[Dict[str, str]]:
     return issues
 
 
+def _is_datetime_now_call(node) -> bool:
+    """`datetime.now()`（无参无关键字）。"""
+    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr == 'now' and not node.args and not node.keywords
+            and isinstance(node.func.value, ast.Name) and node.func.value.id == 'datetime')
+
+
+def _is_date_today_call(node) -> bool:
+    """`date.today()` 及模块形式 `datetime.date.today()`。"""
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr == 'today' and not node.args and not node.keywords):
+        return False
+    owner = node.func.value
+    if isinstance(owner, ast.Name):
+        return owner.id == 'date'
+    return (isinstance(owner, ast.Attribute) and owner.attr == 'date'
+            and isinstance(owner.value, ast.Name) and owner.value.id == 'datetime')
+
+
+def _inline_time_target(node):
+    """识别与 coercion 完全等价的内联时间表达式，返回应收敛到的函数名。"""
+    if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+        return None
+    if node.func.attr == 'strftime' and len(node.args) == 1 and not node.keywords \
+            and isinstance(node.args[0], ast.Constant):
+        fmt = node.args[0].value
+        if fmt == INLINE_TIME_NOW_FORMAT and _is_datetime_now_call(node.func.value):
+            return 'now_str'
+        if fmt == INLINE_TIME_DATE_FORMAT and _is_date_today_call(node.func.value):
+            return 'today_str'
+        return None
+    if node.func.attr == 'isoformat' and not node.args and len(node.keywords) == 1 \
+            and node.keywords[0].arg == 'timespec' \
+            and isinstance(node.keywords[0].value, ast.Constant) \
+            and node.keywords[0].value.value == 'seconds' \
+            and _is_datetime_now_call(node.func.value):
+        return 'now_iso'
+    return None
+
+
+def collect_inline_time(root: Optional[Path] = None) -> List[Dict[str, str]]:
+    """[P2 2026-12-12] 内联时间格式表达式回潮闸门。
+
+    时间源唯一实现在 `meta.core.coercion`；业务 / 平台层不得再手写
+    `datetime.now().strftime('%Y-%m-%d %H:%M:%S')`、`date.today().strftime('%Y-%m-%d')`、
+    `datetime.now().isoformat(timespec='seconds')` 这三种与之一一对应的写法。
+    其它格式（微秒 ISO、`%Y%m%d` 等）语义不同，不在本闸门判定范围。
+    """
+    base = Path(root) if root is not None else Path(__file__).resolve().parents[1]
+    issues: List[Dict[str, str]] = []
+    for dirname in INLINE_TIME_DIRS:
+        for path in sorted((base / dirname).rglob('*.py')):
+            if '__pycache__' in path.parts or 'tests' in path.parts:
+                continue
+            if path.name == 'coercion.py' and path.parent.name == 'core':
+                continue  # 唯一实现自身
+            tree = _parse_module(path)
+            if tree is None:
+                continue
+            for node in ast.walk(tree):
+                target = _inline_time_target(node)
+                if target is None:
+                    continue
+                issues.append(_issue(
+                    'inline_time', ERROR, path.stem,
+                    '{0}@L{1}'.format(target, node.lineno),
+                    '内联时间格式表达式（时间源第二真源）',
+                    '改用 meta.core.coercion.{0}()'.format(target)))
+    return issues
+
+
 def collect(mechanisms: Iterable[str] = MECHANISMS, *,
             apply_baseline: bool = True) -> List[Dict[str, str]]:
     selected = set(mechanisms)
@@ -944,6 +1020,8 @@ def collect(mechanisms: Iterable[str] = MECHANISMS, *,
         issues.extend(collect_raw_write())
     if 'table_const' in selected:
         issues.extend(collect_table_const())
+    if 'inline_time' in selected:
+        issues.extend(collect_inline_time())
 
     handle = None
     need_db = selected & {'seeds', 'db', 'subscriptions'}
@@ -1000,10 +1078,12 @@ def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
                         help='服务自带 _now/_inserted_id 与手写状态 UPDATE（基线外新增即 ERROR）')
     parser.add_argument('--table-const', action='store_true',
                         help='服务层表名字面量（单一事实应在 YAML table_name；基线外新增即 ERROR）')
+    parser.add_argument('--inline-time', action='store_true',
+                        help='内联时间格式表达式（应统一走 meta.core.coercion；基线外新增即 ERROR）')
     parser.add_argument('--strict', action='store_true',
                         help='静态闸门：schema + actions + policy + transitions + '
                              'taxonomy + errors + repo_audit + raw_sql + raw_write + '
-                             'table_const + active 声明集一致性（不依赖 DB）')
+                             'table_const + inline_time + active 声明集一致性（不依赖 DB）')
     parser.add_argument('--write-baseline', action='store_true',
                         help='把当前 ERROR 写入存量基线（meta/config/platform_baseline.json）')
     parser.add_argument('--all', action='store_true', help='等价于全部打开')
