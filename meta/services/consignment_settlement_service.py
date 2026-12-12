@@ -17,6 +17,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.document_confirmation import Confirmation
+from meta.core.line_reader import load_lines
 from meta.core.meta_repository import MetaRepository
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.settlement_summary import build_summary
@@ -119,10 +120,8 @@ class ConsignmentSettlementService:
         return rows[0] if rows else None
 
     def _load_lines(self, settlement_id: int) -> List[Dict[str, Any]]:
-        return self._scoped_query(
-            'consignment_settlement_lines',
-            'SELECT * FROM consignment_settlement_lines WHERE settlement_id = ? '
-            'ORDER BY line_no', [settlement_id])
+        return load_lines(self.ds, 'consignment_settlement', settlement_id,
+                          order_by='line_no')
 
     def advice_data(self, settlement_id: Any = None) -> Dict[str, Any]:
         """[P2-1 2026-11-21] 消耗建议导出视图（只读）。

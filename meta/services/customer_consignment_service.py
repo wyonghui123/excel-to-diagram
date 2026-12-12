@@ -24,6 +24,7 @@ from meta.core.document_lifecycle import (
     DocumentLifecycleService,
     LifecycleHooks,
 )
+from meta.core.line_reader import load_lines
 from meta.core.settlement_summary import build_summary
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.transition_service import TransitionConflict, TransitionService
@@ -149,10 +150,8 @@ class CustomerConsignmentService:
         return rows[0] if rows else None
 
     def _load_lines(self, consumption_id: int) -> List[Dict[str, Any]]:
-        return self._scoped_query(
-            LINE_TABLE,
-            'SELECT * FROM %s WHERE consumption_id = ? ORDER BY line_no'
-            % LINE_TABLE, [consumption_id])
+        return load_lines(self.ds, 'customer_consignment_consumption',
+                          consumption_id, order_by='line_no')
 
     @staticmethod
     def _summary(header: Dict[str, Any], *, idempotent: bool,

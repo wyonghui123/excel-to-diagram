@@ -303,3 +303,32 @@ def tenant_values_parts(data_source, table, *, tenant_id=None) -> tuple[str, lis
   - `--tenant-scope-copy --tenant-scope-dual --table-name-copy --table-name-fallback --strict` → 0 问题（ERROR 0）。
   - 全量 `--strict` → 783 问题 / 269 ERROR，机制分布 `table_const` / `raw_sql` / `taxonomy` / `actions` / `errors` / `raw_write` / `numeric_guard` / `transitions` / `inline_time` / `decimal_copy`；**本批 2 个改动文件 0 命中**（ERROR 全部落在在途域他人文件与基线漂移）。
   - 定向 5 文件：**239 用例 P=230 / F=5 / E=0 / S=4**，5 条失败全部外部归因 —— 前 4 条同 §8.2（HCM 在途提交 + `supplier_form_*` schema 漂移），第 5 条 `test_engine_uses_derived_policy_when_no_matrix`（单跑亦失败）依赖 `document_profile_service.get_profile` → `meta/core/app_builder.py` 正被并行会话改动（未提交），与本批 3 个改动文件无依赖关系；待其收尾后复跑。
+
+### 8.4 B3（读行器收敛）
+
+- 新增 `meta/core/line_reader.py`，实际签名（较 §3.4 设计收敛）：
+  ```python
+  def load_lines(data_source, header_object_id, parent_id, *, columns='*',
+                 order_by=None, parent_field=None, tenant_id=None) -> list
+  ```
+  内部委托 `LineItems.load`：表名 / 父键 / 序号列 / 租户谓词全部来自 BO 声明与 `MetaRepository`，本模块不拼 SQL。
+- 已合并 **2 簇 / 6 处**（SQL 逐字不变）：
+  - **A 簇 5 处**（`SELECT * … WHERE <parent> = ? ORDER BY line_no`）：
+    `consignment_consumption_service._load_lines`、`consignment_settlement_service._load_lines`、
+    `customer_consignment_service._load_lines`、`engineering_change_service._load_lines`、
+    `grir_accrual_service._load_lines` → 各改为一调 `load_lines(..., order_by='line_no')`。
+  - **B 簇 1 处**（`ORDER BY line_no, id`，恰为 `LineItems` 缺省排序）：
+    `vendor_invoice_match/base.py:_load_lines` → `load_lines(self.ds, 'vendor_invoice', _int(invoice_id))`；
+    保留原 `try/except → []` 的容错语义（异常时不抛给调用方）。
+- `READER_DIVERGENCE_ALLOWLIST`（登记不合并项与理由）：
+  - `wave_allocation_service.py:474`（`wave_line`）、`delivery_discrepancy_confirm.py:60`（`delivery_line`）：
+    表头 YAML 未声明 `document:`（`wave.yaml` / `delivery.yaml` 均无 `line_object`），`LineItems` 构造即抛
+    `LINE_OBJECT_UNDECLARED`；补声明属元数据改动（会改变派生能力），不在 B3「行为不变」范围 →
+    留待「声明覆盖率」批次，届时直接改调 `load_lines` 并删本条。
+  - C 簇 8 处（列集不同 / 联查 / 别名，含 `delivery_action_service` 无序、`fulfillment_orchestration_service` 联查别名）、
+    E 簇 35 处（单行读取，列集各异）、F 簇 7 处（联查 / 派生列）：保留。
+  - D 簇 14 处（已直接使用 `LineItems`）：已是收敛形态。
+- 偏差记录：§3.4 设计的 `status_field` / `status_values` 参数未落地（本次 6 处站点均无状态过滤，不预留无调用方参数）；首个需要状态过滤的 B/C 簇站点迁移时再加。
+- 残留：`grir_accrual_service.LINE_TABLE` 因 `_load_lines` 收敛后已无引用，随 B4 的 fallback 清理一并删除，避免二次改动。
+- 验证：定向 10 文件 **155 用例全绿**（consignment 4 + customer_consignment 4 + grir 1 + engineering_change 1）；
+  发票匹配 / 波次 / 发货差异 6 文件 **118 用例全绿**。合计 **273 用例 P=273 / F=0**。

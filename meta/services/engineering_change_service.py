@@ -30,6 +30,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from meta.core.line_reader import load_lines
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.item_structure_explode_service import _covers
 from meta.core.guard_support import is_blank as _blank
@@ -386,7 +387,8 @@ class EngineeringChangeService:
         return row
 
     def _load_lines(self, change_id: Any) -> List[Dict]:
-        return self._fetch_all(*apply_tenant_scope('SELECT * FROM %s WHERE change_id = ? ORDER BY line_no' % LINE_TABLE, [change_id], LINE_TABLE, data_source=self.ds))
+        return load_lines(self.ds, 'engineering_change', change_id,
+                          order_by='line_no')
 
     # ==================================================================
     # 审计（change_events；fail-open）

@@ -2,6 +2,7 @@
 """LoadMixin：加载 / 读模型（自 vendor_invoice_match_service 拆分）。"""
 from __future__ import annotations
 
+from meta.core.line_reader import load_lines
 from meta.services.vendor_invoice_match.helpers import (
     ANCHOR_SOURCE_OBJECT,
     ANCHOR_SPECS,
@@ -94,10 +95,11 @@ class LoadMixin:
         return row
 
     def _load_lines(self, invoice_id: Any) -> List[Dict[str, Any]]:
-        return self._rows(
-            'SELECT * FROM {0} WHERE invoice_id = ? ORDER BY line_no, id'.format(_line_table()),
-            [_int(invoice_id)], _line_table(),
-        )
+        try:
+            return load_lines(self.ds, 'vendor_invoice', _int(invoice_id))
+        except Exception as exc:  # 表缺失等场景按空处理，由调用方给业务错误
+            logger.warning('[vendor_invoice] load lines failed: %s', exc)
+            return []
 
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         return self._one('SELECT * FROM {0} WHERE id = ?'.format(_line_table()), [_int(line_id)],

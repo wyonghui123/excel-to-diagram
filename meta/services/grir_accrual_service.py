@@ -18,6 +18,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
+from meta.core.line_reader import load_lines
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.period_calendar import bounds_from_period_code
 from meta.core.meta_repository import MetaRepository
@@ -134,11 +135,7 @@ class GrirAccrualService:
         return rows[0] if rows else None
 
     def _load_lines(self, run_id: int) -> List[Dict[str, Any]]:
-        return self._scoped_query(
-            LINE_TABLE,
-            'SELECT * FROM {0} WHERE run_id = ? ORDER BY line_no'.format(
-                LINE_TABLE),
-            [run_id])
+        return load_lines(self.ds, OBJECT_ID, run_id, order_by='line_no')
 
     @staticmethod
     def _posting_declaration() -> Dict[str, Any]:
