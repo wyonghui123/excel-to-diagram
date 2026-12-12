@@ -73,9 +73,8 @@ TYPE_ID = 9001
 SEQUENCE_ID = 9101
 
 
-@pytest.fixture
-def ds(tmp_path):
-    path = tmp_path / 'extraction_draft.db'
+def _build_template_db(path):
+    """模板库：DDL + 两次迁移 + 固定主数据（模块内只建一次）。"""
     conn = sqlite3.connect(str(path))
     try:
         conn.executescript(ENUM_DDL)
@@ -88,16 +87,32 @@ def ds(tmp_path):
     assert v269.migrate(path) is True
     assert v430.migrate(path) is True
     source = get_data_source('sqlite', database=str(path))
+    try:
+        source.insert('type_definitions', {
+            'id': TYPE_ID, 'code': 'VENDOR_INVOICE', 'scope_bo': 'vendor_invoice',
+            'level': 'header', 'number_sequence_id': SEQUENCE_ID,
+            'status': 'active'})
+        source.insert('number_sequences', {
+            'id': SEQUENCE_ID, 'code': 'VI', 'pattern': 'VI-{DATE:yyyymm}-{SEQ:4}',
+            'scope_fields': '[]', 'date_field': 'invoice_date',
+            'start_value': 1, 'on_exhaust': 'error'})
+    finally:
+        source.disconnect()
 
-    source.insert('type_definitions', {
-        'id': TYPE_ID, 'code': 'VENDOR_INVOICE', 'scope_bo': 'vendor_invoice',
-        'level': 'header', 'number_sequence_id': SEQUENCE_ID,
-        'status': 'active'})
-    source.insert('number_sequences', {
-        'id': SEQUENCE_ID, 'code': 'VI', 'pattern': 'VI-{DATE:yyyymm}-{SEQ:4}',
-        'scope_fields': '[]', 'date_field': 'invoice_date',
-        'start_value': 1, 'on_exhaust': 'error'})
-    return source
+
+@pytest.fixture(scope='module')
+def _db_template(tmp_path_factory):
+    path = tmp_path_factory.mktemp('extraction_draft_tpl') / 'template.db'
+    _build_template_db(path)
+    return path
+
+
+@pytest.fixture
+def ds(tmp_path, _db_template):
+    """复制模板库；建表与迁移不再逐例重跑。"""
+    from meta.tests.shared.db_schema import copy_sqlite_template
+
+    return copy_sqlite_template(_db_template, tmp_path / 'extraction_draft.db')
 
 
 def _seed_master(ds):

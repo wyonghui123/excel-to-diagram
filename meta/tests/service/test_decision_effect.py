@@ -39,21 +39,29 @@ from meta.core.decision_effect import (
 # 夹具
 # ─────────────────────────────────────────────────────────────────────────────
 
-@pytest.fixture()
-def ds(tmp_path):
-    """独立临时平台库（A1/A3/A6 三段底座）。"""
-    from meta.core.datasource import get_data_source
+@pytest.fixture(scope='module')
+def _ds_template(tmp_path_factory):
+    """模板库：平台左侧四表（模块内只建一次）。"""
     from meta.core.task_event_schema import ensure_task_event_tables
     from meta.core.task_idempotency import ensure_idempotency_table
     from meta.core.task_schema import ensure_task_tables
+    from meta.tests.shared.db_schema import build_sqlite_template
 
-    source = get_data_source("sqlite", database=str(tmp_path / "b3.db"))
-    with source.transaction():
+    def prepare(source):
         source.execute("CREATE TABLE IF NOT EXISTS b3_legacy (id INTEGER PRIMARY KEY)")
         ensure_task_tables(source)
         ensure_task_event_tables(source)
         ensure_idempotency_table(source)
-    yield source
+
+    return build_sqlite_template(tmp_path_factory, 'b3_platform_tpl', prepare)
+
+
+@pytest.fixture()
+def ds(tmp_path, _ds_template):
+    """独立临时平台库（复制模板；用例间仍完全隔离）。"""
+    from meta.tests.shared.db_schema import copy_sqlite_template
+
+    return copy_sqlite_template(_ds_template, tmp_path / "b3.db")
 
 
 @pytest.fixture()
