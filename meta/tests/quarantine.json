@@ -54,27 +54,27 @@
       "reason": "AssertionError: 导入失败: {'data': {'batch_no': 'STG-20261211-122517-CFDE62', 'error_report_path': 'd:\\\\filework\\\\tests-eff2-worktree\\\\exports\\\\import\\\\error_report"
     },
     {
-      "nodeid": "meta/tests/service/test_f1_party_view_facets.py::TestSamplingRealSchema::test_sampling_two_facets",
+      "nodeid": "meta/tests/service/f1/test_f1_party_view_facets.py::TestSamplingRealSchema::test_sampling_two_facets",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_f1_party_view_facets.py::TestInternalPredicateHomology::test_revoking_function_hides_row_without_deleting",
+      "nodeid": "meta/tests/service/f1/test_f1_party_view_facets.py::TestInternalPredicateHomology::test_revoking_function_hides_row_without_deleting",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_f1_party_view_facets.py::TestInternalPredicateHomology::test_non_legal_org_row_never_visible",
+      "nodeid": "meta/tests/service/f1/test_f1_party_view_facets.py::TestInternalPredicateHomology::test_non_legal_org_row_never_visible",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_f1_party_view_facets.py::TestOrgOneToOneConstraint::test_duplicate_internal_org_rejected",
+      "nodeid": "meta/tests/service/f1/test_f1_party_view_facets.py::TestOrgOneToOneConstraint::test_duplicate_internal_org_rejected",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_f1_party_view_facets.py::TestOrgOneToOneConstraint::test_external_null_not_conflicting",
+      "nodeid": "meta/tests/service/f1/test_f1_party_view_facets.py::TestOrgOneToOneConstraint::test_external_null_not_conflicting",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
@@ -84,67 +84,67 @@
       "reason": "assert 400 in [200, 201]"
     },
     {
-      "nodeid": "meta/tests/service/test_state_field_policy_all.py::test_parse_states_and_policies",
+      "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_parse_states_and_policies",
       "category": "other",
       "reason": "ValueError: [S1] po_parse: state 'draft' 缺少 seq"
     },
     {
-      "nodeid": "meta/tests/service/test_state_field_policy_all.py::test_duplicate_state_code_fails_fast",
+      "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_duplicate_state_code_fails_fast",
       "category": "other",
       "reason": "ValueError: [S1] po_dup_state: state 'draft' 缺少 seq"
     },
     {
-      "nodeid": "meta/tests/service/test_state_field_policy_all.py::test_transition_outside_state_catalog_fails_fast",
+      "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_transition_outside_state_catalog_fails_fast",
       "category": "other",
       "reason": "ValueError: [S1] po_ghost_transition: state 'draft' 缺少 seq"
     },
     {
-      "nodeid": "meta/tests/service/test_state_field_policy_all.py::test_hidden_and_required_conflict_fails_fast",
+      "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_hidden_and_required_conflict_fails_fast",
       "category": "other",
       "reason": "ValueError: [S1] po_conflict: state 'draft' 缺少 seq"
     },
     {
-      "nodeid": "meta/tests/service/test_state_field_policy_all.py::test_hidden_and_readonly_keeps_hidden",
+      "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_hidden_and_readonly_keeps_hidden",
       "category": "other",
       "reason": "ValueError: [S1] po_hidden_readonly: state 'draft' 缺少 seq"
     },
     {
-      "nodeid": "meta/tests/service/test_state_field_policy_all.py::test_inline_list_state_effect_applies",
+      "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_inline_list_state_effect_applies",
       "category": "other",
       "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq"
     },
     {
-      "nodeid": "meta/tests/service/test_state_field_policy_all.py::test_inline_and_state_field_policies_same_field_fails_fast",
+      "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_inline_and_state_field_policies_same_field_fails_fast",
       "category": "other",
       "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq"
     },
     {
-      "nodeid": "meta/tests/service/test_state_field_policy_all.py::test_inline_invalid_effect_fails_fast",
+      "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_inline_invalid_effect_fails_fast",
       "category": "other",
       "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq"
     },
     {
-      "nodeid": "meta/tests/service/test_state_field_policy_all.py::test_inline_missing_when_fails_fast",
+      "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_inline_missing_when_fails_fast",
       "category": "other",
       "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq"
     },
     {
-      "nodeid": "meta/tests/service/test_state_field_policy_all.py::test_inline_unknown_field_fails_fast",
+      "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_inline_unknown_field_fails_fast",
       "category": "other",
       "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq"
     },
     {
-      "nodeid": "meta/tests/service/test_state_field_policy_all.py::test_inline_unknown_key_fails_fast",
+      "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_inline_unknown_key_fails_fast",
       "category": "other",
       "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq"
     },
     {
-      "nodeid": "meta/tests/service/test_state_field_policy_all.py::test_legacy_state_field_policies_warning_toggle",
+      "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_legacy_state_field_policies_warning_toggle",
       "category": "other",
       "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq"
     },
     {
-      "nodeid": "meta/tests/service/test_state_field_policy_all.py::test_legacy_mapping_field_policies_still_dict",
+      "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_legacy_mapping_field_policies_still_dict",
       "category": "other",
       "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq"
     },
@@ -164,7 +164,7 @@
       "reason": "AssertionError: 导入失败: {'data': {'batch_no': 'STG-20261211-123554-7F9633', 'error_report_path': 'd:\\\\filework\\\\tests-eff2-worktree\\\\exports\\\\import\\\\error_report"
     },
     {
-      "nodeid": "meta/tests/service/test_state_field_policy_all.py::test_a_03_1_lint_reports_full_fact_coverage_disclosure",
+      "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_a_03_1_lint_reports_full_fact_coverage_disclosure",
       "category": "assertion",
       "reason": "AssertionError: assert [('meta/gener...a 不一致，请重新生成')] == []"
     },
@@ -189,12 +189,12 @@
       "reason": "assert 400 == 200"
     },
     {
-      "nodeid": "meta/tests/service/test_state_field_policy_all.py::test_a_03_5_matrix_generation_is_idempotent",
+      "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_a_03_5_matrix_generation_is_idempotent",
       "category": "assertion",
       "reason": "AssertionError: assert '# 由 meta/too...nerrors: []\\n' == '# 由 meta/too...nerrors: []\\n'"
     },
     {
-      "nodeid": "meta/tests/service/test_state_field_policy_all.py::test_a_03_1_state_field_coverage_ratchet",
+      "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_a_03_1_state_field_coverage_ratchet",
       "category": "other",
       "reason": "assert 38 == 36"
     },
