@@ -573,6 +573,99 @@ def test_tolerance_real_tree_is_clean():
     assert platform_check.collect_tolerance_const() == []
 
 
+# ── [P2] decimal_copy：数值归一私有副本（应走 meta.core.coercion.as_decimal） ──
+
+def test_decimal_copy_flags_zero_fallback(tmp_path):
+    _write(tmp_path, 'services/demo_service.py',
+           'from decimal import Decimal, InvalidOperation\n'
+           'def _dec(value):\n'
+           '    if value is None or value == "":\n'
+           '        return Decimal("0")\n'
+           '    try:\n'
+           '        return Decimal(str(value))\n'
+           '    except (InvalidOperation, ValueError):\n'
+           '        return Decimal("0")\n')
+
+    issues = platform_check.collect_decimal_copy(tmp_path)
+
+    assert [(issue['mechanism'], issue['item']) for issue in issues] == [
+        ('decimal_copy', '_dec@L2')]
+    assert issues[0]['level'] == platform_check.ERROR
+    assert 'meta.core.coercion.as_decimal' in issues[0]['fix_hint']
+
+
+def test_decimal_copy_flags_none_fallback(tmp_path):
+    _write(tmp_path, 'core/demo_helper.py',
+           'from decimal import Decimal, InvalidOperation\n'
+           'def _to_decimal(value):\n'
+           '    if not value:\n'
+           '        return None\n'
+           '    try:\n'
+           '        return Decimal(str(value))\n'
+           '    except (InvalidOperation, ValueError):\n'
+           '        return None\n')
+
+    issues = platform_check.collect_decimal_copy(tmp_path)
+
+    assert [issue['item'] for issue in issues] == ['_to_decimal@L2']
+
+
+def test_decimal_copy_ignores_strict_guard(tmp_path):
+    """转换失败即抛业务错误的守卫不是「吞掉」，错误信封由 P4 收敛。"""
+    _write(tmp_path, 'services/demo_service.py',
+           'from decimal import Decimal, InvalidOperation\n'
+           'def _dec(value):\n'
+           '    try:\n'
+           '        return Decimal(str(value))\n'
+           '    except (InvalidOperation, ValueError) as exc:\n'
+           '        raise ValueError("数量必须是数字") from exc\n')
+
+    assert platform_check.collect_decimal_copy(tmp_path) == []
+
+
+def test_decimal_copy_ignores_non_numeric_helper(tmp_path):
+    _write(tmp_path, 'services/demo_service.py',
+           'def _num(value):\n'
+           '    try:\n'
+           '        return int(value)\n'
+           '    except (TypeError, ValueError):\n'
+           '        return None\n')
+
+    assert platform_check.collect_decimal_copy(tmp_path) == []
+
+
+def test_decimal_copy_ignores_fallback_returning_value(tmp_path):
+    """`return default` 形式的副本语义取决于调用方，不在「吞掉」判定范围。"""
+    _write(tmp_path, 'services/demo_service.py',
+           'from decimal import Decimal, InvalidOperation\n'
+           'def _dec(value, default):\n'
+           '    try:\n'
+           '        return Decimal(str(value))\n'
+           '    except (InvalidOperation, ValueError):\n'
+           '        return default\n')
+
+    assert platform_check.collect_decimal_copy(tmp_path) == []
+
+
+def test_decimal_copy_honours_allowlist(tmp_path, monkeypatch):
+    monkeypatch.setattr(platform_check, 'DECIMAL_COPY_ALLOWLIST',
+                        frozenset({'services/demo_service.py:_dec'}))
+    _write(tmp_path, 'services/demo_service.py',
+           'from decimal import Decimal, InvalidOperation\n'
+           'def _dec(value):\n'
+           '    try:\n'
+           '        return Decimal(str(value))\n'
+           '    except (InvalidOperation, ValueError):\n'
+           '        return Decimal("0")\n')
+
+    assert platform_check.collect_decimal_copy(tmp_path) == []
+
+
+def test_decimal_copy_real_tree_is_clean():
+    """存量条目全部在 DECIMAL_COPY_ALLOWLIST 内（只减不增）。"""
+    assert platform_check.collect_decimal_copy() == []
+
+
 # ── 来源 test_platform_taxonomy.py：G6 taxonomy 约束检查（spec-p4 §3） ──
 
 def _doc(object_id, category=None, **extra):

@@ -44,12 +44,13 @@ WARN = 'WARN'
 MECHANISMS = ('schema', 'seeds', 'db', 'subscriptions', 'actions', 'policy',
               'transitions', 'taxonomy', 'errors', 'repo_audit', 'raw_sql',
               'raw_write', 'table_const', 'inline_time', 'value_copy',
-              'tolerance')
+              'tolerance', 'decimal_copy')
 
 #: 不依赖运行库的静态检查项（--strict 发布闸门使用）
 _STATIC_MECHANISMS = ('schema', 'actions', 'policy', 'transitions', 'taxonomy',
                       'errors', 'repo_audit', 'raw_sql', 'raw_write',
-                      'table_const', 'inline_time', 'value_copy', 'tolerance')
+                      'table_const', 'inline_time', 'value_copy', 'tolerance',
+                      'decimal_copy')
 
 #: [P4-3] 存量问题基线：命中的 ERROR 降级为 WARN（只减不增）。
 #: 新增对象 / 新增条目不会命中基线，仍按 ERROR 阻断。
@@ -145,6 +146,22 @@ TOLERANCE_ALLOWLIST = frozenset({
     # 并发 Agent 在途域（HCM / 计件）：本批不动
     'services/absence_accrual_service.py:_EPSILON',
     'services/piece_rate_service.py:_QTY_TOLERANCE',
+})
+
+
+#: [P2] 数值归一副本闸门：私有函数里「Decimal 转换失败即吞掉」的第二实现
+DECIMAL_COPY_DIRS = ('core', 'services')
+#: [P2] 唯一实现：`as_decimal(value, default)` 空值/非法值统一返回 default
+DECIMAL_COPY_REFERENCE = 'meta.core.coercion.as_decimal'
+#: [P2] 存量基线（内联白名单）：迁移会丢告警日志或改变文本解析口径，保留并留痕
+DECIMAL_COPY_ALLOWLIST = frozenset({
+    # 解析失败时写告警日志：迁移到 as_decimal 会静默，日志是排障入口
+    'services/item_structure_guard_service.py:_to_decimal',
+    'services/payment_term_guard_service.py:_to_decimal',
+    'services/sourcing_guard_interceptor.py:_to_decimal',
+    'services/sourcing_service.py:_to_decimal',
+    # 抽取文本口径：先剥千分位 / 货币符号 / 百分号再转 Decimal，不是纯归一
+    'services/document_extraction/draft_service.py:_num',
 })
 
 
@@ -1115,6 +1132,65 @@ def collect_value_copy(root: Optional[Path] = None) -> List[Dict[str, str]]:
     return issues
 
 
+def _swallowed_number_return(stmt) -> bool:
+    """`return 0 / None / _ZERO` 这类「非法值静默归零」的收尾语句。"""
+    if not isinstance(stmt, ast.Return) or stmt.value is None:
+        return False
+    value = stmt.value
+    if isinstance(value, ast.Constant) and value.value is None:
+        return True
+    if isinstance(value, ast.Call) and _func_name(value) == 'Decimal' and value.args:
+        arg = value.args[0]
+        return isinstance(arg, ast.Constant) and arg.value in (0, '0')
+    return isinstance(value, ast.Name) and value.id.endswith('ZERO')
+
+
+def collect_decimal_copy(root: Optional[Path] = None) -> List[Dict[str, str]]:
+    """[P2 2026-12-12] 数值归一私有副本闸门。
+
+    判定口径：`meta/{core,services}` 内 `_` 开头的函数，若存在一段
+    `try: ... Decimal(...) ... except ...: return 0 / None / _ZERO`
+    （即转换失败静默归零）的归一实现，视为 `coercion.as_decimal` 的第二真源。
+    只判「吞掉非法值」形态：转换失败即抛业务错误的守卫不属于本闸门
+    （错误信封由 P4 单独收敛）。
+
+    存量条目在 `DECIMAL_COPY_ALLOWLIST`，迁移后须删除；基线外新增即 ERROR。
+    """
+    base = Path(root) if root is not None else Path(__file__).resolve().parents[1]
+    issues: List[Dict[str, str]] = []
+    for dirname in DECIMAL_COPY_DIRS:
+        for path in sorted((base / dirname).rglob('*.py')):
+            if '__pycache__' in path.parts or 'tests' in path.parts:
+                continue
+            rel = path.relative_to(base).as_posix()
+            tree = _parse_module(path)
+            if tree is None:
+                continue
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.FunctionDef) or not node.name.startswith('_'):
+                    continue
+                if '{0}:{1}'.format(rel, node.name) in DECIMAL_COPY_ALLOWLIST:
+                    continue
+                for inner in ast.walk(node):
+                    if not isinstance(inner, ast.Try):
+                        continue
+                    converts = any(
+                        isinstance(call, ast.Call) and _func_name(call) == 'Decimal'
+                        for stmt in inner.body for call in ast.walk(stmt))
+                    swallows = any(
+                        handler.body
+                        and _swallowed_number_return(handler.body[-1])
+                        for handler in inner.handlers)
+                    if converts and swallows:
+                        issues.append(_issue(
+                            'decimal_copy', ERROR, rel,
+                            '{0}@L{1}'.format(node.name, node.lineno),
+                            '私有数值归一实现（Decimal 转换失败即吞掉）',
+                            '改用 {0}(value, default)'.format(DECIMAL_COPY_REFERENCE)))
+                        break
+    return issues
+
+
 def _tolerance_literal(node) -> Optional[str]:
     """提取容差字面量文本（支持 `1e-9` / `0.01` / `Decimal('0.005')`）。"""
     if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) \
@@ -1200,6 +1276,8 @@ def collect(mechanisms: Iterable[str] = MECHANISMS, *,
         issues.extend(collect_value_copy())
     if 'tolerance' in selected:
         issues.extend(collect_tolerance_const())
+    if 'decimal_copy' in selected:
+        issues.extend(collect_decimal_copy())
 
     handle = None
     need_db = selected & {'seeds', 'db', 'subscriptions'}
@@ -1262,11 +1340,13 @@ def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
                         help='值归一私有副本（与 coercion 实现逐字同体；基线外新增即 ERROR）')
     parser.add_argument('--tolerance', action='store_true',
                         help='服务层写死容差常量（应走 meta.core.tolerance.epsilon；基线外新增即 ERROR）')
+    parser.add_argument('--decimal-copy', action='store_true',
+                        help='数值归一私有副本（Decimal 转换失败即吞掉；基线外新增即 ERROR）')
     parser.add_argument('--strict', action='store_true',
                         help='静态闸门：schema + actions + policy + transitions + '
                              'taxonomy + errors + repo_audit + raw_sql + raw_write + '
                              'table_const + inline_time + value_copy + tolerance + '
-                             'active 声明集一致性（不依赖 DB）')
+                             'decimal_copy + active 声明集一致性（不依赖 DB）')
     parser.add_argument('--write-baseline', action='store_true',
                         help='把当前 ERROR 写入存量基线（meta/config/platform_baseline.json）')
     parser.add_argument('--all', action='store_true', help='等价于全部打开')
