@@ -14,13 +14,14 @@
      复用 meta.core.schema_generator.rebuild_table_with_checks 整表重建（保留存量明细行）。
   4. ``payroll_items.is_pre_tax`` 是平台唯一税前判定源（S10）；BENEFIT_EE_PRE_TAX 只是
      工资项编码标签，二者由 T8 业务接线保持一致。
-  5. ``payroll_item_code`` 枚举字典扩 4 个 BENEFIT_* 值；本迁移**不播** payroll_items
-     租户行（T8 播种子）。
+  5. ``payroll_item_code`` 枚举字典扩 4 个 BENEFIT_* 值；同时按 PAYROLL_ITEM_SEEDS
+     播种 tenant 1 的 4 个工资项（仅 BENEFIT_EE_PRE_TAX 的 is_pre_tax=1）。
 
 幂等: 建表 / 索引 IF NOT EXISTS；枚举与编码值逐条判重；is_pre_tax 仅缺列时 ALTER；
-      item_code CHECK 值域已一致时 rebuild_table_with_checks 返回 False 不重建。
-回滚: DROP 14 表 → 删 17 组枚举类型与值 + 4 个工资项编码值 → 清 BENEFIT_* 明细行后把
-      item_code CHECK 复原 13 值 → 尽力 DROP payroll_items.is_pre_tax。
+      item_code CHECK 值域已一致时 rebuild_table_with_checks 返回 False 不重建；
+      工资项种子按 (tenant_id, code) 判重。
+回滚: DROP 14 表 → 删 17 组枚举类型与值 + 4 个工资项编码值 + 福利工资项种子 → 清
+      BENEFIT_* 明细行后把 item_code CHECK 复原 13 值 → 尽力 DROP payroll_items.is_pre_tax。
 """
 import sqlite3
 from pathlib import Path
@@ -71,13 +72,25 @@ INPUT_LINE_ITEM_CODES = (
     'BENEFIT_TAX_QUALIFIED',
 )
 
-#: 4 个福利工资项编码（只进枚举字典；payroll_items 租户行由 T8 播种子）
+#: 4 个福利工资项编码（枚举字典值；payroll_items 租户行见 PAYROLL_ITEM_SEEDS）
 PAYROLL_ITEM_CODE_EXTRA = (
     ('BENEFIT_EE_PRE_TAX', '福利-员工税前扣款'),
     ('BENEFIT_EE_POST_TAX', '福利-员工税后扣款'),
     ('BENEFIT_ER_COST', '福利-雇主成本'),
     ('BENEFIT_TAX_QUALIFIED', '福利-可税前扣除额度'),
 )
+
+#: T8 工资项种子（tenant 1；幂等按 (tenant_id, code) 判重）。
+#: 金额由福利缴费生成时算好，故 calc_type 一律 FIXED；
+#: is_pre_tax 是平台唯一税前判定源（S10），仅 BENEFIT_EE_PRE_TAX = 1。
+#: 元组: (code, name, category, unit, calc_type, is_taxable, is_si_base, is_pre_tax, sort_order)
+PAYROLL_ITEM_SEEDS = (
+    ('BENEFIT_EE_PRE_TAX', '福利-员工税前扣款', 'DEDUCTION', 'AMOUNT', 'FIXED', 0, 0, 1, 140),
+    ('BENEFIT_EE_POST_TAX', '福利-员工税后扣款', 'DEDUCTION', 'AMOUNT', 'FIXED', 0, 0, 0, 150),
+    ('BENEFIT_ER_COST', '福利-雇主成本', 'EMPLOYER_COST', 'AMOUNT', 'FIXED', 0, 0, 0, 160),
+    ('BENEFIT_TAX_QUALIFIED', '福利-可税前扣除额度', 'STATISTIC', 'AMOUNT', 'FIXED', 0, 0, 0, 170),
+)
+TENANT_ID = 1
 
 #: (表名, 建表 DDL, 索引 SQL 元组)；DDL 与 generated_schema.sql 逐字一致
 TABLES = (
@@ -1028,14 +1041,41 @@ def _ensure_is_pre_tax(conn):
     print('  + ALTER TABLE %s ADD COLUMN is_pre_tax' % PAYROLL_ITEM_TABLE)
 
 
+def _do_seeds(conn):
+    """播 4 个福利工资项（tenant 1）；is_pre_tax 列由 _ensure_is_pre_tax 先补齐。"""
+    if not _has_table(conn, PAYROLL_ITEM_TABLE):
+        print('  - [SKIP] %s 不存在，福利工资项种子交由 schema 建库' % PAYROLL_ITEM_TABLE)
+        return
+    if 'is_pre_tax' not in _column_names(conn, PAYROLL_ITEM_TABLE):
+        print('  - [SKIP] %s.is_pre_tax 缺失，跳过种子' % PAYROLL_ITEM_TABLE)
+        return
+    inserted = 0
+    for (code, name, category, unit, calc_type,
+         is_taxable, is_si_base, is_pre_tax, sort_order) in PAYROLL_ITEM_SEEDS:
+        if conn.execute('SELECT 1 FROM %s WHERE tenant_id=? AND code=?'
+                        % PAYROLL_ITEM_TABLE, (TENANT_ID, code)).fetchone():
+            print('  - [SKIP] 工资项 %s 已存在' % code)
+            continue
+        conn.execute(
+            'INSERT INTO %s (code, name, category, source_item_code, unit, calc_type, '
+            'is_taxable, is_si_base, is_pre_tax, sort_order, status, tenant_id, '
+            "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, "
+            "datetime('now'), datetime('now'))" % PAYROLL_ITEM_TABLE,
+            (code, name, category, code, unit, calc_type, is_taxable, is_si_base,
+             is_pre_tax, sort_order, TENANT_ID))
+        inserted += 1
+    print('  + INSERT 福利工资项种子 %d 条' % inserted)
+
+
 def migrate_conn(conn):
-    """在已打开连接上建 14 表 + 枚举 + is_pre_tax（内存库 / 测试用；事务由调用方控制）。
+    """在已打开连接上建 14 表 + 枚举 + is_pre_tax + 福利工资项种子。
 
     注意: item_code 列级 CHECK 的整表重建需要独立事务，只在 migrate(db_path) 中执行。
     """
     _do_tables(conn)
     _do_enums(conn)
     _ensure_is_pre_tax(conn)
+    _do_seeds(conn)
     return True
 
 
@@ -1125,8 +1165,23 @@ def verify(db_path):
                     problems.append('payroll_item_code 缺值: %s' % ', '.join(miss))
 
         if _has_table(conn, PAYROLL_ITEM_TABLE):
-            if 'is_pre_tax' not in _column_names(conn, PAYROLL_ITEM_TABLE):
+            columns = _column_names(conn, PAYROLL_ITEM_TABLE)
+            if 'is_pre_tax' not in columns:
                 problems.append('缺列: payroll_items.is_pre_tax')
+            else:
+                seeded = {row[0] for row in conn.execute(
+                    "SELECT code FROM %s WHERE tenant_id=? AND code LIKE 'BENEFIT_%%'"
+                    % PAYROLL_ITEM_TABLE, (TENANT_ID,)).fetchall()}
+                miss = [s[0] for s in PAYROLL_ITEM_SEEDS if s[0] not in seeded]
+                if miss:
+                    problems.append('工资项种子缺失: %s' % ', '.join(miss))
+                pre_tax = {row[0] for row in conn.execute(
+                    "SELECT code FROM %s WHERE tenant_id=? AND is_pre_tax=1 "
+                    "AND code LIKE 'BENEFIT_%%'" % PAYROLL_ITEM_TABLE,
+                    (TENANT_ID,)).fetchall()}
+                if pre_tax != {'BENEFIT_EE_PRE_TAX'}:
+                    problems.append('福利项 is_pre_tax 口径漂移: %s'
+                                    % ', '.join(sorted(pre_tax)) or '空')
 
         if _has_table(conn, INPUT_LINE_TABLE):
             row = conn.execute(
@@ -1172,8 +1227,11 @@ def rollback(db_path):
                              (enum_type_id,))
         if _has_table(conn, INPUT_LINE_TABLE):
             conn.execute("DELETE FROM %s WHERE item_code LIKE 'BENEFIT_%%'" % INPUT_LINE_TABLE)
+        if _has_table(conn, PAYROLL_ITEM_TABLE):
+            conn.execute("DELETE FROM %s WHERE tenant_id=? AND code LIKE 'BENEFIT_%%'"
+                         % PAYROLL_ITEM_TABLE, (TENANT_ID,))
         conn.commit()
-        print('[v545 rollback] 已删 14 表 / 17 组枚举 / 4 个工资项编码值 / BENEFIT_* 明细行')
+        print('[v545 rollback] 已删 14 表 / 17 组枚举 / 4 个工资项编码值 / 福利工资项种子 / BENEFIT_* 明细行')
     except Exception:
         conn.rollback()
         raise

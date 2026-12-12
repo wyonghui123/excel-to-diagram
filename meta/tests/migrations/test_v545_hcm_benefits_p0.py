@@ -18,13 +18,18 @@ DDL = [
     'code VARCHAR(64) NOT NULL, name VARCHAR(100) NOT NULL, name_en VARCHAR(100), '
     'sort_order INTEGER NOT NULL DEFAULT 0, is_active INTEGER NOT NULL DEFAULT 1, '
     'is_system INTEGER NOT NULL DEFAULT 0, created_at DATETIME)',
-    # 工资项字典（存量口径：无 is_pre_tax 列）
+    # 工资项字典（存量口径：无 is_pre_tax 列；其余列与 payroll_items.yaml 对齐，
+    # 供 T8 福利工资项种子写入）
     'CREATE TABLE payroll_items ('
     'id INTEGER PRIMARY KEY AUTOINCREMENT, code VARCHAR(64) NOT NULL, '
     'name VARCHAR(200) NOT NULL, '
     "category VARCHAR(16) NOT NULL DEFAULT 'EARNING', "
+    'source_item_code VARCHAR(64), unit VARCHAR(16), '
+    "calc_type VARCHAR(16) NOT NULL DEFAULT 'INPUT', "
+    'is_taxable INTEGER NOT NULL DEFAULT 1, is_si_base INTEGER NOT NULL DEFAULT 0, '
     'sort_order INTEGER NOT NULL DEFAULT 100, '
     "status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE', "
+    'created_at DATETIME, updated_at DATETIME, '
     'tenant_id INTEGER NOT NULL DEFAULT 1)',
     'CREATE UNIQUE INDEX ux_payroll_item_code ON payroll_items(tenant_id, code)',
     # 考勤薪资明细（v542 之后口径：item_code CHECK 含 13 个编码）
@@ -167,14 +172,27 @@ def test_is_pre_tax默认0(tmp_path):
     assert v545.migrate(db_path) is True
     columns = {row[1] for row in _rows(db_path, 'PRAGMA table_info("payroll_items")')}
     assert 'is_pre_tax' in columns
-    # 存量行取默认值 0
-    assert _rows(db_path, 'SELECT is_pre_tax FROM payroll_items') == [(0,)]
-    _exec(db_path,
-          "INSERT INTO payroll_items (code, name, is_pre_tax, tenant_id) "
-          "VALUES ('BENEFIT_EE_PRE_TAX', '福利-员工税前扣款', 1, 1)")
-    assert _rows(db_path,
-                 'SELECT is_pre_tax FROM payroll_items WHERE code=?',
-                 ('BENEFIT_EE_PRE_TAX',)) == [(1,)]
+    # 存量行取默认值 0；福利 4 项种子中只有 BENEFIT_EE_PRE_TAX = 1（S10 唯一判定源）
+    flags = dict(_rows(db_path, 'SELECT code, is_pre_tax FROM payroll_items'))
+    assert flags['ATT_WORK_MINUTES'] == 0
+    assert flags['BENEFIT_EE_PRE_TAX'] == 1
+    assert flags['BENEFIT_EE_POST_TAX'] == 0
+    assert flags['BENEFIT_ER_COST'] == 0
+    assert flags['BENEFIT_TAX_QUALIFIED'] == 0
+
+
+def test_福利工资项种子四项口径(tmp_path):
+    db_path = _make_db(tmp_path)
+    assert v545.migrate(db_path) is True
+    rows = {row[0]: row[1:] for row in _rows(
+        db_path,
+        'SELECT code, category, unit, calc_type, status, tenant_id '
+        'FROM payroll_items WHERE code LIKE "BENEFIT_%"')}
+    assert set(rows) == {seed[0] for seed in v545.PAYROLL_ITEM_SEEDS}
+    assert rows['BENEFIT_EE_PRE_TAX'] == ('DEDUCTION', 'AMOUNT', 'FIXED', 'ACTIVE', 1)
+    assert rows['BENEFIT_EE_POST_TAX'][0] == 'DEDUCTION'
+    assert rows['BENEFIT_ER_COST'][0] == 'EMPLOYER_COST'
+    assert rows['BENEFIT_TAX_QUALIFIED'][0] == 'STATISTIC'
 
 
 def test_重复执行幂等(tmp_path):
@@ -183,7 +201,8 @@ def test_重复执行幂等(tmp_path):
     assert v545.migrate(db_path) is True
     assert v545.verify(db_path) is True
     assert len(_rows(db_path, 'SELECT id FROM attendance_payroll_input_lines')) == 1
-    assert len(_rows(db_path, 'SELECT id FROM payroll_items')) == 1
+    # 1 条存量 + 4 条福利种子，重复迁移不重复播种
+    assert len(_rows(db_path, 'SELECT id FROM payroll_items')) == 1 + len(v545.PAYROLL_ITEM_SEEDS)
     for enum_type_id, _name, values in v545.NEW_ENUMS:
         assert len(_rows(db_path,
                          'SELECT code FROM enum_values WHERE enum_type_id=?',
@@ -214,6 +233,8 @@ def test_回滚再迁移(tmp_path):
     assert "'BENEFIT_EE_PRE_TAX'" not in _line_ddl(db_path)
     assert 'is_pre_tax' not in {
         row[1] for row in _rows(db_path, 'PRAGMA table_info("payroll_items")')}
+    assert _rows(db_path, 'SELECT id FROM payroll_items WHERE code LIKE "BENEFIT_%"') == []
+    assert len(_rows(db_path, 'SELECT id FROM payroll_items')) == 1
 
     assert v545.migrate(db_path) is True
     assert v545.verify(db_path) is True

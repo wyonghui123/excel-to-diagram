@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from meta.migrations import v537__hcm_payroll_item as v537
+from meta.migrations import v545__hcm_benefits_p0 as v545
 from meta.services import attendance_payroll_export_service as export
 from meta.services import payroll_item_service as svc
 
@@ -48,7 +49,12 @@ def _conn():
 
 
 def _seed_dict(conn):
+    # payroll_items 由 v537 建表（含 name/uid 索引），再补 is_pre_tax 列 + 福利种子
     assert v537.migrate_conn(conn) is True
+    v545._ensure_is_pre_tax(conn)
+    # B5-T8：福利 4 项种子与考勤 13 项共同构成字典全集
+    v545._do_seeds(conn)
+    conn.commit()
 
 
 def test_无字典时回退历史集合():
@@ -65,9 +71,10 @@ def test_字典播种后集合与常量相等():
     _seed_dict(conn)
     rules = svc.load_item_rules(conn, 1)
     assert rules['source_codes'] == set(export.ITEM_CODES)
-    assert len(rules['source_codes']) == 13
+    assert len(rules['source_codes']) == 17
     assert rules['calc_types']['LATE_DEDUCTION'] == 'FIXED'
     assert rules['calc_types']['ATT_WORK_MINUTES'] == 'INPUT'
+    assert rules['calc_types']['BENEFIT_EE_PRE_TAX'] == 'FIXED'
     conn.close()
 
 
@@ -175,7 +182,8 @@ def _check_line(sql, table_name, column):
 
 def test_item_code_四源集合相等():
     yaml_codes = set(_yaml_enum_values('attendance_payroll_input_line.yaml', 'item_code'))
-    seed_codes = {seed[0] for seed in v537.SEEDS}
+    # 种子两批：v537 考勤来源 13 项 + v545 福利 4 项（B5-T8）
+    seed_codes = {seed[0] for seed in v537.SEEDS} | {seed[0] for seed in v545.PAYROLL_ITEM_SEEDS}
     assert yaml_codes == set(export.ITEM_CODES) == seed_codes == set(svc._LEGACY_CALC_TYPES)
     sql = (_SCHEMA_DIR / 'generated_schema.sql').read_text(encoding='utf-8')
     check = _check_line(sql, 'attendance_payroll_input_lines', 'item_code VARCHAR')
