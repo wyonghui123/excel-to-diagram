@@ -434,13 +434,13 @@ fields:
       audit_field: true
       readonly_always: true
 
-  # 由 4b 编排批次回填；本批只留字段，不写 workflow_runs
+  # 由 4b 编排批次回填（TEXT = workflow_runs.id，勿改回 integer）
   - id: workflow_run_id
     name: 编排实例
-    type: integer
+    type: string
     db_column: workflow_run_id
     nullable: true
-    description: 驱动的 workflow_runs 主键（4b 编排批次回填，可空）
+    description: 驱动的 workflow_runs 主键（TEXT，4b 编排批次回填，可空）
     semantics:
       meaning: 编排执行实例
       display:

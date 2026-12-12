@@ -57,6 +57,13 @@ HOLD_EVENT_TYPES: Tuple[str, ...] = ("hold", "release")
 #: payload 内 hold 原因编码的键路径（视图分组键；语义归业务域）
 HOLD_CODE_PATH = "$.hold_code"
 
+#: 生效方式（随 hold 事件落盘；引擎只读事件、不读声明文件 —— D20）
+#:   stop   = 停住一步：pending 不提升 / ready 拒绝派发 / 执行中置 blocked
+#:   record = 只记录：不影响任何状态迁移（generic `/tasks/<id>/hold` 默认值）
+HOLD_MODE_STOP = "stop"
+HOLD_MODE_RECORD = "record"
+HOLD_MODES: Tuple[str, ...] = (HOLD_MODE_STOP, HOLD_MODE_RECORD)
+
 #: 每类 finding 明细最多列出的样本数（超出折叠为总数）
 _MAX_DETAIL = 20
 
@@ -319,11 +326,17 @@ def _active_flag(data_source, task_id: str, hold_code: str) -> int:
 def hold_task(data_source, task_id: str, *, hold_code: str, reason: str = "",
               actor: str = "", actor_kind: str = "", doc_ref: str = "",
               line_refs: Any = None, agent_session_id: str = "",
-              trace_id: str = "", occurred_at: Optional[str] = None) -> str:
+              trace_id: str = "", occurred_at: Optional[str] = None,
+              mode: str = HOLD_MODE_RECORD) -> str:
     """置 hold（只写一条 TASK_EVENT，**不改状态列**），返回事件 ID。
 
     前置校验（机器化，保证严格交替）:
-      ① 任务存在；② hold_code 非空；③ 同 (task, hold_code) 当前未激活。
+      ① 任务存在；② hold_code 非空；③ 同 (task, hold_code) 当前未激活；
+      ④ `mode ∈ HOLD_MODES`。
+
+    `mode` 随事件落盘（D20）：执行侧只读事件决定「是否阻断」，不回头读声明文件，
+    因此改声明不会改变在途任务的既有行为；generic 端点默认 `record`（只记录），
+    编排申请时显式传 `stop`。
 
     Raises:
         TaskHoldError
@@ -331,6 +344,9 @@ def hold_task(data_source, task_id: str, *, hold_code: str, reason: str = "",
     code = (hold_code or "").strip()
     if not code:
         raise TaskHoldError("hold_code 不能为空（hold 原因编码是派生态的分组键）")
+    if mode not in HOLD_MODES:
+        raise TaskHoldError(
+            "mode={0!r} 非法（合法值 {1}）".format(mode, list(HOLD_MODES)))
     if not _task_exists(data_source, task_id):
         raise TaskHoldError("任务不存在: {0!r}".format(task_id))
 
@@ -345,7 +361,7 @@ def hold_task(data_source, task_id: str, *, hold_code: str, reason: str = "",
     return record_task_event(
         data_source, task_id=task_id, event_type="hold",
         actor=actor, actor_kind=actor_kind, reason=reason,
-        payload={"hold_code": code, "reason": reason},
+        payload={"hold_code": code, "reason": reason, "mode": mode},
         doc_ref=doc_ref, line_refs=line_refs,
         agent_session_id=agent_session_id, trace_id=trace_id,
         occurred_at=occurred_at,
@@ -386,6 +402,87 @@ def release_task(data_source, task_id: str, *, hold_code: str, reason: str = "",
         agent_session_id=agent_session_id, trace_id=trace_id,
         occurred_at=occurred_at,
     )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 读：执行侧判定（读事件；`mode` 随事件落盘，引擎不读声明文件 —— D20）
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _hold_event_rows(data_source, *, task_id: Optional[str] = None,
+                     run_id: Optional[str] = None) -> List[Tuple[Any, ...]]:
+    """按时间序取 hold / release 事件（同码严格交替 ⇒ 顺序重放即当前态）。"""
+    sql = ("SELECT e.task_id, e.event_type, json_extract(e.payload, '{path}'), "
+           "json_extract(e.payload, '$.mode'), e.actor, "
+           "json_extract(e.payload, '$.reason'), e.occurred_at "
+           "FROM {table} e").format(path=HOLD_CODE_PATH, table=TASK_EVENT_TABLE)
+    where: List[str] = ["e.event_type IN ({0})".format(_IN_LIST)]
+    params: List[Any] = []
+    if run_id:
+        sql += " JOIN {0} t ON t.id = e.task_id".format(TASK_TABLE)
+        where.append("t.workflow_run_id = ?")
+        params.append(run_id)
+    if task_id:
+        where.append("e.task_id = ?")
+        params.append(task_id)
+    sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY e.occurred_at ASC, e.rowid ASC"
+    return data_source.execute(sql, tuple(params)).fetchall()
+
+
+def active_hold_modes(data_source, task_id: str) -> Dict[str, str]:
+    """该任务当前活跃 hold 的 `{hold_code: mode}`（无则空 dict）。
+
+    缺失 `mode` 的历史事件按 `record` 处理（P1 前写入的 hold 不阻断执行）。
+    """
+    modes: Dict[str, str] = {}
+    for _tid, event_type, code, mode, _actor, _reason, _at in \
+            _hold_event_rows(data_source, task_id=str(task_id)):
+        if not code:
+            continue
+        if event_type == "hold":
+            modes[str(code)] = str(mode or HOLD_MODE_RECORD)
+        else:
+            modes.pop(str(code), None)
+    return modes
+
+
+def stop_hold_codes(data_source, task_id: str) -> List[str]:
+    """阻断执行的 hold 码（`mode=stop` 的活跃 hold），供引擎拦截判定。"""
+    return sorted(code for code, mode in
+                  active_hold_modes(data_source, task_id).items()
+                  if mode == HOLD_MODE_STOP)
+
+
+def active_hold_details(data_source, *, task_id: Optional[str] = None,
+                        run_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    """当前活跃 hold 的明细（含 actor / reason / mode / since）。
+
+    Returns:
+        [{task_id, hold_code, mode, actor, reason, since}, ...]
+    """
+    active: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for tid, event_type, code, mode, actor, reason, occurred in \
+            _hold_event_rows(data_source, task_id=task_id, run_id=run_id):
+        if not code:
+            continue
+        key = (str(tid), str(code))
+        if event_type == "hold":
+            active[key] = {
+                "task_id": str(tid),
+                "hold_code": str(code),
+                "mode": str(mode or HOLD_MODE_RECORD),
+                "actor": actor or "",
+                "reason": reason or "",
+                "since": occurred,
+            }
+        else:
+            active.pop(key, None)
+    return sorted(active.values(), key=lambda d: (d["task_id"], d["hold_code"]))
+
+
+def is_hold_active(data_source, task_id: str, hold_code: str) -> bool:
+    """同 (task, hold_code) 是否处于激活态（幂等判定用，不依赖派生视图）。"""
+    return _active_flag(data_source, str(task_id), str(hold_code)) == 1
 
 
 # ─────────────────────────────────────────────────────────────────────────────

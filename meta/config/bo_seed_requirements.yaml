@@ -239,7 +239,9 @@ requirements:
       - work_order:delete
     doc_flow_rules: []
     doc_flow_source_bo: []
-    control_parameters: []
+    control_parameters:
+      - wo_completion_short_tolerance_percent
+      - wo_completion_short_tolerance_qty
 
 exemptions:
   # [TBD-13 B3 2026-11-18] 骨架对象：只有 STD 头类型，行/审批/流程未落地，

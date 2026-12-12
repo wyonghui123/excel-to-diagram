@@ -9,8 +9,11 @@
     （B4 写权守卫会在任务尝试期拦截）。
   · 返回统一信封 `{'success', 'data', 'message'}`；决策动作额外返回
     `data.new_status`（`decision_effect` 默认回执键）。
-  · 8 个业务 action 之外额外注册 `work_order.rework`（控制类动作：拒绝 → 新 Run），
-    它不写业务表，只调 `start_run`。
+  · 9 个节点业务 action 的**注册声明在 YAML**（`meta/schemas/fulfillment_order_line.yaml`
+    的 `action_runtime`，P1-E / F4 收尾）：本文件只保留 `HANDLERS`（id → 实现函数），
+    loader 按声明解析后由 `register_fulfillment_actions()` 绑定。
+  · `work_order.rework`（控制类动作：拒绝 → 新 Run）与对账动作不针对节点声明，
+    仍在本文件直接注册；rework 不写业务表，只调 `start_run`。
 """
 
 from __future__ import annotations
@@ -37,11 +40,7 @@ ACTION_CONFIRM = "work_order.confirm"
 ACTION_CLOSE = "work_order.close"
 ACTION_REWORK = "work_order.rework"
 
-BUSINESS_ACTION_IDS = (
-    ACTION_PICK, ACTION_SHIP, ACTION_DELIVER, ACTION_REVERSE,
-    ACTION_PRODUCE, ACTION_DISPATCH, ACTION_INSTALL,
-    ACTION_CONFIRM, ACTION_CLOSE,
-)
+
 
 #: 已拣货 / 已发运 / 已签收 —— 无需重复推进
 _SHIPMENT_STABLE = ("staged", "shipped", "delivered")
@@ -604,36 +603,62 @@ def work_order_rework_handler(params: Dict[str, Any],
 # 注册
 # ─────────────────────────────────────────────────────────────────────────────
 
-_HANDLERS = (
-    (ACTION_PICK, shipment_pick_handler, "履约-拣货（交货单 release → staged）", "shipment"),
-    (ACTION_SHIP, shipment_ship_handler, "履约-发货确认（staged → shipped）", "shipment"),
-    (ACTION_DELIVER, shipment_deliver_handler, "履约-签收（shipped → delivered）", "shipment"),
-    (ACTION_REVERSE, shipment_reverse_handler, "履约-红冲（shipped / delivered → reversed）", "shipment"),
-    (ACTION_PRODUCE, work_order_produce_handler, "履约-生产工单（需求追溯 + 组件展开）", "work_order"),
-    (ACTION_DISPATCH, work_order_dispatch_handler, "履约-服务派工（建服务工单）", "work_order"),
-    (ACTION_INSTALL, work_order_install_handler, "履约-上门安装（服务工单 channel=install）", "work_order"),
-    (ACTION_CONFIRM, work_order_confirm_handler, "履约-服务确认（resolve 工单）", "work_order"),
-    (ACTION_CLOSE, work_order_close_handler, "履约-工单关闭（resolve + service_status）", "work_order"),
-    (ACTION_REWORK, work_order_rework_handler, "履约-返工（拒绝 → 新 Run）", "workflow_run"),
-)
+#: 9 个节点业务动作的实现表（action_id → handler）。**注册声明在 YAML**：
+#: `meta/schemas/fulfillment_order_line.yaml` 的 `action_runtime` 是唯一事实源，
+#: 本表只放实现（P1-E / F4 收尾），避免「代码注册即实现」形成第二真源。
+HANDLERS = {
+    ACTION_PICK: shipment_pick_handler,
+    ACTION_SHIP: shipment_ship_handler,
+    ACTION_DELIVER: shipment_deliver_handler,
+    ACTION_REVERSE: shipment_reverse_handler,
+    ACTION_PRODUCE: work_order_produce_handler,
+    ACTION_DISPATCH: work_order_dispatch_handler,
+    ACTION_INSTALL: work_order_install_handler,
+    ACTION_CONFIRM: work_order_confirm_handler,
+    ACTION_CLOSE: work_order_close_handler,
+}
+
+#: `HANDLERS` 对应的声明文件（缺声明 → 注册期报错，不静默兜底）
+DECLARATION_FILE = "fulfillment_order_line.yaml"
+
+
+def _declared_actions() -> Dict[str, Any]:
+    """取 `DECLARATION_FILE` 内的 action_runtime 声明（其他文件不在本次范围）。"""
+    from meta.core.action_runtime_loader import load_declarations
+
+    return {d.action_ref: d for d in load_declarations()
+            if d.source.split("[", 1)[0] == DECLARATION_FILE}
 
 
 def register_fulfillment_actions(registry=None):
-    """注册履约节点 handler（幂等：重复调用覆盖同 action_id）。"""
+    """按 YAML 声明注册 9 个节点动作 + 代码内控制/对账动作（幂等）。"""
     if registry is None:
         from meta.core.bo_action_registry import bo_action_registry
         registry = bo_action_registry
 
-    for action_id, handler, description, object_type in _HANDLERS:
-        registry.register(
-            action_id,
-            handler,
-            description=description,
-            object_type=object_type,
-            category="fulfillment",
-            requires_auth=False,
-            idempotent=True,
-        )
+    declared = _declared_actions()
+    missing = sorted(set(HANDLERS) - set(declared))
+    if missing:
+        raise RuntimeError(
+            "FULFILLMENT_ACTION_UNDECLARED: %s（%s 缺少 action_runtime 声明）"
+            % (", ".join(missing), DECLARATION_FILE))
+
+    has = getattr(registry, "has", None)
+    for action_id in HANDLERS:
+        if callable(has) and has(action_id):
+            continue  # register_all_bo_actions 已按同一份声明注册过
+        declared[action_id].register_into(registry)
+
+    # 控制类动作（不写业务表）与对账动作不在节点声明范围，仍由代码注册
+    registry.register(
+        ACTION_REWORK,
+        work_order_rework_handler,
+        description="履约-返工（拒绝 → 新 Run）",
+        object_type="workflow_run",
+        category="fulfillment",
+        requires_auth=False,
+        idempotent=True,
+    )
 
     from meta.services.delivery_transit_reconcile_service import (
         ACTION_TRANSIT_RECONCILE,

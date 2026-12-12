@@ -343,7 +343,8 @@ def task_hold_service(task_id: str, *, user, hold_code: str, reason: str = ""):
 
     try:
         event_id = hold_task(_platform_ds(), str(task_id), hold_code=hold_code,
-                             reason=reason, actor=actor, actor_kind="human")
+                             reason=reason, actor=actor, actor_kind="human",
+                             mode="record")
     except TaskHoldError as e:
         return {'success': False, 'message': str(e)}, 409
     except Exception as e:

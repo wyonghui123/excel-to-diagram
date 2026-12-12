@@ -25,7 +25,7 @@ ROUTING_RULE_TABLE = 'fulfillment_routing_rules'
 WORKFLOW_STOCK = 'wf-fulfill-stock'
 WORKFLOW_MTO = 'wf-fulfill-mto'
 WORKFLOW_SERVICE = 'wf-fulfill-service'
-WORKFLOW_MIXED = 'wf-fulfilled-mixed'
+WORKFLOW_MIXED = 'wf-fulfill-mixed'
 
 MATCH_KEYS = ('item_type', 'procurement_type', 'delivery_mode', 'site_id')
 

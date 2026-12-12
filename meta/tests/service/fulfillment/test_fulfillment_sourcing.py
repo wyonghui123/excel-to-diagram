@@ -9,6 +9,7 @@ import os
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import sqlite3
+from contextlib import contextmanager
 
 import pytest
 
@@ -135,6 +136,13 @@ class DataSource:
         self.conn = sqlite3.connect(':memory:')
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
+        # 落行后同事务启动编排 run（M1 接线）：需要工作流表 + 已注册动作
+        from meta.core.task_event_schema import ensure_task_event_tables
+        from meta.core.task_schema import ensure_task_tables
+        from meta.services.fulfillment_action_registrations import register_fulfillment_actions
+        register_fulfillment_actions()
+        ensure_task_tables(self)
+        ensure_task_event_tables(self)
 
     def query(self, sql, params=()):
         return [dict(row) for row in self.conn.execute(sql, list(params))]
@@ -145,6 +153,40 @@ class DataSource:
     def scalar(self, sql, params=()):
         row = self.conn.execute(sql, list(params)).fetchone()
         return row[0] if row else None
+
+    def table_exists(self, table_name):
+        return self.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            (table_name,)).fetchone() is not None
+
+    def get_table_columns(self, table_name):
+        columns = {}
+        for row in self.conn.execute('PRAGMA table_info(%s)' % table_name):
+            columns[row[1]] = {'type': row[2], 'required': row[3] == 1,
+                               'default': row[4], 'primary_key': row[5] == 1}
+        return columns
+
+    def commit(self):
+        self.conn.commit()
+
+    def rollback(self):
+        self.conn.rollback()
+
+    def insert(self, table, record):
+        columns = ', '.join(record.keys())
+        placeholders = ', '.join('?' for _ in record)
+        return self.conn.execute(
+            'INSERT INTO %s (%s) VALUES (%s)' % (table, columns, placeholders),
+            list(record.values())).lastrowid
+
+    @contextmanager
+    def transaction(self):
+        try:
+            yield self
+        except Exception:
+            self.conn.rollback()
+            raise
+        self.conn.commit()
 
 
 class AvailabilityStub:

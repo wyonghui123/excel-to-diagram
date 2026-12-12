@@ -237,7 +237,7 @@ def _seed_routing(ds) -> None:
         (1, 10, None, "stock", None, None, "wf-fulfill-stock", 0, 1, "备货出库"),
         (2, 20, None, "mto", None, None, "wf-fulfill-mto", 0, 1, "按单生产"),
         (3, 30, "service", None, None, None, "wf-fulfill-service", 0, 1, "现场服务"),
-        (4, 90, None, None, None, None, "wf-fulfilled-mixed", 1, 1, "兜底混合"),
+        (4, 90, None, None, None, None, "wf-fulfill-mixed", 1, 1, "兜底混合"),
     ]
     for row in rows:
         ds.execute(
@@ -536,7 +536,7 @@ def test_mixed_ship_install_flow(ds, registry):
                "schedule_id": 11}
     started = _start(ds, payload, schedule_id=11)
     run_id = started["run"]["run_id"]
-    assert started["workflow_key"] == "wf-fulfilled-mixed"
+    assert started["workflow_key"] == "wf-fulfill-mixed"
 
     ship = _run_system(ds, registry, run_id, "ship")
     deliver = _run_system(ds, registry, run_id, "deliver")

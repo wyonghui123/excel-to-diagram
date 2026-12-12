@@ -364,6 +364,8 @@ class ApplicationBuilder:
         from meta.api.project_overview_api import project_overview_bp
         from meta.api.labor_api import labor_bp
         from meta.api.work_order_api import work_order_bp
+        # [履约编排 M1 2026-12-12] 履约单编排 run 只读 / 重试端点。
+        from meta.api.fulfillment_orchestration_api import fulfillment_orchestration_bp
         # [P6a-2 v218 2026-11-05] 包装容器作业台（扫码预检 / 封箱 / 批量封箱）。
         from meta.api.handling_unit_api import handling_unit_bp
         from meta.api.doc_flow_api import doc_flow_bp
@@ -513,6 +515,8 @@ class ApplicationBuilder:
                                name='labor_compat')
         # [项目 G13 2026-11-02] 工单开始作业（New → In Progress + 执行 tasks 桥接）。
         app.register_blueprint(work_order_bp)
+        # [履约编排 M1 2026-12-12] /api/v1/fulfillment-orders/<id>/orchestration（只读 + 重试）。
+        app.register_blueprint(fulfillment_orchestration_bp)
         # [P6a-2 v218 2026-11-05] 包装容器作业台。
         app.register_blueprint(handling_unit_bp)
         # [项目 G4 2026-11-03] 工程变更单（diff 预览 / 提交 / 批准 / 应用 / 影响预览）。

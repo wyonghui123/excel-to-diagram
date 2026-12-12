@@ -96,7 +96,8 @@ class WorkOrderClosureService(WorkOrderService):
         self._assert_permits_closed(work_order, trace_id, rule_key)
         self._assert_materials_closed(work_order, trace_id, rule_key)
         self._assert_reservations_closed(work_order, trace_id, rule_key)
-        self._assert_completion_received(work_order, trace_id, rule_key)
+        completion = self._assert_completion_received(
+            work_order, trace_id, rule_key)
         self._assert_subcontract_cleared(work_order, trace_id, rule_key)
 
         cost_finalized_at = work_order.get('cost_finalized_at')
@@ -126,6 +127,7 @@ class WorkOrderClosureService(WorkOrderService):
                 work_order, cost_finalized_at, finalized_by)
         self._append_change_event(work_order.get('id'), 'state_changed',
                                   {'status': (status, STATUS_CLOSED)})
+        self._record_undercompleted(work_order, completion, occurred, actor)
         return {'id': work_order.get('id'), 'status': STATUS_CLOSED,
                 'closed_at': occurred,
                 'cost_finalized_at': cost_finalized_at,
@@ -301,6 +303,11 @@ class WorkOrderClosureService(WorkOrderService):
                  'open_components', self._open_materials(work_order_id)),
             ]
         else:
+            # P1-2 / D23：预览与实关共用同一闸口决策（gate_decision(context='close')），
+            # 容差内的欠产不阻断，仅作为 warning 暴露。
+            completion = work_order_completion.gate_decision(
+                self.ds, work_order_id, work_order.get('status'),
+                context='close', work_order=work_order)
             checks = [
                 (WO_CLOSE_TASK_PENDING, '存在未结执行任务，禁止关闭',
                  'pending_tasks', self._pending_tasks(work_order_id)),
@@ -315,16 +322,29 @@ class WorkOrderClosureService(WorkOrderService):
                 (WO_CLOSE_RESERVATION_OPEN, '存在未清库存预留，禁止关闭',
                  'open_reservations', self._open_reservations(work_order_id)),
                 (WO_CLOSE_COMPLETION_SHORT, '生产工单完工入库量不足，禁止关闭',
-                 'completion_short', self._completion_short(work_order)),
+                 'completion_short', self._completion_short(work_order),
+                 {'blocking': 'receipt_short' in completion['reasons'],
+                  'tolerance': completion['tolerance']}),
             ]
 
-        blockers = []
-        for code, message, key, rows in checks:
-            if rows:
-                blockers.append({'code': code, 'message': message,
-                                 'details': {key: rows}})
+        blockers: List[Dict[str, Any]] = []
+        for check in checks:
+            code, message, key, rows = check[0], check[1], check[2], check[3]
+            extra = check[4] if len(check) > 4 else None
+            if not rows:
+                continue
+            item = {'code': code, 'message': message, 'details': {key: rows}}
+            if extra is not None:
+                # D23：容差内的欠产不阻断，`overridable` 供 UI 解释「为何可关」
+                blocking = bool(extra.get('blocking', True))
+                item['blocking'] = blocking
+                item['overridable'] = (
+                    None if blocking else (extra.get('tolerance') or {}))
+            blockers.append(item)
         return {'id': work_order_id, 'status': work_order.get('status'),
-                'closeable': not blockers, 'blockers': blockers}
+                'closeable': not any(
+                    blocker.get('blocking', True) for blocker in blockers),
+                'blockers': blockers}
 
     # ------------------------------------------------------------ checks
 
@@ -394,18 +414,53 @@ class WorkOrderClosureService(WorkOrderService):
                         {'custody_net_qty': round(float(net), 6)})
 
     def _assert_completion_received(self, work_order: Dict[str, Any],
-                                    trace_id: str, rule_key: str) -> None:
-        """P2-d（D1 转正）：生产工单完工入库净量必须覆盖计划数量。"""
-        short = self._completion_short(work_order)
-        if not short:
+                                    trace_id: str, rule_key: str
+                                    ) -> Optional[Dict[str, Any]]:
+        """P1-2：完工欠产按容差放行（D23：判定唯一入口 gate_decision）。
+
+        仅生产工单判定（服务工单不入库）；容差内欠产不阻断，由
+        `_record_undercompleted` 在关单成功后留痕。
+        """
+        if str(work_order.get('order_type') or '').strip().lower() \
+                != 'production':
+            return None
+        decision = work_order_completion.gate_decision(
+            self.ds, work_order.get('id'), work_order.get('status'),
+            context='close', work_order=work_order)
+        if 'receipt_short' in decision['reasons']:
+            self._block(trace_id, rule_key, WO_CLOSE_COMPLETION_SHORT,
+                        '生产工单完工入库量不足，禁止关闭',
+                        {'completion_short': self._completion_short(work_order),
+                         'tolerance': decision['tolerance']})
+        return decision
+
+    def _record_undercompleted(self, work_order: Dict[str, Any],
+                               decision: Optional[Dict[str, Any]],
+                               closed_at: Any, actor: Any) -> None:
+        """P1-2：容差内放行但确有欠产 → 写 `work_order_undercompleted` 留痕。"""
+        tolerance = (decision or {}).get('tolerance') or {}
+        if not tolerance.get('undercompleted'):
             return
-        self._block(trace_id, rule_key, WO_CLOSE_COMPLETION_SHORT,
-                    '生产工单完工入库量不足，禁止关闭',
-                    {'completion_short': short})
+        self._append_change_event(work_order.get('id'),
+                                  'work_order_undercompleted', {
+                                      'planned_qty': (None, tolerance.get('planned_qty')),
+                                      'completed_qty': (None, tolerance.get('completed_qty')),
+                                      'short_qty': (None, tolerance.get('short_qty')),
+                                      'ratio': (None, tolerance.get('short_ratio')),
+                                      'basis': (None, tolerance.get('basis')),
+                                      'tolerance_value': (None, tolerance.get('tolerance_value')),
+                                      'actor': (None, None if _blank(actor)
+                                                else str(actor)[:60]),
+                                      'closed_at': (None, closed_at),
+                                  })
 
     def _completion_short(
             self, work_order: Dict[str, Any]) -> List[Dict[str, Any]]:
-        """仅生产工单 + 有计划数量时判定；服务工单不入库，一律不阻断。"""
+        """欠产缺口明细（仅生产工单 + 有计划数量时产出）。
+
+        是否放行由 `work_order_completion.completion_tolerance` 的容差口径决定，
+        本方法只产「差多少」，不判闸口。
+        """
         if str(work_order.get('order_type') or '').strip().lower() \
                 != 'production':
             return []

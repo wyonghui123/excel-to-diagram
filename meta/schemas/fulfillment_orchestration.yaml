@@ -1,0 +1,259 @@
+# 履约编排模板声明 —— L1 唯一可编辑真源
+#
+# 依据: docs/specs/spec-fulfillment-orchestration-wiring-2026-12-12.md §6.1（结构）
+#       §6.3（加载期六条校验）/ §12（五项决议）
+#
+# 口径:
+#   1. 本文件是「模板 / 步骤元数据」的唯一可写载体；`workflows` / `task_templates`
+#      里的定义只是 publish_workflow 生成的**只读快照**，禁止手改快照。
+#   2. 路由规则不在这里 —— 规则属业务配置，存 `fulfillment_routing_rules` 表；
+#      本文件只定义规则可引用的 `workflow_key` 清单（加载期做引用校验，§6.3-6）。
+#   3. `main chain` = 未被任何 `branches[].to` 引用的步骤（按声明顺序串联），
+#      分支目标（异常处置节点）只从 `branches` 进入，不参与主线串联。
+#   4. `expected_status` 只写目标对象 schema 里已存在的状态值（D5：不复制词表，
+#      由 loader 读 `meta/schemas/<target_object>.yaml` 的 enum_values 校验）。
+#   5. `planning` / `change` / `followup` 经 publish_workflow 落 `task_templates.meta`
+#      （零迁移，D4）；`change.*` 由 P1-4 变更三分支消费（spec §7.1/§7.2）。
+#   6. `change.delta_keys` = 该步骤能承载的变更字段名；变更请求的 delta 键与之求交集
+#      得到 `affected_steps`（`cancel` / `replan` / `workflow_key` 是控制键，不参与）。
+#      `on_update_action` 按声明顺序 FIFO 补偿，整单取消用 `on_cancel_action` LIFO。
+#      声明是**唯一事实源**（D21）：只从 run 快照读，`tasks.meta.change` 不参与判定。
+
+version: 1
+
+# 多行聚合用（D1 merge_policy）：整单视为一个 implicit shipment set
+#   · 行候选 key 全部一致 → 取之
+#   · 不一致 → 取 severity 最大者，被提升的行记入 `promoted_lines` 回执
+severity:
+  wf-fulfill-stock: 10
+  wf-fulfill-mto: 20
+  wf-fulfill-service: 30
+  wf-fulfill-mixed: 40
+
+merge_policy: most_restrictive
+
+# §12-3：jeopardy = 已耗时 / Σ前置时长，阈值可配（不写死代码）
+jeopardy:
+  high_ratio: 1.0        # > 100% → high
+  medium_ratio: 0.8      # > 80%  → medium
+
+# F7：属性缺失时的声明式降级（替代代码 if-else）
+# 注：`fulfillment_order_lines` 无 item_type / procurement_type（E19），
+#     P0 常态取本段；真值缺失由 M1 `_aggregate_inputs` 带 `derived_from` 回执。
+channel_defaults:
+  delivery: {item_type: stock, delivery_mode: delivery}
+  pickup: {item_type: stock, delivery_mode: pickup}
+  onsite: {item_type: service, delivery_mode: onsite}
+  remote: {item_type: service, delivery_mode: remote}
+
+# 步骤级 hold（P1-A / spec §4.1）
+#   · hold 码 → 目标 step；loader 把 hold 码盖章到节点 meta.hold_codes（运行时快照）。
+#   · 生效方式由任务状态推导，这里只声明「单步暂停时是否把执行中任务置 blocked」
+#     （`stop_in_progress`）。该值随 hold 事件落盘，在途 Run 不受后续改声明影响（D20）。
+#   · `step: "*"` 只允许系统保留码：变更窗口作用于「当前处理步」，不绑定单一步骤。
+holds:
+  change_in_progress:
+    step: "*"
+    label: 变更处理中
+    stop_in_progress: true
+    system: true
+  inventory_short:
+    step: pick
+    label: 库存不足挂起
+    stop_in_progress: true
+  production_hold:
+    step: produce
+    label: 生产挂起
+    stop_in_progress: true
+  ship_hold:
+    step: ship
+    label: 发运挂起
+    stop_in_progress: true
+
+workflows:
+
+  # ── 备货出库：拣货 → 发运 → 签收（发运失败转异常处置）────────────────────
+  wf-fulfill-stock:
+    name: 履约编排 - 备货出库
+    description: 拣货 → 发货 → 签收（发运失败转异常处置）
+    steps:
+      - key: pick
+        title: 拣货
+        executor: system
+        action_id: shipment.pick
+        target_object: shipments
+        planning: {lead_time_minutes: 120, expected_status: staged, completion_step: pick}
+        change:
+          on_update_action: shipment.pick
+          on_cancel_action: shipment.reverse
+          delta_keys: [qty, item_id]
+      - key: ship
+        title: 发货
+        executor: system
+        action_id: shipment.ship
+        target_object: shipments
+        planning: {lead_time_minutes: 240, expected_status: shipped, completion_step: ship}
+        change:
+          on_update_action: shipment.ship
+          on_cancel_action: shipment.reverse
+          delta_keys: [qty, item_id, delivery_date, ship_to]
+        followup: {expect_advice_within_hours: 48}   # D24：承运商回执时限唯一声明源
+      - key: deliver
+        title: 签收
+        executor: system
+        action_id: shipment.deliver
+        target_object: shipments
+        planning: {lead_time_minutes: 1440, expected_status: delivered, completion_step: deliver}
+        change:
+          on_update_action: shipment.deliver
+          on_cancel_action: shipment.reverse
+          delta_keys: [delivery_date, ship_to]
+      - key: exception
+        title: 发运异常处置
+        executor: human
+        description: 承运商改派 / 重试决策
+        planning: {lead_time_minutes: 240, completion_step: exception}
+    branches:
+      - {from: ship, to: exception, when: failed}
+
+  # ── 按单生产：生产完工 → 拣货 → 发运 → 签收 ────────────────────────────
+  wf-fulfill-mto:
+    name: 履约编排 - 按单生产
+    description: 生产完工 → 拣货 → 发货 → 签收（发运失败转异常处置）
+    steps:
+      - key: produce
+        title: 生产完工确认
+        executor: human
+        description: 生产负责人确认工单完工
+        planning: {lead_time_minutes: 2880, completion_step: produce}
+        change:
+          on_update_action: work_order.produce
+          delta_keys: [qty, item_id, delivery_date]
+      - key: pick
+        title: 拣货
+        executor: system
+        action_id: shipment.pick
+        target_object: shipments
+        planning: {lead_time_minutes: 120, expected_status: staged, completion_step: pick}
+        change:
+          on_update_action: shipment.pick
+          on_cancel_action: shipment.reverse
+          delta_keys: [qty, item_id]
+      - key: ship
+        title: 发货
+        executor: system
+        action_id: shipment.ship
+        target_object: shipments
+        planning: {lead_time_minutes: 240, expected_status: shipped, completion_step: ship}
+        change:
+          on_update_action: shipment.ship
+          on_cancel_action: shipment.reverse
+          delta_keys: [qty, item_id, delivery_date, ship_to]
+        followup: {expect_advice_within_hours: 48}   # D24：承运商回执时限唯一声明源
+      - key: deliver
+        title: 签收
+        executor: system
+        action_id: shipment.deliver
+        target_object: shipments
+        planning: {lead_time_minutes: 1440, expected_status: delivered, completion_step: deliver}
+        change:
+          on_update_action: shipment.deliver
+          on_cancel_action: shipment.reverse
+          delta_keys: [delivery_date, ship_to]
+      - key: exception
+        title: 发运异常处置
+        executor: human
+        description: 承运商改派 / 重试决策
+        planning: {lead_time_minutes: 240, completion_step: exception}
+      - key: produce_exception
+        title: 生产异常处置
+        executor: human
+        description: 未完工 / 缺料 / 入库不足的补救决策
+        planning: {lead_time_minutes: 2880, completion_step: produce_exception}
+    branches:
+      - {from: produce, to: produce_exception, when: failed}
+      - {from: ship, to: exception, when: failed}
+
+  # ── 现场服务：派工 → 上门 → 服务确认 → 工单关闭 ────────────────────────
+  wf-fulfill-service:
+    name: 履约编排 - 现场服务
+    description: 派工 → 上门 → 服务确认 → 工单关闭
+    steps:
+      - key: dispatch
+        title: 服务派工
+        executor: system
+        action_id: work_order.dispatch
+        target_object: work_orders
+        planning: {lead_time_minutes: 60, expected_status: New, completion_step: dispatch}
+        change:
+          on_update_action: work_order.dispatch
+          delta_keys: [customer_account_id, asset_ref]
+      - key: onsite
+        title: 上门服务
+        executor: human
+        planning: {lead_time_minutes: 240, completion_step: onsite}
+      - key: confirm
+        title: 服务确认
+        executor: human
+        type: approval
+        decision_actions: {approve: work_order.confirm, reject: work_order.rework}
+        planning: {lead_time_minutes: 120, expected_status: Resolved, completion_step: confirm}
+        change:
+          on_update_action: work_order.confirm
+          delta_keys: [qty_good]
+      - key: close
+        title: 工单关闭
+        executor: system
+        action_id: work_order.close
+        target_object: work_orders
+        planning: {lead_time_minutes: 60, expected_status: Resolved, completion_step: close}
+        change:
+          on_update_action: work_order.close
+          delta_keys: [qty_good]
+    branches: []
+
+  # ── 发货安装混合：发货 → 签收 → 上门安装 → 客户验收 ─────────────────────
+  wf-fulfill-mixed:
+    name: 履约编排 - 发货安装混合
+    description: 发货 → 签收 → 上门安装 → 客户验收
+    steps:
+      - key: ship
+        title: 发货
+        executor: system
+        action_id: shipment.ship
+        target_object: shipments
+        planning: {lead_time_minutes: 240, expected_status: shipped, completion_step: ship}
+        change:
+          on_update_action: shipment.ship
+          on_cancel_action: shipment.reverse
+          delta_keys: [qty, item_id, delivery_date, ship_to]
+        followup: {expect_advice_within_hours: 48}   # D24：承运商回执时限唯一声明源
+      - key: deliver
+        title: 签收
+        executor: system
+        action_id: shipment.deliver
+        target_object: shipments
+        planning: {lead_time_minutes: 1440, expected_status: delivered, completion_step: deliver}
+        change:
+          on_update_action: shipment.deliver
+          on_cancel_action: shipment.reverse
+          delta_keys: [delivery_date, ship_to]
+      - key: install
+        title: 上门安装
+        executor: system
+        action_id: work_order.install
+        target_object: work_orders
+        planning: {lead_time_minutes: 1440, expected_status: New, completion_step: install}
+        change:
+          on_update_action: work_order.install
+          delta_keys: [asset_ref, delivery_date]
+      - key: accept
+        title: 客户验收
+        executor: human
+        type: approval
+        decision_actions: {approve: work_order.close, reject: work_order.rework}
+        planning: {lead_time_minutes: 1440, completion_step: accept}
+        change:
+          on_update_action: work_order.close
+          delta_keys: [qty_good]
+    branches: []

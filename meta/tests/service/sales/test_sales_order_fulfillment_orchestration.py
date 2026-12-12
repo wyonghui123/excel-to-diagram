@@ -9,6 +9,7 @@ import os
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import sqlite3
+from contextlib import contextmanager
 
 import pytest
 
@@ -119,12 +120,20 @@ CREATE TABLE item_structure_lines (
 
 
 class DataSource:
-    """最小 DataSource：只实现服务用到的 query / execute。"""
+    """最小 DataSource：只实现服务用到的 query / execute / transaction。"""
 
     def __init__(self):
         self.conn = sqlite3.connect(':memory:')
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
+        # 建行后同事务启动编排 run：需要 workflows / task_templates / workflow_runs / tasks
+        # 且 publish_workflow 会校验节点 action_id 已注册（E14）
+        from meta.services.fulfillment_action_registrations import register_fulfillment_actions
+        from meta.core.task_schema import ensure_task_tables
+        from meta.core.task_event_schema import ensure_task_event_tables
+        register_fulfillment_actions()
+        ensure_task_tables(self)
+        ensure_task_event_tables(self)
 
     def query(self, sql, params=()):
         return [dict(row) for row in self.conn.execute(sql, list(params))]
@@ -135,6 +144,41 @@ class DataSource:
     def scalar(self, sql, params=()):
         row = self.conn.execute(sql, list(params)).fetchone()
         return row[0] if row else None
+
+    def table_exists(self, table_name):
+        return self.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            (table_name,)).fetchone() is not None
+
+    def get_table_columns(self, table_name):
+        columns = {}
+        for row in self.conn.execute('PRAGMA table_info(%s)' % table_name):
+            columns[row[1]] = {'type': row[2], 'required': row[3] == 1,
+                               'default': row[4], 'primary_key': row[5] == 1}
+        return columns
+
+    def commit(self):
+        self.conn.commit()
+
+    def rollback(self):
+        self.conn.rollback()
+
+    def insert(self, table, record):
+        columns = ', '.join(record.keys())
+        placeholders = ', '.join('?' for _ in record)
+        cursor = self.conn.execute(
+            'INSERT INTO %s (%s) VALUES (%s)' % (table, columns, placeholders),
+            list(record.values()))
+        return cursor.lastrowid
+
+    @contextmanager
+    def transaction(self):
+        try:
+            yield self
+        except Exception:
+            self.conn.rollback()
+            raise
+        self.conn.commit()
 
 
 def _seed(ds):
@@ -168,6 +212,27 @@ def _structure(ds, item_id, policy='pre_packed_or_explode'):
 
 
 # ---------------------------------------------------------------- 幂等建行
+
+def test_orchestration_failure_rolls_back_lines(monkeypatch):
+    """D2：编排启动失败 → 行创建同事务回滚，不留半成品。"""
+    ds = DataSource()
+    _seed(ds)
+    monkeypatch.setattr(
+        'meta.services.fulfillment_orchestration_service.planning_config',
+        lambda *args, **kwargs: {'merge_policy': 'first_wins',
+                                 'severity': {}, 'channel_defaults': {}})
+    svc = SalesOrderFulfillmentService(ds)
+
+    with pytest.raises(FulfillmentOrchestrationError) as exc_info:
+        svc.create_fulfillment_lines(
+            21, 'routing-1', [{'qty_requested': 2, 'location_id': 1}])
+
+    assert exc_info.value.rule == 'ORCHESTRATION_TEMPLATE_INVALID'
+    assert ds.scalar('SELECT COUNT(*) FROM fulfillment_order_lines') == 0
+    assert ds.scalar('SELECT COUNT(*) FROM workflow_runs') == 0
+    assert ds.scalar(
+        'SELECT workflow_run_id FROM fulfillment_orders WHERE id = 31') is None
+
 
 def test_replay_same_decision_does_not_duplicate_lines():
     ds = DataSource()

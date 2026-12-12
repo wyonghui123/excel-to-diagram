@@ -3742,7 +3742,7 @@ CREATE TABLE IF NOT EXISTS fulfillment_orders (
     fulfillment_type VARCHAR(200) NOT NULL DEFAULT 'delivery' CHECK (fulfillment_type IN ('delivery', 'pickup', 'onsite', 'remote')),
     status VARCHAR(200) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'planned', 'in_progress', 'completed', 'exception', 'cancelled')),
     fulfillment_derived_at DATETIME,
-    workflow_run_id INTEGER,
+    workflow_run_id VARCHAR(200),
     planned_date DATETIME,
     notes VARCHAR(500),
     created_at DATETIME,

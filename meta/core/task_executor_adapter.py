@@ -66,7 +66,14 @@ PAUSE_OUTCOMES: FrozenSet[str] = frozenset({
 
 
 class ExecutorAdapterError(Exception):
-    """任务不存在 / executor_type 未知（fail-closed）。"""
+    """任务不存在 / executor_type 未知 / 阻断性 hold 生效（fail-closed）。"""
+
+
+def _stop_hold_codes(data_source, task_id: str):
+    """[P1-A] 阻断性 hold 码（延迟导入，避免核心层模块级循环依赖）。"""
+    from meta.core.task_hold import stop_hold_codes
+
+    return stop_hold_codes(data_source, task_id)
 
 
 def is_pause(outcome: str) -> bool:
@@ -104,6 +111,13 @@ def start_task(
         ExecutorAdapterError: 任务不存在 / 未知 type
     """
     executor_type, task_status = _load_executor_type(data_source, task_id)
+
+    # [P1-A] 派发前拦截：阻断性 hold 生效时拒绝执行（只读 hold 事件）。
+    hold_codes = _stop_hold_codes(data_source, str(task_id))
+    if hold_codes:
+        raise ExecutorAdapterError(
+            "HOLD_ACTIVE: 任务处于阻断性 hold {0}，请先解除后再派发".format(
+                ",".join(hold_codes)))
 
     if executor_type in BO_BACKED_TYPES:
         from meta.core.bo_action_executor import BOActionExecutor

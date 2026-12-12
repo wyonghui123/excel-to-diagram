@@ -1341,3 +1341,80 @@ action_runtime:
     requires_auth: true
     idempotent: true
     success_message: "履约行挂起已释放"
+
+  # ── 履约编排节点业务动作（P1-E / F4 收尾）────────────────────────────────
+  # 注册唯一事实源：本清单。`meta.services.fulfillment_action_registrations`
+  # 仅保留 `HANDLERS`（action_id → 实现函数），元数据与注册由 loader 按此声明解析；
+  # 删除本清单任一条 ⇒ 注册期 `FULFILLMENT_ACTION_UNDECLARED` 直接报错（不静默兜底）。
+  # object_type 缺省取文件 id（fulfillment_order_line），动作针对的发运/工单由 handler 内部决定。
+  - action_ref: shipment.pick
+    handler: meta.services.fulfillment_action_registrations:shipment_pick_handler
+    description: "履约-拣货（交货单 release → staged）"
+    reason: "拣货需按交货行 item/location 生成发运行并推进 shipments 状态机，非单列写入"
+    category: fulfillment
+    requires_auth: false
+    idempotent: true
+
+  - action_ref: shipment.ship
+    handler: meta.services.fulfillment_action_registrations:shipment_ship_handler
+    description: "履约-发货确认（staged → shipped）"
+    reason: "发货要校验 staged 并联动扣减发货库存，须走 ShipmentService 守卫"
+    category: fulfillment
+    requires_auth: false
+    idempotent: true
+
+  - action_ref: shipment.deliver
+    handler: meta.services.fulfillment_action_registrations:shipment_deliver_handler
+    description: "履约-签收（shipped → delivered）"
+    reason: "签收联动交付完成节点与回签时间，需 service 侧幂等判定"
+    category: fulfillment
+    requires_auth: false
+    idempotent: true
+
+  - action_ref: shipment.reverse
+    handler: meta.services.fulfillment_action_registrations:shipment_reverse_handler
+    description: "履约-红冲（shipped / delivered → reversed）"
+    reason: "红冲须先校验发运/签收痕迹并回滚库存，通用执行器无此守卫"
+    category: fulfillment
+    requires_auth: false
+    idempotent: true
+
+  - action_ref: work_order.produce
+    handler: meta.services.fulfillment_action_registrations:work_order_produce_handler
+    description: "履约-生产工单（需求追溯 + 组件展开）"
+    reason: "生产完工需按需求追溯展开 BOM 组件，非工单单列更新"
+    category: fulfillment
+    requires_auth: false
+    idempotent: true
+
+  - action_ref: work_order.dispatch
+    handler: meta.services.fulfillment_action_registrations:work_order_dispatch_handler
+    description: "履约-服务派工（建服务工单）"
+    reason: "派工需创建服务工单并回填关联，跨表写入"
+    category: fulfillment
+    requires_auth: false
+    idempotent: true
+
+  - action_ref: work_order.install
+    handler: meta.services.fulfillment_action_registrations:work_order_install_handler
+    description: "履约-上门安装（服务工单 channel=install）"
+    reason: "安装工单 channel 固定为 install 且需按来源去重，非通用创建"
+    category: fulfillment
+    requires_auth: false
+    idempotent: true
+
+  - action_ref: work_order.confirm
+    handler: meta.services.fulfillment_action_registrations:work_order_confirm_handler
+    description: "履约-服务确认（resolve 工单）"
+    reason: "决策回执须返回 new_status 并走工单状态机，非单列更新"
+    category: fulfillment
+    requires_auth: false
+    idempotent: true
+
+  - action_ref: work_order.close
+    handler: meta.services.fulfillment_action_registrations:work_order_close_handler
+    description: "履约-工单关闭（resolve + service_status）"
+    reason: "关闭须同时 resolve 工单并写 service_status，跨字段联动"
+    category: fulfillment
+    requires_auth: false
+    idempotent: true

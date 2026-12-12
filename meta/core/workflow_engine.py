@@ -39,6 +39,7 @@ from meta.core.task_schema import (
     WORKFLOW_RUN_TABLE,
 )
 from meta.core.task_state_machine import TransitionContext, require_transition
+from meta.core.task_hold import stop_hold_codes
 from meta.core.workflow_definition import incoming_edges, parse_ref_expr
 from meta.core.workflow_store import load_definition
 from meta.core.coercion import now_iso
@@ -439,6 +440,15 @@ def _promote_pending_tasks(data_source, tasks: List[Dict[str, Any]], *,
             continue
         if not deps_satisfied(task.get("deps"), status_by_task_id):
             blocked.append(task["id"])
+            continue
+
+        # [P1-A] 步骤级 hold（pending 态）：有阻断性 hold 就不提升。
+        # 判定只读 hold 事件（mode 随事件落盘），不读声明文件 —— D20。
+        hold_codes = stop_hold_codes(data_source, task["id"])
+        if hold_codes:
+            blocked.append(task["id"])
+            blocked_reasons[task["id"]] = "HOLD_ACTIVE:{0}".format(
+                ",".join(hold_codes))
             continue
 
         meta = task.get("meta")

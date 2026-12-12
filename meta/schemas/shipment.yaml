@@ -1164,3 +1164,20 @@ states:
     label: 已取消
     category: terminal
     seq: 8
+
+# ────────────────────────────────────────────
+# 动作运行时声明（P1-C 2026-12-12 / D24）
+#   承运商回执只追加 change_events 事实，不改单据列（本对象是只读视图，
+#   shipped / delivered 下 tracking_no 被 field_policies 锁为 readonly）。
+#   回执时限（followup.expect_advice_within_hours）声明在
+#   `meta/schemas/fulfillment_orchestration.yaml` 的 ship 步，两边共用同一个事件名。
+# ────────────────────────────────────────────
+action_runtime:
+  - action_ref: shipment.record_carrier_advice
+    handler: meta.services.shipment_advice_actions:record_carrier_advice_handler
+    description: "登记承运商回执（运单号 / 承运商 / 预计到达）"
+    reason: "回执是发运后事实，单据列只读且 carrier_external_code 属承运商主数据；只写 change_events 供编排进度派生 advice_received_at"
+    category: fulfillment
+    requires_auth: false
+    idempotent: true
+    object_type: shipment

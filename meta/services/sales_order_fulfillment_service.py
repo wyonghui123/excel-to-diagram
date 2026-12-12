@@ -338,9 +338,24 @@ class SalesOrderFulfillmentService:
         from meta.services.fulfillment_order_line_service import (
             FulfillmentOrderLineService,
         )
+        from meta.services.fulfillment_orchestration_service import (
+            FulfillmentOrchestrationService,
+            OrchestrationStartError,
+        )
         try:
-            created = FulfillmentOrderLineService(self.ds).create_lines(
-                target_fo, payloads)
+            # 行创建 + 启动编排同事务（D2）：任一失败整单回滚，不留「单已建、run 没起」
+            with self.ds.transaction():
+                created = FulfillmentOrderLineService(self.ds).create_lines(
+                    target_fo, payloads)
+                try:
+                    orchestration = FulfillmentOrchestrationService(
+                        self.ds).start_for_order(
+                            target_fo,
+                            created_by=str(schedule.get('created_by') or 'system'))
+                except OrchestrationStartError as exc:
+                    raise FulfillmentOrchestrationError(
+                        str(exc), field_name=exc.field_name, rule=exc.rule,
+                        details=exc.details) from exc
         except Exception as exc:  # 唯一索引竞态 → 按重放处理
             if 'unique' in str(exc).lower():
                 replayed = self._fetch_decision_lines(schedule['id'], key)
@@ -353,6 +368,7 @@ class SalesOrderFulfillmentService:
             'decision_key': key,
             'orchestration_started_at': schedule.get('orchestration_started_at'),
             'lines': created,
+            'orchestration': orchestration,
         }
 
     def resolve_bundle_decision(self, order_line_id: Any,

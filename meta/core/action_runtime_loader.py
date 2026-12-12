@@ -26,6 +26,7 @@ import importlib
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple
@@ -382,12 +383,24 @@ class ActionRuntimeDeclaration:
         return self.action_ref.rsplit('.', 1)[-1]
 
 
+def _read_text_with_retry(path: Path) -> str:
+    """读取 YAML 文本；Windows 上偶发占用（AV/索引）时重试，仍失败必须抛错。"""
+    last_error: Optional[OSError] = None
+    for attempt in range(3):
+        try:
+            return path.read_text(encoding='utf-8')
+        except OSError as exc:  # noqa: PERF203 - 极少数重试
+            last_error = exc
+            if attempt < 2:
+                time.sleep(0.02)
+    raise last_error
+
+
 def _iter_declarations(schema_dir: Path) -> Iterator[Tuple[str, str, list]]:
     """按文件名升序产出 (文件名, 对象 id, action_runtime 列表)。"""
     for path in sorted(schema_dir.glob('*.yaml'), key=lambda p: p.name):
-        try:
-            text = path.read_text(encoding='utf-8')
-        except OSError:
+        text = _read_text_with_retry(path)
+        if not text:
             continue
         if 'action_runtime' not in text:
             continue
@@ -498,12 +511,26 @@ def _dir_signature(base: Path) -> Tuple[Tuple[str, int, int], ...]:
     """目录内 YAML 的 (文件名, mtime_ns, size) 签名；用于判定缓存是否失效。"""
     entries = []
     for path in sorted(base.glob('*.yaml'), key=lambda p: p.name):
-        try:
-            stat = path.stat()
-        except OSError:
-            continue
+        stat = _stat_with_retry(path)
         entries.append((path.name, stat.st_mtime_ns, stat.st_size))
     return tuple(entries)
+
+
+def _stat_with_retry(path: Path):
+    """取 stat；Windows 上偶发占用（AV/索引）时重试，仍失败必须抛错。
+
+    静默 `continue` 会得到残缺签名，把「缺文件的声明集合」缓存下来，
+    让注册期误报 FULFILLMENT_ACTION_UNDECLARED。
+    """
+    last_error: Optional[OSError] = None
+    for attempt in range(3):
+        try:
+            return path.stat()
+        except OSError as exc:  # noqa: PERF203 - 极少数重试
+            last_error = exc
+            if attempt < 2:
+                time.sleep(0.02)
+    raise last_error
 
 
 def resolve_handler(handler_ref: str):

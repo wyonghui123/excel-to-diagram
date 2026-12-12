@@ -2,7 +2,7 @@
 """T4b.4 履约节点 handler 注册 + 单测（mock service）
 
 覆盖目标:
-  1. `register_fulfillment_actions()` 注册 8 个业务 action + 1 个返工控制动作
+  1. `register_fulfillment_actions()` 按 YAML 声明注册 9 个节点动作 + 1 个返工控制动作
   2. shipment.pick / ship / deliver：状态幂等 + service 调用参数
   3. work_order.produce / dispatch / install：按来源去重，命中返回 idempotent
   4. work_order.confirm / close：resolve + new_status（决策回执）
@@ -70,9 +70,10 @@ def _ctx(**extra):
 def test_register_fulfillment_actions():
     registry = FakeRegistry()
     reg.register_fulfillment_actions(registry)
-    assert set(reg.BUSINESS_ACTION_IDS) <= set(registry.actions)
+    assert set(reg.HANDLERS) <= set(registry.actions)
     assert reg.ACTION_REWORK in registry.actions
-    for action_id in reg.BUSINESS_ACTION_IDS:
+    for action_id, handler in reg.HANDLERS.items():
+        assert registry.actions[action_id]["handler"] is handler
         assert registry.actions[action_id]["category"] == "fulfillment"
         assert registry.actions[action_id]["idempotent"] is True
 

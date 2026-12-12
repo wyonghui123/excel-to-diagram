@@ -56,6 +56,17 @@ class AssignmentPermissionError(AssignmentError):
     """操作人无权改派（HTTP 403，区别于前置不满足的 409）。"""
 
 
+def _require_no_stop_hold(data_source, task_id: str) -> None:
+    """[P1-A] 认领 / 投递前拦截：阻断性 hold 生效时拒绝（只读 hold 事件）。"""
+    from meta.core.task_hold import stop_hold_codes
+
+    codes = stop_hold_codes(data_source, task_id)
+    if codes:
+        raise AssignmentError(
+            "HOLD_ACTIVE: 任务处于阻断性 hold {0}，请先解除后再认领/派发".format(
+                ",".join(codes)))
+
+
 _TASK_COLUMNS = (
     "id", "title", "status", "executor_type", "executor_assignee",
     "executor_candidates", "assign_policy", "claim_timeout_seconds",
@@ -197,6 +208,7 @@ def resolve_assignment(data_source, task_id: str, *, now: Any = None) -> Dict[st
     task = _load_task(data_source, task_id)
     if task["status"] != "ready":
         raise AssignmentError(f"任务非 ready，无法投递：{task['status']}")
+    _require_no_stop_hold(data_source, task["id"])
     policy = _require_enabled_policy(task["assign_policy"])
 
     if policy == "claim":
@@ -238,6 +250,7 @@ def claim_task(data_source, task_id: str, actor_id: str, *,
     task = _load_task(data_source, task_id)
     if task["status"] != "ready":
         raise AssignmentError(f"任务非 ready，无法认领：{task['status']}")
+    _require_no_stop_hold(data_source, task["id"])
     policy = _require_enabled_policy(task["assign_policy"])
     if policy != "claim":
         raise AssignmentError(f"策略 {policy!r} 不可抢单（direct 由引擎锁定）")
