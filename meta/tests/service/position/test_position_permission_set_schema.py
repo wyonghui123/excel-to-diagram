@@ -22,7 +22,7 @@ TABLE = 'position_permission_sets'
 REQUIRED_COLUMNS = {
     'id', 'tenant_id', 'position_id', 'permission_set_id', 'created_at', 'created_by',
 }
-SCHEMA_DIR = Path(__file__).resolve().parents[2] / 'schemas'
+SCHEMA_DIR = Path(__file__).resolve().parents[3] / 'schemas'
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> set:
