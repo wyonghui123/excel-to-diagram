@@ -13,7 +13,7 @@
 from typing import List, Dict, Any, Optional, Callable, Tuple
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 import re
 import ast
 import logging
@@ -30,6 +30,7 @@ from meta.core.models import (
     ObjectType, MetricReference, registry
 )
 from meta.core.formula_functions import FormulaFunctionRegistry
+from meta.core.guard_support import REQUIRE_VALUE, as_decimal_or_raise
 from meta.core import rule_atoms
 from meta.core.cross_object_resolver import build_cross_object_locals
 from meta.core.rule_action_matrix import BLOCK, HOLD, WARN_ACK
@@ -1701,10 +1702,10 @@ class QuantityLimitExecutor(RuleExecutor):
         """数值 → Decimal；None / 空串视为 0，其余无法解析即声明错误（fail-closed）。"""
         if value is None or (isinstance(value, str) and not value.strip()):
             return Decimal(0)
-        try:
-            number = Decimal(str(value).strip())
-        except (InvalidOperation, TypeError, ValueError):
-            raise _QuantityLimitDeclaredError('数量 %r 不是合法数值' % (value,))
+        number = as_decimal_or_raise(
+            value, default=REQUIRE_VALUE,
+            error_cls=_QuantityLimitDeclaredError,
+            message='数量 %r 不是合法数值' % (value,))
         if not number.is_finite():
             raise _QuantityLimitDeclaredError('数量 %r 不是有限数值' % (value,))
         return number
@@ -1852,6 +1853,14 @@ class QuantityLimitExecutor(RuleExecutor):
 
 class _QuantityLimitDeclaredError(ValueError):
     """数量上限声明/取值不合法（执行期 fail-closed 用）。"""
+
+    def __init__(self, message: str, *, field_name: Optional[str] = None,
+                 rule: str = '', code: str = '', details: Any = None):
+        super().__init__(message)
+        self.field_name = field_name
+        self.rule = rule
+        self.code = code
+        self.details = details
 
 
 def _declared_hit_policy(rule: Any) -> str:

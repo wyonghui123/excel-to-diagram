@@ -17,11 +17,12 @@
 
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from meta.core.bo_error import BoDomainError
 from meta.core.coercion import as_date as _parse_date, now_iso
+from meta.core.guard_support import REQUIRE_VALUE, as_decimal_or_raise
 from meta.core.rounding import round_amount, round_by_mode
 from meta.core.tenant_context import current_tenant_id
 from meta.services.external_worker_account_service import (
@@ -58,19 +59,28 @@ MAX_SHARE = Decimal('100')
 class PackageError(BoDomainError, ValueError):
     """派遣包发布校验失败（带机器可读 code）。"""
 
-    def __init__(self, code: str, message: str):
-        super().__init__(message, code=code)
+    def __init__(self, code: str, message: str, *,
+                 field_name: Optional[str] = None, rule: str = '',
+                 details: Any = None):
+        super().__init__(message, code=code, rule=rule or None,
+                         field_name=field_name, details=details)
 
 
 
+
+
+def _package_error(message: str, *, field_name: Optional[str] = None,
+                   rule: str = '', code: str = '',
+                   details: Any = None) -> PackageError:
+    """`as_decimal_or_raise` 适配：PackageError 的 code 是首个位置参数。"""
+    return PackageError(code, message, field_name=field_name, rule=rule,
+                        details=details)
 
 
 def _decimal(value: Any, code: str, label: str) -> Decimal:
-    try:
-        number = Decimal(str(value).strip())
-    except (InvalidOperation, ValueError):
-        raise PackageError(code, '%s 不是合法数值: %r' % (label, value))
-    return number
+    return as_decimal_or_raise(
+        value, default=REQUIRE_VALUE, error_cls=_package_error,
+        message='%s 不是合法数值: %r' % (label, value), code=code)
 
 
 def _normalize_components(components: Any) -> List[Dict[str, Any]]:

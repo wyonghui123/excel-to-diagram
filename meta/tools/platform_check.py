@@ -181,20 +181,8 @@ NUMERIC_GUARD_ALLOWLIST = frozenset({
     'services/allocation_service.py:_to_decimal',
     # 错误消息固定带 `CODE: ` 前缀（RebateVolumeError 的 __str__ 契约）
     'services/rebate_volume_service.py:_dec',
-    # [P5 形态 B] 以下错误类**不接收信封关键字**（code / details），
-    # as_decimal_or_raise 无法构造；只能是错误类信封化（P6），不属 P5 数值迁移。
-    # CurrencyRateMissing(LookupError)：无 rule / code / details
-    'core/currency_convert.py:resolve_rate',
-    # _QuantityLimitDeclaredError(ValueError)：无信封字段，且另有 is_finite 判定
-    'core/rule_executor.py:_number',
-    # PackageError(code, message)：错误码为位置参数
-    'services/assignment_package_service.py:_decimal',
-    # QualityError(code, message, field)：位置参数 + 结果按 places 舍入
-    'services/quality_decision.py:to_decimal',
-    # ItemStructureConfigError(message, code, rule, field_name)：无 details 关键字
-    'services/item_structure_config_service.py:_coerce_scalar',
-    # SalesConfigGuardError(message, field_name, rule)：无 code / details 关键字
-    'services/sales_config_guard_service.py:_validate_typed_value',
+    # [P6] 原 6 条「错误类不接收信封关键字」已清零：错误类补 code / rule / details，
+    # 站点改走 as_decimal_or_raise；保持仅剩上述 2 条即为出口。
 })
 
 

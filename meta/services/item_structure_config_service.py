@@ -32,7 +32,7 @@ import json
 import logging
 import re
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from meta.services.item_structure_guard_service import (
@@ -50,6 +50,7 @@ from meta.services.item_structure_select_service import (
     _normalize_selections,
 )
 from meta.core.coercion import now_iso
+from meta.core.guard_support import REQUIRE_VALUE, as_decimal_or_raise
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +93,8 @@ class ItemStructureConfigError(ValueError):
     def __init__(self, message: str, code: str = 'CONFIG_INVALID_VALUE',
                  rule: str = '', field_name: str = '',
                  conflicts: Optional[List[Dict[str, Any]]] = None,
-                 configuration_id: Any = None, warnings: Optional[List[Dict[str, Any]]] = None):
+                 configuration_id: Any = None, warnings: Optional[List[Dict[str, Any]]] = None,
+                 details: Any = None):
         super().__init__(message)
         self.code = code
         self.rule = rule
@@ -100,6 +102,7 @@ class ItemStructureConfigError(ValueError):
         self.conflicts = conflicts or []
         self.configuration_id = configuration_id
         self.warnings = warnings or []
+        self.details = details
 
 
 def _map_error(exc: Exception) -> Tuple[str, str]:
@@ -365,14 +368,13 @@ class ItemStructureConfigService:
             return None
         data_type = str(declaration.get('data_type') or 'string')
         if data_type in ('number', 'integer'):
-            try:
-                number = Decimal(str(value).strip())
-            except (InvalidOperation, ValueError):
-                raise ItemStructureConfigError(
-                    f'特征 {code} 的取值 {value!r} 不是合法数值',
-                    code='CONFIG_INVALID_VALUE',
-                    rule='configuration_value_type_invalid',
-                    field_name='attribute_values')
+            number = as_decimal_or_raise(
+                value, default=REQUIRE_VALUE,
+                error_cls=ItemStructureConfigError,
+                message=f'特征 {code} 的取值 {value!r} 不是合法数值',
+                code='CONFIG_INVALID_VALUE',
+                rule='configuration_value_type_invalid',
+                field_name='attribute_values')
             if data_type == 'integer' and number != number.to_integral_value():
                 raise ItemStructureConfigError(
                     f'特征 {code} 的取值 {value!r} 不是整数',

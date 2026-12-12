@@ -27,8 +27,9 @@
 """
 
 import logging
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
+from meta.core.guard_support import REQUIRE_VALUE, as_decimal_or_raise
 from meta.core.guard_support import is_blank as _is_blank
 
 logger = logging.getLogger(__name__)
@@ -42,10 +43,13 @@ _RANK_FALLBACK = 100
 class SalesConfigGuardError(ValueError):
     """销售配置守卫拒绝写入。`field_name` / `rule` 供前端定位字段与规则。"""
 
-    def __init__(self, message: str, field_name: str = '', rule: str = ''):
+    def __init__(self, message: str, field_name: str = '', rule: str = '',
+                 *, code: str = '', details: Any = None):
         super().__init__(message)
         self.field_name = field_name
         self.rule = rule
+        self.code = code
+        self.details = details
 
 
 def _same_optional(left: Any, right: Any) -> bool:
@@ -240,10 +244,12 @@ class SalesConfigGuardService:
                     field_name=field, rule='invalid_value')
 
         elif value_type == 'decimal':
-            try:
-                if not Decimal(text).is_finite():
-                    raise InvalidOperation
-            except (InvalidOperation, ValueError):
+            number = as_decimal_or_raise(
+                text, default=REQUIRE_VALUE,
+                error_cls=SalesConfigGuardError,
+                message=f'取值「{raw}」不是数值',
+                field_name=field, rule='invalid_value')
+            if not number.is_finite():
                 raise SalesConfigGuardError(
                     f'取值「{raw}」不是数值',
                     field_name=field, rule='invalid_value')

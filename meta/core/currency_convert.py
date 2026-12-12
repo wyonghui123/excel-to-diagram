@@ -11,7 +11,7 @@
   · `ds` 由调用方显式传入（core 不持有全局数据源）；表缺失 / 查询异常按无汇率处理。
 """
 import logging
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Optional
 
 from meta.core.guard_support import REQUIRE_VALUE, as_decimal_or_raise
@@ -28,13 +28,19 @@ class CurrencyRateMissing(LookupError):
 
     def __init__(self, message: str = '', *, from_currency: Any = None,
                  to_currency: Any = None, rate_date: Any = None,
-                 rate_type: str = DEFAULT_RATE_TYPE):
+                 rate_type: str = DEFAULT_RATE_TYPE,
+                 field_name: Optional[str] = None, rule: str = '',
+                 code: str = '', details: Any = None):
         super().__init__(message or '缺少汇率: %s → %s @ %s' % (
             from_currency, to_currency, rate_date))
         self.from_currency = from_currency
         self.to_currency = to_currency
         self.rate_date = rate_date
         self.rate_type = rate_type
+        self.field_name = field_name
+        self.rule = rule
+        self.code = code
+        self.details = details
 
 
 def _blank(value: Any) -> bool:
@@ -85,13 +91,10 @@ def resolve_rate(ds, from_currency: Any, to_currency: Any, rate_date: Any, *,
         raise CurrencyRateMissing(
             from_currency=from_currency, to_currency=to_currency,
             rate_date=rate_date, rate_type=kind)
-    try:
-        rate = Decimal(str(rows[0].get('rate')))
-    except (InvalidOperation, ValueError, TypeError) as error:
-        raise CurrencyRateMissing(
-            '汇率值非法: %r' % (rows[0].get('rate'),),
-            from_currency=from_currency, to_currency=to_currency,
-            rate_date=rate_date, rate_type=kind) from error
+    rate = as_decimal_or_raise(
+        rows[0].get('rate'), default=REQUIRE_VALUE,
+        error_cls=CurrencyRateMissing,
+        message='汇率值非法: %r' % (rows[0].get('rate'),))
     if rate <= _ZERO:
         raise CurrencyRateMissing(
             '汇率必须大于 0: %r' % (rate,), from_currency=from_currency,

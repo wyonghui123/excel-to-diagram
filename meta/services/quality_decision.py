@@ -16,9 +16,10 @@
 
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Iterable, Mapping, Optional, Sequence
 
+from meta.core.guard_support import REQUIRE_VALUE, as_decimal_or_raise
 from meta.core.rounding import round_by_mode
 
 DATA_TYPES = ('numeric', 'text', 'boolean', 'date')
@@ -61,9 +62,11 @@ class QualityError(Exception):
     }
 
     def __init__(self, code: str, message: str = '', field: Optional[str] = None,
-                 details: Optional[Mapping] = None, status: Optional[int] = None):
+                 details: Optional[Mapping] = None, status: Optional[int] = None,
+                 *, rule: str = ''):
         self.code = code
         self.field = field
+        self.rule = rule
         self.details = dict(details or {})
         self.status = status or self.HTTP_STATUS.get(code, 400)
         super().__init__('{0}: {1}'.format(code, message) if message else code)
@@ -73,15 +76,22 @@ class QualityError(Exception):
 # 基础归一化
 # ────────────────────────────────────────────────────────────────────
 
+def _quality_error(message: str, *, field_name: Optional[str] = None,
+                   rule: str = '', code: str = '',
+                   details: Optional[Mapping] = None) -> QualityError:
+    """`as_decimal_or_raise` 适配：QualityError 的 code 是首个位置参数。"""
+    return QualityError(code or 'QUALITY_RESULT_INVALID', message, field_name,
+                        details, rule=rule)
+
+
 def to_decimal(value, field: str = 'value', places: int = 6) -> Decimal:
     """转 Decimal 并按 places 位四舍五入；非法输入抛 QUALITY_RESULT_INVALID。"""
     if value is None or value == '':
         raise QualityError('QUALITY_RESULT_INVALID', '值不能为空', field)
-    try:
-        number = Decimal(str(value).strip())
-    except (InvalidOperation, ValueError):
-        raise QualityError(
-            'QUALITY_RESULT_INVALID', '不是合法数值: {0!r}'.format(value), field)
+    number = as_decimal_or_raise(
+        value, default=REQUIRE_VALUE, error_cls=_quality_error,
+        message='不是合法数值: {0!r}'.format(value),
+        code='QUALITY_RESULT_INVALID', field_name=field)
     if not number.is_finite():
         raise QualityError('QUALITY_RESULT_INVALID', '不允许 NaN/Infinity', field)
     return round_by_mode(number, places, 'round')
