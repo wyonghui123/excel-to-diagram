@@ -132,6 +132,9 @@ MIGRATION_OWNED_MENUS = (
     'qualification_def-list',
     'qualification_holding-list',
     'person_skill-list',
+    # [v546 2026-12-12] 福利工作台 + 参保独立菜单（配置对象 skip_auto_menu，无自动行）
+    'benefit-workbench',
+    'benefit-enrollment',
 )
 
 
