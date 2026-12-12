@@ -181,18 +181,24 @@
    `is_auto_renew` / `is_obligation_enabled`，seed 中 7 条合同类型 + 17 个枚举类型齐备。
    代价：已执行过 v440 的库（主树 `meta/architecture.db`）每次启动记一条 checksum
    不一致告警，不重跑、不阻断（`migration_runner` 对不一致只 WARN + continue）。
-3. **仍失败 4 个（历史迁移假设的旧状态 vs YAML 现状，与视图顺序无关）**：
+3. **已修（第 3 轮收口，4 条全部转 SUCCESS）**：
    - `v257__align_types_and_checks`：冻结映射 `meta/migrations/data/v257_type_alignments.json`
-     的 `control_parameter_defs.domain` 仅 6 值，YAML 已增 `billing` / `document` / `hcm`，
-     重建表时新 CHECK 拒绝既有种子行。
-   - `v267__check_relax_receipts_work_orders`：`receipts` / `work_orders` 现无内联 CHECK
-     （`receipts` 已收敛为写锚视图），迁移「缺 CHECK 即 `RuntimeError`」的前置不成立，
-     属良性失败（新增于本轮，因 `v160` 转成功后中间态变化）。
-   - `v304__delivery_status_check_inline`：`deliveries` 已由 YAML 建表，重建脚本报
-     `table "deliveries" already exists`。
-   - `v325__supplier_sourcing`：写入的 `value_type` 不在 YAML 枚举
-     （`bool/enum/int/decimal/number/string/ref`）内，CHECK 拒绝。
-   这 4 个在主树开发库均为 SUCCESS，改历史迁移会产生 checksum 告警，本轮未动。
+     的 `control_parameter_defs.domain` 由 6 值补齐为 YAML 现行 9 值（增 `billing` /
+     `document` / `hcm`）。另用主树库对映射全部 32 处 CHECK 做了存量值越界扫描：除
+     `control_parameter_defs.domain` 外，其余越界值（`type_definitions.document_category`
+     的 `prepayment`、`calendar_days.day_type` 的 `statutory_holiday` 等）均来自 v257 之后
+     的迁移（v294 / v491），冷构建到 v257 时尚未写入，不影响。JSON 不参与 checksum，
+     无漂移告警。
+   - `v267__check_relax_receipts_work_orders`：列上没有任何 CHECK 时改为 `[SKIP]`
+     （`_apply` 与 `verify` 用同一判据）。冷构建中 `receipts` 先是无 CHECK 的物理表，
+     「放宽」本就无对象可放宽，不应 `RuntimeError`。
+   - `v304__delivery_status_check_inline`：`__new` 表改名由 `str.replace` 改为正则
+     （兼容 `CREATE TABLE "deliveries"` 带引号写法），改写失败显式报错，不再因为
+     原名重建而报 `table "deliveries" already exists`。
+   - `v325__supplier_sourcing`：3 条 `control_parameter_defs` 种子的 `value_type`
+     由 YAML 不存在的 `text` 改为 `string`，CHECK 不再拒绝。
+   代价：v267 / v304 / v325 改了 `.py`，主树开发库各多 1 条 checksum 不一致告警
+   （连同 v440 共 4 条）；`migration_runner` 对不一致只 WARN + continue，不重跑、不阻断。
 4. `meta/core/app_builder.py` 的 `_run_auth_init` 仍未传 `self._db_path`（同源缺陷）。
    该文件有其他会话的未提交改动，等其落库后再同步两行。
 
@@ -203,3 +209,12 @@
 | 冷跑 health（含两阶段 + v440 修复） | **6 passed / 156.73s**，迁移 FAILED 8 → 4 |
 | 热跑同文件（seed 命中） | 6 passed / 35.23s（该 worktree 无真实开发库，冷启动开销偏大） |
 | startup + auth 回归（4 文件） | 72 passed / 49.05s |
+
+**第 3 轮验证**（隔离 worktree `.wt-v257`，删空 `test_temp/platform_seed_*.db`）：
+
+| 轮次 | 结果 |
+|---|---|
+| 冷跑 health | **6 passed**；seed 库 `schema_migrations` **513 条全部 SUCCESS**（FAILED 4 → 0），v267/v304/v325 `error_message` 为空，`control_parameter_defs.domain` CHECK 已是 9 值 |
+| 热跑同文件（seed 命中） | 6 passed / 16.65s |
+| startup + auth 回归（`startup_checks` / `app_startup_contracts` / `auth_permission` / `auth_middleware`） | 50 passed / 63.75s |
+| auth 服务层补跑（`auth/test_auth_services` + `auth_helpers_eng`） | 36 passed / 2.47s |

@@ -161,6 +161,12 @@ def _apply(conn, target):
         todo = {}
         for column, values in columns.items():
             current = _check_values(conn, table, column)
+            if current == []:
+                # [FIX 2026-12-12] 列上没有任何 CHECK 约束：放宽无对象可放宽
+                # （任何取值本就允许），无需重建。冷构建中 receipts 先由
+                # sync 建成无 CHECK 的物理表，属于正常中间态，不应报错。
+                print('[v267] [SKIP] {0}.{1} 无 CHECK 约束'.format(table, column))
+                continue
             missing = [value for value in values if value not in (current or [])]
             if not missing:
                 print('[v267] [SKIP] {0}.{1} 已含 {2}'.format(
@@ -214,6 +220,11 @@ def verify(db_path) -> bool:
                 return False
             for column, values in columns.items():
                 current = _check_values(conn, table, column)
+                if current == []:
+                    # 无 CHECK 即无约束，目标取值本就全部允许（见 _apply 同判据）
+                    print('[v267 verify] SKIP: {0}.{1} 无 CHECK 约束'.format(
+                        table, column))
+                    continue
                 missing = [value for value in values if value not in (current or [])]
                 if missing:
                     print('[v267 verify] FAIL: {0}.{1} 缺值 {2}（实际 {3}）'.format(

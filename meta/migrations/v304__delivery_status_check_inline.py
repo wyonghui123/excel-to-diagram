@@ -155,8 +155,16 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
 
         print('[v304] 开始: %s 列内联 CHECK（视图 %d / 触发器 %d）'
               % (TABLE, len(view_sqls), len(trigger_defs)))
-        new_ddl = _normalized_ddl(create_sql).replace(
-            'CREATE TABLE %s' % TABLE, 'CREATE TABLE %s__new' % TABLE, 1)
+        # [FIX 2026-12-12] sqlite_master 中的建表语句表名可能带引号
+        # （如 CREATE TABLE "deliveries"），直接用 str.replace 不命中，
+        # 会以原名再建一次 → table "deliveries" already exists。
+        new_ddl, renamed = re.subn(
+            r'^(CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?)["`\[]?'
+            + re.escape(TABLE) + r'["`\]]?',
+            lambda matched: matched.group(1) + TABLE + '__new',
+            _normalized_ddl(create_sql), count=1, flags=re.IGNORECASE)
+        if not renamed:
+            raise RuntimeError('无法改写 CREATE TABLE 语句: %s' % TABLE)
 
         conn.execute('PRAGMA foreign_keys=OFF')
         conn.execute('BEGIN')

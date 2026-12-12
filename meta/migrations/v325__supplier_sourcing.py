@@ -273,11 +273,11 @@ PERMISSIONS = (
 
 PARAMS = (
     ('supplier_sourcing.award_outcome_default', '授标默认产出模式', 'procurement',
-     'text', SCOPE_BO, 'po', '可选 po / price_only，默认 po'),
+     'string', SCOPE_BO, 'po', '可选 po / price_only，默认 po'),
     ('supplier_sourcing.allow_late_response_default', '默认是否接受迟到报价',
      'procurement', 'bool', SCOPE_BO, 'false', '新建谈判默认值'),
     ('supplier_sourcing.sealed_visibility_default', '默认报价可见性', 'procurement',
-     'text', SCOPE_BO, 'sealed', '可选 open / blind / sealed，默认 sealed'),
+     'string', SCOPE_BO, 'sealed', '可选 open / blind / sealed，默认 sealed'),
 )
 
 POLICY_CODE = 'SN_AWARD'

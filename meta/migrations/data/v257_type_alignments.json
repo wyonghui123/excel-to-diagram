@@ -494,7 +494,10 @@
           "inventory",
           "tolerance",
           "platform",
-          "demand"
+          "demand",
+          "billing",
+          "document",
+          "hcm"
         ],
         "status": [
           "active",
