@@ -128,6 +128,12 @@ def compute_line_amounts(*, qty: Decimal, unit_price: Decimal,
     VI 子类在路径 A 且 `tax_mode='line_direct'` 时校验并采用直录税额。
     """
     inclusive = _truthy(price_includes_tax) and tax_rate_percent is not None
+    # 非法舍入方式回落 half-up + WARNING（不进内核报错，Spec FR-009 / NFR-003）
+    if tax_rounding not in (None, '') and not is_valid_rounding_mode(tax_rounding):
+        logger.warning(
+            '[sales_order_amount] tax_code.rounding 非法值 %r，回落为 half-up',
+            tax_rounding)
+        tax_rounding = 'round'
     values = compute_line(
         qty, unit_price, tax_rate=tax_rate_percent,
         tax_mode='inclusive' if inclusive else 'exclusive',
