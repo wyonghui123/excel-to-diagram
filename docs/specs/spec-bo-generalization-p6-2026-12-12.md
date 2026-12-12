@@ -500,3 +500,37 @@ def append_tenant_condition(sql, params=None, table=None, tenant_id=None,
 - 定向测试（`test.py --file`）：assignment 20/20、currency 76/76、quality 89/89、item_structure 84/84、item_structure_config 63/63、sales_config_guard 50/50 全绿；rule 域 337/338。
 - **既存失败（非本次引入，经「checkout 自有文件 → 跑测试 → 重放迁移脚本」取基线逐一证明）**：`meta/tests/service/inventory` 4 条（`test_inventory_adjustment_service.py` 基线=当前=4F/13P）、`meta/tests/service/wms` 7 条（基线 77=P70/F7 与改后逐条一致）、`meta/tests/service/asset` 1 条（`uid_type_codes.yaml` 未登记 `equipment_installations`）、`meta/tests/service/rule` 1 条（`test_org_scope_candidates_are_derived` 硬编码 111 vs 119，他人新增 `fulfillment_orchestration.yaml` 在途）。
 - `--all` 全量仍 772（ERROR 246），其中含他人 `work_order:*` 在途 ERROR —— P6 出口必须**逐闸门**判定，不看全量汇总。
+
+### 11.4 B3（2026-12-12，金额回写骨架下沉）
+
+提交 `a198a3ef`（12 文件 +469/-372）。
+
+**结构**
+
+| 文件 | 角色 |
+|---|---|
+| `meta/core/amount_errors.py`（新） | `SalesOrderAmountError`（类名 / 位置参数不变） |
+| `meta/core/amount_writer.py`（新） | `AmountWriter` 5 个流程 + 算术 / 查询钩子 + 5 个 helper + `compute_line_amounts` |
+| `services/sales_order_amount_service.py` | 变薄：只剩销售订单 5 个加载/写回钩子 + re-export |
+| `services/purchase_order_guard_service.py` | `_PurchaseOrderAmountService(AmountWriter)`，`_as_float` 改从 core 取 |
+| `services/sales_quotation_amount_service.py` | `SalesQuotationAmountService(AmountWriter)`，删除本地 `_as_float` 副本（与 core 逐字同体） |
+| `services/vendor_invoice_amount_service.py` | `VendorInvoiceAmountService(AmountWriter)`，helper 改从 core 取 |
+
+**钩子划分**：抽象 5 个（`_load_line` / `_load_order` / `_sum_lines` / `_write_line` / `_write_order`，未实现即 `NotImplementedError`）；默认实现 6 个（`_line_amounts` / `_header_amounts` / `_currency_decimals` / `_document_category` / `_lookup_rate_percent` / `_lookup_tax_rounding`，均为主数据单表查询或纯算术）。
+
+**偏离 1：`compute_line_amounts` 物理位置下沉到 core，销售模块 re-export。**
+spec §4.4 原写「保留在销售模块，仅改为从 `core.amount_writer` 导入 helper」；但 `AmountWriter._line_amounts` 必须调用它，而 `core` 反向 import `services` 会触发分层棘轮（`test_layer_direction_ratchet`）—— 故唯一实现随流程一起下沉，销售模块以 `from meta.core.amount_writer import compute_line_amounts` 保持公开路径不变（4 个其它模块的 import 语句未改）。返回键（含 `tax_base_amount` 别名）与公式参数逐字不变。
+
+**偏离 2：未引入 `line_entity` / `order_entity` 类属性。**
+风险表原设想用这两个属性阻止误用；实做改为 5 个 SQL 钩子直接抽象 —— fail-closed 效果由 `NotImplementedError` 保证，且属性在基类内无任何消费者（加即死代码）。
+
+**连带改动：错误类下沉触发 `--error-import` 闸门。**
+`SalesOrderAmountError` 一旦在 `meta.core` 有定义，任何 `from meta.services...` 导入即新违规 —— 故 6 个服务文件（3 个拦截器 + `vendor_invoice_match` 的 `helpers` / `policies` / `adjustments`）改从 `meta.core.amount_errors` 导入；测试文件与 `core/contracts/finance.py` 走 getattr，不受影响。
+
+**验证**
+
+- 五闸门（`table_name_copy` / `tenant_scope_copy` / `error_import` / `table_name_fallback` / `numeric_guard`）全部 `问题: 0（ERROR 0）`；`py_compile` 12 文件 OK。
+- MRO 核对：`_PurchaseOrderAmountService` / `SalesQuotationAmountService` / `VendorInvoiceAmountService` 的基类均为 `meta.core.amount_writer.AmountWriter`。
+- 定向测试（`test.py --file`）：`test_amount_kernel_golden.py` 53 passed、`test_sales_order_pricing.py` 4 passed、`test_vendor_invoice_amount.py` / `test_sales_order_amount.py` 全绿、`test_sales_quotation_pricing.py` 10 passed、`service/purchase` 54（P53/F1）。
+- **既存失败**：`service/purchase` 的 `test_interceptor_policy_hit_marks_pending_and_creates_task` 断言 `'pc_approval' in ctx.extra`，实测键为 `deferred_approval_task`（`document_approval_gate.DEFERRED_APPROVAL_KEY`）—— 已用「`git diff --output` 存盘 → `git checkout --` 自有 10 文件 → 跑同文件 → `git apply` 还原」取基线，HEAD 同样 `54（P53/F1）`，非本次引入。
+- `test_layering_contract.py` 33（P29/F2/S2）：两条失败为 `L3->L4 {work_order_fulfillment_actions.py -> receipt_service}` 与 `L4->L3 {fulfillment_action_registrations.py, fulfillment_completion_shadow_service.py -> work_order_completion}`，均在途域（P6 不碰）。B3 自身只减少跨域边（PO / 报价 / VI 不再 import 销售服务）。
