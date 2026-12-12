@@ -14,7 +14,7 @@
 
 import logging
 from typing import Any, Dict, List, Optional
-from meta.core.coercion import as_float, as_text
+from meta.core.coercion import as_float, as_text, as_int
 
 logger = logging.getLogger(__name__)
 
@@ -40,15 +40,6 @@ class WorkDefinitionSequenceError(Exception):
         self.rule = rule
 
 
-def _as_int(value: Any) -> Optional[int]:
-    if value is None or value == '':
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def _text(value: Any) -> str:
     return as_text(value, strip=True)
 
@@ -69,14 +60,14 @@ class WorkDefinitionSequenceService:
         old = dict(existing or {})
         merged = dict(old)
         merged.update(patch)
-        sequence_id = _as_int(old.get('id'))
+        sequence_id = as_int(old.get('id'))
         if sequence_id is None:
-            sequence_id = _as_int(merged.get('id'))
+            sequence_id = as_int(merged.get('id'))
         row = self._normalize_sequence(merged)
         if sequence_id is not None:
             row['id'] = sequence_id
 
-        definition_id = _as_int(row.get('definition_id'))
+        definition_id = as_int(row.get('definition_id'))
         if definition_id is None:
             raise WorkDefinitionSequenceError(
                 '序列必须指定作业定义。', field_name='definition_id',
@@ -87,7 +78,7 @@ class WorkDefinitionSequenceService:
 
         sequences = self._load_sequences(definition_id)
         if sequence_id is not None:
-            sequences = [s for s in sequences if _as_int(s.get('id')) != sequence_id]
+            sequences = [s for s in sequences if as_int(s.get('id')) != sequence_id]
         sequences.append(row)
         operations = self._load_operations(definition_id)
         self._check_graph(definition_id, sequences, operations, strict=True,
@@ -96,7 +87,7 @@ class WorkDefinitionSequenceService:
 
     def validate_sequence_graph(self, definition_id: Any) -> List[Dict[str, Any]]:
         """只读巡检：返回全部规则问题，不抛错。"""
-        definition_id = _as_int(definition_id)
+        definition_id = as_int(definition_id)
         if definition_id is None:
             return []
         sequences = self._load_sequences(definition_id)
@@ -116,8 +107,8 @@ class WorkDefinitionSequenceService:
         merged = dict(old)
         merged.update(patch)
 
-        definition_id = _as_int(merged.get('definition_id'))
-        seq = _as_int(merged.get('seq'))
+        definition_id = as_int(merged.get('definition_id'))
+        seq = as_int(merged.get('seq'))
         if definition_id is None:
             raise WorkDefinitionSequenceError(
                 '工序必须指定作业定义。', field_name='definition_id',
@@ -127,24 +118,24 @@ class WorkDefinitionSequenceService:
                 '工序号必须为正整数。', field_name='seq',
                 rule='OPERATION_SEQ_INVALID')
 
-        old_seq = _as_int(old.get('seq'))
+        old_seq = as_int(old.get('seq'))
         sequences = self._load_sequences(definition_id)
         if old_seq is not None and seq != old_seq:
             referenced = [
                 s for s in sequences
-                if _as_int(s.get('branch_operation_seq')) == old_seq
-                or _as_int(s.get('return_operation_seq')) == old_seq
+                if as_int(s.get('branch_operation_seq')) == old_seq
+                or as_int(s.get('return_operation_seq')) == old_seq
             ]
             if referenced:
                 raise WorkDefinitionSequenceError(
                     f'工序号 {old_seq} 已被序列分支/返回引用，不能直接改号。',
                     field_name='seq', rule='SEQUENCE_BOUNDARY_OPERATION_REFERENCED')
 
-        sequence_id = _as_int(merged.get('sequence_id'))
+        sequence_id = as_int(merged.get('sequence_id'))
         if sequence_id is None:
             return
         sequence = next(
-            (s for s in sequences if _as_int(s.get('id')) == sequence_id), None)
+            (s for s in sequences if as_int(s.get('id')) == sequence_id), None)
         if sequence is None:
             raise WorkDefinitionSequenceError(
                 '工序所属序列不属于该作业定义。', field_name='sequence_id',
@@ -152,8 +143,8 @@ class WorkDefinitionSequenceService:
         seq_type = _text(sequence.get('seq_type')).lower() or SEQ_STD
         if seq_type == SEQ_STD:
             return
-        branch = _as_int(sequence.get('branch_operation_seq'))
-        ret = _as_int(sequence.get('return_operation_seq'))
+        branch = as_int(sequence.get('branch_operation_seq'))
+        ret = as_int(sequence.get('return_operation_seq'))
         if seq == branch or (ret is not None and seq == ret):
             raise WorkDefinitionSequenceError(
                 f'工序号 {seq} 不能占用序列的分支/返回工序号。',
@@ -165,85 +156,85 @@ class WorkDefinitionSequenceService:
     def expand_sequences(self, definition_id: Any,
                          lot_qty: Optional[float] = None) -> Dict[str, List[Dict[str, Any]]]:
         """按分支/并行/替代展开标准路线；返回 operations + decisions。"""
-        definition_id = _as_int(definition_id)
+        definition_id = as_int(definition_id)
         if definition_id is None:
             return {'operations': [], 'decisions': []}
         sequences = self._load_sequences(definition_id)
         operations = self._load_operations(definition_id)
 
-        std_ids = {_as_int(s.get('id')) for s in sequences
+        std_ids = {as_int(s.get('id')) for s in sequences
                    if _text(s.get('seq_type')).lower() == SEQ_STD}
         std_ops = [
             op for op in operations
             if _text(op.get('status')).lower() == OPERATION_ACTIVE
-            and (_as_int(op.get('sequence_id')) is None
-                 or _as_int(op.get('sequence_id')) in std_ids)
+            and (as_int(op.get('sequence_id')) is None
+                 or as_int(op.get('sequence_id')) in std_ids)
         ]
-        std_ops.sort(key=lambda op: _as_int(op.get('seq')) or 0)
+        std_ops.sort(key=lambda op: as_int(op.get('seq')) or 0)
 
         alt_by_branch: Dict[int, List[Dict[str, Any]]] = {}
         par_by_branch: Dict[int, List[Dict[str, Any]]] = {}
         ops_by_sequence: Dict[int, List[Dict[str, Any]]] = {}
         for sequence in sequences:
             seq_type = _text(sequence.get('seq_type')).lower() or SEQ_STD
-            branch = _as_int(sequence.get('branch_operation_seq'))
+            branch = as_int(sequence.get('branch_operation_seq'))
             if seq_type == SEQ_ALTERNATIVE and branch is not None:
                 alt_by_branch.setdefault(branch, []).append(sequence)
             elif seq_type == SEQ_PARALLEL and branch is not None:
                 par_by_branch.setdefault(branch, []).append(sequence)
-            seq_id = _as_int(sequence.get('id'))
+            seq_id = as_int(sequence.get('id'))
             if seq_id is not None:
                 ops_by_sequence[seq_id] = sorted(
                     [op for op in operations
-                     if _as_int(op.get('sequence_id')) == seq_id
+                     if as_int(op.get('sequence_id')) == seq_id
                      and _text(op.get('status')).lower() == OPERATION_ACTIVE],
-                    key=lambda op: _as_int(op.get('seq')) or 0)
+                    key=lambda op: as_int(op.get('seq')) or 0)
         for bucket in alt_by_branch.values():
-            bucket.sort(key=lambda s: (_as_int(s.get('priority')) or 1,
-                                       _as_int(s.get('id')) or 0))
+            bucket.sort(key=lambda s: (as_int(s.get('priority')) or 1,
+                                       as_int(s.get('id')) or 0))
         for bucket in par_by_branch.values():
-            bucket.sort(key=lambda s: (_as_int(s.get('seq_no')) or 0,
-                                       _as_int(s.get('id')) or 0))
+            bucket.sort(key=lambda s: (as_int(s.get('seq_no')) or 0,
+                                       as_int(s.get('id')) or 0))
 
         expanded: List[Dict[str, Any]] = []
         decisions: List[Dict[str, Any]] = []
 
         def _emit_ops(sequence: Dict[str, Any], source: str) -> None:
-            seq_id = _as_int(sequence.get('id'))
+            seq_id = as_int(sequence.get('id'))
             for op in ops_by_sequence.get(seq_id, []):
                 expanded.append({
-                    'seq': _as_int(op.get('seq')),
+                    'seq': as_int(op.get('seq')),
                     'source': source,
                     'sequence_id': seq_id,
-                    'operation_seq': _as_int(op.get('seq')),
+                    'operation_seq': as_int(op.get('seq')),
                 })
 
         index = 0
         while index < len(std_ops):
             op = std_ops[index]
-            branch = _as_int(op.get('seq'))
+            branch = as_int(op.get('seq'))
             expanded.append({
                 'seq': branch,
                 'source': SEQ_STD,
-                'sequence_id': _as_int(op.get('sequence_id')),
+                'sequence_id': as_int(op.get('sequence_id')),
                 'operation_seq': branch,
             })
 
             chosen = self._pick_alternative(
                 alt_by_branch.get(branch, []), lot_qty)
             if chosen is not None:
-                ret = _as_int(chosen.get('return_operation_seq'))
+                ret = as_int(chosen.get('return_operation_seq'))
                 _emit_ops(chosen, SEQ_ALTERNATIVE)
                 decisions.append({
                     'rule': 'ROUTE_ALTERNATIVE_SELECTED',
                     'branch': branch,
                     'return': ret,
-                    'sequence_id': _as_int(chosen.get('id')),
-                    'priority': _as_int(chosen.get('priority')) or 1,
+                    'sequence_id': as_int(chosen.get('id')),
+                    'priority': as_int(chosen.get('priority')) or 1,
                 })
                 index += 1
                 while (index < len(std_ops)
-                       and (_as_int(std_ops[index].get('seq')) or 0) < (ret or 0)):
+                       and (as_int(std_ops[index].get('seq')) or 0) < (ret or 0)):
                     index += 1
                 continue
             if alt_by_branch.get(branch):
@@ -267,21 +258,21 @@ class WorkDefinitionSequenceService:
         if seq_type not in SEQ_TYPES:
             self._issue(strict, warnings, 'SEQUENCE_TYPE_INVALID',
                         f'未知序列类型：{seq_type}', 'seq_type',
-                        _as_int(row.get('id')))
-        seq_no = _as_int(row.get('seq_no'))
+                        as_int(row.get('id')))
+        seq_no = as_int(row.get('seq_no'))
         if seq_no is None or seq_no < 1:
             self._issue(strict, warnings, 'SEQUENCE_NO_INVALID',
-                        '序列号必须为正整数。', 'seq_no', _as_int(row.get('id')))
-        priority = _as_int(row.get('priority'))
+                        '序列号必须为正整数。', 'seq_no', as_int(row.get('id')))
+        priority = as_int(row.get('priority'))
         if priority is None:
             row['priority'] = 1
             priority = 1
         if priority < 1:
             self._issue(strict, warnings, 'SEQUENCE_PRIORITY_INVALID',
-                        '优先级必须 ≥ 1。', 'priority', _as_int(row.get('id')))
+                        '优先级必须 ≥ 1。', 'priority', as_int(row.get('id')))
 
-        branch = _as_int(row.get('branch_operation_seq'))
-        ret = _as_int(row.get('return_operation_seq'))
+        branch = as_int(row.get('branch_operation_seq'))
+        ret = as_int(row.get('return_operation_seq'))
         lot_min = as_float(row.get('lot_min'))
         lot_max = as_float(row.get('lot_max'))
         for name, value in (('branch_operation_seq', branch),
@@ -289,37 +280,37 @@ class WorkDefinitionSequenceService:
             if value is not None and value < 1:
                 self._issue(strict, warnings, 'SEQUENCE_BOUNDARY_INVALID',
                             f'{name} 必须为正整数。', name,
-                            _as_int(row.get('id')))
+                            as_int(row.get('id')))
         if lot_min is not None and lot_min < 0:
             self._issue(strict, warnings, 'SEQUENCE_LOT_MIN_NEGATIVE',
-                        '批量下限不能为负数。', 'lot_min', _as_int(row.get('id')))
+                        '批量下限不能为负数。', 'lot_min', as_int(row.get('id')))
         if lot_min is not None and lot_max is not None and lot_max <= lot_min:
             self._issue(strict, warnings, 'SEQUENCE_LOT_RANGE_INVALID',
-                        '批量上限必须大于下限。', 'lot_max', _as_int(row.get('id')))
+                        '批量上限必须大于下限。', 'lot_max', as_int(row.get('id')))
 
         if seq_type == SEQ_STD:
             if branch is not None or ret is not None:
                 self._issue(strict, warnings, 'SEQUENCE_STD_HAS_BRANCH',
                             '标准序列不能设置分支/返回工序。', 'branch_operation_seq',
-                            _as_int(row.get('id')))
+                            as_int(row.get('id')))
         elif seq_type == SEQ_PARALLEL:
             if branch is None:
                 self._issue(strict, warnings, 'SEQUENCE_PARALLEL_BRANCH_REQUIRED',
                             '并行序列必须指定分支工序。', 'branch_operation_seq',
-                            _as_int(row.get('id')))
+                            as_int(row.get('id')))
             if branch is not None and ret is not None and ret <= branch:
                 self._issue(strict, warnings, 'SEQUENCE_RETURN_NOT_AFTER_BRANCH',
                             '返回工序必须大于分支工序。', 'return_operation_seq',
-                            _as_int(row.get('id')))
+                            as_int(row.get('id')))
         elif seq_type == SEQ_ALTERNATIVE:
             if branch is None or ret is None:
                 self._issue(strict, warnings, 'SEQUENCE_ALTERNATIVE_BOUNDARY_REQUIRED',
                             '替代序列必须同时指定分支与返回工序。',
-                            'branch_operation_seq', _as_int(row.get('id')))
+                            'branch_operation_seq', as_int(row.get('id')))
             elif ret <= branch:
                 self._issue(strict, warnings, 'SEQUENCE_BOUNDARY_INVALID',
                             '返回工序必须大于分支工序。', 'return_operation_seq',
-                            _as_int(row.get('id')))
+                            as_int(row.get('id')))
 
     def _check_graph(self, definition_id: int, sequences: List[Dict[str, Any]],
                      operations: List[Dict[str, Any]], strict: bool,
@@ -329,21 +320,21 @@ class WorkDefinitionSequenceService:
         if len(std_sequences) > 1:
             self._issue(strict, warnings, 'MULTIPLE_STD_SEQUENCE',
                         '同一定义存在多条标准序列。', 'seq_type', None)
-        std_ids = {_as_int(s.get('id')) for s in std_sequences}
+        std_ids = {as_int(s.get('id')) for s in std_sequences}
         std_ops = [
             op for op in operations
             if _text(op.get('status')).lower() == OPERATION_ACTIVE
-            and (_as_int(op.get('sequence_id')) is None
-                 or _as_int(op.get('sequence_id')) in std_ids)
+            and (as_int(op.get('sequence_id')) is None
+                 or as_int(op.get('sequence_id')) in std_ids)
         ]
-        std_numbers = {_as_int(op.get('seq')) for op in std_ops}
+        std_numbers = {as_int(op.get('seq')) for op in std_ops}
 
         non_std = [s for s in sequences
                    if (_text(s.get('seq_type')).lower() or SEQ_STD) != SEQ_STD]
         for sequence in non_std:
-            seq_id = _as_int(sequence.get('id'))
-            branch = _as_int(sequence.get('branch_operation_seq'))
-            ret = _as_int(sequence.get('return_operation_seq'))
+            seq_id = as_int(sequence.get('id'))
+            branch = as_int(sequence.get('branch_operation_seq'))
+            ret = as_int(sequence.get('return_operation_seq'))
             if branch is not None and branch not in std_numbers:
                 self._issue(strict, warnings, 'SEQUENCE_BRANCH_NOT_IN_STD',
                             f'分支工序 {branch} 不在标准序列的生效工序内。',
@@ -356,7 +347,7 @@ class WorkDefinitionSequenceService:
             # 新建序列尚无 id：工序不可能提前挂到它，跳过 assigned 检查
             assigned = [] if seq_id is None else [
                 op for op in operations
-                if _as_int(op.get('sequence_id')) == seq_id]
+                if as_int(op.get('sequence_id')) == seq_id]
             if not assigned:
                 # G10 只在只读巡检告警：UI 先建序列再挂工序，写入时不能因此阻断
                 if not strict:
@@ -364,7 +355,7 @@ class WorkDefinitionSequenceService:
                                 '非标准序列必须至少挂一条工序。', 'sequence_id', seq_id)
             seen: set = set()
             for op in assigned:
-                seq = _as_int(op.get('seq'))
+                seq = as_int(op.get('seq'))
                 if seq in seen:
                     self._issue(strict, warnings, 'SEQUENCE_OPERATION_SEQ_DUPLICATE',
                                 f'序列内工序号 {seq} 重复。', 'seq', seq_id)
@@ -380,23 +371,23 @@ class WorkDefinitionSequenceService:
         for sequence in sequences:
             if (_text(sequence.get('seq_type')).lower() != SEQ_ALTERNATIVE):
                 continue
-            branch = _as_int(sequence.get('branch_operation_seq'))
+            branch = as_int(sequence.get('branch_operation_seq'))
             if branch is None:
                 continue
-            priority = _as_int(sequence.get('priority')) or 1
+            priority = as_int(sequence.get('priority')) or 1
             bucket = by_branch.setdefault(branch, {})
             if priority in bucket:
                 self._issue(strict, warnings,
                             'SEQUENCE_BRANCH_PRIORITY_DUPLICATE',
                             f'分支 {branch} 下替代序列优先级 {priority} 重复。',
-                            'priority', _as_int(sequence.get('id')))
+                            'priority', as_int(sequence.get('id')))
             bucket[priority] = sequence
 
         # G8：branch → return 连边成环
         edges: Dict[int, set] = {}
         for sequence in non_std:
-            branch = _as_int(sequence.get('branch_operation_seq'))
-            ret = _as_int(sequence.get('return_operation_seq'))
+            branch = as_int(sequence.get('branch_operation_seq'))
+            ret = as_int(sequence.get('return_operation_seq'))
             if branch is not None and ret is not None:
                 edges.setdefault(branch, set()).add(ret)
 
@@ -415,15 +406,15 @@ class WorkDefinitionSequenceService:
         # G9：任何 branch/return 工序号只能属于 std
         boundaries = set()
         for sequence in non_std:
-            branch = _as_int(sequence.get('branch_operation_seq'))
-            ret = _as_int(sequence.get('return_operation_seq'))
+            branch = as_int(sequence.get('branch_operation_seq'))
+            ret = as_int(sequence.get('return_operation_seq'))
             if branch is not None:
                 boundaries.add(branch)
             if ret is not None:
                 boundaries.add(ret)
         for op in operations:
-            seq = _as_int(op.get('seq'))
-            seq_id = _as_int(op.get('sequence_id'))
+            seq = as_int(op.get('seq'))
+            seq_id = as_int(op.get('sequence_id'))
             if (seq in boundaries and seq_id is not None
                     and seq_id not in std_ids):
                 self._issue(strict, warnings, 'SEQUENCE_BOUNDARY_OPERATION_NOT_STD',
@@ -457,7 +448,7 @@ class WorkDefinitionSequenceService:
                         f'{lot_max if lot_max is not None else "+∞"}] '
                         '与所有生效生产版本区间不相交。'),
                     'field_name': 'lot_min',
-                    'sequence_id': _as_int(sequence.get('id')),
+                    'sequence_id': as_int(sequence.get('id')),
                 })
 
     @staticmethod
@@ -512,14 +503,14 @@ class WorkDefinitionSequenceService:
     @staticmethod
     def _normalize_sequence(row: Dict[str, Any]) -> Dict[str, Any]:
         normalized = dict(row)
-        normalized['seq_no'] = _as_int(row.get('seq_no'))
-        normalized['branch_operation_seq'] = _as_int(
+        normalized['seq_no'] = as_int(row.get('seq_no'))
+        normalized['branch_operation_seq'] = as_int(
             row.get('branch_operation_seq'))
-        normalized['return_operation_seq'] = _as_int(
+        normalized['return_operation_seq'] = as_int(
             row.get('return_operation_seq'))
         normalized['lot_min'] = as_float(row.get('lot_min'))
         normalized['lot_max'] = as_float(row.get('lot_max'))
-        priority = _as_int(row.get('priority'))
+        priority = as_int(row.get('priority'))
         normalized['priority'] = priority if priority is not None else 1
         normalized['seq_type'] = _text(row.get('seq_type')).lower() or SEQ_STD
         return normalized

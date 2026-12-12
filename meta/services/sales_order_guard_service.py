@@ -139,7 +139,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, Optional
 
 from meta.core.approval_status import APPROVAL_ACTIVE_ALLOWED
-from meta.core.coercion import as_float, is_blank, as_float as _num
+from meta.core.coercion import as_float, is_blank
 from meta.core.declaration_loader import load_declaration
 from meta.core.field_freeze import assert_unlocked, policies_for
 from meta.core.feature_flags import is_enabled

@@ -21,7 +21,7 @@ from meta.core.number_sequence_engine import NumberSequenceEngine
 from meta.core.state_action import apply_state
 from meta.core.tenant_context import current_tenant_id
 from meta.services.case_service import CaseService
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 DLV_NOT_FOUND = 'DLV_NOT_FOUND'
 DLV_DISCREPANCY_INVALID = 'DLV_DISCREPANCY_INVALID'

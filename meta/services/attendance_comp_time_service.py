@@ -15,7 +15,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import date
 from typing import Any, Dict, Optional
-from meta.core.coercion import today_str as _today, today_str
+from meta.core.coercion import today_str
 
 
 # ---------------------------------------------------------------------------

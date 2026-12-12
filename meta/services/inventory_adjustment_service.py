@@ -34,7 +34,7 @@ from meta.services.inventory_guard_service import (
 )
 from meta.services.inventory_posting_service import InventoryPostingService
 from meta.core.guard_support import is_blank as _blank
-from meta.core.coercion import now_str as _now, today_str as _today, now_str, today_str
+from meta.core.coercion import now_str, today_str
 
 logger = logging.getLogger(__name__)
 

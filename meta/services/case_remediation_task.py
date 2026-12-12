@@ -21,7 +21,7 @@ from meta.core.task_event_schema import record_task_event
 from meta.core.tenant_context import current_tenant_id
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.approval_task_service import _has_task_column, _scoped_task_row
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 logger = logging.getLogger(__name__)
 

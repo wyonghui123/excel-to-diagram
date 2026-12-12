@@ -34,7 +34,7 @@ from meta.core.event_outbox import (
     enqueue_event,
 )
 from meta.core.tenant_sql_guard import apply_tenant_scope
-from meta.core.coercion import now_str as _now_text, now_str
+from meta.core.coercion import now_str
 
 EVENT_APP_ID = 'platform'
 

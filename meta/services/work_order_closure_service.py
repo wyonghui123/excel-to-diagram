@@ -46,6 +46,7 @@ from meta.services.work_order_service import (
     _blank,
     _now,
 )
+from meta.core.coercion import as_float
 
 logger = logging.getLogger(__name__)
 
@@ -516,7 +517,4 @@ class WorkOrderClosureService(WorkOrderService):
 
 
 def _num(value: Any) -> float:
-    try:
-        return float(value or 0)
-    except (TypeError, ValueError):
-        return 0.0
+    return as_float(value, default=0.0)

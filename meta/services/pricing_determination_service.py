@@ -26,7 +26,7 @@ from meta.core.lookup_sequence_validator import normalize_steps
 from meta.core.lookup_resolver import ResolutionError
 from meta.core.rounding import round_by_mode
 from meta.services.pricing_service import PricingError, PricingService
-from meta.core.coercion import as_float as _num, as_float
+from meta.core.coercion import as_float
 
 logger = logging.getLogger(__name__)
 

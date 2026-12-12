@@ -21,7 +21,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import apply_tenant_scope
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 logger = logging.getLogger(__name__)
 

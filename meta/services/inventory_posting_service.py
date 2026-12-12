@@ -32,7 +32,7 @@ from meta.services.stock_segment_service import (
     SEGMENT_PROJECT_TASK, StockSegmentService,
 )
 from meta.core.guard_support import is_blank as _blank
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 logger = logging.getLogger(__name__)
 

@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import yaml
+from meta.core.coercion import as_int
 
 #: 闭集检查器（新增 check 必须改这里并走评审）
 ALLOWED_CHECKS = frozenset({
@@ -429,8 +430,8 @@ def _check_required(ds, table: str, column: str):
         'FROM {table}'
     ).format(col=column, table=table)
     row = _first(ds.query(sql, []))
-    scanned = _as_int(row.get('scanned')) or 0
-    failed = _as_int(row.get('failed')) or 0
+    scanned = as_int(row.get('scanned')) or 0
+    failed = as_int(row.get('failed')) or 0
 
     samples_sql = (
         "SELECT id, {col} AS value FROM {table} "
@@ -452,7 +453,7 @@ def _check_unique(ds, table: str, rule: DqRule, meta_obj):
         "SELECT COUNT(*) AS scanned FROM {table} "
         "WHERE {col} IS NOT NULL AND {col} <> ''"
     ).format(table=table, col=rule.db_column)
-    scanned = _as_int(_first(ds.query(scanned_sql, [])).get('scanned')) or 0
+    scanned = as_int(_first(ds.query(scanned_sql, [])).get('scanned')) or 0
 
     failed_sql = (
         'SELECT COUNT(*) AS failed FROM ('
@@ -460,7 +461,7 @@ def _check_unique(ds, table: str, rule: DqRule, meta_obj):
         "WHERE {col} IS NOT NULL AND {col} <> '' "
         'GROUP BY {group} HAVING COUNT(*) > 1) dup'
     ).format(table=table, col=rule.db_column, group=group_sql)
-    failed = _as_int(_first(ds.query(failed_sql, [])).get('failed')) or 0
+    failed = as_int(_first(ds.query(failed_sql, [])).get('failed')) or 0
 
     samples_sql = (
         'SELECT {col} AS value, COUNT(*) AS n FROM {table} '
@@ -473,7 +474,7 @@ def _check_unique(ds, table: str, rule: DqRule, meta_obj):
 
 def _check_regex(ds, table: str, column: str, pattern: str):
     total_sql = 'SELECT COUNT(*) AS scanned FROM {table}'.format(table=table)
-    scanned = _as_int(_first(ds.query(total_sql, [])).get('scanned')) or 0
+    scanned = as_int(_first(ds.query(total_sql, [])).get('scanned')) or 0
 
     rows_sql = (
         "SELECT id, {col} AS value FROM {table} "
@@ -509,8 +510,8 @@ def _check_range(ds, table: str, rule: DqRule):
         'FROM {table}'
     ).format(col=rule.db_column, cond=condition, table=table)
     row = _first(ds.query(count_sql, list(params)))
-    scanned = _as_int(row.get('scanned')) or 0
-    failed = _as_int(row.get('failed')) or 0
+    scanned = as_int(row.get('scanned')) or 0
+    failed = as_int(row.get('failed')) or 0
 
     samples_sql = (
         'SELECT id, {col} AS value FROM {table} '
@@ -542,8 +543,8 @@ def _check_enum(ds, table: str, rule: DqRule, meta_obj, params: Dict[str, Any]):
         'THEN 1 ELSE 0 END) AS failed FROM {table}'
     ).format(col=rule.db_column, ph=placeholders, table=table)
     row = _first(ds.query(count_sql, list(allowed)))
-    scanned = _as_int(row.get('scanned')) or 0
-    failed = _as_int(row.get('failed')) or 0
+    scanned = as_int(row.get('scanned')) or 0
+    failed = as_int(row.get('failed')) or 0
 
     samples_sql = (
         'SELECT id, {col} AS value FROM {table} '
@@ -572,8 +573,8 @@ def _check_referential(ds, table: str, rule: DqRule, resolver):
         'FROM {table} s'
     ).format(cond=condition, table=table)
     row = _first(ds.query(count_sql, []))
-    scanned = _as_int(row.get('scanned')) or 0
-    failed = _as_int(row.get('failed')) or 0
+    scanned = as_int(row.get('scanned')) or 0
+    failed = as_int(row.get('failed')) or 0
 
     samples_sql = (
         'SELECT s.id, s.{col} AS value FROM {table} s '
@@ -590,8 +591,8 @@ def _check_not_null_rate(ds, table: str, column: str, threshold: float):
         'FROM {table}'
     ).format(col=column, table=table)
     row = _first(ds.query(sql, []))
-    scanned = _as_int(row.get('scanned')) or 0
-    nulls = _as_int(row.get('nulls')) or 0
+    scanned = as_int(row.get('scanned')) or 0
+    nulls = as_int(row.get('nulls')) or 0
 
     non_null_rate = 1.0 if scanned == 0 else (scanned - nulls) / scanned
     if non_null_rate >= threshold:
@@ -654,8 +655,8 @@ def _check_xref_snapshot(ds, table: str, rule: DqRule, meta_obj, resolver):
         'FROM {table} s'
     ).format(cond=condition, table=table)
     row = _first(ds.query(count_sql, list(params)))
-    scanned = _as_int(row.get('scanned')) or 0
-    failed = _as_int(row.get('failed')) or 0
+    scanned = as_int(row.get('scanned')) or 0
+    failed = as_int(row.get('failed')) or 0
 
     samples_sql = (
         'SELECT s.id, s.{col} AS value FROM {table} s '
@@ -691,15 +692,6 @@ def _first(rows) -> Dict[str, Any]:
 
 def _rows(rows) -> List[Dict[str, Any]]:
     return [dict(row) for row in (rows or [])]
-
-
-def _as_int(value: Any) -> Optional[int]:
-    if value is None or value == '':
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _is_number(value: Any) -> bool:

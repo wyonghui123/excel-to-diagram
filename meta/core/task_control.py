@@ -29,7 +29,7 @@ from meta.core.task_schema import TASK_TABLE
 from meta.core.task_state_machine import (
     TERMINAL_STATES, TransitionContext, require_transition,
 )
-from meta.core.coercion import now_iso as _now_iso, now_iso
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 

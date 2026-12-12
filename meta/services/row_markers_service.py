@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Set
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 
 def _markers_config(meta_obj) -> Dict[str, Any]:

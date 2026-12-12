@@ -17,16 +17,13 @@
 
 import logging
 from typing import Any, Dict, Optional
-from meta.core.coercion import is_blank as _is_blank, is_blank
+from meta.core.coercion import is_blank, as_float
 
 logger = logging.getLogger(__name__)
 
 
 def _to_float(value: Any, default: float = 0.0) -> float:
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
+    return as_float(value, default=default)
 
 
 class ContractGuardBase:

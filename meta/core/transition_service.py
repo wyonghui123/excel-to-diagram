@@ -26,7 +26,7 @@ from meta.core.transition_engine import (
     load_transitions,
     select_transition,
 )
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 logger = logging.getLogger(__name__)
 

@@ -26,7 +26,7 @@ import hashlib
 import json
 import logging
 from typing import Any, Dict, List, Optional
-from meta.core.coercion import as_int as _to_int, as_int
+from meta.core.coercion import as_int
 
 logger = logging.getLogger(__name__)
 

@@ -16,6 +16,7 @@ from meta.core.metadata_resolver import MetadataResolver
 
 import logging
 from typing import Any, Dict, List, Optional, Set
+from meta.core.coercion import as_int
 
 logger = logging.getLogger(__name__)
 
@@ -33,17 +34,8 @@ HU_FIELDS = ('status', 'sealed_at', 'shipped_at', 'voided_at',
              'parent_hu_id', 'root_hu_id', 'location_id')
 
 
-def _as_int(value: Any) -> Optional[int]:
-    if value is None or value == '':
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def _same(left: Any, right: Any) -> bool:
-    return _as_int(left) == _as_int(right)
+    return as_int(left) == as_int(right)
 
 
 class _HuState:
@@ -63,7 +55,7 @@ class _HuState:
         self.shipped_at: Any = hu.get('shipped_at')
         self.voided_at: Any = hu.get('voided_at')
         self.coverage = False
-        self.last_event_id = _as_int(hu.get('last_event_id')) or 0
+        self.last_event_id = as_int(hu.get('last_event_id')) or 0
         self.add_serials: Dict[int, Dict[str, Any]] = {}
         self.del_serials: Set[int] = set()
         self.add_children: Dict[int, Dict[str, Any]] = {}
@@ -71,7 +63,7 @@ class _HuState:
 
     # -- 结构投影 ------------------------------------------------------
     def add_serial(self, serial_id: Any, event: Dict[str, Any]) -> None:
-        sid = _as_int(serial_id)
+        sid = as_int(serial_id)
         if sid is None:
             return
         self.del_serials.discard(sid)
@@ -79,7 +71,7 @@ class _HuState:
         self.coverage = True
 
     def remove_serial(self, serial_id: Any) -> None:
-        sid = _as_int(serial_id)
+        sid = as_int(serial_id)
         if sid is None:
             return
         self.add_serials.pop(sid, None)
@@ -87,7 +79,7 @@ class _HuState:
         self.coverage = True
 
     def add_child(self, child_id: Any, event: Dict[str, Any]) -> None:
-        cid = _as_int(child_id)
+        cid = as_int(child_id)
         if cid is None:
             return
         self.del_children.discard(cid)
@@ -95,7 +87,7 @@ class _HuState:
         self.coverage = True
 
     def remove_child(self, child_id: Any) -> None:
-        cid = _as_int(child_id)
+        cid = as_int(child_id)
         if cid is None:
             return
         self.add_children.pop(cid, None)
@@ -169,17 +161,17 @@ class HuProjectionService:
     # ------------------------------------------------------------------
     def _replay(self, events: List[Dict[str, Any]],
                 states: Dict[int, _HuState]) -> None:
-        by_id = {_as_int(e.get('id')): e for e in events}
+        by_id = {as_int(e.get('id')): e for e in events}
         rev_origin: Dict[int, int] = {}
         reversed_ids: Set[int] = set()
         for event in events:
-            rev = _as_int(event.get('reversal_of_hu_transaction_id'))
+            rev = as_int(event.get('reversal_of_hu_transaction_id'))
             if rev is None or rev < 0:
                 continue
-            rev_origin[rev] = _as_int(event.get('id'))
-            reversed_ids.add(_as_int(event.get('id')))
+            rev_origin[rev] = as_int(event.get('id'))
+            reversed_ids.add(as_int(event.get('id')))
         for event in events:
-            event_id = _as_int(event.get('id'))
+            event_id = as_int(event.get('id'))
             if event_id in reversed_ids:
                 continue  # 已被冲销，交给 reverse 事件反向应用
             if str(event.get('txn_type')) == 'reverse':
@@ -191,14 +183,14 @@ class HuProjectionService:
 
     def _apply_forward(self, event: Dict[str, Any],
                        states: Dict[int, _HuState]) -> None:
-        hu_id = _as_int(event.get('hu_id'))
+        hu_id = as_int(event.get('hu_id'))
         state = states.get(hu_id)
         if state is None:
-            child_id = _as_int(event.get('child_hu_id'))
+            child_id = as_int(event.get('child_hu_id'))
             state = states.get(child_id) if child_id is not None else None
         txn = str(event.get('txn_type') or '')
         if state is not None:
-            state.last_event_id = max(state.last_event_id, _as_int(event.get('id')) or 0)
+            state.last_event_id = max(state.last_event_id, as_int(event.get('id')) or 0)
         if txn == 'create':
             if state is None:
                 return
@@ -211,8 +203,8 @@ class HuProjectionService:
         if txn == 'pack':
             if state is None:
                 return
-            child_id = _as_int(event.get('child_hu_id'))
-            serial_id = _as_int(event.get('serial_id'))
+            child_id = as_int(event.get('child_hu_id'))
+            serial_id = as_int(event.get('serial_id'))
             if child_id is not None:
                 state.add_child(child_id, event)
                 self._link_child(states, child_id, hu_id)
@@ -224,8 +216,8 @@ class HuProjectionService:
         if txn == 'unpack':
             if state is None:
                 return
-            child_id = _as_int(event.get('child_hu_id'))
-            serial_id = _as_int(event.get('serial_id'))
+            child_id = as_int(event.get('child_hu_id'))
+            serial_id = as_int(event.get('serial_id'))
             if child_id is not None:
                 state.remove_child(child_id)
                 self._link_child(states, child_id, None)
@@ -235,11 +227,11 @@ class HuProjectionService:
                 state.coverage = True
             return
         if txn in ('consolidate', 'split'):
-            target_id = _as_int(event.get('to_hu_id')) or hu_id
+            target_id = as_int(event.get('to_hu_id')) or hu_id
             target = states.get(target_id)
-            source = states.get(_as_int(event.get('from_hu_id')))
-            child_id = _as_int(event.get('child_hu_id'))
-            serial_id = _as_int(event.get('serial_id'))
+            source = states.get(as_int(event.get('from_hu_id')))
+            child_id = as_int(event.get('child_hu_id'))
+            serial_id = as_int(event.get('serial_id'))
             if target is not None:
                 if child_id is not None:
                     target.add_child(child_id, event)
@@ -302,13 +294,13 @@ class HuProjectionService:
     def _apply_reverse(self, origin: Dict[str, Any], reverse: Dict[str, Any],
                        states: Dict[int, _HuState]) -> None:
         txn = str(origin.get('txn_type') or '')
-        hu_id = _as_int(origin.get('hu_id'))
+        hu_id = as_int(origin.get('hu_id'))
         state = states.get(hu_id)
         if txn == 'pack':
             if state is None:
                 return
-            child_id = _as_int(origin.get('child_hu_id'))
-            serial_id = _as_int(origin.get('serial_id'))
+            child_id = as_int(origin.get('child_hu_id'))
+            serial_id = as_int(origin.get('serial_id'))
             if child_id is not None:
                 state.remove_child(child_id)
                 self._link_child(states, child_id, None)
@@ -365,8 +357,8 @@ class HuProjectionService:
             if state is None:
                 return None
             if not state.parent_touched:
-                return _as_int(state.baseline.get('root_hu_id')) or hu_id
-            parent = _as_int(state.parent)
+                return as_int(state.baseline.get('root_hu_id')) or hu_id
+            parent = as_int(state.parent)
             if parent is None:
                 return hu_id
             return walk(parent, seen | {hu_id})
@@ -450,7 +442,7 @@ class HuProjectionService:
             for hu_id in sorted(states):
                 state = states[hu_id]
                 row = dict(updates.get(hu_id) or {})
-                if state.last_event_id > (_as_int(
+                if state.last_event_id > (as_int(
                         state.baseline.get('last_event_id')) or 0):
                     row['last_event_id'] = state.last_event_id
                 if row:

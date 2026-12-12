@@ -30,6 +30,7 @@ from meta.core.metadata_resolver import MetadataResolver
 from meta.core.action_kernel import inject_user_context
 from meta.core.contract_errors import ContractError, ContractErrorCode
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.coercion import as_bool
 
 logger = logging.getLogger(__name__)
 
@@ -49,12 +50,6 @@ TARGET_LINK_ROLES = {
     'sales_contract': 'execution',
     'purchase_contract': 'execution',
 }
-
-
-def _truthy(value: Any) -> bool:
-    if isinstance(value, str):
-        return value.strip().lower() in ('1', 'true', 'yes', 'y')
-    return bool(value)
 
 
 def _row_get(row: Any, key: str, default: Any = None) -> Any:
@@ -140,7 +135,7 @@ class ContractLinkService:
 
         contract_type = self._load_contract_type(
             _row_get(contract, 'contract_type_id'))
-        if not _truthy(_row_get(contract_type, 'is_allow_release')):
+        if not as_bool(_row_get(contract_type, 'is_allow_release')):
             return {
                 'contract_id': contract_id,
                 'version_id': version_id,

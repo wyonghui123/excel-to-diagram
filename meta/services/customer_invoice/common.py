@@ -9,7 +9,11 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List
 
-from meta.core.coercion import is_blank as _blank, now_str as _now, today_str as _today
+from meta.core.coercion import (  # noqa: F401  (_now/_today 供同包子模块再导出)
+    is_blank as _blank,
+    now_str as _now,
+    today_str as _today,
+)
 from meta.core.rounding import round_by_mode
 
 from meta.services.customer_invoice.constants import (

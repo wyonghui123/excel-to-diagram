@@ -28,7 +28,7 @@ import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 SIGNAL_TABLE = 'device_signal_mappings'
 EVENT_TABLE = 'device_events'

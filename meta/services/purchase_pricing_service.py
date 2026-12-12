@@ -27,7 +27,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.rate_record_match import in_window, select_band
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.guard_support import is_blank as _blank
-from meta.core.coercion import as_float as _num, as_float
+from meta.core.coercion import as_float
 
 logger = logging.getLogger(__name__)
 

@@ -35,7 +35,7 @@ from meta.services.vendor_invoice_match_service import (
     VendorInvoiceMatchService,
 )
 from meta.core.guard_support import is_blank as _blank
-from meta.core.coercion import today_str as _today, today_str
+from meta.core.coercion import today_str
 
 logger = logging.getLogger(__name__)
 

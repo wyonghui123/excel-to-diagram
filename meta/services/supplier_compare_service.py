@@ -27,7 +27,7 @@ from meta.services.supplier_negotiation_service import (
     effective_responses,
 )
 from meta.services.uom_quantity_service import UomQuantityService
-from meta.core.coercion import as_float as _to_float, as_float
+from meta.core.coercion import as_float
 
 logger = logging.getLogger(__name__)
 

@@ -32,7 +32,7 @@ from meta.services.holiday_calendar_service import (
     load_ot_rates,
     resolve_effective_rate,
 )
-from meta.core.coercion import today_str as _today, today_str
+from meta.core.coercion import today_str
 
 
 # ---------------------------------------------------------------------------

@@ -32,7 +32,7 @@ from meta.core.rule_metrics import DEFAULT_METRIC_REGISTRY, MetricSession
 from meta.core.rule_predicate import evaluate_conditions
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.guard_support import is_blank as _blank
-from meta.core.coercion import as_float as _num, as_float
+from meta.core.coercion import as_float
 
 logger = logging.getLogger(__name__)
 

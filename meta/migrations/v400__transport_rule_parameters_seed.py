@@ -49,7 +49,7 @@ from meta.core.asset_rule_params import (  # noqa: E402
     PARAM_TM_SHIP_OVER_TOLERANCE_PCT,
     PARAMETERS,
 )
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 MIGRATION_CODES = (
     PARAM_TM_APPOINTMENT_CONFLICT_MODE,

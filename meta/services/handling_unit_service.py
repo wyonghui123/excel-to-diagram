@@ -17,7 +17,7 @@
 import logging
 from typing import Any, Dict, List, Optional
 
-from meta.core.coercion import is_blank, now_str, now_str as _now
+from meta.core.coercion import is_blank, now_str, as_float
 from meta.core.document_status import (
     DOC_TYPE_RECEIPT as DOC_RECEIPT,
     DOC_TYPE_SHIPMENT as DOC_SHIPMENT,
@@ -232,10 +232,7 @@ class HandlingUnitError(Exception):
 
 
 def _as_float(value: Any) -> float:
-    try:
-        return float(value or 0)
-    except (TypeError, ValueError):
-        return 0.0
+    return as_float(value, default=0.0)
 
 
 #: 收货装箱可跳过（记 skipped_lines）的批次绑定错误（FR-001）。

@@ -47,7 +47,7 @@ from meta.services.variant_item_materialize_service import (
     MaterializeError,
     VariantItemMaterializeService,
 )
-from meta.core.coercion import is_blank as _is_blank, is_blank
+from meta.core.coercion import is_blank
 
 logger = logging.getLogger(__name__)
 

@@ -21,7 +21,7 @@
 
 import sqlite3
 from pathlib import Path
-from meta.core.coercion import now_str as _now
+from meta.core.coercion import now_str
 
 MIGRATION_NAME = 'v389__case_type_close_code_required'
 

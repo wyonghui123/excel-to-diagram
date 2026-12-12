@@ -21,7 +21,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.child_task import ensure_task
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 WORK_ORDER_TABLE = 'work_orders'
 PROJECT_TASK_TABLE = 'project_tasks'

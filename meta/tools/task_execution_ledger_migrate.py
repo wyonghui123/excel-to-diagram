@@ -38,7 +38,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.task_event_schema import EVENT_TYPES, TASK_EVENT_TABLE
-from meta.core.coercion import now_iso as _now_iso, now_iso
+from meta.core.coercion import now_iso
 
 EVENT_TYPE = "legacy_execution"
 

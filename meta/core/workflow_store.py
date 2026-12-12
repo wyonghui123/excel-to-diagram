@@ -31,7 +31,7 @@ from meta.core.workflow_definition import (
     parent_of,
     _as_int,
 )
-from meta.core.coercion import now_iso as _now_iso, now_iso
+from meta.core.coercion import now_iso
 
 #: 触发方式值域（与 `workflows.trigger_kind` 列注释一致）
 TRIGGER_KINDS = ("manual", "schedule", "event", "api")

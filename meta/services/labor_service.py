@@ -28,7 +28,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
 from meta.core.guard_support import is_empty as _blank
 from meta.services.labor_costing_service import LaborCostingService
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 TIME_ENTRY_TABLE = 'time_entries'
 RESOURCE_TABLE = 'resources'

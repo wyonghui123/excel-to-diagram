@@ -41,7 +41,7 @@ from meta.core.delivery.posting_policy import shipment_plan
 # [跨层收敛 P4 2026-12-03] 状态字面量下沉 L0，供 L0 拦截器复用。
 from meta.core.document_status import STATUS_SHIPPED
 from meta.core.guard_support import is_empty as _blank
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 logger = logging.getLogger(__name__)
 

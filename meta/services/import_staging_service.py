@@ -24,7 +24,7 @@ import os
 import uuid
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
-from meta.core.coercion import now_iso as _now, now_iso
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 

@@ -24,7 +24,7 @@ from datetime import datetime
 from pathlib import Path
 
 import yaml
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 MIGRATION_NAME = 'v362__asset_inventory_issue'
 

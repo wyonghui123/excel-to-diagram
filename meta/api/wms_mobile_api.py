@@ -32,6 +32,7 @@ from meta.services.work_execution_service import (
     ACCEPTANCE_RESULTS, CONCLUSION_NOTE_REQUIRED, CONFIRMABLE_STATUSES,
     EXCEPTION_MATRIX, RESULT_EVIDENCE_POLICY, WorkExecutionService,
 )
+from meta.core.coercion import is_blank
 
 logger = logging.getLogger(__name__)
 
@@ -135,10 +136,6 @@ def _actor(user) -> Optional[str]:
     return canonical_actor_id(user) or None
 
 
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
-
-
 #: 执行配置安全默认（profile 缺失 / kind 为空时 fail-closed）
 _EXECUTION_DEFAULT = {
     'mobile_enabled': False,
@@ -150,7 +147,7 @@ _EXECUTION_DEFAULT = {
 
 def execution_profile(ds, kind: Any) -> Dict[str, Any]:
     """按 task_kind 读终端执行配置；缺表 / 缺行 / 查询异常一律安全默认。"""
-    if _blank(kind):
+    if is_blank(kind):
         return dict(_EXECUTION_DEFAULT)
     base, base_params = apply_tenant_scope(
         'SELECT is_mobile_enabled, mobile_profile, is_offline_allowed '
@@ -176,7 +173,7 @@ def execution_profile(ds, kind: Any) -> Dict[str, Any]:
     profile = row['mobile_profile']
     return {
         'mobile_enabled': bool(row['is_mobile_enabled']),
-        'mobile_profile': profile if not _blank(profile) else 'none',
+        'mobile_profile': profile if not is_blank(profile) else 'none',
         'offline_allowed': bool(row['is_offline_allowed']),
         'offline_ttl_minutes': _int_or_zero(row.get('offline_ttl_minutes')),
     }
@@ -198,7 +195,7 @@ def allowed_exception_types() -> List[str]:
 
 def _scalar(ds, table: str, column: str, row_id: Any) -> Any:
     """读单列；缺表 / 缺列 / 无行 / 查询失败一律 None（辅助字段降级）。"""
-    if _blank(row_id):
+    if is_blank(row_id):
         return None
     try:
         sql, params = apply_tenant_scope(
@@ -226,12 +223,12 @@ def _open_exceptions(ds, task_id: str) -> List[Dict[str, Any]]:
 
 def _scan_targets(row: Dict[str, Any], serial_tracked: Any) -> Dict[str, Any]:
     """扫码目标推导：源库位优先（取货防错），无源时取目标库位。"""
-    role = 'from' if not _blank(row.get('from_location_id')) else 'to'
+    role = 'from' if not is_blank(row.get('from_location_id')) else 'to'
     return {
         'location': {'role': role, 'required': True},
         'item': {'required': True},
-        'batch': {'required': not _blank(row.get('batch_id'))},
-        'handling_unit': {'required': not _blank(row.get('hu_id'))},
+        'batch': {'required': not is_blank(row.get('batch_id'))},
+        'handling_unit': {'required': not is_blank(row.get('hu_id'))},
         'serial': {'required': bool(serial_tracked)},
     }
 
@@ -267,9 +264,9 @@ def _load_asset_work(ds, task: Dict[str, Any]):
     work = {
         'seq': 1,
         'from_location': ({'id': from_id, 'code': row['from_code']}
-                          if not _blank(from_id) else None),
+                          if not is_blank(from_id) else None),
         'to_location': ({'id': to_id, 'code': row['to_code']}
-                        if not _blank(to_id) else None),
+                        if not is_blank(to_id) else None),
         'item': {'id': row['equipment_id'], 'code': row['equipment_no'],
                  'name': row['equipment_name'], 'barcode': row['equipment_no'],
                  'serial_tracked': True},
@@ -283,7 +280,7 @@ def _load_asset_work(ds, task: Dict[str, Any]):
         'asset_action': row['asset_action'],
     }
     scan_targets = {'asset': {'required': True}}
-    if not _blank(to_id):
+    if not is_blank(to_id):
         scan_targets['location'] = {'role': 'to', 'required': True}
     return work, scan_targets
 
@@ -310,7 +307,7 @@ def _load_count_work(ds, task: Dict[str, Any]):
     if str(task.get('doc_ref_type') or '') != 'inventory_count_line':
         return None
     line_id = task.get('doc_ref_id')
-    if _blank(line_id):
+    if is_blank(line_id):
         return None
     try:
         rows = ds.query(_COUNT_WORK_SQL, [line_id, current_tenant_id()])
@@ -329,7 +326,7 @@ def _load_count_work(ds, task: Dict[str, Any]):
         'seq': 1,
         'from_location': ({'id': row['location_id'],
                            'code': row['location_code']}
-                          if not _blank(row['location_id']) else None),
+                          if not is_blank(row['location_id']) else None),
         'to_location': None,
         'item': {'id': item_id, 'code': row['item_code'],
                  'name': row['item_name'],
@@ -338,7 +335,7 @@ def _load_count_work(ds, task: Dict[str, Any]):
                                                 item_id))},
         'batch': ({'id': batch_id, 'batch_no': row['batch_no'],
                    'expiry_date': _scalar(ds, 'batches', 'expiry_date', batch_id)}
-                  if not _blank(batch_id) else None),
+                  if not is_blank(batch_id) else None),
         'handling_unit': None,
         'qty_planned': None if blind else snapshot,
         'qty_confirmed': float(counted) if counted is not None else 0.0,
@@ -353,7 +350,7 @@ def _load_count_work(ds, task: Dict[str, Any]):
     scan_targets = {
         'location': {'role': 'from', 'required': True},
         'item': {'required': True},
-        'batch': {'required': not _blank(batch_id)},
+        'batch': {'required': not is_blank(batch_id)},
     }
     return work, scan_targets
 
@@ -363,7 +360,7 @@ def _load_acceptance_work(ds, task: Dict[str, Any]):
     if str(task.get('doc_ref_type') or '') != 'equipment_installation':
         return None
     doc_id = task.get('doc_ref_id')
-    if _blank(doc_id):
+    if is_blank(doc_id):
         return None
     try:
         rows = ds.query(_ACCEPTANCE_WORK_SQL, [doc_id, current_tenant_id()])
@@ -374,7 +371,7 @@ def _load_acceptance_work(ds, task: Dict[str, Any]):
         return None
     row = rows[0]
     location = ({'id': row.get('location_id'), 'code': row.get('location_code')}
-                if not _blank(row.get('location_id')) else None)
+                if not is_blank(row.get('location_id')) else None)
     work = {
         'seq': 1,
         'kind': task.get('task_kind'),
@@ -418,7 +415,7 @@ def _load_service_work(ds, task: Dict[str, Any]):
     if str(task.get('doc_ref_type') or '') != 'work_order_operation':
         return None
     doc_id = task.get('doc_ref_id')
-    if _blank(doc_id):
+    if is_blank(doc_id):
         return None
     try:
         rows = ds.query(_SERVICE_WORK_SQL, [doc_id, current_tenant_id()])
@@ -429,7 +426,7 @@ def _load_service_work(ds, task: Dict[str, Any]):
         return None
     row = rows[0]
     location = ({'id': row.get('location_id'), 'code': row.get('location_code')}
-                if not _blank(row.get('location_id')) else None)
+                if not is_blank(row.get('location_id')) else None)
     work = {
         'seq': 1,
         'kind': task.get('task_kind'),
@@ -474,7 +471,7 @@ WORK_PROJECTIONS = {
 
 def _task_profile(ds, task: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """读任务类型配置；空 kind / 未知 / 停用返回 None（由调用方 fail-closed）。"""
-    if _blank(task.get('task_kind')):
+    if is_blank(task.get('task_kind')):
         return None
     try:
         return load_profile(ds, task.get('task_kind'))
@@ -497,7 +494,7 @@ def work_detail(task_id: Any, *, user, data_source=None):
     except Exception as e:  # noqa: BLE001 - 与详情接口一致的 500 收敛
         logger.error("[wms-mobile] 任务查询失败: %s", e)
         return {'success': False, 'message': '任务查询失败'}, 500
-    if _blank(task.get('task_kind')) and not _has_asset_task(ds, str(task_id)):
+    if is_blank(task.get('task_kind')) and not _has_asset_task(ds, str(task_id)):
         return {'success': False, 'message': '任务不是作业类任务',
                 'error_code': 'TASK_NOT_WORK_TASK'}, 409
     try:
@@ -518,10 +515,10 @@ def work_detail(task_id: Any, *, user, data_source=None):
             'seq': 1,
             'from_location': ({'id': row.get('from_location_id'),
                                'code': row.get('from_code')}
-                              if not _blank(row.get('from_location_id')) else None),
+                              if not is_blank(row.get('from_location_id')) else None),
             'to_location': ({'id': row.get('to_location_id'),
                              'code': row.get('to_code')}
-                            if not _blank(row.get('to_location_id')) else None),
+                            if not is_blank(row.get('to_location_id')) else None),
             'item': {'id': item_id, 'code': row.get('item_code'),
                      'name': row.get('item_name'),
                      'barcode': _scalar(ds, 'items', 'barcode', item_id),
@@ -529,11 +526,11 @@ def work_detail(task_id: Any, *, user, data_source=None):
                                                     item_id))},
             'batch': ({'id': batch_id, 'batch_no': row.get('batch_no'),
                        'expiry_date': _scalar(ds, 'batches', 'expiry_date', batch_id)}
-                      if not _blank(batch_id) else None),
+                      if not is_blank(batch_id) else None),
             'handling_unit': ({'id': row.get('hu_id'),
                                'hu_no': _scalar(ds, 'handling_units', 'hu_no',
                                                 row.get('hu_id'))}
-                              if not _blank(row.get('hu_id')) else None),
+                              if not is_blank(row.get('hu_id')) else None),
             'qty_planned': planned,
             'qty_confirmed': confirmed,
             'qty_remaining': (None if planned is None

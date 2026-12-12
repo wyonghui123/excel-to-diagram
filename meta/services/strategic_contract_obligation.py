@@ -19,6 +19,7 @@ from meta.core.action_kernel import inject_user_context
 from meta.core.contract_errors import ContractError, ContractErrorCode
 from meta.core.state_action import apply_state
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.coercion import as_bool
 
 logger = logging.getLogger(__name__)
 
@@ -33,12 +34,6 @@ CREATE_FIELDS = (
     'source_snapshot_id',
 )
 REQUIRED_FIELDS = ('obligation_type', 'title', 'due_date')
-
-
-def _truthy(value: Any) -> bool:
-    if isinstance(value, str):
-        return value.strip().lower() in ('1', 'true', 'yes', 'y')
-    return bool(value)
 
 
 def _as_date(now: Any) -> date:
@@ -86,7 +81,7 @@ class ContractObligationService:
 
         contract_type = self._load_contract_type(
             contract.get('contract_type_id'))
-        if not _truthy(contract_type.get('is_obligation_enabled')):
+        if not as_bool(contract_type.get('is_obligation_enabled')):
             raise ContractError(
                 ContractErrorCode.OBLIGATION_DISABLED,
                 '合同类型未启用义务跟踪',

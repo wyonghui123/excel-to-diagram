@@ -22,7 +22,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.resource_matching_service import _fetch_all, _fetch_one
-from meta.core.coercion import now_iso as _now, now_iso
+from meta.core.coercion import now_iso
 
 SKILL_TABLE = 'skills'
 PERSON_SKILL_TABLE = 'person_skills'

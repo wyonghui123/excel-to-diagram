@@ -27,6 +27,7 @@ from meta.core.event_outbox import (
     enqueue_event,
     ensure_outbox_table,
 )
+from meta.core.coercion import as_int
 
 logger = logging.getLogger(__name__)
 
@@ -87,10 +88,7 @@ def _parse(value: Any) -> Optional[datetime]:
 
 
 def _int(value: Any) -> int:
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 0
+    return as_int(value, default=0)
 
 
 def scan_overdue(ds: Any, now: Optional[datetime] = None) -> List[Dict[str, Any]]:

@@ -35,7 +35,7 @@ from meta.services.print_capability import is_printable
 from meta.services.print_renderer import PrintRenderError
 from meta.services.print_template_service import (
     _child_sections, _meta_object, _section_field)
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 #: 非正式状态（打印件需叠加 DRAFT 水印）
 NON_FORMAL_STATES = frozenset({'draft', 'void', 'voided', 'cancelled', 'canceled'})

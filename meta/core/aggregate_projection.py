@@ -14,6 +14,7 @@
 from datetime import datetime
 from importlib import import_module
 from typing import Any, Callable, Dict, Iterable, List, Optional
+from meta.core.coercion import as_float
 
 
 class AggregateProjectionError(RuntimeError):
@@ -59,10 +60,7 @@ def get(name: str) -> Optional[Dict[str, Any]]:
 
 
 def _num(value: Any) -> float:
-    try:
-        return float(value or 0)
-    except (TypeError, ValueError):
-        return 0.0
+    return as_float(value, default=0.0)
 
 
 def _table_exists(ds, table: str) -> bool:

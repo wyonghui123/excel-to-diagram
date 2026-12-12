@@ -8,7 +8,7 @@
 """
 
 from typing import Any, Callable, Iterable, Mapping, Optional
-from meta.core.coercion import is_blank as _is_blank, is_blank
+from meta.core.coercion import is_blank
 
 
 class TransformError(ValueError):

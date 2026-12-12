@@ -21,6 +21,7 @@ import logging
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Optional
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import as_text
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +61,7 @@ class ProcessInstructionError(Exception):
 
 
 def _text(value: Any) -> str:
-    return '' if value is None else str(value).strip()
+    return as_text(value, strip=True)
 
 
 def _decimal(value: Any, field_name: str, rule: str = '') -> Optional[Decimal]:

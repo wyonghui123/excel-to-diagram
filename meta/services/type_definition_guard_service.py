@@ -31,6 +31,7 @@
 import logging
 from typing import Any, Dict, Optional
 from meta.core.guard_support import is_blank as _is_blank
+from meta.core.coercion import as_text
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +57,7 @@ class TypeDefinitionGuardError(ValueError):
 
 
 def _text(value: Any) -> str:
-    return '' if value is None else str(value).strip()
+    return as_text(value, strip=True)
 
 
 class TypeDefinitionGuardService:

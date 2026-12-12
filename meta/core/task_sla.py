@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.models import (
     FieldType, IndexSource, MetaField, MetaIndex, MetaObject,
 )
-from meta.core.coercion import now_iso as _now_iso, now_iso
+from meta.core.coercion import now_iso
 
 SLA_ID = "task_sla"
 SLA_TABLE = "task_slas"

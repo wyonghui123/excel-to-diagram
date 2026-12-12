@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.exceptions import StateMachineViolationError
 from meta.core.models import RuleType
+from meta.core.coercion import as_text
 
 logger = logging.getLogger(__name__)
 
@@ -34,10 +35,6 @@ def resolve_guard_mode() -> str:
     return mode if mode in GUARD_MODES else 'enforce'
 
 
-def _text(value: Any) -> str:
-    return '' if value is None else str(value)
-
-
 _TRUE_STATES = frozenset({'true', '1', 'yes', 'on'})
 _FALSE_STATES = frozenset({'false', '0', 'no', 'off'})
 
@@ -48,7 +45,7 @@ def _norm_state(value: Any) -> str:
     两者表示同一状态，比较前统一为 ``true`` / ``false``；
     非布尔态（draft/approved...）仅做小写去空白。
     """
-    text = _text(value).strip().lower()
+    text = as_text(value).strip().lower()
     if text in _TRUE_STATES:
         return 'true'
     if text in _FALSE_STATES:
@@ -58,11 +55,11 @@ def _norm_state(value: Any) -> str:
 
 def _rule_type_value(rule: Any) -> str:
     rule_type = getattr(rule, 'rule_type', '')
-    return _text(getattr(rule_type, 'value', rule_type))
+    return as_text(getattr(rule_type, 'value', rule_type))
 
 
 def _is_state_transition(rule: Any) -> bool:
-    return _rule_type_value(rule) == _text(RuleType.STATE_TRANSITION.value)
+    return _rule_type_value(rule) == as_text(RuleType.STATE_TRANSITION.value)
 
 
 def _state_rules(meta_object: Any) -> List[Any]:
@@ -73,15 +70,15 @@ def resolve_state_fields(meta_object: Any) -> List[str]:
     """对象声明的状态字段（去重保序）；无声明时回落 status。"""
     fields: List[str] = []
     for rule in _state_rules(meta_object):
-        field = _text(getattr(rule, 'state_field', '')).strip()
+        field = as_text(getattr(rule, 'state_field', '')).strip()
         if field and field not in fields:
             fields.append(field)
     return fields or [DEFAULT_STATE_FIELD]
 
 
 def _object_label(meta_object: Any) -> str:
-    name = _text(getattr(meta_object, 'name', '')).strip()
-    return name or _text(getattr(meta_object, 'id', ''))
+    name = as_text(getattr(meta_object, 'name', '')).strip()
+    return name or as_text(getattr(meta_object, 'id', ''))
 
 
 def _violation(meta_object: Any, field: str, old_value: Any, new_value: Any,
@@ -89,16 +86,16 @@ def _violation(meta_object: Any, field: str, old_value: Any, new_value: Any,
                allowed_targets: List[str]) -> Dict[str, Any]:
     label = _object_label(meta_object)
     if reason == 'target_state_not_declared':
-        message = f'{label} 未声明状态 {_text(new_value)} 的迁入边'
+        message = f'{label} 未声明状态 {as_text(new_value)} 的迁入边'
     else:
-        message = f'{label} 当前状态 {_text(old_value)} 不允许迁移到 {_text(new_value)}'
+        message = f'{label} 当前状态 {as_text(old_value)} 不允许迁移到 {as_text(new_value)}'
     return {
         'field_name': field,
         'rule': ERROR_RULE,
         'message': message,
-        'object_type': _text(getattr(meta_object, 'id', '')),
-        'from_state': _text(old_value),
-        'to_state': _text(new_value),
+        'object_type': as_text(getattr(meta_object, 'id', '')),
+        'from_state': as_text(old_value),
+        'to_state': as_text(new_value),
         'reason': reason,
         'allowed_from': allowed_from,
         'allowed_targets': allowed_targets,
@@ -108,7 +105,7 @@ def _violation(meta_object: Any, field: str, old_value: Any, new_value: Any,
 def _evaluate(meta_object: Any, rules: List[Any], field: str,
               old_value: Any, new_value: Any) -> Optional[Dict[str, Any]]:
     def rule_field(rule: Any) -> str:
-        return _text(getattr(rule, 'state_field', ''))
+        return as_text(getattr(rule, 'state_field', ''))
 
     def from_list(rule: Any) -> List[str]:
         return [_norm_state(x) for x in (getattr(rule, 'from_states', None) or [])]
@@ -120,7 +117,7 @@ def _evaluate(meta_object: Any, rules: List[Any], field: str,
     matched = [r for r in field_rules
                if _norm_state(getattr(r, 'to_state', '')) == new_text]
     allowed_targets = sorted({
-        _text(getattr(r, 'to_state', ''))
+        as_text(getattr(r, 'to_state', ''))
         for r in field_rules
         if not from_list(r) or old_text in from_list(r)
     })
@@ -162,13 +159,13 @@ def _fallback_task_machine(meta_object: Any, old_record: Optional[Dict[str, Any]
     try:
         check_meta_object_status_update(meta_object, old_record, changes)
     except TaskTransitionError as error:
-        old_status = _text((old_record or {}).get(DEFAULT_STATE_FIELD))
-        new_status = _text((changes or {}).get(DEFAULT_STATE_FIELD))
+        old_status = as_text((old_record or {}).get(DEFAULT_STATE_FIELD))
+        new_status = as_text((changes or {}).get(DEFAULT_STATE_FIELD))
         violation = {
             'field_name': DEFAULT_STATE_FIELD,
             'rule': ERROR_RULE,
             'message': str(error),
-            'object_type': _text(getattr(meta_object, 'id', '')),
+            'object_type': as_text(getattr(meta_object, 'id', '')),
             'from_state': old_status,
             'to_state': new_status,
             'reason': 'task_state_machine',
@@ -220,7 +217,7 @@ def check_declared_state_transition(meta_object: Any,
             continue
         old_value = old_record.get(field)
         new_value = changes.get(field)
-        if old_value is None or _text(old_value) == '':
+        if old_value is None or as_text(old_value) == '':
             continue
         if _norm_state(old_value) == _norm_state(new_value):
             continue

@@ -29,7 +29,7 @@ from meta.core.decision_effect import build_effect_key
 from meta.core.task_control import TaskControlError, TaskNotFoundError, cancel_task
 from meta.core.task_idempotency import run_idempotent
 from meta.core.task_schema import TASK_TABLE
-from meta.core.coercion import now_iso as _now_iso, now_iso
+from meta.core.coercion import now_iso
 
 #: 可撤回的任务状态（审批在途）
 WITHDRAWABLE_STATES = frozenset({"waiting_approval"})

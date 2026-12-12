@@ -41,7 +41,7 @@ from meta.core.asset_rule_params import (  # noqa: E402
     PARAM_SERIAL_STRICT_LOCATION,
     PARAMETERS,
 )
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 MIGRATION_CODES = (
     PARAM_SERIAL_BLANK_ISSUE_MODE,

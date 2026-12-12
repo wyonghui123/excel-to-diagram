@@ -25,7 +25,7 @@ import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 MIGRATION_NAME = 'v359__asset_lifecycle_contract'
 

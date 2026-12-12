@@ -24,6 +24,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import as_text, as_int
 
 logger = logging.getLogger(__name__)
 
@@ -67,16 +68,7 @@ class BatchError(Exception):
 
 
 def _text(value: Any) -> str:
-    return '' if value is None else str(value).strip()
-
-
-def _as_int(value: Any) -> Optional[int]:
-    if _blank(value):
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
+    return as_text(value, strip=True)
 
 
 def _decimal(value: Any, field_name: str, rule: str) -> Optional[Decimal]:
@@ -119,7 +111,7 @@ class BatchService:
         old = dict(existing or {})
         merged = dict(old)
         merged.update(patch)
-        batch_id = _as_int(old.get('id'))
+        batch_id = as_int(old.get('id'))
 
         self._validate_identity(merged)
         self._validate_quantity(merged)
@@ -148,7 +140,7 @@ class BatchService:
         if batch_id is not None:
             item_group_code = self._item_group_code(merged.get('item_id'))
             self.validate_required_attributes(
-                _as_int(merged.get('tenant_id')) or 0, batch_id, item_group_code)
+                as_int(merged.get('tenant_id')) or 0, batch_id, item_group_code)
 
         return merged
 
@@ -188,10 +180,10 @@ class BatchService:
         if len(batch_no) > BATCH_NO_MAX_LENGTH:
             raise BatchError('批次号长度不能超过 %d。' % BATCH_NO_MAX_LENGTH,
                              field_name='batch_no', rule='BATCH_NO_REQUIRED')
-        if _as_int(merged.get('item_id')) is None:
+        if as_int(merged.get('item_id')) is None:
             raise BatchError('批次必须指定物料。',
                              field_name='item_id', rule='BATCH_ITEM_REQUIRED')
-        if _as_int(merged.get('org_id')) is None:
+        if as_int(merged.get('org_id')) is None:
             raise BatchError('批次必须指定库存组织。',
                              field_name='org_id', rule='BATCH_ORG_REQUIRED')
 
@@ -201,12 +193,12 @@ class BatchService:
             raise BatchError('批次数量必须大于 0。',
                              field_name='qty', rule='BATCH_QTY_INVALID')
 
-        uom_id = _as_int(merged.get('qty_uom_id'))
+        uom_id = as_int(merged.get('qty_uom_id'))
         if uom_id is None:
             raise BatchError('批次必须指定数量单位。',
                              field_name='qty_uom_id', rule='BATCH_UOM_REQUIRED')
 
-        item = self._load_item(_as_int(merged.get('item_id')))
+        item = self._load_item(as_int(merged.get('item_id')))
         if not item:
             return
         item_uom_group = self._uom_group(item.get('base_uom'))
@@ -261,7 +253,7 @@ class BatchService:
 
     def _validate_parent(self, merged: Dict[str, Any],
                          batch_id: Optional[int]) -> None:
-        parent_id = _as_int(merged.get('parent_batch_id'))
+        parent_id = as_int(merged.get('parent_batch_id'))
         if parent_id is None:
             return
         if batch_id is not None and parent_id == batch_id:
@@ -288,7 +280,7 @@ class BatchService:
                 raise BatchError(
                     '父批次链深度超过 %d。' % MAX_PARENT_DEPTH,
                     field_name='parent_batch_id', rule='BATCH_PARENT_CYCLE')
-            current = _as_int(parent.get('parent_batch_id'))
+            current = as_int(parent.get('parent_batch_id'))
 
     # ------------------------------------------------------------------
     # 查询辅助（可覆写注入）
@@ -312,10 +304,10 @@ class BatchService:
                          f'FROM {BATCH_TABLE} WHERE id = ? LIMIT 1', [batch_id])
 
     def _item_group_code(self, item_id: Any) -> Optional[str]:
-        item = self._load_item(_as_int(item_id))
+        item = self._load_item(as_int(item_id))
         if not item:
             return None
-        group_id = _as_int(item.get('item_group_id'))
+        group_id = as_int(item.get('item_group_id'))
         if group_id is None:
             return None
         row = self._row(f'SELECT code FROM {ITEM_GROUP_TABLE} '
@@ -323,10 +315,10 @@ class BatchService:
         return (row or {}).get('code')
 
     def _uom_group(self, uom_id: Any) -> Optional[int]:
-        uom = self._load_uom(_as_int(uom_id))
+        uom = self._load_uom(as_int(uom_id))
         if not uom:
             return None
-        return _as_int(uom.get('uom_group_id'))
+        return as_int(uom.get('uom_group_id'))
 
     def _present_attribute_ids(self, batch_id: Any,
                                attribute_ids: List[int]) -> set:
@@ -337,7 +329,7 @@ class BatchService:
             f'SELECT DISTINCT attribute_id FROM {VALUE_TABLE} '
             f'WHERE batch_id = ? AND attribute_id IN ({placeholders})',
             [batch_id, *attribute_ids]) or []
-        return {_as_int(row.get('attribute_id')) for row in rows}
+        return {as_int(row.get('attribute_id')) for row in rows}
 
     def _attribute_codes(self, attribute_ids: List[int]) -> List[str]:
         if not attribute_ids:
@@ -346,7 +338,7 @@ class BatchService:
         rows = self._query(
             f'SELECT id, code FROM {DEFINITION_TABLE} '
             f'WHERE id IN ({placeholders})', list(attribute_ids)) or []
-        codes = {_as_int(row.get('id')): row.get('code') for row in rows}
+        codes = {as_int(row.get('id')): row.get('code') for row in rows}
         return [codes.get(aid) or str(aid) for aid in attribute_ids]
 
     def _row(self, sql: str, params) -> Optional[Dict[str, Any]]:

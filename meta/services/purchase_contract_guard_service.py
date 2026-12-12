@@ -35,7 +35,7 @@ from meta.core.service_guard_base import DomainGuardError, ServiceGuard
 from meta.services.default_resolvers import apply_grouped_defaults, diff_defaults
 from meta.services.purchase_pricing_service import tier_unit_price
 from meta.core.guard_support import is_blank as _is_blank, as_status as _status
-from meta.core.coercion import as_float as _num, as_float
+from meta.core.coercion import as_float
 
 logger = logging.getLogger(__name__)
 

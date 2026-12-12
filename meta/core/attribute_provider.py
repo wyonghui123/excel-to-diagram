@@ -26,6 +26,7 @@ import threading
 import time
 from collections import OrderedDict
 from typing import Any, Dict, Iterable, List, Optional, Tuple
+from meta.core.coercion import as_int
 
 logger = logging.getLogger(__name__)
 
@@ -88,10 +89,7 @@ def _cache_put(key: Tuple, value: Dict[str, Any]) -> None:
 
 
 def _as_int(value: Any, default: int = 0) -> int:
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default
+    return as_int(value, default=default)
 
 
 def _value_of(row: Dict[str, Any]) -> Any:

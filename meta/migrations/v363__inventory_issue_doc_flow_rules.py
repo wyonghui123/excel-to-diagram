@@ -11,7 +11,7 @@ import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
-from meta.core.coercion import now_iso as _now, now_iso
+from meta.core.coercion import now_iso
 
 MIGRATION_NAME = 'v363__inventory_issue_doc_flow_rules'
 

@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from meta.core.event_names import MDM_OUTBOUND_VALIDATION_FAILED
+from meta.core.coercion import is_blank
 
 logger = logging.getLogger(__name__)
 
@@ -195,7 +196,7 @@ def _evaluate_rule(rule, record: Dict[str, Any], meta_obj, ds,
     value = record.get(column)
 
     if check == 'required':
-        return '必填字段为空' if _is_empty(value) else None
+        return '必填字段为空' if is_blank(value) else None
 
     if check == 'not_null_rate':
         # 整表聚合规则，单记录不适用
@@ -205,7 +206,7 @@ def _evaluate_rule(rule, record: Dict[str, Any], meta_obj, ds,
         return _check_unique(rule, record, meta_obj, ds)
 
     if check == 'regex':
-        if _is_empty(value):
+        if is_blank(value):
             return None
         pattern = (rule.params or {}).get('pattern')
         if re.fullmatch(str(pattern), str(value)) is None:
@@ -231,7 +232,7 @@ def _check_unique(rule, record: Dict[str, Any], meta_obj,
                   ds) -> Optional[str]:
     column = rule.db_column
     value = record.get(column)
-    if _is_empty(value):
+    if is_blank(value):
         return None
 
     conditions = ['{0} = ?'.format(column)]
@@ -256,8 +257,8 @@ def _check_unique(rule, record: Dict[str, Any], meta_obj,
 
 
 def _check_range(rule, value) -> Optional[str]:
-    if _is_empty(value) or not _is_number(value):
-        if _is_empty(value):
+    if is_blank(value) or not _is_number(value):
+        if is_blank(value):
             return None
         return '取值不是数值: {0}'.format(value)
 
@@ -275,7 +276,7 @@ def _check_range(rule, value) -> Optional[str]:
 
 
 def _check_enum(rule, value, meta_obj, ds) -> Optional[str]:
-    if _is_empty(value):
+    if is_blank(value):
         return None
     from meta.core.enum_resolver import get_enum_map
 
@@ -292,7 +293,7 @@ def _check_enum(rule, value, meta_obj, ds) -> Optional[str]:
 
 
 def _check_referential(rule, value, resolver, ds) -> Optional[str]:
-    if _is_empty(value):
+    if is_blank(value):
         return None
     target_meta = resolver((rule.params or {}).get('target_object'))
     if target_meta is None:
@@ -310,12 +311,12 @@ def _check_xref_snapshot(rule, record: Dict[str, Any], meta_obj, resolver,
                          ds) -> Optional[str]:
     params = rule.params or {}
     snapshot = record.get(rule.db_column)
-    if _is_empty(snapshot):
+    if is_blank(snapshot):
         return None
 
     _field_obj, item_column = _require_column(meta_obj, params.get('item_field'), rule.id)
     item_value = record.get(item_column)
-    if _is_empty(item_value):
+    if is_blank(item_value):
         return None
 
     target_meta = resolver(params.get('target_object'))
@@ -364,7 +365,7 @@ def _schema_required_violations(meta_obj,
         column = getattr(meta_field, 'db_column', '') or ''
         if not column:
             continue
-        if _is_empty(record.get(column)):
+        if is_blank(record.get(column)):
             violations.append(OutboundViolation(
                 source='schema',
                 rule_id='',
@@ -415,10 +416,6 @@ def _scalar(ds, sql: str, params) -> int:
         return int(value or 0)
     except (TypeError, ValueError):
         return 0
-
-
-def _is_empty(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def _is_number(value: Any) -> bool:

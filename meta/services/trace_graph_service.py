@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any, Dict, List, Optional
+from meta.core.coercion import as_text
 
 logger = logging.getLogger(__name__)
 
@@ -27,10 +28,6 @@ _COLUMNS = (
 )
 
 _LAYERS = ('execution', 'plan')
-
-
-def _text(value: Any) -> str:
-    return '' if value is None else str(value)
 
 
 class TraceGraphService:
@@ -62,13 +59,13 @@ class TraceGraphService:
             params.append(source_object_type)
         if source_object_id is not None:
             where.append('source_object_id = ?')
-            params.append(_text(source_object_id))
+            params.append(as_text(source_object_id))
         if target_object_type:
             where.append('target_object_type = ?')
             params.append(target_object_type)
         if target_object_id is not None:
             where.append('target_object_id = ?')
-            params.append(_text(target_object_id))
+            params.append(as_text(target_object_id))
         if layer:
             if layer not in _LAYERS:
                 raise ValueError('layer must be one of %s' % (_LAYERS,))
@@ -118,7 +115,7 @@ class TraceGraphService:
 
         depth_limit = max(1, min(int(max_depth), 10))
         node_limit = max(1, min(int(max_nodes), 1000))
-        start = (object_type, _text(object_id))
+        start = (object_type, as_text(object_id))
 
         nodes: Dict[tuple, Dict[str, Any]] = {
             start: {'object_type': object_type, 'object_id': start[1], 'depth': 0}

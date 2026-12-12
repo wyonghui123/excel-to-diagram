@@ -84,7 +84,7 @@ from meta.core.case_kernel.lifecycle import (
     next_stage,
     requires_approval,
 )
-from meta.core.coercion import now_str, now_str as _now
+from meta.core.coercion import now_str
 from meta.core.event_names import (
     CASE_ACTION_APPROVED,
     CASE_ACTION_EXECUTED,

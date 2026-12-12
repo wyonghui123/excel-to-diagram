@@ -15,7 +15,7 @@
 import sqlite3
 from datetime import datetime
 from typing import Any, Dict, List, Optional
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 TABLE = 'holds'
 ACTIVE_PREDICATE = 'released_at IS NULL'

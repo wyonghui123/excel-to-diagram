@@ -18,7 +18,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 from meta.core.notification_rule_evaluator import (
     NotificationDecision, evaluate,
 )
-from meta.core.coercion import as_int as _to_int, as_int
+from meta.core.coercion import as_int
 
 logger = logging.getLogger(__name__)
 

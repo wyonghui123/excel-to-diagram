@@ -19,6 +19,7 @@ from meta.core.meta_repository import MetaRepository
 from meta.core.metadata_resolver import MetadataResolver
 from datetime import datetime
 from typing import Any, Dict, List, Optional
+from meta.core.coercion import as_int
 
 GROUP_TABLE = MetadataResolver.table_name('task_group', 'task_groups')
 EXECUTOR_TYPES = ('user', 'team', 'device')
@@ -42,12 +43,7 @@ GROUP_RESOURCE_NOT_ALLOWED = 'TASK_GROUP_RESOURCE_NOT_ALLOWED'
 
 
 def _to_int(value: Any) -> int:
-    if value is None or value == '':
-        return 0
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 0
+    return as_int(value, default=0)
 
 
 class TaskGroupError(ValueError):

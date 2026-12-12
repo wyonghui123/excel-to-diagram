@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, List, Optional
 
 from meta.core.doc_flow_attach import attach_edge
 from meta.services.document_number_service import DocumentNumberError, DocumentNumberService
@@ -35,6 +35,7 @@ from meta.services.inventory_issue_service import (
     STATUS_DRAFT,
 )
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import as_float
 
 logger = logging.getLogger(__name__)
 
@@ -56,10 +57,7 @@ ISSUE_TYPE_MIXED = 'other_issue'
 
 
 def _num(value: Any) -> float:
-    try:
-        return float(value or 0)
-    except (TypeError, ValueError):
-        return 0.0
+    return as_float(value, default=0.0)
 
 
 def _day(value: Any) -> str:

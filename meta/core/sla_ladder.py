@@ -31,7 +31,7 @@ from typing import Any, Dict, List
 from meta.core.task_sla import (
     ACTIVE_STAGES, ON_BREACH_ACTIONS, SLA_TABLE, evaluate_sla, list_slas,
 )
-from meta.core.coercion import now_iso as _now_iso, now_iso
+from meta.core.coercion import now_iso
 
 # 梯级（0 = 未升级；单调递增）
 RUNG_NONE = 0

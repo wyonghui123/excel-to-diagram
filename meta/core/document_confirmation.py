@@ -24,6 +24,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Mapping, Optional, Sequence
+from meta.core.coercion import as_text
 
 logger = logging.getLogger(__name__)
 
@@ -48,10 +49,6 @@ class ConfirmationOutcome:
     work: Any = None
     replayed: bool = False
     payload: Dict[str, Any] = field(default_factory=dict)
-
-
-def _text(value: Any) -> str:
-    return '' if value is None else str(value)
 
 
 class Confirmation:
@@ -81,7 +78,7 @@ class Confirmation:
     ) -> None:
         self.ds = ds
         self.record_id = record_id
-        self.to_status = _text(to_status)
+        self.to_status = as_text(to_status)
         self.load = load
         self.status_field = status_field
         self.from_status = tuple(from_status) if from_status else None
@@ -102,7 +99,7 @@ class Confirmation:
     # ------------------------------------------------------------------ 主流程
     def run(self) -> ConfirmationOutcome:
         row = self.load()
-        current = _text(row.get(self.status_field))
+        current = as_text(row.get(self.status_field))
 
         if current == self.to_status:
             if self.replay is None:

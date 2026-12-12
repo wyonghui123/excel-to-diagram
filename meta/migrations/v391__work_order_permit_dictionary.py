@@ -21,7 +21,7 @@
 
 import sqlite3
 from pathlib import Path
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 MIGRATION_NAME = 'v391__work_order_permit_dictionary'
 

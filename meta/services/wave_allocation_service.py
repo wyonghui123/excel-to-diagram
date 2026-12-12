@@ -28,6 +28,7 @@ from meta.services.inventory_reservation_service import (
     InventoryReservationService,
 )
 from meta.services.stock_availability_service import pickable_balance_predicate
+from meta.core.coercion import as_int, as_float
 
 FEATURE_FLAG = 'ENABLE_WMS_WORK_EXECUTION'
 TASK_KIND_PICK = 'wms_pick'
@@ -57,21 +58,11 @@ WAVE_NO_AVAILABLE_BALANCE = 'WAVE_NO_AVAILABLE_BALANCE'
 
 
 def _to_int(value: Any) -> int:
-    if value is None or value == '':
-        return 0
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 0
+    return as_int(value, default=0)
 
 
 def _num(value: Any) -> float:
-    if value is None or value == '':
-        return 0.0
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return 0.0
+    return as_float(value, default=0.0)
 
 
 class WaveAllocationService:

@@ -50,7 +50,10 @@ from meta.core.line_matcher import available as line_available
 
 from meta.core.line_matcher import distribute
 
-from meta.core.coercion import is_blank, now_str, today_str, now_str as _now, today_str as _today
+from meta.core.coercion import (  # noqa: F401  (_now/_today 供同包模块再导出)
+    is_blank, now_str, today_str, as_int,
+    now_str as _now, today_str as _today,
+)
 
 from meta.core.doc_flow_attach import attach_edge
 
@@ -448,10 +451,7 @@ def qty_invoiceable(receipt_row: Dict[str, Any]) -> float:
     return max(qty, 0.0)
 
 def _int(value: Any) -> int:
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 0
+    return as_int(value, default=0)
 
 
 __all__ = [

@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.customer_invoice_service import CustomerInvoiceService
+from meta.core.coercion import is_blank
 
 logger = logging.getLogger(__name__)
 
@@ -55,10 +56,6 @@ SVC_INVOICE_TAX_REQUIRED = 'SVC_INVOICE_TAX_REQUIRED'
 SVC_INVOICE_FREIGHT_NOT_FOUND = 'SVC_INVOICE_FREIGHT_NOT_FOUND'
 SVC_INVOICE_FREIGHT_STATE = 'SVC_INVOICE_FREIGHT_STATE'
 SVC_INVOICE_LINE_TYPE_UNKNOWN = 'SVC_INVOICE_LINE_TYPE_UNKNOWN'
-
-
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def _money(value: Any) -> float:
@@ -152,7 +149,7 @@ class ServiceInvoiceService:
 
     def _party_of_account(self, account_id: Any) -> Optional[int]:
         """工单挂 customer_accounts，发票头挂 parties；跨表取 relation_id。"""
-        if _blank(account_id):
+        if is_blank(account_id):
             return None
         rows = self.ds.query(
             'SELECT relation_id FROM %s WHERE id = ?' % ACCOUNT_TABLE,
@@ -206,7 +203,7 @@ class ServiceInvoiceService:
     def _freight_line(self, work_order: Dict[str, Any],
                       payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         freight_order_id = payload.get('freight_order_id')
-        if _blank(freight_order_id):
+        if is_blank(freight_order_id):
             return None
         freight = self._freight_order(freight_order_id)
         if freight is None:
@@ -219,7 +216,7 @@ class ServiceInvoiceService:
                 % freight.get('status'), field_name='freight_order_id',
                 rule=SVC_INVOICE_FREIGHT_STATE)
         amount = payload.get('freight_amount')
-        amount = _money(freight.get('total_amount') if _blank(amount) else amount)
+        amount = _money(freight.get('total_amount') if is_blank(amount) else amount)
         if amount <= 0:
             return None
         line = dict(self._line_defaults(payload), **{
@@ -236,7 +233,7 @@ class ServiceInvoiceService:
     def _line_defaults(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """发票行必填口径：计量单位 / 税码 / 税率由调用方显式给出（fail-closed）。"""
         for field in ('uom_id', 'tax_code_id', 'tax_rate_percent'):
-            if _blank(payload.get(field)):
+            if is_blank(payload.get(field)):
                 raise ServiceInvoiceError(
                     '服务开票必须显式给出行默认 %s' % field, field_name=field,
                     rule=SVC_INVOICE_TAX_REQUIRED)
@@ -258,7 +255,7 @@ class ServiceInvoiceService:
         """
         payload = dict(payload or {})
         work_order_id = payload.get('work_order_id')
-        if _blank(work_order_id):
+        if is_blank(work_order_id):
             raise ServiceInvoiceError(
                 '缺少工单', field_name='work_order_id',
                 rule=SVC_INVOICE_SOURCE_INVALID)
@@ -268,7 +265,7 @@ class ServiceInvoiceService:
                 '工单不存在或不可见（id=%s）' % work_order_id,
                 field_name='work_order_id',
                 rule=SVC_INVOICE_WORK_ORDER_NOT_FOUND)
-        if _blank(work_order.get('cost_finalized_at')):
+        if is_blank(work_order.get('cost_finalized_at')):
             raise ServiceInvoiceError(
                 '工单 %s 未终算，不能开票' % work_order.get('work_order_no'),
                 field_name='work_order_id',
@@ -301,7 +298,7 @@ class ServiceInvoiceService:
         customer_account_id = (payload.get('customer_account_id')
                                or self._party_of_account(
                                    work_order.get('customer_account_id')))
-        if _blank(customer_account_id):
+        if is_blank(customer_account_id):
             raise ServiceInvoiceError(
                 '工单 %s 缺少可开票客户' % work_order.get('work_order_no'),
                 field_name='customer_account_id',

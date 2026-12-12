@@ -20,7 +20,7 @@ from meta.core.approval_meta_loader import get_approval_meta
 from meta.core.models import registry
 from meta.core.rule_predicate import OPERATOR_ALIASES, normalize_operator
 from meta.core.guard_support import is_blank as _blank
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 logger = logging.getLogger(__name__)
 

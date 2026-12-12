@@ -35,7 +35,7 @@ from meta.services.internal_opportunity_service import (
     evaluate_candidate,
     get_opportunity,
 )
-from meta.core.coercion import now_iso as _now, now_iso
+from meta.core.coercion import now_iso
 
 TABLE = 'gig_assignments'
 EVENT_APP_ID = 'platform'

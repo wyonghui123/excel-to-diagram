@@ -39,7 +39,7 @@ from meta.services.external_worker_account_service import (
     _tenant_scoped_execute,
     _tenant_scoped_query,
 )
-from meta.core.coercion import now_iso as _now, now_iso
+from meta.core.coercion import now_iso
 
 TABLE = 'process_instances'
 EVENT_APP_ID = 'platform'

@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.action_kernel import inject_user_context
 from meta.core.doc_transform import transform
 from meta.core.line_items import LineItems
-from meta.core.coercion import today_str as _today, today_str
+from meta.core.coercion import today_str
 
 logger = logging.getLogger(__name__)
 

@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.doc_flow_schema import POOL_PURCHASE_CONTRACT
 from meta.core.guard_support import is_blank as _blank
-from meta.core.coercion import as_float as _num, as_float
+from meta.core.coercion import as_float
 
 logger = logging.getLogger(__name__)
 

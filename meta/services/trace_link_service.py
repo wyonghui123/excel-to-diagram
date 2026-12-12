@@ -13,7 +13,7 @@
 
 from datetime import datetime
 from meta.core.guard_support import is_blank as _blank
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 SERIAL_LINK_TABLE = 'document_serial_links'
 HU_LINK_TABLE = 'document_hu_links'

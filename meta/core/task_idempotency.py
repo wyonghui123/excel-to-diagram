@@ -30,7 +30,7 @@ from typing import Any, Callable, Dict, Optional
 from meta.core.models import (
     FieldType, IndexSource, MetaField, MetaIndex, MetaObject,
 )
-from meta.core.coercion import now_iso as _now_iso, now_iso
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 

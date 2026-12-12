@@ -22,6 +22,7 @@ from meta.services.batch_service import (
     BatchService,
 )
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import as_int
 
 logger = logging.getLogger(__name__)
 
@@ -50,15 +51,6 @@ class BatchNotFoundError(BatchError):
         super().__init__(message, field_name=field_name, rule='BATCH_NOT_FOUND')
 
 
-def _as_int(value: Any) -> Optional[int]:
-    if _blank(value):
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
-
-
 class BatchWriteService:
     """批次写入（建批 / 解析）服务。"""
 
@@ -73,8 +65,8 @@ class BatchWriteService:
         """幂等建批：已存在返回既有记录；否则校验后插入。"""
         data = dict(payload or {})
         previous = dict(old or {})
-        item_id = _as_int(data.get('item_id') or previous.get('item_id'))
-        org_id = _as_int(data.get('org_id') or previous.get('org_id'))
+        item_id = as_int(data.get('item_id') or previous.get('item_id'))
+        org_id = as_int(data.get('org_id') or previous.get('org_id'))
         batch_no = str(data.get('batch_no') or previous.get('batch_no') or '').strip()
 
         if _blank(data.get('qty_uom_id')) and item_id is not None:
@@ -116,7 +108,7 @@ class BatchWriteService:
     def resolve(self, item_id: Any, org_id: Any,
                 batch_no: Any) -> Optional[Dict[str, Any]]:
         """按 (item_id, org_id, batch_no) 解析批次；查无返回 None。"""
-        return self.find(_as_int(item_id), _as_int(org_id), batch_no)
+        return self.find(as_int(item_id), as_int(org_id), batch_no)
 
     def find(self, item_id: Any, org_id: Any,
              batch_no: Any) -> Optional[Dict[str, Any]]:
@@ -133,7 +125,7 @@ class BatchWriteService:
     # ------------------------------------------------------------------
     def base_uom_id(self, item_id: Any) -> Optional[int]:
         """物料基本单位 id（items.base_uom）。"""
-        item_id = _as_int(item_id)
+        item_id = as_int(item_id)
         if item_id is None:
             return None
         try:
@@ -142,10 +134,10 @@ class BatchWriteService:
                 [item_id])
         except Exception:  # noqa: BLE001 - 精简夹具缺列
             return None
-        return _as_int(rows[0].get('base_uom')) if rows else None
+        return as_int(rows[0].get('base_uom')) if rows else None
 
     def shelf_life_days(self, item_id: Any) -> Optional[int]:
-        item_id = _as_int(item_id)
+        item_id = as_int(item_id)
         if item_id is None:
             return None
         try:
@@ -154,7 +146,7 @@ class BatchWriteService:
                 [item_id])
         except Exception:  # noqa: BLE001 - 精简夹具缺列
             return None
-        return _as_int(rows[0].get('shelf_life_days')) if rows else None
+        return as_int(rows[0].get('shelf_life_days')) if rows else None
 
     def derived_expiry(self, item_id: Any, produced_at: Any) -> Optional[str]:
         """按物料保质期派生效期（ISO 字符串）；无法派生返回 None。"""

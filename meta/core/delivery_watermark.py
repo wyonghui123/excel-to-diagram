@@ -14,6 +14,7 @@
 
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
+from meta.core.coercion import as_int
 
 # 返回状态闭集
 STATUS_OK = 'ok'
@@ -95,7 +96,7 @@ def resolve_watermark(object_type: str, connection_id: int, *,
 
     rows = _query_delivered(ds, table_name, version_column,
                             object_type, result.connection_id)
-    versions = [v for v in (_as_int(row.get('version')) for row in rows)
+    versions = [v for v in (as_int(row.get('version')) for row in rows)
                 if v is not None]
     if versions:
         result.synced_version = max(versions)
@@ -148,7 +149,7 @@ def _fill_blocking(ds, table_name: str, version_column: str,
     except Exception:
         count_rows = []
     if count_rows:
-        result.blocking_count = _as_int(count_rows[0].get('n')) or 0
+        result.blocking_count = as_int(count_rows[0].get('n')) or 0
 
     try:
         rows = ds.query(
@@ -160,7 +161,7 @@ def _fill_blocking(ds, table_name: str, version_column: str,
         rows = []
 
     result.blocking_rows = [
-        {'id': row.get('id'), 'version': _as_int(row.get('version'))}
+        {'id': row.get('id'), 'version': as_int(row.get('version'))}
         for row in rows
     ]
     result.blocking_ids = [row['id'] for row in result.blocking_rows]
@@ -187,15 +188,6 @@ def _version_column(meta_obj) -> str:
             return ''
         return getattr(meta_field, 'db_column', '') or ''
     return ''
-
-
-def _as_int(value: Any) -> Optional[int]:
-    if value is None or value == '':
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _registry_get(object_type: str):

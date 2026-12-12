@@ -17,7 +17,7 @@ from typing import Any, Dict, Optional
 
 from meta.core import pii_crypto
 from meta.core.tenant_context import current_tenant_id
-from meta.core.coercion import is_blank as _is_blank, is_blank
+from meta.core.coercion import is_blank
 
 
 class PiiGuardError(Exception):

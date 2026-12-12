@@ -27,6 +27,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import as_text
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +70,7 @@ class WorkDefinitionError(Exception):
 
 
 def _text(value: Any) -> str:
-    return '' if value is None else str(value).strip()
+    return as_text(value, strip=True)
 
 
 def _status(value: Any) -> str:

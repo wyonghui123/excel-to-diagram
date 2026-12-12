@@ -25,7 +25,7 @@ from meta.core.fulfillment_source_profile import (
 )
 from meta.core.sql_columns import existing_columns, filter_columns
 from meta.core.guard_support import is_empty as _blank
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 logger = logging.getLogger(__name__)
 

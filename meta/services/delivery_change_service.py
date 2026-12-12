@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 DELIVERY_TABLE = 'deliveries'
 DELIVERY_LINE_TABLE = 'delivery_lines'

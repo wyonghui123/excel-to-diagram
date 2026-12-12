@@ -19,6 +19,7 @@ import logging
 from typing import Any, Dict, Optional
 
 from meta.core.models_enums import ObjectType
+from meta.core.coercion import as_int, as_bool
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +76,7 @@ class AttributeLintService:
         usage_class = (data.get('usage_class') or 'descriptive').strip()
         status = (data.get('status') or 'active').strip()
         data_type = (data.get('data_type') or 'string').strip()
-        is_configurable = _as_bool(data.get('is_configurable'))
+        is_configurable = as_bool(data.get('is_configurable'))
 
         # L1 / L7 命名空间：平台层不得与字段重名；租户层不得占用平台层编码
         if tenant_id == 0:
@@ -227,15 +228,6 @@ class AttributeLintService:
 
 
 def _as_int(value: Any, default: int = 0) -> int:
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default
+    return as_int(value, default=default)
 
 
-def _as_bool(value: Any) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        return value.strip().lower() in ('1', 'true', 'yes', 'y')
-    return bool(value)

@@ -42,6 +42,7 @@ from meta.core.derived_rollup import (
     recompute_all as rollup_recompute_all,
 )
 from meta.core.guard_support import is_empty as _blank
+from meta.core.coercion import as_float
 
 logger = logging.getLogger(__name__)
 
@@ -83,10 +84,7 @@ FULFILLMENT_FIELD = 'fulfillment_status'
 
 
 def _num(value: Any) -> float:
-    try:
-        return float(value or 0)
-    except (TypeError, ValueError):
-        return 0.0
+    return as_float(value, default=0.0)
 
 
 class PurchaseOrderFulfillmentService:

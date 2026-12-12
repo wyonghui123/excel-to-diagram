@@ -35,6 +35,7 @@ from meta.services.consignment_service import (
     ConsignmentService,
 )
 from meta.services.stock_segment_service import StockSegmentService
+from meta.core.coercion import as_int
 
 logger = logging.getLogger(__name__)
 
@@ -55,12 +56,7 @@ _WRITE_ACTIONS = ('crud_create', 'crud_update')
 
 
 def _to_int(value: Any) -> int:
-    if value is None or value == '':
-        return 0
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 0
+    return as_int(value, default=0)
 
 
 class ConsignmentGuardInterceptor(Interceptor):

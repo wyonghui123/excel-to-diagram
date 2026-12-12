@@ -13,7 +13,7 @@
     同一阈值不重复提醒。
   · 每个租户独立扫描，调用方负责枚举租户；本模块不做跨租户聚合。
 """
-from datetime import date, datetime
+from datetime import date
 from typing import Any, Dict, List, Optional
 
 from meta.core.event_names import (
@@ -25,6 +25,7 @@ from meta.core.event_outbox import (
     build_dedupe_key,
     enqueue_event,
 )
+from meta.core.coercion import as_date
 
 TABLE = 'person_identifications'
 EVENT_APP_ID = 'platform'
@@ -32,18 +33,6 @@ EVENT_ENTITY = 'person_identification'
 
 #: 到期提醒阈值（天），只在这些边界各提醒一次
 EXPIRY_THRESHOLDS = (30, 60, 90)
-
-
-def _parse_date(value: Any) -> Optional[date]:
-    if value is None:
-        return None
-    text = str(value).strip()[:10]
-    if not text:
-        return None
-    try:
-        return datetime.strptime(text, '%Y-%m-%d').date()
-    except ValueError:
-        return None
 
 
 def _threshold_for(days_left: int) -> Optional[int]:
@@ -98,7 +87,7 @@ def expire_due_identifications(data_source, *, tenant_id: int,
     Returns:
         ``{'tenant_id', 'scanned', 'expired', 'expiring', 'expired_ids'}``
     """
-    as_of_date = _parse_date(as_of) or date.today()
+    as_of_date = as_date(as_of) or date.today()
     rows = data_source.find(
         TABLE,
         {'tenant_id': tenant_id, 'status': 'active'},
@@ -109,7 +98,7 @@ def expire_due_identifications(data_source, *, tenant_id: int,
     expiring_ids: List[Any] = []
 
     for row in rows:
-        expiry = _parse_date(row.get('expiry_date'))
+        expiry = as_date(row.get('expiry_date'))
         if expiry is None:
             continue
         scanned += 1

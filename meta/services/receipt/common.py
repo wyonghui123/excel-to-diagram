@@ -9,7 +9,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from meta.services.receipt.constants import _Q4
-from meta.core.coercion import now_str as _now
+from meta.core.coercion import now_str as _now  # noqa: F401  (供同包子模块再导出)
 
 
 def _table_name(entity: str, fallback: str) -> str:

@@ -28,8 +28,9 @@ import json
 import logging
 import os
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import as_bool
 
 logger = logging.getLogger(__name__)
 
@@ -200,7 +201,7 @@ class AutomationTaskService:
             'external_ref': external_ref or None,
             'status': 'CREATED',
             'payload': _json_payload(data.get('payload')),
-            'is_retryable': 1 if _truthy(data.get('is_retryable')) else 0,
+            'is_retryable': 1 if as_bool(data.get('is_retryable')) else 0,
             'attempt_count': 0,
             'source_ref': _text(data.get('source_ref')) or None,
             'note': _text(data.get('note')) or None,
@@ -280,7 +281,7 @@ class AutomationTaskService:
 
     def retry(self, task_id: Any) -> Dict[str, Any]:
         task = self._fetch_by_id(task_id)
-        if not _truthy(task.get('is_retryable')):
+        if not as_bool(task.get('is_retryable')):
             raise AutomationTaskError(
                 'AUTOMATION_TASK_NOT_RETRYABLE',
                 '任务不可重试（is_retryable=false）')
@@ -450,12 +451,6 @@ def _upper(value: Any) -> str:
 
 def _text(value: Any) -> str:
     return str(value).strip() if value is not None else ''
-
-
-def _truthy(value: Any) -> bool:
-    if isinstance(value, str):
-        return value.strip().lower() in ('1', 'true', 'yes', 'y')
-    return bool(value)
 
 
 def _as_int(value: Any) -> Any:

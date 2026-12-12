@@ -25,6 +25,7 @@ from meta.services.batch_selection_policy_service import (
     BatchSelectionPolicyError,
     BatchSelectionPolicyService,
 )
+from meta.core.coercion import as_float, as_int
 
 logger = logging.getLogger(__name__)
 
@@ -35,25 +36,12 @@ def _alignment_enabled() -> bool:
     return is_enabled('ENABLE_BATCH_SERIAL_HU_ALIGNMENT')
 
 
-def _as_int(value: Any) -> Optional[int]:
-    if value is None or value == '':
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
-
 BATCH_TABLE = 'batches'
 BAL_TABLE = MetadataResolver.table_name('inventory_balance', 'inventory_balances')
 
 
 def _num(value: Any) -> float:
-    if value is None or value == '':
-        return 0.0
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return 0.0
+    return as_float(value, default=0.0)
 
 
 def _policy_table() -> str:
@@ -234,12 +222,12 @@ class BatchSelectionService:
         """
         policy_days = rule.get('shelf_life_days')
         if not _alignment_enabled():
-            return _as_int(policy_days), None
+            return as_int(policy_days), None
         if policy_days is not None:
-            days = _as_int(policy_days) or 0
+            days = as_int(policy_days) or 0
             return (days, None) if days > 0 else (None, None)
         from meta.core.parameter_reader import read_parameter
-        param_days = _as_int(read_parameter(
+        param_days = as_int(read_parameter(
             self.ds, 'hu.batch.min_remaining_shelf_life_days', 0,
             org_id=org_id)) or 0
         return (None, param_days) if param_days > 0 else (None, None)

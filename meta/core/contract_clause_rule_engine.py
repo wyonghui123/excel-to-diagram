@@ -22,6 +22,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from meta.core import rule_predicate
 from meta.core.tenancy import PLATFORM_TENANT_ID
+from meta.core.coercion import as_bool
 
 logger = logging.getLogger(__name__)
 
@@ -72,12 +73,6 @@ class EffectiveClauseRule:
             'source_layer': self.source_layer,
             'overridden': self.overridden,
         }
-
-
-def _truthy(value: Any) -> bool:
-    if isinstance(value, str):
-        return value.strip().lower() in ('1', 'true', 'yes', 'y')
-    return bool(value)
 
 
 def _as_int(value: Any) -> Optional[int]:
@@ -155,7 +150,7 @@ def _parse_row(row: Mapping[str, Any],
         effective_to=(str(row.get('effective_to'))
                       if row.get('effective_to') else None),
         tenant_id=tenant_id,
-        enabled=_truthy(row.get('enabled')),
+        enabled=as_bool(row.get('enabled')),
         source_layer=source_layer,
         overridden=False,
     )
@@ -295,11 +290,11 @@ def match_rule(contract: Mapping[str, Any], rule: Any) -> Dict[str, Any]:
     if isinstance(actual, bool) or isinstance(when.get('value'), bool):
         # 与旧比较器口径对齐：bool 双方转 0/1 真值后再比较
         # （统一谓词不把 1 == True 视为相等）。
-        actual = 1 if _truthy(actual) else 0
+        actual = 1 if as_bool(actual) else 0
         condition = dict(condition)
         condition.pop('value_text', None)
         condition.pop('value_json', None)
-        condition['value_number'] = 1 if _truthy(when.get('value')) else 0
+        condition['value_number'] = 1 if as_bool(when.get('value')) else 0
     result = rule_predicate.evaluate({field: actual}, condition)
     outcome['conditions'] = result.explain
     outcome['matched'] = result.passed

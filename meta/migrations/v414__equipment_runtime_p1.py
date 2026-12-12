@@ -24,7 +24,7 @@ import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 MIGRATION_NAME = 'v414__equipment_runtime_p1'
 

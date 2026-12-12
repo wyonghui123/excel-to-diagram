@@ -42,6 +42,7 @@ from meta.services.strategic_contract_clause_triggers import (
     triggered_clause_codes,
 )
 from meta.services.strategic_contract_redline import diff as diff_text
+from meta.core.coercion import as_bool
 
 logger = logging.getLogger(__name__)
 
@@ -66,12 +67,6 @@ def _as_date(value: Any) -> Optional[date]:
     if isinstance(value, date):
         return value
     return date.fromisoformat(str(value)[:10])
-
-
-def _truthy(value: Any) -> bool:
-    if isinstance(value, str):
-        return value.strip().lower() in ('1', 'true', 'yes', 'y')
-    return bool(value)
 
 
 def _is_unique_conflict(error: Exception) -> bool:
@@ -356,7 +351,7 @@ class ContractPublishService:
             {'contract_id': contract_id, 'approval_status': status or 'missing'})
 
     def _gate_signature(self, contract: Dict[str, Any]) -> None:
-        if not _truthy(contract.get('is_signature_required')):
+        if not as_bool(contract.get('is_signature_required')):
             return
         rows_sql, rows_params = apply_tenant_scope(
             'SELECT status FROM signature_requests '

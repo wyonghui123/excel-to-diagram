@@ -16,7 +16,7 @@ import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
-from meta.core.coercion import as_int as _to_int, as_int
+from meta.core.coercion import as_int
 
 logger = logging.getLogger(__name__)
 

@@ -11,7 +11,7 @@ from typing import Any
 
 #: 宽松空判定复用 coercion 的单一实现（None / 纯空白串算空），
 #: 本模块只保留 `is_empty` 这一更严格语义，避免同名不同义。
-from meta.core.coercion import is_blank  # noqa: F401  (对外再导出)
+from meta.core.coercion import is_blank
 
 
 def is_empty(value: Any) -> bool:

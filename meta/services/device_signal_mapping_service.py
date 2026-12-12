@@ -20,6 +20,7 @@ from typing import Any, Dict, Optional
 
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.datasource import get_data_source
+from meta.core.coercion import as_int
 
 MAPPING_TABLE = MetadataResolver.table_name('device_signal_mapping', 'device_signal_mappings')
 CONNECTION_TABLE = MetadataResolver.table_name('integration_connection', 'integration_connection')
@@ -41,15 +42,6 @@ class DeviceMappingError(ValueError):
         self.status = status
         self.details = details or {}
         super().__init__('{0}: {1}'.format(code, message))
-
-
-def _as_int(value: Any) -> Optional[int]:
-    if value is None or value == '':
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
 
 
 class DeviceSignalMappingService:
@@ -94,7 +86,7 @@ class DeviceSignalMappingService:
         if connection_id is None:
             _CACHE.clear()
             return
-        target = _as_int(connection_id)
+        target = as_int(connection_id)
         for key in [k for k in _CACHE if k[0] == target]:
             _CACHE.pop(key, None)
 
@@ -102,7 +94,7 @@ class DeviceSignalMappingService:
     def validate(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """校验并归一化映射保存入参（M1–M4），返回可直接落库的字段子集。"""
         data = dict(payload or {})
-        connection_id = _as_int(data.get('connection_id'))
+        connection_id = as_int(data.get('connection_id'))
         if connection_id is None:
             raise DeviceMappingError(
                 'DEVICE_CONNECTION_DIRECTION_DENIED', '缺少 connection_id')
@@ -119,9 +111,9 @@ class DeviceSignalMappingService:
                 '未知 tag_kind：{0}'.format(data.get('tag_kind')),
                 details={'allowed': list(TAG_KINDS)})
 
-        equipment_id = _as_int(data.get('equipment_id'))
-        measuring_point_id = _as_int(data.get('measuring_point_id'))
-        resource_id = _as_int(data.get('resource_id'))
+        equipment_id = as_int(data.get('equipment_id'))
+        measuring_point_id = as_int(data.get('measuring_point_id'))
+        resource_id = as_int(data.get('resource_id'))
 
         # M1：至少一个归属目标
         if equipment_id is None and measuring_point_id is None and resource_id is None:
@@ -155,7 +147,7 @@ class DeviceSignalMappingService:
             'equipment_id': equipment_id,
             'measuring_point_id': measuring_point_id,
             'resource_id': resource_id,
-            'uom_id': _as_int(data.get('uom_id')),
+            'uom_id': as_int(data.get('uom_id')),
             'is_active': 1 if data.get('is_active', True) else 0,
             'note': data.get('note'),
         }

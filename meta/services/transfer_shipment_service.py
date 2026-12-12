@@ -37,7 +37,7 @@ from meta.core.delivery.lifecycle import (
 )
 from meta.core.delivery.line_rules import add_quantity, assign_line_nos
 from meta.core.guard_support import is_blank as _blank, as_status as _status
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 logger = logging.getLogger(__name__)
 

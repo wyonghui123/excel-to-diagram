@@ -24,7 +24,7 @@ from datetime import datetime
 from typing import Any, Dict, Optional
 
 from meta.services.attendance_schedule_generator import validate_assignment
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 # ---------------------------------------------------------------------------
 # 常量

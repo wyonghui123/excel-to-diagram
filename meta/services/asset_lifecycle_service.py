@@ -34,7 +34,7 @@ from meta.core.event_outbox import PublisherContract, enqueue_event
 from meta.core.asset_errors import AssetLifecycleError
 from meta.core.number_sequence_engine import NumberSequenceEngine
 from meta.services.control_parameter_service import ControlParameterResolver
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 logger = logging.getLogger(__name__)
 

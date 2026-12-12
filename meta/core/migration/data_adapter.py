@@ -21,7 +21,7 @@ from .artifacts import ArtifactStore
 from .errors import MigrationError
 from .profile import apply_rename, build_steps, derive_profile, load_profile
 from .protocol import MigrationPlan, StepResult, VerificationReport
-from meta.core.coercion import now_iso as _now_iso, now_iso
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 

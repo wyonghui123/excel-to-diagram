@@ -22,6 +22,7 @@ import logging
 from typing import Any, Dict, Optional
 
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.coercion import as_int
 
 logger = logging.getLogger(__name__)
 
@@ -48,12 +49,7 @@ class ConsignmentError(ValueError):
 
 
 def _to_int(value: Any) -> int:
-    if value is None or value == '':
-        return 0
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 0
+    return as_int(value, default=0)
 
 
 class ConsignmentService:

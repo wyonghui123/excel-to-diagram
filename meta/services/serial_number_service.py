@@ -15,7 +15,7 @@ import logging
 import sqlite3
 from typing import Any, Dict, List, Optional
 
-from meta.core.coercion import is_blank, now_str, now_str as _now
+from meta.core.coercion import is_blank, now_str, as_float
 from meta.core.document_status import (
     DOC_TYPE_RECEIPT as DOC_RECEIPT,
     DOC_TYPE_SHIPMENT as DOC_SHIPMENT,
@@ -188,10 +188,7 @@ class SerialNumberError(Exception):
 
 
 def _as_float(value: Any) -> float:
-    try:
-        return float(value or 0)
-    except (TypeError, ValueError):
-        return 0.0
+    return as_float(value, default=0.0)
 
 
 def normalize_serial_no(value: Any) -> str:

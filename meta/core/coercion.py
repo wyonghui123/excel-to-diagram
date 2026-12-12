@@ -80,11 +80,27 @@ def as_text(value: Any, *, strip: bool = False, default: str = '') -> str:
     return text.strip() if strip else text
 
 
+#: 字符串布尔真值白名单（大小写与首尾空白不敏感）
+TRUE_TOKENS = ('1', 'true', 'yes', 'y')
+
+
+def as_bool(value: Any) -> bool:
+    """布尔归一：字符串按白名单 ``1/true/yes/y`` 判真，其余字符串判假。
+
+    非字符串走 ``bool(value)``；``None`` 判假，``0`` / ``False`` 判假。
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in TRUE_TOKENS
+    return bool(value)
+
+
 def as_date(value: Any, default: Optional[date] = None) -> Optional[date]:
     """宽松解析日期；空值或不可解析时返回 ``default``（默认 None）。
 
-    口径: ``datetime`` / ``date`` 直接取日期部分；字符串只取前 10 位按
-    ISO ``YYYY-MM-DD`` 解析，容忍带时间的写法（``2026-01-02 03:04:05``）。
+    口径: ``datetime`` / ``date`` 直接取日期部分；字符串只接受严格的 10 位
+    ``YYYY-MM-DD``（容忍带时间的写法时取前 10 位），不做宽松的 8 位基本格式解析。
     """
     if is_blank(value):
         return default
@@ -92,8 +108,11 @@ def as_date(value: Any, default: Optional[date] = None) -> Optional[date]:
         return value.date()
     if isinstance(value, date):
         return value
+    text = str(value).strip()[:10]
+    if len(text) != 10:  # 只认 10 位 YYYY-MM-DD，拒绝 8 位基本格式等宽松写法
+        return default
     try:
-        return date.fromisoformat(str(value).strip()[:10])
+        return date.fromisoformat(text)
     except (TypeError, ValueError):
         return default
 
@@ -116,8 +135,8 @@ def nearly_equal(left: Any, right: Any, tolerance: Any = EPSILON) -> bool:
 
 
 __all__ = [
-    'TIME_FORMAT', 'DATE_FORMAT', 'EPSILON',
+    'TIME_FORMAT', 'DATE_FORMAT', 'EPSILON', 'TRUE_TOKENS',
     'now_str', 'now_iso', 'today_str',
-    'is_blank', 'as_float', 'as_int', 'as_decimal', 'as_text',
+    'is_blank', 'as_float', 'as_int', 'as_decimal', 'as_text', 'as_bool',
     'as_date', 'nearly_equal',
 ]

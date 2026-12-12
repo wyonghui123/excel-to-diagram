@@ -38,7 +38,7 @@ from meta.core.state_action import apply_state
 from meta.core.transition_engine import select_transition
 from meta.services.document_number_service import DocumentNumberService
 from meta.core.guard_support import is_empty as _blank
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 logger = logging.getLogger(__name__)
 

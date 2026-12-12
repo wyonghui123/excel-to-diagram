@@ -21,7 +21,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.declaration_loader import load_declaration
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 # 周期类型
 PERIOD_TYPE_MONTHLY = 'MONTHLY'

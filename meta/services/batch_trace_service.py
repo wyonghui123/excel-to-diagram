@@ -9,6 +9,7 @@
 """
 
 from typing import Any, Dict, List, Optional
+from meta.core.coercion import as_int
 
 
 def _table(entity: str, fallback: str) -> str:
@@ -17,10 +18,7 @@ def _table(entity: str, fallback: str) -> str:
 
 
 def _as_int(value: Any) -> int:
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 0
+    return as_int(value, default=0)
 
 
 class BatchTraceService:

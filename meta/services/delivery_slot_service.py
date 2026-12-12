@@ -14,7 +14,7 @@
 
 from datetime import datetime
 from typing import Any, Dict, Optional
-from meta.core.coercion import now_str as _now_text, now_str
+from meta.core.coercion import now_str
 
 SLOT_TABLE = 'delivery_slots'
 

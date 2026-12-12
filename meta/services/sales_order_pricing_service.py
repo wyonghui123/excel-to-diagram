@@ -35,7 +35,7 @@ from meta.services.pricing_determination_service import (
     _date_key,
 )
 from meta.services.sales_order_amount_service import SalesOrderAmountService
-from meta.core.coercion import as_float as _num, as_float
+from meta.core.coercion import as_float
 
 logger = logging.getLogger(__name__)
 

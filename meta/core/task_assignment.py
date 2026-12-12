@@ -34,7 +34,7 @@ from meta.core.task_schema import TASK_TABLE
 from meta.core.task_state_machine import (
     TransitionContext, evaluate_transition, require_transition,
 )
-from meta.core.coercion import now_iso as _now_iso, now_iso
+from meta.core.coercion import now_iso
 
 # 本轮开启 / 关闸的策略（§13 R5：先上 direct/claim，其余按数据成熟度逐级开）
 ENABLED_POLICIES = ("direct", "claim")

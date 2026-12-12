@@ -73,7 +73,7 @@ from meta.core.asset_rule_params import (
     PARAM_REQUIRE_SPARE_RESERVATION,
     typed_default,
 )
-from meta.core.coercion import as_float, now_str, now_str as _now, as_float as _num
+from meta.core.coercion import as_float, now_str, now_str as _now  # noqa: F401  (_now 供同包模块再导出)
 from meta.core.change_event_emitter import ChangeEventEmitter
 from meta.core.hook_registry import get_hook
 from meta.core.child_task import ensure_task

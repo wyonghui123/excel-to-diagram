@@ -16,6 +16,7 @@ from typing import Any, Dict
 from meta.core.metadata_resolver import MetadataResolver
 
 from .base import SignatureTarget
+from meta.core.coercion import as_bool
 
 NAME = 'contract'
 TABLE = MetadataResolver.table_name('contract', 'contracts')
@@ -24,12 +25,6 @@ VERSION_TABLE = MetadataResolver.table_name('contract_version', 'contract_versio
 #: 可发起签署的状态（未发布、未终结）
 _SIGNABLE_STATUS = frozenset({'draft', 'pending', 'draft_amendment'})
 _VERSION_PENDING = 'pending'
-
-
-def _truthy(value: Any) -> bool:
-    if isinstance(value, str):
-        return value.strip().lower() in ('1', 'true', 'yes', 'y')
-    return bool(value)
 
 
 class StrategicContractTarget(SignatureTarget):
@@ -44,7 +39,7 @@ class StrategicContractTarget(SignatureTarget):
             return False
         if str(row.get('status') or '') not in _SIGNABLE_STATUS:
             return False
-        return _truthy(row.get('is_signature_required'))
+        return as_bool(row.get('is_signature_required'))
 
     def on_completed(self, ds, bo_id: int, request: Dict[str, Any], *,
                      tenant_id: int) -> None:

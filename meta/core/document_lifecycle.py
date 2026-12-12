@@ -38,6 +38,7 @@ from meta.core.posting_primitives import (
     build_entries,
 )
 from meta.core.state_machine_guard import check_declared_state_transition
+from meta.core.coercion import as_text
 
 # 9 步名称（对外契约，测试与调用方按此判断失败位置）
 STEP_LOAD = 'load'
@@ -55,30 +56,26 @@ STEPS = (STEP_LOAD, STEP_VALIDATE, STEP_GUARD, STEP_COMPUTE, STEP_POST,
 _PLACEHOLDER_RE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)\}")
 
 
-def _text(value: Any) -> str:
-    return '' if value is None else str(value)
-
-
 def _level_of(issue: Any) -> str:
     """把钩子/规则返回的问题对象归一化为 ERROR / WARN。"""
     if isinstance(issue, Mapping):
         level = issue.get('level') or issue.get('severity') or ''
     else:
         level = getattr(issue, 'level', None) or getattr(issue, 'severity', '')
-    value = _text(getattr(level, 'value', level)).lower()
+    value = as_text(getattr(level, 'value', level)).lower()
     return 'ERROR' if value in ('error', 'fatal', 'critical') else 'WARN'
 
 
 def _message_of(issue: Any) -> str:
     if isinstance(issue, Mapping):
-        return _text(issue.get('message') or issue)
-    return _text(getattr(issue, 'message', '') or issue)
+        return as_text(issue.get('message') or issue)
+    return as_text(getattr(issue, 'message', '') or issue)
 
 
 def _domain_code(exc: Exception, default: str) -> str:
     """领域异常的错误码透传：优先 `rule` / `code` 属性，缺省回落到通用码。"""
     code = getattr(exc, 'rule', None) or getattr(exc, 'code', None)
-    return _text(code) or default
+    return as_text(code) or default
 
 
 @dataclass
@@ -200,7 +197,7 @@ class DocumentLifecycleService:
         except Exception as exc:  # noqa: BLE001 - 未声明 document: 段
             raise _StepFailure(STEP_LOAD, 'LOAD_NO_PROFILE', str(exc)) from exc
 
-        table = _text(getattr(obj, 'table_name', '')) or bo
+        table = as_text(getattr(obj, 'table_name', '')) or bo
         header = self.ds.find_by_id(table, header_id)
         if not header:
             raise _StepFailure(STEP_LOAD, 'LOAD_NOT_FOUND',
@@ -208,7 +205,7 @@ class DocumentLifecycleService:
         lines: List[Dict[str, Any]] = []
         if profile.line_object:
             line_obj = registry.get(profile.line_object)
-            line_table = _text(getattr(line_obj, 'table_name', '')) \
+            line_table = as_text(getattr(line_obj, 'table_name', '')) \
                 or profile.line_object
             parent_field = profile.line_parent_field or '{0}_id'.format(bo)
             lines = list(self.ds.find(
@@ -258,11 +255,11 @@ class DocumentLifecycleService:
     def _guard(self, obj: Any, profile: Any, header: Dict[str, Any],
                actor: str, trace_id: str, result: LifecycleResult) -> None:
         target = self._target_state(profile)
-        state_field = _text(getattr(profile, 'state_field', ''))
+        state_field = as_text(getattr(profile, 'state_field', ''))
         if not target or not state_field:
             return
         current = header.get(state_field)
-        if _text(current) == _text(target):
+        if as_text(current) == as_text(target):
             return
         try:
             check_declared_state_transition(
@@ -354,15 +351,15 @@ class DocumentLifecycleService:
     def _transition(self, obj: Any, profile: Any, header: Dict[str, Any],
                     original: Dict[str, Any], header_id: Any, actor: str,
                     trace_id: str, result: LifecycleResult) -> Dict[str, Any]:
-        state_field = _text(getattr(profile, 'state_field', ''))
+        state_field = as_text(getattr(profile, 'state_field', ''))
         target = self._target_state(profile)
         changes = {key: value for key, value in header.items()
                    if key in original and original.get(key) != value}
-        if target and state_field and _text(header.get(state_field)) != target:
+        if target and state_field and as_text(header.get(state_field)) != target:
             changes[state_field] = target
         if not changes:
             return changes
-        table = _text(getattr(obj, 'table_name', '')) or obj.id
+        table = as_text(getattr(obj, 'table_name', '')) or obj.id
         if not self.ds.update(table, header_id, changes):
             raise _StepFailure(STEP_TRANSITION, 'TRANSITION_WRITE_FAILED',
                                '{0}#{1} 状态/计算字段回写失败'.format(obj.id,
@@ -394,7 +391,7 @@ class DocumentLifecycleService:
                 raise _StepFailure(STEP_EDGES, 'EDGES_RULE_ERROR',
                                    str(exc)) from exc
             result.edge_rules = [
-                _text(rule.get('rule_id') or rule.get('id'))
+                as_text(rule.get('rule_id') or rule.get('id'))
                 for rule in rules if isinstance(rule, Mapping)]
 
     # ── 8 snapshot ─────────────────────────────────────────────────────
@@ -431,7 +428,7 @@ class DocumentLifecycleService:
 
     @staticmethod
     def _target_state(profile: Any) -> str:
-        return _text(getattr(profile, 'posting_state', ''))
+        return as_text(getattr(profile, 'posting_state', ''))
 
     def _engine(self) -> Any:
         if self._rule_engine is None:
@@ -463,7 +460,7 @@ class DocumentLifecycleService:
     @staticmethod
     def _event_key(posting_decl: Mapping[str, Any], header: Mapping[str, Any],
                    bo: str) -> str:
-        template = _text(posting_decl.get('event_key'))
+        template = as_text(posting_decl.get('event_key'))
 
         def replace(match: re.Match) -> str:
             value: Any = header

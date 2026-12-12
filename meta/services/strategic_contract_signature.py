@@ -28,6 +28,7 @@ from meta.core.contract_errors import ContractError, ContractErrorCode
 from meta.services.signature import service as signature_service
 from meta.services.signature.service import SignatureError
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.coercion import as_bool
 
 logger = logging.getLogger(__name__)
 
@@ -42,12 +43,6 @@ VERSION_PUBLISHED = 'published'
 
 #: 可发起签署的合同状态（未发布、未终结）
 SIGNABLE_STATUSES = frozenset({STATUS_PENDING})
-
-
-def _truthy(value: Any) -> bool:
-    if isinstance(value, str):
-        return value.strip().lower() in ('1', 'true', 'yes', 'y')
-    return bool(value)
 
 
 def _row_get(row: Any, key: str, default: Any = None) -> Any:
@@ -85,7 +80,7 @@ class ContractSignatureService:
         """创建签署请求；返回 ``{contract_id, version_id, skipped, ...}``。"""
         contract = self._load_contract(contract_id)
 
-        if not _truthy(_row_get(contract, 'is_signature_required')):
+        if not as_bool(_row_get(contract, 'is_signature_required')):
             return {
                 'contract_id': contract_id,
                 'version_id': _row_get(contract, 'current_version_id'),

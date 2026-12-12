@@ -35,7 +35,7 @@ from meta.core.notification_contract import (  # noqa: F401
     RECIPIENT_KINDS,
     SUPPRESS_REASONS,
 )
-from meta.core.coercion import as_int as _to_int, as_int
+from meta.core.coercion import as_int
 
 
 def _rule_type_of(rule: Any) -> str:

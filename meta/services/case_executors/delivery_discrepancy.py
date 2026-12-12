@@ -21,7 +21,7 @@ from meta.core.case_kernel.executors import (
     register_case_executor,
     registered_action_codes,
 )
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 CASE_TYPE_CODE = 'DELIVERY_DISCREPANCY'
 

@@ -24,7 +24,7 @@
 
 from datetime import date, datetime
 from typing import Any, Callable, Dict, List, Optional, Tuple
-from meta.core.coercion import as_float as _num, as_float
+from meta.core.coercion import as_float
 
 _EMPTY_VALUES = (None, "", 0, "0")
 

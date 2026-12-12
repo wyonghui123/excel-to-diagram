@@ -22,7 +22,8 @@ schema 结构::
 from __future__ import annotations
 
 import re
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from meta.core.coercion import is_blank
 
 _STRING_TYPES = ('string', 'text')
 _DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
@@ -56,10 +57,10 @@ def validate(payload: Any, schema: Any, *,
         declared = str(spec.get('type') or 'string').strip().lower()
         value = payload.get(key)
 
-        if _is_empty(value) and 'default' in spec:
+        if is_blank(value) and 'default' in spec:
             value = spec.get('default')
 
-        if _is_empty(value):
+        if is_blank(value):
             if _required(spec, payload):
                 errors.append(_error(key, 'required', '{0} 必填'.format(_label(spec, key))))
             continue
@@ -99,10 +100,6 @@ def _field_specs(schema: Any) -> List[Dict[str, Any]]:
     return []
 
 
-def _is_empty(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
-
-
 def _label(spec: Dict[str, Any], key: str) -> str:
     return str(spec.get('label') or key)
 
@@ -127,7 +124,7 @@ def _required(spec: Dict[str, Any], payload: Dict[str, Any]) -> bool:
         return str(actual) == str(condition.get('equals'))
     if 'in' in condition:
         return actual in (condition.get('in') or [])
-    return not _is_empty(actual)
+    return not is_blank(actual)
 
 
 def _coerce(key: str, value: Any, declared: str, spec: Dict[str, Any],

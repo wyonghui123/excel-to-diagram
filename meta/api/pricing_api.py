@@ -52,7 +52,7 @@ from meta.core.lookup_resolver import (
 from meta.services.allocation_service import AllocationError
 from meta.services.auth_middleware import login_required
 from meta.services.pricing_service import PricingError, PricingService
-from meta.core.coercion import is_blank as _is_blank, is_blank
+from meta.core.coercion import is_blank as _is_blank, is_blank  # noqa: F401  (供 api 模块再导出)
 
 logger = logging.getLogger(__name__)
 

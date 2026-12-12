@@ -29,7 +29,7 @@ from meta.services.quality_rollup import (
     recompute_batch_quality,
     set_batch_serials_status,
 )
-from meta.core.coercion import now_str as _now, today_str as _today, now_str, today_str
+from meta.core.coercion import now_str, today_str
 
 logger = logging.getLogger(__name__)
 

@@ -35,6 +35,7 @@ from meta.core.rule_trace import trace_error
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.transport_dims import dims_for_shipment
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import as_int, as_float
 
 HANDOVER_TABLE = MetadataResolver.table_name('transport_handover', 'transport_handovers')
 TRACE_OBJECT_TYPE = 'transport_handover'
@@ -73,21 +74,11 @@ REVERSE_FLOWS = {
 
 
 def _to_int(value: Any) -> int:
-    if value is None or value == '':
-        return 0
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 0
+    return as_int(value, default=0)
 
 
 def _num(value: Any) -> float:
-    if value is None or value == '':
-        return 0.0
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return 0.0
+    return as_float(value, default=0.0)
 
 
 def _truthy(value: Any) -> bool:

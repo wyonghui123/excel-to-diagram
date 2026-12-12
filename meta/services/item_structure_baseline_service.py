@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from meta.core.action_kernel import failure as _fail
 from meta.core.guard_support import is_blank as _blank
-from meta.core.coercion import now_str as _now_text, now_str
+from meta.core.coercion import now_str
 
 logger = logging.getLogger(__name__)
 

@@ -30,7 +30,7 @@ from meta.services.vendor_invoice_match_service import (
     VendorInvoiceMatchService,
 )
 from meta.core.guard_support import is_empty as _blank
-from meta.core.coercion import now_str as _now, as_float as _num, as_float, now_str
+from meta.core.coercion import as_float, now_str
 
 logger = logging.getLogger(__name__)
 

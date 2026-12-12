@@ -54,7 +54,7 @@ import meta.services.status_reducers  # noqa: F401 - 触发状态投影注册
 from meta.core.status_projection import apply_projection
 from meta.services.work_order_dims import dims_for_work_order
 from meta.core.guard_support import is_blank as _blank
-from meta.core.coercion import as_float as _to_float, as_float
+from meta.core.coercion import as_float
 
 logger = logging.getLogger(__name__)
 

@@ -30,7 +30,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from meta.core.asset_rule_params import PARAM_STRICT_SCHEMA, PARAMETERS  # noqa: E402
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:

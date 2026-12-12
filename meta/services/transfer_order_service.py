@@ -42,7 +42,7 @@ from meta.services.document_approval_gate import (
     resolve_submit_policy,
 )
 from meta.core.guard_support import is_blank as _blank, as_status as _status
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 logger = logging.getLogger(__name__)
 

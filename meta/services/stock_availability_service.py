@@ -31,6 +31,7 @@ from meta.core import stocking_type_policy
 from meta.core.inventory_constants import (
     STATUS_OPEN, STATUS_PARTIALLY_FULFILLED)
 from meta.services.stock_segment_service import DEFAULT_SEGMENT, SEGMENT_COLUMNS
+from meta.core.coercion import as_int, as_float
 
 logger = logging.getLogger(__name__)
 
@@ -42,12 +43,7 @@ ACTIVE_STATUSES = (STATUS_OPEN, STATUS_PARTIALLY_FULFILLED)
 
 
 def _to_int(value: Any) -> int:
-    if value is None or value == '':
-        return 0
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 0
+    return as_int(value, default=0)
 
 
 def _parse_dt(value: Any) -> Optional[datetime]:
@@ -67,12 +63,7 @@ def _parse_dt(value: Any) -> Optional[datetime]:
 
 
 def _num(value: Any) -> float:
-    if value is None or value == '':
-        return 0.0
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return 0.0
+    return as_float(value, default=0.0)
 
 
 def _as_statuses(stock_status: Any) -> Tuple[str, ...]:

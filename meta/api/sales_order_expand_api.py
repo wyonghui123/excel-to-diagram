@@ -37,7 +37,7 @@ from meta.services.sales_order_expand_service import (
     SalesOrderExpandError,
     SalesOrderExpandService,
 )
-from meta.core.coercion import is_blank as _is_blank, is_blank
+from meta.core.coercion import is_blank
 
 logger = logging.getLogger(__name__)
 

@@ -26,7 +26,7 @@ from meta.core.case_kernel.executors import (
     register_case_executor,
 )
 from meta.services.rule_hold_service import RuleHoldService
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 CASE_TYPE_COMPLAINT = 'CUSTOMER_COMPLAINT'
 CASE_TYPE_AUDIT = 'AUDIT_FINDING'

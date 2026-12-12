@@ -41,7 +41,7 @@ from meta.core.task_schema import (
 from meta.core.task_state_machine import TransitionContext, require_transition
 from meta.core.workflow_definition import incoming_edges, parse_ref_expr
 from meta.core.workflow_store import load_definition
-from meta.core.coercion import now_iso as _now_iso, now_iso
+from meta.core.coercion import now_iso
 
 #: Run 派生状态口径（非 DB 列）
 RUN_STATUSES = ("empty", "pending", "in_progress", "done", "failed")

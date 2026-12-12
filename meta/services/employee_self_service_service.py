@@ -27,7 +27,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from meta.core.period_calendar import add_months as _period_add_months
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.services.resource_matching_service import _fetch_all, _fetch_one
-from meta.core.coercion import now_iso as _now, now_iso
+from meta.core.coercion import now_iso
 
 _LOGGER = logging.getLogger(__name__)
 

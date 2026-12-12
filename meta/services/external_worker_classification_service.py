@@ -33,6 +33,7 @@ from meta.services.external_worker_account_service import (
     _tenant_scoped_execute,
     _tenant_scoped_query,
 )
+from meta.core.coercion import as_date
 
 WORKER_TABLE = 'external_workers'
 TASK_TABLE = 'tasks'
@@ -53,18 +54,6 @@ CLOSED_TASK_STATUSES = frozenset({'done', 'cancelled', 'skipped', 'dead'})
 TASK_TYPE = 'review'
 DOC_REF_TYPE = 'external_worker'
 TASK_DUE_DAYS = 7
-
-
-def _parse_date(value: Any) -> Optional[date]:
-    if value is None:
-        return None
-    text = str(value).strip()[:10]
-    if not text:
-        return None
-    try:
-        return datetime.strptime(text, '%Y-%m-%d').date()
-    except ValueError:
-        return None
 
 
 def _load_worker(ds, external_worker_id) -> Optional[Dict[str, Any]]:
@@ -279,7 +268,7 @@ def scan_due_reviews(
     ``classification_review_date`` 为空 → ``new_engagement``；
     已过期 → ``renewal``；未到期不生成。单人员异常不阻断其余。
     """
-    as_of_date = _parse_date(as_of) or date.today()
+    as_of_date = as_date(as_of) or date.today()
     placeholders = ','.join('?' for _ in ACTIVE_WORKER_STATUSES)
     rows = _tenant_scoped_query(
         data_source,
@@ -290,7 +279,7 @@ def scan_due_reviews(
 
     created, skipped, task_ids, failed = 0, 0, [], []
     for worker in rows:
-        review_date = _parse_date(worker.get('classification_review_date'))
+        review_date = as_date(worker.get('classification_review_date'))
         if review_date is None:
             trigger_type = 'new_engagement'
         elif review_date <= as_of_date:

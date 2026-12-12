@@ -24,7 +24,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
 from meta.core.transition_service import TransitionConflict, TransitionService
-from meta.core.coercion import now_iso as _now, now_iso
+from meta.core.coercion import now_iso, as_int, as_bool
 
 logger = logging.getLogger(__name__)
 
@@ -142,7 +142,7 @@ class AttributePromotionService:
                 '只有平台层属性（tenant_id = 0）可以提升为物理列；'
                 '租户私有属性不进入业务表。',
                 rule='promotion_platform_only', field_name='attribute_code')
-        if _as_bool(definition.get('multi_value_flag')):
+        if as_bool(definition.get('multi_value_flag')):
             raise AttributePromotionError(
                 '多值属性不能提升为单个物理列。',
                 rule='promotion_multi_value', field_name='attribute_code')
@@ -514,15 +514,6 @@ def _now_ts() -> float:
 
 
 def _as_int(value: Any, default: int = 0) -> int:
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default
+    return as_int(value, default=default)
 
 
-def _as_bool(value: Any) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        return value.strip().lower() in ('1', 'true', 'yes', 'y')
-    return bool(value)

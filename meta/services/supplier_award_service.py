@@ -42,7 +42,7 @@ from meta.services.supplier_negotiation_service import (
     effective_responses,
     line_awarded_qty,
 )
-from meta.core.coercion import today_str as _today, today_str
+from meta.core.coercion import today_str
 
 NEGOTIATION_AUDIT_OBJECT_TYPE = 'supplier_negotiation'
 RESPONSE_LINE_AUDIT_OBJECT_TYPE = 'supplier_response_line'

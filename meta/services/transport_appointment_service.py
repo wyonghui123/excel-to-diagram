@@ -32,6 +32,7 @@ from meta.core.rule_trace import trace_code, trace_error
 from meta.core.state_machine_loader import get_state_machine
 from meta.services.transport_dims import dims_for_shipment
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import as_int
 
 logger = logging.getLogger(__name__)
 
@@ -65,12 +66,7 @@ APPOINTMENT_TIME_INVALID = TM_APPOINTMENT_TIME_INVALID
 
 
 def _to_int(value: Any) -> int:
-    if value is None or value == '':
-        return 0
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 0
+    return as_int(value, default=0)
 
 
 def _mode_for(ds: Any, dims: Dict[str, Any]) -> str:

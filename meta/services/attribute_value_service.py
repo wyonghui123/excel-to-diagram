@@ -18,6 +18,7 @@ import importlib
 import logging
 from typing import Any, Dict, List, Optional
 from meta.core.guard_support import is_blank as _is_blank
+from meta.core.coercion import as_int, as_bool
 
 logger = logging.getLogger(__name__)
 
@@ -156,7 +157,7 @@ class AttributeValueService:
             )
 
         seq = _as_int(data.get('seq'), default=1)
-        if not _as_bool(definition.get('multi_value_flag')) and seq != 1:
+        if not as_bool(definition.get('multi_value_flag')) and seq != 1:
             raise AttributeValueError(
                 '该属性为单值属性，seq 只能为 1。',
                 rule='attribute_seq_not_allowed',
@@ -266,15 +267,6 @@ class ItemAttributeValueService(AttributeValueService):
 
 
 def _as_int(value: Any, default: int = 0) -> int:
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default
+    return as_int(value, default=default)
 
 
-def _as_bool(value: Any) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        return value.strip().lower() in ('1', 'true', 'yes', 'y')
-    return bool(value)

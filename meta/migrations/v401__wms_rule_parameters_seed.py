@@ -41,7 +41,7 @@ from meta.core.asset_rule_params import (  # noqa: E402
     PARAM_WMS_MIXING_TRACE_ENABLED,
     PARAMETERS,
 )
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 MIGRATION_CODES = (
     PARAM_WMS_HU_MAX_NESTING_DEPTH,
