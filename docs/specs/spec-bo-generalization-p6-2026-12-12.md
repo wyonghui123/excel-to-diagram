@@ -459,3 +459,44 @@ def append_tenant_condition(sql, params=None, table=None, tenant_id=None,
 - 2 条失败均为**既存**、非本次引入：`test_inline_time_real_tree_is_clean`（`payroll_period_service.py now_str@L65`，在途 hcm-payroll 提交，本文件未在本次 diff）；`test_domain_guard_error_defaults`（`details` 期望 `None`、实际 `{}`，来自 `meta/core/bo_error.py` L39 `details or {}`，该文件未在本次 diff）。
 - `meta.services` 全量 import 烟雾：621 模块 / 3 失败（`pii_export_service`、`pii_reveal_request_service`、`task_dependency_service`，均 `HookNotRegistered: state.rule_meta`，需 `meta.server` 启动期注册，与导入路径无关）。
 - 项目无 `ruff.toml` / `pyproject.toml`，pre-commit 仅 `E9` 阻断 + `F821/F401` advisory，`I001` 未强制；仅补了 `batch_selection_policy_service.py` 缺失的空行。
+
+### 11.3 B2（2026-12-12，错误类导入 + 数值解析）
+
+**B2-1 错误类导入 24 → 0**（`ERROR_IMPORT_ALLOWLIST` 清空为 `frozenset()`）
+
+25 个文件：新增一行 `from meta.core.<inventory_errors|asset_errors|revision_errors> import <XError>`，原服务模块 import 保留其余名字。
+
+| 错误类 | 条数 | 原来源模块 → 现归属 |
+|---|---|---|
+| `InventoryError` | 20 | `inventory_guard_service` → `meta.core.inventory_errors` |
+| `AssetLifecycleError` | 2 | `asset_lifecycle_service` → `meta.core.asset_errors` |
+| `RevisionError` | 2 | `revision_service` → `meta.core.revision_errors` |
+
+改写形态两类：① 顶层单名 import 直接替换来源模块；② 函数内延迟导入（`shipment_service` 2 处、`transfer_order_service` 2 处）同步改来源。`meta/api/` 侧 2 处（`inventory_aging_api`、`wms_task_confirm_api`）与 `api/bo/common.py` 一并改指 L0 —— 闸门范围含 `api`，否则 API 层仍从服务借错误类。
+
+**B2-2 数值解析残留 8 → 2（6 站点消除）**
+
+| 模块 | 原私有 helper | 改造要点 |
+|---|---|---|
+| `core/currency_convert.py` | `resolve_rate` 内联 try/Decimal | `CurrencyRateMissing` 增 `field_name/rule/code/details`；改 `as_decimal_or_raise(..., default=REQUIRE_VALUE)` |
+| `core/rule_executor.py` | `_number` | `_QuantityLimitDeclaredError` 增信封关键字；blank→`Decimal(0)` 保留，其余走 `as_decimal_or_raise` |
+| `services/assignment_package_service.py` | `_decimal` | 新增模块级适配函数 `_package_error` |
+| `services/quality_decision.py` | `to_decimal` | `QualityError` 增 `rule`；新增适配函数 `_quality_error` |
+| `services/item_structure_config_service.py` | `_coerce_scalar` 数值分支 | `ItemStructureConfigError` 增 `details`；直接作 `error_cls` |
+| `services/sales_config_guard_service.py` | `_validate_typed_value` decimal 分支 | `SalesConfigGuardError` 增 `code/details`；`is_finite` 检查原样保留 |
+
+**偏离 1：code-first 错误类不改位置参数顺序，改在模块内加 3 行适配函数。**
+`PackageError(code, message, ...)` 与 `QualityError(code, message, ...)` 的 code 是首个位置参数，而 `as_decimal_or_raise` 约定 `message` 恒为第一个位置参数。若交换签名，全仓 100+ 调用点需同步改（且易漏），风险远大于收益。改为模块内 `_package_error` / `_quality_error` 两个纯适配函数（签名统一 `(message, *, field_name, rule, code, details)`），「信封化」意图达成，**文案 / 错误码 / rule 逐位不变**。
+
+**偏离 2：`CurrencyRateMissing` 少带 4 个来源属性（唯一行为偏差）。**
+`resolve_rate` 的「汇率值非法」分支原先把 `from_currency / to_currency / rate_date / rate_type` 挂到异常实例上；改走 `as_decimal_or_raise` 后这些属性消失（仅保留文案与类型）。已取证全仓无测试断言这 4 个属性（仅 `pytest.raises(CurrencyRateMissing)` 与 `supplier_compare_service` 的 `except`），故接受为本次唯一行为差异。
+
+**验证**
+
+- `--error-import` → `问题: 0（ERROR 0）`，且 allowlist 为空集（空集下 0 即证明无残留）。
+- `--numeric-guard` → 在 allowlist 仅剩 2 条时 `问题: 0（ERROR 0）`，证明 6 条确已消除。
+- 五闸门（`table_name_copy` / `tenant_scope_copy` / `error_import` / `table_name_fallback` / `numeric_guard`）全部 `问题: 0（ERROR 0）`。
+- `py_compile` + `import meta.services.inventory_posting_service, ... transfer_order_service` → `IMPORT_OK`。
+- 定向测试（`test.py --file`）：assignment 20/20、currency 76/76、quality 89/89、item_structure 84/84、item_structure_config 63/63、sales_config_guard 50/50 全绿；rule 域 337/338。
+- **既存失败（非本次引入，经「checkout 自有文件 → 跑测试 → 重放迁移脚本」取基线逐一证明）**：`meta/tests/service/inventory` 4 条（`test_inventory_adjustment_service.py` 基线=当前=4F/13P）、`meta/tests/service/wms` 7 条（基线 77=P70/F7 与改后逐条一致）、`meta/tests/service/asset` 1 条（`uid_type_codes.yaml` 未登记 `equipment_installations`）、`meta/tests/service/rule` 1 条（`test_org_scope_candidates_are_derived` 硬编码 111 vs 119，他人新增 `fulfillment_orchestration.yaml` 在途）。
+- `--all` 全量仍 772（ERROR 246），其中含他人 `work_order:*` 在途 ERROR —— P6 出口必须**逐闸门**判定，不看全量汇总。
