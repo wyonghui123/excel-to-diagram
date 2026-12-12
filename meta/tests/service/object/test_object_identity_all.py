@@ -16,7 +16,7 @@ import sys
 import os
 import time
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, _PROJECT_ROOT)
 
 from meta.services.business_key_service import BusinessKeyService
