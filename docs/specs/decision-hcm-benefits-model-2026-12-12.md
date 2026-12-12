@@ -140,6 +140,24 @@
 
 拍板影响（已定）：Q1=A ⇒ 迁移建 **14 表**；Q2=A ⇒ `enrollments` 增 `coverage_tier` 列 + 第 **17** 组枚举 `benefit_coverage_tier`；Q3=A ⇒ `enrollments` 增 `deduction_start_period_id` / `deduction_end_period_id` 两列；Q4=B ⇒ 不增 `legal_entity_id`（从 `employment` 单点读）；Q5=A ⇒ 一个「福利工作台」+ 参保独立菜单，缴费 `skip_auto_menu: true` 收进薪资批次页。
 
+### 5.1 实施偏差与实裁定（2026-12-12 落码回填，T1–T12 已提交）
+
+| # | 项 | 原口径 | 实际落码 | 理由 |
+|---|---|---|---|---|
+| D1 | T1.4 `item_code` CHECK 重建 | 复用 v542 的 `_rebuild_check` | 改调平台 [`rebuild_table_with_checks`](../core/schema_generator.py) | 该助手自管 `PRAGMA foreign_keys=OFF` + 事务；避免迁移内嵌套事务。因自管事务，`migrate(db_path)` 先独立重建 CHECK，再 `BEGIN IMMEDIATE` 做 14 表 + 枚举 + `is_pre_tax` |
+| D2 | T2.4 参保对象 `display_name_field` | `employee_name` | **`employee_id`** | `employee_name` 是关系投影，不在 YAML `fields` 中会被 discoverer 判 `not defined in fields`；与既有 `attendance_punch_record` / `attendance_schedule` 同口径 |
+| D3 | T2.7 `prefix_registry` 登记 | T2 即登记 `benefit` | 延后到 **T3** | `test_layering_contract` 把「已登记但无顶层模块」判为陈旧登记；T2 时尚无 `benefit_*_service`。`D10.module_patterns` / `D10.schema_patterns` / `L1.module_patterns` 已按 T2.7 补齐 |
+| D4 | T7 缴费金额计算 | spec C5 允许 4 种 `calc_method` / 3 种 `coverage_basis` | `compute_amounts` 按 `calc_method` 分支计算，**COMPOSITE 按 AMOUNT（不分 EE/ER 双值）**，`quantity` 固定 1，明细状态直接 `POSTED` | P0 只出整期金额；EE/ER 拆分由 `employer_share_percent` 在金额上体现，不做双金额行 |
+| D5 | 多计划同员工同归属 | 未明确 | 撞 `ux_benefit_contribution_enrollment_period` 等服务级唯一约束时**显式报错**，不静默择一 | 与 S9「组唯一入口」同原则：歧义必须可见 |
+| D6 | T9 菜单迁移 | 计划含 `tenant_menu` 行 | **不写 `tenant_menu`**，只播菜单 + 权限码 | 平台菜单表由 init 脚本按 YAML `auto_menu` 生成；迁移只补动作权限码，避免双源 |
+| D7 | T9 / T10 动作权限码 | spec C15 列对象级码 | 追加迁移 **v547** 登记 `benefit_enrollment:terminate`、`benefit_contribution:generate` | 状态机终止与缴费生成是 detail 动作，需独立码；缺 `permissions` 表时 SKIP |
+| D8 | T10 参保菜单形态 | Q5=A「参保独立菜单可配列表动作」 | 参保菜单保持 **object_list 只读 + detail 动作** | 避免绕过 `benefit_enrollment_service.create_draft` 直写状态；新参保统一走自助页 |
+| D9 | T10 员工自助入口 | spec 仅给管理端工作台 | 新增前端自定义页 `/self-service/benefits`（`self-service-benefits`）+ 档案页「我的福利」按钮，走 `/api/v1/self/benefits/*` 9 条接口 | 参保是员工自助场景，管理端代录不属于 P0 演示路径 |
+| D10 | **自助门户 410 缺陷（既有，非本任务引入）** | — | `/api/v1/self/*` 未在 `meta/server.py` 的 `V1_SPECIAL_PREFIXES` 白名单内 → 整门户（目录/档案/申请/资质/福利）被 v1 日落中间件判 **410**，报文指向并不存在的 `/api/v2/bo/self/...`；已补 `'self'` 白名单 | 实测 `GET /api/v1/self/profile → 410`；修复后 `admin` 得 403 `SELF_NO_PARTY`、员工账号正常 |
+| D11 | 无生效福利组时的自助响应 | 计划抛 `BENEFIT_GROUP_NOT_FOUND`（400） | 改 **200 空清单** + `benefit_group: null` + `notice='BENEFIT_GROUP_NOT_FOUND'` | 「今年没配组」是常态而非错误；前端据 `notice` 显示空状态而非报错 |
+
+> 影响面：D4/D5 只改服务实现，不改表结构；D6/D7 只补权限码；D8–D11 限于前端路由与自助接口，均不动 `LINE_DTO_KEYS` 17 键与 `external_code_source` 语义。
+
 ---
 
 ## 6. 整改与任务映射

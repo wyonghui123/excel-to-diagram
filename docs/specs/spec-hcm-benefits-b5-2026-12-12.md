@@ -292,18 +292,18 @@ list_by_period(payroll_period_id) -> list[dict]
 
 ## 6. 任务拆解（每批独立提交，`[pm-authorized]`）
 
-| 任务 | 内容 | 出口 |
-|---|---|---|
-| T1 | 迁移 `v545` + 14 份 YAML（骨架 + 17 组枚举 + skip_auto_menu 理由 + 权限码） | 迁移测试 + `schema_single_source` 绿 |
-| T2 | `benefit_plan_service`：group/program/plan/option/关联 + `resolve_group` | 服务单测：组互斥、code 唯一、Plan Not In Program |
-| T3 | `benefit_eligibility_service`：`build_context` + `evaluate_profile`（纯函数）+ `is_eligible` | 单测：8 类 field_code × 8 operator × ALL/ANY；未命中原因可读 |
-| T4 | `benefit_rate_service`：`compute_amounts` + `calculate` + 快照 | 单测：4 种 calc_method × 3 种 coverage_basis × 4 种取整 |
-| T5 | `benefit_enrollment_service`：提交/审批/生效/弃保/终止 + 家属 | 单测：状态机全路径 + 区间不重叠 + 家属资格 |
-| T6 | `benefit_contribution_service`：生成/幂等/门禁/`add_payroll_line` | 单测：OPEN 通过、LOCKED/EXPORTED 拒绝、重复幂等 |
-| T7 | `payroll_items.is_pre_tax` + 枚举扩展 + 导出兼容 | 既有导出测试全绿 + 福利行用例 |
-| T8 | 前端：福利工作台配置页签（计划/选项/资格/费率）+ 参保自助 | 组件测试 / 手工冒烟 |
-| T9 | 决策文档 [decision-hcm-benefits-model-2026-12-12.md](decision-hcm-benefits-model-2026-12-12.md) + roadmap 状态回填 + INDEX（待他人文档提交后再生成） | 文档一致 |
-| T10 | 端到端单测：参保 → 缴费 → 导出 payload（断言外码/税前税后/金额） | 一条串行用例 |
+| 任务 | 内容 | 出口 | 状态（2026-12-12） |
+|---|---|---|---|
+| T1 | 迁移 `v545` + 14 份 YAML（骨架 + 17 组枚举 + skip_auto_menu 理由 + 权限码） | 迁移测试 + `schema_single_source` 绿 | ✅ `0ebbda91`（tasks T1/T2） |
+| T2 | `benefit_plan_service`：group/program/plan/option/关联 + `resolve_group` | 服务单测：组互斥、code 唯一、Plan Not In Program | ✅ `d6dfadfc`（tasks T3） |
+| T3 | `benefit_eligibility_service`：`build_context` + `evaluate_profile`（纯函数）+ `is_eligible` | 单测：8 类 field_code × 8 operator × ALL/ANY；未命中原因可读 | ✅ `aaca0c77`（tasks T4） |
+| T4 | `benefit_rate_service`：`compute_amounts` + `calculate` + 快照 | 单测：4 种 calc_method × 3 种 coverage_basis × 4 种取整 | ✅ `0f2fc0de`（tasks T5） |
+| T5 | `benefit_enrollment_service`：提交/审批/生效/弃保/终止 + 家属 | 单测：状态机全路径 + 区间不重叠 + 家属资格 | ✅ `efdc0648`（tasks T6） |
+| T6 | `benefit_contribution_service`：生成/幂等/门禁/`add_payroll_line` | 单测：OPEN 通过、LOCKED/EXPORTED 拒绝、重复幂等 | ✅ `274956ac`（tasks T7） |
+| T7 | `payroll_items.is_pre_tax` + 枚举扩展 + 导出兼容 | 既有导出测试全绿 + 福利行用例 | ✅ `4f2e08c8`（tasks T8） |
+| T8 | 前端：福利工作台配置页签（计划/选项/资格/费率）+ 参保自助 | 组件测试 / 手工冒烟 | ✅ `80a00d1a` `24608fcf` `34471b1e`（tasks T10，含 Playwright CLI 冒烟） |
+| T9 | 决策文档 [decision-hcm-benefits-model-2026-12-12.md](decision-hcm-benefits-model-2026-12-12.md) + roadmap 状态回填 + INDEX（待他人文档提交后再生成） | 文档一致 | ✅ 本次回填（INDEX 按 T12.3 暂缓） |
+| T10 | 端到端单测：参保 → 缴费 → 导出 payload（断言外码/税前税后/金额） | 一条串行用例 | ✅ `0df4773a`（tasks T11，12 步全绿） |
 
 > **落码前必读**：本表是粗粒度里程碑；子任务、文件路径、函数签名、错误码与验收命令见 [tasks-hcm-benefits-b5-2026-12-12.md](tasks-hcm-benefits-b5-2026-12-12.md)。其中 6 处单一事实冲突（S1–S6）与 7 处元数据缺口（M1–M7）会改变本 spec 的表/列口径，**以审视文档的裁定为准**；**Q1–Q5 已于 2026-12-12 拍板（A/A/A/B/A）→ T1 按 14 表 / 17 组枚举执行**，不再有「按 13 表执行」的过渡口径。
 
