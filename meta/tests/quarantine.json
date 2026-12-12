@@ -559,7 +559,7 @@
       "reason": "AssertionError: 应该存在删除枚举类型的审计日志"
     },
     {
-      "nodeid": "meta/tests/service/test_service_style_guard.py::test_no_new_raw_execute_write",
+      "nodeid": "meta/tests/service/service/test_service_style_guard.py::test_no_new_raw_execute_write",
       "category": "assertion",
       "reason": "AssertionError: 检测到新增裸写 SQL（.execute 字面量 INSERT/UPDATE/DELETE），请改走 ds.insert / ds.update；确需原生 SQL（COALESCE / 非主键 WHERE / 跨表聚集）时更新 _RAW_SQL_BASELINE 并注明原因。违规文件(实"
     },
