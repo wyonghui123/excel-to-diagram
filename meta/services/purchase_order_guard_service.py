@@ -17,6 +17,7 @@ from meta.core.doc_flow_schema import DOC_FLOW_CONSUMED_VIEW, POOL_BILLING
 from meta.core.exceptions import StateMachineViolationError
 from meta.core.field_freeze import assert_unlocked, policies_for
 from meta.core.line_items import LineItems
+from meta.core.org_scope import has_org_function, legal_entity_of
 from meta.core.service_guard_base import DomainGuardError, ServiceGuard
 from meta.core.state_machine_guard import check_declared_state_transition
 from meta.core.tolerance import ToleranceResolver
@@ -223,10 +224,7 @@ class PurchaseOrderGuardService(ServiceGuard):
         if _is_blank(org_id):
             return None
         try:
-            from meta.services.transfer_order_guard_service import (
-                TransferOrderGuardService,
-            )
-            return TransferOrderGuardService(self.ds)._resolve_org_legal_entity(org_id)
+            return legal_entity_of(self.ds, org_id)
         except Exception as e:  # noqa: BLE001 - 解析失败留空，不阻断保存
             logger.warning('[purchase_order_guard] 采购组织 %s 法人上溯失败: %s',
                            org_id, e)
@@ -1088,14 +1086,8 @@ class PurchaseOrderGuardService(ServiceGuard):
         return bool(rows)
 
     def _org_has_function(self, org_id: Any, function_type: str) -> bool:
-        try:
-            rows = self._query(
-                'SELECT 1 FROM org_functions WHERE org_id = ? AND function_type = ? '
-                'LIMIT 1', [org_id, function_type])
-        except Exception as e:  # 查询失败 → fail-open
-            logger.warning('[purchase_order_guard] 读取组织职能 %s 失败: %s', org_id, e)
-            return True
-        return bool(rows)
+        """实现统一在 `core.org_scope.has_org_function`；职能表缺失 fail-open。"""
+        return has_org_function(self.ds, org_id, function_type, fail_open=True)
 
     @staticmethod
     def _now() -> str:

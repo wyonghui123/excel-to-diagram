@@ -18,7 +18,8 @@ _LINE_COLUMNS = (
     'rejection_reason_code, rejection_disposition, lot_no, serial_no, '
     'putaway_location_id, status, reversal_of_line_id')
 
-FUNCTION_INVENTORY = 'inventory'
+# [P5 2026-12-12] 职能码真源下沉：只引用 core.org_function，不再自留字面量
+from meta.core.org_function import INVENTORY as FUNCTION_INVENTORY
 
 SOURCE_PURCHASE_ORDER = 'purchase_order'
 

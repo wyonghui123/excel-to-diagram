@@ -29,8 +29,9 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional, Tuple
 
+from meta.core import org_function
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
-from meta.services.org_service import find_ancestor_org
+from meta.core.org_scope import find_ancestor_org
 from meta.core.guard_support import is_blank as _is_blank
 from meta.core.coercion import now_iso
 
@@ -511,8 +512,9 @@ WHERE a.status = 'active' AND r.status = 'active'"""
                 org_id = line.get('source_org_id')
                 if _is_blank(org_id):
                     continue  # 已在 2) 报过
-                ftype = ('inventory' if source_type == SOURCE_INTERNAL_ORG
-                         else 'manufacturing')
+                ftype = (org_function.INVENTORY
+                         if source_type == SOURCE_INTERNAL_ORG
+                         else org_function.MANUFACTURING)
                 if not self._org_has_function(org_id, ftype, None):
                     errors.append({
                         'code': SOURCING_SOURCE_REF_MISMATCH,
@@ -730,8 +732,9 @@ WHERE a.status = 'active' AND r.status = 'active'"""
             org = self._fetch_org(org_id)
             if org is None or not _is_active(org.get('status')):
                 return 'org_not_found'
-            function_type = ('inventory' if source_type == SOURCE_INTERNAL_ORG
-                             else 'manufacturing')
+            function_type = (org_function.INVENTORY
+                             if source_type == SOURCE_INTERNAL_ORG
+                             else org_function.MANUFACTURING)
             if not self._org_has_function(org_id, function_type, eval_date):
                 return ('org_not_inventory'
                         if source_type == SOURCE_INTERNAL_ORG
@@ -849,7 +852,8 @@ WHERE a.status = 'active' AND r.status = 'active'"""
 
         found = find_ancestor_org(
             org_id, self._fetch_org,
-            lambda oid: self._org_has_function(oid, 'legal_entity', None),
+            lambda oid: self._org_has_function(
+                oid, org_function.LEGAL_ENTITY, None),
             max_depth=_MAX_ORG_DEPTH)
 
         self._legal_entity_cache[key] = found

@@ -8,6 +8,7 @@ from typing import (
     Optional,
 )
 
+from meta.core.org_scope import legal_entity_of
 from meta.services.receipt.constants import (
     DOC_CATEGORIES,
     DOC_CATEGORY_RED,
@@ -85,10 +86,7 @@ class ReceiptHeaderMetaMixin:
         if _blank(org_id):
             return None
         try:
-            from meta.services.transfer_order_guard_service import (
-                TransferOrderGuardService)
-            return TransferOrderGuardService(
-                self.ds)._resolve_org_legal_entity(org_id)
+            return legal_entity_of(self.ds, org_id)
         except Exception as error:  # noqa: BLE001 - 组织表缺失时回退旧口径
             logger.debug('[receipt] 组织 %s 法人上溯失败: %s', org_id, error)
             return None

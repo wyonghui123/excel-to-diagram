@@ -40,6 +40,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from meta.core import org_function
 from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import (
     apply_tenant_scope,
@@ -49,7 +50,7 @@ from meta.core.tenant_sql_guard import (
 
 logger = logging.getLogger(__name__)
 
-LEGAL_ENTITY_FUNCTION = 'legal_entity'
+LEGAL_ENTITY_FUNCTION = org_function.LEGAL_ENTITY
 
 # [2026-10-21 放宽] 可作为「我方主体」的职能集合（BU / LE）。
 #   依据模块头「蓝图口径为我方侧用 org（BU/LE 职能）表达」：
@@ -59,7 +60,7 @@ LEGAL_ENTITY_FUNCTION = 'legal_entity'
 #   le_org_id（法人域）真正分开；否则两者候选恒等，界面上看起来是重复字段。
 #   不放 sales / warehouse 等运营职能：它们在 SAP 里属条款/库存粒度（KNVV、库存地点），
 #   不是「往来关系的一方」。
-SUBJECT_FUNCTIONS = (LEGAL_ENTITY_FUNCTION, 'management_unit')
+SUBJECT_FUNCTIONS = (LEGAL_ENTITY_FUNCTION, org_function.MANAGEMENT_UNIT)
 
 _PARTY_SCHEMA = Path(__file__).resolve().parents[1] / 'schemas' / 'party.yaml'
 _party_key_template_cache: Optional[Dict[str, Any]] = None

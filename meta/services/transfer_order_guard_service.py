@@ -21,8 +21,10 @@ import logging
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
+from meta.core.org_function import (
+    INVENTORY as FUNCTION_INVENTORY, LEGAL_ENTITY as FUNCTION_LEGAL_ENTITY)
+from meta.core.org_scope import find_ancestor_org, has_org_function
 from meta.core.service_guard_base import ServiceGuard
-from meta.services.org_service import find_ancestor_org
 from meta.services.transfer_order_service import (
     APPROVAL_NOT_REQUIRED,
     APPROVAL_PENDING,
@@ -67,10 +69,6 @@ def _org_table() -> str:
     return _table_name('org', 'orgs')
 
 
-def _org_function_table() -> str:
-    return _table_name('org_function', 'org_functions')
-
-
 def _item_table() -> str:
     return _table_name('item', 'items')
 
@@ -80,8 +78,6 @@ def _location_table() -> str:
 
 
 SCOPE_BO = 'transfer_order'
-FUNCTION_INVENTORY = 'inventory'
-FUNCTION_LEGAL_ENTITY = 'legal_entity'
 ITEM_TYPE_GOODS = 'goods'
 
 #: 组织上溯找法人的最大层数（防 parent_id 成环）
@@ -785,13 +781,9 @@ class TransferOrderGuardService(ServiceGuard):
         return rows[0] if rows else None
 
     def _org_has_function(self, org_id: Any, function_type: str) -> bool:
-        """组织是否具备某职能；职能表缺失时 fail-open（与 PO 守卫同口径）。"""
-        try:
-            rows = self._query(
-                'SELECT 1 FROM %s WHERE org_id = ? AND function_type = ? LIMIT 1'
-                % _org_function_table(), [org_id, function_type])
-        except Exception as error:  # noqa: BLE001 - 旧环境 / 替身无职能表
-            logger.warning('[transfer_order_guard] 读取组织职能 %s 失败: %s',
-                           org_id, error)
-            return True
-        return bool(rows)
+        """组织是否具备某职能（子类 / 测试注入点）。
+
+        实现统一在 `meta.core.org_scope.has_org_function`；职能表缺失时 fail-open
+        （与 PO / 收货守卫同口径）。
+        """
+        return has_org_function(self.ds, org_id, function_type, fail_open=True)

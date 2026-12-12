@@ -15,11 +15,14 @@
 
 import logging
 from typing import Any, Dict
+
+from meta.core import org_function
 from meta.core.guard_support import is_empty as _is_blank
+from meta.core.org_scope import has_org_function
 
 logger = logging.getLogger(__name__)
 
-SALES_FUNCTION = 'sales'
+SALES_FUNCTION = org_function.SALES
 
 
 class CustomerSalesOrgGuardError(ValueError):
@@ -51,14 +54,7 @@ class CustomerSalesOrgGuardService:
     # ---------------- 查询（可覆写） ----------------
 
     def _org_has_function(self, org_id: Any, function_type: str) -> bool:
-        try:
-            rows = self.ds.query(
-                'SELECT 1 FROM org_functions WHERE org_id = ? AND function_type = ? '
-                'LIMIT 1', [org_id, function_type])
-        except Exception as e:  # 查询失败 → fail-open
-            logger.warning('[customer_sales_org_guard] 读取组织职能 %s 失败: %s',
-                           org_id, e)
-            return True
-        return bool(rows)
+        """实现统一在 `core.org_scope.has_org_function`；查询失败 fail-open。"""
+        return has_org_function(self.ds, org_id, function_type, fail_open=True)
 
 

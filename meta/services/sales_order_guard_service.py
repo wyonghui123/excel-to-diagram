@@ -145,6 +145,8 @@ from meta.core.field_freeze import assert_unlocked, policies_for
 from meta.core.feature_flags import is_enabled
 from meta.core.line_items import LineItems
 from meta.core.message_registry import t
+from meta.core import org_function
+from meta.core.org_scope import has_org_function
 from meta.core.rounding import round_by_mode
 from meta.core.service_guard_base import DomainGuardError, ServiceGuard
 from meta.core.state_machine_loader import get_state_machine
@@ -548,7 +550,8 @@ class SalesOrderGuardService(ServiceGuard):
         # R10：销售组织必须具备 sales 职能
         sales_org_id = data.get('sales_org_id')
         if not _is_blank(sales_org_id) \
-                and not self._org_has_function(sales_org_id, 'sales'):
+                and not self._org_has_function(
+                    sales_org_id, org_function.SALES):
             raise SalesOrderGuardError(
                 f'组织 {sales_org_id} 不具备销售职能（sales），不能作为销售组织',
                 field_name='sales_org_id', rule='sales_org_not_sales')
@@ -1695,14 +1698,8 @@ class SalesOrderGuardService(ServiceGuard):
         return as_float(rows[0].get('qty')) or 0.0
 
     def _org_has_function(self, org_id: Any, function_type: str) -> bool:
-        try:
-            rows = self.ds.query(
-                'SELECT 1 FROM org_functions WHERE org_id = ? AND function_type = ? '
-                'LIMIT 1', [org_id, function_type])
-        except Exception as e:  # 查询失败 → fail-open
-            logger.warning(f'[sales_order_guard] 读取组织职能 {org_id} 失败: {e}')
-            return True
-        return bool(rows)
+        """实现统一在 `core.org_scope.has_org_function`；查询失败 fail-open。"""
+        return has_org_function(self.ds, org_id, function_type, fail_open=True)
 
     # ---------------- 开票相关性（R-INV-18） ----------------
 

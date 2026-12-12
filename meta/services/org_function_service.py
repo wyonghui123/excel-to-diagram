@@ -24,6 +24,7 @@ DB Schema (Plan A 已建表):
 import logging
 from typing import List, Dict, Optional
 
+from meta.core import org_function
 from meta.services.org_party_mirror_service import SUBJECT_FUNCTIONS
 
 logger = logging.getLogger(__name__)
@@ -63,11 +64,9 @@ class OrgFunctionService:
         # [D3 扩白名单 2026-10-05] 蓝图 v2.5 拍板: 供应侧职能一次加齐
         #   (sales / warehouse / manufacturing) + 顺带补齐库存账地职能
         #   (inventory / storage —— location 轴 "账=org" 所需, §3.5.1)。
-        valid_types = {
-            'administrative', 'legal_entity', 'management_unit',
-            'procurement', 'accounting', 'profit_center', 'cost_center',
-            'sales', 'warehouse', 'manufacturing', 'inventory', 'storage',
-        }
+        # [P5 2026-12-12] 合法集合真源下沉 meta.core.org_function（引用同一对象，
+        #   单测断言 identity），本处不再自留字面量副本。
+        valid_types = org_function.ALL
         if function_type not in valid_types:
             return None
 

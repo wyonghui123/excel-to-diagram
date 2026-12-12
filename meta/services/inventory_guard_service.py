@@ -19,7 +19,9 @@ import logging
 from decimal import Decimal
 from typing import Any, Dict, Optional
 
+from meta.core import org_function
 from meta.core.inventory_errors import InventoryError
+from meta.core.org_scope import has_org_function
 from meta.services.quality_gate_service import RELEASABLE_ONLY
 from meta.core.coercion import as_decimal
 from meta.core.guard_support import is_blank as _blank
@@ -137,16 +139,13 @@ class InventoryGuardService:
             raise InventoryError(INV_ORG_INVALID,
                                  '库存组织 %s 未启用' % org_id,
                                  {'org_id': org_id, 'status': status})
-        try:
-            rows = self.ds.query(
-                'SELECT 1 FROM org_functions WHERE org_id = ? '
-                'AND function_type = ?', [org_id, 'inventory'])
-        except Exception:
-            rows = [{'1': 1}]
-        if not rows:
+        # [P5 2026-12-12] 职能判定统一走 core.org_scope（原 raw SQL 副本移除）；
+        #   职能表缺失沿用既有 fail-open 口径。
+        if not has_org_function(self.ds, org_id, org_function.INVENTORY,
+                                fail_open=True):
             raise InventoryError(
                 INV_ORG_INVALID, '组织 %s 不具备库存职能' % org_id,
-                {'org_id': org_id, 'function': 'inventory'})
+                {'org_id': org_id, 'function': org_function.INVENTORY})
         return org
 
     def resolve_location(self, org_id: Any,
