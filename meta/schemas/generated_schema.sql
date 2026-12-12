@@ -6035,6 +6035,7 @@ CREATE TABLE IF NOT EXISTS piece_rate_records (
     minutes INTEGER,
     status VARCHAR(16) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'CONFIRMED', 'REVERSED')),
     reversal_of_id INTEGER,
+    retro_of_id INTEGER,
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,

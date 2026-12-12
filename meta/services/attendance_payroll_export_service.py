@@ -30,6 +30,7 @@ from meta.services.piece_rate_service import (
     piece_minutes_by_employee,
     resolve_piece_ot_mode,
 )
+from meta.core.coercion import now_str as _now, now_str
 
 # 薪资项编码
 ITEM_WORK_MINUTES = 'ATT_WORK_MINUTES'
@@ -43,6 +44,7 @@ ITEM_LEAVE_PAID_DAYS = 'LEAVE_PAID_DAYS'
 ITEM_LEAVE_UNPAID_DAYS = 'LEAVE_UNPAID_DAYS'
 ITEM_LATE_DEDUCTION = 'LATE_DEDUCTION'
 ITEM_PIECE_RATE_AMOUNT = 'ATT_PIECE_RATE_AMOUNT'
+ITEM_PIECE_RATE_RETRO = 'ATT_PIECE_RATE_RETRO'
 ITEM_PIECE_OT_PREMIUM = 'ATT_PIECE_OT_PREMIUM'
 
 ITEM_CODES = frozenset((
@@ -57,6 +59,7 @@ ITEM_CODES = frozenset((
     ITEM_LEAVE_UNPAID_DAYS,
     ITEM_LATE_DEDUCTION,
     ITEM_PIECE_RATE_AMOUNT,
+    ITEM_PIECE_RATE_RETRO,
     ITEM_PIECE_OT_PREMIUM,
 ))
 
@@ -73,6 +76,7 @@ FIXED_AMOUNT_ITEMS = frozenset((
 #: 计算型且必须带金额的项：金额由上游（计件服务）计算，导出只搬运不再舍入
 COMPUTED_WITH_AMOUNT_ITEMS = frozenset((
     ITEM_PIECE_RATE_AMOUNT,
+    ITEM_PIECE_RATE_RETRO,
     ITEM_PIECE_OT_PREMIUM,
 ))
 
@@ -94,10 +98,6 @@ _OT_TYPE_ITEM = {
 }
 
 
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
 def _in_clause(values: Sequence[int]) -> str:
     return ', '.join('?' for _ in values)
 
@@ -105,7 +105,7 @@ def _in_clause(values: Sequence[int]) -> str:
 def _write_warning_snapshot(conn: sqlite3.Connection, tenant_id: int,
                             batch_id: int, warnings: List[Dict[str, Any]]) -> None:
     """写批次稽核快照（warning_json）：每次 build 全量覆盖，不累积。"""
-    snapshot = {'generated_at': _now(), 'warnings': warnings}
+    snapshot = {'generated_at': now_str(), 'warnings': warnings}
     conn.execute(
         'UPDATE attendance_payroll_inputs SET warning_json = ? '
         'WHERE tenant_id = ? AND id = ?',
@@ -139,7 +139,7 @@ def generate_payroll_batch(conn: sqlite3.Connection, tenant_id: int,
     ).fetchone()
     version = int(row[0] or 0) + 1
 
-    now = _now()
+    now = now_str()
     cur = conn.execute(
         'INSERT INTO attendance_payroll_inputs '
         '(tenant_id, period_start, period_end, group_id, version, org_id, '
@@ -183,7 +183,7 @@ def add_payroll_line(conn: sqlite3.Connection, tenant_id: int, batch_id: int,
     if exists:
         raise ValueError('DUPLICATE_PAYROLL_LINE')
 
-    now = _now()
+    now = now_str()
     cur = conn.execute(
         'INSERT INTO attendance_payroll_input_lines '
         '(tenant_id, batch_id, employee_id, item_code, quantity, unit, amount, '
@@ -262,7 +262,7 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
     conn.execute(
         'UPDATE attendance_payroll_inputs SET status = ?, updated_at = ? '
         'WHERE tenant_id = ? AND id = ?',
-        (BATCH_DRAFT, _now(), tenant_id, batch_id),
+        (BATCH_DRAFT, now_str(), tenant_id, batch_id),
     )
 
     employees = _employee_scope(conn, tenant_id, period_start, period_end, group_id)
@@ -401,7 +401,7 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
     conn.execute(
         'UPDATE attendance_payroll_inputs SET status = ?, updated_at = ? '
         'WHERE tenant_id = ? AND id = ?',
-        (status, _now(), tenant_id, batch_id),
+        (status, now_str(), tenant_id, batch_id),
     )
     return {'batch_id': batch_id, 'line_count': line_count, 'status': status}
 
@@ -430,7 +430,7 @@ def export_payroll_batch(conn: sqlite3.Connection, tenant_id: int, batch_id: int
     if not line_count:
         raise ValueError('BATCH_EMPTY')
 
-    now = _now()
+    now = now_str()
     # S20：status/exported_at/exported_by 同一语句原子写入
     conn.execute(
         'UPDATE attendance_payroll_inputs SET '

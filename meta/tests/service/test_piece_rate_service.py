@@ -29,6 +29,7 @@ import json
 from meta.services.piece_rate_service import (
     ITEM_PIECE_OT_PREMIUM,
     ITEM_PIECE_RATE_AMOUNT,
+    ITEM_PIECE_RATE_RETRO,
     STATUS_CONFIRMED,
     STATUS_DRAFT,
     STATUS_REVERSED,
@@ -48,6 +49,7 @@ from meta.services.piece_rate_service import (
     piece_minutes_by_employee,
     resolve_unit_price,
     reverse_record,
+    retro_upsert,
     upsert_from_source,
 )
 
@@ -98,6 +100,7 @@ CREATE TABLE piece_rate_records (
     minutes INTEGER,
     status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
     reversal_of_id INTEGER,
+    retro_of_id INTEGER,
     rule_id INTEGER,
     rule_version INTEGER,
     price_origin VARCHAR(16) NOT NULL DEFAULT 'INPUT',
@@ -1005,3 +1008,139 @@ def test_reverse_copies_price_snapshot(conn):
     assert row[2] == 'RULE'
     assert json.loads(row[3])['source'] == 'RULE'
     assert row[4] == -1040.0
+
+
+# ---------------------------------------------------------------------------
+# 17 跨期补发（retro_of_id）+ 期间锁回归
+# ---------------------------------------------------------------------------
+
+def _make_confirmed(conn, **overrides):
+    record = upsert_from_source(conn, TENANT, _payload(**overrides))
+    confirm_records(conn, TENANT, [record['record_id']])
+    return record
+
+
+def test_retro_upsert_writes_two_rows_in_new_period(conn):
+    original = _make_confirmed(conn, good_qty=10, unit_price=2)
+    result = retro_upsert(conn, TENANT, original['record_id'], {
+        'work_date': '2026-12-20', 'good_qty': 12, 'unit_price': 2})
+    assert result['created'] is True
+    assert result['net_qty'] == 2.0
+    assert result['net_amount'] == 4.0
+
+    rows = conn.execute(
+        'SELECT origin_key, good_qty, unit_price, amount, status, source_type, '
+        'work_date, rule_snapshot_json FROM piece_rate_records '
+        'WHERE retro_of_id = ? ORDER BY id', (original['record_id'],)).fetchall()
+    assert [row[0] for row in rows] == [
+        'retro:%d:1' % original['record_id'], 'retro:%d:2' % original['record_id']]
+    negative, positive = rows
+    assert negative[1] == -10.0 and negative[2] == 2.0 and negative[3] == -20.0
+    assert positive[1] == 12.0 and positive[3] == 24.0
+    assert [row[4] for row in rows] == [STATUS_CONFIRMED, STATUS_CONFIRMED]
+    assert {row[5] for row in rows} == {'RETRO'}
+    assert {row[6] for row in rows} == {'2026-12-20'}
+    assert json.loads(negative[7]) == {'source': 'INPUT', 'price': 2.0}
+
+
+def test_retro_upsert_keeps_original_period_untouched(conn):
+    original = _make_confirmed(conn, good_qty=10, unit_price=2)
+    retro_upsert(conn, TENANT, original['record_id'], {
+        'work_date': '2026-12-20', 'good_qty': 12, 'unit_price': 2})
+    row = conn.execute(
+        'SELECT amount, status, work_date FROM piece_rate_records WHERE id=?',
+        (original['record_id'],)).fetchone()
+    assert row == (20.0, STATUS_CONFIRMED, '2026-12-05')
+
+
+def test_retro_upsert_is_idempotent(conn):
+    original = _make_confirmed(conn)
+    first = retro_upsert(conn, TENANT, original['record_id'],
+                         {'work_date': '2026-12-20', 'unit_price': 2})
+    second = retro_upsert(conn, TENANT, original['record_id'],
+                          {'work_date': '2026-12-20', 'unit_price': 2})
+    assert first['reversal_record_id'] == second['reversal_record_id']
+    assert first['adjust_record_id'] == second['adjust_record_id']
+    assert second['created'] is False
+    assert _count(conn) == 3
+
+
+def test_retro_upsert_guards(conn):
+    draft = upsert_from_source(conn, TENANT, _payload())
+    with pytest.raises(ValueError, match='PIECE_RETRO_OF_NOT_CONFIRMED'):
+        retro_upsert(conn, TENANT, draft['record_id'], {'work_date': '2026-12-20'})
+    with pytest.raises(ValueError, match='PIECE_RECORD_NOT_FOUND'):
+        retro_upsert(conn, TENANT, 9999, {'work_date': '2026-12-20'})
+
+    original = _make_confirmed(conn)
+    with pytest.raises(ValueError, match='PIECE_WORK_DATE_REQUIRED'):
+        retro_upsert(conn, TENANT, original['record_id'], {})
+    with pytest.raises(ValueError, match='PIECE_GOOD_QTY_INVALID'):
+        retro_upsert(conn, TENANT, original['record_id'],
+                     {'work_date': '2026-12-20', 'good_qty': -1, 'unit_price': 2})
+    # 手工价记录补发不静默沿用原价，必须显式给价或命中规则
+    with pytest.raises(ValueError, match='PIECE_UNIT_PRICE_REQUIRED'):
+        retro_upsert(conn, TENANT, original['record_id'], {'work_date': '2026-12-20'})
+
+
+def test_retro_upsert_reprices_with_new_period_rule(conn):
+    _seed_rule(conn, name='旧价', work_definition_operation_id=11, base_price=2,
+               effective_from='2026-12-01 00:00:00',
+               effective_to='2026-12-10 23:59:59')
+    original = upsert_from_source(conn, TENANT, _payload(
+        unit_price=None, good_qty=10, work_definition_operation_id=11))
+    confirm_records(conn, TENANT, [original['record_id']])
+    assert original['unit_price'] == 2.0
+    # 记录侧只留工序实例关联 → 补发按工序实例反查回工序定义
+    conn.execute(
+        'INSERT INTO work_order_operations '
+        '(id, tenant_id, work_order_id, seq, operation_name, qty_confirmed, '
+        ' work_definition_operation_id) '
+        "VALUES (21, ?, 9, 1, '组装', 0, 11)", (TENANT,))
+    conn.execute(
+        'UPDATE piece_rate_records SET work_order_operation_id = 21 WHERE id = ?',
+        (original['record_id'],))
+
+    _seed_rule(conn, name='新价', work_definition_operation_id=11, base_price=3,
+               effective_from='2026-12-15 00:00:00')
+    result = retro_upsert(conn, TENANT, original['record_id'], {
+        'work_date': '2026-12-20', 'good_qty': 10})
+    assert result['net_amount'] == 10.0  # 30 - 20
+    row = conn.execute(
+        'SELECT unit_price, amount, price_origin FROM piece_rate_records WHERE id=?',
+        (result['adjust_record_id'],)).fetchone()
+    assert row == (3.0, 30.0, 'RULE')
+
+
+def test_retro_lines_export_as_piece_rate_retro(conn):
+    original = _make_confirmed(conn, good_qty=10, unit_price=2)
+    retro_upsert(conn, TENANT, original['record_id'], {
+        'work_date': '2026-12-20', 'unit_price': 2, 'good_qty': 12})
+
+    first = build_piece_rate_lines(conn, TENANT, 1, '2026-12-01', '2026-12-10')
+    assert [(line['item_code'], line['amount']) for line in first] == [
+        (ITEM_PIECE_RATE_AMOUNT, 20.0)]
+    second = build_piece_rate_lines(conn, TENANT, 1, '2026-12-15', '2026-12-31')
+    assert [(line['item_code'], line['amount'], line['quantity']) for line in second] == [
+        (ITEM_PIECE_RATE_RETRO, 4.0, 2.0)]
+
+
+def test_exported_period_reverse_blocked_but_retro_allowed(conn):
+    original = _make_confirmed(conn, good_qty=10, unit_price=2)
+    conn.execute(
+        'INSERT INTO attendance_payroll_inputs '
+        '(id, tenant_id, status, period_start, period_end) '
+        "VALUES (9, ?, 'EXPORTED', '2026-12-01', '2026-12-10')", (TENANT,))
+    conn.execute(
+        'INSERT INTO attendance_payroll_input_lines '
+        '(tenant_id, batch_id, employee_id, item_code, quantity, unit, amount, '
+        ' source_type, source_id) '
+        "VALUES (?, 9, 1001, 'ATT_PIECE_RATE_AMOUNT', 10, 'PIECE', 20, "
+        "'PIECE_RECORD', ?)", (TENANT, original['record_id']))
+    with pytest.raises(ValueError, match='PIECE_RECORD_LOCKED'):
+        reverse_record(conn, TENANT, original['record_id'], '跨期差错')
+
+    # 期间锁只挡"改历史"，补发走新期间两行 → 允许
+    result = retro_upsert(conn, TENANT, original['record_id'], {
+        'work_date': '2026-12-20', 'unit_price': 2, 'good_qty': 12})
+    assert result['created'] is True

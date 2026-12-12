@@ -696,6 +696,21 @@ fields:
       fieldGroupPosition: 160
       hidden_in_list: true
 
+  - id: retro_of_id
+    name: 补发原记录
+    type: integer
+    db_column: retro_of_id
+    nullable: true
+    description: 跨期补发行指向的原记录（正负两行均指向同一条）
+    semantics:
+      meaning: 补发原记录引用
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 来源与状态
+      fieldGroupPosition: 170
+      hidden_in_list: true
+
   - id: created_at
     name: 创建时间
     type: datetime

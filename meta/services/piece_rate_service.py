@@ -33,6 +33,7 @@ from meta.core.coercion import now_str
 
 # 薪资项 / 单位 / 来源类型（与 attendance_payroll_export_service、枚举种子保持一致）
 ITEM_PIECE_RATE_AMOUNT = 'ATT_PIECE_RATE_AMOUNT'
+ITEM_PIECE_RATE_RETRO = 'ATT_PIECE_RATE_RETRO'
 ITEM_PIECE_OT_PREMIUM = 'ATT_PIECE_OT_PREMIUM'
 UNIT_PIECE = 'PIECE'
 UNIT_AMOUNT = 'AMOUNT'
@@ -42,7 +43,8 @@ STATUS_DRAFT = 'DRAFT'
 STATUS_CONFIRMED = 'CONFIRMED'
 STATUS_REVERSED = 'REVERSED'
 
-SOURCE_TYPES = frozenset(('MES', 'WORK_REPORT', 'MANUAL'))
+SOURCE_TYPE_RETRO = 'RETRO'
+SOURCE_TYPES = frozenset(('MES', 'WORK_REPORT', 'MANUAL', SOURCE_TYPE_RETRO))
 
 # 控制参数键（禁止代码常量，见 spec §12.2 P0-3）
 PARAM_MIN_HOURLY_WAGE = 'attendance_piece_min_hourly_wage'
@@ -780,6 +782,153 @@ def reverse_record(conn: sqlite3.Connection, tenant_id: int, record_id: int,
             'already_applied': False, 'reason': str(reason).strip()}
 
 
+def retro_upsert(conn: sqlite3.Connection, tenant_id: int, original_record_id: int,
+                 payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """跨期补发：历史期间不改数，新期间生成「负数冲抵 + 正数重算」两行。
+
+    口径（spec §12.8.3 补发）:
+      · `retro_of_id` 显式指向原记录；`source_type=RETRO`；`origin_key='retro:{id}:{seq}'`
+        仅作幂等键，不再被下游解析；
+      · 负数行沿用原记录单价 / 金额 / 快照（取反），正数行按**新 work_date** 重新解析单价
+        （规则可能已换代），无命中仍 block `PIECE_UNIT_PRICE_REQUIRED`；
+      · 两行直接 CONFIRMED（补发即入账），导出走 `ATT_PIECE_RATE_RETRO`；
+      · 同 origin_key 已存在 → 幂等复用既有行，不重复补发。
+
+    Args:
+        payload: `work_date`（新期间日期，必填）、`good_qty`（更正后良品数，默认同原记录）、
+                 `unit_price`（可选，缺省按新日期走规则解析）、`minutes`（默认同原记录），
+                 其余目标字段（org/item/process/work_order/工序实例）缺省继承原记录。
+
+    Raises:
+        ValueError: PIECE_RECORD_NOT_FOUND / PIECE_RETRO_OF_NOT_CONFIRMED
+                    / PIECE_WORK_DATE_REQUIRED / PIECE_GOOD_QTY_INVALID
+                    / PIECE_UNIT_PRICE_REQUIRED
+    """
+    payload = dict(payload or {})
+    legacy = _load_record(conn, tenant_id, int(original_record_id))
+    if legacy is None:
+        raise ValueError('PIECE_RECORD_NOT_FOUND')
+    if str(legacy['status']) != STATUS_CONFIRMED:
+        # 补发对象必须是已确认记录：REVERSED / DRAFT 不得再补发
+        raise ValueError('PIECE_RETRO_OF_NOT_CONFIRMED')
+
+    work_date = payload.get('work_date')
+    if work_date in (None, ''):
+        raise ValueError('PIECE_WORK_DATE_REQUIRED')
+
+    raw_qty = payload.get('good_qty')
+    if raw_qty in (None, ''):
+        raw_qty = legacy['good_qty'] or 0
+    good_qty = Decimal(str(raw_qty))
+    if good_qty < 0:
+        raise ValueError('PIECE_GOOD_QTY_INVALID')
+
+    def _inherit(key: str) -> Any:
+        value = payload.get(key)
+        return legacy.get(key) if value in (None, '') else value
+
+    # 记录侧不落 work_definition_operation_id（只有工序实例关联），补发时按
+    # 工序实例反查回工序定义，保证"按工序命中"的规则仍能重新解析单价
+    operation_id = _inherit('work_definition_operation_id')
+    if operation_id in (None, '') and legacy.get('work_order_operation_id') not in (None, ''):
+        row = conn.execute(
+            'SELECT work_definition_operation_id FROM work_order_operations '
+            'WHERE tenant_id = ? AND id = ?',
+            (tenant_id, legacy['work_order_operation_id'])).fetchone()
+        if row is not None:
+            operation_id = row[0]
+
+    resolve_payload = {
+        'employee_id': legacy['employee_id'],
+        'org_id': _inherit('org_id'),
+        'item_id': _inherit('item_id'),
+        'process_code': _inherit('process_code'),
+        'work_order_id': _inherit('work_order_id'),
+        'work_definition_operation_id': operation_id,
+        'unit_price': payload.get('unit_price'),
+    }
+    resolution = resolve_unit_price(conn, tenant_id, resolve_payload, work_date, good_qty)
+    amount = compute_amount_with_tier(good_qty, resolution['unit_price'], resolution['tiers'])
+    snapshot_json = json.dumps(
+        resolution['rule_snapshot'], ensure_ascii=False, sort_keys=True, default=str)
+
+    raw_minutes = payload.get('minutes')
+    if raw_minutes in (None, ''):
+        adjusted_minutes = legacy.get('minutes')
+    else:
+        adjusted_minutes = int(raw_minutes)
+    legacy_minutes = legacy.get('minutes')
+
+    keys = {
+        1: 'retro:%s:1' % int(original_record_id),
+        2: 'retro:%s:2' % int(original_record_id),
+    }
+    existing = {
+        str(origin_key): int(row_id)
+        for origin_key, row_id in conn.execute(
+            'SELECT origin_key, id FROM piece_rate_records '
+            'WHERE tenant_id = ? AND origin_key IN (?, ?)',
+            (tenant_id, keys[1], keys[2])).fetchall()
+    }
+
+    now = now_str()
+    common = (
+        tenant_id, legacy['employee_id'], str(work_date), resolve_payload['org_id'],
+        resolve_payload['item_id'], resolve_payload['process_code'],
+        resolve_payload['work_order_id'], resolve_payload['work_definition_operation_id'],
+        legacy.get('time_entry_id'), SOURCE_TYPE_RETRO,
+    )
+    rows = [
+        # 负数冲抵行：完全沿用原记录价格 / 快照，只把数量金额取反
+        (keys[1], -float(legacy['good_qty'] or 0), -float(legacy['defect_qty'] or 0),
+         legacy['unit_price'], -float(legacy['amount'] or 0),
+         -int(legacy_minutes) if legacy_minutes is not None else None,
+         legacy.get('rule_id'), legacy.get('rule_version'),
+         legacy.get('price_origin') or PRICE_ORIGIN_INPUT,
+         legacy.get('rule_snapshot_json')),
+        # 正数重算行：按新期间日期重新解析单价与阶梯
+        (keys[2], float(good_qty), 0.0, resolution['unit_price'], amount,
+         int(adjusted_minutes) if adjusted_minutes is not None else None,
+         resolution['rule_id'], resolution['rule_version'], resolution['price_origin'],
+         snapshot_json),
+    ]
+
+    record_ids: Dict[int, int] = {}
+    created = False
+    for seq, row in enumerate(rows, start=1):
+        origin_key, qty, defect_qty, unit_price, row_amount, minutes, \
+            rule_id, rule_version, price_origin, rule_snapshot_json = row
+        if origin_key in existing:
+            record_ids[seq] = existing[origin_key]
+            continue
+        cur = conn.execute(
+            'INSERT INTO piece_rate_records '
+            '(tenant_id, employee_id, work_date, org_id, item_id, process_code, '
+            ' work_order_id, work_order_operation_id, time_entry_id, source_type, '
+            ' origin_key, good_qty, defect_qty, unit_price, amount, minutes, status, '
+            ' rule_id, rule_version, price_origin, rule_snapshot_json, retro_of_id, '
+            ' created_at, updated_at) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            common + (origin_key, qty, defect_qty, unit_price, row_amount, minutes,
+                      STATUS_CONFIRMED, rule_id, rule_version, price_origin,
+                      rule_snapshot_json, int(original_record_id), now, now),
+        )
+        record_ids[seq] = int(cur.lastrowid)
+        created = True
+
+    net_amount = float((Decimal(str(amount)) - Decimal(str(legacy['amount'] or 0)))
+                       .quantize(_AMOUNT_QUANT, rounding=ROUND_HALF_UP))
+    return {
+        'original_record_id': int(original_record_id),
+        'reversal_record_id': record_ids[1],
+        'adjust_record_id': record_ids[2],
+        'net_qty': float(good_qty - Decimal(str(legacy['good_qty'] or 0))),
+        'net_amount': net_amount,
+        'created': created,
+        'warning_codes': resolution['warning_codes'],
+    }
+
+
 def resolve_min_hourly_wage(ds=None) -> Optional[float]:
     """读最低小时工资阈值（元/小时）；未配置 / ≤0 / 解析失败 → None（不预警）。
 
@@ -969,22 +1118,25 @@ def build_piece_rate_lines(conn: sqlite3.Connection, tenant_id: int, batch_id: i
 
     聚合粒度：员工 × 薪资项一行；负数额与金额参与同键求和自然冲抵
     （汇总 CONFIRMED + REVERSED：被冲正原记录与其负数行互相抵消为 0）。
+    补发行（source_type=RETRO）单独汇总到 ATT_PIECE_RATE_RETRO，
+    避免与当期计件主项混在一起，历史期间仍保持原金额。
     无已确认记录时返回空列表（不定义错误码）。
     """
     rows = conn.execute(
-        'SELECT employee_id, COALESCE(SUM(good_qty), 0), COALESCE(SUM(amount), 0), '
-        '       MIN(id) '
+        'SELECT employee_id, source_type, COALESCE(SUM(good_qty), 0), '
+        '       COALESCE(SUM(amount), 0), MIN(id) '
         'FROM piece_rate_records '
         'WHERE tenant_id = ? AND status IN (?, ?) AND work_date BETWEEN ? AND ? '
-        'GROUP BY employee_id '
-        'ORDER BY employee_id',
+        'GROUP BY employee_id, source_type '
+        'ORDER BY employee_id, source_type',
         (tenant_id, STATUS_CONFIRMED, STATUS_REVERSED, period_start, period_end),
     ).fetchall()
     lines: List[Dict[str, Any]] = []
-    for employee_id, quantity, amount, first_id in rows:
+    for employee_id, source_type, quantity, amount, first_id in rows:
+        retro = str(source_type) == SOURCE_TYPE_RETRO
         lines.append({
             'employee_id': int(employee_id),
-            'item_code': ITEM_PIECE_RATE_AMOUNT,
+            'item_code': ITEM_PIECE_RATE_RETRO if retro else ITEM_PIECE_RATE_AMOUNT,
             'quantity': float(quantity or 0),
             'unit': UNIT_PIECE,
             'amount': float(amount or 0),
