@@ -14,9 +14,7 @@ os.environ.setdefault("ALLOW_RAW_SQL", "1")
 import pytest
 
 from meta.core.bo_action_executor import BOActionExecutor, OUTCOME_COMPLETED
-from meta.core.datasource import (
-    _clear_data_source_cache_for_testing, get_data_source,
-)
+from meta.core.datasource import _clear_data_source_cache_for_testing
 from meta.core.doc_flow_rule_store import ensure_doc_flow_rule_table, upsert_rules
 from meta.core.doc_flow_schema import ensure_doc_flow_edge_tables
 from meta.core.models import FieldType, MetaField, MetaObject, registry
@@ -84,29 +82,71 @@ def isolated_env(tmp_path, monkeypatch):
     _clear_data_source_cache_for_testing()
 
 
-@pytest.fixture()
-def env(tmp_path):
-    app_ds = get_data_source("sqlite", database=str(tmp_path / "biz.db"))
-    platform_ds = get_data_source("sqlite", database=str(tmp_path / "platform.db"))
+#: 模板库（module 级只建一次，用例复制使用；复制后仍完全隔离）
+_TEMPLATES = {}
+
+
+def _prepare_app_template(ds):
+    """应用库：业务表 + 边表 + 种子行（模板只建一次）。"""
     source, target = _metas()
     registry.register(source)
     registry.register(target)
     invalidate_cache()
-    sync_schema_from_meta(app_ds, [source, target])
-    ensure_doc_flow_edge_tables(app_ds)
-    ensure_doc_flow_rule_table(platform_ds)
-    upsert_rules(platform_ds, [
+    try:
+        sync_schema_from_meta(ds, [source, target])
+        ensure_doc_flow_edge_tables(ds)
+        ds.insert("df_s5_sales_lines", {
+            "id": 1, "order_no": "SO-S5-1", "quantity": 100.0,
+            "unit": "PCS", "status": "open",
+        })
+    finally:
+        for bo_id in _REGISTERED_BOS:
+            registry._objects.pop(bo_id, None)
+
+
+def _prepare_platform_template(ds):
+    """平台库：单据流规则 + 任务/事件/幂等表（模板只建一次）。"""
+    ensure_doc_flow_rule_table(ds)
+    upsert_rules(ds, [
         {"rule_id": RULE_ID, "source_bo": SOURCE_BO, "target_bo": TARGET_BO},
     ])
-    with platform_ds.transaction():
-        ensure_task_tables(platform_ds)
-        ensure_task_event_tables(platform_ds)
-        ensure_idempotency_table(platform_ds)
-    app_ds.insert("df_s5_sales_lines", {
-        "id": 1, "order_no": "SO-S5-1", "quantity": 100.0,
-        "unit": "PCS", "status": "open",
-    })
+    with ds.transaction():
+        ensure_task_tables(ds)
+        ensure_task_event_tables(ds)
+        ensure_idempotency_table(ds)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _db_templates(tmp_path_factory):
+    from meta.tests.shared.db_schema import build_sqlite_template
+
+    _TEMPLATES["app"] = build_sqlite_template(
+        tmp_path_factory, "df_s5_app_tpl", _prepare_app_template,
+        filename="biz.db")
+    _TEMPLATES["platform"] = build_sqlite_template(
+        tmp_path_factory, "df_s5_platform_tpl", _prepare_platform_template,
+        filename="platform.db")
+    # Action 注册是进程级全局状态（幂等），每次调用要重读 YAML 声明 ~0.9s，
+    # 因此只在模块内注册一次，不进函数级 env。
     register_all_bo_actions()
+    try:
+        yield
+    finally:
+        _TEMPLATES.clear()
+
+
+@pytest.fixture()
+def env(tmp_path):
+    """复制两套模板库；全局注册与单据流服务仍按用例重做。"""
+    from meta.tests.shared.db_schema import copy_sqlite_template
+
+    app_ds = copy_sqlite_template(_TEMPLATES["app"], tmp_path / "biz.db")
+    platform_ds = copy_sqlite_template(
+        _TEMPLATES["platform"], tmp_path / "platform.db")
+    source, target = _metas()
+    registry.register(source)
+    registry.register(target)
+    invalidate_cache()
     init_doc_flow_service(DocFlowService(app_ds, platform_ds))
     return app_ds, platform_ds
 
