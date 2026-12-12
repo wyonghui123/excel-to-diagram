@@ -21,6 +21,9 @@
         v-if="catalogCodes.has('HR_QUALIFICATION_RENEWAL')"
         @click="goCreate('HR_QUALIFICATION_RENEWAL')"
       >资质续期</el-button>
+      <el-button type="primary" plain @click="router.push('/self-service/benefits')">
+        我的福利
+      </el-button>
       <el-button type="primary" plain @click="router.push('/self-service/requests')">
         我的申请
       </el-button>

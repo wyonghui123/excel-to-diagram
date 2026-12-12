@@ -32,6 +32,12 @@ export default [
     meta: { title: '我的信息', requiresAuth: true }
   },
   {
+    path: '/self-service/benefits',
+    name: 'self-service-benefits',
+    component: () => import('@/views/self-service/BenefitsView.vue'),
+    meta: { title: '我的福利', requiresAuth: true, hiddenFromMenu: true }
+  },
+  {
     path: '/self-service/requests',
     name: 'self-service-requests',
     component: () => import('@/views/self-service/RequestsView.vue'),

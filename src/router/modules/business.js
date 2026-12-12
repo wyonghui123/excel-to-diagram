@@ -120,5 +120,12 @@ export default [
     name: 'equipment-runtime-board',
     component: () => import('@/views/Equipment/EquipmentRuntimeBoard.vue'),
     meta: { title: '设备运行时', requiresAuth: true }
+  },
+  // [v546 2026-12-12] 福利工作台（custom_page 静态路由，菜单由迁移登记）。
+  {
+    path: '/hr-core/benefits',
+    name: 'benefit-workbench',
+    component: () => import('@/views/Benefit/BenefitWorkbench.vue'),
+    meta: { title: '福利工作台', requiresAuth: true }
   }
 ]

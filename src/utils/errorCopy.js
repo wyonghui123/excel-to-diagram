@@ -33,7 +33,13 @@ const COPY = {
   TASK_NOT_WORK_TASK: '该任务不支持手持作业。请使用桌面端处理。',
   TASK_PAYLOAD_INVALID: '提交内容不完整。请检查数量与扫码后重试。',
   TASK_TOKEN_REQUIRED: '提交缺少幂等标识。请刷新页面后重试。',
-  TASK_LINE_REQUIRED: '至少需要一行确认数据。请补全后重试。'
+  TASK_LINE_REQUIRED: '至少需要一行确认数据。请补全后重试。',
+
+  // 福利（B5 P0）
+  BENEFIT_GROUP_AMBIGUOUS: '未唯一确定福利组。请联系 HR 核对员工类型与组织配置。',
+  BENEFIT_ENROLLMENT_OVERLAP: '所选生效期间与已有参保重叠。请调整生效日期，或先终止原参保。',
+  BENEFIT_PERIOD_NOT_OPEN: '缴费周期尚未开启。请先在薪资周期中开启该期间后重试。',
+  BENEFIT_WINDOW_CLOSED: '参保窗口已关闭。请联系 HR 走线下参保。'
 }
 
 /**

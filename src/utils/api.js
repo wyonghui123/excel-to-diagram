@@ -26,7 +26,24 @@ export const selfServiceApi = {
   cancelRequest: (id) => apiV1.post(`/self/requests/${id}/cancel`),
   listQualifications: () => apiV1.get('/self/qualifications'),
   downloadDocument: (id, documentId) =>
-    apiV1.download(`/self/requests/${id}/documents/${documentId}/download`)
+    apiV1.download(`/self/requests/${id}/documents/${documentId}/download`),
+  // 员工福利自助（B5 P0）：可参保计划 / 我的参保 / 家属挂接
+  listBenefitPlans: (params = {}) => apiV1.get('/self/benefits/plans', { params }),
+  listBenefitEnrollments: () => apiV1.get('/self/benefits/enrollments'),
+  createBenefitEnrollment: (payload) =>
+    apiV1.post('/self/benefits/enrollments', payload),
+  submitBenefitEnrollment: (id) =>
+    apiV1.post(`/self/benefits/enrollments/${id}/submit`),
+  cancelBenefitEnrollment: (id, reason) =>
+    apiV1.post(`/self/benefits/enrollments/${id}/cancel`, { reason }),
+  waiveBenefitEnrollment: (id, reason) =>
+    apiV1.post(`/self/benefits/enrollments/${id}/waive`, { reason }),
+  listBenefitDependents: () => apiV1.get('/self/benefits/dependents'),
+  addBenefitDependent: (enrollmentId, dependentId) =>
+    apiV1.post(`/self/benefits/enrollments/${enrollmentId}/dependents`,
+      { dependent_id: dependentId }),
+  removeBenefitDependent: (enrollmentId, dependentId) =>
+    apiV1.delete(`/self/benefits/enrollments/${enrollmentId}/dependents/${dependentId}`)
 }
 
 /**

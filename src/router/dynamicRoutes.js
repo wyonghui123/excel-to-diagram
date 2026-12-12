@@ -29,6 +29,8 @@ const STATIC_ROUTE_NAMES = new Set([
   'supplier-uninvoiced-ledger',
   // 设备运行时看板（custom_page，静态路由在 router/modules/business.js 注册）
   'equipment-runtime-board',
+  // 福利工作台（custom_page，静态路由在 router/modules/business.js 注册）
+  'benefit-workbench',
   // 消息中心 / 订阅设置（FR-10，静态路由在 router/modules/system.js 注册）
   'notifications', 'notification-settings',
   // 电子签署（custom_page，静态路由在 router/modules/signature.js 注册）
@@ -50,6 +52,8 @@ const STATIC_ROUTE_PATHS = new Set([
   '/purchase/supplier-uninvoiced-ledger',
   // 设备运行时看板（custom_page）
   '/equipment/equipment-runtime-board',
+  // 福利工作台（custom_page）
+  '/hr-core/benefits',
   // 消息中心 / 订阅设置（FR-10）
   '/notifications', '/settings/notifications',
   // 电子签署（custom_page）
