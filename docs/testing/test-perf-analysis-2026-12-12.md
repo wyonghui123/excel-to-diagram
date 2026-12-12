@@ -169,16 +169,37 @@
 | startup + auth 回归（4 文件） | 63 passed |
 | 主树同组（有真实开发库） | 53 passed / 19.41s |
 
-**残余（本轮未动，需决策）**：seed 首次构建仍有 5 个迁移抛错，seed 因此缺这几次迁移的产出。
+**残余收口（第 2 轮）**：迁移抛错 8 → 4，其中第 1、2 项已修。
 
-1. `v166/v257/v287/v288`：YAML 视图 `v_supplier_uninvoiced_open_line` 依赖
-   `v_supplier_uninvoiced_line`，后者只由迁移 `v405` 创建。种子流程是
-   「先 YAML 全量 sync（含视图）→ 再跑全部迁移」，于是库里先出现**依赖缺失的坏视图**，
-   后续迁移的任何 DDL 都触发 `no such table: main.v_supplier_uninvoiced_line`。
-   正确顺序应为「建表 → 迁移 → 建视图」，需要给 `sync_schema_from_meta` /
-   `SchemaMigrator.migrate` 增加「跳过视图」参数（框架改动）。
-2. `v440__strategic_contract_seed`：使用列名 `allow_release`，而 YAML 已改名为
-   `is_allow_release`（`contract_type.yaml`）。修法二选一：改历史迁移（会触发 checksum
-   漂移告警）或追加新迁移补齐 seed（append-only，需幂等）。
-3. `meta/core/app_builder.py` 的 `_run_auth_init` 同样未传 `self._db_path`（同源缺陷）。
-   该文件当前有其他会话的未提交改动，本轮不动，等其落库后再同步两行。
+1. **已修（两阶段建库）**：`SchemaMigrator.migrate` / `sync_schema_from_meta` 增加
+   `include_views`（默认 True，兼容旧调用），`conftest.platform_migrated_seed` 改为
+   「`sync(仅表)` → `run_all_migrations` → `sync(全量)`」。同时把 `schema_generator.py`、
+   `migration_runner.py` 纳入 seed 缓存哈希——否则旧缓存会长期掩盖修复效果。
+   结果：`v160` / `v166` / `v287` / `v288` 由 FAILED 变 SUCCESS，依赖视图
+   （`v_supplier_uninvoiced_line` 等）在迁移后由第二阶段补齐。
+2. **已修（v440 列名）**：改为 YAML 现行列名 `is_allow_release` / `is_signature_required` /
+   `is_auto_renew` / `is_obligation_enabled`，seed 中 7 条合同类型 + 17 个枚举类型齐备。
+   代价：已执行过 v440 的库（主树 `meta/architecture.db`）每次启动记一条 checksum
+   不一致告警，不重跑、不阻断（`migration_runner` 对不一致只 WARN + continue）。
+3. **仍失败 4 个（历史迁移假设的旧状态 vs YAML 现状，与视图顺序无关）**：
+   - `v257__align_types_and_checks`：冻结映射 `meta/migrations/data/v257_type_alignments.json`
+     的 `control_parameter_defs.domain` 仅 6 值，YAML 已增 `billing` / `document` / `hcm`，
+     重建表时新 CHECK 拒绝既有种子行。
+   - `v267__check_relax_receipts_work_orders`：`receipts` / `work_orders` 现无内联 CHECK
+     （`receipts` 已收敛为写锚视图），迁移「缺 CHECK 即 `RuntimeError`」的前置不成立，
+     属良性失败（新增于本轮，因 `v160` 转成功后中间态变化）。
+   - `v304__delivery_status_check_inline`：`deliveries` 已由 YAML 建表，重建脚本报
+     `table "deliveries" already exists`。
+   - `v325__supplier_sourcing`：写入的 `value_type` 不在 YAML 枚举
+     （`bool/enum/int/decimal/number/string/ref`）内，CHECK 拒绝。
+   这 4 个在主树开发库均为 SUCCESS，改历史迁移会产生 checksum 告警，本轮未动。
+4. `meta/core/app_builder.py` 的 `_run_auth_init` 仍未传 `self._db_path`（同源缺陷）。
+   该文件有其他会话的未提交改动，等其落库后再同步两行。
+
+**第 2 轮验证**（隔离 worktree `perf-wt3` @ HEAD，删空 `test_temp/platform_seed_*.db`）：
+
+| 轮次 | 结果 |
+|---|---|
+| 冷跑 health（含两阶段 + v440 修复） | **6 passed / 156.73s**，迁移 FAILED 8 → 4 |
+| 热跑同文件（seed 命中） | 6 passed / 35.23s（该 worktree 无真实开发库，冷启动开销偏大） |
+| startup + auth 回归（4 文件） | 72 passed / 49.05s |

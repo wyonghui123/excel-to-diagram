@@ -1019,12 +1019,23 @@ class SchemaMigrator:
         self.generator = SchemaGenerator(dialect=getattr(data_source, 'dialect', 'sqlite'))
         self.comparator = SchemaComparator(data_source)
     
-    def migrate(self, meta_objects: List[MetaObject], dry_run: bool = False) -> List[str]:
-        """执行 Schema 迁移"""
+    def migrate(self, meta_objects: List[MetaObject], dry_run: bool = False,
+                include_views: bool = True) -> List[str]:
+        """执行 Schema 迁移
+
+        Args:
+            include_views: False 时只建表/补列/补 FK/建索引，跳过 VIEW。
+                视图的基表可能由迁移脚本补建（如 v405 建 v_supplier_uninvoiced_line），
+                冷构建若先建视图会因 "no such table" 被静默跳过，后续依赖该视图的
+                迁移即失败。故冷构建应「建表 → 迁移 → 再建视图」两阶段。
+        """
         executed_sql = []
         
         persistent_objects = [obj for obj in meta_objects 
                             if obj.object_type in [ObjectType.ENTITY, ObjectType.VIEW]]
+        if not include_views:
+            persistent_objects = [obj for obj in persistent_objects
+                                  if obj.object_type != ObjectType.VIEW]
         
         sorted_objects = sorted(
             persistent_objects,
@@ -1291,7 +1302,8 @@ class SchemaMigrator:
                 print(f"[CLEANUP] Error processing {obj.table_name}: {e}")
 
 
-def sync_schema_from_meta(data_source: DataSource, meta_objects: List[MetaObject], dry_run: bool = False):
-    """从元数据同步数据库 Schema"""
+def sync_schema_from_meta(data_source: DataSource, meta_objects: List[MetaObject],
+                          dry_run: bool = False, include_views: bool = True):
+    """从元数据同步数据库 Schema（include_views=False 时只建表，见 `SchemaMigrator.migrate`）"""
     migrator = SchemaMigrator(data_source)
-    return migrator.migrate(meta_objects, dry_run)
+    return migrator.migrate(meta_objects, dry_run, include_views)

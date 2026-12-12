@@ -110,6 +110,10 @@ ENUM_SEEDS = (
 
 # 7 个种子合同类型（§11.3 表格）
 # (code, name, category, allow_release, requires_signature, obligation_enabled)
+# [2026-12-12] 列名以 meta/schemas/contract_type.yaml 为准：YAML 早于本迁移把
+# allow_release/requires_signature/auto_renew/obligation_enabled 改名为
+# is_allow_release / is_signature_required / is_auto_renew / is_obligation_enabled，
+# 旧列名会让冷构建 INSERT 直接 "no such column"，整笔事务回滚（枚举也一起丢）。
 CONTRACT_TYPE_SEEDS = (
     ('sales', '销售合同', 'sales', 1, 1, 0),
     ('purchase', '采购合同', 'purchase', 1, 1, 0),
@@ -177,10 +181,10 @@ def _do_contract_types(conn):
             continue
         conn.execute(
             "INSERT INTO contract_types ("
-            "code, name, category, allow_release, requires_signature, "
+            "code, name, category, is_allow_release, is_signature_required, "
             "default_template_id, approval_route_id, required_clause_codes, "
-            "renewal_remind_days, auto_renew, renewal_term_months, "
-            "obligation_enabled, retention_years, status, tenant_id, created_at"
+            "renewal_remind_days, is_auto_renew, renewal_term_months, "
+            "is_obligation_enabled, retention_years, status, tenant_id, created_at"
             ") VALUES (?, ?, ?, ?, ?, NULL, NULL, '[]', 60, 0, 12, ?, 10, "
             "'active', 1, datetime('now'))",
             (code, name, category, allow_release, requires_signature,

@@ -673,12 +673,18 @@ def _platform_seed_build_lock(lock_path, timeout=600.0):
 
 
 def _platform_seed_path():
-    """平台基线库缓存路径: 由 meta/schemas/*.yaml + meta/migrations/*.py 内容哈希决定。"""
+    """平台基线库缓存路径: 由 YAML + 迁移脚本 + 构建器代码内容哈希决定。"""
     import hashlib
 
     root = Path(__file__).resolve().parents[2]
     h = hashlib.sha256()
-    for sub, pattern in (('meta/schemas', '*.yaml'), ('meta/migrations', '*.py')):
+    for sub, pattern in (
+            ('meta/schemas', '*.yaml'),
+            ('meta/migrations', '*.py'),
+            # 构建器改动会改变基线的建库顺序/结构（如视图两阶段），
+            # 不纳入哈希会让旧缓存长期掩盖修复效果。
+            ('meta/core', 'schema_generator.py'),
+            ('meta/core', 'migration_runner.py')):
         for p in sorted((root / sub).glob(pattern)):
             h.update(p.name.encode('utf-8'))
             h.update(p.read_bytes())
@@ -720,8 +726,13 @@ def platform_migrated_seed():
                     Path(str(staging) + suffix).unlink(missing_ok=True)
                 ds = get_data_source('sqlite', database=str(staging))
                 try:
-                    sync_schema_from_meta(ds, get_all_meta_objects())
+                    # [两阶段 2026-12-12] 先建表 → 迁移 → 再建视图。
+                    # 视图基表可能由迁移补建，先建视图会被静默跳过（"no such table"），
+                    # 后续依赖该视图的迁移随之失败（v166/v257/v287/v288）。
+                    sync_schema_from_meta(ds, get_all_meta_objects(),
+                                          include_views=False)
                     run_all_migrations(ds)
+                    sync_schema_from_meta(ds, get_all_meta_objects())
                 finally:
                     ds.disconnect()
                 _clear_data_source_cache_for_testing()
