@@ -16,7 +16,7 @@ pytestmark = pytest.mark.integration
 
 import sys
 import os
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))))
 
 import pytest
 from meta.core.yaml_loader import register_from_directory, get_yaml_schema_dir, registry

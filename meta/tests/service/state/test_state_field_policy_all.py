@@ -10,7 +10,7 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(__file__).resolve().parents[4]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -247,7 +247,7 @@ def test_purchase_order_pilot_declared():
     import yaml
     from pathlib import Path
 
-    path = Path(__file__).resolve().parents[2] / "schemas" / "purchase_order.yaml"
+    path = Path(__file__).resolve().parents[3] / "schemas" / "purchase_order.yaml"
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     obj = parse_meta_object(data, "purchase_order.yaml")
 

@@ -425,7 +425,7 @@ def test_action_ref_coverage():
 def _load_ids(filename, key):
     from pathlib import Path
     import yaml
-    path = Path(__file__).resolve().parents[2] / 'schemas' / filename
+    path = Path(__file__).resolve().parents[3] / 'schemas' / filename
     data = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
     return {str(item['id'] if isinstance(item, dict) else item)
             for item in data.get(key) or []}
