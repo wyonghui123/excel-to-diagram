@@ -8,6 +8,8 @@
 > - [SAP 福利深研](research-sap-benefits-2026-12-12.md)（福利类型 / 福利薪资口径 / 额度模型）
 > - [Workday Benefits 深研](research-workday-benefits-2026-12-12.md)（Benefit Group / 事件规则 / 费用三件套 / B5 定案 §10.4）
 > - [B1 薪酬规格](spec-hcm-payroll-b1-2026-12-12.md)、[B1 决策记录](decision-hcm-payroll-rule-model-2026-12-12.md)
+> - [B5 单一事实/元数据审视](decision-hcm-benefits-model-2026-12-12.md)（S1–S10 / M1–M7 / Q1–Q5）
+> - [B5 任务分解（落码级）](tasks-hcm-benefits-b5-2026-12-12.md)（T0–T12）
 > 边界：只做**计划配置 / 资格 / 费率与保额 / 参保（含家属）/ 缴费生成**；**不自研计税与社保计算**，不做 billing/COBRA、欠缴追缴、多任职组合参保、弹性商城。
 
 ---
@@ -282,8 +284,10 @@ list_by_period(payroll_period_id) -> list[dict]
 | T6 | `benefit_contribution_service`：生成/幂等/门禁/`add_payroll_line` | 单测：OPEN 通过、LOCKED/EXPORTED 拒绝、重复幂等 |
 | T7 | `payroll_items.is_pre_tax` + 枚举扩展 + 导出兼容 | 既有导出测试全绿 + 福利行用例 |
 | T8 | 前端：福利工作台配置页签（计划/选项/资格/费率）+ 参保自助 | 组件测试 / 手工冒烟 |
-| T9 | 决策文档 `decision-hcm-benefits-2026-12-12.md` + roadmap 状态回填 + INDEX | 文档一致 |
+| T9 | 决策文档 [decision-hcm-benefits-model-2026-12-12.md](decision-hcm-benefits-model-2026-12-12.md) + roadmap 状态回填 + INDEX（待他人文档提交后再生成） | 文档一致 |
 | T10 | 端到端单测：参保 → 缴费 → 导出 payload（断言外码/税前税后/金额） | 一条串行用例 |
+
+> **落码前必读**：本表是粗粒度里程碑；子任务、文件路径、函数签名、错误码与验收命令见 [tasks-hcm-benefits-b5-2026-12-12.md](tasks-hcm-benefits-b5-2026-12-12.md)。其中 6 处单一事实冲突（S1–S6）与 7 处元数据缺口（M1–M7）会改变本 spec 的表/列口径，**以审视文档的裁定为准**；Q1–Q5 未拍板前 T1 只按 13 表执行。
 
 ---
 
