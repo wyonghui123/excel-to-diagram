@@ -83,6 +83,13 @@ NON_DOCUMENT_STATUS_TABLES = frozenset({
 #: hu_exception_service 自身维护物理异常队列（hu_exceptions 未建模为 BO），
 #: 与 audit_service 同属平台基础设施层，不纳入业务服务盘点。
 RAW_WRITE_SKIP_FILES = frozenset({'audit_service.py', 'hu_exception_service.py'})
+#: 时间源私有副本 → 唯一实现（meta.core.coercion 中的符号）
+TIME_HELPERS = {
+    '_now': 'now_str',
+    '_now_iso': 'now_iso',
+    '_now_text': 'now_str',
+    '_today': 'today_str',
+}
 
 
 def _issue(mechanism: str, level: str, bo: str, item: str,
@@ -782,6 +789,8 @@ def collect_raw_sql(root: Optional[Path] = None) -> List[Dict[str, str]]:
 def collect_raw_write(root: Optional[Path] = None) -> List[Dict[str, str]]:
     """[G-E] 应用层不得自带时间 / 取号函数，也不得手写单据状态 UPDATE。
 
+    时间源唯一实现是 `meta.core.coercion`（now_str / now_iso / today_str），
+    服务里再定义一份即视为样板回潮。
     存量命中进 `platform_baseline.json`（WARN）；**新增**文件或新增条目
     不命中基线，按 ERROR 阻断，保证「新 BO 不重新长出样板」。
     """
@@ -797,11 +806,12 @@ def collect_raw_write(root: Optional[Path] = None) -> List[Dict[str, str]]:
         for node in tree.body:
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            if node.name == '_now':
+            if node.name in TIME_HELPERS:
                 issues.append(_issue(
                     'raw_write', ERROR, path.stem, node.name,
-                    '服务自带时间函数 _now',
-                    '删除本文件 _now，改用 MetaRepository.now()'))
+                    '服务自带时间函数 {0}'.format(node.name),
+                    '删除本文件 {0}，改用 meta.core.coercion.{1}（或 MetaRepository.now()）'
+                    .format(node.name, TIME_HELPERS[node.name])))
             elif node.name == '_inserted_id':
                 issues.append(_issue(
                     'raw_write', ERROR, path.stem, node.name,

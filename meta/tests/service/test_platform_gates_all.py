@@ -364,6 +364,19 @@ def test_raw_write_flags_inserted_id(tmp_path):
             platform_check.collect_raw_write(tmp_path)] == ['_inserted_id']
 
 
+def test_raw_write_flags_time_helpers(tmp_path):
+    """时间源只有 coercion 一处；_now_iso / _today 等别名副本同样阻断。"""
+    _write(tmp_path, 'services/demo_service.py',
+           'def _now_iso():\n    return "2026-01-01T00:00:00"\n'
+           'def _today():\n    return "2026-01-01"\n')
+
+    issues = platform_check.collect_raw_write(tmp_path)
+
+    assert [issue['item'] for issue in issues] == ['_now_iso', '_today']
+    assert platform_check.TIME_HELPERS['_now_iso'] == 'now_iso'
+    assert 'meta.core.coercion' in issues[0]['fix_hint']
+
+
 def test_raw_write_flags_document_status_update(tmp_path):
     _write(tmp_path, 'services/demo_service.py',
            'def close(ds):\n'
