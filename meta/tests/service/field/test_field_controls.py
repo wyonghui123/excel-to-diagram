@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import sys
 import os
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))))
 
 from meta.tests.test_utils import get_test_db_path
 
@@ -116,7 +116,7 @@ class TestFieldControlsAPI:
     def app(self):
         import sys
         import os
-        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))))
 
         from flask import Flask
         from meta.api.manage_api import manage_bp, init_services
