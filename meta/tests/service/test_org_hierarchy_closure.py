@@ -14,10 +14,14 @@ from meta.tests.factories import _hcm_helpers as h
 from meta.tests.shared.schema_subset import create_tables
 
 
-def _make_ds():
-    conn = h.connect()
+def _prepare_schema(conn):
     create_tables(conn, ['org_hierarchy'], with_indexes=True)
-    return conn
+
+
+def _make_ds():
+    from meta.tests.shared.db_schema import memory_template_conn
+    return memory_template_conn(
+        'hcm_org_hierarchy', _prepare_schema, autocommit=False)
 
 
 def _ancestors(conn, descendant_id, as_of):

@@ -12,7 +12,6 @@ from types import SimpleNamespace
 import pytest
 
 from meta.core.models import registry
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.task_event_schema import ensure_task_event_tables
 from meta.services.activity_timeline_service import list_activities
 from meta.services.row_markers_service import attach_markers
@@ -36,12 +35,24 @@ def _stub_meta(object_id='case', table_name='', tabs=None, markers=None):
     )
 
 
+def _prepare_case_p1_ui_schema(source):
+    """建表（module 级只执行一次，用例复制模板库）。"""
+    create_tables(source, TABLES, with_indexes=True)
+    ensure_task_event_tables(source)
+
+
+@pytest.fixture(scope="module")
+def _env_template(tmp_path_factory):
+    from meta.tests.shared.db_schema import build_sqlite_template
+    return build_sqlite_template(
+        tmp_path_factory, 'case_p1_ui_tpl', _prepare_case_p1_ui_schema,
+        filename='case_p1_ui.db')
+
+
 @pytest.fixture()
-def env(tmp_path):
-    ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / 'case_p1_ui.db'))
-    create_tables(ds, TABLES, with_indexes=True)
-    ensure_task_event_tables(ds)
+def env(_env_template, tmp_path):
+    from meta.tests.shared.db_schema import copy_sqlite_template
+    ds = copy_sqlite_template(_env_template, tmp_path / 'case_p1_ui.db')
     original = registry.get('case')
     registry.register(_stub_meta('case', 'cases'))
     try:

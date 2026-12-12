@@ -119,3 +119,27 @@ def copy_sqlite_template(template, dest):
 
     copy_sqlite_file(template, dest)
     return get_data_source("sqlite", database=str(dest))
+
+
+_MEMORY_TEMPLATES = {}
+
+
+def memory_template_conn(tag, prepare, autocommit=True):
+    """裸 ``sqlite3`` 内存库版模板：``prepare(conn)`` 进程内只执行一次。
+
+    返回全新的 ``:memory:`` 连接（backup 复制，实测 24ms → 0.1ms）。
+    适用于 ``sqlite3.connect(':memory:')`` + 固定建表/种子 的夹具；
+    ``autocommit=False`` 保留 sqlite3 默认的隐式事务语义。
+    """
+    import sqlite3
+
+    template = _MEMORY_TEMPLATES.get(tag)
+    if template is None:
+        template = sqlite3.connect(
+            ':memory:', isolation_level=None if autocommit else '')
+        prepare(template)
+        template.commit()
+        _MEMORY_TEMPLATES[tag] = template
+    conn = sqlite3.connect(':memory:', isolation_level=None if autocommit else '')
+    template.backup(conn)
+    return conn

@@ -17,7 +17,6 @@ import json
 import pytest
 
 from meta.core.event_outbox import ensure_outbox_table
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.services.case_overdue_scanner import CaseOverdueScanner
 from meta.services.case_service import CaseService
 from meta.tests.factories._raw_sql_bridge import insert
@@ -57,15 +56,13 @@ def _seed_case_type(ds, code, seq_id, **overrides):
     insert(ds, 'case_types', **values)
 
 
-@pytest.fixture()
-def env(tmp_path):
-    ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / 'case_k6.db'))
-    create_tables(ds, TABLES, with_indexes=True)
-    ensure_outbox_table(ds)
+def _prepare_case_k6_schema(source):
+    """建表 + 固定种子（module 级只执行一次，用例复制模板库）。"""
+    create_tables(source, TABLES, with_indexes=True)
+    ensure_outbox_table(source)
 
-    cursor = insert(
-        ds, 'number_sequences',
+    insert(
+        source, 'number_sequences',
         tenant_id=1,
         code='CASE_NO',
         name='案例编号',
@@ -75,15 +72,29 @@ def env(tmp_path):
         on_exhaust='error',
         status='active',
     )
-    seq_id = cursor.lastrowid
+    seq_id = source.execute(
+        "SELECT id FROM number_sequences WHERE code = 'CASE_NO'").fetchone()[0]
 
-    _seed_case_type(ds, 'TEST_OVERDUE', seq_id, due_days=1, action_due_days=1)
-    _seed_case_type(ds, 'TEST_CRITICAL', seq_id, due_days=1, action_due_days=1,
-                    liability_mode='optional')
-    _seed_case_type(ds, 'TEST_NO_DUE', seq_id, due_days=None,
+    _seed_case_type(source, 'TEST_OVERDUE', seq_id, due_days=1,
+                    action_due_days=1)
+    _seed_case_type(source, 'TEST_CRITICAL', seq_id, due_days=1,
+                    action_due_days=1, liability_mode='optional')
+    _seed_case_type(source, 'TEST_NO_DUE', seq_id, due_days=None,
                     action_due_days=None)
-    ds.commit()
 
+
+@pytest.fixture(scope="module")
+def _env_template(tmp_path_factory):
+    from meta.tests.shared.db_schema import build_sqlite_template
+    return build_sqlite_template(
+        tmp_path_factory, 'case_k6_tpl', _prepare_case_k6_schema,
+        filename='case_k6.db')
+
+
+@pytest.fixture()
+def env(_env_template, tmp_path):
+    from meta.tests.shared.db_schema import copy_sqlite_template
+    ds = copy_sqlite_template(_env_template, tmp_path / 'case_k6.db')
     return {
         'ds': ds,
         'service': CaseService(ds),

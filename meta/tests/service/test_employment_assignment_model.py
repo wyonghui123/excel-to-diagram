@@ -17,10 +17,14 @@ from meta.tests.shared.schema_subset import create_tables
 _TABLES = ['employees', 'employment', 'assignment', 'probation']
 
 
-def _make_ds():
-    conn = h.connect()
+def _prepare_schema(conn):
     create_tables(conn, _TABLES, with_indexes=True)
-    return conn
+
+
+def _make_ds():
+    from meta.tests.shared.db_schema import memory_template_conn
+    return memory_template_conn(
+        'hcm_employment_assignment', _prepare_schema, autocommit=False)
 
 
 def _seed_employment(conn):

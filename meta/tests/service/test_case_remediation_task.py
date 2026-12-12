@@ -13,7 +13,6 @@ import pytest
 
 from meta.core import approval_meta_loader
 from meta.core.event_outbox import ensure_outbox_table
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.core.task_event_schema import ensure_task_event_tables
 from meta.services.case_remediation_task import (
     RemediationTaskError, complete, create_for_action,
@@ -90,29 +89,42 @@ def _seed_case_type(ds, code, seq_id, approval_action_codes):
         status='active', sort_order=100)
 
 
-@pytest.fixture()
-def env(tmp_path):
-    approval_meta_loader.reload()
-    ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / 'case_k10e.db'))
-    create_tables(ds, TABLES, with_indexes=True)
-    ensure_outbox_table(ds)
-    ensure_task_event_tables(ds)
+def _prepare_case_k10e_schema(source):
+    """建表 + 固定种子（module 级只执行一次，用例复制模板库）。"""
+    create_tables(source, TABLES, with_indexes=True)
+    ensure_outbox_table(source)
+    ensure_task_event_tables(source)
     for ddl in APPROVAL_TABLES_DDL:
-        ds.execute(ddl)
+        source.execute(ddl)
 
-    seq = insert(
-        ds, 'number_sequences', tenant_id=1, code='CASE_NO', name='案例编号',
+    insert(
+        source, 'number_sequences', tenant_id=1, code='CASE_NO', name='案例编号',
         pattern='CASE-{DATE:yyyymmdd}-{SEQ:4}', date_field='detected_date',
         start_value=1, on_exhaust='error', status='active')
-    _seed_case_type(ds, 'TEST_POLICY', seq.lastrowid, ['noop'])
-    _seed_case_type(ds, 'TEST_BASIC', seq.lastrowid, [])
+    seq_id = source.execute(
+        "SELECT id FROM number_sequences WHERE code = 'CASE_NO'").fetchone()[0]
+    _seed_case_type(source, 'TEST_POLICY', seq_id, ['noop'])
+    _seed_case_type(source, 'TEST_BASIC', seq_id, [])
     insert(
-        ds, 'approval_policies', code='CASE_ACT_APPROVAL',
+        source, 'approval_policies', code='CASE_ACT_APPROVAL',
         name='案例处置动作审批', scope_bo='case_action',
         trigger_action='case_action', priority=100, status='active',
         description='K10e 测试策略')
-    ds.commit()
+
+
+@pytest.fixture(scope="module")
+def _env_template(tmp_path_factory):
+    from meta.tests.shared.db_schema import build_sqlite_template
+    return build_sqlite_template(
+        tmp_path_factory, 'case_k10e_tpl', _prepare_case_k10e_schema,
+        filename='case_k10e.db')
+
+
+@pytest.fixture()
+def env(_env_template, tmp_path):
+    from meta.tests.shared.db_schema import copy_sqlite_template
+    approval_meta_loader.reload()
+    ds = copy_sqlite_template(_env_template, tmp_path / 'case_k10e.db')
     return {'ds': ds, 'service': CaseService(ds)}
 
 

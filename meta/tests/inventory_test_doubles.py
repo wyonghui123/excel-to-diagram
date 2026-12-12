@@ -125,7 +125,7 @@ CREATE TABLE control_parameter_values (
 """
 
 
-def build_db():
+def _build_template():
     conn = sqlite3.connect(':memory:', isolation_level=None)
     conn.executescript(SCHEMA)
     _install_tables(conn)
@@ -133,6 +133,15 @@ def build_db():
     _seed_sequence(conn)
     conn.commit()
     return conn
+
+
+def build_db():
+    """每次返回独立内存库；结构+固定种子只在进程内建一次，靠 backup 复制。
+
+    原实现每个用例都重跑 4 个迁移的打补丁逻辑（实测 24ms/次 → 0.1ms）。
+    """
+    from meta.tests.shared.db_schema import memory_template_conn
+    return memory_template_conn('inventory_doubles', _build_template)
 
 
 def _columns(conn, table):

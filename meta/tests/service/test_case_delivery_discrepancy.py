@@ -15,7 +15,6 @@ import json
 import pytest
 
 from meta.core.event_outbox import ensure_outbox_table
-from meta.core.sql_adapters import SQLiteAdapter
 from meta.services.case_service import CaseError, CaseService
 from meta.services.delivery_discrepancy_confirm import confirm_received
 from meta.tests.factories._raw_sql_bridge import insert
@@ -98,7 +97,7 @@ ALLOWED_ACTIONS = (
 
 
 def _add_delivery(ds, delivery_no, document_type_id, planned_qty=10,
-                  arrived_qty=0):
+                  arrived_qty=0, commit=True):
     """新增一张 inbound 交付 + 一行；返回 (delivery_id, line_id)。"""
     delivery = insert(
         ds, 'deliveries',
@@ -122,21 +121,20 @@ def _add_delivery(ds, delivery_no, document_type_id, planned_qty=10,
         shipped_qty=planned_qty,
         arrived_qty=arrived_qty,
         status='draft')
-    ds.commit()
+    if commit:
+        ds.commit()
     return delivery.lastrowid, line.lastrowid
 
 
-@pytest.fixture()
-def env(tmp_path):
-    ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / 'case_k7b.db'))
-    create_tables(ds, TABLES, with_indexes=True)
-    ensure_outbox_table(ds)
+def _prepare_case_k7b_schema(source):
+    """建表 + 固定种子/交付单（module 级只执行一次，用例复制模板库）。"""
+    create_tables(source, TABLES, with_indexes=True)
+    ensure_outbox_table(source)
     for ddl in APPROVAL_TABLES_DDL:
-        ds.execute(ddl)
+        source.execute(ddl)
 
-    sequence = insert(
-        ds, 'number_sequences',
+    insert(
+        source, 'number_sequences',
         tenant_id=1,
         code='CASE_NO',
         name='案例编号',
@@ -145,14 +143,15 @@ def env(tmp_path):
         start_value=1,
         on_exhaust='error',
         status='active')
-    sequence_id = sequence.lastrowid
+    sequence_id = source.execute(
+        "SELECT id FROM number_sequences WHERE code = 'CASE_NO'").fetchone()[0]
 
-    insert(ds, 'enum_types',
+    insert(source, 'enum_types',
            id='CASE_DELIVERY_REASON',
            name='交付差异原因',
            category='business',
            mutability='extensible')
-    insert(ds, 'enum_values', rows=[
+    insert(source, 'enum_values', rows=[
         {'enum_type_id': 'CASE_DELIVERY_REASON', 'code': 'SHORT',
          'name': '短交', 'is_active': 1},
         {'enum_type_id': 'CASE_DELIVERY_REASON', 'code': 'DAMAGE',
@@ -162,7 +161,7 @@ def env(tmp_path):
     ])
 
     insert(
-        ds, 'case_types',
+        source, 'case_types',
         tenant_id=1,
         code='DELIVERY_DISCREPANCY',
         name='交付签收差异',
@@ -186,7 +185,7 @@ def env(tmp_path):
         sort_order=100)
 
     insert(
-        ds, 'approval_policies',
+        source, 'approval_policies',
         code='CASE_ACT_APPROVAL',
         name='案例处置动作审批',
         scope_bo='case_action',
@@ -195,8 +194,8 @@ def env(tmp_path):
         status='active',
         description='K7b 测试策略')
 
-    type_def = insert(
-        ds, 'type_definitions',
+    insert(
+        source, 'type_definitions',
         code='PURCHASE_DELIVERY',
         name='采购交付',
         scope_bo='delivery',
@@ -205,10 +204,32 @@ def env(tmp_path):
         tolerance_qty=0,
         tolerance_pct=0,
         status='active')
-    type_def_id = type_def.lastrowid
+    type_def_id = source.execute(
+        "SELECT id FROM type_definitions WHERE code = 'PURCHASE_DELIVERY'"
+    ).fetchone()[0]
 
-    delivery_id, line_id = _add_delivery(ds, 'IN-001', type_def_id)
-    ds.commit()
+    _add_delivery(source, 'IN-001', type_def_id, commit=False)
+
+
+@pytest.fixture(scope="module")
+def _env_template(tmp_path_factory):
+    from meta.tests.shared.db_schema import build_sqlite_template
+    return build_sqlite_template(
+        tmp_path_factory, 'case_k7b_tpl', _prepare_case_k7b_schema,
+        filename='case_k7b.db')
+
+
+@pytest.fixture()
+def env(_env_template, tmp_path):
+    from meta.tests.shared.db_schema import copy_sqlite_template
+    ds = copy_sqlite_template(_env_template, tmp_path / 'case_k7b.db')
+    type_def_id = ds.query(
+        "SELECT id FROM type_definitions WHERE code = 'PURCHASE_DELIVERY'"
+    )[0]['id']
+    delivery_id = ds.query(
+        "SELECT id FROM deliveries WHERE delivery_no = 'IN-001'")[0]['id']
+    line_id = ds.query(
+        "SELECT id FROM delivery_lines WHERE delivery_id = ?", [delivery_id])[0]['id']
 
     return {
         'ds': ds,
