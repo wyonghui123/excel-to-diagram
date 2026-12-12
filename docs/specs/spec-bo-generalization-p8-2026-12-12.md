@@ -1,0 +1,76 @@
+# Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语
+
+> 日期：2026-12-12｜前序：`spec-bo-generalization-p7-2026-12-12.md`（B0–B5 已提交 22b17aae）
+> 状态：执行中（B1 已落地）
+> 硬约束（沿用 P5/P6/P7）：数值 / 文案 / 规则码 / 错误码**逐位不变**；不碰在途域（`attendance_*` / `absence_*` / `payroll_*` / `piece_rate*` / `freight_order*` / `work_order*` / `fulfillment_*` / `purchase_order_fulfillment_service.py`）；测试唯一入口 `python d:\filework\test.py --file|--single`（禁 pytest，L1）；只 `git add` 自有文件并 `git commit -- <paths>`；不新建 .md（spec 除外）；禁 `git stash`（L7）。
+
+## 0. 实现契约摘要（执行期只读本节）
+
+| 批次 | 做什么 | 新增/改动 API | 出口条件 |
+|---|---|---|---|
+| **B1** | 用户上下文包装 + 建单取 id 收口 | `core/action_kernel.created_id(result, error_cls, code, message=...)` | 25 处 `_set_user_context` 定义归零；4 处 `_created_id` 只留一行委托 |
+| **B2** | 守卫拦截器 `_effective_data` 合并（**只合 V1**） | `core/interceptors/service_guard_interceptor.effective_row(context)` | V1 的 6 处逐字副本归零；V2/V3 保留并登记原因 |
+| **B3** | 读行器采用率：`repository_support` 补 `table_exists` / `load_header` / `require_one` | `meta/core/repository_support.py` 扩 3 个函数 | `_table_exists` 15 处自实现 → 委托；A/B 簇读行器替换，异构建不并入 |
+| **B4** | 数据访问原语 `core/data_access.py`（`query` / `rows` / `one` / `atomic`） | 新模块（P7 已登记的 `TenantScopedQuery` 的最小内核） | 11 处 `_scoped_query` + 4 处 `_atomic` 替换；租户双口径闸门仍 0 |
+| **B5** | 权限栈端口化（不断模块搬家） | `core/pdp/ports.py` 定义 Protocol，`app_builder` 注入 services 实现 | `meta/core` 内 `from meta.services.permission|dimension` = 0（现有 16 条边） |
+
+**明确不做**：转换类本地 helper 的批量替换（B6 候选，先出 lint）；`inline_time` / 单号 / 状态机 / 金额读声明（P7 已判 P8，需产品/时区口径）。
+
+## 1. 定位：从“消灭副本”转为“提高采用率 + 断层级倒挂”
+
+P5–P7 已把四类主干副本（表名 / 租户谓词 / 错误类导入 / 金额回写）收口，剩余缺口两条：
+
+1. **自有单点已存在但采用率极低**：`repository_support` 的 `require_row` / `load_children` / `column_exists` 仅 3 个生产文件在用，而 `_load_lines` 17 处、`_load_order` 16 处、`_table_exists` 17 处仍在各写一份。
+2. **层级方向倒挂**：`meta/core` 反向 import `meta/services` 的 permission / dimension / query / manage / display_name 共 **16 条边 / 10 个类 / 9 个模块**，平台层依赖域层。
+
+## 2. B1 实施记录（2026-12-12）
+
+实测（排除 8 个在途域前缀）：
+
+| 项 | 数据 | 处置 |
+|---|---|---|
+| `_set_user_context` 定义 | 26 处（25 可改 + `freight_order_actions.py` 在途域跳过） | 删除定义，**74 个调用点**改为直接 `inject_user_context()`；无一处使用返回值（Grep `if/and/or/not/return/= _set_user_context(` = 0） |
+| `_created_id` 定义 | 4 处，逐字相同但 **3 种错误类/码**（`InternalIsoPairingError`、`ConversionError` ×2、`QuotationConversionError` + `SQ_ERR_...`） | 逻辑下沉 `core/action_kernel.created_id`，类/码/文案由调用方注入；4 处各留一行 `@staticmethod` 委托 |
+| 测试侧 | 5 个测试文件用 `monkeypatch.setattr(mod, '_set_user_context', ...)` 隔离用户上下文 | 10 处 patch 目标改为 `inject_user_context`（语义等价：handler 现在直接调用它） |
+
+验证：`compileall meta/services` + `action_kernel` 通过；定向 7 个测试文件 **P=78 / F=0**（requisition 10 + quotation lifecycle 22 + return_order 16 + return_lifecycle 21 + disposition 4 + idempotency 4 + ratchet 1）；`test_context_injection_ratchet` 仍为 0 副本。
+
+## 3. B2 前置更正（上一轮分析的口径修正）
+
+上一轮按“骨架相同”报告 `_effective_data` 9 处逐字相同，**实测为 4 种变体**：
+
+| 变体 | 返回 | 站点数 | 处置 |
+|---|---|---|---|
+| V1 | `(params 或 merged, context.old_data)` | 6 | 下沉基类 `effective_row(context)` |
+| V2 | `(merged, context.object_id or params['id'])` | 3 | 语义不同（回传 object_id），保留并登记 |
+| V3 | 只回 `params` / `merged`，无 old | 1 | 保留 |
+| V4 | 无 docstring 的 V1 | 1 | 随 V1 合并 |
+
+结论：B2 只合并 V1（6 处），不追求“9 处归一”。
+
+## 4. B4 设计要点（数据访问原语）
+
+```python
+# meta/core/data_access.py —— 只做“加租户谓词 + 执行 + 取行”，不接管 SQL 拼接
+def query(ds, sql, params=()) -> List[Any]: ...
+def rows(ds, sql, params=()) -> List[Dict[str, Any]]: ...
+def one(ds, sql, params=()) -> Optional[Dict[str, Any]]: ...
+@contextmanager
+def atomic(ds): ...
+```
+
+约束：`apply_tenant_scope` 判定源仍是 `is_tenant_scoped`（P7-B2 已单口径）；`SELECT *` 保留现状（列声明化属 P9）；异常不吞（维持调用方现有 except 分支）。
+
+## 5. B5 设计要点（权限栈端口化）
+
+不搬 8 个模块，先断边：`core/pdp/ports.py` 定义 `PermissionPort` / `DimensionPort` / `MutationPort` / `DisplayNamePort`，`app_builder` 注入 services 实现；`write_scope_interceptor` 等 6 个 core 文件改依赖 Protocol。断边后再评估把 `permission_resolver` / `dimension_scope_engine` / `data_permission_service` 迁入 `core/pdp/`（三者互相依赖，必须整组迁）。
+
+## 6. 验收
+
+| 项 | 命令 / 断言 |
+|---|---|
+| 编译 | `python -c "compileall.compile_dir('meta/services')"` |
+| B1 闸门 | `Grep '_set_user_context' meta/services` 仅剩在途域 1 文件 |
+| 定向测试 | `python d:\filework\test.py --file <受影响测试>` 全绿 |
+| B5 断边 | `Grep 'from meta.services' meta/core` 中 permission/dimension/query/manage/display_name = 0 |
+| 逐位不变 | 金额/数量 golden 用例、审计路由测试维持通过 |

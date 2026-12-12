@@ -1,22 +1,23 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 539 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 540 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (413)
+## （根目录） (414)
 
-- [HCM B5 福利：细化实现方案与任务分解（P0）](tasks-hcm-benefits-b5-2026-12-12.md) · 402 行 · 2026-12-12
+- [HCM B5 福利：细化实现方案与任务分解（P0）](tasks-hcm-benefits-b5-2026-12-12.md) · 410 行 · 2026-12-12
 - [HCM 计件计量（piece_rate_record）实现方案](spec-hcm-piece-rate-2026-12-11.md) · 497 行 · 2026-12-12
 - [HCM Phase B1 薪酬输入：细化实现方案](spec-hcm-payroll-b1-2026-12-12.md) · 324 行 · 2026-12-12
 - [HCM Phase B5 福利：细化实现规格（P0）](spec-hcm-benefits-b5-2026-12-12.md) · 394 行 · 2026-12-12
 - [HCM 考勤 / 假期 Phase A 遗留项规格（R1–R4）](spec-hcm-attendance-residuals-2026-12-11.md) · 203 行 · 2026-12-12
 - [履约编排 P0 实现规格：单一事实源 + 元数据驱动](spec-fulfillment-orchestration-wiring-2026-12-12.md) · 392 行 · 2026-12-12
-- [履约编排 P1 设计规格：步骤级 hold / 欠产容差 / 等待步 / 变更三分支](spec-fulfillment-orchestration-p1-2026-12-12.md) · 449 行 · 2026-12-12
+- [履约编排 P1 设计规格：步骤级 hold / 欠产容差 / 等待步 / 变更三分支](spec-fulfillment-orchestration-p1-2026-12-12.md) · 451 行 · 2026-12-12
+- [Spec：领域层通用化 P8 —— 收口采用率 + 下沉平台原语](spec-bo-generalization-p8-2026-12-12.md) · 76 行 · 2026-12-12
 - [Spec：领域层通用化 P7 —— 单一事实源收尾（租户原语 / 读行器矩阵 / 声明覆盖率）](spec-bo-generalization-p7-2026-12-12.md) · 442 行 · 2026-12-12
 - [Spec：领域层通用化 P6 —— 表名/租户谓词收口 + 错误类归家 + 金额回写下沉 + 序号收敛](spec-bo-generalization-p6-2026-12-12.md) · 609 行 · 2026-12-12
 - [Spec：领域层通用化 P5 —— 组织法人上溯下沉 + 数值解析收尾](spec-bo-generalization-p5-2026-12-12.md) · 240 行 · 2026-12-12
-- [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 226 行 · 2026-12-12
+- [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 228 行 · 2026-12-12
 - [Workday Benefits 深研：Benefit Group 为中心、事件驱动与费用三件套](research-workday-benefits-2026-12-12.md) · 301 行 · 2026-12-12
 - [SAP 福利（Benefits）深研：双产品线、规则驱动与额度模型](research-sap-benefits-2026-12-12.md) · 283 行 · 2026-12-12
 - [其他头部福利产品深研：一体化 HCM / 福利专用平台 / SMB 捆绑 / PEO / 中国本土](research-other-benefits-vendors-2026-12-12.md) · 286 行 · 2026-12-12
@@ -24,7 +25,7 @@
 - [MTO 完工→发运 / 在途盘点 / 运费结算 / 服务成本闭环 / 子库存类型 —— Fusion 融合研究](research-mto-fulfillment-fusion-2026-12-11.md) — 研究稿（只做现状盘点 · 377 行 · 2026-12-12
 - [Oracle Fusion Benefits 深研：对象模型、参保机制与 B5 边界建议](research-fusion-benefits-2026-12-12.md) · 404 行 · 2026-12-12
 - [HCM 薪酬规则模型边界 + 单一事实/元数据驱动审视](decision-hcm-payroll-rule-model-2026-12-12.md) · 159 行 · 2026-12-12
-- [HCM B5 福利：单一事实 + 元数据驱动审视](decision-hcm-benefits-model-2026-12-12.md) · 171 行 · 2026-12-12
+- [HCM B5 福利：单一事实 + 元数据驱动审视](decision-hcm-benefits-model-2026-12-12.md) · 189 行 · 2026-12-12
 - [仓储 ↔ 配送 ↔ 工厂 / 服务执行协同（Fusion 对标）实施规格](spec-warehouse-delivery-factory-service-collaboration-2026-12-11.md) — 草案 · 391 行 · 2026-12-11
 - [逆向与异常补偿加固：实施规格（P0-P2）](spec-reversal-exception-hardening-2026-12-11.md) · 398 行 · 2026-12-11
 - [通用履约执行体系（多态来源 · 任务编排 · 通道适配）](spec-oms-generic-fulfillment-execution-2026-12-10.md) · 1792 行 · 2026-12-11
