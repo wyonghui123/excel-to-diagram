@@ -17,7 +17,7 @@ import yaml
 
 from meta.migrations import v213__handling_unit_momp as v213
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+REPO_ROOT = Path(__file__).resolve().parents[4]
 HU_SCHEMA = REPO_ROOT / 'meta' / 'schemas' / 'handling_unit.yaml'
 ITEM_SCHEMA = REPO_ROOT / 'meta' / 'schemas' / 'handling_unit_item.yaml'
 TXN_SCHEMA = REPO_ROOT / 'meta' / 'schemas' / 'hu_transaction.yaml'

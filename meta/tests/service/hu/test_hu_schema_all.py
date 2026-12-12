@@ -29,7 +29,7 @@ from meta.tests.hu_test_doubles import (  # noqa: E402
     ds,
     service,
 )
-from meta.tests.service.test_hu_links_posting_all import (  # noqa: E402
+from meta.tests.service.hu.test_hu_links_posting_all import (  # noqa: E402
     LINK_DDL,
     LINK_INDEX,
     enable_links,
@@ -42,7 +42,7 @@ STATUS_MIGRATION = importlib.import_module(
 
 VIEW = V220.VIEW_NAME
 SCHEMA_PATH = (
-    __import__('pathlib').Path(__file__).resolve().parents[2]
+    __import__('pathlib').Path(__file__).resolve().parents[3]
     / 'schemas' / 'document_hu_link_view.yaml')
 
 _MIGRATION = importlib.import_module('meta.migrations.v211__handling_unit')
