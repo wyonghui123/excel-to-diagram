@@ -322,6 +322,42 @@ fields:
       fieldGroup: 来源
       fieldGroupPosition: 80
 
+  - id: social_insurance_city
+    name: 参保城市快照
+    type: string
+    db_column: social_insurance_city
+    nullable: true
+    max_length: 40
+    description: 生成批次时的参保城市编码快照（social_insurance_city.code）；无薪资关系时为空
+    semantics:
+      readonly_always: true
+      meaning: 参保城市编码快照
+      data_category: text
+    ui:
+      widget: input
+      editable: false
+      readonly: true
+      fieldGroup: 快照
+      fieldGroupPosition: 85
+
+  - id: payroll_profile_code
+    name: 导出方案快照
+    type: string
+    db_column: payroll_profile_code
+    nullable: true
+    max_length: 40
+    description: 生成批次时的导出方案编码快照（payroll_export_profile.code）；未指定方案时为空
+    semantics:
+      readonly_always: true
+      meaning: 导出方案编码快照
+      data_category: text
+    ui:
+      widget: input
+      editable: false
+      readonly: true
+      fieldGroup: 快照
+      fieldGroupPosition: 90
+
   - id: org_id
     name: 归属组织
     type: integer

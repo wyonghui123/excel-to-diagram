@@ -71,6 +71,8 @@ CREATE TABLE attendance_payroll_input_lines (
     amount DECIMAL(12, 2),
     source_type VARCHAR(32),
     source_id INTEGER,
+    social_insurance_city VARCHAR(40),
+    payroll_profile_code VARCHAR(40),
     org_id INTEGER,
     created_at DATETIME,
     updated_at DATETIME,
@@ -233,6 +235,35 @@ CREATE TABLE attendance_work_time_systems (
 CREATE TABLE orgs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code VARCHAR(50) NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE employee_payroll_profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    employment_id INTEGER,
+    pay_frequency VARCHAR(16) NOT NULL DEFAULT 'MONTHLY',
+    currency_id INTEGER,
+    base_amount REAL,
+    hourly_rate REAL,
+    social_insurance_city_id INTEGER,
+    payroll_export_profile_id INTEGER,
+    bank_account_id INTEGER,
+    effective_from DATE NOT NULL,
+    effective_to DATE,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE social_insurance_cities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE payroll_export_profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
     tenant_id INTEGER NOT NULL DEFAULT 1
 );
 """
@@ -863,3 +894,115 @@ def test_missing_ot_rate_blocks_build(conn, monkeypatch):
     batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
     with pytest.raises(ValueError, match='PIECE_OT_RATE_MISSING'):
         build_payroll_lines(conn, 1, batch['batch_id'])
+
+
+# ---------------------------------------------------------------------------
+# B1-T6 明细两列快照（spec §2.6 / §10-S6）
+# ---------------------------------------------------------------------------
+
+def _add_city(conn, city_id, code, name='测试城市', tenant_id=1):
+    conn.execute(
+        "INSERT INTO social_insurance_cities (id, code, name, tenant_id) "
+        "VALUES (?, ?, ?, ?)", (city_id, code, name, tenant_id))
+    conn.commit()
+
+
+def _add_export_profile(conn, profile_id, code, name='导出方案', tenant_id=1):
+    conn.execute(
+        "INSERT INTO payroll_export_profiles (id, code, name, tenant_id) "
+        "VALUES (?, ?, ?, ?)", (profile_id, code, name, tenant_id))
+    conn.commit()
+
+
+def _add_payroll_profile(conn, employee_id, city_id=None, export_profile_id=None,
+                         effective_from='2026-01-01', effective_to=None,
+                         status='ACTIVE', tenant_id=1):
+    conn.execute(
+        "INSERT INTO employee_payroll_profiles "
+        "(employee_id, pay_frequency, currency_id, social_insurance_city_id, "
+        " payroll_export_profile_id, effective_from, effective_to, status, tenant_id) "
+        "VALUES (?, 'MONTHLY', 1, ?, ?, ?, ?, ?, ?)",
+        (employee_id, city_id, export_profile_id, effective_from, effective_to,
+         status, tenant_id))
+    conn.commit()
+
+
+def _close_payroll_profile(conn, employee_id, effective_to='2026-11-30'):
+    conn.execute(
+        "UPDATE employee_payroll_profiles SET effective_to = ?, status = 'INACTIVE' "
+        "WHERE tenant_id = 1 AND employee_id = ?", (effective_to, employee_id))
+    conn.commit()
+
+
+def _snapshots(conn, batch_id):
+    rows = conn.execute(
+        "SELECT employee_id, item_code, social_insurance_city, payroll_profile_code "
+        "FROM attendance_payroll_input_lines WHERE tenant_id = 1 AND batch_id = ?",
+        (batch_id,)).fetchall()
+    return {(r[0], r[1]): (r[2], r[3]) for r in rows}
+
+
+def test_snapshot_columns_empty_without_profile(conn):
+    # 未配置薪资关系的租户：两列空，行为与今天一致（向后兼容）
+    _add_result(conn, 7001, '2026-12-01', worked=480)
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+
+    assert _snapshots(conn, batch['batch_id'])[(7001, ITEM_WORK_MINUTES)] == (None, None)
+
+
+def test_snapshot_columns_filled_from_profile(conn):
+    # build 时按员工生效薪资关系写入城市编码 + 导出方案编码快照
+    _add_city(conn, 1, '310100')
+    _add_export_profile(conn, 2, 'SAP_HCM')
+    _add_payroll_profile(conn, 7002, city_id=1, export_profile_id=2)
+    _add_result(conn, 7002, '2026-12-01', worked=480)
+
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+
+    assert _snapshots(conn, batch['batch_id'])[(7002, ITEM_WORK_MINUTES)] == (
+        '310100', 'SAP_HCM')
+
+
+def test_rebuild_refreshes_snapshot(conn):
+    # 调薪 / 换城市 = 关闭旧版本 + 新版本生效；rebuild 全量刷新快照
+    _add_city(conn, 1, '310100')
+    _add_city(conn, 3, '440300')
+    _add_payroll_profile(conn, 7003, city_id=1)
+    _add_result(conn, 7003, '2026-12-01', worked=480)
+
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+    assert _snapshots(conn, batch['batch_id'])[(7003, ITEM_WORK_MINUTES)][0] == '310100'
+
+    _close_payroll_profile(conn, 7003)
+    _add_payroll_profile(conn, 7003, city_id=3, effective_from='2026-12-01')
+    build_payroll_lines(conn, 1, batch['batch_id'])
+
+    assert _snapshots(conn, batch['batch_id'])[(7003, ITEM_WORK_MINUTES)][0] == '440300'
+
+
+def test_exported_batch_snapshot_frozen(conn):
+    # EXPORTED 后快照冻结：rebuild 被拒，profile 变更不影响报文（两次导出逐字节一致）
+    _add_city(conn, 1, '310100')
+    _add_payroll_profile(conn, 7004, city_id=1)
+    _add_result(conn, 7004, '2026-12-01', worked=480)
+
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+    export_payroll_batch(conn, 1, batch['batch_id'])
+    first = json.dumps(build_payroll_export_payload(conn, 1, batch['batch_id']),
+                       ensure_ascii=False, sort_keys=True)
+
+    _close_payroll_profile(conn, 7004)
+    _add_city(conn, 3, '440300')
+    _add_payroll_profile(conn, 7004, city_id=3, effective_from='2026-12-01')
+
+    with pytest.raises(ValueError, match='BATCH_EXPORTED_READONLY'):
+        build_payroll_lines(conn, 1, batch['batch_id'])
+
+    second = json.dumps(build_payroll_export_payload(conn, 1, batch['batch_id']),
+                        ensure_ascii=False, sort_keys=True)
+    assert second == first
+    assert _snapshots(conn, batch['batch_id'])[(7004, ITEM_WORK_MINUTES)][0] == '310100'

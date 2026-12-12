@@ -27,6 +27,8 @@ _LINES_DDL = """CREATE TABLE IF NOT EXISTS attendance_payroll_input_lines (
     amount REAL,
     source_type VARCHAR(32),
     source_id INTEGER,
+    social_insurance_city VARCHAR(40),
+    payroll_profile_code VARCHAR(40),
     created_at DATETIME,
     updated_at DATETIME
 )"""

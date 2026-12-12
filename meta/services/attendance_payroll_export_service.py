@@ -156,8 +156,13 @@ def add_payroll_line(conn: sqlite3.Connection, tenant_id: int, batch_id: int,
                      employee_id: int, item_code: str, quantity: float,
                      unit: str, amount: Optional[float] = None,
                      source_type: Optional[str] = None,
-                     source_id: Optional[int] = None) -> Dict[str, Any]:
+                     source_id: Optional[int] = None,
+                     social_insurance_city: Optional[str] = None,
+                     payroll_profile_code: Optional[str] = None) -> Dict[str, Any]:
     """写入一条薪资输入明细行。
+
+    social_insurance_city / payroll_profile_code 是 build 时冻结的薪资关系快照
+    （spec §2.6 / §10-S6），只能由 `build_payroll_lines` 传入，手工加行保持为空。
 
     Raises:
         ValueError: INVALID_ITEM_CODE / INVALID_UNIT / PAYROLL_AMOUNT_FORBIDDEN
@@ -194,10 +199,12 @@ def add_payroll_line(conn: sqlite3.Connection, tenant_id: int, batch_id: int,
     cur = conn.execute(
         'INSERT INTO attendance_payroll_input_lines '
         '(tenant_id, batch_id, employee_id, item_code, quantity, unit, amount, '
-        ' source_type, source_id, created_at, updated_at) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ' source_type, source_id, social_insurance_city, payroll_profile_code, '
+        ' created_at, updated_at) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         (tenant_id, batch_id, employee_id, item_code, quantity, unit, amount,
-         source_type, source_id, now, now),
+         source_type, source_id, social_insurance_city, payroll_profile_code,
+         now, now),
     )
     return {
         'line_id': cur.lastrowid,
@@ -243,6 +250,38 @@ def _employee_scope(conn: sqlite3.Connection, tenant_id: int, period_start: str,
     return sorted({int(r[0]) for r in rows if r[0] is not None})
 
 
+def _profile_snapshots(conn: sqlite3.Connection, tenant_id: int,
+                       employee_ids: Sequence[int],
+                       on_date: str) -> Dict[int, tuple]:
+    """取员工在 on_date 生效的薪资关系快照：{employee_id: (城市编码, 导出方案编码)}。
+
+    快照是导出事实的冻结副本（spec §2.6 / §10-S6）：只在本函数（build 时）写库，
+    导出渲染只读明细两列，禁止实时 join profile。
+    重叠版本由薪资关系保存侧守卫（PAYROLL_PROFILE_AMBIGUOUS）；这里同员工取
+    生效日最新的那条，避免历史脏数据阻断批次生成。无 profile 的员工不在结果里。
+    """
+    if not employee_ids:
+        return {}
+    marks = _in_clause(employee_ids)
+    rows = conn.execute(
+        'SELECT p.employee_id, c.code, ep.code '
+        'FROM employee_payroll_profiles p '
+        'LEFT JOIN social_insurance_cities c '
+        '  ON c.id = p.social_insurance_city_id AND c.tenant_id = p.tenant_id '
+        'LEFT JOIN payroll_export_profiles ep '
+        '  ON ep.id = p.payroll_export_profile_id AND ep.tenant_id = p.tenant_id '
+        "WHERE p.tenant_id = ? AND p.status = 'ACTIVE' "
+        '  AND p.effective_from <= ? AND (p.effective_to IS NULL OR p.effective_to >= ?) '
+        f'  AND p.employee_id IN ({marks}) '
+        'ORDER BY p.employee_id, p.effective_from ASC',
+        (tenant_id, on_date, on_date) + tuple(employee_ids),
+    ).fetchall()
+    snapshots: Dict[int, tuple] = {}
+    for employee_id, city_code, profile_code in rows:
+        snapshots[int(employee_id)] = (city_code, profile_code)
+    return snapshots
+
+
 def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
                         batch_id: int) -> Dict[str, Any]:
     """幂等重建批次明细：先删后建。
@@ -282,7 +321,15 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
         return {'batch_id': batch_id, 'line_count': 0, 'status': BATCH_DRAFT}
 
     marks = _in_clause(employees)
+    # 薪资关系快照按批次生成日（period_end）取，随本次 build / rebuild 全量刷新
+    snapshots = _profile_snapshots(conn, tenant_id, employees, period_end)
     line_count = 0
+
+    def _add_line(employee_id, item_code, quantity, unit, **kwargs):
+        city, profile_code = snapshots.get(int(employee_id), (None, None))
+        return add_payroll_line(
+            conn, tenant_id, batch_id, employee_id, item_code, quantity, unit,
+            social_insurance_city=city, payroll_profile_code=profile_code, **kwargs)
 
     # 1) 工作分钟
     work_rows = conn.execute(
@@ -296,9 +343,8 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
     for employee_id, total in work_rows:
         minutes = float(total or 0)
         if minutes > 0:
-            add_payroll_line(conn, tenant_id, batch_id, int(employee_id),
-                             ITEM_WORK_MINUTES, minutes, 'MINUTE',
-                             source_type='PERIOD_SUMMARY', source_id=batch_id)
+            _add_line(int(employee_id), ITEM_WORK_MINUTES, minutes, 'MINUTE',
+                      source_type='PERIOD_SUMMARY', source_id=batch_id)
             line_count += 1
 
     # 1.5) 计件加班口径切分（spec §12.8.3，防双重计薪）：
@@ -333,9 +379,8 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
             minutes = round(minutes * nonpiece_ratio.get(int(employee_id), 1.0), 4)
             if minutes <= 0:
                 continue
-            add_payroll_line(conn, tenant_id, batch_id, int(employee_id),
-                             item_code, minutes, 'MINUTE',
-                             source_type='OVERTIME', source_id=None)
+            _add_line(int(employee_id), item_code, minutes, 'MINUTE',
+                      source_type='OVERTIME', source_id=None)
             line_count += 1
 
     # 3) 请假天数（带薪 / 无薪），HOUR 按 8 小时/天换算
@@ -363,9 +408,8 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
         days = round(days, 4)
         if days > 0:
             item_code = ITEM_LEAVE_PAID_DAYS if paid else ITEM_LEAVE_UNPAID_DAYS
-            add_payroll_line(conn, tenant_id, batch_id, employee_id,
-                             item_code, days, 'DAY',
-                             source_type='ABSENCE', source_id=None)
+            _add_line(employee_id, item_code, days, 'DAY',
+                      source_type='ABSENCE', source_id=None)
             line_count += 1
 
     # 4) 计件工资：员工 × 薪资项聚合（负数行自然冲抵；金额由计件服务核算）
@@ -380,11 +424,10 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
         amount = round(float(line['amount']), 4)
         if quantity == 0 and amount == 0:
             continue
-        add_payroll_line(conn, tenant_id, batch_id, employee_id,
-                         line['item_code'], quantity, line['unit'],
-                         amount=amount,
-                         source_type=line['source_type'],
-                         source_id=line.get('source_id'))
+        _add_line(employee_id, line['item_code'], quantity, line['unit'],
+                  amount=amount,
+                  source_type=line['source_type'],
+                  source_id=line.get('source_id'))
         line_count += 1
 
     # 5) 计件加班加成（一人一期一行；HOURLY_RATE 口径不生成；
@@ -396,11 +439,10 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
             amount = round(float(line['amount']), 4)
             if employee_id not in scope or amount <= 0:
                 continue
-            add_payroll_line(conn, tenant_id, batch_id, employee_id,
-                             line['item_code'], 1.0, line['unit'],
-                             amount=amount,
-                             source_type=line['source_type'],
-                             source_id=line.get('source_id'))
+            _add_line(employee_id, line['item_code'], 1.0, line['unit'],
+                      amount=amount,
+                      source_type=line['source_type'],
+                      source_id=line.get('source_id'))
             line_count += 1
 
     # 就绪门禁：明细非空才置 READY，空批次保持 DRAFT
