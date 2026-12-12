@@ -34,6 +34,7 @@ from meta.core.coercion import is_blank as _blank, as_int, now_str
 from meta.core.feature_flags import is_enabled
 from meta.core.rounding import round_by_mode
 from meta.core.tenant_sql_guard import tenant_condition
+from meta.core.tolerance import epsilon
 from meta.services.payment_term_schedule_service import add_months
 from meta.services.sales_order_guard_service import (
     SalesOrderGuardError,
@@ -67,10 +68,10 @@ GENERATABLE_ORDER_STATUSES = ('confirmed', 'closed')
 MAX_PERIODS = 60
 MAX_INTERVAL_MONTHS = 12
 
-#: 比例精度 / 金额容差
+#: 比例精度 / 金额容差（4 位金额整档 = 0.0001）
 PERCENT_PLACES = 4
 HUNDRED = Decimal('100')
-EPSILON = Decimal('0.0001')
+EPSILON = epsilon('amount', 4, half=False)
 
 #: 计划行读取字段
 LINE_FIELDS = (

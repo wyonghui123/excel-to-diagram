@@ -168,3 +168,8 @@ def test_vendor_invoice_tax_tolerance_unchanged():
 def test_schedule_amount_epsilon_unchanged():
     from meta.services.vendor_invoice_match.helpers import SCHEDULE_AMOUNT_EPSILON
     assert SCHEDULE_AMOUNT_EPSILON == Decimal('0.0001')
+
+
+def test_billing_plan_epsilon_unchanged():
+    from meta.services.billing_plan_service import EPSILON
+    assert EPSILON == Decimal('0.0001')
