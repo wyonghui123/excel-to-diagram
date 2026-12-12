@@ -108,7 +108,7 @@
 
 | 编号 | 模块 | 内容 | 依赖 | 状态（2026-12-11） |
 |---|---|---|---|---|
-| A1 | 假期类型与计划 | `absence_type` / `absence_reason` / `absence_plan`（应计 / 资格 / 补偿 / 无额度）；资格档案 | 组织、任职、雇佣类型 | **已落码**（`absence_reason` 未单列，理由并入申请 `reason`） |
+| A1 | 假期类型与计划 | `absence_type` / `absence_reason` / `absence_plan`（应计 / 资格 / 补偿 / 无额度）；资格档案 | 组织、任职、雇佣类型 | **已落码**（`absence_reason` 于 R1 补落：v533 / `a08a0dc2`，申请侧 `reason_id` 引用校验） |
 | A2 | 应计与余额 | accrual term（日历年/周年）、frequency（月/薪资期）、上限、结转、负余额；余额计算作业 | A1、日历 | **已落码**（含 H11 批号核销、H12 工龄口径、H13 取整） |
 | A3 | 缺勤申请与证明 | 申请 → 审批 → 记录 → 余额扣减/回冲；证明附件入 `person_document` | A2、审批流、自助门户 | **已落码** |
 | A4 | 考勤工时与规则 | 考勤工时条目（区别于 `time_entry`）、entry rules、calculation rules、加班阈值与倍率 | 班次、日历、A3 | **已落码** |
@@ -131,6 +131,7 @@
 | A4 | `attendance_punch_record` / `attendance_punch_rule` / `attendance_work_time_system` / `attendance_daily_result` / `attendance_exception_appeal` / `attendance_makeup_request` / `comp_time_ledger` | `attendance_calc_service`、申诉/补卡动作 | v500 / v506 | `ccb407f2` |
 | A5 | `attendance_group(_member)` / `attendance_shift_pattern` / `attendance_schedule` / `attendance_shift_swap` | `attendance_schedule_generator.validate_assignment`、`attendance_shift_swap_service`、结转/关账作业 | v517 | `d794a3c0` |
 | A6 | `attendance_period_summary` / `attendance_payroll_input(_line)` | `attendance_payroll_service`（build / export）、`period_summary_close_all` | v506 / v517 | `ccb407f2`、`d794a3c0` |
+| R1 | `absence_reason`（+ `absence_request.reason_id` 可空 FK） | `absence_reason_service.validate_reason_reference`（提交 CAS 前 `pre_check`）、字典 CRUD 派生权限 | v533 | `a08a0dc2` |
 
 测试基线：`test_attendance_shift_swap_service.py`、`test_attendance_schedule_generator.py`、`test_attendance_period_summary_service.py`、`test_absence_batch_ops_service.py`、`test_absence_calc_service.py`、`test_absence_accrual_service.py`、`test_schema_migration_drift.py`。
 

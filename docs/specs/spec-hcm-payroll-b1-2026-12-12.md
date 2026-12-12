@@ -1,6 +1,6 @@
 # HCM Phase B1 薪酬输入：细化实现方案
 
-> v1.1 · 2026-12-12 · 性质：**实现规格（待落码；已过单一事实 / 元数据驱动自审，结论见 §10）**
+> v1.2 · 2026-12-12 · 性质：**实现规格（待落码；已过单一事实 / 元数据驱动自审，结论见 §10；迁移号顺延为 v534 起）**
 > 上游：
 > - [roadmap §5 Phase B / §8 Q3 / §8 Q1](roadmap-hcm-2026-12-10.md)
 > - [考勤假勤拍板建议 Q7（社保个税只做字段与 profile）](decision-hcm-attendance-2026-12-10.md)
@@ -203,7 +203,7 @@ B1 的实质不是「做一个薪资系统」，而是把 A6 已经产出的**�
 
 ## 4. 迁移与快照
 
-- 迁移编号：**v533 起**顺延（v532 已分配给 R1 请假原因字典，见 `spec-hcm-attendance-residuals-2026-12-11.md` §1.4；写作时 v529–v531 已占用；落码前再 grep 一次，禁止复用号）。
+- 迁移编号：**v534 起**顺延（v532 = MTO `v532__mto_fulfillment_entrypoints.py`，v533 = R1 请假原因字典 `a08a0dc2`；写作时 v529–v531 已占用；落码前再 grep 一次，禁止复用号）。
 - 每新增 BO 必须同步：`meta/schemas/*.yaml` → 枚举种子 → 迁移（建表 + 索引 + 种子）→ `sync_schema --generate` 快照（`generated_schema.sql`）。
 - **DDL 单源口径**：YAML → `generated_schema.sql` 是唯一真源；fresh install 执行快照建表，旧库升级执行迁移内 DDL——两条路径是**同一份 DDL 的两个副本**，必须逐字一致，由 `test_schema_migration_drift.py` 守护（依据 `v259:19`「旧库升级不会执行 generated_schema.sql」、`v283:12`「DDL 与快照逐字一致」）。禁止在迁移里"顺手优化"列类型/默认值。
 - 建表约定沿用计件侧先例：`BEGIN IMMEDIATE` + `TABLE_SQL` + `INDEX_SQLS` + `verify`（表/列/索引 M 选 N）+ `rollback = DROP TABLE IF EXISTS`；已有库重放必须走 `DROP INDEX IF EXISTS` 前置（v531 教训）。
