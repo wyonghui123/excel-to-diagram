@@ -36,7 +36,8 @@ from meta.services.query.filter_utils import (
     build_virtual_field_filter_exists,
     build_exists_subquery,
 )
-from meta.core.db_path import get_meta_db_path
+# [P8-B5] 默认数据源访问下沉 meta.core.data_source_access；同名再导出，既有 import 点零改动。
+from meta.core.data_source_access import get_data_source as _get_data_source
 
 logger = logging.getLogger(__name__)
 
@@ -173,27 +174,6 @@ def enrich_dimension_names(
             pass
 
     return data
-
-
-_data_source_instance = None
-
-
-def _get_data_source():
-    global _data_source_instance
-    if _data_source_instance is None:
-        try:
-            from meta.core.bo_framework import bo_framework
-            ds = getattr(bo_framework, '_data_source', None)
-            if ds is not None:
-                _data_source_instance = ds
-            else:
-                from meta.core.datasource import get_data_source
-                import os
-                db_path = get_meta_db_path()
-                _data_source_instance = get_data_source('sqlite', database=db_path)
-        except Exception:
-            pass
-    return _data_source_instance
 
 
 _OPERATOR_MAP = {

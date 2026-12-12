@@ -668,7 +668,7 @@ class PermissionDerivationPipeline:
             return set()
 
         try:
-            from meta.services.dimension_scope_engine import (
+            from meta.core.pdp.dimensions import (  # [P8-B5] 下沉 core
                 HIERARCHY_CHAIN, VERSION_AWARE_BOS
             )
         except ImportError:

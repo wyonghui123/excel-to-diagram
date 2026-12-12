@@ -279,8 +279,8 @@ def _record_timestamp(record: Dict[str, Any]) -> Any:
 
 
 def _default_data_source():
-    from meta.services.query_service import _get_data_source
+    from meta.core.data_source_access import get_data_source
     try:
-        return _get_data_source()
+        return get_data_source()
     except Exception:
         return None

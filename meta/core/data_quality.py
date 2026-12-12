@@ -714,7 +714,7 @@ def _registry_get(object_id: str):
 
 def _default_data_source():
     try:
-        from meta.services.query_service import _get_data_source
-        return _get_data_source()
+        from meta.core.data_source_access import get_data_source
+        return get_data_source()
     except Exception:
         return None

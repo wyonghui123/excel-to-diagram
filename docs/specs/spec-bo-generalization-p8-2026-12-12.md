@@ -12,7 +12,8 @@
 | **B2** | 守卫拦截器 `_effective_data` 合并（**只合 V1**） | `core/interceptors/base.py` 的 `Interceptor.effective_row(context)` | V1/V4 共 5 处逐字副本归零、18 个调用点改 `self.effective_row`；V2/V3 保留并登记原因 |
 | **B3** | 探针采用率：`repository_support` 补 `table_exists` | `meta/core/repository_support.table_exists(ds, table)` | 17 处自实现中 9 处同构 → 委托；`load_header` / `require_one` 不新增（证据见实施记录） |
 | **B4** | 数据访问原语 `core/data_access.py`（租户作用域查询 + 事务包裹） | `scoped_query(data_source, table, sql, params=None)` / `atomic(data_source)` | 8 处 `_scoped_query` 改委托；3 处本地 `_atomic` 定义归零；租户双口径闸门仍 0 |
-| **B5** | 权限栈端口化（不断模块搬家） | `core/pdp/ports.py` 定义 Protocol，`app_builder` 注入 services 实现 | `meta/core` 内 `from meta.services.permission|dimension` = 0（现有 16 条边） |
+| **B5a** | 数据/维度常量下沉 + 默认数据源收口（**不改权限判定**） | `core/data_source_access.get_data_source()` / `core/pdp/dimensions.py` | core→services 反向依赖 102 → **95 行**；`_get_data_source` 只有 core 一份实现 |
+| **B5b**（单独立批） | 权限/维度端口化（Protocol + `app_builder` 注入） | `core/pdp/ports.py` 定义 Protocol，`app_builder` 注入 services 实现 | `meta/core` 内 `from meta.services.permission\|dimension` = 0（实测 42 行 / 15 文件） |
 
 **明确不做**：转换类本地 helper 的批量替换（B6 候选，先出 lint）；`inline_time` / 单号 / 状态机 / 金额读声明（P7 已判 P8，需产品/时区口径）。
 
@@ -91,9 +92,22 @@ def atomic(data_source): ...
 - `_atomic` 3 处本地定义全部删除：`billing_plan_service` / `shipment_service` 改为 `with atomic(self.ds)`（原 `_atomic` 语义逐字保留在 `core`）；`customer_invoice/common.py` 的 `_atomic` 删除后，`creation` / `lifecycle` / `schedule` / `consumption` 四个 mixin 与 `customer_invoice_service` 改为 `from meta.core.data_access import atomic as _atomic`（本包 `__all__` 导出的名字不变）。
 - 验证：`compileall meta/services` + `meta/core` 通过；定向两批 —— 寄售/GRIR/收货/库存段 **P=104 / F=5**（5 条 `test_inventory_segment_posting` 失败经 HEAD worktree 对照复现，与 B4 无关）、账单/发运/员工自助/客户发票 **P=180 / F=0**。
 
-## 5. B5 设计要点（权限栈端口化）
+## 5. B5 设计要点（权限栈端口化，分两期）
 
-不搬 8 个模块，先断边：`core/pdp/ports.py` 定义 `PermissionPort` / `DimensionPort` / `MutationPort` / `DisplayNamePort`，`app_builder` 注入 services 实现；`write_scope_interceptor` 等 6 个 core 文件改依赖 Protocol。断边后再评估把 `permission_resolver` / `dimension_scope_engine` / `data_permission_service` 迁入 `core/pdp/`（三者互相依赖，必须整组迁）。
+原口径「一轮把所有 core→services 边端口化」实测不可行：core 侧反向依赖 42 行 / 15 文件，其中权限主体（`write_scope_interceptor` 2900+ 行、`permission_resolver`、`data_permission_service`、`dimension_scope_engine` 类）改动会触碰权限判定语义，与「逐位不变」硬约束冲突。故拆两期：
+
+- **B5a（本轮，零风险边）**：只做「数据/常量下沉 + 默认数据源收口」——不改任何权限判定分支。
+- **B5b（单独立批）**：`core/pdp/ports.py` 定义 `PermissionPort` / `DimensionPort` / `MutationPort` / `DisplayNamePort`，`app_builder` 注入 services 实现；`write_scope_interceptor` 等改依赖 Protocol，再评估把 `permission_resolver` / `dimension_scope_engine` / `data_permission_service` 整组迁入 `core/pdp/`（三者互相依赖，必须整组迁）。
+
+### B5a 实施记录（2026-12-12）
+
+- 新增 `meta/core/data_source_access.py`：默认元数据库数据源缓存（原在 `query_service` 模块级 `_data_source_instance` + `_get_data_source()`），语义逐字保留 —— 优先 `bo_framework._data_source`，否则 `get_data_source('sqlite', database=get_meta_db_path())`，异常静默保持 `None`。`query_service._get_data_source` 改为同名再导出，既有 import 点零改动。
+- 新增 `meta/core/pdp/`：`dimensions.py` 逐字迁移 `HIERARCHY_CHAIN` / `SYSTEM_LEVEL_BOS` / `VERSION_AWARE_BOS` / `EXTENDED_CHAIN_PARENT` / `EXTENDED_CHAIN_ANCHOR` / `LEAF_CHAIN_FIELD` / `ALWAYS_VISIBLE_BOS` + `_dim_include_values` / `_dim_is_wildcard` / `_dim_exclude_values` / `_dim_has_any_values` / `drop_read_only_dimensions`；`dimension_scope_engine` 改为从 core 导入（同包再导出，外部 `from ...dimension_scope_engine import HIERARCHY_CHAIN` 不变）。
+- core 侧 3 个文件改依赖 core 常量：`interceptors/write_scope_interceptor.py`、`interceptors/data_permission_interceptor.py`、`derivation_pipeline.py`（后者保留 `except ImportError: return set()` 兜底）。
+- 5 个 `_default_data_source` 收口到 `core.data_source_access.get_data_source`：`collab_identity` / `data_quality` / `master_data` / `master_data_merge` / `delivery_watermark`。
+- 测试侧 patch 目标同步：`_data_source_instance` 缓存只有一份，4 个直接赋值文件 + 1 个 `monkeypatch.setattr` 文件改为 patch `meta.core.data_source_access._data_source_instance`（`test_division_master` / `test_f4_region_dictionary` / `test_f1_party_relation_display_target` / `test_f1_le_org_legal_entity_view` / `test_sales_order_header_snapshot`）。
+- 棘轮收缩：`core_services_import_lines` 102 → **95**（-7 行）；`write_scope_interceptor` 内函数级 `RESOURCE_TABLE_MAP` / `HIERARCHY_CHAIN` 导入等剩余边留 B5b。
+- 验证：`compileall meta/core meta/services` 通过；受影响 5 个测试文件 **P=146 / F=0**；`test_layering_contract` **P=29 / F=2**（2 条为并发 Agent `83116745 feat(fulfillment)` 引入的 L3↔L4 边，与本批无关，core→services 棘轮用例通过）。
 
 ## 6. 验收
 
@@ -103,5 +117,6 @@ def atomic(data_source): ...
 | B1 闸门 | `Grep '_set_user_context' meta/services` 仅剩在途域 1 文件 |
 | B4 闸门 | `Grep 'def _scoped_query' meta/services` 只余 3 处保留项（改委托的 8 处方法体仅一行）；`Grep 'def _atomic' meta/services` = 0 |
 | 定向测试 | `python d:\filework\test.py --file <受影响测试>` 全绿 |
-| B5 断边 | `Grep 'from meta.services' meta/core` 中 permission/dimension/query/manage/display_name = 0 |
+| B5a 断边 | `Grep '^\s*(from\|import)\s+meta\.services' meta/core` 计数 ≤ 95（基线已收缩）；`Grep 'def _get_data_source' meta/services` = 0（仅 core 一份 + 再导出） |
+| B5b 断边 | `Grep 'from meta.services' meta/core` 中 permission/dimension/query/manage/display_name = 0 |
 | 逐位不变 | 金额/数量 golden 用例、审计路由测试维持通过 |

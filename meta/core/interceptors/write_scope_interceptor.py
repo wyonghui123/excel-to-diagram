@@ -36,7 +36,8 @@ from meta.core.chain_owner_resolver import (
     resolve_root_product_id as _chain_resolve_root_product_id,
 )
 # [V2.2 2026-07-22] Spec 08 - 复用引擎新结构辅助函数 (Dict[str, Dict[str, Set]])
-from meta.services.dimension_scope_engine import (
+# [P8-B5] 常量/helper 真源已下沉 meta.core.pdp.dimensions（core 不反向依赖领域服务）
+from meta.core.pdp.dimensions import (
     _dim_has_any_values,
     _dim_include_values,
     _dim_is_wildcard,

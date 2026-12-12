@@ -250,19 +250,19 @@ class TestMigration:
 
 @pytest.fixture()
 def division_ds(tmp_path, _value_help_template):
-    """临时库（从模板复制）+ 已注入 query_service 的数据源。"""
+    """临时库（从模板复制）+ 已注入默认数据源缓存（core.data_source_access）。"""
+    from meta.core import data_source_access
     from meta.core.datasource import (
         _clear_data_source_cache_for_testing, get_data_source,
     )
-    from meta.services import query_service
     from meta.tests.shared.db_schema import copy_sqlite_file
 
     db = copy_sqlite_file(_value_help_template, tmp_path / 'division_vh.db')
 
     ds = get_data_source('sqlite', database=str(db))
-    query_service._data_source_instance = ds
+    data_source_access._data_source_instance = ds
     yield db, ds
-    query_service._data_source_instance = None
+    data_source_access._data_source_instance = None
     _clear_data_source_cache_for_testing()
 
 

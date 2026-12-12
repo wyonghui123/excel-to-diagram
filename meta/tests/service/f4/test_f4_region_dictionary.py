@@ -294,18 +294,18 @@ class TestSeedIdempotent:
 # ────────────────────────────────────────
 @pytest.fixture()
 def cascade_ds(tmp_path):
-    """临时库: regions + addresses 双表 + 区划样本; 注入 query_service 数据源
+    """临时库: regions + addresses 双表 + 区划样本; 注入默认数据源缓存
 
     注意: MetaRegistry 单例无 unregister ⇒ 幂等覆盖注册（同 YAML 等价对象）;
-    _data_source_instance 为模块级全局 ⇒ teardown 必须复位 None。
+    _data_source_instance 为 core.data_source_access 模块级全局 ⇒ teardown 复位 None。
     """
+    from meta.core import data_source_access
     from meta.core.datasource import (
         _clear_data_source_cache_for_testing, get_data_source,
     )
     from meta.core.models import MetaRegistry
     from meta.core.schema_generator import sync_schema_from_meta
     from meta.core.yaml_loader import load_yaml_file, parse_aspects_yaml
-    from meta.services import query_service
 
     aspects = parse_aspects_yaml(_SCHEMA_DIR)
     region_obj = load_yaml_file(os.path.join(_SCHEMA_DIR, 'region.yaml'),
@@ -325,9 +325,9 @@ def cascade_ds(tmp_path):
     _insert(ds, '330100', '杭州市', '330000', level='city')
     _insert(ds, '330102', '上城区', '330100', level='district')
 
-    query_service._data_source_instance = ds
+    data_source_access._data_source_instance = ds
     yield ds
-    query_service._data_source_instance = None
+    data_source_access._data_source_instance = None
     _clear_data_source_cache_for_testing()
 
 

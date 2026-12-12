@@ -478,7 +478,7 @@ class DataPermissionInterceptor(Interceptor):
         #   内层每个 cond 是单段 IN/= 条件 (AND 关系)
         # [V2.2 2026-07-22] Spec 08: 新结构 + wildcard 处理
         #   任一 role 的 object_type wildcard-only → 全可见 → 不应用 dim scope 过滤
-        from meta.services.dimension_scope_engine import (
+        from meta.core.pdp.dimensions import (  # [P8-B5] 下沉 core
             _dim_has_any_values as _has_any,
             _dim_is_wildcard as _is_wc,
             _dim_exclude_values as _exclude_of,

@@ -300,15 +300,15 @@ class TestResolveEndpoint:
 # ────────────────────────────────────────
 @pytest.fixture()
 def resolve_env(tmp_path):
-    """临时库：parties 基表 + party_internal 视图；注入 query_service 数据源
+    """临时库：parties 基表 + party_internal 视图；注入默认数据源缓存
 
-    BOEngine 经 meta.services.query_service._get_data_source() 取库，
+    BOEngine 经 meta.core.data_source_access.get_data_source() 取库，
     该函数读模块级 _data_source_instance ⇒ 必须注入并在 teardown 复位。
     """
+    from meta.core import data_source_access
     from meta.core.sql_adapters import SQLiteAdapter
     from meta.core.yaml_loader import load_yaml_file
     from meta.core.models import registry
-    from meta.services import query_service
 
     ds = SQLiteAdapter()
     assert ds.connect(path=str(tmp_path / 'party_resolve_target.db'))
@@ -328,9 +328,9 @@ def resolve_env(tmp_path):
         assert obj is not None, f'{schema} 加载失败'
         registry.register(obj)
 
-    query_service._data_source_instance = ds
+    data_source_access._data_source_instance = ds
     yield ds
-    query_service._data_source_instance = None
+    data_source_access._data_source_instance = None
 
 
 def _provider(target_bo='party_internal', display_target_bo=''):

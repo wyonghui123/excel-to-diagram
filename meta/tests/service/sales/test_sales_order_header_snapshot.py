@@ -462,8 +462,8 @@ class TestContactCandidateSet:
         conn.close()
 
         ds = get_data_source('sqlite', database=str(path))
-        import meta.services.query_service as query_service
-        monkeypatch.setattr(query_service, '_data_source_instance', ds)
+        import meta.core.data_source_access as data_source_access
+        monkeypatch.setattr(data_source_access, '_data_source_instance', ds)
 
         
         from dataclasses import replace

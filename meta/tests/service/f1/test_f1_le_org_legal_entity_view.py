@@ -350,9 +350,9 @@ class TestDisplayFallback:
         from meta.core.value_help_providers import BoValueHelpProvider
         from meta.core.models import registry
 
-        from meta.services import query_service
-        prev = query_service._data_source_instance
-        query_service._data_source_instance = legal_entity_ds
+        from meta.core import data_source_access
+        prev = data_source_access._data_source_instance
+        data_source_access._data_source_instance = legal_entity_ds
         try:
             provider = BoValueHelpProvider(ValueHelpSource(
                 type='bo', target_bo=_VIEW_ID,
@@ -364,16 +364,16 @@ class TestDisplayFallback:
             assert res['display'] == '部门甲', \
                 '回退取名失败，实际=%r' % (res or {}).get('display')
         finally:
-            query_service._data_source_instance = prev
+            data_source_access._data_source_instance = prev
 
     def test_resolve_hit_inside_view(self, legal_entity_ds):
         """视图内的值直接命中（不依赖兜底）"""
         from meta.core.models import ValueHelpSource
         from meta.core.value_help_providers import BoValueHelpProvider
-        from meta.services import query_service
+        from meta.core import data_source_access
 
-        prev = query_service._data_source_instance
-        query_service._data_source_instance = legal_entity_ds
+        prev = data_source_access._data_source_instance
+        data_source_access._data_source_instance = legal_entity_ds
         try:
             provider = BoValueHelpProvider(ValueHelpSource(
                 type='bo', target_bo=_VIEW_ID,
@@ -384,7 +384,7 @@ class TestDisplayFallback:
             assert res is not None
             assert res['display'] == 'YonBIP应用架构'
         finally:
-            query_service._data_source_instance = prev
+            data_source_access._data_source_instance = prev
 
 
 # ────────────────────────────────────────
@@ -413,7 +413,7 @@ class TestCandidateStatusFilter:
             self, legal_entity_ds):
         from meta.core.models import ValueHelpSource
         from meta.core.value_help_providers import BoValueHelpProvider
-        from meta.services import query_service
+        from meta.core import data_source_access
         from meta.tests.factories._raw_sql_bridge import insert
 
         ds = legal_entity_ds
@@ -424,8 +424,8 @@ class TestCandidateStatusFilter:
         insert(ds, 'org_functions',
                rows=[{'org_id': 4, 'function_type': 'legal_entity'}])
 
-        prev = query_service._data_source_instance
-        query_service._data_source_instance = ds
+        prev = data_source_access._data_source_instance
+        data_source_access._data_source_instance = ds
         try:
             provider = BoValueHelpProvider(ValueHelpSource(
                 type='bo', target_bo=_VIEW_ID,
@@ -446,7 +446,7 @@ class TestCandidateStatusFilter:
             assert hit is not None and hit['display'] == '已停用法人', \
                 '存量行的停用法人仍须可回显（resolve 不读 value_filter）'
         finally:
-            query_service._data_source_instance = prev
+            data_source_access._data_source_instance = prev
 
 
 # ────────────────────────────────────────
