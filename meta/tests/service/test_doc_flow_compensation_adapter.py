@@ -18,7 +18,6 @@ os.environ.setdefault("ALLOW_RAW_SQL", "1")
 import pytest
 
 from meta.services.bo_action_registrations import register_all_bo_actions
-from meta.core.datasource import get_data_source
 from meta.core.task_event_schema import ensure_task_event_tables
 from meta.core.task_schema import ensure_task_tables
 from meta.core.workflow_engine import WorkflowEngineError, compensate_task, start_run
@@ -29,14 +28,33 @@ pytestmark = pytest.mark.unit
 WF_KEY = "wf-s3"
 
 
-@pytest.fixture()
-def ds(tmp_path):
-    source = get_data_source("sqlite", database=str(tmp_path / "s3.db"))
+def _prepare_task_db(source):
+    """任务/事件表（模板只建一次）。"""
     with source.transaction():
         ensure_task_tables(source)
         ensure_task_event_tables(source)
+
+
+@pytest.fixture(scope="module")
+def _task_db_template(tmp_path_factory):
+    from meta.tests.shared.db_schema import build_sqlite_template
+
+    return build_sqlite_template(
+        tmp_path_factory, "s3_task_tpl", _prepare_task_db, filename="s3.db")
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _register_actions():
+    """Action 注册是进程级全局状态（幂等），每次调用重读 YAML 声明约 0.9s，
+    只在模块内注册一次。"""
     register_all_bo_actions()
-    yield source
+
+
+@pytest.fixture()
+def ds(tmp_path, _task_db_template):
+    from meta.tests.shared.db_schema import copy_sqlite_template
+
+    return copy_sqlite_template(_task_db_template, tmp_path / "s3.db")
 
 
 def _publish(ds, *, executor="system", action_id="doc_flow.derive"):
