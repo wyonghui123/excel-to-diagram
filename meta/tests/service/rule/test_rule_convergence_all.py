@@ -57,8 +57,8 @@ from meta.services.document_number_service import (
 )
 from meta.services.field_policy_engine import FieldPolicyEngine
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 
 EXPECTED_NUMBERING = {
     'sales_order': {
@@ -555,7 +555,7 @@ def test_dimension_levels_declared():
 
 
 def test_child_type_is_derived_not_literal():
-    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
     targets = [
         'meta/services/permission_dimension_engine.py',
         'meta/services/management_dimension_engine.py',
@@ -575,7 +575,7 @@ def test_value_help_hierarchy_dims_derived():
     }
     assert derived == expected
 
-    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
     with open(os.path.join(root, 'meta/core/value_help_providers.py'),
               'r', encoding='utf-8') as handle:
         text = handle.read()
