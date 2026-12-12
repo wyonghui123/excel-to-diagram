@@ -1877,23 +1877,11 @@ def _profile_measurements(path):
     """读取一份耗时画像，返回 {相对路径: 秒}（正斜杠）。
 
     画像缺失/损坏/格式不符时返回空字典（不抛异常，不影响另一份画像）。
-    performance/ 不参与 slow 判定：它走 --perf 独立车道（入口已 --ignore），
-    混进来只会白占名额且实际不会在 --slow 里执行。
+    performance/ 不参与 slow 判定：它走 --perf 独立车道（入口已 --ignore）。
+    解析口径唯一真源：``meta/tests/duration_profile.py``（test_entry 分批共用）。
     """
-    try:
-        with open(path, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-    except Exception:
-        return {}
-    raw = data.get('files', data) if isinstance(data, dict) else {}
-    if not isinstance(raw, dict):
-        return {}
-    return {
-        str(k).replace('\\', '/'): float(v)
-        for k, v in raw.items()
-        if isinstance(v, (int, float)) and v > 0
-        and not str(k).replace('\\', '/').startswith('meta/tests/performance/')
-    }
+    from meta.tests.duration_profile import load_profile
+    return load_profile(path)
 
 
 def _slow_files_from_measurements(measured):

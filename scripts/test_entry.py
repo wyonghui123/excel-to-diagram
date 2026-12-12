@@ -1060,21 +1060,21 @@ def _map_changed_to_tests(changed, test_files, impact_files=None):
     return sorted(str(p) for p in picked), rows, unmapped
 
 
+def _load_profile(project_path) -> dict:
+    """统一口径读取耗时画像（唯一真源：meta/tests/duration_profile.py）。
+
+    与 conftest 的 --slow 判定共用同一份解析逻辑，避免两处对同画像得出不同结论。
+    """
+    root = str(PROJECT_ROOT)
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from meta.tests.duration_profile import load_profile
+    return load_profile(project_path)
+
+
 def _load_durations() -> dict:
     """[TEST-EFF P0-1] 读取上轮落盘的文件耗时画像 (相对路径 -> 秒)。"""
-    path = RESULTS_DIR / 'test_durations.json'
-    try:
-        data = json.loads(path.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        return {}
-    raw = data.get('files', data) if isinstance(data, dict) else {}
-    if not isinstance(raw, dict):
-        return {}
-    durations = {}
-    for key, value in raw.items():
-        if isinstance(value, (int, float)) and value > 0:
-            durations[str(key).replace('\\', '/')] = float(value)
-    return durations
+    return _load_profile(RESULTS_DIR / 'test_durations.json')
 
 
 def _load_baseline_durations() -> dict:
@@ -1083,19 +1083,7 @@ def _load_baseline_durations() -> dict:
     没有这份兜底时 _chunk_plan 只能按文件数均分，8 批里重的批会更重，
     分段反而拉长墙钟；基线在仓内已随全量跑更新，直接复用即可。
     """
-    path = PROJECT_ROOT / 'meta' / 'tests' / 'duration_baseline.json'
-    try:
-        data = json.loads(path.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        return {}
-    raw = data.get('files', data) if isinstance(data, dict) else {}
-    if not isinstance(raw, dict):
-        return {}
-    durations = {}
-    for key, value in raw.items():
-        if isinstance(value, (int, float)) and value > 0:
-            durations[str(key).replace('\\', '/')] = float(value)
-    return durations
+    return _load_profile(PROJECT_ROOT / 'meta' / 'tests' / 'duration_baseline.json')
 
 
 def _rel_to_root(path: str) -> str:
