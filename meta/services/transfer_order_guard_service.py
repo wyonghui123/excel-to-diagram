@@ -43,38 +43,33 @@ from meta.services.transfer_order_service import (
 from meta.core.field_freeze import assert_unlocked, policies_for
 from meta.core.guard_support import (
     as_decimal_or_raise, is_blank as _blank, as_status as _status)
+from meta.core.metadata_resolver import MetadataResolver
 
 logger = logging.getLogger(__name__)
 
 
-def _table_name(entity: str, fallback: str) -> str:
-    """表名走元模型 SSOT；未声明时回退字面量。"""
-    from meta.core.metadata_resolver import MetadataResolver
-    return MetadataResolver.get_table_name(entity) or fallback
-
-
 def _header_table() -> str:
-    return _table_name('transfer_order', 'transfer_orders')
+    return MetadataResolver.table_name('transfer_order', 'transfer_orders')
 
 
 def _line_table() -> str:
-    return _table_name('transfer_order_line', 'transfer_order_lines')
+    return MetadataResolver.table_name('transfer_order_line', 'transfer_order_lines')
 
 
 def _type_table() -> str:
-    return _table_name('type_definition', 'type_definitions')
+    return MetadataResolver.table_name('type_definition', 'type_definitions')
 
 
 def _org_table() -> str:
-    return _table_name('org', 'orgs')
+    return MetadataResolver.table_name('org', 'orgs')
 
 
 def _item_table() -> str:
-    return _table_name('item', 'items')
+    return MetadataResolver.table_name('item', 'items')
 
 
 def _location_table() -> str:
-    return _table_name('location', 'locations')
+    return MetadataResolver.table_name('location', 'locations')
 
 
 SCOPE_BO = 'transfer_order'

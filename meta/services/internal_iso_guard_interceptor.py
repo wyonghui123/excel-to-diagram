@@ -13,10 +13,8 @@ from typing import Any, Dict, Optional
 
 from meta.core.exceptions import ValidationFailedError
 from meta.core.interceptors.base import Interceptor
-from meta.services.internal_iso_pairing_service import (
-    InternalIsoPairingService,
-    _table_name,
-)
+from meta.core.metadata_resolver import MetadataResolver
+from meta.services.internal_iso_pairing_service import InternalIsoPairingService
 
 RULE = 'PAIR_ANCHOR_MISMATCH'
 _WRITE_ACTIONS = ('crud_create', 'crud_update')
@@ -74,14 +72,16 @@ class InternalIsoGuardInterceptor(Interceptor):
             if schedule_id not in (None, ''):
                 rows = service.ds.query(
                     'SELECT line_id FROM %s WHERE id = ?'
-                    % _table_name('purchase_order_schedule', 'purchase_order_schedules'),
+                    % MetadataResolver.table_name(
+                        'purchase_order_schedule', 'purchase_order_schedules'),
                     [schedule_id])
                 po_line_id = rows[0].get('line_id') if rows else None
             if po_line_id in (None, ''):
                 return None
             rows = service.ds.query(
                 'SELECT order_id FROM %s WHERE id = ?'
-                % _table_name('purchase_order_line', 'purchase_order_lines'),
+                % MetadataResolver.table_name(
+                    'purchase_order_line', 'purchase_order_lines'),
                 [po_line_id])
             return {'purchase_order_id': rows[0].get('order_id')} if rows else None
 
@@ -90,7 +90,7 @@ class InternalIsoGuardInterceptor(Interceptor):
             return None
         rows = service.ds.query(
             'SELECT order_id FROM %s WHERE id = ?'
-            % _table_name('sales_order_line', 'sales_order_lines'),
+            % MetadataResolver.table_name('sales_order_line', 'sales_order_lines'),
             [so_line_id])
         return {'sales_order_id': rows[0].get('order_id')} if rows else None
 

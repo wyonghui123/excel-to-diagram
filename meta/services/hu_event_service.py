@@ -13,6 +13,7 @@ import hashlib
 from typing import Any, Dict, Optional
 
 from meta.core.coercion import now_str
+from meta.core.metadata_resolver import MetadataResolver
 
 # 旧写点 shim 观测计数（进程级；Phase 3 要求归零）
 _LEGACY_WRITES = 0
@@ -27,17 +28,12 @@ def stats() -> Dict[str, int]:
     return {'legacy_writes': _LEGACY_WRITES}
 
 
-def _table_name(entity: str, fallback: str) -> str:
-    from meta.core.metadata_resolver import MetadataResolver
-    return MetadataResolver.table_name(entity, fallback)
-
-
 def _tx_table() -> str:
-    return _table_name('hu_transaction', 'hu_transactions')
+    return MetadataResolver.table_name('hu_transaction', 'hu_transactions')
 
 
 def _hu_table() -> str:
-    return _table_name('handling_unit', 'handling_units')
+    return MetadataResolver.table_name('handling_unit', 'handling_units')
 
 
 def event_key(hu_id: Any, txn_type: str, doc_type: Any = None,

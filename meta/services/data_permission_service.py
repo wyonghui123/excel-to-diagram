@@ -48,14 +48,6 @@ class DataPermissionService:
         columns = [desc[0] for desc in cursor.description]
         return [dict(zip(columns, row)) for row in rows]
 
-    def _tenant_scope(self, table: str, sql: str,
-                      params: Optional[Sequence[Any]] = None) -> Tuple[str, list]:
-        """[租户模型 P2] 追加租户谓词。
-
-        非租户表 / 无 tenant_id 列（最小测试库）/ 降级时原样返回。
-        """
-        return apply_tenant_scope(sql, list(params or []), table, data_source=self.ds)
-
     def _with_tenant_column(self, table: str, columns: List[str],
                             values: List[Any]) -> Tuple[List[str], List[Any]]:
         """[租户模型 P2] 写入前补 tenant_id，避免 DEFAULT 1 导致跨租户错记。"""
@@ -77,10 +69,7 @@ class DataPermissionService:
         if not table:
             return False
         try:
-            sql, params = self._tenant_scope(
-                table, f"SELECT created_by, owner_id FROM {table} WHERE id = ?",
-                [resource_id]
-            )
+            sql, params = apply_tenant_scope(f"SELECT created_by, owner_id FROM {table} WHERE id = ?", [resource_id], table, data_source=self.ds)
             cursor = self.ds.execute(sql, params)
             row = cursor.fetchone()
             if row:
@@ -118,11 +107,7 @@ class DataPermissionService:
         return False
 
     def get_user_data_permissions(self, user_id: int) -> List[Dict[str, Any]]:
-        sql, params = self._tenant_scope(
-            'data_permissions',
-            "SELECT * FROM data_permissions WHERE user_id = ? ORDER BY resource_type, resource_id",
-            [user_id]
-        )
+        sql, params = apply_tenant_scope("SELECT * FROM data_permissions WHERE user_id = ? ORDER BY resource_type, resource_id", [user_id], 'data_permissions', data_source=self.ds)
         cursor = self.ds.execute(sql, params)
         return self._rows_to_dicts(cursor)
 
@@ -254,10 +239,7 @@ class DataPermissionService:
             return None, None
         
         try:
-            sql, params = self._tenant_scope(
-                table_name, f"SELECT {fk_field} FROM {table_name} WHERE id = ?",
-                [resource_id]
-            )
+            sql, params = apply_tenant_scope(f"SELECT {fk_field} FROM {table_name} WHERE id = ?", [resource_id], table_name, data_source=self.ds)
             cursor = self.ds.execute(sql, params)
             row = cursor.fetchone()
             if row and row[0]:
@@ -269,9 +251,7 @@ class DataPermissionService:
 
     def remove_data_permission(self, perm_id: int) -> bool:
         try:
-            sql, params = self._tenant_scope(
-                'data_permissions', "DELETE FROM data_permissions WHERE id = ?", [perm_id]
-            )
+            sql, params = apply_tenant_scope("DELETE FROM data_permissions WHERE id = ?", [perm_id], 'data_permissions', data_source=self.ds)
             self.ds.execute(sql, params)
             return True
         except Exception:
@@ -279,9 +259,7 @@ class DataPermissionService:
 
     def remove_data_permissions_by_user(self, user_id: int) -> bool:
         try:
-            sql, params = self._tenant_scope(
-                'data_permissions', "DELETE FROM data_permissions WHERE user_id = ?", [user_id]
-            )
+            sql, params = apply_tenant_scope("DELETE FROM data_permissions WHERE user_id = ?", [user_id], 'data_permissions', data_source=self.ds)
             self.ds.execute(sql, params)
             return True
         except Exception:
@@ -418,10 +396,7 @@ class DataPermissionService:
         
         table_name = self._get_table_name(child_type)
         try:
-            sql, params = self._tenant_scope(
-                table_name, f"SELECT id FROM {table_name} WHERE {fk_field} = ?",
-                [parent_id]
-            )
+            sql, params = apply_tenant_scope(f"SELECT id FROM {table_name} WHERE {fk_field} = ?", [parent_id], table_name, data_source=self.ds)
             cursor = self.ds.execute(sql, params)
             return [row[0] for row in cursor.fetchall()]
         except Exception:
@@ -451,11 +426,7 @@ class DataPermissionService:
 
     def _get_direct_permission_level(self, user_id: int, resource_type: str,
                                       resource_id: int) -> Optional[str]:
-        sql, params = self._tenant_scope(
-            'data_permissions',
-            "SELECT permission_level FROM data_permissions WHERE user_id = ? AND resource_type = ? AND resource_id = ?",
-            [user_id, resource_type, resource_id]
-        )
+        sql, params = apply_tenant_scope("SELECT permission_level FROM data_permissions WHERE user_id = ? AND resource_type = ? AND resource_id = ?", [user_id, resource_type, resource_id], 'data_permissions', data_source=self.ds)
         cursor = self.ds.execute(sql, params)
         row = cursor.fetchone()
         return row[0] if row else None
@@ -475,11 +446,7 @@ class DataPermissionService:
             if parent_id is None:
                 continue
 
-            sql, params = self._tenant_scope(
-                'data_permissions',
-                "SELECT permission_level, inherit_to_children FROM data_permissions WHERE user_id = ? AND resource_type = ? AND resource_id = ?",
-                [user_id, parent_type, parent_id]
-            )
+            sql, params = apply_tenant_scope("SELECT permission_level, inherit_to_children FROM data_permissions WHERE user_id = ? AND resource_type = ? AND resource_id = ?", [user_id, parent_type, parent_id], 'data_permissions', data_source=self.ds)
             cursor = self.ds.execute(sql, params)
             row = cursor.fetchone()
             if row and row[1]:
@@ -520,11 +487,7 @@ class DataPermissionService:
         if not group_ids:
             return None
         placeholders = ','.join(['?'] * len(group_ids))
-        sql, params = self._tenant_scope(
-            'org_data_permissions',
-            f"SELECT permission_level, inherit_to_children FROM org_data_permissions WHERE org_id IN ({placeholders}) AND resource_type = ? AND resource_id = ?",
-            group_ids + [resource_type, resource_id]
-        )
+        sql, params = apply_tenant_scope(f"SELECT permission_level, inherit_to_children FROM org_data_permissions WHERE org_id IN ({placeholders}) AND resource_type = ? AND resource_id = ?", group_ids + [resource_type, resource_id], 'org_data_permissions', data_source=self.ds)
         cursor = self.ds.execute(sql, params)
         level_order = {'read': 1, 'write': 2, 'admin': 3}
         best_level = None
@@ -587,11 +550,7 @@ class DataPermissionService:
                 continue
 
             placeholders = ','.join(['?'] * len(group_ids))
-            sql, params = self._tenant_scope(
-                'org_data_permissions',
-                f"SELECT permission_level, inherit_to_children FROM org_data_permissions WHERE org_id IN ({placeholders}) AND resource_type = ? AND resource_id = ?",
-                group_ids + [parent_type, parent_id]
-            )
+            sql, params = apply_tenant_scope(f"SELECT permission_level, inherit_to_children FROM org_data_permissions WHERE org_id IN ({placeholders}) AND resource_type = ? AND resource_id = ?", group_ids + [parent_type, parent_id], 'org_data_permissions', data_source=self.ds)
             cursor = self.ds.execute(sql, params)
             for row in cursor.fetchall():
                 if row[1]:
@@ -619,9 +578,7 @@ class DataPermissionService:
 
     def _get_org_ids(self, user_id: int) -> List[int]:
         try:
-            sql, params = self._tenant_scope(
-                'org_members', "SELECT org_id FROM org_members WHERE user_id = ?", [user_id]
-            )
+            sql, params = apply_tenant_scope("SELECT org_id FROM org_members WHERE user_id = ?", [user_id], 'org_members', data_source=self.ds)
             cursor = self.ds.execute(sql, params)
             return [row[0] for row in cursor.fetchall()]
         except Exception:
@@ -636,9 +593,7 @@ class DataPermissionService:
         result = []
 
         # 1. 直接权限
-        sql, params = self._tenant_scope(
-            'data_permissions', "SELECT * FROM data_permissions WHERE user_id = ?", [user_id]
-        )
+        sql, params = apply_tenant_scope("SELECT * FROM data_permissions WHERE user_id = ?", [user_id], 'data_permissions', data_source=self.ds)
         cursor = self.ds.execute(sql, params)
         direct_perms = self._rows_to_dicts(cursor)
         for perm in direct_perms:
@@ -692,9 +647,7 @@ class DataPermissionService:
             new_ids = []
             next_table = self._get_table_name(next_type)
             for rid in ids:
-                sql, params = self._tenant_scope(
-                    next_table, f"SELECT id FROM {next_table} WHERE {fk_field} = ?", [rid]
-                )
+                sql, params = apply_tenant_scope(f"SELECT id FROM {next_table} WHERE {fk_field} = ?", [rid], next_table, data_source=self.ds)
                 cursor = self.ds.execute(sql, params)
                 new_ids.extend([row[0] for row in cursor.fetchall()])
 
@@ -726,10 +679,7 @@ class DataPermissionService:
             if not fk_field:
                 return None
 
-            sql, params = self._tenant_scope(
-                table_name, f"SELECT {fk_field} FROM {table_name} WHERE id = ?",
-                [current_id]
-            )
+            sql, params = apply_tenant_scope(f"SELECT {fk_field} FROM {table_name} WHERE id = ?", [current_id], table_name, data_source=self.ds)
             cursor = self.ds.execute(sql, params)
             row = cursor.fetchone()
             if not row:
@@ -859,11 +809,7 @@ class DataPermissionService:
 
     def get_org_data_permissions(self, org_id: int) -> List[Dict[str, Any]]:
         """获取用户组的数据权限，包含资源详情和路径"""
-        sql, params = self._tenant_scope(
-            'org_data_permissions',
-            "SELECT * FROM org_data_permissions WHERE org_id = ? ORDER BY resource_type, resource_id",
-            [org_id]
-        )
+        sql, params = apply_tenant_scope("SELECT * FROM org_data_permissions WHERE org_id = ? ORDER BY resource_type, resource_id", [org_id], 'org_data_permissions', data_source=self.ds)
         cursor = self.ds.execute(sql, params)
         perms = self._rows_to_dicts(cursor)
 
@@ -881,9 +827,7 @@ class DataPermissionService:
             return {}
 
         try:
-            sql, params = self._tenant_scope(
-                table_name, f"SELECT name, code FROM {table_name} WHERE id = ?", [resource_id]
-            )
+            sql, params = apply_tenant_scope(f"SELECT name, code FROM {table_name} WHERE id = ?", [resource_id], table_name, data_source=self.ds)
             cursor = self.ds.execute(sql, params)
             row = cursor.fetchone()
             if row:
@@ -926,17 +870,9 @@ class DataPermissionService:
 
             try:
                 if fk_field:
-                    sql, params = self._tenant_scope(
-                        table_name,
-                        f"SELECT name, code, {fk_field} FROM {table_name} WHERE id = ?",
-                        [current_id]
-                    )
+                    sql, params = apply_tenant_scope(f"SELECT name, code, {fk_field} FROM {table_name} WHERE id = ?", [current_id], table_name, data_source=self.ds)
                 else:
-                    sql, params = self._tenant_scope(
-                        table_name,
-                        f"SELECT name, code FROM {table_name} WHERE id = ?",
-                        [current_id]
-                    )
+                    sql, params = apply_tenant_scope(f"SELECT name, code FROM {table_name} WHERE id = ?", [current_id], table_name, data_source=self.ds)
                 cursor = self.ds.execute(sql, params)
                 row = cursor.fetchone()
                 if not row:
@@ -982,11 +918,7 @@ class DataPermissionService:
             result = cursor.fetchone()
             if result and result[0]:
                 return result[0]
-            sql, params = self._tenant_scope(
-                'org_data_permissions',
-                "SELECT id FROM org_data_permissions WHERE org_id=? AND resource_type=? AND resource_id=?",
-                [org_id, resource_type, resource_id]
-            )
+            sql, params = apply_tenant_scope("SELECT id FROM org_data_permissions WHERE org_id=? AND resource_type=? AND resource_id=?", [org_id, resource_type, resource_id], 'org_data_permissions', data_source=self.ds)
             cursor = self.ds.execute(sql, params)
             row = cursor.fetchone()
             return row[0] if row else None
@@ -996,9 +928,7 @@ class DataPermissionService:
     def remove_group_data_permission(self, perm_id: int) -> bool:
         """删除用户组数据权限"""
         try:
-            sql, params = self._tenant_scope(
-                'org_data_permissions', "DELETE FROM org_data_permissions WHERE id = ?", [perm_id]
-            )
+            sql, params = apply_tenant_scope("DELETE FROM org_data_permissions WHERE id = ?", [perm_id], 'org_data_permissions', data_source=self.ds)
             self.ds.execute(sql, params)
             return True
         except Exception:

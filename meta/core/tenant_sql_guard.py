@@ -169,6 +169,27 @@ def tenant_condition(
     return f'{column} = ?', [_resolve_tenant_id(tenant_id)]
 
 
+def append_tenant_condition(
+    sql: str,
+    params: Optional[Sequence[Any]] = None,
+    table: Optional[str] = None,
+    tenant_id: Optional[int] = None,
+    data_source: Any = None,
+    column_prefix: str = '',
+) -> Tuple[str, list]:
+    """在已有 WHERE 之后**追加** ``AND tenant_id = ?``（不解析尾部）。
+
+    给「SQL 已含 WHERE，且已知没有 ORDER BY/LIMIT 尾部」的守卫查询复用；
+    与 `apply_tenant_scope` 的差别只在插入位置与「已含 tenant_id 时是否跳过」。
+    ``column_prefix`` 用于 join 场景消歧（如 ``'l.'`` → ``l.tenant_id = ?``）。
+    """
+    clause, extra = tenant_condition(table, data_source, tenant_id, column_prefix)
+    current = list(params or [])
+    if not clause:
+        return sql, current
+    return '{0} AND {1}'.format(sql, clause), current + extra
+
+
 def _enforce_enabled() -> bool:
     from meta.core.tenant_context import is_enforce_enabled
 

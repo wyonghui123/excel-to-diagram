@@ -33,58 +33,53 @@ from meta.core.parameter_reader import read_parameter
 from meta.core.repository_support import require_row
 from meta.core.state_machine_loader import get_state_machine
 from meta.core.guard_support import is_blank as _blank
+from meta.core.metadata_resolver import MetadataResolver
 
 logger = logging.getLogger(__name__)
 
 
-def _table_name(entity: str, fallback: str) -> str:
-    """表名走元模型 SSOT；未声明时回退字面量。"""
-    from meta.core.metadata_resolver import MetadataResolver
-    return MetadataResolver.table_name(entity, fallback)
-
-
 def _serial_table() -> str:
-    return _table_name('serial_number', 'serial_numbers')
+    return MetadataResolver.table_name('serial_number', 'serial_numbers')
 
 
 def _serial_tx_table() -> str:
-    return _table_name('serial_transaction', 'serial_transactions')
+    return MetadataResolver.table_name('serial_transaction', 'serial_transactions')
 
 
 def _link_table() -> str:
-    return _table_name('document_serial_link', 'document_serial_links')
+    return MetadataResolver.table_name('document_serial_link', 'document_serial_links')
 
 
 def _item_table() -> str:
-    return _table_name('item', 'items')
+    return MetadataResolver.table_name('item', 'items')
 
 
 def _org_table() -> str:
-    return _table_name('org', 'orgs')
+    return MetadataResolver.table_name('org', 'orgs')
 
 
 def _location_table() -> str:
-    return _table_name('location', 'locations')
+    return MetadataResolver.table_name('location', 'locations')
 
 
 def _receipt_table() -> str:
-    return _table_name('receipt', 'receipts')
+    return MetadataResolver.table_name('receipt', 'receipts')
 
 
 def _receipt_line_table() -> str:
-    return _table_name('receipt_line', 'receipt_lines')
+    return MetadataResolver.table_name('receipt_line', 'receipt_lines')
 
 
 def _shipment_table() -> str:
-    return _table_name('shipment', 'shipments')
+    return MetadataResolver.table_name('shipment', 'shipments')
 
 
 def _shipment_line_table() -> str:
-    return _table_name('shipment_line', 'shipment_lines')
+    return MetadataResolver.table_name('shipment_line', 'shipment_lines')
 
 
 def _inv_tx_table() -> str:
-    return _table_name('inventory_transaction', 'inventory_transactions')
+    return MetadataResolver.table_name('inventory_transaction', 'inventory_transactions')
 
 
 DOC_ADJUSTMENT = 'inventory_adjustment'

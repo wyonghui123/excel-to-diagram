@@ -18,6 +18,7 @@ from typing import Any, Dict
 from meta.core.action_kernel import inject_user_context
 from meta.core.contracts import finance as finance_contracts
 from meta.core.db_path import get_meta_db_path
+from meta.core.metadata_resolver import MetadataResolver
 
 logger = logging.getLogger(__name__)
 
@@ -40,12 +41,6 @@ LINE_TABLE = {
     'purchase_order': ('purchase_order_lines', 'order_id'),
     'vendor_invoice': ('vendor_invoice_lines', 'invoice_id'),
 }
-
-
-def _table(entity: str, fallback: str) -> str:
-    """表名走元模型 SSOT；未声明时回退字面量。"""
-    from meta.core.metadata_resolver import MetadataResolver
-    return MetadataResolver.get_table_name(entity) or fallback
 
 
 class AmountRecalcError(ValueError):
@@ -89,12 +84,12 @@ class AmountRecalcService:
     def _load_header(self, object_type: str, record_id: Any) -> Dict[str, Any]:
         rows = self.ds.query(
             'SELECT id, status FROM %s WHERE id = ?'
-            % _table(object_type, HEADER_TABLE[object_type]), [record_id])
+            % MetadataResolver.table_name(object_type, HEADER_TABLE[object_type]), [record_id])
         return dict(rows[0]) if rows else {}
 
     def _line_ids(self, object_type: str, record_id: Any):
         table, fk = LINE_TABLE[object_type]
-        table = _table(object_type + '_line', table)
+        table = MetadataResolver.table_name(object_type + '_line', table)
         rows = self.ds.query(
             'SELECT id FROM %s WHERE %s = ? ORDER BY id'
             % (table, fk), [record_id])

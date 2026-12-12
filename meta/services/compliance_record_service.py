@@ -83,21 +83,14 @@ class ComplianceRecordError(ValueError):
         self.message = message
 
 
-def _tenant_scoped(conn, sql: str, params: List[Any], table: str):
-    """按租户守卫追加 tenant_id（非租户表 / 旧库自动跳过）。"""
-    scoped_sql, scoped_params = apply_tenant_scope(
-        sql, params, table, data_source=conn)
-    return scoped_sql, tuple(scoped_params)
-
-
 def _tenant_scoped_execute(conn, sql: str, params: Optional[List[Any]] = None):
-    """执行写语句；本组事实表无 tenant_id，与 ``_tenant_scoped`` 同口径降级。"""
+    """执行写语句；本组事实表无 tenant_id，与 ``apply_tenant_scope`` 同口径降级。"""
     return conn.execute(sql, list(params or []))
 
 
 def _tenant_scoped_rows(conn, sql: str, params: Optional[List[Any]] = None,
                         table: str = '') -> List[Dict[str, Any]]:
-    scoped_sql, scoped_params = _tenant_scoped(conn, sql, list(params or []), table)
+    scoped_sql, scoped_params = apply_tenant_scope(sql, list(params or []), table, data_source=conn)
     cursor = conn.execute(scoped_sql, scoped_params)
     columns = [item[0] for item in cursor.description]
     return [dict(zip(columns, row)) for row in cursor.fetchall()]

@@ -71,7 +71,6 @@ from meta.services.receipt.constants import (
 )
 
 from meta.services.receipt.common import (
-    _table_name,
     _header_table,
     _line_table,
     _write_header_table,
@@ -147,7 +146,6 @@ __all__ = [
     'INSPECTION_MODE_PARAM',
     'UNDELETABLE_STATUSES',
     '_Q4',
-    '_table_name',
     '_header_table',
     '_line_table',
     '_write_header_table',

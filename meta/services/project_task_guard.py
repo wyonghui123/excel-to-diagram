@@ -20,6 +20,7 @@
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 from meta.core.guard_support import is_blank as _blank
+from meta.core.metadata_resolver import MetadataResolver
 
 EXECUTABLE_STATUSES = ('planned', 'in_progress')
 TERMINAL_STATUSES = ('draft', 'done', 'cancelled')
@@ -38,18 +39,12 @@ RULE_TASK_REFERENCED = 'PROJECT_TASK_REFERENCED'
 RULE_SOURCE_MISMATCH = 'ST_PROJECT_MISMATCH'
 
 
-def _table_name(entity: str, fallback: str) -> str:
-    """表名走元模型 SSOT；未声明时回退字面量。"""
-    from meta.core.metadata_resolver import MetadataResolver
-    return MetadataResolver.get_table_name(entity) or fallback
-
-
 def task_table() -> str:
-    return _table_name('project_task', 'project_tasks')
+    return MetadataResolver.table_name('project_task', 'project_tasks')
 
 
 def project_table() -> str:
-    return _table_name('project', 'projects')
+    return MetadataResolver.table_name('project', 'projects')
 
 
 #: G9 引用来源（实体名, 兜底表名, 列名, 人读标签）
@@ -218,7 +213,7 @@ def reference_counts(ds, task_id: Any) -> Dict[str, int]:
     if not tid:
         return counts
     for entity, fallback, column, label in REFERENCE_SOURCES:
-        table = _table_name(entity, fallback)
+        table = MetadataResolver.table_name(entity, fallback)
         if not table_exists(ds, table) or column not in table_columns(ds, table):
             continue
         rows = ds.query(

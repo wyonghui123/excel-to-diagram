@@ -17,34 +17,29 @@ from typing import Any, Dict, Iterable, Optional
 
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.guard_support import is_blank as _blank
+from meta.core.metadata_resolver import MetadataResolver
 
 logger = logging.getLogger(__name__)
 
 
-def _table_name(entity: str, fallback: str) -> str:
-    """表名走元模型 SSOT；未声明时回退字面量。"""
-    from meta.core.metadata_resolver import MetadataResolver
-    return MetadataResolver.get_table_name(entity) or fallback
-
-
 def _account_table() -> str:
-    return _table_name('vendor_account', 'vendor_accounts')
+    return MetadataResolver.table_name('vendor_account', 'vendor_accounts')
 
 
 def _po_table() -> str:
-    return _table_name('purchase_order', 'purchase_orders')
+    return MetadataResolver.table_name('purchase_order', 'purchase_orders')
 
 
 def _po_line_table() -> str:
-    return _table_name('purchase_order_line', 'purchase_order_lines')
+    return MetadataResolver.table_name('purchase_order_line', 'purchase_order_lines')
 
 
 def _po_schedule_table() -> str:
-    return _table_name('purchase_order_schedule', 'purchase_order_schedules')
+    return MetadataResolver.table_name('purchase_order_schedule', 'purchase_order_schedules')
 
 
 def _receipt_line_table() -> str:
-    return _table_name('receipt_line', 'receipt_lines')
+    return MetadataResolver.table_name('receipt_line', 'receipt_lines')
 
 
 def _int(value: Any) -> Optional[int]:

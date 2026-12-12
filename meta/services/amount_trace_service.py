@@ -25,6 +25,7 @@ from meta.core.contracts import finance as finance_contracts
 from meta.core.rounding import round_by_mode
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.coercion import as_decimal, now_iso
+from meta.core.metadata_resolver import MetadataResolver
 
 logger = logging.getLogger(__name__)
 
@@ -41,11 +42,6 @@ def _round(value: Decimal, decimals: int) -> Decimal:
     """按币种精度四舍五入（回溯展示口径）。"""
     return round_by_mode(value, decimals, 'round')
 
-
-def _table(entity: str, fallback: str) -> str:
-    """表名走元模型 SSOT；未声明时回退字面量。"""
-    from meta.core.metadata_resolver import MetadataResolver
-    return MetadataResolver.get_table_name(entity) or fallback
 
 # 对象 → 表 / 日期 / 单据号 / 主子关系
 OBJECTS: Dict[str, Dict[str, Any]] = {
@@ -158,7 +154,7 @@ class AmountTraceService:
         conf = OBJECTS.get(object_type)
         if not conf:
             return None
-        header_table = _table(conf['entity'], conf['header_table'])
+        header_table = MetadataResolver.table_name(conf['entity'], conf['header_table'])
         header = self._scoped_fetch(
             header_table,
             'SELECT * FROM %s WHERE id = ?' % header_table, [record_id])
@@ -269,7 +265,7 @@ class AmountTraceService:
                       kernel) -> (List[Dict[str, Any]], int, Dict[str, Any]):
         currency = self._currency(header.get('currency_id'))
         decimals = currency['decimal_places']
-        line_table = _table(conf['entity'] + '_line', conf['line_table'])
+        line_table = MetadataResolver.table_name(conf['entity'] + '_line', conf['line_table'])
         rows = self._scoped_fetch_all(
             line_table,
             'SELECT * FROM %s WHERE %s = ? ORDER BY id'
@@ -286,7 +282,7 @@ class AmountTraceService:
         service = finance_contracts.customer_invoice_service(self.ds)
         currency = self._currency(header.get('currency_id'))
         decimals = currency['decimal_places']
-        line_table = _table(conf['entity'] + '_line', conf['line_table'])
+        line_table = MetadataResolver.table_name(conf['entity'] + '_line', conf['line_table'])
         rows = self._scoped_fetch_all(
             line_table,
             'SELECT * FROM %s WHERE %s = ? ORDER BY id'

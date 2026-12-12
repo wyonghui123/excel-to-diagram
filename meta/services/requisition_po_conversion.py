@@ -20,31 +20,26 @@ from meta.core.action_kernel import inject_user_context
 from meta.core.doc_flow_attach import attach_edge
 from meta.core.line_items import LineItems
 from meta.core.coercion import today_str
+from meta.core.metadata_resolver import MetadataResolver
 
 logger = logging.getLogger(__name__)
 
 OBJECT_TYPE = 'purchase_order'
 
-def _table_name(entity: str, fallback: str) -> str:
-    """表名走元模型 SSOT；未声明时回退字面量。"""
-    from meta.core.metadata_resolver import MetadataResolver
-    return MetadataResolver.get_table_name(entity) or fallback
-
-
 def _po_table() -> str:
-    return _table_name('purchase_order', 'purchase_orders')
+    return MetadataResolver.table_name('purchase_order', 'purchase_orders')
 
 
 def _po_line_table() -> str:
-    return _table_name('purchase_order_line', 'purchase_order_lines')
+    return MetadataResolver.table_name('purchase_order_line', 'purchase_order_lines')
 
 
 def _requisition_table() -> str:
-    return _table_name('requisition', 'requisitions')
+    return MetadataResolver.table_name('requisition', 'requisitions')
 
 
 def _allocation_table() -> str:
-    return _table_name('demand_allocation', 'demand_allocations')
+    return MetadataResolver.table_name('demand_allocation', 'demand_allocations')
 
 
 DEFAULT_HEADER_TYPE_CODE = 'PO_STD'

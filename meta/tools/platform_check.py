@@ -204,24 +204,8 @@ TABLE_NAME_COPY_DIRS = ('services',)
 TABLE_NAME_COPY_REFERENCE = 'meta.core.metadata_resolver.MetadataResolver.table_name'
 #: [P6] 存量基线（内联白名单）：迁移后必须删除对应条目
 TABLE_NAME_COPY_ALLOWLIST = frozenset({
-    'services/amount_recalc_service.py:_table',
-    'services/amount_trace_service.py:_table',
-    'services/batch_selection_policy_service.py:_table',
-    'services/batch_trace_service.py:_table',
-    'services/handling_unit_service.py:_table_name',
-    'services/hu_event_service.py:_table_name',
-    'services/internal_iso_pairing_service.py:_table_name',
-    'services/project_task_guard.py:_table_name',
-    # 在途域（fulfillment）：P6 不碰
+    # 在途域（fulfillment）：P6 不碰，B1 后仅剩此 1 条
     'services/purchase_order_fulfillment_service.py:_table_name',
-    'services/purchase_order_guard_service.py:_table_name',
-    'services/receipt/common.py:_table_name',
-    'services/requisition_po_conversion.py:_table_name',
-    'services/serial_number_service.py:_table_name',
-    'services/shipment_service.py:_table_name',
-    'services/transfer_order_guard_service.py:_table_name',
-    'services/vendor_invoice_match/helpers.py:_table_name',
-    'services/vendor_payment_term_service.py:_table_name',
 })
 
 #: [P6] 租户谓词私有副本闸门：服务层不得再定义「纯转发」的 `_tenant_scope*`
@@ -237,16 +221,8 @@ TENANT_SCOPE_COPY_REFERENCE = (
 TENANT_SCOPE_COPY_CALLS = ('apply_tenant_scope', 'tenant_condition')
 TENANT_SCOPE_EXECUTE_CALLS = ('execute', 'query', 'query_one', 'query_all',
                               'fetchall', 'fetchone')
-#: [P6] 存量基线（内联白名单）：B1 迁移后必须删除对应条目
-TENANT_SCOPE_COPY_ALLOWLIST = frozenset({
-    'services/compliance_record_service.py:_tenant_scoped',
-    'services/data_permission_service.py:_tenant_scope',
-    'services/engineering_change_service.py:_tenant_scope',
-    'services/org_service.py:_tenant_scope',
-    # 同文件两份（L96 / L1027），B1 一并删除
-    'services/purchase_order_guard_service.py:_tenant_scope',
-    'services/sales_order_guard_service.py:_tenant_scope',
-})
+#: [P6] 存量基线（内联白名单）：B1 已清零，保持空集即为出口
+TENANT_SCOPE_COPY_ALLOWLIST = frozenset()
 
 #: [P6] 跨域错误类导入闸门：错误类已下沉 L0，却仍从**服务模块**导入
 ERROR_IMPORT_DIRS = ('services', 'api')

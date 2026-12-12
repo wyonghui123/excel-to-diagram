@@ -23,6 +23,7 @@ import logging
 
 from meta.core.hierarchy_loader import get_table_map
 from meta.core.permission_flags import get_membership_source
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.org_membership_projection_service import MembershipWriteForbidden
 from meta.core.org_scope import (
     ancestor_org_ids,
@@ -63,12 +64,6 @@ class OrgService:
 
     # ========== 租户作用域（P2） ==========
 
-    def _tenant_scope(self, table: str, prefix: str = '') -> tuple:
-        """[租户模型 P2] 生成租户谓词片段；表无 tenant_id 列或降级时返回 ('', [])。"""
-        from meta.core.tenant_sql_guard import tenant_condition
-
-        return tenant_condition(table, self.ds, column_prefix=prefix)
-
     def _insert_scoped(self, verb: str, table: str, columns: list, values: list):
         """[租户模型 P2] 写路径自动补 tenant_id（表有该列时）。"""
         from meta.core.tenant_context import current_tenant_id
@@ -95,7 +90,7 @@ class OrgService:
         P8 Sunset: get_group 已删除，这里使用 BO 框架的查询
         但保留方法签名（兼容可能的 @audit_log 装饰器使用）
         """
-        _tc, _tp = self._tenant_scope('orgs')
+        _tc, _tp = tenant_condition('orgs', self.ds)
         cursor = self.ds.execute(
             f"SELECT * FROM orgs WHERE id = ?{(' AND ' + _tc) if _tc else ''}",
             [object_id, *_tp]
@@ -115,7 +110,7 @@ class OrgService:
 
         P8 保留：被业务方法 get_managed_orgs 等间接使用
         """
-        _tc, _tp = self._tenant_scope('orgs')
+        _tc, _tp = tenant_condition('orgs', self.ds)
         cursor = self.ds.execute(
             f"SELECT * FROM orgs WHERE code = ?{(' AND ' + _tc) if _tc else ''}",
             [code, *_tp]
@@ -127,7 +122,7 @@ class OrgService:
 
     def get_org_members(self, org_id: int) -> List[Dict[str, Any]]:
         """获取组织成员"""
-        _tc, _tp = self._tenant_scope('org_members', 'm.')
+        _tc, _tp = tenant_condition('org_members', self.ds, column_prefix='m.')
         cursor = self.ds.execute(
             f"""SELECT m.*, u.username, u.display_name, u.email
                FROM org_members m
@@ -140,7 +135,7 @@ class OrgService:
 
     def get_user_orgs(self, user_id: int) -> List[Dict[str, Any]]:
         """获取用户所属的组织"""
-        _tc, _tp = self._tenant_scope('org_members', 'm.')
+        _tc, _tp = tenant_condition('org_members', self.ds, column_prefix='m.')
         cursor = self.ds.execute(
             f"""SELECT g.*, m.is_manager
                FROM org_members m
@@ -196,7 +191,7 @@ class OrgService:
         """从组织移除成员"""
         _ensure_membership_write_allowed()
         try:
-            _tc, _tp = self._tenant_scope('org_members')
+            _tc, _tp = tenant_condition('org_members', self.ds)
             self.ds.execute(
                 f"DELETE FROM org_members WHERE org_id = ? AND user_id = ?{(' AND ' + _tc) if _tc else ''}",
                 [org_id, user_id, *_tp]
@@ -207,7 +202,7 @@ class OrgService:
 
     def is_member(self, org_id: int, user_id: int) -> bool:
         """检查用户是否为组成员"""
-        _tc, _tp = self._tenant_scope('org_members')
+        _tc, _tp = tenant_condition('org_members', self.ds)
         cursor = self.ds.execute(
             f"SELECT 1 FROM org_members WHERE org_id = ? AND user_id = ?{(' AND ' + _tc) if _tc else ''}",
             [org_id, user_id, *_tp]
@@ -235,7 +230,7 @@ class OrgService:
 
     def get_child_orgs(self, org_id: int) -> List[Dict[str, Any]]:
         """获取子组织"""
-        _tc, _tp = self._tenant_scope('orgs')
+        _tc, _tp = tenant_condition('orgs', self.ds)
         cursor = self.ds.execute(
             f"SELECT * FROM orgs WHERE parent_id = ?{(' AND ' + _tc) if _tc else ''} ORDER BY name",
             [org_id, *_tp]
@@ -258,7 +253,7 @@ class OrgService:
 
         P9 修复: get_all_groups 已 Sunset，使用 SQL 直接查询代替
         """
-        _tc, _tp = self._tenant_scope('orgs')
+        _tc, _tp = tenant_condition('orgs', self.ds)
         cursor = self.ds.execute(
             f"SELECT id, name, code, parent_id, manager_id, description, created_at "
             f"FROM orgs{(' WHERE ' + _tc) if _tc else ''} ORDER BY parent_id, name",
@@ -298,7 +293,7 @@ class OrgService:
             scope = OrgAdminScopeService(self.ds).get_manageable_org_ids(user_id)
             if scope is None:
                 # 通配：全组织（该用户权限集含 org '*' 规则）
-                _tc, _tp = self._tenant_scope('orgs')
+                _tc, _tp = tenant_condition('orgs', self.ds)
                 rows = self.ds.execute(
                     f"SELECT id FROM orgs{(' WHERE ' + _tc) if _tc else ''}", [*_tp]
                 ).fetchall()
@@ -324,7 +319,7 @@ class OrgService:
             return False
         
         target_groups = set()
-        _tc, _tp = self._tenant_scope('org_members')
+        _tc, _tp = tenant_condition('org_members', self.ds)
         cursor = self.ds.execute(
             f"SELECT org_id FROM org_members WHERE user_id = ?{(' AND ' + _tc) if _tc else ''}",
             [target_id, *_tp]
@@ -337,7 +332,7 @@ class OrgService:
     def get_manageable_users(self, operator_id: int, has_all_permission: bool = False) -> List[int]:
         """获取操作者可管理的用户ID列表"""
         if has_all_permission:
-            _tc, _tp = self._tenant_scope('users')
+            _tc, _tp = tenant_condition('users', self.ds)
             cursor = self.ds.execute(
                 f"SELECT id FROM users WHERE status = 'active'{(' AND ' + _tc) if _tc else ''}",
                 [*_tp]
@@ -349,7 +344,7 @@ class OrgService:
             return []
 
         placeholders = ','.join(['?' for _ in managed_groups])
-        _tc, _tp = self._tenant_scope('org_members')
+        _tc, _tp = tenant_condition('org_members', self.ds)
         cursor = self.ds.execute(
             f"SELECT DISTINCT user_id FROM org_members WHERE org_id IN ({placeholders}){(' AND ' + _tc) if _tc else ''}",
             [*managed_groups, *_tp]
@@ -444,7 +439,7 @@ class OrgService:
 
     def get_org_name(self, org_id: int) -> str:
         """取组织名称（缺失返回空串）"""
-        _tc, _tp = self._tenant_scope('orgs')
+        _tc, _tp = tenant_condition('orgs', self.ds)
         cursor = self.ds.execute(
             f"SELECT name FROM orgs WHERE id = ?{(' AND ' + _tc) if _tc else ''}",
             [org_id, *_tp]

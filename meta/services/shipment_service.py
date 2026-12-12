@@ -44,38 +44,33 @@ from meta.core.bo_error import BoDomainError
 from meta.core.guard_support import (
     REQUIRE_VALUE, as_decimal_or_raise, is_empty as _blank)
 from meta.core.coercion import now_str
+from meta.core.metadata_resolver import MetadataResolver
 
 logger = logging.getLogger(__name__)
 
 
-def _table_name(entity: str, fallback: str) -> str:
-    """表名走元模型 SSOT；未声明时回退字面量。"""
-    from meta.core.metadata_resolver import MetadataResolver
-    return MetadataResolver.get_table_name(entity) or fallback
-
-
 def _header_table() -> str:
-    return _table_name('shipment', 'shipments')
+    return MetadataResolver.table_name('shipment', 'shipments')
 
 
 def _line_table() -> str:
-    return _table_name('shipment_line', 'shipment_lines')
+    return MetadataResolver.table_name('shipment_line', 'shipment_lines')
 
 
 def _schedule_table() -> str:
-    return _table_name('sales_order_schedule', 'sales_order_schedules')
+    return MetadataResolver.table_name('sales_order_schedule', 'sales_order_schedules')
 
 
 def _order_table() -> str:
-    return _table_name('sales_order', 'sales_orders')
+    return MetadataResolver.table_name('sales_order', 'sales_orders')
 
 
 def _order_line_table() -> str:
-    return _table_name('sales_order_line', 'sales_order_lines')
+    return MetadataResolver.table_name('sales_order_line', 'sales_order_lines')
 
 
 def _org_table() -> str:
-    return _table_name('org', 'orgs')
+    return MetadataResolver.table_name('org', 'orgs')
 
 
 SCHEDULE_KIND_DELIVERY = 'delivery'

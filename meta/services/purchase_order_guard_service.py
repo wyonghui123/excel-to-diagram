@@ -17,6 +17,7 @@ from meta.core.doc_flow_schema import DOC_FLOW_CONSUMED_VIEW, POOL_BILLING
 from meta.core.exceptions import StateMachineViolationError
 from meta.core.field_freeze import assert_unlocked, policies_for
 from meta.core.line_items import LineItems
+from meta.core.tenant_sql_guard import append_tenant_condition
 from meta.core.org_scope import has_org_function, legal_entity_of
 from meta.core.service_guard_base import DomainGuardError, ServiceGuard
 from meta.core.state_machine_guard import check_declared_state_transition
@@ -25,32 +26,27 @@ from meta.services.sales_order_amount_service import SalesOrderAmountService, _a
 from meta.services.state_rule_meta import get_meta_object
 from meta.core.guard_support import is_blank as _is_blank, as_status as _status
 from meta.core.coercion import as_float, now_str
+from meta.core.metadata_resolver import MetadataResolver
 
 logger = logging.getLogger(__name__)
 
 SOURCE_BO_SCHEDULE = 'purchase_order_schedule'
 
 
-def _table_name(entity: str, fallback: str) -> str:
-    """表名走元模型 SSOT；未声明时回退字面量。"""
-    from meta.core.metadata_resolver import MetadataResolver
-    return MetadataResolver.get_table_name(entity) or fallback
-
-
 def _order_table() -> str:
-    return _table_name('purchase_order', 'purchase_orders')
+    return MetadataResolver.table_name('purchase_order', 'purchase_orders')
 
 
 def _line_table() -> str:
-    return _table_name('purchase_order_line', 'purchase_order_lines')
+    return MetadataResolver.table_name('purchase_order_line', 'purchase_order_lines')
 
 
 def _schedule_table() -> str:
-    return _table_name('purchase_order_schedule', 'purchase_order_schedules')
+    return MetadataResolver.table_name('purchase_order_schedule', 'purchase_order_schedules')
 
 
 def _allocation_table() -> str:
-    return _table_name('demand_allocation', 'demand_allocations')
+    return MetadataResolver.table_name('demand_allocation', 'demand_allocations')
 
 
 SCOPE_BO = 'purchase_order'
@@ -93,16 +89,6 @@ def _changed(data: Dict[str, Any], old: Dict[str, Any], field: str) -> bool:
 class _PurchaseOrderAmountService(SalesOrderAmountService):
     """金额算术复用 SO 服务，只换四张表的加载 / 写回。"""
 
-    def _tenant_scope(self, table: str, sql: str, params: Optional[List[Any]]) -> tuple:
-        """[租户模型 P2] 追加租户谓词；表无 tenant_id 列或降级时原样返回。"""
-        from meta.core.tenant_sql_guard import tenant_condition
-
-        clause, extra = tenant_condition(table, self.ds)
-        current = list(params or [])
-        if not clause:
-            return sql, current
-        return '{0} AND {1}'.format(sql, clause), current + extra
-
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         return LineItems(self.ds, 'purchase_order').load_one(
             line_id,
@@ -111,36 +97,26 @@ class _PurchaseOrderAmountService(SalesOrderAmountService):
                      'header_surcharge_amount'))
 
     def _load_order(self, order_id: Any) -> Optional[Dict[str, Any]]:
-        sql, params = self._tenant_scope(
-            'purchase_orders',
-            'SELECT id, document_type_id, order_date, currency_id '
-            'FROM purchase_orders WHERE id = ?', [order_id])
+        sql, params = append_tenant_condition('SELECT id, document_type_id, order_date, currency_id '
+            'FROM purchase_orders WHERE id = ?', [order_id], 'purchase_orders', data_source=self.ds)
         rows = self.ds.query(sql, params)
         return rows[0] if rows else None
 
     def _sum_lines(self, order_id: Any):
-        sql, params = self._tenant_scope(
-            'purchase_order_lines',
-            'SELECT net_amount, tax_amount, gross_amount FROM purchase_order_lines '
-            'WHERE order_id = ? AND status <> ?', [order_id, 'cancelled'])
+        sql, params = append_tenant_condition('SELECT net_amount, tax_amount, gross_amount FROM purchase_order_lines '
+            'WHERE order_id = ? AND status <> ?', [order_id, 'cancelled'], 'purchase_order_lines', data_source=self.ds)
         return self.ds.query(sql, params)
 
     def _write_line(self, line_id: Any, values: Dict[str, Any]) -> None:
         payload = {k: _as_float(v) for k, v in values.items()}
         columns = ', '.join('{0} = ?'.format(k) for k in payload)
-        sql, params = self._tenant_scope(
-            'purchase_order_lines',
-            'UPDATE purchase_order_lines SET {0} WHERE id = ?'.format(columns),
-            list(payload.values()) + [line_id])
+        sql, params = append_tenant_condition('UPDATE purchase_order_lines SET {0} WHERE id = ?'.format(columns), list(payload.values()) + [line_id], 'purchase_order_lines', data_source=self.ds)
         self.ds.execute(sql, params)
 
     def _write_order(self, order_id: Any, values: Dict[str, Any]) -> None:
         payload = {k: _as_float(v) for k, v in values.items()}
         columns = ', '.join('{0} = ?'.format(k) for k in payload)
-        sql, params = self._tenant_scope(
-            'purchase_orders',
-            'UPDATE purchase_orders SET {0} WHERE id = ?'.format(columns),
-            list(payload.values()) + [order_id])
+        sql, params = append_tenant_condition('UPDATE purchase_orders SET {0} WHERE id = ?'.format(columns), list(payload.values()) + [order_id], 'purchase_orders', data_source=self.ds)
         self.ds.execute(sql, params)
 
 
@@ -1024,24 +1000,13 @@ class PurchaseOrderGuardService(ServiceGuard):
     def _query(self, sql: str, params: Optional[List[Any]] = None) -> List[Dict[str, Any]]:
         return self.ds.query(sql, params or [])
 
-    def _tenant_scope(self, table: str, sql: str,
-                      params: Optional[List[Any]] = None) -> tuple:
-        """[租户模型 P2] 追加租户谓词；表无 tenant_id 列或降级时原样返回。"""
-        from meta.core.tenant_sql_guard import tenant_condition
-
-        clause, extra = tenant_condition(table, self.ds)
-        current = list(params or [])
-        if not clause:
-            return sql, current
-        return '{0} AND {1}'.format(sql, clause), current + extra
-
     def _query_scoped(self, table: str, sql: str,
                       params: Optional[List[Any]] = None) -> List[Dict[str, Any]]:
-        sql, params = self._tenant_scope(table, sql, params)
+        sql, params = append_tenant_condition(sql, params, table, data_source=self.ds)
         return self._query(sql, params)
 
     def _execute_scoped(self, table: str, sql: str, params: List[Any]):
-        sql, params = self._tenant_scope(table, sql, params)
+        sql, params = append_tenant_condition(sql, params, table, data_source=self.ds)
         return self.ds.execute(sql, params)
 
     def _load_order(self, order_id: Any) -> Optional[Dict[str, Any]]:

@@ -18,21 +18,17 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from meta.core.metadata_resolver import MetadataResolver
+
 logger = logging.getLogger(__name__)
 
 
-def _table(entity: str, fallback: str) -> str:
-    """表名走元模型 SSOT；未声明时回退字面量。"""
-    from meta.core.metadata_resolver import MetadataResolver
-    return MetadataResolver.get_table_name(entity) or fallback
-
-
 def _policy_table() -> str:
-    return _table('batch_selection_policy', 'batch_selection_policies')
+    return MetadataResolver.table_name('batch_selection_policy', 'batch_selection_policies')
 
 
 def _attribute_definition_table() -> str:
-    return _table('attribute_definition', 'attribute_definitions')
+    return MetadataResolver.table_name('attribute_definition', 'attribute_definitions')
 
 
 #: 范围类型 → (元模型实体, 兜底表名)
@@ -57,7 +53,7 @@ SCOPE_TABLES = {
 
 def _scope_table(scope_type: str) -> str:
     entity, fallback = SCOPE_ENTITIES[scope_type]
-    return _table(entity, fallback)
+    return MetadataResolver.table_name(entity, fallback)
 
 
 SCOPES = tuple(SCOPE_TABLES.keys())

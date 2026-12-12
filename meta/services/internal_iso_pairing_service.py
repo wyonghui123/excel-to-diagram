@@ -25,6 +25,7 @@ import json
 import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
+from meta.core.metadata_resolver import MetadataResolver
 
 logger = logging.getLogger(__name__)
 
@@ -46,12 +47,6 @@ class InternalIsoPairingError(Exception):
         super().__init__(message)
         self.message = message
         self.code = code
-
-
-def _table_name(entity: str, fallback: str) -> str:
-    """表名走元模型 SSOT；未声明时回退字面量。"""
-    from meta.core.metadata_resolver import MetadataResolver
-    return MetadataResolver.get_table_name(entity) or fallback
 
 
 def build_so_header(
@@ -239,7 +234,7 @@ class InternalIsoPairingService:
     def _load_po(self, purchase_order_id: Any) -> Dict[str, Any]:
         rows = self.ds.query(
             'SELECT * FROM %s WHERE id = ?'
-            % _table_name('purchase_order', 'purchase_orders'),
+            % MetadataResolver.table_name('purchase_order', 'purchase_orders'),
             [purchase_order_id])
         if not rows:
             raise InternalIsoPairingError(
@@ -249,7 +244,7 @@ class InternalIsoPairingService:
     def _load_po_lines(self, purchase_order_id: Any) -> List[Dict[str, Any]]:
         rows = self.ds.query(
             'SELECT * FROM %s WHERE order_id = ? ORDER BY line_no, id'
-            % _table_name('purchase_order_line', 'purchase_order_lines'),
+            % MetadataResolver.table_name('purchase_order_line', 'purchase_order_lines'),
             [purchase_order_id])
         lines = [dict(r) for r in rows]
         type_ids = {r.get('line_type_id') for r in lines if r.get('line_type_id')}
@@ -268,7 +263,7 @@ class InternalIsoPairingService:
             self, purchase_order_id: Any) -> Optional[Dict[str, Any]]:
         rows = self.ds.query(
             'SELECT * FROM %s WHERE source_purchase_order_id = ?'
-            % _table_name(SALES_ORDER, 'sales_orders'),
+            % MetadataResolver.table_name(SALES_ORDER, 'sales_orders'),
             [purchase_order_id])
         return dict(rows[0]) if rows else None
 
@@ -302,7 +297,7 @@ class InternalIsoPairingService:
         if schedule_id:
             rows = self.ds.query(
                 'SELECT * FROM %s WHERE id = ?'
-                % _table_name('purchase_order_schedule', 'purchase_order_schedules'),
+                % MetadataResolver.table_name('purchase_order_schedule', 'purchase_order_schedules'),
                 [schedule_id])
             if rows:
                 return self._pair_from_po_line(dict(rows[0]).get('line_id'))
@@ -311,7 +306,7 @@ class InternalIsoPairingService:
     def _pair_from_shipment(self, shipment_line_id: Any) -> Optional[Dict[str, Any]]:
         rows = self.ds.query(
             'SELECT * FROM %s WHERE id = ?'
-            % _table_name('shipment_line', 'shipment_lines'),
+            % MetadataResolver.table_name('shipment_line', 'shipment_lines'),
             [shipment_line_id])
         if not rows:
             return None
@@ -328,7 +323,7 @@ class InternalIsoPairingService:
             return None
         rows = self.ds.query(
             'SELECT * FROM %s WHERE id = ?'
-            % _table_name('sales_order_line', 'sales_order_lines'),
+            % MetadataResolver.table_name('sales_order_line', 'sales_order_lines'),
             [so_line_id])
         if not rows:
             return None
@@ -351,14 +346,14 @@ class InternalIsoPairingService:
             return None
         rows = self.ds.query(
             'SELECT * FROM %s WHERE id = ?'
-            % _table_name('purchase_order_line', 'purchase_order_lines'),
+            % MetadataResolver.table_name('purchase_order_line', 'purchase_order_lines'),
             [po_line_id])
         if not rows:
             return None
         po_line = dict(rows[0])
         so_rows = self.ds.query(
             'SELECT * FROM %s WHERE source_purchase_order_line_id = ?'
-            % _table_name('sales_order_line', 'sales_order_lines'),
+            % MetadataResolver.table_name('sales_order_line', 'sales_order_lines'),
             [po_line_id])
         if not so_rows:
             return None
@@ -377,7 +372,7 @@ class InternalIsoPairingService:
             return {}
         rows = self.ds.query(
             'SELECT * FROM %s WHERE id = ?'
-            % _table_name(SALES_ORDER, 'sales_orders'),
+            % MetadataResolver.table_name(SALES_ORDER, 'sales_orders'),
             [sales_order_id])
         return dict(rows[0]) if rows else {}
 
@@ -421,7 +416,7 @@ class InternalIsoPairingService:
             rows = self.ds.query(
                 'SELECT COUNT(*) AS n FROM %s WHERE sales_order_id = ? '
                 "AND status NOT IN ('draft', 'cancelled')"
-                % _table_name('delivery', 'deliveries'), [sales_order_id])
+                % MetadataResolver.table_name('delivery', 'deliveries'), [sales_order_id])
             fulfilled = int(rows[0].get('n') or 0) if rows else 0
         except Exception as e:  # noqa: BLE001 - 交货表结构差异时按未履约处理
             logger.warning('[InternalIso] 履约探测失败，按未履约处理: %s', e)
@@ -439,7 +434,7 @@ class InternalIsoPairingService:
         with self.framework.transaction():
             self.ds.execute(
                 'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?'
-                % _table_name(SALES_ORDER, 'sales_orders'),
+                % MetadataResolver.table_name(SALES_ORDER, 'sales_orders'),
                 [status, now, so.get('id')])
         return {'sales_order_id': so.get('id'), 'changed': True,
                 'status': status}
@@ -449,7 +444,7 @@ class InternalIsoPairingService:
         so_lines = self.ds.query(
             'SELECT id, source_purchase_order_line_id, qty FROM %s '
             'WHERE order_id = ? AND source_purchase_order_line_id IS NOT NULL'
-            % _table_name('sales_order_line', 'sales_order_lines'),
+            % MetadataResolver.table_name('sales_order_line', 'sales_order_lines'),
             [so.get('id')])
         po_lines = self._load_po_lines(so.get('source_purchase_order_id'))
         po_qty = {r.get('id'): r.get('qty') for r in po_lines}
@@ -463,7 +458,7 @@ class InternalIsoPairingService:
             now = datetime.utcnow().isoformat(timespec='seconds')
             self.ds.execute(
                 'UPDATE %s SET qty = ?, updated_at = ? WHERE id = ?'
-                % _table_name('sales_order_line', 'sales_order_lines'),
+                % MetadataResolver.table_name('sales_order_line', 'sales_order_lines'),
                 [target, now, line.get('id')])
             updated.append({'sales_order_line_id': line.get('id'),
                             'qty': target})

@@ -12,59 +12,55 @@ from meta.core.bo_error import BoDomainError
 from meta.core.coercion import now_str as _now  # noqa: F401  (供同包子模块再导出)
 from meta.core.guard_support import REQUIRE_VALUE, as_decimal_or_raise
 from meta.core.rounding import round_amount
+from meta.core.metadata_resolver import MetadataResolver
 
-
-def _table_name(entity: str, fallback: str) -> str:
-    """表名走元模型 SSOT；未声明时回退字面量。"""
-    from meta.core.metadata_resolver import MetadataResolver
-    return MetadataResolver.get_table_name(entity) or fallback
 
 def _header_table() -> str:
-    return _table_name('receipt', 'receipts')
+    return MetadataResolver.table_name('receipt', 'receipts')
 
 def _line_table() -> str:
-    return _table_name('receipt_line', 'receipt_lines')
+    return MetadataResolver.table_name('receipt_line', 'receipt_lines')
 
 # [阶段二 M2 2026-11-19] 统一交付物理模型：读走 receipts / receipt_lines
 # 兼容视图（旧列名不变），写只落 deliveries / delivery_lines（禁双写）。
 def _write_header_table() -> str:
-    return _table_name('delivery', 'deliveries')
+    return MetadataResolver.table_name('delivery', 'deliveries')
 
 def _write_line_table() -> str:
-    return _table_name('delivery_line', 'delivery_lines')
+    return MetadataResolver.table_name('delivery_line', 'delivery_lines')
 
 def _schedule_table() -> str:
-    return _table_name('purchase_order_schedule', 'purchase_order_schedules')
+    return MetadataResolver.table_name('purchase_order_schedule', 'purchase_order_schedules')
 
 def _order_table() -> str:
-    return _table_name('purchase_order', 'purchase_orders')
+    return MetadataResolver.table_name('purchase_order', 'purchase_orders')
 
 def _order_line_table() -> str:
-    return _table_name('purchase_order_line', 'purchase_order_lines')
+    return MetadataResolver.table_name('purchase_order_line', 'purchase_order_lines')
 
 def _allocation_table() -> str:
-    return _table_name('demand_allocation', 'demand_allocations')
+    return MetadataResolver.table_name('demand_allocation', 'demand_allocations')
 
 def _type_table() -> str:
-    return _table_name('type_definition', 'type_definitions')
+    return MetadataResolver.table_name('type_definition', 'type_definitions')
 
 def _location_table() -> str:
-    return _table_name('location', 'locations')
+    return MetadataResolver.table_name('location', 'locations')
 
 def _party_relation_table() -> str:
-    return _table_name('party_relation', 'party_relations')
+    return MetadataResolver.table_name('party_relation', 'party_relations')
 
 def _param_table() -> str:
-    return _table_name('control_parameter_def', 'control_parameter_defs')
+    return MetadataResolver.table_name('control_parameter_def', 'control_parameter_defs')
 
 def _param_value_table() -> str:
-    return _table_name('control_parameter_value', 'control_parameter_values')
+    return MetadataResolver.table_name('control_parameter_value', 'control_parameter_values')
 
 def _org_table() -> str:
-    return _table_name('org', 'orgs')
+    return MetadataResolver.table_name('org', 'orgs')
 
 def _org_function_table() -> str:
-    return _table_name('org_function', 'org_functions')
+    return MetadataResolver.table_name('org_function', 'org_functions')
 
 class ReceiptError(BoDomainError, ValueError):
     """收货守卫拒绝写入。`field_name` / `rule` 供前端定位字段与规则。"""

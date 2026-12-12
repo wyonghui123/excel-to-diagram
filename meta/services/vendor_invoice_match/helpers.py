@@ -84,54 +84,50 @@ from meta.services.sales_order_amount_service import (
     _round_tax,
     _truthy,
 )
+from meta.core.metadata_resolver import MetadataResolver
 
 logger = logging.getLogger(__name__)
 
-def _table_name(entity: str, fallback: str) -> str:
-    """表名走元模型 SSOT；未声明时回退字面量。"""
-    from meta.core.metadata_resolver import MetadataResolver
-    return MetadataResolver.table_name(entity, fallback)
-
 def _header_table() -> str:
-    return _table_name('vendor_invoice', 'vendor_invoices')
+    return MetadataResolver.table_name('vendor_invoice', 'vendor_invoices')
 
 def _line_table() -> str:
-    return _table_name('vendor_invoice_line', 'vendor_invoice_lines')
+    return MetadataResolver.table_name('vendor_invoice_line', 'vendor_invoice_lines')
 
 SCOPE_BO = 'vendor_invoice'
 
 def _schedule_table() -> str:
-    return _table_name('purchase_order_schedule', 'purchase_order_schedules')
+    return MetadataResolver.table_name('purchase_order_schedule', 'purchase_order_schedules')
 
 def _order_line_table() -> str:
-    return _table_name('purchase_order_line', 'purchase_order_lines')
+    return MetadataResolver.table_name('purchase_order_line', 'purchase_order_lines')
 
 def _order_table() -> str:
-    return _table_name('purchase_order', 'purchase_orders')
+    return MetadataResolver.table_name('purchase_order', 'purchase_orders')
 
 def _receipt_line_table() -> str:
-    return _table_name('receipt_line', 'receipt_lines')
+    return MetadataResolver.table_name('receipt_line', 'receipt_lines')
 
 def _receipt_table() -> str:
-    return _table_name('receipt', 'receipts')
+    return MetadataResolver.table_name('receipt', 'receipts')
 
 def _shipment_line_table() -> str:
-    return _table_name('shipment_line', 'shipment_lines')
+    return MetadataResolver.table_name('shipment_line', 'shipment_lines')
 
 def _delivery_table() -> str:
-    return _table_name('delivery', 'deliveries')
+    return MetadataResolver.table_name('delivery', 'deliveries')
 
 def _delivery_line_table() -> str:
-    return _table_name('delivery_line', 'delivery_lines')
+    return MetadataResolver.table_name('delivery_line', 'delivery_lines')
 
 def _invoice_schedule_table() -> str:
-    return _table_name('vendor_invoice_schedule', 'vendor_invoice_schedules')
+    return MetadataResolver.table_name('vendor_invoice_schedule', 'vendor_invoice_schedules')
 
 def _payment_term_table() -> str:
-    return _table_name('payment_term', 'payment_terms')
+    return MetadataResolver.table_name('payment_term', 'payment_terms')
 
 def _payment_term_line_table() -> str:
-    return _table_name('payment_term_line', 'payment_term_lines')
+    return MetadataResolver.table_name('payment_term_line', 'payment_term_lines')
 
 SCHEDULE_AMOUNT_EPSILON = epsilon('amount', 4, half=False)  # 4 位金额整档 = 0.0001
 
@@ -495,7 +491,6 @@ __all__ = [
     '_round_tax',
     '_truthy',
     'logger',
-    '_table_name',
     '_header_table',
     '_line_table',
     'SCOPE_BO',
