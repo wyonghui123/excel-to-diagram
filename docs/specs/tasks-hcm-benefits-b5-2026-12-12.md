@@ -1,7 +1,7 @@
 # HCM B5 福利：细化实现方案与任务分解（P0）
 
 > v1.0 · 2026-12-12 · 性质：**任务分解（落码级；T1–T12 未开工）**
-> 状态：**T0 已拍板（A/A/A/B/A）→ T1 可执行**；T1–T12 未开工
+> 状态：**T0 已拍板（A/A/A/B/A）→ T1 / T2 已完成（提交 `0ebbda91`）→ T3 可执行**；T3–T12 未开工
 > 上游：
 > - [B5 福利实现规格](spec-hcm-benefits-b5-2026-12-12.md)（C1–C16）
 > - [B5 单一事实/元数据审视](decision-hcm-benefits-model-2026-12-12.md)（S1–S10 / M1–M7 / Q1–Q5）
@@ -98,6 +98,12 @@ python d:\filework\test.py --file meta/tests/integration/test_schema_migration_d
 
 **出口**（缺一不可）：迁移测试覆盖 ①表存在（14 张） ②索引存在 ③枚举 17 组齐 ④`item_code` 17 值且旧行仍在 ⑤`is_pre_tax` 默认 0；drift 测试绿。
 
+**执行记录（已完成 2026-12-12，提交 `0ebbda91`）**：
+
+- 迁移测试 8 例全绿（含幂等 / 回滚再迁移）；`test_schema_migration_drift` 绿（全量迁移在空库重放通过）。
+- T1.4 实施偏差：**不复制** v542 的 `_rebuild_check`，改调平台 [`rebuild_table_with_checks`](../core/schema_generator.py)（自管 `PRAGMA foreign_keys=OFF` + `BEGIN/COMMIT`，值域一致时不重建）。因该助手自管事务，`migrate(db_path)` 先独立完成 CHECK 重建，再开 `BEGIN IMMEDIATE` 做 14 表 + 枚举 + `is_pre_tax`；`migrate_conn(conn)` 只做后者（内存库用）。
+- 校验：迁移内 14 段 DDL / 79 条索引与 `generated_schema.sql` **逐字一致**（脚本比对 0 缺失）。
+
 ---
 
 ### T2 YAML 14 份 + 登记
@@ -122,6 +128,13 @@ python d:\filework\test.py --file meta/tests/test_layering_contract.py
 ```
 
 **出口**：**14 份** YAML 全部加载通过；三态齐全（缺 `detail` 即失败）；枚举三处一致；`prefix_registry` + 域模式命中（G1/G3 绿）；`tenant_tables_generated` 与新表一致。
+
+**执行记录（已完成 2026-12-12，提交 `0ebbda91`）**：
+
+- 14 份 YAML 全部通过 `meta/tools/validate_ui_view_config.py`（438 文件 0 错）与 `test_ui_view_config_schema`（5 passed）；`test_schema_single_source` 绿。
+- T2.4 偏差：`benefit_enrollment.display_name_field` 取 **`employee_id`**（非 `employee_name`）——平台既有 `attendance_punch_record` / `attendance_schedule` / `attendance_group_member` 同口径；`employee_name` 是关系投影，YAML `fields` 中不存在会被 discoverer 判 `not defined in fields`。是否需要派生投影字段留待 T10 前端接线时定。
+- T2.7 偏差：`prefix_registry` 的 `benefit` 登记**延后到 T3**——`test_layering_contract` 会把「已登记但无顶层模块」判为陈旧登记；本批尚无 `benefit_*_service` 模块。已落 `D10.module_patterns += ^benefit_`、`D10.schema_patterns += ^benefit_`、`layers.L1.module_patterns += ^benefit_`；`tenant_tables_generated.py` 已重生成（+14 行，零外来改动）。
+- `test_layering_contract` 当前红：`L4->L3 2>0`、`L3->L4 1>0`，来自**他会话未提交**的 `meta/services/fulfillment_orchestration_service.py` / `shipment_advice_actions.py`，与本批无关。
 
 ---
 
