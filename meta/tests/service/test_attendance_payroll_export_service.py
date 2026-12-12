@@ -161,6 +161,34 @@ CREATE TABLE piece_rate_records (
     uid TEXT(40),
     UNIQUE (tenant_id, origin_key)
 );
+CREATE TABLE piece_rate_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    name VARCHAR(128) NOT NULL,
+    work_definition_operation_id INTEGER,
+    item_id INTEGER,
+    process_code VARCHAR(64),
+    base_price REAL NOT NULL,
+    tier_mode VARCHAR(16) NOT NULL DEFAULT 'NONE',
+    priority INTEGER NOT NULL DEFAULT 100,
+    version INTEGER NOT NULL DEFAULT 1,
+    effective_from DATETIME,
+    effective_to DATETIME,
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
+    created_at DATETIME,
+    updated_at DATETIME
+);
+CREATE TABLE piece_rate_rule_tiers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    rule_id INTEGER NOT NULL,
+    from_qty REAL NOT NULL,
+    factor REAL NOT NULL DEFAULT 1,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME
+);
 CREATE TABLE piece_rate_warnings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -182,6 +210,7 @@ CREATE TABLE work_order_operations (
     seq INTEGER,
     operation_name VARCHAR(200),
     qty_confirmed DECIMAL(12, 4) NOT NULL DEFAULT 0,
+    work_definition_operation_id INTEGER,
     tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE employees (
