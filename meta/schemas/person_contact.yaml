@@ -222,3 +222,17 @@ relations: []
 
 ui_view_config:
   skip_auto_menu: true
+  # [HCM P1 T14] 自助端「联系方式」表格列（唯一真源）
+  list:
+    columns:
+      - key: contact_type
+        title: 类型
+        width: '140'
+      - key: value
+        title: 联系值
+      - key: is_primary
+        title: 主联系方式
+        width: '110'
+      - key: is_verified
+        title: 已核验
+        width: '100'

@@ -60,58 +60,46 @@
       </AppCard>
 
       <AppCard title="我的参保">
-        <el-table :data="enrollments" size="small" empty-text="暂无参保记录">
-          <el-table-column prop="plan_name" label="福利计划" min-width="160" />
-          <el-table-column prop="option_name" label="选项" width="140" />
-          <el-table-column label="状态" width="110">
-            <template #default="{ row }">
-              <el-tag size="small" :type="statusTagType(row.status)">
-                {{ STATUS_LABELS[row.status] || row.status }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="effective_from" label="生效起" width="120" />
-          <el-table-column prop="effective_to" label="生效止" width="120" />
-          <el-table-column label="操作" width="230">
-            <template #default="{ row }">
-              <el-button
-                v-if="row.status === 'DRAFT'"
-                type="primary"
-                link
-                @click="handleSubmit(row)"
-              >提交</el-button>
-              <el-button
-                v-if="['DRAFT', 'SUBMITTED'].includes(row.status)"
-                type="danger"
-                link
-                @click="handleWithdraw(row, 'cancel')"
-              >撤销</el-button>
-              <el-button
-                v-if="['DRAFT', 'SUBMITTED'].includes(row.status)"
-                link
-                @click="handleWithdraw(row, 'waive')"
-              >放弃</el-button>
-              <el-button
-                v-if="['DRAFT', 'SUBMITTED', 'APPROVED', 'ACTIVE'].includes(row.status)"
-                link
-                @click="openDependent(row)"
-              >家属挂接</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
+        <DescriptorTable
+          :columns="enrollmentColumns"
+          :data="enrollments"
+          empty-text="暂无参保记录"
+          :actions-width="230"
+        >
+          <template #actions="{ row }">
+            <el-button
+              v-if="row.status === 'DRAFT'"
+              type="primary"
+              link
+              @click="handleSubmit(row)"
+            >提交</el-button>
+            <el-button
+              v-if="['DRAFT', 'SUBMITTED'].includes(row.status)"
+              type="danger"
+              link
+              @click="handleWithdraw(row, 'cancel')"
+            >撤销</el-button>
+            <el-button
+              v-if="['DRAFT', 'SUBMITTED'].includes(row.status)"
+              link
+              @click="handleWithdraw(row, 'waive')"
+            >放弃</el-button>
+            <el-button
+              v-if="['DRAFT', 'SUBMITTED', 'APPROVED', 'ACTIVE'].includes(row.status)"
+              link
+              @click="openDependent(row)"
+            >家属挂接</el-button>
+          </template>
+        </DescriptorTable>
       </AppCard>
 
       <AppCard title="我的家属">
-        <el-table :data="dependents" size="small" empty-text="暂无家属档案">
-          <el-table-column prop="full_name" label="姓名" width="140" />
-          <el-table-column prop="relationship_code" label="关系" width="120" />
-          <el-table-column prop="birth_date" label="出生日期" width="130" />
-          <el-table-column label="可参保" width="100">
-            <template #default="{ row }">
-              {{ row.is_benefit_eligible ? '是' : '否' }}
-            </template>
-          </el-table-column>
-        </el-table>
+        <DescriptorTable
+          :columns="dependentColumns"
+          :data="dependents"
+          empty-text="暂无家属档案"
+          :actions-visible="false"
+        />
       </AppCard>
     </div>
 
@@ -186,6 +174,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { PageShell } from '@/components/common'
 import { AppCard } from '@/components/ui'
+import DescriptorTable from '@/components/self-service/DescriptorTable.vue'
 import { selfServiceApi } from '@/utils/api'
 import { useMessage } from '@/composables/useMessage'
 import { errorCopy } from '@/utils/errorCopy'
@@ -193,17 +182,6 @@ import { errorCopy } from '@/utils/errorCopy'
 defineOptions({ name: 'BenefitSelfService' })
 
 const message = useMessage()
-
-const STATUS_LABELS = {
-  DRAFT: '草稿',
-  SUBMITTED: '已提交',
-  APPROVED: '已审批',
-  ACTIVE: '已生效',
-  ENDED: '已终止',
-  CANCELLED: '已撤销',
-  WAIVED: '已放弃',
-  REJECTED: '已驳回'
-}
 
 const loading = ref(true)
 const saving = ref(false)
@@ -213,7 +191,9 @@ const group = ref({})
 const planWindow = ref(null)
 const plans = ref([])
 const enrollments = ref([])
+const enrollmentColumns = ref([])
 const dependents = ref([])
+const dependentColumns = ref([])
 
 const enrollVisible = ref(false)
 const dependentVisible = ref(false)
@@ -231,13 +211,6 @@ const windowText = computed(() => {
   if (!item) return '当前无开放窗口'
   return `${item.name || '-'}（${(item.starts_at || '').slice(0, 10)} ~ ${(item.ends_at || '').slice(0, 10) || '长期'}）`
 })
-
-function statusTagType(status) {
-  if (['ACTIVE', 'APPROVED'].includes(status)) return 'success'
-  if (['DRAFT', 'SUBMITTED'].includes(status)) return 'warning'
-  if (['CANCELLED', 'ENDED', 'WAIVED', 'REJECTED'].includes(status)) return 'info'
-  return ''
-}
 
 function today() {
   const now = new Date()
@@ -266,8 +239,14 @@ async function load() {
     enrollments.value = enrollmentResult.success
       ? (enrollmentResult.data?.items || [])
       : []
+    enrollmentColumns.value = enrollmentResult.success
+      ? (enrollmentResult.data?.list_columns || [])
+      : []
     dependents.value = dependentResult.success
       ? (dependentResult.data?.items || [])
+      : []
+    dependentColumns.value = dependentResult.success
+      ? (dependentResult.data?.list_columns || [])
       : []
   } catch (error) {
     loadError.value = error?.message || '福利信息加载失败'

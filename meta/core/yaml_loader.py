@@ -1167,6 +1167,8 @@ def parse_ui_list_view_column(data: Dict[str, Any]) -> UIListViewColumn:
         field_type=data.get("field_type", "") or data.get("type", ""),  # field_type fallback to type
         format=data.get("format", ""),  # 格式化类型
         enum_type=data.get("enum_type", ""),  # [FIX 2026-06-10] 枚举类型
+        # [HCM P1 T14] 关联列展示值来源（外部键 → 名称字段）
+        display_field=data.get("display_field", ""),
         enum_values=enum_values,  # [FIX 2026-06-10] 枚举值
         options=data.get("options", []),
         computed=data.get("computed", False),

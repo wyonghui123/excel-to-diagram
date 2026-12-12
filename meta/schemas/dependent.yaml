@@ -282,3 +282,23 @@ relations: []
 
 ui_view_config:
   skip_auto_menu: true
+  # [HCM P1 T14] 自助端「家庭成员」表格列（唯一真源）
+  list:
+    columns:
+      - key: full_name
+        title: 姓名
+      - key: relationship_code
+        title: 关系
+        width: '120'
+      - key: birth_date
+        title: 出生日期
+        width: '120'
+      - key: gender_code
+        title: 性别
+        width: '90'
+      - key: nationality_code
+        title: 国籍
+        width: '120'
+      - key: is_benefit_eligible
+        title: 可享福利
+        width: '100'

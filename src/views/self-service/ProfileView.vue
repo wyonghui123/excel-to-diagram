@@ -39,80 +39,42 @@
     />
     <div v-else class="self-profile">
       <AppCard title="基本信息">
-        <el-descriptions :column="2" border size="small">
-          <el-descriptions-item label="姓名">{{ basic.name || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="工号">{{ basic.employee_no || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="岗位">{{ basic.position || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="职级">{{ basic.job_grade || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="用工类型">{{ basic.employment_type || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="入职日期">{{ basic.hire_date || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="手机号">{{ profile.mobile || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="邮箱">{{ profile.email || '-' }}</el-descriptions-item>
-        </el-descriptions>
+        <DescriptorFacets :facets="profileFacets" :data="profileFacetData" />
       </AppCard>
 
       <AppCard title="联系方式">
-        <el-table :data="contacts" size="small" empty-text="暂无联系方式">
-          <el-table-column prop="contact_type" label="类型" width="120" />
-          <el-table-column prop="value" label="值" />
-          <el-table-column label="主用" width="80">
-            <template #default="{ row }">{{ row.is_primary ? '是' : '否' }}</template>
-          </el-table-column>
-          <el-table-column label="已核验" width="90">
-            <template #default="{ row }">{{ row.is_verified ? '是' : '否' }}</template>
-          </el-table-column>
-        </el-table>
+        <DescriptorTable :columns="contactColumns" :data="contacts" empty-text="暂无联系方式" :actions-visible="false" />
       </AppCard>
 
       <AppCard title="证件（脱敏）">
-        <el-table :data="identifications" size="small" empty-text="暂无证件">
-          <el-table-column prop="id_type" label="证件类型" width="140" />
-          <el-table-column prop="id_number_masked" label="证件号（脱敏）" />
-          <el-table-column prop="expiry_date" label="有效期至" width="130" />
-          <el-table-column prop="status" label="状态" width="100" />
-        </el-table>
+        <DescriptorTable :columns="identificationColumns" :data="identifications" empty-text="暂无证件" :actions-visible="false" />
       </AppCard>
 
       <AppCard title="家庭成员与资质">
-        <el-table :data="dependents" size="small" empty-text="暂无家庭成员">
-          <el-table-column prop="relationship_code" label="关系" width="140" />
-          <el-table-column prop="gender_code" label="性别" width="100" />
-          <el-table-column prop="nationality_code" label="国籍" width="120" />
-        </el-table>
-        <el-table
+        <div class="sub-title">家庭成员</div>
+        <DescriptorTable :columns="dependentColumns" :data="dependents" empty-text="暂无家庭成员" :actions-visible="false" />
+        <div class="sub-title">资质证书</div>
+        <DescriptorTable
+          :columns="qualificationColumns"
           :data="qualificationRows"
-          size="small"
           empty-text="暂无资质"
-          style="margin-top: 12px"
+          :actions-visible="canRenewQualification"
+          :actions-width="90"
+          :extra-columns="[{ key: 'days', label: '剩余天数', width: 110 }]"
         >
-          <el-table-column label="资质">
-            <template #default="{ row }">{{ row.name || row.qualification_code }}</template>
-          </el-table-column>
-          <el-table-column prop="level" label="等级" width="100" />
-          <el-table-column prop="issue_date" label="发证日期" width="120" />
-          <el-table-column label="有效期至" width="120">
-            <template #default="{ row }">{{ row.expiry_date || '长期' }}</template>
-          </el-table-column>
-          <el-table-column label="剩余天数" width="110">
-            <template #default="{ row }">
-              <el-tag
-                v-if="row.days_to_expiry !== null && row.days_to_expiry !== undefined"
-                :type="expiryTagType(row.days_to_expiry)"
-                size="small"
-              >{{ row.days_to_expiry }} 天</el-tag>
-              <span v-else>-</span>
-            </template>
-          </el-table-column>
-          <el-table-column
-            v-if="catalogCodes.has('HR_QUALIFICATION_RENEWAL')"
-            label="操作"
-            width="90"
-          >
-            <template #default="{ row }">
-              <el-button link type="primary" @click="goRenew(row)">续期</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
+          <!-- 剩余天数为端点按 expiry_date 实时计算的派生值 -->
+          <template #extra-days="{ row }">
+            <el-tag
+              v-if="row.days_to_expiry !== null && row.days_to_expiry !== undefined"
+              :type="expiryTagType(row.days_to_expiry)"
+              size="small"
+            >{{ row.days_to_expiry }} 天</el-tag>
+            <span v-else>-</span>
+          </template>
+          <template #actions="{ row }">
+            <el-button link type="primary" @click="goRenew(row)">续期</el-button>
+          </template>
+        </DescriptorTable>
       </AppCard>
 
       <AppCard title="合规概览">
@@ -132,6 +94,8 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { PageShell } from '@/components/common'
 import { AppCard } from '@/components/ui'
+import DescriptorFacets from '@/components/self-service/DescriptorFacets.vue'
+import DescriptorTable from '@/components/self-service/DescriptorTable.vue'
 import { selfServiceApi } from '@/utils/api'
 import { useMessage } from '@/composables/useMessage'
 
@@ -143,15 +107,23 @@ const loadError = ref('')
 const snapshot = ref({})
 const catalogItems = ref([])
 const qualificationRows = ref([])
+const qualificationColumns = ref([])
 
 const basic = computed(() => snapshot.value.basic || {})
 const profile = computed(() => snapshot.value.profile || {})
+// 详情分区与子表列描述均由端点从 YAML ui_view_config 派生下发
+const profileFacets = computed(() => snapshot.value.detail_facets || [])
+const profileFacetData = computed(() => ({ ...basic.value, ...profile.value }))
+const contactColumns = computed(() => snapshot.value.contact_columns || [])
+const identificationColumns = computed(() => snapshot.value.identification_columns || [])
+const dependentColumns = computed(() => snapshot.value.dependent_columns || [])
 const contacts = computed(() => snapshot.value.contacts || [])
 const dependents = computed(() => snapshot.value.dependents || [])
 const identifications = computed(() => snapshot.value.identifications || [])
 const catalogCodes = computed(
   () => new Set(catalogItems.value.map((item) => item.code))
 )
+const canRenewQualification = computed(() => catalogCodes.value.has('HR_QUALIFICATION_RENEWAL'))
 const availableCodes = computed(
   () => new Set(catalogItems.value.filter((item) => item.available).map((item) => item.code))
 )
@@ -205,6 +177,9 @@ async function load() {
     qualificationRows.value = qualifyResult.success
       ? (qualifyResult.data?.items || [])
       : (snapshot.value.qualifications || [])
+    qualificationColumns.value = qualifyResult.success
+      ? (qualifyResult.data?.list_columns || [])
+      : (snapshot.value.qualification_columns || [])
   } catch (error) {
     loadError.value = error?.message || '档案加载失败'
     message.error?.(loadError.value)
@@ -226,5 +201,11 @@ onMounted(load)
   margin-top: 8px;
   color: #909399;
   font-size: 12px;
+}
+.sub-title {
+  margin: 4px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--el-text-color-secondary);
 }
 </style>

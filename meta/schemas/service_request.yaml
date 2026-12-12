@@ -615,6 +615,9 @@ ui_view_config:
         width: 100
         filterable: true
         filter_type: select
+      - field: created_at
+        width: 170
+        sortable: true
     selection:
       enabled: true
       mode: multiple

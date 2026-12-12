@@ -15,55 +15,41 @@
     <el-alert v-else-if="loadError" :title="loadError" type="error" :closable="false" show-icon />
     <div v-else class="detail">
       <AppCard title="申请信息">
-        <el-descriptions :column="2" border size="small">
-          <el-descriptions-item label="申请编号">{{ request.request_no || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="状态">
-            <el-tag :type="statusTagType(request.status)" size="small">{{ statusLabel(request.status) }}</el-tag>
-          </el-descriptions-item>
-          <el-descriptions-item label="标题">{{ request.title || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="期望完成日">{{ request.need_date || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="说明" :span="2">{{ request.description || '-' }}</el-descriptions-item>
-        </el-descriptions>
+        <DescriptorFacets
+          :facets="detailFacets"
+          :data="request"
+          :show-labels="detailFacets.length > 1"
+        />
       </AppCard>
 
       <AppCard title="申请明细">
         <div v-for="line in lines" :key="line.id" class="line-block">
-          <div class="line-head">
-            <span>{{ line.catalog_name || line.catalog_code || '服务项' }}</span>
-            <el-tag size="small" type="info">{{ line.status || '-' }}</el-tag>
-          </div>
-          <el-table :data="line.details || []" size="small" empty-text="无变更明细">
-            <el-table-column prop="target_object" label="对象" width="150" />
-            <el-table-column prop="change_action" label="动作" width="90" />
-            <el-table-column prop="field_name" label="字段" width="160" />
-            <el-table-column prop="current_value" label="当前值" min-width="140" />
-            <el-table-column prop="new_value" label="申请值" min-width="140" />
-            <el-table-column prop="apply_status" label="应用状态" width="110" />
-          </el-table>
+          <DescriptorFacets :facets="lineFacets" :data="line" :columns="3" :show-labels="false" />
+          <DescriptorTable
+            :columns="changeColumns"
+            :data="line.details || []"
+            empty-text="无变更明细"
+          >
+            <!-- 当前值为端点按目标对象实时求值，不属于变更行字段：与申请值同格并列展示 -->
+            <template #cell-new_value="{ row, column }">
+              <span>{{ formatCell(row, column) }}</span>
+              <span class="current-value">当前：{{ formatCell(row, { field: 'current_value' }) }}</span>
+            </template>
+          </DescriptorTable>
         </div>
         <el-empty v-if="!lines.length" description="无申请明细" />
       </AppCard>
 
       <AppCard title="处理任务">
-        <el-table :data="tasks" size="small" empty-text="暂无处理任务">
-          <el-table-column prop="id" label="任务" width="90" />
-          <el-table-column prop="title" label="标题" />
-          <el-table-column prop="status" label="状态" width="110" />
-          <el-table-column prop="created_at" label="创建时间" width="180" />
-        </el-table>
+        <DescriptorTable :columns="taskColumns" :data="tasks" empty-text="暂无处理任务" :actions-visible="false" />
       </AppCard>
 
       <AppCard title="证明文书">
-        <el-table :data="documents" size="small" empty-text="暂无可下载文书">
-          <el-table-column prop="document_no" label="文书编号" width="180" />
-          <el-table-column prop="issue_date" label="开具日期" width="130" />
-          <el-table-column prop="expiry_date" label="有效期至" width="130" />
-          <el-table-column label="操作" width="110">
-            <template #default="{ row }">
-              <el-button link type="primary" @click="download(row)">下载</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
+        <DescriptorTable :columns="documentColumns" :data="documents" empty-text="暂无可下载文书">
+          <template #actions="{ row }">
+            <el-button link type="primary" @click="download(row)">下载</el-button>
+          </template>
+        </DescriptorTable>
       </AppCard>
     </div>
   </PageShell>
@@ -74,19 +60,12 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { PageShell } from '@/components/common'
 import { AppCard } from '@/components/ui'
+import DescriptorFacets from '@/components/self-service/DescriptorFacets.vue'
+import DescriptorTable from '@/components/self-service/DescriptorTable.vue'
 import { downloadBlob } from '@/utils/httpClient'
 import { selfServiceApi } from '@/utils/api'
+import { formatCell } from '@/utils/viewDescriptor'
 import { useMessage } from '@/composables/useMessage'
-
-const STATUS_LABELS = {
-  draft: '草稿',
-  submitted: '待审批',
-  approved: '已通过',
-  rejected: '已驳回',
-  completed: '已完成',
-  cancelled: '已撤销',
-  closed: '已关闭'
-}
 
 const route = useRoute()
 const router = useRouter()
@@ -99,20 +78,20 @@ const request = ref({})
 const lines = ref([])
 const tasks = ref([])
 const documents = ref([])
+const detailFacets = ref([])
+const lineColumns = ref([])
+const changeColumns = ref([])
+const taskColumns = ref([])
+const documentColumns = ref([])
 
 const requestId = computed(() => route.params.id)
 const canCancel = computed(() => ['draft', 'submitted'].includes(request.value.status))
-
-function statusLabel(value) {
-  return STATUS_LABELS[value] || value || '-'
-}
-
-function statusTagType(value) {
-  if (value === 'completed' || value === 'approved') return 'success'
-  if (value === 'rejected') return 'danger'
-  if (value === 'submitted') return 'warning'
-  return 'info'
-}
+// 行字段复用列描述：字段面与列表列同源（YAML ui_view_config.list.columns）
+const lineFacets = computed(() => (
+  lineColumns.value.length
+    ? [{ key: 'line', label: '', fields: lineColumns.value }]
+    : []
+))
 
 async function load() {
   loading.value = true
@@ -128,6 +107,11 @@ async function load() {
     lines.value = data.lines || []
     tasks.value = data.tasks || []
     documents.value = data.documents || []
+    detailFacets.value = data.detail_facets || []
+    lineColumns.value = data.line_columns || []
+    changeColumns.value = data.change_columns || []
+    taskColumns.value = data.task_columns || []
+    documentColumns.value = data.document_columns || []
   } catch (error) {
     loadError.value = error?.message || '申请加载失败'
   } finally {
@@ -175,13 +159,11 @@ onMounted(load)
   gap: 16px;
 }
 .line-block + .line-block {
-  margin-top: 14px;
+  margin-top: 16px;
 }
-.line-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 8px;
-  font-weight: 600;
+.current-value {
+  margin-left: 6px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
 }
 </style>

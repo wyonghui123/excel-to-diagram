@@ -8,30 +8,26 @@
     </template>
 
     <div class="filter-bar">
+      <!-- 状态筛选项取自 status 列的 enum_values（YAML 为真源） -->
       <el-select v-model="status" placeholder="全部状态" clearable style="width: 160px" @change="reload">
-        <el-option v-for="item in STATUS_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
+        <el-option v-for="item in statusOptions" :key="item.value" :label="item.label" :value="item.value" />
       </el-select>
       <el-button @click="reload">刷新</el-button>
     </div>
 
     <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon />
 
-    <el-table v-loading="loading" :data="items" size="small" empty-text="暂无申请">
-      <el-table-column prop="request_no" label="申请编号" width="180" />
-      <el-table-column prop="title" label="标题" min-width="200" />
-      <el-table-column label="状态" width="110">
-        <template #default="{ row }">
-          <el-tag :type="statusTagType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column prop="priority" label="优先级" width="100" />
-      <el-table-column prop="created_at" label="提交时间" width="180" />
-      <el-table-column label="操作" width="100">
-        <template #default="{ row }">
-          <el-button link type="primary" @click="openDetail(row)">详情</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+    <DescriptorTable
+      v-loading="loading"
+      :columns="columns"
+      :data="items"
+      empty-text="暂无申请"
+      :actions-width="100"
+    >
+      <template #actions="{ row }">
+        <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+      </template>
+    </DescriptorTable>
 
     <div v-if="hasMore" class="load-more">
       <el-button :loading="loadingMore" @click="loadMore">加载更多</el-button>
@@ -40,32 +36,15 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { PageShell } from '@/components/common'
+import DescriptorTable from '@/components/self-service/DescriptorTable.vue'
 import { selfServiceApi } from '@/utils/api'
-
-const STATUS_OPTIONS = [
-  { value: 'submitted', label: '待审批' },
-  { value: 'approved', label: '已通过' },
-  { value: 'rejected', label: '已驳回' },
-  { value: 'completed', label: '已完成' },
-  { value: 'cancelled', label: '已撤销' },
-  { value: 'closed', label: '已关闭' }
-]
-
-const STATUS_LABELS = {
-  draft: '草稿',
-  submitted: '待审批',
-  approved: '已通过',
-  rejected: '已驳回',
-  completed: '已完成',
-  cancelled: '已撤销',
-  closed: '已关闭'
-}
 
 const router = useRouter()
 const items = ref([])
+const columns = ref([])
 const cursor = ref(null)
 const hasMore = ref(false)
 const status = ref('')
@@ -74,16 +53,10 @@ const loadingMore = ref(false)
 const loadError = ref('')
 const catalogReady = ref(false)
 
-function statusLabel(value) {
-  return STATUS_LABELS[value] || value || '-'
-}
-
-function statusTagType(value) {
-  if (value === 'completed' || value === 'approved') return 'success'
-  if (value === 'rejected') return 'danger'
-  if (value === 'submitted') return 'warning'
-  return 'info'
-}
+const statusOptions = computed(() => {
+  const statusColumn = columns.value.find((column) => column.field === 'status')
+  return statusColumn?.enum_values || []
+})
 
 function openDetail(row) {
   router.push(`/self-service/requests/${row.id}`)
@@ -105,6 +78,7 @@ async function fetchPage({ append = false } = {}) {
     const page = result.data || {}
     const rows = page.items || []
     items.value = append ? [...items.value, ...rows] : rows
+    columns.value = page.list_columns || []
     cursor.value = page.next_cursor || null
     hasMore.value = Boolean(page.next_cursor)
   } catch (error) {

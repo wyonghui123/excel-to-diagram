@@ -709,6 +709,20 @@ attachment:
 
 ui_view_config:
   skip_auto_menu: true
+  # [HCM P1 T14] 自助端「处理进度」表格列（唯一真源）
+  list:
+    columns:
+      - key: title
+        title: 任务
+      - key: status
+        title: 状态
+        width: '120'
+      - key: created_at
+        title: 创建时间
+        width: '160'
+      - key: finished_at
+        title: 完成时间
+        width: '160'
 audit:
   enabled: true
   create:

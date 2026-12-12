@@ -258,6 +258,28 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
+# [HCM P1 T14] 自助端「申请明细 · 变更行」表格列（唯一真源）
+# 当前值 current_value 由端点按目标对象实时求值，不是本对象字段，故不在此声明。
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    columns:
+      - key: target_object
+        title: 对象
+        width: '150'
+      - key: change_action
+        title: 动作
+        width: '90'
+      - key: field_name
+        title: 字段
+        width: '160'
+      - key: new_value
+        title: 申请值
+        width: '200'
+      - key: apply_status
+        title: 应用状态
+        width: '110'
+
 indexes:
   - fields: [request_line_id, seq]
     unique: true

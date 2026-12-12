@@ -938,8 +938,12 @@ ui_view_config:
         width: 180
         filterable: true
         filter_type: select
+        # [HCM P1 T14] 自助端参保记录返回 plan_name，列展示取该字段
+        display_field: plan_name
       - field: option_id
         width: 160
+        # [HCM P1 T14] 自助端参保记录返回 option_name，列展示取该字段
+        display_field: option_name
       - field: coverage_tier
         width: 120
         filterable: true

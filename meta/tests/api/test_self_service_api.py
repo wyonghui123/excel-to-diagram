@@ -207,7 +207,16 @@ def test_terminated_profile_returns_empty_shell(world):
          "termination_date = '2026-12-01' WHERE id = 21")
     resp = world.client.get('/api/v1/self/profile')
     assert resp.status_code == 200
-    assert resp.get_json()['data'] == {
+    data = resp.get_json()['data']
+    assert {
+        'basic': data['basic'],
+        'profile': data['profile'],
+        'contacts': data['contacts'],
+        'dependents': data['dependents'],
+        'identifications': data['identifications'],
+        'qualifications': data['qualifications'],
+        'compliance_overview': data['compliance_overview'],
+    } == {
         'basic': {},
         'profile': {},
         'contacts': [],
@@ -216,6 +225,10 @@ def test_terminated_profile_returns_empty_shell(world):
         'qualifications': [],
         'compliance_overview': {},
     }
+    # [HCM P1 T14] 空壳同样下发描述（payload 为空 → 不裁剪列 / 字段）
+    assert data['detail_facets']
+    assert [col['field'] for col in data['contact_columns']] == [
+        'contact_type', 'value', 'is_primary', 'is_verified']
 
 
 def test_terminated_can_read_my_requests(world):
@@ -270,6 +283,15 @@ def test_profile_masks_l2_and_hides_l3(world):
     assert 'id_number_encrypted' not in ident
     assert 'id_number_hash' not in ident
     assert str(ident['id_number_masked']).endswith('1234')
+    # [HCM P1 T14] 列描述取 YAML；证件号列展示值回落脱敏字段
+    id_column = [col for col in data['identification_columns']
+                 if col['field'] == 'id_number_last4'][0]
+    assert id_column['display_field'] == 'id_number_masked'
+    facet_fields = [field['field'] for facet in data['detail_facets']
+                    for field in facet['fields']]
+    assert 'mobile' in facet_fields and 'email' in facet_fields
+    # 自助档案不展示裸外键
+    assert not [code for code in facet_fields if code.endswith('_id')]
 
 
 # --------------------------------------------------------------- 提交/列表
@@ -310,6 +332,12 @@ def test_list_requests_only_mine_and_keyset(world):
     data = resp.get_json()['data']
     assert [item['id'] for item in data['items']] == [second]
     assert data['next_cursor'] == second
+    # [HCM P1 T14] 列表列由 YAML 派生，且按端点 payload 裁剪（无 org / party 外键列）
+    assert [col['field'] for col in data['list_columns']] == [
+        'request_no', 'title', 'priority', 'status', 'created_at']
+    status_col = [col for col in data['list_columns']
+                  if col['field'] == 'status'][0]
+    assert any(opt['label'] == '已提交' for opt in status_col['enum_values'])
 
     resp = world.client.get(
         '/api/v1/self/requests?limit=1&cursor=%d' % second)
@@ -349,6 +377,20 @@ def test_detail_includes_line_catalog_and_current_value(world):
               if item['change_action'] == 'update'][0]
     assert update['current_value'] == '13900002222'
     assert data['documents'] == []
+    # [HCM P1 T14] 详情端点同时下发分区与三张子表 / 变更行列描述
+    assert [facet['key'] for facet in data['detail_facets']]
+    assert [col['field'] for col in data['line_columns']] == [
+        'line_no', 'catalog_item_id', 'description', 'status']
+    line_catalog = [col for col in data['line_columns']
+                    if col['field'] == 'catalog_item_id'][0]
+    assert line_catalog['display_field'] == 'catalog_name'
+    assert [col['field'] for col in data['change_columns']] == [
+        'target_object', 'change_action', 'field_name', 'new_value',
+        'apply_status']
+    assert [col['field'] for col in data['task_columns']] == [
+        'title', 'status', 'created_at', 'finished_at']
+    assert [col['field'] for col in data['document_columns']] == [
+        'document_no', 'issue_date', 'expiry_date', 'status']
 
 
 # --------------------------------------------------------------- 撤销
@@ -500,6 +542,10 @@ def test_qualifications_lists_own_with_name_and_days(world):
     items = resp.get_json()['data']['items']
     assert [(item['id'], item['name'], item['days_to_expiry'])
             for item in items] == [(92, '项目管理专业人士', 30)]
+    # [HCM P1 T14] 资质表列由 qualification_holding YAML 派生
+    columns = resp.get_json()['data']['list_columns']
+    assert [col['field'] for col in columns] == [
+        'qualification_code', 'level', 'issue_date', 'expiry_date', 'status']
 
 
 def test_terminated_qualifications_returns_empty(world):

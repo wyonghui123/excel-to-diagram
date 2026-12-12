@@ -24,6 +24,10 @@ class UIListViewColumn:
     widget: str = ""
     format: str = ""
     enum_type: str = ""
+    # [HCM P1 T14] 关联列展示值来源：列本身是 *_id/*_code 外键，真正展示的
+    #   名称字段由 YAML 声明（如 catalog_item_id → display_field: catalog_name）。
+    #   未声明时为空，前端按列字段原样取值。
+    display_field: str = ""
     options: List[Dict[str, Any]] = field(default_factory=list)
     computed: bool = False
     computation: Dict[str, Any] = field(default_factory=dict)

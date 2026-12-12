@@ -504,6 +504,8 @@ ui_view_config:
         render_as: tag
       - field: catalog_item_id
         width: 200
+        # [HCM P1 T14] 详情端点返回 catalog_name，列显示名取自该字段
+        display_field: catalog_name
       - field: item_id
         width: 180
       - field: description

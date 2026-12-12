@@ -481,6 +481,8 @@ def _list_column_dict(col, field_map: dict, warnings: list = None) -> dict:
         'badge_colors': badge_colors,
         'api_param_key': col.api_param_key or '',
         'format': col.format or '',
+        # [HCM P1 T14] 关联列展示值字段（外部键 → 名称字段）
+        'display_field': getattr(col, 'display_field', '') or '',
         'hidden_in_list': bool(col.hidden_in_list),
         'computed': bool(col.computed),
         'searchable': bool(getattr(col, 'searchable', True)),

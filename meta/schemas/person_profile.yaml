@@ -162,3 +162,11 @@ relations: []
 
 ui_view_config:
   skip_auto_menu: true
+  # [HCM P1 T14] 自助端「基本信息」详情分区：个人联系方式（与员工字段合并下发）
+  detail:
+    facets:
+      - id: contact
+        title: 联系信息
+        fields:
+          - mobile
+          - email

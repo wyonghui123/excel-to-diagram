@@ -14,6 +14,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from meta.api._response_contract import error_response, ok
 from meta.services.auth_middleware import login_required
+from meta.services import view_meta
 from meta.services.employee_self_service_service import (
     SelfServiceError,
     cancel_request,
@@ -75,6 +76,32 @@ def _handle(fn):
     return wrapper
 
 
+# [HCM P1 T14] 视图描述（列 / 详情分区）：只从对象 YAML 派生，页面不写死列
+_PROFILE_BASIC_FACETS_BO = 'employee'
+_PROFILE_CONTACT_FACETS_BO = 'person_profile'
+
+
+def _attach_profile_view(data):
+    """在档案快照上挂详情分区与四张子表列描述。"""
+    data['detail_facets'] = (
+        view_meta.detail_facets(
+            _PROFILE_BASIC_FACETS_BO,
+            dict(data.get('basic') or {}),
+            skip_foreign_keys=True)
+        + view_meta.detail_facets(
+            _PROFILE_CONTACT_FACETS_BO, dict(data.get('profile') or {})))
+    data['contact_columns'] = view_meta.list_columns(
+        'person_contact', data.get('contacts') or [])
+    data['identification_columns'] = view_meta.list_columns(
+        'person_identification', data.get('identifications') or [])
+    data['dependent_columns'] = view_meta.list_columns(
+        'dependent', data.get('dependents') or [])
+    data['qualification_columns'] = view_meta.list_columns(
+        'qualification_holding', data.get('qualifications') or [],
+        exclude=('holder_party_id',))
+    return data
+
+
 @self_service_bp.route('/api/v1/self/catalog', methods=['GET'])
 @login_required
 @_handle
@@ -91,8 +118,8 @@ def get_profile():
     ds = _get_data_source()
     ctx = _current_context(ds, allow_terminated=True)
     if (ctx.employment_status or 'active') == 'terminated':
-        return ok(empty_profile_shell())
-    return ok(profile_snapshot(ds, ctx))
+        return ok(_attach_profile_view(empty_profile_shell()))
+    return ok(_attach_profile_view(profile_snapshot(ds, ctx)))
 
 
 @self_service_bp.route('/api/v1/self/qualifications', methods=['GET'])
@@ -101,7 +128,12 @@ def get_profile():
 def get_qualifications():
     ds = _get_data_source()
     ctx = _current_context(ds, allow_terminated=True)
-    return ok({'items': list_qualifications(ds, ctx)})
+    items = list_qualifications(ds, ctx)
+    # 本人资质：持有方恒为本人，收起该列（列定义仍取 YAML）
+    return ok({'items': items,
+               'list_columns': view_meta.list_columns(
+                   'qualification_holding', items,
+                   exclude=('holder_party_id',))})
 
 
 @self_service_bp.route('/api/v1/self/requests', methods=['POST'])
@@ -130,6 +162,8 @@ def get_my_requests():
         status=request.args.get('status') or None,
         cursor=int(cursor) if cursor else None,
         limit=int(limit) if limit else 20)
+    result['list_columns'] = view_meta.list_columns(
+        'service_request', result.get('items') or [])
     return ok(result)
 
 
@@ -140,7 +174,21 @@ def get_my_requests():
 def get_request_detail(request_id: int):
     ds = _get_data_source()
     ctx = _current_context(ds, allow_terminated=True)
-    return ok(request_detail(ds, ctx, request_id))
+    data = request_detail(ds, ctx, request_id)
+    data['detail_facets'] = view_meta.detail_facets(
+        'service_request', dict(data.get('request') or {}))
+    data['line_columns'] = view_meta.list_columns(
+        'service_request_line', data.get('lines') or [])
+    # 变更行：同一详情端点下发子表列描述（含逐行 current_value，由服务层求值）
+    data['change_columns'] = view_meta.list_columns(
+        'person_change_request_line',
+        [detail for line in (data.get('lines') or [])
+         for detail in (line.get('details') or [])])
+    data['task_columns'] = view_meta.list_columns(
+        'task', data.get('tasks') or [])
+    data['document_columns'] = view_meta.list_columns(
+        'person_document', data.get('documents') or [])
+    return ok(data)
 
 
 @self_service_bp.route(
@@ -245,7 +293,12 @@ def get_benefit_enrollments():
 
     ds = _get_data_source()
     ctx = _current_context(ds)
-    return ok({'items': benefit_self_service.list_my_enrollments(ds, ctx)})
+    items = benefit_self_service.list_my_enrollments(ds, ctx)
+    # 本人参保记录：员工/分组外键无展示意义，列定义仍取 YAML
+    columns = view_meta.list_columns(
+        'benefit_enrollment', items,
+        exclude=('employee_id', 'benefit_group_id'))
+    return ok({'items': items, 'list_columns': columns})
 
 
 @self_service_bp.route('/api/v1/self/benefits/enrollments', methods=['POST'])
@@ -317,7 +370,9 @@ def get_benefit_dependents():
 
     ds = _get_data_source()
     ctx = _current_context(ds, allow_terminated=True)
-    return ok({'items': benefit_self_service.list_dependents(ds, ctx)})
+    items = benefit_self_service.list_dependents(ds, ctx)
+    return ok({'items': items,
+               'list_columns': view_meta.list_columns('dependent', items)})
 
 
 @self_service_bp.route(

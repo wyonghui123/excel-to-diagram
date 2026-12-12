@@ -457,3 +457,18 @@ relations: []
 
 ui_view_config:
   skip_auto_menu: true
+  # [HCM P1 T14] 列表列唯一真源：自助端「我的证明」与平台列表共用，前端不写死列
+  list:
+    columns:
+      - key: document_no
+        title: 编号
+        width: '180'
+      - key: issue_date
+        title: 签发日期
+        width: '120'
+      - key: expiry_date
+        title: 到期日期
+        width: '120'
+      - key: status
+        title: 状态
+        width: '100'
