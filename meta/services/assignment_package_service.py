@@ -17,11 +17,10 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
-from meta.core.coercion import as_date as _parse_date
+from meta.core.coercion import as_date as _parse_date, now_iso
 from meta.core.tenant_context import current_tenant_id
 from meta.services.external_worker_account_service import (
     _tenant_scoped_execute,
@@ -258,7 +257,7 @@ def publish_package(
     normalized_allocations = _normalize_allocations(cost_allocations)
 
     tenant_id = int(assignment.get('tenant_id') or current_tenant_id())
-    timestamp = now or datetime.now().isoformat(timespec='seconds')
+    timestamp = now or now_iso()
 
     created = updated = 0
     for item in normalized_components:

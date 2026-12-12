@@ -17,6 +17,7 @@ from typing import Any, Dict, Optional
 
 from meta.core.rate_record_match import (
     in_window, is_blank, keys_match, order_key)
+from meta.core.coercion import today_str
 
 RATE_TYPE_PROCESSING = 'subcontract_processing_fee'
 RATE_TYPE_REWORK = 'subcontract_rework_fee'
@@ -36,7 +37,7 @@ _RECORD_SQL = (
 
 def _day(value: Any) -> str:
     if value is None:
-        return date.today().strftime('%Y-%m-%d')
+        return today_str()
     if isinstance(value, datetime):
         return value.strftime('%Y-%m-%d')
     if isinstance(value, date):

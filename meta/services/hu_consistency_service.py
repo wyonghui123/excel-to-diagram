@@ -28,9 +28,9 @@ from meta.core.metadata_resolver import MetadataResolver
 
 import json
 import sqlite3
-from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from meta.core.coercion import now_str
 
 HU_TABLE = MetadataResolver.table_name('handling_unit', 'handling_units')
 ITEM_TABLE = MetadataResolver.table_name('handling_unit_item', 'handling_unit_items')
@@ -118,7 +118,7 @@ class HuConsistencyService:
 
         if not self._has_table(HU_TABLE):
             return {
-                'generated_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                'generated_at': now_str(),
                 'org_id': org_id,
                 'summary': {'total': 0, 'by_code': {}, 'by_severity': {},
                             'checks': {HU_TABLE: 'skipped:no_table'}},
@@ -146,7 +146,7 @@ class HuConsistencyService:
             by_severity[item['severity']] = \
                 by_severity.get(item['severity'], 0) + 1
         return {
-            'generated_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+            'generated_at': now_str(),
             'org_id': org_id,
             'summary': {'total': len(findings), 'by_code': by_code,
                         'by_severity': by_severity, 'checks': checks},

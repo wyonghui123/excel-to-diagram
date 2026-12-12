@@ -13,9 +13,9 @@
 """
 from __future__ import annotations
 
-from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Callable, Dict, Optional
+from meta.core.coercion import now_iso
 
 FULFILLMENT_METHODS = ('credit_note', 'ap_offset', 'cash')
 DEFAULT_METHOD = 'credit_note'
@@ -238,7 +238,7 @@ class SupplierCreditMemoIssuer:
         if existing:
             return existing[0].get('id')
 
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         invoice_date = settlement.get('period_to') or now[:10]
         invoice_no = self._invoice_no(settlement, invoice_date, type_id)
         invoice_lines = [self._line(line, contract) for line in lines]

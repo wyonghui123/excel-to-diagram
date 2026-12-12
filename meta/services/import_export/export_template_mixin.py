@@ -16,6 +16,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from meta.services.excel_design_system import ExcelDesignSystem
 from meta.services.import_export.constants import _make_header_comment
 from meta.services.import_export_types import ExportResult, _has_cud_actions
+from meta.core.coercion import now_str
 
 logger = logging.getLogger('meta.services.import_export_service')
 
@@ -77,7 +78,7 @@ class ExportTemplateMixin:
         self._write_meta_sheet_header(
             ws_meta,
             title="导入模板说明",
-            time_str=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            time_str=now_str(),
             included_names=included_names,
         )
         # export_template 没有上下文信息，直接从 row 5 开始操作说明

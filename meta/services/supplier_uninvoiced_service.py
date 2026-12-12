@@ -24,6 +24,7 @@ from meta.services.vendor_invoice_match_service import (
     MODE_SHIPMENT_BASED,
     VendorInvoiceMatchService,
 )
+from meta.core.coercion import now_iso
 
 LEDGER_VIEW = 'v_supplier_uninvoiced_line'
 
@@ -316,7 +317,7 @@ class SupplierUninvoicedService:
             'totals': totals,
             'mode_summary': _mode_summary(modes),
             'as_of': as_of_day.isoformat(),
-            'generated_at': datetime.now().isoformat(timespec='seconds'),
+            'generated_at': now_iso(),
             'aging_edges': list(edges),
             'metrics': self.metrics(enriched),
         }

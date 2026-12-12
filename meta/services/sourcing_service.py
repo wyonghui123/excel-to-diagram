@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.services.org_service import find_ancestor_org
 from meta.core.guard_support import is_blank as _is_blank
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -414,7 +415,7 @@ WHERE a.status = 'active' AND r.status = 'active'"""
             'supplier_party_id': pick.get('supplier_party_id'),
             'supply_mode': mode,
             'usage': usage,
-            'evaluated_at': datetime.now().isoformat(timespec='seconds'),
+            'evaluated_at': now_iso(),
             'explain': explain,
         }
 

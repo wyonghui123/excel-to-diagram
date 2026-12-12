@@ -19,7 +19,6 @@ Sales Order Spec §5.7 的 `PriceResult`。
 import hashlib
 import json
 import logging
-from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
 from meta.core.calc_procedure_executor import CalculationError
@@ -30,6 +29,7 @@ from meta.services.item_structure_config_service import (
     ItemStructureConfigService,
 )
 from meta.services.pricing_service import PricingError, PricingService
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -730,7 +730,7 @@ class ConfigurationPriceService:
             " WHERE document_type = 'configuration' AND document_id = ?"
             "   AND status = 'active' AND level = 'line'"
             "   AND code LIKE ? AND code NOT IN ({})".format(placeholders),
-            [datetime.now().isoformat(timespec='seconds'), int(configuration_id),
+            [now_iso(), int(configuration_id),
              'cfg:{}:{}:%'.format(configuration_id, source), *codes],
             'calc_results', data_source=self.ds)
         self.ds.execute(sql, params)
@@ -741,7 +741,7 @@ class ConfigurationPriceService:
         sql, params = apply_tenant_scope(
             "UPDATE calc_results SET status = 'invalid', updated_at = ?"
             " WHERE id = ? AND status = 'active'",
-            [datetime.now().isoformat(timespec='seconds'), result_id],
+            [now_iso(), result_id],
             'calc_results', data_source=self.ds)
         self.ds.execute(sql, params)
 

@@ -29,13 +29,13 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.doc_flow_derive_engine import (
     DOC_FLOW_EDGES_TABLE, DocFlowDeriveError, _QTY_EPSILON, _find_edge_by_key,
     _num, derive,
 )
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -246,7 +246,7 @@ def red_ink_edge(app_ds, orig_edge_id: str, *, quantity: float, ref_id: str,
             "红字数量必须 > 0（同方向新增请走 derive），实际: {0}".format(quantity),
         )
 
-    now = datetime.now().isoformat(timespec="seconds")
+    now = now_iso()
     with app_ds.transaction():
         orig = _read_edge(app_ds, orig_edge_id)
 
@@ -452,7 +452,7 @@ def compensate_edge(app_ds, orig_edge_id: str, *,
             "unit": str(orig["unit"] or ""),
             "quantity_sign": rev_sign,
             "rule_id": "{0}#rev:{1}".format(orig["rule_id"], ref),
-            "derived_at": datetime.now().isoformat(timespec="seconds"),
+            "derived_at": now_iso(),
             "derived_by": derived_by,
             "status": "active",
             "pool": orig["pool"],

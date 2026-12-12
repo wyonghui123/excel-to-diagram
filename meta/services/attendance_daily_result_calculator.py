@@ -31,6 +31,7 @@ from meta.services.holiday_calendar_service import (
     resolve_group_calendar_id,
     resolve_group_day_type,
 )
+from meta.core.coercion import now_str
 
 # result_status 取值（与 enum_type_id attendance_result_status 对齐）
 STATUS_NORMAL = 'NORMAL'
@@ -359,7 +360,7 @@ def calculate_daily_result(conn: sqlite3.Connection, tenant_id: int,
         'ot_minutes': ot_minutes,
         'leave_minutes': leave_minutes,
         'result_status': result_status,
-        'calc_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        'calc_at': now_str(),
     }
 
     cols = ', '.join(payload.keys())

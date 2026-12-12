@@ -23,7 +23,7 @@
 
 import json
 import logging
-from datetime import date, datetime
+from datetime import date
 from typing import Any, Dict, List, Optional
 
 from meta.core.line_items import LineItems
@@ -35,7 +35,7 @@ from meta.services.pricing_determination_service import (
     _date_key,
 )
 from meta.services.sales_order_amount_service import SalesOrderAmountService
-from meta.core.coercion import as_float
+from meta.core.coercion import as_float, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -178,7 +178,7 @@ class SalesOrderPricingService:
             'currency': order_currency or currency,
             'price_currency': table_currency or order_currency or currency,
             'unit_price': result.get('unit_price'),
-            'captured_at': datetime.now().isoformat(timespec='seconds'),
+            'captured_at': now_iso(),
         }
         values: Dict[str, Any] = {
             'price_trace': result['trace'],

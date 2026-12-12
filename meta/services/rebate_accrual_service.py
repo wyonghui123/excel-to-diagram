@@ -28,6 +28,7 @@ from meta.services.control_parameter_service import ControlParameterResolver
 from meta.services.rebate_volume_service import (
     RebateVolumeService, _dec, _json,
 )
+from meta.core.coercion import now_iso
 
 CONTRACT_TABLE = MetadataResolver.table_name('rebate_contract', 'rebate_contract')
 CONDITION_TABLE = MetadataResolver.table_name('rebate_condition', 'rebate_condition')
@@ -193,7 +194,7 @@ class RebateAccrualService:
             result['gl_missing'] = context['missing']
             return result
         batch_id = 'REB-ACC-{0}'.format(row.get('id'))
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         self.ds.update(ACCRUAL_TABLE, row['id'], {
             'gl_batch_id': batch_id, 'updated_at': now, 'updated_by': actor,
         })
@@ -215,7 +216,7 @@ class RebateAccrualService:
             raise RebateAccrualError(
                 'ACCRUAL_NOT_POSTABLE',
                 '仅 pending 可过账，当前 {0}'.format(row.get('status')))
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         self.ds.update(ACCRUAL_TABLE, row['id'], {
             'status': 'posted', 'posted_at': now,
             'updated_at': now, 'updated_by': actor,
@@ -317,7 +318,7 @@ class RebateAccrualService:
             _, period_start, period_end = self.period_of(frequency, cursor)
             code = self.calendar_period_code(frequency, period_start)
             if not self._calendar_exists(contract_id, code):
-                now = datetime.now().isoformat(timespec='seconds')
+                now = now_iso()
                 self.ds.insert(CALENDAR_TABLE, {
                     'contract_id': contract['id'],
                     'contract_version': version,
@@ -355,7 +356,7 @@ class RebateAccrualService:
         """backdate 仅重算未结期间：区间内 accrued 行回到 open，skipped 不动。"""
         start = _parse_date(from_date)
         end = _parse_date(to_date)
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         reopened = 0
         for row in self.ds.find(CALENDAR_TABLE, {'contract_id': contract_id}) or []:
             if row.get('status') != 'accrued':
@@ -387,7 +388,7 @@ class RebateAccrualService:
     def _mark_calendar(self, row: Dict[str, Any], status: str,
                        accrual_id: Any = None, remark: Optional[str] = None,
                        actor: Optional[str] = None) -> None:
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         self.ds.update(CALENDAR_TABLE, row['id'], {
             'status': status,
             'accrual_id': accrual_id,
@@ -549,7 +550,7 @@ class RebateAccrualService:
     def _insert(self, contract: Dict[str, Any], period: str, accrual_type: str,
                 amount: Decimal, fact_hash: str, actor: Optional[str],
                 post: bool, **extra) -> Dict[str, Any]:
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         row = {
             'contract_id': contract['id'],
             'contract_version': contract.get('version') or 1,
@@ -613,9 +614,9 @@ class RebateAccrualService:
                 self.ds.update(ACCRUAL_TABLE, existing['id'], {
                     'amount': str(delta), 'fact_hash': fact_hash,
                     'status': 'posted' if post else 'pending',
-                    'posted_at': (datetime.now().isoformat(timespec='seconds')
+                    'posted_at': (now_iso()
                                   if post else None),
-                    'updated_at': datetime.now().isoformat(timespec='seconds'),
+                    'updated_at': now_iso(),
                     'updated_by': actor,
                 })
                 row = self.ds.find_by_id(ACCRUAL_TABLE, existing['id'])
@@ -700,7 +701,7 @@ class RebateAccrualService:
         if not rows:
             raise RebateAccrualError(
                 'ACCRUAL_NOT_FOUND', '没有可冲回的已过账应计')
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         result = []
         for row in rows:
             self.ds.update(ACCRUAL_TABLE, row['id'], {
@@ -720,7 +721,7 @@ class RebateAccrualService:
         if not rows:
             raise RebateAccrualError(
                 'ACCRUAL_NOT_FOUND', '没有可取消的待过账应计')
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         result = []
         for row in rows:
             self.ds.update(ACCRUAL_TABLE, row['id'], {

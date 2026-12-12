@@ -20,10 +20,10 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import datetime
 from typing import Any, Mapping, Optional
 
 from meta.core.asset_rule_codes import RULES
+from meta.core.coercion import now_str
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +103,7 @@ def trace_rule(data_source: Any, *, trace_id: Any, rule_key: Any,
                             if inputs is not None else None),
             'message': _text(message, 500),
             'actor': _text(actor, 64),
-            'created_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+            'created_at': now_str(),
         }
         return data_source.insert(TABLE, payload)
     except Exception as error:  # noqa: BLE001 - fail-open，轨迹不得影响业务

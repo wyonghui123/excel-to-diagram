@@ -45,6 +45,7 @@ from meta.services.stock_segment_service import (
 )
 from meta.services.subcontract_pricing_service import SubcontractPricingService
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import today_str
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +83,7 @@ _EPS = 1e-6
 
 def _day(value: Any = None) -> str:
     if _blank(value):
-        return date.today().strftime('%Y-%m-%d')
+        return today_str()
     if isinstance(value, datetime):
         return value.strftime('%Y-%m-%d')
     if isinstance(value, date):

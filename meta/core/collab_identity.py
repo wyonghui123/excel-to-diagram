@@ -14,8 +14,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any, Dict, List, Optional
+from meta.core.coercion import now_iso
 
 TABLE = 'collab_identity_alias'
 
@@ -81,7 +81,7 @@ def write_uid_alias(data_source, *, alias_uid: str, canonical_uid: str,
         return {'created': False, 'reactivated': True,
                 'alias_uid': alias_uid, 'canonical_uid': canonical_uid}
 
-    created_at = datetime.now().isoformat(timespec='seconds')
+    created_at = now_iso()
     ds.execute(
         'INSERT INTO {0} (alias_type, scope, alias_value, alias_normalized, '
         'uid, object_type, status, reason, created_at, tenant_id) '

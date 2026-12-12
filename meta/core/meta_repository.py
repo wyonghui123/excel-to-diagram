@@ -24,7 +24,6 @@ from __future__ import annotations
 import logging
 import uuid
 from contextlib import contextmanager
-from datetime import datetime
 from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence
 
 from meta.core.action_constants import CRUD_CREATE, CRUD_UPDATE
@@ -36,6 +35,7 @@ from meta.core.tenant_sql_guard import (
     tenant_condition,
 )
 from meta.core.tenancy import is_tenant_scoped
+from meta.core.coercion import now_str
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +116,7 @@ class MetaRepository:
     @staticmethod
     def now() -> str:
         """平台统一时间戳（秒级字符串），与既有服务 `_now()` 同口径。"""
-        return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        return now_str()
 
     @contextmanager
     def transaction(self) -> Iterator['MetaRepository']:

@@ -11,10 +11,9 @@
 `stream(ds, parent_ids)` 返回 `{parent_id: {column: value}}`；缺省列按 0 覆盖。
 """
 
-from datetime import datetime
 from importlib import import_module
 from typing import Any, Callable, Dict, Iterable, List, Optional
-from meta.core.coercion import as_float
+from meta.core.coercion import as_float, now_str
 
 
 class AggregateProjectionError(RuntimeError):
@@ -84,7 +83,7 @@ def apply(ds, name: str, parent_ids: Iterable[Any]) -> Dict[Any, Dict[str, float
     computed = definition['_stream'](ds, ids) or {}
     columns = list(definition['columns'])
     updated_at = definition.get('updated_at')
-    stamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    stamp = now_str()
     result: Dict[Any, Dict[str, float]] = {}
     for parent_id in ids:
         values = computed.get(parent_id) or computed.get(str(parent_id)) or {}

@@ -21,6 +21,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from meta.core.coercion import now_iso
 
 #: 声明面根目录（meta/schemas）
 SCHEMA_DIR = Path(__file__).resolve().parents[1] / 'schemas'
@@ -88,7 +89,7 @@ def build(schema_dir: Optional[Path] = None, version: Optional[str] = None,
         'schema_version': SET_SCHEMA_VERSION,
         'files': files,
         'fingerprint': fingerprint(files),
-        'created_at': created_at or datetime.now().isoformat(timespec='seconds'),
+        'created_at': created_at or now_iso(),
         'approved_by': approved_by,
         'published_at': None,
     }
@@ -116,7 +117,7 @@ def activate(version: str, root: Optional[Path] = None) -> Dict[str, Any]:
     """切 active 指针；首次激活补 published_at。"""
     snapshot = load(version, root)
     if not snapshot.get('published_at'):
-        snapshot['published_at'] = datetime.now().isoformat(timespec='seconds')
+        snapshot['published_at'] = now_iso()
         (_root(root) / '{0}.json'.format(version)).write_text(
             json.dumps(snapshot, ensure_ascii=False, indent=2), encoding='utf-8')
     (_root(root) / 'active.json').write_text(

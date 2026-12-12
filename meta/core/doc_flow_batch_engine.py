@@ -42,13 +42,13 @@ from __future__ import annotations
 import logging
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.doc_flow_derive_engine import (
     DeriveResult, DocFlowDeriveError, _consumed_in_pool, _derive_core, _num,
     _read_source_fields, _row_exists,
 )
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -237,7 +237,7 @@ def derive_batch(app_ds, platform_ds, rule_id: str, items: List[Dict[str, Any]],
         line_obj, fk_column = head_obj, None
 
     attach_head_id = head_overrides.get("id")
-    now = datetime.now().isoformat(timespec="seconds")
+    now = now_iso()
 
     with app_ds.transaction():
         # ── 1. 逐项预读（分组键 + 源数量），算默认派生量 = 源行未结量 ──────

@@ -16,13 +16,13 @@ import csv
 import io
 import json
 import uuid
-from datetime import datetime
 
 from flask import Blueprint, Response, request
 
 from meta.api._response_contract import error_response, ok
 from meta.core.permission_gate import declare_permission
 from meta.services.auth_middleware import get_current_user, is_admin, login_required
+from meta.core.coercion import now_iso
 
 master_data_bp = Blueprint('master_data', __name__,
                            url_prefix='/api/v2/master-data')
@@ -264,7 +264,7 @@ def request_merge():
             'master_data_merge:{0}#{1}->#{2}'.format(
                 plan['object_type'], plan['source_id'], plan['target_id']),
             actor,
-            datetime.now().isoformat(timespec='seconds'),
+            now_iso(),
             1,
         ])
 

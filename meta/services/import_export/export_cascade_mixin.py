@@ -21,6 +21,7 @@ from meta.services.import_export.constants import (
     _make_header_comment,
 )
 from meta.services.import_export_types import ExportResult
+from meta.core.coercion import now_str
 
 logger = logging.getLogger('meta.services.import_export_service')
 
@@ -95,7 +96,7 @@ class ExportCascadeMixin:
         ws_meta.cell(row=1, column=1, value="导出信息").font = Font(bold=True, size=14, color="1565C0")
         ws_meta.row_dimensions[1].height = 25
         ws_meta.cell(row=2, column=1, value="导出时间").font = ds.LABEL_FONT
-        ws_meta.cell(row=2, column=2, value=datetime.now().strftime("%Y-%m-%d %H:%M:%S")).font = ds.VALUE_FONT
+        ws_meta.cell(row=2, column=2, value=now_str()).font = ds.VALUE_FONT
         ws_meta.cell(row=3, column=1, value="导出范围").font = ds.LABEL_FONT
         ws_meta.cell(row=3, column=2, value="级联导出").font = ds.VALUE_FONT
         ws_meta.cell(row=4, column=1, value="起始对象").font = ds.LABEL_FONT

@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import logging
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -82,9 +83,8 @@ def upsert_lookup_values(platform_ds, rows) -> int:
     rows: ``[{"lookup_code": ..., "source_value": ..., "target_value": ...,
               "description": ...}, ...]``
     """
-    from datetime import datetime
 
-    now = datetime.now().isoformat(timespec="seconds")
+    now = now_iso()
     sql = (
         "INSERT INTO " + LOOKUP_TABLE +
         " (lookup_code, source_value, target_value, description, is_active,"

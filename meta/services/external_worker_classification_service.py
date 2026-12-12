@@ -18,7 +18,7 @@
 """
 import json
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 
 from meta.core.event_names import (
@@ -33,7 +33,7 @@ from meta.services.external_worker_account_service import (
     _tenant_scoped_execute,
     _tenant_scoped_query,
 )
-from meta.core.coercion import as_date
+from meta.core.coercion import as_date, now_iso
 
 WORKER_TABLE = 'external_workers'
 TASK_TABLE = 'tasks'
@@ -90,7 +90,7 @@ def _insert_review_task(ds, worker: Dict[str, Any], trigger_type: str,
                         changed_fields: List[str], requested_by: str,
                         due_days: int) -> str:
     task_id = uuid.uuid4().hex
-    now = datetime.now().isoformat(timespec='seconds')
+    now = now_iso()
     due_at = (date.today() + timedelta(days=due_days)).isoformat()
     worker_label = worker.get('external_worker_no') or worker.get('id')
     title = '外部用工分类复核（%s）' % worker_label
@@ -203,7 +203,7 @@ def request_classification_review(
             'UPDATE external_workers SET classification_status = ?, '
             'updated_at = ? WHERE id = ? AND tenant_id = ?',
             ['pending_review',
-             datetime.now().isoformat(timespec='seconds'),
+             now_iso(),
              worker.get('id'), worker.get('tenant_id') or 1],
             WORKER_TABLE)
         status_changed = True

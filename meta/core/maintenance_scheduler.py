@@ -46,6 +46,7 @@ from datetime import datetime
 from typing import Callable, Dict, List, Optional
 
 from meta.core.cron_parser import CronParser
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -266,7 +267,7 @@ class MaintenanceScheduler:
             'last_run_at': None, 'last_status': None, 'last_error': None,
             'consecutive_failures': 0,
         })
-        stats['last_run_at'] = datetime.now().isoformat(timespec='seconds')
+        stats['last_run_at'] = now_iso()
         error: Optional[str] = None
         try:
             result = handler(job.get('handler_config') or {}, context)

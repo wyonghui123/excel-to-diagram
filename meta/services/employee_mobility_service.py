@@ -18,10 +18,10 @@
   · 完结后 ``status='completed'`` + ``actual_end_date``；重复完结幂等返回。
 """
 
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 
-from meta.core.coercion import as_date as _parse_date
+from meta.core.coercion import as_date as _parse_date, now_iso
 from meta.core.event_names import GLOBAL_ASSIGNMENT_COMPLETED
 from meta.core.event_outbox import (
     PublisherContract,
@@ -137,7 +137,7 @@ def mark_pending_return(
             data_source,
             'UPDATE global_assignments SET status = ?, updated_at = ? '
             'WHERE id = ? AND tenant_id = ?',
-            ['pending_return', datetime.now().isoformat(timespec='seconds'),
+            ['pending_return', now_iso(),
              assignment.get('id'), assignment.get('tenant_id') or tenant_id],
             ASSIGNMENT_TABLE)
         moved += 1
@@ -217,7 +217,7 @@ def complete_global_assignment(
         raise MobilityError(
             'waiver_reason_required', '显式豁免必须提供 waived_reason')
 
-    now = datetime.now().isoformat(timespec='seconds')
+    now = now_iso()
     _tenant_scoped_execute(
         data_source,
         'UPDATE global_assignments SET status = ?, actual_end_date = ?, '

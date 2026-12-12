@@ -31,7 +31,7 @@ import hashlib
 import json
 import logging
 import re
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -49,6 +49,7 @@ from meta.services.item_structure_select_service import (
     ItemStructureSelectService,
     _normalize_selections,
 )
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -589,7 +590,7 @@ class ItemStructureConfigService:
         config_hash = self._compute_hash(
             model_code, head.get('revision'), result['values'], result['components'],
             self._item_codes(result['components']))
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
 
         head_row = {
             'model_item_id': head.get('item_id'),
@@ -693,7 +694,7 @@ class ItemStructureConfigService:
 
         self.ds.update(_CONFIGURATION_TABLE, configuration_id, {
             'status': 'frozen',
-            'frozen_at': datetime.now().isoformat(timespec='seconds'),
+            'frozen_at': now_iso(),
         })
         return self.read(configuration_id)
 

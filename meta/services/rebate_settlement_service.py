@@ -29,6 +29,7 @@ from meta.core.datasource import get_data_source
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.rebate_accrual_service import RebateAccrualService
 from meta.services.rebate_volume_service import RebateVolumeService
+from meta.core.coercion import now_iso
 
 SETTLEMENT_TABLE = MetadataResolver.table_name('rebate_settlement', 'rebate_settlement')
 LINE_TABLE = MetadataResolver.table_name('rebate_settlement_line', 'rebate_settlement_line')
@@ -224,7 +225,7 @@ class RebateSettlementService:
             snapshot = self._volume().create_snapshot(
                 contract_id, contract_from, contract_to, actor=actor)
 
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         row = {
             'code': self._next_code(contract, settlement_type, contract_to),
             'contract_id': contract_id,
@@ -307,7 +308,7 @@ class RebateSettlementService:
                          Decimal('0'))
 
         self._replace_lines(settlement_id, lines, actor)
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         # 先落金额，策略条件（金额分段）求值时才能读到本次计算值
         self.ds.update(SETTLEMENT_TABLE, settlement_id, {
             'gross_amount': str(gross),
@@ -363,7 +364,7 @@ class RebateSettlementService:
             return settlement
         self._ensure_declared_transition(
             settlement, 'approved', '仅已计算的结算单可审批，当前')
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         self.ds.update(SETTLEMENT_TABLE, settlement_id, {
             'status': 'approved',
             'approval_status': 'approved',
@@ -383,7 +384,7 @@ class RebateSettlementService:
             return settlement
         self._ensure_declared_transition(
             settlement, 'draft', '仅已计算的结算单可驳回，当前')
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         self.ds.update(SETTLEMENT_TABLE, settlement_id, {
             'status': 'draft',
             'approval_status': 'rejected',
@@ -433,7 +434,7 @@ class RebateSettlementService:
             accrual_reversed = self._accrual().balance(settlement['contract_id'])
             self._accrual().reverse(settlement['contract_id'], actor=actor)
 
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         self.ds.update(SETTLEMENT_TABLE, settlement_id, {
             'status': 'posted',
             'accrual_reversed': str(accrual_reversed) if accrual_reversed is not None
@@ -461,7 +462,7 @@ class RebateSettlementService:
         self._ensure_declared_transition(
             settlement, 'reversed', '仅已过账结算单可冲回，当前')
         net = _dec(settlement.get('net_amount'))
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         self.ds.update(SETTLEMENT_TABLE, settlement_id, {
             'status': 'reversed',
             'updated_at': now,
@@ -485,7 +486,7 @@ class RebateSettlementService:
             return settlement
         self._ensure_declared_transition(
             settlement, 'closed', '仅已过账结算单可关闭，当前')
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         self.ds.update(SETTLEMENT_TABLE, settlement_id, {
             'status': 'closed',
             'updated_at': now,
@@ -500,7 +501,7 @@ class RebateSettlementService:
             return settlement
         self._ensure_declared_transition(
             settlement, 'cancelled', '仅草稿/已计算结算单可取消，当前')
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         self.ds.update(SETTLEMENT_TABLE, settlement_id, {
             'status': 'cancelled',
             'updated_at': now,
@@ -791,7 +792,7 @@ class RebateSettlementService:
         existing = self.ds.find(LINE_TABLE, {'settlement_id': settlement_id}) or []
         for row in existing:
             self.ds.delete(LINE_TABLE, row['id'])
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         for no, line in enumerate(lines, start=1):
             self.ds.insert(LINE_TABLE, {
                 'settlement_id': settlement_id,
@@ -855,7 +856,7 @@ class RebateSettlementService:
                     'doc_effect': None,
                     'credit_error': {'code': 'CREDIT_ISSUE_FAILED',
                                      'message': str(exc)}}
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         updates = {
             'fulfillment_doc_type': doc_type,
             'fulfillment_doc_id': doc_id,
@@ -871,7 +872,7 @@ class RebateSettlementService:
 
     def _mark_calendar(self, calendar_id: Any, status: str,
                        settlement_id: Any, actor: Optional[str]) -> None:
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         self.ds.update(CALENDAR_TABLE, calendar_id, {
             'status': status,
             'settlement_id': settlement_id,

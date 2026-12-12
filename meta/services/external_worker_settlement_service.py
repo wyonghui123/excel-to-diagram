@@ -28,6 +28,7 @@ from meta.services.external_worker_account_service import (
     _tenant_scoped_execute,
     _tenant_scoped_query,
 )
+from meta.core.coercion import now_iso
 
 EVENT_APP_ID = 'platform'
 
@@ -108,7 +109,7 @@ def _write_audit(ds, actor, object_type: str, object_id, action: str,
         'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         ['business', 'INFO', object_type, object_id, action, 'status',
          old_value, new_value, actor_id, str(actor or 'system'),
-         datetime.now().isoformat(timespec='seconds'), action,
+         now_iso(), action,
          json.dumps(extra, ensure_ascii=False)],
         'audit_logs')
 
@@ -258,7 +259,7 @@ def approve_timesheet(timesheet_id, *, actor: str = '', data_source=None) -> Dic
                     '第 %s-%s 周工时 %s 超过上限 %s'
                     % (year, week, week_hours, cap), 422)
 
-    now = datetime.now().isoformat(timespec='seconds')
+    now = now_iso()
     _tenant_scoped_execute(
         ds,
         'UPDATE timesheets SET status = ?, total_hours = ?, updated_at = ? '
@@ -453,7 +454,7 @@ def create_external_invoice(*, invoice_no: str,
                 '金额差异必须提供差异原因码', 422)
         match_status = INVOICE_VARIANCE
 
-    now = datetime.now().isoformat(timespec='seconds')
+    now = now_iso()
     cursor = _tenant_scoped_execute(
         ds,
         'INSERT INTO external_worker_invoices (invoice_no, supplier_party_id, '
@@ -532,7 +533,7 @@ def approve_external_invoice(invoice_id, *, actor: str = '',
             'WORKER_INVOICE_VARIANCE_REASON_REQUIRED',
             '金额差异必须提供差异原因码', 422)
 
-    now = datetime.now().isoformat(timespec='seconds')
+    now = now_iso()
     _tenant_scoped_execute(
         ds,
         'UPDATE external_worker_invoices SET match_status = ?, updated_at = ? '

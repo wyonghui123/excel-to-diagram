@@ -20,7 +20,6 @@
 
 from decimal import Decimal, InvalidOperation
 import re
-from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
 import uuid
 
@@ -28,6 +27,7 @@ from meta.core.amount_kernel import AmountError, allocate
 from meta.core.rounding import ROUNDING_MODES as _PLATFORM_ROUNDING_MODES
 from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import apply_tenant_scope, has_tenant_column
+from meta.core.coercion import now_iso
 
 
 _IDENT_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
@@ -904,7 +904,7 @@ class AllocationService:
         Returns:
             {'header_result_id': int, 'line_result_ids': [int, ...]}
         """
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         basis = rule.get('basis') or BASIS_EQUAL
         target = target or rule.get('target') or 'expense'
         floor_val = _to_decimal(floor) if floor is not None else None

@@ -11,7 +11,6 @@
 """
 
 import logging
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.doc_flow_schema import DOC_FLOW_CONSUMED_VIEW, POOL_BILLING
@@ -24,7 +23,7 @@ from meta.core.tolerance import ToleranceResolver
 from meta.services.sales_order_amount_service import SalesOrderAmountService, _as_float
 from meta.services.state_rule_meta import get_meta_object
 from meta.core.guard_support import is_blank as _is_blank, as_status as _status
-from meta.core.coercion import as_float
+from meta.core.coercion import as_float, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -1100,4 +1099,4 @@ class PurchaseOrderGuardService(ServiceGuard):
 
     @staticmethod
     def _now() -> str:
-        return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        return now_str()

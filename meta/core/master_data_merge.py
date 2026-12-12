@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
 from typing import Any, Dict, Optional
 
 from meta.core.collab_identity import (
@@ -34,6 +33,7 @@ from meta.core.event_outbox import (
     build_dedupe_key,
     enqueue_event,
 )
+from meta.core.coercion import now_iso
 
 # 合并后物理状态（受既有 CHECK 闭集约束；语义上的 retired 由别名表达）
 MERGED_STATUS = 'inactive'
@@ -860,7 +860,7 @@ def _write_audit_merge(ds, object_type: str, object_id: Any, actor: str, *,
         'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         ['business', 'INFO', object_type, object_id, action, 'status',
          old_status, new_status, user_id, str(actor or 'system'),
-         datetime.now().isoformat(timespec='seconds'), action,
+         now_iso(), action,
          json.dumps(extra, ensure_ascii=False)])
 
 

@@ -21,6 +21,7 @@ from meta.core.task_idempotency import (
 from meta.core.tenant_context import current_tenant_id
 from meta.services.journey_service import create_journey
 from meta.services.process_instance_service import create_process_instance
+from meta.core.coercion import now_iso
 
 EMPLOYEE_TABLE = 'employees'
 EMPLOYMENT_TABLE = 'employment'
@@ -78,7 +79,7 @@ class LifecycleError(ValueError):
 # ── 时间 / 查询 ─────────────────────────────────────────────────────────────
 
 def now() -> str:
-    return datetime.now().isoformat(timespec='seconds')
+    return now_iso()
 
 
 def parse_date(value: Any) -> Optional[date]:

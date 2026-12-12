@@ -28,8 +28,8 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
+from meta.core.coercion import now_str
 
 _REDUCERS: Dict[str, Callable[[Sequence[str]], str]] = {}
 _PROJECTIONS: Dict[str, Dict[str, Any]] = {}
@@ -167,7 +167,7 @@ def recompute(conn: Any, *, parent_table: str, parent_id_col: str,
                     grouped.setdefault(pid, []).append(
                         str(row.get(child_status_col) or ''))
 
-    stamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    stamp = now_str()
     result: Dict[Any, str] = {}
     for pid in ids:
         status = reduce_statuses(grouped.get(pid, []), reducer)

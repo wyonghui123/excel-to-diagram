@@ -27,7 +27,6 @@
 import json
 import logging
 import uuid
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.lookup_resolver import (
@@ -47,6 +46,7 @@ from meta.core.tenant_sql_guard import (
     has_tenant_column,
     tenant_condition,
 )
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -370,7 +370,7 @@ class PricingService:
         """
         if lk is None or not lk.hit_ids:
             return
-        now = datetime.now().isoformat(timespec="seconds")
+        now = now_iso()
         for cid in lk.hit_ids:
             try:
                 sql, params = apply_tenant_scope(
@@ -801,7 +801,7 @@ class PricingService:
             "   AND status = 'active'"
             "   AND ((document_line_id IS NULL AND ? IS NULL)"
             "        OR document_line_id = ?)",
-            [datetime.now().isoformat(timespec="seconds"),
+            [now_iso(),
              document_type, document_id, document_line_id, document_line_id],
             'calc_results', data_source=self.ds)
         self.ds.execute(sql, params)
@@ -826,7 +826,7 @@ class PricingService:
         valid_on: Optional[str] = None,
         result_code: Optional[str] = None,
     ) -> int:
-        now = datetime.now().isoformat(timespec="seconds")
+        now = now_iso()
         code = result_code or f"CR_{uuid.uuid4().hex[:16]}"
 
         # 逐槽位的回放信息并入明细（LookupTrace 与 StepResult 序号不对齐，

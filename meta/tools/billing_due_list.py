@@ -20,12 +20,12 @@
 全程只读：以 sqlite3 URI `mode=ro` 打开，任何写操作都会被 SQLite 拒绝。
 """
 import argparse
-import datetime
 import json
 import os
 import sqlite3
 import sys
 from typing import Dict, List, Optional
+from meta.core.coercion import today_str
 
 _SQL_DUE = """
 SELECT o.order_no,
@@ -70,7 +70,7 @@ def _connect_readonly(db_path: str) -> sqlite3.Connection:
 
 def query_due(db_path: str, as_of: Optional[str] = None) -> List[Dict[str, object]]:
     """返回到期期次；表缺失时抛 sqlite3.OperationalError。"""
-    as_of = as_of or datetime.date.today().strftime('%Y-%m-%d')
+    as_of = as_of or today_str()
     conn = _connect_readonly(db_path)
     try:
         rows = conn.execute(_SQL_DUE, [as_of]).fetchall()
@@ -96,13 +96,13 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.json:
         print(json.dumps({"as_of": args.as_of or
-                          datetime.date.today().strftime('%Y-%m-%d'),
+                          today_str(),
                           "total": len(rows), "items": rows},
                          ensure_ascii=False, indent=2, default=str))
     else:
         print("=== 开票计划到期清单（S8 Wave B）===")
         print("库: {0}  基准日: {1}".format(
-            args.db, args.as_of or datetime.date.today().strftime('%Y-%m-%d')))
+            args.db, args.as_of or today_str()))
         if not rows:
             print("[OK] 无到期期次")
         for row in rows:

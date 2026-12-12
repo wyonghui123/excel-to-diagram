@@ -15,13 +15,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.datasource import get_data_source
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
+from meta.core.coercion import now_iso
 
 CONTRACT_TABLE = MetadataResolver.table_name('rebate_contract', 'rebate_contract')
 ELIGIBILITY_TABLE = MetadataResolver.table_name('rebate_eligibility', 'rebate_eligibility')
@@ -801,7 +801,7 @@ class RebateVolumeService:
         result = self.aggregate(
             contract_id, period_from, period_to,
             date_basis=date_basis, use_accrual_basis=use_accrual_basis)
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         date_basis = result['date_basis']
         row = {
             'contract_id': contract_id,

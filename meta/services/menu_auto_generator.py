@@ -20,12 +20,12 @@
 import hashlib
 import json
 import logging
-from datetime import datetime
 from typing import Dict, List, Optional
 from pathlib import Path
 
 from meta.core.models import MetaObject, registry
 from meta.core.menu_layering import group_for as _layer_group_for
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -149,7 +149,7 @@ def _write_guard(data_source, declaration_hash: str) -> None:
         f"INSERT OR REPLACE INTO {_GUARD_TABLE} (guard_key, guard_value, updated_at) "
         "VALUES (?, ?, ?)",
         [_PERSIST_GUARD_KEY, declaration_hash,
-         datetime.now().isoformat(timespec='seconds')])
+         now_iso()])
 
 
 def menu_eligibility(meta_obj: MetaObject) -> bool:

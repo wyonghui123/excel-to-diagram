@@ -24,7 +24,6 @@ import json
 import logging
 import os
 import socket
-from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -32,6 +31,7 @@ from meta.core.app_loader import (
     AppManifest, AppManifestError, get_apps_root, load_apps,
     validate_platform_imports,
 )
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +108,7 @@ def write_runtime_apps_snapshot(db_path) -> Optional[str]:
             "db_path": db_path,
             "pid": os.getpid(),
             "hostname": socket.gethostname(),
-            "written_at": datetime.now().isoformat(timespec="seconds"),
+            "written_at": now_iso(),
         }
         out = target_dir / RUNTIME_APPS_FILENAME
         out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")

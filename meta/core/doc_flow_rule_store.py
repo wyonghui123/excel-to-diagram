@@ -18,8 +18,8 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime
 from typing import Any, Dict, List, Optional
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -139,7 +139,7 @@ def upsert_rules(data_source, rules: List[Dict[str, Any]]) -> int:
     Returns:
         处理的规则条数
     """
-    now = datetime.now().isoformat(timespec="seconds")
+    now = now_iso()
     # 存量部署 / 手工建表可能缺 Phase 2 列（CREATE IF NOT EXISTS 不补列），
     # 写入前先幂等补齐，避免 "table doc_flow_rule has no column named condition"。
     if not data_source.execute("PRAGMA table_info(doc_flow_rule)").fetchall():
@@ -262,7 +262,7 @@ def set_rule_status(data_source, rule_id: str, status: str) -> bool:
     """
     if status not in ("active", "deprecated"):
         raise ValueError(f"非法规则状态: {status}（须为 active/deprecated）")
-    now = datetime.now().isoformat(timespec="seconds")
+    now = now_iso()
     cursor = data_source.execute(
         "UPDATE doc_flow_rule SET status = ?, updated_at = ? WHERE rule_id = ?",
         (status, now, rule_id),

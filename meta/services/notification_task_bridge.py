@@ -22,7 +22,7 @@
 import json
 import logging
 import uuid
-from datetime import datetime
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -148,7 +148,7 @@ class NotificationTaskBridge:
             'doc_ref_id': str(object_id) if object_id not in (None, '') else None,
             'meta': json.dumps(meta, ensure_ascii=False),
             'created_by': actor,
-            'created_at': datetime.now().isoformat(timespec='seconds'),
+            'created_at': now_iso(),
             'attempt': 0,
         }
 

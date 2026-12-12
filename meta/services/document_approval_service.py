@@ -32,7 +32,7 @@ from meta.core.rule_metrics import DEFAULT_METRIC_REGISTRY, MetricSession
 from meta.core.rule_predicate import evaluate_conditions
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.guard_support import is_blank as _blank
-from meta.core.coercion import as_float
+from meta.core.coercion import as_float, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -140,7 +140,7 @@ class DocumentApprovalResolver:
                 eval_record, matched_conditions).explain,
             # FR-003：本次求值用到的派生度量（derived_cache=True，非事实源）
             'metrics': metrics.snapshot(),
-            'resolved_at': datetime.now().isoformat(timespec='seconds'),
+            'resolved_at': now_iso(),
         }
         # G-13-6：写入期校验 fail-open（只记 warning，不阻断建任务）
         problems = snapshot_problems_for_log(snapshot)

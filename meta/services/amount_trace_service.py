@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.contracts import finance as finance_contracts
 from meta.core.rounding import round_by_mode
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -202,7 +203,7 @@ class AmountTraceService:
             'meta': {
                 'readonly': True,
                 'kernel': self._kernel_name(conf['kernel']),
-                'generated_at': datetime.now().isoformat(timespec='seconds'),
+                'generated_at': now_iso(),
             },
         }
         return _jsonable(result)

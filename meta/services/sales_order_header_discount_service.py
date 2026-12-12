@@ -40,7 +40,6 @@
 """
 
 import logging
-from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
 
@@ -53,6 +52,7 @@ from meta.core.tenant_sql_guard import (
 )
 from meta.services.allocation_service import AllocationService, plan
 from meta.services.sales_order_amount_service import SalesOrderAmountService
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -207,7 +207,7 @@ class SalesOrderHeaderDiscountService:
 
         semantic = self._procedure_semantic()
 
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         result_ids = []
         for step in steps:
             code = f'CR_HD_{order_id}_{step["seq"]}'

@@ -29,6 +29,7 @@ from meta.services.default_resolvers import (
     apply_grouped_defaults,
     resolve_quotation_line_type,
 )
+from meta.core.coercion import now_str
 
 QUOTE_OBJECT = 'sales_quotation'
 LINE_OBJECT = 'sales_quotation_line'
@@ -138,7 +139,7 @@ class SalesQuotationGuardService(ServiceGuard):
         return _to_date(self._today) or date.today()
 
     def _now_text(self):
-        return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        return now_str()
 
     def load_quote(self, quote_id):
         if quote_id in (None, ''):

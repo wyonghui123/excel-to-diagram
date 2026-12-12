@@ -46,6 +46,7 @@ import logging
 import os
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -276,7 +277,6 @@ def should_skip(conn: Any, spec: GuardSpec) -> bool:
 
 def mark_applied(conn: Any, spec: GuardSpec) -> bool:
     """在全量执行成功之后记录守卫；失败只告警，不影响本次结果。"""
-    from datetime import datetime
 
     try:
         declaration_hash = hash_payload(spec.payload, spec.namespace)
@@ -285,7 +285,7 @@ def mark_applied(conn: Any, spec: GuardSpec) -> bool:
             f"INSERT OR REPLACE INTO {TABLE} "
             "(scope_key, version, declaration_hash, applied_at) VALUES (?, ?, ?, ?)",
             (spec.scope_key, int(spec.version), declaration_hash,
-             datetime.now().isoformat(timespec="seconds")),
+             now_iso()),
         )
         conn.commit()
         logger.info(

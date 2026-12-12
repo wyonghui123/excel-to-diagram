@@ -19,7 +19,6 @@ import difflib
 import logging
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.doc_effect_validator import (
@@ -34,6 +33,7 @@ from meta.core.reversal_profiles import (
     REVERSAL_PROFILES,
     get_profile,
 )
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -490,7 +490,7 @@ def execute(ds, *, schema_id: str, doc_id: Any, reason: str = "",
                             "业务锚 {0} 未提供".format(ref_field),
                             field_name=ref_field)
 
-    now = datetime.now().isoformat(timespec="seconds")
+    now = now_iso()
     reason_text = reason or ""
     ctx = _primitives().ReversalContext(
         ds=ds, schema_id=schema_id, doc_id=doc_id,

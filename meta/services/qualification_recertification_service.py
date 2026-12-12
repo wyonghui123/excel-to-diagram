@@ -16,10 +16,10 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date
 from typing import Any, Dict, List, Optional
 
-from meta.core.coercion import as_date as _parse_date
+from meta.core.coercion import as_date as _parse_date, now_iso
 from meta.core.parameter_reader import read_parameter
 from meta.services.external_worker_account_service import (
     _tenant_scoped_execute,
@@ -92,7 +92,7 @@ def _decide_task_type(days_left: int, definition: Dict[str, Any]) -> str:
 
 def _insert_task(data_source, tenant_id: int, holding_id,
                  due_date: str, task_type: str, requested_by: str) -> int:
-    now = datetime.now().isoformat(timespec='seconds')
+    now = now_iso()
     cursor = _tenant_scoped_execute(
         data_source,
         'INSERT INTO recertification_tasks '
@@ -157,7 +157,7 @@ def generate_recertification_tasks(
         [tenant_id] + list(SKIPPED_HOLDING_STATUSES), HOLDING_TABLE)
 
     defs = _load_defs(data_source, tenant_id)
-    now = datetime.now().isoformat(timespec='seconds')
+    now = now_iso()
 
     created, skipped, status_updated = 0, 0, 0
     task_ids: List[int] = []

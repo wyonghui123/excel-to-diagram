@@ -35,7 +35,7 @@ from meta.services.inventory_issue_service import (
     STATUS_DRAFT,
 )
 from meta.core.guard_support import is_blank as _blank
-from meta.core.coercion import as_float
+from meta.core.coercion import as_float, now_str, today_str
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +63,7 @@ def _num(value: Any) -> float:
 def _day(value: Any) -> str:
     if isinstance(value, date):
         return value.strftime('%Y-%m-%d')
-    return str(value or '')[:10] or date.today().strftime('%Y-%m-%d')
+    return str(value or '')[:10] or today_str()
 
 
 def _ids(value: Any) -> List[Any]:
@@ -454,5 +454,4 @@ class InventoryIssueFromAllocationService:
 
 
 def _timestamp() -> str:
-    from datetime import datetime
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    return now_str()

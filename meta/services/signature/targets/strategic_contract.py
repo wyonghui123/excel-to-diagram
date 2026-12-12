@@ -10,13 +10,12 @@
 - ``on_cancelled``：不改合同状态，版本停留 pending，由业务决定重新发起。
 """
 
-from datetime import datetime
 from typing import Any, Dict
 
 from meta.core.metadata_resolver import MetadataResolver
 
 from .base import SignatureTarget
-from meta.core.coercion import as_bool
+from meta.core.coercion import as_bool, now_str
 
 NAME = 'contract'
 TABLE = MetadataResolver.table_name('contract', 'contracts')
@@ -49,7 +48,7 @@ class StrategicContractTarget(SignatureTarget):
         if not rows:
             return
         ds.update(VERSION_TABLE, rows[0]['id'], {
-            'signed_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+            'signed_at': now_str(),
         })
 
     def on_cancelled(self, ds, bo_id: int, request: Dict[str, Any], *,

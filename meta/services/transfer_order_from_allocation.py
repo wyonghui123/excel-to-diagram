@@ -19,7 +19,6 @@
 """
 
 import logging
-from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
@@ -47,6 +46,7 @@ _PEGGED_TARGET_BOS = ('purchase_order', 'receipt', 'work_order', 'sales_order',
                       'inventory_issue')
 from meta.core.action_kernel import inject_user_context
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import now_str
 
 
 
@@ -405,7 +405,7 @@ class TransferOrderFromAllocationService:
                 line['transfer_order_line_id']
             for line in created_lines
         }
-        now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        now = now_str()
         for row in allocations:
             demand_line = demand_lines.get(row['demand_line_id']) or {}
             uom_id = row.get('uom_id') or demand_line.get('uom_id')

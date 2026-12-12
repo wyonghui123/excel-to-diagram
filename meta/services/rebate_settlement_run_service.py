@@ -14,7 +14,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date, datetime
+from datetime import date
 from typing import Any, Dict, List, Optional
 
 from meta.core.metadata_resolver import MetadataResolver
@@ -33,6 +33,7 @@ from meta.services.rebate_settlement_service import (
     _parse_date,
 )
 from meta.services.rebate_volume_service import RebateVolumeService
+from meta.core.coercion import now_iso
 
 RUN_TABLE = MetadataResolver.table_name('rebate_settlement_run', 'rebate_settlement_run')
 SETTLEMENT_TYPES = ('partial', 'final', 'delta')
@@ -162,7 +163,7 @@ class RebateSettlementRunService:
                 'INVALID_RUN_STATUS',
                 '仅失败运行可重试，当前: {0}'.format(run.get('status')))
         attempt = int(run.get('attempt') or 1) + 1
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         self.ds.update(RUN_TABLE, run_id, {
             'status': 'created', 'attempt': attempt,
             'updated_at': now, 'updated_by': actor,
@@ -179,7 +180,7 @@ class RebateSettlementRunService:
     def _create_run(self, execution_date: Any, contract_id: Any,
                     settlement_type: Optional[str],
                     actor: Optional[str]) -> Dict[str, Any]:
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         day = str(execution_date)[:10]
         existing = self.ds.find(RUN_TABLE, {'execution_date': day}) or []
         row = {
@@ -202,7 +203,7 @@ class RebateSettlementRunService:
         return self.get_run(run_id)
 
     def _execute(self, run: Dict[str, Any], actor: Optional[str]) -> Dict[str, Any]:
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         self.ds.update(RUN_TABLE, run['id'], {'started_at': now,
                                               'updated_at': now,
                                               'updated_by': actor})
@@ -246,7 +247,7 @@ class RebateSettlementRunService:
                 self._calendar_error(calendar['id'], str(error), actor)
             results.append(record)
 
-        finish = datetime.now().isoformat(timespec='seconds')
+        finish = now_iso()
         status = 'posted' if errors == 0 else 'failed'
         remark = None
         if errors:
@@ -278,7 +279,7 @@ class RebateSettlementRunService:
 
     def _calendar_error(self, calendar_id: Any, message: str,
                         actor: Optional[str]) -> None:
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         self.ds.update(CALENDAR_TABLE, calendar_id, {
             'status': 'error',
             'remark': message,

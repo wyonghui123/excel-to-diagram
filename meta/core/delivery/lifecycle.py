@@ -18,11 +18,11 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from meta.core.yaml_loader import load_yaml_file
+from meta.core.coercion import now_str
 
 logger = logging.getLogger(__name__)
 
@@ -718,7 +718,7 @@ def advance_milestone(ds: Any, delivery_id: Any, fields: Mapping[str, Any], *,
             ds, facts.get("document_type_id"), facts.get("doc_type"))
     new_status = derive_status(merged, cfg, lines)
 
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now = now_str()
     columns = list(fields)
     assignments = ", ".join("{0} = ?".format(name) for name in columns)
     sql = ("UPDATE deliveries SET {0}, status = ?, updated_at = ? "

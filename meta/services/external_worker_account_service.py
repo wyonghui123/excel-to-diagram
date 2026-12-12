@@ -19,7 +19,6 @@ from __future__ import annotations
 import json
 import secrets
 import string
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.event_names import (
@@ -31,6 +30,7 @@ from meta.core.event_outbox import PublisherContract, enqueue_event
 from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.permission_service import PermissionService
+from meta.core.coercion import now_iso
 
 #: worker type（worker_category）→ 允许的权限集编码。
 #: SS23：外部人员只允许从 external_worker 权限集授权。
@@ -207,7 +207,7 @@ def _write_audit(ds, actor, worker: Dict[str, Any], user_id: int,
         ['business', 'INFO', 'external_worker', worker.get('id'),
          'PROVISION_WORKER_ACCOUNT', 'user_id', None, str(user_id),
          actor_id, str(actor or 'system'),
-         datetime.now().isoformat(timespec='seconds'),
+         now_iso(),
          'PROVISION_WORKER_ACCOUNT',
          json.dumps(extra, ensure_ascii=False)],
         'audit_logs')
@@ -459,7 +459,7 @@ def _write_offboard_audit(ds, actor, worker: Dict[str, Any], user_id,
         ['business', 'INFO', 'external_worker', worker.get('id'),
          'OFFBOARD_WORKER_ACCOUNT', 'status', previous_status,
          OFFBOARDED_STATUS, actor_id, str(actor or 'system'),
-         datetime.now().isoformat(timespec='seconds'),
+         now_iso(),
          'OFFBOARD_WORKER_ACCOUNT',
          json.dumps(extra, ensure_ascii=False)],
         'audit_logs')
@@ -577,7 +577,7 @@ def offboard_worker_account(external_worker_id=None, *,
             '仍有未封账工时单（需 approved/invoiced），禁止离场: %s' % ', '.join(
                 str(row['id']) for row in unsettled), 409)
 
-    now = datetime.now().isoformat(timespec='seconds')
+    now = now_iso()
     user_suspended = False
     if user_id not in (None, ''):
         user = _load_user(ds, user_id)

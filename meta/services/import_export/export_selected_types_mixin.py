@@ -20,6 +20,7 @@ from meta.services.import_export_types import (
     _safe_cell_value,
     _has_cud_actions,
 )
+from meta.core.coercion import now_str
 
 logger = logging.getLogger('meta.services.import_export_service')
 
@@ -101,7 +102,7 @@ class ExportSelectedTypesMixin:
         # [SSOT 2026-06-08] 自定义 header（包含 导出用户 + 导出范围 + 包含对象）
         # 替代了 _write_meta_sheet_header 的标准 3 行，加入 export_user 行
         ws_meta.cell(row=2, column=1, value="导出时间").font = ds.LABEL_FONT
-        ws_meta.cell(row=2, column=2, value=datetime.now().strftime("%Y-%m-%d %H:%M:%S")).font = ds.VALUE_FONT
+        ws_meta.cell(row=2, column=2, value=now_str()).font = ds.VALUE_FONT
         ws_meta.cell(row=3, column=1, value="导出用户").font = ds.LABEL_FONT
         ws_meta.cell(row=3, column=2, value=export_user).font = ds.VALUE_FONT
         ws_meta.cell(row=4, column=1, value="导出范围").font = ds.LABEL_FONT

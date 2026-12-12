@@ -31,6 +31,7 @@ import hashlib
 import logging
 import re
 from typing import Any, List, Set, Tuple
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +110,6 @@ def _lookup_guard(data_source, scope_key: str) -> str:
 
 
 def _write_guard(data_source, scope_key: str, declaration_hash: str) -> None:
-    from datetime import datetime
     data_source.execute(
         f"CREATE TABLE IF NOT EXISTS {_GUARD_TABLE} ("
         "scope_key VARCHAR(80) PRIMARY KEY,"
@@ -119,7 +119,7 @@ def _write_guard(data_source, scope_key: str, declaration_hash: str) -> None:
     data_source.execute(
         f"INSERT OR REPLACE INTO {_GUARD_TABLE} "
         "(scope_key, declaration_hash, applied_at) VALUES (?, ?, ?)",
-        (scope_key, declaration_hash, datetime.now().isoformat(timespec="seconds")),
+        (scope_key, declaration_hash, now_iso()),
     )
     data_source.commit()
 

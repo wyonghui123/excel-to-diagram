@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import yaml
-from meta.core.coercion import as_int
+from meta.core.coercion import as_int, now_iso
 
 #: 闭集检查器（新增 check 必须改这里并走评审）
 ALLOWED_CHECKS = frozenset({
@@ -374,7 +374,7 @@ def scan_data_quality(object_type: Optional[str] = None,
         raise DqRuleError('数据源不可用，无法执行 DQ 扫描')
 
     resolver = registry_get or _registry_get
-    run_at = datetime.now().isoformat(timespec='seconds')
+    run_at = now_iso()
     results: List[DqRuleResult] = []
     for rule in selected:
         meta_obj = resolver(rule.object)

@@ -42,8 +42,8 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -598,7 +598,7 @@ def derive(app_ds, platform_ds, rule_id: str, source_id: Any,
             "（规则的 source_qty_field 声明有误）",
         )
 
-    now = datetime.now().isoformat(timespec="seconds")
+    now = now_iso()
 
     with app_ds.transaction():
         return _derive_core(

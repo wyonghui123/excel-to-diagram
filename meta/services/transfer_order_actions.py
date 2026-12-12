@@ -25,7 +25,6 @@
 """
 
 import logging
-from datetime import datetime
 from typing import Any, Dict, List
 
 from meta.services.receipt_service import ReceiptError, ReceiptService
@@ -46,6 +45,7 @@ from meta.core.action_kernel import (
     success as _ok,
 )
 from meta.core.guard_support import is_empty as _blank
+from meta.core.coercion import now_str
 
 
 def _transfer_order_id(params: Dict[str, Any]) -> Any:
@@ -258,7 +258,7 @@ def _decide(params: Dict[str, Any], *, target: str, task_status: str,
                     '调拨单当前审批状态 %s，无法审批' % current,
                     'TO_APPROVAL_NOT_PENDING')
 
-            now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+            now = now_str()
             updated = MetaRepository(ds, 'transfer_order').update_allowed(
                 record.get('id'),
                 {'approval_status': target, 'updated_at': now})

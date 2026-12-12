@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.meta_repository import MetaRepository
 from meta.services.inventory_guard_service import InventoryError
+from meta.core.coercion import now_iso
 
 WAVE_TEMPLATE_NOT_ACTIVE = 'WAVE_TEMPLATE_NOT_ACTIVE'
 WAVE_TEMPLATE_NOT_FOUND = 'WAVE_TEMPLATE_NOT_FOUND'
@@ -75,7 +76,7 @@ class WaveTemplateService:
             'status': 'draft',
             'org_id': org_id,
             'wave_template_id': template.get('id'),
-            'created_at': datetime.now().isoformat(timespec='seconds'),
+            'created_at': now_iso(),
         }
         for tpl_field, wave_field in _SNAPSHOT_FIELDS:
             values[wave_field] = template.get(tpl_field)

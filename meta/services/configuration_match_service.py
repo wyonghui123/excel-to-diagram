@@ -14,13 +14,13 @@
     唯一约束会把合法的第二次复用判错（§4.2）。
 """
 import logging
-from datetime import datetime
 from typing import Any, Dict, Optional
 
 from meta.services.item_structure_config_service import (
     ItemStructureConfigError,
     ItemStructureConfigService,
 )
+from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +141,7 @@ class ConfigurationMatchService:
     def _clone(self, head: Dict[str, Any],
                source: Dict[str, Any]) -> Any:
         """新建承接实例：内容照抄当前求解结果，审计字段按复用语义改写。"""
-        now = datetime.now().isoformat(timespec='seconds')
+        now = now_iso()
         head_row = {
             'model_item_id': head.get('model_item_id'),
             'structure_id': head.get('structure_id'),
