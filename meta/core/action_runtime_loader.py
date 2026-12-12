@@ -419,8 +419,18 @@ def load_declarations(schema_dir: Optional[Path] = None) -> List[ActionRuntimeDe
     """加载全部声明；重复 action_ref / 未知键 / 缺必填键一律抛 DeclarationError。
 
     顺序确定：文件名升序 + 文件内原序，避免「后注册覆盖前注册」的隐式顺序依赖。
+
+    [TEST-EFF 2026-12-12] 解析结果按「目录 + YAML 签名(mtime/size)」缓存：
+    216 条声明实测 0.6~0.9s/次，启动期与多处测试夹具会反复调用（注册是幂等的），
+    缓存后命中约 1ms。签名含文件 mtime/size，YAML 一旦改动即失效重解析，
+    因此临时目录造非法声明的负向用例行为不变；失败不缓存。
     """
     base = Path(schema_dir) if schema_dir else SCHEMA_DIR
+    signature = (str(base.resolve()), _dir_signature(base))
+    cached = _DECLARATION_CACHE.get(signature)
+    if cached is not None:
+        return list(cached)
+
     declarations: List[ActionRuntimeDeclaration] = []
     seen: Dict[str, str] = {}
 
@@ -472,7 +482,28 @@ def load_declarations(schema_dir: Optional[Path] = None) -> List[ActionRuntimeDe
                 reason=str(item.get('reason') or ''),
             ))
 
+    if len(_DECLARATION_CACHE) > 16:  # 临时目录负向用例会不断产生新 key
+        _DECLARATION_CACHE.clear()
+    _DECLARATION_CACHE[signature] = list(declarations)
     return declarations
+
+
+#: 声明解析缓存：key = (目录, ((文件名, mtime_ns, size), ...))
+_DECLARATION_CACHE: Dict[
+    Tuple[str, Tuple[Tuple[str, int, int], ...]], List[ActionRuntimeDeclaration]
+] = {}
+
+
+def _dir_signature(base: Path) -> Tuple[Tuple[str, int, int], ...]:
+    """目录内 YAML 的 (文件名, mtime_ns, size) 签名；用于判定缓存是否失效。"""
+    entries = []
+    for path in sorted(base.glob('*.yaml'), key=lambda p: p.name):
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        entries.append((path.name, stat.st_mtime_ns, stat.st_size))
+    return tuple(entries)
 
 
 def resolve_handler(handler_ref: str):
