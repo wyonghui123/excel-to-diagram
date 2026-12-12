@@ -404,12 +404,12 @@
       "reason": "AssertionError: 预期状态码 [200]，实际 500"
     },
     {
-      "nodeid": "meta/tests/service/test_permission_set.py::TestP13T4UIPermissionSetAPI::test_api_create_permission_set",
+      "nodeid": "meta/tests/service/permission/test_permission_set.py::TestP13T4UIPermissionSetAPI::test_api_create_permission_set",
       "category": "other",
       "reason": "assert 500 in (200, 201)"
     },
     {
-      "nodeid": "meta/tests/service/test_permission_set.py::TestP13T4UIPermissionSetAPI::test_api_assign_user_permission_set",
+      "nodeid": "meta/tests/service/permission/test_permission_set.py::TestP13T4UIPermissionSetAPI::test_api_assign_user_permission_set",
       "category": "other",
       "reason": "Failed: Permission Set 创建失败"
     },

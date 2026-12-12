@@ -12,7 +12,8 @@ import os
 
 
 SCHEMA_PATH = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))))),
     'schemas', 'permission_set.yaml'
 )
 
@@ -51,7 +52,8 @@ class TestRoleColumnsInDB:
         """DB roles 表不应再含 is_super_admin 列"""
         from meta.core.datasource import get_data_source
         ds = get_data_source('sqlite', database=os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))))),
             'architecture.db'
         ))
         cursor = ds.execute("PRAGMA table_info(permission_sets)")
@@ -64,7 +66,8 @@ class TestRoleColumnsInDB:
         """DB roles 表不应再含 priority 列"""
         from meta.core.datasource import get_data_source
         ds = get_data_source('sqlite', database=os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))))),
             'architecture.db'
         ))
         cursor = ds.execute("PRAGMA table_info(permission_sets)")
@@ -77,7 +80,8 @@ class TestRoleColumnsInDB:
         """Admin user 应通过角色获得 '*' 权限"""
         from meta.core.datasource import get_data_source
         ds = get_data_source('sqlite', database=os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))))),
             'architecture.db'
         ))
         cursor = ds.execute("""
