@@ -301,7 +301,7 @@ def test_risk_dashboard_pushes_tenant_filter():
 # ------------------------------------------------- 示例条款数据（EXAMPLE ONLY）
 
 FIXTURE = (
-    Path(__file__).resolve().parents[1]
+    Path(__file__).resolve().parents[2]
     / 'fixtures' / 'strategic_contract_clause_examples.yaml')
 
 REQUIRED_CLAUSE_FIELDS = (

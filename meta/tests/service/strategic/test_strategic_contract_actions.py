@@ -9,7 +9,7 @@ from pathlib import Path
 
 from meta.core import yaml_compat as yaml
 
-SCHEMA = (Path(__file__).resolve().parents[3]
+SCHEMA = (Path(__file__).resolve().parents[4]
           / 'meta' / 'schemas' / 'contract.yaml')
 
 REQUIRED_ACTIONS = {
