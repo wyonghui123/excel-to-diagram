@@ -35,6 +35,7 @@ import json
 import re
 import sqlite3
 import sys
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
@@ -42,12 +43,13 @@ ERROR = 'ERROR'
 WARN = 'WARN'
 MECHANISMS = ('schema', 'seeds', 'db', 'subscriptions', 'actions', 'policy',
               'transitions', 'taxonomy', 'errors', 'repo_audit', 'raw_sql',
-              'raw_write', 'table_const', 'inline_time', 'value_copy')
+              'raw_write', 'table_const', 'inline_time', 'value_copy',
+              'tolerance')
 
 #: 不依赖运行库的静态检查项（--strict 发布闸门使用）
 _STATIC_MECHANISMS = ('schema', 'actions', 'policy', 'transitions', 'taxonomy',
                       'errors', 'repo_audit', 'raw_sql', 'raw_write',
-                      'table_const', 'inline_time', 'value_copy')
+                      'table_const', 'inline_time', 'value_copy', 'tolerance')
 
 #: [P4-3] 存量问题基线：命中的 ERROR 降级为 WARN（只减不增）。
 #: 新增对象 / 新增条目不会命中基线，仍按 ERROR 阻断。
@@ -103,6 +105,47 @@ VALUE_COPY_SYMBOLS = ('as_json', 'as_datetime')
 VALUE_COPY_DIRS = ('core', 'services', 'api')
 #: 体量太小的函数（如 `return value`）不参与比对，避免把无害的一行包装误判成副本
 VALUE_COPY_MIN_STMTS = 2
+#: [P1] 容差常量闸门：服务层模块级写死的比较容差（量纲未声明）
+TOLERANCE_NAME_MARKERS = ('EPSILON', 'TOLERANCE')
+#: [P1] 视为「容差值」的字面量集合；业务阈值（如 0.2 / 100）不判定，避免误报
+TOLERANCE_LITERALS = frozenset({
+    Decimal('1e-09'), Decimal('1e-06'), Decimal('0.00005'), Decimal('0.0001'),
+    Decimal('0.005'), Decimal('0.01'), Decimal('0.02'),
+})
+#: [P1] 存量基线（内联白名单）：迁移后必须删除对应条目。
+#: 分类：float 类型改动会动边界比较语义 / 双量纲复用待拆分 /
+#:       比率档与 ratio(1e-6) 不同档 / 业务口径 / 计件并发域
+TOLERANCE_ALLOWLIST = frozenset({
+    # float 类型：改 Decimal 会动边界比较语义（1e-9 的 float 值不等于 Decimal('1e-9')）
+    'services/doc_flow_service.py:_QTY_EPSILON',
+    'services/purchase_contract_guard_service.py:_QTY_EPSILON',
+    'services/requisition_contract_sourcing.py:_QTY_EPSILON',
+    'services/sales_order_guard_service.py:_QTY_TOLERANCE',
+    'services/sales_order_guard_service.py:_AMOUNT_TOLERANCE',
+    'services/supplier_award_service.py:_QTY_TOLERANCE',
+    # 数量档但用 1e-6 / 1e-4：与 qty(1e-9) 不同档，需先确认口径再迁
+    'services/sales_contract_guard_service.py:_QTY_EPSILON',
+    'services/sales_order_guard_service.py:_QTY_MULTIPLE_TOLERANCE',
+    'services/sales_order_guard_service.py:_BILLING_AMOUNT_TOLERANCE',
+    # 比率档（1e-6 / 0.0001 / 0.01）：与 ratio(1e-6) 口径不同，属百分比点数
+    'services/customer_invoice/constants.py:PERCENT_TAIL_TOLERANCE',
+    'services/payment_term_guard_service.py:_PCT_TOLERANCE',
+    'services/payment_term_schedule_service.py:_PCT_TOLERANCE',
+    'services/sales_order_guard_service.py:BILLING_PERCENT_TOLERANCE',
+    'services/sourcing_guard_interceptor.py:_PCT_TOLERANCE',
+    'services/sourcing_service.py:_PCT_TOLERANCE',
+    # 金额 + 数量双量纲复用：需先拆成两个常量再迁
+    'services/customer_invoice/constants.py:EPSILON',
+    'services/sales_order_refund_service.py:TOLERANCE',
+    # 业务口径（抽取 / 结算容忍），不是精度派生值
+    'services/document_extraction/draft_service.py:AMOUNT_TOLERANCE',
+    'services/document_extraction/draft_service.py:LINES_TOLERANCE_RATE',
+    'services/external_worker_settlement_service.py:AMOUNT_TOLERANCE_ABS',
+    'services/external_worker_settlement_service.py:AMOUNT_TOLERANCE_RATE',
+    # 并发 Agent 在途域（HCM / 计件）：本批不动
+    'services/absence_accrual_service.py:_EPSILON',
+    'services/piece_rate_service.py:_QTY_TOLERANCE',
+})
 
 
 def _issue(mechanism: str, level: str, bo: str, item: str,
@@ -1072,6 +1115,63 @@ def collect_value_copy(root: Optional[Path] = None) -> List[Dict[str, str]]:
     return issues
 
 
+def _tolerance_literal(node) -> Optional[str]:
+    """提取容差字面量文本（支持 `1e-9` / `0.01` / `Decimal('0.005')`）。"""
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) \
+            and not isinstance(node.value, bool):
+        return repr(node.value)
+    if isinstance(node, ast.Call) and _func_name(node) == 'Decimal' and node.args:
+        arg = node.args[0]
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            return arg.value
+    return None
+
+
+def collect_tolerance_const(root: Optional[Path] = None) -> List[Dict[str, str]]:
+    """[P1 2026-12-12] 服务层写死容差常量闸门（只减不增）。
+
+    判定口径：`meta/services/**` 模块级赋值，变量名含 EPSILON / TOLERANCE，
+    且值落在容差字面量集合（1e-9 / 1e-6 / 0.00005 / 0.0001 / 0.005 / 0.01 / 0.02）。
+    这些值必须由 `meta.core.tolerance.epsilon(kind, decimals, half=...)` 派生，
+    否则「同一量纲不同文件不同值」无从发现。
+
+    存量条目在 `TOLERANCE_ALLOWLIST`，迁移后须删除；基线外新增即 ERROR。
+    """
+    base = Path(root) if root is not None else Path(__file__).resolve().parents[1]
+    issues: List[Dict[str, str]] = []
+    for path in sorted((base / SERVICE_DIRNAME).rglob('*.py')):
+        if '__pycache__' in path.parts or 'tests' in path.parts:
+            continue
+        rel = path.relative_to(base).as_posix()
+        tree = _parse_module(path)
+        if tree is None:
+            continue
+        for node in tree.body:
+            if not isinstance(node, ast.Assign) or len(node.targets) != 1 \
+                    or not isinstance(node.targets[0], ast.Name):
+                continue
+            name = node.targets[0].id
+            if not any(marker in name for marker in TOLERANCE_NAME_MARKERS):
+                continue
+            text = _tolerance_literal(node.value)
+            if text is None:
+                continue
+            try:
+                value = Decimal(text)
+            except (InvalidOperation, ValueError):
+                continue
+            if value not in TOLERANCE_LITERALS:
+                continue
+            if '{0}:{1}'.format(rel, name) in TOLERANCE_ALLOWLIST:
+                continue
+            issues.append(_issue(
+                'tolerance', ERROR, rel,
+                '{0}@L{1}'.format(name, node.lineno),
+                '写死的比较容差 {0}（未声明量纲 / 精度）'.format(text),
+                '改用 meta.core.tolerance.epsilon(kind, decimals, half=...)'))
+    return issues
+
+
 def collect(mechanisms: Iterable[str] = MECHANISMS, *,
             apply_baseline: bool = True) -> List[Dict[str, str]]:
     selected = set(mechanisms)
@@ -1098,6 +1198,8 @@ def collect(mechanisms: Iterable[str] = MECHANISMS, *,
         issues.extend(collect_inline_time())
     if 'value_copy' in selected:
         issues.extend(collect_value_copy())
+    if 'tolerance' in selected:
+        issues.extend(collect_tolerance_const())
 
     handle = None
     need_db = selected & {'seeds', 'db', 'subscriptions'}
@@ -1158,10 +1260,13 @@ def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
                         help='内联时间格式表达式（应统一走 meta.core.coercion；基线外新增即 ERROR）')
     parser.add_argument('--value-copy', action='store_true',
                         help='值归一私有副本（与 coercion 实现逐字同体；基线外新增即 ERROR）')
+    parser.add_argument('--tolerance', action='store_true',
+                        help='服务层写死容差常量（应走 meta.core.tolerance.epsilon；基线外新增即 ERROR）')
     parser.add_argument('--strict', action='store_true',
                         help='静态闸门：schema + actions + policy + transitions + '
                              'taxonomy + errors + repo_audit + raw_sql + raw_write + '
-                             'table_const + inline_time + value_copy + active 声明集一致性（不依赖 DB）')
+                             'table_const + inline_time + value_copy + tolerance + '
+                             'active 声明集一致性（不依赖 DB）')
     parser.add_argument('--write-baseline', action='store_true',
                         help='把当前 ERROR 写入存量基线（meta/config/platform_baseline.json）')
     parser.add_argument('--all', action='store_true', help='等价于全部打开')

@@ -519,6 +519,60 @@ def test_value_copy_real_tree_is_clean():
     assert platform_check.collect_value_copy() == []
 
 
+# ── [P1] tolerance：服务层写死容差常量（应走 meta.core.tolerance.epsilon） ──
+
+def test_tolerance_flags_float_literal(tmp_path):
+    _write(tmp_path, 'services/demo_service.py',
+           'EPSILON = 1e-09\n')
+
+    issues = platform_check.collect_tolerance_const(tmp_path)
+
+    assert [(issue['mechanism'], issue['item']) for issue in issues] == [
+        ('tolerance', 'EPSILON@L1')]
+    assert issues[0]['level'] == platform_check.ERROR
+    assert 'meta.core.tolerance.epsilon' in issues[0]['fix_hint']
+
+
+def test_tolerance_flags_decimal_literal(tmp_path):
+    _write(tmp_path, 'services/demo_service.py',
+           "from decimal import Decimal\n"
+           "_AMOUNT_TOLERANCE = Decimal('0.01')\n")
+
+    issues = platform_check.collect_tolerance_const(tmp_path)
+
+    assert [issue['item'] for issue in issues] == ['_AMOUNT_TOLERANCE@L2']
+
+
+def test_tolerance_ignores_derived_constant(tmp_path):
+    """已改由 epsilon 派生 → 不再是字面量，不判定。"""
+    _write(tmp_path, 'services/demo_service.py',
+           "from meta.core.tolerance import epsilon\n"
+           "EPSILON = epsilon('amount', 4, half=False)\n")
+
+    assert platform_check.collect_tolerance_const(tmp_path) == []
+
+
+def test_tolerance_ignores_business_threshold(tmp_path):
+    """业务阈值（非容差档）不判定，避免误报。"""
+    _write(tmp_path, 'services/demo_service.py',
+           'MAX_RATIO_TOLERANCE = 0.2\n'
+           'EPSILON = 0.5\n')
+
+    assert platform_check.collect_tolerance_const(tmp_path) == []
+
+
+def test_tolerance_ignores_unrelated_name(tmp_path):
+    _write(tmp_path, 'services/demo_service.py',
+           'PRECISION = 1e-09\n')
+
+    assert platform_check.collect_tolerance_const(tmp_path) == []
+
+
+def test_tolerance_real_tree_is_clean():
+    """存量条目全部在 TOLERANCE_ALLOWLIST 内（只减不增）。"""
+    assert platform_check.collect_tolerance_const() == []
+
+
 # ── 来源 test_platform_taxonomy.py：G6 taxonomy 约束检查（spec-p4 §3） ──
 
 def _doc(object_id, category=None, **extra):
