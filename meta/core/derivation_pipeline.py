@@ -25,6 +25,9 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.level_bundles import expand_level
 from meta.core.hierarchy_loader import get_hierarchy_chain
+from meta.core.hook_registry import HookNotRegistered
+# [P8-B5b-2] 维度引擎走 core 端口，实现在 services 侧、由组合根登记（不反向 import）
+from meta.core.pdp.ports import get_dimension_engine
 
 
 class PermissionDerivationPipeline:
@@ -418,14 +421,13 @@ class PermissionDerivationPipeline:
     # [P4 补充] Step 4.5: 维度展开 (复用 DimensionScopeEngine)
     # ============================================================
     def _get_dim_engine(self):
-        """惰性初始化 DimensionScopeEngine"""
+        """惰性初始化维度引擎（core 端口，实现由组合根登记）"""
         if self._dim_engine is None:
             try:
-                from meta.services.dimension_scope_engine import DimensionScopeEngine
                 from meta.core.datasource import get_data_source
                 ds = get_data_source('sqlite', database=self._db_path)
-                self._dim_engine = DimensionScopeEngine(ds)
-            except ImportError:
+                self._dim_engine = get_dimension_engine(ds)
+            except (ImportError, HookNotRegistered):
                 self._dim_engine = None
         return self._dim_engine
 

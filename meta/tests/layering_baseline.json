@@ -1,5 +1,5 @@
 {
-  "core_services_import_lines": 88,
+  "core_services_import_lines": 79,
   "present_blacklisted_modules": [],
   "blacklisted_modules": [
     "receipt_service",
@@ -691,6 +691,7 @@
         "name": "运行时与基础设施",
         "kind": "platform",
         "module_patterns": [
+          "^pdp_ports",
           "^query_",
           "^list_service",
           "^manage_service",
@@ -1189,6 +1190,12 @@
         "layer": "L0",
         "owner": "platform",
         "since": "2026-12-05"
+      },
+      "pdp_ports": {
+        "domain": "P06",
+        "layer": "L0",
+        "owner": "platform",
+        "since": "2026-12-13"
       },
       "display_name": {
         "domain": "P06",
@@ -2196,6 +2203,7 @@
           "^date_format_service$",
           "^deletion_service$",
           "^dimension_scope_engine$",
+          "^pdp_ports_impl$",
           "^dim_scope_relationship_includer$",
           "^display_name_service$",
           "^doc_flow_",

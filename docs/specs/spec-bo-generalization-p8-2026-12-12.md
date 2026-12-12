@@ -134,6 +134,17 @@ def atomic(data_source): ...
 - 棘轮收缩：`core_services_import_lines` 95 → **88**（-7 行）。
 - 验证：`compileall meta/core meta/services` 通过；写范围/权限维度/权限单源/链 Owner/注解级联 **P=152**（定向 6 文件）+ **P=41**（分层 + 注解级联二跑）全绿；`test_layering_contract` 仅剩 2 条既知 L3↔L4 红（并发 fulfillment 提交引入），core→services 棘轮用例通过。
 
+**B5b-2 实施记录（2026-12-13）**
+
+- 新增 `meta/core/pdp/ports.py`：`DimensionEngineHook = 'pdp.dimension_engine'` 注册表 + `DimensionEnginePort` Protocol（只声明 core 实际调用的 `expand_dimension_values` / `derive_data_conditions`）+ `register_dimension_engine()` / `is_dimension_engine_registered()` / `get_dimension_engine(data_source)`；底层复用 `core.hook_registry`，未登记时 `get_hook` 直接抛 `HookNotRegistered`（中文错误），**无 `from meta.services...` 回退**。
+- 新增 `meta/services/pdp_ports_impl.py`：`build_dimension_engine(ds)` 工厂**函数内延迟解析** `DimensionScopeEngine`，因此既有用例对 `meta.services.dimension_scope_engine.DimensionScopeEngine` 的 monkeypatch 仍然生效（已由 `test_data_permission_or_of_and_v1230` 覆盖）。
+- 注入点选 `meta/api/wiring.py` 而非 `app_builder`：新增 `register_pdp_ports()`（函数内 `from meta.services import pdp_ports_impl`，模块导入即登记）并在模块级与其他 `register_*_ports()` 并列调用 —— 该模块同时被 `app_builder` 与 `meta/tests/conftest.py` 导入，单元测试不必先建 app 即有登记。
+- core 侧 9 行反向 import 改端口：`write_scope_interceptor.py` 6 处（L1096/1145/1395/1482/2846/2915）改 `get_dimension_engine(context.data_source)`，其中 3 处逐字相同的 `except Exception → {'matched': False}` 分支保留；`data_permission_interceptor.py` 的 `try/import → return False` 改为 `is_dimension_engine_registered()` 前置判定、构造改端口；`derivation_pipeline.py` 的 `except ImportError` 扩为 `except (ImportError, HookNotRegistered)`（语义仍是「不可用即 None」）；`permission_system_comparator.py` 的模块级 `try/import ... except ImportError: None` 换成模块级 `_make_dimension_engine(ds)` 转发函数，`is_dimension_engine_registered()` 承接原 `is None` 分支。
+- 测试侧 patch 目标同步：`test_permission_system_comparator.py` 13 处 `'meta.core.permission_system_comparator.DimensionScopeEngine'` 改为 `'..._make_dimension_engine'`（patch 语义不变：MagicMock 带 `return_value` 即替换构造）。
+- 分层基线登记：`pdp_ports_impl` 属 P06 / L0 / platform（`domains.P06.module_patterns` 加 `^pdp_ports`、`layers.L0.module_patterns` 加 `^pdp_ports_impl$`、`domains.prefix_registry` 加 `pdp_ports`）。
+- 棘轮收缩：`core_services_import_lines` 88 → **79**（-9 行，实测计数复核 = 79）。
+- 验证：`compileall meta/core meta/services` 通过；写范围/数据权限/新旧对比/派生/维度引擎/维度 API **P=232 / F=0 / S=6**；装配与钩子（app_builder / hook_registry / condition_permission / interceptor_phase2_hook）**P=74 / F=0**；`test_layering_contract` **P=29 / F=2**，失败仍为既有 3 条 L3↔L4 边（`fulfillment_action_registrations` / `fulfillment_completion_shadow_service` / `work_order_fulfillment_actions`，均来自并发 `83116745 feat(fulfillment)`），core→services 棘轮用例通过。
+
 ## 6. 验收
 
 | 项 | 命令 / 断言 |

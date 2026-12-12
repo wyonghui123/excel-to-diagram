@@ -45,6 +45,8 @@ from meta.core.pdp.dimensions import (
     drop_read_only_dimensions,
     SYSTEM_LEVEL_BOS,
 )
+# [P8-B5b-2] 维度引擎走 core 端口，实现在 services 侧、由组合根登记（不反向 import）
+from meta.core.pdp.ports import get_dimension_engine
 
 if TYPE_CHECKING:
     from meta.core.action_context import ActionContext
@@ -1093,8 +1095,7 @@ class WriteScopeInterceptor(Interceptor):
             #   parent 类型 perm 校验是隐含的 (parent 已通过其他路径校验).
             logger.info(f"[WriteScope ANNOTATION] _check_dim_scope cascade-to-parent for {target_perm}")
             try:
-                from meta.services.dimension_scope_engine import DimensionScopeEngine
-                engine = DimensionScopeEngine(context.data_source)
+                engine = get_dimension_engine(context.data_source)
             except Exception as e:
                 logger.warning(f"[WriteScope ANNOTATION] engine init failed: {type(e).__name__}: {e}", exc_info=True)
                 return {'matched': False, 'roles_checked': []}
@@ -1142,8 +1143,7 @@ class WriteScopeInterceptor(Interceptor):
 
         roles_checked = []
         try:
-            from meta.services.dimension_scope_engine import DimensionScopeEngine
-            engine = DimensionScopeEngine(context.data_source)
+            engine = get_dimension_engine(context.data_source)
         except Exception as e:
             logger.debug(f'load DimensionScopeEngine failed: {e}')
             return {'matched': False, 'roles_checked': []}
@@ -1392,8 +1392,7 @@ class WriteScopeInterceptor(Interceptor):
 
         roles_checked = []
         try:
-            from meta.services.dimension_scope_engine import DimensionScopeEngine
-            engine = DimensionScopeEngine(context.data_source)
+            engine = get_dimension_engine(context.data_source)
         except Exception as e:
             logger.debug(f'load DimensionScopeEngine failed: {e}')
             return {'matched': False, 'roles_checked': []}
@@ -1479,8 +1478,7 @@ class WriteScopeInterceptor(Interceptor):
 
         roles_checked = []
         try:
-            from meta.services.dimension_scope_engine import DimensionScopeEngine
-            engine = DimensionScopeEngine(context.data_source)
+            engine = get_dimension_engine(context.data_source)
         except Exception as e:
             logger.debug(f'load DimensionScopeEngine failed: {e}')
             return {'matched': False, 'roles_checked': []}
@@ -2844,9 +2842,8 @@ class WriteScopeInterceptor(Interceptor):
         except Exception:
             return True  # 查询失败 → 不限制 (安全默认)
 
-        # 3. 用 DimensionScopeEngine 派生条件, 查询 FK 值是否匹配
-        from meta.services.dimension_scope_engine import DimensionScopeEngine
-        engine = DimensionScopeEngine(data_source)
+        # 3. 用维度引擎端口派生条件, 查询 FK 值是否匹配
+        engine = get_dimension_engine(data_source)
 
         for permission_set_id in role_ids:
             try:
@@ -2914,8 +2911,7 @@ class WriteScopeInterceptor(Interceptor):
         if not role_ids:
             return f'{target_bo}: 无角色'
 
-        from meta.services.dimension_scope_engine import DimensionScopeEngine
-        engine = DimensionScopeEngine(data_source)
+        engine = get_dimension_engine(data_source)
 
         for permission_set_id in role_ids:
             expanded = engine.expand_dimension_values(permission_set_id)

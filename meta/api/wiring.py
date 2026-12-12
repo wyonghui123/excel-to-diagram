@@ -58,6 +58,11 @@ def register_orchestration_ports() -> None:
     register_hook('posting.ledger', InventoryPostingService, replace=True)
 
 
+def register_pdp_ports() -> None:
+    """L1 → 权限维度端口（P8-B5b-2）：core 拦截器只经端口延迟解析维度引擎。"""
+    from meta.services import pdp_ports_impl  # noqa: F401  模块导入即完成登记
+
+
 def register_event_subscriptions() -> None:
     """L3 事件处理器订阅（P3）：由组合根注册，L3 不 import L4 注册表。"""
     from meta.services import asset_card_handlers
@@ -375,4 +380,5 @@ register_inventory_ports()
 register_work_asset_ports()
 register_event_subscriptions()
 register_orchestration_ports()
+register_pdp_ports()
 register_extension_ports()

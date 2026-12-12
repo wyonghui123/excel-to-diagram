@@ -29,11 +29,18 @@ from meta.core.hierarchy_loader import get_table_map
 
 logger = logging.getLogger(__name__)
 
-# 模块级别导入, 便于测试 patch
-try:
-    from meta.services.dimension_scope_engine import DimensionScopeEngine
-except ImportError:
-    DimensionScopeEngine = None  # type: ignore
+# [P8-B5b-2] 维度引擎走 core 端口（services 侧实现由组合根登记）。
+# 模块级工厂 `_make_dimension_engine` 同时作为既有用例的 patch 缝：
+# patch 它即可替换旧系统引擎的构造，行为与 patch 原类名一致。
+from meta.core.pdp.ports import (
+    get_dimension_engine,
+    is_dimension_engine_registered,
+)
+
+
+def _make_dimension_engine(ds):
+    """按 data_source 构造旧系统维度引擎（端口转发）。"""
+    return get_dimension_engine(ds)
 
 
 class PermissionSystemComparator:
@@ -219,7 +226,7 @@ class PermissionSystemComparator:
         try:
             from meta.core.datasource import get_data_source
 
-            if DimensionScopeEngine is None:
+            if not is_dimension_engine_registered():
                 return {
                     'allowed': True,
                     'source': 'no_legacy',
@@ -228,7 +235,7 @@ class PermissionSystemComparator:
 
             # DimensionScopeEngine 需要 data_source 对象
             ds = get_data_source('sqlite', database=self._db_path)
-            engine = DimensionScopeEngine(ds)
+            engine = _make_dimension_engine(ds)
             conditions = engine.derive_data_conditions(role_id)
 
             # 获取该 BO 的 WHERE 条件

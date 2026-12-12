@@ -5,6 +5,11 @@ import re
 from typing import TYPE_CHECKING, List, Dict, Optional
 
 from meta.core.interceptors.base import Interceptor
+# [P8-B5b-2] 维度引擎走 core 端口，实现在 services 侧、由组合根登记（不反向 import）
+from meta.core.pdp.ports import (
+    get_dimension_engine,
+    is_dimension_engine_registered,
+)
 
 if TYPE_CHECKING:
     from meta.core.action_context import ActionContext
@@ -429,9 +434,7 @@ class DataPermissionInterceptor(Interceptor):
         if not context.user_id:
             return False
 
-        try:
-            from meta.services.dimension_scope_engine import DimensionScopeEngine
-        except ImportError:
+        if not is_dimension_engine_registered():
             return False
 
         # 1. 查 user 的所有 permission_set_id (通过 group 链路，含祖先组织继承)
@@ -471,7 +474,7 @@ class DataPermissionInterceptor(Interceptor):
             return False
 
         # 3. 派生所有 role 的 data_conditions
-        engine = DimensionScopeEngine(context.data_source)
+        engine = get_dimension_engine(context.data_source)
         object_type = context.object_type
         # per_role_conditions: List[List[QueryCondition]]
         #   外层每个 role 一组 (role 之间 OR 关系, 实现为 type='or' group)

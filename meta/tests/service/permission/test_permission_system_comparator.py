@@ -106,7 +106,7 @@ class TestCompareSingle:
 
         # mock 旧系统: product WHERE owner_id=999 (跟新系统一致)
         with patch(
-            'meta.core.permission_system_comparator.DimensionScopeEngine',
+            'meta.core.permission_system_comparator._make_dimension_engine',
             return_value=_mock_old_engine({'product': 'owner_id = 999'})
         ):
             result = comparator.compare_single(
@@ -138,7 +138,7 @@ class TestCompareSingle:
 
         # mock 旧系统: owner_id=999 (跟新系统一致)
         with patch(
-            'meta.core.permission_system_comparator.DimensionScopeEngine',
+            'meta.core.permission_system_comparator._make_dimension_engine',
             return_value=_mock_old_engine({'product': 'owner_id = 999'})
         ):
             # product 2 owner=888, 新旧系统都拒绝
@@ -168,7 +168,7 @@ class TestCompareSingle:
 
         # mock 旧系统: owner_id=999 (限制, 跟新系统不一致)
         with patch(
-            'meta.core.permission_system_comparator.DimensionScopeEngine',
+            'meta.core.permission_system_comparator._make_dimension_engine',
             return_value=_mock_old_engine({'product': 'owner_id = 999'})
         ):
             # product 2 owner=888
@@ -193,7 +193,7 @@ class TestCompareSingle:
         # 注意: product#1 的 owner 就是 user 999, 新系统 Step 0b owner 检查会直接放行;
         # 用 product#2 (owner=888) 才能验证 "无配置默认拒绝" 的语义
         with patch(
-            'meta.core.permission_system_comparator.DimensionScopeEngine',
+            'meta.core.permission_system_comparator._make_dimension_engine',
             return_value=_mock_old_engine({})
         ):
             result = comparator.compare_single(
@@ -242,7 +242,7 @@ class TestCompareBatch:
         comparator = PermissionSystemComparator(comparison_db)
 
         with patch(
-            'meta.core.permission_system_comparator.DimensionScopeEngine',
+            'meta.core.permission_system_comparator._make_dimension_engine',
             return_value=_mock_old_engine({'product': 'owner_id = 999'})
         ):
             report = comparator.compare_batch(test_cases)
@@ -277,7 +277,7 @@ class TestCompareBatch:
         comparator = PermissionSystemComparator(comparison_db)
 
         with patch(
-            'meta.core.permission_system_comparator.DimensionScopeEngine',
+            'meta.core.permission_system_comparator._make_dimension_engine',
             return_value=_mock_old_engine({'product': 'owner_id = 999'})
         ):
             report = comparator.compare_batch(test_cases)
@@ -327,7 +327,7 @@ class TestReportGeneration:
         comparator = PermissionSystemComparator(comparison_db)
 
         with patch(
-            'meta.core.permission_system_comparator.DimensionScopeEngine',
+            'meta.core.permission_system_comparator._make_dimension_engine',
             return_value=_mock_old_engine({})
         ):
             report = comparator.compare_batch([
@@ -356,7 +356,7 @@ class TestReportGeneration:
         comparator = PermissionSystemComparator(comparison_db)
 
         with patch(
-            'meta.core.permission_system_comparator.DimensionScopeEngine',
+            'meta.core.permission_system_comparator._make_dimension_engine',
             return_value=_mock_old_engine({'product': 'owner_id = 999'})
         ):
             report = comparator.compare_batch([
@@ -396,7 +396,7 @@ class TestCompareRole:
         comparator = PermissionSystemComparator(comparison_db)
 
         with patch(
-            'meta.core.permission_system_comparator.DimensionScopeEngine',
+            'meta.core.permission_system_comparator._make_dimension_engine',
             return_value=_mock_old_engine({'product': 'owner_id = 999'})
         ):
             report = comparator.compare_role(
@@ -416,7 +416,7 @@ class TestCompareRole:
         comparator = PermissionSystemComparator(comparison_db)
 
         with patch(
-            'meta.core.permission_system_comparator.DimensionScopeEngine',
+            'meta.core.permission_system_comparator._make_dimension_engine',
             return_value=_mock_old_engine({})
         ):
             # role 999 无任何配置
@@ -457,7 +457,7 @@ class TestRuntimeVariableReplacement:
 
         # mock 旧系统: owner_id=${user.id} (跟新系统一致)
         with patch(
-            'meta.core.permission_system_comparator.DimensionScopeEngine',
+            'meta.core.permission_system_comparator._make_dimension_engine',
             return_value=_mock_old_engine({'product': 'owner_id = ${user.id}'})
         ):
             # user_id=999, product 1 owner=999 → 都允许
@@ -490,7 +490,7 @@ class TestRuntimeVariableReplacement:
         comparator = PermissionSystemComparator(comparison_db)
 
         with patch(
-            'meta.core.permission_system_comparator.DimensionScopeEngine',
+            'meta.core.permission_system_comparator._make_dimension_engine',
             return_value=_mock_old_engine({'product': 'owner_id = ${user.id}'})
         ):
             # user_id=999, product 2 owner=888 → 都拒绝
