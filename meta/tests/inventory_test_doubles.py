@@ -125,14 +125,12 @@ CREATE TABLE control_parameter_values (
 """
 
 
-def _build_template():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+def _build_template(conn):
     conn.executescript(SCHEMA)
     _install_tables(conn)
     _seed_types(conn)
     _seed_sequence(conn)
     conn.commit()
-    return conn
 
 
 def build_db():
