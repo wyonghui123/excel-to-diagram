@@ -78,7 +78,7 @@ from meta.services.stock_segment_service import StockSegmentService
 from meta.tests.inventory_test_doubles import MemDS
 
 # 1. raw SQL 租户绕过基线（test_tenant_raw_sql_guard.py）
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(__file__).resolve().parents[4]
 # meta/ 全量生产目录；排除测试与一次性脚本，避免历史迁移/工具污染口径。
 SCAN_DIRS = tuple(
     p for p in (PROJECT_ROOT / "meta" / name for name in (

@@ -44,7 +44,7 @@ from meta.core.tenant_sql_rewriter import (
 # ======================================================================
 # 1. 租户表分类（test_tenant_classification.py）
 # ======================================================================
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(__file__).resolve().parents[4]
 SCHEMA_PATH = PROJECT_ROOT / "meta" / "schemas" / "generated_schema.sql"
 
 
@@ -303,7 +303,7 @@ def test_non_sqlite_adapters_use_rewrite_entry(adapter_cls, monkeypatch):
 # 3. v286 租户基础迁移（test_tenant_migration.py）
 # ======================================================================
 _MIGRATION = (
-    Path(__file__).resolve().parents[2] / "migrations" / "v286__tenant_foundation.py"
+    Path(__file__).resolve().parents[3] / "migrations" / "v286__tenant_foundation.py"
 )
 
 # 历史形态：users 内联 UNIQUE + 部分唯一索引；items 命名唯一索引；

@@ -479,17 +479,17 @@
       "reason": "AssertionError: assert 0 >= 1"
     },
     {
-      "nodeid": "meta/tests/service/test_tenant_paths_all.py::test_raw_sql_bypass_not_increased",
+      "nodeid": "meta/tests/service/tenant/test_tenant_paths_all.py::test_raw_sql_bypass_not_increased",
       "category": "other",
       "reason": "Failed: raw SQL 租户绕过（字面量 FROM）695 处 > 基线 689；[business] 新增查询须带 tenant_id 或走 tenant_sql_guard。示例:"
     },
     {
-      "nodeid": "meta/tests/service/test_tenant_paths_all.py::test_tenant_scope_fingerprint_matches_ledger",
+      "nodeid": "meta/tests/service/tenant/test_tenant_paths_all.py::test_tenant_scope_fingerprint_matches_ledger",
       "category": "assertion",
       "reason": "AssertionError: 租户表集合已变化（口径漂移）："
     },
     {
-      "nodeid": "meta/tests/service/test_tenant_paths_all.py::test_no_file_regression_or_new_offender",
+      "nodeid": "meta/tests/service/tenant/test_tenant_paths_all.py::test_no_file_regression_or_new_offender",
       "category": "assertion",
       "reason": "AssertionError: raw SQL 租户绕过按文件上升（总数可能没变，但责任被挪到了别的文件）："
     },
