@@ -36,7 +36,7 @@ from meta.migrations.v185__employee_master import (  # noqa: E402
 )
 from meta.tests.factories._pricing_p2_helpers import seed_row  # noqa: E402
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 SCHEMA_DIR = os.path.join(ROOT, "meta", "schemas")
 
 # bo_id -> 该对象 yaml 中所有枚举字段的 (field_id, enum_type_id)
