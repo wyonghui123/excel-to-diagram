@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.models import (
     FieldType, IndexSource, MetaField, MetaIndex, MetaObject,
 )
+from meta.core.coercion import now_iso as _now_iso, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -126,10 +127,6 @@ _COLUMNS = ("id", "delegator", "delegate", "scope_type", "scope_value",
             "created_by", "created_at", "updated_at")
 
 
-def _now_iso() -> str:
-    return datetime.now().isoformat(timespec="seconds")
-
-
 def _parse_dt(value: Any) -> Optional[datetime]:
     if isinstance(value, datetime):
         return value
@@ -220,7 +217,7 @@ def create_delegation(data_source, *, delegator: str, delegate: str,
                      _parse_dt(row.get("effective_to"))):
             raise DelegationError("同一委托关系的有效期重叠")
 
-    ts = now or _now_iso()
+    ts = now or now_iso()
     cursor = data_source.execute(
         f"INSERT INTO {DELEGATION_TABLE} "
         "(delegator, delegate, scope_type, scope_value, effective_from, effective_to, "
@@ -282,7 +279,7 @@ def update_delegation(data_source, delegation_id: int, *,
     if end_dt and start_dt and end_dt < start_dt:
         raise DelegationError("effective_to 不能早于 effective_from")
 
-    ts = now or _now_iso()
+    ts = now or now_iso()
     sets = ["updated_at = ?"]
     params: List[Any] = [ts]
     if status is not None:

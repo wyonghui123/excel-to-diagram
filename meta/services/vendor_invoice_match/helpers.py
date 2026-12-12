@@ -50,7 +50,7 @@ from meta.core.line_matcher import available as line_available
 
 from meta.core.line_matcher import distribute
 
-from meta.core.coercion import is_blank, now_str, today_str
+from meta.core.coercion import is_blank, now_str, today_str, now_str as _now, today_str as _today
 
 from meta.core.doc_flow_attach import attach_edge
 
@@ -359,12 +359,6 @@ class VendorInvoiceError(Exception):
         self.message = message
         self.rule = rule or 'VI_ERROR'
         self.field = field
-
-def _now() -> str:
-    return now_str()
-
-def _today() -> str:
-    return today_str()
 
 def _f(value: Any) -> float:
     try:

@@ -52,6 +52,7 @@ from meta.core.lookup_resolver import (
 from meta.services.allocation_service import AllocationError
 from meta.services.auth_middleware import login_required
 from meta.services.pricing_service import PricingError, PricingService
+from meta.core.coercion import is_blank as _is_blank, is_blank
 
 logger = logging.getLogger(__name__)
 
@@ -104,10 +105,6 @@ def _json_body() -> Dict[str, Any]:
     return body if isinstance(body, dict) else {}
 
 
-def _is_blank(v: Any) -> bool:
-    return v is None or (isinstance(v, str) and v.strip() == "")
-
-
 def _as_int(v: Any, label: str) -> int:
     """转 int。**bool 不算数字**——True 会被 int() 静默变成 1，属误传。"""
     if isinstance(v, bool):
@@ -129,26 +126,26 @@ def _as_number(v: Any, label: str) -> float:
 
 def _req_str(body: Dict[str, Any], key: str) -> str:
     v = body.get(key)
-    if _is_blank(v):
+    if is_blank(v):
         raise _ParamError(f"缺少必填参数：{key}")
     return str(v).strip()
 
 
 def _req_int(body: Dict[str, Any], key: str) -> int:
-    if _is_blank(body.get(key)):
+    if is_blank(body.get(key)):
         raise _ParamError(f"缺少必填参数：{key}")
     return _as_int(body[key], key)
 
 
 def _req_number(body: Dict[str, Any], key: str) -> float:
-    if _is_blank(body.get(key)):
+    if is_blank(body.get(key)):
         raise _ParamError(f"缺少必填参数：{key}")
     return _as_number(body[key], key)
 
 
 def _opt_int(body: Dict[str, Any], key: str) -> Optional[int]:
     v = body.get(key)
-    return None if _is_blank(v) else _as_int(v, key)
+    return None if is_blank(v) else _as_int(v, key)
 
 
 def _fail(exc: Exception):
@@ -282,7 +279,7 @@ def get_result(document_type: str, document_id: int):
     """
     try:
         raw = request.args.get('document_line_id')
-        line_id = None if _is_blank(raw) else _as_int(raw, 'document_line_id')
+        line_id = None if is_blank(raw) else _as_int(raw, 'document_line_id')
         data = _get_service().explain(document_type, document_id, line_id)
     except Exception as exc:
         return _fail(exc)

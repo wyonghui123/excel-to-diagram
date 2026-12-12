@@ -21,16 +21,12 @@
 
 import sqlite3
 from pathlib import Path
+from meta.core.coercion import now_str as _now
 
 MIGRATION_NAME = 'v389__case_type_close_code_required'
 
 TABLE = 'case_types'
 COLUMN = 'is_close_code_required'
-
-
-def _now() -> str:
-    from datetime import datetime
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:

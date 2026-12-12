@@ -24,6 +24,7 @@ from meta.core.tolerance import ToleranceResolver
 from meta.services.sales_order_amount_service import SalesOrderAmountService, _as_float
 from meta.services.state_rule_meta import get_meta_object
 from meta.core.guard_support import is_blank as _is_blank, as_status as _status
+from meta.core.coercion import as_float as _num, as_float
 
 logger = logging.getLogger(__name__)
 
@@ -80,17 +81,8 @@ class PurchaseOrderGuardError(DomainGuardError):
     """采购订单 / 计划行 / 分配行守卫拒绝写入。"""
 
 
-def _num(value: Any) -> Optional[float]:
-    if _is_blank(value):
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def _int(value: Any) -> int:
-    numeric = _num(value)
+    numeric = as_float(value)
     return int(numeric) if numeric is not None else 0
 
 
@@ -319,7 +311,7 @@ class PurchaseOrderGuardService(ServiceGuard):
                 field_name=field_name, rule='PO_TYPE_INACTIVE')
 
     def _validate_exchange_rate(self, data: Dict[str, Any]) -> None:
-        rate = _num(data.get('exchange_rate'))
+        rate = as_float(data.get('exchange_rate'))
         if rate is None:
             return
         if rate != 1 and _is_blank(data.get('exchange_rate_date')):
@@ -374,7 +366,7 @@ class PurchaseOrderGuardService(ServiceGuard):
         line_type = self._validate_line_type(data.get('line_type_id'), order)
         category = str(line_type.get('line_category') or '').strip().lower()
 
-        qty = _num(data.get('qty'))
+        qty = as_float(data.get('qty'))
         if category != 'text':
             if qty is None or qty <= 0:
                 raise PurchaseOrderGuardError(
@@ -465,8 +457,8 @@ class PurchaseOrderGuardService(ServiceGuard):
             raise PurchaseOrderGuardError(
                 '父行计价方式必须为 bundle_price',
                 field_name='parent_line_id', rule='PO_BUNDLE_PARENT_MODE')
-        parent_qty = _num(parent.get('qty'))
-        child_qty = _num(data.get('qty'))
+        parent_qty = as_float(parent.get('qty'))
+        child_qty = as_float(data.get('qty'))
         if parent_qty is not None and child_qty is not None and child_qty > parent_qty:
             raise PurchaseOrderGuardError(
                 '子行数量不得超过父行数量',
@@ -550,9 +542,9 @@ class PurchaseOrderGuardService(ServiceGuard):
             raise PurchaseOrderGuardError(
                 '到货计划行必须填写承诺日期',
                 field_name='promised_date', rule='PO_SCHEDULE_DATE_REQUIRED')
-        promised_qty = _num(data.get('promised_qty'))
-        promised_amount = _num(data.get('promised_amount'))
-        promised_percent = _num(data.get('promised_percent'))
+        promised_qty = as_float(data.get('promised_qty'))
+        promised_amount = as_float(data.get('promised_amount'))
+        promised_percent = as_float(data.get('promised_percent'))
         # G-11：承诺值按订单行口径必填（qty 数量 / amount 金额 / percent 比例）
         basis = self._line_progress_basis(line_id)
         if basis == 'amount':
@@ -601,7 +593,7 @@ class PurchaseOrderGuardService(ServiceGuard):
         if old.get('id'):
             consumed = self._billing_consumed([old.get('id')])
             if basis == 'amount':
-                unit_price = _num((line or {}).get('unit_price')) or 0.0
+                unit_price = as_float((line or {}).get('unit_price')) or 0.0
                 if consumed * unit_price > promised_amount + 1e-4:
                     raise PurchaseOrderGuardError(
                         '计划行已被供应商发票占用 {0}，承诺金额不得低于该消耗'.format(
@@ -670,8 +662,8 @@ class PurchaseOrderGuardService(ServiceGuard):
             "  FROM purchase_order_schedules "
             " WHERE line_id = ? AND status <> 'cancelled' AND id <> ?",
             [line.get('id'), current_id or -1])
-        total = _num(rows[0].get('total')) if rows else 0.0
-        line_qty = _num(line.get('qty')) or 0.0
+        total = as_float(rows[0].get('total')) if rows else 0.0
+        line_qty = as_float(line.get('qty')) or 0.0
         # 计划超量暂无容差参数：接入 CAP-30 统一求值器，显式口径 0（严格），语义不变
         cap = ToleranceResolver(self.ds).bounds(
             None, line_qty, direction='upper', overrides=0)
@@ -705,11 +697,11 @@ class PurchaseOrderGuardService(ServiceGuard):
             "  FROM purchase_order_schedules "
             " WHERE line_id = ? AND status <> 'cancelled' AND id <> ?",
             [line.get('id'), current_id or -1])
-        total = _num(rows[0].get('total')) if rows else 0.0
-        line_amount = _num(line.get('net_amount'))
+        total = as_float(rows[0].get('total')) if rows else 0.0
+        line_amount = as_float(line.get('net_amount'))
         if line_amount is None:
-            line_amount = ((_num(line.get('qty')) or 0.0)
-                           * (_num(line.get('unit_price')) or 0.0))
+            line_amount = ((as_float(line.get('qty')) or 0.0)
+                           * (as_float(line.get('unit_price')) or 0.0))
         if (total or 0.0) + promised_amount > line_amount + 1e-4:
             raise PurchaseOrderGuardError(
                 '计划行承诺金额合计 {0:.2f} 超过订单行金额 {1:.2f}'.format(
@@ -726,7 +718,7 @@ class PurchaseOrderGuardService(ServiceGuard):
             "  FROM purchase_order_schedules "
             " WHERE line_id = ? AND status <> 'cancelled' AND id <> ?",
             [line.get('id'), current_id or -1])
-        total = _num(rows[0].get('total')) if rows else 0.0
+        total = as_float(rows[0].get('total')) if rows else 0.0
         if (total or 0.0) + promised_percent > 100 + 1e-4:
             raise PurchaseOrderGuardError(
                 '计划行承诺比例合计 {0:.2f}% 超过 100%'.format(
@@ -764,7 +756,7 @@ class PurchaseOrderGuardService(ServiceGuard):
             [line_id, current_id or -1])
         current = 0
         if rows:
-            current = int(_num(rows[0].get('max_no')) or 0)
+            current = int(as_float(rows[0].get('max_no')) or 0)
         return current + 1
 
     # ==================================================================
@@ -774,7 +766,7 @@ class PurchaseOrderGuardService(ServiceGuard):
                                   old_data: Optional[Dict[str, Any]] = None,
                                   is_create: bool = True) -> None:
         old = old_data or {}
-        qty = _num(data.get('qty'))
+        qty = as_float(data.get('qty'))
         if qty is None or qty <= 0:
             raise PurchaseOrderGuardError(
                 '分配数量必须大于 0',
@@ -912,7 +904,7 @@ class PurchaseOrderGuardService(ServiceGuard):
             '  FROM %s WHERE source_bo = ? AND pool = ? '
             '   AND source_id IN (%s)' % (DOC_FLOW_CONSUMED_VIEW, placeholders),
             [SOURCE_BO_SCHEDULE, POOL_BILLING] + ids)
-        return (_num(rows[0].get('total')) or 0.0) if rows else 0.0
+        return (as_float(rows[0].get('total')) or 0.0) if rows else 0.0
 
     def _billing_consumed_by_line(self, line_id: Any) -> float:
         if _is_blank(line_id):
@@ -934,7 +926,7 @@ class PurchaseOrderGuardService(ServiceGuard):
             "  AND name = ?", [DOC_FLOW_CONSUMED_VIEW]))
 
     def _validate_allocation_caps(self, data: Dict[str, Any], old: Dict[str, Any]) -> None:
-        qty = _num(data.get('qty')) or 0.0
+        qty = as_float(data.get('qty')) or 0.0
         current_id = old.get('id') or -1
         line_id = data.get('target_line_id')
         line = self._load_line(line_id)
@@ -943,8 +935,8 @@ class PurchaseOrderGuardService(ServiceGuard):
                 "SELECT COALESCE(SUM(qty), 0) AS total FROM demand_allocations "
                 " WHERE target_bo = 'purchase_order' AND target_line_id = ? "
                 "   AND status = 'active' AND id <> ?", [line_id, current_id])
-            total = _num(rows[0].get('total')) if rows else 0.0
-            line_qty = _num(line.get('qty')) or 0.0
+            total = as_float(rows[0].get('total')) if rows else 0.0
+            line_qty = as_float(line.get('qty')) or 0.0
             if (total or 0.0) + qty > line_qty:
                 raise PurchaseOrderGuardError(
                     '分配合计 {0} 超过采购行数量 {1}'.format((total or 0.0) + qty, line_qty),
@@ -956,7 +948,7 @@ class PurchaseOrderGuardService(ServiceGuard):
                 "SELECT COALESCE(SUM(qty), 0) AS total FROM demand_allocations "
                 " WHERE target_bo = 'purchase_order' AND target_schedule_id = ? "
                 "   AND status = 'active' AND id <> ?", [schedule_id, current_id])
-            total = _num(rows[0].get('total')) if rows else 0.0
+            total = as_float(rows[0].get('total')) if rows else 0.0
             schedules = self._query(
                 'SELECT line_id, promised_qty FROM purchase_order_schedules WHERE id = ?',
                 [schedule_id])
@@ -966,7 +958,7 @@ class PurchaseOrderGuardService(ServiceGuard):
                         '分配的计划行与采购行不匹配',
                         field_name='target_schedule_id',
                         rule='PO_ALLOCATION_SCHEDULE_MISMATCH')
-                promised = _num(schedules[0].get('promised_qty')) or 0.0
+                promised = as_float(schedules[0].get('promised_qty')) or 0.0
                 if (total or 0.0) + qty > promised:
                     raise PurchaseOrderGuardError(
                         '分配合计 {0} 超过计划行承诺数量 {1}'.format(
@@ -981,7 +973,7 @@ class PurchaseOrderGuardService(ServiceGuard):
                 " WHERE demand_bo = ? AND demand_line_id = ? AND status = 'active' "
                 '   AND id <> ?',
                 [data.get('demand_bo'), data.get('demand_line_id'), current_id])
-            total = _num(rows[0].get('total')) if rows else 0.0
+            total = as_float(rows[0].get('total')) if rows else 0.0
             if (total or 0.0) + qty > demand_qty:
                 raise PurchaseOrderGuardError(
                     '同一需求行的分配合计超过需求数量 {0}'.format(demand_qty),
@@ -998,7 +990,7 @@ class PurchaseOrderGuardService(ServiceGuard):
                                   [demand_line_id])
         if not rows:
             return None
-        return _num(rows[0].get('qty'))
+        return as_float(rows[0].get('qty'))
 
     def reverse_allocations(self, line_id: Any = None, schedule_id: Any = None) -> int:
         """R-PO-10：行 / 计划行取消 → 其 active 分配置 reversed 并写 reversed_at。"""

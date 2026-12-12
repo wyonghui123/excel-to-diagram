@@ -40,16 +40,13 @@ from meta.core.asset_rule_params import (  # noqa: E402
     PARAM_PRODUCTION_TOLERANCE_MODE,
     PARAMETERS,
 )
+from meta.core.coercion import now_str as _now, now_str
 
 MIGRATION_CODES = (
     PARAM_PRODUCTION_TOLERANCE_MODE,
     PARAM_PRODUCTION_SEQUENCE_ENFORCEMENT,
     PARAM_PRODUCTION_MEASUREMENT_ENFORCED,
 )
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
@@ -67,7 +64,7 @@ def _target(code: str):
 
 def _do_parameters(conn: sqlite3.Connection, code: str) -> None:
     name, domain, value_type, default_value, desc = _target(code)[1:]
-    now = _now()
+    now = now_str()
     row = conn.execute(
         'SELECT id FROM control_parameter_defs WHERE tenant_id=? AND code=?',
         (TENANT_ID, code)).fetchone()
@@ -88,7 +85,7 @@ def _do_parameters(conn: sqlite3.Connection, code: str) -> None:
 
 def _do_parameter_values(conn: sqlite3.Connection, code: str) -> None:
     default_value = _target(code)[4]
-    now = _now()
+    now = now_str()
     row = conn.execute(
         'SELECT id FROM control_parameter_defs WHERE tenant_id=? AND code=?',
         (TENANT_ID, code)).fetchone()

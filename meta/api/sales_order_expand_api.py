@@ -37,6 +37,7 @@ from meta.services.sales_order_expand_service import (
     SalesOrderExpandError,
     SalesOrderExpandService,
 )
+from meta.core.coercion import is_blank as _is_blank, is_blank
 
 logger = logging.getLogger(__name__)
 
@@ -82,13 +83,9 @@ def _json_body() -> Dict[str, Any]:
     return body if isinstance(body, dict) else {}
 
 
-def _is_blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and value.strip() == "")
-
-
 def _opt_int(body: Dict[str, Any], key: str, default: int) -> int:
     value = body.get(key)
-    if _is_blank(value):
+    if is_blank(value):
         return default
     if isinstance(value, bool):
         raise _ParamError(f'{key} 必须为整数')

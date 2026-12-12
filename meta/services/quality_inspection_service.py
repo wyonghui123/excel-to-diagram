@@ -29,6 +29,7 @@ from meta.services.quality_rollup import (
     recompute_batch_quality,
     set_batch_serials_status,
 )
+from meta.core.coercion import now_str as _now, today_str as _today, now_str, today_str
 
 logger = logging.getLogger(__name__)
 
@@ -68,14 +69,6 @@ PLAN_COLUMNS = (
     'supplier_id', 'supplier_site_id', 'priority', 'version', 'status',
     'approved_scope_key',
 )
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
-def _today() -> str:
-    return date.today().isoformat()
 
 
 def _exec(conn: Any, sql: str, params: Sequence = ()) -> Any:
@@ -166,7 +159,7 @@ class QualityInspectionService:
     @staticmethod
     def _next_no(conn: Any, table: str, field: str, prefix: str,
                  business_date: str) -> str:
-        month = str(business_date or _today())[:7].replace('-', '')
+        month = str(business_date or today_str())[:7].replace('-', '')
         like = '{0}-{1}-%'.format(prefix, month)
         row = _row(conn,
                    'SELECT {0} FROM {1} WHERE {0} LIKE ? ORDER BY {0} DESC LIMIT 1'
@@ -210,7 +203,7 @@ class QualityInspectionService:
                      on_date: Optional[str] = None) -> Optional[dict]:
         """按组织+物料/类别+供应商匹配已批准计划；返回最佳命中或 None。"""
         if on_date is None:
-            on_date = _today()
+            on_date = today_str()
         rows = _rows(
             self.conn,
             'SELECT %s FROM inspection_plans '
@@ -458,7 +451,7 @@ class QualityInspectionService:
                 and str(serial_disposition_mode or 'lot') == 'lot':
             # lot 处置：批次级检验同时冻结批内序列
             set_batch_serials_status(self.conn, batch_id, 'inspection')
-        business_date = str(inspection_date or _today())[:10]
+        business_date = str(inspection_date or today_str())[:10]
         inspection_no = self._next_no(self.conn, 'inspections', 'inspection_no',
                                       'QIN', business_date)
         if not source_key:
@@ -466,7 +459,7 @@ class QualityInspectionService:
 
         plan = dict(snapshot or {})
         plan_id = plan.get('plan_id')
-        now = _now()
+        now = now_str()
         # 生产环境 conn 为 DataSource（API / ReceiptService 传入），走平台审计；
         # 单测夹具传裸 sqlite 连接，不具备审计写入能力（AuditService 需 DataSource）。
         audit_enabled = hasattr(self.conn, 'insert')
@@ -767,7 +760,7 @@ class QualityInspectionService:
         target_status = 'unrestricted' if code in decision.RELEASING_DISPOSITIONS \
             else 'blocked'
         self._apply_material_status(inspection, target_status)
-        now = _now()
+        now = now_str()
         final_status = 'accepted' if result == 'pass' else 'rejected'
         # [P4-0] 状态写入统一走 apply_state（目标状态来自声明）
         self._apply_transition(
@@ -863,7 +856,7 @@ class QualityInspectionService:
                 'status')
         # [P4-0] 状态写入统一走 apply_state（目标状态来自声明）
         self._apply_transition('start', inspection,
-                               extra_sets={'started_at': _now()})
+                               extra_sets={'started_at': now_str()})
         return {'status': 'in_progress'}
 
     def cancel(self, inspection_id, reason=None, user_id=None) -> dict:
@@ -893,7 +886,7 @@ class QualityInspectionService:
         # [P4-0] 状态写入统一走 apply_state（目标状态来自声明）
         self._apply_transition(
             'cancel', inspection,
-            extra_sets={'disposition_note': reason, 'ended_at': _now(),
+            extra_sets={'disposition_note': reason, 'ended_at': now_str(),
                         'active_scope_key': None})
         return {'status': 'cancelled',
                 'quality_status_restored': before}
@@ -972,7 +965,7 @@ class QualityInspectionService:
             self._apply_plan_transition(
                 'approve', plan,
                 extra_sets={'approved_scope_key': scope_key,
-                            'approved_at': _now(), 'approved_by': user_id,
+                            'approved_at': now_str(), 'approved_by': user_id,
                             'version': version})
         except sqlite3.IntegrityError:
             raise QualityError(

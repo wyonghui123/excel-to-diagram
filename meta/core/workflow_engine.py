@@ -41,6 +41,7 @@ from meta.core.task_schema import (
 from meta.core.task_state_machine import TransitionContext, require_transition
 from meta.core.workflow_definition import incoming_edges, parse_ref_expr
 from meta.core.workflow_store import load_definition
+from meta.core.coercion import now_iso as _now_iso, now_iso
 
 #: Run 派生状态口径（非 DB 列）
 RUN_STATUSES = ("empty", "pending", "in_progress", "done", "failed")
@@ -109,10 +110,6 @@ _TASK_JSON = (
 
 class WorkflowEngineError(RuntimeError):
     """Run 实例化 / 推进失败。"""
-
-
-def _now_iso() -> str:
-    return datetime.now().isoformat(timespec="seconds")
 
 
 def _json_text(value: Any) -> Optional[str]:
@@ -255,7 +252,7 @@ def start_run(
             f"Workflow '{workflow_key}' v{workflow['version']} 无节点，无法实例化")
 
     run_id = uuid.uuid4().hex
-    ts = _now_iso()
+    ts = now_iso()
     node_to_task = {node["node_id"]: uuid.uuid4().hex for node in nodes}
     incoming = incoming_edges(nodes, edges)
     snapshot = _deep_copy({"workflow": workflow, "nodes": nodes, "edges": edges})
@@ -466,14 +463,14 @@ def _promote_pending_tasks(data_source, tasks: List[Dict[str, Any]], *,
                     f"UPDATE {TASK_TABLE} SET status = ?, "
                     "started_at = COALESCE(started_at, ?), "
                     "updated_at = ? WHERE id = ? AND status = ?",
-                    ("ready", _now_iso(), _now_iso(), task["id"], "pending"),
+                    ("ready", now_iso(), now_iso(), task["id"], "pending"),
                 )
             else:
                 cursor = data_source.execute(
                     f"UPDATE {TASK_TABLE} SET status = ?, inputs = ?, "
                     "started_at = COALESCE(started_at, ?), "
                     "updated_at = ? WHERE id = ? AND status = ?",
-                    ("ready", inputs_text, _now_iso(), _now_iso(),
+                    ("ready", inputs_text, now_iso(), now_iso(),
                      task["id"], "pending"),
                 )
             if cursor.rowcount == 0:      # 并发下已被提升 → 视为已推进
@@ -592,7 +589,7 @@ def skip_task(
     require_transition("ready", "skipped", TransitionContext(
         edge_condition_satisfied=False, actor=actor, actor_kind=actor_kind))
 
-    ts = _now_iso()
+    ts = now_iso()
     with data_source.transaction():
         cursor = data_source.execute(
             f"UPDATE {TASK_TABLE} SET status = ?, finished_at = COALESCE(finished_at, ?), "
@@ -742,7 +739,7 @@ def compensate_task(
     task_inputs = action_config.get("params") if action_config else None
 
     new_id = uuid.uuid4().hex
-    ts = _now_iso()
+    ts = now_iso()
     with data_source.transaction():
         comp_columns = _tenant_scoped_columns(
             data_source, TASK_TABLE, _TASK_COLUMNS)

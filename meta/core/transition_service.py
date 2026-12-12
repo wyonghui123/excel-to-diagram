@@ -26,6 +26,7 @@ from meta.core.transition_engine import (
     load_transitions,
     select_transition,
 )
+from meta.core.coercion import now_str as _now, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -48,10 +49,6 @@ class TransitionConflict(RuntimeError):
         self.action = action
         self.from_state = '' if from_state is None else str(from_state)
         self.to_state = '' if to_state is None else str(to_state)
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 class TransitionService:
@@ -132,7 +129,7 @@ class TransitionService:
         params: list = [target]
         if self.updated_at_column:
             sets.append('{0} = ?'.format(self.updated_at_column))
-            params.append(_now())
+            params.append(now_str())
         for column, value in (extra_sets or {}).items():
             sets.append('{0} = ?'.format(column))
             params.append(value)

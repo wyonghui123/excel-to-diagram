@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.action_kernel import inject_user_context
 from meta.core.doc_flow_attach import attach_edge
 from meta.core.line_items import LineItems
+from meta.core.coercion import today_str as _today, today_str
 
 logger = logging.getLogger(__name__)
 
@@ -327,7 +328,7 @@ class RequisitionToPoService:
                                   'INVALID_ARGUMENT')
         data = {
             'order_date': header.get('order_date') or requisition.get('need_date')
-            or _today(),
+            or today_str(),
             'supplier_party_id': supplier_id,
             'document_type_id': header.get('document_type_id')
             or self._default_header_type_id(),
@@ -425,11 +426,6 @@ class RequisitionToPoService:
         if new_id is None:
             raise ConversionError('BO 框架未回传新记录 id', 'CREATE_RESULT_MISSING_ID')
         return new_id
-
-
-def _today() -> str:
-    from datetime import date
-    return date.today().isoformat()
 
 
 # ---------------------------------------------------------------------- action

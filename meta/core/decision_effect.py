@@ -34,6 +34,7 @@ import json
 import logging
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
+from meta.core.coercion import now_iso as _now_iso, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -149,10 +150,6 @@ def _load_json(text: Any, fallback: Any) -> Any:
         return fallback
 
 
-def _now_iso() -> str:
-    return datetime.now().isoformat(timespec="seconds")
-
-
 _TASK_COLUMNS = (
     "id", "type", "status", "inputs", "outputs", "attempt", "executor_config",
     "workflow_run_id", "trace_id", "agent_session_id", "doc_ref", "line_refs",
@@ -191,7 +188,7 @@ def _update_task(data_source, task_id: str, **columns: Any) -> None:
     if not sets:
         return
     sets.append("updated_at = ?")
-    params.extend([_now_iso(), str(task_id)])
+    params.extend([now_iso(), str(task_id)])
     data_source.execute(
         f"UPDATE {TASK_TABLE} SET {', '.join(sets)} WHERE id = ?", tuple(params)
     )
@@ -361,7 +358,7 @@ class DecisionEffectProtocol:
         }
         columns: Dict[str, Any] = {"status": target_state, "outputs": _json_text(outputs)}
         if target_state in ("done", "failed"):
-            columns["finished_at"] = _now_iso()
+            columns["finished_at"] = now_iso()
         if target_state == "failed":
             columns["fail_reason"] = f"审核拒绝（decision=reject）：{receipt.get(receipt_key)}"
         _update_task(data_source, task["id"], **columns)

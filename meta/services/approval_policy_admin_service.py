@@ -20,6 +20,7 @@ from meta.core.approval_meta_loader import get_approval_meta
 from meta.core.models import registry
 from meta.core.rule_predicate import OPERATOR_ALIASES, normalize_operator
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import now_str as _now, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -47,10 +48,6 @@ OPERATORS: Tuple[str, ...] = tuple(sorted(set(OPERATOR_ALIASES.values())))
 # ----------------------------------------------------------------------
 # 小工具
 # ----------------------------------------------------------------------
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
 def _int(value: Any, default: Optional[int] = None, label: str = '') -> Optional[int]:
     if _blank(value):
         return default
@@ -361,7 +358,7 @@ def save_policy(ds, payload: Dict[str, Any], *, policy_id: Optional[int] = None,
     if dup:
         raise ValueError('策略编码 %s 已存在' % header['code'])
 
-    now = _now()
+    now = now_str()
     ds.begin_transaction()
     try:
         if policy_id is None:

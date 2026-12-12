@@ -28,6 +28,7 @@ import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
+from meta.core.coercion import now_str as _now, now_str
 
 SIGNAL_TABLE = 'device_signal_mappings'
 EVENT_TABLE = 'device_events'
@@ -192,10 +193,6 @@ MENUS = (
 )
 
 
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
 def _bootstrap() -> None:
     root = Path(__file__).resolve().parents[2]
     if str(root) not in sys.path:
@@ -280,7 +277,7 @@ def _ensure_type(conn: sqlite3.Connection, type_id: str, name: str) -> None:
     conn.execute(
         'INSERT INTO enum_types (id, name, category, mutability, created_at) '
         "VALUES (?, ?, 'business', 'extensible', ?)",
-        (type_id, name, _now()))
+        (type_id, name, now_str()))
     print('  - [NEW] 枚举类型 %s' % type_id)
 
 
@@ -294,7 +291,7 @@ def _ensure_values(conn: sqlite3.Connection, type_id: str, values) -> None:
         conn.execute(
             'INSERT INTO enum_values (enum_type_id, code, name, sort_order, '
             'is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)',
-            (type_id, code, name, order, _now()))
+            (type_id, code, name, order, now_str()))
         print('  - [NEW] %s.%s' % (type_id, code))
 
 
@@ -312,7 +309,7 @@ def _ensure_scope_value(conn: sqlite3.Connection) -> None:
         conn.execute(
             'INSERT INTO enum_values (enum_type_id, code, name, sort_order, '
             'is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)',
-            (SCOPE_ENUM, code, name, int(row[0] or 0) + 1, _now()))
+            (SCOPE_ENUM, code, name, int(row[0] or 0) + 1, now_str()))
     except sqlite3.IntegrityError:
         print('  - [SKIP] %s.%s 并发已存在' % (SCOPE_ENUM, code))
         return
@@ -416,13 +413,13 @@ def _do_reason_codes(conn: sqlite3.Connection) -> None:
             'is_active, is_system, sort_order, created_at, updated_at) '
             "VALUES (?, ?, ?, ?, 1, 0, ?, ?, ?)",
             (REASON_SCOPE, code, name, REASON_CATEGORY, sort_order,
-             _now(), _now()))
+             now_str(), now_str()))
         print('  - [NEW] %s.%s %s' % (REASON_SCOPE, code, name))
 
     updated = conn.execute(
         "UPDATE reason_codes SET is_system = 1, updated_at = ? "
         "WHERE scope = 'equipment' AND code = ?",
-        (_now(), UNATTRIBUTED_CODE)).rowcount
+        (now_str(), UNATTRIBUTED_CODE)).rowcount
     print('  - [%s] UNATTRIBUTED.is_system=1（%d 行）'
           % ('SYNC' if updated else 'SKIP', updated))
 
@@ -442,7 +439,7 @@ def _do_numbering(conn: sqlite3.Connection) -> None:
         (NUMBERING_CODE, NUMBERING_NAME, NUMBERING_PATTERN,
          NUMBERING_DATE_FIELD,
          '自动化任务编号（声明真源 meta/schemas/automation_task.yaml seeds.numbering）',
-         _now()))
+         now_str()))
     print('  - [NEW] 编号序列 %s（%s）' % (NUMBERING_CODE, NUMBERING_PATTERN))
 
 

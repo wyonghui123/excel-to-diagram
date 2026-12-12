@@ -8,6 +8,7 @@
 """
 
 from typing import Any, Callable, Iterable, Mapping, Optional
+from meta.core.coercion import is_blank as _is_blank, is_blank
 
 
 class TransformError(ValueError):
@@ -19,10 +20,6 @@ class TransformError(ValueError):
         self.message = message
         self.rule = rule
         self.field = field
-
-
-def _is_blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and value.strip() == '')
 
 
 def transform(src: Mapping[str, Any],
@@ -63,7 +60,7 @@ def transform(src: Mapping[str, Any],
         data.update(overrides)
     if required:
         for field in required:
-            if _is_blank(data.get(field)):
+            if is_blank(data.get(field)):
                 if error_factory is not None:
                     raise error_factory(field)
                 raise TransformError('缺少必填字段 %s' % field, field=field)

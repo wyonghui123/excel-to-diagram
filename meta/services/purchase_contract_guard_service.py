@@ -35,6 +35,7 @@ from meta.core.service_guard_base import DomainGuardError, ServiceGuard
 from meta.services.default_resolvers import apply_grouped_defaults, diff_defaults
 from meta.services.purchase_pricing_service import tier_unit_price
 from meta.core.guard_support import is_blank as _is_blank, as_status as _status
+from meta.core.coercion import as_float as _num, as_float
 
 logger = logging.getLogger(__name__)
 
@@ -106,17 +107,8 @@ _FROZEN_ALLOWED_FIELDS = {
 # --------------------------------------------------------------------- utils
 
 
-def _num(value: Any) -> Optional[float]:
-    if _is_blank(value):
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def _to_float(value: Any, default: float = 0.0) -> float:
-    number = _num(value)
+    number = as_float(value)
     return default if number is None else number
 
 
@@ -471,8 +463,8 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
                    else '关闭'),
                 field_name='contract_line_id', rule='G-PC-10')
 
-        planned = _num(merged.get('planned_qty'))
-        ratio = _num(merged.get('ratio_percent'))
+        planned = as_float(merged.get('planned_qty'))
+        ratio = as_float(merged.get('ratio_percent'))
         if (planned is None) == (ratio is None):
             raise PurchaseContractGuardError(
                 '期次计划量与期次比例必须且只能填一个',
@@ -601,11 +593,11 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
         previous_to = None
         band_index = 0
         for rec in records:
-            lower = _num(rec.get('qty_from'))
+            lower = as_float(rec.get('qty_from'))
             if lower is None:
                 continue  # 平铺价记录不参与档位连续性校验
-            upper = _num(rec.get('qty_to'))
-            rate = _num(rec.get('rate'))
+            upper = as_float(rec.get('qty_to'))
+            rate = as_float(rec.get('rate'))
             if lower < 0:
                 raise PurchaseContractGuardError(
                     '价格阶梯档位下限不能为负（%g）' % lower,
@@ -946,7 +938,7 @@ class PurchaseContractGuardService(ContractGuardBase, ServiceGuard):
             return {}
         # 价格阶梯：入参 qty 非空且行挂 rate_table_id 时按档取价（手工价不覆盖）
         tier_price = None
-        order_qty = _num(data.get('qty'))
+        order_qty = as_float(data.get('qty'))
         rate_table_id = line.get('rate_table_id')
         if not _is_blank(rate_table_id) and order_qty is not None and order_qty > 0 \
                 and _is_blank(data.get('unit_price')):

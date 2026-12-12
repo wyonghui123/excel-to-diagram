@@ -25,6 +25,7 @@ from meta.core.fulfillment_source_profile import (
 )
 from meta.core.sql_columns import existing_columns, filter_columns
 from meta.core.guard_support import is_empty as _blank
+from meta.core.coercion import now_str as _now, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -54,10 +55,6 @@ class FulfillmentOrderError(ValueError):
         self.field_name = field_name
         self.rule = rule
         self.details = details or {}
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 class FulfillmentOrderService:
@@ -99,7 +96,7 @@ class FulfillmentOrderService:
 
         source = self._resolve_source(payload, order_id, str(fulfillment_type))
 
-        now = _now()
+        now = now_str()
         fulfillment_no = payload.get('fulfillment_no') \
             or self._allocate_fulfillment_no(payload, planned_date, now)
         status = payload.get('status') or STATUS_DRAFT

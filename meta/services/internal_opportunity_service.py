@@ -17,7 +17,7 @@
 """
 import json
 import uuid
-from datetime import date, datetime
+from datetime import date
 from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.event_names import (
@@ -35,6 +35,7 @@ from meta.services.external_worker_account_service import (
     _tenant_scoped_execute,
     _tenant_scoped_query,
 )
+from meta.core.coercion import now_iso as _now, now_iso
 
 TABLE = 'internal_opportunities'
 SKILL_TABLE = 'person_skills'
@@ -59,10 +60,6 @@ class InternalOpportunityError(ValueError):
         super().__init__(message)
         self.code = code
         self.message = message
-
-
-def _now() -> str:
-    return datetime.now().isoformat(timespec='seconds')
 
 
 def _emit(ds, event_name: str, entity_id: int, payload: Dict[str, Any],
@@ -349,7 +346,7 @@ def create_opportunity(
     tenant = tenant_id or current_tenant_id()
     no = opportunity_no or 'OPP-%s-%s' % (
         opportunity_type, uuid.uuid4().hex[:10])
-    now = _now()
+    now = now_iso()
 
     cursor = _tenant_scoped_execute(
         data_source,
@@ -388,7 +385,7 @@ def _transition(data_source, opportunity: Dict[str, Any], *,
                 from_status: str, to_status: str,
                 timestamp_column: str, remark: Optional[str],
                 actor: str) -> None:
-    now = _now()
+    now = now_iso()
     cursor = _tenant_scoped_execute(
         data_source,
         'UPDATE internal_opportunities SET status = ?, %s = ?, '

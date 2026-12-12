@@ -9,24 +9,11 @@
 """
 
 from typing import Any, Callable, Dict, Iterable, List, Optional
+from meta.core.coercion import as_float, as_int
 
 
 def _to_int(value: Any) -> int:
-    if value is None or value == '':
-        return 0
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 0
-
-
-def _to_float(value: Any) -> Optional[float]:
-    if value is None or value == '':
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
+    return as_int(value, default=0)
 
 
 def build_summary(header: Dict[str, Any], *, idempotent: bool,
@@ -41,7 +28,7 @@ def build_summary(header: Dict[str, Any], *, idempotent: bool,
     number: 数值转换器，缺省保留 None 的 float 转换；
     lines: 非 None 时追加 line_count / lines。
     """
-    convert = number or _to_float
+    convert = number or as_float
     data: Dict[str, Any] = {
         'id': _to_int(header.get('id')),
         doc_no_field: header.get(doc_no_field),

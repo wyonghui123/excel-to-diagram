@@ -33,10 +33,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from meta.core.asset_rule_params import LEGACY_PARAM_CODES, PARAMETERS  # noqa: E402
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+from meta.core.coercion import now_str as _now, now_str
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
@@ -67,7 +64,7 @@ def _do_cleanup_legacy(conn: sqlite3.Connection) -> None:
 def _do_parameters(conn: sqlite3.Connection) -> None:
     if not _table_exists(conn, 'control_parameter_defs'):
         raise RuntimeError('control_parameter_defs 不存在')
-    now = _now()
+    now = now_str()
     for code, name, domain, value_type, default_value, desc in PARAMETERS:
         row = conn.execute(
             'SELECT id FROM control_parameter_defs WHERE tenant_id=? AND code=?',
@@ -90,7 +87,7 @@ def _do_parameters(conn: sqlite3.Connection) -> None:
 def _do_parameter_values(conn: sqlite3.Connection) -> None:
     if not _table_exists(conn, 'control_parameter_values'):
         raise RuntimeError('control_parameter_values 不存在')
-    now = _now()
+    now = now_str()
     for code, _name, _domain, _vt, default_value, _desc in PARAMETERS:
         row = conn.execute(
             'SELECT id FROM control_parameter_defs WHERE tenant_id=? AND code=?',

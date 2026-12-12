@@ -17,12 +17,9 @@
 
 import logging
 from typing import Any, Dict, Optional
+from meta.core.coercion import is_blank as _is_blank, is_blank
 
 logger = logging.getLogger(__name__)
-
-
-def _is_blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def _to_float(value: Any, default: float = 0.0) -> float:
@@ -80,7 +77,7 @@ class ContractGuardBase:
 
     def _edge_qty(self, contract_line_id: Any, line_id: Any) -> float:
         """当前订单行已写入的净边量（用于超量校验排除自身）。"""
-        if _is_blank(line_id):
+        if is_blank(line_id):
             return 0.0
         try:
             rows = self.ds.query(
@@ -99,7 +96,7 @@ class ContractGuardBase:
 
     def _edge_amount(self, contract_line_id: Any, line_id: Any) -> float:
         """当前订单行已写入的净边金额（用于金额超限校验排除自身）。"""
-        if _is_blank(line_id):
+        if is_blank(line_id):
             return 0.0
         try:
             rows = self.ds.query(
@@ -127,7 +124,7 @@ class ContractGuardBase:
         """
         line = dict(old_data or {})
         line.update(data or {})
-        if _is_blank(line.get('unit_price')):
+        if is_blank(line.get('unit_price')):
             return 0.0
         try:
             values = self._preview_line_net(line)

@@ -48,6 +48,7 @@ from meta.services.inventory_guard_service import InventoryError
 from meta.services.serial_number_service import SerialNumberError, SerialNumberService
 from meta.services.trace_link_service import link_serial
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import as_float, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -133,15 +134,8 @@ class InventoryIssueError(ValueError):
         super().__init__('{0}: {1}'.format(code, message))
 
 
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
 def _num(value: Any) -> float:
-    try:
-        return float(value or 0)
-    except (TypeError, ValueError):
-        return 0.0
+    return as_float(value, default=0.0)
 
 
 def _day(value: Any) -> str:
@@ -471,7 +465,7 @@ class InventoryIssueService:
         if _blank(issue_no):
             issue_no = self._allocate_issue_no(self._header_type(),
                                                header.get('issue_date'))
-        now = _now()
+        now = now_str()
         with self.ds.transaction():
             self.ds.update(HEADER_TABLE, header['id'], {
                 'status': STATUS_SUBMITTED,
@@ -491,7 +485,7 @@ class InventoryIssueService:
         if status == STATUS_APPROVED:
             return self._summary(header, already=True)
         self._guard_state(header, (STATUS_SUBMITTED,), 'approve')
-        now = _now()
+        now = now_str()
         with self.ds.transaction():
             self.ds.update(HEADER_TABLE, header['id'], {
                 'status': STATUS_APPROVED,
@@ -511,7 +505,7 @@ class InventoryIssueService:
         if status == STATUS_CLOSED:
             return self._summary(header, already=True)
         self._guard_state(header, (STATUS_ISSUED,), 'close')
-        now = _now()
+        now = now_str()
         with self.ds.transaction():
             self.ds.update(HEADER_TABLE, header['id'], {
                 'status': STATUS_CLOSED,
@@ -537,7 +531,7 @@ class InventoryIssueService:
                 '出库单 {0} 已出库 / 已终态，不能取消'.format(
                     header.get('issue_no') or header.get('id')),
                 {'status': status})
-        now = _now()
+        now = now_str()
         with self.ds.transaction():
             self.ds.update(HEADER_TABLE, header['id'], {
                 'status': STATUS_CANCELLED,
@@ -584,7 +578,7 @@ class InventoryIssueService:
         normalized = self._guard_lines(header, lines)
         event_key = next_event_key(
             self.ds, doc_type=ENTITY, doc_id=header['id'], stage='issue')
-        now = _now()
+        now = now_str()
         try:
             with self.ds.transaction():
                 result = post_stage(
@@ -678,7 +672,7 @@ class InventoryIssueService:
         line = item['line']
         if not int(item['item'].get('serial_tracked') or 0):
             return
-        now = _now()
+        now = now_str()
         for link in self._line_serial_links(line.get('id')):
             serial = self._get_serial(link.get('serial_id'))
             self.ds.insert(SERIAL_TXN_TABLE, {
@@ -858,7 +852,7 @@ class InventoryIssueService:
                     'issue_no': existing[0].get('issue_no'), 'replay': True}
         header = self._get_header(issue_id)
         lines = self._get_lines(header['id'])
-        now = _now()
+        now = now_str()
         red_no = issue_no or self._allocate_issue_no(
             self._header_type(), issue_date or _day(date.today()))
         if _blank(red_no):

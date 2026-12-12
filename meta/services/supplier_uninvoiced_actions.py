@@ -18,7 +18,7 @@
 
 import logging
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 from meta.core.action_kernel import inject_user_context
 from meta.core.meta_repository import MetaRepository
@@ -35,6 +35,7 @@ from meta.services.vendor_invoice_match_service import (
     VendorInvoiceMatchService,
 )
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import today_str as _today, today_str
 
 logger = logging.getLogger(__name__)
 
@@ -78,10 +79,6 @@ class SupplierUninvoicedInvoiceError(Exception):
         self.message = message
         self.code = code
         self.details = details or {}
-
-
-def _today():
-    return datetime.now().strftime('%Y-%m-%d')
 
 
 def _int_or_none(value):
@@ -162,7 +159,7 @@ class SupplierUninvoicedInvoiceGenerator:
                 '锚点缺少计价单价，请填写单价后重试', ERR_PRICE_REQUIRED,
                 {'source_object': source_object, 'source_line_id': anchor_id})
 
-        when = invoice_date or _today()
+        when = invoice_date or today_str()
         org_id = _int_or_none(row.get('tenant_id'))
         supplier_account_id = self._resolve_supplier_account(row)
         currency_code = row.get('currency_code')

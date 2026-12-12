@@ -21,6 +21,7 @@ from meta.core.case_kernel.executors import (
     register_case_executor,
     registered_action_codes,
 )
+from meta.core.coercion import now_str as _now, now_str
 
 CASE_TYPE_CODE = 'DELIVERY_DISCREPANCY'
 
@@ -32,10 +33,6 @@ CASE_QTY_INVALID = 'CASE_QTY_INVALID'
 CASE_QTY_EXCEEDED = 'CASE_QTY_EXCEEDED'
 
 SIDE_EFFECT_DELIVERY_CREATED = 'delivery_created'
-
-
-def _now() -> str:
-    return datetime.now().isoformat(sep=' ', timespec='seconds')
 
 
 def _first_row(data_source: Any, sql: str, params: list) -> Optional[Dict[str, Any]]:
@@ -160,7 +157,7 @@ class _DirectionDeliveryExecutor(_DeliveryExecutorBase):
         source_line = _load_source_line(ctx)
         doc_type, direction = self._doc_type_direction(source_delivery)
         qty = float(action.get('qty') or 0)
-        now = _now()
+        now = now_str()
 
         delivery_id = _insert_delivery(data_source, {
             'tenant_id': tenant_id,
@@ -288,7 +285,7 @@ class _BackorderCreateExecutor(_DeliveryExecutorBase):
         if existing:
             delivery_id = int(existing.get('id'))
         else:
-            now = _now()
+            now = now_str()
             delivery_id = _insert_delivery(data_source, {
                 'tenant_id': tenant_id,
                 'delivery_no': delivery_no,
@@ -348,7 +345,7 @@ class _BackorderCloseExecutor(_DeliveryExecutorBase):
             'UPDATE delivery_lines SET planned_qty = {0}, '
             "rejection_disposition = 'backorder_close', updated_at = ? "
             'WHERE id = ?'.format(planned_sql),
-            [_now(), source_line.get('id')])
+            [now_str(), source_line.get('id')])
         return CaseExecutionResult(
             external_ref='',
             result={'open_qty': 0},

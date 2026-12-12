@@ -26,11 +26,12 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from meta.core.task_sla import (
     ACTIVE_STAGES, ON_BREACH_ACTIONS, SLA_TABLE, evaluate_sla, list_slas,
 )
+from meta.core.coercion import now_iso as _now_iso, now_iso
 
 # 梯级（0 = 未升级；单调递增）
 RUNG_NONE = 0
@@ -48,10 +49,6 @@ RUNG_NAMES = {
 }
 
 DEFAULT_BREACH_ACTION = "notify"
-
-
-def _now_iso() -> str:
-    return datetime.now().isoformat(timespec="seconds")
 
 
 def resolve_rung(progress: Dict[str, Any]) -> int:
@@ -95,7 +92,7 @@ def _advance(data_source, sla: Dict[str, Any], rung: int, *, now: datetime) -> N
     assigns = ", ".join(f"{k} = ?" for k in sets)
     data_source.execute(
         f"UPDATE {SLA_TABLE} SET {assigns}, updated_at = ? WHERE id = ?",
-        tuple(list(sets.values()) + [_now_iso(), sla["id"]]),
+        tuple(list(sets.values()) + [now_iso(), sla["id"]]),
     )
 
 

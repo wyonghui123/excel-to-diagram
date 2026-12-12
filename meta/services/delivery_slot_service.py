@@ -14,6 +14,7 @@
 
 from datetime import datetime
 from typing import Any, Dict, Optional
+from meta.core.coercion import now_str as _now_text, now_str
 
 SLOT_TABLE = 'delivery_slots'
 
@@ -27,10 +28,6 @@ class DeliverySlotError(ValueError):
         self.field_name = field_name
         self.rule = rule
         self.details = details or {}
-
-
-def _now_text() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _parse_dt(value: Any) -> Optional[datetime]:
@@ -97,7 +94,7 @@ class DeliverySlotService:
             'UPDATE %s SET reserved_qty = reserved_qty + ?, updated_at = ? '
             'WHERE id = ? AND capacity > 0 AND reserved_qty + ? <= capacity'
             % SLOT_TABLE,
-            [amount, _now_text(), slot_id, amount])
+            [amount, now_str(), slot_id, amount])
         if int(getattr(cursor, 'rowcount', 0) or 0) != 1:
             current = self._require_slot(slot_id)
             capacity = int(current.get('capacity') or 0)
@@ -117,7 +114,7 @@ class DeliverySlotService:
         cursor = self.ds.execute(
             'UPDATE %s SET reserved_qty = reserved_qty - ?, updated_at = ? '
             'WHERE id = ? AND reserved_qty >= ?' % SLOT_TABLE,
-            [amount, _now_text(), slot_id, amount])
+            [amount, now_str(), slot_id, amount])
         if int(getattr(cursor, 'rowcount', 0) or 0) != 1:
             current = self._require_slot(slot_id)
             raise DeliverySlotError(

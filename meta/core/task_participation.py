@@ -19,6 +19,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from meta.core.models import (
     FieldType, IndexSource, MetaField, MetaIndex, MetaObject,
 )
+from meta.core.coercion import now_iso as _now_iso, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -115,10 +116,6 @@ def participation_tables_exist(data_source) -> Dict[str, bool]:
 # 写路径（事务由调用方持有）
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _now_iso() -> str:
-    return datetime.now().isoformat(timespec="seconds")
-
-
 def _require(value: str, field: str) -> str:
     text = str(value or "").strip()
     if not text:
@@ -135,7 +132,7 @@ def seed_participants(data_source, task_id: str, participants: Iterable[str], *,
     """
     if role not in ROLES:
         raise ParticipationError(f"未知参与角色: {role!r}")
-    ts = now or _now_iso()
+    ts = now or now_iso()
     added: List[str] = []
     for participant in [str(p) for p in (participants or []) if str(p or "")]:
         rows = data_source.execute(
@@ -162,7 +159,7 @@ def add_participation(data_source, task_id: str, participant: str, *,
     if role not in ROLES:
         raise ParticipationError(f"未知参与角色: {role!r}")
     participant = _require(participant, "participant")
-    ts = now or _now_iso()
+    ts = now or now_iso()
     rows = data_source.execute(
         f"SELECT id, outcome FROM {PARTICIPATION_TABLE} "
         "WHERE task_id = ? AND participant = ? ORDER BY id DESC LIMIT 1",
@@ -188,7 +185,7 @@ def mark_pending_transferred(data_source, task_id: str, *,
     `exclude` = 改派目标：其已有 pending 行保留并升为 transferred_in（见
     `upsert_transferred_in`），避免把新人的待决行误置为已转出。
     """
-    ts = now or _now_iso()
+    ts = now or now_iso()
     sql = (f"UPDATE {PARTICIPATION_TABLE} SET outcome = 'transferred', updated_at = ? "
            "WHERE task_id = ? AND outcome = 'pending'")
     params: List[Any] = [ts, str(task_id)]
@@ -204,7 +201,7 @@ def upsert_transferred_in(data_source, task_id: str, participant: str, *,
                           now: Optional[str] = None) -> None:
     """改派目标行：已有 pending 行则升为 `transferred_in`，否则新增一行 pending。"""
     participant = _require(participant, "participant")
-    ts = now or _now_iso()
+    ts = now or now_iso()
     rows = data_source.execute(
         f"SELECT id FROM {PARTICIPATION_TABLE} "
         "WHERE task_id = ? AND participant = ? AND outcome = 'pending' "
@@ -232,7 +229,7 @@ def record_outcome(data_source, task_id: str, participant: str, outcome: str, *,
     """给某参与人的 pending 行落结果；行已非 pending → 409 语义（ParticipationError）。"""
     if outcome not in ("accepted", "rejected", "skipped"):
         raise ParticipationError(f"未知决策结果: {outcome!r}")
-    ts = now or _now_iso()
+    ts = now or now_iso()
     rows = data_source.execute(
         f"SELECT id, outcome FROM {PARTICIPATION_TABLE} "
         "WHERE task_id = ? AND participant = ? ORDER BY id DESC LIMIT 1",
@@ -261,7 +258,7 @@ def skip_other_pending(data_source, task_id: str, *, exclude: Optional[str] = No
     `roles` 限定只跳过的角色（缺省 = 全部 pending）；阶段推进时只跳过投票角色，
     知会行保留 pending 以便收件箱只读展示。
     """
-    ts = now or _now_iso()
+    ts = now or now_iso()
     sql = (f"UPDATE {PARTICIPATION_TABLE} SET outcome = 'skipped', updated_at = ? "
            "WHERE task_id = ? AND outcome = 'pending'")
     params: List[Any] = [ts, str(task_id)]

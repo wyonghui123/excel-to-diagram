@@ -37,6 +37,7 @@ from meta.core.delivery.lifecycle import (
 )
 from meta.core.delivery.line_rules import add_quantity, assign_line_nos
 from meta.core.guard_support import is_blank as _blank, as_status as _status
+from meta.core.coercion import now_str as _now, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -75,10 +76,6 @@ class TransferShipmentError(ValueError):
         self.message = message
         self.field_name = field_name
         self.rule = rule
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _dec(value: Any, field_name: str = 'qty') -> Decimal:
@@ -205,7 +202,7 @@ class TransferShipmentService:
                            line.get('qty_shipped') or 0),
                         field_name='qty', rule='TRS_SHIP_QTY_EXCEEDED')
 
-            now = _now()
+            now = now_str()
             cursor = self.ds.execute(
                 'INSERT INTO %s (delivery_no, doc_type, direction, order_id, '
                 'order_no, from_location_id, to_location_id, planned_date, '
@@ -290,7 +287,7 @@ class TransferShipmentService:
                 header.get('transfer_order_id'), payload,
                 delivery_id=header['id'])
 
-            now = _now()
+            now = now_str()
             facts = delivery_facts(self.ds, header['id']) or {}
             fields = {
                 'shipped_at': (facts.get('shipped_at')
@@ -325,7 +322,7 @@ class TransferShipmentService:
                     '仅草稿态发货单可取消', field_name='status',
                     rule='TRS_STATE_INVALID')
 
-            now = _now()
+            now = now_str()
             if 'cancelled_at' in table_columns(self.ds, HEADER_TABLE):
                 try:
                     advance_milestone(

@@ -15,7 +15,7 @@ import logging
 import sqlite3
 from typing import Any, Dict, List, Optional
 
-from meta.core.coercion import is_blank, now_str
+from meta.core.coercion import is_blank, now_str, now_str as _now
 from meta.core.document_status import (
     DOC_TYPE_RECEIPT as DOC_RECEIPT,
     DOC_TYPE_SHIPMENT as DOC_SHIPMENT,
@@ -187,10 +187,6 @@ class SerialNumberError(Exception):
         self.rule = rule
 
 
-def _now() -> str:
-    return now_str()
-
-
 def _as_float(value: Any) -> float:
     try:
         return float(value or 0)
@@ -294,7 +290,7 @@ class SerialNumberService:
 
     def _insert_serial(self, data: Dict[str, Any], usage_status: str,
                        write_create_event: bool) -> Dict[str, Any]:
-        now = _now()
+        now = now_str()
         with self.ds.transaction():
             try:
                 cursor = self.ds.execute(
@@ -587,7 +583,7 @@ class SerialNumberService:
         event_key = 'receipt:%s:post' % header.get('id')
         inv_tx_id = self._find_inv_tx(event_key, line.get('id'))
         usage_location = line.get('putaway_location_id') or location_id
-        txn_date = header.get('actual_arrival_date') or _now()
+        txn_date = header.get('actual_arrival_date') or now_str()
         count = 0
         for link in links:
             self._receive_one(
@@ -612,7 +608,7 @@ class SerialNumberService:
             'AND doc_type = ? AND doc_id = ? AND line_id = ?' % _serial_tx_table(),
             [serial_id, TXN_RECEIVE, DOC_RECEIPT, header.get('id'),
              line.get('id')])
-        now = _now()
+        now = now_str()
         if not existing:
             usage_from = serial.get('usage_status')
             if usage_from not in (STATUS_DEFINED, STATUS_RETURNED,
@@ -696,7 +692,7 @@ class SerialNumberService:
         if inv_tx_id is None:
             inv_tx_id = self._find_inv_tx(
                 'receipt:%s:post' % header.get('id'), line.get('id'))
-        txn_date = header.get('actual_arrival_date') or _now()
+        txn_date = header.get('actual_arrival_date') or now_str()
         count = 0
         for link in links:
             serial = self._require_row(
@@ -713,7 +709,7 @@ class SerialNumberService:
                 % _serial_tx_table(),
                 [serial['id'], TXN_RETURN_VENDOR, DOC_RECEIPT,
                  header.get('id'), line.get('id')])
-            now = _now()
+            now = now_str()
             if not existing:
                 self._insert_txn(
                     serial['id'], TXN_RETURN_VENDOR, txn_date or now,
@@ -819,7 +815,7 @@ class SerialNumberService:
                     int(round(qty)), len(links)),
                 field_name='serial_no', rule='SERIAL_ISSUE_COUNT_MISMATCH')
 
-        txn_date = header.get('actual_ship_date') or _now()
+        txn_date = header.get('actual_ship_date') or now_str()
         # M0/FR-01：ship 事件必须落库存事务锚点，否则冲销按 txn 反查 0 行。
         # 调用方未传（直调 / 脚本）时按事件键兜底补锚（标准出库 / 在途发出）。
         if _blank(inv_tx_id):
@@ -859,7 +855,7 @@ class SerialNumberService:
                 % _serial_tx_table(),
                 [serial['id'], TXN_SHIP, DOC_SHIPMENT, header.get('id'),
                  line.get('id')])
-            now = _now()
+            now = now_str()
             if not existing and not shipped_by_doc:
                 self._insert_txn(
                     serial['id'], TXN_SHIP, txn_date or now,
@@ -951,7 +947,7 @@ class SerialNumberService:
             inv_tx_id = self._find_inv_tx(
                 'shipment:%s:return' % header.get('id'), line_id)
         txn_date = (header.get('actual_arrival_date')
-                    or header.get('actual_ship_date') or _now())
+                    or header.get('actual_ship_date') or now_str())
         count = 0
         for link in links:
             serial = self._require_row(_serial_table(), link.get('serial_id'),
@@ -971,7 +967,7 @@ class SerialNumberService:
                         serial.get('serial_no'), serial.get('usage_status')),
                     field_name='serial_no', rule='SERIAL_NOT_AVAILABLE')
             self._assert_return_origin(serial, header.get('id'), mode)
-            now = _now()
+            now = now_str()
             self._insert_txn(
                 serial['id'], 'return', txn_date or now,
                 inventory_transaction_id=inv_tx_id,
@@ -1043,7 +1039,7 @@ class SerialNumberService:
                     field_name='usage_status',
                     rule='SERIAL_STATUS_TRANSITION_INVALID')
         doc = dict(doc or {})
-        now = _now()
+        now = now_str()
         with self.ds.transaction():
             self._insert_txn(
                 serial_id, TXN_STATUS_CHANGE, now,
@@ -1088,7 +1084,7 @@ class SerialNumberService:
             self._assert_no_unlinked_serial_event(inventory_transaction_id)
             return {'inventory_transaction_id': inventory_transaction_id,
                     'reversed': 0}
-        now = _now()
+        now = now_str()
         reversed_count = 0
         with self.ds.transaction():
             for row in rows:
@@ -1227,7 +1223,7 @@ class SerialNumberService:
         doc = dict(doc or {})
         self._assert_quality_release(serial_id, current, to_quality,
                                      reason, doc)
-        now = _now()
+        now = now_str()
         with self.ds.transaction():
             self._insert_txn(
                 serial_id, TXN_STATUS_CHANGE, now,
@@ -1276,7 +1272,7 @@ class SerialNumberService:
                 field_name='serial_no',
                 rule='SERIAL_STATUS_TRANSITION_INVALID')
         doc = dict(doc or {})
-        now = _now()
+        now = now_str()
         origin = current
         with self.ds.transaction():
             if current in (STATUS_ISSUED, STATUS_SHIPPED):
@@ -1341,7 +1337,7 @@ class SerialNumberService:
                 if serial.get('usage_status') != STATUS_SHIPPED:
                     continue
                 self._insert_txn(
-                    serial_id, TXN_ADJUST, _now(),
+                    serial_id, TXN_ADJUST, now_str(),
                     org_from_id=serial.get('org_id'),
                     org_to_id=serial.get('org_id'),
                     location_from_id=serial.get('current_location_id'),
@@ -1379,7 +1375,7 @@ class SerialNumberService:
                         and int(old_location) == int(location_id):
                     continue
                 self._insert_txn(
-                    serial_id, TXN_ADJUST, _now(),
+                    serial_id, TXN_ADJUST, now_str(),
                     org_from_id=serial.get('org_id'),
                     org_to_id=serial.get('org_id'),
                     location_from_id=old_location,
@@ -1403,7 +1399,7 @@ class SerialNumberService:
                                     field_name='usage_status',
                                     rule='SERIAL_STATUS_INVALID')
         self._require_row(_serial_table(), serial_id, '序列号', 'SERIAL_NOT_FOUND')
-        now = _now()
+        now = now_str()
         columns = self._serial_columns()
         assigns = ['usage_status = ?', 'current_location_id = ?', 'batch_id = ?']
         params: List[Any] = [usage_status, location_id, batch_id]
@@ -1561,7 +1557,7 @@ class SerialNumberService:
         header = self._require_row(TRANSFER_TABLE, transfer_order_id, '调拨单',
                                    'SERIAL_TRANSFER_NOT_FOUND')
         org_id = header.get('from_org_id')
-        txn_date = txn_date or header.get('actual_ship_date') or _now()
+        txn_date = txn_date or header.get('actual_ship_date') or now_str()
         registered = 0
         with self.ds.transaction():
             for line_id, qty in (items or {}).items():
@@ -1597,7 +1593,7 @@ class SerialNumberService:
                     self.ds.execute(
                         'UPDATE %s SET usage_status = ?, current_location_id = NULL, '
                         'updated_at = ? WHERE id = ?' % _serial_table(),
-                        [STATUS_IN_TRANSIT, _now(), serial['id']])
+                        [STATUS_IN_TRANSIT, now_str(), serial['id']])
                     registered += 1
         return {'transfer_order_id': transfer_order_id,
                 'registered': registered}
@@ -1651,7 +1647,7 @@ class SerialNumberService:
                         target_org, serial.get('item_id'), rline.get('lot_no'))
                     inv_tx_id = self._find_inv_tx(
                         'receipt:%s:post' % receipt_id, rline.get('id'))
-                    now = _now()
+                    now = now_str()
                     self._insert_txn(
                         serial['id'], 'transfer_in', now,
                         inventory_transaction_id=inv_tx_id,
@@ -1782,7 +1778,7 @@ class SerialNumberService:
             % ADJ_LINE_TABLE, [adjustment_id])
         adj_type = header.get('adjustment_type')
         event_key = 'adjustment:%s' % header.get('adjustment_no')
-        txn_date = header.get('posting_date') or _now()
+        txn_date = header.get('posting_date') or now_str()
         org_id = header.get('org_id')
         registered = 0
         skipped = 0
@@ -1845,7 +1841,7 @@ class SerialNumberService:
                 line_id=line.get('id'), remark='调整单状态转移')
             self.ds.execute(
                 'UPDATE %s SET quality_status = ?, updated_at = ? WHERE id = ?'
-                % _serial_table(), [target, _now(), serial['id']])
+                % _serial_table(), [target, now_str(), serial['id']])
 
     def _apply_adjust_in(self, header: Dict[str, Any],
                          line: Dict[str, Any], serial: Dict[str, Any],
@@ -1864,7 +1860,7 @@ class SerialNumberService:
                 '序列号 %s 当前状态 %s 不可增加入库' % (
                     serial.get('serial_no'), serial.get('usage_status')),
                 field_name='serial_no', rule='SERIAL_NOT_AVAILABLE')
-        now = _now()
+        now = now_str()
         self._ensure_link(DOC_ADJUSTMENT, header.get('id'), line.get('id'),
                           serial['id'], 'in')
         self._insert_txn(
@@ -1907,7 +1903,7 @@ class SerialNumberService:
                 '序列号 %s 当前状态 %s 不可减少 / 报废' % (
                     serial.get('serial_no'), serial.get('usage_status')),
                 field_name='serial_no', rule='SERIAL_NOT_AVAILABLE')
-        now = _now()
+        now = now_str()
         self._ensure_link(DOC_ADJUSTMENT, header.get('id'), line.get('id'),
                           serial['id'], 'out')
         self._insert_txn(
@@ -1960,7 +1956,7 @@ class SerialNumberService:
             'SELECT * FROM %s WHERE count_id = ? ORDER BY line_no, id'
             % CNT_LINE_TABLE, [count_id])
         event_key = 'count:%s' % header.get('count_no')
-        txn_date = header.get('posting_date') or _now()
+        txn_date = header.get('posting_date') or now_str()
         org_id = header.get('org_id')
         registered = 0
         with self.ds.transaction():
@@ -2006,7 +2002,7 @@ class SerialNumberService:
                 '序列号 %s 当前状态 %s 不可盘盈入库' % (
                     serial.get('serial_no'), serial.get('usage_status')),
                 field_name='serial_no', rule='SERIAL_NOT_AVAILABLE')
-        now = _now()
+        now = now_str()
         self._ensure_link(DOC_COUNT, header.get('id'), line.get('id'),
                           serial['id'], 'in')
         self._insert_txn(
@@ -2048,7 +2044,7 @@ class SerialNumberService:
                 '序列号 %s 当前状态 %s 不可盘亏' % (
                     serial.get('serial_no'), serial.get('usage_status')),
                 field_name='serial_no', rule='SERIAL_NOT_AVAILABLE')
-        now = _now()
+        now = now_str()
         self._ensure_link(DOC_COUNT, header.get('id'), line.get('id'),
                           serial['id'], 'out')
         self._insert_txn(
@@ -2096,7 +2092,7 @@ class SerialNumberService:
         org_id = header.get('inventory_org_id') or header.get('org_id')
         location_id = header.get('deliver_to_location_id')
         txn_date = (header.get('actual_arrival_date')
-                    or header.get('receipt_date') or _now())
+                    or header.get('receipt_date') or now_str())
         lines = self.ds.query(
             'SELECT * FROM %s WHERE receipt_id = ? AND status <> ?'
             % _receipt_line_table(), [receipt_id, 'cancelled'])
@@ -2132,7 +2128,7 @@ class SerialNumberService:
             'ORDER BY id' % _serial_tx_table(),
             [TXN_RECEIVE, 'issue', DOC_RECEIPT, receipt_id,
              DOC_WORK_ORDER, work_order_id])
-        now = _now()
+        now = now_str()
         reverted = 0
         with self.ds.transaction():
             for event in events:
@@ -2298,7 +2294,7 @@ class SerialNumberService:
 
         inv_tx_id = self._find_inv_tx(event_key, line.get('id')) \
             if event_key else None
-        now = _now()
+        now = now_str()
         produced: List[Dict[str, Any]] = []
         for link in links:
             serial = self._require_row(_serial_table(), link.get('serial_id'),
@@ -2374,7 +2370,7 @@ class SerialNumberService:
              component.get('id')])
         if existing:
             return False
-        now = _now()
+        now = now_str()
         self._insert_txn(
             serial['id'], 'issue', txn_date,
             org_from_id=org_id, org_to_id=org_id,
@@ -2490,7 +2486,7 @@ class SerialNumberService:
             'quality_status': quality_status,
             'source_doc_type': source_doc_type or (
                 'receipt' if header.get('receipt_no') else 'shipment'),
-            'source_doc_id': header.get('id'), 'received_at': _now(),
+            'source_doc_id': header.get('id'), 'received_at': now_str(),
             'remark': '过账快捷录入建档'})
 
     def _line_serials(self, line: Dict[str, Any], doc_type: str, qty: Any,
@@ -2638,7 +2634,7 @@ class SerialNumberService:
             columns.append(key)
             values.append(fields.get(key))
         columns.append('created_at')
-        values.append(_now())
+        values.append(now_str())
         try:
             cursor = self.ds.execute(
                 'INSERT INTO %s (%s) VALUES (%s)' % (

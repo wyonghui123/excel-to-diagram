@@ -26,6 +26,7 @@ from meta.core.lookup_sequence_validator import normalize_steps
 from meta.core.lookup_resolver import ResolutionError
 from meta.core.rounding import round_by_mode
 from meta.services.pricing_service import PricingError, PricingService
+from meta.core.coercion import as_float as _num, as_float
 
 logger = logging.getLogger(__name__)
 
@@ -53,15 +54,6 @@ def _date_key(value: Any) -> Optional[str]:
         return value.strftime('%Y-%m-%d')
     text = str(value).strip()
     return text[:10] if text else None
-
-
-def _num(value: Any) -> Optional[float]:
-    if value is None or value == '':
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 class PricingDeterminationService:
@@ -281,7 +273,7 @@ class PricingDeterminationService:
              "amount": float|None,
              "trace": {...}}
         """
-        qty_num = _num(qty)
+        qty_num = as_float(qty)
         if qty_num is None or qty_num <= 0:
             return self._failed(REASON_ZERO_QTY)
         if item_id is None:
@@ -296,7 +288,7 @@ class PricingDeterminationService:
         )
         if (not resolved['matched']
                 and resolved['reason'] == REASON_CURRENCY_MISMATCH
-                and _num(exchange_rate) is not None):
+                and as_float(exchange_rate) is not None):
             # 币种不符但有可折算汇率：按「允许折算」重解析，照常拿到价目表
             resolved = self.resolve(
                 sales_org_id=sales_org_id,
@@ -316,7 +308,7 @@ class PricingDeterminationService:
         cross_currency = bool(
             table_currency and order_currency
             and table_currency != order_currency)
-        rate = _num(exchange_rate)
+        rate = as_float(exchange_rate)
         if cross_currency and (rate is None or rate <= 0):
             # 汇率缺失：不得按 1:1 静默折算（W1-R3 降级保存）
             return self._failed(REASON_CURRENCY_MISMATCH,

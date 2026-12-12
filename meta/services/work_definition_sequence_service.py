@@ -14,6 +14,7 @@
 
 import logging
 from typing import Any, Dict, List, Optional
+from meta.core.coercion import as_float, as_text
 
 logger = logging.getLogger(__name__)
 
@@ -48,17 +49,8 @@ def _as_int(value: Any) -> Optional[int]:
         return None
 
 
-def _as_float(value: Any) -> Optional[float]:
-    if value is None or value == '':
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def _text(value: Any) -> str:
-    return str(value).strip() if value is not None else ''
+    return as_text(value, strip=True)
 
 
 class WorkDefinitionSequenceService:
@@ -290,8 +282,8 @@ class WorkDefinitionSequenceService:
 
         branch = _as_int(row.get('branch_operation_seq'))
         ret = _as_int(row.get('return_operation_seq'))
-        lot_min = _as_float(row.get('lot_min'))
-        lot_max = _as_float(row.get('lot_max'))
+        lot_min = as_float(row.get('lot_min'))
+        lot_max = as_float(row.get('lot_max'))
         for name, value in (('branch_operation_seq', branch),
                             ('return_operation_seq', ret)):
             if value is not None and value < 1:
@@ -448,14 +440,14 @@ class WorkDefinitionSequenceService:
         if not pvs:
             return
         for sequence in sequences:
-            lot_min = _as_float(sequence.get('lot_min'))
-            lot_max = _as_float(sequence.get('lot_max'))
+            lot_min = as_float(sequence.get('lot_min'))
+            lot_max = as_float(sequence.get('lot_max'))
             if lot_min is None and lot_max is None:
                 continue
             covered = any(
                 self._interval_intersects(
                     lot_min, lot_max,
-                    _as_float(pv.get('lot_min')), _as_float(pv.get('lot_max')))
+                    as_float(pv.get('lot_min')), as_float(pv.get('lot_max')))
                 for pv in pvs)
             if not covered:
                 warnings.append({
@@ -490,8 +482,8 @@ class WorkDefinitionSequenceService:
         except (TypeError, ValueError):
             return candidates[0]
         for sequence in candidates:
-            lot_min = _as_float(sequence.get('lot_min'))
-            lot_max = _as_float(sequence.get('lot_max'))
+            lot_min = as_float(sequence.get('lot_min'))
+            lot_max = as_float(sequence.get('lot_max'))
             if lot_min is not None and qty < lot_min:
                 continue
             if lot_max is not None and qty > lot_max:
@@ -525,8 +517,8 @@ class WorkDefinitionSequenceService:
             row.get('branch_operation_seq'))
         normalized['return_operation_seq'] = _as_int(
             row.get('return_operation_seq'))
-        normalized['lot_min'] = _as_float(row.get('lot_min'))
-        normalized['lot_max'] = _as_float(row.get('lot_max'))
+        normalized['lot_min'] = as_float(row.get('lot_min'))
+        normalized['lot_max'] = as_float(row.get('lot_max'))
         priority = _as_int(row.get('priority'))
         normalized['priority'] = priority if priority is not None else 1
         normalized['seq_type'] = _text(row.get('seq_type')).lower() or SEQ_STD

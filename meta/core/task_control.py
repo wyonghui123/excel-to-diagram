@@ -29,6 +29,7 @@ from meta.core.task_schema import TASK_TABLE
 from meta.core.task_state_machine import (
     TERMINAL_STATES, TransitionContext, require_transition,
 )
+from meta.core.coercion import now_iso as _now_iso, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -49,10 +50,6 @@ class TaskControlError(RuntimeError):
 
 class TaskNotFoundError(TaskControlError):
     """任务不存在（HTTP 404，区别于前置不满足的 409）。"""
-
-
-def _now_iso() -> str:
-    return datetime.now().isoformat(timespec="seconds")
 
 
 def _load_json(text: Any, fallback: Any) -> Any:
@@ -114,7 +111,7 @@ def _assert_operation_cancel_allowed(data_source, task: Dict[str, Any]) -> None:
 
 def _persist_cancel(data_source, task_id: str, from_status: str) -> bool:
     """条件取消：仅当仍处于读取到的状态时生效，返回是否成功。"""
-    ts = _now_iso()
+    ts = now_iso()
     cursor = data_source.execute(
         f"UPDATE {TASK_TABLE} SET status = 'cancelled', "
         f"finished_at = COALESCE(finished_at, ?), updated_at = ? "

@@ -38,6 +38,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.models import (
     FieldType, IndexSource, MetaField, MetaIndex, MetaObject,
 )
+from meta.core.coercion import now_iso as _now_iso, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -214,10 +215,6 @@ def async_tables_exist(data_source) -> Dict[str, bool]:
 # 读写
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _now_iso() -> str:
-    return datetime.now().isoformat(timespec="seconds")
-
-
 def _json_text(value: Any, fallback: str = "null") -> str:
     if value is None:
         return fallback
@@ -297,7 +294,7 @@ def open_async_wait(
                 f"VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting', ?, '[]', 'null', ?, ?, NULL)",
                 (uuid.uuid4().hex, token, idem_key, envelope_key or None, task_id,
                  workflow_run_id or None, int(attempt), _json_text(lines),
-                 _now_iso(), expires_at),
+                 now_iso(), expires_at),
             )
         except Exception as e:  # noqa: BLE001
             if _is_unique_violation(e):
@@ -420,7 +417,7 @@ def complete_async(
                 f"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (uuid.uuid4().hex, receipt_key, async_token, wait["idem_key"],
                  envelope or None, wait["task_id"], line or None,
-                 _json_text(outputs), occurred_at or _now_iso(), _now_iso()),
+                 _json_text(outputs), occurred_at or now_iso(), now_iso()),
             )
         except Exception as e:  # noqa: BLE001
             if _is_unique_violation(e):
@@ -452,7 +449,7 @@ def complete_async(
         merged_outputs = wait["outputs"]
         if outputs is not None:
             merged_outputs = outputs
-        completed_at = _now_iso() if wait_status == "completed" else None
+        completed_at = now_iso() if wait_status == "completed" else None
 
         data_source.execute(
             f"UPDATE {WAIT_TABLE} SET wait_status = ?, received_lines = ?, "

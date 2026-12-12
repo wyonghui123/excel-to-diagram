@@ -26,6 +26,7 @@ import hashlib
 import json
 import logging
 from typing import Any, Dict, List, Optional
+from meta.core.coercion import as_int as _to_int, as_int
 
 logger = logging.getLogger(__name__)
 
@@ -65,15 +66,6 @@ def _opt_num(value: Any) -> Optional[float]:
         return None
     try:
         return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
-def _to_int(value: Any) -> Optional[int]:
-    try:
-        if value is None or value == '':
-            return None
-        return int(value)
     except (TypeError, ValueError):
         return None
 
@@ -355,9 +347,9 @@ class FulfillmentSourcingService:
                 rule='SRC_QTY_INVALID', details={'qty': data.get('qty')})
         normalized = {
             'qty': qty,
-            'org_id': _to_int(data.get('org_id')),
-            'item_id': _to_int(data.get('item_id')),
-            'uom_id': _to_int(data.get('uom_id')),
+            'org_id': as_int(data.get('org_id')),
+            'item_id': as_int(data.get('item_id')),
+            'uom_id': as_int(data.get('uom_id')),
             'schedule_line_id': data.get('schedule_line_id'),
             'sales_order_line_id': data.get('sales_order_line_id'),
             'order_id': data.get('order_id'),

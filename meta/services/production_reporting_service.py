@@ -54,6 +54,7 @@ import meta.services.status_reducers  # noqa: F401 - 触发状态投影注册
 from meta.core.status_projection import apply_projection
 from meta.services.work_order_dims import dims_for_work_order
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import as_float as _to_float, as_float
 
 logger = logging.getLogger(__name__)
 
@@ -105,15 +106,6 @@ def _truthy(value: Any) -> bool:
     return bool(value)
 
 
-def _to_float(value: Any) -> Optional[float]:
-    if value in (None, ''):
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def derive_in_range(value_num: Any, spec_min: Any,
                     spec_max: Any) -> Optional[bool]:
     """读时派生是否在规格内（W-21 / SOT-E31，不落表）。
@@ -121,11 +113,11 @@ def derive_in_range(value_num: Any, spec_min: Any,
     · 返回 True / False；`value_num` 非数值或上下限均缺失 → None（未判定）
     · 只接快照 `spec_min_value` / `spec_max_value`，不反查 process_instruction
     """
-    value = _to_float(value_num)
+    value = as_float(value_num)
     if value is None:
         return None
-    lo = _to_float(spec_min)
-    hi = _to_float(spec_max)
+    lo = as_float(spec_min)
+    hi = as_float(spec_max)
     if lo is None and hi is None:
         return None
     if lo is not None and value < lo:
@@ -882,9 +874,9 @@ class ProductionReportingService:
             [definition_id])
         if not outputs or not work_orders or not definitions:
             return None
-        qty = _to_float(outputs[0].get('qty'))
-        planned = _to_float(work_orders[0].get('planned_qty'))
-        base = _to_float(definitions[0].get('base_qty'))
+        qty = as_float(outputs[0].get('qty'))
+        planned = as_float(work_orders[0].get('planned_qty'))
+        base = as_float(definitions[0].get('base_qty'))
         if qty is None or planned is None or base is None or base <= 0:
             return None
         return qty * planned / base

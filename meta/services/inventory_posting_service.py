@@ -32,6 +32,7 @@ from meta.services.stock_segment_service import (
     SEGMENT_PROJECT_TASK, StockSegmentService,
 )
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import now_str as _now, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -41,10 +42,6 @@ BAL_TABLE = 'inventory_balances'
 SEQUENCE_CODE = 'INV'
 
 TYPE_REVERSAL = 'REVERSAL'
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _day(value: Any) -> str:
@@ -498,7 +495,7 @@ class InventoryPostingService:
                                 [org_id])
             else:
                 self.ds.execute('DELETE FROM %s' % BAL_TABLE)
-            now = _now()
+            now = now_str()
             for (org, location, item, batch, status, seg_type,
                  project_id, project_task_id, so_line_id, owner_id,
                  custodian_id), qty in computed.items():
@@ -593,7 +590,7 @@ class InventoryPostingService:
                 self.ds.execute(
                     'UPDATE %s SET qty_reserved = ?, updated_at = ? '
                     'WHERE rowid = ?' % BAL_TABLE,
-                    [reserved, _now(), balance['rid']])
+                    [reserved, now_str(), balance['rid']])
                 updated += 1
         return updated
 
@@ -645,7 +642,7 @@ class InventoryPostingService:
                             reversal_of: Any = None) -> Dict[str, Any]:
         transaction_no = self._next_transaction_no(
             entry.get('transaction_date'))
-        now = _now()
+        now = now_str()
         cursor = self.ds.execute(
             'INSERT INTO %s (transaction_no, transaction_type_id, '
             'transaction_date, org_id, location_id, item_id, uom_id, qty, '
@@ -705,7 +702,7 @@ class InventoryPostingService:
             delta = -delta
         is_receipt = entry.get('direction') == 'in' and not reversal_of
         received = str(entry.get('transaction_date'))[:10] if is_receipt else None
-        now = _now()
+        now = now_str()
         self.ds.execute(
             'INSERT INTO %s (org_id, location_id, item_id, batch_id, '
             'stock_status, stock_segment_type, project_id, project_task_id, '

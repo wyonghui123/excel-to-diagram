@@ -42,6 +42,7 @@ from meta.services.document_approval_gate import (
     resolve_submit_policy,
 )
 from meta.core.guard_support import is_blank as _blank, as_status as _status
+from meta.core.coercion import now_str as _now, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -88,10 +89,6 @@ TOLERANCE_RECEIVE_PARAM = 'transfer_over_receive_percent'
 
 class TransferOrderError(DomainGuardError):
     """调拨单业务拒绝。`field_name` / `rule` 供前端定位字段与规则。"""
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _dec(value: Any, field_name: str = 'qty') -> Decimal:
@@ -209,7 +206,7 @@ class TransferOrderService:
                     '调拨单没有任何行，禁止下达', field_name='lines',
                     rule='TO_NO_LINES')
 
-            now = _now()
+            now = now_str()
             # [P4-0] 表头状态写入统一走 apply_state（读状态 → guard → CAS）
             self._apply_transition('release', header,
                                    extra_sets={'updated_at': now})
@@ -260,7 +257,7 @@ class TransferOrderService:
 
             required = outcome['required']
             target = APPROVAL_PENDING if required else APPROVAL_APPROVED
-            now = _now()
+            now = now_str()
             MetaRepository(self.ds, 'transfer_order').update_allowed(
                 header['id'],
                 {'approval_status': target, 'updated_at': now})
@@ -297,7 +294,7 @@ class TransferOrderService:
                     field_name='approval_status',
                     rule='TO_APPROVAL_NOT_PENDING')
 
-            now = _now()
+            now = now_str()
             MetaRepository(self.ds, 'transfer_order').update_allowed(
                 header['id'],
                 {'approval_status': APPROVAL_NOT_REQUIRED, 'updated_at': now})
@@ -372,7 +369,7 @@ class TransferOrderService:
         with self.ds.transaction():
             original = self._require_header(original_id)
             self._assert_reversible(original)
-            now = _now()
+            now = now_str()
             cursor = self.ds.execute(
                 'INSERT INTO %s (transfer_order_no, document_type_id, '
                 'transfer_date, status, from_org_id, to_org_id, legal_entity_id, '
@@ -471,7 +468,7 @@ class TransferOrderService:
                     '仅已下达的调拨单可发货', field_name='status',
                     rule='TO_STATE_INVALID')
 
-            now = _now()
+            now = now_str()
             serial_ready = self._serial_ready()
             if serial_ready:
                 self._precheck_transfer_serials(header['id'], items)
@@ -731,7 +728,7 @@ class TransferOrderService:
                     '调拨单已发货，禁止取消；请改走反向调拨',
                     field_name='status', rule='TO_SHIPPED_CANNOT_CANCEL')
 
-            now = _now()
+            now = now_str()
             # [P4-0] 表头状态写入统一走 apply_state（读状态 → guard → CAS）
             self._apply_transition('cancel', header,
                                    extra_sets={'updated_at': now})
@@ -775,7 +772,7 @@ class TransferOrderService:
                     '调拨单尚未收货，禁止关闭', field_name='status',
                     rule='TO_NOTHING_RECEIVED')
 
-            now = _now()
+            now = now_str()
             # [P4-0] 表头状态写入统一走 apply_state（读状态 → guard → CAS）
             self._apply_transition('close', header,
                                    extra_sets={'updated_at': now})
@@ -797,7 +794,7 @@ class TransferOrderService:
             if not header:
                 return None
             lines = self.lines.load(header['id'], columns=_LINE_COLUMNS)
-            now = _now()
+            now = now_str()
             for line in lines:
                 derived = self._line_fulfillment(line)
                 if line.get('fulfillment_status') == derived:
@@ -848,7 +845,7 @@ class TransferOrderService:
                 raise TransferOrderError(
                     '收货回写没有任何行', field_name='lines', rule='TO_NO_LINES')
 
-            now = _now()
+            now = now_str()
             ratio = resolve_tolerance_ratio(
                 self.ds, TOLERANCE_RECEIVE_PARAM, header)
             for line_id, net in items.items():

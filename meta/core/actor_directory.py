@@ -16,6 +16,7 @@ import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
+from meta.core.coercion import as_int as _to_int, as_int
 
 logger = logging.getLogger(__name__)
 
@@ -59,15 +60,6 @@ def _default_data_source():
     return get_platform_data_source()
 
 
-def _to_int(value: Any) -> Optional[int]:
-    if value is None or value == '':
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def _fetch_one(cursor) -> Optional[Dict[str, Any]]:
     if cursor is None:
         return None
@@ -89,7 +81,7 @@ def _fetch_all(cursor) -> List[Dict[str, Any]]:
 
 def resolve_actor(user_id: Any, data_source=None) -> Actor:
     """解析 actor；users 表无此 id 时抛 ActorNotFound。"""
-    key = _to_int(user_id)
+    key = as_int(user_id)
     if key is None:
         raise ActorNotFound(user_id)
 
@@ -115,7 +107,7 @@ def resolve_actor_optional(user_id: Any,
 
 def invalidate_actor(user_id: Any) -> None:
     """主动失效缓存（雇佣 / 组织成员变更后调用）。"""
-    key = _to_int(user_id)
+    key = as_int(user_id)
     if key is None:
         return
     with _lock:
@@ -131,7 +123,7 @@ def canonical_actor_id(user: Optional[Mapping[str, Any]]) -> str:
     if not user:
         return ''
     raw = user.get('user_id')
-    actor_id = _to_int(raw)
+    actor_id = as_int(raw)
     if actor_id is not None:
         return str(actor_id)
     # 测试替身 / 历史调用方可能传非数字 actor（如 'u-admin'）：原样保留，不能丢
@@ -149,20 +141,20 @@ def _load_actor(user_id: int, ds) -> Actor:
     if row is None:
         raise ActorNotFound(user_id)
 
-    party_id = _to_int(row.get('party_id'))
+    party_id = as_int(row.get('party_id'))
 
     employee = _fetch_one(ds.execute(
         'SELECT id, person_profile_id, org_id FROM employees '
         'WHERE user_id = ? AND status = ? ORDER BY id LIMIT 1',
         (user_id, EMPLOYEE_ACTIVE)))
-    employee_id = _to_int((employee or {}).get('id'))
+    employee_id = as_int((employee or {}).get('id'))
 
-    person_profile_id = _to_int((employee or {}).get('person_profile_id'))
+    person_profile_id = as_int((employee or {}).get('person_profile_id'))
     if person_profile_id is None and party_id is not None:
         profile = _fetch_one(ds.execute(
             'SELECT id FROM person_profiles WHERE party_id = ? '
             'ORDER BY id LIMIT 1', (party_id,)))
-        person_profile_id = _to_int((profile or {}).get('id'))
+        person_profile_id = as_int((profile or {}).get('id'))
 
     member_rows = _fetch_all(ds.execute(
         'SELECT org_id FROM org_members WHERE user_id = ?', (user_id,)))
@@ -176,11 +168,11 @@ def _load_actor(user_id: int, ds) -> Actor:
         person_profile_id=person_profile_id,
         employee_id=employee_id,
         org_ids=org_ids,
-        primary_org_id=_to_int(row.get('primary_org_id')),
+        primary_org_id=as_int(row.get('primary_org_id')),
         status=str(row.get('status') or ''),
     )
 
 
 def _unique_ints(values: Iterable[Any]) -> Tuple[int, ...]:
-    seen = {v for v in (_to_int(x) for x in values) if v is not None}
+    seen = {v for v in (as_int(x) for x in values) if v is not None}
     return tuple(sorted(seen))

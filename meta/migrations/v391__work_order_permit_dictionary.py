@@ -21,6 +21,7 @@
 
 import sqlite3
 from pathlib import Path
+from meta.core.coercion import now_str as _now, now_str
 
 MIGRATION_NAME = 'v391__work_order_permit_dictionary'
 
@@ -49,11 +50,6 @@ PERMIT_STATUSES = (
 )
 
 
-def _now() -> str:
-    from datetime import datetime
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
     return conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
@@ -69,7 +65,7 @@ def _ensure_type(conn: sqlite3.Connection, type_id: str, name: str) -> None:
     conn.execute(
         'INSERT INTO enum_types (id, name, category, mutability, created_at) '
         "VALUES (?, ?, 'business', 'extensible', ?)",
-        (type_id, name, _now()))
+        (type_id, name, now_str()))
     print('  - [NEW] 枚举类型 %s' % type_id)
 
 
@@ -85,7 +81,7 @@ def _ensure_values(conn: sqlite3.Connection, type_id: str,
         conn.execute(
             'INSERT INTO enum_values (enum_type_id, code, name, sort_order, '
             'is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)',
-            (type_id, code, name, order, _now()))
+            (type_id, code, name, order, now_str()))
         print('  - [NEW] %s.%s' % (type_id, code))
 
 

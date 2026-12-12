@@ -20,10 +20,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Set
-
-
-def _now() -> str:
-    return datetime.now().isoformat(sep=' ', timespec='seconds')
+from meta.core.coercion import now_str as _now, now_str
 
 
 def _markers_config(meta_obj) -> Dict[str, Any]:
@@ -63,7 +60,7 @@ def attach_markers(data_source, object_type: str,
         status_field = str(overdue_cfg.get('status_field') or 'status')
         terminal = tuple(overdue_cfg.get('terminal')
                          or ('resolved', 'closed', 'cancelled'))
-        now = _now()
+        now = now_str()
         for row in rows:
             due_at = str(row.get(field) or '')
             status = str(row.get(status_field) or '')

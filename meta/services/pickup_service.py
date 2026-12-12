@@ -38,6 +38,7 @@ from meta.core.state_action import apply_state
 from meta.core.transition_engine import select_transition
 from meta.services.document_number_service import DocumentNumberService
 from meta.core.guard_support import is_empty as _blank
+from meta.core.coercion import now_str as _now, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -66,10 +67,6 @@ class PickupError(ValueError):
         self.field_name = field_name
         self.rule = rule
         self.details = details or {}
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _num(value: Any, field_name: str) -> float:
@@ -113,12 +110,12 @@ class PickupService:
         if existing:
             return existing
 
-        date_value = str(ready_at or _now())[:10]
+        date_value = str(ready_at or now_str())[:10]
         # 取号必须在事务外（NumberSequenceEngine 硬约束）
         pickup_code = DocumentNumberService(self.ds).allocate_for(
             OBJECT_TYPE, {'ready_at': date_value}, required=True)
 
-        now = _now()
+        now = now_str()
         row = {
             'fulfillment_order_id': header['id'],
             'pickup_code': pickup_code,
@@ -147,7 +144,7 @@ class PickupService:
         if pickup.get('status') == 'ready':
             return pickup
         self._assert_status(pickup, 'mark_ready')
-        now = _now()
+        now = now_str()
         apply_state(
             self.ds, OBJECT_TYPE, PICKUPS_TABLE, 'mark_ready', pickup['id'],
             extra_fields={'ready_at': pickup.get('ready_at') or now,
@@ -216,7 +213,7 @@ class PickupService:
         items = self._validate_items(header['id'], parsed)
         apply_mode = current_mode() == MODE_APPLY
 
-        now = picked_at or _now()
+        now = picked_at or now_str()
         emitter = ChangeEventEmitter(self.ds, OBJECT_TYPE, logger_=logger)
         with self.ds.transaction():
             for item, key in zip(items, keys):

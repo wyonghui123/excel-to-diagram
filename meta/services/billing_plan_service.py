@@ -30,7 +30,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
-from meta.core.coercion import is_blank as _blank
+from meta.core.coercion import is_blank as _blank, as_int as _to_int, as_int
 from meta.core.feature_flags import is_enabled
 from meta.core.rounding import round_by_mode
 from meta.core.tenant_sql_guard import tenant_condition
@@ -109,15 +109,6 @@ def _to_decimal(value: Any) -> Optional[Decimal]:
 
 def _round(value: Decimal, places: int = PERCENT_PLACES) -> Decimal:
     return round_by_mode(value, places, 'round')
-
-
-def _to_int(value: Any) -> Optional[int]:
-    if _blank(value):
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _as_date(value: Any, field_name: str) -> Optional[date]:
@@ -231,7 +222,7 @@ class BillingPlanService:
 
         count = self._period_count(line, method)
         interval = self._interval(line)
-        lead_days = _to_int(line.get('billing_lead_days')) or 0
+        lead_days = as_int(line.get('billing_lead_days')) or 0
         anchor = self._anchor(order, line)
 
         percentages = self._percentages(line, anchor, count, interval)
@@ -336,7 +327,7 @@ class BillingPlanService:
     def _period_count(line: Dict[str, Any], method: str) -> int:
         if method == METHOD_FIXED_PRICE:
             return 1
-        count = _to_int(line.get('billing_period_count')) or 1
+        count = as_int(line.get('billing_period_count')) or 1
         if count < 1 or count > MAX_PERIODS:
             raise BillingPlanError(
                 f'开票期数必须在 1..{MAX_PERIODS} 之间（当前 {count}）',
@@ -345,7 +336,7 @@ class BillingPlanService:
 
     @staticmethod
     def _interval(line: Dict[str, Any]) -> int:
-        interval = _to_int(line.get('billing_interval_months')) or 1
+        interval = as_int(line.get('billing_interval_months')) or 1
         if interval < 1 or interval > MAX_INTERVAL_MONTHS:
             raise BillingPlanError(
                 f'开票间隔月数必须在 1..{MAX_INTERVAL_MONTHS} 之间（当前 {interval}）',
@@ -363,7 +354,7 @@ class BillingPlanService:
 
     @staticmethod
     def _next_schedule_no(existing: List[Dict[str, Any]]) -> int:
-        numbers = [_to_int(row.get('schedule_no')) or 0 for row in existing]
+        numbers = [as_int(row.get('schedule_no')) or 0 for row in existing]
         return max(numbers, default=0) + 1
 
     # ------------------------------------------------------------ 比例 / 日期

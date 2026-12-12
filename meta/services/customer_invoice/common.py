@@ -9,7 +9,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List
 
-from meta.core.coercion import is_blank as _blank
+from meta.core.coercion import is_blank as _blank, now_str as _now, today_str as _today
 from meta.core.rounding import round_by_mode
 
 from meta.services.customer_invoice.constants import (
@@ -47,14 +47,6 @@ class CustomerInvoiceError(ValueError):
         super().__init__(message)
         self.field_name = field_name
         self.rule = rule
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
-def _today() -> str:
-    return date.today().strftime('%Y-%m-%d')
-
 
 def _to_decimal(value: Any, field_name: str = 'qty') -> Decimal:
     if value is None or value == '':

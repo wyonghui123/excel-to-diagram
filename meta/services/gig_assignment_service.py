@@ -35,6 +35,7 @@ from meta.services.internal_opportunity_service import (
     evaluate_candidate,
     get_opportunity,
 )
+from meta.core.coercion import now_iso as _now, now_iso
 
 TABLE = 'gig_assignments'
 EVENT_APP_ID = 'platform'
@@ -48,10 +49,6 @@ class GigAssignmentError(ValueError):
         super().__init__(message)
         self.code = code
         self.message = message
-
-
-def _now() -> str:
-    return datetime.now().isoformat(timespec='seconds')
 
 
 def _emit(ds, event_name: str, entity_id: int, payload: Dict[str, Any],
@@ -149,7 +146,7 @@ def assign_gig(
 
     tenant = tenant_id or current_tenant_id()
     no = assignment_no or 'GIG-%s' % uuid.uuid4().hex[:10]
-    now = _now()
+    now = now_iso()
     start = start_date or opportunity.get('start_date')
     end = end_date or opportunity.get('end_date')
 
@@ -193,7 +190,7 @@ def _transition(data_source, assignment: Dict[str, Any], *,
                 from_status: str, to_status: str,
                 timestamp_column: str, remark: Optional[str],
                 actor: str) -> None:
-    now = _now()
+    now = now_iso()
     cursor = _tenant_scoped_execute(
         data_source,
         'UPDATE gig_assignments SET status = ?, %s = ?, '

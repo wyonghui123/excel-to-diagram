@@ -28,6 +28,7 @@ import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
+from meta.core.coercion import now_str as _now, now_str
 
 MIGRATION_NAME = 'v357__asset_p0_parameters_seed'
 
@@ -65,10 +66,6 @@ ISSUE_TO_ASSET = ('ISSUE_TO_ASSET', '库存转资产出库', 'issue', 'out', 1, 
                   '库存物料领用转资产卡：出库扣减库存 + 序列 in_stores→issued + 建卡')
 
 
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
     return conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
@@ -95,7 +92,7 @@ def _equipment_numbering() -> dict:
 def _do_parameters(conn: sqlite3.Connection) -> None:
     if not _table_exists(conn, 'control_parameter_defs'):
         raise RuntimeError('control_parameter_defs 不存在')
-    now = _now()
+    now = now_str()
     for code, name, domain, value_type, default_value, desc in PARAMETERS:
         row = conn.execute(
             'SELECT id FROM control_parameter_defs WHERE tenant_id=? AND code=?',
@@ -118,7 +115,7 @@ def _do_parameters(conn: sqlite3.Connection) -> None:
 def _do_parameter_values(conn: sqlite3.Connection) -> None:
     if not _table_exists(conn, 'control_parameter_values'):
         raise RuntimeError('control_parameter_values 不存在')
-    now = _now()
+    now = now_str()
     for code, _name, _domain, _vt, default_value, _desc in PARAMETERS:
         row = conn.execute(
             'SELECT id FROM control_parameter_defs WHERE tenant_id=? AND code=?',
@@ -162,7 +159,7 @@ def _do_number_sequence(conn: sqlite3.Connection) -> None:
          numbering.get('date_field'), int(numbering.get('start_value') or 1),
          numbering.get('on_exhaust') or 'error',
          '设备台账编号（声明真源 meta/schemas/equipment.yaml seeds.numbering）',
-         _now()))
+         now_str()))
     print('  - [NEW] 编号序列 %s（%s）' % (code, numbering['pattern']))
 
 
@@ -178,7 +175,7 @@ def _do_transaction_type(conn: sqlite3.Connection) -> None:
         'INSERT INTO %s (code, name, category, direction, affects_on_hand, '
         'status, sort_order, description, created_at) '
         "VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?)" % TYPES_TABLE,
-        (code, name, category, direction, affects, sort_order, desc, _now()))
+        (code, name, category, direction, affects, sort_order, desc, now_str()))
     print('  - [NEW] 移动类型 %s（%s）' % (code, name))
 
 

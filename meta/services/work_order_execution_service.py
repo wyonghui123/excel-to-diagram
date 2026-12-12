@@ -21,6 +21,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.child_task import ensure_task
+from meta.core.coercion import now_str as _now, now_str
 
 WORK_ORDER_TABLE = 'work_orders'
 PROJECT_TASK_TABLE = 'project_tasks'
@@ -38,10 +39,6 @@ class BridgeError(ValueError):
         super().__init__(message)
         self.rule = rule
         self.details = details or {}
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _as_id(value: Any) -> Optional[int]:
@@ -126,7 +123,7 @@ def create_operation_tasks(ds, work_order_id: Any, *,
 
     doc_ref = 'work_order:%s' % wo_id
     task_ids: List[str] = []
-    stamp = _now()
+    stamp = now_str()
 
     # D-7：按 seq 升序串行，deps 物化为上一条任务（done_or_skipped，跳过不阻断）；
     # 重入时整链重建（幂等）。

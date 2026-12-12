@@ -84,7 +84,7 @@ from meta.core.case_kernel.lifecycle import (
     next_stage,
     requires_approval,
 )
-from meta.core.coercion import now_str
+from meta.core.coercion import now_str, now_str as _now
 from meta.core.event_names import (
     CASE_ACTION_APPROVED,
     CASE_ACTION_EXECUTED,
@@ -139,10 +139,6 @@ class CaseError(Exception):
     def __init__(self, code: str, message: str):
         self.code = code
         super().__init__('{0}: {1}'.format(code, message))
-
-
-def _now() -> str:
-    return now_str()
 
 
 def _as_error(exc: Any) -> 'CaseError':
@@ -450,7 +446,7 @@ class CaseService:
     def _update_case(self, case_row: Mapping[str, Any], **fields: Any) -> Dict[str, Any]:
         """乐观锁更新 cases（doc_version+1）；冲突抛 CASE_CONFLICT。"""
         version = int(case_row.get('doc_version') or 1)
-        fields.setdefault('updated_at', _now())
+        fields.setdefault('updated_at', now_str())
         updated = MetaRepository(self._ds, 'case').update_allowed(
             case_row.get('id'), fields,
             expected_version=version, version_column='doc_version')
@@ -470,7 +466,7 @@ class CaseService:
             'UPDATE cases SET total_qty = ?, total_amount = ?, updated_at = ? '
             'WHERE id = ?',
             [float(totals.get('total_qty') or 0),
-             float(totals.get('total_amount') or 0), _now(), case_id])
+             float(totals.get('total_amount') or 0), now_str(), case_id])
 
     def _recompute_line_dispositioned(self, line_id: Any) -> None:
         if line_id in (None, ''):
@@ -499,7 +495,7 @@ class CaseService:
         qty = _opt_float(data.get('qty_affected')) or 0.0
         if qty < 0:
             raise CaseError(CASE_QTY_INVALID, 'qty_affected 不能为负: {0}'.format(qty))
-        now = _now()
+        now = now_str()
         return MetaRepository(self._ds, 'case_line').insert({
             'tenant_id': self._tenant_id,
             'case_id': case_id,
@@ -551,7 +547,7 @@ class CaseService:
                 'object_id': object_id,
                 'direction': data.get('direction'),
                 'remark': data.get('remark'),
-                'created_at': _now(),
+                'created_at': now_str(),
                 'created_by': actor,
                 'updated_by': actor,
             })
@@ -656,7 +652,7 @@ class CaseService:
 
         detected_dt = _coerce_dt(payload.get('detected_at')) or datetime.now()
         detected_at = detected_dt.isoformat(sep=' ', timespec='seconds')
-        opened_at = _now()
+        opened_at = now_str()
         due_at = payload.get('due_at')
         if not due_at and cfg.due_days is not None:
             due_at = (datetime.now() + timedelta(days=cfg.due_days)).isoformat(
@@ -1034,14 +1030,14 @@ class CaseService:
             cfg, action_code, qty, threshold_amount)
         status = 'approval_pending' if approval_required else 'approved'
         decided_by = None if approval_required else 'system:auto'
-        decided_at = None if approval_required else _now()
+        decided_at = None if approval_required else now_str()
 
         started = self._transaction(commit)
         try:
             if case.get('status') == 'open':
                 case = self._update_case(
                     case, status='in_progress', updated_by=actor)
-            now = _now()
+            now = now_str()
             action_id = self._ds.insert('case_actions', {
                 'tenant_id': self._tenant_id,
                 'case_id': case_id,
@@ -1141,7 +1137,7 @@ class CaseService:
             fields: Dict[str, Any] = {
                 'status': target,
                 'decided_by': actor,
-                'decided_at': _now(),
+                'decided_at': now_str(),
                 'updated_by': actor,
             }
             comment = str(comment or '').strip()
@@ -1293,7 +1289,7 @@ class CaseService:
                        external_ref: str, result_payload: Optional[Mapping[str, Any]],
                        side_effects: Any, executor_key: str,
                        actor: str) -> Dict[str, Any]:
-        now = _now()
+        now = now_str()
         ref = str(external_ref or action.get('external_ref') or '')
         result_text = action.get('result')
         if result_payload is not None:
@@ -1423,7 +1419,7 @@ class CaseService:
             updated = self._update_case(
                 case,
                 status='resolved',
-                resolved_at=_now(),
+                resolved_at=now_str(),
                 resolved_by=actor,
                 close_code=close_code,
                 resolution_note=note or case.get('resolution_note'),
@@ -1463,7 +1459,7 @@ class CaseService:
         seq_no = self._max_seq_no(case_id) + 1
         dedupe_key = '{0}:H::{1}:{2}'.format(
             case_id, VERIFICATION_ACTION_CODE, seq_no)
-        now = _now()
+        now = now_str()
 
         started = self._transaction(commit)
         try:
@@ -1597,7 +1593,7 @@ class CaseService:
                         'object_id': evidence_ref,
                     }, actor)
 
-            closed_at = _now()
+            closed_at = now_str()
             closed = self._update_case(
                 case,
                 status='closed',

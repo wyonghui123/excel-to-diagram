@@ -30,6 +30,7 @@ from meta.services.vendor_invoice_match_service import (
     VendorInvoiceMatchService,
 )
 from meta.core.guard_support import is_empty as _blank
+from meta.core.coercion import now_str as _now, as_float as _num, as_float, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -43,19 +44,6 @@ STATUS_PLANNED = 'planned'
 
 def _envelope_error(message: str, code: str) -> Dict[str, Any]:
     return {'success': False, 'data': None, 'message': message, 'code': code}
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
-def _num(value: Any) -> Optional[float]:
-    if value in (None, ''):
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _get_ds():
@@ -125,7 +113,7 @@ class PurchaseContractInvoiceGenerator:
                     'invoice_no': existing.get('invoice_no'),
                     'document_type_id': existing.get('document_type_id'),
                     'document_category': existing.get('document_category'),
-                    'net_amount': _num(existing.get('net_amount')) or 0.0,
+                    'net_amount': as_float(existing.get('net_amount')) or 0.0,
                     'status': existing.get('status'),
                     'already_invoiced': True,
                 },
@@ -200,7 +188,7 @@ class PurchaseContractInvoiceGenerator:
             }
 
         invoice_no = self._allocate_number(invoice_date, document_type_id)
-        now = _now()
+        now = now_str()
         with self.ds.transaction():
             # 复用采购发票域的头 / 行插入（列过滤、Decimal 归一、单点维护）
             invoice_id = self.invoice_service._insert_header(
@@ -248,15 +236,15 @@ class PurchaseContractInvoiceGenerator:
     def _line_values(self, schedule: Dict[str, Any], line: Dict[str, Any],
                      contract: Dict[str, Any], document_type_id: Any,
                      invoice_date: str) -> Dict[str, Any]:
-        ratio = _num(schedule.get('ratio_percent'))
-        planned_qty = _num(schedule.get('planned_qty'))
-        unit_price = _num(line.get('unit_price')) or 0.0
+        ratio = as_float(schedule.get('ratio_percent'))
+        planned_qty = as_float(schedule.get('planned_qty'))
+        unit_price = as_float(line.get('unit_price')) or 0.0
         currency_id = contract.get('currency_id')
 
         if ratio is not None and ratio > 0:
-            base = _num(line.get('net_amount'))
+            base = as_float(line.get('net_amount'))
             if base is None:
-                base = _num(line.get('contract_amount')) or 0.0
+                base = as_float(line.get('contract_amount')) or 0.0
             target_net = round(base * ratio / 100.0,
                                self.amount_service._currency_decimals(currency_id))
             if unit_price > 0:

@@ -41,6 +41,7 @@ from meta.core.asset_rule_params import (  # noqa: E402
     PARAM_WMS_MIXING_TRACE_ENABLED,
     PARAMETERS,
 )
+from meta.core.coercion import now_str as _now, now_str
 
 MIGRATION_CODES = (
     PARAM_WMS_HU_MAX_NESTING_DEPTH,
@@ -48,10 +49,6 @@ MIGRATION_CODES = (
     PARAM_WMS_LOCATION_MIXING_MODE,
     PARAM_WMS_MIXING_TRACE_ENABLED,
 )
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
@@ -83,7 +80,7 @@ def _do_parameters(conn: sqlite3.Connection, code: str) -> None:
         'INSERT INTO control_parameter_defs (code, name, domain, value_type, '
         'default_value, description, status, created_at, tenant_id) '
         "VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)",
-        (code, name, domain, value_type, default_value, desc, _now(), TENANT_ID))
+        (code, name, domain, value_type, default_value, desc, now_str(), TENANT_ID))
     print('  - [NEW] 参数 %s' % code)
 
 
@@ -110,7 +107,7 @@ def _do_parameter_values(conn: sqlite3.Connection, code: str) -> None:
         'INSERT INTO control_parameter_values (control_parameter_id, '
         'specificity_rank, value, status, created_at, tenant_id) '
         "VALUES (?, 100, ?, 'active', ?, ?)",
-        (def_id, default_value, _now(), TENANT_ID))
+        (def_id, default_value, now_str(), TENANT_ID))
     print('  - [NEW] 参数值 %s' % code)
 
 

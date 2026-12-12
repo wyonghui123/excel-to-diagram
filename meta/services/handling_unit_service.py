@@ -17,7 +17,7 @@
 import logging
 from typing import Any, Dict, List, Optional
 
-from meta.core.coercion import is_blank, now_str
+from meta.core.coercion import is_blank, now_str, now_str as _now
 from meta.core.document_status import (
     DOC_TYPE_RECEIPT as DOC_RECEIPT,
     DOC_TYPE_SHIPMENT as DOC_SHIPMENT,
@@ -229,10 +229,6 @@ class HandlingUnitError(Exception):
         super().__init__(message)
         self.field_name = field_name
         self.rule = rule
-
-
-def _now() -> str:
-    return now_str()
 
 
 def _as_float(value: Any) -> float:
@@ -664,7 +660,7 @@ class HandlingUnitService:
                 'AND source_doc_type = ? AND source_doc_id = ? '
                 'AND (source_line_id = ? OR source_line_id IS NULL) '
                 'ORDER BY id' % _reservation_table(),
-                [org_id, item_id, 'open', 'partially_fulfilled', _now(),
+                [org_id, item_id, 'open', 'partially_fulfilled', now_str(),
                  batch_id, hu.get('location_id'), doc_type, doc_id, line_id])
             payload = {'line_id': line_id, 'item_id': item_id,
                        'batch_id': batch_id, 'required': required}
@@ -909,7 +905,7 @@ class HandlingUnitService:
         serials = self._rows_by_id(_serial_table(), serial_ids)
         bypass = replay and bool(self._param('hu.gate.replay_bypass', True,
                                              org_id=org_id))
-        today = _now()[:10]
+        today = now_str()[:10]
         for batch_id in sorted(batches):
             batch = batches[batch_id]
             payload = {'stage': stage, 'batch_id': batch_id,
@@ -997,7 +993,7 @@ class HandlingUnitService:
                                         rule='HU_PARENT_ORG_MISMATCH')
             root_id = parent.get('root_hu_id') or parent['id']
 
-        now = _now()
+        now = now_str()
         columns = ['hu_no', 'hu_type', 'packaging_item_id', 'org_id',
                    'location_id', 'parent_hu_id', 'root_hu_id', 'status',
                    'is_reusable', 'cycle_no', 'gross_weight', 'tare_weight',
@@ -1090,7 +1086,7 @@ class HandlingUnitService:
             if not _blank(location) and int(location) != int(hu.get('location_id') or 0):
                 self.ds.execute(
                     'UPDATE %s SET location_id = ?, updated_at = ? WHERE id = ?'
-                    % _hu_table(), [location, _now(), hu['id']])
+                    % _hu_table(), [location, now_str(), hu['id']])
             # FR-004：pack 阶段质量/效期只告警，入队放在主写入之后。
             if _alignment_enabled():
                 self._check_quality_gate(hu['id'], 'pack')
@@ -1165,11 +1161,11 @@ class HandlingUnitService:
         self.ds.execute(
             'INSERT INTO %s (hu_id, content_type, child_hu_id, qty, created_at) '
             "VALUES (?, ?, ?, 0, ?)" % ITEM_TABLE,
-            [hu['id'], CONTENT_HU, child_id, _now()])
+            [hu['id'], CONTENT_HU, child_id, now_str()])
         root = hu.get('root_hu_id') or hu['id']
         self.ds.execute(
             'UPDATE %s SET parent_hu_id = ?, root_hu_id = ?, updated_at = ? '
-            'WHERE id = ?' % _hu_table(), [hu['id'], root, _now(), child_id])
+            'WHERE id = ?' % _hu_table(), [hu['id'], root, now_str(), child_id])
         self._recalc_root(child_id, root)
         self._event_service().append_event(hu['id'], TXN_PACK, child_hu_id=child_id,
                          from_hu_id=child_id, to_hu_id=hu['id'],
@@ -1248,7 +1244,7 @@ class HandlingUnitService:
             ' qty, uom_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
             % ITEM_TABLE,
             [hu['id'], content_type, item_id, batch_id, serial_id, qty,
-             line.get('uom_id'), _now()])
+             line.get('uom_id'), now_str()])
         self._event_service().append_event(hu['id'], TXN_PACK, serial_id=serial_id,
                          from_hu_id=None, to_hu_id=hu['id'],
                          **self._doc_keys(doc))
@@ -1322,7 +1318,7 @@ class HandlingUnitService:
                     'VALUES (?, ?, ?, ?, ?, ?, ?, ?)' % ITEM_TABLE,
                     [hu['id'], CONTENT_MATERIAL, serial.get('item_id'),
                      serial.get('batch_id'), serial_id, 1.0,
-                     line.get('uom_id'), _now()])
+                     line.get('uom_id'), now_str()])
                 self._event_service().append_event(
                     hu['id'], TXN_PACK, serial_id=serial_id,
                     from_hu_id=None, to_hu_id=hu['id'], **self._doc_keys(doc))
@@ -1409,7 +1405,7 @@ class HandlingUnitService:
                     self.ds.execute(
                         'UPDATE %s SET parent_hu_id = NULL, root_hu_id = id, '
                         'updated_at = ? WHERE id = ?' % _hu_table(),
-                        [_now(), child_id])
+                        [now_str(), child_id])
                     self._recalc_root(child_id, child_id)
                 self.ds.execute('DELETE FROM %s WHERE id = ?' % ITEM_TABLE,
                                 [row['id']])
@@ -1504,7 +1500,7 @@ class HandlingUnitService:
         location = check['location_id']
         # FR-004：封箱前校验批次/序列质量，失败时状态与事件均不变。
         self._check_quality_gate(hu['id'], 'seal', replay=replay)
-        now = _now()
+        now = now_str()
         with self.ds.transaction():
             try:
                 # [P3-2b] 封箱走 CAS（sealed→sealed 幂等已在声明中）
@@ -1530,7 +1526,7 @@ class HandlingUnitService:
         if hu.get('status') != STATUS_SEALED:
             raise HandlingUnitError('仅已密封的容器可开封', field_name='status',
                                     rule='HU_STATUS_INVALID')
-        now = _now()
+        now = now_str()
         with self.ds.transaction():
             try:
                 # [P3-2b] 开封走 CAS
@@ -1560,7 +1556,7 @@ class HandlingUnitService:
             raise HandlingUnitError('容器仍有内容，不能复用', field_name='status',
                                     rule='HU_NOT_EMPTY')
         cycle_no = int(hu.get('cycle_no') or 1) + 1
-        now = _now()
+        now = now_str()
         with self.ds.transaction():
             try:
                 # [P3-2b] 复用（新循环）走 CAS
@@ -1596,7 +1592,7 @@ class HandlingUnitService:
                 raise HandlingUnitError('容器仍有已发运单据关系，不能作废',
                                         field_name='status',
                                         rule='HU_STATUS_INVALID')
-        now = _now()
+        now = now_str()
         with self.ds.transaction():
             if not _blank(hu.get('parent_hu_id')):
                 # FR-004：解除嵌套必须写 unpack 事件，并回填父/子关系。
@@ -1650,7 +1646,7 @@ class HandlingUnitService:
         self._require_row(_location_table(), to_location_id, '库位', 'HU_NOT_FOUND')
         self._assert_org_location(hu['org_id'], to_location_id)
         moved = self._descendant_ids(hu['id'])
-        now = _now()
+        now = now_str()
         with self.ds.transaction():
             for descendant in moved:
                 rows = self.ds.query(
@@ -1684,7 +1680,7 @@ class HandlingUnitService:
             raise HandlingUnitError('来源容器不能为空', field_name='source_hu_ids',
                                     rule='HU_NOT_FOUND')
         moved = 0
-        now = _now()
+        now = now_str()
         with self.ds.transaction():
             for source in sources:
                 if int(source['id']) == int(target['id']):
@@ -1778,7 +1774,7 @@ class HandlingUnitService:
                                     field_name='location_id',
                                     rule='HU_CONTENT_LOCATION_MISMATCH')
         rows = self._line_ids(lines, self._contents(source['id']))
-        now = _now()
+        now = now_str()
         with self.ds.transaction():
             if _blank(target.get('location_id')) \
                     and not _blank(source.get('location_id')):
@@ -1849,7 +1845,7 @@ class HandlingUnitService:
         # FR-010：at_ship 模式下发运前必须补齐序列，缺失则阻断（无 warn）。
         if _alignment_enabled():
             self._assert_no_serial_pending(hu)
-        now = _now()
+        now = now_str()
         # FR-010：发运接受的序列状态。加固开启后兼容跨组织在途序列；
         # 已发运序列仍拒绝重复置位。
         allowed_serial_states = ('in_stores',)
@@ -1932,7 +1928,7 @@ class HandlingUnitService:
                                     field_name='id', rule='HU_NOT_FOUND')
         txn = rows[0]
         hu = self._get_hu(txn['hu_id'])
-        now = _now()
+        now = now_str()
         reversed_kind = txn.get('txn_type')
         if not _hardening_enabled():
             if reversed_kind == TXN_MOVE:
@@ -2516,7 +2512,7 @@ class HandlingUnitService:
     def _complete_transit(self, source: Dict[str, Any], receipt_id: Any,
                           line_id: Any) -> int:
         """目标组织收货确认：源子树 in_transit → shipped（v217 / D19）。"""
-        now = _now()
+        now = now_str()
         completed = 0
         for hu_item in self._descendant_ids(source['id']):
             node = self._get_hu(hu_item)
@@ -2812,7 +2808,7 @@ class HandlingUnitService:
             sql += ' AND org_id = ?'
             params.append(org_id)
         rows = self.ds.query(sql, params)
-        now = _now()
+        now = now_str()
         for row in rows:
             current = row.get('link_type')
             if current == LINK_TYPE_SHIPPED:
@@ -2839,7 +2835,7 @@ class HandlingUnitService:
         existing = self._find_hu(hu_no, org_id)
         if existing is not None:
             return int(existing['id'])
-        now = _now()
+        now = now_str()
         doc = doc or {}
         cursor = self.ds.execute(
             'INSERT INTO %s (hu_no, hu_type, packaging_item_id, org_id, '
@@ -2933,7 +2929,7 @@ class HandlingUnitService:
             self.ds.execute(
                 'UPDATE %s SET parent_serial_id = ?, relation_type = ?, '
                 ' updated_at = ? WHERE id = ?' % _serial_table(),
-                [source_serial_id, 'transfer', _now(), target_id])
+                [source_serial_id, 'transfer', now_str(), target_id])
         return target_id
 
     # ------------------------------------------------------------------

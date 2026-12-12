@@ -24,6 +24,7 @@ from datetime import datetime
 from typing import Any, Dict, Optional
 
 from meta.services.attendance_schedule_generator import validate_assignment
+from meta.core.coercion import now_str as _now, now_str
 
 # ---------------------------------------------------------------------------
 # 常量
@@ -45,10 +46,6 @@ _REQUEST_COLUMNS = (
     'id, request_type, requester_employee_id, target_employee_id, work_date, '
     'shift_id, seq, source_schedule_id, target_schedule_id, reason, status, org_id'
 )
-
-
-def _now() -> str:
-    return datetime.now().isoformat(sep=' ', timespec='seconds')
 
 
 def _load_request(conn: sqlite3.Connection, tenant_id: int, request_id: int) -> Dict[str, Any]:
@@ -90,7 +87,7 @@ def _cas_status(conn: sqlite3.Connection, tenant_id: int, request_id: int,
     cur = conn.execute(
         f'UPDATE attendance_shift_swaps SET status=?, updated_at=? {extra_sql} '
         f'WHERE tenant_id=? AND id=? AND status=?',
-        (to_status, _now(), *extra_params, tenant_id, request_id, from_status),
+        (to_status, now_str(), *extra_params, tenant_id, request_id, from_status),
     )
     return cur.rowcount > 0
 
@@ -157,7 +154,7 @@ def submit_request(conn: sqlite3.Connection, tenant_id: int, request_id: int,
         'target_employee_id=?, status=?, updated_at=? '
         'WHERE tenant_id=? AND id=? AND status=?',
         (int(source['shift_id']), int(source['seq'] or 1), work_date,
-         int(target_emp) if target_emp else None, to_status, _now(),
+         int(target_emp) if target_emp else None, to_status, now_str(),
          tenant_id, request_id, STATUS_DRAFT),
     )
     return _result(request_id, to_status)
@@ -186,7 +183,7 @@ def confirm_peer(conn: sqlite3.Connection, tenant_id: int, request_id: int,
 
     ok = _cas_status(conn, tenant_id, request_id, STATUS_PENDING_PEER,
                      STATUS_PENDING_APPROVAL,
-                     extra_sql=', peer_confirmed_at=?', extra_params=(_now(),))
+                     extra_sql=', peer_confirmed_at=?', extra_params=(now_str(),))
     if not ok:
         current = _load_request(conn, tenant_id, request_id)['status']
         if current == STATUS_PENDING_APPROVAL:
@@ -242,12 +239,12 @@ def approve_request(conn: sqlite3.Connection, tenant_id: int, request_id: int,
         conn.execute(
             'UPDATE attendance_schedules SET employee_id=?, source=?, updated_at=? '
             'WHERE tenant_id=? AND id=?',
-            (peer, SOURCE_SWAP, _now(), tenant_id, int(source['id'])),
+            (peer, SOURCE_SWAP, now_str(), tenant_id, int(source['id'])),
         )
         conn.execute(
             'UPDATE attendance_schedules SET employee_id=?, source=?, updated_at=? '
             'WHERE tenant_id=? AND id=?',
-            (requester, SOURCE_SWAP, _now(), tenant_id, int(target['id'])),
+            (requester, SOURCE_SWAP, now_str(), tenant_id, int(target['id'])),
         )
     else:
         claimer = claimer_employee_id if claimer_employee_id is not None \
@@ -265,7 +262,7 @@ def approve_request(conn: sqlite3.Connection, tenant_id: int, request_id: int,
         conn.execute(
             'UPDATE attendance_schedules SET employee_id=?, source=?, updated_at=? '
             'WHERE tenant_id=? AND id=?',
-            (int(claimer), SOURCE_SWAP, _now(), tenant_id, int(source['id'])),
+            (int(claimer), SOURCE_SWAP, now_str(), tenant_id, int(source['id'])),
         )
         conn.execute(
             'UPDATE attendance_shift_swaps SET target_employee_id=? '
@@ -273,7 +270,7 @@ def approve_request(conn: sqlite3.Connection, tenant_id: int, request_id: int,
             (int(claimer), tenant_id, request_id),
         )
 
-    now = _now()
+    now = now_str()
     ok = _cas_status(
         conn, tenant_id, request_id, STATUS_PENDING_APPROVAL, STATUS_APPLIED,
         extra_sql=', approver_id=?, approved_at=?, applied_at=?, reason=COALESCE(?, reason)',
@@ -297,7 +294,7 @@ def reject_request(conn: sqlite3.Connection, tenant_id: int, request_id: int,
         return _result(request_id, STATUS_REJECTED, already_applied=True)
     if request['status'] not in (STATUS_PENDING_PEER, STATUS_PENDING_APPROVAL):
         raise ValueError('SHIFT_SWAP_STATUS_INVALID: %s' % request['status'])
-    now = _now()
+    now = now_str()
     conn.execute(
         'UPDATE attendance_shift_swaps SET status=?, approver_id=?, approved_at=?, '
         'reason=COALESCE(?, reason), updated_at=? '
@@ -323,7 +320,7 @@ def cancel_request(conn: sqlite3.Connection, tenant_id: int, request_id: int,
     conn.execute(
         'UPDATE attendance_shift_swaps SET status=?, reason=COALESCE(?, reason), '
         'updated_at=? WHERE tenant_id=? AND id=? AND status IN (?, ?, ?)',
-        (STATUS_CANCELLED, comment, _now(), tenant_id, request_id,
+        (STATUS_CANCELLED, comment, now_str(), tenant_id, request_id,
          STATUS_DRAFT, STATUS_PENDING_PEER, STATUS_PENDING_APPROVAL),
     )
     return _result(request_id, STATUS_CANCELLED)

@@ -24,12 +24,13 @@
 """
 import hashlib
 import logging
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from meta.core.action_kernel import failure as _fail
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import now_str as _now_text, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -140,10 +141,6 @@ def _to_date_text(value: Any) -> str:
     return str(value).strip()[:10]
 
 
-def _now_text() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 # 服务
 # ─────────────────────────────────────────────────────────────────────────────
@@ -244,7 +241,7 @@ class ProjectStructureBaselineService:
             item_id, usage, alternative_no, structure_id,
             payload.get('as_of'))
         baseline_hash = self.compute_hash(structure)
-        captured_at = _now_text()
+        captured_at = now_str()
 
         existing = self.ds.query(
             'SELECT id, note FROM %s WHERE project_id = ? AND item_id = ? '
@@ -311,7 +308,7 @@ class ProjectStructureBaselineService:
             baseline.get('alternative_no'), baseline.get('structure_id'),
             as_of)
         baseline_hash = self.compute_hash(structure)
-        captured_at = _now_text()
+        captured_at = now_str()
         columns = ['baseline_hash = ?', 'captured_at = ?']
         params: List[Any] = [baseline_hash, captured_at]
         if note is not None:

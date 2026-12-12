@@ -22,6 +22,7 @@ from meta.core.stocking_type_policy import (
 )
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.services.inventory_guard_service import InventoryError
+from meta.core.coercion import as_float, as_int, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -74,25 +75,11 @@ INV_STOCKING_TYPE_DENIED = 'INV_STOCKING_TYPE_DENIED'
 
 
 def _to_int(value: Any) -> int:
-    if value is None or value == '':
-        return 0
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 0
+    return as_int(value, default=0)
 
 
 def _num(value: Any) -> float:
-    if value is None or value == '':
-        return 0.0
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    return as_float(value, default=0.0)
 
 
 class StockSegmentService:
@@ -539,7 +526,7 @@ class StockSegmentService:
         group_id = payload.get('transfer_group_id') or (
             'SEGT-%s' % uuid.uuid4().hex[:12])
         remark = payload.get('remark') or payload.get('reason') or ''
-        txn_date = payload.get('transaction_date') or _now()[:10]
+        txn_date = payload.get('transaction_date') or now_str()[:10]
 
         posting = self._posting_service()
         base = {
@@ -639,7 +626,7 @@ class StockSegmentService:
             "WHERE status IN ('open', 'partially_fulfilled') "
             'AND (valid_to IS NULL OR valid_to > ?) '
             'AND qty_reserved - qty_fulfilled > 0 AND ' + clause,
-            [_now()] + params)
+            [now_str()] + params)
 
     @staticmethod
     def _covered_by_reservation(balance: Dict[str, Any],

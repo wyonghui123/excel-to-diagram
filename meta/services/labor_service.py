@@ -28,6 +28,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
 from meta.core.guard_support import is_empty as _blank
 from meta.services.labor_costing_service import LaborCostingService
+from meta.core.coercion import now_str as _now, now_str
 
 TIME_ENTRY_TABLE = 'time_entries'
 RESOURCE_TABLE = 'resources'
@@ -82,10 +83,6 @@ class LaborError(ValueError):
         self.field_name = field_name
         self.rule = rule
         self.details = details or {}
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _parse_date(value: Any) -> date:
@@ -399,7 +396,7 @@ class LaborService:
                 details={'source_system': source_system,
                          'entry_type': entry_type})
 
-        now = _now()
+        now = now_str()
         row = {
             'work_date': work_date.strftime('%Y-%m-%d'),
             'resource_id': resource_id,

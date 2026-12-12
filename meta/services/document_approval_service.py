@@ -32,19 +32,11 @@ from meta.core.rule_metrics import DEFAULT_METRIC_REGISTRY, MetricSession
 from meta.core.rule_predicate import evaluate_conditions
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import as_float as _num, as_float
 
 logger = logging.getLogger(__name__)
 
 APPROVAL_ENABLED_PARAM = 'approval_enabled'
-
-
-def _num(value: Any) -> Optional[float]:
-    if _blank(value):
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _json_obj(value: Any) -> Any:
@@ -193,7 +185,7 @@ class DocumentApprovalResolver:
     def _amount_of(record: Dict[str, Any],
                    amount_fields: Tuple[str, ...] = ()) -> float:
         for field in (amount_fields or ()):
-            value = _num(record.get(field))
+            value = as_float(record.get(field))
             if value is not None:
                 return value
         return 0.0
@@ -277,17 +269,17 @@ class DocumentApprovalResolver:
             'FROM approval_policy_steps '
             'WHERE policy_id = ? ORDER BY stage_no ASC, step_no ASC', [policy_id])
         steps = [{
-            'step_no': int(_num(row.get('step_no')) or 0),
+            'step_no': int(as_float(row.get('step_no')) or 0),
             # [M5] 阶段与动作三态；历史行默认 stage_no=1 / action_type=approve
-            'stage_no': int(_num(row.get('stage_no')) or 1),
+            'stage_no': int(as_float(row.get('stage_no')) or 1),
             'approver_type': row.get('approver_type'),
             'approver_ref': row.get('approver_ref'),
             'approve_mode': row.get('approve_mode') or 'any',
             'action_type': row.get('action_type') or 'approve',
             'routing_json': _json_obj(row.get('routing_json')),
             'sla_hours': row.get('sla_hours'),
-            'min_amount': _num(row.get('min_amount')),
-            'max_amount': _num(row.get('max_amount')),
+            'min_amount': as_float(row.get('min_amount')),
+            'max_amount': as_float(row.get('max_amount')),
         } for row in rows]
 
         if not steps:

@@ -41,6 +41,7 @@ from meta.core.delivery.posting_policy import shipment_plan
 # [跨层收敛 P4 2026-12-03] 状态字面量下沉 L0，供 L0 拦截器复用。
 from meta.core.document_status import STATUS_SHIPPED
 from meta.core.guard_support import is_empty as _blank
+from meta.core.coercion import now_str as _now, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -142,10 +143,6 @@ class ShipmentError(ValueError):
         self.rule = rule
 
 
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
 def _to_decimal(value: Any, field_name: str = 'qty') -> Decimal:
     """数值统一走 Decimal，避免浮点比较把 0.1+0.2 判成超交。"""
     try:
@@ -217,7 +214,7 @@ class ShipmentService:
         normalized = [self._validate_line(line, order) for line in (lines or [])]
         header = self._apply_header_defaults(header, order, normalized)
 
-        now = _now()
+        now = now_str()
         delivery_no = self.allocate_delivery_no(header, order)
         row = {
             'delivery_no': delivery_no,
@@ -355,7 +352,7 @@ class ShipmentService:
             return self._legacy_transition(delivery_id, STATUS_RELEASED)
         self._guard_header_transition(header, STATUS_RELEASED, '仅草稿交货单可释放')
         try:
-            advance_milestone(self.ds, delivery_id, {'released_at': _now()},
+            advance_milestone(self.ds, delivery_id, {'released_at': now_str()},
                               allowed_from=(STATUS_DRAFT,))
         except DeliveryStateError as error:
             raise self._state_error(error, '仅草稿交货单可释放') from error
@@ -375,7 +372,7 @@ class ShipmentService:
                                 rule='DN_STATE_INVALID')
         self._guard_header_transition(header, STATUS_STAGED, '仅已释放交货单可拣货确认')
         try:
-            advance_milestone(self.ds, delivery_id, {'staged_at': _now()},
+            advance_milestone(self.ds, delivery_id, {'staged_at': now_str()},
                               allowed_from=(STATUS_RELEASED,))
         except DeliveryStateError as error:
             raise self._state_error(error, '仅已释放交货单可拣货确认') from error
@@ -460,7 +457,7 @@ class ShipmentService:
             self._assert_not_exceed(schedule, qty)
             schedules[schedule_id] = schedule
 
-        now = actual_ship_date or _now()
+        now = actual_ship_date or now_str()
         # 退货模式分流（R-RV-0 / T8）：
         #   shipment = 发运确认即入库（现状）；
         #   receipt  = 仅承载在途，由收货单过账 RETURN_IN（不写库存、不写边）。
@@ -1168,7 +1165,7 @@ class ShipmentService:
             if header['status'] != STATUS_SHIPPED:
                 raise ShipmentError('仅已发运交货单可签收', field_name='status',
                                     rule='DN_STATE_INVALID')
-            now = actual_arrival_date or _now()
+            now = actual_arrival_date or now_str()
             self.ds.execute(
                 'UPDATE %s SET status = ?, actual_arrival_date = ?, '
                 'signature_ref = ?, updated_at = ? WHERE id = ?' % _header_table(),
@@ -1182,7 +1179,7 @@ class ShipmentService:
             if not facts.get('shipped_at'):
                 raise ShipmentError('仅已发运交货单可签收', field_name='status',
                                     rule='DN_STATE_INVALID')
-            now = actual_arrival_date or _now()
+            now = actual_arrival_date or now_str()
             fields = {'arrived_at': now,
                       'pod_received_at': facts.get('pod_received_at') or now}
             if signature_ref is not None:
@@ -1225,7 +1222,7 @@ class ShipmentService:
         """draft / released → cancelled（R-DN-2：shipped 之后不可取消）。"""
         with self.ds.transaction():
             header = self._require_header(delivery_id)
-            now = _now()
+            now = now_str()
             if not self._unified():
                 if header['status'] not in CANCELLABLE_HEADER_STATUSES:
                     raise ShipmentError('仅草稿或已释放的交货单可取消',
@@ -1376,7 +1373,7 @@ class ShipmentService:
             ' WHERE schedule_id = ?{2}{4} AND status IN ({1}) '
             ' ORDER BY id DESC LIMIT 1)'.format(
                 line_table, counted, line_tenant, qty_expr, scope))
-        now = _now()
+        now = now_str()
         for schedule_id in ids:
             sql = (
                 'UPDATE %s SET delivered_qty = %s, '
@@ -1467,7 +1464,7 @@ class ShipmentService:
             'qty': float(normalized['qty']),
             'lot_no': merged.get('lot_no'),
             'serial_no': merged.get('serial_no'),
-            'updated_at': _now(),
+            'updated_at': now_str(),
         }
         self.ds.execute(
             'UPDATE %s SET schedule_id = ?, order_line_id = ?, item_id = ?, '
@@ -1616,7 +1613,7 @@ class ShipmentService:
                                 rule='DN_NUMBER_IN_TRANSACTION')
 
         date = (header.get('actual_ship_date') or header.get('planned_ship_date')
-                or order.get('order_date') or _now())
+                or order.get('order_date') or now_str())
         from meta.services.document_number_service import (
             DocumentNumberError, DocumentNumberService)
         try:
@@ -1829,7 +1826,7 @@ class ShipmentService:
 
     def _legacy_transition(self, delivery_id: Any, status: str) -> Dict[str, Any]:
         """旧库（无 deliveries 物理表）兼容：沿用视图状态列。"""
-        now = _now()
+        now = now_str()
         self.ds.execute(
             'UPDATE %s SET status = ?, updated_at = ? WHERE id = ?' % _header_table(),
             [status, now, delivery_id])

@@ -21,6 +21,7 @@ from meta.core.meta_repository import MetaRepository
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.settlement_summary import build_summary
 from meta.core.state_action import apply_state
+from meta.core.coercion import as_float, as_int, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -41,25 +42,11 @@ CONSIGN_INVOICED_LOCKED = 'CONSIGN_INVOICED_LOCKED'
 
 
 def _to_int(value: Any) -> int:
-    if value is None or value == '':
-        return 0
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 0
+    return as_int(value, default=0)
 
 
 def _num(value: Any) -> float:
-    if value is None or value == '':
-        return 0.0
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    return as_float(value, default=0.0)
 
 
 def _state_error(message: str, current: str) -> 'ConsignmentSettlementError':
@@ -309,8 +296,8 @@ class ConsignmentSettlementService:
                     'total_qty': prepared['total_qty'],
                     'total_amount': prepared['total_amount'],
                     'status': STATUS_DRAFT,
-                    'created_at': _now(),
-                    'updated_at': _now(),
+                    'created_at': now_str(),
+                    'updated_at': now_str(),
                 })
             line_repo = MetaRepository(self.ds, 'consignment_settlement_line')
             for index, row in enumerate(rows, start=1):
@@ -318,8 +305,8 @@ class ConsignmentSettlementService:
                     'settlement_id': settlement_id,
                     'line_no': index,
                     'consumption_line_id': _to_int(row.get('id')),
-                    'created_at': _now(),
-                    'updated_at': _now(),
+                    'created_at': now_str(),
+                    'updated_at': now_str(),
                 })
 
         header = self._load_header(settlement_id)
@@ -376,7 +363,7 @@ class ConsignmentSettlementService:
                 'issue', row,
                 extra_sets={'total_qty': context['totals']['qty'],
                             'total_amount': context['totals']['amount'],
-                            'issued_at': _now()})).run()
+                            'issued_at': now_str()})).run()
         if outcome.replayed:
             return outcome.payload
         header = self._load_header(_to_int(outcome.row.get('id')))
@@ -416,7 +403,7 @@ class ConsignmentSettlementService:
         with self.ds.transaction():
             self.ds.execute(
                 'UPDATE consignment_settlements SET supplier_confirmed_at = ?, '
-                'updated_at = ? WHERE id = ?', [_now(), _now(), header_id])
+                'updated_at = ? WHERE id = ?', [now_str(), now_str(), header_id])
         header = self._load_header(header_id)
         return self._summary(header, idempotent=False,
                              lines=self._load_lines(header_id))

@@ -28,6 +28,7 @@ from . import errors
 from .artifacts import ArtifactStore
 from .errors import MigrationError
 from .protocol import MigrationPlan, MigrationStep, StepResult, VerificationReport
+from meta.core.coercion import now_iso as _now_iso, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -50,10 +51,6 @@ _SELECT_DEPLOYMENTS = (
     'status, previous_version, rollback_ref, plan_hash, applied_at '
     'FROM %s WHERE tenant_id = ? AND env = ? ORDER BY applied_at, id' % _TABLE
 )
-
-
-def _now_iso() -> str:
-    return datetime.now().isoformat(timespec='seconds')
 
 
 def _file_sha256(path: Path) -> str:
@@ -549,7 +546,7 @@ class ConfigAdapter:
             ))
 
         return MigrationPlan(kind=self.kind, target=scope, steps=steps,
-                             created_at=_now_iso())
+                             created_at=now_iso())
 
     # ── 预演（Config 轨用 compare） ───────────────────────────────────────
     def simulate(self, ctx, plan: MigrationPlan) -> VerificationReport:
@@ -665,7 +662,7 @@ class ConfigAdapter:
                 'checked': report.checked,
                 'apps': entries,
                 'mismatches': mismatches,
-                'created_at': _now_iso(),
+                'created_at': now_iso(),
             })
         return report
 
@@ -741,7 +738,7 @@ class ConfigAdapter:
         release_id = self._release_id(plan, env)
         tenant_id = self._tenant()
         deployments = self._deployment_rows(env)
-        now = _now_iso()
+        now = now_iso()
         results: List[StepResult] = []
 
         for step in plan.steps or []:

@@ -14,6 +14,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Mapping
+from meta.core.coercion import as_float, as_text
 
 logger = logging.getLogger(__name__)
 
@@ -57,17 +58,8 @@ def _blank(value: Any) -> bool:
     return value is None or (isinstance(value, str) and value.strip() == '')
 
 
-def _num(value: Any) -> Any:
-    if _blank(value):
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def _text(value: Any) -> str:
-    return '' if value is None else str(value).strip()
+    return as_text(value, strip=True)
 
 
 def condition_target(condition: Mapping[str, Any]) -> Any:
@@ -84,7 +76,7 @@ def condition_target(condition: Mapping[str, Any]) -> Any:
 
 
 def _eq(actual: Any, target: Any) -> bool:
-    left_num, right_num = _num(actual), _num(target)
+    left_num, right_num = as_float(actual), as_float(target)
     if left_num is not None and right_num is not None:
         return abs(left_num - right_num) < 1e-9
     left_text, right_text = _text(actual).lower(), _text(target).lower()
@@ -101,9 +93,9 @@ def _as_values(target: Any) -> List[Any]:
 
 def _in(actual: Any, target: Any) -> bool:
     values = _as_values(target)
-    actual_num = _num(actual)
+    actual_num = as_float(actual)
     for candidate in values:
-        if actual_num is not None and _num(candidate) is not None:
+        if actual_num is not None and as_float(candidate) is not None:
             if abs(actual_num - float(candidate)) < 1e-9:
                 return True
         elif _text(candidate).lower() == _text(actual).lower():
@@ -115,15 +107,15 @@ def _between(actual: Any, target: Any) -> bool:
     bounds = _as_values(target)
     if len(bounds) < 2:
         return False
-    low, high = _num(bounds[0]), _num(bounds[1])
-    actual_num = _num(actual)
+    low, high = as_float(bounds[0]), as_float(bounds[1])
+    actual_num = as_float(actual)
     if None in (low, high) or actual_num is None:
         return False
     return low <= actual_num <= high
 
 
 def _compare(actual: Any, target: Any, operator: str) -> bool:
-    left_num, right_num = _num(actual), _num(target)
+    left_num, right_num = as_float(actual), as_float(target)
     if left_num is not None and right_num is not None:
         left, right = left_num, right_num
     else:

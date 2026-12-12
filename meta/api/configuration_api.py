@@ -47,6 +47,7 @@ from meta.services.variant_item_materialize_service import (
     MaterializeError,
     VariantItemMaterializeService,
 )
+from meta.core.coercion import is_blank as _is_blank, is_blank
 
 logger = logging.getLogger(__name__)
 
@@ -132,10 +133,6 @@ def _json_body() -> Dict[str, Any]:
     return body if isinstance(body, dict) else {}
 
 
-def _is_blank(v: Any) -> bool:
-    return v is None or (isinstance(v, str) and v.strip() == "")
-
-
 def _as_int(v: Any, label: str) -> int:
     """转 int。**bool 不算数字**——True 会被 int() 静默变成 1，属误传。"""
     if isinstance(v, bool):
@@ -164,7 +161,7 @@ def _as_bool(v: Any, label: str) -> bool:
 
 
 def _req_int(body: Dict[str, Any], key: str) -> int:
-    if _is_blank(body.get(key)):
+    if is_blank(body.get(key)):
         raise _ParamError(f"缺少必填参数：{key}")
     return _as_int(body[key], key)
 
@@ -172,17 +169,17 @@ def _req_int(body: Dict[str, Any], key: str) -> int:
 def _opt_int(body: Dict[str, Any], key: str,
              default: Optional[int] = None) -> Optional[int]:
     v = body.get(key)
-    return default if _is_blank(v) else _as_int(v, key)
+    return default if is_blank(v) else _as_int(v, key)
 
 
 def _opt_str(body: Dict[str, Any], key: str) -> Optional[str]:
     v = body.get(key)
-    return None if _is_blank(v) else str(v).strip()
+    return None if is_blank(v) else str(v).strip()
 
 
 def _opt_dict(body: Dict[str, Any], key: str) -> Optional[Dict[str, Any]]:
     v = body.get(key)
-    if _is_blank(v):
+    if is_blank(v):
         return None
     if not isinstance(v, dict):
         raise _ParamError(f"{key} 必须为对象")
@@ -191,7 +188,7 @@ def _opt_dict(body: Dict[str, Any], key: str) -> Optional[Dict[str, Any]]:
 
 def _opt_bool(body: Dict[str, Any], key: str, default: bool) -> bool:
     v = body.get(key)
-    return default if _is_blank(v) else _as_bool(v, key)
+    return default if is_blank(v) else _as_bool(v, key)
 
 
 def _fail(exc: Exception):
@@ -251,7 +248,7 @@ def price():
         pricing_context = _opt_dict(body, 'pricing_context')
 
         resolved = body.get('resolved')
-        if not _is_blank(resolved) and not isinstance(resolved, (dict, list)):
+        if not is_blank(resolved) and not isinstance(resolved, (dict, list)):
             raise _ParamError('resolved 需为组件列表或含 components 的对象')
 
         data = _get_price_service().price(
@@ -315,7 +312,7 @@ def solve():
         structure_id = _req_int(body, 'structure_id')
 
         selections = body.get('selections')
-        if not _is_blank(selections) and not isinstance(selections, (dict, list)):
+        if not is_blank(selections) and not isinstance(selections, (dict, list)):
             raise _ParamError('selections 需为对象或数组')
 
         quantities = _opt_dict(body, 'quantities')
@@ -323,7 +320,7 @@ def solve():
         context = _opt_dict(body, 'context')
 
         qty = 1.0
-        if not _is_blank(body.get('qty')):
+        if not is_blank(body.get('qty')):
             qty = _as_number(body['qty'], 'qty')
 
         max_depth = _opt_int(body, 'max_depth', 20)

@@ -13,14 +13,11 @@
 
 from datetime import datetime
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import now_str as _now, now_str
 
 SERIAL_LINK_TABLE = 'document_serial_links'
 HU_LINK_TABLE = 'document_hu_links'
 HU_LINK_RANK = {'planned': 0, 'packed': 1, 'shipped': 2}
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def link_serial(ds, doc_type, doc_id, line_id, serial_id, direction) -> bool:
@@ -53,15 +50,15 @@ def link_hu(ds, doc_type, doc_id, line_id, hu_id, direction,
             ds.execute(
                 'UPDATE %s SET link_type = ?, qty = COALESCE(?, qty), '
                 'updated_at = ? WHERE id = ?' % HU_LINK_TABLE,
-                [link_type, qty, _now(), row['id']])
+                [link_type, qty, now_str(), row['id']])
             return 'promoted'
         if not _blank(qty):
             ds.execute(
                 'UPDATE %s SET qty = ?, updated_at = ? WHERE id = ?'
-                % HU_LINK_TABLE, [qty, _now(), row['id']])
+                % HU_LINK_TABLE, [qty, now_str(), row['id']])
             return 'qty'
         return 'kept'
-    now = _now()
+    now = now_str()
     ds.execute(
         'INSERT INTO %s (doc_type, doc_id, line_id, hu_id, direction, '
         'link_type, tentative, qty, org_id, created_at, updated_at) '

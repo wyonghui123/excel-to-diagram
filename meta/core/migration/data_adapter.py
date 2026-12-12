@@ -21,6 +21,7 @@ from .artifacts import ArtifactStore
 from .errors import MigrationError
 from .profile import apply_rename, build_steps, derive_profile, load_profile
 from .protocol import MigrationPlan, StepResult, VerificationReport
+from meta.core.coercion import now_iso as _now_iso, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -32,10 +33,6 @@ _NUMERIC_TYPES = frozenset({
 })
 _DATE_TYPES = frozenset({'date', 'datetime', 'timestamp', 'time'})
 _BOOL_TYPES = frozenset({'boolean', 'bool'})
-
-
-def _now_iso() -> str:
-    return datetime.now().isoformat(timespec='seconds')
 
 
 def _empty(value: Any) -> bool:
@@ -283,7 +280,7 @@ class DataAdapter:
                              target=target or file_path,
                              steps=steps,
                              artifacts=artifacts,
-                             created_at=_now_iso())
+                             created_at=now_iso())
 
     # ── 预演 ──────────────────────────────────────────────────────────────
     def simulate(self, ctx, plan: MigrationPlan) -> VerificationReport:

@@ -35,6 +35,7 @@ from meta.services.pricing_determination_service import (
     _date_key,
 )
 from meta.services.sales_order_amount_service import SalesOrderAmountService
+from meta.core.coercion import as_float as _num, as_float
 
 logger = logging.getLogger(__name__)
 
@@ -60,15 +61,6 @@ class SalesOrderPricingError(ValueError):
         super().__init__(message)
         self.field_name = field_name
         self.rule = rule
-
-
-def _num(value: Any) -> Optional[float]:
-    if value is None or value == '':
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _trace_of(line: Dict[str, Any]) -> Dict[str, Any]:
@@ -125,7 +117,7 @@ class SalesOrderPricingService:
         # 无物料 / 无数量：不取价（由行校验先拦）
         if line.get('item_id') in (None, ''):
             return None
-        qty = _num(line.get('qty'))
+        qty = as_float(line.get('qty'))
         if qty is None or qty <= 0:
             return None
 
@@ -265,8 +257,8 @@ class SalesOrderPricingService:
         # 比例均为 0 时不调用：无钱可摊，apply 只会给每张重取价订单写一遍
         # PRICE_STD_HDR_DISC 头级结果（V-B10 存量单据零回归）；比例改回 0
         # 后残留调整额的清理由显式重算 Action 收口。
-        disc_pct = _num(order.get('header_discount_percent')) or 0.0
-        sur_pct = _num(order.get('header_surcharge_percent')) or 0.0
+        disc_pct = as_float(order.get('header_discount_percent')) or 0.0
+        sur_pct = as_float(order.get('header_surcharge_percent')) or 0.0
         if disc_pct or sur_pct:
             from meta.services.sales_order_header_discount_service import (
                 SalesOrderHeaderDiscountService,
@@ -386,7 +378,7 @@ class SalesOrderPricingService:
             `valid_from <= 取价日` 取最新一条），from_snapshot=False
           · 查不到 → `(None, None, None, False)`，由定价确定服务返回 CURRENCY_MISMATCH
         """
-        snapshot = _num(order.get('exchange_rate'))
+        snapshot = as_float(order.get('exchange_rate'))
         if snapshot is not None and snapshot > 0 and snapshot != 1:
             return (snapshot,
                     order.get('exchange_rate_type') or 'spot',
@@ -412,7 +404,7 @@ class SalesOrderPricingService:
         if not rows:
             return None, None, None, False
         row = rows[0]
-        rate = _num(row.get('rate'))
+        rate = as_float(row.get('rate'))
         if rate is None or rate <= 0:
             return None, None, None, False
         return rate, (row.get('rate_type') or 'spot'), on_date, False

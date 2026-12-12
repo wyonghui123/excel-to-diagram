@@ -21,6 +21,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.coercion import now_str as _now, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -48,10 +49,6 @@ class ActivityError(ValueError):
 
 def _tenant() -> int:
     return int(current_tenant_id())
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _dt_text(value: Any, field: str) -> Optional[str]:
@@ -182,7 +179,7 @@ def add_note(ds: Any, *, object_type: str, object_id: Any,
     author_id = _require_text(author_id, 'author_id', 64)
     body = _require_text(body, 'body', BODY_MAX_LEN)
     visibility = _normalize_visibility(visibility)
-    now = _now()
+    now = now_str()
     new_id = ds.insert(TABLE, {
         'object_type': object_type,
         'object_id': object_id,
@@ -221,7 +218,7 @@ def add_activity(ds: Any, *, object_type: str, object_id: Any,
     visibility = _normalize_visibility(visibility)
     if body is not None and not isinstance(body, str):
         raise ActivityError('body 必须为字符串')
-    now = _now()
+    now = now_str()
     new_id = ds.insert(TABLE, {
         'object_type': object_type,
         'object_id': object_id,
@@ -252,7 +249,7 @@ def complete_activity(ds: Any, activity_id: Any, *, actor: str) -> Dict[str, Any
         raise ActivityError('仅 activity 可标记完成')
     if entry.get('status') == 'done':
         return entry
-    now = _now()
+    now = now_str()
     ds.update(TABLE, entry['id'], {
         'status': 'done',
         'done_at': now,
@@ -265,7 +262,7 @@ def delete_entry(ds: Any, entry_id: Any, *, actor: str) -> Dict[str, Any]:
     """软删留言/活动；无硬删。权限（作者或 admin）由 API 层校验。"""
     actor = _require_text(actor, 'actor', 64)
     entry = _fetch_entry(ds, entry_id)
-    now = _now()
+    now = now_str()
     ds.update(TABLE, entry['id'], {
         'deleted_at': now,
         'deleted_by': actor,

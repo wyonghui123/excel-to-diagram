@@ -139,7 +139,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, Optional
 
 from meta.core.approval_status import APPROVAL_ACTIVE_ALLOWED
-from meta.core.coercion import as_float, is_blank
+from meta.core.coercion import as_float, is_blank, as_float as _num
 from meta.core.declaration_loader import load_declaration
 from meta.core.field_freeze import assert_unlocked, policies_for
 from meta.core.feature_flags import is_enabled
@@ -342,7 +342,7 @@ def _same_plan_value(field: str, new: Any, old: Any) -> bool:
     if _is_blank(new) and _is_blank(old):
         return True
     if field in _BILLING_PLAN_NUMERIC_FIELDS:
-        return _num(new) == _num(old)
+        return as_float(new) == as_float(old)
     return str(new if not _is_blank(new) else '').strip() == \
         str(old if not _is_blank(old) else '').strip()
 
@@ -354,10 +354,6 @@ class SalesOrderGuardError(DomainGuardError):
 def _text_same(field: str, old_value: Any, new_value: Any) -> bool:
     """字段值「未变化」判定：文本化后比较（R-SCH-5 / R8 共用口径）。"""
     return str(old_value) == str(new_value)
-
-
-def _num(value: Any) -> Optional[float]:
-    return as_float(value)
 
 
 def _to_decimal(value: Any) -> Decimal:
@@ -472,8 +468,8 @@ class SalesOrderGuardService(ServiceGuard):
 
         # R9：确认后汇率快照冻结（汇率 / 汇率类型 / 汇率日期）
         if old_status in _CONFIRMED_STATES:
-            new_rate = _num(data.get('exchange_rate'))
-            old_rate = _num(old.get('exchange_rate'))
+            new_rate = as_float(data.get('exchange_rate'))
+            old_rate = as_float(old.get('exchange_rate'))
             if 'exchange_rate' in data and new_rate is not None \
                     and old_rate is not None and new_rate != old_rate:
                 raise SalesOrderGuardError(
@@ -488,8 +484,8 @@ class SalesOrderGuardService(ServiceGuard):
                         field_name=field, rule='exchange_rate_frozen')
 
         # W0-R13：存在折算（exchange_rate != 1）时汇率日期必填；本币 rate = 1 允许留空
-        effective_rate = _num(data.get('exchange_rate')) if 'exchange_rate' in data \
-            else _num(old.get('exchange_rate'))
+        effective_rate = as_float(data.get('exchange_rate')) if 'exchange_rate' in data \
+            else as_float(old.get('exchange_rate'))
         effective_date = data.get('exchange_rate_date', old.get('exchange_rate_date'))
         if effective_rate is not None and effective_rate != 1 \
                 and _is_blank(effective_date):
@@ -596,8 +592,8 @@ class SalesOrderGuardService(ServiceGuard):
         R-DSC-H6 是「允许项」：手工改价的行不排斥抬头折扣，无需校验。
         """
         old = old_data or {}
-        disc_pct = _num(data.get(HEADER_DISCOUNT_PERCENT))
-        sur_pct = _num(data.get(HEADER_SURCHARGE_PERCENT))
+        disc_pct = as_float(data.get(HEADER_DISCOUNT_PERCENT))
+        sur_pct = as_float(data.get(HEADER_SURCHARGE_PERCENT))
 
         # R-DSC-H1：折扣率 / 附加费率须在 0..100
         for field, value in ((HEADER_DISCOUNT_PERCENT, disc_pct),
@@ -609,8 +605,8 @@ class SalesOrderGuardService(ServiceGuard):
                     field_name=field, rule='HEADER_DISCOUNT_RANGE')
 
         # R-DSC-H2 前置：抬头快照符号（折扣 ≤ 0 / 附加费 ≥ 0）
-        disc_adj = _num(data.get(HEADER_DISCOUNT_AMOUNT))
-        sur_adj = _num(data.get(HEADER_SURCHARGE_AMOUNT))
+        disc_adj = as_float(data.get(HEADER_DISCOUNT_AMOUNT))
+        sur_adj = as_float(data.get(HEADER_SURCHARGE_AMOUNT))
         if (disc_adj is not None and disc_adj > 0) \
                 or (sur_adj is not None and sur_adj < 0):
             raise SalesOrderGuardError(
@@ -625,8 +621,8 @@ class SalesOrderGuardService(ServiceGuard):
             for field in (HEADER_DISCOUNT_PERCENT, HEADER_SURCHARGE_PERCENT):
                 if field not in data:
                     continue
-                new_value = _num(data.get(field)) or 0.0
-                old_value = _num(old.get(field)) or 0.0
+                new_value = as_float(data.get(field)) or 0.0
+                old_value = as_float(old.get(field)) or 0.0
                 if new_value != old_value:
                     raise SalesOrderGuardError(
                         f'订单已离开草稿态（{old_status}），{field} 已冻结',
@@ -676,10 +672,10 @@ class SalesOrderGuardService(ServiceGuard):
         # R-DSC-H4：抬头快照须等于按当前行基额回算的 D / S（未重算即确认）
         header_disc = disc_adj
         if header_disc is None:
-            header_disc = _num(old.get(HEADER_DISCOUNT_AMOUNT)) or 0.0
+            header_disc = as_float(old.get(HEADER_DISCOUNT_AMOUNT)) or 0.0
         header_sur = sur_adj
         if header_sur is None:
-            header_sur = _num(old.get(HEADER_SURCHARGE_AMOUNT)) or 0.0
+            header_sur = as_float(old.get(HEADER_SURCHARGE_AMOUNT)) or 0.0
         expected_disc = -float(discount)
         expected_sur = float(surcharge)
         if (abs(header_disc - expected_disc) > _AMOUNT_TOLERANCE
@@ -947,7 +943,7 @@ class SalesOrderGuardService(ServiceGuard):
                     field_name='line_type_id', rule='line_type_scope_mismatch')
 
         # R2：数量恒为正（方向由抬头单据类别决定）
-        qty = _num(data.get('qty'))
+        qty = as_float(data.get('qty'))
         if qty is None or qty <= 0:
             raise SalesOrderGuardError(
                 '订单行数量必须大于 0', field_name='qty', rule='qty_not_positive')
@@ -1205,7 +1201,7 @@ class SalesOrderGuardService(ServiceGuard):
                 field_name='service_end_date', rule='service_date_range')
 
         if not _is_blank(data.get('service_duration')):
-            duration = _num(data.get('service_duration'))
+            duration = as_float(data.get('service_duration'))
             if duration is None or duration <= 0:
                 raise SalesOrderGuardError(
                     '服务时长必须大于 0',
@@ -1648,10 +1644,10 @@ class SalesOrderGuardService(ServiceGuard):
                 rule='return_ref_item_mismatch')
 
         # R-RET-8：累计退货量不得超过原行数量（当前行按 id 排除）
-        qty = _num(data.get('qty'))
+        qty = as_float(data.get('qty'))
         if qty is None and not is_create:
-            qty = _num(old.get('qty'))
-        original_qty = _num(ref.get('qty'))
+            qty = as_float(old.get('qty'))
+        original_qty = as_float(ref.get('qty'))
         if qty is None or original_qty is None:
             return
         current_id = data.get('id')
@@ -1703,7 +1699,7 @@ class SalesOrderGuardService(ServiceGuard):
             return None
         if not rows:
             return 0.0
-        return _num(rows[0].get('qty')) or 0.0
+        return as_float(rows[0].get('qty')) or 0.0
 
     def _org_has_function(self, org_id: Any, function_type: str) -> bool:
         try:
@@ -1872,7 +1868,7 @@ class SalesOrderGuardService(ServiceGuard):
             logger.warning(
                 f'[sales_order_guard] 读取订单行 {line_id} 期次金额失败: {e}')
             return False
-        return (_num((rows[0] if rows else {}).get('billed')) or 0.0) \
+        return (as_float((rows[0] if rows else {}).get('billed')) or 0.0) \
             > _BILLING_AMOUNT_TOLERANCE
 
     # ---------------- 计划行（R-SCH-0 ~ R-SCH-10） ----------------
@@ -1912,8 +1908,8 @@ class SalesOrderGuardService(ServiceGuard):
                 new_val = data.get(field)
                 old_val = old.get(field)
                 if field == 'accepted_qty':
-                    if abs((_num(new_val) or 0.0)
-                           - (_num(old_val) or 0.0)) > _SERVICE_QTY_EPS:
+                    if abs((as_float(new_val) or 0.0)
+                           - (as_float(old_val) or 0.0)) > _SERVICE_QTY_EPS:
                         raise SalesOrderGuardError(
                             '验收数量由验收动作自动回写，禁止手工修改',
                             field_name=field,
@@ -2005,10 +2001,10 @@ class SalesOrderGuardService(ServiceGuard):
                         f'billing 计划行不得填写 {field}',
                         field_name=field, rule='BILLING_FIELD_NOT_ALLOWED')
 
-            old_pct = _num(old.get('billing_percent'))
-            new_pct = _num(data.get('billing_percent'))
-            old_amt = _num(old.get('billing_fixed_amount'))
-            new_amt = _num(data.get('billing_fixed_amount'))
+            old_pct = as_float(old.get('billing_percent'))
+            new_pct = as_float(data.get('billing_percent'))
+            old_amt = as_float(old.get('billing_fixed_amount'))
+            new_amt = as_float(data.get('billing_fixed_amount'))
             has_pct = not _is_blank(data.get('billing_percent'))
             has_amt = not _is_blank(data.get('billing_fixed_amount'))
             # R-SCH-15：非草稿订单冻结开票比例 / 固定金额（旧值非空且本次变更）
@@ -2066,7 +2062,7 @@ class SalesOrderGuardService(ServiceGuard):
                         f'本行 billing 开票比例合计（{total_pct:g}）超过 100',
                         field_name='billing_percent',
                         rule='BILLING_PERCENT_SUM_EXCEEDED')
-                line_net = _num((line or {}).get('net_amount'))
+                line_net = as_float((line or {}).get('net_amount'))
                 if line_net is not None and line_net > 0:
                     planned_amt = self._sum_billing_fixed_amount(
                         line_id, exclude_id=data.get('id'))
@@ -2084,7 +2080,7 @@ class SalesOrderGuardService(ServiceGuard):
             if not is_create:
                 current = self._load_schedule(data.get('id') or old.get('id')) \
                     if not _is_blank(data.get('id') or old.get('id')) else None
-                billed = _num((current or old).get('billed_amount')) or 0.0
+                billed = as_float((current or old).get('billed_amount')) or 0.0
                 if billed > _BILLING_AMOUNT_TOLERANCE:
                     frozen = []
                     if new_pct is not None and old_pct is not None \
@@ -2117,14 +2113,14 @@ class SalesOrderGuardService(ServiceGuard):
                     '该订单行的行类型为「不交货相关」，不允许创建交货计划行',
                     field_name='schedule_kind',
                     rule='SCHEDULE_NOT_DELIVERY_RELEVANT')
-            qty = _num(data.get('promised_qty'))
+            qty = as_float(data.get('promised_qty'))
             # R-SCH-3：承诺量必填且 > 0
             if qty is None or qty <= 0:
                 raise SalesOrderGuardError(
                     'delivery 计划行必须填写大于 0 的承诺数量',
                     field_name='promised_qty', rule='DELIVERY_QTY_INVALID')
             # R-SCH-3：同一行 delivery 合计 ≤ 行 qty（作废行不占量）
-            line_qty = _num((line or {}).get('qty'))
+            line_qty = as_float((line or {}).get('qty'))
             if not _is_blank(line_id) and line_qty is not None:
                 consumed = self._sum_delivery_qty(line_id, exclude_id=data.get('id'))
                 if consumed + qty > line_qty + 1e-9:
@@ -2146,8 +2142,8 @@ class SalesOrderGuardService(ServiceGuard):
                     'service 计划行必须填写服务次数',
                     field_name='service_visit_no',
                     rule='SERVICE_VISIT_NO_REQUIRED')
-            accepted = _num(data.get('accepted_qty')) or 0.0
-            promised = _num(data.get('promised_qty'))
+            accepted = as_float(data.get('accepted_qty')) or 0.0
+            promised = as_float(data.get('promised_qty'))
             # C15：已验收后承诺量只能上调（append-only），不得低于已验收量
             if accepted > _SERVICE_QTY_EPS and promised is not None \
                     and promised < accepted - _SERVICE_QTY_EPS:
@@ -2211,7 +2207,7 @@ class SalesOrderGuardService(ServiceGuard):
             raise SalesOrderGuardError(
                 '该计划行已被派生单据引用，不可物理删除（请作废）',
                 field_name='id', rule='SCHEDULE_DELETE_FORBIDDEN')
-        billed = _num(schedule.get('billed_amount')) or 0.0
+        billed = as_float(schedule.get('billed_amount')) or 0.0
         if billed > _BILLING_AMOUNT_TOLERANCE:
             raise SalesOrderGuardError(
                 '该期次已产生开票金额，不可物理删除',
@@ -2336,7 +2332,7 @@ class SalesOrderGuardService(ServiceGuard):
             return 0.0
         if not rows:
             return 0.0
-        return _num(rows[0].get('qty')) or 0.0
+        return as_float(rows[0].get('qty')) or 0.0
 
     def _sum_billing_percent(self, line_id: Any,
                              exclude_id: Any = None) -> float:
@@ -2357,7 +2353,7 @@ class SalesOrderGuardService(ServiceGuard):
                 logger.warning(
                     f'[sales_order_guard] 汇总计划行比例（订单行 {line_id}）失败: {e}')
                 return 0.0
-            return (_num((rows[0] if rows else {}).get('pct')) or 0.0)
+            return (as_float((rows[0] if rows else {}).get('pct')) or 0.0)
         sql = (f'SELECT COALESCE(SUM(billing_percent), 0) AS pct '
                f'FROM {SCHEDULE_TABLE} '
                f"WHERE line_id = ? AND schedule_kind = 'billing' "
@@ -2375,7 +2371,7 @@ class SalesOrderGuardService(ServiceGuard):
             return 0.0
         if not rows:
             return 0.0
-        return _num(rows[0].get('pct')) or 0.0
+        return as_float(rows[0].get('pct')) or 0.0
 
     def _sum_billing_fixed_amount(self, line_id: Any,
                                   exclude_id: Any = None) -> float:
@@ -2396,7 +2392,7 @@ class SalesOrderGuardService(ServiceGuard):
                 logger.warning(
                     f'[sales_order_guard] 汇总计划行固定金额（订单行 {line_id}）失败: {e}')
                 return 0.0
-            return (_num((rows[0] if rows else {}).get('amt')) or 0.0)
+            return (as_float((rows[0] if rows else {}).get('amt')) or 0.0)
         sql = (f'SELECT COALESCE(SUM(billing_fixed_amount), 0) AS amt '
                f'FROM {SCHEDULE_TABLE} '
                f"WHERE line_id = ? AND schedule_kind = 'billing' "
@@ -2414,7 +2410,7 @@ class SalesOrderGuardService(ServiceGuard):
             return 0.0
         if not rows:
             return 0.0
-        return _num(rows[0].get('amt')) or 0.0
+        return as_float(rows[0].get('amt')) or 0.0
 
     def _has_schedule_derivation_refs(self, schedule_id: Any) -> bool:
         """计划行是否已被派生边引用（doc_flow_edges.source_bo + source_id）。"""

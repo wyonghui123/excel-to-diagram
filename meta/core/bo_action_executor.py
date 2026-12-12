@@ -34,7 +34,8 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
+from meta.core.coercion import now_iso as _now_iso, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -101,10 +102,6 @@ def _json_text(value: Any, fallback: str = "null") -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
-def _now_iso() -> str:
-    return datetime.now().isoformat(timespec="seconds")
-
-
 def _update_task(data_source, task_id: str, **columns: Any) -> None:
     """更新任务列（值 None 的键跳过；JSON 值由调用方预转文本）。不自提交。"""
     sets, params = [], []
@@ -116,7 +113,7 @@ def _update_task(data_source, task_id: str, **columns: Any) -> None:
     if not sets:
         return
     sets.append("updated_at = ?")
-    params.extend([_now_iso(), str(task_id)])
+    params.extend([now_iso(), str(task_id)])
     data_source.execute(
         f"UPDATE {TASK_TABLE} SET {', '.join(sets)} WHERE id = ?", tuple(params)
     )
@@ -259,7 +256,7 @@ class BOActionExecutor:
         if task["status"] == "claimed":
             require_transition("claimed", "in_progress")
             _update_task(data_source, task_id, status="in_progress",
-                         started_at=_now_iso())
+                         started_at=now_iso())
             record_transition(
                 data_source, task_id=task_id,
                 from_status="claimed", to_status="in_progress",
@@ -317,7 +314,7 @@ class BOActionExecutor:
         )
         outputs = _extract_outputs(result)
         _update_task(data_source, task["id"], status="done",
-                     outputs=_json_text(outputs), finished_at=_now_iso())
+                     outputs=_json_text(outputs), finished_at=now_iso())
         record_transition(
             data_source, task_id=task["id"],
             from_status="in_progress", to_status="done",
@@ -384,7 +381,7 @@ class BOActionExecutor:
             ttl_seconds=config.get("async_ttl_seconds"),
         )
         # Task 保持 in_progress（§9.2 规范 2：11 态中无 waiting 态），仅记录开单时间
-        _update_task(data_source, task["id"], started_at=_now_iso())
+        _update_task(data_source, task["id"], started_at=now_iso())
         return {
             "status": OUTCOME_ASYNC, "task_status": "in_progress",
             "async_token": wait["async_token"],
@@ -399,7 +396,7 @@ class BOActionExecutor:
         message = (result or {}).get("message") if isinstance(result, dict) else None
         fail_reason = message or "BO Action 执行失败"
         _update_task(data_source, task["id"], status="failed",
-                     fail_reason=fail_reason, finished_at=_now_iso())
+                     fail_reason=fail_reason, finished_at=now_iso())
         record_transition(
             data_source, task_id=task["id"],
             from_status="in_progress", to_status="failed",

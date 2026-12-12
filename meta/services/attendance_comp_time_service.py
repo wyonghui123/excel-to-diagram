@@ -15,6 +15,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import date
 from typing import Any, Dict, Optional
+from meta.core.coercion import today_str as _today, today_str
 
 
 # ---------------------------------------------------------------------------
@@ -40,10 +41,6 @@ _EVENT_SIGN = {
     EVENT_ADJUST: None,
     EVENT_REVERSE: -1,
 }
-
-
-def _today() -> str:
-    return date.today().isoformat()
 
 
 # ---------------------------------------------------------------------------
@@ -122,7 +119,7 @@ def append_comp_event(
         if minutes is None or int(minutes) <= 0:
             raise ValueError('INVALID_COMP_MINUTES')
 
-    effective_date = effective_date or _today()
+    effective_date = effective_date or today_str()
 
     if event_type == EVENT_USE:
         balance = read_comp_balance(

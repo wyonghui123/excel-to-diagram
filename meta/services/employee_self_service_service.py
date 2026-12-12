@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from meta.core.period_calendar import add_months as _period_add_months
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.services.resource_matching_service import _fetch_all, _fetch_one
+from meta.core.coercion import now_iso as _now, now_iso
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -393,10 +394,6 @@ _TASK_CANCEL_ACTIONS = {
     'waiting_approval': 'task_waiting_approval_to_cancelled',
     'failed': 'task_failed_to_cancelled',
 }
-
-
-def _now() -> str:
-    return datetime.now().isoformat(timespec='seconds')
 
 
 def _scoped_query(ds, sql: str, params, table: str) -> List[Dict[str, Any]]:
@@ -987,7 +984,7 @@ def submit_request(ds, ctx: SelfContext, catalog_code: str,
 
     request_no = _allocate_request_no(ds)
     with ds.transaction():
-        now = _now()
+        now = now_iso()
         request_id = ds.insert('service_requests', {
             'request_no': request_no,
             'title': title,
@@ -1398,7 +1395,7 @@ def _fulfill_certificate(ds, request: Dict[str, Any], line_id: int,
     backend = storage or get_storage()
     blob = backend.save(io.BytesIO(sealed), max_bytes=max_file_bytes())
 
-    now = _now()
+    now = now_iso()
     ds.insert('person_documents', {
         'person_id': int(request['requester_party_id']),
         'document_type_code': document_type_code,
@@ -1491,7 +1488,7 @@ def _fulfill_qualification_renewal(ds, request: Dict[str, Any],
         raise _error('同一资质在相同发证日期已存在',
                      'SELF_QUALIFICATION_DUPLICATE')
 
-    now = _now()
+    now = now_iso()
     new_id = ds.insert('qualification_holdings', {
         'holder_party_id': party_id,
         'holder_ref_id': _employee_id_for_party(ds, party_id),
@@ -1586,7 +1583,7 @@ def fulfill_request(ds, request_id: int, *, approved_at: Optional[date] = None,
             elif handler.catalog_code == RENEWAL_CATALOG_CODE:
                 written += _fulfill_qualification_renewal(
                     ds, request, int(line['line_id']))
-            applied_at = _now()
+            applied_at = now_iso()
             for row in pending:
                 _scoped_execute(
                     ds,

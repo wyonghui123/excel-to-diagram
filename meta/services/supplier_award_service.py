@@ -42,6 +42,7 @@ from meta.services.supplier_negotiation_service import (
     effective_responses,
     line_awarded_qty,
 )
+from meta.core.coercion import today_str as _today, today_str
 
 NEGOTIATION_AUDIT_OBJECT_TYPE = 'supplier_negotiation'
 RESPONSE_LINE_AUDIT_OBJECT_TYPE = 'supplier_response_line'
@@ -90,10 +91,6 @@ def _currency_code(ds, currency_id: Any) -> Optional[str]:
     row = _first(ds, 'SELECT code FROM currencies WHERE id = ? AND tenant_id = ?',
                  [currency_id, current_tenant_id()])
     return row.get('code') if row else None
-
-
-def _today() -> str:
-    return date.today().isoformat()
 
 
 def _control_parameter(ds, code: str, default: Any = None) -> Any:
@@ -162,7 +159,7 @@ def _allocate_po_numbers(ds, supplier_ids: List[Any]) -> Dict[int, str]:
             hint='请确认 PO_STD 单据类型已绑定编号序列', status_code=500)
     config = dict(rows[0])
     engine = NumberSequenceEngine(ds)
-    order_date = _today()
+    order_date = today_str()
     numbers: Dict[int, str] = {}
     for supplier_id in supplier_ids:
         numbers[int(supplier_id)] = engine.allocate(
@@ -180,7 +177,7 @@ def _allocate_contract_numbers(ds, supplier_ids: List[Any]) -> Dict[int, str]:
             hint='请确认 PC 合同类型已绑定编号序列（v288 种子）', status_code=400)
     config = dict(rows[0])
     engine = NumberSequenceEngine(ds)
-    contract_date = _today()
+    contract_date = today_str()
     numbers: Dict[int, str] = {}
     for supplier_id in supplier_ids:
         numbers[int(supplier_id)] = engine.allocate(
@@ -279,7 +276,7 @@ def award(ds, negotiation_id: Any, awards: List[Dict[str, Any]], *,
         ds, [item['response_line_id'] for item in prepared])
     negotiation_lines = _load_negotiation_lines(ds, negotiation_id)
     allow_over_award = bool(negotiation.get('allow_over_award'))
-    on_date = _today()
+    on_date = today_str()
     allow_expired = bool(_control_parameter(
         ds, 'supplier_sourcing.allow_expired_award', False))
     fx_rate_type = str(_control_parameter(
@@ -911,7 +908,7 @@ def create_po_drafts(ds, negotiation: Dict[str, Any],
 
     purchase_org_id = negotiation.get('purchase_org_id')
     stamp = _now_text()
-    order_date = _today()
+    order_date = today_str()
     po_ids: List[int] = []
     po_line_edges: List[tuple] = []
     for supplier_id, rows in groups.items():
@@ -1096,7 +1093,7 @@ def create_contract_drafts(ds, negotiation: Dict[str, Any],
     doc_type_id, line_type_ids = _resolve_contract_type_ids(ds, required_types)
 
     stamp = _now_text()
-    contract_date = _today()
+    contract_date = today_str()
     default_to = (date.today() + timedelta(days=365)).isoformat()
     purchase_org_id = negotiation.get('purchase_org_id')
 

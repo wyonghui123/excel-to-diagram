@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.rate_record_match import in_window, select_band
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import as_float as _num, as_float
 
 logger = logging.getLogger(__name__)
 
@@ -56,15 +57,6 @@ class PurchasePricingError(ValueError):
         super().__init__(message)
         self.field_name = field_name
         self.rule = rule
-
-
-def _num(value: Any) -> Optional[float]:
-    if _blank(value):
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _date_key(value: Any) -> Optional[str]:
@@ -98,7 +90,7 @@ def tier_unit_price(data_source, rate_table_id: Any, qty: Any, *,
     """
     if rate_table_id in (None, ''):
         return None
-    qty = _num(qty)
+    qty = as_float(qty)
     if qty is None or qty <= 0:
         return None
     try:
@@ -128,7 +120,7 @@ def tier_unit_price(data_source, rate_table_id: Any, qty: Any, *,
     effective = qty
     cumulative = PurchasePricingService(data_source)._price_break_cumulative()
     if cumulative:
-        accumulated = _num(cumulative_qty)
+        accumulated = as_float(cumulative_qty)
         effective = accumulated if accumulated is not None else qty
     matched = select_band(banded, effective)
     return _cheapest_rate(matched)
@@ -137,10 +129,10 @@ def tier_unit_price(data_source, rate_table_id: Any, qty: Any, *,
 def _cheapest_rate(records: List[Dict[str, Any]]) -> Optional[float]:
     best = None
     for rec in records:
-        rate = _num(rec.get('rate'))
+        rate = as_float(rec.get('rate'))
         if rate is None:
             continue
-        rate_qty = _num(rec.get('rate_qty')) or 1.0
+        rate_qty = as_float(rec.get('rate_qty')) or 1.0
         price = rate / rate_qty if rate_qty else rate
         if best is None or price < best:
             best = price
@@ -175,7 +167,7 @@ class PurchasePricingService:
             return None
         if _blank(line.get('item_id')):
             return None
-        qty = _num(qty) if _num(qty) is not None else _num(line.get('qty'))
+        qty = as_float(qty) if as_float(qty) is not None else as_float(line.get('qty'))
         if qty is None or qty <= 0:
             return None
 
@@ -402,8 +394,8 @@ class PurchasePricingService:
         if chosen is None:
             return None
 
-        rate_qty = _num(chosen.get('rate_qty')) or 1.0
-        unit_price = _num(chosen.get('rate'))
+        rate_qty = as_float(chosen.get('rate_qty')) or 1.0
+        unit_price = as_float(chosen.get('rate'))
         if unit_price is None:
             return None
         unit_price = unit_price / rate_qty if rate_qty else unit_price
@@ -495,7 +487,7 @@ class PurchasePricingService:
         except Exception as e:
             logger.warning('[purchase_pricing] 累计数量查询失败: %s', e)
             return qty
-        total = _num(rows[0].get('total')) if rows else 0.0
+        total = as_float(rows[0].get('total')) if rows else 0.0
         return (total or 0.0) + qty
 
     @staticmethod
@@ -503,10 +495,10 @@ class PurchasePricingService:
         best = None
         best_price = None
         for rec in records:
-            rate = _num(rec.get('rate'))
+            rate = as_float(rec.get('rate'))
             if rate is None:
                 continue
-            rate_qty = _num(rec.get('rate_qty')) or 1.0
+            rate_qty = as_float(rec.get('rate_qty')) or 1.0
             price = rate / rate_qty if rate_qty else rate
             if best_price is None or price < best_price:
                 best, best_price = rec, price
@@ -527,7 +519,7 @@ class PurchasePricingService:
             [item_id, order.get('supplier_party_id'), order.get('id') or 0])
         if not rows:
             return None
-        price = _num(rows[0].get('unit_price'))
+        price = as_float(rows[0].get('unit_price'))
         if price is None:
             return None
         trace['result'] = {

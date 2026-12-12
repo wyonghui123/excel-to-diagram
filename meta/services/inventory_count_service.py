@@ -46,6 +46,7 @@ from meta.services.inventory_guard_service import (
 from meta.services.inventory_posting_service import InventoryPostingService
 from meta.services.rule_hold_service import RuleHoldService
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import now_str as _now, today_str as _today, now_str, today_str
 
 logger = logging.getLogger(__name__)
 
@@ -94,14 +95,6 @@ INV_COUNT_ALREADY_CORRECTED = 'INV_COUNT_ALREADY_CORRECTED'
 _CNT_SEQ_PATTERN = 'CNT-{DATE:yyyymm}-{SEQ:6}'
 _ADJ_SEQ_PATTERN = 'ADJ-{DATE:yyyymm}-{SEQ:6}'
 _EPS = 1e-9
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
-def _today() -> str:
-    return date.today().strftime('%Y-%m-%d')
 
 
 def _float(value: Any, default: float = 0.0) -> float:
@@ -222,9 +215,9 @@ class InventoryCountService:
         data['tolerance_qty_abs'] = tolerance['qty_abs']
 
         data['count_no'] = next_document_no(
-            self.ds, 'CNT', _today(), _CNT_SEQ_PATTERN)
-        data['created_at'] = data.get('created_at') or _now()
-        data['updated_at'] = _now()
+            self.ds, 'CNT', today_str(), _CNT_SEQ_PATTERN)
+        data['created_at'] = data.get('created_at') or now_str()
+        data['updated_at'] = now_str()
         if _blank(data.get('created_by')):
             data['created_by'] = _user_name(user_info)
         return data
@@ -290,7 +283,7 @@ class InventoryCountService:
                 'b.stock_status')
         balances = self.ds.query(sql, params)
 
-        now = _now()
+        now = now_str()
         entries: List[Dict[str, Any]] = []
         for row in balances:
             uom_id = row.get('base_uom')
@@ -383,7 +376,7 @@ class InventoryCountService:
                                         header.get('org_id'))
         target = (STATUS_APPROVED if (auto_approve and not over)
                   else STATUS_SUBMITTED)
-        now = _now()
+        now = now_str()
         operator = _user_name(user_info)
         approved_by = operator if target == STATUS_APPROVED else None
         approved_at = now if target == STATUS_APPROVED else None
@@ -446,7 +439,7 @@ class InventoryCountService:
                 INV_COUNT_STATE_INVALID,
                 '仅已提交盘点单可审批，当前状态: %s' % header['status'],
                 {'count_id': count_id, 'status': header['status']})
-        now = _now()
+        now = now_str()
         operator = _user_name(user_info)
         released: List[Any] = []
         with self.ds.transaction():
@@ -513,8 +506,8 @@ class InventoryCountService:
         if serial_ready:
             self._precheck_serials(header['id'])
         user_name = _user_name(user_info)
-        today = _today()
-        now = _now()
+        today = today_str()
+        now = now_str()
         entries: List[Dict[str, Any]] = []
 
         # [CAP-16 2026-11-29] 幂等键 = 盘点单 id（服务端派生、用户不可编辑）。
@@ -717,7 +710,7 @@ class InventoryCountService:
                                       released_by=cancelled_by):
                     released.append(line['id'])
             self._apply_transition('cancel', header,
-                                   now=_now())
+                                   now=now_str())
         for line_id in released:
             self._audit_hold(line_id, {'hold': True},
                              {'hold': False, 'released_by': cancelled_by,
@@ -774,8 +767,8 @@ class InventoryCountService:
                 {'count_id': parent_id})
         if _blank(data.get('uom_id')):
             data['uom_id'] = self._item_base_uom(data.get('item_id'))
-        data['created_at'] = data.get('created_at') or _now()
-        data['updated_at'] = _now()
+        data['created_at'] = data.get('created_at') or now_str()
+        data['updated_at'] = now_str()
         return data
 
     def prepare_line_update(self, parent_id: Any, line_id: Any,
@@ -808,7 +801,7 @@ class InventoryCountService:
             data['variance_reason'] = source.get('variance_reason')
         if 'remark' in source:
             data['remark'] = source.get('remark')
-        data['updated_at'] = _now()
+        data['updated_at'] = now_str()
         return data
 
     def assert_line_deletable(self, parent_id: Any,

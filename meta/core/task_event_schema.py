@@ -29,6 +29,7 @@ import logging
 import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
+from meta.core.coercion import now_iso as _now_iso, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -120,10 +121,6 @@ def _json_text(value: Any, fallback: str = "null") -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def _now_iso() -> str:
-    return datetime.now().isoformat(timespec="seconds")
-
-
 def record_task_event(
     data_source,
     *,
@@ -151,7 +148,7 @@ def record_task_event(
         raise ValueError(f"未知事件类型: {event_type!r}（合法值见 EVENT_TYPES）")
 
     event_id = uuid.uuid4().hex
-    ts = occurred_at or _now_iso()
+    ts = occurred_at or now_iso()
     data_source.execute(
         """INSERT INTO task_events
            (id, task_id, workflow_run_id, event_type, from_status, to_status,
@@ -164,7 +161,7 @@ def record_task_event(
             from_status or None, to_status or None,
             actor or None, actor_kind or None, reason or None, _json_text(payload),
             doc_ref or None, _json_text(line_refs), agent_session_id or None,
-            trace_id or None, ts, _now_iso(),
+            trace_id or None, ts, now_iso(),
         ),
     )
     return event_id
@@ -228,7 +225,7 @@ def record_transition(
 
     assert_transition(from_status, to_status)  # 非法迁移 → TaskTransitionError
 
-    ts = occurred_at or _now_iso()
+    ts = occurred_at or now_iso()
     event_id = record_task_event(
         data_source,
         task_id=task_id,
@@ -260,7 +257,7 @@ def record_transition(
             actor or None, actor_kind or None,
             summary or f"{from_status} → {to_status}", _json_text(detail),
             inputs_hash or None, outputs_hash or None,
-            doc_ref or None, trace_id or None, ts, _now_iso(),
+            doc_ref or None, trace_id or None, ts, now_iso(),
         ),
     )
 
@@ -320,7 +317,7 @@ def record_worklog(
             f"未知工作日志类型: {entry_type!r}（合法值见 WORKLOG_ENTRY_TYPES）")
 
     worklog_id = uuid.uuid4().hex
-    ts = occurred_at or _now_iso()
+    ts = occurred_at or now_iso()
     data_source.execute(
         """INSERT INTO task_worklogs
            (id, task_id, workflow_run_id, event_id, entry_type,
@@ -331,7 +328,7 @@ def record_worklog(
         (
             worklog_id, task_id, workflow_run_id or None, entry_type,
             actor or None, actor_kind or None, summary or None, _json_text(detail),
-            doc_ref or None, trace_id or None, ts, _now_iso(),
+            doc_ref or None, trace_id or None, ts, now_iso(),
         ),
     )
     return worklog_id

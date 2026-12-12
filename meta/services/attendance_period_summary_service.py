@@ -21,6 +21,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.declaration_loader import load_declaration
+from meta.core.coercion import now_str as _now, now_str
 
 # 周期类型
 PERIOD_TYPE_MONTHLY = 'MONTHLY'
@@ -69,10 +70,6 @@ def _default_standard_daily_minutes() -> int:
 _NON_SCHEDULED_STATUSES = ('HOLIDAY', 'REST')
 # 计入 attended_days 的结果状态（且 worked_minutes>0）
 _ATTENDED_STATUSES = ('NORMAL', 'LATE', 'EARLY', 'FIELD', 'MISSING_PUNCH')
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _load_time_system(conn: sqlite3.Connection, tenant_id: int,
@@ -206,7 +203,7 @@ def close_period(conn: sqlite3.Connection, tenant_id: int, employee_id: int,
     ot_minutes = daily['ot_minutes']
     is_ot_cap_exceeded = 1 if cap > 0 and ot_minutes > cap else 0
 
-    now = _now()
+    now = now_str()
     metrics = (
         period_type,
         daily['scheduled_days'],

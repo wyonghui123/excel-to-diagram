@@ -24,6 +24,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
 from meta.core.transition_service import TransitionConflict, TransitionService
+from meta.core.coercion import now_iso as _now, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -160,7 +161,7 @@ class AttributePromotionService:
                 f'属性 {object_type}.{attribute_code} 已有提升记录。',
                 rule='promotion_exists', field_name='attribute_code')
 
-        now = _now()
+        now = now_iso()
         cursor = self.ds.execute(
             'INSERT INTO %s (object_type, attribute_code, target_table, '
             'target_column, data_type, sync_mode, status, backfilled_count, '
@@ -213,7 +214,7 @@ class AttributePromotionService:
                 f'提升状态不能从 {current} 跃迁到 {to_status}。',
                 rule='promotion_transition_invalid', field_name='status')
 
-        now = _now()
+        now = now_iso()
         try:
             # [P3-2b] 状态写入走 CAS；状态机映射仍以本服务 TRANSITIONS 为准
             # （本对象无 YAML schema，不声明 transitions，fail-open 只做 CAS）。
@@ -296,7 +297,7 @@ class AttributePromotionService:
         self._commit()
         self.ds.execute(
             'UPDATE %s SET backfilled_count = ?, updated_at = ? WHERE id = ?'
-            % PROMOTION_TABLE, [updated, _now(), promotion_id])
+            % PROMOTION_TABLE, [updated, now_iso(), promotion_id])
         self._commit()
         logger.info('[attribute_promotion] 回填 %s.%s: %s 行',
                     object_type, code, updated)
@@ -310,7 +311,7 @@ class AttributePromotionService:
         self.ds.execute(
             'UPDATE %s SET mismatch_count = ?, last_checked_at = ?, '
             'updated_at = ? WHERE id = ?' % PROMOTION_TABLE,
-            [result['mismatched'], _now(), _now(), promotion_id])
+            [result['mismatched'], now_iso(), now_iso(), promotion_id])
         self._commit()
         if result['mismatched']:
             return {
@@ -338,7 +339,7 @@ class AttributePromotionService:
                 '存在未消除的一致性差异，不能切换。',
                 rule='promotion_mismatch_pending', field_name='status')
 
-        now = _now()
+        now = now_iso()
         try:
             # [P3-2b] 切换写入走 CAS（同事务携带 activated_at）
             TransitionService(self.ds, 'attribute_promotion', PROMOTION_TABLE,
@@ -371,7 +372,7 @@ class AttributePromotionService:
             self.ds.execute(
                 'UPDATE %s SET mismatch_count = ?, last_checked_at = ? '
                 'WHERE id = ?' % PROMOTION_TABLE,
-                [result['mismatched'], _now(), record.get('id')])
+                [result['mismatched'], now_iso(), record.get('id')])
             self._commit()
             report.append({
                 'promotion_id': record.get('id'),
@@ -506,10 +507,6 @@ class AttributePromotionService:
 def _invalidate_promoted_cache() -> None:
     with _PROMOTED_LOCK:
         _PROMOTED_CACHE.clear()
-
-
-def _now() -> str:
-    return datetime.now().isoformat(timespec='seconds')
 
 
 def _now_ts() -> float:

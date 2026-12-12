@@ -38,6 +38,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.task_event_schema import EVENT_TYPES, TASK_EVENT_TABLE
+from meta.core.coercion import now_iso as _now_iso, now_iso
 
 EVENT_TYPE = "legacy_execution"
 
@@ -48,10 +49,6 @@ SOURCES: Tuple[Tuple[str, str], ...] = (
 )
 
 ID_TEMPLATE = "gen1-{origin}:{row_id}"
-
-
-def _now_iso() -> str:
-    return datetime.now().isoformat(timespec="seconds")
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
@@ -76,7 +73,7 @@ def _first_value(row: sqlite3.Row, keys: Tuple[str, ...]) -> Optional[str]:
 def _occurred_at(row: sqlite3.Row) -> str:
     return _first_value(
         row, ("completed_at", "queued_at", "started_at", "created_at", "archived_at")
-    ) or _now_iso()
+    ) or now_iso()
 
 
 def _task_id(row: sqlite3.Row, origin: str) -> str:
@@ -106,7 +103,7 @@ def _build_event(row: sqlite3.Row, origin: str) -> Dict[str, Any]:
         "agent_session_id": None,
         "trace_id": None,
         "occurred_at": _occurred_at(row),
-        "created_at": _now_iso(),
+        "created_at": now_iso(),
     }
 
 

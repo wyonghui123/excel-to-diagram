@@ -35,15 +35,7 @@ from meta.core.notification_contract import (  # noqa: F401
     RECIPIENT_KINDS,
     SUPPRESS_REASONS,
 )
-
-
-def _to_int(value: Any) -> Optional[int]:
-    if value is None or value == '':
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
+from meta.core.coercion import as_int as _to_int, as_int
 
 
 def _rule_type_of(rule: Any) -> str:
@@ -174,7 +166,7 @@ def _default_role_resolver(role_code: Any, data_source=None) -> List[int]:
         return []
     user_ids: List[int] = []
     for row in rows or []:
-        user_id = _to_int(row[0] if not isinstance(row, Mapping) else row.get('id'))
+        user_id = as_int(row[0] if not isinstance(row, Mapping) else row.get('id'))
         if user_id is not None:
             user_ids.append(user_id)
     return user_ids
@@ -182,7 +174,7 @@ def _default_role_resolver(role_code: Any, data_source=None) -> List[int]:
 
 def _record_user(record: Mapping[str, Any], *keys: str) -> Optional[int]:
     for key in keys:
-        user_id = _to_int(record.get(key))
+        user_id = as_int(record.get(key))
         if user_id is not None:
             return user_id
     return None
@@ -198,7 +190,7 @@ def _record_followers(record: Mapping[str, Any]) -> List[int]:
         return []
     user_ids: List[int] = []
     for item in raw:
-        user_id = _to_int(item)
+        user_id = as_int(item)
         if user_id is not None:
             user_ids.append(user_id)
     return user_ids
@@ -226,7 +218,7 @@ def resolve_recipients(
         elif kind == 'creator':
             candidates = [_record_user(record, 'created_by')]
         elif kind == 'user':
-            candidates = [_to_int(ref)]
+            candidates = [as_int(ref)]
         elif kind == 'role':
             candidates = list(resolver(ref, data_source) or [])
         elif kind == 'followers':

@@ -35,6 +35,7 @@ from meta.services.print_capability import is_printable
 from meta.services.print_renderer import PrintRenderError
 from meta.services.print_template_service import (
     _child_sections, _meta_object, _section_field)
+from meta.core.coercion import now_str as _now, now_str
 
 #: 非正式状态（打印件需叠加 DRAFT 水印）
 NON_FORMAL_STATES = frozenset({'draft', 'void', 'voided', 'cancelled', 'canceled'})
@@ -57,10 +58,6 @@ class PrintError(Exception):
         self.message = message
         self.status = status
         self.errors = errors or []
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 # ------------------------------------------------------------------ 取数
@@ -464,7 +461,7 @@ def print_document(bo_code: str, type_code: str, doc_id: str, *,
         'status': 'running',
         'operator_id': user['id'],
         'operator_name': user['user_name'],
-        'created_at': _now(),
+        'created_at': now_str(),
     })
 
     try:
@@ -540,7 +537,7 @@ def reprint_document(print_run_id: int, operator: Any = None, *,
         'status': 'running',
         'operator_id': user['id'],
         'operator_name': user['user_name'],
-        'created_at': _now(),
+        'created_at': now_str(),
     })
     try:
         repo.finish_run(run_id, 'succeeded', attachment_id=attachment_id,

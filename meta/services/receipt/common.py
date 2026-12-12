@@ -9,6 +9,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from meta.services.receipt.constants import _Q4
+from meta.core.coercion import now_str as _now
 
 
 def _table_name(entity: str, fallback: str) -> str:
@@ -71,9 +72,6 @@ class ReceiptError(ValueError):
         self.message = message
         self.field_name = field_name
         self.rule = rule
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 def _blank(value: Any) -> bool:
     return value is None or value == ''

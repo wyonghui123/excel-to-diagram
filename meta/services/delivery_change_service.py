@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional
+from meta.core.coercion import now_str as _now, now_str
 
 DELIVERY_TABLE = 'deliveries'
 DELIVERY_LINE_TABLE = 'delivery_lines'
@@ -75,10 +76,6 @@ class DeliveryChangeError(ValueError):
         self.message = message
         self.field_name = field_name
         self.stage = stage
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _text(value: Any) -> str:
@@ -310,7 +307,7 @@ class DeliveryChangeService:
                 'external_ref_no': None, 'rebuild_required': False,
             }
 
-        now = _now()
+        now = now_str()
         old_tracking: List[str] = []
         voided_hu_ids: List[Any] = []
         for hu in info['handling_units']:

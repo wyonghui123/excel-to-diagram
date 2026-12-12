@@ -24,6 +24,7 @@ import json
 import logging
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, List, Mapping, Sequence
+from meta.core.coercion import as_float, as_int
 
 logger = logging.getLogger(__name__)
 
@@ -183,12 +184,7 @@ def action_matches(declaration: Mapping, action: str) -> bool:
 
 # ---------------------------------------------------------------- 内置守卫
 def _to_int(value: Any) -> int:
-    if value is None or value == '':
-        return 0
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 0
+    return as_int(value, default=0)
 
 
 def _load_one(ctx: GuardContext, sql: str, params: Sequence[Any]):
@@ -1024,13 +1020,6 @@ _ALLOWED_LANE_LEVELS = {
     'location', 'postal3', 'postal5', 'city', 'state', 'country', 'zone'}
 
 
-def _to_float(value):
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
 @register('storage_condition_temp_range')
 def storage_condition_temp_range(ctx: GuardContext) -> GuardResult:
     """W10：存储条件的温度区间必须满足 ``temp_min <= temp_max``。
@@ -1038,8 +1027,8 @@ def storage_condition_temp_range(ctx: GuardContext) -> GuardResult:
     任一端为空（未限制）或不可解析时放行——区间校验只约束「两端都填」的记录。
     """
     data = ctx.effective_data
-    low = _to_float(data.get('temp_min'))
-    high = _to_float(data.get('temp_max'))
+    low = as_float(data.get('temp_min'))
+    high = as_float(data.get('temp_max'))
     if low is None or high is None:
         return GuardResult.pass_()
     if low > high:
@@ -1066,8 +1055,8 @@ def location_geo_consistency(ctx: GuardContext) -> GuardResult:
                 '未填写经纬度时不应指定坐标精度', 'geo_precision')
         return GuardResult.pass_()
 
-    latitude = _to_float(data.get('latitude'))
-    longitude = _to_float(data.get('longitude'))
+    latitude = as_float(data.get('latitude'))
+    longitude = as_float(data.get('longitude'))
     if latitude is None or not -90 <= latitude <= 90:
         return GuardResult.fail('纬度必须是 -90 ~ 90 之间的数值', 'latitude')
     if longitude is None or not -180 <= longitude <= 180:

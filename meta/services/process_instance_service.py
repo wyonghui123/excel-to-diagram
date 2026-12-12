@@ -39,6 +39,7 @@ from meta.services.external_worker_account_service import (
     _tenant_scoped_execute,
     _tenant_scoped_query,
 )
+from meta.core.coercion import now_iso as _now, now_iso
 
 TABLE = 'process_instances'
 EVENT_APP_ID = 'platform'
@@ -80,10 +81,6 @@ class ProcessStateError(ValueError):
         super().__init__(message)
         self.code = code
         self.message = message
-
-
-def _now() -> str:
-    return datetime.now().isoformat(timespec='seconds')
 
 
 def _load(ds, process_instance_id: int) -> Optional[Dict[str, Any]]:
@@ -136,7 +133,7 @@ def create_process_instance(
     tenant = tenant_id or current_tenant_id()
     no = process_no or 'PI-%s-%s' % (
         process_type, datetime.now().strftime('%Y%m%d%H%M%S%f')[:20])
-    now = _now()
+    now = now_iso()
 
     cursor = _tenant_scoped_execute(
         data_source,
@@ -202,7 +199,7 @@ def transition_state(
         raise ProcessStateError('failed_step_required',
                                 '进入 failed 必须记录失败步骤')
 
-    now = _now()
+    now = now_iso()
     completed_at = now if target_state == 'completed' else None
     values = [target_state, now, remark, actor, now]
     sql = ('UPDATE process_instances SET state = ?, state_changed_at = ?, '

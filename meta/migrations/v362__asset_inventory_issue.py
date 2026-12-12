@@ -24,6 +24,7 @@ from datetime import datetime
 from pathlib import Path
 
 import yaml
+from meta.core.coercion import now_str as _now, now_str
 
 MIGRATION_NAME = 'v362__asset_inventory_issue'
 
@@ -42,10 +43,6 @@ MOVEMENT_TYPES = (
     ('ISSUE_TO_PROJECT', '项目领料出库', 'issue', 'out', 1, 71,
      '项目领料：扣减库存 + 项目成本归集'),
 )
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _bootstrap() -> None:
@@ -127,7 +124,7 @@ def _do_numbering(conn: sqlite3.Connection) -> None:
          numbering.get('date_field'), int(numbering.get('start_value') or 1),
          numbering.get('on_exhaust') or 'error',
          '领料出库单编号（声明真源 meta/schemas/inventory_issue.yaml seeds.numbering）',
-         _now()))
+         now_str()))
     print('  - [NEW] 编号序列 %s（%s）' % (code, numbering.get('pattern')))
 
 
@@ -165,7 +162,7 @@ def _do_types(conn: sqlite3.Connection) -> None:
             (code, item.get('name'), SCOPE_BO,
              item.get('document_category') or 'standard',
              '领料出库单标准类型（声明真源 inventory_issue.yaml seeds.types）',
-             _now()))
+             now_str()))
         new_id = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
         if seq_id:
             conn.execute(
@@ -187,7 +184,7 @@ def _do_movement_types(conn: sqlite3.Connection) -> None:
             'INSERT INTO %s (code, name, category, direction, affects_on_hand, '
             'status, sort_order, description, created_at) '
             "VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?)" % table,
-            (code, name, category, direction, affects, sort_order, desc, _now()))
+            (code, name, category, direction, affects, sort_order, desc, now_str()))
         print('  - [NEW] 移动类型 %s（%s）' % (code, name))
 
 
@@ -214,7 +211,7 @@ def _do_permissions(conn: sqlite3.Connection) -> None:
         if 'status' in cols:
             payload['status'] = 'active'
         if 'created_at' in cols:
-            payload['created_at'] = _now()
+            payload['created_at'] = now_str()
         names = ', '.join(payload.keys())
         marks = ', '.join(['?'] * len(payload))
         conn.execute('INSERT INTO permissions (%s) VALUES (%s)' % (names, marks),

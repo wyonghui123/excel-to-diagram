@@ -29,6 +29,7 @@ from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.inventory_aging_service import InventoryAgingService
 from meta.services.inventory_guard_service import InventoryError
+from meta.core.coercion import as_float, as_int, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -64,31 +65,13 @@ CC_INVOICED_LOCKED = 'CC_INVOICED_LOCKED'
 
 
 def _to_int(value: Any) -> int:
-    if value is None or value == '':
-        return 0
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 0
-
-
-def _num(value: Any) -> Optional[float]:
-    if value is None or value == '':
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
+    return as_int(value, default=0)
 
 
 def _day(value: Any) -> str:
     if value is None or value == '':
         return datetime.now().strftime('%Y-%m-%d')
     return str(value)[:10]
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 class CustomerConsignmentError(ValueError):
@@ -176,7 +159,7 @@ class CustomerConsignmentService:
                  lines: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
         return build_summary(header, idempotent=idempotent,
                              doc_no_field='consumption_no',
-                             number=_num, lines=lines)
+                             number=as_float, lines=lines)
 
     # ------------------------------------------------------------------
     # 取号
@@ -246,7 +229,7 @@ class CustomerConsignmentService:
                  consumption_date, payload.get('period_start'),
                  payload.get('period_end'), source_type, source_ref or None,
                  idem, total_qty, total_amount, payload.get('remark'),
-                 _now(), _now()])
+                 now_str(), now_str()])
             header_id = cursor.lastrowid
             for index, line in enumerate(prepared, start=1):
                 self.ds.execute(
@@ -259,7 +242,7 @@ class CustomerConsignmentService:
                      line['qty'], line.get('lot_no'), line.get('batch_id'),
                      line['unit_price'], line.get('price_source'),
                      line.get('price_ref_id'), line['amount'],
-                     line.get('remark'), _now(), _now()])
+                     line.get('remark'), now_str(), now_str()])
 
         header = self._load_header(header_id)
         logger.info('[customer_consignment] 创建消耗单 %s（%s 行）',
@@ -272,8 +255,8 @@ class CustomerConsignmentService:
         line = dict(raw or {})
         item_id = _to_int(line.get('item_id'))
         uom_id = _to_int(line.get('uom_id'))
-        qty = _num(line.get('qty'))
-        unit_price = _num(line.get('unit_price')) or 0.0
+        qty = as_float(line.get('qty'))
+        unit_price = as_float(line.get('unit_price')) or 0.0
         if not item_id or not uom_id or qty is None or qty <= 0:
             raise CustomerConsignmentError(
                 '消耗行缺少物料/单位或数量非正',
@@ -335,7 +318,7 @@ class CustomerConsignmentService:
             total_amount = 0.0
             for line in lines:
                 price = self._resolve_price(header, line, txn_date)
-                qty = _num(line.get('qty')) or 0.0
+                qty = as_float(line.get('qty')) or 0.0
                 amount = round(qty * price['unit_price'], 4)
                 line['unit_price'] = price['unit_price']
                 line['price_source'] = price.get('price_source')
@@ -345,9 +328,9 @@ class CustomerConsignmentService:
                 total_amount += amount
             header['total_qty'] = round(total_qty, 6)
             header['total_amount'] = round(total_amount, 4)
-            header['confirmed_at'] = _now()
+            header['confirmed_at'] = now_str()
             header['confirmed_by'] = operator_id
-            header['updated_at'] = _now()
+            header['updated_at'] = now_str()
 
         def posting_params(header, lines):
             site = site_box.get('site') or {}
@@ -361,7 +344,7 @@ class CustomerConsignmentService:
             txn_date = params.get('transaction_date')
             result_lines: List[Dict[str, Any]] = []
             for line in lines:
-                qty = _num(line.get('qty')) or 0.0
+                qty = as_float(line.get('qty')) or 0.0
                 entry = {
                     'transaction_type': CONSIGN_CONSUME_TYPE,
                     'direction': 'out',
@@ -395,7 +378,7 @@ class CustomerConsignmentService:
                     ' price_ref_id = ?, amount = ?, updated_at = ? '
                     'WHERE id = ?' % LINE_TABLE,
                     [line['unit_price'], line.get('price_source'),
-                     line.get('price_ref_id'), line.get('amount'), _now(),
+                     line.get('price_ref_id'), line.get('amount'), now_str(),
                      line['id']])
                 result_lines.append({
                     'line_id': _to_int(line['id']),
@@ -413,7 +396,7 @@ class CustomerConsignmentService:
                 hooks=LifecycleHooks(
                     validate=validate, compute=compute,
                     posting_params=posting_params,
-                    qty_basis=lambda line: _num(line.get('qty')) or 0.0,
+                    qty_basis=lambda line: as_float(line.get('qty')) or 0.0,
                     post=post),
                 actor='' if operator_id is None else str(operator_id))
 
@@ -532,7 +515,7 @@ class CustomerConsignmentService:
 
     def _resolve_price(self, header: Dict[str, Any], line: Dict[str, Any],
                        txn_date: Any) -> Dict[str, Any]:
-        unit_price = _num(line.get('unit_price'))
+        unit_price = as_float(line.get('unit_price'))
         if unit_price is not None and unit_price > 0:
             # 行上已有价格（手工价 / 导入价）优先，不覆盖来源留痕
             return {
@@ -580,8 +563,8 @@ class CustomerConsignmentService:
             for row in rows:
                 if not self._record_matches(row, header, line, day):
                     continue
-                rate = _num(row.get('rate'))
-                rate_qty = _num(row.get('rate_qty')) or 1.0
+                rate = as_float(row.get('rate'))
+                rate_qty = as_float(row.get('rate_qty')) or 1.0
                 if rate is None or rate_qty <= 0:
                     continue
                 return {
@@ -681,7 +664,7 @@ class CustomerConsignmentService:
                     'reverse', header_id,
                     from_state=str(header.get('status') or ''),
                     to_state='reversed',
-                    extra_sets={'reversed_at': _now(),
+                    extra_sets={'reversed_at': now_str(),
                                 'reversed_by': operator_id,
                                 'reverse_reason': reason or None})
             except TransitionConflict as error:

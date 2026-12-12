@@ -34,6 +34,7 @@ from meta.core.task_schema import TASK_TABLE
 from meta.core.task_state_machine import (
     TransitionContext, evaluate_transition, require_transition,
 )
+from meta.core.coercion import now_iso as _now_iso, now_iso
 
 # 本轮开启 / 关闸的策略（§13 R5：先上 direct/claim，其余按数据成熟度逐级开）
 ENABLED_POLICIES = ("direct", "claim")
@@ -68,10 +69,6 @@ _TASK_COLUMNS = (
 # ─────────────────────────────────────────────────────────────────────────────
 # 辅助
 # ─────────────────────────────────────────────────────────────────────────────
-
-def _now_iso() -> str:
-    return datetime.now().isoformat(timespec="seconds")
-
 
 def _parse_dt(value: Any) -> Optional[datetime]:
     if isinstance(value, datetime):
@@ -157,7 +154,7 @@ def _persist_claim(data_source, task_id: str, assignee: str) -> bool:
     cursor = data_source.execute(
         f"UPDATE {TASK_TABLE} SET status = 'claimed', executor_assignee = ?, "
         f"updated_at = ? WHERE id = ? AND status = 'ready'",
-        (str(assignee), _now_iso(), str(task_id)),
+        (str(assignee), now_iso(), str(task_id)),
     )
     rowcount = getattr(cursor, "rowcount", None)
     if rowcount is not None:
@@ -175,7 +172,7 @@ def _persist_release(data_source, task_id: str) -> bool:
     cursor = data_source.execute(
         f"UPDATE {TASK_TABLE} SET status = 'ready', executor_assignee = NULL, "
         f"updated_at = ? WHERE id = ? AND status = 'claimed'",
-        (_now_iso(), str(task_id)),
+        (now_iso(), str(task_id)),
     )
     rowcount = getattr(cursor, "rowcount", None)
     if rowcount is not None:
@@ -435,7 +432,7 @@ def reassign_task(data_source, task_id: str, *, to_user: str, actor: str,
     if to_user == old_assignee:
         raise AssignmentError(f"{to_user} 已是当前执行人，无需改派")
 
-    ts = _now_iso()
+    ts = now_iso()
     with data_source.transaction():
         cursor = data_source.execute(
             f"UPDATE {TASK_TABLE} SET executor_candidates = ?, executor_assignee = ?, "

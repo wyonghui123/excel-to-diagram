@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from meta.services.inventory_guard_service import InventoryError
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import as_float, as_int, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -62,25 +63,11 @@ NODE_QTY = {
 
 
 def _to_int(value: Any) -> int:
-    if value is None or value == '':
-        return 0
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 0
+    return as_int(value, default=0)
 
 
 def _num(value: Any) -> float:
-    if value is None or value == '':
-        return 0.0
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    return as_float(value, default=0.0)
 
 
 def _node_key(node: Dict[str, Any]) -> Tuple[str, int, int]:
@@ -168,7 +155,7 @@ class DemandTraceService:
             self.ds.execute(
                 'UPDATE %s SET allocated_qty = ?, peg_type = ?, remark = ?, '
                 'computed_at = ? WHERE id = ?' % TRACE_TABLE,
-                [qty, peg_type, data.get('remark'), _now(), existing['id']])
+                [qty, peg_type, data.get('remark'), now_str(), existing['id']])
             updated = self._load(existing['id'])
             return {'link': updated, 'created': False, 'updated': True}
 
@@ -185,10 +172,10 @@ class DemandTraceService:
              _to_int(supply['line_id']), demand['object_type'],
              _to_int(demand['object_id']), _to_int(demand['line_id']),
              trace_type, peg_type, qty, data.get('plan_version'),
-             data.get('valid_from') or _now(), data.get('source_doc_type'),
+             data.get('valid_from') or now_str(), data.get('source_doc_type'),
              _to_int(data.get('source_doc_id')) or None,
              _to_int(data.get('source_line_id')) or None,
-             data.get('remark'), _now(), _now()])
+             data.get('remark'), now_str(), now_str()])
         link = self._load(cursor.lastrowid)
         logger.info('[inv2] trace 链接 %s:%s:%s -> %s:%s:%s qty=%s',
                     supply['object_type'], supply['object_id'],
@@ -203,7 +190,7 @@ class DemandTraceService:
             return row
         self.ds.execute(
             'UPDATE %s SET valid_to = ?, remark = ? WHERE id = ?' % TRACE_TABLE,
-            [_now(), reason or row.get('remark'), row['id']])
+            [now_str(), reason or row.get('remark'), row['id']])
         return self._load(row['id'])
 
     # ------------------------------------------------------------------

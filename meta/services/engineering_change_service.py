@@ -33,6 +33,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.item_structure_explode_service import _covers
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import as_float, as_text, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -140,12 +141,8 @@ class EngineeringChangeError(Exception):
                 'message': self.message, 'details': self.details}
 
 
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
 def _text(value: Any) -> str:
-    return '' if value is None else str(value).strip()
+    return as_text(value, strip=True)
 
 
 def _date_text(value: Any) -> str:
@@ -170,15 +167,6 @@ def _parse_day(value: Any) -> date:
         raise EngineeringChangeError(
             f'生效日格式非法（需 YYYY-MM-DD）: {value}', 'EC_EFFECTIVE_DATE_INVALID',
             'effective_date')
-
-
-def _num(value: Any) -> Optional[float]:
-    if value is None or value == '':
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _match_key(component_item_id: Any, substitute_group_code: Any,
@@ -629,7 +617,7 @@ class EngineeringChangeService:
                 'EC_TARGET_STRUCTURE_MISMATCH',
                 details={'target_structure_ids': sorted(target_ids)})
 
-        now = _now()
+        now = now_str()
         actor = _text(actor) or None
         with self._transaction():
             change_no = self._next_change_no()
@@ -683,8 +671,8 @@ class EngineeringChangeService:
         """§6.2 #10 / §6.4 前置 6：add / modify 的 qty_per 与 fixed_qty 恰填一个。"""
         if _text(line.get('line_type')).lower() not in ('add', 'modify'):
             return
-        qty = _num(line.get('new_qty_per'))
-        fixed = _num(line.get('new_fixed_qty'))
+        qty = as_float(line.get('new_qty_per'))
+        fixed = as_float(line.get('new_fixed_qty'))
         if (qty is None) == (fixed is None):
             prefix = f'明细第 {index} 行' if index else '明细'
             raise EngineeringChangeError(
@@ -833,7 +821,7 @@ class EngineeringChangeService:
             HEADER_TABLE,
             'UPDATE %s SET status = ?, submitted_at = NULL, updated_at = ?, '
             'updated_by = ? WHERE id = ? AND status = ?' % HEADER_TABLE,
-            [STATUS_DRAFT, _now(), _text(actor) or None, change['id'],
+            [STATUS_DRAFT, now_str(), _text(actor) or None, change['id'],
              STATUS_IN_REVIEW])
         self.ds.execute(sql, params)
         return current, STATUS_DRAFT
@@ -863,7 +851,7 @@ class EngineeringChangeService:
             allowed_line_types=self._change_type_allowed_line_types(
                 change.get('change_type')))
         prepared['line_no'] = next_no
-        now = _now()
+        now = now_str()
         actor = _text(actor) or None
         with self._transaction():
             prepared.update({'change_id': change_id, 'created_at': now,
@@ -890,7 +878,7 @@ class EngineeringChangeService:
             allowed_line_types=self._change_type_allowed_line_types(
                 change.get('change_type')))
         prepared['line_no'] = existing.get('line_no')
-        now = _now()
+        now = now_str()
         actor = _text(actor) or None
         columns = [c for c in prepared
                    if c not in ('created_at', 'created_by')]
@@ -1053,7 +1041,7 @@ class EngineeringChangeService:
                                          'EC_LINES_REQUIRED', 'lines')
         baseline = self._baseline_signature(
             line['target_structure_id'] for line in lines)
-        now = _now()
+        now = now_str()
         return self._transition(change, STATUS_IN_REVIEW, 'submit', actor, note,
                                 extra_sets={'submitted_at': now,
                                             'baseline_hash': baseline,
@@ -1082,7 +1070,7 @@ class EngineeringChangeService:
                     'EC_SOD_APPROVER', 'actor',
                     {'created_by': change.get('created_by'), 'actor': actor})
         return self._transition(change, STATUS_APPROVED, 'approve', actor, comment,
-                                extra_sets={'approved_at': _now(),
+                                extra_sets={'approved_at': now_str(),
                                             'approved_by': _text(actor) or None})
 
     def reject(self, change_id: Any, reason: Any,
@@ -1227,7 +1215,7 @@ class EngineeringChangeService:
             flag = 1 if enabled.strip().lower() in ('1', 'true', 'yes', 'on') else 0
         else:
             flag = 1 if enabled else 0
-        now = _now()
+        now = now_str()
         actor = _text(actor) or None
         sql, params = self._tenant_scope(
             HEADER_TABLE,
@@ -1283,7 +1271,7 @@ class EngineeringChangeService:
         self._assert_apply_values(lines, eff_day)
         self._assert_no_competing_approved(change, lines)
 
-        now = _now()
+        now = now_str()
         actor = _text(actor) or None
         applied_lines = 0
         with self._transaction():

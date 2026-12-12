@@ -24,6 +24,7 @@ import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
+from meta.core.coercion import now_str as _now, now_str
 
 MIGRATION_NAME = 'v414__equipment_runtime_p1'
 
@@ -87,10 +88,6 @@ DATA_PERMISSION_HINT = {
 }
 
 _SCOPE_STEP = 10
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _bootstrap() -> None:
@@ -160,7 +157,7 @@ def _ensure_type(conn: sqlite3.Connection, type_id: str, name: str) -> None:
     conn.execute(
         'INSERT INTO enum_types (id, name, category, mutability, created_at) '
         "VALUES (?, ?, 'business', 'extensible', ?)",
-        (type_id, name, _now()))
+        (type_id, name, now_str()))
     print('  - [NEW] 枚举类型 %s' % type_id)
 
 
@@ -174,7 +171,7 @@ def _ensure_values(conn: sqlite3.Connection, type_id: str, values) -> None:
         conn.execute(
             'INSERT INTO enum_values (enum_type_id, code, name, sort_order, '
             'is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)',
-            (type_id, code, name, order, _now()))
+            (type_id, code, name, order, now_str()))
         print('  - [NEW] %s.%s' % (type_id, code))
 
 
@@ -192,7 +189,7 @@ def _ensure_scope_value(conn: sqlite3.Connection) -> None:
         conn.execute(
             'INSERT INTO enum_values (enum_type_id, code, name, sort_order, '
             'is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)',
-            (SCOPE_ENUM, code, name, int(row[0] or 0) + 1, _now()))
+            (SCOPE_ENUM, code, name, int(row[0] or 0) + 1, now_str()))
     except sqlite3.IntegrityError:
         # enum_values 可能带 (enum_type_id, code) 唯一索引；并发重复播种视为已存在
         print('  - [SKIP] %s.%s 并发已存在' % (SCOPE_ENUM, code))
@@ -273,7 +270,7 @@ def _do_reason_codes(conn: sqlite3.Connection) -> None:
             'INSERT INTO reason_codes (scope, code, name, category, '
             'is_active, sort_order, created_at, updated_at) '
             "VALUES (?, ?, ?, 'downtime', 1, ?, ?, ?)",
-            ('equipment', code, name, sort_order, _now(), _now()))
+            ('equipment', code, name, sort_order, now_str(), now_str()))
         print('  - [NEW] equipment.%s %s' % (code, name))
 
 
@@ -292,7 +289,7 @@ def _do_numbering(conn: sqlite3.Connection) -> None:
         (NUMBERING_CODE, NUMBERING_NAME, NUMBERING_PATTERN,
          NUMBERING_DATE_FIELD,
          '设备停机编号（声明真源 meta/schemas/equipment_downtime.yaml seeds.numbering）',
-         _now()))
+         now_str()))
     print('  - [NEW] 编号序列 %s（%s）' % (NUMBERING_CODE, NUMBERING_PATTERN))
 
 

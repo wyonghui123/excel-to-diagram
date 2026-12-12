@@ -21,6 +21,7 @@ from meta.core.task_event_schema import record_task_event
 from meta.core.tenant_context import current_tenant_id
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.approval_task_service import _has_task_column, _scoped_task_row
+from meta.core.coercion import now_str as _now, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -37,10 +38,6 @@ class RemediationTaskError(Exception):
     def __init__(self, code: str, message: str):
         self.code = code
         super().__init__('{0}: {1}'.format(code, message))
-
-
-def _now() -> str:
-    return datetime.now().isoformat(sep=' ', timespec='seconds')
 
 
 def remediation_config() -> Optional[Dict[str, Any]]:
@@ -92,7 +89,7 @@ def create_for_action(ds: Any, action: Mapping[str, Any],
         action_code or action_id)
 
     def _new_task() -> Dict[str, Any]:
-        now = _now()
+        now = now_str()
         row: Dict[str, Any] = {
             'id': uuid.uuid4().hex,
             'code': None,
@@ -195,7 +192,7 @@ def complete(ds: Any, task_id: str, actor: str = '') -> Dict[str, Any]:
         try:
             TransitionService(ds, 'task', 'tasks', updated_at_column=None).apply(
                 done_action, task_id, from_state=status, to_state='done',
-                extra_sets={'finished_at': _now(), 'updated_at': _now()})
+                extra_sets={'finished_at': now_str(), 'updated_at': now_str()})
         except TransitionConflict as error:
             raise RemediationTaskError(
                 'CASE_ACTION_STATE_INVALID',
@@ -204,7 +201,7 @@ def complete(ds: Any, task_id: str, actor: str = '') -> Dict[str, Any]:
             ds, task_id=task_id, event_type='status_changed',
             from_status=status, to_status='done', actor=actor or 'system',
             actor_kind='human', reason='remediation_completed',
-            doc_ref=task.get('doc_ref'), occurred_at=_now())
+            doc_ref=task.get('doc_ref'), occurred_at=now_str())
         from meta.services.case_service import CaseService
         action = CaseService(ds).execute_action(
             action_id, actor=actor, commit=False)

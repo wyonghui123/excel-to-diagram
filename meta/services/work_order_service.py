@@ -73,7 +73,7 @@ from meta.core.asset_rule_params import (
     PARAM_REQUIRE_SPARE_RESERVATION,
     typed_default,
 )
-from meta.core.coercion import as_float, now_str
+from meta.core.coercion import as_float, now_str, now_str as _now, as_float as _num
 from meta.core.change_event_emitter import ChangeEventEmitter
 from meta.core.hook_registry import get_hook
 from meta.core.child_task import ensure_task
@@ -276,10 +276,6 @@ class WorkOrderError(ValueError):
         self.details = details or {}
 
 
-def _now() -> str:
-    return now_str()
-
-
 def _fmt(value: datetime) -> str:
     return value.strftime('%Y-%m-%d %H:%M:%S')
 
@@ -307,10 +303,6 @@ def _int_minutes(value: Any, default: int = 0) -> int:
     except (TypeError, ValueError):
         raise WorkOrderError('分钟数必须是数字：%s' % value,
                              rule='SLA_MINUTES_INVALID')
-
-
-def _num(value: Any) -> Optional[float]:
-    return as_float(value)
 
 
 def _as_int(value: Any, default: int) -> int:
@@ -415,13 +407,13 @@ class WorkOrderService:
                                  field_name='outsourced_party_id',
                                  rule='ST_OUTSOURCED_PARTY_REQUIRED')
 
-        opened_at = payload.get('opened_at') or _now()
+        opened_at = payload.get('opened_at') or now_str()
         _parse_dt(opened_at)  # 格式校验（非法直接拒绝）
         scope = self.validate_project_scope(payload)
 
         work_order_no = payload.get('work_order_no') or self._allocate_work_order_no(
             payload, opened_at)
-        now = _now()
+        now = now_str()
         row = {
             'work_order_no': work_order_no,
             'order_type': payload.get('order_type') or 'service',
@@ -627,7 +619,7 @@ class WorkOrderService:
             raise WorkOrderError('手工备货工单必须填写计划数量',
                                  field_name=PLANNED_QTY_COLUMN,
                                  rule='ST_QTY_REQUIRED')
-        qty_num = _num(qty)
+        qty_num = as_float(qty)
         if qty_num is None or qty_num <= 0:
             raise WorkOrderError('计划数量必须大于 0',
                                  field_name=PLANNED_QTY_COLUMN,
@@ -690,7 +682,7 @@ class WorkOrderService:
             qty = payload.get('qty')
         if _blank(qty):
             qty = source.get('planned_qty')
-        qty_num = _num(qty)
+        qty_num = as_float(qty)
         if qty_num is None or qty_num <= 0:
             raise WorkOrderError('计划数量必须大于 0',
                                  field_name=PLANNED_QTY_COLUMN,
@@ -759,12 +751,12 @@ class WorkOrderService:
         """创建生产工单：需求追溯 + 可选组件展开；不匹配 SLA、不写 service_events。"""
         prepared = self._prepare_production(payload)
 
-        opened_at = payload.get('opened_at') or _now()
+        opened_at = payload.get('opened_at') or now_str()
         _parse_dt(opened_at)  # 格式校验（非法直接拒绝）
 
         work_order_no = payload.get('work_order_no') or self._allocate_work_order_no(
             payload, opened_at)
-        now = _now()
+        now = now_str()
         row = {
             'work_order_no': work_order_no,
             'order_type': ORDER_TYPE_PRODUCTION,
@@ -841,11 +833,11 @@ class WorkOrderService:
         if _blank(work_order_id) or _blank(item_id):
             raise WorkOrderError('组件展开需工单与物料', field_name='item_id',
                                  rule='ST_COMPONENT_INPUT_INVALID')
-        quantity = _num(qty)
+        quantity = as_float(qty)
         if quantity is None:
             raise WorkOrderError('工单数量必须是数字：%s' % qty,
                                  rule='ST_COMPONENT_INPUT_INVALID')
-        day = str(as_of or _now())[:10]
+        day = str(as_of or now_str())[:10]
 
         try:
             structures = self.ds.query(
@@ -885,7 +877,7 @@ class WorkOrderService:
         can_store_task = PROJECT_TASK_COLUMN in project_task_guard.table_columns(
             self.ds, COMPONENT_TABLE)
 
-        now = _now()
+        now = now_str()
         created: List[Dict[str, Any]] = []
         rows: List[Dict[str, Any]] = []
         for line in lines:
@@ -1012,7 +1004,7 @@ class WorkOrderService:
                                  details={'trace_id': trace_id})
         component = rows[0]
 
-        quantity = _num(qty)
+        quantity = as_float(qty)
         if quantity is None or quantity <= 0:
             self._trace(trace_id, RULES[WO_ISSUE_QTY_INVALID]['rule_key'],
                         'block',
@@ -1025,10 +1017,10 @@ class WorkOrderService:
                                  rule=WO_ISSUE_QTY_INVALID,
                                  details={'trace_id': trace_id})
 
-        required = _num(component.get('qty_required')) or 0.0
-        issued = _num(component.get('qty_issued')) or 0.0
-        returned = _num(component.get('qty_returned')) or 0.0
-        tolerance = _num(self._rule_parameter(
+        required = as_float(component.get('qty_required')) or 0.0
+        issued = as_float(component.get('qty_issued')) or 0.0
+        returned = as_float(component.get('qty_returned')) or 0.0
+        tolerance = as_float(self._rule_parameter(
             CONTROL_PARAM_OVER_ISSUE_TOLERANCE,
             DEFAULT_OVER_ISSUE_TOLERANCE_PCT)) or 0.0
         cap = required * (1 + tolerance / 100.0)
@@ -1060,21 +1052,21 @@ class WorkOrderService:
                 work_order_id, component, required, quantity, cap, net_after,
                 actor, trace_id=trace_id)
 
-        effective_cost = _num(unit_cost)
+        effective_cost = as_float(unit_cost)
         if effective_cost is None:
-            effective_cost = _num(component.get('issue_unit_cost')) or 0.0
+            effective_cost = as_float(component.get('issue_unit_cost')) or 0.0
         dims = self._dims_for_work_order(head[0]) if head else None
         self._assert_budget(work_order_id, quantity * effective_cost, actor,
                             trace_id=trace_id, dims=dims)
 
-        cost = _num(unit_cost)
-        updates: Dict[str, Any] = {'updated_at': _now()}
+        cost = as_float(unit_cost)
+        updates: Dict[str, Any] = {'updated_at': now_str()}
         if reason:
             updates['deviation_reason'] = reason
         if cost is not None:
             updates['issue_unit_cost'] = cost
             updates['issue_cost_amount'] = _round4(
-                (_num(component.get('issue_cost_amount')) or 0.0)
+                (as_float(component.get('issue_cost_amount')) or 0.0)
                 + cost * quantity)
 
         # B1（v513）：先过账（守卫内解析组织/库位/批次/单位），再更新成本，
@@ -1176,7 +1168,7 @@ class WorkOrderService:
                                  rule=WO_ISSUE_NOT_RELEASED,
                                  details={'trace_id': trace_id})
 
-        quantity = _num(qty)
+        quantity = as_float(qty)
         if quantity is None or quantity <= 0:
             self._trace(trace_id, RULES[WO_ISSUE_QTY_INVALID]['rule_key'],
                         'block',
@@ -1189,8 +1181,8 @@ class WorkOrderService:
                                  rule=WO_ISSUE_QTY_INVALID,
                                  details={'trace_id': trace_id})
 
-        issued = _num(component.get('qty_issued')) or 0.0
-        returned = _num(component.get('qty_returned')) or 0.0
+        issued = as_float(component.get('qty_issued')) or 0.0
+        returned = as_float(component.get('qty_returned')) or 0.0
         net_issued = issued - returned
         if quantity > net_issued + 1e-9:
             self._trace(trace_id, RULES[WO_ISSUE_QTY_INVALID]['rule_key'],
@@ -1209,11 +1201,11 @@ class WorkOrderService:
                          'net_issued': net_issued, 'qty': quantity,
                          'trace_id': trace_id})
 
-        cost = _num(unit_cost)
+        cost = as_float(unit_cost)
         if cost is None:
-            cost = _num(component.get('issue_unit_cost')) or 0.0
+            cost = as_float(component.get('issue_unit_cost')) or 0.0
         amount = _round4(max(
-            (_num(component.get('issue_cost_amount')) or 0.0)
+            (as_float(component.get('issue_cost_amount')) or 0.0)
             - cost * quantity, 0.0))
         entries = [{
             'transaction_type': TXN_RETURN_FROM_WO,
@@ -1238,7 +1230,7 @@ class WorkOrderService:
         with self.ds.transaction():
             self._post_component_entries(entries, source)
             self.ds.update(COMPONENT_TABLE, component_id,
-                           {'issue_cost_amount': amount, 'updated_at': _now()})
+                           {'issue_cost_amount': amount, 'updated_at': now_str()})
             new_issued = self._refresh_issue_qty(component_id)
 
         self._append_change_event(work_order_id, 'work_order.component_return', {
@@ -1276,7 +1268,7 @@ class WorkOrderService:
         rows = self.ds.query(
             'SELECT qty_issued FROM %s WHERE id = ?' % COMPONENT_TABLE,
             [component_id])
-        return _num(rows[0].get('qty_issued')) if rows else 0.0
+        return as_float(rows[0].get('qty_issued')) if rows else 0.0
 
     def _resolve_issue_org(self, org_id: Any, work_order_id: Any,
                            head: Any = None) -> Any:
@@ -1446,7 +1438,7 @@ class WorkOrderService:
                         parameter_value=mode, message='预算门禁未启用')
             return
         default_tolerance = typed_default(PARAM_BUDGET_OVERRUN_TOLERANCE_PCT)
-        tolerance = _num(self._rule_parameter_with_dims(
+        tolerance = as_float(self._rule_parameter_with_dims(
             CONTROL_PARAM_BUDGET_OVERRUN_TOLERANCE, default_tolerance,
             dims)) or default_tolerance
         limit_info = self._budget_limit(work_order_id, amount)
@@ -1478,7 +1470,7 @@ class WorkOrderService:
                         parameter_code=PARAM_BUDGET_CONTROL_MODE,
                         parameter_value=mode, inputs=details,
                         message='承诺超预算，仅告警')
-            self._append_event(work_order_id, BUDGET_WARN_EVENT, _now(), actor,
+            self._append_event(work_order_id, BUDGET_WARN_EVENT, now_str(), actor,
                                dict({'rule': WO_OVER_BUDGET}, **details))
             return
 
@@ -1520,7 +1512,7 @@ class WorkOrderService:
             return None
         head = rows[0]
         own = self._latest_cost_total(work_order_id)
-        own_budget = _num(head.get('budget_amount'))
+        own_budget = as_float(head.get('budget_amount'))
         if own_budget is not None and own_budget > 0:
             return own_budget, own + amount, 'work_order', head
 
@@ -1534,7 +1526,7 @@ class WorkOrderService:
         except Exception as error:  # noqa: BLE001
             logger.warning('[work_order] 读取项目预算失败，跳过校验: %s', error)
             return None
-        project_budget = _num(rows[0].get('budget_amount')) if rows else None
+        project_budget = as_float(rows[0].get('budget_amount')) if rows else None
         if project_budget is None or project_budget <= 0:
             return None
         committed = (self._project_committed(project_id, work_order_id)
@@ -1551,7 +1543,7 @@ class WorkOrderService:
         except Exception as error:  # noqa: BLE001 - 成本表未启用时按 0
             logger.warning('[work_order] 读取成本合计失败，按 0 处理: %s', error)
             return 0.0
-        return (_num(rows[0].get('total_actual_amount')) or 0.0) if rows else 0.0
+        return (as_float(rows[0].get('total_actual_amount')) or 0.0) if rows else 0.0
 
     def _project_committed(self, project_id: Any,
                            exclude_work_order_id: Any) -> float:
@@ -1569,7 +1561,7 @@ class WorkOrderService:
         except Exception as error:  # noqa: BLE001
             logger.warning('[work_order] 读取项目内其它工单成本失败: %s', error)
             return 0.0
-        return sum((_num(row.get('total_actual_amount')) or 0.0) for row in rows)
+        return sum((as_float(row.get('total_actual_amount')) or 0.0) for row in rows)
 
     def _ensure_budget_task(self, work_order_id: Any,
                             actor: Any = None) -> Optional[str]:
@@ -1623,13 +1615,13 @@ class WorkOrderService:
     @staticmethod
     def _component_qty_required(line: Dict[str, Any],
                                 quantity: float) -> float:
-        scrap = _num(line.get('scrap_rate')) or 0.0
+        scrap = as_float(line.get('scrap_rate')) or 0.0
         if bool(line.get('optional_flag')):
-            base = _num(line.get('default_qty'))
+            base = as_float(line.get('default_qty'))
             if base is None:
-                base = _num(line.get('min_qty')) or 0.0
-            minimum = _num(line.get('min_qty'))
-            maximum = _num(line.get('max_qty'))
+                base = as_float(line.get('min_qty')) or 0.0
+            minimum = as_float(line.get('min_qty'))
+            maximum = as_float(line.get('max_qty'))
             value = base
             if minimum is not None:
                 value = max(value, minimum)
@@ -1637,8 +1629,8 @@ class WorkOrderService:
                 value = min(value, maximum)
             value = value * (1 + scrap)
         else:
-            value = ((_num(line.get('qty_per')) or 0.0) * quantity
-                     + (_num(line.get('fixed_qty')) or 0.0)) * (1 + scrap)
+            value = ((as_float(line.get('qty_per')) or 0.0) * quantity
+                     + (as_float(line.get('fixed_qty')) or 0.0)) * (1 + scrap)
         return _round4(value)
 
     def _component_task_assignments(self,
@@ -1779,7 +1771,7 @@ class WorkOrderService:
         payload = dict(payload or {})
         severity = payload.get('severity')
         channel = payload.get('channel')
-        day = str(payload.get('opened_at') or _now())[:10]
+        day = str(payload.get('opened_at') or now_str())[:10]
 
         try:
             coverages = self.ds.query(
@@ -2116,7 +2108,7 @@ class WorkOrderService:
             return None
         components = [c for c in components
                       if not _as_bool(c.get('optional_flag'), False)
-                      and _num(c.get('qty_required')) > 0]
+                      and as_float(c.get('qty_required')) > 0]
         if not components:
             return []
 
@@ -2141,7 +2133,7 @@ class WorkOrderService:
         org_ids: Dict[int, Any] = {}
         for row in reservations:
             cid = _as_int(row.get('demand_object_id'), 0)
-            covered = _num(row.get('qty_reserved')) - _num(row.get('qty_fulfilled'))
+            covered = as_float(row.get('qty_reserved')) - as_float(row.get('qty_fulfilled'))
             coverage[cid] = coverage.get(cid, 0.0) + max(covered, 0.0)
             if _blank(org_ids.get(cid)) and not _blank(row.get('org_id')):
                 org_ids[cid] = row.get('org_id')
@@ -2159,7 +2151,7 @@ class WorkOrderService:
         shortages: List[Dict[str, Any]] = []
         for component in components:
             cid = _as_int(component.get('id'), 0)
-            required = _round4(_num(component.get('qty_required')))
+            required = _round4(as_float(component.get('qty_required')))
             covered = _round4(coverage.get(cid, 0.0))
             gap = _round4(required - covered)
             if gap <= 0:
@@ -2273,7 +2265,7 @@ class WorkOrderService:
                 self.ds, PERMIT_SEQUENCE_CODE,
                 default_pattern=PERMIT_SEQUENCE_PATTERN)
         occurred_at = _fmt(occurred) if isinstance(occurred, datetime) \
-            else (str(occurred) if occurred else _now())
+            else (str(occurred) if occurred else now_str())
         issued_at = data.get('issued_at') or (
             occurred_at if status == PERMIT_STATUS_ISSUED else None)
         permit_id = self.ds.insert(PERMIT_TABLE, {
@@ -2308,7 +2300,7 @@ class WorkOrderService:
                                  details={'trace_id': trace_id})
         permit = rows[0]
         occurred_at = _fmt(occurred) if isinstance(occurred, datetime) \
-            else (str(occurred) if occurred else _now())
+            else (str(occurred) if occurred else now_str())
         self.ds.update(PERMIT_TABLE, permit.get('id'), {
             'status': PERMIT_STATUS_CANCELLED,
             'returned_by': actor or 'system',
@@ -2358,7 +2350,7 @@ class WorkOrderService:
                         message='许可表不可用')
             return None
         now_text = _fmt(occurred) if isinstance(occurred, datetime) \
-            else str(occurred or _now())
+            else str(occurred or now_str())
         reason = self._permit_block_reason(permits, now_text)
         if reason is None:
             self._trace(trace_id, rule_key, 'allow', object_id=object_id,
@@ -2406,7 +2398,7 @@ class WorkOrderService:
         桥接 tasks；其它来源（计划行 / 订单行）保持原开工语义，不生成 tasks。
         事务边界由调用方控制（本方法不自开事务）。
         """
-        occurred = now or _now()
+        occurred = now or now_str()
         trace_id = uuid4().hex
         work_order = self._require_work_order(work_order_id)
         if str(work_order.get('status')) != STATUS_NEW:
@@ -2449,7 +2441,7 @@ class WorkOrderService:
     def pause(self, work_order_id: Any, now: Any = None,
               actor: Any = None, note: Any = None) -> Dict[str, Any]:
         """R-ST-4：处理中 → Waiting，里程碑 Paused（记录 hold 事件作为暂停起点）。"""
-        occurred = now or _now()
+        occurred = now or now_str()
         work_order = self._require_work_order(work_order_id)
         if str(work_order.get('status')) != STATUS_IN_PROGRESS:
             raise WorkOrderError(
@@ -2477,7 +2469,7 @@ class WorkOrderService:
     def resume(self, work_order_id: Any, now: Any = None,
                actor: Any = None, note: Any = None) -> Dict[str, Any]:
         """R-ST-4：Waiting → 处理中，累加 paused_total_minutes 并顺延 due_at / warn_at。"""
-        occurred = now or _now()
+        occurred = now or now_str()
         work_order = self._require_work_order(work_order_id)
         if str(work_order.get('status')) != STATUS_WAITING:
             raise WorkOrderError(
@@ -2521,7 +2513,7 @@ class WorkOrderService:
                       actor: Any = None, payload: Any = None,
                       note: Any = None, override_reason: Any = None) -> Dict[str, Any]:
         """R-ST-6 / R-ST-7：resolve 事件结算 SLA 并回写计划行，**不写 fulfillment_status**。"""
-        occurred = occurred_at or _now()
+        occurred = occurred_at or now_str()
         trace_id = uuid4().hex
         work_order = self._require_work_order(work_order_id)
         status = str(work_order.get('status'))
@@ -2602,7 +2594,7 @@ class WorkOrderService:
     def recompute_milestones(self, work_order_id: Any,
                              now: Any = None) -> List[Dict[str, Any]]:
         """R-ST-6：按当前时间推进未结里程碑 → Warned / Breached（巡检任务入口）。"""
-        now_dt = _parse_dt(now or _now())
+        now_dt = _parse_dt(now or now_str())
         changed: List[Dict[str, Any]] = []
         for milestone in self._load_milestones(work_order_id):
             if str(milestone.get('state')) not in MILESTONE_OPEN:
@@ -2658,7 +2650,7 @@ class WorkOrderService:
                            calendar_id: Any,
                            started_at: Any,
                            project_id: Any = None) -> List[Dict[str, Any]]:
-        now = _now()
+        now = now_str()
         pairs = (
             (MILESTONE_FIRST_RESPONSE,
              rule.get('first_response_minutes'),
@@ -2941,7 +2933,7 @@ class WorkOrderService:
             'actor': actor,
             'payload': stored,
             'note': note,
-            'created_at': _now(),
+            'created_at': now_str(),
         })
 
     def _append_change_event(self, work_order_id: Any, event_type: str,
@@ -2979,7 +2971,7 @@ def component_issue_qty_stream(ds, parent_ids
     for row in rows:
         pid = int(row['pid'])
         if pid in result:
-            result[pid]['qty_issued'] = _num(row.get('qty')) or 0.0
+            result[pid]['qty_issued'] = as_float(row.get('qty')) or 0.0
 
     # 手工领料 / 退料：source_doc_type='work_order_component'（红冲行取原单来源）
     rows = ds.query(
@@ -3004,7 +2996,7 @@ def component_issue_qty_stream(ds, parent_ids
     for row in rows:
         pid = int(row['pid'])
         if pid in result:
-            result[pid]['qty_issued'] += _num(row.get('qty')) or 0.0
+            result[pid]['qty_issued'] += as_float(row.get('qty')) or 0.0
 
     # 委外发料：source_line_id = inventory_issue_lines.id → component_id 归组
     rows = ds.query(
@@ -3025,7 +3017,7 @@ def component_issue_qty_stream(ds, parent_ids
     for row in rows:
         pid = int(row['pid'])
         if pid in result:
-            result[pid]['qty_issued'] += _num(row.get('qty')) or 0.0
+            result[pid]['qty_issued'] += as_float(row.get('qty')) or 0.0
     return result
 
 

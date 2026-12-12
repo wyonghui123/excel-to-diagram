@@ -18,17 +18,9 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 from meta.core.notification_rule_evaluator import (
     NotificationDecision, evaluate,
 )
+from meta.core.coercion import as_int as _to_int, as_int
 
 logger = logging.getLogger(__name__)
-
-
-def _to_int(value: Any) -> Optional[int]:
-    if value is None or value == '':
-        return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
 
 
 @dataclass
@@ -55,7 +47,7 @@ class NotificationPlan:
 
 def _subscription_user_id(subscription: Mapping[str, Any]) -> Optional[int]:
     for key in ('recipient_user_id', 'user_id'):
-        user_id = _to_int(subscription.get(key))
+        user_id = as_int(subscription.get(key))
         if user_id is not None:
             return user_id
     return None

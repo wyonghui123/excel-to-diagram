@@ -15,13 +15,10 @@
 import sqlite3
 from datetime import datetime
 from typing import Any, Dict, List, Optional
+from meta.core.coercion import now_str as _now, now_str
 
 TABLE = 'holds'
 ACTIVE_PREDICATE = 'released_at IS NULL'
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 class RuleHoldService:
@@ -60,7 +57,7 @@ class RuleHoldService:
                 'reason, applied_by, applied_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
                 % TABLE,
                 [object_type, record_id, rule_key, code, reason, applied_by,
-                 _now()])
+                 now_str()])
         except sqlite3.IntegrityError:
             # uq_holds_active 兜底：并发写同键时视为已挂起
             return False
@@ -74,7 +71,7 @@ class RuleHoldService:
         cursor = self.ds.execute(
             'UPDATE %s SET released_by = ?, released_at = ? WHERE %s'
             % (TABLE, where),
-            [released_by, _now()] + params)
+            [released_by, now_str()] + params)
         return getattr(cursor, 'rowcount', 0) or 0
 
     # ------------------------------------------------------------------

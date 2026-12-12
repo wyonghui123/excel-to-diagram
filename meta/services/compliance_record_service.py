@@ -34,6 +34,7 @@ from meta.core.event_outbox import (
     enqueue_event,
 )
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.coercion import now_str as _now_text, now_str
 
 EVENT_APP_ID = 'platform'
 
@@ -152,10 +153,6 @@ def _date_text(value: Any) -> Optional[str]:
 
 def _as_of_text(value: Any) -> str:
     return _date_text(value) or date.today().isoformat()
-
-
-def _now_text() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _flag(row: Dict[str, Any], name: str, default: bool = False) -> bool:
@@ -475,7 +472,7 @@ def request_background_check(conn, holder_party_id: int, compliance_code: str,
                              remark: Optional[str] = None) -> int:
     """登记背调请求（status=requested），返回记录 id。"""
     _assert_def_type(conn, compliance_code, 'background')
-    now = _now_text()
+    now = now_str()
     cursor = _tenant_scoped_execute(
         conn,
         'INSERT INTO background_checks (holder_party_id, compliance_code, '
@@ -507,7 +504,7 @@ def complete_background_check(conn, check_id: int, result: str,
         'conditions = ?, completed_at = ?, valid_until = ?, document_id = ?, '
         'updated_at = ? WHERE id = ?',
         [result_text, conditions, _as_of_text(completed_at),
-         _date_text(valid_until), document_id, _now_text(), check_id])
+         _date_text(valid_until), document_id, now_str(), check_id])
 
     record = _tenant_scoped_one(
         conn, 'SELECT * FROM background_checks WHERE id = ?', [check_id],
@@ -579,7 +576,7 @@ def record_health_exam(conn, holder_party_id: int, exam_type: str,
         factor_rows.append(
             {'factor_code': factor_code, 'result': result_text})
 
-    now = _now_text()
+    now = now_str()
     cursor = _tenant_scoped_execute(
         conn,
         'INSERT INTO occupational_health_exams (holder_party_id, exam_type, '
@@ -637,7 +634,7 @@ def issue_safety_permit(conn, holder_party_id: int, compliance_code: str,
     if from_text >= to_text:
         raise ComplianceRecordError(
             'compliance_permit_date_invalid', 'valid_from 必须早于 valid_to')
-    now = _now_text()
+    now = now_str()
     cursor = _tenant_scoped_execute(
         conn,
         'INSERT INTO safety_permits (holder_party_id, compliance_code, '
@@ -675,7 +672,7 @@ def revoke_safety_permit(conn, permit_id: int, revoked_at: Any = None,
         conn,
         'UPDATE safety_permits SET revoked_at = ?, revoked_reason = ?, '
         'updated_at = ? WHERE id = ?',
-        [_as_of_text(revoked_at), reason, _now_text(), permit_id])
+        [_as_of_text(revoked_at), reason, now_str(), permit_id])
 
     record = _tenant_scoped_one(
         conn, 'SELECT * FROM safety_permits WHERE id = ?', [permit_id],
@@ -707,7 +704,7 @@ def suspend_safety_permit(conn, permit_id: int,
         conn,
         'UPDATE safety_permits SET suspended_at = ?, updated_at = ? '
         'WHERE id = ?',
-        [_as_of_text(suspended_at), _now_text(), permit_id])
+        [_as_of_text(suspended_at), now_str(), permit_id])
 
 
 def resume_safety_permit(conn, permit_id: int, resumed_at: Any = None) -> None:
@@ -726,7 +723,7 @@ def resume_safety_permit(conn, permit_id: int, resumed_at: Any = None) -> None:
         conn,
         'UPDATE safety_permits SET resumed_at = ?, updated_at = ? '
         'WHERE id = ?',
-        [_as_of_text(resumed_at), _now_text(), permit_id])
+        [_as_of_text(resumed_at), now_str(), permit_id])
 
 
 # ── 到期扫描（只读） ────────────────────────────────────────────────────────

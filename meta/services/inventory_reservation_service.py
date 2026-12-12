@@ -51,6 +51,7 @@ from meta.services.stock_availability_service import (
     STATUS_PARTIALLY_FULFILLED, StockAvailabilityService,
 )
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import as_float, as_int, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -110,25 +111,11 @@ FUTURE_SUPPLY_TYPES = ('purchase_order_line', 'work_order',
 
 
 def _to_int(value: Any) -> int:
-    if value is None or value == '':
-        return 0
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 0
+    return as_int(value, default=0)
 
 
 def _num(value: Any) -> float:
-    if value is None or value == '':
-        return 0.0
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    return as_float(value, default=0.0)
 
 
 class InventoryReservationService:
@@ -263,8 +250,8 @@ class InventoryReservationService:
             data.get('source_doc_type'),
             _to_int(data.get('source_doc_id')) or None,
             _to_int(data.get('source_line_id')) or None,
-            key, data.get('remark'), data.get('created_by'), _now(),
-            data.get('created_by'), _now(),
+            key, data.get('remark'), data.get('created_by'), now_str(),
+            data.get('created_by'), now_str(),
         ]
         # A5/B1：波次归属唯一落点（列由 v367 迁移加入，旧库缺列时跳过）
         wave_line_id = _to_int(data.get('wave_line_id'))
@@ -329,7 +316,7 @@ class InventoryReservationService:
                 'UPDATE %s SET status = ?, remark = ?, updated_at = ? '
                 'WHERE id = ?' % RESERVATION_TABLE,
                 [STATUS_CANCELLED,
-                 reason or row.get('remark'), _now(), reservation_id])
+                 reason or row.get('remark'), now_str(), reservation_id])
             self._rebuild_projection(row.get('org_id'))
         updated = self._load(reservation_id)
         logger.info('[inv2] 预留释放 id=%s reason=%s', reservation_id, reason)
@@ -419,7 +406,7 @@ class InventoryReservationService:
             self.ds.execute(
                 'UPDATE %s SET status = ?, remark = ?, updated_at = ? '
                 'WHERE id = ?' % RESERVATION_TABLE,
-                [STATUS_CLOSED, reason or row.get('remark'), _now(),
+                [STATUS_CLOSED, reason or row.get('remark'), now_str(),
                  reservation_id])
             self._rebuild_projection(row.get('org_id'))
         updated = self._load(reservation_id)
@@ -461,7 +448,7 @@ class InventoryReservationService:
             self.ds.execute(
                 'UPDATE %s SET qty_fulfilled = ?, status = ?, remark = ?, '
                 'updated_at = ? WHERE id = ?' % RESERVATION_TABLE,
-                [new_fulfilled, status, remark, _now(), reservation_id])
+                [new_fulfilled, status, remark, now_str(), reservation_id])
             self._rebuild_projection(row.get('org_id'))
         updated = self._load(reservation_id)
         logger.info('[inv2] 预留核销 id=%s qty=%s status=%s',
@@ -513,7 +500,7 @@ class InventoryReservationService:
         values: Dict[str, Any] = {
             'qty_fulfilled': new_fulfilled,
             'status': new_status,
-            'updated_at': _now(),
+            'updated_at': now_str(),
         }
         if remark is not None:
             values['remark'] = remark
@@ -605,7 +592,7 @@ class InventoryReservationService:
                 self.ds.execute(
                     'UPDATE %s SET qty_fulfilled = ?, status = ?, remark = ?, '
                     'updated_at = ? WHERE id = ?' % RESERVATION_TABLE,
-                    [new_fulfilled, status, remark, _now(), current['id']])
+                    [new_fulfilled, status, remark, now_str(), current['id']])
                 self._rebuild_projection(current.get('org_id'))
             done.append(self._load(current['id']))
             remaining -= take
@@ -706,7 +693,7 @@ class InventoryReservationService:
         """
         if not self._table_ready():
             return 0
-        moment = now or _now()
+        moment = now or now_str()
         cond = ("status IN (?, ?) AND peg_type = ? "
                 "AND valid_to IS NOT NULL AND valid_to <> '' "
                 "AND valid_to < ?")
@@ -721,7 +708,7 @@ class InventoryReservationService:
             self.ds.execute(
                 'UPDATE %s SET status = ?, updated_at = ? WHERE %s'
                 % (RESERVATION_TABLE, cond),
-                [STATUS_EXPIRED, _now(), STATUS_OPEN,
+                [STATUS_EXPIRED, now_str(), STATUS_OPEN,
                  STATUS_PARTIALLY_FULFILLED, PEG_SOFT, moment])
             for org_id in org_ids:
                 self._rebuild_projection(org_id)
@@ -767,7 +754,7 @@ class InventoryReservationService:
             'AND status IN (?, ?) AND (valid_to IS NULL OR valid_to > ?)'
             % RESERVATION_TABLE,
             [str(source_doc_type).strip(), _to_int(source_doc_id),
-             STATUS_OPEN, STATUS_PARTIALLY_FULFILLED, _now()])
+             STATUS_OPEN, STATUS_PARTIALLY_FULFILLED, now_str()])
         count = 0
         outstanding = 0.0
         reservation_ids = []
@@ -908,7 +895,7 @@ class InventoryReservationService:
             'AND status IN (?, ?) AND (valid_to IS NULL OR valid_to > ?) '
             % RESERVATION_TABLE + clause + scope_sql,
             [org_id, item_id, STATUS_OPEN, STATUS_PARTIALLY_FULFILLED,
-             _now()] + params + scope_params)
+             now_str()] + params + scope_params)
         if not nodes:
             return 0.0
         placeholders = ', '.join('?' for _ in FUTURE_SUPPLY_TYPES)
@@ -921,7 +908,7 @@ class InventoryReservationService:
                 'AND supply_object_type IN (%s) '
                 'AND demand_object_type = ? AND demand_object_id = ? '
                 'AND demand_line_id = ?' % (TRACE_TABLE, placeholders),
-                [TRACE_PEGGING, PEG_HARD, _now()]
+                [TRACE_PEGGING, PEG_HARD, now_str()]
                 + list(FUTURE_SUPPLY_TYPES)
                 + [node.get('demand_object_type'),
                    _to_int(node.get('demand_object_id')),
@@ -1124,7 +1111,7 @@ class InventoryReservationService:
             self.ds.execute(
                 'UPDATE %s SET demand_object_id = ?, demand_line_id = ?, '
                 'updated_at = ? WHERE id = ?' % RESERVATION_TABLE,
-                [component_id, component_id, _now(), row.get('id')])
+                [component_id, component_id, now_str(), row.get('id')])
 
     def _release_stale_components(self, work_order_id: int,
                                   active_keys: set) -> int:
@@ -1318,7 +1305,7 @@ class InventoryReservationService:
             self.ds.execute(
                 'UPDATE %s SET qty_reserved = ?, status = ?, updated_at = ? '
                 'WHERE id = ?' % RESERVATION_TABLE,
-                [target, status, _now(), row['id']])
+                [target, status, now_str(), row['id']])
             self._rebuild_projection(row.get('org_id'))
         updated = self._load(row['id'])
         logger.info('[inv2] 预留同步 id=%s %s -> %s',
@@ -1349,7 +1336,7 @@ class InventoryReservationService:
             self.ds.execute(
                 'UPDATE %s SET status = ?, remark = ?, updated_at = ? '
                 'WHERE id IN (%s)' % (RESERVATION_TABLE, placeholders),
-                [STATUS_CANCELLED, reason or None, _now()] + ids)
+                [STATUS_CANCELLED, reason or None, now_str()] + ids)
             for org_id in org_ids:
                 self._rebuild_projection(org_id)
         logger.info('[inv2] 预留按来源释放 %s:%s line=%s 共 %s 条',

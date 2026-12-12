@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.doc_flow_schema import POOL_PURCHASE_CONTRACT
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import as_float as _num, as_float
 
 logger = logging.getLogger(__name__)
 
@@ -34,15 +35,6 @@ CONTRACT_LINE_OBJECT = 'purchase_contract_line'
 
 _QTY_EPSILON = 1e-9
 _FAR_FUTURE = '9999-12-31'
-
-
-def _num(value: Any) -> Optional[float]:
-    if _blank(value):
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _key(value: Any) -> str:
@@ -183,7 +175,7 @@ class RequisitionContractSourcing:
                         org_id: Any, supplier_id: Any, currency_id: Any,
                         consumed_qty: Dict[str, float],
                         consumed_amount: Dict[str, float]):
-        qty = _num(row.get('qty')) or 0.0
+        qty = as_float(row.get('qty')) or 0.0
         item_id = row.get('item_id')
         uom_id = row.get('uom_id')
         need_date = _date(row.get('need_date'))
@@ -226,13 +218,13 @@ class RequisitionContractSourcing:
                 if price is None or price <= 0 or qty <= 0:
                     reason = reason or 'NO_PRICE'
                     continue
-                remaining = (_num(cand.get('contract_amount')) or 0.0) \
+                remaining = (as_float(cand.get('contract_amount')) or 0.0) \
                     - consumed_amount.get(_key(cand.get('contract_line_id')), 0.0)
                 if remaining + _QTY_EPSILON < qty * price:
                     reason = reason or 'INSUFFICIENT_REMAINING'
                     continue
             else:
-                remaining = (_num(cand.get('contract_qty')) or 0.0) \
+                remaining = (as_float(cand.get('contract_qty')) or 0.0) \
                     - consumed_qty.get(_key(cand.get('contract_line_id')), 0.0)
                 if remaining + _QTY_EPSILON < qty:
                     reason = reason or 'INSUFFICIENT_REMAINING'
@@ -260,7 +252,7 @@ class RequisitionContractSourcing:
                 price = None
             if price is not None:
                 return price
-        return _num(cand.get('unit_price'))
+        return as_float(cand.get('unit_price'))
 
 
 def resolve_mode(data_source, explicit: Any = None, org_id: Any = None) -> str:

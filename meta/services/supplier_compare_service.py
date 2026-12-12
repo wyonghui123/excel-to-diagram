@@ -27,6 +27,7 @@ from meta.services.supplier_negotiation_service import (
     effective_responses,
 )
 from meta.services.uom_quantity_service import UomQuantityService
+from meta.core.coercion import as_float as _to_float, as_float
 
 logger = logging.getLogger(__name__)
 
@@ -117,15 +118,6 @@ def _uom_factor(ds, item_id: Any, from_uom_id: Any,
     factor, _determinable = UomQuantityService(ds).resolve(
         item_id, from_uom_id, to_uom_id)
     return float(factor) if factor is not None else None
-
-
-def _to_float(value: Any) -> Optional[float]:
-    if value in (None, ''):
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _mark_best_offer(offers: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -256,7 +248,7 @@ def build_comparison(ds, negotiation_id: Any, *, user_id: Any = None,
                     line.get('id'), currency, negotiation_currency or '谈判币'),
                 hint='请在 currency_rates 维护对应汇率')
 
-        price_original = _to_float(line.get('unit_price'))
+        price_original = as_float(line.get('unit_price'))
         price_base = None
         if price_original is not None:
             price_base = price_original / uom_factor * fx_rate

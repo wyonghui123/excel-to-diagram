@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.action_kernel import inject_user_context
 from meta.core.doc_transform import transform
 from meta.core.line_items import LineItems
+from meta.core.coercion import today_str as _today, today_str
 
 logger = logging.getLogger(__name__)
 
@@ -66,10 +67,6 @@ class QuotationConversionError(Exception):
         self.message = message
         self.code = code
         self.quote_id = quote_id
-
-
-def _today() -> str:
-    return date.today().isoformat()
 
 
 def _as_date(value: Any) -> Optional[date]:
@@ -213,7 +210,7 @@ class SalesQuotationConversionService:
                     for row in picked],
                 'line_count': len(picked),
             }
-        order_date = header.get('order_date') or _today()
+        order_date = header.get('order_date') or today_str()
         order_no = header.get('order_no') or self._allocate_no(
             ORDER_OBJECT, document_type_id, order_date, 'order_date')
 
@@ -599,7 +596,7 @@ class SalesQuotationConversionService:
     # ------------------------------------------------------------------ 修订/复制
     def _copy_document(self, quote: Dict[str, Any], revised_from_id: Any,
                        revision_no: int, header: Dict[str, Any]) -> Any:
-        quote_date = _today()
+        quote_date = today_str()
         valid_from = header.get('valid_from') or quote_date
         valid_to = header.get('valid_to') or self._sane_valid_to(
             quote.get('valid_to'), valid_from)

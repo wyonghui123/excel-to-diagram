@@ -24,6 +24,7 @@ import urllib.request
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Dict, Mapping, Optional, Protocol, runtime_checkable
+from meta.core.coercion import now_str as _now, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -198,10 +199,6 @@ class InMemoryReceiver:
         return result
 
 
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
 class LocalTransport:
     """本地同进程传输：读投递行 → 构建报文 → 接收端 → 回写投递事实。"""
 
@@ -253,9 +250,9 @@ class LocalTransport:
         }
         if result.business_state in (BUSINESS_ACCEPTED, BUSINESS_DISPUTED,
                                      BUSINESS_REJECTED):
-            fields['received_at'] = _now()
+            fields['received_at'] = now_str()
         if result.business_state == BUSINESS_ACCEPTED:
-            fields['delivered_at'] = _now()
+            fields['delivered_at'] = now_str()
         self._store.update_delivery(delivery_id, **fields)
         return DeliveryOutcome(
             'delivered', result.business_state, message_id, result.detail,
@@ -685,12 +682,12 @@ class B2bTransport:
         elif business_state == BUSINESS_REJECTED:
             # 非重试类失败：4xx 终态，避免无限重试
             fields.update(status='dead', business_state=business_state,
-                          last_error=detail, received_at=_now())
+                          last_error=detail, received_at=now_str())
         else:
             fields.update(status='delivered', business_state=business_state,
-                          received_at=_now())
+                          received_at=now_str())
             if business_state == BUSINESS_ACCEPTED:
-                fields['delivered_at'] = _now()
+                fields['delivered_at'] = now_str()
         self._store.update_delivery(delivery_id, **fields)
         return DeliveryOutcome(
             fields['status'], business_state, message_id, detail

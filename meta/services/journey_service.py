@@ -32,6 +32,7 @@ from meta.services.external_worker_account_service import (
     _tenant_scoped_execute,
     _tenant_scoped_query,
 )
+from meta.core.coercion import now_iso as _now, now_iso
 
 JOURNEY_TABLE = 'journeys'
 TASK_TABLE = 'journey_tasks'
@@ -62,10 +63,6 @@ class JourneyError(ValueError):
         super().__init__(message)
         self.code = code
         self.message = message
-
-
-def _now() -> str:
-    return datetime.now().isoformat(timespec='seconds')
 
 
 def _emit(ds, event_name: str, entity_id: int, payload: Dict[str, Any],
@@ -108,7 +105,7 @@ def _load_process(ds, process_instance_id: int) -> Optional[Dict[str, Any]]:
 
 def _insert_task(ds, tenant_id: int, journey_id: int,
                  task: Dict[str, Any], created_by: str) -> int:
-    now = _now()
+    now = now_iso()
     cursor = _tenant_scoped_execute(
         ds,
         'INSERT INTO journey_tasks (tenant_id, journey_id, task_code, '
@@ -160,7 +157,7 @@ def create_journey(
 
     tenant = tenant_id or process.get('tenant_id') or current_tenant_id()
     no = journey_no or 'JNY-%s-%s' % (journey_type, uuid.uuid4().hex[:10])
-    now = _now()
+    now = now_iso()
 
     cursor = _tenant_scoped_execute(
         data_source,
@@ -216,7 +213,7 @@ def complete_task(
     if task.get('status') == 'cancelled':
         raise JourneyError('task_cancelled', '已取消的任务不能完成')
 
-    now = _now()
+    now = now_iso()
     _tenant_scoped_execute(
         data_source,
         'UPDATE journey_tasks SET status = ?, completed_at = ?, '
@@ -270,7 +267,7 @@ def complete_journey(
             '存在未完成的阻断任务: %s' % ','.join(
                 str(b.get('task_code')) for b in blockers))
 
-    now = _now()
+    now = now_iso()
     _tenant_scoped_execute(
         data_source,
         'UPDATE journeys SET status = ?, completed_at = ?, '

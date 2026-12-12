@@ -30,6 +30,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.models import (
     FieldType, IndexSource, MetaField, MetaIndex, MetaObject,
 )
+from meta.core.coercion import now_iso as _now_iso, now_iso
 
 SLA_ID = "task_sla"
 SLA_TABLE = "task_slas"
@@ -163,10 +164,6 @@ _COLUMNS = (
 )
 
 
-def _now_iso() -> str:
-    return datetime.now().isoformat(timespec="seconds")
-
-
 def _iso(value: Any) -> Optional[str]:
     if value is None:
         return None
@@ -224,7 +221,7 @@ def _update(data_source, sla_id: str, **columns: Any) -> None:
     if not sets:
         return
     sets.append("updated_at = ?")
-    params.extend([_now_iso(), str(sla_id)])
+    params.extend([now_iso(), str(sla_id)])
     data_source.execute(
         f"UPDATE {SLA_TABLE} SET {', '.join(sets)} WHERE id = ?", tuple(params)
     )
@@ -272,7 +269,7 @@ def open_sla(
         (
             sla_id, str(task_id), workflow_run_id or None, sla_key, name or None,
             target_seconds, warn_at_pct, alert_at_pct, grace_seconds,
-            _json_text(on_breach), _iso(start), _iso(due_dt), _now_iso(), _now_iso(),
+            _json_text(on_breach), _iso(start), _iso(due_dt), now_iso(), now_iso(),
         ),
     )
     return get_sla(data_source, sla_id)

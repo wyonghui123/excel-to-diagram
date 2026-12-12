@@ -3,25 +3,20 @@
 
 各守卫过去各写一份空值/状态判断，且同名不同义：
   - `_blank(v)` 有的只判 `None / ''`，有的把空白串也算空；
-  - 因此这里**不提供单一 blank**，而是显式区分两种语义，迁移时按原语义选择，
-    保证行为不变。
+  - 空判定统一收敛到 `meta.core.coercion.is_blank`（宽松：None / 纯空白算空），
+    本模块只保留 `is_empty` 这一严格语义，迁移时按原语义显式选择。
 """
 from decimal import Decimal, InvalidOperation
 from typing import Any
+
+#: 宽松空判定复用 coercion 的单一实现（None / 纯空白串算空），
+#: 本模块只保留 `is_empty` 这一更严格语义，避免同名不同义。
+from meta.core.coercion import is_blank  # noqa: F401  (对外再导出)
 
 
 def is_empty(value: Any) -> bool:
     """严格空：仅 None 或空串（`' '` 视为非空）。"""
     return value is None or value == ''
-
-
-def is_blank(value: Any) -> bool:
-    """宽松空：None、空串、纯空白字符串都算空。"""
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    return False
 
 
 def as_status(value: Any) -> str:

@@ -25,6 +25,7 @@ import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
+from meta.core.coercion import now_str as _now, now_str
 
 MIGRATION_NAME = 'v359__asset_lifecycle_contract'
 
@@ -44,10 +45,6 @@ PARAM_DEFAULT_ASSET_CLASS = (
     'string', 'PRODUCTION',
     '收货 / 领用建卡未指定类别时使用；取值须在 equipment.asset_class 声明枚举内',
 )
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _bootstrap() -> None:
@@ -151,7 +148,7 @@ def _do_parameter(conn: sqlite3.Connection) -> None:
     if not _table_exists(conn, 'control_parameter_values'):
         raise RuntimeError('control_parameter_values 不存在')
     code, name, domain, value_type, default_value, desc = PARAM_DEFAULT_ASSET_CLASS
-    now = _now()
+    now = now_str()
     row = conn.execute(
         'SELECT id FROM control_parameter_defs WHERE tenant_id=? AND code=?',
         (TENANT_ID, code)).fetchone()

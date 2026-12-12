@@ -163,9 +163,10 @@ class TestCoercion:
     """FR-002：时间串 / 空值 / 数值归一。"""
 
     def test_now_and_today_format(self):
-        from meta.core.coercion import now_str, today_str
+        from meta.core.coercion import now_iso, now_str, today_str
 
         assert len(now_str()) == 19 and now_str()[10] == ' '
+        assert len(now_iso()) == 19 and now_iso()[10] == 'T'
         assert len(today_str()) == 10 and today_str()[4] == '-'
 
     def test_is_blank(self):
@@ -177,6 +178,14 @@ class TestCoercion:
         for value in (0, '0', False, 'x'):
             assert is_blank(value) is False
 
+    def test_guard_support_reuses_coercion_is_blank(self):
+        from meta.core import coercion, guard_support
+
+        assert guard_support.is_blank is coercion.is_blank
+        # 严格空仍是另一种语义，不能被合并掉
+        assert guard_support.is_empty('   ') is False
+        assert guard_support.is_blank('   ') is True
+
     def test_as_float(self):
         from meta.core.coercion import as_float
 
@@ -185,6 +194,41 @@ class TestCoercion:
         assert as_float(None) is None
         assert as_float('  ') is None
         assert as_float('abc') is None
+        # 零值口径：空值 / 脏值都退化成 default（各服务 _num 的 0.0 版本）
+        assert as_float(None, default=0.0) == 0.0
+        assert as_float('', 0.0) == 0.0
+        assert as_float('abc', 0.0) == 0.0
+        assert as_float('2.5', 0.0) == 2.5
+
+    def test_as_int(self):
+        from meta.core.coercion import as_int
+
+        assert as_int('3') == 3
+        assert as_int(3.9) == 3
+        assert as_int(None) is None
+        assert as_int('abc') is None
+        assert as_int('') is None
+        assert as_int(None, 0) == 0
+        assert as_int('abc', 0) == 0
+
+    def test_as_decimal(self):
+        from decimal import Decimal
+
+        from meta.core.coercion import as_decimal
+
+        assert as_decimal('1.10') == Decimal('1.10')
+        assert as_decimal(None) is None
+        assert as_decimal('abc') is None
+        assert as_decimal('abc', Decimal('0')) == Decimal('0')
+
+    def test_as_text(self):
+        from meta.core.coercion import as_text
+
+        assert as_text(None) == ''
+        assert as_text(5) == '5'
+        assert as_text('  x  ') == '  x  '
+        assert as_text('  x  ', strip=True) == 'x'
+        assert as_text(None, default='-') == '-'
 
     def test_as_date(self):
         from datetime import date, datetime

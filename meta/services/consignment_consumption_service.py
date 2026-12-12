@@ -28,6 +28,7 @@ from meta.core.settlement_summary import build_summary
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.inventory_guard_service import InventoryError
+from meta.core.coercion import as_float, as_int, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -64,25 +65,7 @@ CONSIGN_ITEM_NOT_ENABLED = 'CONSIGN_ITEM_NOT_ENABLED'
 
 
 def _to_int(value: Any) -> int:
-    if value is None or value == '':
-        return 0
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return 0
-
-
-def _num(value: Any) -> Optional[float]:
-    if value is None or value == '':
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    return as_int(value, default=0)
 
 
 class ConsignmentConsumptionError(ValueError):
@@ -166,7 +149,7 @@ class ConsignmentConsumptionService:
                  lines: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
         return build_summary(header, idempotent=idempotent,
                              doc_no_field='consumption_no',
-                             number=_num, lines=lines)
+                             number=as_float, lines=lines)
 
     # ------------------------------------------------------------------
     # 取号
@@ -217,7 +200,7 @@ class ConsignmentConsumptionService:
             return self._summary(header, idempotent=True,
                                  lines=self._load_lines(header['id']))
 
-        consumption_date = payload.get('consumption_date') or _now()[:10]
+        consumption_date = payload.get('consumption_date') or now_str()[:10]
         prepared = [self._validate_line(line) for line in lines]
         consumption_no = self._allocate_no(consumption_date)
 
@@ -233,8 +216,8 @@ class ConsignmentConsumptionService:
                     'source_doc_id': payload.get('source_doc_id'),
                     'idempotency_key': idem,
                     'remark': payload.get('remark'),
-                    'created_at': _now(),
-                    'updated_at': _now(),
+                    'created_at': now_str(),
+                    'updated_at': now_str(),
                 })
             line_repo = MetaRepository(self.ds, 'consignment_consumption_line')
             for index, line in enumerate(prepared, start=1):
@@ -251,8 +234,8 @@ class ConsignmentConsumptionService:
                     'target_ref_id': line.get('target_ref_id'),
                     'unit_price': 0,
                     'amount': 0,
-                    'created_at': _now(),
-                    'updated_at': _now(),
+                    'created_at': now_str(),
+                    'updated_at': now_str(),
                 })
 
         header = self._load_header(header_id)
@@ -266,7 +249,7 @@ class ConsignmentConsumptionService:
         item_id = _to_int(line.get('item_id'))
         uom_id = _to_int(line.get('uom_id'))
         location_id = _to_int(line.get('location_id'))
-        qty = _num(line.get('qty'))
+        qty = as_float(line.get('qty'))
         target = str(line.get('target_type') or '').strip()
         if not item_id or not uom_id or not location_id or qty is None or qty <= 0:
             raise ConsignmentConsumptionError(
@@ -316,7 +299,7 @@ class ConsignmentConsumptionService:
 
         def _txn_date(header):
             return (transaction_date or header.get('consumption_date')
-                    or _now()[:10])
+                    or now_str()[:10])
 
         def validate(header, lines):
             if header.get('status') != STATUS_DRAFT:
@@ -344,7 +327,7 @@ class ConsignmentConsumptionService:
                 line['price_ref_id'] = price.get('price_ref_id')
                 line['amount'] = round(
                     float(line.get('qty') or 0) * price['unit_price'], 4)
-            header['updated_at'] = _now()
+            header['updated_at'] = now_str()
 
         def posting_params(header, lines):
             return {'transaction_date': _txn_date(header)}
@@ -376,7 +359,7 @@ class ConsignmentConsumptionService:
                     'updated_at = ? WHERE id = ?',
                     [line['unit_price'], line.get('price_source'),
                      line.get('price_ref_id'), line.get('amount'), out_id,
-                     in_id, _now(), line['id']])
+                     in_id, now_str(), line['id']])
                 result_lines.append({
                     'line_id': _to_int(line['id']),
                     'line_no': _to_int(line.get('line_no')),
@@ -394,7 +377,7 @@ class ConsignmentConsumptionService:
                 hooks=LifecycleHooks(
                     validate=validate, compute=compute,
                     posting_params=posting_params,
-                    qty_basis=lambda line: _num(line.get('qty')) or 0.0,
+                    qty_basis=lambda line: as_float(line.get('qty')) or 0.0,
                     post=post))
 
         if not result.success:
@@ -431,7 +414,7 @@ class ConsignmentConsumptionService:
             'uom_id': _to_int(line.get('uom_id')),
             'location_id': _to_int(line.get('location_id')),
             'batch_id': self._batch_id(header, line),
-            'qty': _num(line.get('qty')),
+            'qty': as_float(line.get('qty')),
             'source_event_key': event_key,
             'source_doc_type': 'consignment_consumption',
             'source_doc_id': _to_int(header.get('id')),
@@ -460,8 +443,8 @@ class ConsignmentConsumptionService:
             'location_id': _to_int(line.get('location_id')),
             'item_id': _to_int(line.get('item_id')),
             'uom_id': _to_int(line.get('uom_id')),
-            'qty': _num(line.get('qty')),
-            'base_qty': _num(line.get('qty')),
+            'qty': as_float(line.get('qty')),
+            'base_qty': as_float(line.get('qty')),
             'batch_id': self._batch_id(header, line),
             'stock_status': 'unrestricted',
             'stock_segment_type': SEGMENT_SUPPLIER_CONSIGNMENT,
@@ -564,8 +547,8 @@ class ConsignmentConsumptionService:
         for row in rows:
             if not self._record_matches(row, header, line, day):
                 continue
-            rate = _num(row.get('rate'))
-            rate_qty = _num(row.get('rate_qty')) or 1.0
+            rate = as_float(row.get('rate'))
+            rate_qty = as_float(row.get('rate_qty')) or 1.0
             if rate is None or rate_qty <= 0:
                 continue
             return {
@@ -619,7 +602,7 @@ class ConsignmentConsumptionService:
         except Exception as exc:  # noqa: BLE001 - 视图缺失
             logger.debug('[consignment] 采购价回退失败: %s', exc)
             return None
-        price = _num(rows[0].get('unit_price')) if rows else None
+        price = as_float(rows[0].get('unit_price')) if rows else None
         if price is None:
             return None
         return {'unit_price': round(price, 6), 'price_source': 'po',
@@ -661,7 +644,7 @@ class ConsignmentConsumptionService:
                     txn_ids.append(tx_id)
 
         idem = str(header.get('idempotency_key') or 'CNS:%s' % header_id)
-        txn_date = transaction_date or _now()[:10]
+        txn_date = transaction_date or now_str()[:10]
         with self.ds.transaction():
             if txn_ids:
                 self._posting_service().reverse(txn_ids, {

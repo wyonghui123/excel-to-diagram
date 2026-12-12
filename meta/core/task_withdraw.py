@@ -29,6 +29,7 @@ from meta.core.decision_effect import build_effect_key
 from meta.core.task_control import TaskControlError, TaskNotFoundError, cancel_task
 from meta.core.task_idempotency import run_idempotent
 from meta.core.task_schema import TASK_TABLE
+from meta.core.coercion import now_iso as _now_iso, now_iso
 
 #: 可撤回的任务状态（审批在途）
 WITHDRAWABLE_STATES = frozenset({"waiting_approval"})
@@ -45,10 +46,6 @@ class TaskWithdrawError(TaskControlError):
 
 class TaskWithdrawPermissionError(TaskWithdrawError):
     """非提交人撤回（HTTP 403）。"""
-
-
-def _now_iso() -> str:
-    return datetime.now().isoformat(timespec="seconds")
 
 
 def _load_json(text: Any, fallback: Any) -> Any:
@@ -152,5 +149,5 @@ def withdraw_task(data_source, task_id: str, *, actor: str,
         "doc_ref_id": task["doc_ref_id"],
         "document": document,
         "idempotent": wrapped.get("status") == "duplicate",
-        "withdrawn_at": _now_iso(),
+        "withdrawn_at": now_iso(),
     }

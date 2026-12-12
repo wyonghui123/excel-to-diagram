@@ -39,6 +39,7 @@ from meta.core.task_participation import (
     skip_other_pending,
 )
 from meta.services.task_stage import advance_stage
+from meta.core.coercion import now_iso as _now_iso, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -73,10 +74,6 @@ class ParticipationConflictError(ParticipationServiceError):
 # ─────────────────────────────────────────────────────────────────────────────
 # 读路径
 # ─────────────────────────────────────────────────────────────────────────────
-
-def _now_iso() -> str:
-    return datetime.now().isoformat(timespec="seconds")
-
 
 def _load_task(data_source, task_id: str) -> Optional[Dict[str, Any]]:
     rows = data_source.execute(
@@ -289,7 +286,7 @@ def participate(data_source, task_id: str, *, actor: str,
     if already and not require_all:
         raise ParticipationConflictError(f"{target} 已是待决参与人，不能重复加签")
 
-    ts = now or _now_iso()
+    ts = now or now_iso()
     with data_source.transaction():
         if not already:
             try:
@@ -364,7 +361,7 @@ def decide_with_participation(data_source, task_id: str, *, decision: str,
         raise ParticipationPermissionError(
             f"缺少审批权限 {task.get('doc_ref_type') or '?'}:approve（D-AP-06）")
 
-    ts = now or _now_iso()
+    ts = now or now_iso()
     mode = completion_mode(task)
     required = quorum_required(task)
     with data_source.transaction():

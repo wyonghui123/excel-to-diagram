@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.resource_matching_service import _fetch_all, _fetch_one
+from meta.core.coercion import now_iso as _now, now_iso
 
 SKILL_TABLE = 'skills'
 PERSON_SKILL_TABLE = 'person_skills'
@@ -71,10 +72,6 @@ class SkillServiceError(ValueError):
 
 
 # ── 基础工具 ─────────────────────────────────────────────────────────────
-def _now() -> str:
-    return datetime.now().isoformat(timespec='seconds')
-
-
 def _scoped(conn, sql: str, params: List[Any], table: str):
     scoped_sql, scoped_params = apply_tenant_scope(
         sql, params, table, data_source=conn)
@@ -276,7 +273,7 @@ def create_skill(conn, code: str, name: str, *, category: str = 'trade',
                     SKILL_TABLE):
         raise SkillServiceError('skill_code_duplicate', '技能编码已存在: %s' % code)
 
-    now = _now()
+    now = now_iso()
     try:
         skill_id = _insert_row(conn, SKILL_TABLE, {
             'code': code,
@@ -340,7 +337,7 @@ def update_skill(conn, skill_id: int, **changes: Any) -> Dict[str, Any]:
     _execute(
         conn,
         'UPDATE skills SET %s, updated_at = ? WHERE id = ?' % assignments,
-        list(normalized.values()) + [_now(), skill_id], SKILL_TABLE)
+        list(normalized.values()) + [now_iso(), skill_id], SKILL_TABLE)
     return {'skill_id': skill_id, 'changed': True}
 
 
@@ -354,7 +351,7 @@ def deactivate_skill(conn, skill_id: int) -> Dict[str, Any]:
         return {'skill_id': skill_id, 'status': 'inactive', 'changed': False}
     _execute(
         conn, 'UPDATE skills SET status = ?, updated_at = ? WHERE id = ?',
-        ['inactive', _now(), skill_id], SKILL_TABLE)
+        ['inactive', now_iso(), skill_id], SKILL_TABLE)
     return {'skill_id': skill_id, 'status': 'inactive', 'changed': True}
 
 
@@ -439,7 +436,7 @@ def add_person_skill(conn, holder_party_id: int, skill_id: int, *,
             'person_skill_duplicate',
             '该人员在此取得日期已登记同一技能（id=%s）' % exists['id'])
 
-    now = _now()
+    now = now_iso()
     try:
         person_skill_id = _insert_row(conn, PERSON_SKILL_TABLE, {
             'holder_party_id': holder_party_id,
@@ -481,7 +478,7 @@ def revoke_person_skill(conn, person_skill_id: int) -> Dict[str, Any]:
                 'changed': False}
     _execute(
         conn, 'UPDATE person_skills SET status = ?, updated_at = ? WHERE id = ?',
-        ['revoked', _now(), person_skill_id], PERSON_SKILL_TABLE)
+        ['revoked', now_iso(), person_skill_id], PERSON_SKILL_TABLE)
     return {'person_skill_id': person_skill_id, 'status': 'revoked',
             'changed': True}
 
@@ -593,7 +590,7 @@ def add_skill_requirement(conn, skill_id: int, scope_type: str, scope_id: int,
             'skill_requirement_duplicate',
             '同一作用域在该生效起始日已有要求（id=%s）' % exists['id'])
 
-    now = _now()
+    now = now_iso()
     try:
         requirement_id = _insert_row(conn, REQUIREMENT_TABLE, {
             'skill_id': skill_id,

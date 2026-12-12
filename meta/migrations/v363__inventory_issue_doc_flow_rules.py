@@ -11,6 +11,7 @@ import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
+from meta.core.coercion import now_iso as _now, now_iso
 
 MIGRATION_NAME = 'v363__inventory_issue_doc_flow_rules'
 
@@ -43,10 +44,6 @@ RULES = (
 )
 
 
-def _now() -> str:
-    return datetime.now().isoformat(timespec='seconds')
-
-
 def _bootstrap() -> None:
     root = Path(__file__).resolve().parents[2]
     if str(root) not in sys.path:
@@ -70,7 +67,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         print('[v363] 注册 inventory_issue DOC_FLOW 规则')
         if not _table_exists(conn, 'doc_flow_rule'):
             raise RuntimeError('doc_flow_rule 表不存在')
-        now = _now()
+        now = now_iso()
         conn.execute('BEGIN IMMEDIATE')
         for rule in RULES:
             conn.execute(

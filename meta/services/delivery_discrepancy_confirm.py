@@ -21,6 +21,7 @@ from meta.core.number_sequence_engine import NumberSequenceEngine
 from meta.core.state_action import apply_state
 from meta.core.tenant_context import current_tenant_id
 from meta.services.case_service import CaseService
+from meta.core.coercion import now_str as _now, now_str
 
 DLV_NOT_FOUND = 'DLV_NOT_FOUND'
 DLV_DISCREPANCY_INVALID = 'DLV_DISCREPANCY_INVALID'
@@ -37,10 +38,6 @@ class DeliveryDiscrepancyError(Exception):
     def __init__(self, code: str, message: str):
         self.code = code
         super().__init__('{0}: {1}'.format(code, message))
-
-
-def _now() -> str:
-    return datetime.now().isoformat(sep=' ', timespec='seconds')
 
 
 def _tenant_id() -> int:
@@ -196,7 +193,7 @@ def confirm_received(data_source: Any, delivery_id: Any,
 
     # 取号必须在事务外（引擎拒绝事务内取号）
     numbers: Dict[Any, str] = {}
-    now = _now()
+    now = now_str()
     if new_items:
         sequence_cfg = _sequence_config(data_source, tenant_id)
         engine = NumberSequenceEngine(data_source)

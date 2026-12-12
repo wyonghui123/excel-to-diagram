@@ -24,6 +24,11 @@ def now_str() -> str:
     return datetime.now().strftime(TIME_FORMAT)
 
 
+def now_iso() -> str:
+    """当前本地时间（秒级 ISO，`YYYY-MM-DDTHH:MM:SS`，用 T 分隔）。"""
+    return datetime.now().isoformat(timespec='seconds')
+
+
 def today_str() -> str:
     """当前本地日期（`YYYY-MM-DD`）。"""
     return date.today().strftime(DATE_FORMAT)
@@ -34,14 +39,45 @@ def is_blank(value: Any) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
 
-def as_float(value: Any) -> Optional[float]:
-    """尽力转 float；空值或不可转换时返回 None（不抛异常）。"""
+def as_float(value: Any, default: Optional[float] = None) -> Optional[float]:
+    """尽力转 float；空值或不可转换时返回 ``default``（默认 None，不抛异常）。"""
     if is_blank(value):
-        return None
+        return default
     try:
         return float(value)
     except (TypeError, ValueError):
-        return None
+        return default
+
+
+def as_int(value: Any, default: Optional[int] = None) -> Optional[int]:
+    """尽力转 int；空值或不可转换时返回 ``default``（默认 None，不抛异常）。"""
+    if is_blank(value):
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def as_decimal(value: Any, default: Optional[Decimal] = None) -> Optional[Decimal]:
+    """尽力转 Decimal；空值或不可转换时返回 ``default``（不抛异常）。
+
+    需要「非法即报错」的守卫场景用 ``guard_support.as_decimal``，两者语义不同。
+    """
+    if is_blank(value):
+        return default
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return default
+
+
+def as_text(value: Any, *, strip: bool = False, default: str = '') -> str:
+    """字符串归一：None 返回 ``default``；``strip=True`` 时去首尾空白。"""
+    if value is None:
+        return default
+    text = str(value)
+    return text.strip() if strip else text
 
 
 def as_date(value: Any, default: Optional[date] = None) -> Optional[date]:
@@ -67,12 +103,7 @@ EPSILON = Decimal('1e-9')
 
 
 def _as_decimal(value: Any) -> Optional[Decimal]:
-    if is_blank(value):
-        return None
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        return None
+    return as_decimal(value)
 
 
 def nearly_equal(left: Any, right: Any, tolerance: Any = EPSILON) -> bool:
@@ -86,5 +117,7 @@ def nearly_equal(left: Any, right: Any, tolerance: Any = EPSILON) -> bool:
 
 __all__ = [
     'TIME_FORMAT', 'DATE_FORMAT', 'EPSILON',
-    'now_str', 'today_str', 'is_blank', 'as_float', 'as_date', 'nearly_equal',
+    'now_str', 'now_iso', 'today_str',
+    'is_blank', 'as_float', 'as_int', 'as_decimal', 'as_text',
+    'as_date', 'nearly_equal',
 ]

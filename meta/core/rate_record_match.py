@@ -24,6 +24,7 @@
 
 from datetime import date, datetime
 from typing import Any, Callable, Dict, List, Optional, Tuple
+from meta.core.coercion import as_float as _num, as_float
 
 _EMPTY_VALUES = (None, "", 0, "0")
 
@@ -52,16 +53,6 @@ def _date_ordinal(value: Any) -> int:
         return date.fromisoformat(key).toordinal()
     except ValueError:
         return 0
-
-
-def _num(value: Any) -> Optional[float]:
-    """数值列归一：sqlite 读回 str / bytes / NULL 都转 float 或 None。"""
-    if value in (None, ""):
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def in_window(record: Dict[str, Any], on_date: Any,
@@ -146,7 +137,7 @@ def order_key(
     key: List[Any] = []
     if score is not None:
         key.append(-int(score))
-    key.append(_num(priority) if _num(priority) is not None else 100.0)
+    key.append(as_float(priority) if as_float(priority) is not None else 100.0)
     if valid_from is not None:
         key.append(-_date_ordinal(valid_from))
     rid = int(record_id or 0)
@@ -171,13 +162,13 @@ def select_band(
         upper_inclusive: 上界含端点。采购/销售为 ``True``，销售 ``scale`` 为
             ``False``（含下不含上）。
     """
-    value = _num(qty)
+    value = as_float(qty)
     if value is None:
         return []
     matched: List[Dict[str, Any]] = []
     for record in records:
-        lower = _num(record.get(lower_key))
-        upper = _num(record.get(upper_key))
+        lower = as_float(record.get(lower_key))
+        upper = as_float(record.get(upper_key))
         if lower is not None and value < lower:
             continue
         if upper is not None:

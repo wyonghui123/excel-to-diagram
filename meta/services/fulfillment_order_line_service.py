@@ -27,6 +27,7 @@ from meta.core.fulfillment_source_profile import (
 from meta.core.sql_columns import existing_columns, filter_columns
 from meta.core.transition_engine import select_transition
 from meta.core.guard_support import is_empty as _blank
+from meta.core.coercion import now_str as _now, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -57,10 +58,6 @@ class FulfillmentOrderLineError(ValueError):
         self.field_name = field_name
         self.rule = rule
         self.details = details or {}
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _num(value: Any, field_name: str, rule: str) -> float:
@@ -164,7 +161,7 @@ class FulfillmentOrderLineService:
                                      exclude_line_id=line.get('id'))
         first_new_id = created[0]['id'] if created else None
 
-        now = _now()
+        now = now_str()
         self.ds.update(LINES_TABLE, line.get('id'), {
             'superseded_by_line_id': first_new_id,
             'status_reason': 'split:%s' % reason,
@@ -253,7 +250,7 @@ class FulfillmentOrderLineService:
                 details={'status': line.get('status'), 'action': action})
 
         updates: Dict[str, Any] = {'status': transition.to_state}
-        now = _now()
+        now = now_str()
         qty_requested = _num(line.get('qty_requested'), 'qty_requested', 'FOL_QTY_INVALID')
         qty_cancelled = _num(line.get('qty_cancelled') or 0, 'qty_cancelled', 'FOL_QTY_INVALID')
         qty_allocated = _num(line.get('qty_allocated') or 0, 'qty_allocated', 'FOL_QTY_INVALID')
@@ -535,7 +532,7 @@ class FulfillmentOrderLineService:
         columns = existing_columns(self.ds, LINES_TABLE)
         open_qty_snapshots = self._open_qty_snapshots(
             header, prepared, exclude_line_id)
-        now = _now()
+        now = now_str()
         created_ids: List[int] = []
         for offset, item in enumerate(prepared):
             order_line_id = item['order_line_id']

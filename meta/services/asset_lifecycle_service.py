@@ -34,6 +34,7 @@ from meta.core.event_outbox import PublisherContract, enqueue_event
 from meta.core.asset_errors import AssetLifecycleError
 from meta.core.number_sequence_engine import NumberSequenceEngine
 from meta.services.control_parameter_service import ControlParameterResolver
+from meta.core.coercion import now_str as _now, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -64,10 +65,6 @@ PARAM_TOLERANCE_PCT = 'asset.cost.tolerance_pct'
 PARAM_UNIT_CARD = 'asset.nonserial.unit_card'
 PARAM_MAX_CARDS = 'asset.nonserial.max_cards'
 PARAM_DEFAULT_ASSET_CLASS = 'asset.registration.default_asset_class'
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _to_date_str(value: Any) -> Optional[str]:
@@ -396,7 +393,7 @@ class AssetLifecycleService:
         name = (item or {}).get('name') or '设备-{0}'.format(equipment_no)
         if serial_no:
             name = '{0}（{1}）'.format(name, serial_no)
-        now = _now()
+        now = now_str()
         # 只写 equipment 物理列（无 tenant_id / updated_at，审计由 aspect 虚拟列承载）
         payload: Dict[str, Any] = {
             'equipment_no': equipment_no,
@@ -634,7 +631,7 @@ class AssetLifecycleService:
             )
 
         source_type = self._assert_enum(INSTALLATION_OBJECT, 'source_type', source_type, '安装来源')
-        equipped_at = installed_at or _now()
+        equipped_at = installed_at or now_str()
         active = self._active_installation(equipment_id)
         if active and str(active.get('location_id')) == str(location_id):
             return {'idempotent': True, 'installation_id': active.get('id'),
@@ -654,7 +651,7 @@ class AssetLifecycleService:
                 'work_order_id': work_order_id,
                 'source_type': source_type,
                 'reason_code': reason_code,
-                'created_at': _now(),
+                'created_at': now_str(),
             })
             derived = self._derive_lifecycle(equipment)
             self.ds.update(EQUIPMENT_TABLE, equipment_id, {
@@ -680,7 +677,7 @@ class AssetLifecycleService:
         if not active:
             return {'idempotent': True, 'equipment_id': equipment_id}
 
-        finished_at = dismantled_at or _now()
+        finished_at = dismantled_at or now_str()
         with self.ds.transaction():
             self.ds.update(INSTALLATION_TABLE, active.get('id'), {
                 'dismantled_at': finished_at,
@@ -729,7 +726,7 @@ class AssetLifecycleService:
             return {'idempotent': True, 'equipment_id': equipment_id,
                     'installation_id': active.get('id')}
 
-        happened_at = commissioned_at or _now()
+        happened_at = commissioned_at or now_str()
         with self.ds.transaction():
             self.ds.update(INSTALLATION_TABLE, active.get('id'), {
                 'commissioned_at': happened_at,
@@ -833,8 +830,8 @@ class AssetLifecycleService:
                     'link_type': link_type,
                     'sync_enabled': 0,
                     'valid_from': resolved_date,
-                    'created_at': _now(),
-                    'updated_at': _now(),
+                    'created_at': now_str(),
+                    'updated_at': now_str(),
                 })
             self._emit(
                 ASSET_CAPITALIZED, equipment_id,
@@ -909,7 +906,7 @@ class AssetLifecycleService:
             raise AssetLifecycleError(
                 'ASSET_RETIRE_BLOCKED', '设备存在未清事项，不能退役', {'blockers': blockers})
 
-        happened_at = retired_at or _now()
+        happened_at = retired_at or now_str()
         retired_equipment = dict(equipment)
         retired_equipment['retired_at'] = happened_at
         target = self._transition(

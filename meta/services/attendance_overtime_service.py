@@ -32,6 +32,7 @@ from meta.services.holiday_calendar_service import (
     load_ot_rates,
     resolve_effective_rate,
 )
+from meta.core.coercion import today_str as _today, today_str
 
 
 # ---------------------------------------------------------------------------
@@ -43,10 +44,6 @@ RECORD_REVERSED = 'REVERSED'
 
 COMP_TYPE_PAY = 'PAY'
 COMP_TYPE_COMP_TIME = 'COMP_TIME'
-
-
-def _today() -> str:
-    return date.today().isoformat()
 
 
 def compute_rate(ot_type: str) -> float:
@@ -231,7 +228,7 @@ def reverse_overtime(
             employee_id=employee_id,
             event_type=EVENT_REVERSE,
             minutes=int(approved_minutes),
-            effective_date=_today(),
+            effective_date=today_str(),
             source_type=SOURCE_OVERTIME,
             source_id=record_id,
             remark=remark,

@@ -31,6 +31,7 @@ from meta.core.workflow_definition import (
     parent_of,
     _as_int,
 )
+from meta.core.coercion import now_iso as _now_iso, now_iso
 
 #: 触发方式值域（与 `workflows.trigger_kind` 列注释一致）
 TRIGGER_KINDS = ("manual", "schedule", "event", "api")
@@ -70,10 +71,6 @@ _NODE_JSON = (
 
 class WorkflowStoreError(RuntimeError):
     """发布 / 读取失败（参数非法、版本缺失等）。"""
-
-
-def _now_iso() -> str:
-    return datetime.now().isoformat(timespec="seconds")
 
 
 def _json_text(value: Any) -> Optional[str]:
@@ -327,7 +324,7 @@ def publish_workflow(
 
     version = current_version + 1
     workflow_id = uuid.uuid4().hex
-    ts = _now_iso()
+    ts = now_iso()
 
     with data_source.transaction():
         data_source.execute(

@@ -18,7 +18,7 @@
 """
 
 import logging
-from datetime import date, datetime
+from datetime import date
 from typing import Any, Dict, List, Optional
 
 from meta.core.document_confirmation import Confirmation
@@ -34,6 +34,7 @@ from meta.services.inventory_guard_service import (
 )
 from meta.services.inventory_posting_service import InventoryPostingService
 from meta.core.guard_support import is_blank as _blank
+from meta.core.coercion import now_str as _now, today_str as _today, now_str, today_str
 
 logger = logging.getLogger(__name__)
 
@@ -95,14 +96,6 @@ INV_OPENING_DATE_INVALID = 'INV_OPENING_DATE_INVALID'
 INV_POSTING_DATE_BEFORE_ENABLE = 'INV_POSTING_DATE_BEFORE_ENABLE'
 
 
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-
-def _today() -> str:
-    return date.today().strftime('%Y-%m-%d')
-
-
 def _as_date(value: Any) -> Optional[date]:
     """宽松解析 ISO 日期（取前 10 位），解析失败返回 None。"""
     text = str(value or '').strip()[:10]
@@ -162,13 +155,13 @@ class InventoryAdjustmentService:
                                  {'adjustment_type': adj_type})
 
         data['status'] = STATUS_DRAFT
-        data['posting_date'] = data.get('posting_date') or _today()
+        data['posting_date'] = data.get('posting_date') or today_str()
         self._assert_initialization_window(adj_type, data.get('org_id'),
                                            data['posting_date'])
         data['adjustment_no'] = next_document_no(
             self.ds, 'ADJ', data['posting_date'], 'ADJ-{DATE:yyyymm}-{SEQ:6}')
-        data.setdefault('created_at', _now())
-        data['updated_at'] = _now()
+        data.setdefault('created_at', now_str())
+        data['updated_at'] = now_str()
         if _blank(data.get('created_by')):
             data['created_by'] = _user_name(user_info)
         return data
@@ -251,7 +244,7 @@ class InventoryAdjustmentService:
                     'source_doc_id': row['id'],
                     'source_doc_no': row['adjustment_no'],
                     'source_event_key': 'adjustment:%s' % row['adjustment_no'],
-                    'transaction_date': row.get('posting_date') or _today(),
+                    'transaction_date': row.get('posting_date') or today_str(),
                     'created_by': _user_name(user_info),
                     'remark': row.get('reason_text'),
                 },
@@ -271,7 +264,7 @@ class InventoryAdjustmentService:
                     'post', row['id'], from_state=row['status'],
                     to_state=STATUS_POSTED,
                     extra_sets={'posted_by': _user_name(user_info),
-                                'posted_at': _now()})
+                                'posted_at': now_str()})
             except TransitionConflict as error:
                 raise InventoryError(
                     INV_ADJ_STATE_INVALID, str(error),
@@ -395,8 +388,8 @@ class InventoryAdjustmentService:
 
         lines = self._load_lines(adjustment_id)
         reversal_no = next_document_no(
-            self.ds, 'ADJ', _today(), 'ADJ-{DATE:yyyymm}-{SEQ:6}')
-        now = _now()
+            self.ds, 'ADJ', today_str(), 'ADJ-{DATE:yyyymm}-{SEQ:6}')
+        now = now_str()
         cur = self.ds.execute(
             'INSERT INTO %s (adjustment_no, adjustment_type, status, '
             'org_id, location_id, reason_code, reason_text, '
@@ -407,7 +400,7 @@ class InventoryAdjustmentService:
             [reversal_no, header['adjustment_type'], STATUS_POSTED,
              header['org_id'], header.get('location_id'),
              header.get('reason_code'), '红冲 %s' % header['adjustment_no'],
-             _today(), header.get('source_count_id'), header['id'],
+             today_str(), header.get('source_count_id'), header['id'],
              _user_name(user_info), now, _user_name(user_info), now, now])
         reversal_id = cur.lastrowid
         swap_status = header['adjustment_type'] == TYPE_STATUS_TRANSFER
@@ -465,8 +458,8 @@ class InventoryAdjustmentService:
         data.setdefault('line_no', self._next_line_no(parent_id))
         data.setdefault('uom_id', self._item_base_uom(data.get('item_id')))
         self._normalize_line_statuses(header['adjustment_type'], data)
-        data.setdefault('created_at', _now())
-        data['updated_at'] = _now()
+        data.setdefault('created_at', now_str())
+        data['updated_at'] = now_str()
         return data
 
     def prepare_line_update(self, parent_id: Any, line_id: Any,
@@ -492,7 +485,7 @@ class InventoryAdjustmentService:
         data['to_stock_status'] = merged.get('to_stock_status')
         data['from_stock_status'] = merged.get('from_stock_status')
         data['uom_id'] = merged.get('uom_id')
-        data['updated_at'] = _now()
+        data['updated_at'] = now_str()
         return data
 
     def assert_line_deletable(self, parent_id: Any, line_id: Any) -> Dict[str, Any]:
@@ -746,7 +739,7 @@ class InventoryAdjustmentService:
         if _blank(batch_id) or int(batch_id) == 0:
             batch_id = None
         return {
-            'transaction_date': header.get('posting_date') or _today(),
+            'transaction_date': header.get('posting_date') or today_str(),
             'org_id': header['org_id'],
             'location_id': location_id,
             'item_id': line['item_id'],
@@ -796,8 +789,8 @@ class InventoryAdjustmentService:
             'expense_account_code': line.get('expense_account_code'),
             'source_count_line_id': line.get('source_count_line_id'),
             'remark': line.get('remark'),
-            'created_at': _now(),
-            'updated_at': _now(),
+            'created_at': now_str(),
+            'updated_at': now_str(),
         }], audit=False)
 
     def _next_line_no(self, adjustment_id: Any) -> int:

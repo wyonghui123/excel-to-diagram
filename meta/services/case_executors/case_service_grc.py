@@ -26,6 +26,7 @@ from meta.core.case_kernel.executors import (
     register_case_executor,
 )
 from meta.services.rule_hold_service import RuleHoldService
+from meta.core.coercion import now_str as _now, now_str
 
 CASE_TYPE_COMPLAINT = 'CUSTOMER_COMPLAINT'
 CASE_TYPE_AUDIT = 'AUDIT_FINDING'
@@ -50,10 +51,6 @@ CASE_HOLD_CONFLICT = 'CASE_HOLD_CONFLICT'
 SIDE_EFFECT_DELIVERY_CREATED = 'delivery_created'
 SIDE_EFFECT_SERVICE_REQUEST_CREATED = 'service_request_created'
 SIDE_EFFECT_HOLD_APPLIED = 'hold_applied'
-
-
-def _now() -> str:
-    return datetime.now().isoformat(sep=' ', timespec='seconds')
 
 
 def _first_row(data_source: Any, sql: str, params: list) -> Optional[Dict[str, Any]]:
@@ -104,7 +101,7 @@ def _ensure_link(ctx: CaseActionContext, relation: str, object_type: str,
         'VALUES (?, ?, ?, ?, ?, ?, ?)',
         [_tenant_id(ctx), (ctx.case or {}).get('id'), relation, object_type,
          str(object_id), 'case_action:{0}'.format((ctx.action or {}).get('id')),
-         _now()])
+         now_str()])
 
 
 class _ReplaceExecutor:
@@ -142,7 +139,7 @@ class _ReplaceExecutor:
             delivery_id = int(existing.get('id'))
         else:
             source = _source_delivery(ctx)
-            now = _now()
+            now = now_str()
             delivery_id = int(data_source.insert('deliveries', {
                 'tenant_id': tenant_id,
                 'delivery_no': delivery_no,
@@ -207,7 +204,7 @@ class _RepairExecutor:
         if existing:
             request_id = int(existing.get('id'))
         else:
-            now = _now()
+            now = now_str()
             request_id = int(data_source.insert('service_requests', {
                 'tenant_id': tenant_id,
                 'request_no': request_no,

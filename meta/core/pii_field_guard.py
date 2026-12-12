@@ -17,6 +17,7 @@ from typing import Any, Dict, Optional
 
 from meta.core import pii_crypto
 from meta.core.tenant_context import current_tenant_id
+from meta.core.coercion import is_blank as _is_blank, is_blank
 
 
 class PiiGuardError(Exception):
@@ -33,10 +34,6 @@ def _pii_of(field) -> Dict[str, Any]:
     semantics = getattr(field, 'semantics', None)
     pii = getattr(semantics, 'pii', None) if semantics is not None else None
     return dict(pii) if isinstance(pii, dict) else {}
-
-
-def _is_blank(value) -> bool:
-    return value is None or (isinstance(value, str) and value.strip() == '')
 
 
 def _resolve_normalizer(meta_object, pii: Dict[str, Any], params: Dict[str, Any],
@@ -76,12 +73,12 @@ class PiiFieldGuard:
             server_computed = bool(pii.get('encrypted')) or bool(pii.get('hash_of'))
             if not server_computed:
                 continue
-            if not _is_blank(params.get(field.id)) and field.id in params:
+            if not is_blank(params.get(field.id)) and field.id in params:
                 raise PiiGuardError(
                     'PII_SERVER_COMPUTED',
                     '字段 %s 由服务端计算，禁止直接写入' % field.id)
             last4_column = pii.get('last4_column')
-            if last4_column and not _is_blank(params.get(last4_column)):
+            if last4_column and not is_blank(params.get(last4_column)):
                 raise PiiGuardError(
                     'PII_SERVER_COMPUTED',
                     '字段 %s 由服务端计算，禁止直接写入' % last4_column)
@@ -101,14 +98,14 @@ class PiiFieldGuard:
                 if is_update:
                     continue
                 # 创建：必填密文列缺失明文 ⇒ fail-closed
-                if getattr(field, 'required', False) and _is_blank(data.get(field.id)):
+                if getattr(field, 'required', False) and is_blank(data.get(field.id)):
                     display = getattr(field, 'name', None) or field.id
                     raise PiiGuardError(
                         'PII_REQUIRED',
                         '请填写 %s 的明文值（%s）' % (display, plain_id))
                 continue
 
-            if _is_blank(plain_value):
+            if is_blank(plain_value):
                 if getattr(field, 'required', False):
                     display = getattr(field, 'name', None) or field.id
                     raise PiiGuardError(

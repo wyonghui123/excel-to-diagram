@@ -30,6 +30,7 @@ from typing import Any, Callable, Dict, Optional
 from meta.core.models import (
     FieldType, IndexSource, MetaField, MetaIndex, MetaObject,
 )
+from meta.core.coercion import now_iso as _now_iso, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -186,10 +187,6 @@ def idempotency_table_exists(data_source) -> bool:
 # 去重读写
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _now_iso() -> str:
-    return datetime.now().isoformat(timespec="seconds")
-
-
 def _json_text(value: Any, fallback: str = "null") -> str:
     if value is None:
         return fallback
@@ -231,7 +228,7 @@ def claim_idempotent(
             f"result, created_at, completed_at) "
             f"VALUES (?, ?, ?, ?, ?, ?, 'claimed', 'null', ?, NULL)",
             (uuid.uuid4().hex, str(idem_key), scope, task_id or None,
-             workflow_run_id or None, attempt, _now_iso()),
+             workflow_run_id or None, attempt, now_iso()),
         )
         return True
     except Exception as e:  # noqa: BLE001 - 唯一冲突 = 重放，其余原样抛
@@ -254,7 +251,7 @@ def complete_idempotent(
     data_source.execute(
         f"UPDATE {TABLE} SET result = ?, status = ?, completed_at = ? "
         f"WHERE idem_key = ?",
-        (_json_text(result), status, _now_iso(), str(idem_key)),
+        (_json_text(result), status, now_iso(), str(idem_key)),
     )
 
 

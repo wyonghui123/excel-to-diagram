@@ -24,6 +24,7 @@ import os
 import uuid
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
+from meta.core.coercion import now_iso as _now, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -68,10 +69,6 @@ def classify_error(message: Optional[str]) -> str:
         if any(hint.lower() in text for hint in hints):
             return code
     return 'VALIDATION_FAILED'
-
-
-def _now() -> str:
-    return datetime.now().isoformat(timespec='seconds')
 
 
 def _json_default(value: Any) -> Any:
@@ -131,7 +128,7 @@ class ImportStagingService:
 
         workbook = load_workbook(file_path, read_only=True, data_only=True)
         by_type: Dict[str, int] = {}
-        created_at = _now()
+        created_at = now_iso()
         rows_to_insert: List[Tuple] = []
         try:
             for sheet in sheets:
