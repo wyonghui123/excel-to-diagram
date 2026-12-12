@@ -30,10 +30,12 @@ from meta.core.hierarchy_loader import (
     get_child_type_map,
     get_code_field_map,
     get_display_field_map,
-    get_extra_entity_table_map,
-    get_parent_info_map,
     get_scope_chain,
-    get_table_map,
+)
+# [P8-B5b 2026-12-13] 静态映射表真源下沉 core；本模块再导出，调用点（api/tests）不变
+from meta.core.pdp.dimension_tables import (
+    PARENT_FIELD_MAP,
+    RESOURCE_TABLE_MAP,
 )
 from meta.services.condition_evaluator import ConditionEvaluator
 
@@ -51,17 +53,13 @@ SCHEMA_REPORT_FILES = [
 
 # [Rule Convergence M1 2026-11-07] 层级映射统一读 hierarchies.yaml（经 loader）。
 # 保留 relationship / annotation 两项：它们是实体映射，但不是层级链成员。
-RESOURCE_TABLE_MAP = dict(get_table_map())
-RESOURCE_TABLE_MAP.update(get_extra_entity_table_map('relationship', 'annotation'))
+# [P8-B5b] RESOURCE_TABLE_MAP / PARENT_FIELD_MAP 的真源在 core.pdp.dimension_tables，
+# 本模块仅再导出（`__all__` 语义不变）。
 
 CHILD_TYPE_MAP = get_child_type_map('default')
 
 # [P7-T3 2026-07-20] 权限维度映射链 (Spec §3.15 / §8.7)
 MANAGEMENT_DIMENSION_CHAIN = get_scope_chain()
-
-PARENT_FIELD_MAP = {
-    obj: info[2] for obj, info in get_parent_info_map().items()
-}
 
 DISPLAY_FIELD_MAP = get_display_field_map()
 

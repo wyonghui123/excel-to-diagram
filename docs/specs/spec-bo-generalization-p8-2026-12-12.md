@@ -109,6 +109,31 @@ def atomic(data_source): ...
 - 棘轮收缩：`core_services_import_lines` 102 → **95**（-7 行）；`write_scope_interceptor` 内函数级 `RESOURCE_TABLE_MAP` / `HIERARCHY_CHAIN` 导入等剩余边留 B5b。
 - 验证：`compileall meta/core meta/services` 通过；受影响 5 个测试文件 **P=146 / F=0**；`test_layering_contract` **P=29 / F=2**（2 条为并发 Agent `83116745 feat(fulfillment)` 引入的 L3↔L4 边，与本批无关，core→services 棘轮用例通过）。
 
+### B5b 细化实现方案（2026-12-13，分四片独立提交）
+
+实测反向依赖 95 行（B5a 后），扣除与本主题无关的 auth / structured_logger / view_config / certificate 等，权限与维度相关共 **35 行 / 15 文件**。按「零语义 → 低语义 → 高语义」排序分四片，每片独立编译、定向测试、棘轮收缩，**片内不改任何判定分支**：
+
+| 片 | 断什么 | 手法 | 边数 | 风险 |
+|---|---|---|---|---|
+| **B5b-1** | `RESOURCE_TABLE_MAP` / `PARENT_FIELD_MAP` 静态映射 | 字面搬移到 `core/pdp/dimension_tables.py`，services 侧再导出，core 8 处调用点改 core 导入 | -7 | 零（纯常量） |
+| **B5b-2** | `DimensionScopeEngine` 实例化 | `core/pdp/ports.py` 注册表 + `get_dimension_engine(data_source)`；services 启动注入实现，core 只调 factory | -9 | 低（构造参数固定 `data_source`，无状态共享） |
+| **B5b-3** | `PermissionResolver` / `DataPermissionService` / `DataPermissionFilter` / `has_permission` | 同一注册表扩 `PermissionPort`；注入点在 `app_builder`（组合根） | -8 | 中（读路径判定，需权限用例全跑） |
+| **B5b-4** | `query_service` / `manage_service` / `import_*` / `display_name_service` | 先抽 `QueryPort` / `ManagePort` / `ImportPort` / `DisplayNamePort`；查询/管理类走 factory，导入类逐文件迁并补用例 | -11 | 高（跨读写下单链路，单独立批） |
+
+**执行纪律**
+1. 每片开工前确认 `git status` 中待改文件无他人未提交改动；`app_builder.py` 当前有并发 Agent 改动 ⇒ **B5b-2/3 暂停至其提交**，禁止夹带提交。
+2. 注册表未注入时 **fail-fast 抛中文错误**（不静默 fallback 到 `from meta.services...`，否则棘轮形同虚设）。
+3. 每片闸门：`compileall meta/core meta/services` + 该片涉及域的定向测试全绿 + `test_layering_contract` 中 core→services 用例通过 + 基线按实测收缩。
+4. 片与片之间不改同一文件；冲突时后片改导入行即可，不动前片产物。
+
+**B5b-1 实施记录（2026-12-13）**
+
+- 新增 `meta/core/pdp/dimension_tables.py`：`RESOURCE_TABLE_MAP`（`get_table_map()` + `get_extra_entity_table_map('relationship','annotation')`）、`PARENT_FIELD_MAP`（`get_parent_info_map()` 取 `info[2]`），表达式逐字搬移，未改数据来源。
+- `meta/services/permission_dimension_engine.py`：删除两个字面量块与 3 个仅服务于它们的 loader 导入，改为 `from meta.core.pdp.dimension_tables import ...` —— 模块级名字与 `api` / `tests` 的 `from meta.services.permission_dimension_engine import RESOURCE_TABLE_MAP` 全部保持可用（再导出）。
+- `meta/core/interceptors/write_scope_interceptor.py` 7 处反向 import 改 core：L1602/1603、L2080/2081（`HIERARCHY_CHAIN` / `EXTENDED_CHAIN_*` / 两张映射表）、L2305、L2446、L2886（`RESOURCE_TABLE_MAP`）。
+- 棘轮收缩：`core_services_import_lines` 95 → **88**（-7 行）。
+- 验证：`compileall meta/core meta/services` 通过；写范围/权限维度/权限单源/链 Owner/注解级联 **P=152**（定向 6 文件）+ **P=41**（分层 + 注解级联二跑）全绿；`test_layering_contract` 仅剩 2 条既知 L3↔L4 红（并发 fulfillment 提交引入），core→services 棘轮用例通过。
+
 ## 6. 验收
 
 | 项 | 命令 / 断言 |
