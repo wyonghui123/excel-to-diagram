@@ -544,17 +544,17 @@
       "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\MultiObjectManagementPage\\\\MultiObjectManag"
     },
     {
-      "nodeid": "meta/tests/service/test_audit_interceptor_unified.py::TestAuditInterceptorUnified::test_enum_type_create_audit",
+      "nodeid": "meta/tests/service/audit/test_audit_interceptor_unified.py::TestAuditInterceptorUnified::test_enum_type_create_audit",
       "category": "assertion",
       "reason": "AssertionError: 应该存在创建枚举类型的审计日志"
     },
     {
-      "nodeid": "meta/tests/service/test_audit_interceptor_unified.py::TestAuditInterceptorUnified::test_enum_type_update_audit",
+      "nodeid": "meta/tests/service/audit/test_audit_interceptor_unified.py::TestAuditInterceptorUnified::test_enum_type_update_audit",
       "category": "assertion",
       "reason": "AssertionError: 应该存在更新枚举类型的审计日志"
     },
     {
-      "nodeid": "meta/tests/service/test_audit_interceptor_unified.py::TestAuditInterceptorUnified::test_enum_type_delete_audit",
+      "nodeid": "meta/tests/service/audit/test_audit_interceptor_unified.py::TestAuditInterceptorUnified::test_enum_type_delete_audit",
       "category": "assertion",
       "reason": "AssertionError: 应该存在删除枚举类型的审计日志"
     },

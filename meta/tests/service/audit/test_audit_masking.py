@@ -18,7 +18,8 @@ os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, _PROJECT_ROOT)
 
 pytestmark = pytest.mark.unit

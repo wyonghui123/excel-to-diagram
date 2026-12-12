@@ -15,7 +15,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__))))))
 
 
 # ---------------------------------------------------------------------------
@@ -207,7 +208,7 @@ class TestAuditInterceptorWhitelist:
         # 反射拿白名单 (在方法内是局部变量, 我们用 ast 直接 parse 文件)
         src_path = os.path.join(
             os.path.dirname(os.path.abspath(__file__)), '..',
-            '..', 'core', 'interceptors', 'audit_interceptor.py'
+            '..', '..', 'core', 'interceptors', 'audit_interceptor.py'
         )
         with open(src_path, 'r', encoding='utf-8') as f:
             tree = ast.parse(f.read())

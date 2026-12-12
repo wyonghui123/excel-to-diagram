@@ -32,7 +32,8 @@ import tempfile
 import sqlite3
 
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__)))))
 if _PROJECT_ROOT not in os.environ.get('PYTHONPATH', '').split(os.pathsep):
     os.environ['PYTHONPATH'] = _PROJECT_ROOT + os.pathsep + os.environ.get('PYTHONPATH', '')
     sys.path.insert(0, _PROJECT_ROOT)
