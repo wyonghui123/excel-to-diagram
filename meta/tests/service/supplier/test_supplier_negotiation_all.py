@@ -28,7 +28,7 @@ from meta.services.supplier_negotiation_service import (
     create_negotiation,
     publish,
 )
-from meta.tests.service.test_supplier_sourcing_all import (
+from meta.tests.service.supplier.test_supplier_sourcing_all import (
     DUE_FUTURE,
     STAMP,
     SUPPLIER_A,
@@ -137,7 +137,7 @@ def test_line_write_requires_draft_parent(tmp_path):
 
 # ---------------------------------------------- 来源: test_supplier_negotiation_seeds
 
-MIGRATION = Path(__file__).resolve().parents[2] / 'migrations' / \
+MIGRATION = Path(__file__).resolve().parents[3] / 'migrations' / \
     'v339__supplier_negotiation_seed.py'
 
 DDL = """
