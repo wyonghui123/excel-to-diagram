@@ -18,7 +18,7 @@ os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, ROOT)
 
 from meta.migrations import v182__time_entry_labor_view as v182  # noqa: E402

@@ -408,7 +408,7 @@ def test_a6_purchase_ownership_is_carried_by_demand_allocation():
 
     import yaml
 
-    schemas = Path(__file__).resolve().parents[2] / 'schemas'
+    schemas = Path(__file__).resolve().parents[3] / 'schemas'
     line_spec = yaml.safe_load(
         (schemas / 'purchase_order_line.yaml').read_text(encoding='utf-8'))
     field_ids = {field.get('id') for field in line_spec.get('fields', [])}
@@ -520,7 +520,7 @@ def test_a9_projection_exposes_no_write_entry():
 
     import yaml
 
-    schemas = Path(__file__).resolve().parents[2] / 'schemas'
+    schemas = Path(__file__).resolve().parents[3] / 'schemas'
     assert not list(schemas.glob('v_project_cost*.yaml'))
     spec = yaml.safe_load(
         (schemas / 'inventory_balance.yaml').read_text(encoding='utf-8'))
