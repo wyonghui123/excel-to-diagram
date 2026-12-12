@@ -18,7 +18,7 @@
 
 | # | 契约 | 取值 / 规则 |
 |---|---|---|
-| C1 | 新增表 | 13 张：`benefit_groups` / `benefit_programs` / `benefit_plans` / `benefit_options` / `benefit_plan_options` / `benefit_eligibility_profiles` / `benefit_eligibility_criteria` / `benefit_rates` / `benefit_coverage_rules` / `benefit_enrollment_windows` / `benefit_enrollments` / `benefit_enrollment_dependents` / `benefit_contributions` |
+| C1 | 新增表 | **14 张**：`benefit_groups` / `benefit_programs` / `benefit_plans` / `benefit_plan_years` / `benefit_options` / `benefit_plan_options` / `benefit_eligibility_profiles` / `benefit_eligibility_criteria` / `benefit_rates` / `benefit_coverage_rules` / `benefit_enrollment_windows` / `benefit_enrollments` / `benefit_enrollment_dependents` / `benefit_contributions`（Q1=A 增 `benefit_plan_years`） |
 | C2 | 服务模块（5 个） | `benefit_plan_service` / `benefit_eligibility_service` / `benefit_rate_service` / `benefit_enrollment_service` / `benefit_contribution_service`；layering `prefix_registry` 登记前缀 `benefit` |
 | C3 | 组口径 | 一人一组（组互斥）；组 = 资格 + 等待期 + 薪资口径 + 可用计划集；冲突报 `BENEFIT_GROUP_AMBIGUOUS`，不静默择一 |
 | C4 | 资格 | 单 profile + 1..n 条件行 + `combine_logic`（ALL/ANY）；`evaluate_profile()` 是**纯函数**，无 IO；IO 只在 `build_context()` |
@@ -47,9 +47,9 @@
 
 ---
 
-## 2. 对象模型（13 表）
+## 2. 对象模型（14 表）
 
-> 统一约定：`aspects: [audit_aspect]`；`display_name_field: code`；`semantics.category`：配置对象用 `master_data`，参保/缴费用 `transactional`；索引在 YAML `indexes` 声明（`tenant_id` 前缀）；区间不重叠一律**服务校验**，不落 DB 触发器。
+> 统一约定：`aspects: [audit_aspect]`；`display_name_field` **逐对象指定**（配置对象用 `code`；`benefit_enrollment` 用 `employee_name` 派生；`benefit_enrollment_dependent` 用 `dependent_id` 派生；`benefit_contribution` 用 `payroll_period_id` 派生 —— 三者**无 `code` 列**，统一写 `code` 会导致列表整列空白，见 M3/D12）；`semantics.category`：配置对象用 `master_data`，参保/缴费用 `transactional`；索引在 YAML `indexes` 声明（`tenant_id` 前缀）；区间不重叠一律**服务校验**，不落 DB 触发器。
 
 ### 2.1 `benefit_group`（人群口径，一等公民）
 
@@ -71,12 +71,12 @@
 | 对象 | 关键字段 |
 |---|---|
 | `benefit_program` | `code` / `name` / `legal_entity_id` / `effective_from` / `effective_to` / `status` |
-| `benefit_plan` | `code` / `name` / `program_id`（**可空 = Plan Not In Program**）/ `benefit_type`（enum）/ `contribution_item_code`（enum，C9）/ `employee_payroll_item_id`（FK `payroll_item`，可空）/ `employer_payroll_item_id`（FK `payroll_item`，可空）/ `requires_employee_contribution`（bool）/ `allows_dependent`（bool）/ `is_mandatory`（bool）/ `sort_order` / `effective_from` / `effective_to` / `status` |
-| `benefit_option` | `code` / `name` / `coverage_target`（enum）/ `sort_order` / `status` |
+| `benefit_plan` | `code` / `name` / `program_id`（**可空 = Plan Not In Program**）/ `benefit_type`（enum）/ `contribution_item_code`（enum，C9，**唯一工资项引用**，S1/D1）/ `requires_employee_contribution`（bool）/ `allows_dependent`（bool）/ `is_mandatory`（bool）/ `sort_order` / `effective_from` / `effective_to` / `status` |
+| `benefit_option` | `code` / `name` / `coverage_target`（enum `benefit_coverage_target`）/ `sort_order` / `status` |
 | `benefit_plan_option` | `plan_id` / `option_id` / `is_default`（bool）/ `sort_order`；`ux(tenant_id, plan_id, option_id)` |
 
 `benefit_type` 枚举：`INSURANCE / ALLOWANCE / REIMBURSEMENT / PENSION / SAVINGS / OTHER`（吸收 SAP 的"类型即分类"，避免只按医疗/寿险分）。
-`coverage_target` 枚举：`EMPLOYEE / EMPLOYEE_SPOUSE / EMPLOYEE_CHILD / FAMILY / CUSTOM`。
+`coverage_target` 枚举组：`benefit_coverage_target` = `EMPLOYEE / EMPLOYEE_SPOUSE / EMPLOYEE_CHILD / FAMILY / CUSTOM`（加 `benefit_` 前缀，S6）。
 
 ### 2.6 `benefit_eligibility_profile` / 2.7 `benefit_eligibility_criterion`
 
@@ -106,12 +106,12 @@ criterion 行（子表）：
 |---|---|---|
 | `plan_id` | FK | 必填 |
 | `option_id` | FK | 可空 = 计划级费率 |
-| `calc_method` | enum | `FLAT / PERCENT_OF_SALARY / COMPOSITE / MANUAL` |
+| `calc_method` | enum `benefit_calc_method` | `FLAT / PERCENT_OF_SALARY / COMPOSITE / MANUAL` |
 | `flat_amount` | DECIMAL(14,2) | `FLAT` 必填；`COMPOSITE` 选填 |
 | `percent_rate` | DECIMAL(9,6) | `PERCENT_OF_SALARY` 必填；`COMPOSITE` 选填（如 0.015000 = 1.5%） |
 | `employer_share_percent` | DECIMAL(5,2) | 雇主承担比例（0–100），默认 0 |
 | `min_amount` / `max_amount` | DECIMAL(14,2) | 单期金额上下限，可空 |
-| `rounding_mode` | enum `benefit_rounding_mode` | `NONE / HALF_UP / FLOOR / CEIL`，默认 `HALF_UP` |
+| `rounding_mode` | enum `rounding_mode`（**复用平台既有枚举，不新建**，S3/D3） | `NONE / HALF_UP / FLOOR / CEIL`，默认 `HALF_UP` |
 | `rounding_unit` | DECIMAL(6,2) | 默认 `0.01` |
 | `effective_from` / `effective_to` / `status` | — | 同区间规则 |
 
@@ -122,7 +122,7 @@ criterion 行（子表）：
 | 字段 | 说明 |
 |---|---|
 | `plan_id` / `option_id` | 同费率（option 可空） |
-| `coverage_basis` | `FLAT / MULTIPLE_OF_SALARY / MANUAL` |
+| `coverage_basis` | enum `benefit_coverage_basis`：`FLAT / MULTIPLE_OF_SALARY / MANUAL` |
 | `flat_amount` / `salary_multiple`（DECIMAL(6,2)） | 按 basis 用其一 |
 | `min_amount` / `max_amount` | 保额上下限 |
 | `rounding_mode` / `rounding_unit` | 与费率同一取整实现（单点函数） |
@@ -144,8 +144,11 @@ criterion 行（子表）：
 | 字段 | 说明 |
 |---|---|
 | `employee_id` / `employment_id` | 员工 / 任职（P0 必填一人一任职） |
-| `payroll_profile_id` | FK `employee_payroll_profile`，必填 |
+| `payroll_profile_id` | FK `employee_payroll_profile`，必填（冻结口径；只经 `resolve_payroll_profile()` 解析，S7/D7） |
 | `benefit_group_id` / `plan_id` / `option_id` | 参保口径与选项 |
+| `plan_year_id` | FK `benefit_plan_year`，可空 = 不绑定年度（Q1=A 新增） |
+| `coverage_tier` | enum `benefit_coverage_tier`：`EE / EE_SP / EE_CH / FAMILY`，默认 `EE`（Q2=A 新增，第 17 组枚举） |
+| `deduction_start_period_id` / `deduction_end_period_id` | FK `payroll_period`，可空；空 = 当期满起扣 / 无预定止扣（Q3=A 新增，表达「生效 ≠ 起扣」） |
 | `coverage_amount` | 保额（由 `coverage_rule` 算出后冻结） |
 | `employee_contribution` / `employer_contribution` | 单期金额（由 `rate` 算出后冻结） |
 | `currency_id` | 取自薪资关系，不做换算 |
@@ -167,6 +170,18 @@ criterion 行（子表）：
 | `benefit_enrollment_dependent` | `enrollment_id` / `dependent_id`（FK `dependents`）/ `coverage_from` / `coverage_to` / `status`；`ux(tenant_id, enrollment_id, dependent_id)` |
 | `benefit_contribution` | `enrollment_id` / `payroll_period_id` / `employee_amount` / `employer_amount` / `currency_id` / `status`（`PENDING/POSTED/VOID`）/ `payroll_batch_id`（可空）/ `input_line_id`（可空）/ `generated_at` / `void_reason`；`ux(tenant_id, enrollment_id, payroll_period_id)` |
 
+### 2.14 `benefit_plan_year`（保障年度锚点，Q1=A 新增）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `code` / `name` | VARCHAR(64) / VARCHAR(200) | 是 | 年度标识（如 `2027`），租户内唯一 |
+| `legal_entity_id` | int FK `legal_entity` | 否 | 空 = 全法人 |
+| `start_date` / `end_date` | DATE / DATE | 是 | 保障年度起止（不要求等于自然年） |
+| `status` | enum `active_status` | 是 | `ACTIVE` 默认；无状态机（主数据开关） |
+
+约束：`ux_benefit_plan_year_code(tenant_id, code)`、`idx_benefit_plan_year_status(tenant_id, status)`；同一 `legal_entity_id` 内年度区间不重叠由**服务校验**（不落 DB 触发器）。
+定位：`benefit_plan_year` 只做**年度锚点**（年度开放期、跨年调价的时间基准），不承载金额；金额仍只在 `benefit_rates` / `benefit_coverage_rules`（避免第二真源）。
+
 ---
 
 ## 3. 服务契约
@@ -176,14 +191,16 @@ criterion 行（子表）：
 ```text
 create_group(payload) -> dict
 create_program(payload) -> dict
+create_plan_year(payload) -> dict
 create_plan(payload) -> dict
 create_option(payload) -> dict
 link_plan_option(plan_id, option_id, is_default=False, sort_order=100) -> dict
-resolve_group(employee_id, employment_id, as_of) -> dict | None   # 组互斥解析
-list_group_plans(group_id, as_of=None) -> list[dict]              # 组内可用计划 + 选项
+resolve_payroll_profile(employee_id, employment_id, as_of) -> dict   # 薪资关系单点（S7/D7）
+resolve_group(employee_id, employment_id, as_of) -> dict | None       # 组互斥解析（S9 唯一入口）
+list_group_plans(group_id, as_of=None) -> list[dict]                 # 组内可用计划 + 选项
 ```
 
-错误码：`BENEFIT_GROUP_NOT_FOUND` / `BENEFIT_GROUP_AMBIGUOUS` / `BENEFIT_CODE_DUPLICATE` / `BENEFIT_PLAN_OPTION_DUPLICATE` / `BENEFIT_STATE_INVALID`。
+错误码：`BENEFIT_GROUP_NOT_FOUND` / `BENEFIT_GROUP_AMBIGUOUS` / `BENEFIT_PLAN_NOT_FOUND` / `BENEFIT_CODE_DUPLICATE` / `BENEFIT_PLAN_OPTION_DUPLICATE` / `BENEFIT_PAYROLL_PROFILE_MISSING` / `BENEFIT_PAYROLL_PROFILE_AMBIGUOUS` / `BENEFIT_STATE_INVALID`。
 
 ### 3.2 `benefit_eligibility_service`
 
@@ -247,8 +264,8 @@ list_by_period(payroll_period_id) -> list[dict]
 
 | # | 变更点 | 具体 | 兼容性 |
 |---|---|---|---|
-| L1 | `attendance_payroll_input_lines.source_type` | CHECK 扩 `BENEFIT` | 只增不改，历史行不受影响 |
-| L2 | `payroll_item_code`（枚举 + CHECK） | 增 `BENEFIT_EE_PRE_TAX / BENEFIT_EE_POST_TAX / BENEFIT_ER_COST / BENEFIT_TAX_QUALIFIED` | 只增；B1 现有 13 值不动 |
+| L1 | `attendance_payroll_input_lines.source_type` | **无 CHECK**（`generated_schema.sql:683` 是裸列）→ **不重建表**；只改 YAML description 补 `BENEFIT`、服务侧常量 `SOURCE_BENEFIT='BENEFIT'` 与 `add_payroll_line()` 白名单登记（S4/D4） | 只增不改，历史行不受影响 |
+| L2 | `payroll_item_code`（枚举 + **列级 CHECK 重建**） | 增 `BENEFIT_EE_PRE_TAX / BENEFIT_EE_POST_TAX / BENEFIT_ER_COST / BENEFIT_TAX_QUALIFIED`；`attendance_payroll_input_lines.item_code` 的 13 值 CHECK 须**整表重建**为 17 值（照 v542 `_rebuild_check`，S5/D5） | 只增；B1 现有 13 值不动，迁移测试断言重建前后行数相等 |
 | L3 | `payroll_items` 增列 `is_pre_tax` | BOOLEAN 默认 0；仅福利税前语义行置 1 | 默认值保持既有导出口径不变 |
 | L4 | 导出 payload | `LINE_DTO_KEYS` 17 键不动；`external_code_source` 不动 | 福利行与考勤行同构 |
 | L5 | 期间门禁 | 复用 `_assert_period_editable()` + 显式 `OPEN` 断言 | 拒绝路径有单测 |
@@ -262,9 +279,10 @@ list_by_period(payroll_period_id) -> list[dict]
 
 | 迁移 | 内容 |
 |---|---|
-| `v545__hcm_benefits_p0`（示意号） | 13 张表 + 索引 + 枚举组注册 + 福利内部项 4 值 + `source_type` CHECK 扩 `BENEFIT` + `payroll_items.is_pre_tax` |
-| `v546__hcm_benefits_rate_basis`（P1） | `rate_record` / `rate_type` 接入分档（`BENEFIT_RATE` 类目） |
-| `v547__hcm_benefits_allowance`（P1） | `benefit_allowance` 额度/报销账户 |
+| `v545__hcm_benefits_p0` | **14 张表** + 索引 + **17 组枚举**注册 + 福利内部项 4 值 + `attendance_payroll_input_lines.item_code` CHECK 整表重建（13→17 值）+ `payroll_items.is_pre_tax` |
+| `v546__hcm_benefits_menu` | 「福利工作台」父菜单 + 参保独立菜单 + 缴费 `skip_auto_menu` + 按钮权限（Q5=A / M5） |
+| `v547__hcm_benefits_rate_basis`（P1） | `rate_record` / `rate_type` 接入分档（`BENEFIT_RATE` 类目） |
+| `v548__hcm_benefits_allowance`（P1） | `benefit_allowance` 额度/报销账户 |
 
 - 迁移必须**只增不改**；`generated_schema.sql` 按既有流程增量生成，不整体重生成。
 - 迁移号在落码前重新确认（他会话可能占用 v545+）。
@@ -276,7 +294,7 @@ list_by_period(payroll_period_id) -> list[dict]
 
 | 任务 | 内容 | 出口 |
 |---|---|---|
-| T1 | 迁移 `v545` + 13 份 YAML（骨架 + 枚举 + skip_auto_menu 理由 + 权限码） | 迁移测试 + `schema_single_source` 绿 |
+| T1 | 迁移 `v545` + 14 份 YAML（骨架 + 17 组枚举 + skip_auto_menu 理由 + 权限码） | 迁移测试 + `schema_single_source` 绿 |
 | T2 | `benefit_plan_service`：group/program/plan/option/关联 + `resolve_group` | 服务单测：组互斥、code 唯一、Plan Not In Program |
 | T3 | `benefit_eligibility_service`：`build_context` + `evaluate_profile`（纯函数）+ `is_eligible` | 单测：8 类 field_code × 8 operator × ALL/ANY；未命中原因可读 |
 | T4 | `benefit_rate_service`：`compute_amounts` + `calculate` + 快照 | 单测：4 种 calc_method × 3 种 coverage_basis × 4 种取整 |
@@ -287,7 +305,7 @@ list_by_period(payroll_period_id) -> list[dict]
 | T9 | 决策文档 [decision-hcm-benefits-model-2026-12-12.md](decision-hcm-benefits-model-2026-12-12.md) + roadmap 状态回填 + INDEX（待他人文档提交后再生成） | 文档一致 |
 | T10 | 端到端单测：参保 → 缴费 → 导出 payload（断言外码/税前税后/金额） | 一条串行用例 |
 
-> **落码前必读**：本表是粗粒度里程碑；子任务、文件路径、函数签名、错误码与验收命令见 [tasks-hcm-benefits-b5-2026-12-12.md](tasks-hcm-benefits-b5-2026-12-12.md)。其中 6 处单一事实冲突（S1–S6）与 7 处元数据缺口（M1–M7）会改变本 spec 的表/列口径，**以审视文档的裁定为准**；Q1–Q5 未拍板前 T1 只按 13 表执行。
+> **落码前必读**：本表是粗粒度里程碑；子任务、文件路径、函数签名、错误码与验收命令见 [tasks-hcm-benefits-b5-2026-12-12.md](tasks-hcm-benefits-b5-2026-12-12.md)。其中 6 处单一事实冲突（S1–S6）与 7 处元数据缺口（M1–M7）会改变本 spec 的表/列口径，**以审视文档的裁定为准**；**Q1–Q5 已于 2026-12-12 拍板（A/A/A/B/A）→ T1 按 14 表 / 17 组枚举执行**，不再有「按 13 表执行」的过渡口径。
 
 ---
 
@@ -354,13 +372,13 @@ list_by_period(payroll_period_id) -> list[dict]
 | S5 | 保额 | `benefit_coverage_rules` → `enrollments.coverage_amount` | 快照冻结 |
 | S6 | 应缴金额 | `benefit_contributions` | 输入行只镜像 |
 | S7 | 工资项外码 | `payroll_items`（B1） | 福利不建第二张外码表 |
-| S8 | 缴费是否税前 | `payroll_items.is_pre_tax` + 内部项编码 | 不在参保上另存 |
+| S8 | 缴费是否税前 | `payroll_items.is_pre_tax`（**唯一判定源**） | `BENEFIT_EE_PRE_TAX` 只是分类标签，二者必须一致（迁移种子 + 断言，S10） |
 
 ### 11.2 元数据驱动（MD）
 
 | # | 项 | 落点 |
 |---|---|---|
-| M1 | 5 类枚举组 | 迁移 `enum_type` 注册，YAML `enum_values` 引用 |
+| M1 | **17 组**枚举（全部 `benefit_` 前缀；清单见审视文档 §3.1） | 迁移 `enum_type` 注册，YAML `enum_values` 引用 |
 | M2 | 参保状态机 | `benefit_enrollment.yaml` 的 `transitions:` |
 | M3 | 窗口状态机 | `benefit_enrollment_window.yaml` 的 `transitions:` |
 | M4 | 列表/表单/详情 | `ui_view_config`（list/form/detail 三态） |

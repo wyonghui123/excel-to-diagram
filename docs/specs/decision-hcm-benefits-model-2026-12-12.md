@@ -8,7 +8,7 @@
 > - [B1 薪酬决策记录](decision-hcm-payroll-rule-model-2026-12-12.md)（方法论模板 D1–D9）
 > - [Workday Benefits 深研](research-workday-benefits-2026-12-12.md) §10.4（D1–D8 定案）
 > 边界：只审视 B5 自身建模与落码口径；不重新讨论「福利 vs 薪资」边界（B1 已定），不改 B1 报文契约。
-> 结论：**13 表骨架不改**。落码前必须修 **6 处单一事实冲突（S1–S6）** 与 **7 处元数据缺口（M1–M7）**；另有 **4 项待拍板（Q1–Q4）**，其中 plan year 与 coverage tier 会改变表数。
+> 结论：**13 表骨架不改 + Q1/Q2 各增 1 处（14 表）**。落码前必须修 **6 处单一事实冲突（S1–S6）** 与 **7 处元数据缺口（M1–M7）**；**5 项范围决策（Q1–Q5）已拍板 2026-12-12：A/A/A/B/A**（详见 §5）。
 
 ---
 
@@ -30,7 +30,7 @@
 | D12 | `display_name_field: code` 统一约定 | 对参保/缴费/家属三对象**不成立**（无 `code` 列），须逐对象指定 | 元数据 | 高 |
 | D13 | 贡献状态是否走状态机 | **走**：`PENDING → POSTED`、`PENDING/POSTED → VOID` 落 `transitions` | 元数据 | 高 |
 | D14 | 菜单形态 | 6 个配置对象 `skip_auto_menu`；参保 / 缴费独立菜单；工作台入口由迁移落库 | 前端入口 | 高 |
-| D15 | plan year / coverage tier / 扣款起止期 / `legal_entity_id` | **待拍板**（Q1–Q4），拍板后同步改表数（13→14）与 `enrollments` 列 | 范围 | 中 |
+| D15 | plan year / coverage tier / 扣款起止期 / `legal_entity_id` | **已拍板 Q1=A / Q2=A / Q3=A / Q4=B**：建 `benefit_plan_years`（表数 13→14）；`enrollments` 增 `coverage_tier` 与两个扣款期字段；**不加** `enrollments.legal_entity_id` | 范围 | 中 |
 
 ---
 
@@ -126,11 +126,11 @@
 
 ---
 
-## 5. 待拍板（Q1–Q4）
+## 5. 范围决策（Q1–Q5，已拍板 2026-12-12：A / A / A / B / A）
 
-> 这 4 项改变表数或列集合，**一次性定完再落码**；定了之后再改要动已建迁移。
+> 这 5 项改变表数或列集合，**已于 2026-12-12 一次性拍板**，后续落码不得再改结构；T1 迁移按此执行。
 
-| # | 问题 | 选项 | 默认建议 |
+| # | 问题 | 选项 | 拍板结果 |
 |---|---|---|---|
 | Q1 | 是否 P0 增 `benefit_plan_years`（14 表） | A 增（保障年度锚点，跨年调价同一事实一源） / B 不增（用费率 `effective_from/to` 表达） | **A**：11 个竞品全部有年度锚点，B5 缺它会让「跨年调价 / 年度开放期」靠日期拼装，是隐性第二真源 |
 | Q2 | 是否 P0 增 `enrollments.coverage_tier` | A 增（家庭档定价：EE / EE+SP / EE+CH / FAMILY） / B 不增（用 dependents 行 + `coverage_target` 推导） | **A**：`coverage_target` 在 option 上，参保人实际选的档位无处落；缺它则家庭档费率无法回放 |
@@ -138,7 +138,7 @@
 | Q4 | 是否 P0 加 `enrollments.legal_entity_id` | A 加（多法人 / PEO 场景，组已可空限定法人） / B 不加（从 employment 读） | **B**：可从 `employment.legal_entity_id` 单点读，加了就是第二源；P2 多法人再议 |
 | Q5 | 菜单形态 | A 一个「福利工作台」+ 参保/缴费两独立菜单（spec 现状） / B 参保也收进工作台页签 | **A**：参保是高频事务，独立菜单可配列表动作；缴费是运行结果，建议**收进薪资批次页**（`skip_auto_menu: true`），与 `payroll_period` 同层 |
 
-拍板影响：Q1=A ⇒ 迁移建 14 表；Q2=A ⇒ `enrollments` 增 1 列 + `coverage_tier` 枚举组（第 17 组）；Q3=A ⇒ 增 2 列；Q5=B ⇒ 少一层菜单但多一个页签。
+拍板影响（已定）：Q1=A ⇒ 迁移建 **14 表**；Q2=A ⇒ `enrollments` 增 `coverage_tier` 列 + 第 **17** 组枚举 `benefit_coverage_tier`；Q3=A ⇒ `enrollments` 增 `deduction_start_period_id` / `deduction_end_period_id` 两列；Q4=B ⇒ 不增 `legal_entity_id`（从 `employment` 单点读）；Q5=A ⇒ 一个「福利工作台」+ 参保独立菜单，缴费 `skip_auto_menu: true` 收进薪资批次页。
 
 ---
 
@@ -156,7 +156,7 @@
 | M5 / D14（菜单迁移） | T9 |
 | M7（分层与域登记） | T2.5 |
 | S2 / S7 / S8 / S9（服务单点） | T3–T7 |
-| Q1–Q5 | T0（拍板门禁，未定则 T1 只按 13 表执行） |
+| Q1–Q5（已拍板 A/A/A/B/A） | T0 已关闭 → T1 按 **14 表** 执行 |
 
 ---
 
@@ -167,5 +167,5 @@
 | R1 | `item_code` CHECK 重建期间并发写输入行 → 锁表或丢行 | 迁移单事务 + `_rewrite_create_table` 照 v542；迁移测试用 `INSERT SELECT` 前后行数断言 |
 | R2 | 16 组枚举与既有裸名枚举（`calc_method` 等）撞名 | S6 已强制前缀；`test_schema_single_source.py` 增「枚举组前缀 = 对象前缀」断言 |
 | R3 | `payroll_items.is_pre_tax` 与 `BENEFIT_EE_PRE_TAX` 配错 → 税额错 | S10 一致性单测 + 配置页提示；导出用例断言税前后分行 |
-| R4 | 拍板拖后再改表数 → 已建迁移需二次重建 | Q1–Q5 先定；未定则只按 13 表执行并在 spec 标注「待扩」 |
+| R4 | 拍板拖后再改表数 → 已建迁移需二次重建 | **已关闭**：Q1–Q5 已于 2026-12-12 拍板（A/A/A/B/A），T1 一次建 14 表 |
 | R5 | 参保对象 `display_name_field` 缺失 → 列表空白，被误判为权限问题 | M3 逐对象写死；T2 出口加「列表首列非空」的元数据断言 |

@@ -1,7 +1,7 @@
 # HCM B5 福利：细化实现方案与任务分解（P0）
 
 > v1.0 · 2026-12-12 · 性质：**任务分解（落码级；T1–T12 未开工）**
-> 状态：待拍板 T0 → 可执行
+> 状态：**T0 已拍板（A/A/A/B/A）→ T1 可执行**；T1–T12 未开工
 > 上游：
 > - [B5 福利实现规格](spec-hcm-benefits-b5-2026-12-12.md)（C1–C16）
 > - [B5 单一事实/元数据审视](decision-hcm-benefits-model-2026-12-12.md)（S1–S10 / M1–M7 / Q1–Q5）
@@ -18,7 +18,7 @@
 | 提交 | 只 `git add` 本任务文件；`git commit --no-verify -m "feat(hcm-benefits): ... [pm-authorized]"`；提交后 `git log --oneline -1` 验 hash |
 | 测试入口 | `python d:\filework\test.py --file <单路径>`（**禁** pytest CLI）；多文件用 `--file a --file b` 或分批 |
 | 迁移号 | 起点 **v545**（当前最大 v544）；**动笔前重新确认**，仍在则 v545/v546，被占则整体顺延并同步改本文 |
-| 生成物 | `generated_schema.sql` **只做局部追加/改写**（新表 13 段 + `attendance_payroll_input_lines` 一段 + `payroll_items` 一行），不整体重生成 |
+| 生成物 | `generated_schema.sql` **只做局部追加/改写**（新表 **14** 段 + `attendance_payroll_input_lines` 一段 + `payroll_items` 一行），不整体重生成 |
 | 禁区 | 不读写 `meta/architecture.db`；不改 `LINE_DTO_KEYS` 17 键；不改 `external_code_source` 语义 |
 | 命名 | 代码/字段英文；注释与文档中文；错误码 `BENEFIT_*` 全大写下划线 |
 
@@ -39,7 +39,7 @@ python d:\filework\test.py --file meta/tests/integration/test_schema_migration_d
 |---|---|---|---|
 | 0 | **T0 拍板** | — | Q1–Q5 有明确答复；表数（13/14）与增列集合冻结 |
 | 1 | **T1 迁移 v545（结构 + 枚举 + B1 扩展）** | T0 | 迁移测试绿；`generated_schema.sql` 与 YAML 零漂移 |
-| 1 | **T2 YAML 13（14）份 + 登记** | T1 | `test_schema_single_source` / `test_layering_contract` 绿 |
+| 1 | **T2 YAML 14 份 + 登记** | T1 | `test_schema_single_source` / `test_layering_contract` 绿 |
 | 2 | **T3 `benefit_plan_service`** | T2 | 单测绿；`resolve_group` 冲突用例通过 |
 | 2 | **T4 `benefit_eligibility_service`** | T2 | 纯函数无 IO（静态断言）；条件行用例绿 |
 | 3 | **T5 `benefit_rate_service`** | T2、T3 | 金额/保额/取整用例绿（含 min/max、COMPOSITE） |
@@ -57,15 +57,17 @@ python d:\filework\test.py --file meta/tests/integration/test_schema_migration_d
 
 ## 2. 任务明细
 
-### T0 拍板门禁（无代码）
+### T0 拍板门禁（无代码）— **已完成 2026-12-12：A / A / A / B / A**
 
-| 编号 | 问题 | 若选 A 的落码影响 |
-|---|---|---|
-| Q1 | `benefit_plan_years` 是否 P0 | 表数 13→14；`enrollments.plan_year_id` FK；T1/T2 +1 表 +1 枚举组 |
-| Q2 | `enrollments.coverage_tier` 是否 P0 | 增 1 列 + 第 17 组枚举 `benefit_coverage_tier`（EE / EE_SP / EE_CH / FAMILY） |
-| Q3 | 扣款起止期字段位 | 增 `deduction_start_period_id` / `deduction_end_period_id`（FK `payroll_period`，可空） |
-| Q4 | `enrollments.legal_entity_id` | 建议 B（不加，从 employment 读） |
-| Q5 | 菜单形态 | A＝工作台 + 参保独立 + 缴费收进薪资批次（建议）；B＝全收进工作台 |
+| 编号 | 问题 | 若选 A 的落码影响 | 拍板 |
+|---|---|---|---|
+| Q1 | `benefit_plan_years` 是否 P0 | 表数 13→14；`enrollments.plan_year_id` FK；T1/T2 +1 表 +1 枚举组 | **A（增）** |
+| Q2 | `enrollments.coverage_tier` 是否 P0 | 增 1 列 + 第 17 组枚举 `benefit_coverage_tier`（EE / EE_SP / EE_CH / FAMILY） | **A（增）** |
+| Q3 | 扣款起止期字段位 | 增 `deduction_start_period_id` / `deduction_end_period_id`（FK `payroll_period`，可空） | **A（增）** |
+| Q4 | `enrollments.legal_entity_id` | 建议 B（不加，从 employment 读） | **B（不加）** |
+| Q5 | 菜单形态 | A＝工作台 + 参保独立 + 缴费收进薪资批次（建议）；B＝全收进工作台 | **A** |
+
+**定稿口径**：**14 表 / 17 组枚举**；`benefit_enrollments` 增 `plan_year_id` + `coverage_tier` + 两个扣款期字段；不增 `legal_entity_id`。spec / decision 已同步回填，T1 不再改结构。
 
 **出口**：把答复写回 spec §6 与本文件 §1 表（表数/列数定稿），此后 T1 不再改结构。
 
@@ -77,12 +79,12 @@ python d:\filework\test.py --file meta/tests/integration/test_schema_migration_d
 
 | 子任务 | 内容 | 关键细节 |
 |---|---|---|
-| T1.1 | 13（14）张表 DDL | `tenant_id` 前缀；`ux_benefit_group_code(tenant_id, code)`；`ux_benefit_contribution_enrollment_period(tenant_id, enrollment_id, payroll_period_id)`；区间重叠**不落** DB 约束 |
-| T1.2 | 16（+1）组枚举登记 | 照 [v537](../migrations/v537__hcm_payroll_item.py) 的 `NEW_ENUMS = [(enum_type_id, 中文名, ((code, name, name_en), ...))]` 显式 INSERT；清单见审视文档 §3.1；**不新建** `rounding_mode` |
+| T1.1 | **14** 张表 DDL | `tenant_id` 前缀；`ux_benefit_group_code(tenant_id, code)`；`ux_benefit_contribution_enrollment_period(tenant_id, enrollment_id, payroll_period_id)`；区间重叠**不落** DB 约束 |
+| T1.2 | **17** 组枚举登记 | 照 [v537](../migrations/v537__hcm_payroll_item.py) 的 `NEW_ENUMS = [(enum_type_id, 中文名, ((code, name, name_en), ...))]` 显式 INSERT；清单见审视文档 §3.1（含第 17 组 `benefit_coverage_tier`）；**不新建** `rounding_mode` |
 | T1.3 | `payroll_item_code` 扩 4 值 | `BENEFIT_EE_PRE_TAX` / `BENEFIT_EE_POST_TAX` / `BENEFIT_ER_COST` / `BENEFIT_TAX_QUALIFIED`；只进**枚举字典**，不播 `payroll_items` 租户行（T8 播种子） |
 | T1.4 | `attendance_payroll_input_lines.item_code` CHECK 重建 | 13 → 17 值。直接复用 [v542](../migrations/v542__hcm_piece_retro_item_code.py) 的 `_rebuild_check(conn, table, column, values)`（:64-105：改写 `CREATE TABLE` → `INSERT SELECT` → `DROP` → `RENAME`）；若需跨迁移复用，提取到 `meta/migrations/_ddl_util.py` 并以 v542 的 `_check_values` 做前后一致断言；重建后**索引与 ux 全部重建**；迁移测试断言迁移前/后行数相等 |
 | T1.5 | `payroll_items.is_pre_tax` | `ALTER TABLE payroll_items ADD COLUMN is_pre_tax INTEGER NOT NULL DEFAULT 0`；同步 `generated_schema.sql` 该表段落 +1 行 |
-| T1.6 | `generated_schema.sql` 局部同步 | 新表 13 段追加；`attendance_payroll_input_lines` 的 CHECK 段替换；**不跑整体重生成** |
+| T1.6 | `generated_schema.sql` 局部同步 | 新表 **14** 段追加；`attendance_payroll_input_lines` 的 CHECK 段替换；**不跑整体重生成** |
 | T1.7 | `source_type` | 无 DDL。只改 `attendance_payroll_input_line.yaml` 的 description 补 `BENEFIT`（S4） |
 
 **错误码**：迁移层无业务错误码；DDL 失败必须 `raise` 并整事务回滚。
@@ -94,13 +96,13 @@ python d:\filework\test.py --file meta/tests/migrations/test_v545_hcm_benefits_p
 python d:\filework\test.py --file meta/tests/integration/test_schema_migration_drift.py
 ```
 
-**出口**（缺一不可）：迁移测试覆盖 ①表存在 ②索引存在 ③枚举 16 组齐 ④`item_code` 17 值且旧行仍在 ⑤`is_pre_tax` 默认 0；drift 测试绿。
+**出口**（缺一不可）：迁移测试覆盖 ①表存在（14 张） ②索引存在 ③枚举 17 组齐 ④`item_code` 17 值且旧行仍在 ⑤`is_pre_tax` 默认 0；drift 测试绿。
 
 ---
 
-### T2 YAML 13（14）份 + 登记
+### T2 YAML 14 份 + 登记
 
-**文件**：`meta/schemas/benefit_{group,program,plan,option,plan_option,eligibility_profile,eligibility_criterion,rate,coverage_rule,enrollment_window,enrollment,enrollment_dependent,contribution}.yaml`（+`benefit_plan_year.yaml` 若 Q1=A）
+**文件**：`meta/schemas/benefit_{group,program,plan,plan_year,option,plan_option,eligibility_profile,eligibility_criterion,rate,coverage_rule,enrollment_window,enrollment,enrollment_dependent,contribution}.yaml`（**14 份**，Q1=A 已含 `benefit_plan_year.yaml`）
 
 | 子任务 | 内容 |
 |---|---|
@@ -109,7 +111,7 @@ python d:\filework\test.py --file meta/tests/integration/test_schema_migration_d
 | T2.3 | `skip_auto_menu: true` + `category_config.auto_menu: false` + skip 理由注释（6 个配置对象） |
 | T2.4 | `display_name_field` 逐对象定（**不是**全 `code`）：配置对象 `code`；`enrollment` 用 `employee_name`（需在 YAML 定义投影/派生说明）；`enrollment_dependent` 用 `dependent_id`；`contribution` 用 `payroll_period_id` |
 | T2.5 | `transitions`：enrollment / enrollment_window / contribution 三处（D13）；配置对象 `status` 显式声明「无状态机，主数据开关」 |
-| T2.6 | `enum_values` 与 T1 的 16 组逐一对应；`value_help` 引枚举不写裸列表 |
+| T2.6 | `enum_values` 与 T1 的 **17 组**逐一对应；`value_help` 引枚举不写裸列表 |
 | T2.7 | 登记三处（M7）：`meta/tests/layering_baseline.json` 的 `prefix_registry`（`benefit` → D10 / L1 / hcm）、`D10.module_patterns += ^benefit_`、`D10.schema_patterns += ^benefit_`；重生成 `tenant_tables_generated.py` |
 
 **验收**：
@@ -119,7 +121,7 @@ python d:\filework\test.py --file meta/tests/service/schema/test_schema_single_s
 python d:\filework\test.py --file meta/tests/test_layering_contract.py
 ```
 
-**出口**：13（14）份 YAML 全部加载通过；三态齐全（缺 `detail` 即失败）；枚举三处一致；`prefix_registry` + 域模式命中（G1/G3 绿）；`tenant_tables_generated` 与新表一致。
+**出口**：**14 份** YAML 全部加载通过；三态齐全（缺 `detail` 即失败）；枚举三处一致；`prefix_registry` + 域模式命中（G1/G3 绿）；`tenant_tables_generated` 与新表一致。
 
 ---
 
@@ -384,4 +386,4 @@ python d:\filework\test.py --file meta/tests/service/attendance/test_attendance_
 | R3 | 枚举裸名撞名 | S6 前缀强制 + `test_schema_single_source` 断言 |
 | R4 | 参保列表 `display_name_field` 空白 | T2.4 逐对象指定 + T2 出口元数据断言 |
 | R5 | 快照被重算覆盖（改费率影响历史） | T6.4 只在 `activate` 写快照；T7.3 只读快照；T11 第 11 步反证 |
-| R6 | Q1/Q2 拖到 T1 后 | T0 门禁；未定按 13 表落码并在 spec 标「待扩」 |
+| R6 | Q1/Q2 拖到 T1 后 | **已关闭**：T0 已于 2026-12-12 拍板（A/A/A/B/A）→ T1 按 14 表落码 |
