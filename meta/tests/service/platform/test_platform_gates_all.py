@@ -730,6 +730,80 @@ def test_numeric_guard_real_tree_is_clean():
     assert platform_check.collect_numeric_guard() == []
 
 
+# ── [P5] numeric_guard 形态 B：解析结果先落局部变量、except 分支再抛错 ──
+
+def test_numeric_guard_flags_form_b_invalid_operation(tmp_path):
+    _write(tmp_path, 'services/demo_service.py',
+           'from decimal import Decimal, InvalidOperation\n'
+           'def _qty(value):\n'
+           '    try:\n'
+           '        qty = Decimal(str(value))\n'
+           '    except InvalidOperation:\n'
+           '        raise ValueError("数量必须是数字")\n'
+           '    return qty\n')
+
+    issues = platform_check.collect_numeric_guard(tmp_path)
+
+    assert [(issue['mechanism'], issue['item']) for issue in issues] == [
+        ('numeric_guard', '_qty@L2')]
+
+
+def test_numeric_guard_flags_form_b_domain_raise(tmp_path):
+    """except 分支直接 `raise XxxError(...)`（不要求捕获 InvalidOperation）。"""
+    _write(tmp_path, 'services/demo_service.py',
+           'from decimal import Decimal, InvalidOperation\n'
+           'def _qty(value):\n'
+           '    try:\n'
+           '        qty = Decimal(str(value))\n'
+           '    except Exception:\n'
+           '        raise ValueError("数量必须是数字")\n'
+           '    return qty\n')
+
+    assert [issue['item'] for issue in
+            platform_check.collect_numeric_guard(tmp_path)] == ['_qty@L2']
+
+
+def test_numeric_guard_form_b_requires_decimal_import(tmp_path):
+    """模块未 import InvalidOperation / decimal 时不启用形态 B（抑制误报）。"""
+    _write(tmp_path, 'services/demo_service.py',
+           'from decimal import Decimal\n'
+           'def _qty(value):\n'
+           '    try:\n'
+           '        qty = Decimal(str(value))\n'
+           '    except Exception:\n'
+           '        raise ValueError("数量必须是数字")\n'
+           '    return qty\n')
+
+    assert platform_check.collect_numeric_guard(tmp_path) == []
+
+
+def test_numeric_guard_form_b_ignores_constant_decimal(tmp_path):
+    """try 体内只有 `Decimal(0)` 常量构造，不算解析入参。"""
+    _write(tmp_path, 'services/demo_service.py',
+           'from decimal import Decimal, InvalidOperation\n'
+           'def _limit(value):\n'
+           '    try:\n'
+           '        return Decimal(0) if value else value\n'
+           '    except InvalidOperation:\n'
+           '        raise ValueError("非法")\n')
+
+    assert platform_check.collect_numeric_guard(tmp_path) == []
+
+
+def test_numeric_guard_form_b_ignores_swallow(tmp_path):
+    """except 分支只兜底不抛错 → 归 decimal_copy 判定，不重复报。"""
+    _write(tmp_path, 'services/demo_service.py',
+           'from decimal import Decimal, InvalidOperation\n'
+           'def _qty(value, default):\n'
+           '    try:\n'
+           '        qty = Decimal(str(value))\n'
+           '    except InvalidOperation:\n'
+           '        return default\n'
+           '    return qty\n')
+
+    assert platform_check.collect_numeric_guard(tmp_path) == []
+
+
 # ── 来源 test_platform_taxonomy.py：G6 taxonomy 约束检查（spec-p4 §3） ──
 
 def _doc(object_id, category=None, **extra):

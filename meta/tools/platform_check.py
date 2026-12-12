@@ -177,6 +177,20 @@ NUMERIC_GUARD_ALLOWLIST = frozenset({
     'services/allocation_service.py:_to_decimal',
     # 错误消息固定带 `CODE: ` 前缀（RebateVolumeError 的 __str__ 契约）
     'services/rebate_volume_service.py:_dec',
+    # [P5 形态 B] 以下错误类**不接收信封关键字**（code / details），
+    # as_decimal_or_raise 无法构造；只能是错误类信封化（P6），不属 P5 数值迁移。
+    # CurrencyRateMissing(LookupError)：无 rule / code / details
+    'core/currency_convert.py:resolve_rate',
+    # _QuantityLimitDeclaredError(ValueError)：无信封字段，且另有 is_finite 判定
+    'core/rule_executor.py:_number',
+    # PackageError(code, message)：错误码为位置参数
+    'services/assignment_package_service.py:_decimal',
+    # QualityError(code, message, field)：位置参数 + 结果按 places 舍入
+    'services/quality_decision.py:to_decimal',
+    # ItemStructureConfigError(message, code, rule, field_name)：无 details 关键字
+    'services/item_structure_config_service.py:_coerce_scalar',
+    # SalesConfigGuardError(message, field_name, rule)：无 code / details 关键字
+    'services/sales_config_guard_service.py:_validate_typed_value',
 })
 
 
@@ -1206,19 +1220,74 @@ def collect_decimal_copy(root: Optional[Path] = None) -> List[Dict[str, str]]:
     return issues
 
 
-def _own_decimal_parse(node) -> bool:
-    """函数内存在 `try: ... return Decimal(...)` 且 except 分支 raise。"""
+def _imports_invalid_operation(tree) -> bool:
+    """模块是否 `from decimal import ... InvalidOperation` 或 `import decimal`。"""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if any(alias.name == 'InvalidOperation' for alias in node.names):
+                return True
+        elif isinstance(node, ast.Import):
+            if any(alias.name == 'decimal' for alias in node.names):
+                return True
+    return False
+
+
+def _is_invalid_operation(node) -> bool:
+    """异常类型节点是否指向 InvalidOperation（裸名 / 属性 / 元组成员）。"""
+    if isinstance(node, ast.Name):
+        return node.id == 'InvalidOperation'
+    if isinstance(node, ast.Attribute):
+        return node.attr == 'InvalidOperation'
+    if isinstance(node, ast.Tuple):
+        return any(_is_invalid_operation(elt) for elt in node.elts)
+    return False
+
+
+def _handler_raises_domain(handler) -> bool:
+    """except 分支内是否有 `raise XxxError(...)`（构造式抛出，非裸重抛）。"""
+    for stmt in ast.walk(handler):
+        if isinstance(stmt, ast.Raise) and isinstance(stmt.exc, ast.Call):
+            return True
+    return False
+
+
+def _is_decimal_parse_call(call) -> bool:
+    """`Decimal(<非常量>)` 才算解析入参；`Decimal(0)` 之类常量构造不判定。"""
+    return (isinstance(call, ast.Call) and _func_name(call) == 'Decimal'
+            and bool(call.args) and not isinstance(call.args[0], ast.Constant))
+
+
+def _try_body_has_decimal(node) -> bool:
+    return any(_is_decimal_parse_call(call)
+               for stmt in node.body for call in ast.walk(stmt))
+
+
+def _own_decimal_parse(node, invalid_operation_imported: bool = False) -> bool:
+    """函数内存在私有「解析 → 抛错」实现。
+
+    形态 A（P4）：`try: ... return Decimal(...)` 且 except 分支 raise。
+    形态 B（P5）：同一 try 体内出现 `Decimal(...)`，且 except 分支
+      ① 捕获 InvalidOperation 后 raise，或 ② 直接 `raise <DomainError>(...)`。
+      形态 B 仅在模块 import 了 InvalidOperation / decimal 时启用（抑制误报）。
+    """
     for inner in ast.walk(node):
         if not isinstance(inner, ast.Try) or not inner.body:
             continue
         last = inner.body[-1]
-        if not (isinstance(last, ast.Return)
+        if (isinstance(last, ast.Return)
                 and isinstance(last.value, ast.Call)
-                and _func_name(last.value) == 'Decimal'):
-            continue
-        if any(any(isinstance(stmt, ast.Raise) for stmt in ast.walk(handler))
-               for handler in inner.handlers):
+                and _func_name(last.value) == 'Decimal'
+                and any(any(isinstance(stmt, ast.Raise) for stmt in ast.walk(handler))
+                        for handler in inner.handlers)):
             return True
+        if not invalid_operation_imported or not _try_body_has_decimal(inner):
+            continue
+        for handler in inner.handlers:
+            if _is_invalid_operation(handler.type) and any(
+                    isinstance(stmt, ast.Raise) for stmt in ast.walk(handler)):
+                return True
+            if _handler_raises_domain(handler):
+                return True
     return False
 
 
@@ -1229,6 +1298,8 @@ def collect_numeric_guard(root: Optional[Path] = None) -> List[Dict[str, str]]:
     且 except 分支 raise，即自建了一套「解析失败 → 抛错」实现。这类函数
     抛出的错误往往没带登记码，出口只能回落 500，绕过了域错误信封。
     唯一实现 = `meta.core.guard_support.as_decimal_or_raise`（参考实现自身不判定）。
+    [P5] 形态 B：同 try 体内 `Decimal(...)` + except 捕获 InvalidOperation 后 raise，
+    或 except 内直接 `raise <DomainError>(...)`（仅模块 import 了 InvalidOperation 时启用）。
     保留项在 `NUMERIC_GUARD_ALLOWLIST`（判定口径不同，迁移会改变既有语义）。
     """
     base = Path(root) if root is not None else Path(__file__).resolve().parents[1]
@@ -1243,12 +1314,13 @@ def collect_numeric_guard(root: Optional[Path] = None) -> List[Dict[str, str]]:
             tree = _parse_module(path)
             if tree is None:
                 continue
+            invalid_operation_imported = _imports_invalid_operation(tree)
             for node in ast.walk(tree):
                 if not isinstance(node, ast.FunctionDef):
                     continue
                 if '{0}:{1}'.format(rel, node.name) in NUMERIC_GUARD_ALLOWLIST:
                     continue
-                if not _own_decimal_parse(node):
+                if not _own_decimal_parse(node, invalid_operation_imported):
                     continue
                 issues.append(_issue(
                     'numeric_guard', ERROR, rel,
