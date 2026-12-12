@@ -109,3 +109,90 @@ def test_导出服务不再持有历史金额常量():
     assert 'COMPUTED_WITH_AMOUNT_ITEMS' not in source
     assert 'UNITS = frozenset' not in source
     assert 'ITEM_CODES = frozenset' in source
+
+
+# ---------------------------------------------------------------- [B1-T9] 回退守卫
+
+_SCHEMA_DIR = Path(__file__).resolve().parents[3] / 'schemas'
+
+
+def _yaml_enum_values(schema_name, field_id):
+    import yaml
+    data = yaml.safe_load((_SCHEMA_DIR / schema_name).read_text(encoding='utf-8'))
+    for field in data['fields']:
+        if field['id'] == field_id:
+            return [item['value'] for item in field['enum_values']]
+    raise AssertionError('字段 %s 未声明枚举' % field_id)
+
+
+def test_字典表已有其他租户行时本租户缺项显式失败():
+    conn = sqlite3.connect(':memory:')
+    conn.execute(
+        'CREATE TABLE payroll_items (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+        'tenant_id INTEGER NOT NULL, code TEXT, source_item_code TEXT, '
+        'calc_type TEXT, status TEXT)')
+    conn.execute(
+        "INSERT INTO payroll_items (tenant_id, code, source_item_code, calc_type, status) "
+        "VALUES (2, 'ATT_WORK_MINUTES', 'ATT_WORK_MINUTES', 'INPUT', 'ACTIVE')")
+    conn.commit()
+    with pytest.raises(ValueError) as err:
+        svc.load_item_rules(conn, 1)
+    assert str(err.value).startswith(svc.CODE_DICTIONARY_EMPTY)
+    conn.close()
+
+
+def test_字典表整体为空仍按旧库回退():
+    conn = sqlite3.connect(':memory:')
+    conn.execute(
+        'CREATE TABLE payroll_items (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+        'tenant_id INTEGER NOT NULL, code TEXT, source_item_code TEXT, '
+        'calc_type TEXT, status TEXT)')
+    rules = svc.load_item_rules(conn, 1)
+    assert rules['source_codes'] == set(svc._LEGACY_CALC_TYPES)
+    conn.close()
+
+
+def test_单位枚举已声明但无值显式失败():
+    conn = _conn()
+    conn.execute("INSERT INTO enum_types (id, name, category, mutability) "
+                 "VALUES ('payroll_line_unit', '计量单位', 'business', 'locked')")
+    conn.commit()
+    with pytest.raises(ValueError) as err:
+        svc.load_unit_codes(conn)
+    assert str(err.value).startswith(svc.CODE_UNIT_ENUM_EMPTY)
+    conn.close()
+
+
+def _check_line(sql, table_name, column):
+    """取 generated_schema.sql 中某表某列的 CHECK 行（列类型含括号，不能按 ')' 切块）。"""
+    block = sql.split('CREATE TABLE IF NOT EXISTS %s' % table_name)[1]
+    block = block.split('CREATE TABLE IF NOT EXISTS')[0]
+    for line in block.splitlines():
+        if column in line:
+            return line
+    raise AssertionError('%s 未找到列 %s 的 CHECK 行' % (table_name, column))
+
+
+def test_item_code_四源集合相等():
+    yaml_codes = set(_yaml_enum_values('attendance_payroll_input_line.yaml', 'item_code'))
+    seed_codes = {seed[0] for seed in v537.SEEDS}
+    assert yaml_codes == set(export.ITEM_CODES) == seed_codes == set(svc._LEGACY_CALC_TYPES)
+    sql = (_SCHEMA_DIR / 'generated_schema.sql').read_text(encoding='utf-8')
+    check = _check_line(sql, 'attendance_payroll_input_lines', 'item_code VARCHAR')
+    for code in yaml_codes:
+        assert "'%s'" % code in check, '列级 CHECK 缺 %s' % code
+
+
+def test_计量单位枚举与回退集合相等():
+    yaml_units = set(_yaml_enum_values('attendance_payroll_input_line.yaml', 'unit'))
+    assert yaml_units == set(svc._LEGACY_UNITS)
+    sql = (_SCHEMA_DIR / 'generated_schema.sql').read_text(encoding='utf-8')
+    for table in ('payroll_items', 'attendance_payroll_input_lines'):
+        check = _check_line(sql, table, 'unit VARCHAR')
+        for unit in yaml_units:
+            assert "'%s'" % unit in check, '%s.unit CHECK 缺 %s' % (table, unit)
+
+
+def test_导出服务不以常量兜底():
+    source = Path(export.__file__).read_text(encoding='utf-8')
+    assert "rules['source_codes'] or ITEM_CODES" not in source

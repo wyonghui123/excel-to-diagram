@@ -50,8 +50,8 @@ ITEM_PIECE_RATE_AMOUNT = 'ATT_PIECE_RATE_AMOUNT'
 ITEM_PIECE_RATE_RETRO = 'ATT_PIECE_RATE_RETRO'
 ITEM_PIECE_OT_PREMIUM = 'ATT_PIECE_OT_PREMIUM'
 
-#: 兼容回退集：仅当工资项字典不可用（旧库未执行 v537 / 字典为空）时使用；
-#: 有字典时以 payroll_items.source_item_code 为唯一真源，单测断言集合相等。
+#: 静态契约集（内部项编码全集）：只用于与 YAML 枚举 / v537 种子做集合相等断言。
+#: 运行期判定一律走工资项字典（payroll_item_service.load_item_rules），此处不得兜底。
 ITEM_CODES = frozenset((
     ITEM_WORK_MINUTES,
     ITEM_OT_WEEKDAY,
@@ -247,7 +247,7 @@ def add_payroll_line(conn: sqlite3.Connection, tenant_id: int, batch_id: int,
                     / PAYROLL_AMOUNT_REQUIRED / DUPLICATE_PAYROLL_LINE
     """
     rules = load_item_rules(conn, tenant_id)
-    item_codes = rules['source_codes'] or ITEM_CODES
+    item_codes = rules['source_codes']
     if item_code not in item_codes:
         raise ValueError('INVALID_ITEM_CODE')
     if unit not in load_unit_codes(conn):

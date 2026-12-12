@@ -8,9 +8,12 @@
     ITEM_CODES / UNITS / FIXED_AMOUNT_ITEMS / COMPUTED_WITH_AMOUNT_ITEMS。
 
 单一事实:
-  · 唯一可写源 = payroll_items（迁移 v537 播种全部考勤来源项），本模块不写库；
-  · 兼容回退 = 旧库未执行 v537（表不存在或字典为空）时回退到 _LEGACY_CALC_TYPES，
-    与历史三类金额规则逐一对应；有字典时禁止回退（字典缺失项即非法项）。
+  · 运行期唯一真源 = payroll_items 字典（v537 播种 13 条考勤来源项），本模块不写库；
+  · 静态契约 = attendance_payroll_input_line.yaml 的 item_code / unit 枚举（生成列级 CHECK）；
+    字典、YAML 枚举、导出服务 ITEM_CODES、v537 SEEDS 四者集合相等由单测断言；
+  · 回退仅限「旧库」：字典表 / 枚举表整体未播种（v537、v490 之前建库）。
+    表已存在且有其他租户字典行、但本租户无行 ⇒ 判为字典缺项，显式失败
+    （PAYROLL_ITEM_DICTIONARY_EMPTY / PAYROLL_UNIT_ENUM_EMPTY），不得静默回退。
 
 # ALLOW_RAW_SQL: 字典只读查询，SQL 均带 tenant_id；无写操作。
 """
@@ -20,14 +23,20 @@ from typing import Any, Dict
 
 TABLE = 'payroll_items'
 ENUM_VALUE_TABLE = 'enum_values'
+ENUM_TYPE_TABLE = 'enum_types'
 UNIT_ENUM_TYPE = 'payroll_line_unit'
+
+#: 字典缺项错误码（表已播种但本租户/本枚举缺值，禁止回退）
+CODE_DICTIONARY_EMPTY = 'PAYROLL_ITEM_DICTIONARY_EMPTY'
+CODE_UNIT_ENUM_EMPTY = 'PAYROLL_UNIT_ENUM_EMPTY'
 
 CALC_FIXED = 'FIXED'
 CALC_INPUT = 'INPUT'
 CALC_COMPUTED = 'COMPUTED'
 CALC_TYPES = frozenset((CALC_FIXED, CALC_INPUT, CALC_COMPUTED))
 
-#: 兼容回退：旧库未执行 v537 时的内部项编码 → 金额口径（与历史常量等价）
+#: 仅旧库回退（v537 之前建库）：内部项编码 → 金额口径，与历史常量逐项等价。
+#: 字典可用时一律以字典为准，本表不得参与判定。
 _LEGACY_CALC_TYPES = {
     'ATT_WORK_MINUTES': CALC_INPUT,
     'ATT_OT_WEEKDAY': CALC_INPUT,
@@ -44,6 +53,7 @@ _LEGACY_CALC_TYPES = {
     'ATT_PIECE_OT_PREMIUM': CALC_COMPUTED,
 }
 
+#: 仅旧库回退（枚举表整体未播种）：与 payroll_line_unit 枚举、两处列级 CHECK 集合相等。
 _LEGACY_UNITS = ('MINUTE', 'HOUR', 'DAY', 'AMOUNT', 'PIECE')
 
 
@@ -56,49 +66,68 @@ def _has_table(conn: sqlite3.Connection, name: str) -> bool:
         return False
 
 
+def _legacy_rules() -> Dict[str, Any]:
+    """旧库回退集（仅表整体未播种时使用）。"""
+    return {
+        'source_codes': set(_LEGACY_CALC_TYPES),
+        'calc_types': dict(_LEGACY_CALC_TYPES),
+    }
+
+
 def load_item_rules(conn: sqlite3.Connection, tenant_id: int) -> Dict[str, Any]:
     """读取租户工资项字典。
 
     Returns:
         {'source_codes': set[str], 'calc_types': dict[str, str]}
-        字典表不存在或为空时返回兼容回退（与历史常量等价）。
+
+    Raises:
+        ValueError: PAYROLL_ITEM_DICTIONARY_EMPTY —— 字典表已有行但本租户无行
+                    （区别于旧库整体未播种，后者仍回退）。
     """
-    rows = []
-    if _has_table(conn, TABLE):
-        try:
-            rows = conn.execute(
-                "SELECT source_item_code, calc_type FROM payroll_items "
-                "WHERE tenant_id = ? AND status = 'ACTIVE' "
-                "  AND source_item_code IS NOT NULL",
-                (tenant_id,),
-            ).fetchall()
-        except sqlite3.Error:
-            rows = []
-    if not rows:
+    if not _has_table(conn, TABLE):
+        return _legacy_rules()
+    try:
+        rows = conn.execute(
+            "SELECT source_item_code, calc_type FROM payroll_items "
+            "WHERE tenant_id = ? AND status = 'ACTIVE' "
+            "  AND source_item_code IS NOT NULL",
+            (tenant_id,),
+        ).fetchall()
+    except sqlite3.Error:
+        # 旧库半迁移：表在但缺 source_item_code 列（v537 之前结构）
+        return _legacy_rules()
+    if rows:
         return {
-            'source_codes': set(_LEGACY_CALC_TYPES),
-            'calc_types': dict(_LEGACY_CALC_TYPES),
+            'source_codes': {row[0] for row in rows},
+            'calc_types': {row[0]: row[1] for row in rows},
         }
-    return {
-        'source_codes': {row[0] for row in rows},
-        'calc_types': {row[0]: row[1] for row in rows},
-    }
+    if not conn.execute('SELECT 1 FROM %s LIMIT 1' % TABLE).fetchone():
+        # 整体未播种（旧库 / 最小夹具）：迁移期回退
+        return _legacy_rules()
+    raise ValueError('%s: 租户 %s 在工资项字典中无行' % (CODE_DICTIONARY_EMPTY, tenant_id))
 
 
 def load_unit_codes(conn: sqlite3.Connection) -> tuple:
     """读取计量单位枚举值（payroll_line_unit，按 sort_order 升序）。
 
-    枚举缺失时回退到历史 UNITS 集合。
+    Raises:
+        ValueError: PAYROLL_UNIT_ENUM_EMPTY —— 枚举类型已声明但无可用值
+                    （枚举类型未声明时视为旧库，回退 _LEGACY_UNITS）。
     """
-    if _has_table(conn, ENUM_VALUE_TABLE):
-        try:
-            rows = conn.execute(
-                "SELECT code FROM enum_values "
-                "WHERE enum_type_id = ? AND is_active = 1 ORDER BY sort_order",
-                (UNIT_ENUM_TYPE,),
-            ).fetchall()
-        except sqlite3.Error:
-            rows = []
-        if rows:
-            return tuple(row[0] for row in rows)
-    return _LEGACY_UNITS
+    if not _has_table(conn, ENUM_VALUE_TABLE):
+        return _LEGACY_UNITS
+    try:
+        rows = conn.execute(
+            "SELECT code FROM enum_values "
+            "WHERE enum_type_id = ? AND is_active = 1 ORDER BY sort_order",
+            (UNIT_ENUM_TYPE,),
+        ).fetchall()
+    except sqlite3.Error:
+        return _LEGACY_UNITS
+    if rows:
+        return tuple(row[0] for row in rows)
+    declared = _has_table(conn, ENUM_TYPE_TABLE) and conn.execute(
+        'SELECT 1 FROM %s WHERE id = ?' % ENUM_TYPE_TABLE, (UNIT_ENUM_TYPE,)).fetchone()
+    if not declared:
+        return _LEGACY_UNITS
+    raise ValueError('%s: 枚举 %s 无可用值' % (CODE_UNIT_ENUM_EMPTY, UNIT_ENUM_TYPE))

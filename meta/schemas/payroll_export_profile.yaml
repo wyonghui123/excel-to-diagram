@@ -353,6 +353,7 @@ relations:
     description: 币种引用（可空；真外键）
 
 ui_view_config:
+  # 不设独立菜单：导出方案是薪酬工作台「导出设置」页签的配置对象。
   skip_auto_menu: true
   list:
     detail_mode: drawer

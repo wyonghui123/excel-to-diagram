@@ -10,11 +10,11 @@
 - [HCM Phase B1 薪酬输入：细化实现方案](spec-hcm-payroll-b1-2026-12-12.md) · 324 行 · 2026-12-12
 - [HCM 考勤 / 假期 Phase A 遗留项规格（R1–R4）](spec-hcm-attendance-residuals-2026-12-11.md) · 203 行 · 2026-12-12
 - [履约编排 P0 实现规格：单一事实源 + 元数据驱动](spec-fulfillment-orchestration-wiring-2026-12-12.md) · 392 行 · 2026-12-12
-- [Spec：领域层通用化 P5 —— 组织法人上溯下沉 + 数值解析收尾](spec-bo-generalization-p5-2026-12-12.md) · 171 行 · 2026-12-12
+- [Spec：领域层通用化 P5 —— 组织法人上溯下沉 + 数值解析收尾](spec-bo-generalization-p5-2026-12-12.md) · 200 行 · 2026-12-12
 - [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 226 行 · 2026-12-12
 - [Oracle Fusion Cloud SCM 供应链编排机制研究](research-oracle-fusion-scm-orchestration-2026-12-12.md) · 272 行 · 2026-12-12
 - [MTO 完工→发运 / 在途盘点 / 运费结算 / 服务成本闭环 / 子库存类型 —— Fusion 融合研究](research-mto-fulfillment-fusion-2026-12-11.md) — 研究稿（只做现状盘点 · 377 行 · 2026-12-12
-- [HCM 薪酬规则模型边界 + 单一事实/元数据驱动审视](decision-hcm-payroll-rule-model-2026-12-12.md) · 147 行 · 2026-12-12
+- [HCM 薪酬规则模型边界 + 单一事实/元数据驱动审视](decision-hcm-payroll-rule-model-2026-12-12.md) · 149 行 · 2026-12-12
 - [仓储 ↔ 配送 ↔ 工厂 / 服务执行协同（Fusion 对标）实施规格](spec-warehouse-delivery-factory-service-collaboration-2026-12-11.md) — 草案 · 391 行 · 2026-12-11
 - [逆向与异常补偿加固：实施规格（P0-P2）](spec-reversal-exception-hardening-2026-12-11.md) · 398 行 · 2026-12-11
 - [通用履约执行体系（多态来源 · 任务编排 · 通道适配）](spec-oms-generic-fulfillment-execution-2026-12-10.md) · 1792 行 · 2026-12-11

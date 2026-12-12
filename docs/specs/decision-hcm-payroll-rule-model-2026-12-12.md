@@ -123,9 +123,11 @@
 
 ## 7. 整改路线
 
-**阶段 1（B1 收尾，P0，可独立提交）**
+**阶段 1（B1 收尾，P0，可独立提交）— 已落地（T9）**
 1. `item_code`/单位收敛：字典 + YAML 枚举唯一；`ITEM_CODES`/`_LEGACY_*` 标「仅旧库回退」并加集合相等守卫（spec §9 S1 的落码版）。
+   → [payroll_item_service.py](file:///d:/filework/excel-to-diagram/meta/services/payroll_item_service.py) 区分「旧库整体未播种」（回退）与「本租户缺项 / 枚举已声明无值」（`PAYROLL_ITEM_DICTIONARY_EMPTY` / `PAYROLL_UNIT_ENUM_EMPTY`，一律失败）；导出服务删除 `rules['source_codes'] or ITEM_CODES` 兜底；`test_payroll_item_service.py` 增四源集合相等（YAML 枚举 / `ITEM_CODES` / v537 SEEDS / 列级 CHECK）+ 回退守卫用例。
 2. 6 个 BO 的 `skip_auto_menu` 理由与 `tenancy:` 声明补齐（纯元数据，无行为变更）。
+   → 6 个 YAML 补 skip 理由注释；`employee_payroll_profile` / `social_insurance_city` / `attendance_payroll_input_line` 补 `tenancy: tenant`；`tenant_tables_generated.py` 重生成（+12 张表分类，含他域 freight 两表）。
 
 **阶段 2（B1 后补，P1）**
 3. 币种显式失败（删 CNY 兜底）；4. 导出时间戳单一写入 + 快照过滤 `ACTIVE`；5. 状态机 `transitions` 补齐；6. `source_item_code` 绑枚举；7. `org_scope` 二选一。

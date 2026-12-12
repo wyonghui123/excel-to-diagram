@@ -13,6 +13,7 @@
 id: attendance_payroll_input_line
 name: 薪资输入明细
 table_name: attendance_payroll_input_lines
+tenancy: tenant
 description: 薪资输入明细行（员工、薪资项、数量、单位、固定金额）
 display_name_field: item_code
 aspects: [audit_aspect]
@@ -458,6 +459,7 @@ relations:
     description: 归属组织引用（可空；真外键）
 
 ui_view_config:
+  # 不设独立菜单：输入明细是薪资输入批次的子行（N:1），只随批次详情渲染。
   skip_auto_menu: true
   list:
     detail_mode: drawer

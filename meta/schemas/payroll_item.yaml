@@ -355,6 +355,7 @@ indexes:
 relations: []
 
 ui_view_config:
+  # 不设独立菜单：工资项是字典对象，入口在薪酬工作台「工资项」配置页签。
   skip_auto_menu: true
   list:
     detail_mode: drawer

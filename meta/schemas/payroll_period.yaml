@@ -355,6 +355,7 @@ transitions:
     permission: payroll_period:close
 
 ui_view_config:
+  # 不设独立菜单：周期是批次的时间维度，从薪酬工作台批次页进入。
   skip_auto_menu: true
   list:
     detail_mode: drawer
