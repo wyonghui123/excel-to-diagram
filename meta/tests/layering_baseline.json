@@ -383,6 +383,7 @@
           "^comp_time_",
           "^holiday_calendar_service$",
           "^payroll_input_",
+          "^payroll_(profile|period|export_profile|item)_",
           "^piece_rate_",
           "^person_credential_service$",
           "^person_document_type_registry$",
@@ -396,7 +397,8 @@
           "^process_instance",
           "^headcount",
           "^internal_opportunity",
-          "^gig_"
+          "^gig_",
+          "^payroll_(profile|period|export_profile|item)_"
         ],
         "schema_patterns": [
           "^org_",
@@ -443,6 +445,8 @@
           "^overtime_",
           "^comp_time_",
           "^payroll_input_",
+          "^payroll_(item|period|export_profile)",
+          "^social_insurance_city",
           "^piece_rate_"
         ]
       },
@@ -1969,6 +1973,12 @@
         "layer": "L1",
         "owner": "hcm",
         "since": "2026-12-11"
+      },
+      "payroll_profile": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-12"
       }
     },
     "schema_domain_exceptions": [],
@@ -2245,6 +2255,7 @@
           "^comp_time_",
           "^holiday_calendar_service$",
           "^payroll_input_",
+          "^payroll_(profile|period|export_profile|item)_",
           "^piece_rate_",
           "^employee_mobility_service$",
           "^employee_lifecycle",

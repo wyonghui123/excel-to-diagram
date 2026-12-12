@@ -3237,6 +3237,34 @@ CREATE TABLE IF NOT EXISTS employee_shift_assignments (
     FOREIGN KEY (resource_group_id) REFERENCES resource_groups(id)
 )
 
+-- 员工薪资关系: 员工薪资关系（生效区间版本：薪资频率、金额/时薪、参保城市、发薪账户、导出方案）
+CREATE TABLE IF NOT EXISTS employee_payroll_profiles (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    employee_id INTEGER NOT NULL,
+    employment_id INTEGER,
+    pay_frequency VARCHAR(16) NOT NULL DEFAULT 'MONTHLY' CHECK (pay_frequency IN ('MONTHLY', 'SEMI_MONTHLY', 'BIWEEKLY', 'WEEKLY', 'HOURLY')),
+    currency_id INTEGER NOT NULL,
+    base_amount REAL,
+    hourly_rate REAL,
+    social_insurance_city_id INTEGER,
+    bank_account_id INTEGER,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    change_reason VARCHAR(200),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (employee_id) REFERENCES employees(id),
+    FOREIGN KEY (employment_id) REFERENCES employment(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id),
+    FOREIGN KEY (social_insurance_city_id) REFERENCES social_insurance_cities(id),
+    FOREIGN KEY (bank_account_id) REFERENCES person_bank_accounts(id)
+)
+
 -- 雇佣关系: 员工与法人主体的雇佣关系（HCM），任职（assignments）的上级
 CREATE TABLE IF NOT EXISTS employment (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -12057,6 +12085,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_employee_shift_assignment ON employee_shift
 CREATE INDEX IF NOT EXISTS idx_employee_shift_assignment_employee ON employee_shift_assignments(employee_id)
 CREATE INDEX IF NOT EXISTS idx_employee_shift_assignment_shift ON employee_shift_assignments(shift_id)
 CREATE INDEX IF NOT EXISTS idx_employee_shift_assignments_tenant ON employee_shift_assignments(tenant_id)
+
+-- Indexes for 员工薪资关系
+CREATE INDEX IF NOT EXISTS idx_employee_payroll_profiles_employee_id ON employee_payroll_profiles(employee_id)
+CREATE INDEX IF NOT EXISTS idx_employee_payroll_profiles_employment_id ON employee_payroll_profiles(employment_id)
+CREATE INDEX IF NOT EXISTS idx_employee_payroll_profiles_currency_id ON employee_payroll_profiles(currency_id)
+CREATE INDEX IF NOT EXISTS idx_employee_payroll_profiles_social_insurance_city_id ON employee_payroll_profiles(social_insurance_city_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_employee_payroll_profile_employee_from ON employee_payroll_profiles(tenant_id, employee_id, effective_from)
+CREATE INDEX IF NOT EXISTS idx_employee_payroll_profile_employee ON employee_payroll_profiles(employee_id, effective_from, effective_to)
+CREATE INDEX IF NOT EXISTS idx_employee_payroll_profile_status ON employee_payroll_profiles(status)
+CREATE INDEX IF NOT EXISTS idx_employee_payroll_profiles_tenant ON employee_payroll_profiles(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_employee_payroll_profiles_uid ON employee_payroll_profiles(uid)
 
 -- Indexes for 雇佣关系
 CREATE INDEX IF NOT EXISTS idx_employment_person ON employment(person_id)

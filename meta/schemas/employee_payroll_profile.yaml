@@ -1,0 +1,621 @@
+# ============================================
+# 员工薪资关系（employee_payroll_profile）— HCM Phase B1
+# 依据: docs/specs/spec-hcm-payroll-b1-2026-12-12.md §2.1 / §3（payroll_profile_service）
+# 定位: 员工 × 生效区间的薪资关系版本（薪资频率 / 金额或时薪 / 参保城市 / 发薪账户）。
+#
+# 口径:
+#   · 版本化：同一员工按 [effective_from, effective_to) 分段；区间不重叠由服务校验
+#     （payroll_profile_service.validate_profile / create_profile），不落 DB 触发器。
+#   · 金额二选一：HOURLY 必填 hourly_rate 且禁填 base_amount；其余频率必填 base_amount。
+#   · 币种只做声明（不做换算）：currency_id 必填，导出币种优先级 profile > 方案 > CNY。
+#   · 最低工资比对只产出告警 PAYROLL_PROFILE_BELOW_MIN_WAGE，不阻断保存；
+#     阈值口径 = 参保城市月最低工资（换算为小时）> 平台参数 attendance_piece_min_hourly_wage。
+#   · 不在本 BO 做计税 / 社保计算（K8 / Q7 非目标）。
+#
+# 延后字段: payroll_export_profile_id（导出方案引用）随 T5 `payroll_export_profiles`
+#           建表后再补列（ALTER TABLE），避免向未建表对象声明外键。
+# ============================================
+
+id: employee_payroll_profile
+name: 员工薪资关系
+table_name: employee_payroll_profiles
+description: 员工薪资关系（生效区间版本：薪资频率、金额/时薪、参保城市、发薪账户、导出方案）
+display_name_field: effective_from
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 员工薪资关系
+  category: transactional
+  aliases:
+    - 薪资关系
+    - 薪资档案
+    - payroll profile
+  display_name_field: effective_from
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: employee_id
+    name: 员工
+    type: integer
+    db_column: employee_id
+    required: true
+    description: 员工（薪资关系主体）
+    semantics:
+      meaning: 员工引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 员工
+      filter_scope: local
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: employee_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{employee_no} - {name}"
+        columns:
+          - field: employee_no
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 180
+    ui:
+      widget: select
+      relation: employee
+      fieldGroup: 人员与周期
+      fieldGroupPosition: 10
+
+  - id: employment_id
+    name: 任职记录
+    type: integer
+    db_column: employment_id
+    nullable: true
+    description: 多任职时定位；空 = 员工级默认关系
+    semantics:
+      meaning: 任职记录引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 任职记录
+      filter_scope: local
+      display:
+        type: association
+        target_type: employment
+        display_field: employee_id
+    value_help:
+      source:
+        type: bo
+        target_bo: employment
+        value_field: id
+        display_field: employee_id
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+    ui:
+      widget: select
+      relation: employment
+      clearable: true
+      fieldGroup: 人员与周期
+      fieldGroupPosition: 20
+
+  - id: pay_frequency
+    name: 薪资频率
+    type: string
+    db_column: pay_frequency
+    required: true
+    max_length: 16
+    default: MONTHLY
+    description: 薪资发放频率；决定金额口径（HOURLY 走时薪，其余走金额）
+    enum_values:
+      - value: MONTHLY
+        label: 月薪
+        color: success
+        is_initial: true
+      - value: SEMI_MONTHLY
+        label: 半月薪
+        color: default
+      - value: BIWEEKLY
+        label: 双周薪
+        color: default
+      - value: WEEKLY
+        label: 周薪
+        color: default
+      - value: HOURLY
+        label: 时薪
+        color: processing
+    value_help:
+      source:
+        type: enum
+        enum_type_id: payroll_frequency
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 薪资发放频率
+      filterable: true
+      filter_type: enum
+      filter_label: 薪资频率
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 人员与周期
+      fieldGroupPosition: 30
+
+  - id: currency_id
+    name: 发薪币种
+    type: integer
+    db_column: currency_id
+    required: true
+    description: 发薪币种（只声明，不做换算）
+    semantics:
+      meaning: 币种引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 发薪币种
+      filter_scope: local
+      display:
+        type: association
+        target_type: currency
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: currency
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 币种
+            width: 120
+          - field: name
+            label: 名称
+            width: 160
+    ui:
+      widget: select
+      relation: currency
+      fieldGroup: 人员与周期
+      fieldGroupPosition: 40
+
+  - id: base_amount
+    name: 固定金额
+    type: decimal
+    db_column: base_amount
+    nullable: true
+    description: 月/期固定金额；HOURLY 频率禁止填写（与 hourly_rate 二选一）
+    semantics:
+      meaning: 每期固定工资金额
+      data_category: amount
+    constraints:
+      - type: numeric_range
+        ge: 0
+    ui:
+      widget: number
+      fieldGroup: 金额口径
+      fieldGroupPosition: 50
+
+  - id: hourly_rate
+    name: 小时工资率
+    type: decimal
+    db_column: hourly_rate
+    nullable: true
+    description: 仅 HOURLY 必填；与 base_amount 二选一
+    semantics:
+      meaning: 小时工资率
+      data_category: amount
+    constraints:
+      - type: numeric_range
+        ge: 0
+    ui:
+      widget: number
+      fieldGroup: 金额口径
+      fieldGroupPosition: 60
+
+  - id: social_insurance_city_id
+    name: 参保城市
+    type: integer
+    db_column: social_insurance_city_id
+    nullable: true
+    description: 参保城市（引用城市字典中的某一版本行；空 = 不声明）
+    semantics:
+      meaning: 参保城市引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 参保城市
+      filter_scope: local
+      display:
+        type: association
+        target_type: social_insurance_city
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: social_insurance_city
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 城市编码
+            width: 140
+          - field: name
+            label: 城市名称
+            width: 180
+          - field: effective_from
+            label: 生效日
+            width: 130
+    ui:
+      widget: select
+      relation: social_insurance_city
+      clearable: true
+      fieldGroup: 参保与账户
+      fieldGroupPosition: 70
+
+  - id: bank_account_id
+    name: 发薪账户
+    type: integer
+    db_column: bank_account_id
+    nullable: true
+    description: 发薪银行账户（冗余指向，不复制账号）
+    semantics:
+      meaning: 发薪账户引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 发薪账户
+      filter_scope: local
+      display:
+        type: association
+        target_type: person_bank_account
+        display_field: bank_name
+    value_help:
+      source:
+        type: bo
+        target_bo: person_bank_account
+        value_field: id
+        display_field: bank_name
+        code_field: account_no_last4
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{bank_name} ****{account_no_last4}"
+        columns:
+          - field: bank_name
+            label: 银行
+            width: 160
+          - field: account_no_last4
+            label: 尾号
+            width: 100
+    ui:
+      widget: select
+      relation: person_bank_account
+      clearable: true
+      fieldGroup: 参保与账户
+      fieldGroupPosition: 80
+
+  - id: effective_from
+    name: 生效起
+    type: date
+    db_column: effective_from
+    required: true
+    description: 版本生效起始日
+    semantics:
+      meaning: 生效起始日
+      filterable: true
+      filter_type: date
+      filter_label: 生效起
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 人员与周期
+      fieldGroupPosition: 90
+
+  - id: effective_to
+    name: 生效止
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 版本生效截止日；空 = 长期有效
+    semantics:
+      meaning: 生效截止日
+      filterable: true
+      filter_type: date
+      filter_label: 生效止
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 人员与周期
+      fieldGroupPosition: 100
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: ACTIVE
+    description: 启用状态（复用 active_status）；关闭 = 写 effective_to + INACTIVE，不物理删除
+    enum_values:
+      - value: ACTIVE
+        label: 启用
+        color: success
+        is_initial: true
+      - value: INACTIVE
+        label: 停用
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: active_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 薪资关系启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 110
+
+  - id: change_reason
+    name: 变更原因
+    type: string
+    db_column: change_reason
+    nullable: true
+    max_length: 200
+    description: 调薪 / 变更原因（备注，不参与计算）
+    semantics:
+      meaning: 薪资关系变更原因
+      data_category: text
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 状态
+      fieldGroupPosition: 120
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [employee_id, effective_from]
+    unique: true
+    name: ux_employee_payroll_profile_employee_from
+  - fields: [employee_id, effective_from, effective_to]
+    name: idx_employee_payroll_profile_employee
+  - fields: [status]
+    name: idx_employee_payroll_profile_status
+
+relations:
+  - id: employee_payroll_profile_to_employee
+    name: 员工
+    type: reference
+    target: employee
+    source_field: employee_id
+    target_field: id
+    cardinality: N:1
+    description: 员工引用（必填；真外键）
+  - id: employee_payroll_profile_to_employment
+    name: 任职记录
+    type: reference
+    target: employment
+    source_field: employment_id
+    target_field: id
+    cardinality: N:1
+    description: 任职记录引用（可空；真外键）
+  - id: employee_payroll_profile_to_currency
+    name: 发薪币种
+    type: reference
+    target: currency
+    source_field: currency_id
+    target_field: id
+    cardinality: N:1
+    description: 币种引用（必填；真外键）
+  - id: employee_payroll_profile_to_social_insurance_city
+    name: 参保城市
+    type: reference
+    target: social_insurance_city
+    source_field: social_insurance_city_id
+    target_field: id
+    cardinality: N:1
+    description: 参保城市引用（可空；真外键）
+  - id: employee_payroll_profile_to_bank_account
+    name: 发薪账户
+    type: reference
+    target: person_bank_account
+    source_field: bank_account_id
+    target_field: id
+    cardinality: N:1
+    description: 发薪账户引用（可空；真外键）
+
+# 关闭（close）= 写 effective_to + INACTIVE；状态目标只来自本声明（单一事实源），
+# 服务侧走 state_action.apply_state，不出现裸写 status。
+transitions:
+  - action: close
+    from: [ACTIVE]
+    to: INACTIVE
+    permission: employee_payroll_profile:close
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 员工薪资关系
+    columns:
+      - field: employee_id
+        width: 160
+        sortable: true
+      - field: pay_frequency
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: currency_id
+        width: 120
+      - field: base_amount
+        width: 130
+        sortable: true
+      - field: hourly_rate
+        width: 130
+        sortable: true
+      - field: social_insurance_city_id
+        width: 160
+      - field: effective_from
+        width: 130
+        sortable: true
+      - field: effective_to
+        width: 130
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [change_reason]
+    actions:
+      - id: create
+        label: 新建薪资关系
+        icon: plus
+        type: primary
+        permission: employee_payroll_profile:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: effective_from
+      order: desc
+  form:
+    title: 员工薪资关系
+    layout: vertical
+    sections:
+      - title: 人员与周期
+        columns:
+          - fields: [employee_id, employment_id]
+          - fields: [pay_frequency, currency_id]
+          - fields: [effective_from, effective_to]
+      - title: 金额口径
+        columns:
+          - fields: [base_amount, hourly_rate]
+      - title: 参保与账户
+        columns:
+          - fields: [social_insurance_city_id, bank_account_id]
+      - title: 状态
+        columns:
+          - fields: [status, change_reason]
+  detail:
+    layout: tabs
+    title: 薪资关系详情
+    tabs:
+      - id: basic
+        label: 人员与周期
+        type: fields
+        fields: [employee_id, employment_id, pay_frequency, currency_id, effective_from, effective_to]
+      - id: amount
+        label: 金额口径
+        type: fields
+        fields: [base_amount, hourly_rate]
+      - id: si
+        label: 参保与账户
+        type: fields
+        fields: [social_insurance_city_id, bank_account_id]
+      - id: status
+        label: 状态
+        type: fields
+        fields: [status, change_reason]
+
+category_config:
+  create_permission: employee_payroll_profile:create
+  update_permission: employee_payroll_profile:update
+  delete_permission: employee_payroll_profile:delete
+  owner_auto_permission: false
