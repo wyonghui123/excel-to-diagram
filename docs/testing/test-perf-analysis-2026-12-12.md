@@ -90,3 +90,51 @@
 2. 对 5 个非基准慢文件跑用例级画像，产出证据后决定“拆文件 / 模板库”。
 3. `factories/` 模板库原型，先在 `state_field_policy_all` 上验证，再推广。
 4. 车道侧（worker 数 / `--mid` 档）用实测墙钟决定，不与 1–3 混做。
+
+## 5. ② 画像结论（2026-12-12 实测，隔离 worktree `perf-wt` @ `29b69f3e`）
+
+口径：5 文件**串行、单进程、安静机器**一次进程跑完（`test.py --file ... --durations=0`），
+墙钟 136.36s（90 用例：65 passed / 4 failed / 21 skipped）。逐文件实测取自本轮
+`test_temp/test_durations.json`。
+
+| 文件 | 基线 | 实测 | 差异 |
+|---|---|---|---|
+| `service/state/test_state_field_policy_all.py` | 102s | **7.17s** | −93% |
+| `service/health/test_health_apps_visibility_20260925.py` | 77.4s | **109.35s**（冷）/ **8.47s**（热） | 见结论 3 |
+| `service/f1/test_f1_party_view_facets.py` | 73s | **2.40s** | −97% |
+| `service/ref/test_ref_graph.py` | 66s | **4.14s** | −94% |
+| `service/app/test_app_table_name_collision_probe.py` | 57s | **11.08s** | −81% |
+
+**结论**
+
+1. **4/5 的基线已严重陈旧（高估 5–30 倍）**，这批文件当前不该继续待在 slow 车道。
+   用例数本就少（34 / 32 / 5 / 5），耗时集中于 2–3 个全仓扫描用例
+   （2.63s / 2.27s / 1.95s）和一次模块级 `create_app`（11.00s setup）；
+   其余 230 项均 <5ms。**拆文件无意义**——拆开仍是同几个用例。
+2. **DDL 近乎为零**：5 文件仅 2 处 `CREATE TABLE`，且都在 f1 的源码片段断言里，
+   不是建库。因此第 4 节第 3 步「`factories/` 模板库原型先在 `state_field_policy_all`
+   验证」**没有可测收益**：该文件 0 fixture、0 建库，模板库的收益前提
+   （函数级建库 fixture）在这批文件上不成立。
+3. `health` 的 77s 基线是**冷启动一次性成本**，不是用例成本：首轮该 worktree 没有
+   `test_temp/base_test.db`，session 级 seed 现场建库 + `create_app` 全量迁移耗 109.35s；
+   同 worktree 第二轮直接复用 `base_test.db`（13.8MB），6 个用例 **8.47s 全通过**。
+4. 同一次冷启动还暴露一个**独立缺陷**（与性能无关，但会让「新 worktree / CI 首跑」
+   又慢又红）：首轮 4 条用例 FAILED，日志为
+   `Migration v166/v257/v287/v288 raised: error in view v_supplier_uninvoiced_open_line: no such table: main.v_supplier_uninvoiced_line`、
+   `Migration v440 raised: table contract_types has no column named allow_release`，
+   最终 `create_app() failed: no such table: menu_permissions` 与 `assert 500 == 200`。
+   第二轮同一 worktree 全绿 ⇒ 冷 seed 首次构建不完整。
+
+**对第 4 节落地顺序的修正**
+
+- ② 已完成（本节数据）；evidence 日志 `test_temp/perf_probe.log`、`test_temp/perf_probe_health2.log`。
+- ③ **取消**：模板库前提不成立。若要保留「模板库」方向，选点应回到
+  「63 个函数级建库 fixture / 507 文件 2786 处 DDL」重新抽样，不再沿用这 5 个文件。
+- ③′（新，优先）：修冷 seed 缺陷（结论 4）。干净检出首跑付 ~100s 且 4 红，
+  是当前最贵且最确定的一笔。
+- ③″（新）：`duration_baseline.json` 里这 5 条等全量重跑后由脚本重新生成，不手改；
+  在基线刷新前，它们仍会被 slow 车道收走（`_SLOW_DEMOTION_MIN_SECONDS` 防抖逻辑决定）。
+- ④ 车道侧不变。
+
+**测量口径限制**：以上是串行单进程、安静机器、热缓存数字。全量 4 worker 的争用会抬高
+单文件耗时，但 15–30 倍差距无法用争用解释——主要成分是基线陈旧与冷启动一次性成本。
