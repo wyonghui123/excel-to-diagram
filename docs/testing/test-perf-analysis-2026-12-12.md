@@ -218,3 +218,59 @@
 | 热跑同文件（seed 命中） | 6 passed / 16.65s |
 | startup + auth 回归（`startup_checks` / `app_startup_contracts` / `auth_permission` / `auth_middleware`） | 50 passed / 63.75s |
 | auth 服务层补跑（`auth/test_auth_services` + `auth_helpers_eng`） | 36 passed / 2.47s |
+
+## 6 执行清单（2026-12-12 细化）
+
+> 顺序：T1 → T2 → T3。T1 低成本且立即验证基线修正；T2 解决冷启动单次最大成本；
+> T3 依赖抽样证据再决定是否推广。每项独立提交，互不混做。
+
+### T1 刷新陈旧耗时基线（把 4 个误判文件移出 slow）
+
+- **现状**：`meta/tests/duration_baseline.json` 无生成脚本（`duration_profile.py` 只读取），
+  上一版由临时脚本 + 全量并集产生；`state_field_policy_all` 102s / `f1_party_view_facets` 73s /
+  `ref_graph` 66s / `app_table_name_collision_probe` 57s 实测为 7.17 / 2.40 / 4.14 / 11.08s，
+  仍被 20s 阈值收进 slow 车道。`health` 的 77.4s 是冷启动一次性成本，同样不该按文件耗时判慢。
+- **做法**
+  1. 新增 `scripts/update_duration_baseline.py`：输入 `test_temp/test_durations.json` +
+     现有 baseline，按实测覆盖同名键、未覆盖键保留旧值（并集）、沿用
+     `duration_profile.EXCLUDED_PREFIX` 排除口径，写回 `files` 字段并打印
+     `新增/更新/保留/减少` 摘要；`generated_at` / `source` 由脚本写入。
+  2. 用 `test.py --file` 串行实测上述 5 个文件（生成运行时画像）。
+  3. 跑脚本更新基线，确认 4 个文件落到 20s 以下，`health` 用热跑值入档。
+- **验收**：基线 diff 只含预期条目；4 文件不再命中 slow（`slow_lane` 判定）；
+  改动文件 `test.py --file` 复跑全绿。
+- **风险**：未实测的旧条目仍可能陈旧（接受，逐批覆盖）；脚本必须幂等，重跑不产生噪声 diff。
+- **实测结论（2026-12-12）**：隔离 worktree `.wt-t1` 热跑 5 文件 69 passed / 51.9s，
+  基线更新 5 条（`state_field_policy_all` 102.34→11.4、`f1_party_view_facets` 72.83→3.91、
+  `ref_graph` 65.95→6.6、`app_table_name_collision_probe` 57.43→16.76、
+  `health` 77.39→12.17），`slow_lane` 判定这 5 个文件全部 `slow=False`；
+  脚本重复执行输出「无变化」且不改 `generated_at`（幂等）。冷跑时这些秒数会被
+  首个建库用例的 setup 吸收（本次 probe 冷 setup 197.76s，主树 185.46s），
+  正是 T2 要消除的重复成本。
+
+### T2 冷 seed 缓存分发（`PLATFORM_SEED_CACHE_DIR`）
+
+- **现状**：`conftest._platform_seed_path()` 只在 `<repo>/test_temp/platform_seed_<hash16>.db`
+  本地构建，冷构建 ~150–170s；每个新 worktree / CI 首跑都要重建一次。
+- **做法**
+  1. `_platform_seed_path()` 增加外部缓存：本地缺失时若
+     `PLATFORM_SEED_CACHE_DIR/platform_seed_<hash16>.db` 存在且 `PRAGMA quick_check`
+     通过 → 复制到本地使用；本地构建完成后以「临时文件 + 原子 rename」回写缓存。
+  2. 哈希构成不变（`schemas/*.yaml` + `migrations/*.py` +
+     `schema_generator.py` + `migration_runner.py`），保证代码变更必然换 key。
+  3. 日志打印 `[SEED-CACHE] hit / miss / publish`，便于 CI 观测命中率。
+- **验收**：worktree A 冷跑 → `miss` + `publish`；worktree B 冷跑 → `hit` 且构建阶段显著缩短；
+  两处 health 6 passed；seed 库 `schema_migrations` 513 条 SUCCESS 一致。
+- **风险**：缓存目录不可写 → 静默降级为本地构建；每份缓存约 14MB+，需定期清理旧 key。
+
+### T3 模板库抽样（依赖 T1/T2 完成）
+
+- **选点**：`meta/tests/factories/_hcm_helpers.py`（34 处 DDL）、
+  `_vendor_invoice_helpers.py`（24 处 DDL），各取 1 个代表测试文件，先量测
+  「DDL + seed」在用例墙钟中的占比，再决定是否做模板库（前 5 个慢文件已证明不适用）。
+- **做法**：factories 内提供按 schema 指纹缓存的模板库（首次建库 → `backup` 快照 →
+  后续克隆），测试侧写法不变；配写事务回滚或克隆隔离断言防状态泄漏。
+- **验收**：抽样文件耗时下降且全绿；无跨用例状态泄漏；模板 key 覆盖表/列/索引变化。
+- **风险**：状态泄漏、指纹遗漏；若占比低于预期则取消（记录证据）。
+
+**执行状态**：T1 已完成 → T2 进行中 → T3 待开始。
