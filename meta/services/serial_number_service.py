@@ -39,47 +39,47 @@ logger = logging.getLogger(__name__)
 
 
 def _serial_table() -> str:
-    return MetadataResolver.table_name('serial_number', 'serial_numbers')
+    return MetadataResolver.table_name('serial_number')
 
 
 def _serial_tx_table() -> str:
-    return MetadataResolver.table_name('serial_transaction', 'serial_transactions')
+    return MetadataResolver.table_name('serial_transaction')
 
 
 def _link_table() -> str:
-    return MetadataResolver.table_name('document_serial_link', 'document_serial_links')
+    return MetadataResolver.table_name('document_serial_link')
 
 
 def _item_table() -> str:
-    return MetadataResolver.table_name('item', 'items')
+    return MetadataResolver.table_name('item')
 
 
 def _org_table() -> str:
-    return MetadataResolver.table_name('org', 'orgs')
+    return MetadataResolver.table_name('org')
 
 
 def _location_table() -> str:
-    return MetadataResolver.table_name('location', 'locations')
+    return MetadataResolver.table_name('location')
 
 
 def _receipt_table() -> str:
-    return MetadataResolver.table_name('receipt', 'receipts')
+    return MetadataResolver.table_name('receipt')
 
 
 def _receipt_line_table() -> str:
-    return MetadataResolver.table_name('receipt_line', 'receipt_lines')
+    return MetadataResolver.table_name('receipt_line')
 
 
 def _shipment_table() -> str:
-    return MetadataResolver.table_name('shipment', 'shipments')
+    return MetadataResolver.table_name('shipment')
 
 
 def _shipment_line_table() -> str:
-    return MetadataResolver.table_name('shipment_line', 'shipment_lines')
+    return MetadataResolver.table_name('shipment_line')
 
 
 def _inv_tx_table() -> str:
-    return MetadataResolver.table_name('inventory_transaction', 'inventory_transactions')
+    return MetadataResolver.table_name('inventory_transaction')
 
 
 DOC_ADJUSTMENT = 'inventory_adjustment'

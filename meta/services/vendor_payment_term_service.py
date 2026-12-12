@@ -23,23 +23,23 @@ logger = logging.getLogger(__name__)
 
 
 def _account_table() -> str:
-    return MetadataResolver.table_name('vendor_account', 'vendor_accounts')
+    return MetadataResolver.table_name('vendor_account')
 
 
 def _po_table() -> str:
-    return MetadataResolver.table_name('purchase_order', 'purchase_orders')
+    return MetadataResolver.table_name('purchase_order')
 
 
 def _po_line_table() -> str:
-    return MetadataResolver.table_name('purchase_order_line', 'purchase_order_lines')
+    return MetadataResolver.table_name('purchase_order_line')
 
 
 def _po_schedule_table() -> str:
-    return MetadataResolver.table_name('purchase_order_schedule', 'purchase_order_schedules')
+    return MetadataResolver.table_name('purchase_order_schedule')
 
 
 def _receipt_line_table() -> str:
-    return MetadataResolver.table_name('receipt_line', 'receipt_lines')
+    return MetadataResolver.table_name('receipt_line')
 
 
 def _int(value: Any) -> Optional[int]:

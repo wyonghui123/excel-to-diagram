@@ -14,6 +14,14 @@ from meta.core.models import registry
 logger = logging.getLogger(__name__)
 
 
+class MetadataError(Exception):
+    """BO 未在 YAML 声明 `table_name`，调用方也未提供兜底时的解析失败。
+
+    [P7-B4 2026-12-12] 只用于运行期调用点（函数内）的 fail-fast；模块级常量因
+    导入期 registry 尚未加载，仍允许传兜底字面量。
+    """
+
+
 class MetadataResolver:
     """
     从 YAML 元模型统一推导元数据
@@ -241,9 +249,20 @@ class MetadataResolver:
         return None
 
     @classmethod
-    def table_name(cls, entity_name: str, fallback: str) -> str:
-        """便捷入口：YAML 未声明表名时回退字面量（各 service 不再各写一份）。"""
-        return cls.get_table_name(entity_name) or fallback
+    def table_name(cls, entity_name: str, fallback: Optional[str] = None) -> str:
+        """便捷入口：YAML 声明优先；未声明时用调用方兜底；两者皆无 → 抛 MetadataError。
+
+        [P7-B4 2026-12-12] `fallback` 改为可选：运行期（函数内）调用点不再各自保存
+        一份表名副本，声明缺失即 fail-fast；模块级常量（导入期求值）仍传兜底字面量，
+        因为此时 registry 通常尚未加载。
+        """
+        resolved = cls.get_table_name(entity_name)
+        if resolved:
+            return resolved
+        if fallback:
+            return fallback
+        raise MetadataError(
+            'BO 未在 YAML 声明 table_name，调用方也未提供兜底: {0}'.format(entity_name))
 
     @classmethod
     def get_column_name(cls, entity_name: str, field_id: str) -> Optional[str]:

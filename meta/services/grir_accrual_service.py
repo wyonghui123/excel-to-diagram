@@ -34,7 +34,6 @@ STATUS_REVERSED = 'reversed'
 
 LEDGER_VIEW = 'v_supplier_uninvoiced_line'
 RUN_TABLE = MetadataResolver.table_name('grir_accrual_run', 'grir_accrual_runs')
-LINE_TABLE = MetadataResolver.table_name('grir_accrual_line', 'grir_accrual_lines')
 OBJECT_ID = 'grir_accrual_run'
 LINE_OBJECT_ID = 'grir_accrual_line'
 

@@ -86,68 +86,68 @@ ALIGNMENT_CODES = {
 
 
 def _hu_table() -> str:
-    return MetadataResolver.table_name('handling_unit', 'handling_units')
+    return MetadataResolver.table_name('handling_unit')
 
 
 ITEM_TABLE = 'handling_unit_items'
 def _tx_table() -> str:
-    return MetadataResolver.table_name('hu_transaction', 'hu_transactions')
+    return MetadataResolver.table_name('hu_transaction')
 
 
 def _serial_table() -> str:
-    return MetadataResolver.table_name('serial_number', 'serial_numbers')
+    return MetadataResolver.table_name('serial_number')
 
 
 def _serial_tx_table() -> str:
-    return MetadataResolver.table_name('serial_transaction', 'serial_transactions')
+    return MetadataResolver.table_name('serial_transaction')
 
 
 def _link_table() -> str:
-    return MetadataResolver.table_name('document_serial_link', 'document_serial_links')
+    return MetadataResolver.table_name('document_serial_link')
 
 
 def _org_table() -> str:
-    return MetadataResolver.table_name('org', 'orgs')
+    return MetadataResolver.table_name('org')
 
 
 def _location_table() -> str:
-    return MetadataResolver.table_name('location', 'locations')
+    return MetadataResolver.table_name('location')
 
 
 def _batch_table() -> str:
-    return MetadataResolver.table_name('batch', 'batches')
+    return MetadataResolver.table_name('batch')
 
 
 def _balance_table() -> str:
-    return MetadataResolver.table_name('inventory_balance', 'inventory_balances')
+    return MetadataResolver.table_name('inventory_balance')
 
 
 def _reservation_table() -> str:
-    return MetadataResolver.table_name('inventory_reservation', 'inventory_reservations')
+    return MetadataResolver.table_name('inventory_reservation')
 
 
 def _receipt_table() -> str:
-    return MetadataResolver.table_name('receipt', 'receipts')
+    return MetadataResolver.table_name('receipt')
 
 
 def _receipt_line_table() -> str:
-    return MetadataResolver.table_name('receipt_line', 'receipt_lines')
+    return MetadataResolver.table_name('receipt_line')
 
 
 def _shipment_table() -> str:
-    return MetadataResolver.table_name('shipment', 'shipments')
+    return MetadataResolver.table_name('shipment')
 
 
 def _shipment_line_table() -> str:
-    return MetadataResolver.table_name('shipment_line', 'shipment_lines')
+    return MetadataResolver.table_name('shipment_line')
 
 
 def _transfer_table() -> str:
-    return MetadataResolver.table_name('transfer_order', 'transfer_orders')
+    return MetadataResolver.table_name('transfer_order')
 
 
 def _transfer_line_table() -> str:
-    return MetadataResolver.table_name('transfer_order_line', 'transfer_order_lines')
+    return MetadataResolver.table_name('transfer_order_line')
 
 
 STATUS_PLANNED = 'planned'
@@ -1258,7 +1258,7 @@ class HandlingUnitService:
         try:
             rows = self.ds.query(
                 'SELECT serial_tracked FROM %s WHERE id = ?'
-                % MetadataResolver.table_name('item', 'items'), [item_id])
+                % MetadataResolver.table_name('item'), [item_id])
         except Exception:
             return False
         return bool(rows and int(rows[0].get('serial_tracked') or 0))

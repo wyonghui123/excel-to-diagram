@@ -29,11 +29,11 @@ def stats() -> Dict[str, int]:
 
 
 def _tx_table() -> str:
-    return MetadataResolver.table_name('hu_transaction', 'hu_transactions')
+    return MetadataResolver.table_name('hu_transaction')
 
 
 def _hu_table() -> str:
-    return MetadataResolver.table_name('handling_unit', 'handling_units')
+    return MetadataResolver.table_name('handling_unit')
 
 
 def event_key(hu_id: Any, txn_type: str, doc_type: Any = None,

@@ -50,27 +50,27 @@ logger = logging.getLogger(__name__)
 
 
 def _header_table() -> str:
-    return MetadataResolver.table_name('shipment', 'shipments')
+    return MetadataResolver.table_name('shipment')
 
 
 def _line_table() -> str:
-    return MetadataResolver.table_name('shipment_line', 'shipment_lines')
+    return MetadataResolver.table_name('shipment_line')
 
 
 def _schedule_table() -> str:
-    return MetadataResolver.table_name('sales_order_schedule', 'sales_order_schedules')
+    return MetadataResolver.table_name('sales_order_schedule')
 
 
 def _order_table() -> str:
-    return MetadataResolver.table_name('sales_order', 'sales_orders')
+    return MetadataResolver.table_name('sales_order')
 
 
 def _order_line_table() -> str:
-    return MetadataResolver.table_name('sales_order_line', 'sales_order_lines')
+    return MetadataResolver.table_name('sales_order_line')
 
 
 def _org_table() -> str:
-    return MetadataResolver.table_name('org', 'orgs')
+    return MetadataResolver.table_name('org')
 
 
 SCHEDULE_KIND_DELIVERY = 'delivery'

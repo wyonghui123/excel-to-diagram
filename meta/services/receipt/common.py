@@ -16,48 +16,48 @@ from meta.core.metadata_resolver import MetadataResolver
 
 
 def _header_table() -> str:
-    return MetadataResolver.table_name('receipt', 'receipts')
+    return MetadataResolver.table_name('receipt')
 
 def _line_table() -> str:
-    return MetadataResolver.table_name('receipt_line', 'receipt_lines')
+    return MetadataResolver.table_name('receipt_line')
 
 # [阶段二 M2 2026-11-19] 统一交付物理模型：读走 receipts / receipt_lines
 # 兼容视图（旧列名不变），写只落 deliveries / delivery_lines（禁双写）。
 def _write_header_table() -> str:
-    return MetadataResolver.table_name('delivery', 'deliveries')
+    return MetadataResolver.table_name('delivery')
 
 def _write_line_table() -> str:
-    return MetadataResolver.table_name('delivery_line', 'delivery_lines')
+    return MetadataResolver.table_name('delivery_line')
 
 def _schedule_table() -> str:
-    return MetadataResolver.table_name('purchase_order_schedule', 'purchase_order_schedules')
+    return MetadataResolver.table_name('purchase_order_schedule')
 
 def _order_table() -> str:
-    return MetadataResolver.table_name('purchase_order', 'purchase_orders')
+    return MetadataResolver.table_name('purchase_order')
 
 def _order_line_table() -> str:
-    return MetadataResolver.table_name('purchase_order_line', 'purchase_order_lines')
+    return MetadataResolver.table_name('purchase_order_line')
 
 def _allocation_table() -> str:
-    return MetadataResolver.table_name('demand_allocation', 'demand_allocations')
+    return MetadataResolver.table_name('demand_allocation')
 
 def _type_table() -> str:
-    return MetadataResolver.table_name('type_definition', 'type_definitions')
+    return MetadataResolver.table_name('type_definition')
 
 def _location_table() -> str:
-    return MetadataResolver.table_name('location', 'locations')
+    return MetadataResolver.table_name('location')
 
 def _party_relation_table() -> str:
-    return MetadataResolver.table_name('party_relation', 'party_relations')
+    return MetadataResolver.table_name('party_relation')
 
 def _param_table() -> str:
-    return MetadataResolver.table_name('control_parameter_def', 'control_parameter_defs')
+    return MetadataResolver.table_name('control_parameter_def')
 
 def _param_value_table() -> str:
-    return MetadataResolver.table_name('control_parameter_value', 'control_parameter_values')
+    return MetadataResolver.table_name('control_parameter_value')
 
 def _org_table() -> str:
-    return MetadataResolver.table_name('org', 'orgs')
+    return MetadataResolver.table_name('org')
 
 def _org_function_table() -> str:
     return MetadataResolver.table_name('org_function', 'org_functions')

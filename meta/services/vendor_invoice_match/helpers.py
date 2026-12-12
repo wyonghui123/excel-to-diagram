@@ -86,45 +86,45 @@ from meta.core.metadata_resolver import MetadataResolver
 logger = logging.getLogger(__name__)
 
 def _header_table() -> str:
-    return MetadataResolver.table_name('vendor_invoice', 'vendor_invoices')
+    return MetadataResolver.table_name('vendor_invoice')
 
 def _line_table() -> str:
-    return MetadataResolver.table_name('vendor_invoice_line', 'vendor_invoice_lines')
+    return MetadataResolver.table_name('vendor_invoice_line')
 
 SCOPE_BO = 'vendor_invoice'
 
 def _schedule_table() -> str:
-    return MetadataResolver.table_name('purchase_order_schedule', 'purchase_order_schedules')
+    return MetadataResolver.table_name('purchase_order_schedule')
 
 def _order_line_table() -> str:
-    return MetadataResolver.table_name('purchase_order_line', 'purchase_order_lines')
+    return MetadataResolver.table_name('purchase_order_line')
 
 def _order_table() -> str:
-    return MetadataResolver.table_name('purchase_order', 'purchase_orders')
+    return MetadataResolver.table_name('purchase_order')
 
 def _receipt_line_table() -> str:
-    return MetadataResolver.table_name('receipt_line', 'receipt_lines')
+    return MetadataResolver.table_name('receipt_line')
 
 def _receipt_table() -> str:
-    return MetadataResolver.table_name('receipt', 'receipts')
+    return MetadataResolver.table_name('receipt')
 
 def _shipment_line_table() -> str:
-    return MetadataResolver.table_name('shipment_line', 'shipment_lines')
+    return MetadataResolver.table_name('shipment_line')
 
 def _delivery_table() -> str:
-    return MetadataResolver.table_name('delivery', 'deliveries')
+    return MetadataResolver.table_name('delivery')
 
 def _delivery_line_table() -> str:
-    return MetadataResolver.table_name('delivery_line', 'delivery_lines')
+    return MetadataResolver.table_name('delivery_line')
 
 def _invoice_schedule_table() -> str:
-    return MetadataResolver.table_name('vendor_invoice_schedule', 'vendor_invoice_schedules')
+    return MetadataResolver.table_name('vendor_invoice_schedule')
 
 def _payment_term_table() -> str:
-    return MetadataResolver.table_name('payment_term', 'payment_terms')
+    return MetadataResolver.table_name('payment_term')
 
 def _payment_term_line_table() -> str:
-    return MetadataResolver.table_name('payment_term_line', 'payment_term_lines')
+    return MetadataResolver.table_name('payment_term_line')
 
 SCHEDULE_AMOUNT_EPSILON = epsilon('amount', 4, half=False)  # 4 位金额整档 = 0.0001
 

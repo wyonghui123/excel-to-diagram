@@ -13,7 +13,7 @@
 - [HCM 考勤 / 假期 Phase A 遗留项规格（R1–R4）](spec-hcm-attendance-residuals-2026-12-11.md) · 203 行 · 2026-12-12
 - [履约编排 P0 实现规格：单一事实源 + 元数据驱动](spec-fulfillment-orchestration-wiring-2026-12-12.md) · 392 行 · 2026-12-12
 - [履约编排 P1 设计规格：步骤级 hold / 欠产容差 / 等待步 / 变更三分支](spec-fulfillment-orchestration-p1-2026-12-12.md) · 449 行 · 2026-12-12
-- [Spec：领域层通用化 P7 —— 单一事实源收尾（租户原语 / 读行器矩阵 / 声明覆盖率）](spec-bo-generalization-p7-2026-12-12.md) · 334 行 · 2026-12-12
+- [Spec：领域层通用化 P7 —— 单一事实源收尾（租户原语 / 读行器矩阵 / 声明覆盖率）](spec-bo-generalization-p7-2026-12-12.md) · 401 行 · 2026-12-12
 - [Spec：领域层通用化 P6 —— 表名/租户谓词收口 + 错误类归家 + 金额回写下沉 + 序号收敛](spec-bo-generalization-p6-2026-12-12.md) · 609 行 · 2026-12-12
 - [Spec：领域层通用化 P5 —— 组织法人上溯下沉 + 数值解析收尾](spec-bo-generalization-p5-2026-12-12.md) · 240 行 · 2026-12-12
 - [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 226 行 · 2026-12-12

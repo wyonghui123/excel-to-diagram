@@ -50,27 +50,27 @@ logger = logging.getLogger(__name__)
 
 
 def _header_table() -> str:
-    return MetadataResolver.table_name('transfer_order', 'transfer_orders')
+    return MetadataResolver.table_name('transfer_order')
 
 
 def _line_table() -> str:
-    return MetadataResolver.table_name('transfer_order_line', 'transfer_order_lines')
+    return MetadataResolver.table_name('transfer_order_line')
 
 
 def _type_table() -> str:
-    return MetadataResolver.table_name('type_definition', 'type_definitions')
+    return MetadataResolver.table_name('type_definition')
 
 
 def _org_table() -> str:
-    return MetadataResolver.table_name('org', 'orgs')
+    return MetadataResolver.table_name('org')
 
 
 def _item_table() -> str:
-    return MetadataResolver.table_name('item', 'items')
+    return MetadataResolver.table_name('item')
 
 
 def _location_table() -> str:
-    return MetadataResolver.table_name('location', 'locations')
+    return MetadataResolver.table_name('location')
 
 
 SCOPE_BO = 'transfer_order'

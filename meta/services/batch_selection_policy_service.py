@@ -24,11 +24,11 @@ logger = logging.getLogger(__name__)
 
 
 def _policy_table() -> str:
-    return MetadataResolver.table_name('batch_selection_policy', 'batch_selection_policies')
+    return MetadataResolver.table_name('batch_selection_policy')
 
 
 def _attribute_definition_table() -> str:
-    return MetadataResolver.table_name('attribute_definition', 'attribute_definitions')
+    return MetadataResolver.table_name('attribute_definition')
 
 
 #: 范围类型 → (元模型实体, 兜底表名)

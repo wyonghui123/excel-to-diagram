@@ -40,11 +40,11 @@ RULE_SOURCE_MISMATCH = 'ST_PROJECT_MISMATCH'
 
 
 def task_table() -> str:
-    return MetadataResolver.table_name('project_task', 'project_tasks')
+    return MetadataResolver.table_name('project_task')
 
 
 def project_table() -> str:
-    return MetadataResolver.table_name('project', 'projects')
+    return MetadataResolver.table_name('project')
 
 
 #: G9 引用来源（实体名, 兜底表名, 列名, 人读标签）

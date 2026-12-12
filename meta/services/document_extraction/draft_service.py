@@ -239,7 +239,7 @@ def _duplicate_invoices(ds, supplier_account_id: Any, invoice_no: str,
                         tenant_id: int) -> List[Dict[str, Any]]:
     if not supplier_account_id or not invoice_no:
         return []
-    table = MetadataResolver.table_name('vendor_invoice', 'vendor_invoices')
+    table = MetadataResolver.table_name('vendor_invoice')
     scope, params = tenant_condition(table, ds, tenant_id)
     sql = ('SELECT id, invoice_no, supplier_invoice_no, status '
            'FROM %s WHERE supplier_account_id = ? '
@@ -526,7 +526,7 @@ def create_draft(ds, extraction_id: int, *, tenant_id: int,
         raise DraftError('extraction_not_found', '抽取记录不存在', 404)
     if row.get('draft_target_id') and row.get('draft_target_type') == DRAFT_TARGET_TYPE:
         table = MetadataResolver.table_name(
-            'vendor_invoice', 'vendor_invoices')
+            'vendor_invoice')
         scope, scope_params = tenant_condition(table, ds, tenant_id)
         sql = 'SELECT invoice_no FROM %s WHERE id = ?' % table
         if scope:

@@ -34,19 +34,19 @@ SOURCE_BO_SCHEDULE = 'purchase_order_schedule'
 
 
 def _order_table() -> str:
-    return MetadataResolver.table_name('purchase_order', 'purchase_orders')
+    return MetadataResolver.table_name('purchase_order')
 
 
 def _line_table() -> str:
-    return MetadataResolver.table_name('purchase_order_line', 'purchase_order_lines')
+    return MetadataResolver.table_name('purchase_order_line')
 
 
 def _schedule_table() -> str:
-    return MetadataResolver.table_name('purchase_order_schedule', 'purchase_order_schedules')
+    return MetadataResolver.table_name('purchase_order_schedule')
 
 
 def _allocation_table() -> str:
-    return MetadataResolver.table_name('demand_allocation', 'demand_allocations')
+    return MetadataResolver.table_name('demand_allocation')
 
 
 SCOPE_BO = 'purchase_order'

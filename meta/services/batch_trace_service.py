@@ -42,7 +42,7 @@ class BatchTraceService:
 
     def _batch(self, batch_id: int) -> Optional[Dict[str, Any]]:
         rows = self._query(
-            'SELECT * FROM %s WHERE id = ?' % MetadataResolver.table_name('batch', 'batches'),
+            'SELECT * FROM %s WHERE id = ?' % MetadataResolver.table_name('batch'),
             [batch_id])
         return rows[0] if rows else None
 
@@ -53,7 +53,7 @@ class BatchTraceService:
             'SELECT id, serial_no, item_id, batch_id, usage_status, '
             'quality_status, current_location_id, shipped_at '
             'FROM %s WHERE batch_id = ? ORDER BY id %s LIMIT ? OFFSET ?'
-            % (MetadataResolver.table_name('serial_number', 'serial_numbers'), order),
+            % (MetadataResolver.table_name('serial_number'), order),
             [batch_id, limit, offset])
 
     def _hus(self, batch_id: int, serial_ids: List[int],
@@ -68,8 +68,8 @@ class BatchTraceService:
             'h.parent_hu_id FROM %s i JOIN %s h ON h.id = i.hu_id '
             "WHERE i.content_type = 'material' AND (%s) "
             'ORDER BY h.id LIMIT ?'
-            % (MetadataResolver.table_name('handling_unit_item', 'handling_unit_items'),
-               MetadataResolver.table_name('handling_unit', 'handling_units'),
+            % (MetadataResolver.table_name('handling_unit_item'),
+               MetadataResolver.table_name('handling_unit'),
                ' OR '.join(clauses)))
         params.append(limit)
         return self._query(sql, params)
@@ -82,14 +82,14 @@ class BatchTraceService:
                 'SELECT doc_type, doc_id, line_id, direction, serial_id, '
                 'NULL AS hu_id FROM %s WHERE serial_id IN (%s) '
                 'ORDER BY id LIMIT ?'
-                % (MetadataResolver.table_name('document_serial_link', 'document_serial_links'),
+                % (MetadataResolver.table_name('document_serial_link'),
                    ','.join('?' * len(serial_ids))),
                 list(serial_ids) + [limit]))
         if hu_ids:
             documents.extend(self._query(
                 'SELECT doc_type, doc_id, line_id, direction, NULL AS serial_id, '
                 'hu_id FROM %s WHERE hu_id IN (%s) ORDER BY id LIMIT ?'
-                % (MetadataResolver.table_name('document_hu_link', 'document_hu_links'),
+                % (MetadataResolver.table_name('document_hu_link'),
                    ','.join('?' * len(hu_ids))),
                 list(hu_ids) + [limit]))
         return documents[:limit]
@@ -111,7 +111,7 @@ class BatchTraceService:
             'SELECT id, hu_id, txn_type, serial_id, child_hu_id, doc_type, '
             'doc_id, line_id, txn_at, created_at FROM %s '
             'WHERE %s ORDER BY id DESC LIMIT ?'
-            % (MetadataResolver.table_name('hu_transaction', 'hu_transactions'),
+            % (MetadataResolver.table_name('hu_transaction'),
                ' OR '.join(clauses)),
             params)
 

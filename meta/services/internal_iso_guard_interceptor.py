@@ -73,7 +73,7 @@ class InternalIsoGuardInterceptor(Interceptor):
                 rows = service.ds.query(
                     'SELECT line_id FROM %s WHERE id = ?'
                     % MetadataResolver.table_name(
-                        'purchase_order_schedule', 'purchase_order_schedules'),
+                        'purchase_order_schedule'),
                     [schedule_id])
                 po_line_id = rows[0].get('line_id') if rows else None
             if po_line_id in (None, ''):
@@ -81,7 +81,7 @@ class InternalIsoGuardInterceptor(Interceptor):
             rows = service.ds.query(
                 'SELECT order_id FROM %s WHERE id = ?'
                 % MetadataResolver.table_name(
-                    'purchase_order_line', 'purchase_order_lines'),
+                    'purchase_order_line'),
                 [po_line_id])
             return {'purchase_order_id': rows[0].get('order_id')} if rows else None
 
@@ -90,7 +90,7 @@ class InternalIsoGuardInterceptor(Interceptor):
             return None
         rows = service.ds.query(
             'SELECT order_id FROM %s WHERE id = ?'
-            % MetadataResolver.table_name('sales_order_line', 'sales_order_lines'),
+            % MetadataResolver.table_name('sales_order_line'),
             [so_line_id])
         return {'sales_order_id': rows[0].get('order_id')} if rows else None
 

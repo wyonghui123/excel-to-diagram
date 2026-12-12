@@ -12,7 +12,7 @@
 | **B1** | L0 租户原语补齐：`tenant_exists` / `tenant_insert_parts` / `tenant_values_parts` | `meta/core/tenant_sql_guard.py` 增 2–3 个纯函数（无 SQL 执行、无表名解析） | 5 处私有副本归零（2 `_tenant_scoped_exists` + 3 `_tenant_scoped_insert_parts`） |
 | **B2** | 租户判定单口径：`apply_tenant_scope` 内部改调 `is_tenant_scoped`（fail-safe 反向默认），去掉「未登记=不筛」的 fail-open 分支 | 无新 API；`tenant_sql_guard.apply_tenant_scope` 判定源改为 `tenancy.is_tenant_scoped` | 226 处调用点行为不变（REGISTRY 覆盖表集合不变）；新增闸门 `tenant_scope_dual` = 0 |
 | **B3** | 读行器收敛：只合并矩阵里**列/过滤/别名逐字相同**的簇（预计 sales / purchase 各 1 簇），差异项保留并登记 | `meta/core/line_reader.py`（薄封装，按声明读行；不接管 SQL 拼接） | 合并簇数 ≥2 且定向测试全绿；差异簇登记 `READER_DIVERGENCE_ALLOWLIST` |
-| **B4** | `table_name(entity)` 单参 + 声明缺失 fail-fast：分批删 270 处冗余 fallback 字面量 | `MetadataResolver.table_name(entity, fallback=None)`；`fallback=None` 且未声明 → 抛 `MetadataError` | 可静态解析站点 fallback 全删；不可解析站点登记 allowlist；闸门 `table_name_fallback` 升级 ERROR |
+| **B4** | `table_name(entity)` 单参 + 声明缺失 fail-fast：删除冗余 fallback 字面量（实测 247 处；函数内 108 处删除、模块级导入期缓存 138 处保留） | `MetadataResolver.table_name(entity, fallback=None)`；`fallback=None` 且未声明 → 抛 `MetadataError` | 运行期（函数内）站点 fallback 全删；导入期常量按文件登记 allowlist；闸门 `table_name_fallback` 升级 ERROR |
 | **B5** | 闸门扩面 + 解析链收口：错误码扫描扩到 `meta/api` + `meta/core`；`audit_derived_fields` 删退役 alias（`role → roles`）改走 `MetadataResolver` | `platform_check.collect_error_codes` 扫三目录；`audit_derived_fields` 4 层链收敛为 1 层 | 三目录错误码 100% 登记；alias 字典只剩「非 BO 片段」项 |
 
 **明确不做（登记 P8）**：`inline_time` 扩判据（实测 252 处 / 100 文件）、单号统一走 `NumberSequenceEngine`（需产品确认格式契约）、状态机 YAML 驱动、`org_function` 建 BO、`TenantScopedQuery`（守卫+执行合一的统一封装）、金额 `snapshot_fields` 读声明（声明覆盖率 7/39 单据，先由 P7-B0 矩阵旁证再定）。
@@ -332,3 +332,70 @@ def tenant_values_parts(data_source, table, *, tenant_id=None) -> tuple[str, lis
 - 残留：`grir_accrual_service.LINE_TABLE` 因 `_load_lines` 收敛后已无引用，随 B4 的 fallback 清理一并删除，避免二次改动。
 - 验证：定向 10 文件 **155 用例全绿**（consignment 4 + customer_consignment 4 + grir 1 + engineering_change 1）；
   发票匹配 / 波次 / 发货差异 6 文件 **118 用例全绿**。合计 **273 用例 P=273 / F=0**。
+
+### 8.5 B4（table_name 单参 + fail-fast）
+
+- `MetadataResolver.table_name` 实际签名：
+  ```python
+  class MetadataError(Exception):  # 新增于 metadata_resolver.py，仅带消息，不占用错误码
+      ...
+
+  @classmethod
+  def table_name(cls, entity_name: str, fallback: Optional[str] = None) -> str:
+      resolved = cls.get_table_name(entity_name)
+      if resolved:
+          return resolved
+      if fallback:
+          return fallback
+      raise MetadataError(...)
+  ```
+- 调用面取证（AST 全量 `meta/**.py`，先 `register_from_directory(get_yaml_schema_dir())` 再取声明）：
+  合计 **262 处**，其中 `fallback_literal` 250 / `entity_dynamic` 11 / `fallback_dynamic` 1；
+  **冗余（字面量 == 声明值）247 处 / 53 文件**。
+- 实际删除 **108 处 / 16 文件**（均为函数/方法内，运行期求值）：
+  `batch_selection_policy_service`、`batch_trace_service`、`document_extraction/draft_service`、
+  `handling_unit_service`、`hu_event_service`、`internal_iso_guard_interceptor`、
+  `internal_iso_pairing_service`、`project_task_guard`、`purchase_order_guard_service`、
+  `receipt/common`、`requisition_po_conversion`、`serial_number_service`、`shipment_service`、
+  `transfer_order_guard_service`、`vendor_invoice_match/helpers`、`vendor_payment_term_service`。
+  改写方式：AST 取 `args[0].end → args[1].end` 的字符区间直接删除，SQL / 数值 / 文案逐字不变。
+- 偏差记录（相对 §3.5 的「可解析批全删」）：**模块级 / 类体常量 138 处保留双参**
+  （37 文件登记 `TABLE_NAME_FALLBACK_MODULE_ALLOWLIST`）。理由：实测 `import meta.server`
+  结束后 `registry._objects` 仍为 0（YAML 注册发生在 `create_app` 期），模块级常量在导入期求值，
+  删掉兜底会把「启动期缓存」变成导入即 `MetadataError`，服务无法启动。该 138 处属导入期只读缓存，
+  不构成运行期第二真源；函数内站点已全部单参。
+- 保留的非冗余 3 处：`receipt/common.py:63` 的 `org_function -> org_functions`（非 BO 片段，
+  登记 `TABLE_NAME_FALLBACK_ALLOWLIST`）、`meta/tests/core/test_core_utilities.py` 内 2 处
+  fallback 行为断言（测试目录不在闸门扫描面）。
+- 死常量清理：删除 `grir_accrual_service.LINE_TABLE`（B3 `_load_lines` 收敛后无引用，
+  不在 `platform_baseline.json` 内，无需基线变更）。
+- 闸门 `table_name_fallback` 升级为 **ERROR**：
+  - 声明存在 + 字面量 ≠ 声明 → ERROR（漂移，与层级无关）；
+  - 声明存在 + 字面量 == 声明 + 函数内 → ERROR（纯冗余副本，改单参）；
+  - 声明存在 + 字面量 == 声明 + 模块级/类体 → 按文件登记，未登记 = WARN；
+  - 未声明（非 BO 片段）→ 登记 allowlist，未登记 = WARN。
+  - 同时修复闸门自身的**静默失效**：此前未加载 YAML，`get_table_name` 恒为 `None` → 全部站点
+    被跳过（长期 0 命中）；现在闸门先 `register_from_directory` 再扫，声明源与运行期一致。
+- 验证：
+  - `--table-name-fallback` → 0 问题（ERROR 0 / WARN 0）。
+  - 负向探针（临时模块，验证后已删除）：1 处模块级冗余（WARN）+ 1 处函数内冗余（ERROR）
+    + 2 处字面量漂移（ERROR），exit 1 —— 闸门可捕获回潮。
+  - `table_name` 行为探针 4 条：声明单参 / 声明双参 / 未声明双参 / 未声明单参（`MetadataError`）全过。
+  - 定向 25 文件：**598 用例 P=593 / F=3 / S=1**，3 条失败全部外部归因：
+    ① `test_mrsl_warn_keeps_near_expiry_and_enqueues` —— 并行提交 `a1ce8fee`（裸写改 `ds.insert`）
+    后测试替身 `MemDS` 无 `insert`（`Failed to write audit log: 'MemDS' object has no attribute 'insert'`）；
+    ② `test_a6_purchase_ownership_is_carried_by_demand_allocation` —— `no such column: net_amount`（schema 漂移）；
+    ③ `test_create_hook_fills_supplier_default_only_when_blank` —— 分层重构后 `_apply_create_defaults`
+    的实际实现位于 `meta/api/bo/common.py`，测试仍 patch `bo_api._get_data_source`，补丁不生效；
+    探针证明解析链本身正常（`resolve_vendor_payment_term` 返回 `payment_term_id`，`_account_table()`
+    返回 `vendor_accounts`），与本批删除的无参兜底无关。
+  - 架构测试 14 文件：**71 用例 P=65 / F=6 / S=1**，6 条失败全在在途域或 HEAD 既有：
+    `piece_rate_service`（裸建 task / 裸写 status）、`attendance_shift_swap_service`、
+    `fulfillment_orchestration_service`、`pii_backfill_service`、`pii_export_service`、
+    `automation_task_service`+`equipment_downtime_service`（number_sequences 直连）、
+    `shipment_service` 裸写 status 计数 12 > 豁免 10 —— 已用探针核对 **HEAD 版本同为 12**，
+    属「存量豁免未随提交更新」，非本批引入。
+  - 全量 `--strict` → 788 问题 / 274 ERROR（较 B3 收尾 783/269 多 5 条 ERROR）。本批 19 个改动文件
+    逐条核对：`[table_name_fallback]` 命中 0；`shipment_service.FULFILLMENT_LINK_TABLE` 的
+    `table_const` ERROR 在 HEAD 已存在同名常量（本批未触碰该常量）；其余增量落在并行会话
+    在途文件与 schema 漂移。

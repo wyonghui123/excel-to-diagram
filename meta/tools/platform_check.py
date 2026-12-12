@@ -229,8 +229,57 @@ ERROR_IMPORT_PACKAGE_PREFIX = 'meta.services.'
 #: [P6] 存量基线（内联白名单）：B2 已清零（24 条改指 `meta.core.*_errors`），保持空集即为出口
 ERROR_IMPORT_ALLOWLIST = frozenset()
 
-#: [P6] 表名 fallback 漂移哨兵：调用点字面量必须等于 YAML 声明（WARN，不阻断）
+#: [P6/P7-B4] 表名 fallback 闸门：运行期调用点不得再存表名副本（ERROR）
 TABLE_NAME_FALLBACK_DIRS = ('core', 'services', 'api')
+
+#: [P7-B4] 模块级/类体常量白名单：导入期求值时 registry 尚未加载，只能靠字面量兜底。
+#: 文件级登记，新增文件须在此登记（只减不增）；已清零的文件必须删除条目。
+TABLE_NAME_FALLBACK_MODULE_ALLOWLIST = frozenset({
+    'services/asset_task_service.py',
+    'services/automation_task_service.py',
+    'services/batch_selection_service.py',
+    'services/batch_write_service.py',
+    'services/device_event_ingest_service.py',
+    'services/device_signal_mapping_service.py',
+    'services/equipment_downtime_service.py',
+    'services/equipment_group_runtime_service.py',
+    'services/equipment_status_service.py',
+    'services/grir_accrual_service.py',
+    'services/hu_consistency_service.py',
+    'services/hu_projection_service.py',
+    'services/operation_status_projection.py',
+    'services/production_reporting_service.py',
+    'services/rebate_accrual_service.py',
+    'services/rebate_contract_service.py',
+    'services/rebate_settlement_run_service.py',
+    'services/rebate_settlement_service.py',
+    'services/rebate_volume_service.py',
+    'services/self_service_handlers.py',
+    'services/signature/evidence.py',
+    'services/signature/service.py',
+    'services/signature/targets/purchase_contract.py',
+    'services/signature/targets/strategic_contract.py',
+    'services/signature/ui.py',
+    'services/signature/writeback.py',
+    'services/stock_availability_service.py',
+    'services/strategic_contract_actions.py',
+    'services/strategic_contract_link.py',
+    'services/strategic_contract_publish.py',
+    'services/strategic_contract_revision.py',
+    'services/strategic_contract_signature.py',
+    'services/task_dependency_service.py',
+    'services/task_group_service.py',
+    'services/transport_execution_service.py',
+    'services/work_order_closure_service.py',
+    'services/work_order_service.py',
+})
+
+#: [P7-B4] 函数内兜底白名单（`<file>:<entity>`）：B4 已清零，保持空集即为出口。
+#: 仅允许「YAML 未声明 table_name 的非 BO 片段」登记，声明存在时一律走单参。
+TABLE_NAME_FALLBACK_ALLOWLIST = frozenset({
+    # 非 BO 片段：`org_function -> org_functions`（核心组织职能表，无 YAML 声明）
+    'services/receipt/common.py:org_function',
+})
 
 
 def _issue(mechanism: str, level: str, bo: str, item: str,
@@ -814,6 +863,18 @@ def _func_name(call: ast.Call) -> str:
     if isinstance(func, ast.Name):
         return func.id
     return ''
+
+
+def _in_function(node: ast.AST, parents: Dict[ast.AST, ast.AST]) -> bool:
+    """节点是否位于函数/方法体内（运行期求值），而非模块级/类体常量（导入期求值）。"""
+    parent = parents.get(node)
+    while parent is not None:
+        if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            return True
+        if isinstance(parent, ast.ClassDef):
+            return False
+        parent = parents.get(parent)
+    return False
 
 
 def _repo_receivers(tree: ast.Module) -> set:
@@ -1603,15 +1664,28 @@ def collect_error_import(root: Optional[Path] = None) -> List[Dict[str, str]]:
 
 
 def collect_table_name_fallback(root: Optional[Path] = None) -> List[Dict[str, str]]:
-    """[P6 2026-12-12] 表名 fallback 漂移哨兵（WARN，不阻断）。
+    """[P6 → P7-B4 2026-12-12] 表名 fallback 闸门（ERROR；导入期常量例外）。
 
-    调用点 `MetadataResolver.table_name('<entity>', '<literal>')` 的字面量与 YAML
-    声明不一致时报警：一致=冗余副本（可留，P7 清理），不一致=代码里藏着过期表名。
+    判定口径（P7-B4 升级）：
+      · 声明存在且字面量与声明不一致 → ERROR（代码里藏着过期表名，与语法层级无关）；
+      · 声明存在且字面量 == 声明（纯冗余副本）：
+          - 函数/方法内（运行期求值）→ ERROR，必须改 `table_name(<entity>)` 单参；
+          - 模块级/类体（导入期求值，registry 尚未加载）→ 按文件登记
+            `TABLE_NAME_FALLBACK_MODULE_ALLOWLIST`，未登记 = WARN；
+      · YAML 未声明 table_name（非 BO 片段）→ 登记 `TABLE_NAME_FALLBACK_ALLOWLIST`，
+        未登记 = WARN。
     """
     from meta.core.metadata_resolver import MetadataResolver
+    from meta.core.models import registry
+    from meta.core.yaml_loader import get_yaml_schema_dir, register_from_directory
+
+    if not getattr(registry, '_objects', None):
+        # 闸门自给自足：声明源 = YAML。registry 为空时 get_table_name 全返回 None，
+        # 本闸门会静默跳过所有站点（形同失效），故先注册再扫。
+        register_from_directory(get_yaml_schema_dir())
 
     base = Path(root) if root is not None else Path(__file__).resolve().parents[1]
-    sites: Dict[tuple, List[str]] = {}
+    issues: List[Dict[str, str]] = []
     for dirname in TABLE_NAME_FALLBACK_DIRS:
         for path in sorted((base / dirname).rglob('*.py')):
             if '__pycache__' in path.parts or 'tests' in path.parts:
@@ -1620,6 +1694,10 @@ def collect_table_name_fallback(root: Optional[Path] = None) -> List[Dict[str, s
             tree = _parse_module(path)
             if tree is None:
                 continue
+            parents: Dict[ast.AST, ast.AST] = {}
+            for parent in ast.walk(tree):
+                for child in ast.iter_child_nodes(parent):
+                    parents[child] = parent
             for node in ast.walk(tree):
                 if not isinstance(node, ast.Call) or len(node.args) < 2:
                     continue
@@ -1632,20 +1710,45 @@ def collect_table_name_fallback(root: Optional[Path] = None) -> List[Dict[str, s
                 if not (isinstance(literal, ast.Constant)
                         and isinstance(literal.value, str)):
                     continue
-                sites.setdefault((entity.value, literal.value), []).append(
-                    '{0}@L{1}'.format(rel, node.lineno))
 
-    issues: List[Dict[str, str]] = []
-    for (entity, literal), where in sorted(sites.items()):
-        declared = MetadataResolver.get_table_name(entity)
-        if not declared or declared == literal:
-            continue
-        for item in where:
-            issues.append(_issue(
-                'table_name_fallback', WARN, item.split('@')[0], item,
-                '表名 fallback「{0}」与 YAML 声明「{1}」不一致（entity={2}）'.format(
-                    literal, declared, entity),
-                '把调用点字面量改为声明值；声明缺失时先补 `table_name`'))
+                site = '{0}@L{1}'.format(rel, node.lineno)
+                key = '{0}:{1}'.format(rel, entity.value)
+                declared = MetadataResolver.get_table_name(entity.value)
+
+                if not declared:
+                    if key in TABLE_NAME_FALLBACK_ALLOWLIST:
+                        continue
+                    issues.append(_issue(
+                        'table_name_fallback', WARN, rel, site,
+                        'YAML 未声明 table_name（entity={0}），调用点自带兜底「{1}」'.format(
+                            entity.value, literal.value),
+                        '补 YAML `table_name` 声明；确属非 BO 片段则登记 '
+                        'TABLE_NAME_FALLBACK_ALLOWLIST'))
+                    continue
+
+                if declared != literal.value:
+                    issues.append(_issue(
+                        'table_name_fallback', ERROR, rel, site,
+                        '表名 fallback「{0}」与 YAML 声明「{1}」不一致（entity={2}）'.format(
+                            literal.value, declared, entity.value),
+                        '把调用点字面量改为声明值；声明缺失时先补 `table_name`'))
+                    continue
+
+                if _in_function(node, parents):
+                    if key in TABLE_NAME_FALLBACK_ALLOWLIST:
+                        continue
+                    issues.append(_issue(
+                        'table_name_fallback', ERROR, rel, site,
+                        '声明已存在，运行期调用点仍带冗余兜底「{0}」（entity={1}）'.format(
+                            literal.value, entity.value),
+                        '改为 `MetadataResolver.table_name(<entity>)` 单参；'
+                        '声明缺失时应 fail-fast（MetadataError）'))
+                elif rel not in TABLE_NAME_FALLBACK_MODULE_ALLOWLIST:
+                    issues.append(_issue(
+                        'table_name_fallback', WARN, rel, site,
+                        '模块级常量新增表名兜底副本（entity={0}），文件未登记'.format(
+                            entity.value),
+                        '登记 TABLE_NAME_FALLBACK_MODULE_ALLOWLIST，或改为从 YAML 声明派生'))
     return issues
 
 
