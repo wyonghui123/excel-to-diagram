@@ -8,7 +8,7 @@
 | 批次 | 做什么 | 新增/改动 API | 出口条件 |
 |---|---|---|---|
 | **B0** | 4 个静态闸门（只读盘点，不迁代码；第 4 个只报警不阻断） | `platform_check` 新增 `table_name_copy` / `tenant_scope_copy` / `error_import` / `table_name_fallback` | 三 ERROR 闸门存量入基线，`table_name_fallback` 命中项逐条判定，`--all` 无新增 ERROR |
-| **B1** | 17 处私有表名副本（13 `_table_name` + 4 `_table`）→ `MetadataResolver.table_name`；6 处「只包装守卫」的 `_tenant_scope*` → `apply_tenant_scope` / `tenant_condition` 直调 | 不新增 API（复用既有） | 17/6 归零，闸门 allowlist 清空 |
+| **B1** | 17 处私有表名副本（13 `_table_name` + 4 `_table`）→ `MetadataResolver.table_name`；6 处「只包装守卫」的 `_tenant_scope*` → `apply_tenant_scope` / `tenant_condition` / `append_tenant_condition` 直调 | 新增 1 个 L0 原语 `append_tenant_condition`（仅把已存在的 4 行拼接逻辑下沉，见 §11.2）；其余复用既有 | 17/6 归零，闸门 allowlist 清空 |
 | **B2** | `InventoryError` 生产代码 18 文件 / 20 条 import + `AssetLifecycleError` / `RevisionError` 各 2 条改从 `meta.core` 导入；P5 遗留 6 条 `numeric_guard` allowlist 的错误类**信封化** | 错误类支持 `code` / `details` 关键字（文案不变） | allowlist 6 条降到 ≤2，`error_import` allowlist 清空 |
 | **B3** | 金额回写骨架下沉 `core/amount_writer.py`，采购/报价/供应商发票不再继承**销售**服务类 | `AmountWriter`（钩子驱动，零 SQL 依赖） | 3 个外域子类改继承 `core.amount_writer`；golden 用例逐位不变 |
 | **B4** | 10 处行序号 helper 收敛为 `core/line_sequence.next_line_no`，**列名/父字段从 `document.line_sequence_field` / `line_parent_field` 声明读取**（24 个 schema 已声明） | 新函数 1 个（`object_type` + `parent_id`；仅 step/zero_pad 走可选声明） | 先出 10 行对照表（步长/返回/过滤），再迁移 |
@@ -152,7 +152,7 @@ table = MetadataResolver.table_name('handling_unit', 'handling_units')
 ```
 
 - 先 Grep `_table_name` 的**跨模块引用**（如 `from .common import _table_name`）。规则：同模块内引用 → 改 `MetadataResolver.table_name`；跨模块（mixin 借 `receipt/common._table_name`）→ 在 `receipt/common.py` 保留**一行委托**并标注 `# [P6] 委托 core.metadata_resolver`，其余不变，避免 14 个 mixin 同时改动。
-- 6 处租户（闸门判定口径见 §4.1）：删私有方法、调用点改直调 —— 其中 5 处 `apply_tenant_scope(sql, params, table, data_source=self.ds)`（参数顺序与现有一致），`org_service` 1 处改直调 `tenant_condition(...)`（列前缀沿入参透传，`'m.'` 形态不变）。原「后 3 处自拼 WHERE / INSERT 列变体」经 §11.1 判据收紧后不在闸门与 B1 范围，**移 P7**（需先补 `tenant_exists` / `tenant_insert_parts` 原语）。
+- 6 处租户（闸门判定口径见 §4.1）：删私有方法、调用点改直调。**实测与初稿假设不同（§11.2）**：3 处是 `apply_tenant_scope(sql, params, table, data_source=...)`（data_permission / engineering_change / compliance_record）；`org_service` 1 处是 `tenant_condition(..., column_prefix='m.')`；另 3 处（`po_guard` 2 份 + `sales_order_guard` 1 份）原本是 `tenant_condition` + `' AND '` **末尾追加**，支持 `column_prefix`（join 别名）且**不处理** `ORDER BY / LIMIT` 尾部 —— 换成 `apply_tenant_scope` 会改变插入位置与语义，故把这段 4 行拼接逻辑下沉为 L0 原语 `append_tenant_condition(...)`（逐字保留原语义），6 处私有包装全部删除、80 个调用点改直调。原「后 3 处自拼 WHERE / INSERT 列变体」经 §11.1 判据收紧后不在闸门与 B1 范围，**移 P7**（需先补 `tenant_exists` / `tenant_insert_parts` 原语）。
 - 语义保持点：`TENANT_ENFORCE_ENABLED=0` 原样返回、非租户表原样返回、SQL 已含 `tenant_id` 原样返回、谓词插在 `ORDER/GROUP/LIMIT` 之前 —— 全部由真源函数保证，迁移时**不得**在调用点再加判断。
 - **但 B1 只解决「副本」，不解决「字面量」**：477 个 schema 里 462 个 BO **全部**声明了 `table_name`（缺失的 15 个都是 `_standard_actions` / `aspects` / `hierarchies` 之类的配置片段，无 BO），而 `MetadataResolver.table_name(entity, fallback)` 全树仍被调用 153 处 —— 即 **153 个 fallback 字面量是声明值的冗余副本**。删掉 13 处私有函数后，这 153 处仍在，属于「搬家成功、事实仍未收口」。
 - 因此 B1 追加一个只读闸门 `table_name_fallback`（WARN）：调用点 fallback 与 YAML 声明**不一致**时报警（一致=冗余但不阻断；不一致=代码里藏了过期表名，如 [audit_derived_fields.py:104](file:///d:/filework/excel-to-diagram/meta/core/audit_derived_fields.py#L104) 仍把 `role → roles`（已退役表）留在 fallback 字典里）。真正的单参 `table_name(entity)` 与「声明缺失即 fail-fast」放 P7，需先清掉 153 处冗余。
@@ -409,3 +409,53 @@ def next_line_no(data_source, object_type: str, *, parent_id,
 | 守卫 + 查询合一 | `external_worker_account_service._tenant_scoped_query/_tenant_scoped_execute`、`print_repository._tenant_scoped_sql` | 属「守卫 + 执行」封装，收敛需先设计 `TenantScopedQuery` |
 
 **验证**：`python -m meta.tools.platform_check --table-name-copy --tenant-scope-copy --error-import --table-name-fallback` → `问题: 0`；白名单自检脚本（临时，未入库）确认 `陈旧=0 未登记=0`；`--all` 全量 771 条与本次 4 闸门无关（4 闸门贡献 0）。
+
+### 11.2 B1（2026-12-12，表名/租户副本收口）
+
+**B1-a 表名 17 → 0**（`TABLE_NAME_COPY_ALLOWLIST` 仅剩在途域 1 条）
+
+16 个文件：删 13 个 `_table_name` + 4 个 `_table`，引用点改 `MetadataResolver.table_name(...)`，顶层补 `from meta.core.metadata_resolver import MetadataResolver`。
+
+按定义扫的脚本扫不到**消费方**的残留导入，实测补了 3 处（不改会在 conftest 导入期抛 `AttributeError: module ... has no attribute '_table_name'`，易误判为环境故障）：
+
+| 文件 | 残留 | 处置 |
+|---|---|---|
+| `services/receipt_service.py` | `from meta.services.receipt.common import _table_name`（已无调用）+ `__all__` 陈旧条目 | 删 import 行与 `__all__` 条目 |
+| `services/vendor_invoice_match/helpers.py` | `__all__` 仍列 `'_table_name'` | 删条目 |
+| `services/internal_iso_guard_interceptor.py` | 从 `internal_iso_pairing_service` 借 `_table_name`，3 处调用 | 改 `MetadataResolver.table_name(...)` |
+
+`services/purchase_order_fulfillment_service.py`（在途域）不动，allowlist 保留 1 条。
+
+**B1-b 租户 6 → 0**
+
+| 站点 | 原实现 | 改后 |
+|---|---|---|
+| `data_permission_service._tenant_scope` | 包 `apply_tenant_scope` | 直调 `apply_tenant_scope`（20 处） |
+| `engineering_change_service._tenant_scope` | 包 `apply_tenant_scope` | 直调 `apply_tenant_scope`（20 处） |
+| `compliance_record_service._tenant_scoped` | 包 `apply_tenant_scope`（转 tuple） | 唯一调用点内联 `apply_tenant_scope`（1 处） |
+| `org_service._tenant_scope` | 包 `tenant_condition(column_prefix)` | 直调 `tenant_condition`（13 处） |
+| `purchase_order_guard_service._tenant_scope` ×2 | `tenant_condition` + `' AND '` 末尾追加 | 直调新原语 `append_tenant_condition`（6 处） |
+| `sales_order_guard_service._tenant_scope` | 同上（含 `prefix=`） | 直调 `append_tenant_condition`（20 处） |
+
+新 L0 原语（`meta/core/tenant_sql_guard.py`，逐字搬运原 4 行）：
+
+```python
+def append_tenant_condition(sql, params=None, table=None, tenant_id=None,
+                            data_source=None, column_prefix='') -> Tuple[str, list]:
+    clause, extra = tenant_condition(table, data_source, tenant_id, column_prefix)
+    current = list(params or [])
+    if not clause:
+        return sql, current
+    return '{0} AND {1}'.format(sql, clause), current + extra
+```
+
+不能并入 `apply_tenant_scope` 的两条实测理由：① 需要 `column_prefix`（`sales_order_guard` 7 处 join 别名 `rl.`/`l.`，apply 只能输出裸 `tenant_id`）；② 插入位置不同 —— apply 把谓词插在 `ORDER BY/LIMIT` 之前并「SQL 已含 tenant_id 则跳过」，本形态是末尾追加；实测 2 处 `LIMIT 1` 站点换 apply 会改写 SQL 文本（结果等价但非逐字不变，违反硬约束）。
+
+**验证**
+
+- 四闸门 `问题: 0（ERROR 0）`；白名单自检 `陈旧=0 未登记=0`。
+- `python tools/gen_tenant_tables.py --check --tracked-only` → `OK tenant=443 exempt=7 shared=4`。
+- 定向测试（`test.py --file`）：platform_gates 87（P86/F1）、org 56、data_permission 40、engineering_change 51、sales_order_guard write/reference/line = 36/45/35、purchase_order 73、tenant_paths 17（P13/S4）、tenant_isolation 30、service_guard_base 18（P17/F1）、receipt_service 35、internal_iso 56 —— 其余全绿。
+- 2 条失败均为**既存**、非本次引入：`test_inline_time_real_tree_is_clean`（`payroll_period_service.py now_str@L65`，在途 hcm-payroll 提交，本文件未在本次 diff）；`test_domain_guard_error_defaults`（`details` 期望 `None`、实际 `{}`，来自 `meta/core/bo_error.py` L39 `details or {}`，该文件未在本次 diff）。
+- `meta.services` 全量 import 烟雾：621 模块 / 3 失败（`pii_export_service`、`pii_reveal_request_service`、`task_dependency_service`，均 `HookNotRegistered: state.rule_meta`，需 `meta.server` 启动期注册，与导入路径无关）。
+- 项目无 `ruff.toml` / `pyproject.toml`，pre-commit 仅 `E9` 阻断 + `F821/F401` advisory，`I001` 未强制；仅补了 `batch_selection_policy_service.py` 缺失的空行。
