@@ -46,7 +46,11 @@ from meta.core.pdp.dimensions import (
     SYSTEM_LEVEL_BOS,
 )
 # [P8-B5b-2] 维度引擎走 core 端口，实现在 services 侧、由组合根登记（不反向 import）
-from meta.core.pdp.ports import get_dimension_engine
+from meta.core.pdp.ports import (
+    get_data_permission_service,
+    get_dimension_engine,
+    get_permission_resolver,
+)
 
 if TYPE_CHECKING:
     from meta.core.action_context import ActionContext
@@ -333,14 +337,13 @@ class WriteScopeInterceptor(Interceptor):
             bool: True=Allow, False=Deny, None=PDP 不可用 (fallback)
         """
         try:
-            from meta.services.permission_resolver import PermissionResolver
             ds = getattr(context, 'data_source', None)
             if ds is None:
                 return None
             user = getattr(context, 'user', None) or getattr(context, 'current_user', None)
             if user is None:
                 return None
-            resolver = PermissionResolver(ds)
+            resolver = get_permission_resolver(ds)
             return resolver.check(
                 user=user,
                 action=action,
@@ -374,14 +377,13 @@ class WriteScopeInterceptor(Interceptor):
             True=可读可见 (允许写), False=不可见 (拒绝写), None=PDP 不可用
         """
         try:
-            from meta.services.permission_resolver import PermissionResolver
             ds = getattr(context, 'data_source', None)
             if ds is None:
                 return None
             user = getattr(context, 'user', None) or getattr(context, 'current_user', None)
             if user is None:
                 return None
-            resolver = PermissionResolver(ds)
+            resolver = get_permission_resolver(ds)
             # 读路径 PDP
             return resolver.check(
                 user=user,
@@ -2800,8 +2802,7 @@ class WriteScopeInterceptor(Interceptor):
 
         # [FIX BUG-V050] 检查 0: 显式 data_permissions
         try:
-            from meta.services.data_permission_service import DataPermissionService
-            dpf = DataPermissionService(data_source)
+            dpf = get_data_permission_service(data_source)
             allowed_ids = dpf.get_allowed_resource_ids(user_id, target_bo)
             if allowed_ids and fk_value in allowed_ids:
                 logger.debug(f'[_is_fk_value_in_scope BUG-V050] user={user_id} FK={fk_value} target={target_bo} matched data_permissions')

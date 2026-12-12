@@ -145,6 +145,16 @@ def atomic(data_source): ...
 - 棘轮收缩：`core_services_import_lines` 88 → **79**（-9 行，实测计数复核 = 79）。
 - 验证：`compileall meta/core meta/services` 通过；写范围/数据权限/新旧对比/派生/维度引擎/维度 API **P=232 / F=0 / S=6**；装配与钩子（app_builder / hook_registry / condition_permission / interceptor_phase2_hook）**P=74 / F=0**；`test_layering_contract` **P=29 / F=2**，失败仍为既有 3 条 L3↔L4 边（`fulfillment_action_registrations` / `fulfillment_completion_shadow_service` / `work_order_fulfillment_actions`，均来自并发 `83116745 feat(fulfillment)`），core→services 棘轮用例通过。
 
+**B5b-3 实施记录（2026-12-13）**
+
+- `meta/core/pdp/ports.py` 扩 4 个端口（与 B5b-2 同口径，全部复用 hook_registry、无回退）：
+  `PERMISSION_RESOLVER_HOOK='pdp.permission_resolver'` / `DATA_PERMISSION_SERVICE_HOOK` / `DATA_PERMISSION_FILTER_HOOK` / `HAS_PERMISSION_HOOK`；对应 `get_permission_resolver(ds)` / `get_data_permission_service(ds)` / `get_data_permission_filter(ds)` / `has_permission(user_id, permission)`，Protocol 只声明 core 实际调用的方法（`check` / `get_allowed_resource_ids` + `add_data_permission` / `perm_service` + `apply_filter`）。
+- `meta/services/pdp_ports_impl.py` 增加 4 个延迟解析实现（工厂内 `from meta.services.... import 类`），`wiring.register_pdp_ports()` 导入该模块即一次登记全部 5 个端口，既有 patch（如 `test_interceptors_unit` 对 `meta.services.data_permission_service.DataPermissionService`、数据权限用例对 `meta.services.dimension_scope_engine.DimensionScopeEngine`）继续生效。
+- core 侧 8 行反向 import 改端口：`write_scope_interceptor`（`permission_resolver` ×2 → `get_permission_resolver`，`data_permission_service` ×1 → `get_data_permission_service`）、`data_permission_interceptor`（`permission_resolver` ×1、`data_permission_filter` ×1）、`pdp_mixin`（`permission_resolver` ×1）、`owner_permission_interceptor`（`data_permission_service` ×1）、`association_interceptor`（`permission_service.has_permission` ×1）。
+- 语义逐位保留：各 `try/except` 分支原样（`except Exception → None/False/告警`）；`association_interceptor._has_permission` 的 `except ImportError: return True`（fail-open）改为 `except HookNotRegistered: return True` —— 端口未登记与原先「服务不可导入」同义，仍 fail-open。
+- 棘轮收缩：`core_services_import_lines` 79 → **71**（-8 行，实测计数复核 = 71）；权限维度类反向依赖（`dimension` / `permission_resolver` / `permission_service` / `data_permission_*`）在 `meta/core` 内已为 **0**。
+- 验证：`compileall meta/core meta/services` 通过；关联/所有者自动授权/拦截器单测/数据权限服务与过滤/写范围五组 **P=243 / F=0 / S=7**；分层 + 钩子 + 装配 **P=60 / F=2**（同样只余上述 3 条既知 L3↔L4 红）。
+
 ## 6. 验收
 
 | 项 | 命令 / 断言 |

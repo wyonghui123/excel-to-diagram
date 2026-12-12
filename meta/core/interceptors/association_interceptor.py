@@ -13,6 +13,8 @@ from meta.core.interceptors.base import Interceptor
 from meta.core.models import registry
 from meta.core.validation_messages import ValidationMessageRegistry
 from meta.core.exceptions import ValidationFailedError
+from meta.core.hook_registry import HookNotRegistered
+from meta.core.pdp.ports import has_permission
 
 logger = logging.getLogger(__name__)
 
@@ -140,9 +142,8 @@ class AssociationInterceptor(Interceptor):
 
     def _has_permission(self, user_id, permission: str) -> bool:
         try:
-            from meta.services.permission_service import has_permission
             return has_permission(user_id, permission)
-        except ImportError:
+        except HookNotRegistered:
             return True
 
     def _validate_business_rules(self, context, association_name: str, assoc_meta: dict):

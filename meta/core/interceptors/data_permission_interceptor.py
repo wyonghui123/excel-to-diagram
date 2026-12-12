@@ -7,7 +7,9 @@ from typing import TYPE_CHECKING, List, Dict, Optional
 from meta.core.interceptors.base import Interceptor
 # [P8-B5b-2] 维度引擎走 core 端口，实现在 services 侧、由组合根登记（不反向 import）
 from meta.core.pdp.ports import (
+    get_data_permission_filter,
     get_dimension_engine,
+    get_permission_resolver,
     is_dimension_engine_registered,
 )
 
@@ -195,14 +197,13 @@ class DataPermissionInterceptor(Interceptor):
             bool: True=Allow, False=Deny, None=PDP 不可用 (fallback 到原逻辑)
         """
         try:
-            from meta.services.permission_resolver import PermissionResolver
             ds = getattr(context, 'data_source', None)
             if ds is None:
                 return None
             user = getattr(context, 'user', None) or getattr(context, 'current_user', None)
             if user is None:
                 return None
-            resolver = PermissionResolver(ds)
+            resolver = get_permission_resolver(ds)
             return resolver.check(
                 user=user,
                 action=action,
@@ -987,8 +988,7 @@ class DataPermissionInterceptor(Interceptor):
         if DataPermissionInterceptor._perm_filter is not None:
             return DataPermissionInterceptor._perm_filter
         try:
-            from meta.services.data_permission_filter import DataPermissionFilter
-            DataPermissionInterceptor._perm_filter = DataPermissionFilter(context.data_source)
+            DataPermissionInterceptor._perm_filter = get_data_permission_filter(context.data_source)
             return DataPermissionInterceptor._perm_filter
         except Exception as e:
             logger.warning(f"[DataPermInterceptor] Failed to init DataPermissionFilter: {e}")

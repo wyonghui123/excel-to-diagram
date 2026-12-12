@@ -13,6 +13,8 @@
 import logging
 from typing import Any, Optional
 
+from meta.core.pdp.ports import get_permission_resolver
+
 logger = logging.getLogger(__name__)
 
 
@@ -44,14 +46,13 @@ class PDPMixin:
             True=Allow, False=Deny, None=PDP 不可用 (fallback 到原逻辑)
         """
         try:
-            from meta.services.permission_resolver import PermissionResolver
             ds = self._extract_data_source(context)
             if ds is None:
                 return None
             user = self._extract_user(context)
             if user is None:
                 return None
-            resolver = PermissionResolver(ds)
+            resolver = get_permission_resolver(ds)
             return resolver.check(
                 user=user,
                 action=action,

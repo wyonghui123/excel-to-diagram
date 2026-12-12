@@ -4,6 +4,7 @@ import os
 from typing import TYPE_CHECKING
 
 from meta.core.interceptors.base import Interceptor
+from meta.core.pdp.ports import get_data_permission_service
 
 if TYPE_CHECKING:
     from meta.core.action_context import ActionContext
@@ -87,8 +88,7 @@ class OwnerAutoPermissionInterceptor(Interceptor):
             return
 
         try:
-            from meta.services.data_permission_service import DataPermissionService
-            perm_service = DataPermissionService(context.data_source)
+            perm_service = get_data_permission_service(context.data_source)
             perm_service.add_data_permission(
                 user_id=context.user_id,
                 resource_type=context.object_type,
