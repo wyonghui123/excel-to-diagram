@@ -143,6 +143,33 @@ def is_printable(bo_code: str, type_code: Optional[str] = None) -> bool:
     return any(item['type_code'] == type_code for item in types)
 
 
+def template_target_bo_codes() -> List[str]:
+    """显式声明 `print_templates.enabled` 的 BO（非单据类文档制品模板目标）。
+
+    [HCM P1 T13 2026-12-12] 这类 BO 不是交互式打印接入点（无 numbering/doc_effect），
+    但允许挂 `print_templates` 模板（如 person_document 的证明模板）。
+    白名单只由 YAML 声明派生，不落第二真源。
+    """
+    from meta.core.models import registry
+    result: List[str] = []
+    for bo_id, obj in (registry.get_all() or {}).items():
+        block = getattr(obj, 'print_templates', None) or {}
+        if isinstance(block, dict) and bool(block.get('enabled')):
+            result.append(bo_id)
+    return result
+
+
+def is_template_target(bo_code: str, type_code: Optional[str] = None) -> bool:
+    """模板可挂载目标：经典打印接入点，或显式声明 print_templates.enabled 的 BO。
+
+    声明式目标不校验 type_code（其类型码来自自身注册表，如 person_document_type），
+    避免把类型属性复制进 type_definitions。
+    """
+    if bo_code in template_target_bo_codes():
+        return True
+    return is_printable(bo_code, type_code)
+
+
 def summary_by_bo() -> List[Dict[str, Any]]:
     """按 BO 汇总（取证用）：type_count / has_numbering / has_doc_effect。"""
     groups: Dict[str, Dict[str, Any]] = {}

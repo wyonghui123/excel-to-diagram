@@ -36,6 +36,102 @@ deletion_policy:
   restrict_on: []
   cascade_delete: []
 
+# [HCM P1 T13 2026-12-12] 打印模板挂载声明（spec P1-K18 / Q8）：
+# 证明模板存 print_templates（bo_code=person_document、type_code=person_document_type.code），
+# 复用 print_template_service 的净化/校验/版本/发布；本对象非交互式打印接入点，
+# 故显式声明 enabled 作为模板目标。extra_variables 声明模板只读展示命名空间 cert.*，
+# 与 PII 字段解耦（document_no 等 L4 字段不经 doc.* 进白名单）。
+print_templates:
+  enabled: true
+  extra_variables:
+    cert:
+      label: 证明展示值
+      fields:
+        employee_name:
+          label: 员工姓名
+          type: string
+          readable: true
+        employee_no:
+          label: 工号
+          type: string
+          readable: true
+        employee_no_masked:
+          label: 脱敏证件号
+          type: string
+          readable: true
+        position:
+          label: 岗位
+          type: string
+          readable: true
+        hire_date:
+          label: 入职日期
+          type: date
+          readable: true
+        termination_date:
+          label: 离职日期
+          type: date
+          readable: true
+        document_no:
+          label: 文档编号
+          type: string
+          readable: true
+        issue_date:
+          label: 签发日期
+          type: date
+          readable: true
+        expiry_date:
+          label: 到期日期
+          type: date
+          readable: true
+        issuer_name:
+          label: 签发机构
+          type: string
+          readable: true
+        purpose_label:
+          label: 用途标签
+          type: string
+          readable: true
+        purpose_note:
+          label: 用途补充说明
+          type: string
+          readable: true
+        verify_code:
+          label: 核验码
+          type: string
+          readable: true
+        verify_url:
+          label: 核验链接
+          type: string
+          readable: true
+        qr_svg:
+          label: 核验二维码
+          type: html
+          readable: true
+        period_start:
+          label: 统计起始日
+          type: date
+          readable: true
+        period_end:
+          label: 统计截止日
+          type: date
+          readable: true
+        months:
+          label: 月数
+          type: number
+          readable: true
+        currency:
+          label: 币种
+          type: string
+          readable: true
+        monthly_taxable_amount:
+          label: 月均应税收入
+          type: money
+          readable: true
+        language:
+          label: 语言
+          type: string
+          readable: true
+
 audit:
   enabled: true
   create:

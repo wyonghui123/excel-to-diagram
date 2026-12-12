@@ -186,6 +186,16 @@ class ApplicationBuilder:
         _init_database_service(ds)
         _init_audit_service(ds, db_path)
 
+        # [HCM P1 T13 2026-12-12] 证明模板默认种子：首装写 system scope（幂等，不覆盖租户改动）。
+        # 失败不阻断装配——履约侧缺模板会 fail-closed 报 SELF_CERT_TEMPLATE_MISSING。
+        try:
+            from meta.services.certificate_templates import ensure_default_templates
+            seeded = ensure_default_templates(ds)
+            if seeded:
+                logger.info(f"[AppBuilder] 证明模板默认种子已写入: {seeded} 条")
+        except Exception as exc:  # noqa: BLE001 启动种子失败不阻断
+            logger.warning(f"[AppBuilder] 证明模板默认种子失败: {exc}")
+
         logger.info("[AppBuilder] All services initialized")
         return self
 

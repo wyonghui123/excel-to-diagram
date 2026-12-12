@@ -1416,6 +1416,12 @@ class MetaObject:
     # 空 = 该对象不参与审批注册（新增对象只改 YAML）
     approval: Dict[str, Any] = field(default_factory=dict)
 
+    # [HCM P1 T13 2026-12-12] 打印模板挂载声明：
+    # `print_templates.enabled=true` 让非单据类 BO（如 person_document）也可作为
+    # `print_templates` 的模板目标；`extra_variables` 声明只读展示命名空间（如 cert.*），
+    # 由 print_template_service.derive_variables 并入变量白名单。
+    print_templates: Dict[str, Any] = field(default_factory=dict)
+
     # [S8 Wave D FR-8 2026-11-10] 行来源策略：document_role → 允许的行来源种类；
     # 空 = 不校验（向后兼容）；内核按角色 fail-closed 读取
     line_source_policy: Dict[str, List[str]] = field(default_factory=dict)

@@ -203,7 +203,13 @@ def _resolve(path: str, data: Dict[str, Any],
     if head == data.get('root', 'doc'):
         return (data.get('doc') or {}).get(tail)
     row = scope.get(head)
-    return row.get(tail) if row is not None else None
+    if row is not None:
+        return row.get(tail)
+    # [HCM P1 T13] 额外只读命名空间（如 cert.*）：由 derive_variables 声明、渲染期注入
+    extra = data.get(head)
+    if isinstance(extra, dict):
+        return extra.get(tail)
+    return None
 
 
 def _field_type(path: str, variables: Dict[str, Any],
@@ -220,6 +226,9 @@ def _field_type(path: str, variables: Dict[str, Any],
     for key, collection in (variables.get('collections') or {}).items():
         if key == head or collection.get('inner_alias') == head:
             return ((collection.get('fields') or {}).get(tail) or {}).get('type', '')
+    # [HCM P1 T13] 额外只读命名空间（cert.*）的类型：决定金额格式化与 html 原样输出
+    extra = (variables.get('extra') or {}).get(head) or {}
+    return ((extra.get('fields') or {}).get(tail) or {}).get('type', '')
     return ''
 
 
@@ -233,7 +242,13 @@ def _render_nodes(nodes: Sequence[Tuple], data: Dict[str, Any],
         elif kind == 'var':
             path = node[1]
             value = _resolve(path, data, scope)
-            out.append(html_lib.escape(format_value(value, _field_type(path, variables, scope))))
+            field_type = _field_type(path, variables, scope)
+            formatted = format_value(value, field_type)
+            # [HCM P1 T13] html 类型变量由服务端生成（如二维码内联 SVG），原样输出不转义
+            if str(field_type).strip().lower() == 'html':
+                out.append(formatted)
+            else:
+                out.append(html_lib.escape(formatted))
         elif kind == 'if':
             path, then_nodes, else_nodes = node[1], node[2], node[3]
             branch = then_nodes if _truthy(_resolve(path, data, scope)) else else_nodes

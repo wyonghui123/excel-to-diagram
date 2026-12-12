@@ -3978,6 +3978,9 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
         org_scope=data.get("org_scope") or {},
         # [Rule Convergence M1 2026-11-07] 单据编号声明
         numbering=data.get("numbering") or {},
+        # [HCM P1 T13 2026-12-12] 打印模板挂载声明（print_capability / print_template_service 消费）
+        print_templates=(data.get("print_templates")
+                         if isinstance(data.get("print_templates"), dict) else {}),
         # [Rule Convergence M2 2026-11-07] 审批对象注册声明
         approval=data.get("approval") or {},
         # [S8 Wave D FR-8 2026-11-10] 行来源策略（document_role → 允许来源种类）

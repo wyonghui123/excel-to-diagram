@@ -119,11 +119,27 @@ def _resolve_field_set(obj: Any, field_set: str) -> Any:
     return resolved
 
 
-def derive_variables(bo_code: str, field_set: Optional[str] = None) -> Dict[str, Any]:
+def _declared_extra_variables(obj: Any) -> Dict[str, Any]:
+    """BO YAML `print_templates.extra_variables` 声明的只读展示命名空间。
+
+    声明式而非调用参数：发布 / mark_stale 的即时派生也必须能复现同一白名单，
+    否则 cert.* 模板会被误判为漂移。
+    """
+    block = getattr(obj, 'print_templates', None) or {}
+    if not isinstance(block, dict):
+        return {}
+    extras = block.get('extra_variables')
+    return dict(extras) if isinstance(extras, dict) else {}
+
+
+def derive_variables(bo_code: str, field_set: Optional[str] = None,
+                     extra_fields: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """派生单打印接入点的变量白名单（不落库、无时间戳，便于漂移比对）。
 
     field_set 传入时只收窄根对象 fields 候选（collections 与签名不变）；
     不传时与改造前逐字段一致。
+    extra_fields 为显式追加的只读展示命名空间（别名 → {label, fields}），
+    与 BO YAML `print_templates.extra_variables` 合并（同名别名后者覆盖）。
     """
     obj = _meta_object(bo_code)
     if obj is None:
@@ -157,6 +173,11 @@ def derive_variables(bo_code: str, field_set: Optional[str] = None) -> Dict[str,
             'inner_alias': _singular(child_code),
             'fields': _field_map(child_obj),
         }
+    extra = _declared_extra_variables(obj)
+    if extra_fields:
+        extra.update(extra_fields)
+    if extra:
+        variables['extra'] = extra
     return variables
 
 
@@ -173,6 +194,11 @@ def variables_signature(variables: Dict[str, Any]) -> str:
                            for fk, fv in (v.get('fields') or {}).items()},
             }
             for k, v in (variables.get('collections') or {}).items()
+        },
+        'extra': {
+            k: {fk: [fv.get('type'), fv.get('readable')]
+                for fk, fv in (v.get('fields') or {}).items()}
+            for k, v in (variables.get('extra') or {}).items()
         },
     }
     return json.dumps(compact, sort_keys=True, ensure_ascii=False)
@@ -241,6 +267,9 @@ def _check_path(path: str, variables: Dict[str, Any],
     elif loop_ctx and head in loop_ctx:
         collection = (variables.get('collections') or {}).get(loop_ctx[0]) or {}
         fields = collection.get('fields') or {}
+    elif head in (variables.get('extra') or {}):
+        # [HCM P1 T13] 只读展示命名空间（如 cert.*）：白名单来自 BO YAML 声明
+        fields = ((variables.get('extra') or {}).get(head) or {}).get('fields') or {}
     else:
         _add(errors, 'unknown_variable',
              '未声明的别名 %s（根别名 %s，循环别名 %s）'
@@ -341,11 +370,12 @@ def _load_variables(row: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _assert_printable(bo_code: str, type_code: str) -> None:
-    from meta.services.print_capability import is_printable
-    if not is_printable(bo_code, type_code or None):
+    from meta.services.print_capability import is_template_target
+    if not is_template_target(bo_code, type_code or None):
         raise PrintTemplateError(
             'bo_not_printable',
-            '接入点不可打印: %s/%s（须为 header 类型且 BO 具备 numbering 或 doc_effect）'
+            '模板目标不可用: %s/%s（须为 header 类型且 BO 具备 numbering 或 doc_effect，'
+            '或在 YAML 显式声明 print_templates.enabled）'
             % (bo_code, type_code or '*'), 400)
 
 

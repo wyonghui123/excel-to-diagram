@@ -81,6 +81,9 @@ _BO_KEYS = frozenset({
     "dimension_profiles",
     # [M1-04 2026-11-16] 附件目标声明式白名单（D-PC-10）
     "attachment",
+    # [HCM P1 T13 2026-12-12] 打印模板挂载声明（print_capability 消费）：
+    # `enabled` + `extra_variables`（只读展示命名空间，如 cert.*）
+    "print_templates",
     # [FR-003 阶段 A] 种子声明（类型/编号等初始数据，由种子生成器消费）
     "seeds",
     # [DP-02 2026-11-22] 默认值推导声明（defaults_resolver 消费）

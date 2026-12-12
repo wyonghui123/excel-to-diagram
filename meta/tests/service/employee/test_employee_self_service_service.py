@@ -606,13 +606,22 @@ class ConnAdapter:
 def request_env(tmp_path, monkeypatch):
     from meta.core.models import registry
     from meta.core.yaml_loader import get_yaml_schema_dir, register_from_directory
+    from meta.migrations import v274__print_platform as v274
+    from meta.migrations import v321__print_template_field_set as v321
     from meta.services import attachment_storage
+    from meta.services import print_repository as print_repo
     from meta.services.approval_task_service import ApprovalTaskService
+    from meta.services.certificate_templates import ensure_default_templates
 
     if not registry._initialized:
         register_from_directory(get_yaml_schema_dir())
 
-    conn = sqlite3.connect(str(tmp_path / 'request.db'))
+    db_path = tmp_path / 'request.db'
+    # [P1-T13] 证明模板真源 = print_templates（平台迁移建表）
+    assert v274.migrate(db_path) is True
+    # v321 补 field_set 列（v274 建表后 template 行含该列）
+    assert v321.migrate(db_path) is True
+    conn = sqlite3.connect(str(db_path))
     for ddl in _SCHEMA + _REQUEST_SCHEMA:
         conn.execute(ddl)
     conn.commit()
@@ -624,7 +633,11 @@ def request_env(tmp_path, monkeypatch):
     attachment_storage.reset()
     ds = ConnAdapter(conn)
     ctx = resolve_self_context(conn, 1)
+    print_repo.init_print_repository(ds)
+    # 首装种子：draft → publish（幂等，重复调用不新增）
+    ensure_default_templates(ds)
     yield ds, conn, ctx
+    print_repo.init_print_repository(None)
     conn.close()
 
 
@@ -1190,8 +1203,8 @@ def test_fulfill_employment_certificate_writes_snapshot(request_env, monkeypatch
     assert doc['status'] == 'active'
     # 核验码：Crockford Base32 16 位
     assert len(doc['verify_code']) == 16
-    # 快照列（K23）：resolved 模板键含语言
-    assert doc['template_code'] == 'employment_certificate.v1.zh'
+    # 快照列（K23）：模板键 + 版本号（code@version），来自已发布 print_templates
+    assert doc['template_code'] == 'employment_certificate.v1.zh@1'
     assert doc['source_request_id'] == submitted['request_id']
     assert doc['issued_for_purpose'] == 'employment'
     # K21：证明类只写 source_request_id，result_ref 必须为 NULL
@@ -1304,8 +1317,113 @@ def test_fulfill_certificate_refuses_without_verify_base_url(
 
 
 # ---------------------------------------------------------------------------
-# T9: 资质续期履约与读取面（§4.5 / §4.2）
+# T13: 证明模板入库接线（P1-K18 / Q8）
 # ---------------------------------------------------------------------------
+
+def _submit_employment_and_approve(ds, conn, ctx):
+    submitted = submit_request(
+        ds, ctx, 'HR_EMPLOYMENT_CERT', {'purpose': 'employment'})
+    _approve_request(conn, submitted['request_id'])
+    return submitted
+
+
+def _employment_template():
+    from meta.services import print_repository as print_repo
+
+    return print_repo.find_template(
+        'person_document', 'employment_certificate', 'employment_certificate.v1.zh')
+
+
+def test_default_templates_seed_is_idempotent(request_env):
+    from meta.services.certificate_templates import ensure_default_templates
+
+    ds, conn, _ctx = request_env
+    before = conn.execute(
+        'SELECT COUNT(*) FROM print_templates').fetchone()[0]
+    # 夹具已首装 6 条（3 类型 × 中英）；重复调用不新增、不覆盖
+    assert ensure_default_templates(ds) == 0
+    assert conn.execute(
+        'SELECT COUNT(*) FROM print_templates').fetchone()[0] == before
+    row = _employment_template()
+    assert row['status'] == 'active'
+    assert row['scope_type'] == 'system'
+
+
+def test_fulfill_certificate_uses_latest_published_version(
+        request_env, monkeypatch):
+    from meta.services import employee_self_service_service as ess
+    from meta.services import print_template_service as template_service
+
+    ds, conn, ctx = request_env
+    _seed_org(conn)
+    _cert_env(conn, name='在职证明', number_prefix='EC', validity_months=1,
+              template_code='employment_certificate.v1')
+    monkeypatch.setattr(
+        ess, '_verify_base_url', lambda _ds: 'https://hr.example.com')
+
+    active = _employment_template()
+    draft = template_service.create_version(int(active['id']))
+    template_service.update_draft(
+        int(draft['id']), draft['name'],
+        str(draft['html']).replace('在职证明', '在职证明（第二版）'),
+        css=str(draft['css'] or ''))
+    template_service.publish_template(int(draft['id']))
+
+    submitted = _submit_employment_and_approve(ds, conn, ctx)
+    fulfill_request(ds, submitted['request_id'], approved_at=date(2026, 1, 31))
+
+    doc = _documents(conn)[0]
+    # 快照记 code@version，可追溯所用版本
+    assert doc['template_code'] == 'employment_certificate.v1.zh@2'
+    text = _artifact(doc['document_ref']).decode('utf-8')
+    assert '在职证明（第二版）' in text
+
+
+def test_fulfill_certificate_missing_template_fails_closed(
+        request_env, monkeypatch):
+    from meta.services import employee_self_service_service as ess
+
+    ds, conn, ctx = request_env
+    _seed_org(conn)
+    _cert_env(conn, name='在职证明', number_prefix='EC', validity_months=1,
+              template_code='employment_certificate.v1')
+    monkeypatch.setattr(
+        ess, '_verify_base_url', lambda _ds: 'https://hr.example.com')
+    conn.execute(
+        "DELETE FROM print_templates WHERE bo_code = 'person_document' "
+        "AND type_code = 'employment_certificate'")
+    conn.commit()
+
+    submitted = _submit_employment_and_approve(ds, conn, ctx)
+    with pytest.raises(SelfServiceError) as exc:
+        fulfill_request(ds, submitted['request_id'], approved_at=date(2026, 1, 31))
+
+    assert exc.value.code == 'SELF_CERT_TEMPLATE_MISSING'
+    assert conn.execute(
+        'SELECT COUNT(*) FROM person_documents').fetchone()[0] == 0
+
+
+def test_fulfill_certificate_refuses_unpublished_draft(
+        request_env, monkeypatch):
+    from meta.services import employee_self_service_service as ess
+    from meta.services import print_template_service as template_service
+
+    ds, conn, ctx = request_env
+    _seed_org(conn)
+    _cert_env(conn, name='在职证明', number_prefix='EC', validity_months=1,
+              template_code='employment_certificate.v1')
+    monkeypatch.setattr(
+        ess, '_verify_base_url', lambda _ds: 'https://hr.example.com')
+    # 新版本仅 draft：最高版本未发布即 fail-closed，不回退旧版本
+    template_service.create_version(int(_employment_template()['id']))
+
+    submitted = _submit_employment_and_approve(ds, conn, ctx)
+    with pytest.raises(SelfServiceError) as exc:
+        fulfill_request(ds, submitted['request_id'], approved_at=date(2026, 1, 31))
+
+    assert exc.value.code == 'SELF_CERT_TEMPLATE_MISSING'
+    assert conn.execute(
+        'SELECT COUNT(*) FROM person_documents').fetchone()[0] == 0
 
 _RENEWAL_SCHEMA = {
     'version': 1,
@@ -1708,7 +1826,8 @@ def test_income_amount_rendered_but_never_persisted(request_env, monkeypatch):
     doc = _documents(conn)[0]
     assert doc['document_type_code'] == 'income_certificate'
     text = _artifact(doc['document_ref']).decode('utf-8')
-    assert 'CNY 20000.00' in text
+    # 金额由渲染层按 money 类型格式化（千分位两位小数），且不落库
+    assert 'CNY 20,000.00' in text
     assert '共 3 个月' in text
     # 金额不落库：payload 与 person_documents 均不含金额字段
     columns = {row[1] for row in conn.execute(

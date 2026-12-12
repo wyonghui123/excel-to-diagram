@@ -442,3 +442,61 @@ def test_create_draft_defaults_scope_id_to_current_tenant(tenant_ds):
     row = created['template']
     assert row['scope_id'] == '2'
     assert row['tenant_id'] == 2
+
+
+# ----------------------------------------------------------------------
+# HCM P1 T13：非单据类模板目标（person_document）+ extra 只读命名空间
+# ----------------------------------------------------------------------
+def test_person_document_declares_extra_cert_namespace():
+    if not registry.list_objects():
+        register_from_directory(get_yaml_schema_dir())
+    variables = svc.derive_variables('person_document')
+    cert = (variables.get('extra') or {}).get('cert') or {}
+    fields = cert.get('fields') or {}
+    # 二维码为服务端内联 SVG：声明 html 以跳过渲染期转义
+    assert fields['qr_svg']['type'] == 'html'
+    # 金额类型决定渲染层千分位口径
+    assert fields['monthly_taxable_amount']['type'] == 'money'
+
+
+def test_validate_template_accepts_declared_cert_paths():
+    if not registry.list_objects():
+        register_from_directory(get_yaml_schema_dir())
+    variables = svc.derive_variables('person_document')
+    errors, _ = svc.validate_template(
+        '<p>{{ cert.employee_name }}{{ cert.qr_svg }}</p>', variables)
+    assert errors == []
+
+
+def test_validate_template_rejects_undeclared_cert_path():
+    if not registry.list_objects():
+        register_from_directory(get_yaml_schema_dir())
+    variables = svc.derive_variables('person_document')
+    errors, _ = svc.validate_template('<p>{{ cert.unknown_x }}</p>', variables)
+    assert [item['code'] for item in errors] == ['unknown_variable']
+
+
+def test_person_document_is_template_target(ds):
+    created = svc.create_draft(
+        'person_document', 't_employment', '在职证明',
+        '<p>{{ cert.employee_name }}</p>', type_code='employment_certificate')
+    assert created['errors'] == []
+    assert created['template']['bo_code'] == 'person_document'
+    assert created['template']['status'] == 'draft'
+
+
+def test_render_keeps_html_variable_raw_and_formats_money():
+    if not registry.list_objects():
+        register_from_directory(get_yaml_schema_dir())
+    from meta.services.print_renderer import render_template
+
+    variables = svc.derive_variables('person_document')
+    html = '<p>{{ cert.qr_svg }}</p><p>{{ cert.monthly_taxable_amount }}</p>'
+    rendered = render_template(html, {
+        'root': 'doc', 'doc': {}, 'collections': {}, 'tenant': {},
+        'cert': {'qr_svg': '<svg><circle r="1"/></svg>',
+                 'monthly_taxable_amount': '20000'},
+    }, variables=variables)
+    assert '<svg><circle r="1"/></svg>' in rendered
+    assert '20,000.00' in rendered
+

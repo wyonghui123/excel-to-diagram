@@ -1157,15 +1157,6 @@ def _scoped_employee_identity(ds, party_id: int) -> tuple:
 _CERT_LANGUAGES = ('zh', 'en')
 _VERIFY_CODE_ATTEMPTS = 3
 
-_CERTIFICATE_CSS = """
-.certificate { font-family: "Songti SC", "SimSun", serif; line-height: 1.9; }
-.certificate h1 { text-align: center; font-size: 22pt; letter-spacing: 4px; }
-.certificate .issuer { text-align: right; margin-top: 36px; }
-.certificate .issue-date, .certificate .document-no { font-size: 10pt; }
-.certificate .verify { margin-top: 24px; text-align: center; font-size: 9pt; }
-.certificate .verify svg { width: 96px; height: 96px; }
-"""
-
 
 def _cert_subject(ds, party_id: int) -> Dict[str, Any]:
     """证明抬头取数：姓名 / 工号 / 职位 / 入离职日期 / 雇主 org。"""
@@ -1264,6 +1255,23 @@ def _unique_verify_code(ds) -> str:
     raise _error('核验码生成冲突', 'SELF_VERIFY_CODE_CONFLICT', 500)
 
 
+def _template_variables(template: Dict[str, Any]) -> Dict[str, Any]:
+    """读取模板发布时冻结的变量白名单（print_templates.variables_json）。
+
+    用于渲染期的类型解析（金额格式化、html 原样输出）；缺失即按空白名单渲染，
+    不影响文本取值——白名单的严格校验发生在发布阶段。
+    """
+    raw = template.get('variables_json')
+    if isinstance(raw, dict):
+        return raw
+    if not raw:
+        return {}
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError):
+        return {}
+
+
 def _statement_value(statement: Any, key: str) -> Any:
     if statement is None:
         return None
@@ -1302,12 +1310,14 @@ def _fulfill_certificate(ds, request: Dict[str, Any], line_id: int,
                          storage=None) -> int:
     """证明履约（§4.4）：幂等 → 快照 → 渲染 → 存文件 → 写 person_documents。"""
     from meta.core.document_qr import svg_for_url
+    from meta.services import print_repository as print_repo
     from meta.services.attachment_storage import get_storage, max_file_bytes
-    from meta.services.certificate_templates import render_body
+    from meta.services.certificate_templates import (
+        CERTIFICATE_CSS, template_code_for)
     from meta.services.document_seal import get_seal_provider
     from meta.services.person_document_type_registry import (
         DocumentTypeUnavailable, get_document_type)
-    from meta.services.print_renderer import build_document
+    from meta.services.print_renderer import build_document, render_template
 
     request_id = int(request['id'])
     existing = _scoped_one(
@@ -1349,7 +1359,13 @@ def _fulfill_certificate(ds, request: Dict[str, Any], line_id: int,
     language = str(payload.get('language') or 'zh').strip().lower()
     if language not in _CERT_LANGUAGES:
         language = 'zh'
-    resolved = '%s.%s' % (spec.template_code, language)
+    template_code = template_code_for(spec.template_code, language)
+    # [P1-K18] 模板真源 = print_templates 已发布版本；缺失/未发布一律 fail-closed
+    template = print_repo.find_template(
+        'person_document', document_type_code, template_code)
+    if not template or str(template.get('status') or '') != 'active':
+        raise _error('证明模板缺失或未发布: %s' % template_code,
+                     'SELF_CERT_TEMPLATE_MISSING', 500)
 
     values: Dict[str, Any] = {
         'employee_name': subject.get('name') or '',
@@ -1379,13 +1395,21 @@ def _fulfill_certificate(ds, request: Dict[str, Any], line_id: int,
         })
 
     try:
-        body_html = render_body(resolved, values)
+        body_html = render_template(
+            str(template.get('html') or ''),
+            {'root': 'doc', 'doc': {}, 'cert': values,
+             'collections': {}, 'tenant': {}},
+            variables=_template_variables(template))
     except KeyError as exc:
         raise _error(str(exc), 'SELF_CERT_TEMPLATE_MISSING', 500)
     watermark = ' · '.join(part for part in (
         subject.get('name'), issue_date.isoformat(), purpose_label) if part)
     html = build_document(body_html, title=spec.name,
-                          watermark_custom=watermark, css=_CERTIFICATE_CSS)
+                          watermark_custom=watermark,
+                          css=str(template.get('css') or CERTIFICATE_CSS),
+                          paper_size=str(template.get('paper_size') or 'A4'),
+                          orientation=str(template.get('orientation')
+                                          or 'portrait'))
     issuer_org_id = int(subject.get('org_id') or 0)
     sealed = get_seal_provider(ds).apply(
         html.encode('utf-8'), document_no=document_no,
@@ -1406,7 +1430,7 @@ def _fulfill_certificate(ds, request: Dict[str, Any], line_id: int,
         'status': 'active',
         'is_sensitive': 0,
         'verify_code': verify_code,
-        'template_code': resolved,
+        'template_code': '%s@%s' % (template.get('code'), template.get('version')),
         'source_request_id': request_id,
         'issued_for_purpose': purpose_code,
         'created_at': now,
