@@ -110,6 +110,7 @@ CREATE TABLE IF NOT EXISTS absence_requests (
     end_at DATETIME NOT NULL,
     total_quantity REAL NOT NULL,
     unit VARCHAR(16) NOT NULL CHECK (unit IN ('DAY', 'HOUR')),
+    reason_id INTEGER,
     reason VARCHAR(500),
     approver_id INTEGER,
     approved_at DATETIME,
@@ -122,6 +123,7 @@ CREATE TABLE IF NOT EXISTS absence_requests (
     FOREIGN KEY (employee_id) REFERENCES employees(id),
     FOREIGN KEY (absence_type_id) REFERENCES absence_types(id),
     FOREIGN KEY (plan_id) REFERENCES absence_plans(id),
+    FOREIGN KEY (reason_id) REFERENCES absence_reasons(id),
     FOREIGN KEY (approver_id) REFERENCES employees(id),
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
@@ -144,6 +146,26 @@ CREATE TABLE IF NOT EXISTS absence_request_days (
     uid TEXT(40),
     FOREIGN KEY (request_id) REFERENCES absence_requests(id),
     FOREIGN KEY (schedule_id) REFERENCES attendance_schedules(id),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
+-- 请假原因: 请假原因字典（按假期类型归类的二级原因，供请假申请选择）
+CREATE TABLE IF NOT EXISTS absence_reasons (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    absence_type_id INTEGER,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    org_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (absence_type_id) REFERENCES absence_types(id),
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
@@ -11116,6 +11138,7 @@ CREATE INDEX IF NOT EXISTS idx_absence_requests_org_id ON absence_requests(org_i
 CREATE INDEX IF NOT EXISTS idx_absence_requests_employee ON absence_requests(employee_id)
 CREATE INDEX IF NOT EXISTS idx_absence_requests_status ON absence_requests(status)
 CREATE INDEX IF NOT EXISTS idx_absence_requests_start_at ON absence_requests(start_at)
+CREATE INDEX IF NOT EXISTS idx_absence_requests_reason ON absence_requests(reason_id)
 CREATE INDEX IF NOT EXISTS idx_absence_requests_tenant ON absence_requests(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_requests_uid ON absence_requests(uid)
 
@@ -11126,6 +11149,15 @@ CREATE INDEX IF NOT EXISTS idx_absence_request_days_work_date ON absence_request
 CREATE INDEX IF NOT EXISTS idx_absence_request_days_schedule ON absence_request_days(schedule_id)
 CREATE INDEX IF NOT EXISTS idx_absence_request_days_tenant ON absence_request_days(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_request_days_uid ON absence_request_days(uid)
+
+-- Indexes for 请假原因
+CREATE INDEX IF NOT EXISTS idx_absence_reasons_org_id ON absence_reasons(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_absence_reasons_code ON absence_reasons(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_absence_reasons_type ON absence_reasons(absence_type_id, sort_order)
+CREATE INDEX IF NOT EXISTS idx_absence_reasons_status ON absence_reasons(status)
+CREATE INDEX IF NOT EXISTS idx_absence_reasons_name ON absence_reasons(name)
+CREATE INDEX IF NOT EXISTS idx_absence_reasons_tenant ON absence_reasons(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_reasons_uid ON absence_reasons(uid)
 
 -- Indexes for 假期类型
 CREATE INDEX IF NOT EXISTS idx_absence_types_org_id ON absence_types(org_id)

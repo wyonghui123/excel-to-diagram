@@ -25,6 +25,7 @@ from meta.services.absence_calc_service import (
     on_request_approved,
     on_request_cancelled,
 )
+from meta.services.absence_reason_service import validate_reason_reference
 from meta.services.attendance_overtime_service import (
     RECORD_CONFIRMED,
     confirm_overtime,
@@ -57,6 +58,24 @@ STATUS_CANCELLED = 'CANCELLED'
 # 请假申请
 # ---------------------------------------------------------------------------
 
+def _validate_reason(conn: sqlite3.Connection, tenant_id: int,
+                     request_id: int) -> None:
+    """提交前校验 reason_id 引用（字典存在 / 未停用 / 类型一致）。
+
+    依据 spec-hcm-attendance-residuals-2026-12-11.md §1.7 SSOT-3：校验只发生在
+    提交动作，不落 reason_valid 字段。
+    """
+    row = conn.execute(
+        'SELECT reason_id, absence_type_id FROM {0} '
+        'WHERE tenant_id=? AND id=?'.format(ABSENCE_TABLE),
+        (tenant_id, request_id),
+    ).fetchone()
+    if not row:
+        return
+    reason_id, absence_type_id = row[0], row[1]
+    validate_reason_reference(conn, tenant_id, reason_id, absence_type_id)
+
+
 def submit_absence_request(
     conn: sqlite3.Connection,
     tenant_id: int,
@@ -70,6 +89,7 @@ def submit_absence_request(
     return apply_request_transition(
         conn, ABSENCE_TABLE, tenant_id, request_id,
         (STATUS_DRAFT,), STATUS_SUBMITTED,
+        pre_check=lambda c: _validate_reason(c, tenant_id, request_id),
         not_found_code='ABSENCE_REQUEST_NOT_FOUND',
         invalid_state_code='ABSENCE_REQUEST_STATE_INVALID',
     )

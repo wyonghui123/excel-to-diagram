@@ -59,6 +59,7 @@ CREATE TABLE absence_requests (
     absence_type_id INTEGER NOT NULL,
     total_quantity REAL NOT NULL DEFAULT 0,
     unit VARCHAR(16) NOT NULL DEFAULT 'DAY',
+    reason_id INTEGER,
     status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
     approver_id INTEGER,
     approved_at DATETIME,

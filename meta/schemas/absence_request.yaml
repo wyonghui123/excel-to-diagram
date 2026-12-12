@@ -277,15 +277,59 @@ fields:
       fieldGroup: 数量
       fieldGroupPosition: 70
 
+  - id: reason_id
+    name: 请假原因
+    type: integer
+    db_column: reason_id
+    nullable: true
+    description: 请假原因字典引用（分类事实；空 = 历史数据或未选）
+    semantics:
+      meaning: 请假原因引用
+      display:
+        type: association
+        target_type: absence_reason
+        display_field: name
+        placeholder: "未选择"
+    value_help:
+      source:
+        type: bo
+        target_bo: absence_reason
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 原因编码
+            width: 140
+          - field: name
+            label: 原因名称
+            width: 220
+    ui:
+      widget: select
+      relation: absence_reason
+      clearable: true
+      fieldGroup: 数量
+      fieldGroupPosition: 75
+      hidden_in_list: true
+
   - id: reason
-    name: 请假事由
+    name: 请假事由备注
     type: string
     db_column: reason
     nullable: true
     max_length: 500
-    description: 请假事由
+    description: 请假事由自由备注（不参与分类统计，分类以 reason_id 为准）
     semantics:
-      meaning: 请假事由
+      meaning: 请假事由自由备注
     ui:
       widget: textarea
       fieldGroup: 数量
@@ -466,6 +510,8 @@ indexes:
     name: idx_absence_requests_status
   - fields: [start_at]
     name: idx_absence_requests_start_at
+  - fields: [reason_id]
+    name: idx_absence_requests_reason
 
 relations:
   - id: absence_request_to_employee
@@ -492,6 +538,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 假期计划引用（可空；真外键）
+  - id: absence_request_to_reason
+    name: 请假原因
+    type: reference
+    target: absence_reason
+    source_field: reason_id
+    target_field: id
+    cardinality: N:1
+    description: 请假原因字典引用（可空；历史数据为空）
   - id: absence_request_to_approver
     name: 审批人
     type: reference
@@ -588,7 +642,7 @@ ui_view_config:
       - title: 数量
         columns:
           - fields: [total_quantity, unit]
-          - fields: [reason]
+          - fields: [reason_id, reason]
       - title: 审批
         columns:
           - fields: [status, approver_id]
@@ -601,7 +655,7 @@ ui_view_config:
         label: 基本信息
         type: fields
         fields: [employee_id, absence_type_id, plan_id, start_at, end_at,
-                 total_quantity, unit, reason, org_id]
+                 total_quantity, unit, reason_id, reason, org_id]
       - id: approval
         label: 审批
         type: fields

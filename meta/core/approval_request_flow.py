@@ -17,6 +17,8 @@
   · `on_success(conn, previous_status)` 仅在 CAS 成功后执行，返回值并入结果；
   · `on_already_applied(conn)` 仅在目标状态已达成时执行，用于回读业务字段
     （如补签的 punch_record_id），返回值并入结果；
+  · `pre_check(conn)` 仅在来源态合法、CAS 之前执行，异常即中止推进；
+    用于单据级引用校验（如请假原因字典），不参与幂等分支（重复提交不重复校验）；
   · 结果最小形状 `{<id_field>, 'new_status', 'already_applied'}`。
 """
 
@@ -70,6 +72,7 @@ def apply(
                                   Optional[Dict[str, Any]]]] = None,
     on_already_applied: Optional[Callable[[sqlite3.Connection],
                                           Optional[Dict[str, Any]]]] = None,
+    pre_check: Optional[Callable[[sqlite3.Connection], None]] = None,
     not_found_code: str = DEFAULT_NOT_FOUND_CODE,
     invalid_state_code: str = DEFAULT_INVALID_STATE_CODE,
     forbidden: Optional[Dict[str, str]] = None,
@@ -87,6 +90,7 @@ def apply(
         extra_params: `extra_set` 中占位符的参数，按出现顺序。
         on_success: CAS 成功后的业务回写，入参为连接与推进前状态。
         on_already_applied: 目标状态已达成时的补充读数。
+        pre_check: 来源态合法后、CAS 前的单据级校验；抛错即中止（同事务回滚）。
         not_found_code: 不存在（含跨租户）时的错误码。
         invalid_state_code: 来源状态非法时的错误码。
         forbidden: 领域禁止态 → 完整错误文案，如
@@ -106,6 +110,9 @@ def apply(
         raise ValueError(forbidden[current])
     if current not in tuple(from_statuses):
         raise _invalid_state(invalid_state_code, current)
+
+    if pre_check is not None:
+        pre_check(conn)
 
     assignments = ['status=?', "updated_at=datetime('now')"]
     assignments.extend(extra_set)
