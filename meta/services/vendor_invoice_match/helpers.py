@@ -79,11 +79,8 @@ from meta.services.control_parameter_service import ControlParameterResolver
 
 from meta.services.document_text_normalize import normalize_supplier_invoice_no
 
-from meta.services.sales_order_amount_service import (
-    SalesOrderAmountError,
-    _round_tax,
-    _truthy,
-)
+from meta.core.amount_errors import SalesOrderAmountError
+from meta.core.amount_writer import _round_tax, _truthy
 from meta.core.metadata_resolver import MetadataResolver
 
 logger = logging.getLogger(__name__)

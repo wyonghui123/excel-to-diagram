@@ -13,6 +13,7 @@
 import logging
 from typing import Any, Dict, List, Optional
 
+from meta.core.amount_writer import AmountWriter, _as_float
 from meta.core.doc_flow_schema import DOC_FLOW_CONSUMED_VIEW, POOL_BILLING
 from meta.core.exceptions import StateMachineViolationError
 from meta.core.field_freeze import assert_unlocked, policies_for
@@ -22,7 +23,6 @@ from meta.core.org_scope import has_org_function, legal_entity_of
 from meta.core.service_guard_base import DomainGuardError, ServiceGuard
 from meta.core.state_machine_guard import check_declared_state_transition
 from meta.core.tolerance import ToleranceResolver
-from meta.services.sales_order_amount_service import SalesOrderAmountService, _as_float
 from meta.services.state_rule_meta import get_meta_object
 from meta.core.guard_support import is_blank as _is_blank, as_status as _status
 from meta.core.coercion import as_float, now_str
@@ -86,8 +86,8 @@ def _changed(data: Dict[str, Any], old: Dict[str, Any], field: str) -> bool:
     return data.get(field) != old.get(field)
 
 
-class _PurchaseOrderAmountService(SalesOrderAmountService):
-    """金额算术复用 SO 服务，只换四张表的加载 / 写回。"""
+class _PurchaseOrderAmountService(AmountWriter):
+    """金额算术复用 core 骨架，只换四张表的加载 / 写回。"""
 
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         return LineItems(self.ds, 'purchase_order').load_one(

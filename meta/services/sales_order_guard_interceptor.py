@@ -21,6 +21,7 @@ PersistenceInterceptor 95 之前）：
 import logging
 from typing import TYPE_CHECKING
 
+from meta.core.amount_errors import SalesOrderAmountError
 from meta.core.interceptors.base import Interceptor
 from meta.core.feature_flags import is_enabled
 from meta.services.document_approval_gate import (
@@ -33,7 +34,6 @@ from meta.services.sales_contract_guard_service import (
     SalesContractGuardService,
 )
 from meta.services.sales_order_amount_service import (
-    SalesOrderAmountError,
     SalesOrderAmountService,
 )
 from meta.services.sales_order_fulfillment_service import (

@@ -2,24 +2,19 @@
 
 依据: docs/specs/spec-sales-quotation-object-model-2026-11-17.md v1.4 §6.3
 
-做法: 复用 `SalesOrderAmountService` 的算术内核（`compute_line_amounts`），
-只覆写加载 / 汇总 / 写回四个钩子，把表名切到报价行 / 报价头。
-禁止复制公式或新建平行金额服务。
+做法: 复用 `meta.core.amount_writer.AmountWriter` 的流程与算术内核
+（`compute_line_amounts`），只覆写加载 / 汇总 / 写回钩子，把表名切到
+报价行 / 报价头。禁止复制公式或新建平行金额服务。
 """
 
+from meta.core.amount_writer import AmountWriter, _as_float
 from meta.core.line_items import LineItems
-from meta.services.sales_order_amount_service import SalesOrderAmountService
 
 QUOTE_TABLE = 'sales_quotations'
 LINE_TABLE = 'sales_quotation_lines'
 
 
-def _as_float(value):
-    """落库参数：sqlite3 不接受 Decimal / None（无税码时税率为空）。"""
-    return None if value is None else float(value)
-
-
-class SalesQuotationAmountService(SalesOrderAmountService):
+class SalesQuotationAmountService(AmountWriter):
     """报价行金额与抬头合计回写（R-SQ-5）。"""
 
     def _load_line(self, line_id):

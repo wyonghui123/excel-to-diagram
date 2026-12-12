@@ -29,20 +29,19 @@
 from decimal import Decimal
 from typing import Any, Dict, Optional
 
-from meta.core.tenant_sql_guard import apply_tenant_scope
-from meta.core.tolerance import epsilon
-
-from meta.services.sales_order_amount_service import (
+from meta.core.amount_errors import SalesOrderAmountError
+from meta.core.amount_writer import (
     DEFAULT_DECIMALS,
+    AmountWriter,
     _ZERO,
     _as_float,
     _dec,
     _round,
     _round_tax,
     _truthy,
-    SalesOrderAmountError,
-    SalesOrderAmountService,
 )
+from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.tolerance import epsilon
 from meta.services.control_parameter_service import ControlParameterResolver
 
 HEADER_TABLE = 'vendor_invoices'
@@ -53,8 +52,8 @@ TAX_MODE_RATE_CALC = 'rate_calc'
 DEFAULT_TAX_TOLERANCE = epsilon('amount', 2, half=False)  # 2 位金额整档 = 0.01
 
 
-class VendorInvoiceAmountService(SalesOrderAmountService):
-    """采购发票行 / 头金额重算（算术继承 kernel）。"""
+class VendorInvoiceAmountService(AmountWriter):
+    """采购发票行 / 头金额重算（算术继承 core 骨架）。"""
 
     # ---------------- 算术钩子 ----------------
 

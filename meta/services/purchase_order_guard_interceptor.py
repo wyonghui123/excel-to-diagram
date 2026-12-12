@@ -19,6 +19,7 @@
 import logging
 from typing import TYPE_CHECKING
 
+from meta.core.amount_errors import SalesOrderAmountError
 from meta.core.approval_status import (
     APPROVAL_NOT_REQUIRED as _APPROVAL_NOT_REQUIRED,
     APPROVAL_PENDING as _APPROVAL_PENDING,
@@ -39,7 +40,6 @@ from meta.services.purchase_pricing_service import (
     PurchasePricingError,
     PurchasePricingService,
 )
-from meta.services.sales_order_amount_service import SalesOrderAmountError
 
 if TYPE_CHECKING:
     from meta.core.action_context import ActionContext

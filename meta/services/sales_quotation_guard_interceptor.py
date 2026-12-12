@@ -28,6 +28,7 @@ from meta.core.approval_status import (
     APPROVAL_NOT_REQUIRED as _APPROVAL_NOT_REQUIRED,
     STATUS_SUBMITTED as _STATUS_SUBMITTED,
 )
+from meta.core.amount_errors import SalesOrderAmountError
 from meta.core.exceptions import ValidationFailedError
 from meta.core.interceptors.base import Interceptor
 from meta.services.document_approval_gate import (
@@ -35,7 +36,6 @@ from meta.services.document_approval_gate import (
     DocumentApprovalGateError,
     create_approval_task,
 )
-from meta.services.sales_order_amount_service import SalesOrderAmountError
 from meta.services.sales_quotation_amount_service import (
     SalesQuotationAmountService,
 )

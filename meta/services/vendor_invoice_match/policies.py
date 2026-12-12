@@ -2,6 +2,7 @@
 """PolicyMixin：匹配参数 / 容差 / 模式（自 vendor_invoice_match_service 拆分）。"""
 from __future__ import annotations
 
+from meta.core.amount_errors import SalesOrderAmountError
 from meta.services.vendor_invoice_match.helpers import (
     Any,
     ControlParameterResolver,
@@ -16,7 +17,6 @@ from meta.services.vendor_invoice_match.helpers import (
     PRICING_PO_PRICE,
     PRICING_RECEIPT_PRICE,
     SCHEDULE_KIND_SERVICE,
-    SalesOrderAmountError,
     VendorInvoiceError,
     _f,
     _int,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+from meta.core.amount_errors import SalesOrderAmountError
 from meta.services.vendor_invoice_match.helpers import (
     ADJUSTMENT_DIRECTIONS,
     ADJUSTMENT_INCREASE,
@@ -28,7 +29,6 @@ from meta.services.vendor_invoice_match.helpers import (
     STATUS_POSTED,
     STATUS_REVERSED,
     STATUS_SUBMITTED,
-    SalesOrderAmountError,
     VendorInvoiceError,
     _ADJUSTMENT_HEADER_DROP,
     _ADJUSTMENT_LINE_DROP,
