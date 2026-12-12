@@ -17,7 +17,7 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from meta.services.inventory_guard_service import InventoryError
+from meta.core.inventory_errors import InventoryError
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import as_float, as_int, now_str
 

@@ -23,8 +23,9 @@ from typing import Any, Dict, Iterable, List, Optional
 from meta.services import project_task_guard
 from meta.services.inventory_aging_service import InventoryAgingService
 from meta.services.inventory_document_sequence import next_document_no
+from meta.core.inventory_errors import InventoryError
 from meta.services.inventory_guard_service import (
-    INV_COUNT_BLOCKED, INV_POSTING_DISABLED, InventoryError,
+    INV_COUNT_BLOCKED, INV_POSTING_DISABLED,
     InventoryGuardService,
 )
 from meta.services.stock_segment_service import (

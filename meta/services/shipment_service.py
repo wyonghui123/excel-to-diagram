@@ -643,8 +643,9 @@ class ShipmentService:
         方案 A：退货交货走 ``RETURN_IN`` / ``direction='in'``，事件键后缀 ``return``，
         与正向 ``ISSUE_TO_SHIP`` / ``ship`` 互不覆盖（同一交货单可各自幂等）。
         """
+        from meta.core.inventory_errors import InventoryError
         from meta.services.inventory_guard_service import (
-            CONSIGN_SEGMENT_FORBIDDEN, InventoryError, InventoryGuardService)
+            CONSIGN_SEGMENT_FORBIDDEN, InventoryGuardService)
         from meta.services.inventory_posting_service import InventoryPostingService
         from meta.services.stock_segment_service import (
             SEGMENT_SUPPLIER_CONSIGNMENT, StockSegmentService)
@@ -842,8 +843,9 @@ class ShipmentService:
         `inventory_transactions` 的唯一键是 `(source_event_key, source_line_id)`，
         同一行在同一事件键下只能有一条分录，拆键同时让红冲面可按键精确冲销。
         """
+        from meta.core.inventory_errors import InventoryError
         from meta.services.inventory_guard_service import (
-            InventoryError, InventoryGuardService)
+            InventoryGuardService)
         from meta.core.posting_stage import post_stage
 
         if not InventoryGuardService(self.ds).posting_enabled():

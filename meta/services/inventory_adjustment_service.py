@@ -28,8 +28,9 @@ from meta.core.metadata_resolver import MetadataResolver
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.control_parameter_service import ControlParameterResolver
 from meta.services.inventory_document_sequence import next_document_no
+from meta.core.inventory_errors import InventoryError
 from meta.services.inventory_guard_service import (
-    ALL_STATUSES, INV_POSTING_DISABLED, INV_QTY_INVALID, InventoryError,
+    ALL_STATUSES, INV_POSTING_DISABLED, INV_QTY_INVALID,
     InventoryGuardService,
 )
 from meta.services.inventory_posting_service import InventoryPostingService

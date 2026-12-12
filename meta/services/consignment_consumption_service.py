@@ -27,7 +27,7 @@ from meta.core.meta_repository import MetaRepository
 from meta.core.settlement_summary import build_summary
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.transition_service import TransitionConflict, TransitionService
-from meta.services.inventory_guard_service import InventoryError
+from meta.core.inventory_errors import InventoryError
 from meta.core.coercion import as_float, as_int, now_str
 
 logger = logging.getLogger(__name__)

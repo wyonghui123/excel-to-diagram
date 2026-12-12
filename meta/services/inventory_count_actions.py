@@ -19,7 +19,7 @@ from meta.core.action_kernel import (
     success as _ok,
 )
 from meta.services.inventory_count_service import InventoryCountService
-from meta.services.inventory_guard_service import InventoryError
+from meta.core.inventory_errors import InventoryError
 
 logger = logging.getLogger(__name__)
 

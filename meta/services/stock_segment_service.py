@@ -21,7 +21,7 @@ from meta.core.stocking_type_policy import (
     check_stocking_allowed, location_stocking_type,
 )
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
-from meta.services.inventory_guard_service import InventoryError
+from meta.core.inventory_errors import InventoryError
 from meta.core.coercion import as_float, as_int, now_str
 
 logger = logging.getLogger(__name__)

@@ -39,7 +39,7 @@ from meta.services.commitment_policies import (
     SERVICE_REQUEST_SOURCE_TYPE,
 )
 from meta.services.inventory_document_sequence import next_document_no
-from meta.services.inventory_guard_service import InventoryError
+from meta.core.inventory_errors import InventoryError
 from meta.services.org_context_resolver import (
     OrgContextResolver, OrgNotResolved,
 )

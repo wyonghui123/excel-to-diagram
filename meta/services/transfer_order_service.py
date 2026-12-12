@@ -534,8 +534,9 @@ class TransferOrderService:
 
         返回本次库存事件键，供序列号事件桥接；开关关闭 / 无分录时返回 None。
         """
+        from meta.core.inventory_errors import InventoryError
         from meta.services.inventory_guard_service import (
-            InventoryError, InventoryGuardService)
+            InventoryGuardService)
 
         if not InventoryGuardService(self.ds).posting_enabled():
             return None
@@ -612,7 +613,7 @@ class TransferOrderService:
         `(source_event_key, source_line_id)`，同一行在同一键下只能一条分录。
         """
         from meta.core.posting_stage import post_transit
-        from meta.services.inventory_guard_service import InventoryError
+        from meta.core.inventory_errors import InventoryError
 
         txn_date = ship_date or header.get('actual_ship_date')
 

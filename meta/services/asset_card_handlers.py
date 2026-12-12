@@ -33,8 +33,8 @@ def _handle_receipt_posted(payload):
         logger.warning('[asset] receipt.posted 缺少 data_source，跳过建卡')
         return
 
+    from meta.core.asset_errors import AssetLifecycleError
     from meta.services.asset_lifecycle_service import (
-        AssetLifecycleError,
         AssetLifecycleService,
     )
 

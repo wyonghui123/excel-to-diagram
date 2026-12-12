@@ -23,7 +23,7 @@ from meta.services.consignment_consumption_service import (
     ConsignmentConsumptionError,
     ConsignmentConsumptionService,
 )
-from meta.services.inventory_guard_service import InventoryError
+from meta.core.inventory_errors import InventoryError
 from meta.core.guard_support import is_empty as _blank
 
 logger = logging.getLogger(__name__)

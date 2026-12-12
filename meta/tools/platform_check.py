@@ -230,35 +230,8 @@ ERROR_IMPORT_DIRS = ('services', 'api')
 #: 否则属「错误类尚未下沉」（P7），不在本闸门范围 —— 否则全树跨域导入会被全量误判。
 ERROR_IMPORT_CORE_DIRNAME = 'core'
 ERROR_IMPORT_PACKAGE_PREFIX = 'meta.services.'
-#: [P6] 存量基线（内联白名单）：B2 改指 `meta.core.*_errors` 后必须删条目
-ERROR_IMPORT_ALLOWLIST = frozenset({
-    # InventoryError：`meta.core.inventory_errors` 已定义，调用点仍走服务层 re-export
-    'services/consignment_consumption_actions.py:InventoryError',
-    'services/consignment_consumption_service.py:InventoryError',
-    'services/customer_consignment_service.py:InventoryError',
-    'services/demand_trace_service.py:InventoryError',
-    'services/inventory_aging_service.py:InventoryError',
-    'services/inventory_adjustment_service.py:InventoryError',
-    'services/inventory_count_actions.py:InventoryError',
-    'services/inventory_count_service.py:InventoryError',
-    'services/inventory_issue_service.py:InventoryError',
-    'services/inventory_posting_service.py:InventoryError',
-    'services/inventory_reservation_service.py:InventoryError',
-    'services/receipt/inventory_posting_mixin.py:InventoryError',
-    'services/shipment_service.py:InventoryError',
-    'services/stock_segment_service.py:InventoryError',
-    'services/subcontract_service.py:InventoryError',
-    'services/transfer_order_service.py:InventoryError',
-    'services/wave_allocation_service.py:InventoryError',
-    'services/wave_template_service.py:InventoryError',
-    'api/inventory_aging_api.py:InventoryError',
-    'api/wms_task_confirm_api.py:InventoryError',
-    # AssetLifecycleError / RevisionError：`meta.core.asset_errors` / `revision_errors` 已定义
-    'services/asset_card_handlers.py:AssetLifecycleError',
-    'services/asset_lifecycle_actions.py:AssetLifecycleError',
-    'services/revision_guard.py:RevisionError',
-    'api/bo/common.py:RevisionError',
-})
+#: [P6] 存量基线（内联白名单）：B2 已清零（24 条改指 `meta.core.*_errors`），保持空集即为出口
+ERROR_IMPORT_ALLOWLIST = frozenset()
 
 #: [P6] 表名 fallback 漂移哨兵：调用点字面量必须等于 YAML 声明（WARN，不阻断）
 TABLE_NAME_FALLBACK_DIRS = ('core', 'services', 'api')

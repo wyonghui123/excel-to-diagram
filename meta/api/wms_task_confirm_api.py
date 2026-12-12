@@ -24,7 +24,7 @@ from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.auth_middleware import (
     get_current_user, require_permission)
 from meta.services.asset_task_service import AssetTaskService
-from meta.services.inventory_guard_service import InventoryError
+from meta.core.inventory_errors import InventoryError
 from meta.services.production_reporting_service import ProductionReportingService
 from meta.services.work_execution_service import WorkExecutionService
 

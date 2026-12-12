@@ -16,7 +16,7 @@ import logging
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Sequence
 
-from meta.services.inventory_guard_service import InventoryError
+from meta.core.inventory_errors import InventoryError
 from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)

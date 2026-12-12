@@ -95,8 +95,9 @@ class ReceiptInventoryPostingMixin:
         """
         from meta.core.posting_primitives import PostingContext, build_entries
         from meta.services.consignment_service import ConsignmentService
+        from meta.core.inventory_errors import InventoryError
         from meta.services.inventory_guard_service import (
-            InventoryError, InventoryGuardService)
+            InventoryGuardService)
         from meta.services.inventory_posting_service import (
             InventoryPostingService,
         )

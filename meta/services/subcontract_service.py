@@ -37,7 +37,8 @@ from meta.core.asset_rule_params import (
 )
 from meta.services.control_parameter_service import ControlParameterResolver
 from meta.services.document_number_service import DocumentNumberService
-from meta.services.inventory_guard_service import INV_NEGATIVE_STOCK, InventoryError
+from meta.core.inventory_errors import InventoryError
+from meta.services.inventory_guard_service import INV_NEGATIVE_STOCK
 from meta.services.inventory_posting_service import InventoryPostingService
 from meta.core.receipt_tolerance import resolve_receipt_tolerance_ratio
 from meta.services.stock_segment_service import (

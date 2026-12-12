@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Any, Dict
 
 from meta.core.condition_evaluator import ConditionEvaluator
-from meta.services.revision_service import RevisionError
+from meta.core.revision_errors import RevisionError
 
 STATUS_NOT_EDITABLE = 'REVISION_STATE_NOT_EDITABLE'
 NOT_ALLOWED = 'REVISION_NOT_ALLOWED'

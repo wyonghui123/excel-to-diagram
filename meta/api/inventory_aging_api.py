@@ -20,7 +20,7 @@ from flask import Blueprint, request
 from meta.api._response_contract import error_response, ok
 from meta.services.auth_middleware import require_permission
 from meta.services.inventory_aging_service import ERROR_DATE_INVALID, InventoryAgingService
-from meta.services.inventory_guard_service import InventoryError
+from meta.core.inventory_errors import InventoryError
 
 logger = logging.getLogger(__name__)
 

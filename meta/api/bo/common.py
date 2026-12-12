@@ -57,7 +57,7 @@ from meta.services.computation_service import computation_service
 from meta.services import revision_service
 
 
-from meta.services.revision_service import RevisionError
+from meta.core.revision_errors import RevisionError
 
 
 from meta.services.field_masking_service import mask_record, mask_records

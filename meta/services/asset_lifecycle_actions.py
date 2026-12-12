@@ -28,8 +28,8 @@ from meta.core.action_kernel import (
     inject_user_context,
     success as _ok,
 )
+from meta.core.asset_errors import AssetLifecycleError
 from meta.services.asset_lifecycle_service import (
-    AssetLifecycleError,
     AssetLifecycleService,
 )
 from meta.core.guard_support import is_blank as _blank

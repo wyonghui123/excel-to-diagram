@@ -16,7 +16,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.meta_repository import MetaRepository
-from meta.services.inventory_guard_service import InventoryError
+from meta.core.inventory_errors import InventoryError
 from meta.core.coercion import now_iso
 
 WAVE_TEMPLATE_NOT_ACTIVE = 'WAVE_TEMPLATE_NOT_ACTIVE'

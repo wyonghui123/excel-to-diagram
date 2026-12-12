@@ -23,7 +23,7 @@ from meta.core.meta_repository import MetaRepository
 from meta.core.batch_eligibility import (
     QUALITY_UNRESTRICTED, expiry_clause, quality_clause, resolve_sort,
 )
-from meta.services.inventory_guard_service import InventoryError
+from meta.core.inventory_errors import InventoryError
 from meta.services.inventory_reservation_service import (
     InventoryReservationService,
 )

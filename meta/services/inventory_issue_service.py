@@ -44,7 +44,7 @@ from meta.services.document_number_service import (
     DocumentNumberError,
     DocumentNumberService,
 )
-from meta.services.inventory_guard_service import InventoryError
+from meta.core.inventory_errors import InventoryError
 from meta.services.serial_number_service import SerialNumberError, SerialNumberService
 from meta.services.trace_link_service import link_serial
 from meta.core.guard_support import is_blank as _blank
