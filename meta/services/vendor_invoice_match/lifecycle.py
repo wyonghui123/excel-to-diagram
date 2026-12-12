@@ -110,6 +110,32 @@ class LifecycleMixin:
         except ChargeAllocationError as exc:
             raise VendorInvoiceError(exc.message, exc.rule, exc.field)
 
+    def _match_freight_lines(self, lines) -> None:
+        """[P2-e] 运费/附加费行按 freight_match_key 反查计费行并回写引用。
+
+        spec §7 D3「发票反查」：计费金额仍以运费单 rate 冻结值为准，这里只
+        把 freight_order_lines.matched_invoice_line_id 回指到本发票行。
+        键非空但未命中/已被其他发票行占用 ⇒ 抛错阻断过账（fail-closed）；
+        键为空的历史行直接跳过（兼容存量与未挂计费来源的费用行）。
+        """
+        from meta.services.freight_order_service import (
+            FreightOrderError,
+            FreightOrderService,
+        )
+        service = None
+        for line in lines:
+            key = (line.get('freight_match_key') or '').strip()
+            if not key:
+                continue
+            if service is None:
+                service = FreightOrderService(data_source=self.ds)
+            try:
+                service.match_invoice_line(key, invoice_line_id=line.get('id'))
+            except FreightOrderError as exc:
+                raise VendorInvoiceError(
+                    '运费计费行反查失败: {0}'.format(exc.message),
+                    exc.rule or 'VI_FREIGHT_MATCH', 'freight_match_key')
+
     def post(self, invoice_id: Any, *, user_name: str = 'system') -> Dict[str, Any]:
         """submitted → posted：写 billing + ap_match 边（贷项/取消单写红字冲减）。"""
 
@@ -146,6 +172,8 @@ class LifecycleMixin:
                           for line in context['lines']]
             self._validate_return_credit_limit(header, normalized)
             self._write_edges(header, normalized)
+            # P2-e 发票反查：运费行按 freight_match_key 回指计费行（同一事务）
+            self._match_freight_lines(context['lines'])
             return {'match_status': match_status, 'lines': context['lines']}
 
         def apply_status(header: Dict[str, Any], context) -> None:

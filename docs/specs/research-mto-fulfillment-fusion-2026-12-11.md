@@ -365,11 +365,10 @@
 | P2b | 最小 `freight_order`（头 + 计费行 + match_key + 四态） | `v524`、`freight_order_service.py` |
 | P2c | 服务工单终算 → 客户发票行（labor/parts/其他/运费 + 重复开票守卫 + 金额对账） | `service_invoice_service.py`、`test_service_invoice_p2c.py` |
 | P2d | 生产工单 resolve/close → `receipt_lines`；服务工单不入库；三方对账 | `receipt/creation_mixin`、`WO_CLOSE_COMPLETION_SHORT`、`mto_tri_reconcile` |
-| P2e | **计费来源接线**：发运估算 → draft 计费行（`create_from_delivery`）；`rate/invoice/close` 与发票反查改走服务层 handler，禁止通用状态迁移绕过金额冻结 | `freight_order_service.create_from_delivery`、`freight_order_actions.py`、`freight_order.yaml action_runtime`、`v525` 权限码 |
+| P2e | **计费来源 + 发票反查接线**：发运估算 → draft 计费行（`create_from_delivery`）；`rate/invoice/close` 与发票反查改走服务层 handler，禁止通用状态迁移绕过金额冻结；供应商发票过账按 `freight_match_key` 反查并回写 `freight_order_lines.matched_invoice_line_id`（键非空未命中/冲突即阻断过账，空键跳过兼容存量） | `freight_order_service.create_from_delivery`、`freight_order_actions.py`、`freight_order.yaml action_runtime`、`v525` 权限码、`v529` `vendor_invoice_lines.freight_match_key`、`vendor_invoice_match/lifecycle.py::_match_freight_lines`、`test_vendor_invoice_freight_match_p2e.py` |
 
 **残余缺口（未做，需先决）**：
 
-1. **发票反查无生产调用方**：`match_invoice_line` 具备且已声明动作，但供应商发票过账链路不调用它 —— 需要 `vendor_invoice_lines` 增 `freight_match_key` 列与录入面（迁移 v526 起），否则 D3 的「发票反查」仍靠人工调接口。
-2. **`freight_order` / `work_order_cost_snapshot` 无 `ui_view_config` 三态**（仅 `skip_auto_menu`）：按项目规则 §1.3 若将来挂关联分区会露裸 ID，做 UI 那一轮需一并补列表/表单/详情配置。
-3. **影子三方对账无作业登记**（在途对账有 paused job，影子仅动作触发）：若需按日跑，按 `v518` 同款 paused job 补。
-4. `line_side` 用途按 D4「允许矩阵默认拒绝 + 存量不动」上线，尚无启用场景（有意保留）。
+1. **`freight_order` / `work_order_cost_snapshot` 无 `ui_view_config` 三态**（仅 `skip_auto_menu`）：按项目规则 §1.3 若将来挂关联分区会露裸 ID，做 UI 那一轮需一并补列表/表单/详情配置。
+2. **影子三方对账无作业登记**（在途对账有 paused job，影子仅动作触发）：若需按日跑，按 `v518` 同款 paused job 补。
+3. `line_side` 用途按 D4「允许矩阵默认拒绝 + 存量不动」上线，尚无启用场景（有意保留）。

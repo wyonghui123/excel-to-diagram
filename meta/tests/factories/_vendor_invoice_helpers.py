@@ -476,6 +476,11 @@ def _create_schema_and_seed(ds):
         ds.execute(
             'ALTER TABLE vendor_invoice_lines ADD COLUMN '
             'consignment_settlement_line_id INTEGER')
+    # v529 运费计费行反查键（P2-e 发票反查）
+    if 'freight_match_key' not in line_columns:
+        ds.execute(
+            'ALTER TABLE vendor_invoice_lines ADD COLUMN '
+            'freight_match_key VARCHAR(64)')
     # v271 应付期次（AP Payment Plan）
     if 'payment_term_id' not in ds.get_table_columns(HEADER_TABLE):
         ds.execute(
@@ -485,6 +490,10 @@ def _create_schema_and_seed(ds):
         ds.execute(ddl)
     for ddl in SUPPORT_DDL:
         ds.execute(ddl)
+    # freight_order.org_id 声明了 FK → orgs（v524）；夹具只需基本表存在 + 1 行
+    ds.execute('CREATE TABLE IF NOT EXISTS orgs '
+               '(id INTEGER PRIMARY KEY, name VARCHAR(100), code VARCHAR(30))')
+    ds.execute("INSERT OR IGNORE INTO orgs (id, name) VALUES (1, '总部')")
     # v408 例外处置 / 供应商级容差覆盖（M3）
     header_columns = ds.get_table_columns(HEADER_TABLE)
     if 'exception_owner_id' not in header_columns:
@@ -844,20 +853,21 @@ def insert_line(ds, invoice_id, *, line_no=1, qty=10.0, unit_price=10.0,
                 item_id=ITEM_ID, uom_id=UOM_ID, line_type_id=LINE_TYPE_ID,
                 match_status='unmatched', override_reason=None,
                 price_includes_tax=0, tax_code_id=None,
-                price_source=None, price_trace=None, tax_rate_percent=None):
+                price_source=None, price_trace=None, tax_rate_percent=None,
+                freight_match_key=None):
     ds.execute(
         'INSERT INTO vendor_invoice_lines '
         '(invoice_id, line_no, schedule_id, receipt_line_id, invoice_line_id, '
         ' return_line_id, item_id, line_type_id, qty, uom_id, unit_price, '
         ' po_unit_price, net_amount, tax_amount, gross_amount, match_status, '
         ' override_reason, price_includes_tax, tax_code_id, '
-        ' price_source, price_trace, tax_rate_percent) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ' price_source, price_trace, tax_rate_percent, freight_match_key) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [invoice_id, line_no, schedule_id, receipt_line_id, invoice_line_id,
          return_line_id, item_id, line_type_id, qty, uom_id, unit_price,
          po_unit_price, net_amount, tax_amount, gross_amount, match_status,
          override_reason, price_includes_tax, tax_code_id,
-         price_source, price_trace, tax_rate_percent],
+         price_source, price_trace, tax_rate_percent, freight_match_key],
     )
     ds.commit()
     rows = ds.query(

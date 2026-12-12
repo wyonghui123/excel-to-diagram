@@ -289,6 +289,26 @@ fields:
       relation: consignment_settlement_line
       multiple: false
 
+  # [P2-e 2026-12-12] 运费计费行反查键：仅运费/附加费行填写。
+  # 过账时按此键反查 freight_order_lines 并回写 matched_invoice_line_id，
+  # 计费金额仍以运费单 rate 冻结值为准（spec §7 D3「发票反查」）。
+  - id: freight_match_key
+    name: 运费计费行匹配键
+    type: string
+    db_column: freight_match_key
+    nullable: true
+    max_length: 64
+    description: 对应运费计费行的 match_key（仅运费/附加费行填写；过账时反查并回写引用）
+    semantics:
+      meaning: 运费计费行反查键
+      data_category: text
+      filterable: true
+      filter_type: text
+      filter_label: 运费匹配键
+      filter_scope: local
+    ui:
+      widget: text
+
   - id: item_id
     name: 物料
     type: integer
@@ -930,6 +950,7 @@ ui_view_config:
           - fields: [po_unit_price, price_diff_amount]
           - fields: [price_diff_percent, qty_over_receipt]
           - fields: [price_source, match_status]
+          - fields: [freight_match_key]
           - fields: [price_trace]
           - fields: [match_exception_reason]
           - fields: [override_reason]

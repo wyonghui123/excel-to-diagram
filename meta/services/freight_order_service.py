@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.meta_repository import MetaRepository
 from meta.core.state_action import apply_state
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.coercion import as_float, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -49,16 +50,8 @@ FREIGHT_DELIVERY_STATUSES = ('shipped', 'arrived', 'posted', 'closed')
 
 
 def _num(value: Any) -> float:
-    if value is None or value == '':
-        return 0.0
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    resolved = as_float(value)
+    return 0.0 if resolved is None else resolved
 
 
 def _money(value: float) -> float:
@@ -120,7 +113,7 @@ class FreightOrderService:
                actor: Any = None) -> Dict[str, Any]:
         """建头 + 可选行；单号按 FRT 序列分配（必须在事务外）。"""
         data = dict(payload or {})
-        data.setdefault('freight_date', _now())
+        data.setdefault('freight_date', now_str())
         data.setdefault('status', STATUS_DRAFT)
         data.setdefault('total_amount', 0)
         if not data.get('freight_no'):
@@ -132,8 +125,8 @@ class FreightOrderService:
                 raise FreightOrderError('运费单取号失败', field_name='freight_no',
                                         rule='NUMBER_SEQUENCE_UNAVAILABLE')
             data['freight_no'] = number
-            data['freight_date'] = data.get('freight_date') or _now()
-        data['created_at'] = data.get('created_at') or _now()
+            data['freight_date'] = data.get('freight_date') or now_str()
+        data['created_at'] = data.get('created_at') or now_str()
         data['updated_at'] = data.get('updated_at') or data['created_at']
         freight_order_id = MetaRepository(self.ds, HEADER_OBJECT).insert(data)
 
@@ -153,7 +146,7 @@ class FreightOrderService:
         payload['freight_order_id'] = freight_order_id
         # 金额只在 rate 时冻结：建单阶段一律 0，避免「先有金额后有费率」
         payload['amount'] = 0
-        payload['created_at'] = _now()
+        payload['created_at'] = now_str()
         payload['updated_at'] = payload['created_at']
         line_id = MetaRepository(self.ds, LINE_OBJECT).insert(payload)
         return {'id': line_id, 'line_no': payload['line_no'],
@@ -219,7 +212,7 @@ class FreightOrderService:
             'currency_id': delivery.get('currency_id'),
             'chargeable_weight': weight or None,
             'trip_count': int(trips) if trips else None,
-            'freight_date': data.get('freight_date') or _now(),
+            'freight_date': data.get('freight_date') or now_str(),
         }
         header.update({key: value for key, value in data.items()
                        if key not in ('delivery_id', 'freight_date',
@@ -267,15 +260,15 @@ class FreightOrderService:
             self.ds.execute(
                 'UPDATE %s SET amount = ?, rate_snapshot = ?, match_key = ?, '
                 'updated_at = ? WHERE id = ?' % LINE_TABLE,
-                [amount, snapshot, match_key, _now(), line.get('id')])
+                [amount, snapshot, match_key, now_str(), line.get('id')])
             total += amount
         total = _money(total)
         # 行金额先行落库（同一状态迁移前置），再迁移表头状态
         self.ds.execute(
             'UPDATE %s SET total_amount = ?, updated_at = ? WHERE id = ?'
-            % HEADER_TABLE, [total, _now(), freight_order_id])
+            % HEADER_TABLE, [total, now_str(), freight_order_id])
         apply_state(self.ds, HEADER_OBJECT, HEADER_TABLE, 'rate',
-                    freight_order_id, extra_fields={'rated_at': _now()})
+                    freight_order_id, extra_fields={'rated_at': now_str()})
         return {'id': freight_order_id, 'status': STATUS_RATED,
                 'total_amount': total, 'line_count': len(lines)}
 
@@ -311,12 +304,12 @@ class FreightOrderService:
         self.ds.execute(
             'UPDATE %s SET matched_invoice_line_id = ?, matched_at = ?, '
             'updated_at = ? WHERE id = ?' % LINE_TABLE,
-            [invoice_line_id, _now(), _now(), line.get('id')])
+            [invoice_line_id, now_str(), now_str(), line.get('id')])
         status = header.get('status')
         freight_order_id = header.get('id')
         if status == STATUS_RATED and self._all_matched(freight_order_id):
             apply_state(self.ds, HEADER_OBJECT, HEADER_TABLE, 'invoice',
-                        freight_order_id, extra_fields={'invoiced_at': _now()})
+                        freight_order_id, extra_fields={'invoiced_at': now_str()})
             status = STATUS_INVOICED
         return {'line_id': line.get('id'), 'status': status,
                 'already_matched': False}
@@ -340,7 +333,7 @@ class FreightOrderService:
             raise FreightOrderError('存在未匹配发票的计费行', field_name='lines',
                                     rule=FREIGHT_UNMATCHED)
         apply_state(self.ds, HEADER_OBJECT, HEADER_TABLE, 'invoice',
-                    freight_order_id, extra_fields={'invoiced_at': _now()})
+                    freight_order_id, extra_fields={'invoiced_at': now_str()})
         return {'id': freight_order_id, 'status': STATUS_INVOICED,
                 'already_invoiced': False}
 
@@ -359,6 +352,6 @@ class FreightOrderService:
             raise FreightOrderError('存在未匹配发票的计费行', field_name='lines',
                                     rule=FREIGHT_UNMATCHED)
         apply_state(self.ds, HEADER_OBJECT, HEADER_TABLE, 'close',
-                    freight_order_id, extra_fields={'closed_at': _now()})
+                    freight_order_id, extra_fields={'closed_at': now_str()})
         return {'id': freight_order_id, 'status': STATUS_CLOSED,
                 'already_closed': False}
