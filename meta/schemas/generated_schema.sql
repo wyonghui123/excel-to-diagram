@@ -5770,6 +5770,27 @@ CREATE TABLE IF NOT EXISTS payroll_items (
     uid TEXT(40)
 )
 
+-- 薪资周期: 薪资周期（发薪周期区间、发薪日与锁定/导出状态机）
+CREATE TABLE IF NOT EXISTS payroll_periods (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    period_code VARCHAR(40) NOT NULL,
+    pay_frequency VARCHAR(16) NOT NULL DEFAULT 'MONTHLY' CHECK (pay_frequency IN ('MONTHLY', 'SEMI_MONTHLY', 'BIWEEKLY', 'WEEKLY', 'HOURLY')),
+    period_start DATETIME NOT NULL,
+    period_end DATETIME NOT NULL,
+    pay_date DATETIME,
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'LOCKED', 'EXPORTED', 'CLOSED')),
+    closed_at DATETIME,
+    exported_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (org_id) REFERENCES orgs(id)
+)
+
 -- 功能权限: 系统功能权限定义，控制用户对资源的操作能力
 CREATE TABLE IF NOT EXISTS permissions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -12922,6 +12943,14 @@ CREATE INDEX IF NOT EXISTS idx_payroll_items_name ON payroll_items(name)
 CREATE INDEX IF NOT EXISTS idx_payroll_items_sort_order ON payroll_items(sort_order)
 CREATE INDEX IF NOT EXISTS idx_payroll_items_tenant ON payroll_items(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_items_uid ON payroll_items(uid)
+
+-- Indexes for 薪资周期
+CREATE INDEX IF NOT EXISTS idx_payroll_periods_org_id ON payroll_periods(org_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_period_code ON payroll_periods(tenant_id, period_code)
+CREATE INDEX IF NOT EXISTS idx_payroll_period_window ON payroll_periods(period_start, period_end)
+CREATE INDEX IF NOT EXISTS idx_payroll_period_status ON payroll_periods(status)
+CREATE INDEX IF NOT EXISTS idx_payroll_periods_tenant ON payroll_periods(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_periods_uid ON payroll_periods(uid)
 
 -- Indexes for 权限集
 CREATE UNIQUE INDEX IF NOT EXISTS idx_permission_set_code ON permission_sets(code)

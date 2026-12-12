@@ -1,0 +1,439 @@
+# ============================================
+# 薪资周期（payroll_period）— HCM Phase B1
+# 依据: docs/specs/spec-hcm-payroll-b1-2026-12-12.md §2.4 / §3（payroll_period_service）
+# 定位: 发薪周期（输入覆盖区间 + 发薪日），为批次提供「锁定 / 导出 / 归档」时序门禁。
+#
+# 口径:
+#   · 状态机 OPEN → LOCKED → EXPORTED → CLOSED；状态写回统一走 state_action.apply_state，
+#     目标状态只来自本文件 transitions（禁止服务裸写 status）。
+#   · LOCKED 后禁止新增 / 重建该周期内任何 attendance_payroll_input 批次
+#     （服务层拦截，错误码 PAYROLL_PERIOD_LOCKED）。
+#   · lock_period 前置：周期内所有 attendance_period_summaries 必须已关账（非 OPEN），
+#     否则 PAYROLL_PERIOD_ATTENDANCE_OPEN。
+#   · 时间戳不变量：OPEN ⇒ 两戳皆空；LOCKED / CLOSED ⇒ closed_at 非空；
+#     EXPORTED ⇒ exported_at 非空（closed_at 在 LOCKED 时已写）。
+#   · 只做周期时序，不做计税 / 社保计算。
+# ============================================
+
+id: payroll_period
+name: 薪资周期
+table_name: payroll_periods
+description: 薪资周期（发薪周期区间、发薪日与锁定/导出状态机）
+display_name_field: period_code
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 薪资周期
+  category: transactional
+  aliases:
+    - 薪资周期
+    - 发薪周期
+    - payroll period
+  display_name_field: period_code
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: period_code
+    name: 周期编码
+    type: string
+    db_column: period_code
+    required: true
+    max_length: 40
+    description: 周期编码（如 2026-12 / 2026-12-A，租户内唯一）
+    semantics:
+      meaning: 薪资周期编码
+      business_key: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 周期
+      fieldGroupPosition: 10
+
+  - id: pay_frequency
+    name: 薪资频率
+    type: string
+    db_column: pay_frequency
+    required: true
+    max_length: 16
+    default: MONTHLY
+    description: 周期对应的薪资频率
+    enum_values:
+      - value: MONTHLY
+        label: 月薪
+        color: success
+        is_initial: true
+      - value: SEMI_MONTHLY
+        label: 半月薪
+        color: default
+      - value: BIWEEKLY
+        label: 双周薪
+        color: default
+      - value: WEEKLY
+        label: 周薪
+        color: default
+      - value: HOURLY
+        label: 时薪
+        color: processing
+    value_help:
+      source:
+        type: enum
+        enum_type_id: payroll_frequency
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 周期对应的薪资频率
+      filterable: true
+      filter_type: enum
+      filter_label: 薪资频率
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 周期
+      fieldGroupPosition: 20
+
+  - id: period_start
+    name: 周期开始
+    type: date
+    db_column: period_start
+    required: true
+    description: 输入覆盖起始日（含）
+    semantics:
+      meaning: 周期起始日
+      filterable: true
+      filter_type: date
+      filter_label: 周期开始
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 周期
+      fieldGroupPosition: 30
+
+  - id: period_end
+    name: 周期结束
+    type: date
+    db_column: period_end
+    required: true
+    description: 输入覆盖结束日（含）
+    semantics:
+      meaning: 周期结束日
+      filterable: true
+      filter_type: date
+      filter_label: 周期结束
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 周期
+      fieldGroupPosition: 40
+
+  - id: pay_date
+    name: 发薪日
+    type: date
+    db_column: pay_date
+    nullable: true
+    description: 计划发薪日（仅声明，不参与计算）
+    semantics:
+      meaning: 计划发薪日
+      filterable: true
+      filter_type: date
+      filter_label: 发薪日
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 周期
+      fieldGroupPosition: 50
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 组织范围；空 = 全租户
+    semantics:
+      meaning: 归属组织引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 归属组织
+      filter_scope: local
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 180
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 周期
+      fieldGroupPosition: 60
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: OPEN
+    description: 周期状态（开放 / 已锁定 / 已导出 / 已归档），只由状态迁移动作改写
+    enum_values:
+      - value: OPEN
+        label: 开放
+        color: info
+        is_initial: true
+      - value: LOCKED
+        label: 已锁定
+        color: warning
+      - value: EXPORTED
+        label: 已导出
+        color: primary
+      - value: CLOSED
+        label: 已归档
+        color: success
+    value_help:
+      source:
+        type: enum
+        enum_type_id: payroll_period_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 薪资周期状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 70
+
+  - id: closed_at
+    name: 锁定时间
+    type: datetime
+    db_column: closed_at
+    nullable: true
+    description: 周期锁定（关账）时间；LOCKED / CLOSED 时非空（只读投影）
+    semantics:
+      meaning: 周期锁定时间
+      audit_field: true
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+      readonly: true
+      fieldGroup: 状态
+      fieldGroupPosition: 80
+
+  - id: exported_at
+    name: 导出时间
+    type: datetime
+    db_column: exported_at
+    nullable: true
+    description: 首次导出时间；EXPORTED 时非空（只读投影）
+    semantics:
+      meaning: 周期导出时间
+      audit_field: true
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+      readonly: true
+      fieldGroup: 状态
+      fieldGroupPosition: 90
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [period_code]
+    unique: true
+    name: ux_payroll_period_code
+  - fields: [period_start, period_end]
+    name: idx_payroll_period_window
+  - fields: [status]
+    name: idx_payroll_period_status
+
+relations:
+  - id: payroll_period_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 归属组织引用（可空；真外键）
+
+# 状态迁移：目标状态只来自本声明（单一事实源），服务侧走 state_action.apply_state。
+# 时间戳由服务以 extra_fields 传入（closed_at / exported_at），不在 YAML 写 SQL 表达式。
+transitions:
+  - action: lock
+    from: [OPEN]
+    to: LOCKED
+    permission: payroll_period:lock
+  - action: export
+    from: [LOCKED]
+    to: EXPORTED
+    permission: payroll_period:export
+  - action: close
+    from: [EXPORTED]
+    to: CLOSED
+    permission: payroll_period:close
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 薪资周期
+    columns:
+      - field: period_code
+        width: 160
+        sortable: true
+      - field: pay_frequency
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: period_start
+        width: 130
+        sortable: true
+      - field: period_end
+        width: 130
+        sortable: true
+      - field: pay_date
+        width: 130
+      - field: org_id
+        width: 160
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: exported_at
+        width: 160
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [period_code]
+    actions:
+      - id: create
+        label: 新建薪资周期
+        icon: plus
+        type: primary
+        permission: payroll_period:create
+      - id: lock
+        label: 锁定
+        icon: lock
+        type: default
+        permission: payroll_period:lock
+      - id: mark_exported
+        label: 标记已导出
+        icon: check
+        type: default
+        permission: payroll_period:export
+    defaultSort:
+      field: period_start
+      order: desc
+  form:
+    title: 薪资周期
+    layout: vertical
+    sections:
+      - title: 周期
+        columns:
+          - fields: [period_code, pay_frequency]
+          - fields: [period_start, period_end]
+          - fields: [pay_date, org_id]
+      - title: 状态
+        columns:
+          - fields: [status, closed_at]
+          - fields: [exported_at]
+  detail:
+    layout: tabs
+    title: 薪资周期详情
+    tabs:
+      - id: basic
+        label: 周期
+        type: fields
+        fields: [period_code, pay_frequency, period_start, period_end, pay_date, org_id]
+      - id: status
+        label: 状态
+        type: fields
+        fields: [status, closed_at, exported_at]
+
+category_config:
+  create_permission: payroll_period:create
+  update_permission: payroll_period:update
+  delete_permission: payroll_period:delete
+  owner_auto_permission: false
