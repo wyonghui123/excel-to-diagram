@@ -247,7 +247,7 @@ def test_migrate_returns_false_when_db_missing(tmp_path):
 # 来源 2: test_serial_number_schema.py（YAML schema 声明）
 # ================================================================
 
-SCHEMA_DIR = pathlib.Path(__file__).resolve().parents[2] / 'schemas'
+SCHEMA_DIR = pathlib.Path(__file__).resolve().parents[3] / 'schemas'
 
 SERIAL_FIELDS = {
     'id', 'item_id', 'org_id', 'serial_no', 'uii', 'batch_id', 'revision',
