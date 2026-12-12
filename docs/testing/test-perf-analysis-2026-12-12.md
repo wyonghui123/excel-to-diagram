@@ -304,7 +304,34 @@
      模板里建一次即可（保留 `reversal_type_id` 参数化的少数用例单独重播种）。
   3. 判定：通用模板库框架 **不推广**（hcm 无收益、vendor 已有实现）；
      vendor 的静态字典重复播种是唯一有具体收益的点（估 ~2–3s/文件），
-     涉及 26 处调用语义，另立任务处理，不并入本次收尾。
+     涉及 26 处调用语义，另立任务处理，不并入本次收尾 → 已由 T4 落地。
 
-**执行状态**：T1 已完成 → T2 已完成（`bd954f05`）→ T3 已完成（结论：取消通用模板库，
-vendor 静态字典播种留作后续单独立项）。
+### T4 vendor 静态字典播种批处理（T3 遗留项）
+
+- **手段**：`seed_type_definitions()` 原在 autocommit 连接上逐条 `execute`
+  （12 条语句各自 fsync）。改为 `begin_transaction()` 包住整段、复用末尾既有
+  `ds.commit()` 一次落盘；`in_transaction` 为真（已有外层事务）时不重复 `begin`，
+  异常先 `rollback` 再重抛。语句与顺序不变，仅抽出 `_seed_type_definition_rows()`。
+  与 `SQLDataSource.batch_insert` 同口径（同一连接语义，非新机制）。
+- **不做**：不把字典搬进 `_build_template()`（会让所有 `make_env` 消费者凭空多
+  10 行 `type_definitions`，影响断言行数/查询口径）；不做幂等跳过
+  （`test_vendor_invoice_reversal_platform.py:154` 用 `reversal_type_id=None`，依赖每次重插）。
+- **实测 A/B（串行单进程 `-n 0`，同机同一时段，`test_vendor_invoice_adjustment.py`
+  30 用例，26 次调用）**：
+
+  | 版本 | 第 1 次 | 第 2 次 | 中位 |
+  |---|---|---|---|
+  | 旧（autocommit 逐语句） | 13.26s | 10.69s | 11.98s |
+  | 新（整段单事务） | 9.05s | 9.79s | 9.42s |
+
+  中位 −2.56s / **−21%**，与 profile 口径折算的播种成本（3.73s ÷ 约 1.5 倍放大 ≈ 2.5s）
+  吻合；两次重复跑的单次波动 ±20%，故用中位对照。
+- **回归面**：8 个 `seed_type_definitions` 调用方文件一次跑完 **170 passed**
+  （并行口径 38.18s）；逐文件实测 match 4.83 / posting_policy 4.13 /
+  reversal_platform 2.10 / match_all 3.76 / freight_p2e 4.00 / charge_all 5.43 /
+  adjustment 6.09 / uninvoiced_ledger 5.56（parallel 口径，不与串行基线直接比较）。
+- **风险**：若调用方在 `seed_type_definitions` 之前已开事务且随后依赖中途可见性，
+  会被并入外层事务；当前 8 个调用方均为「建库→播种→用例」顺序，无此用法。
+
+**执行状态**：T1 已完成 → T2 已完成（`bd954f05`）→ T3 已完成（结论：取消通用模板库）
+→ T3 遗留项已落地（T4，`6dc26f57`）。
