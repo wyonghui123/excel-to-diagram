@@ -14,7 +14,7 @@ import yaml
 
 pytestmark = pytest.mark.unit
 
-_SCHEMA_PATH = Path(__file__).resolve().parents[2] / 'schemas' / 'equipment.yaml'
+_SCHEMA_PATH = Path(__file__).resolve().parents[3] / 'schemas' / 'equipment.yaml'
 
 EXPECTED_VALUES = [
     'CONVEYOR', 'ASRS', 'SHUTTLE', 'SORTER', 'LIFT', 'AGV_AMR',
