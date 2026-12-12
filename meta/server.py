@@ -1353,6 +1353,11 @@ def create_app(db_path=None):
         # [多产品平台 v1.8] 应用包路由前缀 /api/v1/apps/<app_id>/*
         # 不加白名单会被本中间件按"其他 v1 路径"误判为 410
         'apps',
+        # [HCM 员工自助 2026-12-12] /api/v1/self/* 是独立 Blueprint（员工端门户：
+        # 目录/档案/申请/资质/福利参保），非 BO CRUD；缺白名单会被本中间件按
+        # "其他 v1 路径"误判为 410（实测 GET /api/v1/self/profile → 410，
+        # 报文指向的 /api/v2/bo/self/profile 并非真实路由）。
+        'self',
         # [P1 平台任务 2026-10-11] 平台任务 v1 REST（收件箱/任务/心跳/决策)是独立 Blueprint,
         # 非 BO 资源; 不加白名单会被本中间件按"其他 v1 路径"误判为 410
         # (实测: GET /api/v1/task-inbox → 410, 报文指向的 /api/v2/bo/task-inbox 并非真实 BO)

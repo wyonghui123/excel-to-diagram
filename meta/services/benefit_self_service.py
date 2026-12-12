@@ -189,8 +189,18 @@ def list_available_plans(conn, ctx: Any, as_of: Any = None) -> Dict[str, Any]:
     tenant_id = _tenant()
     day = _day(as_of)
     employment_id = _employment_id(conn, tenant_id, ctx)
-    group = plan_service.resolve_group(conn, tenant_id, ctx.employee_id,
-                                       employment_id, day)
+    try:
+        group = plan_service.resolve_group(conn, tenant_id, ctx.employee_id,
+                                           employment_id, day)
+    except ValueError as exc:
+        # 员工尚未纳入任何福利组属正常状态（非参数错误）：返回空清单，
+        # 前端按 el-empty 呈现。任职合法性已由 _employment_id 保证，
+        # 故此处的 GROUP_NOT_FOUND 只会是「无生效福利组」。
+        if str(exc).startswith(plan_service.CODE_GROUP_NOT_FOUND):
+            return {'as_of': day.isoformat(), 'benefit_group': None,
+                    'window': None, 'plans': [],
+                    'notice': plan_service.CODE_GROUP_NOT_FOUND}
+        raise
     plans = plan_service.list_group_plans(conn, tenant_id, group['id'], day)
     eligibility = _batch_eligibility(conn, tenant_id, ctx, day, group, plans)
     windows = _open_windows(conn, tenant_id, group['id'], day)

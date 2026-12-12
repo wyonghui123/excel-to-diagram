@@ -188,6 +188,18 @@ def test_无在职任职报错(conn):
     assert svc.CODE_NO_EMPLOYMENT in str(err.value)
 
 
+def test_无生效福利组返回空清单(conn):
+    scene = _scenario(conn)
+    # 员工尚未纳入任何福利组属正常状态：返回空清单 + notice，而不是抛 400
+    conn.execute("UPDATE benefit_groups SET effective_to = '2025-12-31'")
+    conn.commit()
+    data = svc.list_available_plans(conn, _ctx(), as_of='2026-03-01')
+    assert data['plans'] == []
+    assert data['benefit_group'] is None
+    assert data['window'] is None
+    assert data['notice'] == plan_service.CODE_GROUP_NOT_FOUND
+
+
 def test_上下文任职id为员工id时按归属回落(conn):
     scene = _scenario(conn)
     # 平台 SelfContext.employment_id 可能与 employees.id 同值（100），

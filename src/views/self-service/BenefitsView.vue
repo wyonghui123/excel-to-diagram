@@ -254,7 +254,8 @@ async function load() {
       selfServiceApi.listBenefitDependents()
     ])
     if (!planResult.success) {
-      loadError.value = planResult.message || '福利计划加载失败'
+      const code = planResult.businessCode || planResult.code
+      loadError.value = errorCopy(code, planResult.message)
       return
     }
     const data = planResult.data || {}
