@@ -13,7 +13,7 @@ import os
 import random
 import sqlite3
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, _PROJECT_ROOT)
 
 import pytest
@@ -30,7 +30,7 @@ def bo_framework():
     schema_dir = get_yaml_schema_dir()
     register_from_directory(schema_dir)
 
-    db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'architecture.db')
+    db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), 'architecture.db')
     data_source = get_data_source('sqlite', database=db_path)
 
     # [夹具补齐] 写路径经 bo_framework.commit → get_runtime_config()，

@@ -199,92 +199,92 @@
       "reason": "assert 38 == 36"
     },
     {
-      "nodeid": "meta/tests/service/test_org_party_mirror.py::TestSyncCreatesRow::test_legal_entity_org_gets_internal_party",
+      "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestSyncCreatesRow::test_legal_entity_org_gets_internal_party",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_org_party_mirror.py::TestSyncCreatesRow::test_management_unit_org_gets_internal_party",
+      "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestSyncCreatesRow::test_management_unit_org_gets_internal_party",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_org_party_mirror.py::TestSyncCreatesRow::test_row_visible_in_party_internal_view",
+      "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestSyncCreatesRow::test_row_visible_in_party_internal_view",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_org_party_mirror.py::TestIdempotency::test_repeated_sync_keeps_single_row",
+      "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestIdempotency::test_repeated_sync_keeps_single_row",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_org_party_mirror.py::TestIdempotency::test_backfill_idempotent",
+      "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestIdempotency::test_backfill_idempotent",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_org_party_mirror.py::TestSyncFollowsOrg::test_rename_and_status_change_propagate",
+      "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestSyncFollowsOrg::test_rename_and_status_change_propagate",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_org_party_mirror.py::TestNoDelete::test_losing_function_keeps_existing_row",
+      "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestNoDelete::test_losing_function_keeps_existing_row",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_org_party_mirror.py::TestFunctionServiceHook::test_granting_legal_entity_creates_party",
+      "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestFunctionServiceHook::test_granting_legal_entity_creates_party",
       "category": "other",
       "reason": "assert 0 == 1"
     },
     {
-      "nodeid": "meta/tests/service/test_org_party_mirror.py::TestFindPartyReferences::test_no_reference_returns_empty",
+      "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestFindPartyReferences::test_no_reference_returns_empty",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_org_party_mirror.py::TestFindPartyReferences::test_detects_party1_reference",
+      "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestFindPartyReferences::test_detects_party1_reference",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_org_party_mirror.py::TestFindPartyReferences::test_detects_party2_reference",
+      "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestFindPartyReferences::test_detects_party2_reference",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_org_party_mirror.py::TestFindPartyReferences::test_one_internal_row_per_org_enforced_by_index",
+      "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestFindPartyReferences::test_one_internal_row_per_org_enforced_by_index",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_org_party_mirror.py::TestHandleFunctionRevoked::test_zero_reference_logs_info",
+      "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestHandleFunctionRevoked::test_zero_reference_logs_info",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_org_party_mirror.py::TestHandleFunctionRevoked::test_referenced_logs_warning_with_location",
+      "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestHandleFunctionRevoked::test_referenced_logs_warning_with_location",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_org_party_mirror.py::TestHandleFunctionRevoked::test_never_deletes_party_row",
+      "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestHandleFunctionRevoked::test_never_deletes_party_row",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_org_party_mirror.py::TestRemoveFunctionHook::test_hooks_on_legal_entity_revoke",
+      "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestRemoveFunctionHook::test_hooks_on_legal_entity_revoke",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_org_party_mirror.py::TestRemoveFunctionHook::test_revoking_le_while_bu_remains_keeps_candidate",
+      "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestRemoveFunctionHook::test_revoking_le_while_bu_remains_keeps_candidate",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_org_party_mirror.py::TestRemoveFunctionHook::test_revoke_keeps_party_row",
+      "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestRemoveFunctionHook::test_revoke_keeps_party_row",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },

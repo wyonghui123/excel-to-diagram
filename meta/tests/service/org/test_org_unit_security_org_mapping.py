@@ -3,7 +3,7 @@
 
 测试入口::
 
-    python d:\\filework\\test.py --file meta/tests/service/test_org_unit_security_org_mapping.py
+    python d:\\filework\\test.py --file meta/tests/service/org/test_org_unit_security_org_mapping.py
 """
 import pytest
 

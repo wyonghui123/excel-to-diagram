@@ -19,7 +19,7 @@ pytestmark = pytest.mark.unit
 from meta.migrations import v473__org_member_source_and_access as v473
 from meta.tests.factories import _hcm_helpers
 
-SCHEMA_DIR = pathlib.Path(__file__).resolve().parents[2] / 'schemas'
+SCHEMA_DIR = pathlib.Path(__file__).resolve().parents[3] / 'schemas'
 
 
 def _raw_schema(name: str) -> dict:
