@@ -44,13 +44,17 @@ WARN = 'WARN'
 MECHANISMS = ('schema', 'seeds', 'db', 'subscriptions', 'actions', 'policy',
               'transitions', 'taxonomy', 'errors', 'repo_audit', 'raw_sql',
               'raw_write', 'table_const', 'inline_time', 'value_copy',
-              'tolerance', 'decimal_copy', 'numeric_guard')
+              'tolerance', 'decimal_copy', 'numeric_guard',
+              'table_name_copy', 'tenant_scope_copy', 'error_import',
+              'table_name_fallback')
 
 #: 不依赖运行库的静态检查项（--strict 发布闸门使用）
 _STATIC_MECHANISMS = ('schema', 'actions', 'policy', 'transitions', 'taxonomy',
                       'errors', 'repo_audit', 'raw_sql', 'raw_write',
                       'table_const', 'inline_time', 'value_copy', 'tolerance',
-                      'decimal_copy', 'numeric_guard')
+                      'decimal_copy', 'numeric_guard', 'table_name_copy',
+                      'tenant_scope_copy', 'error_import',
+                      'table_name_fallback')
 
 #: [P4-3] 存量问题基线：命中的 ERROR 降级为 WARN（只减不增）。
 #: 新增对象 / 新增条目不会命中基线，仍按 ERROR 阻断。
@@ -192,6 +196,96 @@ NUMERIC_GUARD_ALLOWLIST = frozenset({
     # SalesConfigGuardError(message, field_name, rule)：无 code / details 关键字
     'services/sales_config_guard_service.py:_validate_typed_value',
 })
+
+
+#: [P6] 表名解析私有副本闸门：服务层不得再定义 `_table_name(entity, fallback)`
+TABLE_NAME_COPY_DIRS = ('services',)
+#: [P6] 唯一实现：`MetadataResolver.table_name` = `get_table_name(entity) or fallback`
+TABLE_NAME_COPY_REFERENCE = 'meta.core.metadata_resolver.MetadataResolver.table_name'
+#: [P6] 存量基线（内联白名单）：迁移后必须删除对应条目
+TABLE_NAME_COPY_ALLOWLIST = frozenset({
+    'services/amount_recalc_service.py:_table',
+    'services/amount_trace_service.py:_table',
+    'services/batch_selection_policy_service.py:_table',
+    'services/batch_trace_service.py:_table',
+    'services/handling_unit_service.py:_table_name',
+    'services/hu_event_service.py:_table_name',
+    'services/internal_iso_pairing_service.py:_table_name',
+    'services/project_task_guard.py:_table_name',
+    # 在途域（fulfillment）：P6 不碰
+    'services/purchase_order_fulfillment_service.py:_table_name',
+    'services/purchase_order_guard_service.py:_table_name',
+    'services/receipt/common.py:_table_name',
+    'services/requisition_po_conversion.py:_table_name',
+    'services/serial_number_service.py:_table_name',
+    'services/shipment_service.py:_table_name',
+    'services/transfer_order_guard_service.py:_table_name',
+    'services/vendor_invoice_match/helpers.py:_table_name',
+    'services/vendor_payment_term_service.py:_table_name',
+})
+
+#: [P6] 租户谓词私有副本闸门：服务层不得再定义「纯转发」的 `_tenant_scope*`
+TENANT_SCOPE_COPY_DIRS = ('services',)
+#: [P6] 唯一实现：`apply_tenant_scope`（追加谓词）/ `tenant_condition`（生成条件）
+TENANT_SCOPE_COPY_REFERENCE = (
+    'meta.core.tenant_sql_guard.apply_tenant_scope / tenant_condition')
+#: [P6] 判定口径：体内**直接**调用 `apply_tenant_scope` / `tenant_condition`（纯拼 SQL 文本），
+#: 且体内不出现 SQL 执行调用 —— 即「只包装守卫」的副本。
+#: 自拼 WHERE / INSERT 列的变体（`_tenant_scoped_exists` / `_tenant_scoped_insert_parts`
+#: / `_tenant_scope_clauses`）、把守卫与查询合一的包装（`_tenant_scoped_query`）
+#: 均不判定：L0 尚无对应原语，属 P7（补原语后收口）。
+TENANT_SCOPE_COPY_CALLS = ('apply_tenant_scope', 'tenant_condition')
+TENANT_SCOPE_EXECUTE_CALLS = ('execute', 'query', 'query_one', 'query_all',
+                              'fetchall', 'fetchone')
+#: [P6] 存量基线（内联白名单）：B1 迁移后必须删除对应条目
+TENANT_SCOPE_COPY_ALLOWLIST = frozenset({
+    'services/compliance_record_service.py:_tenant_scoped',
+    'services/data_permission_service.py:_tenant_scope',
+    'services/engineering_change_service.py:_tenant_scope',
+    'services/org_service.py:_tenant_scope',
+    # 同文件两份（L96 / L1027），B1 一并删除
+    'services/purchase_order_guard_service.py:_tenant_scope',
+    'services/sales_order_guard_service.py:_tenant_scope',
+})
+
+#: [P6] 跨域错误类导入闸门：错误类已下沉 L0，却仍从**服务模块**导入
+ERROR_IMPORT_DIRS = ('services', 'api')
+#: [P6] 判定前置条件：该错误类名必须在 `meta/core` 有定义（即 L0 已有归属），
+#: 否则属「错误类尚未下沉」（P7），不在本闸门范围 —— 否则全树跨域导入会被全量误判。
+ERROR_IMPORT_CORE_DIRNAME = 'core'
+ERROR_IMPORT_PACKAGE_PREFIX = 'meta.services.'
+#: [P6] 存量基线（内联白名单）：B2 改指 `meta.core.*_errors` 后必须删条目
+ERROR_IMPORT_ALLOWLIST = frozenset({
+    # InventoryError：`meta.core.inventory_errors` 已定义，调用点仍走服务层 re-export
+    'services/consignment_consumption_actions.py:InventoryError',
+    'services/consignment_consumption_service.py:InventoryError',
+    'services/customer_consignment_service.py:InventoryError',
+    'services/demand_trace_service.py:InventoryError',
+    'services/inventory_aging_service.py:InventoryError',
+    'services/inventory_adjustment_service.py:InventoryError',
+    'services/inventory_count_actions.py:InventoryError',
+    'services/inventory_count_service.py:InventoryError',
+    'services/inventory_issue_service.py:InventoryError',
+    'services/inventory_posting_service.py:InventoryError',
+    'services/inventory_reservation_service.py:InventoryError',
+    'services/receipt/inventory_posting_mixin.py:InventoryError',
+    'services/shipment_service.py:InventoryError',
+    'services/stock_segment_service.py:InventoryError',
+    'services/subcontract_service.py:InventoryError',
+    'services/transfer_order_service.py:InventoryError',
+    'services/wave_allocation_service.py:InventoryError',
+    'services/wave_template_service.py:InventoryError',
+    'api/inventory_aging_api.py:InventoryError',
+    'api/wms_task_confirm_api.py:InventoryError',
+    # AssetLifecycleError / RevisionError：`meta.core.asset_errors` / `revision_errors` 已定义
+    'services/asset_card_handlers.py:AssetLifecycleError',
+    'services/asset_lifecycle_actions.py:AssetLifecycleError',
+    'services/revision_guard.py:RevisionError',
+    'api/bo/common.py:RevisionError',
+})
+
+#: [P6] 表名 fallback 漂移哨兵：调用点字面量必须等于 YAML 声明（WARN，不阻断）
+TABLE_NAME_FALLBACK_DIRS = ('core', 'services', 'api')
 
 
 def _issue(mechanism: str, level: str, bo: str, item: str,
@@ -1331,6 +1425,236 @@ def collect_numeric_guard(root: Optional[Path] = None) -> List[Dict[str, str]]:
     return issues
 
 
+def _function_body(node) -> List[ast.stmt]:
+    """去掉 docstring 后的语句列表（判断「一行包装」用）。"""
+    body = list(node.body)
+    if body and isinstance(body[0], ast.Expr) \
+            and isinstance(body[0].value, ast.Constant) \
+            and isinstance(body[0].value.value, str):
+        return body[1:]
+    return body
+
+
+def _calls_any(node, names) -> bool:
+    """函数体内是否出现 `names` 中的调用（按名字匹配，不限接收者）。"""
+    for item in ast.walk(node):
+        if isinstance(item, ast.Call) and _func_name(item) in names:
+            return True
+    return False
+
+
+def _is_same_name(node, want: str) -> bool:
+    return isinstance(node, ast.Name) and node.id == want
+
+
+def _is_table_name_wrapper(node) -> bool:
+    """是否为「表名解析」的通用私有别名（entity / fallback 两个参数原样透传）。
+
+    形态 A：`return MetadataResolver.table_name(entity, fallback)`（纯别名）
+    形态 B：`return get_table_name(entity) or fallback`
+    只有 1 个参数（`_table()` / `_get_table_name_for_bo(bo)`）的定点包装不判定：
+    它们不是通用副本，改造成本高、收益低。
+    """
+    params = [arg.arg for arg in node.args.args]
+    if len(params) < 2:
+        return False
+    body = [stmt for stmt in _function_body(node)
+            if not isinstance(stmt, (ast.Import, ast.ImportFrom))]
+    if len(body) != 1 or not isinstance(body[0], ast.Return):
+        return False
+    value = body[0].value
+    if isinstance(value, ast.Call) and _func_name(value) == 'table_name' \
+            and len(value.args) >= 2:
+        return (_is_same_name(value.args[0], params[0])
+                and _is_same_name(value.args[1], params[1]))
+    if not isinstance(value, ast.BoolOp) or not isinstance(value.op, ast.Or):
+        return False
+    head = value.values[0]
+    if not (isinstance(head, ast.Call) and _func_name(head) == 'get_table_name'
+            and head.args):
+        return False
+    return (_is_same_name(head.args[0], params[0])
+            and _is_same_name(value.values[-1], params[1]))
+
+
+def collect_table_name_copy(root: Optional[Path] = None) -> List[Dict[str, str]]:
+    """[P6 2026-12-12] 表名解析私有副本闸门。
+
+    服务层出现 `def _table_name(entity, fallback): return get_table_name(entity) or fallback`
+    即判为副本；唯一实现 `TABLE_NAME_COPY_REFERENCE`。
+    签名不同（如 `_resolve_table_name(bo_id)` 走维度解析）不判定。
+    """
+    base = Path(root) if root is not None else Path(__file__).resolve().parents[1]
+    issues: List[Dict[str, str]] = []
+    for dirname in TABLE_NAME_COPY_DIRS:
+        for path in sorted((base / dirname).rglob('*.py')):
+            if '__pycache__' in path.parts or 'tests' in path.parts:
+                continue
+            rel = path.relative_to(base).as_posix()
+            tree = _parse_module(path)
+            if tree is None:
+                continue
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.FunctionDef):
+                    continue
+                if not _is_table_name_wrapper(node):
+                    continue
+                if '{0}:{1}'.format(rel, node.name) in TABLE_NAME_COPY_ALLOWLIST:
+                    continue
+                issues.append(_issue(
+                    'table_name_copy', ERROR, rel,
+                    '{0}@L{1}'.format(node.name, node.lineno),
+                    '表名解析私有副本（`get_table_name(...) or fallback`）',
+                    '改用 {0}(<entity>, <fallback>)，副本删除'.format(
+                        TABLE_NAME_COPY_REFERENCE)))
+    return issues
+
+
+def collect_tenant_scope_copy(root: Optional[Path] = None) -> List[Dict[str, str]]:
+    """[P6 2026-12-12] 租户谓词私有副本闸门。
+
+    服务层出现「只包装守卫」的 `_tenant_scope*`（体内直接调用 `apply_tenant_scope`
+    / `tenant_condition`，且不执行 SQL）即判为副本；唯一实现见
+    `TENANT_SCOPE_COPY_REFERENCE`。自拼 WHERE / INSERT 列、守卫与查询合一的
+    变体不在判定范围（L0 无对应原语，P7 收口）。
+    """
+    base = Path(root) if root is not None else Path(__file__).resolve().parents[1]
+    issues: List[Dict[str, str]] = []
+    for dirname in TENANT_SCOPE_COPY_DIRS:
+        for path in sorted((base / dirname).rglob('*.py')):
+            if '__pycache__' in path.parts or 'tests' in path.parts:
+                continue
+            rel = path.relative_to(base).as_posix()
+            tree = _parse_module(path)
+            if tree is None:
+                continue
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.FunctionDef):
+                    continue
+                if not (node.name == '_tenant_scope'
+                        or node.name.startswith('_tenant_scoped')):
+                    continue
+                body = _function_body(node)
+                if not body:
+                    continue
+                if not _calls_any(node, TENANT_SCOPE_COPY_CALLS):
+                    continue
+                if _calls_any(node, TENANT_SCOPE_EXECUTE_CALLS):
+                    continue
+                if '{0}:{1}'.format(rel, node.name) in TENANT_SCOPE_COPY_ALLOWLIST:
+                    continue
+                issues.append(_issue(
+                    'tenant_scope_copy', ERROR, rel,
+                    '{0}@L{1}'.format(node.name, node.lineno),
+                    '租户谓词私有副本（各写一份 tenant_id 拼接）',
+                    '直接调用 {0}，副本删除'.format(TENANT_SCOPE_COPY_REFERENCE)))
+    return issues
+
+
+def _core_error_names(base: Path) -> set:
+    """收集 `meta/core` 中已定义的错误类名（L0 已归属的错误类型）。"""
+    names = set()
+    for path in sorted((base / ERROR_IMPORT_CORE_DIRNAME).rglob('*.py')):
+        if '__pycache__' in path.parts or 'tests' in path.parts:
+            continue
+        tree = _parse_module(path)
+        if tree is None:
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef) and node.name.endswith('Error'):
+                names.add(node.name)
+    return names
+
+
+def collect_error_import(root: Optional[Path] = None) -> List[Dict[str, str]]:
+    """[P6 2026-12-12] 跨域错误类导入闸门。
+
+    判定条件：错误类名在 `meta/core` 已有定义（L0 已归属），调用点却仍
+    `from meta.services.<mod> import <Xxx>Error`。此类导入是「导入路径没跟着下沉」，
+    改指向 `meta.core` 即消除，不需要新增能力。
+    错误类尚未下沉的跨域导入（P7）不判定，避免全树误报。
+    """
+    base = Path(root) if root is not None else Path(__file__).resolve().parents[1]
+    core_errors = _core_error_names(base)
+    issues: List[Dict[str, str]] = []
+    for dirname in ERROR_IMPORT_DIRS:
+        for path in sorted((base / dirname).rglob('*.py')):
+            if '__pycache__' in path.parts or 'tests' in path.parts:
+                continue
+            rel = path.relative_to(base).as_posix()
+            tree = _parse_module(path)
+            if tree is None:
+                continue
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.ImportFrom) or not node.module:
+                    continue
+                if not node.module.startswith(ERROR_IMPORT_PACKAGE_PREFIX):
+                    continue
+                source = node.module[len('meta.'):].replace('.', '/') + '.py'
+                if rel == source:
+                    continue
+                for alias in node.names:
+                    if not alias.name.endswith('Error'):
+                        continue
+                    if alias.name not in core_errors:
+                        continue
+                    if '{0}:{1}'.format(rel, alias.name) in ERROR_IMPORT_ALLOWLIST:
+                        continue
+                    issues.append(_issue(
+                        'error_import', ERROR, rel,
+                        '{0}->{1}@L{2}'.format(alias.name, node.module, node.lineno),
+                        '错误类「{0}」已定义在 L0，仍从服务层导入'.format(alias.name),
+                        '改从 `meta.core` 对应模块导入（错误类唯一归属层）'))
+    return issues
+
+
+def collect_table_name_fallback(root: Optional[Path] = None) -> List[Dict[str, str]]:
+    """[P6 2026-12-12] 表名 fallback 漂移哨兵（WARN，不阻断）。
+
+    调用点 `MetadataResolver.table_name('<entity>', '<literal>')` 的字面量与 YAML
+    声明不一致时报警：一致=冗余副本（可留，P7 清理），不一致=代码里藏着过期表名。
+    """
+    from meta.core.metadata_resolver import MetadataResolver
+
+    base = Path(root) if root is not None else Path(__file__).resolve().parents[1]
+    sites: Dict[tuple, List[str]] = {}
+    for dirname in TABLE_NAME_FALLBACK_DIRS:
+        for path in sorted((base / dirname).rglob('*.py')):
+            if '__pycache__' in path.parts or 'tests' in path.parts:
+                continue
+            rel = path.relative_to(base).as_posix()
+            tree = _parse_module(path)
+            if tree is None:
+                continue
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call) or len(node.args) < 2:
+                    continue
+                if _func_name(node) != 'table_name':
+                    continue
+                entity, literal = node.args[0], node.args[1]
+                if not (isinstance(entity, ast.Constant)
+                        and isinstance(entity.value, str)):
+                    continue
+                if not (isinstance(literal, ast.Constant)
+                        and isinstance(literal.value, str)):
+                    continue
+                sites.setdefault((entity.value, literal.value), []).append(
+                    '{0}@L{1}'.format(rel, node.lineno))
+
+    issues: List[Dict[str, str]] = []
+    for (entity, literal), where in sorted(sites.items()):
+        declared = MetadataResolver.get_table_name(entity)
+        if not declared or declared == literal:
+            continue
+        for item in where:
+            issues.append(_issue(
+                'table_name_fallback', WARN, item.split('@')[0], item,
+                '表名 fallback「{0}」与 YAML 声明「{1}」不一致（entity={2}）'.format(
+                    literal, declared, entity),
+                '把调用点字面量改为声明值；声明缺失时先补 `table_name`'))
+    return issues
+
+
 def _tolerance_literal(node) -> Optional[str]:
     """提取容差字面量文本（支持 `1e-9` / `0.01` / `Decimal('0.005')`）。"""
     if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) \
@@ -1420,6 +1744,14 @@ def collect(mechanisms: Iterable[str] = MECHANISMS, *,
         issues.extend(collect_decimal_copy())
     if 'numeric_guard' in selected:
         issues.extend(collect_numeric_guard())
+    if 'table_name_copy' in selected:
+        issues.extend(collect_table_name_copy())
+    if 'tenant_scope_copy' in selected:
+        issues.extend(collect_tenant_scope_copy())
+    if 'error_import' in selected:
+        issues.extend(collect_error_import())
+    if 'table_name_fallback' in selected:
+        issues.extend(collect_table_name_fallback())
 
     handle = None
     need_db = selected & {'seeds', 'db', 'subscriptions'}
@@ -1486,11 +1818,21 @@ def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
                         help='数值归一私有副本（Decimal 转换失败即吞掉；基线外新增即 ERROR）')
     parser.add_argument('--numeric-guard', action='store_true',
                         help='数值解析私有分支（Decimal 失败后自建 raise；存量已清零）')
+    parser.add_argument('--table-name-copy', action='store_true',
+                        help='表名解析私有副本（`_table_name` 一行包装；基线外新增即 ERROR）')
+    parser.add_argument('--tenant-scope-copy', action='store_true',
+                        help='租户谓词私有副本（`_tenant_scope*`；基线外新增即 ERROR）')
+    parser.add_argument('--error-import', action='store_true',
+                        help='跨域错误类导入（从其他服务模块借 `*Error`；错误类应来自 L0）')
+    parser.add_argument('--table-name-fallback', action='store_true',
+                        help='表名 fallback 漂移（调用点字面量 vs YAML 声明，WARN）')
     parser.add_argument('--strict', action='store_true',
                         help='静态闸门：schema + actions + policy + transitions + '
                              'taxonomy + errors + repo_audit + raw_sql + raw_write + '
                              'table_const + inline_time + value_copy + tolerance + '
-                             'decimal_copy + numeric_guard + active 声明集一致性（不依赖 DB）')
+                             'decimal_copy + numeric_guard + table_name_copy + '
+                             'tenant_scope_copy + error_import + table_name_fallback + '
+                             'active 声明集一致性（不依赖 DB）')
     parser.add_argument('--write-baseline', action='store_true',
                         help='把当前 ERROR 写入存量基线（meta/config/platform_baseline.json）')
     parser.add_argument('--all', action='store_true', help='等价于全部打开')

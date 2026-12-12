@@ -877,3 +877,141 @@ def test_document_rules_require_document_and_transitions(monkeypatch):
 
     items = {issue['item'] for issue in _run(monkeypatch, documents)}
     assert 'document' in items
+
+
+# ── [P6 2026-12-12] 表名副本 / 租户谓词副本 / 错误类导入 / fallback 漂移（spec-p6 §4.1） ──
+
+def test_table_name_copy_flags_generic_alias(tmp_path):
+    """`_table_name(entity, fallback)` 逐字复制 MetadataResolver.table_name 的语义。"""
+    _write(tmp_path, 'services/demo_service.py',
+           'from meta.core.metadata_resolver import MetadataResolver\n'
+           'def _table_name(entity, fallback):\n'
+           '    return MetadataResolver.get_table_name(entity) or fallback\n')
+
+    issues = platform_check.collect_table_name_copy(tmp_path)
+
+    assert [(issue['mechanism'], issue['item']) for issue in issues] == [
+        ('table_name_copy', '_table_name@L2')]
+    assert issues[0]['level'] == platform_check.ERROR
+    assert 'MetadataResolver.table_name' in issues[0]['fix_hint']
+
+
+def test_table_name_copy_ignores_fixed_entity_wrapper(tmp_path):
+    """只有一个实参的定点包装（`_table() -> table_name('goods', ...)`）不算通用副本。"""
+    _write(tmp_path, 'services/demo_service.py',
+           'from meta.core.metadata_resolver import MetadataResolver\n'
+           'def _table():\n'
+           '    return MetadataResolver.table_name("goods", "bo_goods")\n')
+
+    assert platform_check.collect_table_name_copy(tmp_path) == []
+
+
+def test_table_name_copy_real_tree_is_clean():
+    """存量在 TABLE_NAME_COPY_ALLOWLIST 内（B1 迁移后清空）。"""
+    assert platform_check.collect_table_name_copy() == []
+
+
+def test_tenant_scope_copy_flags_guard_wrapper(tmp_path):
+    _write(tmp_path, 'services/demo_service.py',
+           'from meta.core.tenant_sql_guard import apply_tenant_scope\n'
+           'class Demo:\n'
+           '    def _tenant_scope(self, table, sql, params):\n'
+           '        return apply_tenant_scope(sql, params, table)\n')
+
+    issues = platform_check.collect_tenant_scope_copy(tmp_path)
+
+    assert [issue['item'] for issue in issues] == ['_tenant_scope@L3']
+    assert issues[0]['level'] == platform_check.ERROR
+    assert 'apply_tenant_scope' in issues[0]['fix_hint']
+
+
+def test_tenant_scope_copy_ignores_query_wrapper(tmp_path):
+    """守卫 + 查询执行合一的包装不属于「只包装守卫」的副本。"""
+    _write(tmp_path, 'services/demo_service.py',
+           'from meta.core.tenant_sql_guard import apply_tenant_scope\n'
+           'class Demo:\n'
+           '    def _tenant_scoped_query(self, table, sql, params):\n'
+           '        sql, params = apply_tenant_scope(sql, params, table)\n'
+           '        return self.ds.query(sql, params)\n')
+
+    assert platform_check.collect_tenant_scope_copy(tmp_path) == []
+
+
+def test_tenant_scope_copy_ignores_self_built_where(tmp_path):
+    """自拼 WHERE 的变体走 P7（补 L0 原语后再收口），本闸门不重复报。"""
+    _write(tmp_path, 'services/demo_service.py',
+           'class Demo:\n'
+           '    def _tenant_scoped_exists(self, table, row_id):\n'
+           '        sql = "SELECT 1 FROM " + table + " WHERE id=? AND tenant_id=?"\n'
+           '        return self.ds.query(sql, (row_id, self.tenant_id))\n')
+
+    assert platform_check.collect_tenant_scope_copy(tmp_path) == []
+
+
+def test_tenant_scope_copy_real_tree_is_clean():
+    """存量在 TENANT_SCOPE_COPY_ALLOWLIST 内（B1 迁移后清空）。"""
+    assert platform_check.collect_tenant_scope_copy() == []
+
+
+def test_error_import_flags_l0_error_from_service(tmp_path):
+    """错误类已在 L0 定义，却仍从服务模块导入 → 导入路径没跟着下沉。"""
+    _write(tmp_path, 'core/demo_errors.py',
+           'class DemoError(ValueError):\n'
+           '    pass\n')
+    _write(tmp_path, 'services/owner_service.py',
+           'from meta.core.demo_errors import DemoError\n')
+    _write(tmp_path, 'services/user_service.py',
+           'from meta.services.owner_service import DemoError\n')
+
+    issues = platform_check.collect_error_import(tmp_path)
+
+    assert [issue['item'] for issue in issues] == [
+        'DemoError->meta.services.owner_service@L1']
+    assert issues[0]['level'] == platform_check.ERROR
+
+
+def test_error_import_ignores_undelivered_error(tmp_path):
+    """错误类尚未下沉（core 无定义）属 P7，不判定，避免全树误报。"""
+    _write(tmp_path, 'services/owner_service.py',
+           'class OtherError(ValueError):\n'
+           '    pass\n')
+    _write(tmp_path, 'services/user_service.py',
+           'from meta.services.owner_service import OtherError\n')
+
+    assert platform_check.collect_error_import(tmp_path) == []
+
+
+def test_error_import_real_tree_is_clean():
+    """存量在 ERROR_IMPORT_ALLOWLIST 内（B2 迁移后清空）。"""
+    assert platform_check.collect_error_import() == []
+
+
+def test_table_name_fallback_warns_on_drift(tmp_path, monkeypatch):
+    """调用点字面量与 YAML 声明不一致 → WARN（代码里藏着过期表名）。"""
+    from meta.core.metadata_resolver import MetadataResolver
+
+    monkeypatch.setattr(MetadataResolver, 'get_table_name',
+                        classmethod(lambda cls, entity: 'bo_goods'))
+    _write(tmp_path, 'services/demo_service.py',
+           'from meta.core.metadata_resolver import MetadataResolver\n'
+           'def load(ds):\n'
+           '    return MetadataResolver.table_name("goods", "goods_old")\n')
+
+    issues = platform_check.collect_table_name_fallback(tmp_path)
+
+    assert [issue['mechanism'] for issue in issues] == ['table_name_fallback']
+    assert issues[0]['level'] == platform_check.WARN
+    assert 'goods_old' in issues[0]['message']
+
+
+def test_table_name_fallback_silent_when_matches(tmp_path, monkeypatch):
+    from meta.core.metadata_resolver import MetadataResolver
+
+    monkeypatch.setattr(MetadataResolver, 'get_table_name',
+                        classmethod(lambda cls, entity: 'bo_goods'))
+    _write(tmp_path, 'services/demo_service.py',
+           'from meta.core.metadata_resolver import MetadataResolver\n'
+           'def load(ds):\n'
+           '    return MetadataResolver.table_name("goods", "bo_goods")\n')
+
+    assert platform_check.collect_table_name_fallback(tmp_path) == []
