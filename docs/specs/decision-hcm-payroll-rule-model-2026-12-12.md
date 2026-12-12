@@ -134,6 +134,14 @@
    → [attendance_payroll_export_service.py](file:///d:/filework/excel-to-diagram/meta/services/attendance_payroll_export_service.py) 新增 `resolve_export_currency`：员工薪资关系声明 > 方案币种，同批多币种 `PAYROLL_BATCH_MULTI_CURRENCY`，缺失 / 停用一律 `PAYROLL_CURRENCY_NOT_FOUND`；`CNY` 降级为 `_LEGACY_EXPORT_CURRENCY`，仅 `currencies` 主数据表整体不存在（旧库 / 最小夹具）时回退。导出回调 `_mark_period_exported(..., exported_at=now)` 与 [payroll_period_service.mark_exported](file:///d:/filework/excel-to-diagram/meta/services/payroll_period_service.py) 复用批次同一 `now`；快照 join 增 `c.status='ACTIVE'` / `ep.status='ACTIVE'`。`attendance_payroll_input.yaml` 补 `transitions`（build / rebuild / export，DRAFT 为创建初始态）；`payroll_item` / `payroll_export_profile` 的 `status` 显式声明「无状态机」（主数据开关）；`payroll_item.source_item_code` 绑 `payroll_item_code` 枚举 value_help；`payroll_period.yaml` 补 `org_scope`（mode: direct / field: org_id）。`test_attendance_payroll_export_service.py` 增 5 条守卫用例（币种缺失 / 停用 / 方案币种非法 / 时间戳一致 / 停用快照不冻结），51 绿。
    说明：`ensure_period` 落 `OPEN` 无法走 `apply_state`（平台 `transitions` 无空 `from`，迁移只作用于已存在行），已在 YAML 注明「OPEN = 创建态」，其余迁移一律走 `apply_state`。
 
+**阶段 2.5（B1 收尾，P2）— 已落地（T11）**
+- 默认值单一来源：`pay_frequency` 三处写死 `'MONTHLY'` 改为读 YAML `Field.default`（[payroll_item_service.declared_default](file:///d:/filework/excel-to-diagram/meta/services/payroll_item_service.py)，registry 懒加载；`PAY_FREQUENCY_FALLBACK` 仅元数据不可用回退），[payroll_period_service.ensure_period](file:///d:/filework/excel-to-diagram/meta/services/payroll_period_service.py) 与 [payroll_profile_service.create_profile](file:///d:/filework/excel-to-diagram/meta/services/payroll_profile_service.py) 共用。
+- 计件三常量单一来源：`ITEM_PIECE_RATE_AMOUNT` / `ITEM_PIECE_RATE_RETRO` / `ITEM_PIECE_OT_PREMIUM` 只在 [piece_rate_service.py](file:///d:/filework/excel-to-diagram/meta/services/piece_rate_service.py) 定义，导出服务改 import（不重复定义）。
+- `city` 双标识固定：`_profile_snapshots` 注释明确「导出用 code、计算用 id（`social_insurance_city_id`）」。
+- 外码回落可观测：报文 header 增 `external_code_source`（`DICTIONARY` / `INTERNAL_FALLBACK`），外码缺失仍以 warnings 列明。
+- `column_mapping_json` 契约注明：源字段白名单唯一真源 = `allowed_source_fields()`（由 `LINE_DTO_KEYS` 派生），契约不重复声明。
+- layering `prefix_registry`：`social_insurance_city` / `attendance_payroll_input_line` 无独立服务模块（分别由 `payroll_profile_service` / `attendance_payroll_export_service` 承载），**确认无需登记**（`test_layering_contract` 绿）。
+
 **阶段 3（B2 计薪引擎立项时）**
 8. 按 D2 把费率/资格/阶梯收敛到定价元模型，先补 §4 三项缺口；9. 状态层（期间/retro/累计/舍入/税基）单独立服务，不进条件模型。
 

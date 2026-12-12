@@ -24,6 +24,9 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
 from meta.services.piece_rate_service import (
+    ITEM_PIECE_OT_PREMIUM,
+    ITEM_PIECE_RATE_AMOUNT,
+    ITEM_PIECE_RATE_RETRO,
     OT_MODE_UNIT_PRICE_ADJUST,
     build_piece_ot_premium_lines,
     build_piece_rate_lines,
@@ -46,9 +49,7 @@ ITEM_FULL_ATTENDANCE = 'ATT_FULL_ATTENDANCE'
 ITEM_LEAVE_PAID_DAYS = 'LEAVE_PAID_DAYS'
 ITEM_LEAVE_UNPAID_DAYS = 'LEAVE_UNPAID_DAYS'
 ITEM_LATE_DEDUCTION = 'LATE_DEDUCTION'
-ITEM_PIECE_RATE_AMOUNT = 'ATT_PIECE_RATE_AMOUNT'
-ITEM_PIECE_RATE_RETRO = 'ATT_PIECE_RATE_RETRO'
-ITEM_PIECE_OT_PREMIUM = 'ATT_PIECE_OT_PREMIUM'
+# 计件三常量单一来源 = piece_rate_service（此处不重复定义，决策 §5 P2）
 
 #: 静态契约集（内部项编码全集）：只用于与 YAML 枚举 / v537 种子做集合相等断言。
 #: 运行期判定一律走工资项字典（payroll_item_service.load_item_rules），此处不得兜底。
@@ -375,6 +376,10 @@ def _profile_snapshots(conn: sqlite3.Connection, tenant_id: int,
                        employee_ids: Sequence[int],
                        on_date: str) -> Dict[int, tuple]:
     """取员工在 on_date 生效的薪资关系快照：{employee_id: (城市编码, 导出方案编码)}。
+
+    城市快照统一存 `social_insurance_cities.code`（决策 §5 P2）：**导出用 code、计算用 id**
+    —— 计算侧（payroll_profile_service 最低工资 / 社保基数）按 `social_insurance_city_id`
+    查城市表，导出侧只读本快照的 code，两处不得互换。
 
     快照是导出事实的冻结副本（spec §2.6 / §10-S6）：只在本函数（build 时）写库，
     导出渲染只读明细两列，禁止实时 join profile。
@@ -751,6 +756,9 @@ def build_payroll_export_payload(conn: sqlite3.Connection, tenant_id: int,
         'org_code': org_code,
         'exported_at': batch['exported_at'],
         'currency': currency,
+        # 外码来源（决策 §5 P1）：DICTIONARY = 工资项字典外码（缺失项见 warnings）；
+        # INTERNAL_FALLBACK = 字典不可用（旧库），全量回落内部码
+        'external_code_source': 'DICTIONARY' if external_codes else 'INTERNAL_FALLBACK',
     }
     if profile is not None:
         header.update({

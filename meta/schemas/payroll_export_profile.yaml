@@ -230,6 +230,8 @@ fields:
     description: 目标列 → 报文明细字段的映射数组；源字段必须在 DTO 键集合内
     semantics:
       meaning: 目标列与报文明细字段的映射
+      # 源字段白名单不在此重复声明：唯一真源 = payroll_export_profile_service.allowed_source_fields()
+      #（由 attendance_payroll_export_service.LINE_DTO_KEYS 派生），保存时按该白名单校验。
       json_contract:
         type: array
         min_items: 1

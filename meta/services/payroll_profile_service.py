@@ -23,6 +23,11 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Dict, List, Mapping, Optional
 
+from meta.services.payroll_item_service import (
+    PAY_FREQUENCY_FALLBACK,
+    declared_default,
+)
+
 _ACTIVE = 'ACTIVE'
 _INACTIVE = 'INACTIVE'
 _FREQUENCY_HOURLY = 'HOURLY'
@@ -270,7 +275,8 @@ def create_profile(conn, tenant_id: int, profile: Mapping[str, Any],
         "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
         "datetime('now'), datetime('now'))" % _TABLE,
         (profile.get('employee_id'), profile.get('employment_id'),
-         str(profile.get('pay_frequency') or 'MONTHLY').upper(),
+         str(profile.get('pay_frequency') or declared_default(
+             _ENTITY, 'pay_frequency', PAY_FREQUENCY_FALLBACK)).upper(),
          profile.get('currency_id'), profile.get('base_amount'),
          profile.get('hourly_rate'), profile.get('social_insurance_city_id'),
          profile.get('bank_account_id'), _as_iso(profile.get('effective_from')),

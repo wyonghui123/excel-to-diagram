@@ -23,6 +23,11 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Dict, List, Mapping, Optional
 
+from meta.services.payroll_item_service import (
+    PAY_FREQUENCY_FALLBACK,
+    declared_default,
+)
+
 _ENTITY = 'payroll_period'
 _TABLE = 'payroll_periods'
 _ATTENDANCE_TABLE = 'attendance_period_summaries'
@@ -92,10 +97,14 @@ def _apply(conn, period_id: Any, action: str,
 # ----------------------------------------------------------------------
 def ensure_period(conn, tenant_id: int, period_code: str, *,
                   period_start: Any, period_end: Any,
-                  pay_frequency: str = 'MONTHLY',
+                  pay_frequency: Optional[str] = None,
                   pay_date: Any = None,
                   org_id: Any = None) -> Dict[str, Any]:
-    """按 (tenant_id, period_code) 取或建；已存在直接返回原行（不覆盖）。"""
+    """按 (tenant_id, period_code) 取或建；已存在直接返回原行（不覆盖）。
+
+    `pay_frequency` 缺省读 payroll_period.yaml 字段声明默认值（决策 §6 P2），
+    不写死字面量；仅元数据不可用时回退 PAY_FREQUENCY_FALLBACK。
+    """
     code = str(period_code or '').strip()
     if not code:
         raise ValueError('%s: period_code 不能为空' % CODE_RANGE_INVALID)
@@ -117,7 +126,8 @@ def ensure_period(conn, tenant_id: int, period_code: str, *,
         'pay_date, org_id, status, tenant_id, created_at, updated_at) '
         "VALUES (?, ?, ?, ?, ?, ?, '%s', ?, datetime('now'), datetime('now'))"
         % (_TABLE, STATUS_OPEN),
-        (code, str(pay_frequency or 'MONTHLY').upper(), start, end,
+        (code, str(pay_frequency or declared_default(
+            _ENTITY, 'pay_frequency', PAY_FREQUENCY_FALLBACK)).upper(), start, end,
          _as_iso(pay_date), org_id, tenant_id))
     return _require_period(conn, tenant_id, cursor.lastrowid)
 

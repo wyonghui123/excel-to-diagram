@@ -56,6 +56,10 @@ _LEGACY_CALC_TYPES = {
 #: 仅旧库回退（枚举表整体未播种）：与 payroll_line_unit 枚举、两处列级 CHECK 集合相等。
 _LEGACY_UNITS = ('MINUTE', 'HOUR', 'DAY', 'AMOUNT', 'PIECE')
 
+#: 薪资频率缺省回退（仅元数据不可用：旧库 / 最小夹具）。
+#: 正常路径一律读 YAML 字段声明默认值（declared_default），此常量不得用于业务判定。
+PAY_FREQUENCY_FALLBACK = 'MONTHLY'
+
 
 def _has_table(conn: sqlite3.Connection, name: str) -> bool:
     try:
@@ -131,3 +135,23 @@ def load_unit_codes(conn: sqlite3.Connection) -> tuple:
     if not declared:
         return _LEGACY_UNITS
     raise ValueError('%s: 枚举 %s 无可用值' % (CODE_UNIT_ENUM_EMPTY, UNIT_ENUM_TYPE))
+
+
+def declared_default(object_id: str, field_id: str, fallback: str) -> str:
+    """读取 YAML 字段声明的默认值（`Field.default` 是单一事实，决策 §6 P2）。
+
+    registry 未就绪时懒加载一次（与 asset_lifecycle_service 同法）；元数据不可用
+    （registry 解析失败 / 字段未声明默认）时返回 fallback —— 全平台仅此一处默认值
+    字面量来源，禁止各服务再写业务默认值。
+    """
+    try:
+        from meta import registry, get_meta_object
+        from meta.core.yaml_loader import get_yaml_schema_dir, register_from_directory
+        if not registry.list_objects():
+            register_from_directory(get_yaml_schema_dir())
+        meta_object = get_meta_object(object_id)
+        field = meta_object.get_field(field_id) if meta_object is not None else None
+    except Exception:  # noqa: BLE001 - registry 不可用（最小夹具）按 fallback
+        return fallback
+    declared = getattr(field, 'default', None) if field is not None else None
+    return fallback if declared in (None, '') else str(declared)
