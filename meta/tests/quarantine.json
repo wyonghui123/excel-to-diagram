@@ -494,32 +494,32 @@
       "reason": "AssertionError: raw SQL 租户绕过按文件上升（总数可能没变，但责任被挪到了别的文件）："
     },
     {
-      "nodeid": "meta/tests/service/test_annotation_metadata_driven.py::TestAnnotationMetadataDriven::test_05_create_annotation_for_service_module",
+      "nodeid": "meta/tests/service/annotation/test_annotation_metadata_driven.py::TestAnnotationMetadataDriven::test_05_create_annotation_for_service_module",
       "category": "other",
       "reason": "assert False is True"
     },
     {
-      "nodeid": "meta/tests/service/test_annotation_metadata_driven.py::TestAnnotationMetadataDriven::test_06_create_annotation_for_business_object",
+      "nodeid": "meta/tests/service/annotation/test_annotation_metadata_driven.py::TestAnnotationMetadataDriven::test_06_create_annotation_for_business_object",
       "category": "other",
       "reason": "assert False is True"
     },
     {
-      "nodeid": "meta/tests/service/test_annotation_metadata_driven.py::TestAnnotationMetadataDriven::test_07_create_annotation_for_relationship",
+      "nodeid": "meta/tests/service/annotation/test_annotation_metadata_driven.py::TestAnnotationMetadataDriven::test_07_create_annotation_for_relationship",
       "category": "other",
       "reason": "assert False is True"
     },
     {
-      "nodeid": "meta/tests/service/test_annotation_metadata_driven.py::TestAnnotationMetadataDriven::test_11_update_annotation_service_module",
+      "nodeid": "meta/tests/service/annotation/test_annotation_metadata_driven.py::TestAnnotationMetadataDriven::test_11_update_annotation_service_module",
       "category": "other",
       "reason": "assert 400 in [200, 201]"
     },
     {
-      "nodeid": "meta/tests/service/test_annotation_metadata_driven.py::TestAnnotationMetadataDriven::test_14_delete_annotation",
+      "nodeid": "meta/tests/service/annotation/test_annotation_metadata_driven.py::TestAnnotationMetadataDriven::test_14_delete_annotation",
       "category": "other",
       "reason": "assert 400 in [200, 201]"
     },
     {
-      "nodeid": "meta/tests/service/test_annotation_metadata_driven.py::TestAnnotationMetadataDriven::test_15_cascade_delete_simulation",
+      "nodeid": "meta/tests/service/annotation/test_annotation_metadata_driven.py::TestAnnotationMetadataDriven::test_15_cascade_delete_simulation",
       "category": "other",
       "reason": "AttributeError: 'NoneType' object has no attribute 'get'"
     },

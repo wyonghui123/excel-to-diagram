@@ -122,11 +122,11 @@ class TestAggregateManagerBackwardCompat:
     def test_existing_test_aggregate_manager_still_exists(self):
         """确认 test_aggregate_manager.py 仍可导入（位于 service/ 层）。"""
         import importlib
-        mod = importlib.import_module('meta.tests.service.test_aggregate_manager')
+        mod = importlib.import_module('meta.tests.service.aggregate.test_aggregate_manager')
         assert mod is not None
 
     def test_existing_test_aggregate_refresh_still_exists(self):
         """确认 test_aggregate_refresh_integration.py 仍可导入（位于 service/ 层）。"""
         import importlib
-        mod = importlib.import_module('meta.tests.service.test_aggregate_refresh_integration')
+        mod = importlib.import_module('meta.tests.service.aggregate.test_aggregate_refresh_integration')
         assert mod is not None
