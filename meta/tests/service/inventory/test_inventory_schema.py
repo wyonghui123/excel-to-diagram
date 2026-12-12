@@ -22,7 +22,7 @@ pytestmark = pytest.mark.unit
 from meta.migrations import v201__inventory_foundation as v201
 from meta.tests import inventory_test_doubles as inv
 
-SCHEMA_DIR = pathlib.Path(__file__).resolve().parents[2] / 'schemas'
+SCHEMA_DIR = pathlib.Path(__file__).resolve().parents[3] / 'schemas'
 
 BASE_SCHEMA = """
 CREATE TABLE orgs (id INTEGER PRIMARY KEY, code TEXT, name TEXT,

@@ -427,7 +427,7 @@ def test_backfill_script_is_idempotent(tmp_path):
 
     import importlib.util
     from pathlib import Path
-    script = (Path(__file__).resolve().parents[3] / 'scripts'
+    script = (Path(__file__).resolve().parents[4] / 'scripts'
               / 'backfill_first_received_date.py')
     spec = importlib.util.spec_from_file_location('bf_received', str(script))
     module = importlib.util.module_from_spec(spec)
