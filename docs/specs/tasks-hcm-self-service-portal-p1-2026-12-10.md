@@ -2,7 +2,7 @@
 
 > 上游规格：[spec-hcm-self-service-portal-p1-2026-12-10.md](./spec-hcm-self-service-portal-p1-2026-12-10.md) v1.2
 > 前置规格：[spec-hcm-self-service-portal-2026-12-09.md](./spec-hcm-self-service-portal-2026-12-09.md)（P0，已落地）
-> 状态：**Q7–Q12 已确认（2026-12-12：Q8 改模板入 DB、Q12 新增自助列表/详情元数据驱动）；T1–T12 可开工，T13/T14 为本次新增任务**；本文只做任务拆分，不含实现。
+> 状态：**Q7–Q12 已确认（2026-12-12：Q8 改模板入 DB、Q12 新增自助列表/详情元数据驱动）；T1–T12 可开工，T13（`a45312cf`）/ T14（`8a62ea6a`）已交付**；本文只做任务拆分，不含实现。
 
 ## 0. 执行契约（每个任务都适用）
 
@@ -132,6 +132,7 @@
 - `_fulfill_certificate` 取已发布版本的 `html`/`css` + `render_template()` 渲染，`person_documents.template_code` 记 `code@version` 快照。
 - 验收：改 draft 不影响已出证；发布新版本后新出证用新版本且快照可追溯；模板缺失/未发布 → `SELF_TEMPLATE_MISSING`（fail-closed）。
 - SSOT/元数据校验点：无 `if document_type_code == ...` 模板分派；模板文案不落代码常量。
+- 交付（`a45312cf`）：`person_document.yaml` 增 `print_templates` + `cert.*` 变量；`print_capability` / `print_template_service` 承载存储与发布；`print_renderer` 渲染已发布版本；`certificate_templates.py` 降为默认种子。
 
 ### T14 自助列表/详情元数据驱动（Q12）
 
@@ -139,6 +140,7 @@
 - 前端：`RequestsView` / `RequestDetailView` / `ProfileView` / `BenefitsView` 改为按描述渲染，删除硬编码列；枚举标签复用 `enum` 文案。
 - 验收：新增/调整一列只改 YAML 即生效；四页无 `el-table-column prop="..."` 字面常量；既有 11 条自助服务用例不回归。
 - SSOT/元数据校验点：列清单不出现第二份真源（无前端列数组、无 Python 列常量）。
+- 交付（`8a62ea6a`）：`meta/services/view_meta.py` 从 `ui_view_config` 派生 `list_columns` / `detail_facets`；`DescriptorTable.vue` / `DescriptorFacets.vue` + `src/utils/viewDescriptor.js` 按描述渲染；派生值（`days_to_expiry` / `current_value`）走插槽不进 YAML 列。冒烟：`/self-service/requests`、`/profile`、`/benefits` 三页表头与分区均来自后端描述（详情页因演练账号无申请数据未做浏览器验证，列/分区断言由 `test_self_service_api.py` 覆盖）。
 
 ## 3. 建议顺序
 
