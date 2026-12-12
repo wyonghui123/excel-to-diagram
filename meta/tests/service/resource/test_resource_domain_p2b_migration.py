@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
-"""v180 资源可用性例外迁移测试（建表 / 枚举 / 权限 / 菜单 / 幂等 / 回滚）
+"""v176 统一资源模型 P2b 迁移测试（建表 / 枚举 / 权限 / 菜单 / 幂等 / 回滚）
 
 依据: docs/specs/spec-unified-resource-model-2026-11-01-v1.0.md
-      §FR-005 产能与可用性 / §9.3 数据模型表 / §9.5 实施顺序
+      §FR-014 / §9.2 目标架构 / §9.3 数据模型表 / §9.5 实施顺序
 
 口径:
   用最小基础设施表（menus / menu_permissions / permissions / permission_sets /
   permission_set_permissions / enum_types / enum_values）在临时库重放 migrate ——
-  验证 1 表 + 2 索引 + 2 组枚举（7 值）+ 4 权限 + 1 菜单挂主数据，
+  验证 8 表 + 索引 + 8 组枚举 + 32 权限 + 8 菜单挂主数据，
   复跑只 SKIP；回滚删表 / 菜单 / 权限。
   不写真实开发库；本文件不含裸 SQL DML（播种经 factories）。
 """
@@ -20,14 +20,20 @@ import yaml
 
 pytestmark = pytest.mark.unit
 
-from meta.migrations.v180__resource_availability import (  # noqa: E402
-    AVAILABILITY_TABLE,
+from meta.migrations.v176__resource_domain_p2b import (  # noqa: E402
+    ASSIGNMENT_TABLE,
+    CALENDAR_SHIFT_TABLE,
+    CAPACITY_TABLE,
+    DEFINITION_OP_TABLE,
+    DEFINITION_TABLE,
     ENUM_SEEDS,
     INDEXES,
     MENUS,
     PARENT_MENU,
     PERMISSIONS,
-    TABLES,
+    REQUIREMENT_TABLE,
+    SHIFT_TABLE,
+    TERRITORY_ASSIGNMENT_TABLE,
     UNIQUE_KEYS,
     migrate,
     rollback,
@@ -35,13 +41,24 @@ from meta.migrations.v180__resource_availability import (  # noqa: E402
 )
 from meta.tests.factories._pricing_p2_helpers import seed_row  # noqa: E402
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 SCHEMA_DIR = os.path.join(ROOT, "meta", "schemas")
+
+TABLES = (SHIFT_TABLE, CALENDAR_SHIFT_TABLE, DEFINITION_TABLE, DEFINITION_OP_TABLE,
+          REQUIREMENT_TABLE, CAPACITY_TABLE, ASSIGNMENT_TABLE,
+          TERRITORY_ASSIGNMENT_TABLE)
 
 # bo_id -> 该对象 yaml 中所有枚举字段的 (field_id, enum_type_id)
 ENUM_FIELDS_BY_BO = {
-    'resource_availability': [('availability_type', 'availability_type'),
-                              ('source', 'availability_source')],
+    'shift': [('shift_type', 'shift_type')],
+    'work_definition': [('definition_kind', 'definition_kind'),
+                        ('status', 'work_definition_status')],
+    'work_definition_operation': [('status', 'work_definition_status')],
+    'operation_resource_requirement': [('role', 'requirement_role')],
+    'resource_capacity': [('capacity_category', 'capacity_category')],
+    'resource_assignment': [('status', 'assignment_status'),
+                            ('source', 'assignment_source')],
+    'resource_territory_assignment': [('coverage_level', 'coverage_level')],
 }
 
 INFRA_DDL = (
@@ -144,7 +161,7 @@ CREATE TABLE enum_values (
 
 
 def _make_db(tmp_path: Path) -> Path:
-    db = tmp_path / 'resource_availability.db'
+    db = tmp_path / 'resource_domain_p2b.db'
     conn = sqlite3.connect(str(db))
     try:
         for ddl in INFRA_DDL:
@@ -199,28 +216,26 @@ def _field(schema, field_id):
     return None
 
 
-def test_fresh_creates_table_indexes_enums_permissions_menu(tmp_path):
+def test_fresh_creates_tables_indexes_enums_permissions_menus(tmp_path):
     db = _make_db(tmp_path)
     assert migrate(db) is True
 
     names = _table_names(db)
-    assert AVAILABILITY_TABLE in names
-    assert len(TABLES) == 1
+    for table in TABLES:
+        assert table in names, '缺表 {0}'.format(table)
 
     index_names = _index_names(db)
     for name, _table, _sql in INDEXES:
         assert name in index_names, '缺索引 {0}'.format(name)
-    assert len(INDEXES) == 2
-    assert UNIQUE_KEYS == ()
+    assert len(UNIQUE_KEYS) == 7
 
     assert _scalar(db, 'SELECT COUNT(*) FROM enum_types')[0] == len(ENUM_SEEDS)
-    assert len(ENUM_SEEDS) == 2
     expected_values = sum(len(seed[3]) for seed in ENUM_SEEDS)
-    assert expected_values == 7
+    assert expected_values == 29
     assert _scalar(db, 'SELECT COUNT(*) FROM enum_values')[0] == expected_values
 
     assert _scalar(db, 'SELECT COUNT(*) FROM permissions')[0] == len(PERMISSIONS)
-    assert len(PERMISSIONS) == 4
+    assert len(PERMISSIONS) == 32
     for code, _name, _rtype, _action in PERMISSIONS:
         assert _scalar(db, 'SELECT 1 FROM permissions WHERE code=?', (code,))
 
@@ -233,14 +248,15 @@ def test_fresh_creates_table_indexes_enums_permissions_menu(tmp_path):
                 'WHERE permission_set_id=?', (set_row[0],)
         )[0] == len(PERMISSIONS)
 
-    assert _scalar(db, 'SELECT COUNT(*) FROM menus WHERE parent_menu=?',
-                   (PARENT_MENU,))[0] == len(MENUS)
-    assert len(MENUS) == 1
+    menus = _scalar(db, 'SELECT COUNT(*) FROM menus WHERE parent_menu=?',
+                    (PARENT_MENU,))[0]
+    assert menus == len(MENUS)
+    assert len(MENUS) == 8
     assert _scalar(db, 'SELECT COUNT(*) FROM menu_permissions')[0] == len(MENUS)
     assert verify(db) is True
 
 
-def test_menu_fields_and_ordering(tmp_path):
+def test_menu_codes_paths_and_ordering(tmp_path):
     db = _make_db(tmp_path)
     assert migrate(db) is True
 
@@ -248,21 +264,21 @@ def test_menu_fields_and_ordering(tmp_path):
     try:
         rows = conn.execute(
             'SELECT menu_code, menu_path, sort_order, show_in_sidebar, '
-            'page_type, primary_object_type FROM menus WHERE parent_menu=?',
-            (PARENT_MENU,)).fetchall()
+            'primary_object_type FROM menus WHERE parent_menu=? '
+            'ORDER BY sort_order', (PARENT_MENU,)).fetchall()
     finally:
         conn.close()
 
-    assert len(rows) == 1
-    row = rows[0]
-    assert row[0] == 'resource-availability-list'
-    assert row[1] == '/master-data/resource-availability'
-    assert row[2] == 101
-    assert row[3] == 0
-    assert row[4] == 'object_list'
-    assert row[5] == 'resource_availability'
-    assert _scalar(db, 'SELECT is_active FROM menus WHERE menu_code=?',
-                   ('resource-availability-list',))[0] == 1
+    assert [r[0] for r in rows] == [
+        'shift-list', 'calendar-shift-list', 'work-definition-list',
+        'work-definition-operation-list', 'operation-resource-requirement-list',
+        'resource-capacity-list', 'resource-assignment-list',
+        'resource-territory-assignment-list']
+    assert [r[2] for r in rows] == list(range(93, 101))
+    assert all(r[3] == 0 for r in rows)
+    assert [r[4] for r in rows] == [m['primary_object_type'] for m in MENUS]
+    for menu, row in zip(MENUS, rows):
+        assert row[1] == menu['menu_path']
 
 
 def test_enum_seeds_match_schema_declarations():
@@ -284,42 +300,59 @@ def test_permission_codes_two_segment(tmp_path):
     db = _make_db(tmp_path)
     assert migrate(db) is True
     for action in ('read', 'create', 'update', 'delete'):
-        code = 'resource_availability:resource_availability_{0}'.format(action)
-        assert _scalar(db, 'SELECT action, resource_type FROM permissions '
-                          'WHERE code=?', (code,)) == (action, 'resource_availability')
+        for bo, _label in (
+                ('shift', '班次'), ('calendar_shift', '日历班次'),
+                ('work_definition', '作业定义'),
+                ('work_definition_operation', '作业定义工序'),
+                ('operation_resource_requirement', '工序资源要求'),
+                ('resource_capacity', '资源产能'),
+                ('resource_assignment', '资源分配'),
+                ('resource_territory_assignment', '资源区域分配')):
+            code = '{0}:{0}_{1}'.format(bo, action)
+            assert _scalar(db, 'SELECT action, resource_type FROM permissions '
+                              'WHERE code=?', (code,)) == (action, bo)
 
 
 def test_rerun_is_idempotent(tmp_path):
     db = _make_db(tmp_path)
     assert migrate(db) is True
 
-    def snapshot():
-        return (
-            _scalar(db, 'SELECT COUNT(*) FROM menus')[0],
-            _scalar(db, 'SELECT COUNT(*) FROM menu_permissions')[0],
-            _scalar(db, 'SELECT COUNT(*) FROM permissions')[0],
-            _scalar(db, 'SELECT COUNT(*) FROM permission_set_permissions')[0],
-            _scalar(db, 'SELECT COUNT(*) FROM enum_types')[0],
-            _scalar(db, 'SELECT COUNT(*) FROM enum_values')[0],
-            len(_index_names(db)),
-            len(_table_names(db)),
-        )
-
-    before = snapshot()
+    before = (
+        _scalar(db, 'SELECT COUNT(*) FROM menus')[0],
+        _scalar(db, 'SELECT COUNT(*) FROM menu_permissions')[0],
+        _scalar(db, 'SELECT COUNT(*) FROM permissions')[0],
+        _scalar(db, 'SELECT COUNT(*) FROM permission_set_permissions')[0],
+        _scalar(db, 'SELECT COUNT(*) FROM enum_types')[0],
+        _scalar(db, 'SELECT COUNT(*) FROM enum_values')[0],
+        len(_index_names(db)),
+        len(_table_names(db)),
+    )
     assert migrate(db) is True
-    assert snapshot() == before
+    after = (
+        _scalar(db, 'SELECT COUNT(*) FROM menus')[0],
+        _scalar(db, 'SELECT COUNT(*) FROM menu_permissions')[0],
+        _scalar(db, 'SELECT COUNT(*) FROM permissions')[0],
+        _scalar(db, 'SELECT COUNT(*) FROM permission_set_permissions')[0],
+        _scalar(db, 'SELECT COUNT(*) FROM enum_types')[0],
+        _scalar(db, 'SELECT COUNT(*) FROM enum_values')[0],
+        len(_index_names(db)),
+        len(_table_names(db)),
+    )
+    assert after == before
     assert verify(db) is True
 
 
-def test_rollback_drops_table_menu_permissions(tmp_path):
+def test_rollback_drops_tables_menus_permissions(tmp_path):
     db = _make_db(tmp_path)
     assert migrate(db) is True
 
     assert rollback(db) is True
 
-    assert AVAILABILITY_TABLE not in _table_names(db)
+    names = _table_names(db)
+    for table in TABLES:
+        assert table not in names
     assert _scalar(db, 'SELECT 1 FROM menus WHERE menu_code=?',
-                   ('resource-availability-list',)) is None
+                   ('shift-list',)) is None
     assert _scalar(db, 'SELECT COUNT(*) FROM menu_permissions')[0] == 0
     assert _scalar(db, 'SELECT COUNT(*) FROM permissions')[0] == 0
     assert _scalar(db, 'SELECT COUNT(*) FROM permission_set_permissions')[0] == 0
