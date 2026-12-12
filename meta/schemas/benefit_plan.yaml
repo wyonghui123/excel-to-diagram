@@ -1,0 +1,479 @@
+# ============================================
+# 福利计划（benefit_plan）— HCM Phase B5
+# 依据: docs/specs/spec-hcm-benefits-b5-2026-12-12.md
+# 定位: 福利的最小可参保单元（保险 / 津贴 / 报销 / 年金 / 储蓄），
+#       向上可归入计划集（program_id 可空 = Plan Not In Program），
+#       向下挂选项、费率、保额规则、资格档案与参保记录。
+# 边界:
+#   · 唯一工资项引用是 contribution_item_code（枚举 payroll_item_code），不另存外码 FK；
+#     税前税后以 payroll_items.is_pre_tax 为准，本字段只是分类标签。
+#   · 不存金额、比例、保额（下沉到 benefit_rate / benefit_coverage_rule）。
+#   · 无状态机: status 复用 active_status，启用 / 停用为主数据开关。
+# ============================================
+
+id: benefit_plan
+name: 福利计划
+table_name: benefit_plans
+description: 福利计划（福利类型 + 工资项引用 + 参保规则开关）
+display_name_field: code
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 福利计划
+  category: master_data
+  aliases:
+    - 福利计划
+    - 福利项目
+    - benefit plan
+  display_name_field: code
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 计划编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 64
+    description: 福利计划编码（租户内唯一，主数据键）
+    semantics:
+      meaning: 福利计划编码
+      business_key: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: name
+    name: 计划名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 200
+    description: 福利计划显示名称
+    semantics:
+      meaning: 福利计划名称
+      display_name: true
+      data_category: text
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: program_id
+    name: 计划集
+    type: integer
+    db_column: program_id
+    nullable: true
+    description: 所属福利计划集；空 = Plan Not In Program（不属于任何计划集）
+    semantics:
+      meaning: 福利计划集引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 计划集
+      filter_scope: local
+      display:
+        type: association
+        target_type: benefit_program
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: benefit_program
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+    ui:
+      widget: select
+      relation: benefit_program
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: benefit_type
+    name: 福利类型
+    type: string
+    db_column: benefit_type
+    required: true
+    max_length: 32
+    default: INSURANCE
+    description: 福利类型（保险 / 津贴 / 报销 / 年金 / 储蓄 / 其他）
+    enum_values:
+      - value: INSURANCE
+        label: 保险
+        color: primary
+        is_initial: true
+      - value: ALLOWANCE
+        label: 津贴
+        color: success
+      - value: REIMBURSEMENT
+        label: 报销
+        color: info
+      - value: PENSION
+        label: 年金
+        color: warning
+      - value: SAVINGS
+        label: 储蓄
+        color: processing
+      - value: OTHER
+        label: 其他
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: benefit_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 福利类型
+      filterable: true
+      filter_type: enum
+      filter_label: 福利类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: contribution_item_code
+    name: 工资项
+    type: string
+    db_column: contribution_item_code
+    required: true
+    max_length: 32
+    default: BENEFIT_EE_PRE_TAX
+    description: 福利缴费归属的工资项编码（唯一工资项引用，不另存外码 FK；枚举组 payroll_item_code 的福利子集）
+    enum_values:
+      - value: BENEFIT_EE_PRE_TAX
+        label: 福利-员工税前
+        color: primary
+        is_initial: true
+      - value: BENEFIT_EE_POST_TAX
+        label: 福利-员工税后
+        color: warning
+      - value: BENEFIT_ER_COST
+        label: 福利-雇主成本
+        color: info
+      - value: BENEFIT_TAX_QUALIFIED
+        label: 福利-税优
+        color: success
+    value_help:
+      source:
+        type: enum
+        enum_type_id: payroll_item_code
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 福利缴费工资项编码
+      data_category: code
+      filterable: true
+      filter_type: enum
+      filter_label: 工资项
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 参保规则
+      fieldGroupPosition: 50
+
+  - id: requires_employee_contribution
+    name: 员工缴费
+    type: boolean
+    db_column: requires_employee_contribution
+    required: true
+    default: true
+    description: 是否需要员工个人缴费（决定参保记录是否生成员工缴费）
+    semantics:
+      meaning: 是否需要员工缴费
+      filterable: true
+      filter_type: enum
+      filter_label: 员工缴费
+      filter_scope: local
+    ui:
+      widget: switch
+      fieldGroup: 参保规则
+      fieldGroupPosition: 60
+
+  - id: allows_dependent
+    name: 允许家属
+    type: boolean
+    db_column: allows_dependent
+    required: true
+    default: false
+    description: 是否允许家属参保（为真才可挂参保家属记录）
+    semantics:
+      meaning: 是否允许家属参保
+      filterable: true
+      filter_type: enum
+      filter_label: 允许家属
+      filter_scope: local
+    ui:
+      widget: switch
+      fieldGroup: 参保规则
+      fieldGroupPosition: 70
+
+  - id: is_mandatory
+    name: 强制参保
+    type: boolean
+    db_column: is_mandatory
+    required: true
+    default: false
+    description: 是否强制参保（仅声明，是否自动参保仍由参保来源决定）
+    semantics:
+      meaning: 是否强制参保
+      filterable: true
+      filter_type: enum
+      filter_label: 强制参保
+      filter_scope: local
+    ui:
+      widget: switch
+      fieldGroup: 参保规则
+      fieldGroupPosition: 80
+
+  - id: sort_order
+    name: 排序
+    type: integer
+    db_column: sort_order
+    required: true
+    default: 100
+    description: 展示排序（升序）
+    semantics:
+      meaning: 展示排序值
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 参保规则
+      fieldGroupPosition: 90
+
+  - id: effective_from
+    name: 生效日期
+    type: date
+    db_column: effective_from
+    required: true
+    description: 生效起始日（含）
+    semantics:
+      meaning: 生效起始日
+      filterable: true
+      filter_type: date
+      filter_label: 生效日期
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 100
+
+  - id: effective_to
+    name: 失效日期
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 生效结束日（含）；空 = 长期有效
+    semantics:
+      meaning: 失效日期
+      filterable: true
+      filter_type: date
+      filter_label: 失效日期
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 110
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: ACTIVE
+    description: 启用状态（复用 active_status 枚举；无状态机：主数据开关，不声明 transitions）
+    enum_values:
+      - value: ACTIVE
+        label: 启用
+        color: success
+        is_initial: true
+      - value: INACTIVE
+        label: 停用
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: active_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 120
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: ux_benefit_plan_code
+  - fields: [program_id]
+    name: idx_benefit_plan_program
+  - fields: [status]
+    name: idx_benefit_plan_status
+
+relations:
+  - id: benefit_plan_to_program
+    name: 计划集
+    type: reference
+    target: benefit_program
+    source_field: program_id
+    target_field: id
+    cardinality: N:1
+    description: 福利计划集引用（可空；空 = Plan Not In Program）
+
+ui_view_config:
+  # 不设独立菜单：福利计划是配置主数据，入口在福利配置页签。
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 福利计划
+    columns:
+      - field: code
+        width: 170
+        sortable: true
+      - field: name
+        width: 220
+        sortable: true
+      - field: program_id
+        width: 160
+      - field: benefit_type
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: contribution_item_code
+        width: 180
+        filterable: true
+        filter_type: select
+      - field: is_mandatory
+        width: 100
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    searchFields: [code, name]
+    defaultSort:
+      field: sort_order
+      order: asc
+  form:
+    title: 福利计划信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [program_id, benefit_type]
+      - title: 参保规则
+        columns:
+          - fields: [contribution_item_code]
+          - fields: [requires_employee_contribution, allows_dependent]
+          - fields: [is_mandatory, sort_order]
+      - title: 有效期与状态
+        columns:
+          - fields: [effective_from, effective_to]
+          - fields: [status]
+  detail:
+    showChangeHistory: true
+    facets:
+      - title: 基本信息
+        id: benefit_plan_basic
+        type: fieldGroup
+        fields: [code, name, program_id, benefit_type]
+      - title: 参保规则
+        id: benefit_plan_enrollment
+        type: fieldGroup
+        fields: [contribution_item_code, requires_employee_contribution, allows_dependent, is_mandatory, sort_order]
+      - title: 有效期与状态
+        id: benefit_plan_window
+        type: fieldGroup
+        fields: [effective_from, effective_to, status]
+      - title: 系统信息
+        id: benefit_plan_system
+        type: fieldGroup
+        fields: [created_at, updated_at]
+
+category_config:
+  category: master_data
+  auto_menu: false

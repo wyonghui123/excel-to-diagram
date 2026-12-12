@@ -1,0 +1,299 @@
+# ============================================
+# 参保家属（benefit_enrollment_dependent）— HCM Phase B5
+# 依据: docs/specs/spec-hcm-benefits-b5-2026-12-12.md
+# 定位: 参保记录与家属的关联（哪些家属随本参保被覆盖，以及覆盖起止日）。
+# 边界:
+#   · 只存 FK，不得复制家属 PII（姓名 / 证件号等）；PII 解密权限沿用 dependent:decrypt。
+#   · 覆盖起止日与参保记录 effective_from / effective_to 相互独立（家属可中途加减）。
+#   · 无状态机: status 复用 active_status，启用 / 停用为关联行开关。
+# ============================================
+
+id: benefit_enrollment_dependent
+name: 参保家属
+table_name: benefit_enrollment_dependents
+description: 参保家属关联（只存 FK，不复制家属 PII）
+display_name_field: dependent_id
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 参保家属关联
+  category: transactional
+  aliases:
+    - 参保家属
+    - 家属参保
+    - enrollment dependent
+  display_name_field: dependent_id
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: enrollment_id
+    name: 参保记录
+    type: integer
+    db_column: enrollment_id
+    required: true
+    description: 所属参保记录（必填）
+    semantics:
+      meaning: 参保记录引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 参保记录
+      filter_scope: local
+      display:
+        type: association
+        target_type: benefit_enrollment
+        display_field: employee_id
+    value_help:
+      source:
+        type: bo
+        target_bo: benefit_enrollment
+        value_field: id
+        display_field: employee_id
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+    ui:
+      widget: select
+      relation: benefit_enrollment
+      clearable: false
+      fieldGroup: 关联
+      fieldGroupPosition: 10
+
+  - id: dependent_id
+    name: 家属
+    type: integer
+    db_column: dependent_id
+    required: true
+    description: 被覆盖家属（必填；只存 FK，姓名 / 证件号等 PII 不复制，展示经 dependent:decrypt 权限）
+    semantics:
+      meaning: 家属引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 家属
+      filter_scope: local
+      display:
+        type: association
+        target_type: dependent
+        display_field: full_name
+    value_help:
+      source:
+        type: bo
+        target_bo: dependent
+        value_field: id
+        display_field: full_name
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+    ui:
+      widget: select
+      relation: dependent
+      clearable: false
+      fieldGroup: 关联
+      fieldGroupPosition: 20
+
+  - id: coverage_from
+    name: 覆盖开始
+    type: date
+    db_column: coverage_from
+    required: true
+    description: 家属覆盖起始日（含）
+    semantics:
+      meaning: 家属覆盖起始日
+      filterable: true
+      filter_type: date
+      filter_label: 覆盖开始
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 覆盖期
+      fieldGroupPosition: 30
+
+  - id: coverage_to
+    name: 覆盖结束
+    type: date
+    db_column: coverage_to
+    nullable: true
+    description: 家属覆盖结束日（含）；空 = 随参保终止
+    semantics:
+      meaning: 家属覆盖结束日
+      filterable: true
+      filter_type: date
+      filter_label: 覆盖结束
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 覆盖期
+      fieldGroupPosition: 40
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: ACTIVE
+    description: 关联行启用状态（复用 active_status 枚举；无状态机：主数据开关，不声明 transitions）
+    enum_values:
+      - value: ACTIVE
+        label: 启用
+        color: success
+        is_initial: true
+      - value: INACTIVE
+        label: 停用
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: active_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 关联行启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 覆盖期
+      fieldGroupPosition: 50
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [enrollment_id, dependent_id]
+    unique: true
+    name: ux_benefit_enrollment_dependent_pair
+  - fields: [enrollment_id]
+    name: idx_benefit_enrollment_dependent_enrollment
+
+relations:
+  - id: benefit_enrollment_dependent_to_enrollment
+    name: 参保记录
+    type: reference
+    target: benefit_enrollment
+    source_field: enrollment_id
+    target_field: id
+    cardinality: N:1
+    description: 参保记录引用（必填；家属随参保记录维护）
+  - id: benefit_enrollment_dependent_to_dependent
+    name: 家属
+    type: reference
+    target: dependent
+    source_field: dependent_id
+    target_field: id
+    cardinality: N:1
+    description: 家属引用（必填；只存 FK，不复制 PII）
+
+ui_view_config:
+  # 不设独立菜单：参保家属是参保记录详情内的子表分区。
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 参保家属
+    columns:
+      - field: enrollment_id
+        width: 180
+      - field: dependent_id
+        width: 180
+      - field: coverage_from
+        width: 130
+        sortable: true
+      - field: coverage_to
+        width: 130
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    searchFields: []
+    defaultSort:
+      field: coverage_from
+      order: asc
+  form:
+    title: 参保家属信息
+    layout: vertical
+    sections:
+      - title: 关联
+        columns:
+          - fields: [enrollment_id, dependent_id]
+      - title: 覆盖期与状态
+        columns:
+          - fields: [coverage_from, coverage_to]
+          - fields: [status]
+  detail:
+    showChangeHistory: true
+    facets:
+      - title: 关联信息
+        id: benefit_enrollment_dependent_basic
+        type: fieldGroup
+        fields: [enrollment_id, dependent_id]
+      - title: 覆盖期与状态
+        id: benefit_enrollment_dependent_window
+        type: fieldGroup
+        fields: [coverage_from, coverage_to, status]
+      - title: 系统信息
+        id: benefit_enrollment_dependent_system
+        type: fieldGroup
+        fields: [created_at, updated_at]
+
+category_config:
+  category: master_data
+  auto_menu: false

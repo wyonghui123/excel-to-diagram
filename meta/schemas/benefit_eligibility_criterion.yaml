@@ -1,0 +1,375 @@
+# ============================================
+# 福利资格条件行（benefit_eligibility_criterion）— HCM Phase B5
+# 依据: docs/specs/spec-hcm-benefits-b5-2026-12-12.md
+# 定位: 资格档案下的单条判据（字段 + 操作符 + 取值），由 profile 的 combine_logic 组合。
+# 边界:
+#   · 派生因子 AGE / SERVICE_YEARS / BASE_AMOUNT 读时计算，不落库、不冗余。
+#   · BETWEEN 用 value_number + value_to 表达；IN 用 value_text 逗号分隔；
+#     其余操作符按字段类型使用 value_text 或 value_number。
+#   · 司龄（SERVICE_YEARS）只做资格判据，不改变等待期 / 起保日。
+# ============================================
+
+id: benefit_eligibility_criterion
+name: 福利资格条件行
+table_name: benefit_eligibility_criteria
+description: 福利资格条件行（判据字段 + 操作符 + 取值）
+display_name_field: field_code
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 福利资格条件行
+  category: master_data
+  aliases:
+    - 资格条件
+    - 资格判据
+    - eligibility criterion
+  display_name_field: field_code
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: profile_id
+    name: 资格档案
+    type: integer
+    db_column: profile_id
+    required: true
+    description: 所属资格档案（必填）
+    semantics:
+      meaning: 资格档案引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 资格档案
+      filter_scope: local
+      display:
+        type: association
+        target_type: benefit_eligibility_profile
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: benefit_eligibility_profile
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+    ui:
+      widget: select
+      relation: benefit_eligibility_profile
+      clearable: false
+      fieldGroup: 判据
+      fieldGroupPosition: 10
+
+  - id: field_code
+    name: 判据字段
+    type: string
+    db_column: field_code
+    required: true
+    max_length: 32
+    description: 判据字段（用工类型 / 职级 / 法人主体 / 司龄 / 年龄 / 薪资基数 / 社保城市 / 薪资频率）
+    enum_values:
+      - value: EMPLOYMENT_TYPE
+        label: 用工类型
+        color: primary
+      - value: JOB_GRADE
+        label: 职级
+        color: primary
+      - value: LEGAL_ENTITY
+        label: 法人主体
+        color: primary
+      - value: SERVICE_YEARS
+        label: 司龄
+        color: info
+      - value: AGE
+        label: 年龄
+        color: info
+      - value: BASE_AMOUNT
+        label: 薪资基数
+        color: info
+      - value: SOCIAL_INSURANCE_CITY
+        label: 社保城市
+        color: default
+      - value: PAY_FREQUENCY
+        label: 薪资频率
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: benefit_eligibility_field
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 资格判据字段
+      filterable: true
+      filter_type: enum
+      filter_label: 判据字段
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 判据
+      fieldGroupPosition: 20
+
+  - id: operator
+    name: 操作符
+    type: string
+    db_column: operator
+    required: true
+    max_length: 16
+    default: EQ
+    description: 比较操作符（等于 / 不等于 / 大于 / 大于等于 / 小于 / 小于等于 / 在列表中 / 区间）
+    enum_values:
+      - value: EQ
+        label: 等于
+        color: primary
+        is_initial: true
+      - value: NE
+        label: 不等于
+        color: default
+      - value: GT
+        label: 大于
+        color: info
+      - value: GE
+        label: 大于等于
+        color: info
+      - value: LT
+        label: 小于
+        color: info
+      - value: LE
+        label: 小于等于
+        color: info
+      - value: IN
+        label: 在列表中
+        color: warning
+      - value: BETWEEN
+        label: 区间
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: benefit_operator
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 比较操作符
+      filterable: true
+      filter_type: enum
+      filter_label: 操作符
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 判据
+      fieldGroupPosition: 30
+
+  - id: value_text
+    name: 文本取值
+    type: string
+    db_column: value_text
+    nullable: true
+    max_length: 200
+    description: 文本取值（IN 操作符用逗号分隔多个值，如 FULL_TIME,CONTRACT）
+    semantics:
+      meaning: 文本取值
+      data_category: text
+    ui:
+      widget: input
+      fieldGroup: 判据
+      fieldGroupPosition: 40
+
+  - id: value_number
+    name: 数值取值
+    type: number
+    db_column: value_number
+    nullable: true
+    description: 数值取值（数值类判据的下界 / 单值）
+    semantics:
+      meaning: 数值取值
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 判据
+      fieldGroupPosition: 50
+
+  - id: value_to
+    name: 数值上界
+    type: number
+    db_column: value_to
+    nullable: true
+    description: 数值上界（仅 BETWEEN 使用，与 value_number 组成闭区间）
+    semantics:
+      meaning: 区间上界
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 判据
+      fieldGroupPosition: 60
+
+  - id: is_negated
+    name: 取反
+    type: boolean
+    db_column: is_negated
+    required: true
+    default: false
+    description: 是否对整条判据取反
+    semantics:
+      meaning: 判据是否取反
+      filterable: true
+      filter_type: enum
+      filter_label: 取反
+      filter_scope: local
+    ui:
+      widget: switch
+      fieldGroup: 判据
+      fieldGroupPosition: 70
+
+  - id: sort_order
+    name: 排序
+    type: integer
+    db_column: sort_order
+    required: true
+    default: 100
+    description: 条件行排序（升序，决定判据求值顺序）
+    semantics:
+      meaning: 判据排序值
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 判据
+      fieldGroupPosition: 80
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [profile_id, sort_order]
+    name: idx_benefit_criterion_profile
+
+relations:
+  - id: benefit_criterion_to_profile
+    name: 资格档案
+    type: reference
+    target: benefit_eligibility_profile
+    source_field: profile_id
+    target_field: id
+    cardinality: N:1
+    description: 资格档案引用（必填；条件行随档案维护）
+
+ui_view_config:
+  # 不设独立菜单：条件行是资格档案详情内的行编辑子表。
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 资格条件行
+    columns:
+      - field: profile_id
+        width: 180
+      - field: field_code
+        width: 140
+        filterable: true
+        filter_type: select
+      - field: operator
+        width: 120
+      - field: value_text
+        width: 180
+      - field: value_number
+        width: 120
+      - field: value_to
+        width: 120
+      - field: sort_order
+        width: 100
+        sortable: true
+    searchFields: [value_text]
+    defaultSort:
+      field: sort_order
+      order: asc
+  form:
+    title: 资格条件行信息
+    layout: vertical
+    sections:
+      - title: 判据
+        columns:
+          - fields: [profile_id]
+          - fields: [field_code, operator]
+          - fields: [value_text]
+          - fields: [value_number, value_to]
+      - title: 组合与排序
+        columns:
+          - fields: [is_negated, sort_order]
+  detail:
+    showChangeHistory: true
+    facets:
+      - title: 判据
+        id: benefit_criterion_rule
+        type: fieldGroup
+        fields: [profile_id, field_code, operator]
+      - title: 取值与排序
+        id: benefit_criterion_value
+        type: fieldGroup
+        fields: [value_text, value_number, value_to, is_negated, sort_order]
+      - title: 系统信息
+        id: benefit_criterion_system
+        type: fieldGroup
+        fields: [created_at, updated_at]
+
+category_config:
+  category: master_data
+  auto_menu: false

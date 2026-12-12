@@ -297,6 +297,24 @@ fields:
       fieldGroup: 声明
       fieldGroupPosition: 90
 
+  - id: is_pre_tax
+    name: 税前扣除
+    type: boolean
+    db_column: is_pre_tax
+    required: true
+    default: false
+    description: 是否税前扣除项（平台唯一税前判定源；BENEFIT_EE_PRE_TAX 只是工资项标签，二者必须一致）
+    semantics:
+      meaning: 是否税前扣除
+      filterable: true
+      filter_type: enum
+      filter_label: 税前扣除
+      filter_scope: local
+    ui:
+      widget: switch
+      fieldGroup: 声明
+      fieldGroupPosition: 100
+
   - id: status
     name: 状态
     type: string

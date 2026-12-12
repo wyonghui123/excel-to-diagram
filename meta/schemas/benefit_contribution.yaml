@@ -1,0 +1,460 @@
+# ============================================
+# 福利缴费（benefit_contribution）— HCM Phase B5
+# 依据: docs/specs/spec-hcm-benefits-b5-2026-12-12.md
+# 定位: 参保记录在某个薪资周期上的员工 / 雇主缴费过账行，含过账与作废状态机。
+# 边界:
+#   · 缴费只镜像到 attendance_payroll_input_lines（source_type = BENEFIT），
+#     不反写金额到考勤 / 薪资输入行。
+#   · 每个参保在每个薪资周期只有一条缴费记录（唯一键 enrollment_id + payroll_period_id）。
+#   · 状态机 3 态: PENDING → POSTED →（可）VOID，仅经 post / void 动作改写。
+# ============================================
+
+id: benefit_contribution
+name: 福利缴费
+table_name: benefit_contributions
+description: 福利缴费过账行（员工 / 雇主金额 + 过账与作废状态机）
+display_name_field: payroll_period_id
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 福利缴费
+  category: transactional
+  aliases:
+    - 福利缴费
+    - 福利过账
+    - benefit contribution
+  display_name_field: payroll_period_id
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: enrollment_id
+    name: 参保记录
+    type: integer
+    db_column: enrollment_id
+    required: true
+    description: 缴费来源参保记录（必填；与薪资周期组合唯一）
+    semantics:
+      meaning: 参保记录引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 参保记录
+      filter_scope: local
+      display:
+        type: association
+        target_type: benefit_enrollment
+        display_field: employee_id
+    value_help:
+      source:
+        type: bo
+        target_bo: benefit_enrollment
+        value_field: id
+        display_field: employee_id
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+    ui:
+      widget: select
+      relation: benefit_enrollment
+      clearable: false
+      fieldGroup: 关联
+      fieldGroupPosition: 10
+
+  - id: payroll_period_id
+    name: 薪资周期
+    type: integer
+    db_column: payroll_period_id
+    required: true
+    description: 缴费所属薪资周期（必填；与参保记录组合唯一）
+    semantics:
+      meaning: 薪资周期引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 薪资周期
+      filter_scope: local
+      display:
+        type: association
+        target_type: payroll_period
+        display_field: period_code
+    value_help:
+      source:
+        type: bo
+        target_bo: payroll_period
+        value_field: id
+        display_field: period_code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+    ui:
+      widget: select
+      relation: payroll_period
+      clearable: false
+      fieldGroup: 关联
+      fieldGroupPosition: 20
+
+  - id: employee_amount
+    name: 员工缴费额
+    type: number
+    db_column: employee_amount
+    required: true
+    default: 0
+    description: 本期员工个人缴费金额（取自参保记录冻结的员工缴费）
+    semantics:
+      meaning: 员工缴费金额
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 金额
+      fieldGroupPosition: 30
+
+  - id: employer_amount
+    name: 雇主缴费额
+    type: number
+    db_column: employer_amount
+    required: true
+    default: 0
+    description: 本期雇主承担金额（取自参保记录冻结的雇主缴费）
+    semantics:
+      meaning: 雇主缴费金额
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 金额
+      fieldGroupPosition: 40
+
+  - id: currency_id
+    name: 币种
+    type: integer
+    db_column: currency_id
+    nullable: true
+    description: 金额币种；空 = 取参保记录币种
+    semantics:
+      meaning: 币种引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 币种
+      filter_scope: local
+      display:
+        type: association
+        target_type: currency
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: currency
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+    ui:
+      widget: select
+      relation: currency
+      clearable: true
+      fieldGroup: 金额
+      fieldGroupPosition: 50
+
+  - id: status
+    name: 过账状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: PENDING
+    description: 过账状态（待过账 / 已过账 / 已作废；仅经 post / void 迁移改写）
+    enum_values:
+      - value: PENDING
+        label: 待过账
+        color: warning
+        is_initial: true
+      - value: POSTED
+        label: 已过账
+        color: success
+      - value: VOID
+        label: 已作废
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: benefit_contribution_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 缴费过账状态
+      filterable: true
+      filter_type: enum
+      filter_label: 过账状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 60
+
+  - id: payroll_batch_id
+    name: 薪资批次
+    type: integer
+    db_column: payroll_batch_id
+    nullable: true
+    description: 过账所属薪资批次 ID（弱引用，批次侧不建外键约束）
+    semantics:
+      meaning: 薪资批次 ID
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 状态
+      fieldGroupPosition: 70
+
+  - id: input_line_id
+    name: 输入行
+    type: integer
+    db_column: input_line_id
+    nullable: true
+    description: 镜像到的薪资输入行；空 = 尚未生成镜像行（过账时写入，source_type = BENEFIT）
+    semantics:
+      meaning: 薪资输入行引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 输入行
+      filter_scope: local
+      display:
+        type: association
+        target_type: attendance_payroll_input_line
+        display_field: item_code
+    value_help:
+      source:
+        type: bo
+        target_bo: attendance_payroll_input_line
+        value_field: id
+        display_field: item_code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+    ui:
+      widget: select
+      relation: attendance_payroll_input_line
+      clearable: true
+      fieldGroup: 状态
+      fieldGroupPosition: 80
+
+  - id: generated_at
+    name: 生成时间
+    type: datetime
+    db_column: generated_at
+    nullable: true
+    description: 缴费行生成时间（由服务写入，不走前端表单）
+    semantics:
+      meaning: 缴费行生成时间
+      filterable: true
+      filter_type: datetime
+      filter_label: 生成时间
+      filter_scope: local
+    ui:
+      widget: datetime
+      fieldGroup: 状态
+      fieldGroupPosition: 90
+
+  - id: void_reason
+    name: 作废原因
+    type: string
+    db_column: void_reason
+    nullable: true
+    max_length: 200
+    description: 作废原因（void 动作必填，人工填写）
+    semantics:
+      meaning: 作废原因
+      data_category: text
+    ui:
+      widget: input
+      fieldGroup: 状态
+      fieldGroupPosition: 100
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [enrollment_id, payroll_period_id]
+    unique: true
+    name: ux_benefit_contribution_enrollment_period
+  - fields: [payroll_period_id]
+    name: idx_benefit_contribution_period
+
+relations:
+  - id: benefit_contribution_to_enrollment
+    name: 参保记录
+    type: reference
+    target: benefit_enrollment
+    source_field: enrollment_id
+    target_field: id
+    cardinality: N:1
+    description: 参保记录引用（必填；缴费来源）
+  - id: benefit_contribution_to_period
+    name: 薪资周期
+    type: reference
+    target: payroll_period
+    source_field: payroll_period_id
+    target_field: id
+    cardinality: N:1
+    description: 薪资周期引用（必填）
+  - id: benefit_contribution_to_currency
+    name: 币种
+    type: reference
+    target: currency
+    source_field: currency_id
+    target_field: id
+    cardinality: N:1
+    description: 币种引用（可空；空 = 取参保记录币种）
+  - id: benefit_contribution_to_input_line
+    name: 输入行
+    type: reference
+    target: attendance_payroll_input_line
+    source_field: input_line_id
+    target_field: id
+    cardinality: N:1
+    description: 镜像的薪资输入行引用（可空；过账时写入，不反写金额）
+
+# PENDING 为创建态，不声明 from: [] 的创建迁移。
+transitions:
+  - action: post
+    from: [PENDING]
+    to: POSTED
+    permission: benefit_contribution:post
+  - action: void
+    from: [PENDING, POSTED]
+    to: VOID
+    permission: benefit_contribution:void
+
+ui_view_config:
+  # 不设独立菜单：缴费在薪酬工作台的福利过账分区展示。
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 福利缴费
+    columns:
+      - field: enrollment_id
+        width: 180
+        sortable: true
+      - field: payroll_period_id
+        width: 160
+        filterable: true
+        filter_type: select
+      - field: employee_amount
+        width: 130
+      - field: employer_amount
+        width: 130
+      - field: currency_id
+        width: 120
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+    searchFields: []
+    defaultSort:
+      field: payroll_period_id
+      order: desc
+  form:
+    title: 福利缴费信息
+    layout: vertical
+    sections:
+      - title: 关联
+        columns:
+          - fields: [enrollment_id, payroll_period_id]
+      - title: 金额
+        columns:
+          - fields: [employee_amount, employer_amount]
+          - fields: [currency_id]
+      - title: 状态
+        columns:
+          - fields: [status, payroll_batch_id]
+          - fields: [input_line_id]
+          - fields: [generated_at]
+          - fields: [void_reason]
+  detail:
+    showChangeHistory: true
+    facets:
+      - title: 关联信息
+        id: benefit_contribution_basic
+        type: fieldGroup
+        fields: [enrollment_id, payroll_period_id]
+      - title: 金额
+        id: benefit_contribution_amount
+        type: fieldGroup
+        fields: [employee_amount, employer_amount, currency_id]
+      - title: 过账与状态
+        id: benefit_contribution_status
+        type: fieldGroup
+        fields: [status, payroll_batch_id, input_line_id, generated_at, void_reason]
+      - title: 系统信息
+        id: benefit_contribution_system
+        type: fieldGroup
+        fields: [created_at, updated_at]
+
+category_config:
+  category: master_data
+  auto_menu: false

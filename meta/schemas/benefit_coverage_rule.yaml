@@ -1,0 +1,475 @@
+# ============================================
+# 福利保额规则（benefit_coverage_rule）— HCM Phase B5
+# 依据: docs/specs/spec-hcm-benefits-b5-2026-12-12.md
+# 定位: 按 计划 + 选项（可空 = 计划级） + 生效期 版本化的保障额度规则。
+# 边界:
+#   · 保额只在此处落库: 参保记录只把最终保额写入 coverage_amount 并在
+#     calc_snapshot_json 冻结依据，不回写规则。
+#   · flat_amount 与 salary_multiple 由 coverage_basis 决定；MANUAL 时两者均空。
+#   · 无状态机: status 复用 active_status，启用 / 停用为主数据开关。
+# ============================================
+
+id: benefit_coverage_rule
+name: 福利保额规则
+table_name: benefit_coverage_rules
+description: 福利保额规则（按计划 / 选项 / 生效期版本化的保障额度）
+display_name_field: plan_id
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 福利保额规则
+  category: master_data
+  aliases:
+    - 保额规则
+    - 保障额度
+    - benefit coverage rule
+  display_name_field: plan_id
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: plan_id
+    name: 福利计划
+    type: integer
+    db_column: plan_id
+    required: true
+    description: 保额规则所属福利计划（必填）
+    semantics:
+      meaning: 福利计划引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 福利计划
+      filter_scope: local
+      display:
+        type: association
+        target_type: benefit_plan
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: benefit_plan
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+    ui:
+      widget: select
+      relation: benefit_plan
+      clearable: false
+      fieldGroup: 适用范围
+      fieldGroupPosition: 10
+
+  - id: option_id
+    name: 福利选项
+    type: integer
+    db_column: option_id
+    nullable: true
+    description: 保额适用选项；空 = 计划级保额（不区分覆盖对象）
+    semantics:
+      meaning: 福利选项引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 福利选项
+      filter_scope: local
+      display:
+        type: association
+        target_type: benefit_option
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: benefit_option
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+    ui:
+      widget: select
+      relation: benefit_option
+      clearable: true
+      fieldGroup: 适用范围
+      fieldGroupPosition: 20
+
+  - id: coverage_basis
+    name: 保额基准
+    type: string
+    db_column: coverage_basis
+    required: true
+    max_length: 32
+    default: FLAT
+    description: 保额基准（固定保额 / 薪资倍数 / 手工）
+    enum_values:
+      - value: FLAT
+        label: 固定保额
+        color: primary
+        is_initial: true
+      - value: MULTIPLE_OF_SALARY
+        label: 薪资倍数
+        color: info
+      - value: MANUAL
+        label: 手工
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: benefit_coverage_basis
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 保额基准
+      filterable: true
+      filter_type: enum
+      filter_label: 保额基准
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 保额规则
+      fieldGroupPosition: 30
+
+  - id: flat_amount
+    name: 固定保额
+    type: number
+    db_column: flat_amount
+    nullable: true
+    description: 固定保额（coverage_basis = FLAT 时使用）
+    semantics:
+      meaning: 固定保额
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 保额规则
+      fieldGroupPosition: 40
+
+  - id: salary_multiple
+    name: 薪资倍数
+    type: number
+    db_column: salary_multiple
+    nullable: true
+    description: 薪资倍数（如 2 = 2 倍月薪；coverage_basis = MULTIPLE_OF_SALARY 时使用）
+    semantics:
+      meaning: 薪资倍数
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 保额规则
+      fieldGroupPosition: 50
+
+  - id: min_amount
+    name: 保额下限
+    type: number
+    db_column: min_amount
+    nullable: true
+    description: 保额下限（计算结果低于此值时取此值；空 = 无下限）
+    semantics:
+      meaning: 保额下限
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 限额
+      fieldGroupPosition: 60
+
+  - id: max_amount
+    name: 保额上限
+    type: number
+    db_column: max_amount
+    nullable: true
+    description: 保额上限（计算结果高于此值时取此值；空 = 无上限）
+    semantics:
+      meaning: 保额上限
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 限额
+      fieldGroupPosition: 70
+
+  - id: rounding_mode
+    name: 取整方式
+    type: string
+    db_column: rounding_mode
+    required: true
+    max_length: 16
+    default: HALF_UP
+    description: 保额取整方式（复用 rounding_mode 枚举）
+    enum_values:
+      - value: NONE
+        label: 不取整
+        color: default
+      - value: HALF_UP
+        label: 四舍五入
+        color: primary
+        is_initial: true
+      - value: FLOOR
+        label: 向下取整
+        color: info
+      - value: CEIL
+        label: 向上取整
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: rounding_mode
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 保额取整方式
+      filterable: true
+      filter_type: enum
+      filter_label: 取整方式
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 限额
+      fieldGroupPosition: 80
+
+  - id: rounding_unit
+    name: 取整单位
+    type: number
+    db_column: rounding_unit
+    required: true
+    default: 0.01
+    description: 取整单位（0.01 = 保留到分）
+    semantics:
+      meaning: 取整单位
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 限额
+      fieldGroupPosition: 90
+
+  - id: effective_from
+    name: 生效日期
+    type: date
+    db_column: effective_from
+    required: true
+    description: 保额规则生效起始日（含）
+    semantics:
+      meaning: 生效起始日
+      filterable: true
+      filter_type: date
+      filter_label: 生效日期
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 100
+
+  - id: effective_to
+    name: 失效日期
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 保额规则生效结束日（含）；空 = 长期有效
+    semantics:
+      meaning: 失效日期
+      filterable: true
+      filter_type: date
+      filter_label: 失效日期
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 110
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: ACTIVE
+    description: 启用状态（复用 active_status 枚举；无状态机：主数据开关，不声明 transitions）
+    enum_values:
+      - value: ACTIVE
+        label: 启用
+        color: success
+        is_initial: true
+      - value: INACTIVE
+        label: 停用
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: active_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 120
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [plan_id, option_id]
+    name: idx_benefit_coverage_rule_plan
+
+relations:
+  - id: benefit_coverage_rule_to_plan
+    name: 福利计划
+    type: reference
+    target: benefit_plan
+    source_field: plan_id
+    target_field: id
+    cardinality: N:1
+    description: 福利计划引用（必填）
+  - id: benefit_coverage_rule_to_option
+    name: 福利选项
+    type: reference
+    target: benefit_option
+    source_field: option_id
+    target_field: id
+    cardinality: N:1
+    description: 福利选项引用（可空；空 = 计划级保额）
+
+ui_view_config:
+  # 不设独立菜单：保额规则在福利计划详情内的「费率与保额」分区维护。
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 福利保额规则
+    columns:
+      - field: plan_id
+        width: 180
+      - field: option_id
+        width: 160
+      - field: coverage_basis
+        width: 130
+        filterable: true
+        filter_type: select
+      - field: flat_amount
+        width: 130
+      - field: salary_multiple
+        width: 120
+      - field: effective_from
+        width: 130
+        sortable: true
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    searchFields: []
+    defaultSort:
+      field: effective_from
+      order: desc
+  form:
+    title: 福利保额规则信息
+    layout: vertical
+    sections:
+      - title: 适用范围
+        columns:
+          - fields: [plan_id, option_id]
+      - title: 保额规则
+        columns:
+          - fields: [coverage_basis]
+          - fields: [flat_amount, salary_multiple]
+      - title: 限额与取整
+        columns:
+          - fields: [min_amount, max_amount]
+          - fields: [rounding_mode, rounding_unit]
+      - title: 有效期与状态
+        columns:
+          - fields: [effective_from, effective_to]
+          - fields: [status]
+  detail:
+    showChangeHistory: true
+    facets:
+      - title: 适用范围
+        id: benefit_coverage_rule_scope
+        type: fieldGroup
+        fields: [plan_id, option_id]
+      - title: 保额规则
+        id: benefit_coverage_rule_amount
+        type: fieldGroup
+        fields: [coverage_basis, flat_amount, salary_multiple, min_amount, max_amount]
+      - title: 取整与有效期
+        id: benefit_coverage_rule_window
+        type: fieldGroup
+        fields: [rounding_mode, rounding_unit, effective_from, effective_to, status]
+      - title: 系统信息
+        id: benefit_coverage_rule_system
+        type: fieldGroup
+        fields: [created_at, updated_at]
+
+category_config:
+  category: master_data
+  auto_menu: false

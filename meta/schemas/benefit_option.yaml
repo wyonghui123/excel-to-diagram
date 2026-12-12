@@ -1,0 +1,271 @@
+# ============================================
+# 福利选项（benefit_option）— HCM Phase B5
+# 依据: docs/specs/spec-hcm-benefits-b5-2026-12-12.md
+# 定位: 可复用的福利选项字典（覆盖对象：本人 / 配偶 / 子女 / 家庭 / 自定义），
+#       与计划多对多挂接见 benefit_plan_option。
+# 边界:
+#   · 只描述「保谁」，不存费率与保额（下沉到 rate / coverage_rule 按 option 维度）。
+#   · 无状态机: status 复用 active_status，启用 / 停用为主数据开关。
+# ============================================
+
+id: benefit_option
+name: 福利选项
+table_name: benefit_options
+description: 福利选项（覆盖对象字典）
+display_name_field: code
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 福利选项
+  category: master_data
+  aliases:
+    - 福利选项
+    - 保障选项
+    - benefit option
+  display_name_field: code
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 选项编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 64
+    description: 福利选项编码（租户内唯一，主数据键）
+    semantics:
+      meaning: 福利选项编码
+      business_key: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: name
+    name: 选项名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 200
+    description: 福利选项显示名称
+    semantics:
+      meaning: 福利选项名称
+      display_name: true
+      data_category: text
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: coverage_target
+    name: 覆盖对象
+    type: string
+    db_column: coverage_target
+    required: true
+    max_length: 32
+    default: EMPLOYEE
+    description: 选项覆盖对象（员工本人 / 员工配偶 / 员工子女 / 家庭 / 自定义）
+    enum_values:
+      - value: EMPLOYEE
+        label: 员工本人
+        color: primary
+        is_initial: true
+      - value: EMPLOYEE_SPOUSE
+        label: 员工配偶
+        color: info
+      - value: EMPLOYEE_CHILD
+        label: 员工子女
+        color: info
+      - value: FAMILY
+        label: 家庭
+        color: success
+      - value: CUSTOM
+        label: 自定义
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: benefit_coverage_target
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 选项覆盖对象
+      filterable: true
+      filter_type: enum
+      filter_label: 覆盖对象
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: sort_order
+    name: 排序
+    type: integer
+    db_column: sort_order
+    required: true
+    default: 100
+    description: 展示排序（升序）
+    semantics:
+      meaning: 展示排序值
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: ACTIVE
+    description: 启用状态（复用 active_status 枚举；无状态机：主数据开关，不声明 transitions）
+    enum_values:
+      - value: ACTIVE
+        label: 启用
+        color: success
+        is_initial: true
+      - value: INACTIVE
+        label: 停用
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: active_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 50
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: ux_benefit_option_code
+  - fields: [status]
+    name: idx_benefit_option_status
+
+relations: []
+
+ui_view_config:
+  # 不设独立菜单：选项是福利配置字典，入口在福利配置页签。
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 福利选项
+    columns:
+      - field: code
+        width: 180
+        sortable: true
+      - field: name
+        width: 200
+        sortable: true
+      - field: coverage_target
+        width: 140
+        filterable: true
+        filter_type: select
+      - field: sort_order
+        width: 100
+        sortable: true
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    searchFields: [code, name]
+    defaultSort:
+      field: sort_order
+      order: asc
+  form:
+    title: 福利选项信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [coverage_target, sort_order]
+          - fields: [status]
+  detail:
+    showChangeHistory: true
+    facets:
+      - title: 基本信息
+        id: benefit_option_basic
+        type: fieldGroup
+        fields: [code, name, coverage_target, sort_order, status]
+      - title: 系统信息
+        id: benefit_option_system
+        type: fieldGroup
+        fields: [created_at, updated_at]
+
+category_config:
+  category: master_data
+  auto_menu: false

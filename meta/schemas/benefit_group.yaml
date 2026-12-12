@@ -1,0 +1,451 @@
+# ============================================
+# 福利组（benefit_group）— HCM Phase B5
+# 依据: docs/specs/spec-hcm-benefits-b5-2026-12-12.md
+# 定位: 福利资格与参保窗口的组织范围锚点，并承载等待期与薪资口径缺省值。
+# 边界:
+#   · 等待期只决定起保日；司龄（SERVICE_YEARS）只做资格判据，二者不得互相替代
+#     （等待期不参与资格判定，资格条件里出现 SERVICE_YEARS 也不改变起保日）。
+#   · pay_basis 只是费率计算时的缺省薪资口径，金额只在 benefit_rate /
+#     benefit_coverage_rule 落库，本对象不存任何金额。
+#   · 无状态机: status 复用 active_status，启用 / 停用为主数据开关。
+# ============================================
+
+id: benefit_group
+name: 福利组
+table_name: benefit_groups
+description: 福利组（组织范围 + 等待期 + 薪资口径缺省值）
+display_name_field: code
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 福利组
+  category: master_data
+  aliases:
+    - 福利组
+    - 福利分组
+    - benefit group
+  display_name_field: code
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 福利组编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 64
+    description: 福利组编码（租户内唯一，主数据键）
+    semantics:
+      meaning: 福利组编码
+      business_key: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: name
+    name: 福利组名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 200
+    description: 福利组显示名称
+    semantics:
+      meaning: 福利组名称
+      display_name: true
+      data_category: text
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: legal_entity_id
+    name: 法人主体
+    type: integer
+    db_column: legal_entity_id
+    nullable: true
+    description: 福利组所属法人主体；空 = 全法人通用
+    semantics:
+      meaning: 法人主体引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 法人主体
+      filter_scope: local
+      display:
+        type: association
+        target_type: org_legal_entity
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: org_legal_entity
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+    ui:
+      widget: select
+      relation: org_legal_entity
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: waiting_period_value
+    name: 等待期数值
+    type: integer
+    db_column: waiting_period_value
+    required: true
+    default: 0
+    description: 等待期数值（与等待期单位组合，0 = 无等待期；只决定起保日）
+    semantics:
+      meaning: 等待期数值
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 等待期
+      fieldGroupPosition: 40
+
+  - id: waiting_period_unit
+    name: 等待期单位
+    type: string
+    db_column: waiting_period_unit
+    required: true
+    max_length: 16
+    default: DAY
+    description: 等待期单位（天 / 周 / 月 / 年）
+    enum_values:
+      - value: DAY
+        label: 天
+        color: default
+        is_initial: true
+      - value: WEEK
+        label: 周
+        color: default
+      - value: MONTH
+        label: 月
+        color: default
+      - value: YEAR
+        label: 年
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: benefit_waiting_unit
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 等待期单位
+      filterable: true
+      filter_type: enum
+      filter_label: 等待期单位
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 等待期
+      fieldGroupPosition: 50
+
+  - id: waiting_start_rule
+    name: 等待期起算
+    type: string
+    db_column: waiting_start_rule
+    required: true
+    max_length: 32
+    default: HIRE_DATE
+    description: 等待期起算规则（入职日 / 周期开始 / 当月1日），决定起保日基准
+    enum_values:
+      - value: HIRE_DATE
+        label: 入职日
+        color: primary
+        is_initial: true
+      - value: PERIOD_START
+        label: 周期开始
+        color: default
+      - value: FIRST_OF_MONTH
+        label: 当月1日
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: benefit_waiting_start
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 等待期起算规则
+      filterable: true
+      filter_type: enum
+      filter_label: 等待期起算
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 等待期
+      fieldGroupPosition: 60
+
+  - id: pay_basis
+    name: 薪资口径
+    type: string
+    db_column: pay_basis
+    required: true
+    max_length: 32
+    default: BASE_SALARY
+    description: 福利薪资口径（基本工资 / 固定金额 / 自定义），仅作费率计算缺省口径
+    enum_values:
+      - value: BASE_SALARY
+        label: 基本工资
+        color: primary
+        is_initial: true
+      - value: FIXED_AMOUNT
+        label: 固定金额
+        color: default
+      - value: CUSTOM
+        label: 自定义
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: benefit_pay_basis
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 福利薪资口径
+      filterable: true
+      filter_type: enum
+      filter_label: 薪资口径
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 薪资口径
+      fieldGroupPosition: 70
+
+  - id: effective_from
+    name: 生效日期
+    type: date
+    db_column: effective_from
+    required: true
+    description: 生效起始日（含）
+    semantics:
+      meaning: 生效起始日
+      filterable: true
+      filter_type: date
+      filter_label: 生效日期
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 80
+
+  - id: effective_to
+    name: 失效日期
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 生效结束日（含）；空 = 长期有效
+    semantics:
+      meaning: 失效日期
+      filterable: true
+      filter_type: date
+      filter_label: 失效日期
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 90
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: ACTIVE
+    description: 启用状态（复用 active_status 枚举；无状态机：主数据开关，不声明 transitions）
+    enum_values:
+      - value: ACTIVE
+        label: 启用
+        color: success
+        is_initial: true
+      - value: INACTIVE
+        label: 停用
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: active_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 100
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: ux_benefit_group_code
+  - fields: [status]
+    name: idx_benefit_group_status
+
+relations:
+  - id: benefit_group_to_legal_entity
+    name: 法人主体
+    type: reference
+    target: org_legal_entity
+    source_field: legal_entity_id
+    target_field: id
+    cardinality: N:1
+    description: 法人主体引用（可空；空 = 全法人通用）
+
+ui_view_config:
+  # 不设独立菜单：福利组是配置主数据，入口在福利配置页签。
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 福利组
+    columns:
+      - field: code
+        width: 180
+        sortable: true
+      - field: name
+        width: 200
+        sortable: true
+      - field: legal_entity_id
+        width: 160
+      - field: waiting_period_value
+        width: 120
+      - field: waiting_period_unit
+        width: 110
+      - field: pay_basis
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    searchFields: [code, name]
+    defaultSort:
+      field: code
+      order: asc
+  form:
+    title: 福利组信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [legal_entity_id]
+      - title: 等待期
+        columns:
+          - fields: [waiting_period_value, waiting_period_unit]
+          - fields: [waiting_start_rule]
+      - title: 薪资口径与有效期
+        columns:
+          - fields: [pay_basis]
+          - fields: [effective_from, effective_to]
+          - fields: [status]
+  detail:
+    showChangeHistory: true
+    facets:
+      - title: 基本信息
+        id: benefit_group_basic
+        type: fieldGroup
+        fields: [code, name, legal_entity_id]
+      - title: 等待期与薪资口径
+        id: benefit_group_waiting
+        type: fieldGroup
+        fields: [waiting_period_value, waiting_period_unit, waiting_start_rule, pay_basis]
+      - title: 有效期与状态
+        id: benefit_group_window
+        type: fieldGroup
+        fields: [effective_from, effective_to, status]
+      - title: 系统信息
+        id: benefit_group_system
+        type: fieldGroup
+        fields: [created_at, updated_at]
+
+category_config:
+  category: master_data
+  auto_menu: false

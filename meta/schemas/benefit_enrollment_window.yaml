@@ -1,0 +1,377 @@
+# ============================================
+# 参保窗口（benefit_enrollment_window）— HCM Phase B5
+# 依据: docs/specs/spec-hcm-benefits-b5-2026-12-12.md
+# 定位: 员工可提交参保 / 变更的时间窗口（新入职 / 年度开放期 / 事件），含开放与关闭状态机。
+# 边界:
+#   · 窗口只定义时间与可变更性；资格判据与等待期不在窗口内，见 benefit_eligibility_profile /
+#     benefit_group。
+#   · benefit_group_id 可空 = 对全部福利组开放。
+#   · 状态机 3 态: PLANNED（创建态，无 from: [] 迁移）→ OPEN → CLOSED，仅经 open / close 动作改写。
+# ============================================
+
+id: benefit_enrollment_window
+name: 参保窗口
+table_name: benefit_enrollment_windows
+description: 福利参保窗口（时间段 + 类型 + 开放/关闭状态机）
+display_name_field: code
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 福利参保窗口
+  category: transactional
+  aliases:
+    - 参保窗口
+    - 开放期
+    - enrollment window
+  display_name_field: code
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 窗口编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 64
+    description: 参保窗口编码（租户内唯一，主数据键）
+    semantics:
+      meaning: 参保窗口编码
+      business_key: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: name
+    name: 窗口名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 200
+    description: 参保窗口显示名称
+    semantics:
+      meaning: 参保窗口名称
+      display_name: true
+      data_category: text
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: window_type
+    name: 窗口类型
+    type: string
+    db_column: window_type
+    required: true
+    max_length: 32
+    default: OPEN_ENROLLMENT
+    description: 窗口类型（新入职 / 年度开放期 / 事件）
+    enum_values:
+      - value: NEW_HIRE
+        label: 新入职
+        color: info
+      - value: OPEN_ENROLLMENT
+        label: 年度开放期
+        color: primary
+        is_initial: true
+      - value: EVENT
+        label: 事件
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: benefit_window_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 参保窗口类型
+      filterable: true
+      filter_type: enum
+      filter_label: 窗口类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: benefit_group_id
+    name: 适用福利组
+    type: integer
+    db_column: benefit_group_id
+    nullable: true
+    description: 窗口适用的福利组；空 = 全组（对全部福利组开放）
+    semantics:
+      meaning: 福利组引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 福利组
+      filter_scope: local
+      display:
+        type: association
+        target_type: benefit_group
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: benefit_group
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+    ui:
+      widget: select
+      relation: benefit_group
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: starts_at
+    name: 窗口开始
+    type: datetime
+    db_column: starts_at
+    required: true
+    description: 窗口开始时间（含）
+    semantics:
+      meaning: 窗口开始时间
+      filterable: true
+      filter_type: datetime
+      filter_label: 窗口开始
+      filter_scope: local
+    ui:
+      widget: datetime
+      fieldGroup: 时间窗口
+      fieldGroupPosition: 50
+
+  - id: ends_at
+    name: 窗口结束
+    type: datetime
+    db_column: ends_at
+    required: true
+    description: 窗口结束时间（含）
+    semantics:
+      meaning: 窗口结束时间
+      filterable: true
+      filter_type: datetime
+      filter_label: 窗口结束
+      filter_scope: local
+    ui:
+      widget: datetime
+      fieldGroup: 时间窗口
+      fieldGroupPosition: 60
+
+  - id: allow_changes
+    name: 允许变更
+    type: boolean
+    db_column: allow_changes
+    required: true
+    default: true
+    description: 窗口内是否允许变更已生效参保（为假时只能新增 / 首次参保）
+    semantics:
+      meaning: 是否允许变更参保
+      filterable: true
+      filter_type: enum
+      filter_label: 允许变更
+      filter_scope: local
+    ui:
+      widget: switch
+      fieldGroup: 时间窗口
+      fieldGroupPosition: 70
+
+  - id: status
+    name: 窗口状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: PLANNED
+    description: 窗口状态（计划 / 开放 / 已关闭；仅经 open / close 迁移改写）
+    enum_values:
+      - value: PLANNED
+        label: 计划
+        color: default
+        is_initial: true
+      - value: OPEN
+        label: 开放
+        color: success
+      - value: CLOSED
+        label: 已关闭
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: benefit_window_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 参保窗口状态
+      filterable: true
+      filter_type: enum
+      filter_label: 窗口状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 80
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: ux_benefit_enrollment_window_code
+  - fields: [status]
+    name: idx_benefit_enrollment_window_status
+
+relations:
+  - id: benefit_enrollment_window_to_group
+    name: 适用福利组
+    type: reference
+    target: benefit_group
+    source_field: benefit_group_id
+    target_field: id
+    cardinality: N:1
+    description: 福利组引用（可空；空 = 全组开放）
+
+# PLANNED 为创建态，不声明 from: [] 的创建迁移。
+transitions:
+  - action: open
+    from: [PLANNED]
+    to: OPEN
+    permission: benefit_enrollment_window:open
+  - action: close
+    from: [OPEN]
+    to: CLOSED
+    permission: benefit_enrollment_window:close
+
+ui_view_config:
+  # 不设独立菜单：窗口随参保工作台展示，不做平级入口。
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 参保窗口
+    columns:
+      - field: code
+        width: 160
+        sortable: true
+      - field: name
+        width: 200
+        sortable: true
+      - field: window_type
+        width: 130
+        filterable: true
+        filter_type: select
+      - field: benefit_group_id
+        width: 170
+      - field: starts_at
+        width: 170
+        sortable: true
+      - field: ends_at
+        width: 170
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    searchFields: [code, name]
+    defaultSort:
+      field: starts_at
+      order: desc
+  form:
+    title: 参保窗口信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [window_type, benefit_group_id]
+      - title: 时间窗口
+        columns:
+          - fields: [starts_at, ends_at]
+          - fields: [allow_changes]
+      - title: 状态
+        columns:
+          - fields: [status]
+  detail:
+    showChangeHistory: true
+    facets:
+      - title: 基本信息
+        id: benefit_enrollment_window_basic
+        type: fieldGroup
+        fields: [code, name, window_type, benefit_group_id]
+      - title: 时间窗口
+        id: benefit_enrollment_window_period
+        type: fieldGroup
+        fields: [starts_at, ends_at, allow_changes]
+      - title: 状态与系统信息
+        id: benefit_enrollment_window_status
+        type: fieldGroup
+        fields: [status, created_at, updated_at]
+
+category_config:
+  category: master_data
+  auto_menu: false

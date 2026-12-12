@@ -1,0 +1,255 @@
+# ============================================
+# 计划选项关联（benefit_plan_option）— HCM Phase B5
+# 依据: docs/specs/spec-hcm-benefits-b5-2026-12-12.md
+# 定位: 福利计划与福利选项的多对多关联（计划可选哪些覆盖对象，并标记缺省选项）。
+# 边界:
+#   · 只做关联与缺省标记，不承载金额 / 费率 / 保额（按 plan + option 维度见 rate /
+#     coverage_rule）。
+#   · 关联是关系侧属性，不做独立菜单。
+# ============================================
+
+id: benefit_plan_option
+name: 计划选项关联
+table_name: benefit_plan_options
+description: 福利计划与福利选项的关联（含缺省选项标记）
+display_name_field: option_id
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 计划选项关联
+  category: master_data
+  aliases:
+    - 计划选项
+    - 计划选项关联
+    - benefit plan option
+  display_name_field: option_id
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: plan_id
+    name: 福利计划
+    type: integer
+    db_column: plan_id
+    required: true
+    description: 关联的福利计划（必填）
+    semantics:
+      meaning: 福利计划引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 福利计划
+      filter_scope: local
+      display:
+        type: association
+        target_type: benefit_plan
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: benefit_plan
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+    ui:
+      widget: select
+      relation: benefit_plan
+      clearable: false
+      fieldGroup: 关联
+      fieldGroupPosition: 10
+
+  - id: option_id
+    name: 福利选项
+    type: integer
+    db_column: option_id
+    required: true
+    description: 关联的福利选项（必填；与计划组合唯一）
+    semantics:
+      meaning: 福利选项引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 福利选项
+      filter_scope: local
+      display:
+        type: association
+        target_type: benefit_option
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: benefit_option
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+    ui:
+      widget: select
+      relation: benefit_option
+      clearable: false
+      fieldGroup: 关联
+      fieldGroupPosition: 20
+
+  - id: is_default
+    name: 缺省选项
+    type: boolean
+    db_column: is_default
+    required: true
+    default: false
+    description: 是否为该计划的缺省选项（新建参保时的预选项）
+    semantics:
+      meaning: 是否缺省选项
+      filterable: true
+      filter_type: enum
+      filter_label: 缺省选项
+      filter_scope: local
+    ui:
+      widget: switch
+      fieldGroup: 展示
+      fieldGroupPosition: 30
+
+  - id: sort_order
+    name: 排序
+    type: integer
+    db_column: sort_order
+    required: true
+    default: 100
+    description: 选项在计划内的展示排序（升序）
+    semantics:
+      meaning: 展示排序值
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 展示
+      fieldGroupPosition: 40
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [plan_id, option_id]
+    unique: true
+    name: ux_benefit_plan_option_pair
+  - fields: [plan_id]
+    name: idx_benefit_plan_option_plan
+
+relations:
+  - id: benefit_plan_option_to_plan
+    name: 福利计划
+    type: reference
+    target: benefit_plan
+    source_field: plan_id
+    target_field: id
+    cardinality: N:1
+    description: 福利计划引用（必填；真外键）
+  - id: benefit_plan_option_to_option
+    name: 福利选项
+    type: reference
+    target: benefit_option
+    source_field: option_id
+    target_field: id
+    cardinality: N:1
+    description: 福利选项引用（必填；真外键）
+
+ui_view_config:
+  # 不设独立菜单：计划选项是计划详情里的关联分区，不做平级入口。
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 计划选项
+    columns:
+      - field: plan_id
+        width: 200
+      - field: option_id
+        width: 200
+      - field: is_default
+        width: 110
+      - field: sort_order
+        width: 100
+        sortable: true
+    searchFields: []
+    defaultSort:
+      field: sort_order
+      order: asc
+  form:
+    title: 计划选项信息
+    layout: vertical
+    sections:
+      - title: 关联
+        columns:
+          - fields: [plan_id, option_id]
+      - title: 展示
+        columns:
+          - fields: [is_default, sort_order]
+  detail:
+    showChangeHistory: true
+    facets:
+      - title: 关联信息
+        id: benefit_plan_option_basic
+        type: fieldGroup
+        fields: [plan_id, option_id, is_default, sort_order]
+      - title: 系统信息
+        id: benefit_plan_option_system
+        type: fieldGroup
+        fields: [created_at, updated_at]
+
+category_config:
+  category: master_data
+  auto_menu: false

@@ -1,0 +1,1021 @@
+# ============================================
+# 参保记录（benefit_enrollment）— HCM Phase B5
+# 依据: docs/specs/spec-hcm-benefits-b5-2026-12-12.md
+# 定位: 员工 × 福利计划 × 选项 × 生效期的参保版本记录，是 B5 唯一带独立菜单的对象，
+#       向下挂参保家属与缴费记录。
+# 边界:
+#   · payroll_profile_id 冻结薪资口径，只经 resolve_payroll_profile() 解析，不接受前端直传。
+#   · 金额字段（coverage_amount / employee_contribution / employer_contribution）是计算结果的
+#     冻结值，计算依据整体写入 calc_snapshot_json，不回写费率 / 保额规则。
+#   · 状态机 8 态，仅经 submit / approve / reject / activate / terminate / cancel / waive 改写。
+# ============================================
+
+id: benefit_enrollment
+name: 参保记录
+table_name: benefit_enrollments
+description: 员工福利参保记录（冻结薪资口径与计算结果，含参保状态机）
+display_name_field: employee_id
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 福利参保记录
+  category: transactional
+  aliases:
+    - 参保记录
+    - 福利参保
+    - benefit enrollment
+  display_name_field: employee_id
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: employee_id
+    name: 员工
+    type: integer
+    db_column: employee_id
+    required: true
+    description: 参保员工（必填；与计划 / 选项 / 生效期构成版本唯一键）
+    semantics:
+      meaning: 员工引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 员工
+      filter_scope: local
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+    ui:
+      widget: select
+      relation: employee
+      clearable: false
+      fieldGroup: 人员与薪资
+      fieldGroupPosition: 10
+
+  - id: employment_id
+    name: 任职记录
+    type: integer
+    db_column: employment_id
+    required: true
+    description: 参保对应的任职记录（必填；资格判据以该任职为准）
+    semantics:
+      meaning: 任职记录引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 任职记录
+      filter_scope: local
+      display:
+        type: association
+        target_type: employment
+        display_field: employee_id
+    value_help:
+      source:
+        type: bo
+        target_bo: employment
+        value_field: id
+        display_field: employee_id
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+    ui:
+      widget: select
+      relation: employment
+      clearable: false
+      fieldGroup: 人员与薪资
+      fieldGroupPosition: 20
+
+  - id: payroll_profile_id
+    name: 薪资档案
+    type: integer
+    db_column: payroll_profile_id
+    required: true
+    description: 冻结薪资口径的薪资档案（必填；只经 resolve_payroll_profile() 解析冻结，不接受前端直传）
+    semantics:
+      meaning: 薪资档案引用（冻结口径）
+      filterable: true
+      filter_type: value_help
+      filter_label: 薪资档案
+      filter_scope: local
+      display:
+        type: association
+        target_type: employee_payroll_profile
+        display_field: effective_from
+    value_help:
+      source:
+        type: bo
+        target_bo: employee_payroll_profile
+        value_field: id
+        display_field: effective_from
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+    ui:
+      widget: select
+      relation: employee_payroll_profile
+      clearable: false
+      fieldGroup: 人员与薪资
+      fieldGroupPosition: 30
+
+  - id: benefit_group_id
+    name: 福利组
+    type: integer
+    db_column: benefit_group_id
+    required: true
+    description: 参保所属福利组（必填；窗口与资格规则按组匹配）
+    semantics:
+      meaning: 福利组引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 福利组
+      filter_scope: local
+      display:
+        type: association
+        target_type: benefit_group
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: benefit_group
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+    ui:
+      widget: select
+      relation: benefit_group
+      clearable: false
+      fieldGroup: 参保对象
+      fieldGroupPosition: 40
+
+  - id: plan_id
+    name: 福利计划
+    type: integer
+    db_column: plan_id
+    required: true
+    description: 参保的福利计划（必填）
+    semantics:
+      meaning: 福利计划引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 福利计划
+      filter_scope: local
+      display:
+        type: association
+        target_type: benefit_plan
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: benefit_plan
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+    ui:
+      widget: select
+      relation: benefit_plan
+      clearable: false
+      fieldGroup: 参保对象
+      fieldGroupPosition: 50
+
+  - id: option_id
+    name: 福利选项
+    type: integer
+    db_column: option_id
+    nullable: true
+    description: 参保选项；空 = 计划未配置选项（计划级参保）
+    semantics:
+      meaning: 福利选项引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 福利选项
+      filter_scope: local
+      display:
+        type: association
+        target_type: benefit_option
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: benefit_option
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+    ui:
+      widget: select
+      relation: benefit_option
+      clearable: true
+      fieldGroup: 参保对象
+      fieldGroupPosition: 60
+
+  - id: plan_year_id
+    name: 保障年度
+    type: integer
+    db_column: plan_year_id
+    nullable: true
+    description: 参保所属保障年度；空 = 未按年度锚定（与年度开放期无关的补录）
+    semantics:
+      meaning: 保障年度引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 保障年度
+      filter_scope: local
+      display:
+        type: association
+        target_type: benefit_plan_year
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: benefit_plan_year
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+    ui:
+      widget: select
+      relation: benefit_plan_year
+      clearable: true
+      fieldGroup: 参保对象
+      fieldGroupPosition: 70
+
+  - id: coverage_tier
+    name: 保障层级
+    type: string
+    db_column: coverage_tier
+    required: true
+    max_length: 16
+    default: EE
+    description: 保障层级（员工 / 员工+配偶 / 员工+子女 / 家庭），与覆盖对象选项呼应
+    enum_values:
+      - value: EE
+        label: 员工
+        color: primary
+        is_initial: true
+      - value: EE_SP
+        label: 员工+配偶
+        color: info
+      - value: EE_CH
+        label: 员工+子女
+        color: info
+      - value: FAMILY
+        label: 家庭
+        color: success
+    value_help:
+      source:
+        type: enum
+        enum_type_id: benefit_coverage_tier
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 保障层级
+      filterable: true
+      filter_type: enum
+      filter_label: 保障层级
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 参保对象
+      fieldGroupPosition: 80
+
+  - id: deduction_start_period_id
+    name: 起扣周期
+    type: integer
+    db_column: deduction_start_period_id
+    nullable: true
+    description: 员工缴费起扣薪资周期；空 = 当期满起扣（按薪资周期解析）
+    semantics:
+      meaning: 起扣薪资周期引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 起扣周期
+      filter_scope: local
+      display:
+        type: association
+        target_type: payroll_period
+        display_field: period_code
+    value_help:
+      source:
+        type: bo
+        target_bo: payroll_period
+        value_field: id
+        display_field: period_code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+    ui:
+      widget: select
+      relation: payroll_period
+      clearable: true
+      fieldGroup: 缴费与扣款
+      fieldGroupPosition: 90
+
+  - id: deduction_end_period_id
+    name: 止扣周期
+    type: integer
+    db_column: deduction_end_period_id
+    nullable: true
+    description: 员工缴费止扣薪资周期（含）；空 = 无预定止扣（随参保终止）
+    semantics:
+      meaning: 止扣薪资周期引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 止扣周期
+      filter_scope: local
+      display:
+        type: association
+        target_type: payroll_period
+        display_field: period_code
+    value_help:
+      source:
+        type: bo
+        target_bo: payroll_period
+        value_field: id
+        display_field: period_code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+    ui:
+      widget: select
+      relation: payroll_period
+      clearable: true
+      fieldGroup: 缴费与扣款
+      fieldGroupPosition: 100
+
+  - id: coverage_amount
+    name: 保额
+    type: number
+    db_column: coverage_amount
+    nullable: true
+    description: 冻结的保额（按保额规则与薪资口径计算，依据见 calc_snapshot_json）
+    semantics:
+      meaning: 冻结保额
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 缴费与扣款
+      fieldGroupPosition: 110
+
+  - id: employee_contribution
+    name: 员工缴费
+    type: number
+    db_column: employee_contribution
+    nullable: true
+    description: 冻结的员工个人缴费金额（按费率规则与薪资口径计算，依据见 calc_snapshot_json）
+    semantics:
+      meaning: 冻结员工缴费
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 缴费与扣款
+      fieldGroupPosition: 120
+
+  - id: employer_contribution
+    name: 雇主缴费
+    type: number
+    db_column: employer_contribution
+    nullable: true
+    description: 冻结的雇主承担金额（按雇主承担比例计算，依据见 calc_snapshot_json）
+    semantics:
+      meaning: 冻结雇主缴费
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 缴费与扣款
+      fieldGroupPosition: 130
+
+  - id: currency_id
+    name: 币种
+    type: integer
+    db_column: currency_id
+    nullable: true
+    description: 金额币种；空 = 取薪资档案币种
+    semantics:
+      meaning: 币种引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 币种
+      filter_scope: local
+      display:
+        type: association
+        target_type: currency
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: currency
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+    ui:
+      widget: select
+      relation: currency
+      clearable: true
+      fieldGroup: 缴费与扣款
+      fieldGroupPosition: 140
+
+  - id: calc_snapshot_json
+    name: 计算快照
+    type: text
+    db_column: calc_snapshot_json
+    nullable: true
+    description: 冻结计算依据（pay_basis / base_amount / rate_method / rate_value / coverage_basis / multiple / rounding / amounts 的 JSON 快照）
+    semantics:
+      meaning: 计算依据快照
+      data_category: text
+    ui:
+      widget: textarea
+      fieldGroup: 计算快照
+      fieldGroupPosition: 150
+
+  - id: status
+    name: 参保状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: DRAFT
+    description: 参保状态（草稿 / 已提交 / 已批准 / 生效 / 已终止 / 已驳回 / 已取消 / 已放弃；仅经状态迁移动作改写）
+    enum_values:
+      - value: DRAFT
+        label: 草稿
+        color: default
+        is_initial: true
+      - value: SUBMITTED
+        label: 已提交
+        color: processing
+      - value: APPROVED
+        label: 已批准
+        color: info
+      - value: ACTIVE
+        label: 生效
+        color: success
+      - value: ENDED
+        label: 已终止
+        color: default
+      - value: REJECTED
+        label: 已驳回
+        color: danger
+      - value: CANCELLED
+        label: 已取消
+        color: warning
+      - value: WAIVED
+        label: 已放弃
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: benefit_enrollment_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 参保状态
+      filterable: true
+      filter_type: enum
+      filter_label: 参保状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 状态与证明
+      fieldGroupPosition: 160
+
+  - id: source
+    name: 参保来源
+    type: string
+    db_column: source
+    required: true
+    max_length: 16
+    default: ADMIN
+    description: 参保来源（员工自助 / 管理员 / 自动参保）
+    enum_values:
+      - value: SELF_SERVICE
+        label: 员工自助
+        color: primary
+      - value: ADMIN
+        label: 管理员
+        color: info
+        is_initial: true
+      - value: AUTO_ENROLL
+        label: 自动参保
+        color: processing
+    value_help:
+      source:
+        type: enum
+        enum_type_id: benefit_enrollment_source
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 参保来源
+      filterable: true
+      filter_type: enum
+      filter_label: 参保来源
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 生效与来源
+      fieldGroupPosition: 170
+
+  - id: window_id
+    name: 参保窗口
+    type: integer
+    db_column: window_id
+    nullable: true
+    description: 触发本次参保的窗口；空 = 窗口外补录（管理员录入）
+    semantics:
+      meaning: 参保窗口引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 参保窗口
+      filter_scope: local
+      display:
+        type: association
+        target_type: benefit_enrollment_window
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: benefit_enrollment_window
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+    ui:
+      widget: select
+      relation: benefit_enrollment_window
+      clearable: true
+      fieldGroup: 生效与来源
+      fieldGroupPosition: 180
+
+  - id: eoi_status
+    name: 证明状态
+    type: string
+    db_column: eoi_status
+    required: true
+    max_length: 16
+    default: NOT_REQUIRED
+    description: 参保资格证明（EOI）状态（无需证明 / 待证明 / 已通过 / 已驳回）
+    enum_values:
+      - value: NOT_REQUIRED
+        label: 无需证明
+        color: default
+        is_initial: true
+      - value: PENDING
+        label: 待证明
+        color: warning
+      - value: APPROVED
+        label: 已通过
+        color: success
+      - value: REJECTED
+        label: 已驳回
+        color: danger
+    value_help:
+      source:
+        type: enum
+        enum_type_id: benefit_eoi_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 参保证明状态
+      filterable: true
+      filter_type: enum
+      filter_label: 证明状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 状态与证明
+      fieldGroupPosition: 190
+
+  - id: billing_required
+    name: 需要账单
+    type: boolean
+    db_column: billing_required
+    required: true
+    default: false
+    description: 是否需要向保险公司 / 供应商生成账单
+    semantics:
+      meaning: 是否需要账单
+      filterable: true
+      filter_type: enum
+      filter_label: 需要账单
+      filter_scope: local
+    ui:
+      widget: switch
+      fieldGroup: 缴费与扣款
+      fieldGroupPosition: 200
+
+  - id: effective_from
+    name: 生效日期
+    type: date
+    db_column: effective_from
+    required: true
+    description: 参保生效起始日（含）；与员工 / 计划 / 选项共同构成版本唯一键
+    semantics:
+      meaning: 参保生效起始日
+      filterable: true
+      filter_type: date
+      filter_label: 生效日期
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 生效与来源
+      fieldGroupPosition: 210
+
+  - id: effective_to
+    name: 失效日期
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 参保生效结束日（含）；空 = 尚未终止
+    semantics:
+      meaning: 参保失效日期
+      filterable: true
+      filter_type: date
+      filter_label: 失效日期
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 生效与来源
+      fieldGroupPosition: 220
+
+  - id: change_reason
+    name: 变更原因
+    type: string
+    db_column: change_reason
+    nullable: true
+    max_length: 200
+    description: 变更 / 终止 / 放弃原因（人工填写）
+    semantics:
+      meaning: 变更原因
+      data_category: text
+    ui:
+      widget: input
+      fieldGroup: 状态与证明
+      fieldGroupPosition: 230
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [employee_id, plan_id, option_id, effective_from]
+    unique: true
+    name: ux_benefit_enrollment_version
+  - fields: [employee_id, effective_from]
+    name: idx_benefit_enrollment_employee
+  - fields: [status]
+    name: idx_benefit_enrollment_status
+
+relations:
+  - id: benefit_enrollment_to_employee
+    name: 员工
+    type: reference
+    target: employee
+    source_field: employee_id
+    target_field: id
+    cardinality: N:1
+    description: 参保员工（必填）
+  - id: benefit_enrollment_to_employment
+    name: 任职记录
+    type: reference
+    target: employment
+    source_field: employment_id
+    target_field: id
+    cardinality: N:1
+    description: 参保对应任职记录（必填；资格判据以此为准）
+  - id: benefit_enrollment_to_payroll_profile
+    name: 薪资档案
+    type: reference
+    target: employee_payroll_profile
+    source_field: payroll_profile_id
+    target_field: id
+    cardinality: N:1
+    description: 冻结薪资口径的薪资档案（必填；只经 resolve_payroll_profile() 解析）
+  - id: benefit_enrollment_to_group
+    name: 福利组
+    type: reference
+    target: benefit_group
+    source_field: benefit_group_id
+    target_field: id
+    cardinality: N:1
+    description: 参保所属福利组（必填）
+  - id: benefit_enrollment_to_plan
+    name: 福利计划
+    type: reference
+    target: benefit_plan
+    source_field: plan_id
+    target_field: id
+    cardinality: N:1
+    description: 参保福利计划（必填）
+  - id: benefit_enrollment_to_option
+    name: 福利选项
+    type: reference
+    target: benefit_option
+    source_field: option_id
+    target_field: id
+    cardinality: N:1
+    description: 参保选项（可空）
+  - id: benefit_enrollment_to_plan_year
+    name: 保障年度
+    type: reference
+    target: benefit_plan_year
+    source_field: plan_year_id
+    target_field: id
+    cardinality: N:1
+    description: 保障年度（可空）
+  - id: benefit_enrollment_to_start_period
+    name: 起扣周期
+    type: reference
+    target: payroll_period
+    source_field: deduction_start_period_id
+    target_field: id
+    cardinality: N:1
+    description: 起扣薪资周期（可空；空 = 当期满起扣）
+  - id: benefit_enrollment_to_end_period
+    name: 止扣周期
+    type: reference
+    target: payroll_period
+    source_field: deduction_end_period_id
+    target_field: id
+    cardinality: N:1
+    description: 止扣薪资周期（可空；空 = 无预定止扣）
+  - id: benefit_enrollment_to_currency
+    name: 币种
+    type: reference
+    target: currency
+    source_field: currency_id
+    target_field: id
+    cardinality: N:1
+    description: 金额币种（可空；空 = 取薪资档案币种）
+  - id: benefit_enrollment_to_window
+    name: 参保窗口
+    type: reference
+    target: benefit_enrollment_window
+    source_field: window_id
+    target_field: id
+    cardinality: N:1
+    description: 触发本次参保的窗口（可空）
+
+# DRAFT 为创建态，不声明 from: [] 的创建迁移。
+transitions:
+  - action: submit
+    from: [DRAFT]
+    to: SUBMITTED
+    permission: benefit_enrollment:submit
+  - action: approve
+    from: [SUBMITTED]
+    to: APPROVED
+    permission: benefit_enrollment:approve
+  - action: reject
+    from: [SUBMITTED]
+    to: REJECTED
+    permission: benefit_enrollment:reject
+  - action: activate
+    from: [APPROVED]
+    to: ACTIVE
+    permission: benefit_enrollment:activate
+  - action: terminate
+    from: [ACTIVE]
+    to: ENDED
+    permission: benefit_enrollment:terminate
+  - action: cancel
+    from: [DRAFT, SUBMITTED]
+    to: CANCELLED
+    permission: benefit_enrollment:cancel
+  - action: waive
+    from: [DRAFT, SUBMITTED]
+    to: WAIVED
+    permission: benefit_enrollment:waive
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 参保记录
+    columns:
+      - field: employee_id
+        width: 160
+        sortable: true
+      - field: benefit_group_id
+        width: 160
+      - field: plan_id
+        width: 180
+        filterable: true
+        filter_type: select
+      - field: option_id
+        width: 160
+      - field: coverage_tier
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: employee_contribution
+        width: 130
+      - field: effective_from
+        width: 130
+        sortable: true
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+    searchFields: [employee_id]
+    defaultSort:
+      field: effective_from
+      order: desc
+  form:
+    title: 参保记录信息
+    layout: vertical
+    sections:
+      - title: 人员与薪资
+        columns:
+          - fields: [employee_id, employment_id]
+          - fields: [payroll_profile_id]
+      - title: 参保对象
+        columns:
+          - fields: [benefit_group_id, plan_id]
+          - fields: [option_id, plan_year_id]
+          - fields: [coverage_tier]
+      - title: 缴费与扣款
+        columns:
+          - fields: [deduction_start_period_id, deduction_end_period_id]
+          - fields: [coverage_amount, employee_contribution]
+          - fields: [employer_contribution, currency_id]
+          - fields: [billing_required]
+      - title: 生效与来源
+        columns:
+          - fields: [effective_from, effective_to]
+          - fields: [window_id, source]
+      - title: 状态与证明
+        columns:
+          - fields: [status, eoi_status]
+          - fields: [change_reason]
+      - title: 计算快照
+        columns:
+          - fields: [calc_snapshot_json]
+  detail:
+    showChangeHistory: true
+    facets:
+      - title: 人员与薪资
+        id: benefit_enrollment_person
+        type: fieldGroup
+        fields: [employee_id, employment_id, payroll_profile_id]
+      - title: 参保对象
+        id: benefit_enrollment_scope
+        type: fieldGroup
+        fields: [benefit_group_id, plan_id, option_id, plan_year_id, coverage_tier]
+      - title: 缴费与扣款
+        id: benefit_enrollment_amount
+        type: fieldGroup
+        fields: [deduction_start_period_id, deduction_end_period_id, coverage_amount, employee_contribution, employer_contribution, currency_id, billing_required]
+      - title: 生效与来源
+        id: benefit_enrollment_window
+        type: fieldGroup
+        fields: [effective_from, effective_to, window_id, source]
+      - title: 状态与证明
+        id: benefit_enrollment_status
+        type: fieldGroup
+        fields: [status, eoi_status, change_reason]
+      - title: 计算快照
+        id: benefit_enrollment_snapshot
+        type: fieldGroup
+        fields: [calc_snapshot_json]
+      - title: 系统信息
+        id: benefit_enrollment_system
+        type: fieldGroup
+        fields: [created_at, updated_at]
+
+category_config:
+  category: transactional

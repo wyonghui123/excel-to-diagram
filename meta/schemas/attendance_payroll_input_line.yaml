@@ -194,6 +194,18 @@ fields:
       - value: ATT_PIECE_RATE_RETRO
         label: 计件工资补发
         color: info
+      - value: BENEFIT_EE_PRE_TAX
+        label: 福利-员工税前扣款
+        color: warning
+      - value: BENEFIT_EE_POST_TAX
+        label: 福利-员工税后扣款
+        color: warning
+      - value: BENEFIT_ER_COST
+        label: 福利-雇主成本
+        color: info
+      - value: BENEFIT_TAX_QUALIFIED
+        label: 福利-可税前扣除额度
+        color: success
     value_help:
       source:
         type: enum
@@ -303,7 +315,7 @@ fields:
     db_column: source_type
     nullable: true
     max_length: 32
-    description: 来源类型代码串（DAILY_RESULT / PERIOD_SUMMARY / OVERTIME / ABSENCE / PIECE_RECORD / MANUAL）
+    description: 来源类型代码串（DAILY_RESULT / PERIOD_SUMMARY / OVERTIME / ABSENCE / PIECE_RECORD / MANUAL / BENEFIT）
     semantics:
       meaning: 明细行来源类型
       data_category: text
