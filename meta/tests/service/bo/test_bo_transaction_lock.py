@@ -5,7 +5,7 @@ BOFramework 事务控制和锁机制测试
 
 import sys
 import os
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))))
 
 import pytest
 from meta.core.bo_framework import BOFramework
@@ -28,7 +28,7 @@ def _create_bo_framework(interceptors):
     schema_dir = get_yaml_schema_dir()
     register_from_directory(schema_dir)
 
-    db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))), 'meta', 'architecture.db')
+    db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))), 'meta', 'architecture.db')
 
     # [FIX 2026-11-08] 本文件直接构造 BOFramework，不经过 create_app()，因此
     # db_config_detector 的单例从未初始化 → bo_framework 写入时抛
