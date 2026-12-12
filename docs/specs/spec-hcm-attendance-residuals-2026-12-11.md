@@ -1,6 +1,6 @@
 # HCM 考勤 / 假期 Phase A 遗留项规格（R1–R4）
 
-> v1.0 · 2026-12-11 · 性质：**实现规格（待评审）**
+> v1.1 · 2026-12-12 · 性质：**实现规格（待评审；R1 已补任务拆解）**
 > 上游：[roadmap-hcm-2026-12-10.md](roadmap-hcm-2026-12-10.md) §5.2 与 [spec-hcm-attendance-leave-2026-12-10.md](spec-hcm-attendance-leave-2026-12-10.md) §5 A6 / §12.11
 > 前置：Phase A（A1–A6）已落码，v500–v517；本规格只处理**收尾缺口**，不扩 Phase B 范围
 
@@ -45,13 +45,30 @@
 - 无 `action_runtime`（纯字典，CRUD 四码由派生通道生成，无需迁移播种）。
 - 无 `approval` / `transitions` / `rules`（字典无状态机，仅 ACTIVE/INACTIVE 编辑）。
 
-### 1.4 迁移 `v51x__hcm_absence_reason_dictionary.py`（编号按队列空闲分配；写作时 v518 已被 work_order 快照迁移占用）
+### 1.4 迁移 `v532__hcm_absence_reason_dictionary.py`
 
-1. 建表由 `python -m meta.tools.sync_schema --generate` 落到 `generated_schema.sql`（**迁移内不建表**）。
-2. 迁移只做：`absence_requests` 按 PRAGMA 幂等补列 `reason_id INTEGER`；种子枚举 `absence_reason_status`（ACTIVE / INACTIVE）。
-3. 补 `attendance` 侧无需改动；`verify` 校验：列存在、枚举 2 值、表存在（缺表打印 `[SKIP]` 返回 True，沿用 v517 约定）。
+> 编号已核对：`meta/migrations/` 当前最大为 `v531__hcm_piece_rate_warning.py`，**v532 空闲**；B1 方案从 v533 起（见 `spec-hcm-payroll-b1-2026-12-12.md` §4）。落码前再 grep 一次占用。
 
-### 1.5 验收
+1. 建表由 `python -m meta.tools.sync_schema --generate` 落到 `generated_schema.sql`（**迁移内不建表**；沿用 §1.4 之外既有约定：DDL 唯一真源是 schema 快照）。
+2. 迁移只做：`absence_requests` 按 PRAGMA 幂等补列 `reason_id INTEGER`；种子枚举 `absence_reason_status`（ACTIVE / INACTIVE，按 `code` 判存在后插入，重复执行 no-op）。
+3. `attendance` 侧其余对象无需改动；`verify` 校验：`reason_id` 列存在、枚举 2 值、`absence_reasons` 表存在（缺表打印 `[SKIP]` 返回 True，沿用 v517 约定）；`rollback` 只 `DROP TABLE IF EXISTS absence_reasons`（不动 `absence_requests` 新增列，避免回滚时丢租户数据；列回滚由重放快照覆盖）。
+
+### 1.5 任务拆解（R1）
+
+| 编号 | 内容 | 交付物 | 验收 |
+|---|---|---|---|
+| **T1** | 字典 BO + 枚举 | `meta/schemas/absence_reason.yaml`（`absence_reasons`）；`aspects: [audit_aspect]`、`semantics.category: core_entity`、`display_name_field: name`、`deletion_policy.mode: restrict`（`restrict_on: absence_request.reason_id`）、`skip_auto_menu: true`（与 `absence_type` 一致）；唯一 `ux_absence_reason_code(tenant_id, code)`、索引 `idx_absence_reason_type(tenant_id, absence_type_id, sort_order)`；`ui_view_config` 三态（list 列 code/name/类型/排序/状态，筛选 类型 + 状态）；枚举 `absence_reason_status` 走 `value_help.source.type: enum` | BO 可 CRUD；`test_v532_hcm_absence_reason_dictionary.py` 建表/枚举幂等 + rollback 重放通过；`test_schema_migration_drift.py` 通过 |
+| **T2** | 申请侧引用 `reason_id` | `absence_request.yaml` 增 `reason_id`（可空、`widget: select`、`fieldGroup: 数量`、`fieldGroupPosition: 85`、`hidden_in_list: true`、`value_help.source: bo/absence_reason`、`code_field: code`）；`reason` 文案改为「事由备注」并保留；新增 `meta/services/absence_reason_service.py`（L3 / HCM 域，落码同批登记 `layering_baseline.json`）提供 `validate_reason_reference(conn, tenant_id, reason_id, absence_type_id)`；迁移同批补列 | 单测：同类型可选；原因 `absence_type_id` 非空且与申请不同 → `ABSENCE_REASON_TYPE_MISMATCH`；`status=INACTIVE` → `ABSENCE_REASON_INACTIVE`；`reason_id` 为空的历史申请不校验、不报错 |
+| **T3** | 回归与收尾 | 不预置业务原因（租户自维护），仅枚举 2 值；`meta/tests/service/test_absence_reason_reference.py`；回填 roadmap A1 行与本规格状态行；重跑 `gen_specs_index.py` | `python d:\filework\test.py --file meta/tests/service/test_absence_reason_reference.py` 通过；`--failed` 无新增失败；`test_layering_contract.py` 通过 |
+
+依赖：T1 → T2 → T3。**三项共用 v532 一个迁移**（一次建表 + 一次补列 + 一次枚举种子），不拆多号，避免半成品库中间态。
+
+落码前需实测的两点（不确定项，先验证再定，不写死结论）：
+
+1. **下拉是否按类型级联**：`value_help.source.scope_inherit_from: absence_type_id` 可让下拉按申请类型过滤，但「`absence_type_id` 为空 = 通用原因」的语义可能被严格过滤吞掉。落码先写一条用例验证；若通用原因不出现，则**不加级联**，以服务校验为唯一判定（表单可全量列，选中后即时校验）。
+2. **校验挂载点**：`absence_ops_service` 当前无申请提交校验钩子，`validate_reason_reference` 需在申请保存/提交入口显式调用（与 `absence_calc_service` 的 `ABSENCE_UNIT_MISMATCH` 同风格：错误串 `CODE: detail`），不新增通用 before-save 框架。
+
+### 1.6 验收
 
 - 字典 CRUD 可用；`absence_type` 为空的原因在任意类型申请下可选，非空原因只能选同类型。
 - 历史申请 `reason_id` 为空时页面不报错，`reason` 文本原样展示。
@@ -159,7 +176,7 @@ def build_payroll_export_payload(conn, tenant_id, batch_id) -> dict:
 |---|---|---|---|
 | 1 | **R3 导出契约** | 无 | B1 薪酬输入的直接前置，工作量最小、收益最直接 |
 | 2 | R4 规则配置校验 | 无 | 与 R3 同属服务层小改，可同批 |
-| 3 | R1 原因字典 | 无 | 独立 BO，可并行或随后 |
+| 3 | R1 原因字典 | 无 | 独立 BO，可并行或随后；迁移 **v532**（B1 从 v533 起） |
 | — | R2 多消费方 | 触发条件 | 不做 |
 
 ## 6. 风险

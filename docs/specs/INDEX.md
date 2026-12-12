@@ -1,18 +1,19 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 524 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 525 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (398)
+## （根目录） (399)
 
 - [HCM 计件计量（piece_rate_record）实现方案](spec-hcm-piece-rate-2026-12-11.md) · 497 行 · 2026-12-12
+- [HCM Phase B1 薪酬输入：细化实现方案](spec-hcm-payroll-b1-2026-12-12.md) · 256 行 · 2026-12-12
+- [HCM 考勤 / 假期 Phase A 遗留项规格（R1–R4）](spec-hcm-attendance-residuals-2026-12-11.md) · 188 行 · 2026-12-12
 - [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 223 行 · 2026-12-12
 - [MTO 完工→发运 / 在途盘点 / 运费结算 / 服务成本闭环 / 子库存类型 —— Fusion 融合研究](research-mto-fulfillment-fusion-2026-12-11.md) — 研究稿（只做现状盘点 · 374 行 · 2026-12-12
 - [仓储 ↔ 配送 ↔ 工厂 / 服务执行协同（Fusion 对标）实施规格](spec-warehouse-delivery-factory-service-collaboration-2026-12-11.md) — 草案 · 391 行 · 2026-12-11
 - [逆向与异常补偿加固：实施规格（P0-P2）](spec-reversal-exception-hardening-2026-12-11.md) · 398 行 · 2026-12-11
 - [通用履约执行体系（多态来源 · 任务编排 · 通道适配）](spec-oms-generic-fulfillment-execution-2026-12-10.md) · 1792 行 · 2026-12-11
-- [HCM 考勤 / 假期 Phase A 遗留项规格（R1–R4）](spec-hcm-attendance-residuals-2026-12-11.md) · 171 行 · 2026-12-11
 - [HCM 考勤与假勤（Attendance & Leave）：实施规格](spec-hcm-attendance-leave-2026-12-10.md) · 1064 行 · 2026-12-11
 - [考勤与假勤：Fusion / Workday 对标与八项拍板建议](decision-hcm-attendance-2026-12-10.md) · 231 行 · 2026-12-11
 - [任务分解 — HCM 员工自助门户 P1](tasks-hcm-self-service-portal-p1-2026-12-10.md) · 139 行 · 2026-12-10
