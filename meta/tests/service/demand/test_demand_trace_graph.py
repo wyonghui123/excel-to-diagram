@@ -27,7 +27,7 @@ from meta.migrations import v227__purchase_return_object as v227
 from meta.services.trace_graph_service import TraceGraphService
 
 _SCHEMA_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'schemas')
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), 'schemas')
 
 TRACE_DDL = """
 CREATE TABLE IF NOT EXISTS demand_trace_links (
@@ -314,7 +314,7 @@ def test_view_write_is_rejected_as_readonly():
 
 def test_shipment_service_does_not_insert_trace_directly():
     path = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
         'services', 'shipment_service.py')
     with open(path, encoding='utf-8') as fh:
         source = fh.read()

@@ -22,7 +22,7 @@ from meta.services.purchase_order_guard_service import (
     PurchaseOrderGuardService,
 )
 
-_SCHEMA_DIR = Path(__file__).resolve().parents[2] / 'schemas'
+_SCHEMA_DIR = Path(__file__).resolve().parents[3] / 'schemas'
 
 _SCHEMA = """
 CREATE TABLE purchase_orders (

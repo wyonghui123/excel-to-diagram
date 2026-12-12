@@ -33,7 +33,7 @@ from meta.core.interceptors.document_type_guard_interceptor import (
 )
 from meta.services.demand_entry_service import DemandEntryService
 
-_SCHEMA_DIR = Path(__file__).resolve().parents[2] / 'schemas'
+_SCHEMA_DIR = Path(__file__).resolve().parents[3] / 'schemas'
 
 _SCHEMA = """
 CREATE TABLE orgs (id INTEGER PRIMARY KEY, code TEXT);
