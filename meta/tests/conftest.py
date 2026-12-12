@@ -693,8 +693,110 @@ def _platform_seed_path():
     return cache_dir / ('platform_seed_%s.db' % h.hexdigest()[:16])
 
 
+def _seed_cache_dir():
+    """外部种子库共享目录（``PLATFORM_SEED_CACHE_DIR``；未配置返回 None）。
+
+    [SEED-CACHE 2026-12-12] 冷 seed 是按内容哈希命名的确定性产物，同一哈希在
+    任何 worktree / 干净检出上都等价。放到仓外共享目录后，第二个 worktree 只需
+    复制 + ``PRAGMA quick_check`` 校验，不必再付一次 ~110s 全量建库。
+    """
+    raw = (os.environ.get('PLATFORM_SEED_CACHE_DIR') or '').strip()
+    if not raw:
+        return None
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        path = Path(__file__).resolve().parents[2] / path
+    return path
+
+
+def _seed_quick_check(path):
+    """只读校验种子库是否完好（外部缓存分发前的唯一准入条件）。"""
+    try:
+        conn = sqlite3.connect(
+            'file:%s?mode=ro' % Path(path).as_posix(), uri=True, timeout=10)
+        try:
+            row = conn.execute('PRAGMA quick_check').fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return False
+    return bool(row) and str(row[0]).lower() == 'ok'
+
+
+def _seed_log(config, message):
+    """输出 [SEED-CACHE] 日志。
+
+    冷 seed 分发发生在 fixture setup 内，此时 pytest 的 fd 级 capture 正开着，
+    直接 print 会被吞进捕获缓冲（只在用例失败时才显示）。这里先挂起全局捕获，
+    写完再恢复，保证 --quiet 模式下也能看到命中/回写状态。
+    """
+    text = '[SEED-CACHE] ' + message
+    capman = None
+    if config is not None:
+        try:
+            capman = config.pluginmanager.getplugin('capturemanager')
+            if capman is not None:
+                capman.suspend_global_capture(in_=False)
+        except Exception:
+            capman = None
+    try:
+        print(text, flush=True)
+    finally:
+        if capman is not None:
+            try:
+                capman.resume_global_capture()
+            except Exception:
+                pass
+
+
+def _restore_seed_from_cache(seed, ok, cache_dir, config=None):
+    """从外部缓存复制种子库到本地；命中且校验通过返回 True。
+
+    复制到随机 staging 名再原子替换，避免并发 worker 读到半成品。
+    """
+    cached = cache_dir / seed.name
+    if not (cached.exists() and _seed_quick_check(cached)):
+        _seed_log(config, 'miss %s' % cached)
+        return False
+    import shutil as _shutil
+    import uuid
+
+    staging = seed.with_name('restore_%s.db' % uuid.uuid4().hex[:8])
+    try:
+        _shutil.copy2(str(cached), str(staging))
+        os.replace(str(staging), str(seed))
+        ok.write_text('1', encoding='utf-8')
+    except OSError as exc:
+        for suffix in ('', '-wal', '-shm'):
+            Path(str(staging) + suffix).unlink(missing_ok=True)
+        _seed_log(config, 'restore failed (%s), fallback to build' % exc)
+        return False
+    _seed_log(config, 'hit %s' % cached)
+    return True
+
+
+def _publish_seed_cache(seed, cache_dir, config=None):
+    """把种子库回写外部缓存（原子替换；不可写则静默降级）。"""
+    import shutil as _shutil
+    import uuid
+
+    target = cache_dir / seed.name
+    staging = target.with_name('publish_%s.db' % uuid.uuid4().hex[:8])
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        _shutil.copy2(str(seed), str(staging))
+        os.replace(str(staging), str(target))
+    except OSError as exc:
+        _seed_log(config, 'publish skipped (%s)' % exc)
+        return
+    finally:
+        for suffix in ('', '-wal', '-shm'):
+            Path(str(staging) + suffix).unlink(missing_ok=True)
+    _seed_log(config, 'publish %s' % target)
+
+
 @pytest.fixture(scope='session')
-def platform_migrated_seed():
+def platform_migrated_seed(request):
     """[TEST-EFF P0-3] 全量 YAML 基线 + 全量迁移后的库, 按内容哈希落盘缓存。
 
     构建一次约 110s (sync_schema_from_meta 全量 + run_all_migrations 全量), 而
@@ -712,6 +814,14 @@ def platform_migrated_seed():
 
     seed = _platform_seed_path()
     ok = seed.with_suffix('.ok')
+    cache_dir = _seed_cache_dir()
+    # [SEED-CACHE 2026-12-12] 冷缓存先看外部共享目录：内容哈希相同即可直接复用。
+    if cache_dir is not None and not (seed.exists() and ok.exists()):
+        _restore_seed_from_cache(seed, ok, cache_dir, request.config)
+    # 本地已有种子库但共享缓存缺这一版时顺手补齐，后续 worktree 才能命中。
+    if cache_dir is not None and seed.exists() and ok.exists():
+        if not (cache_dir / seed.name).exists():
+            _publish_seed_cache(seed, cache_dir, request.config)
     if not (seed.exists() and ok.exists()):
         import uuid
 
@@ -738,6 +848,8 @@ def platform_migrated_seed():
                 _clear_data_source_cache_for_testing()
                 os.replace(str(staging), str(seed))
                 ok.write_text('1', encoding='utf-8')
+                if cache_dir is not None:
+                    _publish_seed_cache(seed, cache_dir, request.config)
     return str(seed)
 
 

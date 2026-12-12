@@ -259,9 +259,26 @@
   2. 哈希构成不变（`schemas/*.yaml` + `migrations/*.py` +
      `schema_generator.py` + `migration_runner.py`），保证代码变更必然换 key。
   3. 日志打印 `[SEED-CACHE] hit / miss / publish`，便于 CI 观测命中率。
+     fixture setup 期间 pytest 的 fd capture 会吞掉普通 print（只在用例失败时可见），
+     故日志先 `capturemanager.suspend_global_capture()` 再打印、随后恢复。
+  4. 本地已有种子库而共享缓存缺该 key 时顺手回填（`publish`），
+     热 worktree 也能为后续 worktree / CI 播种，不必等下一次冷跑。
 - **验收**：worktree A 冷跑 → `miss` + `publish`；worktree B 冷跑 → `hit` 且构建阶段显著缩短；
   两处 health 6 passed；seed 库 `schema_migrations` 513 条 SUCCESS 一致。
 - **风险**：缓存目录不可写 → 静默降级为本地构建；每份缓存约 14MB+，需定期清理旧 key。
+- **实测结论（2026-12-12）**：对照组均为 `meta/tests/service/health/test_health_apps_visibility_20260925.py`，
+  `PLATFORM_SEED_CACHE_DIR=%TEMP%\platform_seed_cache`：
+  1. 冷跑 + 空缓存目录（worktree `.wt-t2`，缓存目录不存在）：`235.30s`，首个建库用例 setup
+     `234.28s`，日志 `[SEED-CACHE] miss` → 构建后 `[SEED-CACHE] publish`（目录自动创建）；
+     6 passed。另一 worktree `.wt-t1` 冷跑 `183.99s` 同口径（冷构建耗时随机器负载波动）。
+  2. 同文件 + 已填充缓存、本地种子库删除：`13.54s`（setup `12.89s`），日志 `[SEED-CACHE] hit`；
+     相对冷跑省 ~220s，用例 6 passed 与冷跑一致。
+  3. 缓存库校验：`PRAGMA quick_check = ok`；`schema_migrations` 513 条全部 `SUCCESS`；
+     477 表 / 32 视图，与本地构建产物一致。
+  4. 降级：把 `PLATFORM_SEED_CACHE_DIR` 指向普通文件 → `[SEED-CACHE] publish skipped (WinError 183)`，
+     用例仍 6 passed（仅少一次缓存回写）。
+  5. 哈希构成未改（`meta/schemas` + `meta/migrations` + `schema_generator.py` + `migration_runner.py`），
+     改这些文件必然换 key，不会误用旧种子库。
 
 ### T3 模板库抽样（依赖 T1/T2 完成）
 
