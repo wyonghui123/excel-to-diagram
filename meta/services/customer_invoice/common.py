@@ -6,14 +6,16 @@
 """
 from contextlib import contextmanager
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Dict, List
 
+from meta.core.bo_error import BoDomainError
 from meta.core.coercion import (  # noqa: F401  (_now/_today 供同包子模块再导出)
     is_blank as _blank,
     now_str as _now,
     today_str as _today,
 )
+from meta.core.guard_support import as_decimal_or_raise
 from meta.core.rounding import round_by_mode
 
 from meta.services.customer_invoice.constants import (
@@ -44,22 +46,20 @@ from meta.services.customer_invoice.constants import (
 )
 
 
-class CustomerInvoiceError(ValueError):
+class CustomerInvoiceError(BoDomainError, ValueError):
     """销售发票守卫拒绝写入。`field_name` / `rule` 供前端定位字段与规则。"""
 
-    def __init__(self, message: str, field_name: str = '', rule: str = ''):
-        super().__init__(message)
-        self.field_name = field_name
-        self.rule = rule
+    def __init__(self, message: str, field_name: str = '', rule: str = '',
+                 *, code: Optional[str] = None, details: Any = None):
+        super().__init__(message, code=code, rule=rule,
+                         field_name=field_name, details=details)
 
 def _to_decimal(value: Any, field_name: str = 'qty') -> Decimal:
     if value is None or value == '':
         return Decimal('0')
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        raise CustomerInvoiceError('数量/金额必须是数字', field_name=field_name,
-                                   rule='INVOICE_AMOUNT_MISMATCH')
+    return as_decimal_or_raise(
+        value, error_cls=CustomerInvoiceError, message='数量/金额必须是数字',
+        field_name=field_name, rule='INVOICE_AMOUNT_MISMATCH')
 
 
 def _round(value: Any, places: int = 4) -> Decimal:

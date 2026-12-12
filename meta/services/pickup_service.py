@@ -37,6 +37,7 @@ from meta.core.fulfillment_source_profile import resolve_profile
 from meta.core.state_action import apply_state
 from meta.core.transition_engine import select_transition
 from meta.services.document_number_service import DocumentNumberService
+from meta.core.bo_error import BoDomainError
 from meta.core.guard_support import is_empty as _blank
 from meta.core.coercion import now_str
 
@@ -58,15 +59,14 @@ PLANNED_STATES = frozenset({'allocated', 'released'})
 #: [P2] 旧单没有 execution_channel 列，按 fulfillment_type 还原通道（定义在 profile 模块）
 
 
-class PickupError(ValueError):
+class PickupError(BoDomainError, ValueError):
     """提货守卫拒绝写入。`field_name` / `rule` 供前端定位字段与规则。"""
 
     def __init__(self, message: str, field_name: str = '', rule: str = '',
-                 details: Optional[Dict[str, Any]] = None):
-        super().__init__(message)
-        self.field_name = field_name
-        self.rule = rule
-        self.details = details or {}
+                 details: Optional[Dict[str, Any]] = None,
+                 *, code: Optional[str] = None):
+        super().__init__(message, code=code, rule=rule,
+                         field_name=field_name, details=details)
 
 
 def _num(value: Any, field_name: str) -> float:

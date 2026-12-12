@@ -20,6 +20,8 @@
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List
 
+from meta.core.bo_error import BoDomainError
+from meta.core.guard_support import as_decimal_or_raise
 from meta.core.rounding import (
     DEFAULT_AMOUNT_DECIMALS,
     MAX_AMOUNT_DECIMALS,
@@ -32,27 +34,22 @@ _ZERO = Decimal('0')
 _HUNDRED = Decimal('100')
 
 
-class ScheduleError(ValueError):
+class ScheduleError(BoDomainError, ValueError):
     """分期计划入参非法。"""
 
     def __init__(self, message: str, *, rule: str = 'SCHEDULE_INVALID',
-                 details: Dict[str, Any] = None):
-        super().__init__(message)
-        self.rule = rule
-        self.details = details or {}
+                 details: Dict[str, Any] = None,
+                 code: str = None, field_name: str = None):
+        super().__init__(message, code=code, rule=rule,
+                         field_name=field_name, details=details)
 
 
 def _decimal(value: Any, field: str = '') -> Decimal:
     if value is None or value == '':
         return _ZERO
-    if isinstance(value, Decimal):
-        return value
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, ValueError, TypeError):
-        raise ScheduleError(
-            '无法解析为数值: %r' % (value,),
-            rule='SCHEDULE_NOT_NUMERIC', details={'field': field})
+    return as_decimal_or_raise(
+        value, error_cls=ScheduleError, message='无法解析为数值: %r' % (value,),
+        rule='SCHEDULE_NOT_NUMERIC', details={'field': field})
 
 
 def _checked_decimals(value: Any) -> int:

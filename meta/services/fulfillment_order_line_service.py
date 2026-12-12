@@ -26,6 +26,7 @@ from meta.core.fulfillment_source_profile import (
 )
 from meta.core.sql_columns import existing_columns, filter_columns
 from meta.core.transition_engine import select_transition
+from meta.core.bo_error import BoDomainError
 from meta.core.guard_support import is_empty as _blank
 from meta.core.coercion import now_str
 
@@ -49,15 +50,14 @@ QTY_EPS = 1e-4
 MATERIALIZED_QTY_FIELDS = frozenset({'qty_shipped', 'qty_fulfilled'})
 
 
-class FulfillmentOrderLineError(ValueError):
+class FulfillmentOrderLineError(BoDomainError, ValueError):
     """履约行守卫拒绝写入。`field_name` / `rule` 供前端定位字段与规则。"""
 
     def __init__(self, message: str, field_name: str = '', rule: str = '',
-                 details: Optional[Dict[str, Any]] = None):
-        super().__init__(message)
-        self.field_name = field_name
-        self.rule = rule
-        self.details = details or {}
+                 details: Optional[Dict[str, Any]] = None,
+                 *, code: Optional[str] = None):
+        super().__init__(message, code=code, rule=rule,
+                         field_name=field_name, details=details)
 
 
 def _num(value: Any, field_name: str, rule: str) -> float:

@@ -14,6 +14,7 @@ import logging
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
+from meta.core.guard_support import REQUIRE_VALUE, as_decimal_or_raise
 from meta.core.rounding import normalize_decimals, round_amount
 
 _ZERO = Decimal('0')
@@ -41,12 +42,9 @@ def _blank(value: Any) -> bool:
 
 
 def _decimal(value: Any, field: str) -> Decimal:
-    if isinstance(value, Decimal):
-        return value
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, ValueError, TypeError):
-        raise ValueError('%s 不是合法数值: %r' % (field, value))
+    return as_decimal_or_raise(
+        value, default=REQUIRE_VALUE,
+        message='%s 不是合法数值: %r' % (field, value))
 
 
 def _same_currency(left: Any, right: Any) -> bool:

@@ -7,7 +7,7 @@
     本模块只保留 `is_empty` 这一严格语义，迁移时按原语义显式选择。
 """
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, Optional
 
 #: 宽松空判定复用 coercion 的单一实现（None / 纯空白串算空），
 #: 本模块只保留 `is_empty` 这一更严格语义，避免同名不同义。
@@ -37,3 +37,39 @@ def as_decimal(value: Any, default: Decimal = Decimal('0')) -> Decimal:
         return Decimal(str(value).strip())
     except (InvalidOperation, ValueError) as e:
         raise ValueError('不是合法数值: %r' % (value,)) from e
+
+
+class _RequireValue:
+    """`as_decimal_or_raise` 的默认值哨兵：空值也按非法值处理。"""
+
+
+#: 传给 `default=` 表示「空值不接受」（原「数量必须是数字」口径）
+REQUIRE_VALUE = _RequireValue()
+
+
+def as_decimal_or_raise(value: Any, *, default: Any = Decimal('0'),
+                        error_cls: Any = None, message: Optional[str] = None,
+                        field_name: Optional[str] = None, rule: str = '',
+                        code: str = '', details: Any = None) -> Decimal:
+    """[P4] 数值归一唯一实现；解析失败抛领域错误（带信封字段）。
+
+    解析语义与 `as_decimal` 逐位一致：空值返回 default、Decimal 直通、
+    其余 `Decimal(str(value).strip())`；区别只在失败时抛 `error_cls`，
+    并补上 code / rule / field_name / details，供错误信封映射 HTTP 状态。
+    `default=REQUIRE_VALUE` 表示空值同样报错。
+    """
+    if not is_blank(value):
+        if isinstance(value, Decimal):
+            return value
+        try:
+            return Decimal(str(value).strip())
+        except (InvalidOperation, ValueError):
+            pass
+    elif default is not REQUIRE_VALUE:
+        return default
+    if message is None:
+        message = '不是合法数值: %r' % (value,)
+    if error_cls is None:
+        raise ValueError(message)
+    raise error_cls(message, field_name=field_name, rule=rule, code=code,
+                    details=details)

@@ -18,6 +18,7 @@ import os
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 
+from meta.core.bo_error import BoDomainError
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.datasource import get_data_source
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
@@ -112,12 +113,11 @@ def _pushdown_enabled() -> bool:
     return raw.strip().lower() not in ('0', 'false', 'off', 'no')
 
 
-class RebateVolumeError(ValueError):
+class RebateVolumeError(BoDomainError, ValueError):
     """业务量聚合错误；消息统一为 ``CODE: message``。"""
 
     def __init__(self, code: str, message: str):
-        self.code = code
-        super().__init__('{0}: {1}'.format(code, message))
+        super().__init__('{0}: {1}'.format(code, message), code=code)
 
 
 def _dec(value: Any, default: str = '0') -> Decimal:

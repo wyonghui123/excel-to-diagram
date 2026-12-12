@@ -14,9 +14,10 @@ transfer_order / handling_unit / subcontract），空值口径与 Decimal 转换
   · 不做 float 兜底：非法字面量一律抛 `ValueError`，避免静默少算。
 """
 
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Dict, Iterable, Mapping, Optional
 
+from meta.core.guard_support import as_decimal_or_raise
 from meta.core.rounding import round_amount
 
 __all__ = ['sum_by_key', 'sum_values']
@@ -25,12 +26,8 @@ __all__ = ['sum_by_key', 'sum_values']
 def _to_decimal(value: Any, field: str) -> Decimal:
     if value is None or value == '':
         return Decimal('0')
-    if isinstance(value, Decimal):
-        return value
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        raise ValueError('字段 {0} 不是有效数值: {1!r}'.format(field, value))
+    return as_decimal_or_raise(
+        value, message='字段 {0} 不是有效数值: {1!r}'.format(field, value))
 
 
 def sum_by_key(rows: Iterable[Mapping[str, Any]], key: Optional[str],

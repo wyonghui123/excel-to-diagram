@@ -18,7 +18,7 @@
 """
 
 import logging
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from meta.core.service_guard_base import ServiceGuard
@@ -39,7 +39,8 @@ from meta.services.transfer_order_service import (
     resolve_tolerance_ratio,
 )
 from meta.core.field_freeze import assert_unlocked, policies_for
-from meta.core.guard_support import is_blank as _blank, as_status as _status
+from meta.core.guard_support import (
+    as_decimal_or_raise, is_blank as _blank, as_status as _status)
 
 logger = logging.getLogger(__name__)
 
@@ -107,11 +108,9 @@ def _dec(value: Any, field_name: str = 'qty') -> Optional[Decimal]:
     """宽松数值解析：空值返回 None，脏值抛业务错误。"""
     if _blank(value):
         return None
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        raise TransferOrderError('数量必须是数字', field_name=field_name,
-                                 rule='TO_QTY_INVALID')
+    return as_decimal_or_raise(
+        value, error_cls=TransferOrderError, message='数量必须是数字',
+        field_name=field_name, rule='TO_QTY_INVALID')
 
 
 class TransferOrderGuardService(ServiceGuard):

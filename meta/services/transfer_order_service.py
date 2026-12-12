@@ -41,7 +41,8 @@ from meta.services.document_approval_gate import (
     create_approval_task,
     resolve_submit_policy,
 )
-from meta.core.guard_support import is_blank as _blank, as_status as _status
+from meta.core.guard_support import (
+    REQUIRE_VALUE, as_decimal_or_raise, as_status as _status, is_blank as _blank)
 from meta.core.coercion import as_decimal, now_str
 
 logger = logging.getLogger(__name__)
@@ -93,11 +94,9 @@ class TransferOrderError(DomainGuardError):
 
 def _dec(value: Any, field_name: str = 'qty') -> Decimal:
     """数量统一走 Decimal，避免浮点把 0.1 + 0.2 判成超发。"""
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        raise TransferOrderError('数量必须是数字', field_name=field_name,
-                                 rule='TO_QTY_INVALID')
+    return as_decimal_or_raise(
+        value, default=REQUIRE_VALUE, error_cls=TransferOrderError,
+        message='数量必须是数字', field_name=field_name, rule='TO_QTY_INVALID')
 
 
 def _num(value: Any) -> Decimal:

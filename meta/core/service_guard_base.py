@@ -20,8 +20,10 @@ SSOT 裁决（2026-11-29，详见
 
 from typing import Any, Dict, List, NoReturn, Optional
 
+from meta.core.bo_error import BoDomainError
 
-class DomainGuardError(ValueError):
+
+class DomainGuardError(BoDomainError, ValueError):
     """领域守卫拒绝写入的统一错误。
 
     `field_name` / `rule` 供前端定位字段与规则；`status_code` 为声明值，
@@ -34,14 +36,10 @@ class DomainGuardError(ValueError):
     def __init__(self, message: str, field_name: str = '', rule: Optional[str] = None,
                  *, status_code: Optional[int] = None,
                  details: Optional[Any] = None):
-        super().__init__(message)
-        self.message = message
-        self.field_name = field_name
-        if rule:
-            self.rule = rule
+        super().__init__(message, rule=rule, field_name=field_name,
+                         details=details)
         if status_code is not None:
             self.status_code = status_code
-        self.details = details
 
 
 class ServiceGuard:

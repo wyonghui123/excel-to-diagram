@@ -21,7 +21,7 @@
 import logging
 from contextlib import contextmanager
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.doc_flow_reversal import release_target_edges
@@ -40,7 +40,9 @@ from meta.core.delivery.lifecycle import (
 from meta.core.delivery.posting_policy import shipment_plan
 # [跨层收敛 P4 2026-12-03] 状态字面量下沉 L0，供 L0 拦截器复用。
 from meta.core.document_status import STATUS_SHIPPED
-from meta.core.guard_support import is_empty as _blank
+from meta.core.bo_error import BoDomainError
+from meta.core.guard_support import (
+    REQUIRE_VALUE, as_decimal_or_raise, is_empty as _blank)
 from meta.core.coercion import now_str
 
 logger = logging.getLogger(__name__)
@@ -134,22 +136,20 @@ UNDELETABLE_HEADER_STATUSES = (STATUS_SHIPPED, STATUS_DELIVERED, STATUS_CLOSED,
                                STATUS_REVERSED)
 
 
-class ShipmentError(ValueError):
+class ShipmentError(BoDomainError, ValueError):
     """交货单守卫拒绝写入。`field_name` / `rule` 供前端定位字段与规则。"""
 
-    def __init__(self, message: str, field_name: str = '', rule: str = ''):
-        super().__init__(message)
-        self.field_name = field_name
-        self.rule = rule
+    def __init__(self, message: str, field_name: str = '', rule: str = '',
+                 *, code: Optional[str] = None, details: Any = None):
+        super().__init__(message, code=code, rule=rule,
+                         field_name=field_name, details=details)
 
 
 def _to_decimal(value: Any, field_name: str = 'qty') -> Decimal:
     """数值统一走 Decimal，避免浮点比较把 0.1+0.2 判成超交。"""
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        raise ShipmentError('数量必须是数字', field_name=field_name,
-                            rule='DN_QTY_EXCEED')
+    return as_decimal_or_raise(
+        value, default=REQUIRE_VALUE, error_cls=ShipmentError,
+        message='数量必须是数字', field_name=field_name, rule='DN_QTY_EXCEED')
 
 
 def _is_unique_conflict(error: Exception) -> bool:

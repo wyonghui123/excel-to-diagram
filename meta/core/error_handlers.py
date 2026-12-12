@@ -135,7 +135,9 @@ def _build_domain_response(exc: Exception):
     - 实例显式 `http_status` 优先（用 `__dict__` 判断，类默认值不得绕过登记表）；
     - 4xx 不输出 details；5xx 仅在非生产输出异常类型（不含堆栈）。
     """
-    code = str(getattr(exc, 'code', '') or '')
+    # [P4] 信封出口统一取 code；未显式给 code 的领域错误回落 rule，
+    # 由登记表决定状态（未登记仍 500，不改变既有兜底）。
+    code = str(getattr(exc, 'code', '') or getattr(exc, 'rule', '') or '')
     if not code or code not in KNOWN_HTTP_STATUS:
         return None
     message = getattr(exc, 'message', '')

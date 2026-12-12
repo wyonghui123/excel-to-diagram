@@ -5,10 +5,12 @@
 叶子逻辑模块：只依赖 constants 与标准库。
 """
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
-from typing import Any
+from decimal import Decimal
+from typing import Any, Optional
 
+from meta.core.bo_error import BoDomainError
 from meta.core.coercion import now_str as _now  # noqa: F401  (供同包子模块再导出)
+from meta.core.guard_support import REQUIRE_VALUE, as_decimal_or_raise
 from meta.core.rounding import round_amount
 
 
@@ -64,14 +66,13 @@ def _org_table() -> str:
 def _org_function_table() -> str:
     return _table_name('org_function', 'org_functions')
 
-class ReceiptError(ValueError):
+class ReceiptError(BoDomainError, ValueError):
     """收货守卫拒绝写入。`field_name` / `rule` 供前端定位字段与规则。"""
 
-    def __init__(self, message: str, field_name: str = '', rule: str = ''):
-        super().__init__(message)
-        self.message = message
-        self.field_name = field_name
-        self.rule = rule
+    def __init__(self, message: str, field_name: str = '', rule: str = '',
+                 *, code: Optional[str] = None, details: Any = None):
+        super().__init__(message, code=code, rule=rule,
+                         field_name=field_name, details=details)
 
 def _blank(value: Any) -> bool:
     return value is None or value == ''
@@ -85,11 +86,9 @@ def _truthy(value: Any) -> bool:
 
 def _dec(value: Any, field_name: str = 'qty') -> Decimal:
     """数量统一走 Decimal，避免浮点比较把 0.1+0.2 判成超收。"""
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        raise ReceiptError('数量必须是数字', field_name=field_name,
-                           rule='RC_QTY_INVALID')
+    return as_decimal_or_raise(
+        value, default=REQUIRE_VALUE, error_cls=ReceiptError,
+        message='数量必须是数字', field_name=field_name, rule='RC_QTY_INVALID')
 
 def _q4(value: Decimal) -> Decimal:
     return round_amount(value, 4)

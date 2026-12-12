@@ -19,10 +19,12 @@
 """
 
 import logging
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
+from meta.core.bo_error import BoDomainError
 from meta.core.doc_flow_attach import attach_edge
+from meta.core.guard_support import REQUIRE_VALUE, as_decimal_or_raise
 
 logger = logging.getLogger(__name__)
 
@@ -50,13 +52,11 @@ from meta.core.coercion import now_str
 
 
 
-class ConversionError(Exception):
+class ConversionError(BoDomainError):
     """转单失败（message 直接回给调用方，code 用于区分原因）。"""
 
     def __init__(self, message: str, code: str = 'CONVERSION_FAILED'):
-        super().__init__(message)
-        self.message = message
-        self.code = code
+        super().__init__(message, code=code)
 
 
 class TransferOrderFromAllocationService:
@@ -460,10 +460,9 @@ def _empty_target(value: Any) -> bool:
 
 
 def _dec(value: Any) -> Decimal:
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        raise ConversionError('数量必须是数字: %r' % value, 'INVALID_QTY')
+    return as_decimal_or_raise(
+        value, default=REQUIRE_VALUE, error_cls=ConversionError,
+        message='数量必须是数字: %r' % value, code='INVALID_QTY')
 
 
 # ---------------------------------------------------------------------- action

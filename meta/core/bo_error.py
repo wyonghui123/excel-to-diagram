@@ -17,7 +17,9 @@ class BoDomainError(Exception):
     实例化时显式传入的优先级更高。
     """
 
-    code: str = 'E_BO_DOMAIN'
+    #: [P4] 缺省空串：未显式给 code 的错误由信封出口回落 `rule`，
+    #: 避免所有领域错误共享同一个无意义码（E_BO_DOMAIN 不再作为默认）。
+    code: str = ''
     rule: str = ''
     http_status: int = 409
 

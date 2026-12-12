@@ -79,6 +79,19 @@ BO_HTTP_STATUS: Dict[str, int] = {
     # 批次 / 容器
     'BATCH_MRSL_SHORT': 409,
     'HU_REVERSE_FAILED': 500,
+    # [P4] 域错误信封：数值解析非法 → 400（文案不变，只让出口给出 4xx）
+    'AMOUNT_NOT_NUMERIC': 400,
+    'SCHEDULE_NOT_NUMERIC': 400,
+    'TO_QTY_INVALID': 400,
+    'TRS_QTY_INVALID': 400,
+    'RC_QTY_INVALID': 400,
+    'PICKUP_QTY_INVALID': 400,
+    'PI_NUMERIC_INVALID': 400,
+    'INVALID_NUMBER': 400,
+    'INVALID_QTY': 400,
+    # [P4] 数量 / 金额口径不符 → 409
+    'DN_QTY_EXCEED': 409,
+    'INVOICE_AMOUNT_MISMATCH': 409,
 }
 
 _CONFLICTS = {

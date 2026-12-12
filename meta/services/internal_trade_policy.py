@@ -20,8 +20,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Mapping, Optional, Tuple
+
+from meta.core.bo_error import BoDomainError
+from meta.core.guard_support import REQUIRE_VALUE, as_decimal_or_raise
 
 TITLE_TRANSFER_POINTS = ('pickup', 'departure', 'arrival', 'acceptance')
 DEFAULT_TITLE_TRANSFER_POINT = 'departure'
@@ -36,7 +39,7 @@ _RETURN_LEGS = {
 }
 
 
-class InternalTradePolicyError(ValueError):
+class InternalTradePolicyError(BoDomainError, ValueError):
     """内部购销策略校验失败（配置非法 / 输入缺失）。"""
 
 
@@ -64,10 +67,9 @@ class ReturnPlan:
 
 
 def _decimal(value: Any, label: str) -> Decimal:
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        raise InternalTradePolicyError('%s 不是有效数值: %r' % (label, value))
+    return as_decimal_or_raise(
+        value, default=REQUIRE_VALUE, error_cls=InternalTradePolicyError,
+        message='%s 不是有效数值: %r' % (label, value))
 
 
 def resolve_title_transfer_point(

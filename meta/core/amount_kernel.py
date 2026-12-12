@@ -31,6 +31,8 @@ SSOT 边界：
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
+from meta.core.bo_error import BoDomainError
+from meta.core.guard_support import as_decimal_or_raise
 from meta.core.rounding import (
     DEFAULT_AMOUNT_DECIMALS,
     MAX_AMOUNT_DECIMALS,
@@ -47,28 +49,24 @@ _HUNDRED = Decimal('100')
 _INCLUSIVE_ALIASES = frozenset({'inclusive', 'included', 'include', 'tax_inclusive'})
 
 
-class AmountError(ValueError):
+class AmountError(BoDomainError, ValueError):
     """金额入参非法或口径不可成立。"""
 
     def __init__(self, message: str, *, rule: str = 'AMOUNT_INVALID',
-                 details: Optional[Dict[str, Any]] = None):
-        super().__init__(message)
-        self.rule = rule
-        self.details = details or {}
+                 details: Optional[Dict[str, Any]] = None,
+                 code: Optional[str] = None,
+                 field_name: Optional[str] = None):
+        super().__init__(message, code=code, rule=rule,
+                         field_name=field_name, details=details)
 
 
 def _decimal(value: Any, field: str = '') -> Decimal:
     """入参转 Decimal；None / '' 视为 0（存量容错口径），非法字符串报错。"""
     if value is None or value == '':
         return _ZERO
-    if isinstance(value, Decimal):
-        return value
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, ValueError, TypeError):
-        raise AmountError(
-            '无法解析为数值: %r' % (value,),
-            rule='AMOUNT_NOT_NUMERIC', details={'field': field})
+    return as_decimal_or_raise(
+        value, error_cls=AmountError, message='无法解析为数值: %r' % (value,),
+        rule='AMOUNT_NOT_NUMERIC', details={'field': field})
 
 
 def _checked_decimals(value: Any) -> int:

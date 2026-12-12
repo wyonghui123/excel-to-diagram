@@ -20,6 +20,7 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
+from meta.core.bo_error import BoDomainError
 from meta.core.coercion import as_date as _parse_date, now_iso
 from meta.core.rounding import round_amount, round_by_mode
 from meta.core.tenant_context import current_tenant_id
@@ -54,13 +55,11 @@ SHARE_TOLERANCE = Decimal('0.001')
 MAX_SHARE = Decimal('100')
 
 
-class PackageError(ValueError):
+class PackageError(BoDomainError, ValueError):
     """派遣包发布校验失败（带机器可读 code）。"""
 
     def __init__(self, code: str, message: str):
-        super().__init__(message)
-        self.code = code
-        self.message = message
+        super().__init__(message, code=code)
 
 
 

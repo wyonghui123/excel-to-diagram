@@ -26,7 +26,8 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
-from meta.core.guard_support import is_blank as _blank
+from meta.core.bo_error import BoDomainError
+from meta.core.guard_support import as_decimal_or_raise, is_blank as _blank
 from meta.core.coercion import as_text
 
 logger = logging.getLogger(__name__)
@@ -59,14 +60,12 @@ PACKAGE_CONSISTENCY_FIELDS = ('role', 'qty', 'required_skill_id', 'min_level')
 _MAX_COST_ALLOCATION = Decimal('100')
 
 
-class WorkDefinitionError(Exception):
+class WorkDefinitionError(BoDomainError):
     """作业定义业务校验错误（拦截器转为 ValidationFailedError）。"""
 
     def __init__(self, message: str, field_name: Optional[str] = None,
                  rule: str = ''):
-        super().__init__(message)
-        self.field_name = field_name
-        self.rule = rule
+        super().__init__(message, rule=rule, field_name=field_name)
 
 
 def _text(value: Any) -> str:
@@ -80,11 +79,9 @@ def _status(value: Any) -> str:
 def _decimal(value: Any, field_name: str, rule: str) -> Optional[Decimal]:
     if _blank(value):
         return None
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        raise WorkDefinitionError('%s 必须是数字' % field_name,
-                                  field_name=field_name, rule=rule)
+    return as_decimal_or_raise(
+        value, error_cls=WorkDefinitionError, message='%s 必须是数字' % field_name,
+        field_name=field_name, rule=rule)
 
 
 def _as_date(value: Any, field_name: str) -> Optional[date]:

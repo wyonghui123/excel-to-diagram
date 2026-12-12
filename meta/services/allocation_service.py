@@ -23,6 +23,7 @@ import re
 from typing import Any, Dict, List, Optional, Sequence
 import uuid
 
+from meta.core.bo_error import BoDomainError
 from meta.core.amount_kernel import AmountError, allocate
 from meta.core.rounding import ROUNDING_MODES as _PLATFORM_ROUNDING_MODES
 from meta.core.tenant_context import current_tenant_id
@@ -74,7 +75,7 @@ def _require_ident(name: str, label: str) -> str:
     return name
 
 
-class AllocationError(ValueError):
+class AllocationError(BoDomainError, ValueError):
     """分摊/拆分参数非法 (权重、总量、规模等)。"""
 
     status_code = 400

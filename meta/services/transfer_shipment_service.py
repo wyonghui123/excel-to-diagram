@@ -15,7 +15,7 @@
 
 import logging
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from meta.services.transfer_order_service import (
@@ -36,7 +36,9 @@ from meta.core.delivery.lifecycle import (
     table_columns,
 )
 from meta.core.delivery.line_rules import add_quantity, assign_line_nos
-from meta.core.guard_support import is_blank as _blank, as_status as _status
+from meta.core.bo_error import BoDomainError
+from meta.core.guard_support import (
+    REQUIRE_VALUE, as_decimal_or_raise, as_status as _status, is_blank as _blank)
 from meta.core.coercion import as_decimal, now_str
 
 logger = logging.getLogger(__name__)
@@ -68,22 +70,19 @@ _LINE_COLUMNS = (
     'order_line_id AS transfer_order_line_id, planned_qty AS qty, remark')
 
 
-class TransferShipmentError(ValueError):
+class TransferShipmentError(BoDomainError, ValueError):
     """调拨发货单业务拒绝。`field_name` / `rule` 供前端定位字段与规则。"""
 
-    def __init__(self, message: str, field_name: str = '', rule: str = ''):
-        super().__init__(message)
-        self.message = message
-        self.field_name = field_name
-        self.rule = rule
+    def __init__(self, message: str, field_name: str = '', rule: str = '',
+                 *, code: Optional[str] = None, details: Any = None):
+        super().__init__(message, code=code, rule=rule,
+                         field_name=field_name, details=details)
 
 
 def _dec(value: Any, field_name: str = 'qty') -> Decimal:
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        raise TransferShipmentError('数量必须是数字', field_name=field_name,
-                                    rule='TRS_QTY_INVALID')
+    return as_decimal_or_raise(
+        value, default=REQUIRE_VALUE, error_cls=TransferShipmentError,
+        message='数量必须是数字', field_name=field_name, rule='TRS_QTY_INVALID')
 
 
 def _num(value: Any) -> Decimal:
