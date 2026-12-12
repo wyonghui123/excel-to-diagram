@@ -257,7 +257,8 @@ CREATE TABLE social_insurance_cities (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code VARCHAR(40) NOT NULL,
     name VARCHAR(128) NOT NULL,
-    tenant_id INTEGER NOT NULL DEFAULT 1
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE'
 );
 CREATE TABLE payroll_export_profiles (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -929,10 +930,10 @@ def test_missing_ot_rate_blocks_build(conn, monkeypatch):
 # B1-T6 明细两列快照（spec §2.6 / §10-S6）
 # ---------------------------------------------------------------------------
 
-def _add_city(conn, city_id, code, name='测试城市', tenant_id=1):
+def _add_city(conn, city_id, code, name='测试城市', tenant_id=1, status='ACTIVE'):
     conn.execute(
-        "INSERT INTO social_insurance_cities (id, code, name, tenant_id) "
-        "VALUES (?, ?, ?, ?)", (city_id, code, name, tenant_id))
+        "INSERT INTO social_insurance_cities (id, code, name, tenant_id, status) "
+        "VALUES (?, ?, ?, ?, ?)", (city_id, code, name, tenant_id, status))
     conn.commit()
 
 
@@ -1061,11 +1062,15 @@ def _create_currencies(conn, rows):
     conn.execute(
         'CREATE TABLE IF NOT EXISTS currencies ('
         'id INTEGER PRIMARY KEY AUTOINCREMENT, code VARCHAR(10) NOT NULL, '
-        'name VARCHAR(40) NOT NULL, tenant_id INTEGER NOT NULL DEFAULT 1)')
-    for currency_id, code in rows:
+        'name VARCHAR(40) NOT NULL, tenant_id INTEGER NOT NULL DEFAULT 1, '
+        "status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE')")
+    for row in rows:
+        currency_id, code = row[0], row[1]
+        status = row[2] if len(row) > 2 else 'ACTIVE'
         conn.execute(
-            'INSERT INTO currencies (id, code, name, tenant_id) VALUES (?, ?, ?, 1)',
-            (currency_id, code, code))
+            'INSERT INTO currencies (id, code, name, tenant_id, status) '
+            'VALUES (?, ?, ?, 1, ?)',
+            (currency_id, code, code, status))
     conn.commit()
 
 
@@ -1241,3 +1246,88 @@ def test_export_callback_marks_period_exported(conn):
 
     with pytest.raises(ValueError, match='BATCH_EXPORTED_READONLY'):
         build_payroll_lines(conn, 1, batch['batch_id'])
+
+
+def test_export_period_reuses_batch_timestamp(conn):
+    # 决策 D7：周期 exported_at 与批次 exported_at 完全一致（同一个 now，不另取时间）
+    _add_result(conn, 9210, '2026-12-01', worked=480)
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+    _add_period(conn, 1, 'LOCKED')
+
+    result = export_payroll_batch(conn, 1, batch['batch_id'])
+
+    batch_at = conn.execute(
+        'SELECT exported_at FROM attendance_payroll_inputs WHERE id = ?',
+        (batch['batch_id'],)).fetchone()[0]
+    period_at = conn.execute(
+        'SELECT exported_at FROM payroll_periods WHERE id = 1').fetchone()[0]
+    assert batch_at == result['exported_at']
+    assert period_at == result['exported_at']
+
+
+def test_currency_missing_declaration_rejected(conn):
+    # 决策 D6：币种主数据可用时，无任何声明不再静默回落到 CNY
+    _create_currencies(conn, [(1, 'CNY')])
+    _add_result(conn, 9211, '2026-12-01', worked=480)
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+
+    with pytest.raises(ValueError, match='PAYROLL_CURRENCY_NOT_FOUND'):
+        build_payroll_export_payload(conn, 1, batch['batch_id'])
+
+
+def test_currency_inactive_rejected(conn):
+    # 员工薪资关系声明的币种已停用 → 显式失败（不降级到方案币种）
+    _create_currencies(conn, [(1, 'CNY'), (2, 'EUR', 'INACTIVE')])
+    _add_result(conn, 9212, '2026-12-01', worked=480)
+    _add_payroll_profile(conn, 9212)
+    conn.execute('UPDATE employee_payroll_profiles SET currency_id = 2 '
+                 'WHERE employee_id = 9212')
+    conn.commit()
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+
+    with pytest.raises(ValueError, match='PAYROLL_CURRENCY_NOT_FOUND'):
+        build_payroll_export_payload(conn, 1, batch['batch_id'])
+
+
+def test_profile_currency_missing_or_inactive_rejected(conn):
+    # 方案币种不存在 / 已停用 → PAYROLL_CURRENCY_NOT_FOUND（不再静默回落）
+    _create_currencies(conn, [(1, 'CNY', 'INACTIVE')])
+    _add_result(conn, 9213, '2026-12-01', worked=480)
+    _create_export_profile(conn, 3, 'STD_CUR', [
+        {'target_column': 'EMP_NO', 'source_field': 'employee_no'},
+        {'target_column': 'ITEM', 'source_field': 'item_code'},
+        {'target_column': 'QTY', 'source_field': 'quantity'},
+    ], currency_id=9)
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+
+    with pytest.raises(ValueError, match='PAYROLL_CURRENCY_NOT_FOUND'):
+        build_payroll_export_payload(conn, 1, batch['batch_id'],
+                                     export_profile_id=3)
+
+    conn.execute('UPDATE payroll_export_profiles SET currency_id = 1 WHERE id = 3')
+    conn.commit()
+    with pytest.raises(ValueError, match='PAYROLL_CURRENCY_NOT_FOUND'):
+        build_payroll_export_payload(conn, 1, batch['batch_id'],
+                                     export_profile_id=3)
+
+
+def test_snapshot_ignores_inactive_city_and_profile(conn):
+    # 决策 D7：快照 join 只取 ACTIVE 的社保城市 / 导出方案，停用者不冻结进明细
+    _add_employee(conn, 9214, 'E9214', '王五')
+    _add_result(conn, 9214, '2026-12-01', worked=480)
+    _add_city(conn, 1, 'SH', '上海', status='INACTIVE')
+    _add_export_profile(conn, 1, 'STD_OFF')
+    conn.execute("UPDATE payroll_export_profiles SET status = 'INACTIVE' WHERE id = 1")
+    conn.commit()
+    _add_payroll_profile(conn, 9214, city_id=1, export_profile_id=1)
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+
+    payload = build_payroll_export_payload(conn, 1, batch['batch_id'])
+    line = payload['lines'][0]
+    assert line['social_insurance_city'] is None
+    assert line['payroll_profile_code'] is None

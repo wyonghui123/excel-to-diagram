@@ -354,6 +354,24 @@ relations:
     cardinality: N:1
     description: 归属组织引用（可空；真外键）
 
+# 状态迁移：批次状态机（DRAFT → READY → EXPORTED）声明为单一事实源。
+# DRAFT 为创建初始态（generate_payroll_batch 落库即 DRAFT，非迁移）；
+# build / rebuild / export 由导出服务内部驱动（无人工迁移动作）。
+# 存量服务侧仍有裸写（test_status_write_boundary 已登记豁免，计数超基线属 B1-T7 既有欠账），B2 收敛到 apply_state。
+transitions:
+  - action: build
+    from: [DRAFT]
+    to: READY
+    permission: attendance_payroll:build
+  - action: rebuild
+    from: [DRAFT, READY]
+    to: DRAFT
+    permission: attendance_payroll:build
+  - action: export
+    from: [READY]
+    to: EXPORTED
+    permission: attendance_payroll:export
+
 ui_view_config:
   skip_auto_menu: true
   list:

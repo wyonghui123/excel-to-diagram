@@ -144,11 +144,22 @@ fields:
     nullable: true
     max_length: 64
     description: 对应考勤输入明细 item_code（仅考勤来源项填；租户内唯一）
+    value_help:
+      source:
+        type: enum
+        enum_type_id: payroll_item_code
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
     semantics:
       meaning: 考勤输入项内部编码
       data_category: code
     ui:
-      widget: input
+      widget: select
       fieldGroup: 映射
       fieldGroupPosition: 40
 
@@ -293,7 +304,7 @@ fields:
     required: true
     max_length: 16
     default: ACTIVE
-    description: 启用状态（复用 active_status 枚举，不另建同值枚举）
+    description: 启用状态（复用 active_status 枚举，不另建同值枚举；无状态机：启用/停用为主数据开关，不声明 transitions）
     enum_values:
       - value: ACTIVE
         label: 启用

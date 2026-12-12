@@ -68,8 +68,12 @@ ITEM_CODES = frozenset((
     ITEM_PIECE_OT_PREMIUM,
 ))
 
-#: 报文固定币种（B1 只对接人民币口径）
-PAYROLL_EXPORT_CURRENCY = 'CNY'
+#: 币种缺失错误码（决策 D6）：币种一律取 `currencies` 主数据，缺失 / 停用显式失败。
+CODE_CURRENCY_NOT_FOUND = 'PAYROLL_CURRENCY_NOT_FOUND'
+
+#: 仅旧库回退（币种主数据表 `currencies` 整体不存在：v-早期建库 / 最小夹具）：
+#: 此时无币种主数据可声明，按历史人民币口径输出；表存在时不得使用本常量。
+_LEGACY_EXPORT_CURRENCY = 'CNY'
 
 #: 报文明细 DTO 的键集合（唯一定义处）：逐行组装与导出方案列映射白名单都由此派生，
 #: 新增明细字段只改这里（禁止在导出方案侧另写白名单）。
@@ -134,40 +138,79 @@ def _external_item_codes(conn: sqlite3.Connection,
     return {row[0]: row[1] for row in rows if row[0]}
 
 
-def _employee_currency_codes(conn: sqlite3.Connection, tenant_id: int,
-                             employee_ids: Sequence[int],
-                             on_date: str) -> set:
-    """批次内员工生效薪资关系声明的币种编码集合（空集 = 未声明）。"""
+def _employee_currency_rows(conn: sqlite3.Connection, tenant_id: int,
+                            employee_ids: Sequence[int],
+                            on_date: str) -> List[tuple]:
+    """批次内员工生效薪资关系声明的币种行 (code, status)。"""
     if not employee_ids:
-        return set()
+        return []
     if not (_has_table(conn, 'employee_payroll_profiles')
             and _has_table(conn, 'currencies')):
-        return set()
+        return []
     marks = _in_clause(employee_ids)
-    rows = conn.execute(
-        'SELECT DISTINCT c.code '
+    return conn.execute(
+        'SELECT DISTINCT c.code, c.status '
         'FROM employee_payroll_profiles p '
         'JOIN currencies c ON c.id = p.currency_id AND c.tenant_id = p.tenant_id '
-        "WHERE p.tenant_id = ? AND p.status = 'ACTIVE' "
+        "WHERE p.tenant_id = ? AND p.status = 'ACTIVE' AND p.currency_id IS NOT NULL "
         '  AND p.effective_from <= ? AND (p.effective_to IS NULL OR p.effective_to >= ?) '
         f'  AND p.employee_id IN ({marks})',
         (tenant_id, on_date, on_date) + tuple(employee_ids),
     ).fetchall()
-    return {row[0] for row in rows if row[0]}
 
 
 def _profile_currency_code(conn: sqlite3.Connection, tenant_id: int,
-                           profile: Optional[Dict[str, Any]]) -> Optional[str]:
-    """导出方案级缺省币种编码（未指定或币种表不可用时为 None）。"""
+                           profile: Optional[Dict[str, Any]]) -> str:
+    """导出方案声明的币种编码（决策 D6：未声明 / 不存在 / 停用均显式失败）。
+
+    Raises:
+        ValueError: PAYROLL_CURRENCY_NOT_FOUND
+    """
     if not profile or profile.get('currency_id') is None:
-        return None
-    if not _has_table(conn, 'currencies'):
-        return None
+        raise ValueError('%s: 导出方案 %s 未声明币种'
+                         % (CODE_CURRENCY_NOT_FOUND, (profile or {}).get('code')))
     row = conn.execute(
-        'SELECT code FROM currencies WHERE tenant_id = ? AND id = ? LIMIT 1',
+        'SELECT code, status FROM currencies WHERE tenant_id = ? AND id = ? LIMIT 1',
         (tenant_id, profile['currency_id']),
     ).fetchone()
-    return row[0] if row else None
+    if row is None:
+        raise ValueError('%s: 导出方案 %s 的币种 #%s 不存在'
+                         % (CODE_CURRENCY_NOT_FOUND, profile.get('code'),
+                            profile['currency_id']))
+    if str(row[1] or '').upper() != 'ACTIVE':
+        raise ValueError('%s: 导出方案 %s 的币种 %s 已停用'
+                         % (CODE_CURRENCY_NOT_FOUND, profile.get('code'), row[0]))
+    return row[0]
+
+
+def resolve_export_currency(conn: sqlite3.Connection, tenant_id: int,
+                            employee_ids: Sequence[int], on_date: str,
+                            profile: Optional[Dict[str, Any]]) -> str:
+    """批次级币种解析：员工薪资关系声明 > 导出方案 > （仅旧库）人民币。
+
+    Raises:
+        ValueError: PAYROLL_BATCH_MULTI_CURRENCY（同批多币种）
+                    / PAYROLL_CURRENCY_NOT_FOUND（无可用币种 / 声明币种已停用）
+    """
+    if not _has_table(conn, 'currencies'):
+        # 旧库 / 最小夹具：币种主数据整体缺失，无法声明 → 历史口径回退
+        return _LEGACY_EXPORT_CURRENCY
+    rows = _employee_currency_rows(conn, tenant_id, employee_ids, on_date)
+    active = {code for code, status in rows
+              if code and str(status or '').upper() == 'ACTIVE'}
+    if len(active) > 1:
+        raise ValueError('PAYROLL_BATCH_MULTI_CURRENCY')
+    if active:
+        return next(iter(active))
+    inactive = sorted({code for code, status in rows
+                       if code and str(status or '').upper() != 'ACTIVE'})
+    if inactive:
+        raise ValueError('%s: 员工薪资关系声明的币种已停用（%s）'
+                         % (CODE_CURRENCY_NOT_FOUND, ','.join(inactive)))
+    if profile and profile.get('currency_id') is not None:
+        return _profile_currency_code(conn, tenant_id, profile)
+    raise ValueError('%s: 批次无可用币种（员工薪资关系与导出方案均未声明）'
+                     % CODE_CURRENCY_NOT_FOUND)
 
 
 def _write_warning_snapshot(conn: sqlite3.Connection, tenant_id: int,
@@ -346,8 +389,10 @@ def _profile_snapshots(conn: sqlite3.Connection, tenant_id: int,
         'FROM employee_payroll_profiles p '
         'LEFT JOIN social_insurance_cities c '
         '  ON c.id = p.social_insurance_city_id AND c.tenant_id = p.tenant_id '
+        "  AND c.status = 'ACTIVE' "
         'LEFT JOIN payroll_export_profiles ep '
         '  ON ep.id = p.payroll_export_profile_id AND ep.tenant_id = p.tenant_id '
+        "  AND ep.status = 'ACTIVE' "
         "WHERE p.tenant_id = ? AND p.status = 'ACTIVE' "
         '  AND p.effective_from <= ? AND (p.effective_to IS NULL OR p.effective_to >= ?) '
         f'  AND p.employee_id IN ({marks}) '
@@ -536,11 +581,13 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
 
 
 def _mark_period_exported(conn: sqlite3.Connection, tenant_id: int,
-                          period_start: str, period_end: str) -> Optional[int]:
+                          period_start: str, period_end: str,
+                          exported_at: str) -> Optional[int]:
     """导出回调：同区间薪资周期 LOCKED → EXPORTED（B1-T7 / spec §2.4）。
 
     · 周期表不存在、无同区间周期、或周期仍为 OPEN / 已 CLOSED 时不回调（保持向后兼容）；
-    · 已 EXPORTED 由 `payroll_period_service.mark_exported` 幂等短路。
+    · 已 EXPORTED 由 `payroll_period_service.mark_exported` 幂等短路；
+    · `exported_at` 与批次共用同一时间戳（决策 D7：周期侧不另取时间）。
     """
     if not _has_table(conn, 'payroll_periods'):
         return None
@@ -553,7 +600,7 @@ def _mark_period_exported(conn: sqlite3.Connection, tenant_id: int,
     if row is None or row[1] not in ('LOCKED', 'EXPORTED'):
         return None
     from meta.services.payroll_period_service import mark_exported
-    mark_exported(conn, tenant_id, int(row[0]))
+    mark_exported(conn, tenant_id, int(row[0]), exported_at=exported_at)
     return int(row[0])
 
 
@@ -606,7 +653,8 @@ def export_payroll_batch(conn: sqlite3.Connection, tenant_id: int, batch_id: int
          batch['period_start'], batch['period_end'], _SUMMARY_STATUS_CLOSED),
     )
     period_id = _mark_period_exported(conn, tenant_id,
-                                      batch['period_start'], batch['period_end'])
+                                      batch['period_start'], batch['period_end'],
+                                      now)
     return {'batch_id': batch_id, 'exported_at': now, 'period_id': period_id}
 
 
@@ -626,11 +674,12 @@ def build_payroll_export_payload(conn: sqlite3.Connection, tenant_id: int,
     此处不再二次舍入）。序列化（CSV/JSON 渲染）由 API/前端通道负责。
 
     `export_profile_id` 非空时按方案列映射渲染（`render_payload`），否则保持原 17 键 DTO。
-    币种优先级：员工薪资关系声明 > 方案币种 > CNY；同批多个币种 → 拒绝。
+    币种：员工薪资关系声明 > 方案币种；同批多币种 / 无可用币种 → 显式失败
+    （决策 D6，CNY 仅旧库回退，见 `resolve_export_currency`）。
 
     Raises:
         ValueError: BATCH_NOT_FOUND / PAYROLL_EXPORT_PROFILE_NOT_FOUND
-                    / PAYROLL_BATCH_MULTI_CURRENCY
+                    / PAYROLL_BATCH_MULTI_CURRENCY / PAYROLL_CURRENCY_NOT_FOUND
     """
     batch = _load_batch(conn, tenant_id, batch_id)
     if batch is None:
@@ -670,15 +719,10 @@ def build_payroll_export_payload(conn: sqlite3.Connection, tenant_id: int,
         (tenant_id, batch_id),
     ).fetchall()
 
-    # 批次级币种：同批多币种直接拒绝（不做换算，spec §3.1）
+    # 批次级币种：同批多币种直接拒绝（不做换算，spec §3.1）；无声明不兜底（决策 D6）
     employee_ids = sorted({int(r[0]) for r in rows})
-    currency_codes = _employee_currency_codes(conn, tenant_id, employee_ids,
-                                              batch['period_end'])
-    if len(currency_codes) > 1:
-        raise ValueError('PAYROLL_BATCH_MULTI_CURRENCY')
-    currency = (next(iter(currency_codes)) if currency_codes
-                else (_profile_currency_code(conn, tenant_id, profile)
-                      or PAYROLL_EXPORT_CURRENCY))
+    currency = resolve_export_currency(conn, tenant_id, employee_ids,
+                                       batch['period_end'], profile)
 
     external_codes = _external_item_codes(conn, tenant_id)
     unmapped = set()

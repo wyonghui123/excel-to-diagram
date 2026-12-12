@@ -284,7 +284,7 @@ fields:
     required: true
     max_length: 16
     default: ACTIVE
-    description: 方案状态（停用后不可被新批次选用）
+    description: 方案状态（停用后不可被新批次选用；无状态机：启用/停用为主数据开关，不声明 transitions）
     enum_values:
       - value: ACTIVE
         label: 启用

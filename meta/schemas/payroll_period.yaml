@@ -51,6 +51,12 @@ audit:
     fields: business_only
     exclude: [id, created_at, updated_at]
 
+# 组织范围：org_id 为直接归属（可空 = 全租户），写入校验由组织数据权限接管。
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
 fields:
   - id: id
     name: ID
@@ -339,6 +345,7 @@ relations:
     description: 归属组织引用（可空；真外键）
 
 # 状态迁移：目标状态只来自本声明（单一事实源），服务侧走 state_action.apply_state。
+# OPEN 为创建初始态（ensure_period 落库即 OPEN，属"创建态"而非迁移，故无 from: [] 迁移）。
 # 时间戳由服务以 extra_fields 传入（closed_at / exported_at），不在 YAML 写 SQL 表达式。
 transitions:
   - action: lock

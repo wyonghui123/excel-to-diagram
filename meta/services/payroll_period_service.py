@@ -157,18 +157,23 @@ def lock_period(conn, tenant_id: int, period_id: Any) -> Dict[str, Any]:
             'closed_at': closed_at, 'changed': True}
 
 
-def mark_exported(conn, tenant_id: int, period_id: Any) -> Dict[str, Any]:
-    """导出回调：LOCKED → EXPORTED（已导出幂等返回）。"""
+def mark_exported(conn, tenant_id: int, period_id: Any,
+                  exported_at: Optional[str] = None) -> Dict[str, Any]:
+    """导出回调：LOCKED → EXPORTED（已导出幂等返回）。
+
+    `exported_at` 由导出批次传入（决策 D7：批次 / 汇总 / 周期共用同一时间戳，
+    周期侧不另取时间）；缺省时才按当前时间生成。
+    """
     row = _require_period(conn, tenant_id, period_id)
     status = str(row.get('status') or '').upper()
     if status == STATUS_EXPORTED:
         return {'id': row['id'], 'status': status,
                 'exported_at': row.get('exported_at'), 'changed': False}
 
-    exported_at = _now_text()
-    _apply(conn, row['id'], 'export', {'exported_at': exported_at})
+    stamp = exported_at or _now_text()
+    _apply(conn, row['id'], 'export', {'exported_at': stamp})
     return {'id': row['id'], 'status': STATUS_EXPORTED,
-            'exported_at': exported_at, 'changed': True}
+            'exported_at': stamp, 'changed': True}
 
 
 def close_period(conn, tenant_id: int, period_id: Any) -> Dict[str, Any]:
