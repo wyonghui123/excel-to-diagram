@@ -25,6 +25,7 @@ from meta.tests.shared.import_export_helpers import (
     _first_existing_version_id,
 )
 
+
 # [TEST-EFF P0-2 2026-12-10] 6 个主导出用例共用一次 export_cascade。
 # 它们都调 _make_main_sheet_wb('domain')，每次都要查库并生成完整工作簿，参数
 # 完全相同。改成模块级 fixture 后由 pytest 保证只导出/加载一次；这 6 个用例
@@ -1191,20 +1192,20 @@ class TestDeepCreateImport:
         sub_domain_code = f"DEEP_SD_{uid}"
         bo_code = f"DEEP_BO_{uid}"
 
+        # 模板无「版本ID」列，version 由 import_cascade 的 context 兜底；
+        # 这里只写模板真实存在的列，避免死写入（写了也不会落进任何单元格）。
         new_rows = {
             '领域': {
                 '操作模式': 'create - 新增', '编码': domain_code,
-                '名称': f'深度创建领域_{uid}', '版本ID': version_id,
+                '名称': f'深度创建领域_{uid}',
             },
             '子领域': {
                 '操作模式': 'create - 新增', '编码': sub_domain_code,
                 '名称': f'深度创建子领域_{uid}', '领域编码': domain_code,
-                '版本ID': version_id,
             },
             '业务对象': {
                 '操作模式': 'create - 新增', '编码': bo_code,
                 '名称': f'深度创建业务对象_{uid}', '子领域编码': sub_domain_code,
-                '版本ID': version_id,
             },
         }
 
@@ -1214,6 +1215,9 @@ class TestDeepCreateImport:
         for sheet_name, values in new_rows.items():
             ws = wb[sheet_name]
             headers = [cell.value for cell in ws[1]]
+            unknown = [h for h in values if h not in headers]
+            assert not unknown, (
+                f"{sheet_name} 模板缺少列 {unknown}，实际表头: {headers}")
             new_row = ws.max_row + 1
             for col_idx, h in enumerate(headers):
                 if h in values:
@@ -1234,19 +1238,27 @@ class TestDeepCreateImport:
             from meta.tests.test_utils import get_test_db_path
             ds = get_data_source('sqlite', database=get_test_db_path())
 
-            cursor = ds.execute(
-                "SELECT code, version_id FROM domains WHERE code = ?",
-                [domain_code]
-            )
-            row = cursor.fetchone()
-            if row is None:
-                errors = getattr(import_result, 'errors', None) or []
-                pytest.fail(
-                    f"domain {domain_code} 未创建; "
-                    f"success={getattr(import_result, 'success', None)!r}; "
-                    f"errors={errors[:5]!r}")
-            assert str(row[1]) == str(version_id), (
-                f"domain {domain_code} 落在 version_id={row[1]!r}，"
+            # 三层都要落库：任一层静默未创建时给出可诊断信息
+            # （import_cascade 对无权限/外键缺失只 warning 不报错，success 仍为 True）
+            for table, code in (('domains', domain_code),
+                                ('sub_domains', sub_domain_code),
+                                ('business_objects', bo_code)):
+                row = ds.execute(
+                    "SELECT code FROM {0} WHERE code = ?".format(table), [code]
+                ).fetchone()
+                if row is None:
+                    errors = getattr(import_result, 'errors', None) or []
+                    warnings = getattr(import_result, 'warnings', None) or []
+                    pytest.fail(
+                        f"{table} 中 {code} 未创建; "
+                        f"success={getattr(import_result, 'success', None)!r}; "
+                        f"errors={errors[:5]!r}; warnings={warnings[:5]!r}")
+
+            row = ds.execute(
+                "SELECT version_id FROM domains WHERE code = ?", [domain_code]
+            ).fetchone()
+            assert str(row[0]) == str(version_id), (
+                f"domain {domain_code} 落在 version_id={row[0]!r}，"
                 f"期望 {version_id!r}")
         finally:
             import os
