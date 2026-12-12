@@ -30,7 +30,7 @@ from meta.core.rounding import (
 )
 from meta.services.sales_order_amount_service import SalesOrderAmountService
 
-from meta.tests.service.test_sales_order_amount import ORDER, _ds  # noqa: F401  (复用 _FakeDS)
+from meta.tests.service.sales.test_sales_order_amount import ORDER, _ds  # noqa: F401  (复用 _FakeDS)
 
 # ── 5 处舍入字段（对象, YAML 文件, 字段 id）──
 ROUNDING_FIELDS = [

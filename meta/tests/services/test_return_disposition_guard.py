@@ -18,7 +18,7 @@ pytestmark = pytest.mark.unit
 
 from meta.services import sales_order_return_actions as sar
 from meta.tests import inventory_test_doubles as inv
-from meta.tests.service.test_sales_return_lifecycle import (
+from meta.tests.service.sales.test_sales_return_lifecycle import (
     OPEN_LINE_ID, ORDER_ID, _row, _rows, _install_sales_schema,
 )
 from meta.tests.shared.db_schema import create_audit_logs
