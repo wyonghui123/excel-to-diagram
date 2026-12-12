@@ -1168,19 +1168,17 @@ class TestDeepCreateImport:
     def test_01_deep_create_domain_to_bo(self, temp_excel_dir):
         """Deep Create：domain → sub_domain → business_object 级联导入
 
-        使用 export_cascade 先导出模板，再修改后导入，
-        确保 Excel 格式与 import_cascade 期望的格式一致。
+        用 export_template 生成仅含表头的导入模板，再追加一行新增数据后导入：
+        既保证 Excel 格式与 import_cascade 一致，又不依赖库内数据量
+        （旧写法用 export_cascade 全库导出，库内数据多时单次约 45s，
+        且结果随库内状态漂移，混跑时曾出现 domain 静默未创建）。
         """
         version_id = self._get_version_id()
 
-        result = self.ie.export_cascade('domain', options={
-            'include_operation_mode': True,
-            'include_hierarchy_path': True,
-            'include_hierarchy_ids': True,
-            'include_metadata_sheet': True,
-            'include_child_objects': True,
-            'empty_rows_for_new': 1,
-        })
+        result = self.ie.export_template(
+            ['domain', 'sub_domain', 'business_object'],
+            options={'include_operation_mode': True},
+        )
         if not result or not result.file_path:
             pytest.skip("导出失败")
 
@@ -1210,24 +1208,16 @@ class TestDeepCreateImport:
             },
         }
 
-        original_max_rows = {name: wb[name].max_row for name in wb.sheetnames}
+        missing_sheets = [name for name in new_rows if name not in wb.sheetnames]
+        assert not missing_sheets, (
+            f"导出工作簿缺少 sheet {missing_sheets}，实际 sheet: {wb.sheetnames}")
         for sheet_name, values in new_rows.items():
-            if sheet_name not in wb.sheetnames:
-                continue
             ws = wb[sheet_name]
             headers = [cell.value for cell in ws[1]]
             new_row = ws.max_row + 1
             for col_idx, h in enumerate(headers):
                 if h in values:
                     ws.cell(row=new_row, column=col_idx + 1, value=values[h])
-
-        # 只保留表头 + 本次新增行：避免 import 对导出全库（约 1.7 万行）逐行 upsert
-        for sheet_name in wb.sheetnames:
-            if not self.ie._sheet_name_to_object_type(sheet_name):
-                continue
-            delete_count = original_max_rows[sheet_name] - 1
-            if delete_count > 0:
-                wb[sheet_name].delete_rows(2, delete_count)
 
         tmp_path = str(temp_excel_dir / f"deep_create_{uid}.xlsx")
         wb.save(tmp_path)
@@ -1245,10 +1235,19 @@ class TestDeepCreateImport:
             ds = get_data_source('sqlite', database=get_test_db_path())
 
             cursor = ds.execute(
-                "SELECT code FROM domains WHERE code = ? AND version_id = ?",
-                [domain_code, version_id]
+                "SELECT code, version_id FROM domains WHERE code = ?",
+                [domain_code]
             )
-            assert cursor.fetchone() is not None, f"domain {domain_code} 应被创建"
+            row = cursor.fetchone()
+            if row is None:
+                errors = getattr(import_result, 'errors', None) or []
+                pytest.fail(
+                    f"domain {domain_code} 未创建; "
+                    f"success={getattr(import_result, 'success', None)!r}; "
+                    f"errors={errors[:5]!r}")
+            assert str(row[1]) == str(version_id), (
+                f"domain {domain_code} 落在 version_id={row[1]!r}，"
+                f"期望 {version_id!r}")
         finally:
             import os
             if os.path.exists(tmp_path):
@@ -1329,10 +1328,19 @@ class TestDeepCreateImport:
             ds = get_data_source('sqlite', database=get_test_db_path())
 
             cursor = ds.execute(
-                "SELECT code FROM domains WHERE code = ? AND version_id = ?",
-                [domain_code, version_id]
+                "SELECT code, version_id FROM domains WHERE code = ?",
+                [domain_code]
             )
-            assert cursor.fetchone() is not None, f"domain {domain_code} 应被创建"
+            row = cursor.fetchone()
+            if row is None:
+                errors = getattr(import_result, 'errors', None) or []
+                pytest.fail(
+                    f"domain {domain_code} 未创建; "
+                    f"success={getattr(import_result, 'success', None)!r}; "
+                    f"errors={errors[:5]!r}")
+            assert str(row[1]) == str(version_id), (
+                f"domain {domain_code} 落在 version_id={row[1]!r}，"
+                f"期望 {version_id!r}")
 
             cursor = ds.execute(
                 "SELECT id FROM annotations WHERE target_type = 'domain' AND target_id IN (SELECT id FROM domains WHERE code = ?)",

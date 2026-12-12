@@ -335,3 +335,54 @@
 
 **执行状态**：T1 已完成 → T2 已完成（`bd954f05`）→ T3 已完成（结论：取消通用模板库）
 → T3 遗留项已落地（T4，`6dc26f57`）。
+
+## 7 第二轮复盘：性能轨道收口 + 顺序依赖修复（2026-12-12）
+
+### 7.1 第二轮量测结论（`--all` 43 文件跑的口径，串行 509.57s）
+
+- 合并本轮实测后基线总量 **6083s → 4895s**。分布：<1s 676 文件/185s、
+  1–3s 171/284s、3–10s 288/1922s（39.3%）、10–20s 109/1509s（30.8%）、
+  20–60s 9/246s、≥60s 5/750s。
+- ≥20s 尾部 14 文件 996s（20.3%），其中 6 个 `performance/`（618s，独立车道）
+  属压测基线，不参与优化；**非 performance 尾部仅 8 文件 279s**。
+- 3–10s 带 288 文件均摊 6.7s/文件 = 进程启动 + 建库 + import app，无单点大头；
+  继续压只能合并子包（nodeid 迁移 + quarantine/baseline 同步），成本高于收益 → 维持否决。
+- **基线混入冷成本**：integration 两文件基线 125.0s / 98.4s，实测 ~1–2s，
+  差值即首次冷建 `platform_migrated_seed`（约 110s/次，T2 缓存后热跑 <1s）。
+  这是「基线高估尾部」的主因，不是代码慢。
+- **B 组（import_export / api 7 文件）画像**：264 用例 139.5s（0.53s/用例），
+  68% 集中在 4 项（深创建 35.87s、`main_export_wb` module setup 24.93s、
+  `annotation_export_wb` class setup 22.33s、`get_shared_app()` 一次性 11.54s），
+  模块/类级作用域本已正确 → **该组无可回收空间**。
+
+### 7.2 T5 深创建用例的顺序/状态依赖 + 35–45s 单点
+
+- **现象**：`test_import_export_structure_api.py::TestDeepCreateImport::test_01_deep_create_domain_to_bo`
+  在 43 文件混跑时断言失败（`domain ... 应被创建`），日志只有子领域/业务对象的外键
+  告警、**领域 sheet 完全无日志**；同一前缀 5 文件子集跑与单跑均通过 → 不可稳定复现，
+  属「静默失败 + 数据漂移」，不是确定的顺序依赖。
+- **手段**（语义不变，仅去掉对库内数据的依赖）：
+  1. `export_cascade('domain', ...)` 全库导出（约 1.7 万行、单次 35–45s）
+     → `export_template(['domain','sub_domain','business_object'], {'include_operation_mode': True})`
+     仅表头模板；删除「删掉除表头外所有行」的 `delete_rows` 循环。
+  2. 缺 sheet 由 `continue` 静默跳过 → 断言 `not missing_sheets` 并打印实际 sheet 列表。
+  3. 断言 `SELECT code ... AND version_id = ?` → 先按 `code` 查，失败时把
+     `import_result.success` / `errors[:5]` 写进消息，并把「未创建」与
+     「创建到别的 version」区分开（后者附实际 `version_id`）。同文件 `test_02` 同步。
+- **为何不削弱覆盖**：导出格式兼容由 `test_import_export_export_api.py` 与同文件
+  `TestExcelFileContent::test_14_main_export_sheet_header_style` 覆盖；本用例只验
+  「domain→sub_domain→business_object 级联创建深度」，模板化后仍走真实
+  `export_template` 列定义 + 真实 `import_cascade` 全链路。
+- **实测（同 5 文件前缀，串行 `-n 0`，重库状态）**：
+
+  | 版本 | 前缀总时长 | `test_01` 单点 | 结果 |
+  |---|---|---|---|
+  | 改前 | 341.73s | 45.26s | 132 passed / 2 skipped |
+  | 改后 | 127.50s | 4.72s | 132 passed / 2 skipped |
+
+  前缀总时长 −214.2s（**−63%**）；`test_01` −40.5s（**−89%**）。文件单跑
+  54 passed / 1 skipped in 5.53s。
+- **遗留**：`duration_baseline.json` 里 `structure_api` 条目（93.84s）仍是改前口径；
+  需在重库状态下重测一次再合并，不在本次强改。
+
+**执行状态**：T5 已完成（顺序依赖静默失败已变可诊断 + 单点 45s → 4.7s）。
