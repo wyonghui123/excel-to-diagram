@@ -732,6 +732,14 @@ def _snapshot(conn, batch_id):
     return json.loads(row[0]) if row and row[0] else None
 
 
+def _warning_rows(conn, batch_id):
+    """库内副本：批次预警表行（按写入顺序）。"""
+    return conn.execute(
+        'SELECT code, employee_id, severity, period_start, period_end, detail_json '
+        'FROM piece_rate_warnings WHERE tenant_id = 1 AND batch_id = ? ORDER BY id',
+        (batch_id,)).fetchall()
+
+
 def test_build_writes_min_wage_warning_snapshot(conn, monkeypatch):
     monkeypatch.setattr('meta.core.parameter_reader.read_parameter',
                         lambda ds, code, default=None: '60')
@@ -746,6 +754,12 @@ def test_build_writes_min_wage_warning_snapshot(conn, monkeypatch):
     assert snapshot['warnings'][0]['employee_id'] == 9201
     assert snapshot['warnings'][0]['severity'] == 'WARN'
     assert snapshot['generated_at']
+    # 批次快照与库内副本同源同批写入（T10）
+    rows = _warning_rows(conn, batch['batch_id'])
+    assert [row[0] for row in rows] == [w['code'] for w in snapshot['warnings']]
+    assert rows[0][1] == 9201 and rows[0][2] == 'WARN'
+    assert (rows[0][3], rows[0][4]) == (PERIOD_START, PERIOD_END)
+    assert json.loads(rows[0][5])
 
 
 def test_build_snapshot_empty_when_param_missing(conn, monkeypatch):
@@ -757,6 +771,7 @@ def test_build_snapshot_empty_when_param_missing(conn, monkeypatch):
     build_payroll_lines(conn, 1, batch['batch_id'])
 
     assert _snapshot(conn, batch['batch_id'])['warnings'] == []
+    assert _warning_rows(conn, batch['batch_id']) == []
 
 
 def test_rebuild_overwrites_snapshot_and_keeps_remark(conn, monkeypatch):
@@ -773,6 +788,7 @@ def test_rebuild_overwrites_snapshot_and_keeps_remark(conn, monkeypatch):
     build_payroll_lines(conn, 1, batch['batch_id'])
 
     assert len(_snapshot(conn, batch['batch_id'])['warnings']) == 1, '快照覆盖不得累积'
+    assert len(_warning_rows(conn, batch['batch_id'])) == 1, '库内副本覆盖不得累积'
     remark = conn.execute(
         'SELECT remark FROM attendance_payroll_inputs WHERE id = ?',
         (batch['batch_id'],)).fetchone()[0]
