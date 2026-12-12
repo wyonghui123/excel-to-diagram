@@ -1,10 +1,10 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 538 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
+> 共 539 篇 / 42 个分组；日期取自文件 mtime，行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (412)
+## （根目录） (413)
 
 - [HCM B5 福利：细化实现方案与任务分解（P0）](tasks-hcm-benefits-b5-2026-12-12.md) · 402 行 · 2026-12-12
 - [HCM 计件计量（piece_rate_record）实现方案](spec-hcm-piece-rate-2026-12-11.md) · 497 行 · 2026-12-12
@@ -13,6 +13,7 @@
 - [HCM 考勤 / 假期 Phase A 遗留项规格（R1–R4）](spec-hcm-attendance-residuals-2026-12-11.md) · 203 行 · 2026-12-12
 - [履约编排 P0 实现规格：单一事实源 + 元数据驱动](spec-fulfillment-orchestration-wiring-2026-12-12.md) · 392 行 · 2026-12-12
 - [履约编排 P1 设计规格：步骤级 hold / 欠产容差 / 等待步 / 变更三分支](spec-fulfillment-orchestration-p1-2026-12-12.md) · 449 行 · 2026-12-12
+- [Spec：领域层通用化 P7 —— 单一事实源收尾（租户原语 / 读行器矩阵 / 声明覆盖率）](spec-bo-generalization-p7-2026-12-12.md) · 167 行 · 2026-12-12
 - [Spec：领域层通用化 P6 —— 表名/租户谓词收口 + 错误类归家 + 金额回写下沉 + 序号收敛](spec-bo-generalization-p6-2026-12-12.md) · 609 行 · 2026-12-12
 - [Spec：领域层通用化 P5 —— 组织法人上溯下沉 + 数值解析收尾](spec-bo-generalization-p5-2026-12-12.md) · 240 行 · 2026-12-12
 - [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 226 行 · 2026-12-12
