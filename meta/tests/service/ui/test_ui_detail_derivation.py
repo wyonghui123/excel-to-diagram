@@ -23,9 +23,13 @@ def _all_field_ids(detail):
 
 
 def test_site_detail_derived_from_form_sections():
-    detail = derive_detail(_obj('customer_consignment_site'))
+    obj = _obj('customer_consignment_site')
+    detail = derive_detail(obj)
     titles = [facet['title'] for facet in detail['facets']]
-    assert titles[:3] == ['基本信息', '生效期', '其他']
+    # 分区标题以对象声明的 form.sections 为真源（模板演进不用改测试）
+    sections = [s.title for s in (obj.ui_view_config.form.sections or [])]
+    assert titles[:len(sections)] == sections
+    assert '审计信息' in titles  # 审计字段单独分区，不由 form 声明
 
     fields = set(_all_field_ids(detail))
     assert {'code', 'org_id', 'customer_account_id', 'location_id',

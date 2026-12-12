@@ -146,13 +146,11 @@ def test_delete_operation():
     result = query_service.search(search_request)
     deleted_data = next((r for r in result.data if r.get("code") == test_code), None)
     
-    if deleted_data:
-        print(f"   [FAIL] Delete failed: data still exists (ID: {deleted_data['id']})")
-        return False
-    else:
-        print(f"   [PASS] Delete success: data has been deleted")
-        return True
+    assert deleted_data is None, \
+        f"   [FAIL] Delete failed: data still exists (ID: {deleted_data['id']})"
+    print("   [PASS] Delete success: data has been deleted")
+
 
 if __name__ == "__main__":
-    success = test_delete_operation()
-    print(f"\n{'Test PASSED' if success else 'Test FAILED'}")
+    test_delete_operation()
+    print("\nTest PASSED")

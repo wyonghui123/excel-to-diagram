@@ -220,7 +220,6 @@ def test_action_executor_create(tmp_path):
     assert row["name"] == "测试父对象"
     
     print("[PASS] ActionExecutor CRUD Create 测试通过")
-    return ds, executor, result.last_insert_id
 
 
 def test_action_executor_read(executor_setup, parent_id):

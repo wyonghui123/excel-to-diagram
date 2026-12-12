@@ -144,7 +144,6 @@ def test_test111_frontend_e2e():
     assert resp.get('success') is False, "前端 E2E: 失败时 HTTP 应返回 success=False"
     assert count == 0, f"前端 E2E: 事务未回滚! DB 仍有 {count} 个 version, rows={[v.get('name') for v in versions]}"
     print("\n[PASS 前端 E2E 场景1] 整批回滚生效! 用户报告的 TEST111 bug 已修复")
-    return True
 
 
 def test_generic_frontend_e2e():
@@ -178,7 +177,6 @@ def test_generic_frontend_e2e():
     assert resp.get('success') is False
     assert count == 0
     print("\n[PASS 前端 E2E 场景2] 整批回滚生效")
-    return True
 
 
 if __name__ == '__main__':

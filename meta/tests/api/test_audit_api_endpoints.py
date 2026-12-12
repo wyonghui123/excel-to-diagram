@@ -45,11 +45,9 @@ if not os.environ.get('JWT_SECRET_KEY'):
 
 class HTTP:
     SUCCESS = [200]
-    OK_OR_ERROR = [200, 500]
     NOT_FOUND = [404]
     AUTH_ERROR = [401, 403]
-    PAGINATION_OK = [200, 500]
-    META_OK = [200, 404, 500]
+    OK_OR_NOT_FOUND = [200, 404]
 
 
 # ==================== Fixtures ====================
@@ -111,8 +109,8 @@ class TestAuditApiPagination:
         client, h = client_and_headers
         url = f'/api/v1/audit/logs?{params}' if params else '/api/v1/audit/logs'
         resp = client.get(url, headers=h)
-        assert resp.status_code in HTTP.PAGINATION_OK, \
-            f"{description}: 预期状态码{HTTP.PAGINATION_OK}，实际{resp.status_code}"
+        assert resp.status_code in HTTP.SUCCESS, \
+            f"{description}: 预期状态码{HTTP.SUCCESS}，实际{resp.status_code}"
 
 
 # ==================== 响应结构测试 ====================
@@ -124,52 +122,50 @@ class TestAuditApiResponse:
         """响应结构包含必要字段"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs?page=1&page_size=5', headers=h)
-        assert resp.status_code in HTTP.PAGINATION_OK
-        if resp.status_code == 200:
-            data = json.loads(resp.data)
-            assert 'data' in data or 'items' in data or 'records' in data
+        assert resp.status_code in HTTP.SUCCESS
+        data = json.loads(resp.data)
+        assert 'data' in data or 'items' in data or 'records' in data
 
     def test_failed_logs_endpoint(self, client_and_headers):
         """失败日志端点"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/failed', headers=h)
-        assert resp.status_code in HTTP.PAGINATION_OK + HTTP.NOT_FOUND
+        assert resp.status_code in HTTP.OK_OR_NOT_FOUND
 
     def test_audit_overview_endpoint(self, client_and_headers):
         """审计概览端点"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/overview', headers=h)
-        assert resp.status_code in HTTP.META_OK
+        assert resp.status_code in HTTP.SUCCESS
 
     def test_audit_export_endpoint(self, client_and_headers):
         """审计导出端点"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs/export', headers=h)
-        assert resp.status_code in HTTP.META_OK
+        assert resp.status_code in HTTP.SUCCESS
 
     def test_audit_log_detail_by_id(self, client_and_headers):
         """按 ID 查询审计详情"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs/1', headers=h)
-        assert resp.status_code in HTTP.META_OK
+        assert resp.status_code in HTTP.OK_OR_NOT_FOUND
 
     def test_audit_pagination_with_page_info(self, client_and_headers):
         """分页信息验证"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs?page=1&page_size=10', headers=h)
-        assert resp.status_code in HTTP.PAGINATION_OK
-        if resp.status_code == 200:
-            data = json.loads(resp.data)
-            keys_lower = {k.lower() for k in data.keys()}
-            assert any(k in keys_lower for k in ['page', 'pagenum', 'page_num', 'total']), \
-                f"响应应包含分页字段，实际keys: {list(data.keys())}"
+        assert resp.status_code in HTTP.SUCCESS
+        data = json.loads(resp.data)
+        keys_lower = {k.lower() for k in data.keys()}
+        assert any(k in keys_lower for k in ['page', 'pagenum', 'page_num', 'total']), \
+            f"响应应包含分页字段，实际keys: {list(data.keys())}"
 
     @pytest.mark.parametrize('params,description', FILTER_COMBINATION_CASES)
     def test_audit_combined_filters(self, client_and_headers, params, description):
         """组合过滤条件"""
         client, h = client_and_headers
         resp = client.get(f'/api/v1/audit/logs?{params}', headers=h)
-        assert resp.status_code in HTTP.PAGINATION_OK
+        assert resp.status_code in HTTP.SUCCESS
 
 
 # ==================== 未认证访问测试 ====================
@@ -192,7 +188,8 @@ class TestAuditAPIUnauthenticated:
         from meta.tests.conftest import get_shared_app
         _, client = get_shared_app()
         resp = client.get(path, headers={'Content-Type': 'application/json'})
-        assert resp.status_code in [200, 401, 403, 404, 500]
+        assert resp.status_code == 401, \
+            f"{path} 未带凭证应被拒绝，实际 {resp.status_code}"
 
 
 # ==================== 列表端点测试 ====================
@@ -204,19 +201,19 @@ class TestAuditAPIList:
         """默认参数列表"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs', headers=h)
-        assert resp.status_code in HTTP.OK_OR_ERROR
+        assert resp.status_code in HTTP.SUCCESS
 
     def test_list_with_filters(self, client_and_headers):
         """带过滤条件列表"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs?action=CREATE', headers=h)
-        assert resp.status_code in HTTP.OK_OR_ERROR
+        assert resp.status_code in HTTP.SUCCESS
 
     def test_list_pagination(self, client_and_headers):
         """分页列表"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs?page=1&page_size=20', headers=h)
-        assert resp.status_code in HTTP.OK_OR_ERROR
+        assert resp.status_code in HTTP.SUCCESS
 
 
 # ==================== 详情端点测试 ====================
@@ -228,13 +225,14 @@ class TestAuditAPIDetail:
         """获取存在的日志详情"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs/1', headers=h)
-        assert resp.status_code in HTTP.OK_OR_ERROR + HTTP.NOT_FOUND
+        assert resp.status_code in HTTP.OK_OR_NOT_FOUND
 
     def test_detail_nonexistent(self, client_and_headers):
         """获取不存在的日志详情"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs/999999', headers=h)
-        assert resp.status_code in HTTP.NOT_FOUND + HTTP.OK_OR_ERROR
+        assert resp.status_code == 404, \
+            f"不存在的日志应返回 404，实际 {resp.status_code}"
 
 
 # ==================== 导出端点测试 ====================
@@ -246,13 +244,13 @@ class TestAuditAPIExport:
         """导出日志"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs/export', headers=h)
-        assert resp.status_code in HTTP.META_OK
+        assert resp.status_code in HTTP.SUCCESS
 
     def test_export_with_filters(self, client_and_headers):
         """带过滤条件导出"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/logs/export?action=DELETE', headers=h)
-        assert resp.status_code in HTTP.META_OK
+        assert resp.status_code in HTTP.SUCCESS
 
 
 # ==================== 失败日志端点测试 ====================
@@ -264,13 +262,13 @@ class TestAuditAPIFailed:
         """获取失败日志"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/failed', headers=h)
-        assert resp.status_code in HTTP.OK_OR_ERROR + HTTP.NOT_FOUND
+        assert resp.status_code in HTTP.OK_OR_NOT_FOUND
 
     def test_failed_logs_pagination(self, client_and_headers):
         """失败日志分页"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/failed?page=1&page_size=10', headers=h)
-        assert resp.status_code in HTTP.OK_OR_ERROR + HTTP.NOT_FOUND
+        assert resp.status_code in HTTP.OK_OR_NOT_FOUND
 
 
 # ==================== 概览端点测试 ====================
@@ -282,10 +280,10 @@ class TestAuditAPIOverview:
         """获取审计概览"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/overview', headers=h)
-        assert resp.status_code in HTTP.META_OK
+        assert resp.status_code in HTTP.SUCCESS
 
     def test_overview_with_date_range(self, client_and_headers):
         """带日期范围的概览"""
         client, h = client_and_headers
         resp = client.get('/api/v1/audit/overview?start_date=2024-01-01&end_date=2024-12-31', headers=h)
-        assert resp.status_code in HTTP.META_OK
+        assert resp.status_code in HTTP.SUCCESS

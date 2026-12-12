@@ -68,6 +68,9 @@ VERSION_ID_RE = re.compile(r"\bversion_id\s*=\s*1(?!\d)")
 DATA_RANGE_LIMIT = 500
 DATA_PAGE_SIZE_LIMIT = 1000
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+# 模板表头语境：断言附近出现这些词才按「表头字面量」判，否则是配置值/参数列表
+HEADER_HINT_RE = re.compile(
+    r"header|title|titles|columns|sections|sheet|表头", re.IGNORECASE)
 QUARANTINE_FILE = REPO_ROOT / "meta" / "tests" / "quarantine.json"
 
 SEVERITY_RANK = {"high": 3, "medium": 2, "low": 1, "info": 0}
@@ -318,11 +321,20 @@ def _return_values(test_node):
     return lines
 
 
-def _cjk_header_literals(tree):
-    """断言里与 3 个以上中文字面量列表比较的行号（模板表头写死）。"""
+def _cjk_header_literals(tree, lines):
+    """断言里与 3 个以上中文字面量列表比较的行号（模板表头写死）。
+
+    只认「表头/分区标题」语境：附近源码出现 header/title/columns/sections/sheet
+    等词才计入。否则 `params == ['%保密%', ...]`、`exemptions == ('骨架', ...)`
+    这类配置值/参数列表会被误判成模板表头。
+    """
     hits = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Assert):
+            continue
+        context = " ".join(
+            lines[max(0, node.lineno - 6): (node.end_lineno or node.lineno)])
+        if not HEADER_HINT_RE.search(context):
             continue
         for sub in ast.walk(node.test):
             if not isinstance(sub, ast.Compare):
@@ -424,11 +436,31 @@ def scan(files, strict=False):
                             inner, (ast.FunctionDef, ast.AsyncFunctionDef)):
                         nested_ids.add(id(inner))
 
+        # pytest 只收集 Test* 类（python_classes = Test*）且不含 __init__ 的类；
+        # 其余类里的 test_* 方法是手工编排脚本的步骤，return/无断言都不算漏测。
+        uncollected_method_ids = set()
+        for cls in ast.walk(tree):
+            if not isinstance(cls, ast.ClassDef):
+                continue
+            bases = {_dotted(b).rsplit(".", 1)[-1] for b in cls.bases}
+            collected = "TestCase" in bases or (
+                cls.name.startswith("Test")
+                and not any(
+                    isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and m.name == "__init__" for m in cls.body)
+            )
+            if collected:
+                continue
+            for member in cls.body:
+                if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    uncollected_method_ids.add(id(member))
+
         all_test_defs = [
             node for node in ast.walk(tree)
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
             and node.name.startswith("test")
             and id(node) not in nested_ids
+            and id(node) not in uncollected_method_ids
             and not _is_fixture(node)
         ]
         total_test_defs += len(all_test_defs)
@@ -562,7 +594,7 @@ def scan(files, strict=False):
                     rel, lineno, "assert-return-only",
                     f"{test_node.name} 用 return 返回结果，pytest 会丢弃返回值；改用 assert"))
 
-        for lineno, headers in _cjk_header_literals(tree):
+        for lineno, headers in _cjk_header_literals(tree, text.splitlines()):
             findings.append(Finding(
                 rel, lineno, "template-header-literal",
                 f"表头写死 {headers}：从模板定义读取再比对，"

@@ -13,7 +13,8 @@ import pytest
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
-from meta.api.consignment_settlement_api import build_advice_workbook
+from meta.api.consignment_settlement_api import (
+    LINE_COLUMNS, build_advice_workbook)
 from meta.services.consignment_settlement_service import (
     ConsignmentSettlementError, ConsignmentSettlementService)
 
@@ -70,8 +71,8 @@ def test_workbook_structure():
         row for row in sheet.iter_rows(min_row=1, max_row=sheet.max_row)
         if row[0].value == '行号')
     values = [cell.value for cell in header_row]
-    assert values[:4] == ['行号', '消耗单号', '消耗日期', '物料 ID']
-    assert values[-1] == '价格来源'
+    # 列顺序/标题以导出模板 LINE_COLUMNS 为真源，避免这里再抄一份
+    assert values == [label for _, label, _ in LINE_COLUMNS]
 
     data_row = [cell.value for cell in sheet[header_row[0].row + 1]]
     assert data_row[0] == 1

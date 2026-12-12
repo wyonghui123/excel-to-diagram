@@ -3,10 +3,6 @@
   "generated_at": "2026-12-12T23:32:04",
   "note": "ratchet 基线（只降不升）：按 code|file 计数冻结存量问题，新增或计数增加即阻断；不追踪行号（行号随无关改动漂移）",
   "counts": {
-    "assert-return-only|meta/tests/e2e/test_e2e_lifecycle.py": 24,
-    "assert-return-only|meta/tests/e2e/test_frontend_e2e_test111.py": 2,
-    "assert-return-only|meta/tests/service/delete/test_delete_operation.py": 2,
-    "assert-return-only|meta/tests/unit/test_action_executor.py": 1,
     "duplicate-test-def|meta/tests/api/test_doc_flow_api.py": 1,
     "duplicate-test-def|meta/tests/api/test_permission_rule_all.py": 2,
     "duplicate-test-def|meta/tests/api/test_quality_inspection_api.py": 1,
@@ -428,12 +424,6 @@
     "skip-without-reason|meta/tests/service/v10/test_v10_verify.py": 1,
     "skip-without-reason|meta/tests/test_import_export_import_api.py": 3,
     "skip-without-reason|meta/tests/test_import_export_structure_api.py": 6,
-    "template-header-literal|meta/tests/service/bo/test_bo_completeness.py": 1,
-    "template-header-literal|meta/tests/service/consignment/test_consignment_advice_export.py": 1,
-    "template-header-literal|meta/tests/service/display/test_display_name_service.py": 3,
-    "template-header-literal|meta/tests/service/serial/test_serial_number_all.py": 1,
-    "template-header-literal|meta/tests/service/strategic/test_strategic_contract_clause_all.py": 2,
-    "template-header-literal|meta/tests/service/ui/test_ui_detail_derivation.py": 1,
-    "weak-status-assert|meta/tests/api/test_audit_api_endpoints.py": 1
+    "template-header-literal|meta/tests/service/serial/test_serial_number_all.py": 1
   }
 }
