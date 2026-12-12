@@ -13,6 +13,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import List, Optional, Tuple
 
+from meta.core.rounding import round_amount
 from meta.services.document_extraction import constants as C
 from meta.services.document_extraction.types import ParsedField
 
@@ -55,7 +56,7 @@ def normalize_amount(value) -> Optional[str]:
     if not raw:
         return None
     try:
-        return str(Decimal(raw).quantize(Decimal('0.01')))
+        return str(round_amount(Decimal(raw), 2))
     except (InvalidOperation, ValueError):
         return None
 

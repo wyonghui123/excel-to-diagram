@@ -30,6 +30,7 @@ from meta.core.action_kernel import (
     success as _ok,
 )
 from meta.core.tenant_context import current_tenant_id
+from meta.core.rounding import round_amount
 
 logger = logging.getLogger(__name__)
 
@@ -169,7 +170,7 @@ def _expected_amount(line: Dict[str, Any]) -> Decimal:
     if authorized <= 0:
         return Decimal('0')
     if qty > 0 and authorized < qty:
-        return (gross * authorized / qty).quantize(Decimal('0.01'))
+        return round_amount(gross * authorized / qty, 2)
     return gross
 
 
@@ -382,7 +383,7 @@ def request_refund_handler(params: Optional[Dict] = None,
         return _fail('退货行无有效授权量', 'NO_AUTHORIZED_QTY')
 
     unit_price = abs(_dec(line.get('unit_price')))
-    authorized_amount = (authorized_qty * unit_price).quantize(Decimal('0.01'))
+    authorized_amount = round_amount(authorized_qty * unit_price, 2)
     if amount > authorized_amount + TOLERANCE:
         return _fail(
             '退款金额 %.2f 超出授权额度 %.2f' % (amount, authorized_amount),
@@ -401,7 +402,7 @@ def request_refund_handler(params: Optional[Dict] = None,
         'tenant_id': tenant_id,
         'return_order_id': order_id,
         'return_line_id': line_id,
-        'amount': str(amount.quantize(Decimal('0.01'))),
+        'amount': str(round_amount(amount, 2)),
         'currency': params.get('currency') or order.get('currency_code'),
         'refund_seq': refund_seq,
         'idempotency_key': '%s:%s:%s:%s' % (tenant_id, order_id, line_id,

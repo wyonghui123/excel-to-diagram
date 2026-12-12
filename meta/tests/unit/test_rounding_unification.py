@@ -13,7 +13,9 @@
   · 平台级映射源 meta/core/rounding.py 与字典取值域一致（NFR-001）
 """
 
+import ast
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -257,3 +259,105 @@ class TestSingleSourceOfTruth:
             f2 = self._field(doc2, field_id)
             assert 'decimal_places' in f2.get('description', ''), (
                 f'{obj_id}.{field_id} 未声明精度来源')
+
+
+# ---------------------------------------------------------------------------
+# 金额舍入口径收敛：`Decimal.quantize()` 缺省 half-even → 平台口径 half-up
+# ---------------------------------------------------------------------------
+class TestMoneyRoundingConvergence:
+    """金额 / 比例站点的平局位必须按平台口径（half-up）落位。
+
+    这些用例的输入都精确落在 `.5` 平局位：half-even 会向偶数取整，
+    half-up（`core.rounding.round_amount`）才与「四舍五入」口径一致。
+    """
+
+    def test_refund_expected_amount_uses_half_up(self):
+        from meta.services.sales_order_refund_service import _expected_amount
+
+        # 100.01 × (1 / 2) = 50.005 → half-up 50.01（half-even 为 50.00）
+        line = {'gross_amount': '100.01', 'qty': '2', 'qty_authorized': '1'}
+        assert _expected_amount(line) == Decimal('50.01')
+
+    def test_receipt_q4_uses_half_up(self):
+        from meta.services.receipt.common import _q4
+
+        assert _q4(Decimal('1.00005')) == Decimal('1.0001')
+
+    def test_service_invoice_money_uses_half_up(self):
+        from meta.services.service_invoice_service import _money
+
+        assert _money('1.00005') == 1.0001
+
+    def test_document_normalize_amount_uses_half_up(self):
+        from meta.services.document_extraction.parsers.base import normalize_amount
+
+        assert normalize_amount('1.005') == '1.01'
+
+    def test_document_draft_q_uses_half_up(self):
+        from meta.services.document_extraction.draft_service import _q
+
+        assert _q(Decimal('1.005')) == Decimal('1.01')
+
+    def test_assignment_package_amount_uses_half_up(self):
+        from meta.services.assignment_package_service import (
+            COMPONENT_CODES,
+            _normalize_components,
+        )
+
+        rows = _normalize_components([{
+            'component_code': sorted(COMPONENT_CODES)[0],
+            'amount': '1.00005',
+            'currency_code': 'CNY',
+            'frequency': 'monthly',
+            'effective_start': '2026-01-01',
+        }])
+        assert rows[0]['amount'] == Decimal('1.0001')
+
+    def test_assignment_package_share_pct_uses_half_up(self):
+        from meta.services.assignment_package_service import _normalize_allocations
+
+        rows = _normalize_allocations([{
+            'cost_bearer': 'shared',
+            'host_share_pct': '12.345',
+        }])
+        assert rows[0]['host_share_pct'] == 12.35
+
+
+#: 金额落库 / 对账相关模块（口径漂移已收敛，禁止回退）
+MONEY_MODULES = (
+    'meta/services/sales_order_refund_service.py',
+    'meta/services/receipt/common.py',
+    'meta/services/service_invoice_service.py',
+    'meta/services/assignment_package_service.py',
+    'meta/services/document_extraction/parsers/base.py',
+    'meta/services/document_extraction/draft_service.py',
+    'meta/services/rebate_settlement_service.py',
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def _bare_quantize_lines(path: Path):
+    """返回缺失 `rounding=` 的 quantize 调用行号（缺省即 half-even）。"""
+    tree = ast.parse(path.read_text(encoding='utf-8'))
+    return [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == 'quantize'
+        and not any(kw.arg == 'rounding' for kw in node.keywords)
+    ]
+
+
+class TestMoneyRoundingRatchet:
+    """已收敛模块不得再出现「未声明舍入方向」的 quantize（防口径回退）。"""
+
+    def test_no_bare_quantize_in_money_modules(self):
+        offenders = {}
+        for rel in MONEY_MODULES:
+            lines = _bare_quantize_lines(REPO_ROOT / rel)
+            if lines:
+                offenders[rel] = lines
+        assert not offenders, (
+            '金额模块出现缺省舍入方向的 quantize（默认 half-even）：%r' % offenders)

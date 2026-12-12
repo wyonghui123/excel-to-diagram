@@ -22,6 +22,7 @@ from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.customer_invoice_service import CustomerInvoiceService
 from meta.core.coercion import is_blank
+from meta.core.rounding import round_amount
 
 logger = logging.getLogger(__name__)
 
@@ -59,10 +60,10 @@ SVC_INVOICE_LINE_TYPE_UNKNOWN = 'SVC_INVOICE_LINE_TYPE_UNKNOWN'
 
 
 def _money(value: Any) -> float:
-    """金额按 4 位小数归一，避免浮点累积噪声干扰对账。"""
+    """金额按 4 位小数归一（四舍五入），避免浮点累积噪声干扰对账。"""
     if value is None or value == '':
         return 0.0
-    return float(Decimal(str(value)).quantize(Decimal('0.0001')))
+    return float(round_amount(Decimal(str(value)), 4))
 
 
 def _dec(value: Any) -> Decimal:

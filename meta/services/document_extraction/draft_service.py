@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from meta.core.meta_repository import MetaRepository
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.parameter_reader import read_parameter
+from meta.core.rounding import round_amount
 from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.document_extraction import confidence as confidence_mod
 from meta.services.document_extraction import constants as C
@@ -123,7 +124,7 @@ def _float(value: Optional[Decimal]) -> Optional[float]:
 
 
 def _q(value: Decimal) -> Decimal:
-    return value.quantize(Decimal('0.01'))
+    return round_amount(value, 2)
 
 
 def _parse_date(value: Any) -> Optional[date]:

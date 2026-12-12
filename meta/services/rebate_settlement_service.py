@@ -21,7 +21,7 @@ import json
 import logging
 import threading
 from datetime import date, datetime
-from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
+from decimal import Decimal, ROUND_DOWN
 from typing import Any, Callable, Dict, List, Optional
 
 from meta.core.metadata_resolver import MetadataResolver
@@ -30,6 +30,7 @@ from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.rebate_accrual_service import RebateAccrualService
 from meta.services.rebate_volume_service import RebateVolumeService
 from meta.core.coercion import now_iso
+from meta.core.rounding import round_by_mode
 
 SETTLEMENT_TABLE = MetadataResolver.table_name('rebate_settlement', 'rebate_settlement')
 LINE_TABLE = MetadataResolver.table_name('rebate_settlement_line', 'rebate_settlement_line')
@@ -695,7 +696,7 @@ class RebateSettlementService:
         scale = contract.get('rounding_scale')
         decimals = int(scale) if scale is not None else 2
         quantum = Decimal(1).scaleb(-decimals)
-        net = net.quantize(quantum)
+        net = round_by_mode(net, decimals, 'round')
         if net == 0:
             return []
 
@@ -760,7 +761,7 @@ class RebateSettlementService:
                 'volume_qty': str(_dec(detail.get('qty'))),
                 'rate': None,
                 'amount': str(signed_amount),
-                'tax_amount': str(tax.quantize(quantum, rounding=ROUND_HALF_UP)),
+                'tax_amount': str(round_by_mode(tax, decimals, 'round')),
                 'tax_code_id': (detail.get('tax_code_id')
                                 if source == 'invoice_line'
                                 else tax_defaults.get('tax_code_id')),
@@ -778,8 +779,8 @@ class RebateSettlementService:
         # 尾差归零：差额落在最后一行，保证行税额合计 = 单头税额。
         if lines:
             if target_tax is None:
-                target_tax = sum(raw_taxes, Decimal('0')).quantize(
-                    quantum, rounding=ROUND_HALF_UP)
+                target_tax = round_by_mode(sum(raw_taxes, Decimal('0')),
+                                           decimals, 'round')
             diff = target_tax - sum(
                 (_dec(line['tax_amount']) for line in lines), Decimal('0'))
             if diff:

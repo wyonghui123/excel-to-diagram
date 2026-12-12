@@ -21,6 +21,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import as_date as _parse_date, now_iso
+from meta.core.rounding import round_amount, round_by_mode
 from meta.core.tenant_context import current_tenant_id
 from meta.services.external_worker_account_service import (
     _tenant_scoped_execute,
@@ -125,7 +126,7 @@ def _normalize_components(components: Any) -> List[Dict[str, Any]]:
 
         normalized.append({
             'component_code': code,
-            'amount': amount.quantize(Decimal('0.0001')),
+            'amount': round_amount(amount, 4),
             'currency_code': currency,
             'frequency': frequency,
             'is_taxable': 1 if raw.get('is_taxable') else 0,
@@ -163,7 +164,7 @@ def _normalize_allocations(rows: Any) -> Optional[List[Dict[str, Any]]]:
             raise PackageError(
                 'cost_allocation_invalid',
                 'host_share_pct 必须在 0–100: %s' % pct)
-        pct = pct.quantize(Decimal('0.01'))
+        pct = round_by_mode(pct, 2, 'round')
 
         if bearer == 'home' and pct != 0:
             raise PackageError(

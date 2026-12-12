@@ -8,8 +8,8 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from meta.services.receipt.constants import _Q4
 from meta.core.coercion import now_str as _now  # noqa: F401  (供同包子模块再导出)
+from meta.core.rounding import round_amount
 
 
 def _table_name(entity: str, fallback: str) -> str:
@@ -92,4 +92,4 @@ def _dec(value: Any, field_name: str = 'qty') -> Decimal:
                            rule='RC_QTY_INVALID')
 
 def _q4(value: Decimal) -> Decimal:
-    return value.quantize(_Q4)
+    return round_amount(value, 4)
