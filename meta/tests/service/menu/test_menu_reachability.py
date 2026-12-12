@@ -28,8 +28,8 @@ except ImportError:  # pragma: no cover
 pytestmark = pytest.mark.unit
 
 _SCHEMAS_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(
-        os.path.dirname(os.path.abspath(__file__))))), 'meta', 'schemas')
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__)))))), 'meta', 'schemas')
 
 
 def _load_menus():
