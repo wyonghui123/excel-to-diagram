@@ -221,6 +221,137 @@ def post_attachment():
     return ok({'storage_key': storage_key}, '上传成功')
 
 
+# ----------------------------------------------------------------------
+# [B5-T10] 我的福利：可参保计划 / 本人参保 / 家属
+# ----------------------------------------------------------------------
+@self_service_bp.route('/api/v1/self/benefits/plans', methods=['GET'])
+@login_required
+@_handle
+def get_benefit_plans():
+    """本人可参保计划（批量资格，不 N+1）。"""
+    from meta.services import benefit_self_service
+
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    return ok(benefit_self_service.list_available_plans(
+        ds, ctx, request.args.get('as_of') or None))
+
+
+@self_service_bp.route('/api/v1/self/benefits/enrollments', methods=['GET'])
+@login_required
+@_handle
+def get_benefit_enrollments():
+    from meta.services import benefit_self_service
+
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    return ok({'items': benefit_self_service.list_my_enrollments(ds, ctx)})
+
+
+@self_service_bp.route('/api/v1/self/benefits/enrollments', methods=['POST'])
+@login_required
+@_handle
+def post_benefit_enrollment():
+    """员工自助参保：组解析 / 资格 / 窗口 / 重叠全部由服务层把关。"""
+    from meta.services import benefit_self_service
+
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    body = request.get_json(silent=True) or {}
+    allowed = ('plan_id', 'option_id', 'plan_year_id', 'coverage_tier',
+               'effective_from', 'effective_to', 'window_id')
+    payload = {key: body.get(key) for key in allowed}
+    result = benefit_self_service.enroll(ds, ctx, payload)
+    return ok(result, '参保申请已保存为草稿')
+
+
+@self_service_bp.route(
+    '/api/v1/self/benefits/enrollments/<int:enrollment_id>/submit',
+    methods=['POST'])
+@login_required
+@_handle
+def post_benefit_enrollment_submit(enrollment_id: int):
+    from meta.services import benefit_self_service
+
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    return ok(benefit_self_service.submit(ds, ctx, enrollment_id),
+              '参保已提交')
+
+
+@self_service_bp.route(
+    '/api/v1/self/benefits/enrollments/<int:enrollment_id>/cancel',
+    methods=['POST'])
+@login_required
+@_handle
+def post_benefit_enrollment_cancel(enrollment_id: int):
+    from meta.services import benefit_self_service
+
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    body = request.get_json(silent=True) or {}
+    return ok(benefit_self_service.cancel(
+        ds, ctx, enrollment_id, body.get('reason')), '参保已撤销')
+
+
+@self_service_bp.route(
+    '/api/v1/self/benefits/enrollments/<int:enrollment_id>/waive',
+    methods=['POST'])
+@login_required
+@_handle
+def post_benefit_enrollment_waive(enrollment_id: int):
+    from meta.services import benefit_self_service
+
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    body = request.get_json(silent=True) or {}
+    return ok(benefit_self_service.waive(
+        ds, ctx, enrollment_id, body.get('reason')), '已放弃参保')
+
+
+@self_service_bp.route('/api/v1/self/benefits/dependents', methods=['GET'])
+@login_required
+@_handle
+def get_benefit_dependents():
+    from meta.services import benefit_self_service
+
+    ds = _get_data_source()
+    ctx = _current_context(ds, allow_terminated=True)
+    return ok({'items': benefit_self_service.list_dependents(ds, ctx)})
+
+
+@self_service_bp.route(
+    '/api/v1/self/benefits/enrollments/<int:enrollment_id>/dependents',
+    methods=['POST'])
+@login_required
+@_handle
+def post_benefit_enrollment_dependent(enrollment_id: int):
+    from meta.services import benefit_self_service
+
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    body = request.get_json(silent=True) or {}
+    if body.get('dependent_id') in (None, ''):
+        raise SelfServiceError('缺少 dependent_id', 'SELF_INVALID_PARAM', 400)
+    return ok(benefit_self_service.add_dependent(
+        ds, ctx, enrollment_id, body.get('dependent_id')), '家属已挂接')
+
+
+@self_service_bp.route(
+    '/api/v1/self/benefits/enrollments/<int:enrollment_id>/dependents/'
+    '<int:dependent_id>', methods=['DELETE'])
+@login_required
+@_handle
+def delete_benefit_enrollment_dependent(enrollment_id: int,
+                                        dependent_id: int):
+    from meta.services import benefit_self_service
+
+    ds = _get_data_source()
+    ctx = _current_context(ds)
+    return ok(benefit_self_service.remove_dependent(
+        ds, ctx, enrollment_id, dependent_id), '家属已解绑')
+
+
 def register_self_service_blueprint(app) -> None:
     app.register_blueprint(self_service_bp)
     # [P1-K17] HCM 侧提供公开核验注册表适配器；通用层保持零 HCM 依赖。
