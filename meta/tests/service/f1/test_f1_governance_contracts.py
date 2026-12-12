@@ -15,9 +15,8 @@ import sys
 import pytest
 import yaml
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-))
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)))
 sys.path.insert(0, _PROJECT_ROOT)
 
 from meta.tests.factories._dimension_scope_engine_helpers import (  # noqa: E402
@@ -28,7 +27,7 @@ from meta.tests.factories._dimension_scope_engine_helpers import (  # noqa: E402
 pytestmark = pytest.mark.unit
 
 _SCHEMA_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'schemas'
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), 'schemas'
 )
 
 
