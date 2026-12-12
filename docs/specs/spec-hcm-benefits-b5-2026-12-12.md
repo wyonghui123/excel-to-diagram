@@ -1,7 +1,7 @@
 # HCM Phase B5 福利：细化实现规格（P0）
 
-> v0.1 · 2026-12-12 · 性质：**实现规格（P0 未落码）**
-> 状态：草稿（P0 待执行，T1–T10 未开工）
+> v1.0 · 2026-12-12 · 性质：**实现规格（P0 已落码）**
+> 状态：**P0 已落码并验收（T1–T12 完成，迁移 v545 / v546 / v547）**
 > 上游：
 > - [roadmap §5 Phase B / B5 福利](roadmap-hcm-2026-12-10.md)
 > - [Oracle Fusion Benefits 深研](research-fusion-benefits-2026-12-12.md)（对象层级 / 资格 profile / 事件 / 费率-保额双配置）
