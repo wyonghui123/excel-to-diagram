@@ -1,7 +1,7 @@
 # HCM B5 福利：细化实现方案与任务分解（P0）
 
-> v1.0 · 2026-12-12 · 性质：**任务分解（落码级；T1–T12 未开工）**
-> 状态：**T0 已拍板（A/A/A/B/A）→ T1 / T2 已完成（提交 `0ebbda91`）→ T3 可执行**；T3–T12 未开工
+> v1.1 · 2026-12-12 · 性质：**任务分解（落码级；已全部执行）**
+> 状态：**T0 拍板（A/A/A/B/A）→ T1–T12 全部完成**（T1/T2 `0ebbda91`、T3 `d6dfadfc`、T4 `aaca0c77`、T5 `0f2fc0de`、T6 `efdc0648`、T7 `274956ac`、T8 `4f2e08c8`、T9 `72cdbb8a`、T10 `80a00d1a`/`24608fcf`/`34471b1e`、T11 `0df4773a`、T12 `aa62fc52`）
 > 上游：
 > - [B5 福利实现规格](spec-hcm-benefits-b5-2026-12-12.md)（C1–C16）
 > - [B5 单一事实/元数据审视](decision-hcm-benefits-model-2026-12-12.md)（S1–S10 / M1–M7 / Q1–Q5）
@@ -354,6 +354,14 @@ python d:\filework\test.py --file meta/tests/service/attendance/test_attendance_
 | T12.4 | 如有决策偏差（Q1–Q5 最终选项与建议不同），在 decision 文档 §5 记录实际裁定 |
 
 **出口**：文档链接可达（`Glob` 验证文件存在）；spec 无「待扩」自述残留（除 Q 项已定稿）。
+
+**执行记录（已完成 2026-12-12，提交 `aa62fc52`）**：
+
+- T12.1 spec §6 新增「状态（2026-12-12）」列，T1–T10 逐行标注 ✅ + commit hash。
+- T12.2 roadmap B5 行状态改「P0 已落码（2026-12-12），迁移 v545 / v546 / v547」，并追加回填段（范围口径 + 三文档互链）。
+- T12.3 `INDEX.md` 按约定**未重新生成**（工作区与他人未提交文档并存）。
+- T12.4 decision §5 新增 **5.1 实施偏差与实裁定 D1–D11**：D1 CHECK 重建改调平台助手、D2 参保 `display_name_field` 取 `employee_id`、D3 `prefix_registry` 延后 T3、D4 缴费 COMPOSITE=AMOUNT/quantity=1/POSTED、D5 撞唯一显式报错、D6 菜单迁移不写 `tenant_menu`、D7 v547 补 2 个动作码、D8 参保菜单只读、D9 自助页入口、**D10 `/api/v1/self/*` 被 v1 日落中间件 410（既有缺陷，已补白名单）**、D11 无生效组返回 200 空清单 + `notice`。
+- 收尾复跑：`test_benefit_p0_flow` 1 passed、`test_benefit_self_service` 11 passed；`test_v545` / `v546` / `v547` 与 B1 相关用例本会话此前均已绿。
 
 ---
 
