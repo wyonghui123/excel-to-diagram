@@ -1,6 +1,6 @@
 # HCM Phase B1 薪酬输入：细化实现方案
 
-> v1.2 · 2026-12-12 · 性质：**实现规格（待落码；已过单一事实 / 元数据驱动自审，结论见 §10；迁移号顺延为 v534 起）**
+> v1.3 · 2026-12-12 · 性质：**实现规格（T1–T7 已落码；实际迁移号 v534 / v536 / v537 / v538 / v539 / v540，v535 被 MTO 占用；自审结论见 §10）**
 > 上游：
 > - [roadmap §5 Phase B / §8 Q3 / §8 Q1](roadmap-hcm-2026-12-10.md)
 > - [考勤假勤拍板建议 Q7（社保个税只做字段与 profile）](decision-hcm-attendance-2026-12-10.md)
@@ -81,7 +81,7 @@ B1 的实质不是「做一个薪资系统」，而是把 A6 已经产出的**�
 | `effective_from` | DATE | 是 | 参数生效日（年度调整按新行插入，不覆盖历史） |
 | `status` | VARCHAR(16) | 是 | `ACTIVE` / `INACTIVE` |
 
-约束与索引：唯一 `ux_social_insurance_city_code(tenant_id, code)`；索引 `idx_social_insurance_city_status(tenant_id, status)`。字典级 BO，无状态机，`skip_auto_menu: true` + 完整三态视图配置。
+约束与索引：唯一 `ux_social_insurance_city_code_effective(tenant_id, code, effective_from)`（参数按生效日版本化，同一城市允许多行历史，不覆盖旧值）；索引 `idx_social_insurance_city_status(status)`、`idx_social_insurance_cities_name(name)`；审计域附带 `ux_social_insurance_cities_uid(uid)`。字典级 BO，无状态机，`skip_auto_menu: true` + 完整三态视图配置。
 
 > 明确不做：缴费比例、险种拆分、专项附加扣除、税率表 —— 属薪税引擎（K8 / Q7 非目标）。个税参数一律引用既有 `tax_code` + `tax_rate`。
 
@@ -104,7 +104,7 @@ B1 的实质不是「做一个薪资系统」，而是把 A6 已经产出的**�
 
 约束与索引：唯一 `ux_payroll_item_code(tenant_id, code)`、`ux_payroll_item_source(tenant_id, source_item_code)`（SQLite 唯一允许 NULL）；索引 `idx_payroll_item_category(tenant_id, category, status)`。
 
-种子（迁移内一次性插入，12 条）：`code == source_item_code`，`FIXED` = 夜班津贴/班次津贴/全勤/迟到扣款，`COMPUTED` = 计件金额/计件补发/计件加班加成，其余 `INPUT`。
+种子（迁移 `v537` 一次性插入，**13 条**）：`code == source_item_code`，`FIXED` = 夜班津贴/班次津贴/全勤/迟到扣款，`COMPUTED` = 计件金额/计件补发/计件加班加成，其余 `INPUT`。注：枚举 `payroll_item_code` 仍为 12 值（不含 `ATT_PIECE_RATE_RETRO`），字典种子以服务 `ITEM_CODES`（13 项）为准。
 
 ### 2.4 `payroll_period`（薪资周期）
 
@@ -120,7 +120,7 @@ B1 的实质不是「做一个薪资系统」，而是把 A6 已经产出的**�
 | `closed_at` / `exported_at` | DATETIME | 否 | 时间戳 |
 | `org_id` | int FK `org` | 否 | 组织范围；空 = 全租户 |
 
-不变量：`EXPORTED` ⇔ `exported_at` 非空；`CLOSED` ⇔ `closed_at` 非空；`LOCKED` 后禁止新增/重建该周期任何 `attendance_payroll_input` 批次（服务层拦截，错误码 `PAYROLL_PERIOD_LOCKED`）。
+不变量（落码口径，见 `payroll_period_service` 模块头）：`OPEN` ⇒ `closed_at` / `exported_at` 皆空；`LOCKED` / `CLOSED` ⇒ `closed_at` 非空；`EXPORTED` ⇒ `exported_at` 非空。`LOCKED` 后禁止新增/重建该周期任何 `attendance_payroll_input` 批次（服务层拦截，错误码 `PAYROLL_PERIOD_LOCKED`）；批次导出成功后由 `export_payroll_batch` 回调 `mark_exported`（`LOCKED` → `EXPORTED`，写 `exported_at`）。
 
 ### 2.5 `payroll_export_profile`（导出方案 / 列映射）
 
@@ -203,7 +203,7 @@ B1 的实质不是「做一个薪资系统」，而是把 A6 已经产出的**�
 
 ## 4. 迁移与快照
 
-- 迁移编号：**v534 起**顺延（v532 = MTO `v532__mto_fulfillment_entrypoints.py`，v533 = R1 请假原因字典 `a08a0dc2`；写作时 v529–v531 已占用；落码前再 grep 一次，禁止复用号）。
+- 迁移编号（实际落地）：**v534** 参保城市 · **v536** 薪资关系（v535 被 MTO `v535__mto_tri_reconcile_job.py` 占用）· **v537** 工资项 · **v538** 薪资周期 · **v539** 导出方案 · **v540** 明细两列快照。（v532 = MTO `v532__mto_fulfillment_entrypoints.py`，v533 = R1 请假原因字典 `a08a0dc2`；落码前仍须再 grep 一次，禁止复用号）。
 - 每新增 BO 必须同步：`meta/schemas/*.yaml` → 枚举种子 → 迁移（建表 + 索引 + 种子）→ `sync_schema --generate` 快照（`generated_schema.sql`）。
 - **DDL 单源口径**：YAML → `generated_schema.sql` 是唯一真源；fresh install 执行快照建表，旧库升级执行迁移内 DDL——两条路径是**同一份 DDL 的两个副本**，必须逐字一致，由 `test_schema_migration_drift.py` 守护（依据 `v259:19`「旧库升级不会执行 generated_schema.sql」、`v283:12`「DDL 与快照逐字一致」）。禁止在迁移里"顺手优化"列类型/默认值。
 - 建表约定沿用计件侧先例：`BEGIN IMMEDIATE` + `TABLE_SQL` + `INDEX_SQLS` + `verify`（表/列/索引 M 选 N）+ `rollback = DROP TABLE IF EXISTS`；已有库重放必须走 `DROP INDEX IF EXISTS` 前置（v531 教训）。
@@ -217,7 +217,7 @@ B1 的实质不是「做一个薪资系统」，而是把 A6 已经产出的**�
 |---|---|---|---|
 | T1 | 薪资关系 | `employee_payroll_profile.yaml` + 枚举 `payroll_frequency` + 迁移 + `payroll_profile_service` + 三态视图 | 单测：二选一金额、区间重叠拒绝、按日解析生效版本、最低工资只告警 |
 | T2 | 参保城市字典 | `social_insurance_city.yaml` + 迁移 + 种子（示例城市留空，由租户维护） | 单测：code 唯一、参数按 effective_from 版本化；守卫：无计算路径读取 |
-| T3 | 工资项字典 | `payroll_item.yaml` + 枚举 2 组 + 迁移 + 12 条种子（含 `calc_type` 与今天三类规则一一对应）+ 代码常量收敛（§3.1） | 单测：`ITEM_CODES` **集合等于** `source_item_code` 集合；`calc_type` 驱动金额规则的三类等价性用例；字典改 `unit` 不影响历史明细 |
+| T3 | 工资项字典 | `payroll_item.yaml` + 枚举 2 组 + 迁移（v537）+ 13 条种子（含 `calc_type` 与今天三类规则一一对应）+ 代码常量收敛（§3.1） | 单测：`ITEM_CODES` **集合等于** `source_item_code` 集合；`calc_type` 驱动金额规则的三类等价性用例；字典改 `unit` 不影响历史明细 |
 | T4 | 薪资周期 | `payroll_period.yaml` + 枚举 `payroll_period_status` + 迁移 + `payroll_period_service` | 单测：LOCKED 前置（考勤未关账被拒）、状态不变量、幂等 ensure |
 | T5 | 导出方案 | `payroll_export_profile.yaml` + 枚举 2 组 + 迁移 + `payroll_export_profile_service` + **每个 `target_system` 一条默认 mapping 种子**（至少 `GENERIC_CSV`） | 单测：源字段 ∉ DTO 键集合被拒、白名单 == DTO 键集合、缺必含列被拒、舍入只在报文层；租户不手写 17 字段即可导出 |
 | T6 | 明细两列 + 快照写入 | `attendance_payroll_input_line.yaml` 加列 + 迁移 + build 写入 profile 快照 | 回归：现有 34 条导出用例不变；新增：无 profile 时两列为空；重建刷新快照、`EXPORTED` 后冻结 |
