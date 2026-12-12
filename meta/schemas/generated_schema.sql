@@ -5749,6 +5749,27 @@ CREATE TABLE IF NOT EXISTS payment_term_lines (
     FOREIGN KEY (payment_term_id) REFERENCES payment_terms(id)
 )
 
+-- 工资项: 工资项字典（外部系统外码 + 考勤输入项映射 + 金额口径分类）
+CREATE TABLE IF NOT EXISTS payroll_items (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(64) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    category VARCHAR(16) NOT NULL DEFAULT 'EARNING' CHECK (category IN ('EARNING', 'DEDUCTION', 'EMPLOYER_COST', 'STATISTIC')),
+    source_item_code VARCHAR(64),
+    unit VARCHAR(16) CHECK (unit IN ('MINUTE', 'HOUR', 'DAY', 'AMOUNT', 'PIECE')),
+    calc_type VARCHAR(16) NOT NULL DEFAULT 'INPUT' CHECK (calc_type IN ('FIXED', 'INPUT', 'COMPUTED')),
+    is_taxable INTEGER NOT NULL DEFAULT 1,
+    is_si_base INTEGER NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 100,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
+)
+
 -- 功能权限: 系统功能权限定义，控制用户对资源的操作能力
 CREATE TABLE IF NOT EXISTS permissions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -12892,6 +12913,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_payment_terms_uid ON payment_terms(uid)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_term_line_seq ON payment_term_lines(tenant_id, payment_term_id, seq)
 CREATE INDEX IF NOT EXISTS idx_payment_term_line_term ON payment_term_lines(payment_term_id)
 CREATE INDEX IF NOT EXISTS idx_payment_term_lines_tenant ON payment_term_lines(tenant_id)
+
+-- Indexes for 工资项
+CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_item_code ON payroll_items(tenant_id, code)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_item_source ON payroll_items(tenant_id, source_item_code)
+CREATE INDEX IF NOT EXISTS idx_payroll_item_category ON payroll_items(category, status)
+CREATE INDEX IF NOT EXISTS idx_payroll_items_name ON payroll_items(name)
+CREATE INDEX IF NOT EXISTS idx_payroll_items_sort_order ON payroll_items(sort_order)
+CREATE INDEX IF NOT EXISTS idx_payroll_items_tenant ON payroll_items(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_items_uid ON payroll_items(uid)
 
 -- Indexes for 权限集
 CREATE UNIQUE INDEX IF NOT EXISTS idx_permission_set_code ON permission_sets(code)

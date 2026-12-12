@@ -1979,6 +1979,12 @@
         "layer": "L1",
         "owner": "hcm",
         "since": "2026-12-12"
+      },
+      "payroll_item": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-12"
       }
     },
     "schema_domain_exceptions": [],

@@ -6,8 +6,9 @@
 口径:
   · 每次生成批次 = 同 (period_start, period_end, group_id) 的 MAX(version)+1。
   · 明细行由 `build_payroll_lines` 从日结果 / 加班 / 请假事实聚合生成（幂等重建）。
-  · 薪资项分三类：固定金额项必须携带 amount；计算型项禁止携带 amount；
-    计算型且带金额项（计件）必须携带 amount（金额由上游服务计算，导出不二次舍入）。
+  · 薪资项金额规则由工资项字典（payroll_items.calc_type，迁移 v537）驱动：
+    FIXED 必须携带 amount；INPUT 禁止携带 amount；COMPUTED（计件金额）必须携带
+    amount，金额由上游服务计算，导出不二次舍入。
   · 批内状态机：DRAFT --build(明细非空)--> READY --export--> EXPORTED；
     重建先回 DRAFT 再按明细非空置 READY（同事务）。
   · 导出为单条 UPDATE 原子写 status/exported_at/exported_by，并同步周期汇总状态。
@@ -31,6 +32,7 @@ from meta.services.piece_rate_service import (
     resolve_piece_ot_mode,
     save_piece_rate_warnings,
 )
+from meta.services.payroll_item_service import load_item_rules, load_unit_codes
 from meta.core.coercion import now_str
 
 # 薪资项编码
@@ -48,6 +50,8 @@ ITEM_PIECE_RATE_AMOUNT = 'ATT_PIECE_RATE_AMOUNT'
 ITEM_PIECE_RATE_RETRO = 'ATT_PIECE_RATE_RETRO'
 ITEM_PIECE_OT_PREMIUM = 'ATT_PIECE_OT_PREMIUM'
 
+#: 兼容回退集：仅当工资项字典不可用（旧库未执行 v537 / 字典为空）时使用；
+#: 有字典时以 payroll_items.source_item_code 为唯一真源，单测断言集合相等。
 ITEM_CODES = frozenset((
     ITEM_WORK_MINUTES,
     ITEM_OT_WEEKDAY,
@@ -59,23 +63,6 @@ ITEM_CODES = frozenset((
     ITEM_LEAVE_PAID_DAYS,
     ITEM_LEAVE_UNPAID_DAYS,
     ITEM_LATE_DEDUCTION,
-    ITEM_PIECE_RATE_AMOUNT,
-    ITEM_PIECE_RATE_RETRO,
-    ITEM_PIECE_OT_PREMIUM,
-))
-
-UNITS = frozenset(('MINUTE', 'HOUR', 'DAY', 'AMOUNT', 'PIECE'))
-
-#: 需由外部（薪酬规则）给定金额的项；其余为计算型项，禁止携带 amount
-FIXED_AMOUNT_ITEMS = frozenset((
-    ITEM_NIGHT_SHIFT_ALLOWANCE,
-    ITEM_SHIFT_ALLOWANCE,
-    ITEM_FULL_ATTENDANCE,
-    ITEM_LATE_DEDUCTION,
-))
-
-#: 计算型且必须带金额的项：金额由上游（计件服务）计算，导出只搬运不再舍入
-COMPUTED_WITH_AMOUNT_ITEMS = frozenset((
     ITEM_PIECE_RATE_AMOUNT,
     ITEM_PIECE_RATE_RETRO,
     ITEM_PIECE_OT_PREMIUM,
@@ -169,12 +156,18 @@ def add_payroll_line(conn: sqlite3.Connection, tenant_id: int, batch_id: int,
         ValueError: INVALID_ITEM_CODE / INVALID_UNIT / PAYROLL_AMOUNT_FORBIDDEN
                     / PAYROLL_AMOUNT_REQUIRED / DUPLICATE_PAYROLL_LINE
     """
-    if item_code not in ITEM_CODES:
+    rules = load_item_rules(conn, tenant_id)
+    item_codes = rules['source_codes'] or ITEM_CODES
+    if item_code not in item_codes:
         raise ValueError('INVALID_ITEM_CODE')
-    if unit not in UNITS:
+    if unit not in load_unit_codes(conn):
         raise ValueError('INVALID_UNIT')
 
-    if item_code in FIXED_AMOUNT_ITEMS or item_code in COMPUTED_WITH_AMOUNT_ITEMS:
+    calc_type = rules['calc_types'].get(item_code)
+    if calc_type is None:
+        # 字典可用但缺该内部项编码：视为非法项，不做静默回退
+        raise ValueError('INVALID_ITEM_CODE')
+    if calc_type in ('FIXED', 'COMPUTED'):
         # 固定金额项与计件金额项都必须显式携带 amount；quantity 由签名强制传入
         if amount is None:
             raise ValueError('PAYROLL_AMOUNT_REQUIRED')

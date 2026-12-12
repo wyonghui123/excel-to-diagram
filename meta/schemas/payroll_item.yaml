@@ -1,0 +1,435 @@
+# ============================================
+# 工资项（payroll_item）— HCM Phase B1
+# 依据: docs/specs/spec-hcm-payroll-b1-2026-12-12.md §2.3 / §3.1
+# 定位: 外部薪资系统工资项字典 + 与考勤输入项（attendance_payroll_input_lines.item_code）
+#       的一一映射；导出报文分两列：内部码 item_code 与原值不变，外码 external_item_code
+#       = 本字典 code（无映射时回落内部码并记 PAYROLL_ITEM_UNMAPPED 告警）。
+# 边界:
+#   - 只承载映射 / 分类 / 金额口径声明，不做计税与社保计算（is_taxable / is_si_base
+#     仅声明给外部引擎，平台不读取）。
+#   - unit 只做缺省与校验，导出以明细 unit 为准（字典改单位不得回改历史）。
+#   - code（外码）与 source_item_code（内部码）是两个字段，禁止合并。
+# ============================================
+
+id: payroll_item
+name: 工资项
+table_name: payroll_items
+description: 工资项字典（外部系统外码 + 考勤输入项映射 + 金额口径分类）
+display_name_field: name
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 工资项
+  category: master_data
+  aliases:
+    - 工资项
+    - 薪资项
+    - payroll item
+  display_name_field: name
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 外码
+    type: string
+    db_column: code
+    required: true
+    max_length: 64
+    description: 外部薪资系统工资项编码（报文外码列，租户内唯一）
+    semantics:
+      meaning: 外部薪资系统工资项编码
+      business_key: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: name
+    name: 名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 200
+    description: 工资项显示名称
+    semantics:
+      meaning: 工资项显示名称
+      display_name: true
+      data_category: text
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: category
+    name: 分类
+    type: string
+    db_column: category
+    required: true
+    max_length: 16
+    default: EARNING
+    description: 工资项分类（收入 / 扣减 / 雇主成本 / 统计），仅展示与分组用
+    enum_values:
+      - value: EARNING
+        label: 收入项
+        color: success
+        is_initial: true
+      - value: DEDUCTION
+        label: 扣减项
+        color: danger
+      - value: EMPLOYER_COST
+        label: 雇主成本
+        color: info
+      - value: STATISTIC
+        label: 统计项
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: payroll_item_category
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 工资项分类
+      filterable: true
+      filter_type: enum
+      filter_label: 分类
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: source_item_code
+    name: 内部项编码
+    type: string
+    db_column: source_item_code
+    nullable: true
+    max_length: 64
+    description: 对应考勤输入明细 item_code（仅考勤来源项填；租户内唯一）
+    semantics:
+      meaning: 考勤输入项内部编码
+      data_category: code
+    ui:
+      widget: input
+      fieldGroup: 映射
+      fieldGroupPosition: 40
+
+  - id: unit
+    name: 缺省单位
+    type: string
+    db_column: unit
+    nullable: true
+    max_length: 16
+    description: 缺省计量单位（只做缺省与校验；导出以明细 unit 为准）
+    enum_values:
+      - value: MINUTE
+        label: 分钟
+        color: default
+      - value: HOUR
+        label: 小时
+        color: default
+      - value: DAY
+        label: 天
+        color: default
+      - value: AMOUNT
+        label: 金额
+        color: default
+      - value: PIECE
+        label: 件
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: payroll_line_unit
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 缺省计量单位
+      data_category: code
+    ui:
+      widget: select
+      fieldGroup: 映射
+      fieldGroupPosition: 50
+
+  - id: calc_type
+    name: 计算类型
+    type: string
+    db_column: calc_type
+    required: true
+    max_length: 16
+    default: INPUT
+    description: 金额口径（FIXED 必带金额 / INPUT 禁带金额 / COMPUTED 由服务算）
+    enum_values:
+      - value: FIXED
+        label: 固定金额
+        color: warning
+      - value: INPUT
+        label: 仅数量
+        color: default
+        is_initial: true
+      - value: COMPUTED
+        label: 服务计算
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: payroll_item_calc_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 金额计算类型
+      filterable: true
+      filter_type: enum
+      filter_label: 计算类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 映射
+      fieldGroupPosition: 60
+
+  - id: is_taxable
+    name: 计税
+    type: boolean
+    db_column: is_taxable
+    required: true
+    default: true
+    description: 是否计税（仅声明给外部引擎，平台不参与计算）
+    semantics:
+      meaning: 是否计税
+      filterable: true
+      filter_type: enum
+      filter_label: 计税
+      filter_scope: local
+    ui:
+      widget: switch
+      fieldGroup: 声明
+      fieldGroupPosition: 70
+
+  - id: is_si_base
+    name: 社保基数
+    type: boolean
+    db_column: is_si_base
+    required: true
+    default: false
+    description: 是否计入社保基数（仅声明给外部引擎，平台不参与计算）
+    semantics:
+      meaning: 是否计入社保基数
+      filterable: true
+      filter_type: enum
+      filter_label: 社保基数
+      filter_scope: local
+    ui:
+      widget: switch
+      fieldGroup: 声明
+      fieldGroupPosition: 80
+
+  - id: sort_order
+    name: 排序
+    type: integer
+    db_column: sort_order
+    required: true
+    default: 100
+    description: 导出排序（升序）
+    semantics:
+      meaning: 导出排序值
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 声明
+      fieldGroupPosition: 90
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: ACTIVE
+    description: 启用状态（复用 active_status 枚举，不另建同值枚举）
+    enum_values:
+      - value: ACTIVE
+        label: 启用
+        color: success
+        is_initial: true
+      - value: INACTIVE
+        label: 停用
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: active_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 状态
+      fieldGroupPosition: 100
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: ux_payroll_item_code
+  - fields: [source_item_code]
+    unique: true
+    name: ux_payroll_item_source
+  - fields: [category, status]
+    name: idx_payroll_item_category
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 工资项
+    columns:
+      - field: code
+        width: 200
+        sortable: true
+      - field: name
+        width: 180
+        sortable: true
+      - field: category
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: source_item_code
+        width: 200
+      - field: calc_type
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [code, name, source_item_code]
+    actions:
+      - id: create
+        label: 新建工资项
+        icon: plus
+        type: primary
+        permission: payroll_item:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: sort_order
+      order: asc
+  form:
+    title: 工资项信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [category]
+      - title: 映射
+        columns:
+          - fields: [source_item_code, unit]
+          - fields: [calc_type]
+      - title: 声明
+        columns:
+          - fields: [is_taxable, is_si_base]
+          - fields: [sort_order, status]
+  detail:
+    layout: tabs
+    title: 工资项详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, category]
+      - id: mapping
+        label: 映射
+        type: fields
+        fields: [source_item_code, unit, calc_type]
+      - id: declare
+        label: 声明
+        type: fields
+        fields: [is_taxable, is_si_base, sort_order, status]
+
+category_config:
+  category: master_data
+  auto_menu: false
