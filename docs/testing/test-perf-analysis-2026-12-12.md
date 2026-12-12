@@ -130,11 +130,55 @@
 - ② 已完成（本节数据）；evidence 日志 `test_temp/perf_probe.log`、`test_temp/perf_probe_health2.log`。
 - ③ **取消**：模板库前提不成立。若要保留「模板库」方向，选点应回到
   「63 个函数级建库 fixture / 507 文件 2786 处 DDL」重新抽样，不再沿用这 5 个文件。
-- ③′（新，优先）：修冷 seed 缺陷（结论 4）。干净检出首跑付 ~100s 且 4 红，
-  是当前最贵且最确定的一笔。
+- ③′（新，优先）：修冷 seed 缺陷（结论 4）。**已完成，见 §5.1**——
+  真正的致红原因是隔离实例的库路径解析，不是 seed 内容。
 - ③″（新）：`duration_baseline.json` 里这 5 条等全量重跑后由脚本重新生成，不手改；
   在基线刷新前，它们仍会被 slow 车道收走（`_SLOW_DEMOTION_MIN_SECONDS` 防抖逻辑决定）。
 - ④ 车道侧不变。
 
 **测量口径限制**：以上是串行单进程、安静机器、热缓存数字。全量 4 worker 的争用会抬高
 单文件耗时，但 15–30 倍差距无法用争用解释——主要成分是基线陈旧与冷启动一次性成本。
+
+## 5.1 ③′ 冷 seed 缺陷定位与修复（2026-12-12，commit `58eb1081`）
+
+**结论 4 的诊断需要修正**：4 条红不是「seed 建得不完整」导致的，而是**库路径解析缺陷**。
+
+- 根因：`create_app(db_path=...)` 只把 `db_path` 用于部分初始化，而
+  `init_auth_system()` / `run_migration()` / `init_menu_permissions()` 走
+  `get_meta_db_path()` **独立**解析 env。健康用例故意 `pop('SQLITE_DB_PATH')` 后传
+  `db_path`，于是三者落到仓库 `meta/architecture.db`（干净检出不存在）→ `sqlite3.connect`
+  凭空建空库 → `no such table: menu_permissions` → `/health` 500（3 条）
+  + 快照用例 1 条。
+- 「第二轮 8.47s 全绿」是**假绿**：首轮的坏路径在仓库内留下了 480KB 假
+  `architecture.db`，第二轮的 `base_test.db` 由它快照而来（因此碰巧有 menu 表）。
+  即干净检出首跑会把后续轮次的前提改掉，比单纯的慢更危险。
+- 修复（`58eb1081`）：`server.py` 的 `db_path` 解析收敛到 `get_meta_db_path()` 单一入口，
+  `init_menu_permissions` / `init_auth_system` / `run_migration` 一律使用已解析的
+  `db_path`；`init_auth.py` / `migrate_system_admin.py` 的 `get_db` 等接受可选 `db_path`。
+- 顺带堵两处污染：`conftest._ensure_audit_union_view` 曾在 0 表空壳库上建
+  `v_audit_all`（依赖缺失表的坏视图，后续任何 DDL 都会报 `no such table: main.audit_logs`），
+  现先确认 `audit_logs` 存在；`test_entry._prepare_shared_db` 曾把 0 表空壳当快照源，
+  现用 `_is_usable_source()` 拒绝。
+
+**验证**（隔离 worktree，先清空 `base_test.db` / `platform_seed_*.db` / `architecture.db`）：
+
+| 轮次 | 结果 |
+|---|---|
+| 冷跑 `test_health_apps_visibility_20260925.py` | **6 passed / 130.33s**（修复前 4 failed / 139.39s）；其中 ~118s 是 seed 首次构建 |
+| 热跑同文件 | 6 passed / 16s |
+| startup + auth 回归（4 文件） | 63 passed |
+| 主树同组（有真实开发库） | 53 passed / 19.41s |
+
+**残余（本轮未动，需决策）**：seed 首次构建仍有 5 个迁移抛错，seed 因此缺这几次迁移的产出。
+
+1. `v166/v257/v287/v288`：YAML 视图 `v_supplier_uninvoiced_open_line` 依赖
+   `v_supplier_uninvoiced_line`，后者只由迁移 `v405` 创建。种子流程是
+   「先 YAML 全量 sync（含视图）→ 再跑全部迁移」，于是库里先出现**依赖缺失的坏视图**，
+   后续迁移的任何 DDL 都触发 `no such table: main.v_supplier_uninvoiced_line`。
+   正确顺序应为「建表 → 迁移 → 建视图」，需要给 `sync_schema_from_meta` /
+   `SchemaMigrator.migrate` 增加「跳过视图」参数（框架改动）。
+2. `v440__strategic_contract_seed`：使用列名 `allow_release`，而 YAML 已改名为
+   `is_allow_release`（`contract_type.yaml`）。修法二选一：改历史迁移（会触发 checksum
+   漂移告警）或追加新迁移补齐 seed（append-only，需幂等）。
+3. `meta/core/app_builder.py` 的 `_run_auth_init` 同样未传 `self._db_path`（同源缺陷）。
+   该文件当前有其他会话的未提交改动，本轮不动，等其落库后再同步两行。
