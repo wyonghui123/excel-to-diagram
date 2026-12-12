@@ -81,6 +81,98 @@ P6 §10.3 的四条结论即 P7 的范围来源：「真正让事实源唯一的
 
 **租户变体分类**：§1.2 已给出，B0 只需为 `exists` / `insert_parts` 写「逐字对照」证明三副本相同（差异非零则各自保留）。
 
+#### 3.1.1 读行器矩阵（72 处，2026-12-12 实测回填）
+
+判据按「列集合 + 过滤 + 别名」三键，簇代码：**A**=同构·读行（B3 合并）/ **B**=近同构·读行（仅 `ORDER BY` 尾差，参数化）/ **C**=异构·读行（allowlist）/ **D**=声明驱动已收敛（`LineItems`，不改）/ **E**=单行读取·列集各异（allowlist）/ **F**=联查或派生列（allowlist）。`_scoped_query`/`_query_scoped`/`_query`/`_rows`/`_one` 均为「守卫+执行」私有包装（§1.2 第 4 类，P8 `TenantScopedQuery`）。
+
+| # | 站点 | 函数 | 表 | 列集合 | 过滤 | 别名 | 访问层 | 簇 |
+|---|---|---|---|---|---|---|---|---|
+| 1 | `meta/services/amount_recalc_service.py:84` | `_load_header` | `HEADER_TABLE[object_type]` | id, status | id=? | - | ds.query | E |
+| 2 | `meta/services/case_service.py:259` | `_load_line` | `case_line`（声明） | * | id=? | - | LineItems | D |
+| 3 | `meta/services/consignment_consumption_service.py:125` | `_load_header` | `consignment_consumptions` | * | id=? / consumption_no=? | - | _scoped_query | E |
+| 4 | `meta/services/consignment_consumption_service.py:141` | `_load_lines` | `consignment_consumption_lines` | * | consignment_id=? | - | _scoped_query | **A** |
+| 5 | `meta/services/consignment_settlement_service.py:105` | `_load_header` | `consignment_settlements` | * | id=? / settlement_no=? | - | _scoped_query | E |
+| 6 | `meta/services/consignment_settlement_service.py:121` | `_load_lines` | `consignment_settlement_lines` | * | settlement_id=? | - | _scoped_query | **A** |
+| 7 | `meta/services/customer_consignment_service.py:134` | `_load_header` | `HEADER_TABLE` | * | id=? / consumption_no=? | - | _scoped_query | E |
+| 8 | `meta/services/customer_consignment_service.py:151` | `_load_lines` | `LINE_TABLE` | * | consumption_id=? | - | _scoped_query | **A** |
+| 9 | `meta/services/customer_invoice/lookup_mixin.py:166` | `_load_order` | `ORDER_TABLE` | * | id=? | - | ds.query | E |
+| 10 | `meta/services/customer_invoice/lookup_mixin.py:181` | `_load_order_line` | `ORDER_LINE_TABLE` | * | id=? | - | ds.query | E |
+| 11 | `meta/services/delivery_action_service.py:98` | `_load_lines` | `delivery_lines` | * | delivery_id=?（无 ORDER BY） | - | ds.query + try→[] | C |
+| 12 | `meta/services/delivery_discrepancy_confirm.py:60` | `_load_lines` | `delivery_line` | * | delivery_id=?（ORDER line_no, id） | - | MetaRepository | **B** |
+| 13 | `meta/services/engineering_change_service.py:388` | `_load_lines` | `LINE_TABLE` | * | change_id=? | - | apply_tenant_scope | **A** |
+| 14 | `meta/services/fulfillment_orchestration_service.py:1117` | `_load_order` | `ORDERS_TABLE` | id, fulfillment_no, order_id, site_id, fulfillment_type, status, workflow_run_id | id=? | - | ds.query | E |
+| 15 | `meta/services/fulfillment_orchestration_service.py:1129` | `_load_lines` | `LINES_TABLE l JOIN ITEMS_TABLE i` | l.id, l.fulfillment_line_no, l.item_id, i.item_type | l.fulfillment_order_id=? | `i.item_type AS item_type` | ds.query | C |
+| 16 | `meta/services/grir_accrual_service.py:127` | `_load_header` | `RUN_TABLE` | * | id=? | - | _scoped_query | E |
+| 17 | `meta/services/grir_accrual_service.py:136` | `_load_lines` | `LINE_TABLE` | * | run_id=? | - | _scoped_query | **A** |
+| 18 | `meta/services/inventory_adjustment_service.py:511` | `_load_lines` | `inventory_adjustment_line` | * | adjustment_id=? | - | LineItems | D |
+| 19 | `meta/services/inventory_count_service.py:882` | `_load_header` | `CNT_TABLE` | * | id=?（缺行抛 INV_COUNT_NOT_FOUND） | - | ds.query | E |
+| 20 | `meta/services/purchase_contract_guard_service.py:1016` | `_load_order_currency` | `ORDER_TABLE o JOIN ORDER_LINE_TABLE l` | o.currency_id | l.id=? | `AS currency_id` | ds.query + try | F |
+| 21 | `meta/services/purchase_contract_guard_service.py:1118` | `_load_order` | `ORDER_TABLE` | id, order_no, status, supplier_party_id, purchase_org_id, purchase_legal_entity_id, currency_id, order_date, requested_date | id=? | - | ds.query + try | E |
+| 22 | `meta/services/purchase_contract_guard_service.py:1136` | `_load_order_line` | `ORDER_LINE_TABLE` | id, order_id, contract_line_id, qty, uom_id, status, net_amount | id=? | - | ds.query + try | E |
+| 23 | `meta/services/purchase_contract_price_action.py:56` | `_load_line` | `purchase_contract_line` | id, contract_id, item_id, contract_qty, uom_id, unit_price, price_source, rate_table_id | id=? | `contract_id→order_id`、`contract_qty→qty`、`deliver_to_location_id=None` | LineItems | D |
+| 24 | `meta/services/purchase_contract_price_action.py:69` | `_load_order` | `purchase_contracts` | id, contract_no, status, contract_date×2, currency_id, supplier_party_id, purchase_org_id, document_type_id, NULL | id=? | `contract_no AS order_no`、`contract_date AS order_date/price_date`、`NULL AS deliver_to_location_id` | ds.query | F |
+| 25 | `meta/services/purchase_order_fulfillment_service.py:190` | `_load_order` | `_order_table()` | id, status, fulfillment_status | id=? | - | ds.query | E |
+| 26 | `meta/services/purchase_order_guard_service.py:92` | `_load_line` | `purchase_order_line` | id, order_id, qty, unit_price, tax_code_id, tax_recoverable, header_discount_amount, header_surcharge_amount | id=? | - | LineItems | D |
+| 27 | `meta/services/purchase_order_guard_service.py:99` | `_load_order` | `purchase_orders` | id, document_type_id, order_date, currency_id | id=? | - | append_tenant_condition | E |
+| 28 | `meta/services/purchase_order_guard_service.py:1012` | `_load_order` | `purchase_orders` | id, order_no, status, document_type_id, purchase_org_id, purchase_legal_entity_id, supplier_party_id, currency_id, exchange_rate, exchange_rate_type, exchange_rate_date, approval_status, project_id | id=? | - | _query_scoped | E |
+| 29 | `meta/services/purchase_order_guard_service.py:1024` | `_load_line` | `purchase_order_line` | id, order_id, line_type_id, item_id, uom_id, qty, unit_price, net_amount, tax_code_id, tax_rate_percent, tax_recoverable, parent_line_id, pricing_mode | id=? | - | LineItems | D |
+| 30 | `meta/services/purchase_pricing_service.py:544` | `_load_line` | `purchase_order_lines` | id, order_id, item_id, qty, uom_id, unit_price, price_source, deliver_to_location_id | id=? | - | _query | E |
+| 31 | `meta/services/purchase_pricing_service.py:551` | `_load_order` | `purchase_orders` | id, order_no, status, order_date, price_date, currency_id, supplier_party_id, purchase_org_id, document_type_id, deliver_to_location_id | id=? | - | _query | E |
+| 32 | `meta/services/receipt/lookup_mixin.py:38` | `_load_order` | `_order_table()` | id, order_no, document_type_id, org_id, purchase_org_id, purchase_legal_entity_id, supplier_party_id, origin_purchase_order_id, origin_delivery_id, return_reason, project_id, deliver_to_location_id | id=? | - | ds.query | E |
+| 33 | `meta/services/receipt/lookup_mixin.py:49` | `_load_order_line` | `_order_line_table()` | id, order_id, item_id, uom_id | id=? | - | ds.query | E |
+| 34 | `meta/services/receipt/lookup_mixin.py:169` | `_load_lines` | `receipt_line` | `_LINE_COLUMNS`（19 列） | receipt_id=? + status 后过滤 | - | LineItems | D |
+| 35 | `meta/services/sales_contract_guard_service.py:706` | `_load_order_currency` | `ORDER_TABLE o JOIN ORDER_LINE_TABLE l` | o.currency_id | l.id=? | `AS currency_id` | ds.query + try | F |
+| 36 | `meta/services/sales_contract_guard_service.py:849` | `_load_order_line` | `ORDER_LINE_TABLE` | id, order_id, contract_line_id, qty, uom_id, status, net_amount | id=? | - | ds.query + try | E |
+| 37 | `meta/services/sales_contract_guard_service.py:887` | `_load_order_header` | `ORDER_TABLE` | id, document_type_id, order_date, currency_id | id=? | - | ds.query + try | E |
+| 38 | `meta/services/sales_order_amount_service.py:65` | `_load_line` | `sales_order_line` | id, order_id, qty, unit_price, tax_code_id, discount_percent, header_discount_amount, header_surcharge_amount | id=? | - | LineItems | D |
+| 39 | `meta/services/sales_order_amount_service.py:72` | `_load_order` | `sales_orders` | id, document_type_id, order_date, currency_id | id=? | - | ds.query | E |
+| 40 | `meta/services/sales_order_expand_service.py:418` | `_load_order` | `ORDER_TABLE` | id, order_no, document_type_id, order_date, status, currency_id | id=? | - | ds.query | E |
+| 41 | `meta/services/sales_order_expand_service.py:424` | `_load_line` | `sales_order_line` | id, order_id, line_no, line_type_id, item_id, qty, uom_id, unit_price, tax_code_id, requested_date, plant_location_id, status, parent_line_id, component_no, configuration_id, pricing_mode | id=? | - | LineItems | D |
+| 42 | `meta/services/sales_order_fulfillment_service.py:571` | `_load_order` | `ORDER_TABLE` | id, fulfillment_status | id=? | - | ds.query | E |
+| 43 | `meta/services/sales_order_guard_service.py:1315` | `_load_order` | `sales_orders` | id, order_no, document_type_id, order_date, status, sales_org_id, org_id, currency_id, exchange_rate, customer_account_id, project_id | id=? | - | append_tenant_condition + try | E |
+| 44 | `meta/services/sales_order_guard_service.py:1465` | `_load_line` | `sales_order_line` | id, order_id, line_no, line_type_id, item_id, qty, uom_id, tax_code_id, customer_item_code, description, reference_line_id, parent_line_id, component_no, configuration_id, pricing_mode | id=? | - | LineItems + try | D |
+| 45 | `meta/services/sales_order_guard_service.py:2237` | `_load_line_schedule_context` | `sales_order_lines l LEFT JOIN type_definitions t` | l.id, l.order_id, l.qty, l.uom_id, l.plant_location_id, l.net_amount, t.delivery_relevant | l.id=? | `COALESCE AS net_amount/delivery_relevant` | append_tenant_condition（`l.`） | F |
+| 46 | `meta/services/sales_order_header_discount_service.py:499` | `_load_order` | `sales_orders` | id, document_type_id, order_date, currency_id, header_discount_percent, header_surcharge_percent | id=? | - | ds.query | E |
+| 47 | `meta/services/sales_order_pricing_service.py:314` | `_load_line` | `sales_order_line` | id, order_id, line_no, item_id, qty, unit_price, price_source, price_trace, status | id=? | - | LineItems | D |
+| 48 | `meta/services/sales_order_pricing_service.py:320` | `_load_order` | `sales_orders` | id, status, document_type_id, order_date, price_date, currency_id, sales_org_id, customer_account_id, pricing_status, header_discount_percent, header_surcharge_percent, exchange_rate, exchange_rate_type, exchange_rate_date | id=? | - | ds.query | E |
+| 49 | `meta/services/sales_order_refund_service.py:243` | `_load_lines` | `sales_order_lines l` | l.* | l.order_id=? + `l.id IN` 可选 | - | tenant_condition（`l.`） | C |
+| 50 | `meta/services/sales_order_return_actions.py:169` | `_load_order_line_types` | `sales_order_lines l JOIN items i` | l.id, i.item_type | l.order_id=? AND (status IS NULL OR <>'cancelled') | `l.id AS line_id`、`COALESCE AS item_type` | _query（alias l） | F |
+| 51 | `meta/services/sales_quotation_amount_service.py:20` | `_load_line` | `sales_quotation_line` | id, quote_id, qty, unit_price, tax_code_id, discount_percent | id=? | `quote_id→order_id` | LineItems | D |
+| 52 | `meta/services/sales_quotation_amount_service.py:30` | `_load_order` | `QUOTE_TABLE` | id, document_type_id, quote_date, currency_id | id=? | `quote_date AS order_date` | ds.query | E |
+| 53 | `meta/services/sales_quotation_conversion_service.py:136` | `_load_lines` | `sales_quotation_line` | * | quote_id=? | - | LineItems | D |
+| 54 | `meta/services/sales_quotation_pricing_service.py:136` | `_load_line` | `sales_quotation_line` | id, quote_id, line_no, item_id, qty, unit_price, price_source, line_type_id, configuration_id, discount_percent, status | id=? | `quote_id→order_id` | LineItems | D |
+| 55 | `meta/services/sales_quotation_pricing_service.py:146` | `_load_order` | `QUOTE_TABLE` | id, status, document_type_id, quote_date, price_date, currency_id, sales_org_id, customer_account_id, price_list_id, pricing_procedure_id, exchange_rate, exchange_rate_type, exchange_rate_date | id=? | `quote_date AS order_date` | ds.query | E |
+| 56 | `meta/services/shipment_service.py:1884` | `_load_order` | `_order_table()` | id, order_no, org_id, order_date, status, ship_to_party_id, ship_to_address_text | id=? | - | ds.query | E |
+| 57 | `meta/services/shipment_service.py:1903` | `_load_order_line` | `_order_line_table()` | * | id=? | - | ds.query | E |
+| 58 | `meta/services/shipment_service.py:1924` | `_load_lines` | `shipment_line` | * | delivery_id=? | - | LineItems | D |
+| 59 | `meta/services/transfer_order_guard_service.py:709` | `_load_header` | `_header_table()` | id, transfer_order_no, document_type_id, transfer_date, status, approval_status, fulfillment_status, from_org_id, to_org_id, legal_entity_id, from_location_id, to_location_id, reversal_of_transfer_id | id=? | - | _query | E |
+| 60 | `meta/services/transfer_order_guard_service.py:721` | `_load_lines` | `_line_table()` | id, transfer_order_id, line_no, line_type_id, item_id, uom_id, qty, qty_shipped, qty_received, status | transfer_order_id=?（ORDER line_no, id） | - | _query | C |
+| 61 | `meta/services/transfer_order_guard_service.py:735` | `_load_line` | `_line_table()` | 同 #60 | id=? | - | _query | E |
+| 62 | `meta/services/transfer_order_service.py:1111` | `_load_header` | `HEADER_TABLE` | `_HEADER_COLUMNS`（19 列） | id=? | - | ds.query | E |
+| 63 | `meta/services/transfer_shipment_service.py:385` | `_load_header` | `HEADER_TABLE` | `_HEADER_COLUMNS`（7 项） | id=? AND doc_type=? | 4 类别名（shipment_no/transfer_order_id/ship_date 等） | ds.query | F |
+| 64 | `meta/services/transfer_shipment_service.py:400` | `_load_lines` | `LINE_TABLE` | `_LINE_COLUMNS`（5 项） | delivery_id=?（ORDER line_no, id） | 3 类别名（transfer_shipment_id/transfer_order_line_id/qty） | ds.query | C |
+| 65 | `meta/services/transfer_shipment_service.py:418` | `_load_order_lines` | `TOL_TABLE` | id, transfer_order_id, item_id, uom_id, qty, qty_shipped, status | transfer_order_id=?（返回 dict 索引） | - | ds.query | C |
+| 66 | `meta/services/vendor_invoice_amount_service.py:125` | `_load_line` | `vendor_invoice_lines` | id, invoice_id, qty, unit_price, price_includes_tax, tax_code_id, tax_rate_percent, tax_amount | id=? | `invoice_id AS order_id` | ds.query | E |
+| 67 | `meta/services/vendor_invoice_amount_service.py:132` | `_load_order` | `vendor_invoices` | id, org_id, document_type_id, invoice_date, currency_id, supplier_gross_amount | id=? | `invoice_date AS order_date`（另派生 tax_mode/tax_tolerance_abs） | ds.query | F |
+| 68 | `meta/services/vendor_invoice_charge_allocation_service.py:345` | `_load_header` | `HEADER_TABLE` | id, invoice_no, status, currency_id, org_id, document_type_id, net_amount, rounding_diff | id=? | - | apply_tenant_scope | E |
+| 69 | `meta/services/vendor_invoice_charge_allocation_service.py:353` | `_load_lines` | `LINE_TABLE` | id, line_no, line_type_id, net_amount, qty, match_status, allocated_charge_amount | invoice_id=?（ORDER line_no, id） | - | apply_tenant_scope | C |
+| 70 | `meta/services/vendor_invoice_match/base.py:96` | `_load_lines` | `_line_table()` | * | invoice_id=?（ORDER line_no, id） | - | _rows（租户） | **B** |
+| 71 | `meta/services/vendor_invoice_match/base.py:102` | `_load_line` | `_line_table()` | * | id=? | - | _one（租户） | E |
+| 72 | `meta/services/wave_allocation_service.py:474` | `_load_lines` | `wave_lines` | * | wave_id=?（ORDER line_no, id） | - | ds.query | **B** |
+
+**簇统计**：A=5（#4/6/8/13/17）｜B=3（#12/70/72）｜C=8（#11/15/49/50/60/64/65/69）｜D=14（LineItems 已收敛）｜E=35（单行列集各异）｜F=7（联查/派生）。核对：5+3+8+14+35+7=72。
+
+**B3 合并判定**：只有 A 簇三键逐字相同（列集合 `*`、过滤「单父键 = ?」、无别名），表名与父键名均由 `document.line_object` / `line_parent_field` 声明给出（已核对 5 个 YAML 均声明）。B 簇仅 `ORDER BY` 尾差（`line_no` vs `line_no, id`），按「近同构」参数化 `order_by=`，与 A 簇分开提交。C 簇差异为「显式列 / 类别名 / JOIN / `IN` 过滤 / 无排序」，登记 `READER_DIVERGENCE_ALLOWLIST`。原 spec §3.4 预期的「sales 1 簇 + purchase 1 簇」与实际不符：sales / purchase 的读行器全部落在 D 簇（已走 `LineItems`）或 C/F 簇（显式列或 JOIN），**无一可合并**；实际可合并的同构簇集中在 consignment / engineering_change / grir 三域。
+
+#### 3.1.2 租户副本逐字对照（B1 依据）
+
+| 副本 | 站点 | 逐字对照结果 | 处置 |
+|---|---|---|---|
+| `exists` ×2 | `assignment_permission_grant_service.py:214`、`security_member_exception_service.py:176` | **完全相同**（`tenant_condition(table, self.ds, tenant_id)` → `SELECT 1 FROM {table} WHERE id = ?` + 条件，`fetchone() is not None`） | 合并为 `tenant_exists` |
+| `insert_parts` ×2 | `allocation_service.py:37`、`pricing_service.py:54` | **完全相同**（`has_tenant_column` → `(', tenant_id', [current_tenant_id()])`，2 元组） | 合并为 `tenant_insert_parts` |
+| `insert_parts` ×1 | `permission_service.py:38` | 形状不同：返回 **3 元组** `(', tenant_id', ', ?', [tid])`（列 + 占位 + 值） | 拆为 `tenant_insert_parts` + `tenant_values_parts` 组合，行为不变 |
+| 守卫+执行 ×2 | `workflow_engine.py:59,72`（core） | `_tenant_scoped_columns` / `_tenant_scoped_values` 带 `try/except` 吞错（探针失败保持原列集） | **本批不改**：该文件当前被并行会话占用（见 §8-B0 记录），改调原语会与其未提交改动混合；登记 B5 之后单独批次 |
+
 ### 3.2 B1 租户原语（L0）
 
 ```python
@@ -165,3 +257,11 @@ def tenant_values_parts(data_source, table, *, tenant_id=None) -> tuple[str, lis
 5. `TenantScopedQuery`（守卫 + 执行合一，7 站点）。
 6. 金额 `snapshot_fields` 读声明（先补齐 7 → 39 单据）。
 7. `audit_derived_fields` 之外的「朴素复数表名」兜底清理（P6 §10.1 F8 残留）。
+
+## 8. 实施记录
+
+### 8.1 B0（2026-12-12，只读）
+
+- 读行器矩阵 72 行回填 §3.1.1；租户副本逐字对照回填 §3.1.2。
+- 与计划的两处偏差：① sales / purchase **没有**可合并的同构簇（全部落在 D/C/F 簇），实际同构簇在 consignment / engineering_change / grir 三域；② `workflow_engine` 的 `_tenant_scoped_columns/_values` 本批不迁移（该文件被并行会话的未提交改动占用，改调原语会与其改动混在同一 pathspec 里）。
+- 并行状态：`git status` 显示 26 个在途域 / 他人文件（`fulfillment_*`、`work_order_*`、`task_*`、`meta/schemas/*`、`tests/performance/baselines/*` 等），本批一律不触碰；B0 未改任何代码。
