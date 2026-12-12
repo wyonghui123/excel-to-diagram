@@ -11,7 +11,7 @@ import yaml
 
 pytestmark = pytest.mark.unit
 
-SCHEMA_DIR = pathlib.Path(__file__).resolve().parents[2] / 'schemas'
+SCHEMA_DIR = pathlib.Path(__file__).resolve().parents[3] / 'schemas'
 
 # document_type_id 由文档类型切面（document_type_aspect）提供，不在 fields 显式声明
 RECEIPT_FIELDS = {
