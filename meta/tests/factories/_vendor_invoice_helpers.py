@@ -562,6 +562,23 @@ def create_ledger_view(ds):
 
 def seed_type_definitions(ds, *, reversal_type_id=RED_TYPE_ID):
     """发票（正）/ 红字贷项（-1）/ 红字借项（+1）/ 调整单 / 退货收货单。"""
+    # [TEST-EFF 2026-12-12] 连接默认 autocommit，12 条语句各自 fsync（实测 0.14s/次；
+    # adjustment 文件 26 次调用合计 3.73s ≈ 19% 墙钟）。整段包进一次事务，
+    # 与 batch_insert 同口径；已有外层事务时不重复 begin。
+    begin = getattr(ds, 'begin_transaction', None)
+    own_transaction = begin is not None and not getattr(ds, 'in_transaction', False)
+    if own_transaction:
+        begin()
+    try:
+        _seed_type_definition_rows(ds, reversal_type_id)
+    except Exception:
+        rollback = getattr(ds, 'rollback', None)
+        if own_transaction and rollback is not None:
+            rollback()
+        raise
+
+
+def _seed_type_definition_rows(ds, reversal_type_id):
     ds.execute('DELETE FROM type_definitions WHERE scope_bo IN (?, ?)',
                ['vendor_invoice', 'receipt'])
     _seed_sequence(ds, VI_SEQUENCE_ID, 'VI', 'VI-{DATE:yyyymm}-{SEQ:5}')
