@@ -77,6 +77,20 @@ class Interceptor(ABC):
         """
         pass
     
+    @staticmethod
+    def effective_row(context: 'ActionContext') -> tuple:
+        """[P8-B2] 还原「更新后的有效行」：(有效数据, 旧行)。
+
+        `crud_update` 可能是部分字段，与旧行合并；其余动作直接用入参，
+        旧行原样回传（未加载时为 None）。
+        """
+        params = dict(context.params or {})
+        if context.action != 'crud_update':
+            return params, context.old_data
+        merged = dict(context.old_data or {})
+        merged.update(params)
+        return merged, context.old_data
+
     def should_execute(self, context: 'ActionContext') -> bool:
         """
         判断拦截器是否应该执行

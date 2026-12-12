@@ -90,7 +90,7 @@ class PurchaseOrderGuardInterceptor(Interceptor):
                     return
                 if context.action == 'crud_update':
                     self._resolve_submit_approval(context)
-                data, old_data = self._effective_data(context)
+                data, old_data = self.effective_row(context)
                 guard.validate_order_write(
                     data, old_data=old_data,
                     is_create=context.action == 'crud_create')
@@ -103,7 +103,7 @@ class PurchaseOrderGuardInterceptor(Interceptor):
                 if context.action == 'crud_delete':
                     guard.validate_schedule_delete(context.object_id)
                     return
-                data, old_data = self._effective_data(context)
+                data, old_data = self.effective_row(context)
                 guard.validate_schedule_write(
                     data, old_data=old_data,
                     is_create=context.action == 'crud_create')
@@ -115,7 +115,7 @@ class PurchaseOrderGuardInterceptor(Interceptor):
                 if context.action == 'crud_delete':
                     guard.validate_allocation_delete(context.object_id)
                     return
-                data, old_data = self._effective_data(context)
+                data, old_data = self.effective_row(context)
                 guard.validate_allocation_write(
                     data, old_data=old_data,
                     is_create=context.action == 'crud_create')
@@ -128,7 +128,7 @@ class PurchaseOrderGuardInterceptor(Interceptor):
                 context.extra[_ORDER_ID_KEY] = (context.old_data or {}).get('order_id')
                 guard.validate_line_delete(context.object_id)
                 return
-            data, old_data = self._effective_data(context)
+            data, old_data = self.effective_row(context)
             context.extra[_ORDER_ID_KEY] = data.get('order_id')
             guard.validate_line_write(
                 data, old_data=old_data,
@@ -261,16 +261,6 @@ class PurchaseOrderGuardInterceptor(Interceptor):
     # ------------------------------------------------------------------
     # 内部
     # ------------------------------------------------------------------
-
-    @staticmethod
-    def _effective_data(context: 'ActionContext') -> tuple:
-        """更新可能是部分字段：与旧行合并还原「更新后的有效行」。"""
-        params = dict(context.params or {})
-        if context.action != 'crud_update':
-            return params, context.old_data
-        merged = dict(context.old_data or {})
-        merged.update(params)
-        return merged, context.old_data
 
     @staticmethod
     def _sync_params(context: 'ActionContext', data: dict, old_data,

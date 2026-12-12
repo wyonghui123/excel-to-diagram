@@ -112,7 +112,7 @@ class SalesQuotationGuardInterceptor(Interceptor):
             return
 
         is_create = context.action == 'crud_create'
-        data, old_data = self._effective_data(context)
+        data, old_data = self.effective_row(context)
 
         # R-SQ-7：提交过期单 → 先落 expired，再拒绝提交
         if (not is_create
@@ -156,7 +156,7 @@ class SalesQuotationGuardInterceptor(Interceptor):
             return
 
         is_create = context.action == 'crud_create'
-        data, old_data = self._effective_data(context)
+        data, old_data = self.effective_row(context)
 
         quote_id = data.get('quote_id') or (old_data or {}).get('quote_id')
         if quote_id in (None, ''):
@@ -318,15 +318,6 @@ class SalesQuotationGuardInterceptor(Interceptor):
     # ------------------------------------------------------------------
     # 内部
     # ------------------------------------------------------------------
-    @staticmethod
-    def _effective_data(context) -> tuple:
-        params = dict(context.params or {})
-        if context.action != 'crud_update':
-            return params, context.old_data
-        merged = dict(context.old_data or {})
-        merged.update(params)
-        return merged, context.old_data
-
     @staticmethod
     def _sync_params(context, values) -> None:
         if not values:

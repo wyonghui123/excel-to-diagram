@@ -102,7 +102,7 @@ class SalesOrderGuardInterceptor(Interceptor):
                 if context.action == 'crud_delete':
                     guard.validate_order_delete(context.object_id)
                     return
-                data, old_data = self._effective_data(context)
+                data, old_data = self.effective_row(context)
                 # TER-M3：新建订单按客户主区域带出销售区域（手工已填不覆盖）
                 if context.action == 'crud_create':
                     territory = guard.territory_default(data)
@@ -153,7 +153,7 @@ class SalesOrderGuardInterceptor(Interceptor):
                 return
 
             if object_id == SCHEDULE_OBJECT:
-                data, old_data = self._effective_data(context)
+                data, old_data = self.effective_row(context)
                 self._reject_split_billing_write(data, old_data)
                 if context.action == 'crud_delete':
                     guard.validate_schedule_delete(context.object_id)
@@ -170,7 +170,7 @@ class SalesOrderGuardInterceptor(Interceptor):
                 guard.validate_line_delete(context.object_id)
                 return
 
-            data, old_data = self._effective_data(context)
+            data, old_data = self.effective_row(context)
             is_create = context.action == 'crud_create'
             # ISO：内部购销行价只读（唯一 owner = 内部 PO 行）
             guard.validate_internal_price_readonly(data, old_data)
@@ -478,16 +478,6 @@ class SalesOrderGuardInterceptor(Interceptor):
                              info.get('policy_snapshot'), actor)
 
     # ---------------- 内部 ----------------
-
-    @staticmethod
-    def _effective_data(context: 'ActionContext') -> tuple:
-        """更新可能是部分字段：与旧行合并还原「更新后的有效行」。"""
-        params = dict(context.params or {})
-        if context.action != 'crud_update':
-            return params, context.old_data
-        merged = dict(context.old_data or {})
-        merged.update(params)
-        return merged, context.old_data
 
     @staticmethod
     def _reject_split_billing_write(data, old_data) -> None:

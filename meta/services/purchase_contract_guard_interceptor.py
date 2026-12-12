@@ -80,7 +80,7 @@ class PurchaseContractGuardInterceptor(Interceptor):
                     return
                 if context.action == 'crud_update':
                     self._resolve_submit_approval(context)
-                data, old_data = self._effective_data(context)
+                data, old_data = self.effective_row(context)
                 guard.validate_contract_write(
                     data, old_data=old_data,
                     is_create=context.action == 'crud_create')
@@ -94,7 +94,7 @@ class PurchaseContractGuardInterceptor(Interceptor):
                     guard.validate_contract_line_write(
                         old_data, old_data=old_data, is_create=False)
                     return
-                data, old_data = self._effective_data(context)
+                data, old_data = self.effective_row(context)
                 # 行类型必填无默认 → 创建时按「单据类型 × 物料组」兜底解析
                 if context.action == 'crud_create' and not data.get('line_type_id'):
                     line_type_id = guard.default_line_type_id(
@@ -121,7 +121,7 @@ class PurchaseContractGuardInterceptor(Interceptor):
             if object_id == SCHEDULE_OBJECT:
                 if context.action == 'crud_delete':
                     return  # 删除期次无额外限制（G-PC-10）
-                data, old_data = self._effective_data(context)
+                data, old_data = self.effective_row(context)
                 guard.validate_schedule_write(
                     data, old_data=old_data,
                     is_create=context.action == 'crud_create')
@@ -130,7 +130,7 @@ class PurchaseContractGuardInterceptor(Interceptor):
             if object_id == ORDER_OBJECT:
                 if context.action == 'crud_delete':
                     return
-                data, old_data = self._effective_data(context)
+                data, old_data = self.effective_row(context)
                 if context.action == 'crud_create':
                     defaults = guard.order_defaults(data)
                     if defaults:
@@ -144,7 +144,7 @@ class PurchaseContractGuardInterceptor(Interceptor):
             # 采购订单行
             if context.action == 'crud_delete':
                 return
-            data, old_data = self._effective_data(context)
+            data, old_data = self.effective_row(context)
             is_create = context.action == 'crud_create'
             defaults = guard.line_defaults(
                 data, old_data=old_data, is_create=is_create)
@@ -236,16 +236,6 @@ class PurchaseContractGuardInterceptor(Interceptor):
                            line_id, e)
 
     # ---------------- 内部 ----------------
-
-    @staticmethod
-    def _effective_data(context: 'ActionContext') -> tuple:
-        """更新可能是部分字段：与旧行合并还原「更新后的有效行」。"""
-        params = dict(context.params or {})
-        if context.action != 'crud_update':
-            return params, context.old_data
-        merged = dict(context.old_data or {})
-        merged.update(params)
-        return merged, context.old_data
 
     @staticmethod
     def _apply_params(context: 'ActionContext', values: dict) -> None:

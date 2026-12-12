@@ -9,7 +9,7 @@
 | 批次 | 做什么 | 新增/改动 API | 出口条件 |
 |---|---|---|---|
 | **B1** | 用户上下文包装 + 建单取 id 收口 | `core/action_kernel.created_id(result, error_cls, code, message=...)` | 25 处 `_set_user_context` 定义归零；4 处 `_created_id` 只留一行委托 |
-| **B2** | 守卫拦截器 `_effective_data` 合并（**只合 V1**） | `core/interceptors/service_guard_interceptor.effective_row(context)` | V1 的 6 处逐字副本归零；V2/V3 保留并登记原因 |
+| **B2** | 守卫拦截器 `_effective_data` 合并（**只合 V1**） | `core/interceptors/base.py` 的 `Interceptor.effective_row(context)` | V1/V4 共 5 处逐字副本归零、18 个调用点改 `self.effective_row`；V2/V3 保留并登记原因 |
 | **B3** | 读行器采用率：`repository_support` 补 `table_exists` / `load_header` / `require_one` | `meta/core/repository_support.py` 扩 3 个函数 | `_table_exists` 15 处自实现 → 委托；A/B 簇读行器替换，异构建不并入 |
 | **B4** | 数据访问原语 `core/data_access.py`（`query` / `rows` / `one` / `atomic`） | 新模块（P7 已登记的 `TenantScopedQuery` 的最小内核） | 11 处 `_scoped_query` + 4 处 `_atomic` 替换；租户双口径闸门仍 0 |
 | **B5** | 权限栈端口化（不断模块搬家） | `core/pdp/ports.py` 定义 Protocol，`app_builder` 注入 services 实现 | `meta/core` 内 `from meta.services.permission|dimension` = 0（现有 16 条边） |
@@ -41,12 +41,20 @@ P5–P7 已把四类主干副本（表名 / 租户谓词 / 错误类导入 / 金
 
 | 变体 | 返回 | 站点数 | 处置 |
 |---|---|---|---|
-| V1 | `(params 或 merged, context.old_data)` | 6 | 下沉基类 `effective_row(context)` |
+| V1 | `(params 或 merged, context.old_data)` | 4 | 下沉基类 `effective_row(context)` |
 | V2 | `(merged, context.object_id or params['id'])` | 3 | 语义不同（回传 object_id），保留并登记 |
 | V3 | 只回 `params` / `merged`，无 old | 1 | 保留 |
 | V4 | 无 docstring 的 V1 | 1 | 随 V1 合并 |
 
-结论：B2 只合并 V1（6 处），不追求“9 处归一”。
+结论：B2 合并 V1 与 V4 共 **5 处 / 18 个调用点**，不追求“9 处归一”。
+
+### B2 实施记录（2026-12-12）
+
+- helper 落点更正：9 个守卫类均直接继承 `Interceptor`，而非 `ServiceGuardInterceptor`；若放在后者，5 个 V1 类无法继承到。故实现落在 `core/interceptors/base.py` 的 `Interceptor.effective_row`（`@staticmethod`，逐字保留 V1 语义：非 `crud_update` 回 `(params, old_data)`，`crud_update` 回 `(old 合并 params, old_data)`）。
+- 归零范围：`purchase_contract`(5) / `purchase_order`(4) / `sales_contract`(3) / `sales_order`(3) / `sales_quotation`(2) 五个守卫的本地 `_effective_data` 删除，18 个 `self._effective_data(context)` 改为 `self.effective_row(context)`。
+- 保留：V2（`configuration` / `item_structure` / `territory` 回传 `object_id`）/ V3（`consignment` 只回 data）语义不同，不并入。
+- 测试侧无引用（`meta/tests` 内 `_effective_data(` 匹配 0），无需改 patch 目标。
+- 验证：`compileall meta/services` + `meta/core/interceptors` 通过；11 个守卫相关测试文件 P=425 / F=3，3 个失败均与本批无关（`test_interceptor_policy_hit_...` 断言 `extra['pc_approval']`，但 `04429477` 审批内核收口后生产代码已无该键写入；`test_sales_order_line_all` 两条状态机用例断言 DB 种子，纯 Python 改动不涉及）。
 
 ## 4. B4 设计要点（数据访问原语）
 
