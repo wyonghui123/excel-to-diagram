@@ -17,7 +17,7 @@
   已被 `test_customer_invoice_amount_schedule_all.py` 锁定）。本模块以“金额零变更”为
   最高约束，保留存量算法并把两处复制收敛到唯一实现；差异已记入规范 §12.3 裁决 3。
 """
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Dict, List
 
 from meta.core.bo_error import BoDomainError
@@ -55,11 +55,14 @@ def _decimal(value: Any, field: str = '') -> Decimal:
 def _checked_decimals(value: Any) -> int:
     if value in (None, ''):
         return DEFAULT_AMOUNT_DECIMALS
-    try:
-        number = int(Decimal(str(value)))
-    except (InvalidOperation, ValueError, TypeError):
+    decimals = as_decimal_or_raise(
+        value, error_cls=ScheduleError,
+        message='精度入参非法: %r' % (value,),
+        rule='SCHEDULE_DECIMALS_INVALID')
+    if not decimals.is_finite():
         raise ScheduleError(
             '精度入参非法: %r' % (value,), rule='SCHEDULE_DECIMALS_INVALID')
+    number = int(decimals)
     if number < 0 or number > MAX_AMOUNT_DECIMALS:
         raise ScheduleError(
             '精度越界（0~%d）: %r' % (MAX_AMOUNT_DECIMALS, value),

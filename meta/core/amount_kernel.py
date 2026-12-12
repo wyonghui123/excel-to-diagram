@@ -28,7 +28,7 @@ SSOT 边界：
       tax      = R(base − net)
       gross    = base
 """
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from meta.core.bo_error import BoDomainError
@@ -73,12 +73,14 @@ def _checked_decimals(value: Any) -> int:
     """精度入参校验：必须是 0~MAX_AMOUNT_DECIMALS 的整数。"""
     if value in (None, ''):
         return DEFAULT_AMOUNT_DECIMALS
-    try:
-        number = int(Decimal(str(value)))
-    except (InvalidOperation, ValueError, TypeError):
+    decimals = as_decimal_or_raise(
+        value, error_cls=AmountError, message='精度入参非法: %r' % (value,),
+        rule='AMOUNT_DECIMALS_INVALID', details={'decimals': value})
+    if not decimals.is_finite():
         raise AmountError(
             '精度入参非法: %r' % (value,),
             rule='AMOUNT_DECIMALS_INVALID', details={'decimals': value})
+    number = int(decimals)
     if number < 0 or number > MAX_AMOUNT_DECIMALS:
         raise AmountError(
             '精度越界（0~%d）: %r' % (MAX_AMOUNT_DECIMALS, value),
