@@ -228,7 +228,7 @@ def test_p2_4_operation_ids_union_and_dedupe():
 
 def test_p2_4_service_order_types_match_schema():
     """P2-4 drift：SERVICE_ORDER_TYPES 四值均在 work_order.yaml 枚举内。"""
-    schema_path = (Path(__file__).resolve().parents[2]
+    schema_path = (Path(__file__).resolve().parents[3]
                    / 'schemas' / 'work_order.yaml')
     schema = yaml.safe_load(schema_path.read_text(encoding='utf-8'))
     field = next(item for item in schema['fields']
