@@ -320,7 +320,7 @@ class TestAnalyticsAnnotationCompleteness:
         for schema_id in p0_schemas:
             obj = get_meta_object(schema_id)
             if obj is None:
-                pytest.skip(f"{schema_id} meta object not found in registry")
+                pytest.skip(reason=f"缺前提：{schema_id} 元模型不在注册表（该 schema 未注册）")
             fields = discover_analytics_fields(obj)
             measures = [f for f in fields if f.category == 'measure']
             dimensions = [f for f in fields if f.category == 'dimension']
@@ -337,7 +337,7 @@ class TestAnalyticsAnnotationCompleteness:
         for schema_id in p0_schemas:
             obj = get_meta_object(schema_id)
             if obj is None:
-                pytest.skip(f"{schema_id} meta object not found in registry")
+                pytest.skip(reason=f"缺前提：{schema_id} 元模型不在注册表（该 schema 未注册）")
             fields = discover_analytics_fields(obj)
             for f in fields:
                 if f.category == 'dimension':
@@ -346,7 +346,7 @@ class TestAnalyticsAnnotationCompleteness:
                         missing_types.append(f"{schema_id}.{f.field_id}")
         if missing_types:
             pytest.skip(
-                f"dimension fields missing 'type' config (known gap): "
+                reason="已知缺陷：dimension 字段缺 type 配置（known gap），补齐前无法校验: "
                 + ", ".join(missing_types)
             )
         assert dimension_count > 0, "P0 schemas 未发现任何 dimension 字段"
@@ -359,7 +359,7 @@ class TestAnalyticsAnnotationCompleteness:
         for schema_id in p0_schemas:
             obj = get_meta_object(schema_id)
             if obj is None:
-                pytest.skip(f"{schema_id} meta object not found in registry")
+                pytest.skip(reason=f"缺前提：{schema_id} 元模型不在注册表（该 schema 未注册）")
             fields = discover_analytics_fields(obj)
             for f in fields:
                 if f.category == 'measure':

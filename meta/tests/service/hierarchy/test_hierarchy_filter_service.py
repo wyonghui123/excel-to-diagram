@@ -379,9 +379,9 @@ class TestHierarchyFilterIntegration:
                 if sm_id is None or sd_id is None or d_id is None:
                     incomplete_bos.append(code)
             if incomplete_bos:
-                pytest.skip(f"Business objects missing hierarchy chain: {incomplete_bos[:5]}. Requires complete test data.")
+                pytest.skip(reason=f"缺前提：业务对象缺 hierarchy 链 {incomplete_bos[:5]}，需完整层级测试数据")
         except Exception as e:
-            pytest.skip(f"Hierarchy filter test skipped: {e}")
+            pytest.skip(reason=f"前置失败：hierarchy 过滤测试准备阶段报错: {e}")
 
 
 class TestHierarchyFilterEdgeCases:

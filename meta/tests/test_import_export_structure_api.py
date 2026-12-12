@@ -77,7 +77,7 @@ class TestExcelFileContent:
         from openpyxl import Workbook
         child_meta = registry.get(child_type)
         if not child_meta:
-            pytest.skip(f"找不到 {child_type} 元模型")
+            pytest.skip(reason=f"缺前提：注册表中找不到 {child_type} 元模型")
         if data is None:
             data = [{
                 'id': 1,
@@ -710,7 +710,7 @@ class TestImportCUDOperations:
             'code': new_code, 'name': f'待删除_{new_code}', 'version_id': version_id
         }))
         if not create_result.success:
-            pytest.skip(f"预创建记录失败: {create_result.error}")
+            pytest.skip(reason=f"前置失败：预创建记录失败: {create_result.error}")
 
         cursor = ds.execute(
             "SELECT id FROM domains WHERE code = ? AND version_id = ?",
@@ -780,10 +780,10 @@ class TestValueHelpUnit:
         from meta.core.models import registry
         meta = registry.get(obj_type)
         if not meta:
-            pytest.skip(f"找不到 {obj_type} 元模型")
+            pytest.skip(reason=f"缺前提：注册表中找不到 {obj_type} 元模型")
         field = next((f for f in meta.fields if f.id == field_id), None)
         if not field:
-            pytest.skip(f"找不到 {field_id} 字段")
+            pytest.skip(reason=f"缺前提：{obj_type}.{field_id} 字段不在元模型定义中")
 
         result = self.ie._get_enum_type_id_from_value_help(field)
         assert result == expected, \
@@ -799,10 +799,10 @@ class TestValueHelpUnit:
         from meta.core.models import registry
         meta = registry.get(obj_type)
         if not meta:
-            pytest.skip(f"找不到 {obj_type} 元模型")
+            pytest.skip(reason=f"缺前提：注册表中找不到 {obj_type} 元模型")
         field = next((f for f in meta.fields if f.id == field_id), None)
         if not field:
-            pytest.skip(f"找不到 {field_id} 字段")
+            pytest.skip(reason=f"缺前提：{obj_type}.{field_id} 字段不在元模型定义中")
 
         result = self.ie._build_enum_dv_values(field)
         if expect_any is None:

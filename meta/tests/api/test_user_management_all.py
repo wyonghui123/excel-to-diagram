@@ -137,7 +137,7 @@ def test_update_user_self_status_via_put_rejected(client, admin_token):
         headers={'Authorization': f'Bearer {admin_token}'})
 
     if resp.status_code in (401, 500):
-        pytest.skip(f'Auth/env issue (status={resp.status_code}), skip status rejection check')
+        pytest.skip(reason=f'缺环境：鉴权/环境异常 status={resp.status_code}，无法校验参数拒绝')
 
     assert resp.status_code == 400
     data = resp.get_json()

@@ -54,7 +54,7 @@ def _admin_cookie() -> str:
                 if 'auth_token' in c:
                     return c.split('auth_token=')[1].split(';')[0]
     except Exception as e:
-        pytest.skip(f"ENV: 无法 dev-login: {e}")
+        pytest.skip(reason=f"缺环境：无法 dev-login（需 3010 端口后端）: {e}")
     pytest.skip("ENV: 无法获取 auth_token cookie")
 
 
@@ -78,7 +78,7 @@ def _create_user_group(cookie: str, code: str, name: str) -> int:
         'code': code, 'name': name,
     }, cookie=cookie)
     if status not in (200, 201):
-        pytest.skip(f"无法创建 user_group: {status} {body}")
+        pytest.skip(reason=f"前置失败：无法创建测试 user_group status={status} {body}")
     return body.get('data', {}).get('id')
 
 
@@ -97,7 +97,7 @@ def _create_user(cookie: str, username: str) -> int:
     for u in items:
         if u.get('username') == username:
             return u['id']
-    pytest.skip(f"无法创建 user {username}: {body}")
+    pytest.skip(reason=f"前置失败：无法创建测试 user {username}: {body}")
 
 
 def _add_member(cookie: str, user_id: int, group_id: int):
@@ -112,7 +112,7 @@ def _add_member(cookie: str, user_id: int, group_id: int):
             'user_id': user_id, 'group_id': group_id,
         }, cookie=cookie)
         if status not in (200, 201, 204):
-            pytest.skip(f"无法加成员: {status} {body}")
+            pytest.skip(reason=f"前置失败：无法向 user_group 添加成员 status={status} {body}")
 
 
 def _cleanup_user_group(cookie: str, gid: int):
@@ -272,7 +272,7 @@ class TestAPIDeleteProductVersions:
         for p in body.get('data', {}).get('items', []):
             if p.get('code') == code:
                 return p['id']
-        pytest.skip(f"无法创建 product: {body}")
+        pytest.skip(reason=f"前置失败：无法创建测试 product: {body}")
 
     def _create_version(self, cookie, product_id) -> int:
         ts = int(time.time()) % 1000000
@@ -283,7 +283,7 @@ class TestAPIDeleteProductVersions:
         }, cookie=cookie)
         if status in (200, 201):
             return body.get('data', {}).get('id')
-        pytest.skip(f"无法创建 version: {body}")
+        pytest.skip(reason=f"前置失败：无法创建测试 version: {body}")
 
     def _cleanup_product(self, cookie, pid):
         try:

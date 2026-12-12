@@ -49,7 +49,7 @@ def _live_bo_available() -> bool:
 def admin_cookie():
     """获取 admin cookie (用于直接调 RoleFactory 等)."""
     if not _live_bo_available():
-        pytest.skip(f'需 {BO_API_BASE} 后端在跑（存活性级联测试依赖真实 BO API）')
+        pytest.skip(reason=f'缺环境：需 {BO_API_BASE} 后端在跑（存活性级联测试依赖真实 BO API）')
     from admin_token import get_admin_cookie
     return get_admin_cookie()
 

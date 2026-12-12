@@ -171,7 +171,7 @@ class TestPreviewAPIE2E:
             headers=admin_headers,
         )
         if resp.status_code != 200:
-            pytest.skip(f"BO preview 跳过 (status={resp.status_code})")
+            pytest.skip(reason=f"缺环境：BO preview 接口不可用 status={resp.status_code}")
         body = resp.get_json()
         data = body.get('data', {})
         assert 'user_editable' in data, f"preview 应返回 user_editable，实际: {data}"

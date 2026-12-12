@@ -270,7 +270,7 @@ class TestRealDataScenario:
             ORDER BY id LIMIT 5
         """).fetchall()
         if len(all_domains) < 5:
-            pytest.skip(f"Need ≥5 domains with version_id=2, found {len(all_domains)}")
+            pytest.skip(reason=f"缺前提：需 version_id=2 至少 5 个 domain，实际 {len(all_domains)}（真实库数据不足）")
         expected = {d[0] for d in all_domains}
 
         qs = f'version_id=2&' + '&'.join(f'domain_id={d[0]}' for d in all_domains)

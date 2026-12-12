@@ -132,7 +132,7 @@ class TestRelationshipDataConsistency:
         tree_data = tree_response.get_json()
 
         if not tree_data or not tree_data.get('data') or len(tree_data.get('data', {})) == 0:
-            pytest.skip(f"Tree has no data in version_id={test_version_id}")
+            pytest.skip(reason=f"缺环境：version_id={test_version_id} 的域树为空（需先 seed 关系数据）")
 
         domain = tree_data.get('data', {})[0]
         domain_id = domain['key']
@@ -145,10 +145,10 @@ class TestRelationshipDataConsistency:
         list_total = list_data.get('stats', {}).get('total', 0) if list_data else 0
 
         if tree_relation_count == 0 and list_total == 0:
-            pytest.skip(f"No relationships in version_id={test_version_id} - data may be empty")
+            pytest.skip(reason=f"缺环境：version_id={test_version_id} 无关系数据（需先 seed 关系数据）")
 
         if tree_relation_count != list_total:
-            pytest.skip(f"Data inconsistency between tree ({tree_relation_count}) and list ({list_total}) - hierarchy filter may not resolve domain->relationship chain")
+            pytest.skip(reason=f"已知缺陷：tree({tree_relation_count}) 与 list({list_total}) 数量不一致，hierarchy 过滤未解析 domain->relationship 链")
 
     def test_relationship_bo_version_consistency(self):
         """测试关系与业务对象版本一致性

@@ -92,7 +92,7 @@ def test_delete_operation():
         result = query_service.search(search_request)
         test_data = next((r for r in result.data if r.get("code") == test_code), None)
         if test_data is None:
-            pytest.skip(f"domain 创建未成功: {create_result}")
+            pytest.skip(reason=f"前置失败：domain 创建未成功: {create_result}")
         test_id = test_data['id']
         print(f"   测试数据ID: {test_id}")
     

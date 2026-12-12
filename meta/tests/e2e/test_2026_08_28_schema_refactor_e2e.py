@@ -173,7 +173,7 @@ def test_data_preserved_no_loss(fresh_db):
                 "SELECT name FROM sqlite_master WHERE type='table'"
             ).fetchall()}
             if old_name not in tables:
-                pytest.skip(f"{old_name} not present, DB already migrated")
+                pytest.skip(reason=f"缺前提：{old_name} 表不存在，库已完成该迁移（无需再验重构）")
             before[old_name] = conn.execute(
                 f"SELECT COUNT(*) FROM {old_name}"
             ).fetchone()[0]

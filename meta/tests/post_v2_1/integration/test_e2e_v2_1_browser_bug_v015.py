@@ -18,7 +18,7 @@ class TestBugV015BrowserE2E:
             base = backend_base_url()
             urllib.request.urlopen(f'{base}/api/v1/health', timeout=1)
         except Exception:
-            pytest.skip(f"ENV: Backend not running at {backend_base_url()}")
+            pytest.skip(reason=f"缺环境：{backend_base_url()} 后端未运行")
 
         try:
             from playwright.sync_api import sync_playwright

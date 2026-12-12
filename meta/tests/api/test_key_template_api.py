@@ -432,7 +432,7 @@ class TestVersionUniqueKey:
         pid1 = _pid(items[0])
         pid2 = _pid(items[1])
         if pid1 == pid2 or pid2 == 0:
-            pytest.skip(f"产品 ID 异常: pid1={pid1} pid2={pid2}")
+            pytest.skip(reason=f"缺前提：产品 ID 异常 pid1={pid1} pid2={pid2}（需至少 2 个 product 种子数据）")
 
         # 不同 name，分别在不同 product 下创建
         success1, resp1, _ = self._create_version(api_client, admin_headers, f'DIFFPROD_V1_{ts}', pid1)
@@ -468,7 +468,7 @@ class TestVersionUniqueKey:
 
         success, resp, data = self._create_version(api_client, admin_headers, original_name, product_id)
         if not success:
-            pytest.skip(f"前置创建失败，跳过: {data}")
+            pytest.skip(reason=f"前置失败：创建 version 失败，跳过: {data}")
         version_id = (data.get('data') or {}).get('id')
         if not version_id:
             pytest.skip("无法获取 version_id")

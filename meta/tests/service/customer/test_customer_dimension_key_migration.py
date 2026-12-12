@@ -68,7 +68,7 @@ def _clone(tmp_path: Path, with_item: bool = True) -> Path:
         REAL_DB, dst, _SEED_TABLES,
         item_ids=(SAMPLE_ITEM_ID,) if with_item else ())
     if missing:
-        pytest.skip(f'开发库缺表 {missing}, 跳过种子迁移测试')
+        pytest.skip(reason=f'缺前提：开发库缺表 {missing}（需先迁移到波次 1 基线）')
     # W2-F 依赖波次 1 的 KS_ITEM，临时库先点亮波次 1 再验 v130
     assert migrate_wave1(dst) is True
     return dst

@@ -480,10 +480,10 @@ class TestPaginationConsistency:
         # total
         resp_all, _ = _list(client, object_type, ordering=ordering, page_size=1)
         if resp_all.status_code != 200:
-            pytest.skip(f"endpoint status {resp_all.status_code}")
+            pytest.skip(reason=f"缺环境：{object_type} 列表接口 status={resp_all.status_code}（服务未就绪）")
         total = (resp_all.json.get('data', {}).get('total') if hasattr(resp_all, 'json') else None)
         if not total or total > 50:  # 数据太多不测试
-            pytest.skip(f"total={total} too large or empty")
+            pytest.skip(reason=f"缺前提：total={total} 为空或超过 50 条，跳过翻页一致性校验")
         # 实际翻页拉全部
         resp, items = _list(client, object_type, ordering=ordering, page_size=total)
         if resp.status_code == 200 and items:

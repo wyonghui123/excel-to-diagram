@@ -102,7 +102,7 @@ def tmp_db_path():
     """拷贝真实 architecture.db 到 tmp，测试结束后删除"""
     # 真实 DB / 归档脚本位于 release-prep worktree，本地缺失时跳过而非报错
     if not os.path.exists(REAL_DB) or not os.path.exists(ARCHIVE_SCRIPT):
-        pytest.skip(f"release-prep 真实归档环境不存在: {REAL_DB}")
+        pytest.skip(reason=f"缺环境：release-prep 真实归档 DB/脚本不在本地（{REAL_DB}），需在 release-prep worktree 运行")
     tmp_dir = tempfile.mkdtemp(prefix="e2e_archive_")
     tmp_db = os.path.join(tmp_dir, "architecture.db")
     shutil.copy2(REAL_DB, tmp_db)

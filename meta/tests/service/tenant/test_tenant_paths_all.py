@@ -588,7 +588,7 @@ def test_no_file_regression_or_new_offender():
 def test_refresh_file_snapshot_only_lowers():
     """显式刷新快照：只允许下降；新文件的绕过不允许写进快照。"""
     if os.environ.get(SNAPSHOT_UPDATE_ENV) != "1":
-        pytest.skip(f"仅在 {SNAPSHOT_UPDATE_ENV}=1 时刷新快照")
+        pytest.skip(reason=f"缺前提：未设置 {SNAPSHOT_UPDATE_ENV}=1，快照刷新入口需显式开启（防误改棘轮基线）")
     base = _load_snapshot()
     bootstrap = not SNAPSHOT_PATH.exists()   # 首次生成：没有旧快照可棘轮
     current = _per_file_counts()

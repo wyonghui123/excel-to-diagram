@@ -35,7 +35,7 @@ _SCHEMAS_DIR = os.path.join(
 def _load_menus():
     db_path = get_meta_db_path()
     if not os.path.exists(db_path):
-        pytest.skip('architecture.db 不存在: %s' % db_path)
+        pytest.skip(reason='缺环境：architecture.db 不存在 %s（需先生成本地架构库）' % db_path)
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     try:

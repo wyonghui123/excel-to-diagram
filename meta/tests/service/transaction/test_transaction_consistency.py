@@ -443,7 +443,7 @@ class TestProductVersionBatchAtomicity:
         if product_resp.status_code not in [200, 201] or not (
             product_resp.json.get('success') if product_resp.json else False
         ):
-            pytest.skip(f"无法创建测试产品 (status={product_resp.status_code}, body={product_resp.data[:200]!r})")
+            pytest.skip(reason=f"前置失败：无法创建测试产品 status={product_resp.status_code}, body={product_resp.data[:200]!r}")
 
         product_data = product_resp.json.get('data', {}) if product_resp.json else {}
         product_id = product_data.get('created', [None])[0]

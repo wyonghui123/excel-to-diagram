@@ -74,7 +74,7 @@ class TestAuditInterceptorUnified:
         )
 
         if response.status_code not in [200, 201, 400, 401, 500]:
-            pytest.skip(f"用户创建 API 不可用: {response.status_code}")
+            pytest.skip(reason=f"缺环境：用户创建 API 不可用，status={response.status_code}（服务端未就绪或鉴权失败）")
 
         data = response.get_json()
         if not data or not data.get('success'):
@@ -109,7 +109,7 @@ class TestAuditInterceptorUnified:
         )
 
         if response.status_code not in [200, 201, 400, 401, 500]:
-            pytest.skip(f"用户创建 API 不可用: {response.status_code}")
+            pytest.skip(reason=f"缺环境：用户创建 API 不可用，status={response.status_code}（服务端未就绪或鉴权失败）")
 
         data = response.get_json()
         if not data or not data.get('success'):
@@ -169,7 +169,7 @@ class TestAuditInterceptorUnified:
         )
 
         if response.status_code not in [200, 201, 400, 401, 500]:
-            pytest.skip(f"用户创建 API 不可用: {response.status_code}")
+            pytest.skip(reason=f"缺环境：用户创建 API 不可用，status={response.status_code}（服务端未就绪或鉴权失败）")
 
         data = response.get_json()
         if not data or not data.get('success'):
@@ -211,7 +211,7 @@ class TestAuditInterceptorUnified:
         )
 
         if response.status_code not in [200, 201, 400, 401, 500]:
-            pytest.skip(f"角色创建 API 不可用: {response.status_code}")
+            pytest.skip(reason=f"缺环境：角色创建 API 不可用，status={response.status_code}（服务端未就绪或鉴权失败）")
 
         data = response.get_json()
         if not data or not data.get('success'):
@@ -241,7 +241,7 @@ class TestAuditInterceptorUnified:
         )
 
         if response.status_code not in [200, 201, 400, 401, 500]:
-            pytest.skip(f"角色创建 API 不可用: {response.status_code}")
+            pytest.skip(reason=f"缺环境：角色创建 API 不可用，status={response.status_code}（服务端未就绪或鉴权失败）")
 
         data = response.get_json()
         if not data or not data.get('success'):
@@ -278,7 +278,7 @@ class TestAuditInterceptorUnified:
         )
 
         if response.status_code not in [200, 201, 400, 401, 500]:
-            pytest.skip(f"角色创建 API 不可用: {response.status_code}")
+            pytest.skip(reason=f"缺环境：角色创建 API 不可用，status={response.status_code}（服务端未就绪或鉴权失败）")
 
         data = response.get_json()
         if not data or not data.get('success'):
@@ -322,7 +322,7 @@ class TestAuditInterceptorUnified:
         )
 
         if response.status_code not in [200, 201, 400, 401, 500]:
-            pytest.skip(f"枚举类型创建 API 不可用: {response.status_code}")
+            pytest.skip(reason=f"缺环境：枚举类型创建 API 不可用，status={response.status_code}（服务端未就绪或鉴权失败）")
 
         data = response.get_json()
         if not data or not data.get('success'):
@@ -354,7 +354,7 @@ class TestAuditInterceptorUnified:
         )
 
         if response.status_code not in [200, 201, 400, 401, 500]:
-            pytest.skip(f"枚举类型创建 API 不可用: {response.status_code}")
+            pytest.skip(reason=f"缺环境：枚举类型创建 API 不可用，status={response.status_code}（服务端未就绪或鉴权失败）")
 
         data = response.get_json()
         if not data or not data.get('success'):
@@ -393,7 +393,7 @@ class TestAuditInterceptorUnified:
         )
 
         if response.status_code not in [200, 201, 400, 401, 500]:
-            pytest.skip(f"枚举类型创建 API 不可用: {response.status_code}")
+            pytest.skip(reason=f"缺环境：枚举类型创建 API 不可用，status={response.status_code}（服务端未就绪或鉴权失败）")
 
         data = response.get_json()
         if not data or not data.get('success'):
@@ -429,7 +429,7 @@ class TestAuditInterceptorUnified:
         )
 
         if response.status_code not in [200, 401, 500]:
-            pytest.skip(f"用户组查询 API 不可用: {response.status_code}")
+            pytest.skip(reason=f"缺环境：用户组查询 API 不可用，status={response.status_code}（服务端未就绪或鉴权失败）")
 
         data = response.get_json()
         if not data or not data.get('success'):
@@ -497,7 +497,7 @@ class TestAuditInterceptorUnified:
         )
 
         if response.status_code not in [200, 201, 400, 401, 500]:
-            pytest.skip(f"用户创建 API 不可用: {response.status_code}")
+            pytest.skip(reason=f"缺环境：用户创建 API 不可用，status={response.status_code}（服务端未就绪或鉴权失败）")
 
         data = response.get_json()
         if not data or not data.get('success'):
@@ -545,7 +545,7 @@ class TestAuditInterceptorUnified:
         )
 
         if response.status_code not in [200, 201, 400, 401, 500]:
-            pytest.skip(f"用户创建 API 不可用: {response.status_code}")
+            pytest.skip(reason=f"缺环境：用户创建 API 不可用，status={response.status_code}（服务端未就绪或鉴权失败）")
 
         data = response.get_json()
         if not data or not data.get('success'):

@@ -166,4 +166,4 @@ class TestGenerateBoCrudPaths:
             assert 'info' in spec
         else:
             # 服务未启动时，skip
-            pytest.skip(f"Server returned {resp.status_code}")
+            pytest.skip(reason=f"缺环境：服务端返回 {resp.status_code}（BO openapi 服务未启动）")

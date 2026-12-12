@@ -807,7 +807,7 @@ def _create_permission_unified(svc, code, name):
     # 检查 code 是否符合 resource_type:action_code 格式
     if ac != action_code:
         # code 不是标准 action 格式，跳过
-        pytest.skip(f"Code {code} doesn't match standard action format")
+        pytest.skip(reason=f"缺前提：code {code} 不符合标准 action 格式（{ac} 无法解析），跳过统一创建")
     return svc.create_permission_unified(
         resource_type=rt,
         action_code=ac,

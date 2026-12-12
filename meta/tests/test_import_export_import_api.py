@@ -857,7 +857,7 @@ class TestExportImportRoundTrip:
             if not found:
                 # 已实测：导入返回 success 且无 domain 错误，但库中该行 name 未更新，
                 # 属既有 round-trip 验证缺口（待产品侧确认 upsert 行为），先显式 skip 而非静默通过
-                pytest.skip(f"导入成功但库中未更新名称 {updated_name}")
+                pytest.skip(reason=f"已知缺陷：导入返回成功但库中名称未更新为 {updated_name}（upsert 行为待产品确认）")
             print("[PASS] Round-trip: export → modify → import → verify domain name updated")
 
         finally:
@@ -945,7 +945,7 @@ class TestExportImportRoundTrip:
             if not found:
                 # 已实测：导入返回 success 且 domain_success>0，但库中未出现新编码，
                 # 属既有 round-trip 验证缺口（待产品侧确认新增行为），先显式 skip 而非静默通过
-                pytest.skip(f"导入成功但库中未创建 domain {new_code}")
+                pytest.skip(reason=f"已知缺陷：导入返回成功但库中未创建 domain {new_code}（新增行为待产品确认）")
             print(f"[PASS] Round-trip: export → add row → import → verify new domain '{new_code}' created")
 
         finally:
@@ -1018,7 +1018,7 @@ def annotation_export_wb(admin_headers):
         headers=admin_headers,
     )
     if resp.status_code != 200:
-        pytest.skip(f"导出失败（HTTP {resp.status_code}），跳过")
+        pytest.skip(reason=f"缺环境：导出接口返回 HTTP {resp.status_code}（需 3010 后端与可导出数据）")
     data = json.loads(resp.data)
     if not data.get('success'):
         pytest.skip("导出失败，跳过")

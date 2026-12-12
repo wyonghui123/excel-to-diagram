@@ -104,7 +104,7 @@ class TestDeclaredFkLandsInDb:
     @staticmethod
     def _conn():
         if not os.path.exists(_REAL_DB):
-            pytest.skip(f'真实 DB 不存在: {_REAL_DB}')
+            pytest.skip(reason=f'缺环境：真实 DB 不存在 {_REAL_DB}（需先构建本地架构库）')
         return sqlite3.connect(f'file:{_REAL_DB}?mode=ro', uri=True)
 
     def test_no_declared_fk_missing_in_db(self):

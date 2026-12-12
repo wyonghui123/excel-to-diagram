@@ -78,19 +78,19 @@ class TestWriteScopeInterceptorE2E:
     def test_admin_can_update_product(self):
         """[v2.1] admin 走 step 1 跳过, 写操作不受限"""
         if not _check_server():
-            pytest.skip(f'ENV: BO Action 测试需 server 在 {BASE_HOST}:{BASE_PORT} 跑')
+            pytest.skip(reason=f'缺环境：BO Action 测试需 server 在 {BASE_HOST}:{BASE_PORT} 运行')
 
         # 直接获取 cookie (不依赖 fixture)
         from admin_token import get_admin_cookie
         try:
             cookie = get_admin_cookie()
         except Exception as e:
-            pytest.skip(f'ENV: admin cookie 获取失败: {e}')
+            pytest.skip(reason=f'缺环境：admin cookie 获取失败（dev-login 不可用）: {e}')
 
         # 先查 product 1 的 id (实际有)
         status, list_data = call_action('product.list', {'page_size': 1}, cookie=cookie)
         if status != 200 or not list_data.get('success'):
-            pytest.skip(f'无法 list product: {list_data}')
+            pytest.skip(reason=f'前置失败：BO action product.list 不可用: {list_data}')
 
         items = list_data.get('data', {}).get('items', [])
         if not items:
@@ -109,17 +109,17 @@ class TestWriteScopeInterceptorE2E:
     def test_diagnostics_endpoint_includes_write_scope(self):
         """[v2.1] /_diagnostics 端点应包含 write_scope_warnings 字段"""
         if not _check_server():
-            pytest.skip(f'ENV: BO Action 测试需 server 在 {BASE_HOST}:{BASE_PORT} 跑')
+            pytest.skip(reason=f'缺环境：BO Action 测试需 server 在 {BASE_HOST}:{BASE_PORT} 运行')
 
         from admin_token import get_admin_cookie
         try:
             cookie = get_admin_cookie()
         except Exception as e:
-            pytest.skip(f'ENV: admin cookie 获取失败: {e}')
+            pytest.skip(reason=f'缺环境：admin cookie 获取失败（dev-login 不可用）: {e}')
 
         status, data = get_diagnostics(cookie)
         if status != 200:
-            pytest.skip(f'/_diagnostics 不通: {data}')
+            pytest.skip(reason=f'前置失败：/_diagnostics 端点不通: {data}')
 
         # [v2.1] interceptor_warnings 字段应存在
         diag = data.get('data', {})
@@ -136,13 +136,13 @@ class TestWriteScopeInterceptorE2E:
     def test_no_regression_on_audit_log(self):
         """[v2.1] 不破坏现有 audit_log 功能 (regression)"""
         if not _check_server():
-            pytest.skip(f'ENV: BO Action 测试需 server 在 {BASE_HOST}:{BASE_PORT} 跑')
+            pytest.skip(reason=f'缺环境：BO Action 测试需 server 在 {BASE_HOST}:{BASE_PORT} 运行')
 
         from admin_token import get_admin_cookie
         try:
             cookie = get_admin_cookie()
         except Exception as e:
-            pytest.skip(f'ENV: admin cookie 获取失败: {e}')
+            pytest.skip(reason=f'缺环境：admin cookie 获取失败（dev-login 不可用）: {e}')
 
         # audit_log 端点 - admin 应通
         status, data = call_action('audit_log.list', {'page_size': 1}, cookie=cookie)

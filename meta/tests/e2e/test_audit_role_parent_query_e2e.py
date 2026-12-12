@@ -53,17 +53,17 @@ def _server_check():
 def admin_session():
     """admin cookie 鉴权 session (跟 test_relationship_scope_type 保持一致)"""
     if not _server_check():
-        pytest.skip(f"Backend server not reachable at {BASE_URL}")
+        pytest.skip(reason=f"缺环境：{BASE_URL} 无后端服务（需本地 3010 端口 backend）")
     s = requests.Session()
     r = s.get(f'{BASE_URL}/api/v1/auth/dev-login?username=admin')
     if r.status_code != 200:
-        pytest.skip(f"dev-login failed, status={r.status_code}: {r.text[:200]}")
+        pytest.skip(reason=f"缺环境：dev-login 未通过 status={r.status_code}: {r.text[:200]}")
     # 验证 cookie 真的能访问受保护 API
     r = s.get(f'{BASE_URL}/api/v1/permission-sets?page=1&page_size=1')
     if r.status_code not in (200, 401, 403):
-        pytest.skip(f"Cookie invalid, status={r.status_code}")
+        pytest.skip(reason=f"缺环境：dev-login cookie 无法访问受保护 API（status={r.status_code}）")
     if r.status_code == 401:
-        pytest.skip(f"Cookie rejected (401) — server may need restart")
+        pytest.skip(reason="缺环境：dev-login cookie 被拒 401，服务端可能需重启")
     return s
 
 
@@ -131,12 +131,12 @@ def _create_role(session, code=None, name=None) -> int:
         'is_system': False,
     })
     if r.status_code not in (200, 201):
-        pytest.skip(f"Cannot create test permission_set: {r.status_code} {r.text[:200]}")
+        pytest.skip(reason=f"前置失败：创建测试 permission_set 失败 status={r.status_code} {r.text[:200]}")
     data = r.json()
     assert data.get('success') is True, f"create permission_set failed: {data}"
     permission_set_id = data.get('data', {}).get('id')
     if not permission_set_id:
-        pytest.skip(f"create permission_set returned no id: {data}")
+        pytest.skip(reason=f"前置失败：创建 permission_set 未返回 id，body={data}")
     return int(permission_set_id)
 
 
@@ -335,14 +335,14 @@ class TestProductVersionSelfLogsE2E:
             'description': 'Created by test_audit_role_parent_query_e2e',
         })
         if r.status_code not in (200, 201):
-            pytest.skip(f"Cannot create product via v2: {r.status_code} {r.text[:200]}")
+            pytest.skip(reason=f"缺环境：BO v2 创建 product 接口不可用 status={r.status_code} {r.text[:200]}")
         data = r.json()
         if not data.get('success'):
             # 业务校验失败, 跳过 (测试用 code 可能不满足唯一约束等)
-            pytest.skip(f"create product not success: {data.get('message')}")
+            pytest.skip(reason=f"前置失败：BO v2 创建 product 返回失败：{data.get('message')}")
         pid = data.get('data', {}).get('id') or data.get('id')
         if not pid:
-            pytest.skip(f"create product returned no id: {data}")
+            pytest.skip(reason=f"前置失败：创建 product 未返回 id，body={data}")
         return int(pid)
 
     def _create_version(self, session, product_id) -> int:
@@ -353,13 +353,13 @@ class TestProductVersionSelfLogsE2E:
             'product_id': product_id,
         })
         if r.status_code not in (200, 201):
-            pytest.skip(f"Cannot create version via v2: {r.status_code} {r.text[:200]}")
+            pytest.skip(reason=f"缺环境：BO v2 创建 version 接口不可用 status={r.status_code} {r.text[:200]}")
         data = r.json()
         if not data.get('success'):
-            pytest.skip(f"create version not success: {data.get('message')}")
+            pytest.skip(reason=f"前置失败：BO v2 创建 version 返回失败：{data.get('message')}")
         vid = data.get('data', {}).get('id') or data.get('id')
         if not vid:
-            pytest.skip(f"create version returned no id: {data}")
+            pytest.skip(reason=f"前置失败：创建 version 未返回 id，body={data}")
         return int(vid)
 
     def test_product_create_produces_self_log(self, admin_session):

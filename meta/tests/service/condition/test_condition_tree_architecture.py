@@ -247,6 +247,6 @@ class TestConditionTreeArchitecture:
             
             if parent_domain_id not in returned_ids:
                 pytest.skip(
-                    f"层级追溯未生效: 父领域{parent_domain_id}不在结果中 "
-                    f"(HierarchyFilterService sub_domain→domain 向上追溯缺口, 待修复)"
+                    reason=f"已知缺陷：层级追溯未生效，父领域{parent_domain_id}不在结果中"
+                           f"(HierarchyFilterService sub_domain→domain 向上追溯缺口，待修复)"
                 )

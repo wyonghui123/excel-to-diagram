@@ -42,7 +42,7 @@ def _dev_login():
     r = s.post(f'{BASE_URL}/api/v2/auth/dev-login', json={'username': 'admin'}, timeout=10)
     if r.status_code == 200:
         return s
-    pytest.skip(f"dev-login failed: {r.status_code} {r.text[:200]}")
+    pytest.skip(reason=f"缺环境：dev-login 失败 status={r.status_code} {r.text[:200]}（需 3010 后端）")
 
 
 @skipif_no_server

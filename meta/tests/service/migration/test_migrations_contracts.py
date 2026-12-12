@@ -346,7 +346,7 @@ def _clone_cso(tmp_path: Path) -> Path:
     dst = tmp_path / 'cso.db'
     missing = clone_schema(REAL_DB, dst, (TABLE,))
     if missing:
-        pytest.skip(f'开发库缺表 {missing}, 跳过迁移测试')
+        pytest.skip(reason=f'缺前提：开发库缺表 {missing}（需先迁移到基线版本）')
     return dst
 
 

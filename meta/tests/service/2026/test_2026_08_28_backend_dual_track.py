@@ -20,7 +20,7 @@ def temp_db():
     """复制 architecture.db 到临时 DB, 测试用"""
     src = 'meta/architecture.db'
     if not os.path.exists(src):
-        pytest.skip(f'{src} not found')
+        pytest.skip(reason=f'缺前提：{src} 不存在（需先生成本地架构库）')
 
     fd, path = tempfile.mkstemp(suffix='.db')
     os.close(fd)

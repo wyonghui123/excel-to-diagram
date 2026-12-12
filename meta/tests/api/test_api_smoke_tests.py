@@ -231,7 +231,7 @@ class TestAPISmokeTests:
             else:
                 pytest.skip("无法创建或查找测试用户，跳过此测试")
         else:
-            pytest.skip(f"用户创建返回意外状态码 {create_status}，跳过此测试")
+            pytest.skip(reason=f"缺环境：用户创建返回意外状态码 {create_status}（后端未就绪或接口变更）")
 
         delete_response = requests.delete(
             f'{BASE_URL}/api/v2/bo/users/{user_id}',
@@ -240,7 +240,7 @@ class TestAPISmokeTests:
         )
 
         if delete_response.status_code == 404:
-            pytest.skip(f"用户 {user_id} 不存在，可能已被删除或未创建成功")
+            pytest.skip(reason=f"缺前提：用户 {user_id} 不存在，可能已被删除或未创建成功")
 
         assert delete_response.status_code == 200, \
             f"删除用户应该返回 200，实际返回 {delete_response.status_code}: {delete_response.text}"

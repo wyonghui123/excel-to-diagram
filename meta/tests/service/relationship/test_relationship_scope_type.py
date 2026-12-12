@@ -65,7 +65,7 @@ def admin_session():
     # 验证 cookie 有效
     r = session.get(f'{BASE_URL}/api/v1/relationships?pageSize=1')
     if r.status_code != 200:
-        pytest.skip(f"Cookie invalid, status={r.status_code}: {r.text[:200]}")
+        pytest.skip(reason=f"缺环境：cookie 无法访问 relationships API status={r.status_code}: {r.text[:200]}")
     return session
 
 

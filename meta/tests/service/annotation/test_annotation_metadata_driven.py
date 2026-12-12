@@ -298,7 +298,7 @@ class TestAnnotationMetadataDriven:
         created_data = json.loads(created.data)
         annotation_id = created_data.get('data', {}).get('id')
         if annotation_id is None:
-            pytest.skip(f"无法创建测试备注: {created_data}")
+            pytest.skip(reason=f"前置失败：无法创建测试备注: {created_data}")
         shared_annotations.append(annotation_id)
         
         response = api_client.put(
@@ -380,7 +380,7 @@ class TestAnnotationMetadataDriven:
             if created_id is not None:
                 shared_annotations.append(created_id)
         if len(shared_annotations) < 2:
-            pytest.skip(f"无法创建足够的测试备注: {shared_annotations}")
+            pytest.skip(reason=f"前置失败：无法创建不少于 2 条测试备注: {shared_annotations}")
 
         annotation_id = shared_annotations.pop()
         response = api_client.delete(
@@ -395,7 +395,7 @@ class TestAnnotationMetadataDriven:
             pytest.fail('response is not JSON')
         # 删除失败时 (如内部 AttributeError) 跳过后续断言
         if not data.get('success', False):
-            pytest.skip(f"delete annotation failed (likely internal error): {data.get('message', '')}")
+            pytest.skip(reason=f"已知缺陷：删除备注接口内部报错（AttributeError），待修后再断言: {data.get('message', '')}")
 
         response = api_client.get(
             f'/api/v1/annotations/{annotation_id}',
@@ -432,7 +432,7 @@ class TestAnnotationMetadataDriven:
         test_annotation_id = data.get('data', {}).get('id')
         
         if test_annotation_id is None:
-            pytest.skip(f"无法创建测试备注，response: {data}")
+            pytest.skip(reason=f"前置失败：无法创建测试备注，response: {data}")
         
         response = api_client.get(
             f'/api/v1/annotations/{test_annotation_id}',

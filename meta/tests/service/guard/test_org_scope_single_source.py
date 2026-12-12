@@ -190,7 +190,7 @@ class TestGuardImplementationDelegates:
     def test_no_cross_domain_transfer_guard_import(self, module):
         path = SERVICES_DIR / module
         if not path.exists():
-            pytest.skip('%s 不存在' % module)
+            pytest.skip(reason='缺前提：%s 不存在（模块清单过期或已重命名）' % module)
         tree = ast.parse(path.read_text(encoding='utf-8', errors='ignore'))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom):

@@ -333,7 +333,7 @@ class TestHttpCreateBoUser:
         """快速检查 admin 认证是否可用（v1 by-id 已 sunset，探针走 v2 BO）"""
         resp = client.get('/api/v2/bo/user/1', headers=headers)
         if resp.status_code in (401, 403, 500):
-            pytest.skip(f"admin auth 不可用 (status={resp.status_code}), skip e2e")
+            pytest.skip(reason=f"缺环境：admin 鉴权不可用 status={resp.status_code}（需 3010 后端 dev-login）")
         return resp.status_code
 
     # ── P0-3: BO API 端到端 - 携带 must_change_password 不再 400 ──────

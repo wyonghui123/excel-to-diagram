@@ -92,7 +92,7 @@ def test_table_name_declared(meta_object_id, meta_registry):
     """持久化对象必须有 table_name"""
     obj = meta_registry.get(meta_object_id)
     if not obj:
-        pytest.skip(f"Object '{meta_object_id}' not in registry")
+        pytest.skip(reason=f"缺前提：对象 '{meta_object_id}' 不在 YAML 元模型注册表（该 yaml 未注册此 object）")
     if not getattr(obj, "persistent", True):
         pytest.skip("Non-persistent object")
     assert getattr(obj, "table_name", ""), (
@@ -104,7 +104,7 @@ def test_has_at_least_one_field(meta_object_id, meta_registry):
     """任何业务对象至少有 1 个字段"""
     obj = meta_registry.get(meta_object_id)
     if not obj:
-        pytest.skip(f"Object '{meta_object_id}' not in registry")
+        pytest.skip(reason=f"缺前提：对象 '{meta_object_id}' 不在 YAML 元模型注册表（该 yaml 未注册此 object）")
     assert len(obj.fields) >= 1, (
         f"Object '{meta_object_id}' has no fields"
     )
@@ -114,7 +114,7 @@ def test_field_ids_unique(meta_object_id, meta_registry):
     """对象内所有字段 id 必须唯一"""
     obj = meta_registry.get(meta_object_id)
     if not obj:
-        pytest.skip(f"Object '{meta_object_id}' not in registry")
+        pytest.skip(reason=f"缺前提：对象 '{meta_object_id}' 不在 YAML 元模型注册表（该 yaml 未注册此 object）")
     ids = [f.id for f in obj.fields]
     duplicates = [i for i in ids if ids.count(i) > 1]
     assert not duplicates, (
@@ -126,7 +126,7 @@ def test_db_columns_unique(meta_object_id, meta_registry):
     """所有持久化字段的 db_column 必须唯一"""
     obj = meta_registry.get(meta_object_id)
     if not obj:
-        pytest.skip(f"Object '{meta_object_id}' not in registry")
+        pytest.skip(reason=f"缺前提：对象 '{meta_object_id}' 不在 YAML 元模型注册表（该 yaml 未注册此 object）")
     cols = [f.db_column for f in obj.fields if getattr(f, "db_column", None)]
     duplicates = [c for c in cols if cols.count(c) > 1]
     assert not duplicates, (
@@ -138,7 +138,7 @@ def test_persistent_fields_have_db_column(meta_object_id, meta_registry):
     """所有 storage=STORED 的字段必须有 db_column"""
     obj = meta_registry.get(meta_object_id)
     if not obj:
-        pytest.skip(f"Object '{meta_object_id}' not in registry")
+        pytest.skip(reason=f"缺前提：对象 '{meta_object_id}' 不在 YAML 元模型注册表（该 yaml 未注册此 object）")
     bad = []
     for f in obj.fields:
         storage_val = getattr(getattr(f, "storage", None), "value", "stored")
@@ -184,7 +184,8 @@ def test_unique_fields_match_index(meta_registry):
             f"{oid}:{','.join(fids)}" for oid, fids in sorted(offenders.items())
         )
         pytest.skip(
-            f"{len(offenders)} 个对象的 unique 字段未在 indexes 声明 (informational): {detail}"
+            reason=f"已知缺陷：{len(offenders)} 个对象的 unique 字段未在 indexes 声明"
+                   f"（检查项仅 informational，未纳入阻断）: {detail}"
         )
 
 

@@ -137,7 +137,7 @@ class TestBoDensityExclusion:
         wb = load_wb(file_path, read_only=True)
         if sheet_name not in wb.sheetnames:
             wb.close()
-            pytest.skip(f"Sheet '{sheet_name}' not found in workbook")
+            pytest.skip(reason=f"缺前提：导出文件无 '{sheet_name}' 工作表（导出结构变化或场景未触发）")
         ws = wb[sheet_name]
         headers = [c.value for c in ws[1] if c.value]
         wb.close()
@@ -444,7 +444,7 @@ class TestAnnotationEnumLabelExport:
                          if r and len(r) > type_col_idx and r[type_col_idx]]
 
             if not type_values:
-                pytest.skip(f"类型列 '{type_col_name}' 无数据")
+                pytest.skip(reason=f"缺前提：类型列 '{type_col_name}' 无数据（当前数据集没有非空类型值）")
 
             # 验证：至少一个值包含" - "（说明 enum label 被解析）
             has_label_format = any(' - ' in v for v in type_values)
@@ -484,7 +484,7 @@ class TestAnnotationEnumLabelExport:
                          if r and len(r) > cat_col_idx and r[cat_col_idx]]
 
             if not cat_values:
-                pytest.skip(f"分类列 '{cat_col_name}' 无数据")
+                pytest.skip(reason=f"缺前提：分类列 '{cat_col_name}' 无数据（当前数据集没有非空分类值）")
 
             has_label_format = any(' - ' in v for v in cat_values)
             assert has_label_format, (

@@ -169,7 +169,7 @@ class TestV2BOAuditLogListEnrichment:
         # v2 BO /audit_log 列表可能 200 或 404 (BO framework 拒绝读 persistent:false 对象)
         # 关键: 如果 200, items 必须 enrich
         if resp.status_code != 200:
-            pytest.skip(f"v2 BO /audit_log 列表返回 {resp.status_code} (可能 BO framework 未注册), 跳过")
+            pytest.skip(reason=f"缺环境：v2 BO /audit_log 返回 {resp.status_code}（BO framework 可能未注册该 BO）")
         body = resp.get_json()
         items = (body.get("data") or {}).get("items") or []
         if not items:

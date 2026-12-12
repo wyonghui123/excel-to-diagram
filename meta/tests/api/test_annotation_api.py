@@ -439,7 +439,7 @@ class TestAnnotationAPI:
             pytest.fail('response is not JSON')
         # 删除失败时 (如内部 AttributeError) 跳过后续断言
         if not data.get('success', False):
-            pytest.skip(f"delete annotation failed (likely internal error): {data.get('message', '')}")
+            pytest.skip(reason=f"已知缺陷：删除备注接口内部报错（AttributeError），待修后再断言: {data.get('message', '')}")
 
         response = api_client.get(
             f'/api/v1/annotations/{annotation_id}',

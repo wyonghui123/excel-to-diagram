@@ -69,7 +69,7 @@ class TestMetadataCompleteness:
                 error_msg = "以下对象缺少CRUD actions:\n"
                 for obj_id, missing in missing_actions_map.items():
                     error_msg += f"  - {obj_id}: 缺少 {', '.join(missing)}\n"
-                pytest.skip(error_msg)
+                pytest.skip(reason="已知缺陷：部分 BO 缺 action 声明（待补齐），明细：\n" + error_msg)
         except Exception as e:
             pytest.fail(f"Metadata completeness check skipped: {e}")
 

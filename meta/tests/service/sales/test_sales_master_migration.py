@@ -92,7 +92,7 @@ def _clone(tmp_path: Path, cfg) -> Path:
     dst = tmp_path / cfg['db_name']
     missing = clone_schema(REAL_DB, dst, _tables(cfg))
     if missing:
-        pytest.skip(f'开发库缺表 {missing}, 跳过迁移测试')
+        pytest.skip(reason=f'缺前提：开发库缺表 {missing}（需先迁移到基线版本）')
     seed_row(dst, 'menus', menu_code=cfg['module'].PARENT_MENU,
              menu_name='主数据')
     return dst

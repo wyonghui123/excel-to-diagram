@@ -69,7 +69,7 @@ class TestDebugHooksV4:
         # 053e7ef V4.0.1: 简化 hooks_pre_tool_use.ps1, 加强 .ps1 违规检测
         hook_ps1 = DEBUG_DIR / 'hooks_pre_tool_use.ps1'
         if not hook_ps1.exists():
-            pytest.skip(f"{hook_ps1} not present (V4.0.1 hook file not found)")
+            pytest.skip(reason=f"缺环境：{hook_ps1} 不存在（V4.0.1 hook 文件未安装到 debug 目录）")
 
         content = hook_ps1.read_text(encoding='utf-8')
 
@@ -119,7 +119,7 @@ class TestDebugHooksV4:
         验证: .trae/debug/V4_CHANGES_NOTICE.md 存在, 含 V4.0 关键变更说明
         """
         if not V4_NOTICE.exists():
-            pytest.skip(f"{V4_NOTICE} not found (V4.0 notice not yet written)")
+            pytest.skip(reason=f"缺环境：{V4_NOTICE} 不存在（V4.0 notice 尚未落地）")
 
         content = V4_NOTICE.read_text(encoding='utf-8')
 
