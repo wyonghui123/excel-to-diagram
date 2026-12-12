@@ -471,6 +471,14 @@ ui_view_config:
         action: attendance_payroll_input.export
         visible_when: "status in ['DRAFT', 'READY']"
         confirm_message: "导出后批次只读，且同周期已关账汇总置为已导出，确定导出吗？"
+      - id: generate_benefits
+        label: 生成福利缴费
+        icon: plus
+        variant: default
+        permission: benefit_contribution:generate
+        action: attendance_payroll_input.generate_benefits
+        visible_when: "status in ['DRAFT', 'READY']"
+        confirm_message: "将按同周期生效参保生成福利缴费并镜像工资输入行（同周期幂等），继续吗？"
 
 category_config:
   create_permission: attendance_payroll_input:create
@@ -509,6 +517,29 @@ action_runtime:
     permission: attendance_payroll_input:export
     governance: audit
     idempotent: false
+    input_schema:
+      type: object
+      properties:
+        attendance_payroll_input_id:
+          type: integer
+        id:
+          type: integer
+    output_schema:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+        message:
+          type: string
+  - action_ref: attendance_payroll_input.generate_benefits
+    handler: meta.services.benefit_actions:generate_contributions_handler
+    description: 按批次同周期生效参保生成福利缴费，并镜像税前后工资输入行
+    reason: 需同事务解析薪资周期、幂等生成缴费并写工资行，通用 CRUD 无法表达
+    permission: benefit_contribution:generate
+    governance: audit
+    idempotent: true
     input_schema:
       type: object
       properties:
