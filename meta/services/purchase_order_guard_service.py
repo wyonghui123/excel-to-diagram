@@ -20,6 +20,7 @@ from meta.core.field_freeze import assert_unlocked, policies_for
 from meta.core.line_items import LineItems
 from meta.core.tenant_sql_guard import append_tenant_condition
 from meta.core.org_scope import has_org_function, legal_entity_of
+from meta.core.repository_support import table_exists
 from meta.core.service_guard_base import DomainGuardError, ServiceGuard
 from meta.core.state_machine_guard import check_declared_state_transition
 from meta.core.tolerance import ToleranceResolver
@@ -862,9 +863,7 @@ class PurchaseOrderGuardService(ServiceGuard):
         return rows[0] if rows else None
 
     def _table_exists(self, name: str) -> bool:
-        return bool(self._query(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name = ?",
-            [name]))
+        return table_exists(self.ds, name)
 
     # -- R-VI-54：billing 池消耗（供应商发票占用） ----------------------
     def _billing_consumed(self, schedule_ids: List[Any]) -> float:

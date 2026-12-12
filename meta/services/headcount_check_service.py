@@ -30,6 +30,7 @@ from meta.core.event_outbox import (
     build_dedupe_key,
     enqueue_event,
 )
+from meta.core.repository_support import table_exists
 from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.external_worker_account_service import (
@@ -112,13 +113,7 @@ def _active_assignments(ds, tenant_id: int, as_of: str) -> List[Dict[str, Any]]:
 
 
 def _table_exists(ds, table: str) -> bool:
-    try:
-        rows = ds.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
-            (table,)).fetchall()
-    except Exception:  # noqa: BLE001 - 探针失败视为不存在
-        return False
-    return bool(rows)
+    return table_exists(ds, table)
 
 
 def _has_column(ds, table: str, column: str) -> bool:

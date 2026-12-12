@@ -15,6 +15,7 @@ from typing import Any, Dict, Optional
 
 from meta.core.meta_repository import MetaRepository
 from meta.core.metadata_resolver import MetadataResolver
+from meta.core.repository_support import table_exists
 from meta.core.feature_flags import is_enabled
 from meta.core.inventory_errors import InventoryError
 from meta.core.guard_support import is_blank as _blank
@@ -203,11 +204,7 @@ class AssetTaskService:
         return int(rows[0]['n'] or 0) if rows else 0
 
     def _table_exists(self, name: str) -> bool:
-        try:
-            self.ds.query('SELECT 1 FROM %s WHERE 1 = 0' % name, [])
-        except Exception:  # noqa: BLE001 - 缺表按不存在
-            return False
-        return True
+        return table_exists(self.ds, name)
 
     def _column_exists(self, table: str, column: str) -> bool:
         try:

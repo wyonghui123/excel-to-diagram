@@ -53,7 +53,7 @@ from meta.core.task_kind_profile import (
     assert_doc_ref_allowed as _assert_doc_ref_allowed,
     parse_allowed_doc_ref_types,  # noqa: F401 - 保留模块级 API（实现已下沉 L0）
 )
-from meta.core.repository_support import column_exists
+from meta.core.repository_support import column_exists, table_exists
 from meta.core.rule_mode import read_mode
 from meta.core.rule_trace import trace_blocked, trace_code
 from meta.core.task_event_schema import record_task_event
@@ -3607,12 +3607,7 @@ class WorkExecutionService:
         return reversed_count
 
     def _table_exists(self, name: str) -> bool:
-        try:
-            return bool(self.ds.query(
-                "SELECT name FROM sqlite_master WHERE type = 'table' "
-                'AND name = ?', [name]))
-        except Exception:  # noqa: BLE001 - 精简夹具无 sqlite_master
-            return False
+        return table_exists(self.ds, name)
 
     def _column_exists(self, table: str, column: str) -> bool:
         return column_exists(self.ds, table, column)

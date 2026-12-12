@@ -16,6 +16,8 @@
 import logging
 from typing import Dict, Any
 
+from meta.core.repository_support import table_exists
+
 logger = logging.getLogger(__name__)
 
 
@@ -160,14 +162,7 @@ def migrate_all(ds) -> Dict[str, int]:
 
 def _table_exists(ds, table_name: str) -> bool:
     """检查表是否存在"""
-    try:
-        row = ds.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1",
-            [table_name]
-        ).fetchone()
-        return row is not None
-    except Exception:
-        return False
+    return table_exists(ds, table_name)
 
 
 def _count_migrated(ds, source_table: str) -> int:

@@ -10,7 +10,7 @@
 |---|---|---|---|
 | **B1** | 用户上下文包装 + 建单取 id 收口 | `core/action_kernel.created_id(result, error_cls, code, message=...)` | 25 处 `_set_user_context` 定义归零；4 处 `_created_id` 只留一行委托 |
 | **B2** | 守卫拦截器 `_effective_data` 合并（**只合 V1**） | `core/interceptors/base.py` 的 `Interceptor.effective_row(context)` | V1/V4 共 5 处逐字副本归零、18 个调用点改 `self.effective_row`；V2/V3 保留并登记原因 |
-| **B3** | 读行器采用率：`repository_support` 补 `table_exists` / `load_header` / `require_one` | `meta/core/repository_support.py` 扩 3 个函数 | `_table_exists` 15 处自实现 → 委托；A/B 簇读行器替换，异构建不并入 |
+| **B3** | 探针采用率：`repository_support` 补 `table_exists` | `meta/core/repository_support.table_exists(ds, table)` | 17 处自实现中 9 处同构 → 委托；`load_header` / `require_one` 不新增（证据见实施记录） |
 | **B4** | 数据访问原语 `core/data_access.py`（`query` / `rows` / `one` / `atomic`） | 新模块（P7 已登记的 `TenantScopedQuery` 的最小内核） | 11 处 `_scoped_query` + 4 处 `_atomic` 替换；租户双口径闸门仍 0 |
 | **B5** | 权限栈端口化（不断模块搬家） | `core/pdp/ports.py` 定义 Protocol，`app_builder` 注入 services 实现 | `meta/core` 内 `from meta.services.permission|dimension` = 0（现有 16 条边） |
 
@@ -55,6 +55,15 @@ P5–P7 已把四类主干副本（表名 / 租户谓词 / 错误类导入 / 金
 - 保留：V2（`configuration` / `item_structure` / `territory` 回传 `object_id`）/ V3（`consignment` 只回 data）语义不同，不并入。
 - 测试侧无引用（`meta/tests` 内 `_effective_data(` 匹配 0），无需改 patch 目标。
 - 验证：`compileall meta/services` + `meta/core/interceptors` 通过；11 个守卫相关测试文件 P=425 / F=3，3 个失败均与本批无关（`test_interceptor_policy_hit_...` 断言 `extra['pc_approval']`，但 `04429477` 审批内核收口后生产代码已无该键写入；`test_sales_order_line_all` 两条状态机用例断言 DB 种子，纯 Python 改动不涉及）。
+
+### B3 实施记录（2026-12-12）
+
+- 实测 `_table_exists` 共 **17 处**（非 15），形态四分：`DataSource.query + sqlite_master`（9）、原生连接/游标 `.execute`（3）、`SELECT 1 FROM`（2）、适配器 `ds.table_exists`（3），另有 2 处特殊（白名单旁路、fail-open）。
+- 新增 `repository_support.table_exists(ds, table)`：查 `sqlite_master`（`type IN ('table','view')`，表名**参数化**，替代原 `'SELECT 1 FROM %s'` 字符串拼接）；兼容 `.query`（数据源适配器）与 `.execute`（原生连接/游标）两类入参，探针失败返回 False。
+- 委托 9 处：`asset_task` / `production_reporting` / `customer_consignment` / `stock_segment` / `work_execution` / `purchase_order_guard` / `headcount_check` / `permission_migration` / `org_membership_projection`（各自保留方法壳，调用点零改动）。
+- 保留 8 处及原因：`invoice_pricing_adapter`（只用适配器 API，不持有 ds）、`pii_backfill`（探测失败 **fail-open=True**，与缺表语义相反）、`org_party_mirror`（**故意**绕过适配器白名单，注释已说明）、`location_resolver`（适配器优先，跨后端回落）、`customer_invoice/lookup_mixin`（PRAGMA + 双重探测）、`change_event_archive` / `skill_service`（原生游标且不吞异常，迁移期需大声失败）、`compliance_record_service`（经 `_tenant_scoped_one` 租户闸门）。
+- **不新增** `load_header` / `require_one`：10 处 `_load_header` 的 SELECT 列、租户谓词、缺失时行为（抛域错 / 回 None / 回 {}）各不相同，通用化必须拼接 SQL 片段，违反 `repository_support` 章程（「不拼接业务 SQL 片段」）；15 处 `_one` 中 6 处是游标版、4 处是同构 fail-open（可收敛，但需保留 except+warning，净收益 ≤2 行/处），留作 P9 候选。
+- 验证：`compileall meta/services` + `meta/core` 通过；10 个受影响测试文件 P=199 / F=5 + work_execution P=31 / F=10，失败全部为 `sqlite3.OperationalError: no such column`（DB 快照漂移）与 `INV_NEGATIVE_STOCK` 库存种子缺失，**回退本批改动后失败数不变**（对照实验）；`test_layering_contract` 的 3 条 L3↔L4 新边来自 `83116745 feat(fulfillment)`，与本批无关（本批新增 import 仅 9 行 `meta.core.repository_support`）。
 
 ## 4. B4 设计要点（数据访问原语）
 

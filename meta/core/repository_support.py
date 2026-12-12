@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""行读写骨架 —— 按 id 取行 / 按外键取子行 / 列存在性。
+"""行读写骨架 —— 按 id 取行 / 按外键取子行 / 列与表存在性。
 
 口径（Spec FR-003）:
 - core 不定义业务异常与错误码：异常类型、字段名、规则码由调用方注入。
@@ -58,4 +58,20 @@ def column_exists(data_source, table: str, column: str) -> bool:
     return False
 
 
-__all__ = ['require_row', 'load_children', 'column_exists']
+def table_exists(data_source, table: str) -> bool:
+    """表或视图是否存在；表缺失 / 库不可读 / 精简夹具无 `sqlite_master` 时 False。
+
+    查 `sqlite_master`（表名参数化，不做字符串拼接）；兼容两类入参：
+    带 `.query` 的数据源适配器，与原生 sqlite 连接 / 游标（`.execute`）。
+    """
+    sql = ("SELECT name FROM sqlite_master "
+           "WHERE type IN ('table', 'view') AND name = ?")
+    try:
+        if hasattr(data_source, 'query'):
+            return bool(data_source.query(sql, [table]))
+        return bool(data_source.execute(sql, [table]).fetchall())
+    except Exception:  # noqa: BLE001 - 表不存在 / 精简夹具视为无该表
+        return False
+
+
+__all__ = ['require_row', 'load_children', 'column_exists', 'table_exists']

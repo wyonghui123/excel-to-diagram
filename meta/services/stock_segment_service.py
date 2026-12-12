@@ -23,6 +23,7 @@ from meta.core.stocking_type_policy import (
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.core.inventory_errors import InventoryError
 from meta.core.coercion import as_float, as_int, now_str
+from meta.core.repository_support import table_exists
 
 logger = logging.getLogger(__name__)
 
@@ -93,12 +94,7 @@ class StockSegmentService:
     # 元数据读取
     # ------------------------------------------------------------------
     def _table_exists(self, name: str) -> bool:
-        try:
-            return bool(self.ds.query(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
-                [name]))
-        except Exception:
-            return False
+        return table_exists(self.ds, name)
 
     def _scoped_query(self, table: str, sql: str,
                       params: Optional[list] = None):

@@ -25,6 +25,7 @@ from meta.core.document_lifecycle import (
     LifecycleHooks,
 )
 from meta.core.line_reader import load_lines
+from meta.core.repository_support import table_exists
 from meta.core.settlement_summary import build_summary
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.core.transition_service import TransitionConflict, TransitionService
@@ -121,13 +122,7 @@ class CustomerConsignmentService:
         return self.ds.query(sql, params)
 
     def _table_exists(self, table: str) -> bool:
-        try:
-            rows = self.ds.query(
-                "SELECT name FROM sqlite_master WHERE type IN ('table', 'view') "
-                'AND name = ?', [table])
-        except Exception:  # noqa: BLE001 - 库不可读按缺表处理
-            return False
-        return bool(rows)
+        return table_exists(self.ds, table)
 
     # ------------------------------------------------------------------
     # 读取

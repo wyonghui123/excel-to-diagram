@@ -32,6 +32,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from meta.core.repository_support import table_exists
 from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import tenant_condition
 
@@ -114,12 +115,8 @@ def _date_text(value: Any) -> Optional[str]:
 
 
 def _table_exists(ds: Any, table: str) -> bool:
-    """建表探针：PRAGMA table_info 在缺表时返回空集合，不抛错。"""
-    try:
-        rows = ds.execute(f'PRAGMA table_info({table})').fetchall()
-        return bool(rows)
-    except Exception:  # noqa: BLE001 - 旧库不支持时按缺表处理
-        return False
+    """建表探针：缺表 / 旧库不支持时按不存在处理。"""
+    return table_exists(ds, table)
 
 
 def _has_column(ds: Any, table: str, column: str) -> bool:

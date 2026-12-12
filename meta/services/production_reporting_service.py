@@ -21,6 +21,7 @@ from uuid import uuid4
 
 from meta.core.meta_repository import MetaRepository
 from meta.core.metadata_resolver import MetadataResolver
+from meta.core.repository_support import table_exists
 from meta.core.asset_rule_codes import (
     PRODUCTION_CONSUMPTION_OVER_TOLERANCE,
     PRODUCTION_DISPOSITION_REQUIRED,
@@ -1412,11 +1413,7 @@ class ProductionReportingService:
 
     # ------------------------------------------------------------------
     def _table_exists(self, name: str) -> bool:
-        try:
-            self.ds.query('SELECT 1 FROM %s WHERE 1 = 0' % name, [])
-        except Exception:  # noqa: BLE001
-            return False
-        return True
+        return table_exists(self.ds, name)
 
     def _column_exists(self, table: str, column: str) -> bool:
         try:
