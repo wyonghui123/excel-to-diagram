@@ -242,7 +242,26 @@ class TestCoercion:
         assert as_date(None) is None
         assert as_date('   ') is None
         assert as_date('abc') is None
+        # 只认 10 位 YYYY-MM-DD，8 位基本格式保持「不可解析」以对齐原 strptime 口径
+        assert as_date('20260102') is None
         assert as_date('abc', date(2000, 1, 1)) == date(2000, 1, 1)
+
+    def test_as_bool(self):
+        from meta.core.coercion import as_bool
+
+        assert as_bool(True) is True
+        assert as_bool(False) is False
+        # 字符串只认白名单，大小写与首尾空白不敏感
+        for truthy in ('1', 'true', 'TRUE', ' yes ', 'Y'):
+            assert as_bool(truthy) is True
+        for falsy in ('0', 'false', '', '  ', 'no', 'off', '2'):
+            assert as_bool(falsy) is False
+        # 非字符串走 bool()
+        assert as_bool(None) is False
+        assert as_bool(0) is False
+        assert as_bool(1) is True
+        assert as_bool([]) is False
+        assert as_bool([0]) is True
 
     def test_nearly_equal(self):
         from decimal import Decimal
