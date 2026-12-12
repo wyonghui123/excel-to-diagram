@@ -44,13 +44,13 @@ WARN = 'WARN'
 MECHANISMS = ('schema', 'seeds', 'db', 'subscriptions', 'actions', 'policy',
               'transitions', 'taxonomy', 'errors', 'repo_audit', 'raw_sql',
               'raw_write', 'table_const', 'inline_time', 'value_copy',
-              'tolerance', 'decimal_copy')
+              'tolerance', 'decimal_copy', 'numeric_guard')
 
 #: 不依赖运行库的静态检查项（--strict 发布闸门使用）
 _STATIC_MECHANISMS = ('schema', 'actions', 'policy', 'transitions', 'taxonomy',
                       'errors', 'repo_audit', 'raw_sql', 'raw_write',
                       'table_const', 'inline_time', 'value_copy', 'tolerance',
-                      'decimal_copy')
+                      'decimal_copy', 'numeric_guard')
 
 #: [P4-3] 存量问题基线：命中的 ERROR 降级为 WARN（只减不增）。
 #: 新增对象 / 新增条目不会命中基线，仍按 ERROR 阻断。
@@ -162,6 +162,21 @@ DECIMAL_COPY_ALLOWLIST = frozenset({
     'services/sourcing_service.py:_to_decimal',
     # 抽取文本口径：先剥千分位 / 货币符号 / 百分号再转 Decimal，不是纯归一
     'services/document_extraction/draft_service.py:_num',
+})
+
+
+#: [P4] 数值解析分支闸门：私有 helper 自建「Decimal 失败 → raise」
+NUMERIC_GUARD_DIRS = ('core', 'services')
+#: [P4] 唯一实现：解析失败抛域错误（带 code / rule / field_name，出口才能给 4xx）
+NUMERIC_GUARD_REFERENCE = 'meta.core.guard_support.as_decimal_or_raise'
+#: [P4] 参考实现自身不参与判定（本身就是唯一实现）
+NUMERIC_GUARD_SKIP_FILES = frozenset({'core/guard_support.py', 'core/coercion.py'})
+#: [P4] 保留项：判定口径不同，不在本闸门覆盖范围（迁移会改变既有语义）
+NUMERIC_GUARD_ALLOWLIST = frozenset({
+    # 按类型分派（bool / int / float / str），并区分「不支持的类型」文案
+    'services/allocation_service.py:_to_decimal',
+    # 错误消息固定带 `CODE: ` 前缀（RebateVolumeError 的 __str__ 契约）
+    'services/rebate_volume_service.py:_dec',
 })
 
 
@@ -1191,6 +1206,59 @@ def collect_decimal_copy(root: Optional[Path] = None) -> List[Dict[str, str]]:
     return issues
 
 
+def _own_decimal_parse(node) -> bool:
+    """函数内存在 `try: ... return Decimal(...)` 且 except 分支 raise。"""
+    for inner in ast.walk(node):
+        if not isinstance(inner, ast.Try) or not inner.body:
+            continue
+        last = inner.body[-1]
+        if not (isinstance(last, ast.Return)
+                and isinstance(last.value, ast.Call)
+                and _func_name(last.value) == 'Decimal'):
+            continue
+        if any(any(isinstance(stmt, ast.Raise) for stmt in ast.walk(handler))
+               for handler in inner.handlers):
+            return True
+    return False
+
+
+def collect_numeric_guard(root: Optional[Path] = None) -> List[Dict[str, str]]:
+    """[P4 2026-12-12] 数值解析分支闸门。
+
+    判定：`meta/{core,services}` 内函数存在 `try: ... return Decimal(...)`
+    且 except 分支 raise，即自建了一套「解析失败 → 抛错」实现。这类函数
+    抛出的错误往往没带登记码，出口只能回落 500，绕过了域错误信封。
+    唯一实现 = `meta.core.guard_support.as_decimal_or_raise`（参考实现自身不判定）。
+    保留项在 `NUMERIC_GUARD_ALLOWLIST`（判定口径不同，迁移会改变既有语义）。
+    """
+    base = Path(root) if root is not None else Path(__file__).resolve().parents[1]
+    issues: List[Dict[str, str]] = []
+    for dirname in NUMERIC_GUARD_DIRS:
+        for path in sorted((base / dirname).rglob('*.py')):
+            if '__pycache__' in path.parts or 'tests' in path.parts:
+                continue
+            rel = path.relative_to(base).as_posix()
+            if rel in NUMERIC_GUARD_SKIP_FILES:
+                continue
+            tree = _parse_module(path)
+            if tree is None:
+                continue
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.FunctionDef):
+                    continue
+                if '{0}:{1}'.format(rel, node.name) in NUMERIC_GUARD_ALLOWLIST:
+                    continue
+                if not _own_decimal_parse(node):
+                    continue
+                issues.append(_issue(
+                    'numeric_guard', ERROR, rel,
+                    '{0}@L{1}'.format(node.name, node.lineno),
+                    '私有数值解析分支（Decimal 解析失败后自建 raise）',
+                    '改用 {0}(value, error_cls=...)，错误码才能被出口登记'.format(
+                        NUMERIC_GUARD_REFERENCE)))
+    return issues
+
+
 def _tolerance_literal(node) -> Optional[str]:
     """提取容差字面量文本（支持 `1e-9` / `0.01` / `Decimal('0.005')`）。"""
     if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) \
@@ -1278,6 +1346,8 @@ def collect(mechanisms: Iterable[str] = MECHANISMS, *,
         issues.extend(collect_tolerance_const())
     if 'decimal_copy' in selected:
         issues.extend(collect_decimal_copy())
+    if 'numeric_guard' in selected:
+        issues.extend(collect_numeric_guard())
 
     handle = None
     need_db = selected & {'seeds', 'db', 'subscriptions'}
@@ -1342,11 +1412,13 @@ def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
                         help='服务层写死容差常量（应走 meta.core.tolerance.epsilon；基线外新增即 ERROR）')
     parser.add_argument('--decimal-copy', action='store_true',
                         help='数值归一私有副本（Decimal 转换失败即吞掉；基线外新增即 ERROR）')
+    parser.add_argument('--numeric-guard', action='store_true',
+                        help='数值解析私有分支（Decimal 失败后自建 raise；存量已清零）')
     parser.add_argument('--strict', action='store_true',
                         help='静态闸门：schema + actions + policy + transitions + '
                              'taxonomy + errors + repo_audit + raw_sql + raw_write + '
                              'table_const + inline_time + value_copy + tolerance + '
-                             'decimal_copy + active 声明集一致性（不依赖 DB）')
+                             'decimal_copy + numeric_guard + active 声明集一致性（不依赖 DB）')
     parser.add_argument('--write-baseline', action='store_true',
                         help='把当前 ERROR 写入存量基线（meta/config/platform_baseline.json）')
     parser.add_argument('--all', action='store_true', help='等价于全部打开')

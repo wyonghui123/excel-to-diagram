@@ -666,6 +666,70 @@ def test_decimal_copy_real_tree_is_clean():
     assert platform_check.collect_decimal_copy() == []
 
 
+# ── [P4] numeric_guard：数值解析失败必须抛域错误（应走 guard_support.as_decimal_or_raise） ──
+
+def test_numeric_guard_flags_self_built_raise(tmp_path):
+    _write(tmp_path, 'services/demo_service.py',
+           'from decimal import Decimal, InvalidOperation\n'
+           'def _dec(value):\n'
+           '    try:\n'
+           '        return Decimal(str(value))\n'
+           '    except (InvalidOperation, ValueError):\n'
+           '        raise ValueError("数量必须是数字")\n')
+
+    issues = platform_check.collect_numeric_guard(tmp_path)
+
+    assert [(issue['mechanism'], issue['item']) for issue in issues] == [
+        ('numeric_guard', '_dec@L2')]
+    assert issues[0]['level'] == platform_check.ERROR
+    assert 'meta.core.guard_support.as_decimal_or_raise' in issues[0]['fix_hint']
+
+
+def test_numeric_guard_ignores_swallow(tmp_path):
+    """吞掉非法值属于 decimal_copy 的判定范围，不重复报。"""
+    _write(tmp_path, 'services/demo_service.py',
+           'from decimal import Decimal, InvalidOperation\n'
+           'def _dec(value):\n'
+           '    try:\n'
+           '        return Decimal(str(value))\n'
+           '    except (InvalidOperation, ValueError):\n'
+           '        return Decimal("0")\n')
+
+    assert platform_check.collect_numeric_guard(tmp_path) == []
+
+
+def test_numeric_guard_ignores_reference_module(tmp_path):
+    """唯一实现自身不判定（否则闸门永远报自己）。"""
+    _write(tmp_path, 'core/guard_support.py',
+           'from decimal import Decimal, InvalidOperation\n'
+           'def as_decimal(value, default):\n'
+           '    try:\n'
+           '        return Decimal(str(value))\n'
+           '    except (InvalidOperation, ValueError) as exc:\n'
+           '        raise ValueError("不是合法数值") from exc\n')
+
+    assert platform_check.collect_numeric_guard(tmp_path) == []
+
+
+def test_numeric_guard_honours_allowlist(tmp_path, monkeypatch):
+    monkeypatch.setattr(platform_check, 'NUMERIC_GUARD_ALLOWLIST',
+                        frozenset({'services/demo_service.py:_dec'}))
+    _write(tmp_path, 'services/demo_service.py',
+           'from decimal import Decimal, InvalidOperation\n'
+           'def _dec(value):\n'
+           '    try:\n'
+           '        return Decimal(str(value))\n'
+           '    except (InvalidOperation, ValueError):\n'
+           '        raise ValueError("数量必须是数字")\n')
+
+    assert platform_check.collect_numeric_guard(tmp_path) == []
+
+
+def test_numeric_guard_real_tree_is_clean():
+    """存量已全部迁移；保留项在 NUMERIC_GUARD_ALLOWLIST 内（只减不增）。"""
+    assert platform_check.collect_numeric_guard() == []
+
+
 # ── 来源 test_platform_taxonomy.py：G6 taxonomy 约束检查（spec-p4 §3） ──
 
 def _doc(object_id, category=None, **extra):
