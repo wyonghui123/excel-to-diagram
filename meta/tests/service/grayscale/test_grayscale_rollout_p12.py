@@ -12,6 +12,7 @@
 [SPEC] spec-permission-system-unification-2026-07-19 §4.12 / §8.12
 [ENV] WRITE_SCOPE_AUDIT_ONLY = true | false | soft (3 阶段切换)
 """
+# ALLOW_DATA_VOLUME: 告警率阈值 1/万 是统计口径，样本不足万级无法验证阈值
 import os
 import sys
 import json

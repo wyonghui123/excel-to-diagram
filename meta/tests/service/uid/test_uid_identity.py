@@ -4,7 +4,7 @@
 依据: docs/specs/spec-tenant-model-2026-11-17/spec-cross-instance-collaboration-2026-11-21.md
       §4.1 uid 格式 / §5.1 生成与写入 / §13 S1
 """
-
+# ALLOW_DATA_VOLUME: 同毫秒高频生成唯一性用例，1000 次调用就是断言口径本身
 import re
 import sqlite3
 

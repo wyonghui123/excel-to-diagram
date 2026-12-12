@@ -12,6 +12,7 @@
 - test_list_data_source_instances: health check 入口
 - test_clear_cache_for_testing: 测试清理
 """
+# ALLOW_DATA_VOLUME: 缓存命中耗时用例，1000 次调用是计时口径（断言 <50ms），不造数据行
 import os
 import tempfile
 import time

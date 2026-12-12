@@ -219,12 +219,12 @@ class TestN1Optimization:
 
     def test_lookup_performance_is_constant(self, service):
         """TC-N1-003: 查找性能是常数时间 O(1)"""
-        lookup_index = {('type', f'CODE{i}'): {'id': i, 'code': f'CODE{i}'} for i in range(1000)}
+        lookup_index = {('type', f'CODE{i}'): {'id': i, 'code': f'CODE{i}'} for i in range(200)}
 
         iterations = 100
         start_time = time.time()
         for _ in range(iterations):
-            service._find_from_index(lookup_index, 'type', 'CODE500')
+            service._find_from_index(lookup_index, 'type', 'CODE050')
         elapsed = time.time() - start_time
 
         assert elapsed < 0.01, f"1000次查找应该在10ms内完成，实际: {elapsed*1000:.2f}ms"

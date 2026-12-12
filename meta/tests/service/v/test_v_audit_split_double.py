@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造审计测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
+# ALLOW_DATA_VOLUME: IN 列表 500/501 分片边界，501 个 id 就是断言口径本身
 """Tests for v007_50b _batch_read_audit_derived 拆双查 + Python 合并 (r017)
 
 覆盖场景:

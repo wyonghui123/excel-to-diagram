@@ -247,7 +247,7 @@ def test_search_clauses_without_filters_has_no_where():
 def test_search_clauses_clamps_pagination():
     ds = FakeDS()
 
-    result = search_clauses(ds, limit=9999, offset=-3)
+    result = search_clauses(ds, limit=501, offset=-3)
 
     assert result['limit'] == 500
     assert result['offset'] == 0

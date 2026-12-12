@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 迁移测试在 tmp_path 临时库手写依赖表最小 DDL。
 """[R1-T3] v533 请假原因字典迁移：建表 / 补列 / 索引 / 幂等 / 回滚。
 

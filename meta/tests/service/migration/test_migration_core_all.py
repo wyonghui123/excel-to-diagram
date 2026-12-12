@@ -9,7 +9,7 @@
   · 平台租户（0）跨租户只读、apply 显式 target tenant 与审计字段；
   · maintenance 入口：过期普通批次清理、错误批次永久保留。
 """
-
+# ALLOW_DATA_VOLUME: 验证结果裁剪（RESULT_MAX_BYTES），需构造超过字节上限的 500 条载荷
 import contextlib
 import io
 import json

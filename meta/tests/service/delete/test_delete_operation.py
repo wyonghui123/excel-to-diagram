@@ -6,6 +6,7 @@ pytestmark = pytest.mark.integration
 """
 测试删除操作功能
 """
+# ALLOW_DATA_VOLUME: 对真实 architecture.db 枚举全部领域按 code 定位目标行，page_size 需覆盖全表
 import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))))

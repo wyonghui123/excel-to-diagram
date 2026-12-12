@@ -2,6 +2,7 @@
 
 DML 统一走 factories/_raw_sql_bridge（避免 conftest raw-SQL 守卫整体 skip）。
 """
+# ALLOW_DATA_VOLUME: 归档单批上限 500 行，必须 600 行才能验证 keyset 分页跨批次不跳行
 import pytest
 import sys
 import os

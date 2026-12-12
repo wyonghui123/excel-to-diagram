@@ -8,6 +8,7 @@ P10 修复: token_version_service._get_db_version 之前错误使用 row[0]
 （cursor 不支持下标），导致异常被 check() 的 try/except 吞掉。
 后果：assign_role 等的 token_version 失效机制形同虚设。
 """
+# ALLOW_DATA_VOLUME: 缓存命中耗时用例，1000 次 check 是计时口径（断言 <0.5s）
 import pytest
 
 pytestmark = pytest.mark.integration

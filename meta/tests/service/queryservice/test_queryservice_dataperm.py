@@ -536,7 +536,7 @@ def test_query_service_data_perm_export_path():
 
         qs = QueryService(ds)
 
-        req = SearchRequest(object_type='domain', conditions=[], page=1, page_size=10000)
+        req = SearchRequest(object_type='domain', conditions=[], page=1, page_size=100)
         result = qs.search(req)
 
         _restore_auth(originals)

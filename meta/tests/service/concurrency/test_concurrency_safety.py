@@ -1,4 +1,5 @@
 # ALLOW_RAW_SQL: 本文件含裸 SQL 构造并发安全测试数据/DDL，守卫豁免（2026-11-09 恢复覆盖）
+# ALLOW_DATA_VOLUME: 批量插入吞吐/耗时用例，1000 行是压测口径（断言插入 >=990 行）
 import pytest
 
 pytestmark = pytest.mark.integration
