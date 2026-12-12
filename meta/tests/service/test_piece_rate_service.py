@@ -50,6 +50,7 @@ from meta.services.piece_rate_service import (
     resolve_unit_price,
     reverse_record,
     retro_upsert,
+    save_piece_rate_warnings,
     upsert_from_source,
 )
 
@@ -196,6 +197,21 @@ CREATE TABLE attendance_group_members (
     employee_id INTEGER NOT NULL,
     effective_from DATETIME,
     effective_to DATETIME
+);
+CREATE TABLE piece_rate_warnings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    period_start DATE NOT NULL,
+    period_end DATE NOT NULL,
+    batch_id INTEGER,
+    employee_id INTEGER,
+    work_date DATE,
+    code VARCHAR(64) NOT NULL,
+    severity VARCHAR(16) NOT NULL DEFAULT 'WARN',
+    actual_value REAL,
+    threshold_value REAL,
+    detail_json TEXT,
+    created_at DATETIME
 );
 """
 
@@ -1144,3 +1160,124 @@ def test_exported_period_reverse_blocked_but_retro_allowed(conn):
     result = retro_upsert(conn, TENANT, original['record_id'], {
         'work_date': '2026-12-20', 'unit_price': 2, 'good_qty': 12})
     assert result['created'] is True
+
+
+# ---------------------------------------------------------------------------
+# 18 稽核码（T10：产量突增 / 重复工序 / 规则歧义 + 批次快照落库）
+# ---------------------------------------------------------------------------
+
+def _seed_confirmed(conn, employee_id=1001, work_date='2026-12-05', good_qty=10,
+                    item_id=None, process_code=None, origin_key=None,
+                    work_order_operation_id=None):
+    """直接落一条 CONFIRMED 记录（绕开 upsert，便于构造多日 / 重复工序场景）。"""
+    conn.execute(
+        'INSERT INTO piece_rate_records '
+        '(tenant_id, employee_id, work_date, item_id, process_code, '
+        ' work_order_operation_id, source_type, origin_key, good_qty, unit_price, '
+        ' amount, status, price_origin) '
+        "VALUES (?, ?, ?, ?, ?, ?, 'WORK_REPORT', ?, ?, 1, ?, 'CONFIRMED', 'INPUT')",
+        (TENANT, employee_id, work_date, item_id, process_code,
+         work_order_operation_id,
+         origin_key or 'seed:%s:%s' % (employee_id, work_date),
+         good_qty, float(good_qty)),
+    )
+
+
+def test_list_warnings_detects_qty_spike(conn, monkeypatch):
+    _stub_param_map(monkeypatch, {
+        'attendance_piece_spike_factor': 3,
+        'attendance_piece_spike_min_qty': 20,
+        'attendance_piece_spike_window_days': 5,
+    })
+    for day in ('2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29'):
+        _seed_confirmed(conn, work_date=day, good_qty=6)
+    _seed_confirmed(conn, work_date='2026-11-30', good_qty=30)
+
+    warnings = list_piece_rate_warnings(conn, TENANT, '2026-11-30', '2026-11-30',
+                                        ds=object())
+    spikes = [w for w in warnings if w['code'] == 'PIECE_QTY_SPIKE']
+    assert len(spikes) == 1
+    spike = spikes[0]
+    assert spike['employee_id'] == 1001
+    assert spike['work_date'] == '2026-11-30'
+    assert spike['actual_value'] == 30.0
+    assert spike['threshold_value'] == 18.0  # 前 5 日均值 6 × 3
+    assert spike['detail']['baseline_daily_qty'] == 6.0
+    assert spike['detail']['window_days'] == 5
+
+    # 参数缺失 → 不预警（禁止代码兜底常量）
+    monkeypatch.setattr('meta.core.parameter_reader.read_parameter',
+                        lambda ds, code, default=None: None)
+    assert [w for w in list_piece_rate_warnings(
+        conn, TENANT, '2026-11-30', '2026-11-30', ds=object())
+        if w['code'] == 'PIECE_QTY_SPIKE'] == []
+
+
+def test_list_warnings_detects_duplicate_process(conn):
+    _seed_confirmed(conn, work_date='2026-12-05', good_qty=10, item_id=77,
+                    process_code='OP10', origin_key='mes:1')
+    _seed_confirmed(conn, work_date='2026-12-05', good_qty=8, item_id=77,
+                    process_code='OP10', origin_key='manual:2')
+    # 工序不同 → 不算重复
+    _seed_confirmed(conn, work_date='2026-12-05', good_qty=5, item_id=77,
+                    process_code='OP20', origin_key='mes:3')
+
+    warnings = list_piece_rate_warnings(conn, TENANT, '2026-12-01', '2026-12-31',
+                                        ds=object())
+    duplicates = [w for w in warnings if w['code'] == 'PIECE_DUP_PROCESS']
+    assert len(duplicates) == 1
+    duplicate = duplicates[0]
+    assert duplicate['employee_id'] == 1001
+    assert duplicate['work_date'] == '2026-12-05'
+    assert duplicate['actual_value'] == 2.0
+    assert sorted(duplicate['detail']['origin_keys']) == ['manual:2', 'mes:1']
+    assert duplicate['detail']['process_code'] == 'OP10'
+
+
+def test_list_warnings_detects_rule_ambiguity(conn):
+    _seed_rule(conn, name='规则A', work_definition_operation_id=11, base_price=5,
+               updated_at='2026-12-01 12:00:00')
+    _seed_rule(conn, name='规则B', work_definition_operation_id=11, base_price=6,
+               updated_at='2026-12-02 12:00:00')
+    conn.execute(
+        'INSERT INTO work_order_operations '
+        '(id, tenant_id, work_order_id, seq, operation_name, qty_confirmed, '
+        ' work_definition_operation_id) '
+        "VALUES (21, ?, 9, 1, '组装', 0, 11)", (TENANT,))
+    _seed_confirmed(conn, work_date='2026-12-05', good_qty=10,
+                    work_order_operation_id=21, origin_key='mes:amb')
+
+    warnings = list_piece_rate_warnings(conn, TENANT, '2026-12-01', '2026-12-31',
+                                        ds=object())
+    ambiguous = [w for w in warnings if w['code'] == 'PIECE_RULE_AMBIGUOUS']
+    assert len(ambiguous) == 1
+    assert ambiguous[0]['actual_value'] == 2.0
+    assert len(ambiguous[0]['detail']['candidate_rule_ids']) == 2
+    assert ambiguous[0]['detail']['origin_key'] == 'mes:amb'
+
+
+def test_save_piece_rate_warnings_overwrites_by_batch(conn):
+    _seed_confirmed(conn, work_date='2026-12-05', good_qty=10, item_id=77,
+                    process_code='OP10', origin_key='mes:1')
+    _seed_confirmed(conn, work_date='2026-12-05', good_qty=8, item_id=77,
+                    process_code='OP10', origin_key='manual:2')
+    warnings = list_piece_rate_warnings(conn, TENANT, '2026-12-01', '2026-12-31',
+                                        ds=object())
+    assert warnings
+    count = save_piece_rate_warnings(conn, TENANT, 9, '2026-12-01', '2026-12-31',
+                                     warnings)
+    assert count == len(warnings)
+    rows = conn.execute(
+        'SELECT code, severity, period_start, period_end, detail_json '
+        'FROM piece_rate_warnings WHERE tenant_id = ? AND batch_id = 9',
+        (TENANT,)).fetchall()
+    assert len(rows) == len(warnings)
+    assert {row[0] for row in rows} == {w['code'] for w in warnings}
+    assert all(row[1] == 'WARN' for row in rows)
+    assert all(row[2] == '2026-12-01' and row[3] == '2026-12-31' for row in rows)
+    assert json.loads(rows[0][4])
+
+    # 同批重写全量覆盖，不累积
+    save_piece_rate_warnings(conn, TENANT, 9, '2026-12-01', '2026-12-31', [])
+    assert conn.execute(
+        'SELECT COUNT(*) FROM piece_rate_warnings WHERE batch_id = 9').fetchone()[0] == 0

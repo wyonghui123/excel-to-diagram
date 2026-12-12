@@ -1,0 +1,425 @@
+# ============================================
+# 计件稽核预警（piece_rate_warning）— HCM 计件计量 B1
+# 依据: docs/specs/spec-hcm-piece-rate-2026-12-11.md §12.8.3（T10）
+# 定位: 批次稽核结果的库内副本；批次表 attendance_payroll_inputs.warning_json 只留展示快照。
+#
+# 口径:
+#   · 每次 build 按 batch_id 先删后插，全量覆盖（幂等，不累积）。
+#   · code 唯一源 = 枚举 piece_rate_warning_code（v526 播种 7 码）；severity 仅 WARN / BLOCK。
+#   · 员工维度预警带 employee_id + work_date；工序实例维度（产量偏差）employee_id 为空。
+#   · 本表只由系统写入，不提供人工编辑入口（skip_auto_menu）。
+# ============================================
+
+id: piece_rate_warning
+name: 计件稽核预警
+table_name: piece_rate_warnings
+description: 计件稽核预警（批次快照的库内副本：最低工资 / 产量突增 / 重复工序 / 规则歧义 / 工序偏差）
+display_name_field: code
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 计件稽核预警
+  category: transactional
+  aliases:
+    - 计件预警
+    - 计件稽核
+    - piece rate warning
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: period_start
+    name: 期间开始
+    type: date
+    db_column: period_start
+    required: true
+    description: 稽核期间开始日（含）
+    semantics:
+      meaning: 稽核期间开始日
+      filterable: true
+      filter_type: date
+      filter_label: 期间开始
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 期间与批次
+      fieldGroupPosition: 10
+
+  - id: period_end
+    name: 期间结束
+    type: date
+    db_column: period_end
+    required: true
+    description: 稽核期间结束日（含）
+    semantics:
+      meaning: 稽核期间结束日
+    ui:
+      widget: date
+      fieldGroup: 期间与批次
+      fieldGroupPosition: 20
+
+  - id: batch_id
+    name: 薪资批次
+    type: integer
+    db_column: batch_id
+    nullable: true
+    description: 所属薪资输入批次；空表示未落批次的手工稽核
+    semantics:
+      meaning: 薪资输入批次引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 薪资批次
+      filter_scope: local
+      display:
+        type: association
+        target_type: attendance_payroll_input
+        display_field: code
+    value_help:
+      source:
+        type: bo
+        target_bo: attendance_payroll_input
+        value_field: id
+        display_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code}"
+        columns:
+          - field: code
+            label: 批次号
+            width: 180
+    ui:
+      widget: select
+      relation: attendance_payroll_input
+      fieldGroup: 期间与批次
+      fieldGroupPosition: 30
+
+  - id: employee_id
+    name: 员工
+    type: integer
+    db_column: employee_id
+    nullable: true
+    description: 预警归属员工；工序实例维度预警为空
+    semantics:
+      meaning: 员工引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 员工
+      filter_scope: local
+      display:
+        type: association
+        target_type: employee
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: employee
+        value_field: id
+        display_field: name
+        code_field: employee_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{employee_no} - {name}"
+        columns:
+          - field: employee_no
+            label: 工号
+            width: 140
+          - field: name
+            label: 姓名
+            width: 160
+    ui:
+      widget: select
+      relation: employee
+      clearable: true
+      fieldGroup: 归属对象
+      fieldGroupPosition: 40
+
+  - id: work_date
+    name: 业务日期
+    type: date
+    db_column: work_date
+    nullable: true
+    description: 预警对应的报工日；期间级预警为空
+    semantics:
+      meaning: 预警业务日期
+      filterable: true
+      filter_type: date
+      filter_label: 业务日期
+      filter_scope: local
+    ui:
+      widget: date
+      fieldGroup: 归属对象
+      fieldGroupPosition: 50
+
+  - id: code
+    name: 预警码
+    type: string
+    db_column: code
+    required: true
+    max_length: 64
+    description: 稽核预警码（piece_rate_warning_code）
+    enum_values:
+      - value: PIECE_RATE_BELOW_MIN_WAGE
+        label: 计件折算工资低于最低工资
+        color: danger
+      - value: PIECE_QTY_SPIKE
+        label: 计件产量突增
+        color: warning
+      - value: PIECE_DUP_PROCESS
+        label: 同工序重复计件
+        color: warning
+      - value: PIECE_RULE_AMBIGUOUS
+        label: 计件规则歧义
+        color: warning
+      - value: PIECE_QTY_MISMATCH_OPERATION
+        label: 产量与工序确认量不一致
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: piece_rate_warning_code
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 稽核预警码
+      filterable: true
+      filter_type: enum
+      filter_label: 预警码
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 预警内容
+      fieldGroupPosition: 60
+
+  - id: severity
+    name: 严重级别
+    type: string
+    db_column: severity
+    required: true
+    max_length: 16
+    default: WARN
+    description: 严重级别（WARN=提示，BLOCK=阻断）
+    enum_values:
+      - value: WARN
+        label: 提示
+        color: warning
+        is_initial: true
+      - value: BLOCK
+        label: 阻断
+        color: danger
+    semantics:
+      meaning: 预警严重级别
+      filterable: true
+      filter_type: enum
+      filter_label: 严重级别
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 预警内容
+      fieldGroupPosition: 70
+
+  - id: actual_value
+    name: 实际值
+    type: decimal
+    db_column: actual_value
+    nullable: true
+    description: 触发预警的实际值（工资率 / 产量 / 重复次数等）
+    semantics:
+      meaning: 预警实际值
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 预警内容
+      fieldGroupPosition: 80
+
+  - id: threshold_value
+    name: 阈值
+    type: decimal
+    db_column: threshold_value
+    nullable: true
+    description: 触发预警的阈值（最低工资 / 突增阈值 / 工序确认量等）
+    semantics:
+      meaning: 预警阈值
+      data_category: number
+    ui:
+      widget: number
+      fieldGroup: 预警内容
+      fieldGroupPosition: 90
+
+  - id: detail_json
+    name: 明细
+    type: text
+    db_column: detail_json
+    nullable: true
+    description: 预警明细快照（JSON：期间、产量拆分、来源单据等）
+    semantics:
+      meaning: 预警明细快照
+    ui:
+      widget: textarea
+      fieldGroup: 预警内容
+      fieldGroupPosition: 100
+      hidden_in_list: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+indexes:
+  # 批次快照读取：按批次 + 预警码过滤
+  - fields: [batch_id, code]
+    name: idx_piece_rate_warnings_batch_code
+  # 员工维度回溯：按员工 + 业务日期
+  - fields: [employee_id, work_date]
+    name: idx_piece_rate_warnings_employee_date
+
+relations:
+  - id: piece_rate_warning_to_batch
+    name: 薪资批次
+    type: reference
+    target: attendance_payroll_input
+    source_field: batch_id
+    target_field: id
+    cardinality: N:1
+    description: 所属薪资输入批次（可空；真外键）
+  - id: piece_rate_warning_to_employee
+    name: 员工
+    type: reference
+    target: employee
+    source_field: employee_id
+    target_field: id
+    cardinality: N:1
+    description: 预警归属员工（可空 = 工序实例维度；真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 计件稽核预警
+    columns:
+      - field: period_start
+        width: 120
+        sortable: true
+      - field: period_end
+        width: 120
+      - field: employee_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: employee
+        display_field: name
+      - field: work_date
+        width: 120
+        filterable: true
+        filter_type: date
+      - field: code
+        width: 220
+        filterable: true
+        filter_type: select
+      - field: severity
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: actual_value
+        width: 120
+      - field: threshold_value
+        width: 120
+    selection:
+      enabled: false
+      mode: multiple
+    searchFields: [code]
+    actions:
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: code
+      order: asc
+  form:
+    title: 计件稽核预警信息
+    layout: vertical
+    sections:
+      - title: 期间与批次
+        columns:
+          - fields: [period_start, period_end]
+          - fields: [batch_id]
+      - title: 归属对象
+        columns:
+          - fields: [employee_id, work_date]
+      - title: 预警内容
+        columns:
+          - fields: [code, severity]
+          - fields: [actual_value, threshold_value]
+          - fields: [detail_json]
+  detail:
+    layout: tabs
+    title: 计件稽核预警详情
+    tabs:
+      - id: scope
+        label: 期间与批次
+        type: fields
+        fields: [period_start, period_end, batch_id]
+      - id: target
+        label: 归属对象
+        type: fields
+        fields: [employee_id, work_date]
+      - id: content
+        label: 预警内容
+        type: fields
+        fields: [code, severity, actual_value, threshold_value, detail_json]
+
+category_config:
+  create_permission: piece_rate_warning:create
+  update_permission: piece_rate_warning:update
+  delete_permission: piece_rate_warning:delete
+  owner_auto_permission: false

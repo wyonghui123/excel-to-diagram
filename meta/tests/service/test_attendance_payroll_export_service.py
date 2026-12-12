@@ -161,6 +161,21 @@ CREATE TABLE piece_rate_records (
     uid TEXT(40),
     UNIQUE (tenant_id, origin_key)
 );
+CREATE TABLE piece_rate_warnings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    period_start DATE NOT NULL,
+    period_end DATE NOT NULL,
+    batch_id INTEGER,
+    employee_id INTEGER,
+    work_date DATE,
+    code VARCHAR(64) NOT NULL,
+    severity VARCHAR(16) NOT NULL DEFAULT 'WARN',
+    actual_value REAL,
+    threshold_value REAL,
+    detail_json TEXT,
+    created_at DATETIME
+);
 CREATE TABLE work_order_operations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     work_order_id INTEGER,

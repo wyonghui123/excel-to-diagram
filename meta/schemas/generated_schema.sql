@@ -6088,6 +6088,28 @@ CREATE TABLE IF NOT EXISTS piece_rate_rule_tiers (
     FOREIGN KEY (rule_id) REFERENCES piece_rate_rules(id)
 )
 
+-- 计件稽核预警: 计件稽核预警（批次快照的库内副本：最低工资 / 产量突增 / 重复工序 / 规则歧义 / 工序偏差）
+CREATE TABLE IF NOT EXISTS piece_rate_warnings (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    period_start DATETIME NOT NULL,
+    period_end DATETIME NOT NULL,
+    batch_id INTEGER,
+    employee_id INTEGER,
+    work_date DATETIME,
+    code VARCHAR(64) NOT NULL CHECK (code IN ('PIECE_RATE_BELOW_MIN_WAGE', 'PIECE_QTY_SPIKE', 'PIECE_DUP_PROCESS', 'PIECE_RULE_AMBIGUOUS', 'PIECE_QTY_MISMATCH_OPERATION')),
+    severity VARCHAR(16) NOT NULL DEFAULT 'WARN' CHECK (severity IN ('WARN', 'BLOCK')),
+    actual_value REAL,
+    threshold_value REAL,
+    detail_json TEXT,
+    created_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (batch_id) REFERENCES attendance_payroll_inputs(id),
+    FOREIGN KEY (employee_id) REFERENCES employees(id)
+)
+
 -- 岗位: 岗位主数据（HCM），任职与权限集绑定的锚点
 CREATE TABLE IF NOT EXISTS position (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -12869,6 +12891,13 @@ CREATE INDEX IF NOT EXISTS idx_piece_rate_rules_tenant ON piece_rate_rules(tenan
 CREATE UNIQUE INDEX IF NOT EXISTS uq_piece_rate_rule_tier_rule_from ON piece_rate_rule_tiers(tenant_id, rule_id, from_qty)
 CREATE INDEX IF NOT EXISTS idx_piece_rate_rule_tiers_rule_sort ON piece_rate_rule_tiers(rule_id, sort_order)
 CREATE INDEX IF NOT EXISTS idx_piece_rate_rule_tiers_tenant ON piece_rate_rule_tiers(tenant_id)
+
+-- Indexes for 计件稽核预警
+CREATE INDEX IF NOT EXISTS idx_piece_rate_warnings_employee_id ON piece_rate_warnings(employee_id)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_warnings_batch_code ON piece_rate_warnings(batch_id, code)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_warnings_employee_date ON piece_rate_warnings(employee_id, work_date)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_warnings_tenant ON piece_rate_warnings(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_piece_rate_warnings_uid ON piece_rate_warnings(uid)
 
 -- Indexes for 岗位
 CREATE UNIQUE INDEX IF NOT EXISTS idx_position_code ON position(tenant_id, code)

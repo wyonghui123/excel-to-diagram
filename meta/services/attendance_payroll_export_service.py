@@ -29,8 +29,9 @@ from meta.services.piece_rate_service import (
     list_piece_rate_warnings,
     piece_minutes_by_employee,
     resolve_piece_ot_mode,
+    save_piece_rate_warnings,
 )
-from meta.core.coercion import now_str as _now, now_str
+from meta.core.coercion import now_str
 
 # 薪资项编码
 ITEM_WORK_MINUTES = 'ATT_WORK_MINUTES'
@@ -103,8 +104,14 @@ def _in_clause(values: Sequence[int]) -> str:
 
 
 def _write_warning_snapshot(conn: sqlite3.Connection, tenant_id: int,
-                            batch_id: int, warnings: List[Dict[str, Any]]) -> None:
-    """写批次稽核快照（warning_json）：每次 build 全量覆盖，不累积。"""
+                            batch_id: int, period_start: str, period_end: str,
+                            warnings: List[Dict[str, Any]]) -> None:
+    """写批次稽核快照：批次表 warning_json（展示）+ piece_rate_warnings（库内副本）。
+
+    两处同源同批写入，每次 build 全量覆盖，不累积（T10 批次快照一致）。
+    """
+    save_piece_rate_warnings(conn, tenant_id, batch_id, period_start, period_end,
+                             warnings)
     snapshot = {'generated_at': now_str(), 'warnings': warnings}
     conn.execute(
         'UPDATE attendance_payroll_inputs SET warning_json = ? '
@@ -269,7 +276,7 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
     # 稽核快照全量覆盖（幂等）：无员工时也要写空快照，避免残留上次结果；
     # remark 为人工列，重建不触碰（spec §12.2 P0-1/P0-3）。
     _write_warning_snapshot(
-        conn, tenant_id, batch_id,
+        conn, tenant_id, batch_id, period_start, period_end,
         list_piece_rate_warnings(conn, tenant_id, period_start, period_end, employees))
     if not employees:
         return {'batch_id': batch_id, 'line_count': 0, 'status': BATCH_DRAFT}

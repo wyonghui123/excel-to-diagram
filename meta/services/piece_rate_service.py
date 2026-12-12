@@ -26,7 +26,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 from meta.core.coercion import now_str
@@ -49,6 +49,10 @@ SOURCE_TYPES = frozenset(('MES', 'WORK_REPORT', 'MANUAL', SOURCE_TYPE_RETRO))
 # 控制参数键（禁止代码常量，见 spec §12.2 P0-3）
 PARAM_MIN_HOURLY_WAGE = 'attendance_piece_min_hourly_wage'
 PARAM_OT_MODE = 'attendance_piece_ot_mode'
+# 产量突增三件套（倍数 / 最小产量 / 回看窗口天数）
+PARAM_SPIKE_FACTOR = 'attendance_piece_spike_factor'
+PARAM_SPIKE_MIN_QTY = 'attendance_piece_spike_min_qty'
+PARAM_SPIKE_WINDOW_DAYS = 'attendance_piece_spike_window_days'
 # 加班加成口径（参数取值）
 OT_MODE_UNIT_PRICE_ADJUST = 'UNIT_PRICE_ADJUST'
 OT_MODE_HOURLY_RATE = 'HOURLY_RATE'
@@ -56,6 +60,8 @@ OT_MODE_HOURLY_RATE = 'HOURLY_RATE'
 WARNING_CODE_BELOW_MIN_WAGE = 'PIECE_RATE_BELOW_MIN_WAGE'
 WARNING_CODE_QTY_MISMATCH_OPERATION = 'PIECE_QTY_MISMATCH_OPERATION'
 WARNING_CODE_RULE_AMBIGUOUS = 'PIECE_RULE_AMBIGUOUS'
+WARNING_CODE_QTY_SPIKE = 'PIECE_QTY_SPIKE'
+WARNING_CODE_DUP_PROCESS = 'PIECE_DUP_PROCESS'
 WARNING_SEVERITY_WARN = 'WARN'
 
 # 单价来源（piece_rate_price_origin，v526 已播种）
@@ -1052,15 +1058,219 @@ def _operation_qty_mismatches(conn: sqlite3.Connection, tenant_id: int,
     return warnings
 
 
+def _shift_date(value: Any, days: int) -> str:
+    """日期字符串平移（YYYY-MM-DD），用于突增窗口边界。"""
+    return (date.fromisoformat(str(value)[:10]) + timedelta(days=days)).isoformat()
+
+
+def _spike_settings(ds=None) -> Optional[Dict[str, Any]]:
+    """读产量突增控制参数（倍数 / 最小产量 / 窗口天数）；任一缺失或非法 → None。"""
+    from meta.core.parameter_reader import read_parameter
+    if ds is None:
+        try:
+            ds = _data_source()
+        except Exception:  # noqa: BLE001 - 配置不可用不得打断计件核算
+            return None
+    try:
+        factor = float(read_parameter(ds, PARAM_SPIKE_FACTOR, None))
+        min_qty = float(read_parameter(ds, PARAM_SPIKE_MIN_QTY, None))
+        window = int(read_parameter(ds, PARAM_SPIKE_WINDOW_DAYS, None))
+    except (TypeError, ValueError):
+        return None
+    if factor <= 1 or min_qty <= 0 or window <= 0:
+        return None
+    return {'factor': factor, 'min_qty': min_qty, 'window_days': window}
+
+
+def _qty_spikes(conn: sqlite3.Connection, tenant_id: int,
+                period_start: str, period_end: str,
+                employee_ids: Sequence[int],
+                ds=None) -> List[Dict[str, Any]]:
+    """产量突增（PIECE_QTY_SPIKE）：某日产量 > 前 N 日均值 × 倍数 且 ≥ 最小产量。
+
+    口径（spec §12.8.3）:
+      · 日产量 = 当日 CONFIRMED + REVERSED 净产量（REVERSED 由负数冲正行抵回）；
+      · 基线 = 前 N 日窗口总产量 / N（N = attendance_piece_spike_window_days，
+        无报工日按 0 计入）；
+      · 基线 ≤ 0（无历史）不预警，避免首个报工日误报；
+      · 三参数任一缺失 / 非法 → 不预警（禁止代码兜底常量）。
+    """
+    settings = _spike_settings(ds)
+    if settings is None:
+        return []
+    ids = sorted({int(v) for v in employee_ids})
+    if not ids:
+        return []
+    window = settings['window_days']
+    factor = Decimal(str(settings['factor']))
+    min_qty = Decimal(str(settings['min_qty']))
+    lookback_start = _shift_date(period_start, -window)
+    rows = conn.execute(
+        'SELECT employee_id, work_date, COALESCE(SUM(good_qty), 0) '
+        'FROM piece_rate_records '
+        'WHERE tenant_id = ? AND status IN (?, ?) AND employee_id IN (%s) '
+        '  AND work_date BETWEEN ? AND ? '
+        'GROUP BY employee_id, work_date' % _in_clause(ids),
+        [tenant_id, STATUS_CONFIRMED, STATUS_REVERSED] + ids
+        + [lookback_start, period_end],
+    ).fetchall()
+
+    by_employee: Dict[int, List[Any]] = {}
+    for employee_id, work_date, qty in rows:
+        by_employee.setdefault(int(employee_id), []).append(
+            (str(work_date)[:10], Decimal(str(qty or 0))))
+
+    warnings: List[Dict[str, Any]] = []
+    for employee_id, days in by_employee.items():
+        days.sort(key=lambda item: item[0])
+        window_total = Decimal('0')
+        start_ptr = 0
+        for index, (day, qty) in enumerate(days):
+            if index > 0:
+                window_total += days[index - 1][1]
+            lower = _shift_date(day, -window)
+            while start_ptr < index and days[start_ptr][0] < lower:
+                window_total -= days[start_ptr][1]
+                start_ptr += 1
+            if day < period_start or day > period_end:
+                continue
+            baseline = window_total / Decimal(window)
+            if baseline <= 0:
+                continue
+            threshold = (baseline * factor).quantize(
+                _AMOUNT_QUANT, rounding=ROUND_HALF_UP)
+            if qty <= threshold or qty < min_qty:
+                continue
+            warnings.append({
+                'code': WARNING_CODE_QTY_SPIKE,
+                'severity': WARNING_SEVERITY_WARN,
+                'employee_id': employee_id,
+                'work_date': day,
+                'actual_value': float(qty),
+                'threshold_value': float(threshold),
+                'detail': {
+                    'period_start': period_start,
+                    'period_end': period_end,
+                    'daily_qty': float(qty),
+                    'baseline_daily_qty': float(baseline.quantize(
+                        _AMOUNT_QUANT, rounding=ROUND_HALF_UP)),
+                    'factor': settings['factor'],
+                    'window_days': window,
+                    'min_qty': settings['min_qty'],
+                },
+            })
+    return warnings
+
+
+def _duplicate_processes(conn: sqlite3.Connection, tenant_id: int,
+                         period_start: str, period_end: str,
+                         employee_ids: Sequence[int]) -> List[Dict[str, Any]]:
+    """同工序重复计件（PIECE_DUP_PROCESS）：同员工同日同物料同工序 ≥ 2 条确认记录。
+
+    只统计 CONFIRMED（REVERSED 原记录已被负数行冲抵，不应再算作重复）；
+    process_code 为空的记录无法判定"同工序"，跳过。
+    """
+    ids = sorted({int(v) for v in employee_ids})
+    if not ids:
+        return []
+    rows = conn.execute(
+        'SELECT employee_id, work_date, item_id, process_code, COUNT(*) AS cnt, '
+        '       GROUP_CONCAT(origin_key, \'||\') '
+        'FROM piece_rate_records '
+        'WHERE tenant_id = ? AND status = ? AND employee_id IN (%s) '
+        '  AND work_date BETWEEN ? AND ? AND process_code IS NOT NULL '
+        '  AND process_code <> \'\' '
+        'GROUP BY employee_id, work_date, item_id, process_code '
+        'HAVING COUNT(*) >= 2' % _in_clause(ids),
+        [tenant_id, STATUS_CONFIRMED] + ids + [period_start, period_end],
+    ).fetchall()
+    warnings: List[Dict[str, Any]] = []
+    for employee_id, work_date, item_id, process_code, count, origin_keys in rows:
+        warnings.append({
+            'code': WARNING_CODE_DUP_PROCESS,
+            'severity': WARNING_SEVERITY_WARN,
+            'employee_id': int(employee_id),
+            'work_date': str(work_date)[:10],
+            'actual_value': float(count),
+            'threshold_value': 1,
+            'detail': {
+                'period_start': period_start,
+                'period_end': period_end,
+                'item_id': int(item_id) if item_id is not None else None,
+                'process_code': process_code,
+                'origin_keys': str(origin_keys or '').split('||'),
+            },
+        })
+    return warnings
+
+
+def _rule_ambiguities(conn: sqlite3.Connection, tenant_id: int,
+                      period_start: str, period_end: str,
+                      employee_ids: Sequence[int]) -> List[Dict[str, Any]]:
+    """规则歧义（PIECE_RULE_AMBIGUOUS）：期间确认记录按当前规则重匹配出现并列命中。
+
+    记录不落 `work_definition_operation_id`，按 `work_order_operation_id` 反查工序实例；
+    匹配结果按 (工序, 物料, 组织, 业务日) 缓存，避免逐条重复加载规则。
+    """
+    ids = sorted({int(v) for v in employee_ids})
+    if not ids:
+        return []
+    rows = conn.execute(
+        'SELECT r.id, r.employee_id, r.work_date, r.item_id, r.org_id, '
+        '       r.origin_key, o.work_definition_operation_id '
+        'FROM piece_rate_records r '
+        'LEFT JOIN work_order_operations o '
+        '  ON o.id = r.work_order_operation_id AND o.tenant_id = r.tenant_id '
+        'WHERE r.tenant_id = ? AND r.status = ? AND r.employee_id IN (%s) '
+        '  AND r.work_date BETWEEN ? AND ?' % _in_clause(ids),
+        [tenant_id, STATUS_CONFIRMED] + ids + [period_start, period_end],
+    ).fetchall()
+    cache: Dict[tuple, List[int]] = {}
+    warnings: List[Dict[str, Any]] = []
+    for (record_id, employee_id, work_date, item_id, org_id, origin_key,
+         operation_id) in rows:
+        payload = {
+            'work_definition_operation_id': operation_id,
+            'item_id': item_id,
+            'org_id': org_id,
+        }
+        key = (operation_id, item_id, org_id, str(work_date)[:10])
+        if key not in cache:
+            matched = _match_rules(conn, tenant_id, payload, work_date)
+            cache[key] = ([int(c['rule_id']) for c in matched['candidates']]
+                          if WARNING_CODE_RULE_AMBIGUOUS in matched['warning_codes']
+                          else [])
+        rule_ids = cache[key]
+        if not rule_ids:
+            continue
+        warnings.append({
+            'code': WARNING_CODE_RULE_AMBIGUOUS,
+            'severity': WARNING_SEVERITY_WARN,
+            'employee_id': int(employee_id),
+            'work_date': str(work_date)[:10],
+            'actual_value': float(len(rule_ids)),
+            'threshold_value': 1,
+            'detail': {
+                'period_start': period_start,
+                'period_end': period_end,
+                'record_id': int(record_id),
+                'origin_key': origin_key,
+                'candidate_rule_ids': rule_ids,
+            },
+        })
+    return warnings
+
+
 def list_piece_rate_warnings(conn: sqlite3.Connection, tenant_id: int,
                              period_start: str, period_end: str,
                              employee_ids: Optional[Iterable[int]] = None,
                              *, ds=None) -> List[Dict[str, Any]]:
-    """期间计件稽核预警（读时派生 DTO，不落库）。
+    """期间计件稽核预警（读时派生 DTO）。
 
-    当前覆盖两项：最低工资（员工维度）、工序偏差（工序实例维度，
-    `employee_id` 为 None）。突增 / 重复工序 / 规则歧义留 T10。
+    覆盖 5 个稽核码：最低工资 / 产量突增 / 同工序重复计件 / 规则歧义（员工维度），
+    以及产量与工序确认量不一致（工序实例维度，`employee_id` 为 None）。
     无计件工时的员工（PIECE_OT_RATE_UNAVAILABLE）跳过，不产生预警。
+    落库副本由 :func:`save_piece_rate_warnings` 写 `piece_rate_warnings`（T10）。
     """
     sql = ('SELECT DISTINCT employee_id FROM piece_rate_records '
            'WHERE tenant_id = ? AND status IN (?, ?) AND work_date BETWEEN ? AND ?')
@@ -1100,8 +1310,45 @@ def list_piece_rate_warnings(conn: sqlite3.Connection, tenant_id: int,
         })
     warnings.extend(_operation_qty_mismatches(conn, tenant_id,
                                               period_start, period_end))
-    warnings.sort(key=lambda w: (w['employee_id'] or 0, w['code']))
+    involved = [int(row[0]) for row in rows]
+    warnings.extend(_qty_spikes(conn, tenant_id, period_start, period_end,
+                                involved, ds=ds))
+    warnings.extend(_duplicate_processes(conn, tenant_id,
+                                         period_start, period_end, involved))
+    warnings.extend(_rule_ambiguities(conn, tenant_id,
+                                      period_start, period_end, involved))
+    warnings.sort(key=lambda w: (w['employee_id'] or 0, w['code'],
+                                 str(w.get('work_date') or '')))
     return warnings
+
+
+def save_piece_rate_warnings(conn: sqlite3.Connection, tenant_id: int, batch_id: int,
+                             period_start: str, period_end: str,
+                             warnings: Sequence[Dict[str, Any]]) -> int:
+    """把当期预警落 `piece_rate_warnings`（批次展示快照的库内副本）。
+
+    每次 build 按 batch_id 先删后插，全量覆盖（不累积）；
+    批次表 warning_json 与库内副本同源同批写入，二者保持一致（T10）。
+    """
+    conn.execute(
+        'DELETE FROM piece_rate_warnings WHERE tenant_id = ? AND batch_id = ?',
+        (tenant_id, int(batch_id)),
+    )
+    stamp = now_str()
+    for warning in warnings:
+        conn.execute(
+            'INSERT INTO piece_rate_warnings (tenant_id, period_start, period_end, '
+            'batch_id, employee_id, work_date, code, severity, actual_value, '
+            'threshold_value, detail_json, created_at) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            (tenant_id, period_start, period_end, int(batch_id),
+             warning.get('employee_id'), warning.get('work_date'), warning['code'],
+             warning.get('severity') or WARNING_SEVERITY_WARN,
+             warning.get('actual_value'), warning.get('threshold_value'),
+             json.dumps(warning.get('detail') or {}, ensure_ascii=False,
+                        sort_keys=True), stamp),
+        )
+    return len(warnings)
 
 
 def compute_overtime_amount(hourly_rate: float, ot_minutes: int,
