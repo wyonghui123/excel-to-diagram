@@ -19,7 +19,7 @@ from unittest.mock import Mock
 import sys
 import os
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))))
 
 from meta.core.interceptors.data_permission_interceptor import DataPermissionInterceptor
 
