@@ -262,7 +262,7 @@ def test_sequence_counters_are_isolated_per_tenant():
     assert other == 'TS-0001'
 
 
-def test_external_number_uniqueness_is_tenant_scoped(monkeypatch):
+def test_external_number_uniqueness_is_tenant_scoped():
     ds = _number_ds(tenants=(1, 2))
     ds.execute('CREATE TABLE demo_docs '
                '(id INTEGER PRIMARY KEY, doc_no TEXT, '
@@ -272,10 +272,8 @@ def test_external_number_uniqueness_is_tenant_scoped(monkeypatch):
     ds.commit()
     reset_tenant_column_cache()
 
-    import meta.core.tenant_sql_guard as guard
-    monkeypatch.setattr(guard, 'TENANT_SCOPED_TABLES',
-                        set(guard.TENANT_SCOPED_TABLES) | {'demo_docs'})
-
+    # [P7-B2] 判定源统一为 `tenancy.is_tenant_scoped`（未登记表=参与隔离），
+    # 未登记的 demo_docs 默认即租户表，无需再补 `TENANT_SCOPED_TABLES`。
     service = DocumentNumberService(ds)
     config = {'no_field': 'doc_no'}
 

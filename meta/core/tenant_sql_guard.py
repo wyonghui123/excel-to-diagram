@@ -17,7 +17,7 @@ import os
 import re
 from typing import Any, Optional, Sequence, Tuple
 
-from meta.core.tenancy import TENANT_SCOPED_TABLES
+from meta.core.tenancy import is_tenant_scoped
 
 logger = logging.getLogger(__name__)
 
@@ -120,12 +120,12 @@ def apply_tenant_scope(
     """为 raw SQL 追加 ``tenant_id = ?``。
 
     - ``TENANT_ENFORCE_ENABLED=0``（spec §6.4 降级「只写不筛」）→ 原样返回
-    - ``table`` 不是租户表（或未提供）→ 原样返回
+    - ``table`` 不是租户表（``tenancy.is_tenant_scoped`` 反向默认）→ 原样返回
     - 提供 ``data_source`` 且该表无 tenant_id 列（最小测试库/旧库）→ 原样返回
     - SQL 已显式包含 tenant_id → 原样返回（视为已治理）
     - 谓词插入到 WHERE 之后 / 或新建 WHERE，位于 ORDER/GROUP/LIMIT 之前
     """
-    if not sql or not table or table not in TENANT_SCOPED_TABLES:
+    if not sql or not table or not is_tenant_scoped(table):
         return sql, list(params or [])
     if not _enforce_enabled():
         return sql, list(params or [])
@@ -156,10 +156,11 @@ def tenant_condition(
     给「已有 WHERE 拼接」的 API 查询复用，避免各处手写探针：
 
     - ``TENANT_ENFORCE_ENABLED=0`` → ``('', [])``
-    - 表不在租户域 / 无 tenant_id 列（旧库）→ ``('', [])``
+    - 表不在租户域（``tenancy.is_tenant_scoped``，反向默认）→ ``('', [])``
+    - 无 tenant_id 列（旧库）→ ``('', [])``
     - ``column_prefix``：join 查询传 ``'m.'`` 生成 ``m.tenant_id = ?``，避免列名歧义
     """
-    if not table or table not in TENANT_SCOPED_TABLES:
+    if not table or not is_tenant_scoped(table):
         return '', []
     if not _enforce_enabled():
         return '', []

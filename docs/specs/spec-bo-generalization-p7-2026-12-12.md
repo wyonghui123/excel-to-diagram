@@ -280,3 +280,26 @@ def tenant_values_parts(data_source, table, *, tenant_id=None) -> tuple[str, lis
   - `python -m meta.tools.platform_check --tenant-scope-copy --table-name-copy --table-name-fallback --strict` → 「问题 0（ERROR 0）」
   - 定向测试：`assignment` / `security` / `allocation`×3 / `pricing` / `permission` 7 文件 **217 passed**
   - `service/platform/test_platform_gates_all.py` + `service/tenant/test_tenant_core_all.py` + `test_tenant_isolation.py` → 174 用例 4 失败，**均与本批无关**：`payroll_period_service` inline_time、`benefit_eligibility_service` decimal_copy、`benefit_rate_service` numeric_guard（三者由并行会话 `0f2fc0de` / `efdc0648` 的 HCM 提交引入）、`tenancy.EXEMPT_TABLES` 多出 `supplier_form_*` 两张 schema 生成表（同批 schema 漂移）。本批 6 个文件均不在失败项文件集内。
+
+### 8.3 B2（租户判定单口径）
+
+- 判定源切换（`meta/core/tenant_sql_guard.py`）：
+  - import 由 `TENANT_SCOPED_TABLES` 改为 `is_tenant_scoped`（反向默认：未登记表=参与隔离）。
+  - `apply_tenant_scope` 前置守卫：`if not sql or not table or table not in TENANT_SCOPED_TABLES: return sql, params` → `... or not is_tenant_scoped(table): return ...`（去掉「未登记=不筛」fail-open）。
+  - `tenant_condition` 守卫同改：`if not table or table not in TENANT_SCOPED_TABLES: return '', []` → `... or not is_tenant_scoped(table): ...`。
+  - 两处 docstring 同步改述（判定源指向 `tenancy`）。
+- 切换前取证（临时脚本，未入仓）：
+  - `apply_tenant_scope` 调用点 **259 处**，其中 257 处显式传 `data_source`，2 处不传；「表名与 YAML 声明漂移的字面量」= **0**，故判定源切换不引入新的跨租户/少筛路径。
+  - `TENANT_SCOPED_TABLES ∩ (PLATFORM ∪ EXEMPT ∪ SCHEMA_SHARED) = ∅`；「旧判定 True 但新判定 False」的表 = **0** → 不存在表因切换而丢失过滤。
+- 新增闸门 `tenant_scope_dual`（`meta/tools/platform_check.py`）：
+  - 注册：`MECHANISMS` / `_STATIC_MECHANISMS` / `collect()` 分发 / `--tenant-scope-dual` / `--strict` help。
+  - 常量：`TENANT_DUAL_GUARD_REL`（`core/tenant_sql_guard.py`）、`TENANT_DUAL_FORBIDDEN`（`TENANT_SCOPED_TABLES`）、`TENANT_DUAL_FUNCS`（`apply_tenant_scope` / `tenant_condition`）、`TENANT_DUAL_REQUIRED_CALLS`（`is_tenant_scoped`）。
+  - 判据：守卫模块内出现 `TENANT_SCOPED_TABLES`（`Name` 或 `Attribute`）即 ERROR；两个守卫函数必须各调用一次 `is_tenant_scoped`，函数缺失也算 ERROR。
+- 连带测试改动 1 处：`meta/tests/service/document/test_document_service_all.py::test_external_number_uniqueness_is_tenant_scoped` 删除 `monkeypatch.setattr(guard, 'TENANT_SCOPED_TABLES', ...)`（该符号已不在守卫模块；未登记表 `is_tenant_scoped=True` 默认即参与隔离，断言语义不变）。
+- 残留登记（不在本批范围，留独立批次）：`engineering_change_service.py:326`、`data_permission_service.py:56` 仍以 `table in TENANT_SCOPED_TABLES` 直判（用于 INSERT 列 / 谓词拼装）。改判会让「未登记但已有 `tenant_id` 列」的表新增写入列，属行为变化，违反 B2「行为不变」约束；闸门当前只覆盖守卫模块，不覆盖服务层直判。
+- 验证：
+  - `python -m meta.tools.platform_check --tenant-scope-dual --json` → 0 问题。
+  - 负向探针：把守卫副本的 `is_tenant_scoped(table)` 改回 `table in TENANT_SCOPED_TABLES` → 4 条命中（2 处常量引用 + 2 个函数），闸门可捕获回潮。
+  - `--tenant-scope-copy --tenant-scope-dual --table-name-copy --table-name-fallback --strict` → 0 问题（ERROR 0）。
+  - 全量 `--strict` → 783 问题 / 269 ERROR，机制分布 `table_const` / `raw_sql` / `taxonomy` / `actions` / `errors` / `raw_write` / `numeric_guard` / `transitions` / `inline_time` / `decimal_copy`；**本批 2 个改动文件 0 命中**（ERROR 全部落在在途域他人文件与基线漂移）。
+  - 定向 5 文件：**239 用例 P=230 / F=5 / E=0 / S=4**，5 条失败全部外部归因 —— 前 4 条同 §8.2（HCM 在途提交 + `supplier_form_*` schema 漂移），第 5 条 `test_engine_uses_derived_policy_when_no_matrix`（单跑亦失败）依赖 `document_profile_service.get_profile` → `meta/core/app_builder.py` 正被并行会话改动（未提交），与本批 3 个改动文件无依赖关系；待其收尾后复跑。

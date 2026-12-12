@@ -45,15 +45,15 @@ MECHANISMS = ('schema', 'seeds', 'db', 'subscriptions', 'actions', 'policy',
               'transitions', 'taxonomy', 'errors', 'repo_audit', 'raw_sql',
               'raw_write', 'table_const', 'inline_time', 'value_copy',
               'tolerance', 'decimal_copy', 'numeric_guard',
-              'table_name_copy', 'tenant_scope_copy', 'error_import',
-              'table_name_fallback')
+              'table_name_copy', 'tenant_scope_copy', 'tenant_scope_dual',
+              'error_import', 'table_name_fallback')
 
 #: 不依赖运行库的静态检查项（--strict 发布闸门使用）
 _STATIC_MECHANISMS = ('schema', 'actions', 'policy', 'transitions', 'taxonomy',
                       'errors', 'repo_audit', 'raw_sql', 'raw_write',
                       'table_const', 'inline_time', 'value_copy', 'tolerance',
                       'decimal_copy', 'numeric_guard', 'table_name_copy',
-                      'tenant_scope_copy', 'error_import',
+                      'tenant_scope_copy', 'tenant_scope_dual', 'error_import',
                       'table_name_fallback')
 
 #: [P4-3] 存量问题基线：命中的 ERROR 降级为 WARN（只减不增）。
@@ -211,6 +211,14 @@ TENANT_SCOPE_EXECUTE_CALLS = ('execute', 'query', 'query_one', 'query_all',
                               'fetchall', 'fetchone')
 #: [P6] 存量基线（内联白名单）：B1 已清零，保持空集即为出口
 TENANT_SCOPE_COPY_ALLOWLIST = frozenset()
+
+#: [P7] 租户判定双口径闸门：唯一守卫模块（L0）
+TENANT_DUAL_GUARD_REL = 'core/tenant_sql_guard.py'
+#: [P7] 判定口径唯一源（`tenancy.is_tenant_scoped` 反向默认）；守卫内出现此符号即双口径残留
+TENANT_DUAL_FORBIDDEN = ('TENANT_SCOPED_TABLES',)
+#: [P7] 必须调用判定源的守卫函数（`TENANT_SCOPED_TABLES` fail-open 分支的替代）
+TENANT_DUAL_FUNCS = ('apply_tenant_scope', 'tenant_condition')
+TENANT_DUAL_REQUIRED_CALLS = ('is_tenant_scoped',)
 
 #: [P6] 跨域错误类导入闸门：错误类已下沉 L0，却仍从**服务模块**导入
 ERROR_IMPORT_DIRS = ('services', 'api')
@@ -1488,6 +1496,55 @@ def collect_tenant_scope_copy(root: Optional[Path] = None) -> List[Dict[str, str
     return issues
 
 
+def collect_tenant_scope_dual(root: Optional[Path] = None) -> List[Dict[str, str]]:
+    """[P7 2026-12-12] 租户判定双口径闸门。
+
+    守卫模块内不得再引用 `TENANT_SCOPED_TABLES`（未登记=不筛的 fail-open 口径），
+    `apply_tenant_scope` / `tenant_condition` 必须走 `tenancy.is_tenant_scoped`
+    （反向默认，未登记=筛）。判定源只允许一套，否则生成器漂移时 raw SQL 静默跨租户。
+    """
+    base = Path(root) if root is not None else Path(__file__).resolve().parents[1]
+    path = base / TENANT_DUAL_GUARD_REL
+    tree = _parse_module(path)
+    if tree is None:
+        return []
+    rel = TENANT_DUAL_GUARD_REL
+    issues: List[Dict[str, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id in TENANT_DUAL_FORBIDDEN:
+            issues.append(_issue(
+                'tenant_scope_dual', ERROR, rel,
+                'TENANT_SCOPED_TABLES@L{0}'.format(node.lineno),
+                '守卫模块仍在引用第二套判定口径（未登记=不筛）',
+                '判定源统一为 `meta.core.tenancy.is_tenant_scoped`'))
+        elif isinstance(node, ast.Attribute) and node.attr in TENANT_DUAL_FORBIDDEN:
+            issues.append(_issue(
+                'tenant_scope_dual', ERROR, rel,
+                'TENANT_SCOPED_TABLES@L{0}'.format(node.lineno),
+                '守卫模块仍在引用第二套判定口径（未登记=不筛）',
+                '判定源统一为 `meta.core.tenancy.is_tenant_scoped`'))
+    seen = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.FunctionDef) or node.name not in TENANT_DUAL_FUNCS:
+            continue
+        seen.add(node.name)
+        if _calls_any(node, TENANT_DUAL_REQUIRED_CALLS):
+            continue
+        issues.append(_issue(
+            'tenant_scope_dual', ERROR, rel,
+            '{0}@L{1}'.format(node.name, node.lineno),
+            '守卫函数未使用唯一判定源（`is_tenant_scoped`）',
+            '改用 `tenancy.is_tenant_scoped(<table>)` 做前置判定'))
+    for name in TENANT_DUAL_FUNCS:
+        if name in seen:
+            continue
+        issues.append(_issue(
+            'tenant_scope_dual', ERROR, rel, name,
+            '守卫函数缺失（判定源无承载点）',
+            '恢复 `meta.core.tenant_sql_guard.{0}`'.format(name)))
+    return issues
+
+
 def _core_error_names(base: Path) -> set:
     """收集 `meta/core` 中已定义的错误类名（L0 已归属的错误类型）。"""
     names = set()
@@ -1685,6 +1742,8 @@ def collect(mechanisms: Iterable[str] = MECHANISMS, *,
         issues.extend(collect_table_name_copy())
     if 'tenant_scope_copy' in selected:
         issues.extend(collect_tenant_scope_copy())
+    if 'tenant_scope_dual' in selected:
+        issues.extend(collect_tenant_scope_dual())
     if 'error_import' in selected:
         issues.extend(collect_error_import())
     if 'table_name_fallback' in selected:
@@ -1759,6 +1818,8 @@ def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
                         help='表名解析私有副本（`_table_name` 一行包装；基线外新增即 ERROR）')
     parser.add_argument('--tenant-scope-copy', action='store_true',
                         help='租户谓词私有副本（`_tenant_scope*`；基线外新增即 ERROR）')
+    parser.add_argument('--tenant-scope-dual', action='store_true',
+                        help='租户判定双口径（守卫模块引用 `TENANT_SCOPED_TABLES` 即 ERROR）')
     parser.add_argument('--error-import', action='store_true',
                         help='跨域错误类导入（从其他服务模块借 `*Error`；错误类应来自 L0）')
     parser.add_argument('--table-name-fallback', action='store_true',
@@ -1768,7 +1829,8 @@ def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
                              'taxonomy + errors + repo_audit + raw_sql + raw_write + '
                              'table_const + inline_time + value_copy + tolerance + '
                              'decimal_copy + numeric_guard + table_name_copy + '
-                             'tenant_scope_copy + error_import + table_name_fallback + '
+                             'tenant_scope_copy + tenant_scope_dual + error_import + '
+                             'table_name_fallback + '
                              'active 声明集一致性（不依赖 DB）')
     parser.add_argument('--write-baseline', action='store_true',
                         help='把当前 ERROR 写入存量基线（meta/config/platform_baseline.json）')
