@@ -32,7 +32,7 @@ from meta.core.transition_engine import (
 )
 from meta.tools import migration_registry
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+REPO_ROOT = Path(__file__).resolve().parents[4]
 
 
 def _load_v292():

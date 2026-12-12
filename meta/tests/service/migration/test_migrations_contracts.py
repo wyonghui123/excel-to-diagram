@@ -19,7 +19,7 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, PROJECT_ROOT)
 
 from meta.core.rule_executor import RuleEngine  # noqa: E402
@@ -48,7 +48,7 @@ from meta.tests.factories._pricing_p2_helpers import seed_row  # noqa: E402
 from meta.tests.factories._pricing_w1_helpers import clone_schema  # noqa: E402
 
 SCHEMA_DIR = os.path.join(PROJECT_ROOT, "meta", "schemas")
-REAL_DB = Path(__file__).resolve().parents[2] / 'architecture.db'
+REAL_DB = Path(__file__).resolve().parents[3] / 'architecture.db'
 
 
 # ---------------------------------------------------------------------------
