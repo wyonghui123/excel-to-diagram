@@ -289,5 +289,22 @@
   后续克隆），测试侧写法不变；配写事务回滚或克隆隔离断言防状态泄漏。
 - **验收**：抽样文件耗时下降且全绿；无跨用例状态泄漏；模板 key 覆盖表/列/索引变化。
 - **风险**：状态泄漏、指纹遗漏；若占比低于预期则取消（记录证据）。
+- **实测结论（2026-12-12，结论：不做通用模板库）**：取样用 cProfile 临时插件
+  （`PYTHONPATH=%TEMP%` + `PYTEST_ADDOPTS=-p ddl_prof`，profile 落 `%TEMP%`，不落仓）
+  在隔离 worktree `.wt-t2` 跑，两次取样都在同一条命令口径下完成：
+  1. `service/org/test_org_hierarchy_closure.py`（hcm 助手 34 处 DDL）：
+     4 passed / 1.71s（profile 口径 1.28s），`_hcm_helpers` 全部函数累计 **~0.015s**
+     （`seed` 7 次 1ms、`backup` 4 次 <1ms）。DDL+seed 占比 **<2%**，
+     模板库对它没有意义 → **取消**。
+  2. `service/vendor/test_vendor_invoice_adjustment.py`（vendor 助手 24 处 DDL）：
+     30 passed / 20.2s（profile 口径 19.5s，基线热跑 12.4s）。`_vendor_invoice_helpers`
+     **已经有模板库**：`_build_template()` 建一次 1.14s、`make_env()` 克隆 29 次（`backup` 0.51s）。
+     残余可省项是 `seed_type_definitions()` 被调用 **26 次 / 累计 3.73s**（≈19% 墙钟）：
+     它每次都 `DELETE` 再重插 5 个序列 + 6 条类型字典，属「静态字典重复播种」，
+     模板里建一次即可（保留 `reversal_type_id` 参数化的少数用例单独重播种）。
+  3. 判定：通用模板库框架 **不推广**（hcm 无收益、vendor 已有实现）；
+     vendor 的静态字典重复播种是唯一有具体收益的点（估 ~2–3s/文件），
+     涉及 26 处调用语义，另立任务处理，不并入本次收尾。
 
-**执行状态**：T1 已完成 → T2 进行中 → T3 待开始。
+**执行状态**：T1 已完成 → T2 已完成（`bd954f05`）→ T3 已完成（结论：取消通用模板库，
+vendor 静态字典播种留作后续单独立项）。
