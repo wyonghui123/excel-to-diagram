@@ -8,6 +8,7 @@ import logging
 from decimal import Decimal
 from typing import Any, Dict
 
+from meta.core.data_access import atomic as _atomic
 from meta.core.line_matcher import distribute
 from meta.services.customer_invoice.constants import (
     STATUS_DRAFT,
@@ -26,7 +27,6 @@ from meta.services.customer_invoice.common import (
     _to_decimal,
     _blank,
     _date_text,
-    _atomic
 )
 
 logger = logging.getLogger('meta.services.customer_invoice_service')

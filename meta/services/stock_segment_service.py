@@ -20,7 +20,8 @@ from typing import Any, Dict, Optional
 from meta.core.stocking_type_policy import (
     check_stocking_allowed, location_stocking_type,
 )
-from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
+from meta.core.data_access import scoped_query
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.core.inventory_errors import InventoryError
 from meta.core.coercion import as_float, as_int, now_str
 from meta.core.repository_support import table_exists
@@ -99,9 +100,7 @@ class StockSegmentService:
     def _scoped_query(self, table: str, sql: str,
                       params: Optional[list] = None):
         """单表只读查询追加租户谓词（列探针 fail-open）。"""
-        sql, params = apply_tenant_scope(
-            sql, list(params or []), table, data_source=self.ds)
-        return self.ds.query(sql, params)
+        return scoped_query(self.ds, table, sql, params)
 
     def item_flags(self, item_id: int) -> Dict[str, int]:
         flags = {

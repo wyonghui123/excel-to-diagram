@@ -11,7 +11,7 @@
 | **B1** | 用户上下文包装 + 建单取 id 收口 | `core/action_kernel.created_id(result, error_cls, code, message=...)` | 25 处 `_set_user_context` 定义归零；4 处 `_created_id` 只留一行委托 |
 | **B2** | 守卫拦截器 `_effective_data` 合并（**只合 V1**） | `core/interceptors/base.py` 的 `Interceptor.effective_row(context)` | V1/V4 共 5 处逐字副本归零、18 个调用点改 `self.effective_row`；V2/V3 保留并登记原因 |
 | **B3** | 探针采用率：`repository_support` 补 `table_exists` | `meta/core/repository_support.table_exists(ds, table)` | 17 处自实现中 9 处同构 → 委托；`load_header` / `require_one` 不新增（证据见实施记录） |
-| **B4** | 数据访问原语 `core/data_access.py`（`query` / `rows` / `one` / `atomic`） | 新模块（P7 已登记的 `TenantScopedQuery` 的最小内核） | 11 处 `_scoped_query` + 4 处 `_atomic` 替换；租户双口径闸门仍 0 |
+| **B4** | 数据访问原语 `core/data_access.py`（租户作用域查询 + 事务包裹） | `scoped_query(data_source, table, sql, params=None)` / `atomic(data_source)` | 8 处 `_scoped_query` 改委托；3 处本地 `_atomic` 定义归零；租户双口径闸门仍 0 |
 | **B5** | 权限栈端口化（不断模块搬家） | `core/pdp/ports.py` 定义 Protocol，`app_builder` 注入 services 实现 | `meta/core` 内 `from meta.services.permission|dimension` = 0（现有 16 条边） |
 
 **明确不做**：转换类本地 helper 的批量替换（B6 候选，先出 lint）；`inline_time` / 单号 / 状态机 / 金额读声明（P7 已判 P8，需产品/时区口径）。
@@ -68,15 +68,28 @@ P5–P7 已把四类主干副本（表名 / 租户谓词 / 错误类导入 / 金
 ## 4. B4 设计要点（数据访问原语）
 
 ```python
-# meta/core/data_access.py —— 只做“加租户谓词 + 执行 + 取行”，不接管 SQL 拼接
-def query(ds, sql, params=()) -> List[Any]: ...
-def rows(ds, sql, params=()) -> List[Dict[str, Any]]: ...
-def one(ds, sql, params=()) -> Optional[Dict[str, Any]]: ...
+# meta/core/data_access.py —— 只做“加租户谓词 + 执行 + 回溯取行”，不接管 SQL 拼接
+def scoped_query(data_source, table: str, sql: str,
+                 params: Optional[Iterable[Any]] = None) -> List[Dict[str, Any]]: ...
 @contextmanager
-def atomic(ds): ...
+def atomic(data_source): ...
 ```
 
 约束：`apply_tenant_scope` 判定源仍是 `is_tenant_scoped`（P7-B2 已单口径）；`SELECT *` 保留现状（列声明化属 P9）；异常不吞（维持调用方现有 except 分支）。
+
+**为什么不提供 `query` / `rows` / `one`**（原设计已删）：
+
+- `query`：`ds.query` 本身就是原语，再包一层等于改名，净收益为 0；真正需要平台化的是「加租户谓词」这一步（11 处 `_scoped_query` 各自复制）。
+- `rows`：实测 20 处 `_rows` 全部是 `ds.query(...)` 的一行包装（部分带 `list(...)` 容错），合并只是把一行换成一行。
+- `one`：15 处里 6 处是原生游标版、4 处是同构 fail-open（需保留 `except` + warning），收敛净收益 ≤2 行/处，且 fail-open 语义需要调用方显式声明，留作 P9。
+
+### B4 实施记录（2026-12-12）
+
+- `_scoped_query` 实测 11 处，改委托 **8 处**：`consignment_consumption` / `consignment_service` / `consignment_settlement` / `customer_consignment` / `grir_accrual` / `receipt/access_mixin` / `stock_segment` / `employee_self_service`（模块级函数，签名 `(ds, sql, params, table)` 保持，调用点零改动）。
+- 保留 3 处及原因：`pricing_service`（`self._query` 走 `ds.execute` + `cursor.description` 自建字典，非 `ds.query`）、`work_definition_service`（吞异常 + logger 的 fail-open 语义与 `scoped_query` 相反）、`self_service_fulfill_interceptor`（履约邻近域）。
+- 孤儿导入清理：5 个文件（`consignment_consumption` / `consignment_service` / `consignment_settlement` / `customer_consignment` / `receipt/access_mixin`）的 `apply_tenant_scope` 只有「导入 + 唯一用法」，改导入为 `scoped_query`；`stock_segment` 的合并导入拆为 `tenant_condition` + `scoped_query`；`grir_accrual` / `employee_self_service` 仍有其他用法，保留原导入。
+- `_atomic` 3 处本地定义全部删除：`billing_plan_service` / `shipment_service` 改为 `with atomic(self.ds)`（原 `_atomic` 语义逐字保留在 `core`）；`customer_invoice/common.py` 的 `_atomic` 删除后，`creation` / `lifecycle` / `schedule` / `consumption` 四个 mixin 与 `customer_invoice_service` 改为 `from meta.core.data_access import atomic as _atomic`（本包 `__all__` 导出的名字不变）。
+- 验证：`compileall meta/services` + `meta/core` 通过；定向两批 —— 寄售/GRIR/收货/库存段 **P=104 / F=5**（5 条 `test_inventory_segment_posting` 失败经 HEAD worktree 对照复现，与 B4 无关）、账单/发运/员工自助/客户发票 **P=180 / F=0**。
 
 ## 5. B5 设计要点（权限栈端口化）
 
@@ -88,6 +101,7 @@ def atomic(ds): ...
 |---|---|
 | 编译 | `python -c "compileall.compile_dir('meta/services')"` |
 | B1 闸门 | `Grep '_set_user_context' meta/services` 仅剩在途域 1 文件 |
+| B4 闸门 | `Grep 'def _scoped_query' meta/services` 只余 3 处保留项（改委托的 8 处方法体仅一行）；`Grep 'def _atomic' meta/services` = 0 |
 | 定向测试 | `python d:\filework\test.py --file <受影响测试>` 全绿 |
 | B5 断边 | `Grep 'from meta.services' meta/core` 中 permission/dimension/query/manage/display_name = 0 |
 | 逐位不变 | 金额/数量 golden 用例、审计路由测试维持通过 |

@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Any, Dict, List
 
 from meta.core.billing_readiness import evaluate, first, quantity_check
+from meta.core.data_access import atomic as _atomic
 from meta.core.feature_flags import is_enabled
 from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.customer_invoice.constants import (
@@ -36,7 +37,6 @@ from meta.services.customer_invoice.common import (
     _round_float,
     _blank,
     _date_text,
-    _atomic
 )
 
 logger = logging.getLogger('meta.services.customer_invoice_service')

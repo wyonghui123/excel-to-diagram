@@ -19,11 +19,11 @@
 """
 
 import logging
-from contextlib import contextmanager
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
 
+from meta.core.data_access import atomic
 from meta.core.doc_flow_reversal import release_target_edges
 from meta.core.fulfillment_qty_materializer import shadow_compare
 from meta.core.line_items import LineItems
@@ -166,21 +166,6 @@ def _is_view(ds, table: str) -> bool:
     except Exception:  # noqa: BLE001 - 非 SQLite / 测试双桩按物理表处理
         return False
     return bool(rows) and str(rows[0][0] or '').lower() == 'view'
-
-
-@contextmanager
-def _atomic(ds):
-    """服务层事务包裹：数据源实现 transaction() 时进入，否则透传。
-
-    生产数据源的 transaction() 对嵌套调用是透传（不重复 begin/commit），
-    因此 API 拦截器链已开事务时无额外开销；直调服务路径则获得完整原子性。
-    """
-    txn = getattr(ds, 'transaction', None)
-    if txn is None:
-        yield
-        return
-    with txn():
-        yield
 
 
 class ShipmentService:
@@ -385,7 +370,7 @@ class ShipmentService:
         `SalesOrderFulfillmentService.recompute_order(order_id)`（INV-1）。
         全部写面在同一事务域内提交或回滚（R-SF-01）。
         """
-        with _atomic(self.ds):
+        with atomic(self.ds):
             return self._ship_confirm_impl(delivery_id, actual_ship_date,
                                            ship_lines)
 
@@ -1148,7 +1133,7 @@ class ShipmentService:
     def receive(self, delivery_id: Any, signature_ref: Optional[str] = None,
                 actual_arrival_date: Optional[str] = None) -> Dict[str, Any]:
         """shipped → delivered（签收，可选环节）。"""
-        with _atomic(self.ds):
+        with atomic(self.ds):
             return self._receive_impl(delivery_id, signature_ref,
                                       actual_arrival_date)
 

@@ -21,7 +21,7 @@
 import logging
 from typing import Any, Dict, Optional
 
-from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.data_access import scoped_query
 from meta.core.coercion import as_int
 
 logger = logging.getLogger(__name__)
@@ -64,9 +64,7 @@ class ConsignmentService:
     # ------------------------------------------------------------------ 基础
     def _scoped_query(self, table: str, sql: str, params=None):
         """单表只读查询追加租户谓词（列探针 fail-open）。"""
-        sql, params = apply_tenant_scope(
-            sql, list(params or []), table, data_source=self.ds)
-        return self.ds.query(sql, params)
+        return scoped_query(self.ds, table, sql, params)
 
     def identity_mode(self) -> str:
         """`inventory.consignment_identity_mode`；非法值回落 legacy。"""

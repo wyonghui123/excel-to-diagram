@@ -2,9 +2,8 @@
 """[MODULE] 销售发票服务共享错误类型与模块级 helper
 
 [DESCRIPTION] 从 customer_invoice_service.py 抽出的 CustomerInvoiceError、数值/日期 helper、
-行来源识别、血缘诊断与事务包裹。叶子逻辑模块：只依赖 constants 与核心库。
+行来源识别与血缘诊断。叶子逻辑模块：只依赖 constants 与核心库。
 """
-from contextlib import contextmanager
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Dict, List
@@ -213,13 +212,3 @@ def lineage_violations(ds, invoice_id: Any) -> List[Dict[str, Any]]:
                 violations.append(dict(edge, line_id=line['id'],
                                        reason='DOC_FLOW_EDGE_MISSING'))
     return violations
-
-@contextmanager
-def _atomic(ds):
-    """服务层事务包裹：数据源实现 transaction() 时进入，否则透传。"""
-    txn = getattr(ds, 'transaction', None)
-    if txn is None:
-        yield
-        return
-    with txn():
-        yield

@@ -24,7 +24,7 @@ from meta.core.period_calendar import bounds_from_period_code
 from meta.core.meta_repository import MetaRepository
 from meta.core.posting_primitives import PostingContext, build_entries
 from meta.core.state_action import apply_state
-from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.data_access import scoped_query
 
 logger = logging.getLogger(__name__)
 
@@ -120,9 +120,7 @@ class GrirAccrualService:
     # ------------------------------------------------------------------
     def _scoped_query(self, table: str, sql: str,
                       params: Optional[list] = None):
-        sql, params = apply_tenant_scope(
-            sql, list(params or []), table, data_source=self.ds)
-        return self.ds.query(sql, params)
+        return scoped_query(self.ds, table, sql, params)
 
     def _load_header(self, run_id: Any) -> Optional[Dict[str, Any]]:
         run_id = _to_int(run_id)

@@ -28,6 +28,7 @@
 import logging
 from typing import Any, Dict
 
+from meta.core.data_access import atomic as _atomic
 from meta.services.customer_invoice.constants import (
     HEADER_TABLE,
     LINE_TABLE,
@@ -119,7 +120,6 @@ from meta.services.customer_invoice.common import (
     _check_line_source_policy,
     expected_lineage_edges,
     lineage_violations,
-    _atomic
 )
 
 from meta.services.customer_invoice.consumption_mixin import ConsumptionSourceMixin

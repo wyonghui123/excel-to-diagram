@@ -21,16 +21,16 @@
     不重算、不新增，返回既有期次（created=False）。
   · 每行写入前过 SalesOrderGuardService.validate_schedule_write，
     system_generated=True 以放行 R-SCH-5（订单确认后自动生成）。
-  · 事务边界：本服务自带 _atomic 包裹；调用方事务内嵌套时透传。
+  · 事务边界：本服务自带 `data_access.atomic` 包裹；调用方事务内嵌套时透传。
 """
 
 import logging
-from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from meta.core.coercion import as_decimal, is_blank as _blank, as_int, now_str
+from meta.core.data_access import atomic
 from meta.core.feature_flags import is_enabled
 from meta.core.rounding import round_by_mode
 from meta.core.tenant_sql_guard import tenant_condition
@@ -125,16 +125,6 @@ def _today() -> date:
     return date.today()
 
 
-@contextmanager
-def _atomic(ds):
-    txn = getattr(ds, 'transaction', None)
-    if txn is None:
-        yield
-        return
-    with txn():
-        yield
-
-
 def _split_equally(count: int) -> List[Decimal]:
     """均分 100，前 count-1 期四舍五入，末期吸尾差。"""
     if count == 1:
@@ -169,7 +159,7 @@ class BillingPlanService:
         """为订单所有 plan 行生成期次，返回**新增**期次 id 列表。
 
         已是 confirmed / closed 且已有期次时幂等返回空列表。
-        任一行失败 → 整单回滚（_atomic）并抛 `ORDER_BILLING_PLAN_INVALID`。
+        任一行失败 → 整单回滚（`atomic`）并抛 `ORDER_BILLING_PLAN_INVALID`。
         """
         order = self._require_order(order_id)
         status = str(order.get('status') or '')
@@ -180,7 +170,7 @@ class BillingPlanService:
 
         lines = self._load_plan_lines(order['id'])
         created: List[int] = []
-        with _atomic(self.ds):
+        with atomic(self.ds):
             for line in lines:
                 try:
                     rows = self.generate_for_line(order, line)

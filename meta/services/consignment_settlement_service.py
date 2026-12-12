@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.document_confirmation import Confirmation
 from meta.core.line_reader import load_lines
 from meta.core.meta_repository import MetaRepository
-from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.data_access import scoped_query
 from meta.core.settlement_summary import build_summary
 from meta.core.state_action import apply_state
 from meta.core.coercion import as_float, as_int, now_str
@@ -82,9 +82,7 @@ class ConsignmentSettlementService:
 
     def _scoped_query(self, table: str, sql: str,
                       params: Optional[list] = None):
-        sql, params = apply_tenant_scope(
-            sql, list(params or []), table, data_source=self.ds)
-        return self.ds.query(sql, params)
+        return scoped_query(self.ds, table, sql, params)
 
     def _apply_transition(self, action: str, header: Dict[str, Any], *,
                           extra_sets: Optional[Dict[str, Any]] = None) -> None:

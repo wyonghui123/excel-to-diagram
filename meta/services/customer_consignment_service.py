@@ -27,7 +27,7 @@ from meta.core.document_lifecycle import (
 from meta.core.line_reader import load_lines
 from meta.core.repository_support import table_exists
 from meta.core.settlement_summary import build_summary
-from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.data_access import scoped_query
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.services.inventory_aging_service import InventoryAgingService
 from meta.core.inventory_errors import InventoryError
@@ -117,9 +117,7 @@ class CustomerConsignmentService:
 
     def _scoped_query(self, table: str, sql: str,
                       params: Optional[list] = None):
-        sql, params = apply_tenant_scope(
-            sql, list(params or []), table, data_source=self.ds)
-        return self.ds.query(sql, params)
+        return scoped_query(self.ds, table, sql, params)
 
     def _table_exists(self, table: str) -> bool:
         return table_exists(self.ds, table)

@@ -26,7 +26,7 @@ from meta.core.document_lifecycle import (
 from meta.core.line_reader import load_lines
 from meta.core.meta_repository import MetaRepository
 from meta.core.settlement_summary import build_summary
-from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.data_access import scoped_query
 from meta.core.transition_service import TransitionConflict, TransitionService
 from meta.core.inventory_errors import InventoryError
 from meta.core.coercion import as_float, as_int, now_str
@@ -116,9 +116,7 @@ class ConsignmentConsumptionService:
 
     def _scoped_query(self, table: str, sql: str,
                       params: Optional[list] = None):
-        sql, params = apply_tenant_scope(
-            sql, list(params or []), table, data_source=self.ds)
-        return self.ds.query(sql, params)
+        return scoped_query(self.ds, table, sql, params)
 
     # ------------------------------------------------------------------
     # 读取
