@@ -73,9 +73,15 @@ PAYROLL_EXPORT_CURRENCY = 'CNY'
 
 #: 报文明细 DTO 的键集合（唯一定义处）：逐行组装与导出方案列映射白名单都由此派生，
 #: 新增明细字段只改这里（禁止在导出方案侧另写白名单）。
+#: 17 键（B1-T7）：前 9 个为历史字段，其余为导出方案新增列（external_item_code 是
+#: 字典外码，item_code 恒为内部码；currency / period_* / batch_version 为批次级常量；
+#: social_insurance_city / payroll_profile_code 读明细快照列；cost_center_code
+#: 平台暂无成本中心主数据，恒为 None）。
 LINE_DTO_KEYS = (
-    'employee_id', 'employee_no', 'employee_name', 'item_code', 'quantity',
-    'unit', 'amount', 'source_type', 'source_id',
+    'employee_id', 'employee_no', 'employee_name', 'item_code',
+    'external_item_code', 'quantity', 'unit', 'amount', 'currency',
+    'source_type', 'source_id', 'period_start', 'period_end', 'batch_version',
+    'social_insurance_city', 'payroll_profile_code', 'cost_center_code',
 )
 
 # 批次状态
@@ -95,6 +101,73 @@ _OT_TYPE_ITEM = {
 
 def _in_clause(values: Sequence[int]) -> str:
     return ', '.join('?' for _ in values)
+
+
+def _has_table(conn: sqlite3.Connection, name: str) -> bool:
+    return bool(conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
+    ).fetchone())
+
+
+def _assert_period_editable(conn: sqlite3.Connection, tenant_id: int,
+                            period_start: str, period_end: str) -> None:
+    """周期锁定门禁（B1-T7）：区间落在 LOCKED/EXPORTED/CLOSED 周期内 → PAYROLL_PERIOD_LOCKED。
+
+    `payroll_periods` 不存在（旧库未启用薪资本体）时直接放行，保持向后兼容。
+    """
+    if not _has_table(conn, 'payroll_periods'):
+        return
+    from meta.services.payroll_period_service import assert_period_editable
+    assert_period_editable(conn, tenant_id, period_start, period_end)
+
+
+def _external_item_codes(conn: sqlite3.Connection,
+                         tenant_id: int) -> Dict[str, str]:
+    """内部项编码 → 外部薪资系统编码（payroll_items.code）；字典不可用时返回空。"""
+    if not _has_table(conn, 'payroll_items'):
+        return {}
+    rows = conn.execute(
+        "SELECT source_item_code, code FROM payroll_items "
+        "WHERE tenant_id = ? AND status = 'ACTIVE' AND source_item_code IS NOT NULL",
+        (tenant_id,),
+    ).fetchall()
+    return {row[0]: row[1] for row in rows if row[0]}
+
+
+def _employee_currency_codes(conn: sqlite3.Connection, tenant_id: int,
+                             employee_ids: Sequence[int],
+                             on_date: str) -> set:
+    """批次内员工生效薪资关系声明的币种编码集合（空集 = 未声明）。"""
+    if not employee_ids:
+        return set()
+    if not (_has_table(conn, 'employee_payroll_profiles')
+            and _has_table(conn, 'currencies')):
+        return set()
+    marks = _in_clause(employee_ids)
+    rows = conn.execute(
+        'SELECT DISTINCT c.code '
+        'FROM employee_payroll_profiles p '
+        'JOIN currencies c ON c.id = p.currency_id AND c.tenant_id = p.tenant_id '
+        "WHERE p.tenant_id = ? AND p.status = 'ACTIVE' "
+        '  AND p.effective_from <= ? AND (p.effective_to IS NULL OR p.effective_to >= ?) '
+        f'  AND p.employee_id IN ({marks})',
+        (tenant_id, on_date, on_date) + tuple(employee_ids),
+    ).fetchall()
+    return {row[0] for row in rows if row[0]}
+
+
+def _profile_currency_code(conn: sqlite3.Connection, tenant_id: int,
+                           profile: Optional[Dict[str, Any]]) -> Optional[str]:
+    """导出方案级缺省币种编码（未指定或币种表不可用时为 None）。"""
+    if not profile or profile.get('currency_id') is None:
+        return None
+    if not _has_table(conn, 'currencies'):
+        return None
+    row = conn.execute(
+        'SELECT code FROM currencies WHERE tenant_id = ? AND id = ? LIMIT 1',
+        (tenant_id, profile['currency_id']),
+    ).fetchone()
+    return row[0] if row else None
 
 
 def _write_warning_snapshot(conn: sqlite3.Connection, tenant_id: int,
@@ -131,7 +204,12 @@ def generate_payroll_batch(conn: sqlite3.Connection, tenant_id: int,
                            period_start: str, period_end: str,
                            group_id: Optional[int] = None,
                            org_id: Optional[int] = None) -> Dict[str, Any]:
-    """创建新的 DRAFT 薪资输入批次，版本号按同周期同组自增。"""
+    """创建新的 DRAFT 薪资输入批次，版本号按同周期同组自增。
+
+    Raises:
+        ValueError: PAYROLL_PERIOD_LOCKED（区间已被锁定 / 已导出 / 已归档周期覆盖）
+    """
+    _assert_period_editable(conn, tenant_id, period_start, period_end)
     row = conn.execute(
         'SELECT COALESCE(MAX(version), 0) FROM attendance_payroll_inputs '
         'WHERE tenant_id = ? AND period_start = ? AND period_end = ? '
@@ -287,13 +365,15 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
     """幂等重建批次明细：先删后建。
 
     Raises:
-        ValueError: BATCH_NOT_FOUND / BATCH_EXPORTED_READONLY
+        ValueError: BATCH_NOT_FOUND / BATCH_EXPORTED_READONLY / PAYROLL_PERIOD_LOCKED
     """
     batch = _load_batch(conn, tenant_id, batch_id)
     if batch is None:
         raise ValueError('BATCH_NOT_FOUND')
     if batch['status'] == BATCH_EXPORTED:
         raise ValueError('BATCH_EXPORTED_READONLY')
+    _assert_period_editable(conn, tenant_id, batch['period_start'],
+                            batch['period_end'])
 
     period_start = batch['period_start']
     period_end = batch['period_end']
@@ -455,13 +535,39 @@ def build_payroll_lines(conn: sqlite3.Connection, tenant_id: int,
     return {'batch_id': batch_id, 'line_count': line_count, 'status': status}
 
 
+def _mark_period_exported(conn: sqlite3.Connection, tenant_id: int,
+                          period_start: str, period_end: str) -> Optional[int]:
+    """导出回调：同区间薪资周期 LOCKED → EXPORTED（B1-T7 / spec §2.4）。
+
+    · 周期表不存在、无同区间周期、或周期仍为 OPEN / 已 CLOSED 时不回调（保持向后兼容）；
+    · 已 EXPORTED 由 `payroll_period_service.mark_exported` 幂等短路。
+    """
+    if not _has_table(conn, 'payroll_periods'):
+        return None
+    row = conn.execute(
+        'SELECT id, status FROM payroll_periods '
+        'WHERE tenant_id = ? AND period_start = ? AND period_end = ? '
+        'ORDER BY id DESC LIMIT 1',
+        (tenant_id, period_start, period_end),
+    ).fetchone()
+    if row is None or row[1] not in ('LOCKED', 'EXPORTED'):
+        return None
+    from meta.services.payroll_period_service import mark_exported
+    mark_exported(conn, tenant_id, int(row[0]))
+    return int(row[0])
+
+
 def export_payroll_batch(conn: sqlite3.Connection, tenant_id: int, batch_id: int,
-                         exported_by: Optional[int] = None) -> Dict[str, Any]:
-    """原子导出批次，并同步同周期已关账汇总为 EXPORTED。
+                         exported_by: Optional[int] = None,
+                         export_profile_id: Optional[int] = None) -> Dict[str, Any]:
+    """原子导出批次，并同步同周期已关账汇总为 EXPORTED，同时回调薪资周期。
+
+    `export_profile_id` 非空时先校验方案存在且启用（PAYROLL_EXPORT_PROFILE_NOT_FOUND）。
 
     Raises:
         ValueError: BATCH_NOT_FOUND / BATCH_ALREADY_EXPORTED / BATCH_NOT_READY
-                    / BATCH_EMPTY
+                    / BATCH_EMPTY / PAYROLL_BATCH_MULTI_CURRENCY
+                    / PAYROLL_EXPORT_PROFILE_NOT_FOUND
     """
     batch = _load_batch(conn, tenant_id, batch_id)
     if batch is None:
@@ -470,6 +576,11 @@ def export_payroll_batch(conn: sqlite3.Connection, tenant_id: int, batch_id: int
         raise ValueError('BATCH_ALREADY_EXPORTED')
     if batch['status'] != BATCH_READY:
         raise ValueError('BATCH_NOT_READY')
+
+    if export_profile_id is not None:
+        # 先校验方案（导出前失败优于导出后返错）
+        from meta.services.payroll_export_profile_service import load_profile
+        load_profile(conn, tenant_id, export_profile_id)
 
     line_count = conn.execute(
         'SELECT COUNT(1) FROM attendance_payroll_input_lines '
@@ -494,7 +605,9 @@ def export_payroll_batch(conn: sqlite3.Connection, tenant_id: int, batch_id: int
         (_SUMMARY_STATUS_EXPORTED, now, tenant_id,
          batch['period_start'], batch['period_end'], _SUMMARY_STATUS_CLOSED),
     )
-    return {'batch_id': batch_id, 'exported_at': now}
+    period_id = _mark_period_exported(conn, tenant_id,
+                                      batch['period_start'], batch['period_end'])
+    return {'batch_id': batch_id, 'exported_at': now, 'period_id': period_id}
 
 
 def _to_number(value: Any) -> Optional[float]:
@@ -504,18 +617,29 @@ def _to_number(value: Any) -> Optional[float]:
 
 
 def build_payroll_export_payload(conn: sqlite3.Connection, tenant_id: int,
-                                 batch_id: int) -> Dict[str, Any]:
+                                 batch_id: int,
+                                 export_profile_id: Optional[int] = None
+                                 ) -> Dict[str, Any]:
     """构建薪资导出报文 DTO（header + lines），不写库、不 commit。
 
     一行 = 员工 × 薪资项；金额原样搬运（计件金额已由上游按 4 位小数算好，
     此处不再二次舍入）。序列化（CSV/JSON 渲染）由 API/前端通道负责。
 
+    `export_profile_id` 非空时按方案列映射渲染（`render_payload`），否则保持原 17 键 DTO。
+    币种优先级：员工薪资关系声明 > 方案币种 > CNY；同批多个币种 → 拒绝。
+
     Raises:
-        ValueError: BATCH_NOT_FOUND
+        ValueError: BATCH_NOT_FOUND / PAYROLL_EXPORT_PROFILE_NOT_FOUND
+                    / PAYROLL_BATCH_MULTI_CURRENCY
     """
     batch = _load_batch(conn, tenant_id, batch_id)
     if batch is None:
         raise ValueError('BATCH_NOT_FOUND')
+
+    profile = None
+    if export_profile_id is not None:
+        from meta.services.payroll_export_profile_service import load_profile
+        profile = load_profile(conn, tenant_id, export_profile_id)
 
     group_code = None
     if batch['group_id'] is not None:
@@ -536,7 +660,8 @@ def build_payroll_export_payload(conn: sqlite3.Connection, tenant_id: int,
 
     rows = conn.execute(
         'SELECT l.employee_id, e.employee_no, e.name, l.item_code, l.quantity, '
-        '       l.unit, l.amount, l.source_type, l.source_id '
+        '       l.unit, l.amount, l.source_type, l.source_id, '
+        '       l.social_insurance_city, l.payroll_profile_code '
         'FROM attendance_payroll_input_lines l '
         'LEFT JOIN employees e ON e.id = l.employee_id '
         '  AND e.tenant_id = l.tenant_id '
@@ -545,23 +670,58 @@ def build_payroll_export_payload(conn: sqlite3.Connection, tenant_id: int,
         (tenant_id, batch_id),
     ).fetchall()
 
+    # 批次级币种：同批多币种直接拒绝（不做换算，spec §3.1）
+    employee_ids = sorted({int(r[0]) for r in rows})
+    currency_codes = _employee_currency_codes(conn, tenant_id, employee_ids,
+                                              batch['period_end'])
+    if len(currency_codes) > 1:
+        raise ValueError('PAYROLL_BATCH_MULTI_CURRENCY')
+    currency = (next(iter(currency_codes)) if currency_codes
+                else (_profile_currency_code(conn, tenant_id, profile)
+                      or PAYROLL_EXPORT_CURRENCY))
+
+    external_codes = _external_item_codes(conn, tenant_id)
+    unmapped = set()
     lines = []
     for r in rows:
-        raw = (int(r[0]), r[1], r[2], r[3], _to_number(r[4]), r[5],
-               _to_number(r[6]), r[7], r[8])
+        external_code = external_codes.get(r[3]) or r[3]
+        if external_codes and r[3] not in external_codes:
+            # 字典在但缺该内部码：外码回落内部码 + 告警（不阻断导出）
+            unmapped.add(r[3])
+        raw = (
+            int(r[0]), r[1], r[2], r[3], external_code,
+            _to_number(r[4]), r[5], _to_number(r[6]), currency,
+            r[7], r[8], batch['period_start'], batch['period_end'],
+            int(batch['version'] or 0), r[9], r[10],
+            None,  # cost_center_code：平台暂无成本中心主数据
+        )
         # 键集合唯一来源 = LINE_DTO_KEYS（导出方案列映射白名单同源派生）
         lines.append(dict(zip(LINE_DTO_KEYS, raw)))
 
-    return {
-        'header': {
-            'batch_id': int(batch_id),
-            'version': int(batch['version'] or 0),
-            'period_start': batch['period_start'],
-            'period_end': batch['period_end'],
-            'group_code': group_code,
-            'org_code': org_code,
-            'exported_at': batch['exported_at'],
-            'currency': PAYROLL_EXPORT_CURRENCY,
-        },
-        'lines': lines,
+    header = {
+        'batch_id': int(batch_id),
+        'version': int(batch['version'] or 0),
+        'period_start': batch['period_start'],
+        'period_end': batch['period_end'],
+        'group_code': group_code,
+        'org_code': org_code,
+        'exported_at': batch['exported_at'],
+        'currency': currency,
     }
+    if profile is not None:
+        header.update({
+            'profile_code': profile['code'],
+            'target_system': profile['target_system'],
+            'file_format': profile['file_format'],
+        })
+    if unmapped:
+        header['warnings'] = [
+            {'code': 'PAYROLL_ITEM_UNMAPPED', 'item_code': code}
+            for code in sorted(unmapped)
+        ]
+
+    payload: Dict[str, Any] = {'header': header, 'lines': lines}
+    if profile is not None:
+        from meta.services.payroll_export_profile_service import render_payload
+        payload = render_payload(payload, profile)
+    return payload

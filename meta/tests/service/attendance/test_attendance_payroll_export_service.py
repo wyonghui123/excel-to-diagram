@@ -263,7 +263,28 @@ CREATE TABLE payroll_export_profiles (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code VARCHAR(40) NOT NULL,
     name VARCHAR(120) NOT NULL,
+    target_system VARCHAR(16) NOT NULL DEFAULT 'GENERIC_CSV',
+    currency_id INTEGER,
+    file_format VARCHAR(16) NOT NULL DEFAULT 'CSV',
+    column_mapping_json TEXT,
+    quantity_decimal_places INTEGER NOT NULL DEFAULT 4,
+    amount_decimal_places INTEGER NOT NULL DEFAULT 2,
     status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE payroll_periods (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    period_code VARCHAR(40) NOT NULL,
+    pay_frequency VARCHAR(16) NOT NULL DEFAULT 'MONTHLY',
+    period_start DATETIME NOT NULL,
+    period_end DATETIME NOT NULL,
+    pay_date DATETIME,
+    org_id INTEGER,
+    status VARCHAR(16) NOT NULL DEFAULT 'OPEN',
+    closed_at DATETIME,
+    exported_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1
 );
 """
@@ -726,11 +747,19 @@ def test_export_payload_structure(conn):
         'employee_no': 'E9001',
         'employee_name': '张三',
         'item_code': ITEM_WORK_MINUTES,
+        'external_item_code': ITEM_WORK_MINUTES,
         'quantity': 480.0,
         'unit': 'MINUTE',
         'amount': None,
+        'currency': 'CNY',
         'source_type': 'PERIOD_SUMMARY',
         'source_id': batch['batch_id'],
+        'period_start': PERIOD_START,
+        'period_end': PERIOD_END,
+        'batch_version': 1,
+        'social_insurance_city': None,
+        'payroll_profile_code': None,
+        'cost_center_code': None,
     }
 
 
@@ -1006,3 +1035,209 @@ def test_exported_batch_snapshot_frozen(conn):
                         ensure_ascii=False, sort_keys=True)
     assert second == first
     assert _snapshots(conn, batch['batch_id'])[(7004, ITEM_WORK_MINUTES)][0] == '310100'
+
+
+# ---------------------------------------------------------------------------
+# B1-T7 导出接入方案 + 外码回落 + 币种优先级 + 周期门禁 / 回调
+# ---------------------------------------------------------------------------
+
+def _create_payroll_items(conn, rows):
+    """建工资项字典表并播种 (code, source_item_code, calc_type)。"""
+    conn.execute(
+        'CREATE TABLE IF NOT EXISTS payroll_items ('
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, code VARCHAR(40) NOT NULL, '
+        'name VARCHAR(120) NOT NULL, source_item_code VARCHAR(64), '
+        'calc_type VARCHAR(16) NOT NULL, status VARCHAR(16) NOT NULL DEFAULT \'ACTIVE\', '
+        'tenant_id INTEGER NOT NULL DEFAULT 1)')
+    for code, source_item_code, calc_type in rows:
+        conn.execute(
+            'INSERT INTO payroll_items (code, name, source_item_code, calc_type, tenant_id) '
+            "VALUES (?, ?, ?, ?, 1)",
+            (code, code, source_item_code, calc_type))
+    conn.commit()
+
+
+def _create_currencies(conn, rows):
+    conn.execute(
+        'CREATE TABLE IF NOT EXISTS currencies ('
+        'id INTEGER PRIMARY KEY AUTOINCREMENT, code VARCHAR(10) NOT NULL, '
+        'name VARCHAR(40) NOT NULL, tenant_id INTEGER NOT NULL DEFAULT 1)')
+    for currency_id, code in rows:
+        conn.execute(
+            'INSERT INTO currencies (id, code, name, tenant_id) VALUES (?, ?, ?, 1)',
+            (currency_id, code, code))
+    conn.commit()
+
+
+def _create_export_profile(conn, profile_id, code, mapping,
+                           target_system='SAP_HCM', currency_id=None,
+                           file_format='CSV', status='ACTIVE'):
+    conn.execute(
+        'INSERT INTO payroll_export_profiles '
+        '(id, code, name, target_system, currency_id, file_format, column_mapping_json, '
+        ' status, tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)',
+        (profile_id, code, code, target_system, currency_id, file_format,
+         json.dumps(mapping, ensure_ascii=False), status))
+    conn.commit()
+
+
+def _add_period(conn, period_id=1, status='OPEN',
+                start=PERIOD_START, end=PERIOD_END):
+    conn.execute(
+        'INSERT INTO payroll_periods (id, period_code, period_start, period_end, '
+        "status, tenant_id) VALUES (?, ?, ?, ?, ?, 1)",
+        (period_id, 'P%d' % period_id, start, end, status))
+    conn.commit()
+
+
+def _period_status(conn, period_id=1):
+    return conn.execute('SELECT status FROM payroll_periods WHERE id = ?',
+                        (period_id,)).fetchone()[0]
+
+
+def _batch_status(conn, batch_id):
+    return conn.execute('SELECT status FROM attendance_payroll_inputs WHERE id = ?',
+                        (batch_id,)).fetchone()[0]
+
+
+def test_external_item_code_from_dictionary(conn):
+    # 字典外码存在时，item_code 仍为内部码，external_item_code 取字典 code
+    _create_payroll_items(conn, [('EXT_WORK', ITEM_WORK_MINUTES, 'INPUT')])
+    _add_result(conn, 9201, '2026-12-01', worked=480)
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+
+    payload = build_payroll_export_payload(conn, 1, batch['batch_id'])
+    line = payload['lines'][0]
+    assert line['item_code'] == ITEM_WORK_MINUTES
+    assert line['external_item_code'] == 'EXT_WORK'
+    assert 'warnings' not in payload['header']
+
+
+def test_unmapped_item_falls_back_with_warning(conn):
+    # 字典在但缺该内部码：外码回落内部码，并按内部码去重出告警，不阻断导出
+    _add_result(conn, 9202, '2026-12-01', worked=480)
+    _add_ot(conn, 9202, '2026-12-03', 60, 'WEEKDAY')
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+
+    _create_payroll_items(conn, [('EXT_WORK', ITEM_WORK_MINUTES, 'INPUT')])
+    payload = build_payroll_export_payload(conn, 1, batch['batch_id'])
+
+    by_item = {line['item_code']: line for line in payload['lines']}
+    assert by_item[ITEM_WORK_MINUTES]['external_item_code'] == 'EXT_WORK'
+    assert by_item[ITEM_OT_WEEKDAY]['external_item_code'] == ITEM_OT_WEEKDAY
+    assert payload['header']['warnings'] == [
+        {'code': 'PAYROLL_ITEM_UNMAPPED', 'item_code': ITEM_OT_WEEKDAY}]
+
+
+def test_export_profile_renders_mapped_columns(conn):
+    # 方案模式：lines 只保留目标列，数量/金额按方案小数位舍入，header 带方案元信息
+    _add_employee(conn, 9203, 'E9203', '李四')
+    _add_result(conn, 9203, '2026-12-01', worked=480)
+    _create_payroll_items(conn, [('EXT_WORK', ITEM_WORK_MINUTES, 'INPUT')])
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+    _create_export_profile(conn, 1, 'SAP_HCM_STD', [
+        {'target_column': 'EMP_NO', 'source_field': 'employee_no'},
+        {'target_column': 'ITEM', 'source_field': 'item_code'},
+        {'target_column': 'EXT_ITEM', 'source_field': 'external_item_code'},
+        {'target_column': 'QTY', 'source_field': 'quantity'},
+        {'target_column': 'AMT', 'source_field': 'amount'},
+    ])
+
+    payload = build_payroll_export_payload(conn, 1, batch['batch_id'],
+                                           export_profile_id=1)
+
+    assert payload['header']['profile_code'] == 'SAP_HCM_STD'
+    assert payload['header']['target_system'] == 'SAP_HCM'
+    assert payload['header']['file_format'] == 'CSV'
+    assert payload['lines'] == [{
+        'EMP_NO': 'E9203', 'ITEM': ITEM_WORK_MINUTES, 'EXT_ITEM': 'EXT_WORK',
+        'QTY': 480.0, 'AMT': None}]
+
+
+def test_currency_priority_employee_then_profile(conn):
+    # 优先级：员工薪资关系声明 > 方案币种 > CNY
+    _create_currencies(conn, [(1, 'CNY'), (2, 'EUR')])
+    _add_result(conn, 9204, '2026-12-01', worked=480)
+    _add_payroll_profile(conn, 9204)
+    conn.execute('UPDATE employee_payroll_profiles SET currency_id = 2 '
+                 'WHERE employee_id = 9204')
+    conn.commit()
+    _create_export_profile(conn, 2, 'EUR_STD', [
+        {'target_column': 'EMP_NO', 'source_field': 'employee_no'},
+        {'target_column': 'ITEM', 'source_field': 'item_code'},
+        {'target_column': 'QTY', 'source_field': 'quantity'},
+    ], currency_id=1)
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+
+    payload = build_payroll_export_payload(conn, 1, batch['batch_id'],
+                                           export_profile_id=2)
+    assert payload['header']['currency'] == 'EUR'
+
+    # 员工未声明币种时回落到方案币种
+    conn.execute('UPDATE employee_payroll_profiles SET currency_id = NULL '
+                 'WHERE employee_id = 9204')
+    conn.commit()
+    payload = build_payroll_export_payload(conn, 1, batch['batch_id'],
+                                           export_profile_id=2)
+    assert payload['header']['currency'] == 'CNY'
+
+
+def test_multi_currency_batch_rejected(conn):
+    _create_currencies(conn, [(1, 'CNY'), (2, 'EUR'), (3, 'USD')])
+    _add_result(conn, 9205, '2026-12-01', worked=480)
+    _add_result(conn, 9206, '2026-12-01', worked=480)
+    _add_payroll_profile(conn, 9205)
+    _add_payroll_profile(conn, 9206)
+    conn.execute('UPDATE employee_payroll_profiles SET currency_id = 2 '
+                 'WHERE employee_id = 9205')
+    conn.execute('UPDATE employee_payroll_profiles SET currency_id = 3 '
+                 'WHERE employee_id = 9206')
+    conn.commit()
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+
+    with pytest.raises(ValueError, match='PAYROLL_BATCH_MULTI_CURRENCY'):
+        build_payroll_export_payload(conn, 1, batch['batch_id'])
+
+
+def test_export_rejects_missing_profile(conn):
+    _add_result(conn, 9207, '2026-12-01', worked=480)
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+
+    with pytest.raises(ValueError, match='PAYROLL_EXPORT_PROFILE_NOT_FOUND'):
+        export_payroll_batch(conn, 1, batch['batch_id'], export_profile_id=999)
+    assert _batch_status(conn, batch['batch_id']) == 'READY'
+
+
+def test_locked_period_blocks_new_batch_and_rebuild(conn):
+    # 周期锁定后：新建批次与重建明细都被 PAYROLL_PERIOD_LOCKED 拦下
+    _add_result(conn, 9209, '2026-12-01', worked=480)
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    _add_period(conn, 1, 'LOCKED')
+
+    with pytest.raises(ValueError, match='PAYROLL_PERIOD_LOCKED'):
+        generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    with pytest.raises(ValueError, match='PAYROLL_PERIOD_LOCKED'):
+        build_payroll_lines(conn, 1, batch['batch_id'])
+
+
+def test_export_callback_marks_period_exported(conn):
+    # 批次导出成功后回调周期 LOCKED -> EXPORTED；已导出批次不得再重建
+    _add_period(conn, 1, 'OPEN')
+    _add_result(conn, 9208, '2026-12-01', worked=480)
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    build_payroll_lines(conn, 1, batch['batch_id'])
+    conn.execute('UPDATE payroll_periods SET status = ? WHERE id = 1', ('LOCKED',))
+    conn.commit()
+
+    result = export_payroll_batch(conn, 1, batch['batch_id'])
+    assert result['period_id'] == 1
+    assert _period_status(conn, 1) == 'EXPORTED'
+
+    with pytest.raises(ValueError, match='BATCH_EXPORTED_READONLY'):
+        build_payroll_lines(conn, 1, batch['batch_id'])
