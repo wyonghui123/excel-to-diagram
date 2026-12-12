@@ -8,7 +8,7 @@ import yaml
 import meta.services.absence_batch_ops_service as batch
 from meta.core.action_runtime_loader import load_declarations
 
-SCHEMA_DIR = Path(__file__).resolve().parents[2] / 'schemas'
+SCHEMA_DIR = Path(__file__).resolve().parents[3] / 'schemas'
 
 
 def _declarations():
