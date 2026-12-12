@@ -39,7 +39,7 @@ from meta.core.models import AuditConfig, MetaObject
 from meta.core.yaml_loader import parse_audit_config
 from meta.services import notification_template_service as templates
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+REPO_ROOT = Path(__file__).resolve().parents[4]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
@@ -561,7 +561,7 @@ class Test启动接线:
     @staticmethod
     def _server_code() -> str:
         from pathlib import Path
-        root = Path(__file__).resolve().parents[2]
+        root = Path(__file__).resolve().parents[3]
         src = (root / 'server.py').read_text(encoding='utf-8')
         # 去掉纯注释行，避免注释里的历史说明干扰断言
         return '\n'.join(ln for ln in src.splitlines()
