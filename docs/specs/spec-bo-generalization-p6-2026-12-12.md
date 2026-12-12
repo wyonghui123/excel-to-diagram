@@ -534,3 +534,28 @@ spec §4.4 原写「保留在销售模块，仅改为从 `core.amount_writer` �
 - 定向测试（`test.py --file`）：`test_amount_kernel_golden.py` 53 passed、`test_sales_order_pricing.py` 4 passed、`test_vendor_invoice_amount.py` / `test_sales_order_amount.py` 全绿、`test_sales_quotation_pricing.py` 10 passed、`service/purchase` 54（P53/F1）。
 - **既存失败**：`service/purchase` 的 `test_interceptor_policy_hit_marks_pending_and_creates_task` 断言 `'pc_approval' in ctx.extra`，实测键为 `deferred_approval_task`（`document_approval_gate.DEFERRED_APPROVAL_KEY`）—— 已用「`git diff --output` 存盘 → `git checkout --` 自有 10 文件 → 跑同文件 → `git apply` 还原」取基线，HEAD 同样 `54（P53/F1）`，非本次引入。
 - `test_layering_contract.py` 33（P29/F2/S2）：两条失败为 `L3->L4 {work_order_fulfillment_actions.py -> receipt_service}` 与 `L4->L3 {fulfillment_action_registrations.py, fulfillment_completion_shadow_service.py -> work_order_completion}`，均在途域（P6 不碰）。B3 自身只减少跨域边（PO / 报价 / VI 不再 import 销售服务）。
+
+### 11.5 B4 前置：行序号对照表（10 处实测，填表完成）
+
+| # | 站点 | 表 | 表头 BO 声明 | `line_sequence_field` / `line_parent_field` | step | 返回类型 | 额外过滤 | 判定 |
+|---|---|---|---|---|---|---|---|---|
+| 1 | `attachment_service.py:185 _next_seq` | `attachment_links` | 无 BO 声明（附件关联表） | `seq` / 复合（`target_type`+`target_id`） | 10 | int | 追加租户谓词 | **不迁移**（无声明 + 复合父键）→ allowlist |
+| 2 | `customer_invoice_guard_interceptor.py:370` | `customer_invoice_lines` | `customer_invoice`：**无 `document:` 段** | 实测 `line_no` / `invoice_id` | 1 | int | 无 | **先补声明**再迁移 |
+| 3 | `inventory_adjustment_service.py:797` → `LineItems.next_sequence` | `inventory_adjustment_lines` | 已声明（`line_object`/`line_no`/`adjustment_id`） | `line_no` / `adjustment_id` | 1 | int | 无 | **已收口**，改为委托新原语 |
+| 4 | `pickup_service.py:409 _next_seq` | `fulfillment_pickup_lines` | 已声明（`seq`） | `seq` / `fulfillment_pickup_id`（实测还带 `fulfillment_line_id`） | 1 | int | 复合父键 | **不迁移**（在途域 `fulfillment_*`） |
+| 5 | `rebate_contract_service.py:480 _next_seq(table, …)` | 多表（行 / 组件） | `rebate_contract`：`document` 仅 `state_field` | 缺 | 1 | int | 表名由参数传入 | **不迁移**（一 helper 服务多表，单声明表达不了）→ allowlist |
+| 6 | `sales_order_expand_service.py:436` | `sales_order_lines` | 已声明 | `line_no`（声明 **string**）/ `order_id` | 10 | int | `line_no NOT GLOB '*[^0-9]*'` | **迁移**（补 `line_sequence.step: 10`） |
+| 7 | `subcontract_service.py:1051` | `purchase_order_lines` | 已声明 | `line_no`（string）/ `order_id` | 10 | **str** | 无 | **迁移**（调用点保留 `str()` 包装） |
+| 8 | `transfer_order_guard_service.py:729` | `transfer_order_lines`（`_line_table()` 租户感知） | 已声明 | `line_no`（integer）/ `transfer_order_id` | 10 | int | `NOT GLOB` 数字过滤 | **迁移** |
+| 9 | `variant_item_materialize_service.py:257` | `configurations` | 非行表 | —（`COUNT(DISTINCT variant_item_id)`） | 1 | int | 业务口径：按**不重复变式物料数** +1 | **不迁移**（非 MAX 语义）→ allowlist |
+| 10 | `vendor_invoice_guard_interceptor.py:303` | `vendor_invoice_lines` | `vendor_invoice`：**无 `document:` 段** | 实测 `line_no` / `invoice_id` | 1 | int | 无 | **先补声明**再迁移 |
+
+另有两处同名 helper 不在本轮：`fulfillment_order_line_service.py:600 _next_line_seq`（在途域，且父键是 `header_no` 字符串）；`quality_inspection_service.py:160 _next_no`（生成检验单**单号**，§4.5 第 4 条已排除单号）。
+
+**实测与 §4.5 假设的 3 处修正**
+
+1. **无零填充站点**：`subcontract._next_line_no` 只做 `str(current + 10)`，不补零 —— `zero_pad` 参数不引入（原设想为分包口径）。
+2. **`start` 参数多余**：10 处一律为 `COALESCE(MAX(seq), 0) + step`，空表自然得 `step`（10 处里 1 / 10 两种步长），无需独立起始值。
+3. **声明缺失面**：`customer_invoice` / `vendor_invoice` 两个表头 BO 没有 `document:` 段（行 BO 侧用 `parent_object` + `hierarchy.parent_field` 表达父键），B4 需按 §4.5 第 2 条**先补声明**（`line_object` / `line_parent_field` / `line_sequence_field`）。
+
+**迁移口径（按上表）**：迁移 5 处（#2 #3 #6 #7 #8 #10 去重后为 6 个调用点）；不迁移 4 处登记 `LINE_SEQUENCE_ALLOWLIST`（#1 #4 #5 #9）。落库类型**不动**：`next_line_no` 返回 int，`purchase_order_lines.line_no`（string 列）由 SQLite TEXT 亲和性存成文本，与原 `str()` 结果一致；`#6` 的声明类型 string 与实测 int 的错配不在本批修（改返回 str 会动 `_next_line_no` 的调用点比较口径）。
