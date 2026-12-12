@@ -23,6 +23,7 @@ from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.customer_invoice_service import CustomerInvoiceService
 from meta.core.coercion import is_blank
 from meta.core.rounding import round_amount
+from meta.core.tolerance import epsilon
 
 logger = logging.getLogger(__name__)
 
@@ -44,8 +45,8 @@ LINE_SOURCE_SERVICE = 'service_confirmation'
 FREIGHT_BILLABLE_STATUSES = ('rated', 'invoiced', 'closed')
 #: 已作废的发票不占用工单（红冲后允许重新开票）
 INVOICE_VOID_STATUSES = ('cancelled', 'reversed')
-#: 行金额合计对账容差
-AMOUNT_EPSILON = Decimal('0.005')
+#: 行金额合计对账容差（2 位金额半档 = 0.005）
+AMOUNT_EPSILON = epsilon('amount', 2, half=True)
 
 SVC_INVOICE_SOURCE_INVALID = 'SVC_INVOICE_SOURCE_INVALID'
 SVC_INVOICE_WORK_ORDER_NOT_FOUND = 'SVC_INVOICE_WORK_ORDER_NOT_FOUND'

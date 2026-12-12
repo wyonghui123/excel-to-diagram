@@ -71,6 +71,8 @@ from meta.core.schedule_generator import plan_periods
 
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 
+from meta.core.tolerance import epsilon
+
 from meta.core.transition_service import TransitionConflict, TransitionService
 
 from meta.services.control_parameter_service import ControlParameterResolver
@@ -131,7 +133,7 @@ def _payment_term_table() -> str:
 def _payment_term_line_table() -> str:
     return _table_name('payment_term_line', 'payment_term_lines')
 
-SCHEDULE_AMOUNT_EPSILON = Decimal('0.0001')
+SCHEDULE_AMOUNT_EPSILON = epsilon('amount', 4, half=False)  # 4 位金额整档 = 0.0001
 
 RULE_SCHEDULE_BILLING = 'po_schedule_to_vendor_invoice_line'
 

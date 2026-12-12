@@ -30,6 +30,7 @@ from decimal import Decimal
 from typing import Any, Dict, Optional
 
 from meta.core.tenant_sql_guard import apply_tenant_scope
+from meta.core.tolerance import epsilon
 
 from meta.services.sales_order_amount_service import (
     DEFAULT_DECIMALS,
@@ -49,7 +50,7 @@ LINE_TABLE = 'vendor_invoice_lines'
 
 TAX_MODE_LINE_DIRECT = 'line_direct'
 TAX_MODE_RATE_CALC = 'rate_calc'
-DEFAULT_TAX_TOLERANCE = Decimal('0.01')
+DEFAULT_TAX_TOLERANCE = epsilon('amount', 2, half=False)  # 2 位金额整档 = 0.01
 
 
 class VendorInvoiceAmountService(SalesOrderAmountService):

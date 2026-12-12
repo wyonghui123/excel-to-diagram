@@ -7,7 +7,8 @@
      两者都未声明且有非零容差时抛 `ToleranceError`，不静默按 percent 解释绝对量；
   ③ 维度读取统一走 `core/parameter_reader.read_parameter`，不新增读取路径；
   ④ `bounds` 输出统一 `Decimal`，调用方不再自行换算；
-  ⑤ 方向口径与既有实现一致：null / 未知一律按 `upper`（默认行为不变）。
+  ⑤ 方向口径与既有实现一致：null / 未知一律按 `upper`（默认行为不变）；
+  ⑥ 代码内写死的比较容差改由 `epsilon` 按量纲 + 精度派生，不按字面值复制。
 """
 
 from __future__ import annotations
@@ -176,12 +177,63 @@ class ToleranceResolver:
         return Bounds(lower=lower, upper=upper)
 
 
+# ---------------------------------------------------------------------------
+# 量纲容差（纯函数）：替代各服务里写死的 1e-9 / 1e-6 / 0.005 / 0.01 常量
+# ---------------------------------------------------------------------------
+KIND_AMOUNT = 'amount'
+KIND_QTY = 'qty'
+KIND_RATIO = 'ratio'
+KINDS = (KIND_AMOUNT, KIND_QTY, KIND_RATIO)
+
+#: 数量档：十进制比较噪声，与业务精度无关
+_QTY_EPSILON = Decimal('1e-9')
+#: 比率档：百分比 / 比例比较档
+_RATIO_EPSILON = Decimal('1e-6')
+
+
+def epsilon(kind: str = KIND_AMOUNT, decimals: int = 2, *,
+            half: bool = True) -> Decimal:
+    """按「量纲 + 精度」派生比较容差；同量纲同精度必然同值。
+
+    · `amount` + `half=True`  → 10^-decimals / 2（2 位 → 0.005，半档：舍入对称容差）
+    · `amount` + `half=False` → 10^-decimals（2 位 → 0.01，整档：最小货币单位）
+    · `qty`   → 1e-9（与 decimals 无关）
+    · `ratio` → 1e-6（与 decimals 无关）
+    """
+    if kind == KIND_QTY:
+        return _QTY_EPSILON
+    if kind == KIND_RATIO:
+        return _RATIO_EPSILON
+    if kind != KIND_AMOUNT:
+        raise ToleranceError(
+            '未知容差量纲 %r（允许: %s）' % (kind, ', '.join(KINDS)),
+            rule='TOLERANCE_KIND_INVALID')
+    step = Decimal(1).scaleb(-int(decimals))
+    return step / 2 if half else step
+
+
+def is_close(left: Any, right: Any, kind: str = KIND_AMOUNT,
+             decimals: int = 2, *, half: bool = True) -> bool:
+    """`|left - right| <= epsilon(kind, decimals, half=half)`。
+
+    空值 / 非法值按 0 处理（与模块内 `_to_decimal` 一致），不抛异常。
+    """
+    return abs(_to_decimal(left) - _to_decimal(right)) <= epsilon(
+        kind, decimals, half=half)
+
+
 __all__ = [
     'BASES',
     'BASIS_ABSOLUTE',
     'BASIS_PERCENT',
     'Bounds',
     'DIRECTIONS',
+    'KIND_AMOUNT',
+    'KIND_QTY',
+    'KIND_RATIO',
+    'KINDS',
     'ToleranceError',
     'ToleranceResolver',
+    'epsilon',
+    'is_close',
 ]

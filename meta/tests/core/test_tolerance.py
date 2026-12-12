@@ -12,7 +12,13 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-from meta.core.tolerance import Bounds, ToleranceError, ToleranceResolver
+from meta.core.tolerance import (
+    Bounds,
+    ToleranceError,
+    ToleranceResolver,
+    epsilon,
+    is_close,
+)
 from meta.tests.factories._raw_sql_bridge import insert
 from meta.tests.shared.mocks import MemDataSource
 
@@ -103,3 +109,62 @@ def test_no_code_with_override():
 
 def test_ratio_returns_fraction():
     assert ToleranceResolver(_ds()).ratio('pct_tol') == Decimal('0.05')
+
+
+# ---------------------------------------------------------------------------
+# 量纲容差派生（替代服务内写死的 1e-9 / 1e-6 / 0.005 / 0.01）
+# ---------------------------------------------------------------------------
+def test_epsilon_amount_half_step():
+    """金额半档 = 10^-decimals / 2（四舍五入对称容差）。"""
+    assert epsilon('amount', 2) == Decimal('0.005')
+    assert epsilon('amount', 4) == Decimal('0.00005')
+
+
+def test_epsilon_amount_full_step():
+    """金额整档 = 10^-decimals（最小货币单位）。"""
+    assert epsilon('amount', 2, half=False) == Decimal('0.01')
+    assert epsilon('amount', 4, half=False) == Decimal('0.0001')
+
+
+def test_epsilon_unit_kinds_ignore_decimals():
+    """数量档 / 比率档与业务精度无关。"""
+    assert epsilon('qty', 2) == epsilon('qty', 6) == Decimal('1e-9')
+    assert epsilon('ratio', 2) == epsilon('ratio', 6) == Decimal('1e-6')
+
+
+def test_epsilon_default_is_amount_half():
+    assert epsilon() == Decimal('0.005')
+
+
+def test_epsilon_unknown_kind_raises():
+    """未知量纲不静默按金额档处理。"""
+    with pytest.raises(ToleranceError):
+        epsilon('weight')
+
+
+def test_is_close_half_step_is_inclusive():
+    assert is_close(Decimal('100.00'), Decimal('99.995'))
+    assert not is_close(Decimal('100.00'), Decimal('99.994'))
+
+
+def test_is_close_full_step():
+    assert is_close(Decimal('100.00'), Decimal('100.01'), half=False)
+    assert not is_close(Decimal('100.00'), Decimal('100.02'), half=False)
+
+
+# ---------------------------------------------------------------------------
+# 试点迁移等价：服务常量派生后必须与原字面值逐位相同
+# ---------------------------------------------------------------------------
+def test_service_invoice_epsilon_unchanged():
+    from meta.services.service_invoice_service import AMOUNT_EPSILON
+    assert AMOUNT_EPSILON == Decimal('0.005')
+
+
+def test_vendor_invoice_tax_tolerance_unchanged():
+    from meta.services.vendor_invoice_amount_service import DEFAULT_TAX_TOLERANCE
+    assert DEFAULT_TAX_TOLERANCE == Decimal('0.01')
+
+
+def test_schedule_amount_epsilon_unchanged():
+    from meta.services.vendor_invoice_match.helpers import SCHEDULE_AMOUNT_EPSILON
+    assert SCHEDULE_AMOUNT_EPSILON == Decimal('0.0001')
