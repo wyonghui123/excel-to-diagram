@@ -7,7 +7,9 @@
   1. 在生产工单（source_demand_type='sales_order_schedule'）窗口内，
      比对「完工入库量」与「已发运量」；
   2. 输出逐单判定与汇总，为 B2（完工入库转正）评估影响面；
-  3. **不写任何业务表**：不建任务、不发事件、不调账、不落快照。
+  3. **不写任何业务表**：不调账、不落快照；`reconcile()` 只读，
+     差异处理任务只由作业入口 `mto_tri_reconcile_handler` 按 origin_key 派生
+     （`mto_tri:<wo_id>:<as_of>`，当天重复跑不重复建）。
 
 口径：
   · 完工量 = 以该工单为来源的收货单（deliveries.source_doc_type='work_order'）
@@ -22,10 +24,14 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import date, datetime, timedelta
-from typing import Any, Dict, List, Optional
+import logging
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.tenant_sql_guard import tenant_condition
+from meta.services import work_order_completion
+
+logger = logging.getLogger(__name__)
 
 ACTION_SHADOW_COMPARE = 'fulfillment.completion_shadow_compare'
 #: P2-d：MTO 三方对账（计划 / 完工入库 / 发运），差异必须可归属
@@ -108,31 +114,9 @@ def _load_work_orders(ds: Any, since: str, limit: int,
 
 def _completed_by_work_order(
         ds: Any, work_order_ids: List[int]) -> Dict[int, float]:
-    if not work_order_ids:
-        return {}
-    cond_d, params_d = tenant_condition('deliveries', ds, column_prefix='d.')
-    cond_l, params_l = tenant_condition(
-        'delivery_lines', ds, column_prefix='l.')
-    where = [
-        "d.source_doc_type = 'work_order'",
-        "d.status = 'posted'",
-        "(d.cancelled_at IS NULL OR d.cancelled_at = '')",
-        "(d.reversed_at IS NULL OR d.reversed_at = '')",
-        "(l.status IS NULL OR l.status <> 'cancelled')",
-        'd.source_doc_id IN (%s)' % _placeholders(len(work_order_ids)),
-    ]
-    if cond_d:
-        where.append(cond_d)
-    if cond_l:
-        where.append(cond_l)
-    sql = (
-        'SELECT d.source_doc_id AS work_order_id, '
-        'COALESCE(SUM(COALESCE(l.posted_qty, 0)), 0) AS qty '
-        'FROM deliveries d JOIN delivery_lines l ON l.delivery_id = d.id '
-        'WHERE %s GROUP BY d.source_doc_id' % ' AND '.join(where))
-    rows = ds.query(
-        sql, list(work_order_ids) + params_d + params_l)
-    return {int(r['work_order_id']): float(r['qty'] or 0) for r in rows}
+    """完工入库量（唯一口径：`work_order_completion.completion_by_work_order`）。"""
+    return work_order_completion.completion_by_work_order(
+        ds, work_order_ids, scope_tenant=True)
 
 
 def _shipped_by_schedule(
@@ -372,11 +356,90 @@ def reconcile(ds: Any = None, *, as_of: str = None, window_days: int = None,
     }
 
 
+#: 未归属差异的派生处理任务类型（与在途差异一致：盘点核实后显式调整）
+UNATTRIBUTED_TASK_KIND = 'wms_count'
+
+
+def build_unattributed_origin_key(work_order_id: Any, as_of: str) -> str:
+    """任务幂等指纹：同一工单同一对账日只保留一条差异处理任务。"""
+    return 'mto_tri:%s:%s' % (work_order_id, as_of)
+
+
+def _ensure_unattributed_task(ds: Any, item: Dict[str, Any], as_of: str,
+                              actor: str) -> Tuple[Optional[str], bool]:
+    from meta.core.child_task import ensure_task
+
+    origin_key = build_unattributed_origin_key(item['work_order_id'], as_of)
+
+    def factory() -> Dict[str, Any]:
+        inputs = {name: item.get(name) for name in (
+            'work_order_id', 'work_order_no', 'item_id',
+            'schedule_id', 'planned_qty', 'completed_qty',
+            'shipped_qty', 'completion_variance',
+            'shipment_variance', 'attribution')}
+        inputs['as_of'] = as_of
+        return {
+            'title': 'MTO 三方差异处理：工单 %s' % (
+                item.get('work_order_no') or item.get('work_order_id')),
+            'description': '计划/完工入库/发运差异未归属（%s），需核实并显式调整'
+                           % item.get('attribution'),
+            'type': 'story',
+            'status': 'pending',
+            'priority': 'P1',
+            'executor_type': 'human',
+            'assign_policy': 'claim',
+            'task_kind': UNATTRIBUTED_TASK_KIND,
+            'inputs': json.dumps(inputs, ensure_ascii=False),
+            'created_by': actor,
+            'created_at': datetime.now(timezone.utc).strftime(
+                '%Y-%m-%d %H:%M:%S'),
+            'tenant_id': 1,
+        }
+
+    task_id, created = ensure_task(
+        ds, key={'origin_key': origin_key}, factory=factory,
+        task_kind=UNATTRIBUTED_TASK_KIND)
+    return task_id or None, created
+
+
+def derive_unattributed_tasks(ds: Any, items: List[Dict[str, Any]],
+                              as_of: str, actor: str = 'system'
+                              ) -> List[Dict[str, Any]]:
+    """为未归属差异派生处理任务（按 origin_key 幂等，单条失败不阻断整批）。
+
+    返回**本次新建**的任务列表：同日重跑命中已有 origin_key 的条目不计入。
+    """
+    new_tasks: List[Dict[str, Any]] = []
+    if not items:
+        return new_tasks
+    with ds.transaction():
+        for item in items:
+            try:
+                task_id, was_created = _ensure_unattributed_task(
+                    ds, item, as_of, actor)
+            except Exception as exc:  # noqa: BLE001 - 单条失败不阻断整批
+                logger.error(
+                    '[mto_tri] 差异任务创建失败 key=%s: %s',
+                    build_unattributed_origin_key(
+                        item.get('work_order_id'), as_of), exc)
+                continue
+            if task_id and was_created:
+                new_tasks.append({'task_id': task_id,
+                                  'work_order_id': item.get('work_order_id'),
+                                  'attribution': item.get('attribution')})
+    return new_tasks
+
+
 def mto_tri_reconcile_handler(
         params: Optional[Dict[str, Any]] = None,
         context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """作业入口（P2-d）：payload 可带 as_of / window_days / tolerance / limit。"""
+    """作业入口（P2-d）：payload 可带 as_of / window_days / tolerance / limit。
+
+    `reconcile` 保持只读；本入口在其后为 unattributed 差异派生处理任务
+    （origin_key = `mto_tri:<wo_id>:<as_of>`，重复跑当天不重复建）。
+    """
     params = params or {}
+    context = context or {}
     try:
         limit = int(params.get('limit') or DEFAULT_LIMIT)
     except (TypeError, ValueError):
@@ -391,9 +454,16 @@ def mto_tri_reconcile_handler(
             else int(window_days)
     except (TypeError, ValueError):
         window_days = DEFAULT_WINDOW_DAYS
-    return reconcile(as_of=params.get('as_of') or None,
-                     window_days=window_days, tolerance=tolerance,
-                     limit=limit)
+    as_of = params.get('as_of') or date.today().isoformat()
+    result = reconcile(as_of=as_of, window_days=window_days,
+                       tolerance=tolerance, limit=limit)
+    ds = _get_ds()
+    tasks = derive_unattributed_tasks(
+        ds, result['data']['unattributed'], as_of,
+        context.get('actor') or 'system')
+    result['data']['derived_task_count'] = len(tasks)
+    result['data']['derived_tasks'] = tasks
+    return result
 
 
 def main(argv: Optional[List[str]] = None) -> int:

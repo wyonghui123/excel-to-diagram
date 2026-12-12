@@ -22,11 +22,7 @@ from typing import Any, Dict, Optional
 from meta.core.action_kernel import success
 from meta.core.db_path import get_meta_db_path
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
-from meta.core.work_order_status import (
-    WORK_ORDER_STATUS_CANCELLED,
-    WORK_ORDER_STATUS_CLOSED,
-    WORK_ORDER_STATUS_RESOLVED,
-)
+from meta.services import work_order_completion
 
 logger = logging.getLogger(__name__)
 
@@ -396,76 +392,21 @@ def _find_produce_work_order(ds, where: str, params: tuple):
     )
 
 
-#: 生产完工闸口：系统视为「已完工」的工单状态
-_COMPLETION_STATUSES = (WORK_ORDER_STATUS_RESOLVED, WORK_ORDER_STATUS_CLOSED)
-
-
-def _scalar(ds, sql: str, params: tuple):
-    try:
-        row = ds.execute(sql, params).fetchone()
-        return row[0] if row else 0
-    except Exception as error:  # noqa: BLE001 - 表未就绪 / 测试替身
-        # 静默 0 会让闸口假通过（如曾用不存在的 work_orders.qty 列），
-        # 因此降级必须留痕，避免口径回退无法察觉。
-        logger.warning('[fulfillment] 闸口只读查询降级为 0: %s', error)
-        return 0
-
-
 def _produce_gate(ds, work_order_id: Any, status: Any) -> Dict[str, Any]:
-    """生产完工闸口（只读）：pass / warn / block + 原因码。
+    """生产完工闸口（只读）：pass / warn / block + 原因码 + 消息。
 
-    block 才走 `produce → produce_exception` 失败边并写 change_events
-    （`wo.not_ready_to_ship`）；warn 放行但在回执中显式暴露，供人工复核。
-    不新增 schema 列，也不改变「人工点完成」的语义。
+    策略（等级 / 原因码 / 消息）唯一声明在 `work_order_completion.GATE_REASONS`：
+    block 走 `produce → produce_exception` 失败边；warn 放行但写事件并在回执
+    中暴露，供人工复核。不新增 schema 列，也不改变「人工点完成」的语义。
     """
-    status = str(status or "")
-    if status == WORK_ORDER_STATUS_CANCELLED:
-        return {"gate": "block", "reasons": ["wo_cancelled"]}
-
-    gate = "pass"
-    reasons: list = []
-    if status not in _COMPLETION_STATUSES:
-        gate = "warn"
-        reasons.append("wo_not_resolved")
-
-    open_components = _scalar(
-        ds,
-        "SELECT COUNT(*) FROM work_order_components WHERE work_order_id = ? "
-        "AND COALESCE(qty_issued, 0) > COALESCE(qty_returned, 0)",
-        (work_order_id,),
-    )
-    if open_components:
-        gate = "warn"
-        reasons.append("material_open")
-
-    # 口径（P2-d）：work_orders 只有 planned_qty，没有 qty 列
-    wo_qty = float(_scalar(
-        ds, "SELECT COALESCE(planned_qty, 0) FROM work_orders WHERE id = ?",
-        (work_order_id,)) or 0)
-    # 完工入库量与影子比对（fulfillment_completion_shadow_service）同源：
-    # 以工单为来源、已过账收货单的 posted_qty 之和（已过账即已扣拒收）
-    received_qty = float(_scalar(
-        ds,
-        "SELECT COALESCE(SUM(COALESCE(l.posted_qty, 0)), 0) "
-        "FROM deliveries d JOIN delivery_lines l ON l.delivery_id = d.id "
-        "WHERE d.doc_type = 'purchase_delivery' "
-        "AND d.source_doc_type = 'work_order' AND d.source_doc_id = ? "
-        "AND d.status = 'posted' "
-        "AND (l.status IS NULL OR l.status <> 'cancelled')",
-        (work_order_id,),
-    ) or 0)
-    if wo_qty and received_qty < wo_qty:
-        gate = "warn"
-        reasons.append("receipt_short")
-
-    return {"gate": gate, "reasons": reasons}
+    return work_order_completion.gate_decision(ds, work_order_id, status)
 
 
-def _emit_not_ready_to_ship(ds, work_order_id: Any) -> None:
+def _emit_not_ready_to_ship(ds, work_order_id: Any, gate: str = "block") -> None:
     from meta.core.change_event_emitter import ChangeEventEmitter
     ChangeEventEmitter(ds, 'work_order').emit(
-        work_order_id, 'wo.not_ready_to_ship',
-        {'ready_to_ship': (None, False)})
+        work_order_id, work_order_completion.NOT_READY_EVENT,
+        {'ready_to_ship': (None, False), 'gate': (None, gate)})
 
 
 def work_order_produce_handler(params: Dict[str, Any],
@@ -487,12 +428,16 @@ def work_order_produce_handler(params: Dict[str, Any],
     if existing:
         gate = _produce_gate(ds, existing[0], existing[1])
         if gate["gate"] == "block":
-            _emit_not_ready_to_ship(ds, existing[0])
+            _emit_not_ready_to_ship(ds, existing[0], "block")
             return _err(
                 "生产未就绪，禁止进入发运：%s" % ",".join(gate["reasons"]))
+        if gate["gate"] == "warn":
+            # warn 不阻断，但必须留痕（同一事件名，等级由 gate 字段区分）
+            _emit_not_ready_to_ship(ds, existing[0], "warn")
         return _ok({"work_order_id": existing[0], "new_status": existing[1],
                     "idempotent": True, "gate": gate["gate"],
-                    "gate_reasons": gate["reasons"]})
+                    "gate_reasons": gate["reasons"],
+                    "gate_messages": gate["messages"]})
 
     payload = {
         "order_type": "production",
@@ -506,12 +451,15 @@ def work_order_produce_handler(params: Dict[str, Any],
     }
     try:
         created = _work_order_service(ds).create_work_order(payload)
+        reason = work_order_completion.REASON_CODE_CREATED
         return _ok({"work_order_id": created.get("id"),
                     "new_status": created.get("status"),
                     "work_order_no": created.get("work_order_no"),
                     "component_expansion": created.get("component_expansion"),
-                    "gate": "warn",
-                    "gate_reasons": ["wo_created"]})
+                    "gate": work_order_completion.GATE_WARN,
+                    "gate_reasons": [reason],
+                    "gate_messages": [
+                        work_order_completion.GATE_REASONS[reason][1]]})
     except Exception as e:  # noqa: BLE001
         logger.exception("[fulfillment] work_order.produce 失败")
         return _err(str(e))

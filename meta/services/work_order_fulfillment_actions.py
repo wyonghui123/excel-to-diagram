@@ -8,7 +8,9 @@
 口径：
   · 只建草稿，不自动过账（B2 仍冻结；过账与关单门禁
     `WO_CLOSE_COMPLETION_SHORT` 保持既有语义）；
-  · 行内容（成品物料 / 数量 / 序列号）由调用方显式给：工单无成品数量字段；
+  · 行内容（成品物料 / 数量 / 序列号）显式给优先；未给时按工单成品
+    `item_id` + `planned_qty` 派生单行（仅草稿，不自动过账），
+    派生不出则回执 `COMPLETION_LINES_REQUIRED`（不臆造数量）；
   · 服务工单（order_type <> production）与已取消工单一律拒绝。
 """
 
@@ -34,6 +36,25 @@ RULE_NO_LOCATION = 'COMPLETION_LOCATION_REQUIRED'
 RULE_NOT_FOUND = 'COMPLETION_WORK_ORDER_NOT_FOUND'
 
 
+def _lines_from_work_order(work_order: Dict[str, Any]):
+    """缺省行：工单无成品数量字段，按成品物料 + 计划数量生成单行草稿。
+
+    `item_id` / `planned_qty` 任一不可用则返回空（由调用方回执
+    `COMPLETION_LINES_REQUIRED`，不臆造数量）。
+    """
+    item_id = work_order.get('item_id')
+    planned = work_order.get('planned_qty')
+    if item_id in (None, '') or planned in (None, ''):
+        return []
+    try:
+        qty = float(planned)
+    except (TypeError, ValueError):
+        return []
+    if qty <= 0:
+        return []
+    return [{'item_id': item_id, 'qty_received': qty}]
+
+
 def _work_order(service: ReceiptService, work_order_id: Any):
     sql, params = apply_tenant_scope(
         'SELECT * FROM %s WHERE id = ?' % WORK_ORDER_TABLE,
@@ -53,14 +74,18 @@ def create_completion_receipt_handler(params: Dict[str, Any],
     location_id = params.get('location_id')
     if _blank(location_id):
         return _fail('缺少 location_id（完工入库库位）', RULE_NO_LOCATION)
-    lines = params.get('lines') or []
-    if not lines:
-        return _fail('缺少 lines（成品物料/数量）', RULE_NO_LINES)
 
     service = ReceiptService()
     work_order = _work_order(service, work_order_id)
     if work_order is None:
         return _fail('工单不存在: %s' % work_order_id, RULE_NOT_FOUND)
+
+    lines = params.get('lines') or []
+    if not lines:
+        # 详情页「完工入库」按钮不收集行数组 → 缺省取成品 + 计划数量（仅草稿）
+        lines = _lines_from_work_order(work_order)
+    if not lines:
+        return _fail('缺少 lines（成品物料/数量）', RULE_NO_LINES)
     if str(work_order.get('order_type') or '').strip().lower() != 'production':
         return _fail('仅生产工单可建完工收货（当前类型：%s）'
                      % work_order.get('order_type'), RULE_NOT_PRODUCTION)

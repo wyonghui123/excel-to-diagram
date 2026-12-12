@@ -30,6 +30,7 @@ from meta.core.asset_rule_codes import (
 from meta.core.hook_registry import get_hook
 from meta.core.work_order_status import OPERATION_TERMINAL_STATUSES
 from meta.services.service_coverage_service import ServiceCoverageService
+from meta.services import work_order_completion
 from meta.services.work_order_service import (
     COMPONENT_TABLE,
     OPERATION_TABLE,
@@ -421,22 +422,11 @@ class WorkOrderClosureService(WorkOrderService):
     def _posted_completion_qty(self, work_order_id: Any) -> Optional[float]:
         """完工入库量 = 工单来源已过账收货行的 posted_qty 之和。
 
-        与 produce 闸口 / 完工-发运影子比对同源；旧库或精简测试库缺
-        deliveries 时返回 None（跳过校验，不误阻断）。
+        口径唯一实现在 `work_order_completion.completion_qty`（与 produce 闸口 /
+        完工-发运影子比对同源）；旧库或精简测试库缺 deliveries 时返回 None
+        （跳过校验，不误阻断）。
         """
-        sql = (
-            'SELECT COALESCE(SUM(COALESCE(l.posted_qty, 0)), 0) AS qty '
-            'FROM deliveries d JOIN delivery_lines l ON l.delivery_id = d.id '
-            "WHERE d.doc_type = 'purchase_delivery' "
-            "AND d.source_doc_type = 'work_order' AND d.source_doc_id = ? "
-            "AND d.status = 'posted' "
-            "AND (l.status IS NULL OR l.status <> 'cancelled')")
-        try:
-            rows = self.ds.query(sql, [work_order_id])
-        except Exception as error:  # noqa: BLE001 - 旧库缺表时降级
-            logger.debug('[work_order] 完工入库量查询跳过: %s', error)
-            return None
-        return float(rows[0].get('qty') or 0) if rows else 0.0
+        return work_order_completion.completion_qty(self.ds, work_order_id)
 
     # ------------------------------------------------------------ queries
 

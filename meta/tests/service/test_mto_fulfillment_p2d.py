@@ -8,18 +8,20 @@
   3. 无计划数量（planned_qty 为空）的工单不误报。
 """
 
+import json
 import sqlite3
 
 import pytest
 
 from meta.services import fulfillment_action_registrations as reg
+from meta.services import work_order_completion
 from meta.tests.shared.mocks import MemDataSource
 from meta.tests.shared.schema_subset import create_tables
 
 pytestmark = pytest.mark.unit
 
 TABLES = ['work_orders', 'work_order_components', 'deliveries',
-          'delivery_lines']
+          'delivery_lines', 'task_kind_profiles', 'tasks']
 
 _seq = {'n': 0}
 
@@ -68,13 +70,19 @@ def _receipt(ds, work_order_id, qty, *, header_status='posted',
     })
 
 
-def test_gate_reads_planned_qty_and_flags_receipt_short(ds):
-    """回归：修前读不存在的 qty 列 → 异常被吞 → receipt_short 永不触发。"""
+def test_gate_reads_planned_qty_and_blocks_receipt_short(ds):
+    """回归：修前读不存在的 qty 列 → 异常被吞 → receipt_short 永不触发。
+
+    P2-g 起 `receipt_short` 由 warn 升为 block（完工入库不足禁止进入发运）。
+    """
     work_order_id = _work_order(ds, planned=10)
 
     gate = reg._produce_gate(ds, work_order_id, 'Resolved')
 
-    assert gate == {'gate': 'warn', 'reasons': ['receipt_short']}
+    assert gate['gate'] == 'block'
+    assert gate['reasons'] == ['receipt_short']
+    assert gate['messages'] == [
+        work_order_completion.GATE_REASONS['receipt_short'][1]]
 
 
 def test_gate_passes_when_posted_completion_covers_plan(ds):
@@ -83,7 +91,7 @@ def test_gate_passes_when_posted_completion_covers_plan(ds):
 
     gate = reg._produce_gate(ds, work_order_id, 'Resolved')
 
-    assert gate == {'gate': 'pass', 'reasons': []}
+    assert gate == {'gate': 'pass', 'reasons': [], 'messages': []}
 
 
 def test_gate_counts_only_posted_receipt_qty(ds):
@@ -94,6 +102,7 @@ def test_gate_counts_only_posted_receipt_qty(ds):
 
     gate = reg._produce_gate(ds, work_order_id, 'Resolved')
 
+    assert gate['gate'] == 'block'
     assert gate['reasons'] == ['receipt_short']
 
 
@@ -102,7 +111,7 @@ def test_gate_ignores_work_order_without_planned_qty(ds):
 
     gate = reg._produce_gate(ds, work_order_id, 'Resolved')
 
-    assert gate == {'gate': 'pass', 'reasons': []}
+    assert gate == {'gate': 'pass', 'reasons': [], 'messages': []}
 
 
 # ======================================================================
@@ -244,3 +253,76 @@ def test_tri_reconcile_handler_windows_and_reports(ds, monkeypatch):
     assert result['data']['action'] == 'fulfillment.mto_tri_reconcile'
     assert result['data']['window_start'] == '2026-11-12 00:00:00'
     assert result['data']['work_orders'] == 1
+
+
+# ======================================================================
+# P2-d 日结作业：未归属差异按工单派生处理任务（origin_key 幂等）
+# ======================================================================
+
+def _seed_wms_count(ds):
+    """作业类型配置是建任务校验的真源（生产由 v371 种子提供）。"""
+    ds.insert('task_kind_profiles', {
+        'kind': 'wms_count',
+        'label': '盘点',
+        'category': 'verify',
+        'is_warehouse_task_required': 0,
+        'transaction_profile': 'adjust',
+        'stock_mode': 'any',
+        'allowed_doc_ref_types': 'inventory_count_line',
+        'allowed_group_types': 'count_batch',
+        'result_profile': 'count_variance',
+        'phase': 'P1',
+        'is_enabled': 1,
+        'created_at': '2026-12-01 00:00:00',
+    })
+
+
+def test_tri_reconcile_handler_derives_unattributed_tasks_idempotently(
+        ds, monkeypatch):
+    from meta.services import fulfillment_completion_shadow_service as shadow
+
+    monkeypatch.setattr(shadow, '_get_ds', lambda: ds)
+    _seed_wms_count(ds)
+    work_order_id = _mto_work_order(ds, status='Resolved', planned=10)
+    _receipt(ds, work_order_id, 10)
+    _shipment(ds, 501, 12)
+
+    data = shadow.mto_tri_reconcile_handler({'as_of': AS_OF}, {})['data']
+
+    assert data['unattributed_count'] == 1
+    assert data['derived_task_count'] == 1
+    tasks = ds.query('SELECT * FROM tasks')
+    assert len(tasks) == 1
+    assert tasks[0]['origin_key'] == shadow.build_unattributed_origin_key(
+        work_order_id, AS_OF)
+    assert tasks[0]['task_kind'] == 'wms_count'
+    inputs = json.loads(tasks[0]['inputs'])
+    assert inputs['work_order_id'] == work_order_id
+    assert inputs['attribution'] == 'over_shipped'
+
+    # 同日重跑：origin_key 幂等，不重复建任务
+    again = shadow.mto_tri_reconcile_handler({'as_of': AS_OF}, {})['data']
+    assert again['derived_task_count'] == 0
+    assert again['derived_tasks'] == []
+    assert len(ds.query('SELECT * FROM tasks')) == 1
+
+    # 次日仍不平：新对账日一条新任务
+    next_day = shadow.mto_tri_reconcile_handler(
+        {'as_of': '2026-12-13'}, {})['data']
+    assert next_day['derived_task_count'] == 1
+    assert len(ds.query('SELECT * FROM tasks')) == 2
+
+
+def test_tri_reconcile_handler_derives_no_task_when_balanced(ds, monkeypatch):
+    from meta.services import fulfillment_completion_shadow_service as shadow
+
+    monkeypatch.setattr(shadow, '_get_ds', lambda: ds)
+    work_order_id = _mto_work_order(ds, status='Resolved', planned=10)
+    _receipt(ds, work_order_id, 10)
+    _shipment(ds, 501, 10)
+
+    data = shadow.mto_tri_reconcile_handler({'as_of': AS_OF}, {})['data']
+
+    assert data['unattributed_count'] == 0
+    assert data['derived_task_count'] == 0
+    assert ds.query('SELECT * FROM tasks') == []

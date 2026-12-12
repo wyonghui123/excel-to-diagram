@@ -14,6 +14,7 @@ import pytest
 
 from meta.core.delivery.transit import TRANSIT_MISMATCH_EVENT, TRANSIT_OVERDUE_EVENT
 from meta.services import fulfillment_action_registrations as reg
+from meta.services import work_order_completion
 from meta.services.delivery_transit_reconcile_service import (
     build_origin_key,
     run_reconcile,
@@ -294,11 +295,15 @@ def test_produce_gate_blocks_cancelled_and_emits_event(cost_ds, monkeypatch):
         "SELECT id FROM work_orders WHERE status = 'Cancelled'")[0]['id']
 
     gate = reg._produce_gate(ds, cancelled_wo, 'Cancelled')
-    assert gate == {'gate': 'block', 'reasons': ['wo_cancelled']}
+    assert gate['gate'] == 'block'
+    assert gate['reasons'] == ['wo_cancelled']
+    assert gate['messages'] == [
+        work_order_completion.GATE_REASONS['wo_cancelled'][1]]
 
     emitted = []
     monkeypatch.setattr(reg, '_emit_not_ready_to_ship',
-                        lambda _ds, wo_id: emitted.append(wo_id))
+                        lambda _ds, wo_id, gate='block': emitted.append(
+                            (wo_id, gate)))
     fake = _FakeDS(rows=[(cancelled_wo, 'Cancelled', None)])
     monkeypatch.setattr(reg, '_get_ds', lambda: fake)
 
@@ -308,4 +313,52 @@ def test_produce_gate_blocks_cancelled_and_emits_event(cost_ds, monkeypatch):
 
     assert result['success'] is False
     assert '生产未就绪' in result['message']
-    assert emitted == [cancelled_wo]
+    assert emitted == [(cancelled_wo, 'block')]
+
+
+def test_gate_policy_is_declared_once():
+    """策略表驱动：等级 / 原因码 / 事件名只声明在 work_order_completion。"""
+    reasons = work_order_completion.GATE_REASONS
+    assert work_order_completion.NOT_READY_EVENT == 'wo.not_ready_to_ship'
+    assert reasons['wo_cancelled'][0] == work_order_completion.GATE_BLOCK
+    assert reasons['receipt_short'][0] == work_order_completion.GATE_BLOCK
+    assert reasons['wo_not_resolved'][0] == work_order_completion.GATE_WARN
+    assert reasons['material_open'][0] == work_order_completion.GATE_WARN
+    assert work_order_completion.gate_level(['wo_not_resolved']) == \
+        work_order_completion.GATE_WARN
+    assert work_order_completion.gate_level(
+        ['wo_not_resolved', 'receipt_short']) == work_order_completion.GATE_BLOCK
+    assert work_order_completion.gate_level([]) == work_order_completion.GATE_PASS
+
+
+def test_produce_gate_warn_emits_event_and_exposes_receipt(cost_ds,
+                                                           monkeypatch):
+    """warn 不阻断，但必须发同一事件并在回执中暴露原因。"""
+    ds = cost_ds
+    wo = _work_order(ds, status='Resolved')
+    _component(ds, wo, issued=5, returned=0)
+
+    gate = reg._produce_gate(ds, wo, 'Resolved')
+    assert gate['gate'] == 'warn'
+    assert gate['reasons'] == ['material_open']
+
+    emitted = []
+    monkeypatch.setattr(reg, '_emit_not_ready_to_ship',
+                        lambda _ds, wo_id, gate='block': emitted.append(
+                            (wo_id, gate)))
+    monkeypatch.setattr(
+        reg, '_produce_gate',
+        lambda _ds, _wo, _status: gate)
+    monkeypatch.setattr(reg, '_get_ds',
+                        lambda: _FakeDS(rows=[(wo, 'Resolved', None)]))
+
+    result = reg.work_order_produce_handler(
+        {'source_demand_type': 'sales_order_schedule',
+         'source_demand_id': '1'}, {})
+
+    assert result['success'] is True
+    assert result['data']['gate'] == 'warn'
+    assert result['data']['gate_reasons'] == ['material_open']
+    assert result['data']['gate_messages'] == [
+        work_order_completion.GATE_REASONS['material_open'][1]]
+    assert emitted == [(wo, 'warn')]
