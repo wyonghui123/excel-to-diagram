@@ -304,7 +304,8 @@ def test_case_yaml_declares_ui_contract():
     import yaml
 
     schemas = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'schemas')
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
+        'schemas')
     with open(os.path.join(schemas, 'case.yaml'), encoding='utf-8') as fh:
         case_data = yaml.safe_load(fh)
     detail = case_data['ui_view_config']['detail']

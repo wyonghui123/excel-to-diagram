@@ -294,107 +294,107 @@
       "reason": "sqlite3.IntegrityError: CHECK constraint failed: element_type IN ('list_price', 'tier', 'attribute', 'formula', 'quality_premium', 'manual', 'round', 'aggregate"
     },
     {
-      "nodeid": "meta/tests/service/test_case_service_grc.py::test_open_from_service_request_creates_case_and_lines",
+      "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_open_from_service_request_creates_case_and_lines",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_case_service_grc.py::test_open_from_source_is_idempotent",
+      "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_open_from_source_is_idempotent",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_case_service_grc.py::test_replace_quantity_conservation",
+      "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_replace_quantity_conservation",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_case_service_grc.py::test_replace_creates_one_deterministic_delivery",
+      "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_replace_creates_one_deterministic_delivery",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_case_service_grc.py::test_replace_amount_requires_approval",
+      "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_replace_amount_requires_approval",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_case_service_grc.py::test_repair_creates_service_request",
+      "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_repair_creates_service_request",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_case_service_grc.py::test_quarantine_hold_applied_and_released_on_close",
+      "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_quarantine_hold_applied_and_released_on_close",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_case_service_grc.py::test_recall_hold_applied_and_released_on_cancel",
+      "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_recall_hold_applied_and_released_on_cancel",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_case_service_grc.py::test_correction_requires_remark_and_close_requires_evidence",
+      "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_correction_requires_remark_and_close_requires_evidence",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_case_service_grc.py::test_preventive_and_compensating_control_result_kind",
+      "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_preventive_and_compensating_control_result_kind",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_case_service_grc.py::test_risk_accept_requires_approval_and_no_liability",
+      "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_risk_accept_requires_approval_and_no_liability",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_case_service_grc.py::test_severity_derived_from_impact_and_urgency",
+      "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_severity_derived_from_impact_and_urgency",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_case_service_grc.py::test_severity_default_from_equipment_criticality",
+      "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_severity_default_from_equipment_criticality",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_case_service_grc.py::test_parent_child_rules",
+      "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_parent_child_rules",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_case_service_grc.py::test_close_blocked_by_open_work_order",
+      "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_close_blocked_by_open_work_order",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_case_service_grc.py::test_close_allowed_when_case_type_permits_open_work_order",
+      "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_close_allowed_when_case_type_permits_open_work_order",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_case_service_grc.py::test_close_blocked_by_insufficient_evidence",
+      "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_close_blocked_by_insufficient_evidence",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_case_service_grc.py::test_close_blocked_by_missing_failure_code",
+      "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_close_blocked_by_missing_failure_code",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_case_service_grc.py::test_close_allowed_with_valid_failure_code",
+      "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_close_allowed_with_valid_failure_code",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_case_service_grc.py::test_close_allowed_without_related_work_order",
+      "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_close_allowed_without_related_work_order",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
     {
-      "nodeid": "meta/tests/service/test_case_service_grc.py::test_failed_proposal_leaves_no_action_or_event",
+      "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_failed_proposal_leaves_no_action_or_event",
       "category": "other",
       "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
     },
