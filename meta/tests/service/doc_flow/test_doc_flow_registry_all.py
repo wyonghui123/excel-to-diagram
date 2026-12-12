@@ -33,7 +33,7 @@ from meta.core.doc_flow_schema import (
 )
 from meta.core.yaml_loader import load_yaml_directory
 
-_SCHEMA_DIR = Path(__file__).resolve().parents[2] / 'schemas'
+_SCHEMA_DIR = Path(__file__).resolve().parents[3] / 'schemas'
 
 
 @pytest.fixture(autouse=True)
