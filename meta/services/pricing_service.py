@@ -40,22 +40,14 @@ from meta.core.calc_procedure_executor import (
     CalculationError,
     execute,
 )
-from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import (
     apply_tenant_scope,
-    has_tenant_column,
     tenant_condition,
+    tenant_insert_parts,
 )
 from meta.core.coercion import now_iso
 
 logger = logging.getLogger(__name__)
-
-
-def _tenant_scoped_insert_parts(data_source, table: str):
-    """INSERT 的租户片段 ``(列, 取值)``；表无 tenant_id 列（旧库）时返回空。"""
-    if not has_tenant_column(data_source, table):
-        return '', []
-    return ', tenant_id', [current_tenant_id()]
 
 
 # ----------------------------------------------------------------------
@@ -848,7 +840,7 @@ class PricingService:
         if hit_rate is None:
             hit_rate = (net / base) if base not in (None, 0) else None
 
-        t_col, t_vals = _tenant_scoped_insert_parts(self.ds, 'calc_results')
+        t_col, t_vals = tenant_insert_parts(self.ds, 'calc_results')
         cur = self.ds.execute(
             """INSERT INTO calc_results
                (code, document_type, document_id, document_line_id, level,
@@ -900,7 +892,7 @@ class PricingService:
                      for c, r in trace.skipped]) if trace else None
                 scales = list(trace.scales) if trace else []
                 lookup_amount = None
-            d_col, d_vals = _tenant_scoped_insert_parts(self.ds, 'calc_details')
+            d_col, d_vals = tenant_insert_parts(self.ds, 'calc_details')
             self.ds.execute(
                 """INSERT INTO calc_details
                    (result_id, seq, element_type, rate_type_code, label,

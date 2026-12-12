@@ -190,6 +190,53 @@ def append_tenant_condition(
     return '{0} AND {1}'.format(sql, clause), current + extra
 
 
+def tenant_exists(
+    data_source: Any,
+    table: str,
+    *,
+    row_id: Any,
+    id_column: str = 'id',
+    tenant_id: Optional[int] = None,
+) -> bool:
+    """``SELECT 1 FROM {table} WHERE {id_column} = ? [AND tenant_id = ?]`` 存在性判定。
+
+    P7-B1：替代服务层各写一份的 ``_tenant_scoped_exists``；判据与
+    ``tenant_condition`` 完全一致（非租户表 / 无 tenant_id 列 / 降级模式 → 只按 id 判）。
+    """
+    clause, params = tenant_condition(table, data_source, tenant_id=tenant_id)
+    sql = 'SELECT 1 FROM {0} WHERE {1} = ?'.format(table, id_column)
+    query_params: list = [row_id]
+    if clause:
+        sql += ' AND ' + clause
+        query_params.extend(params)
+    return data_source.execute(sql, query_params).fetchone() is not None
+
+
+def tenant_insert_parts(
+    data_source: Any, table: str, *, tenant_id: Optional[int] = None
+) -> Tuple[str, list]:
+    """INSERT 列片段：``(', tenant_id', [tid])``；表无 tenant_id 列（旧库）→ ``('', [])``。
+
+    与 ``apply_tenant_scope`` 不同，写路径**不看** ``TENANT_ENFORCE_ENABLED``：
+    降级模式（只写不筛）仍要盖章，保证数据归属不丢。
+    """
+    if not has_tenant_column(data_source, table):
+        return '', []
+    return ', tenant_id', [_resolve_tenant_id(tenant_id)]
+
+
+def tenant_values_parts(
+    data_source: Any, table: str, *, tenant_id: Optional[int] = None
+) -> Tuple[str, list]:
+    """VALUES 占位片段：``(', ?', [tid])``；判据与 ``tenant_insert_parts`` 同源。
+
+    给「列 / 占位 / 取值」三段式拼装的调用点（如 ``permission_service``）复用。
+    """
+    if not has_tenant_column(data_source, table):
+        return '', []
+    return ', ?', [_resolve_tenant_id(tenant_id)]
+
+
 def _enforce_enabled() -> bool:
     from meta.core.tenant_context import is_enforce_enabled
 

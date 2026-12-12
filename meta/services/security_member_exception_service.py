@@ -21,7 +21,7 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.tenant_context import current_tenant_id
-from meta.core.tenant_sql_guard import has_tenant_column, tenant_condition
+from meta.core.tenant_sql_guard import has_tenant_column, tenant_condition, tenant_exists
 
 logger = logging.getLogger(__name__)
 
@@ -120,9 +120,9 @@ class SecurityMemberExceptionService:
         tenant = _tenant_id(tenant_id)
         user_id = int(user_id)
         org_id = int(org_id)
-        if not self._tenant_scoped_exists('users', user_id, tenant):
+        if not tenant_exists(self.ds, 'users', row_id=user_id, tenant_id=tenant):
             raise SecurityMemberExceptionError('user_not_found', f'用户不存在: {user_id}')
-        if not self._tenant_scoped_exists('orgs', org_id, tenant):
+        if not tenant_exists(self.ds, 'orgs', row_id=org_id, tenant_id=tenant):
             raise SecurityMemberExceptionError('org_not_found', f'组织不存在: {org_id}')
 
         if self._find_active_id(user_id, org_id, now_text, tenant) is not None:
@@ -173,15 +173,6 @@ class SecurityMemberExceptionService:
         return True
 
     # ------------------------------------------------------------------ 内部
-    def _tenant_scoped_exists(self, table: str, row_id: int, tenant: int) -> bool:
-        clause, params = tenant_condition(table, self.ds, tenant_id=tenant)
-        sql = f'SELECT 1 FROM {table} WHERE id = ?'
-        query_params: List[Any] = [row_id]
-        if clause:
-            sql += f' AND {clause}'
-            query_params.extend(params)
-        return self.ds.execute(sql, query_params).fetchone() is not None
-
     def _find_active_id(self, user_id: int, org_id: int, now_text: str,
                         tenant: int) -> Optional[int]:
         clause, params = tenant_condition(TABLE, self.ds, tenant_id=tenant)

@@ -21,7 +21,7 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.tenant_context import current_tenant_id
-from meta.core.tenant_sql_guard import has_tenant_column, tenant_condition
+from meta.core.tenant_sql_guard import has_tenant_column, tenant_condition, tenant_exists
 
 logger = logging.getLogger(__name__)
 
@@ -142,8 +142,9 @@ class AssignmentPermissionGrantService:
             raise AssignmentPermissionGrantError(
                 'not_primary_assignment', '仅 primary 任职可授予临时权限')
 
-        if not self._tenant_scoped_exists(
-                'permission_sets', permission_set_id, tenant):
+        if not tenant_exists(
+                self.ds, 'permission_sets', row_id=permission_set_id,
+                tenant_id=tenant):
             raise AssignmentPermissionGrantError(
                 'permission_set_not_found', f'权限集不存在: {permission_set_id}')
 
@@ -210,15 +211,6 @@ class AssignmentPermissionGrantService:
             sql += f' AND {clause}'
             query_params.extend(params)
         return self.ds.execute(sql, query_params).fetchone()
-
-    def _tenant_scoped_exists(self, table: str, row_id: int, tenant: int) -> bool:
-        clause, params = tenant_condition(table, self.ds, tenant_id=tenant)
-        sql = f'SELECT 1 FROM {table} WHERE id = ?'
-        query_params: List[Any] = [row_id]
-        if clause:
-            sql += f' AND {clause}'
-            query_params.extend(params)
-        return self.ds.execute(sql, query_params).fetchone() is not None
 
     def _find_active_id(self, assignment_id: int, permission_set_id: int,
                         now_text: str, tenant: int) -> Optional[int]:

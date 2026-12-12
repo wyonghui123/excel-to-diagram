@@ -35,15 +35,6 @@ class PermissionService:
         columns = [desc[0] for desc in cursor.description]
         return [dict(zip(columns, row)) for row in rows]
 
-    def _tenant_scoped_insert_parts(self, table: str):
-        """INSERT 的租户片段 ``(列, 占位, 取值)``；表无 tenant_id 列（旧库）时为空。"""
-        from meta.core.tenant_context import current_tenant_id
-        from meta.core.tenant_sql_guard import has_tenant_column
-
-        if not has_tenant_column(self.ds, table):
-            return '', '', []
-        return ', tenant_id', ', ?', [current_tenant_id()]
-
     def _get_or_create_personal_group(self, user_id: int) -> int:
         """获取或创建用户的个人组织，返回 org_id"""
         cursor = self.ds.execute(
@@ -54,7 +45,13 @@ class PermissionService:
         if row:
             return row[0]
 
-        t_col, t_ph, t_vals = self._tenant_scoped_insert_parts('orgs')
+        from meta.core.tenant_context import current_tenant_id
+        from meta.core.tenant_sql_guard import tenant_insert_parts, tenant_values_parts
+
+        tid = current_tenant_id()
+        t_col, _ = tenant_insert_parts(self.ds, 'orgs', tenant_id=tid)
+        t_ph, _ = tenant_values_parts(self.ds, 'orgs', tenant_id=tid)
+        t_vals = [tid] if t_col else []
         cursor = self.ds.execute(
             """INSERT INTO orgs (code, name, description, created_at, updated_at""" + t_col + """)
                VALUES (?, ?, ?, datetime('now'), datetime('now')""" + t_ph + """)""",

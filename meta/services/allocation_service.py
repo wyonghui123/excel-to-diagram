@@ -26,19 +26,11 @@ import uuid
 from meta.core.bo_error import BoDomainError
 from meta.core.amount_kernel import AmountError, allocate
 from meta.core.rounding import ROUNDING_MODES as _PLATFORM_ROUNDING_MODES
-from meta.core.tenant_context import current_tenant_id
-from meta.core.tenant_sql_guard import apply_tenant_scope, has_tenant_column
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_insert_parts
 from meta.core.coercion import now_iso
 
 
 _IDENT_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
-
-
-def _tenant_scoped_insert_parts(data_source, table: str):
-    """INSERT 的租户片段 ``(列, 取值)``；表无 tenant_id 列（旧库）时返回空。"""
-    if not has_tenant_column(data_source, table):
-        return '', []
-    return ', tenant_id', [current_tenant_id()]
 
 
 # allocation_rule.basis 的六种分摊基数（Oracle LCM）。前四种需调用方给出
@@ -914,7 +906,7 @@ class AllocationService:
 
         header_code = f"AR_{uuid.uuid4().hex[:16]}"
         # 租户隔离：结果表有 tenant_id 列时在写入侧落值（旧库无列则保持原 SQL）
-        t_col, t_vals = _tenant_scoped_insert_parts(self.ds, 'allocation_results')
+        t_col, t_vals = tenant_insert_parts(self.ds, 'allocation_results')
         # 25 个固定列 + 可选 tenant_id 列；占位符按列数生成，避免手数错位
         placeholders = ','.join(['?'] * (25 + len(t_vals)))
         cur = self.ds.execute(

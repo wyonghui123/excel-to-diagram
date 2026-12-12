@@ -265,3 +265,18 @@ def tenant_values_parts(data_source, table, *, tenant_id=None) -> tuple[str, lis
 - 读行器矩阵 72 行回填 §3.1.1；租户副本逐字对照回填 §3.1.2。
 - 与计划的两处偏差：① sales / purchase **没有**可合并的同构簇（全部落在 D/C/F 簇），实际同构簇在 consignment / engineering_change / grir 三域；② `workflow_engine` 的 `_tenant_scoped_columns/_values` 本批不迁移（该文件被并行会话的未提交改动占用，改调原语会与其改动混在同一 pathspec 里）。
 - 并行状态：`git status` 显示 26 个在途域 / 他人文件（`fulfillment_*`、`work_order_*`、`task_*`、`meta/schemas/*`、`tests/performance/baselines/*` 等），本批一律不触碰；B0 未改任何代码。
+
+### 8.2 B1（租户原语，L0）
+
+- 新增 `meta/core/tenant_sql_guard.py` 三个纯函数：`tenant_exists` / `tenant_insert_parts` / `tenant_values_parts`（复用 `tenant_condition` 与 `has_tenant_column` 的 per-ds 缓存，不新增缓存、不执行 SQL、不看 `TENANT_ENFORCE_ENABLED`，与写路径「只写不筛」语义一致）。
+- 迁移 5 处私有副本，全部删除：
+  - `assignment_permission_grant_service._tenant_scoped_exists`（1 调用点）
+  - `security_member_exception_service._tenant_scoped_exists`（2 调用点）
+  - `allocation_service._tenant_scoped_insert_parts`（1 调用点，`allocation_results`）
+  - `pricing_service._tenant_scoped_insert_parts`（2 调用点，`calc_results` / `calc_details`）
+  - `permission_service._tenant_scoped_insert_parts`（1 调用点，3 元组拆为「列 + 占位」两原语组合，`tid` 只解析一次，取值语义不变）
+- 未迁移：`workflow_engine._tenant_scoped_columns/_values`（原因见 §8.1 偏差②），计入 B4/B5 之后的独立批次。
+- 验证：
+  - `python -m meta.tools.platform_check --tenant-scope-copy --table-name-copy --table-name-fallback --strict` → 「问题 0（ERROR 0）」
+  - 定向测试：`assignment` / `security` / `allocation`×3 / `pricing` / `permission` 7 文件 **217 passed**
+  - `service/platform/test_platform_gates_all.py` + `service/tenant/test_tenant_core_all.py` + `test_tenant_isolation.py` → 174 用例 4 失败，**均与本批无关**：`payroll_period_service` inline_time、`benefit_eligibility_service` decimal_copy、`benefit_rate_service` numeric_guard（三者由并行会话 `0f2fc0de` / `efdc0648` 的 HCM 提交引入）、`tenancy.EXEMPT_TABLES` 多出 `supplier_form_*` 两张 schema 生成表（同批 schema 漂移）。本批 6 个文件均不在失败项文件集内。
