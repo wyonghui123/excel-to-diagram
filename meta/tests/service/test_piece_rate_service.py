@@ -1281,3 +1281,22 @@ def test_save_piece_rate_warnings_overwrites_by_batch(conn):
     save_piece_rate_warnings(conn, TENANT, 9, '2026-12-01', '2026-12-31', [])
     assert conn.execute(
         'SELECT COUNT(*) FROM piece_rate_warnings WHERE batch_id = 9').fetchone()[0] == 0
+
+
+def test_list_warnings_normal_data_returns_zero(conn, monkeypatch):
+    """验收口径：正常产量 / 工序不重复 / 无规则歧义 → 0 条预警。"""
+    _stub_param_map(monkeypatch, {
+        'attendance_piece_spike_factor': 3,
+        'attendance_piece_spike_min_qty': 20,
+        'attendance_piece_spike_window_days': 5,
+    })
+    _seed_confirmed(conn, work_date='2026-12-04', good_qty=8, item_id=77,
+                    process_code='OP10', origin_key='mes:n1')
+    _seed_confirmed(conn, work_date='2026-12-05', good_qty=6, item_id=77,
+                    process_code='OP20', origin_key='mes:n2')
+
+    warnings = list_piece_rate_warnings(conn, TENANT, '2026-12-04', '2026-12-05',
+                                        ds=object())
+    assert warnings == []
+    assert save_piece_rate_warnings(conn, TENANT, 9, '2026-12-04', '2026-12-05',
+                                    warnings) == 0

@@ -314,8 +314,8 @@ fields:
       audit_field: true
 
 indexes:
-  # 批次快照读取：按批次 + 预警码过滤
-  - fields: [batch_id, code]
+  # 批次快照读取：租户 + 批次 + 预警码
+  - fields: [tenant_id, batch_id, code]
     name: idx_piece_rate_warnings_batch_code
   # 员工维度回溯：按员工 + 业务日期
   - fields: [employee_id, work_date]

@@ -12894,7 +12894,7 @@ CREATE INDEX IF NOT EXISTS idx_piece_rate_rule_tiers_tenant ON piece_rate_rule_t
 
 -- Indexes for 计件稽核预警
 CREATE INDEX IF NOT EXISTS idx_piece_rate_warnings_employee_id ON piece_rate_warnings(employee_id)
-CREATE INDEX IF NOT EXISTS idx_piece_rate_warnings_batch_code ON piece_rate_warnings(batch_id, code)
+CREATE INDEX IF NOT EXISTS idx_piece_rate_warnings_batch_code ON piece_rate_warnings(tenant_id, batch_id, code)
 CREATE INDEX IF NOT EXISTS idx_piece_rate_warnings_employee_date ON piece_rate_warnings(employee_id, work_date)
 CREATE INDEX IF NOT EXISTS idx_piece_rate_warnings_tenant ON piece_rate_warnings(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_piece_rate_warnings_uid ON piece_rate_warnings(uid)

@@ -48,8 +48,9 @@ TABLE_SQL = """CREATE TABLE IF NOT EXISTS piece_rate_warnings (
 INDEX_SQLS = (
     'CREATE INDEX IF NOT EXISTS idx_piece_rate_warnings_employee_id '
     'ON piece_rate_warnings(employee_id)',
+    'DROP INDEX IF EXISTS idx_piece_rate_warnings_batch_code',
     'CREATE INDEX IF NOT EXISTS idx_piece_rate_warnings_batch_code '
-    'ON piece_rate_warnings(batch_id, code)',
+    'ON piece_rate_warnings(tenant_id, batch_id, code)',
     'CREATE INDEX IF NOT EXISTS idx_piece_rate_warnings_employee_date '
     'ON piece_rate_warnings(employee_id, work_date)',
     'CREATE INDEX IF NOT EXISTS idx_piece_rate_warnings_tenant '
