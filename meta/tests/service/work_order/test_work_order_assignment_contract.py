@@ -276,7 +276,7 @@ def test_resolve_schedule_derivation_is_idempotent():
 
 
 def test_yaml_params_declare_only_field_names():
-    path = Path(__file__).resolve().parents[2] / 'schemas' / 'work_order.yaml'
+    path = Path(__file__).resolve().parents[3] / 'schemas' / 'work_order.yaml'
     document = yaml.safe_load(path.read_text(encoding='utf-8'))
     entry = next(item for item in document['guards']
                  if item['name'] == 'work_order_project_task_same_project')
