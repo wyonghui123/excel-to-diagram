@@ -33,7 +33,7 @@ from meta.migrations.v123__pricing_chain_seed import (
 from meta.services.pricing_service import PricingService
 from meta.tests.factories._pricing_w1_helpers import clone_schema
 
-REAL_DB = Path(__file__).resolve().parents[2] / 'architecture.db'
+REAL_DB = Path(__file__).resolve().parents[3] / 'architecture.db'
 
 _SEED_TABLES = (
     'factor_catalogs',

@@ -74,7 +74,7 @@ class TestRateTypeLimitsMigration:
         import importlib.util
         from pathlib import Path
 
-        path = (Path(__file__).resolve().parents[2] / 'migrations'
+        path = (Path(__file__).resolve().parents[3] / 'migrations'
                 / 'v303__rate_type_condition_limits.py')
         spec = importlib.util.spec_from_file_location('v303_limits', path)
         module = importlib.util.module_from_spec(spec)
