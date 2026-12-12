@@ -943,7 +943,7 @@ def test_recompute_all_idempotent(db):
 #   依据 spec-purchase-order-object-model-2026-11-01.md §3 / §4 / §5 / §9 / §10 / §15
 #   口径：只读真实 YAML，字段 / 状态机 / 索引 / 关系漂移立即失败。
 
-_SCHEMA_DIR = Path(__file__).resolve().parents[2] / 'schemas'
+_SCHEMA_DIR = Path(__file__).resolve().parents[3] / 'schemas'
 
 
 def _load(name):

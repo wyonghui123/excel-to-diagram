@@ -335,7 +335,7 @@ def test_return_rule_qty_fields_exist_in_schema():
         'meta.migrations.v227__purchase_return_object')
     rule = migration.RETURN_RULE
     schema_dir = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'schemas')
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), 'schemas')
 
     def _field_ids(bo):
         path = os.path.join(schema_dir, bo + '.yaml')
