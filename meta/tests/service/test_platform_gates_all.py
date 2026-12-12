@@ -458,6 +458,67 @@ def test_inline_time_real_tree_is_clean():
     assert platform_check.collect_inline_time() == []
 
 
+# ── [P3] value_copy：值归一私有副本（与 coercion 实现逐字同体） ──
+
+_COERCION_AS_JSON = (
+    'import json\n'
+    'def as_json(text, default=None):\n'
+    "    if text is None or text == '':\n"
+    '        return default\n'
+    '    try:\n'
+    '        return json.loads(text)\n'
+    '    except (TypeError, ValueError):\n'
+    '        return default\n'
+)
+
+
+def test_value_copy_flags_json_duplicate(tmp_path):
+    _write(tmp_path, 'core/coercion.py', _COERCION_AS_JSON)
+    _write(tmp_path, 'services/demo_service.py',
+           'import json\n'
+           'def _load_json(text, fallback):\n'
+           "    if text is None or text == '':\n"
+           '        return fallback\n'
+           '    try:\n'
+           '        return json.loads(text)\n'
+           '    except (TypeError, ValueError):\n'
+           '        return fallback\n')
+
+    issues = platform_check.collect_value_copy(tmp_path)
+
+    assert [(issue['mechanism'], issue['item']) for issue in issues] == [
+        ('value_copy', '_load_json@L2')]
+    assert issues[0]['level'] == platform_check.ERROR
+    assert 'meta.core.coercion.as_json' in issues[0]['fix_hint']
+
+
+def test_value_copy_ignores_divergent_body(tmp_path):
+    """多一个分支 / 异常类型不同的近似副本语义可能不同，本闸门不判定。"""
+    _write(tmp_path, 'core/coercion.py', _COERCION_AS_JSON)
+    _write(tmp_path, 'services/demo_service.py',
+           'import json\n'
+           'def _load_json(text, fallback):\n'
+           '    if isinstance(text, dict):\n'
+           '        return text\n'
+           "    if text is None or text == '':\n"
+           '        return fallback\n'
+           '    try:\n'
+           '        return json.loads(text)\n'
+           '    except (TypeError, ValueError):\n'
+           '        return fallback\n')
+
+    assert platform_check.collect_value_copy(tmp_path) == []
+
+
+def test_value_copy_ignores_coercion_itself(tmp_path):
+    _write(tmp_path, 'core/coercion.py', _COERCION_AS_JSON)
+    assert platform_check.collect_value_copy(tmp_path) == []
+
+
+def test_value_copy_real_tree_is_clean():
+    assert platform_check.collect_value_copy() == []
+
+
 # ── 来源 test_platform_taxonomy.py：G6 taxonomy 约束检查（spec-p4 §3） ──
 
 def _doc(object_id, category=None, **extra):

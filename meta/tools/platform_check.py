@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import copy
 import json
 import re
 import sqlite3
@@ -41,12 +42,12 @@ ERROR = 'ERROR'
 WARN = 'WARN'
 MECHANISMS = ('schema', 'seeds', 'db', 'subscriptions', 'actions', 'policy',
               'transitions', 'taxonomy', 'errors', 'repo_audit', 'raw_sql',
-              'raw_write', 'table_const', 'inline_time')
+              'raw_write', 'table_const', 'inline_time', 'value_copy')
 
 #: 不依赖运行库的静态检查项（--strict 发布闸门使用）
 _STATIC_MECHANISMS = ('schema', 'actions', 'policy', 'transitions', 'taxonomy',
                       'errors', 'repo_audit', 'raw_sql', 'raw_write',
-                      'table_const', 'inline_time')
+                      'table_const', 'inline_time', 'value_copy')
 
 #: [P4-3] 存量问题基线：命中的 ERROR 降级为 WARN（只减不增）。
 #: 新增对象 / 新增条目不会命中基线，仍按 ERROR 阻断。
@@ -95,6 +96,13 @@ INLINE_TIME_DIRS = ('core', 'services', 'api', 'tools')
 #: [P2] 只有与 coercion 完全等价的格式才算回潮，其它格式（微秒 ISO / %Y%m%d 等）不在判定范围
 INLINE_TIME_NOW_FORMAT = '%Y-%m-%d %H:%M:%S'
 INLINE_TIME_DATE_FORMAT = '%Y-%m-%d'
+#: [P3] 值归一唯一实现所在的模块与参与判定的符号（私有副本按「逐字同体」识别）
+VALUE_COPY_MODULE = 'meta.core.coercion'
+VALUE_COPY_SYMBOLS = ('as_json', 'as_datetime')
+#: [P3] 私有副本的盘点根：业务 / 平台层；migrations、scripts 一次性脚本不纳入
+VALUE_COPY_DIRS = ('core', 'services', 'api')
+#: 体量太小的函数（如 `return value`）不参与比对，避免把无害的一行包装误判成副本
+VALUE_COPY_MIN_STMTS = 2
 
 
 def _issue(mechanism: str, level: str, bo: str, item: str,
@@ -998,6 +1006,72 @@ def collect_inline_time(root: Optional[Path] = None) -> List[Dict[str, str]]:
     return issues
 
 
+def _func_body_fingerprint(node) -> str:
+    """函数体指纹：形参名归一为占位符、去文档字符串，用于识别逐字复制。"""
+    args = node.args
+    params = [a.arg for a in args.posonlyargs + args.args + args.kwonlyargs]
+    if args.vararg:
+        params.append(args.vararg.arg)
+    if args.kwarg:
+        params.append(args.kwarg.arg)
+    index = {name: '__p{0}__'.format(i) for i, name in enumerate(params)}
+    body = [
+        stmt for stmt in node.body
+        if not (isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant)
+                and isinstance(stmt.value.value, str))
+    ]
+    clone = ast.Module(body=copy.deepcopy(body), type_ignores=[])
+    for item in ast.walk(clone):
+        if isinstance(item, ast.Name) and item.id in index:
+            item.id = index[item.id]
+    return ast.dump(clone, annotate_fields=True, include_attributes=False)
+
+
+def collect_value_copy(root: Optional[Path] = None) -> List[Dict[str, str]]:
+    """[P3 2026-12-12] 值归一私有副本回潮闸门。
+
+    判定口径：模块级私有函数（`_` 开头）的函数体与 `meta.core.coercion` 中
+    `as_json` / `as_datetime` 的实现**逐字同体**（形参名归一后比对）。
+    多一个分支、异常类型不同的近似副本语义可能不同，不在本闸门判定范围。
+    """
+    base = Path(root) if root is not None else Path(__file__).resolve().parents[1]
+    coercion_tree = _parse_module(base / 'core' / 'coercion.py')
+    if coercion_tree is None:
+        return []
+
+    refs: Dict[str, str] = {}
+    for node in coercion_tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name in VALUE_COPY_SYMBOLS \
+                and len(node.body) >= VALUE_COPY_MIN_STMTS:
+            refs[_func_body_fingerprint(node)] = node.name
+
+    issues: List[Dict[str, str]] = []
+    for dirname in VALUE_COPY_DIRS:
+        for path in sorted((base / dirname).rglob('*.py')):
+            if '__pycache__' in path.parts or 'tests' in path.parts:
+                continue
+            if path.name == 'coercion.py' and path.parent.name == 'core':
+                continue  # 唯一实现自身
+            tree = _parse_module(path)
+            if tree is None:
+                continue
+            for node in tree.body:
+                if not isinstance(node, ast.FunctionDef) \
+                        or not node.name.startswith('_') \
+                        or len(node.body) < VALUE_COPY_MIN_STMTS:
+                    continue
+                target = refs.get(_func_body_fingerprint(node))
+                if target is None:
+                    continue
+                issues.append(_issue(
+                    'value_copy', ERROR, path.stem,
+                    '{0}@L{1}'.format(node.name, node.lineno),
+                    '与 {0}.{1} 逐字同体的私有副本（值归一第二真源）'.format(
+                        VALUE_COPY_MODULE, target),
+                    '删除副本，改用 {0}.{1}()'.format(VALUE_COPY_MODULE, target)))
+    return issues
+
+
 def collect(mechanisms: Iterable[str] = MECHANISMS, *,
             apply_baseline: bool = True) -> List[Dict[str, str]]:
     selected = set(mechanisms)
@@ -1022,6 +1096,8 @@ def collect(mechanisms: Iterable[str] = MECHANISMS, *,
         issues.extend(collect_table_const())
     if 'inline_time' in selected:
         issues.extend(collect_inline_time())
+    if 'value_copy' in selected:
+        issues.extend(collect_value_copy())
 
     handle = None
     need_db = selected & {'seeds', 'db', 'subscriptions'}
@@ -1080,10 +1156,12 @@ def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
                         help='服务层表名字面量（单一事实应在 YAML table_name；基线外新增即 ERROR）')
     parser.add_argument('--inline-time', action='store_true',
                         help='内联时间格式表达式（应统一走 meta.core.coercion；基线外新增即 ERROR）')
+    parser.add_argument('--value-copy', action='store_true',
+                        help='值归一私有副本（与 coercion 实现逐字同体；基线外新增即 ERROR）')
     parser.add_argument('--strict', action='store_true',
                         help='静态闸门：schema + actions + policy + transitions + '
                              'taxonomy + errors + repo_audit + raw_sql + raw_write + '
-                             'table_const + inline_time + active 声明集一致性（不依赖 DB）')
+                             'table_const + inline_time + value_copy + active 声明集一致性（不依赖 DB）')
     parser.add_argument('--write-baseline', action='store_true',
                         help='把当前 ERROR 写入存量基线（meta/config/platform_baseline.json）')
     parser.add_argument('--all', action='store_true', help='等价于全部打开')
