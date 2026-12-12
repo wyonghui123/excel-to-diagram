@@ -43,7 +43,7 @@ from meta.tests.factories._pricing_w1_helpers import (
     seed_row,
 )
 
-REAL_DB = Path(__file__).resolve().parents[2] / 'architecture.db'
+REAL_DB = Path(__file__).resolve().parents[3] / 'architecture.db'
 
 _SEED_TABLES = (
     'factor_catalogs',

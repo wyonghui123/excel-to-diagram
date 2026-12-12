@@ -36,7 +36,7 @@ from meta.tests.factories._customer_invoice_helpers import (
     make_ds,
 )
 
-SCHEMA_PATH = Path(__file__).resolve().parents[2] / 'schemas' \
+SCHEMA_PATH = Path(__file__).resolve().parents[3] / 'schemas' \
     / 'customer_invoice.yaml'
 
 
