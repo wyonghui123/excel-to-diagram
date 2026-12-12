@@ -364,11 +364,13 @@
 | P2a | 发运侧估算三字段（只读连接件） | `v523`、`delivery.yaml` |
 | P2b | 最小 `freight_order`（头 + 计费行 + match_key + 四态） | `v524`、`freight_order_service.py` |
 | P2c | 服务工单终算 → 客户发票行（labor/parts/其他/运费 + 重复开票守卫 + 金额对账） | `service_invoice_service.py`、`test_service_invoice_p2c.py` |
-| P2d | 生产工单 resolve/close → `receipt_lines`；服务工单不入库；三方对账 | `receipt/creation_mixin`、`WO_CLOSE_COMPLETION_SHORT`、`mto_tri_reconcile` |
+| P2d | 生产工单 resolve/close → 关单门禁 `WO_CLOSE_COMPLETION_SHORT`（**不自动过账**）；服务工单不入库；**手工草稿入口** `work_order:create_completion_receipt`（`ReceiptService.create_from_work_order`，B2 冻结不变）；三方对账 | `receipt/creation_mixin`、`work_order_fulfillment_actions.create_completion_receipt_handler`、`work_order.yaml action_runtime`、`mto_tri_reconcile`、`v532` |
 | P2e | **计费来源 + 发票反查接线**：发运估算 → draft 计费行（`create_from_delivery`）；`rate/invoice/close` 与发票反查改走服务层 handler，禁止通用状态迁移绕过金额冻结；供应商发票过账按 `freight_match_key` 反查并回写 `freight_order_lines.matched_invoice_line_id`（键非空未命中/冲突即阻断过账，空键跳过兼容存量） | `freight_order_service.create_from_delivery`、`freight_order_actions.py`、`freight_order.yaml action_runtime`、`v525` 权限码、`v529` `vendor_invoice_lines.freight_match_key`、`vendor_invoice_match/lifecycle.py::_match_freight_lines`、`test_vendor_invoice_freight_match_p2e.py` |
+| P2f | **入口与释放补全**：①服务开票动作入口 `work_order:invoice_service`（`ServiceInvoiceService.create_from_work_order`，重复开票守卫 `SVC_INVOICE_ALREADY_BILLED`）；②在途超期 `scan_overdue` 并入既有日结作业 `delivery_transit_reconcile_service.run_reconcile`（同事务 `enqueue_overdue`，幂等键 = 事件 + `delivery_id` + `level`，同日重跑不重复入队）；③运费计费行释放 `FreightOrderService.release_invoice_lines`：供应商发票红冲 `reverse()` 后 best-effort 解绑 `matched_invoice_line_id`，`invoiced` 单退回 `rated`（`closed` 不回退）；④完工收货草稿入口随 P2d 落地 | `service_invoice_actions.py`、`work_order.yaml action_runtime`、`delivery_transit_reconcile_service.py`、`core/delivery/transit.py::_enqueue_unique`、`freight_order_service.release_invoice_lines`、`vendor_invoice_match/adjustments.py`、`freight_order.yaml reopen`、`v532` 权限码、`test_mto_fulfillment_entrypoints_p2f.py`、`test_freight_order_p2b.py` |
 
 **残余缺口（未做，需先决）**：
 
 1. **`freight_order` / `work_order_cost_snapshot` 无 `ui_view_config` 三态**（仅 `skip_auto_menu`）：按项目规则 §1.3 若将来挂关联分区会露裸 ID，做 UI 那一轮需一并补列表/表单/详情配置。
 2. **影子三方对账无作业登记**（在途对账有 paused job，影子仅动作触发）：若需按日跑，按 `v518` 同款 paused job 补。
 3. `line_side` 用途按 D4「允许矩阵默认拒绝 + 存量不动」上线，尚无启用场景（有意保留）。
+4. 供应商发票红冲触发的计费行释放是 **best-effort**（异常仅记日志、不阻断红冲）：红冲成功但释放失败时，`freight_order` 会残留 `invoiced` 引用，需要后续对账补偿（当前无自动重试作业）。

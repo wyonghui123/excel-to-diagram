@@ -8,7 +8,9 @@
      已排除 B6 延迟过账未清单据）；
   2. 差异入 outbox（`delivery.transit_mismatch`，同日同键幂等）；
   3. 每条差异用统一派生入口 `ensure_task` 建/复用处理任务
-     （复用既有 task_kind='wms_count'，origin_key 指纹 = 机构+在途库位+物料）。
+     （复用既有 task_kind='wms_count'，origin_key 指纹 = 机构+在途库位+物料）；
+  4. 同作业内顺带执行在途超期扫描（`scan_overdue`），超期项入
+     `delivery.transit_overdue` outbox（同一作业、同一事务边界）。
 
 约束：
   · 任务只经 `meta.core.child_task.ensure_task` 创建，服务层不直插 tasks（派生守卫）；
@@ -23,7 +25,12 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from meta.core.child_task import ensure_task
-from meta.core.delivery.transit import enqueue_mismatch, reconcile
+from meta.core.delivery.transit import (
+    enqueue_mismatch,
+    enqueue_overdue,
+    reconcile,
+    scan_overdue,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -103,15 +110,22 @@ def run_reconcile(ds: Any = None, *, actor: str = 'system',
                 if task_id:
                     tasks.append({'task_id': task_id,
                                   'origin_key': build_origin_key(item)})
-    if items:
+    overdue: List[Dict[str, Any]] = scan_overdue(ds)
+    overdue_queued = 0
+    if overdue:
+        with ds.transaction():
+            overdue_queued = enqueue_overdue(ds, overdue)
+    if items or overdue:
         logger.info('[delivery][transit] 日结完成 date=%s mismatches=%s '
-                    'events=%s tasks=%s',
+                    'events=%s tasks=%s overdue=%s overdue_events=%s',
                     reconcile_date or _now()[:10], len(items), queued,
-                    len(tasks))
+                    len(tasks), len(overdue), overdue_queued)
     return {'success': True,
             'data': {'mismatches': len(items),
                      'events_queued': queued,
-                     'tasks': tasks},
+                     'tasks': tasks,
+                     'overdue': len(overdue),
+                     'overdue_events_queued': overdue_queued},
             'message': ''}
 
 

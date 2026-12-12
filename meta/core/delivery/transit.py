@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.delivery.lifecycle import DeliveryStateError, load_type_config
 from meta.core.event_outbox import (
+    OUTBOX_TABLE,
     PublisherContract,
     build_dedupe_key,
     enqueue_event,
@@ -282,8 +283,26 @@ def reconcile(ds: Any, limit: int = 500,
     return items
 
 
+def _enqueue_unique(ds: Any, contract: PublisherContract,
+                    entity_id: Any, payload: Dict[str, Any],
+                    dedupe_key: str, transaction_id: str = "") -> bool:
+    """dedupe_key 已存在则跳过，返回「本次是否新增」。
+
+    `enqueue_event` 幂等命中时会返回既有 event_id（真值），不能直接用于计数；
+    先查一次幂等键，保证返回值与 outbox 新增行数一致。
+    """
+    existing = ds.execute(
+        f"SELECT 1 FROM {OUTBOX_TABLE} WHERE dedupe_key = ? LIMIT 1",
+        (dedupe_key,)).fetchone()
+    if existing:
+        return False
+    enqueue_event(ds, contract, entity_id, payload,
+                  transaction_id, dedupe_key=dedupe_key)
+    return True
+
+
 def enqueue_mismatch(ds: Any, items: List[Dict[str, Any]]) -> int:
-    """把日结不平方写入 outbox；返回实际入队条数（同日同键幂等）。
+    """把日结不平方写入 outbox；返回实际新增条数（同日同键幂等）。
 
     调用方负责事务边界：本函数**不提交**。
     """
@@ -300,15 +319,14 @@ def enqueue_mismatch(ds: Any, items: List[Dict[str, Any]]) -> int:
         dedupe_key = build_dedupe_key(
             TRANSIT_MISMATCH_EVENT, MISMATCH_CONTRACT.entity, entity_id,
             item.get('reconcile_date'))
-        if enqueue_event(ds, MISMATCH_CONTRACT, None, payload,
-                         dedupe_key=dedupe_key):
+        if _enqueue_unique(ds, MISMATCH_CONTRACT, None, payload, dedupe_key):
             queued += 1
     return queued
 
 
 def enqueue_overdue(ds: Any, items: List[Dict[str, Any]],
                     transaction_id: str = "") -> int:
-    """把超期项写入 outbox；返回实际入队条数（重复项被幂等索引吸收）。
+    """把超期项写入 outbox；返回实际新增条数（重复项被幂等索引吸收）。
 
     调用方负责事务边界：本函数**不提交**。
     """
@@ -323,7 +341,7 @@ def enqueue_overdue(ds: Any, items: List[Dict[str, Any]],
         dedupe_key = build_dedupe_key(
             TRANSIT_OVERDUE_EVENT, "deliveries",
             item.get("delivery_id"), item.get("level"))
-        if enqueue_event(ds, CONTRACT, item.get("delivery_id"), payload,
-                         transaction_id, dedupe_key=dedupe_key):
+        if _enqueue_unique(ds, CONTRACT, item.get("delivery_id"), payload,
+                           dedupe_key, transaction_id):
             queued += 1
     return queued

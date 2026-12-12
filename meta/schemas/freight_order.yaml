@@ -94,6 +94,9 @@ transitions:
   - action: close
     from: [invoiced]
     to: closed
+  - action: reopen
+    from: [invoiced]
+    to: rated
 
 rules:
   - id: rate_freight_order
@@ -133,6 +136,20 @@ rules:
     ui_hints:
       label: 关闭
       icon: archive
+
+  - id: reopen_freight_order
+    name: 运费单重开（发票红冲释放）
+    type: state_transition
+    action_ref: freight_order:reopen
+    state_field: status
+    from_states: [invoiced]
+    to_state: rated
+    triggers: [before_update]
+    ui_hints:
+      # 非用户按钮：仅由发票红冲钩子内部触发（前端不渲染，避免绕过红冲手动重开）
+      hidden: true
+      label: 重开
+      icon: rotate-ccw
 
 indexes:
   - fields: [freight_no]

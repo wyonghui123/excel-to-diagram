@@ -209,3 +209,53 @@ def test_migration_v525_permissions_verify_and_idempotent(db_path):
     assert v525.verify(db_path) is True
     assert v525.migrate(db_path) is True
     assert v525.verify(db_path) is True
+
+
+# ---------------------------------------------------------------- P2-f：发票红冲释放
+
+
+def test_release_invoice_lines_reopens_invoiced(service):
+    created = _create(service, carrier_name='红冲承运商')
+    service.rate(created['id'])
+    lines = service.get(created['id'])['lines']
+    invoice_line_ids = [9400 + index for index, _ in enumerate(lines, start=1)]
+    for line, invoice_line_id in zip(lines, invoice_line_ids):
+        service.match_invoice_line(line['match_key'],
+                                   invoice_line_id=invoice_line_id)
+    assert service.get(created['id'])['status'] == 'invoiced'
+
+    result = service.release_invoice_lines(invoice_line_ids)
+    assert result['released'] == len(lines)
+    assert result['reopened'] == [created['id']]
+
+    after = service.get(created['id'])
+    assert after['status'] == 'rated'
+    assert after['invoiced_at'] is None
+    assert all(line['matched_invoice_line_id'] is None for line in after['lines'])
+    assert all(line['matched_at'] is None for line in after['lines'])
+    # 只解除引用，不回写金额：费率快照与合计保持
+    assert after['total_amount'] == pytest.approx(
+        sum(float(line['amount']) for line in after['lines']))
+
+
+def test_release_invoice_lines_keeps_closed_and_other_references(service):
+    created = _create(service, carrier_name='双票承运商')
+    service.rate(created['id'])
+    lines = service.get(created['id'])['lines']
+    service.match_invoice_line(lines[0]['match_key'], invoice_line_id=9501)
+    service.match_invoice_line(lines[1]['match_key'], invoice_line_id=9502)
+    service.close(created['id'])
+
+    # closed 不回退：只清引用，状态保持关闭
+    result = service.release_invoice_lines([9501])
+    assert result == {'released': 1, 'reopened': []}
+    after = service.get(created['id'])
+    assert after['status'] == 'closed'
+    assert after['lines'][0]['matched_invoice_line_id'] is None
+    assert after['lines'][1]['matched_invoice_line_id'] == 9502
+
+
+def test_release_invoice_lines_noop_for_unknown_references(service):
+    assert service.release_invoice_lines([]) == {'released': 0, 'reopened': []}
+    assert service.release_invoice_lines([999999]) == {'released': 0,
+                                                       'reopened': []}

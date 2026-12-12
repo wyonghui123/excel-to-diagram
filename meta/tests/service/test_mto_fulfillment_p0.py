@@ -12,7 +12,7 @@ import sqlite3
 
 import pytest
 
-from meta.core.delivery.transit import TRANSIT_MISMATCH_EVENT
+from meta.core.delivery.transit import TRANSIT_MISMATCH_EVENT, TRANSIT_OVERDUE_EVENT
 from meta.services import fulfillment_action_registrations as reg
 from meta.services.delivery_transit_reconcile_service import (
     build_origin_key,
@@ -42,7 +42,8 @@ COST_TABLES = [
     'work_order_cost_snapshot',
 ]
 
-TRANSIT_TABLES = ['deliveries', 'delivery_lines', 'inventory_balances', 'tasks']
+TRANSIT_TABLES = ['deliveries', 'delivery_lines', 'inventory_balances', 'tasks',
+                  'type_definitions']
 
 _seq = {'n': 0}
 
@@ -179,15 +180,51 @@ def _seed_transit(ds) -> None:
     })
 
 
+def _seed_overdue_type_config(ds, overdue_days=3) -> None:
+    """发运类型配置超期阈值；缺配置时 threshold=0 ⇒ 不参与超期扫描。"""
+    ds.insert('type_definitions', {
+        'code': 'shipment',
+        'name': '发运',
+        'scope_bo': 'delivery',
+        'level': 'header',
+        'milestone_flow': 'shipped,arrived',
+        'transit_overdue_days': overdue_days,
+    })
+
+
+def _seed_overdue(ds) -> int:
+    """只用于超期扫描：没有行 ⇒ 不产生新的在途差异。"""
+    return ds.insert('deliveries', {
+        'delivery_no': 'DLV-P0-OVERDUE',
+        'doc_type': 'shipment',
+        'direction': 'outbound',
+        'org_id': 1,
+        'transit_location_id': 5,
+        'transit_mode': 'inventory',
+        'shipped_at': '2026-01-01 00:00:00',
+        'status': 'shipped',
+    })
+
+
 def test_transit_reconcile_enqueues_once_and_reuses_task(transit_ds):
     ds = transit_ds
     _seed_transit(ds)
+    _seed_overdue_type_config(ds)
+    overdue_id = _seed_overdue(ds)
 
     first = run_reconcile(ds, actor='tester', reconcile_date='2026-12-11')
     data = first['data']
     assert data['mismatches'] == 1
     assert data['events_queued'] == 1
     assert len(data['tasks']) == 1
+    # P2-f：超期扫描并入同一日结作业（不再单开作业）
+    assert data['overdue'] >= 1
+    assert data['overdue_events_queued'] == data['overdue']
+    overdue_events = ds.query(
+        "SELECT * FROM event_outbox WHERE event_name = ?",
+        [TRANSIT_OVERDUE_EVENT])
+    assert overdue_events
+    assert str(overdue_id) in str(overdue_events[0]['payload'])
 
     item = {
         'org_id': 1,
@@ -221,6 +258,13 @@ def test_transit_reconcile_enqueues_once_and_reuses_task(transit_ds):
         "SELECT * FROM event_outbox WHERE event_name = ?",
         [TRANSIT_MISMATCH_EVENT])) == 2
     assert len(ds.query("SELECT * FROM tasks")) == 1
+
+    # 超期事件同日幂等：重跑不再入队，扫描结果仍在
+    assert again['data']['overdue'] >= 1
+    assert again['data']['overdue_events_queued'] == 0
+    assert len(ds.query(
+        "SELECT * FROM event_outbox WHERE event_name = ?",
+        [TRANSIT_OVERDUE_EVENT])) == len(overdue_events)
 
 
 class _Cursor:

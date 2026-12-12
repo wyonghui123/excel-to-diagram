@@ -16,7 +16,7 @@
 import json
 import logging
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.meta_repository import MetaRepository
 from meta.core.state_action import apply_state
@@ -319,6 +319,45 @@ class FreightOrderService:
         return bool(lines) and all(
             line.get('matched_invoice_line_id') not in (None, '', 0)
             for line in lines)
+
+    # ------------------------------------------------------------ 发票红冲释放
+
+    def release_invoice_lines(self, invoice_line_ids: Iterable[Any],
+                              actor: Any = None) -> Dict[str, Any]:
+        """采购发票红冲后解除计费行引用（只清引用，不回写金额）。
+
+        · 释放范围 = `matched_invoice_line_id` 落在给定发票行集合内的计费行；
+        · 释放后表头仍为 invoiced 且不再「全部匹配」⇒ 退回 rated（closed 不回退）；
+        · 金额 / 费率快照保持不变：红冲只解除「已开票」，不构成重新计费。
+        """
+        targets = {str(value) for value in (invoice_line_ids or [])
+                   if value not in (None, '')}
+        if not targets:
+            return {'released': 0, 'reopened': []}
+        sql = ('SELECT id, freight_order_id, matched_invoice_line_id FROM %s '
+               'WHERE matched_invoice_line_id IS NOT NULL' % LINE_TABLE)
+        sql, params = apply_tenant_scope(sql, [], LINE_TABLE, data_source=self.ds)
+        affected = [dict(row) for row in self.ds.query(sql, params)
+                    if str(row.get('matched_invoice_line_id')) in targets]
+        if not affected:
+            return {'released': 0, 'reopened': []}
+        stamp = now_str()
+        for row in affected:
+            self.ds.update(LINE_TABLE, row.get('id'),
+                           {'matched_invoice_line_id': None,
+                            'matched_at': None, 'updated_at': stamp})
+        reopened = []
+        for freight_order_id in {row.get('freight_order_id')
+                                 for row in affected}:
+            header = self._header(freight_order_id)
+            if header.get('status') != STATUS_INVOICED:
+                continue
+            if self._all_matched(freight_order_id):
+                continue
+            apply_state(self.ds, HEADER_OBJECT, HEADER_TABLE, 'reopen',
+                        freight_order_id, extra_fields={'invoiced_at': None})
+            reopened.append(freight_order_id)
+        return {'released': len(affected), 'reopened': reopened}
 
     def invoice(self, freight_order_id: Any, actor: Any = None) -> Dict[str, Any]:
         """rated → invoiced：要求全部计费行已匹配发票（与自动开票同口径）。"""

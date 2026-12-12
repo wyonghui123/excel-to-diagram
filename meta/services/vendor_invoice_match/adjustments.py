@@ -2,6 +2,8 @@
 """AdjustmentMixin：override / 红字 / 调整 / 冲销（自 vendor_invoice_match_service 拆分）。"""
 from __future__ import annotations
 
+import logging
+
 from meta.services.vendor_invoice_match.helpers import (
     ADJUSTMENT_DIRECTIONS,
     ADJUSTMENT_INCREASE,
@@ -42,6 +44,9 @@ from meta.services.vendor_invoice_match.helpers import (
     normalize_supplier_invoice_no,
     reverse_edge,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 class AdjustmentMixin:
@@ -236,6 +241,15 @@ class AdjustmentMixin:
         self._audit(invoice_id, 'reverse', user_name=user_name,
                     extra={'reason': reason, 'red_invoice_id': red_id,
                            'red_invoice_no': document.get('invoice_no') or red_no})
+        # 运费计费行反查只写引用（P2-b）：发票红冲即解除引用；仍「已开票」但
+        # 不再全部匹配的运费单退回 rated（closed 不回退）。失败不阻断红冲。
+        try:
+            from meta.services.freight_order_service import FreightOrderService
+            FreightOrderService(self.ds).release_invoice_lines(
+                [_int(line.get('id')) for line in self._load_lines(invoice_id)])
+        except Exception as exc:  # noqa: BLE001 - 释放失败不得回滚已完成的红冲
+            logger.warning('[vendor_invoice] 运费计费行释放失败 invoice=%s: %s',
+                           invoice_id, exc)
         return {
             'invoice_id': _int(invoice_id),
             'status': STATUS_REVERSED,
