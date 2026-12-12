@@ -243,7 +243,7 @@ fields:
             source_field:
               type: string
     ui:
-      widget: json_editor
+      widget: json
       fieldGroup: 导出规则
       fieldGroupPosition: 60
 
@@ -259,7 +259,7 @@ fields:
     semantics:
       meaning: 数量小数位
     ui:
-      widget: input_number
+      widget: number
       fieldGroup: 导出规则
       fieldGroupPosition: 70
 
@@ -275,7 +275,7 @@ fields:
     semantics:
       meaning: 金额小数位
     ui:
-      widget: input_number
+      widget: number
       fieldGroup: 导出规则
       fieldGroupPosition: 80
 
