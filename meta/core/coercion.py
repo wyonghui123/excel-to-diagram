@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import json
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
@@ -117,6 +118,36 @@ def as_date(value: Any, default: Optional[date] = None) -> Optional[date]:
         return default
 
 
+def as_datetime(value: Any,
+                default: Optional[datetime] = None) -> Optional[datetime]:
+    """宽松解析时间；空值或不可解析时返回 ``default``（默认 None）。
+
+    口径: ``datetime`` 原样返回；其余按 ISO 文本解析，不做时区归一，
+    也不做多格式回落——需要「库内 DATETIME 多格式回落」的场景由调用方声明。
+    """
+    if isinstance(value, datetime):
+        return value
+    if not value:
+        return default
+    try:
+        return datetime.fromisoformat(str(value))
+    except ValueError:
+        return default
+
+
+def as_json(text: Any, default: Any = None) -> Any:
+    """把库内 JSON 文本解析为对象；None / 空串 / 非法文本返回 ``default``。
+
+    只做文本 → 对象的单向解析，不处理已是 dict / list 的入参。
+    """
+    if text is None or text == '':
+        return default
+    try:
+        return json.loads(text)
+    except (TypeError, ValueError):
+        return default
+
+
 #: 数值近似比较的默认容差（浮点累加噪音量级，业务容差不走这里）
 EPSILON = Decimal('1e-9')
 
@@ -138,5 +169,5 @@ __all__ = [
     'TIME_FORMAT', 'DATE_FORMAT', 'EPSILON', 'TRUE_TOKENS',
     'now_str', 'now_iso', 'today_str',
     'is_blank', 'as_float', 'as_int', 'as_decimal', 'as_text', 'as_bool',
-    'as_date', 'nearly_equal',
+    'as_date', 'as_datetime', 'as_json', 'nearly_equal',
 ]

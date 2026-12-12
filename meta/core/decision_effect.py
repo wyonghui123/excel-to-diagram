@@ -34,7 +34,7 @@ import json
 import logging
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
-from meta.core.coercion import now_iso
+from meta.core.coercion import as_json, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -141,15 +141,6 @@ def _json_text(value: Any, fallback: str = "null") -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
-def _load_json(text: Any, fallback: Any) -> Any:
-    if text is None or text == "":
-        return fallback
-    try:
-        return json.loads(text)
-    except (TypeError, ValueError):
-        return fallback
-
-
 _TASK_COLUMNS = (
     "id", "type", "status", "inputs", "outputs", "attempt", "executor_config",
     "workflow_run_id", "trace_id", "agent_session_id", "doc_ref", "line_refs",
@@ -169,11 +160,11 @@ def _load_task(data_source, task_id: str) -> Dict[str, Any]:
     r = rows[0]
     return {
         "id": r[0], "type": r[1], "status": r[2],
-        "inputs": _load_json(r[3], {}), "outputs": _load_json(r[4], {}),
-        "attempt": r[5] or 1, "executor_config": _load_json(r[6], {}),
+        "inputs": as_json(r[3], {}), "outputs": as_json(r[4], {}),
+        "attempt": r[5] or 1, "executor_config": as_json(r[6], {}),
         "workflow_run_id": r[7] or "", "trace_id": r[8] or "",
         "agent_session_id": r[9] or "", "doc_ref": r[10] or "",
-        "line_refs": _load_json(r[11], None), "created_by": r[12] or "",
+        "line_refs": as_json(r[11], None), "created_by": r[12] or "",
         "stage_no": r[13] or 1,
     }
 
@@ -506,13 +497,13 @@ def reconcile_effects(
     ).fetchall()
     for r in rows:
         task_id, status, task_type, outputs_raw, doc_ref, finished_at, config_raw = r
-        outputs = _load_json(outputs_raw, {}) or {}
+        outputs = as_json(outputs_raw, {}) or {}
         receipt = outputs.get("receipt") if isinstance(outputs, dict) else None
         new_status = receipt.get(DEFAULT_RECEIPT_KEY) if isinstance(receipt, dict) else None
 
         # 方向 0：活跃审批任务缺 decision_actions 配置（「接线了但没人配」的假闭环护栏）
         if status not in _INACTIVE_STATES:
-            config = _load_json(config_raw, {}) or {}
+            config = as_json(config_raw, {}) or {}
             missing = []
             for dec in DECISIONS:
                 try:

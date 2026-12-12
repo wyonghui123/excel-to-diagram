@@ -25,7 +25,6 @@
 """
 from __future__ import annotations
 
-import json
 import logging
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -33,6 +32,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from meta.core.sla_ladder import RUNG_WARN, ladder_status
 from meta.core.task_assignment import is_candidate
 from meta.core.task_schema import TASK_TABLE
+from meta.core.coercion import as_datetime, as_json
 
 logger = logging.getLogger(__name__)
 
@@ -69,33 +69,13 @@ _OPTIONAL_DETAIL_COLUMNS = ("stage_no",)
 # 辅助
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _parse_dt(value: Any) -> Optional[datetime]:
-    if isinstance(value, datetime):
-        return value
-    if not value:
-        return None
-    try:
-        return datetime.fromisoformat(str(value))
-    except ValueError:
-        return None
-
-
-def _load_json(text: Any, fallback: Any) -> Any:
-    if text is None or text == "":
-        return fallback
-    try:
-        return json.loads(text)
-    except (TypeError, ValueError):
-        return fallback
-
-
 def _row_to_task(r) -> Dict[str, Any]:
     return {
         "id": r[0], "title": r[1], "type": r[2], "status": r[3],
         "priority": r[4], "app_id": r[5] or "",
         "executor_type": r[6] or "human",
         "executor_assignee": r[7] or "",
-        "executor_candidates": _load_json(r[8], []),
+        "executor_candidates": as_json(r[8], []),
         "assign_policy": r[9] or "direct",
         "due_at": r[10] or "", "created_by": r[11] or "",
         "updated_at": r[12] or "", "agent_session_id": r[13] or "",
@@ -110,8 +90,8 @@ def _attach_detail_fields(task: Dict[str, Any], r) -> Dict[str, Any]:
     前端审批链、命中依据、单据跳转的唯一数据源（D-AP-09：不新增审批链 API）。
     """
     base = len(_TASK_COLUMNS)
-    task["inputs"] = _load_json(r[base], {})
-    task["executor_config"] = _load_json(r[base + 1], {})
+    task["inputs"] = as_json(r[base], {})
+    task["executor_config"] = as_json(r[base + 1], {})
     task["doc_ref_type"] = r[base + 2] or ""
     task["doc_ref_id"] = r[base + 3] or ""
     # [M5] 阶段序号（可选列；旧库缺列时回落 1 = 单阶段）
@@ -238,8 +218,8 @@ def _entry(task: Dict[str, Any], *, buckets: List[str],
 
 
 def _sort_key(entry: Dict[str, Any]):
-    updated = _parse_dt(entry["updated_at"])
-    due = _parse_dt(entry["due_at"])
+    updated = as_datetime(entry["updated_at"])
+    due = as_datetime(entry["due_at"])
     updated_key = -updated.timestamp() if updated else float("inf")
     due_key = due.timestamp() if due else float("inf")
     return (updated_key, due_key)

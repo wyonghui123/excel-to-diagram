@@ -35,7 +35,7 @@ import json
 import logging
 from datetime import datetime
 from typing import Any, Dict, Optional
-from meta.core.coercion import now_iso
+from meta.core.coercion import as_json, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -76,22 +76,13 @@ def _load_task(data_source, task_id: str) -> Dict[str, Any]:
     r = rows[0]
     return {
         "id": r[0], "status": r[1], "executor_type": r[2],
-        "executor_config": _load_json(r[3], {}),
-        "inputs": _load_json(r[4], {}),
+        "executor_config": as_json(r[3], {}),
+        "inputs": as_json(r[4], {}),
         "attempt": r[5] or 1, "workflow_run_id": r[6] or "",
         "trace_id": r[7] or "", "agent_session_id": r[8] or "",
-        "doc_ref": r[9] or "", "line_refs": _load_json(r[10], None),
+        "doc_ref": r[9] or "", "line_refs": as_json(r[10], None),
         "timeout_seconds": r[11],
     }
-
-
-def _load_json(text: Any, fallback: Any) -> Any:
-    if text is None or text == "":
-        return fallback
-    try:
-        return json.loads(text)
-    except (TypeError, ValueError):
-        return fallback
 
 
 def _json_text(value: Any, fallback: str = "null") -> str:

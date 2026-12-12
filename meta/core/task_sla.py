@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.models import (
     FieldType, IndexSource, MetaField, MetaIndex, MetaObject,
 )
-from meta.core.coercion import now_iso
+from meta.core.coercion import as_datetime, as_json, now_iso
 
 SLA_ID = "task_sla"
 SLA_TABLE = "task_slas"
@@ -172,23 +172,12 @@ def _iso(value: Any) -> Optional[str]:
     return str(value)
 
 
-def _parse_dt(value: Any) -> Optional[datetime]:
-    if isinstance(value, datetime):
-        return value
-    if not value:
-        return None
-    try:
-        return datetime.fromisoformat(str(value))
-    except ValueError:
-        return None
-
-
 def _json_text(value: Any, fallback: str = "null") -> str:
     if value is None:
         return fallback
     if isinstance(value, str):
         # 已是 JSON 容器文本（{"action": ...} / [...]）则原样；否则按字符串编码，
-        # 保证读侧 _load_json（json.loads）能还原为同一值，不丢成 None。
+        # 保证读侧 as_json（json.loads）能还原为同一值，不丢成 None。
         stripped = value.strip()
         if stripped[:1] in ("{", "["):
             return value
@@ -198,17 +187,8 @@ def _json_text(value: Any, fallback: str = "null") -> str:
 
 def _row_to_dict(row) -> Dict[str, Any]:
     d = dict(zip(_COLUMNS, row))
-    d["on_breach"] = _load_json(d.get("on_breach"), None)
+    d["on_breach"] = as_json(d.get("on_breach"), None)
     return d
-
-
-def _load_json(text: Any, fallback: Any) -> Any:
-    if text is None or text == "":
-        return fallback
-    try:
-        return json.loads(text)
-    except (TypeError, ValueError):
-        return fallback
 
 
 def _update(data_source, sla_id: str, **columns: Any) -> None:
@@ -247,12 +227,12 @@ def open_sla(
     start_at: Any = None,
 ) -> Dict[str, Any]:
     """开一张 SLA 单（stage=in_progress）。返回 SLA 行 dict。"""
-    start = _parse_dt(start_at) or datetime.now()
+    start = as_datetime(start_at) or datetime.now()
     if target_seconds is None and due_at is not None:
-        due_dt = _parse_dt(due_at)
+        due_dt = as_datetime(due_at)
         if due_dt is not None:
             target_seconds = (due_dt - start).total_seconds()
-    due_dt = _parse_dt(due_at)
+    due_dt = as_datetime(due_at)
     if due_dt is None and target_seconds is not None:
         from datetime import timedelta
         due_dt = start + timedelta(seconds=float(target_seconds))
@@ -283,7 +263,7 @@ def open_sla_for_task(data_source, task_id: str, *,
     ).fetchall()
     if not rows:
         raise SlaError(f"任务不存在：{task_id}")
-    cfg = _load_json(rows[0][0], {}) or {}
+    cfg = as_json(rows[0][0], {}) or {}
     due_at = rows[0][1]
     run_id = rows[0][2] or ""
     if not isinstance(cfg, dict):
@@ -341,15 +321,15 @@ def _require_stage(data_source, sla_id: str, allowed) -> Dict[str, Any]:
 def pause_sla(data_source, sla_id: str, *, at: Any = None) -> Dict[str, Any]:
     """暂停计时（业务时间扣除；对齐 ServiceNow Paused）。"""
     _require_stage(data_source, sla_id, ("in_progress",))
-    _update(data_source, sla_id, stage="paused", paused_at=_iso(_parse_dt(at) or datetime.now()))
+    _update(data_source, sla_id, stage="paused", paused_at=_iso(as_datetime(at) or datetime.now()))
     return get_sla(data_source, sla_id)
 
 
 def resume_sla(data_source, sla_id: str, *, at: Any = None) -> Dict[str, Any]:
     """恢复计时，累计暂停秒数。"""
     sla = _require_stage(data_source, sla_id, ("paused",))
-    now = _parse_dt(at) or datetime.now()
-    paused_at = _parse_dt(sla.get("paused_at")) or now
+    now = as_datetime(at) or datetime.now()
+    paused_at = as_datetime(sla.get("paused_at")) or now
     total = float(sla.get("paused_seconds") or 0) + max(0.0, (now - paused_at).total_seconds())
     _update(data_source, sla_id, stage="in_progress", paused_at=None, paused_seconds=total)
     return get_sla(data_source, sla_id)
@@ -358,7 +338,7 @@ def resume_sla(data_source, sla_id: str, *, at: Any = None) -> Dict[str, Any]:
 def close_sla(data_source, sla_id: str, *, achieved: Optional[bool] = None,
               at: Any = None) -> Dict[str, Any]:
     """结束 SLA（stage=completed）；`achieved=False` 记为越线。"""
-    now = _parse_dt(at) or datetime.now()
+    now = as_datetime(at) or datetime.now()
     sla = _require_stage(data_source, sla_id, ACTIVE_STAGES)
     progress = evaluate_sla(sla, now=now)
     breached = (not achieved) if achieved is not None else bool(progress["is_breached"])
@@ -372,7 +352,7 @@ def cancel_sla(data_source, sla_id: str, *, at: Any = None) -> Dict[str, Any]:
     """作废 SLA（stage=cancelled；不计越线）。"""
     _require_stage(data_source, sla_id, ACTIVE_STAGES)
     _update(data_source, sla_id, stage="cancelled",
-            ended_at=_iso(_parse_dt(at) or datetime.now()), paused_at=None)
+            ended_at=_iso(as_datetime(at) or datetime.now()), paused_at=None)
     return get_sla(data_source, sla_id)
 
 
@@ -387,19 +367,19 @@ def evaluate_sla(sla: Dict[str, Any], *, now: Any = None) -> Dict[str, Any]:
         {stage, elapsed_seconds, remaining_seconds, pct_used, is_warn, is_alert,
          is_breached, is_dead_letter, due_at}
     """
-    now_dt = _parse_dt(now) or datetime.now()
-    start = _parse_dt(sla.get("start_at")) or now_dt
+    now_dt = as_datetime(now) or datetime.now()
+    start = as_datetime(sla.get("start_at")) or now_dt
     stage = sla.get("stage") or "in_progress"
 
     # 已结束的按结束时刻冻结
     if stage in ("completed", "cancelled") and sla.get("ended_at"):
-        end_dt = _parse_dt(sla.get("ended_at")) or now_dt
+        end_dt = as_datetime(sla.get("ended_at")) or now_dt
     else:
         end_dt = now_dt
 
     paused = float(sla.get("paused_seconds") or 0)
     if stage == "paused" and sla.get("paused_at"):
-        paused_at = _parse_dt(sla.get("paused_at")) or end_dt
+        paused_at = as_datetime(sla.get("paused_at")) or end_dt
         paused += max(0.0, (end_dt - paused_at).total_seconds())
 
     elapsed = max(0.0, (end_dt - start).total_seconds() - paused)
@@ -407,7 +387,7 @@ def evaluate_sla(sla: Dict[str, Any], *, now: Any = None) -> Dict[str, Any]:
     target = sla.get("target_seconds")
     target = float(target) if target is not None else None
     if target is None:
-        due_dt = _parse_dt(sla.get("due_at"))
+        due_dt = as_datetime(sla.get("due_at"))
         target = max(0.0, (due_dt - start).total_seconds()) if due_dt else None
 
     pct_used = (elapsed / target * 100.0) if target else 0.0

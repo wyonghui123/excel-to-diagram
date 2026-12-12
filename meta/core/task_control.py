@@ -19,7 +19,6 @@
 """
 from __future__ import annotations
 
-import json
 import logging
 from datetime import datetime
 from typing import Any, Dict, FrozenSet
@@ -29,7 +28,7 @@ from meta.core.task_schema import TASK_TABLE
 from meta.core.task_state_machine import (
     TERMINAL_STATES, TransitionContext, require_transition,
 )
-from meta.core.coercion import now_iso
+from meta.core.coercion import as_json, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -52,15 +51,6 @@ class TaskNotFoundError(TaskControlError):
     """任务不存在（HTTP 404，区别于前置不满足的 409）。"""
 
 
-def _load_json(text: Any, fallback: Any) -> Any:
-    if text is None or text == "":
-        return fallback
-    try:
-        return json.loads(text)
-    except (TypeError, ValueError):
-        return fallback
-
-
 def _load_task(data_source, task_id: str) -> Dict[str, Any]:
     rows = data_source.execute(
         f"SELECT {', '.join(_TASK_COLUMNS)} FROM {TASK_TABLE} WHERE id = ?",
@@ -75,7 +65,7 @@ def _load_task(data_source, task_id: str) -> Dict[str, Any]:
         "trace_id": r[2] or "",
         "agent_session_id": r[3] or "",
         "doc_ref": r[4] or "",
-        "line_refs": _load_json(r[5], None),
+        "line_refs": as_json(r[5], None),
         "doc_ref_type": r[6] or "",
         "doc_ref_id": r[7],
     }

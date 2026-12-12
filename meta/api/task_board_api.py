@@ -11,7 +11,6 @@
 """
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any, Dict, List, Optional
 
@@ -28,6 +27,7 @@ from meta.services.auth_middleware import (
     get_current_user, is_admin, login_required,
 )
 from meta.services.work_execution_service import EXEC_DOC_TYPE
+from meta.core.coercion import as_json
 
 logger = logging.getLogger(__name__)
 
@@ -45,15 +45,6 @@ def _platform_ds():
 def _actor(user) -> Optional[str]:
     from meta.core.actor_directory import canonical_actor_id
     return canonical_actor_id(user) or None
-
-
-def _load_json(text: Any, fallback: Any) -> Any:
-    if text is None or text == "":
-        return fallback
-    try:
-        return json.loads(text)
-    except (TypeError, ValueError):
-        return fallback
 
 
 # SELECT 列顺序（0-based 索引见 _row；新增列必须追加到尾部，不得插队）
@@ -90,7 +81,7 @@ def _visibility_task(r) -> Dict[str, Any]:
         "app_id": r[6] or "",
         "executor_type": r[7] or "human",
         "executor_assignee": r[8] or "",
-        "executor_candidates": _load_json(r[9], []),
+        "executor_candidates": as_json(r[9], []),
         "assign_policy": r[10] or "direct",
         "created_by": r[12] or "",
         "doc_ref_type": r[14] or "",

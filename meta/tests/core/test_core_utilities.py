@@ -246,6 +246,39 @@ class TestCoercion:
         assert as_date('20260102') is None
         assert as_date('abc', date(2000, 1, 1)) == date(2000, 1, 1)
 
+    def test_as_datetime(self):
+        from datetime import datetime
+
+        from meta.core.coercion import as_datetime
+
+        # ISO 文本两种分隔符都认（库内 DATETIME / now_iso 混存）
+        assert as_datetime('2026-01-02T03:04:05') == datetime(2026, 1, 2, 3, 4, 5)
+        assert as_datetime('2026-01-02 03:04:05') == datetime(2026, 1, 2, 3, 4, 5)
+        assert as_datetime(datetime(2026, 1, 2, 3, 4)) == datetime(2026, 1, 2, 3, 4)
+        assert as_datetime(None) is None
+        assert as_datetime('') is None
+        assert as_datetime('abc') is None
+        # 不做多格式回落：非 ISO 文本保持「不可解析」，避免静默改口径
+        assert as_datetime('02/01/2026') is None
+        sentinel = datetime(2000, 1, 1)
+        assert as_datetime('abc', sentinel) == sentinel
+
+    def test_as_json(self):
+        from meta.core.coercion import as_json
+
+        assert as_json('{"a": 1}') == {'a': 1}
+        assert as_json('[1, 2]') == [1, 2]
+        assert as_json('null') is None
+        assert as_json(None) is None
+        assert as_json('') is None
+        assert as_json('not-json') is None
+        # 空值 / 脏值的 fallback 口径
+        assert as_json(None, []) == []
+        assert as_json('', {}) == {}
+        assert as_json('not-json', {}) == {}
+        # 不在本函数处理「已是容器」的入参（各业务副本口径一致）
+        assert as_json({'a': 1}) is None
+
     def test_as_bool(self):
         from meta.core.coercion import as_bool
 

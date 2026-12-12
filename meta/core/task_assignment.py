@@ -34,7 +34,7 @@ from meta.core.task_schema import TASK_TABLE
 from meta.core.task_state_machine import (
     TransitionContext, evaluate_transition, require_transition,
 )
-from meta.core.coercion import now_iso
+from meta.core.coercion import as_datetime, as_json, now_iso
 
 # 本轮开启 / 关闸的策略（§13 R5：先上 direct/claim，其余按数据成熟度逐级开）
 ENABLED_POLICIES = ("direct", "claim")
@@ -70,26 +70,6 @@ _TASK_COLUMNS = (
 # 辅助
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _parse_dt(value: Any) -> Optional[datetime]:
-    if isinstance(value, datetime):
-        return value
-    if not value:
-        return None
-    try:
-        return datetime.fromisoformat(str(value))
-    except ValueError:
-        return None
-
-
-def _load_json(text: Any, fallback: Any) -> Any:
-    if text is None or text == "":
-        return fallback
-    try:
-        return json.loads(text)
-    except (TypeError, ValueError):
-        return fallback
-
-
 def _load_task(data_source, task_id: str) -> Dict[str, Any]:
     rows = data_source.execute(
         f"SELECT {', '.join(_TASK_COLUMNS)} FROM {TASK_TABLE} WHERE id = ?",
@@ -101,11 +81,11 @@ def _load_task(data_source, task_id: str) -> Dict[str, Any]:
     return {
         "id": r[0], "title": r[1], "status": r[2], "executor_type": r[3],
         "executor_assignee": r[4] or "",
-        "executor_candidates": _load_json(r[5], []),
+        "executor_candidates": as_json(r[5], []),
         "assign_policy": r[6] or DEFAULT_ASSIGN_POLICY,
         "claim_timeout_seconds": r[7], "workflow_run_id": r[8] or "",
         "trace_id": r[9] or "", "agent_session_id": r[10] or "",
-        "doc_ref": r[11] or "", "line_refs": _load_json(r[12], None),
+        "doc_ref": r[11] or "", "line_refs": as_json(r[12], None),
         "updated_at": r[13] or "",
         "type": r[14] or "", "created_by": r[15] or "",
         "doc_ref_type": r[16] or "", "app_id": r[17] or "",
@@ -191,7 +171,7 @@ def _last_claim_at(data_source, task_id: str) -> Optional[datetime]:
         "ORDER BY occurred_at DESC, created_at DESC LIMIT 1",
         (str(task_id),),
     ).fetchall()
-    return _parse_dt(rows[0][0]) if rows else None
+    return as_datetime(rows[0][0]) if rows else None
 
 
 def _result(task: Dict[str, Any], *, status: str, assignee: str,
@@ -292,7 +272,7 @@ def reclaim_expired(data_source, *, now: Any = None) -> List[Dict[str, Any]]:
     仅处理 `assign_policy=claim` 的 claimed 任务；认领时间取 A3 事件。
     返回被回收清单（空 = 无）。
     """
-    now_dt = _parse_dt(now) or datetime.now()
+    now_dt = as_datetime(now) or datetime.now()
     rows = data_source.execute(
         f"SELECT {', '.join(_TASK_COLUMNS)} FROM {TASK_TABLE} "
         "WHERE status = 'claimed' AND assign_policy = 'claim'"
@@ -305,7 +285,7 @@ def reclaim_expired(data_source, *, now: Any = None) -> List[Dict[str, Any]]:
         if claimed_at is None:
             # 经非 claim_task 路径进入 claimed（无 ready→claimed 事件）：
             # 回退 tasks.updated_at（认领锁定时的写入时间），仍为空才跳过（不臆造时间）
-            claimed_at = _parse_dt(r[13])
+            claimed_at = as_datetime(r[13])
             if claimed_at is None:
                 continue
         timeout = r[7] if r[7] is not None else DEFAULT_CLAIM_TIMEOUT_SECONDS
@@ -347,7 +327,7 @@ def list_claimable(data_source, actor_id: str) -> List[Dict[str, Any]]:
         task = {
             "id": r[0], "title": r[1], "status": r[2], "executor_type": r[3],
             "executor_assignee": r[4] or "",
-            "executor_candidates": _load_json(r[5], []),
+            "executor_candidates": as_json(r[5], []),
             "assign_policy": r[6] or DEFAULT_ASSIGN_POLICY,
             "claim_timeout_seconds": r[7],
         }

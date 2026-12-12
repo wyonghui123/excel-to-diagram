@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.models import (
     FieldType, IndexSource, MetaField, MetaIndex, MetaObject,
 )
-from meta.core.coercion import now_iso
+from meta.core.coercion import as_datetime, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -127,17 +127,6 @@ _COLUMNS = ("id", "delegator", "delegate", "scope_type", "scope_value",
             "created_by", "created_at", "updated_at")
 
 
-def _parse_dt(value: Any) -> Optional[datetime]:
-    if isinstance(value, datetime):
-        return value
-    if not value:
-        return None
-    try:
-        return datetime.fromisoformat(str(value))
-    except ValueError:
-        return None
-
-
 def _rows_to_dicts(rows) -> List[Dict[str, Any]]:
     return [dict(zip(_COLUMNS, row)) for row in rows]
 
@@ -164,8 +153,8 @@ def _overlaps(a_from, a_to, b_from, b_to) -> bool:
 
 
 def _in_window(row: Dict[str, Any], now: datetime) -> bool:
-    start = _parse_dt(row.get("effective_from"))
-    end = _parse_dt(row.get("effective_to"))
+    start = as_datetime(row.get("effective_from"))
+    end = as_datetime(row.get("effective_to"))
     if start and now < start:
         return False
     if end and now > end:
@@ -200,8 +189,8 @@ def create_delegation(data_source, *, delegator: str, delegate: str,
         raise DelegationError("不能委托给自己")
     scope_type, scope_value = _normalize_scope(scope_type, scope_value)
 
-    start_dt = _parse_dt(effective_from) or _parse_dt(now) or datetime.now()
-    end_dt = _parse_dt(effective_to)
+    start_dt = as_datetime(effective_from) or as_datetime(now) or datetime.now()
+    end_dt = as_datetime(effective_to)
     if end_dt and start_dt and end_dt < start_dt:
         raise DelegationError("effective_to 不能早于 effective_from")
 
@@ -213,8 +202,8 @@ def create_delegation(data_source, *, delegator: str, delegate: str,
     ).fetchall()
     for row in _rows_to_dicts(existing):
         if _overlaps(start_dt, end_dt,
-                     _parse_dt(row.get("effective_from")),
-                     _parse_dt(row.get("effective_to"))):
+                     as_datetime(row.get("effective_from")),
+                     as_datetime(row.get("effective_to"))):
             raise DelegationError("同一委托关系的有效期重叠")
 
     ts = now or now_iso()
@@ -274,8 +263,8 @@ def update_delegation(data_source, delegation_id: int, *,
         raise DelegationError(f"未知委托状态: {status!r}（合法值：{STATUSES}）")
 
     end_value = row.get("effective_to") if effective_to == "_keep" else effective_to
-    end_dt = _parse_dt(end_value)
-    start_dt = _parse_dt(row.get("effective_from"))
+    end_dt = as_datetime(end_value)
+    start_dt = as_datetime(row.get("effective_from"))
     if end_dt and start_dt and end_dt < start_dt:
         raise DelegationError("effective_to 不能早于 effective_from")
 
@@ -313,7 +302,7 @@ def active_delegators_for(data_source, actor: str, task: Dict[str, Any], *,
     """返回「在有效期内、范围命中该任务」的委托人列表（actor 为受托人）。"""
     if not actor:
         return []
-    ts = _parse_dt(now) or datetime.now()
+    ts = as_datetime(now) or datetime.now()
     try:
         rows = data_source.execute(
             f"SELECT {', '.join(_COLUMNS)} FROM {DELEGATION_TABLE} "
@@ -345,7 +334,7 @@ def list_active_for_delegate(data_source, delegate: str, *,
     """返回受托人当前有效的委托配置（已按有效期过滤；scope 由调用方结合任务匹配）。"""
     if not delegate:
         return []
-    ts = _parse_dt(now) or datetime.now()
+    ts = as_datetime(now) or datetime.now()
     try:
         rows = data_source.execute(
             f"SELECT {', '.join(_COLUMNS)} FROM {DELEGATION_TABLE} "
