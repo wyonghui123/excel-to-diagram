@@ -2,7 +2,7 @@
 
 > 上游规格：[spec-hcm-self-service-portal-p1-2026-12-10.md](./spec-hcm-self-service-portal-p1-2026-12-10.md) v1.2
 > 前置规格：[spec-hcm-self-service-portal-2026-12-09.md](./spec-hcm-self-service-portal-2026-12-09.md)（P0，已落地）
-> 状态：待 PM 确认 Q7–Q11 后进入编码；本文只做任务拆分，不含实现。
+> 状态：**Q7–Q12 已确认（2026-12-12：Q8 改模板入 DB、Q12 新增自助列表/详情元数据驱动）；T1–T12 可开工，T13/T14 为本次新增任务**；本文只做任务拆分，不含实现。
 
 ## 0. 执行契约（每个任务都适用）
 
@@ -23,6 +23,8 @@
 | Q9 | 表单契约存 `service_catalog_items.payload_schema` | 回退方案：Python `FieldRule`，但需放弃前端同源渲染 |
 | Q10 | 文档类型用新建元数据对象 `person_document_type` | 回退方案需重新评估（`enum_value.metadata` 无法承载前缀/有效期/模板） |
 | Q11 | 水印文案不落库 | 回退需恢复 `watermark_text` 列并纳入 PII 治理 |
+| Q8 | 证明模板入 DB：`print_templates` + `print_template_service`（`bo_code='person_document'`、`type_code=document_type_code`） | 回退方案为代码内静态模板，但需放弃租户内改模板与版本快照（不推荐） |
+| Q12 | 自助列表/详情由后端 `list_columns` / `detail_facets` 驱动 | 回退方案为前端手写列，新增服务需发前端版本 |
 | G1 | `document.verify.base_url` 已配置 | 关闭公开核验，仅出证不带二维码（降级） |
 | G3 | 收入证明合规评审通过 | `hcm.income_cert.provider` 维持 `none`，T12 只交付端口 |
 | G6 | SSOT 断言可自动化（唯一索引 + 列存在性） | 需补测试基建后再开工 |
@@ -123,17 +125,33 @@
 - 验收：provider=`none` 时目录 `available=false`、提交 422；金额不进 payload/文档/事件。
 - SSOT/元数据校验点：不新增薪资表；金额不落库。
 
+### T13 证明模板入库接线（Q8 / K18）
+
+- `certificate_templates.py` 降为**默认种子**：首装写 `print_templates`（`bo_code='person_document'`、`type_code=person_document_type.code`）draft → publish，`template_code` 指向模板 code。
+- 平台增量：`derive_variables(bo_code, field_set, extra_fields=...)` 承接 `cert.*` 只读展示变量（姓名/脱敏证件号/收入文案/用途标签/语言），`validate_template()` 白名单同步；与 §5.2 `watermark_custom` 同批落 L0。
+- `_fulfill_certificate` 取已发布版本的 `html`/`css` + `render_template()` 渲染，`person_documents.template_code` 记 `code@version` 快照。
+- 验收：改 draft 不影响已出证；发布新版本后新出证用新版本且快照可追溯；模板缺失/未发布 → `SELF_TEMPLATE_MISSING`（fail-closed）。
+- SSOT/元数据校验点：无 `if document_type_code == ...` 模板分派；模板文案不落代码常量。
+
+### T14 自助列表/详情元数据驱动（Q12）
+
+- 后端：`/self/requests`、`/self/requests/<id>`、`/self/profile`、`/self/benefits/enrollments` 响应增 `list_columns`（code/label/width/format/enum）与 `detail_facets`（区块 → 字段组），由对象 YAML 的 `ui_view_config.list/detail` 派生。
+- 前端：`RequestsView` / `RequestDetailView` / `ProfileView` / `BenefitsView` 改为按描述渲染，删除硬编码列；枚举标签复用 `enum` 文案。
+- 验收：新增/调整一列只改 YAML 即生效；四页无 `el-table-column prop="..."` 字面常量；既有 11 条自助服务用例不回归。
+- SSOT/元数据校验点：列清单不出现第二份真源（无前端列数组、无 Python 列常量）。
+
 ## 3. 建议顺序
 
-`T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 → T9 → T10 → T11 → T12`
+`T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 → T9 → T10 → T11 → T12 → T13 → T14`
 
 - T3/T4 与 T1/T2 可并行（互不依赖，仅共享 §0 契约）。
 - T8 依赖 T1/T3/T5；T11 依赖 T6；T12 最后收口。
+- **T13 依赖 T8（履约渲染点）与平台 `derive_variables` 增量；T14 与 T13 无文件交集，可并行**。
 
 ## 4. 明确不做
 
 - 不新建 `issued_documents`（Q7）。
-- 不再新增证明类型外的模板管理后台 / 在线编辑（Q8）。
+- 不再新增模板管理后台 / 在线编辑器（Q8 改为复用既有打印模板平台，只做种子与接线）。
 - 不切 PDF 制品（Q2）；不接真实电子签/电子章（Q4）。
 - 不做 `manual` 收入来源实现、不建薪资表（Q1/K13）。
 - 不改 `qualification_holdings` / `service_requests` / `service_request_lines` 表结构（§3.3）。

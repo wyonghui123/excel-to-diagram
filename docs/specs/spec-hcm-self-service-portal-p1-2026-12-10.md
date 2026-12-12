@@ -36,7 +36,7 @@
 | P1-K15 | 通用能力不得写在 HCM 内 | 渲染、水印、二维码、核验码、公开核验、签章端口一律落 `meta/core` 或 `print_*` / `document_*`（P05/P06，均为 L0）；`self_service_*` 只做领域适配（取数、规则、注册表适配器） |
 | P1-K16 | 复用打印平台，不另起渲染器 | HTML 骨架用 `print_renderer.build_document`；PDF 用 `print_renderer.render_pdf`（P1 不启用，见 Q2）；禁止第二套模板引擎或第二套 HTML 拼装 |
 | P1-K17 | 公开核验只经注册表端口 | 端点 → `document_verification_service` → `IssuedDocumentRegistry`；P1 适配器由 HCM 提供，底层仍是 `person_documents`；端点不得 import `self_service_*`，不得直查 HCM 表 |
-| P1-K18 | 模板在 P1 为代码内静态模板 | `certificate_templates.py` 只存文案与字段占位；不建模板表、不做在线编辑；DB 模板与多语言版本管理留 P2（避免与 `print_template_service` 双轨） |
+| P1-K18 | 证明模板真源 ＝ 平台打印模板表 | 模板存 `print_templates`（`bo_code='person_document'`、`type_code=document_type_code`），复用 `print_template_service` 的净化/校验/版本/发布与 `print_renderer.render_template()` 渲染；`certificate_templates.py` 只保留**默认模板种子**（首装写 system scope），不做代码内按类型分派；不建独立模板表、不做在线编辑器 |
 | P1-K19 | 文档类型单一真源 | 新增元数据对象 `person_document_type`（`code/name/category/number_prefix/validity_months/template_code/is_self_service/status`）；目录项、handler、模板、`person_documents.document_type_code` 一律引用该 `code`；**禁止** Python 常量或目录项另存类型属性 |
 | P1-K20 | 表单契约单一真源 | `service_catalog_items.payload_schema`（JSON）是字段清单与字段级校验的唯一声明；后端 `payload_schema.validate` 与 `/self/catalog` 前端渲染同源；handler 只做需查库的跨字段/领域规则 |
 | P1-K21 | 申请↔产物单写 | 证明类以 `person_documents.source_request_id`（唯一索引）为唯一权威，`payload.result_ref` 必须为 NULL；仅当产物表无回指列时（资质续期）才写 `result_ref`；同一关联禁止双写 |
@@ -155,6 +155,7 @@
 | 行为参数 | 是（`control_parameter_defs`） | `hcm.*` / `document.*`；`document` 加入 `domain` 内联枚举 | 禁止代码默认值与 `os.environ` 直读作为第二真源 |
 | 前缀 / 有效期 / 模板编码 | 是（类型对象列） | `person_document_type` | 禁止按类型写 `if code == ...` 分支或再建参数 |
 | 离职窗口判定 / 取数 / 审批链 / 续期写库 | 否（代码） | `self_service_*` | 这是领域行为，不属元数据；但阈值仍需从参数读取 |
+| 自助申请列表/详情、档案、福利的列与区块 | 是（Q12，2026-12-12 决议） | 后端 `/self/*` 返回 `list_columns` / `detail_facets` 描述，前端按描述渲染 | 禁止前端继续硬编码列清单（现状 `RequestsView` / `RequestDetailView` / `ProfileView` / `BenefitsView` 均为手写列） |
 
 结论：P1 新增的「对象、字段、枚举、配置」全部有元数据落点；唯一保留在代码里的是**领域行为**（可用性谓词、跨字段校验、履约写库），符合「元数据描述结构，代码描述行为」的边界。
 
@@ -390,7 +391,8 @@ def get_income_provider(ds) -> IncomeStatementProvider: ...  # 读 hcm.income_ce
 - **唯一制品**：自包含 HTML（UTF-8，内联 CSS/SVG，无外链），落 `attachment_storage`；下载接口 `Content-Type: text/html`。
 - **骨架复用**：HTML 由 `print_renderer.build_document()` 组装（A4、页边距、打印 CSS、水印挂点），HCM 只提供 `body_html`、标题与水印文案；禁止在 `self_service_*` 里再写一套 `<!DOCTYPE html>`。
 - 打印：`@page { size: A4; margin: 18mm }` + `-webkit-print-color-adjust: exact`，浏览器「打印 → 另存为 PDF」为 P1 支持的 PDF 路径（Q2）。
-- 模板编码：`person_document_type.template_code` 给基础标识（`{document_type_code}.v1`），渲染时按 `payload.language` 解析为 `{template_code}.{language}`，入库的 `template_code` 为解析后的快照；`document_no` 前缀同源。模板文本集中在 `meta/services/certificate_templates.py`（K18），不散落在服务函数里。
+- 模板来源（K18 v1.3）：`person_document_type.template_code` 指向平台 `print_templates.code`（`bo_code='person_document'`、`type_code=document_type_code`）；渲染取该模板**已发布版本**的 `html`/`css`，用 `print_renderer.render_template(html, data)` 填充，入库 `template_code` 记 `code@version` 作为签发快照（P1-K23）。模板文案/样式改动走平台模板的 draft→publish→version 流程，不发版；`certificate_templates.py` 只提供默认种子（system scope 首装写入）。
+- 变量白名单：证明专用展示值（员工姓名、脱敏证件号、收入金额文案、用途标签、语言）以只读展示变量 `cert.*` 声明，由履约时 `payload_json` 供值；`derive_variables()` 增可选 `extra_fields` 入参（L0 增量，与 §5.2 的 `watermark_custom` 同批），`validate_template()` 白名单随之包含 `cert.*`。`document_no` 前缀仍取 `person_document_type.number_prefix`。
 
 ### 5.2 水印
 
@@ -590,10 +592,11 @@ P0 已校验「申请属于本人 + 文档属于本人」，但未校验「文�
 | Q5 | 离职证明窗口 | `hcm.exit_cert.window_days` 默认 365，可配，`0` 关闭 | 离职后仍有证明需求，但无限期开放会扩大数据面 |
 | Q6 | 续期后是否自动核验通过 | 否。门户只产 `unverified/pending`，资质模块 HR 核验后置 `verified` | 审批是流程动作，核验是事实认定，二者不可互相替代 |
 | Q7 | 是否新建通用 `issued_documents` 注册表 | P1 不新建：以 `person_documents` 作为注册表实现，经 `IssuedDocumentRegistry` 端口对外；出现第二个领域核验需求时再抽表迁移 | 新建表需迁移 P0 存量证明、引入双写与跨域表访问；端口已能隔离依赖，P2 抽表不改调用方 |
-| Q8 | 证明模板是否入 DB | P1 用代码内静态模板（`certificate_templates.py`），模板变更随发布；DB 模板/在线编辑留 P2 | 避免 P1 就造模板管理后台，也与 `print_template_service`（BO 模板）保持单轨 |
+| Q8 | 证明模板是否入 DB | **P1 即入 DB**：模板存 `print_templates`，复用 `print_template_service`（净化/校验/版本/发布）+ `render_template()`；`certificate_templates.py` 仅默认种子 | 对标：Oracle BI Publisher、Workday Docs、ServiceNow Document Templates 的模板均在租户内可配置并带 draft/published 版本；代码内模板会让「改抬头 / 加一行字段」都要发版。不另造模板表即守住单轨（2026-12-12 口径修订，撤销「P1 代码内静态模板」） |
 | Q9 | 表单字段与校验规则存哪 | 存目录项 `service_catalog_items.payload_schema`（JSON），后端 `payload_schema.validate` 与 `/self/catalog` 同源；handler 只留跨字段/查库规则 | 备选「Python `FieldRule`」会让前端再写一份字段清单，形成两处真源；备选「前端硬编码」在加类型时必须发前端版本 |
 | Q10 | 文档类型如何注册 | 新建元数据对象 `person_document_type`（前缀/有效期/模板/分类/用途开关），`document_type_code` 保持字符串 + `value_help` loose 引用 | 备选 `enum_value.metadata`：无约束 JSON、不可索引、无 UI、无法校验，会把类型结构降级为自由文本；备选 Python 常量已被 P0 证明会产生多副本 |
 | Q11 | `watermark_text` 是否落库 | 不落库；渲染时派生，制品 HTML 即快照；v1.1 列设计撤销 | 该列只写不读（P1 无重渲染），且保存姓名副本；如未来需要重渲染，应改为按 `source_request_id` 重取人员主数据并留审计 |
+| Q12 | 自助端列表/详情是否元数据驱动 | **是**：后端 `/self/*` 返回 `list_columns`（列 code/label/width/format/枚举）与 `detail_facets`（区块、字段组、只读态），前端据描述渲染；P1 先覆盖申请列表与申请详情，档案页与福利页同批迁移 | 现状仅「表单」由 `payload_schema` 驱动，列表/详情/档案/福利为手写列（2026-12-12 盘点）；新增服务（考勤/假期自助）否则必须发版前端。备选「维持手写」在服务数增长后线性膨胀 |
 
 ---
 
@@ -616,3 +619,4 @@ P0 已校验「申请属于本人 + 文档属于本人」，但未校验「文�
 | v1.0 | 2026-12-10 | 首版：P1 三项能力细化；定义 payload 载体、handler 规格扩展、水印/二维码/核验契约、离职上下文、收入 provider 边界、测试矩阵与 6 项决策 |
 | v1.1 | 2026-12-10 | 增补 Workday / Oracle Fusion HCM / SAP SuccessFactors / ServiceNow HRSD 对标；明确「通用文档能力（P05/P06，L0）+ HCM 适配（D10/L1）」分层；新增 P1-K15~K18、Q7 注册表收敛、Q8 模板存放；复用既有打印平台（修正 Q2 表述） |
 | v1.2 | 2026-12-10 | 增加 SSOT（§1.4）与元数据驱动（§1.5）审查：新增 P1-K19~K23；新建 `person_document_type` 与 `payload_schema`，撤销 `CertificateSpec`/`FieldRule`/`DOC_TYPE_*` 与 `watermark_text` 列；`result_ref`/`source_request_id` 单写；配置改 `document.*` 并撤 `PUBLIC_BASE_URL`；`list_catalog` 去静默过滤；Q9–Q11 |
+| v1.3 | 2026-12-12 | 头部产品复核后修订两处：**Q8 改为模板入 DB**（复用 `print_template_service` 存储/校验/版本 + `render_template()`，`certificate_templates.py` 降为默认种子，K18 同步改写，`derive_variables` 增 `extra_fields` 承接 `cert.*` 只读变量）；新增 **Q12 自助列表/详情元数据驱动**（后端 `list_columns`/`detail_facets`），§1.5 增对应行。Q7/Q9/Q10/Q11 维持原决议 |
