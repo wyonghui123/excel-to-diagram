@@ -3716,6 +3716,32 @@ def parse_document_profile(
         raise ValueError(
             "[S7] {0}: document.numbering 必须是映射{1}".format(obj.id, where))
 
+    # [P6-B4 2026-12-12] 行序号步长：只认 `step`（正整数）；拼错的键不会被消费，
+    # 必须在加载期报错，否则「声明了 10 却按 1 递增」只能靠撞号才发现。
+    line_sequence = raw.get("line_sequence") or {}
+    if not isinstance(line_sequence, dict):
+        raise ValueError(
+            "[S7] {0}: document.line_sequence 必须是映射{1}".format(obj.id, where))
+    unknown = sorted(set(str(key) for key in line_sequence) - {"step"})
+    if unknown:
+        raise ValueError(
+            "[S7] {0}: document.line_sequence 含未知键 {1}{2}；只支持 step".format(
+                obj.id, unknown, where))
+    step = line_sequence.get("step")
+    if step is None or step == "":
+        step = 1
+    else:
+        try:
+            step = int(step)
+        except (TypeError, ValueError):
+            raise ValueError(
+                "[S7] {0}: document.line_sequence.step={1!r} 不是整数{2}".format(
+                    obj.id, step, where))
+        if step < 1:
+            raise ValueError(
+                "[S7] {0}: document.line_sequence.step 必须为正整数（实际 {1}）{2}".format(
+                    obj.id, step, where))
+
     return MetaDocumentProfile(
         number_field=str(raw.get("number_field") or ""),
         business_date_field=str(raw.get("business_date_field") or ""),
@@ -3729,6 +3755,7 @@ def parse_document_profile(
         snapshot_fields=snapshot_fields,
         version_field=str(raw.get("version_field") or "version"),
         numbering=dict(numbering),
+        line_sequence={"step": step},
     )
 
 

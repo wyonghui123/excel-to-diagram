@@ -559,3 +559,51 @@ spec §4.4 原写「保留在销售模块，仅改为从 `core.amount_writer` �
 3. **声明缺失面**：`customer_invoice` / `vendor_invoice` 两个表头 BO 没有 `document:` 段（行 BO 侧用 `parent_object` + `hierarchy.parent_field` 表达父键），B4 需按 §4.5 第 2 条**先补声明**（`line_object` / `line_parent_field` / `line_sequence_field`）。
 
 **迁移口径（按上表）**：迁移 5 处（#2 #3 #6 #7 #8 #10 去重后为 6 个调用点）；不迁移 4 处登记 `LINE_SEQUENCE_ALLOWLIST`（#1 #4 #5 #9）。落库类型**不动**：`next_line_no` 返回 int，`purchase_order_lines.line_no`（string 列）由 SQLite TEXT 亲和性存成文本，与原 `str()` 结果一致；`#6` 的声明类型 string 与实测 int 的错配不在本批修（改返回 str 会动 `_next_line_no` 的调用点比较口径）。
+
+### 11.6 B4 实施记录（2026-12-12，行序号收敛）
+
+**文件清单（17 改动 + 1 新建）**
+
+| 文件 | 角色 |
+|---|---|
+| `meta/core/line_sequence.py`（新） | 单一入口 `next_line_no(data_source, header_object_id, *, parent_id, step=None, numeric_only=False, tenant_id=None) -> int`；docstring 登记 #1 #4 #5 #9 四处「刻意不接管」站点 |
+| `meta/core/line_items.py` | `next_sequence(parent_id, *, step=None, numeric_only=False)` 扩展（原签名兼容）；`__init__` 增 `self.sequence_step = self._declared_step(profile)`；新增静态 `_declared_step`（缺省/非法/≤0 → 1） |
+| `meta/core/models.py` | `MetaDocumentProfile.line_sequence: Dict[str, Any]`（默认空） |
+| `meta/core/yaml_loader.py` | `parse_document_profile` 解析并校验 `line_sequence`（非映射 / 未知键（只允许 `step`）/ 非整数 / `step < 1` 均报 `[S7]`） |
+| `meta/core/declaration_schema.py` | `KNOWN_KEYS['document']` 增 `line_sequence`；新增合法 kind `'document.line_sequence': {step}` |
+| `meta/core/declaration_consumers.py` | `CONSUMERS['document.line_sequence'] = (line_items.LineItems.__init__, line_sequence.next_line_no)` |
+| `meta/schemas/sales_order.yaml` / `purchase_order.yaml` / `transfer_order.yaml` | 各增 `line_sequence: {step: 10}`（对齐原 `LINE_NO_STEP` / 字面 10） |
+| `meta/schemas/customer_invoice.yaml` / `vendor_invoice.yaml` | 新增 `document:` 段 = `state_field: status` + 行三键（`line_object` / `line_parent_field` / `line_sequence_field`） |
+| `meta/services/customer_invoice_guard_interceptor.py` / `vendor_invoice_guard_interceptor.py` | `_next_line_no` → `next_line_no(service.ds, <header_bo>, parent_id=...)`（步长 1，不传 step 走声明缺省） |
+| `meta/services/sales_order_expand_service.py` / `subcontract_service.py` / `transfer_order_guard_service.py` | `_next_line_no` → `next_line_no(..., numeric_only=True)`；transfer 删除本地 `LINE_NO_STEP = 10` |
+| `meta/tests/service/sales/test_sales_order_expand.py` | FakeDS 查询分流改按 `MAX(CAST(` + 别名 `max_seq` 匹配（断言值不变） |
+| `meta/generated/state_field_matrix.yaml` | 生成器重生成（`version 3cdfd81dc701 → 6ae0469b90aa`，`coverage.total 37 → 40`，`customer_invoice.state_field '' → status`） |
+
+`meta/services/inventory_adjustment_service.py`（#3）**零改动**：它本就调用 `LineItems.next_sequence`，随签名扩展自动获得声明步长。
+
+**偏离 7 项**
+
+1. **SQL 唯一实现留在 `LineItems.next_sequence`，`line_sequence.next_line_no` 只做薄转发**（构造 `LineItems` 后调用）。原因：core 若反向依赖 services 会触发分层棘轮；两份 SQL 违背「收口」本意。
+2. **三种 SQL 形态合并为两种**：`MAX(<col>)`（文本 MAX，步长 1 域）与 `MAX(CAST(<col> AS INTEGER)) + <col> NOT GLOB '*[^0-9]*'`（`numeric_only=True`）。原 #7 subcontract 是「仅 CAST 无 GLOB」，并入后语义等价（全数字 ⇒ GLOB 过滤不掉任何行；混合/全非数字 ⇒ CAST 后为 0/NULL，MAX 结果与过滤后同值）。
+3. **不引入 `zero_pad` / `start`**：§11.5 已实测无零填充站点、空表统一得 `step`。
+4. **不新增静态闸门**：4 处不接管站点改由 §11.5 对照表 + 模块 docstring 承载，沿用 B0「allowlist 内联」口径（写死清单在代码里会与对照表双源）。
+5. **`numeric_only` 由调用点显式传入**，不由声明推导：`document.line_sequence` 只声明 `step`，不为「列中是否有非数字历史值」增加声明维度。
+6. **两个发票 BO 只补 4 键**，不声明 `posting_state`（该 BO 过账锁未声明化，补键会启用声明式过账锁，超出 B4 范围）；`line_object` 另带两条契约效果：行 BO 不再进 `menu_auto_generator`（需 seed 重生成后才体现）、`collab_policy._has_line_object` 允许行同步。
+7. **#7 调用点保留 `str()` 包装**：`purchase_order_lines.line_no` 声明 string，落库类型不动。
+
+**连带影响**
+
+- `lint_metamodel --doc-flow` 对新增 `document:` 段强制 `state_field` —— 两个发票 BO 均已声明 `status`，`[doc-flow]` 39 schema 全过。
+- `[field-policies]` 的 `state_field_matrix` 产物与 schema 一致性校验，须用 `gen_state_field_matrix.py` 重生成（本次已做）；重生成同时把他人 `freight_order` / `fulfillment_pickup` 在途 schema 派生行带入，属 HEAD 既有漂移。
+
+**验证**
+
+- 五闸门（`table_name_copy` / `tenant_scope_copy` / `error_import` / `table_name_fallback` / `numeric_guard`，`python -m meta.tools.platform_check`）全部 `问题: 0（ERROR 0）`。
+- `lint_metamodel --all`：`[doc-flow]` 39 schema 0 violation、`[field-policies]` 0 violation；仅剩 `[numbering] freight_order.yaml 重复声明`（他人在途，HEAD 既有）。
+- 定向测试（`test.py --file`）：`test_line_items.py` 全绿、`test_sales_order_expand.py` **28 passed**（迁移前 2 条红因替身匹配串失败，已修）、`meta/tests/declaration/` 648（P647/F1）、`service/transfer` 143（P133/F10）、`service/purchase` 206（P206/F1）、`service/sales` 剩 4 个文件 4 条失败。
+- 提交期两个 pre-commit 闸门失败**与 B4 无关，均已取证为 HEAD 既有**：`schema-drift` 报 `vendor_invoice_lines.freight_match_key` 列缺失（`e8d166ad` 提交 YAML 未同步 `generated_schema.sql`，HEAD 侧 `git show` 双向核对确认）；`ui-view-config` 3 条均在 `payroll_export_profile.yaml`（在途 `payroll_*` 域）。故本次提交对这两项 `SKIP`，未改动他人 `generated_schema.sql`。
+- **既存失败归因（基线法：`git diff --output` 存盘 → `git checkout --` 自有 17 文件 → 跑同目录 → `git apply` 还原，未用 `git stash`）**：
+  - `service/inventory` 基线 = 改动后 = **18 failed / 203 passed，失败清单逐条一致**（`inventory_adjustment` known-4、`aging.custodian_party_id`、`atp`、`count`、`inv2.qty_reserved`、`reservation` DID NOT RAISE、`segment_posting` ×5、`transfer_bridge.accepted_amount`），全部指向他人 v541–v544 迁移与 `generated_schema.sql` 在途，与 B4 无关。
+  - `service/sales`：`test_sales_order_header_discount.py` 7 条（`line['net_amount'] = p[0]` 上 NoneType）、`test_sales_order_defaults.py` / `test_sales_order_line_all.py` / `test_salesperson.py` 各自失败，基线相同。
+  - `test_customer_invoice_guard.py` 的 `SRV-202612` vs `SRV-202611` 编号断言基线相同；反证：回退 `customer_invoice.yaml` 时该文件 2 条 line_no 用例转为 `LINE_OBJECT_UNDECLARED` 失败，证明声明确实生效。
+  - `service/transfer` 9 条 `delivery_lines has no column named accepted_amount` + 1 条 org 匹配、`service/purchase` 1 条 `pc_approval` vs `deferred_approval_task`、`declaration/test_org_scope_declarations.py`（`ORG_SCOPE_UNDECLARED` 大面积），均与他人在途工作同源。

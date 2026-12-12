@@ -34,6 +34,8 @@ document:
   line_object: transfer_order_line
   line_parent_field: transfer_order_id
   line_sequence_field: line_no
+  # [P6-B4 2026-12-12] 行号步长 10（transfer_order_guard 口径；字段 description 已写明 10/20/30）
+  line_sequence: {step: 10}
   version_field: version
   reversal_profile: transfer_order
 table_name: transfer_orders

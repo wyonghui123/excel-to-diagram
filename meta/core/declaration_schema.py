@@ -115,7 +115,11 @@ KNOWN_KEYS: Dict[str, frozenset] = {
         "line_sequence_field", "reversal_profile", "snapshot_fields", "numbering",
         # [S6 2026-11-21] 版本字段（默认 version）
         "version_field",
+        # [P6-B4 2026-12-12] 行序号步长（LineItems / line_sequence 消费）
+        "line_sequence",
     }),
+    # document.line_sequence：行序号步长（step 缺省 1；不引入零填充）
+    'document.line_sequence': frozenset({"step"}),
     # [P4-5a 2026-11-23] 状态动作并发策略（concurrency_policy 消费）
     'concurrency': frozenset({"field", "strategy", "required"}),
     # [P4-5b 2026-11-23] 审计声明（yaml_loader.parse_audit_config 消费）

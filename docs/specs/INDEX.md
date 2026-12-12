@@ -6,14 +6,14 @@
 
 ## （根目录） (412)
 
-- [HCM B5 福利：细化实现方案与任务分解（P0）](tasks-hcm-benefits-b5-2026-12-12.md) · 387 行 · 2026-12-12
+- [HCM B5 福利：细化实现方案与任务分解（P0）](tasks-hcm-benefits-b5-2026-12-12.md) · 402 行 · 2026-12-12
 - [HCM 计件计量（piece_rate_record）实现方案](spec-hcm-piece-rate-2026-12-11.md) · 497 行 · 2026-12-12
 - [HCM Phase B1 薪酬输入：细化实现方案](spec-hcm-payroll-b1-2026-12-12.md) · 324 行 · 2026-12-12
-- [HCM Phase B5 福利：细化实现规格（P0）](spec-hcm-benefits-b5-2026-12-12.md) · 376 行 · 2026-12-12
+- [HCM Phase B5 福利：细化实现规格（P0）](spec-hcm-benefits-b5-2026-12-12.md) · 394 行 · 2026-12-12
 - [HCM 考勤 / 假期 Phase A 遗留项规格（R1–R4）](spec-hcm-attendance-residuals-2026-12-11.md) · 203 行 · 2026-12-12
 - [履约编排 P0 实现规格：单一事实源 + 元数据驱动](spec-fulfillment-orchestration-wiring-2026-12-12.md) · 392 行 · 2026-12-12
 - [履约编排 P1 设计规格：步骤级 hold / 欠产容差 / 等待步 / 变更三分支](spec-fulfillment-orchestration-p1-2026-12-12.md) · 449 行 · 2026-12-12
-- [Spec：领域层通用化 P6 —— 表名/租户谓词收口 + 错误类归家 + 金额回写下沉 + 序号收敛](spec-bo-generalization-p6-2026-12-12.md) · 561 行 · 2026-12-12
+- [Spec：领域层通用化 P6 —— 表名/租户谓词收口 + 错误类归家 + 金额回写下沉 + 序号收敛](spec-bo-generalization-p6-2026-12-12.md) · 609 行 · 2026-12-12
 - [Spec：领域层通用化 P5 —— 组织法人上溯下沉 + 数值解析收尾](spec-bo-generalization-p5-2026-12-12.md) · 240 行 · 2026-12-12
 - [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 226 行 · 2026-12-12
 - [Workday Benefits 深研：Benefit Group 为中心、事件驱动与费用三件套](research-workday-benefits-2026-12-12.md) · 301 行 · 2026-12-12

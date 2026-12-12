@@ -43,6 +43,7 @@ from datetime import date
 from typing import Any, Dict, List, Mapping, Optional
 
 from meta.core.line_items import LineItems
+from meta.core.line_sequence import next_line_no
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.item_structure_config_service import (
     ItemStructureConfigError,
@@ -434,12 +435,9 @@ class SalesOrderExpandService:
         return bool(rows)
 
     def _next_line_no(self, order_id: Any) -> int:
-        rows = self.ds.query(
-            f"SELECT MAX(CAST(line_no AS INTEGER)) AS mx FROM {LINE_TABLE} "
-            "WHERE order_id = ? AND line_no NOT GLOB '*[^0-9]*'", [order_id])
-        current = rows[0].get('mx') if rows else None
-        start = int(current or 0) + LINE_NO_STEP
-        return start
+        # [P6-B4 2026-12-12] 行序号收敛到 core 单一入口（步长读 document.line_sequence）
+        return next_line_no(self.ds, 'sales_order', parent_id=order_id,
+                            numeric_only=True)
 
     def _fetch_items(self, item_ids: List[Any]) -> Dict[Any, Dict[str, Any]]:
         ids = [i for i in dict.fromkeys(item_ids) if i is not None]

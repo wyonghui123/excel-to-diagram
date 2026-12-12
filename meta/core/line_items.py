@@ -8,7 +8,7 @@
     items = LineItems(ds, 'inventory_adjustment')
     items.load(adjustment_id)                  # ORDER BY <line_sequence_field>, id
     items.load_one(line_id, adjustment_id)     # 带父键校验
-    items.next_sequence(adjustment_id)         # MAX(<seq>) + 1
+    items.next_sequence(adjustment_id)         # MAX(<seq>) + step（声明 line_sequence.step）
     items.insert(adjustment_id, [{'item_id': 1, 'qty': 5}])
 
 边界（有意不接管）：
@@ -69,6 +69,9 @@ class LineItems:
         self.parent_field = parent_field
         self.sequence_field = str(
             getattr(profile, 'line_sequence_field', '') or '')
+        # [P6-B4 2026-12-12] 步长读 `document.line_sequence.step`（缺省 1）；
+        # 序号列存非数字历史值的域在调用时传 numeric_only=True。
+        self.sequence_step = self._declared_step(profile)
         self.repository = MetaRepository(data_source, line_object_id,
                                          tenant_id=tenant_id)
 
@@ -97,17 +100,28 @@ class LineItems:
         rows = self.repository.query(where, params, columns=columns)
         return rows[0] if rows else None
 
-    def next_sequence(self, parent_id: Any) -> int:
-        """下一个行序号；未声明序号字段时返回 0（调用方按主键排序）。"""
+    def next_sequence(self, parent_id: Any, *, step: Optional[int] = None,
+                      numeric_only: bool = False) -> int:
+        """下一个行序号；未声明序号字段时返回 0（调用方按主键排序）。
+
+        步长缺省取 `document.line_sequence.step`（未声明 = 1）。
+        `numeric_only` 供序号列存非数字历史值的域使用：先 CAST 再取 MAX，
+        并跳过非数字值（等价于原 `line_no NOT GLOB '*[^0-9]*'` 口径）。
+        """
         if not self.sequence_field:
             return 0
         column = self.repository.column(self.sequence_field)
-        rows = self.repository.query(
-            '{0} = ?'.format(self.repository.column(self.parent_field)),
-            [parent_id], columns='MAX({0}) AS max_seq'.format(column))
+        where = '{0} = ?'.format(self.repository.column(self.parent_field))
+        if numeric_only:
+            where += " AND {0} NOT GLOB '*[^0-9]*'".format(column)
+            select = 'MAX(CAST({0} AS INTEGER)) AS max_seq'.format(column)
+        else:
+            select = 'MAX({0}) AS max_seq'.format(column)
+        rows = self.repository.query(where, [parent_id], columns=select)
         current = rows[0].get('max_seq') if rows else None
+        increment = self.sequence_step if step is None else int(step)
         try:
-            return int(current or 0) + 1
+            return int(current or 0) + increment
         except (TypeError, ValueError):
             return 1
 
@@ -131,6 +145,18 @@ class LineItems:
         return self.repository.batch_insert(prepared, audit=audit)
 
     # ------------------------------------------------------------------ 内部
+    @staticmethod
+    def _declared_step(profile: Any) -> int:
+        """`document.line_sequence.step`；未声明 = 1（解析期已校验为正整数）。"""
+        config = getattr(profile, 'line_sequence', None) or {}
+        if not isinstance(config, Mapping):
+            return 1
+        try:
+            step = int(config.get('step') or 1)
+        except (TypeError, ValueError):
+            return 1
+        return step if step > 0 else 1
+
     def _default_order(self) -> str:
         if self.sequence_field:
             return '{0}, id'.format(self.repository.column(self.sequence_field))

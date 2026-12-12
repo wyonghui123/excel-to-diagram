@@ -38,6 +38,7 @@ from meta.core.asset_rule_params import (
 from meta.services.control_parameter_service import ControlParameterResolver
 from meta.services.document_number_service import DocumentNumberService
 from meta.core.inventory_errors import InventoryError
+from meta.core.line_sequence import next_line_no
 from meta.services.inventory_guard_service import INV_NEGATIVE_STOCK
 from meta.services.inventory_posting_service import InventoryPostingService
 from meta.core.receipt_tolerance import resolve_receipt_tolerance_ratio
@@ -1049,11 +1050,9 @@ class SubcontractService:
     # 单据辅助
     # ------------------------------------------------------------------
     def _next_line_no(self, po_id: int) -> str:
-        rows = self.ds.query(
-            'SELECT MAX(CAST(line_no AS INTEGER)) AS no FROM purchase_order_lines '
-            'WHERE order_id = ?', [po_id])
-        current = _int(rows[0].get('no')) if rows else 0
-        return str(current + 10)
+        # [P6-B4 2026-12-12] 行序号收敛到 core 单一入口（purchase_order 声明步长 10）
+        return str(next_line_no(self.ds, 'purchase_order', parent_id=po_id,
+                                numeric_only=True))
 
     def _allocate_no(self, object_type: str, prefix: str, table: str,
                      column: str, on_date: Any) -> str:

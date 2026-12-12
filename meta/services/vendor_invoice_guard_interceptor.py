@@ -27,6 +27,7 @@ from typing import Any, Dict, TYPE_CHECKING
 
 from meta.core.exceptions import ValidationFailedError
 from meta.core.interceptors.base import Interceptor
+from meta.core.line_sequence import next_line_no
 from meta.services.vendor_invoice_match_service import (
     ADJUSTMENT_DIRECTIONS,
     ADJUSTMENT_INCREASE,
@@ -301,10 +302,8 @@ class VendorInvoiceGuardInterceptor(Interceptor):
 
     @staticmethod
     def _next_line_no(service: VendorInvoiceMatchService, invoice_id: Any) -> int:
-        rows = service.ds.query(
-            'SELECT COALESCE(MAX(line_no), 0) + 1 AS next_no '
-            'FROM {0} WHERE invoice_id = ?'.format(_line_table()), [invoice_id])
-        return int(rows[0]['next_no'] or 1) if rows else 1
+        # [P6-B4 2026-12-12] 行序号收敛到 core 单一入口（列名读 document 声明）
+        return next_line_no(service.ds, 'vendor_invoice', parent_id=invoice_id)
 
     @staticmethod
     def _require_line(service: VendorInvoiceMatchService,

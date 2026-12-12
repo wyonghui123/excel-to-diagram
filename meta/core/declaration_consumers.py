@@ -73,6 +73,11 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'document.line_parent_field': ('meta.core.yaml_loader.validate_document_profiles',),
     'document.line_sequence_field': ('meta.core.yaml_loader.validate_document_profiles',),
     'document.reversal_profile': ('meta.core.reversal_orchestrator.resolve_profile',),
+    # [P6-B4 2026-12-12] 行序号步长：LineItems 读声明 + line_sequence 单一入口
+    'document.line_sequence': (
+        'meta.core.line_items.LineItems.__init__',
+        'meta.core.line_sequence.next_line_no',
+    ),
 
     # ── concurrency（[P4-5a] 状态动作行版本）─────────────────────────
     'concurrency': ('meta.core.concurrency_policy.get_policy',),

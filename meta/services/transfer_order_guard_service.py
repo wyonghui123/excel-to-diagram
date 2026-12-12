@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional
 from meta.core.org_function import (
     INVENTORY as FUNCTION_INVENTORY, LEGAL_ENTITY as FUNCTION_LEGAL_ENTITY)
 from meta.core.org_scope import find_ancestor_org, has_org_function
+from meta.core.line_sequence import next_line_no
 from meta.core.service_guard_base import ServiceGuard
 from meta.services.transfer_order_service import (
     APPROVAL_NOT_REQUIRED,
@@ -84,8 +85,6 @@ LEVEL_LINE = 'line'
 
 #: released 后冻结的头字段已声明化（真源 = transfer_order.yaml `field_freezes`
 #: › transfer_order_header_locked_after_release），本模块只消费。
-#: 行号递增步长（spec §3.2：10 / 20 / 30 …）
-LINE_NO_STEP = 10
 
 
 def _is_active(value: Any) -> bool:
@@ -727,13 +726,11 @@ class TransferOrderGuardService(ServiceGuard):
             % _line_table(), [transfer_order_id])
 
     def _next_line_no(self, transfer_order_id: Any) -> int:
-        """行号按 10 / 20 / 30 递增；并发撞号由 `UNIQUE(transfer_order_id, line_no)` 兜底。"""
-        rows = self._query(
-            'SELECT MAX(CAST(line_no AS INTEGER)) AS mx FROM %s '
-            "WHERE transfer_order_id = ? AND line_no NOT GLOB '*[^0-9]*'"
-            % _line_table(), [transfer_order_id])
-        current = rows[0].get('mx') if rows else None
-        return int(current or 0) + LINE_NO_STEP
+        """行号按 10 / 20 / 30 递增（步长声明在 transfer_order.yaml）；并发撞号由
+        `UNIQUE(transfer_order_id, line_no)` 兜底。"""
+        # [P6-B4 2026-12-12] 行序号收敛到 core 单一入口
+        return next_line_no(self.ds, 'transfer_order',
+                            parent_id=transfer_order_id, numeric_only=True)
 
     def _load_line(self, line_id: Any) -> Optional[Dict[str, Any]]:
         if _blank(line_id):

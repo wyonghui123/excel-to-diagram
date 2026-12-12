@@ -42,6 +42,8 @@ document:
   line_object: sales_order_line
   line_parent_field: order_id
   line_sequence_field: line_no
+  # [P6-B4 2026-12-12] 行号步长 10（sales_order_expand 展开行；见 line_sequence 内核）
+  line_sequence: {step: 10}
   version_field: version
 table_name: sales_orders
 exchangeable: true

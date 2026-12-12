@@ -722,6 +722,9 @@ class MetaDocumentProfile:
     version_field: str = "version"
     # [P1 2026-11-06] 取号绑定（type_table / scope_bo / fallback_sequence_code）
     numbering: Dict[str, Any] = field(default_factory=dict)
+    # [P6-B4 2026-12-12] 行序号步长（`line_sequence: {step: 10}`，缺省 1）；
+    # 由 meta.core.line_sequence /LineItems 消费
+    line_sequence: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass

@@ -25,6 +25,15 @@ description: 销售发票头（行见 customer_invoice_line，期次见 customer
 display_name_field: invoice_no
 aspects: [audit_aspect, document_type_aspect]
 
+# [P6-B4 2026-12-12] 行明细声明：LineItems / next_line_no 的唯一解析源。
+# 只声明行三键 + state_field（取号 / 过账仍由 customer_invoice_service 与守卫负责，
+# 声明 posting_state 会启用声明式过账锁，超出本次范围）。
+document:
+  state_field: status
+  line_object: customer_invoice_line
+  line_parent_field: invoice_id
+  line_sequence_field: line_no
+
 semantics:
   meaning: 销售发票
   category: business_document

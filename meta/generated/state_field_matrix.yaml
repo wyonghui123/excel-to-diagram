@@ -1,14 +1,16 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: 3cdfd81dc701
+version: 6ae0469b90aa
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
-  total: 37
+  total: 40
   covered: 24
   uncovered:
   - case
+  - freight_order
+  - fulfillment_pickup
   - grir_accrual_run
   - purchase_contract
   - rebate_accrual
@@ -20,6 +22,7 @@ coverage:
   - sales_order
   - service_request
   - supplier_form_response
+  - vendor_invoice
   - work_order
 objects:
   case:
@@ -537,7 +540,7 @@ objects:
         writable_fields: []
   customer_invoice:
     schema: customer_invoice.yaml
-    state_field: ''
+    state_field: status
     posting_state: ''
     source: declared
     states:
@@ -711,6 +714,12 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  freight_order:
+    schema: freight_order.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
   fulfillment_order:
     schema: fulfillment_order.yaml
     state_field: status
@@ -916,6 +925,12 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  fulfillment_pickup:
+    schema: fulfillment_pickup.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
   grir_accrual_run:
     schema: grir_accrual_run.yaml
     state_field: status
@@ -1362,6 +1377,7 @@ objects:
         - remark
         - snapshot_at
         - status
+        - stocking_type
         - tolerance_qty_abs
         - tolerance_qty_pct
         - updated_at
@@ -2178,6 +2194,8 @@ objects:
         - carrier_name
         - created_at
         - document_category
+        - external_ref
+        - external_system
         - id
         - inventory_mode
         - order_id
@@ -2532,6 +2550,12 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  vendor_invoice:
+    schema: vendor_invoice.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
   work_order:
     schema: work_order.yaml
     state_field: status

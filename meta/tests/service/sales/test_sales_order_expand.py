@@ -95,13 +95,14 @@ class _FakeDS:
         if 'FROM sales_orders WHERE id' in sql:
             row = self.orders.get(p[0])
             return [row] if row else []
-        if 'MAX(CAST(line_no' in sql:
+        if 'MAX(CAST(' in sql:
             order_id = str(p[0])
             numbers = [
                 int(line['line_no']) for line in self.lines.values()
                 if str(line.get('order_id')) == order_id
                 and str(line.get('line_no') or '').isdigit()]
-            return [{'mx': max(numbers) if numbers else None}]
+            # [P6-B4] 行序号改由 meta.core.line_sequence 统一取号，别名 max_seq
+            return [{'max_seq': max(numbers) if numbers else None}]
         if 'FROM sales_order_lines WHERE parent_line_id' in sql:
             hit = any(str(line.get('parent_line_id')) == str(p[0])
                       for line in self.lines.values())
