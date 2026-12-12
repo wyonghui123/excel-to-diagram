@@ -15,9 +15,10 @@
 from __future__ import annotations
 
 import json
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
+from meta.core.coercion import as_decimal
 from meta.core.datasource import get_data_source
 from meta.services.rebate_accrual_service import RebateAccrualService
 from meta.services.rebate_settlement_service import (
@@ -31,12 +32,7 @@ ACTIVE_SETTLEMENT_STATUSES = ('posted', 'closed')
 
 
 def _dec(value: Any, default: str = '0') -> Decimal:
-    if value is None or value == '':
-        return Decimal(default)
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, ValueError):
-        return Decimal(default)
+    return as_decimal(value, Decimal(default))
 
 
 def _json(value: Any, default: Any) -> Any:

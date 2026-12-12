@@ -42,7 +42,7 @@ from meta.services.document_approval_gate import (
     resolve_submit_policy,
 )
 from meta.core.guard_support import is_blank as _blank, as_status as _status
-from meta.core.coercion import now_str
+from meta.core.coercion import as_decimal, now_str
 
 logger = logging.getLogger(__name__)
 
@@ -102,12 +102,7 @@ def _dec(value: Any, field_name: str = 'qty') -> Decimal:
 
 def _num(value: Any) -> Decimal:
     """读库值的宽松数值口径：空值 / 脏值按 0 处理。"""
-    if _blank(value):
-        return Decimal('0')
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        return Decimal('0')
+    return as_decimal(value, Decimal('0'))
 
 
 def _rowcount(cursor: Any) -> int:

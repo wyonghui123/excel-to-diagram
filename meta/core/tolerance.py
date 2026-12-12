@@ -15,9 +15,10 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Dict, Optional
 
+from meta.core.coercion import as_decimal
 from meta.core.parameter_reader import read_parameter
 
 logger = logging.getLogger(__name__)
@@ -64,12 +65,7 @@ class Bounds:
 
 
 def _to_decimal(value: Any) -> Decimal:
-    if value is None or value == '':
-        return _ZERO
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        return _ZERO
+    return as_decimal(value, _ZERO)
 
 
 def _normalize_dims(dims: Optional[Dict[str, Any]]) -> Dict[str, Any]:

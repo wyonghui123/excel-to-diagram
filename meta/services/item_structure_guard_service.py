@@ -59,6 +59,7 @@ import re
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, Optional, Set, Tuple
 
+from meta.core.coercion import as_decimal
 from meta.services.uom_quantity_service import UomQuantityService
 from meta.core.guard_support import is_blank as _is_blank
 
@@ -134,12 +135,7 @@ def _to_bool(value: Any) -> bool:
 
 def _parse_decimal(value: Any) -> Optional[Decimal]:
     """解析数值文本；无法解析返回 None（与 `_to_decimal` 的容错口径区分）。"""
-    if value is None:
-        return None
-    try:
-        return Decimal(str(value).strip())
-    except (InvalidOperation, ValueError):
-        return None
+    return as_decimal(value)
 
 
 def _parse_range(value: Any) -> Optional[Tuple[Decimal, Decimal, bool, bool]]:

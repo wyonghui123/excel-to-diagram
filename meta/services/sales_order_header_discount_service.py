@@ -40,7 +40,7 @@
 """
 
 import logging
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional
 
 from meta.core.rounding import round_by_mode
@@ -52,7 +52,7 @@ from meta.core.tenant_sql_guard import (
 )
 from meta.services.allocation_service import AllocationService, plan
 from meta.services.sales_order_amount_service import SalesOrderAmountService
-from meta.core.coercion import now_iso
+from meta.core.coercion import as_decimal, now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -82,14 +82,7 @@ _HUNDRED = Decimal('100')
 
 
 def _dec(value: Any) -> Decimal:
-    if value is None or value == '':
-        return _ZERO
-    if isinstance(value, Decimal):
-        return value
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, ValueError):
-        return _ZERO
+    return as_decimal(value, _ZERO)
 
 
 def _round(value: Decimal, decimals: int) -> Decimal:

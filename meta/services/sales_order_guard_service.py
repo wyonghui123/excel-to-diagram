@@ -135,11 +135,11 @@
 
 import logging
 import re
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, Optional
 
 from meta.core.approval_status import APPROVAL_ACTIVE_ALLOWED
-from meta.core.coercion import as_float, is_blank
+from meta.core.coercion import as_decimal, as_float, is_blank
 from meta.core.declaration_loader import load_declaration
 from meta.core.field_freeze import assert_unlocked, policies_for
 from meta.core.feature_flags import is_enabled
@@ -357,14 +357,7 @@ def _text_same(field: str, old_value: Any, new_value: Any) -> bool:
 
 
 def _to_decimal(value: Any) -> Decimal:
-    if value is None or value == '':
-        return _ZERO_DEC
-    if isinstance(value, Decimal):
-        return value
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, ValueError):
-        return _ZERO_DEC
+    return as_decimal(value, _ZERO_DEC)
 
 
 def _round_amount(value: Decimal, decimals: int) -> Decimal:

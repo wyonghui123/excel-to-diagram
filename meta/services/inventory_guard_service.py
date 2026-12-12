@@ -16,11 +16,12 @@
 """
 
 import logging
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Dict, Optional
 
 from meta.core.inventory_errors import InventoryError
 from meta.services.quality_gate_service import RELEASABLE_ONLY
+from meta.core.coercion import as_decimal
 from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
@@ -89,12 +90,7 @@ def _as_bool(value: Any) -> bool:
 
 
 def _decimal(value: Any) -> Optional[Decimal]:
-    if _blank(value):
-        return None
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, ValueError):
-        return None
+    return as_decimal(value)
 
 
 class InventoryGuardService:

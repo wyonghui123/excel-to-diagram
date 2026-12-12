@@ -17,20 +17,15 @@
         ...
 """
 
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Iterable, List, Tuple
+
+from meta.core.coercion import as_decimal
 
 
 def _decimal(value: Any) -> Decimal:
     """宽容数值化：None/空串视为 0，字符串/浮点/Decimal 统一成 Decimal。"""
-    if value is None or value == '':
-        return Decimal('0')
-    if isinstance(value, Decimal):
-        return value
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        return Decimal('0')
+    return as_decimal(value, Decimal('0'))
 
 
 def available(open_qty: Any, consumed: Any = 0, *,

@@ -32,6 +32,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+from meta.core.coercion import as_decimal
 from meta.services.item_structure_guard_service import (
     _is_blank,
     _to_date_text,
@@ -64,14 +65,7 @@ class ItemStructureRuleError(ValueError):
 
 
 def _as_number(value: Any) -> Optional[Decimal]:
-    if _is_blank(value) or isinstance(value, bool):
-        return None
-    if isinstance(value, Decimal):
-        return value
-    try:
-        return Decimal(str(value).strip())
-    except (InvalidOperation, ValueError):
-        return None
+    return as_decimal(value)
 
 
 def _same_value(actual: Any, expected: Any) -> bool:

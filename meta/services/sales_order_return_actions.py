@@ -20,7 +20,7 @@ import re
 import uuid
 from contextlib import contextmanager
 from datetime import date as _date
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from meta.core import idempotency as idem
@@ -60,6 +60,7 @@ from meta.core.action_kernel import (
     success as _ok,
 )
 from meta.core.tenant_sql_guard import tenant_condition
+from meta.core.coercion import as_decimal
 from meta.core.guard_support import is_empty as _blank
 
 #: 退货动作涉及的租户表（常量的 ``_table`` 后缀供租户护栏识别统一作用域封装）。
@@ -103,12 +104,7 @@ def _execute(ds, sql: str, params: List[Any], table: str, alias: str = ''):
 
 
 def _dec(value: Any) -> Decimal:
-    if value is None or value == '':
-        return Decimal('0')
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        return Decimal('0')
+    return as_decimal(value, Decimal('0'))
 
 
 class _ActionAbort(Exception):

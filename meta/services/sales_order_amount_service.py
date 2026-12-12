@@ -26,10 +26,11 @@
 """
 
 import logging
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Dict, Optional
 
 from meta.core.amount_kernel import compute_line
+from meta.core.coercion import as_decimal
 from meta.core.line_items import LineItems
 
 from meta.core.rounding import (
@@ -56,14 +57,7 @@ class SalesOrderAmountError(ValueError):
 
 
 def _dec(value: Any) -> Decimal:
-    if value is None or value == '':
-        return _ZERO
-    if isinstance(value, Decimal):
-        return value
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, ValueError):
-        return _ZERO
+    return as_decimal(value, _ZERO)
 
 
 def _round(value: Decimal, decimals: int) -> Decimal:

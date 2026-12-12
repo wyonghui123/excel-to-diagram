@@ -18,8 +18,9 @@
 """
 
 import logging
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
+from meta.core.coercion import as_decimal
 from meta.core.guard_support import is_blank as _is_blank
 
 logger = logging.getLogger(__name__)
@@ -32,12 +33,7 @@ GROUP_CONV_TABLE = 'uom_conversions'
 
 
 def _to_decimal(value: Any) -> Optional[Decimal]:
-    if _is_blank(value):
-        return None
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, ValueError):
-        return None
+    return as_decimal(value)
 
 
 class UomQuantityService:

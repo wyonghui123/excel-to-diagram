@@ -22,7 +22,7 @@ import logging
 import time
 from datetime import date as _date
 from datetime import timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core.action_kernel import (
@@ -31,6 +31,7 @@ from meta.core.action_kernel import (
 )
 from meta.core.tenant_context import current_tenant_id
 from meta.core.rounding import round_amount
+from meta.core.coercion import as_decimal
 
 logger = logging.getLogger(__name__)
 
@@ -73,12 +74,7 @@ _CACHE: Dict[Any, Any] = {}
 
 
 def _dec(value: Any) -> Decimal:
-    if value is None or value == '':
-        return Decimal('0')
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        return Decimal('0')
+    return as_decimal(value, Decimal('0'))
 
 
 def _tenant() -> int:
