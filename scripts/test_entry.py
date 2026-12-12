@@ -94,6 +94,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument('--quarantine', action='store_true',
                         help='隔离清单复跑: 只执行 meta/tests/quarantine.json 里的已知失败用例; '
                              '默认所有模式下这些用例被跳过')
+    parser.add_argument('--no-perf-gate', action='store_true',
+                        help='关闭跑后的耗时自检（[PERF-GATE]，也可用 TEST_NO_PERF_GATE=1）')
+    parser.add_argument('--update-baseline', action='store_true',
+                        help='跑完后把本轮实测耗时并入 meta/tests/duration_baseline.json')
     return parser.parse_args()
 
 
@@ -1120,6 +1124,104 @@ def _rel_to_root(path: str) -> str:
         return Path(path).as_posix()
 
 
+# [PERF-GATE 2026-12-12] 跑完对着基线自检耗时：新增慢文件、相对基线显著变慢
+# 都当场告警，把「基线漂移」变成每次跑的副产品，而不是等人手工重测。
+PERF_GATE_SLOW_SECONDS = 20.0
+PERF_GATE_REGRESSION_RATIO = 1.5
+PERF_GATE_REGRESSION_MIN_SECONDS = 3.0
+
+
+def _perf_scope_files(args) -> list:
+    """本轮实际执行的测试文件（相对 PROJECT_ROOT 的 posix 路径）。
+
+    test_durations.json 是全机共享的（conftest 合并写入，保留其他会话条目），
+    必须按本轮范围过滤，否则会把别人的数值当成本轮结果。
+    """
+    scope = getattr(args, '_perf_scope', None)
+    if scope:
+        return list(scope)
+    if getattr(args, 'file', None):
+        return [_rel_to_root(p.strip()) for p in args.file.split(',') if p.strip()]
+    if getattr(args, 'single', None):
+        return [_rel_to_root(args.single.split('::')[0])]
+    if getattr(args, 'changed_files', None):
+        return [_rel_to_root(p) for p in args.changed_files]
+    if getattr(args, 'failed_nodeids', None):
+        return sorted({_rel_to_root(n.split('::')[0]) for n in args.failed_nodeids})
+    if getattr(args, 'slow', False) or getattr(args, 'perf', False):
+        # 慢车道/性能画像的文件范围由 marker 决定，静态不可知 -> 本轮不对比
+        return []
+    if getattr(args, 'all', False) or getattr(args, 'fast', False):
+        return [_rel_to_root(str(p)) for p in _collect_test_files()]
+    return []
+
+
+def _perf_gate(args) -> None:
+    """对照 meta/tests/duration_baseline.json 校验本轮耗时（只告警，不改退出码）。"""
+    if os.environ.get('TEST_NO_PERF_GATE') == '1' or getattr(args, 'no_perf_gate', False):
+        return
+    scope = _perf_scope_files(args)
+    if not scope:
+        return
+    runtime = _load_durations()
+    measured = {key: runtime[key] for key in scope if key in runtime}
+    if not measured:
+        return
+    baseline = _load_baseline_durations()
+
+    # 只把本轮实测写出来，供 update_duration_baseline.py 合并（避免全机共享画像污染）
+    subset = RESULTS_DIR / 'last_run_durations.json'
+    try:
+        subset.write_text(json.dumps({
+            'generated_at': datetime.now().isoformat(),
+            'files': {k: round(v, 3) for k, v in measured.items()},
+        }, ensure_ascii=False, indent=2), encoding='utf-8')
+    except OSError:
+        pass
+
+    slow_new, slow_upgrade, slower, faster = [], [], [], []
+    for key, seconds in measured.items():
+        base = baseline.get(key)
+        if base is None:
+            if seconds >= PERF_GATE_SLOW_SECONDS:
+                slow_new.append((seconds, key))
+        elif seconds >= PERF_GATE_SLOW_SECONDS > base:
+            slow_upgrade.append((seconds, base, key))
+        elif seconds > base * PERF_GATE_REGRESSION_RATIO + PERF_GATE_REGRESSION_MIN_SECONDS:
+            slower.append((seconds, base, key))
+        elif base > 0 and seconds < base * 0.5:
+            faster.append((seconds, base, key))
+
+    print(f'\n[PERF-GATE] 本轮 {len(measured)} 个文件有耗时画像'
+          f'（慢文件阈值 {PERF_GATE_SLOW_SECONDS:.0f}s）')
+    for seconds, key in sorted(slow_new, reverse=True)[:5]:
+        print(f'  + 新增慢文件(未登记基线): {seconds:.2f}s  {key}')
+    for seconds, base, key in sorted(slow_upgrade, reverse=True)[:5]:
+        print(f'  ^ 升级为慢文件: {base:.2f}s -> {seconds:.2f}s  {key}')
+    for seconds, base, key in sorted(slower, reverse=True)[:5]:
+        print(f'  ! 相对基线显著变慢: {base:.2f}s -> {seconds:.2f}s  {key}')
+    for seconds, base, key in sorted(faster)[:5]:
+        print(f'  - 显著变快(可下调基线): {base:.2f}s -> {seconds:.2f}s  {key}')
+
+    problems = len(slow_new) + len(slow_upgrade) + len(slower)
+    if not problems:
+        print('  OK: 无新增慢文件、无相对基线显著变慢')
+    else:
+        print(f'  待处理 {problems} 项，本轮实测画像: test_temp/last_run_durations.json')
+        print('  合并基线: python scripts/update_duration_baseline.py '
+              '--runtime test_temp/last_run_durations.json')
+        print('  或下一次跑加 --update-baseline 让本轮直接并入基线')
+
+    if getattr(args, 'update_baseline', False):
+        merge_script = Path(__file__).resolve().parent / 'update_duration_baseline.py'
+        try:
+            rc = subprocess.call([sys.executable, str(merge_script), '--runtime', str(subset)])
+        except OSError as exc:
+            print(f'[PERF-GATE] 调用合并脚本失败: {exc}')
+            return
+        print(f'[PERF-GATE] 基线合并{"完成" if rc == 0 else f"失败 rc={rc}"}')
+
+
 def _chunk_plan(files: list, chunks: int) -> list:
     """把文件切成 chunks 批。
 
@@ -1651,6 +1753,8 @@ def main() -> int:
         cmd = [sys.executable, '-m', 'pytest'] + group + [
             '-n', '0', '-q', '--tb=short', f'--durations={args.durations}']
         result = run_pytest(cmd, args)
+        args._perf_scope = [_rel_to_root(str(p)) for p in group]
+        _perf_gate(args)
         return 0 if result['success'] else 1
 
     if args.profile == 'nightly':
@@ -1680,6 +1784,8 @@ def main() -> int:
     # [TEST-EFF P1-3c] 分段跑全量: 每批独立进程, 避免单进程内存累积触发熔断
     if args.all and args.chunks and args.chunks > 0:
         result = run_chunked(args)
+        args._perf_scope = [_rel_to_root(str(p)) for p in _collect_test_files()]
+        _perf_gate(args)
         return 0 if result['success'] else 1
 
     # [TEST-EFF P1-6] --failed 按上轮落盘的 nodeid 精确重跑
@@ -1700,6 +1806,7 @@ def main() -> int:
         return show_status()
 
     result = run_pytest(cmd, args)
+    _perf_gate(args)
     return 0 if result['success'] else 1
 
 

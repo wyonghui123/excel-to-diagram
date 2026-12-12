@@ -23,6 +23,9 @@
     python scripts/lint_tests.py
     python scripts/lint_tests.py --strict --json test_temp/lint.json
     python scripts/lint_tests.py --fail-on high     # 供 CI / 提交前门禁
+    python scripts/lint_tests.py --fail-on high --baseline meta/tests/lint_baseline.json
+                                                    # ratchet：存量冻结，只降不升
+    python scripts/lint_tests.py --write-baseline meta/tests/lint_baseline.json
 
 退出码：0 正常；1 存在 >= --fail-on 级别的问题；2 参数/路径错误。
 """
@@ -34,6 +37,7 @@ import json
 import re
 import sys
 from collections import defaultdict
+from datetime import datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -463,6 +467,34 @@ def report(findings, file_count, test_count, max_detail, as_json):
     return findings
 
 
+def _severity_of(code):
+    """检查项的严重级（未登记按 low）。"""
+    return SEVERITY_RANK.get(CHECKS.get(code, ("low", ""))[0], 1)
+
+
+def _count_key(finding):
+    """ratchet 计数键：按 (检查项, 文件) 计数。
+
+    不用行号做键：行号会随无关改动漂移，导致基线天天失效；
+    按文件级计数只要求「同一文件同一类问题不得变多」，实现「只降不升」且稳定。
+    """
+    return f"{finding.code}|{finding.path}"
+
+
+def load_baseline_counts(path):
+    """读取 ratchet 基线 counts；路径相对 REPO_ROOT 解析，缺失即报错。"""
+    p = Path(path)
+    if not p.is_absolute():
+        p = REPO_ROOT / p
+    if not p.exists():
+        raise SystemExit(f"ratchet 基线不存在: {p}（先跑 --write-baseline 生成）")
+    data = json.loads(p.read_text(encoding="utf-8"))
+    counts = data.get("counts", data) if isinstance(data, dict) else None
+    if not isinstance(counts, dict):
+        raise SystemExit(f"ratchet 基线格式非法: {p}")
+    return {str(k): int(v) for k, v in counts.items()}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="测试用例资产 lint（只读）")
     parser.add_argument("--root", default=None, help="扫描根目录，默认 meta/tests")
@@ -474,6 +506,11 @@ def main(argv=None):
     parser.add_argument("--fail-on", default="none",
                         choices=["none", "low", "medium", "high"],
                         help="存在该级别及以上问题时退出码 1")
+    parser.add_argument("--baseline", default=None,
+                        help="ratchet 基线 JSON：存量问题按 (code|file) 计数冻结，"
+                             "新增或计数增加才阻断")
+    parser.add_argument("--write-baseline", default=None,
+                        help="把当前扫描结果写成 ratchet 基线 JSON 后退出")
     args = parser.parse_args(argv)
 
     root = (Path(args.root) if args.root else REPO_ROOT / "meta" / "tests").resolve()
@@ -486,12 +523,46 @@ def main(argv=None):
     json_path = Path(args.json) if args.json else None
     report(findings, file_count, test_count, args.max_detail, json_path)
 
+    if args.write_baseline:
+        counts = defaultdict(int)
+        for finding in findings:
+            counts[_count_key(finding)] += 1
+        out = Path(args.write_baseline)
+        if not out.is_absolute():
+            out = REPO_ROOT / out
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps({
+            "schema_version": 1,
+            "generated_at": datetime.now().isoformat(timespec="seconds"),
+            "note": "ratchet 基线（只降不升）：按 code|file 计数冻结存量问题，"
+                    "新增或计数增加即阻断；不追踪行号（行号随无关改动漂移）",
+            "counts": dict(sorted(counts.items())),
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"\nratchet 基线已写入 {out}（{len(counts)} 条计数）")
+        return 0
+
     if args.fail_on != "none":
         threshold = SEVERITY_RANK[args.fail_on]
-        blocking = [
-            f for f in findings
-            if SEVERITY_RANK.get(CHECKS.get(f.code, ("low",))[0], 0) >= threshold
-        ]
+        blocking = [f for f in findings if _severity_of(f.code) >= threshold]
+        if args.baseline:
+            remaining = defaultdict(int, load_baseline_counts(args.baseline))
+            new_findings = []
+            for finding in blocking:
+                key = _count_key(finding)
+                if remaining.get(key, 0) > 0:
+                    remaining[key] -= 1
+                else:
+                    new_findings.append(finding)
+            if new_findings:
+                print(f"\n门禁失败(ratchet): {len(new_findings)} 处 >= {args.fail_on} 超出基线")
+                for finding in new_findings[:args.max_detail]:
+                    print(f"  {finding.path}:{finding.line} [{finding.code}] {finding.message}")
+                if len(new_findings) > args.max_detail:
+                    print(f"  ... 其余 {len(new_findings) - args.max_detail} 处见 --json")
+                print("  修好后无需改基线；若确实要放宽，用 --write-baseline 重新生成并 review diff")
+                return 1
+            print(f"\n门禁通过(ratchet): {len(blocking)} 处存量问题均不高于基线")
+            return 0
         if blocking:
             print(f"\n门禁失败: {len(blocking)} 处 >= {args.fail_on}")
             return 1
