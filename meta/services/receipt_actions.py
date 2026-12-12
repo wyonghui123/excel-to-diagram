@@ -54,11 +54,6 @@ def _receipt_id(params: Dict[str, Any]) -> Any:
     return params.get('receipt_id') or params.get('id')
 
 
-def _set_user_context() -> None:
-    """把当前请求用户塞进 BO 框架上下文（审计 / 权限拦截器依赖）。"""
-    inject_user_context()
-
-
 def _lines_from_schedules(service: ReceiptService,
                           order_id: Any) -> List[Dict[str, Any]]:
     """未显式给行时，按计划行「承诺量 - 已收净量」自动生成。"""
@@ -145,7 +140,7 @@ def _write_schedule_edges(service: ReceiptService, receipt_id: Any) -> None:
 def create_from_schedule_handler(params: Dict[str, Any],
                                  context=None) -> Dict[str, Any]:
     """BO Action：`receipt.create_from_schedule`（PO 计划行 → 草稿收货单）。"""
-    _set_user_context()
+    inject_user_context()
     source_id = params.get('source_doc_id') or params.get('purchase_order_id')
     if _blank(source_id):
         return _fail('缺少 source_doc_id（采购订单 id）', 'INVALID_ARGUMENT')
@@ -175,7 +170,7 @@ def create_from_schedule_handler(params: Dict[str, Any],
 def create_vendor_return_handler(params: Dict[str, Any],
                                  context=None) -> Dict[str, Any]:
     """BO Action：`receipt.create_vendor_return`（原收货单 → 退货 PO + 退货出库草稿）。"""
-    _set_user_context()
+    inject_user_context()
     receipt_id = _receipt_id(params)
     if _blank(receipt_id):
         return _fail('缺少 receipt_id', 'INVALID_ARGUMENT')
@@ -368,7 +363,7 @@ def create_vendor_return_handler(params: Dict[str, Any],
 
 def post_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`receipt.post`（草稿 → 已过账；幂等）。"""
-    _set_user_context()
+    inject_user_context()
     receipt_id = _receipt_id(params)
     if _blank(receipt_id):
         return _fail('缺少 receipt_id', 'INVALID_ARGUMENT')
@@ -384,7 +379,7 @@ def post_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
 
 def reverse_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`receipt.reverse`（已过账 → 整单红冲，新建红字单）。"""
-    _set_user_context()
+    inject_user_context()
     receipt_id = _receipt_id(params)
     if _blank(receipt_id):
         return _fail('缺少 receipt_id', 'INVALID_ARGUMENT')

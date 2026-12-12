@@ -14,9 +14,6 @@ from meta.core.db_path import get_meta_db_path
 logger = logging.getLogger(__name__)
 
 
-def _set_user_context():
-    """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
-    return inject_user_context()
 def batch_delete_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     """
     batch_delete Action 处理器
@@ -53,7 +50,7 @@ def batch_delete_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dic
 
     # 设置用户上下文 (审计)
     try:
-        _set_user_context()
+        inject_user_context()
     except Exception:
         pass
 

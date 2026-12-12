@@ -19,15 +19,10 @@ from meta.core.action_kernel import inject_user_context
 
 
 
-def _set_user_context() -> None:
-    """把当前请求用户塞进 BO 框架上下文（审计 / 权限拦截器依赖）。"""
-    inject_user_context()
-
-
 def create_internal_so_handler(
         params: Dict[str, Any], context: Any = None) -> Dict[str, Any]:
     """BO Action 入口：从内部采购订单派发内部销售订单。"""
-    _set_user_context()
+    inject_user_context()
 
     purchase_order_id = (params.get('purchase_order_id')
                          or params.get('po_id')

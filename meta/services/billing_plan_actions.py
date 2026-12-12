@@ -21,11 +21,6 @@ logger = logging.getLogger(__name__)
 
 
 
-def _set_user_context() -> None:
-    """把当前请求用户塞进 BO 框架上下文（审计 / 权限拦截器依赖）。"""
-    inject_user_context()
-
-
 def _service() -> BillingPlanService:
     from meta.core.datasource import get_data_source
     from meta.core.db_path import get_meta_db_path
@@ -36,7 +31,7 @@ def _service() -> BillingPlanService:
 def generate_billing_plan_handler(params: Dict[str, Any],
                                   context: Any = None) -> Dict[str, Any]:
     """`sales_order.generate_billing_plan`：为已确认订单补生成 billing 期次。"""
-    _set_user_context()
+    inject_user_context()
     params = dict(params or {})
 
     order_id = params.get('order_id')

@@ -19,6 +19,7 @@ import logging
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
 from meta.core.action_kernel import inject_user_context
+from meta.core.action_kernel import created_id
 from meta.core.doc_transform import transform
 from meta.core.line_items import LineItems
 from meta.core.coercion import today_str
@@ -722,18 +723,12 @@ class SalesQuotationConversionService:
 
     @staticmethod
     def _created_id(result) -> Any:
-        data = getattr(result, 'data', None) or {}
-        new_id = data.get('id') if isinstance(data, dict) else None
-        if new_id is None:
-            raise QuotationConversionError('BO 框架未回传新记录 id',
-                                           'SQ_ERR_CREATE_RESULT_MISSING_ID')
-        return new_id
+        return created_id(result, QuotationConversionError, 'SQ_ERR_CREATE_RESULT_MISSING_ID')
 
 
 # ---------------------------------------------------------------------- action
-def _set_user_context():
-    """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
-    return inject_user_context()
+
+
 def _quote_id(params: Dict[str, Any]) -> Any:
     return (params.get('quote_id') or params.get('sales_quotation_id')
             or params.get('source_doc_id') or params.get('id'))
@@ -741,7 +736,7 @@ def _quote_id(params: Dict[str, Any]) -> Any:
 
 def convert_quotation_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`sales_quotation.convert`。"""
-    _set_user_context()
+    inject_user_context()
     quote_id = _quote_id(params)
     if quote_id in (None, ''):
         return {'success': False, 'data': None, 'message': '缺少 quote_id',
@@ -767,7 +762,7 @@ def convert_quotation_handler(params: Dict[str, Any], context=None) -> Dict[str,
 
 def revise_quotation_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`sales_quotation.revise`。"""
-    _set_user_context()
+    inject_user_context()
     quote_id = _quote_id(params)
     if quote_id in (None, ''):
         return {'success': False, 'data': None, 'message': '缺少 quote_id',
@@ -785,7 +780,7 @@ def revise_quotation_handler(params: Dict[str, Any], context=None) -> Dict[str, 
 
 def renew_quotation_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`sales_quotation.renew`。"""
-    _set_user_context()
+    inject_user_context()
     quote_id = _quote_id(params)
     if quote_id in (None, ''):
         return {'success': False, 'data': None, 'message': '缺少 quote_id',
@@ -802,7 +797,7 @@ def renew_quotation_handler(params: Dict[str, Any], context=None) -> Dict[str, A
 
 def copy_quotation_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`sales_quotation.copy`。"""
-    _set_user_context()
+    inject_user_context()
     quote_id = _quote_id(params)
     if quote_id in (None, ''):
         return {'success': False, 'data': None, 'message': '缺少 quote_id',

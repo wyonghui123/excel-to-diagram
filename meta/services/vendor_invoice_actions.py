@@ -62,11 +62,6 @@ def _current_user_name() -> str:
         return 'system'
 
 
-def _set_user_context() -> None:
-    """把当前请求用户塞进 BO 框架上下文（审计 / 权限拦截器依赖）。"""
-    inject_user_context()
-
-
 def _service() -> VendorInvoiceMatchService:
     return VendorInvoiceMatchService()
 
@@ -166,7 +161,7 @@ def reverse_handler(params: Dict[str, Any], context: Any = None) -> Dict[str, An
         return _fail('缺少采购发票 ID', 'VI_NOT_FOUND')
     if not reason:
         return _fail('红冲必须填写原因', 'VI_REVERSAL_REASON_REQUIRED')
-    _set_user_context()
+    inject_user_context()
     service = _service()
     try:
         data = service.reverse(
@@ -195,7 +190,7 @@ def create_adjustment_handler(params: Dict[str, Any], context: Any = None) -> Di
     reason = params.get('reason') or params.get('adjustment_reason') or ''
     if not reason:
         return _fail('调整单必须填写调整原因', 'VI_ADJUSTMENT_REASON_REQUIRED')
-    _set_user_context()
+    inject_user_context()
     service = _service()
     try:
         data = service.create_adjustment(

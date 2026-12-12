@@ -64,11 +64,6 @@ def _service() -> AssetLifecycleService:
     return AssetLifecycleService()
 
 
-def _set_user_context() -> None:
-    """把当前请求用户塞进 BO 框架上下文（审计依赖）。"""
-    inject_user_context()
-
-
 def _card_message(prefix: str, result: Dict[str, Any]) -> str:
     """建卡结果统一措辞：新增 / 幂等命中 / 跳过原因。"""
     created = result.get('created') or 0
@@ -81,7 +76,7 @@ def _card_message(prefix: str, result: Dict[str, Any]) -> str:
 def create_from_receipt_handler(params: Dict[str, Any],
                                 context=None) -> Dict[str, Any]:
     """BO Action：`equipment.create_from_receipt`（收货单 → 设备卡）。"""
-    _set_user_context()
+    inject_user_context()
     receipt_id = (params.get('receipt_id') or params.get('delivery_id')
                   or params.get('id'))
     if _blank(receipt_id):
@@ -99,7 +94,7 @@ def create_from_receipt_handler(params: Dict[str, Any],
 def create_from_inventory_issue_handler(params: Dict[str, Any],
                                         context=None) -> Dict[str, Any]:
     """BO Action：`equipment.create_from_inventory_issue`（领用出库事务 → 设备卡）。"""
-    _set_user_context()
+    inject_user_context()
     transaction_id = (params.get('transaction_id')
                       or params.get('inventory_txn_id')
                       or params.get('inventory_transaction_id')
@@ -118,7 +113,7 @@ def create_from_inventory_issue_handler(params: Dict[str, Any],
 
 def install_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`equipment.install`（安装到位置）。"""
-    _set_user_context()
+    inject_user_context()
     equipment_id = _equipment_id(params)
     location_id = params.get('location_id')
     if _blank(equipment_id):
@@ -144,7 +139,7 @@ def install_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
 
 def dismantle_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`equipment.dismantle`（拆卸，结束使用期）。"""
-    _set_user_context()
+    inject_user_context()
     equipment_id = _equipment_id(params)
     if _blank(equipment_id):
         return _fail('缺少 equipment_id', 'INVALID_ARGUMENT')
@@ -165,7 +160,7 @@ def dismantle_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
 
 def commission_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`equipment.commission`（投运）。"""
-    _set_user_context()
+    inject_user_context()
     equipment_id = _equipment_id(params)
     if _blank(equipment_id):
         return _fail('缺少 equipment_id', 'INVALID_ARGUMENT')
@@ -187,7 +182,7 @@ def commission_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
 
 def capitalize_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`equipment.capitalize`（资本化 + 可选财务关联）。"""
-    _set_user_context()
+    inject_user_context()
     equipment_id = _equipment_id(params)
     if _blank(equipment_id):
         return _fail('缺少 equipment_id', 'INVALID_ARGUMENT')
@@ -213,7 +208,7 @@ def capitalize_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
 def reverse_capitalization_handler(params: Dict[str, Any],
                                    context=None) -> Dict[str, Any]:
     """BO Action：`equipment.reverse_capitalization`（资本化冲销）。"""
-    _set_user_context()
+    inject_user_context()
     equipment_id = _equipment_id(params)
     if _blank(equipment_id):
         return _fail('缺少 equipment_id', 'INVALID_ARGUMENT')
@@ -229,7 +224,7 @@ def reverse_capitalization_handler(params: Dict[str, Any],
 
 def retire_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`equipment.retire`（退役/报废）。"""
-    _set_user_context()
+    inject_user_context()
     equipment_id = _equipment_id(params)
     if _blank(equipment_id):
         return _fail('缺少 equipment_id', 'INVALID_ARGUMENT')

@@ -35,11 +35,6 @@ def _get_ds():
     return get_data_source('sqlite', database=get_meta_db_path())
 
 
-def _set_user_context():
-    """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
-    return inject_user_context()
-
-
 def withdraw_approval(object_type: str, record_id: Any) -> Dict[str, Any]:
     """撤回审批：按单据类型分派回退处理器（幂等：已回退 → 同值 no-op success）。
 
@@ -47,7 +42,7 @@ def withdraw_approval(object_type: str, record_id: Any) -> Dict[str, Any]:
     「任务已取消但单据仍挂 submitted」的悬挂。回执沿用决策信封
     （`success` + `data.new_status`）。
     """
-    _set_user_context()
+    inject_user_context()
     try:
         ds = _get_ds()
         return ApprovalFlow(ds).withdraw(object_type, record_id)

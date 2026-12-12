@@ -17,6 +17,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from meta.core.action_kernel import inject_user_context
+from meta.core.action_kernel import created_id
 from meta.core.doc_flow_attach import attach_edge
 from meta.core.line_items import LineItems
 from meta.core.coercion import today_str
@@ -416,23 +417,15 @@ class RequisitionToPoService:
     # ------------------------------------------------------------------ 工具
     @staticmethod
     def _created_id(result) -> Any:
-        data = getattr(result, 'data', None) or {}
-        new_id = data.get('id') if isinstance(data, dict) else None
-        if new_id is None:
-            raise ConversionError('BO 框架未回传新记录 id', 'CREATE_RESULT_MISSING_ID')
-        return new_id
+        return created_id(result, ConversionError, 'CREATE_RESULT_MISSING_ID')
 
 
 # ---------------------------------------------------------------------- action
 
-def _set_user_context() -> None:
-    """把当前请求用户塞进 BO 框架上下文（审计 / 权限拦截器依赖）。"""
-    inject_user_context()
-
 
 def create_from_requisition_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action 入口：`purchase_order.create_from_requisition`。"""
-    _set_user_context()
+    inject_user_context()
 
     requisition_id = params.get('requisition_id') or params.get('source_requisition_id')
     if requisition_id in (None, ''):

@@ -52,9 +52,6 @@ def _get_ds():
     return get_data_source('sqlite', database=get_meta_db_path())
 
 
-def _set_user_context() -> None:
-    """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
-    return inject_user_context()
 class PurchaseContractInvoiceError(Exception):
     """带业务错误码的生成失败。"""
 
@@ -380,7 +377,7 @@ def purchase_contract_generate_invoice_handler(params: Dict[str, Any],
     """BO Action 入口：`purchase_contract.generate_invoice`。"""
     p = params or {}
     schedule_id = p.get('schedule_id') or p.get('purchase_contract_schedule_id')
-    _set_user_context()
+    inject_user_context()
     generator = PurchaseContractInvoiceGenerator(_get_ds())
     return generator.generate(
         schedule_id,

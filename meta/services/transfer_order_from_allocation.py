@@ -23,6 +23,7 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from meta.core.bo_error import BoDomainError
+from meta.core.action_kernel import created_id
 from meta.core.doc_flow_attach import attach_edge
 from meta.core.guard_support import REQUIRE_VALUE, as_decimal_or_raise
 
@@ -432,12 +433,7 @@ class TransferOrderFromAllocationService:
     # ------------------------------------------------------------------ 工具
     @staticmethod
     def _created_id(result) -> Any:
-        data = getattr(result, 'data', None) or {}
-        new_id = data.get('id') if isinstance(data, dict) else None
-        if new_id is None:
-            raise ConversionError('BO 框架未回传新记录 id',
-                                  'CREATE_RESULT_MISSING_ID')
-        return new_id
+        return created_id(result, ConversionError, 'CREATE_RESULT_MISSING_ID')
 
 
 def _normalize_ids(allocation_ids: Any) -> List[int]:
@@ -467,15 +463,11 @@ def _dec(value: Any) -> Decimal:
 
 # ---------------------------------------------------------------------- action
 
-def _set_user_context() -> None:
-    """把当前请求用户塞进 BO 框架上下文（审计 / 权限拦截器依赖）。"""
-    inject_user_context()
-
 
 def create_from_allocation_handler(params: Dict[str, Any],
                                    context=None) -> Dict[str, Any]:
     """BO Action 入口：`transfer_order.create_from_allocation`。"""
-    _set_user_context()
+    inject_user_context()
 
     allocation_ids = params.get('allocation_ids') or params.get(
         'demand_allocation_ids')

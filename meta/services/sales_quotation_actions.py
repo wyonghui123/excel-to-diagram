@@ -61,9 +61,6 @@ def _get_ds():
     return get_data_source('sqlite', database=get_meta_db_path())
 
 
-def _set_user_context():
-    """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
-    return inject_user_context()
 def _load(ds, quote_id):
     sql, params = apply_tenant_scope(
         'SELECT id, quote_no, status, approval_status FROM {0} WHERE id = ?'
@@ -126,7 +123,7 @@ def _transition(params: Dict[str, Any], *, target: str,
     if quote_id in (None, ''):
         return _envelope_error('缺少 sales_quotation_id')
 
-    _set_user_context()
+    inject_user_context()
     try:
         ds = _get_ds()
         quote = _load(ds, quote_id)
@@ -261,7 +258,7 @@ def reject_line_handler(params: Dict[str, Any],
     if not reason:
         return _envelope_error('拒绝原因必填', 'SQ_ERR_REJECT_REASON_REQUIRED')
 
-    _set_user_context()
+    inject_user_context()
     try:
         ds = _get_ds()
         line_sql, line_params = apply_tenant_scope(
@@ -335,7 +332,7 @@ def expire_stale_handler(params: Dict[str, Any],
     except (TypeError, ValueError):
         limit = 500
 
-    _set_user_context()
+    inject_user_context()
     try:
         guard = SalesQuotationGuardService(_get_ds())
         today = guard._today_date().strftime('%Y-%m-%d')

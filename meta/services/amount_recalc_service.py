@@ -141,7 +141,7 @@ def amount_recalc_handler(params: Dict[str, Any],
                 'message': '缺少 object_type / id 参数'}
 
     try:
-        _set_user_context()
+        inject_user_context()
         from meta.core.datasource import get_data_source
         ds = get_data_source('sqlite', database=get_meta_db_path())
     except Exception as exc:  # noqa: BLE001
@@ -162,6 +162,3 @@ def amount_recalc_handler(params: Dict[str, Any],
     return {'success': True, 'data': data, 'message': '金额已按当前数据重算'}
 
 
-def _set_user_context():
-    """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
-    return inject_user_context()

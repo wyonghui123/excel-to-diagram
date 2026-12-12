@@ -108,6 +108,19 @@ def failure_from_exception(exc: BaseException, fallback: str = DEFAULT_ERROR_COD
     return payload
 
 
+def created_id(result: Any, error_cls: type, code: str,
+               message: str = 'BO 框架未回传新记录 id') -> Any:
+    """[P8-B1] 从新建回执取新记录 id；缺失时抛调用方域错误。
+
+    文案与错误码由调用方注入（各域历史口径不一），本函数只单点化取数逻辑。
+    """
+    data = getattr(result, 'data', None) or {}
+    new_id = data.get('id') if isinstance(data, dict) else None
+    if new_id is None:
+        raise error_cls(message, code)
+    return new_id
+
+
 def inject_user_context(request_obj: Any = None) -> bool:
     """把当前请求用户写入 BO 框架上下文；无上下文时静默跳过。
 

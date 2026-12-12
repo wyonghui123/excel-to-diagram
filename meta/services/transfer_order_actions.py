@@ -52,11 +52,6 @@ def _transfer_order_id(params: Dict[str, Any]) -> Any:
     return params.get('transfer_order_id') or params.get('id')
 
 
-def _set_user_context() -> None:
-    """把当前请求用户塞进 BO 框架上下文（审计 / 权限拦截器依赖）。"""
-    inject_user_context()
-
-
 def _ship_lines(params: Dict[str, Any]) -> List[Dict[str, Any]]:
     lines = params.get('lines')
     if lines is None:
@@ -66,7 +61,7 @@ def _ship_lines(params: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 def release_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`transfer_order.release`（draft → released，幂等）。"""
-    _set_user_context()
+    inject_user_context()
     transfer_order_id = _transfer_order_id(params)
     if _blank(transfer_order_id):
         return _fail('缺少 transfer_order_id', 'INVALID_ARGUMENT')
@@ -85,7 +80,7 @@ def release_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
 
 def ship_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`transfer_order.ship`（released 下累加行 `qty_shipped`）。"""
-    _set_user_context()
+    inject_user_context()
     transfer_order_id = _transfer_order_id(params)
     if _blank(transfer_order_id):
         return _fail('缺少 transfer_order_id', 'INVALID_ARGUMENT')
@@ -107,7 +102,7 @@ def ship_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
 
 def receive_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`transfer_order.receive`（生成 TO 来源草稿收货单，不直接过账）。"""
-    _set_user_context()
+    inject_user_context()
     transfer_order_id = _transfer_order_id(params)
     if _blank(transfer_order_id):
         return _fail('缺少 transfer_order_id', 'INVALID_ARGUMENT')
@@ -134,7 +129,7 @@ def receive_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
 
 def cancel_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`transfer_order.cancel`（draft / released → cancelled，幂等）。"""
-    _set_user_context()
+    inject_user_context()
     transfer_order_id = _transfer_order_id(params)
     if _blank(transfer_order_id):
         return _fail('缺少 transfer_order_id', 'INVALID_ARGUMENT')
@@ -153,7 +148,7 @@ def cancel_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
 
 def close_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`transfer_order.close`（released → closed，短收结案，幂等）。"""
-    _set_user_context()
+    inject_user_context()
     transfer_order_id = _transfer_order_id(params)
     if _blank(transfer_order_id):
         return _fail('缺少 transfer_order_id', 'INVALID_ARGUMENT')
@@ -176,7 +171,7 @@ def reverse_shipment_handler(params: Dict[str, Any],
 
     原地红冲全部发货事实；事务由 ReversalOrchestrator 自持，此处不再包事务。
     """
-    _set_user_context()
+    inject_user_context()
     transfer_order_id = _transfer_order_id(params)
     if _blank(transfer_order_id):
         return _fail('缺少 transfer_order_id', 'INVALID_ARGUMENT')
@@ -193,7 +188,7 @@ def reverse_shipment_handler(params: Dict[str, Any],
 
 def submit_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`transfer_order.submit`（草稿 → 提交审批，幂等）。"""
-    _set_user_context()
+    inject_user_context()
     transfer_order_id = _transfer_order_id(params)
     if _blank(transfer_order_id):
         return _fail('缺少 transfer_order_id', 'INVALID_ARGUMENT')
@@ -208,7 +203,7 @@ def submit_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
 
 def withdraw_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`transfer_order.withdraw`（审批中 → 撤回，幂等）。"""
-    _set_user_context()
+    inject_user_context()
     transfer_order_id = _transfer_order_id(params)
     if _blank(transfer_order_id):
         return _fail('缺少 transfer_order_id', 'INVALID_ARGUMENT')
@@ -224,7 +219,7 @@ def withdraw_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
 def _decide(params: Dict[str, Any], *, target: str, task_status: str,
             message: str, fallback_code: str) -> Dict[str, Any]:
     """审批决策：直接改 approval_status，并把在途审批任务归位。"""
-    _set_user_context()
+    inject_user_context()
     transfer_order_id = _transfer_order_id(params)
     if _blank(transfer_order_id):
         return _fail('缺少 transfer_order_id', 'INVALID_ARGUMENT')

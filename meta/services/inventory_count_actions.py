@@ -37,9 +37,6 @@ def _current_user() -> Dict[str, Any]:
         return {}
 
 
-def _set_user_context() -> None:
-    """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
-    return inject_user_context()
 def _service() -> InventoryCountService:
     from meta.core.datasource import get_data_source
     from meta.core.db_path import get_meta_db_path
@@ -58,7 +55,7 @@ def correct_handler(params: Dict[str, Any], context: Any = None) -> Dict[str, An
     if not reason:
         return _fail('盘点更正必须填写更正原因', 'INV_COUNT_REASON_REQUIRED')
 
-    _set_user_context()
+    inject_user_context()
     service = _service()
     try:
         data = service.correct(count_id, reason=reason,

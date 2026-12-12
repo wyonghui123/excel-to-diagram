@@ -139,7 +139,7 @@ def _install(monkeypatch, ds, *, fail_times=None):
         return _Result({'id': seq[object_type]})
 
     monkeypatch.setattr(sar, '_get_data_source', lambda: ds)
-    monkeypatch.setattr(sar, '_set_user_context', lambda: None)
+    monkeypatch.setattr(sar, 'inject_user_context', lambda *a, **k: False)
     monkeypatch.setattr(bo_framework, 'execute', fake_execute)
     monkeypatch.setattr(sar, 'ensure_idempotency_table',
                         lambda _ds: ensured.append(_ds) or True)

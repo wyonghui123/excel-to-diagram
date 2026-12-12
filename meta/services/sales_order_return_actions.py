@@ -134,11 +134,6 @@ def _get_data_source():
 
 
 
-def _set_user_context() -> None:
-    """把当前请求用户塞进 BO 框架上下文（审计 / 权限拦截器依赖）。"""
-    inject_user_context()
-
-
 def _resolve_type_id(ds, level: str, code: str) -> Optional[Any]:
     rows = _query(
         ds,
@@ -275,7 +270,7 @@ def _derive_return_idem_key(order_id: Any, return_date: Any,
 def create_sales_return_handler(params: Dict[str, Any],
                                 context=None) -> Dict[str, Any]:
     """BO Action：`sales_order.create_return`（原销售订单 → 退货订单 + 计划行）。"""
-    _set_user_context()
+    inject_user_context()
     params = dict(params or {})
     source_order_id = params.get('source_order_id') or params.get('order_id')
     if _blank(source_order_id):
@@ -483,7 +478,7 @@ def returnable_lines_handler(params: Dict[str, Any],
     返回每行「原数量 / 已退 / 可退」，口径与 R-RET-8 完全一致
     （排除已取消行与已取消单），前端不得自行做第二套累计。
     """
-    _set_user_context()
+    inject_user_context()
     data = params or {}
     order_id = (data.get('source_order_id') or data.get('order_id')
                 or data.get('source_doc_id'))
@@ -754,7 +749,7 @@ def _authorized_qty(line: Dict[str, Any]) -> Decimal:
 def receive_return_handler(params: Dict[str, Any],
                            context=None) -> Dict[str, Any]:
     """BO Action：`sales_order.receive_return`（登记实收，不动库存）。"""
-    _set_user_context()
+    inject_user_context()
     params = dict(params or {})
     order_id = params.get('order_id') or params.get('source_order_id')
     if _blank(order_id):
@@ -859,7 +854,7 @@ def _apply_rejected(ds, delivery_id, order_line_id, desired: Decimal) -> Decimal
 def inspect_return_handler(params: Dict[str, Any],
                            context=None) -> Dict[str, Any]:
     """BO Action：`sales_order.inspect_return`（登记检验拒收，accepted 派生）。"""
-    _set_user_context()
+    inject_user_context()
     params = dict(params or {})
     order_id = params.get('order_id') or params.get('source_order_id')
     if _blank(order_id):
@@ -945,7 +940,7 @@ def _disposition_event_key(order_id: Any) -> str:
 def post_disposition_handler(params: Dict[str, Any],
                              context=None) -> Dict[str, Any]:
     """BO Action：`sales_order.post_return_disposition`（按行三轴处置过账）。"""
-    _set_user_context()
+    inject_user_context()
     params = dict(params or {})
     order_id = params.get('order_id') or params.get('source_order_id')
     if _blank(order_id):
@@ -1119,7 +1114,7 @@ def _audit_cancel_return_line(ds, order_id: Any, line_id: Any, before: Any,
 def cancel_return_handler(params: Dict[str, Any],
                           context=None) -> Dict[str, Any]:
     """BO Action：`sales_order.cancel_return`（撤销退货行并释放授权占用）。"""
-    _set_user_context()
+    inject_user_context()
     params = dict(params or {})
     order_id = params.get('order_id') or params.get('source_order_id')
     if _blank(order_id):

@@ -26,9 +26,6 @@ def _get_bo_framework():
     return bo_framework
 
 
-def _set_user_context():
-    """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
-    return inject_user_context()
 def user_update_profile_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     """
     user.update_profile Action 处理器
@@ -78,7 +75,7 @@ def user_update_profile_handler(params: Dict[str, Any], context: Dict[str, Any])
 
     # 设置上下文并调用 BO
     try:
-        _set_user_context()
+        inject_user_context()
         bo = _get_bo_framework()
         result = bo.update('user', user_id, update_data)
 

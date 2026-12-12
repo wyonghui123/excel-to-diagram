@@ -24,9 +24,6 @@ from meta.core.db_path import get_meta_db_path
 logger = logging.getLogger(__name__)
 
 
-def _set_user_context():
-    """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
-    return inject_user_context()
 def _get_ds():
     from meta.core.datasource import get_data_source
     return get_data_source('sqlite', database=get_meta_db_path())
@@ -49,7 +46,7 @@ def sales_order_recalc_header_discount_handler(
                 'message': '缺少 order_id / id 参数'}
 
     try:
-        _set_user_context()
+        inject_user_context()
     except Exception:  # noqa: BLE001 - 无请求上下文时跳过审计用户
         pass
 

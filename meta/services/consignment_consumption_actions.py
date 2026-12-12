@@ -34,9 +34,6 @@ def _consumption_id(params: Dict[str, Any]) -> Any:
             or params.get('id'))
 
 
-def _set_user_context() -> None:
-    """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
-    return inject_user_context()
 def _handle(service_call, success_message):
     try:
         result = service_call()
@@ -49,7 +46,7 @@ def _handle(service_call, success_message):
 
 def create_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`consignment_consumption.create`（幂等键幂等）。"""
-    _set_user_context()
+    inject_user_context()
     service = ConsignmentConsumptionService()
     return _handle(
         lambda: service.create(params or {}),
@@ -58,7 +55,7 @@ def create_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
 
 def confirm_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`consignment_consumption.confirm`（写库存 + 价格快照）。"""
-    _set_user_context()
+    inject_user_context()
     params = params or {}
     consumption_id = _consumption_id(params)
     if _blank(consumption_id) and _blank(params.get('consumption_no')):
@@ -75,7 +72,7 @@ def confirm_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
 
 def reverse_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`consignment_consumption.reverse`（生成反向分录）。"""
-    _set_user_context()
+    inject_user_context()
     params = params or {}
     consumption_id = _consumption_id(params)
     if _blank(consumption_id) and _blank(params.get('consumption_no')):

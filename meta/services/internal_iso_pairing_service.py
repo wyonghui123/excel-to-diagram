@@ -26,6 +26,7 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 from meta.core.metadata_resolver import MetadataResolver
+from meta.core.action_kernel import created_id
 
 logger = logging.getLogger(__name__)
 
@@ -572,9 +573,4 @@ class InternalIsoPairingService:
 
     @staticmethod
     def _created_id(result) -> Any:
-        data = getattr(result, 'data', None) or {}
-        new_id = data.get('id') if isinstance(data, dict) else None
-        if new_id is None:
-            raise InternalIsoPairingError(
-                'BO 框架未回传新记录 id', 'CREATE_RESULT_MISSING_ID')
-        return new_id
+        return created_id(result, InternalIsoPairingError, 'CREATE_RESULT_MISSING_ID')

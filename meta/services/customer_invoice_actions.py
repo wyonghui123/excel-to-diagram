@@ -55,11 +55,6 @@ def _domain_failure(exc: CustomerInvoiceError) -> Dict[str, Any]:
     return _fail(str(exc), getattr(exc, 'rule', '') or 'INVOICE_INVALID')
 
 
-def _set_user_context() -> None:
-    """把当前请求用户塞进 BO 框架上下文（审计 / 权限拦截器依赖）。"""
-    inject_user_context()
-
-
 def _service() -> CustomerInvoiceService:
     from meta.core.datasource import get_data_source
     from meta.core.db_path import get_meta_db_path
@@ -70,7 +65,7 @@ def _service() -> CustomerInvoiceService:
 def create_from_shipment_handler(params: Dict[str, Any],
                                  context: Any = None) -> Dict[str, Any]:
     """`customer_invoice.create_from_shipment` 的处理器。"""
-    _set_user_context()
+    inject_user_context()
     params = dict(params or {})
 
     shipment_id = params.get('shipment_id') or params.get('source_doc_id')
@@ -99,7 +94,7 @@ def create_from_shipment_handler(params: Dict[str, Any],
 def create_from_schedule_handler(params: Dict[str, Any],
                                  context: Any = None) -> Dict[str, Any]:
     """`customer_invoice.create_from_schedule` 的处理器（Wave B）。"""
-    _set_user_context()
+    inject_user_context()
     params = dict(params or {})
 
     schedule_ids = params.get('schedule_ids') or []
@@ -136,7 +131,7 @@ def create_from_service_confirmation_handler(params: Dict[str, Any],
                                              context: Any = None
                                              ) -> Dict[str, Any]:
     """`customer_invoice.create_from_service_confirmation` 的处理器（TBD-11 A）。"""
-    _set_user_context()
+    inject_user_context()
     params = dict(params or {})
 
     schedule_ids = params.get('schedule_ids') or []
@@ -172,7 +167,7 @@ def create_from_service_confirmation_handler(params: Dict[str, Any],
 def list_due_schedules_handler(params: Dict[str, Any],
                                context: Any = None) -> Dict[str, Any]:
     """`customer_invoice.list_due_schedules` 处理器（只读）。"""
-    _set_user_context()
+    inject_user_context()
     params = dict(params or {})
     try:
         data = _service().list_due_schedules(
@@ -191,7 +186,7 @@ def list_due_schedules_handler(params: Dict[str, Any],
 def create_credit_from_invoice_handler(params: Dict[str, Any],
                                        context: Any = None) -> Dict[str, Any]:
     """`customer_invoice.create_credit_from_invoice` 的处理器（B5）。"""
-    _set_user_context()
+    inject_user_context()
     params = dict(params or {})
 
     source_id = (params.get('source_invoice_id') or params.get('invoice_id')
@@ -219,7 +214,7 @@ def create_credit_from_invoice_handler(params: Dict[str, Any],
 def create_credit_on_account_handler(params: Dict[str, Any],
                                      context: Any = None) -> Dict[str, Any]:
     """`customer_invoice.create_credit_on_account`（Wave C C4）。"""
-    _set_user_context()
+    inject_user_context()
     params = dict(params or {})
 
     lines = list(params.get('lines') or [])
@@ -247,7 +242,7 @@ def create_credit_on_account_handler(params: Dict[str, Any],
 def create_debit_memo_handler(params: Dict[str, Any],
                               context: Any = None) -> Dict[str, Any]:
     """`customer_invoice.create_debit_memo`（Wave D D2，正数金额）。"""
-    _set_user_context()
+    inject_user_context()
     params = dict(params or {})
 
     lines = list(params.get('lines') or [])
@@ -276,7 +271,7 @@ def create_credit_from_return_shipment_handler(params: Dict[str, Any],
                                                context: Any = None
                                                ) -> Dict[str, Any]:
     """`customer_invoice.create_credit_from_return_shipment`（Wave C C3）。"""
-    _set_user_context()
+    inject_user_context()
     params = dict(params or {})
 
     shipment_id = (params.get('return_shipment_id') or params.get('shipment_id')
@@ -303,6 +298,7 @@ def create_credit_from_return_shipment_handler(params: Dict[str, Any],
 
 # --------------------------------------------------------- 单据动作（Wave C）
 
+
 def _invoice_id(params: Dict[str, Any]) -> Any:
     return resolve_target_id(params, _INVOICE_SPEC)
 
@@ -320,7 +316,7 @@ def _summary(header: Dict[str, Any], **extra: Any) -> Dict[str, Any]:
 def submit_handler(params: Dict[str, Any],
                    context: Any = None) -> Dict[str, Any]:
     """`customer_invoice.submit`：draft → submitted（幂等）。"""
-    _set_user_context()
+    inject_user_context()
     params = dict(params or {})
     invoice_id = _invoice_id(params)
     if invoice_id is None:
@@ -346,7 +342,7 @@ def submit_handler(params: Dict[str, Any],
 def post_handler(params: Dict[str, Any],
                  context: Any = None) -> Dict[str, Any]:
     """`customer_invoice.post`：submitted → posted（幂等）。"""
-    _set_user_context()
+    inject_user_context()
     params = dict(params or {})
     invoice_id = _invoice_id(params)
     if invoice_id is None:
@@ -371,7 +367,7 @@ def post_handler(params: Dict[str, Any],
 def reverse_handler(params: Dict[str, Any],
                     context: Any = None) -> Dict[str, Any]:
     """`customer_invoice.reverse`：posted → 红字 posted（幂等）。"""
-    _set_user_context()
+    inject_user_context()
     params = dict(params or {})
     invoice_id = _invoice_id(params)
     if invoice_id is None:

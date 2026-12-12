@@ -33,9 +33,6 @@ def _get_bo_framework():
     return bo_framework
 
 
-def _set_user_context():
-    """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
-    return inject_user_context()
 def batch_save_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     """
     batch_save Action 处理器
@@ -83,7 +80,7 @@ def batch_save_handler(params: Dict[str, Any], context: Dict[str, Any]) -> Dict[
 
     # 设置上下文
     try:
-        _set_user_context()
+        inject_user_context()
     except Exception:
         pass  # 上下文设置失败不应阻塞主流程
 

@@ -32,9 +32,6 @@ def _settlement_id(params: Dict[str, Any]) -> Any:
             or params.get('id'))
 
 
-def _set_user_context() -> None:
-    """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
-    return inject_user_context()
 def _run(service_call, success_message):
     try:
         result = service_call()
@@ -45,7 +42,7 @@ def _run(service_call, success_message):
 
 def generate_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`consignment_settlement.generate`（期间唯一，重复即返回既有）。"""
-    _set_user_context()
+    inject_user_context()
     service = ConsignmentSettlementService()
     return _run(
         lambda: service.generate(params or {}),
@@ -54,7 +51,7 @@ def generate_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
 
 def issue_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`consignment_settlement.issue`（冻结合计并发布）。"""
-    _set_user_context()
+    inject_user_context()
     params = params or {}
     settlement_id = _settlement_id(params)
     if _blank(settlement_id) and _blank(params.get('settlement_no')):
@@ -68,7 +65,7 @@ def issue_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
 
 def reverse_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`consignment_settlement.reverse`（无匹配边才允许）。"""
-    _set_user_context()
+    inject_user_context()
     params = params or {}
     settlement_id = _settlement_id(params)
     if _blank(settlement_id) and _blank(params.get('settlement_no')):
@@ -84,7 +81,7 @@ def reverse_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
 
 def close_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`consignment_settlement.close`。"""
-    _set_user_context()
+    inject_user_context()
     params = params or {}
     settlement_id = _settlement_id(params)
     if _blank(settlement_id) and _blank(params.get('settlement_no')):
@@ -99,7 +96,7 @@ def close_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
 def confirm_supplier_handler(params: Dict[str, Any],
                              context=None) -> Dict[str, Any]:
     """BO Action：`consignment_settlement.confirm_supplier`。"""
-    _set_user_context()
+    inject_user_context()
     params = params or {}
     settlement_id = _settlement_id(params)
     if _blank(settlement_id) and _blank(params.get('settlement_no')):

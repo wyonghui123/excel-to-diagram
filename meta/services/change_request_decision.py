@@ -22,9 +22,6 @@ logger = logging.getLogger(__name__)
 CR_TABLE = 'change_requests'
 
 
-def _set_user_context():
-    """写入审计日志的用户上下文（无请求上下文时静默跳过）。"""
-    return inject_user_context()
 def _get_ds():
     from meta.core.datasource import get_data_source
     return get_data_source('sqlite', database=get_meta_db_path())
@@ -67,7 +64,7 @@ def _decide(params: Dict[str, Any], context: Dict[str, Any], *,
         return _envelope_error('缺少 change_request_id')
 
     try:
-        _set_user_context()
+        inject_user_context()
     except Exception:  # noqa: BLE001 - 无请求上下文时跳过审计用户
         pass
 
@@ -142,7 +139,7 @@ def change_request_apply_handler(params: Dict[str, Any],
         return _envelope_error('缺少 change_request_id')
 
     try:
-        _set_user_context()
+        inject_user_context()
     except Exception:  # noqa: BLE001 - 无请求上下文时跳过审计用户
         pass
 

@@ -129,7 +129,7 @@ def conn(monkeypatch):
     db = inv.seed()
     _install_sales_schema(db)
     monkeypatch.setattr(sar, '_get_data_source', lambda: MemDataSource(db))
-    monkeypatch.setattr(sar, '_set_user_context', lambda: None)
+    monkeypatch.setattr(sar, 'inject_user_context', lambda *a, **k: False)
     monkeypatch.setattr(sar, '_posting_service',
                         lambda ds: inv.posting_service(db))
     return db

@@ -79,7 +79,7 @@ def _install(monkeypatch, ds, *, fail_action=None):
         return _Result({'id': seq[object_type]})
 
     monkeypatch.setattr(sar, '_get_data_source', lambda: ds)
-    monkeypatch.setattr(sar, '_set_user_context', lambda: None)
+    monkeypatch.setattr(sar, 'inject_user_context', lambda *a, **k: False)
     monkeypatch.setattr(bo_framework, 'execute', fake_execute)
     # 幂等包裹在本文件是透传（真实去重语义见 test_sales_order_return_idempotency）
     monkeypatch.setattr(sar, 'ensure_idempotency_table', lambda _ds: True)
@@ -236,7 +236,7 @@ def test_returnable_lines_computes_available(monkeypatch):
     line = _source_line(line_no='10', returned_qty=4.0)
     ds = _FakeDS(_order(), {1: line})
     monkeypatch.setattr(sar, '_get_data_source', lambda: ds)
-    monkeypatch.setattr(sar, '_set_user_context', lambda: None)
+    monkeypatch.setattr(sar, 'inject_user_context', lambda *a, **k: False)
 
     result = sar.returnable_lines_handler({'source_order_id': 1})
 
@@ -249,7 +249,7 @@ def test_returnable_lines_computes_available(monkeypatch):
 def test_returnable_lines_rejects_return_source(monkeypatch):
     ds = _FakeDS(_order(document_category='return'), {1: _source_line()})
     monkeypatch.setattr(sar, '_get_data_source', lambda: ds)
-    monkeypatch.setattr(sar, '_set_user_context', lambda: None)
+    monkeypatch.setattr(sar, 'inject_user_context', lambda *a, **k: False)
 
     result = sar.returnable_lines_handler({'source_order_id': 1})
 
@@ -260,7 +260,7 @@ def test_returnable_lines_rejects_return_source(monkeypatch):
 def test_returnable_lines_rejects_draft(monkeypatch):
     ds = _FakeDS(_order(status='draft'), {1: _source_line()})
     monkeypatch.setattr(sar, '_get_data_source', lambda: ds)
-    monkeypatch.setattr(sar, '_set_user_context', lambda: None)
+    monkeypatch.setattr(sar, 'inject_user_context', lambda *a, **k: False)
 
     result = sar.returnable_lines_handler({'source_order_id': 1})
 
@@ -318,7 +318,7 @@ def test_returnable_lines_marks_service(monkeypatch):
                                 item_type='service')
     ds = _FakeDS(_order(), {1: service_line})
     monkeypatch.setattr(sar, '_get_data_source', lambda: ds)
-    monkeypatch.setattr(sar, '_set_user_context', lambda: None)
+    monkeypatch.setattr(sar, 'inject_user_context', lambda *a, **k: False)
 
     result = sar.returnable_lines_handler({'source_order_id': 1})
 

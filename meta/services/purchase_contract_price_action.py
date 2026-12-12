@@ -45,11 +45,6 @@ def _get_ds():
 
 
 
-def _set_user_context() -> None:
-    """把当前请求用户塞进 BO 框架上下文（审计 / 权限拦截器依赖）。"""
-    inject_user_context()
-
-
 class _ContractLinePricingAdapter(PurchasePricingService):
     """合同行 → 取价服务行形状；仅写回单价与来源。"""
 
@@ -134,7 +129,7 @@ def purchase_contract_price_line_handler(params: Dict[str, Any],
     if line_id in (None, ''):
         return _envelope_error('缺少 line_id', 'INVALID_ARGUMENT')
 
-    _set_user_context()
+    inject_user_context()
     try:
         result = _ContractLinePricingAdapter(_get_ds()).price_line(
             line_id, force=bool(p.get('force')), qty=p.get('qty'))

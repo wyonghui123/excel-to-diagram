@@ -117,7 +117,7 @@ def env(monkeypatch):
     ds = MemDS(conn)
     framework = _Framework(ds)
     monkeypatch.setattr(actions, '_get_ds', lambda: ds)
-    monkeypatch.setattr(actions, '_set_user_context', lambda: None)
+    monkeypatch.setattr(actions, 'inject_user_context', lambda *a, **k: False)
     import meta.core.bo_framework as bo_framework_module
     monkeypatch.setattr(bo_framework_module.bo_framework, 'execute',
                         framework.execute)
@@ -493,7 +493,7 @@ def test_convert_handler_passes_dry_run(monkeypatch):
             return {'dry_run': dry_run, 'line_count': 2, 'order_no': None}
 
     monkeypatch.setattr(conv, 'SalesQuotationConversionService', _Service)
-    monkeypatch.setattr(conv, '_set_user_context', lambda: None)
+    monkeypatch.setattr(conv, 'inject_user_context', lambda *a, **k: False)
 
     result = conv.convert_quotation_handler(
         {'quote_id': 1, 'mode': 'validate'})
