@@ -1,6 +1,6 @@
 # HCM Phase B1 薪酬输入：细化实现方案
 
-> v1.3 · 2026-12-12 · 性质：**实现规格（T1–T7 已落码；实际迁移号 v534 / v536 / v537 / v538 / v539 / v540，v535 被 MTO 占用；自审结论见 §10）**
+> v1.4 · 2026-12-12 · 性质：**实现规格（T1–T7 已落码；实际迁移号 v534 / v536 / v537 / v538 / v539 / v540，v535 被 MTO 占用、v542 补 `ATT_PIECE_RATE_RETRO` 的 item_code CHECK；自审结论见 §10）**
 > 上游：
 > - [roadmap §5 Phase B / §8 Q3 / §8 Q1](roadmap-hcm-2026-12-10.md)
 > - [考勤假勤拍板建议 Q7（社保个税只做字段与 profile）](decision-hcm-attendance-2026-12-10.md)
@@ -18,7 +18,7 @@ B1 的实质不是「做一个薪资系统」，而是把 A6 已经产出的**�
 | 缺什么 | 现状（已核实） | B1 补什么 |
 |---|---|---|
 | 薪资关系 | `meta/schemas/` 内无 `pay_frequency` / `base_amount` / `hourly_rate` 任何字段；`employee` 只有 `employment_type`、`job_grade` | 新 BO `employee_payroll_profile`（员工 × 生效期版本） |
-| 工资项 | 只有枚举 `payroll_item_code`（12 值，考勤输入项白名单），无对外工资项字典与外码映射 | 新 BO `payroll_item`（外部系统工资项 + 与考勤输入项一一映射） |
+| 工资项 | 只有枚举 `payroll_item_code`（13 值，考勤输入项白名单），无对外工资项字典与外码映射 | 新 BO `payroll_item`（外部系统工资项 + 与考勤输入项一一映射） |
 | 周期 | 只有 `attendance_period_summary`（考勤关账快照），无发薪周期与发薪日 | 新 BO `payroll_period`（OPEN → LOCKED → EXPORTED → CLOSED） |
 | 导出方案 | `build_payroll_export_payload` 输出固定字段 + 固定币种 CNY，无目标系统列映射、无参保城市 | 新 BO `payroll_export_profile`（列映射 + 目标系统 + 币种 + 城市） |
 | 参保城市 | 决策 Q7 要求 `attendance_payroll_input_line` 增 `social_insurance_city` / `payroll_profile_code`，**未落码** | 字典 `social_insurance_city` + 明细两列（导出快照） |
@@ -30,7 +30,7 @@ B1 的实质不是「做一个薪资系统」，而是把 A6 已经产出的**�
 ## 1. 现状基线（事实，非提案）
 
 - 已落码的薪资链路：`attendance_period_summary`（关账快照）→ `attendance_payroll_input`（批次，`DRAFT/READY/EXPORTED`）→ `attendance_payroll_input_lines`（员工 × 薪资项）→ `export_payroll_batch`（READY 门禁 + 原子翻转 + 汇总联动）→ `build_payroll_export_payload`（header/lines DTO，`currency=CNY`）。
-- 薪资项枚举 `payroll_item_code`（12 值）：考勤工时 1、加班 3、津贴 2、全勤 1、请假 2、迟到扣款 1、计件 3；单位枚举 `payroll_line_unit`（`MINUTE/HOUR/DAY/AMOUNT/PIECE`）。
+- 薪资项枚举 `payroll_item_code`（13 值）：考勤工时 1、加班 3、津贴 2、全勤 1、请假 2、迟到扣款 1、计件 3（`ATT_PIECE_RATE_AMOUNT` / `ATT_PIECE_RATE_RETRO` / `ATT_PIECE_OT_PREMIUM`，CHECK 由 v542 补齐）；单位枚举 `payroll_line_unit`（`MINUTE/HOUR/DAY/AMOUNT/PIECE`）。
 - 可直接复用的既有资产：`currency` / `currency_rate`（币种与汇率）、`person_bank_account`（发薪账户，用途枚举默认 `salary`）、`tax_code` / `tax_rate` / `tax_classification`、`import_export_service`（BO 级 Excel 导入导出）、`change_event`（出站事件链路）。
 - 计件侧已落码：`piece_rate_record(_rule/_tier/_warning)` 与三个薪资项、最低工资校验参数 `attendance_piece_min_hourly_wage`（可复用为 B1 的参考校验）。
 
@@ -104,7 +104,7 @@ B1 的实质不是「做一个薪资系统」，而是把 A6 已经产出的**�
 
 约束与索引：唯一 `ux_payroll_item_code(tenant_id, code)`、`ux_payroll_item_source(tenant_id, source_item_code)`（SQLite 唯一允许 NULL）；索引 `idx_payroll_item_category(tenant_id, category, status)`。
 
-种子（迁移 `v537` 一次性插入，**13 条**）：`code == source_item_code`，`FIXED` = 夜班津贴/班次津贴/全勤/迟到扣款，`COMPUTED` = 计件金额/计件补发/计件加班加成，其余 `INPUT`。注：枚举 `payroll_item_code` 仍为 12 值（不含 `ATT_PIECE_RATE_RETRO`），字典种子以服务 `ITEM_CODES`（13 项）为准。
+种子（迁移 `v537` 一次性插入，**13 条**）：`code == source_item_code`，`FIXED` = 夜班津贴/班次津贴/全勤/迟到扣款，`COMPUTED` = 计件金额/计件补发/计件加班加成，其余 `INPUT`。注：枚举 `payroll_item_code` 的 13 值由 v526（字典播种）+ v527（`ATT_PIECE_OT_PREMIUM`）+ v542（`ATT_PIECE_RATE_RETRO`）三次迁移补齐，与服务 `ITEM_CODES`（13 项）一致。
 
 ### 2.4 `payroll_period`（薪资周期）
 
@@ -203,7 +203,7 @@ B1 的实质不是「做一个薪资系统」，而是把 A6 已经产出的**�
 
 ## 4. 迁移与快照
 
-- 迁移编号（实际落地）：**v534** 参保城市 · **v536** 薪资关系（v535 被 MTO `v535__mto_tri_reconcile_job.py` 占用）· **v537** 工资项 · **v538** 薪资周期 · **v539** 导出方案 · **v540** 明细两列快照。（v532 = MTO `v532__mto_fulfillment_entrypoints.py`，v533 = R1 请假原因字典 `a08a0dc2`；落码前仍须再 grep 一次，禁止复用号）。
+- 迁移编号（实际落地）：**v534** 参保城市 · **v536** 薪资关系（v535 被 MTO `v535__mto_tri_reconcile_job.py` 占用）· **v537** 工资项 · **v538** 薪资周期 · **v539** 导出方案 · **v540** 明细两列快照 · **v542** 计件补发编码放开 item_code CHECK（v541 预留给 fulfillment orchestration）。（v532 = MTO `v532__mto_fulfillment_entrypoints.py`，v533 = R1 请假原因字典 `a08a0dc2`；落码前仍须再 grep 一次，禁止复用号）。
 - 每新增 BO 必须同步：`meta/schemas/*.yaml` → 枚举种子 → 迁移（建表 + 索引 + 种子）→ `sync_schema --generate` 快照（`generated_schema.sql`）。
 - **DDL 单源口径**：YAML → `generated_schema.sql` 是唯一真源；fresh install 执行快照建表，旧库升级执行迁移内 DDL——两条路径是**同一份 DDL 的两个副本**，必须逐字一致，由 `test_schema_migration_drift.py` 守护（依据 `v259:19`「旧库升级不会执行 generated_schema.sql」、`v283:12`「DDL 与快照逐字一致」）。禁止在迁移里"顺手优化"列类型/默认值。
 - 建表约定沿用计件侧先例：`BEGIN IMMEDIATE` + `TABLE_SQL` + `INDEX_SQLS` + `verify`（表/列/索引 M 选 N）+ `rollback = DROP TABLE IF EXISTS`；已有库重放必须走 `DROP INDEX IF EXISTS` 前置（v531 教训）。
@@ -295,7 +295,7 @@ B1 的实质不是「做一个薪资系统」，而是把 A6 已经产出的**�
 
 | # | 发现 | 判定 | 落点 |
 |---|---|---|---|
-| S1 | 工资项**三源**：枚举 12 值 + 代码常量 `ITEM_CODES` + 新字典 | 真双源，必须收敛 | 字典唯一可写源；常量降级为回退集；§3.1 + 守卫「集合相等」 |
+| S1 | 工资项**三源**：枚举 13 值 + 代码常量 `ITEM_CODES` + 新字典 | 真双源，必须收敛 | 字典唯一可写源；常量降级为回退集；§3.1 + 守卫「集合相等」 |
 | S2 | 报文 `item_code` 被方案设计成「有映射就换成外码」 | 一列双语义，破坏可追溯 | 拆 `item_code`（内部，恒不变）+ `external_item_code`（外码）；§3 render |
 | S3 | 金额规则由 `FIXED_AMOUNT_ITEMS` / `COMPUTED_WITH_AMOUNT_ITEMS` 常量决定 | 规则在代码，不在元数据 | 改由 `payroll_item.calc_type` 驱动；§3.1 |
 | S4 | 币种四源：`PAYROLL_EXPORT_CURRENCY='CNY'`、方案、profile、账号 `currency_code` | 四源必冲突 | 优先级 profile > 方案 > CNY；同批多币种拒绝；账号币种仅校验；§2.5 / §3 |

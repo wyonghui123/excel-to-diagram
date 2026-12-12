@@ -190,6 +190,9 @@ fields:
       - value: ATT_PIECE_OT_PREMIUM
         label: 计件加班加成
         color: warning
+      - value: ATT_PIECE_RATE_RETRO
+        label: 计件工资补发
+        color: info
     value_help:
       source:
         type: enum

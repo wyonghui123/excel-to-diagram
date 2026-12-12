@@ -9,7 +9,7 @@
 - [HCM 计件计量（piece_rate_record）实现方案](spec-hcm-piece-rate-2026-12-11.md) · 497 行 · 2026-12-12
 - [HCM Phase B1 薪酬输入：细化实现方案](spec-hcm-payroll-b1-2026-12-12.md) · 324 行 · 2026-12-12
 - [HCM 考勤 / 假期 Phase A 遗留项规格（R1–R4）](spec-hcm-attendance-residuals-2026-12-11.md) · 203 行 · 2026-12-12
-- [履约编排 P0 实现规格：编排接线 + 步骤元数据化](spec-fulfillment-orchestration-wiring-2026-12-12.md) · 339 行 · 2026-12-12
+- [履约编排 P0 实现规格：单一事实源 + 元数据驱动](spec-fulfillment-orchestration-wiring-2026-12-12.md) · 392 行 · 2026-12-12
 - [HCM 后续模块路线图（对标 Oracle Fusion HCM）](roadmap-hcm-2026-12-10.md) · 226 行 · 2026-12-12
 - [Oracle Fusion Cloud SCM 供应链编排机制研究](research-oracle-fusion-scm-orchestration-2026-12-12.md) · 272 行 · 2026-12-12
 - [MTO 完工→发运 / 在途盘点 / 运费结算 / 服务成本闭环 / 子库存类型 —— Fusion 融合研究](research-mto-fulfillment-fusion-2026-12-11.md) — 研究稿（只做现状盘点 · 377 行 · 2026-12-12
