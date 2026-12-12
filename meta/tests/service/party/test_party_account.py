@@ -19,11 +19,11 @@ import pytest
 import yaml
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ))
 sys.path.insert(0, _PROJECT_ROOT)
 
-_META_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_META_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 _SCHEMA_DIR = os.path.join(_META_DIR, 'schemas')
 _CUSTOMER_YAML_PATH = os.path.join(_SCHEMA_DIR, 'customer_account.yaml')
 _VENDOR_YAML_PATH = os.path.join(_SCHEMA_DIR, 'vendor_account.yaml')

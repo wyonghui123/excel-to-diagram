@@ -24,7 +24,7 @@ from meta.migrations.v126__party_address import (
 from meta.tests.factories._party_address_helpers import seed_party_address
 from meta.tests.factories._pricing_w1_helpers import clone_schema
 
-REAL_DB = Path(__file__).resolve().parents[2] / 'architecture.db'
+REAL_DB = Path(__file__).resolve().parents[3] / 'architecture.db'
 
 
 def _clone(tmp_path: Path) -> Path:

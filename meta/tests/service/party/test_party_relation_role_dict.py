@@ -21,13 +21,13 @@ import sys
 import pytest
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ))
 sys.path.insert(0, _PROJECT_ROOT)
 
 from meta.tests.factories._raw_sql_bridge import insert
 
-_META_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_META_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 _SCHEMA_DIR = os.path.join(_META_DIR, 'schemas')
 
 _ROLE_DICT_ID = 'party_relation_role'
