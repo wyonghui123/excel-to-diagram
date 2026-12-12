@@ -986,8 +986,8 @@ def test_error_import_real_tree_is_clean():
     assert platform_check.collect_error_import() == []
 
 
-def test_table_name_fallback_warns_on_drift(tmp_path, monkeypatch):
-    """调用点字面量与 YAML 声明不一致 → WARN（代码里藏着过期表名）。"""
+def test_table_name_fallback_errors_on_drift(tmp_path, monkeypatch):
+    """调用点字面量与 YAML 声明不一致 → ERROR（代码里藏着过期表名）。"""
     from meta.core.metadata_resolver import MetadataResolver
 
     monkeypatch.setattr(MetadataResolver, 'get_table_name',
@@ -1000,11 +1000,13 @@ def test_table_name_fallback_warns_on_drift(tmp_path, monkeypatch):
     issues = platform_check.collect_table_name_fallback(tmp_path)
 
     assert [issue['mechanism'] for issue in issues] == ['table_name_fallback']
-    assert issues[0]['level'] == platform_check.WARN
+    assert issues[0]['level'] == platform_check.ERROR
     assert 'goods_old' in issues[0]['message']
 
 
-def test_table_name_fallback_silent_when_matches(tmp_path, monkeypatch):
+def test_table_name_fallback_errors_on_redundant_literal_in_function(
+        tmp_path, monkeypatch):
+    """声明已存在，函数内仍带同名兜底 → ERROR（运行期应单参 fail-fast）。"""
     from meta.core.metadata_resolver import MetadataResolver
 
     monkeypatch.setattr(MetadataResolver, 'get_table_name',
@@ -1013,5 +1015,24 @@ def test_table_name_fallback_silent_when_matches(tmp_path, monkeypatch):
            'from meta.core.metadata_resolver import MetadataResolver\n'
            'def load(ds):\n'
            '    return MetadataResolver.table_name("goods", "bo_goods")\n')
+
+    issues = platform_check.collect_table_name_fallback(tmp_path)
+
+    assert [issue['level'] for issue in issues] == [platform_check.ERROR]
+    assert 'bo_goods' in issues[0]['message']
+
+
+def test_table_name_fallback_silent_for_allowlisted_module_constant(
+        tmp_path, monkeypatch):
+    """模块级常量（导入期求值）在文件登记后不告警。"""
+    from meta.core.metadata_resolver import MetadataResolver
+
+    monkeypatch.setattr(MetadataResolver, 'get_table_name',
+                        classmethod(lambda cls, entity: 'bo_goods'))
+    monkeypatch.setattr(platform_check, 'TABLE_NAME_FALLBACK_MODULE_ALLOWLIST',
+                        frozenset({'services/demo_service.py'}))
+    _write(tmp_path, 'services/demo_service.py',
+           'from meta.core.metadata_resolver import MetadataResolver\n'
+           'GOODS_TABLE = MetadataResolver.table_name("goods", "bo_goods")\n')
 
     assert platform_check.collect_table_name_fallback(tmp_path) == []

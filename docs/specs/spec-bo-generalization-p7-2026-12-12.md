@@ -13,7 +13,7 @@
 | **B2** | 租户判定单口径：`apply_tenant_scope` 内部改调 `is_tenant_scoped`（fail-safe 反向默认），去掉「未登记=不筛」的 fail-open 分支 | 无新 API；`tenant_sql_guard.apply_tenant_scope` 判定源改为 `tenancy.is_tenant_scoped` | 226 处调用点行为不变（REGISTRY 覆盖表集合不变）；新增闸门 `tenant_scope_dual` = 0 |
 | **B3** | 读行器收敛：只合并矩阵里**列/过滤/别名逐字相同**的簇（预计 sales / purchase 各 1 簇），差异项保留并登记 | `meta/core/line_reader.py`（薄封装，按声明读行；不接管 SQL 拼接） | 合并簇数 ≥2 且定向测试全绿；差异簇登记 `READER_DIVERGENCE_ALLOWLIST` |
 | **B4** | `table_name(entity)` 单参 + 声明缺失 fail-fast：删除冗余 fallback 字面量（实测 247 处；函数内 108 处删除、模块级导入期缓存 138 处保留） | `MetadataResolver.table_name(entity, fallback=None)`；`fallback=None` 且未声明 → 抛 `MetadataError` | 运行期（函数内）站点 fallback 全删；导入期常量按文件登记 allowlist；闸门 `table_name_fallback` 升级 ERROR |
-| **B5** | 闸门扩面 + 解析链收口：错误码扫描扩到 `meta/api` + `meta/core`；`audit_derived_fields` 删退役 alias（`role → roles`）改走 `MetadataResolver` | `platform_check.collect_error_codes` 扫三目录；`audit_derived_fields` 4 层链收敛为 1 层 | 三目录错误码 100% 登记；alias 字典只剩「非 BO 片段」项 |
+| **B5** | 闸门扩面 + 解析链收口：错误码扫描从 `meta/services` 扩到 `meta/api` + `meta/core`（实测新增 152 个未登记码，存量入基线）；`audit_derived_fields` 删退役 / 冗余 alias 与朴素复数兜底 | `platform_check.collect_error_codes` 扫三目录（`ERROR_CODE_DIRS`）；`audit_derived_fields` 解析链收敛为 `materialization_registry → MetadataResolver → 非 BO 别名 → MetadataError` | 三目录错误码 ERROR 0（152 条存量基线豁免）；alias 字典只剩 1 项非 BO 片段（`user_group → orgs`） |
 
 **明确不做（登记 P8）**：`inline_time` 扩判据（实测 252 处 / 100 文件）、单号统一走 `NumberSequenceEngine`（需产品确认格式契约）、状态机 YAML 驱动、`org_function` 建 BO、`TenantScopedQuery`（守卫+执行合一的统一封装）、金额 `snapshot_fields` 读声明（声明覆盖率 7/39 单据，先由 P7-B0 矩阵旁证再定）。
 
@@ -399,3 +399,44 @@ def tenant_values_parts(data_source, table, *, tenant_id=None) -> tuple[str, lis
     逐条核对：`[table_name_fallback]` 命中 0；`shipment_service.FULFILLMENT_LINK_TABLE` 的
     `table_const` ERROR 在 HEAD 已存在同名常量（本批未触碰该常量）；其余增量落在并行会话
     在途文件与 schema 漂移。
+
+### 8.6 B5（闸门扩面 + 解析链收口）
+
+- **错误码闸门扩面**：`collect_error_codes` 扫描根由 `meta/services` 改为
+  `ERROR_CODE_DIRS = ('services', 'api', 'core')`（相对 `meta/`）。
+  - 取证：扩面后新增未登记错误码 **152 个**（services/api/core 三目录合计），
+    其中含在途域错误码（`ATTENDANCE_*` / `ABSENCE_*` / `LABOR_TYPE_INVALID`）、
+    非 HTTP 码（`startup_*` 启动自检、`E001/E010/E030` DB 管理台）与成功信封 `OK`。
+    这些码登记 `KNOWN_HTTP_STATUS` 会改动响应状态码（现回落 500），违反「数值 / 文案逐位不变」，
+    故按 Q4「存量入基线、只减不增」统一走基线。
+  - 基线：只向 `meta/config/platform_baseline.json` **追加** 152 条
+    `errors|<platform>|<code>` 键（521 → 673 条，diff 仅 +152 行，无删除 / 改写既有条目）。
+  - 空串过滤：`error_mapping.missing_codes` 跳过空串（`code=""` 是 DTO 占位 / 成功信封），
+    避免把 `errors|<platform>|` 空键写进基线。
+  - 验证：`--errors` → 152 问题 / **ERROR 0**（全部降级为「存量，基线豁免」WARN）。
+    扩面前 services 域已有 10 条未登记码而 `errors|` 基线条目为 0，即该闸门此前实为红的。
+- **解析链收口**：`audit_derived_fields._object_type_to_table_name` 的 4 层链
+  （`materialization_registry` → 硬编码字典 → `MetadataResolver` → 朴素复数 `object_type + 's'`）
+  收敛为 `materialization_registry → MetadataResolver → _OBJECT_TYPE_ALIASES → MetadataError`。
+  - 删除硬编码项：`role`（`materialization_registry` 已覆盖 `role → roles`，探针确认）、
+    `enum_type` / `enum_value` / `user`（YAML 已声明）、`**get_table_map()`
+    （6 个层级表全部由 YAML `table_name` 覆盖，探针确认无缺口）。
+  - 保留 1 项非 BO 片段：`user_group → orgs`（v072 已更名为 `org`，但审计装饰器仍在写
+    `user_group`，YAML 无同名 BO，`MetadataResolver` 无法解析）。
+  - 删除朴素复数兜底：477 个已注册 BO 中仅 2 个未声明表名
+    （`hierarchies` / `dimension_object_mapping`，均 `persistent: false` 无物理表；
+    后者已由 `materialization_registry` 覆盖），此前会拼出 `hierarchiess` 这类错误表名后查空表。
+  - 行为探针：`enum_type` / `enum_value` / `user` / `org` / `role` / `user_group` /
+    `service_module` 全部解析成功；`greeting` / `hierarchies` 抛 `MetadataError`。
+- 测试：
+  - `test_platform_gates_all.py` 两条 `table_name_fallback` 断言仍停在 B4 之前的级别
+    （漂移 = WARN、函数内匹配 = 静默），B4 升级后已红；本批按 B4 语义改写为 3 条：
+    漂移 ERROR / 函数内冗余 ERROR / 模块级常量登记后静默 —— **补齐 B4 遗漏的断言更新**。
+  - `test_audit_platform_routing.py`：`greeting` 是测试替身对象类型（未建模 BO），
+    为让用例继续只验证读路径路由，在 fixture 内钉住 `_object_type_to_table_name`；
+    另新增 1 条 fail-fast 用例（未知 object_type 抛 `MetadataError`）。
+  - 定向 5 文件：**126 用例 P=123 / F=3 / S=0**，3 条失败全为外部在途域
+    （`payroll_period_service` 内联时间、`benefit_eligibility_service` / `benefit_rate_service`
+    的 decimal / 数值解析副本），相关文件均由并行会话提交（HEAD 已存在），与本批改动无关。
+- 全量 `--strict` → 930 问题 / 264 ERROR（问题数上升来自并行会话在途文件；
+  ERROR 较 B4 收尾 274 降 10）。本批机制自检：`[errors]` ERROR 0、`[table_name_fallback]` 0。

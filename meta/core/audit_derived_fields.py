@@ -34,8 +34,6 @@ v1.4 抽取为 SSOT helper，未来 2 处实现应改为调用本模块。
 import logging
 from typing import Any, Dict, Iterable, List, Optional
 
-from meta.core.hierarchy_loader import get_table_map
-
 logger = logging.getLogger(__name__)
 
 
@@ -92,8 +90,20 @@ _AUDIT_DERIVE_ARCHIVE_SQL = (
 _SQL_PARAM_CHUNK = 500
 
 
+#: [P7-B5] 非 BO 片段别名：`user_group` 是审计装饰器仍在写入的历史 object_type
+#: （v072 已更名为 `org`），YAML 无同名 BO，MetadataResolver 无法解析。
+_OBJECT_TYPE_ALIASES = {'user_group': 'orgs'}
+
+
 def _object_type_to_table_name(object_type: str) -> str:
-    """[V007.52] object_type -> table_name 反查（SSOT）"""
+    """[V007.52][P7-B5] object_type -> table_name 反查（SSOT）
+
+    解析链收敛为：materialization_registry → MetadataResolver → 非 BO 别名 → fail。
+    [P7-B5] 删除退役别名（`role` / `enum_type` / `enum_value` / `user`）、
+    层级表派生（6 个层级表均已由 YAML `table_name` 覆盖）与朴素复数兜底
+    （`object_type + 's'`）：名字不是表名的派生规则，解析不到即抛
+    `MetadataError`，不再静默拼错表名后查空表。
+    """
     try:
         from meta.core.materialization_registry import get_registry
         entry = get_registry().get_by_object_type(object_type)
@@ -101,19 +111,15 @@ def _object_type_to_table_name(object_type: str) -> str:
             return entry['name']
     except Exception:
         pass
-    _fallback_map = {
-        'enum_type': 'enum_types',
-        'enum_value': 'enum_values',
-        'user': 'users',
-        'role': 'roles',
-        # [Spec 19 v072 rename] user_group → org
-        'user_group': 'orgs',
-        # [Rule Convergence M3 2026-11-07] 层级表名由 hierarchies.yaml 派生（FR-002）
-        **get_table_map(),
-    }
-    from meta.core.metadata_resolver import MetadataResolver
-    return (MetadataResolver.get_table_name(object_type)
-            or _fallback_map.get(object_type, object_type + 's'))
+    from meta.core.metadata_resolver import MetadataError, MetadataResolver
+    resolved = MetadataResolver.get_table_name(object_type)
+    if resolved:
+        return resolved
+    alias = _OBJECT_TYPE_ALIASES.get(object_type)
+    if alias:
+        return alias
+    raise MetadataError(
+        'object_type 无法解析为表名（未声明 table_name 且无别名）: {0}'.format(object_type))
 
 
 def _chunked(seq: List[Any], size: int):

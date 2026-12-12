@@ -201,7 +201,12 @@ class TestAuditDerivedReadRouting:
 
     @pytest.fixture(autouse=True)
     def pin_audit_derived_strategy(self, monkeypatch):
+        import meta.core.audit_derived_fields as adf
         import meta.core.materialization_registry as mr
+        # `greeting` 是测试替身对象类型（未建模 BO）；[P7-B5] 表名解析改为
+        # fail-fast 后钉住解析结果，让本组用例继续只验证读路径路由。
+        monkeypatch.setattr(
+            adf, "_object_type_to_table_name", lambda object_type: object_type + "s")
         monkeypatch.setattr(mr, "get_registry", lambda: _StubRegistry())
 
     def test_routing_on_reads_platform_db(self, app_ds, platform_installed, monkeypatch):
@@ -282,3 +287,12 @@ class TestAssociationAuditRouting:
 
         assert seen, "未触发审计查询"
         assert all(ds is platform_installed for ds in seen)
+
+
+def test_object_type_to_table_name_fails_fast_for_unknown_type():
+    """[P7-B5] 解析链不再猜表名：未建模 object_type 直接抛 MetadataError。"""
+    import meta.core.audit_derived_fields as adf
+    from meta.core.metadata_resolver import MetadataError
+
+    with pytest.raises(MetadataError):
+        adf._object_type_to_table_name("greeting")

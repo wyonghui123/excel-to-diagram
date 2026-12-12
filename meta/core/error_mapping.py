@@ -2,8 +2,9 @@
 """[P4-3 2026-11-23] 错误码 → HTTP 状态映射（spec-bo-generalization-p4 §5 G6）。
 
 问题：错误码散落在 30+ 服务里，新增错误码若忘记映射，API 层会静默回落 500。
-做法：映射表集中在本模块，platform_check 用 AST 扫描 `meta/services` 中出现的
-错误码，覆盖率不足 100% 直接报 ERROR（不是运行时才发现的 500）。
+做法：映射表集中在本模块，platform_check 用 AST 扫描 `meta/services` + `meta/api` +
+`meta/core`（[P7-B5] 扩面）中出现的错误码，覆盖率不足 100% 直接报 ERROR
+（不是运行时才发现的 500）。
 
 新增错误码的流程：先在服务里使用，再把它登记到本表并选定状态码。
 """
@@ -153,8 +154,12 @@ def collect_service_codes(services_dir: Path) -> Dict[str, List[str]]:
 
 
 def missing_codes(codes: Iterable[str]) -> Set[str]:
-    """返回未登记在映射表内的错误码集合（覆盖率检查用）。"""
-    return {code for code in codes if code not in KNOWN_HTTP_STATUS}
+    """返回未登记在映射表内的错误码集合（覆盖率检查用）。
+
+    [P7-B5] 空串不是错误码（DTO 的 `code=""` 占位、成功信封等），直接跳过，
+    避免把 `errors|<platform>|` 这种空键写进基线。
+    """
+    return {code for code in codes if code and code not in KNOWN_HTTP_STATUS}
 
 
 __all__ = [

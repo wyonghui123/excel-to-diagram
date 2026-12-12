@@ -72,6 +72,8 @@ POLICY_FIELDS = ('side_effect', 'confirmation', 'rate_limit', 'timeout_ms', 'exp
 MIGRATION_DIRS = ('migrations',)
 #: [P4-6] 业务服务目录（直写 SQL 盘点范围）
 SERVICE_DIRNAME = 'services'
+#: [P7-B5] 错误码覆盖率闸门的扫描根（相对 `meta/`）：服务层 + API 层 + 平台核心层
+ERROR_CODE_DIRS = ('services', 'api', 'core')
 #: 方法内出现这些调用即视为已走平台层，不再按「绕过平台层写入」处理
 AUDIT_AWARE_CALLS = frozenset({'apply_state', 'MetaRepository', 'AuditService'})
 #: 审计实现自身写 audit_logs，属平台层，不纳入盘点
@@ -834,11 +836,14 @@ def collect_taxonomy() -> List[Dict[str, str]]:
 
 
 def collect_error_codes() -> List[Dict[str, str]]:
-    """[P4-3 G6] 服务中出现的错误码必须在 error_mapping 内（覆盖率 100%）。"""
+    """[P4-3 G6][P7-B5] 错误码必须全覆盖：meta/services + meta/api + meta/core。"""
     from meta.core.error_mapping import collect_service_codes, missing_codes
 
-    services_dir = Path(__file__).resolve().parents[1] / 'services'
-    found = collect_service_codes(services_dir)
+    base = Path(__file__).resolve().parents[1]
+    found: Dict[str, List[str]] = {}
+    for sub in ERROR_CODE_DIRS:
+        for code, locations in collect_service_codes(base / sub).items():
+            found.setdefault(code, []).extend(locations)
     issues: List[Dict[str, str]] = []
     for code in sorted(missing_codes(found)):
         locations = ', '.join(found[code][:2])
