@@ -17,7 +17,7 @@ import yaml
 
 pytestmark = pytest.mark.unit
 
-_ROOT = Path(__file__).resolve().parents[3]
+_ROOT = Path(__file__).resolve().parents[4]
 _SCHEMA_DIR = _ROOT / 'meta' / 'schemas'
 
 from meta.core.models import registry

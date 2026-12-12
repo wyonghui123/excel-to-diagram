@@ -38,7 +38,7 @@ from meta.services.sales_order_guard_service import (
 # 并发 conftest 的 raw SQL 守卫: DML 以参数形式表达 (factories 白名单内)
 from meta.tests.factories._raw_sql_bridge import insert, update
 
-_MIGRATION = (Path(__file__).resolve().parents[2]
+_MIGRATION = (Path(__file__).resolve().parents[3]
               / 'migrations' / 'v143__item_order_quantity_rules.py')
 
 
@@ -808,7 +808,7 @@ class TestProjectTaskLink:
 #     · YAML 能被真实解析器 parse_rule 解析为 MetaStateTransition
 # ============================================================================
 
-SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schemas" / "sales_order_line.yaml"
+SCHEMA_PATH = Path(__file__).resolve().parents[3] / "schemas" / "sales_order_line.yaml"
 
 # 设计口径：3 条合法单向边
 EXPECTED_EDGES = {

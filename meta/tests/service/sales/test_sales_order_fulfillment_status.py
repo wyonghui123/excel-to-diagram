@@ -40,7 +40,7 @@ from meta.services.sales_order_guard_service import (
 )
 from meta.tests.shared.db_schema import create_audit_logs
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+REPO_ROOT = Path(__file__).resolve().parents[4]
 
 
 # ---------------- 内存库 ----------------

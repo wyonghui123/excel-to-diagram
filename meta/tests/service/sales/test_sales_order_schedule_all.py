@@ -576,7 +576,7 @@ def test_same_line_delivery_billing_service_all_enabled():
 #   故 net_amount 即「折后行净额」，billing_amount 不应再单独加减两调整列。
 # ============================================================================
 
-_SCHEMA_PATH = Path(__file__).resolve().parents[2] / 'schemas' / 'sales_order_schedule.yaml'
+_SCHEMA_PATH = Path(__file__).resolve().parents[3] / 'schemas' / 'sales_order_schedule.yaml'
 _DOUBLE_COUNT_FIELDS = ('header_discount_amount', 'header_surcharge_amount')
 
 
