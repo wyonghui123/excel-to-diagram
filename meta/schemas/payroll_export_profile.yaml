@@ -1,0 +1,421 @@
+# ============================================
+# 导出方案（payroll_export_profile）— HCM Phase B1
+# 依据: docs/specs/spec-hcm-payroll-b1-2026-12-12.md §2.5 / §3（payroll_export_profile_service）
+# 定位: 目标系统列映射 + 目标系统 + 缺省币种 + 文件格式 + 小数位。
+#
+# 口径:
+#   · column_mapping_json 的源字段白名单不手写：由报文 DTO 键集合
+#     （attendance_payroll_export_service.LINE_DTO_KEYS）派生，服务只做「键 ∈ DTO 键」校验。
+#   · 币种只做声明与同批一致性校验（PAYROLL_BATCH_MULTI_CURRENCY），不做换算。
+#   · 小数位只在导出渲染层生效，不回写明细。
+#   · 本 BO 不承载税额 / 社保计算参数（属薪税引擎，非 B1 范围）。
+# ============================================
+
+id: payroll_export_profile
+name: 薪资导出方案
+table_name: payroll_export_profiles
+description: 薪资导出方案（目标系统列映射、缺省币种、文件格式与小数位）
+display_name_field: code
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 薪资导出方案
+  category: master_data
+  aliases:
+    - 薪资导出方案
+    - 导出方案
+    - payroll export profile
+  display_name_field: code
+
+deletion_policy:
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 方案编码
+    type: string
+    db_column: code
+    required: true
+    max_length: 40
+    description: 导出方案编码（租户内唯一）
+    semantics:
+      meaning: 导出方案编码
+      business_key: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: name
+    name: 方案名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 120
+    description: 导出方案显示名称
+    semantics:
+      meaning: 导出方案显示名称
+      display_name: true
+      data_category: text
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: target_system
+    name: 目标系统
+    type: string
+    db_column: target_system
+    required: true
+    max_length: 32
+    default: GENERIC_CSV
+    description: 目标薪资系统（只影响列映射预设，不改变报文结构）
+    enum_values:
+      - value: GENERIC_CSV
+        label: 通用 CSV
+        color: default
+        is_initial: true
+      - value: SAP_HCM
+        label: SAP HCM
+        color: info
+      - value: WORKDAY
+        label: Workday
+        color: processing
+      - value: YONYOU
+        label: 用友
+        color: warning
+      - value: KINGDEE
+        label: 金蝶
+        color: success
+    value_help:
+      source:
+        type: enum
+        enum_type_id: payroll_target_system
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 目标薪资系统
+      filterable: true
+      filter_type: enum
+      filter_label: 目标系统
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: currency_id
+    name: 缺省币种
+    type: integer
+    db_column: currency_id
+    nullable: true
+    description: 方案级缺省币种；优先级：员工薪资关系 > 方案 > 常量 CNY（不换算）
+    semantics:
+      meaning: 缺省币种引用
+      display:
+        type: association
+        target_type: currency
+        display_field: code
+    value_help:
+      source:
+        type: bo
+        target_bo: currency
+        value_field: id
+        display_field: code
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 币种编码
+            width: 120
+          - field: name
+            label: 币种名称
+            width: 160
+    ui:
+      widget: select
+      relation: currency
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: file_format
+    name: 文件格式
+    type: string
+    db_column: file_format
+    required: true
+    max_length: 16
+    default: CSV
+    description: 导出文件格式
+    enum_values:
+      - value: CSV
+        label: CSV
+        color: default
+        is_initial: true
+      - value: XLSX
+        label: Excel
+        color: success
+      - value: JSON
+        label: JSON
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: payroll_export_file_format
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 导出文件格式
+      filterable: true
+      filter_type: enum
+      filter_label: 文件格式
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 导出规则
+      fieldGroupPosition: 50
+
+  - id: column_mapping_json
+    name: 列映射
+    type: json
+    db_column: column_mapping_json
+    required: true
+    description: 目标列 → 报文明细字段的映射数组；源字段必须在 DTO 键集合内
+    semantics:
+      meaning: 目标列与报文明细字段的映射
+      json_contract:
+        type: array
+        min_items: 1
+        items:
+          type: object
+          properties:
+            target_column:
+              type: string
+            source_field:
+              type: string
+    ui:
+      widget: json_editor
+      fieldGroup: 导出规则
+      fieldGroupPosition: 60
+
+  - id: quantity_decimal_places
+    name: 数量小数位
+    type: integer
+    db_column: quantity_decimal_places
+    required: true
+    default: 4
+    min: 0
+    max: 6
+    description: 导出时数量保留小数位（只在渲染层舍入）
+    semantics:
+      meaning: 数量小数位
+    ui:
+      widget: input_number
+      fieldGroup: 导出规则
+      fieldGroupPosition: 70
+
+  - id: amount_decimal_places
+    name: 金额小数位
+    type: integer
+    db_column: amount_decimal_places
+    required: true
+    default: 2
+    min: 0
+    max: 6
+    description: 导出时金额保留小数位（只在渲染层舍入）
+    semantics:
+      meaning: 金额小数位
+    ui:
+      widget: input_number
+      fieldGroup: 导出规则
+      fieldGroupPosition: 80
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: ACTIVE
+    description: 方案状态（停用后不可被新批次选用）
+    enum_values:
+      - value: ACTIVE
+        label: 启用
+        color: success
+        is_initial: true
+      - value: INACTIVE
+        label: 停用
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: active_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 方案状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 90
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: ux_payroll_export_profile_code
+  - fields: [status]
+    name: idx_payroll_export_profile_status
+  - fields: [target_system]
+    name: idx_payroll_export_profile_target
+
+relations:
+  - id: payroll_export_profile_to_currency
+    name: 缺省币种
+    type: reference
+    target: currency
+    source_field: currency_id
+    target_field: id
+    cardinality: N:1
+    description: 币种引用（可空；真外键）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 薪资导出方案
+    columns:
+      - field: code
+        width: 160
+        sortable: true
+      - field: name
+        width: 180
+      - field: target_system
+        width: 130
+        filterable: true
+        filter_type: select
+      - field: file_format
+        width: 110
+      - field: currency_id
+        width: 120
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [code, name]
+    actions:
+      - id: create
+        label: 新建导出方案
+        icon: plus
+        type: primary
+        permission: payroll_export_profile:create
+    defaultSort:
+      field: code
+      order: asc
+  form:
+    title: 薪资导出方案
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [target_system, currency_id]
+          - fields: [file_format, status]
+      - title: 导出规则
+        columns:
+          - fields: [quantity_decimal_places, amount_decimal_places]
+          - fields: [column_mapping_json]
+  detail:
+    layout: tabs
+    title: 薪资导出方案详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, target_system, currency_id, file_format, status]
+      - id: mapping
+        label: 导出规则
+        type: fields
+        fields: [quantity_decimal_places, amount_decimal_places, column_mapping_json]
+
+category_config:
+  create_permission: payroll_export_profile:create
+  update_permission: payroll_export_profile:update
+  delete_permission: payroll_export_profile:delete
+  owner_auto_permission: false

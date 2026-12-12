@@ -12,8 +12,8 @@
 #     阈值口径 = 参保城市月最低工资（换算为小时）> 平台参数 attendance_piece_min_hourly_wage。
 #   · 不在本 BO 做计税 / 社保计算（K8 / Q7 非目标）。
 #
-# 延后字段: payroll_export_profile_id（导出方案引用）随 T5 `payroll_export_profiles`
-#           建表后再补列（ALTER TABLE），避免向未建表对象声明外键。
+# 延后字段: T5 已补 payroll_export_profile_id（引用 payroll_export_profiles，可空）；
+#           批次未指定方案时为空，导出时回落批次级默认方案。
 # ============================================
 
 id: employee_payroll_profile
@@ -316,6 +316,51 @@ fields:
       fieldGroup: 参保与账户
       fieldGroupPosition: 70
 
+  - id: payroll_export_profile_id
+    name: 导出方案
+    type: integer
+    db_column: payroll_export_profile_id
+    nullable: true
+    description: 该员工适用的导出方案；空 = 批次级默认（B1-T5 补齐）
+    semantics:
+      meaning: 导出方案引用
+      filterable: true
+      filter_type: value_help
+      filter_label: 导出方案
+      filter_scope: local
+      display:
+        type: association
+        target_type: payroll_export_profile
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: payroll_export_profile
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: false
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 方案编码
+            width: 140
+          - field: name
+            label: 方案名称
+            width: 180
+    ui:
+      widget: select
+      relation: payroll_export_profile
+      clearable: true
+      fieldGroup: 参保与账户
+      fieldGroupPosition: 75
+
   - id: bank_account_id
     name: 发薪账户
     type: integer
@@ -509,6 +554,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 参保城市引用（可空；真外键）
+  - id: employee_payroll_profile_to_payroll_export_profile
+    name: 导出方案
+    type: reference
+    target: payroll_export_profile
+    source_field: payroll_export_profile_id
+    target_field: id
+    cardinality: N:1
+    description: 员工适用导出方案引用（可空；真外键）
   - id: employee_payroll_profile_to_bank_account
     name: 发薪账户
     type: reference
@@ -589,7 +642,8 @@ ui_view_config:
           - fields: [base_amount, hourly_rate]
       - title: 参保与账户
         columns:
-          - fields: [social_insurance_city_id, bank_account_id]
+          - fields: [social_insurance_city_id, payroll_export_profile_id]
+          - fields: [bank_account_id]
       - title: 状态
         columns:
           - fields: [status, change_reason]
@@ -608,7 +662,7 @@ ui_view_config:
       - id: si
         label: 参保与账户
         type: fields
-        fields: [social_insurance_city_id, bank_account_id]
+        fields: [social_insurance_city_id, payroll_export_profile_id, bank_account_id]
       - id: status
         label: 状态
         type: fields

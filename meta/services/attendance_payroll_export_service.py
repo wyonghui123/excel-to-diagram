@@ -71,6 +71,13 @@ ITEM_CODES = frozenset((
 #: 报文固定币种（B1 只对接人民币口径）
 PAYROLL_EXPORT_CURRENCY = 'CNY'
 
+#: 报文明细 DTO 的键集合（唯一定义处）：逐行组装与导出方案列映射白名单都由此派生，
+#: 新增明细字段只改这里（禁止在导出方案侧另写白名单）。
+LINE_DTO_KEYS = (
+    'employee_id', 'employee_no', 'employee_name', 'item_code', 'quantity',
+    'unit', 'amount', 'source_type', 'source_id',
+)
+
 # 批次状态
 BATCH_DRAFT = 'DRAFT'
 BATCH_READY = 'READY'
@@ -496,17 +503,12 @@ def build_payroll_export_payload(conn: sqlite3.Connection, tenant_id: int,
         (tenant_id, batch_id),
     ).fetchall()
 
-    lines = [{
-        'employee_id': int(r[0]),
-        'employee_no': r[1],
-        'employee_name': r[2],
-        'item_code': r[3],
-        'quantity': _to_number(r[4]),
-        'unit': r[5],
-        'amount': _to_number(r[6]),
-        'source_type': r[7],
-        'source_id': r[8],
-    } for r in rows]
+    lines = []
+    for r in rows:
+        raw = (int(r[0]), r[1], r[2], r[3], _to_number(r[4]), r[5],
+               _to_number(r[6]), r[7], r[8])
+        # 键集合唯一来源 = LINE_DTO_KEYS（导出方案列映射白名单同源派生）
+        lines.append(dict(zip(LINE_DTO_KEYS, raw)))
 
     return {
         'header': {

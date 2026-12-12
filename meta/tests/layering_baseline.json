@@ -1986,6 +1986,12 @@
         "owner": "hcm",
         "since": "2026-12-12"
       },
+      "payroll_export_profile": {
+        "domain": "D10",
+        "layer": "L1",
+        "owner": "hcm",
+        "since": "2026-12-12"
+      },
       "payroll_period": {
         "domain": "D10",
         "layer": "L1",

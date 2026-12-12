@@ -3249,6 +3249,7 @@ CREATE TABLE IF NOT EXISTS employee_payroll_profiles (
     base_amount REAL,
     hourly_rate REAL,
     social_insurance_city_id INTEGER,
+    payroll_export_profile_id INTEGER,
     bank_account_id INTEGER,
     effective_from DATETIME NOT NULL,
     effective_to DATETIME,
@@ -3262,6 +3263,7 @@ CREATE TABLE IF NOT EXISTS employee_payroll_profiles (
     FOREIGN KEY (employment_id) REFERENCES employment(id),
     FOREIGN KEY (currency_id) REFERENCES currencies(id),
     FOREIGN KEY (social_insurance_city_id) REFERENCES social_insurance_cities(id),
+    FOREIGN KEY (payroll_export_profile_id) REFERENCES payroll_export_profiles(id),
     FOREIGN KEY (bank_account_id) REFERENCES person_bank_accounts(id)
 )
 
@@ -5747,6 +5749,27 @@ CREATE TABLE IF NOT EXISTS payment_term_lines (
     description TEXT,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (payment_term_id) REFERENCES payment_terms(id)
+)
+
+-- 薪资导出方案: 薪资导出方案（目标系统列映射、缺省币种、文件格式与小数位）
+CREATE TABLE IF NOT EXISTS payroll_export_profiles (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    target_system VARCHAR(32) NOT NULL DEFAULT 'GENERIC_CSV' CHECK (target_system IN ('GENERIC_CSV', 'SAP_HCM', 'WORKDAY', 'YONYOU', 'KINGDEE')),
+    currency_id INTEGER,
+    file_format VARCHAR(16) NOT NULL DEFAULT 'CSV' CHECK (file_format IN ('CSV', 'XLSX', 'JSON')),
+    column_mapping_json TEXT NOT NULL,
+    quantity_decimal_places INTEGER NOT NULL DEFAULT 4,
+    amount_decimal_places INTEGER NOT NULL DEFAULT 2,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id)
 )
 
 -- 工资项: 工资项字典（外部系统外码 + 考勤输入项映射 + 金额口径分类）
@@ -12133,6 +12156,7 @@ CREATE INDEX IF NOT EXISTS idx_employee_payroll_profiles_employee_id ON employee
 CREATE INDEX IF NOT EXISTS idx_employee_payroll_profiles_employment_id ON employee_payroll_profiles(employment_id)
 CREATE INDEX IF NOT EXISTS idx_employee_payroll_profiles_currency_id ON employee_payroll_profiles(currency_id)
 CREATE INDEX IF NOT EXISTS idx_employee_payroll_profiles_social_insurance_city_id ON employee_payroll_profiles(social_insurance_city_id)
+CREATE INDEX IF NOT EXISTS idx_employee_payroll_profiles_payroll_export_profile_id ON employee_payroll_profiles(payroll_export_profile_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_employee_payroll_profile_employee_from ON employee_payroll_profiles(tenant_id, employee_id, effective_from)
 CREATE INDEX IF NOT EXISTS idx_employee_payroll_profile_employee ON employee_payroll_profiles(employee_id, effective_from, effective_to)
 CREATE INDEX IF NOT EXISTS idx_employee_payroll_profile_status ON employee_payroll_profiles(status)
@@ -12934,6 +12958,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_payment_terms_uid ON payment_terms(uid)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_term_line_seq ON payment_term_lines(tenant_id, payment_term_id, seq)
 CREATE INDEX IF NOT EXISTS idx_payment_term_line_term ON payment_term_lines(payment_term_id)
 CREATE INDEX IF NOT EXISTS idx_payment_term_lines_tenant ON payment_term_lines(tenant_id)
+
+-- Indexes for 薪资导出方案
+CREATE INDEX IF NOT EXISTS idx_payroll_export_profiles_currency_id ON payroll_export_profiles(currency_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_export_profile_code ON payroll_export_profiles(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_payroll_export_profile_status ON payroll_export_profiles(status)
+CREATE INDEX IF NOT EXISTS idx_payroll_export_profile_target ON payroll_export_profiles(target_system)
+CREATE INDEX IF NOT EXISTS idx_payroll_export_profiles_name ON payroll_export_profiles(name)
+CREATE INDEX IF NOT EXISTS idx_payroll_export_profiles_tenant ON payroll_export_profiles(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_export_profiles_uid ON payroll_export_profiles(uid)
 
 -- Indexes for 工资项
 CREATE UNIQUE INDEX IF NOT EXISTS ux_payroll_item_code ON payroll_items(tenant_id, code)
