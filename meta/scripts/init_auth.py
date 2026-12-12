@@ -32,8 +32,8 @@ SEED_ROLES = (
 )
 
 
-def get_db():
-    conn = sqlite3.connect(DB_PATH)
+def get_db(db_path=None):
+    conn = sqlite3.connect(db_path or DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
@@ -303,9 +303,11 @@ def add_is_active_to_roles(conn):
 #     conn.commit()
 
 
-def init_auth_system():
-    print(f"Initializing auth system with DB: {DB_PATH}")
-    conn = get_db()
+def init_auth_system(db_path=None):
+    # db_path 显式优先：create_app(db_path=...) 的隔离实例/测试不得写回仓库主库
+    db_path = db_path or DB_PATH
+    print(f"Initializing auth system with DB: {db_path}")
+    conn = get_db(db_path)
     try:
         create_tables(conn)
         seed_roles(conn)

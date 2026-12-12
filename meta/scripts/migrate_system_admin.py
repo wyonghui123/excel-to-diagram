@@ -33,8 +33,8 @@ except ImportError:
     )
 
 
-def get_db():
-    conn = sqlite3.connect(DB_PATH)
+def get_db(db_path=None):
+    conn = sqlite3.connect(db_path or DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
@@ -209,17 +209,19 @@ def verify_migration(conn):
         print(f"  所属用户组: {', '.join([g['name'] for g in groups])}")
 
 
-def run_migration():
+def run_migration(db_path=None):
     """执行迁移"""
+    # db_path 显式优先：create_app(db_path=...) 的隔离实例/测试不得写回仓库主库
+    db_path = db_path or DB_PATH
     print(f"开始系统管理员迁移...")
-    print(f"数据库路径: {DB_PATH}")
-    
-    if not os.path.exists(DB_PATH):
-        print(f"错误: 数据库文件不存在: {DB_PATH}")
+    print(f"数据库路径: {db_path}")
+
+    if not os.path.exists(db_path):
+        print(f"错误: 数据库文件不存在: {db_path}")
         print("请先运行 init_auth.py 初始化数据库")
         return False
-    
-    conn = get_db()
+
+    conn = get_db(db_path)
     try:
         create_group_roles_table(conn)
         group_id = create_system_admin_group(conn)

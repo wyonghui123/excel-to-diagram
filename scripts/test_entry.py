@@ -785,6 +785,28 @@ def _check_source_db_schema(src: Path) -> None:
           f'python -m meta.core.migration_runner --db-path {src}')
 
 
+def _is_usable_source(src: Path) -> bool:
+    """源库是否值得做快照。
+
+    干净检出（新 worktree / CI）首跑时，仓库内并不存在 meta/architecture.db；
+    但导入期初始化会 connect 出 0 表空文件（个别测试 hook 还会往里写孤立视图）。
+    若下一轮把这个空壳当快照源，base_test.db 只剩 schema、没有 seed 数据，
+    用例会因为缺菜单/管理员等数据大面积变红——比"没有快照"更糟。
+    """
+    import sqlite3
+
+    try:
+        conn = sqlite3.connect(f'file:{src.as_posix()}?mode=ro', uri=True, timeout=10)
+        try:
+            count = conn.execute(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()[0]
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return False
+    return count >= 20  # 真实开发库约 476 张表；阈值只用于排除空壳
+
+
 def _prepare_shared_db(cmd: list):
     """生成 base_test.db 快照并返回路径；外部已指定库时返回 None。
 
@@ -800,6 +822,10 @@ def _prepare_shared_db(cmd: list):
 
     src = PROJECT_ROOT / 'meta' / 'architecture.db'
     if not src.exists():
+        return None
+    if not _is_usable_source(src):
+        print(f'[TEST-DB] 源库 {src} 是空壳库（几乎无业务表），跳过快照；'
+              '请提供真实开发库，或用 SQLITE_DB_PATH 指定库')
         return None
 
     _check_source_db_schema(src)

@@ -863,9 +863,22 @@ def _ensure_audit_union_view():
     db_path = (os.environ.get('TEST_DB_PATH')
                or os.environ.get('SQLITE_DB_PATH')
                or str(Path(__file__).parent.parent / "architecture.db"))
+    # 库文件不存在时直接返回：sqlite3.connect 会凭空造出空库并留下一个孤立视图，
+    # 干净检出首跑会因此在仓库内生成假的 meta/architecture.db，
+    # 下一次运行又会把该空库当成快照源（base_test.db）。
+    if not os.path.exists(db_path):
+        return
     try:
         conn = sqlite3.connect(db_path, timeout=5)
         try:
+            has_logs = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='audit_logs'"
+            ).fetchone()
+            if not has_logs:
+                # 空壳库（其它初始化路径 connect 出来的 0 表文件）：此时建视图会得到
+                # 依赖缺失表的坏视图，之后任何 DDL 都会触发
+                # "no such table: main.audit_logs"，把这些失败留给迁移/建库流程处理。
+                return
             conn.execute(
                 "CREATE VIEW IF NOT EXISTS v_audit_all AS SELECT * FROM audit_logs"
             )

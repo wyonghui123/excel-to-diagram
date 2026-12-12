@@ -478,9 +478,11 @@ def create_app(db_path=None):
     view_config_service.invalidate_cache()
 
     if db_path is None:
-        db_path = os.environ.get('SQLITE_DB_PATH')
-    if db_path is None:
-        db_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'architecture.db')
+        # 单一解析入口（SQLITE_DB_PATH > ARCH_DB_PATH > 仓库内），与 init_menu_permissions
+        # 等处保持一致；此前这里硬编码仓库路径，显式传 db_path 的调用方（隔离实例 / 测试）
+        # 会在 menu 初始化时又写回仓库主库。
+        from meta.core.db_path import get_meta_db_path
+        db_path = get_meta_db_path()
 
     _preflight_db_check(db_path)
     _preflight_db_integrity_check(db_path)  # Fix 2026-06-05: 清理 _bak_* 残留
@@ -531,9 +533,9 @@ def create_app(db_path=None):
     init_manage_services(data_source)
     init_auth_services(data_source)
     from meta.scripts.init_auth import init_auth_system
-    init_auth_system()
+    init_auth_system(db_path)
     from meta.scripts.migrate_system_admin import run_migration
-    run_migration()
+    run_migration(db_path)
     init_user_services(data_source)
     init_permission_set_services(data_source)
     init_data_perm_services(data_source)
@@ -664,10 +666,9 @@ def create_app(db_path=None):
 
     menu_auto_generator.persist_to_db(data_source)
 
-    # 与主链路同一解析入口（SQLITE_DB_PATH > ARCH_DB_PATH > 仓库内）——
-    # 此前只认 ARCH_DB_PATH, 设 SQLITE_DB_PATH 的隔离实例仍会写回仓库内主库
-    from meta.core.db_path import get_meta_db_path
-    init_menu_permissions(get_meta_db_path())
+    # 用 create_app 已解析出的 db_path（显式参数优先），不要再次从 env 独立解析：
+    # 隔离实例/测试显式传 db_path 却没设 SQLITE_DB_PATH 时，会去初始化仓库主库。
+    init_menu_permissions(db_path)
 
     # [roadmap v1.32.0 §6.2.4] 任务菜单与 task blueprint 同门：
     # 禁用时不写种子 ⇒ 前端侧栏无数据（menus 表无该 menu_code）。
