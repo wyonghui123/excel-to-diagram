@@ -20,7 +20,7 @@ import sqlite3
 import time
 import contextlib
 from pathlib import Path
-from datetime import datetime
+from datetime import date, datetime
 
 import pytest
 
@@ -1771,12 +1771,41 @@ def _quarantine_map():
     return _QUARANTINE_MAP
 
 
+def _quarantine_expired(entries, today=None):
+    """返回已过隔离期的条目 [(expires_at, nodeid, owner)]。
+
+    清单条目必须带 owner + expires_at：隔离不是永久静音，到期由 lint_tests.py 阻断
+    并在每轮收集期打印，避免「红点被藏起来直到没人记得」。
+    """
+    today = today or date.today()
+    expired = []
+    for nodeid, entry in entries.items():
+        raw = str(entry.get('expires_at') or '')
+        if not raw:
+            continue
+        try:
+            if date.fromisoformat(raw) < today:
+                expired.append((raw, nodeid, entry.get('owner') or 'unassigned'))
+        except ValueError:
+            expired.append((raw, nodeid, entry.get('owner') or 'unassigned'))
+    return sorted(expired)
+
+
 def _apply_quarantine(config, items):
     global _QUARANTINE_ONLY
     entries = _quarantine_map()
     if not entries:
         return
     _QUARANTINE_ONLY = bool(config.getoption('quarantine'))
+    # 隔离期到点必须处理：修复后删除条目，或重新登记原因与新期限（不要只续期）
+    expired = _quarantine_expired(entries)
+    if expired and not hasattr(config, 'workerinput'):
+        print('[QUARANTINE-EXPIRED] %d 条已过隔离期，必须修复或重新登记（owner/expires_at）:'
+              % len(expired))
+        for expires, nodeid, owner in expired[:5]:
+            print('  - [%s] %s  (owner=%s)' % (expires, nodeid, owner))
+        if len(expired) > 5:
+            print('  ... 其余 %d 条见 meta/tests/quarantine.json' % (len(expired) - 5))
     if _QUARANTINE_ONLY:
         items[:] = [i for i in items if i.nodeid in entries]
         print(f'[QUARANTINE] 只跑清单内 {len(items)} 条已知失败用例')

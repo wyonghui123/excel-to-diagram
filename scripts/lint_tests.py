@@ -13,6 +13,15 @@
                       factories/_raw_sql_bridge，会绕过 raw-SQL 守卫（P1-8）
 - sleep               非注释的 time.sleep 忙等（P1-7，应改用轮询 helper）
 
+新增用例规范（[TEST-EFF P1]，默认开启，改的是「新写用例的默认姿势」）：
+- skip-without-reason      skip 未写 reason（无法区分环境缺省与逃避）
+- assert-return-only       test_* 用 return 返回结果，pytest 丢弃返回值 = 没断言
+- data-volume-fixture      用例内 range>=500 / page_size>=1000（慢且不增信息量）
+- template-header-literal  断言里写死 3 个以上中文字面量表头（模板演进即假失败/假绿）
+- quarantine-entry-incomplete / quarantine-expired
+                       meta/tests/quarantine.json 每条必须有 owner + expires_at，
+                       过期即 high（债务必须有主、有期限）
+
 `--strict` 追加（噪音较大，默认关闭）：
 - missing-marker      缺 pytestmark
 - no-assert           test_* 内既无 assert 也无断言 helper 调用
@@ -37,7 +46,7 @@ import json
 import re
 import sys
 from collections import defaultdict
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -55,6 +64,11 @@ SQL_METHODS = {
     "query", "execute_query", "raw",
 }
 VERSION_ID_RE = re.compile(r"\bversion_id\s*=\s*1(?!\d)")
+# [TEST-EFF P1] 数据量与模板表头的判定阈值 / 中文字面量
+DATA_RANGE_LIMIT = 500
+DATA_PAGE_SIZE_LIMIT = 1000
+CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+QUARANTINE_FILE = REPO_ROOT / "meta" / "tests" / "quarantine.json"
 
 SEVERITY_RANK = {"high": 3, "medium": 2, "low": 1, "info": 0}
 
@@ -67,6 +81,12 @@ CHECKS = {
     "inline-sql": ("high", "内联 DML 绕过 raw-SQL 守卫，DB 隔离会静默失效"),
     "inline-ddl": ("info", "内联 DDL 建临时表（raw-SQL 守卫不拦，仅提示）"),
     "sleep": ("medium", "sleep 忙等，慢机器上会假失败"),
+    "data-volume-fixture": ("high", "测试里造大体积数据（range>=500 / page_size>=1000），慢且不增加信息量"),
+    "skip-without-reason": ("medium", "skip 没写 reason，后人无法判断是环境缺省还是逃避"),
+    "assert-return-only": ("medium", "test_* 用 return 返回结果，pytest 不校验返回值，等于没断言"),
+    "template-header-literal": ("low", "模板表头写死字面量，模板演进后要么假失败要么假绿"),
+    "quarantine-entry-incomplete": ("medium", "quarantine 条目缺 nodeid/category/reason/owner/expires_at，债务无人认领"),
+    "quarantine-expired": ("high", "quarantine 条目已过隔离期，必须修复、重新登记或删除"),
     "missing-marker": ("low", "缺 pytestmark，无法按层筛选"),
     "no-assert": ("medium", "test_* 内没有任何断言"),
     "direct-create-app": ("low", "自行 create_app() 绕过共享工厂/预热"),
@@ -221,6 +241,142 @@ def collect_files(root, include_conftest=False):
             if "__pycache__" not in path.parts:
                 files.append(path)
     return files
+
+
+def _walk_own(node):
+    """遍历用例自身的语句树，不进入嵌套函数/lambda（那是 helper，不是本用例的断言面）。"""
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            continue
+        yield child
+        yield from _walk_own(child)
+
+
+def _const_int(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, int) \
+            and not isinstance(node.value, bool):
+        return node.value
+    return None
+
+
+def _skip_findings(tree):
+    """skip 未写 reason 的行号：`pytest.skip()` 无消息、`mark.skip/skipif` 无 reason 参数。"""
+    lines = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            # 无参装饰器写法 @pytest.mark.skip（不是 Call，单独判一次）
+            for decorator in node.decorator_list:
+                if isinstance(decorator, ast.Attribute) \
+                        and _dotted(decorator).rsplit(".", 1)[-1] in ("skip", "skipif"):
+                    lines.append(decorator.lineno)
+            continue
+        if not isinstance(node, ast.Call):
+            continue
+        last = _dotted(node.func).rsplit(".", 1)[-1]
+        if last not in ("skip", "skipif"):
+            continue
+        if "reason" in {kw.arg for kw in node.keywords}:
+            continue
+        if last == "skip" and any(
+            isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+            and arg.value.strip() for arg in node.args
+        ):
+            continue  # pytest.skip('原因') 已写明原因
+        lines.append(node.lineno)
+    return lines
+
+
+def _large_data_calls(test_node):
+    """用例内的大数据量调用：range(>=500) / page_size|limit>=1000。"""
+    hits = []
+    for node in _walk_own(test_node):
+        if not isinstance(node, ast.Call):
+            continue
+        if _dotted(node.func).rsplit(".", 1)[-1] == "range":
+            values = [_const_int(arg) for arg in node.args]
+            biggest = max((v for v in values if v is not None), default=None)
+            if biggest is not None and biggest >= DATA_RANGE_LIMIT:
+                hits.append((node.lineno, f"range({biggest})"))
+        for kw in node.keywords:
+            if kw.arg not in ("page_size", "limit", "pageSize"):
+                continue
+            value = _const_int(kw.value)
+            if value is not None and value >= DATA_PAGE_SIZE_LIMIT:
+                hits.append((node.lineno, f"{kw.arg}={value}"))
+    return hits
+
+
+def _return_values(test_node):
+    """用例内 `return <非 None>` 的行号（pytest 丢弃返回值，断言等于没写）。"""
+    lines = []
+    for node in _walk_own(test_node):
+        if not isinstance(node, ast.Return) or node.value is None:
+            continue
+        if isinstance(node.value, ast.Constant) and node.value.value is None:
+            continue
+        lines.append(node.lineno)
+    return lines
+
+
+def _cjk_header_literals(tree):
+    """断言里与 3 个以上中文字面量列表比较的行号（模板表头写死）。"""
+    hits = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Assert):
+            continue
+        for sub in ast.walk(node.test):
+            if not isinstance(sub, ast.Compare):
+                continue
+            for comparator in sub.comparators:
+                if not isinstance(comparator, (ast.List, ast.Tuple)):
+                    continue
+                strings = [
+                    elt.value for elt in comparator.elts
+                    if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+                ]
+                cjk = [s for s in strings if CJK_RE.search(s)]
+                if len(strings) >= 3 and len(cjk) >= 2:
+                    hits.append((sub.lineno, strings[:4]))
+    return hits
+
+
+def scan_quarantine(path):
+    """校验 quarantine 清单条目：字段齐全 + 未过期（债务必须有主、有期限）。"""
+    findings = []
+    rel = path.relative_to(REPO_ROOT).as_posix()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return [Finding(rel, 0, "quarantine-entry-incomplete", f"清单不可读/非合法 JSON: {exc}")]
+    entries = data.get("entries") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        return [Finding(rel, 0, "quarantine-entry-incomplete", "缺少 entries 列表")]
+    today = date.today()
+    for entry in entries:
+        nodeid = entry.get("nodeid") or "<无 nodeid>"
+        missing = [key for key in ("nodeid", "category", "reason", "owner", "expires_at")
+                   if not entry.get(key)]
+        if missing:
+            findings.append(Finding(
+                rel, 0, "quarantine-entry-incomplete",
+                f"{nodeid}: 缺 {', '.join(missing)}（owner 写负责的 Agent/人，"
+                "expires_at 写 YYYY-MM-DD）"))
+        expires = str(entry.get("expires_at") or "")
+        if not expires:
+            continue
+        try:
+            expired_on = date.fromisoformat(expires)
+        except ValueError:
+            findings.append(Finding(
+                rel, 0, "quarantine-entry-incomplete",
+                f"{nodeid}: expires_at={expires} 非法，用 YYYY-MM-DD"))
+            continue
+        if expired_on < today:
+            findings.append(Finding(
+                rel, 0, "quarantine-expired",
+                f"{nodeid}: 已于 {expires} 到期（owner={entry.get('owner')}）——"
+                "修复后删除条目 / 重新登记新期限，不要续期了事"))
+    return findings
 
 
 def scan(files, strict=False):
@@ -386,6 +542,32 @@ def scan(files, strict=False):
                 rel, node.lineno, "class-not-test",
                 f"{node.name} 含 {len(methods)} 个 test_*，类名不以 Test 开头 → 永不收集"))
 
+        # ── [TEST-EFF P1] 新用例高频偏离：跳过无原因 / 只 return 不断言 / 大数据量 / 表头写死
+        for lineno in _skip_findings(tree):
+            findings.append(Finding(
+                rel, lineno, "skip-without-reason",
+                "skip 缺 reason：写清是缺环境、已知缺陷还是待实现，"
+                "否则后人无法区分「环境缺省」与「逃避」"))
+
+        allow_data_volume = "ALLOW_DATA_VOLUME" in text or "performance" in path.parts
+        for test_node in all_test_defs:
+            if not allow_data_volume:
+                for lineno, what in _large_data_calls(test_node):
+                    findings.append(Finding(
+                        rel, lineno, "data-volume-fixture",
+                        f"{test_node.name} 内 {what}：分页/枚举/列级行为与行数无关，"
+                        "用最小必要数据；确需压测在文件头加 ALLOW_DATA_VOLUME + 理由"))
+            for lineno in _return_values(test_node):
+                findings.append(Finding(
+                    rel, lineno, "assert-return-only",
+                    f"{test_node.name} 用 return 返回结果，pytest 会丢弃返回值；改用 assert"))
+
+        for lineno, headers in _cjk_header_literals(tree):
+            findings.append(Finding(
+                rel, lineno, "template-header-literal",
+                f"表头写死 {headers}：从模板定义读取再比对，"
+                "否则模板演进后要么假失败、要么像「版本ID」那样假绿"))
+
         if strict and not has_marker and path.name != "conftest.py" and all_test_defs:
             findings.append(Finding(
                 rel, 0, "missing-marker", "模块级无 pytestmark"))
@@ -520,6 +702,9 @@ def main(argv=None):
 
     files = collect_files(root, args.include_conftest)
     findings, file_count, test_count = scan(files, strict=args.strict)
+    # quarantine 清单只在扫全量目录时校验（--root 探针目录不掺入真实清单）
+    if root == (REPO_ROOT / "meta" / "tests").resolve() and QUARANTINE_FILE.exists():
+        findings.extend(scan_quarantine(QUARANTINE_FILE))
     json_path = Path(args.json) if args.json else None
     report(findings, file_count, test_count, args.max_detail, json_path)
 

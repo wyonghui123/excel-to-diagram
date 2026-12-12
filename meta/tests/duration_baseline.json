@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-12T22:56:19",
+  "generated_at": "2026-12-12T23:36:06",
   "source": "scripts/update_duration_baseline.py 合并 test_temp\\test_durations.json（并集，保留未覆盖旧值）",
   "threshold_seconds": 20.0,
   "top_n": 0,
@@ -109,7 +109,7 @@
     "meta/tests/api/test_unified_permission_api.py": 5.55,
     "meta/tests/api/test_user_management_all.py": 6.0,
     "meta/tests/api/test_v2_api_permissions.py": 15.56,
-    "meta/tests/api/test_value_help_api.py": 0.08,
+    "meta/tests/api/test_value_help_api.py": 15.68,
     "meta/tests/api/test_wms_task_confirm_api.py": 17.11,
     "meta/tests/api/test_workflow_api.py": 5.31,
     "meta/tests/architecture/test_case_executor_registry.py": 7.09,

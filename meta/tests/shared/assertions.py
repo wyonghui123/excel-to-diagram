@@ -152,6 +152,62 @@ def assert_created(response, message=None):
         message or f"响应 success 字段应为 True，实际 {data.get('success')}"
 
 
+def assert_created_roundtrip(client, url, payload, headers=None, *,
+                             expected=None, id_field='id', detail_url=None,
+                             scope='data'):
+    """
+    [ASSERT] 创建 → 断言成功 → 回读详情 → 断言关键字段一致（写入即持久化）
+
+    只断言创建响应，发现不了「写库丢字段 / 单位换算 / 默认值覆盖 / 列名对不上」；
+    这类问题在 structure_api 用例里长期被假绿掩盖过（见 spec v5.34），回读才算真断言。
+
+    Args:
+        client: Flask test client (api_client / shared_client)
+        url: 创建端点（POST）
+        payload: 请求体 dict，内部 json.dumps
+        headers: 请求头（admin_headers 等）
+        expected: 回读要核对的字段 dict；默认核对 payload 中回读也存在的同名字段
+        id_field: 响应业务数据里的主键名，默认 'id'
+        detail_url: 详情端点，默认 f'{url}/{id}'
+        scope: 业务数据在响应体里的路径，默认 'data'
+
+    Returns:
+        (created_response, obj_id, detail_json)
+
+    Example:
+        created, obj_id, detail = assert_created_roundtrip(
+            api_client, '/api/v2/bo/domain',
+            {'code': 'dom_1', 'name': '示例域'}, admin_headers,
+            expected={'code': 'dom_1', 'name': '示例域'})
+        assert detail['id'] == obj_id
+    """
+    body = json.dumps(payload, ensure_ascii=False) if isinstance(payload, dict) else payload
+    created = client.post(url, data=body, headers=headers)
+    assert_created(created)
+    created_json = _get_json(created)
+
+    created_data = created_json.get(scope) or {}
+    obj_id = created_data.get(id_field)
+    assert obj_id is not None, \
+        f"创建响应 {scope}.{id_field} 为空，无法回读: {str(created_json)[:200]}"
+
+    detail_resp = client.get(detail_url or f"{url}/{obj_id}", headers=headers)
+    assert_status(detail_resp, [200], f"回读 {url}/{obj_id} 失败")
+    detail_json = _get_json(detail_resp)
+    detail = detail_json.get(scope) or {}
+    assert detail, f"回读 {url}/{obj_id} 无 {scope} 数据: {str(detail_json)[:200]}"
+
+    checks = expected
+    if checks is None:
+        checks = {k: v for k, v in (payload or {}).items() if k in detail}
+    for field, want in checks.items():
+        assert field in detail, \
+            f"回读缺字段 '{field}'（实际字段: {list(detail)[:8]}）"
+        assert detail[field] == want, \
+            f"回读 '{field}' 不一致: 写入={want!r} 读回={detail[field]!r}"
+    return created, obj_id, detail_json
+
+
 def assert_error(response, expected_codes=None, message=None):
     """
     [ASSERT] 断言错误响应

@@ -1,687 +1,959 @@
 {
   "schema_version": 1,
-  "note": "已知失败隔离清单：nodeid 精确匹配，禁止按文件整包静音。默认整轮跳过（--quarantine 可单独复跑）；复跑通过后请删除对应条目。",
+  "note": "已知失败隔离清单：nodeid 精确匹配，禁止按文件整包静音。默认整轮跳过（--quarantine 可单独复跑）；复跑通过后请删除对应条目。每条必须有 owner + expires_at：过期由 scripts/lint_tests.py 判 high 阻断，本轮收集期也会打印 [QUARANTINE-EXPIRED]；重新登记要改原因与新期限，不要只续期。",
   "added": "2026-12-11",
   "entries": [
     {
       "nodeid": "meta/tests/api/test_bo_api.py::TestBoAPIV2CRUD::test_query_list_returns_items_and_pagination",
       "category": "other",
-      "reason": "assert 400 in [200, 401, 404]"
+      "reason": "assert 400 in [200, 401, 404]",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_bo_api.py::TestBoAPIV2RolePermissions::test_role_permission_endpoints[list_permission_rules]",
       "category": "other",
-      "reason": "assert 500 in [200, 401, 404]"
+      "reason": "assert 500 in [200, 401, 404]",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_bo_api.py::TestBoAPIV2RolePermissions::test_role_permission_endpoints[list_permission_rules_by_role]",
       "category": "other",
-      "reason": "assert 500 in [200, 401, 404]"
+      "reason": "assert 500 in [200, 401, 404]",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_bo_api.py::TestBoAPIV2ResponseFormat::test_list_response_has_pagination",
       "category": "assertion",
-      "reason": "AssertionError: assert False"
+      "reason": "AssertionError: assert False",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_bo_api.py::TestBOAPIQuery::test_query_operations[default-params0-200-\\u9ed8\\u8ba4\\u67e5\\u8be2]",
       "category": "assertion",
-      "reason": "AssertionError: 默认查询: 预期状态码200，实际400"
+      "reason": "AssertionError: 默认查询: 预期状态码200，实际400",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_bo_api.py::TestBOAPIQuery::test_query_operations[pagination-params1-200-\\u5206\\u9875\\u67e5\\u8be2]",
       "category": "assertion",
-      "reason": "AssertionError: 分页查询: 预期状态码200，实际400"
+      "reason": "AssertionError: 分页查询: 预期状态码200，实际400",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_bo_api.py::TestBOAPIQuery::test_query_operations[small_page-params2-200-\\u5c0f\\u9875\\u9762]",
       "category": "assertion",
-      "reason": "AssertionError: 小页面: 预期状态码200，实际400"
+      "reason": "AssertionError: 小页面: 预期状态码200，实际400",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_bo_api.py::TestBOAPIPermissions::test_list_permission_rules",
       "category": "assertion",
-      "reason": "AssertionError: 应返回200或500，实际500"
+      "reason": "AssertionError: 应返回200或500，实际500",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_bo_api.py::TestBOAPIResponseFormat::test_list_response_structure",
       "category": "assertion",
-      "reason": "AssertionError: 应返回200"
+      "reason": "AssertionError: 应返回200",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/test_import_export_structure_api.py::TestExcelFileContent::test_20_annotation_round_trip_import",
       "category": "assertion",
-      "reason": "AssertionError: 导入失败: {'data': {'batch_no': 'STG-20261211-122517-CFDE62', 'error_report_path': 'd:\\\\filework\\\\tests-eff2-worktree\\\\exports\\\\import\\\\error_report"
+      "reason": "AssertionError: 导入失败: {'data': {'batch_no': 'STG-20261211-122517-CFDE62', 'error_report_path': 'd:\\\\filework\\\\tests-eff2-worktree\\\\exports\\\\import\\\\error_report",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/f1/test_f1_party_view_facets.py::TestSamplingRealSchema::test_sampling_two_facets",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/f1/test_f1_party_view_facets.py::TestInternalPredicateHomology::test_revoking_function_hides_row_without_deleting",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/f1/test_f1_party_view_facets.py::TestInternalPredicateHomology::test_non_legal_org_row_never_visible",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/f1/test_f1_party_view_facets.py::TestOrgOneToOneConstraint::test_duplicate_internal_org_rejected",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/f1/test_f1_party_view_facets.py::TestOrgOneToOneConstraint::test_external_null_not_conflicting",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_bo_api_granular.py::TestBoAPIGranularQuery::test_query_empty_result",
       "category": "other",
-      "reason": "assert 400 in [200, 201]"
+      "reason": "assert 400 in [200, 201]",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_parse_states_and_policies",
       "category": "other",
-      "reason": "ValueError: [S1] po_parse: state 'draft' 缺少 seq"
+      "reason": "ValueError: [S1] po_parse: state 'draft' 缺少 seq",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_duplicate_state_code_fails_fast",
       "category": "other",
-      "reason": "ValueError: [S1] po_dup_state: state 'draft' 缺少 seq"
+      "reason": "ValueError: [S1] po_dup_state: state 'draft' 缺少 seq",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_transition_outside_state_catalog_fails_fast",
       "category": "other",
-      "reason": "ValueError: [S1] po_ghost_transition: state 'draft' 缺少 seq"
+      "reason": "ValueError: [S1] po_ghost_transition: state 'draft' 缺少 seq",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_hidden_and_required_conflict_fails_fast",
       "category": "other",
-      "reason": "ValueError: [S1] po_conflict: state 'draft' 缺少 seq"
+      "reason": "ValueError: [S1] po_conflict: state 'draft' 缺少 seq",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_hidden_and_readonly_keeps_hidden",
       "category": "other",
-      "reason": "ValueError: [S1] po_hidden_readonly: state 'draft' 缺少 seq"
+      "reason": "ValueError: [S1] po_hidden_readonly: state 'draft' 缺少 seq",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_inline_list_state_effect_applies",
       "category": "other",
-      "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq"
+      "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_inline_and_state_field_policies_same_field_fails_fast",
       "category": "other",
-      "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq"
+      "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_inline_invalid_effect_fails_fast",
       "category": "other",
-      "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq"
+      "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_inline_missing_when_fails_fast",
       "category": "other",
-      "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq"
+      "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_inline_unknown_field_fails_fast",
       "category": "other",
-      "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq"
+      "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_inline_unknown_key_fails_fast",
       "category": "other",
-      "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq"
+      "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_legacy_state_field_policies_warning_toggle",
       "category": "other",
-      "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq"
+      "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_legacy_mapping_field_policies_still_dict",
       "category": "other",
-      "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq"
+      "reason": "ValueError: [S1] po_inline: state 'draft' 缺少 seq",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/test_mes_masterdata.py::TestOperationStatusProjection::test_recompute_writes_projection",
       "category": "other",
-      "reason": "sqlite3.OperationalError: no such column: doc_ref_id"
+      "reason": "sqlite3.OperationalError: no such column: doc_ref_id",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/test_mes_masterdata.py::TestOperationStatusProjection::test_recompute_idempotent_and_no_table_safe",
       "category": "other",
-      "reason": "sqlite3.OperationalError: no such column: doc_ref_id"
+      "reason": "sqlite3.OperationalError: no such column: doc_ref_id",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/test_import_export_import_api.py::TestExportImportRoundTrip::test_01_export_then_import_update_domain",
       "category": "assertion",
-      "reason": "AssertionError: 导入失败: {'data': {'batch_no': 'STG-20261211-123554-7F9633', 'error_report_path': 'd:\\\\filework\\\\tests-eff2-worktree\\\\exports\\\\import\\\\error_report"
+      "reason": "AssertionError: 导入失败: {'data': {'batch_no': 'STG-20261211-123554-7F9633', 'error_report_path': 'd:\\\\filework\\\\tests-eff2-worktree\\\\exports\\\\import\\\\error_report",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_a_03_1_lint_reports_full_fact_coverage_disclosure",
       "category": "assertion",
-      "reason": "AssertionError: assert [('meta/gener...a 不一致，请重新生成')] == []"
+      "reason": "AssertionError: assert [('meta/gener...a 不一致，请重新生成')] == []",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/test_layering_contract.py::test_core_services_imports_ratchet",
       "category": "assertion",
-      "reason": "AssertionError: meta/core 新增了对 meta/services 的依赖：103 > 102。分层规则要求 core 不得依赖领域服务；请改用注册表/接口注入。"
+      "reason": "AssertionError: meta/core 新增了对 meta/services 的依赖：103 > 102。分层规则要求 core 不得依赖领域服务；请改用注册表/接口注入。",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/test_layering_contract.py::test_object_literals_ratchet",
       "category": "assertion",
-      "reason": "AssertionError: meta/core 新增了业务对象字面量（对象: 实测 > 基线）：{'sales_order': (6, 2), 'sales_orders': (3, 2), 'receipt': (15, 9), 'vendor_invoice': (4, 3), 'vendor_invoices"
+      "reason": "AssertionError: meta/core 新增了业务对象字面量（对象: 实测 > 基线）：{'sales_order': (6, 2), 'sales_orders': (3, 2), 'receipt': (15, 9), 'vendor_invoice': (4, 3), 'vendor_invoices",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_manage_api.py::TestManageAPI::test_v2_list_users_basic",
       "category": "other",
-      "reason": "assert 400 == 200"
+      "reason": "assert 400 == 200",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_manage_api.py::TestManageAPI::test_v2_list_users_with_keyword",
       "category": "other",
-      "reason": "assert 400 == 200"
+      "reason": "assert 400 == 200",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_a_03_5_matrix_generation_is_idempotent",
       "category": "assertion",
-      "reason": "AssertionError: assert '# 由 meta/too...nerrors: []\\n' == '# 由 meta/too...nerrors: []\\n'"
+      "reason": "AssertionError: assert '# 由 meta/too...nerrors: []\\n' == '# 由 meta/too...nerrors: []\\n'",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/state/test_state_field_policy_all.py::test_a_03_1_state_field_coverage_ratchet",
       "category": "other",
-      "reason": "assert 38 == 36"
+      "reason": "assert 38 == 36",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestSyncCreatesRow::test_legal_entity_org_gets_internal_party",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestSyncCreatesRow::test_management_unit_org_gets_internal_party",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestSyncCreatesRow::test_row_visible_in_party_internal_view",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestIdempotency::test_repeated_sync_keeps_single_row",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestIdempotency::test_backfill_idempotent",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestSyncFollowsOrg::test_rename_and_status_change_propagate",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestNoDelete::test_losing_function_keeps_existing_row",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestFunctionServiceHook::test_granting_legal_entity_creates_party",
       "category": "other",
-      "reason": "assert 0 == 1"
+      "reason": "assert 0 == 1",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestFindPartyReferences::test_no_reference_returns_empty",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestFindPartyReferences::test_detects_party1_reference",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestFindPartyReferences::test_detects_party2_reference",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestFindPartyReferences::test_one_internal_row_per_org_enforced_by_index",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestHandleFunctionRevoked::test_zero_reference_logs_info",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestHandleFunctionRevoked::test_referenced_logs_warning_with_location",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestHandleFunctionRevoked::test_never_deletes_party_row",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestRemoveFunctionHook::test_hooks_on_legal_entity_revoke",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestRemoveFunctionHook::test_revoking_le_while_bu_remains_keeps_candidate",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/org/test_org_party_mirror.py::TestRemoveFunctionHook::test_revoke_keeps_party_row",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_pricing_api.py::TestCalculateContract::test_unknown_operator_is_422_calculation_error",
       "category": "other",
-      "reason": "sqlite3.IntegrityError: CHECK constraint failed: element_type IN ('list_price', 'tier', 'attribute', 'formula', 'quality_premium', 'manual', 'round', 'aggregate"
+      "reason": "sqlite3.IntegrityError: CHECK constraint failed: element_type IN ('list_price', 'tier', 'attribute', 'formula', 'quality_premium', 'manual', 'round', 'aggregate",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_open_from_service_request_creates_case_and_lines",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_open_from_source_is_idempotent",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_replace_quantity_conservation",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_replace_creates_one_deterministic_delivery",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_replace_amount_requires_approval",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_repair_creates_service_request",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_quarantine_hold_applied_and_released_on_close",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_recall_hold_applied_and_released_on_cancel",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_correction_requires_remark_and_close_requires_evidence",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_preventive_and_compensating_control_result_kind",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_risk_accept_requires_approval_and_no_liability",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_severity_derived_from_impact_and_urgency",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_severity_default_from_equipment_criticality",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_parent_child_rules",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_close_blocked_by_open_work_order",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_close_allowed_when_case_type_permits_open_work_order",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_close_blocked_by_insufficient_evidence",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_close_blocked_by_missing_failure_code",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_close_allowed_with_valid_failure_code",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_close_allowed_without_related_work_order",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/case/test_case_service_grc.py::test_failed_proposal_leaves_no_action_or_event",
       "category": "other",
-      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None"
+      "reason": "meta.core.uid.UidError: INSTANCE_CODE 缺失或格式非法（要求 ^[A-Z0-9]{2,8}$）: None",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_query_filter_all.py::TestQueryAPI::test_full_text_search",
       "category": "assertion",
-      "reason": "AssertionError: 预期状态码 [200]，实际 500"
+      "reason": "AssertionError: 预期状态码 [200]，实际 500",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/permission/test_permission_set.py::TestP13T4UIPermissionSetAPI::test_api_create_permission_set",
       "category": "other",
-      "reason": "assert 500 in (200, 201)"
+      "reason": "assert 500 in (200, 201)",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/permission/test_permission_set.py::TestP13T4UIPermissionSetAPI::test_api_assign_user_permission_set",
       "category": "other",
-      "reason": "Failed: Permission Set 创建失败"
+      "reason": "Failed: Permission Set 创建失败",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_annotation_api.py::TestAnnotationAPI::test_02_create_annotation_domain",
       "category": "other",
-      "reason": "assert 400 in [200, 201, 401]"
+      "reason": "assert 400 in [200, 201, 401]",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/performance/test_permission_performance_benchmark.py::TestEffectiveIntentCheckerPerformance::test_check_single_p95_under_50ms",
       "category": "assertion",
-      "reason": "AssertionError: P95=97.17ms exceeds 50ms threshold"
+      "reason": "AssertionError: P95=97.17ms exceeds 50ms threshold",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_annotation_api.py::TestAnnotationAPI::test_03_create_annotation_sub_domain",
       "category": "other",
-      "reason": "assert 400 in [200, 201, 401]"
+      "reason": "assert 400 in [200, 201, 401]",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_annotation_api.py::TestAnnotationAPI::test_04_create_annotation_service_module",
       "category": "other",
-      "reason": "assert 400 in [200, 201, 401]"
+      "reason": "assert 400 in [200, 201, 401]",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/performance/test_permission_performance_benchmark.py::TestEffectiveIntentCheckerPerformance::test_check_multi_role_p95_under_100ms",
       "category": "assertion",
-      "reason": "AssertionError: P95=247.83ms exceeds 100ms threshold"
+      "reason": "AssertionError: P95=247.83ms exceeds 100ms threshold",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_annotation_api.py::TestAnnotationAPI::test_05_create_annotation_business_object",
       "category": "other",
-      "reason": "assert 400 in [200, 201, 401]"
+      "reason": "assert 400 in [200, 201, 401]",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_annotation_api.py::TestAnnotationAPI::test_06_create_annotation_relationship",
       "category": "other",
-      "reason": "assert 400 in [200, 201, 401]"
+      "reason": "assert 400 in [200, 201, 401]",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_annotation_api.py::TestAnnotationAPI::test_07_create_annotation_default_category",
       "category": "other",
-      "reason": "assert 400 in [200, 201, 401]"
+      "reason": "assert 400 in [200, 201, 401]",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_annotation_api.py::TestAnnotationAPI::test_11_list_annotations_by_target",
       "category": "assertion",
-      "reason": "AssertionError: assert 0 > 0"
+      "reason": "AssertionError: assert 0 > 0",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_annotation_api.py::TestAnnotationAPI::test_13_get_annotation",
       "category": "assertion",
-      "reason": "AssertionError: 需要有测试数据才能执行此测试"
+      "reason": "AssertionError: 需要有测试数据才能执行此测试",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_annotation_api.py::TestAnnotationAPI::test_15_update_annotation",
       "category": "assertion",
-      "reason": "AssertionError: 需要有测试数据才能执行此测试"
+      "reason": "AssertionError: 需要有测试数据才能执行此测试",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_annotation_api.py::TestAnnotationAPI::test_16_update_annotation_invalid_category",
       "category": "assertion",
-      "reason": "AssertionError: 需要有测试数据才能执行此测试"
+      "reason": "AssertionError: 需要有测试数据才能执行此测试",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/api/test_annotation_api.py::TestAnnotationAPI::test_17_create_multiple_annotations",
       "category": "assertion",
-      "reason": "AssertionError: assert 0 >= 1"
+      "reason": "AssertionError: assert 0 >= 1",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/tenant/test_tenant_paths_all.py::test_raw_sql_bypass_not_increased",
       "category": "other",
-      "reason": "Failed: raw SQL 租户绕过（字面量 FROM）695 处 > 基线 689；[business] 新增查询须带 tenant_id 或走 tenant_sql_guard。示例:"
+      "reason": "Failed: raw SQL 租户绕过（字面量 FROM）695 处 > 基线 689；[business] 新增查询须带 tenant_id 或走 tenant_sql_guard。示例:",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/tenant/test_tenant_paths_all.py::test_tenant_scope_fingerprint_matches_ledger",
       "category": "assertion",
-      "reason": "AssertionError: 租户表集合已变化（口径漂移）："
+      "reason": "AssertionError: 租户表集合已变化（口径漂移）：",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/tenant/test_tenant_paths_all.py::test_no_file_regression_or_new_offender",
       "category": "assertion",
-      "reason": "AssertionError: raw SQL 租户绕过按文件上升（总数可能没变，但责任被挪到了别的文件）："
+      "reason": "AssertionError: raw SQL 租户绕过按文件上升（总数可能没变，但责任被挪到了别的文件）：",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/annotation/test_annotation_metadata_driven.py::TestAnnotationMetadataDriven::test_05_create_annotation_for_service_module",
       "category": "other",
-      "reason": "assert False is True"
+      "reason": "assert False is True",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/annotation/test_annotation_metadata_driven.py::TestAnnotationMetadataDriven::test_06_create_annotation_for_business_object",
       "category": "other",
-      "reason": "assert False is True"
+      "reason": "assert False is True",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/annotation/test_annotation_metadata_driven.py::TestAnnotationMetadataDriven::test_07_create_annotation_for_relationship",
       "category": "other",
-      "reason": "assert False is True"
+      "reason": "assert False is True",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/annotation/test_annotation_metadata_driven.py::TestAnnotationMetadataDriven::test_11_update_annotation_service_module",
       "category": "other",
-      "reason": "assert 400 in [200, 201]"
+      "reason": "assert 400 in [200, 201]",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/annotation/test_annotation_metadata_driven.py::TestAnnotationMetadataDriven::test_14_delete_annotation",
       "category": "other",
-      "reason": "assert 400 in [200, 201]"
+      "reason": "assert 400 in [200, 201]",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/annotation/test_annotation_metadata_driven.py::TestAnnotationMetadataDriven::test_15_cascade_delete_simulation",
       "category": "other",
-      "reason": "AttributeError: 'NoneType' object has no attribute 'get'"
+      "reason": "AttributeError: 'NoneType' object has no attribute 'get'",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/import_export/test_export_operation_mode_v2_1.py::TestExportDialogFrontendDefault::test_export_dialog_default_cascade",
       "category": "cross-repo-residual",
-      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\ExportDialog\\\\ExportDialog.vue'"
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\ExportDialog\\\\ExportDialog.vue'",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/import_export/test_export_operation_mode_v2_1.py::TestExportDialogFrontendDefault::test_export_dialog_default_cascade_in_reset",
       "category": "cross-repo-residual",
-      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\ExportDialog\\\\ExportDialog.vue'"
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\ExportDialog\\\\ExportDialog.vue'",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/import_export/test_export_operation_mode_v2_1.py::TestExportDialogFrontendDefault::test_meta_list_page_no_show_export_mode",
       "category": "cross-repo-residual",
-      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\MetaListPage\\\\MetaListPage.vue'"
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\MetaListPage\\\\MetaListPage.vue'",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/import_export/test_export_operation_mode_v2_1.py::TestExportDialogFrontendDefault::test_multi_object_management_page_no_show_export_mode",
       "category": "cross-repo-residual",
-      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\MultiObjectManagementPage\\\\MultiObjectManag"
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\MultiObjectManagementPage\\\\MultiObjectManag",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/audit/test_audit_interceptor_unified.py::TestAuditInterceptorUnified::test_enum_type_create_audit",
       "category": "assertion",
-      "reason": "AssertionError: 应该存在创建枚举类型的审计日志"
+      "reason": "AssertionError: 应该存在创建枚举类型的审计日志",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/audit/test_audit_interceptor_unified.py::TestAuditInterceptorUnified::test_enum_type_update_audit",
       "category": "assertion",
-      "reason": "AssertionError: 应该存在更新枚举类型的审计日志"
+      "reason": "AssertionError: 应该存在更新枚举类型的审计日志",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/audit/test_audit_interceptor_unified.py::TestAuditInterceptorUnified::test_enum_type_delete_audit",
       "category": "assertion",
-      "reason": "AssertionError: 应该存在删除枚举类型的审计日志"
+      "reason": "AssertionError: 应该存在删除枚举类型的审计日志",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/service/service/test_service_style_guard.py::test_no_new_raw_execute_write",
       "category": "assertion",
-      "reason": "AssertionError: 检测到新增裸写 SQL（.execute 字面量 INSERT/UPDATE/DELETE），请改走 ds.insert / ds.update；确需原生 SQL（COALESCE / 非主键 WHERE / 跨表聚集）时更新 _RAW_SQL_BASELINE 并注明原因。违规文件(实"
+      "reason": "AssertionError: 检测到新增裸写 SQL（.execute 字面量 INSERT/UPDATE/DELETE），请改走 ds.insert / ds.update；确需原生 SQL（COALESCE / 非主键 WHERE / 跨表聚集）时更新 _RAW_SQL_BASELINE 并注明原因。违规文件(实",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/audit_help/test_audit_tx_trace_v2_1.py::TestAuditTxIdTraceId::test_audit_logs_schema_supports_tx_columns",
       "category": "assertion",
-      "reason": "AssertionError: audit_logs.transaction_id column missing (v2.1 schema migration)"
+      "reason": "AssertionError: audit_logs.transaction_id column missing (v2.1 schema migration)",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/import_export/test_export_filename_v3_24.py::TestAsyncExportFilename::test_user_filename_preserved",
       "category": "cross-repo-residual",
-      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\ExportDialog\\\\ExportDialog.vue'"
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\ExportDialog\\\\ExportDialog.vue'",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/frontend/test_frontend_bug_v015_list.py::TestMetaListPageListensToWindowEvent::test_meta_list_page_listens_to_list_refresh_event",
       "category": "cross-repo-residual",
-      "reason": "AssertionError: src/components/common/MetaListPage/MetaListPage.vue not found"
+      "reason": "AssertionError: src/components/common/MetaListPage/MetaListPage.vue not found",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/frontend/test_frontend_bug_v015_list.py::TestMetaListPageListensToWindowEvent::test_meta_list_page_calls_force_refresh_on_event",
       "category": "assertion",
-      "reason": "AssertionError: assert ''"
+      "reason": "AssertionError: assert ''",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/frontend/test_frontend_bug_v015_list.py::TestRegressionBugV015List::test_drawer_path_provides_coordinator",
       "category": "cross-repo-residual",
-      "reason": "AssertionError: src/components/common/MultiObjectManagementPage/MultiObjectManagementPage.vue not found"
+      "reason": "AssertionError: src/components/common/MultiObjectManagementPage/MultiObjectManagementPage.vue not found",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/audit_help/test_help_drawer_iframe.py::TestHelpCenterIframeEmbed::test_iframe_loads_user_guide",
       "category": "cross-repo-residual",
-      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\HelpCenterDrawer\\\\HelpCenterDrawer.vue'"
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\HelpCenterDrawer\\\\HelpCenterDrawer.vue'",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/audit_help/test_help_drawer_iframe.py::TestHelpCenterIframeEmbed::test_iframe_sandbox_attribute",
       "category": "cross-repo-residual",
-      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\HelpCenterDrawer\\\\HelpCenterDrawer.vue'"
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\HelpCenterDrawer\\\\HelpCenterDrawer.vue'",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/audit_help/test_help_drawer_iframe.py::TestHelpCenterIframeEmbed::test_help_drawer_open_closes",
       "category": "cross-repo-residual",
-      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\HelpCenterDrawer\\\\HelpCenterDrawer.vue'"
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\HelpCenterDrawer\\\\HelpCenterDrawer.vue'",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/audit_help/test_help_drawer_iframe.py::TestHelpCenterIframeEmbed::test_help_drawer_fallback_handling",
       "category": "cross-repo-residual",
-      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\HelpCenterDrawer\\\\HelpCenterDrawer.vue'"
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\HelpCenterDrawer\\\\HelpCenterDrawer.vue'",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/audit_help/test_help_drawer_iframe.py::TestHelpCenterIframeEmbed::test_help_drawer_default_width",
       "category": "cross-repo-residual",
-      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\HelpCenterDrawer\\\\HelpCenterDrawer.vue'"
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\HelpCenterDrawer\\\\HelpCenterDrawer.vue'",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/audit_help/test_help_drawer_iframe.py::TestHelpCenterIframeEmbed::test_help_drawer_test_spec_exists",
       "category": "cross-repo-residual",
-      "reason": "AssertionError: HelpCenterDrawer.spec.js should exist at d:\\filework\\tests-eff2-worktree\\src\\components\\common\\HelpCenterDrawer\\__tests__\\HelpCenterDrawer.spec."
+      "reason": "AssertionError: HelpCenterDrawer.spec.js should exist at d:\\filework\\tests-eff2-worktree\\src\\components\\common\\HelpCenterDrawer\\__tests__\\HelpCenterDrawer.spec.",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/architecture/test_pii_metadata_guard.py::test_derived_permissions_are_seeded",
       "category": "assertion",
-      "reason": "AssertionError: 派生入口未纳入 PII 揭示权限码: ['occupational_health_exam:decrypt']"
+      "reason": "AssertionError: 派生入口未纳入 PII 揭示权限码: ['occupational_health_exam:decrypt']",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/integration/test_schema_migration_drift.py::test_migrations_do_not_drift_from_yaml",
       "category": "assertion",
-      "reason": "AssertionError: 全量迁移后的库结构与 YAML 期望漂移（典型原因：迁移里手写的建表/重建 DDL 没跟上 YAML 的枚举/类型变更）:"
+      "reason": "AssertionError: 全量迁移后的库结构与 YAML 期望漂移（典型原因：迁移里手写的建表/重建 DDL 没跟上 YAML 的枚举/类型变更）:",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/audit_help/test_help_drawer_shortcut.py::TestHelpShortcutCtrlSlash::test_ctrl_slash_opens_drawer",
       "category": "cross-repo-residual",
-      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\TopNavHeader\\\\TopNavHeader.vue'"
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\TopNavHeader\\\\TopNavHeader.vue'",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/audit_help/test_help_drawer_shortcut.py::TestHelpShortcutCtrlSlash::test_ctrl_slash_closes_drawer",
       "category": "cross-repo-residual",
-      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\TopNavHeader\\\\TopNavHeader.vue'"
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\TopNavHeader\\\\TopNavHeader.vue'",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/audit_help/test_help_drawer_shortcut.py::TestHelpShortcutCtrlSlash::test_top_question_button_removed",
       "category": "cross-repo-residual",
-      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\TopNavHeader\\\\TopNavHeader.vue'"
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\TopNavHeader\\\\TopNavHeader.vue'",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/audit_help/test_help_drawer_shortcut.py::TestHelpShortcutCtrlSlash::test_app_root_layout_cleaned_dead_commands",
       "category": "cross-repo-residual",
-      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\AppRootLayout.vue'"
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\AppRootLayout.vue'",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/audit_help/test_help_user_menu.py::TestUserMenuSlim3Items::test_user_menu_has_3_items",
       "category": "cross-repo-residual",
-      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\TopNavHeader\\\\TopNavHeader.vue'"
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\TopNavHeader\\\\TopNavHeader.vue'",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/audit_help/test_help_user_menu.py::TestUserMenuSlim3Items::test_help_in_user_menu",
       "category": "cross-repo-residual",
-      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\TopNavHeader\\\\TopNavHeader.vue'"
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\TopNavHeader\\\\TopNavHeader.vue'",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/audit_help/test_help_user_menu.py::TestUserMenuSlim3Items::test_user_menu_component_accepts_menu_items_prop",
       "category": "cross-repo-residual",
-      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\UserMenu\\\\UserMenu.vue'"
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\UserMenu\\\\UserMenu.vue'",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/audit_help/test_help_user_menu.py::TestUserMenuSlim3Items::test_top_nav_header_emits_user_command",
       "category": "cross-repo-residual",
-      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\TopNavHeader\\\\TopNavHeader.vue'"
+      "reason": "FileNotFoundError: [Errno 2] No such file or directory: 'd:\\\\filework\\\\tests-eff2-worktree\\\\src\\\\components\\\\common\\\\TopNavHeader\\\\TopNavHeader.vue'",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/post_v2_1/audit_help/test_audit_translation.py::TestAuditLogTranslation::test_log_category_business_displayed",
       "category": "env-schema-drift",
-      "reason": "AssertionError: audit_logs should have log_category='business' records; assert 0 > 0；库内 audit_logs 无 log_category='business' 基线数据（同文件另 2 条用例在 schema 修复后已跑通，此条依赖运行期业务审计写入）"
+      "reason": "AssertionError: audit_logs should have log_category='business' records; assert 0 > 0；库内 audit_logs 无 log_category='business' 基线数据（同文件另 2 条用例在 schema 修复后已跑通，此条依赖运行期业务审计写入）",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/performance/test_permission_performance_benchmark.py::TestDerivationPipelinePerformance::test_derive_larger_rule_set_under_threshold",
       "category": "assertion",
-      "reason": "[TEST-EFF P0-7 2026-12-11] AssertionError: P95=2316.27ms exceeds 2000ms threshold；墙钟型 P95 断言，机器上有并发测试(>2 worker 或另一工作树全量)即越界，单跑同样受邻居负载影响。同文件另有 2 条同类 P95 断言已在清单内。"
+      "reason": "[TEST-EFF P0-7 2026-12-11] AssertionError: P95=2316.27ms exceeds 2000ms threshold；墙钟型 P95 断言，机器上有并发测试(>2 worker 或另一工作树全量)即越界，单跑同样受邻居负载影响。同文件另有 2 条同类 P95 断言已在清单内。",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     },
     {
       "nodeid": "meta/tests/performance/test_permission_performance_benchmark.py::TestDerivationPipelinePerformance::test_derive_multi_role_bulk_performance",
       "category": "assertion",
-      "reason": "[TEST-EFF P0-7 2026-12-11] AssertionError: P95=3235.17ms exceeds 3000ms threshold；同上，P95 墙钟阈值在并发负载下不可复现，隔离以保持 --slow 结果可判定。"
+      "reason": "[TEST-EFF P0-7 2026-12-11] AssertionError: P95=3235.17ms exceeds 3000ms threshold；同上，P95 墙钟阈值在并发负载下不可复现，隔离以保持 --slow 结果可判定。",
+      "owner": "unassigned",
+      "expires_at": "2027-01-10"
     }
   ]
 }
