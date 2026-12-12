@@ -24,7 +24,7 @@ import logging
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))))
 
 if not os.environ.get('JWT_SECRET_KEY'):
     os.environ['JWT_SECRET_KEY'] = 'test-secret-key-for-security-tests-only'

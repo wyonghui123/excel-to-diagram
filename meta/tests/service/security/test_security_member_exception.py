@@ -31,7 +31,7 @@ from meta.services.security_member_exception_service import (
 )
 from meta.tests.factories import _hcm_helpers
 
-SCHEMA_DIR = pathlib.Path(__file__).resolve().parents[2] / 'schemas'
+SCHEMA_DIR = pathlib.Path(__file__).resolve().parents[3] / 'schemas'
 
 BASE_SCHEMA = """
 CREATE TABLE permissions (
